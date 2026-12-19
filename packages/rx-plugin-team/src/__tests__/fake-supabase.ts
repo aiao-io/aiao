@@ -73,7 +73,12 @@ export class FakeSupabase {
   readonly removed: FakeChannel[] = [];
   readonly calls: { fn: string; args: Record<string, unknown> }[] = [];
   readonly queries: FakeQuery[] = [];
-  next: { data: unknown; error: { message: string; details?: string | null; code?: string } | null } = {
+  next: {
+    data: unknown;
+    error: { message: string; details?: string | null; code?: string } | null;
+    /** RPC 的 HTTP 状态（PostgREST 的 `status`，0 表示没有收到响应）；不写时不交出这一项。 */
+    status?: number;
+  } = {
     data: null,
     error: null
   };
@@ -112,8 +117,9 @@ export class FakeSupabase {
     return query;
   }
 
-  rpc(fn: string, args: Record<string, unknown>): Promise<FakeSupabase['next']> {
+  rpc(fn: string, args: Record<string, unknown>): Promise<FakeSupabase['next'] & { status: number }> {
     this.calls.push({ fn, args });
-    return Promise.resolve(this.next);
+    // 没写状态时按 PostgREST 的成功与失败给一个（200 / 400），桩用例只关心数据与错误体
+    return Promise.resolve({ ...this.next, status: this.next.status ?? (this.next.error ? 400 : 200) });
   }
 }

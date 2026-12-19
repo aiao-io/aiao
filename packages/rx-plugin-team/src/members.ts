@@ -18,7 +18,8 @@ import type {
  *   细节写明这个集合），或已接受的邀请不能重发、撤销；
  * - `not_found`：成员或邀请不存在；
  * - `declined` / `voided` / `expired`：邀请已被拒绝、已失效（撤销、邀请人失权、已被使用）、已过期；
- * - `unknown`：其余错误（网络、服务端没有部署参考 SQL 等），原始消息在 `detail` 里。
+ * - `unknown`：其余错误（网络、服务端没有部署参考 SQL、函数没有执行权等），原始消息在 `detail` 里，`status` 与 `sqlState`
+ *   分清是没有收到响应（0 与空串）还是服务端明确拒绝（见 {@link TeamCommandError}）。
  */
 export type TeamErrorCode =
   | 'forbidden'
@@ -44,15 +45,23 @@ const knownCodes: readonly TeamErrorCode[] = [
   'expired'
 ];
 
-/** 成员或邀请命令被拒：{@link TeamCommandError.code} 是固定的错误码，`detail` 是服务端给的说明。 */
+/**
+ * 成员或邀请命令被拒：{@link TeamCommandError.code} 是固定的错误码，`detail` 是服务端给的说明；`status` 与 `sqlState` 是这次调用的
+ * HTTP 状态与 SQLSTATE（ADMIN-US-290 M10），调用方据此分清「一定没有执行」与「不知道有没有执行」，不必从消息文字里猜。
+ */
 export class TeamCommandError extends Error {
   /**
    * @param code - 错误码
    * @param detail - 服务端的说明
+   * @param status - HTTP 状态（PostgREST 响应的 `status`）；0 表示没有收到响应（网络中断、请求被中止），这时不知道服务端有没有执行
+   * @param sqlState - PostgREST 交出的 SQLSTATE（错误体的 `code`，例如参考 SQL 的 `42501`、`22023`、`P0001`，函数没有执行权时的
+   *   `42501`，语句超时的 `57014`）；错误体里没有这一项时（没有收到响应、网关返回的不是 PostgREST 的错误体）为空串
    */
   constructor(
     readonly code: TeamErrorCode,
-    readonly detail: string
+    readonly detail: string,
+    readonly status: number,
+    readonly sqlState: string
   ) {
     super(detail ? `${code}: ${detail}` : code);
     this.name = 'TeamCommandError';
@@ -62,12 +71,21 @@ export class TeamCommandError extends Error {
 interface RpcError {
   message: string;
   details?: string | null;
+  code?: string;
 }
 
-/** 把 PostgREST 的错误换成 {@link TeamCommandError}：参考 SQL 的异常消息是错误码，细节在 details。 */
-function commandError(error: RpcError): TeamCommandError {
+/**
+ * 把 PostgREST 的错误换成 {@link TeamCommandError}：参考 SQL 的异常消息是错误码，细节在 details；HTTP 状态与 SQLSTATE 原样带上。
+ * 错误体里没有 SQLSTATE 时记成空串（见 {@link TeamCommandError.sqlState}）。
+ */
+function commandError(error: RpcError, status: number): TeamCommandError {
   const code = knownCodes.find(known => known === error.message) ?? 'unknown';
-  return new TeamCommandError(code, code === 'unknown' ? error.message : (error.details ?? ''));
+  return new TeamCommandError(
+    code,
+    code === 'unknown' ? error.message : (error.details ?? ''),
+    status,
+    typeof error.code === 'string' ? error.code : ''
+  );
 }
 
 /** 邀请命令的结果：创建与重发带上一次性的令牌（只出现这一次，拼进邀请链接）。 */
@@ -271,8 +289,8 @@ export class TeamMembersClient {
   }
 
   async #call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
-    const { data, error } = await this.#client.rpc(fn, args);
-    if (error) throw commandError(error);
+    const { data, error, status } = await this.#client.rpc(fn, args);
+    if (error) throw commandError(error, status);
     return data as T;
   }
 }

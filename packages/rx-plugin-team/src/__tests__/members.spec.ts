@@ -144,6 +144,51 @@ describe('TeamMembersClient：调用参考 SQL 的定义者函数', () => {
     expect(String(error)).toContain('state: the team needs');
   });
 
+  it('ADMIN-US-290 M10：已知的错误码带上 HTTP 状态与 SQLSTATE', async () => {
+    const { supabase, members } = client();
+    supabase.next = {
+      data: null,
+      error: { message: 'state', details: 'the last member holding manage cannot leave', code: '22023' },
+      status: 400
+    };
+    await expect(members.leave('acme')).rejects.toMatchObject({
+      code: 'state',
+      detail: 'the last member holding manage cannot leave',
+      status: 400,
+      sqlState: '22023'
+    });
+  });
+
+  it('ADMIN-US-290 M10：没有收到响应（网络中断）时 status 为 0、sqlState 为空串，原始消息在 detail', async () => {
+    const { supabase, members } = client();
+    supabase.next = {
+      data: null,
+      error: { message: 'TypeError: fetch failed', details: 'TypeError: fetch failed', code: '' },
+      status: 0
+    };
+    await expect(members.leave('acme')).rejects.toMatchObject({
+      code: 'unknown',
+      detail: 'TypeError: fetch failed',
+      status: 0,
+      sqlState: ''
+    });
+  });
+
+  it('ADMIN-US-290 M10：函数的执行权被收回（permission denied）是 unknown，SQLSTATE 42501 照样交出', async () => {
+    const { supabase, members } = client();
+    supabase.next = {
+      data: null,
+      error: { message: 'permission denied for function rx_team_leave', details: null, code: '42501' },
+      status: 401
+    };
+    await expect(members.leave('acme')).rejects.toMatchObject({
+      code: 'unknown',
+      detail: 'permission denied for function rx_team_leave',
+      status: 401,
+      sqlState: '42501'
+    });
+  });
+
   it('没有细节的错误码、认不出的错误（网络、没部署参考 SQL）', async () => {
     const { supabase, members } = client();
     supabase.next = { data: null, error: { message: 'forbidden' } };
