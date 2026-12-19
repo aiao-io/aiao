@@ -249,3 +249,89 @@ describe('EntityDialog（真实组件）', () => {
     expect(pane.style.width).toBe('100vw');
   });
 });
+
+/** 缩放方向 → 把面板往外拉的指针位移，与按起点 (100, 50)、尺寸 720 × 600 算出的期望内联样式。 */
+const RESIZE_CASES = [
+  { dir: 'n', dx: 0, dy: -30, style: { left: '100px', top: '20px', height: '630px' } },
+  { dir: 's', dx: 0, dy: 30, style: { left: '100px', top: '50px', height: '630px' } },
+  { dir: 'e', dx: 40, dy: 0, style: { left: '100px', top: '50px', width: '760px' } },
+  { dir: 'w', dx: -40, dy: 0, style: { left: '60px', top: '50px', width: '760px' } },
+  { dir: 'ne', dx: 40, dy: -30, style: { left: '100px', top: '20px', width: '760px', height: '630px' } },
+  { dir: 'nw', dx: -40, dy: -30, style: { left: '60px', top: '20px', width: '760px', height: '630px' } },
+  { dir: 'se', dx: 40, dy: 30, style: { left: '100px', top: '50px', width: '760px', height: '630px' } },
+  { dir: 'sw', dx: -40, dy: 30, style: { left: '60px', top: '50px', width: '760px', height: '630px' } }
+] as const;
+
+/**
+ * 八向缩放与全屏还原：四边与四角按真实尺寸缩放（happy-dom 不排版，面板尺寸与起点用桩值），
+ * 拖动、缩放后全屏再还原回到全屏前的位置与尺寸。
+ */
+describe('EntityDialog（八向缩放与全屏还原）', () => {
+  function renderDialog() {
+    render(
+      <Dialog open onClose={vi.fn()} width='720px' height='80vh'>
+        <EntityDialog title='标题'>
+          <div>内容</div>
+        </EntityDialog>
+      </Dialog>
+    );
+    const pane = document.querySelector('.rx-dialog-pane') as HTMLDivElement;
+    const title = [...pane.querySelectorAll('span')].find(s => s.textContent === '标题') as HTMLElement;
+    return { pane, title };
+  }
+
+  /** 面板的布局桩：起点 (left, top)，尺寸 720 × 600。 */
+  function stubPaneLayout(pane: HTMLElement, left = 100, top = 50): void {
+    Object.defineProperties(pane, {
+      offsetWidth: { configurable: true, value: 720 },
+      offsetHeight: { configurable: true, value: 600 }
+    });
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, top, 720, 600));
+  }
+
+  it.each(RESIZE_CASES)('$dir 手柄按指针位移改变面板尺寸与起点', ({ dir, dx, dy, style }) => {
+    const { pane } = renderDialog();
+    stubPaneLayout(pane);
+    const initial = { width: pane.style.width, height: pane.style.height };
+
+    fireEvent.mouseDown(pane.querySelector(`.resize-${dir}`) as HTMLElement, { clientX: 500, clientY: 300 });
+    fireEvent.mouseMove(document, { clientX: 500 + dx, clientY: 300 + dy });
+    fireEvent.mouseUp(document);
+
+    // 纯纵向手柄不动宽度，纯横向手柄不动高度
+    const expected = { ...initial, ...style };
+    expect({
+      left: pane.style.left,
+      top: pane.style.top,
+      width: pane.style.width,
+      height: pane.style.height
+    }).toEqual(expected);
+  });
+
+  it('拖动、缩放后全屏再还原：面板回到全屏前的位置与尺寸', () => {
+    const { pane, title } = renderDialog();
+    stubPaneLayout(pane);
+    fireEvent.pointerDown(title, { pointerId: 1, clientX: 100, clientY: 100, button: 0 });
+    fireEvent.pointerMove(title, { pointerId: 1, clientX: 140, clientY: 130 });
+    fireEvent.pointerUp(title, { pointerId: 1 });
+    stubPaneLayout(pane, 140, 80);
+    fireEvent.mouseDown(pane.querySelector('.resize-se') as HTMLElement, { clientX: 500, clientY: 300 });
+    fireEvent.mouseMove(document, { clientX: 540, clientY: 330 });
+    fireEvent.mouseUp(document);
+    const rect = () => ({
+      left: pane.style.left,
+      top: pane.style.top,
+      width: pane.style.width,
+      height: pane.style.height,
+      translate: pane.style.translate
+    });
+    const before = rect();
+    expect(before).toEqual({ left: '140px', top: '80px', width: '760px', height: '630px', translate: 'none' });
+
+    fireEvent.click(pane.querySelector('[aria-label="全屏"]') as HTMLElement);
+    expect(rect()).toEqual({ left: '0px', top: '0px', width: '100vw', height: '100vh', translate: 'none' });
+
+    fireEvent.click(pane.querySelector('[aria-label="退出全屏"]') as HTMLElement);
+    expect(rect()).toEqual(before);
+  });
+});
