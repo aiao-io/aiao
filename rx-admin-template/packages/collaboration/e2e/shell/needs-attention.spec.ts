@@ -463,7 +463,8 @@ test(
     await expect(details).toContainText(t('版本标识'));
     // 重试送达后再造一次网络中断：命令请求连同自动重发都在发出时断网
     await actionOf(page, 'uncertain', 'retry').click();
-    await expect(items(page)).toHaveCount(0);
+    // 重试的记录留到收到回复才清（重读、查回执、上传、确认整轮走完），整轮负载下会超过默认的 5 秒
+    await expect(items(page)).toHaveCount(0, { timeout: 30_000 });
     await openView(page, '分支');
     await createRecord(page, '资产分类', { 分类名: '断网' });
     await dropCommands(page);

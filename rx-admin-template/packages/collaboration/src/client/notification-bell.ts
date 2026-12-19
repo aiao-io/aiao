@@ -228,7 +228,8 @@ export function mountNotifications(host: HTMLElement, options: NotificationBellO
     const node = element(
       'button',
       '',
-      'btn btn-ghost btn-sm btn-square relative focus-visible:outline-2 focus-visible:outline-primary'
+      // 子元素（图标、未读角标）不接指针事件：未读数变化时它们会被换掉，按在上面的点击目标始终是常驻的按钮本身
+      'btn btn-ghost btn-sm btn-square relative focus-visible:outline-2 focus-visible:outline-primary [&>*]:pointer-events-none'
     );
     node.type = 'button';
     node.dataset['testid'] = 'shell-notifications';
