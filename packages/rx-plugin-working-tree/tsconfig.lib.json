@@ -18,7 +18,8 @@
     "src/**/*.test.js",
     "src/**/*.spec.js",
     "src/**/*.test.jsx",
-    "src/**/*.spec.jsx"
+    "src/**/*.spec.jsx",
+    "src/**/__tests__/**/*"
   ],
   "extends": "../../tsconfig.base.json",
   "include": ["src/**/*.ts"],
