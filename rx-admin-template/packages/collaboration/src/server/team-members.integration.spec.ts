@@ -3,8 +3,12 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Permission } from '../model.js';
-import { roleIds, rolePresets } from '../roles.js';
+import { CollaborationReader } from '../reader.js';
+import { roleIds, roleOf, rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { maskEmail } from './audit-details.js';
+import { pgReadSource } from './pg-read.js';
+import { PgWorkspaceLoader } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
 import {
   asMember,
@@ -477,6 +481,102 @@ describe('引擎命令与平台成员命令的锁（ADMIN-US-290 阶段 M，M7�
     expect((await teamMember(bench, editor.id)).permissions).toEqual([...rolePresets.reviewer]);
   });
 });
+
+describe('触发器用的 SQL 函数与 TypeScript 同口径（ADMIN-US-290 阶段 M，T8）', () => {
+  it('role_of() 与 roleOf()：五个预设、乱序与重复、自定义组合与空集合逐个相同', async () => {
+    const fixtures: Permission[][] = [
+      ...roleIds.map(id => [...rolePresets[id]]),
+      ['comment', 'read', 'edit'],
+      ['read', 'read', 'review', 'comment'],
+      ['read', 'edit'],
+      ['read', 'manage'],
+      ['edit'],
+      []
+    ];
+    const { rows } = await pool.query<{ position: number; role: string }>(
+      `SELECT f.position::int, admin_private.role_of(ARRAY(SELECT jsonb_array_elements_text(f.value))) AS role
+       FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS f(value, position) ORDER BY f.position`,
+      [JSON.stringify(fixtures)]
+    );
+    expect(rows.map(row => row.role)).toEqual(fixtures.map(roleOf));
+  });
+
+  it('mask_email() 与 maskEmail()：大小写、加号与多个 @ 的写法相同；不是邮箱时两边都报错', async () => {
+    const masked = async (email: string) =>
+      (await pool.query<{ masked: string }>('SELECT admin_private.mask_email($1) AS masked', [email])).rows[0].masked;
+    for (const email of [
+      'Jane@Example.com',
+      'a@b.c',
+      'x+tag@Sub.Example.org',
+      'we@ird@double.test',
+      'Ünïcode@例子.测试'
+    ])
+      expect(await masked(email), email).toBe(maskEmail(email));
+    for (const email of ['noat', '@example.test', 'user@'])
+      await expect(masked(email), email).rejects.toThrow(/mask_email expects a validated email address/);
+    for (const email of ['noat', '@example.test', 'user@']) expect(() => maskEmail(email), email).toThrow();
+  });
+
+  it('owned_work() 与服务端加载器、浏览器读取的 ownedWork() 相同：进行中的分支与变更请求计入，已归档、已合并的不计', async () => {
+    const bench = await workbench('owned');
+    const editor = person('owned-editor');
+    await join(bench, [[editor, rolePresets.editor]]);
+    await engineOp(bench, bench.admin, { type: 'policy', stages: [], expectedVersion: 1 });
+    // 审核中：一条分支、一条变更请求；只推送：一条分支；归档：不计；合并：不计
+    await openRequest(bench, editor);
+    await pushedTask(bench, editor);
+    const archived = await pushedTask(bench, editor);
+    const { rows: state } = await pool.query<{ revision: number }>(
+      'SELECT revision FROM admin_private.task_states WHERE team_id = $1 AND app_id = $2 AND task_id = $3',
+      [bench.teamId, bench.appId, archived]
+    );
+    await engineOp(bench, editor, { type: 'archive_task', taskId: archived, expectedRevision: state[0].revision });
+    const merged = await openRequest(bench, editor);
+    const { rows: candidate } = await pool.query<{ target: string }>(
+      'SELECT target FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
+      [bench.teamId, bench.appId, merged.candidateId]
+    );
+    await engineOp(bench, bench.admin, {
+      type: 'merge',
+      prId: merged.prId,
+      candidateId: merged.candidateId,
+      expectedSource: merged.source,
+      expectedTarget: candidate[0].target
+    });
+    const sql = (
+      await pool.query<{ branches: string; requests: string }>(
+        'SELECT branches, requests FROM admin_private.owned_work($1, $2, $3)',
+        [bench.teamId, bench.appId, editor.id]
+      )
+    ).rows.map(row => ({ branches: Number(row.branches), requests: Number(row.requests) }))[0];
+    expect(sql).toEqual({ branches: 2, requests: 1 });
+    const loader = new PgWorkspaceLoader(pool, bench.teamId, bench.appId);
+    await loader.ownedWork(editor.id);
+    expect(loader.state.owned?.[editor.id]).toEqual(sql);
+    const reader = new CollaborationReader(() => pgReadSource(pool, bench.admin.id));
+    expect(await reader.ownedWork({ teamId: bench.teamId, appId: bench.appId, name: 'owned' }, editor.id)).toEqual(sql);
+  });
+});
+
+/** 建一条已推送一个版本的分支（不送审），返回分支标识。 */
+async function pushedTask(bench: Bench, who: Identity): Promise<string> {
+  const taskId = randomUUID();
+  const { rows } = await pool.query<{ head: string }>(
+    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+    [bench.teamId, bench.appId]
+  );
+  const parent = rows[0].head;
+  await engineOp(bench, who, { type: 'task', id: taskId, name: 'owned', expectedHead: parent });
+  const commit = taskCommit({
+    id: randomUUID(),
+    parent,
+    authorId: who.id,
+    message: 'owned',
+    changes: diffAssets({}, { [randomUUID()]: { entity: 'AssetCategory', fields: { name: `owned-${randomUUID()}` } } })
+  });
+  await engineOp(bench, who, { type: 'upload', register: null, taskId, expectedHead: parent, commits: [commit] });
+  return taskId;
+}
 
 /** 经 Admin 的命令入口执行一条引擎命令（分支、变更请求、审核、主干保护：阶段 M 之后仍由 Admin 引擎执行）。 */
 function engineOp(bench: Bench, who: Identity, data: Record<string, unknown>) {
