@@ -20,7 +20,7 @@ pnpm nx run website:preview
 | 触发                                 | Pages branch   | 地址与行为                                                              |
 | ------------------------------------ | -------------- | ----------------------------------------------------------------------- |
 | PR 创建、重新打开、更新提交          | `pr-<PR 编号>` | `https://pr-<PR 编号>.<项目子域>.pages.dev`，同一个 PR 始终更新同一地址 |
-| main 推送或在 main 手动运行 workflow | `main`         | 完整 CI 通过后发布到 `https://rx.aiao.io`                               |
+| main 推送或在 main 手动运行 workflow | `main`         | 完整 CI 通过后发布到 `https://docs.aiao.io`                             |
 
 PR 预览与现有 CI 并行构建，不需要等全仓检查结束。部署成功后，机器人会在 PR 中创建或更新同一条预览评论，包含固定地址、本次部署快照、head SHA 与 Actions 日志；Actions job summary 也会记录地址。写评论的权限仅授予独立的 PR 评论 job。Pages 的实际项目子域来自 API，不能假定一定是 `rx.pages.dev`。
 
@@ -37,13 +37,15 @@ PR 预览与现有 CI 并行构建，不需要等全仓检查结束。部署成�
 
 同仓库分支作者视为可信维护者，可以修改工作流并接触仓库级部署凭据；当前方案不隔离恶意的同仓库 PR。API Token 应限制在托管此站点的账户，只授予 Pages Edit。若需要隔离同仓库作者，应改成默认分支上的受保护发布流程，由独立 runner 接收构建产物，并把凭据放入需要审批的 environment；单纯改 checkout ref 不能建立这个隔离。
 
-工作流会创建或复用名为 `rx` 的 Pages Direct Upload 项目，校验其 `production_branch` 为 `main`。正式发布后关联 `rx.aiao.io`，并打印域名验证状态。**域名关联不等于 DNS 已切换。** 首次迁移按以下顺序完成：
+工作流会创建或复用名为 `rx` 的 Pages Direct Upload 项目，校验其 `production_branch` 为 `main`。正式发布后关联 `docs.aiao.io`，并打印域名验证状态。**域名关联不等于 DNS 已切换。** 首次迁移按以下顺序完成：
 
 1. 停止旧 Netlify 项目的自动构建，移除 GitHub 分支保护中旧 Netlify required check。删除仓库的 `netlify.toml` 不会解绑 Netlify 控制台中的 Git 集成。
 2. 配置上述 secrets，运行 PR 预览并检查三端 demo、搜索和文档。
 3. 合入 main，等正式构建与 Pages 发布成功。
-4. 在 `aiao.io` DNS 中把 `rx` 原来指向 Netlify 的记录改为 CNAME，目标使用 job summary 中打印的实际 `<项目子域>.pages.dev`。同名旧记录需替换。也可以在 Cloudflare Pages 的 Custom domains 页面确认 DNS 变更。
+4. 在 `aiao.io` DNS 中把 `docs` 记录改为 CNAME，目标使用 job summary 中打印的实际 `<项目子域>.pages.dev`。同名旧记录需替换。也可以在 Cloudflare Pages 的 Custom domains 页面确认 DNS 变更。
 5. 等域名状态和证书生效，检查正式首页、`/docs/getting-started`、`/demos/react/todo`、`/llms.txt`。预览链接继续指向各自 PR。
+
+同一账号里一个自定义域名只能属于一个 Pages 项目。`docs.aiao.io` 还挂在别的项目上（例如改名前的旧项目）时，Bind production domain 会报出那个项目名后失败，不会去抢域名：先在那个项目的 Custom domains 里移除它，重跑失败的 job，再按第 4 步把 CNAME 改指本项目子域。
 
 CI token 只需要 Pages 权限；DNS 切换由域名管理界面完成。仓库已移除 Netlify 构建配置和插件，原有全站隔离头、安全头、LLM 文本类型与缓存规则统一放在 `website/public/_headers`。三端 demo 的 SPA 深链规则由 `_redirects` 管理。整站构建会复制三端入口到 `demo/<框架>.html`，并给实际 JS/WASM/SW 资源生成精确规则，避免 Pages 的 rewrite 优先级吞掉资源；深链目标使用无扩展名路径，避免 HTML 规范化重定向丢失当前路由。生成规则超过 Pages 的 2,000 条静态规则上限时，构建会失败。
 

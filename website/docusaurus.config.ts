@@ -41,7 +41,7 @@ const config: Config = {
   },
 
   // 在此处设置站点的生产 URL
-  url: 'https://rx.aiao.io',
+  url: 'https://docs.aiao.io',
   // 设置站点服务的 /<baseUrl>/ 路径名
   // 对于 GitHub Pages 部署，通常是 '/<projectName>/'
   baseUrl: '/',

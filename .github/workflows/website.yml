@@ -136,7 +136,7 @@ jobs:
             echo "本次构建：$DEPLOYMENT_URL"
             echo
             if [ "$DEPLOYMENT_BRANCH" = main ]; then
-              echo '正式域名：https://rx.aiao.io（首次迁移需完成 DNS 指向与证书验证）'
+              echo '正式域名：https://docs.aiao.io（首次迁移需完成 DNS 指向与证书验证）'
               echo "DNS CNAME 目标：$SUBDOMAIN"
             else
               echo "PR 固定预览：$ALIAS_URL"
