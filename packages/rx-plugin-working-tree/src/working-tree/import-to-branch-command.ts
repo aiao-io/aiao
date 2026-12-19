@@ -49,8 +49,8 @@ import { readCommitBranchRef } from '../commit/list-commits.js';
 import { buildAdvanceHeadCas } from '../commit/write-commit.js';
 import { writeUncapturedChangeRows } from './capture-hook.js';
 import { readWorkingTreeStateRow } from './capture-runtime.js';
-import { checkCommitExchangeBatch } from './import-batch.js';
 import {
+  findMalformedBatch,
   findUnwritableEntity,
   insertImportedCommits,
   isEmptyHead,
@@ -312,8 +312,8 @@ export const importWorkingTreeCommitsToBranch = async (
   if ('rejection' in target) return target.rejection;
   const { ref } = target;
 
-  const malformed = checkCommitExchangeBatch(commits);
-  if (malformed) return { ok: false, reason: 'invalid_batch', ...malformed };
+  const malformed = findMalformedBatch(commits, options.shallow);
+  if (malformed) return malformed;
   const { rejection, existing, shallowRoots } = await verifyContent(executor, context, commits, options.shallow);
   if (rejection) return rejection;
   const fresh = commits.filter(record => !existing.has(record.commitId));

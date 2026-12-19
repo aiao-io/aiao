@@ -89,7 +89,7 @@ import { loadCommitsByIds, readCommitBranchRef } from '../commit/list-commits.js
 import { buildAdvanceHeadCas, buildCommitRows } from '../commit/write-commit.js';
 import { readActiveBranchToken, readWorkingTreeStateRow } from './capture-runtime.js';
 import { findCommitConflict, type CommitConflict, type WorkingTreeCredentials } from './commit-conflict.js';
-import { checkCommitExchangeBatch, type CommitImportBatchProblem } from './import-batch.js';
+import { checkCommitExchangeBatch, checkShallowBaseRows, type CommitImportBatchProblem } from './import-batch.js';
 import { findImportPreconditionMismatch, type ImportApplyingCommit } from './import-precondition.js';
 import { hasProjectionWrites, projectionActionsOf } from './projection-actions.js';
 import { readActiveRestoreSessionRow } from './restore-session-transitions.js';
@@ -125,7 +125,10 @@ export type CommitImportOptions = WorkingTreeCredentials & CommitShallowImportOp
 export interface CommitShallowBase {
   /** 浅边界之外的那个提交：批次里最早那批提交缺的父，本机不下载它 */
   readonly parentId: string;
-  /** 那个提交时的数据：受版本控制的每一行一个插入单元；加深时为空数组 */
+  /**
+   * 那个提交时的数据：受版本控制的每一行一个插入单元；加深时为空数组。
+   * 单元与提交里的单元同一套形状规则，不合即整批 `invalid_batch`（`commitId` 为 `null`），加深时也判
+   */
   readonly rows: readonly CommitChangeUnitContent[];
 }
 
@@ -212,7 +215,7 @@ export type CommitImportResult =
       readonly reason: 'invalid_batch';
       /** 哪一种毛病 */
       readonly problem: CommitImportBatchProblem;
-      /** 出毛病的那个提交；`empty_batch` 与认不出 id 的记录为 `null` */
+      /** 出毛病的那个提交；`empty_batch`、认不出 id 的记录与浅导入的起点数据（`shallow.rows`）为 `null` */
       readonly commitId: string | null;
     }
   | {
@@ -336,6 +339,25 @@ const findUnregisteredEntity = (
     if (unit) return unsupportedEntity('unregistered', record.commitId, unit);
   }
   return undefined;
+};
+
+/**
+ * 批次形状：先判交换记录，再判浅导入的起点数据；第一处毛病交成 `invalid_batch`，都合格时为 `undefined`。
+ *
+ * @param commits - 批次
+ * @param shallow - 调用方给的浅边界；没有时只判交换记录
+ * @returns 被拒出口，或 `undefined`
+ *
+ * @remarks
+ * 两个导入入口（`importCommits()` / `importCommitsToBranch()`）共用这一处：起点数据与第一个提交一起叠到业务表上，
+ * 只在一个入口上判形状的话，另一个入口上缺了补丁的单元会走到前像核对的不变量上抛内部错误（US-329）。
+ */
+export const findMalformedBatch = (
+  commits: readonly CommitExchangeRecord[],
+  shallow: CommitShallowBase | undefined
+): CommitImportRejection | undefined => {
+  const finding = checkCommitExchangeBatch(commits) ?? (shallow ? checkShallowBaseRows(shallow.rows) : undefined);
+  return finding ? { ok: false, reason: 'invalid_batch', ...finding } : undefined;
 };
 
 /**
@@ -962,8 +984,8 @@ export const importWorkingTreeCommits = async (
     return { ok: false, reason: 'dirty_working_tree' };
   }
 
-  const malformed = checkCommitExchangeBatch(commits);
-  if (malformed) return { ok: false, reason: 'invalid_batch', ...malformed };
+  const malformed = findMalformedBatch(commits, options.shallow);
+  if (malformed) return malformed;
   const { rejection, existing, shallowRoots } = await verifyContent(executor, context, commits, options.shallow);
   if (rejection) return rejection;
   const fresh = commits.filter(record => !existing.has(record.commitId));

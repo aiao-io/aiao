@@ -19,6 +19,7 @@ import { CommitShallow } from '../../commit/commit-shallow.entity.js';
 import { Commit } from '../../commit/commit.entity.js';
 import {
   importWorkingTreeCommits,
+  type CommitImportBatchProblem,
   type CommitImportOptions,
   type CommitShallowBase
 } from '../../working-tree/import-command.js';
@@ -144,6 +145,36 @@ describe('浅导入：起点数据先叠，链首登记为浅边界（US-329）'
       CommitEncryptedAtRestError
     );
     expect(writesOf(scene)).toEqual([]);
+  });
+});
+
+describe('起点数据的形状：与提交单元同一套规则，不合即 invalid_batch（US-329）', () => {
+  it.each<[string, CommitImportBatchProblem, unknown]>([
+    ['插入缺正向补丁', 'invalid_unit', [unitOf('note-s', 'insert', null, null)]],
+    ['修改缺反向补丁', 'invalid_unit', [unitOf('note-s', 'update', { title: 'S' }, null)]],
+    ['删除缺反向补丁', 'invalid_unit', [unitOf('note-s', 'delete', null, null)]],
+    ['rows 不是数组', 'invalid_units', null]
+  ])('%s：%s，commitId 为 null，零写入', async (_case, problem, rows) => {
+    const scene = sceneAtEmptyBaseline();
+    const malformed = { parentId: BEYOND, rows: rows as CommitShallowBase['rows'] };
+
+    const result = await importOnce(scene, [recordOf({ commitId: R1, parentIds: [BEYOND] })], malformed);
+
+    expect(result).toEqual({ ok: false, reason: 'invalid_batch', problem, commitId: null });
+    expect(writesOf(scene)).toEqual([]);
+  });
+
+  it('加深时起点数据不叠，形状照样判：带了坏单元即 invalid_batch，边界不挪', async () => {
+    const scene = sceneAtShallowHead();
+
+    const result = await importOnce(scene, [recordOf({ commitId: BEYOND, parentIds: [FURTHER] })], {
+      parentId: FURTHER,
+      rows: [unitOf('note-s', 'insert', null, null)]
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'invalid_batch', problem: 'invalid_unit', commitId: null });
+    expect(writesOf(scene)).toEqual([]);
+    expect(shallowIdsOf(scene)).toEqual([R1]);
   });
 });
 

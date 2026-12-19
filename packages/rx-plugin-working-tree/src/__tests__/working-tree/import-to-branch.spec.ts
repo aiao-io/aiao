@@ -26,7 +26,7 @@ import { CommitForkPoint } from '../../commit/commit-fork-point.entity.js';
 import { CommitShallow } from '../../commit/commit-shallow.entity.js';
 import { Commit } from '../../commit/commit.entity.js';
 import { buildAdvanceHeadCas } from '../../commit/write-commit.js';
-import type { CommitShallowBase } from '../../working-tree/import-command.js';
+import type { CommitImportBatchProblem, CommitShallowBase } from '../../working-tree/import-command.js';
 import {
   importWorkingTreeCommitsToBranch,
   type CommitBranchImportOptions
@@ -784,6 +784,23 @@ describe('浅导入到目标分支（US-329）', () => {
     ]);
     expect(transactionIdsOf(scene)).toHaveLength(1);
     expect((scene.probe.rowsOf(CommitShallow) as CommitShallow[]).map(row => row.id)).toEqual([R1]);
+  });
+
+  it.each<[string, CommitImportBatchProblem, unknown]>([
+    ['插入缺正向补丁', 'invalid_unit', [unitOf('note-s', 'insert', null, null)]],
+    ['修改缺反向补丁', 'invalid_unit', [unitOf('note-s', 'update', { title: 'S' }, null)]],
+    ['rows 不是数组', 'invalid_units', null]
+  ])('起点数据%s：%s，commitId 为 null，零写入', async (_case, problem, rows) => {
+    const scene = sceneWithEmptyTrunk([]);
+    const malformed = { parentId: BEYOND, rows: rows as CommitShallowBase['rows'] };
+
+    const result = await importToTrunk(scene, [recordOf({ commitId: R1, parentIds: [BEYOND] })], {
+      ...CREDENTIALS,
+      shallow: malformed
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'invalid_batch', problem, commitId: null });
+    expect(writesOf(scene)).toEqual([]);
   });
 
   it('加深：批次的头正是已登记边界缺的父——只写节点、挪边界，目标分支的头与变更日志不动', async () => {

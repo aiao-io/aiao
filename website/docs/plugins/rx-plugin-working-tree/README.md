@@ -631,6 +631,7 @@ const result = await db.workingTree.importCommits(recentCommits, {
 ```
 
 - **为什么要带 `rows`**：每个提交的 ChangeSet 是相对第一父的增量，只收最近一段历史时，业务表要有一个起点才能叠上去——边界之外那个提交时的数据由服务端随批次给出，只在快进链从浅边界开始（目标分支此刻为空）时先叠上去。
+- **`rows` 的形状与提交里的单元同一套规则**（插入只有 `patch`、修改两份补丁都有、删除只有 `inversePatch`，九列各合取值域）：不是数组或有一个单元不合，就是整批 `invalid_batch`（`problem` 为 `invalid_units` / `invalid_unit`，`commitId` 为 `null`），一行不写；加深时不叠 `rows`，形状照样判。
 - **浅边界**：批次里父是 `parentId` 的提交登记为浅边界（系统表 `rx_commit_shallow`，按提交 id 主键，本机状态、不同步）。提交图的遍历、损坏守卫、`listCommits()`、可达性判定都在边界提交上停下，不把「父读不回来」判成损坏，之后照常提交、切分支、导入新提交。
 - **除 `parentId` 之外的缺父照旧整批拒绝**（`missing_parent`）；不带 `shallow` 时与以前完全一样。
 - **`listCommits()` 的 `shallow` 位**：这一页含有边界提交时为 `true`，表示更早的历史没有下载。
