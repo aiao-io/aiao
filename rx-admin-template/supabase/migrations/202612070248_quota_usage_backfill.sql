@@ -1,8 +1,9 @@
 BEGIN;
 -- 配额用量的存量回填与工作区投影（ADMIN-US-248，契约 C10）：原在 202612070248_quota.sql 的末尾；那一份改由 @aiao/supabase-sql 的配额模板
 -- 生成（US-915，限额覆盖值、用量与成员份额三组列及专用角色的列级授权）之后，Admin 独有的两段拆到紧随其后的本文件，语句不变：
---   1. 存量回填（只动还是 0 的行，可重复执行）：主干版本数沿共享头的第一父链数到根（不含根）；存储与成员的分支用量按已有版本的变更行近似回填
---      （变更行整行 JSON 的字节数；之后的写入按引擎的口径累加）。
+--   1. 存量回填（只动还是 0 的行，可重复执行）：主干版本数沿共享头的第一父链数到根（不含根）；存储按已有版本的变更行近似回填
+--      （变更行整行 JSON 的字节数；之后的写入按引擎的口径累加）。成员的分支用量不回填（ADMIN-US-290 阶段 M）：成员表变成兼容视图、
+--      用量移到 admin_private.member_usage，切换从零重建（D-31、D-42 第 4 项），没有阶段 M 之前的分支版本要补算。
 --   2. 只读投影 public.admin_workspaces 在末尾追加 mainline_versions、storage_bytes、quota_versions、quota_storage；202611180002 的投影语句改为
 --      只在投影不存在时创建，按名称顺序重跑全部迁移时不把这里追加的列删掉。
 -- 全部语句幂等，可重复执行。
@@ -30,18 +31,6 @@ WITH sized AS (
 UPDATE public.admin_workspace_versions v SET storage_bytes = sized.bytes
 FROM sized
 WHERE v.team_id = sized.team_id AND v.app_id = sized.app_id AND v.storage_bytes = 0;
-WITH authored AS (
-  SELECT c.team_id, c.app_id, c.author_id, count(DISTINCT c.id)::bigint AS versions,
-    coalesce(sum(octet_length(to_jsonb(cc)::text)), 0)::bigint AS bytes
-  FROM admin_private.commits c
-  LEFT JOIN admin_private.commit_changes cc ON cc.team_id = c.team_id AND cc.app_id = c.app_id AND cc.commit_id = c.id
-  WHERE c.kind = 'normal' AND c.candidate_id IS NULL AND c.author_id IS NOT NULL
-  GROUP BY c.team_id, c.app_id, c.author_id
-)
-UPDATE admin_private.memberships m SET branch_versions = authored.versions, branch_bytes = authored.bytes
-FROM authored
-WHERE m.team_id = authored.team_id AND m.app_id = authored.app_id AND m.user_id = authored.author_id
-  AND m.branch_versions = 0 AND m.branch_bytes = 0;
 
 -- 2. 投影：末尾追加用量与配额覆盖值
 DO $$ BEGIN

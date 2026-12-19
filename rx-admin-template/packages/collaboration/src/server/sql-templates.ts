@@ -1,19 +1,22 @@
 import { auditArchiveSql, callerGrantsSql, invitationsSql, quotaSql, type MembersTable } from '@aiao/supabase-sql';
 import { permissions } from '../model.js';
+import { roleIds, rolePresets } from '../roles.js';
 
 /**
- * 由 `@aiao/supabase-sql` 模板按 Admin 参数生成的四份产品迁移（US-915 AC#6）。
+ * 生成的产品迁移（US-915 AC#6，ADMIN-US-290 阶段 M）：四份由 `@aiao/supabase-sql` 模板按 Admin 参数生成，一份（`role_of()`）由角色预设
+ * `rolePresets` 生成。
  *
- * 授权快照、审计归档、邀请与配额的设计只在模板里维护一份：这四个文件是生成物，不要手改——改这里的参数，再运行
- * `pnpm nx run admin-collaboration:generate-sql` 重写它们；`sql-templates.spec.ts` 核对磁盘上的文件与按参数渲染的结果逐字相同。
- * 模板只覆盖四份迁移里通用的那一部分；Admin 独有的部分各拆成紧随其后的一份手写迁移：
+ * 授权快照、审计归档、邀请预览与配额的设计只在模板里维护一份，角色的判定只在 `roles.ts` 里维护一份：这五个文件是生成物，不要手改——改这里的
+ * 参数（或角色预设），再运行 `pnpm nx run admin-collaboration:generate-sql` 重写它们；`sql-templates.spec.ts` 核对磁盘上的文件与按参数渲染的
+ * 结果逐字相同。模板只覆盖迁移里通用的那一部分；Admin 独有的部分各拆成紧随其后的一份手写迁移：
  * - 通知的类别与详情（原在邀请预览那一份里）→ `202612020245_notification_kinds.sql`；
  * - 配额用量的存量回填与工作区投影追加的四列 → `202612070248_quota_usage_backfill.sql`；
- * - 团队的作用域 `team:<团队>`（读 `rx_team.members`）、Admin 成员表到 `rx_team` 的镜像与平台命令入口角色的成员资格
- *   （ADMIN-US-290 阶段 A）→ `202611290001_team_grants.sql`：它重新定义 `rx_caller_grants()`，同时给出团队与团队 × 应用两种作用域键，
- *   模板只有一张成员表、一种作用域，渲染不出这一份。
- * 邀请的命令（接受、拒绝、重发）在 Admin 由领域引擎执行（`membership.ts`），所以邀请模板只取状态约束与预览两部分，
- * 令牌入参按引擎的口径取摘要（客户端算好 SHA-256 再传）。
+ * - 团队的作用域 `team:<团队>`（读 `rx_team.members`）、平台成员与邀请命令的执行权、工作区删除时的团队清理与平台命令入口角色的成员资格
+ *   （ADMIN-US-290）→ `202611290001_team_grants.sql`：它重新定义 `rx_caller_grants()`，同时给出团队与团队 × 应用两种作用域键，模板只有
+ *   一张成员表、一种作用域，渲染不出这一份；
+ * - 挂在平台成员表与邀请表上的规则与事件触发器（ADMIN-US-290 阶段 M）→ 紧随 `role_of()` 的 `202612190290_team_member_events.sql`。
+ * 阶段 M 起成员与邀请的命令是平台的 `rx_team_*` RPC（团队 SQL 03、04），邀请模板只取预览：按团队读平台的成员、邀请与团队表，令牌入参
+ * 取摘要（原始令牌只出现在接受与拒绝的请求体里，ADMIN-US-245）。成员表变成兼容视图之后，配额的成员份额改在 `admin_private.member_usage`。
  */
 
 /** 生成文件开头的说明（英文：协作包源码里的汉字字面量都要进界面词条目录，这两行不是界面文字）：来源模板与重新生成的命令。 */
@@ -22,17 +25,60 @@ const generated = (template: string, stories: string) => [
   'change packages/collaboration/src/server/sql-templates.ts and run pnpm nx run admin-collaboration:generate-sql.'
 ];
 
-/** Admin 的成员表：按团队与应用分区，形状与模板的成员表一致。 */
+/** Admin 的成员表：成员的兼容视图（ADMIN-US-290 阶段 M），按团队与应用分区，形状与模板的成员表一致。 */
 const members: MembersTable = { table: 'admin_private.memberships', partition: ['team_id', 'app_id'] };
+/** 平台的成员表（团队 SQL 02 建）：按团队分区，邀请预览读它。 */
+const teamMembers: MembersTable = { table: 'rx_team.members', partition: ['team_id'] };
 const workspaces = 'admin_private.workspaces';
 
-/** 一份生成的迁移：文件名与渲染函数。 */
+/** 一份生成的迁移：文件名、渲染函数，以及语义比对（`scripts/sql-templates-parity.mjs`）的原版。 */
 export interface GeneratedMigration {
   file: string;
   render: () => string;
+  /**
+   * 语义比对的原版：`base` 换回比对基线（默认 `main`）里的手写原文；`none` 没有适用的手写原文——阶段 M 新生成的、或改了参数而原文读写的
+   * 表在阶段 M 已经不在（成员表变成视图、Admin 的邀请表删掉），比对两边都装生成物，紧随其后拆出去的手写迁移两边也都装。
+   */
+  original: 'base' | 'none';
 }
 
-/** 四份生成的迁移，按文件名排序。 */
+/** SQL 的文本数组字面量。 */
+const textArray = (values: readonly string[]) => `ARRAY[${values.map(value => `'${value}'`).join(', ')}]::text[]`;
+
+/**
+ * `admin_private.role_of()` 的迁移（ADMIN-US-290 阶段 M，M14）：按集合相等逐个对照五个角色预设，都不等时是 `custom`，与 `roles.ts` 的
+ * `roleOf()` 同一口径。成员与邀请的审计快照（角色）由触发器写，按这个函数取角色；预设只在 `rolePresets` 里维护一份，生成之后两边不会走样。
+ */
+function memberRolesSql(): string {
+  const cases = roleIds.map(id => {
+    const preset = textArray(rolePresets[id]);
+    return `    WHEN p_permissions @> ${preset} AND p_permissions <@ ${preset} THEN '${id}'`;
+  });
+  return [
+    '-- Generated from rolePresets (packages/collaboration/src/roles.ts) for ADMIN-US-290 phase M (M14). Do not edit by hand:',
+    '-- change rolePresets or packages/collaboration/src/server/sql-templates.ts and run pnpm nx run admin-collaboration:generate-sql.',
+    '-- ============================================',
+    '-- Role of a permission set (roleOf() in roles.ts)',
+    '-- ============================================',
+    '-- Set equality with each of the five role presets in order; custom when none matches. The member and invitation triggers',
+    '-- (202612190290_team_member_events.sql) record the role in the audit snapshot with it. Owner only. Idempotent.',
+    'BEGIN;',
+    '',
+    'CREATE OR REPLACE FUNCTION admin_private.role_of(p_permissions text[])',
+    'RETURNS text',
+    "LANGUAGE sql IMMUTABLE SET search_path = '' AS $$",
+    '  SELECT CASE',
+    ...cases,
+    "    ELSE 'custom'",
+    '  END',
+    '$$;',
+    'REVOKE ALL ON FUNCTION admin_private.role_of(text[]) FROM PUBLIC, anon, authenticated;',
+    'COMMIT;',
+    ''
+  ].join('\n');
+}
+
+/** 五份生成的迁移，按文件名排序。 */
 export const generatedMigrations: readonly GeneratedMigration[] = Object.freeze([
   {
     file: '202611180003_audit_archive.sql',
@@ -59,7 +105,8 @@ export const generatedMigrations: readonly GeneratedMigration[] = Object.freeze(
           { name: 'audit_archive_thread', column: 'thread_id' }
         ],
         deniedRoles: ['PUBLIC', 'anon', 'authenticated', 'admin_collaboration']
-      })
+      }),
+    original: 'base'
   },
   {
     file: '202611290001_rx_caller_grants.sql',
@@ -71,26 +118,28 @@ export const generatedMigrations: readonly GeneratedMigration[] = Object.freeze(
         scope: 'team:{team_id}:app:{app_id}',
         // 用户端的购物车直写在调用者自己的个人分区（ADMIN-US-285），写策略经 rx_caller_scopes('edit') 读它：个人分区只有查看与编辑
         personalScope: { prefix: 'user:', permissions: permissions.filter(item => item === 'read' || item === 'edit') }
-      })
+      }),
+    original: 'base'
   },
   {
     file: '202612020245_invitation_preview_decline.sql',
     render: () =>
       invitationsSql({
-        header: generated('invitations', 'ADMIN-US-245'),
-        parts: ['states', 'preview'],
-        members,
-        invitationsTable: 'admin_private.invitations',
-        partitionTable: { table: workspaces, titleColumn: 'name', titleKey: 'workbench' },
+        header: generated('invitations', 'ADMIN-US-245, ADMIN-US-290 phase M'),
+        parts: ['preview'],
+        members: teamMembers,
+        invitationsTable: 'rx_team.invitations',
+        partitionTable: { table: 'rx_team.teams', titleColumn: 'name', titleKey: 'workbench' },
         tokenArgument: 'hash',
         functions: { preview: 'public.admin_invitation_preview' }
-      })
+      }),
+    original: 'none'
   },
   {
     file: '202612070248_quota.sql',
     render: () =>
       quotaSql({
-        header: generated('quota', 'ADMIN-US-248'),
+        header: generated('quota', 'ADMIN-US-248, ADMIN-US-290 phase M'),
         parts: ['columns'],
         limitsTable: workspaces,
         usageTable: 'public.admin_workspace_versions',
@@ -99,10 +148,16 @@ export const generatedMigrations: readonly GeneratedMigration[] = Object.freeze(
           { usage: 'mainline_versions', limit: 'quota_versions', member: 'branch_versions' },
           { usage: 'storage_bytes', limit: 'quota_storage', member: 'branch_bytes' }
         ],
-        memberUsageTable: members.table,
+        memberUsageTable: 'admin_private.member_usage',
         // 命令路径读覆盖值判定配额、写回用量：专用角色只读覆盖值两列，只改用量两列
         serviceRoles: ['admin_collaboration'],
         notify: false
-      })
+      }),
+    original: 'none'
+  },
+  {
+    file: '202612190290_member_roles.sql',
+    render: memberRolesSql,
+    original: 'none'
   }
 ]);

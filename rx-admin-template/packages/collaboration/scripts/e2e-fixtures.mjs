@@ -30,11 +30,11 @@ export const workspaceTables = [
   'admin_private.tasks',
   'admin_private.commit_changes',
   'admin_private.commits',
-  'admin_private.invitations',
   'admin_private.operations',
   'admin_private.policies',
   'admin_private.schemas',
-  'admin_private.memberships',
+  // 成员的分支用量（ADMIN-US-290 阶段 M）；成员与邀请在平台的 rx_team 表里，删最后一个工作区时由 team_cleanup() 随团队行一起删
+  'admin_private.member_usage',
   'admin_private.workspaces'
 ];
 

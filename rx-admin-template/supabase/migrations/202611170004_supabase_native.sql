@@ -52,11 +52,14 @@ CREATE OR REPLACE VIEW public.admin_members WITH (security_barrier = true) AS
   SELECT m.team_id, m.app_id, m.user_id, m.email, m.permissions, m.generation, m.seq
   FROM admin_private.memberships m
   WHERE m.active AND admin_private.can_read(m.team_id, m.app_id);
+-- 邀请记录（ADMIN-US-290 阶段 M）：邀请在平台的 rx_team.invitations（按团队，令牌只存摘要、不交出），这里按团队接上它的工作区，
+-- 列与原来相同；只有这个工作区的成员管理者读得到。邀请列表按 seq 分页读（`reader.ts`），不受 PostgREST 单次行数上限影响。
 CREATE OR REPLACE VIEW public.admin_invitations WITH (security_barrier = true) AS
-  SELECT i.team_id, i.app_id, i.id, i.email, i.permissions, i.inviter_id, i.version, i.expires_at, i.state,
+  SELECT w.team_id, w.app_id, i.id, i.email, i.permissions, i.inviter_id, i.version, i.expires_at, i.state,
     i.accepted_by, i.seq
-  FROM admin_private.invitations i
-  WHERE admin_private.can_manage(i.team_id, i.app_id);
+  FROM rx_team.invitations i
+  JOIN admin_private.workspaces w ON w.team_id = i.team_id
+  WHERE admin_private.can_manage(w.team_id, w.app_id);
 -- 分支投影的接替三列（接替自、原起点、被谁接替）由 202612040256 追加：这里只在投影还不存在时建出最初的样子，按名称顺序重跑时
 -- 不把追加的列写回去（CREATE OR REPLACE VIEW 不能删列）
 DO $$ BEGIN

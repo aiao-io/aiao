@@ -1,12 +1,13 @@
 BEGIN;
 -- 工作区整行 JSONB 拆表（ADMIN-US-218 切片 D）：治理行只剩名称、初始化归属、数据模式版本与当前策略版本，
--- 成员、策略、任务与引用、PR、候选、审核、讨论、评论、通知、邀请、回执各自成表，命令只读写它涉及的行。
--- 锁顺序：治理行（普通命令 FOR SHARE，成员、邀请、策略命令 FOR UPDATE）→ PR 行（FOR UPDATE）→ 引用行
--- （上传锁任务引用；合并先锁共享引用再锁任务引用）→ 版本行（每个写事务的最后一步）。
+-- 策略、任务与引用、PR、候选、审核、讨论、评论、通知、回执各自成表，命令只读写它涉及的行。成员与邀请自 ADMIN-US-290 阶段 M 起
+-- 在平台的 rx_team.members / rx_team.invitations（成员表是 202611160001 的兼容视图），这里只有成员的分支用量。
+-- 锁顺序：治理行（普通命令 FOR SHARE，策略与数据模式命令 FOR NO KEY UPDATE）→ 团队成员行（admin_private.lock_members()，FOR SHARE）
+-- → PR 行（FOR UPDATE）→ 引用行（上传锁任务引用；合并先锁共享引用再锁任务引用）→ 版本行（每个写事务的最后一步）。
 -- 全部语句幂等：可在已执行过 202611160001 / 202611170001 的库上重复执行，也不改写前两个迁移会重建的对象
--- （memberships 表与 can_read() 保持原名原义，单独重跑前两个迁移不会使结构变化）。
+-- （成员视图与 can_read() 保持原名原义，单独重跑前两个迁移不会使结构变化）。
 
--- 治理行：普通命令只对它加 FOR SHARE、从不更新它；只有成员、邀请与策略命令持 FOR UPDATE 时才改写。
+-- 治理行：普通命令只对它加 FOR SHARE、从不更新它；只有策略与数据模式命令持 FOR NO KEY UPDATE 时才改写。
 -- 修订号不在这里（见 admin_workspace_versions），否则两个同持共享锁的命令都要升级为排他锁，互相等待成死锁。
 ALTER TABLE admin_private.workspaces ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
 ALTER TABLE admin_private.workspaces ADD COLUMN IF NOT EXISTS bootstrap_key text NOT NULL DEFAULT '';
@@ -16,23 +17,15 @@ ALTER TABLE admin_private.workspaces ADD COLUMN IF NOT EXISTS policy_version int
 -- 产品尚未部署，旧的整行状态不迁移，直接删除
 ALTER TABLE admin_private.workspaces DROP COLUMN IF EXISTS state;
 
--- 成员：沿用 memberships（RLS 的 can_read() 读它），补齐权限、代际与启用状态；can_read 改为由权限推导的生成列，
--- 不会与权限不一致。按团队/应用走主键，按用户（「我的工作区」）走 memberships_user。
-ALTER TABLE admin_private.memberships ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
-ALTER TABLE admin_private.memberships ADD COLUMN IF NOT EXISTS permissions text[] NOT NULL DEFAULT '{}';
-ALTER TABLE admin_private.memberships ADD COLUMN IF NOT EXISTS generation integer NOT NULL DEFAULT 0;
-ALTER TABLE admin_private.memberships ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT false;
--- 加入顺序：成员列表按它排列，与原先状态里的插入顺序一致
-ALTER TABLE admin_private.memberships ADD COLUMN IF NOT EXISTS seq bigint GENERATED ALWAYS AS IDENTITY;
-DO $$ BEGIN
-  IF (SELECT attgenerated FROM pg_attribute
-      WHERE attrelid = 'admin_private.memberships'::regclass AND attname = 'can_read' AND NOT attisdropped) <> 's' THEN
-    ALTER TABLE admin_private.memberships DROP COLUMN can_read;
-    ALTER TABLE admin_private.memberships
-      ADD COLUMN can_read boolean GENERATED ALWAYS AS (active AND 'read' = ANY (permissions)) STORED;
-  END IF;
-END $$;
-CREATE INDEX IF NOT EXISTS memberships_user ON admin_private.memberships (user_id);
+-- 成员的分支用量（ADMIN-US-248 的成员份额，ADMIN-US-290 阶段 M）：成员表变成兼容视图（202611160001）之后，按工作区的计数单独成表，
+-- 一名成员在一个工作区一行；用量两列由 202612070248 的配额模板加上，引擎按条件累加（INSERT … ON CONFLICT DO UPDATE … WHERE）。
+CREATE TABLE IF NOT EXISTS admin_private.member_usage (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  user_id text NOT NULL,
+  PRIMARY KEY (team_id, app_id, user_id),
+  FOREIGN KEY (team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id)
+);
 
 -- 审批策略：按版本只追加，治理行的 policy_version 指向当前版本。
 CREATE TABLE IF NOT EXISTS admin_private.policies (
@@ -193,25 +186,6 @@ CREATE TABLE IF NOT EXISTS admin_private.notifications (
 );
 CREATE INDEX IF NOT EXISTS notifications_user ON admin_private.notifications (team_id, app_id, user_id, seq);
 
--- 邀请：令牌只存摘要，受邀邮箱小写；只经成员命令（治理行 FOR UPDATE）写入。
-CREATE TABLE IF NOT EXISTS admin_private.invitations (
-  team_id text NOT NULL,
-  app_id text NOT NULL,
-  id text NOT NULL,
-  email text NOT NULL,
-  permissions text[] NOT NULL,
-  inviter_id text NOT NULL,
-  token_hash text NOT NULL,
-  version integer NOT NULL,
-  expires_at bigint NOT NULL,
-  state text NOT NULL,
-  accepted_by text,
-  seq bigint GENERATED ALWAYS AS IDENTITY,
-  PRIMARY KEY (team_id, app_id, id),
-  FOREIGN KEY (team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id),
-  CHECK (state IN ('pending', 'revoked', 'accepted'))
-);
-
 -- 幂等回执：保留 30 天，按 at 有界清理；同一操作 ID 在保留期内重试返回原结果。
 CREATE TABLE IF NOT EXISTS admin_private.operations (
   team_id text NOT NULL,
@@ -242,7 +216,7 @@ ALTER TABLE public.admin_workspace_versions ADD COLUMN IF NOT EXISTS audit_count
 
 REVOKE ALL ON admin_private.policies, admin_private.tasks, admin_private.refs, admin_private.prs,
   admin_private.candidates, admin_private.reviews, admin_private.threads, admin_private.comments,
-  admin_private.notifications, admin_private.invitations, admin_private.operations
+  admin_private.notifications, admin_private.operations, admin_private.member_usage
   FROM PUBLIC, anon, authenticated;
 ALTER TABLE admin_private.policies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_private.tasks ENABLE ROW LEVEL SECURITY;
@@ -253,6 +227,6 @@ ALTER TABLE admin_private.reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_private.threads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_private.comments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_private.notifications ENABLE ROW LEVEL SECURITY;
-ALTER TABLE admin_private.invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_private.member_usage ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_private.operations ENABLE ROW LEVEL SECURITY;
 COMMIT;

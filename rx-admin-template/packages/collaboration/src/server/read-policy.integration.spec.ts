@@ -7,6 +7,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { asMember, joinTeam, setTeamMember } from './team-members.testing.js';
 import {
   installOn,
   registerUsers,
@@ -38,7 +39,8 @@ const outsider = person('policy-outsider');
 const people = [admin, editor, reviewer, reader, revoked, noRead, unverified, outsider];
 
 const own = { teamId: randomUUID(), appId: 'assets' };
-const otherApp = { teamId: own.teamId, appId: 'other-app' };
+// 成员资格按团队算（ADMIN-US-290 阶段 M）：第二个工作台在另一个团队里，两个工作台的成员才互不相同
+const otherApp = { teamId: randomUUID(), appId: 'other-app' };
 const workspaces = [own, otherApp];
 const topicOf = (workspace: { teamId: string; appId: string }) => `collab:${workspace.teamId}:${workspace.appId}`;
 
@@ -139,12 +141,14 @@ const membershipOf = async (who: Identity) =>
       [own.teamId, own.appId, who.id]
     )
   ).rows;
+/** 邮箱验证的状态：邮箱未验证的成员加入时先登记为已验证（平台的接受邀请要求已验证），加入之后改成未验证。 */
+const registered = (verified: (who: Identity) => boolean) => people.map(who => ({ ...who, verified: verified(who) }));
 
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-read-policy', poolSize: 6 });
   await registerUsers(
     db,
-    people.map(who => ({ ...who, verified: who !== unverified }))
+    registered(() => true)
   );
   repository = new CollaborationRepository(db.pool);
   for (const workspace of workspaces)
@@ -156,23 +160,9 @@ beforeAll(async () => {
       schema: assetSchema
     });
   await op(admin, { type: 'policy', stages: [], expectedVersion: 1 });
-  const join = async (who: Identity, granted: readonly Permission[], workspace = own) => {
-    const id = randomUUID();
-    await op(
-      admin,
-      {
-        type: 'invite',
-        id,
-        email: who.email,
-        permissions: granted,
-        tokenHash: `token-hash-${id}`,
-        expiresAt: Date.now() + 3600000,
-        expectedVersion: 0
-      },
-      workspace
-    );
-    await op(who, { type: 'accept_invite', id, tokenHash: `token-hash-${id}` }, workspace);
-  };
+  // 成员经平台的成员与邀请命令加入（ADMIN-US-290 阶段 M）
+  const join = (who: Identity, granted: readonly Permission[], workspace = own) =>
+    joinTeam(db.pool, workspace.teamId, admin, who, granted);
   await join(editor, rolePresets.editor);
   await join(reviewer, rolePresets.reviewer);
   await join(reader, rolePresets.viewer);
@@ -181,26 +171,24 @@ beforeAll(async () => {
   // 邮箱未验证的成员持有 manage（AC#5）：加入时邮箱已验证，之后被改成未验证
   await join(unverified, rolePresets.admin);
   await join(editor, rolePresets.viewer, otherApp);
-  await op(admin, {
-    type: 'member',
-    userId: revoked.id,
-    permissions: [...rolePresets.editor],
-    active: false,
-    expectedGeneration: 1
-  });
-  await db.pool.query(
-    "UPDATE admin_private.memberships SET permissions = ARRAY['edit'] WHERE team_id = $1 AND app_id = $2 AND user_id = $3",
-    [own.teamId, own.appId, noRead.id]
+  await setTeamMember(db.pool, own.teamId, admin, revoked.id, []);
+  await registerUsers(
+    db,
+    registered(who => who !== unverified)
   );
+  // 只有 edit、没有 read 的成员行（只能由迁移所有者直接改表得到）
+  await db.pool.query("UPDATE rx_team.members SET permissions = ARRAY['edit'] WHERE team_id = $1 AND user_id = $2", [
+    own.teamId,
+    noRead.id
+  ]);
   // 一份主干数据、一条待接受的邀请与一条提及邮箱未验证的成员的讨论（他的通知）
-  await op(admin, {
-    type: 'invite',
-    id: 'pending',
-    email: 'policy-pending@example.test',
-    permissions: ['read'],
-    tokenHash: 'token-hash-pending',
-    expiresAt: Date.now() + 3600000,
-    expectedVersion: 0
+  await asMember(db.pool, admin, 'rx_team_invite', {
+    p_team_id: own.teamId,
+    p_invitation_id: 'pending',
+    p_email: 'policy-pending@example.test',
+    p_permissions: ['read'],
+    p_expires_at: Date.now() + 3600000,
+    p_expected_version: 0
   });
   const root = (
     await db.pool.query<{ id: string }>(

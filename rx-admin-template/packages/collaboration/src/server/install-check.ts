@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { roleIds, rolePresets } from '../roles.js';
 import type { InstallConnection } from './install.js';
 
 /**
@@ -10,8 +11,11 @@ import type { InstallConnection } from './install.js';
  * （`public` 的对象照旧不带模式名，`rx_team` 的对象带 `rx_team.` 前缀）：
  * - 平台对象齐全、没有多出来的表与函数（测试夹具、demo 的 SQL 都会多出对象）；
  * - 授权函数 `rx_caller_grants()`、分区函数 `rx_caller_buckets()` 与变更历史的编辑判定 `rx_caller_can_edit()` 是产品迁移的版本；
- * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；阶段 A 关着的平台成员与邀请命令
- *   （{@link closedTeamWriters}）被平台 SQL 授回执行权时，偏差里附上原因；
+ * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；客户端能执行的 `public.rx_team_*` 函数恰好是允许名单
+ *   （{@link clientTeamFunctions}，阶段 M 开放的六个成员与邀请命令加四个读取函数），多出来的、访客也能执行的、缺了的逐个报出；
+ * - 成员命令的守卫（ADMIN-US-290 阶段 M）：Admin 挂在平台成员表与邀请表上的五个触发器（{@link adminTeamTriggers}）对普通会话生效，
+ *   有工作区的团队在团队行上存着 Admin 的成员规则（最后一名管理员持有六项权限、邀请只能授予五个角色预设）；成员命令开着而守卫有偏差时
+ *   另报一条「成员命令开着却没有 Admin 的守卫」；
  * - 每张表与视图上的触发器（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）在、生效、调用的函数
  *   与触发时机不变；
  * - 每张表的行级安全开关与策略（含 Realtime 消息表上的频道策略）与基线一致；
@@ -43,13 +47,11 @@ export const productOverrides = Object.freeze([
 ]);
 
 /**
- * 阶段 A 关着的平台成员与邀请命令（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 把它们授给 authenticated，它们直接写 `rx_team.members`
- * 与 `rx_team.invitations`，而授权函数的 `team:<团队>` 读 `rx_team.members`。阶段 A 只有 Admin 的命令入口写成员（经镜像）：安装步骤
- * 在团队 SQL 每个文件自己的事务里、提交之前收回这六个命令的执行权（`install.ts` 的 `closeTeamWritersSql` 按这份签名找），迁移
- * `202611290001_team_grants.sql` 也收回，阶段 M 改走平台的成员命令时再开放。基线里它们谁都不能执行；平台 SQL 绕过安装步骤重跑、
- * 把执行权授回去时，核对逐个报出并提示原因。
+ * 阶段 M 开放的平台成员与邀请命令（ADMIN-US-290 阶段 M）：团队 SQL 03、04 把它们授给 authenticated，客户端直接调用（成员与邀请只经它们
+ * 写），Admin 的规则由团队行上的成员规则（初始化时经 `rx_team.set_member_rules()` 写下）与挂在平台成员表、邀请表上的触发器
+ * （{@link adminTeamTriggers}）在 RPC 自己的事务里成立。签名带参数名，平台改了参数名或类型时安装与核对都按「多出来、缺了」报出。
  */
-export const closedTeamWriters = Object.freeze([
+export const openTeamCommands = Object.freeze([
   'rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)',
   'rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer)',
   'rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text)',
@@ -57,9 +59,37 @@ export const closedTeamWriters = Object.freeze([
   'rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)',
   'rx_team_leave(p_team_id text)'
 ]);
-/** 关着的命令重新获得执行权时偏差里附的原因。 */
-const closedWriterReason =
-  '(Admin keeps the platform member and invitation commands closed until ADMIN-US-290 phase M: team SQL ran outside the install step? Run the install step again)';
+/**
+ * 客户端（访客与登录账号）能执行的 `public.rx_team_*` 函数的允许名单（ADMIN-US-290 阶段 M，失败关闭）：{@link openTeamCommands} 加上阶段 A
+ * 起照旧开放的四个读取函数（邀请预览、成员列表、邀请列表与提交分页），都只给登录账号。团队 SQL 每个文件在自己的事务里提交之前，安装
+ * 步骤核对实际生效的执行权恰好是这一份（`install.ts` 的 `teamClientGuardSql`），安装集核对同样逐个报出（{@link compareTeamClientFunctions}）：
+ * 平台新加一个客户端能调的团队函数、给访客授了执行权、改了签名，Admin 都要先看过再加进来。
+ */
+export const clientTeamFunctions = Object.freeze([
+  ...openTeamCommands,
+  'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)',
+  'rx_team_members(p_team_id text)',
+  'rx_team_invitations(p_team_id text)',
+  'rx_team_commit_page(p_team_id text, p_app_id text, p_ref text, p_after text, p_limit integer)'
+]);
+
+/** Admin 挂在平台成员表与邀请表上的一个触发器：键（「表.触发器」）与调用的函数。 */
+export interface AdminTeamTrigger {
+  readonly key: string;
+  readonly function: string;
+}
+/**
+ * Admin 挂在平台成员表与邀请表上的五个触发器（ADMIN-US-290 阶段 M，迁移 `202612190290_team_member_events.sql`），按键排序：邀请权限按词表
+ * 顺序去重、邀请人失权之后不能拒绝、邮箱未验证的成员不能退出三条 BEFORE 规则，以及在 RPC 的事务里写审计、通知、修订号与广播的两个 AFTER
+ * 触发器。它们必须对普通会话生效（`tgenabled = 'O'`）：只在复制会话里触发（R）或停用（D）时，成员命令开着却没有守卫。
+ */
+export const adminTeamTriggers: readonly AdminTeamTrigger[] = Object.freeze([
+  { key: 'rx_team.invitations.admin_invitations_decline_usable', function: 'admin_private.invitation_decline_usable()' },
+  { key: 'rx_team.invitations.admin_invitations_events', function: 'admin_private.invitation_events()' },
+  { key: 'rx_team.invitations.admin_invitations_order', function: 'admin_private.invitation_order()' },
+  { key: 'rx_team.members.admin_members_events', function: 'admin_private.member_events()' },
+  { key: 'rx_team.members.admin_members_leave_verified', function: 'admin_private.member_leave_verified()' }
+]);
 
 const tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 const sequencePrivileges = ['USAGE', 'SELECT', 'UPDATE'];
@@ -319,9 +349,8 @@ function compareFunctions(baseline: InstallSnapshot, actual: InstallSnapshot, ou
       out.push(`missing function ${signature}`);
       continue;
     }
-    const reason = closedTeamWriters.includes(signature) ? ` ${closedWriterReason}` : '';
     for (const role of missing(found.executableBy, expected.executableBy))
-      out.push(`function ${signature} gained execute for ${role}${reason}`);
+      out.push(`function ${signature} gained execute for ${role}`);
     for (const role of missing(expected.executableBy, found.executableBy))
       out.push(`function ${signature} lost execute for ${role}`);
     if (found.securityDefiner !== expected.securityDefiner)
@@ -451,6 +480,166 @@ export function compareInstallSet(
   return out;
 }
 
+/** 访客与登录账号：核对客户端能执行的团队函数时看的两个角色（`PUBLIC` 的执行权两者都有）。 */
+const clientRoles = Object.freeze(['anon', 'authenticated']);
+
+/**
+ * 客户端能执行的团队函数与允许名单（{@link clientTeamFunctions}）比对（ADMIN-US-290 阶段 M，失败关闭）：允许的函数必须在、只给登录账号；
+ * 其余 `public.rx_team_*` 函数访客与登录账号都不能执行。执行权按实际生效的算（快照里的 `has_function_privilege`，`PUBLIC` 的授权
+ * 访客与登录账号都算有），与安装步骤的核对同一口径。
+ *
+ * @param actual - 库里的安装集快照
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareTeamClientFunctions(actual: InstallSnapshot): string[] {
+  const out: string[] = [];
+  for (const signature of clientTeamFunctions) {
+    const found = actual.functions[signature];
+    if (!found) {
+      out.push(`missing client team function ${signature}`);
+      continue;
+    }
+    if (found.executableBy.includes('anon')) out.push(`client team function ${signature} is executable by anon`);
+    if (!found.executableBy.includes('authenticated'))
+      out.push(`client team function ${signature} lost execute for authenticated`);
+  }
+  for (const [signature, entry] of Object.entries(actual.functions)) {
+    if (!signature.startsWith('rx_team_') || clientTeamFunctions.includes(signature)) continue;
+    const holders = entry.executableBy.filter(role => clientRoles.includes(role));
+    if (holders.length)
+      out.push(
+        `unexpected client-executable team function ${signature} (executable by ${holders.join(', ')}; not in clientTeamFunctions)`
+      );
+  }
+  return out;
+}
+
+/** 库里 Admin 挂在平台表上的一个触发器：键、调用的函数与 `pg_trigger.tgenabled`（O、R、A、D）。 */
+export interface AdminTeamTriggerRow {
+  readonly key: string;
+  readonly function: string;
+  readonly enabled: string;
+}
+
+/**
+ * Admin 挂在平台成员表与邀请表上的五个触发器（{@link adminTeamTriggers}）在不在、调用的函数对不对、是否对普通会话生效（`O`）。
+ *
+ * @param rows - 库里平台成员表与邀请表上名字以 `admin_` 开头的触发器
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareAdminTeamTriggers(rows: readonly AdminTeamTriggerRow[]): string[] {
+  const out: string[] = [];
+  for (const expected of adminTeamTriggers) {
+    const found = rows.find(row => row.key === expected.key);
+    if (!found) out.push(`missing Admin team trigger ${expected.key}`);
+    else if (found.function !== expected.function)
+      out.push(`Admin team trigger ${expected.key} calls ${found.function} instead of ${expected.function}`);
+    else if (found.enabled !== 'O')
+      out.push(
+        `Admin team trigger ${expected.key} is not enabled for ordinary sessions (tgenabled ${found.enabled} instead of O)`
+      );
+  }
+  return out;
+}
+
+/** 有工作区的一个团队在团队行上存的成员规则（`rx_team.teams` 的两列）。 */
+export interface TeamMemberRulesRow {
+  readonly teamId: string;
+  readonly lastAdmin: readonly string[];
+  readonly sets: readonly (readonly string[])[] | null;
+}
+
+/**
+ * 有工作区的团队在团队行上存的成员规则是不是 Admin 的版本（ADMIN-US-290 阶段 M，M2）：最后一名管理员要持有六项权限，邀请只能授予五个
+ * 角色预设（按 `roleIds` 的顺序、每组按词表顺序，与 `rx_team.set_member_rules()` 规整之后存下的一致）。
+ *
+ * @param rows - 有工作区的团队的成员规则
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareTeamMemberRules(rows: readonly TeamMemberRulesRow[]): string[] {
+  const six = [...rolePresets.admin];
+  const presets = roleIds.map(id => [...rolePresets[id]]);
+  const out: string[] = [];
+  for (const row of rows) {
+    if (JSON.stringify(row.lastAdmin) !== JSON.stringify(six))
+      out.push(
+        `team ${row.teamId} member rules: last admin holds ${row.lastAdmin.join(', ')} instead of ${six.join(', ')}`
+      );
+    if (row.sets === null)
+      out.push(`team ${row.teamId} member rules: invitations may grant any permission set instead of the five role presets`);
+    else if (JSON.stringify(row.sets) !== JSON.stringify(presets))
+      out.push(`team ${row.teamId} member rules: invitation permission sets differ from the five role presets`);
+  }
+  return out;
+}
+
+/**
+ * 成员命令开着而守卫有偏差时另报的一条（ADMIN-US-290 阶段 M 的安装窗口，G8）：六个成员与邀请命令登录账号能执行，而 Admin 的触发器或团队行上
+ * 的成员规则有偏差，就是「成员命令开着却没有 Admin 的守卫」。
+ *
+ * @param commandsOpen - 六个命令登录账号都能执行
+ * @param guards - 触发器与成员规则的偏差
+ * @returns 这一条偏差，或空数组
+ */
+export function memberGuardDeviations(commandsOpen: boolean, guards: readonly string[]): string[] {
+  return commandsOpen && guards.length ? [`member commands open without Admin guards: ${guards.join('; ')}`] : [];
+}
+
+/** 读 Admin 挂在平台成员表与邀请表上的触发器（名字以 `admin_` 开头）。 */
+async function captureAdminTeamTriggers(connection: InstallConnection): Promise<AdminTeamTriggerRow[]> {
+  const { rows } = await connection.query(`
+    SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function,
+      t.tgenabled::text AS enabled
+    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'rx_team' AND c.relname IN ('members', 'invitations') AND NOT t.tgisinternal
+      AND pg_catalog.left(t.tgname, 6) = 'admin_'
+    ORDER BY 1`);
+  return rows.map(row => ({
+    key: String(row['key']),
+    function: String(row['function']),
+    enabled: String(row['enabled'])
+  }));
+}
+
+/** 读有工作区的团队在团队行上存的成员规则（平台的团队表还不在时没有）。 */
+async function captureTeamMemberRules(connection: InstallConnection): Promise<TeamMemberRulesRow[]> {
+  const { rows: present } = await connection.query(
+    `SELECT pg_catalog.to_regclass('rx_team.teams') IS NOT NULL AND pg_catalog.to_regclass('admin_private.workspaces') IS NOT NULL AS present`
+  );
+  if (present[0]?.['present'] !== true) return [];
+  const { rows } = await connection.query(`
+    SELECT t.team_id, t.last_admin_permissions AS last_admin, t.invitation_permission_sets AS sets
+    FROM rx_team.teams t
+    WHERE EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = t.team_id)
+    ORDER BY 1`);
+  return rows.map(row => ({
+    teamId: String(row['team_id']),
+    lastAdmin: row['last_admin'] as string[],
+    sets: (row['sets'] as string[][] | null) ?? null
+  }));
+}
+
+/**
+ * 成员命令的守卫（ADMIN-US-290 阶段 M）：客户端能执行的团队函数与允许名单、Admin 的五个触发器、团队行上的成员规则，以及命令开着而
+ * 守卫有偏差时的那一条。
+ *
+ * @param connection - 迁移所有者的连接
+ * @param actual - 库里的安装集快照
+ * @returns 逐条偏差；空数组表示通过
+ */
+export async function verifyTeamMemberGuards(connection: InstallConnection, actual: InstallSnapshot): Promise<string[]> {
+  const clients = compareTeamClientFunctions(actual);
+  const guards = [
+    ...compareAdminTeamTriggers(await captureAdminTeamTriggers(connection)),
+    ...compareTeamMemberRules(await captureTeamMemberRules(connection))
+  ];
+  const commandsOpen = openTeamCommands.every(signature =>
+    actual.functions[signature]?.executableBy.includes('authenticated')
+  );
+  return [...clients, ...guards, ...memberGuardDeviations(commandsOpen, guards)];
+}
+
 /** 基线文件 `supabase/install-baseline.json`：从本模块所在目录向上逐级查找（源码与编译产物都能找到）。 */
 export async function installBaselineFile(
   from: string = path.dirname(fileURLToPath(import.meta.url))
@@ -471,9 +660,15 @@ export async function readInstallBaseline(file?: string): Promise<InstallBaselin
   return JSON.parse(await readFile(file ?? (await installBaselineFile()), 'utf8')) as InstallBaseline;
 }
 
-/** 安装集核对：按登记的基线比对库里的安装集与种子数据，返回逐条偏差（空数组表示通过）。 */
+/**
+ * 安装集核对：按登记的基线比对库里的安装集与种子数据，再核对成员命令的守卫（{@link verifyTeamMemberGuards}），返回逐条偏差（空数组表示
+ * 通过）。
+ */
 export async function verifyInstallSet(connection: InstallConnection, baseline?: InstallBaseline): Promise<string[]> {
   const expected = baseline ?? (await readInstallBaseline());
   const actual = await captureInstallSet(connection);
-  return compareInstallSet(expected, actual, await captureSeedRows(connection, Object.keys(expected.registrations)));
+  return [
+    ...compareInstallSet(expected, actual, await captureSeedRows(connection, Object.keys(expected.registrations))),
+    ...(await verifyTeamMemberGuards(connection, actual))
+  ];
 }

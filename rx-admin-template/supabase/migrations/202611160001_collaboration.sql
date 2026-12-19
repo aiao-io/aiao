@@ -5,11 +5,23 @@ CREATE TABLE IF NOT EXISTS admin_private.workspaces (
   team_id text NOT NULL, app_id text NOT NULL, state jsonb NOT NULL,
   PRIMARY KEY (team_id, app_id), CHECK (jsonb_typeof(state) = 'object')
 );
-CREATE TABLE IF NOT EXISTS admin_private.memberships (
-  team_id text NOT NULL, app_id text NOT NULL, user_id text NOT NULL, can_read boolean NOT NULL,
-  PRIMARY KEY(team_id, app_id, user_id),
-  FOREIGN KEY(team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id)
-);
+-- 工作区属于一个平台团队（ADMIN-US-290 阶段 M，M15）：团队行由初始化经 rx_team.ensure_team() 先建；删团队的最后一个工作区时
+-- 202611290001_team_grants.sql 的 team_cleanup() 删掉团队的邀请、成员与团队行。安装清单先装团队 SQL（rx_team.teams 已在），再装本文件。
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'admin_private.workspaces'::regclass AND conname = 'workspaces_team_fk') THEN
+    ALTER TABLE admin_private.workspaces
+      ADD CONSTRAINT workspaces_team_fk FOREIGN KEY (team_id) REFERENCES rx_team.teams(team_id);
+  END IF;
+END $$;
+-- 成员表是兼容视图（ADMIN-US-290 阶段 M，D-42 第 3 项）：成员与邀请只经平台的 rx_team_* RPC 写进 rx_team.members，成员资格按团队
+-- 算——团队成员是这个团队每个工作区的成员（部署里一个团队只有一个工作区，D-25 第 1 项）。列与原来的成员表相同，读成员行的判定、
+-- 只读投影、授权函数与引擎照旧按它读，只读，不写。分支用量另在 admin_private.member_usage（202611170002）。
+-- 定义在读取判定 can_read() 之前：那是语言为 SQL 的函数，建出时就要解析它读的成员表。
+CREATE OR REPLACE VIEW admin_private.memberships WITH (security_barrier = true) AS
+  SELECT w.team_id, w.app_id, m.user_id, m.email, m.permissions, m.generation, m.active, m.can_read, m.seq
+  FROM rx_team.members m
+  JOIN admin_private.workspaces w ON w.team_id = m.team_id;
 CREATE TABLE IF NOT EXISTS public.admin_shared (
   team_id text NOT NULL, app_id text NOT NULL, head text, records jsonb NOT NULL DEFAULT '{}',
   PRIMARY KEY(team_id, app_id), FOREIGN KEY(team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id)
@@ -54,7 +66,6 @@ GRANT EXECUTE ON FUNCTION admin_private.caller_verified() TO authenticated;
 GRANT EXECUTE ON FUNCTION admin_private.can_read(text, text) TO authenticated;
 REVOKE ALL ON ALL TABLES IN SCHEMA admin_private FROM PUBLIC, anon, authenticated;
 ALTER TABLE admin_private.workspaces ENABLE ROW LEVEL SECURITY;
-ALTER TABLE admin_private.memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_workspace_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_shared ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_audit ENABLE ROW LEVEL SECURITY;

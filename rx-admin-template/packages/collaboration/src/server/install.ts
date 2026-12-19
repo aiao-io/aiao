@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closedTeamWriters, productOverrides } from './install-check.js';
+import { clientTeamFunctions, productOverrides } from './install-check.js';
 import { applyMigrations } from './migrate.js';
 
 /**
@@ -14,10 +14,10 @@ import { applyMigrations } from './migrate.js';
  * - 团队 SQL 直接读 `@aiao/rx-plugin-team` 随包发布的参考 SQL（{@link teamScripts}，01～07），同样不复制。每个文件自带事务，
  *   逐个执行、各自提交；平台默认的授权函数（`08-default-grants.sql`）不装：`rx_caller_grants()` 由 Admin 独占（D-42 第 3 项，
  *   平台 US-335），在产品迁移里同时给出 `team:<团队>` 与 `team:<团队>:app:<应用>`。团队 SQL 不创建、不替换授权函数，重跑它
- *   不会出现拒绝窗口。团队 SQL 03、04 每次执行都把阶段 A 关着的六个平台成员与邀请命令授回 authenticated：安装在每个文件自己的
- *   事务里、提交之前收回（{@link closeTeamWritersSql}），别的连接看不到它们开着，安装期间没有绕过 Admin 写成员与邀请的窗口；
- *   平台改了其中一个命令的签名时，收回报错、这个文件回滚（失败关闭）。产品迁移 `202611290001_team_grants.sql` 照旧再收回一次，
- *   并撤掉绕过安装步骤单独重跑团队 SQL 之后写进 `rx_team` 的成员与邀请。
+ *   不会出现拒绝窗口。阶段 M 起成员与邀请只经团队 SQL 03、04 授给 authenticated 的六个命令写（ADMIN-US-290 阶段 M），客户端能执行的
+ *   `rx_team_*` 函数必须恰好是允许名单：安装在每个文件自己的事务里、提交之前核对（{@link teamClientGuardSql}），平台多给了一个函数、
+ *   给了访客或改了签名时这个文件回滚（失败关闭）。Admin 的成员规则与触发器在产品迁移与初始化里，团队 SQL 重跑不删它们；还没有团队
+ *   之前六个命令无从调用（每个命令都要调用者是团队成员），所以首次安装在产品迁移建出触发器之前也没有绕过 Admin 守卫的窗口。
  * - 首次安装只面向空库：系统表、同步函数、工具函数与生产权限四份脚本放在同一个事务里，任一份失败整体回滚。系统表脚本末尾的整库授权
  *   与关掉日志表、分支表、远端身份表行级安全的那一段，由同一事务里随后的生产权限脚本收回，别的连接看不到这段宽松的状态。
  * - 已按本安装集装好的库走升级：平台的增量脚本、同步函数、工具函数与生产权限脚本同一个事务（平台的升级指引，不重跑系统表脚本）。
@@ -40,7 +40,7 @@ export interface InstallConnection {
 }
 
 /**
- * 安装与只重跑产品迁移用的单个连接（`pg.Client` 或连接池借出的连接）：平台事务、团队 SQL 每个文件的「原文、收回、提交」都跨好几条
+ * 安装与只重跑产品迁移用的单个连接（`pg.Client` 或连接池借出的连接）：平台事务、团队 SQL 每个文件的「原文、核对、提交」都跨好几条
  * 消息，必须落在同一个连接上，连接池会把它们分给不同的连接。连接池（`pg.Pool`，带 `totalCount` 计数）在编译期被拒绝；`.mjs` 脚本
  * 绕过类型传进来时，在发出任何语句之前报错。调用方自己借出连接、用完归还，与发布流水线的 `bootstrap --install` 一样。
  */
@@ -98,49 +98,60 @@ const teamPublicRelations = Object.freeze(['rx_team_refs']);
 
 /** 写成 SQL 的字符串字面量。 */
 const sqlLiteral = (text: string) => `'${text.replaceAll("'", "''")}'`;
-/** {@link closedTeamWriters} 写成 SQL 的 `(名字, 签名)` 行：名字取签名里括号之前的部分。 */
-const closedWriterRows = closedTeamWriters
-  .map(signature => `(${sqlLiteral(signature.slice(0, signature.indexOf('(')))}, ${sqlLiteral(signature)})`)
-  .join(', ');
+/** {@link clientTeamFunctions} 写成 SQL 的签名数组字面量。 */
+const clientSignatures = `ARRAY[${clientTeamFunctions.map(sqlLiteral).join(', ')}]::text[]`;
 /**
- * 在团队 SQL 每个文件自己的事务里、提交之前执行的收回（ADMIN-US-290 阶段 A 复核）：团队 SQL 03、04 每次执行都把阶段 A 关着的
- * 六个平台成员与邀请命令授给 authenticated，这里在同一个事务里收回 `PUBLIC`、`anon` 与 `authenticated` 的执行权，提交之后别的连接
- * 看到的始终是关着的。命令按名字在 `public` 的 `pg_proc` 里找：还没建出的（01、02 的事务里一个都没有）没有可收回的，所以每个文件、
- * 首次安装与重复安装都执行同一句。
+ * 在团队 SQL 每个文件自己的事务里、提交之前执行的核对（ADMIN-US-290 阶段 M，失败关闭）：`public` 里名字以 `rx_team_` 开头的函数，访客与
+ * 登录账号实际生效的执行权（`has_function_privilege`，`PUBLIC` 的授权两者都算有）必须恰好是允许名单（{@link clientTeamFunctions}）——
+ * 名单里的只给登录账号，名单外的谁都不能执行。签名带参数名：平台改了某个命令的参数名或类型、加了同名的重载，新签名不在名单里，照样
+ * 报出。有偏差就报错，列出每个函数与它实际、应有的执行者，这个文件的事务回滚，客户端能调的函数不会以开着的状态提交；之后跟着平台改
+ * 名单（连同安装基线），先看过新函数再放进来。
  *
- * 失败关闭：名字对上的函数，签名（带参数名）必须是安装集核对的那一份（{@link closedTeamWriters}）。平台改了其中一个命令的参数名或
- * 类型、或者加了同名的重载，新函数照样被 03、04 授给 authenticated，按签名却找不到；这时整句报错，指出函数与预期的签名，安装回滚
- * 这个文件的事务，不跳过、不以开着的状态提交。之后跟着平台改 `closedTeamWriters`（连同安装基线与 `202611290001_team_grants.sql`
- * 的收回）。阶段 M 开放这六个命令时连同这一句一起删。
+ * 只核对，不收回、不授予：阶段 M 的六个成员与邀请命令本来就由团队 SQL 03、04 授给登录账号。名单里的函数要等建出它的那个文件执行之后才在，
+ * 所以前面的文件只核对已经建出的函数；`complete` 为 true（最后一个文件）时另要求名单里的都在。
+ *
+ * @param options - `complete`：这是最后一个团队 SQL 文件，名单里的函数都要在
+ * @returns 一条 `DO` 语句
  */
-export const closeTeamWritersSql = `DO $close_team_writers$
+export function teamClientGuardSql(options: { complete: boolean }): string {
+  const absent =
+    options.complete ?
+      `
+  SELECT drifted || ARRAY(SELECT pg_catalog.format('public.%s (missing)', a.signature)
+    FROM pg_catalog.unnest(${clientSignatures}) AS a(signature)
+    WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+      WHERE p.pronamespace = 'public'::regnamespace
+        AND p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' = a.signature)
+    ORDER BY 1) INTO drifted;`
+    : '';
+  return `DO $guard_team_client_functions$
 DECLARE
-  writer record;
-  drifted text[] := '{}';
+  drifted text[];
 BEGIN
-  FOR writer IN
-    SELECT p.oid::regprocedure AS writer_oid,
-      p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature, w.expected
-    FROM pg_catalog.pg_proc p
-    JOIN (VALUES ${closedWriterRows}) AS w(proname, expected) ON p.proname = w.proname
-    WHERE p.pronamespace = 'public'::regnamespace
-    ORDER BY 2
-  LOOP
-    IF writer.signature = writer.expected THEN
-      EXECUTE pg_catalog.format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', writer.writer_oid);
-    ELSE
-      drifted := drifted || pg_catalog.format('public.%s (expected %s)', writer.signature, writer.expected);
-    END IF;
-  END LOOP;
+  SELECT ARRAY(
+    SELECT pg_catalog.format('public.%s (executable by %s instead of %s)', f.signature, f.actual, f.expected)
+    FROM (
+      SELECT p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature,
+        pg_catalog.concat_ws(', ',
+          CASE WHEN pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') THEN 'anon' END,
+          CASE WHEN pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') THEN 'authenticated' END) AS actual
+      FROM pg_catalog.pg_proc p
+      WHERE p.pronamespace = 'public'::regnamespace AND pg_catalog.left(p.proname, 8) = 'rx_team_'
+    ) AS e
+    CROSS JOIN LATERAL (SELECT e.signature, CASE WHEN e.actual = '' THEN 'nobody' ELSE e.actual END AS actual,
+      CASE WHEN e.signature = ANY (${clientSignatures}) THEN 'authenticated' ELSE 'nobody' END AS expected) AS f
+    WHERE f.actual <> f.expected
+    ORDER BY 1) INTO drifted;${absent}
   IF pg_catalog.cardinality(drifted) > 0 THEN
-    RAISE EXCEPTION 'Team SQL changed a member or invitation command that Admin keeps closed in ADMIN-US-290 phase A: %. The install step only revokes the signatures in closedTeamWriters, so this team SQL file is rolled back instead of committing the command open; update closedTeamWriters in install-check.ts (with the install baseline and the REVOKE in 202611290001_team_grants.sql) together with the platform SQL',
+    RAISE EXCEPTION 'Team SQL changed which rx_team_* functions clients can execute: %. Admin only lets clients (anon, authenticated) execute the functions in clientTeamFunctions, each by authenticated only, so this team SQL file is rolled back instead of committing them; review the change and update clientTeamFunctions in install-check.ts (with the install baseline) together with the platform SQL',
       pg_catalog.array_to_string(drifted, '; ');
   END IF;
 END
-$close_team_writers$`;
+$guard_team_client_functions$`;
+}
 
 /**
- * 团队 SQL 一个文件去掉末尾的 `COMMIT;`：执行之后事务还开着，安装在同一个事务里执行 {@link closeTeamWritersSql} 再提交。
+ * 团队 SQL 一个文件去掉末尾的 `COMMIT;`：执行之后事务还开着，安装在同一个事务里执行 {@link teamClientGuardSql} 再提交。
  * 文件要恰好一个独占一行的 `BEGIN;` 与 `COMMIT;`，且 `COMMIT;` 是最后一条语句；不是这个形状时抛错（平台改了文件的事务写法，
  * 这里跟着改），不退回到让文件自己提交。
  */
@@ -150,7 +161,7 @@ function openTeamTransaction(script: string, body: string): string {
   const end = /\nCOMMIT;\s*$/.exec(body);
   if (begins !== 1 || commits !== 1 || !end)
     throw new Error(
-      `Team SQL ${script} is not one transaction ending with COMMIT;: install.ts closes the phase A member and invitation commands inside each team SQL transaction, update it together with the platform SQL`
+      `Team SQL ${script} is not one transaction ending with COMMIT;: install.ts checks the client-executable rx_team_* functions inside each team SQL transaction, update it together with the platform SQL`
     );
   return body.slice(0, end.index);
 }
@@ -222,11 +233,19 @@ export async function teamSqlDirectory(from: string = path.dirname(fileURLToPath
 }
 
 /**
- * 库的起点：空库、已按本安装集装好、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、只装了产品迁移、平台对象装到一半，或 `public`
+ * 库的起点：空库、已按本安装集装好、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、阶段 M 之前装的库（`admin_private.memberships`
+ * 还是表或还有 `admin_private.invitations`，ADMIN-US-290 阶段 M）、只装了产品迁移、平台对象装到一半，或 `public`
  * 里已有安装集之外的对象（平台系统表脚本末尾的整库授权会落到它们上面；库里已经有平台对象时，升级还会把别的应用对授权函数与分区函数
  * 的覆盖换掉）。
  */
-export type StartPointKind = 'empty' | 'installed' | 'team-partial' | 'product-only' | 'partial' | 'occupied';
+export type StartPointKind =
+  | 'empty'
+  | 'installed'
+  | 'team-partial'
+  | 'pre-team-members'
+  | 'product-only'
+  | 'partial'
+  | 'occupied';
 
 /** 起点判定的结果：类型与判定依据（给运维看的逐条事实）。 */
 export interface StartPoint {
@@ -245,6 +264,8 @@ interface Inventory {
   others: string[];
   /** 已装的团队 SQL 文件（按 {@link teamScripts} 的写法）。 */
   team: string[];
+  /** 阶段 M 之前的成员与邀请表（`admin_private.memberships` 是表、`admin_private.invitations` 在）。 */
+  legacyMembers: string[];
 }
 
 async function inventory(connection: InstallConnection): Promise<Inventory> {
@@ -273,7 +294,13 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
         ORDER BY 1
       ) AS others,
-      ${teamMarkerSql()} AS team`);
+      ${teamMarkerSql()} AS team,
+      ARRAY(SELECT m.found FROM (VALUES
+        (CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+          WHERE c.oid = pg_catalog.to_regclass('admin_private.memberships') AND c.relkind = 'r')
+          THEN 'admin_private.memberships (table)' END),
+        (CASE WHEN pg_catalog.to_regclass('admin_private.invitations') IS NOT NULL THEN 'admin_private.invitations' END)
+      ) AS m(found) WHERE m.found IS NOT NULL) AS legacy_members`);
   const row = rows[0] as {
     admin: boolean;
     tables: string[];
@@ -283,6 +310,7 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     realtime: boolean;
     others: string[];
     team: string[];
+    legacy_members: string[];
   };
   return {
     admin: row.admin,
@@ -292,7 +320,8 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     bucketPolicy: row.bucket_policy,
     realtime: row.realtime,
     others: row.others,
-    team: row.team
+    team: row.team,
+    legacyMembers: row.legacy_members
   };
 }
 
@@ -328,6 +357,10 @@ export async function detectStartPoint(connection: InstallConnection): Promise<S
   }
   if (found.admin && !found.tables.length && !found.functions.length && !found.team.length)
     return { kind: 'product-only', evidence };
+  if (found.admin && found.legacyMembers.length) {
+    evidence.push(`member tables from before ADMIN-US-290 phase M: ${found.legacyMembers.join(', ')}`);
+    return { kind: 'pre-team-members', evidence };
+  }
   if (!found.admin && found.others.length) {
     evidence.push(
       `public has objects outside the install set: ${found.others.slice(0, 10).join(', ')}${found.others.length > 10 ? ', …' : ''}`
@@ -356,6 +389,8 @@ export class InstallRefused extends Error {
     const remedy =
       startPoint.kind === 'occupied' ?
         'public is not empty: it holds objects outside the Admin install set (another app, the platform test fixtures or demo SQL); the system tables script grants every table and sequence in public to anon and authenticated, and the upgrade replaces the caller functions; install into an empty Supabase project'
+      : startPoint.kind === 'pre-team-members' ?
+        'This database was installed before members and invitations moved to the platform team SQL (ADMIN-US-290 phase M): its member and invitation tables are not converted in place; rebuild from an empty database (D-31, D-42 item 4)'
       : startPoint.kind === 'product-only' ?
         'This database only has the product migrations: the platform SQL is not added in place (the system tables script would grant on the existing Admin objects); rebuild from an empty database (D-31)'
       : startPoint.kind === 'team-partial' || startPoint.kind === 'empty' ?
@@ -490,9 +525,10 @@ async function readTeam(options: InstallOptions): Promise<string[]> {
 }
 
 /**
- * 逐个执行团队 SQL（ADMIN-US-290 阶段 A）：每个文件在它自己的事务里执行，不再包一层（文件里的 `BEGIN;` 与 `SET LOCAL` 要求如此）；
- * 文件末尾的 `COMMIT;` 换成「收回阶段 A 关着的六个命令（{@link closeTeamWritersSql}），再提交」，03、04 授回的执行权不会提交出去。
- * 某个文件失败时回滚它的事务再抛出：之前的文件已经提交，起点判定为团队 SQL 没装齐，重走安装步骤接着装。
+ * 逐个执行团队 SQL（ADMIN-US-290 阶段 A、阶段 M）：每个文件在它自己的事务里执行，不再包一层（文件里的 `BEGIN;` 与 `SET LOCAL` 要求如此）；
+ * 文件末尾的 `COMMIT;` 换成「核对客户端能执行的团队函数（{@link teamClientGuardSql}，最后一个文件另要求允许的都在），再提交」，客户端
+ * 能调的函数多出来、改了签名或给了访客时这个文件不提交。某个文件失败时回滚它的事务再抛出：之前的文件已经提交，起点判定为团队 SQL
+ * 没装齐，重走安装步骤接着装。
  */
 async function runTeam(
   connection: InstallConnection,
@@ -502,7 +538,7 @@ async function runTeam(
   for (const [index, script] of teamScripts.entries()) {
     try {
       await connection.query(bodies[index]);
-      await connection.query(closeTeamWritersSql);
+      await connection.query(teamClientGuardSql({ complete: index === teamScripts.length - 1 }));
       await connection.query('COMMIT');
     } catch (error) {
       await connection.query('ROLLBACK');
@@ -547,7 +583,7 @@ export async function installAdmin(connection: SingleConnection, options: Instal
   );
   const team = await runTeam(connection, teamBodies, options.failAfter);
   log(
-    `team SQL (one transaction per file, phase A member and invitation commands closed before each commit, Admin owns rx_caller_grants()): ${team.join(', ')}`
+    `team SQL (one transaction per file, client-executable rx_team_* functions checked before each commit, Admin owns rx_caller_grants()): ${team.join(', ')}`
   );
   const migrations = await applyMigrations(connection, options.migrations);
   log(`product migrations: ${migrations.length} files`);
@@ -556,8 +592,8 @@ export async function installAdmin(connection: SingleConnection, options: Instal
 
 /**
  * 在已按本安装集装好的库上只重跑产品迁移（迁移幂等的用例与逐文件重跑的夹具用），一并先重跑团队 SQL（ADMIN-US-290：产品迁移
- * 依赖团队 SQL 建的角色与表；与安装一样在每个文件的事务里收回阶段 A 关着的六个命令）：起点不是「已装好」时拒绝，所以不能用它在空库、
- * 团队 SQL 没装齐或只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「原文、收回、提交」是三条消息，要落在同一个连接上：
+ * 依赖团队 SQL 建的角色与表；与安装一样在每个文件的事务里核对客户端能执行的团队函数）：起点不是「已装好」时拒绝，所以不能用它在空库、
+ * 团队 SQL 没装齐、阶段 M 之前装的或只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「原文、核对、提交」是三条消息，要落在同一个连接上：
  * 只收单个连接（{@link SingleConnection}），传连接池时在发出任何语句之前报错；集成用例经 `test-database.testing.ts` 的
  * `rerunProductMigrationsOn()` 借出连接再调。
  *

@@ -8,7 +8,8 @@ import { MemoryWorkspace } from './memory.testing.js';
 
 /**
  * 邀请预览读取函数 `public.admin_invitation_preview()` 的口径（ADMIN-US-245 AC#17、AC#18）：在 PGlite 上执行迁移里的真实函数，
- * 用最小的 `auth` 与 `admin_private` 桩表代替 Supabase（真实栈上的同类用例见 `read-projections.integration.spec.ts`）。
+ * 用最小的 `auth`、平台 `rx_team` 与 `admin_private` 桩表代替 Supabase（ADMIN-US-290 阶段 M 起预览按团队读平台的团队、成员与邀请表；
+ * 真实栈上的同类用例见 `team-members.integration.spec.ts`）。
  * 同一份场景描述另在引擎里跑 `accept()`，两边的状态逐项对照：预览说可加入的邀请，加入真的成功；预览给出的失效状态，
  * 加入给出同名的错误码。邀请状态约束与预览函数由 `@aiao/supabase-sql` 的邀请模板生成（US-915），通知的类别与详情
  * 拆在紧随其后的 `202612020245_notification_kinds.sql`，两份按名称顺序一起执行。
@@ -23,17 +24,22 @@ CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid', true), '')::uuid $$;
 CREATE SCHEMA admin_private;
-CREATE TABLE admin_private.workspaces (team_id text NOT NULL, app_id text NOT NULL, name text NOT NULL, PRIMARY KEY (team_id, app_id));
-CREATE TABLE admin_private.memberships (
-  team_id text NOT NULL, app_id text NOT NULL, user_id text NOT NULL, email text NOT NULL, permissions text[] NOT NULL,
+CREATE SCHEMA rx_team;
+CREATE TABLE rx_team.teams (team_id text PRIMARY KEY, name text NOT NULL);
+CREATE TABLE rx_team.members (
+  team_id text NOT NULL, user_id text NOT NULL, email text NOT NULL, permissions text[] NOT NULL,
   generation integer NOT NULL DEFAULT 1, active boolean NOT NULL,
   can_read boolean GENERATED ALWAYS AS (active AND 'read' = ANY (permissions)) STORED,
-  PRIMARY KEY (team_id, app_id, user_id));
-CREATE TABLE admin_private.invitations (
-  team_id text NOT NULL, app_id text NOT NULL, id text NOT NULL, email text NOT NULL, permissions text[] NOT NULL,
+  PRIMARY KEY (team_id, user_id));
+CREATE TABLE rx_team.invitations (
+  team_id text NOT NULL, id text NOT NULL, email text NOT NULL, permissions text[] NOT NULL,
   inviter_id text NOT NULL, token_hash text NOT NULL, version integer NOT NULL, expires_at bigint NOT NULL,
   state text NOT NULL, accepted_by text, seq bigint GENERATED ALWAYS AS IDENTITY,
-  PRIMARY KEY (team_id, app_id, id), CHECK (state IN ('pending', 'revoked', 'accepted')));
+  PRIMARY KEY (team_id, id), CHECK (state IN ('pending', 'revoked', 'accepted', 'declined')));
+CREATE TABLE admin_private.workspaces (team_id text NOT NULL, app_id text NOT NULL, name text NOT NULL, PRIMARY KEY (team_id, app_id));
+CREATE VIEW admin_private.memberships AS
+  SELECT w.team_id, w.app_id, m.user_id, m.email, m.permissions, m.generation, m.active, m.can_read
+  FROM rx_team.members m JOIN admin_private.workspaces w ON w.team_id = m.team_id;
 CREATE TABLE admin_private.notifications (
   team_id text NOT NULL, app_id text NOT NULL, id text NOT NULL, user_id text NOT NULL, pr_id text NOT NULL,
   thread_id text, candidate_id text, read boolean NOT NULL, at bigint NOT NULL,
@@ -76,14 +82,15 @@ afterAll(async () => {
 let counter = 0;
 const insertMember = (id: string, email: string, permissions: readonly Permission[], active: boolean) =>
   database.query(
-    `INSERT INTO admin_private.memberships(team_id, app_id, user_id, email, permissions, active) VALUES ($1, $2, $3, $4, $5, $6)`,
-    [teamId, 'assets', id, email, permissions, active]
+    `INSERT INTO rx_team.members(team_id, user_id, email, permissions, active) VALUES ($1, $2, $3, $4, $5)`,
+    [teamId, id, email, permissions, active]
   );
 let teamId = 'team';
 /** 为一个场景建一个独立的工作区（团队标识各不相同），返回预览要用的邀请标识。 */
 async function seed(scenario: Scenario): Promise<string> {
   teamId = `team-${++counter}`;
   const { state, expiresAt, permissions, inviter, member } = { ...defaults, ...scenario };
+  await database.query(`INSERT INTO rx_team.teams(team_id, name) VALUES ($1, $2)`, [teamId, '资产工作台']);
   await database.query(`INSERT INTO admin_private.workspaces(team_id, app_id, name) VALUES ($1, 'assets', $2)`, [
     teamId,
     '资产工作台'
@@ -93,8 +100,8 @@ async function seed(scenario: Scenario): Promise<string> {
   else await insertMember(inviterId, 'inviter@example.test', [], false);
   if (member) await insertMember(invitee.id, invitee.email, member, true);
   await database.query(
-    `INSERT INTO admin_private.invitations(team_id, app_id, id, email, permissions, inviter_id, token_hash, version, expires_at, state)
-     VALUES ($1, 'assets', 'invite', $2, $3, $4, $5, 1, $6, $7)`,
+    `INSERT INTO rx_team.invitations(team_id, id, email, permissions, inviter_id, token_hash, version, expires_at, state)
+     VALUES ($1, 'invite', $2, $3, $4, $5, 1, $6, $7)`,
     [teamId, invitee.email, permissions, inviterId, digest, expiresAt, state]
   );
   return 'invite';
@@ -103,7 +110,7 @@ async function seed(scenario: Scenario): Promise<string> {
 async function preview(uid: string | null, id = 'invite', hash = digest, team = teamId) {
   await database.query(`SELECT set_config('test.uid', $1, false)`, [uid ?? '']);
   const { rows } = await database.query<{ result: unknown }>(
-    `SELECT public.admin_invitation_preview($1, 'assets', $2, $3) AS result`,
+    `SELECT public.admin_invitation_preview($1, $2, $3) AS result`,
     [team, id, hash]
   );
   return rows[0].result;
@@ -116,20 +123,8 @@ const caller = async (confirmed = true, email = invitee.email) => {
 };
 
 describe('迁移本身', () => {
-  it('邀请状态约束加上已拒绝；通知表变更请求列可空、有类别与详情两列且旧行取默认类别', async () => {
+  it('通知表变更请求列可空、有类别与详情两列且旧行取默认类别（邀请状态约束自 ADMIN-US-290 阶段 M 起由平台的团队 SQL 03 建）', async () => {
     await database.exec(`INSERT INTO admin_private.workspaces(team_id, app_id, name) VALUES ('t0', 'assets', 'w')`);
-    for (const state of ['pending', 'revoked', 'accepted', 'declined'])
-      await database.query(
-        `INSERT INTO admin_private.invitations(team_id, app_id, id, email, permissions, inviter_id, token_hash, version, expires_at, state)
-         VALUES ('t0', 'assets', $1, 'a@example.test', '{read}', 'x', 'h', 1, 1, $1)`,
-        [state]
-      );
-    await expect(
-      database.exec(
-        `INSERT INTO admin_private.invitations(team_id, app_id, id, email, permissions, inviter_id, token_hash, version, expires_at, state)
-         VALUES ('t0', 'assets', 'bad', 'a@example.test', '{read}', 'x', 'h', 1, 1, 'unknown')`
-      )
-    ).rejects.toThrow();
     await database.exec(`INSERT INTO admin_private.notifications(team_id, app_id, id, user_id, pr_id, read, at)
       VALUES ('t0', 'assets', 'n1', 'u', 'pr', false, 1)`);
     const { rows } = await database.query<{ kind: string; details: unknown }>(
@@ -147,9 +142,9 @@ describe('迁移本身', () => {
 
   it('只授给登录用户：匿名角色与公共角色没有执行权', async () => {
     const { rows } = await database.query<{ anon: boolean; authenticated: boolean; public: boolean }>(
-      `SELECT has_function_privilege('anon', 'public.admin_invitation_preview(text, text, text, text)', 'EXECUTE') AS anon,
-              has_function_privilege('authenticated', 'public.admin_invitation_preview(text, text, text, text)', 'EXECUTE') AS authenticated,
-              has_function_privilege('public', 'public.admin_invitation_preview(text, text, text, text)', 'EXECUTE') AS public`
+      `SELECT has_function_privilege('anon', 'public.admin_invitation_preview(text, text, text)', 'EXECUTE') AS anon,
+              has_function_privilege('authenticated', 'public.admin_invitation_preview(text, text, text)', 'EXECUTE') AS authenticated,
+              has_function_privilege('public', 'public.admin_invitation_preview(text, text, text)', 'EXECUTE') AS public`
     );
     expect(rows[0]).toEqual({ anon: false, authenticated: true, public: false });
   });

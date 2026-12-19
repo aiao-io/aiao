@@ -445,9 +445,9 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
     const policies = await owner.query(
       "SELECT count(*)::int AS count FROM pg_policies WHERE policyname = 'admin_collaboration_service'"
     );
-    // 202611180001 循环建的 22 张表，加上分支的可变状态表（ADMIN-US-253，202612050253 自己建策略）与接替比对表（ADMIN-US-257，
-    // 202612070257 自己建策略）
-    expect(policies.rows[0]).toEqual({ count: 24 });
+    // 202611180001 循环建的 21 张表（ADMIN-US-290 阶段 M：成员表变成视图、Admin 的邀请表删掉，加上成员份额表 member_usage），加上分支的
+    // 可变状态表（ADMIN-US-253，202612050253 自己建策略）与接替比对表（ADMIN-US-257，202612070257 自己建策略）
+    expect(policies.rows[0]).toEqual({ count: 23 });
   });
   it('第一次迁移之后再重复执行，schema、表与函数的 ACL 逐项相同（含顺序），结构导出因此逐字节一致（ADMIN-US-217 AC#1）', async () => {
     // pg_dump 按 ACL 数组的顺序逐条写 GRANT：语义相同但顺序变了，两次导出就不一样。上一个用例已经重跑过一次，这里再跑一次，

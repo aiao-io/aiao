@@ -25,9 +25,13 @@ GRANT USAGE ON SCHEMA admin_private TO admin_collaboration;
 -- 初始化密钥不授予，新建工作区只由初始化以迁移所有者执行
 GRANT SELECT (team_id, app_id, name, initial_admin_id, schema_version, policy_version),
   UPDATE (schema_version, policy_version) ON admin_private.workspaces TO admin_collaboration;
--- 成员、引用、PR、讨论、评论、通知与邀请：命令读取、新增并按差异改写
-GRANT SELECT, INSERT, UPDATE ON admin_private.memberships, admin_private.refs, admin_private.prs, admin_private.threads,
-  admin_private.comments, admin_private.notifications, admin_private.invitations TO admin_collaboration;
+-- 引用、PR、讨论、评论与通知：命令读取、新增并按差异改写
+GRANT SELECT, INSERT, UPDATE ON admin_private.refs, admin_private.prs, admin_private.threads,
+  admin_private.comments, admin_private.notifications TO admin_collaboration;
+-- 成员（ADMIN-US-290 阶段 M）：成员与邀请只经平台的 rx_team_* RPC 写，命令只读成员的兼容视图（引擎锁成员行经定义者函数
+-- admin_private.lock_members()，202612190290）；成员的分支用量按条件累加，读取、新增与改写用量两列，不删除
+GRANT SELECT ON admin_private.memberships TO admin_collaboration;
+GRANT SELECT, INSERT, UPDATE ON admin_private.member_usage TO admin_collaboration;
 -- 只追加的表：策略、数据模式、任务元数据、候选、审核、提交与字段级变更，不能改写也不能删除
 GRANT SELECT, INSERT ON admin_private.policies, admin_private.schemas, admin_private.tasks, admin_private.candidates,
   admin_private.reviews, admin_private.commits, admin_private.commit_changes TO admin_collaboration;
@@ -71,15 +75,16 @@ END $$;
 
 -- 行级策略：这些表都开着 RLS，原有策略只给 authenticated 读；专用角色不能绕过 RLS，需要自己的策略才能读写行。
 -- 策略只对它生效（TO admin_collaboration），不改变 anon / authenticated 的可见范围；能做什么仍由上面的表与列权限决定。
+-- 成员的兼容视图不在里面（视图不能建策略，它以所有者身份读平台的成员表）。
 DO $$
 DECLARE
   target regclass;
 BEGIN
   FOREACH target IN ARRAY ARRAY[
-    'admin_private.workspaces', 'admin_private.memberships', 'admin_private.policies', 'admin_private.schemas',
+    'admin_private.workspaces', 'admin_private.member_usage', 'admin_private.policies', 'admin_private.schemas',
     'admin_private.tasks', 'admin_private.refs', 'admin_private.prs', 'admin_private.candidates',
     'admin_private.reviews', 'admin_private.threads', 'admin_private.comments', 'admin_private.notifications',
-    'admin_private.invitations', 'admin_private.operations', 'admin_private.commits', 'admin_private.commit_changes',
+    'admin_private.operations', 'admin_private.commits', 'admin_private.commit_changes',
     'admin_private.record_keys', 'public.shared_records', 'public.admin_shared', 'public.admin_audit',
     'public.admin_changes', 'public.admin_workspace_versions'
   ]::regclass[] LOOP

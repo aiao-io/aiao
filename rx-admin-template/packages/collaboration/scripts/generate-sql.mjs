@@ -1,5 +1,5 @@
 /**
- * 重新生成由 `@aiao/supabase-sql` 模板按 Admin 参数渲染的四份产品迁移（US-915），Nx 目标 `admin-collaboration:generate-sql`。
+ * 重新生成五份生成的产品迁移（US-915、ADMIN-US-290 阶段 M：四份由 `@aiao/supabase-sql` 模板按 Admin 参数渲染，`role_of()` 由角色预设生成），Nx 目标 `admin-collaboration:generate-sql`。
  * 参数在 `src/server/sql-templates.ts`；生成物与参数是否一致由 `src/server/sql-templates.spec.ts` 核对。
  */
 import { writeFile } from 'node:fs/promises';

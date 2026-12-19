@@ -29,11 +29,9 @@ DO $$ BEGIN
     DELETE FROM admin_private.tasks;
     DELETE FROM admin_private.commit_changes;
     DELETE FROM admin_private.commits;
-    DELETE FROM admin_private.invitations;
     DELETE FROM admin_private.operations;
     DELETE FROM admin_private.policies;
     DELETE FROM admin_private.schemas;
-    DELETE FROM admin_private.memberships;
     DELETE FROM admin_private.workspaces;
     -- 投影引用了要删掉的列，先删投影（下文按新结构重建）
     DROP VIEW IF EXISTS public.admin_commits;

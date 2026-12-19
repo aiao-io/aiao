@@ -12,7 +12,11 @@
 -- 202612070248、202612080265、202612090264），重跑到任何一个文件、或在任何一个文件之后中止，判定都是加固后的版本。
 -- 本迁移只做核对：admin_private.unverified_read_paths() 列出读成员行却没有核对邮箱验证的函数与视图，迁移在有遗漏时失败，
 -- 迁移核对也读它。新增直接读成员行来放行读取的函数或视图，要么经 can_read() / can_manage() 判定，要么调用 caller_verified()。
--- 触发器函数不算读取路径：客户端调不到它们（只能由触发器调用），例如成员表镜像到 rx_team.members 的触发器（ADMIN-US-290 阶段 A）。
+-- 触发器函数不算读取路径：客户端调不到它们（只能由触发器调用），例如挂在平台成员表与邀请表上写审计与通知的触发器（ADMIN-US-290）。
+-- 阶段 M 起成员与邀请在平台的 rx_team.members / rx_team.invitations（ADMIN-US-290）：Admin 建的、客户端（anon 或 authenticated）能执行
+-- 或能读的函数与视图直接读这两张表时同样要核对邮箱验证；经授权快照的 rx_caller_scopes() 判定也算（快照只交给邮箱已验证的调用者）。
+-- 平台自己的 public.rx_team_* 函数不在核对之内（由平台的参考 SQL 负责），只给专用角色或迁移所有者的（锁成员行的 lock_members()、
+-- 成员的兼容视图、遮掩邮箱等内部函数）客户端调不到，同样不算。
 -- 可重复执行。
 BEGIN;
 
@@ -20,13 +24,16 @@ CREATE OR REPLACE FUNCTION admin_private.unverified_read_paths()
 RETURNS SETOF text
 LANGUAGE sql STABLE SET search_path = '' AS $$
   WITH definitions AS (
-    SELECT 'function ' || n.nspname || '.' || p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS body
+    SELECT 'function ' || n.nspname || '.' || p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS body,
+      pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+        OR pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS reachable
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname IN ('public', 'admin_private') AND p.prokind = 'f'
       AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype
       AND p.proname NOT IN ('caller_verified', 'unverified_read_paths')
     UNION ALL
-    SELECT 'view ' || n.nspname || '.' || c.relname, pg_catalog.pg_get_viewdef(c.oid)
+    SELECT 'view ' || n.nspname || '.' || c.relname, pg_catalog.pg_get_viewdef(c.oid),
+      pg_catalog.has_table_privilege('anon', c.oid, 'SELECT') OR pg_catalog.has_table_privilege('authenticated', c.oid, 'SELECT')
     FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('v', 'm') AND n.nspname IN ('public', 'admin_private')
   )
@@ -43,6 +50,15 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
       AND d.body NOT LIKE '%can_read(%'
       AND d.body NOT LIKE '%can_manage(%'
       AND d.body NOT LIKE '%email_confirmed_at%'
+    ) OR (
+      -- 客户端调得到、直接读平台成员表或邀请表的 Admin 函数与视图（ADMIN-US-290 阶段 M）：同样要核对邮箱验证，或经授权快照判定
+      d.reachable AND pg_catalog.left(d.name, 24) <> 'function public.rx_team_'
+      AND (d.body LIKE '%rx_team.members%' OR d.body LIKE '%rx_team.invitations%')
+      AND d.body NOT LIKE '%caller_verified()%'
+      AND d.body NOT LIKE '%can_read(%'
+      AND d.body NOT LIKE '%can_manage(%'
+      AND d.body NOT LIKE '%email_confirmed_at%'
+      AND d.body NOT LIKE '%rx_caller_scopes(%'
     )
   ORDER BY 1
 $$;
