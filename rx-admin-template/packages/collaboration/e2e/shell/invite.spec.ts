@@ -24,6 +24,8 @@ import {
   linkOf,
   login,
   loseReceipts,
+  memberCommandOf,
+  memberResponse,
   openView,
   pasteInvitation,
   rows,
@@ -139,14 +141,17 @@ async function expectVoidedCard(page: Page, hidden: string[]) {
   await expect(page.getByTestId('invite-join')).toHaveCount(0);
   await expect(page.getByTestId('invite-decline')).toHaveCount(0);
 }
-/** 点「加入」并取回加入命令的响应（状态码与正文）：被拒时核对拒绝的提示。 */
+/**
+ * 点「加入」并取回加入的响应：阶段 M 起是平台的接受 RPC（ADMIN-US-290），按应用同一份映射写成命令入口的形状（状态码与正文），
+ * 被拒时核对拒绝的提示。
+ */
 async function joinResponse(page: Page): Promise<{ status: number; body: Record<string, unknown> }> {
   const response = page.waitForResponse(
-    item => item.request().method() === 'POST' && /\/commands$/.test(new URL(item.url()).pathname)
+    item => item.request().method() === 'POST' && memberCommandOf(item.url()) === 'accept_invite'
   );
   await page.getByTestId('invite-join').click();
   const settled = await response;
-  return { status: settled.status(), body: (await settled.json()) as Record<string, unknown> };
+  return memberResponse(settled.status(), await settled.text());
 }
 /** 角色为成员管理者但没有合并权的自定义组合（AC#4 场景二、AC#17 的丁）。 */
 const managerWithoutMerge = ['read', 'edit', 'comment', 'review', 'manage'];

@@ -3,11 +3,13 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { diffRecords } from '../src/changes.js';
 import { fixtures } from './fixtures.js';
+import { bearerFetch, isMemberCommand, memberCall } from './support/members.js';
 
 /**
  * 已部署目标上 PostgREST 层的 RLS 验收（ADMIN-US-217 AC#5，对应 `read-projections.integration.spec.ts` 的数据库矩阵）：
  * 真实的部署栈、真实签发的 ES256 令牌，经网关的 PostgREST 读 public 下的全部只读投影与读取函数，经 Realtime 加入私有频道。
- * 身份：本团队成员（管理员）、跨团队与跨应用的成员（第二个账号只在别的团队、同团队的别的应用里）、被撤成员、匿名。
+ * 身份：本团队成员（管理员）、跨团队的成员（第二个账号只在别的团队里）、被撤成员、匿名。成员是团队级的（ADMIN-US-290 阶段 M）：
+ * 本团队的成员同样读得到同团队另一个应用的工作台。
  * 只读投影只对本团队可读成员有行；任何写入都被拒绝；敏感列不在投影里；私有频道只让可读成员加入。
  * 只在 `ADMIN_E2E_TARGET=deployed` 下运行（项目 `rls`）。
  */
@@ -71,26 +73,40 @@ async function signIn(fixture: Fixture, account: Account): Promise<{ client: Sup
   if (error || !data.session) throw error ?? new Error('no session');
   return { client, token: data.session.access_token };
 }
-/** 经部署出的静态站点的 `/collaboration-api/*` 改写提交命令（与浏览器同一条写路径）。 */
-async function act(
-  request: APIRequestContext,
-  token: string,
-  workspace: { teamId: string; appId: string },
-  command: Record<string, unknown>
-) {
-  const response = await request.post(`/collaboration-api/workspaces/${workspace.teamId}/${workspace.appId}/commands`, {
-    headers: { authorization: `Bearer ${token}` },
-    data: { ...command, operationId: crypto.randomUUID() }
-  });
-  const body = (await response.json()) as Record<string, unknown>;
-  expect(response.status(), JSON.stringify(body)).toBe(200);
-  return body;
+/**
+ * 提交命令（与浏览器同一条写路径）：成员与邀请的六种命令经部署栈的 PostgREST 调平台的 `rx_team_*` RPC（ADMIN-US-290 阶段 M，支持层的
+ * `memberCall`），其余经部署出的静态站点的 `/collaboration-api/*` 改写发往命令入口。
+ */
+function commandsOf(stack: { supabaseUrl: string; supabaseKey: string }) {
+  return async (
+    request: APIRequestContext,
+    token: string,
+    workspace: { teamId: string; appId: string },
+    command: Record<string, unknown>
+  ) => {
+    if (isMemberCommand(command)) {
+      const result = await memberCall(bearerFetch(token), stack, workspace.teamId, command);
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      return result.body;
+    }
+    const response = await request.post(
+      `/collaboration-api/workspaces/${workspace.teamId}/${workspace.appId}/commands`,
+      {
+        headers: { authorization: `Bearer ${token}` },
+        data: { ...command, operationId: crypto.randomUUID() }
+      }
+    );
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(response.status(), JSON.stringify(body)).toBe(200);
+    return body;
+  };
 }
 
 test('PostgREST 与 Realtime 上的 RLS：只读投影、读取函数、写入与私有频道按成员资格裁决（ADMIN-US-217 AC#5）', async ({
   request
 }) => {
   const fixture = (await (await request.get(`${fixtures}/__fixture?sideApp=1`)).json()) as Fixture;
+  const act = commandsOf(fixture);
   const own = { teamId: fixture.teamId, appId: fixture.appId };
   const admin = await signIn(fixture, fixture.admin);
   const reviewer = await signIn(fixture, fixture.reviewer);
@@ -172,7 +188,7 @@ test('PostgREST 与 Realtime 上的 RLS：只读投影、读取函数、写入�
     expectedSource: 'rls-commit',
     expectedTarget: workspace.head
   });
-  // 审核者接受邀请后被撤权；第二个账号只成为另一个团队与同团队另一个应用的成员
+  // 审核者接受邀请后被撤权；第二个账号只成为另一个团队的成员
   await act(request, reviewer.token, own, { type: 'accept_invite', id: fixture.invitation, tokenHash: fixture.token });
   const [membership] = (await rows(
     admin.token,
@@ -185,23 +201,28 @@ test('PostgREST 与 Realtime 上的 RLS：只读投影、读取函数、写入�
     active: false,
     expectedGeneration: membership.generation
   });
-  for (const [index, elsewhere] of [fixture.secondary, fixture.sideApp].entries()) {
-    const token = `rls-side-${index}-${crypto.randomUUID()}`;
-    const id = `rls-invite-${index}`;
-    await act(request, admin.token, elsewhere, {
-      type: 'invite',
-      id,
-      email: fixture.secondReviewer.email,
-      permissions: ['read'],
-      tokenHash: token,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-    await act(request, outsider.token, elsewhere, { type: 'accept_invite', id, tokenHash: token });
-  }
-  // 第二个账号确实是另外两个工作区的成员（否则跨团队、跨应用的断言没有意义）
-  for (const elsewhere of [fixture.secondary, fixture.sideApp])
-    expect(await rows(outsider.token, `admin_workspaces?${scope(elsewhere)}&select=team_id`)).toHaveLength(1);
+  const sideToken = `rls-side-${crypto.randomUUID()}`;
+  await act(request, admin.token, fixture.secondary, {
+    type: 'invite',
+    id: 'rls-invite-0',
+    email: fixture.secondReviewer.email,
+    permissions: ['read'],
+    tokenHash: sideToken,
+    expiresAt: Date.now() + 3600000,
+    expectedVersion: 0
+  });
+  await act(request, outsider.token, fixture.secondary, {
+    type: 'accept_invite',
+    id: 'rls-invite-0',
+    tokenHash: sideToken
+  });
+  // 第二个账号确实是另一个团队的成员（否则跨团队的断言没有意义）
+  expect(await rows(outsider.token, `admin_workspaces?${scope(fixture.secondary)}&select=team_id`)).toHaveLength(1);
+  // 成员是团队级的（ADMIN-US-290 阶段 M）：本团队的成员读得到同团队两个应用的工作台，第二个账号与被撤成员都读不到同团队的另一个应用
+  for (const workspace of [own, fixture.sideApp])
+    expect(await rows(admin.token, `admin_workspaces?${scope(workspace)}&select=team_id`)).toHaveLength(1);
+  for (const token of [outsider.token, reviewer.token])
+    expect(await rows(token, `admin_workspaces?${scope(fixture.sideApp)}&select=team_id`)).toEqual([]);
 
   const identities = { member: admin.token, outsider: outsider.token, revoked: reviewer.token };
   for (const projection of projections) {

@@ -18,6 +18,7 @@ import {
   fillField,
   login,
   loseReceipts,
+  memberCommandOf,
   openPr,
   openView,
   pushRound,
@@ -170,14 +171,14 @@ async function unsavedForm(page: Page) {
     .click();
   await fillField(page, '分类名', '还没保存');
 }
-/** 记下这个浏览器上下文发出的退出命令的幂等键（拦截与否都记）。 */
+/**
+ * 记下这个浏览器上下文发出的退出请求（拦截与否都记）：阶段 M 起退出是平台的 `rx_team_leave` RPC（ADMIN-US-290），没有幂等键，
+ * 每个请求记一项请求地址。
+ */
 function leaveOperations(context: BrowserContext): () => string[] {
   const seen: string[] = [];
   context.on('request', request => {
-    if (request.method() !== 'POST' || !/\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      return;
-    const body = request.postDataJSON() as { type?: unknown; operationId?: unknown } | null;
-    if (body?.type === 'leave' && typeof body.operationId === 'string') seen.push(body.operationId);
+    if (request.method() === 'POST' && memberCommandOf(request.url()) === 'leave') seen.push(request.url());
   });
   return () => [...seen];
 }
@@ -593,7 +594,7 @@ test(
   }
 );
 
-test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读不到自己即按已退出处理，与 AC#2 相同；请求没到服务端、仍是成员时写明结果未确认并给出「重试」，重试复用原幂等键', async ({
+test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读不到自己即按已退出处理，与 AC#2 相同；请求没到服务端、仍是成员时写明结果未确认并给出「重试」，重试之后只记下一次退出', async ({
   page,
   browser,
   baseURL
@@ -614,11 +615,13 @@ test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读�
   expect((await ledger(page, fixture)).members.map(member => member.id)).toContain(leaver.id);
   await submitOf(page).click();
   await expectLeft(page, 0);
+  // 平台的退出命令没有幂等键（ADMIN-US-290 阶段 M）：重试发出了不止一个退出请求，「不重复执行」由状态守着，审计里只有一条退出
   expect(leaves().length).toBeGreaterThan(1);
-  expect(new Set(leaves()).size).toBe(1);
   // 已退出：请求送到服务端、响应在路上断掉；退出时不预读回执
   const other = await accountContext(browser, baseURL, viewer);
   await enterWorkbench(other.page);
+  const audit = (await state(other.page, fixture, fixture.workbench)).audit;
+  expect(audit.filter(event => event.action === 'leave' && event.actorId === leaver.id)).toHaveLength(1);
   await chooseLeave(other.page);
   await expect(confirmBox(other.page)).toBeVisible();
   const receipts: string[] = [];
