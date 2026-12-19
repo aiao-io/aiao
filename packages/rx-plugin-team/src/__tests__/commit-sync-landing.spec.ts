@@ -6,7 +6,6 @@
  */
 import type {
   CommitBranchImportOptions,
-  CommitExportOptions,
   CommitExportPage,
   CommitImportOptions,
   CommitImportResult,
@@ -69,7 +68,7 @@ class FakeTree {
     } as WorkingTreeStatus;
   }
 
-  async exportCommits(_options: CommitExportOptions = {}): Promise<CommitExportPage> {
+  async exportCommits(): Promise<CommitExportPage> {
     return { branchId: this.active, headCommitId: null, headRevision: 0, commits: [] };
   }
 

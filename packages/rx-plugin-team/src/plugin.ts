@@ -170,20 +170,6 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
     return new TeamCommitSync({ client: this.commits, partition, workingTree, protectedRef, ...checkout });
   }
 
-  /** 本机的分支操作：工作树的导入与汇总，加上历史插件的切换分支；没装历史插件时不给。 */
-  #checkout(workingTree: WorkingTreeManager): { readonly checkout?: TeamCommitCheckout } {
-    if (!('versionManager' in this.rx)) return {};
-    const { versionManager } = this.rx;
-    return {
-      checkout: {
-        importCommitsToBranch: (branchId, commits, options) =>
-          workingTree.importCommitsToBranch(branchId, commits, options),
-        branchSummary: baseBranchId => workingTree.branchSummary(baseBranchId),
-        switchBranch: branchId => versionManager.switchBranch(branchId)
-      }
-    };
-  }
-
   /**
    * 实体的写入模式（US-322）。
    *
@@ -206,6 +192,20 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
   pull(partition: TeamCommitPartition, pullId: string): TeamPullSession {
     if (!this.pulls) throw new Error('aiaoRxPluginTeam needs { commands: { url } } for data pull requests');
     return new TeamPullSession({ client: this.pulls, partition, pullId });
+  }
+
+  /** 本机的分支操作：工作树的导入与汇总，加上历史插件的切换分支；没装历史插件时不给。 */
+  #checkout(workingTree: WorkingTreeManager): { readonly checkout?: TeamCommitCheckout } {
+    if (!('versionManager' in this.rx)) return {};
+    const { versionManager } = this.rx;
+    return {
+      checkout: {
+        importCommitsToBranch: (branchId, commits, options) =>
+          workingTree.importCommitsToBranch(branchId, commits, options),
+        branchSummary: baseBranchId => workingTree.branchSummary(baseBranchId),
+        switchBranch: branchId => versionManager.switchBranch(branchId)
+      }
+    };
   }
 }
 
