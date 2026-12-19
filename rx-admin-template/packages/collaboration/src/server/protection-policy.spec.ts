@@ -6,7 +6,7 @@ import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { initialProtection } from './bootstrap-task.js';
 import { execute } from './engine.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 import { broadcastOf } from './signal.js';
 import { stateChanges } from './state-changes.js';
 
@@ -50,26 +50,17 @@ async function codeOf(work: () => Promise<unknown>): Promise<string> {
   }
   return 'none';
 }
-/** 经邀请与接受两条命令加入，权限取角色预设。 */
-async function join(workspace: MemoryWorkspace, member: Identity, role: RoleId): Promise<void> {
-  await act(workspace, {
-    type: 'invite',
-    id: `invite-${member.id}`,
-    email: member.email,
-    permissions: [...rolePresets[role]],
-    tokenHash: `token-${member.id}`,
-    expiresAt: 5000,
-    expectedVersion: 0
-  });
-  await act(workspace, { type: 'accept_invite', id: `invite-${member.id}`, tokenHash: `token-${member.id}` }, member);
+/** 以某个角色预设加入（成员与邀请动作 ADMIN-US-290 阶段 M 起由平台执行，用例直接写成员行）。 */
+function join(workspace: MemoryWorkspace, member: Identity, role: RoleId): void {
+  seedMember(workspace.state, member, rolePresets[role]);
 }
 /** 五个角色都在的工作台：管理员（初始管理员）、合并者、编辑者、审核者、只读成员。 */
 async function team(protection?: 'none' | 'review'): Promise<MemoryWorkspace> {
   const workspace = create(protection);
-  await join(workspace, merger, 'merger');
-  await join(workspace, editor, 'editor');
-  await join(workspace, reviewer, 'reviewer');
-  await join(workspace, viewer, 'viewer');
+  join(workspace, merger, 'merger');
+  join(workspace, editor, 'editor');
+  join(workspace, reviewer, 'reviewer');
+  join(workspace, viewer, 'viewer');
   return workspace;
 }
 const category = (name: string): DataRow => ({ entity: 'AssetCategory', fields: { name } });
@@ -161,13 +152,7 @@ describe('修改主干保护：结果、审计与通知（ADMIN-US-243）', () =
 
   it('通知除操作者外、有效且持有查看权的成员各一条：详情是调整人、原档、新档与新修订号；被移出的成员与操作者不收（AC#9）', async () => {
     const workspace = await team();
-    await act(workspace, {
-      type: 'member',
-      userId: viewer.id,
-      permissions: [],
-      active: false,
-      expectedGeneration: workspace.state.members[viewer.id].generation
-    });
+    setMember(workspace.state, viewer.id, []);
     await policy(workspace, twoStages);
     const notices = protectionNotices(workspace);
     expect(notices.map(notice => notice.userId).sort()).toEqual([editor.id, merger.id, reviewer.id].sort());
@@ -192,7 +177,7 @@ describe('修改主干保护：结果、审计与通知（ADMIN-US-243）', () =
     await policy(solo, []);
     expect(protectionNotices(solo)).toEqual([]);
     const workspace = await team();
-    await join(workspace, person('lead'), 'admin');
+    join(workspace, person('lead'), 'admin');
     await policy(workspace, [], person('lead'));
     expect(protectionNotices(workspace).map(notice => notice.userId)).toContain(admin.id);
     expect(protectionNotices(workspace).map(notice => notice.userId)).not.toContain('lead');
@@ -221,13 +206,7 @@ describe('修改主干保护：结果、审计与通知（ADMIN-US-243）', () =
 
   it('非法配置逐项被拒、修订号不变：人数 0 或 101、指定没有审核权的成员、指定已移出的成员、过期的修订号（AC#5、AC#6）', async () => {
     const workspace = await team();
-    await act(workspace, {
-      type: 'member',
-      userId: reviewer.id,
-      permissions: [],
-      active: false,
-      expectedGeneration: workspace.state.members[reviewer.id].generation
-    });
+    setMember(workspace.state, reviewer.id, []);
     const stage: Stage = { id: 'legal', name: '法务', minimum: 1, reviewers: [], after: [] };
     for (const invalid of [
       [{ ...stage, minimum: 0 }],
@@ -383,7 +362,7 @@ describe('可信初始化的初始档（ADMIN-US-243 AC#14）', () => {
     expect(workspace.state.policy).toEqual({ version: 1, stages: [] });
     expect(workspace.state.audit).toHaveLength(1);
     expect(workspace.state.audit[0].details).toMatchObject({ protection: 'none' });
-    await join(workspace, editor, 'editor');
+    join(workspace, editor, 'editor');
     expect(protectionNotices(workspace)).toEqual([]);
     await policy(workspace, stagesFor('review'));
     expect(workspace.state.policy.version).toBe(2);

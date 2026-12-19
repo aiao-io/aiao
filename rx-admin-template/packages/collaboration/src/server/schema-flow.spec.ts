@@ -7,7 +7,7 @@ import { manifestOf, Milestone, planningSchema, Project, Tag, uniqueFormsSchema 
 import { namespaceOf, recordKeys } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import type { EngineOptions } from './engine.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, seedMember } from './memory.testing.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 const editor: Identity = { id: 'editor', email: 'editor@example.test', verified: true };
@@ -107,16 +107,7 @@ describe('非资产清单走完整流程（AC#7）', () => {
       { teamId: 'team', appId: 'app', name: 'Team', bootstrapKey: 'seed', admin, schema: planningSchema },
       env()
     );
-    await act(workspace, {
-      type: 'invite',
-      id: 'invite',
-      email: editor.email,
-      permissions: ['read', 'review', 'comment'],
-      tokenHash: 'token',
-      expiresAt: 5000,
-      expectedVersion: 0
-    });
-    await act(workspace, { type: 'accept_invite', id: 'invite', tokenHash: 'token' }, editor);
+    seedMember(workspace.state, editor, ['read', 'review', 'comment']);
     const broken: Records = {
       p1: project('Apollo', { code: 'AP', budget: 100, stage: 'plan' }),
       p2: project('Apollo', { code: 'AP', budget: -1, stage: 'late' }),
@@ -491,16 +482,7 @@ describe('登记新的数据模式版本', () => {
   const version = (schemaVersion: number, entities = [Project, Milestone, Tag]) => manifestOf(entities, schemaVersion);
   it('数据模式只由部署登记（ADMIN-US-246 AC#5）：成员的会话（含管理员）一律被拒；部署身份登记时版本必须更高，审计记部署身份；登记后候选过期、旧版本仍可按版本读取', async () => {
     const workspace = await open();
-    await act(workspace, {
-      type: 'invite',
-      id: 'invite',
-      email: editor.email,
-      permissions: ['read', 'edit', 'comment'],
-      tokenHash: 'token',
-      expiresAt: 5000,
-      expectedVersion: 0
-    });
-    await act(workspace, { type: 'accept_invite', id: 'invite', tokenHash: 'token' }, editor);
+    seedMember(workspace.state, editor, ['read', 'edit', 'comment']);
     await started(workspace, 'seed', [{ p1: project('Apollo') }]);
     const candidate = await candidateOf(workspace, 'seed');
     expect(await codeOf(act(workspace, { type: 'schema', schema: version(2), expectedVersion: 1 }, editor))).toBe(

@@ -17,7 +17,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { auditPr } from './engine.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 const admin = person('admin');
@@ -45,23 +45,7 @@ async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace
     [reviewer, 'reviewer'],
     [viewer, 'viewer']
   ] as const;
-  for (const [member, role] of roles) {
-    const id = `invite-${member.id}`;
-    await act(
-      workspace.state,
-      {
-        type: 'invite',
-        id,
-        email: member.email,
-        permissions: rolePresets[role],
-        tokenHash: id,
-        expiresAt: 5000,
-        expectedVersion: 0
-      },
-      admin
-    );
-    await act(workspace.state, { type: 'accept_invite', id, tokenHash: id }, member);
-  }
+  for (const [member, role] of roles) seedMember(workspace.state, member, rolePresets[role]);
   return workspace.state;
 }
 const act = (
@@ -499,17 +483,7 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     );
     expect(successorsOf(state, 'tiaojia').map(task => task.id)).toEqual(['tiaojia-next']);
     expect(audited(state, 'succeed')).toHaveLength(1);
-    await act(
-      state,
-      {
-        type: 'member',
-        userId: owner.id,
-        permissions: ['read'],
-        active: true,
-        expectedGeneration: state.members[owner.id].generation
-      },
-      admin
-    );
+    setMember(state, owner.id, ['read']);
     expect((await refusal(act(state, command, owner, 'same-operation'))).code).toBe('forbidden');
   });
 
@@ -671,32 +645,6 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
       }
     });
     expect(JSON.stringify(event.details)).not.toContain('category-tiaojia');
-  });
-
-  it('退出时名下进行中的分支不计已被接替的分支（ADMIN-US-272 的口径）：更新过两次、没有合并只算接替到最后的一条；一键合并接替分支之后一条也不算，不写遗留通知', async () => {
-    const updated = await create();
-    await pushed(updated, 'tiaojia', '调价');
-    await advanceMain(updated, 'a');
-    await act(updated, succeed(updated, { id: 'tiaojia-2', taskId: 'tiaojia' }));
-    await advanceMain(updated, 'b');
-    await act(updated, succeed(updated, { id: 'tiaojia-3', taskId: 'tiaojia-2' }));
-    expect(await act(updated, { type: 'leave' })).toMatchObject({ branches: 1, requests: 0 });
-
-    const landed = await create();
-    await pushed(landed, 'tiaojia', '调价');
-    await advanceMain(landed, 'a');
-    const replay = await version(landed, 'replay', landed.head, category('tiaojia'));
-    await act(landed, succeed(landed, { id: 'tiaojia-next', taskId: 'tiaojia', commits: [replay] }));
-    await act(landed, {
-      type: 'merge_branch',
-      taskId: 'tiaojia-next',
-      title: '调价',
-      description: '',
-      expectedSource: 'replay'
-    });
-    const written = landed.notifications.length;
-    expect(await act(landed, { type: 'leave' })).toMatchObject({ branches: 0, requests: 0 });
-    expect(landed.notifications.slice(written).filter(notice => notice.kind === 'member-left')).toEqual([]);
   });
 
   it('来源链深度上限对更新分支同样生效（默认做法，待产品确认）：更新 100 次的分支照常一键合并；第 101 次更新以 limit 拒绝、写明不能再更新，没有新分支、新版本与审计；来源链在取锁之前一次读完', async () => {

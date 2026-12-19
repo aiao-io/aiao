@@ -3,9 +3,10 @@ import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import type { Command, Identity, Permission } from '../model.js';
+import type { Command, Identity, MemberAction, Permission } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { memberAuditFields } from './audit-details.js';
 import { CollaborationRepository } from './repository.js';
 import { asMember, inviteLifetime } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -636,5 +637,28 @@ describe('成员与邀请动作的审计、通知、修订号与广播（ADMIN-U
       golden['self set_permissions([])'][0].audit.map(asLeave)
     );
     expect(recorded).toEqual(withPhaseMDeltas(golden));
+    // 触发器的白名单就是 `memberAuditFields`（引擎里的成员命令删掉之后它是这份白名单的 TypeScript 写法）：每条详情的键不多不少
+    const events = Object.values(recorded).flatMap(steps =>
+      steps.flatMap(step => step.audit.map(entry => (entry as { event: { details: Record<string, unknown> } }).event))
+    );
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      const details = event.details;
+      const action = details['type'] as MemberAction;
+      const spec = memberAuditFields[action];
+      expect(spec, action).toBeDefined();
+      expect(Object.keys(details).sort(), action).toEqual(
+        ['type', 'operationId', 'result', 'snapshot', ...spec.command.filter(key => Object.hasOwn(details, key))].sort()
+      );
+      expect(
+        spec.command.filter(key => !Object.hasOwn(details, key)),
+        `${action} 缺的参数字段`
+      ).toEqual([]);
+      const result = Object.keys(details['result'] as Record<string, unknown>);
+      expect(
+        result.filter(key => !spec.result.includes(key)),
+        `${action} 多出的结果字段`
+      ).toEqual([]);
+    }
   });
 });

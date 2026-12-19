@@ -1,5 +1,5 @@
 import { parseCommits } from '../commit.js';
-import { demand, permissions, type AuditQuery, type Command, type HistoryQuery } from '../model.js';
+import { demand, type AuditQuery, type Command, type HistoryQuery } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
 import { mergeMessage } from './governance.js';
 type Rule = (value: unknown) => boolean;
@@ -49,12 +49,6 @@ const oneOf =
   (...values: unknown[]): Rule =>
   value =>
     values.includes(value);
-/**
- * 权限集合：六项权限里的互不相同的若干项。同一项写两遍不是另一个集合——`member` 与 `invite` 共用这条规则，
- * 存进成员行与邀请行、写进审计的权限集合因此都没有重复项（ADMIN-US-241）。
- */
-const permissionSet: Rule = value =>
-  list(oneOf(...permissions), 6)(value) && new Set(value as unknown[]).size === (value as unknown[]).length;
 const object =
   (rules: Record<string, Rule>): Rule =>
   value => {
@@ -97,21 +91,11 @@ const resolution: Rule = value => {
     resolutionValue(record['value'])
   );
 };
+/**
+ * 每种命令的字段规则。成员与邀请动作（`model.ts` 的 `MemberAction`）不在这里：ADMIN-US-290 阶段 M 起浏览器直接调用平台的 `rx_team_*`
+ * RPC，命令入口收到它们时按不受支持的操作以 `invalid` 拒绝（{@link parseCommand}），令牌不经过命令入口。
+ */
 const shapes: Record<Command['type'], Record<string, Rule>> = {
-  invite: {
-    id,
-    email: label,
-    permissions: permissionSet,
-    tokenHash: label,
-    expiresAt: integer,
-    expectedVersion: integer
-  },
-  revoke_invite: { id, expectedVersion: integer },
-  accept_invite: { id, tokenHash: label },
-  decline_invite: { id, tokenHash: label },
-  member: { userId: id, permissions: permissionSet, active: boolean, expectedGeneration: integer },
-  // 退出工作台（ADMIN-US-272）：只有幂等键，退出的是调用者本人
-  leave: {},
   policy: {
     stages: list(stage, 20),
     expectedVersion: integer,
@@ -186,7 +170,8 @@ const shapes: Record<Command['type'], Record<string, Rule>> = {
   auto_merge: { prId: id, enabled: boolean, expectedRevision: integer }
 };
 /**
- * 解析器认得的全部命令类型（ADMIN-US-259）：审计事件文案登记表的完备性测试由它取全集，新增命令而不登记文案即失败。
+ * 解析器认得的全部命令类型（ADMIN-US-259）：审计事件文案登记表的完备性测试由它与成员与邀请动作（`model.ts` 的 `memberActions`，由平台
+ * 成员表与邀请表上的触发器写审计，ADMIN-US-290 阶段 M）取全集，新增命令而不登记文案即失败。
  */
 export const commandTypes: readonly Command['type'][] = Object.freeze(Object.keys(shapes) as Command['type'][]);
 /**
@@ -202,7 +187,7 @@ export const systemAuditActions: readonly string[] = Object.freeze(['bootstrap',
 export const setQuotaAction = 'set_quota';
 /**
  * 对不可信 JSON 完整校验，拒绝客户端主体、任意表名和额外属性。登记信息里没有声明原起点的补成 null（ADMIN-US-256）：引擎与审计只见到
- * 一种写法。
+ * 一种写法。成员与邀请动作不是命令入口的命令（ADMIN-US-290 阶段 M），与其他不认得的类型一样以「操作不受支持」拒绝。
  */
 export function parseCommand(value: unknown): Command {
   demand(value && typeof value === 'object', 'invalid', '请求格式错误');

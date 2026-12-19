@@ -16,6 +16,8 @@ import {
   type Environment,
   type HistoryQuery,
   type Identity,
+  type Member,
+  type Permission,
   type Records,
   type SchemaManifest,
   type SharedRecords,
@@ -39,6 +41,48 @@ import type {
   SharedChange,
   WorkspaceLoader
 } from './store.js';
+
+/**
+ * 成员加入工作台（引擎单元测试的夹具，ADMIN-US-290 阶段 M）：成员与邀请动作改由平台的 `rx_team_*` RPC 执行，引擎不再有邀请与接受的命令，
+ * 内存工作区里直接写成员行，写法同平台接受邀请：新成员的权限代次是 1，停用之后再加入的在原代次上加一并重新启用。规则（只能授予预设、最后
+ * 一名六项俱全的成员）由平台裁决，在集成用例里核对（`team-members.integration.spec.ts`），这里不重复。
+ *
+ * @param state - 内存工作区的完整状态
+ * @param user - 加入的人
+ * @param permissions - 加入之后的权限
+ * @returns 加入之后的成员行
+ */
+export function seedMember(state: Workspace, user: Identity, permissions: readonly Permission[]): Member {
+  const previous = Object.hasOwn(state.members, user.id) ? state.members[user.id] : undefined;
+  const member: Member = {
+    id: user.id,
+    email: user.email,
+    permissions: [...permissions],
+    generation: (previous?.generation ?? 0) + 1,
+    active: true
+  };
+  state.members[user.id] = member;
+  return member;
+}
+
+/**
+ * 调整一名成员的权限（引擎单元测试的夹具，ADMIN-US-290 阶段 M），写法同平台的 `rx_team_set_permissions`：权限代次加一（已有的批准随之
+ * 失效），给空数组即移出（停用、权限清空）。
+ *
+ * @param state - 内存工作区的完整状态
+ * @param userId - 成员
+ * @param permissions - 新的权限；空数组即移出
+ * @returns 调整之后的成员行
+ * @throws Error 不是成员
+ */
+export function setMember(state: Workspace, userId: string, permissions: readonly Permission[]): Member {
+  if (!Object.hasOwn(state.members, userId)) throw new Error(`${userId} is not a member`);
+  const member = state.members[userId];
+  member.permissions = [...permissions];
+  member.active = permissions.length > 0;
+  member.generation++;
+  return member;
+}
 
 /** 写回线程时去掉评论上附带的线程与 PR 标识（它们只是写回与广播用的定位）。 */
 const bare = ({ id, authorId, body, deleted, revision, at }: ThreadComment): Comment => ({
@@ -250,7 +294,6 @@ function governanceState(full: Workspace): Workspace {
     prs: {},
     candidates: {},
     comparisons: {},
-    invitations: {},
     reviews: [],
     threads: {},
     notifications: [],
@@ -391,10 +434,6 @@ class MemoryLoader implements WorkspaceLoader {
     );
     return Promise.resolve();
   }
-  invitation(id: string): Promise<void> {
-    copy(this.full.invitations, this.state.invitations, [id]);
-    return Promise.resolve();
-  }
   notification(id: string, userId: string): Promise<void> {
     const notice = this.full.notifications.find(item => item.id === id && item.userId === userId);
     if (notice) this.state.notifications.push(structuredClone(notice));
@@ -405,24 +444,6 @@ class MemoryLoader implements WorkspaceLoader {
   }
   prTask(prId: string): Promise<string | undefined> {
     return Promise.resolve(Object.hasOwn(this.full.prs, prId) ? this.full.prs[prId].taskId : undefined);
-  }
-  ownedWork(userId: string): Promise<void> {
-    // 同 PostgreSQL 的两条计数：分支按当前所有者、排除已有已合并变更请求的与已被接替的（ADMIN-US-256，同样是终态），以及已归档与已删除的
-    // （ADMIN-US-253）；变更请求按来源分支的当前所有者（ADMIN-US-254）、未送审与审核中的
-    const prs = Object.values(this.full.prs);
-    const tasks = Object.values(this.full.tasks);
-    const ended = new Set([
-      ...prs.filter(pr => pr.status === 'merged').map(pr => pr.taskId),
-      ...tasks.flatMap(task => (task.succeededFrom === null ? [] : [task.succeededFrom]))
-    ]);
-    const branches = tasks.filter(
-      task => task.ownerId === userId && !ended.has(task.id) && task.archivedAt === null && task.deletedAt === null
-    );
-    const requests = prs.filter(
-      pr => this.full.tasks[pr.taskId]?.ownerId === userId && (pr.status === 'draft' || pr.status === 'review')
-    );
-    this.state.owned = { ...this.state.owned, [userId]: { branches: branches.length, requests: requests.length } };
-    return Promise.resolve();
   }
   /** 这些任务名下全部 PR 的标识。 */
   private prsOf(taskIds: readonly string[]): Set<string> {
@@ -557,8 +578,6 @@ export class MemoryWorkspace {
   private save(changes: WorkspaceChanges, effects: Effects, now: number): void {
     this.assertSavable(changes);
     const state = this.state;
-    for (const member of changes.members) state.members[member.id] = structuredClone(member);
-    for (const invitation of changes.invitations) state.invitations[invitation.id] = structuredClone(invitation);
     if (changes.policy) state.policy = structuredClone(changes.policy);
     if (changes.schema) {
       this.schemas.set(changes.schema.schemaVersion, structuredClone(changes.schema));

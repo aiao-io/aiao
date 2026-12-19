@@ -10,7 +10,7 @@ import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type Records, type Workspace } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 const admin = person('admin');
@@ -39,23 +39,7 @@ async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace
     [reviewer, 'reviewer'],
     [viewer, 'viewer']
   ] as const;
-  for (const [member, role] of roles) {
-    const id = `invite-${member.id}`;
-    await act(
-      workspace.state,
-      {
-        type: 'invite',
-        id,
-        email: member.email,
-        permissions: rolePresets[role],
-        tokenHash: id,
-        expiresAt: 5000,
-        expectedVersion: 0
-      },
-      admin
-    );
-    await act(workspace.state, { type: 'accept_invite', id, tokenHash: id }, member);
-  }
+  for (const [member, role] of roles) seedMember(workspace.state, member, rolePresets[role]);
   return workspace.state;
 }
 const act = (
@@ -127,19 +111,9 @@ const all = (state: Workspace, taskId: string) => [
 ];
 const stateActions = ['rename_task', 'archive_task', 'restore_task', 'delete_task'];
 const audited = (state: Workspace) => state.audit.filter(event => stateActions.includes(event.action));
-/** 管理员把成员调成另一个角色预设。 */
+/** 管理员把成员调成另一个角色预设（成员动作由平台执行，用例直接写成员行）。 */
 const demote = (state: Workspace, member: Identity, role: keyof typeof rolePresets) =>
-  act(
-    state,
-    {
-      type: 'member',
-      userId: member.id,
-      permissions: rolePresets[role],
-      active: true,
-      expectedGeneration: state.members[member.id].generation
-    },
-    admin
-  );
+  setMember(state, member.id, rolePresets[role]);
 
 describe('已登记分支的改名、归档、恢复与删除（ADMIN-US-253 步骤二）', () => {
   it('分支所有者有编辑权时可以改名、归档、恢复与删除：每条命令把状态修订号加一、记下操作者与时间，结果带变更前后的名称与归档状态（AC#7、AC#8、AC#9）', async () => {
@@ -218,10 +192,10 @@ describe('已登记分支的改名、归档、恢复与删除（ADMIN-US-253 步
         expect((await refusal(act(state, command, caller))).code, `${caller.id} ${String(command.type)}`).toBe(
           'forbidden'
         );
-    await demote(state, owner, 'viewer');
+    demote(state, owner, 'viewer');
     for (const command of all(state, 'tiaojia'))
       expect((await refusal(act(state, command))).code, `demoted ${String(command.type)}`).toBe('forbidden');
-    await demote(state, owner, 'reviewer');
+    demote(state, owner, 'reviewer');
     for (const command of all(state, 'tiaojia'))
       expect((await refusal(act(state, command))).code, `reviewer ${String(command.type)}`).toBe('forbidden');
     expect(state.tasks).toEqual(tasks);
@@ -484,14 +458,4 @@ describe('已归档与已删除的分支不能再写入（ADMIN-US-253 步骤二
       expect(await act(state, rename(state, 'saved', '另存后改名'))).toMatchObject({ revision: 1 });
     }
   );
-
-  it('退出时名下进行中的分支不计已归档与已删除的（C09 的数量口径）', async () => {
-    const state = await create();
-    await pushed(state, 'open');
-    await pushed(state, 'archived');
-    await act(state, archive(state, 'archived'));
-    await pushed(state, 'gone');
-    await act(state, remove(state, 'gone'));
-    expect(await act(state, { type: 'leave' })).toMatchObject({ branches: 1, requests: 0 });
-  });
 });

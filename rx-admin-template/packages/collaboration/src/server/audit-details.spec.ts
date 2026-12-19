@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { memberActions } from '../model.js';
 import {
   auditFields,
   auditNeverCollected,
   maskEmail,
+  memberAuditFields,
   pickAudit,
   unauditedCommandTypes,
   type AuditPick
@@ -56,11 +58,25 @@ describe('审计详情的白名单（ADMIN-US-259）', () => {
       'schema',
       'resolutions'
     ]);
-    for (const [type, spec] of Object.entries(auditFields)) {
+    for (const [type, spec] of [...Object.entries(auditFields), ...Object.entries(memberAuditFields)]) {
       const keys = [...keysOf(spec.command), ...keysOf(spec.result)];
       const leaked = keys.filter(key => (auditNeverCollected as readonly string[]).includes(key));
       expect(leaked, type).toEqual([]);
     }
+  });
+
+  it('成员与邀请动作的白名单（ADMIN-US-290 阶段 M，平台成员表与邀请表上的触发器照它写）：六种动作各一份，不在引擎命令的白名单里', () => {
+    expect(Object.keys(memberAuditFields)).toEqual([...memberActions]);
+    expect(Object.isFrozen(memberAuditFields)).toBe(true);
+    for (const action of memberActions) expect(Object.keys(auditFields), action).not.toContain(action);
+    expect(memberAuditFields.invite).toEqual({
+      command: ['id', 'permissions', 'expiresAt', 'expectedVersion'],
+      result: ['invitationId', 'version']
+    });
+    expect(memberAuditFields.leave).toEqual({
+      command: [],
+      result: ['userId', 'generation', 'previousPermissions', 'branches', 'requests']
+    });
   });
 
   it('评论类事件只收讨论、评论与变更请求的标识、是否删除、是否必须处理与被提及人', () => {

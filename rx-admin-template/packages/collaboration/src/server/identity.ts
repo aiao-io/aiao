@@ -6,36 +6,27 @@ import {
   type SupabaseJwtRules,
   type SupabaseJwtVariables
 } from '@aiao/supabase-jwt';
-import { CollaborationError, demand, type Identity } from '../model.js';
+import { CollaborationError, type Identity } from '../model.js';
 
 /**
  * 命令入口的身份校验：在本进程里按签名密钥验 Supabase 签发的 access token，稳态下不访问 Auth。
  * 生产用非对称签名密钥（JWKS），本机隔离栈的 GoTrue 用 HS256 共享密钥；二者由部署环境显式二选一，
  * 都缺或都给时启动即失败，运行中不在两种方式之间回退。
  * 验签本身由公共包 `@aiao/supabase-jwt` 完成（只用 WebCrypto），Node 入口与 Supabase Edge Function（Deno）跑同一份代码；
- * 这里只把它的会话与错误换成协作的身份与错误，并保留接受邀请时向 Auth 确认邮箱这一步。
+ * 这里只把它的会话与错误换成协作的身份与错误。
  *
- * 本地验签只证明「这是一个有效会话」：邮箱是否已验证只在接受邀请时向 Auth 确认一次（{@link Identities.confirm}），
- * 成员关系因此只属于验证过邮箱的账号；权限与成员资格仍由每条命令在服务端按成员表裁决，撤权即时生效。
+ * 本地验签只证明「这是一个有效会话」：成员关系只属于验证过邮箱的账号，由平台的接受邀请命令在数据库里核对（ADMIN-US-290 阶段 M 起成员与
+ * 邀请动作不经命令入口，命令入口因此不再向 Auth 确认邮箱）；权限与成员资格仍由每条命令在服务端按成员表裁决，撤权即时生效。
  * 残留窗口：账号在 Auth 里被删除后，已签发的 access token 在过期前仍能通过本地验签（以及 PostgREST、Realtime 的验签），
  * 窗口等于 access token 有效期；团队级撤权不受此影响。
  */
 
 /** 令牌校验规则：签名密钥与期望的签发者（`@aiao/supabase-jwt` 的规则原样使用）。 */
 export type TokenRules = SupabaseJwtRules;
-/** 接受邀请时向 Auth 确认邮箱所需的最小接口（与 supabase-js 的 `auth.getUser` 同形，见 `auth.ts`）。 */
-export interface AuthLookup {
-  getUser(token: string): Promise<{
-    data: { user: { id: string; email?: string; email_confirmed_at?: string | null } | null };
-    error: unknown;
-  }>;
-}
-/** 命令入口用的身份：稳态请求本地验签，接受邀请时再向 Auth 确认邮箱。 */
+/** 命令入口用的身份：每个请求本地验签，不访问 Auth。 */
 export interface Identities {
   /** 本地验签并返回会话身份；任何不合格（签名、算法、签发者、受众、角色、有效期）都按 `unauthenticated` 拒绝。 */
   verify(token: string): Promise<Identity>;
-  /** 向 Auth 确认该会话的账号仍存在、邮箱已验证，并以 Auth 的邮箱为准；只在接受邀请时调用。 */
-  confirm(token: string, identity: Identity): Promise<Identity>;
 }
 /** 身份校验的三个设置在部署环境里的变量名：JWKS 地址、HS256 共享密钥与签发者。 */
 export type TokenVariables = SupabaseJwtVariables;
@@ -95,11 +86,10 @@ export function tokenRulesFromEnv(
 
 /**
  * 按规则建出命令入口的身份校验：本地验签交给 `@aiao/supabase-jwt`（`fetch` 取 JWKS，`timeoutMs` 是等 JWKS 应答的上限，
- * `now` 供测试注入时钟），会话的 sub 与 email 换成协作身份；`auth` 只在 {@link Identities.confirm}（接受邀请）时使用。
+ * `now` 供测试注入时钟），会话的 sub 与 email 换成协作身份。
  */
 export function createIdentities(options: {
   rules: TokenRules;
-  auth: AuthLookup;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   now?: () => number;
@@ -112,16 +102,6 @@ export function createIdentities(options: {
         throw collaborationError(error);
       });
       return { id: session.sub, email: session.email ?? '', verified: true };
-    },
-    async confirm(token, identity) {
-      const { data, error } = await options.auth.getUser(token);
-      const user = data.user;
-      demand(
-        !error && user && user.id === identity.id && user.email && user.email_confirmed_at,
-        'unauthenticated',
-        '会话已失效，请重新登录'
-      );
-      return { id: user.id, email: user.email, verified: true };
     }
   };
 }

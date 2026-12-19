@@ -1,13 +1,7 @@
 import { createHmac, generateKeyPairSync, randomUUID, sign as signBytes, type KeyObject } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { CollaborationError } from '../model.js';
-import {
-  createIdentities,
-  edgeTokenVariables,
-  tokenRulesFromEnv,
-  type AuthLookup,
-  type TokenRules
-} from './identity.js';
+import { createIdentities, edgeTokenVariables, tokenRulesFromEnv, type TokenRules } from './identity.js';
 
 /** 测试令牌：按 JWS 紧凑格式自己签，不依赖任何 JWT 库。 */
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -51,11 +45,6 @@ const claims = (overrides: Record<string, unknown> = {}) => ({
   iat: now / 1000 - 10,
   ...overrides
 });
-const noAuth: AuthLookup = {
-  getUser: vi.fn(async () => {
-    throw new Error('steady-state verification must not call Auth');
-  })
-};
 const codeOf = async (work: () => Promise<unknown>) => {
   try {
     await work();
@@ -94,9 +83,7 @@ describe('部署环境必须显式二选一签名密钥，配置不全时启动�
       details: { variables: ['ADMIN_JWT_ISSUER'] }
     });
     expect(
-      thrown(() =>
-        createIdentities({ rules: { keys: { kind: 'secret', secret: '' }, issuer: undefined }, auth: noAuth })
-      )
+      thrown(() => createIdentities({ rules: { keys: { kind: 'secret', secret: '' }, issuer: undefined } }))
     ).toMatchObject({ code: 'configuration' });
   });
   it('JWKS 必须同时配置签发者；共享密钥模式的签发者可选，未配置即要求令牌不带 iss', () => {
@@ -120,12 +107,13 @@ describe('部署环境必须显式二选一签名密钥，配置不全时启动�
 /**
  * 验签本身的完整用例在 `@aiao/supabase-jwt`（packages/supabase-jwt/src/verifier.spec.ts，Node / Deno / workerd 各跑一遍）；
  * 这里只钉协作入口的接缝：环境变量名、错误换成协作错误码（验签不通过 → unauthenticated、验签不可用 → unavailable、
- * 配置错误 → configuration）、会话换成协作身份，以及接受邀请时向 Auth 确认邮箱。
+ * 配置错误 → configuration）与会话换成协作身份。命令入口不访问 Auth（ADMIN-US-290 阶段 M 起成员与邀请动作不经命令入口）：身份校验只有
+ * 本地验签一步。
  */
 describe('HS256 共享密钥（本机隔离栈）的本地验签', () => {
   const secret = 'local-hs256-secret-with-at-least-32-characters';
   const rules: TokenRules = { keys: { kind: 'secret', secret }, issuer: undefined };
-  const identities = createIdentities({ rules, auth: noAuth, now: () => now });
+  const identities = createIdentities({ rules, now: () => now });
   const signed = (overrides: Record<string, unknown> = {}, header: Record<string, unknown> = { alg: 'HS256' }) =>
     token({ typ: 'JWT', ...header }, claims(overrides), hs256(secret));
 
@@ -135,7 +123,9 @@ describe('HS256 共享密钥（本机隔离栈）的本地验签', () => {
       email: 'member@example.test',
       verified: true
     });
-    expect(noAuth.getUser).not.toHaveBeenCalled();
+  });
+  it('身份校验只有本地验签一步，没有向 Auth 确认邮箱的入口（ADMIN-US-290 阶段 M）', () => {
+    expect(Object.keys(identities)).toEqual(['verify']);
   });
   it.each([
     ['已过期', { exp: now / 1000 - 1 }],
@@ -173,7 +163,7 @@ describe('非对称签名密钥（JWKS）的本地验签', () => {
 
   it('用 JWKS 里按 kid 找到的 ES256 与 RS256 公钥验签，公钥只取一次并缓存', async () => {
     const fetch = jwks([jwk(ec.publicKey, 'ec-1', 'ES256'), jwk(rsa.publicKey, 'rsa-1', 'RS256')]);
-    const identities = createIdentities({ rules, auth: noAuth, now: () => now, fetch });
+    const identities = createIdentities({ rules, now: () => now, fetch });
     await expect(identities.verify(signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' }))).resolves.toEqual({
       id: user,
       email: 'member@example.test',
@@ -184,54 +174,12 @@ describe('非对称签名密钥（JWKS）的本地验签', () => {
     ).resolves.toMatchObject({ id: user });
     for (let i = 0; i < 5; i++) await identities.verify(signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' }));
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(noAuth.getUser).not.toHaveBeenCalled();
   });
   it('取 JWKS 失败按服务暂不可用处理，不放行也不改用别的校验方式', async () => {
     const fetch = vi.fn(async () => new Response('unavailable', { status: 503 }));
-    const identities = createIdentities({ rules, auth: noAuth, now: () => now, fetch });
+    const identities = createIdentities({ rules, now: () => now, fetch });
     expect(await codeOf(() => identities.verify(signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' })))).toBe(
       'unavailable'
     );
-    expect(noAuth.getUser).not.toHaveBeenCalled();
-  });
-});
-
-describe('接受邀请时才向 Auth 确认邮箱', () => {
-  const secret = 'local-hs256-secret-with-at-least-32-characters';
-  const rules: TokenRules = { keys: { kind: 'secret', secret }, issuer: undefined };
-  const access = token({ alg: 'HS256' }, claims({ email: 'stale@example.test' }), hs256(secret));
-  const authWith = (value: Awaited<ReturnType<AuthLookup['getUser']>>): AuthLookup => ({
-    getUser: vi.fn(async () => value)
-  });
-
-  it('以 Auth 返回的已验证邮箱为准，每次确认访问 Auth 一次', async () => {
-    const auth = authWith({
-      data: { user: { id: user, email: 'Member@Example.test', email_confirmed_at: '2026-11-17T00:00:00Z' } },
-      error: null
-    });
-    const identities = createIdentities({ rules, auth, now: () => now });
-    const local = await identities.verify(access);
-    await expect(identities.confirm(access, local)).resolves.toEqual({
-      id: user,
-      email: 'Member@Example.test',
-      verified: true
-    });
-    expect(auth.getUser).toHaveBeenCalledTimes(1);
-    expect(auth.getUser).toHaveBeenCalledWith(access);
-  });
-  it.each([
-    [
-      '邮箱尚未验证',
-      { data: { user: { id: user, email: 'member@example.test', email_confirmed_at: null } }, error: null }
-    ],
-    ['账号已删除或会话失效', { data: { user: null }, error: new Error('user not found') }],
-    [
-      '令牌与 Auth 的账号不一致',
-      { data: { user: { id: randomUUID(), email: 'member@example.test', email_confirmed_at: 'x' } }, error: null }
-    ]
-  ])('%s时拒绝', async (_label, value) => {
-    const identities = createIdentities({ rules, auth: authWith(value as never), now: () => now });
-    const local = await identities.verify(access);
-    expect(await codeOf(() => identities.confirm(access, local))).toBe('unauthenticated');
   });
 });

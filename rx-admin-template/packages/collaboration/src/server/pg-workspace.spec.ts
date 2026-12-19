@@ -348,13 +348,4 @@ describe('命令路径写回分支的可变状态（ADMIN-US-253）', () => {
     expect(error).toBeInstanceOf(CollaborationError);
     expect(error).toMatchObject({ code: 'stale' });
   });
-
-  it('退出时名下进行中的分支按状态行的所有者计，排除已归档与已删除的（C09 的数量口径）', async () => {
-    const { client, statements } = recording([['AS branches', one({ branches: '2', requests: '1' })]]);
-    const loader = new PgWorkspaceLoader(client, 'team', 'app');
-    await loader.ownedWork('u');
-    expect(statements[0].sql).toContain('FROM admin_private.task_states s');
-    expect(statements[0].sql).toContain('s.archived_at IS NULL AND s.deleted_at IS NULL');
-    expect(loader.state.owned).toEqual({ u: { branches: 2, requests: 1 } });
-  });
 });

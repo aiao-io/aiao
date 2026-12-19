@@ -5,7 +5,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CollaborationApi } from '../client/api.js';
 import { taskCommit } from '../commit.testing.js';
-import type { Command, Records } from '../model.js';
+import type { Command, Permission, Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import {
   contractOrigin,
@@ -18,15 +18,17 @@ import {
 } from './contract-stack.testing.js';
 import { startEdgeFunction } from './edge-fixture.js';
 import { transactionLimits } from './repository.js';
+import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
 
 /**
  * 同一套命令契约，分别打 Node 入口与 Edge Function 入口（ADMIN-US-220 AC#2）：两个入口都以协作专用数据库角色、经 transaction 模式的
  * PgBouncer 连同一个干净的库（拓扑见 `contract-stack.testing.ts`）。每个用例先断言本入口的行为，再把与入口无关的规范化结果
  * （状态码、错误码、行数、等待是否发生）记下来；最后一个用例要求两个入口逐项相同。
  * 覆盖：幂等重放、同任务并发上传一胜一负、撤权与批准交错、权限拒绝、事务失败回滚、等锁超时与连接池耗尽（可重试的 503，
- * 重试只执行一次）、浏览器端客户端按 Retry-After 自动重发（AC#5），以及 28 种命令（拒绝邀请之外的全部）都能由专用角色执行（AC#4，
- * ADMIN-US-262 加上送审与一键合并到主干，ADMIN-US-256 加上接替登记，ADMIN-US-253 加上分支的改名、归档、恢复与删除）；
- * 另有 Edge Function 冷启动失败（平台 503 BOOT_ERROR）与 transaction 模式约束的用例。
+ * 重试只执行一次）、浏览器端客户端按 Retry-After 自动重发（AC#5），以及 24 种命令都能由专用角色执行（AC#4，ADMIN-US-262 加上送审与
+ * 一键合并到主干，ADMIN-US-256 加上接替登记，ADMIN-US-253 加上分支的改名、归档、恢复与删除）；另有 Edge Function 冷启动失败（平台 503
+ * BOOT_ERROR）与 transaction 模式约束的用例。成员与邀请动作 ADMIN-US-290 阶段 M 起经平台的 `rx_team_*` RPC（夹具以登录用户身份直连库
+ * 调用，与入口无关），入口收到它们时以 `invalid` 拒绝。
  */
 const entries = ['node', 'edge'] as const;
 type Entry = (typeof entries)[number];
@@ -47,7 +49,7 @@ const admin = person('contract-admin');
 
 beforeAll(async () => {
   stack = await startContractStack();
-  stack.register(admin);
+  await stack.register(admin);
 }, 240_000);
 afterAll(async () => {
   // 排查用：CONTRACT_EDGE_LOGS=<文件> 时把函数容器的日志写到该文件
@@ -176,25 +178,22 @@ async function suspend(space: Workspace, name: string, action: string) {
     }
   };
 }
-/** 受邀并接受：成员带给定权限。 */
-async function member(entry: Entry, space: Workspace, who: Person, permissions: string[]) {
-  stack.register(who);
-  await ok(entry, space, {
-    type: 'invite',
-    id: `invite-${who.id.slice(0, 8)}`,
-    email: who.email,
-    permissions,
-    tokenHash: `token-${who.id}`,
-    expiresAt: Date.now() + 3_600_000,
-    expectedVersion: 0
-  });
-  await ok(
-    entry,
-    space,
-    { type: 'accept_invite', id: `invite-${who.id.slice(0, 8)}`, tokenHash: `token-${who.id}` },
-    who
-  );
+/** 经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M，与入口无关）：成员带给定权限。 */
+async function member(space: Workspace, who: Person, permissions: readonly Permission[]) {
+  await stack.register(who);
+  await joinTeam(stack.owner, space.teamId, admin, who, permissions);
 }
+/** 经平台的 RPC 改一名成员的权限（以管理员身份，按给定的预期代次），成功为 `ok`，失败为平台的错误码。 */
+const setPermissions = (space: Workspace, userId: string, permissions: readonly Permission[], expected: number) =>
+  asMember(stack.owner, admin, 'rx_team_set_permissions', {
+    p_team_id: space.teamId,
+    p_user_id: userId,
+    p_permissions: [...permissions],
+    p_expected_generation: expected
+  }).then(
+    () => 'ok',
+    (error: unknown) => (error instanceof Error ? error.message : String(error))
+  );
 /** 一个进入审核、已有候选的 PR，返回候选与来源提交。 */
 async function reviewablePr(entry: Entry, space: Workspace) {
   await ok(entry, space, { type: 'task', id: 'task', name: '任务', expectedHead: space.root });
@@ -281,7 +280,7 @@ describe.each(entries)('命令契约：%s 入口', entry => {
   it('并发：撤权等在途的批准提交，批准随授权代次失效；等在撤权之后的批准与评论按撤权后的成员关系一律拒绝', async () => {
     const space = await workspace();
     const reviewer = person('contract-reviewer');
-    await member(entry, space, reviewer, ['read', 'review', 'comment']);
+    await member(space, reviewer, ['read', 'review', 'comment']);
     const { candidateId, source } = await reviewablePr(entry, space);
     const approve = (expectedRevision: number) =>
       send(
@@ -298,13 +297,9 @@ describe.each(entries)('命令契约：%s 入口', entry => {
         }),
         reviewer
       );
-    const grant = (permissions: string[], expectedGeneration: number) =>
-      send(
-        entry,
-        space,
-        command({ type: 'member', userId: reviewer.id, permissions, active: true, expectedGeneration }),
-        admin
-      );
+    // 改权限经平台的 RPC（ADMIN-US-290 阶段 M）：成员命令改成员行，等在途的引擎命令（它们共享锁了成员行）提交
+    const grant = (permissions: Permission[], expectedGeneration: number) =>
+      setPermissions(space, reviewer.id, permissions, expectedGeneration);
     const merge = () =>
       send(
         entry,
@@ -323,15 +318,15 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       await reviews.release();
       const [approved, revoked] = await Promise.all([approval, revoke]);
       expect([approvalWaited, revokeWaited]).toEqual(['pending', 'pending']);
-      expect([approved.status, revoked.status]).toEqual([200, 200]);
-      first = [approvalWaited, revokeWaited, approved.status, revoked.status];
+      expect([approved.status, revoked]).toEqual([200, 'ok']);
+      first = [approvalWaited, revokeWaited, approved.status, revoked];
     } finally {
       await reviews.drop();
     }
     const blocked = await merge();
     expect(blocked.body).toMatchObject({ error: 'approval' });
 
-    expect((await grant(['read', 'review', 'comment'], 2)).status).toBe(200);
+    expect(await grant(['read', 'review', 'comment'], 2)).toBe('ok');
     const members = await suspend(space, `pause_member_${entry}`, 'member');
     let second: unknown[];
     try {
@@ -359,13 +354,13 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       await members.release();
       const [revokedAgain, lateApproval, lateRemark] = await Promise.all([revoking, late, remark]);
       expect([revokingWaited, lateWaited, remarkWaited]).toEqual(['pending', 'pending', 'pending']);
-      expect(revokedAgain.status).toBe(200);
+      expect(revokedAgain).toBe('ok');
       expect([lateApproval.body['error'], lateRemark.body['error']]).toEqual(['forbidden', 'forbidden']);
       second = [
         revokingWaited,
         lateWaited,
         remarkWaited,
-        revokedAgain.status,
+        revokedAgain,
         lateApproval.body['error'],
         lateRemark.body['error']
       ];
@@ -375,23 +370,22 @@ describe.each(entries)('命令契约：%s 入口', entry => {
     outcomes[entry]['revocationRaces'] = { first, mergeAfterRevocation: blocked.body['error'], second };
   }, 60_000);
 
-  it('权限拒绝：缺令牌、伪造或过期令牌、服务端角色令牌、非成员、只读成员、跨团队与白名单外的来源', async () => {
+  it('权限拒绝：缺令牌、伪造或过期令牌、服务端角色令牌、非成员、只读成员、跨团队与白名单外的来源；成员与邀请动作不经入口', async () => {
     const space = await workspace();
     const other = await workspace();
     const outsider = person('contract-outsider');
     const reader = person('contract-reader');
     const impostor = person('contract-impostor');
-    stack.register(outsider);
-    await member(entry, space, reader, ['read']);
-    stack.register(impostor);
-    await ok(entry, space, {
-      type: 'invite',
-      id: 'invite-someone',
-      email: 'someone-else@example.test',
-      permissions: ['read'],
-      tokenHash: 'someone-token',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
+    await stack.register(outsider);
+    await member(space, reader, ['read']);
+    await stack.register(impostor);
+    const issued = await asMember<{ token: string }>(stack.owner, admin, 'rx_team_invite', {
+      p_team_id: space.teamId,
+      p_invitation_id: 'invite-someone',
+      p_email: 'someone-else@example.test',
+      p_permissions: ['read'],
+      p_expires_at: Date.now() + inviteLifetime,
+      p_expected_version: 0
     });
     const task = () => command({ type: 'task', id: randomUUID(), name: '越权', expectedHead: space.root });
     const valid = stack.token(admin);
@@ -405,14 +399,10 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       ['readOnlyMember', send(entry, space, task(), reader)],
       ['otherTeam', send(entry, other, task(), reader)],
       ['foreignOrigin', send(entry, space, task(), admin, { origin: 'https://evil.example' })],
+      // 接受邀请改经平台的 RPC（ADMIN-US-290 阶段 M）：入口按不受支持的操作拒绝，令牌不进入口
       [
-        'wrongInvitee',
-        send(
-          entry,
-          space,
-          command({ type: 'accept_invite', id: 'invite-someone', tokenHash: 'someone-token' }),
-          impostor
-        )
+        'memberActionAtEntry',
+        send(entry, space, command({ type: 'accept_invite', id: 'invite-someone', tokenHash: issued.token }), impostor)
       ]
     ];
     const results = Object.fromEntries(
@@ -429,11 +419,10 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       readOnlyMember: [403, 'forbidden'],
       otherTeam: [403, 'forbidden'],
       foreignOrigin: [403, 'forbidden'],
-      // 登录邮箱与邀请不符：按无权拒绝，不能是内部错误
-      wrongInvitee: [403, 'forbidden']
+      memberActionAtEntry: [409, 'invalid']
     });
-    // 被拒的请求什么都不写：只有前面的邀请与接受邀请生效
-    expect(await facts(space)).toMatchObject({ tasks: 0, receipts: 3, revision: 3 });
+    // 被拒的请求什么都不写：只有前面经平台的邀请、接受与第二份邀请生效（成员与邀请动作没有回执）
+    expect(await facts(space)).toMatchObject({ tasks: 0, receipts: 0, revision: 3 });
     const config = await fetch(`${stack.bases[entry]}/config`, { headers: { origin: contractOrigin } });
     outcomes[entry]['denials'] = { results, config: [config.status, await config.json()], facts: await facts(space) };
   });
@@ -606,11 +595,10 @@ describe.each(entries)('命令契约：%s 入口', entry => {
     outcomes[entry]['clientRetry'] = { waits, result: Object.keys(result).sort(), facts: counted };
   }, 60_000);
 
-  it('专用角色能执行全部 28 种命令（数据模式的登记在命令入口一律被拒，ADMIN-US-246），每条改变状态的命令都经私有频道广播', async () => {
+  it('专用角色能执行 24 种命令（数据模式的登记在命令入口一律被拒，ADMIN-US-246），每条改变状态的命令都经私有频道广播；成员与邀请动作经平台的 RPC，同样推进修订号并广播', async () => {
     const space = await workspace();
     const reviewer = person('contract-all-reviewer');
     const pending = person('contract-all-pending');
-    stack.register(reviewer);
     const steps: [string, number][] = [];
     const step = async (data: Record<string, unknown>, who: Person = admin) => {
       const body = await ok(entry, space, data, who);
@@ -620,34 +608,23 @@ describe.each(entries)('命令契约：%s 入口', entry => {
     const scope = [space.teamId, space.appId];
     const revisionOf = async (sql: string, params: unknown[] = []) =>
       Number((await value(sql, [...scope, ...params]))['revision']);
-    await step({
-      type: 'invite',
-      id: 'reviewer',
-      email: reviewer.email,
-      permissions: ['read', 'review', 'comment'],
-      tokenHash: 'reviewer-token',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
+    // 成员与邀请动作经平台的 RPC（ADMIN-US-290 阶段 M）：审核者受邀加入，另一份邀请发出后撤销
+    await member(space, reviewer, ['read', 'review', 'comment']);
+    await asMember(stack.owner, admin, 'rx_team_invite', {
+      p_team_id: space.teamId,
+      p_invitation_id: 'pending',
+      p_email: pending.email,
+      p_permissions: ['read'],
+      p_expires_at: Date.now() + inviteLifetime,
+      p_expected_version: 0
     });
-    await step({
-      type: 'invite',
-      id: 'pending',
-      email: pending.email,
-      permissions: ['read'],
-      tokenHash: 'pending-token',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
+    await asMember(stack.owner, admin, 'rx_team_invitation_revoke', {
+      p_team_id: space.teamId,
+      p_invitation_id: 'pending',
+      p_expected_version: 1
     });
-    await step({ type: 'revoke_invite', id: 'pending', expectedVersion: 1 });
-    await step({ type: 'accept_invite', id: 'reviewer', tokenHash: 'reviewer-token' }, reviewer);
-    await step({
-      type: 'member',
-      userId: reviewer.id,
-      // 撤销阻塞意见要 manage 与 review，且调用者不能是变更请求作者（ADMIN-US-263）：变更请求由管理员发起，由审核者撤销
-      permissions: ['read', 'review', 'comment', 'manage'],
-      active: true,
-      expectedGeneration: 1
-    });
+    // 撤销阻塞意见要 manage 与 review，且调用者不能是变更请求作者（ADMIN-US-263）：变更请求由管理员发起，由审核者撤销
+    expect(await setPermissions(space, reviewer.id, ['read', 'review', 'comment', 'manage'], 1)).toBe('ok');
     await step({
       type: 'policy',
       stages: [{ id: 'review', name: '复核', minimum: 1, reviewers: [], after: [] }],
@@ -784,7 +761,7 @@ describe.each(entries)('命令契约：%s 入口', entry => {
     await step({ type: 'restore_task', taskId: 'successor', expectedRevision: 2 });
     await step({ type: 'delete_task', taskId: 'successor', expectedRevision: 3 });
     const types = [...new Set(steps.map(([type]) => type))].sort();
-    expect(types).toHaveLength(28);
+    expect(types).toHaveLength(24);
     const counted = await facts(space);
     // read_notice 与 subscribe 只改本人的通知与订阅，其余每条命令都推进修订号并广播一次
     expect(counted['broadcasts']).toBe(counted['revision']);

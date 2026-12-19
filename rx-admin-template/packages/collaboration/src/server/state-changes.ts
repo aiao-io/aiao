@@ -1,8 +1,6 @@
 import type {
   Audit,
   Comment,
-  Invitation,
-  Member,
   Notice,
   Policy,
   PullRequest,
@@ -58,10 +56,6 @@ export interface RowChanges<T> {
  * 写回因此只与本次命令涉及的内容有关，与工作区的历史长度无关。
  */
 export interface WorkspaceChanges {
-  /** 新增或改动的成员。 */
-  members: Member[];
-  /** 新增或改动的邀请。 */
-  invitations: Invitation[];
   /** 新的审批策略版本；没有变化时为 null。 */
   policy: Policy | null;
   /** 新登记的数据模式版本（清单只追加，治理行指向它）；没有变化时为 null。 */
@@ -211,14 +205,13 @@ function noticeChanges(before: Workspace, after: Workspace) {
 
 /**
  * 对比命令执行前后的局部状态，得到要写回的行。`before` 是加载完成时的副本，`after` 是引擎执行后的同一份状态。
- * 只比较加载过的行：没加载的行两边都不存在，不会被误判为删除或改动。
+ * 只比较加载过的行：没加载的行两边都不存在，不会被误判为删除或改动。成员行只由平台的成员与邀请命令写（ADMIN-US-290 阶段 M），引擎改了
+ * 成员行说明引擎与存储约定不一致，按内部错误处理。
  */
 export function stateChanges(before: Workspace, after: Workspace): WorkspaceChanges {
   const members = keyed(before.members, after.members, 'member');
-  const invitations = keyed(before.invitations, after.invitations, 'invitation');
+  if (members.created.length || members.updated.length) throw new Error('The engine does not write member rows');
   return {
-    members: [...members.created, ...members.updated],
-    invitations: [...invitations.created, ...invitations.updated],
     policy: canonical(before.policy) === canonical(after.policy) ? null : after.policy,
     schema: before.schemaVersion === after.schemaVersion ? null : after.schema,
     ...taskChanges(before, after),

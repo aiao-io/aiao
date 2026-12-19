@@ -16,7 +16,7 @@
  */
 import type { EntityType } from '@aiao/rx';
 import { validateChannelEntities } from './channel-entities.js';
-import { permissions, type Command, type Permission } from './model.js';
+import { permissions, type EngineCommand, type MemberAction, type Permission } from './model.js';
 import { roleIds, rolePresets, type Role, type RoleId } from './roles.js';
 
 /** 功能键：表里的每一行。 */
@@ -58,8 +58,11 @@ export type SpaceFeatureKey =
   | 'orders-customer-email'
   | 'orders-delete-cancelled';
 
-/** 对应的服务端命令类型。 */
-export type SpaceCommand = Command['type'];
+/**
+ * 对应的服务端动作：命令入口的命令类型，或成员与邀请动作（ADMIN-US-290 阶段 M 起由浏览器直接调用平台的 `rx_team_*` RPC，规则在平台的
+ * 事务里裁决）。
+ */
+export type SpaceCommand = EngineCommand['type'] | MemberAction;
 
 /** 入口所在的层：侧栏菜单、路由的门、顶栏同步按钮与分支菜单、页面内入口。 */
 export type SpaceLayer = 'menu' | 'route' | 'header' | 'page';

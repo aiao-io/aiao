@@ -7,9 +7,7 @@ import type { CollaborationController } from './client/controller.js';
 import { membersView } from './client/members-view.js';
 import { disposeUiSdkDom, installUiSdkDom, selectOptions } from './client/ui-sdk-dom.testing.js';
 import {
-  CollaborationError,
   permissions,
-  type Command,
   type Environment,
   type Identity,
   type Member,
@@ -21,9 +19,10 @@ import { assetSchema } from './schema.testing.js';
 import { MemoryWorkspace } from './server/memory.testing.js';
 
 /**
- * 角色常量的一致性（ADMIN-US-241 AC#8，契约 C08）：成员页的角色下拉与可否授予的判断、服务端的初始管理员、服务端对改角色与邀请
- * 「不得超出操作者权限」的校验、开发种子、E2E 角色夹具都取自 `roles.ts` 的同一个导出。
- * 前半断言行为一致——界面判为不可授予的组合恰好是服务端拒绝的组合；后半是源码扫描：不得另写由权限名组成的数组字面量。
+ * 角色常量的一致性（ADMIN-US-241 AC#8，契约 C08）：成员页的角色下拉与可否授予的判断、服务端的初始管理员、开发种子、E2E 角色夹具都取自
+ * `roles.ts` 的同一个导出。前半断言行为一致——界面判为不可授予的组合恰好是 `canGrant` 判为授予不了的组合（平台的成员命令对改角色与邀请
+ * 「不得超出操作者权限」的校验与 `canGrant` 逐项相同，在真实栈上核对，见 `team-members.integration.spec.ts`）；后半是源码扫描：不得另写由
+ * 权限名组成的数组字面量。
  */
 
 let serial = 0;
@@ -46,63 +45,17 @@ function subsets(items: readonly Permission[]): Permission[][] {
 const actors = subsets(['edit', 'comment', 'review', 'merge']).map(rest =>
   permissions.filter(permission => permission === 'read' || permission === 'manage' || rest.includes(permission))
 );
-/** 要授予的权限：都带查看权的全部组合（32 种，有效成员必须有查看权）。 */
-const grants = subsets(['edit', 'comment', 'review', 'merge', 'manage']).map(rest => ['read' as const, ...rest]);
-
-/** 管理员（初始化）、操作者与一名只读成员，操作者的权限由调用方给定。 */
-function workspaceOf(held: readonly Permission[]): MemoryWorkspace {
-  const workspace = MemoryWorkspace.create(
+/** 只有初始管理员的工作台。 */
+function workspaceOf(): MemoryWorkspace {
+  return MemoryWorkspace.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
-  workspace.state.members[actor.id] = member(actor.id, held);
-  workspace.state.members['target'] = member('target', rolePresets.viewer);
-  return workspace;
-}
-/** 以操作者的身份执行一条命令：被服务端接受为 true，被拒绝为 false；拒绝以外的异常原样抛出。 */
-async function accepted(workspace: MemoryWorkspace, command: Record<string, unknown>): Promise<boolean> {
-  try {
-    await workspace.run(actor, { ...command, operationId: `operation-${++serial}` } as unknown as Command, env());
-    return true;
-  } catch (error) {
-    if (error instanceof CollaborationError) return false;
-    throw error;
-  }
 }
 
-describe('服务端的授予校验与界面的可否授予是同一个判断（AC#8）', () => {
-  it('改角色：对任意操作者权限与任意带查看权的新权限组合，服务端接受当且仅当 canGrant', async () => {
-    for (const held of actors)
-      for (const granted of grants) {
-        const ok = await accepted(workspaceOf(held), {
-          type: 'member',
-          userId: 'target',
-          permissions: [...granted],
-          active: true,
-          expectedGeneration: 1
-        });
-        expect(ok, `${held.join()} → ${granted.join()}`).toBe(canGrant(held, granted));
-      }
-  });
-
-  it('邀请：五个预设角色里，服务端接受当且仅当操作者能授予', async () => {
-    for (const held of actors)
-      for (const role of roleIds) {
-        const ok = await accepted(workspaceOf(held), {
-          type: 'invite',
-          id: `invite-${role}`,
-          email: `${role}-invitee@example.test`,
-          permissions: [...rolePresets[role]],
-          tokenHash: 'token',
-          expiresAt: 1000 + 3_600_000,
-          expectedVersion: 0
-        });
-        expect(ok, `${held.join()} 邀请 ${role}`).toBe(canGrant(held, rolePresets[role]));
-      }
-  });
-
+describe('界面的可否授予与初始管理员（AC#8）', () => {
   it('初始管理员持有管理员预设', () => {
-    expect(workspaceOf(rolePresets.viewer).state.members[admin.id].permissions).toEqual(rolePresets.admin);
+    expect(workspaceOf().state.members[admin.id].permissions).toEqual(rolePresets.admin);
   });
 
   describe('成员页的角色下拉', () => {
@@ -141,19 +94,12 @@ describe('服务端的授予校验与界面的可否授予是同一个判断（A
       return Object.fromEntries(selectOptions(select).map(option => [option.value, option.disabled]));
     }
 
-    it('界面判为不可选（授予不了）的角色恰好是服务端拒绝的角色：对每组操作者权限逐个比较', async () => {
+    it('界面判为不可选（授予不了）的角色恰好是 canGrant 判为授予不了的角色：对每组操作者权限逐个比较', () => {
+      // 服务端（平台的 rx_team_set_permissions，ADMIN-US-290 阶段 M）接受当且仅当 canGrant，见 `team-members.integration.spec.ts`
       for (const held of actors) {
         const shown = disabledRoles(held);
-        for (const role of roleIds) {
-          const ok = await accepted(workspaceOf(held), {
-            type: 'member',
-            userId: 'target',
-            permissions: [...rolePresets[role]],
-            active: true,
-            expectedGeneration: 1
-          });
-          expect(shown[role], `${held.join()} → ${role}`).toBe(!ok);
-        }
+        for (const role of roleIds)
+          expect(shown[role], `${held.join()} → ${role}`).toBe(!canGrant(held, rolePresets[role]));
       }
     });
   });

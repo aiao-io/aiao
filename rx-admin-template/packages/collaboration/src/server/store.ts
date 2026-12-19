@@ -106,15 +106,8 @@ export interface WorkspaceLoader {
   candidates(ids: readonly string[]): Promise<void>;
   /** 只读这条变更请求审核所引用的历史预览基准。 */
   approvalBases(prId: string, ids: readonly string[]): Promise<void>;
-  /** 读取邀请。 */
-  invitation(id: string): Promise<void>;
   /** 读取属于 `userId` 的这条通知。 */
   notification(id: string, userId: string): Promise<void>;
-  /**
-   * 不加锁地按成员计数读出他名下进行中的工作（ADMIN-US-272 退出命令，C09 的口径见 `OwnedWork`），记进局部状态的
-   * `owned[userId]`：只读两个数，不把整批分支与变更请求载入状态。
-   */
-  ownedWork(userId: string): Promise<void>;
   /** 讨论线程所属的 PR（不可变，不加锁）；线程不存在时为 undefined。 */
   threadPr(threadId: string): Promise<string | undefined>;
   /** PR 所属的任务（不可变，不加锁）；PR 不存在时为 undefined。 */

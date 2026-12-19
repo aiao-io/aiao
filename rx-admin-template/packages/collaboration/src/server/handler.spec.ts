@@ -17,8 +17,7 @@ const identities: Identities = {
   verify: vi.fn(async (token: string) => {
     if (token !== 'valid') throw new CollaborationError('unauthenticated', '会话已失效，请重新登录');
     return user;
-  }),
-  confirm: vi.fn(async () => user)
+  })
 };
 const setup = (
   operation: RepositoryApi['operation'],
@@ -223,58 +222,37 @@ describe('fetch 风格的命令处理函数', () => {
     expect(await malformed.json()).toMatchObject({ error: 'invalid', message: 'JSON 格式错误' });
     expect(operation).not.toHaveBeenCalled();
   });
-  it('邀请令牌先在服务端取 SHA-256 摘要（WebCrypto），与原先 node:crypto 的结果相同', async () => {
+  it('成员与邀请动作不经命令入口（ADMIN-US-290 阶段 M）：六种都以 409 invalid 拒绝，令牌不取摘要、不进仓储，也不向认证服务确认', async () => {
     const operation = vi.fn(async () => ({}));
     const handle = setup(operation);
-    await handle(
-      command('http://edge.test/workspaces/team/assets/commands', {
-        type: 'accept_invite',
-        operationId: 'op',
-        id: 'invite',
-        tokenHash: '邀请-token'
-      })
-    );
-    const { createHash } = await import('node:crypto');
-    expect(operation).toHaveBeenCalledWith(
-      user,
-      'team',
-      'assets',
-      expect.objectContaining({ tokenHash: createHash('sha256').update('邀请-token').digest('hex') })
-    );
-  });
-  it('接受与拒绝邀请都先向认证服务确认邮箱并取令牌摘要；创建邀请只取摘要、不确认；其余命令都不确认（ADMIN-US-245）', async () => {
-    const operation = vi.fn(async () => ({}));
-    const handle = setup(operation);
-    const confirm = vi.mocked(identities.confirm);
-    confirm.mockClear();
+    const verify = vi.mocked(identities.verify);
+    verify.mockClear();
     const send = (body: Record<string, unknown>) =>
       handle(command('http://edge.test/workspaces/team/assets/commands', { operationId: 'op', ...body }));
-    await send({ type: 'decline_invite', id: 'invite', tokenHash: 'plain-token' });
-    await send({ type: 'accept_invite', id: 'invite', tokenHash: 'plain-token' });
-    expect(confirm).toHaveBeenCalledTimes(2);
-    await send({
-      type: 'invite',
-      id: 'invite',
-      email: 'a@example.test',
-      permissions: ['read'],
-      tokenHash: 'plain-token',
-      expiresAt: 1,
-      expectedVersion: 0
-    });
-    await send(task);
-    expect(confirm).toHaveBeenCalledTimes(2);
-    const { createHash } = await import('node:crypto');
-    const digest = createHash('sha256').update('plain-token').digest('hex');
-    const sent = operation.mock.calls.map(call => (call as unknown[])[3] as { type: string; tokenHash?: string });
-    expect(sent.filter(item => item.tokenHash !== undefined).map(item => [item.type, item.tokenHash])).toEqual([
-      ['decline_invite', digest],
-      ['accept_invite', digest],
-      ['invite', digest]
-    ]);
-    // 拒绝与接受用认证服务确认过的身份，不用本地验签的那份
-    confirm.mockResolvedValueOnce({ id: 'confirmed', email: 'confirmed@example.test', verified: true });
-    await send({ type: 'decline_invite', id: 'invite', tokenHash: 'plain-token' });
-    expect((operation.mock.calls.at(-1) as unknown[])[0]).toMatchObject({ id: 'confirmed' });
+    for (const body of [
+      { type: 'accept_invite', id: 'invite', tokenHash: '邀请-token' },
+      { type: 'decline_invite', id: 'invite', tokenHash: 'plain-token' },
+      {
+        type: 'invite',
+        id: 'invite',
+        email: 'a@example.test',
+        permissions: ['read'],
+        tokenHash: 'plain-token',
+        expiresAt: 1,
+        expectedVersion: 0
+      },
+      { type: 'revoke_invite', id: 'invite', expectedVersion: 1 },
+      { type: 'member', userId: 'user', permissions: ['read'], active: true, expectedGeneration: 1 },
+      { type: 'leave' }
+    ]) {
+      const response = await send(body);
+      expect(response.status, body.type).toBe(409);
+      expect(await response.json(), body.type).toMatchObject({ error: 'invalid', message: '操作不受支持' });
+    }
+    expect(operation).not.toHaveBeenCalled();
+    // 身份只有本地验签一步：每个请求验一次，没有第二步
+    expect(verify).toHaveBeenCalledTimes(6);
+    expect(Object.keys(identities)).toEqual(['verify']);
   });
   it('预检与来源校验：白名单外的来源一律 403，预检回 204 与允许的方法和头', async () => {
     const handle = setup(async () => ({}));

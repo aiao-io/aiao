@@ -6,7 +6,7 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { auditPr } from './engine.js';
 import { reviewRevision } from './governance.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, setMember } from './memory.testing.js';
 
 /**
  * 批准并合并与通过后自动合并（ADMIN-US-263 交付阶段第 3 步，契约 C05 修订第 ④、⑤ 项、C06 补充第 ② 项）：在内存引擎上走完整的命令流程
@@ -266,13 +266,7 @@ describe('通过后自动合并（ADMIN-US-263 AC#6、AC#7，C05 修订第 ⑤ �
     const yi = join(state, 'yi', rolePresets.reviewer);
     await ready(state);
     await toggle(state, ding, true);
-    await act(state, {
-      type: 'member',
-      userId: 'ding',
-      permissions: [...rolePresets.editor],
-      active: true,
-      expectedGeneration: 1
-    });
+    setMember(state, 'ding', rolePresets.editor);
     const from = state.notifications.length;
     const result = await approve(state, yi);
     expect(result).toMatchObject({ autoMergeLapsed: { by: 'ding', reason: 'permission' } });
@@ -283,13 +277,7 @@ describe('通过后自动合并（ADMIN-US-263 AC#6、AC#7，C05 修订第 ⑤ �
       ['ding', 'auto-merge-lapsed', { reason: 'permission', actorId: 'yi' }],
       ['admin', 'auto-merge-lapsed', { reason: 'permission', actorId: 'yi' }]
     ]);
-    await act(state, {
-      type: 'member',
-      userId: 'ding',
-      permissions: [...rolePresets.merger],
-      active: true,
-      expectedGeneration: 2
-    });
+    setMember(state, 'ding', rolePresets.merger);
     expect(state.prs.pr1.autoMerge).toBeNull();
   });
 

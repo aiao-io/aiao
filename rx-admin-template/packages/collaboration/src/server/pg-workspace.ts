@@ -7,7 +7,6 @@ import {
   receiptRetentionMs,
   signalKinds,
   type Comment,
-  type Invitation,
   type Member,
   type PullRequest,
   type Receipt,
@@ -22,7 +21,6 @@ import { nearLimitRatio } from '../quota-limits.js';
 import {
   asNumber,
   candidateOf,
-  invitationOf,
   noticeOf,
   prColumns,
   prOf,
@@ -31,7 +29,6 @@ import {
   taskOf,
   threadOf,
   type CandidateRow,
-  type InvitationRow,
   type NoticeRow,
   type PrRow,
   type ReviewRow,
@@ -87,7 +84,6 @@ export function emptyState(teamId: string, appId: string): Workspace {
     tasks: {},
     prs: {},
     candidates: {},
-    invitations: {},
     reviews: [],
     threads: {},
     notifications: [],
@@ -121,8 +117,6 @@ interface MemberRow {
   active: boolean;
   seq: string;
 }
-/** 命令路径读的邀请：比公开投影多出令牌摘要，接受邀请时要核对它。 */
-type PrivateInvitationRow = InvitationRow & { token_hash: string };
 interface ReceiptRow {
   operation_id: string;
   actor_id: string;
@@ -186,7 +180,6 @@ const threadSelect = `SELECT th.id, th.pr_id, th.candidate_id, th.record_id, th.
  */
 const taskPrIds = 'SELECT id FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND task_id = ANY($3::text[])';
 const noticeColumns = 'id, user_id, pr_id, thread_id, candidate_id, read, at, kind, details';
-const invitationColumns = 'id, email, permissions, inviter_id, token_hash, version, expires_at, state, accepted_by';
 
 /** 登记行加引用头（{@link taskSelect} 读出的列）。 */
 type RegistrationRow = Pick<TaskRow, 'id' | 'base' | 'origin_task_id' | 'succeeded_from' | 'origin_base' | 'head'>;
@@ -207,10 +200,6 @@ type StateRow = Pick<
   | 'transfer_at'
 > & { task_id: string; succeeded_by: string | null };
 
-const privateInvitationOf = (row: PrivateInvitationRow): Invitation => ({
-  ...invitationOf(row),
-  tokenHash: row.token_hash
-});
 const receiptOf = (row: ReceiptRow): Receipt => ({
   operationId: row.operation_id,
   actorId: row.actor_id,
@@ -452,13 +441,6 @@ export class PgWorkspaceLoader extends PgWorkspaceRows implements WorkspaceLoade
   requiredThreads(taskIds: readonly string[]): Promise<void> {
     return this.readThreads(`th.required AND th.pr_id IN (${taskPrIds})`, [[...taskIds]]);
   }
-  async invitation(id: string): Promise<void> {
-    const found = await this.query<PrivateInvitationRow>(
-      `SELECT ${invitationColumns} FROM admin_private.invitations WHERE team_id = $1 AND app_id = $2 AND id = $3`,
-      [id]
-    );
-    for (const row of found.rows) this.state.invitations[row.id] = privateInvitationOf(row);
-  }
   async notification(id: string, userId: string): Promise<void> {
     const found = await this.query<NoticeRow>(
       `SELECT ${noticeColumns} FROM admin_private.notifications
@@ -480,27 +462,6 @@ export class PgWorkspaceLoader extends PgWorkspaceRows implements WorkspaceLoade
       [prId]
     );
     return found.rows[0]?.task_id;
-  }
-  async ownedWork(userId: string): Promise<void> {
-    // 一次往返两个计数（C09 的读法，与浏览器的 `CollaborationReader.ownedWork()` 同一口径）：分支按状态行里的当前所有者计（ADMIN-US-253，
-    // 走状态行的所有者索引 task_states_owner），排除已归档与已删除的；已合并按 prs_task 判，已被接替（ADMIN-US-256，同样是终态）按唯一部分
-    // 索引 tasks_succeeded_once 判；变更请求按来源分支的当前所有者（状态行）与状态计数，不按作者（ADMIN-US-254，C09）
-    const found = await this.query<{ branches: string; requests: string }>(
-      `SELECT
-         (SELECT count(*) FROM admin_private.task_states s
-          WHERE s.team_id = $1 AND s.app_id = $2 AND s.owner_id = $3
-            AND s.archived_at IS NULL AND s.deleted_at IS NULL
-            AND NOT EXISTS (SELECT 1 FROM admin_private.prs p
-              WHERE p.team_id = s.team_id AND p.app_id = s.app_id AND p.task_id = s.task_id AND p.status = 'merged')
-            AND NOT EXISTS (SELECT 1 FROM admin_private.tasks n
-              WHERE n.team_id = s.team_id AND n.app_id = s.app_id AND n.succeeded_from = s.task_id)) AS branches,
-         (SELECT count(*) FROM admin_private.prs p
-          JOIN admin_private.task_states s ON s.team_id = p.team_id AND s.app_id = p.app_id AND s.task_id = p.task_id
-          WHERE p.team_id = $1 AND p.app_id = $2 AND s.owner_id = $3 AND p.status IN ('draft', 'review')) AS requests`,
-      [userId]
-    );
-    const { branches, requests } = found.rows[0];
-    this.state.owned = { ...this.state.owned, [userId]: { branches: Number(branches), requests: Number(requests) } };
   }
 }
 
@@ -635,8 +596,6 @@ export class PgWorkspaceWriter {
   }
   async save(written: WorkspaceChanges, effects: Effects, now: number): Promise<void> {
     const changes = withoutNearLimit(written, effects);
-    await this.members(changes.members);
-    await this.invitations(changes.invitations);
     if (changes.policy) await this.policy(changes.policy);
     if (changes.schema) await this.schema(changes.schema);
     await this.tasks(changes.tasks);
@@ -659,7 +618,8 @@ export class PgWorkspaceWriter {
     await this.publish(changes, effects, now);
   }
   /**
-   * 写事务的最后一条语句：版本行加一，并以新的修订号广播失效通知；有成员失去读权限时同一条语句再广播撤权事件。
+   * 写事务的最后一条语句：版本行加一，并以新的修订号广播失效通知。撤权事件只由平台成员表上的 Admin 触发器广播（ADMIN-US-290 阶段 M：
+   * 引擎命令不改成员行）。
    * 广播只是往 realtime.messages 插一行（Realtime 提交后从 WAL 读取），不另开往返，版本行的持锁时间因此不变。
    * 版本行随初始化写入，缺了说明数据已损坏：语句不产出行（不加修订号也不广播），按内部错误回滚整个事务。
    *
@@ -668,7 +628,7 @@ export class PgWorkspaceWriter {
    * 上限」（AC#4），广播随之带上通知类别与收件人。版本行在这里按提交顺序串行，并发的两笔写入各自看到对方提交后的值，越线只发一次。
    */
   private async publish(changes: WorkspaceChanges, effects: Effects, now: number): Promise<void> {
-    const { changed, revoked } = broadcastOf(changes);
+    const { changed } = broadcastOf(changes);
     const [teamId, appId] = this.scope;
     const cap = effects.quota?.storage ?? null;
     const noticed = {
@@ -704,12 +664,7 @@ export class PgWorkspaceWriter {
            ) AS recipients)) END AS payload
          FROM notices
        )
-       SELECT admin_private.broadcast(jsonb_build_object('revision', version.revision) || signal.payload, 'changed', $5)${
-         revoked.length ?
-           `,
-         admin_private.broadcast(jsonb_build_object('revision', version.revision, 'userIds', $13::jsonb), 'revoked', $5)`
-         : ''
-       }
+       SELECT admin_private.broadcast(jsonb_build_object('revision', version.revision) || signal.payload, 'changed', $5)
        FROM version, signal`,
       [
         teamId,
@@ -723,8 +678,7 @@ export class PgWorkspaceWriter {
         effects.limits?.versions ?? null,
         effects.limits?.storage ?? null,
         now,
-        JSON.stringify(noticed),
-        ...(revoked.length ? [JSON.stringify(revoked)] : [])
+        JSON.stringify(noticed)
       ]
     );
     if (!published.rows.length) await this.refuseStorage(cap);
@@ -800,56 +754,6 @@ export class PgWorkspaceWriter {
       used: overVersions ? versions : Number(row.branch_bytes),
       quota: overVersions ? limits.memberVersions : limits.memberBytes
     });
-  }
-  /** 成员变更：写回成员行。失去读权限的成员由撤权事件通知各端移出在线列表（见 {@link PgWorkspaceWriter.publish}）。 */
-  private async members(members: Member[]): Promise<void> {
-    await insertRows(
-      this.client,
-      this.scope,
-      'admin_private.memberships',
-      [
-        ['user_id', 'text'],
-        ['email', 'text'],
-        ['permissions', 'text[]'],
-        ['generation', 'int'],
-        ['active', 'boolean']
-      ],
-      members.map(member => ({ user_id: member.id, ...member })),
-      ` ON CONFLICT (team_id, app_id, user_id) DO UPDATE SET email = EXCLUDED.email, permissions = EXCLUDED.permissions,
-          generation = EXCLUDED.generation, active = EXCLUDED.active`
-    );
-  }
-  private invitations(invitations: Invitation[]): Promise<void> {
-    return insertRows(
-      this.client,
-      this.scope,
-      'admin_private.invitations',
-      [
-        ['id', 'text'],
-        ['email', 'text'],
-        ['permissions', 'text[]'],
-        ['inviter_id', 'text'],
-        ['token_hash', 'text'],
-        ['version', 'int'],
-        ['expires_at', 'bigint'],
-        ['state', 'text'],
-        ['accepted_by', 'text']
-      ],
-      invitations.map(item => ({
-        id: item.id,
-        email: item.email,
-        permissions: item.permissions,
-        inviter_id: item.inviterId,
-        token_hash: item.tokenHash,
-        version: item.version,
-        expires_at: item.expiresAt,
-        state: item.state,
-        accepted_by: item.acceptedBy
-      })),
-      ` ON CONFLICT (team_id, app_id, id) DO UPDATE SET email = EXCLUDED.email, permissions = EXCLUDED.permissions,
-          inviter_id = EXCLUDED.inviter_id, token_hash = EXCLUDED.token_hash, version = EXCLUDED.version,
-          expires_at = EXCLUDED.expires_at, state = EXCLUDED.state, accepted_by = EXCLUDED.accepted_by`
-    );
   }
   /** 新策略版本只追加，治理行指向它；只有持治理行排他锁的策略命令会走到这里。 */
   private async policy(policy: Workspace['policy']): Promise<void> {

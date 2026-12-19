@@ -11,7 +11,17 @@
  * （操作者另标「已离开」），升级前没有记下的写「已离开的成员」加短标识；受邀人只有脱敏邮箱。
  */
 import { protectionLevelWords } from '../glossary.js';
-import type { Audit, Command, Member, OverridePlace, Permission, PullRequest, Stage, Task } from '../model.js';
+import type {
+  Audit,
+  EngineCommand,
+  Member,
+  MemberAction,
+  OverridePlace,
+  Permission,
+  PullRequest,
+  Stage,
+  Task
+} from '../model.js';
 import { permissions } from '../model.js';
 import { protectionOf, type ProtectionLevel } from '../protection.js';
 import { roleIds, roleLabel, roleOf, type Role } from '../roles.js';
@@ -44,8 +54,12 @@ export const auditCategoryLabels: Readonly<Record<AuditCategory, string>> = Obje
   discussion: '讨论'
 });
 
-/** 要登记文案的审计动作：写审计的命令（订阅与标记通知已读之外的全部命令）与初始化。 */
-export type AuditAction = Exclude<Command['type'], 'subscribe' | 'read_notice'> | 'bootstrap' | 'set_quota';
+/**
+ * 要登记文案的审计动作：写审计的引擎命令（订阅与标记通知已读之外的全部命令）、成员与邀请动作（ADMIN-US-290 阶段 M 起由平台成员表与
+ * 邀请表上的触发器写审计），以及初始化与设置配额。
+ */
+export type AuditAction =
+  Exclude<EngineCommand['type'], 'subscribe' | 'read_notice'> | MemberAction | 'bootstrap' | 'set_quota';
 
 /** 渲染所需的上下文：成员（解析人名）、当前用户，以及当前已读到的变更请求与分支（解析对象名称）。 */
 export interface AuditContext {

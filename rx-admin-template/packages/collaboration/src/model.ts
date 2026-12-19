@@ -352,15 +352,14 @@ export interface Thread {
   comments: Comment[];
 }
 /**
- * 工作台邀请。令牌只以 SHA-256 摘要保存（`tokenHash`），明文不进入服务端状态，受邀邮箱以小写保存。
- * 状态：待接受、已撤销、已接受，以及受邀人点了「拒绝」的已拒绝（ADMIN-US-245；已拒绝的邀请可以由管理员重发）。
+ * 管理者可见的工作台邀请（投影 `admin_invitations`，ADMIN-US-290 阶段 M 起读平台的 `rx_team.invitations`）：不含令牌与令牌摘要，
+ * 受邀邮箱以小写保存。状态：待接受、已撤销、已接受，以及受邀人点了「拒绝」的已拒绝（ADMIN-US-245；已拒绝的邀请可以由管理员重发）。
  */
-export interface Invitation {
+export interface InvitationSummary {
   id: string;
   email: string;
   permissions: Permission[];
   inviterId: string;
-  tokenHash: string;
   version: number;
   expiresAt: number;
   state: 'pending' | 'revoked' | 'accepted' | 'declined';
@@ -714,7 +713,6 @@ export interface Workspace {
   candidates: Record<string, StoredCandidate>;
   /** 命令事务读取的历史审核预览基准。候选内容按原有计划读取。 */
   approvalBases?: Record<string, Pick<CandidateSummary, 'approvalBaseId'>>;
-  invitations: Record<string, Invitation>;
   reviews: Review[];
   threads: Record<string, Thread>;
   notifications: Notice[];
@@ -726,11 +724,6 @@ export interface Workspace {
   usage: WorkspaceUsage;
   /** 各成员的分支用量，以成员标识为键（ADMIN-US-248）；没有写入过分支版本的成员没有这一项，按零计 */
   memberUsage: Record<string, MemberUsage>;
-  /**
-   * 成员名下进行中的工作，以成员标识为键（ADMIN-US-272）：只在退出命令的局部状态里，由加载器按成员计数读出（`ownedWork()`，
-   * 不把整批分支与变更请求载入状态）；完整状态与其余命令的局部状态里没有。
-   */
-  owned?: Record<string, OwnedWork>;
   /**
    * 本次命令新写的接替比对（ADMIN-US-257 步骤三），以接替分支标识为键：只追加，不加载已有的行；只在接替登记的局部状态里出现
    */
@@ -828,8 +821,6 @@ export interface Governance {
    */
   branch: Pick<Task, 'ownerId' | 'pastOwners' | 'versionAuthors'>;
 }
-/** 管理者可见的邀请视图：不含令牌摘要，受邀邮箱以小写保存。 */
-export type InvitationSummary = Omit<Invitation, 'tokenHash'>;
 /**
  * 团队页：浏览器经 Supabase 的只读投影（PostgREST + RLS）组装的当前工作区视图，只含团队页需要的元数据——
  * 成员、审批策略、引用与 PR 列表元数据、本人的通知窗口与在线状态。体积不随讨论、审核、通知与提交的条数增长：
@@ -964,31 +955,28 @@ interface Operation {
   operationId: string;
 }
 /**
- * 浏览器可提交的全部命令，按 `type` 区分，每条都带幂等键 `operationId`。
- * 涵盖邀请与成员管理、审批策略、数据模式登记、任务与提交同步、PR 与合并候选（含一步送审 `submit`）、审核、讨论与订阅通知；
- * 在线状态不经命令，由私有频道的 Realtime Presence 承载。
- * `invite`、`accept_invite` 与 `decline_invite` 的 `tokenHash` 由客户端提交明文令牌，HTTP 层在进入引擎前替换为 SHA-256 摘要。
+ * 成员与邀请动作（ADMIN-US-290 阶段 M）：邀请或重发、撤销邀请、接受、拒绝、调整权限或移出、退出工作台。它们不是命令入口的命令：
+ * 浏览器经 Supabase 直接调用平台的 `rx_team_*` RPC（`client/team-members.ts`），规则在平台的事务里裁决，Admin 的审计、通知、修订号与
+ * 广播由挂在平台成员表与邀请表上的触发器写（迁移 `202612190290_team_member_events.sql`）。名字仍是审计动作、功能权限表（契约 C08）与
+ * 文案的键。
  */
-export type Command = Operation &
+export type MemberAction = 'invite' | 'revoke_invite' | 'accept_invite' | 'decline_invite' | 'member' | 'leave';
+/** 六种成员与邀请动作，按 {@link MemberAction} 的顺序。 */
+export const memberActions: readonly MemberAction[] = Object.freeze([
+  'invite',
+  'revoke_invite',
+  'accept_invite',
+  'decline_invite',
+  'member',
+  'leave'
+] as const);
+/**
+ * 命令入口接受、由 Admin 引擎执行的全部命令（29 种），按 `type` 区分，每条都带幂等键 `operationId`。
+ * 涵盖审批策略、数据模式登记、任务与提交同步、PR 与合并候选（含一步送审 `submit`）、审核、讨论与订阅通知；成员与邀请动作不在其中
+ * （{@link MemberAction}），在线状态不经命令，由私有频道的 Realtime Presence 承载。
+ */
+export type EngineCommand = Operation &
   (
-    | {
-        type: 'invite';
-        id: string;
-        email: string;
-        permissions: Permission[];
-        tokenHash: string;
-        expiresAt: number;
-        expectedVersion: number;
-      }
-    | { type: 'revoke_invite'; id: string; expectedVersion: number }
-    | { type: 'accept_invite'; id: string; tokenHash: string }
-    | { type: 'decline_invite'; id: string; tokenHash: string }
-    | { type: 'member'; userId: string; permissions: Permission[]; active: boolean; expectedGeneration: number }
-    /**
-     * 退出工作台（ADMIN-US-272，契约 C01 修订第 ④ 项、C08「降权、撤权与退出」）：有效成员把自己的成员行置为停用。退出之后工作台里
-     * 不再有六项俱全的有效成员、或只剩本人一名成员时以 `state` 拒绝；接任不设新命令，先发一条 `member` 把接任者设为管理员。
-     */
-    | { type: 'leave' }
     | { type: 'policy'; stages: Stage[]; expectedVersion: number; keepApprovals?: boolean }
     | { type: 'schema'; schema: SchemaManifest; expectedVersion: number }
     | { type: 'task'; id: string; name: string; expectedHead: string }
@@ -1130,6 +1118,8 @@ export type Command = Operation &
         expectedRevision: number;
       }
   );
+/** 命令入口的命令：即 {@link EngineCommand}（ADMIN-US-290 阶段 M 起不含成员与邀请动作）。 */
+export type Command = EngineCommand;
 /** 命令执行环境：当前时间与标识生成器，由调用方注入以便测试与保证同一事务内时间一致。 */
 export interface Environment {
   now: number;

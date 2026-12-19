@@ -1,7 +1,7 @@
 import type { RequestContext } from '@aiao/error-reporting';
 import { requestBodyLimit } from '../commit.js';
 import type { QuotaSettings } from '../model.js';
-import { CollaborationError, demand, errorStatus, type Command, type Identity } from '../model.js';
+import { CollaborationError, demand, errorStatus, type Identity } from '../model.js';
 import {
   catalogManifest,
   catalogSnapshot,
@@ -10,7 +10,7 @@ import {
   snapshotRequestOf,
   type CatalogConfig
 } from './catalog-snapshot.js';
-import { fromUtf8, sha256Hex } from './encoding.js';
+import { fromUtf8 } from './encoding.js';
 import type { HealthReport } from './health.js';
 import type { Identities } from './identity.js';
 import { parseCommand } from './input.js';
@@ -23,7 +23,7 @@ export type CommandHandler = (request: Request) => Promise<Response>;
 /** 命令处理函数的装配项。 */
 export interface HandlerOptions {
   repository: RepositoryApi;
-  /** 命令入口的身份校验：每个请求本地验签，只有接受邀请时向 Auth 确认邮箱（见 `identity.ts`）。 */
+  /** 命令入口的身份校验：每个请求本地验签，不访问 Auth（见 `identity.ts`）。 */
   identities: Identities;
   /** 允许的工作台来源（含协议与端口）。 */
   origins: readonly string[];
@@ -131,17 +131,12 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-/** 请求体里带明文令牌的命令：创建（重发）、接受与拒绝邀请；`tokenHash` 在进入引擎前由明文换成 SHA-256 摘要。 */
-const carriesToken = (
-  command: Command
-): command is Extract<Command, { type: 'invite' | 'accept_invite' | 'decline_invite' }> =>
-  command.type === 'invite' || command.type === 'accept_invite' || command.type === 'decline_invite';
-
 /**
- * 唯一的业务接口：`POST /workspaces/:teamId/:appId/commands`。接受与拒绝邀请前先向 Auth 确认邮箱（以 Auth 的已验证邮箱为准），
- * 其余命令直接使用本地验签得到的身份，成员关系与权限由仓储在命令事务里按成员表裁决。
+ * 唯一的业务接口：`POST /workspaces/:teamId/:appId/commands`。命令使用本地验签得到的身份，成员关系与权限由仓储在命令事务里按成员表
+ * 裁决。成员与邀请动作不经这里（ADMIN-US-290 阶段 M：浏览器直接调用平台的 `rx_team_*` RPC），解析即以 `invalid` 拒绝，邀请令牌因此
+ * 不进入命令入口。
  */
-async function route(request: Request, path: string[], token: string, user: Identity, options: HandlerOptions) {
+async function route(request: Request, path: string[], user: Identity, options: HandlerOptions) {
   demand(
     request.method === 'POST' &&
       path[0] === 'workspaces' &&
@@ -155,16 +150,13 @@ async function route(request: Request, path: string[], token: string, user: Iden
   const [, teamId, appId] = path;
   demand(request.headers.get('content-type')?.split(';')[0] === 'application/json', 'invalid', '需要 JSON 请求');
   const command = parseCommand(await readJson(request));
-  if (carriesToken(command)) command.tokenHash = await sha256Hex(command.tokenHash);
-  const confirmed = command.type === 'accept_invite' || command.type === 'decline_invite';
-  const actor = confirmed ? await options.identities.confirm(token, user) : user;
-  return options.repository.operation(actor, teamId, appId, command);
+  return options.repository.operation(user, teamId, appId, command);
 }
 
 /**
  * 协作命令入口的处理函数：浏览器只能读取公开配置、公开目录的版本清单与共享快照（`GET /catalog/*`，装配了才有）与提交命令，
  * 监控另可访问健康检查（`GET /health`）。用户身份来自每个请求本地验签的 Supabase access token，
- * 稳态下不访问 Auth；接受邀请时才向 Auth 确认邮箱已验证并与邀请匹配。来源不在白名单里的请求一律拒绝；
+ * 不访问 Auth。来源不在白名单里的请求一律拒绝；
  * 跨源调用时额外暴露 `Retry-After` 与 `Server-Timing`，浏览器脚本才能读到可重试错误的等待时间与服务端耗时。
  * 每个响应都带 `Server-Timing: app;dur=<毫秒>`：本处理函数自己的耗时（不含网关、Edge Function 冷启动与网络），
  * 监控与预算核对据此区分服务端耗时与端到端耗时（ADMIN-US-217 AC#6）。
@@ -222,7 +214,7 @@ async function respond(request: Request, options: HandlerOptions): Promise<Respo
     const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
     demand(token, 'unauthenticated', '请登录');
     const user = await options.identities.verify(token);
-    return json(await route(request, path, token, user, options), 200, headers);
+    return json(await route(request, path, user, options), 200, headers);
   } catch (error) {
     if (!(error instanceof CollaborationError))
       await options.onError?.(error, { method: request.method, path: new URL(request.url).pathname });

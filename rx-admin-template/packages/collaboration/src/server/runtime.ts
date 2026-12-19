@@ -1,7 +1,6 @@
 import { createErrorReporter, errorReport, type ErrorReporter, type RequestContext } from '@aiao/error-reporting';
 import pg from 'pg';
 import { demand } from '../model.js';
-import { authLookup } from './auth.js';
 import { assertPublicKey, assertServiceConnection, quotaSettings } from './config.js';
 import type { EngineOptions } from './engine.js';
 import { commandHandler, type CommandHandler } from './handler.js';
@@ -62,7 +61,7 @@ export interface CollaborationRuntime {
   rules: TokenRules;
 }
 /**
- * 装配时的扩展：引擎扩展（特殊业务检查）、取 JWKS、访问 Auth、读公开目录与投递错误报告用的 fetch（测试注入），以及错误上报器。
+ * 装配时的扩展：引擎扩展（特殊业务检查）、取 JWKS、探测 Auth、读公开目录与投递错误报告用的 fetch（测试注入），以及错误上报器。
  * 不给 `reporter` 时按环境建（`@aiao/error-reporting` 的 `createErrorReporter`：控制台日志汇，配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器）。
  */
 export interface RuntimeOptions {
@@ -73,7 +72,7 @@ export interface RuntimeOptions {
 
 /**
  * 按部署环境装配命令入口，Node 入口（`start.ts`）与 Supabase Edge Function（`edge.ts`）共用这一份，只是 `entry` 不同：
- * - `SUPABASE_URL`、`SUPABASE_ANON_KEY`：本入口访问 Supabase（接受邀请时向 Auth 确认邮箱、读公开目录）的地址与公开 key，后者只能是 anon /
+ * - `SUPABASE_URL`、`SUPABASE_ANON_KEY`：本入口访问 Supabase（健康检查探测 Auth、读公开目录）的地址与公开 key，后者只能是 anon /
  *   publishable key，Edge Function 里二者由平台注入；它们也是 `GET /config` 下发给浏览器的公开配置。只有入口访问 Supabase 的地址
  *   与浏览器不同时（自托管时函数经内部网络访问网关）才另设 `ADMIN_PUBLIC_SUPABASE_URL`，作为下发给浏览器的地址；
  * - 身份校验：JWKS 地址或 HS256 共享密钥恰好一个，以及签发者，变量名见 `entry.variables`；
@@ -118,14 +117,10 @@ export function collaborationRuntime(
   pool.on('error', error => void report(error, 'pool', null));
   const handler = commandHandler({
     repository: new CollaborationRepository(pool, { ...options.engine, quota }),
-    identities: createIdentities({
-      rules,
-      auth: authLookup({ url: supabaseUrl, key: supabaseKey, fetch: options.fetch }),
-      fetch: options.fetch
-    }),
+    identities: createIdentities({ rules, fetch: options.fetch }),
     origins,
     publicConfig: { supabaseUrl: publicUrl, supabaseKey, quota },
-    // 公开目录的版本清单与共享快照（US-248）：入口自己访问 Supabase 的地址，与确认邮箱同一个
+    // 公开目录的版本清单与共享快照（US-248）：入口自己访问 Supabase 的地址，与健康检查探测 Auth 同一个
     catalog: { supabaseUrl, supabaseKey, fetch: options.fetch },
     basePath: entry.basePath,
     onError: (error, request) => report(error, 'request', request),

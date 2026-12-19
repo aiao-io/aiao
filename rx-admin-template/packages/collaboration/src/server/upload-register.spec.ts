@@ -10,12 +10,13 @@ import {
   type Command,
   type Commit,
   type Identity,
+  type Permission,
   type Records,
   type Workspace
 } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, seedMember } from './memory.testing.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 const editor: Identity = { id: 'editor', email: 'editor@example.test', verified: true };
@@ -58,18 +59,9 @@ const codeOf = async (work: () => Promise<unknown>) => {
 };
 const category = (name: string): Records => ({ [`category-${name}`]: { entity: 'AssetCategory', fields: { name } } });
 
-async function invite(state: Workspace, member: Identity, permissions: string[]) {
-  const id = `invite-${member.id}`;
-  await act(state, {
-    type: 'invite',
-    id,
-    email: member.email,
-    permissions,
-    tokenHash: id,
-    expiresAt: 5000,
-    expectedVersion: 0
-  });
-  await act(state, { type: 'accept_invite', id, tokenHash: id }, member);
+/** 成员加入（成员与邀请动作 ADMIN-US-290 阶段 M 起由平台执行，用例直接写成员行）。 */
+function invite(state: Workspace, member: Identity, permissions: Permission[]) {
+  seedMember(state, member, permissions);
 }
 
 /** 主干前进一个版本：经一条普通分支合并（免审批的空间）。 */
@@ -192,7 +184,7 @@ describe('首次推送在上传里登记分支（ADMIN-US-229 步骤一）', () 
 
   it('没有编辑权的成员带登记信息上传：forbidden，不写分支行', async () => {
     const state = create();
-    await invite(state, viewer, ['read']);
+    invite(state, viewer, ['read']);
     const start = state.head;
     const code = await codeOf(async () =>
       act(
@@ -213,7 +205,7 @@ describe('首次推送在上传里登记分支（ADMIN-US-229 步骤一）', () 
 
   it('向别人的已推送分支上传：带与不带登记信息都 forbidden，分支头不变', async () => {
     const state = create();
-    await invite(state, editor, ['read', 'edit', 'comment']);
+    invite(state, editor, ['read', 'edit', 'comment']);
     const start = state.head;
     await act(state, {
       type: 'upload',

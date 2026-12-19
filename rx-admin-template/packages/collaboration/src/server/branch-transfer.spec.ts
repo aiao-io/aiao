@@ -9,7 +9,7 @@ import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type Records, type Workspace } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 const admin = person('admin');
@@ -48,23 +48,7 @@ async function create(protection: 'none' | 'review' = 'review'): Promise<Workspa
     [viewer, 'viewer'],
     [geng, 'merger']
   ] as const;
-  for (const [member, role] of roles) {
-    const id = `invite-${member.id}`;
-    await act(
-      workspace.state,
-      {
-        type: 'invite',
-        id,
-        email: member.email,
-        permissions: rolePresets[role],
-        tokenHash: id,
-        expiresAt: 5000,
-        expectedVersion: 0
-      },
-      admin
-    );
-    await act(workspace.state, { type: 'accept_invite', id, tokenHash: id }, member);
-  }
+  for (const [member, role] of roles) seedMember(workspace.state, member, rolePresets[role]);
   return workspace.state;
 }
 const act = (state: Workspace, command: Record<string, unknown>, actor: Identity, operationId = fresh('operation')) =>
@@ -118,18 +102,9 @@ const cancel = (state: Workspace, taskId: string) => ({
 });
 const kinds = (state: Workspace, user: Identity) =>
   state.notifications.filter(notice => notice.userId === user.id).map(notice => notice.kind);
+/** 管理员把成员调成另一个角色预设（成员动作由平台执行，用例直接写成员行）。 */
 const setRole = (state: Workspace, member: Identity, role: keyof typeof rolePresets) =>
-  act(
-    state,
-    {
-      type: 'member',
-      userId: member.id,
-      permissions: rolePresets[role],
-      active: true,
-      expectedGeneration: state.members[member.id].generation
-    },
-    admin
-  );
+  setMember(state, member.id, rolePresets[role]);
 /** 送审并生成合并预览，返回变更请求标识。 */
 async function submitted(state: Workspace, taskId: string, by: Identity): Promise<string> {
   const id = `${taskId}-pr`;
@@ -258,7 +233,7 @@ describe('分支移交（ADMIN-US-254 步骤二）', () => {
     const state = await create();
     await pushed(state, 'p', jia);
     await act(state, offer(state, 'p', ding), jia);
-    await setRole(state, ding, 'viewer');
+    setRole(state, ding, 'viewer');
     expect((await refusal(act(state, answer(state, 'p', true), ding))).code).toBe('forbidden');
     expect(state.tasks['p']).toMatchObject({ ownerId: jia.id, pastOwners: [jia.id] });
     // 作废的移交不挡新的发起

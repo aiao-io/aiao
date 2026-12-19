@@ -20,7 +20,7 @@ import { authorize, editTask, forkTask, taskFor } from './access.js';
 import { auditDetails, bootstrapDetails, isAudited, type AuditedCommand } from './audit-details.js';
 import { discussionCommand, discussionPlan, notify, notifyOutcome } from './discussion.js';
 import { approveMergeSteps, governanceCommand, governancePlan } from './governance.js';
-import { membershipCommand, stateReplay } from './membership.js';
+import { policyCommand } from './membership.js';
 import { noEffects, noFacts, type Effects, type Facts, type Plan } from './plan.js';
 import { defaultQuota, notifyNearLimit } from './quota.js';
 import { schemaCommand, schemaPlan } from './schemas.js';
@@ -88,7 +88,6 @@ export function bootstrap(
     tasks: {},
     prs: {},
     candidates: {},
-    invitations: {},
     reviews: [],
     threads: {},
     notifications: [],
@@ -113,12 +112,6 @@ export function bootstrap(
   return { state, root };
 }
 
-/**
- * 受邀人发出的命令（接受与拒绝邀请）：发起人还不是成员，免去「先有查看权」的检查；身份、令牌与邮箱匹配由命令自己核对
- * （`membership.ts`），命令入口另在进入引擎之前向认证服务确认邮箱（`handler.ts`）。
- */
-const fromInvitee = (command: Command) => command.type === 'accept_invite' || command.type === 'decline_invite';
-
 /** 命令的执行结果：返回给调用方的 `result`，以及除工作区状态变化之外要落到存储的 `effects`（新提交、共享记录改动、合并变更日志）。 */
 export interface Outcome {
   result: Record<string, unknown>;
@@ -139,7 +132,7 @@ export interface EngineOptions {
  */
 export function plan(state: Workspace, user: Identity, command: Command): Plan {
   demand(user.verified, 'forbidden', '需要已验证的用户身份');
-  if (!fromInvitee(command) && !byDeployment(user, command)) authorize(state, user, 'read');
+  if (!byDeployment(user, command)) authorize(state, user, 'read');
   if (state.receipts[command.operationId]) return { type: 'none' };
   return (
     taskPlan(state, user, command) ??
@@ -165,20 +158,18 @@ export function execute(
   demand(user.verified, 'forbidden', '需要已验证的用户身份');
   const effects = noEffects();
   const run = { facts, effects, checks: options.checks, quota: options.quota ?? defaultQuota };
-  if (!fromInvitee(command) && !byDeployment(user, command)) authorize(state, user, 'read');
+  if (!byDeployment(user, command)) authorize(state, user, 'read');
   const previous = state.receipts[command.operationId];
   if (previous) return { result: receipt(state, user, command, previous), effects };
   const next = structuredClone(state);
   const written = next.notifications.length;
   const result =
-    membershipCommand(next, user, command, env) ??
+    policyCommand(next, user, command, env) ??
     taskCommand(next, user, command, env, run) ??
     governanceCommand(next, user, command, env, run) ??
     schemaCommand(next, user, command, run) ??
     discussionCommand(next, user, command, env, run);
   demand(result, 'invalid', '不支持的操作');
-  // 状态重放是纯读：副本不提交，不追加审计与回执、不推进修订号（RV-01a23558153a7b788b7716c64697eb6b）
-  if (stateReplay(result)) return { result: structuredClone(result), effects };
   const noticed = noticePr(command);
   // 审核结论与合并的结果：审核者加进订阅者，退回修改与合并给作者与来源分支所有者写具体类别（ADMIN-US-263 AC#8），先于下面的去重
   notifyOutcome(next, user.id, command, result, env);
@@ -264,9 +255,8 @@ function auditedSteps(
   ];
 }
 function receipt(state: Workspace, user: Identity, command: Command, previous: Workspace['receipts'][string]) {
-  // 拒绝邀请的人不是成员：重放只核对操作者与请求指纹，不要求查看权；其余命令的回执只给仍有查看权的成员。退出工作台（ADMIN-US-272）
-  // 成功之后调用者已不是成员，同一幂等键重发在入口的查看权检查上就以 forbidden 拒绝：客户端对退出的结果不确定按成员投影判定，不读回执
-  if (command.type !== 'decline_invite' && !byDeployment(user, command)) authorize(state, user, 'read');
+  // 回执只给仍有查看权的成员（部署身份登记数据模式除外）
+  if (!byDeployment(user, command)) authorize(state, user, 'read');
   demand(
     previous.actorId === user.id && previous.fingerprint === requestFingerprint(command),
     'idempotency',

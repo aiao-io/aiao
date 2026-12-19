@@ -9,7 +9,7 @@ import { CollaborationError, type Command, type Identity, type Records, type Wor
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, seedMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 const admin = person('admin');
@@ -33,19 +33,7 @@ async function create() {
   );
   const act = (command: Record<string, unknown>, actor: Identity = owner) =>
     workspace.run(actor, { ...command, operationId: fresh('operation') } as Command, env());
-  await act(
-    {
-      type: 'invite',
-      id: 'invite-owner',
-      email: owner.email,
-      permissions: rolePresets.merger,
-      tokenHash: 'invite-owner',
-      expiresAt: 5000,
-      expectedVersion: 0
-    },
-    admin
-  );
-  await act({ type: 'accept_invite', id: 'invite-owner', tokenHash: 'invite-owner' });
+  seedMember(workspace.state, owner, rolePresets.merger);
   const state: Workspace = workspace.state;
   const contentOf = async (id: string) => (await workspace.commit(admin, id)).records;
   /** 建在 `parent` 上的一个版本：`parent` 时的内容改成 `next(before)`。 */

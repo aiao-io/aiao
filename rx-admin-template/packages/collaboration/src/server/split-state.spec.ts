@@ -88,8 +88,7 @@ describe('commands load only the rows they touch', () => {
       threads: Object.keys(state.threads),
       tasks: Object.keys(state.tasks),
       candidates: Object.keys(state.candidates),
-      reviews: state.reviews.length,
-      invitations: Object.keys(state.invitations)
+      reviews: state.reviews.length
     };
   };
   it('a reply loads its thread and PR, a merge its own PR bundle, an upload the PRs of its task', async () => {
@@ -117,8 +116,7 @@ describe('commands load only the rows they touch', () => {
       threads: ['t-a-1'],
       tasks: [],
       candidates: [],
-      reviews: 0,
-      invitations: []
+      reviews: 0
     });
     const candidate = workspace.state.candidates[workspace.state.prs['pr-b'].candidateId!];
     await act(workspace, {
@@ -133,8 +131,7 @@ describe('commands load only the rows they touch', () => {
       threads: ['t-b-0', 't-b-1', 't-b-2'],
       tasks: ['b'],
       candidates: [candidate.id],
-      reviews: 0,
-      invitations: []
+      reviews: 0
     });
     const content = (await workspace.commit(admin, 'c-c1')).records;
     const next = taskCommit({
@@ -152,27 +149,15 @@ describe('commands load only the rows they touch', () => {
       threads: ['t-c-0', 't-c-1', 't-c-2'],
       tasks: ['c'],
       candidates: [regenerated],
-      reviews: 0,
-      invitations: []
+      reviews: 0
     });
     // 只加载了 pr-c，结果与加载全部状态时一样：修订号前进，预览按新的任务头与此刻的共享头重新生成
     expect(workspace.state.prs['pr-c']).toMatchObject({ revision: 3 });
     expect(workspace.state.candidates[regenerated]).toMatchObject({ source: 'c-c2', target: workspace.state.head });
     expect(workspace.state.prs['pr-a'].candidateId).not.toBeNull();
   });
-  it('an invitation loads that invitation only, and a retried command with a receipt loads no PR or task rows', async () => {
+  it('a retried command with a receipt loads no PR or task rows', async () => {
     const workspace = create();
-    for (const id of ['one', 'two'])
-      await act(workspace, {
-        type: 'invite',
-        id,
-        email: `${id}@example.test`,
-        permissions: ['read'],
-        tokenHash: id,
-        expiresAt: 5000,
-        expectedVersion: 0
-      });
-    expect(loaded(workspace).invitations).toEqual(['two']);
     await started(workspace, 'task', { a: category('A') });
     await act(workspace, { type: 'pr', id: 'pr', taskId: 'task', title: 'PR', description: '', target: 'shared' });
     const state = { type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 };
@@ -335,8 +320,24 @@ describe('state changes written back', () => {
     after.revision++;
     const changes = stateChanges(before, after);
     expect(changes.heads).toEqual({ task: { from: 'task-c1', to: 'next' } });
-    expect(changes).toMatchObject({ members: [], tasks: [], shared: null, audit: [], receipts: [], revised: true });
+    expect(changes).toMatchObject({ tasks: [], shared: null, audit: [], receipts: [], revised: true });
     expect(stateChanges(before, structuredClone(before))).toMatchObject({ heads: {}, revised: false });
+  });
+  it('成员行只由平台的成员与邀请命令写（ADMIN-US-290 阶段 M）：引擎的副本改了或加了成员行按内部错误处理，不写回', () => {
+    const workspace = create();
+    const before = workspace.state;
+    const changed = structuredClone(before);
+    changed.members[admin.id].permissions = ['read'];
+    expect(() => stateChanges(before, changed)).toThrow('The engine does not write member rows');
+    const added = structuredClone(before);
+    added.members['someone'] = {
+      id: 'someone',
+      email: 's@example.test',
+      permissions: ['read'],
+      generation: 1,
+      active: true
+    };
+    expect(() => stateChanges(before, added)).toThrow('The engine does not write member rows');
   });
   it('treats removed rows and edits of immutable rows as internal errors, never as writes', async () => {
     const workspace = create();

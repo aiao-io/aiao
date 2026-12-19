@@ -1,6 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Audit } from '../model.js';
+import { memberActions, type Audit } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { commandTypes, systemAuditActions, unauditedCommands } from '../server/input.js';
 import {
@@ -29,9 +29,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** 完备性的全集：服务端的命令类型，减去不写审计的命令，加上不经命令产生的审计动作（ADMIN-US-259 技术笔记「完备性测试」）。 */
+/**
+ * 完备性的全集：服务端的命令类型，减去不写审计的命令，加上成员与邀请动作（ADMIN-US-290 阶段 M 起由平台成员表与邀请表上的触发器写审计）
+ * 与不经命令产生的审计动作（ADMIN-US-259 技术笔记「完备性测试」）。
+ */
 const audited: readonly string[] = [
   ...commandTypes.filter(type => !unauditedCommands.includes(type)),
+  ...memberActions,
   ...systemAuditActions
 ];
 

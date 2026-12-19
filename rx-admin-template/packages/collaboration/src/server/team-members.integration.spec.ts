@@ -2,13 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import type { Command, Identity, Permission } from '../model.js';
+import { memberActions, type Command, type Identity, type Permission } from '../model.js';
 import { CollaborationReader } from '../reader.js';
-import { roleIds, roleOf, rolePresets } from '../roles.js';
+import { canGrant, roleIds, roleOf, rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { spaceFeatures, spaceFeatureState } from '../space-features.js';
 import { maskEmail } from './audit-details.js';
 import { pgReadSource } from './pg-read.js';
-import { PgWorkspaceLoader } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
 import {
   asMember,
@@ -517,7 +517,7 @@ describe('触发器用的 SQL 函数与 TypeScript 同口径（ADMIN-US-290 阶�
     for (const email of ['noat', '@example.test', 'user@']) expect(() => maskEmail(email), email).toThrow();
   });
 
-  it('owned_work() 与服务端加载器、浏览器读取的 ownedWork() 相同：进行中的分支与变更请求计入，已归档、已合并的不计', async () => {
+  it('owned_work() 与浏览器读取的 ownedWork() 相同：进行中的分支与变更请求计入，已归档、已删除、已合并与已被接替的不计', async () => {
     const bench = await workbench('owned');
     const editor = person('owned-editor');
     await join(bench, [[editor, rolePresets.editor]]);
@@ -531,6 +531,23 @@ describe('触发器用的 SQL 函数与 TypeScript 同口径（ADMIN-US-290 阶�
       [bench.teamId, bench.appId, archived]
     );
     await engineOp(bench, editor, { type: 'archive_task', taskId: archived, expectedRevision: state[0].revision });
+    const deleted = await pushedTask(bench, editor);
+    await engineOp(bench, editor, { type: 'delete_task', taskId: deleted, expectedRevision: 0 });
+    // 接替登记（ADMIN-US-256）：被接替的那一条不计，接替它的那一条计
+    const replaced = await pushedTask(bench, editor);
+    const { rows: refs } = await pool.query<{ ref: string; head: string }>(
+      "SELECT ref, head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref IN ('shared', $3)",
+      [bench.teamId, bench.appId, `tasks/${replaced}`]
+    );
+    const headOf = (ref: string) => refs.find(row => row.ref === ref)?.head;
+    await engineOp(bench, editor, {
+      type: 'succeed',
+      id: randomUUID(),
+      taskId: replaced,
+      expectedHead: headOf(`tasks/${replaced}`),
+      base: headOf('shared'),
+      commits: []
+    });
     const merged = await openRequest(bench, editor);
     const { rows: candidate } = await pool.query<{ target: string }>(
       'SELECT target FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
@@ -549,14 +566,279 @@ describe('触发器用的 SQL 函数与 TypeScript 同口径（ADMIN-US-290 阶�
         [bench.teamId, bench.appId, editor.id]
       )
     ).rows.map(row => ({ branches: Number(row.branches), requests: Number(row.requests) }))[0];
-    expect(sql).toEqual({ branches: 2, requests: 1 });
-    const loader = new PgWorkspaceLoader(pool, bench.teamId, bench.appId);
-    await loader.ownedWork(editor.id);
-    expect(loader.state.owned?.[editor.id]).toEqual(sql);
+    expect(sql).toEqual({ branches: 3, requests: 1 });
     const reader = new CollaborationReader(() => pgReadSource(pool, bench.admin.id));
     expect(await reader.ownedWork({ teamId: bench.teamId, appId: bench.appId, name: 'owned' }, editor.id)).toEqual(sql);
   });
 });
+
+describe('授予校验与功能权限表在平台成员命令上逐项成立（ADMIN-US-241 AC#8、ADMIN-US-242 AC#7，ADMIN-US-290 阶段 M）', () => {
+  it('改角色与邀请：操作者持有 read + manage 加其余四项的任意组合，平台接受当且仅当 canGrant，拒绝一律是 forbidden', async () => {
+    const bench = await workbench('grants');
+    const actor = person('grants-actor');
+    const target = person('grants-target');
+    await join(bench, [
+      [actor, full],
+      [target, rolePresets.viewer]
+    ]);
+    const generation = await memberGeneration(pool, bench.teamId, target.id);
+    const mismatches: string[] = [];
+    for (const held of withRead(['edit', 'comment', 'review', 'merge']).map(set => [...set, 'manage' as const])) {
+      await setTeamMember(pool, bench.teamId, bench.admin, actor.id, held);
+      for (const granted of withRead(['edit', 'comment', 'review', 'merge', 'manage'])) {
+        const outcome = await probe(actor, 'rx_team_set_permissions', {
+          p_team_id: bench.teamId,
+          p_user_id: target.id,
+          p_permissions: granted,
+          p_expected_generation: generation
+        });
+        const wanted = canGrant(held, granted) ? 'ok' : 'forbidden';
+        if (outcome !== wanted) mismatches.push(`[${held.join(',')}] 改成 ${granted.join(',')}: ${outcome}`);
+      }
+      for (const role of roleIds) {
+        const outcome = await probe(actor, 'rx_team_invite', {
+          p_team_id: bench.teamId,
+          p_invitation_id: randomUUID(),
+          p_email: `${role}-${randomUUID().slice(0, 8)}@example.test`,
+          p_permissions: [...rolePresets[role]],
+          p_expires_at: Date.now() + inviteLifetime,
+          p_expected_version: 0
+        });
+        const wanted = canGrant(held, rolePresets[role]) ? 'ok' : 'forbidden';
+        if (outcome !== wanted) mismatches.push(`[${held.join(',')}] 邀请 ${role}: ${outcome}`);
+      }
+    }
+    expect(mismatches).toEqual([]);
+  }, 120_000);
+
+  it('含查看权的 32 种权限组合：成员、邀请、邀请记录与退出四行的每条动作「判为可用」当且仅当平台不以 forbidden 拒绝，邀请投影只对判为可用的成员返回行', async () => {
+    const bench = await workbench('features');
+    const actor = person('features-actor');
+    const target = person('features-target');
+    await join(bench, [
+      [actor, full],
+      [target, rolePresets.viewer]
+    ]);
+    await invite(bench, bench.admin, 'pending', `pending-${randomUUID().slice(0, 8)}@example.test`, rolePresets.viewer);
+    const rows = spaceFeatures.filter(
+      feature =>
+        feature.commands.some(command => (memberActions as readonly string[]).includes(command)) ||
+        feature.reads.includes('admin_invitations')
+    );
+    expect(rows.map(feature => feature.key)).toEqual(['members', 'invite', 'invitations', 'leave-workbench']);
+    const generation = await memberGeneration(pool, bench.teamId, target.id);
+    const actions: Record<string, () => [fn: string, args: Record<string, unknown>]> = {
+      member: () => [
+        'rx_team_set_permissions',
+        { p_team_id: bench.teamId, p_user_id: target.id, p_permissions: ['read'], p_expected_generation: generation }
+      ],
+      invite: () => [
+        'rx_team_invite',
+        {
+          p_team_id: bench.teamId,
+          p_invitation_id: randomUUID(),
+          p_email: `probe-${randomUUID().slice(0, 8)}@example.test`,
+          p_permissions: [...rolePresets.viewer],
+          p_expires_at: Date.now() + inviteLifetime,
+          p_expected_version: 0
+        }
+      ],
+      revoke_invite: () => [
+        'rx_team_invitation_revoke',
+        { p_team_id: bench.teamId, p_invitation_id: 'pending', p_expected_version: 1 }
+      ],
+      leave: () => ['rx_team_leave', { p_team_id: bench.teamId }]
+    };
+    const mismatches: string[] = [];
+    for (const held of withRead(['edit', 'comment', 'review', 'merge', 'manage'])) {
+      await setTeamMember(pool, bench.teamId, bench.admin, actor.id, held);
+      for (const feature of rows) {
+        const ui = spaceFeatureState(feature.key, { status: 'known', permissions: held }).state === 'available';
+        const report = (what: string, server: boolean) => {
+          if (ui !== server)
+            mismatches.push(`[${held.join(',')}] ${feature.key} › ${what}: 界面 ${ui}，平台 ${server}`);
+        };
+        for (const command of feature.commands) {
+          const [fn, args] = actions[command]();
+          report(command, (await probe(actor, fn, args)) !== 'forbidden');
+        }
+        for (const read of feature.reads) report(read, (await rowsAsMemberView(actor, bench.teamId, 0)).length > 0);
+      }
+    }
+    expect(mismatches).toEqual([]);
+  }, 120_000);
+});
+
+describe('预览与接受同一口径（ADMIN-US-245 AC#17，ADMIN-US-290 阶段 M 起是平台的接受命令）', () => {
+  it('预览的状态与平台接受命令的结果逐个场景一致：可加入的接受成功，其余接受的错误码就是预览的状态', async () => {
+    /** 一个场景：建好邀请并做完前置动作，返回团队、邀请标识、令牌与受邀人。 */
+    type Scenario = () => Promise<{ bench: Bench; id: string; token: string; invitee: Identity }>;
+    const invited = async (name: string, inviter?: readonly Permission[], role: RoleId = 'viewer') => {
+      const bench = await workbench(name);
+      const invitee = person(`${name}-invitee`);
+      const manager = person(`${name}-manager`);
+      await registerUsers(db, [invitee]);
+      if (inviter) await join(bench, [[manager, inviter]]);
+      const from = inviter ? manager : bench.admin;
+      const id = randomUUID();
+      const token = await invite(bench, from, id, invitee.email, rolePresets[role]);
+      return { bench, id, token, invitee, manager };
+    };
+    const accept = (state: { bench: Bench; id: string; token: string; invitee: Identity }) =>
+      asMember(pool, state.invitee, 'rx_team_invitation_accept', {
+        p_team_id: state.bench.teamId,
+        p_invitation_id: state.id,
+        p_token: state.token
+      });
+    const scenarios: [string, Scenario][] = [
+      ['待接受', () => invited('preview-pending')],
+      [
+        '待接受但已过期',
+        async () => {
+          const state = await invited('preview-expired');
+          await pool.query('UPDATE rx_team.invitations SET expires_at = $3 WHERE team_id = $1 AND id = $2', [
+            state.bench.teamId,
+            state.id,
+            Date.now() - 1000
+          ]);
+          return state;
+        }
+      ],
+      [
+        '已拒绝',
+        async () => {
+          const state = await invited('preview-declined');
+          await asMember(pool, state.invitee, 'rx_team_invitation_decline', {
+            p_team_id: state.bench.teamId,
+            p_invitation_id: state.id,
+            p_token: state.token
+          });
+          return state;
+        }
+      ],
+      [
+        '已撤销',
+        async () => {
+          const state = await invited('preview-revoked');
+          await asMember(pool, state.bench.admin, 'rx_team_invitation_revoke', {
+            p_team_id: state.bench.teamId,
+            p_invitation_id: state.id,
+            p_expected_version: 1
+          });
+          return state;
+        }
+      ],
+      [
+        '已被使用（接受之后被移出）',
+        async () => {
+          const state = await invited('preview-used');
+          await accept(state);
+          await setTeamMember(pool, state.bench.teamId, state.bench.admin, state.invitee.id, []);
+          return state;
+        }
+      ],
+      [
+        '邀请人被移出',
+        async () => {
+          const state = await invited('preview-removed', full);
+          await setTeamMember(pool, state.bench.teamId, state.bench.admin, state.manager.id, []);
+          return state;
+        }
+      ],
+      [
+        '邀请人失去成员管理权',
+        async () => {
+          const state = await invited('preview-demoted', full);
+          await setTeamMember(pool, state.bench.teamId, state.bench.admin, state.manager.id, rolePresets.merger);
+          return state;
+        }
+      ],
+      [
+        '邀请人失去所邀角色里的一项',
+        async () => {
+          const state = await invited('preview-narrowed', full, 'merger');
+          await setTeamMember(pool, state.bench.teamId, state.bench.admin, state.manager.id, [
+            'read',
+            'edit',
+            'comment',
+            'review',
+            'manage'
+          ]);
+          return state;
+        }
+      ]
+    ];
+    const outcomes: [string, string, string][] = [];
+    for (const [name, scenario] of scenarios) {
+      const state = await scenario();
+      const preview = await asMember<{ status: string } | null>(pool, state.invitee, 'admin_invitation_preview', {
+        p_team_id: state.bench.teamId,
+        p_invitation_id: state.id,
+        p_token_hash: sha256(state.token)
+      });
+      const joined = await accept(state).then(
+        () => 'joinable',
+        (error: unknown) => (error instanceof Error ? error.message : String(error))
+      );
+      outcomes.push([name, preview?.status ?? 'null', joined]);
+    }
+    expect(
+      outcomes.map(([name, status, joined]) => [name, status === joined ? status : `${status} ≠ ${joined}`])
+    ).toEqual([
+      ['待接受', 'joinable'],
+      ['待接受但已过期', 'expired'],
+      ['已拒绝', 'declined'],
+      ['已撤销', 'voided'],
+      ['已被使用（接受之后被移出）', 'voided'],
+      ['邀请人被移出', 'voided'],
+      ['邀请人失去成员管理权', 'voided'],
+      ['邀请人失去所邀角色里的一项', 'voided']
+    ]);
+  }, 120_000);
+});
+
+/** 带查看权的组合：read 加 `others` 的每个子集（按六项权限的顺序）。 */
+function withRead(others: readonly Permission[]): Permission[][] {
+  return Array.from({ length: 2 ** others.length }, (_, mask) => [
+    'read' as const,
+    ...others.filter((_, bit) => mask & (1 << bit))
+  ]);
+}
+
+/** 平台成员与邀请命令的错误码（异常消息）。 */
+const platformCodes = [
+  'forbidden',
+  'invalid',
+  'exists',
+  'conflict',
+  'state',
+  'not_found',
+  'declined',
+  'voided',
+  'expired'
+];
+
+/**
+ * 以 `who` 的身份调用一个平台 RPC，结果读出之后一律回滚：矩阵的探针不改任何状态，同一个夹具可以逐个探。成功为 `ok`，平台拒绝为它的
+ * 错误码；不是平台错误码的失败（例如函数没有执行权）原样抛出，不当成「放行」或「拒绝」。
+ */
+async function probe(who: Identity, fn: string, args: Record<string, unknown>): Promise<string> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    return await rpcIn(client, who, fn, args).then(
+      () => 'ok',
+      (error: unknown) => {
+        const code = error instanceof Error ? error.message : String(error);
+        if (!platformCodes.includes(code)) throw error;
+        return code;
+      }
+    );
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
 
 /** 建一条已推送一个版本的分支（不送审），返回分支标识。 */
 async function pushedTask(bench: Bench, who: Identity): Promise<string> {

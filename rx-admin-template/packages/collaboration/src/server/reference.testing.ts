@@ -10,7 +10,6 @@ import {
   type CandidateSummary,
   type Governance,
   type Identity,
-  type InvitationSummary,
   type Member,
   type Notice,
   type Policy,
@@ -26,8 +25,8 @@ import { branchBlocking, progress } from './governance.js';
 
 /**
  * 读取的参照模型（测试用）：在完整的内存工作区上，按与 public 只读投影相同的可见规则算出读取结果。
- * 引擎与内存工作区的用例用它描述「成员能读到什么」：有效成员、本人的通知、只对管理者可见的邀请、候选不含记录、
- * 审计最近一窗；PostgreSQL 上的同一套规则由迁移里的投影实现，经 `read-projections.integration.spec.ts` 的矩阵核对，
+ * 引擎与内存工作区的用例用它描述「成员能读到什么」：有效成员、本人的通知、候选不含记录、审计最近一窗（邀请自 ADMIN-US-290 阶段 M
+ * 起在平台的邀请表里，不在引擎状态里）；PostgreSQL 上的同一套规则由迁移里的投影实现，经 `read-projections.integration.spec.ts` 的矩阵核对，
  * 浏览器经 `reader.ts` 读取。
  */
 export interface ReferenceSummary {
@@ -47,7 +46,6 @@ export interface ReferenceSummary {
   reviews: Review[];
   threads: Thread[];
   notifications: Notice[];
-  invitations: InvitationSummary[];
   audit: Audit[];
   auditCount: number;
   governance: Governance[];
@@ -55,7 +53,7 @@ export interface ReferenceSummary {
 
 /** 参照模型下某个成员读到的整页内容；不是可读成员时与投影一样拒绝。 */
 export function referenceSummary(state: Workspace, user: Identity): ReferenceSummary {
-  const member = authorize(state, user, 'read');
+  authorize(state, user, 'read');
   const candidates: Record<string, CandidateSummary> = {};
   for (const [id, candidate] of Object.entries(state.candidates)) candidates[id] = candidateSummary(candidate);
   return structuredClone({
@@ -78,19 +76,6 @@ export function referenceSummary(state: Workspace, user: Identity): ReferenceSum
     reviews: state.reviews,
     threads: Object.values(state.threads),
     notifications: state.notifications.filter(n => n.userId === user.id),
-    invitations:
-      member.permissions.includes('manage') ?
-        Object.values(state.invitations).map(i => ({
-          id: i.id,
-          email: i.email,
-          permissions: i.permissions,
-          inviterId: i.inviterId,
-          version: i.version,
-          expiresAt: i.expiresAt,
-          state: i.state,
-          acceptedBy: i.acceptedBy
-        }))
-      : [],
     audit: state.audit.slice(-auditSummarySize),
     auditCount: state.audit.length,
     governance: Object.values(state.prs).map(pr => governanceOf(state, pr))

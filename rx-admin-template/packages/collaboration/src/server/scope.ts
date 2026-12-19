@@ -14,20 +14,12 @@ export class RetryCommand extends Error {
 }
 
 /**
- * 成员、邀请、退出、策略与数据模式命令对治理行加排他锁；其余命令加共享锁，彼此并行，但都要等在途的这些变更提交。
- * 登记数据模式要校验全部共享记录，持排他锁期间合并（共享锁）无法推进共享分支。退出（ADMIN-US-272）改成员行，与在途的普通命令
- * 按提交顺序裁决：先提交的批准、评论照常生效，之后的命令按退出后的成员关系裁决；两人同时退出时后到的一方看到前者已停用。
+ * 策略与数据模式命令对治理行加排他锁；其余命令加共享锁，彼此并行，但都要等在途的这两种变更提交。登记数据模式要校验全部共享记录，持排他锁
+ * 期间合并（共享锁）无法推进共享分支。成员与邀请动作 ADMIN-US-290 阶段 M 起由平台的 RPC 执行，与引擎命令的先后由成员行的锁裁决：命令事务
+ * 取治理行锁之后共享锁团队的全部成员行（`lock_members()`），平台的成员命令改成员行要等在途的引擎命令提交，之后的引擎命令按改动后的成员
+ * 关系裁决。
  */
-const exclusive: readonly Command['type'][] = [
-  'invite',
-  'revoke_invite',
-  'accept_invite',
-  'decline_invite',
-  'member',
-  'leave',
-  'policy',
-  'schema'
-];
+const exclusive: readonly Command['type'][] = ['policy', 'schema'];
 /** 命令对治理行加的锁。 */
 export const governanceLock = (command: Command): GovernanceLock =>
   exclusive.includes(command.type) ? 'update' : 'share';
@@ -304,14 +296,6 @@ async function merge(loader: WorkspaceLoader, command: { prId: string; candidate
 
 /** 每种命令要加载与加锁的行，调用顺序就是加锁顺序：PR 行在前，引用行在后，共享引用先于任务引用。 */
 const gatherers: Gatherers = {
-  invite: (loader, command) => loader.invitation(command.id),
-  revoke_invite: (loader, command) => loader.invitation(command.id),
-  accept_invite: (loader, command) => loader.invitation(command.id),
-  decline_invite: (loader, command) => loader.invitation(command.id),
-  // 调整成员：被移出（失去查看权或停用）时要写遗留通知（ADMIN-US-254 AC#16），按成员计数读他名下进行中的分支与变更请求，不载入它们
-  member: (loader, command) => loader.ownedWork(command.userId),
-  // 退出（ADMIN-US-272）：只按成员计数读名下进行中的分支与变更请求（遗留通知的两个数），不把它们载入状态
-  leave: (loader, _command, user) => loader.ownedWork(user.id),
   policy: nothing,
   schema: nothing,
   task: (loader, command) => loader.task(command.id, 'none'),
@@ -361,8 +345,8 @@ const gatherers: Gatherers = {
 
 /**
  * 按命令加载并锁定它涉及的行，返回只含这些行的局部状态；工作区不存在时返回 undefined。
- * 顺序固定：治理行（普通命令共享锁，成员、邀请、策略命令排他锁）→ 回执 → PR 行 → 引用行，所有读取都在取得治理行锁之后，
- * 因此撤权一旦提交，后续命令必然按撤权后的成员关系裁决；撤权本身要等在途的共享锁持有者（批准、合并、评论）提交。
+ * 顺序固定：治理行（普通命令共享锁，策略与数据模式命令排他锁）连同团队全部成员行的共享锁 → 回执 → PR 行 → 引用行，所有读取都在取得
+ * 这些锁之后，因此撤权一旦提交，后续命令必然按撤权后的成员关系裁决；撤权（平台的成员命令）本身要等在途的引擎命令（批准、合并、评论）提交。
  * 保留期内已有回执的重试不再加 PR 与引用的锁，只按任务校验编辑权限后原样返回回执。
  */
 export async function gather(

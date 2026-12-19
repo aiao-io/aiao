@@ -15,7 +15,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { blockers, progress, reviewRevision } from './governance.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 import { auditPage } from './reference.testing.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
@@ -54,18 +54,9 @@ async function commit(
 ): Promise<Commit> {
   return taskCommit({ id, parent, authorId, message, changes: diffAssets(await contentOf(state, parent), after) });
 }
-async function invite(state: Workspace) {
-  await act(state, {
-    type: 'invite',
-    id: 'invite',
-    email: reviewer.email,
-    // 邀请只接受预设角色（ADMIN-US-245）：合并者在原来的编辑、评论、审核之外多一项合并权
-    permissions: rolePresets.merger,
-    tokenHash: 'token',
-    expiresAt: 5000,
-    expectedVersion: 0
-  });
-  await act(state, { type: 'accept_invite', id: 'invite', tokenHash: 'token' }, reviewer);
+/** 审核者以合并者加入（成员与邀请动作 ADMIN-US-290 阶段 M 起由平台执行，引擎用例直接写成员行）。 */
+function invite(state: Workspace) {
+  seedMember(state, reviewer, rolePresets.merger);
 }
 const records = (price = 100, categoryId = 'category') => ({
   category: { entity: 'AssetCategory' as const, fields: { name: 'Computers' } },
@@ -136,27 +127,6 @@ describe('authoritative collaboration transactions', () => {
     expect(state).not.toHaveProperty('commits');
     expect(state).not.toHaveProperty('records');
   });
-  it('does not consume an invitation for a wrong email, and consumed invitations never resurrect removed members', async () => {
-    const state = create();
-    await act(state, {
-      type: 'invite',
-      id: 'i',
-      email: reviewer.email,
-      permissions: ['read'],
-      tokenHash: 'token',
-      expiresAt: 5000,
-      expectedVersion: 0
-    });
-    await expect(
-      act(state, { type: 'accept_invite', id: 'i', tokenHash: 'token' }, { ...reviewer, email: 'wrong@example.test' })
-    ).rejects.toThrow();
-    expect(state.invitations.i.state).toBe('pending');
-    await act(state, { type: 'accept_invite', id: 'i', tokenHash: 'token' }, reviewer, 'accept');
-    await act(state, { type: 'member', userId: reviewer.id, permissions: [], active: false, expectedGeneration: 1 });
-    await expect(
-      act(state, { type: 'accept_invite', id: 'i', tokenHash: 'token' }, reviewer, 'accept')
-    ).rejects.toThrow();
-  });
   it('retries preserve the original receipt after the remote head advances, without accepting a fork or forged authors', async () => {
     const state = create();
     await act(state, { type: 'task', id: 't', name: 't', expectedHead: state.root });
@@ -189,7 +159,7 @@ describe('authoritative collaboration transactions', () => {
   });
   it('binds approval and the only shared write to the exact candidate; successful retries do not merge twice', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     const merge = {
       type: 'merge',
@@ -208,7 +178,7 @@ describe('authoritative collaboration transactions', () => {
   });
   it('keeps request-changes blockers through new candidates and no-approval policies; requires explicit audited dismissal', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     await act(
       state,
@@ -253,7 +223,7 @@ describe('authoritative collaboration transactions', () => {
   });
   it('从事务的历史基准核对批准，历史预览正文未载入时也能完成前置阶段（ADMIN-US-264）', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const original = await ready(state);
     await approve(state, 'pr1', original.id);
     const current = { ...original, id: 'third-preview', approvalBaseId: original.id };
@@ -271,23 +241,11 @@ describe('authoritative collaboration transactions', () => {
 
   it('does not revive an approval when review permission is revoked and regranted', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     await approve(state, 'pr1', candidate.id);
-    await act(state, {
-      type: 'member',
-      userId: reviewer.id,
-      permissions: ['read'],
-      active: true,
-      expectedGeneration: 1
-    });
-    await act(state, {
-      type: 'member',
-      userId: reviewer.id,
-      permissions: ['read', 'review'],
-      active: true,
-      expectedGeneration: 2
-    });
+    setMember(state, reviewer.id, ['read']);
+    setMember(state, reviewer.id, ['read', 'review']);
     await expect(
       act(state, {
         type: 'merge',
@@ -300,7 +258,7 @@ describe('authoritative collaboration transactions', () => {
   });
   it('changing 120 to 999 creates a new candidate even though the source commit is unchanged', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     let c = await ready(state);
     await approve(state, 'pr1', c.id);
     await act(state, {
@@ -370,7 +328,7 @@ describe('authoritative collaboration transactions', () => {
 describe('governance, discussion and identity regressions', () => {
   it('records source-bound change requests before a candidate exists and keeps them blocking the next candidate', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     await ready(state);
     await act(state, { type: 'pr_state', prId: 'pr1', status: 'closed', expectedRevision: state.prs.pr1.revision });
     await act(state, { type: 'pr_state', prId: 'pr1', status: 'review', expectedRevision: state.prs.pr1.revision });
@@ -394,90 +352,6 @@ describe('governance, discussion and identity regressions', () => {
     await approve(state, 'pr1', candidateId, reviewer, 1);
     await act(state, merge);
     expect(state.prs.pr1.status).toBe('merged');
-  });
-  it('resends revoke the original token; inviter revocation and expiration are checked at acceptance', async () => {
-    const state = create();
-    const invitation = {
-      type: 'invite',
-      id: 'i',
-      email: reviewer.email,
-      permissions: ['read'],
-      tokenHash: 'old',
-      expiresAt: 5000,
-      expectedVersion: 0
-    };
-    await act(state, invitation);
-    await act(state, { ...invitation, tokenHash: 'new', expectedVersion: 1 });
-    await expect(act(state, { type: 'accept_invite', id: 'i', tokenHash: 'old' }, reviewer)).rejects.toThrow();
-    await expect(
-      space(state).run(
-        reviewer,
-        { type: 'accept_invite', id: 'i', tokenHash: 'new', operationId: 'expired' },
-        { ...env(), now: 5001 }
-      )
-    ).rejects.toThrow(/过期/);
-    state.members.admin.permissions = ['read'];
-    await expect(act(state, { type: 'accept_invite', id: 'i', tokenHash: 'new' }, reviewer)).rejects.toThrow(
-      /邀请已失效/
-    );
-  });
-  it('cannot promote existing members through invitations or remove the last administrator', async () => {
-    const state = create();
-    // 加入之后再给同一个邮箱发邀请会被拦下（ADMIN-US-245）：第二份邀请要在对方加入之前发出
-    for (const [id, tokenHash, permissions] of [
-      ['invite', 'token', rolePresets.merger],
-      ['another', 'second', rolePresets.admin]
-    ] as const)
-      await act(state, {
-        type: 'invite',
-        id,
-        email: reviewer.email,
-        permissions,
-        tokenHash,
-        expiresAt: 5000,
-        expectedVersion: 0
-      });
-    await act(state, { type: 'accept_invite', id: 'invite', tokenHash: 'token' }, reviewer);
-    await act(state, { type: 'accept_invite', id: 'another', tokenHash: 'second' }, reviewer);
-    expect(state.members.reviewer.permissions).toEqual(rolePresets.merger);
-    await expect(
-      act(state, { type: 'member', userId: 'admin', permissions: [], active: false, expectedGeneration: 1 })
-    ).rejects.toThrow(/至少要保留一名管理员/);
-  });
-  it('keeps invitee emails and invitation digests out of the audit trail that every reader receives', async () => {
-    const state = create();
-    await invite(state);
-    const pending = 'Pending.Person@Example.test';
-    await act(state, {
-      type: 'invite',
-      id: 'pending',
-      email: pending,
-      permissions: ['read'],
-      tokenHash: 'digest-of-secret',
-      expiresAt: 5000,
-      expectedVersion: 0
-    });
-    const audit = (await space(state).summary(reviewer)).audit;
-    const serialized = JSON.stringify(audit);
-    // 完整邮箱一个都不进审计（受邀人、操作者与接受邀请的成员）；只有写入时算出的脱敏形式（ADMIN-US-259）
-    for (const email of [pending, pending.toLowerCase(), reviewer.email, admin.email])
-      expect(serialized.toLowerCase()).not.toContain(email.toLowerCase());
-    expect(serialized).toContain('p***@example.test');
-    expect(serialized).not.toContain('digest-of-secret');
-    expect(audit.filter(event => event.action === 'invite')).toHaveLength(2);
-    for (const event of audit.filter(item => ['invite', 'accept_invite'].includes(item.action))) {
-      expect(event.details).not.toHaveProperty('email');
-      expect(event.details).not.toHaveProperty('tokenHash');
-    }
-    expect(audit.find(event => event.details['id'] === 'pending')?.details).toMatchObject({
-      permissions: ['read'],
-      expiresAt: 5000,
-      result: { invitationId: 'pending', version: 1 }
-    });
-    expect((await space(state).summary(reviewer)).invitations).toEqual([]);
-    expect((await space(state).summary(admin)).invitations).toContainEqual(
-      expect.objectContaining({ id: 'pending', email: pending.toLowerCase() })
-    );
   });
   it('forking preserves the immutable local chain and leaves the original task and PR untouched', async () => {
     const state = create();
@@ -509,7 +383,7 @@ describe('governance, discussion and identity regressions', () => {
   });
   it('required threads block merging even with a valid approval; notifications are scoped to their recipients', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     await approve(state, 'pr1', candidate.id);
     await act(
@@ -546,7 +420,7 @@ describe('governance, discussion and identity regressions', () => {
   });
   it('comments are owned, revision checked and safely tombstoned; positions cannot reference other PRs', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     await act(
       state,
@@ -605,7 +479,7 @@ describe('governance, discussion and identity regressions', () => {
   });
   it('anchors a discussion to records and fields that exist in the candidate, the source or the target only', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     const thread = (id: string, recordId: string, field: string | null) =>
       act(
@@ -631,17 +505,18 @@ describe('governance, discussion and identity regressions', () => {
   });
   it('removing a member changes only the membership: online state is no longer engine state (ADMIN-US-219)', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     await ready(state);
     expect(state).not.toHaveProperty('presence');
     const before = structuredClone(state);
-    await act(state, { type: 'member', userId: 'reviewer', permissions: [], active: false, expectedGeneration: 1 });
+    setMember(state, 'reviewer', []);
+    await act(state, { type: 'subscribe', prId: 'pr1', subscribed: true });
     expect(state.members['reviewer']).toMatchObject({ active: false, permissions: [], generation: 2 });
     expect(Object.keys(state).sort()).toEqual(Object.keys(before).sort());
   });
   it('multi-stage approval enforces ordering and stage membership and retains blockers', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     // ADMIN-US-263 起每名审核者的批准只计入一个阶段：两个阶段各要一名审核者
     const second = { id: 'second', email: 'second@example.test', verified: true };
     state.members[second.id] = { ...state.members[reviewer.id], id: second.id, email: second.email };
@@ -705,7 +580,7 @@ describe('governance, discussion and identity regressions', () => {
   });
   it('closing and reopening cannot reuse a green candidate; stale review revisions never overwrite newer decisions', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     await approve(state, 'pr1', candidate.id);
     await expect(approve(state, 'pr1', candidate.id)).rejects.toThrow(/版本/);
@@ -764,7 +639,7 @@ describe('governance, discussion and identity regressions', () => {
 
   it('reopens resolved required threads only when the anchored result changes in a new candidate', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const first = await ready(state);
     await act(
       state,
@@ -811,7 +686,7 @@ describe('governance, discussion and identity regressions', () => {
 describe('cross-feature acceptance boundaries', () => {
   it('preserves each reviewer blocker and required thread until its own authorized resolution', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     const second = { id: 'second', email: 'second@example.test', verified: true };
     state.members[second.id] = { ...state.members[reviewer.id], id: second.id, email: second.email };
@@ -868,7 +743,7 @@ describe('cross-feature acceptance boundaries', () => {
   });
   it('enforces independent parallel stages, distinct approval counts and assigned reviewer permissions', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const add = (id: string) => {
       state.members[id] = { ...state.members[reviewer.id], id, email: `${id}@example.test` };
       return { id, email: `${id}@example.test`, verified: true };
@@ -925,7 +800,7 @@ describe('cross-feature acceptance boundaries', () => {
   });
   it('rejects stale concurrent candidates, missing ancestry and post-merge writes without rewriting history', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const original = await ready(state);
     const make = { type: 'candidate', prId: 'pr1', expectedRevision: state.prs.pr1.revision, resolutions: [] };
     await act(state, make);
@@ -972,7 +847,7 @@ const codeOf = async (work: () => Promise<unknown> | unknown) => {
 /** 已合并一次的工作区：共享分支有头提交，候选与提交的内容都不为空。 */
 async function merged() {
   const state = create();
-  await invite(state);
+  invite(state);
   const candidate = await ready(state);
   await approve(state, 'pr1', candidate.id);
   await act(state, {
@@ -1101,14 +976,14 @@ describe('workspace summary', () => {
   });
   it('returns the whole audit trail when it is shorter than the summary window', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const summary = await space(state).summary(admin);
     expect(summary.auditCount).toBe(state.audit.length);
     expect(summary.audit).toEqual(state.audit);
   });
-  it('keeps notifications private to their recipient and invitations visible to managers only', async () => {
+  it('keeps notifications private to their recipient', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     const thread = {
       type: 'thread',
@@ -1129,8 +1004,6 @@ describe('workspace summary', () => {
     expect(forReviewer).not.toHaveLength(0);
     expect(forAdmin.every(notice => notice.userId === 'admin')).toBe(true);
     expect(forReviewer.every(notice => notice.userId === 'reviewer')).toBe(true);
-    expect((await space(state).summary(admin)).invitations).toHaveLength(1);
-    expect((await space(state).summary(reviewer)).invitations).toEqual([]);
   });
 });
 
@@ -1200,7 +1073,7 @@ describe('on-demand reads', () => {
     for (const read of reads(admin)) expect(await codeOf(read)).toBe('none');
     for (const read of reads(stranger)) expect(await codeOf(read)).toBe('forbidden');
     for (const read of reads({ ...admin, verified: false })) expect(await codeOf(read)).toBe('forbidden');
-    await act(state, { type: 'member', userId: reviewer.id, permissions: [], active: false, expectedGeneration: 1 });
+    setMember(state, reviewer.id, []);
     for (const read of reads(reviewer)) expect(await codeOf(read)).toBe('forbidden');
   });
   it('returns copies so callers cannot alter workspace state or later reads', async () => {
@@ -1219,7 +1092,7 @@ describe('on-demand reads', () => {
 describe('不写审计的命令（ADMIN-US-259 步骤一）', () => {
   it('订阅与标记通知已读不追加审计，回执、修订号与通知照常；同一幂等键重发原样返回、不多写任何东西', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     await ready(state);
     await act(
       state,
@@ -1264,7 +1137,7 @@ describe('audit pages', () => {
   /** 两个 PR、各一条讨论线程的工作区，含邀请、任务、上传等与 PR 无关的事件。 */
   async function discussed() {
     const state = create();
-    await invite(state);
+    invite(state);
     const first = await ready(state);
     const second = await ready(state, '2');
     const thread = (id: string, prId: string, candidateId: string) =>
@@ -1378,7 +1251,6 @@ describe('audit pages', () => {
 });
 
 describe('评审修复：成员、审批、审计与历史的边界', () => {
-  const day = 86_400_000;
   /**
    * 第二名管理者：默认只有查看与成员管理权限，没有合并与审核权限。邀请只接受预设角色（ADMIN-US-245），
    * 这种自定义组合直接写进成员表——升级前经自定义邀请加入的成员，或管理员事后调整出来的成员，就是这个样子。
@@ -1416,15 +1288,12 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
   }
 
   it('要求修改的审核人被移除或失去审核权后，阻塞意见随之失效，与批准的失效规则对称', async () => {
-    for (const change of [
-      { permissions: ['read'], active: true },
-      { permissions: [], active: false }
-    ]) {
+    for (const change of [['read'], []] as Permission[][]) {
       const state = create();
-      await invite(state);
+      invite(state);
       const merge = await blocked(state);
       await expect(act(state, merge)).rejects.toThrow(/退回修改/);
-      await act(state, { type: 'member', userId: reviewer.id, ...change, expectedGeneration: 1 });
+      setMember(state, reviewer.id, change);
       expect((await space(state).summary(admin)).governance[0].blockers, JSON.stringify(change)).toEqual([]);
       expect(
         await codeOf(() =>
@@ -1437,91 +1306,14 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
   });
   it('仍有审核权的审核人的阻塞意见在授权代次变化后照样生效', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const merge = await blocked(state);
-    await act(state, {
-      type: 'member',
-      userId: reviewer.id,
-      permissions: ['read', 'review'],
-      active: true,
-      expectedGeneration: 1
-    });
+    setMember(state, reviewer.id, ['read', 'review']);
     await expect(act(state, merge)).rejects.toThrow(/退回修改/);
-  });
-  it('成员管理不能授予自己没有的权限（给自己或给别人都不行），有效成员必须保留查看权限', async () => {
-    const state = create();
-    await invite(state);
-    const lead = await manager(state);
-    // 权限比管理者多的成员管理者调整不了（ADMIN-US-241）：先由管理员把对方降为只读成员，这里要验的是授予的约束
-    await act(state, {
-      type: 'member',
-      userId: reviewer.id,
-      permissions: ['read'],
-      active: true,
-      expectedGeneration: 1
-    });
-    for (const userId of [lead.id, reviewer.id])
-      expect(
-        await codeOf(() =>
-          act(
-            state,
-            {
-              type: 'member',
-              userId,
-              permissions: ['read', 'manage', 'merge'],
-              active: true,
-              expectedGeneration: state.members[userId].generation
-            },
-            lead
-          )
-        ),
-        userId
-      ).toBe('forbidden');
-    expect(
-      await codeOf(() =>
-        act(state, {
-          type: 'member',
-          userId: reviewer.id,
-          permissions: ['review'],
-          active: true,
-          expectedGeneration: 2
-        })
-      )
-    ).toBe('invalid');
-    expect(state.members[lead.id]).toMatchObject({ permissions: ['read', 'manage'], generation: 1 });
-    expect(state.members[reviewer.id].generation).toBe(2);
-    // 授予自己拥有的权限、停用成员时不带任何权限，都照常生效
-    await act(
-      state,
-      { type: 'member', userId: reviewer.id, permissions: ['read', 'manage'], active: true, expectedGeneration: 2 },
-      lead
-    );
-    await act(state, { type: 'member', userId: reviewer.id, permissions: [], active: false, expectedGeneration: 3 });
-    expect(state.members[reviewer.id]).toMatchObject({ permissions: [], active: false });
-  });
-  it('最后管理员守护只看有效成员：停用但保留管理权限的成员可以降级、可以只读重新启用', async () => {
-    const state = create();
-    const lead = await manager(state);
-    await act(state, {
-      type: 'member',
-      userId: lead.id,
-      permissions: ['read', 'manage'],
-      active: false,
-      expectedGeneration: 1
-    });
-    // 只剩一名有效管理员：他仍不能去掉自己的管理权限
-    expect(
-      await codeOf(() =>
-        act(state, { type: 'member', userId: admin.id, permissions: ['read'], active: true, expectedGeneration: 1 })
-      )
-    ).toBe('state');
-    await act(state, { type: 'member', userId: lead.id, permissions: ['read'], active: false, expectedGeneration: 2 });
-    await act(state, { type: 'member', userId: lead.id, permissions: ['read'], active: true, expectedGeneration: 3 });
-    expect(state.members[lead.id]).toMatchObject({ active: true, permissions: ['read'], generation: 4 });
   });
   it('撤掉阶段指定审核人的审核权限照常生效（移除成员不受审批策略阻挡）；卡住的阶段由合并报出，改审批策略即可解开', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     await act(state, {
       type: 'policy',
       expectedVersion: 1,
@@ -1541,13 +1333,7 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
       },
       reviewer
     );
-    await act(state, {
-      type: 'member',
-      userId: reviewer.id,
-      permissions: ['read'],
-      active: true,
-      expectedGeneration: 1
-    });
+    setMember(state, reviewer.id, ['read']);
     expect(state.members[reviewer.id]).toMatchObject({ permissions: ['read'], generation: 2 });
     const merge = {
       type: 'merge',
@@ -1577,7 +1363,7 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
   });
   it('审批策略拒绝重复阶段、越界或非整数人数、引用自身或后置阶段、没有审核权限或不存在的审核人', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const lead = await manager(state);
     const stage = { id: 'a', name: 'A', minimum: 1, reviewers: [] as string[], after: [] as string[] };
     const invalid = [
@@ -1605,36 +1391,6 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
       stages: [stage, { ...stage, id: 'b', minimum: 100, reviewers: [reviewer.id], after: ['a'] }]
     });
     expect(state.policy.version).toBe(2);
-  });
-  it('邀请校验邮箱格式、有效期（七天，另容许五分钟时钟偏差）与权限范围，且不能重发已接受的邀请', async () => {
-    const state = create();
-    await invite(state);
-    const lead = await manager(state);
-    const skew = 5 * 60_000;
-    const base = {
-      type: 'invite',
-      id: 'new',
-      email: 'new@example.test',
-      permissions: ['read'],
-      tokenHash: 'new-token',
-      expiresAt: 1000 + day,
-      expectedVersion: 0
-    };
-    const cases: [Record<string, unknown>, string, Identity][] = [
-      [{ email: 'not-an-email' }, 'invalid', admin],
-      [{ email: 'two@@example.test' }, 'invalid', admin],
-      [{ expiresAt: 1000 }, 'invalid', admin],
-      [{ expiresAt: 1000 + 7 * day + skew + 1 }, 'invalid', admin],
-      [{ permissions: ['edit'] }, 'forbidden', admin],
-      [{ permissions: ['read', 'merge'] }, 'forbidden', lead],
-      [{ id: 'invite', expectedVersion: 1 }, 'state', admin]
-    ];
-    for (const [change, code, actor] of cases)
-      expect(await codeOf(() => act(state, { ...base, ...change }, actor)), JSON.stringify(change)).toBe(code);
-    expect(Object.keys(state.invitations).sort()).toEqual(['invite']);
-    // 客户端按本机时钟算「现在 + 七天」，本机时钟比服务端快几分钟时仍被接受
-    await act(state, { ...base, expiresAt: 1000 + 7 * day + skew });
-    expect(state.invitations['new']).toMatchObject({ state: 'pending', expiresAt: 1000 + 7 * day + skew });
   });
   it('候选的审计详情只记冲突选择的条数，不收录选择内容：审计不随单次合并的改动量增长', async () => {
     const { state } = await merged();
@@ -1679,7 +1435,7 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
     );
     spaces.set(workspace.state, workspace);
     const state = workspace.state;
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     await approve(state, 'pr1', candidate.id);
     const head = state.head;
@@ -1712,7 +1468,7 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
   });
   it('合并结果相对共享分支的变更超过单个提交的变更数上限时拒绝生成候选，不合成超限的合并提交', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const categories = (prefix: string, count: number): Records =>
       Object.fromEntries(
         Array.from({ length: count }, (_, index) => [
@@ -1781,281 +1537,6 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
       [{ branch: 'shared', before: 'commit1' }, '共享分支上传已合并的任务提交']
     ];
     for (const [query, label] of offBranch) expect(await codeOf(() => history(query)), label).toBe('not_found');
-  });
-});
-
-describe('成员命令的两条服务端约束与审计（ADMIN-US-241、契约 C08）', () => {
-  const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
-  /** 自定义管理者：查看、编辑、评论、审核与成员管理，没有合并权。 */
-  const lead = person('lead');
-  const merger = person('merger');
-  const viewer = person('viewer');
-  const second = person('second');
-  const leadPermissions: Permission[] = ['read', 'edit', 'comment', 'review', 'manage'];
-
-  /** 以查看角色邀请并接受（邀请只授予预设角色），再由管理员调成任意权限组合。 */
-  async function join(state: Workspace, who: Identity, granted: readonly Permission[]) {
-    const id = `join-${who.id}`;
-    await act(state, {
-      type: 'invite',
-      id,
-      email: who.email,
-      permissions: ['read'],
-      tokenHash: id,
-      expiresAt: 5000,
-      expectedVersion: 0
-    });
-    await act(state, { type: 'accept_invite', id, tokenHash: id }, who);
-    if (granted.length > 1) await adjust(state, who.id, granted);
-  }
-  /** 按成员当前的授权代次发一条 `member` 命令。 */
-  const adjust = (
-    state: Workspace,
-    userId: string,
-    granted: readonly Permission[],
-    actor: Identity = admin,
-    active = true
-  ) =>
-    act(
-      state,
-      {
-        type: 'member',
-        userId,
-        permissions: [...granted],
-        active,
-        expectedGeneration: state.members[userId].generation
-      },
-      actor
-    );
-  const rejection = async (work: () => Promise<unknown>) => {
-    try {
-      await work();
-    } catch (error) {
-      return error instanceof CollaborationError ?
-          { code: error.code, message: error.message }
-        : { code: 'unexpected' };
-    }
-    return { code: 'none' };
-  };
-  /** 初始状态：管理员（初始化）、自定义管理者、合并者与一名只读成员。 */
-  async function crew() {
-    const state = create();
-    await join(state, lead, leadPermissions);
-    await join(state, merger, rolePresets.merger);
-    await join(state, viewer, ['read']);
-    return state;
-  }
-
-  it('不能调整或移除权限比自己多的成员：没有合并权的管理者对管理员与合并者的调整、移除都被拒，成员与审计没有变化', async () => {
-    const state = await crew();
-    const before = structuredClone(state);
-    const refused = [
-      adjust(state, admin.id, rolePresets.editor, lead),
-      adjust(state, admin.id, [], lead, false),
-      adjust(state, merger.id, rolePresets.editor, lead),
-      adjust(state, merger.id, [], lead, false)
-    ];
-    for (const attempt of refused)
-      expect(await rejection(() => attempt)).toEqual({ code: 'forbidden', message: '不能调整权限比自己多的成员' });
-    expect(state).toEqual(before);
-  });
-
-  it('权限不超出自己的成员照常可以调整与移除，调整自己也不受这一条影响；超出自己的授予仍按原约束被拒', async () => {
-    const state = await crew();
-    await adjust(state, viewer.id, rolePresets.editor, lead);
-    expect(state.members[viewer.id].permissions).toEqual(rolePresets.editor);
-    expect(await rejection(() => adjust(state, viewer.id, rolePresets.merger, lead))).toEqual({
-      code: 'forbidden',
-      message: '不能授予自己没有的权限'
-    });
-    await adjust(state, viewer.id, [], lead, false);
-    expect(state.members[viewer.id]).toMatchObject({ active: false, permissions: [] });
-    await adjust(state, lead.id, ['read', 'comment', 'manage'], lead);
-    expect(state.members[lead.id].permissions).toEqual(['read', 'comment', 'manage']);
-  });
-
-  it('停用成员存储的权限不算：权限不比自己多就能重新启用他，即使停用时留下的权限超出自己', async () => {
-    const state = await crew();
-    await adjust(state, viewer.id, rolePresets.merger, admin, false);
-    expect(state.members[viewer.id]).toMatchObject({ active: false, permissions: rolePresets.merger });
-    await adjust(state, viewer.id, ['read'], lead);
-    expect(state.members[viewer.id]).toMatchObject({ active: true, permissions: ['read'] });
-  });
-
-  it('任何成员命令之后至少还有一名六项俱全的有效成员：唯一的管理员降级、停用或移除自己都被拒（state），哪怕还有只持有成员管理的成员', async () => {
-    const state = await crew();
-    const before = structuredClone(state);
-    const refused = [
-      adjust(state, admin.id, rolePresets.merger),
-      adjust(state, admin.id, rolePresets.admin, admin, false),
-      adjust(state, admin.id, [], admin, false)
-    ];
-    for (const attempt of refused)
-      expect(await rejection(() => attempt)).toEqual({
-        code: 'state',
-        message: '工作台里至少要保留一名管理员（六项权限俱全）'
-      });
-    expect(state).toEqual(before);
-    expect(state.members[lead.id].permissions).toContain('manage');
-  });
-
-  it('两名管理员互相降级：先到的成功，后到的一条在授权处被拒（forbidden，不是 stale）；剩下的那名管理员降级或移除自己同样被拒', async () => {
-    const state = create();
-    await join(state, second, rolePresets.admin);
-    const firstSeen = state.members[admin.id].generation;
-    await adjust(state, second.id, rolePresets.editor);
-    expect(
-      await rejection(() =>
-        act(
-          state,
-          {
-            type: 'member',
-            userId: admin.id,
-            permissions: rolePresets.editor,
-            active: true,
-            expectedGeneration: firstSeen
-          },
-          second
-        )
-      )
-    ).toEqual({ code: 'forbidden', message: '当前用户没有操作权限' });
-    for (const attempt of [
-      () => adjust(state, admin.id, rolePresets.editor),
-      () => adjust(state, admin.id, [], admin, false)
-    ])
-      expect((await rejection(attempt)).code).toBe('state');
-    expect(state.members[admin.id].permissions).toEqual(rolePresets.admin);
-  });
-
-  it('先把另一名成员设为管理员，原来的管理员才能降级或退出：不变式看的是命令之后的成员', async () => {
-    const state = await crew();
-    await adjust(state, merger.id, rolePresets.admin);
-    await adjust(state, admin.id, rolePresets.editor);
-    expect(state.members[admin.id].permissions).toEqual(rolePresets.editor);
-    expect(state.members[merger.id].permissions).toEqual(rolePresets.admin);
-    // 现在唯一的六项俱全成员是原合并者
-    expect((await rejection(() => adjust(state, merger.id, rolePresets.admin, merger, false))).code).toBe('state');
-  });
-
-  it('升级前就没有六项俱全成员的工作台：成员命令照常可用，不变式只拦「从有到无」（否则没人授得出管理员，成员命令全被拒）', async () => {
-    const state = await crew();
-    // 升级前的存量：初始管理员只有五项（没有合并权），工作台里没有六项俱全的成员
-    state.members[admin.id].permissions = [...leadPermissions];
-    await adjust(state, viewer.id, rolePresets.editor, lead);
-    expect(state.members[viewer.id]).toMatchObject({ active: true, permissions: rolePresets.editor });
-    await adjust(state, viewer.id, [], lead, false);
-    expect(state.members[viewer.id].active).toBe(false);
-  });
-
-  it('会话里没有成员管理权的成员调用 member 命令一律被拒（forbidden），含把自己改成管理员', async () => {
-    const state = await crew();
-    const before = structuredClone(state);
-    for (const who of [merger, viewer]) {
-      expect((await rejection(() => adjust(state, who.id, rolePresets.admin, who))).code, who.id).toBe('forbidden');
-      expect((await rejection(() => adjust(state, admin.id, rolePresets.viewer, who))).code, who.id).toBe('forbidden');
-      expect((await rejection(() => adjust(state, who.id, [], who, false))).code, who.id).toBe('forbidden');
-    }
-    expect(state).toEqual(before);
-  });
-
-  it('member 命令的结果带上变更前的权限集合与启用状态：审计详情与回执都能还原「原角色 → 新角色」', async () => {
-    const state = await crew();
-    const result = await adjust(state, merger.id, rolePresets.editor);
-    expect(result).toEqual({
-      userId: merger.id,
-      generation: 3,
-      previousPermissions: rolePresets.merger,
-      previousActive: true
-    });
-    const event = state.audit.at(-1)!;
-    expect(event).toMatchObject({ action: 'member', actorId: admin.id });
-    expect(event.details).toMatchObject({
-      userId: merger.id,
-      permissions: rolePresets.editor,
-      active: true,
-      result: { previousPermissions: rolePresets.merger, previousActive: true }
-    });
-    expect(state.receipts[event.operationId].value).toEqual(result);
-    // 移除：变更前仍是启用的合并者，变更后停用
-    const removal = await adjust(state, merger.id, [], admin, false);
-    expect(removal).toMatchObject({ previousPermissions: rolePresets.editor, previousActive: true });
-    expect(state.audit.at(-1)!.details).toMatchObject({ permissions: [], active: false });
-    // 重新启用：变更前是停用的
-    const restored = await adjust(state, merger.id, ['read']);
-    expect(restored).toMatchObject({ previousPermissions: [], previousActive: false });
-  });
-
-  it('调整有效成员的角色：给被调整的人写一条角色变更通知（调整人、原角色、新角色与变更后的权限集合），不含业务内容；移除、重新启用、权限不变与调整自己都不写（ADMIN-US-233 AC#2）', async () => {
-    const state = await crew();
-    const start = state.notifications.length;
-    const roleNotices = () => state.notifications.slice(start).filter(notice => notice.kind === 'role-changed');
-    await adjust(state, merger.id, rolePresets.reviewer);
-    expect(roleNotices()).toEqual([
-      expect.objectContaining({
-        userId: merger.id,
-        prId: null,
-        read: false,
-        details: { actorId: admin.id, from: 'merger', to: 'reviewer', permissions: rolePresets.reviewer }
-      })
-    ]);
-    await adjust(state, merger.id, rolePresets.reviewer);
-    await adjust(state, merger.id, [], admin, false);
-    await adjust(state, merger.id, ['read']);
-    await adjust(state, admin.id, rolePresets.admin);
-    expect(roleNotices()).toHaveLength(1);
-    // 权限组合不等于任何预设：写「自定义」
-    await adjust(state, viewer.id, ['read', 'comment']);
-    expect(roleNotices().at(-1)!.details).toEqual({
-      actorId: admin.id,
-      from: 'viewer',
-      to: 'custom',
-      permissions: ['read', 'comment']
-    });
-  });
-
-  it('同一幂等键的重试返回原回执：变更前的集合不随之后的调整改变，也不再写审计', async () => {
-    const state = await crew();
-    const operationId = 'member-retry';
-    const command = {
-      type: 'member',
-      userId: viewer.id,
-      permissions: rolePresets.editor,
-      active: true,
-      expectedGeneration: state.members[viewer.id].generation
-    };
-    const first = await act(state, command, admin, operationId);
-    const audits = state.audit.length;
-    await adjust(state, viewer.id, rolePresets.reviewer);
-    expect(await act(state, command, admin, operationId)).toEqual(first);
-    expect(first).toMatchObject({ previousPermissions: ['read'], previousActive: true });
-    expect(state.audit.length).toBe(audits + 1);
-  });
-
-  it('初始管理员的权限就是管理员预设', async () => {
-    expect(create().members[admin.id].permissions).toEqual(rolePresets.admin);
-  });
-
-  it('改回原角色之后旧批准不恢复：合并者降为编辑者再改回，每一次调整都使他已有的批准失效', async () => {
-    const state = create();
-    await invite(state);
-    await adjust(state, reviewer.id, rolePresets.merger);
-    const candidate = await ready(state);
-    await approve(state, 'pr1', candidate.id);
-    await adjust(state, reviewer.id, rolePresets.editor);
-    await adjust(state, reviewer.id, rolePresets.merger);
-    await expect(
-      act(state, {
-        type: 'merge',
-        prId: 'pr1',
-        candidateId: candidate.id,
-        expectedSource: 'commit1',
-        expectedTarget: state.root
-      })
-    ).rejects.toThrow(/批准/);
-    // 原样再保存一次同样的权限也让批准失效：代次照样加一
-    const generation = state.members[reviewer.id].generation;
-    await adjust(state, reviewer.id, rolePresets.merger);
-    expect(state.members[reviewer.id].generation).toBe(generation + 1);
   });
 });
 
@@ -2241,7 +1722,7 @@ describe('批准由服务端归入阶段、后续阶段可以审核了与排除�
    * 作者）手动填写 999 生成当前预览。返回这份预览。
    */
   async function manualPreview(state: Workspace) {
-    await invite(state);
+    invite(state);
     const first = await ready(state);
     await approve(state, 'pr1', first.id);
     await act(state, {
@@ -2605,23 +2086,14 @@ describe('审计详情：按命令的白名单与写入时的快照（ADMIN-US-2
   const snapshots = (state: Workspace, from = 0) =>
     state.audit.slice(from).map(event => [event.action, event.details['snapshot']]);
   const last = (state: Workspace, action: string) => state.audit.filter(event => event.action === action).at(-1)!;
-  const editorsInvite = (id: string, email: string, expectedVersion = 0) => ({
-    type: 'invite',
-    id,
-    email,
-    permissions: rolePresets.editor,
-    tokenHash: `token-${id}-${expectedVersion}`,
-    expiresAt: 5000,
-    expectedVersion
-  });
 
   it('每条事件都带操作者写入时的脱敏邮箱，初始化也一样；完整邮箱不进审计', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
+    await act(state, { type: 'task', id: 'task1', name: 'Update assets', expectedHead: state.head }, reviewer);
     expect(snapshots(state)).toEqual([
       ['bootstrap', { actor: 'a***@example.test' }],
-      ['invite', { actor: 'a***@example.test', invitee: 'r***@example.test', role: 'merger' }],
-      ['accept_invite', { actor: 'r***@example.test', invitee: 'r***@example.test', role: 'merger' }]
+      ['task', { actor: 'r***@example.test', branch: 'Update assets' }]
     ]);
     expect(state.audit[0].details).toEqual({
       initialAdminId: admin.id,
@@ -2632,35 +2104,9 @@ describe('审计详情：按命令的白名单与写入时的快照（ADMIN-US-2
     for (const email of [admin.email, reviewer.email]) expect(serialized).not.toContain(email);
   });
 
-  it('邀请的创建、撤销、拒绝与接受记下受邀人的脱敏邮箱与角色：取自服务端存下的邀请（撤销命令里只有标识），不含邀请令牌与完整邮箱', async () => {
+  it('撤销阻塞意见记下阻塞意见被撤销的审核者的脱敏邮箱（角色调整与移出的快照由平台成员表上的触发器写，见金样用例）', async () => {
     const state = create();
-    const guest: Identity = { id: 'guest', email: 'Guest.Person@Example.test', verified: true };
-    const other: Identity = { id: 'other', email: 'other@example.test', verified: true };
-    const from = state.audit.length;
-    await act(state, editorsInvite('g1', guest.email));
-    await act(state, { type: 'revoke_invite', id: 'g1', expectedVersion: 1 });
-    // 撤销让邀请的版本加一：重发带上撤销之后的版本
-    await act(state, editorsInvite('g1', guest.email, 2));
-    await act(state, { type: 'decline_invite', id: 'g1', tokenHash: 'token-g1-2' }, guest);
-    await act(state, { ...editorsInvite('o1', other.email), permissions: rolePresets.viewer });
-    await act(state, { type: 'accept_invite', id: 'o1', tokenHash: 'token-o1-0' }, other);
-    const editor = { invitee: 'g***@example.test', role: 'editor' };
-    expect(snapshots(state, from)).toEqual([
-      ['invite', { actor: 'a***@example.test', ...editor }],
-      ['revoke_invite', { actor: 'a***@example.test', ...editor }],
-      ['invite', { actor: 'a***@example.test', ...editor }],
-      ['decline_invite', { actor: 'g***@example.test', ...editor }],
-      ['invite', { actor: 'a***@example.test', invitee: 'o***@example.test', role: 'viewer' }],
-      ['accept_invite', { actor: 'o***@example.test', invitee: 'o***@example.test', role: 'viewer' }]
-    ]);
-    const serialized = JSON.stringify(state.audit).toLowerCase();
-    for (const secret of [guest.email.toLowerCase(), other.email, 'token-g1', 'token-o1'])
-      expect(serialized).not.toContain(secret);
-  });
-
-  it('角色调整与移出记下被调整成员的脱敏邮箱；撤销阻塞意见记下阻塞意见被撤销的审核者的脱敏邮箱', async () => {
-    const state = create();
-    await invite(state);
+    invite(state);
     const candidate = await ready(state);
     await act(
       state,
@@ -2693,23 +2139,11 @@ describe('审计详情：按命令的白名单与写入时的快照（ADMIN-US-2
         reviewer: 'r***@example.test'
       }
     });
-    await act(state, {
-      type: 'member',
-      userId: reviewer.id,
-      permissions: rolePresets.editor,
-      active: true,
-      expectedGeneration: 1
-    });
-    await act(state, { type: 'member', userId: reviewer.id, permissions: [], active: false, expectedGeneration: 2 });
-    expect(snapshots(state, state.audit.length - 2)).toEqual([
-      ['member', { actor: 'a***@example.test', member: 'r***@example.test' }],
-      ['member', { actor: 'a***@example.test', member: 'r***@example.test' }]
-    ]);
   });
 
   it('对象名称取自执行之后的服务端状态、只读已加载的行：分支名与变更请求标题；讨论只锁变更请求，所以只有标题；改名记下去掉首尾空白后存下的名称', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const from = state.audit.length;
     const candidate = await ready(state);
     await act(
@@ -2791,7 +2225,7 @@ describe('审计详情：按命令的白名单与写入时的快照（ADMIN-US-2
 
   it('一整条流程（邀请、推送、建变更请求、送审、生成合并预览、讨论、批准与合并）写下的审计里没有评论正文、说明、邮箱、令牌摘要、版本内容与冲突选择；版本与冲突选择只记条数', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     await act(state, { type: 'task', id: 'task1', name: 'Update assets', expectedHead: state.head });
     await act(state, {
       type: 'upload',
@@ -2870,7 +2304,7 @@ describe('审计详情：按命令的白名单与写入时的快照（ADMIN-US-2
 
   it('合并记下计入的批准人（与合并条件同一份归入）：先批准后退回修改、阻塞意见被撤销的不算，授权代次变化而作废的不算，退回后又批准的只记一次；合并追溯点名的人另记脱敏邮箱', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const [ding, bing, geng, boss] = ['ding', 'bing', 'geng', 'boss'].map((id): Identity => ({
       id,
       email: `${id}@example.test`,
@@ -2903,13 +2337,7 @@ describe('审计详情：按命令的白名单与写入时的快照（ADMIN-US-2
     await act(state, verdict('approve', 2), bing);
     // 庚批准之后角色变了（授权代次加一）：批准作废，他没有重新批准
     await act(state, verdict('approve', 0), geng);
-    await act(state, {
-      type: 'member',
-      userId: geng.id,
-      permissions: rolePresets.merger,
-      active: true,
-      expectedGeneration: 1
-    });
+    setMember(state, geng.id, rolePresets.merger);
     await approve(state, 'pr1', candidate.id);
     await act(state, {
       type: 'merge',
@@ -2940,9 +2368,9 @@ describe('审计详情：按命令的白名单与写入时的快照（ADMIN-US-2
     });
   });
 
-  it('操作者的脱敏邮箱取自服务端存下的成员行，不取会话令牌里的邮箱：令牌里的邮箱与成员行不同、或令牌没有邮箱时照旧记成员行的，命令照常成功；退出之后成员行仍在', async () => {
+  it('操作者的脱敏邮箱取自服务端存下的成员行，不取会话令牌里的邮箱：令牌里的邮箱与成员行不同、或令牌没有邮箱时照旧记成员行的，命令照常成功', async () => {
     const state = create();
-    await invite(state);
+    invite(state);
     const from = state.audit.length;
     await act(
       state,
@@ -2953,11 +2381,15 @@ describe('审计详情：按命令的白名单与写入时的快照（ADMIN-US-2
       }
     );
     await act(state, { type: 'task', id: 'blank', name: 'Blank', expectedHead: state.head }, { ...admin, email: '' });
-    await act(state, { type: 'leave' }, { ...reviewer, email: '' });
+    await act(
+      state,
+      { type: 'task', id: 'theirs', name: 'Theirs', expectedHead: state.head },
+      { ...reviewer, email: '' }
+    );
     expect(snapshots(state, from)).toEqual([
       ['task', { actor: 'a***@example.test', branch: 'Claimed' }],
       ['task', { actor: 'a***@example.test', branch: 'Blank' }],
-      ['leave', { actor: 'r***@example.test' }]
+      ['task', { actor: 'r***@example.test', branch: 'Theirs' }]
     ]);
     expect(JSON.stringify(state.audit)).not.toContain('elsewhere');
   });

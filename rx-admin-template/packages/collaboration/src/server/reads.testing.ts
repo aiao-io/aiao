@@ -77,7 +77,6 @@ export function pgReads(pool: Pool) {
         reviews: details.flatMap(detail => detail.reviews),
         threads: details.flatMap(detail => detail.threads),
         notifications: notices.notices,
-        invitations: team.invitations,
         audit: await reader(user).recentAudit(workspace),
         auditCount: team.auditCount,
         governance: details.map(detail => detail.governance)

@@ -1,17 +1,15 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CollaborationError, type Command, type Identity, type Permission } from '../model.js';
+import type { Identity, Permission } from '../model.js';
 import { rolePresets } from '../roles.js';
-import { assetSchema } from '../schema.testing.js';
-import { MemoryWorkspace } from './memory.testing.js';
 
 /**
  * 邀请预览读取函数 `public.admin_invitation_preview()` 的口径（ADMIN-US-245 AC#17、AC#18）：在 PGlite 上执行迁移里的真实函数，
  * 用最小的 `auth`、平台 `rx_team` 与 `admin_private` 桩表代替 Supabase（ADMIN-US-290 阶段 M 起预览按团队读平台的团队、成员与邀请表；
  * 真实栈上的同类用例见 `team-members.integration.spec.ts`）。
- * 同一份场景描述另在引擎里跑 `accept()`，两边的状态逐项对照：预览说可加入的邀请，加入真的成功；预览给出的失效状态，
- * 加入给出同名的错误码。邀请状态约束与预览函数由 `@aiao/supabase-sql` 的邀请模板生成（US-915），通知的类别与详情
+ * 预览与加入同一口径（预览说可加入的邀请，平台的接受命令真的成功；预览给出的失效状态，接受给出同名的错误码）在真实栈上逐个场景对照，
+ * 见 `team-members.integration.spec.ts`。邀请状态约束与预览函数由 `@aiao/supabase-sql` 的邀请模板生成（US-915），通知的类别与详情
  * 拆在紧随其后的 `202612020245_notification_kinds.sql`，两份按名称顺序一起执行。
  */
 const migration = ['202612020245_invitation_preview_decline.sql', '202612020245_notification_kinds.sql']
@@ -222,72 +220,6 @@ describe('身份满足之后：可加入与已是成员有内容，其余只有�
     for (const [label, scenario, status] of cases) {
       const id = await seed(scenario);
       expect(await preview(invitee.id, id), label).toEqual({ status });
-    }
-  });
-});
-
-describe('与引擎的 accept() 同一口径（AC#17）', () => {
-  /** 在引擎里按同一份场景跑一次加入：成功即可加入，失败给出错误码。 */
-  async function accepted(scenario: Scenario): Promise<string> {
-    const { state, expiresAt, permissions, inviter } = { ...defaults, ...scenario };
-    const workbench = MemoryWorkspace.create(
-      {
-        teamId: 'team',
-        appId: 'assets',
-        name: 'Team',
-        bootstrapKey: 'seed',
-        admin: { id: adminId, email: 'admin@example.test', verified: true },
-        schema: assetSchema
-      },
-      { now, id: () => 'generated' }
-    );
-    const members = workbench.state.members;
-    members[inviterId] = {
-      id: inviterId,
-      email: 'inviter@example.test',
-      permissions: inviter ? [...inviter] : [],
-      generation: 1,
-      active: inviter !== null
-    };
-    workbench.state.invitations['invite'] = {
-      id: 'invite',
-      email: invitee.email,
-      permissions: [...permissions],
-      inviterId,
-      tokenHash: digest,
-      version: 1,
-      expiresAt,
-      state,
-      acceptedBy: state === 'accepted' ? invitee.id : null
-    };
-    const command = { type: 'accept_invite', id: 'invite', tokenHash: digest, operationId: 'op' } as Command;
-    try {
-      await workbench.run(invitee, command, { now, id: () => 'generated' });
-      return 'joinable';
-    } catch (error) {
-      return error instanceof CollaborationError ? error.code : 'unexpected';
-    }
-  }
-
-  it('预览的状态与加入的结果逐个场景一致：可加入的加入成功，其余的错误码就是预览的状态', async () => {
-    await caller();
-    const scenarios: Scenario[] = [
-      { state: 'pending' },
-      { state: 'pending', expiresAt: now - 1000 },
-      { state: 'declined' },
-      { state: 'declined', expiresAt: now - 1000 },
-      { state: 'revoked' },
-      { state: 'revoked', expiresAt: now - 1000 },
-      { state: 'accepted' },
-      { state: 'pending', inviter: null },
-      { state: 'pending', inviter: rolePresets.editor },
-      { state: 'pending', inviter: ['read', 'edit', 'comment', 'review', 'manage'] },
-      { state: 'pending', inviter: rolePresets.merger, permissions: rolePresets.editor },
-      { state: 'pending', expiresAt: now - 1000, inviter: null }
-    ];
-    for (const scenario of scenarios) {
-      const status = ((await preview(invitee.id, await seed(scenario))) as { status: string }).status;
-      expect(await accepted(scenario), JSON.stringify(scenario)).toBe(status);
     }
   });
 });

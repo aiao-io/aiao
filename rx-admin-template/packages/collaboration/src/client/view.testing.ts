@@ -23,7 +23,8 @@ export function teamSummary(state: Workspace, user: Identity): WorkspaceSummary 
     notifications: view.notifications,
     unread: view.notifications.filter(notice => !notice.read).length,
     earlier: { prs: false, tasks: false, notices: false },
-    invitations: view.invitations,
+    // 邀请在平台的邀请表里（ADMIN-US-290 阶段 M），内存引擎的状态里没有
+    invitations: [],
     presence: [],
     auditCount: view.auditCount,
     usage: state.usage,
