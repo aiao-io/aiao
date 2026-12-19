@@ -340,10 +340,10 @@ await pulls.setPolicy(partition, {
 
 ```ts
 // 一步送审：送审时来源被另一台设备推进了就是 stale，审核者不会看到作者没见过的内容
-const { pull } = await team.pulls.submit(partition, { sourceRef: 'tasks/42', title: '调价', expectedSourceHead: head });
+await team.pulls?.submit(partition, { sourceRef: 'tasks/42', title: '调价', expectedSourceHead: head });
 
 // direct 档的「合并到主干」
-await team.pulls.mergeBranch(partition, { sourceRef: 'tasks/43', title: '改错字', expectedSourceHead: head43 });
+await team.pulls?.mergeBranch(partition, { sourceRef: 'tasks/43', title: '改错字', expectedSourceHead: head43 });
 
 // 会话：还没有 PR 时传 null，submit / mergeBranch 建出 PR 之后会话就跟着它
 const session = team.pull(partition, null);
