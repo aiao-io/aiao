@@ -109,6 +109,13 @@ INVEST 检查清单:
   - `blockers.held` 里拿着这把独占 `gate` 的 clientId 等于本页自己（`self`），没有排队者；而本页记录里的跨连接 `gate` 申请全都放开了，最后一次在 `3627.7`，中止在 `3681.3` 之后。
   - 所以挡住它的不是别的标签页、文档或 worker，而是本页里一次没经 `navigator.locks.request` 实例方法的申请（例如直接调 `LockManager.prototype.request`），或浏览器在「批下」与「中止」之间的竞态。
   - 再补的诊断：记录器同时包住 `LockManager.prototype.request`（这类申请记 `viaPrototype`），跨连接的独占 `gate` 申请记下调用栈（`stack`）；下一例直接看出是哪段代码拿着它。
+- 第三例（PR #12 [run 50424448221](https://github.com/aiao-io/aiao/actions/runs/50424448221) 的 angular-en 第二片，`review-comments.spec.ts:127` 开库等不到 `branch-chip`）：
+  - 本页仍只有一条连接；没有 `viaPrototype` 申请，记录里所有批下的跨连接锁都放开了。
+  - 这次卡住的是升级到 EXCLUSIVE 的第二步：独占 `gate` 等了约 100 毫秒才批下，紧接着申请的独占 `access` 等满上限被中止；
+    中止那一刻的 `blockers.held` 里拿着独占 `access` 的又是本页自己。
+  - 本页记录里此前的共享 `access` 已在升级到 RESERVED 时放开，独占 `access` 只有这一次申请：中止之后抓的快照看到的，很可能就是这次请求自己在中止时迟到批下的锁，
+    真正挡住它的持有者在快照之前已经放开。中止之后的快照因此认不出挡路的客户端。
+  - 再补的诊断：跨连接的锁等了 50 毫秒还没批下，记录器在等待期间每 25 毫秒抓一次同名锁的持有者与排队者，最近一次记在那条请求的 `waiting` 上；下一例看等待期间是谁拿着。
 
 ## 技术笔记
 
