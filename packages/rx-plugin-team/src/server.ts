@@ -148,6 +148,7 @@ export type {
   TeamPullDatabase,
   TeamPullStore,
   TeamPullStoredReceipt,
+  TeamSquashRecord,
   TeamStoredWorkbench,
   TeamTaskChain
 } from './server/pull-store.js';

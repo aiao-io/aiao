@@ -11,6 +11,7 @@ import {
 import { assertTeamSchema } from '../pull-checks.js';
 import type {
   TeamApprovalStage,
+  TeamMergeMethod,
   TeamMergePolicy,
   TeamResolution,
   TeamReviewVerdict,
@@ -142,20 +143,24 @@ function assertStageGraph(stages: readonly TeamApprovalStage[]): void {
   }
 }
 
+/** 合并的形状（US-336）。 */
+const mergeMethods: readonly unknown[] = ['merge', 'squash'] satisfies TeamMergeMethod[];
+const isMergeMethod = (value: unknown): value is TeamMergeMethod => mergeMethods.includes(value);
+
 /**
  * 解析合并规则：至多 20 个阶段，阶段名不重复、所需人数 1～100、指定的审核人不重复；阶段的标识与前置要么都带、要么都不带，
- * 标识不重复、前置只引用排在前面的阶段（US-337）；零个阶段时不能打开「保留已有批准」。指定的审核人是不是持有 review 的有效成员
- * 由改规则的命令在事务里核对。
+ * 标识不重复、前置只引用排在前面的阶段（US-337）；零个阶段时不能打开「保留已有批准」；合并的形状（US-336）可选，只收 `merge` 与
+ * `squash`。指定的审核人是不是持有 review 的有效成员由改规则的命令在事务里核对。
  *
  * @param value - `JSON.parse` 之后的规则
- * @returns 规则（旧形状原样，不补标识与前置）
+ * @returns 规则（旧形状原样，不补标识与前置；没带 `mergeMethod` 时也不补，请求指纹与之前相同）
  * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段；阶段的标识或前置不合法时 `details.stage` 是那个阶段的标识）
  *
  * @public
  */
 export function parseTeamMergePolicy(value: unknown): TeamMergePolicy {
   demandField(
-    isPlainObject(value) && Object.keys(value).every(key => ['stages', 'keepApprovals'].includes(key)),
+    isPlainObject(value) && Object.keys(value).every(key => ['stages', 'keepApprovals', 'mergeMethod'].includes(key)),
     'policy'
   );
   const { stages, keepApprovals } = value;
@@ -167,7 +172,10 @@ export function parseTeamMergePolicy(value: unknown): TeamMergePolicy {
   demandCommit(!keepApprovals || parsed.length > 0, 'invalid', '零个审批阶段时不能保留已有批准', {
     problem: 'keep_approvals_without_stages'
   });
-  return { stages: parsed, keepApprovals };
+  if (!Object.hasOwn(value, 'mergeMethod')) return { stages: parsed, keepApprovals };
+  const { mergeMethod } = value;
+  demandField(isMergeMethod(mergeMethod), 'policy.mergeMethod');
+  return { stages: parsed, keepApprovals, mergeMethod };
 }
 
 /**

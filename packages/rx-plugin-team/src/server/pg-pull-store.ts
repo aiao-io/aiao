@@ -34,6 +34,7 @@ import type {
   TeamPullDatabase,
   TeamPullStore,
   TeamPullStoredReceipt,
+  TeamSquashRecord,
   TeamStoredWorkbench,
   TeamTaskChain
 } from './pull-store.js';
@@ -339,23 +340,35 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
       );
   }
 
+  /**
+   * 合并提交记下一个主干序号（压缩合并的带候选引用）；侧枝记下这个序号（压缩合并时另标 `squashed`），已经登记过的不动；
+   * 压缩合并时来源引用标为由这个 PR 合并（US-336）。双父合并的语句条数与之前相同。
+   */
   async recordMerge(
     partition: TeamCommitPartition,
     mergeCommitId: string,
-    sideCommitIds: readonly string[]
+    sideCommitIds: readonly string[],
+    squash?: TeamSquashRecord
   ): Promise<void> {
+    const { teamId, appId } = partition;
     await this.client.query(
-      `INSERT INTO rx_team.trunk_commits (team_id, app_id, commit_id, mainline_seq)
-       SELECT $1, $2, $3, coalesce(max(t.mainline_seq), 0) + 1 FROM rx_team.trunk_commits t
+      `INSERT INTO rx_team.trunk_commits (team_id, app_id, commit_id, mainline_seq, candidate_id)
+       SELECT $1, $2, $3, coalesce(max(t.mainline_seq), 0) + 1, $4 FROM rx_team.trunk_commits t
        WHERE t.team_id = $1 AND t.app_id = $2`,
-      [partition.teamId, partition.appId, mergeCommitId]
+      [teamId, appId, mergeCommitId, squash === undefined ? null : squash.candidateId]
     );
-    if (sideCommitIds.length === 0) return;
+    if (sideCommitIds.length > 0)
+      await this.client.query(
+        `INSERT INTO rx_team.trunk_commits (team_id, app_id, commit_id, mainline_seq, merge_seq, squashed)
+         SELECT $1, $2, x.id, NULL, m.mainline_seq, $5 FROM unnest($3::text[]) AS x(id)
+         JOIN rx_team.trunk_commits m ON m.team_id = $1 AND m.app_id = $2 AND m.commit_id = $4
+         ON CONFLICT (team_id, app_id, commit_id) DO NOTHING`,
+        [teamId, appId, [...sideCommitIds], mergeCommitId, squash !== undefined]
+      );
+    if (squash === undefined) return;
     await this.client.query(
-      `INSERT INTO rx_team.trunk_commits (team_id, app_id, commit_id, mainline_seq)
-       SELECT $1, $2, x.id, NULL FROM unnest($3::text[]) AS x(id)
-       ON CONFLICT (team_id, app_id, commit_id) DO NOTHING`,
-      [partition.teamId, partition.appId, [...sideCommitIds]]
+      'UPDATE rx_team.refs SET squashed_by = $4 WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+      [teamId, appId, squash.sourceRef, squash.pullId]
     );
   }
 

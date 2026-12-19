@@ -7,7 +7,8 @@
  * - {@link TeamCommitClient} / {@link TeamCommitSync}：提交图的远端交换（US-321）——上传经命令入口按预期头比较交换，
  *   下载经只读函数按页、父先于子，与工作树的 `exportCommits()` / `importCommits()` 直接对接；
  * - {@link TeamPullClient} / {@link TeamPullSession}：仅经 PR 写入（US-322）——工作台（schema 清单与合并规则）、数据 PR、
- *   不可变的合并候选、审核与原子合并，全部经命令入口；{@link teamSchemaOf} 由实体声明生成 schema 清单；
+ *   不可变的合并候选、审核与原子合并，全部经命令入口；{@link teamSchemaOf} 由实体声明生成 schema 清单；合并规则可以设为
+ *   压缩合并（US-336，{@link TeamMergeMethod}），主干只写单父版本，拉主干时 `TeamCommitSync` 带 `landing` 落地；
  * - {@link aiaoRxPluginTeam}：插件，收到撤权事件时重读授权快照，`commitSync()` 把本库的工作树接到服务端的提交图，
  *   `prOnly` 声明仅经 PR 的实体（推送到主干在发出之前就被拒），`pull()` 给出数据 PR 的会话；
  * - 参考 SQL 随包发布在 `sql/`，服务端用的部分（领域引擎与命令入口）在 `@aiao/rx-plugin-team/server`。
@@ -44,6 +45,10 @@ export {
 } from './commit-protocol.js';
 export {
   TeamCommitSync,
+  type TeamCommitCheckout,
+  type TeamCommitLanding,
+  type TeamCommitLandingOptions,
+  type TeamCommitMergedBranch,
   type TeamCommitPullOptions,
   type TeamCommitPullResult,
   type TeamCommitPushOptions,
@@ -51,6 +56,7 @@ export {
   type TeamCommitSyncOptions,
   type TeamCommitSyncState,
   type TeamCommitSyncStatus,
+  type TeamCommitTrackedBranch,
   type TeamCommitTransport,
   type TeamCommitWorkingTree
 } from './commit-sync.js';
@@ -75,6 +81,7 @@ export {
   isTeamPullId,
   teamApprovalStagesOf,
   teamDefaultMergePolicy,
+  teamMergeMethodOf,
   teamProtectionOf,
   teamSystemFields,
   type TeamApprovalStage,
@@ -85,6 +92,7 @@ export {
   type TeamConflictLocation,
   type TeamExtensionBlocker,
   type TeamMergeBlocker,
+  type TeamMergeMethod,
   type TeamMergePolicy,
   type TeamMergeReceipt,
   type TeamProtection,
@@ -100,6 +108,7 @@ export {
   type TeamSchemaEntity,
   type TeamSchemaField,
   type TeamSchemaManifest,
+  type TeamSquashMerge,
   type TeamStageProgress,
   type TeamWorkbench
 } from './pull-protocol.js';

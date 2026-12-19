@@ -11,8 +11,9 @@
  *    四位数之外的年份）在这里拒绝，而不是等写库时报 500。
  * 2. **核对与写入**（{@link uploadTeamCommits}，一个事务）：调用者是不是团队里带 edit 的成员 → 锁住引用 → 同一操作 ID 的回执
  *    （有就原样返回；锁住之后才读，与原请求重叠的重试等原请求提交，拿到的是原回执而不是 `diverged`）→ 引用是不是受保护的主干
- *    （US-322：登记了工作台的分区，主干只经合并推进）→ 预期头是不是当前头（不是即 `diverged`，带回当前头）→ 链首接不接得上（新引用要接在服务端已有的提交上，或者是
- *    分区的第一个根；已有引用要接在当前头上）→ 已有的提交按指纹判同一性、新提交的作者必须是调用者 → 写提交、推进引用、记回执。
+ *    （US-322：登记了工作台的分区，主干只经合并推进）→ 引用是不是被压缩合并过的来源（US-336：终态，不再收上传）→ 预期头是不是
+ *    当前头（不是即 `diverged`，带回当前头）→ 链首接不接得上（新引用要接在服务端已有的提交上，或者是分区的第一个根；已有引用要接在
+ *    当前头上）→ 已有的提交按指纹判同一性、新提交的作者必须是调用者 → 写提交、推进引用、记回执。
  *
  * 读的只有这一批提交与链首的父，成本与历史长度无关。任一步被拒都在写入之前，整个事务回滚、服务端没有任何写入。
  */
@@ -298,6 +299,22 @@ function assertTrunkSeed(command: TeamCommitUploadCommand, current: TeamCommitRe
 }
 
 /**
+ * 被压缩合并过的来源引用是终态（US-336）：不再收上传、不能再作 PR 的来源；继续改就从主干开一条新的任务分支。
+ *
+ * @param state - 引用的状态
+ * @param ref - 引用名
+ * @throws {@link TeamCommitError} `state`（`source_merged`，`details.pullId` 是合并它的 PR）
+ */
+export function demandSourceOpen(state: TeamCommitRefState, ref: string): void {
+  const pullId = state.squashedBy;
+  demandCommit(pullId === undefined, 'state', `来源已由数据 PR ${pullId ?? ''} 合并，请从主干开一条新的任务分支`, {
+    problem: 'source_merged',
+    ref,
+    pullId
+  });
+}
+
+/**
  * 一次上传在事务里的钩子（US-334）：不装扩展时都不做事。
  */
 interface UploadHooks {
@@ -340,6 +357,7 @@ async function uploadIn(
   }
   const trunk = await store.readTrunk(partition);
   if (trunk === ref) assertTrunkSeed(command, current);
+  if (current !== null) demandSourceOpen(current, ref);
   await hooks.before(current, trunk);
   const head = current?.head ?? null;
   demandCommit(head === command.expectedHead, 'diverged', '分支已被推进，请另存为新分支', { head });
@@ -399,7 +417,8 @@ function uploadHooks<X>(
  * @param options - 见 {@link TeamCommitUploadOptions}
  * @returns 回执；同一操作 ID 在保留期内重发时是原回执
  * @throws {@link TeamCommitError} `forbidden`（含推进受保护的主干，`details.problem` 为 `protected_ref`）、`idempotency`、
- *   `diverged`（`details.head` 是当前头）、`ancestry`、`conflict`、`invalid`（不装扩展时带了 `meta`）
+ *   `diverged`（`details.head` 是当前头）、`ancestry`、`conflict`、`invalid`（不装扩展时带了 `meta`）、
+ *   `state`（引用已被压缩合并、是终态，`details.problem` 为 `source_merged`，US-336）
  *
  * @public
  */

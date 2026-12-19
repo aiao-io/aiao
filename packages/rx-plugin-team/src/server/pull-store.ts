@@ -14,7 +14,7 @@ import type {
 } from '../pull-protocol.js';
 import type { TeamChangeUnit, TeamRecord } from '../pull-records.js';
 import type { TeamMemberState } from '../pull-rules.js';
-import type { TeamCommitStore } from './commit-store.js';
+import type { TeamCommitRefState, TeamCommitStore } from './commit-store.js';
 
 /**
  * 存着的工作台。
@@ -67,6 +67,19 @@ export interface TeamMainlineMerge {
   readonly commitId: string;
   readonly seq: number;
   readonly units: readonly TeamChangeUnit[];
+}
+
+/**
+ * 压缩合并要随主干上的单父版本记下的（US-336）：候选引用、PR 与来源引用。
+ *
+ * @public
+ */
+export interface TeamSquashRecord {
+  /** 候选引用：记在主干上的这个版本上，主干下载据它带出 PR、来源引用与合并时的来源头 */
+  readonly candidateId: string;
+  /** 合并的 PR：来源引用标为由它合并（终态） */
+  readonly pullId: string;
+  readonly sourceRef: string;
 }
 
 /**
@@ -125,6 +138,11 @@ export interface TeamPullStore extends TeamCommitStore {
   ): Promise<void>;
   /** 读引用的头（不加锁）；不存在为 `null`。 */
   readHead(partition: TeamCommitPartition, ref: string): Promise<string | null>;
+  /**
+   * 读引用的状态（不加锁），连同把它压缩合并进主干的 PR（US-336）；不存在为 `null`。建 PR 在压缩合并的工作台上据它拒绝终态的来源：
+   * 调用方持着团队行，与合并同一把锁，读到的是已提交的合并。
+   */
+  readRefState(partition: TeamCommitPartition, ref: string): Promise<TeamCommitRefState | null>;
   /** 读一批提交的完整记录（含单元）；没有的不出现。 */
   readCommitRecords(partition: TeamCommitPartition, commitIds: readonly string[]): Promise<CommitExchangeRecord[]>;
   /** 从 `head` 沿第一父往回走，直到碰到主干上的提交（见 {@link TeamTaskChain}），至多 `limit` 步。 */
@@ -148,8 +166,17 @@ export interface TeamPullStore extends TeamCommitStore {
     upserts: readonly TeamRecord[],
     deletes: readonly TeamRecordKey[]
   ): Promise<void>;
-  /** 记下主干上的合并提交（下一个主干序号）与它带进来的侧枝提交。 */
-  recordMerge(partition: TeamCommitPartition, mergeCommitId: string, sideCommitIds: readonly string[]): Promise<void>;
+  /**
+   * 记下主干上的合并提交（下一个主干序号）与它带进来的侧枝提交（侧枝记下把它带进来的主干序号，主干下载按它成组下发）。
+   * 压缩合并（US-336，给了 `squash`）时主干上的单父版本带候选引用，分支上的提交记作被压缩进这个序号、不随主干下发，来源引用标为
+   * 由这个 PR 合并（终态）。
+   */
+  recordMerge(
+    partition: TeamCommitPartition,
+    mergeCommitId: string,
+    sideCommitIds: readonly string[],
+    squash?: TeamSquashRecord
+  ): Promise<void>;
   /** 新建 PR。 */
   insertPull(partition: TeamCommitPartition, pull: TeamPull): Promise<void>;
   /** 读 PR；`lock` 时锁住 PR 行到事务结束。没有为 `null`。 */

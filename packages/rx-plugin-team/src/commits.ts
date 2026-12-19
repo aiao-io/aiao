@@ -17,6 +17,7 @@ import {
   type TeamCommitReceipt,
   type TeamCommitUploadBody
 } from './commit-protocol.js';
+import type { TeamSquashMerge } from './pull-protocol.js';
 
 /**
  * {@link TeamCommitClient} 的选项。
@@ -89,6 +90,11 @@ export interface TeamCommitPage {
   readonly remaining: number;
   /** 这一页的提交；下一页以最后一个为 `afterCommitId` */
   readonly commits: readonly CommitExchangeRecord[];
+  /**
+   * 这一页里主干上的压缩合并与它们的候选引用（US-336），按页里的顺序；只在下载工作台的主干、页里有压缩合并时带。
+   * `TeamCommitSync` 拉取时据它认出本机被合并的分支
+   */
+  readonly squashes?: readonly TeamSquashMerge[];
 }
 
 /**
@@ -133,6 +139,29 @@ function recordOf(json: unknown): CommitExchangeRecord {
       commitId: error.commitId
     });
   }
+}
+
+const squashFields = ['commitId', 'pullId', 'candidateId', 'sourceRef', 'sourceHead'] as const;
+
+const invalidSquash = () =>
+  new TeamCommitError('internal', '服务端交回的压缩合并格式不对', { problem: 'invalid_squash' });
+
+/** 服务端交回的一个压缩合并：五个字段都是非空字符串，不合格说明两端协议不一致。 */
+function squashOf(json: unknown): TeamSquashMerge {
+  if (typeof json !== 'object' || json === null) throw invalidSquash();
+  const [commitId, pullId, candidateId, sourceRef, sourceHead] = squashFields.map(field => {
+    const value: unknown = Reflect.get(json, field);
+    if (typeof value !== 'string' || value.length === 0) throw invalidSquash();
+    return value;
+  });
+  return { commitId, pullId, candidateId, sourceRef, sourceHead };
+}
+
+/** 一页的压缩合并：服务端只在页里有时才带这一项（一个数组）。 */
+function squashesOf(json: unknown): Pick<TeamCommitPage, 'squashes'> {
+  if (json === undefined) return {};
+  if (!Array.isArray(json)) throw invalidSquash();
+  return { squashes: json.map(squashOf) };
 }
 
 /**
@@ -196,7 +225,7 @@ export class TeamCommitClient {
    *
    * @param partition - 分区
    * @param request - 见 {@link TeamCommitDownloadRequest}
-   * @returns 见 {@link TeamCommitPage}
+   * @returns 见 {@link TeamCommitPage}；工作台的主干按主干序号分页，页里的压缩合并带在 `squashes`（US-336）
    * @throws {@link TeamCommitError} 不是该团队的可读成员（`forbidden`）、已知提交不在这条分支的第一父链上（`ancestry`）、
    *   其余失败（`internal`）
    */
@@ -212,8 +241,15 @@ export class TeamCommitClient {
       throw new TeamCommitError('ancestry', '已知提交不在这条分支的第一父链上', { ref: request.ref });
     if (error) throw new TeamCommitError('internal', error.message, { code: error.code });
     if (data === null) throw new TeamCommitError('forbidden', '不是这个团队的可读成员');
-    const page = data as { head: string | null; more: boolean; remaining: number; commits: unknown[] };
-    return { head: page.head, more: page.more, remaining: page.remaining, commits: page.commits.map(recordOf) };
+    const page = data as {
+      head: string | null;
+      more: boolean;
+      remaining: number;
+      commits: unknown[];
+      squashes?: unknown;
+    };
+    const { head, more, remaining } = page;
+    return { head, more, remaining, commits: page.commits.map(recordOf), ...squashesOf(page.squashes) };
   }
 
   /**

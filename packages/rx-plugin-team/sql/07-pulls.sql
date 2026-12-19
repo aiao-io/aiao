@@ -62,8 +62,8 @@ CREATE TABLE IF NOT EXISTS rx_team.records (
 CREATE INDEX IF NOT EXISTS records_fields ON rx_team.records USING gin (fields jsonb_path_ops);
 
 -- 主干上的提交：mainline_seq 不为空的是主干第一父链上的合并提交（分区的根不登记，序号记作 0），为空的是随合并带进主干的
--- 任务提交（侧枝）。候选从来源头往回走，碰到第一父链上的提交即共同起点；先碰到侧枝说明来源分支在合并过的提交上继续提交，
--- 找不到可信的共同起点。
+-- 任务提交（侧枝；压缩合并时是压进主干版本的分支提交，US-336）。候选从来源头往回走，碰到第一父链上的提交即共同起点；先碰到侧枝
+-- 说明来源分支在合并过的提交上继续提交，找不到可信的共同起点。
 CREATE TABLE IF NOT EXISTS rx_team.trunk_commits (
   team_id text NOT NULL,
   app_id text NOT NULL,
@@ -75,6 +75,48 @@ CREATE TABLE IF NOT EXISTS rx_team.trunk_commits (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS trunk_commits_mainline ON rx_team.trunk_commits (team_id, app_id, mainline_seq)
   WHERE mainline_seq IS NOT NULL;
+-- 合并的两种形状（US-336）：
+--   - 双父合并的侧枝记下把它带进主干的合并的主干序号（merge_seq），主干下载按它与那个合并提交成组下发，不展开祖先；
+--   - 压缩合并的单父版本带候选引用（candidate_id），主干下载据它带出 PR、来源引用与合并时的来源头；分支上的提交记作压缩进那个序号
+--     （squashed），不在主干的祖先链上、不随主干下发，候选从它们往回走时照样认出「已经合并过」。
+ALTER TABLE rx_team.trunk_commits ADD COLUMN IF NOT EXISTS merge_seq bigint;
+ALTER TABLE rx_team.trunk_commits ADD COLUMN IF NOT EXISTS squashed boolean NOT NULL DEFAULT false;
+ALTER TABLE rx_team.trunk_commits ADD COLUMN IF NOT EXISTS candidate_id text;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.trunk_commits'::regclass AND conname = 'trunk_commits_shape') THEN
+    ALTER TABLE rx_team.trunk_commits ADD CONSTRAINT trunk_commits_shape CHECK (
+      (mainline_seq IS NOT NULL AND merge_seq IS NULL AND NOT squashed)
+      OR (mainline_seq IS NULL AND candidate_id IS NULL AND (merge_seq IS NOT NULL OR NOT squashed)));
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS trunk_commits_side ON rx_team.trunk_commits (team_id, app_id, merge_seq)
+  WHERE mainline_seq IS NULL AND NOT squashed;
+-- 早先装的库里侧枝还没有 merge_seq：从每个双父合并的第二父沿第一父往回走，穿过的侧枝记下这个合并的序号（侧枝互不相交，
+-- 候选拒绝在合并过的提交上继续提交）。都记过之后什么都不做，重跑不改任何东西。
+WITH RECURSIVE walk AS (
+  SELECT m.team_id, m.app_id, m.mainline_seq AS merge_seq, c.parent_ids[2] AS commit_id
+  FROM rx_team.trunk_commits m
+  JOIN rx_team.commits c ON c.team_id = m.team_id AND c.app_id = m.app_id AND c.commit_id = m.commit_id
+  WHERE m.mainline_seq IS NOT NULL AND cardinality(c.parent_ids) >= 2
+    AND EXISTS (SELECT 1 FROM rx_team.trunk_commits s
+      WHERE s.team_id = m.team_id AND s.app_id = m.app_id AND s.mainline_seq IS NULL AND s.merge_seq IS NULL)
+  UNION
+  SELECT w.team_id, w.app_id, w.merge_seq, c.parent_ids[1]
+  FROM walk w
+  JOIN rx_team.trunk_commits s ON s.team_id = w.team_id AND s.app_id = w.app_id AND s.commit_id = w.commit_id
+    AND s.mainline_seq IS NULL
+  JOIN rx_team.commits c ON c.team_id = w.team_id AND c.app_id = w.app_id AND c.commit_id = w.commit_id
+  WHERE cardinality(c.parent_ids) > 0
+),
+owner AS (
+  SELECT w.team_id, w.app_id, w.commit_id, min(w.merge_seq) AS merge_seq FROM walk w
+  GROUP BY w.team_id, w.app_id, w.commit_id
+)
+UPDATE rx_team.trunk_commits s SET merge_seq = o.merge_seq
+FROM owner o
+WHERE s.team_id = o.team_id AND s.app_id = o.app_id AND s.commit_id = o.commit_id
+  AND s.mainline_seq IS NULL AND s.merge_seq IS NULL;
 
 -- 数据 PR：来源引用（任务分支）合进主干。revision 是 PR 修订号（生成候选、关闭、重开、合并各加一）；
 -- 同一条来源引用同时至多一个打开着的 PR。
@@ -211,6 +253,81 @@ BEGIN
       v_table || '_commands', v_table);
   END LOOP;
 END $$;
+
+-- 主干的下载（US-336）：06 的 rx_team_commit_page() 在 p_ref 是工作台的主干时转到这里，形状与权限判定都在那边。主干只经合并推进，
+-- 它的第一父链就是分区的根加上一个个合并提交，所以按主干序号取：p_after 之后、到头为止序号更大的合并提交，双父合并另带它的侧枝
+-- （merge_seq 是它的序号，按写入顺序排在合并提交前面，父因此先于子）；压缩合并压进去的分支提交不下发。只走两个索引的区间，
+-- 不展开任何祖先，成本只与要下发的主干提交有关、与主干之外的历史无关；双父与单父的合并混存时照样成组下发。
+-- 分页与任务分支相同：只在合并提交处分页，一组不拆开，一组本身超过上限时这一页就是这一组。页里的压缩合并另列在 squashes
+-- （主干上的版本、PR、候选引用、来源引用与合并时的来源头，按页里的顺序），页里没有时不带这一项。
+-- p_after 为空时从根开始；不是根、也不是这个头之前的主干合并提交时报 ancestry；主干头不在主干序号上时报 trunk_inconsistent。
+CREATE OR REPLACE FUNCTION rx_team.trunk_page(
+  p_team_id text, p_app_id text, p_head text, p_after text, p_limit integer)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = '' AS $$
+DECLARE
+  v_root text;
+  v_head_seq bigint;
+  v_after_seq bigint;
+  v_page jsonb;
+  v_squashes jsonb;
+BEGIN
+  SELECT c.commit_id INTO v_root FROM rx_team.commits c
+  WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND cardinality(c.parent_ids) = 0;
+  SELECT CASE WHEN p_head = v_root THEN 0 ELSE t.mainline_seq END INTO v_head_seq
+  FROM (SELECT 1) AS one
+  LEFT JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = p_head;
+  IF v_head_seq IS NULL THEN
+    RAISE EXCEPTION 'trunk_inconsistent' USING ERRCODE = 'P0001', DETAIL = 'the trunk head has no mainline sequence';
+  END IF;
+  SELECT CASE WHEN p_after IS NULL THEN -1 WHEN p_after = v_root THEN 0 ELSE t.mainline_seq END INTO v_after_seq
+  FROM (SELECT 1) AS one
+  LEFT JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = p_after;
+  IF v_after_seq IS NULL OR v_after_seq > v_head_seq THEN
+    RAISE EXCEPTION 'ancestry' USING ERRCODE = 'P0001', DETAIL = 'p_after is not on the first-parent chain of this branch';
+  END IF;
+  WITH
+  listed AS (
+    SELECT v_root AS commit_id, 0::bigint AS grp, 1 AS ord, 0::bigint AS seq WHERE v_after_seq < 0
+    UNION ALL
+    SELECT t.commit_id, t.mainline_seq, 1, 0 FROM rx_team.trunk_commits t
+    WHERE t.team_id = p_team_id AND t.app_id = p_app_id
+      AND t.mainline_seq > v_after_seq AND t.mainline_seq <= v_head_seq
+    UNION ALL
+    SELECT t.commit_id, t.merge_seq, 0, c.seq FROM rx_team.trunk_commits t
+    JOIN rx_team.commits c ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.commit_id = t.commit_id
+    WHERE t.team_id = p_team_id AND t.app_id = p_app_id AND t.mainline_seq IS NULL AND NOT t.squashed
+      AND t.merge_seq > v_after_seq AND t.merge_seq <= v_head_seq
+  ),
+  numbered AS (
+    SELECT l.commit_id, row_number() OVER (ORDER BY l.grp, l.ord, l.seq) AS position,
+      count(*) OVER (ORDER BY l.grp) AS through_group
+    FROM listed l
+  ),
+  page AS (
+    SELECT n.commit_id, n.position FROM numbered n
+    WHERE n.through_group <= greatest(greatest(1, least(p_limit, 100)), (SELECT min(x.through_group) FROM numbered x))
+  )
+  SELECT jsonb_build_object(
+      'head', p_head,
+      'more', (SELECT count(*) FROM numbered) > (SELECT count(*) FROM page),
+      'remaining', (SELECT count(*) FROM numbered),
+      'commits', rx_team.commit_records(p_team_id, p_app_id,
+        ARRAY(SELECT page.commit_id FROM page ORDER BY page.position))),
+    (SELECT jsonb_agg(jsonb_build_object('commitId', t.commit_id, 'pullId', d.pull_id, 'candidateId', d.candidate_id,
+        'sourceRef', p.source_ref, 'sourceHead', d.source) ORDER BY page.position)
+      FROM page
+      JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = page.commit_id
+      JOIN rx_team.candidates d ON d.team_id = t.team_id AND d.app_id = t.app_id AND d.candidate_id = t.candidate_id
+      JOIN rx_team.pulls p ON p.team_id = d.team_id AND p.app_id = d.app_id AND p.pull_id = d.pull_id)
+  INTO v_page, v_squashes;
+  IF v_squashes IS NULL THEN
+    RETURN v_page;
+  END IF;
+  RETURN v_page || jsonb_build_object('squashes', v_squashes);
+END
+$$;
+REVOKE ALL ON FUNCTION rx_team.trunk_page(text, text, text, text, integer) FROM PUBLIC, anon, authenticated;
 
 -- 锁住团队行到事务结束（锁顺序的第一把，FOR NO KEY UPDATE）：成员命令也先锁它，撤权与批准、合并因此按同一把锁串行；
 -- 不挡上传写提交时外键取的 KEY SHARE。团队不存在时为 false。

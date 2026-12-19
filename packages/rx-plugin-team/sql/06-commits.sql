@@ -91,6 +91,10 @@ CREATE TABLE IF NOT EXISTS rx_team.refs (
   CONSTRAINT refs_revision_positive CHECK (revision >= 1)
 );
 
+-- 压缩合并过的来源引用（US-336）：squashed_by 是把它作为来源压缩合并进主干的数据 PR（由 07 的合并命令写），带着它的引用是终态，
+-- 不再收上传、不能再作 PR 的来源；继续改就从主干开新分支。没被压缩合并过的引用为 NULL。
+ALTER TABLE rx_team.refs ADD COLUMN IF NOT EXISTS squashed_by text;
+
 -- 幂等回执：同一分区里同一操作 ID 在保留期内重发时原样返回 receipt；request_fingerprint 拒绝换参数复用同一 ID。
 -- 过期的回执由写事务分批清理（created_at 上的索引），过期之后同一 ID 按新请求处理，提交仍按提交 ID 去重。
 CREATE TABLE IF NOT EXISTS rx_team.commit_operations (
@@ -154,8 +158,32 @@ CREATE OR REPLACE VIEW public.rx_team_refs WITH (security_barrier = true) AS
 REVOKE ALL ON public.rx_team_refs FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.rx_team_refs TO authenticated;
 
+-- 一批提交的交换记录（createdAt 按 toISOString() 的写法，单元按 sequence），按 p_ids 的顺序；下载的两条路（下面的任务分支与 07 的主干）
+-- 共用。只给下载函数用，客户端没有执行权。
+CREATE OR REPLACE FUNCTION rx_team.commit_records(p_team_id text, p_app_id text, p_ids text[])
+RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'commitId', c.commit_id, 'parentIds', to_jsonb(c.parent_ids), 'kind', c.kind, 'message', c.message,
+      'authorId', c.author_id,
+      'createdAt', to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'contentFingerprint', c.content_fingerprint,
+      'units', coalesce((
+        SELECT jsonb_agg(jsonb_build_object('unitId', x.unit_id, 'transactionId', x.transaction_id,
+            'namespace', x.namespace, 'entity', x.entity, 'entityId', x.entity_id, 'operation', x.operation,
+            'patch', x.patch, 'inversePatch', x.inverse_patch, 'origin', x.origin) ORDER BY x.sequence)
+        FROM rx_team.commit_changes x
+        WHERE x.team_id = p_team_id AND x.app_id = p_app_id AND x.commit_id = c.commit_id), '[]'::jsonb))
+    ORDER BY i.position), '[]'::jsonb)
+  FROM unnest(p_ids) WITH ORDINALITY AS i(commit_id, position)
+  JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = i.commit_id
+$$;
+REVOKE ALL ON FUNCTION rx_team.commit_records(text, text, text[]) FROM PUBLIC, anon, authenticated;
+
 -- 下载：分支 p_ref 上、已知提交 p_after 之后到头为止的提交，一页至多 p_limit 个（1～100），父先于子，交换记录的形状
 -- （createdAt 按 toISOString() 的写法，单元按 sequence），可以原样交给 importCommits()。p_after 为空时从根开始。
+--   - p_ref 是这个分区登记的工作台的主干（07，US-336）时转给 rx_team.trunk_page()：按主干序号取，成本与主干之外的历史无关，
+--     页里的压缩合并另列在 squashes；以下几条说的是任务分支（以及没登记工作台的分区）；
 --   - 分支的第一父链从头往回走到 p_after 为止；p_after 不在这条链上（也不是头）时报 ancestry：客户端拿着别的分支或别处的提交来问；
 --   - 合并提交（US-322 由服务端写）的非第一父那一侧：p_after 及其祖先之外、第一父链之外的提交随把它带进来的那个合并提交下发，
 --     排在它前面；侧枝归到最早把它带进来的合并提交，组内按到合并提交的最长距离由远到近，父因此先于子。
@@ -179,6 +207,10 @@ BEGIN
   WHERE r.team_id = p_team_id AND r.app_id = p_app_id AND r.ref = p_ref;
   IF v_head IS NULL THEN
     RETURN jsonb_build_object('head', NULL, 'more', false, 'remaining', 0, 'commits', '[]'::jsonb);
+  END IF;
+  IF EXISTS (SELECT 1 FROM rx_team.workbenches w
+      WHERE w.team_id = p_team_id AND w.app_id = p_app_id AND w.trunk = p_ref) THEN
+    RETURN rx_team.trunk_page(p_team_id, p_app_id, v_head, p_after, p_limit);
   END IF;
   WITH RECURSIVE
   mainline AS (
@@ -236,22 +268,8 @@ BEGIN
     'found', p_after IS NULL OR v_head = p_after OR EXISTS (SELECT 1 FROM mainline m WHERE m.parent_ids[1] = p_after),
     'more', (SELECT count(*) FROM numbered) > (SELECT count(*) FROM page),
     'remaining', (SELECT count(*) FROM numbered),
-    'commits', coalesce((
-      SELECT jsonb_agg(jsonb_build_object(
-          'commitId', c.commit_id, 'parentIds', to_jsonb(c.parent_ids), 'kind', c.kind, 'message', c.message,
-          'authorId', c.author_id,
-          'createdAt', to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-          'contentFingerprint', c.content_fingerprint,
-          'units', coalesce((
-            SELECT jsonb_agg(jsonb_build_object('unitId', x.unit_id, 'transactionId', x.transaction_id,
-                'namespace', x.namespace, 'entity', x.entity, 'entityId', x.entity_id, 'operation', x.operation,
-                'patch', x.patch, 'inversePatch', x.inverse_patch, 'origin', x.origin) ORDER BY x.sequence)
-            FROM rx_team.commit_changes x
-            WHERE x.team_id = p_team_id AND x.app_id = p_app_id AND x.commit_id = c.commit_id), '[]'::jsonb))
-        ORDER BY page.position)
-      FROM page
-      JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = page.commit_id),
-      '[]'::jsonb))
+    'commits', rx_team.commit_records(p_team_id, p_app_id,
+      ARRAY(SELECT page.commit_id FROM page ORDER BY page.position)))
   INTO v_page;
   IF NOT (v_page ->> 'found')::boolean THEN
     RAISE EXCEPTION 'ancestry' USING ERRCODE = 'P0001', DETAIL = 'p_after is not on the first-parent chain of this branch';

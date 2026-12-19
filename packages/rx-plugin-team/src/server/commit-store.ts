@@ -33,6 +33,11 @@ export interface TeamCommitStoredReceipt {
 export interface TeamCommitRefState {
   readonly head: string;
   readonly revision: number;
+  /**
+   * 把这条引用作为来源压缩合并进主干的 PR（US-336）：带着它的引用是终态，不再收上传、不能再作 PR 的来源。没被压缩合并过的引用
+   * 不带这一项
+   */
+  readonly squashedBy?: string;
 }
 
 /**

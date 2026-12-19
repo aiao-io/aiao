@@ -2,7 +2,13 @@
  * @fileoverview 工作树与服务端之间的提交交换（US-321）：把 `exportCommits()` 的提交分批上传、把下载的页逐页交给
  * `importCommits()`，状态流给三端绑定订阅。
  */
-import type { CommitImportResult, WorkingTreeManager, WorkingTreeStatus } from '@aiao/rx-plugin-working-tree';
+import type {
+  CommitImportResult,
+  WorkingTreeBranchSummary,
+  WorkingTreeBranchSummaryEntry,
+  WorkingTreeManager,
+  WorkingTreeStatus
+} from '@aiao/rx-plugin-working-tree';
 import { serializeCommitExchangeRecord, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { BehaviorSubject, type Observable } from 'rxjs';
 import {
@@ -13,6 +19,7 @@ import {
   type TeamCommitPartition
 } from './commit-protocol.js';
 import type { TeamCommitClient } from './commits.js';
+import type { TeamSquashMerge } from './pull-protocol.js';
 
 /**
  * 交换用到的工作树入口（`rx.workingTree`）。
@@ -27,6 +34,21 @@ export type TeamCommitWorkingTree = Pick<WorkingTreeManager, 'status' | 'exportC
  * @public
  */
 export type TeamCommitTransport = Pick<TeamCommitClient, 'upload' | 'download'>;
+
+/**
+ * 落地压缩合并要的本机分支操作（US-336）：导入非激活分支与分支汇总取自 `rx.workingTree`，切换分支取自
+ * `rx.versionManager.switchBranch`。`team.commitSync()` 在本库装了历史插件时给出。
+ *
+ * @public
+ */
+export interface TeamCommitCheckout extends Pick<WorkingTreeManager, 'importCommitsToBranch' | 'branchSummary'> {
+  /**
+   * 切换激活分支：被合并的分支是当前分支、没有未推送修改时切回主干分支
+   *
+   * @param branchId - 目标分支
+   */
+  switchBranch(branchId: string): Promise<void>;
+}
 
 /**
  * {@link TeamCommitSync} 的选项。
@@ -47,6 +69,8 @@ export interface TeamCommitSyncOptions {
    * `forbidden`（`protected_ref`）拒绝——主干只经数据 PR 的合并推进，服务端同样拒绝
    */
   readonly protectedRef?: string;
+  /** 本机的分支操作（US-336）：拉取带 `landing` 时必须有 */
+  readonly checkout?: TeamCommitCheckout;
 }
 
 /**
@@ -102,6 +126,72 @@ export interface TeamCommitPullOptions {
   readonly afterCommitId: string | null;
   /** 一页几个提交（1～100），默认 100 */
   readonly pageSize?: number;
+  /**
+   * 落地压缩合并（US-336，拉工作台的主干时给）：主干的提交导入本机的主干分支（当前分支不是它时导入非激活分支、拉取全程不切换），
+   * 页里的压缩合并对上本机分支时据它落地，结果带 `landing`；不给时导入当前分支，与之前相同
+   */
+  readonly landing?: TeamCommitLandingOptions;
+}
+
+/**
+ * 一条推到服务端的本机分支。
+ *
+ * @public
+ */
+export interface TeamCommitTrackedBranch {
+  /** 本机分支 */
+  readonly branchId: string;
+  /** 它推到的远端引用 */
+  readonly ref: string;
+  /** 这条引用在服务端的头（上次推送或拉取之后记下的）；本机分支头不是它即还有没推送的提交 */
+  readonly remoteHead: string | null;
+}
+
+/**
+ * 拉主干时怎样落地压缩合并（US-336）。
+ *
+ * @public
+ */
+export interface TeamCommitLandingOptions {
+  /** 本机的主干分支：拉到的主干提交导入它 */
+  readonly trunkBranch: string;
+  /** 本机推到服务端的分支：压缩合并的来源引用对上其中一条，这条本机分支就是被合并的那条 */
+  readonly branches: readonly TeamCommitTrackedBranch[];
+}
+
+/**
+ * 一条被压缩合并的本机分支（US-336）。
+ *
+ * @public
+ */
+export interface TeamCommitMergedBranch {
+  /** 本机分支 */
+  readonly branchId: string;
+  /** 它推到的远端引用（压缩合并的来源引用） */
+  readonly ref: string;
+  readonly pullId: string;
+  /** 候选引用 */
+  readonly candidateId: string;
+  /** 主干上的压缩合并版本 */
+  readonly commitId: string;
+  /** 合并时的来源头 */
+  readonly sourceHead: string;
+  /** 本机这条分支还有未推送的修改（未提交的条目，或分支头不是服务端的头）：修改留在分支上，不丢 */
+  readonly unpushed: boolean;
+  /** 这次拉取从它切回了主干分支（它是当前分支、没有未推送修改时） */
+  readonly returned: boolean;
+}
+
+/**
+ * 一次拉取的落地结果（US-336）：拉取之后的当前分支与被合并的本机分支。
+ *
+ * @public
+ */
+export interface TeamCommitLanding {
+  /** 拉取之后的激活分支：切回了主干时是主干分支 */
+  readonly branchId: string;
+  /** 这次拉到的压缩合并里来源引用对上本机分支的，按主干上的顺序 */
+  readonly merged: readonly TeamCommitMergedBranch[];
 }
 
 /**
@@ -116,6 +206,8 @@ export type TeamCommitPullResult =
       readonly head: string | null;
       /** 新写入本机的提交数 */
       readonly imported: number;
+      /** 落地结果（US-336）：拉取带 `landing` 时才有 */
+      readonly landing?: TeamCommitLanding;
     }
   | {
       readonly ok: false;
@@ -176,6 +268,13 @@ async function operationIdOf(
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** 汇总里的一条分支：分支汇总列出全部本地分支，没有即这条分支不存在。 */
+function branchIn(summary: WorkingTreeBranchSummary, branchId: string): WorkingTreeBranchSummaryEntry {
+  const entry = summary.branches.find(item => item.branchId === branchId);
+  if (entry === undefined) throw new Error(`本机没有分支 ${branchId}`);
+  return entry;
+}
+
 /** 推送到受保护的主干：只有「主干还不存在、这次只有一个空的根」放行（与服务端同一条规则）。 */
 function assertTrunkSeed(options: TeamCommitPushOptions, commits: readonly CommitExchangeRecord[]): void {
   const [first] = commits;
@@ -196,6 +295,8 @@ function assertTrunkSeed(options: TeamCommitPushOptions, commits: readonly Commi
  *   （分区、引用、预期头、这批提交）决定，超时重推就是同一个 ID。服务端的头恰好是自己这一批里的某个提交（上一次传上去了
  *   但回执丢了）时，从它之后接着传；是别的提交时交回 `diverged`。
  * - **拉取**按页下载、逐页 `importCommits()`，每页导入之前读一次 `status()` 取三个捕获位；下一页从上一页的最后一个提交之后。
+ *   带 `landing`（US-336）时导入本机的主干分支（不是当前分支即 `importCommitsToBranch()`），页里的压缩合并对上本机分支的，
+ *   这条分支标为已合并；它是当前分支、没有未推送修改时切回主干分支，有未推送修改时留在分支上、修改不丢。
  * - 推送与拉取排队执行，{@link TeamCommitSync.state$} 交出进行中的操作与上一次的结果，Angular / React / Vue 的
  *   `useTeamCommitSync` 只订阅它。
  *
@@ -345,6 +446,7 @@ export class TeamCommitSync {
   }
 
   async #pull(options: TeamCommitPullOptions): Promise<TeamCommitPullResult> {
+    if (options.landing !== undefined) return this.#land(options, options.landing);
     const { client, partition, workingTree } = this.#options;
     let after = options.afterCommitId;
     let imported = 0;
@@ -361,5 +463,88 @@ export class TeamCommitSync {
       after = page.commits[page.commits.length - 1].commitId;
       if (!page.more) return { ok: true, head: after, imported };
     }
+  }
+
+  /** 本机的分支操作：落地要用，没给即编程错误。 */
+  #checkout(): TeamCommitCheckout {
+    const { checkout } = this.#options;
+    if (checkout === undefined) throw new Error('landing a squash merge needs the checkout option of TeamCommitSync');
+    return checkout;
+  }
+
+  /** 拉主干、导入本机的主干分支，收集页里的压缩合并，最后落地（US-336）。 */
+  async #land(options: TeamCommitPullOptions, landing: TeamCommitLandingOptions): Promise<TeamCommitPullResult> {
+    const checkout = this.#checkout();
+    const { client, partition } = this.#options;
+    const squashes: TeamSquashMerge[] = [];
+    let after = options.afterCommitId;
+    let head: string | null = after;
+    let imported = 0;
+    for (let more = true; more;) {
+      const page = await client.download(partition, {
+        ref: options.ref,
+        afterCommitId: after,
+        limit: options.pageSize ?? teamCommitPageLimit
+      });
+      head = page.commits.length === 0 ? page.head : page.commits[page.commits.length - 1].commitId;
+      if (page.commits.length === 0) break;
+      const result = await this.#importInto(checkout, landing.trunkBranch, page.commits);
+      if (!result.ok) return { ok: false, reason: 'import_rejected', rejection: result, head: after, imported };
+      imported += result.importedCount;
+      squashes.push(...(page.squashes ?? []));
+      after = head;
+      more = page.more;
+    }
+    return { ok: true, head, imported, landing: await this.#settle(checkout, landing, squashes) };
+  }
+
+  /** 一页导入一条分支：它是当前分支时经 `importCommits()`，否则经 `importCommitsToBranch()`（激活分支不动）。 */
+  async #importInto(
+    checkout: TeamCommitCheckout,
+    branchId: string,
+    commits: readonly CommitExchangeRecord[]
+  ): Promise<CommitImportResult> {
+    const { workingTree } = this.#options;
+    const status = await workingTree.status();
+    if (status.branchId === branchId) return workingTree.importCommits(commits, credentialsOf(status));
+    const target = branchIn(await checkout.branchSummary(branchId), branchId);
+    return checkout.importCommitsToBranch(branchId, commits, { expectedHeadRevision: target.headRevision });
+  }
+
+  /**
+   * 压缩合并对上的本机分支标为已合并：未提交的条目或分支头不是服务端的头即还有未推送修改；被合并的是当前分支且没有未推送修改时
+   * 切回主干分支（主干分支已经快进到这次合并）。
+   */
+  async #settle(
+    checkout: TeamCommitCheckout,
+    landing: TeamCommitLandingOptions,
+    squashes: readonly TeamSquashMerge[]
+  ): Promise<TeamCommitLanding> {
+    const status = await this.#options.workingTree.status();
+    const tracked = new Map(landing.branches.map(branch => [branch.ref, branch] as const));
+    const hits = squashes.flatMap(squash => {
+      const branch = tracked.get(squash.sourceRef);
+      return branch === undefined ? [] : [{ squash, branch }];
+    });
+    if (hits.length === 0) return { branchId: status.branchId, merged: [] };
+    const summary = await checkout.branchSummary(landing.trunkBranch);
+    const states = hits.map(({ squash, branch }) => {
+      const local = branchIn(summary, branch.branchId);
+      const unpushed = local.entryCount > 0 || local.headCommitId !== branch.remoteHead;
+      return { squash, branch, unpushed, back: local.activated && !unpushed };
+    });
+    const returning = states.some(state => state.back);
+    if (returning) await checkout.switchBranch(landing.trunkBranch);
+    const merged = states.map(({ squash, branch, unpushed, back }) => ({
+      branchId: branch.branchId,
+      ref: branch.ref,
+      pullId: squash.pullId,
+      candidateId: squash.candidateId,
+      commitId: squash.commitId,
+      sourceHead: squash.sourceHead,
+      unpushed,
+      returned: back
+    }));
+    return { branchId: returning ? landing.trunkBranch : status.branchId, merged };
   }
 }

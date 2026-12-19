@@ -26,6 +26,7 @@ import {
 import { checkTeamRecords, demandNoFindings, teamRecordLookupOf } from '../pull-checks.js';
 import {
   teamDefaultMergePolicy,
+  teamMergeMethodOf,
   teamProtectionOf,
   type TeamCandidate,
   type TeamExtensionBlocker,
@@ -35,6 +36,7 @@ import {
   type TeamPull,
   type TeamPullView,
   type TeamReview,
+  type TeamSquashMerge,
   type TeamWorkbench
 } from '../pull-protocol.js';
 import { applyTeamUnits, canonicalJson, teamRecordKeyText, teamUnitsOf } from '../pull-records.js';
@@ -46,6 +48,7 @@ import {
   type TeamMemberState,
   type TeamReviewAggregate
 } from '../pull-rules.js';
+import { demandSourceOpen } from './commit-engine.js';
 import {
   blockersFrom,
   callHook,
@@ -473,6 +476,27 @@ export function readTeamWorkbench<X = void>(context: TeamPullContext<X>): Promis
 }
 
 /**
+ * 来源引用的头：必须存在。压缩合并的工作台上（US-336）连同引用的状态一起读：被压缩合并过的来源是终态，以 `state`
+ * （`source_merged`，带合并它的 PR）拒绝；双父合并的工作台照旧只读头，语句与之前相同。
+ */
+async function sourceHeadOf(
+  store: TeamPullStore,
+  partition: TeamCommitPartition,
+  workbench: TeamStoredWorkbench,
+  sourceRef: string
+): Promise<string> {
+  if (teamMergeMethodOf(workbench.policy) === 'merge') {
+    const head = await store.readHead(partition, sourceRef);
+    demandCommit(head, 'state', '来源引用不存在', { problem: 'no_source' });
+    return head;
+  }
+  const state = await store.readRefState(partition, sourceRef);
+  demandCommit(state, 'state', '来源引用不存在', { problem: 'no_source' });
+  demandSourceOpen(state, sourceRef);
+  return state.head;
+}
+
+/**
  * 建数据 PR：带 edit 的成员把一条任务分支（已上传的引用）提交合并；同一条来源引用同时至多一个打开着的 PR。
  * 装了扩展时，`beforeOpenPull` 在来源检查之后、`pull_exists` 之前运行，拿到请求里的 `meta`。
  *
@@ -480,7 +504,7 @@ export function readTeamWorkbench<X = void>(context: TeamPullContext<X>): Promis
  * @param command - 解析过的请求；不装扩展时不能带 `meta`
  * @returns 新 PR（装了扩展时带 `extension`）
  * @throws {@link TeamCommitError} `forbidden`、`invalid`（`source_is_trunk`；不装扩展时带了 `meta`）、
- *   `state`（`no_workbench`、`no_source`、`pull_exists`）
+ *   `state`（`no_workbench`、`no_source`、`pull_exists`；压缩合并的工作台上来源已被合并时 `source_merged`，US-336）
  *
  * @public
  */
@@ -497,8 +521,7 @@ export async function createTeamPull<X = void>(
     demandPermission(caller, 'edit', '只有带 edit 的成员能建数据 PR');
     const workbench = await hooks.workbench();
     demandCommit(command.sourceRef !== workbench.trunk, 'invalid', '来源不能是主干', { problem: 'source_is_trunk' });
-    const sourceHead = await store.readHead(partition, command.sourceRef);
-    demandCommit(sourceHead, 'state', '来源引用不存在', { problem: 'no_source' });
+    const sourceHead = await sourceHeadOf(store, partition, workbench, command.sourceRef);
     const { sourceRef, title } = command;
     await hooks.opening({ kind: 'create', sourceRef, sourceHead, title, meta: command.meta ?? null });
     const open = await store.openPullOf(partition, command.sourceRef);
@@ -851,24 +874,30 @@ function assertRecomputed(candidate: TeamCandidate, computed: TeamCandidateCompu
 }
 
 /**
- * 写合并提交：第一父是原主干头、第二父是来源头，单元是合并结果相对原主干头的增量，作者是合并人。交回合并提交与主干内容的改动。
+ * 写合并提交：单元是合并结果相对原主干头的增量，作者是合并人。双父合并的第一父是原主干头、第二父是来源头；压缩合并（US-336）
+ * 只有一个父（原主干头）、种类是 `normal`（交换格式要求它至少有一个单元，没有改动即拒绝），连同候选引用记进主干，来源引用标为终态。
+ * 交回合并提交与主干内容的改动。
  */
 async function writeMergeCommit<X>(
   store: TeamPullStore,
   context: TeamPullContext<X>,
-  pull: TeamPull,
-  candidate: TeamCandidate,
+  merging: { readonly pull: TeamPull; readonly candidate: TeamCandidate; readonly squash: boolean },
   computed: TeamCandidateComputation,
   now: number
 ) {
+  const { pull, candidate, squash } = merging;
+  const units = teamUnitsOf(computed.delta, () => crypto.randomUUID());
+  demandCommit(!squash || units.length > 0, 'state', '候选相对主干没有改动，压缩合并没有可写的内容', {
+    problem: 'nothing_to_squash'
+  });
   const draft = {
     commitId: crypto.randomUUID(),
-    parentIds: [candidate.target, candidate.source],
-    kind: 'merge' as const,
+    parentIds: squash ? [candidate.target] : [candidate.target, candidate.source],
+    kind: squash ? ('normal' as const) : ('merge' as const),
     message: `合并数据 PR：${pull.title}`,
     authorId: context.userId,
     createdAt: new Date(now),
-    units: teamUnitsOf(computed.delta, () => crypto.randomUUID())
+    units
   };
   const record = { ...draft, contentFingerprint: computeCommitExchangeRecordFingerprint(draft) };
   await store.insertCommits(context.partition, [record], context.userId);
@@ -878,20 +907,33 @@ async function writeMergeCommit<X>(
   const changed = [...computed.delta.inserts, ...computed.delta.updates.map(update => update.after)];
   const upserts = changed.flatMap(item => content.get(teamRecordKeyText(item)) ?? []);
   await store.writeRecords(context.partition, upserts, computed.delta.deletes);
-  await store.recordMerge(context.partition, record.commitId, computed.sideCommitIds);
+  const { candidateId } = candidate;
+  const squashed = squash ? { candidateId, pullId: pull.pullId, sourceRef: pull.sourceRef } : undefined;
+  await store.recordMerge(context.partition, record.commitId, computed.sideCommitIds, squashed);
   return { commitId: record.commitId, upserts, deletes: computed.delta.deletes };
 }
+
+/** 压缩合并的回执里带的候选引用（US-336）。 */
+const squashOf = (pull: TeamPull, candidate: TeamCandidate, commitId: string): TeamSquashMerge => ({
+  commitId,
+  pullId: pull.pullId,
+  candidateId: candidate.candidateId,
+  sourceRef: pull.sourceRef,
+  sourceHead: candidate.source
+});
 
 /**
  * 合并（Admin 协作契约 C06）：唯一写共享数据、主干头与合并审计的入口。带 PR 的候选、预期的来源头与主干头与幂等键；
  * 同一键重发已成功的合并返回原回执（不因主干已经前进而重新合并），同一键配别的候选或参数被拒。
  * 装了扩展时，合并阻塞在团队行之下、锁引用之前求值，`afterCommand` 拿到写进主干内容的改动。
+ * 工作台是压缩合并（US-336）时主干上写一个单父版本、回执带 `squash`，审计的细节多一项 `mergeMethod: 'squash'`。
  *
  * @param context - 见 {@link TeamPullContext}
  * @param pullId - PR
  * @param command - 解析过的请求
  * @returns 回执（装了扩展时带 `extension`）
- * @throws {@link TeamCommitError} `forbidden`、`not_found`、`state`、`stale`（候选不是当前的、头变了、重算不一致）、
+ * @throws {@link TeamCommitError} `forbidden`、`not_found`、`state`（压缩合并的候选相对主干没有改动时 `nothing_to_squash`）、
+ *   `stale`（候选不是当前的、头变了、重算不一致）、
  *   `blocked`（`details.reasons` 列出阻塞原因：`conflicts`、`checks_failed`、`changes_requested`、`approvals_missing`、
  *   `extension`）、`idempotency`
  *
@@ -924,7 +966,9 @@ export function mergeTeamPull<X = void>(
     const heads = { source: candidate.source, target: candidate.target };
     const computed = await computeTeamCandidate(store, partition, workbench, heads, candidate.resolutions);
     assertRecomputed(candidate, computed, status);
-    const written = await writeMergeCommit(store, context, pull, candidate, computed, now);
+    // 候选绑定规则版本（上面已核对），合并的形状就是生成候选时的那一种
+    const squash = teamMergeMethodOf(workbench.policy) === 'squash';
+    const written = await writeMergeCommit(store, context, { pull, candidate, squash }, computed, now);
     const mergeCommitId = written.commitId;
     const revision = await store.writeRef(partition, workbench.trunk, mergeCommitId, trunk, context.userId);
     const at = new Date(now).toISOString();
@@ -952,10 +996,13 @@ export function mergeTeamPull<X = void>(
         policy: workbench.policy,
         stages: status.aggregate.stages,
         sourceAuthors: candidate.sourceAuthors,
-        authorId: pull.authorId
+        authorId: pull.authorId,
+        ...(squash ? { mergeMethod: 'squash' } : {})
       }
     });
-    const result = { pullId, candidateId: candidate.candidateId, mergeCommitId, trunk: workbench.trunk, revision };
+    const receipt = { pullId, candidateId: candidate.candidateId, mergeCommitId, trunk: workbench.trunk, revision };
+    const result: TeamMergeReceipt =
+      squash ? { ...receipt, squash: squashOf(pull, candidate, mergeCommitId) } : receipt;
     const { delta, sideCommitIds } = computed;
     const records = { upserts: written.upserts, deletes: written.deletes };
     return {

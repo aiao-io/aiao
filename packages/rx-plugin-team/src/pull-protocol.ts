@@ -107,10 +107,20 @@ export interface TeamResolvedApprovalStage extends TeamApprovalStage {
 }
 
 /**
+ * 合并的形状（US-336）：
+ * - `merge`（默认）：双父合并提交，第一父是原主干头、第二父是来源头，来源分支上的提交随合并进主干、随主干下发；
+ * - `squash`：压缩合并，主干上只写一个单父版本（父是事务内读到的主干头、作者是合并人、单元是候选结果相对主干头的增量、
+ *   带候选引用），来源分支上的提交不进主干的祖先链、不随主干下发；来源引用合并之后是终态（不收上传、不能再作 PR 的来源）。
+ *
+ * @public
+ */
+export type TeamMergeMethod = 'merge' | 'squash';
+
+/**
  * 合并规则：平台给默认（{@link teamDefaultMergePolicy}），应用按工作台配置。
  *
  * @remarks
- * 配置的只有审批阶段与「保留已有批准」开关；主干保护档位由阶段推出（{@link teamProtectionOf}）。以下几条不可配置：
+ * 配置的有审批阶段、「保留已有批准」开关与合并的形状（US-336）；主干保护档位由阶段推出（{@link teamProtectionOf}）。以下几条不可配置：
  * 候选绑定 B / S / T、冲突选择、结果与规则版本，任一变化候选、检查与批准一起过期；未解除的要求修改阻塞合并；
  * 不能批准自己的 PR（作者、来源提交的作者与当前候选上手动填写取值的人）；批准随审核者的权限代次失效；
  * 共享数据、主干头与合并审计只在合并事务里写（Admin 协作契约 C04～C06）。
@@ -128,6 +138,29 @@ export interface TeamMergePolicy {
    * 零个阶段时不能打开；规则版本、schema 版本、共同起点、来源头或冲突选择任一不同都不沿用。
    */
   readonly keepApprovals: boolean;
+  /**
+   * 合并的形状（US-336）：不带即 `merge`（双父合并提交，与之前相同）。经改规则的命令修改，要 manage、规则版本加一并写审计；
+   * 已经写下的合并提交不改写，双父与单父的版本可以混存在同一条主干上
+   */
+  readonly mergeMethod?: TeamMergeMethod;
+}
+
+/**
+ * 合并规则的合并形状（US-336）：没带 `mergeMethod` 的是 `merge`。
+ *
+ * @param policy - 合并规则
+ * @returns 合并的形状
+ *
+ * @example
+ * ```ts
+ * teamMergeMethodOf(teamDefaultMergePolicy); // 'merge'
+ * teamMergeMethodOf({ ...teamDefaultMergePolicy, mergeMethod: 'squash' }); // 'squash'
+ * ```
+ *
+ * @public
+ */
+export function teamMergeMethodOf(policy: TeamMergePolicy): TeamMergeMethod {
+  return policy.mergeMethod ?? 'merge';
 }
 
 /**
@@ -481,6 +514,24 @@ export interface TeamPullView {
 }
 
 /**
+ * 主干上的一个压缩合并版本与它的候选引用（US-336）：合并回执与主干下载的页都带着它，客户端据来源引用与合并时的来源头认出
+ * 本机被合并的分支。
+ *
+ * @public
+ */
+export interface TeamSquashMerge {
+  /** 主干上的单父版本（`kind: 'normal'`，父是合并前的主干头） */
+  readonly commitId: string;
+  readonly pullId: string;
+  /** 候选引用：合并的是哪个候选 */
+  readonly candidateId: string;
+  /** 来源引用（合并之后是终态） */
+  readonly sourceRef: string;
+  /** 合并时的来源头：分支上的提交与作者经它追溯 */
+  readonly sourceHead: string;
+}
+
+/**
  * 合并成功的回执；同一幂等键重发时原样返回。
  *
  * @public
@@ -488,12 +539,16 @@ export interface TeamPullView {
 export interface TeamMergeReceipt {
   readonly pullId: string;
   readonly candidateId: string;
-  /** 服务端写下的合并提交（第一父是原主干头，第二父是来源头） */
+  /**
+   * 服务端写下的合并提交：双父合并时第一父是原主干头、第二父是来源头；压缩合并（US-336）时只有一个父（原主干头）
+   */
   readonly mergeCommitId: string;
   /** 主干引用 */
   readonly trunk: string;
   /** 主干的新修订号 */
   readonly revision: number;
+  /** 压缩合并（US-336）时带：候选引用、来源引用与合并时的来源头；双父合并不带 */
+  readonly squash?: TeamSquashMerge;
 }
 
 /** PR 标识：字母、数字、下划线与连字符，至多 64 位（服务端生成 UUID）。 */

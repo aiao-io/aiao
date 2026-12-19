@@ -194,12 +194,20 @@ export class PgCommitStore implements TeamCommitStore {
 
   async lockRef(partition: TeamCommitPartition, ref: string): Promise<TeamCommitRefState | null> {
     await this.client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey('ref', partition, ref)]);
+    return this.readRefState(partition, ref);
+  }
+
+  /** 读引用的状态（不加锁），连同把它压缩合并进主干的 PR（US-336，没有时不带这一项）；不存在为 `null`。 */
+  async readRefState(partition: TeamCommitPartition, ref: string): Promise<TeamCommitRefState | null> {
     const { rows } = await this.client.query(
-      'SELECT head, revision FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+      'SELECT head, revision, squashed_by FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
       [partition.teamId, partition.appId, ref]
     );
     const [row] = rows;
-    return row ? { head: String(row['head']), revision: Number(row['revision']) } : null;
+    if (!row) return null;
+    const state = { head: String(row['head']), revision: Number(row['revision']) };
+    const squashedBy = row['squashed_by'];
+    return typeof squashedBy === 'string' ? { ...state, squashedBy } : state;
   }
 
   async readCommits(partition: TeamCommitPartition, commitIds: readonly string[]): Promise<TeamCommitStoredCommit[]> {

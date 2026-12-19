@@ -1,9 +1,10 @@
 import { AiaoRx, AiaoRxPluginBase, getEntityMetadata, IAiaoRxPlugin, Plugin, type EntityType } from '@aiao/rx';
+import type { WorkingTreeManager } from '@aiao/rx-plugin-working-tree';
 import type { LifecycleScope } from '@aiao/utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TeamChannel } from './channel.js';
 import type { TeamCommitPartition } from './commit-protocol.js';
-import { TeamCommitSync } from './commit-sync.js';
+import { TeamCommitSync, type TeamCommitCheckout } from './commit-sync.js';
 import { TeamCommitClient } from './commits.js';
 import { TeamMembersClient } from './members.js';
 import { TeamPullClient, TeamPullSession } from './pulls.js';
@@ -154,6 +155,7 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
 
   /**
    * 本库的工作树与一个分区的服务端提交图之间的交换（推送当前分支的新提交、拉取一条引用的新提交）。
+   * 本库装了历史插件时一并给出本机的分支操作（US-336），拉主干时可以带 `landing` 落地压缩合并。
    *
    * @param partition - 分区：团队 × 应用
    * @returns 提交交换（状态流给三端的 `useTeamCommitSync` 订阅）
@@ -163,7 +165,23 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
     if (!this.commits) throw new Error('aiaoRxPluginTeam needs { commands: { url } } for commit exchange');
     if (!('workingTree' in this.rx)) throw new Error('commit exchange needs aiaoRxPluginWorkingTree on this database');
     const protectedRef = this.#prOnly.size > 0 ? this.trunk : undefined;
-    return new TeamCommitSync({ client: this.commits, partition, workingTree: this.rx.workingTree, protectedRef });
+    const { workingTree } = this.rx;
+    const checkout = this.#checkout(workingTree);
+    return new TeamCommitSync({ client: this.commits, partition, workingTree, protectedRef, ...checkout });
+  }
+
+  /** 本机的分支操作：工作树的导入与汇总，加上历史插件的切换分支；没装历史插件时不给。 */
+  #checkout(workingTree: WorkingTreeManager): { readonly checkout?: TeamCommitCheckout } {
+    if (!('versionManager' in this.rx)) return {};
+    const { versionManager } = this.rx;
+    return {
+      checkout: {
+        importCommitsToBranch: (branchId, commits, options) =>
+          workingTree.importCommitsToBranch(branchId, commits, options),
+        branchSummary: baseBranchId => workingTree.branchSummary(baseBranchId),
+        switchBranch: branchId => versionManager.switchBranch(branchId)
+      }
+    };
   }
 
   /**

@@ -21,6 +21,7 @@ import type {
   TeamPullDatabase,
   TeamPullStore,
   TeamPullStoredReceipt,
+  TeamSquashRecord,
   TeamStoredWorkbench,
   TeamTaskChain
 } from '../server/pull-store.js';
@@ -72,12 +73,17 @@ export type MemoryTeamDatabaseOptions<X, S> = ([X] extends [void] ? { readonly e
  */
 export interface MemoryTeamState<S = undefined> {
   commits: Record<string, { record: CommitExchangeRecord; uploadedBy: string }>;
-  refs: Record<string, TeamCommitRefState & { updatedBy: string }>;
+  /** 引用：被压缩合并过的来源带合并它的 PR（`squashedBy`，US-336） */
+  refs: Record<string, { head: string; revision: number; updatedBy: string; squashedBy?: string }>;
   receipts: Record<string, TeamCommitStoredReceipt & { at: number }>;
   workbenches: Record<string, TeamStoredWorkbench>;
   schemaVersions: Record<string, { version: number; by: string }[]>;
   records: Record<string, TeamRecord>;
-  trunk: Record<string, { mainlineSeq: number | null }>;
+  /**
+   * 主干上的提交：合并提交带主干序号（压缩合并的带候选引用，US-336）；侧枝的主干序号为 `null`，带把它带进来（或压缩进去）的
+   * 合并的序号，被压缩进去的另标 `squashed`
+   */
+  trunk: Record<string, { mainlineSeq: number | null; mergeSeq?: number; squashed?: true; candidateId?: string }>;
   pulls: Record<string, TeamPull>;
   candidates: Record<string, TeamCandidate>;
   reviews: Record<string, TeamReview[]>;
@@ -316,8 +322,14 @@ class MemoryStore<S> implements TeamPullStore {
 
   async lockRef(partition: TeamCommitPartition, ref: string) {
     this.#locks.push({ lock: 'ref', key: ref });
+    return this.readRefState(partition, ref);
+  }
+
+  async readRefState(partition: TeamCommitPartition, ref: string): Promise<TeamCommitRefState | null> {
     const stored = this.#state.refs[key(partition, ref)];
-    return stored ? { head: stored.head, revision: stored.revision } : null;
+    if (!stored) return null;
+    const { head, revision, squashedBy } = stored;
+    return squashedBy === undefined ? { head, revision } : { head, revision, squashedBy };
   }
 
   async readCommits(partition: TeamCommitPartition, commitIds: readonly string[]) {
@@ -347,7 +359,7 @@ class MemoryStore<S> implements TeamPullStore {
     const current = this.#state.refs[key(partition, ref)] ?? null;
     if (current?.revision !== previous?.revision) throw new Error('ref moved under the lock');
     const revision = (previous?.revision ?? 0) + 1;
-    this.#state.refs[key(partition, ref)] = { head, revision, updatedBy: userId };
+    this.#state.refs[key(partition, ref)] = { ...current, head, revision, updatedBy: userId };
     return revision;
   }
 
@@ -468,10 +480,22 @@ class MemoryStore<S> implements TeamPullStore {
     for (const item of deletes) delete this.#state.records[key(partition, teamRecordKeyText(item))];
   }
 
-  async recordMerge(partition: TeamCommitPartition, mergeCommitId: string, sideCommitIds: readonly string[]) {
+  async recordMerge(
+    partition: TeamCommitPartition,
+    mergeCommitId: string,
+    sideCommitIds: readonly string[],
+    squash?: TeamSquashRecord
+  ) {
     const seqs = valuesIn(this.#state.trunk, partition).map(value => value.mainlineSeq ?? 0);
-    this.#state.trunk[key(partition, mergeCommitId)] = { mainlineSeq: Math.max(0, ...seqs) + 1 };
-    for (const commitId of sideCommitIds) this.#state.trunk[key(partition, commitId)] ??= { mainlineSeq: null };
+    const mainlineSeq = Math.max(0, ...seqs) + 1;
+    const candidate = squash === undefined ? {} : { candidateId: squash.candidateId };
+    this.#state.trunk[key(partition, mergeCommitId)] = { mainlineSeq, ...candidate };
+    const side = squash === undefined ? {} : { squashed: true as const };
+    for (const commitId of sideCommitIds)
+      this.#state.trunk[key(partition, commitId)] ??= { mainlineSeq: null, mergeSeq: mainlineSeq, ...side };
+    if (squash === undefined) return;
+    const source = this.#state.refs[key(partition, squash.sourceRef)];
+    source.squashedBy = squash.pullId;
   }
 
   async insertPull(partition: TeamCommitPartition, pull: TeamPull): Promise<void> {
