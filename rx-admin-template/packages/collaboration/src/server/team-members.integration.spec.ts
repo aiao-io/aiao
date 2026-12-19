@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Identity, Permission } from '../model.js';
+import { taskCommit } from '../commit.testing.js';
+import type { Command, Identity, Permission } from '../model.js';
 import { roleIds, rolePresets } from '../roles.js';
-import { assetSchema } from '../schema.testing.js';
+import { assetSchema, diffAssets } from '../schema.testing.js';
 import { CollaborationRepository } from './repository.js';
 import {
   asMember,
@@ -402,6 +403,168 @@ describe('工作区删除时清理团队（ADMIN-US-290 阶段 M，M15）', () =
     expect(rows[0]).toEqual({ teams: 0, members: 0, invitations: 0 });
   });
 });
+
+describe('引擎命令与平台成员命令的锁（ADMIN-US-290 阶段 M，M7）', () => {
+  it('降级与审核同时到达：审核等在审核人的成员行上，降级提交之后读到新的权限，批准以 forbidden 拒绝', async () => {
+    const bench = await workbench('demote');
+    const editor = person('demote-editor');
+    const reviewer = person('demote-reviewer');
+    await join(bench, [
+      [editor, rolePresets.editor],
+      [reviewer, rolePresets.reviewer]
+    ]);
+    const request = await openRequest(bench, editor);
+    const held = await holdOpen(async client => {
+      await rpcIn(client, bench.admin, 'rx_team_set_permissions', {
+        p_team_id: bench.teamId,
+        p_user_id: reviewer.id,
+        p_permissions: [...rolePresets.viewer],
+        p_expected_generation: await memberGeneration(pool, bench.teamId, reviewer.id)
+      });
+    });
+    const review = engineOp(bench, reviewer, {
+      type: 'review',
+      prId: request.prId,
+      candidateId: request.candidateId,
+      expectedSource: request.source,
+      decision: 'approve',
+      reason: '',
+      expectedRevision: request.revision
+    });
+    expect(await outcomeWithin(review, 600)).toBe('pending');
+    await held.commit();
+    await expect(review).rejects.toMatchObject({ code: 'forbidden' });
+    const { rows } = await pool.query(
+      'SELECT 1 FROM admin_private.reviews WHERE team_id = $1 AND app_id = $2 AND pr_id = $3',
+      [bench.teamId, bench.appId, request.prId]
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('改主干保护与改成员权限交错（先拿成员行、再写审计）：不成死锁，两条都完成；保护命令等成员命令提交', async () => {
+    const bench = await workbench('policy');
+    const editor = person('policy-editor');
+    await join(bench, [[editor, rolePresets.editor]]);
+    const generation = await memberGeneration(pool, bench.teamId, editor.id);
+    // 成员命令先持有成员行（RPC 里同样会锁它），保护命令随后取工作区行、等成员行；成员命令再写审计（对工作区行取 KEY SHARE）
+    const held = await holdOpen(async client => {
+      await client.query('SET LOCAL lock_timeout = 5000');
+      await client.query('SELECT 1 FROM rx_team.members WHERE team_id = $1 AND user_id = $2 FOR UPDATE', [
+        bench.teamId,
+        editor.id
+      ]);
+    });
+    const { rows } = await pool.query<{ policy_version: number }>(
+      'SELECT policy_version FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2',
+      [bench.teamId, bench.appId]
+    );
+    const policy = engineOp(bench, bench.admin, {
+      type: 'policy',
+      stages: [],
+      expectedVersion: rows[0].policy_version
+    });
+    expect(await outcomeWithin(policy, 600)).toBe('pending');
+    await held.run(client =>
+      rpcIn(client, bench.admin, 'rx_team_set_permissions', {
+        p_team_id: bench.teamId,
+        p_user_id: editor.id,
+        p_permissions: [...rolePresets.reviewer],
+        p_expected_generation: generation
+      })
+    );
+    await held.commit();
+    await expect(policy).resolves.toMatchObject({ policyVersion: rows[0].policy_version + 1 });
+    expect((await teamMember(bench, editor.id)).permissions).toEqual([...rolePresets.reviewer]);
+  });
+});
+
+/** 经 Admin 的命令入口执行一条引擎命令（分支、变更请求、审核、主干保护：阶段 M 之后仍由 Admin 引擎执行）。 */
+function engineOp(bench: Bench, who: Identity, data: Record<string, unknown>) {
+  return repository.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as Command);
+}
+
+/** 建一条已推送一个版本的分支并送审，返回变更请求、预览、修订号与来源头。 */
+async function openRequest(bench: Bench, who: Identity) {
+  const taskId = randomUUID();
+  const { rows } = await pool.query<{ head: string }>(
+    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+    [bench.teamId, bench.appId]
+  );
+  const parent = rows[0].head;
+  await engineOp(bench, who, { type: 'task', id: taskId, name: 'locks', expectedHead: parent });
+  const commit = taskCommit({
+    id: randomUUID(),
+    parent,
+    authorId: who.id,
+    message: 'locks',
+    changes: diffAssets({}, { [randomUUID()]: { entity: 'AssetCategory', fields: { name: `locks-${randomUUID()}` } } })
+  });
+  await engineOp(bench, who, { type: 'upload', register: null, taskId, expectedHead: parent, commits: [commit] });
+  const prId = randomUUID();
+  await engineOp(bench, who, {
+    type: 'submit',
+    id: prId,
+    taskId,
+    title: 'locks',
+    description: '',
+    expectedSource: commit.commitId
+  });
+  const pr = await pool.query<{ candidate_id: string; revision: number; source: string }>(
+    `SELECT p.candidate_id, p.revision, c.source FROM admin_private.prs p
+     JOIN admin_private.candidates c ON c.team_id = p.team_id AND c.app_id = p.app_id AND c.id = p.candidate_id
+     WHERE p.team_id = $1 AND p.app_id = $2 AND p.id = $3`,
+    [bench.teamId, bench.appId, prId]
+  );
+  return { prId, candidateId: pr.rows[0].candidate_id, revision: pr.rows[0].revision, source: pr.rows[0].source };
+}
+
+/** 开一个事务执行 `work` 之后不提交：返回的 `run` 在同一个事务里接着执行，`commit` 提交并归还连接。 */
+async function holdOpen(work: (client: pg.PoolClient) => Promise<void>) {
+  const client = await pool.connect();
+  await client.query('BEGIN');
+  try {
+    await work(client);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    client.release();
+    throw error;
+  }
+  return {
+    run: (more: (client: pg.PoolClient) => Promise<unknown>) => more(client),
+    commit: async () => {
+      try {
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+    }
+  };
+}
+
+/** 在已经开着的事务里以登录用户身份调用一个 RPC（PostgREST 的写法），调用之后切回迁移所有者。 */
+async function rpcIn(client: pg.PoolClient, who: Identity, fn: string, args: Record<string, unknown>) {
+  const names = Object.keys(args);
+  await client.query('SET LOCAL ROLE authenticated');
+  await client.query(
+    "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+    [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
+  );
+  await client.query(
+    `SELECT public.${fn}(${names.map((name, index) => `${name} => $${index + 1}`).join(', ')})`,
+    names.map(name => args[name])
+  );
+  await client.query('RESET ROLE');
+}
+
+/** 时限内的结果：成功、失败或仍在等待；用于断言某个调用是否被行锁挡住。 */
+const outcomeWithin = (pending: Promise<unknown>, ms: number) =>
+  Promise.race([
+    pending.then(
+      () => 'resolved' as const,
+      () => 'rejected' as const
+    ),
+    new Promise<'pending'>(resolve => setTimeout(() => resolve('pending'), ms))
+  ]);
 
 /** 以登录用户身份读 `public.admin_invitations` 的一页（按序号，`after` 之后的一千条）。 */
 async function rowsAsMemberView(who: Identity, teamId: string, after: number) {

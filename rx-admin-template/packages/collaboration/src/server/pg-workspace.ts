@@ -51,6 +51,16 @@ export type Queryable = Pick<PoolClient, 'query'>;
 export const receiptSweepLimit = 20;
 
 const lockClause: Record<RefLock, string> = { update: ' FOR UPDATE', share: ' FOR SHARE', none: '' };
+/**
+ * 治理行（工作区行）的锁（ADMIN-US-290 阶段 M，M7）：策略与数据模式命令排他用 FOR NO KEY UPDATE，不用 FOR UPDATE。平台成员命令的触发器
+ * 写 Admin 审计时对工作区行取 KEY SHARE（外键），FOR UPDATE 与它冲突：保护命令持着工作区行等成员行、调权限持着成员行等工作区行，就成
+ * 死锁。FOR NO KEY UPDATE 与 KEY SHARE 相容，与其余引擎命令的 FOR SHARE 照样互斥。引用行的锁仍按 {@link lockClause}。
+ */
+const governanceClause: Record<GovernanceLock, string> = {
+  update: ' FOR NO KEY UPDATE',
+  share: ' FOR SHARE',
+  none: ''
+};
 const sharedRef = 'shared';
 /** 任务引用的名字：`tasks/<任务 ID>`（任务 ID 不含斜杠）。 */
 export const taskRef = (taskId: string) => `tasks/${taskId}`;
@@ -102,6 +112,15 @@ interface GovernanceRow {
 }
 /** 命令路径读的线程：线程行加上按写入顺序聚合好的评论。 */
 type ThreadRowData = ThreadRecord & { comments: Comment[] };
+/** 成员行（`admin_private.lock_members()` 与成员的兼容视图读出的列）。 */
+interface MemberRow {
+  user_id: string;
+  email: string;
+  permissions: Member['permissions'];
+  generation: number;
+  active: boolean;
+  seq: string;
+}
 /** 命令路径读的邀请：比公开投影多出令牌摘要，接受邀请时要核对它。 */
 type PrivateInvitationRow = InvitationRow & { token_hash: string };
 interface ReceiptRow {
@@ -217,17 +236,17 @@ class PgWorkspaceRows {
     // 治理行单独加锁：锁等待之后的读取都是新语句，必然看到在此之前提交的成员与策略变更
     const found = await this.query<GovernanceRow>(
       `SELECT name, initial_admin_id, schema_version, policy_version, quota_versions, quota_storage
-       FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2${lockClause[lock]}`
+       FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2${governanceClause[lock]}`
     );
     const row = found.rows[0];
     if (!row) return false;
+    const members = await this.members(lock);
     const rest = await this.query<{
       stages: Workspace['policy']['stages'] | null;
       keep_approvals: boolean;
       schema: unknown;
       head: string | null;
       root: string | null;
-      members: Member[];
       usage: { versions: string | number; storage: string | number } | null;
       member_usage: { id: string; versions: string | number; bytes: string | number }[];
     }>(
@@ -237,13 +256,10 @@ class PgWorkspaceRows {
          (SELECT manifest FROM admin_private.schemas WHERE team_id = $1 AND app_id = $2 AND version = $4) AS schema,
          (SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared') AS head,
          (SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline') AS root,
-         (SELECT coalesce(json_agg(json_build_object('id', user_id, 'email', email, 'permissions', permissions,
-             'generation', generation, 'active', active) ORDER BY seq), '[]'::json)
-          FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2) AS members,
          (SELECT json_build_object('versions', mainline_versions, 'storage', storage_bytes)
           FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2) AS usage,
          (SELECT coalesce(json_agg(json_build_object('id', user_id, 'versions', branch_versions, 'bytes', branch_bytes)), '[]'::json)
-          FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2
+          FROM admin_private.member_usage WHERE team_id = $1 AND app_id = $2
             AND (branch_versions > 0 OR branch_bytes > 0)) AS member_usage`,
       [row.policy_version, row.schema_version]
     );
@@ -253,7 +269,6 @@ class PgWorkspaceRows {
       schema,
       head,
       root,
-      members,
       usage,
       member_usage: memberUsage
     } = rest.rows[0];
@@ -346,6 +361,30 @@ class PgWorkspaceRows {
       params
     );
     for (const row of found.rows) this.state.threads[row.id] = threadOf(row, row.comments);
+  }
+  /**
+   * 工作区的全部成员，按加入顺序（ADMIN-US-290 阶段 M，M7）：命令事务经 `admin_private.lock_members()` 读平台的成员表，团队的全部成员按
+   * 用户标识的顺序加 FOR SHARE（与平台的 `pull_members()` 同序）。引擎的裁决要读别人的权限（阶段的审核人、合并时计入的批准、通知的管理者），
+   * 共享锁让在途的降级与移出先提交、之后的命令按新的成员行裁决；不加锁的读取（`none`）读成员的兼容视图。
+   */
+  private async members(lock: GovernanceLock): Promise<Member[]> {
+    const found =
+      lock === 'none' ?
+        await this.query<MemberRow>(
+          `SELECT user_id, email, permissions, generation, active, seq FROM admin_private.memberships
+           WHERE team_id = $1 AND app_id = $2 ORDER BY seq`
+        )
+      : await this.client.query<MemberRow>(
+          'SELECT user_id, email, permissions, generation, active, seq FROM admin_private.lock_members($1) ORDER BY seq',
+          [this.teamId]
+        );
+    return found.rows.map(row => ({
+      id: row.user_id,
+      email: row.email,
+      permissions: row.permissions,
+      generation: row.generation,
+      active: row.active
+    }));
   }
 }
 
@@ -709,16 +748,23 @@ export class PgWorkspaceWriter {
     });
   }
   /**
-   * 成员的分支用量（ADMIN-US-248）：同一事务里条件累加，累加之后超过本人份额即不命中、以 `limit` 整笔回滚（并发写入同一成员时只有先提交的
-   * 成功）。不写入新版本的命令没有上限（`effects.quota` 为 null）。成员行在版本行之前更新，都排在任务引用之后。
+   * 成员的分支用量（ADMIN-US-248；ADMIN-US-290 阶段 M 起在 `admin_private.member_usage`）：同一事务里条件累加，累加之后超过本人份额即
+   * 不命中、以 `limit` 整笔回滚（并发写入同一成员时只有先提交的成功）。还没有份额行的成员按 0 计：增量不超过份额才插入，已有行时按累加
+   * 之后的值判定（`INSERT … ON CONFLICT DO UPDATE … WHERE`，并发的第一次写入等在同一个键上，按先提交的值重新判定）。不写入新版本的命令
+   * 没有上限（`effects.quota` 为 null）。份额行在版本行之前写，都排在任务引用之后。
    */
   private async memberUsage(changes: WorkspaceChanges, effects: Effects): Promise<void> {
     const limits = effects.quota;
     for (const [userId, delta] of Object.entries(changes.memberUsage)) {
       const updated = await this.client.query(
-        `UPDATE admin_private.memberships SET branch_versions = branch_versions + $4, branch_bytes = branch_bytes + $5
-         WHERE team_id = $1 AND app_id = $2 AND user_id = $3
-           AND ($6::bigint IS NULL OR branch_versions + $4 <= $6) AND ($7::bigint IS NULL OR branch_bytes + $5 <= $7)`,
+        `INSERT INTO admin_private.member_usage AS u (team_id, app_id, user_id, branch_versions, branch_bytes)
+         SELECT $1, $2, $3, $4, $5
+         WHERE ($6::bigint IS NULL OR $4 <= $6) AND ($7::bigint IS NULL OR $5 <= $7)
+         ON CONFLICT (team_id, app_id, user_id) DO UPDATE
+           SET branch_versions = u.branch_versions + EXCLUDED.branch_versions,
+             branch_bytes = u.branch_bytes + EXCLUDED.branch_bytes
+           WHERE ($6::bigint IS NULL OR u.branch_versions + EXCLUDED.branch_versions <= $6)
+             AND ($7::bigint IS NULL OR u.branch_bytes + EXCLUDED.branch_bytes <= $7)`,
         [
           ...this.scope,
           userId,
@@ -732,20 +778,21 @@ export class PgWorkspaceWriter {
     }
   }
   /**
-   * 成员行的条件累加没有命中（ADMIN-US-248 AC#7）：并发写入同一成员先提交、这次累加之后超过本人份额，以 `limit` 整笔回滚，详情写明超过的是
-   * 版本数还是字节数、提交后的用量与份额（客户端据此写结果提示）。成员行不在说明数据已损坏，按内部错误处理。
+   * 份额的条件累加没有命中（ADMIN-US-248 AC#7）：这次累加之后超过本人份额（或并发写入同一成员先提交），以 `limit` 整笔回滚，详情写明超过的是
+   * 版本数还是字节数、提交后的用量与份额（客户端据此写结果提示）。还没有份额行的成员用量是 0（ADMIN-US-290 阶段 M）。没有生效的份额时
+   * 条件累加不会落空，走到这里说明状态已损坏，按内部错误处理。
    */
   private async refuseShare(
     userId: string,
     delta: { versions: number; bytes: number },
     limits: Effects['quota']
   ): Promise<never> {
+    if (!limits) throw new Error(`The member usage of ${userId} in ${this.scope.join('/')} missed without a limit`);
     const found = await this.client.query<{ branch_versions: string; branch_bytes: string }>(
-      'SELECT branch_versions, branch_bytes FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+      'SELECT branch_versions, branch_bytes FROM admin_private.member_usage WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
       [...this.scope, userId]
     );
-    const row = found.rows[0];
-    if (!row || !limits) throw new Error(`The membership of ${userId} in ${this.scope.join('/')} is missing`);
+    const row = found.rows.at(0) ?? { branch_versions: '0', branch_bytes: '0' };
     const versions = Number(row.branch_versions);
     const overVersions = versions + delta.versions > limits.memberVersions;
     throw new CollaborationError('limit', '超过工作台的配额', {

@@ -42,7 +42,10 @@ export interface CommitStore extends ContentSource {
 
 /** 引用行的锁：推进前排他（FOR UPDATE）、读取期间不许别人推进（FOR SHARE），或不加锁。 */
 export type RefLock = 'update' | 'share' | 'none';
-/** 治理行的锁：成员、邀请与策略命令排他（FOR UPDATE），其余命令共享（FOR SHARE），只读查询不加锁。 */
+/**
+ * 治理行的锁：策略与数据模式命令排他（`update`，PostgreSQL 实现取 FOR NO KEY UPDATE：与平台成员命令写审计时的外键 KEY SHARE 相容，
+ * ADMIN-US-290 阶段 M），其余命令共享（FOR SHARE），只读查询不加锁。取治理行锁之后再共享锁团队的全部成员行（`lock_members()`）。
+ */
 export type GovernanceLock = 'update' | 'share' | 'none';
 
 /**
@@ -54,7 +57,10 @@ export type GovernanceLock = 'update' | 'share' | 'none';
 export interface WorkspaceLoader {
   /** 局部状态：只含已读取的行；治理字段（名称、策略、数据模式版本）、全部成员与共享头总在其中。 */
   readonly state: Workspace;
-  /** 治理行（按 `lock` 加锁）、当前策略、全部成员、共享头与共享分支的根（不加锁）；工作区不存在时返回 false。必须最先调用。 */
+  /**
+   * 治理行（按 `lock` 加锁）、全部成员（命令事务里共享锁成员行，ADMIN-US-290 阶段 M）、当前策略、共享头与共享分支的根（不加锁）；工作区
+   * 不存在时返回 false。必须最先调用。
+   */
   governance(lock: GovernanceLock): Promise<boolean>;
   /** 读取保留期内（`now` 之前 {@link receiptRetentionMs} 以内）的回执；有则返回 true。 */
   receipt(operationId: string, now: number): Promise<boolean>;
