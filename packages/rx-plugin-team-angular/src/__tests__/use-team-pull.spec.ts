@@ -1,5 +1,5 @@
 /**
- * `useTeamPull` 的 Angular 绑定契约（US-322 AC#8、US-337 AC#9）：同一权限矩阵、同一组用户流程，服务端结果来自内存里的命令入口
+ * `useTeamPull` 的 Angular 绑定契约（US-322 AC#8、US-337 AC#9、US-338 AC#10）：同一权限矩阵、同一组用户流程，服务端结果来自内存里的命令入口
  * （`@aiao/rx-plugin-team/testing`：真的领域引擎与处理函数，只有存储在内存里）。三端同名同断言、逐条对齐：
  * - `packages/rx-plugin-team-vue/src/__tests__/use-team-pull.spec.ts`
  * - `packages/rx-plugin-team-react/src/__tests__/use-team-pull.spec.ts`
@@ -68,7 +68,10 @@ const entries = {
     dismiss: false,
     merge: false,
     close: true,
-    reopen: false
+    reopen: false,
+    approveAndMerge: false,
+    enableAutoMerge: false,
+    disableAutoMerge: false
   },
   [reviewer]: {
     generateCandidate: false,
@@ -77,7 +80,10 @@ const entries = {
     dismiss: false,
     merge: false,
     close: false,
-    reopen: false
+    reopen: false,
+    approveAndMerge: false,
+    enableAutoMerge: false,
+    disableAutoMerge: false
   },
   [merger]: {
     generateCandidate: true,
@@ -86,7 +92,10 @@ const entries = {
     dismiss: false,
     merge: false,
     close: true,
-    reopen: false
+    reopen: false,
+    approveAndMerge: true,
+    enableAutoMerge: true,
+    disableAutoMerge: false
   },
   [reader]: {
     generateCandidate: false,
@@ -95,7 +104,10 @@ const entries = {
     dismiss: false,
     merge: false,
     close: false,
-    reopen: false
+    reopen: false,
+    approveAndMerge: false,
+    enableAutoMerge: false,
+    disableAutoMerge: false
   }
 };
 
@@ -136,6 +148,46 @@ async function scenario(policy?: TeamMergePolicy) {
   });
   const sessionOf = (userId: string) =>
     new TeamPullSession({ client: clientOf(userId), partition, pullId: pull.pullId });
+  return { server, sessionOf };
+}
+
+/** US-338 AC#10：direct 档（零个审批阶段）。三端用例里一字不差。 */
+const directPolicy: TeamMergePolicy = { stages: [], keepApprovals: false };
+
+/** US-338 AC#10：一步送审与一键合并的请求（作者推的任务分支）。三端用例里一字不差。 */
+const raise = { sourceRef: 'tasks/t', title: '新价目', expectedSourceHead: 't-1' };
+
+/**
+ * US-338 AC#10：工作台已登记（给了规则时管理员随即改规则）、主干已建，作者上传了一条任务分支，还没建 PR。三端用例里一字不差。
+ */
+async function raisedScenario(policy?: TeamMergePolicy) {
+  const server = memoryTeamServer();
+  for (const [userId, permissions] of Object.entries(matrix)) server.database.member('acme', userId, permissions);
+  const clientOf = (userId: string) =>
+    new TeamPullClient({ url: server.url, fetch: server.fetch, accessToken: async () => server.tokenOf(userId) });
+  const schema = {
+    version: 1,
+    entities: [{ namespace: 'public', entity: 'Price', fields: [{ name: 'sku', required: true }] }]
+  };
+  await clientOf(admin).registerSchema(partition, { schema });
+  if (policy) await clientOf(admin).setPolicy(partition, { expectedRevision: 1, policy });
+  const root = teamTestCommit({ commitId: 'root', parentId: null, authorId: null });
+  await server.upload(author, partition, { ref: 'main', expectedHead: null, commits: [root] });
+  const unit = {
+    unitId: 'u-1',
+    transactionId: null,
+    namespace: 'public',
+    entity: 'Price',
+    entityId: 'p1',
+    operation: 'insert' as const,
+    patch: { id: 'p1', sku: 'A' },
+    inversePatch: null,
+    origin: 'local' as const
+  };
+  const task = teamTestCommit({ commitId: 't-1', parentId: 'root', authorId: author, units: [unit] });
+  await server.upload(author, partition, { ref: 'tasks/t', expectedHead: null, commits: [task] });
+  const sessionOf = (userId: string, pullId: string | null = null) =>
+    new TeamPullSession({ client: clientOf(userId), partition, pullId });
   return { server, sessionOf };
 }
 
@@ -229,6 +281,68 @@ describe('useTeamPull（Angular）', () => {
     expect(read().blockers).toEqual(['approvals_missing']);
     await expect(legalSession.approve()).rejects.toMatchObject({ code: 'blocked' });
     expect(read().error?.details).toEqual({ reasons: ['stage_waiting'], waiting: ['finance'] });
+  });
+
+  it('US-338 AC#10 一步送审与一键合并：还没有 PR 的会话建出 PR 之后跟着它；需要审核的档位一键合并被拒（forbidden）', async () => {
+    const guarded = await raisedScenario();
+    const merging = guarded.sessionOf(merger);
+    const refused = attach(merging);
+    await expect(merging.mergeBranch(raise)).rejects.toMatchObject({ code: 'forbidden' });
+    expect(refused.read().error?.details).toEqual({ problem: 'review_required' });
+    expect(refused.read().view).toBeNull();
+    const submitting = guarded.sessionOf(author);
+    const submitted = attach(submitting);
+    await submitting.submit(raise);
+    expect(submitted.read().view?.pull).toMatchObject({ sourceRef: 'tasks/t', state: 'open', revision: 2 });
+    expect(submitted.read().view?.candidate?.source).toBe('t-1');
+    expect(submitted.read().can).toEqual(entries[author]);
+    const plain = await raisedScenario(directPolicy);
+    const landing = plain.sessionOf(merger);
+    const landed = attach(landing);
+    await landing.mergeBranch(raise);
+    expect(landed.read().view?.pull).toMatchObject({ state: 'merged', mergedBy: merger, autoMerge: null });
+    expect(plain.server.database.ref(partition, 'main')?.head).toBe(landed.read().lastMerge?.mergeCommitId);
+  });
+
+  it('US-338 AC#10 自动合并：开启、关闭的入口与状态；最后一名审核者批准时以开启者的身份合并', async () => {
+    const { sessionOf } = await raisedScenario();
+    const { pull } = await sessionOf(author).submit(raise);
+    const merging = sessionOf(merger, pull.pullId);
+    const { read } = await mount(merging);
+    expect(read().can).toMatchObject({ approveAndMerge: true, enableAutoMerge: true, disableAutoMerge: false });
+    await merging.setAutoMerge(true);
+    expect(read().view?.pull.autoMerge).toMatchObject({ enabledBy: merger, sourceHead: 't-1' });
+    expect(read().can).toMatchObject({ enableAutoMerge: false, disableAutoMerge: true });
+    await merging.setAutoMerge(false);
+    expect(read().can).toMatchObject({ enableAutoMerge: true, disableAutoMerge: false });
+    await merging.setAutoMerge(true);
+    const reviewing = sessionOf(reviewer, pull.pullId);
+    const reviewed = await mount(reviewing);
+    await reviewing.approve();
+    expect(reviewed.read().view?.pull).toMatchObject({ state: 'merged', mergedBy: merger, autoMerge: null });
+    expect(reviewed.read().lastMerge?.mergeCommitId).toBe(reviewed.read().view?.pull.mergeCommitId);
+  });
+
+  it('US-338 AC#10 批准并合并：还有要求修改时被拒（blocked）、批准没记下；撤销之后成功', async () => {
+    const { sessionOf } = await raisedScenario();
+    const { pull } = await sessionOf(author).submit(raise);
+    const requesting = sessionOf(finance, pull.pullId);
+    await mount(requesting);
+    await requesting.requestChanges('再核对');
+    const merging = sessionOf(merger, pull.pullId);
+    const { read } = await mount(merging);
+    expect(read().can).toMatchObject({ approve: true, approveAndMerge: false });
+    await expect(merging.approveAndMerge()).rejects.toMatchObject({ code: 'blocked' });
+    expect(read().error?.details['reasons']).toEqual(['changes_requested']);
+    expect(read().view?.reviews.map(review => review.reviewerId)).toEqual([finance]);
+    const managing = sessionOf(admin, pull.pullId);
+    await mount(managing);
+    await managing.dismiss(finance, '已当面核对');
+    await merging.refresh();
+    expect(read().can.approveAndMerge).toBe(true);
+    await merging.approveAndMerge('看过了');
+    expect(read().view?.pull).toMatchObject({ state: 'merged', mergedBy: merger });
+    expect(read().lastMerge?.pullId).toBe(pull.pullId);
   });
 
   it('卸载后退订状态流', () => {

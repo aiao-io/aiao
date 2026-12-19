@@ -392,3 +392,112 @@ export function parseTeamPullStateCommand(body: unknown): TeamPullStateCommand {
   demandField(isRevision(fields['expectedRevision']), 'expectedRevision');
   return { operationId: fields.operationId, expectedRevision: fields['expectedRevision'] };
 }
+
+/**
+ * 一步送审与一键合并的请求（US-338）：来源引用、标题与预期的来源头；交给扩展的 `meta` 同建 PR。
+ *
+ * @public
+ */
+export interface TeamSubmitCommand {
+  readonly operationId: string;
+  readonly sourceRef: string;
+  readonly title: string;
+  /** 预期的来源头：与事务里读到的来源头不同即 `stale`，什么都不建 */
+  readonly expectedSourceHead: string;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
+}
+
+/**
+ * 解析一步送审或一键合并的请求体（两个命令同一个形状）。
+ *
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的请求
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
+ *
+ * @public
+ */
+export function parseTeamSubmitCommand(body: unknown): TeamSubmitCommand {
+  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title', 'expectedSourceHead'], ['meta']);
+  const { sourceRef, title, expectedSourceHead } = fields;
+  demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
+  demandField(isText(title) && title.trim().length > 0 && title.length <= 200, 'title');
+  demandField(isToken(expectedSourceHead), 'expectedSourceHead');
+  const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
+  return { operationId: fields.operationId, sourceRef, title, expectedSourceHead, ...meta };
+}
+
+/**
+ * 批准并合并的请求（US-338）：批准的候选与预期的审核修订号（同批准），合并预期的来源头与主干头（同合并）。
+ *
+ * @public
+ */
+export interface TeamApproveMergeCommand {
+  readonly operationId: string;
+  readonly candidateId: string;
+  /** 调用者预期的审核修订号 */
+  readonly expectedRevision: number;
+  readonly reason: string;
+  readonly expectedSourceHead: string;
+  readonly expectedTargetHead: string;
+}
+
+/**
+ * 解析批准并合并的请求体。
+ *
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的请求（不带 `reason` 时为空串）
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
+ *
+ * @public
+ */
+export function parseTeamApproveMergeCommand(body: unknown): TeamApproveMergeCommand {
+  const fields = fieldsOf(
+    body,
+    ['operationId', 'candidateId', 'expectedRevision', 'expectedSourceHead', 'expectedTargetHead'],
+    ['reason']
+  );
+  const { candidateId, expectedRevision, expectedSourceHead, expectedTargetHead } = fields;
+  const reason = fields['reason'] ?? '';
+  demandField(isToken(candidateId), 'candidateId');
+  demandField(isRevision(expectedRevision), 'expectedRevision');
+  demandField(isText(reason), 'reason');
+  demandField(isToken(expectedSourceHead), 'expectedSourceHead');
+  demandField(isToken(expectedTargetHead), 'expectedTargetHead');
+  return {
+    operationId: fields.operationId,
+    candidateId,
+    expectedRevision,
+    reason,
+    expectedSourceHead,
+    expectedTargetHead
+  };
+}
+
+/**
+ * 开启或关闭自动合并的请求（US-338）：开关与预期的 PR 修订号。
+ *
+ * @public
+ */
+export interface TeamAutoMergeCommand {
+  readonly operationId: string;
+  readonly enabled: boolean;
+  readonly expectedRevision: number;
+}
+
+/**
+ * 解析开启或关闭自动合并的请求体。
+ *
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的请求
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
+ *
+ * @public
+ */
+export function parseTeamAutoMergeCommand(body: unknown): TeamAutoMergeCommand {
+  const fields = fieldsOf(body, ['operationId', 'enabled', 'expectedRevision']);
+  const { enabled, expectedRevision } = fields;
+  demandField(typeof enabled === 'boolean', 'enabled');
+  demandField(isRevision(expectedRevision), 'expectedRevision');
+  return { operationId: fields.operationId, enabled, expectedRevision };
+}

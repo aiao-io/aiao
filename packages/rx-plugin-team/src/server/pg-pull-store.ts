@@ -9,6 +9,7 @@
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { TeamCommitPartition } from '../commit-protocol.js';
 import type {
+  TeamAutoMerge,
   TeamCandidate,
   TeamPull,
   TeamPullState,
@@ -55,7 +56,19 @@ const unitsJson = `coalesce((SELECT jsonb_agg(jsonb_build_object('unitId', x.uni
   WHERE x.team_id = c.team_id AND x.app_id = c.app_id AND x.commit_id = c.commit_id), '[]'::jsonb)`;
 
 const pullColumns = `pull_id, source_ref, title, author_id, state, revision, candidate_id, merge_commit_id, merged_by,
-  created_at, updated_at`;
+  created_at, updated_at, auto_merge_by, auto_merge_generation, auto_merge_source, auto_merge_at`;
+
+/** PR 行上的自动合并（US-338）：四列同在同缺（表上的约束保证），开启者为空即没开启。 */
+function autoMergeOf(row: Row): TeamAutoMerge | null {
+  const enabledBy = textOrNull(row['auto_merge_by']);
+  if (enabledBy === null) return null;
+  return {
+    enabledBy,
+    generation: Number(row['auto_merge_generation']),
+    sourceHead: String(row['auto_merge_source']),
+    enabledAt: isoOf(row['auto_merge_at'])
+  };
+}
 
 const pullOf = (row: Row): TeamPull => ({
   pullId: String(row['pull_id']),
@@ -67,9 +80,18 @@ const pullOf = (row: Row): TeamPull => ({
   candidateId: textOrNull(row['candidate_id']),
   mergeCommitId: textOrNull(row['merge_commit_id']),
   mergedBy: textOrNull(row['merged_by']),
+  autoMerge: autoMergeOf(row),
   createdAt: isoOf(row['created_at']),
   updatedAt: isoOf(row['updated_at'])
 });
+
+/** 自动合并的四列参数（没开启时全为 `null`）。 */
+const autoMergeValues = (pull: TeamPull) => [
+  pull.autoMerge?.enabledBy ?? null,
+  pull.autoMerge?.generation ?? null,
+  pull.autoMerge?.sourceHead ?? null,
+  pull.autoMerge?.enabledAt ?? null
+];
 
 const candidateOf = (row: Row): TeamCandidate => ({
   candidateId: String(row['candidate_id']),
@@ -375,7 +397,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
   async insertPull(partition: TeamCommitPartition, pull: TeamPull): Promise<void> {
     await this.client.query(
       `INSERT INTO rx_team.pulls (team_id, app_id, ${pullColumns})
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
       [
         partition.teamId,
         partition.appId,
@@ -389,7 +411,8 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
         pull.mergeCommitId,
         pull.mergedBy,
         pull.createdAt,
-        pull.updatedAt
+        pull.updatedAt,
+        ...autoMergeValues(pull)
       ]
     );
   }
@@ -424,7 +447,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
   async updatePull(partition: TeamCommitPartition, pull: TeamPull): Promise<void> {
     await this.client.query(
       `UPDATE rx_team.pulls SET state = $4, revision = $5, candidate_id = $6, merge_commit_id = $7, merged_by = $8,
-         updated_at = $9
+         updated_at = $9, auto_merge_by = $10, auto_merge_generation = $11, auto_merge_source = $12, auto_merge_at = $13
        WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
       [
         partition.teamId,
@@ -435,7 +458,8 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
         pull.candidateId,
         pull.mergeCommitId,
         pull.mergedBy,
-        pull.updatedAt
+        pull.updatedAt,
+        ...autoMergeValues(pull)
       ]
     );
   }

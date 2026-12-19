@@ -28,26 +28,25 @@ import {
   teamDefaultMergePolicy,
   teamMergeMethodOf,
   teamProtectionOf,
+  type TeamApproveMergeResult,
+  type TeamAutoMerge,
+  type TeamAutoMergeLapse,
   type TeamCandidate,
   type TeamExtensionBlocker,
   type TeamMergeBlocker,
+  type TeamMergeBranchResult,
   type TeamMergePolicy,
   type TeamMergeReceipt,
   type TeamPull,
   type TeamPullView,
   type TeamReview,
+  type TeamReviewResult,
   type TeamSquashMerge,
+  type TeamSubmitResult,
   type TeamWorkbench
 } from '../pull-protocol.js';
 import { applyTeamUnits, canonicalJson, teamRecordKeyText, teamUnitsOf } from '../pull-records.js';
-import {
-  aggregateTeamReviews,
-  teamListedInStages,
-  teamReviewRevision,
-  teamStageWaiting,
-  type TeamMemberState,
-  type TeamReviewAggregate
-} from '../pull-rules.js';
+import { teamListedInStages, teamReviewRevision, teamStageWaiting, type TeamMemberState } from '../pull-rules.js';
 import { demandSourceOpen } from './commit-engine.js';
 import {
   blockersFrom,
@@ -71,16 +70,20 @@ import {
 } from './extension.js';
 import { computeTeamCandidate, type TeamCandidateComputation } from './pull-candidate.js';
 import type {
+  TeamApproveMergeCommand,
+  TeamAutoMergeCommand,
   TeamCandidateCommand,
   TeamMergeCommand,
   TeamPolicyCommand,
   TeamPullCreateCommand,
   TeamPullStateCommand,
   TeamReviewCommand,
-  TeamSchemaCommand
+  TeamSchemaCommand,
+  TeamSubmitCommand
 } from './pull-parse.js';
 import type { TeamAppBinding, TeamPullDatabase, TeamPullStore, TeamStoredWorkbench } from './pull-store.js';
 import {
+  aggregateWith,
   approvable,
   authoredBy,
   resolvedPolicy,
@@ -475,6 +478,77 @@ export function readTeamWorkbench<X = void>(context: TeamPullContext<X>): Promis
   });
 }
 
+/** 一步执行完的结果（US-338）：交回的结果、给扩展的事件、平台的通知，以及这一步之后的 PR（组合命令接着用）。 */
+interface StepOutcome<T, E extends TeamCommandEvent = TeamCommandEvent> extends CommandOutcome<T> {
+  readonly event: E;
+  readonly pull: TeamPull;
+}
+
+type ReviewEvent = Extract<TeamCommandEvent, { readonly command: 'review' }>;
+type MergeEvent = Extract<TeamCommandEvent, { readonly command: 'merge' }>;
+
+/** 交给扩展的 `meta` 只在装了扩展时接受（建 PR、一步送审与一键合并共用）。 */
+function demandMetaAllowed<X>(context: TeamPullContext<X>, meta: TeamJsonObject | undefined): void {
+  demandCommit(context.extension !== undefined || meta === undefined, 'invalid', '请求字段不合法', {
+    problem: 'invalid_request',
+    field: 'meta'
+  });
+}
+
+/** 预期的来源头（US-338，一步送审与一键合并）：给了就必须与事务里读到的相同，否则 `stale`。 */
+function demandSourceHead(actual: string, expected: string | null): void {
+  demandCommit(expected === null || actual === expected, 'stale', '来源分支已经前进，请按新的来源头送审', {
+    problem: 'source_moved',
+    source: actual
+  });
+}
+
+/**
+ * 建 PR 这一步（建 PR、一步送审与一键合并共用）。`expectedSourceHead` 给了时，来源头与它不同即 `stale`。
+ */
+async function createStep<X>(
+  context: TeamPullContext<X>,
+  { store, caller, now, hooks }: CommandScope<X>,
+  command: TeamPullCreateCommand,
+  expectedSourceHead: string | null
+): Promise<StepOutcome<TeamPull>> {
+  const { partition } = context;
+  demandPermission(caller, 'edit', '只有带 edit 的成员能建数据 PR');
+  const workbench = await hooks.workbench();
+  demandCommit(command.sourceRef !== workbench.trunk, 'invalid', '来源不能是主干', { problem: 'source_is_trunk' });
+  const sourceHead = await sourceHeadOf(store, partition, workbench, command.sourceRef);
+  demandSourceHead(sourceHead, expectedSourceHead);
+  const { sourceRef, title } = command;
+  await hooks.opening({ kind: 'create', sourceRef, sourceHead, title, meta: command.meta ?? null });
+  const open = await store.openPullOf(partition, command.sourceRef);
+  demandCommit(open === null, 'state', '这条来源已经有打开着的数据 PR', {
+    problem: 'pull_exists',
+    pullId: open?.pullId
+  });
+  const at = new Date(now).toISOString();
+  const pull: TeamPull = {
+    pullId: crypto.randomUUID(),
+    sourceRef: command.sourceRef,
+    title: command.title,
+    authorId: caller.userId,
+    state: 'open',
+    revision: 1,
+    candidateId: null,
+    mergeCommitId: null,
+    mergedBy: null,
+    autoMerge: null,
+    createdAt: at,
+    updatedAt: at
+  };
+  await store.insertPull(partition, pull);
+  return {
+    result: pull,
+    pull,
+    event: { command: 'create', input: command, result: pull },
+    announce: { kinds: ['pulls'], ids: [pull.pullId] }
+  };
+}
+
 /**
  * 来源引用的头：必须存在。压缩合并的工作台上（US-336）连同引用的状态一起读：被压缩合并过的来源是终态，以 `state`
  * （`source_merged`，带合并它的 PR）拒绝；双父合并的工作台照旧只读头，语句与之前相同。
@@ -512,44 +586,8 @@ export async function createTeamPull<X = void>(
   context: TeamPullContext<X>,
   command: TeamPullCreateCommand
 ): Promise<TeamWithExtension<TeamPull>> {
-  demandCommit(context.extension !== undefined || command.meta === undefined, 'invalid', '请求字段不合法', {
-    problem: 'invalid_request',
-    field: 'meta'
-  });
-  return withReceipt(context, 'create', '', command, async ({ store, caller, now, hooks }) => {
-    const { partition } = context;
-    demandPermission(caller, 'edit', '只有带 edit 的成员能建数据 PR');
-    const workbench = await hooks.workbench();
-    demandCommit(command.sourceRef !== workbench.trunk, 'invalid', '来源不能是主干', { problem: 'source_is_trunk' });
-    const sourceHead = await sourceHeadOf(store, partition, workbench, command.sourceRef);
-    const { sourceRef, title } = command;
-    await hooks.opening({ kind: 'create', sourceRef, sourceHead, title, meta: command.meta ?? null });
-    const open = await store.openPullOf(partition, command.sourceRef);
-    demandCommit(open === null, 'state', '这条来源已经有打开着的数据 PR', {
-      problem: 'pull_exists',
-      pullId: open?.pullId
-    });
-    const at = new Date(now).toISOString();
-    const pull: TeamPull = {
-      pullId: crypto.randomUUID(),
-      sourceRef: command.sourceRef,
-      title: command.title,
-      authorId: context.userId,
-      state: 'open',
-      revision: 1,
-      candidateId: null,
-      mergeCommitId: null,
-      mergedBy: null,
-      createdAt: at,
-      updatedAt: at
-    };
-    await store.insertPull(partition, pull);
-    return {
-      result: pull,
-      event: { command: 'create', input: command, result: pull },
-      announce: { kinds: ['pulls'], ids: [pull.pullId] }
-    };
-  });
+  demandMetaAllowed(context, command.meta);
+  return withReceipt(context, 'create', '', command, scope => createStep(context, scope, command, null));
 }
 
 /** 两个头：来源引用与主干都必须存在。 */
@@ -594,8 +632,81 @@ const steers = (caller: TeamMemberState, steward: string) =>
   (caller.userId === steward && caller.permissions.includes('edit')) || caller.permissions.includes('merge');
 
 /**
+ * 生成候选这一步（生成候选、一步送审与一键合并共用）。`expectedSourceHead` 给了时，候选绑定的来源头与它不同即 `stale`。
+ */
+async function candidateStep<X>(
+  context: TeamPullContext<X>,
+  { store, caller, now, hooks }: CommandScope<X>,
+  pullId: string,
+  command: TeamCandidateCommand,
+  expectedSourceHead: string | null
+): Promise<StepOutcome<TeamCandidate>> {
+  const { partition } = context;
+  const pull = await pullIn(store, partition, pullId);
+  demandCommit(pull.state === 'open', 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
+  demandCommit(
+    steers(caller, await hooks.steward(pull)),
+    'forbidden',
+    '只有 PR 作者（带 edit）或带 merge 的成员能生成候选',
+    {
+      problem: 'needs_steer'
+    }
+  );
+  demandCommit(pull.revision === command.expectedRevision, 'conflict', '数据 PR 已经被别人改过', {
+    revision: pull.revision
+  });
+  const workbench = await hooks.workbench();
+  const heads = await headsOf(store, partition, pull, workbench.trunk);
+  demandSourceHead(heads.source, expectedSourceHead);
+  const computed = await computeTeamCandidate(store, partition, workbench, heads, command.resolutions);
+  const draft: Omit<TeamCandidate, 'approvalBase'> = {
+    candidateId: crypto.randomUUID(),
+    pullId,
+    base: computed.base,
+    source: heads.source,
+    target: heads.target,
+    resolutions: command.resolutions,
+    conflicts: computed.conflicts,
+    summary: computed.summary,
+    digest: computed.digest,
+    findings: computed.findings,
+    schemaVersion: workbench.schema.version,
+    policyRevision: workbench.policyRevision,
+    sourceAuthors: computed.sourceAuthors,
+    createdBy: caller.userId,
+    createdAt: new Date(now).toISOString()
+  };
+  const [previous] = pull.candidateId === null ? [] : await store.readCandidates(partition, [pull.candidateId]);
+  const candidate: TeamCandidate = { ...draft, approvalBase: approvalBaseOf(workbench, previous, draft) };
+  await store.insertCandidate(partition, candidate);
+  const next: TeamPull = {
+    ...pull,
+    candidateId: candidate.candidateId,
+    revision: pull.revision + 1,
+    updatedAt: candidate.createdAt
+  };
+  await store.updatePull(partition, next);
+  const { delta, sideCommitIds } = computed;
+  return {
+    result: candidate,
+    pull: next,
+    event: {
+      command: 'candidate',
+      before: pull,
+      previous: previous ?? null,
+      input: command,
+      delta,
+      sideCommitIds,
+      result: candidate
+    },
+    announce: { kinds: ['pulls'], ids: [pullId] }
+  };
+}
+
+/**
  * 生成（或重新生成）候选：掌舵人（PR 作者，或扩展给的；带 edit）或带 merge 的成员可以生成并提交冲突选择，只有 review 的成员
  * 不能改候选内容；带预期的 PR 修订号，拒绝并发覆盖。候选不可变，之前的候选留作历史，它们上面的检查与批准不再授权新候选（C04）。
+ * 生成候选不触发自动合并（US-338：自动合并只在批准时触发）。
  *
  * @param context - 见 {@link TeamPullContext}
  * @param pullId - PR
@@ -610,65 +721,9 @@ export function generateTeamCandidate<X = void>(
   pullId: string,
   command: TeamCandidateCommand
 ): Promise<TeamWithExtension<TeamCandidate>> {
-  return withReceipt(context, 'candidate', pullId, command, async ({ store, caller, now, hooks }) => {
-    const { partition } = context;
-    const pull = await pullIn(store, partition, pullId);
-    demandCommit(pull.state === 'open', 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
-    demandCommit(
-      steers(caller, await hooks.steward(pull)),
-      'forbidden',
-      '只有 PR 作者（带 edit）或带 merge 的成员能生成候选',
-      {
-        problem: 'needs_steer'
-      }
-    );
-    demandCommit(pull.revision === command.expectedRevision, 'conflict', '数据 PR 已经被别人改过', {
-      revision: pull.revision
-    });
-    const workbench = await hooks.workbench();
-    const heads = await headsOf(store, partition, pull, workbench.trunk);
-    const computed = await computeTeamCandidate(store, partition, workbench, heads, command.resolutions);
-    const draft: Omit<TeamCandidate, 'approvalBase'> = {
-      candidateId: crypto.randomUUID(),
-      pullId,
-      base: computed.base,
-      source: heads.source,
-      target: heads.target,
-      resolutions: command.resolutions,
-      conflicts: computed.conflicts,
-      summary: computed.summary,
-      digest: computed.digest,
-      findings: computed.findings,
-      schemaVersion: workbench.schema.version,
-      policyRevision: workbench.policyRevision,
-      sourceAuthors: computed.sourceAuthors,
-      createdBy: context.userId,
-      createdAt: new Date(now).toISOString()
-    };
-    const [previous] = pull.candidateId === null ? [] : await store.readCandidates(partition, [pull.candidateId]);
-    const candidate: TeamCandidate = { ...draft, approvalBase: approvalBaseOf(workbench, previous, draft) };
-    await store.insertCandidate(partition, candidate);
-    await store.updatePull(partition, {
-      ...pull,
-      candidateId: candidate.candidateId,
-      revision: pull.revision + 1,
-      updatedAt: candidate.createdAt
-    });
-    const { delta, sideCommitIds } = computed;
-    return {
-      result: candidate,
-      event: {
-        command: 'candidate',
-        before: pull,
-        previous: previous ?? null,
-        input: command,
-        delta,
-        sideCommitIds,
-        result: candidate
-      },
-      announce: { kinds: ['pulls'], ids: [pullId] }
-    };
-  });
+  return withReceipt(context, 'candidate', pullId, command, scope =>
+    candidateStep(context, scope, pullId, command, null)
+  );
 }
 
 /** 回避的问题名：平台自己的回避（作者、来源提交的作者、手动取值的人）是 `self_review`，只因扩展回避的是 `excluded_reviewer`。 */
@@ -745,31 +800,121 @@ function assertDismissal(status: TeamPullStatus, caller: TeamMemberState, review
   });
 }
 
-/** 记下这条审核之后的聚合（纯计算：审核记录加上这一条，成员里补上调用者）。 */
-function aggregateAfter(
-  workbench: TeamStoredWorkbench,
-  status: TeamPullStatus,
-  caller: TeamMemberState,
-  review: TeamReview
-): TeamReviewAggregate {
-  return aggregateTeamReviews({
-    policy: resolvedPolicy(workbench.policy),
-    reviews: [...status.reviews, review],
-    members: new Map([...status.members, [caller.userId, caller]]),
-    candidate: status.candidate,
-    approvalBases: status.approvalBases,
-    excluded: status.excluded
-  });
+/** 审核这一步（审核与批准并合并共用）：交回的 PR 是审核之前读到的（审核不改 PR 行）。 */
+async function reviewStep<X>(
+  context: TeamPullContext<X>,
+  { store, caller, now, hooks }: CommandScope<X>,
+  pullId: string,
+  command: TeamReviewCommand
+): Promise<StepOutcome<TeamReview, ReviewEvent>> {
+  const { partition } = context;
+  const pull = await pullIn(store, partition, pullId);
+  demandCommit(pull.state === 'open', 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
+  const workbench = await hooks.workbench();
+  const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(false));
+  if (command.verdict === 'approve') assertApproval(workbench, pull, status, caller, command);
+  if (command.verdict === 'request_changes') assertChangeRequest(workbench, pull, status, caller);
+  if (command.verdict === 'dismiss') assertDismissal(status, caller, command.reviewerId ?? '');
+  const subject = command.verdict === 'dismiss' ? (command.reviewerId ?? '') : caller.userId;
+  const revision = teamReviewRevision(status.reviews, subject);
+  demandCommit(revision === command.expectedRevision, 'conflict', '审核状态已经变了，请刷新', { revision });
+  const review: Omit<TeamReview, 'seq'> = {
+    reviewerId: caller.userId,
+    verdict: command.verdict,
+    candidateId: command.verdict === 'dismiss' ? null : command.candidateId,
+    generation: caller.generation,
+    dismissedReviewerId: command.verdict === 'dismiss' ? command.reviewerId : null,
+    reason: command.reason,
+    createdAt: new Date(now).toISOString()
+  };
+  const seq = await store.insertReview(partition, pullId, review);
+  if (command.verdict === 'dismiss')
+    await store.insertAudit(partition, {
+      kind: 'dismiss',
+      pullId,
+      candidateId: pull.candidateId,
+      commitId: null,
+      actorId: caller.userId,
+      details: { reviewerId: command.reviewerId, reason: command.reason }
+    });
+  const recorded: TeamReview = { ...review, seq };
+  const aggregate = aggregateWith(workbench, status, caller, recorded);
+  return {
+    result: recorded,
+    pull,
+    event: { command: 'review', pull, input: command, result: recorded, aggregate },
+    announce: { kinds: ['pulls'], ids: [pullId] }
+  };
+}
+
+/**
+ * 自动合并复核不过（US-338）：清掉开启状态（PR 修订号不变），批准照常记下，结果与事件带失效原因。
+ */
+async function autoMergeLapsed<X>(
+  context: TeamPullContext<X>,
+  { store, now }: CommandScope<X>,
+  reviewed: StepOutcome<TeamReview, ReviewEvent>,
+  lapse: TeamAutoMergeLapse
+): Promise<CommandOutcome<TeamReviewResult>> {
+  const { pull } = reviewed;
+  await store.updatePull(context.partition, { ...pull, autoMerge: null, updatedAt: new Date(now).toISOString() });
+  return {
+    result: { ...reviewed.result, autoMergeLapsed: lapse },
+    event: { ...reviewed.event, autoMerge: { outcome: 'lapsed', lapse } },
+    announce: reviewed.announce
+  };
+}
+
+/**
+ * 批准写入之后的自动合并（US-338，Admin ADMIN-US-263 AC#6）：PR 没开启时什么都不做。复核开启者——仍是有效成员、持有 read 与 merge、
+ * 权限代次未变（成员行在团队行与 PR 行之后以 `FOR SHARE` 读），再复核来源头未变；复核不过即清掉开启状态、只记批准。复核通过且合并
+ * 条件全部满足（与合并同一份推导 {@link teamPullStatus}，含扩展的阻塞）时，在同一个事务里以开启者的身份走合并这一步；条件不全时
+ * 开启状态保留——自动合并只在批准时触发，之后别的命令让条件凑齐也不触发。
+ */
+async function autoMergeAfter<X>(
+  context: TeamPullContext<X>,
+  scope: CommandScope<X>,
+  reviewed: StepOutcome<TeamReview, ReviewEvent>
+): Promise<CommandOutcome<TeamReviewResult>> {
+  const { pull } = reviewed;
+  const flag = pull.autoMerge;
+  if (flag === null) return reviewed;
+  const { store, hooks } = scope;
+  const { partition } = context;
+  const { enabledBy } = flag;
+  const [enabler] = await store.members(partition.teamId, [enabledBy]);
+  if (enabler === undefined || enabler.generation !== flag.generation || !enabler.permissions.includes('merge'))
+    return autoMergeLapsed(context, scope, reviewed, { enabledBy, reason: 'permission' });
+  if ((await store.readHead(partition, pull.sourceRef)) !== flag.sourceHead)
+    return autoMergeLapsed(context, scope, reviewed, { enabledBy, reason: 'source_updated' });
+  const workbench = await hooks.workbench();
+  const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(true));
+  const { candidate } = status;
+  if (candidate === null || status.blockers.length > 0) return reviewed;
+  const command: TeamMergeCommand = {
+    operationId: reviewed.event.input.operationId,
+    candidateId: candidate.candidateId,
+    expectedSourceHead: candidate.source,
+    expectedTargetHead: candidate.target
+  };
+  const trigger = { trigger: 'auto_merge', triggeredBy: scope.caller.userId };
+  const merged = await mergeStep(context, scope, pull.pullId, command, enabler, trigger);
+  return {
+    result: { ...reviewed.result, autoMerged: merged.result },
+    event: { ...reviewed.event, autoMerge: { outcome: 'merged', merge: merged.event } },
+    announce: mergeAnnounce(reviewed.announce, merged.announce)
+  };
 }
 
 /**
  * 审核：批准当前候选、要求修改，或撤销别人的要求修改（Admin 协作契约 C05）。带预期的审核修订号（批准与要求修改是自己的，
- * 撤销是被撤销者的），并发的旧请求被拒；审核记录由服务端编号、只追加。
+ * 撤销是被撤销者的），并发的旧请求被拒；审核记录由服务端编号、只追加。PR 开启了自动合并时（US-338），批准写入之后在同一个事务里
+ * 复核并按条件合并（见结果的 `autoMerged` 与 `autoMergeLapsed`），回执是审核者的。
  *
  * @param context - 见 {@link TeamPullContext}
  * @param pullId - PR
  * @param command - 解析过的请求
- * @returns 记下的审核（装了扩展时带 `extension`）
+ * @returns 记下的审核，可能带自动合并的回执或失效原因（装了扩展时带 `extension`）
  * @throws {@link TeamCommitError} `forbidden`（`self_review`、扩展回避的 `excluded_reviewer` 等）、`stale`、`state`、
  *   `blocked`（`stage_waiting`）、`conflict`
  *
@@ -779,45 +924,10 @@ export function reviewTeamPull<X = void>(
   context: TeamPullContext<X>,
   pullId: string,
   command: TeamReviewCommand
-): Promise<TeamWithExtension<TeamReview>> {
-  return withReceipt(context, 'review', pullId, command, async ({ store, caller, now, hooks }) => {
-    const { partition } = context;
-    const pull = await pullIn(store, partition, pullId);
-    demandCommit(pull.state === 'open', 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
-    const workbench = await hooks.workbench();
-    const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(false));
-    if (command.verdict === 'approve') assertApproval(workbench, pull, status, caller, command);
-    if (command.verdict === 'request_changes') assertChangeRequest(workbench, pull, status, caller);
-    if (command.verdict === 'dismiss') assertDismissal(status, caller, command.reviewerId ?? '');
-    const subject = command.verdict === 'dismiss' ? (command.reviewerId ?? '') : caller.userId;
-    const revision = teamReviewRevision(status.reviews, subject);
-    demandCommit(revision === command.expectedRevision, 'conflict', '审核状态已经变了，请刷新', { revision });
-    const review: Omit<TeamReview, 'seq'> = {
-      reviewerId: caller.userId,
-      verdict: command.verdict,
-      candidateId: command.verdict === 'dismiss' ? null : command.candidateId,
-      generation: caller.generation,
-      dismissedReviewerId: command.verdict === 'dismiss' ? command.reviewerId : null,
-      reason: command.reason,
-      createdAt: new Date(now).toISOString()
-    };
-    const seq = await store.insertReview(partition, pullId, review);
-    if (command.verdict === 'dismiss')
-      await store.insertAudit(partition, {
-        kind: 'dismiss',
-        pullId,
-        candidateId: pull.candidateId,
-        commitId: null,
-        actorId: caller.userId,
-        details: { reviewerId: command.reviewerId, reason: command.reason }
-      });
-    const recorded: TeamReview = { ...review, seq };
-    const aggregate = aggregateAfter(workbench, status, caller, recorded);
-    return {
-      result: recorded,
-      event: { command: 'review', pull, input: command, result: recorded, aggregate },
-      announce: { kinds: ['pulls'], ids: [pullId] }
-    };
+): Promise<TeamWithExtension<TeamReviewResult>> {
+  return withReceipt(context, 'review', pullId, command, async scope => {
+    const reviewed = await reviewStep(context, scope, pullId, command);
+    return command.verdict === 'approve' ? autoMergeAfter(context, scope, reviewed) : reviewed;
   });
 }
 
@@ -878,9 +988,10 @@ function assertRecomputed(candidate: TeamCandidate, computed: TeamCandidateCompu
  * 只有一个父（原主干头）、种类是 `normal`（交换格式要求它至少有一个单元，没有改动即拒绝），连同候选引用记进主干，来源引用标为终态。
  * 交回合并提交与主干内容的改动。
  */
-async function writeMergeCommit<X>(
+async function writeMergeCommit(
   store: TeamPullStore,
-  context: TeamPullContext<X>,
+  partition: TeamCommitPartition,
+  merger: string,
   merging: { readonly pull: TeamPull; readonly candidate: TeamCandidate; readonly squash: boolean },
   computed: TeamCandidateComputation,
   now: number
@@ -895,21 +1006,21 @@ async function writeMergeCommit<X>(
     parentIds: squash ? [candidate.target] : [candidate.target, candidate.source],
     kind: squash ? ('normal' as const) : ('merge' as const),
     message: `合并数据 PR：${pull.title}`,
-    authorId: context.userId,
+    authorId: merger,
     createdAt: new Date(now),
     units
   };
   const record = { ...draft, contentFingerprint: computeCommitExchangeRecordFingerprint(draft) };
-  await store.insertCommits(context.partition, [record], context.userId);
+  await store.insertCommits(partition, [record], merger);
   // 主干内容按合并提交的单元改：与设备导入这个合并提交时套用的是同一组补丁
   const content = new Map(computed.targetContent);
   applyTeamUnits(content, record.units);
   const changed = [...computed.delta.inserts, ...computed.delta.updates.map(update => update.after)];
   const upserts = changed.flatMap(item => content.get(teamRecordKeyText(item)) ?? []);
-  await store.writeRecords(context.partition, upserts, computed.delta.deletes);
+  await store.writeRecords(partition, upserts, computed.delta.deletes);
   const { candidateId } = candidate;
   const squashed = squash ? { candidateId, pullId: pull.pullId, sourceRef: pull.sourceRef } : undefined;
-  await store.recordMerge(context.partition, record.commitId, computed.sideCommitIds, squashed);
+  await store.recordMerge(partition, record.commitId, computed.sideCommitIds, squashed);
   return { commitId: record.commitId, upserts, deletes: computed.delta.deletes };
 }
 
@@ -921,6 +1032,87 @@ const squashOf = (pull: TeamPull, candidate: TeamCandidate, commitId: string): T
   sourceRef: pull.sourceRef,
   sourceHead: candidate.source
 });
+
+/**
+ * 合并这一步（合并、一键合并、批准并合并与自动合并共用）：合并人是 `merger`（合并命令是调用者，自动合并是开启者）；`trigger`
+ * 并进合并审计的细节（组合命令写明是哪一个，US-338；合并命令不带）。合并清掉开启着的自动合并。
+ */
+async function mergeStep<X>(
+  context: TeamPullContext<X>,
+  { store, now, hooks }: CommandScope<X>,
+  pullId: string,
+  command: TeamMergeCommand,
+  merger: TeamMemberState,
+  trigger: Readonly<Record<string, string>>
+): Promise<StepOutcome<TeamMergeReceipt, MergeEvent>> {
+  const { partition } = context;
+  demandPermission(merger, 'merge', '只有带 merge 的成员能合并');
+  const pull = await pullIn(store, partition, pullId);
+  demandCommit(pull.state === 'open', 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
+  demandCommit(pull.candidateId === command.candidateId, 'stale', '候选已经不是当前的，请按新候选合并', {
+    candidateId: pull.candidateId
+  });
+  const workbench = await hooks.workbench();
+  const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(true));
+  const { candidate } = status;
+  demandCommit(candidate, 'stale', '候选不存在', { candidateId: pull.candidateId });
+  demandCommit(
+    candidate.schemaVersion === workbench.schema.version && candidate.policyRevision === workbench.policyRevision,
+    'stale',
+    'schema 或合并规则已经变了，请重新生成候选',
+    { problem: 'rules_changed' }
+  );
+  const trunk = await lockHeads(store, partition, pull, workbench, { candidate, command });
+  const heads = { source: candidate.source, target: candidate.target };
+  const computed = await computeTeamCandidate(store, partition, workbench, heads, candidate.resolutions);
+  assertRecomputed(candidate, computed, status);
+  // 候选绑定规则版本（上面已核对），合并的形状就是生成候选时的那一种
+  const squash = teamMergeMethodOf(workbench.policy) === 'squash';
+  const written = await writeMergeCommit(store, partition, merger.userId, { pull, candidate, squash }, computed, now);
+  const mergeCommitId = written.commitId;
+  const revision = await store.writeRef(partition, workbench.trunk, mergeCommitId, trunk, merger.userId);
+  const next: TeamPull = {
+    ...pull,
+    state: 'merged',
+    mergeCommitId,
+    mergedBy: merger.userId,
+    autoMerge: null,
+    revision: pull.revision + 1,
+    updatedAt: new Date(now).toISOString()
+  };
+  await store.updatePull(partition, next);
+  await store.insertAudit(partition, {
+    kind: 'merge',
+    pullId,
+    candidateId: candidate.candidateId,
+    commitId: mergeCommitId,
+    actorId: merger.userId,
+    details: {
+      base: candidate.base,
+      source: candidate.source,
+      target: candidate.target,
+      digest: candidate.digest,
+      schemaVersion: candidate.schemaVersion,
+      policyRevision: candidate.policyRevision,
+      policy: workbench.policy,
+      stages: status.aggregate.stages,
+      sourceAuthors: candidate.sourceAuthors,
+      authorId: pull.authorId,
+      ...(squash ? { mergeMethod: 'squash' } : {}),
+      ...trigger
+    }
+  });
+  const receipt = { pullId, candidateId: candidate.candidateId, mergeCommitId, trunk: workbench.trunk, revision };
+  const result: TeamMergeReceipt = squash ? { ...receipt, squash: squashOf(pull, candidate, mergeCommitId) } : receipt;
+  const { delta, sideCommitIds } = computed;
+  const records = { upserts: written.upserts, deletes: written.deletes };
+  return {
+    result,
+    pull: next,
+    event: { command: 'merge', before: pull, candidate, delta, sideCommitIds, records, result },
+    announce: { kinds: ['refs', 'pulls'], ids: [workbench.trunk, pullId] }
+  };
+}
 
 /**
  * 合并（Admin 协作契约 C06）：唯一写共享数据、主干头与合并审计的入口。带 PR 的候选、预期的来源头与主干头与幂等键；
@@ -944,71 +1136,235 @@ export function mergeTeamPull<X = void>(
   pullId: string,
   command: TeamMergeCommand
 ): Promise<TeamWithExtension<TeamMergeReceipt>> {
-  return withReceipt(context, 'merge', pullId, command, async ({ store, caller, now, hooks }) => {
-    const { partition } = context;
-    demandPermission(caller, 'merge', '只有带 merge 的成员能合并');
-    const pull = await pullIn(store, partition, pullId);
-    demandCommit(pull.state === 'open', 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
-    demandCommit(pull.candidateId === command.candidateId, 'stale', '候选已经不是当前的，请按新候选合并', {
-      candidateId: pull.candidateId
-    });
-    const workbench = await hooks.workbench();
-    const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(true));
-    const { candidate } = status;
-    demandCommit(candidate, 'stale', '候选不存在', { candidateId: pull.candidateId });
-    demandCommit(
-      candidate.schemaVersion === workbench.schema.version && candidate.policyRevision === workbench.policyRevision,
-      'stale',
-      'schema 或合并规则已经变了，请重新生成候选',
-      { problem: 'rules_changed' }
-    );
-    const trunk = await lockHeads(store, partition, pull, workbench, { candidate, command });
-    const heads = { source: candidate.source, target: candidate.target };
-    const computed = await computeTeamCandidate(store, partition, workbench, heads, candidate.resolutions);
-    assertRecomputed(candidate, computed, status);
-    // 候选绑定规则版本（上面已核对），合并的形状就是生成候选时的那一种
-    const squash = teamMergeMethodOf(workbench.policy) === 'squash';
-    const written = await writeMergeCommit(store, context, { pull, candidate, squash }, computed, now);
-    const mergeCommitId = written.commitId;
-    const revision = await store.writeRef(partition, workbench.trunk, mergeCommitId, trunk, context.userId);
-    const at = new Date(now).toISOString();
-    await store.updatePull(partition, {
-      ...pull,
-      state: 'merged',
-      mergeCommitId,
-      mergedBy: context.userId,
-      revision: pull.revision + 1,
-      updatedAt: at
-    });
-    await store.insertAudit(partition, {
-      kind: 'merge',
+  return withReceipt(context, 'merge', pullId, command, scope =>
+    mergeStep(context, scope, pullId, command, scope.caller, {})
+  );
+}
+
+/** 组合命令里建 PR 这一步的请求：一步送审与一键合并的请求去掉预期的来源头。 */
+const createOf = (command: TeamSubmitCommand): TeamPullCreateCommand => ({
+  operationId: command.operationId,
+  sourceRef: command.sourceRef,
+  title: command.title,
+  ...(command.meta === undefined ? {} : { meta: command.meta })
+});
+
+/** 组合命令里生成候选这一步的请求：刚建的 PR 的修订号，没有冲突选择。 */
+const candidateOf = (command: TeamSubmitCommand, pull: TeamPull): TeamCandidateCommand => ({
+  operationId: command.operationId,
+  expectedRevision: pull.revision,
+  resolutions: []
+});
+
+/**
+ * 一步送审（US-338）：建 PR 并生成候选，一个事务、一条回执。带预期的来源头：建 PR 时读到的来源头与候选绑定的来源头都必须是它，
+ * 否则 `stale`，PR、候选与回执都不写。规则与分开的两条命令相同（带 edit、来源不是主干、同一来源至多一个打开着的 PR，装了扩展时
+ * `beforeOpenPull` 拿到 `meta`、掌舵人决定谁能生成候选）；有冲突也成功，候选带着冲突等作者裁决。
+ *
+ * @param context - 见 {@link TeamPullContext}
+ * @param command - 解析过的请求（{@link parseTeamSubmitCommand}）；不装扩展时不能带 `meta`
+ * @returns 带候选的 PR 与候选（装了扩展时带 `extension`）
+ * @throws {@link TeamCommitError} `stale`（`source_moved`，`details.source` 是事务里读到的来源头），以及建 PR 与生成候选的错误
+ *
+ * @public
+ */
+export async function submitTeamPull<X = void>(
+  context: TeamPullContext<X>,
+  command: TeamSubmitCommand
+): Promise<TeamWithExtension<TeamSubmitResult>> {
+  demandMetaAllowed(context, command.meta);
+  return withReceipt(context, 'submit', '', command, async scope => {
+    const created = await createStep(context, scope, createOf(command), command.expectedSourceHead);
+    const { pullId } = created.pull;
+    const generated = await candidateStep(
+      context,
+      scope,
       pullId,
-      candidateId: candidate.candidateId,
-      commitId: mergeCommitId,
-      actorId: context.userId,
-      details: {
-        base: candidate.base,
-        source: candidate.source,
-        target: candidate.target,
-        digest: candidate.digest,
-        schemaVersion: candidate.schemaVersion,
-        policyRevision: candidate.policyRevision,
-        policy: workbench.policy,
-        stages: status.aggregate.stages,
-        sourceAuthors: candidate.sourceAuthors,
-        authorId: pull.authorId,
-        ...(squash ? { mergeMethod: 'squash' } : {})
-      }
-    });
-    const receipt = { pullId, candidateId: candidate.candidateId, mergeCommitId, trunk: workbench.trunk, revision };
-    const result: TeamMergeReceipt =
-      squash ? { ...receipt, squash: squashOf(pull, candidate, mergeCommitId) } : receipt;
-    const { delta, sideCommitIds } = computed;
-    const records = { upserts: written.upserts, deletes: written.deletes };
+      candidateOf(command, created.pull),
+      command.expectedSourceHead
+    );
+    const result = { pull: generated.pull, candidate: generated.result };
     return {
       result,
-      event: { command: 'merge', before: pull, candidate, delta, sideCommitIds, records, result },
-      announce: { kinds: ['refs', 'pulls'], ids: [workbench.trunk, pullId] }
+      event: { command: 'submit', input: command, steps: [created.event, generated.event], result },
+      announce: mergeAnnounce(created.announce, generated.announce)
+    };
+  });
+}
+
+/** 一键合并的候选必须没有冲突、检查通过：否则整笔拒绝，细节带上冲突与检查发现（事务回滚之后再也读不到这份候选）。 */
+function demandClean(candidate: TeamCandidate): void {
+  const reasons: TeamMergeBlocker[] = [];
+  if (candidate.conflicts.length > 0) reasons.push('conflicts');
+  if (candidate.findings.length > 0) reasons.push('checks_failed');
+  demandCommit(reasons.length === 0, 'blocked', '合并条件没满足', {
+    reasons,
+    conflicts: candidate.conflicts,
+    findings: candidate.findings
+  });
+}
+
+/**
+ * 一键合并（US-338，Admin ADMIN-US-262 的「合并到主干」）：只在 `direct` 档（零个审批阶段，否则 `forbidden`：需要审核的档位没有
+ * 一键合并）；调用者同时持有 edit 与 merge，且是来源分支的作者——新 PR 的掌舵人（平台默认是建 PR 的调用者，应用经扩展的
+ * `pullSteward` 收紧，比如只有分支的所有者）。建 PR、生成候选、检查、合并一个事务：带预期的来源头，有冲突或检查有发现即
+ * `blocked`，任一步不成整笔回滚，不留打开的 PR 与候选。审计与回执各一条（合并审计的 `trigger` 是 `merge_branch`）。
+ *
+ * @param context - 见 {@link TeamPullContext}
+ * @param command - 解析过的请求（{@link parseTeamSubmitCommand}）；不装扩展时不能带 `meta`
+ * @returns 已合并的 PR、候选与合并的回执（装了扩展时带 `extension`）
+ * @throws {@link TeamCommitError} `forbidden`（`needs_edit`、`needs_merge`、`review_required`、`not_source_author`）、
+ *   `stale`（`source_moved`）、`blocked`（`details.reasons` 为 `conflicts` / `checks_failed`，`details.conflicts` 与
+ *   `details.findings` 列出它们；扩展的阻塞同合并），以及建 PR、生成候选与合并的错误
+ *
+ * @public
+ */
+export async function mergeTeamBranch<X = void>(
+  context: TeamPullContext<X>,
+  command: TeamSubmitCommand
+): Promise<TeamWithExtension<TeamMergeBranchResult>> {
+  demandMetaAllowed(context, command.meta);
+  return withReceipt(context, 'merge_branch', '', command, async scope => {
+    const { caller, hooks } = scope;
+    demandPermission(caller, 'edit', '只有同时带 edit 与 merge 的成员能一键合并');
+    demandPermission(caller, 'merge', '只有同时带 edit 与 merge 的成员能一键合并');
+    const workbench = await hooks.workbench();
+    demandCommit(teamProtectionOf(workbench.policy) === 'direct', 'forbidden', '需要审核的档位没有一键合并，请先送审', {
+      problem: 'review_required'
+    });
+    const created = await createStep(context, scope, createOf(command), command.expectedSourceHead);
+    demandCommit((await hooks.steward(created.pull)) === caller.userId, 'forbidden', '只有来源分支的作者能一键合并', {
+      problem: 'not_source_author'
+    });
+    const { pullId } = created.pull;
+    const generated = await candidateStep(
+      context,
+      scope,
+      pullId,
+      candidateOf(command, created.pull),
+      command.expectedSourceHead
+    );
+    const candidate = generated.result;
+    demandClean(candidate);
+    const merge: TeamMergeCommand = {
+      operationId: command.operationId,
+      candidateId: candidate.candidateId,
+      expectedSourceHead: candidate.source,
+      expectedTargetHead: candidate.target
+    };
+    const merged = await mergeStep(context, scope, pullId, merge, caller, { trigger: 'merge_branch' });
+    const result = { pull: merged.pull, candidate, merge: merged.result };
+    const steps = [created.event, generated.event, merged.event];
+    return {
+      result,
+      event: { command: 'merge_branch', input: command, steps, result },
+      announce: mergeAnnounce(mergeAnnounce(created.announce, generated.announce), merged.announce)
+    };
+  });
+}
+
+/**
+ * 批准并合并（US-338，Admin ADMIN-US-263 AC#5）：先核对调用者此刻持有 merge（D-19：合并权在触发时核对，不被便捷入口放宽），再在
+ * 同一个事务里依次走批准与合并这两步：批准的规则与审核命令相同（当前候选、回避名单、阶段名单与前置、审核修订号），合并的规则与
+ * 合并命令相同（预期的来源头与主干头、重算、聚合）；合并条件不全即 `blocked`，批准也不落。开启着的自动合并不在这里触发，合并
+ * 本身清掉它；合并人是调用者，合并审计的 `trigger` 是 `approve_merge`。
+ *
+ * @param context - 见 {@link TeamPullContext}
+ * @param pullId - PR
+ * @param command - 解析过的请求（{@link parseTeamApproveMergeCommand}）
+ * @returns 记下的批准与合并的回执（装了扩展时带 `extension`）
+ * @throws {@link TeamCommitError} `forbidden`（`needs_merge`、`self_review` 等）、`stale`、`blocked`（`details.reasons`）、
+ *   `conflict`，以及审核与合并的其余错误
+ *
+ * @public
+ */
+export function approveAndMergeTeamPull<X = void>(
+  context: TeamPullContext<X>,
+  pullId: string,
+  command: TeamApproveMergeCommand
+): Promise<TeamWithExtension<TeamApproveMergeResult>> {
+  return withReceipt(context, 'approve_merge', pullId, command, async scope => {
+    demandPermission(scope.caller, 'merge', '只有带 merge 的成员能批准并合并');
+    const { operationId, candidateId, expectedRevision, reason, expectedSourceHead, expectedTargetHead } = command;
+    const review: TeamReviewCommand = {
+      operationId,
+      verdict: 'approve',
+      candidateId,
+      reviewerId: null,
+      reason,
+      expectedRevision
+    };
+    const approved = await reviewStep(context, scope, pullId, review);
+    const merge: TeamMergeCommand = { operationId, candidateId, expectedSourceHead, expectedTargetHead };
+    const merged = await mergeStep(context, scope, pullId, merge, scope.caller, { trigger: 'approve_merge' });
+    const result = { review: approved.result, merge: merged.result };
+    return {
+      result,
+      event: { command: 'approve_merge', input: command, steps: [approved.event, merged.event], result },
+      announce: mergeAnnounce(approved.announce, merged.announce)
+    };
+  });
+}
+
+/** 开启自动合并：主干保护不是 `direct`（没有批准可等）、还没开启；记下调用者此刻的权限代次与来源头。 */
+async function autoMergeOf<X>(
+  context: TeamPullContext<X>,
+  { store, caller, now, hooks }: CommandScope<X>,
+  pull: TeamPull
+): Promise<TeamAutoMerge> {
+  const workbench = await hooks.workbench();
+  demandCommit(teamProtectionOf(workbench.policy) !== 'direct', 'state', '直接合并档没有批准可等，不能开启自动合并', {
+    problem: 'no_stages'
+  });
+  demandCommit(pull.autoMerge === null, 'state', '自动合并已经开启', { problem: 'auto_merge_enabled' });
+  const sourceHead = await store.readHead(context.partition, pull.sourceRef);
+  demandCommit(sourceHead, 'state', '来源引用不存在', { problem: 'no_source' });
+  return {
+    enabledBy: caller.userId,
+    generation: caller.generation,
+    sourceHead,
+    enabledAt: new Date(now).toISOString()
+  };
+}
+
+/**
+ * 开启或关闭自动合并（US-338，Admin ADMIN-US-263 AC#6）：持有 merge 的成员对打开着的 PR，带预期的 PR 修订号。开启时记下开启者、
+ * 他此刻的权限代次与来源头（`direct` 档没有批准可等、已开启再开都以 `state` 拒绝）；关闭可以是开启者本人或任一持有 merge 的成员
+ * （没开启时以 `state` 拒绝）。PR 修订号加一。之后的批准怎样触发合并见 {@link reviewTeamPull}。
+ *
+ * @param context - 见 {@link TeamPullContext}
+ * @param pullId - PR
+ * @param command - 解析过的请求（{@link parseTeamAutoMergeCommand}）
+ * @returns 改过的 PR（`autoMerge` 是开启状态；装了扩展时带 `extension`）
+ * @throws {@link TeamCommitError} `forbidden`（`needs_merge`）、`not_found`、`state`（`not_open`、`no_stages`、
+ *   `auto_merge_enabled`、`auto_merge_disabled`）、`conflict`（PR 修订号已变）
+ *
+ * @public
+ */
+export function setTeamAutoMerge<X = void>(
+  context: TeamPullContext<X>,
+  pullId: string,
+  command: TeamAutoMergeCommand
+): Promise<TeamWithExtension<TeamPull>> {
+  return withReceipt(context, 'auto_merge', pullId, command, async scope => {
+    const { store, caller, now } = scope;
+    const { partition } = context;
+    demandPermission(caller, 'merge', '只有带 merge 的成员能开启或关闭自动合并');
+    const pull = await pullIn(store, partition, pullId);
+    demandCommit(pull.state === 'open', 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
+    demandCommit(pull.revision === command.expectedRevision, 'conflict', '数据 PR 已经被别人改过', {
+      revision: pull.revision
+    });
+    demandCommit(command.enabled || pull.autoMerge !== null, 'state', '自动合并没有开启', {
+      problem: 'auto_merge_disabled'
+    });
+    const autoMerge = command.enabled ? await autoMergeOf(context, scope, pull) : null;
+    const next: TeamPull = { ...pull, autoMerge, revision: pull.revision + 1, updatedAt: new Date(now).toISOString() };
+    await store.updatePull(partition, next);
+    return {
+      result: next,
+      event: { command: 'auto_merge', before: pull, input: command, result: next },
+      announce: { kinds: ['pulls'], ids: [pullId] }
     };
   });
 }
@@ -1016,7 +1372,7 @@ export function mergeTeamPull<X = void>(
 /**
  * 关闭或重开 PR：掌舵人（PR 作者，或扩展给的；带 edit）或带 merge 的成员，带预期的 PR 修订号。关闭与重开保留审核历史；
  * 重开之后按当前候选与权限重新判定，不直接恢复成可合并（C05）。重开时同一条来源上不能另有打开着的 PR；装了扩展时
- * `beforeOpenPull` 在这条检查之前运行。
+ * `beforeOpenPull` 在这条检查之前运行。关闭清掉开启着的自动合并，重开不恢复（US-338）。
  *
  * @param context - 见 {@link TeamPullContext}
  * @param pullId - PR
@@ -1053,7 +1409,13 @@ export function setTeamPullState<X = void>(
     if (state === 'open') await hooks.opening({ kind: 'reopen', pull });
     const other = state === 'open' ? await store.openPullOf(partition, pull.sourceRef) : null;
     demandCommit(other === null, 'state', '这条来源已经有打开着的数据 PR', { problem: 'pull_exists' });
-    const next: TeamPull = { ...pull, state, revision: pull.revision + 1, updatedAt: new Date(now).toISOString() };
+    const next: TeamPull = {
+      ...pull,
+      state,
+      autoMerge: null,
+      revision: pull.revision + 1,
+      updatedAt: new Date(now).toISOString()
+    };
     await store.updatePull(partition, next);
     return {
       result: next,

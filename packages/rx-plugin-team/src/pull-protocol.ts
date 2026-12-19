@@ -355,6 +355,23 @@ export interface TeamCandidate {
 export type TeamPullState = 'open' | 'closed' | 'merged';
 
 /**
+ * 一个 PR 上开启着的自动合并（US-338）：开启者、他开启时的权限代次与来源头。之后某次批准写入时，审核事务的末尾复核——开启者仍是
+ * 有效成员、持有 read 与 merge、权限代次未变、来源头未变——都满足且合并条件全部满足就以开启者的身份合并；复核不过即清掉。
+ *
+ * @public
+ */
+export interface TeamAutoMerge {
+  /** 开启者：自动合并时的合并人与主干提交的作者 */
+  readonly enabledBy: string;
+  /** 开启时开启者的权限代次：之后任何针对他的成员命令都让它变，改回原来的权限也不恢复 */
+  readonly generation: number;
+  /** 开启时来源引用的头：来源在开启之后推进过即失效 */
+  readonly sourceHead: string;
+  /** 开启时间（ISO 8601） */
+  readonly enabledAt: string;
+}
+
+/**
  * 一个数据 PR：把来源引用（任务分支）合进主干。
  *
  * @public
@@ -367,7 +384,7 @@ export interface TeamPull {
   /** 作者：建 PR 的成员 */
   readonly authorId: string;
   readonly state: TeamPullState;
-  /** PR 修订号：生成候选、关闭、重开与合并各加一；改动 PR 时带预期值 */
+  /** PR 修订号：生成候选、关闭、重开、合并与开关自动合并（US-338）各加一；改动 PR 时带预期值 */
   readonly revision: number;
   /** 当前候选；还没生成时为 `null` */
   readonly candidateId: string | null;
@@ -375,6 +392,8 @@ export interface TeamPull {
   readonly mergeCommitId: string | null;
   /** 合并人 */
   readonly mergedBy: string | null;
+  /** 开启着的自动合并（US-338）；没开启为 `null`。合并与关闭 PR 都清掉它 */
+  readonly autoMerge: TeamAutoMerge | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -483,6 +502,12 @@ export interface TeamPullEntries {
   readonly close: boolean;
   /** 重开：同上 */
   readonly reopen: boolean;
+  /** 批准并合并（US-338）：能批准、有 merge，且记下这份批准之后没有任何阻塞原因 */
+  readonly approveAndMerge: boolean;
+  /** 开启自动合并（US-338）：打开着的 PR、有 merge、主干保护不是 `direct`、还没开启 */
+  readonly enableAutoMerge: boolean;
+  /** 关闭自动合并（US-338）：打开着的 PR、有 merge、已开启 */
+  readonly disableAutoMerge: boolean;
 }
 
 /**
@@ -549,6 +574,63 @@ export interface TeamMergeReceipt {
   readonly revision: number;
   /** 压缩合并（US-336）时带：候选引用、来源引用与合并时的来源头；双父合并不带 */
   readonly squash?: TeamSquashMerge;
+}
+
+/**
+ * 自动合并复核不过（US-338）：批准照常记下、不合并，开启状态清掉。
+ *
+ * @public
+ */
+export interface TeamAutoMergeLapse {
+  /** 开启者 */
+  readonly enabledBy: string;
+  /**
+   * 失效原因：`permission` 开启者不再是有效成员、没有 read 或 merge，或权限代次变了；`source_updated` 来源引用在开启之后推进过
+   */
+  readonly reason: 'permission' | 'source_updated';
+}
+
+/**
+ * 审核命令的结果：记下的审核；这份批准触发了自动合并（US-338）时另带合并的回执，复核不过时另带失效原因。
+ *
+ * @public
+ */
+export interface TeamReviewResult extends TeamReview {
+  /** 这份批准触发的自动合并的回执：合并人与主干提交的作者是开启者 */
+  readonly autoMerged?: TeamMergeReceipt;
+  /** 复核不过：开启状态已清掉 */
+  readonly autoMergeLapsed?: TeamAutoMergeLapse;
+}
+
+/**
+ * 一步送审的结果（US-338）：建出的 PR（已带候选）与候选；候选可以带冲突，等作者裁决。
+ *
+ * @public
+ */
+export interface TeamSubmitResult {
+  readonly pull: TeamPull;
+  readonly candidate: TeamCandidate;
+}
+
+/**
+ * 一键合并的结果（US-338）：已合并的 PR、合并的候选与合并的回执。
+ *
+ * @public
+ */
+export interface TeamMergeBranchResult {
+  readonly pull: TeamPull;
+  readonly candidate: TeamCandidate;
+  readonly merge: TeamMergeReceipt;
+}
+
+/**
+ * 批准并合并的结果（US-338）：记下的批准与合并的回执。
+ *
+ * @public
+ */
+export interface TeamApproveMergeResult {
+  readonly review: TeamReview;
+  readonly merge: TeamMergeReceipt;
 }
 
 /** PR 标识：字母、数字、下划线与连字符，至多 64 位（服务端生成 UUID）。 */

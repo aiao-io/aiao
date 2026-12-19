@@ -8,7 +8,9 @@
  * - `POST commits`：上传一批提交（US-321）；
  * - `GET workbench`、`POST workbench/schema`、`POST workbench/policy`：读工作台、登记 schema 版本、改合并规则；
  * - `GET pulls`、`POST pulls`：列出与新建数据 PR；`GET pulls/:pullId`：读一个 PR（候选、审核、阻塞原因与调用者的入口）；
- * - `POST pulls/:pullId/candidates`、`reviews`、`merge`、`close`、`reopen`：生成候选、审核、合并、关闭与重开。
+ * - `POST pulls/:pullId/candidates`、`reviews`、`merge`、`close`、`reopen`：生成候选、审核、合并、关闭与重开；
+ * - 组合命令（US-338）：`POST pulls/submit` 一步送审、`POST pulls/merge-branch` 一键合并、`POST pulls/:pullId/approve-merge`
+ *   批准并合并、`POST pulls/:pullId/auto-merge` 开启或关闭自动合并。
  *
  * 下载不经这里：客户端经 PostgREST 调只读函数 `rx_team_commit_page()`，授权由 RLS 投影的成员资格条件裁决。身份来自每个请求
  * 本地验签的 Supabase access token（`@aiao/supabase-jwt`，稳态不访问 Auth）；成员资格与权限在命令的事务里按成员表裁决，
@@ -34,19 +36,25 @@ import { isTeamPullId, type TeamMergePolicy } from '../pull-protocol.js';
 import { parseTeamCommitUpload, uploadTeamCommits } from './commit-engine.js';
 import type { TeamServerExtension } from './extension.js';
 import {
+  approveAndMergeTeamPull,
   createTeamPull,
   generateTeamCandidate,
   listTeamPulls,
+  mergeTeamBranch,
   mergeTeamPull,
   readTeamPull,
   readTeamWorkbench,
   registerTeamSchema,
   reviewTeamPull,
+  setTeamAutoMerge,
   setTeamMergePolicy,
   setTeamPullState,
+  submitTeamPull,
   type TeamPullContext
 } from './pull-engine.js';
 import {
+  parseTeamApproveMergeCommand,
+  parseTeamAutoMergeCommand,
   parseTeamCandidateCommand,
   parseTeamMergeCommand,
   parseTeamMergePolicy,
@@ -54,7 +62,8 @@ import {
   parseTeamPullCreateCommand,
   parseTeamPullStateCommand,
   parseTeamReviewCommand,
-  parseTeamSchemaCommand
+  parseTeamSchemaCommand,
+  parseTeamSubmitCommand
 } from './pull-parse.js';
 import type { TeamPullDatabase } from './pull-store.js';
 
@@ -210,6 +219,21 @@ function pullEndpoint<X>(
     return withBody(options, (context, body) =>
       setTeamPullState(context, pullId, 'open', parseTeamPullStateCommand(body))
     );
+  if (action === 'approve-merge')
+    return withBody(options, (context, body) =>
+      approveAndMergeTeamPull(context, pullId, parseTeamApproveMergeCommand(body))
+    );
+  if (action === 'auto-merge')
+    return withBody(options, (context, body) => setTeamAutoMerge(context, pullId, parseTeamAutoMergeCommand(body)));
+  return null;
+}
+
+/** 建出新 PR 的组合命令（US-338）：`POST pulls/submit` 与 `POST pulls/merge-branch`。 */
+function raiseEndpoint<X>(options: TeamCommitHandlerOptions<X>, name: string): Endpoint<X> | null {
+  if (name === 'submit')
+    return withBody(options, (context, body) => submitTeamPull(context, parseTeamSubmitCommand(body)));
+  if (name === 'merge-branch')
+    return withBody(options, (context, body) => mergeTeamBranch(context, parseTeamSubmitCommand(body)));
   return null;
 }
 
@@ -240,6 +264,8 @@ function endpointOf<X>(options: TeamCommitHandlerOptions<X>, route: Route): Endp
     return withBody(options, (context, body) => setTeamMergePolicy(context, parseTeamPolicyCommand(body)));
   const pullRoute = head === 'pulls' && second !== undefined;
   demandCommit(!pullRoute || isTeamPullId(second), 'not_found', '接口不存在');
+  const raise = post && pullRoute && third === undefined ? raiseEndpoint(options, second) : null;
+  if (raise !== null) return raise;
   const action = post && pullRoute && extra.length === 0 ? pullEndpoint(options, second, third) : null;
   const endpoint = action ?? (extra.length === 0 ? table[shape] : undefined);
   demandCommit(endpoint, 'not_found', '接口不存在');

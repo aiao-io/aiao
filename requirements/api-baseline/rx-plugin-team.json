@@ -42,6 +42,18 @@
         "kind": "value"
       },
       {
+        "name": "TeamApproveMergeResult",
+        "kind": "type"
+      },
+      {
+        "name": "TeamAutoMerge",
+        "kind": "type"
+      },
+      {
+        "name": "TeamAutoMergeLapse",
+        "kind": "type"
+      },
+      {
         "name": "TeamCandidate",
         "kind": "type"
       },
@@ -250,6 +262,10 @@
         "kind": "type"
       },
       {
+        "name": "TeamMergeBranchResult",
+        "kind": "type"
+      },
+      {
         "name": "TeamMergeMethod",
         "kind": "type"
       },
@@ -314,6 +330,10 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullRaiseRequest",
+        "kind": "type"
+      },
+      {
         "name": "TeamPullSession",
         "kind": "both"
       },
@@ -354,6 +374,10 @@
         "kind": "type"
       },
       {
+        "name": "TeamReviewResult",
+        "kind": "type"
+      },
+      {
         "name": "TeamReviewVerdict",
         "kind": "type"
       },
@@ -391,6 +415,10 @@
       },
       {
         "name": "TeamStageProgress",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSubmitResult",
         "kind": "type"
       },
       {
@@ -440,6 +468,10 @@
         "kind": "value"
       },
       {
+        "name": "approveAndMergeTeamPull",
+        "kind": "value"
+      },
+      {
         "name": "assertTeamSchema",
         "kind": "value"
       },
@@ -460,11 +492,23 @@
         "kind": "value"
       },
       {
+        "name": "mergeTeamBranch",
+        "kind": "value"
+      },
+      {
         "name": "mergeTeamPull",
         "kind": "value"
       },
       {
         "name": "mergeTeamRecords",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamApproveMergeCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamAutoMergeCommand",
         "kind": "value"
       },
       {
@@ -504,6 +548,10 @@
         "kind": "value"
       },
       {
+        "name": "parseTeamSubmitCommand",
+        "kind": "value"
+      },
+      {
         "name": "pgCommitDatabase",
         "kind": "value"
       },
@@ -528,6 +576,10 @@
         "kind": "value"
       },
       {
+        "name": "setTeamAutoMerge",
+        "kind": "value"
+      },
+      {
         "name": "setTeamMergePolicy",
         "kind": "value"
       },
@@ -536,7 +588,19 @@
         "kind": "value"
       },
       {
+        "name": "submitTeamPull",
+        "kind": "value"
+      },
+      {
+        "name": "TeamApproveMergeCommand",
+        "kind": "type"
+      },
+      {
         "name": "TeamAuditEntry",
+        "kind": "type"
+      },
+      {
+        "name": "TeamAutoMergeCommand",
         "kind": "type"
       },
       {
@@ -777,6 +841,10 @@
       },
       {
         "name": "TeamStoredWorkbench",
+        "kind": "type"
+      },
+      {
+        "name": "TeamSubmitCommand",
         "kind": "type"
       },
       {

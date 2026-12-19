@@ -288,6 +288,31 @@ await pulls.setPolicy(partition, {
    - **来源分支终态**：压缩合并过的来源引用不再收上传、不能再作 PR 的来源，以 `state`（`source_merged`，`details.pullId` 是合并它的 PR）拒绝；继续改就从主干开新分支。从它的提交另开引用照样能上传，但生成候选时找不到可信的共同起点（`already_merged`）。
 6. **回到各端**：其他设备 `commitSync(...).pull({ ref: 'main', ... })` 把合并提交连同它带进来的侧枝导入本地主干（US-321）；压缩合并的工作台带 `landing` 拉取（上文「提交图的远端交换 · 客户端」）。
 
+### 组合命令
+
+四个常用的连续动作各是一条服务端命令（US-338），在一个事务里全有或全无，一条回执（按调用者区分）、一次团队频道通知；锁顺序不变（团队行 → 成员行 → PR 行 → 引用），候选绑定、审核聚合、回避名单与唯一写入口一条不放宽，规则与分开的单条命令相同：
+
+- **一步送审**（`submit`，`POST pulls/submit`）：建 PR 并生成候选（没有冲突选择），带预期的来源头 `expectedSourceHead`：建 PR 时读到的来源头与候选绑定的来源头都必须是它，否则 `stale`（`source_moved`，`details.source` 是现在的来源头），PR、候选与回执都不写。有冲突也成功，候选带着冲突等作者裁决。交回 `{ pull, candidate }`。
+- **一键合并**（`mergeBranch`，`POST pulls/merge-branch`）：只在 `direct` 档（别的档位 `forbidden`：`review_required`）；调用者同时持有 `edit` 与 `merge`，且是来源分支的作者，即新 PR 的掌舵人（平台默认是建 PR 的调用者，应用可经扩展的 `pullSteward` 收紧，比如只有分支的所有者，不是时 `forbidden`：`not_source_author`）。建 PR、生成候选、检查、合并一个事务：有冲突或检查有发现即 `blocked`（`details.reasons` 为 `conflicts` / `checks_failed`，`details.conflicts` 与 `details.findings` 列出它们），整笔回滚，不留打开的 PR 与候选。交回 `{ pull, candidate, merge }`，合并审计的 `details.trigger` 是 `merge_branch`。
+- **批准并合并**（`approveAndMerge`，`POST pulls/:pullId/approve-merge`）：先核对调用者此刻持有 `merge`，再依次走批准（当前候选、回避名单、阶段名单与前置、审核修订号）与合并（预期的来源头与主干头、重算、聚合）；合并条件不全即 `blocked`，批准也不落。交回 `{ review, merge }`，合并审计的 `trigger` 是 `approve_merge`。
+- **自动合并**（`autoMerge`，`POST pulls/:pullId/auto-merge`，带 `enabled` 与预期的 PR 修订号）：持有 `merge` 的成员对打开着的 PR 开启或关闭，PR 修订号加一。开启时 PR 的 `autoMerge` 记下开启者、他此刻的权限代次与来源头（`direct` 档没有批准可等、已开启再开、没开启就关都是 `state`）。之后某次**批准**写入时，审核事务的末尾复核：开启者仍是有效成员、持有 `read` 与 `merge`、权限代次未变（改过一次再改回也算变）、来源头未变。都满足且合并条件全部满足（与合并同一份推导，含扩展的阻塞）就在同一个事务里以开启者的身份合并（主干提交的作者与合并人都是开启者，审计的 `trigger` 是 `auto_merge`、`triggeredBy` 是这名审核者），审核结果带 `autoMerged`（合并的回执，回执是审核者的）；复核不过只记批准、清掉开启状态，结果带 `autoMergeLapsed`（`permission` / `source_updated`）；条件不全时开启状态保留：自动合并只在批准时触发，之后撤销要求修改、修好检查、重新生成候选都不触发。合并（含批准并合并）与关闭 PR 都清掉开启状态，重开不恢复。
+
+```ts
+// 一步送审：送审时来源被另一台设备推进了就是 stale，审核者不会看到作者没见过的内容
+const { pull } = await team.pulls.submit(partition, { sourceRef: 'tasks/42', title: '调价', expectedSourceHead: head });
+
+// direct 档的「合并到主干」
+await team.pulls.mergeBranch(partition, { sourceRef: 'tasks/43', title: '改错字', expectedSourceHead: head43 });
+
+// 会话：还没有 PR 时传 null，submit / mergeBranch 建出 PR 之后会话就跟着它
+const session = team.pull(partition, null);
+await session.submit({ sourceRef: 'tasks/42', title: '调价', expectedSourceHead: head });
+if (session.snapshot.can.enableAutoMerge) await session.setAutoMerge(true);
+if (session.snapshot.can.approveAndMerge) await session.approveAndMerge('看过了');
+```
+
+读 PR 的 `viewer.can` 多了三个入口：`approveAndMerge`（能批准、有 `merge`，且记下这份批准之后没有任何阻塞）、`enableAutoMerge`、`disableAutoMerge`。装了扩展时，组合命令是一条命令、一次 `afterCommand`：事件的 `command` 是 `submit`、`merge_branch` 或 `approve_merge`，`steps` 依次带着单步的事件（`create`、`candidate`、`review`、`merge`，形状与单条命令相同）；开关是 `auto_merge`；触发了自动合并或复核不过的审核事件另带 `autoMerge`（`{ outcome: 'merged', merge }` 或 `{ outcome: 'lapsed', lapse }`）。
+
 ### 客户端
 
 ```ts
@@ -311,13 +336,13 @@ await session.refresh();
 if (session.snapshot.can.merge) await session.merge();
 ```
 
-Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`status`、`view`、`can`、`blockers`、`lastMerge`、`error`，三端同名同义）。错误码在提交交换的基础上多了三个：`stale`（候选不是当前的，或头已经变了，要重新生成）、`state`（`details.problem` 指明哪一种，如 `not_open`、`pull_exists`、`not_approvable`、`source_merged`、`nothing_to_squash`）、`blocked`（`details.reasons` 列出 `conflicts`、`checks_failed`、`changes_requested`、`approvals_missing` 或 `stage_waiting`）。
+Angular / React / Vue 用各自绑定包的 `useTeamPull(session)` 订阅（`status`、`view`、`can`、`blockers`、`lastMerge`、`error`，三端同名同义；`lastMerge` 也是一键合并、批准并合并与触发自动合并的批准交回的合并回执）。错误码在提交交换的基础上多了三个：`stale`（候选不是当前的，或头已经变了，要重新生成）、`state`（`details.problem` 指明哪一种，如 `not_open`、`pull_exists`、`not_approvable`、`source_merged`、`nothing_to_squash`）、`blocked`（`details.reasons` 列出 `conflicts`、`checks_failed`、`changes_requested`、`approvals_missing` 或 `stage_waiting`）。
 
 `@aiao/rx-plugin-team/testing` 交出内存里的命令入口（`memoryTeamServer()`：真的领域引擎与处理函数，存储在内存里、令牌是 `memory:<用户>`）与造提交的 `teamTestCommit()`，应用与三端绑定的用例不起 Supabase 也能跑通成员矩阵与服务端结果。
 
 ### 部署
 
-参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数，和 `rx_team_commit_page()` 在主干上转给的 `rx_team.trunk_page()`（US-336，客户端不能直接调用；早先装的库重跑 `07` 时补记侧枝的主干序号，重跑不改任何东西）。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen}`。
+参考 SQL `sql/07-pulls.sql` 在 `06` 之后执行：工作台、schema 历史、主干内容、主干上的提交、PR、候选、审核、审计与 PR 回执九张表（`rx_team`，客户端没有任何权限；命令入口的角色对候选、审核与审计只能读与追加），以及命令入口锁团队行、读成员与发通知用的三个定义者函数，和 `rx_team_commit_page()` 在主干上转给的 `rx_team.trunk_page()`（US-336，客户端不能直接调用；早先装的库重跑 `07` 时补记侧枝的主干序号，重跑不改任何东西）。PR 行上的自动合并四列（`auto_merge_by`、`auto_merge_generation`、`auto_merge_source`、`auto_merge_at`，同在同缺、只在打开着的 PR 上，US-338）对早先装的库照样补上，重跑不改任何东西。命令入口与提交交换是同一个（上文「部署命令入口」），接口都在 `<入口>/teams/:teamId/apps/:appId` 之下：`GET workbench`、`POST workbench/schema`、`POST workbench/policy`、`GET pulls`、`POST pulls`、`POST pulls/submit`、`POST pulls/merge-branch`、`GET pulls/:pullId`、`POST pulls/:pullId/{candidates,reviews,merge,close,reopen,approve-merge,auto-merge}`。
 
 ## 服务端扩展点
 
@@ -367,4 +392,4 @@ Deno.serve(teamCommitHandlerFromEnv(Deno.env.toObject(), { database, extension, 
 
 ## 验收
 
-`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记与压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。
+`pnpm nx run rx-plugin-team:test-stack` 起一个一次性 Supabase 栈（不碰本 checkout 的共享测试栈）、只装本包的参考 SQL，分三组跑：先在回滚的事务里比较拆分授权文件前后装出来的目录（US-335）；再只装 `01`～`07`、加一个测试用的应用授权函数，跑平台读取、频道与应用自己的 RLS 都可读、重跑 `02` 不碰应用函数的用例（US-335）；最后全部照装，经 PostgREST 与 Realtime 跑成员、邀请、撤权、在线成员与频道授权的用例，把命令入口以 Node 与 Edge Function 两种形态部署进栈的网络，用真实的 AiaoRx 设备跑上传、下载、分叉与授权的用例，以及数据 PR 的候选、审核、合并、回滚、幂等、schema 登记与压缩合并（US-336：单父版本、按主干序号下载与执行计划、设备落地、来源终态、两种形状混存）的用例、组合命令（一步送审、一键合并、批准并合并与自动合并，US-338）的用例，跑完删掉入口容器、整栈删除。`pnpm nx run rx-plugin-team:test-runtimes` 把命令入口的用例（提交交换与数据 PR）打包之后在 Node 与 Supabase Edge Runtime 里各跑一遍。`pnpm nx run rx-plugin-team:generate-sql` 从模板重新生成 `02`、`03`、`08` 三份（参数在 `scripts/team-sql.mjs`）。

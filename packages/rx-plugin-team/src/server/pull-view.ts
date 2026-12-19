@@ -208,7 +208,53 @@ export const authoredBy = (pull: TeamPull, candidate: TeamCandidate | null, user
   userId === pull.authorId || (candidate?.sourceAuthors.includes(userId) ?? false);
 
 /**
- * 调用者此刻在这个 PR 上能用的入口：与批准、要求修改、撤销、合并、生成候选、关闭与重开的服务端裁决同一份条件。
+ * 加上一条审核之后的聚合（纯计算：审核记录加上这一条，成员里补上审核者）。审核命令交给扩展的聚合与「批准并合并」的入口共用。
+ *
+ * @param workbench - 工作台
+ * @param status - {@link teamPullStatus} 的结果
+ * @param caller - 审核者
+ * @param review - 这条审核
+ * @returns 聚合
+ */
+export function aggregateWith(
+  workbench: TeamStoredWorkbench,
+  status: TeamPullStatus,
+  caller: TeamMemberState,
+  review: TeamReview
+): TeamReviewAggregate {
+  return aggregateTeamReviews({
+    policy: resolvedPolicy(workbench.policy),
+    reviews: [...status.reviews, review],
+    members: new Map([...status.members, [caller.userId, caller]]),
+    candidate: status.candidate,
+    approvalBases: status.approvalBases,
+    excluded: status.excluded
+  });
+}
+
+/**
+ * 记下调用者对当前候选的批准之后是否再没有阻塞（US-338「批准并合并」的入口）：除了缺批准之外没有别的阻塞，且加上这份批准之后
+ * 各阶段都凑齐。
+ */
+function clearAfterApproval(workbench: TeamStoredWorkbench, status: TeamPullStatus, caller: TeamMemberState): boolean {
+  if (status.candidate === null || status.blockers.some(blocker => blocker !== 'approvals_missing')) return false;
+  const seq = Math.max(0, ...status.reviews.map(review => review.seq)) + 1;
+  const approval: TeamReview = {
+    seq,
+    reviewerId: caller.userId,
+    verdict: 'approve',
+    candidateId: status.candidate.candidateId,
+    generation: caller.generation,
+    dismissedReviewerId: null,
+    reason: '',
+    createdAt: ''
+  };
+  return aggregateWith(workbench, status, caller, approval).approved;
+}
+
+/**
+ * 调用者此刻在这个 PR 上能用的入口：与批准、要求修改、撤销、合并、生成候选、关闭与重开的服务端裁决同一份条件；批准并合并与开关
+ * 自动合并（US-338）同理。
  *
  * @param workbench - 工作台
  * @param pull - PR
@@ -232,6 +278,8 @@ export function teamPullEntries(
     !status.excluded.has(caller.userId) &&
     teamListedInStages(workbench.policy, caller.userId) &&
     teamStageWaiting(workbench.policy, status.aggregate.stages, caller.userId).length === 0;
+  const merger = open && caller.permissions.includes('merge');
+  const staged = teamProtectionOf(workbench.policy) !== 'direct';
   return {
     generateCandidate: open && canSteer(status, caller),
     approve,
@@ -242,9 +290,12 @@ export function teamPullEntries(
       caller.permissions.includes('manage') &&
       !status.excluded.has(caller.userId) &&
       status.aggregate.changesRequestedBy.length > 0,
-    merge: open && caller.permissions.includes('merge') && status.blockers.length === 0,
+    merge: merger && status.blockers.length === 0,
     close: open && canSteer(status, caller),
-    reopen: pull.state === 'closed' && canSteer(status, caller)
+    reopen: pull.state === 'closed' && canSteer(status, caller),
+    approveAndMerge: approve && merger && clearAfterApproval(workbench, status, caller),
+    enableAutoMerge: merger && staged && pull.autoMerge === null,
+    disableAutoMerge: merger && pull.autoMerge !== null
   };
 }
 

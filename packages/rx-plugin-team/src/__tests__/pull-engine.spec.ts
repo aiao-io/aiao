@@ -285,7 +285,10 @@ describe('AC#4 阻塞原因', () => {
       dismiss: false,
       merge: false,
       close: false,
-      reopen: false
+      reopen: false,
+      approveAndMerge: false,
+      enableAutoMerge: false,
+      disableAutoMerge: false
     });
   });
 });

@@ -15,13 +15,17 @@ import {
   type TeamWithExtension
 } from '../commit-protocol.js';
 import type {
+  TeamApproveMergeResult,
+  TeamAutoMergeLapse,
   TeamCandidate,
   TeamExtensionBlocker,
   TeamMergeBlocker,
+  TeamMergeBranchResult,
   TeamMergeReceipt,
   TeamPull,
   TeamRecordKey,
   TeamReview,
+  TeamSubmitResult,
   TeamWorkbench
 } from '../pull-protocol.js';
 import { canonicalJson, type TeamRecord, type TeamRecordDelta } from '../pull-records.js';
@@ -29,7 +33,14 @@ import type { TeamMemberState, TeamReviewAggregate } from '../pull-rules.js';
 import type { TeamCommitUploadCommand } from './commit-engine.js';
 import type { TeamCommitRefState } from './commit-store.js';
 import { isPlatformTransient, sqlstateOf, TeamReadOnlyViolation, unavailableOf } from './pg-commit-store.js';
-import type { TeamCandidateCommand, TeamPullCreateCommand, TeamReviewCommand } from './pull-parse.js';
+import type {
+  TeamApproveMergeCommand,
+  TeamAutoMergeCommand,
+  TeamCandidateCommand,
+  TeamPullCreateCommand,
+  TeamReviewCommand,
+  TeamSubmitCommand
+} from './pull-parse.js';
 import type { TeamAppBinding, TeamPullDatabase, TeamPullStore, TeamStoredWorkbench } from './pull-store.js';
 
 /**
@@ -166,10 +177,23 @@ export interface TeamPullStatusView {
  * @public
  */
 export type TeamCommandName =
-  'upload' | 'schema' | 'policy' | 'create' | 'candidate' | 'review' | 'merge' | 'close' | 'reopen';
+  | 'upload'
+  | 'schema'
+  | 'policy'
+  | 'create'
+  | 'candidate'
+  | 'review'
+  | 'merge'
+  | 'close'
+  | 'reopen'
+  | 'submit'
+  | 'merge_branch'
+  | 'approve_merge'
+  | 'auto_merge';
 
 /**
- * 交给 `afterCommand` 的事件：命令的输入、写之前的状态与结果。开放的联合，之后的平台故事会加成员。
+ * 交给 `afterCommand` 的事件：命令的输入、写之前的状态与结果。开放的联合，之后的平台故事会加成员。组合命令（US-338：一步送审、
+ * 一键合并、批准并合并）是一条命令、一次 `afterCommand`，`steps` 依次带着它执行的单步的事件。
  *
  * @public
  */
@@ -203,6 +227,13 @@ export type TeamCommandEvent =
       readonly result: TeamReview;
       /** 记下这条审核之后的聚合 */
       readonly aggregate: TeamReviewAggregate;
+      /**
+       * 这份批准之后的自动合并（US-338）：合并了（带合并这一步的事件，合并人是开启者），或复核不过、已清掉开启状态。PR 没开启自动合并、
+       * 或条件不全而保留开启状态时不出现
+       */
+      readonly autoMerge?:
+        | { readonly outcome: 'merged'; readonly merge: Extract<TeamCommandEvent, { readonly command: 'merge' }> }
+        | { readonly outcome: 'lapsed'; readonly lapse: TeamAutoMergeLapse };
     }
   | {
       readonly command: 'merge';
@@ -215,6 +246,33 @@ export type TeamCommandEvent =
       readonly result: TeamMergeReceipt;
     }
   | { readonly command: 'close' | 'reopen'; readonly before: TeamPull; readonly result: TeamPull }
+  | {
+      readonly command: 'submit';
+      readonly input: TeamSubmitCommand;
+      /** 依次执行的单步：建 PR、生成候选，形状与单条命令的事件相同（US-338） */
+      readonly steps: readonly TeamCommandEvent[];
+      readonly result: TeamSubmitResult;
+    }
+  | {
+      readonly command: 'merge_branch';
+      readonly input: TeamSubmitCommand;
+      /** 依次执行的单步：建 PR、生成候选、合并（US-338） */
+      readonly steps: readonly TeamCommandEvent[];
+      readonly result: TeamMergeBranchResult;
+    }
+  | {
+      readonly command: 'approve_merge';
+      readonly input: TeamApproveMergeCommand;
+      /** 依次执行的单步：批准、合并（US-338） */
+      readonly steps: readonly TeamCommandEvent[];
+      readonly result: TeamApproveMergeResult;
+    }
+  | {
+      readonly command: 'auto_merge';
+      readonly before: TeamPull;
+      readonly input: TeamAutoMergeCommand;
+      readonly result: TeamPull;
+    }
   | { readonly command: 'policy'; readonly before: TeamStoredWorkbench; readonly result: TeamWorkbench }
   | { readonly command: 'schema'; readonly before: TeamStoredWorkbench | null; readonly result: TeamWorkbench };
 

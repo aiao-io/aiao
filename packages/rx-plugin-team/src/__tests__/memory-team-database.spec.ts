@@ -50,6 +50,7 @@ const pull = {
   candidateId: null,
   mergeCommitId: null,
   mergedBy: null,
+  autoMerge: null,
   createdAt: '2026-12-18T00:00:00.000Z',
   updatedAt: '2026-12-18T00:00:00.000Z'
 };

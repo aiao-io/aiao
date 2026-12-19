@@ -86,6 +86,9 @@ export {
   teamProtectionOf,
   teamSystemFields,
   type TeamApprovalStage,
+  type TeamApproveMergeResult,
+  type TeamAutoMerge,
+  type TeamAutoMergeLapse,
   type TeamCandidate,
   type TeamCandidateSummary,
   type TeamCheckFinding,
@@ -93,6 +96,7 @@ export {
   type TeamConflictLocation,
   type TeamExtensionBlocker,
   type TeamMergeBlocker,
+  type TeamMergeBranchResult,
   type TeamMergeMethod,
   type TeamMergePolicy,
   type TeamMergeReceipt,
@@ -105,12 +109,14 @@ export {
   type TeamResolution,
   type TeamResolvedApprovalStage,
   type TeamReview,
+  type TeamReviewResult,
   type TeamReviewVerdict,
   type TeamSchemaEntity,
   type TeamSchemaField,
   type TeamSchemaManifest,
   type TeamSquashMerge,
   type TeamStageProgress,
+  type TeamSubmitResult,
   type TeamWorkbench
 } from './pull-protocol.js';
 export {
@@ -119,6 +125,7 @@ export {
   teamSchemaOf,
   type TeamPullClientOptions,
   type TeamPullCommandOptions,
+  type TeamPullRaiseRequest,
   type TeamPullSessionOptions,
   type TeamPullSessionState,
   type TeamPullSessionStatus

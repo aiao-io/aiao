@@ -118,7 +118,7 @@ FROM owner o
 WHERE s.team_id = o.team_id AND s.app_id = o.app_id AND s.commit_id = o.commit_id
   AND s.mainline_seq IS NULL AND s.merge_seq IS NULL;
 
--- 数据 PR：来源引用（任务分支）合进主干。revision 是 PR 修订号（生成候选、关闭、重开、合并各加一）；
+-- 数据 PR：来源引用（任务分支）合进主干。revision 是 PR 修订号（生成候选、关闭、重开、合并与开关自动合并各加一）；
 -- 同一条来源引用同时至多一个打开着的 PR。
 CREATE TABLE IF NOT EXISTS rx_team.pulls (
   team_id text NOT NULL,
@@ -142,6 +142,24 @@ CREATE TABLE IF NOT EXISTS rx_team.pulls (
   CONSTRAINT pulls_revision_positive CHECK (revision >= 1)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS pulls_open_source ON rx_team.pulls (team_id, app_id, source_ref) WHERE state = 'open';
+-- 自动合并（US-338）：开启者、他开启时的权限代次、来源头与开启时间，四列同在同缺；只有打开着的 PR 带它（合并与关闭都清掉）。
+-- 之后某次批准写入时，命令入口在同一个审核事务里复核开启者与来源头，条件全部满足即以开启者的身份合并。早先装的表照样补上
+-- （ADD COLUMN IF NOT EXISTS 与约束检查都幂等，重跑不改任何东西）。
+ALTER TABLE rx_team.pulls
+  ADD COLUMN IF NOT EXISTS auto_merge_by text,
+  ADD COLUMN IF NOT EXISTS auto_merge_generation integer,
+  ADD COLUMN IF NOT EXISTS auto_merge_source text,
+  ADD COLUMN IF NOT EXISTS auto_merge_at timestamptz;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.pulls'::regclass AND conname = 'pulls_auto_merge') THEN
+    ALTER TABLE rx_team.pulls ADD CONSTRAINT pulls_auto_merge CHECK (
+      (auto_merge_by IS NULL) = (auto_merge_generation IS NULL)
+      AND (auto_merge_by IS NULL) = (auto_merge_source IS NULL)
+      AND (auto_merge_by IS NULL) = (auto_merge_at IS NULL)
+      AND (auto_merge_by IS NULL OR state = 'open'));
+  END IF;
+END $$;
 
 -- 合并候选：服务端生成、不可变（命令入口的角色只有 SELECT 与 INSERT）。绑定共同起点 B、来源头 S、目标头 T、冲突选择、
 -- 结果摘要与摘要指纹、检查发现、schema 版本与规则版本；approval_base 是批准归属（保留已有批准时沿用旧候选的）。

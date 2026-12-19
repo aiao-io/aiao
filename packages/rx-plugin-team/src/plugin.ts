@@ -185,11 +185,11 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
    * 一个数据 PR 的会话（US-322）：读它、按它的状态发命令，状态流给三端的 `useTeamPull` 订阅。
    *
    * @param partition - 分区：团队 × 应用
-   * @param pullId - PR
+   * @param pullId - PR；`null` 表示还没有，由会话的 `submit()` 或 `mergeBranch()` 建出（US-338）
    * @returns 会话（还没读，调 `refresh()` 读）
    * @throws Error 没配命令入口（`commands`）
    */
-  pull(partition: TeamCommitPartition, pullId: string): TeamPullSession {
+  pull(partition: TeamCommitPartition, pullId: string | null): TeamPullSession {
     if (!this.pulls) throw new Error('aiaoRxPluginTeam needs { commands: { url } } for data pull requests');
     return new TeamPullSession({ client: this.pulls, partition, pullId });
   }

@@ -13,7 +13,10 @@
  *   {@link generateTeamCandidate}、{@link reviewTeamPull}、{@link mergeTeamPull} 等）、三方字段级合并 {@link mergeTeamRecords}、
  *   schema 清单驱动的检查 {@link checkTeamRecords} 与审核聚合 {@link aggregateTeamReviews}；
  * - 事务内扩展点（US-334）：{@link TeamServerExtension} 的钩子在平台的同一个事务、同一把锁之下运行，应用的存储经
- *   {@link pgTeamDatabase} 与平台共用一条连接，应用自己的命令用 {@link pgTeamTransaction} 与 {@link pgTeamStore}。
+ *   {@link pgTeamDatabase} 与平台共用一条连接，应用自己的命令用 {@link pgTeamTransaction} 与 {@link pgTeamStore}；
+ * - 组合命令（US-338）：一步送审 {@link submitTeamPull}、一键合并 {@link mergeTeamBranch}、批准并合并
+ *   {@link approveAndMergeTeamPull} 与自动合并的开关 {@link setTeamAutoMerge}（最后一个批准在 {@link reviewTeamPull} 的事务里
+ *   触发合并），各在一个事务里全有或全无。
  *
  * @packageDocumentation
  */
@@ -110,19 +113,25 @@ export {
 } from './server/pg-commit-store.js';
 export { pgCommitDatabase, pgTeamDatabase, pgTeamStore } from './server/pg-pull-store.js';
 export {
+  approveAndMergeTeamPull,
   createTeamPull,
   generateTeamCandidate,
   listTeamPulls,
+  mergeTeamBranch,
   mergeTeamPull,
   readTeamPull,
   readTeamWorkbench,
   registerTeamSchema,
   reviewTeamPull,
+  setTeamAutoMerge,
   setTeamMergePolicy,
   setTeamPullState,
+  submitTeamPull,
   type TeamPullContext
 } from './server/pull-engine.js';
 export {
+  parseTeamApproveMergeCommand,
+  parseTeamAutoMergeCommand,
   parseTeamCandidateCommand,
   parseTeamMergeCommand,
   parseTeamMergePolicy,
@@ -131,13 +140,17 @@ export {
   parseTeamPullStateCommand,
   parseTeamReviewCommand,
   parseTeamSchemaCommand,
+  parseTeamSubmitCommand,
+  type TeamApproveMergeCommand,
+  type TeamAutoMergeCommand,
   type TeamCandidateCommand,
   type TeamMergeCommand,
   type TeamPolicyCommand,
   type TeamPullCreateCommand,
   type TeamPullStateCommand,
   type TeamReviewCommand,
-  type TeamSchemaCommand
+  type TeamSchemaCommand,
+  type TeamSubmitCommand
 } from './server/pull-parse.js';
 export type {
   TeamAppBinding,

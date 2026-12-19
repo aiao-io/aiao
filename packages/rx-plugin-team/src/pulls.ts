@@ -10,17 +10,20 @@ import {
   type TeamCommitPartition
 } from './commit-protocol.js';
 import type {
+  TeamApproveMergeResult,
   TeamCandidate,
+  TeamMergeBranchResult,
   TeamMergePolicy,
   TeamMergeReceipt,
   TeamPull,
   TeamPullEntries,
   TeamPullView,
   TeamResolution,
-  TeamReview,
+  TeamReviewResult,
   TeamReviewVerdict,
   TeamSchemaField,
   TeamSchemaManifest,
+  TeamSubmitResult,
   TeamWorkbench
 } from './pull-protocol.js';
 
@@ -139,7 +142,10 @@ export class TeamPullClient {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/candidates`, request);
   }
 
-  /** 审核：批准当前候选、要求修改，或撤销别人的要求修改；带预期的审核修订号。 */
+  /**
+   * 审核：批准当前候选、要求修改，或撤销别人的要求修改；带预期的审核修订号。PR 开启了自动合并时（US-338），批准可能在同一个事务里
+   * 触发合并（结果带 `autoMerged`），或复核不过而清掉开启状态（结果带 `autoMergeLapsed`）。
+   */
   review(
     partition: TeamCommitPartition,
     pullId: string,
@@ -150,7 +156,7 @@ export class TeamPullClient {
       readonly reviewerId?: string;
       readonly reason?: string;
     } & TeamPullCommandOptions
-  ): Promise<TeamReview> {
+  ): Promise<TeamReviewResult> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/reviews`, request);
   }
 
@@ -183,6 +189,59 @@ export class TeamPullClient {
     request: { readonly expectedRevision: number } & TeamPullCommandOptions
   ): Promise<TeamPull> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/reopen`, request);
+  }
+
+  /**
+   * 一步送审（US-338）：建 PR 并生成候选，一个事务；带预期的来源头，对不上即 `stale`、什么都不建。有冲突也成功，候选带着冲突。
+   */
+  submit(
+    partition: TeamCommitPartition,
+    request: {
+      readonly sourceRef: string;
+      readonly title: string;
+      readonly expectedSourceHead: string;
+    } & TeamPullCommandOptions
+  ): Promise<TeamSubmitResult> {
+    return this.#send(partition, 'POST', 'pulls/submit', request);
+  }
+
+  /**
+   * 一键合并（US-338）：只在 `direct` 档，调用者同时带 edit 与 merge、是来源分支的作者；建 PR、生成候选、检查、合并一个事务，
+   * 有冲突或检查有发现即 `blocked`、整笔回滚。
+   */
+  mergeBranch(
+    partition: TeamCommitPartition,
+    request: {
+      readonly sourceRef: string;
+      readonly title: string;
+      readonly expectedSourceHead: string;
+    } & TeamPullCommandOptions
+  ): Promise<TeamMergeBranchResult> {
+    return this.#send(partition, 'POST', 'pulls/merge-branch', request);
+  }
+
+  /** 批准并合并（US-338）：批准当前候选与合并一个事务，合并条件不全时批准也不落；要 review 与 merge。 */
+  approveAndMerge(
+    partition: TeamCommitPartition,
+    pullId: string,
+    request: {
+      readonly candidateId: string;
+      readonly expectedRevision: number;
+      readonly expectedSourceHead: string;
+      readonly expectedTargetHead: string;
+      readonly reason?: string;
+    } & TeamPullCommandOptions
+  ): Promise<TeamApproveMergeResult> {
+    return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/approve-merge`, request);
+  }
+
+  /** 开启或关闭自动合并（US-338）：带 merge 的成员，带预期的 PR 修订号；交回改过的 PR（`autoMerge` 是开启状态）。 */
+  autoMerge(
+    partition: TeamCommitPartition,
+    pullId: string,
+    request: { readonly enabled: boolean; readonly expectedRevision: number } & TeamPullCommandOptions
+  ): Promise<TeamPull> {
+    return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/auto-merge`, request);
   }
 
   async #send<T>(partition: TeamCommitPartition, method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
@@ -231,7 +290,10 @@ const noEntries: TeamPullEntries = Object.freeze({
   dismiss: false,
   merge: false,
   close: false,
-  reopen: false
+  reopen: false,
+  approveAndMerge: false,
+  enableAutoMerge: false,
+  disableAutoMerge: false
 });
 
 const initialSession: TeamPullSessionState = Object.freeze({
@@ -249,9 +311,33 @@ const initialSession: TeamPullSessionState = Object.freeze({
  * @public
  */
 export interface TeamPullSessionOptions {
-  readonly client: Pick<TeamPullClient, 'read' | 'generateCandidate' | 'review' | 'merge' | 'close' | 'reopen'>;
+  readonly client: Pick<
+    TeamPullClient,
+    | 'read'
+    | 'generateCandidate'
+    | 'review'
+    | 'merge'
+    | 'close'
+    | 'reopen'
+    | 'submit'
+    | 'mergeBranch'
+    | 'approveAndMerge'
+    | 'autoMerge'
+  >;
   readonly partition: TeamCommitPartition;
-  readonly pullId: string;
+  /** 会话的 PR；`null` 表示还没有，由 {@link TeamPullSession.submit} 或 {@link TeamPullSession.mergeBranch} 建出（US-338） */
+  readonly pullId: string | null;
+}
+
+/**
+ * 会话里一步送审与一键合并的请求（US-338）：来源引用、标题与预期的来源头。
+ *
+ * @public
+ */
+export interface TeamPullRaiseRequest {
+  readonly sourceRef: string;
+  readonly title: string;
+  readonly expectedSourceHead: string;
 }
 
 /**
@@ -259,8 +345,11 @@ export interface TeamPullSessionOptions {
  * Angular / React / Vue 的 `useTeamPull` 只订阅 {@link TeamPullSession.state$}，入口（`can`）就是服务端判定的那一份。
  *
  * @remarks
- * 命令排队执行；失败时错误记进状态并原样抛出（{@link TeamCommitError}）。合并的幂等键由 PR 与候选决定：同一个候选重试合并
- * 就是同一个键，服务端返回原回执；候选变了就是新的键。
+ * 命令排队执行；失败时错误记进状态并原样抛出（{@link TeamCommitError}）。合并与批准并合并的幂等键由 PR 与候选决定：同一个候选
+ * 重试就是同一个键，服务端返回原回执；候选变了就是新的键。
+ *
+ * 组合命令（US-338）：会话可以先不带 PR（`pullId: null`），{@link TeamPullSession.submit} 或 {@link TeamPullSession.mergeBranch}
+ * 建出 PR 之后会话就跟着它（带着 PR 时再调这两个，会话改跟新建的那个）；还没有 PR 时读与别的命令以 `state`（`no_pull`）拒绝。
  *
  * @example
  * ```ts
@@ -275,6 +364,7 @@ export class TeamPullSession {
   readonly #options: TeamPullSessionOptions;
   readonly #state$ = new BehaviorSubject<TeamPullSessionState>(initialSession);
   #queue: Promise<unknown> = Promise.resolve();
+  #pullId: string | null;
 
   /** 状态流：由 BehaviorSubject 支撑，订阅当场交出当前快照。 */
   readonly state$: Observable<TeamPullSessionState> = this.#state$.asObservable();
@@ -284,9 +374,15 @@ export class TeamPullSession {
     return this.#state$.value;
   }
 
+  /** 会话此刻跟着的 PR；还没有为 `null`（US-338）。 */
+  get pullId(): string | null {
+    return this.#pullId;
+  }
+
   /** @param options - 见 {@link TeamPullSessionOptions} */
   constructor(options: TeamPullSessionOptions) {
     this.#options = options;
+    this.#pullId = options.pullId;
   }
 
   /** 重新读这个 PR。 */
@@ -301,14 +397,15 @@ export class TeamPullSession {
     });
   }
 
-  /** 批准当前候选。 */
+  /** 批准当前候选；这份批准触发了自动合并时（US-338），`lastMerge` 是合并的回执。 */
   approve(): Promise<TeamPullView> {
     return this.#run('working', async (view, { client, partition, pullId }) => {
-      await client.review(partition, pullId, {
+      const review = await client.review(partition, pullId, {
         verdict: 'approve',
         candidateId: view.pull.candidateId ?? '',
         expectedRevision: view.viewer.reviewRevision
       });
+      if (review.autoMerged !== undefined) this.#patch({ lastMerge: review.autoMerged });
     });
   }
 
@@ -362,17 +459,82 @@ export class TeamPullSession {
     });
   }
 
+  /** 一步送审（US-338）：建 PR 并生成候选；会话随即跟着新建的 PR。 */
+  submit(request: TeamPullRaiseRequest): Promise<TeamPullView> {
+    return this.#raise(async ({ client, partition }) => (await client.submit(partition, request)).pull.pullId);
+  }
+
+  /** 一键合并（US-338）：建 PR、生成候选、合并；会话随即跟着新建的 PR，`lastMerge` 是合并的回执。 */
+  mergeBranch(request: TeamPullRaiseRequest): Promise<TeamPullView> {
+    return this.#raise(async ({ client, partition }) => {
+      const landed = await client.mergeBranch(partition, request);
+      this.#patch({ lastMerge: landed.merge });
+      return landed.pull.pullId;
+    });
+  }
+
+  /** 批准并合并当前候选（US-338）：`lastMerge` 是合并的回执。 */
+  approveAndMerge(reason = ''): Promise<TeamPullView> {
+    return this.#run('working', async (view, { client, partition, pullId }) => {
+      const { candidate } = view;
+      if (candidate === null) throw new TeamCommitError('blocked', '还没有候选', { reasons: ['no_candidate'] });
+      const result = await client.approveAndMerge(partition, pullId, {
+        operationId: `approve-merge-${pullId}-${candidate.candidateId}`,
+        candidateId: candidate.candidateId,
+        expectedRevision: view.viewer.reviewRevision,
+        expectedSourceHead: candidate.source,
+        expectedTargetHead: candidate.target,
+        reason
+      });
+      this.#patch({ lastMerge: result.merge });
+    });
+  }
+
+  /** 开启或关闭自动合并（US-338）。 */
+  setAutoMerge(enabled: boolean): Promise<TeamPullView> {
+    return this.#run('working', async (view, { client, partition, pullId }) => {
+      await client.autoMerge(partition, pullId, { enabled, expectedRevision: view.pull.revision });
+    });
+  }
+
+  /** 会话跟着的 PR；还没有即 `state`（`no_pull`）。 */
+  #bound(): string {
+    const pullId = this.#pullId;
+    if (pullId === null) throw new TeamCommitError('state', '这个会话还没有数据 PR', { problem: 'no_pull' });
+    return pullId;
+  }
+
   /** 排在前一个操作之后：先确保读过，执行命令，再重新读。 */
   #run(
     status: Exclude<TeamPullSessionStatus, 'idle'>,
-    command: ((view: TeamPullView, options: TeamPullSessionOptions) => Promise<void>) | null
+    command:
+      ((view: TeamPullView, options: TeamPullSessionOptions & { readonly pullId: string }) => Promise<void>) | null
   ): Promise<TeamPullView> {
+    return this.#enqueue(status, async () => {
+      const pullId = this.#bound();
+      const options = { ...this.#options, pullId };
+      const { client, partition } = options;
+      if (command) await command(this.snapshot.view ?? (await client.read(partition, pullId)), options);
+      return pullId;
+    });
+  }
+
+  /** 建出新 PR 的命令（一步送审、一键合并）：会话改跟它，再读它。 */
+  #raise(command: (options: TeamPullSessionOptions) => Promise<string>): Promise<TeamPullView> {
+    return this.#enqueue('working', async () => {
+      const pullId = await command(this.#options);
+      this.#pullId = pullId;
+      return pullId;
+    });
+  }
+
+  /** 排队执行一个操作（交回之后要读的 PR），读到的状态与错误记进状态。 */
+  #enqueue(status: Exclude<TeamPullSessionStatus, 'idle'>, work: () => Promise<string>): Promise<TeamPullView> {
     const run = this.#queue.then(async () => {
       this.#patch({ status, error: null });
       try {
-        const { client, partition, pullId } = this.#options;
-        if (command) await command(this.snapshot.view ?? (await client.read(partition, pullId)), this.#options);
-        const view = await client.read(partition, pullId);
+        const pullId = await work();
+        const view = await this.#options.client.read(this.#options.partition, pullId);
         this.#patch({ status: 'idle', view, can: view.viewer.can, blockers: view.blockers });
         return view;
       } catch (error) {
