@@ -22,6 +22,7 @@ import {
   typeInto,
   within
 } from './board-test-utils.js';
+import { SETTLE_MS } from './settle.js';
 
 // 视图文案已迁入 board 目录：注入 zh-Hans 运行时，断言保持 zh 逐字文案
 vi.mock('../board-i18n.js', async () => {
@@ -61,7 +62,7 @@ describe('看板行为回归', () => {
       await act(async () => {
         await seedReleaseBoardDataset(db);
       });
-      await waitFor(() => expect(layoutOf(hook.result.current)).toBe(SEED_LAYOUT), { timeout: 5000 });
+      await waitFor(() => expect(layoutOf(hook.result.current)).toBe(SEED_LAYOUT), { timeout: SETTLE_MS });
       expect(hook.result.current.tasks).toHaveLength(12);
       hook.unmount();
     });
@@ -72,7 +73,7 @@ describe('看板行为回归', () => {
       await act(async () => {
         await seedReleaseBoardDataset(db);
       });
-      await waitFor(() => expect(board().tasks).toHaveLength(12), { timeout: 5000 });
+      await waitFor(() => expect(board().tasks).toHaveLength(12), { timeout: SETTLE_MS });
       const [todo, doing] = board().columns;
       const fix = board().tasks.find(task => task.title === '修复登录 bug')!;
       const release = board().tasks.find(task => task.title === '写发布说明')!;
@@ -86,12 +87,12 @@ describe('看板行为回归', () => {
         await act(async () => {
           await board().actions.executeDelete(await board().actions.planBoardDelete(board().currentBoardId!));
         });
-        await waitFor(() => expect(board().boards).toHaveLength(remaining - 1), { timeout: 5000 });
+        await waitFor(() => expect(board().boards).toHaveLength(remaining - 1), { timeout: SETTLE_MS });
       }
       await act(async () => {
         await seedReleaseBoardDataset(db);
       });
-      await waitFor(() => expect(layoutOf(board())).toBe(SEED_LAYOUT), { timeout: 5000 });
+      await waitFor(() => expect(layoutOf(board())).toBe(SEED_LAYOUT), { timeout: SETTLE_MS });
       expect(board().tasks.find(task => task.id === fix.id)?.columnId).toBe(todo.id);
       expect(board().tasks.find(task => task.id === release.id)?.title).toBe('写发布说明');
       expect(board().columns[1].id).toBe(doing.id);
@@ -130,7 +131,7 @@ describe('看板行为回归', () => {
     const show = async (): Promise<void> => {
       await seedReleaseBoardDataset(db);
       render(<BoardView rx={db} />);
-      await waitFor(() => expect(allByTestId('task-card')).toHaveLength(12), { timeout: 5000 });
+      await waitFor(() => expect(allByTestId('task-card')).toHaveLength(12), { timeout: SETTLE_MS });
     };
     const persistedTitles = async (columnTitle: string): Promise<string[]> => {
       const tasks = await readFirst(db.entityManager.getRepository(Task).find({ where: matchAll() }));

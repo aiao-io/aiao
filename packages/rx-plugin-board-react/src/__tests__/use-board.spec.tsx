@@ -8,6 +8,7 @@ import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LAST_BOARD_KEY, useBoard, type UseBoardActions, type UseBoardReturn } from '../use-board.js';
+import { SETTLE_MS } from './settle.js';
 
 /**
  * useBoard 桥接（React）：真实 PGlite + 历史插件，与 Angular / Vue 同组验收语义。
@@ -16,7 +17,7 @@ describe('useBoard（React 桥接）', () => {
   let rx: AiaoRx;
   let rendered: RenderHookResult<UseBoardReturn, unknown>;
 
-  const waitFor = async (probe: () => boolean, label: string, timeoutMs = 5000): Promise<void> => {
+  const waitFor = async (probe: () => boolean, label: string, timeoutMs = SETTLE_MS): Promise<void> => {
     await waitForUpdate(() => expect(probe(), label).toBe(true), { timeout: timeoutMs });
   };
 

@@ -50,7 +50,9 @@ export default defineConfig(() => ({
     name: 'rx-plugin-board-vue',
     watch: false,
     globals: true,
-    testTimeout: 15000,
+    // 与其余包同一口径：绑定用例都开真库，全量并行跑（发布前置的 test-packages）时固定上限不够
+    testTimeout: process.env.CI ? 120000 : 30000,
+    hookTimeout: process.env.CI ? 120000 : 30000,
     environment: 'happy-dom',
     setupFiles: ['src/test-setup.ts'],
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],

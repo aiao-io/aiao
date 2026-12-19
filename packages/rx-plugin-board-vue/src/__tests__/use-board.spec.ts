@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, effectScope, h } from 'vue';
 
 import { LAST_BOARD_KEY, useBoard, type UseBoardOptions, type UseBoardReturn } from '../use-board.js';
+import { SETTLE_MS } from './settle.js';
 
 /**
  * useBoard 桥接（Vue）：真实 PGlite + 历史插件，与 Angular / React 同组验收语义。
@@ -28,7 +29,7 @@ describe('useBoard（Vue 桥接）', () => {
     return fixture;
   };
 
-  const waitFor = async (probe: () => boolean, label: string, timeoutMs = 5000): Promise<void> => {
+  const waitFor = async (probe: () => boolean, label: string, timeoutMs = SETTLE_MS): Promise<void> => {
     const start = Date.now();
     while (!probe()) {
       if (Date.now() - start > timeoutMs) throw new Error(`等待超时：${label}`);

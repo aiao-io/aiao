@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BoardShell } from '../board-shell.js';
 import { allByTestId, byTestId, memoryStorage } from './board-test-utils.js';
+import { SETTLE_MS } from './settle.js';
 
 // 外壳文案已迁入 board 目录：注入 zh-Hans 运行时，断言保持 zh 逐字文案
 vi.mock('../board-i18n.js', async () => {
@@ -85,7 +86,7 @@ describe('BoardShell（React 外壳）', () => {
     for (const db of opened.splice(0)) await db.disconnectAll().catch(() => undefined);
   });
 
-  it('启动选择：三个入口；新建空看板进入看板阶段，工具栏有重置与恢复', { timeout: 20000 }, async () => {
+  it('启动选择：三个入口；新建空看板进入看板阶段，工具栏有重置与恢复', async () => {
     vi.stubGlobal('localStorage', memoryStorage());
     render(<BoardShell options={optionsWith()} />);
     await waitFor(() => expect(query('startup-page')).not.toBeNull());
@@ -94,7 +95,7 @@ describe('BoardShell（React 外壳）', () => {
     expect(opened).toHaveLength(0);
 
     fireEvent.click(byTestId('start-empty'));
-    await waitFor(() => expect(query('empty-board')).not.toBeNull(), { timeout: 15000 });
+    await waitFor(() => expect(query('empty-board')).not.toBeNull(), { timeout: SETTLE_MS });
     expect(query('reset-demo')).not.toBeNull();
     expect(query('restore-open')).not.toBeNull();
   });
@@ -109,7 +110,7 @@ describe('BoardShell（React 外壳）', () => {
     );
     await waitFor(() => expect(query('start-seed')).not.toBeNull());
     fireEvent.click(byTestId('start-seed'));
-    await waitFor(() => expect(allByTestId('task-card')).toHaveLength(12), { timeout: 8000 });
+    await waitFor(() => expect(allByTestId('task-card')).toHaveLength(12), { timeout: SETTLE_MS });
 
     byTestId('reset-demo').focus();
     fireEvent.click(byTestId('reset-demo'));
@@ -127,8 +128,8 @@ describe('BoardShell（React 外壳）', () => {
     fireEvent.click(byTestId('reset-demo'));
     await waitFor(() => expect(query('host-confirm-yes')).not.toBeNull());
     fireEvent.click(byTestId('host-confirm-yes'));
-    await waitFor(() => expect(opened.length).toBe(before + 1), { timeout: 8000 });
-    await waitFor(() => expect(allByTestId('task-card')).toHaveLength(12), { timeout: 8000 });
+    await waitFor(() => expect(opened.length).toBe(before + 1), { timeout: SETTLE_MS });
+    await waitFor(() => expect(allByTestId('task-card')).toHaveLength(12), { timeout: SETTLE_MS });
     expect(opened.at(-1)?.config.dbName).toBe('rx-board-restore-1@0_1');
   });
 
@@ -137,7 +138,7 @@ describe('BoardShell（React 外壳）', () => {
     render(<BoardShell options={optionsWith()} />);
     await waitFor(() => expect(query('start-empty')).not.toBeNull());
     fireEvent.click(byTestId('start-empty'));
-    await waitFor(() => expect(query('empty-board')).not.toBeNull(), { timeout: 8000 });
+    await waitFor(() => expect(query('empty-board')).not.toBeNull(), { timeout: SETTLE_MS });
 
     // 没选文件（用户取消选择）：什么都不做
     fireEvent.change(byTestId('restore-file-menu'));
@@ -159,7 +160,7 @@ describe('BoardShell（React 外壳）', () => {
     expect(query('startup-page')).not.toBeNull();
 
     fireEvent.click(byTestId('start-empty'));
-    await waitFor(() => expect(query('board-tools')).not.toBeNull(), { timeout: 8000 });
+    await waitFor(() => expect(query('board-tools')).not.toBeNull(), { timeout: SETTLE_MS });
     expect(query('reset-demo')).toBeNull();
   });
 
@@ -198,7 +199,7 @@ describe('BoardShell（React 外壳）', () => {
     const view = render(<BoardShell options={optionsWith()} />);
     await waitFor(() => expect(query('start-empty')).not.toBeNull());
     fireEvent.click(byTestId('start-empty'));
-    await waitFor(() => expect(query('empty-board')).not.toBeNull(), { timeout: 8000 });
+    await waitFor(() => expect(query('empty-board')).not.toBeNull(), { timeout: SETTLE_MS });
     const disconnect = vi.spyOn(opened[0], 'disconnectAll').mockRejectedValueOnce(new Error('断开失败'));
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     view.unmount();

@@ -7,6 +7,7 @@ import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LAST_BOARD_KEY, useBoard, type UseBoardReturn } from '../use-board.js';
+import { SETTLE_MS } from './settle.js';
 
 /**
  * useBoard 桥接（US-539 阶段 A 的领域数据半边）：真实 PGlite + 历史插件。
@@ -17,7 +18,7 @@ describe('useBoard（Angular 桥接）', () => {
   let rx: AiaoRx;
   let board: UseBoardReturn;
 
-  const waitFor = async (probe: () => boolean, label: string, timeoutMs = 5000): Promise<void> => {
+  const waitFor = async (probe: () => boolean, label: string, timeoutMs = SETTLE_MS): Promise<void> => {
     const start = Date.now();
     while (!probe()) {
       if (Date.now() - start > timeoutMs) throw new Error(`等待超时：${label}`);
@@ -162,7 +163,7 @@ describe('useBoard（Angular 桥接）', () => {
     await waitFor(() => board.tasks().find(t => t.id === task.id)?.title === '任务', 'undo 回退');
   });
 
-  it('默认存储使用浏览器 Storage 方法，重建绑定保留选板', { timeout: 30000 }, async () => {
+  it('默认存储使用浏览器 Storage 方法，重建绑定保留选板', async () => {
     const values = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => values.get(key) ?? null,
