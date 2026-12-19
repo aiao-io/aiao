@@ -620,6 +620,8 @@ export const collaborationEnglish: Record<string, string> = {
   另一个标签页正在切换分支: 'Another tab is switching branches',
   另一个标签页正在进入工作台: 'Another tab is entering the workbench',
   另一个标签页正在推送: 'Another tab is pushing',
+  // 本页自己的推送段还没结束时本页又要推送（ADMIN-US-250）：锁是本页占着的，不写成另一个标签页
+  本页正在推送: 'This tab is already pushing',
   // 本机副本修复占独占段（ADMIN-US-236）：拿不到锁时的说法与遮罩上的动作名
   另一个标签页正在修复本机副本: 'Another tab is repairing the local copy',
   本机副本修复: 'Repair the local copy',

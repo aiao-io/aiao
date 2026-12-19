@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-008
 created: 2026-11-29
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [admin, branch, multi-tab, undo, web-locks, collaboration]
 dependsOn: [ADMIN-US-226, ADMIN-US-249]
 capabilities: [rx:US-306, rx:US-308, rx:US-302, rx:US-333, rx:US-547]
@@ -98,7 +98,7 @@ capabilities: [rx:US-306, rx:US-308, rx:US-302, rx:US-333, rx:US-547]
 
 - 复验入口：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- shell/multi-tab.spec.ts shell/multi-tab-undo.spec.ts`（不带 `--project` 即三端各中英文）；单测 `pnpm nx test admin-collaboration`。旧的随机多轮用例 `shell/multi-tab-rounds.spec.ts` 不在放行用例里，见「旧做法的记录」；AC#8、AC#9、AC#16 的可控时序用例在 `shell/multi-tab-preconditions.spec.ts`，复验时一并加上。
 
-- 锁与通道：`packages/collaboration/src/client/space-lock.ts`（Web Locks 独占段与推送段、`begin` / `ack` / `end` / `changed`、回执上限 300 毫秒、拿不到锁按 `running` 写明另一个标签页在做什么），单测 `src/client/space-lock.spec.ts`。独占段的 `end` 带上发起页结束时所在的平台分支并等回执再放锁，跟随方按它判断位置变没变，不读自己那条连接（`src/client/space-lock.spec.ts` 的「独占段的 end 带上发起页结束时的位置……」）。
+- 锁与通道：`packages/collaboration/src/client/space-lock.ts`（Web Locks 独占段与推送段、`begin` / `ack` / `end` / `changed`、回执上限 300 毫秒、拿不到锁按 `running` 写明另一个标签页在做什么），单测 `src/client/space-lock.spec.ts`。本页自己的推送段还没结束时本页再推送或起独占段（例如需要处理里重试上传期间又点了推送），锁是本页自己占着的：按 `running` 拒绝并写明「本页正在推送」，不写成「另一个标签页正在推送」（`src/client/space-lock.spec.ts` 的「本页自己的推送段还没结束时本页再推送或起独占段……」）。独占段的 `end` 带上发起页结束时所在的平台分支并等回执再放锁，跟随方按它判断位置变没变，不读自己那条连接（`src/client/space-lock.spec.ts` 的「独占段的 end 带上发起页结束时的位置……」）。
 - 撤销边界与只读的独占段（ADMIN-US-256 交接 H，单测层，见技术笔记「跟随方」的默认做法；浏览器用例没有覆盖「更新分支」的旁观页，撤销边界的浏览器用例见下 AC#10、AC#11）：`src/client/space-lock.spec.ts` 的「独占段的 end 带上撤销边界推进了没有：只读的独占段（更新分支的第一段）为 false、出错时也是，跟随方拿到锁时一并取到；不声明时与排队的独占段都按推进了（ADMIN-US-250 撤销边界，ADMIN-US-256）」，`src/client/team-tasks.spec.ts` 的「更新分支的第一段是只读的独占段：它的 end 带 advanced:false（其他标签页位置没变时不清撤销栈），第二段带 advanced:true（ADMIN-US-250 撤销边界）」，`src/client/controller.spec.ts` 的「另一个标签页的只读独占段（更新分支的第一段）结束、位置没变：本页的撤销栈不清，照常重读这条分支；写入过的独占段结束照常清（ADMIN-US-250 撤销边界，ADMIN-US-256）」。
 - 两条连接同时读写会让发起页的写入撞上「database is locked」（三端双标签页首跑观察到）：另一个标签页在独占段里时本页不重算 ↑N、不读库（`src/client/sync-workbench.ts` 的 `#recount`）。本页自己的遮罩立即挡住、过 400 毫秒才显出来，撤掉后焦点还给原来的元素或同一标识的新元素（`src/client/mount.spec.ts` 的「本页自己的独占段……」）；位置确定之前不给导入入口。
 - 待处理（由 ADMIN-US-262 的三端用例发现，产品负责人决定留给本故事）：ADMIN-US-262 的「两个标签页同时打开送审对话框（AC#1）……」（`packages/collaboration/e2e/shell/submit.spec.ts`）在三端中英文随机失败——两个标签页同时操作同一个本机库时，其中一个重建变更捕获触发器（`packages/rx-adapter-sqlite-core` 的触发器重建）撞上 sqlite-wasm 的「database is locked」（页面错误），这个标签页的送审对话框没有打开；送审已被服务端接受时另一路表现为控制器随后的重读抛出未预期的错误、留下待确认记录。这一处还没纳入独占段，也没有撞锁重试；修好之后 ADMIN-US-262 的 AC#1、AC#9 才能转 ✅。

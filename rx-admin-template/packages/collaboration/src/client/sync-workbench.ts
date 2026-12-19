@@ -1074,13 +1074,33 @@ export class SyncWorkbench {
     if (action === 'confirm') {
       const outcome = await controller.confirmRequest(operationId);
       if (outcome === 'missing') return tx('服务端没有收到这次{v0}：可以按原请求重试', { v0: name });
-    } else if (action === 'retry') await controller.retryRequest(operationId);
-    else if (action === 'resend') await controller.resendRequest(operationId);
+    } else if (action === 'retry') await this.#replay(request.type, () => controller.retryRequest(operationId));
+    else if (action === 'resend') await this.#replay(request.type, () => controller.resendRequest(operationId));
     else throw new CollaborationError('invalid', '不支持的操作');
     if (request.type !== 'fork' || !request.branchId) return tx('{v0}已完成', { v0: name });
     // 另存被确认或重试成功：原分支已跟上云端，它的分叉条目随之撤下；结果写明新分支名与下一步（AC#2）
     this.#attention?.store.remove(`diverged:${request.branchId}`);
     return forkedMessage(String(request.command?.['name'] ?? ''));
+  }
+
+  /**
+   * 重试或重新发送一条待确认请求（ADMIN-US-232）。上传是在推送段里重发：进行中占推送（`running` 为 `push`，推送按「正在推送」停用），
+   * 本页不会趁它还在推送段里再点一次推送；结束时（成败都）同一轮推送那样先读最终的 ↑N 再清，但不计一轮、不进最近活动——结果由条目
+   * 动作的提示说明。另一轮已占着「进行中」时不接管，由那一轮结束时清；其余命令不占推送。
+   * @param type - 待确认请求的命令类型
+   * @param send - 交给控制器的重试或重新发送
+   */
+  async #replay(type: string, send: () => Promise<void>): Promise<void> {
+    if (type !== 'upload' || this.#running) return send();
+    const generation = this.#generation;
+    this.#running = 'push';
+    this.#publish();
+    try {
+      await send();
+    } finally {
+      await this.#endRound('push', generation);
+      if (generation === this.#generation) this.#publish();
+    }
   }
 
   /**

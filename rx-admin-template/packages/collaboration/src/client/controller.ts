@@ -2331,14 +2331,16 @@ export class CollaborationController extends EventTarget {
    * 把本机已存成、云端尚未确认的版本逐批上传（ADMIN-US-229 推送的后半段）：先重试上次没传完的那一批，再取之后的版本。
    * 不再顺带存版本，也不在离线时排队——离线与没有修改由停用原因在入口拦下。
    * @param confirmExpired - 用户已在页面上看到过期上传的提示、仍要推送（见 {@link CollaborationController.uploadExpired}）：按原幂等键与原版本发送
+   * @param except - 正在重试的那次上传的幂等键（{@link CollaborationController.retryRequest}）：发出之前的核对不核对它自己——回执查不到
+   * 就按「服务端没有收到」清掉，正要重发的记录在回复到达之前就没了。重发本身先查回执再发送，记录留到收到回复
    */
-  async uploadVersions(confirmExpired = false): Promise<void> {
+  async uploadVersions(confirmExpired = false, except?: string): Promise<void> {
     this.assertSaved();
     demand(this.task && this.workspace && this.user, 'missing', '先打开分支');
     // 推送段（ADMIN-US-250）：另一个标签页在推送或在独占段里时按 running 拒绝；其他标签页的保存不挡
     const scope = { userId: this.user.id, ...pick(this.workspace) };
     // 进推送段之前先核对这条分支上结果不确定的请求（D-29）：核对里的落地（合并、另存）要自己的独占段
-    await this.current(this.reconcileBranch(this.task.context.taskId));
+    await this.current(this.reconcileBranch(this.task.context.taskId, except));
     await this.tasks.pushing(scope, () => this.upload(confirmExpired));
   }
   /**
@@ -3278,7 +3280,8 @@ export class CollaborationController extends EventTarget {
       this.changed();
       return;
     }
-    await this.uploadVersions(confirmed);
+    // 同其他命令的重试：核对不核对这次重发的请求自己（sendTracked 发出之前先查它的回执）
+    await this.uploadVersions(confirmed, operationId);
   }
   /** 重放另存：从本机库重新导出原分支云端头之后的版本，必须正是记录里的那一段，再按原幂等键发出、落地并跟上。 */
   private async replayFork(request: PendingRequest, confirmed: boolean): Promise<void> {

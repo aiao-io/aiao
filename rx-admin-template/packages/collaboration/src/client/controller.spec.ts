@@ -3225,6 +3225,26 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
     await expect(push(controller)).rejects.toMatchObject({ code: 'unauthenticated' });
     expect(controller.pendingRequests()).toEqual([]);
   });
+  it('「重试」结果不确定的上传：重发在途时这条待确认记录仍在、不按「服务端没有收到」先清掉，收到回复之后才清（AC#12）', async () => {
+    const { controller, database, ledger } = await setup();
+    database.edit('a');
+    const send = vi
+      .spyOn(controller.api, 'command')
+      .mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试'));
+    await expect(push(controller)).rejects.toMatchObject({ code: 'unavailable' });
+    const upload = pendingUpload(ledger);
+    const reply = Promise.withResolvers<Record<string, unknown>>();
+    send.mockReturnValueOnce(reply.promise);
+    const retry = controller.retryRequest(upload.operationId);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    // 重试的正是这条记录：发出之前的核对（D-29）不核对它自己，记录留到回复到达
+    expect(controller.pendingRequests().map(request => request.operationId)).toEqual([upload.operationId]);
+    expect(controller.message).not.toBe('服务端没有收到上次的推送：修改仍在这条分支上，这次照常发出');
+    reply.resolve({ taskId: 'task', head: upload.head });
+    await retry;
+    expect(controller.pendingRequests()).toEqual([]);
+    expect(controller.task).toMatchObject({ remoteHead: upload.head, unpushed: 0 });
+  });
   it('「确认结果」查到推送已被接受：按已推送记账，云端这个版本只有一份（AC#5）', async () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
