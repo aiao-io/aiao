@@ -5,8 +5,11 @@
  */
 import { TeamCommitError } from '../commit-protocol.js';
 import type { TeamApprovalStage, TeamMergePolicy } from '../pull-protocol.js';
+import { teamCommitHandler } from '../server/commit-handler.js';
 import { readTeamWorkbench } from '../server/pull-engine.js';
 import { parseTeamMergePolicy } from '../server/pull-parse.js';
+import { memoryTeamServer } from '../testing/index.js';
+import { MemoryTeamDatabase } from '../testing/memory-team-database.js';
 import {
   admin,
   author,
@@ -302,5 +305,38 @@ describe('设规则读指定审核人的成员行', () => {
       { lock: 'member', key: reviewer },
       { lock: 'member', key: finance }
     ]);
+  });
+});
+
+describe('应用的默认合并规则在建处理函数时校验', () => {
+  const ok = { id: 'a', name: '阶段 a', minimum: 1, reviewers: [], after: [] };
+
+  it.each([
+    [
+      '前置引用排在后面的阶段',
+      [
+        { ...ok, after: ['b'] },
+        { ...ok, id: 'b', name: '阶段 b' }
+      ],
+      'policy.stages[0].after[0]'
+    ],
+    ['人数超过 100', [{ ...ok, minimum: 101 }], 'policy.stages[0].minimum']
+  ])('%s：建 teamCommitHandler 与内存命令入口时就以 invalid 抛出', (_name, stages, field) => {
+    const defaultPolicy = { stages, keepApprovals: false } as unknown as TeamMergePolicy;
+    const expected = { code: 'invalid', details: expect.objectContaining({ problem: 'invalid_request', field }) };
+    expect(() =>
+      teamCommitHandler({
+        database: new MemoryTeamDatabase(),
+        verifier: { verify: () => Promise.resolve({ sub: author }) },
+        origins: [],
+        defaultPolicy
+      })
+    ).toThrow(TeamCommitError);
+    expect(() => memoryTeamServer({ defaultPolicy })).toThrow(expect.objectContaining(expected));
+  });
+
+  it('合规的默认规则照常建出处理函数，旧形状的规则不改写', () => {
+    expect(() => memoryTeamServer({ defaultPolicy: twoStages })).not.toThrow();
+    expect(() => memoryTeamServer({ defaultPolicy: parallel })).not.toThrow();
   });
 });

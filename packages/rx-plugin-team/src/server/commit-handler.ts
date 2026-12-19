@@ -49,6 +49,7 @@ import {
 import {
   parseTeamCandidateCommand,
   parseTeamMergeCommand,
+  parseTeamMergePolicy,
   parseTeamPolicyCommand,
   parseTeamPullCreateCommand,
   parseTeamPullStateCommand,
@@ -95,7 +96,11 @@ export interface TeamCommitHandlerOptions<X = void> {
   readonly onError?: (error: unknown, request: RequestContext) => void | Promise<void>;
   /** 当前时刻（毫秒），供测试注入；默认 `Date.now` */
   readonly now?: () => number;
-  /** 应用的默认合并规则：分区第一次登记工作台时采用，默认平台的 `teamDefaultMergePolicy`（US-322） */
+  /**
+   * 应用的默认合并规则：分区第一次登记工作台时采用，默认平台的 `teamDefaultMergePolicy`（US-322）。
+   * 建处理函数时按设规则的同一套解析校验（阶段标识与前置、人数 1～100），不合规就抛出 `invalid`；
+   * 指定审核人是否持有 review 要看分区的成员，在设规则时才校验（US-337）。
+   */
   readonly defaultPolicy?: TeamMergePolicy;
 }
 
@@ -380,10 +385,13 @@ export function teamCommitHandler<X>(options: TeamCommitHandlerOptions<X>): Team
  * @returns fetch 风格的处理函数
  */
 export function teamCommitHandlerOf<X>(options: TeamCommitHandlerOptions<X>): TeamCommitRequestHandler {
+  // 应用的默认规则与设规则的请求走同一个解析：配错了在建处理函数时就抛出，不等到第一个分区登记才默默采用
+  const defaultPolicy = options.defaultPolicy === undefined ? undefined : parseTeamMergePolicy(options.defaultPolicy);
+  const checked: TeamCommitHandlerOptions<X> = { ...options, defaultPolicy };
   return async request => {
     const headers = baseHeaders();
     try {
-      return await respond(request, options, headers);
+      return await respond(request, checked, headers);
     } catch (error) {
       if (!(error instanceof TeamCommitError))
         await options.onError?.(error, { method: request.method, path: new URL(request.url).pathname });
