@@ -9,6 +9,7 @@ import { teamMergeMethodOf, type TeamMergePolicy } from '../pull-protocol.js';
 import { readTeamWorkbench } from '../server/pull-engine.js';
 import { parseTeamMergePolicy, parseTeamPolicyCommand } from '../server/pull-parse.js';
 import { memoryTeamServer } from '../testing/index.js';
+import { uploadBody } from './commit-fixtures.js';
 import {
   admin,
   author,
@@ -215,7 +216,7 @@ describe('AC#1 压缩合并：主干多一个单父版本，分支上的提交�
 });
 
 describe('AC#4 来源分支终态：再上传、以它为来源建 PR 都被拒，错误写明由哪个 PR 合并', () => {
-  it('上传与建 PR 被拒（state、source_merged、pullId），主干与引用不变；同一操作 ID 的旧上传照样原样重放', async () => {
+  it('上传与建 PR 被拒（state、source_merged、pullId），主干与引用不变', async () => {
     const desk = await new PriceDesk().open(squash);
     const { pull } = await approved(desk);
     await desk.merge(merger, pull.pullId);
@@ -233,6 +234,20 @@ describe('AC#4 来源分支终态：再上传、以它为来源建 PR 都被拒�
     });
     expect(desk.database.state).toEqual(before);
     expect(desk.database.ref(desk.partition, 'tasks/t')?.head).toBe('t-3');
+  });
+
+  it('同一操作 ID 重发合并之前的那次上传：原样返回原回执（重放先于终态的检查）', async () => {
+    const desk = await new PriceDesk().open(squash);
+    const commit = taskCommit('r-1', desk.trunk(), author, [
+      priceUnit('insert', 'r1', { id: 'r1', sku: 'R', amount: 1 })
+    ]);
+    const body = uploadBody('tasks/r', null, [commit], 'op-replay');
+    const first = await desk.uploadBody(author, body);
+    const pull = await desk.create(author, 'tasks/r');
+    await desk.candidate(author, pull.pullId);
+    await desk.approve(reviewer, pull.pullId);
+    await desk.merge(merger, pull.pullId);
+    expect(await desk.uploadBody(author, body)).toEqual(first);
   });
 
   it('从压缩合并过的提交另开引用：上传照收，生成候选时找不到可信的共同起点（already_merged）', async () => {
