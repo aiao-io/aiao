@@ -513,11 +513,13 @@ Deno.serve(teamCommitHandlerFromEnv(Deno.env.toObject(), { database, extension, 
 
 ## 自定义存储要实现的接口
 
-本包还没有发布过；自己实现 `@aiao/rx-plugin-team/server` 存储接口（不用随包的 `pgTeamDatabase`、`MemoryTeamDatabase`）的应用，除了早先的方法，还要实现压缩合并、组合命令与上传之后广播带来的下面三项，否则编译不过；随包的两个存储已经实现。
+本包还没有发布过；自己实现 `@aiao/rx-plugin-team/server` 存储接口（不用随包的 `pgTeamDatabase`、`MemoryTeamDatabase`）的应用，除了早先的方法，还要实现压缩合并、组合命令、上传之后广播与只读查询带来的下面几项，否则编译不过；随包的两个存储已经实现。
 
 - `TeamPullStore.readRefState(partition, ref)`（US-336）：读引用的状态（不加锁），连同把它压缩合并进主干的 PR（`squashedBy`）；压缩合并的工作台据它拒绝以终态的引用作 PR 的来源。
 - `TeamCommitStore.announceRef(teamId, ref)`（US-343）：上传成功时在上传的事务里向团队频道发 `changed`（`kinds: ['refs']`、`ids: [引用名]`，不带团队修订号），回滚不发。
 - `TeamPull.autoMerge`（US-338）：存储读出的 PR 要带开启着的自动合并（`TeamAutoMerge`，没开启为 `null`）；合并与关闭 PR 时由引擎经 `updatePull` 传 `autoMerge: null`，存储照存即可。
+- `TeamPullStore.pagePulls()` 与 `pageAudit()`（US-342）：按筛选分页读 PR（更新时间新的在前、同一时刻按 PR 标识倒序）与审计（序号新的在前），都不加锁；`TeamAuditKind` 收窄成固定的几类（含 US-339 的 `retarget`），存储读出的审计 `kind` 要在其中。
+- `TeamPullStore.readChainTo()` 与 `readSchemaVersion()`（US-342，读旧候选）：从候选的来源头沿第一父走回基准的提交链，与登记过的某个版本的 schema 清单。
 
 另有两个新增的可选参数，不影响编译，但自定义存储不处理就会静默出错：`recordMerge()` 的 `squash`（US-336，压缩合并时记下候选引用、把来源引用标为终态）与 `findRecords()` 的 `type`（US-340，唯一检查按字段类型规范化之后比较）。
 

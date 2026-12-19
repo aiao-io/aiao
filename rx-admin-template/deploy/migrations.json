@@ -57,7 +57,7 @@
     },
     {
       "name": "rx-plugin-team/sql/07-pulls.sql",
-      "summary": "团队 SQL 7/7（平台 US-322、US-336、US-338）：工作台、schema 版本、记录、主干（含压缩合并的 merge_seq / squashed / candidate_id，早先装的库重跑时补记侧枝的主干序号）、PR（含自动合并四列）、候选、审核、审计与回执表，命令入口用的锁、成员与事件函数，主干下载 rx_team.trunk_page()（只给迁移所有者）",
+      "summary": "团队 SQL 7/7（平台 US-322、US-336、US-338、US-339、US-342）：工作台、schema 版本、记录、主干（含压缩合并的 merge_seq / squashed / candidate_id，早先装的库重跑时补记侧枝的主干序号）、PR（含自动合并四列、描述与草稿）、候选、审核、审计（含改指来源 retarget）与回执表，命令入口用的锁、成员与事件函数，主干下载 rx_team.trunk_page()（只给迁移所有者）",
       "reversible": false,
       "previousRelease": "阶段 A 之前的发布不装团队 SQL；它只新增 rx_team 模式、public 下的团队函数与只读投影 rx_team_refs、角色 rx_team_commands 与 Realtime 消息表上的团队频道策略，上一版代码不读它们",
       "dataImpact": "阶段 A 没有写入；阶段 C 起团队数据与 PR 存在这里",
