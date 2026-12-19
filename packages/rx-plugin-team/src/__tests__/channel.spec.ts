@@ -181,4 +181,14 @@ describe('TeamChannel', () => {
     channel.dispose();
     expect(done).toEqual(['state', 'changes', 'revocations']);
   });
+
+  it('dispose 之后不能再加入：join() 报错，不打开状态流照不到的 Realtime 订阅', () => {
+    const { supabase, channel } = open();
+    channel.join();
+    channel.dispose();
+    expect(() => channel.join()).toThrow(/rx:team:acme is disposed/);
+    expect(supabase.channels).toHaveLength(1);
+    expect(supabase.removed).toEqual(supabase.channels);
+    expect(channel.snapshot.status).toBe('idle');
+  });
 });

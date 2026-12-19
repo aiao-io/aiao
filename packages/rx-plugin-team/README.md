@@ -68,6 +68,8 @@ channel.state$.subscribe(state => render(state.status, state.presence));
 
 `TeamChannel` 也可以不经插件直接用（`new TeamChannel(supabase, { teamId, session, onRevoked })`）。Angular / React / Vue 用各自的绑定包订阅同一个频道：`@aiao/rx-plugin-team-angular`、`@aiao/rx-plugin-team-react`、`@aiao/rx-plugin-team-vue` 的 `useTeamChannel(channel)`，三端字段同名同义。
 
+断开连接时插件离开它打开的全部频道：频道只离开、不结束（状态回到 `idle`，状态流照常），重新连接后可以再 `join()`。`channel.dispose()` 结束三条流，之后 `join()` 报错，要再加入就新开一个频道；已结束的频道交给三端的 `useTeamChannel` 时都停在最后的快照。
+
 ### 错误码
 
 `forbidden`（没有这项权限、授予超出自己的权限、邀请身份不满足）、`invalid`、`exists`、`conflict`（预期的代次或版本号已过期）、`state`（会失去最后一名 manage 成员，或邀请状态不允许）、`not_found`、`declined`、`voided`、`expired`；其余为 `unknown`，原始消息在 `detail`。
@@ -200,7 +202,7 @@ import { aiaoRxPluginTeam, teamSchemaOf, type AiaoRxPluginTeam } from '@aiao/rx-
 rx.use(aiaoRxPluginTeam, {
   supabase,
   commands: { url: `${supabaseUrl}/functions/v1/rx-team` },
-  // 仅经 PR 的实体：必须只在本机（不能配远端同步），推送到主干在发出之前就被拒
+  // 仅经 PR 的实体：必须只在本机（本库上的生效同步不能有远端，继承的数据库默认与 syncOverrides 都算），推送到主干在发出之前就被拒
   prOnly: { entities: [Price, Category] }
 });
 const [team] = rx.getPlugins('team') as AiaoRxPluginTeam[];

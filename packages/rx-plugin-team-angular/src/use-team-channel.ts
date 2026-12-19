@@ -56,12 +56,12 @@ export type TeamChannelSource = Pick<TeamChannel, 'state$' | 'snapshot'>;
  *
  * @remarks
  * 必须在 Angular 注入上下文中调用：订阅挂在当前注入上下文的销毁钩子上，组件销毁时自动退订。状态流由 BehaviorSubject 支撑，
- * 订阅当场同步交出当前快照。
+ * 订阅当场同步交出当前快照；频道已结束（`dispose()`）时状态流不再交出值，初值取频道的当前快照，停在最后的快照，与 React / Vue 一致。
  *
  * @public
  */
 export function useTeamChannel(channel: TeamChannelSource): TeamChannelResource {
-  const state = toSignal(channel.state$, { requireSync: true });
+  const state = toSignal(channel.state$, { initialValue: channel.snapshot });
   return {
     status: computed(() => state().status),
     presence: computed(() => state().presence),

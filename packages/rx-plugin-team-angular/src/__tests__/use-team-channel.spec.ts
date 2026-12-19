@@ -59,4 +59,13 @@ describe('useTeamChannel（Angular）', () => {
     injector.destroy();
     expect(channel.state$.observed).toBe(false);
   });
+
+  it('频道已结束（dispose）时挂载：交出最后的快照，不报错', () => {
+    const channel = source({ ...idle, lastChange: { revision: 3, kinds: ['members'], ids: ['u2'] } });
+    channel.state$.complete();
+    const { resource } = mount(channel);
+    expect(resource.status()).toBe('idle');
+    expect(resource.lastChange()).toEqual({ revision: 3, kinds: ['members'], ids: ['u2'] });
+    expect(channel.state$.observed).toBe(false);
+  });
 });

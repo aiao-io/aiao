@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-11-28
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [adapter, supabase, membership, realtime, presence]
 ---
 
@@ -65,10 +65,10 @@ tags: [adapter, supabase, membership, realtime, presence]
 - AC#2 ✅：只剩一名 `manage` 的团队里，撤掉他的 `manage`、把他移出（权限给空）与他自己退出都报 `state`，成员行不变。
 - AC#3 ✅：邀请 x：y 接受报 `forbidden`；x 的邮箱改成未验证后接受报 `forbidden`、预览为空；恢复验证后预览仍是可加入（邀请没被消耗）；x 接受后成为成员（授权快照里出现 `team:<团队>` 的 read + edit），重复接受返回同一结果；用过的链接别人再用被拒；表里没有原始令牌。邀请的并发接受、撤回、拒绝、过期与邀请人失权另在 US-915 的模板验收里逐条覆盖。
 - AC#4 ✅：重发后版本号加一、令牌换新；旧链接接受报 `forbidden`，新链接可用；带过期版本号的重发报 `conflict`（经 PostgREST）。
-- AC#5 ✅：两层。频道一层：成员加入团队频道后被移出，撤权事件（只含修订号与他的标识）到达他的客户端，`TeamChannel` 标记 `revoked` 并回调，随后读 `rx_caller_grants()` 不再含 `team:<团队>`，同一事务里的 `changed` 通知也到达。AiaoRx 一层：一个真实的 AiaoRx（本地 PGlite、远端 Supabase 适配器只接身份与授权、实体按 `team:` 作用域判定写权限）装上 `aiaoRxPluginTeam`，经插件打开的频道收到点名自己的撤权事件，插件调 `rx.grants.refresh()`：降权（去掉 edit）之后快照里该作用域只剩 read、本机写被拒；再移出之后快照不再含该作用域。单测另覆盖插件只在点名本会话成员时重读、重读失败只记日志、断开连接时离开打开的频道。
+- AC#5 ✅：两层。频道一层：成员加入团队频道后被移出，撤权事件（只含修订号与他的标识）到达他的客户端，`TeamChannel` 标记 `revoked` 并回调，随后读 `rx_caller_grants()` 不再含 `team:<团队>`，同一事务里的 `changed` 通知也到达。AiaoRx 一层：一个真实的 AiaoRx（本地 PGlite、远端 Supabase 适配器只接身份与授权、实体按 `team:` 作用域判定写权限）装上 `aiaoRxPluginTeam`，经插件打开的频道收到点名自己的撤权事件，插件调 `rx.grants.refresh()`：降权（去掉 edit）之后快照里该作用域只剩 read、本机写被拒；再移出之后快照不再含该作用域。单测另覆盖插件只在点名本会话成员时重读、重读失败只记日志、断开连接时离开打开的频道（只离开、不结束：状态流照常，重新连接后再加入的，下一次断开照样离开；应用自己结束的频道插件不再持有），结束（`dispose()`）之后的频道 `join()` 报错，不打开状态流照不到的订阅。
 - AC#6 ✅：两个成员加入同一团队频道，一个上报正在看的记录，另一个的在线列表里出现他与这条记录；他离开频道后立即消失。网络中断（没有 FIN）：经本机转发连栈，切断时只丢客户端一侧、服务端一侧的连接留着不关，Realtime 在空闲超时后移除他的在线状态，本机实测约 60 秒（与 ADMIN-US-219 的约 59 秒同一量级），用例等待上限 150 秒。
 - AC#7 ✅：非成员加入团队频道，状态为 `denied`（`realtime.messages` 上的频道策略按授权快照判定）；已被移出的成员与邮箱未验证的成员同样被拒。广播只由服务端写入：登录用户调 `rx_team_broadcast()` 报 42501；service_role 发带业务内容的载荷报 `invalid`，合规的载荷可发。
-- 三框架：`useTeamChannel(channel)` 三端各三条同名用例（挂载当场是当前快照、在线成员 / 变更通知 / 撤权事件随状态流更新、卸载后退订）；Angular 返回 `Signal`、Vue 返回 `ComputedRef`、React 返回渲染快照，字段名一致。
+- 三框架：`useTeamChannel(channel)` 三端各四条同名用例（挂载当场是当前快照、在线成员 / 变更通知 / 撤权事件随状态流更新、卸载后退订、频道已结束时挂载交出最后的快照而不报错）；Angular 返回 `Signal`、Vue 返回 `ComputedRef`、React 返回渲染快照，字段名一致。
 - 范围里没有落 AC 的一项「`rx_caller_grants()` / `rx_caller_scopes()` 从参考成员表派生，替换演示里的覆盖」（owner 定：参考 SQL 的作用域前缀可配，演示按 `tenant:` 生成）：
   - 模板：`@aiao/supabase-sql` 新增成员命令模板 `membersSql`（`templates/members.sql`：列成员、改权限（给空即移出）、退出），规则就是本包 `sql/04-members.sql` 的那一组；作用域键前缀随 `scope` 参数，与授权快照模板同一个写法（`'team:{team_id}'` / `'tenant:{tenant_id}'`）。本包传 `team:`，`02`、`03` 的生成物不变（`pnpm nx run rx-plugin-team:generate-sql --check` 与 `rx-plugin-team:test` 通过）；Admin 的四份生成物也不变（`admin-collaboration` 的 `sql-templates.spec.ts` 通过）。单测 `packages/supabase-sql/src/templates.spec.ts` 的 `membersSql` 一组（先红后绿）；`pnpm nx run supabase-sql:test-postgres` 两组参数各加一组成员命令用例（授予不超出授予者、不能调整权限更多的成员、代次与 `conflict`、有效成员必须有 read、核与不核邮箱、列成员与非成员空结果、最后一名 manage 撤不掉 / 移不出 / 退不出、退出即停用、停用的重新加回与移出、执行权；第二组换函数名、锁的分区表键列另起名、不核邮箱），全部通过。
   - 演示：`catalog-demo.sql` 的成员表 `demo_tenant_members`、`rx_caller_grants()` / `rx_caller_scopes()` 与成员命令改为文件里的生成区，由 `apps/dev-rx-supabase/scripts/generate-sql.mjs` 按 `tenant:` 渲染（`pnpm nx run dev-rx-supabase:generate-sql`，单测 `src/app/catalog/catalog-demo-sql.spec.ts` 核对生成区与参数一致、手写部分不再定义成员表与这两个函数）；手写的成员表与授权覆盖、`demo_assert_keeps_manager` 与初始管理员触发器删掉。成员表不授给客户端，与参考实现同一个口径。参考实现没有的演示入口是薄包装：新增 `demo_join_tenant`（自助加入只得 read、演示账号按登记授予管理员、退出过的重新启用），`demo_set_member_permissions` / `demo_leave_tenant` / `demo_tenant_member_list` 签名不变，改调生成的成员命令，错误码换回原来的中文提示与 SQLSTATE。US-234 时的旧成员表第一次重新加载时迁到新形状：本机栈上先装旧文件、写三条旧成员关系，再加载新文件两遍（一遍逐条、一遍单事务），成员关系、权限（按词表排序）与加入顺序原样搬过去，旧表与旧函数删掉，客户端角色对成员表没有任何权限。

@@ -118,7 +118,7 @@ export interface TeamChannelOptions {
  * - Presence：本会话以会话标识为键上报正在看的记录，每次（重新）订阅成功后重新上报；断线后服务端在空闲超时内移除；
  * - {@link TeamChannel.state$} 是 BehaviorSubject 支撑的状态流，订阅当场拿到当前快照；Angular / React / Vue 的绑定都只订阅它。
  *
- * 离开（{@link TeamChannel.leave}）之后旧频道迟到的回调一律丢弃。
+ * 离开（{@link TeamChannel.leave}）之后旧频道迟到的回调一律丢弃，之后还能再加入；结束（{@link TeamChannel.dispose}）之后不能再加入。
  *
  * @example
  * ```ts
@@ -138,6 +138,7 @@ export class TeamChannel {
   #epoch = 0;
   #context: TeamViewContext = { recordId: null };
   #tracked: string | undefined;
+  #disposed = false;
 
   /** 频道名 `rx:team:<团队>`。 */
   readonly topic: string;
@@ -164,8 +165,13 @@ export class TeamChannel {
     this.topic = teamChannelTopic(options.teamId);
   }
 
-  /** 加入频道并开始上报在线状态；已加入时先离开再重新加入。 */
+  /**
+   * 加入频道并开始上报在线状态；已加入时先离开再重新加入。
+   *
+   * @throws Error 频道已结束（{@link TeamChannel.dispose}）：状态流已经结束，加入打开的订阅没人照得到也没人收拾，要新开一个频道
+   */
   join(): void {
+    if (this.#disposed) throw new Error(`TeamChannel ${this.topic} is disposed: open a new channel to join again`);
     this.leave();
     const epoch = this.#epoch;
     const current = () => epoch === this.#epoch;
@@ -216,8 +222,9 @@ export class TeamChannel {
     if (this.snapshot.status !== 'idle') this.#update({ status: 'idle', presence: [] });
   }
 
-  /** 离开频道并结束三条流。 */
+  /** 离开频道并结束三条流；之后不能再加入。 */
   dispose(): void {
+    this.#disposed = true;
     this.leave();
     this.#state$.complete();
     this.#changes$.complete();

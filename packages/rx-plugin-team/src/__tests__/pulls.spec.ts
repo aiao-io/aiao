@@ -2,7 +2,17 @@
  * 数据 PR 的客户端（US-322）：`TeamPullClient` 经内存里的命令入口（真的引擎与处理函数）、`TeamPullSession` 的状态流与命令、
  * 由实体声明生成 schema 清单，以及插件里「仅经 PR」的声明与推送到主干的本机拦截。
  */
-import { AiaoRx, Entity, EntityBase, PropertyType, RelationKind, SyncType } from '@aiao/rx';
+import {
+  AiaoRx,
+  createEntitySyncResolver,
+  Entity,
+  EntityBase,
+  PropertyType,
+  RelationKind,
+  SyncType,
+  type AiaoRxOptions,
+  type SyncOptions
+} from '@aiao/rx';
 import { TeamCommitError } from '../commit-protocol.js';
 import { TeamCommitSync } from '../commit-sync.js';
 import { AiaoRxPluginTeam } from '../plugin.js';
@@ -15,9 +25,9 @@ import {
   author,
   matrix,
   merger,
+  prices,
   priceSchema,
   priceUnit,
-  prices,
   reader,
   reviewer,
   taskCommit
@@ -235,13 +245,65 @@ describe('AiaoRxPluginTeam：仅经 PR 的声明', () => {
     name: 'SyncedDraft',
     sync: { type: SyncType.Full, local: { adapter: 'memory' }, remote: { adapter: 'supabase' } }
   })(class extends EntityBase {});
-  const rx = { grants: { refresh: () => Promise.resolve() } } as unknown as AiaoRx;
+  /** 只有插件用到的两项：授权快照与本实例的同步解析器（没有数据库默认、没有覆盖，生效的就是装饰器上的 sync）。 */
+  const rx = {
+    grants: { refresh: () => Promise.resolve() },
+    entitySync: createEntitySyncResolver(undefined)
+  } as unknown as AiaoRx;
   const supabase = new FakeSupabase().client;
 
   it('仅经 PR 的实体配了远端同步：拒绝创建（推送与离线重放都会带着它直写）', () => {
     expect(() => new AiaoRxPluginTeam(rx, { supabase, prOnly: { entities: [Synced] } })).toThrow(
       /public\.SyncedDraft is declared pr-only/
     );
+  });
+
+  describe('按本实例的生效同步判定（rx.entitySync：实例覆盖 > 装饰器 > 数据库默认）', () => {
+    const remoteSync: SyncOptions = {
+      type: SyncType.None,
+      local: { adapter: 'memory' },
+      remote: { adapter: 'supabase' }
+    };
+    const Inherited = Entity({ name: 'InheritedDraft' })(class extends EntityBase {});
+    const opened: AiaoRx[] = [];
+    /** 真实的 AiaoRx（不连接）：插件只读它的生效同步。 */
+    const database = (options: Pick<AiaoRxOptions, 'entities' | 'syncOverrides'>) => {
+      const db = new AiaoRx({ dbName: `pr-only-sync-${opened.length}`, sync: remoteSync, ...options });
+      opened.push(db);
+      return db;
+    };
+    afterEach(() => Promise.all(opened.splice(0).map(db => db.destroy())));
+
+    it('不写 sync 的实体继承了数据库默认的远端：拒绝创建', () => {
+      const db = database({ entities: [Inherited] });
+      expect(() => new AiaoRxPluginTeam(db, { supabase, prOnly: { entities: [Inherited] } })).toThrow(
+        /public\.InheritedDraft is declared pr-only/
+      );
+    });
+
+    it('syncOverrides 给只在本机的实体配上远端：拒绝创建', () => {
+      const db = database({
+        entities: [Local],
+        syncOverrides: [
+          {
+            entity: Local,
+            sync: { type: SyncType.Full, local: { adapter: 'memory' }, remote: { adapter: 'supabase' } }
+          }
+        ]
+      });
+      expect(() => new AiaoRxPluginTeam(db, { supabase, prOnly: { entities: [Local] } })).toThrow(
+        /public\.LocalDraft is declared pr-only/
+      );
+    });
+
+    it('装饰器配了远端、本实例覆盖成只在本机：放行', () => {
+      const db = database({
+        entities: [Synced],
+        syncOverrides: [{ entity: Synced, sync: { type: SyncType.None, local: { adapter: 'memory' } } }]
+      });
+      const plugin = new AiaoRxPluginTeam(db, { supabase, prOnly: { entities: [Synced] } });
+      expect(plugin.writeModeOf(Synced)).toBe('pr-only');
+    });
   });
 
   it('写入模式与 PR 会话：没配命令入口时拿不到会话', () => {

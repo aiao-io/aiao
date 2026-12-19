@@ -81,6 +81,53 @@ describe('AiaoRxPluginTeam', () => {
     expect(supabase.removed.map(channel => channel.topic)).toEqual(['rx:team:acme', 'rx:team:beta']);
   });
 
+  it('断开连接只离开、不结束频道：状态流照常，重新连接后再加入，下一次断开照样离开', () => {
+    const supabase = new FakeSupabase();
+    const plugin = new AiaoRxPluginTeam(
+      rxWith(() => Promise.resolve()),
+      { supabase: supabase.client }
+    );
+    const channel = plugin.channel('acme', { userId: 'user-a', sessionId: 's1' });
+    const statuses: string[] = [];
+    let completed = false;
+    channel.state$.subscribe({
+      next: state => statuses.push(state.status),
+      complete: () => {
+        completed = true;
+      }
+    });
+    const first = scope();
+    plugin.install(first.lifecycle);
+    channel.join();
+    supabase.last.status('SUBSCRIBED');
+    first.release();
+    expect(completed).toBe(false);
+    expect(channel.snapshot.status).toBe('idle');
+    const second = scope();
+    plugin.install(second.lifecycle);
+    channel.join();
+    supabase.last.status('SUBSCRIBED');
+    second.release();
+    expect(statuses).toEqual(['idle', 'joining', 'joined', 'idle', 'joining', 'joined', 'idle']);
+    expect(supabase.removed.map(removed => removed.topic)).toEqual(['rx:team:acme', 'rx:team:acme']);
+    expect(completed).toBe(false);
+  });
+
+  it('应用自己结束（dispose）的频道插件不再持有：断开连接时不再碰它', () => {
+    const plugin = new AiaoRxPluginTeam(
+      rxWith(() => Promise.resolve()),
+      { supabase: new FakeSupabase().client }
+    );
+    const { lifecycle, release } = scope();
+    plugin.install(lifecycle);
+    const channel = plugin.channel('acme', { userId: 'user-a', sessionId: 's1' });
+    channel.join();
+    channel.dispose();
+    const leave = vi.spyOn(channel, 'leave');
+    release();
+    expect(leave).not.toHaveBeenCalled();
+  });
+
   it('成员命令的客户端用同一个 Supabase 客户端', async () => {
     const supabase = new FakeSupabase();
     const plugin = new AiaoRxPluginTeam(

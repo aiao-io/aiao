@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-11-28
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [collaboration, permission, supabase, review, merge]
 ---
 
@@ -65,7 +65,7 @@ tags: [collaboration, permission, supabase, review, merge]
 - 单测：`src/__tests__/pull-records.spec.ts`（三方合并逐条对齐 Admin `mergeRecords()`：单侧改动、C04 回归例的三种选择、删除与 `null`、系统字段、整条记录冲突与手动整条取值、选择重复或不是冲突；单元正反向应用；增量、合并提交的单元与摘要指纹）、`pull-checks.spec.ts`（清单形状、必填、唯一、引用、悬空引用、取值、清单外的实体与字段）、`pull-rules.spec.ts`（要求修改阻塞与解除、批准不计数的各种情形、直接合并档、两阶段归入与批准的门、保留已有批准、回避名单、审核修订号、档位）、`pull-engine.spec.ts`（经内存存储逐条对 AC#1～#7、#9，合并的每个写入步骤逐一注入失败验整笔回滚）、`pull-handler.spec.ts`（路由、状态码、请求体校验）、`pg-pull-store.spec.ts`（锁与成员的函数、来源链的各种判定、包含查询后的规范化复筛、语句与参数）、`pulls.spec.ts`（客户端经内存命令入口、会话状态流与命令、`teamSchemaOf()`、`prOnly` 的声明与推送到主干的本机拦截）；US-321 的单测随存储接口与路由的改动更新后全部照过。复验：`pnpm nx run-many -t lint test build typecheck -p rx-plugin-team rx-plugin-team-angular rx-plugin-team-react rx-plugin-team-vue`。
 - 两个入口：`pnpm nx run rx-plugin-team:test-runtimes` 把 `commit-handler.spec.ts` 与 `pull-handler.spec.ts` 打包一次，在 Node 与 Supabase Edge Runtime v1.74 里各跑一遍，用例名单一致、全部通过。
 - 真栈：`pnpm nx run rx-plugin-team:test-stack` 起一次性 Supabase 栈，装本包 `sql/01～07`（各装两遍，验幂等），命令入口以 Node（`node:26-slim`）与 Edge Function（`supabase/edge-runtime` v1.74）两种形态部署进栈的网络。`src/__tests__/stack/pulls.stack.spec.ts` 对两个入口各跑一遍 AC#1～#7、#9（`describe.each`，各用自己的分区）：设备是真实的 AiaoRx（PGlite 内存库 + 历史 + 工作树 + 团队插件，`prOnly` 声明价目表实体），任务分支经 `TeamCommitSync` 推送，数据 PR 经 `TeamPullClient`，合并的共享提交经 `rx_team_commit_page()` 下载回别的设备；服务端写了什么以迁移所有者数行为准。同一次运行里 US-239、US-321 的真栈用例照过。跑完删掉入口容器、整栈 `down -v`。
-- AC#1 ✅：有 `edit` 与 `merge` 的成员在本地主干上提交之后推送，团队插件在发出之前以 `forbidden`（`protected_ref`）拒绝；绕过插件直接上传同样被命令入口以 `forbidden`（`protected_ref`）拒绝；以他的会话经 PostgREST 写 `rx_team` 的主干内容、引用与审计表，改只读投影 `rx_team_refs`，调发通知与锁团队行的函数，全部报错。前后这个分区的主干内容、提交、主干修订号、PR、候选、审核、审计与回执的行数不变。日志同步推送与离线重放：声明为仅经 PR 的实体配了远端同步时插件拒绝创建（单测），服务端也没有给客户端写共享数据的表或函数，推送没有可写的目标。
+- AC#1 ✅：有 `edit` 与 `merge` 的成员在本地主干上提交之后推送，团队插件在发出之前以 `forbidden`（`protected_ref`）拒绝；绕过插件直接上传同样被命令入口以 `forbidden`（`protected_ref`）拒绝；以他的会话经 PostgREST 写 `rx_team` 的主干内容、引用与审计表，改只读投影 `rx_team_refs`，调发通知与锁团队行的函数，全部报错。前后这个分区的主干内容、提交、主干修订号、PR、候选、审核、审计与回执的行数不变。日志同步推送与离线重放：声明为仅经 PR 的实体在本库上的生效同步配置有远端时插件拒绝创建，生效配置按本实例的解析器 `rx.entitySync` 判（实例覆盖 > 装饰器 > 数据库默认，推送调度用的也是这个解析器）：装饰器配了远端、继承数据库默认的远端、`syncOverrides` 给只在本机的实体配上远端都拒绝，装饰器配了远端而本实例覆盖成只在本机的放行（单测 `pulls.spec.ts`）；服务端也没有给客户端写共享数据的表或函数，推送没有可写的目标。
 - AC#2 ✅：合并者对 C04 回归例的 PR 选择「取来源」生成候选：候选记下冲突选择、没有剩下的冲突、结果摘要（修改 1 条）、没有检查发现、schema 版本 1 与规则版本 1、生成者；库里的 B / S / T 与返回的一致，T 是当时的主干头；以命令入口的角色改候选被 PostgreSQL 拒绝（`permission denied`）；读回的 PR 里候选与生成时逐字段相同。
 - AC#3 ✅：主干上价格为 100，作者的任务改成 120，另一条已合并的任务改成 110。不带选择生成的候选上是 100 / 120 / 110 的冲突；审核者批准选 120 的 C1 之后，合并者把结果改成 999 得到 C2：合并 C2 报 `blocked`（`approvals_missing`），按 C1 合并报 `stale`，合并者批准 C2 报 `forbidden`（`self_review`，手动填写取值的人回避）；审核者批准 C2 之后合并成功，另一台空设备拉取主干，价格是 999。
 - AC#4 ✅：一名审核者要求修改、另一名批准之后合并报 `blocked`（`changes_requested`，带要求修改的审核者）；有 `manage` 与 `review` 的管理员写理由撤销之后，管理员经成员命令撤掉批准人的 `review`，合并报 `blocked`（`approvals_missing`）；恢复他的 `review` 之后仍是 `approvals_missing`（权限代次变了，旧批准不复活）。
@@ -83,7 +83,7 @@ tags: [collaboration, permission, supabase, review, merge]
 
 ### 实现时定下的设计（替 owner 定，可改）
 
-- **「仅经 PR」按工作台声明，服务端是边界。** 一个分区登记了工作台（schema 清单与合并规则），清单里的实体就是仅经 PR：主干（默认 `main`）只经合并命令推进，上传推进主干一律 `forbidden`（`protected_ref`），只在主干还不存在时收一个空的根（所有任务分支的共同起点，不是业务数据）；没登记工作台的分区照 US-321 不受影响。客户端在团队插件上声明（`prOnly: { entities, trunk }`）：声明了的实体不能配远端同步（配了插件拒绝创建，日志同步的推送与离线重放因此不会带上它们），推送到主干在发出之前就被拒，`writeModeOf()` 给界面判断。本地写入不在核心拦截（核心没有按分支拦写的挂点，不为此加核心导出）：主干分支上的本地提交推不上去，只能另存为任务分支。
+- **「仅经 PR」按工作台声明，服务端是边界。** 一个分区登记了工作台（schema 清单与合并规则），清单里的实体就是仅经 PR：主干（默认 `main`）只经合并命令推进，上传推进主干一律 `forbidden`（`protected_ref`），只在主干还不存在时收一个空的根（所有任务分支的共同起点，不是业务数据）；没登记工作台的分区照 US-321 不受影响。客户端在团队插件上声明（`prOnly: { entities, trunk }`）：声明了的实体在本库上的生效同步配置不能有远端（按 `rx.entitySync` 判，继承的数据库默认与 `syncOverrides` 都算；有远端插件拒绝创建，日志同步的推送与离线重放因此不会带上它们），推送到主干在发出之前就被拒，`writeModeOf()` 给界面判断。本地写入不在核心拦截（核心没有按分支拦写的挂点，不为此加核心导出）：主干分支上的本地提交推不上去，只能另存为任务分支。
 - **主干内容物化在服务端**（`rx_team.records`，主干头上每条记录的字段，只由合并按合并提交的单元改写），三方内容只推导两侧改到的记录：T 读主干内容；B 是 T 倒着撤掉 B 之后主干第一父链上各个合并提交的单元；S 是 B 加上任务提交的单元。共同起点 B 是来源头沿第一父往回碰到的第一个主干第一父链上的提交（`rx_team.trunk_commits` 的主干序号，分区的根记作 0）；先碰到随别的合并进了主干的侧枝（在合并过的任务分支上继续提交）时找不到可信的共同起点，报 `ancestry`（`already_merged`），要从主干头开新分支——不猜、不降级（C04）。
 - **三方合并的一处平台化修订**：来源完全没动的记录（含系统字段）直接取目标，不走 Admin「来源与目标业务字段相同取来源」那一支——否则来源一侧旧的 `updatedAt` 会在合并提交里盖掉主干上的。其余规则与 `mergeRecords()` 相同；记录换成（命名空间、实体、主键）三元组，冲突与选择按这个位置加字段（整条记录时为 `null`）定位，取值是任意 JSON（落库形态原样）。
 - **检查只认清单**：`required`、`unique`、`references`、`values` 四种规则，加上清单外的实体与字段（系统字段默认 `id` 与审计字段，可按实体改）。生成候选与合并只查改到的记录（唯一与引用经「合并结果的视图」查：改到的取结果，其余取主干内容），登记新版本查全部主干内容。`teamSchemaOf()` 由实体声明生成清单：非空且无默认值即必填，`unique`、`enum` 照抄，多对一 / 一对一关系生成 `<关系名>Id` 的引用。

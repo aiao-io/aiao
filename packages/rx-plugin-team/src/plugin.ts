@@ -42,19 +42,21 @@ export interface AiaoRxPluginTeamOptions {
     fetch?: typeof globalThis.fetch;
   };
   /**
-   * 仅经 PR 的实体（US-322）。声明了的实体不能配远端同步（推送与离线重放都不会带上它们）；本库推送到主干在发出之前就被拒，
-   * 主干只经数据 PR 的合并推进。
+   * 仅经 PR 的实体（US-322）。声明了的实体在本库上的生效同步配置（`rx.entitySync`：实例覆盖 > 装饰器 > 数据库默认）不能有远端
+   * （推送与离线重放都不会带上它们）；本库推送到主干在发出之前就被拒，主干只经数据 PR 的合并推进。
    */
   prOnly?: TeamPrOnlyOptions;
 }
 
-/** 仅经 PR 的实体必须只在本机：配了远端同步，推送与离线重放就会带着它们直写共享数据。 */
-function assertLocalOnly(entity: EntityType): string {
+/**
+ * 仅经 PR 的实体必须只在本机：生效同步配置里有远端，推送与离线重放就会带着它们直写共享数据。
+ * 按本实例的解析器判（继承的数据库默认、`syncOverrides` 与装饰器同一口径），不回读装饰器上的 `sync`。
+ */
+function assertLocalOnly(rx: AiaoRx, entity: EntityType): string {
   const metadata = getEntityMetadata(entity);
-  const sync = metadata.sync as { remote?: unknown } | undefined;
-  if (sync?.remote !== undefined)
+  if (rx.entitySync.resolve(entity)?.remote !== undefined)
     throw new Error(
-      `aiaoRxPluginTeam: ${metadata.namespace}.${metadata.name} is declared pr-only and must not sync to a remote (sync.remote)`
+      `aiaoRxPluginTeam: ${metadata.namespace}.${metadata.name} is declared pr-only and must not sync to a remote (its effective sync on this database has a remote)`
     );
   return `${metadata.namespace}.${metadata.name}`;
 }
@@ -65,9 +67,9 @@ function assertLocalOnly(entity: EntityType): string {
  * @remarks
  * 经 {@link AiaoRxPluginTeam.channel} 打开的频道收到点名本会话成员的撤权事件时，插件立即调 `rx.grants.refresh()` 重读授权快照
  * （Supabase 适配器读 `rx_caller_grants()`，被撤掉的作用域随之消失）；刷新失败（离线等）只记日志，下一次同步进门时核心照常再读。
- * 断开连接时插件离开它打开的全部频道。配了命令入口（`commands`）时，{@link AiaoRxPluginTeam.commitSync} 把本库的工作树
- * 与服务端的提交图接起来（US-321），{@link AiaoRxPluginTeam.pull} 给出数据 PR 的会话（US-322）；声明了仅经 PR 的实体时
- * （`prOnly`），推送到主干在发出之前就被拒。拿实例走 `rx.getPlugins('team')`。
+ * 断开连接时插件离开它打开的全部频道（只离开、不结束：重新连接后可以再 `join()`）。配了命令入口（`commands`）时，
+ * {@link AiaoRxPluginTeam.commitSync} 把本库的工作树与服务端的提交图接起来（US-321），{@link AiaoRxPluginTeam.pull} 给出
+ * 数据 PR 的会话（US-322）；声明了仅经 PR 的实体时（`prOnly`），推送到主干在发出之前就被拒。拿实例走 `rx.getPlugins('team')`。
  *
  * @example
  * ```ts
@@ -97,7 +99,7 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
   /**
    * @param rx - 宿主实例
    * @param options - Supabase 客户端、命令入口与仅经 PR 的声明
-   * @throws Error 没有传 Supabase 客户端；仅经 PR 的实体配了远端同步
+   * @throws Error 没有传 Supabase 客户端；仅经 PR 的实体在本库上的生效同步配置有远端
    */
   constructor(rx: AiaoRx, options: AiaoRxPluginTeamOptions | undefined) {
     super(rx);
@@ -113,16 +115,15 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
       options.commands ?
         new TeamPullClient({ url: options.commands.url, accessToken, fetch: options.commands.fetch })
       : null;
-    this.#prOnly = new Set((options.prOnly?.entities ?? []).map(assertLocalOnly));
+    this.#prOnly = new Set((options.prOnly?.entities ?? []).map(entity => assertLocalOnly(rx, entity)));
     this.trunk = options.prOnly?.trunk ?? 'main';
   }
 
-  /** 断开连接时离开本插件打开的全部频道。 */
+  /** 断开连接时离开本插件打开的全部频道；频道不结束，重新连接后再加入的，下一次断开照样离开。 */
   install(scope: LifecycleScope): void {
     scope.acquire(
       () => () => {
-        for (const channel of this.#channels) channel.dispose();
-        this.#channels.clear();
+        for (const channel of this.#channels) channel.leave();
       },
       'team:channels'
     );
@@ -146,6 +147,8 @@ export class AiaoRxPluginTeam extends AiaoRxPluginBase implements IAiaoRxPlugin 
       }
     });
     this.#channels.add(channel);
+    // 应用自己结束（dispose）的频道不能再加入：它的状态流结束时插件就不再持有它，断开连接也不再碰它
+    channel.state$.subscribe({ complete: () => this.#channels.delete(channel) });
     return channel;
   }
 
