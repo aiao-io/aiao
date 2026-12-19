@@ -401,7 +401,7 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 | 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 87   | `remote_sync` | **必须产生**   |
 | 15  | `discard-command.ts`        | `rewriteProjectionToHead`        | `executor.mergeChanges(…, false)` | 139  | 工作树投影    | **不产生**     |
 | 16  | `restore-command.ts`        | `rewriteProjectionToTarget`      | `executor.mergeChanges(…, false)` | 415  | 工作树投影    | **不产生**     |
-| 17  | `import-command.ts`         | `applyImportedCommit`            | `executor.mergeChanges(…, false)` | 618  | 远端提交导入  | **不产生**     |
+| 17  | `import-command.ts`         | `applyImportedCommit`            | `executor.mergeChanges(…, false)` | 693  | 远端提交导入  | **不产生**     |
 
 同一文件里语义不同的两个策略分支（#5 / #6）各占一行，合并成一行会让其中一条策略失去登记；同理
 `pull-batch.ts`、`pull-repository.ts`、`bucketed-pull.ts` 与 `bucketed-scope-cleanup.ts` 是不同文件里的独立调用点，不得合并成一行。

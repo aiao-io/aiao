@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-010-model-driven-admin-framework
 created: 2026-11-06
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [domain, admin-framework, admin-shell, widgets, lock-screen, i18n, cross-framework]
 ---
 
@@ -71,6 +71,11 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
   [`observeHeaderDensity`](../../../packages/rx-admin/src/layout/header-density.ts) 把疏密档同步到 `ShellUi.headerDensity` 与 `.admin-header[data-density]`——
   `full`（≥ 64rem）、`compact`（40～64rem：部件只留图标，搜索与时区的文字、键帽收起）、`minimal`（< 40rem：面包屑与次要的内置部件——主题 / 语言 / 时区 / 全屏 / 刷新 / 锁屏——也收起，仍可在偏好面板与命令面板里使用）；
   阈值按根字号换算（`headerDensityOf`）。自定义部件读 `shell.compactHeader`（移动端宽度，或疏密档不是 `full` 时为真）。
+- 部件列表接收放下的区域（`bindSortableList` 的 `zone`）是偏好抽屉的滚动容器 `.admin-drawer-body`，不是部件区本身：
+  指针停在抽屉顶边或底边附近时浏览器会自动滚动抽屉，列表连同部件区从静止的指针下移走；区域若只是部件区，放手时指针已在区域之外，
+  放下不派发给区域，拖动被浏览器取消（英文页签折成两行、抽屉内容下移时，拖到第一行附近正落在自动滚动的感应带里）。
+  区域取滚动容器后，在抽屉里任何位置放手都提交，落点按指针相对列表的位置夹到最前或最后；Esc 仍取消。
+  三端绑定在列表不在 `.admin-drawer-body` 里时抛错，不退回更窄的区域。
 - 可访问名称必须包含按钮上全部可见文字（WCAG 2.5.3）：时区按钮的名称带偏移（「时区：GMT+8」），搜索按钮的名称带键帽（「搜索 ⌘ K」）。
 
 ## 实现文件
@@ -86,6 +91,8 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
   [Vue](../../../packages/rx-admin-vue/src/__tests__/widgets-context.spec.ts)，[Angular](../../../packages/rx-admin-angular/src/__tests__/widgets-context.spec.ts)。
 - 真实工作台：[外壳验收](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts)（锁屏、忘记密码、语言、水印与页脚、切换动画）、[顶栏部件](../../../rx-admin-template/packages/collaboration/e2e/shell/header-widgets.spec.ts)（排序、隐藏、不可隐藏的部件）与 [a11y 走查](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.a11y.spec.ts)。
 - AC#1 极简档：[偏好面板停靠](../../../rx-admin-template/packages/collaboration/e2e/shell/preferences-dock.spec.ts)打开全部平台部件后把窗口收到手机宽度，断言顶栏进入极简档、主题 / 语言 / 时区 / 全屏 / 刷新 / 锁屏收起、部件区不越出顶栏、设置入口能打开偏好。
+- AC#1 拖动中抽屉自动滚动：三端偏好抽屉单测（[React](../../../packages/rx-admin-react/src/__tests__/preferences-drawer.spec.tsx)、[Vue](../../../packages/rx-admin-vue/src/__tests__/preferences-drawer.spec.ts)、[Angular](../../../packages/rx-admin-angular/src/__tests__/preferences-drawer.spec.ts)）的「拖到第一行之上、指针越出部件区（落在本区块标题上）再放手，照样排到最前」在部件区之外、第一行上方的本区块标题上放下，断言被拖部件排到最前、排序预览收起；
+  [顶栏部件](../../../rx-admin-template/packages/collaboration/e2e/shell/header-widgets.spec.ts)的拖动用例停在第一行上半、中线之上 4px，不贴着行的顶边。
 - AC#3 时区行：三端部件单测断言时区菜单每行写着当地时间与偏移（「09:00 · GMT+9」），并每 30 秒刷新。
 - AC#5 业务数据不受影响：核心 [部件单测](../../../packages/rx-admin/src/__tests__/widgets/widgets.spec.ts)断言忘记密码只删锁屏自己的两个存储键，同一存储里的偏好与应用数据原样保留。
 - AC#7：a11y 走查在开启水印、页脚与全部顶栏部件时扫外壳，另扫锁屏的设置密码与解锁界面、语言与时区菜单。

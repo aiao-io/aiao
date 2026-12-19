@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  adopt,
   button,
   checkbox,
   checkControl,
@@ -8,15 +9,18 @@ import {
   element,
   input,
   isChecked,
+  keepChildren,
   modal,
   modalActions,
   select,
+  selectFocusKey,
+  steadyButton,
   tabList,
   tabPanel,
   textarea,
   withUserContent
 } from './elements.js';
-import { disposeUiSdkDom, installUiSdkDom, selectOptions } from './ui-sdk-dom.testing.js';
+import { disposeUiSdkDom, installUiSdkDom, queryRequired, selectOptions } from './ui-sdk-dom.testing.js';
 
 let window: Window;
 beforeEach(async () => {
@@ -54,6 +58,58 @@ describe('按钮', () => {
     finish();
     await vi.waitFor(() => expect(node.disabled).toBe(false));
     expect(node.querySelector('.loading')).toBeNull();
+  });
+});
+
+describe('常驻部件的就地更新（发布落在按下与松开之间不吞掉点击）', () => {
+  it('keepChildren：摘掉不再需要的、按槽位补上缺的，留下来的元素不离开文档', async () => {
+    const parent = element('div');
+    document.body.append(parent);
+    const [first, middle, last] = ['a', 'b', 'c'].map(name => element('span', name, '', true));
+    keepChildren(parent, [first, last]);
+    const removed: Node[] = [];
+    const observer = new window.MutationObserver(records => {
+      for (const record of records) removed.push(...(record.removedNodes as unknown as Node[]));
+    });
+    observer.observe(parent as unknown as Parameters<typeof observer.observe>[0], { childList: true });
+    keepChildren(parent, [first, middle, last]);
+    expect([...parent.children]).toEqual([first, middle, last]);
+    keepChildren(parent, [first, last]);
+    expect([...parent.children]).toEqual([first, last]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    observer.disconnect();
+    expect(removed).toEqual([middle]);
+  });
+
+  it('adopt：属性照新建的增删改，子节点不同才换；元素与监听器都是原来的', () => {
+    const clicks = vi.fn();
+    const target = steadyButton(clicks);
+    adopt(
+      target,
+      button('推送', () => undefined, false, { icon: 'cloud-upload' })
+    );
+    target.setAttribute('aria-busy', 'true');
+    const icon = target.firstElementChild;
+    const next = button('推送', () => undefined, false, { icon: 'cloud-upload', tone: 'ghost' });
+    next.dataset['action'] = 'push';
+    adopt(target, next);
+    expect(target.hasAttribute('aria-busy')).toBe(false);
+    expect(target.dataset['action']).toBe('push');
+    expect(target.classList.contains('btn-ghost')).toBe(true);
+    expect(target.firstElementChild).toBe(icon);
+    adopt(
+      target,
+      button('拉取', () => undefined, false, { icon: 'cloud-download' })
+    );
+    expect(target.textContent).toBe('拉取');
+    expect(target.firstElementChild).not.toBe(icon);
+    const group = element('div');
+    group.append(target);
+    adopt(group, element('div', '', 'flex'), false);
+    expect(group.className).toBe('flex');
+    expect(group.firstElementChild).toBe(target);
+    target.click();
+    expect(clicks).toHaveBeenCalledOnce();
   });
 });
 
@@ -301,6 +357,21 @@ describe('下拉选择', () => {
 
   it('没有给初始值时不选中任何选项，取值是空串', () => {
     expect(mounted('角色', roles).control.value).toBe('');
+  });
+
+  it('下拉的焦点键：焦点在下拉里（触发按钮、标签或列表里的一项）时取触发按钮上的键；不在下拉里、或触发按钮没有键时没有（ADMIN-US-278 AC#8）', () => {
+    // 真浏览器有顶层，展开的列表留在下拉元素里；happy-dom 没有顶层，ui-sdk 展开时把列表搬到 body，这里取收起时留在元素里的选项
+    const { control, trigger, caption } = mounted('角色', roles, 'viewer');
+    trigger.dataset['focusKey'] = 'member-role:vic';
+    const item = queryRequired(control, 'ui-select-item[value=editor]');
+    for (const node of [trigger, caption, item]) expect(selectFocusKey(node)).toBe('member-role:vic');
+    // 不在下拉里：元素自己带焦点键也不算（整页重绘对它照旧按 id 或 data-testid 找回）
+    const plain = element('button');
+    plain.dataset['focusKey'] = 'save';
+    document.body.append(plain);
+    expect(selectFocusKey(plain)).toBeUndefined();
+    delete trigger.dataset['focusKey'];
+    expect(selectFocusKey(item)).toBeUndefined();
   });
 
   it('ghost 外观是无边框的文字下拉；停用后触发按钮标 data-disabled', async () => {

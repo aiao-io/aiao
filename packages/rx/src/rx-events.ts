@@ -298,6 +298,13 @@ export interface AiaoRxEntityRemoteCreatedEventData<
   T extends EntityType = EntityType
 > extends AiaoRxEntityLocalEventDataBase<T> {
   data: Readonly<Partial<InstanceType<T>>>;
+  /**
+   * 这条远端日志所属的客户端事务（`AiaoRxChange.transactionId`）；不在事务里的、或远端不报告事务时没有
+   *
+   * @remarks
+   * 待拉数按记录计（US-226）：同一事务的多条变更只算一条记录。
+   */
+  readonly transactionId?: string;
 }
 
 /**
@@ -307,6 +314,13 @@ export interface AiaoRxEntityRemoteUpdatedEventData<
   T extends EntityType = EntityType
 > extends AiaoRxEntityLocalEventDataBase<T> {
   data: Readonly<Partial<InstanceType<T>>>;
+  /**
+   * 这条远端日志所属的客户端事务（`AiaoRxChange.transactionId`）；不在事务里的、或远端不报告事务时没有
+   *
+   * @remarks
+   * 待拉数按记录计（US-226）：同一事务的多条变更只算一条记录。
+   */
+  readonly transactionId?: string;
 }
 
 /**
@@ -316,6 +330,13 @@ export interface AiaoRxEntityRemoteRemovedEventData<
   T extends EntityType = EntityType
 > extends AiaoRxEntityLocalEventDataBase<T> {
   data: Readonly<Partial<InstanceType<T>>>;
+  /**
+   * 这条远端日志所属的客户端事务（`AiaoRxChange.transactionId`）；不在事务里的、或远端不报告事务时没有
+   *
+   * @remarks
+   * 待拉数按记录计（US-226）：同一事务的多条变更只算一条记录。
+   */
+  readonly transactionId?: string;
 }
 
 /** AiaoRx 实体远程事件数据联合类型 */

@@ -115,6 +115,9 @@ export class HistoryManager {
   /** 远程待 pull 计数，pull 结束后按 {@link settlePullableCount} 结算 */
   #pullableCount$ = new BehaviorSubject<number>(0);
 
+  /** 本结算窗口里已计入待拉数的远端事务：一个事务可能分在几条广播里，只算一条记录（US-226） */
+  readonly #pullableTransactions = new Set<string>();
+
   /** pullable 计数代次：远端事件、会话重置与 pull 结算都换代；令牌据此判断签发之后有没有别的动静 */
   #pullableGeneration = 0;
   /** 最近一次 pull 结算或重置之后的代次：比它早签发的重算令牌，数的是拉取之前的游标 */
@@ -481,8 +484,30 @@ export class HistoryManager {
     this.#pullableCount$.next(newValue);
   }
 
+  /**
+   * 远端事件到达时按记录累加待拉计数（US-226）
+   *
+   * @param changes - 事件里属于当前激活分支的变更
+   *
+   * @remarks
+   * 同一事务在一个结算窗口里只计一次：大事务会分成几条广播；不在事务里的各计一条。
+   * 拉取结算或会话重置开启新窗口。
+   */
+  incrementPullableRecords(changes: readonly { readonly transactionId?: string | null }[]): void {
+    let count = 0;
+    for (const { transactionId } of changes) {
+      if (!transactionId) count++;
+      else if (!this.#pullableTransactions.has(transactionId)) {
+        this.#pullableTransactions.add(transactionId);
+        count++;
+      }
+    }
+    if (count > 0) this.incrementPullableCount(count);
+  }
+
   /** session 重置时清零 pullable；pull 结束结算走 {@link settlePullableCount} */
   resetPullableCount(): void {
+    this.#pullableTransactions.clear();
     this.#pullableGeneration++;
     this.#pullableSettledGeneration = this.#pullableGeneration;
     this.#pullableCount$.next(0);
@@ -517,6 +542,7 @@ export class HistoryManager {
       pulled: settlement.pulled
     });
     // 结算也换代：在它之前签发的重算令牌作废（见 reconcilePullableCount）
+    this.#pullableTransactions.clear();
     this.#pullableGeneration++;
     this.#pullableSettledGeneration = this.#pullableGeneration;
     this.#pullableCount$.next(nextCount);

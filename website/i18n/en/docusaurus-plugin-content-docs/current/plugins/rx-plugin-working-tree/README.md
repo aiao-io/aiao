@@ -6,20 +6,20 @@ A database without this package installed costs **zero** — the twelve system t
 
 ## Capabilities
 
-| Capability                 | Description                                                                                                                                                                                                                                                    |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Write capture              | User edits land in the working tree instead of directly mutating the main data; the database's own bookkeeping writes (`rx_change` etc.) are not captured                                                                                                      |
-| `status()`                 | Uncommitted summary of the current branch: entry count, the three captured revisions, origin breakdown                                                                                                                                                         |
-| `diff()`                   | Per-unit uncommitted changes; `entity` / `transaction` granularity, with a paging cursor                                                                                                                                                                       |
-| `commit()`                 | Commit **all** uncommitted units in the working tree as one snapshot; a CAS failure returns instead of throwing                                                                                                                                                |
-| `discard()`                | Reset the whole working tree back to HEAD                                                                                                                                                                                                                      |
-| `listCommits()`            | The commit history reachable from HEAD along the parent chain on the current branch                                                                                                                                                                            |
-| `restore()`                | Write the content of a reachable historical commit back into the working tree as **new uncommitted changes**; does not move HEAD, does not delete history                                                                                                      |
-| `restoreSession()`         | The current branch's unfinished restore session                                                                                                                                                                                                                |
-| `commits$`                 | Emits `{ commitId, branchId }` once whenever `commit()` **actually wrote a new commit**, for recording/replay and other subscribers to correlate commits                                                                                                       |
-| `switchBranch()`           | Switching branches can require "the current branch must be clean" and "the activation generation must match"; lives on `@aiao/rx-plugin-history`'s `db.versionManager`                                                                                         |
-| `checkouts`                | Read-only checkouts: without switching branches or touching the working tree, open the complete data of another branch or a reachable commit on the current branch read-only (see [Read-only checkouts](#read-only-checkouts))                                 |
-| `createBranchFromCommit()` | Create a branch from a commit in the current branch's history: HEAD is that commit, the working tree is empty, no switch; `checkBranchFromCommit()` asks first whether it can be created (see [Create a branch from a commit](#create-a-branch-from-a-commit)) |
+| Capability                 | Description                                                                                                                                                                                                                                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Write capture              | User edits land in the working tree instead of directly mutating the main data; the database's own bookkeeping writes (`rx_change` etc.) are not captured                                                                                                                                                        |
+| `status()`                 | Uncommitted summary of the current branch: entry count, the three captured revisions, origin breakdown                                                                                                                                                                                                           |
+| `diff()`                   | Per-unit uncommitted changes; `entity` / `transaction` granularity, with a paging cursor                                                                                                                                                                                                                         |
+| `commit()`                 | Commit **all** uncommitted units in the working tree as one snapshot; a CAS failure returns instead of throwing                                                                                                                                                                                                  |
+| `discard()`                | Reset the whole working tree back to HEAD                                                                                                                                                                                                                                                                        |
+| `listCommits()`            | The commit history reachable from HEAD along the parent chain on the current branch                                                                                                                                                                                                                              |
+| `restore()`                | Write the content of a reachable historical commit back into the working tree as **new uncommitted changes**; does not move HEAD, does not delete history                                                                                                                                                        |
+| `restoreSession()`         | The current branch's unfinished restore session                                                                                                                                                                                                                                                                  |
+| `commits$`                 | Emits `{ commitId, branchId }` once whenever `commit()` **actually wrote a new commit**, for recording/replay and other subscribers to correlate commits                                                                                                                                                         |
+| `switchBranch()`           | Switching branches can require "the current branch must be clean" and "the activation generation must match"; lives on `@aiao/rx-plugin-history`'s `db.versionManager`                                                                                                                                           |
+| `checkouts`                | Read-only checkouts: without switching branches or touching the working tree, open the complete data of another branch or a reachable commit on the current branch read-only (see [Read-only checkouts](#read-only-checkouts))                                                                                   |
+| `createBranchFromCommit()` | Create a branch from a commit in the history of the current branch (or of the branch named by `sourceBranchId`): HEAD is that commit, the working tree is empty, no switch; `checkBranchFromCommit()` asks first whether it can be created (see [Create a branch from a commit](#create-a-branch-from-a-commit)) |
 
 ## Six things to know first
 
@@ -453,7 +453,7 @@ The other precondition is not controlled by `requireClean`: **the target branch'
 
 ## Create a branch from a commit
 
-### `createBranchFromCommit(branchId, commitId)` and `checkBranchFromCommit(commitId)`
+### `createBranchFromCommit(branchId, commitId, options?)` and `checkBranchFromCommit(commitId, options?)`
 
 Create a branch from a commit in the current branch's history (US-314 phase A), synonymous with git's `git branch <name> <commit>`: the new branch's HEAD is that commit, sharing the history before it with the original branch; the working tree is empty; switching to it reads the business tables exactly as they were when that `commit()` finished. The current branch does not move by one cell, and its uncommitted changes stay put.
 
@@ -480,6 +480,13 @@ if (result.ok) {
 | `history_rewritten`  | There has been an undo or redo after the commit, changing the change log segment the new branch would inherit; switching to it would no longer read the data as of that commit |
 
 When the capability is not enabled, the commit graph is corrupted, the branch id is unavailable, or a branch with that name already exists locally / remotely, it **throws** — same wording as `createBranch()`.
+
+**Branching from a commit on an inactive branch**: `options.sourceBranchId` names the branch reachability is judged against (default: the active branch). The commit must be reachable from that branch's HEAD along all parent chains, and the corruption guard and shallow boundary are judged on it too; a missing source branch throws. After a pull imports remote commits into the inactive trunk mirror with `importCommitsToBranch()`, a working branch can be created from its new head without switching there first (US-332):
+
+```typescript
+const created = await db.workingTree.createBranchFromCommit('work-2', landedHead, { sourceBranchId: 'main' });
+if (created.ok) await db.versionManager.switchBranch(created.branch.id);
+```
 
 The fork point is recorded in the same transaction as the commit (`rx_commit_fork_point`): the new branch hangs on the branch the commit belongs to, forking at the change where it stopped; data is folded out of the change log along the lineage. Two points are consistent with how switching branches behaves today — keep them in mind:
 

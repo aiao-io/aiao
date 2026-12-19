@@ -1,3 +1,4 @@
+import type { RequestContext } from '@aiao/error-reporting';
 import { requestBodyLimit } from '../commit.js';
 import type { QuotaSettings } from '../model.js';
 import { CollaborationError, demand, type Command, type Identity } from '../model.js';
@@ -13,7 +14,6 @@ import { fromUtf8, sha256Hex } from './encoding.js';
 import type { HealthReport } from './health.js';
 import type { Identities } from './identity.js';
 import { parseCommand } from './input.js';
-import type { RequestContext } from './monitor.js';
 import type { CollaborationRepository } from './repository.js';
 
 /** HTTP 层用到的仓储接口：只有命令写入。读取经 Supabase 的只读投影，不经本服务。 */
@@ -36,7 +36,7 @@ export interface HandlerOptions {
    */
   basePath?: string;
   /**
-   * 内部错误（500）的记录钩子：拿到错误与请求的方法和路径，交给上报器脱敏后写运维日志（见 `monitor.ts`），不进入响应。
+   * 内部错误（500）的记录钩子：拿到错误与请求的方法和路径，交给上报器脱敏后写运维日志（`@aiao/error-reporting`），不进入响应。
    * 处理函数等它完成再回 500（上报器自带超时）。
    */
   onError?: (error: unknown, request: RequestContext) => void | Promise<void>;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fetchTenantItems,
   fetchTenantMembers,
+  joinTenant,
   leaveTenant,
   setMemberPermissions,
   updateItem,
@@ -37,8 +38,8 @@ describe('成员权限（US-234）', () => {
   it('成员列表经 demo_tenant_member_list 读，匿名用户没有邮箱', async () => {
     const { client, calls } = fakeClient({
       data: [
-        { user_id: 'u-bob', email: 'bob@example.com', permissions: ['read', 'edit', 'manage'], createdAt: '' },
-        { user_id: 'u-anon', email: null, permissions: ['read'], createdAt: '' }
+        { user_id: 'u-bob', email: 'bob@example.com', permissions: ['read', 'edit', 'manage'] },
+        { user_id: 'u-anon', email: null, permissions: ['read'] }
       ],
       error: null
     });
@@ -70,6 +71,16 @@ describe('成员权限（US-234）', () => {
     await expect(setMemberPermissions(rejected.client, 'jiguang', 'u-bob', ['read'])).rejects.toThrow(
       '不能撤掉最后一个管理员'
     );
+  });
+
+  // US-239：成员表不授给客户端，自助加入是演示自己的定义者函数，只带租户
+  it('加入租户只经 demo_join_tenant，不直接写成员表；服务端拒绝原样报出', async () => {
+    const accepted = fakeClient({ data: null, error: null });
+    await joinTenant(accepted.client, 'jiguang');
+    expect(accepted.calls).toEqual([['rpc', ['demo_join_tenant', { p_tenant_id: 'jiguang' }]]]);
+
+    const rejected = fakeClient({ data: null, error: { message: '已经是租户 jiguang 的成员' } });
+    await expect(joinTenant(rejected.client, 'jiguang')).rejects.toThrow('已经是租户 jiguang 的成员');
   });
 
   it('退出租户只经 demo_leave_tenant，不直接删成员行；最后一个管理员被拒时原样报出', async () => {

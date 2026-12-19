@@ -1,7 +1,8 @@
-import type { AiaoRx } from '@aiao/rx';
+import type { AiaoRx, AiaoRxStorageState } from '@aiao/rx';
 import {
   AiaoRxAdapterSqliteBase,
   get_persistent_db_file_name,
+  opfsFileExists,
   removeOpfsFiles,
   type SqliteBackupStorage,
   type SqliteClientLike
@@ -29,7 +30,7 @@ export class AiaoRxAdapterSqliteai extends AiaoRxAdapterSqliteBase {
   }
 
   /**
-   * `dropStorage()` 删不删得掉本库（只读检出位建快照库之前问一次，US-313）。
+   * `dropStorage()` 删不删得掉本库（US-042；只读检出位建快照库之前也问一次，US-313）。
    *
    * @returns 恒为 `true`：不开 OPFS 是内存库，断开即无；开 OPFS 删根目录下的库文件
    */
@@ -38,7 +39,21 @@ export class AiaoRxAdapterSqliteai extends AiaoRxAdapterSqliteBase {
   }
 
   /**
-   * 删掉本库的持久存储（只读检出位回收快照库，US-313）。
+   * 不连接、不建库，报告本库在本机的状态（US-243）。
+   *
+   * @returns 不存在、存在但业务表为空、业务表里有数据
+   * @throws {@link AiaoRxAdapterSqliteError} 还连着
+   *
+   * @remarks
+   * 不开 OPFS 是内存库，断开即无；开 OPFS 看根目录下有没有库文件 `<库名>.sqlite3`（文件名与连接时同一个推导）。
+   * 在的话临时开一条连接读业务表，见 `AiaoRxAdapterSqliteBase.inspectSqliteStorage()`。
+   */
+  override inspectStorage(): Promise<AiaoRxStorageState> {
+    return this.inspectSqliteStorage();
+  }
+
+  /**
+   * 删掉本库的持久存储（受支持的移除入口，US-042；只读检出位回收快照库也用它，US-313）。
    *
    * @throws {@link AiaoRxAdapterSqliteError} 还连着；OPFS 文件重试用尽仍被占用
    *
@@ -52,6 +67,15 @@ export class AiaoRxAdapterSqliteai extends AiaoRxAdapterSqliteBase {
     if (!this.options.opfs) return;
     const file = get_persistent_db_file_name(this.#dbName).slice(1);
     await removeOpfsFiles([file, `${file}-journal`, `${file}-wal`, `${file}-shm`]);
+  }
+
+  /**
+   * 本库的存储在不在（US-242 / US-243），判断本身不建文件。
+   *
+   * @returns 开 OPFS 且根目录下有库文件时为 `true`；不开 OPFS 是内存库，断开即无
+   */
+  protected override async storageExists(): Promise<boolean> {
+    return this.options.opfs === true && (await opfsFileExists(get_persistent_db_file_name(this.#dbName).slice(1)));
   }
 
   /**

@@ -11,9 +11,12 @@
  * 序列另取当前值（`pg_sequence_last_value`，从未取过值时为 null），恢复后的下一次插入才不会撞主键。
  */
 
-/** 比对范围：产品与平台的两个 schema（`public`、`admin_private`）里的全部表，加上 Auth 的用户与身份表（登录要靠它们）。 */
+/**
+ * 比对范围：产品与平台的 schema（`public`、`admin_private`，与团队 SQL 的 `rx_team`：ADMIN-US-290 阶段 A 起团队与成员的镜像在那里）
+ * 里的全部表，加上 Auth 的用户与身份表（登录要靠它们）。
+ */
 export const digestScope = Object.freeze({
-  schemas: Object.freeze(['public', 'admin_private']),
+  schemas: Object.freeze(['public', 'admin_private', 'rx_team']),
   tables: Object.freeze(['auth.users', 'auth.identities'])
 });
 

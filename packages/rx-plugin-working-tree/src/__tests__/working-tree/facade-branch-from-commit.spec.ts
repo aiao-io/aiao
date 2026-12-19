@@ -51,6 +51,12 @@ describe('checkBranchFromCommit', () => {
     expect(vi.mocked(write_new_branch)).not.toHaveBeenCalled();
   });
 
+  it('源分支（US-332）原样交给判定', async () => {
+    await scene.manager.checkBranchFromCommit('c1', { sourceBranchId: 'mirror' });
+
+    expect(vi.mocked(planBranchFromCommit)).toHaveBeenCalledWith(expect.anything(), 'c1', { sourceBranchId: 'mirror' });
+  });
+
   it('被拒：原样交回成因', async () => {
     vi.mocked(planBranchFromCommit).mockResolvedValue({ ok: false, reason: 'history_rewritten' });
 
@@ -79,6 +85,17 @@ describe('createBranchFromCommit', () => {
     });
     // 新分支可能继承了当前分支的变更：建好之后通知历史插件重查撤销 / 重做的分叉点
     expect(versionManager.refreshChildForks).toHaveBeenCalledOnce();
+  });
+
+  it('源分支（US-332）原样交给两笔事务里的判定', async () => {
+    await scene.manager.createBranchFromCommit('from-commit', 'c1', { sourceBranchId: 'mirror' });
+
+    expect(vi.mocked(planBranchFromCommit)).toHaveBeenNthCalledWith(1, expect.anything(), 'c1', {
+      sourceBranchId: 'mirror'
+    });
+    expect(vi.mocked(planBranchFromCommit)).toHaveBeenNthCalledWith(2, expect.anything(), 'c1', {
+      sourceBranchId: 'mirror'
+    });
   });
 
   it('第一笔就被拒：交回成因，不发远端查重，不写', async () => {

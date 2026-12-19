@@ -140,13 +140,13 @@ Admin 模板通用能力：
 - [US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md) 仅经 PR 写入；
 - [US-239](../../requirements/stories/adapter/US-239-supabase-team-membership-realtime.md) 团队成员、邀请与协作实时。
 
-平台交付之后，另立 Admin 故事把协作服务端迁上去；在那之前协作包按 [D-14](decisions.md#d-14单一数据通道) 的蓝图演进。
+三条都已交付；协作服务端迁上去由 [ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 承接，迁移评审列出的平台缺口按 [D-42](decisions.md#d-42协作服务端迁到平台的做法) 在根 epic-017 下登记为 US-334～US-343。
 
 ### 平台能力候选（来自混合写入）
 
-2026-12-12 登记，验证与排期见[路线图](roadmap.md#后续验证与优化日志游标与全库锁)：
+验证与立项条件见[路线图](roadmap.md#后续验证与优化日志游标与全库锁)：
 
-- 日志写入不再全库排队。平台靠一把全库咨询锁让日志 id 顺序等于提交顺序，所有写日志的事务都排它。候选做法是按实体与分区缩小锁的范围（拉取游标本来就按实体与分区分开），或者让拉取只读到最老的未提交事务之前。先由 [ADMIN-EPIC-011](epics/ADMIN-EPIC-011.md) 交付之后的并发写入基准判断要不要做，要做时在根 requirements 立项；基准排在根 [roadmap 批次 23](../../requirements/roadmap.md#批次-23supabase-适配器与-admin-协作包) 副线。
+- 日志写入不再全库排队。平台靠一把全库咨询锁让日志 id 顺序等于提交顺序，所有写日志的事务都排它。候选做法是按实体与分区缩小锁的范围（拉取游标本来就按实体与分区分开），或者让拉取只读到最老的未提交事务之前。[并发基准](plans/append-lock-benchmark-verification.md)测得 3～4 个同时在途的写事务就饱和（本机 560～660 次写入/秒），Admin 模板面向的部署到不了，暂不立项；线上写日志的事务长期超过每秒一两百次、发布合并变得频繁或很大、或要承接集中下单时，在根 requirements 立项。
 
 ### 2026-11-17 代码评审登记的工程收敛
 
@@ -169,6 +169,6 @@ Admin 模板通用能力：
 
 ## Angular 与 Vue 的三端补验（D-30）
 
-本轮收口按 [D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 只以 React 端验收。补验与恢复三端放行按 [D-40](decisions.md#d-40恢复三端放行) 排在根 roadmap 批次 23 主线第 1 步。之后恢复三端放行时：本轮标 `Done` 的故事里写「三端」的 AC，在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例并恢复三端比对（ADMIN-US-225 AC#7），失败的按缺陷处理，不重开故事状态以外的范围。
+[D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 那一轮只以 React 端验收的 AC，已按 [D-40](decisions.md#d-40恢复三端放行) 第 1 项在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例，三端通过、三端比对（ADMIN-US-225 AC#7）通过，没有缺口，逐条见[验收台账](verification-report.md#三端补验d-40)。之后改协作包、三端宿主或全栈用例的 PR 按 D-40 第 2 项以 CI 三端分片与三端比对放行。ADMIN-US-242 AC#6 的夹具三端都有（`apps/<端>/src/e2e-fixture/` 加各端的 `build-e2e`），全栈入口托管三端的用例构建。
 
-- ADMIN-US-242 AC#6 的用例（`e2e/shell/space-access-declaration.spec.ts`）依赖 React 用例构建里的夹具（`apps/react/src/e2e-fixture/`，`build-e2e`）：补验前给 Angular 与 Vue 各加一份同样由 localStorage 开关打开的夹具与用例构建，全栈用例改为托管它们。
+剩下的只是文字：`e2e/shell/` 里部分用例的标题与注释仍写「按 D-30 只在 React 上验收」（如 `terms-walkthrough.spec.ts`、`team-branches.spec.ts`、`schema-rollout.spec.ts`、`space-access-declaration.spec.ts`），与现在的放行口径不符，随之后改这些文件的 PR 去掉；标题是三端比对的用例键，三端一起换，不影响比对。

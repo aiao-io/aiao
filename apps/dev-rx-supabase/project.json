@@ -203,6 +203,17 @@
         "command": "node apps/dev-rx-supabase/scripts/dev/supervise.mjs node apps/dev-rx-supabase/scripts/dev/dashboard.mjs"
       }
     },
+    "generate-sql": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["^build"],
+      "options": {
+        "command": "node apps/dev-rx-supabase/scripts/generate-sql.mjs"
+      },
+      "metadata": {
+        "description": "US-239: rewrite the generated section of supabase/catalog-demo.sql (member table, rx_caller_grants / rx_caller_scopes, member commands) from the @aiao/supabase-sql caller-grants and members templates with the demo's tenant: scope; --check only compares"
+      }
+    },
     "dev-test": {
       "cache": true,
       "executor": "nx:run-commands",

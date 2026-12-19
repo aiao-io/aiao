@@ -1,0 +1,390 @@
+import { teamDefaultGrantsFile, teamMigrationFiles } from '@aiao/rx-plugin-team/server';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type pg from 'pg';
+import { afterEach, describe, expect, it } from 'vitest';
+import { closedTeamWriters } from './install-check.js';
+import {
+  closeTeamWritersSql,
+  detectStartPoint,
+  InjectedInstallFailure,
+  installAdmin,
+  InstallRefused,
+  platformScripts,
+  platformSqlDirectory,
+  platformTables,
+  rerunProductMigrations,
+  teamScripts,
+  teamSqlDirectory,
+  type InstallConnection
+} from './install.js';
+import { installOn, rerunProductMigrationsOn } from './test-database.testing.js';
+
+/**
+ * ADMIN-US-290 阶段 A 里不碰库的那一半：团队 SQL 的清单与目录、起点判定的「团队 SQL 没装齐」、安装顺序（平台日志同步 SQL →
+ * 团队 SQL 01～07 逐个文件 → 产品迁移）、注入失败与只重跑产品迁移时一并重跑团队 SQL。读库的那一半见 `install.integration.spec.ts`。
+ */
+const created: string[] = [];
+afterEach(async () => {
+  await Promise.all(created.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
+});
+
+/** 起点判定读的目录快照：默认是平台对象与团队 SQL 都装齐、还没有产品迁移的库。 */
+function inventoryRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    admin: false,
+    tables: [...platformTables],
+    functions: [
+      'rx_caller_scopes',
+      'rx_enable_sync_for_table',
+      'rx_existing_ids',
+      'rx_log_change_trigger',
+      'rx_mutations',
+      'rx_pull_bucket_changes'
+    ],
+    unguarded: [],
+    bucket_policy: true,
+    realtime: true,
+    others: [],
+    team: [...teamScripts],
+    ...overrides
+  };
+}
+
+/** 假的连接：目录快照按给出的那一行回答，其余语句原样记下（按执行顺序）。 */
+function fakeConnection(row: Record<string, unknown>) {
+  const executed: string[] = [];
+  const connection: InstallConnection = {
+    query: async (sql: string) => {
+      if (sql.includes("to_regnamespace('admin_private')")) return { rows: [row] };
+      executed.push(sql);
+      return { rows: [] };
+    }
+  };
+  return { connection, executed };
+}
+
+/** 一个只有一份迁移的临时产品迁移目录。 */
+async function productMigrations(): Promise<{ directory: string; sql: string }> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'collaboration-install-'));
+  created.push(directory);
+  const sql = 'BEGIN; SELECT 1 AS product_migration; COMMIT;';
+  await writeFile(path.join(directory, '202601010001_only.sql'), sql);
+  return { directory, sql };
+}
+
+const teamBodies = async () => {
+  const root = await teamSqlDirectory();
+  return Promise.all(teamScripts.map(script => readFile(path.join(root, script), 'utf8')));
+};
+/**
+ * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 A 复核）：每个文件去掉末尾的 `COMMIT;` 原样执行（事务开着），同一个事务里收回阶段 A
+ * 关着的六个命令（{@link closeTeamWritersSql}），再提交。
+ */
+const teamSteps = async () =>
+  (await teamBodies()).flatMap(body => [body.slice(0, body.lastIndexOf('\nCOMMIT;')), closeTeamWritersSql, 'COMMIT']);
+/** 一份团队 SQL 目录：平台的七个文件原样复制，`replace` 里给出的文件换成给定的内容。 */
+async function teamDirectory(replace: Record<string, string>): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'collaboration-team-sql-'));
+  created.push(directory);
+  await mkdir(path.join(directory, 'sql'));
+  for (const [index, body] of (await teamBodies()).entries())
+    await writeFile(path.join(directory, teamScripts[index]), replace[teamScripts[index]] ?? body);
+  return directory;
+}
+
+describe('团队 SQL 的清单与目录（ADMIN-US-290 AC#1）', () => {
+  it('取平台随包发布的清单，按顺序 01～07，不含平台默认的授权函数（US-335：Admin 独占 rx_caller_grants()）', () => {
+    expect(teamScripts).toEqual(teamMigrationFiles.filter(file => file !== teamDefaultGrantsFile));
+    expect(teamScripts).toHaveLength(7);
+    expect(teamScripts.map(script => path.basename(script).slice(0, 2))).toEqual([
+      '01',
+      '02',
+      '03',
+      '04',
+      '05',
+      '06',
+      '07'
+    ]);
+    expect(teamScripts).not.toContain(teamDefaultGrantsFile);
+  });
+
+  it('从 @aiao/rx-plugin-team 解析包根（与平台日志同步 SQL 一样不复制文件）：源码与编译产物的位置解析到同一个包，七个文件都在，每个自带事务', async () => {
+    const root = await teamSqlDirectory();
+    expect(root).toBe(fileURLToPath(new URL('../../../../../packages/rx-plugin-team', import.meta.url)));
+    expect(await teamSqlDirectory(fileURLToPath(new URL('../../dist/server/server', import.meta.url)))).toBe(root);
+    for (const [index, body] of (await teamBodies()).entries()) {
+      expect(body, teamScripts[index]).toMatch(/^BEGIN;$/m);
+      expect(body.trimEnd(), teamScripts[index]).toMatch(/COMMIT;$/);
+      // 团队 SQL 不创建、不替换授权函数：重跑它们不碰 Admin 的版本
+      expect(body, teamScripts[index]).not.toMatch(/FUNCTION public\.rx_caller_grants\(/);
+    }
+  });
+});
+
+describe('部署脚本的迁移清单与安装清单装的团队 SQL 一致（ADMIN-US-290 AC#1）', () => {
+  it('deploy/scripts/lib/stack.mjs 列出的团队 SQL 就是安装清单装的那七个文件，目录也是同一个包', async () => {
+    const stack = (await import(new URL('../../../../deploy/scripts/lib/stack.mjs', import.meta.url).href)) as {
+      teamSqlFiles: () => Promise<string[]>;
+    };
+    const paths = (await import(new URL('../../../../deploy/scripts/lib/paths.mjs', import.meta.url).href)) as {
+      teamSqlRoot: string;
+    };
+    expect(await stack.teamSqlFiles()).toEqual(teamScripts);
+    expect(paths.teamSqlRoot).toBe(await teamSqlDirectory());
+  });
+});
+
+describe('起点判定：团队 SQL（ADMIN-US-290 技术笔记）', () => {
+  it('平台对象与团队 SQL 都齐全：已装好', async () => {
+    const point = await detectStartPoint(fakeConnection(inventoryRow({ admin: true })).connection);
+    expect(point.kind).toBe('installed');
+    expect(point.evidence).toContain(`team SQL ${teamScripts.length}/${teamScripts.length}`);
+  });
+
+  it('平台对象齐全、团队 SQL 只装了前几个文件：团队 SQL 没装齐，逐个列出缺的文件', async () => {
+    const point = await detectStartPoint(
+      fakeConnection(inventoryRow({ admin: false, team: teamScripts.slice(0, 3) })).connection
+    );
+    expect(point.kind).toBe('team-partial');
+    expect(point.evidence).toContain(`team SQL 3/${teamScripts.length}`);
+    expect(point.evidence).toContain(`missing team SQL: ${teamScripts.slice(3).join(', ')}`);
+  });
+
+  it('平台对象齐全、一个团队 SQL 文件都没有（首次安装的平台事务提交之后团队阶段失败，或阶段 A 之前装的库）：团队 SQL 没装齐', async () => {
+    for (const admin of [false, true]) {
+      const point = await detectStartPoint(fakeConnection(inventoryRow({ admin, team: [] })).connection);
+      expect(point.kind, String(admin)).toBe('team-partial');
+      expect(point.evidence, String(admin)).toContain('no team SQL');
+    }
+  });
+
+  it('有团队 SQL、没有平台对象：平台对象装到一半，停止', async () => {
+    const point = await detectStartPoint(
+      fakeConnection(inventoryRow({ tables: [], functions: ['rx_caller_scopes'], team: teamScripts.slice(0, 2) }))
+        .connection
+    );
+    expect(point.kind).toBe('partial');
+  });
+
+  it('只有团队 SQL 的第一个文件（rx_team 模式）：不是空库', async () => {
+    const point = await detectStartPoint(
+      fakeConnection(inventoryRow({ tables: [], functions: [], team: teamScripts.slice(0, 1) })).connection
+    );
+    expect(point.kind).toBe('partial');
+    expect(point.evidence).toContain(`team SQL 1/${teamScripts.length}`);
+  });
+
+  it('什么都没有：空库', async () => {
+    const point = await detectStartPoint(
+      fakeConnection(inventoryRow({ tables: [], functions: [], team: [] })).connection
+    );
+    expect(point.kind).toBe('empty');
+  });
+});
+
+describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个文件，各自的事务）→ 产品迁移（ADMIN-US-290 AC#1）', () => {
+  it('空库首次安装：平台四份脚本一个事务，之后逐个执行团队 SQL（每个文件自己的事务，提交之前收回阶段 A 关着的六个命令；不包外层事务、不装 08），最后才是产品迁移', async () => {
+    const { directory, sql } = await productMigrations();
+    const platform = await platformSqlDirectory();
+    const platformBodies = await Promise.all(
+      platformScripts.first.map(script => readFile(path.join(platform, script), 'utf8'))
+    );
+    const { connection, executed } = fakeConnection(inventoryRow({ tables: [], functions: [], team: [] }));
+    const lines: string[] = [];
+    const report = await installAdmin(connection, { migrations: directory, log: line => lines.push(line) });
+    expect(report.mode).toBe('first');
+    expect(report.platform).toEqual(platformScripts.first);
+    expect(report.team).toEqual(teamScripts);
+    expect(report.migrations).toEqual(['202601010001_only.sql']);
+    expect(executed).toEqual(['BEGIN', ...platformBodies, 'COMMIT', ...(await teamSteps()), sql]);
+    const order = ['platform SQL', 'team SQL', 'product migrations'].map(head =>
+      lines.findIndex(line => line.startsWith(head))
+    );
+    expect(order.every(index => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(lines.find(line => line.startsWith('team SQL'))).toContain(teamScripts.join(', '));
+  });
+
+  it('团队 SQL 没装齐的库：接着装（升级路径，平台增量脚本之后重跑全部团队 SQL，再产品迁移）', async () => {
+    const { directory, sql } = await productMigrations();
+    const { connection, executed } = fakeConnection(inventoryRow({ admin: false, team: teamScripts.slice(0, 2) }));
+    const report = await installAdmin(connection, { migrations: directory });
+    expect(report.startPoint.kind).toBe('team-partial');
+    expect(report.mode).toBe('upgrade');
+    expect(report.team).toEqual(teamScripts);
+    const steps = await teamSteps();
+    expect(executed.slice(-steps.length - 1)).toEqual([...steps, sql]);
+  });
+
+  it('在一个团队 SQL 文件之后注入失败：之前的文件已各自提交，之后的文件与产品迁移都不执行', async () => {
+    const { directory } = await productMigrations();
+    const { connection, executed } = fakeConnection(inventoryRow({ tables: [], functions: [], team: [] }));
+    const failAfter = teamScripts[2];
+    const failed = await installAdmin(connection, { migrations: directory, failAfter }).catch(
+      (error: unknown) => error
+    );
+    expect(failed).toBeInstanceOf(InjectedInstallFailure);
+    expect((failed as Error).message).toContain(failAfter);
+    // 注入的失败在第三个文件提交之后：前三个文件各自「原文、收回、提交」
+    expect(executed.slice(-9)).toEqual((await teamSteps()).slice(0, 9));
+    expect(executed.join('\n')).not.toContain('product_migration');
+  });
+
+  it('只重跑产品迁移：一并重跑团队 SQL（先团队、后产品）；起点不是已装好时拒绝', async () => {
+    const { directory, sql } = await productMigrations();
+    const installed = fakeConnection(inventoryRow({ admin: true }));
+    expect(await rerunProductMigrations(installed.connection, directory)).toEqual(['202601010001_only.sql']);
+    expect(installed.executed).toEqual([...(await teamSteps()), sql]);
+    const half = fakeConnection(inventoryRow({ admin: true, team: teamScripts.slice(0, 4) }));
+    await expect(rerunProductMigrations(half.connection, directory)).rejects.toBeInstanceOf(InstallRefused);
+    expect(half.executed).toEqual([]);
+  });
+});
+
+describe('阶段 A 关着的六个命令在团队 SQL 的同一个事务里收回（ADMIN-US-290 阶段 A 复核）', () => {
+  it('收回语句按安装集核对的同一份签名（closedTeamWriters）在 public 里找已建出的命令，逐个收回 PUBLIC、anon、authenticated 的执行权；还没建出的跳过', () => {
+    for (const signature of closedTeamWriters) expect(closeTeamWritersSql).toContain(`'${signature}'`);
+    expect(closeTeamWritersSql).toContain("p.pronamespace = 'public'::regnamespace");
+    expect(closeTeamWritersSql).toContain('pg_catalog.pg_get_function_identity_arguments(p.oid)');
+    expect(closeTeamWritersSql).toContain('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated');
+  });
+
+  it('名字在 public 里、签名对不上的命令（平台改了参数名或类型）：不跳过，收回语句在同一个事务里报错，指出命令与预期的签名（失败关闭）', () => {
+    // 按名字找：每个命令都带着名字与预期的签名，名字对上、签名对不上的就是平台改了它
+    for (const signature of closedTeamWriters)
+      expect(closeTeamWritersSql).toContain(`('${signature.slice(0, signature.indexOf('('))}', '${signature}')`);
+    expect(closeTeamWritersSql).toMatch(/RAISE EXCEPTION '[^']*closedTeamWriters[^']*'/);
+  });
+
+  it('每个团队 SQL 文件：原文去掉末尾的 COMMIT; 执行，同一个事务里收回，再提交；平台的七个文件都是恰好一个以 COMMIT; 结尾的事务', async () => {
+    const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
+    await rerunProductMigrations(connection, (await productMigrations()).directory);
+    const bodies = await teamBodies();
+    for (const [index, body] of bodies.entries()) {
+      const [open, close, commit] = executed.slice(index * 3, index * 3 + 3);
+      expect(`${open}\nCOMMIT;`, teamScripts[index]).toBe(body.trimEnd());
+      expect(open, teamScripts[index]).not.toMatch(/^COMMIT;$/m);
+      expect([close, commit], teamScripts[index]).toEqual([closeTeamWritersSql, 'COMMIT']);
+    }
+  });
+
+  it.each([
+    ['末尾没有 COMMIT;', (body: string) => body.slice(0, body.lastIndexOf('\nCOMMIT;'))],
+    ['两个事务', (body: string) => `${body}\nBEGIN;\nSELECT 1;\nCOMMIT;\n`],
+    ['没有 BEGIN;', (body: string) => body.replace(/^BEGIN;$/m, '')]
+  ])(
+    '团队 SQL 文件不是恰好一个以 COMMIT; 结尾的事务（%s）：执行任何 SQL 之前报错（平台事务也不开），不退回到各自提交',
+    async (_case, change) => {
+      const broken = teamScripts[4];
+      const team = await teamDirectory({ [broken]: change((await teamBodies())[4]) });
+      const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
+      const failed = await installAdmin(connection, { team, migrations: (await productMigrations()).directory }).catch(
+        (error: unknown) => error
+      );
+      expect(failed).toBeInstanceOf(Error);
+      expect((failed as Error).message).toContain(broken);
+      expect(executed).toEqual([]);
+    }
+  );
+
+  it('团队 SQL 文件在自己的事务里失败：回滚这个事务再抛出，之前的文件已提交，之后的文件与产品迁移都不执行', async () => {
+    const steps = await teamSteps();
+    const failing = steps[2 * 3];
+    const executed: string[] = [];
+    const connection: InstallConnection = {
+      query: async (sql: string) => {
+        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        executed.push(sql);
+        if (sql === failing) throw new Error('team SQL failed');
+        return { rows: [] };
+      }
+    };
+    const failed = await rerunProductMigrations(connection, (await productMigrations()).directory).catch(
+      (error: unknown) => error
+    );
+    expect((failed as Error).message).toBe('team SQL failed');
+    expect(executed).toEqual([...steps.slice(0, 2 * 3 + 1), 'ROLLBACK']);
+  });
+});
+
+/** 假的连接池借出的一个连接：记下自己收到的语句（目录快照除外）与归还时传的参数。 */
+interface FakeClient extends InstallConnection {
+  executed: string[];
+  released: (boolean | Error | undefined)[];
+  release: (destroy?: boolean | Error) => void;
+}
+
+/**
+ * 假的连接池：`query()` 每次交给一个新借出的连接（连接池并发时就是这样：开着的事务的下一条语句可能落在别的连接上），`connect()`
+ * 借出一个连接；目录快照按给出的那一行回答。
+ */
+function fakePool(row: Record<string, unknown>) {
+  const clients: FakeClient[] = [];
+  const borrow = (): FakeClient => {
+    const client: FakeClient = {
+      executed: [],
+      released: [],
+      query: async (sql: string) => {
+        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [row] };
+        client.executed.push(sql);
+        return { rows: [] };
+      },
+      release: destroy => {
+        client.released.push(destroy);
+      }
+    };
+    clients.push(client);
+    return client;
+  };
+  const pool = {
+    totalCount: 0,
+    idleCount: 0,
+    connect: async () => borrow(),
+    query: (sql: string) => borrow().query(sql)
+  };
+  return { pool, clients };
+}
+
+describe('安装与只重跑产品迁移要单个连接：团队 SQL 每个文件的「原文、收回、提交」三条消息落在同一个连接上（ADMIN-US-290 阶段 A 复核）', () => {
+  it('传连接池（.mjs 脚本绕过类型）：只重跑产品迁移与安装都在发出任何语句之前报错，要调用方借出单个连接', async () => {
+    const { directory } = await productMigrations();
+    const { pool, clients } = fakePool(inventoryRow({ admin: true }));
+    // @ts-expect-error 连接池在编译期就被拒绝（类型里 totalCount 是 never）；这里模拟 .mjs 脚本绕过类型传进来
+    const rerun = await rerunProductMigrations(pool, directory).catch((error: unknown) => error);
+    // @ts-expect-error 安装同样在编译期拒绝连接池，这里同样模拟绕过类型
+    const install = await installAdmin(pool, { migrations: directory }).catch((error: unknown) => error);
+    for (const failed of [rerun, install]) {
+      expect(failed).toBeInstanceOf(Error);
+      expect((failed as Error).message).toContain('a single connection');
+      expect((failed as Error).message).toContain('not a pool');
+    }
+    expect(clients).toEqual([]);
+  });
+
+  it('集成用例的夹具 rerunProductMigrationsOn 借出一个连接：起点判定、每个团队 SQL 文件的原文、收回与提交、产品迁移都落在这一个连接上，用完归还', async () => {
+    const { directory, sql } = await productMigrations();
+    const { pool, clients } = fakePool(inventoryRow({ admin: true }));
+    expect(await rerunProductMigrationsOn(pool as unknown as pg.Pool, directory)).toEqual(['202601010001_only.sql']);
+    expect(clients).toHaveLength(1);
+    expect(clients[0].executed).toEqual([...(await teamSteps()), sql]);
+    expect(clients[0].released).toEqual([false]);
+  });
+
+  it('rerunProductMigrationsOn 失败时销毁借出的连接（失败的迁移会让它停在中止的事务里），不还给连接池', async () => {
+    const { pool, clients } = fakePool(inventoryRow({ admin: true, team: teamScripts.slice(0, 4) }));
+    await expect(rerunProductMigrationsOn(pool as unknown as pg.Pool)).rejects.toBeInstanceOf(InstallRefused);
+    expect(clients).toHaveLength(1);
+    expect(clients[0].released).toEqual([true]);
+  });
+
+  it('installOn 失败时同样销毁借出的连接，不把停在中止事务里的连接还给连接池', async () => {
+    // public 里有安装集之外的对象：起点判为 occupied，安装拒绝
+    const { pool, clients } = fakePool(inventoryRow({ others: ['foreign_table'] }));
+    await expect(installOn(pool as unknown as pg.Pool)).rejects.toBeInstanceOf(InstallRefused);
+    expect(clients).toHaveLength(1);
+    expect(clients[0].released).toEqual([true]);
+  });
+});

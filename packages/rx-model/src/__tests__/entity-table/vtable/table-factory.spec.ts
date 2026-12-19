@@ -135,6 +135,16 @@ describe('createListTable', () => {
     table.release();
   });
 
+  it('外部只读（US-542）把列标成不可编辑时，双击只读行照样提示', () => {
+    const container = document.createElement('div');
+    const notify = vi.fn();
+    const columns = [{ field: 'name', title: 'Name', _readonly: true, _hostReadonly: true }];
+    const table = createListTable(container, [readonlyRecord], columns, false, undefined, undefined, notify);
+    table.fireListeners('dblclick_cell', doubleClick);
+    expect(notify).toHaveBeenCalledOnce();
+    table.release();
+  });
+
   it.each([
     ['可编辑行', { originData: { id: '2', name: 'edit' } }],
     ['列头', { row: 0, cellLocation: 'columnHeader' }],

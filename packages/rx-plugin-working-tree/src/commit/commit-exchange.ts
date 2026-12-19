@@ -196,7 +196,7 @@ const toExchangeRecord = (commit: Commit, units: readonly CommitChangeUnitConten
 });
 
 /**
- * 读 `afterCommitId` 那一侧不要的提交：它自己与它的全部祖先。
+ * 核对 `afterCommitId` 在本库里。
  *
  * @throws {@link AiaoRxError} 本库里没有这个提交时
  *
@@ -204,10 +204,53 @@ const toExchangeRecord = (commit: Commit, units: readonly CommitChangeUnitConten
  * 读不到就抛，不当成「从头导出」：调用方给的多半是服务端认可的最后一个提交，本地没有它说明本地还没导入那一段，
  * 这时从头导出会把整条历史重新上传一遍，而服务端只能把它们当成一批重复提交。
  */
-const readExcludedIds = async (executor: TransactionExecutor, afterCommitId: string): Promise<Set<string>> => {
+const assertExportBaseExists = async (executor: TransactionExecutor, afterCommitId: string): Promise<void> => {
   const [after] = await loadCommitsByIds(executor, [afterCommitId]);
   if (!after) throw new AiaoRxError(`Commit '${afterCommitId}' does not exist.`);
-  return new Set(await collectReachableCommitIds(executor, afterCommitId));
+};
+
+/**
+ * 线性增量：HEAD 沿第一父链往回走到 `afterCommitId`，一路上都是单父提交时，走过的这一段（父先于子）。
+ *
+ * @returns 这一段；途中碰到合并提交、根、浅边界（父读不回来）或回到走过的提交时为 `null`
+ *
+ * @remarks
+ * 路上没有合并提交时，这一段就是「HEAD 可达、`afterCommitId` 不可达」的全部：它们都是 `afterCommitId` 的后代，不可能是它的祖先；
+ * HEAD 可达的其余提交都在 `afterCommitId` 之下，是它的祖先——能把别的线带进来的只有合并提交。逐个读，成本与这一段的长度
+ * 成正比，不随历史增长：每次推送（`exportCommits({ afterCommitId })`，US-321）走的就是这一种形状。
+ * 交回 `null` 的几种形状下这一段不一定是全部（合并带进了侧枝，或 `afterCommitId` 不在这条第一父链上），由完整遍历判定。
+ */
+const readLinearIncrement = async (
+  executor: TransactionExecutor,
+  headCommitId: string,
+  afterCommitId: string
+): Promise<Commit[] | null> => {
+  const walked: Commit[] = [];
+  const seen = new Set<string>();
+  for (let cursor = headCommitId; cursor !== afterCommitId;) {
+    const [commit] = await loadCommitsByIds(executor, [cursor]);
+    if (commit?.parentIds.length !== 1 || seen.has(cursor)) return null;
+    seen.add(cursor);
+    walked.push(commit);
+    cursor = commit.parentIds[0];
+  }
+  return walked.reverse();
+};
+
+/**
+ * 要导出的提交，父先于子：给了 `afterCommitId` 时先试线性增量，否则（或它交回 `null`）走完整遍历——HEAD 沿全部父链可达的提交，
+ * 去掉 `afterCommitId` 与它的全部祖先，按 `listCommits()` 同一份遍历的倒序。
+ */
+const selectExported = async (
+  executor: TransactionExecutor,
+  headCommitId: string,
+  afterCommitId: string | undefined
+): Promise<Commit[]> => {
+  if (afterCommitId === undefined) return (await listReachableCommits(executor, headCommitId)).reverse();
+  const linear = await readLinearIncrement(executor, headCommitId, afterCommitId);
+  if (linear) return linear;
+  const excluded = new Set(await collectReachableCommitIds(executor, afterCommitId));
+  return (await listReachableCommits(executor, headCommitId)).filter(commit => !excluded.has(commit.id)).reverse();
 };
 
 /**
@@ -222,6 +265,7 @@ const readExcludedIds = async (executor: TransactionExecutor, afterCommitId: str
  * @remarks
  * 选的是 HEAD 沿**全部父链**可达、`afterCommitId` 不可达的那些提交——合并进来的侧枝也要上传，服务端才拼得出父链。
  * 顺序是 `listCommits()` 同一份遍历的倒序（父先于子），一份遍历、两种用法，不会在合并图的排序上分叉。
+ * `afterCommitId` 在 HEAD 的第一父链上、中间没有合并提交时（推送的常见形状）只读这一段，成本不随历史增长，见 `readLinearIncrement`。
  */
 export const readCommitExportPage = async (
   executor: TransactionExecutor,
@@ -230,13 +274,10 @@ export const readCommitExportPage = async (
 ): Promise<CommitExportPage> => {
   const ref = await readCommitBranchRef(executor, branchId);
   const page = { branchId, headCommitId: ref.headCommitId, headRevision: ref.headRevision };
-  const excluded =
-    options.afterCommitId === undefined ? new Set<string>() : await readExcludedIds(executor, options.afterCommitId);
+  if (options.afterCommitId !== undefined) await assertExportBaseExists(executor, options.afterCommitId);
   if (ref.headCommitId === null) return { ...page, commits: [] };
 
-  const selected = (await listReachableCommits(executor, ref.headCommitId))
-    .filter(commit => !excluded.has(commit.id))
-    .reverse();
+  const selected = await selectExported(executor, ref.headCommitId, options.afterCommitId);
   const units = await readStoredUnitsOf(executor, selected);
   return { ...page, commits: selected.map((commit, index) => toExchangeRecord(commit, units[index])) };
 };

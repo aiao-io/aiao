@@ -1,3 +1,4 @@
+import { mailboxOf } from '@aiao/supabase-dev';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -12,7 +13,6 @@ import {
   ownerAccount,
   rolePresets
 } from './accounts.mjs';
-import { mailboxOf } from './mail.mjs';
 
 const product = path.resolve(import.meta.dirname, '../..');
 const supabaseUrl = 'http://127.0.0.1:4500';

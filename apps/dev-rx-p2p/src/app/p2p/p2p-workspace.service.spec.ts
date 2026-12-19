@@ -21,9 +21,12 @@ import type { LinkView, PeerLinksOptions } from './peer-links';
 import type { ConnectionOffer, SignalingClientOptions, SignalingProblem, SignalingState } from './signaling-client';
 
 const storage = vi.hoisted(() => ({
+  service: { name: 'rx.storage' },
+  created: vi.fn<(service: unknown) => void>(),
+  migrateLegacy: vi.fn<() => Promise<void>>(),
   createWriter: vi.fn<() => Promise<HeldFileWriter>>(),
-  store: vi.fn<(hash: string, file: File) => Promise<void>>(),
-  open: vi.fn<(hash: string) => Promise<File | null>>(),
+  store: vi.fn<(hash: string, file: Blob) => Promise<void>>(),
+  open: vi.fn<(hash: string) => Promise<Blob | null>>(),
   remove: vi.fn<(hash: string) => Promise<void>>()
 }));
 const persistence = vi.hoisted(() => ({
@@ -72,16 +75,21 @@ vi.mock('@aiao/rx-plugin-p2p', async importOriginal => ({
 vi.mock('./held-files', async importOriginal => ({
   ...(await importOriginal<typeof import('./held-files')>()),
   HeldFiles: class {
+    migrateLegacy = storage.migrateLegacy;
     createWriter = storage.createWriter;
     store = storage.store;
     open = storage.open;
     remove = storage.remove;
+    constructor(service: unknown) {
+      storage.created(service);
+    }
   }
 }));
 vi.mock('../db/p2p-database', () => ({
   LOCAL_ADAPTER: 'local',
   REMOTE_ADAPTER: 'remote',
   createP2PDatabase: () => ({
+    storage: storage.service,
     connect: persistence.connect,
     syncManager: { pull: async () => undefined, push: persistence.push },
     addEventListener: () => undefined,
@@ -202,7 +210,7 @@ let signalingState: BehaviorSubject<SignalingState>;
 let problems: Subject<SignalingProblem>;
 let offers: Subject<ConnectionOffer>;
 let links: BehaviorSubject<readonly LinkView[]>;
-const held = new Map<string, File>();
+const held = new Map<string, Blob>();
 
 const prepareWorkspace = (): P2PWorkspace => {
   vi.useFakeTimers();
@@ -235,6 +243,7 @@ const prepareWorkspace = (): P2PWorkspace => {
   envelopeApi.envelopeFor.mockResolvedValue(null);
   auth.session.mockReturnValue({ user: { id: 'user' } });
   auth.accessToken.mockResolvedValue('access-token');
+  storage.migrateLegacy.mockResolvedValue();
   storage.store.mockImplementation(async (hash, file) => {
     held.set(hash, file);
   });
@@ -300,14 +309,14 @@ const readyLink = (): LinkView => ({
 
 describe('P2PWorkspace download controls', () => {
   let workspace: P2PWorkspace;
-  beforeEach(() => {
+  beforeEach(async () => {
     workspace = prepareWorkspace();
+    await workspace.start();
     vi.spyOn(workspace, 'files').mockReturnValue([file('a'.repeat(64)), file('c'.repeat(64))]);
   });
   afterEach(cleanUp);
 
   it('cancels while a peer is still connecting and handles its later rejection', async () => {
-    await workspace.start();
     const hash = 'a'.repeat(64);
     const peer = {
       key: 'peer',
@@ -460,6 +469,35 @@ describe('P2PWorkspace file lifecycle', () => {
     resolveConnect();
     await starting;
     expect(workspace.phase()).toBe('ready');
+  });
+
+  it('keeps local bytes in the storage plugin and migrates the previous version’s files before serving peers', async () => {
+    let finishMigration!: () => void;
+    storage.migrateLegacy.mockReturnValue(
+      new Promise<void>(resolve => {
+        finishMigration = resolve;
+      })
+    );
+    const starting = workspace.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(storage.created).toHaveBeenCalledWith(storage.service);
+    expect(storage.migrateLegacy).toHaveBeenCalledOnce();
+    // 迁完之前不上线：对端问不到一个还在旧目录里的文件
+    expect(network.signalOptions).not.toHaveBeenCalled();
+    expect(network.peerOptions).not.toHaveBeenCalled();
+    expect(workspace.phase()).toBe('starting');
+    finishMigration();
+    await starting;
+    expect(network.signalOptions).toHaveBeenCalledOnce();
+    expect(workspace.phase()).toBe('ready');
+  });
+
+  it('does not go online when the previous version’s files cannot be migrated', async () => {
+    storage.migrateLegacy.mockRejectedValue(new Error('迁移旧文件失败', { cause: new Error('磁盘已满') }));
+    await expect(workspace.start()).rejects.toThrow('迁移旧文件失败');
+    expect(workspace.phase()).toBe('failed');
+    expect(workspace.startError()).toBe('迁移旧文件失败：磁盘已满');
+    expect(network.signalOptions).not.toHaveBeenCalled();
   });
 
   it('publishes a real local file only after storing it and keeps repeat sharing idempotent', async () => {
@@ -876,6 +914,20 @@ describe('P2PWorkspace file lifecycle', () => {
     expect(workspace.files()[0]?.heldHere).toBe(false);
     expect(workspace.transfers()[0]?.state).toBe('failed');
     expect(workspace.transfers()[0]?.error).toContain('404');
+  });
+
+  it('does not announce a holder when the verified bytes cannot be handed to the storage plugin', async () => {
+    await workspace.start();
+    const record = await recordFor(content(), remotePrincipal, true);
+    addRecord(record);
+    fetcher.mockResolvedValueOnce(new Response(bytes));
+    writer.commit.mockRejectedValueOnce(new DOMException('storage quota exceeded', 'QuotaExceededError'));
+    await workspace.download(record.contentHash);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(writer.discard).toHaveBeenCalledOnce();
+    expect(persistence.save).not.toHaveBeenCalled();
+    expect(workspace.files()[0]?.heldHere).toBe(false);
+    expect(workspace.transfers()).toMatchObject([{ state: 'failed', error: 'storage quota exceeded' }]);
   });
 
   it('downloads directly from a connected peer without requesting a server copy', async () => {

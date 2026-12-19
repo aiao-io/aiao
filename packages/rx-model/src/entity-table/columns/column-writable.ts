@@ -25,6 +25,25 @@ export const COLUMN_READONLY_KEY = '_readonly';
  * @param colDef 目标列定义；调用方未提供列定义时只按字段名判定
  * @returns 可以写入时为 true
  */
+/**
+ * 列定义上的「被宿主外部只读挡住」标记键（US-542）：这一列本可编辑，只是宿主把整个列表设成了只读
+ *
+ * @remarks
+ * 带它的列同时带 {@link COLUMN_READONLY_KEY}，写入照样一律不进；区别只在双击只读行时：
+ * 本可编辑的列照旧提示「仅可查看」，与按授权只读的行一致。
+ */
+export const COLUMN_HOST_READONLY_KEY = '_hostReadonly';
+
+/**
+ * 这一列是否只因宿主的外部只读才不可编辑
+ *
+ * @param colDef 列定义
+ * @returns 带 {@link COLUMN_HOST_READONLY_KEY} 标记时为 true
+ */
+export function isColumnHostReadonly(colDef: object | undefined): boolean {
+  return (colDef as Record<string, unknown> | undefined)?.[COLUMN_HOST_READONLY_KEY] === true;
+}
+
 export function isColumnWritable(field: string, colDef: object | undefined): boolean {
   if (!field || field.startsWith('_')) return false;
   return (colDef as Record<string, unknown> | undefined)?.[COLUMN_READONLY_KEY] !== true;

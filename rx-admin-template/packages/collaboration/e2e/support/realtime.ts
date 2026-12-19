@@ -52,7 +52,14 @@ export async function holdRealtime(page: Page) {
     if (route.request().method() !== 'GET') return route.fallback();
     if (pinned && recorded) return route.fulfill(recorded);
     const response = await route.fetch();
-    const body = await response.body();
+    const body = await response.body().catch((error: unknown) => {
+      // 页面在取回之后、读响应体之前丢下了这次读取（重新载入、或核对被下一次核对取代）：取回的响应随之释放，没有请求可回。
+      // 只认这一种，照 Playwright 处理未完成路由的做法中止它；其他错误照常抛出
+      if (error instanceof Error && error.message.includes('Response has been disposed')) return null;
+      throw error;
+    });
+    // 请求已经不在：中止可能同样落空，Playwright 自己收尾未完成的路由时也是这样不理会这次中止的结果
+    if (body === null) return route.abort().catch(() => undefined);
     rows.set(url, { status: response.status(), headers: response.headers(), body });
     return route.fulfill({ response, body });
   });

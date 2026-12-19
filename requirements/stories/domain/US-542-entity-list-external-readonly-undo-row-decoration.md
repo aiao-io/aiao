@@ -1,7 +1,7 @@
 ---
 id: US-542
 title: EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记
-status: Backlog
+status: Done
 priority: High
 epic: epic-010-model-driven-admin-framework
 created: 2026-12-01
@@ -62,19 +62,30 @@ tags: [domain, admin-framework, rx-model, entity-list, tri-framework, admin]
 
 | #   | 前置条件                        | 操作                                 | 预期结果                                                                 | 状态 |
 | --- | ------------------------------- | ------------------------------------ | ------------------------------------------------------------------------ | ---- |
-| 1   | 三端 `EntityList`，外部只读为真 | 尝试新建、编辑、删除、排序、批量操作 | 入口全部关闭，详情走查看模式，列表顶部显示传入的原因                     | ⬜   |
-| 2   | AC#1 之后外部只读改回假         | 再操作                               | 入口按实例与授权恢复，原有的按行派生不变                                 | ⬜   |
-| 3   | 撤销开关关闭                    | 找撤销与重做按钮、按快捷键           | 按钮不显示，快捷键不响应；打开开关后恢复                                 | ⬜   |
-| 4   | 宿主按行给出装饰                | 渲染列表                             | 被装饰的行显示徽标或样式，徽标有可读名；不影响行的可编辑性与 `_readonly` | ⬜   |
-| 5   | Angular / React / Vue           | 跑同名同断言的用例；运行三端对称检查 | 三端结论一致，入参名一致；axe 零违规                                     | ⬜   |
+| 1   | 三端 `EntityList`，外部只读为真 | 尝试新建、编辑、删除、排序、批量操作 | 入口全部关闭，详情走查看模式，列表顶部显示传入的原因                     | ✅   |
+| 2   | AC#1 之后外部只读改回假         | 再操作                               | 入口按实例与授权恢复，原有的按行派生不变                                 | ✅   |
+| 3   | 撤销开关关闭                    | 找撤销与重做按钮、按快捷键           | 按钮不显示，快捷键不响应；打开开关后恢复                                 | ✅   |
+| 4   | 宿主按行给出装饰                | 渲染列表                             | 被装饰的行显示徽标或样式，徽标有可读名；不影响行的可编辑性与 `_readonly` | ✅   |
+| 5   | Angular / React / Vue           | 跑同名同断言的用例；运行三端对称检查 | 三端结论一致，入参名一致；axe 零违规                                     | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。
+验收证据：
+
+- 入参（三端同名）：`readOnly`（默认假）、`readOnlyReason`、`undoEnabled`（默认真）、`rowDecoration`（`EntityRowDecorator`：按行返回 `{ label, badge?, tone? }` 或 `undefined`）。React 为 props，Angular 为 `input()`，Vue 为 props（模板里写作 `read-only` 等）。
+- 共享实现在 `@aiao/rx-model`：外部只读并入能力派生，`EntityCapabilityContext.hostReadOnly` 为真时新增、编辑、删除按 `'read-only-host'` 关闭（按行、待建与写入口全关的原因同口径，只读实例优先），`buildEditableColumns` 同名选项让整列不挂编辑器、操作列只剩查看；独立数据源经 `readOnlyEntityListSource()` 去掉新增、写入与删除；行装饰经 `decorateEntityRows()` 挂到行记录的 `_decoration`，`withRowDecorationColumn()` 在选择列之后插一列只读的标记列（徽标文字、按色调着色），`describeEntityRow()` 把装饰的可读名放进当前行的读屏描述。单测见 [`entity-capabilities.host-read-only.spec.ts`](../../../packages/rx-model/src/__tests__/entity-capabilities.host-read-only.spec.ts)、[`row-decoration.spec.ts`](../../../packages/rx-model/src/__tests__/entity-list/row-decoration.spec.ts) 与 [`data-source.spec.ts`](../../../packages/rx-model/src/__tests__/entity-list/data-source.spec.ts)「外部只读的数据源」。
+- 三端组件用例：React [组件用例](../../../packages/rx-model-react/src/__tests__/entity-list/entity-list.real.spec.tsx)、Angular [组件用例](../../../packages/rx-model-angular/src/__tests__/entity-list/entity-list.real.spec.ts)、Vue [组件用例](../../../packages/rx-model-vue/src/__tests__/entity-list/entity-list.real.spec.ts) 的「US-542 外部只读、撤销开关与行装饰位」组，九条同名同断言，真实组件 + 真 AiaoRX（内存适配器）+ 打桩的 VTable 引擎。先写红：组件未接入口时三端各 6～7 条红，接入后全绿。
+- AC#1：外部只读带原因时不出「+ 新增」，顶部 `role="status"` 的说明就是传入的原因；每行挂 `_readonly`、`title` 列无编辑器、操作列只剩查看；选中单元格按 Delete 与画布改值事件都不落库（UPDATE 计数不变）；查看走 view 模式、无保存入口。可手动排序的 Task 列表钉住单组时不开拖动手柄，强制拖放不调 `reorder`。不带原因时显示内置说明「列表当前只读：不能新增、编辑或删除」。独立数据源同样不出新增、行只读、操作列只剩查看。
+- AC#2：同一挂载里改回假，说明消失、「+ 新增」回来、行不再只读、编辑器与删除恢复；换到 `update: 'system'` 的实体，行照旧 `_readonly`、照旧可删——按行派生不变。
+- AC#3：`undoEnabled` 为假时行内编辑照常落库，撤销与重做按钮不渲染，Ctrl+Z 不被拦（`defaultPrevented` 为假）、数据不变；改回真后按钮出现且可用，Ctrl+Z 被接管并撤回那次编辑。
+- AC#4：行首多一列「标记」，被装饰的行显示徽标文字，没被装饰的行没有 `_decoration`；被装饰的可写行照旧可编辑、可删，`update: 'system'` 实体的行被装饰后仍是 `_readonly`；用方向键移到被装饰的行，行级读屏入口（US-546）的 `aria-label` 带上可读名「未推送」。画布表格没有 DOM 行，「样式」落在行首标记列的色调上（`info` / `success` / `warning` / `error` / `neutral`，取主题色变量）。
+- AC#5：上述九条在三端同名同断言全部通过；三端对称：四个入参名一致，三端包入口新增的 8 个导出一致（`requirements/api-baseline/rx-model{,-angular,-react,-vue}.json` 同一组条目）。axe：三端各有一条用例在外部只读 + 原因 + 撤销关闭 + 行装饰同时开启时对列表根跑 axe-core（happy-dom 下关掉依赖排版的 `color-contrast`），零违规；同条用例断言只读原因在 `role="status"` 里、当前行的可读名带上装饰。axe-core 以根 devDependency 引入（原本只随 `@axe-core/playwright` 间接安装）。
+- 只关界面入口：组件的单元格改值与批量写入口在外部只读时直接忽略，不经 `repository.save()` 的写入不拦，拦写入归 US-323 阶段 B（Out of Scope）。
 
 ## 实现文件
 
 - `packages/rx-model/src/entity-capabilities.ts` — 外部只读并入能力派生
+- `packages/rx-model/src/entity-list/row-decoration.ts` — 行装饰的类型、挂装饰与标记列；`entity-list/data-source.ts` 的 `readOnlyEntityListSource()`；`entity-table/vtable/row-navigator.ts` 的读屏描述
 - `packages/rx-model-react/src/entity-list/entity-list.tsx` 与 Angular、Vue 的同构组件 — 三个入参与渲染
 - 三端 `EntityList` 的组件用例
 

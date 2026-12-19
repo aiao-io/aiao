@@ -44,6 +44,13 @@ export interface EntityCapabilityContext {
    */
   readonly readOnly?: boolean;
   /**
+   * 宿主页面传入的外部只读（`EntityList` 的 `readOnly` 入参，US-542）：三项全关，原因为 `'read-only-host'`。
+   *
+   * @remarks
+   * 只关界面入口，不拦写入口：拉取进行中、空间归档、降权期间由宿主临时打开。与 {@link readOnly} 同时为真时原因按只读实例算。
+   */
+  readonly hostReadOnly?: boolean;
+  /**
    * 授权快照（`rx.grants.snapshot`，US-029）：规则形式的操作按它派生
    *
    * @remarks
@@ -63,11 +70,13 @@ export interface EntityCapabilityContext {
  * 某个操作在界面上不可用的原因
  *
  * - `'read-only-instance'`：实例只读
+ * - `'read-only-host'`：宿主页面传入了外部只读（US-542）
  * - `'system'`：只许系统写
  * - `'grants-unknown'`：规则形式而授权快照还没取到
  * - `'missing-permission'`：规则形式而快照在这一行（实体级：任何一个）作用域上没有所需权限
  */
-export type CapabilityDeniedReason = 'read-only-instance' | 'system' | 'grants-unknown' | 'missing-permission';
+export type CapabilityDeniedReason =
+  'read-only-instance' | 'read-only-host' | 'system' | 'grants-unknown' | 'missing-permission';
 
 /** 一行能不能编辑、能不能删除，不能时的原因 */
 export interface RowCapabilities {
@@ -93,9 +102,10 @@ export interface CreateCapability {
  * 整个实体的写入口都关着、要告诉用户为什么时的原因
  *
  * - `'read-only-instance'`：实例只读
+ * - `'read-only-host'`：宿主页面传入了外部只读（US-542）
  * - `'grants-unknown'`：实体有规则形式的操作，而授权快照还没取到
  */
-export type EntityWriteBlockedReason = 'read-only-instance' | 'grants-unknown';
+export type EntityWriteBlockedReason = 'read-only-instance' | 'read-only-host' | 'grants-unknown';
 
 type Declared = Pick<EntityMetadata, 'permissions' | 'access'>;
 
@@ -113,6 +123,7 @@ const reasonOf = (
   allows: RuleAllows
 ): CapabilityDeniedReason | undefined => {
   if (context.readOnly === true) return 'read-only-instance';
+  if (context.hostReadOnly === true) return 'read-only-host';
   const permission = getEntityPermission(metadata, operation);
   if (permission === 'both') return undefined;
   if (permission === 'system') return 'system';
@@ -220,13 +231,14 @@ export const deriveCreateCapability = (
  *
  * @param metadata - 实体元数据（只读其中的 `permissions`）
  * @param context - 实例侧上下文，见 {@link EntityCapabilityContext}
- * @returns 只读实例为 `'read-only-instance'`；有规则形式的操作而快照没传或未取到为 `'grants-unknown'`；否则 `undefined`
+ * @returns 只读实例为 `'read-only-instance'`；外部只读为 `'read-only-host'`；有规则形式的操作而快照没传或未取到为 `'grants-unknown'`；否则 `undefined`
  */
 export const deriveWriteBlockedReason = (
   metadata: Pick<EntityMetadata, 'permissions'>,
   context: EntityCapabilityContext = {}
 ): EntityWriteBlockedReason | undefined => {
   if (context.readOnly === true) return 'read-only-instance';
+  if (context.hostReadOnly === true) return 'read-only-host';
   const hasRule = ENTITY_OPERATIONS.some(operation => getEntityPermissionRule(metadata, operation) !== undefined);
   const known = context.grants !== undefined && context.grants.status === 'known';
   return hasRule && !known ? 'grants-unknown' : undefined;

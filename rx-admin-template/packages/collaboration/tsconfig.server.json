@@ -33,6 +33,21 @@
     },
     {
       "path": "../../../packages/rx/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/supabase-jwt/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/error-reporting/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/supabase-dev/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/supabase-sql/tsconfig.lib.json"
+    },
+    {
+      "path": "../../../packages/rx-plugin-team/tsconfig.lib.json"
     }
   ]
 }

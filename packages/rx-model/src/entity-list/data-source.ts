@@ -43,6 +43,16 @@ export interface EntityListDataSource {
 
 const writable = (source: EntityListDataSource, id: string) => !!source.update && !!source.canEdit?.(id);
 
+/**
+ * 外部只读（US-542）下的数据源：去掉新增、写入与删除，其余原样保留。
+ *
+ * @param source 宿主给的数据源
+ * @returns 同一份投影与查看入口；表格据此把每一行标成只读、操作列只剩查看、不出新增
+ */
+export function readOnlyEntityListSource(source: EntityListDataSource): EntityListDataSource {
+  return { ...source, create: undefined, update: undefined, remove: undefined };
+}
+
 /** 按公开字段生成表格列，复用标准编辑器、剪贴板守卫与键盘操作。 */
 export function sourceListColumns(source: EntityListDataSource, i18n?: ModelI18n) {
   const columns = source.fields.map(field => {

@@ -511,6 +511,7 @@ describe('rx-events', () => {
     it('应创建同步完成事件 (pull)', () => {
       const pullResult = {
         pulled: 10,
+        pulledRecords: 10,
         compacted: 0,
         applied: 10,
         hasMore: false,

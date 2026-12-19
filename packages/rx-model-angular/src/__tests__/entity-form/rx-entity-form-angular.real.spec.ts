@@ -1,9 +1,11 @@
-import type {
-  EntityFormData,
-  FormFieldChangeEvent,
-  FormFieldConfig,
-  FormValidationResult,
-  RelatedEntityItem
+import {
+  createEntityFormController,
+  type EntityFormController,
+  type EntityFormData,
+  type FormFieldChangeEvent,
+  type FormFieldConfig,
+  type FormValidationResult,
+  type RelatedEntityItem
 } from '@aiao/rx-model';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -687,5 +689,88 @@ describe('EntityFormComponent 复用表单控制器（US-403 AC#2、#5、#6）',
     const options = selectOptions(fixture, fieldOf(root, '负责人')).map(option => option.textContent?.trim());
     expect(options).toEqual(['(空)', '张三', '李四']);
     expect(fieldOf(root, '名称').querySelector('input')!.value).toBe('草稿');
+  });
+});
+
+describe('EntityFormComponent 接宿主的表单控制器（US-403 AC#14）', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+  });
+
+  const HOSTED_FIELDS: FormFieldConfig[] = [
+    { field: 'name', displayName: '名称', type: 'string', required: true },
+    { field: 'note', displayName: '备注', type: 'string' }
+  ];
+
+  function inputOf(root: HTMLElement, displayName: string): HTMLInputElement {
+    const legend = [...root.querySelectorAll('legend')].find(l =>
+      l.textContent?.replace(/\s+/g, ' ').trim().startsWith(displayName)
+    );
+    if (!legend) throw new Error(`legend not found: ${displayName}`);
+    return legend.parentElement!.querySelector('input') as HTMLInputElement;
+  }
+
+  function typeInto(input: HTMLInputElement, value: string): void {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  function renderHosted(controller: EntityFormController) {
+    const fixture = TestBed.createComponent(EntityFormComponent);
+    const events = {
+      changed: [] as FormFieldChangeEvent[],
+      submitted: [] as EntityFormData[],
+      invalid: [] as FormValidationResult[],
+      cancelled: [] as unknown[]
+    };
+    fixture.componentInstance.fieldChanged.subscribe(event => events.changed.push(event));
+    fixture.componentInstance.formSubmitted.subscribe(data => events.submitted.push(data));
+    fixture.componentInstance.validationErrors.subscribe(result => events.invalid.push(result));
+    fixture.componentInstance.formCancelled.subscribe(() => events.cancelled.push(null));
+    fixture.componentRef.setInput('controller', controller);
+    fixture.componentRef.setInput('fields', HOSTED_FIELDS);
+    fixture.componentRef.setInput('data', {});
+    fixture.componentRef.setInput('mode', 'edit');
+    fixture.detectChanges();
+    return { fixture, root: fixture.nativeElement as HTMLElement, events };
+  }
+
+  it('输入写进宿主的控制器，宿主改数据即回显；data 不再同步、表单不另建草稿', () => {
+    const controller = createEntityFormController({ fields: HOSTED_FIELDS, data: { name: 'Alice', note: '' } });
+    const { fixture, root, events } = renderHosted(controller);
+    expect(inputOf(root, '名称').value).toBe('Alice');
+
+    typeInto(inputOf(root, '名称'), 'Bob');
+    expect(controller.snapshot.data['name']).toBe('Bob');
+    expect(events.changed).toEqual([expect.objectContaining({ field: 'name', value: 'Bob', previousValue: 'Alice' })]);
+
+    fixture.componentRef.setInput('data', { name: 'Ignored' });
+    fixture.detectChanges();
+    expect(controller.snapshot.data['name']).toBe('Bob');
+
+    controller.setData({ name: 'Carol', note: 'n' });
+    fixture.detectChanges();
+    expect(inputOf(root, '名称').value).toBe('Carol');
+  });
+
+  it('提交、取消与校验都走宿主的控制器；字段与模式照常同步进去', () => {
+    const controller = createEntityFormController({ fields: [], data: { name: '', note: '' } });
+    const { fixture, root, events } = renderHosted(controller);
+    expect(controller.snapshot.fields.map(field => field.field)).toEqual(['name', 'note']);
+    expect(controller.snapshot.mode).toBe('edit');
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    expect(events.invalid).toHaveLength(1);
+    expect(events.submitted).toEqual([]);
+
+    typeInto(inputOf(root, '名称'), 'Dan');
+    root.querySelector('form')!.dispatchEvent(new Event('submit'));
+    expect(events.submitted).toEqual([{ name: 'Dan', note: '' }]);
+
+    typeInto(inputOf(root, '备注'), 'tmp');
+    fixture.detectChanges();
+    [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === '取消')!.click();
+    expect(events.cancelled).toHaveLength(1);
+    expect(controller.snapshot.data).toEqual({ name: '', note: '' });
   });
 });

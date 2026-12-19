@@ -14,6 +14,7 @@
 - [Supabase 日志同步只对已登录身份开放](/migration/supabase-sync-access.md)：anon 不能再拉取、推送与登记分支，非 main 分支由首个写入者认领，实时通知改为只带元数据的私有频道广播；应用须先改用已登录的客户端，再执行新版 SQL，旧分支要补登所有者
 - [Supabase 远端变更历史](/migration/supabase-change-history.md)：新表 `rxdb_change_history` 记每次生效写入的完整前后快照与操作者，只经 `rxdb_entity_history` 对能编辑这一行的成员开放；执行与日志访问收口同一条升级命令，之后重新加载自己的 `rxdb_caller_can_edit` 覆盖，客户端无需升级
 - [Supabase 成员权限](/migration/supabase-member-permissions.md)：新函数 `rxdb_caller_grants()` 与 `rxdb_caller_scopes()` 说明调用者在各作用域上的成员权限，写策略与历史判定都能按 `edit` 区分管理员与员工；在同一事务里执行新版 04、自己的 `rxdb_caller_can_edit` 覆盖与生产权限脚本，平台默认不改变任何人的权限，客户端无需升级
+- [Supabase 待拉数按记录计](/migration/supabase-pull-record-count.md)：一个事务算一条待拉记录；日志记下客户端事务、实时通知带上它、`rx_pending_change_counts()` 按记录数，`rx_server_protocol()` 声明 `pullRecordCount`；服务端与客户端先后不限，旧服务端照旧按行计。`PullResult` 多了必填的 `pulledRecords`
 - [Supabase 同步状态一轮问完](/migration/supabase-sync-status-batch.md)：新函数 `rxdb_entity_sync_infos()` 与 `rxdb_pending_change_counts()` 让状态统计一轮只问一次远端，不再每个仓库各发三个请求；先在同一事务里执行新版 02、自己的 `rxdb_caller_buckets` 覆盖与生产权限脚本，再升级客户端
 - [多对多关联行的确定性 id](/migration/many-to-many-junction-id.md)：关联行 id 由两端派生、连接表的同步跟随两端；远端中间表补 `id` 与时间戳列并登记同步，已有行先改成派生 id 再升级客户端
 - [Supabase 外键成环的推送](/migration/supabase-fk-cycle-push.md)：互相持有外键的实体（双向一对一）能推拉了，`rxdb_mutations` 新增第七个参数 `p_deferred_columns`、旧签名被删掉；先在同一事务里执行新版 04 与生产权限脚本、重新加载自己的 `rxdb_caller_can_edit` 覆盖，再升级客户端。没有环的模型不受影响

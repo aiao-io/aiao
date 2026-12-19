@@ -34,6 +34,22 @@
         "kind": "value"
       },
       {
+        "name": "AiaoRxIdentityDataRemoval",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxIdentityDataRemovalOptions",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxPendingDatabase",
+        "kind": "type"
+      },
+      {
+        "name": "AiaoRxStorageState",
+        "kind": "type"
+      },
+      {
         "name": "AmbiguousActiveBranchError",
         "kind": "both"
       },
@@ -1852,6 +1868,10 @@
       {
         "name": "RemoteAiaoRxChangeRepository",
         "kind": "type"
+      },
+      {
+        "name": "removeAiaoRxIdentityData",
+        "kind": "value"
       },
       {
         "name": "ReorderBetween",

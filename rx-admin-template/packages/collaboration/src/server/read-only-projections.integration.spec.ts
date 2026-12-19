@@ -4,9 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { permissions, type Command, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { CollaborationRepository } from './repository.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-279：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
@@ -266,12 +270,13 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
       [own.teamId, own.appId]
     );
     expect(audit.rows[0].count).toBe(0);
-    // 工作台的授权仍只有 read（ADMIN-US-285 之后另有调用者自己的个人分区 user:<id>，不属于工作台）
+    // 工作台的授权仍只有 read（ADMIN-US-285 之后另有调用者自己的个人分区 user:<id>，不属于工作台）；ADMIN-US-290 阶段 A 起另有团队的
+    // 作用域 team:<团队>，读成员表的镜像，同样只有 read
     const grants = await read<{ permissions: string[] }>(
       reader,
       "SELECT permissions FROM public.rx_caller_grants() WHERE scope LIKE 'team:%'"
     );
-    expect(grants.map(row => row.permissions)).toEqual([['read']]);
+    expect(grants.map(row => row.permissions)).toEqual([['read'], ['read']]);
   });
 
   it('AC#2: every admin_* view rejects inserts, updates and deletes from a read-only member and a visitor', async () => {
@@ -334,7 +339,7 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
   });
 
   it('re-running the product migrations takes the mistaken grants back', async () => {
-    await rerunProductMigrations(pool);
+    await rerunProductMigrationsOn(pool);
     const { rows } = await pool.query<{ relation: string; grantee: string; privilege: string }>(
       `SELECT c.relname AS relation, g.grantee, p.privilege
        FROM pg_catalog.pg_class c,
@@ -376,7 +381,7 @@ describe('ADMIN-US-279 AC#5: the guard is part of the migrated structure', () =>
 
   it('keeps the structure unchanged when the migrations run again', async () => {
     const before = await structure();
-    await rerunProductMigrations(pool);
+    await rerunProductMigrationsOn(pool);
     expect(await structure()).toEqual(before);
   });
 });

@@ -35,12 +35,17 @@
     }
   },
   "dependencies": {
+    "@aiao/error-reporting": "workspace:*",
     "@aiao/rx": "workspace:*",
     "@aiao/rx-adapter-supabase": "workspace:*",
     "@aiao/rx-model": "workspace:*",
     "@aiao/rx-plugin-history": "workspace:*",
     "@aiao/rx-plugin-sync": "workspace:*",
+    "@aiao/rx-plugin-team": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
+    "@aiao/supabase-dev": "workspace:*",
+    "@aiao/supabase-sql": "workspace:*",
+    "@aiao/supabase-jwt": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",
     "@ui-sdk/core": "0.1.0-beta.25",
     "@ui-sdk/web": "0.1.0-beta.25",

@@ -36,12 +36,14 @@ import type {
   WorkingTreeBranchFromCommitCheck,
   WorkingTreeCreateBranchFromCommitResult
 } from './branch-from-commit.js';
+import type { WorkingTreeBranchSummary } from './branch-summary.js';
 import type { CommitResult } from './commit-command.js';
 import type { WorkingTreeDiff } from './diff.js';
 import type { WorkingTreeDiscardResult } from './discard-command.js';
 import type { CommitImportResult } from './import-command.js';
 import type { WorkingTreeRestoreResult, WorkingTreeRestoreSessionInfo } from './restore-command.js';
 import type { WorkingTreeStatus } from './status.js';
+import type { WorkingTreeBranch, WorkingTreeBranchComparison } from './working-tree-branches.js';
 import type { WorkingTreeEnableIfEmptyResult } from './working-tree-facade.js';
 
 /** 还没人发起过这次调用。 */
@@ -190,6 +192,29 @@ export interface WorkingTreeAsyncStates {
 
   /** `exportCommits()` 的状态；空即「那个提交之后这条分支上没有新提交」（US-319） */
   readonly exportCommitsState: WorkingTreeQueryState<CommitExportPage>;
+
+  /** 上一次 `createBranch()` 的相位；**没有 empty**（US-106） */
+  readonly createBranchState: WorkingTreeCommandState<WorkingTreeBranch>;
+
+  /** 上一次 `removeBranch()` 的相位；**没有 empty**（US-106） */
+  readonly removeBranchState: WorkingTreeCommandState<void>;
+
+  /** 上一次 `compareBranches()` 的相位；没有差异也是结果，**没有 empty**（US-106） */
+  readonly compareBranchesState: WorkingTreeCommandState<WorkingTreeBranchComparison>;
+
+  /**
+   * 分支列表的相位（US-106）；一条分支都没有是 `empty`。
+   *
+   * @remarks
+   * 读过一次 `listBranches()` 之后，经同一个入口建分支、删分支、切分支、导入、从提交建分支都会重读它。
+   */
+  readonly branchesState: WorkingTreeQueryState<readonly WorkingTreeBranch[]>;
+
+  /** 上一次 `importCommitsToBranch()` 的相位；**没有 empty**——被拒的各种成因与 no-op 都是结果（US-332） */
+  readonly importCommitsToBranchState: WorkingTreeCommandState<CommitImportResult>;
+
+  /** 上一次 `branchSummary()` 的相位；**没有 empty**（US-330） */
+  readonly branchSummaryState: WorkingTreeCommandState<WorkingTreeBranchSummary>;
 }
 
 /** 十六项全部「还没人问过」；三端入口的初值只有这一份。 */
@@ -209,7 +234,13 @@ export const WORKING_TREE_INITIAL_ASYNC_STATES: WorkingTreeAsyncStates = Object.
   checkBranchFromCommitState: { phase: 'idle' },
   createBranchFromCommitState: { phase: 'idle' },
   importCommitsState: { phase: 'idle' },
-  exportCommitsState: { phase: 'idle' }
+  exportCommitsState: { phase: 'idle' },
+  createBranchState: { phase: 'idle' },
+  removeBranchState: { phase: 'idle' },
+  compareBranchesState: { phase: 'idle' },
+  branchesState: { phase: 'idle' },
+  importCommitsToBranchState: { phase: 'idle' },
+  branchSummaryState: { phase: 'idle' }
 } satisfies WorkingTreeAsyncStates);
 
 /** 状态的去处；三端各自把它接到本框架的响应式原语上。 */

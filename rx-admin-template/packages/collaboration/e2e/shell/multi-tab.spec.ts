@@ -15,7 +15,6 @@ import {
   createPr,
   createRecord,
   createTask,
-  directWrite,
   editor,
   enterWorkbench,
   entityTab,
@@ -30,6 +29,7 @@ import {
   login,
   mainVersion,
   mergedElsewhere,
+  mirrorWrite,
   notice,
   oneTab,
   openBranch,
@@ -200,7 +200,7 @@ test(
 );
 
 test(
-  '拉取中断、本机库停在主干镜像上（只开着一个标签页，落地途中被关掉）：重新进入先回到中断前的那条分支，之后才能编辑，已保存的修改都在，↓N 写明尚未拉取的数量（AC#6）',
+  '拉取在落地途中中断（只开着一个标签页，落地途中被关掉；落地不切到主干镜像，US-332）：重新进入停在中断前的那条分支，之后才能编辑，已保存的修改都在，↓N 写明尚未拉取的数量（AC#6）',
   bilingual,
   async ({ page, browser, baseURL }) => {
     await holdPullLanding(page, false);
@@ -210,7 +210,7 @@ test(
     const context = page.context();
     await startPull(page);
     await page.close();
-    // 同一浏览器上下文里再开一页：登录会话与本机库都还在，库此刻停在主干镜像上
+    // 同一浏览器上下文里再开一页：登录会话与本机库都还在（拉取落地不切到主干镜像，US-332：库一直停在「调价」上）
     const reopened = await context.newPage();
     await reopened.goto(url);
     await expect(branchChip(reopened)).toContainText(branchText('调价'), firstOpenOnNewDevice);
@@ -271,10 +271,17 @@ test(
     await syncAction(other).click();
     await expect(other.getByTestId('sync-result')).toContainText(t('另一个标签页正在推送'));
     expect(commands()).toBe(sent);
-    // 乙的切换：芯片下拉里选「补货」被拒，位置不变
+    // 乙的切换：芯片下拉里选「补货」被拒，位置不变。先关掉推送被拒时留下的同一句提示：否则断言被旧提示满足，
+    // 切换还在途（openTask 先重读团队页与授权、之后才试锁）就放行了上传，锁到那时已空出来、切换照常成功。
+    // 被拒的提示在切换整个结束（已重挂「调价」）之后才出现，等到它就说明试锁时上传还停着
+    const refusal = other
+      .getByRole('status')
+      .filter({ has: other.getByText(t('另一个标签页正在推送'), { exact: true }) });
+    await refusal.getByRole('button', { name: t('关闭提示') }).click();
+    await expect(refusal).toHaveCount(0);
     await branchChip(other).click();
     await branchMenuItem(other, '补货').click();
-    await expect(other.getByText(t('另一个标签页正在推送')).first()).toBeVisible();
+    await expect(refusal).toBeVisible({ timeout: 15_000 });
     await expect(branchChip(other)).toContainText(branchText('调价'));
     expect(commands()).toBe(sent);
     release();
@@ -301,8 +308,8 @@ test(
     const url = page.url();
     const context = page.context();
     await startPull(page);
-    // 落地停住时库在主干镜像上：直接写入 1 条，随后页面被关掉
-    expect((await directWrite(page, ['镜像上的修改'])).ids).toHaveLength(1);
+    // 落地停住时把库切到主干镜像上写入 1 条、留在镜像上（拉取落地本身不切到镜像，US-332），随后页面被关掉
+    expect(await mirrorWrite(page, ['镜像上的修改'], true)).toHaveLength(1);
     await page.close();
     const commands = countCommands(context);
     const again = await context.newPage();

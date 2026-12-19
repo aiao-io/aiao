@@ -13,13 +13,16 @@ import type { RelatedEntityItem } from '../../entity-form/interfaces.js';
 import { modelText, type ModelI18n } from '../../i18n.js';
 import { localizeEntityMetadata } from '../../localized-metadata.js';
 import { actionsColumn, buildPropertyColumn, formatDateValue, type KVSchemaEntry } from './column-utils.js';
-import { COLUMN_READONLY_KEY } from './column-writable.js';
+import { COLUMN_HOST_READONLY_KEY, COLUMN_READONLY_KEY } from './column-writable.js';
 
 /** 仅展示（不可编辑）的系统字段 */
 export const DISPLAY_ONLY_FIELDS = new Set(['createdBy', 'updatedBy']);
 
 /** 系统列（id / createdAt / updatedAt）的列级只读标记 */
 const SYSTEM_COLUMN_READONLY = { [COLUMN_READONLY_KEY]: true } as const;
+
+/** 只因宿主外部只读才不可编辑的列另带的标记（US-542） */
+const HOST_READONLY_MARK = { [COLUMN_HOST_READONLY_KEY]: true } as const;
 
 /** 跳过（不显示为独立列）的系统字段 */
 export const SKIP_FIELDS = new Set(['id', 'createdAt', 'updatedAt']);
@@ -50,6 +53,8 @@ export interface BuildEditableColumnsOptions {
   updatedAtTitle?: string;
   /** 实体所在的实例是只读的（`rx.readOnly`）：所有列都不可编辑，操作列只剩查看 */
   readOnly?: boolean;
+  /** 宿主页面传入的外部只读（US-542）：与 {@link readOnly} 同样所有列不可编辑、操作列只剩查看 */
+  hostReadOnly?: boolean;
   /**
    * 授权快照（`rx.grants.snapshot`，US-029）：规则形式的删除按行判定，见 {@link deriveRowCapabilities}
    *
@@ -146,15 +151,21 @@ export function buildEditableColumns(
     viewLabel = modelText('common.view', undefined, i18n),
     createdAtTitle = modelText('common.createdAt', undefined, i18n),
     updatedAtTitle = modelText('common.updatedAt', undefined, i18n),
-    readOnly = false,
+    readOnly: instanceReadOnly = false,
+    hostReadOnly = false,
     grants,
     databaseScope
   } = options;
+  const readOnly = instanceReadOnly || hostReadOnly;
+  /** 只因宿主的外部只读才不可编辑的列另带标记：双击只读行时照旧提示「仅可查看」 */
+  const markHost = (column: ColumnDefine, ownReadonly: boolean): ColumnDefine =>
+    hostReadOnly && !instanceReadOnly && !ownReadonly ? Object.assign(column, HOST_READONLY_MARK) : column;
 
   const metadata = localizeEntityMetadata(source, i18n);
   // 删除按行派生：简写与行无关、结论同实体级；规则形式看这一行的作用域（US-029）
   const canDeleteRecord = (record: Readonly<Record<string, unknown>>) =>
-    deriveRowCapabilities(source, record, { readOnly, grants, databaseScope }).canDelete;
+    deriveRowCapabilities(source, record, { readOnly: instanceReadOnly, hostReadOnly, grants, databaseScope })
+      .canDelete;
   // id 与时间戳列由系统维护：不挂编辑器，并打上列级只读标记，键盘 / 剪贴板 / 清空入口同样不写
   const columns: ColumnDefine[] = [{ field: 'id', title: 'ID', width: 260, sort: true, ...SYSTEM_COLUMN_READONLY }];
 
@@ -162,17 +173,20 @@ export function buildEditableColumns(
     if (DISPLAY_ONLY_FIELDS.has(key) || SKIP_FIELDS.has(key)) continue;
     const raw = prop as Record<string, unknown>;
     columns.push(
-      buildPropertyColumn({
-        i18n,
-        field: key,
-        title: prop.displayName ?? key,
-        type: prop.type,
-        readonly: readOnly || raw['readonly'] === true,
-        enumValues: raw['enum'] as string[] | undefined,
-        keyValueSchema: prop.type === PropertyType.keyValue ? buildKeyValueSchema(prop) : undefined,
-        format: raw['format'] as FieldFormat | undefined,
-        options: raw['options'] as FieldOptions | undefined
-      })
+      markHost(
+        buildPropertyColumn({
+          i18n,
+          field: key,
+          title: prop.displayName ?? key,
+          type: prop.type,
+          readonly: readOnly || raw['readonly'] === true,
+          enumValues: raw['enum'] as string[] | undefined,
+          keyValueSchema: prop.type === PropertyType.keyValue ? buildKeyValueSchema(prop) : undefined,
+          format: raw['format'] as FieldFormat | undefined,
+          options: raw['options'] as FieldOptions | undefined
+        }),
+        raw['readonly'] === true
+      )
     );
   }
 
@@ -191,15 +205,18 @@ export function buildEditableColumns(
   for (const [fkField, relation] of metadata.foreignKeyRelationMap as Map<string, EntityRelationMetadata>) {
     const type = relation.kind === RelationKind.ONE_TO_ONE ? 'oneToOne' : 'manyToOne';
     columns.push(
-      buildPropertyColumn({
-        i18n,
-        field: fkField,
-        title: relation.displayName ?? fkField,
-        type,
-        readonly: readOnly,
-        nullable: (relation as Record<string, unknown>)['nullable'] === true,
-        relatedItemsProvider: relatedItemsProviderFactory?.(fkField, relation.mappedEntity)
-      })
+      markHost(
+        buildPropertyColumn({
+          i18n,
+          field: fkField,
+          title: relation.displayName ?? fkField,
+          type,
+          readonly: readOnly,
+          nullable: (relation as Record<string, unknown>)['nullable'] === true,
+          relatedItemsProvider: relatedItemsProviderFactory?.(fkField, relation.mappedEntity)
+        }),
+        false
+      )
     );
   }
 

@@ -21,10 +21,11 @@ import {
   type EntityType,
   type HistoryScopeAPI
 } from '@aiao/rx';
-import { isRowDragEnabled } from '@aiao/rx-model';
+import { isRowDragEnabled, type EntityListDataSource } from '@aiao/rx-model';
 import { AiaoRxProvider } from '@aiao/rx-react';
 import { Account, AuditLog, Contract, Invoice, Task, TenantNote, Todo } from '@aiao/rx-test/entities';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import axe from 'axe-core';
 import { of } from 'rxjs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityList, type EntityListProps } from '../../entity-list/entity-list';
@@ -615,6 +616,34 @@ describe('EntityList（真实组件）', () => {
     expect(confirmed[0].map(e => e.id)).toEqual([a.id]);
   });
 
+  it('选择模式：换筛选条件不清空已勾选的项，回到全量时仍勾着，确认输出当前列表里勾选的实体', async () => {
+    const alpha = await seedTodo('pick-alpha');
+    await seedTodo('pick-beta');
+    const { confirmed, container, getByRole } = await renderList({ mode: 'select' });
+    await waitFor(() => expect(tableOf().records).toHaveLength(2));
+    const rowOf = (id: string): number => tableOf().records.findIndex(r => r['id'] === id) + 1;
+    act(() => tableOf().emit('checkbox_state_change', { col: 1, row: rowOf(alpha.id), checked: true }));
+    await waitFor(() => expect(container.textContent).toContain('已选 1 项'));
+
+    const filterBy = (value: string, first: boolean): void => {
+      fireEvent.click(getByRole('button', { name: /^筛选/ }));
+      const panel = getByRole('dialog', { name: '筛选' });
+      if (first) configureContainsRule(panel);
+      fireEvent.change(within(panel).getByPlaceholderText('输入值'), { target: { value } });
+      fireEvent.click(within(panel).getByRole('button', { name: '确定' }));
+    };
+    filterBy('beta', true);
+    await waitFor(() => expect(tableOf().records.map(r => r['title'])).toEqual(['pick-beta']));
+    expect(container.textContent).toContain('已选 1 项');
+
+    filterBy('pick', false);
+    await waitFor(() => expect(tableOf().records).toHaveLength(2));
+    expect(tableOf().records.find(r => r['id'] === alpha.id)?.['__selected']).toBe(true);
+
+    fireEvent.click([...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '确认添加')!);
+    expect(confirmed.map(entities => entities.map(e => e.id))).toEqual([[alpha.id]]);
+  });
+
   it('选择模式：只读实体仍可勾选关联', async () => {
     const invoice = new Invoice({ title: 'readonly selectable' });
     await invoice.save();
@@ -1092,6 +1121,232 @@ describe('EntityList（真实组件）', () => {
 
     expect(container.textContent).not.toContain('+ 新增');
     expect(tableOf().records.every(r => r['_readonly'] === true)).toBe(true);
+  });
+
+  describe('US-542 外部只读、撤销开关与行装饰位', () => {
+    type IconColumn = { icon: (args: unknown) => Array<{ name: string }> };
+    type EditorColumn = { editor?: (args: unknown) => unknown };
+    type HostProps = Pick<
+      EntityListProps,
+      'readOnly' | 'readOnlyReason' | 'undoEnabled' | 'rowDecoration' | 'fixedQuery' | 'dataSource'
+    > & { name?: string; namespace?: string };
+    const ACTIVE_ONLY = {
+      combinator: 'and' as const,
+      rules: [{ field: 'completed', operator: '=', value: false }]
+    };
+    const REASON = '正在拉取远端更新，暂时只读';
+
+    const colOf = (field: string): number => tableOf().columns.findIndex(c => c['field'] === field) + 1;
+    const actionIconNames = (row: number): string[] => {
+      const col = colOf('actions');
+      const column = tableOf().columns[col - 1] as unknown as IconColumn;
+      return [...new Set(column.icon({ table: tableOf(), col, row }).map(i => i.name))];
+    };
+    /** 某一行 title 单元格的编辑器：列上没挂编辑器（整列只读）或这一行只读时为 `undefined`。 */
+    const titleEditorOf = (row: number): unknown => {
+      const col = colOf('title');
+      return (tableOf().columns[col - 1] as unknown as EditorColumn).editor?.({ table: tableOf(), col, row });
+    };
+    const noticeOf = (): string | undefined =>
+      document.querySelector('[data-testid="entity-write-blocked"]')?.textContent?.trim();
+    const hasCreate = (): boolean => document.body.textContent?.includes('+ 新增') ?? false;
+    const undoButton = () => document.querySelector<HTMLButtonElement>('[aria-label^="撤销 (Ctrl+Z)"]');
+    const redoButton = () => document.querySelector<HTMLButtonElement>('[aria-label^="重做 (Ctrl+Shift+Z)"]');
+    const updates = (): number => adapter.changes.filter(c => c.type === 'UPDATE').length;
+
+    /** 挂载宿主页面里的列表，返回改入参的函数（不重新挂载）。 */
+    async function mountHost(initial: HostProps) {
+      const view = (props: HostProps) => (
+        <AiaoRxProvider db={rx}>
+          <EntityList {...props} namespace={props.namespace ?? 'public'} name={props.name ?? 'Todo'} />
+        </AiaoRxProvider>
+      );
+      const utils = render(view(initial));
+      await waitFor(() => expect(getLastListTable()).toBeInstanceOf(FakeListTable));
+      await FLUSH();
+      return {
+        ...utils,
+        update: async (props: HostProps) => {
+          utils.rerender(view(props));
+          await FLUSH();
+        }
+      };
+    }
+
+    it('AC#1 外部只读：新建、编辑、删除与批量写入口全关，详情走查看模式，列表顶部显示传入的原因', async () => {
+      const target = await seedTodo('frozen');
+      await mountHost({ readOnly: true, readOnlyReason: REASON });
+      await waitFor(() => expect(tableOf().records).toHaveLength(1));
+
+      expect(hasCreate()).toBe(false);
+      const notice = document.querySelector('[data-testid="entity-write-blocked"]');
+      expect(notice?.getAttribute('role')).toBe('status');
+      expect(noticeOf()).toBe(REASON);
+      expect(tableOf().records.every(r => r['_readonly'] === true)).toBe(true);
+      expect(titleEditorOf(1)).toBeUndefined();
+      expect(actionIconNames(1)).toEqual(['view-action']);
+
+      // 批量写：选中单元格按 Delete 清空，不落库
+      const before = updates();
+      act(() => {
+        tableOf().selectedCellInfos = [[{ col: colOf('title'), row: 1, field: 'title' }]];
+        tableOf().emit('selected_cell', { col: colOf('title'), row: 1 });
+        tableOf()
+          .getElement()
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', cancelable: true }));
+        tableOf().emit('change_cell_value', { col: colOf('title'), row: 1, changedValue: 'sneaky' });
+      });
+      await FLUSH();
+      expect(updates()).toBe(before);
+      expect(tableOf().records[0]?.['title']).toBe('frozen');
+
+      // 详情走查看模式：无保存入口
+      act(() => tableOf().emit('icon_click', { name: 'view-action', col: colOf('actions'), row: 1 }));
+      await waitFor(() => {
+        const form = document.querySelector('.rx-dialog-pane form');
+        expect(form?.textContent).toContain(target.id);
+        expect(form?.textContent).not.toContain('保存');
+      });
+    });
+
+    it('AC#1 外部只读：可手动排序的列表不开拖动手柄，强制拖放零写入', async () => {
+      for (const title of ['甲', '乙']) await new Task({ title, completed: false }).save();
+      const reorder = vi.spyOn(rx.entityManager.getRepository(Task as unknown as EntityType), 'reorder');
+      await mountHost({ name: 'Task', fixedQuery: ACTIVE_ONLY, readOnly: true });
+      await waitFor(() => expect(tableOf().records.map(r => r['title'])).toEqual(['甲', '乙']));
+      expect(isRowDragEnabled(tableOf() as never)).toBe(false);
+      act(() => tableOf().dragRow(2, 1));
+      await FLUSH();
+      expect(reorder).not.toHaveBeenCalled();
+      reorder.mockRestore();
+    });
+
+    it('AC#1 外部只读不带原因：顶部显示内置说明', async () => {
+      await mountHost({ readOnly: true });
+      expect(noticeOf()).toBe('列表当前只读：不能新增、编辑或删除');
+    });
+
+    it('AC#1 独立数据源：外部只读同样关掉新增、编辑与删除', async () => {
+      const source: EntityListDataSource = {
+        displayName: '工单',
+        fields: [{ name: 'label', displayName: '名称', type: PropertyType.string }],
+        records: [{ id: 'a', label: 'A' }],
+        editable: ['label'],
+        canEdit: () => true,
+        canDelete: () => true,
+        create: vi.fn(),
+        update: vi.fn(async () => undefined),
+        remove: vi.fn(async () => undefined),
+        view: vi.fn()
+      };
+      await mountHost({ name: 'Ticket', dataSource: source, readOnly: true, readOnlyReason: REASON });
+      expect(hasCreate()).toBe(false);
+      expect(noticeOf()).toBe(REASON);
+      expect(tableOf().records.every(r => r['_readonly'] === true)).toBe(true);
+      expect(actionIconNames(1)).toEqual(['view-action']);
+    });
+
+    it('AC#2 外部只读改回假：入口按实例与授权恢复，按行派生不变', async () => {
+      await seedTodo('thaw');
+      const ui = await mountHost({ readOnly: true, readOnlyReason: REASON });
+      await waitFor(() => expect(tableOf().records).toHaveLength(1));
+      await ui.update({ readOnly: false, readOnlyReason: REASON });
+
+      await waitFor(() => expect(noticeOf()).toBeUndefined());
+      expect(hasCreate()).toBe(true);
+      expect(tableOf().records[0]?.['_readonly']).toBeUndefined();
+      expect(titleEditorOf(1)).toBeDefined();
+      expect(actionIconNames(1)).toEqual(['view-action', 'delete-action']);
+
+      // 按行派生不变：update 只许系统写的实体，改回假之后行仍只读、仍可删
+      await new LockedTask({ title: 'locked' }).save();
+      await ui.update({ namespace: 'test', name: 'LockedTask', readOnly: false });
+      await waitFor(() => expect(tableOf().records.map(r => r['title'])).toEqual(['locked']));
+      expect(tableOf().records[0]?.['_readonly']).toBe(true);
+      expect(actionIconNames(1)).toEqual(['view-action', 'delete-action']);
+    });
+
+    it('AC#3 撤销开关关闭：撤销与重做按钮不显示、快捷键不响应；打开开关后恢复', async () => {
+      await seedTodo('undo-off');
+      const ui = await mountHost({ undoEnabled: false });
+      await waitFor(() => expect(tableOf().records).toHaveLength(1));
+      act(() => tableOf().emit('change_cell_value', { col: colOf('title'), row: 1, changedValue: 'edited' }));
+      await waitFor(() => expect(tableOf().records[0]?.['title']).toBe('edited'));
+
+      expect(undoButton()).toBeNull();
+      expect(redoButton()).toBeNull();
+      const root = document.querySelector('.rx-entity-list') as HTMLElement;
+      expect(fireEvent.keyDown(root, { key: 'z', ctrlKey: true })).toBe(true);
+      await FLUSH();
+      expect(tableOf().records[0]?.['title']).toBe('edited');
+
+      await ui.update({ undoEnabled: true });
+      await waitFor(() => expect(undoButton()?.disabled).toBe(false));
+      expect(redoButton()).not.toBeNull();
+      expect(fireEvent.keyDown(root, { key: 'z', ctrlKey: true })).toBe(false);
+      await waitFor(() => expect(tableOf().records[0]?.['title']).toBe('undo-off'));
+    });
+
+    it('AC#4 行装饰：被装饰的行在行首显示徽标，读屏念出可读名；不影响可编辑性与 _readonly', async () => {
+      const pending = await seedTodo('pending');
+      await seedTodo('pushed');
+      await new LockedTask({ title: 'locked' }).save();
+      const decorate: NonNullable<EntityListProps['rowDecoration']> = record =>
+        record['title'] === 'pending' || record['title'] === 'locked' ?
+          { label: '未推送', badge: '●', tone: 'warning' }
+        : undefined;
+      const ui = await mountHost({ rowDecoration: decorate });
+      await waitFor(() => expect(tableOf().records).toHaveLength(2));
+
+      expect(tableOf().columns[0]?.['field']).toBe('_decoration');
+      const format = tableOf().columns[0]?.['fieldFormat'] as (record: Record<string, unknown>) => string;
+      const rowOf = (id: string): number => tableOf().records.findIndex(r => r['id'] === id) + 1;
+      const pendingRow = rowOf(pending.id);
+      const record = tableOf().records[pendingRow - 1]!;
+      expect(record['_decoration']).toEqual({ label: '未推送', badge: '●', tone: 'warning' });
+      expect(format(record)).toBe('●');
+      expect(tableOf().records.find(r => r['title'] === 'pushed')?.['_decoration']).toBeUndefined();
+      // 不影响可编辑性
+      expect(record['_readonly']).toBeUndefined();
+      expect(titleEditorOf(pendingRow)).toBeDefined();
+      expect(actionIconNames(pendingRow)).toEqual(['view-action', 'delete-action']);
+
+      // 读屏：当前行的可读名带上装饰
+      const row = document.querySelector<HTMLElement>('[data-testid="entity-row"]')!;
+      act(() => row.focus());
+      for (let step = 1; step < pendingRow; step++) {
+        act(() => {
+          row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        });
+      }
+      expect(row.getAttribute('aria-label')).toContain('未推送');
+
+      // 只读行被装饰后仍是只读
+      await ui.update({ namespace: 'test', name: 'LockedTask', rowDecoration: decorate });
+      await waitFor(() => expect(tableOf().records.map(r => r['title'])).toEqual(['locked']));
+      expect(tableOf().records[0]).toMatchObject({ _readonly: true, _decoration: { label: '未推送' } });
+    });
+
+    it('AC#4 不给装饰时没有标记列', async () => {
+      await mountHost({});
+      expect(tableOf().columns.some(c => c['field'] === '_decoration')).toBe(false);
+    });
+
+    it('AC#5 外部只读、撤销关闭与行装饰同时开启：只读原因与当前行可被读屏读到，axe 零违规', async () => {
+      await seedTodo('pending');
+      const { container } = await mountHost({
+        readOnly: true,
+        readOnlyReason: REASON,
+        undoEnabled: false,
+        rowDecoration: record => (record['title'] === 'pending' ? { label: '未推送', badge: '●' } : undefined)
+      });
+      await waitFor(() => expect(tableOf().records).toHaveLength(1));
+      expect(document.querySelector('[role="status"][data-testid="entity-write-blocked"]')?.textContent).toBe(REASON);
+      expect(document.querySelector('[data-testid="entity-row"]')?.getAttribute('aria-label')).toContain('未推送');
+      // happy-dom 不排版，颜色对比度交给浏览器内的 e2e
+      const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+      expect(results.violations).toEqual([]);
+    });
   });
 
   describe('US-027 新增 / 编辑 / 删除入口按实体 permissions 派生', () => {

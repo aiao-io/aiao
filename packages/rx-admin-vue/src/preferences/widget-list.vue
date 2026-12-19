@@ -45,14 +45,27 @@ const toggle = (key: WidgetKey): void =>
 const pinnedTitle = (key: WidgetKey): string | undefined =>
   pinned.includes(key) ? t(key === 'preferences' ? 'prefs.widgets.pinned' : 'prefs.widgets.pinnedItem') : undefined;
 
+/**
+ * 部件列表接收放下的区域：偏好抽屉的滚动容器 `.admin-drawer-body`。
+ * 指针停在抽屉顶边或底边附近时浏览器会自动滚动抽屉，列表连同部件区从静止的指针下移走；
+ * 滚动容器自己不随之移动，自动滚动能带到指针下的位置都在它里面，在那里放手照常提交（落点按指针相对列表的位置夹到最前或最后）。
+ * @param element - 可见或已隐藏的部件列表。
+ * @returns 抽屉的滚动容器。
+ * @throws 列表不在 `.admin-drawer-body` 里：部件列表只渲染在偏好抽屉的页签面板里，找不到说明渲染位置错了，不退回更窄的区域。
+ */
+const drawerBody = (element: HTMLElement): HTMLElement => {
+  const body = element.closest<HTMLElement>('.admin-drawer-body');
+  if (body === null) throw new Error('部件列表必须渲染在偏好抽屉的 .admin-drawer-body 里');
+  return body;
+};
+
 // 拖放与页签栏共用 bindSortableList：预览只动 DOM，放下才写偏好；拖动中偏好有变（含别处改动）就撤销预览。
 // 可见列表拖到「已隐藏」列表上放下即隐藏（不可隐藏的部件不接收），隐藏列表拖回可见列表放下即显示。
 const bindVisible = (element: HTMLUListElement): (() => void) =>
   bindSortableList(element, {
     itemSelector: '.admin-widget-row',
     axis: 'y',
-    // 拖到最上或最下时指针常常越出列表：在整块部件区（含说明与已隐藏列表）里放手都算
-    zone: element.parentElement ?? element,
+    zone: drawerBody(element),
     enabled: () => true,
     keys: () => visibleWidgets(shell.preferences.value.widget),
     onReorder: ({ from, to }) => reorderVisible(from, to),
@@ -69,7 +82,7 @@ const bindHidden = (element: HTMLUListElement): (() => void) =>
   bindSortableList(element, {
     itemSelector: '.admin-widget-row',
     axis: 'y',
-    zone: element.parentElement ?? element,
+    zone: drawerBody(element),
     enabled: () => true,
     keys: () => shell.preferences.value.widget.order.filter(key => shell.preferences.value.widget.hidden.includes(key)),
     onReorder: ({ from, to }) => reorderHidden(from, to),

@@ -24,6 +24,7 @@ const { boardI18nMock } = vi.hoisted(() => ({
 vi.mock('../board-i18n.js', () => ({ boardI18n: boardI18nMock }));
 
 import BoardShell from '../board-shell.vue';
+import { SETTLE_MS } from './settle.js';
 
 /** zh-Hans 看板文案运行时：组件经 mock 后的 board-i18n 模块取这里。 */
 const zhBoard = createBoardI18n('zh-CN');
@@ -102,7 +103,7 @@ describe('BoardShell（Vue 外壳）', () => {
     expect(opened).toHaveLength(0);
 
     await $('start-empty').trigger('click');
-    await vi.waitFor(() => expect($('empty-board').exists()).toBe(true), { timeout: 8000 });
+    await vi.waitFor(() => expect($('empty-board').exists()).toBe(true), { timeout: SETTLE_MS });
     expect($('reset-demo').exists()).toBe(true);
     expect($('restore-open').exists()).toBe(true);
   });
@@ -111,7 +112,7 @@ describe('BoardShell（Vue 外壳）', () => {
     const { $, $$ } = mountShell();
     await vi.waitFor(() => expect($('start-seed').exists()).toBe(true));
     await $('start-seed').trigger('click');
-    await vi.waitFor(() => expect($$('task-card')).toHaveLength(12), { timeout: 8000 });
+    await vi.waitFor(() => expect($$('task-card')).toHaveLength(12), { timeout: SETTLE_MS });
 
     ($('reset-demo').element as HTMLElement).focus();
     await $('reset-demo').trigger('click');
@@ -131,8 +132,8 @@ describe('BoardShell（Vue 外壳）', () => {
     await $('reset-demo').trigger('click');
     await vi.waitFor(() => expect($('host-confirm-yes').exists()).toBe(true));
     await $('host-confirm-yes').trigger('click');
-    await vi.waitFor(() => expect(opened.length).toBe(before + 1), { timeout: 8000 });
-    await vi.waitFor(() => expect($$('task-card')).toHaveLength(12), { timeout: 8000 });
+    await vi.waitFor(() => expect(opened.length).toBe(before + 1), { timeout: SETTLE_MS });
+    await vi.waitFor(() => expect($$('task-card')).toHaveLength(12), { timeout: SETTLE_MS });
     expect(opened.at(-1)?.config.dbName).toBe('rx-board-restore-1@0_1');
   });
 
@@ -140,7 +141,7 @@ describe('BoardShell（Vue 外壳）', () => {
     const { $ } = mountShell();
     await vi.waitFor(() => expect($('start-empty').exists()).toBe(true));
     await $('start-empty').trigger('click');
-    await vi.waitFor(() => expect($('empty-board').exists()).toBe(true), { timeout: 8000 });
+    await vi.waitFor(() => expect($('empty-board').exists()).toBe(true), { timeout: SETTLE_MS });
 
     // 没选文件（用户取消选择）：什么都不做
     await $('restore-file-menu').trigger('change');
@@ -161,7 +162,7 @@ describe('BoardShell（Vue 外壳）', () => {
     expect($('startup-page').exists()).toBe(true);
 
     await $('start-empty').trigger('click');
-    await vi.waitFor(() => expect($('board-tools').exists()).toBe(true), { timeout: 8000 });
+    await vi.waitFor(() => expect($('board-tools').exists()).toBe(true), { timeout: SETTLE_MS });
     expect($('reset-demo').exists()).toBe(false);
   });
 
@@ -190,7 +191,7 @@ describe('BoardShell（Vue 外壳）', () => {
     const { wrapper, $ } = mountShell();
     await vi.waitFor(() => expect($('start-empty').exists()).toBe(true));
     await $('start-empty').trigger('click');
-    await vi.waitFor(() => expect($('empty-board').exists()).toBe(true), { timeout: 8000 });
+    await vi.waitFor(() => expect($('empty-board').exists()).toBe(true), { timeout: SETTLE_MS });
     const disconnect = vi.spyOn(opened[0], 'disconnectAll').mockRejectedValueOnce(new Error('断开失败'));
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     mounted.splice(mounted.indexOf(wrapper), 1);

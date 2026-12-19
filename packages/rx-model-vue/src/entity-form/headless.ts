@@ -50,3 +50,30 @@ export function useEntityForm(options: EntityFormControllerOptions): UseEntityFo
 
 /** useEntityFormHeadless 的等价命名别名。 */
 export const useEntityFormHeadless = useEntityForm;
+
+/**
+ * 仅组件内部使用：接宿主传入的表单控制器（如详情控制器的 `form`）。只订阅快照、同步字段 / 模式 / 关系候选，
+ * 数据由宿主维护；控制器归宿主所有，卸载时只退订、不释放。
+ */
+export function useHostedEntityForm(
+  controller: EntityFormController,
+  options: Pick<EntityFormControllerOptions, 'fields' | 'mode' | 'relatedEntityProvider'>
+): UseEntityFormResult {
+  const snapshot = shallowRef(controller.snapshot);
+  const unsubscribe = controller.subscribe(next => {
+    snapshot.value = next;
+  });
+  watch(
+    () => options.fields,
+    fields => controller.setFields(fields),
+    { deep: true, immediate: true }
+  );
+  watch(
+    () => options.mode,
+    mode => controller.setMode(mode ?? 'edit'),
+    { immediate: true }
+  );
+  watchEffect(() => controller.setRelatedEntityProvider(options.relatedEntityProvider));
+  onBeforeUnmount(unsubscribe);
+  return { controller, snapshot };
+}

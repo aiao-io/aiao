@@ -1,5 +1,5 @@
 // 只取这四个：React 侧的容器就是「普通只读值」，于是 `WorkingTreeResource` 能直接由核心的
-// 两个类型交出来，不必逐字段重抄一遍签名。Angular / Vue 各自把十六格套进 `Signal` /
+// 两个类型交出来，不必逐字段重抄一遍签名。Angular / Vue 各自把二十二格套进 `Signal` /
 // `ComputedRef`，只能展开写 —— 那是容器形态的差异，不是 API 的差异。
 //
 // 这条差异在 T110 上兑现了一次：`restore()` / `restoreSession()` 进核心之后，本端一个字段都
@@ -14,7 +14,7 @@ import { useAiaoRx } from '@aiao/rx-react';
 import { useCallback, useMemo, useState } from 'react';
 
 /**
- * 十六格状态连同产生它的入口：换库后旧入口的写回凭 `entry` 识别并丢弃。
+ * 二十二格状态连同产生它的入口：换库后旧入口的写回凭 `entry` 识别并丢弃。
  *
  * @remarks
  * `entry` 每建一次 slot 新建一个对象，不拿库本身当身份：A→B→A 回到同一个库对象时
@@ -36,8 +36,8 @@ const openSlot = (database: ReturnType<typeof useAiaoRx>): WorkingTreeSlot => ({
  * {@link useWorkingTree} 在当前 render 返回的工作树入口。
  *
  * @remarks
- * 十六个状态字段与核心的 `WorkingTreeAsyncStates` 一一对应，取值就是普通只读值，可以直接
- * 解构。十六个方法的签名与插件包 `WorkingTreeManager`（`switchBranch` 那一个是 `VersionManager`）
+ * 二十二个状态字段与核心的 `WorkingTreeAsyncStates` 一一对应，取值就是普通只读值，可以直接
+ * 解构。二十二个方法的签名与插件包 `WorkingTreeManager`（`switchBranch` 那一个是 `VersionManager`）
  * 上的同名方法完全一致 —— 入参与返回值用的都是 `@aiao/rx-plugin-working-tree` 那一份类型，
  * 本包**不重定义**（tri-framework-api.md §1）。
  *
@@ -46,7 +46,7 @@ const openSlot = (database: ReturnType<typeof useAiaoRx>): WorkingTreeSlot => ({
  *
  * 三端等价实现：Angular `useWorkingTree()`（`Signal`）、Vue `useWorkingTree()`
  * （`ComputedRef`），字段名、方法名与语义完全一致，只是容器形态不同。`AiaoRxProvider` 换了库时
- * 十六格回到初态，旧库迟到的结果丢弃；Angular / Vue 的入口绑定创建时的库，换库靠重建组件。
+ * 二十二格回到初态，旧库迟到的结果丢弃；Angular / Vue 的入口绑定创建时的库，换库靠重建组件。
  *
  * `restore()` 的五个被拒成因走**返回值**而不是异常，`restoreState` 因此也**没有 empty**：
  * 「被拒」与「一条都没恢复」都是结果，不是「没有结果」。`restoreSessionState` 的空则只有一个
@@ -87,13 +87,12 @@ export type WorkingTreeResource = Readonly<WorkingTreeAsyncStates> & WorkingTree
  * ```
  *
  * @remarks
- * **创建入口本身一次 IO 都不发**：十六格初值全是 `idle`，只有真的调了方法才会去读库。
+ * **创建入口本身一次 IO 都不发**：二十二格初值全是 `idle`，只有真的调了方法才会去读库。
  * 挂上就查会让每个只想拿到 `commit()` 的组件在挂载时白发一轮查询 —— 而 React 下这还会
  * 在 `StrictMode` 里变成两轮。
  *
- * **没有变更流**：状态只在经本入口发出的命令之后更新。别的标签页写进来的改动、直接走
- * `entity.save()` 的写入，都不会触发重渲染 —— 需要最新值就再调一次 `status()`。这是核心
- * 侧至今没有工作树变更流的如实反映，不是这里省了一步。
+ * **`statusState` 只在命令之后更新**：经本入口的命令之后重读。要随每次写入（含别的标签页、直接走 `entity.save()` 的写入）
+ * 自动更新的状态，用 `useWorkingTreeStatus()` 订阅核心的 `workingTree.status$`（US-330）。
  *
  * 状态用 `useState` 而不是 `useSyncExternalStore`：状态源就在 React 里（本 hook 自己的
  * 命令产生它），不是外部 store，没有撕裂可言。

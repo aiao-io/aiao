@@ -97,6 +97,7 @@ export function build_merge_changes_payload(
         inversePatch: change.inversePatch ?? null,
         clientId: change.clientId ?? clientId,
         localId: change.id,
+        transactionId: change.transactionId ?? null,
         ...table,
         createdAt: change.createdAt.toISOString(),
         updatedAt: now

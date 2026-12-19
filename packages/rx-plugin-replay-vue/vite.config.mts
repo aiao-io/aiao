@@ -63,6 +63,9 @@ export default defineConfig(({ mode }) => ({
     }
   },
   test: {
+    // 与其余包同一口径：发布前置的全量包校验并行跑全部包，固定的默认上限（5 秒）在负载下会假红
+    testTimeout: process.env.CI ? 120000 : 30000,
+    hookTimeout: process.env.CI ? 120000 : 30000,
     name: 'rx-plugin-replay-vue',
     watch: false,
     globals: true,

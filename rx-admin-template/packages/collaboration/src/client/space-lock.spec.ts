@@ -164,6 +164,30 @@ describe('空间级的锁与通道（ADMIN-US-250）', () => {
     await vi.waitFor(() => expect(ends).toEqual([true]));
   });
 
+  it('本页自己的推送段还没结束时本页再推送或起独占段：按 running 拒绝并写明本页正在推送，不写成另一个标签页；推送段结束（成败都）后照常', async () => {
+    const { a, b } = tabs();
+    let release: () => void = () => undefined;
+    const pushing = a.push(() => new Promise<void>(resolve => (release = resolve)));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const again = vi.fn(async () => undefined);
+    await expect(a.push(again)).rejects.toMatchObject({
+      code: 'running',
+      message: '本页正在推送',
+      details: { operation: 'push' }
+    });
+    expect(again).not.toHaveBeenCalled();
+    await expect(a.exclusive('switch', async () => undefined)).rejects.toMatchObject({
+      code: 'running',
+      message: '本页正在推送'
+    });
+    // 另一页照旧按另一个标签页正在推送拒绝
+    await expect(b.push(async () => undefined)).rejects.toMatchObject({ message: '另一个标签页正在推送' });
+    release();
+    await pushing;
+    await expect(a.push(() => Promise.reject(new Error('上传失败')))).rejects.toThrow('上传失败');
+    await expect(a.push(async () => 'ok')).resolves.toBe('ok');
+  });
+
   it('本机副本修复（ADMIN-US-236）：独占段的 begin 写明 repair；期间另一页的独占段与推送按「另一个标签页正在修复本机副本」拒绝，结束后照常', async () => {
     const { a, b } = tabs();
     const begun: string[] = [];

@@ -8,11 +8,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { teamAccessScope, type Command, type Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
 import { openStorefrontDevice, type StorefrontDevice } from './storefront-device.testing.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-285 的购物车经平台的推送入口写入：用户端调用 `rx_mutations(p_skip_sync = true, p_receipts = true)`（与
@@ -1106,9 +1110,10 @@ describe('探不出别人的购物车（AC#17）', () => {
     const [alice, bob] = [person('probe-alice'), person('probe-bob')];
     const [admin, editor] = [person('probe-admin'), person('probe-editor')];
     await registerUsers(db, [alice, bob, admin, editor]);
-    // 成员：工作台的编辑者，授权函数交出工作台的 edit（另有自己的个人分区）
+    // 成员：工作台的编辑者，授权函数交出工作台的 edit（另有自己的个人分区；ADMIN-US-290 阶段 A 起另有团队的作用域，权限相同）
     const workbench = await workbenchWithEditor(admin, editor);
     expect(rows(await as(editor, 'SELECT scope, permissions FROM public.rx_caller_grants()'))).toEqual([
+      { scope: workbench.slice(0, workbench.lastIndexOf(':app:')), permissions: [...rolePresets.editor] },
       { scope: workbench, permissions: [...rolePresets.editor] },
       { scope: `user:${editor.id}`, permissions: ['read', 'edit'] }
     ]);
@@ -1213,7 +1218,7 @@ describe('重跑产品迁移（AC#14、AC#15）', () => {
     const before = await snapshot();
     expect(before.cart.length).toBeGreaterThan(0);
     expect(before.logs.length).toBeGreaterThan(0);
-    for (let round = 0; round < 2; round++) await rerunProductMigrations(db.pool);
+    for (let round = 0; round < 2; round++) await rerunProductMigrationsOn(db.pool);
     expect(await snapshot()).toEqual(before);
   }, 180_000);
 });

@@ -1,0 +1,130 @@
+// 三端协作 E2E 在一次性 Supabase 栈上跑（负责人 2026-11-29 定，ADMIN-US-224）。起栈、按步骤执行与删栈的编排是
+// `@aiao/supabase-dev` 的 `runIsolatedStack`（US-916）：成功、失败与收到 SIGINT / SIGTERM 时都只删一次自己起的栈，不碰别的栈。
+//
+// 产品迁移覆盖了平台的 public.rx_caller_grants() 与 rx_caller_buckets()，而本 checkout 的共享测试栈上，平台演示
+// （apps/dev-rx-supabase/supabase/catalog-demo.sql）覆盖着同样的函数，平台的租户用例依赖它：在共享栈上跑会把它换掉。
+// 这里每次起一个新的隔离栈（另一个 SUPABASE_CI_ID，见 docker/supabase-ci-identity.sh），不装平台的参考 SQL 与测试夹具
+// （SUPABASE_CI_INIT=none：平台的整套初始化会装测试夹具与 demo），只补这套 compose 栈自己的基础设施：
+//   - PostgREST 配置里暴露、由平台参考 SQL 建的 shop / p2p 两个空 schema（缺了 PostgREST 加载不了 schema 缓存）；
+//   - 等 Realtime 服务建好 realtime.messages 与 realtime.send（平台生产权限脚本与产品迁移的频道授权建在它们上面）。
+// 真实的空 Supabase 项目本来就有这些。安装由 scripts/browser-server.mjs 在启动时按安装清单执行（ADMIN-US-281）：平台的日志同步 SQL
+// （docker/sql 的 01、02、04 与生产权限脚本，同一个事务）在前，产品迁移在后，装完做安装集核对。跑完再做一次安装集核对，最后整栈 down -v。
+//
+// 三端全栈用例入口（ADMIN-US-225）：外壳用例（e2e/shell/）与协作用例三端各跑一遍，跑完按 JSON 报告比对三端的用例文件、
+// 标题与结果（scripts/framework-parity.mjs），某端缺用例、独有用例、按端跳过或结果不一致都算失败。
+//
+// 用法：pnpm nx run rx-admin-template-fullstack-e2e:e2e [-- <playwright 参数>]；
+// Edge 命令入口：rx-admin-template-fullstack-e2e:e2e:edge。
+// 退出码非 0 = 用例或核对失败。
+import { runIsolatedStack } from '@aiao/supabase-dev';
+import { execFile, spawn } from 'node:child_process';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const packageDir = path.resolve(here, '..');
+const dockerDir = path.resolve(packageDir, '../../../docker');
+const args = process.argv.slice(2);
+
+// 每次运行一个新标识：compose 项目、容器名与状态文件都由它派生；browser-server.mjs 按同一个标识找栈
+process.env['SUPABASE_CI_ID'] = `admin-e2e-${process.pid}`;
+process.env['SUPABASE_CI_INIT'] = 'none';
+
+/** 运行一个命令（输出直接写到终端），退出码非 0 时抛错。 */
+function run(command, commandArgs, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, commandArgs, { stdio: 'inherit', ...options });
+    child.once('error', reject);
+    child.once('exit', code =>
+      code === 0 ? resolve() : reject(new Error(`${path.basename(command)} 退出码 ${code ?? 'signal'}`))
+    );
+  });
+}
+const capture = async (command, commandArgs) => (await promisify(execFile)(command, commandArgs)).stdout.trim();
+
+/** 本栈的 compose 项目名：取自 docker/supabase-ci-identity.sh（与起栈、删栈脚本同一份推导）。 */
+const projectName = () =>
+  // 路径作为位置参数传给 bash，不拼进命令字符串
+  capture('bash', [
+    '-c',
+    'source "$1" && printf %s "$SUPABASE_CI_PROJECT_NAME"',
+    'supabase-ci-identity',
+    path.join(dockerDir, 'supabase-ci-identity.sh')
+  ]);
+async function psql(sql) {
+  const project = await projectName();
+  const composeArgs = ['compose', '-p', project, '-f', path.join(dockerDir, 'docker-compose.ci.yml')];
+  return capture(
+    'docker',
+    [...composeArgs, 'exec', '-T', 'db', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1'].concat([
+      '-U',
+      'postgres',
+      '-d',
+      'postgres',
+      '-tA',
+      '-c',
+      sql
+    ])
+  );
+}
+
+/** 本栈基础设施：PostgREST 暴露的空 schema，等 Realtime 建好频道表与函数，再让 PostgREST 重载。 */
+async function infrastructure() {
+  console.info('📦 本栈基础设施：PostgREST 暴露的空 schema');
+  await psql('CREATE SCHEMA IF NOT EXISTS shop; CREATE SCHEMA IF NOT EXISTS p2p;');
+  const waitSeconds = Number(process.env['SUPABASE_REALTIME_WAIT_SECONDS'] ?? 120);
+  const deadline = Date.now() + waitSeconds * 1000;
+  console.info('⏳ 等 Realtime 建好 realtime.messages 与 realtime.send');
+  const ready = () =>
+    psql(`SELECT pg_catalog.to_regclass('realtime.messages') IS NOT NULL
+      AND pg_catalog.to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL`).catch(() => 'f');
+  while ((await ready()) !== 't') {
+    if (Date.now() >= deadline)
+      throw new Error(`Realtime 在 ${waitSeconds} 秒内没有建好 realtime.messages / realtime.send`);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  // PostgREST 可能在 schema 建好之前就启动了：让它重载，产品迁移之后 browser-server.mjs 再等投影可见
+  await psql("NOTIFY pgrst, 'reload schema'");
+  console.info(
+    `✅ 一次性栈就绪：${await capture(path.join(dockerDir, 'supabase-ci-url.sh'), [])}（${await projectName()}）`
+  );
+}
+
+// 三端比对读 JSON 报告：调用方没指定报告位置时写到临时目录
+process.env['ADMIN_E2E_REPORT'] ??= path.join(await mkdtemp(path.join(tmpdir(), 'admin-e2e-')), 'fullstack-e2e.json');
+// 只调试一端（参数里带 --project）时没有可比的另两端，跳过比对并写明；完整入口始终比对
+const onlyProject = args.some(argument => argument === '--project' || argument.startsWith('--project='));
+
+const result = await runIsolatedStack({
+  up: () => run(path.join(dockerDir, 'supabase-ci-up.sh'), []),
+  down: () => run(path.join(dockerDir, 'supabase-ci-down.sh'), [], { stdio: 'ignore' }),
+  steps: [
+    { name: 'infrastructure', required: true, run: infrastructure },
+    {
+      name: 'playwright',
+      run: () =>
+        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], { cwd: packageDir })
+    },
+    {
+      name: 'framework-parity',
+      run: async () => {
+        if (onlyProject)
+          return console.info('⚠️ 指定了 --project：只跑了部分端，跳过三端比对（完整入口不带 --project）');
+        console.info('🔎 核对：三端执行的用例文件、标题与结果一致（ADMIN-US-225 AC#7）');
+        await run(process.execPath, [path.join(here, 'framework-parity.mjs'), process.env['ADMIN_E2E_REPORT']]);
+      }
+    },
+    {
+      name: 'verify-install',
+      run: async () => {
+        console.info('🔎 核对：安装集与登记的基线一致（ADMIN-US-281 AC#10，取代只有授权函数的核对）');
+        await run(process.execPath, [path.join(here, 'verify-install-stack.mjs')], { cwd: packageDir });
+      }
+    }
+  ]
+});
+for (const failure of result.failures) console.error(`🔴 ${failure}`);
+process.exitCode = result.ok ? 0 : 1;

@@ -225,7 +225,8 @@ export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
     commands: ['upload'],
     reads: [],
     layers: ['page'],
-    entries: ['space-entity-readonly']
+    // 只读时实体列表顶部的说明由平台列表显示（根 US-542 外部只读，原因写明角色）
+    entries: ['entity-write-blocked']
   },
   {
     // 新建分支：分支菜单的「新建分支…」（平台状态栏插槽交付之前在顶栏的分支芯片上），与分支页页头右侧的「新建分支」（同一个对话框与判定）

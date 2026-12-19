@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { installAdmin, type InstallOptions, type InstallReport } from './install.js';
+import { installAdmin, rerunProductMigrations, type InstallOptions, type InstallReport } from './install.js';
 import { installRealtime } from './realtime-fixture.js';
 
 /**
@@ -53,10 +53,30 @@ export interface TestDatabaseOptions {
 /** 在连接池借出的单个连接上执行安装（安装要在同一个连接上开事务）。 */
 export async function installOn(pool: pg.Pool, options?: InstallOptions): Promise<InstallReport> {
   const client = await pool.connect();
+  // 与 rerunProductMigrationsOn 同理：安装失败时连接可能停在中止的事务里，销毁、不还给连接池
+  let failed = true;
   try {
-    return await installAdmin(client, options);
+    const report = await installAdmin(client, options);
+    failed = false;
+    return report;
   } finally {
-    client.release();
+    client.release(failed);
+  }
+}
+
+/**
+ * 在连接池借出的单个连接上只重跑产品迁移（{@link rerunProductMigrations}：团队 SQL 每个文件的「原文、收回、提交」三条消息要落在
+ * 同一个连接上）。失败时销毁这个连接、不还给连接池：失败的迁移文件停在自己的 `BEGIN;` 之后，连接留在中止的事务里。
+ */
+export async function rerunProductMigrationsOn(pool: pg.Pool, directory?: string): Promise<string[]> {
+  const client = await pool.connect();
+  let failed = true;
+  try {
+    const applied = await rerunProductMigrations(client, directory);
+    failed = false;
+    return applied;
+  } finally {
+    client.release(failed);
   }
 }
 

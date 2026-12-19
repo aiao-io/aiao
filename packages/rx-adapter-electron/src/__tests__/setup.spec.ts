@@ -17,6 +17,8 @@ import {
   crudIntegrationSuite,
   customPrimaryKeySuite,
   entityAccessRulesSuite,
+  grantTakenTimeSuite,
+  identityDataRemovalSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
@@ -25,6 +27,8 @@ import {
   sqliteClientBatchTimeoutSuite,
   sqliteClientSuite,
   sqliteRepositorySuite,
+  storageInspectionSuite,
+  storageUsageSuite,
   systemSchemaMigrationSuite,
   tableIndexSuite,
   transactionSqliteResultSuite,
@@ -69,8 +73,14 @@ relationIntegrationSuite(electronAdapterFactory);
 menuIntegrationSuite(electronAdapterFactory);
 cascadeMutationSuite(electronAdapterFactory);
 entityAccessRulesSuite(electronAdapterFactory);
+grantTakenTimeSuite(electronAdapterFactory);
 treeIntegrationSuite(electronAdapterFactory);
 
 versionBranchSuite(electronAdapterFactory);
 undoRedoSuite(electronAdapterFactory);
 worktreeTableSetSuite(electronAdapterFactory);
+
+// 本机存储套件（US-042 / US-242 / US-243）。
+storageUsageSuite(electronAdapterFactory);
+storageInspectionSuite(electronAdapterFactory);
+identityDataRemovalSuite(electronAdapterFactory);

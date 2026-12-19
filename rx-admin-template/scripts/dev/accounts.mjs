@@ -62,38 +62,8 @@ export const memberAccounts = [
 
 export const developmentAccounts = [ownerAccount, ...memberAccounts];
 
-/** 调 Auth 管理接口（service role key 只在本机脚本里用，不进任何页面）；失败时报出方法、路径与状态码。 */
-async function authAdmin(fetch, { supabaseUrl, serviceKey }, method, target, body) {
-  const response = await fetch(`${supabaseUrl}${target}`, {
-    method,
-    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' },
-    body: body && JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000)
-  });
-  if (!response.ok) throw new Error(`Auth 管理接口 ${method} ${target} 返回 ${response.status}`);
-  return response.json();
-}
-
-/**
- * 确认每个邮箱在 Auth 里都有账号且邮箱已验证：已有的保留账号 ID 与数据，只重新确认邮箱；缺的新建。返回邮箱 → 账号 ID。
- *
- * @param {string[]} emails
- * @param {{ supabaseUrl: string, serviceKey: string, fetch?: typeof globalThis.fetch }} options
- * @returns {Promise<Map<string, string>>}
- */
-export async function ensureAuthUsers(emails, { fetch = globalThis.fetch, ...target }) {
-  const { users } = await authAdmin(fetch, target, 'GET', '/auth/v1/admin/users?per_page=1000');
-  const ids = new Map();
-  for (const email of emails) {
-    const existing = users.find(user => user.email === email);
-    const user =
-      existing ?
-        await authAdmin(fetch, target, 'PUT', `/auth/v1/admin/users/${existing.id}`, { email_confirm: true })
-      : await authAdmin(fetch, target, 'POST', '/auth/v1/admin/users', { email, email_confirm: true });
-    ids.set(email, user.id);
-  }
-  return ids;
-}
+/** 在 Auth 里备好测试账号（已有的保留 ID、重新确认邮箱，缺的新建）：`@aiao/supabase-dev` 的 `ensureAuthUsers`。 */
+export { ensureAuthUsers } from '@aiao/supabase-dev';
 
 /**
  * 让测试账号成为团队的有效成员：不是的，由管理员发邀请、账号本人接受；已是有效成员的保持原样（包括在页面上改过的权限）。

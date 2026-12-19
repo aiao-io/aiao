@@ -67,6 +67,15 @@ if (runsAlone) {
       await push(page);
     }
 
+    /** 删掉别人批量推上去的那些 Todo 再推；用例中途失败时可能一条都还没建出来，跳过 */
+    async function removeTodosIfPushed(page: Page, titles: readonly string[]): Promise<void> {
+      for (const text of titles) {
+        const row = page.getByTestId('todo-item').filter({ hasText: text.trim() });
+        if ((await row.count()) > 0) await row.getByRole('button', { name: '删除' }).click();
+      }
+      if (titles.length > 0) await push(page);
+    }
+
     /** 删掉别人推上去的那条 Todo 再推；用例中途失败时它可能还没建出来，跳过 */
     async function removeTodoIfPushed(page: Page, title: string): Promise<void> {
       const row = page.getByTestId('todo-item').filter({ hasText: title });
@@ -175,6 +184,42 @@ if (runsAlone) {
         await expect(page.getByTestId('todo-item').filter({ hasText: title })).toBeVisible();
       } finally {
         await removeTodoIfPushed(other, title);
+        await otherContext.close();
+      }
+    });
+
+    test('US-226 AC#9：别人批量添加 10 条并推送，↓ 显示 1——一个事务一条记录，不刷新与刷新都是 1', async ({
+      browser,
+      page
+    }) => {
+      await openAsAnonymous(page, '/todo', 'todo-title');
+      await pull(page);
+      await expect(pullableCount(page)).toHaveCount(0);
+
+      const otherContext = await browser.newContext();
+      const other = await otherContext.newPage();
+      let added: string[] = [];
+      try {
+        await openAsAnonymous(other, new URL('/todo', page.url()).href, 'todo-title');
+        await pull(other);
+        const items = other.getByTestId('todo-item');
+        const before = new Set(await items.allInnerTexts());
+        await other.getByTestId('todo-batch-add').click();
+        await other.getByTestId('todo-batch-option-10').click();
+        await expect.poll(async () => (await items.allInnerTexts()).filter(text => !before.has(text)).length).toBe(10);
+        added = (await items.allInnerTexts()).filter(text => !before.has(text));
+        await push(other);
+
+        // 不刷新：一个事务的 10 条变更只记 1 条待拉（US-226 之前是 10）
+        await expect(pullableCount(page)).toHaveText('1', { timeout: 30_000 });
+        // 刷新：按远端日志重新数（rx_pending_change_counts 按记录数），还是 1
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(pullableCount(page)).toHaveText('1', { timeout: 60_000 });
+
+        await pull(page);
+        await expect(pullableCount(page)).toHaveCount(0);
+      } finally {
+        await removeTodosIfPushed(other, added);
         await otherContext.close();
       }
     });

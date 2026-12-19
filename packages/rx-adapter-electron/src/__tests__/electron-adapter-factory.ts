@@ -13,8 +13,12 @@
 
 import { AiaoRx, SyncType, type EntityType, type Plugin } from '@aiao/rx';
 import type { TransactionFun } from '@aiao/rx-adapter-sqlite-core';
-import { DesktopSqliteClient, type DesktopHostTransport } from '@aiao/rx-adapter-sqlite-core/desktop-host';
-import type { AdapterFactory } from '@aiao/rx-adapter-sqlite-core/testing';
+import {
+  DEFAULT_DATABASE_SUFFIX,
+  DesktopSqliteClient,
+  type DesktopHostTransport
+} from '@aiao/rx-adapter-sqlite-core/desktop-host';
+import type { AdapterFactory, DeviceStorageHarness } from '@aiao/rx-adapter-sqlite-core/testing';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { queryCountOf, registerQueryCount, type EncryptedAdapterFactory } from '@aiao/rx-test/encrypted';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -169,8 +173,22 @@ async function createDesktopAdapter(options?: Record<string, unknown>): Promise<
 export const createElectronWorktreeAdapter = (db: AiaoRx): AiaoRxAdapterElectron =>
   new AiaoRxAdapterElectron(db, { transport: ensureHost().transport });
 
+/**
+ * 本机存储共享套件的持久档（US-042 / US-243）：与快照库同一个测试宿主，宿主按库名各开一个文件。
+ *
+ * @remarks
+ * 库文件在宿主的工作区里，直接看工作区有没有这个文件。不建库判断存储要宿主提供请求，现在没有（`inspectStorage()` 缺席）。
+ */
+const deviceStorage: DeviceStorageHarness = {
+  adapterName: ADAPTER_NAME,
+  createAdapter: createElectronWorktreeAdapter,
+  storagePresent: async db => existsSync(join(ensureHost().workspace, `${db.config.dbName}${DEFAULT_DATABASE_SUFFIX}`)),
+  inspectionUnsupported: '库文件在宿主进程里，宿主还没有不建库判断存储的请求'
+};
+
 export const electronAdapterFactory: AdapterFactory = {
   name: ADAPTER_NAME,
+  deviceStorage,
 
   async createAdapter<T = unknown>(options?: Record<string, unknown>): Promise<T> {
     return (await createDesktopAdapter(options)) as T;

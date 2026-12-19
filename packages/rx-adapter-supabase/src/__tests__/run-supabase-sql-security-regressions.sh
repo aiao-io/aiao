@@ -54,6 +54,7 @@ CASES=(
   receipts-unclassified
   receipts-idempotent
   push-backend-check
+  pull-record-count
   receipts-legacy
   receipts-many-groups
   update-visibility-transition

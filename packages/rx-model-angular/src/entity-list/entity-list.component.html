@@ -17,8 +17,8 @@
     <ng-content select="[toolbarStart]" />
   </div>
   <div class="flex flex-wrap items-center gap-2">
-    @if (!isSelectMode()) {
-      <!-- Undo / Redo -->
+    @if (!isSelectMode() && undoEnabled()) {
+      <!-- Undo / Redo（撤销开关关闭时不显示，US-542） -->
       <button
         class="btn btn-xs btn-ghost"
         [attr.aria-label]="t('text.63def656c9', { p0: undoCount() })"
@@ -130,7 +130,7 @@
   </div>
 </div>
 
-<!-- 写入口全关的原因（US-029 AC#20）：只读实例，或授权快照还没取到 -->
+<!-- 写入口全关的原因（US-029 AC#20）：只读实例、外部只读（US-542，显示宿主传入的原因），或授权快照还没取到 -->
 @if (writeBlockedMessage(); as message) {
   <div class="alert alert-info rounded-none px-4 py-2 text-sm" data-testid="entity-write-blocked" role="status">
     {{ message }}

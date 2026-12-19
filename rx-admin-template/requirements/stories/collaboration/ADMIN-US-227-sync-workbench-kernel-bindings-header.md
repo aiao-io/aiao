@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-006
 created: 2026-11-29
-updated: 2026-12-17
+updated: 2026-12-19
 tags: [admin, sync, shell, a11y, angular, react, vue]
 dependsOn: [ADMIN-US-221, ADMIN-US-223, ADMIN-US-224, ADMIN-US-225]
 capabilities: [rx:US-306, rx:US-237, rx:US-029]
@@ -310,20 +310,30 @@ capabilities: [rx:US-306, rx:US-237, rx:US-029]
 - V1（三端原生页面在路由子树里换绑到工作台本机库、实体类可反复克隆）：影响 ADMIN-US-237 把 `enterSpace` 改为进入即开库之后的开库时机。
 - V3（两个标签页共用主检出位）：另一个标签页的写入本页能否读到，决定回到前台重算后的 ↑N 是否可信。结论出来前不承诺跨标签页计数一致，该项归 ADMIN-US-250。
 
+**平台交付之后的替换（roadmap 批次 23 主线第 3 步，根 US-106、US-330、US-332）**
+
+逐项核对「平台缺口与平台交付前的做法」里内核自带的部分，平台已有的换掉，平台没有的口径保留，三端绑定的键不变：
+
+- 换掉：拉取「切到主干镜像 → 导入 → 切回」改为导入非激活的主干镜像（根 US-332，ADMIN-US-230 技术笔记末节）；读主干镜像与别的分支的头、头修订号与未提交条数改读分支汇总（根 US-330 `branchSummary()`），不再切过去读 `status()`（`client/team-tasks.ts` 的 `mirrorRow()`、`entryCountOf()`，原 `entryCountOn()` 删去）；团队库的分支列表改读 `VersionManager.listBranches()`（根 US-106，`client/team-database.ts` 的 `branchIds()`，原先自己查分支表）；停在「主干」位置拉取之后从镜像的新头建分支改用平台补的 `createBranchFromCommit(…, { sourceBranchId })`。
+- 保留 `useSyncWorkbench()` / `useSpaceAccess()` 三端薄绑定（`apps/{angular,react,vue}/src/app/shell/sync-workbench.ts`）：它们绑定的是内核快照——↑N 与按实体的未推送数（云端已确认头之后的本机版本加工作树条目，按记录折叠）、↓N 与落后数（服务端读取函数与本机落地的主干版本）、需要处理、停用原因、同步按钮的判定与推送 / 拉取 / 检查命令、授权快照——平台的 `useWorkingTreeStatus()` 只给当前分支工作树的未提交条数与按实体分布，`useWorkingTree()` 的分支命令带的是单个命令的异步状态，都不是这些口径；改成平台绑定等于在三端各重算一遍产品口径。
+- 保留 ↑N 重算订阅写入事件（`TeamDatabase.onWrite()`），不订阅平台的 `status$`：要知道这次写的是哪条记录、是不是本页写的（保存即得名、首次保存的说明、落点的事后核对），状态流不带这些；ADMIN-US-250 的「另一个标签页在独占段里时不读库」也由内核自己掌握读的时机。
+- 保留分支芯片、分支菜单与分支页走内核：它们是协作包里的一份原生 DOM，切换与删除在内核的跨标签页独占段里、调的就是平台的 `VersionManager.switchBranch()` / `removeBranch()`，界面状态来自内核快照，不经三端的分支命令绑定。
+
 ## 实现文件
 
 - `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（新增）—— 内核：单例、状态快照、命令状态机（推送、拉取、检查）、同步按钮的判定（`action`）、计数与重算、进入与离开工作台、联网监听与退出拦截、换账号时清空快照并丢弃迟到结果。
 - `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（新增）—— 停用原因表与判定纯函数，留出之后的故事登记原因码、扩展已有原因码适用命令的入口；`branch-closed` 已合并一句先用阶段 1 的文案，由 ADMIN-US-235 交付时改写。
 - `rx-admin-template/packages/collaboration/src/client/attention.ts`（新增）—— 需要处理条目的最小形状、登记与移除；ADMIN-US-232 在此扩展形状并加条目卡片。
 - `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 按 用户 × 工作台 存需要处理条目，每个条目单独成键（与 ADMIN-US-249 的按条目分键同一写法），刷新后仍在。
-- `rx-admin-template/packages/collaboration/src/client/sync-group.ts`（新增）—— `mountSyncGroup`：同步按钮与下拉的原生 DOM、紧凑形态、状态标识、结果提示；D-26 删去两个按钮、同步中心开关、面板登记点与折叠级别。
+- `rx-admin-template/packages/collaboration/src/client/sync-group.ts`（新增）—— `mountSyncGroup`：同步按钮与下拉的原生 DOM、紧凑形态、状态标识、结果提示；D-26 删去两个按钮、同步中心开关、面板登记点与折叠级别。同步按钮、停用原因文本与「前往需要处理」常驻，随内核的每次发布照新建的样子就地更新、不重建，按钮里的图标、徽标与进度不接指针事件；结果提示内容没变时也不重建。发布落在按下与松开之间时点击照常到达按钮（`e2e/shell/usage.spec.ts` 在 `react-en` 上点「拉取」时另一个标签页的进入片段刚好发布，按钮被换掉，没有开始一轮）。单测：`src/client/sync-group.spec.ts` 的「发布落在按下与松开之间不吞掉点击……」一组与「联网提示」里的「提示内容没变的发布不重建提示……」。
+- `rx-admin-template/packages/collaboration/src/client/sync-status.ts` —— 状态栏右侧的状态标识、「重新登录」与「推拉记录」：各部件常驻、随每次发布就地更新，一轮开始与结束时状态文字变了也不换掉按钮（`src/client/sync-status.spec.ts` 的「状态随一轮开始与结束变化时……仍是原来的元素……」）。
 - `rx-admin-template/packages/collaboration/src/client/sync-group.testing.ts`（新增）—— testid 契约用例，内置同步组与三端示例共用；沿用 `*.testing.ts` 的约定，不进词条门禁的扫描范围。
 - `rx-admin-template/packages/collaboration/src/roles.ts`（新增）—— 角色预设常量、显示名与 `roleOf`。
 - `rx-admin-template/packages/collaboration/src/client/mount.ts` —— 不再自建与释放 `CollaborationController`，改用内核持有的那一个；退出拦截、联网监听与初始化移交内核；选择团队与卸载时调用进入、离开工作台。
 - `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 交出计数要用的读取（当前分支的工作树差异、云端分支头之后的本机版本）；增加离开当前团队的方法。
 - `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `TeamWorkingTree` 补 `diff()`；`TeamDatabase` 补授权快照状态与变化订阅。
 - `rx-admin-template/packages/collaboration/src/client/chrome.ts` —— 删去协作页页头的在线 / 离线标识。
-- `rx-admin-template/packages/collaboration/src/client/elements.ts` —— 增加保留焦点的停用按钮写法。
+- `rx-admin-template/packages/collaboration/src/client/elements.ts` —— 增加保留焦点的停用按钮写法；常驻部件就地更新的写法：`steadyButton()`（只建一次、只挂一次监听器）、`adopt()`（照新建的元素增删改属性，子节点不同才换）、`keepChildren()`（按槽位增删子元素，留下的不离开文档）。
 - `rx-admin-template/packages/collaboration/src/messages.ts` —— 同步按钮各状态、检查更新、状态标识、八条停用原因（`pending-request` 随 D-29 取消）与角色显示名的中英文词条。
 - `rx-admin-template/packages/collaboration/src/client/account-menu.ts` —— 账号部件只显示头像，邮箱进可访问名称、悬停提示与下拉。
 - `rx-admin-template/packages/collaboration/src/auth.ts` —— 轻量入口增加位置信号（本机库，或工作台标识与我的角色，工作台值可带「载入中」状态），不引入内核。

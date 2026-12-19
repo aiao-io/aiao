@@ -1,0 +1,28 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "error-reporting",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/error-reporting",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test-runtimes": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "packages/error-reporting",
+        "command": "node ../../scripts/runtimes/run-specs.mjs --runtimes=node,edge-runtime,workerd src/reporting.spec.ts"
+      },
+      "metadata": {
+        "description": "US-914 AC#5: the same reporting.spec.ts bundled once and run on Node, Deno (Supabase Edge Runtime v1.74, Deno 2.1.4, via docker) and Workers (workerd via wrangler); add --runtimes=deno to also run the local Deno CLI"
+      }
+    }
+  }
+}

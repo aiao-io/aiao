@@ -142,6 +142,12 @@ describe('清理（removeRows）', () => {
     );
     expect(repair[0]).toBeGreaterThan(index(cleanup, 'DELETE FROM admin_private.workspaces'));
     expect(index(cleanup, 'COMMIT')).toBeGreaterThan(repair[1]);
+    // ADMIN-US-290 阶段 A：成员表的镜像在团队私有频道 rx:team:<团队> 上发的成员变动广播随团队一起删
+    const teamTopics = cleanup.queries.find(
+      query => query.sql.startsWith('DELETE FROM realtime.messages') && query.sql.includes("'rx:team:'")
+    );
+    expect(teamTopics?.values).toEqual([[workbench.teamId]]);
+    expect(cleanup.queries.indexOf(teamTopics as Query)).toBeLessThan(index(cleanup, 'COMMIT'));
     expect(lock.queries.at(-1)?.sql).toContain('pg_advisory_unlock');
     expect(lock.released).toBe(1);
   });
@@ -188,6 +194,31 @@ describe('已部署目标', () => {
     expect(await teamAfterDeployed(poolOf(fakeClient({ first: null })))).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
     );
+  });
+
+  // ADMIN-US-290 阶段 A 复核：工作区建出时镜像到 rx_team.teams，团队标识受平台约束 teams_topic_safe（字母、数字、下划线与连字符，
+  // 至多 64 个字符）。部署的团队标识再长（合法的上限是 64 个字符），派生的标识也要合法、按码点排在它之后，每次不同
+  it('teamAfterDeployed：部署的团队标识很长（直到 64 个字符、末尾是码点最大的 z）时，派生的标识仍合法、排在它之后、每次不同', async () => {
+    const valid = /^[A-Za-z0-9_-]{1,64}$/;
+    const firsts = [
+      'a'.repeat(23),
+      'a'.repeat(24),
+      'b'.repeat(43),
+      'c'.repeat(44),
+      'Team_ID-'.repeat(8),
+      `${'x'.repeat(42)}${'z'.repeat(22)}`,
+      `${'0'.repeat(40)}z${'-'.repeat(23)}`
+    ];
+    for (const first of firsts) {
+      expect(first, first).toMatch(valid);
+      const [one, two] = await Promise.all([
+        teamAfterDeployed(poolOf(fakeClient({ first }))),
+        teamAfterDeployed(poolOf(fakeClient({ first })))
+      ]);
+      expect(one, first).toMatch(valid);
+      expect(Buffer.compare(Buffer.from(one), Buffer.from(first)), first).toBe(1);
+      expect(one, first).not.toBe(two);
+    }
   });
 
   it('emailConfirmation：经迁移所有者改认证服务的用户表（GoTrue 的管理接口不能撤销确认）', async () => {

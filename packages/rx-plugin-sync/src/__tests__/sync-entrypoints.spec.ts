@@ -26,6 +26,7 @@ function createPullResult(overrides: Partial<PullRepositoryResult> = {}): PullRe
   return {
     repository,
     pulled: 0,
+    pulledRecords: 0,
     compacted: 0,
     applied: 0,
     hasMore: false,
@@ -108,6 +109,7 @@ describe('pull / push 入口的聚合与事件派发', () => {
     const { dispatchEvent, vm } = createHarness('remote');
     const result: PullResult = {
       pulled: 4,
+      pulledRecords: 4,
       compacted: 1,
       applied: 3,
       hasMore: true,
@@ -145,6 +147,7 @@ describe('pull / push 入口的聚合与事件派发', () => {
           result: createSyncResult(
             createPullResult({
               pulled: 8,
+              pulledRecords: 3,
               compacted: 2,
               applied: 6,
               hasMore: true,
@@ -167,6 +170,7 @@ describe('pull / push 入口的聚合与事件派发', () => {
     expect((thrown as AiaoRxPartialSyncError).cause).toBe(repoError);
     expect((thrown as AiaoRxPartialSyncError<PullResult>).result).toEqual({
       pulled: 8,
+      pulledRecords: 3,
       compacted: 2,
       applied: 6,
       hasMore: true,

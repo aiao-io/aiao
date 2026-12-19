@@ -8,7 +8,13 @@ import type { CollaborationController } from './controller.js';
 import type { CheckControl, ModalDialog, Perform, SelectControl } from './elements.js';
 import { membersView } from './members-view.js';
 import { useTranslation } from './translate.js';
-import { disposeUiSdkDom, installUiSdkDom, selectOptions, setSelectValue } from './ui-sdk-dom.testing.js';
+import {
+  disposeUiSdkDom,
+  installUiSdkDom,
+  queryRequired,
+  selectOptions,
+  setSelectValue
+} from './ui-sdk-dom.testing.js';
 
 beforeEach(async () => {
   const window = new Window({ url: 'https://app.example/members' });
@@ -223,6 +229,26 @@ describe('成员与权限：改角色', () => {
     await vi.waitFor(() => expect(roleSelect(rowOf(render(), 'eve')).value).toBe('editor'));
   });
 
+  it('用键盘选了角色（change 发出那一刻焦点在触发按钮或展开的列表里的一项上），这一行重绘之后焦点回到新画出的角色触发按钮上，不掉到页面开头；按触发按钮上以成员标识为键的焦点键找，不随语言变（ADMIN-US-278）', () => {
+    const { view } = setup();
+    const parts = [
+      ['trigger', 'reviewer'],
+      ['option', 'viewer']
+    ] as const;
+    for (const [part, role] of parts) {
+      const row = rowOf(view, 'vic');
+      const before = roleTrigger(row);
+      const focused = part === 'trigger' ? before : queryRequired(roleSelect(row), 'ui-select-item');
+      focused.focus();
+      expect(document.activeElement, part).toBe(focused);
+      choose(row, role);
+      const after = roleTrigger(rowOf(view, 'vic'));
+      expect(after, part).not.toBe(before);
+      expect(after.dataset['focusKey'], part).toBe('member-role:vic');
+      expect(document.activeElement, part).toBe(after);
+    }
+  });
+
   it('合并者改为编辑者：写明已有批准会失效，他是阶段「复核」的指定审核人、改后还剩 1 名合格审核者（AC#4）', async () => {
     const { view } = setup();
     const row = rowOf(view, 'mia');
@@ -314,6 +340,31 @@ describe('成员与权限：自定义', () => {
     expect(checks(row).map(check => check.dataset['permission'])).toEqual([...permissions]);
     expect(checks(row).map(check => check.checked)).toEqual([true, false, true, false, true, false]);
     expect(box(row, 'read').disabled).toBe(true);
+  });
+
+  it('点开折叠区之后紧跟着一次重绘（toggle 事件还没派发）：重绘出来的折叠区仍是展开的', async () => {
+    const { render, view } = custom();
+    // 浏览器按规范把 toggle 排成异步任务；happy-dom 同步派发。点击期间在窗口的捕获阶段拦下 toggle，模拟它晚于重绘到达
+    const held: Event[] = [];
+    const hold = (event: Event) => {
+      event.stopImmediatePropagation();
+      held.push(event);
+    };
+    const clickHeld = (summary: HTMLElement) => {
+      window.addEventListener('toggle', hold, true);
+      summary.click();
+      window.removeEventListener('toggle', hold, true);
+    };
+    const summaryOf = (root: ParentNode) =>
+      pick<HTMLDetailsElement>(rowOf(root, 'cam'), 'member-custom').querySelector('summary')!;
+    clickHeld(summaryOf(view));
+    // 与数据无关的重绘排在 toggle 之前：重绘取到的展开状态要已经是展开
+    const next = render();
+    expect(pick<HTMLDetailsElement>(rowOf(next, 'cam'), 'member-custom').open).toBe(true);
+    clickHeld(summaryOf(next));
+    const closed = render();
+    expect(pick<HTMLDetailsElement>(rowOf(closed, 'cam'), 'member-custom').open).toBe(false);
+    expect(held.length).toBeGreaterThan(0);
   });
 
   it('补勾编辑与审核后保存：发出的权限按六项的顺序排列，确认框写明角色从「自定义」改为「合并者」（AC#2）', async () => {

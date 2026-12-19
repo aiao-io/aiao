@@ -79,6 +79,14 @@ export const LEGACY_SYSTEM_TABLES: readonly string[] = [
   'rxdb$rxdb_working_tree_state'
 ];
 
+/**
+ * 改名（系统 schema 10）之后才有的系统表的现名：从来没有用旧名落过盘，升级时没有要改名的表。
+ *
+ * @remarks
+ * 新加系统表时登记在这里，`shared-legacy-upgrade.suite.ts` 才分得清「改名之后新加的」与「旧名清单漏了的」。
+ */
+export const SYSTEM_TABLES_BORN_AFTER_RENAME: readonly string[] = ['rx$rx_commit_shallow'];
+
 /** 加密适配器的密钥环单例表旧名（裸表名，没有命名空间前缀）。 */
 export const LEGACY_KEYRING_TABLE = 'rxdb_db_keyring';
 

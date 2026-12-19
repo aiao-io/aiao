@@ -2,15 +2,16 @@
  * @fileoverview 租户内成员权限（US-234 AC#2～#9、#18、#19）—— 真实 Supabase 栈
  *
  * @remarks
- * 成员权限存在 `demo_tenant_members.permissions`：管理员 `read + edit + manage`，员工 `read`。商品的三条写策略、
- * 远端变更历史的可见性与 `rx_caller_grants()` 都经 `rx_caller_scopes` 读同一份授权（`catalog-demo.sql`），
- * 用例以普通 authenticated 身份经 REST、RPC 与推送验收，不用 mock。
+ * 成员权限存在 `demo_tenant_members.permissions`：管理员 `read + edit + manage`，员工 `read`。成员表、`rx_caller_grants()` 与
+ * 成员命令由 `@aiao/supabase-sql` 的模板按 `tenant:` 生成（`catalog-demo.sql` 的生成区，US-239），商品的三条写策略、
+ * 远端变更历史的可见性与 `rx_caller_grants()` 都经 `rx_caller_scopes` 读同一份授权，用例以普通 authenticated 身份经 REST、RPC
+ * 与推送验收，不用 mock。
  *
  * 商品声明了同口径的作用域与所需权限（阶段 B）：公开写入口按 Supabase 适配器读回的授权快照在本机先判一次，
  * 员工在本机写当场被拒（AC#18）；服务端的裁决另用绕过本机判定的写来验（AC#4）。
  *
- * 每轮用带 runId 的租户与用户：租户、管理员的成员关系与种子行经 service_role 直写，员工 X 自己经 REST 加入
- * （成员表只按列放行 `tenant_id`，自助加入拿到的只有 read）；结束时按 id 清理，不碰演示租户（星河零售、极光百货）。
+ * 每轮用带 runId 的租户与用户：租户、管理员的成员关系与种子行经 service_role 直写，员工 X 自己经 `demo_join_tenant` 加入
+ * （成员表不授给客户端，自助加入拿到的只有 read）；结束时按 id 清理，不碰演示租户（星河零售、极光百货）。
  */
 import {
   AiaoRx,
@@ -120,7 +121,12 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('租户内成员权限（US-234�
     return (await grantsOf(client(user))).find(grant => grant.scope === `tenant:${tenant}`)?.permissions;
   }
 
-  /** 退出本轮租户：成员表不授 DELETE，退出只经 RPC（与改权限同一把租户锁、同一个「至少留一个管理员」） */
+  /** 自助加入一个租户：成员表不授给客户端，加入只经演示的 RPC */
+  function join(remote: SupabaseClient, tenantId: string) {
+    return remote.rpc('demo_join_tenant', { p_tenant_id: tenantId });
+  }
+
+  /** 退出本轮租户：成员表不授给客户端，退出只经 RPC（与改权限同一把租户锁、同一个「至少留一个管理员」） */
   function leave(remote: SupabaseClient) {
     return remote.rpc('demo_leave_tenant', { p_tenant_id: tenant });
   }
@@ -207,10 +213,10 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('租户内成员权限（US-234�
     expect(tenantError, 'demo_tenants 缺失：先用 nx run rx-adapter-supabase:test-env 初始化测试栈').toBeNull();
     const { error: adminError } = await service
       .from('demo_tenant_members')
-      .insert({ user_id: admin, tenant_id: tenant, permissions: ADMIN });
+      .insert({ user_id: admin, tenant_id: tenant, permissions: ADMIN, generation: 1, active: true });
     expect(adminError).toBeNull();
-    // X 自己加入：与演示的「加入」按钮发同一个请求，只写 tenant_id
-    const { error: joinError } = await client(staff).from('demo_tenant_members').insert({ tenant_id: tenant });
+    // X 自己加入：与演示的「加入」按钮发同一个请求，只带租户
+    const { error: joinError } = await join(client(staff), tenant);
     expect(joinError).toBeNull();
   });
 
@@ -265,8 +271,8 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('租户内成员权限（US-234�
       auth: { persistSession: false, autoRefreshToken: false }
     });
     expect((await account.auth.signInWithPassword({ email, password })).error).toBeNull();
-    expect((await account.from('demo_tenant_members').insert({ tenant_id: otherTenant })).error).toBeNull();
-    expect((await account.from('demo_tenant_members').insert({ tenant_id: tenant })).error).toBeNull();
+    expect((await join(account, otherTenant)).error).toBeNull();
+    expect((await join(account, tenant)).error).toBeNull();
 
     const grants = await grantsOf(account);
     expect(grants).toContainEqual({ scope: `tenant:${otherTenant}`, permissions: ADMIN });
@@ -394,7 +400,7 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('租户内成员权限（US-234�
   });
 
   it('AC#19：管理员同步过一次后断网，沿用上次的快照在本机改；断网期间被降为员工，联网推送被拒、本机对齐，拉取后本机写当场被拒', async () => {
-    const { error: joinError } = await client(promoted).from('demo_tenant_members').insert({ tenant_id: tenant });
+    const { error: joinError } = await join(client(promoted), tenant);
     expect(joinError).toBeNull();
     // 用完退出：后面的用例按「本租户只有管理员与员工 X」断言成员列表
     onTestFinished(async () => {
@@ -447,8 +453,9 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('租户内成员权限（US-234�
     expect((await history(client(null))).error?.code).toBe('42501');
   });
 
-  it('AC#7：员工插带权限的成员行、改自己的成员行、调改权限的 RPC 都被拒，权限仍是 read', async () => {
+  it('AC#7：员工插带权限的成员行、改自己的成员行、调改权限的 RPC 都被拒，权限仍是 read；重复加入被拒', async () => {
     const remote = client(staff);
+    expect((await join(remote, tenant)).error?.code).toBe('23505');
     const inserted = await remote
       .from('demo_tenant_members')
       .insert({ tenant_id: otherTenant, permissions: ['read', 'edit', 'manage'] });

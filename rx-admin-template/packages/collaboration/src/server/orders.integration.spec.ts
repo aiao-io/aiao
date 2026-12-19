@@ -4,10 +4,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Command, Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-284：订单服务端优先（迁移 202612130284）。订单与订单项只经 `public.admin_order_command()` 写入，按工作台分区，对登录角色只读。
@@ -486,8 +490,8 @@ describe('存在性探针（AC#15）与迁移重跑（AC#22）', () => {
       ).rows
     });
     const before = await snapshot();
-    await rerunProductMigrations(db.pool);
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect(await snapshot()).toEqual(before);
   });
 

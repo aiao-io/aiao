@@ -315,30 +315,40 @@ function acTableRows(text) {
   const rows = [];
   let inTable = false;
   let isAcTable = false;
+  let headerCells = 0;
   for (const raw of body.split('\n')) {
     const line = raw.trim();
     if (!line.startsWith('|')) {
       inTable = false;
       continue;
     }
+    // 只按未转义的竖线切格：格里写 `\|` 不算分隔
     const cells = line
-      .replace(/^\||\|$/g, '')
-      .split('|')
+      .replace(/^\||(?<!\\)\|$/g, '')
+      .split(/(?<!\\)\|/)
       .map(cell => cell.trim());
     if (!inTable) {
       inTable = true;
       isAcTable = cells.at(-1) === '状态';
+      headerCells = cells.length;
       continue;
     }
     if (isAcTable && /^\d+$/.test(cells[0]))
-      rows.push({ id: Number(cells[0]), status: cells.at(-1), symbol: /^(✅|⚠️|⬜)/u.exec(cells.at(-1))?.[1] });
+      rows.push({
+        id: Number(cells[0]),
+        status: cells.at(-1),
+        symbol: /^(✅|⚠️|⬜)/u.exec(cells.at(-1))?.[1],
+        cells: cells.length,
+        headerCells
+      });
   }
   return rows;
 }
 
 /**
  * AC 表的状态格必须以 ✅ / ⚠️ / ⬜ 开头。空着或写了别的字，这条 AC 就既不算通过也不算未通过，
- * 会从「还差什么」里消失。
+ * 会从「还差什么」里消失。每一行的格数也要与表头相同：多一格时 GitHub 把状态挤出状态列、显示为空，
+ * 而本脚本按最后一格读状态，单看符号会放过。
  *
  * @param {Array<{rel: string, text: string}>} stories
  * @returns {string[]}
@@ -346,8 +356,12 @@ function acTableRows(text) {
 export function checkAcStatusCells(stories) {
   const offenders = [];
   for (const { rel, text } of stories) {
-    for (const { id, status, symbol } of acTableRows(text)) {
-      if (symbol === undefined)
+    for (const { id, status, symbol, cells, headerCells } of acTableRows(text)) {
+      if (cells !== headerCells)
+        offenders.push(
+          `${rel}: AC#${id} 这一行有 ${cells} 格，表头是 ${headerCells} 格（多出或缺少的格会让状态不在状态列里）`
+        );
+      else if (symbol === undefined)
         offenders.push(`${rel}: AC#${id} 的状态格必须以 ✅ / ⚠️ / ⬜ 开头（现为「${status}」）`);
     }
   }

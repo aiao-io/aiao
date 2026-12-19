@@ -2649,6 +2649,49 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     expect(workbench.state.attention).toEqual([]);
   });
 
+  it('重试或重新发送结果不确定的上传：进行中占推送（running 为 push），推送按「正在推送」停用；结束后（成败都）恢复、不计一轮（AC#8）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    controller.requests = [request('up-op', 'upload', 'task-1')];
+    controller.changed();
+    const item = workbench.state.attention[0];
+    const round = workbench.state.round;
+    const reply = Promise.withResolvers<void>();
+    controller.retryRequest.mockReturnValueOnce(reply.promise);
+    const retrying = workbench.attend(item, 'retry');
+    await vi.waitFor(() => expect(controller.retryRequest).toHaveBeenCalledWith('up-op'));
+    expect(workbench.state.running).toBe('push');
+    expect(workbench.state.pushDisabledReason).toMatchObject({ code: 'running', reason: '正在推送' });
+    reply.resolve();
+    expect(await retrying).toMatchObject({ kind: 'success' });
+    expect(workbench.state.running).toBeNull();
+    expect(workbench.state.pushDisabledReason).toBeNull();
+    expect(workbench.state.round).toBe(round);
+    // 重新发送失败：同样占着推送，失败之后照样恢复
+    const failed = Promise.withResolvers<void>();
+    controller.resendRequest.mockReturnValueOnce(failed.promise);
+    const resending = workbench.attend(item, 'resend');
+    await vi.waitFor(() => expect(controller.resendRequest).toHaveBeenCalledWith('up-op'));
+    expect(workbench.state.pushDisabledReason).toMatchObject({ code: 'running' });
+    failed.reject(new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试'));
+    expect(await resending).toMatchObject({ kind: 'failure' });
+    expect(workbench.state.running).toBeNull();
+    expect(workbench.state.pushDisabledReason).toBeNull();
+    expect(workbench.state.round).toBe(round);
+    // 不是上传的请求（评论）不占推送
+    controller.requests = [request('comment-op', 'thread', null)];
+    controller.changed();
+    const comment = Promise.withResolvers<void>();
+    controller.retryRequest.mockReturnValueOnce(comment.promise);
+    const commenting = workbench.attend(workbench.state.attention[0], 'retry');
+    await vi.waitFor(() => expect(controller.retryRequest).toHaveBeenCalledWith('comment-op'));
+    expect(workbench.state.running).toBeNull();
+    comment.resolve();
+    await commenting;
+  });
+
   it('派生来源：登记后它现算的条目与落盘条目并列进快照，变化时重算；取消登记后消失', async () => {
     const { workbench, controllers } = setup();
     workbench.controller();
@@ -2757,6 +2800,26 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     third.task = { ...reopened.task };
     third.changed();
     expect(uncertain.workbench.state.lastResult).toBeNull();
+  });
+});
+
+describe('本页自己的推送被拒、上传留下（ADMIN-US-232 AC#6）', () => {
+  it('推送进行中控制器派发变化时上传已记下、请求已结束：不当作「上次没完成的上传」另计一轮，只有这一轮推送的结果', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    controller.uploadVersions.mockImplementationOnce(async () => {
+      const task = controller.task as NonNullable<typeof controller.task>;
+      controller.task = { ...task, uploads: [{ operationId: 'up-op' }] };
+      controller.changed();
+      throw new CollaborationError('forbidden', '你在工作台是只读成员，没有编辑权。需要修改时联系管理员');
+    });
+
+    await pushNow(workbench);
+
+    expect(workbench.state.round).toBe(1);
+    expect(workbench.state.lastResult?.message).not.toContain('上次推送没有完成');
   });
 });
 

@@ -109,7 +109,8 @@ test(
     await page.mouse.move(from.x + 40, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(from.x + 40, from.y + from.height / 2 - 12, { steps: 4 });
-    await page.mouse.move(to.x + 40, to.y + 4, { steps: 12 });
+    // 停在第一行上半、中线之上 4px（落点仍是最前）：不贴着行的顶边，英文页签折成两行时那里离抽屉顶边太近，会触发拖动自动滚动
+    await page.mouse.move(to.x + 40, to.y + to.height / 2 - 4, { steps: 12 });
     // 拖动中：列表进入排序预览，被拖行成了占位，夹在起止之间的行带着让位偏移并有位移过渡
     await expect(list).toHaveAttribute('data-reordering', 'y');
     await expect(source).toHaveAttribute('data-reorder-placeholder', '');

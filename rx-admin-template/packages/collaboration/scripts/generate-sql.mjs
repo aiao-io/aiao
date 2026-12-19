@@ -1,0 +1,14 @@
+/**
+ * 重新生成由 `@aiao/supabase-sql` 模板按 Admin 参数渲染的四份产品迁移（US-915），Nx 目标 `admin-collaboration:generate-sql`。
+ * 参数在 `src/server/sql-templates.ts`；生成物与参数是否一致由 `src/server/sql-templates.spec.ts` 核对。
+ */
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { migrationsDirectory } from '../dist/server/server/migrate.js';
+import { generatedMigrations } from '../dist/server/server/sql-templates.js';
+
+const directory = await migrationsDirectory();
+for (const migration of generatedMigrations) {
+  await writeFile(path.join(directory, migration.file), migration.render());
+  console.info(`generated ${migration.file}`);
+}

@@ -1,7 +1,7 @@
 ---
 id: US-226
 title: Supabase 待拉数按记录计：一个事务一条
-status: Backlog
+status: Done
 priority: High
 epic: epic-004-future-features
 created: 2026-11-24
@@ -82,21 +82,29 @@ INVEST 检查清单:
 
 | #   | 前置条件                                          | 操作                                              | 预期结果                                                                                                | 状态 |
 | --- | ------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 客户端 A 以登录身份连着远端                       | `saveMany` 写 10 条并推送                         | 远端 `rx_change` 新增 10 行，`transactionId` 相同且等于本地事务                                         | ⬜   |
-| 2   | 客户端 B 以登录身份订阅着实时通知                 | A 完成 AC#1 的推送                                | B 的 `pullableCount$` 加 1                                                                              | ⬜   |
-| 3   | 同 AC#2，事务超过一条广播（200 条）               | A 一个事务写 500 条并推送                         | B 的 `pullableCount$` 只加 1                                                                            | ⬜   |
-| 4   | B 未订阅期间 A 推送了 AC#1 的批次                 | B 重新订阅、按水位线重算                          | B 的 `pullableCount$` 为 1                                                                              | ⬜   |
-| 5   | A 推送了 3 条不在事务里的单条变更                 | B 收到通知                                        | B 的 `pullableCount$` 加 3                                                                              | ⬜   |
-| 6   | 服务端直接写业务表（触发器记日志）                | B 收到通知                                        | 每条日志各算一条                                                                                        | ⬜   |
-| 7   | B 待拉 2 条记录                                   | B 拉取完整                                        | `pullableCount$` 归零                                                                                   | ⬜   |
-| 8   | 推送载荷里 `transactionId` 不是 uuid              | 调 `rx_mutations`                                 | 整批拒绝（22P02），日志一行不写                                                                         | ⬜   |
-| 9   | dev-rx-supabase 两个浏览器以登录身份              | 一边批量添加 10 条并推送，另一边看 Pull 徽标      | 显示 1                                                                                                  | ⬜   |
-| 10  | 旧服务端：`rx_server_protocol()` 没声明按记录计数 | A 完成 AC#1 的推送，B 订阅着；之后 B 重新订阅重算 | B 的 `pullableCount$` 两次都按行计为 10，与今天一致；连接与同步不报错                                   | ⬜   |
-| 11  | Admin 的库按安装步骤升级平台 SQL                  | 升级之后查三个覆盖函数                            | `rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 仍是 Admin 的版本，安装集基线已同步 | ⬜   |
+| 1   | 客户端 A 以登录身份连着远端                       | `saveMany` 写 10 条并推送                         | 远端 `rx_change` 新增 10 行，`transactionId` 相同且等于本地事务                                         | ✅   |
+| 2   | 客户端 B 以登录身份订阅着实时通知                 | A 完成 AC#1 的推送                                | B 的 `pullableCount$` 加 1                                                                              | ✅   |
+| 3   | 同 AC#2，事务超过一条广播（200 条）               | A 一个事务写 500 条并推送                         | B 的 `pullableCount$` 只加 1                                                                            | ✅   |
+| 4   | B 未订阅期间 A 推送了 AC#1 的批次                 | B 重新订阅、按水位线重算                          | B 的 `pullableCount$` 为 1                                                                              | ✅   |
+| 5   | A 推送了 3 条不在事务里的单条变更                 | B 收到通知                                        | B 的 `pullableCount$` 加 3                                                                              | ✅   |
+| 6   | 服务端直接写业务表（触发器记日志）                | B 收到通知                                        | 每条日志各算一条                                                                                        | ✅   |
+| 7   | B 待拉 2 条记录                                   | B 拉取完整                                        | `pullableCount$` 归零                                                                                   | ✅   |
+| 8   | 推送载荷里 `transactionId` 不是 uuid              | 调 `rx_mutations`                                 | 整批拒绝（22P02），日志一行不写                                                                         | ✅   |
+| 9   | dev-rx-supabase 两个浏览器以登录身份              | 一边批量添加 10 条并推送，另一边看 Pull 徽标      | 显示 1                                                                                                  | ✅   |
+| 10  | 旧服务端：`rx_server_protocol()` 没声明按记录计数 | A 完成 AC#1 的推送，B 订阅着；之后 B 重新订阅重算 | B 的 `pullableCount$` 两次都按行计为 10，与今天一致；连接与同步不报错                                   | ✅   |
+| 11  | Admin 的库按安装步骤升级平台 SQL                  | 升级之后查三个覆盖函数                            | `rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 仍是 Admin 的版本，安装集基线已同步 | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。AC#1、#8 由 SQL 回归套件（`rx-adapter-supabase:sql-security-regressions`）断言；AC#2～#7、#10 由适配器真栈测试覆盖；AC#9 由 dev-rx-supabase-e2e 覆盖；AC#11 由 Admin 的安装集核对覆盖。
+验收证据：
+
+- 实现：参考 SQL 的 [`rx_insert_changes`](../../../docker/sql/04-rx-utils-functions.sql) 落库 `transactionId`（`(c->>'transactionId')::uuid`，行换区补的移除沿用原事务；`rx_mutations` 补的级联删除在整批源日志同属一个事务时记进它），`rx_server_protocol()` 声明 `pullRecordCount: 1`；[`rx_change_broadcast`](../../../docker/sql/02-rx-sync-functions.sql) 的通知多一个 `transactionId`，`rx_pending_change_counts` 按 `COUNT(DISTINCT COALESCE("transactionId"::text, id::text))` 数。适配器推送载荷带上本地变更的事务、连接时协商 `pullRecordCount`、声明了才把通知里的事务交给远端事件（核心远端事件实体多一个可选的 `transactionId`）。历史插件 `incrementPullableRecords()` 在一个结算窗口里按事务去重，结算与重置开启新窗口；同步插件的三条拉取路径（单仓、整库批量、分区）按事务累计 `pulledRecords`（`PullResult` / `PullRepositoryResult` 的新必填字段，跨页、跨实体、跨分区一起数），拉取没拉完时按它扣减。重算走的就是 `rx_pending_change_counts`（Supabase 实现了批量计数，`getChangeCount` 的行计数只用来取水位，不改）。迁移说明见 [supabase-pull-record-count](../../../website/docs/migration/supabase-pull-record-count.md)。
+- AC#1、#8：SQL 回归 `pull-record-count`（[`supabase-sql-security-regressions.sql`](../../../packages/rx-adapter-supabase/src/__tests__/supabase-sql-security-regressions.sql) 的 `test_pull_record_count`）：一个事务 10 条加 3 条单独的，日志里 10 行带同一个 `transactionId`、3 行为空，通知里 10 条都带这个事务；`rx_pending_change_counts` 数出 4（排除单独那 3 条的 id 之后是 1）；`transactionId` 为 `not-a-uuid` 整批 `22P02`、日志一行不写；`rx_server_protocol()` 声明 `pullRecordCount`。`realtime-notifications` 的通知字段白名单加上 `transactionId`，其余仍只有元数据。全量 59 项回归全部通过。
+- AC#1～#7：真栈用例 [`pull-record-count.spec.ts`](../../../packages/rx-adapter-supabase/src/__tests__/pull-record-count.spec.ts)，两个客户端以同一身份各开一个本地库：A `saveMany` 10 条推送，远端 10 行的 `transactionId` 都等于 A 本地那条变更的事务（AC#1），B 的 `pullableCount$` 稳定在 1、`refreshPullableCount()` 重算也是 1（AC#2、#4）；一个事务 500 条（分成 200 + 200 + 100 三条广播）B 只加 1（AC#3）；三次单独 `save()` B 加 3、重算 3（AC#5）；直接写业务表、触发器记下的 2 条日志各算一条（AC#6）；每一步之后 B 拉取完整、计数归零（AC#7）。
+- AC#9：[`sync-counts.spec.ts`](../../../apps/dev-rx-supabase-e2e/src/sync-counts.spec.ts) 的「US-226 AC#9」：另一个浏览器上下文点「批量添加 → 添加 10 条」并推送，本页顶栏 ↓ 不刷新是 1、刷新之后按远端日志重算还是 1，拉取后归零；同文件的 AC#14～#16 照常通过。在本 checkout 的隔离栈上以 `REMOTE_E2E=true REMOTE_E2E_COUNTS=true` 跑。
+- AC#10：同一份真栈用例在服务端没有声明 `pullRecordCount` 时跑「旧服务端」那一条：把改动之前的 02、04 重放进栈里（`rx_server_protocol()` 没有 `pullRecordCount`），A 一个事务推 10 条，B 实时累加与重算都是 10，连接与同步不报错；之后换回新 SQL。适配器单测另钉协商（声明了才为 `true`）与解析（没声明时即使通知带了事务也不认）。
+- AC#11：Admin 协作包的安装集集成用例 [`install.integration.spec.ts`](../../../rx-admin-template/packages/collaboration/src/server/install.integration.spec.ts) 26 项全部通过，含「安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交」与安装集核对（`rx_caller_buckets()`、`rx_caller_grants()`、`rx_caller_can_edit()` 是产品迁移的版本）；改动没有新增或改签名的函数，[安装集基线](../../../rx-admin-template/supabase/install-baseline.json)比对一致，不需要重新生成。
+- 单测：核心 `PullResult` 夹具补字段；[`change-record-tally.spec.ts`](../../../packages/rx-plugin-sync/src/__tests__/change-record-tally.spec.ts)、`pull-repository.spec.ts`「pulledRecords 按记录计」（同一事务跨页只算一条）、`sync-listeners.spec.ts`、`HistoryManager.spec.ts`（同一窗口同一事务只计一次、结算与重置开新窗口）、`sync-history-bridge.spec.ts`（结算按 `pulledRecords`）、`handle-supabase-change.spec.ts`、`merge-reconcile.spec.ts`（协商）、`merge-changes-transaction.spec.ts`（推送载荷）。
 
 ## 技术笔记
 

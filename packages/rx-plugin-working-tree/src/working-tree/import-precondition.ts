@@ -37,12 +37,13 @@
  * 不必猜一个字符串是 JSON 文本还是 JSON 里的字符串。
  */
 
-import type { AiaoRxEntityId, EntityMetadata, TransactionExecutor } from '@aiao/rx';
+import type { AiaoRxEntityId, EntityMetadata, SwitchVersionActions, TransactionExecutor } from '@aiao/rx';
 import {
   AiaoRxError,
   decodeAiaoRxChangeEntityId,
   getEntityColumnName,
   getEntityType,
+  parseAiaoRxChangeKey,
   PropertyType,
   quoteSqlIdentifier,
   sqlIntegerLiteral,
@@ -54,7 +55,7 @@ import { decodeCommitChangeSetUnit } from '../commit/commit-codec.js';
 import type { CommitWriteContext } from '../commit/commit-context.js';
 import { chunksOf } from '../commit/list-commits.js';
 import type { VersionedDomain } from './versioned-domain.js';
-import type { WorkingTreePatchCodecContext } from './working-tree-patch-codec.js';
+import { decodeWorkingTreePatch, type WorkingTreePatchCodecContext } from './working-tree-patch-codec.js';
 
 /** 一个要叠到业务表上的提交：id 与它的落库形态单元。 */
 export interface ImportApplyingCommit {
@@ -525,6 +526,60 @@ const stateAfter = (codec: WorkingTreePatchCodecContext, unit: PlannedUnit, stat
 };
 
 /** 报对不上：身份与操作原样取落库形态的单元，不带字段值。 */
+/** 叠加层里的一条：它落在哪一行（与 {@link PlannedUnit.key} 同一种键）、解码之后的补丁。 */
+interface OverlayRow {
+  readonly key: string;
+  readonly metadata: EntityMetadata | undefined;
+  readonly patch: Readonly<Record<string, unknown>> | null;
+}
+
+const overlayRowsOf = (
+  codec: WorkingTreePatchCodecContext,
+  changes: ReadonlyMap<string, { patch: unknown; inversePatch: unknown }>
+): OverlayRow[] =>
+  [...changes].map(([changeKey, change]) => {
+    const [namespace, entity, id] = parseAiaoRxChangeKey(changeKey);
+    const target = { namespace, entity };
+    return {
+      key: rowKeyOf(namespace, entity, id),
+      metadata: codec.resolveTargetMetadata(entity, namespace),
+      patch: decodeWorkingTreePatch(codec, target, change.patch as Record<string, unknown> | null)
+    };
+  });
+
+/**
+ * 把业务表上读到的行换算成另一条分支上的行：叠上「从当前分支切到那条分支」要落的增删改（US-332）。
+ *
+ * @param codec - 解码上下文
+ * @param overlay - 切换增量（当前分支 → 目标分支）
+ * @param states - 业务表上读到的行；只改其中已有的键，就地改
+ *
+ * @remarks
+ * 导入到非激活分支时业务表是当前分支的数据，目标分支的那一行要靠切换增量算出来；只换算要核对的那些行，增量里别的行不读。
+ */
+const applyOverlay = (
+  codec: WorkingTreePatchCodecContext,
+  overlay: SwitchVersionActions,
+  states: Map<string, RowState>
+): void => {
+  for (const row of overlayRowsOf(codec, overlay.deletes)) {
+    if (states.has(row.key)) states.set(row.key, { exists: false, values: new Map() });
+  }
+  for (const row of overlayRowsOf(codec, overlay.inserts)) {
+    if (!states.has(row.key) || !row.metadata || !row.patch) continue;
+    states.set(row.key, { exists: true, values: insertedValuesOf(codec, row.metadata, row.patch) });
+  }
+  for (const row of overlayRowsOf(codec, overlay.updates)) {
+    const state = states.get(row.key);
+    if (!state || !row.metadata || !row.patch) continue;
+    const values = new Map(state.values);
+    for (const [field, value] of Object.entries(row.patch)) {
+      values.set(field, comparablePreImageValue(fieldTypeOf(codec, row.metadata, field), value, 'unit'));
+    }
+    states.set(row.key, { exists: state.exists, values });
+  }
+};
+
 const mismatchOf = (unit: PlannedUnit): CommitImportPreconditionMismatch => ({
   commitId: unit.commitId,
   unitId: unit.stored.unitId,
@@ -552,10 +607,12 @@ export const findImportPreconditionMismatch = async (
   executor: TransactionExecutor,
   context: CommitWriteContext,
   domain: VersionedDomain,
-  applying: readonly ImportApplyingCommit[]
+  applying: readonly ImportApplyingCommit[],
+  overlay?: SwitchVersionActions
 ): Promise<CommitImportPreconditionMismatch | undefined> => {
   const planned = plannedUnitsOf(context, applying);
   const states = await readCurrentRows(executor, entityReadsOf(domain, context.codec, planned));
+  if (overlay) applyOverlay(context.codec, overlay, states);
   for (const unit of planned) {
     const state = states.get(unit.key);
     invariant(state, `没有读过行 ${unit.key}`);

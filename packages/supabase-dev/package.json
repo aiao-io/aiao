@@ -1,0 +1,60 @@
+{
+  "name": "@aiao/supabase-dev",
+  "version": "0.0.30",
+  "description": "Local Supabase development kit: idempotent stable-key bootstrap and SCRAM role passwords, one-shot isolated stack runner that always tears down, and a loopback-only dev dashboard (service status, test accounts and OTP codes).",
+  "homepage": "https://rx.aiao.io/docs/",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "supabase",
+    "dev-tooling",
+    "bootstrap",
+    "e2e",
+    "server"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/supabase-dev"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@aiao/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./sql": {
+      "@aiao/source": "./src/sql.ts",
+      "types": "./dist/sql.d.ts",
+      "import": "./dist/sql.js",
+      "default": "./dist/sql.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "supabase-dev",
+    "tags": [
+      "js-lib"
+    ]
+  }
+}

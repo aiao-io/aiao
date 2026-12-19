@@ -1,0 +1,55 @@
+{
+  "name": "@aiao/supabase-sql",
+  "version": "0.0.30",
+  "description": "Parameterised Supabase SQL templates verified on a clean database: caller grant snapshot (rx_caller_grants), audit archive (hot table, batched archive_audit, merged read-only projection, pg_cron schedule), invitations (token hash only, atomic one-time consumption, verified email) and quotas (usage + limits, atomic metering).",
+  "homepage": "https://rx.aiao.io/docs/",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "supabase",
+    "postgres",
+    "sql",
+    "rls",
+    "templates"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/supabase-sql"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@aiao/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "templates",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "supabase-sql",
+    "tags": [
+      "js-lib"
+    ]
+  }
+}

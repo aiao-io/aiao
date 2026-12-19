@@ -81,6 +81,7 @@ const FILTER: SyncOptions = {
 
 const emptyPull = (): PullResult => ({
   pulled: 0,
+  pulledRecords: 0,
   compacted: 0,
   applied: 0,
   hasMore: false,

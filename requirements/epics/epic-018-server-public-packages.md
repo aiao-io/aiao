@@ -1,6 +1,6 @@
 ---
 id: epic-018-server-public-packages
-status: Backlog
+status: In Progress
 startDate: TBD
 targetDate: TBD
 owner: jimmy
@@ -25,7 +25,7 @@ owner: jimmy
 - [ ] 信令服务抽包（[US-912](../stories/future/US-912-rx-signaling-package.md)）
 - [ ] Supabase JWT 本地验签包（[US-913](../stories/future/US-913-supabase-jwt-package.md)）
 - [ ] 脱敏错误上报包（[US-914](../stories/future/US-914-error-reporting-package.md)）
-- [ ] Supabase SQL 模板包（[US-915](../stories/future/US-915-supabase-sql-templates-package.md)）
+- [x] Supabase SQL 模板包（[US-915](../stories/future/US-915-supabase-sql-templates-package.md)）
 - [ ] Supabase 开发配套包（[US-916](../stories/future/US-916-supabase-dev-package.md)）
 
 ## 故事

@@ -8,32 +8,26 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 145  |
-| 🚧 In Progress | 8    |
-| 👀 In Review   | 3    |
-| 📝 Backlog     | 36   |
+| ✅ Done        | 179  |
+| 🚧 In Progress | 4    |
+| 👀 In Review   | 1    |
+| 📝 Backlog     | 18   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 192  |
+| **合计**       | 202  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（8 条）
+## 进行中（4 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
-- [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)：未通过 AC#6（1/7）
-- [US-403 实体组件 Headless API 与可定制展示层](stories/ui/US-403-entity-components-headless.md)：未通过 AC#14（1/21）
-- [US-537 重开恢复与备份导出](stories/domain/US-537-board-backup-restore.md)：未通过 AC#9（1/10）
-- [US-540 看板端到端 demo：一份数据集走完全域](stories/domain/US-540-board-end-to-end-demo.md)：未通过 AC#7（1/13）
 - [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#4、#7、#8（3/9）
-- [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#5、#7（2/8）
+- [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#7（1/8）
 - [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（3 条）
+## 待评审（1 条）
 
-- [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)：未通过 AC#10（1/10）
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
-- [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)：未通过 AC#5（1/6）
 
 ## 阻塞（0 条）
 
@@ -74,7 +68,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 ### [UI 组件与开发者工具](epics/epic-003-ui-developer-tools.md)
 
 - ✅ [US-402 代码编辑器组件](stories/ui/US-402-code-editor.md)
-- 🚧 [US-403 实体组件 Headless API 与可定制展示层](stories/ui/US-403-entity-components-headless.md)
+- ✅ [US-403 实体组件 Headless API 与可定制展示层](stories/ui/US-403-entity-components-headless.md)
 - ✅ [US-902 DevTools 面板](stories/future/US-902-devtools-panel.md)
 - ✅ [US-904 DevTools 原生本地存储调试](stories/future/US-904-devtools-native-storage-contract.md)
 - ✅ [US-905 Tauri DevTools 调试窗口、transport 与原生存储集成](stories/future/US-905-tauri-native-devtools.md)
@@ -117,7 +111,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-223 Supabase 直写路径的 UPDATE 落库语义](stories/adapter/US-223-supabase-mutations-update-semantics.md)
 - ✅ [US-224 Supabase 推送路径上级联删除的子行不写变更日志](stories/adapter/US-224-supabase-cascade-delete-change-log.md)
 - ✅ [US-225 Supabase 日志同步只对已登录身份开放，非 main 分支按所有者写入](stories/adapter/US-225-supabase-sync-protocol-access-baseline.md)
-- ⬜ [US-226 Supabase 待拉数按记录计：一个事务一条](stories/adapter/US-226-supabase-pull-count-records.md)
+- ✅ [US-226 Supabase 待拉数按记录计：一个事务一条](stories/adapter/US-226-supabase-pull-count-records.md)
 - ✅ [US-227 dev-rx-supabase 关系数据的推拉同步演示与端到端验收](stories/adapter/US-227-supabase-relational-sync-demo.md)
 - ✅ [US-228 多对多关联在 Supabase 上可同步：中间表按实体形状建表，关联行 id 由两端确定](stories/adapter/US-228-supabase-many-to-many-sync.md)
 - ✅ [US-504 Electron 本地文件存储](stories/plugin/US-504-electron-local-file-storage.md)
@@ -133,7 +127,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 - ✅ [US-011 定义 bigint 与 binary 类型及公共 API 契约](stories/core/US-011-property-type-bigint-binary.md)
 - ✅ [US-012 扩展字段语义与前端通信契约](stories/core/US-012-field-semantic-metadata.md)
-- 👀 [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)
+- ✅ [US-018 生成器元数据序列化管线与 default 语义](stories/core/US-018-generator-default-serialization.md)
 - ✅ [US-019 拒绝重复声明的 URL scheme](stories/core/US-019-url-scheme-duplicate-rejection.md)
 - ✅ [US-206 本地适配器持久化与查询 bigint/binary](stories/adapter/US-206-bigint-binary-adapter.md)
 - ✅ [US-303 bigint/binary change codec 与系统迁移](stories/collaboration/US-303-bigint-binary-change-codec.md)
@@ -142,10 +136,10 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 ### [本地工作树与提交历史](epics/epic-006-working-tree-commits.md)
 
-- ⬜ [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](stories/framework/US-106-tri-framework-branch-hooks.md)
+- ✅ [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](stories/framework/US-106-tri-framework-branch-hooks.md)
 - ✅ [US-222 删分支之后按活查询列分支的地方不刷新：`log: false` 的实体删行派不出本地事件](stories/adapter/US-222-unlogged-entity-delete-live-query.md)
 - ✅ [US-241 sqlite-wasm 主线程 + IndexedDB 上同一个库的多条连接争写锁时等待或串行，不以 database is locked 失败](stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md)
-- 🚧 [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)
+- ✅ [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](stories/adapter/US-249-idb-lock-late-grant.md)
 - ✅ [US-305 提交图与 HEAD 持久化](stories/collaboration/US-305-commit-graph-head.md)
 - ✅ [US-306 工作树与提交操作](stories/collaboration/US-306-working-tree-commits.md)
 - ✅ [US-307 历史恢复会话](stories/collaboration/US-307-restore-session.md)
@@ -157,19 +151,19 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-315 撤销子分支已继承的变更之后，切回父分支写错数据](stories/collaboration/US-315-undo-inherited-change-switch-corruption.md)
 - ✅ [US-323 切换分支进行中发起的写入不静默丢失、不串到别的分支](stories/collaboration/US-323-switch-branch-writes-never-lost.md)
 - ✅ [US-324 超限拆分：工作树的净变更超过单个提交的上限时，整棵工作树按序拆成几个提交](stories/collaboration/US-324-oversized-working-tree-split-commits.md)
-- ⬜ [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md)
+- ✅ [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md)
 - ⬜ [US-326 启用提交能力的库与全文搜索、派生索引插件的组合验收：切分支、导入、放弃、恢复之后搜索结果跟随当前分支](stories/collaboration/US-326-working-tree-search-index-acceptance.md)
 - ⬜ [US-327 启用提交能力的库的备份与恢复组合验收：分支、分支头、版本历史与未提交修改原样回来](stories/collaboration/US-327-working-tree-backup-restore-acceptance.md)
-- ⬜ [US-330 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)
+- ✅ [US-330 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)
 - ⬜ [US-331 检出位认领状态的公开查询：不挂上就知道某个检出位此刻是否被别的标签页占着](stories/collaboration/US-331-checkout-claim-state-query.md)
-- ⬜ [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
+- ✅ [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
 - ✅ [US-333 写入前置条件：普通写入口带预期分支与记录基线，落库的同一事务里核对](stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)
 
 ### [公开 API 门禁](epics/epic-007-public-api-gates.md)
 
 - ✅ [US-601 子路径入口纳入 API 表面基线](stories/tooling/US-601-subpath-api-surface-baseline.md)
 - ✅ [US-602 发布产物面向 AI 的可理解性](stories/tooling/US-602-ai-comprehensible-artifacts.md)
-- 👀 [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
+- ✅ [US-603 手工发布入口的提交与校验结果一致性](stories/tooling/US-603-manual-release-preflight.md)
 - ✅ [US-604 站点全文按包分片](stories/tooling/US-604-llms-api-shards.md)
 
 ### [生命周期作用域](epics/epic-008-lifecycle-scope.md)
@@ -188,7 +182,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-531 后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏](stories/domain/US-531-admin-shell-layout-tabbar.md)
 - ✅ [US-532 后台外壳快捷键、命令面板与扩展偏好项](stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md)
 - ✅ [US-533 后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚](stories/domain/US-533-admin-shell-widgets-lock-general.md)
-- ⬜ [US-542 EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记](stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md)
+- ✅ [US-542 EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记](stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md)
 - ⬜ [US-543 AdminLayout 顶栏在弹性占位之前的扩展位：位置标识与面包屑同侧常驻](stories/domain/US-543-admin-layout-header-leading-slot.md)
 - ⬜ [US-544 外壳右侧面板插槽：宽屏是一栏，窄屏是带遮罩的抽屉](stories/domain/US-544-admin-shell-right-panel-slot.md)
 - ✅ [US-545 AdminLayout 底部状态栏插槽：所有布局下常驻的位置与状态信息](stories/domain/US-545-admin-layout-status-bar-slot.md)
@@ -206,10 +200,10 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-534 看板领域模型骨架：Board / Column / Task 与按列排序域](stories/domain/US-534-board-column-task-skeleton.md)
 - ✅ [US-535 跨列移动与本列排序的领域语义](stories/domain/US-535-cross-column-move-ordering.md)
 - ✅ [US-536 任务详情与编辑：标签、截止日与撤销重做](stories/domain/US-536-task-detail-editing.md)
-- 🚧 [US-537 重开恢复与备份导出](stories/domain/US-537-board-backup-restore.md)
+- ✅ [US-537 重开恢复与备份导出](stories/domain/US-537-board-backup-restore.md)
 - ✅ [US-538 看板任务搜索：FTS 接线](stories/domain/US-538-board-task-search.md)
 - ✅ [US-539 三框架看板视图与交互](stories/domain/US-539-board-tri-framework-ui.md)
-- 🚧 [US-540 看板端到端 demo：一份数据集走完全域](stories/domain/US-540-board-end-to-end-demo.md)
+- ✅ [US-540 看板端到端 demo：一份数据集走完全域](stories/domain/US-540-board-end-to-end-demo.md)
 - ⬜ [US-541 团队版看板：Supabase 同步与身份](stories/domain/US-541-board-team-sync.md)
 
 ### [P2P 会话与局域网协作](epics/epic-012-p2p-lan-collaboration.md)
@@ -238,7 +232,7 @@ US-704～US-707 已获 owner 授权，US-708 会话层由 owner 决定在 PR #17
 - ✅ [US-319 导入远端提交：保留提交身份并快进分支头](stories/collaboration/US-319-remote-commit-import.md)
 - ✅ [US-320 放弃与恢复回写业务表](stories/collaboration/US-320-discard-restore-projection.md)
 - ⬜ [US-328 可写检出位内导入远端提交：挂在可写检出位上也能快进它持有的分支](stories/collaboration/US-328-import-commits-in-writable-checkout.md)
-- ⬜ [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](stories/collaboration/US-329-import-known-shallow-boundary.md)
+- ✅ [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](stories/collaboration/US-329-import-known-shallow-boundary.md)
 
 ### [按身份授权的同步与本机数据隔离](epics/epic-015-identity-scoped-sync.md)
 
@@ -251,8 +245,8 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-036 规则之外的公开数据：在线浏览走只读浏览实体，不进同步子集](stories/core/US-036-browse-public-data-outside-sync-rule.md)
 - ✅ [US-039 整库一个作用域：库里每一行都属于同一个团队时，实体不带作用域列也能按授权快照判定写入、三端按权限显隐](stories/core/US-039-instance-access-scope.md)
 - ✅ [US-040 恢复归档时核对身份绑定：别的身份的备份恢复不进当前身份的库，没有绑定的旧备份照常恢复](stories/core/US-040-restore-identity-binding.md)
-- ⬜ [US-041 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负](stories/core/US-041-grant-snapshot-taken-time.md)
-- ⬜ [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](stories/core/US-042-remove-account-data-from-device.md)
+- ✅ [US-041 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负](stories/core/US-041-grant-snapshot-taken-time.md)
+- ✅ [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](stories/core/US-042-remove-account-data-from-device.md)
 - ⬜ [US-043 按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区](stories/core/US-043-entity-scoped-bucket-pull.md)
 - ✅ [US-044 推送请求带回对账读取：写入与推后那次读取在同一个事务里，推后拉取不再单独请求，撤权清理照样清干净](stories/core/US-044-skip-reconcile-pull-after-push.md)
 - ✅ [US-229 Supabase 远端变更历史：每次业务写入记完整前后快照，只对能编辑的成员开放](stories/adapter/US-229-supabase-change-history.md)
@@ -260,8 +254,8 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 - ✅ [US-237 Supabase 会话层：一个客户端负责登录、会话恢复、离线身份与按身份换库，应用不再各写一套](stories/adapter/US-237-supabase-session-layer.md)
 - ✅ [US-238 Supabase 适配器只接身份与授权：不走日志同步的库不订阅变更频道、不探日志表，服务端只需授权函数](stories/adapter/US-238-supabase-adapter-identity-grants-only.md)
 - ⬜ [US-240 换号不整页刷新：三端绑定支持把注入的 AiaoRX 实例换成另一个身份的库](stories/framework/US-240-swap-rx-instance-on-identity-change.md)
-- ⬜ [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](stories/adapter/US-242-per-database-storage-usage.md)
-- ⬜ [US-243 不建库判断本机库是否存在、有无内容](stories/adapter/US-243-local-database-exists-without-creating.md)
+- ✅ [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](stories/adapter/US-242-per-database-storage-usage.md)
+- ✅ [US-243 不建库判断本机库是否存在、有无内容](stories/adapter/US-243-local-database-exists-without-creating.md)
 - ⬜ [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](stories/adapter/US-244-supabase-sync-metadata-round-trips.md)
 - ✅ [US-245 Supabase 日志同步的远端身份核对并进请求：批读与写入在请求里核对，入口与回执落库前不再单独问 rx_backend_id](stories/adapter/US-245-supabase-backend-check-in-request.md)
 - ✅ [US-246 订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计](stories/adapter/US-246-subscription-check-settled-by-exchange.md)
@@ -284,17 +278,27 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 价值待证：具名使用方只有 Admin，且它已有可用的产品实现；三条都在 [roadmap 立项池](roadmap.md#立项池待-owner-决策未进任何批次)，解锁信号见各故事的「解锁条件」。
 
-- ⬜ [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](stories/adapter/US-239-supabase-team-membership-realtime.md)
-- ⬜ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)
-- ⬜ [US-322 仅经 PR 写入：实体声明写入模式，共享数据只能经绑定候选的审核与原子合并改变](stories/collaboration/US-322-pr-only-write-mode.md)
+- ✅ [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](stories/adapter/US-239-supabase-team-membership-realtime.md)
+- ✅ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)
+- ✅ [US-322 仅经 PR 写入：实体声明写入模式，共享数据只能经绑定候选的审核与原子合并改变](stories/collaboration/US-322-pr-only-write-mode.md)
+- ✅ [US-334 团队协作服务端的事务内扩展点：应用的检查、合并阻塞与副作用在平台的同一个事务里生效](stories/collaboration/US-334-team-server-extension-seam.md)
+- ✅ [US-335 团队授权快照拆成两部分：成员表与作用域照装，默认授权函数可以不装，应用独占 rx_caller_grants()](stories/collaboration/US-335-team-grants-split-app-owned.md)
+- ✅ [US-336 团队工作台可选压缩合并：主干只写单父版本，下载按主干序号分页，客户端落地单父的合并](stories/collaboration/US-336-team-squash-merge-trunk-paging.md)
+- ✅ [US-337 合并规则的审批阶段带前置：阶段按 after 并行，所需人数上限 100，指定审核人须持有 review](stories/collaboration/US-337-team-policy-stage-prerequisites.md)
+- ✅ [US-338 数据 PR 的组合命令：一步送审、一键合并、批准并合并与自动合并都在一个事务里，全有或全无](stories/collaboration/US-338-team-composite-commands-auto-merge.md)
+- ✅ [US-339 数据 PR 的预览生命周期：审核者刷新过期预览、审核中推送当场重算、关闭后仍可撤销阻塞、描述与草稿、改指来源与记录数上限](stories/collaboration/US-339-team-pull-preview-lifecycle.md)
+- ✅ [US-340 团队 schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、导出的预演与可扩展的记录检查](stories/collaboration/US-340-team-schema-deploy-registration-checks.md)
+- ✅ [US-341 团队成员规则可配：最后一名管理员须保留的权限、邀请可授予的权限组合，以及给 manage 成员的邀请列表](stories/collaboration/US-341-team-member-rules-invitation-list.md)
+- ✅ [US-342 团队协作的只读查询：按操作 ID 查回执、分页筛选的 PR 列表与审核收件箱、候选的结果与旧候选、给 manage 成员的审计](stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)
+- ✅ [US-343 团队实时补齐：上传之后广播、在线信息可由应用扩展、扩展角色可发事件、撤权事件写明是否失去 read](stories/collaboration/US-343-team-realtime-upload-broadcast-presence.md)
 
 ### [服务端公共包（open-core 上游）](epics/epic-018-server-public-packages.md)
 
 - ⬜ [US-912 信令服务抽包：@aiao/rx-signaling](stories/future/US-912-rx-signaling-package.md)
-- ⬜ [US-913 Supabase JWT 本地验签包：@aiao/supabase-jwt](stories/future/US-913-supabase-jwt-package.md)
-- ⬜ [US-914 脱敏错误上报包：@aiao/error-reporting](stories/future/US-914-error-reporting-package.md)
-- ⬜ [US-915 Supabase SQL 模板包：@aiao/supabase-sql](stories/future/US-915-supabase-sql-templates-package.md)
-- ⬜ [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)
+- ✅ [US-913 Supabase JWT 本地验签包：@aiao/supabase-jwt](stories/future/US-913-supabase-jwt-package.md)
+- ✅ [US-914 脱敏错误上报包：@aiao/error-reporting](stories/future/US-914-error-reporting-package.md)
+- ✅ [US-915 Supabase SQL 模板包：@aiao/supabase-sql](stories/future/US-915-supabase-sql-templates-package.md)
+- ✅ [US-916 Supabase 开发配套包：@aiao/supabase-dev](stories/future/US-916-supabase-dev-package.md)
 
 ## 前置阻塞（不体现在 Blocked 计数里）
 

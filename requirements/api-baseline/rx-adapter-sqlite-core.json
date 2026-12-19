@@ -346,6 +346,10 @@
         "kind": "type"
       },
       {
+        "name": "indexedDatabaseExists",
+        "kind": "value"
+      },
+      {
         "name": "indexTextForFts",
         "kind": "value"
       },
@@ -448,6 +452,10 @@
       {
         "name": "OpfsFallback",
         "kind": "type"
+      },
+      {
+        "name": "opfsFileExists",
+        "kind": "value"
       },
       {
         "name": "OpfsOpenRetryOptions",
@@ -1330,6 +1338,10 @@
         "kind": "value"
       },
       {
+        "name": "DeviceStorageHarness",
+        "kind": "type"
+      },
+      {
         "name": "entityAccessRulesSuite",
         "kind": "value"
       },
@@ -1338,7 +1350,15 @@
         "kind": "type"
       },
       {
+        "name": "grantTakenTimeSuite",
+        "kind": "value"
+      },
+      {
         "name": "hostKillingRestoreWorker",
+        "kind": "value"
+      },
+      {
+        "name": "identityDataRemovalSuite",
         "kind": "value"
       },
       {
@@ -1423,6 +1443,14 @@
       },
       {
         "name": "sqliteRepositorySuite",
+        "kind": "value"
+      },
+      {
+        "name": "storageInspectionSuite",
+        "kind": "value"
+      },
+      {
+        "name": "storageUsageSuite",
         "kind": "value"
       },
       {

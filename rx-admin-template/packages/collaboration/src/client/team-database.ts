@@ -1,5 +1,4 @@
 import {
-  AiaoRxBranch,
   cloneEntityClasses,
   ENTITY_LOCAL_CREATE_EVENT,
   ENTITY_LOCAL_REMOVE_EVENT,
@@ -8,6 +7,7 @@ import {
   getEntityAccessScope,
   getEntityMetadata,
   getEntityPermissionRule,
+  getSystemEntityIdentities,
   isNetworkError,
   PropertyType,
   SyncType,
@@ -22,6 +22,7 @@ import { AiaoRxAdapterSupabase, SupabaseDataError } from '@aiao/rx-adapter-supab
 import type { VersionManager } from '@aiao/rx-plugin-history';
 import {
   aiaoRxPluginWorkingTree,
+  type CommitBranchImportOptions,
   type CommitExchangeRecord,
   type CommitExportOptions,
   type CommitExportPage,
@@ -31,7 +32,9 @@ import {
   type CommitLogOptions,
   type CommitOptions,
   type CommitResult,
+  type WorkingTreeBranchFromCommitOptions,
   type WorkingTreeBranchFromCommitRejection,
+  type WorkingTreeBranchSummaryEntry,
   type WorkingTreeDiffEntry,
   type WorkingTreeDiffOptions,
   type WorkingTreeDiscardOptions,
@@ -313,13 +316,33 @@ export interface TeamWorkingTree {
   restore(target: WorkingTreeRestoreTarget, options: WorkingTreeRestoreOptions): Promise<WorkingTreeRestoreResult>;
   /** 把服务端下发的一段提交原样导入当前分支并快进（US-319）。 */
   importCommits(commits: readonly CommitExchangeRecord[], options: CommitImportOptions): Promise<CommitImportResult>;
+  /**
+   * 把服务端下发的一段提交导入一条非激活分支并快进，激活分支与业务表都不动（US-332）：拉取落地往主干镜像导入时不切过去。
+   * 目标分支被检出时拒绝（`branch_checked_out`），它的工作树不干净时拒绝（`dirty_working_tree`）。
+   */
+  importCommitsToBranch(
+    branchId: string,
+    commits: readonly CommitExchangeRecord[],
+    options: CommitBranchImportOptions
+  ): Promise<CommitImportResult>;
   /** 当前分支某个提交之后的提交（父先于子），交换记录形态。 */
   exportCommits(options: CommitExportOptions): Promise<Pick<CommitExportPage, 'headCommitId' | 'commits'>>;
-  /** 从当前分支历史里的一个提交建分支（不切换）。 */
+  /** 从当前分支（给了 `sourceBranchId` 时是那条分支，US-332）历史里的一个提交建分支（不切换）。 */
   createBranchFromCommit(
     branchId: string,
-    commitId: string
+    commitId: string,
+    options?: WorkingTreeBranchFromCommitOptions
   ): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: WorkingTreeBranchFromCommitRejection }>;
+  /**
+   * 全部本地分支各自的头、头的修订号与未提交条目数，一次读出、不切换（US-330）：读非激活的主干镜像与别的分支时用它，不切过去读
+   * `status()`。领先落后不读（协作的落后数按云端与本机落地的主干版本算，见 `TaskEntry.behind`）。
+   */
+  branchSummary(baseBranchId: string): Promise<{
+    readonly branches: readonly Pick<
+      WorkingTreeBranchSummaryEntry,
+      'branchId' | 'headCommitId' | 'headRevision' | 'entryCount'
+    >[];
+  }>;
   /** 当前分支的头与从头沿父链可达的提交历史（子先于父）。 */
   listCommits(
     options?: CommitLogOptions
@@ -397,8 +420,9 @@ export interface TeamDatabase {
    */
   writeChanges(changes: readonly RecordChange[], order: readonly string[], expected?: WriteExpectation): Promise<void>;
   /**
-   * 订阅本地写入（新建、修改、删除记录）；返回取消订阅函数。工作树没有变更流，界面靠它重读状态。监听函数收到这次写入的第一条记录与
-   * 它是不是本页写的（另一个标签页的写入经跨标签页网关转发过来时 `own` 为 false），供事后核对（ADMIN-US-250 AC#9）。
+   * 订阅本地写入（新建、修改、删除记录）；返回取消订阅函数。监听函数收到这次写入的第一条记录与它是不是本页写的（另一个标签页的写入经
+   * 跨标签页网关转发过来时 `own` 为 false），供保存即得名、首次保存的说明与事后核对（ADMIN-US-249、ADMIN-US-240、ADMIN-US-250 AC#9）。
+   * 平台的工作树状态流（US-330 `status$`）只推未提交条数与按实体的分布，不带这次写的是哪条记录、是不是本页写的，所以协作订阅写入本身。
    */
   onWrite(listener: (write?: LocalWrite) => void): () => void;
   /**
@@ -616,12 +640,14 @@ function guardedTree(rx: AiaoRx): TeamWorkingTree {
     },
     restore: (target, options) => tree.restore(target, options),
     importCommits: (commits, options) => tree.importCommits(commits, options),
+    importCommitsToBranch: (branchId, commits, options) => tree.importCommitsToBranch(branchId, commits, options),
     exportCommits: async options => {
       await commitGraphPoint('export', current);
       return tree.exportCommits(options);
     },
-    createBranchFromCommit: (branchId, commitId) => tree.createBranchFromCommit(branchId, commitId),
-    listCommits: options => tree.listCommits(options)
+    createBranchFromCommit: (branchId, commitId, options) => tree.createBranchFromCommit(branchId, commitId, options),
+    listCommits: options => tree.listCommits(options),
+    branchSummary: baseBranchId => tree.branchSummary(baseBranchId)
   };
 }
 
@@ -670,11 +696,8 @@ function rxTeamDatabase(
         await rx.versionManager.switchBranch(branchId);
       }),
     removeBranch: branchId => retryBusy(() => rx.versionManager.removeBranch(branchId)),
-    async branchIds() {
-      const all = { where: { combinator: 'and' as const, rules: [] } };
-      const branches = await firstValueFrom(rx.entityManager.getRepository(AiaoRxBranch).findAll(all));
-      return branches.map(branch => String(branch.id));
-    },
+    // 平台的分支列表（US-106 的 `VersionManager.listBranches()`），不自己查分支表
+    branchIds: async () => (await rx.versionManager.listBranches()).map(branch => branch.id),
     resetSessionState: () => rx.versionManager.resetSessionState(),
     async readRecords(entity, ids, fields) {
       return asRecords(entity, await findByIds(rx, entityType(rx, entity), ids), fields);
@@ -695,11 +718,17 @@ function rxTeamDatabase(
       if (changes.length) await rx.entityManager.mutations(batch, expected ? { expectedBranch: expected } : undefined);
     },
     onWrite(listener) {
-      const relay = (event: { readonly entities: readonly { entity: string; id: unknown; origin?: string }[] }) => {
-        const [first] = event.entities;
+      // 平台自己的簿记行（授权快照、迁移记录等系统表）不是本页保存的记录：照样通知订阅者重读，但不交出记录，
+      // 免得落点核对把一次授权刷新当成「刚保存的那条」（ADMIN-US-250 AC#9）
+      const relay = (event: {
+        readonly entities: readonly { namespace: string; entity: string; id: unknown; origin?: string }[];
+      }) => {
+        const system = getSystemEntityIdentities();
+        const records = event.entities.filter(item => !system.has(`${item.namespace}:${item.entity}`));
+        const [first] = records;
         listener(
           first && {
-            own: event.entities.some(item => item.origin !== 'cross-tab'),
+            own: records.some(item => item.origin !== 'cross-tab'),
             entity: first.entity,
             id: String(first.id)
           }

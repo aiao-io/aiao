@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assetSchema } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
-import { startTestDatabase, type TestConnection, type TestDatabase } from './test-database.testing.js';
+import {
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestConnection,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * 协作专用数据库角色的权限边界（ADMIN-US-220 AC#4）：它能执行全部命令（见 `contract.integration.spec.ts` 的「全部 28 种命令」，
@@ -192,7 +196,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       'SELECT succeeded_by FROM public.admin_tasks'
     ])
       expect(await asService(sql), sql).toMatch(/permission denied/);
-    await rerunProductMigrations(owner);
+    await rerunProductMigrationsOn(owner);
     expect(await grants()).toEqual(['INSERT', 'SELECT']);
   });
   it('分支的可变状态（ADMIN-US-253）：专用角色对 task_states 只有 SELECT、INSERT 与七列的 UPDATE，改不了标识三列、不能删除；anon 与 authenticated 没有任何权限；登记分支时插入后触发器以专用角色的权限写下初始状态行；重跑迁移后授权不变', async () => {
@@ -275,7 +279,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       await client.query('ROLLBACK');
       await client.end();
     }
-    await rerunProductMigrations(owner);
+    await rerunProductMigrationsOn(owner);
     expect(await grants()).toEqual(expected);
   });
   it('单独重跑 202611180001 后专用角色的表与列权限逐项不变：之后的迁移在 admin_private 里建的表（分支的可变状态，ADMIN-US-253）在同一个事务里授回，按名称重跑全部迁移期间命令入口不失去权限', async () => {
@@ -387,7 +391,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
        WHERE grantee = $1 ORDER BY 1, 2, 3`,
       [serviceRole]
     );
-    await rerunProductMigrations(owner);
+    await rerunProductMigrationsOn(owner);
     const after = await owner.query(
       `SELECT table_schema, table_name, privilege_type FROM information_schema.role_table_grants
        WHERE grantee = $1 ORDER BY 1, 2, 3`,
@@ -406,7 +410,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
   it('第一次迁移之后再重复执行，schema、表与函数的 ACL 逐项相同（含顺序），结构导出因此逐字节一致（ADMIN-US-217 AC#1）', async () => {
     // pg_dump 按 ACL 数组的顺序逐条写 GRANT：语义相同但顺序变了，两次导出就不一样。上一个用例已经重跑过一次，这里再跑一次，
     // 两次重跑之后都与第一次执行之后（beforeAll 里记下）逐项相同
-    await rerunProductMigrations(owner);
+    await rerunProductMigrationsOn(owner);
     expect(await acls()).toEqual(firstAcls);
     expect(firstAcls.find(row => row.name === 'schema admin_private')?.acl).toContain('admin_collaboration=U/');
   });

@@ -102,7 +102,7 @@ capabilities: [rx:US-306, rx:US-320, rx:US-319]
 - 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/my-changes.spec.ts"`（本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react`）；单测 `pnpm nx test admin-collaboration`（`src/client/my-changes.spec.ts`、`src/client/my-changes-data.spec.ts`、`src/client/my-changes-history.spec.ts`、`src/client/my-changes-tree.spec.ts`、`src/client/my-changes-list.spec.ts`、`src/client/virtual-list.spec.ts`、`src/client/pending-rows.spec.ts`）。
 - 清单改版（AC#18～AC#20，AC#7 与 AC#16 的改动）的浏览器验证：本机对着 nx dev 的 Angular 开发服务器与真实平台数据逐条跑通了新增与改动的用例（树形与列表、隐藏相同项含改了又改回的真实修改单元、虚拟滚动、窄屏的 Tab 顺序、分批载入里修改清单的一半；Vue 开发服务器同样验证过虚拟滚动、树形与列表、键盘 Home / End）；React 的用例构建依赖共用工作区里未安装的 `@ui-sdk/web`，没有在本机打出，「Admin React e2e」的运行待下一次 CI 补记。
 - AC#1 ✅：`e2e/shell/my-changes.spec.ts` 的「侧栏点「我的修改」进入 /my-changes：入口上的未推送条数为 2……（AC#1）」与「需要处理：本机有修改时云端这条分支在另一台设备上多了版本，拉取后登记一条分叉条目……（AC#1）」（1 条需要处理排在页签之上、数量等于条目数）；单测 `src/client/my-changes.spec.ts` 的「页头写明分支名与状态……」。
-- AC#2 ✅：「只用键盘：从侧栏进入、在两个页签间方向键切换……（AC#2）」：页签 `role="tab"`、方向键切换并记进地址 `tab`；页底与顶栏同为拉取 ↓1、↑2，回车后 `data-sync-round` 加一、两处都变为推送；没有修改时页底的推送 `aria-disabled`、可聚焦，读出与原因表同一条「没有可推送的修改」。
+- AC#2 ✅：「只用键盘：从侧栏进入、在两个页签间方向键切换……（AC#2）」：页签 `role="tab"`、方向键切换并记进地址 `tab`；页底与顶栏同为拉取 ↓1、↑2，回车后 `data-sync-round` 加一、两处都变为推送；没有修改时页底的推送 `aria-disabled`、可聚焦，读出与原因表同一条「没有可推送的修改」。推送刚结束时本页按「推送时界面不闪烁」先停在推送时的样子，页底按钮这期间同样停用、读出「正在推送」，所以用例先等 `data-disabled-reason` 换成 `nothing-to-push` 再聚焦、读原因。
 - AC#3 ✅：「修改页签按实体分组、一条记录一行，标新增、修改、删除；行数等于顶栏 ↑3、侧栏入口上的条数与各实体徽标之和（AC#3）」。
 - AC#4 ✅：「上次未完成上传的版本：存成版本之后、发出上传之前断网……（AC#4）」与「没有上次未完成上传的版本时该区不出现（AC#4）」。
 - AC#5 ✅：「历史页签：待拉取分「主干」「当前分支」两组……（AC#5）」（主干写「合并：〈标题〉」并标合并人、没有英文前缀，分支版本标作者，详情有说明、人物、时间与版本标识；拉取之前实体页不变，拉取后「已是最新」与新的检查时间，最近活动最上面是这一轮）。

@@ -1,10 +1,11 @@
 import { Entity, EntityBase } from '@aiao/rx';
 import { Todo } from '@aiao/rx-test/entities';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import EntityDetailPage from './entity-detail-page';
+import { parseEntityListMode } from './entity-list-mode';
 import EntityListPage from './entity-list-page';
 import EntityShell from './entity-shell';
 
@@ -127,6 +128,45 @@ describe('entity demo page construction contracts', () => {
     await waitFor(() => {
       expect(stubs.listProps.props).toMatchObject({ namespace: 'public', name: 'Task', fixedQuery: pinned });
     });
+  });
+
+  it('entity-list 页 mode=select 查询参数把列表切到选择模式，确认后列出所选实体的 id；缺省为 default', async () => {
+    rxHolder.current = makeAiaoRx();
+
+    const view = render(
+      <MemoryRouter initialEntries={['/entities/public/Todo?mode=select']}>
+        <Routes>
+          <Route element={<EntityListPage />} path='entities/:namespace/:name' />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(stubs.listProps.props).toMatchObject({ namespace: 'public', name: 'Todo', mode: 'select' });
+    });
+    expect(screen.queryByTestId('entity-selection-result')).toBeNull();
+    const confirm = stubs.listProps.props?.['onSelectionConfirmed'] as (entities: { id: string }[]) => void;
+    act(() => confirm([{ id: 'todo-a' }, { id: 'todo-b' }]));
+    expect(screen.getByTestId('entity-selection-result').textContent).toBe('todo-a, todo-b');
+    view.unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/entities/public/Todo']}>
+        <Routes>
+          <Route element={<EntityListPage />} path='entities/:namespace/:name' />
+        </Routes>
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(stubs.listProps.props).toMatchObject({ mode: 'default' });
+    });
+  });
+
+  it('entity-list 页的 mode 查询参数只认 default / select，缺省为 default，其它值直接抛错', () => {
+    expect(parseEntityListMode(null)).toBe('default');
+    expect(parseEntityListMode('default')).toBe('default');
+    expect(parseEntityListMode('select')).toBe('select');
+    expect(() => parseEntityListMode('pick')).toThrow('pick');
   });
 
   it('entity-detail 页按 namespace/name/entityId 路由参数定位实体，保存/取消后相对导航回实体列表', async () => {

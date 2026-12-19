@@ -209,7 +209,7 @@ test('编辑者被改为只读成员：不刷新仍在同一条分支、3 项修
   await entityTab(page, '资产分类');
   await expect(addButton(page)).toBeVisible();
   await expect(rowAction(page, 'delete')).toHaveCount(1);
-  await expect(page.getByTestId('space-entity-readonly')).toHaveCount(0);
+  await expect(page.getByTestId('entity-write-blocked')).toHaveCount(0);
   await setEditorPermissions(browser, baseURL, fixture, ['read']);
   await expect(async () => {
     expect(await describedReason(page, syncAction(page))).toContain(t('你在工作台是只读成员，没有编辑权'));
@@ -230,7 +230,7 @@ test('编辑者被改为只读成员：不刷新仍在同一条分支、3 项修
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tab', { name: t('基本信息'), exact: true })).toHaveCount(0);
   // 实体页的只读说明（读屏可读）写明我现在是只读成员
-  const readonlyNote = page.getByTestId('space-entity-readonly');
+  const readonlyNote = page.getByTestId('entity-write-blocked');
   await expect(readonlyNote).toHaveAttribute('role', 'status');
   await expect(readonlyNote).toContainText(t('只读成员'));
   await openMyChanges(page);
@@ -463,7 +463,7 @@ test('离线期间被改为只读成员、又离线保存了 2 项（共 5 项�
   await expect(syncAction(page)).toHaveAttribute('aria-disabled', 'true');
   await entityTab(page, '资产分类');
   await expect(addButton(page)).toHaveCount(0);
-  await expect(page.getByTestId('space-entity-readonly')).toContainText(t('只读成员'));
+  await expect(page.getByTestId('entity-write-blocked')).toContainText(t('只读成员'));
   await openMyChanges(page);
   await expect(myChanges(page).getByTestId('my-changes-row')).toHaveCount(5);
   const item = permissionItem(page);

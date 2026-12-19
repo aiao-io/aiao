@@ -15,9 +15,29 @@
  */
 
 import type { AiaoRx, LocalAiaoRxAdapter, TransactionExecutor } from '@aiao/rx';
-import { AiaoRxChange, AiaoRxError, assertUsableBranchId } from '@aiao/rx';
+import {
+  AiaoRxChange,
+  AiaoRxError,
+  assertUsableBranchId,
+  ENTITY_LOCAL_CREATE_EVENT,
+  ENTITY_LOCAL_REMOVE_EVENT,
+  ENTITY_LOCAL_UPDATE_EVENT
+} from '@aiao/rx';
 import { assert_branch_id_free_on_remote, write_new_branch } from '@aiao/rx-plugin-history';
-import { firstValueFrom, fromEvent, Subject, takeUntil, type Observable } from 'rxjs';
+import {
+  auditTime,
+  defer,
+  distinctUntilChanged,
+  firstValueFrom,
+  fromEvent,
+  merge,
+  Observable,
+  of,
+  shareReplay,
+  Subject,
+  switchMap,
+  takeUntil
+} from 'rxjs';
 import { WORKING_TREE_CAPABILITY } from '../capability-identity.js';
 import { WorktreeManager } from '../checkout/worktree-manager.js';
 import type { WorktreeOptions } from '../checkout/worktree-options.js';
@@ -44,8 +64,10 @@ import {
   assertBranchIdFreeLocally,
   planBranchFromCommit,
   type WorkingTreeBranchFromCommitCheck,
+  type WorkingTreeBranchFromCommitOptions,
   type WorkingTreeCreateBranchFromCommitResult
 } from './branch-from-commit.js';
+import { readWorkingTreeBranchSummary, type WorkingTreeBranchSummary } from './branch-summary.js';
 import { installWorkingTreeCapture } from './capture-install.js';
 import { readActiveBranchToken } from './capture-runtime.js';
 import { type CommitBatchPlan, type WorkingTreeCommitBatch, type WorkingTreeCommitLimit } from './commit-batches.js';
@@ -69,6 +91,8 @@ import {
   type CommitImportOptions,
   type CommitImportResult
 } from './import-command.js';
+import { importWorkingTreeCommitsToBranch, type CommitBranchImportOptions } from './import-to-branch-command.js';
+import { isSameWorkingTreeLiveStatus, readWorkingTreeLiveStatus, type WorkingTreeLiveStatus } from './live-status.js';
 import {
   readActiveRestoreSession,
   restoreWorkingTree,
@@ -175,6 +199,8 @@ export type WorkingTreeEnableIfEmptyResult =
 export class WorkingTreeManager {
   readonly #rx: AiaoRx;
   readonly #commits = new Subject<WorkingTreeCommitEvent>();
+  /** 经本入口改过工作树：提交、放弃、恢复与导入不一定写变更日志，状态流靠它重读 */
+  readonly #touched = new Subject<void>();
 
   /**
    * 每次 {@link WorkingTreeManager.commit | commit()} **确实写入了新 commit** 时发出一次。
@@ -202,6 +228,29 @@ export class WorkingTreeManager {
    * 而且原型方法名不许匹配 `/checkout|detach/i`（commit 套件的守卫）。
    */
   readonly checkouts: WorktreeManager;
+
+  /**
+   * 当前分支的工作树状态流（US-330）：订阅时推一次，之后每次本地写入与经本入口的命令之后重读，内容变了才推。
+   *
+   * @remarks
+   * - **触发**：本库的实体事件（业务表写入、撤销、切分支、导入，以及网关从同一个库的其他标签页转发来的写入），
+   *   与本入口的 `commit()` / `discard()` / `restore()` / `importCommits()` / `enable()`——这几样不一定写变更日志，
+   *   没有实体事件可等。同一轮里的多次触发合成一次读。
+   * - **另一个标签页里的 `commit()`** 不写变更日志、网关也不转发，本标签页要等下一次写入或命令才跟上。
+   * - **与 `status()` 同一个读**：未提交条数等于同一时刻 `status().entryCount`；加上按实体的分布 `byEntity`。
+   * - **未启用的库上**以 {@link WorkingTreeCapabilityDisabledError} 结束；读失败同样结束这条流，重新订阅即重试。
+   * - 多个订阅者共用一次读；最后一个退订时摘掉事件监听。
+   *
+   * 是实例字段而不是 getter：门禁测试枚举原型成员，原型上的每一个都必须是受管命令。
+   */
+  readonly status$: Observable<WorkingTreeLiveStatus> = defer(() =>
+    merge(of(undefined), this.#localWrites(), this.#touched)
+  ).pipe(
+    auditTime(0),
+    switchMap(() => this.runEnabled(executor => readWorkingTreeLiveStatus(executor))),
+    distinctUntilChanged(isSameWorkingTreeLiveStatus),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
 
   /**
    * 由插件构造器调用，一个 AiaoRx 实例一个。
@@ -273,6 +322,7 @@ export class WorkingTreeManager {
     // （FR-037）。这一句是它们唯一的通知来源。**无条件发**，包括幂等重调的那一次：
     // `enable()` 是用户显式发起的、稀少的动作，而重发一次正好是「让所有连接重新对齐」的手动杠杆。
     this.#rx.broadcastCapabilityEnabled(WORKING_TREE_CAPABILITY);
+    this.#touched.next();
     return info;
   }
 
@@ -320,6 +370,7 @@ export class WorkingTreeManager {
     // 启动都会走的入口，在那一支上广播等于每开一次应用就往频道里丢一条谁都不需要的通知
     // ——那时能力早已是开的，后连上的实例在 `bootstrapExisting()` 里自己就读到了。
     if (result.kind === 'enabled') this.#rx.broadcastCapabilityEnabled(WORKING_TREE_CAPABILITY);
+    this.#touched.next();
     return result;
   }
 
@@ -336,6 +387,57 @@ export class WorkingTreeManager {
    */
   async status(): Promise<WorkingTreeStatus> {
     return this.runEnabled(executor => readWorkingTreeStatus(executor));
+  }
+
+  /**
+   * 把一段远端提交导入一条**非激活**分支，分支头快进到最后一个；激活分支与业务表都不动（US-332）。
+   *
+   * @param branchId - 目标分支；不能是此刻被检出的分支
+   * @param commits - 批次：父先于子，最后一个是新头（形状同 {@link importCommits}）
+   * @param options - 见 {@link CommitBranchImportOptions}
+   * @returns 见 {@link CommitImportResult}；被拒走返回值。目标分支是激活分支或被可写检出位持有时 `branch_checked_out`
+   * @throws {@link WorkingTreeCapabilityDisabledError} 未启用时
+   * @throws {@link AiaoRxError} 目标分支不存在时
+   * @throws {@link CommitGraphCorruptedError} 目标分支的提交图已损坏时
+   *
+   * @remarks
+   * 拉取不必「切到目标分支 → 导入 → 切回」：拉取窗口里激活分支一直不变，经普通写入口的保存落在激活分支上。
+   * 导入的内容随之后切到目标分支时的重放落到业务表上；整次导入在目标分支的撤销栈上是一步。
+   * 与 `importCommits()` 一样不经 `commits$` 发事件。
+   */
+  async importCommitsToBranch(
+    branchId: string,
+    commits: readonly CommitExchangeRecord[],
+    options: CommitBranchImportOptions
+  ): Promise<CommitImportResult> {
+    return this.#touching(
+      this.runEnabled((executor, adapter) =>
+        importWorkingTreeCommitsToBranch(
+          executor,
+          createCommitWriteContext(adapter),
+          importEnvironmentOf(this.#rx, adapter),
+          branchId,
+          commits,
+          options
+        )
+      )
+    );
+  }
+
+  /**
+   * 一次读出全部本地分支的头、未提交条数与相对 `baseBranchId` 的领先落后（US-330）。
+   *
+   * @param baseBranchId - 领先落后的基准分支
+   * @returns 见 {@link WorkingTreeBranchSummary}
+   * @throws {@link WorkingTreeCapabilityDisabledError} 未启用时
+   * @throws {@link AiaoRxError} 基准分支不存在时
+   *
+   * @remarks
+   * 只比本地分支；与远端比的领先落后由使用方的协议提供。读到的提交数约等于各分支与基准分叉之后的提交数，
+   * 不随公共历史长度增长（见 `commit-ahead-behind.ts` 的前提与局限）。
+   */
+  async branchSummary(baseBranchId: string): Promise<WorkingTreeBranchSummary> {
+    return this.runEnabled(executor => readWorkingTreeBranchSummary(executor, baseBranchId));
   }
 
   /**
@@ -385,9 +487,11 @@ export class WorkingTreeManager {
   async commit(message: string, options: CommitOptions): Promise<CommitResult> {
     // 可选链不是多余：零参调用要先撞上 runEnabled 的启用门禁，而不是在这里读 undefined 的属性
     const limit = (options as CommitOptions | undefined)?.limit;
-    if (limit) return this.#commitInBatches(message, { ...options, limit });
-    const run = await this.runEnabled((executor, adapter) =>
-      runCommitWorkingTree(executor, createCommitWriteContext(adapter), message, options)
+    if (limit) return this.#touching(this.#commitInBatches(message, { ...options, limit }));
+    const run = await this.#touching(
+      this.runEnabled((executor, adapter) =>
+        runCommitWorkingTree(executor, createCommitWriteContext(adapter), message, options)
+      )
     );
     if (run.written) this.#commits.next(run.written);
     return run.result;
@@ -413,8 +517,8 @@ export class WorkingTreeManager {
    * `discard-command.ts`）。只想清掉「未提交」标记、留下业务表现值的调用方要改用 {@link commit}。
    */
   async discard(options: WorkingTreeDiscardOptions): Promise<WorkingTreeDiscardResult> {
-    return this.runEnabled((executor, adapter) =>
-      discardWorkingTree(executor, createCommitWriteContext(adapter), options)
+    return this.#touching(
+      this.runEnabled((executor, adapter) => discardWorkingTree(executor, createCommitWriteContext(adapter), options))
     );
   }
 
@@ -510,13 +614,15 @@ export class WorkingTreeManager {
     commits: readonly CommitExchangeRecord[],
     options: CommitImportOptions
   ): Promise<CommitImportResult> {
-    return this.runEnabled((executor, adapter) =>
-      importWorkingTreeCommits(
-        executor,
-        createCommitWriteContext(adapter),
-        importEnvironmentOf(this.#rx, adapter),
-        commits,
-        options
+    return this.#touching(
+      this.runEnabled((executor, adapter) =>
+        importWorkingTreeCommits(
+          executor,
+          createCommitWriteContext(adapter),
+          importEnvironmentOf(this.#rx, adapter),
+          commits,
+          options
+        )
       )
     );
   }
@@ -543,8 +649,10 @@ export class WorkingTreeManager {
     target: WorkingTreeRestoreTarget,
     options: WorkingTreeRestoreOptions
   ): Promise<WorkingTreeRestoreResult> {
-    return this.runEnabled((executor, adapter) =>
-      restoreWorkingTree(executor, createCommitWriteContext(adapter), target, options)
+    return this.#touching(
+      this.runEnabled((executor, adapter) =>
+        restoreWorkingTree(executor, createCommitWriteContext(adapter), target, options)
+      )
     );
   }
 
@@ -571,18 +679,23 @@ export class WorkingTreeManager {
   /**
    * 判一个提交能不能拿来建分支（US-314 阶段 A），不写任何东西。
    *
-   * @param commitId - 当前分支历史里的一个提交
+   * @param commitId - 当前分支（给了 `sourceBranchId` 时是那条分支）历史里的一个提交
+   * @param options - 见 {@link WorkingTreeBranchFromCommitOptions}
    * @returns 见 {@link WorkingTreeBranchFromCommitCheck}；三种被拒成因都是 `ok: false` 的**返回值**
    * @throws {@link WorkingTreeCapabilityDisabledError} 这个库还没启用提交能力
-   * @throws {@link CommitGraphCorruptedError} 当前分支的提交图已损坏（FR-051）
+   * @throws {@link CommitGraphCorruptedError} 当前分支（或源分支）的提交图已损坏（FR-051）
+   * @throws {@link AiaoRxError} 源分支不存在时
    *
    * @remarks
    * 给界面在要名字之前先问一句：建不了的提交，对话框直接写明原因。判定与 {@link createBranchFromCommit} 是同一份，
    * 但两次调用之间库可能变了，建的那一次会重判。
    */
-  async checkBranchFromCommit(commitId: string): Promise<WorkingTreeBranchFromCommitCheck> {
+  async checkBranchFromCommit(
+    commitId: string,
+    options?: WorkingTreeBranchFromCommitOptions
+  ): Promise<WorkingTreeBranchFromCommitCheck> {
     return this.runEnabled(async executor => {
-      const plan = await planBranchFromCommit(executor, commitId);
+      const plan = await planBranchFromCommit(executor, commitId, options);
       return plan.ok ? { ok: true } : plan;
     });
   }
@@ -591,33 +704,41 @@ export class WorkingTreeManager {
    * 从当前分支历史里的一个提交建分支（US-314 阶段 A），不切换。
    *
    * @param branchId - 新分支的 id
-   * @param commitId - 当前分支历史里的一个提交
+   * @param commitId - 当前分支（给了 `sourceBranchId` 时是那条分支）历史里的一个提交
+   * @param options - 见 {@link WorkingTreeBranchFromCommitOptions}
    * @returns 见 {@link WorkingTreeCreateBranchFromCommitResult}；三种被拒成因都是 `ok: false` 的**返回值**
    * @throws {@link WorkingTreeCapabilityDisabledError} 这个库还没启用提交能力
-   * @throws {@link CommitGraphCorruptedError} 当前分支的提交图已损坏（FR-051）
-   * @throws {@link AiaoRxError} 分支 id 不可用、本地或远端已有同名分支时，与 `createBranch()` 同文案
+   * @throws {@link CommitGraphCorruptedError} 当前分支（或源分支）的提交图已损坏（FR-051）
+   * @throws {@link AiaoRxError} 分支 id 不可用、本地或远端已有同名分支、源分支不存在时，前两种与 `createBranch()` 同文案
    *
    * @remarks
    * 新分支的 HEAD 就是这个提交、工作树为空，切过去读到的是那次 `commit()` 刚完成时的业务表；当前分支一格都不动，
    * 它的未提交改动也留在原地。与 git 的 `git branch <name> <commit>` 同义，GitHub Desktop 的「Create branch from commit」
    * 建完会切过去——那一步由调用方接着调 `switchBranch()`。
    *
+   * `sourceBranchId` 指定判可达性的分支：拉取把远端提交导入非激活的主干镜像（{@link importCommitsToBranch}）之后，
+   * 从它的新头建工作分支不必先切过去（US-332）。导入时每个提交都记下了分叉点，切到新分支读到的是导入之后那一刻的数据。
+   *
    * 两笔受管事务夹着远端查重：远端查重是网络往返，放进事务会让并发度 1 的写队列被一次 RTT 堵住（同 `createBranch()`）；
    * 第一笔把能力门禁、参数校验与判定放在远端往返之前，第二笔重判之后在同一笔事务里写分支行与 ref、工作树状态两行。
    *
    * 不进日志的写（拉取、过期清理）切换时不会撤掉：提交之后发生过这类写，新分支会带着它们，与切分支今天的行为一致。
    */
-  async createBranchFromCommit(branchId: string, commitId: string): Promise<WorkingTreeCreateBranchFromCommitResult> {
+  async createBranchFromCommit(
+    branchId: string,
+    commitId: string,
+    options?: WorkingTreeBranchFromCommitOptions
+  ): Promise<WorkingTreeCreateBranchFromCommitResult> {
     const precheck = await this.runEnabled(async executor => {
       assertUsableBranchId(branchId);
       await assertBranchIdFreeLocally(executor, branchId);
-      return planBranchFromCommit(executor, commitId);
+      return planBranchFromCommit(executor, commitId, options);
     });
     if (!precheck.ok) return precheck;
     await assert_branch_id_free_on_remote(this.#rx.versionManager, branchId);
     const result = await this.runEnabled(async executor => {
       await assertBranchIdFreeLocally(executor, branchId);
-      const plan = await planBranchFromCommit(executor, commitId);
+      const plan = await planBranchFromCommit(executor, commitId, options);
       if (!plan.ok) return plan;
       const branch = await write_new_branch(this.#rx, executor, {
         branchId,
@@ -801,6 +922,36 @@ export class WorkingTreeManager {
       await latchBranchCorruption(adapter, error);
       throw error;
     }
+  }
+
+  /**
+   * 一次可能改了工作树的命令结束之后（成败都算）让状态流重读。
+   *
+   * @param run - 命令
+   * @returns 命令的结果，原样
+   */
+  async #touching<T>(run: Promise<T>): Promise<T> {
+    try {
+      return await run;
+    } finally {
+      this.#touched.next();
+    }
+  }
+
+  /**
+   * 本库的实体事件，状态流的写入触发；同一个库其他标签页的写入由网关转发成同样的事件。
+   *
+   * @returns 每收到一次实体事件发一次的流；退订即摘掉监听
+   */
+  #localWrites(): Observable<void> {
+    return new Observable<void>(subscriber => {
+      const listener = (): void => subscriber.next();
+      const types = [ENTITY_LOCAL_CREATE_EVENT, ENTITY_LOCAL_UPDATE_EVENT, ENTITY_LOCAL_REMOVE_EVENT] as const;
+      for (const type of types) this.#rx.addEventListener(type, listener);
+      return () => {
+        for (const type of types) this.#rx.removeEventListener(type, listener);
+      };
+    });
   }
 
   /** 取本地适配器并开一个写事务；适配器一并交给命令体，理由见 {@link runEnabled}。 */

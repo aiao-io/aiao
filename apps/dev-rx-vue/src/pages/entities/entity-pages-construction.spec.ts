@@ -57,7 +57,8 @@ vi.mock('@aiao/rx-model-vue', async () => {
   stubs.EntityListStub = defineComponent({
     name: 'EntityList',
     // eslint-disable-next-line vue/require-default-prop -- 测试桩：仅记录 props，无默认值语义
-    props: { namespace: String, name: String, fixedQuery: Object },
+    props: { namespace: String, name: String, fixedQuery: Object, mode: String },
+    emits: ['selectionConfirmed'],
     setup: props => {
       stubs.listProps.props = props;
       return () => null;
@@ -77,6 +78,7 @@ vi.mock('@aiao/rx-model-vue', async () => {
   return { EntityList: stubs.EntityListStub, EntityDetail: stubs.EntityDetailStub };
 });
 
+import { parseEntityListMode } from './entity-list-mode';
 import EntityDetailPage from './EntityDetailPage.vue';
 import EntityListPage from './EntityListPage.vue';
 import EntityShellPage from './EntityShellPage.vue';
@@ -147,6 +149,32 @@ describe('entity demo page construction contracts', () => {
     setRoute('/entities/public/Task', { namespace: 'public', name: 'Task' });
     mount(EntityListPage);
     expect(stubs.listProps.props?.['fixedQuery']).toBeUndefined();
+  });
+
+  it('entity-list 页 mode=select 查询参数把列表切到选择模式，确认后列出所选实体的 id；缺省为 default', async () => {
+    rxHolder.current = makeAiaoRx();
+    setRoute('/entities/public/Todo', { namespace: 'public', name: 'Todo' }, { mode: 'select' });
+
+    const wrapper: VueWrapper = mount(EntityListPage);
+    await wrapper.vm.$nextTick();
+
+    expect(stubs.listProps.props).toMatchObject({ namespace: 'public', name: 'Todo', mode: 'select' });
+    expect(wrapper.find('[data-testid="entity-selection-result"]').exists()).toBe(false);
+    wrapper.findComponent(stubs.EntityListStub).vm.$emit('selectionConfirmed', [{ id: 'todo-a' }, { id: 'todo-b' }]);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-testid="entity-selection-result"]').text()).toBe('todo-a, todo-b');
+    wrapper.unmount();
+
+    setRoute('/entities/public/Todo', { namespace: 'public', name: 'Todo' });
+    mount(EntityListPage);
+    expect(stubs.listProps.props?.['mode']).toBe('default');
+  });
+
+  it('entity-list 页的 mode 查询参数只认 default / select，缺省为 default，其它值直接抛错', () => {
+    expect(parseEntityListMode(undefined)).toBe('default');
+    expect(parseEntityListMode('default')).toBe('default');
+    expect(parseEntityListMode('select')).toBe('select');
+    expect(() => parseEntityListMode('pick')).toThrow('pick');
   });
 
   // 最终落到哪个地址由 entity-detail-navigation.spec.ts 用真实路由核对

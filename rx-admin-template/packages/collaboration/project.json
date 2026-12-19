@@ -136,6 +136,30 @@
       },
       "dependsOn": ["build-server"]
     },
+    "generate-sql": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rx-admin-template/packages/collaboration",
+        "command": "node scripts/generate-sql.mjs"
+      },
+      "metadata": {
+        "description": "US-915: rewrite the four product migrations rendered from @aiao/supabase-sql templates with the Admin parameters in src/server/sql-templates.ts (caller grants, audit archive, invitation preview, quota)"
+      }
+    },
+    "sql-templates-parity": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rx-admin-template/packages/collaboration",
+        "command": "node scripts/sql-templates-parity.mjs"
+      },
+      "metadata": {
+        "description": "US-915 AC#6: on two throwaway supabase/postgres containers, install the Admin set once with the hand-written originals of the four migrations (git) and once with the template-generated files, then compare the catalog of public, admin_private and the realtime channel policies"
+      }
+    },
     "audit-archive": {
       "executor": "nx:run-commands",
       "options": {
@@ -214,6 +238,18 @@
       },
       "metadata": {
         "description": "ADMIN-US-226 V6: direct-push composite command (branch, upload, change request, preview with checks, merge) inside one Edge Function request on 10k records / 1000 commits, measured with a measurement-only entry"
+      }
+    },
+    "benchmark-append-lock": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "rx-admin-template/packages/collaboration",
+        "command": "vitest run --config vitest.bench.config.mts"
+      },
+      "metadata": {
+        "description": "根 roadmap 批次 23 副线「全库咨询锁的并发基准」：一次性库上并发跑购物车推送、结算与取消、成员建单与发布合并，按并发数逐档记吞吐、耗时分位与排日志锁（rx_change_serialize_append）的时间；参数见 bench/append-lock.bench.ts，不进 test / test-integration"
       }
     },
     "e2e": {

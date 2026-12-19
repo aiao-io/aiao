@@ -1,8 +1,9 @@
 /**
- * @fileoverview SQLite 系 `dropStorage()` 共用的删存储工具（只读检出位回收快照库，US-313）。
+ * @fileoverview SQLite 系 `dropStorage()` 共用的删存储工具（US-042，最早为只读检出位回收快照库加入，US-313），
+ * 以及 `inspectStorage()` 不建库地判断存储在不在（US-243）。
  *
  * @remarks
- * 各后端只决定「这个库落在哪」（IndexedDB 库名、OPFS 文件名），删的动作在这里写一次：
+ * 各后端只决定「这个库落在哪」（IndexedDB 库名、OPFS 文件名），删的动作与判断在这里写一次：
  * 被别的连接挡住要报错而不是一直等，OPFS 的同步访问句柄在 Worker 退出后还会占一会儿，要按退避重试。
  */
 
@@ -75,5 +76,47 @@ export const removeOpfsFiles = async (names: readonly string[]): Promise<void> =
         await wait(OPFS_REMOVE_RETRY_DELAYS_MS[attempt]);
       }
     }
+  }
+};
+
+/**
+ * 一个 IndexedDB 库在不在；判断本身不建库（US-243）。
+ *
+ * @param name - IndexedDB 库名
+ * @returns 库在时为 `true`
+ *
+ * @remarks
+ * 不带版本号打开一个不存在的库会先触发 `upgradeneeded`，在那里中止升级事务，库就不会被建出来。
+ * 库在时只开一条连接马上关掉，不碰里面的对象仓库，别的上下文的读写不受影响。
+ */
+export const indexedDatabaseExists = (name: string): Promise<boolean> =>
+  new Promise<boolean>((resolve, reject) => {
+    let absent = false;
+    const request = indexedDB.open(name);
+    request.onupgradeneeded = () => {
+      absent = true;
+      request.transaction?.abort();
+    };
+    request.onsuccess = () => {
+      request.result.close();
+      resolve(true);
+    };
+    request.onerror = () => (absent ? resolve(false) : reject(request.error));
+  });
+
+/**
+ * OPFS 根目录下的一个文件在不在；判断本身不建文件（US-243）。
+ *
+ * @param name - 文件名
+ * @returns 文件在时为 `true`
+ */
+export const opfsFileExists = async (name: string): Promise<boolean> => {
+  const root = await navigator.storage.getDirectory();
+  try {
+    await root.getFileHandle(name);
+    return true;
+  } catch (error) {
+    if (isDomError(error, 'NotFoundError')) return false;
+    throw error;
   }
 };

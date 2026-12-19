@@ -1,6 +1,6 @@
 import { AiaoRx, SyncType, type EntityType, type Plugin } from '@aiao/rx';
-import type { TransactionFun } from '@aiao/rx-adapter-sqlite-core';
-import type { AdapterFactory } from '@aiao/rx-adapter-sqlite-core/testing';
+import { get_persistent_db_file_name, type TransactionFun } from '@aiao/rx-adapter-sqlite-core';
+import type { AdapterFactory, DeviceStorageHarness } from '@aiao/rx-adapter-sqlite-core/testing';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { queryCountOf, registerQueryCount, type EncryptedAdapterFactory } from '@aiao/rx-test/encrypted';
 import { AiaoRxAdapterSqlite } from '../AiaoRxAdapterSqliteOfficial.js';
@@ -82,8 +82,35 @@ export const terminateSqliteOfficialWorktreeWorkers = (): void => {
   worktreeWorkers.clear();
 };
 
+/**
+ * 直接看 OPFS 根目录下有没有这个库的库文件（不经适配器，不建文件）。
+ *
+ * @param db - 实例
+ * @returns 库文件在时为 `true`
+ */
+const opfsDatabaseFilePresent = async (db: AiaoRx): Promise<boolean> => {
+  const root = await navigator.storage.getDirectory();
+  const file = get_persistent_db_file_name(db.config.dbName).slice(1);
+  return root.getFileHandle(file).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return false;
+      throw error;
+    }
+  );
+};
+
+/** 本机存储共享套件的持久档（US-042 / US-243）：与持久快照库同一份连法，一个实例一个专用 Worker 里的 OPFS 库文件 */
+const deviceStorage: DeviceStorageHarness = {
+  adapterName: 'sqlite',
+  createAdapter: createSqliteOfficialPersistentWorktreeAdapter,
+  storagePresent: opfsDatabaseFilePresent,
+  release: terminateSqliteOfficialWorktreeWorkers
+};
+
 export const sqliteOfficialFactory: AdapterFactory = {
   name: 'sqlite',
+  deviceStorage,
 
   async createAdapter<T = unknown>(options?: Record<string, unknown>): Promise<T> {
     return (await createSqliteOfficialAdapter(options)) as T;

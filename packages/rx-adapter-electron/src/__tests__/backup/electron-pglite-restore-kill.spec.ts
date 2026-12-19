@@ -44,7 +44,7 @@ import { removeHostProcessBundles } from './forked-host-process.js';
 const OWNER = 5;
 const OTHER_OWNER = 6;
 
-beforeAll(preparePgliteTemplate, 60_000);
+beforeAll(preparePgliteTemplate, PGLITE_TEST_TIMEOUT);
 afterAll(() => {
   removeHostProcessBundles();
   removePgliteTemplate();

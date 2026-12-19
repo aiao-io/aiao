@@ -7,7 +7,7 @@
  */
 
 import { firstValueFrom, take, toArray } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRx } from '../../AiaoRx.js';
 import { AiaoRxError, AiaoRxReadOnlyError } from '../../AiaoRxError.js';
 import { SyncType } from '../../entity/metadata-options.interface.js';
@@ -143,7 +143,7 @@ describe('AiaoRxGrants 应用设入（AC#11）', () => {
     );
   });
 
-  it('那一行已经在：改写它，不再新建', async () => {
+  it('那一行已经在：同一事务里删掉再新建，存下取得时间，不走 UPDATE（US-041）', async () => {
     const existing = Object.assign(rx.entityManager.instantiate(AiaoRxGrantState), {
       id: RX_GRANT_STATE_ID,
       source: 'app',
@@ -154,10 +154,18 @@ describe('AiaoRxGrants 应用设入（AC#11）', () => {
 
     await rx.grants.set(ADMIN_OF_A);
 
-    expect(stateRepository.create).not.toHaveBeenCalled();
-    expect(stateRepository.update).toHaveBeenCalledWith(
-      existing,
-      expect.objectContaining({ source: 'app', grants: rx.grants.snapshot.grants })
+    expect(stateRepository.update).not.toHaveBeenCalled();
+    expect(stateRepository.remove).toHaveBeenCalledWith(existing);
+    expect(stateRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: RX_GRANT_STATE_ID,
+        source: 'app',
+        grants: rx.grants.snapshot.grants,
+        updatedAt: rx.grants.snapshot.updatedAt
+      })
+    );
+    expect(vi.mocked(stateRepository.remove).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(stateRepository.create).mock.invocationCallOrder[0]
     );
   });
 

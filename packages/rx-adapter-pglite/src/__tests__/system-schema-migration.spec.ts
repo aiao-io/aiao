@@ -287,10 +287,10 @@ const createDiskLegacyAdapter = async (dataDir: string, dbName: string): Promise
   return adapter;
 };
 
-/** 工作树插件后加的两张系统表：只读检出位的登记表（US-313）与提交的分叉点（US-314） */
+/** 工作树插件后加的三张系统表：只读检出位的登记表（US-313）、提交的分叉点（US-314）与浅边界（US-329） */
 const laterWorkingTreeTables = (rx: AiaoRx) =>
   rx.systemEntities.filter(EntityClass =>
-    ['Worktree', 'CommitForkPoint'].includes(getEntityMetadata(EntityClass).name)
+    ['Worktree', 'CommitForkPoint', 'CommitShallow'].includes(getEntityMetadata(EntityClass).name)
   );
 
 /** 提交工作树里的全部改动，交回提交 id。 */
@@ -979,9 +979,10 @@ describe('PGlite system schema migration', () => {
     await initial.rx.workingTree.enable();
     await saveTodo(initial.rx, 'old');
     const oldCommit = await commitAll(initial.rx, 'old');
-    // 退回两张表出现之前的形状
+    // 退回三张表出现之前的形状
     await initial.adapter.internalQuery(`DROP TABLE "rx"."rx_worktree"`);
     await initial.adapter.internalQuery(`DROP TABLE "rx"."rx_commit_fork_point"`);
+    await initial.adapter.internalQuery(`DROP TABLE "rx"."rx_commit_shallow"`);
     await initial.rx.disconnectAll();
     databases.delete(initial.rx);
 

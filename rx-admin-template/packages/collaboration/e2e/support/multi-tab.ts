@@ -90,7 +90,8 @@ export async function mainMerger(browser: Browser, baseURL: string | undefined, 
 }
 
 /**
- * 在页面加载之前挂上 `pull-landing` 注入点：拉取切到主干镜像之后停住，页面上记一个标记供用例等待；`release` 为 true 时
+ * 在页面加载之前挂上 `pull-landing` 注入点：拉取开始落地、尚未导入任何版本时停住（落地不切到主干镜像，US-332：库仍在拉取前的位置上），
+ * 页面上记一个标记供用例等待；`release` 为 true 时
  * 用例可以经 `globalThis.__releasePullLanding()` 放行，否则一直停着（模拟落地途中被关掉）。
  */
 export async function holdPullLanding(page: Page, release: boolean) {
@@ -131,6 +132,27 @@ export async function directWrite(
       );
     },
     { key: testPointsKey, names: [...names], expected: expected ?? null }
+  );
+}
+
+/**
+ * 经测试注入点 `write-mirror` 往这一页的库的主干镜像上各写一条分类（ADMIN-US-236 AC#1、AC#2，ADMIN-US-250 AC#7），交回记录标识。拉取落地
+ * 不再切到主干镜像（US-332），误写由它造出：在拉取停在 `pull-landing` 时调用（本页在独占段里，写入不被当成本页的保存核对、↑N 不重算）；
+ * `stay` 为 true 时库留在主干镜像上（随后关掉页面，再进入由位置自检发现），否则回到原位置（放行之后由拉取的自检发现）。
+ */
+export function mirrorWrite(page: Page, names: readonly string[], stay: boolean): Promise<readonly string[]> {
+  return page.evaluate(
+    ({ key, names, stay }) => {
+      const points = Reflect.get(globalThis, key) as {
+        'write-mirror'(entity: string, records: { name: string }[], stay: boolean): Promise<readonly string[]>;
+      };
+      return points['write-mirror'](
+        'AssetCategory',
+        names.map(name => ({ name })),
+        stay
+      );
+    },
+    { key: testPointsKey, names: [...names], stay }
   );
 }
 

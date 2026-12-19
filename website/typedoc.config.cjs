@@ -62,6 +62,10 @@ module.exports = {
     '../packages/rx-plugin-tree-angular',
     '../packages/rx-plugin-tree-react',
     '../packages/rx-plugin-tree-vue',
+    '../packages/rx-plugin-team',
+    '../packages/rx-plugin-team-angular',
+    '../packages/rx-plugin-team-react',
+    '../packages/rx-plugin-team-vue',
     '../packages/rx-plugin-history',
     '../packages/rx-plugin-sync',
     '../packages/rx-plugin-querycache',
@@ -77,7 +81,12 @@ module.exports = {
     '../packages/rx-client-generator',
     '../packages/rx-devtools',
     '../packages/rx-taro',
-    '../packages/utils'
+    '../packages/utils',
+    // Supabase 服务端与错误上报工具
+    '../packages/supabase-jwt',
+    '../packages/supabase-sql',
+    '../packages/supabase-dev',
+    '../packages/error-reporting'
     // 说明：rx-test 为测试夹具/套件包（供消费者编写测试），非产品公开 API，
     // 故不纳入 API 参考以避免噪音。
   ],

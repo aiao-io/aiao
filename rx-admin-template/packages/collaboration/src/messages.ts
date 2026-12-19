@@ -620,6 +620,8 @@ export const collaborationEnglish: Record<string, string> = {
   另一个标签页正在切换分支: 'Another tab is switching branches',
   另一个标签页正在进入工作台: 'Another tab is entering the workbench',
   另一个标签页正在推送: 'Another tab is pushing',
+  // 本页自己的推送段还没结束时本页又要推送（ADMIN-US-250）：锁是本页占着的，不写成另一个标签页
+  本页正在推送: 'This tab is already pushing',
   // 本机副本修复占独占段（ADMIN-US-236）：拿不到锁时的说法与遮罩上的动作名
   另一个标签页正在修复本机副本: 'Another tab is repairing the local copy',
   本机副本修复: 'Repair the local copy',
@@ -881,6 +883,8 @@ export const collaborationEnglish: Record<string, string> = {
     'This version has not been pulled to this device yet: pull first, then restore',
   '只能恢复到主干上的版本：分支上的版本不能恢复':
     'You can only restore to a version on main: versions on a branch cannot be restored',
+  '这个版本尚未下载到此设备：先载入更早的历史再恢复':
+    'This version has not been downloaded to this device yet: load earlier history first, then restore',
   '这就是此设备主干的最新版本，没有需要恢复的改动':
     'This is already the latest main version on this device; there is nothing to restore',
   '没有编辑权限，不能恢复': 'Without edit permission you cannot restore',
@@ -1442,8 +1446,7 @@ export const collaborationEnglish: Record<string, string> = {
   移除失败: 'Removal failed',
   '只列出当前账号在此设备上的数据；其他账号的数据不在这里。':
     "Only the current account's data on this device is listed; other accounts' data isn't shown here.",
-  '本站点共占用约 {v0} MB（整个站点的估算，不是单个副本）':
-    'This site uses about {v0} MB (an estimate for the whole site, not one copy)',
+  '工作台副本在此设备上占用约 {v0} MB': 'The workbench copy uses about {v0} MB on this device',
   此设备上没有当前账号的数据: 'There is no data for the current account on this device',
   '工作台副本：{v0}': 'Workbench copy: {v0}',
   '未推送 {v0} 项': '{v0} unpushed',

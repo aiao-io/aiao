@@ -22,6 +22,7 @@
       >
         @if (tab.type === 'form') {
           <rx-entity-form
+            [controller]="detailForm()"
             [data]="formDataValue"
             [fieldErrors]="displayedFormErrors?.errors"
             [fields]="formFieldsValue"

@@ -26,6 +26,7 @@ import {
   dataDirectoryNameOf,
   forkBackupHost,
   makeNote,
+  PGLITE_TEST_TIMEOUT,
   PLAIN_ENTITIES,
   preparePgliteTemplate,
   readNotes,
@@ -64,7 +65,7 @@ const PGLITE_HOST_BUDGET: BackupMemoryBudget = {
  */
 const PGLITE_PROBE_BUDGET = 1280 * MIB;
 
-beforeAll(preparePgliteTemplate, 60_000);
+beforeAll(preparePgliteTemplate, PGLITE_TEST_TIMEOUT);
 afterAll(() => {
   removeHostProcessBundles();
   removePgliteTemplate();

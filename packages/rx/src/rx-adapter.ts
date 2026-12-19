@@ -25,6 +25,14 @@ import type {
 } from './worktree-snapshot.interface.js';
 
 /**
+ * 本机库的状态（US-243）：不存在、存在但业务表为空、业务表里有数据。
+ *
+ * @remarks
+ * 见 `AiaoRxAdapterLocalBase.inspectStorage()`。
+ */
+export type AiaoRxStorageState = 'missing' | 'empty' | 'populated';
+
+/**
  * 一次批量拉取里针对**单个实体**的水位线请求
  *
  * @remarks
@@ -856,26 +864,58 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
   sealWorktreeReadOnly?(): Promise<void>;
 
   /**
-   * 永久删除本适配器这个库的持久存储（只读检出位回收快照库，US-313）。
+   * 永久删除本适配器这个库的持久存储（受支持的移除入口，US-042）。
    *
    * @throws 本适配器还连着时抛错：先断开，再删
    *
    * @remarks
    * 存储位置与连接时同一套推导（`rx.config.dbName` 加适配器选项），库不存在时什么都不做。
    * 内存库断开即无，这里也是空操作。删掉的东西找不回来：调用方要先确认没有别的上下文还在用这个库。
+   *
+   * 「从此设备移除此账户数据」用 `removeAiaoRxIdentityData()`：它先让各标签页释放连接、核对待推送内容，再逐库调用本方法。
+   * 只读检出位回收快照库（US-313）也用它；快照库那条路径撤掉不影响本方法。
    */
   dropStorage?(): Promise<void>;
 
   /**
-   * 按当前配置，{@link dropStorage} 删不删得掉这个库（只读检出位建快照库之前问一次，US-313）。
+   * 按当前配置，{@link dropStorage} 删不删得掉这个库（US-042）。
    *
    * @returns `false` 时 `dropStorage()` 必然拒绝
    *
    * @remarks
-   * 只看配置、不碰存储。建快照之前没有别的办法知道：先删一次来试，删的是还没验明身份的库，
-   * 快照工厂配错、指到主库存储时那就是主库。而建得出却删不掉的快照库，关闭时抛错，之后每次回收都报错。
+   * 只看配置、不碰存储。只读检出位建快照库之前问一次（US-313）：建得出却删不掉的快照库，关闭时抛错，
+   * 之后每次回收都报错。`removeAiaoRxIdentityData()` 在删任何一个库之前逐库问一次，有一个删不掉就整次拒绝。
    */
   canDropStorage?(): boolean;
+
+  /**
+   * 读本库在本机占用的字节数（US-242）。
+   *
+   * @returns 库里在用的字节数：主表、可写检出位的影子表集、全文索引、系统表都在内；没连着、本机也没有这个库时为 0
+   * @throws 没连着，而当前配置认不出本库的存储（例如库在宿主进程里）：不退回「连接一次」
+   *
+   * @remarks
+   * 占用由引擎按库里的页面算。连着时读本连接；没连着时与 {@link AiaoRxAdapterLocalBase.inspectStorage} 一样不连接实例、
+   * 不建库，临时开一条只读连接读一次——「此设备上的数据」不必为了列占用把每个库打开。
+   * 方法缺席即不支持，没有回退：不拿 `navigator.storage.estimate()` 的站点估算顶替。
+   * SQLite 系是 `(page_count - freelist_count) × page_size`——空闲页不算，删掉的表集与索引让数值下降，
+   * 文件本身要等 `VACUUM` 才缩小；IndexedDB 系 VFS 按块存储，另有每块的键与记录开销不计在内。
+   * PGlite 是 `pg_database_size(current_database())`。外置文件（`rx-plugin-storage` 的 OPFS 文件）不随库计入。
+   */
+  storageUsage?(): Promise<number>;
+
+  /**
+   * 不连接、不建库，报告本库在本机的状态（US-243）。
+   *
+   * @returns `missing`：本机没有这个库；`empty`：有库，业务表里一行都没有；`populated`：业务表里有数据
+   * @throws 本适配器还连着时抛错；当前配置判断不了时抛错（例如存储位置不由库名推导），不退回「连接一次」
+   *
+   * @remarks
+   * 判断前后站点存储里不多出这个库的任何文件或对象仓库；别的标签页正连着这个库时也能判断，不打断对方。
+   * 「业务表」是 `rx.config.entities` 在主表集上的表：系统表、能力水位行与身份绑定行都不算数据。
+   * 方法缺席即不支持（例如库文件在宿主进程里的桌面后端）。
+   */
+  inspectStorage?(): Promise<AiaoRxStorageState>;
 
   /**
    * 在调用方的事务里建一套可写检出位的表并播种（US-314 B1.5）。

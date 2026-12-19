@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-006
 created: 2026-11-29
-updated: 2026-12-08
+updated: 2026-12-19
 tags: [admin, sync, pull, collaboration]
 dependsOn: [ADMIN-US-206, ADMIN-US-219, ADMIN-US-226, ADMIN-US-227, ADMIN-US-249, ADMIN-US-250]
 capabilities: [rx:US-319, rx:US-306, rx:US-314]
@@ -68,7 +68,7 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 ### 前置的平台能力
 
 - 已有并直接使用：`importCommits()`（[US-319](../../../../requirements/stories/collaboration/US-319-remote-commit-import.md)）；`status()`、`diff()`（[US-306](../../../../requirements/stories/collaboration/US-306-working-tree-commits.md)）；`createBranchFromCommit()`（[US-314](../../../../requirements/stories/collaboration/US-314-writable-worktrees.md)）；history 插件的 `switchBranch()` 与 `resetSessionState()`。
-- 缺口「导入提交到非激活分支或分支级写保护」：由 [ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md) 在根需求立项。平台交付前每次拉取多两次分支切换，靠 ADMIN-US-250 的锁与遮罩保护。
+- 缺口「导入提交到非激活分支或分支级写保护」：由 [ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md) 在根需求立项。平台交付前每次拉取多两次分支切换，靠 ADMIN-US-250 的锁与遮罩保护；根 US-332 交付后拉取改为导入非激活的主干镜像、全程不切换，见技术笔记末节。
 
 ## 验收标准
 
@@ -187,6 +187,14 @@ ADMIN-US-227 交付时内核的 `pull` 执行今天的 `refresh(true)`，云端�
 - 拉取入口是 ADMIN-US-227 的同步按钮 `sync-action` 的拉取态（`data-action="pull"`）与徽标 `sync-pullable-count`（徽标与 `apps/dev-rx-supabase/src/app/app-header.ts` 同名）；「已是最新」时的检查是 `data-action="check"`，下拉里的「检查更新」是 `sync-check`（D-26 取消 `sync-pull`）。结果提示沿用 `sync-result`，拉取成功时带 `data-main-head`（落地后的本机主干头）；摘要里每个版本一行 `pull-version`，带 `data-version-id`、`data-author-id`、`data-parent-id`（第一父）；「查看本次更新」是 `pull-show-updates`；常驻提示是 `branch-behind`，带 `data-behind`；分叉说明是 `branch-diverged`。`data-main-head` 与 `data-version-id` 接替旧版本信息行上的 `data-local-head`、`data-remote-head`；`pull-version` 的三个属性接替 ADMIN-US-229 下线的「本机提交历史」上的 `data-commit-id`、`data-author-id`，供用例核对版本标识、父链与作者。这些标识登记进 ADMIN-US-227 的契约与 ADMIN-US-228 的迁移清单。
 - 跨设备续作的用例（ADMIN-US-221 AC#1，ADMIN-US-228 的迁移清单把它交给本故事）改写为：设备乙取回分支（ADMIN-US-249）；设备甲再推送一个版本；设备乙点拉取，按 `pull-version` 行与下发接口的交换记录逐项核对标识、第一父与作者；设备乙再保存并推送，新版本的第一父是刚导入的那个版本。
 - 文案进 `messages.ts` 的词条目录，用词受 ADMIN-US-228 的停用词门禁约束。
+
+**拉取改用平台的导入到非激活分支（roadmap 批次 23 主线第 3 步，根 US-332）**
+
+- 主干落地（`client/team-tasks.ts` 的 `landMain()` / `importMain()`，拉取与合并之后的落地共用）不再「切到主干镜像 → 导入 → 切回」：逐页 `importCommitsToBranch('main', commits, { expectedHeadRevision })` 导入非激活的主干镜像（`mirrorLanding()`），头修订号先从分支汇总（根 US-330 `branchSummary()`）读，之后换成每页交回的那一个；全程停在原位置，拉取期间经普通写入口的保存落在这条分支上。逐页导入的公共例程 `pull()` 改为由调用方交入导入的那一步（`land`），首次载入与新设备打开任务仍停在主干镜像或任务分支上导入当前分支（`intoCurrent()`）。
+- 拉取摘要不再切到镜像读 `exportCommits()`：落地的各页原样记下，`summarizePull()` 按它们走第一父链；落地后的本机主干头从分支汇总读。
+- 停在「主干」位置时从镜像的新头另建一条分支：平台的 `createBranchFromCommit()` 原本只认当前分支历史里的提交，本轮在平台补了 `sourceBranchId`（三端对称，证据在根 US-332），不切到镜像就能建，之后切到新分支（这是唯一的一次切换）、删掉旧的。是否停在「主干」位置在导入之后、同一独占段里按此刻的本机记录与工作树判定，不用拉取开始时的（`landMain()` / `followTrunk()`）：拉取不切换，落地期间本页或另一个标签页的保存照常写进这条未命名分支，它有了修改就按停在分支上落地（不重建、不删，修改原样保留、计入 ↑N、可推送）；切到新分支之后、删旧分支之前再从分支汇总核对一次，建分支与切换的间隙里仍有保存落进旧分支时切回它、删掉新建的空分支，有修改的分支一律不删。遮罩期间本页不得名，拉取结束后控制器补上保存即得名（`client/controller.ts` 的 `pullMain()`，同进入时的补名）。单测：`src/client/team-tasks.spec.ts` 的「停在「主干」位置拉取、下载期间保存落在这条未命名分支上……」「停在「主干」位置拉取、重建时保存落进旧分支……」，`src/client/controller.spec.ts` 的「停在「主干」位置拉取、遮罩期间有保存写进这条分支……」。
+- 更新分支第一段（ADMIN-US-256）的「在线时先取回云端主干」挪到切到镜像之前、走同一个 `importMain()`；读主干一侧的取值仍要停在镜像上（按标识读只读当前分支）。
+- 注入点 `pull-landing` 的位置不变（开始落地、尚未导入），此刻库仍在原位置；注入点 `mirror-import` 照旧交回平台的拒绝，归类表不变（`client/local-copy-repair.ts`，目标仍按主干镜像归类）。拉取落地期间另一个标签页带预期分支的写入照常写进这条分支，不再被写入前置条件拒绝（ADMIN-US-250 AC#8、AC#9 的用例随之改写）。
 
 ## 实现文件
 

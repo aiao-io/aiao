@@ -7,6 +7,7 @@
  * 绑定层走与 `icon_click` 同一条分发路径。焦点回位按记录标识，不按行号。
  */
 import type * as VTable from '@visactor/vtable';
+import { getRowDecoration } from '../../entity-list/row-decoration.js';
 import { modelText, type ModelI18n } from '../../i18n.js';
 import { formatDateValue, getRowActions, type EntityRowAction } from '../columns/column-utils.js';
 import type { EntityTableRecord } from '../interfaces.js';
@@ -95,7 +96,7 @@ function isSummaryColumn(column: Column): boolean {
 }
 
 /**
- * 一行给读屏的可读名：位置（第几行、共几行）与前三个主要字段的值。
+ * 一行给读屏的可读名：位置（第几行、共几行）、宿主给的行装饰的可读名（有时）与前三个主要字段的值。
  *
  * @param record 行记录
  * @param columns 表格列定义
@@ -121,7 +122,10 @@ export function describeEntityRow(
         i18n
       )
     );
-  const summary = fields.join(modelText('list.row.fieldSeparator', undefined, i18n));
+  // 宿主给这一行的装饰（US-542）：可读名排在字段摘要之前
+  const decoration = getRowDecoration(record)?.label;
+  const parts = decoration ? [decoration, ...fields] : fields;
+  const summary = parts.join(modelText('list.row.fieldSeparator', undefined, i18n));
   return modelText('list.row.label', { p0: index + 1, p1: total, p2: summary }, i18n);
 }
 

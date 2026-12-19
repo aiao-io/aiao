@@ -281,6 +281,13 @@ export {
   getAiaoRxIdentityDatabaseName,
   type AiaoRxIdentity
 } from './system/identity-binding.js';
+// US-042 从此设备移除此账户数据：按身份移除本机的全部库，先让各上下文放开连接、核对待推送内容
+export {
+  removeAiaoRxIdentityData,
+  type AiaoRxIdentityDataRemoval,
+  type AiaoRxIdentityDataRemovalOptions,
+  type AiaoRxPendingDatabase
+} from './device-data/remove-identity-data.js';
 export * from './system/migration.js';
 // 内容寻址摘要。必须出现在公开面上：`@aiao/rx-plugin-working-tree` 在包外，它的变更单元
 // 指纹与提交幂等键都按它算，而这两个 hex 是**落库**的。插件自带一份实现不产生编译错误，

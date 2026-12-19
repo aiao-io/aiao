@@ -1,5 +1,6 @@
 /**
- * @fileoverview wa-sqlite 的 IndexedDB 系 VFS 删一个库（`dropStorage()`，只读检出位回收快照库，US-313）。
+ * @fileoverview wa-sqlite 的 IndexedDB 系 VFS 删一个库（`dropStorage()`，US-042 / US-313），
+ * 与不建库地判断一个库在不在（`inspectStorage()`，US-243）。
  *
  * @remarks
  * `IDBBatchAtomicVFS` / `IDBMirrorVFS` 把**所有**库放在同一个以 VFS 命名的 IndexedDB 库里，按文件路径分记录，
@@ -59,6 +60,40 @@ export const deleteIdbVfsFiles = async (
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(new AiaoRxAdapterSqliteError(`IndexedDB VFS ${vfs} 删除记录失败`, { cause: tx.error }));
       tx.onabort = () => reject(new AiaoRxAdapterSqliteError(`IndexedDB VFS ${vfs} 删除被中止`, { cause: tx.error }));
+    });
+  } finally {
+    db.close();
+  }
+};
+
+/** 一个 VFS 的库里，判断一个路径在不在要看的那个 store 与键（第一块的键范围，或 metadata 的键）。 */
+const PATH_PROBE: Readonly<Record<'IDBBatchAtomicVFS' | 'IDBMirrorVFS', PathRanges>> = {
+  IDBBatchAtomicVFS: path => [{ store: 'metadata', key: path }],
+  IDBMirrorVFS: path => [{ store: 'blocks', key: IDBKeyRange.bound([path, 0], [path, Infinity]) }]
+};
+
+/**
+ * VFS 的共用库里有没有这个文件路径的记录；判断本身不建库（US-243）。
+ *
+ * @param vfs - VFS 名，即共用 IndexedDB 库的库名
+ * @param path - 文件路径（以 `/` 开头，与 VFS 规范化后的一致）
+ * @returns 有记录时为 `true`
+ * @throws {@link AiaoRxAdapterSqliteError} 读事务失败
+ *
+ * @remarks
+ * 只读一个键，不读块的内容；别的上下文正连着这个库时也只是并发的一个只读事务。
+ */
+export const idbVfsFileExists = async (vfs: 'IDBBatchAtomicVFS' | 'IDBMirrorVFS', path: string): Promise<boolean> => {
+  const db = await openExisting(vfs);
+  if (!db) return false;
+  try {
+    const [{ store, key }] = PATH_PROBE[vfs](path);
+    if (!db.objectStoreNames.contains(store)) return false;
+    return await new Promise<boolean>((resolve, reject) => {
+      const request = db.transaction(store, 'readonly').objectStore(store).count(key);
+      request.onsuccess = () => resolve(request.result > 0);
+      request.onerror = () =>
+        reject(new AiaoRxAdapterSqliteError(`IndexedDB VFS ${vfs} 读记录失败`, { cause: request.error }));
     });
   } finally {
     db.close();

@@ -97,7 +97,7 @@ async function main() {
   const steps = [
     {
       n: 1,
-      name: '安装（平台 SQL、产品迁移与安装集核对）',
+      name: '安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）',
       run: async context => {
         await nx(['run', 'admin-collaboration:install'], ownerEnv);
         await context.checkpoint();

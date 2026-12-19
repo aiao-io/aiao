@@ -34,6 +34,7 @@ export const COPY_GROUPS = [
   'board-parity.spec.ts',
   'board-restore.spec.ts',
   'entity-access.spec.ts',
+  'entity-default-ui.spec.ts',
   'entity-form-ui-sdk-controls.a11y.spec.ts',
   'entity-list-keyboard.a11y.spec.ts',
   'entity-model-parity.spec.ts',

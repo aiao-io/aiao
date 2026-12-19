@@ -226,6 +226,7 @@ const restoreRejections: Readonly<Record<RestoreRejection, string>> = {
   incompatible_schema: '这个版本含有本应用不认识的数据：请改选其他版本，或在应用更新后再试',
   unreachable_target: '这个版本尚未拉取到此设备：先拉取再恢复',
   side_branch_target: '只能恢复到主干上的版本：分支上的版本不能恢复',
+  beyond_shallow_boundary: '这个版本尚未下载到此设备：先载入更早的历史再恢复',
   nothing: '这就是此设备主干的最新版本，没有需要恢复的改动'
 };
 
@@ -737,7 +738,8 @@ export class CollaborationController extends EventTarget {
     this.tasks.onSpace(event => void this.onSpaceEvent(event).catch(error => this.failure(error)));
     offerTestWrite(
       (entity, records, expected) => this.directWrite(entity, records, expected),
-      () => this.writeExpectation()
+      () => this.writeExpectation(),
+      (entity, records, stay) => this.mirrorWrite(entity, records, stay)
     );
     this.api = new CollaborationApi(
       base,
@@ -2283,6 +2285,9 @@ export class CollaborationController extends EventTarget {
     }
     const { summary, view } = landed;
     if (this.task?.context.taskId === open.context.taskId) this.task = view;
+    // 拉取不切换（US-332）：落地期间有保存写进了「主干」位置（遮罩下不得名），内核保留修改、不重建，这里补上保存即得名（ADMIN-US-249，同 showTask）
+    if (this.task === view && view.nameSource === 'unnamed' && (view.saved > 0 || view.unpushed > 0))
+      void this.afterWrite().catch(error => this.failure(error));
     await this.followMergedPull(view);
     await this.followSucceeded(view, epoch);
     this.changed();
@@ -2326,14 +2331,16 @@ export class CollaborationController extends EventTarget {
    * 把本机已存成、云端尚未确认的版本逐批上传（ADMIN-US-229 推送的后半段）：先重试上次没传完的那一批，再取之后的版本。
    * 不再顺带存版本，也不在离线时排队——离线与没有修改由停用原因在入口拦下。
    * @param confirmExpired - 用户已在页面上看到过期上传的提示、仍要推送（见 {@link CollaborationController.uploadExpired}）：按原幂等键与原版本发送
+   * @param except - 正在重试的那次上传的幂等键（{@link CollaborationController.retryRequest}）：发出之前的核对不核对它自己——回执查不到
+   * 就按「服务端没有收到」清掉，正要重发的记录在回复到达之前就没了。重发本身先查回执再发送，记录留到收到回复
    */
-  async uploadVersions(confirmExpired = false): Promise<void> {
+  async uploadVersions(confirmExpired = false, except?: string): Promise<void> {
     this.assertSaved();
     demand(this.task && this.workspace && this.user, 'missing', '先打开分支');
     // 推送段（ADMIN-US-250）：另一个标签页在推送或在独占段里时按 running 拒绝；其他标签页的保存不挡
     const scope = { userId: this.user.id, ...pick(this.workspace) };
     // 进推送段之前先核对这条分支上结果不确定的请求（D-29）：核对里的落地（合并、另存）要自己的独占段
-    await this.current(this.reconcileBranch(this.task.context.taskId));
+    await this.current(this.reconcileBranch(this.task.context.taskId, except));
     await this.tasks.pushing(scope, () => this.upload(confirmExpired));
   }
   /**
@@ -3273,7 +3280,8 @@ export class CollaborationController extends EventTarget {
       this.changed();
       return;
     }
-    await this.uploadVersions(confirmed);
+    // 同其他命令的重试：核对不核对这次重发的请求自己（sendTracked 发出之前先查它的回执）
+    await this.uploadVersions(confirmed, operationId);
   }
   /** 重放另存：从本机库重新导出原分支云端头之后的版本，必须正是记录里的那一段，再按原幂等键发出、落地并跟上。 */
   private async replayFork(request: PendingRequest, confirmed: boolean): Promise<void> {
@@ -4686,6 +4694,31 @@ export class CollaborationController extends EventTarget {
     if (first) this.ownWrite = { own: true, entity, id: first.id };
     await this.misplaced();
     return result;
+  }
+  /**
+   * 测试注入的主干镜像误写（{@link offerTestWrite} 的 `write-mirror`，ADMIN-US-236 AC#1、AC#2，ADMIN-US-250 AC#7）：库切到主干镜像、按实体名与
+   * 字段值各写一条，`stay` 为 false 时切回原位置，交回记录标识。拉取落地不再切到镜像（US-332），浏览器用例在拉取停在 `pull-landing` 注入点时
+   * 调它造出镜像上的误写：那时本页在独占段里，写入监听不核对落点、↑N 不重算，放行之后拉取的自检发现它；`stay` 为 true 时库留在镜像上，
+   * 关掉页面再进入由位置自检发现。
+   */
+  private async mirrorWrite(
+    entity: string,
+    records: readonly Readonly<Record<string, Value>>[],
+    stay: boolean
+  ): Promise<string[]> {
+    const database = this.tasks.database;
+    demand(database, 'missing', '先打开分支');
+    const origin = await database.currentBranch();
+    const changes = records.map(fields => ({
+      operation: 'insert' as const,
+      entity,
+      id: crypto.randomUUID(),
+      fields
+    }));
+    await database.switchBranch(sharedBranchId);
+    await database.writeChanges(changes, [entity]);
+    if (!stay) await database.switchBranch(origin);
+    return changes.map(change => change.id);
   }
   /**
    * 此刻本页记住的位置作为写入时的预期分支（测试注入点 `expected`，ADMIN-US-250 AC#9）：打开着的平台分支与库里它此刻的激活次数；库已不在

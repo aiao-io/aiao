@@ -387,6 +387,9 @@ test('只用键盘：从侧栏进入、在两个页签间方向键切换；有�
   await expect(syncAction(page)).toHaveAttribute('data-action', 'check');
   await expect(action(page)).toHaveAttribute('data-action', 'push');
   await expect(action(page)).toHaveAttribute('aria-disabled', 'true');
+  // 推送结束后页面先保持推送时的样子，等清单读完才一次换成最终的（`settling`，防推送时闪烁）：这期间页底按钮同样停用、读出
+  // 「正在推送」，只等 aria-disabled 会读到那一帧。等原因码换成没有可推送的修改，再聚焦、读原因
+  await expect(action(page)).toHaveAttribute('data-disabled-reason', 'nothing-to-push');
   await action(page).focus();
   await expect(action(page)).toBeFocused();
   expect(await describedReason(page, action(page))).toBe('没有可推送的修改。保存修改后可推送');

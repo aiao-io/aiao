@@ -394,7 +394,7 @@ test(
     await option.click();
     await expect(page).toHaveURL(/\/entities\/assets\/AssetCategory$/);
     // 跳转后的实体页只读并写明原因（我的角色是只读成员）
-    await expect(page.getByTestId('space-entity-readonly')).toContainText(t('只读成员'));
+    await expect(page.getByTestId('entity-write-blocked')).toContainText(t('只读成员'));
     const outsider = await accountContext(browser, baseURL, fixture.extra[0]!);
     const space = fixture.workbench;
     const args = { p_team_id: space.teamId, p_app_id: space.appId };

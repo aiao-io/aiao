@@ -276,6 +276,25 @@ const recordConsumedChanges = async (executor: TransactionExecutor, watermark: n
 };
 
 /**
+ * 写下一批不归当前分支工作树的变更行，并把它们记成已认领，挂载点 1 在事务末尾的增量读不再判它们（US-332）。
+ *
+ * @param executor - 写所在的事务
+ * @param write - 写变更行的那一步；只写 `rx_change`，不写业务表
+ *
+ * @remarks
+ * 导入到非激活分支时变更行记在目标分支名下：不认领的话，挂载点 1 把它们当成本事务里的普通写来捕获，
+ * 发现记在别的分支名下而整笔拒绝。业务表一行没动，没有什么要捕获的。不在挂载点 1 的事务体内时只是照常写。
+ */
+export const writeUncapturedChangeRows = async (
+  executor: TransactionExecutor,
+  write: () => Promise<void>
+): Promise<void> => {
+  const watermark = CONSUMED_CHANGE_IDS.has(executor) ? await readChangeWatermark(executor) : 0;
+  await write();
+  await recordConsumedChanges(executor, watermark);
+};
+
+/**
  * 写入前置条件核对时读到的激活令牌，按事务分格（US-333）
  *
  * @remarks

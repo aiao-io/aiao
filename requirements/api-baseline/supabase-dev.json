@@ -1,0 +1,140 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "assertPortAvailable",
+        "kind": "value"
+      },
+      {
+        "name": "AuthAdminTarget",
+        "kind": "type"
+      },
+      {
+        "name": "checkPorts",
+        "kind": "value"
+      },
+      {
+        "name": "createDashboardServer",
+        "kind": "value"
+      },
+      {
+        "name": "DashboardHandlers",
+        "kind": "type"
+      },
+      {
+        "name": "ensureAuthUsers",
+        "kind": "value"
+      },
+      {
+        "name": "escapeHtml",
+        "kind": "value"
+      },
+      {
+        "name": "FixedPort",
+        "kind": "type"
+      },
+      {
+        "name": "isLoopbackHost",
+        "kind": "value"
+      },
+      {
+        "name": "IsolatedStackOptions",
+        "kind": "type"
+      },
+      {
+        "name": "IsolatedStackResult",
+        "kind": "type"
+      },
+      {
+        "name": "latestCode",
+        "kind": "value"
+      },
+      {
+        "name": "LatestCode",
+        "kind": "type"
+      },
+      {
+        "name": "LatestCodeOptions",
+        "kind": "type"
+      },
+      {
+        "name": "listenLoopback",
+        "kind": "value"
+      },
+      {
+        "name": "mailboxOf",
+        "kind": "value"
+      },
+      {
+        "name": "probeHttp",
+        "kind": "value"
+      },
+      {
+        "name": "ProbeResult",
+        "kind": "type"
+      },
+      {
+        "name": "probeTcp",
+        "kind": "value"
+      },
+      {
+        "name": "renderTemplate",
+        "kind": "value"
+      },
+      {
+        "name": "runIsolatedStack",
+        "kind": "value"
+      },
+      {
+        "name": "SignalSource",
+        "kind": "type"
+      },
+      {
+        "name": "StackSignals",
+        "kind": "type"
+      },
+      {
+        "name": "StackStep",
+        "kind": "type"
+      },
+      {
+        "name": "TemplateValue",
+        "kind": "type"
+      },
+      {
+        "name": "untilStopped",
+        "kind": "value"
+      },
+      {
+        "name": "UntilStoppedOptions",
+        "kind": "type"
+      }
+    ],
+    "./sql": [
+      {
+        "name": "ensureRows",
+        "kind": "value"
+      },
+      {
+        "name": "EnsureRowsInput",
+        "kind": "type"
+      },
+      {
+        "name": "Queryable",
+        "kind": "type"
+      },
+      {
+        "name": "rolePasswordStatement",
+        "kind": "value"
+      },
+      {
+        "name": "scramVerifier",
+        "kind": "value"
+      },
+      {
+        "name": "withBootstrapLock",
+        "kind": "value"
+      }
+    ]
+  }
+}

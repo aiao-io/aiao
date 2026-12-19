@@ -3225,6 +3225,26 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
     await expect(push(controller)).rejects.toMatchObject({ code: 'unauthenticated' });
     expect(controller.pendingRequests()).toEqual([]);
   });
+  it('「重试」结果不确定的上传：重发在途时这条待确认记录仍在、不按「服务端没有收到」先清掉，收到回复之后才清（AC#12）', async () => {
+    const { controller, database, ledger } = await setup();
+    database.edit('a');
+    const send = vi
+      .spyOn(controller.api, 'command')
+      .mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试'));
+    await expect(push(controller)).rejects.toMatchObject({ code: 'unavailable' });
+    const upload = pendingUpload(ledger);
+    const reply = Promise.withResolvers<Record<string, unknown>>();
+    send.mockReturnValueOnce(reply.promise);
+    const retry = controller.retryRequest(upload.operationId);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    // 重试的正是这条记录：发出之前的核对（D-29）不核对它自己，记录留到回复到达
+    expect(controller.pendingRequests().map(request => request.operationId)).toEqual([upload.operationId]);
+    expect(controller.message).not.toBe('服务端没有收到上次的推送：修改仍在这条分支上，这次照常发出');
+    reply.resolve({ taskId: 'task', head: upload.head });
+    await retry;
+    expect(controller.pendingRequests()).toEqual([]);
+    expect(controller.task).toMatchObject({ remoteHead: upload.head, unpushed: 0 });
+  });
   it('「确认结果」查到推送已被接受：按已推送记账，云端这个版本只有一份（AC#5）', async () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
@@ -4521,6 +4541,40 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     expect(order).toEqual(['gate', 'begin']);
     expect(controller.gate).toBeNull();
   });
+  it('停在「主干」位置拉取、遮罩期间有保存写进这条分支（拉取不切换，US-332）：落地保留修改、不重建，结束后补上保存即得名、不再停在「主干」位置（ADMIN-US-249）', async () => {
+    const locks = new MemoryLocks();
+    const hub = new MemoryChannelHub();
+    const { controller, space, database, ledger, exchange } = await setup(
+      scope => new SpaceLock(JSON.stringify([scope.userId, scope.teamId, scope.appId]), 'tab-a', locks, hub.open())
+    );
+    ledger.markSpaceLoaded({ userId: 'alice', teamId: 'team', appId: 'assets' });
+    live(controller, space);
+    await database.switchBranch(sharedBranchId);
+    await controller.selectWorkspace({ teamId: 'team', appId: 'assets', name: 'Team' });
+    const trunk = await database.currentBranch();
+    expect(controller.task).toMatchObject({ branchId: trunk, nameSource: 'unnamed', saved: 0 });
+    await mergedShared(space);
+    await controller.refresh();
+    const download = memoryDownload(space);
+    let saved = false;
+    exchange.mockImplementation(async (_workspace, branch, known) => {
+      // 下载途中、遮罩已起：库仍停在这条分支上，一次保存照常写进它（遮罩期间本页不得名）
+      if (!saved && controller.gate?.reason === 'busy') database.edit('saved-during-pull');
+      saved = true;
+      return download(branch, known);
+    });
+    await controller.pullMain();
+    expect(database.branches.get(trunk)?.entries.map(entry => entry.entityId)).toEqual(['saved-during-pull']);
+    await vi.waitFor(() =>
+      expect(controller.task).toMatchObject({
+        branchId: trunk,
+        name: `${alice.email.split('@')[0]}的修改`,
+        nameSource: 'system',
+        saved: 1
+      })
+    );
+    expect(controller.gate).toBeNull();
+  });
   it('首次载入期间不叠遮罩：载入页已挡住页面并写明正在载入，本页的进入与另一个标签页的进入都不起遮罩（ADMIN-US-250 AC#14）', async () => {
     const locks = new MemoryLocks();
     const hub = new MemoryChannelHub();
@@ -5342,6 +5396,39 @@ describe('本机副本自检与修复（ADMIN-US-236）', () => {
     expect(controller.takeLocalCopyReports()).toMatchObject([
       { type: 'found', item: { id: 'local-copy:mirror', values: { v0: 2 }, actions: [{ id: 'move-mirror' }] } }
     ]);
+  });
+
+  it('测试注入的主干镜像误写（write-mirror）：拉取停在落地注入点时写到主干镜像上、库回到本页的分支；放行之后拉取的自检拦下，停到镜像上起 mirror-dirty 遮罩（拉取不再切到镜像之后浏览器用例造误写的办法，US-332）', async () => {
+    let release: () => void = () => undefined;
+    const landing = new Promise<void>(resolve => (release = resolve));
+    let reached = false;
+    const points: Record<string, unknown> = {
+      'pull-landing': () => {
+        reached = true;
+        return landing;
+      }
+    };
+    vi.stubGlobal(testPointsKey, points);
+    const { controller, database } = await setup();
+    await controller.loadSchema();
+    const here = await database.currentBranch();
+    const writeMirror = points['write-mirror'] as (
+      entity: string,
+      records: readonly Record<string, string>[],
+      stay: boolean
+    ) => Promise<string[]>;
+    const pulled = controller.pullMain().catch((reason: unknown) => reason);
+    await vi.waitFor(() => expect(reached).toBe(true));
+    // 拉取停在落地注入点：库还在本页的分支上（落地不切到主干镜像）
+    expect(await database.currentBranch()).toBe(here);
+    const ids = await writeMirror('AssetCategory', [{ name: '甲' }, { name: '乙' }], false);
+    expect(ids).toHaveLength(2);
+    expect(await database.currentBranch()).toBe(here);
+    expect(database.branches.get(sharedBranchId)?.entries.map(entry => entry.entityId)).toEqual(ids);
+    release();
+    expect(await pulled).toMatchObject({ code: 'local-copy', details: { subkind: 'mirror', entryCount: 2 } });
+    expect(controller.gate).toMatchObject({ reason: 'mirror-dirty' });
+    expect(await database.currentBranch()).toBe(sharedBranchId);
   });
 
   it('主干镜像写入触发的遮罩在清单读取在途时等它读完再取名：冷窗口不冻结回退名', async () => {

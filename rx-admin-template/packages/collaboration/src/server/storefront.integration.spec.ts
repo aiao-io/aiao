@@ -5,10 +5,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Command, Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-285 / ADMIN-US-286 的服务端：购物车直写在个人分区（迁移 202612130285），下单与取消是服务端命令、订单副本回到个人分区
@@ -653,7 +657,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
     expect(rows(await as(bob, 'SELECT id FROM public.storefront_my_orders WHERE id = $1', [three['id']]))).toHaveLength(
       1
     );
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect(await copies()).toEqual(expected);
     expect(rows(await as(bob, 'SELECT id FROM public.storefront_my_orders WHERE id = $1', [three['id']]))).toEqual([]);
     expect(
@@ -670,7 +674,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
       logs: (await db.pool.query(`SELECT t::text FROM public.rx_change t WHERE entity IN ${entities} ORDER BY id`)).rows
     });
     const steady = await snapshot();
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect(await snapshot()).toEqual(steady);
   });
 });

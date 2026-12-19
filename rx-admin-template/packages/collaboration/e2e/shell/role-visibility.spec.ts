@@ -182,7 +182,7 @@ async function expectWriteEntries(page: Page, held: readonly Permission[], role:
   await entityTab(page, '资产分类');
   const row = await rowOf(page, '资产分类', 'name', name);
   await expect(editor(page).getByRole('button', { name: t('+ 新增'), exact: true })).toHaveCount(write ? 1 : 0);
-  const readonly = page.getByTestId('space-entity-readonly');
+  const readonly = page.getByTestId('entity-write-blocked');
   if (write) await expect(readonly).toHaveCount(0);
   else await expect(readonly).toContainText(t(roleLabel(role)));
   await expect.poll(() => rowActions(page, row)).toEqual(write ? ['delete-action', 'view-action'] : ['view-action']);
@@ -228,7 +228,7 @@ test(
     await expectEntries(page, ['read'], prId);
     // 实体页：行只读并写明原因，没有新增入口
     await openView(page, '分支');
-    await expect(page.getByTestId('space-entity-readonly')).toContainText(t('只读成员'));
+    await expect(page.getByTestId('entity-write-blocked')).toContainText(t('只读成员'));
     await expect(page.getByRole('button', { name: t('+ 新增'), exact: true })).toHaveCount(0);
     // 顶栏同步按钮：「拉取 ↓M」或「检查更新」，可用，不出现「推送 ↑N」
     await expect(syncAction(page)).not.toHaveAttribute('data-action', 'push');

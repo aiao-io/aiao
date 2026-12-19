@@ -242,7 +242,7 @@ function createResumeTrigger(sm: SyncManager): Observable<unknown> {
  * 包含两条 reactive 链路：
  * 1. 「已连接、网络可达、挂在主检出位上」→ 自动重放 QueryCache 出站队列，离线期间由退避节拍驱动重试，
  *    每个仓库失败仅吞错。changelog 的 `push` 不在其中，见 {@link resumeSync}
- * 2. Remote 实体事件 → 累计 `pullableCount`（仅统计当前激活分支）
+ * 2. Remote 实体事件 → 按记录累计 `pullableCount`（仅统计当前激活分支，同一事务只算一条）
  *
  * 调用方负责管理返回的 subscriptions / removers 生命周期（destroy 时清理）。
  *
@@ -278,18 +278,18 @@ export function setupSyncListeners(sm: SyncManager): {
     subscriptions.push(sub);
   }
 
-  // 2. 只累计当前激活分支的远程变更数量
-  const filterByBranch = async (entities: { branchId?: string }[]): Promise<number> => {
+  // 2. 只累计当前激活分支的远程变更，按记录计：同一事务只算一条（US-226）
+  const filterByBranch = async <E extends { branchId?: string }>(entities: readonly E[]): Promise<E[]> => {
     const branch = await sm.getCurrentBranch();
-    return entities.filter(e => !e.branchId || e.branchId === branch.id).length;
+    return entities.filter(e => !e.branchId || e.branchId === branch.id);
   };
 
   const makeRemoteHandler = (label: string) => {
     return (event: RemoteEntityEvent) => {
       void (async () => {
         try {
-          const count = await filterByBranch(event.entities);
-          if (count > 0) sm.history.incrementPullableCount(count);
+          const changes = await filterByBranch(event.entities);
+          if (changes.length > 0) sm.history.incrementPullableRecords(changes);
         } catch (error) {
           if (!isIgnorableDetachedVersionEventError(error)) {
             console.error(`[SyncManager] ${label} failed:`, error);

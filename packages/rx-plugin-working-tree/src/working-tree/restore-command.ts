@@ -46,7 +46,7 @@
 
 import type { SwitchVersionActions, TransactionExecutor } from '@aiao/rx';
 import { declareTrustedWrite, TrustedWriteIntent, uuid } from '@aiao/rx';
-import { resolveFirstParentReplayPath } from '../commit/commit-ancestry.js';
+import { isBeyondShallowBoundary, resolveFirstParentReplayPath } from '../commit/commit-ancestry.js';
 import type { CommitChangeSet } from '../commit/commit-change-set.entity.js';
 import { decodeCommitChangeSetUnit } from '../commit/commit-codec.js';
 import type { CommitWriteContext } from '../commit/commit-context.js';
@@ -104,6 +104,8 @@ export type WorkingTreeRestoreFailureReason =
   | 'incompatible_schema'
   /** 目标不在当前分支 HEAD 的可达父链上（FR-033） */
   | 'unreachable_target'
+  /** 本库没有目标提交，而当前分支的历史截在浅边界上：目标在还没下载的更早历史里（US-329） */
+  | 'beyond_shallow_boundary'
   /**
    * 目标在历史里，但只经由某个合并提交的**非第一父**可达（US-319）
    *
@@ -169,6 +171,12 @@ export type WorkingTreeRestoreResult =
       readonly ok: false;
       /** 判别位 */
       readonly reason: 'side_branch_target';
+    }
+  | {
+      /** 本库没有目标提交，当前分支的历史截在浅边界上；先导入更早的历史再试，持久状态零变化（US-329） */
+      readonly ok: false;
+      /** 判别位 */
+      readonly reason: 'beyond_shallow_boundary';
     };
 
 /** 三段身份拼成的比较键；空格不会出现在任何一段里，所以拼接不歧义。 */
@@ -506,7 +514,10 @@ export const restoreWorkingTree = async (
   if (state.entryCount !== 0) return { ok: false, reason: 'dirty_working_tree' };
 
   const resolved = await resolveFirstParentReplayPath(executor, ref.headCommitId, target.commitId);
-  if (resolved.kind === 'unreachable') return { ok: false, reason: 'unreachable_target' };
+  if (resolved.kind === 'unreachable') {
+    const beyond = await isBeyondShallowBoundary(executor, ref.headCommitId, target.commitId);
+    return { ok: false, reason: beyond ? 'beyond_shallow_boundary' : 'unreachable_target' };
+  }
   if (resolved.kind === 'side_branch') return { ok: false, reason: 'side_branch_target' };
   const { path } = resolved;
   if (path.length === 0) return noopRestore(state);

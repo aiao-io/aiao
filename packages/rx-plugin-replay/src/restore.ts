@@ -17,7 +17,8 @@ const RESTORE_HINTS: Readonly<Record<Extract<WorkingTreeRestoreResult, { ok: fal
   dirty_working_tree: 'There are uncommitted changes. Commit or discard them before restoring.',
   incompatible_schema: 'This commit was written by an incompatible schema version and cannot be restored.',
   unreachable_target: 'This commit is not on the current branch history.',
-  side_branch_target: 'This commit is only on a merged side branch and cannot be restored from the current branch.'
+  side_branch_target: 'This commit is only on a merged side branch and cannot be restored from the current branch.',
+  beyond_shallow_boundary: 'This commit is beyond the downloaded history. Load earlier history first.'
 };
 
 /**

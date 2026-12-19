@@ -10,12 +10,12 @@ import { MemoryWorkspace } from './memory.testing.js';
  * 邀请预览读取函数 `public.admin_invitation_preview()` 的口径（ADMIN-US-245 AC#17、AC#18）：在 PGlite 上执行迁移里的真实函数，
  * 用最小的 `auth` 与 `admin_private` 桩表代替 Supabase（真实栈上的同类用例见 `read-projections.integration.spec.ts`）。
  * 同一份场景描述另在引擎里跑 `accept()`，两边的状态逐项对照：预览说可加入的邀请，加入真的成功；预览给出的失效状态，
- * 加入给出同名的错误码。
+ * 加入给出同名的错误码。邀请状态约束与预览函数由 `@aiao/supabase-sql` 的邀请模板生成（US-915），通知的类别与详情
+ * 拆在紧随其后的 `202612020245_notification_kinds.sql`，两份按名称顺序一起执行。
  */
-const migration = readFileSync(
-  new URL('../../../../supabase/migrations/202612020245_invitation_preview_decline.sql', import.meta.url),
-  'utf8'
-);
+const migration = ['202612020245_invitation_preview_decline.sql', '202612020245_notification_kinds.sql']
+  .map(name => readFileSync(new URL(`../../../../supabase/migrations/${name}`, import.meta.url), 'utf8'))
+  .join('\n');
 const stubs = `
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;

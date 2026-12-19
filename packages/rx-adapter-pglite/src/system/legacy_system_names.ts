@@ -51,7 +51,7 @@ export const LEGACY_CHANGE_TABLE = 'rxdb_change';
 export const LEGACY_BRANCH_TABLE = 'rxdb_branch';
 
 /**
- * 现名的系统表全集（核心 5 + 同步插件 3 + 工作树插件 12），旧名由 {@link toLegacySystemName} 反推。
+ * 现名的系统表全集（核心 5 + 同步插件 3 + 工作树插件 13），旧名由 {@link toLegacySystemName} 反推。
  *
  * @remarks
  * 运行时的升级不靠这张表：它按目录枚举旧 schema 里的每一张 `rxdb_` 表，按规则改名，所以没装某个插件的进程
@@ -73,6 +73,7 @@ export const CURRENT_SYSTEM_TABLE_NAMES: readonly string[] = Object.freeze([
   'rx_commit_capability',
   'rx_commit_change_set',
   'rx_commit_fork_point',
+  'rx_commit_shallow',
   'rx_working_tree_activation',
   'rx_working_tree_entry',
   'rx_working_tree_materialization_page',

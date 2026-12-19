@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,10 @@ const pathExists = async (filePath: string): Promise<boolean> => {
   }
 };
 
-const waitFor = async (assertion: () => Promise<void>, timeout = 30_000): Promise<void> => {
+/** 负载下（发布前置的全量并行）一次重新生成就要十几秒：CI 放宽等待，本机照旧 */
+const SETTLE_MS = process.env['CI'] ? 50_000 : 30_000;
+
+const waitFor = async (assertion: () => Promise<void>, timeout = SETTLE_MS): Promise<void> => {
   const deadline = Date.now() + timeout;
   let lastError: unknown;
   while (Date.now() < deadline) {
@@ -110,6 +113,9 @@ describe('rxClientGeneratorVitePlugin integration', () => {
       root: fixture.root,
       logLevel: 'silent',
       resolve: { alias: { '@aiao/rx': rxEntry } },
+      // 用例只看插件的重新生成与整页刷新：依赖预构建在后台往 .vite/deps_temp_* 写，关服务器不等它，
+      // 拆夹具时删目录会撞上 ENOTEMPTY。关掉自动发现、不列 include 即整个关掉预构建
+      optimizeDeps: { noDiscovery: true },
       plugins: [
         rxClientGeneratorVitePlugin({
           entities: [fixture.entityFile],
@@ -120,6 +126,11 @@ describe('rxClientGeneratorVitePlugin integration', () => {
     servers.push(server);
     await server.listen();
     const send = vi.spyOn(server.ws, 'send');
+    // 监听器的初次扫描是异步的：没盯上实体文件之前改它，这次改动会被漏掉。监听表按真实路径登记（macOS 的临时目录是符号链接）
+    const entityDir = await realpath(path.dirname(fixture.entityFile));
+    await waitFor(async () => {
+      expect(server.watcher.getWatched()[entityDir]).toContain(path.basename(fixture.entityFile));
+    });
 
     expect(await readFile(fixture.generatedDeclaration, 'utf8')).not.toContain('title: string;');
 

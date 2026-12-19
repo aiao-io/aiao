@@ -81,7 +81,7 @@ US-705 负责块协议、浏览器 / TCP 通道与有界内存实现；本故事
 
 阶段 A 浏览器半边：`pnpm nx run dev-rx-p2p-e2e:e2e-remote`（配置 [playwright.demo.config.ts](../../../apps/dev-rx-p2p-e2e/playwright.demo.config.ts)）。
 demo 的构建产物经 wrangler 起 Worker（静态资源、信令 Durable Object、本地 R2），认证与清单同步走真实 Supabase；
-两个浏览器上下文各登录一台设备，字节一致以两端 OPFS 里落盘文件的 SHA-256 等于清单 `contentHash` 为准，直接读盘，不经应用代码。
+两个浏览器上下文各登录一台设备，字节一致以两端 OPFS 里落盘文件（storage 插件目录 `files/held/`）的 SHA-256 等于清单 `contentHash` 为准，直接读盘，不经应用代码。
 `nx e2e` 有用例失败时也可能返回 0，以 `test-output/playwright/output/.last-run.json` 为准。
 
 - **AC#1**：[transfer.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/transfer.spec.ts)「AC#1」，1 MiB 经 P2P 直传。

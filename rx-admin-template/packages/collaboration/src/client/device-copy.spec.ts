@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
+const platform = vi.hoisted(() => ({ removeAiaoRxIdentityData: vi.fn() }));
+vi.mock('@aiao/rx', async original => ({ ...(await original<typeof import('@aiao/rx')>()), ...platform }));
+
 import { writePendingReads } from './access-change.js';
 import { ActivityLog } from './activity-log.js';
 import { AttentionStore } from './attention.js';
@@ -162,25 +165,49 @@ describe('工作台副本（ADMIN-US-234 AC#5～AC#7）', () => {
     expect(workbenchDropper()).toBeUndefined();
   });
 
-  it('移除走本地适配器的 dropStorage()：按作用域与身份建一个未连接的实例、取本地适配器删库；适配器不支持时拒绝', async () => {
-    const dropStorage = vi.fn(async () => undefined);
-    const getAdapter = vi.fn(async () => ({ dropStorage }));
-    const factory = vi.fn(() => ({ config: { sync: { local: { adapter: 'sqlite-wasm' } } }, getAdapter }));
+  it('移除走平台的按身份移除：按作用域与身份建一个未连接的实例交给它、带确认；适配器删不掉存储时拒绝', async () => {
+    platform.removeAiaoRxIdentityData.mockResolvedValue({ status: 'removed', databases: ['team'] });
+    const adapter: { dropStorage?: () => Promise<void>; canDropStorage?: () => boolean } = {
+      dropStorage: vi.fn(async () => undefined),
+      canDropStorage: () => true
+    };
+    const getAdapter = vi.fn(async () => adapter);
+    const rx = { config: { sync: { local: { adapter: 'sqlite-wasm' } } }, getAdapter };
+    const factory = vi.fn(() => rx);
     await dropWorkbenchCopy(factory as unknown as TeamDatabaseFactory, scope, identity);
     expect(factory).toHaveBeenCalledWith(scope, identity);
     expect(getAdapter).toHaveBeenCalledWith('sqlite-wasm');
-    expect(dropStorage).toHaveBeenCalledOnce();
-    getAdapter.mockResolvedValueOnce({} as never);
+    expect(platform.removeAiaoRxIdentityData).toHaveBeenCalledWith({ identity, databases: [rx], discardPending: true });
+
+    adapter.canDropStorage = () => false;
     await expect(dropWorkbenchCopy(factory as unknown as TeamDatabaseFactory, scope, identity)).rejects.toMatchObject({
       code: 'configuration'
+    });
+    delete adapter.dropStorage;
+    await expect(dropWorkbenchCopy(factory as unknown as TeamDatabaseFactory, scope, identity)).rejects.toMatchObject({
+      code: 'configuration'
+    });
+    expect(platform.removeAiaoRxIdentityData).toHaveBeenCalledOnce();
+  });
+
+  it('还有页面开着工作台的库：平台整次拒绝，这里抛 locked、什么都不清', async () => {
+    platform.removeAiaoRxIdentityData.mockResolvedValueOnce({ status: 'blocked', database: 'team', reason: 'timeout' });
+    const factory = () => ({
+      config: { sync: { local: { adapter: 'sqlite-wasm' } } },
+      getAdapter: async () => ({ dropStorage: async () => undefined })
+    });
+    await expect(dropWorkbenchCopy(factory as unknown as TeamDatabaseFactory, scope, identity)).rejects.toMatchObject({
+      code: 'locked',
+      message: '工作台仍在其他标签页里开着：关闭那些标签页后重试'
     });
   });
 
   it('删库失败原样抛出，什么都不清（调用方据此保留副本与本机记录）', async () => {
     const failure = new Error('IndexedDB database "x" is still open elsewhere');
+    platform.removeAiaoRxIdentityData.mockRejectedValueOnce(failure);
     const factory = () => ({
       config: { sync: { local: { adapter: 'sqlite-wasm' } } },
-      getAdapter: async () => ({ dropStorage: () => Promise.reject(failure) })
+      getAdapter: async () => ({ dropStorage: async () => undefined })
     });
     await expect(dropWorkbenchCopy(factory as unknown as TeamDatabaseFactory, scope, identity)).rejects.toBe(failure);
   });

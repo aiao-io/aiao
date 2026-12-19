@@ -578,7 +578,8 @@ test(
     ] as const)
       await expectBucketDenied(gateway, who, 'AdminOrder', workbench, label);
 
-    // 三名成员：另得到这个工作台的分区，授权函数交出工作台与自己的权限（角色预设），拉得到工作台分区
+    // 三名成员：另得到这个工作台的分区，授权函数交出工作台与自己的权限（角色预设），拉得到工作台分区。ADMIN-US-290 阶段 A 起授权函数
+    // 另交出团队的作用域 team:<团队>（读成员表的镜像，平台的团队读取认它，不是日志同步的分区），权限与工作台相同
     for (const [role, who] of [
       ['admin', admin],
       ['editor', editor],
@@ -586,6 +587,7 @@ test(
     ] as const) {
       expect(await bucketsOf(who), `${role} 的分区`).toEqual(['public', userBucket(who), workbench]);
       expect(await grantsOf(gateway, who), `${role} 的授权`).toEqual([
+        { scope: `team:${fixture.workbench.teamId}`, permissions: fixture.permissions[role] },
         { scope: workbench, permissions: fixture.permissions[role] },
         own(who)
       ]);
@@ -1374,6 +1376,7 @@ test(
           'entity',
           'entityId',
           'namespace',
+          'transactionId',
           'type'
         ]);
         expect(notice).toMatchObject({ namespace: 'public', entity: 'PublishedCatalogItem', bucket: 'public' });

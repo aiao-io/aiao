@@ -6,7 +6,8 @@
  * （`commit/commit-fork-point.ts`），切过去由历史插件沿谱系折叠出来。只建不切，切换由调用方接着调 `switchBranch()`。
  *
  * 判定：目标必须在当前分支 HEAD 沿**全部父链**的可达集里（`isCommitReachable`），提交图损坏先抛。被拒的三种成因走返回值，
- * 与 `restore()` 一样不是崩溃。
+ * 与 `restore()` 一样不是崩溃。给了 `sourceBranchId` 时这几样都换到那条分支上判（US-332：拉取把远端提交导入非激活的主干镜像之后，
+ * 不切过去就从它的新头建工作分支）。
  *
  * 可达性在这里**不**与 restore 同口径（US-319 起两者才分开）：restore 要从这条分支的数据**撤销**到目标，只能沿第一父链；
  * 从提交建分支不撤销任何东西，数据由那个提交自己记下的分叉点给出。合并进来的侧枝上的提交只要有分叉点
@@ -16,7 +17,7 @@
 
 import type { TransactionExecutor } from '@aiao/rx';
 import { AiaoRxBranch, AiaoRxError } from '@aiao/rx';
-import { isCommitReachable } from '../commit/commit-ancestry.js';
+import { isBeyondShallowBoundary, isCommitReachable } from '../commit/commit-ancestry.js';
 import type { CommitForkPoint } from '../commit/commit-fork-point.entity.js';
 import { isForkPointLineageRewritten, readCommitForkPoint } from '../commit/commit-fork-point.js';
 import { assertCommitGraphIntact } from '../commit/commit-graph-guard.js';
@@ -28,13 +29,15 @@ import { readActiveBranchToken } from './capture-runtime.js';
  *
  * @remarks
  * - `unreachable_target`：不在当前分支 HEAD 沿全部父链的可达集里（与 restore 同名；侧枝提交在这里算可达，见文件头）；
+ * - `beyond_shallow_boundary`：本库没有这个提交，而当前分支的历史截在浅边界上——它在还没下载的更早历史里（US-329）；
  * - `fork_point_unknown`：这个提交没有记下分叉点——分叉点表出现之前的提交、metadata-only 分支首次物化写下的基线，
  *   或导入进来、只作为合并侧枝入库的提交（US-319：它的 ChangeSet 从没在本库落过业务表）；
  * - `history_rewritten`：提交之后有过撤销或重做，改动了新分支要继承的那段变更日志，切过去读到的已经不是那次提交时的数据。
  *
  * @public
  */
-export type WorkingTreeBranchFromCommitRejection = 'unreachable_target' | 'fork_point_unknown' | 'history_rewritten';
+export type WorkingTreeBranchFromCommitRejection =
+  'unreachable_target' | 'beyond_shallow_boundary' | 'fork_point_unknown' | 'history_rewritten';
 
 /**
  * {@link WorkingTreeManager.checkBranchFromCommit} 的结果
@@ -72,6 +75,19 @@ export type WorkingTreeCreateBranchFromCommitResult =
       readonly reason: WorkingTreeBranchFromCommitRejection;
     };
 
+/**
+ * {@link WorkingTreeManager.checkBranchFromCommit} 与 {@link WorkingTreeManager.createBranchFromCommit} 的选项
+ *
+ * @public
+ */
+export interface WorkingTreeBranchFromCommitOptions {
+  /**
+   * 判可达性用的分支：提交须在它的 HEAD 沿全部父链可达，损坏守卫与浅边界也在它上面判；缺省是当前激活分支。
+   * 拉取把远端提交导入非激活分支（`importCommitsToBranch()`）之后，不切过去就从它的新头建分支（US-332）。
+   */
+  readonly sourceBranchId?: string;
+}
+
 /** 判定通过时交回的分叉点；被拒时同 {@link WorkingTreeBranchFromCommitCheck}。 */
 type BranchFromCommitPlan =
   | { readonly ok: true; readonly forkPoint: CommitForkPoint }
@@ -82,21 +98,25 @@ type BranchFromCommitPlan =
  *
  * @param executor - 受管事务的执行器
  * @param commitId - 目标提交
+ * @param options - 见 {@link WorkingTreeBranchFromCommitOptions}
  * @returns 能建时交回它的分叉点，否则交回成因
- * @throws CommitGraphCorruptedError 当前分支的提交图已损坏（FR-051）
+ * @throws CommitGraphCorruptedError 源分支（缺省为当前分支）的提交图已损坏（FR-051）
+ * @throws {@link AiaoRxError} 源分支不存在时
  *
  * @remarks
  * 不看当前分支的工作树与恢复会话：新分支只继承那个提交，当前分支一格都不动。
  */
 export const planBranchFromCommit = async (
   executor: TransactionExecutor,
-  commitId: string
+  commitId: string,
+  options: WorkingTreeBranchFromCommitOptions = {}
 ): Promise<BranchFromCommitPlan> => {
-  const { branchId } = await readActiveBranchToken(executor);
+  const branchId = options.sourceBranchId ?? (await readActiveBranchToken(executor)).branchId;
   await assertCommitGraphIntact(executor, branchId);
   const { headCommitId } = await readCommitBranchRef(executor, branchId);
   if (!(await isCommitReachable(executor, headCommitId, commitId))) {
-    return { ok: false, reason: 'unreachable_target' };
+    const beyond = await isBeyondShallowBoundary(executor, headCommitId, commitId);
+    return { ok: false, reason: beyond ? 'beyond_shallow_boundary' : 'unreachable_target' };
   }
   const forkPoint = await readCommitForkPoint(executor, commitId);
   if (!forkPoint) return { ok: false, reason: 'fork_point_unknown' };

@@ -18,14 +18,15 @@
 
 import { AiaoRx, SyncType, type EntityType, type Plugin } from '@aiao/rx';
 import type { TransactionFun } from '@aiao/rx-adapter-sqlite-core';
-import type { AdapterFactory } from '@aiao/rx-adapter-sqlite-core/testing';
+import type { AdapterFactory, DeviceStorageHarness } from '@aiao/rx-adapter-sqlite-core/testing';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { queryCountOf, registerQueryCount, type EncryptedAdapterFactory } from '@aiao/rx-test/encrypted';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   AiaoRxAdapterTauri,
+  DESKTOP_DEFAULT_DATABASE_SUFFIX,
   DesktopSqliteClient,
   TAURI_ADAPTER_NAME,
   type DesktopHostTransport
@@ -121,6 +122,7 @@ async function createRustAdapter(options?: Record<string, unknown>): Promise<Que
     /** 本库所属的作用域（US-039） */
     access?: { readonly scope: string };
     plugins?: readonly Plugin[];
+    remoteAdapter?: string;
   };
   const entities = rawOptions.entities?.slice() ?? [];
   const plugins = rawOptions.plugins ?? [];
@@ -131,6 +133,7 @@ async function createRustAdapter(options?: Record<string, unknown>): Promise<Que
     ...(rawOptions.access === undefined ? {} : { access: rawOptions.access }),
     sync: {
       local: { adapter: TAURI_ADAPTER_NAME },
+      ...(rawOptions.remoteAdapter === undefined ? {} : { remote: { adapter: rawOptions.remoteAdapter } }),
       type: SyncType.None
     }
   });
@@ -162,9 +165,34 @@ async function createRustAdapter(options?: Record<string, unknown>): Promise<Que
   return adapter;
 }
 
+/**
+ * 给套件自己建的实例造一个连共享 Rust 宿主的适配器（US-042 / US-243）：宿主按库名各开一个文件。
+ *
+ * @param db - 套件建的实例
+ * @returns 尚未连接的适配器
+ */
+export const createRustStorageAdapter = (db: AiaoRx): AiaoRxAdapterTauri =>
+  new AiaoRxAdapterTauri(db, { transport: ensureHost().transport });
+
+/**
+ * 本机存储共享套件的持久档（US-042 / US-243）。
+ *
+ * @remarks
+ * 库文件在宿主的工作区里，直接看工作区有没有这个文件。不建库判断存储要宿主提供请求，与 Electron 一样没有
+ * （`inspectStorage()` 缺席）。
+ */
+const deviceStorage: DeviceStorageHarness = {
+  adapterName: TAURI_ADAPTER_NAME,
+  createAdapter: createRustStorageAdapter,
+  storagePresent: async db =>
+    existsSync(rustDatabasePath(ensureHost().workspace, `${db.config.dbName}${DESKTOP_DEFAULT_DATABASE_SUFFIX}`)),
+  inspectionUnsupported: '库文件在 Rust 宿主进程里，宿主没有不建库判断存储的请求'
+};
+
 /** 驱动 `@aiao/rx-adapter-sqlite-core/testing` 共享套件的 Rust 宿主适配器工厂。 */
 export const rustAdapterFactory: AdapterFactory = {
   name: TAURI_ADAPTER_NAME,
+  deviceStorage,
 
   async createAdapter<T = unknown>(options?: Record<string, unknown>): Promise<T> {
     return (await createRustAdapter(options)) as T;
@@ -209,4 +237,19 @@ export async function readRustDatabaseFile(adapter: unknown): Promise<Uint8Array
   const filePath = rustDatabasePath(ensureHost().workspace, databaseName);
   const chunks = [filePath, `${filePath}-wal`].filter(existsSync).map(path => readFileSync(path));
   return new Uint8Array(Buffer.concat(chunks));
+}
+
+/**
+ * Rust 宿主工作区里属于这个适配器的库文件：主库与它的日志旁文件。
+ *
+ * @param adapter - 被测适配器，取其 `databaseName` 定位文件
+ * @returns 文件名，按字典序；`rx-data/` 还没建出来时为空
+ */
+export function rustDatabaseFilesOf(adapter: AiaoRxAdapterTauri): string[] {
+  const { databaseName } = adapter;
+  const directory = dirname(rustDatabasePath(ensureHost().workspace, databaseName));
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory)
+    .filter(name => name.startsWith(databaseName))
+    .sort();
 }

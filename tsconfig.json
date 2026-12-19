@@ -7,6 +7,18 @@
   "files": [],
   "references": [
     {
+      "path": "./packages/error-reporting"
+    },
+    {
+      "path": "./packages/supabase-dev"
+    },
+    {
+      "path": "./packages/supabase-jwt"
+    },
+    {
+      "path": "./packages/supabase-sql"
+    },
+    {
       "path": "./packages/utils"
     },
     {
@@ -242,6 +254,18 @@
     },
     {
       "path": "./packages/rx-plugin-tree-vue"
+    },
+    {
+      "path": "./packages/rx-plugin-team"
+    },
+    {
+      "path": "./packages/rx-plugin-team-angular"
+    },
+    {
+      "path": "./packages/rx-plugin-team-react"
+    },
+    {
+      "path": "./packages/rx-plugin-team-vue"
     },
     {
       "path": "./packages/rx-plugin-board"

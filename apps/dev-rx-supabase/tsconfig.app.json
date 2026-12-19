@@ -60,6 +60,9 @@
     },
     {
       "path": "../../modules/angular/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/supabase-sql/tsconfig.lib.json"
     }
   ]
 }

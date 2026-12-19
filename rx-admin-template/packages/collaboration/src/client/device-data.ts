@@ -6,8 +6,10 @@
  * （ADMIN-US-267）：本机数据那一行（`local`）删去，旧库不打开、不列、不删（D-11 第 4 条）。D-29 之后没有「从备份恢复…」：ADMIN-US-268 只在移除确认里补写云端重建的范围。行只读本机记录，不打开团队库；别的账号的数据不读、不列、
  * 不删。
  *
+ * 工作台副本那一行的占用读平台的按库占用（根 US-242，不打开团队库）。
+ *
  * 移除工作台副本的顺序固定：经账号通道询问各标签页（任一有未保存的输入即拦下并指出页面）→ 确认框写明将永久丢失的项数与开着工作台的
- * 标签页个数 → 让开着工作台的标签页（含本页）关库、停在说明页 → 平台 `dropStorage()` → 成功之后才清本机记录与协作包自有存储。删库
+ * 标签页个数 → 让开着工作台的标签页（含本页）关库、停在说明页 → 平台的按身份移除（根 US-042）→ 成功之后才清本机记录与协作包自有存储。删库
  * 失败时什么都不清，通知离开过的标签页回到工作台，那一行标为失败并写明原因与下一步，可重试（AC#6）。
  *
  * 全部移除并退出（AC#7）逐项进行：工作台副本 → 该账号的本机记录 → 退出账号；任何一步失败即停，已移除的不恢复，逐项显示结果，从
@@ -18,7 +20,13 @@ import { demand } from '../model.js';
 
 import { askTabs, keepTabs, leaveTabs, pageId, type AccountChannel, type TabAnswer } from './account-channel.js';
 import type { AttentionStorage } from './attention.js';
-import { clearWorkbenchStorage, dropWorkbenchCopy, workbenchCopy, type WorkbenchCopy } from './device-copy.js';
+import {
+  clearWorkbenchStorage,
+  dropWorkbenchCopy,
+  workbenchCopy,
+  workbenchCopyUsage,
+  type WorkbenchCopy
+} from './device-copy.js';
 import { alert, button, element, modal, modalActions } from './elements.js';
 import { dateTime } from './format.js';
 import { clearOrderCopy, orderCopies, type OrderCopy } from './order-copy.js';
@@ -49,8 +57,6 @@ export interface DeviceDataOptions {
   readonly orderDatabase?: () => Promise<OrderDatabaseFactory>;
   /** 按账号派生的标签页通道；运行时没有时不询问 */
   readonly channel: () => AccountChannel | undefined;
-  /** 本站点占用存储的估算（`navigator.storage.estimate()`）；没有时不显示占用 */
-  readonly estimate?: () => Promise<{ readonly usage?: number }>;
   /** 是否在线 */
   readonly online: () => boolean;
   /** 退出前运行未保存输入检查，必须在删库之前执行。 */
@@ -106,19 +112,22 @@ export function openDeviceData(options: DeviceDataOptions, removeAllOnOpen = fal
   let busy = false;
   let preflightAnswers: TabAnswer[] = [];
 
-  void options.estimate?.().then(estimate => {
-    if (estimate.usage === undefined) return;
-    usage.textContent = tx('本站点共占用约 {v0} MB（整个站点的估算，不是单个副本）', {
-      v0: (estimate.usage / 1_048_576).toFixed(1)
-    });
-    usage.hidden = false;
-  });
-
   const scopeOf = (copy: WorkbenchCopy): SpaceScope => ({
     userId: options.userId,
     teamId: copy.teamId,
     appId: copy.appId
   });
+
+  /** 工作台副本在此设备上的占用（平台按库读占用，US-242）：不打开团队库；没有副本、不给团队库工厂或后端读不了时不显示 */
+  const showUsage = async () => {
+    const copy = workbenchCopy(options.storage, options.userId);
+    if (!copy || !options.teamDatabase) return;
+    const bytes = await workbenchCopyUsage(await options.teamDatabase(), scopeOf(copy), options.identity());
+    if (bytes === null) return;
+    usage.textContent = tx('工作台副本在此设备上占用约 {v0} MB', { v0: (bytes / 1_048_576).toFixed(1) });
+    usage.hidden = false;
+  };
+  void showUsage();
 
   const render = () => {
     const copy = workbenchCopy(options.storage, options.userId);

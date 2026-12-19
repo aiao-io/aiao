@@ -142,7 +142,7 @@ type RemoteEntityEvent = EntityRemoteCreatedEvent | EntityRemoteUpdatedEvent | E
 type RemoteEventHandler = (event: RemoteEntityEvent) => void;
 type SyncBranches = () => Promise<void>;
 type GetCurrentBranch = () => Promise<{ id: string }>;
-type IncrementPullableCount = (count: number) => void;
+type IncrementPullableRecords = (changes: readonly AiaoRxEntityRemoteCreatedEventData[]) => void;
 
 type Push = () => Promise<{ pushed: number }>;
 
@@ -163,7 +163,7 @@ type SyncListenerHarness = {
   connected$: BehaviorSubject<boolean>;
   emit: (event: RemoteEntityEvent) => void;
   getCurrentBranch: ReturnType<typeof vi.fn<GetCurrentBranch>>;
-  incrementPullableCount: ReturnType<typeof vi.fn<IncrementPullableCount>>;
+  incrementPullableRecords: ReturnType<typeof vi.fn<IncrementPullableRecords>>;
   listeners: Map<RemoteEventType, Set<RemoteEventHandler>>;
   push: ReturnType<typeof vi.fn<Push>>;
   reachability: ReachabilityMonitor;
@@ -248,7 +248,7 @@ const createHarness = (options: HarnessOptions = {}): SyncListenerHarness => {
   // 两个 changelog 探针不接受覆写：自动轮次一步都不该碰它们，用例只断言「没被调过」
   const syncBranches = vi.fn<SyncBranches>(() => Promise.resolve());
   const getCurrentBranch = vi.fn<GetCurrentBranch>(options.getCurrentBranch ?? (() => Promise.resolve({ id: 'main' })));
-  const incrementPullableCount = vi.fn<IncrementPullableCount>();
+  const incrementPullableRecords = vi.fn<IncrementPullableRecords>();
   const push = vi.fn<Push>(() => Promise.resolve({ pushed: 0 }));
   const reachability = options.reachability ?? detachedReachability();
   // 与插件 install() 同序：先 watch() 再接监听器。监视器只在有订阅方时排退避节拍，
@@ -285,7 +285,7 @@ const createHarness = (options: HarnessOptions = {}): SyncListenerHarness => {
     syncBranches,
     push,
     getCurrentBranch,
-    history: { incrementPullableCount } as unknown as SyncHistoryBridge
+    history: { incrementPullableRecords } as unknown as SyncHistoryBridge
   } as unknown as SyncManager;
   const result = setupSyncListeners(syncManager);
 
@@ -299,7 +299,7 @@ const createHarness = (options: HarnessOptions = {}): SyncListenerHarness => {
       }
     },
     getCurrentBranch,
-    incrementPullableCount,
+    incrementPullableRecords,
     listeners,
     push,
     reachability,
@@ -776,10 +776,24 @@ describe('setupSyncListeners remote events', () => {
       await settleDetachedTasks();
 
       expect(harness.getCurrentBranch).toHaveBeenCalledTimes(1);
-      expect(harness.incrementPullableCount).toHaveBeenCalledOnce();
-      expect(harness.incrementPullableCount).toHaveBeenCalledWith(2);
+      expect(harness.incrementPullableRecords).toHaveBeenCalledOnce();
+      expect(harness.incrementPullableRecords.mock.calls[0][0].map(change => change.id)).toEqual([
+        'current',
+        'branchless'
+      ]);
     });
   }
+
+  it('把当前分支的变更连同事务交给按记录累加（US-226）', async () => {
+    const harness = createHarness();
+    const inTransaction = { ...createRemoteEntity('INSERT', 'a', 'main'), transactionId: 't1' };
+    const sameTransaction = { ...createRemoteEntity('INSERT', 'b', 'main'), transactionId: 't1' };
+
+    harness.emit(new EntityRemoteCreatedEvent([inTransaction, sameTransaction]));
+    await settleDetachedTasks();
+
+    expect(harness.incrementPullableRecords).toHaveBeenCalledWith([inTransaction, sameTransaction]);
+  });
 
   it('does not increment when every entity belongs to another branch', async () => {
     const harness = createHarness();
@@ -793,7 +807,7 @@ describe('setupSyncListeners remote events', () => {
     await settleDetachedTasks();
 
     expect(harness.getCurrentBranch).toHaveBeenCalledTimes(1);
-    expect(harness.incrementPullableCount).not.toHaveBeenCalled();
+    expect(harness.incrementPullableRecords).not.toHaveBeenCalled();
   });
 
   const ignorableErrors: ReadonlyArray<readonly [string, unknown, RemoteEventCase]> = [
@@ -810,7 +824,7 @@ describe('setupSyncListeners remote events', () => {
       harness.emit(eventCase.create([createRemoteEntity('INSERT', name)]));
       await settleDetachedTasks();
 
-      expect(harness.incrementPullableCount).not.toHaveBeenCalled();
+      expect(harness.incrementPullableRecords).not.toHaveBeenCalled();
       expect(consoleError).not.toHaveBeenCalled();
     });
   }
@@ -862,6 +876,6 @@ describe('setupSyncListeners cleanup lifecycle', () => {
 
     expect(flushOutbox).not.toHaveBeenCalled();
     expect(harness.getCurrentBranch).not.toHaveBeenCalled();
-    expect(harness.incrementPullableCount).not.toHaveBeenCalled();
+    expect(harness.incrementPullableRecords).not.toHaveBeenCalled();
   });
 });

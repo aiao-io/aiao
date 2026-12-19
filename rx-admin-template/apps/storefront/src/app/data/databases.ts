@@ -1,6 +1,7 @@
 import {
   AiaoRx,
   cloneEntityClasses,
+  removeAiaoRxIdentityData,
   RX_ANONYMOUS_SUBJECT,
   sha256Hex,
   SyncType,
@@ -157,25 +158,19 @@ export function createUserDatabase(
   return { rx: withRemoteAdapter(withLocalAdapter(rx), client, 'user'), entities };
 }
 
-/** 能删存储的本地适配器（平台 `AiaoRxAdapterLocalBase.dropStorage()`）。 */
-interface DroppableAdapter {
-  dropStorage(): Promise<void>;
-}
-
-const droppable = (adapter: object): adapter is DroppableAdapter =>
-  typeof (adapter as Partial<DroppableAdapter>).dropStorage === 'function';
-
 /**
- * 删掉此设备上这个账号的用户库（退出时，ADMIN-US-285 AC#9）：按同一个库名与身份建一个未连接的实例，取本地适配器删库。
- * 调用方先关掉开着的那个实例；库还被别的连接占着时平台抛错。
+ * 删掉此设备上这个账号的用户库（退出时，ADMIN-US-285 AC#9）：按同一个库名与身份建一个未连接的实例，交给平台的按身份移除（US-042）。
+ * 调用方先关掉开着的那个实例；平台再让别的标签页放开这个库，拿不到独占时整次拒绝。
  *
  * @param name - 库名
  * @param identity - 身份
- * @throws 本地适配器不支持删库、或删除失败时抛错
+ * @throws 别的标签页不放开这个库、本地适配器不支持删库、或删除失败时抛错
+ *
+ * @remarks
+ * 退出即清理是本应用的选择（平台不自动清理，epic-015 决策 2）：退出时购物车里没推上去的改动一并丢弃，所以带 `discardPending`。
  */
 export async function dropUserDatabase(name: string, identity: AiaoRxIdentity): Promise<void> {
   const { rx } = createUserDatabase(name, identity, () => Promise.reject(new Error('not connected')));
-  const adapter: object = await rx.getAdapter(LOCAL_ADAPTER);
-  if (!droppable(adapter)) throw new Error('The local adapter cannot drop its storage.');
-  await adapter.dropStorage();
+  const result = await removeAiaoRxIdentityData({ identity, databases: [rx], discardPending: true });
+  if (result.status !== 'removed') throw new Error('The user database is still open in another tab.');
 }

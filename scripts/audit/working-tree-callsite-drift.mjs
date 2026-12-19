@@ -151,7 +151,9 @@ export const LINE_DRIFT_TOLERANCE = 40;
 export const KNOWN_NON_PRIMITIVE_RECEIVERS = Object.freeze({
   versionManager: 'VersionManager 的公开 API，不是适配器写原语；它内部那次 adapter.switchBranch 才是（登记表 #1）',
   'rx.versionManager': '同上，经 AiaoRX 门面拿到的 VersionManager',
-  remoteAdapter: '远端 mergeChanges 重载；epic-006「受信调用点登记表」明确把它排除在 4 个挂载点之外'
+  remoteAdapter: '远端 mergeChanges 重载；epic-006「受信调用点登记表」明确把它排除在 4 个挂载点之外',
+  checkout:
+    '团队插件的 TeamCommitCheckout（US-336 压缩合并的落地）：switchBranch 转给 VersionManager.switchBranch、importCommitsToBranch 转给 WorkingTreeManager 的公开 API，都不是适配器写原语；真正的写在它们里面（登记表 #1 与工作树的导入）'
 });
 
 /** 静态扫描不进的目录名（epic-006「受信调用点登记表」的排除段，外加构建与缓存产物）。 */

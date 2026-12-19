@@ -116,7 +116,11 @@ function mount(controller: CollaborationController) {
   const all = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)];
   const bell = () => q<HTMLButtonElement>('[data-testid="shell-notifications"]')!;
   const filter = (key: string) => q<HTMLButtonElement>(`[data-testid="notification-filter"][data-filter="${key}"]`)!;
-  return { host, navigate, unmount, q, all, bell, filter };
+  /** 内核发布一次（同步工作台的任何变化都会通知） */
+  const publish = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  return { host, navigate, unmount, q, all, bell, filter, publish };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -252,6 +256,30 @@ describe('顶栏通知铃铛（ADMIN-US-265 AC#1、AC#7）', () => {
     expect(view.q('[data-testid="notification-panel"]')!.textContent).toContain('读取于');
     rows[1].click();
     expect(view.navigate).toHaveBeenCalledWith('/pull/pr-1');
+  });
+  it('内核与控制器的发布不重建铃铛：仍是原来的按钮，未读数就地更新；按下与松开之间的发布不吞掉点击', async () => {
+    const controller = stub([sample('mentioned', 'm'), sample('review-requested', 'r')]);
+    const view = mount(controller);
+    const bell = view.bell();
+    view.publish();
+    controller.dispatchEvent(new Event('change'));
+    expect(view.bell()).toBe(bell);
+    // 另一个标签页标了已读：未读数与名称就地更新
+    await controller.run({ type: 'read_notice', id: 'm' });
+    expect(view.bell()).toBe(bell);
+    expect(bell.dataset['unread']).toBe('1');
+    expect(bell.getAttribute('aria-label')).toBe('通知（1 条未读）');
+    expect(bell.querySelector('.badge')?.textContent).toBe('1');
+    bell.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }) as unknown as Event);
+    view.publish();
+    expect(view.bell()).toBe(bell);
+    bell.click();
+    expect(view.q('[data-testid="notification-panel"]')).not.toBeNull();
+    expect(bell.getAttribute('aria-expanded')).toBe('true');
+    bell.click();
+    expect(view.q('[data-testid="notification-panel"]')).toBeNull();
+    expect(view.bell()).toBe(bell);
+    expect(bell.getAttribute('aria-expanded')).toBe('false');
   });
   it('卸载后不再随控制器重绘', () => {
     const controller = stub([sample('mentioned', 'm')]);

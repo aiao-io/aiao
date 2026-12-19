@@ -402,6 +402,7 @@ describe('pullRepository', () => {
     expect(result).toEqual({
       repository: { namespace: 'public', entity: 'PullSliceItem' },
       pulled: 0,
+      pulledRecords: 0,
       compacted: 0,
       applied: 0,
       hasMore: false,
@@ -437,6 +438,26 @@ describe('pullRepository', () => {
     expect(syncRecord.lastPullRemoteChangeId).toBe(12);
     expect(harness.syncUpdate).toHaveBeenCalledTimes(2);
     expect(harness.mergeChanges).toHaveBeenCalledTimes(2);
+  });
+
+  it('pulledRecords 按记录计：同一事务跨页只算一条，不在事务里的各算一条（US-226）', async () => {
+    const syncRecord = createSyncRecord('PullSliceItem', 4);
+    const inTransaction = (id: number): RemoteChange => ({
+      ...createRemoteChange(id),
+      transactionId: '33333333-3333-4333-8333-333333333333'
+    });
+    const harness = createHarness({
+      syncRecords: [syncRecord],
+      remoteChanges: [inTransaction(5), inTransaction(9), inTransaction(12), createRemoteChange(13)]
+    });
+
+    const result = await pullRepository(harness.vm, 'public', 'PullSliceItem', {
+      includeRelated: false,
+      limit: 2,
+      fetchAll: true
+    });
+
+    expect(result).toMatchObject({ pulled: 4, pulledRecords: 2 });
   });
 
   describe('每一轮落库之前再核对远端身份', () => {
@@ -1135,6 +1156,7 @@ describe('pullRepository 的级联把外键环当一个单元拉（US-038）', (
   const batchProgress = (): PullRepositoryResult => ({
     repository: { namespace: 'public', entity: 'CascadeCycleOwner' },
     pulled: 2,
+    pulledRecords: 2,
     compacted: 0,
     applied: 2,
     hasMore: false,

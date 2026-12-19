@@ -1,5 +1,5 @@
+import { unverifiedClaims } from '@aiao/supabase-jwt';
 import { demand, type QuotaSettings } from '../model.js';
-import { base64UrlJson } from './encoding.js';
 import { defaultQuota } from './quota.js';
 import { isServiceRoleUser } from './service-role.js';
 
@@ -8,7 +8,7 @@ export function assertPublicKey(key: string): void {
   if (key.startsWith('sb_publishable_')) return;
   let role: unknown;
   try {
-    role = (base64UrlJson(key.split('.')[1] ?? '') as { role?: unknown } | null)?.role;
+    role = unverifiedClaims(key)['role'];
   } catch {
     role = undefined;
   }

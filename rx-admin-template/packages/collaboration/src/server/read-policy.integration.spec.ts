@@ -5,10 +5,15 @@ import { taskCommit } from '../commit.testing.js';
 import { teamAccessScope, type Command, type Identity, type Permission, type Records } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
-import { installOn, registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import {
+  installOn,
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-280：读取判定与授权函数、引擎同口径——成员启用、带 read、邮箱已验证。
@@ -322,7 +327,8 @@ describe('全量重跑不回退（AC#10）', () => {
         '202611160001_collaboration.sql',
         '202611170004_supabase_native.sql',
         '202611180002_exchange_commits.sql',
-        '202612070248_quota.sql',
+        // 配额那一份改由模板生成之后，工作台投影的这一处定义拆在紧随其后的回填迁移里（US-915）
+        '202612070248_quota_usage_backfill.sql',
         '202612080265_review_inbox.sql',
         '202612090264_approval_retention.sql'
       ])
@@ -362,7 +368,7 @@ describe('全量重跑不回退（AC#10）', () => {
     } finally {
       await watcher.end();
       // 补完中止的那一轮
-      await rerunProductMigrations(db.pool);
+      await rerunProductMigrationsOn(db.pool);
     }
   }, 180_000);
 });

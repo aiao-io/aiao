@@ -24,13 +24,17 @@ export * from './entity-detail/write-conflict.js';
 export * from './entity-dialog/headless.js';
 export * from './entity-table/headless.js';
 
-// Entity List（US-028 手动排序；US-315 撤销 / 重做停用说明）
+// Entity List（US-028 手动排序；US-315 撤销 / 重做停用说明；US-403 默认列表的活查询）
+export * from './entity-list/cursor-watch.js';
 export * from './entity-list/data-source.js';
 export * from './entity-list/headless.js';
 export * from './entity-list/history-barrier.js';
 export * from './entity-list/list-view-settings.js';
 export * from './entity-list/list-view.js';
 export * from './entity-list/manual-order-list.js';
+export * from './entity-list/repository-list.js';
+export * from './entity-list/row-changes.js';
+export * from './entity-list/row-decoration.js';
 export * from './entity-list/types.js';
 
 // Entity Form

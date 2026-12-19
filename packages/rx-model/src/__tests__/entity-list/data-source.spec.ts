@@ -2,11 +2,13 @@ import { PropertyType } from '@aiao/rx';
 import { describe, expect, it, vi } from 'vitest';
 import {
   projectEntityList,
+  readOnlyEntityListSource,
   sourceListColumns,
   updateSourceRows,
   type EntityListDataSource
 } from '../../entity-list/data-source.js';
 import { createListViewState } from '../../entity-list/list-view.js';
+import { getRowActions } from '../../entity-table/columns/column-utils.js';
 
 const example = (): EntityListDataSource => ({
   displayName: '工单',
@@ -63,5 +65,22 @@ describe('独立模型数据源 US-550', () => {
     expect(display({ amount: 0 })).toBe('0');
     expect(format).toHaveBeenCalledExactlyOnceWith(0);
     expect(label).toMatchObject({ _readonly: true });
+  });
+});
+
+describe('外部只读的数据源（US-542）', () => {
+  it('去掉新增、写入与删除，查看与其余字段保留；投影的每一行都只读、操作列不出删除', async () => {
+    const source = { ...example(), create: vi.fn(), remove: vi.fn(), canDelete: () => true };
+    const readOnly = readOnlyEntityListSource(source);
+    expect(readOnly.create).toBeUndefined();
+    expect(readOnly.update).toBeUndefined();
+    expect(readOnly.remove).toBeUndefined();
+    expect(readOnly.view).toBe(source.view);
+    expect(readOnly.records).toBe(source.records);
+    expect(projectEntityList(readOnly, createListViewState()).every(row => row['_readonly'] === true)).toBe(true);
+    expect(getRowActions(sourceListColumns(source) as never, { id: 'a' })).toEqual(['view', 'delete']);
+    expect(getRowActions(sourceListColumns(readOnly) as never, { id: 'a' })).toEqual(['view']);
+    await updateSourceRows(readOnly, [{ recordId: 'a', changes: { amount: 9 } }]);
+    expect(source.update).not.toHaveBeenCalled();
   });
 });

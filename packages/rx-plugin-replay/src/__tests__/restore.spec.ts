@@ -92,7 +92,8 @@ describe('replayRestoreHint（research D8 表逐字）', () => {
     [
       'side_branch_target',
       'This commit is only on a merged side branch and cannot be restored from the current branch.'
-    ]
+    ],
+    ['beyond_shallow_boundary', 'This commit is beyond the downloaded history. Load earlier history first.']
   ] as const)('%s', (reason, hint) => {
     expect(replayRestoreHint(reason)).toBe(hint);
   });

@@ -1,9 +1,10 @@
-import type {
-  EntityFormData,
-  FormFieldChangeEvent,
-  FormFieldConfig,
-  FormValidationResult,
-  RelatedEntityItem
+import {
+  createEntityFormController,
+  type EntityFormData,
+  type FormFieldChangeEvent,
+  type FormFieldConfig,
+  type FormValidationResult,
+  type RelatedEntityItem
 } from '@aiao/rx-model';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -723,5 +724,71 @@ describe('EntityForm 复用表单控制器（US-403 AC#2、#5、#6）', () => {
     const options = (await selectOptions(fieldOf(wrapper, '负责人'))).map(option => option.textContent?.trim());
     expect(options).toEqual(['(空)', '张三', '李四']);
     expect(fieldOf(wrapper, '名称').querySelector('input')!.value).toBe('草稿');
+  });
+});
+
+describe('EntityForm 接宿主的表单控制器（US-403 AC#14）', () => {
+  const HOSTED_FIELDS: FormFieldConfig[] = [
+    { field: 'name', displayName: '名称', type: 'string', required: true },
+    { field: 'note', displayName: '备注', type: 'string' }
+  ];
+
+  const inputOf = (root: Element, displayName: string): HTMLInputElement => {
+    const legend = [...root.querySelectorAll('legend')].find(l => l.textContent?.trim().startsWith(displayName));
+    if (!legend) throw new Error(`legend not found: ${displayName}`);
+    return legend.parentElement!.querySelector('input') as HTMLInputElement;
+  };
+
+  const typeInto = async (input: HTMLInputElement, value: string): Promise<void> => {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+  };
+
+  it('输入写进宿主的控制器，宿主改数据即回显；data 不再同步、表单不另建草稿', async () => {
+    const controller = createEntityFormController({ fields: HOSTED_FIELDS, data: { name: 'Alice', note: '' } });
+    const wrapper = mount(EntityForm, { props: { controller, fields: HOSTED_FIELDS, data: {}, mode: 'edit' } });
+    expect(inputOf(wrapper.element, '名称').value).toBe('Alice');
+
+    await typeInto(inputOf(wrapper.element, '名称'), 'Bob');
+    expect(controller.snapshot.data['name']).toBe('Bob');
+    expect(wrapper.emitted('fieldChanged')?.at(-1)?.[0]).toMatchObject({
+      field: 'name',
+      value: 'Bob',
+      previousValue: 'Alice'
+    });
+
+    await wrapper.setProps({ data: { name: 'Ignored' } });
+    expect(controller.snapshot.data['name']).toBe('Bob');
+
+    controller.setData({ name: 'Carol', note: 'n' });
+    await nextTick();
+    expect(inputOf(wrapper.element, '名称').value).toBe('Carol');
+    wrapper.unmount();
+  });
+
+  it('提交、取消与校验都走宿主的控制器；字段与模式照常同步进去；卸载不释放宿主的控制器', async () => {
+    const controller = createEntityFormController({ fields: [], data: { name: '', note: '' } });
+    const wrapper = mount(EntityForm, { props: { controller, fields: HOSTED_FIELDS, data: {}, mode: 'edit' } });
+    expect(controller.snapshot.fields.map(field => field.field)).toEqual(['name', 'note']);
+
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('validationErrors')).toHaveLength(1);
+    expect(wrapper.emitted('formSubmitted')).toBeUndefined();
+
+    await typeInto(inputOf(wrapper.element, '名称'), 'Dan');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('formSubmitted')?.at(-1)?.[0]).toEqual({ name: 'Dan', note: '' });
+
+    await typeInto(inputOf(wrapper.element, '备注'), 'tmp');
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '取消')!
+      .trigger('click');
+    expect(wrapper.emitted('formCancelled')).toHaveLength(1);
+    expect(controller.snapshot.data).toEqual({ name: '', note: '' });
+
+    wrapper.unmount();
+    expect(() => controller.setField('name', 'after')).not.toThrow();
   });
 });

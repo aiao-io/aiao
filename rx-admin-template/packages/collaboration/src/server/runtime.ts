@@ -1,3 +1,4 @@
+import { createErrorReporter, errorReport, type ErrorReporter, type RequestContext } from '@aiao/error-reporting';
 import pg from 'pg';
 import { demand } from '../model.js';
 import { authLookup } from './auth.js';
@@ -13,7 +14,6 @@ import {
   type TokenRules,
   type TokenVariables
 } from './identity.js';
-import { errorReport, reporterFromEnv, type ErrorReporter, type ErrorSource, type RequestContext } from './monitor.js';
 import { CollaborationRepository } from './repository.js';
 
 /**
@@ -26,6 +26,8 @@ export interface PoolSettings {
   connectionTimeoutMillis: number;
   idleTimeoutMillis: number;
 }
+/** 错误发生的位置：请求处理中，或连接池里的空闲连接。 */
+type ErrorSource = 'request' | 'pool';
 /** 一个部署入口的固定设置：入口名（健康检查与错误报告里的 `entry`）、身份校验的变量名、入口自身的路径前缀与连接池。 */
 export interface EntrySettings {
   name: 'node' | 'edge';
@@ -61,7 +63,7 @@ export interface CollaborationRuntime {
 }
 /**
  * 装配时的扩展：引擎扩展（特殊业务检查）、取 JWKS、访问 Auth、读公开目录与投递错误报告用的 fetch（测试注入），以及错误上报器。
- * 不给 `reporter` 时按环境建（`reporterFromEnv`：控制台日志汇，配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器）。
+ * 不给 `reporter` 时按环境建（`@aiao/error-reporting` 的 `createErrorReporter`：控制台日志汇，配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器）。
  */
 export interface RuntimeOptions {
   engine?: EngineOptions;
@@ -81,7 +83,7 @@ export interface RuntimeOptions {
  * - 可选的 `ADMIN_RELEASE`（发布标识，出现在健康检查与错误报告里，不是密钥）与 `ADMIN_ERROR_REPORT_URL`（错误收集器地址）。
  * 只读取这些变量，平台注入的 service role key 与数据库连接串一概不读。缺少或配置矛盾时抛出配置错误，入口不启动。
  * 处理函数另带健康检查（`GET /health`：数据库与 Auth，见 `health.ts`）与公开目录的版本清单和共享快照
- * （`GET /catalog/manifest`、`GET /catalog/snapshot`，以公开 key 读，见 `catalog-snapshot.ts`）；未处理错误与连接池错误经上报器脱敏后上报（见 `monitor.ts`）。
+ * （`GET /catalog/manifest`、`GET /catalog/snapshot`，以公开 key 读，见 `catalog-snapshot.ts`）；未处理错误与连接池错误经上报器脱敏后上报（`@aiao/error-reporting`）。
  */
 export function collaborationRuntime(
   env: Readonly<Record<string, string | undefined>>,
@@ -106,7 +108,9 @@ export function collaborationRuntime(
   // 配额设置（ADMIN-US-248 AC#8）：取值不合法时启动即报配置错误
   const quota = quotaSettings(env);
   const release = env['ADMIN_RELEASE'] || null;
-  const reporter = options.reporter ?? reporterFromEnv(env, options.fetch);
+  // 收集器地址是服务端设置，只在命令入口的环境里，前端产物不得出现；空串等同未配置
+  const reporter =
+    options.reporter ?? createErrorReporter({ collectorUrl: env['ADMIN_ERROR_REPORT_URL'], fetch: options.fetch });
   const report = (error: unknown, source: ErrorSource, request: RequestContext | null) =>
     reporter.report(errorReport(error, { entry: entry.name, release, source, request }));
   const pool = new pg.Pool({ connectionString: connection, ...entry.pool });

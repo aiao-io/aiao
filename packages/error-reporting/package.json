@@ -1,0 +1,52 @@
+{
+  "name": "@aiao/error-reporting",
+  "version": "0.0.30",
+  "description": "Redacted server-side error reporting: reports are scrubbed of tokens, keys, passwords, codes and emails before they leave the process; console and HTTP collector reporters, zero dependencies, same code on Node, Deno and Workers.",
+  "homepage": "https://rx.aiao.io/docs/",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "error-reporting",
+    "observability",
+    "redaction",
+    "server"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/error-reporting"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "error-reporting",
+    "tags": [
+      "js-lib"
+    ]
+  }
+}

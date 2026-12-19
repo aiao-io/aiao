@@ -109,13 +109,26 @@ export interface BoardShellOptions {
 }
 
 /**
+ * 是不是空间不足：本身是 `storage_full`，或恢复失败后库内清理也失败（`cleanup_pending`）而恢复本身的原因是空间不足
+ *
+ * @remarks
+ * 真实 idb 栈上配额用尽时，适配器在库里抹掉半恢复内容同样要写，跟着失败；恢复失败的原因排在那组原因的第一个。
+ */
+const isStorageFull = (cause: unknown): boolean =>
+  cause instanceof AiaoRxBackupError &&
+  (cause.code === 'storage_full' ||
+    (cause.code === 'cleanup_pending' &&
+      cause.cause instanceof AggregateError &&
+      isStorageFull(cause.cause.errors[0])));
+
+/**
  * 失败的人读说明：空间不足换成「释放空间后重试」的提示（US-537 AC#9），其余取原错误的说明。
  *
  * @param cause - 捕获到的异常
  * @returns 给用户看的说明
  */
 const failureMessage = (cause: unknown): string => {
-  if (cause instanceof AiaoRxBackupError && cause.code === 'storage_full') return boardT('shell.error.storageFull');
+  if (isStorageFull(cause)) return boardT('shell.error.storageFull');
   return cause instanceof Error ? cause.message : String(cause);
 };
 
@@ -504,15 +517,16 @@ export class BoardShellController {
   }
 
   /**
-   * 实际存在的目标整库删除：先清理没做完的恢复，再删存储。
+   * 实际存在的目标整库删除。
    *
    * @remarks
-   * `cleanupIncompleteRestore()` 只抹掉半恢复的内容与恢复标记，库本身还在；不接着删，每次中断都会留下一个空库。
+   * 不先在库里抹掉半恢复的内容（`cleanupIncompleteRestore()`）：整库删除已经连同内容与恢复标记一起删掉，而库内抹掉本身要写，
+   * 存储配额用尽时跟着失败，半恢复库就一直占着空间（US-537 AC#9）；删除不增加用量，配额满时照样删得掉。
+   * 另一页面还在往这个目标里恢复时 `dropStorage()` 拿不到存储的独占锁，报错、不删。
    */
   async #cleanupTarget(dbName: string): Promise<void> {
     if (!(await this.#runtime.listDatabases()).includes(dbName)) return;
     const adapter = await this.#backupAdapter(this.#options.createAiaoRx(dbName));
-    await adapter.cleanupIncompleteRestore();
     await adapter.dropStorage();
   }
 

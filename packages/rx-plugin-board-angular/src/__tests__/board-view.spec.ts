@@ -8,6 +8,7 @@ import { firstValueFrom, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BoardViewComponent } from '../board-view.js';
+import { SETTLE_MS } from './settle.js';
 
 // 文案适配器换成固定 zh-Hans 运行时：断言逐字中文（e2e 以 zh-CN 验收）
 vi.mock('../board-i18n.js', async () => {
@@ -26,7 +27,7 @@ describe('BoardViewComponent（Angular 视图，看板 v2）', () => {
     fixture: { detectChanges(): void },
     probe: () => boolean,
     label: string,
-    timeoutMs = 5000
+    timeoutMs = SETTLE_MS
   ): Promise<void> => {
     const start = Date.now();
     while (!probe()) {

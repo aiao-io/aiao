@@ -11,8 +11,9 @@ import { useModelI18n } from '../i18n';
  * 行内编辑批量合并落库、撤销/重做（依赖 `@aiao/rx-plugin-history` 的 versionManager）、
  * 筛选弹层（内嵌查询构建器）、级联新增与多对多选择模式。
  *
- * Angular 侧的 `InfiniteScrollingList` 由 `@aiao/rx-vue` 的 `useInfiniteScroll` 替代，
- * 行为一致：各页活查询、触底 loadMore、选项变化重置重查、refresh 从首页重来。
+ * 当前实体的列表状态（查询、排序、记录与加载、选择、能力、撤销 / 重做、重排与合并写入）全部在
+ * `@aiao/rx-model` 的列表控制器里（US-403 AC#14）：控制器以活查询取数，数据随库实时更新；
+ * 这里只把用户操作转成控制器动作、把快照渲染成表格。关联字段的候选另由各实体的 `useInfiniteScroll` 活查询提供。
  */
 import {
   getEntityMetadata,
@@ -24,9 +25,9 @@ import {
 } from '@aiao/rx';
 import {
   actionsColumn,
+  applyEntityRowChanges,
   buildEditableColumns,
   buildFormFields,
-  canReorderEntityList,
   commitRowMove,
   applyListViewColumns,
   buildListViewOrderBy,
@@ -34,6 +35,8 @@ import {
   buildListViewTableOptions,
   createEntityDirtyTracker,
   createListViewState,
+  createRepositoryListController,
+  decorateEntityRows,
   getListViewFields,
   localizeEntityMetadata,
   type ListViewState,
@@ -51,13 +54,18 @@ import {
   type EntityTableRecord,
   type EntityListDataSource,
   projectEntityList,
+  readOnlyEntityListSource,
   sourceListColumns,
+  structuralEqual,
   updateSourceRows,
+  withRowDecorationColumn,
+  type EntityRowDecorator,
   type FieldMetadata,
   type FilterQuery,
   type FormFieldConfig,
   type ModelInfo,
   type RelatedEntityProvider,
+  type RepositoryListController,
   type RelationFieldActionContext,
   type RowMoveEvent,
   type ValidationResult
@@ -66,8 +74,8 @@ import type { VersionManager } from '@aiao/rx-plugin-history';
 import { useInfiniteScroll, useAiaoRx, type InfiniteScrollResource } from '@aiao/rx-vue';
 import { Funnel as FunnelIcon, Redo2 as Redo2Icon, Undo2 as Undo2Icon, X as XIcon } from '@lucide/vue';
 import type { ColumnsDefine, ListTableConstructorOptions } from '@visactor/vtable';
-import { of, type Observable, type ObservedValueOf } from 'rxjs';
-import { computed, onBeforeUnmount, ref, shallowRef, watch, watchEffect } from 'vue';
+import { of, type Observable } from 'rxjs';
+import { computed, onBeforeUnmount, ref, shallowRef, toRaw, watch, watchEffect } from 'vue';
 import DialogPortal from '../entity-dialog/DialogPortal.vue';
 import EntityDialog from '../entity-dialog/EntityDialog.vue';
 import EntityCreateDialog from '../entity-detail/EntityCreateDialog.vue';
@@ -97,17 +105,34 @@ declare module '@aiao/rx' {
 
 const EMPTY_FILTER: FilterQuery = { combinator: 'and', rules: [] };
 
-/** 列表列头排序状态（normal = 默认 id desc） */
-type ListSortState = { field: string; order: 'asc' | 'desc' | 'normal' };
+/** 写入口全关的原因 → 顶部说明的词条。 */
+const WRITE_BLOCKED_KEYS = {
+  'read-only-instance': 'list.writeBlocked.readOnly',
+  'read-only-host': 'list.writeBlocked.host',
+  'grants-unknown': 'list.writeBlocked.grantsUnknown'
+} as const;
 
-const DEFAULT_SORT_STATE: ListSortState = { field: 'id', order: 'normal' };
+/** 列头排序方向（normal = 默认排序：手动排序实体按手动顺序，其余 id desc） */
+type ListSortOrder = 'asc' | 'desc' | 'normal';
+
+/** 列表控制器的身份：实体类与固定条件任一变化都换一个控制器，旧状态不带进新列表 */
+interface ListIdentity {
+  readonly cls: EntityType | undefined;
+  readonly fixedQuery: FilterQuery | undefined;
+}
+
+const sameListIdentity = (left: ListIdentity, right: ListIdentity): boolean =>
+  left.cls === right.cls && structuralEqual(left.fixedQuery, right.fixedQuery);
+
+/** 删除失败的可读原因：控制器把各行失败收进 AggregateError，单行删除取第一条 */
+const deleteFailure = (error: unknown): unknown => (error instanceof AggregateError ? error.errors[0] : error);
 
 /**
  * 实体列表的表格选项：建表时打开行序号列的拖拽
  *
  * @remarks
  * VTable 只在建表时读 `dragOrder`，所以统一打开，手柄是否出现由 `rowDragEnabled` 按
- * {@link canReorderEntityList} 运行时开关（US-028 阶段 B）。`buildTableOptions()` 对 `rowSeriesNumber`
+ * 列表控制器的 `reorder.canReorder`（即 `canReorderEntityList`）运行时开关（US-028 阶段 B）。`buildTableOptions()` 对 `rowSeriesNumber`
  * 整体覆盖，`title` / `width` 要照默认值一并带上。
  */
 const LIST_TABLE_OPTIONS: Partial<ListTableConstructorOptions> = {
@@ -129,13 +154,6 @@ interface HistoryLike {
   redo(): Promise<unknown>;
 }
 
-interface PendingEntityChange {
-  entityClass: EntityType;
-  target: EntityInstance;
-  draft: boolean;
-  changes: Record<string, unknown>;
-}
-
 /** 规范化 VTable sort_click 的 field，拒绝 actions / 空字段 */
 function normalizeSortField(field: unknown): string | undefined {
   if (typeof field !== 'string') return undefined;
@@ -145,7 +163,7 @@ function normalizeSortField(field: unknown): string | undefined {
 }
 
 /** 将 VTable order 规范为 asc | desc | normal */
-function normalizeSortOrder(order: unknown): ListSortState['order'] {
+function normalizeSortOrder(order: unknown): ListSortOrder {
   if (typeof order !== 'string') return 'normal';
   const lower = order.toLowerCase();
   if (lower === 'asc' || lower === 'desc' || lower === 'normal') return lower;
@@ -202,6 +220,19 @@ const props = withDefaults(
     mode?: 'default' | 'select';
     /** 已关联的实体 ID 集合（选择模式下过滤掉，不再展示） */
     alreadyLinkedIds?: Set<string>;
+    /**
+     * 外部只读（US-542）：为真时关掉新建、编辑、删除、拖拽排序与批量写，详情以查看模式打开。
+     *
+     * 宿主页面在拉取进行中、空间归档或降权期间临时打开；改回假时入口按实例与授权恢复。
+     * 只关界面入口，不拦 `repository.save()`。React / Angular 端同名入参。
+     */
+    readOnly?: boolean;
+    /** 外部只读的原因，显示在列表顶部（读屏可读）；不传时显示内置说明。 */
+    readOnlyReason?: string | undefined;
+    /** 撤销开关（US-542）：为假时撤销与重做按钮不显示、Ctrl+Z / Ctrl+Shift+Z 不响应；默认 `true`。 */
+    undoEnabled?: boolean;
+    /** 行装饰位（US-542）：按行给出徽标与色调，渲染在行首的标记列，可读名进当前行的读屏描述；不改变行的可编辑性与 `_readonly`。 */
+    rowDecoration?: EntityRowDecorator | undefined;
   }>(),
   {
     dataSource: undefined,
@@ -212,8 +243,17 @@ const props = withDefaults(
     editChain: () => [],
     relationKind: undefined,
     mode: 'default',
-    alreadyLinkedIds: () => new Set<string>()
+    alreadyLinkedIds: () => new Set<string>(),
+    readOnly: false,
+    readOnlyReason: undefined,
+    undoEnabled: true,
+    rowDecoration: undefined
   }
+);
+
+/** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）。 */
+const listSource = computed(() =>
+  props.dataSource && props.readOnly ? readOnlyEntityListSource(props.dataSource) : props.dataSource
 );
 
 const emit = defineEmits<{
@@ -247,13 +287,6 @@ const handleError = (error: unknown): void => {
   console.error('[EntityList]', error);
 };
 
-// ── Save coalescing ───────────────────────────────────────────────────
-const pendingChanges = new Map<string, PendingEntityChange>();
-let flushHandle = false;
-/** 已排队或正在落库的行内编辑批次数；拖放时据此判定「有未完成的编辑」 */
-const pendingEditBatches = ref(0);
-/** 上一次拖拽的重排还没落定 */
-const reorderPending = ref(false);
 /** 最近一次重排落库失败的提示；成功或重新拖放时清除 */
 const reorderError = ref<string | null>(null);
 /** 最近一次删除被存储层拒绝的原因（如仍被其他记录引用）；重新删除或切换实体时清除 */
@@ -287,7 +320,7 @@ const modelInfoMap = computed(
     )
 );
 
-/** 每实体一个无限滚动资源（Angular 侧按需建 InfiniteScrollingList；Vue 组合式须在 setup 建齐） */
+/** 每实体一个关联候选的无限滚动资源（Angular 侧按需建 InfiniteScrollingList；Vue 组合式须在 setup 建齐） */
 const scrollListMap = new Map<string, InfiniteScrollResource<InstanceType<EntityType>>>();
 
 const entityKey = computed(() => `${props.namespace}:${props.name}`);
@@ -301,48 +334,19 @@ const pendingErrorCount = ref(0);
 const showFilterPopover = ref(false);
 const viewState = ref(createListViewState());
 
-// ── 无限滚动列表资源（等价 Angular #getOrCreateList + #currentList） ──
+// ── 关联候选的无限滚动资源（等价 Angular #getOrCreateList） ──
 
-/** 列头排序；切实体时重置为默认 id desc */
-const sortState = ref<ListSortState>({ ...DEFAULT_SORT_STATE });
+/** 关联候选独立查询：不用主表的筛选与排序（当前实体的记录在列表控制器里） */
+const candidateListOptions = (metadata: EntityMetadata) => ({
+  where: EMPTY_FILTER as never,
+  orderBy: buildListViewOrderBy(createListViewState(), metadata) as FindByCursorOptions<EntityType>['orderBy']
+});
 
-/** 主表使用固定与用户筛选，关联候选独立查询。 */
-const buildListOptions = (key: string, metadata: EntityMetadata) => {
-  const userFilter = filterQuery.value;
-  const fixed = props.fixedQuery;
-  let where: FilterQuery;
-  if (!fixed || fixed.rules.length === 0) {
-    where = userFilter;
-  } else if (userFilter.rules.length === 0) {
-    where = fixed;
-  } else {
-    where = { combinator: 'and', rules: [...fixed.rules, ...userFilter.rules] };
-  }
-  // 关联候选不使用主表的筛选与排序
-  const isCurrent = key === entityKey.value;
-  const view = isCurrent ? viewState.value : createListViewState();
-  return {
-    where: (isCurrent ? where : EMPTY_FILTER) as never,
-    orderBy: buildListViewOrderBy(view, metadata) as FindByCursorOptions<EntityType>['orderBy']
-  };
-};
-
-for (const cls of props.dataSource ? [] : rx.config.entities) {
+for (const cls of listSource.value ? [] : rx.config.entities) {
   const meta = getEntityMetadata(cls);
   const key = `${meta.namespace}:${meta.name}`;
-  const resource = useInfiniteScroll(
-    cls,
-    computed(() => buildListOptions(key, meta))
-  );
-  scrollListMap.set(key, resource);
+  scrollListMap.set(key, useInfiniteScroll(cls, candidateListOptions(meta)));
 }
-
-const currentList = computed(() => (props.dataSource ? undefined : scrollListMap.get(entityKey.value)));
-
-const instances = computed<EntityInstance[]>(() => {
-  const list = currentList.value;
-  return list ? (list.value.value as EntityInstance[]) : [];
-});
 
 /** 级联新增模式下本地草稿子实体（未保存到 DB，由父实体级联保存） */
 const localDraftItems = ref<EntityInstance[]>([]);
@@ -352,7 +356,7 @@ watch(
   hasDrafts => dirtyTracker.setSource('drafts', hasDrafts)
 );
 
-const entityCls = computed(() => (props.dataSource ? undefined : entityClsMap.get(entityKey.value)));
+const entityCls = computed(() => (listSource.value ? undefined : entityClsMap.get(entityKey.value)));
 
 /** 授权快照（US-029）：规则形式的新增、编辑、删除按它逐行派生，变化时不刷新页面即生效 */
 const grants = shallowRef(rx.grants.snapshot);
@@ -360,9 +364,10 @@ watchEffect(onCleanup => {
   const subscription = rx.grants.snapshot$.subscribe(snapshot => (grants.value = snapshot));
   onCleanup(() => subscription.unsubscribe());
 });
-/** 能力派生的实例侧上下文：只读实例、授权快照与本库的作用域键（库级作用域的实体按它判，US-039） */
+/** 能力派生的实例侧上下文：只读实例、外部只读（US-542）、授权快照与本库的作用域键（US-039） */
 const capabilityContext = computed(() => ({
   readOnly: rx.readOnly,
+  hostReadOnly: props.readOnly,
   grants: grants.value,
   databaseScope: rx.grants.databaseScope
 }));
@@ -389,9 +394,14 @@ const readonlyRowIds = computed(() => {
 /** 整个实体的写入口为什么都关着（US-029 AC#20）：列表顶部据此给出可读的原因，`undefined` 时不出提示 */
 const writeBlockedMessage = computed(() => {
   const cls = entityCls.value;
-  const reason = cls ? deriveWriteBlockedReason(getEntityMetadata(cls), capabilityContext.value) : undefined;
+  const reason =
+    cls ? deriveWriteBlockedReason(getEntityMetadata(cls), capabilityContext.value)
+    : props.readOnly ? 'read-only-host'
+    : undefined;
   if (reason === undefined) return undefined;
-  return t(reason === 'read-only-instance' ? 'list.writeBlocked.readOnly' : 'list.writeBlocked.grantsUnknown');
+  // 外部只读（US-542）显示宿主传入的原因
+  if (reason === 'read-only-host') return props.readOnlyReason ?? t(WRITE_BLOCKED_KEYS[reason]);
+  return t(WRITE_BLOCKED_KEYS[reason]);
 });
 
 // ── History (undo/redo) ───────────────────────────────────────────────
@@ -406,33 +416,69 @@ const vHistory =
     redo: async () => undefined
   } satisfies HistoryLike);
 
-const databaseUndo = ref(0);
-const undoCount = computed(() => (props.dataSource ? (props.dataSource.history?.undoCount ?? 0) : databaseUndo.value));
-const databaseRedo = ref(0);
-const redoCount = computed(() => (props.dataSource ? (props.dataSource.history?.redoCount ?? 0) : databaseRedo.value));
-const undoBarrier = shallowRef<ObservedValueOf<HistoryScopeAPI['undoBarrier$']>>(null);
-const redoBarrier = shallowRef<ObservedValueOf<HistoryScopeAPI['redoBarrier$']>>(null);
+// ── 当前实体的列表控制器（US-403 AC#14）：实体类或固定条件一换就换一个，旧的在 watchEffect 清理时释放 ──
+const listIdentity = computed<ListIdentity>(previous => {
+  const next = { cls: entityCls.value, fixedQuery: props.fixedQuery };
+  return previous && sameListIdentity(previous, next) ? previous : next;
+});
+/** 按实体仓库装配列表控制器；初始输入取当下的值，之后由 watchEffect 同步 */
+const createList = ({ cls, fixedQuery }: ListIdentity): RepositoryListController =>
+  createRepositoryListController({
+    rx,
+    entity: cls,
+    fixedQuery: toRaw(fixedQuery),
+    history: vHistory,
+    query: toRaw(filterQuery.value),
+    sorts: toRaw(viewState.value.sorts),
+    groupBy: viewState.value.groupBy,
+    capabilityContext: capabilityContext.value,
+    capabilities: capabilities.value,
+    onUpdateError: handleError
+  });
+const list = shallowRef(createList(listIdentity.value));
+watch(listIdentity, identity => (list.value = createList(identity)));
+const listSnapshot = shallowRef(list.value.snapshot);
+// 订阅当前的列表控制器：有订阅者它才订阅活查询；换了控制器或卸载时退订并释放旧的
 watchEffect(onCleanup => {
-  const sub = vHistory.undoCount$.subscribe(n => (databaseUndo.value = n));
-  const sub2 = vHistory.redoCount$.subscribe(n => (databaseRedo.value = n));
-  const sub3 = vHistory.undoBarrier$.subscribe(value => (undoBarrier.value = value));
-  const sub4 = vHistory.redoBarrier$.subscribe(value => (redoBarrier.value = value));
+  const current = list.value;
+  listSnapshot.value = current.snapshot;
+  const unsubscribe = current.subscribe(() => (listSnapshot.value = current.snapshot));
   onCleanup(() => {
-    sub.unsubscribe();
-    sub2.unsubscribe();
-    sub3.unsubscribe();
-    sub4.unsubscribe();
+    unsubscribe();
+    current.dispose();
   });
 });
+// 输入同步给控制器：查询、排序与分组变化时它按新条件重新订阅；能力上下文（授权快照、外部只读）变了就重读按行能力
+watchEffect(() => list.value.setQuery(toRaw(filterQuery.value)));
+watchEffect(() => list.value.setSorts(toRaw(viewState.value.sorts)));
+watchEffect(() => list.value.setGroupBy(viewState.value.groupBy));
+watchEffect(() => list.value.setCapabilityContext(capabilityContext.value, capabilities.value));
+
+const instances = computed(() => listSnapshot.value.records as EntityInstance[]);
+const listHistory = computed(() => listSnapshot.value.history);
+const undoCount = computed(() =>
+  listSource.value ? (listSource.value.history?.undoCount ?? 0) : (listHistory.value?.undoCount ?? 0)
+);
+const redoCount = computed(() =>
+  listSource.value ? (listSource.value.history?.redoCount ?? 0) : (listHistory.value?.redoCount ?? 0)
+);
 
 const canUndo = computed(() => undoCount.value > 0);
 const canRedo = computed(() => redoCount.value > 0);
 const undoHint = computed(() =>
-  props.dataSource || canUndo.value ? null : describeHistoryBarrier('undo', undoBarrier.value, modelI18n)
+  listSource.value || canUndo.value ?
+    null
+  : describeHistoryBarrier('undo', listHistory.value?.undoBarrier ?? null, modelI18n)
 );
 const redoHint = computed(() =>
-  props.dataSource || canRedo.value ? null : describeHistoryBarrier('redo', redoBarrier.value, modelI18n)
+  listSource.value || canRedo.value ?
+    null
+  : describeHistoryBarrier('redo', listHistory.value?.redoBarrier ?? null, modelI18n)
 );
+
+/** 关联候选：当前实体（自关联）读列表控制器的记录，其余读各自的活查询 */
+const candidateRecords = (key: string): readonly unknown[] =>
+  key === entityKey.value && !listSource.value ? instances.value : (scrollListMap.get(key)?.value.value ?? []);
 
 // ── Columns cache（每实体一次） ───────────────────────────────────────
 const columnsCache = computed(() => {
@@ -454,11 +500,10 @@ const columnsCache = computed(() => {
             if (!relCls) return undefined;
             const relMeta = getEntityMetadata(relCls);
             const relKey = `${relMeta.namespace}:${relMeta.name}`;
-            const list = scrollListMap.get(relKey);
-            if (!list) return undefined;
+            if (!scrollListMap.has(relKey)) return undefined;
             const strVal = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
             return () => {
-              return (list.value.value as Record<string, unknown>[]).map(inst => ({
+              return (candidateRecords(relKey) as Record<string, unknown>[]).map(inst => ({
                 id: String(inst['id'] ?? ''),
                 displayName: strVal(inst['displayName']) ?? strVal(inst['name']) ?? String(inst['id'] ?? '')
               }));
@@ -472,28 +517,24 @@ const columnsCache = computed(() => {
 
 // ── View bindings ─────────────────────────────────────────────────────
 const loadMore = computed(() => {
-  const list = currentList.value;
-  return list ? () => list.loadMore() : undefined;
+  const current = list.value;
+  return entityCls.value ? () => current.loadMore() : undefined;
 });
 
 const $isFilterQuery = computed(() => filterQuery.value.rules.length > 0);
 const isQueryActive = computed(() => filterQuery.value.rules.length > 0);
 const filteredCount = computed(() =>
-  props.dataSource ? sourceTableRecords.value.length : instances.value.length + localDraftItems.value.length
+  listSource.value ? sourceTableRecords.value.length : instances.value.length + localDraftItems.value.length
 );
 
-const isInitialLoading = computed(() => {
-  const list = currentList.value;
-  return list ? list.isLoading.value && list.value.value.length === 0 : !!props.dataSource?.loading;
-});
+const isInitialLoading = computed(() =>
+  listSource.value ? !!listSource.value.loading : listSnapshot.value.loading && instances.value.length === 0
+);
 
-const isLoadingMore = computed(() => {
-  const list = currentList.value;
-  return list ? list.isLoading.value && list.value.value.length > 0 : false;
-});
+const isLoadingMore = computed(() => !listSource.value && listSnapshot.value.loading && instances.value.length > 0);
 
 const displayName = computed(() => {
-  if (props.dataSource) return props.dataSource.displayName;
+  if (listSource.value) return listSource.value.displayName;
   const cls = entityCls.value;
   if (!cls) return props.name;
   const meta = localizeEntityMetadata(getEntityMetadata(cls), modelI18n);
@@ -502,13 +543,13 @@ const displayName = computed(() => {
 
 /** 当前实体不接受从列表新增：`create` 只许系统写，或已在祖先创建链路中（循环创建检测） */
 const isCreateBlocked = computed(() =>
-  props.dataSource ?
-    !props.dataSource.create
-  : capabilities.value?.canCreate === false || props.creationChain.includes(entityKey.value)
+  listSource.value ?
+    !listSource.value.create
+  : props.readOnly || capabilities.value?.canCreate === false || props.creationChain.includes(entityKey.value)
 );
 
 const queryBuilderFields = computed<FieldMetadata[]>(() => {
-  if (props.dataSource) return [...props.dataSource.fields];
+  if (listSource.value) return [...listSource.value.fields];
   const cls = entityCls.value;
   if (!cls) return [];
   return organizeFields(
@@ -520,7 +561,8 @@ const queryBuilderFields = computed<FieldMetadata[]>(() => {
 const isSelectMode = computed(() => props.mode === 'select');
 const isM2m = computed(() => props.relationKind === RelationKind.MANY_TO_MANY);
 
-const selectedIds = ref<Set<string>>(new Set());
+/** 选择模式下勾选的记录 id（列表控制器的选择，换查询或换实体时清空） */
+const selectedIds = computed(() => new Set(listSnapshot.value.selectedIds));
 const selectedCount = computed(() => selectedIds.value.size);
 
 const m2mAlreadyLinkedIds = computed<Set<string>>(() => {
@@ -529,30 +571,20 @@ const m2mAlreadyLinkedIds = computed<Set<string>>(() => {
   return new Set([...dbIds, ...draftIds]);
 });
 
-/** 当前列表是否允许拖拽排序（US-028）：只有看到的行就是一条完整排序域时才打开手柄 */
-const rowDragEnabled = computed(() => {
-  const cls = entityCls.value;
-  const list = currentList.value;
-  return (
-    viewState.value.groupBy === null &&
-    canReorderEntityList({
-      metadata: cls ? getEntityMetadata(cls) : undefined,
-      sortOrder: sortState.value.order,
-      hasUserFilter: filterQuery.value.rules.length > 0,
-      selectMode: isSelectMode.value,
-      fixedQuery: props.fixedQuery,
-      fullyLoaded: !!list && !list.hasMore.value && !list.isLoading.value,
-      hasReadonlyRows: readonlyRowIds.value.size > 0,
-      hasDrafts: localDraftItems.value.length > 0,
-      hasPendingEdits: pendingEditBatches.value > 0,
-      reorderPending: reorderPending.value
-    })
-  );
-});
+/**
+ * 列表的展示形态是否允许拖拽排序：分组展示、选择模式、有级联草稿时不开；其余条件（看到的行恰好是一条完整排序域、
+ * 没有只读行、没有未落定的写入与重排）由列表控制器的 `reorder.canReorder` 判定（US-028）
+ */
+const reorderLayout = computed(
+  () =>
+    !listSource.value && viewState.value.groupBy === null && !isSelectMode.value && localDraftItems.value.length === 0
+);
+/** 当前列表是否允许拖拽排序（行拖动手柄是否显示） */
+const rowDragEnabled = computed(() => reorderLayout.value && listSnapshot.value.reorder?.canReorder === true);
 
 const sourceTableRecords = computed<EntityTableRecord[]>(() => {
-  if (props.dataSource)
-    return projectEntityList(props.dataSource, viewState.value, filterQuery.value, props.fixedQuery);
+  if (listSource.value)
+    return projectEntityList(listSource.value, viewState.value, filterQuery.value, props.fixedQuery);
   // 不可编辑的行（`update` 只许系统写，或规则形式而这一行的作用域上没有所需权限）交给现成的 `_readonly`
   // 行守卫挡住编辑与粘贴，详情走 view 模式；删除另由操作列按行判定。草稿尚未落库，仍可编辑
   const readonlyIds = readonlyRowIds.value;
@@ -560,7 +592,9 @@ const sourceTableRecords = computed<EntityTableRecord[]>(() => {
     ...(inst as Record<string, unknown>),
     ...(readonlyIds.has(inst.id) ? { _readonly: true } : {})
   }));
-  const draftRecords = localDraftItems.value.map(inst => ({ ...(inst as Record<string, unknown>) }));
+  // 外部只读时草稿行同样只读（US-542）
+  const draftReadonly = props.readOnly ? { _readonly: true } : {};
+  const draftRecords = localDraftItems.value.map(inst => ({ ...(inst as Record<string, unknown>), ...draftReadonly }));
   let records: EntityTableRecord[] = [...draftRecords, ...dbRecords];
   if (isSelectMode.value) {
     const linkedIds = props.alreadyLinkedIds;
@@ -573,7 +607,7 @@ const sourceTableRecords = computed<EntityTableRecord[]>(() => {
 });
 
 const baseTableColumns = computed<ColumnsDefine>(() => {
-  if (props.dataSource) return sourceListColumns(props.dataSource, modelI18n);
+  if (listSource.value) return sourceListColumns(listSource.value, modelI18n);
   // 未注册实体无元数据可派生，不给删除
   const base = columnsCache.value.get(entityKey.value) ?? [
     actionsColumn(t('common.actions'), t('common.delete'), () => false, t('common.view'))
@@ -585,19 +619,25 @@ const baseTableColumns = computed<ColumnsDefine>(() => {
   return base;
 });
 
-const tableColumns = computed(() => applyListViewColumns(baseTableColumns.value, viewState.value));
+const tableColumns = computed(() =>
+  withRowDecorationColumn(
+    applyListViewColumns(baseTableColumns.value, viewState.value),
+    !!props.rowDecoration,
+    modelI18n
+  )
+);
 const viewFields = computed(() =>
   getListViewFields(applyListViewColumns(baseTableColumns.value, { ...viewState.value, hiddenFields: [] }))
 );
-const tableRecords = computed(() => buildListViewRecords(sourceTableRecords.value, viewState.value));
+const tableRecords = computed(() =>
+  buildListViewRecords(decorateEntityRows(sourceTableRecords.value, props.rowDecoration), viewState.value)
+);
 const listTableOptions = computed(() => ({
   ...LIST_TABLE_OPTIONS,
   ...buildListViewTableOptions(viewState.value, baseTableColumns.value, modelI18n)
 }));
 const onViewSettingsChange = (value: ListViewState): void => {
   viewState.value = value;
-  const first = value.sorts[0];
-  sortState.value = first ? { field: first.field, order: first.sort } : { ...DEFAULT_SORT_STATE };
 };
 
 const createFormFieldConfigs = computed<FormFieldConfig[]>(() => {
@@ -662,6 +702,8 @@ const onFilterKeydown = (event: KeyboardEvent): void => {
 
 /** 键盘快捷键：Ctrl/Cmd+Z 撤销、Ctrl/Cmd+Shift+Z 重做（输入控件内不拦截） */
 const onKeydown = (e: KeyboardEvent): void => {
+  // 撤销开关关闭时快捷键不响应（US-542）
+  if (!props.undoEnabled) return;
   const tag = (e.target as HTMLElement)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
@@ -692,14 +734,12 @@ const onCellChanged = (event: CellChangeEvent): void => {
   if (!event.field || event.field === 'actions') return;
   if (event.field === '__selected') {
     const id = event.record['id'] as string;
-    selectedIds.value = (() => {
-      const next = new Set(selectedIds.value);
-      if (event.value) next.add(id);
-      else next.delete(id);
-      return next;
-    })();
+    const current = list.value.snapshot.selectedIds.filter(item => item !== id);
+    list.value.select(event.value ? [...current, id] : current);
     return;
   }
+  // 外部只读：画布事件不进写入（US-542）
+  if (props.readOnly) return;
   const id = event.record['id'] as string;
   const cls = entityCls.value;
   let value = event.value;
@@ -711,19 +751,19 @@ const onCellChanged = (event: CellChangeEvent): void => {
 };
 
 const undo = (): void => {
-  if (props.dataSource) return props.dataSource.history?.undo();
-  void vHistory.undo();
+  if (listSource.value) return listSource.value.history?.undo();
+  void list.value.undo();
 };
 
 const redo = (): void => {
-  if (props.dataSource) return props.dataSource.history?.redo();
-  void vHistory.redo();
+  if (listSource.value) return listSource.value.history?.redo();
+  void list.value.redo();
 };
 
 const onIconClicked = async (event: { name: string; record: EntityTableRecord }): Promise<void> => {
   if (event.name === 'view-action') {
     emit('viewEntity', event.record);
-    if (props.dataSource) return props.dataSource.view(String(event.record['id']));
+    if (listSource.value) return listSource.value.view(String(event.record['id']));
     openViewDialog(event.record);
     return;
   }
@@ -742,9 +782,7 @@ watch(entityKey, () => {
   pendingQuery.value = { ...EMPTY_FILTER };
   pendingQueryValid.value = true;
   pendingErrorCount.value = 0;
-  sortState.value = { ...DEFAULT_SORT_STATE };
   viewState.value = createListViewState();
-  selectedIds.value = new Set();
   localDraftItems.value = [];
   showFilterPopover.value = false;
   deleteConfirmRecord.value = null;
@@ -769,20 +807,19 @@ const confirmDelete = async (): Promise<void> => {
     return;
   }
 
-  const inst = instances.value.find(i => i.id === id);
-  const source = props.dataSource;
+  const source = listSource.value;
   try {
     if (source) {
       if (!source.remove || !source.canDelete?.(id)) return;
       await source.remove(id);
     } else {
-      if (!inst) return;
-      await inst.remove();
+      if (!instances.value.some(i => i.id === id)) return;
+      await list.value.remove([id]);
     }
     afterRowRemoved();
   } catch (e) {
     // 确认弹层已关：存储层拒绝的原因（如仍被引用时外键 RESTRICT）留在列表上
-    deleteError.value = errorMessage(e);
+    deleteError.value = errorMessage(deleteFailure(e));
     queryTableRef.value?.restoreRowFocus();
     handleError(e);
   }
@@ -806,6 +843,7 @@ const onRowDeleted = async (event: EntityTableRecord): Promise<void> => {
 };
 
 const onBatchUpdated = (mutations: BatchChangeItem[]): void => {
+  if (props.readOnly) return;
   for (const { recordId, changes } of mutations) {
     const filtered = Object.fromEntries(Object.entries(changes).filter(([k]) => k && k !== 'actions'));
     if (Object.keys(filtered).length) enqueue(recordId, filtered);
@@ -814,7 +852,7 @@ const onBatchUpdated = (mutations: BatchChangeItem[]): void => {
 
 const openCreateDialog = (): void => {
   if (isCreateBlocked.value) return;
-  if (props.dataSource) return props.dataSource.create?.();
+  if (listSource.value) return listSource.value.create?.();
 
   const fields = createFormFieldConfigs.value;
   const cls = entityCls.value;
@@ -855,7 +893,7 @@ const showSaveToast = (): void => {
 const onCreateDialogClosed = (result?: unknown): void => {
   dirtyTracker.setSource('create', false);
   if (result === 'saved') {
-    currentList.value?.refresh();
+    refreshList();
     showSaveToast();
   }
   createDialogData.value = null;
@@ -881,7 +919,7 @@ const onM2mSelectionConfirmed = (entities: EntityInstance[]): void => {
     if (!props.draftParentEntity) {
       parent
         .save()
-        .then(() => currentList.value?.refresh())
+        .then(() => refreshList())
         .catch(handleError);
     } else {
       localDraftItems.value = [...localDraftItems.value, ...entities];
@@ -910,16 +948,17 @@ const cancelSelection = (): void => {
 };
 
 /**
- * 单行拖放：允许时按界面上的邻居落库重排，不允许或失败时把表格恢复原顺序（US-028）。
+ * 单行拖放：允许时按界面上的邻居经列表控制器落库重排，不允许或失败时把表格恢复原顺序（US-028）。
+ * 是否允许读控制器此刻的快照：同一同步段里刚排入的编辑、刚开始的重排都已反映在里面。
  */
 const onRowMoved = (move: RowMoveEvent): void => {
-  const cls = entityCls.value;
+  const current = list.value;
   void commitRowMove(move, {
-    enabled: rowDragEnabled.value && !!cls,
-    reorder: ({ id, prevId, nextId }) =>
-      rx.entityManager.getRepository(cls as EntityType).reorder(id as never, { prevId, nextId } as never),
+    enabled: reorderLayout.value && current.snapshot.reorder?.canReorder === true,
+    reorder: next => current.reorder(next),
     restore: () => queryTableRef.value?.restoreRecords(),
-    setPending: pending => (reorderPending.value = pending),
+    // 重排进行中由控制器记着（快照的 reorder.pending），这里无需另存
+    setPending: () => undefined,
     setError: error => (reorderError.value = error === null ? null : errorMessage(error))
   });
 };
@@ -931,7 +970,6 @@ const onSortClicked = (event: { field: unknown; order: unknown }): void => {
   const field = normalizeSortField(event.field);
   if (!field) return;
   const order = normalizeSortOrder(event.order);
-  sortState.value = { field, order };
   viewState.value = { ...viewState.value, sorts: order === 'normal' ? [] : [{ field, sort: order }] };
 };
 
@@ -968,7 +1006,7 @@ const onViewDialogClosed = (result?: unknown): void => {
   dirtyTracker.setSource('view', false);
   queryTableRef.value?.restoreRowFocus();
   if (result === 'saved') {
-    currentList.value?.refresh();
+    refreshList();
     showSaveToast();
   }
   viewDialogData.value = null;
@@ -987,8 +1025,8 @@ const makeRelatedEntityProvider = (draftParent: EntityInstance | null): RelatedE
     });
     if (!relCls) return [];
     const relMeta = getEntityMetadata(relCls);
-    const list = scrollListMap.get(`${relMeta.namespace}:${relMeta.name}`);
-    const items = ((list?.value.value as Record<string, unknown>[] | undefined) ?? []).map(inst => ({
+    const candidates = candidateRecords(`${relMeta.namespace}:${relMeta.name}`) as Record<string, unknown>[];
+    const items = candidates.map(inst => ({
       id: String(inst['id'] ?? ''),
       displayName: strVal(inst['displayName']) ?? strVal(inst['name']) ?? String(inst['id'] ?? '')
     }));
@@ -1026,91 +1064,41 @@ const handleCreateSubmit = async (data: EntityFormData): Promise<void> => {
   }
 
   try {
-    const inst = new (cls as new (...args: unknown[]) => unknown)(data) as EntityInstance;
-    await inst.save();
-    currentList.value?.refresh();
+    await list.value.create(data);
+    refreshList();
   } catch (e) {
     handleError(e);
   }
 };
 
+/** 写入后重新订阅当前列表的活查询；失败原因已进快照的 `error`，这里不再上抛 */
+const refreshList = (): void => {
+  list.value.refresh().catch(() => undefined);
+};
+
+/** 入队变更：已落库的行同一微任务里按行合并成一批落库（同一行多字段合入同一 UPDATE），排队期间不许拖拽排序 */
 const enqueue = (recordId: string, changes: Record<string, unknown>): void => {
-  if (props.dataSource) {
-    void updateSourceRows(props.dataSource, [{ recordId, changes }]).catch(error => {
+  if (listSource.value) {
+    void updateSourceRows(listSource.value, [{ recordId, changes }]).catch(error => {
       deleteError.value = errorMessage(error);
       queryTableRef.value?.restoreRecords();
     });
     return;
   }
-  const key = `${entityKey.value}:${recordId}`;
-  const current = pendingChanges.get(key);
-  const records = instances.value;
-  const target = records.find(item => item.id === recordId) ?? localDraftItems.value.find(item => item.id === recordId);
-  const entityClass = entityCls.value;
-  if (!target || !entityClass) return;
-  pendingChanges.set(key, {
-    entityClass,
-    target: current?.target ?? target,
-    draft: current?.draft ?? !records.some(item => item.id === recordId),
-    changes: { ...current?.changes, ...changes }
-  });
-  if (flushHandle) return;
-  flushHandle = true;
-  pendingEditBatches.value += 1;
-  queueMicrotask(() => {
-    flushHandle = false;
-    const snapshot = [...pendingChanges.entries()];
-    pendingChanges.clear();
-    void flushPending(snapshot).finally(() => (pendingEditBatches.value -= 1));
-  });
+  if (!entityCls.value) return;
+  if (instances.value.some(item => item.id === recordId)) {
+    list.value.queueUpdate(recordId, changes).catch(handleError);
+    return;
+  }
+  const draft = localDraftItems.value.find(item => item.id === recordId);
+  if (draft) updateDraft(draft, changes);
 };
 
-const flushPending = async (pending: [string, PendingEntityChange][]): Promise<void> => {
-  if (!pending.length) return;
-  const updateGroups = new Map<EntityType, Set<EntityInstance>>();
-  const prevMap = new Map<EntityInstance, Record<string, unknown>>();
-  const draftUpdated = new Set<EntityInstance>();
-  for (const [, entry] of pending) {
-    const inst = entry.target;
-    const prev: Record<string, unknown> = {};
-    const actual: Record<string, unknown> = {};
-    let hasChange = false;
-    for (const key of Object.keys(entry.changes)) {
-      if (inst[key] !== entry.changes[key]) {
-        prev[key] = inst[key];
-        actual[key] = entry.changes[key];
-        hasChange = true;
-      }
-    }
-    if (!hasChange) continue;
-    prevMap.set(inst, prev);
-    Object.assign(inst as Record<string, unknown>, actual);
-    if (entry.draft) {
-      draftUpdated.add(inst);
-    } else {
-      const group = updateGroups.get(entry.entityClass) ?? new Set<EntityInstance>();
-      group.add(inst);
-      updateGroups.set(entry.entityClass, group);
-    }
-  }
-
-  // 草稿实体直接更新列表触发重渲染（不写 DB）
-  if (draftUpdated.size) {
-    localDraftItems.value =
-      localDraftItems.value.some(item => draftUpdated.has(item)) ? [...localDraftItems.value] : localDraftItems.value;
-  }
-
-  if (!updateGroups.size) return;
-
-  const updateMap = new Map(
-    [...updateGroups.entries()].map(([entityClass, items]) => [entityClass, items as Set<unknown>] as const)
-  );
-  try {
-    await rx.entityManager.mutations({ create: new Map(), update: updateMap, remove: new Map() });
-  } catch (e) {
-    handleError(e);
-    for (const [inst, prev] of prevMap) Object.assign(inst as Record<string, unknown>, prev);
-  }
+/** 级联草稿还没落库：真正变化的字段直接写进草稿实体，再触发重渲染 */
+const updateDraft = (draft: EntityInstance, changes: Record<string, unknown>): void => {
+  void applyEntityRowChanges([{ record: draft, changes }], async () => {
+    localDraftItems.value = [...localDraftItems.value];
+  });
 };
 
 defineExpose({
@@ -1146,8 +1134,6 @@ defineExpose({
   m2mAlreadyLinkedIds,
   localDraftItems,
   instances,
-  currentList,
-  sortState,
   rowDragEnabled,
   reorderError,
   deleteError,
@@ -1215,8 +1201,8 @@ defineExpose({
         <slot name="toolbarStart" />
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <template v-if="!isSelectMode">
-          <!-- Undo / Redo -->
+        <template v-if="!isSelectMode && undoEnabled">
+          <!-- Undo / Redo（撤销开关关闭时不显示，US-542） -->
           <Button
             class="btn btn-xs btn-ghost"
             :disabled="!canUndo"
@@ -1368,7 +1354,7 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 写入口全关的原因（US-029 AC#20）：只读实例，或授权快照还没取到 -->
+    <!-- 写入口全关的原因（US-029 AC#20）：只读实例、外部只读（US-542，显示宿主传入的原因），或授权快照还没取到 -->
     <div
       v-if="writeBlockedMessage"
       class="alert alert-info rounded-none px-4 py-2 text-sm"

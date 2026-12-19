@@ -53,7 +53,9 @@ export default defineConfig(({ command }) => ({
     globals: true,
     environment: 'happy-dom',
     setupFiles: ['src/test-setup.ts'],
-    testTimeout: 15000,
+    // 与其余包同一口径：绑定用例都开真库，全量并行跑（发布前置的 test-packages）时固定上限不够
+    testTimeout: process.env.CI ? 120000 : 30000,
+    hookTimeout: process.env.CI ? 120000 : 30000,
     include: ['{src,tests}/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     reporters: ['default'],
     coverage: {
