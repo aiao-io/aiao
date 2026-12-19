@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
@@ -7,21 +7,26 @@ import type { Command, Identity, Permission } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { CollaborationRepository } from './repository.js';
+import { asMember, inviteLifetime } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
- * 成员与邀请命令写下的审计、通知、修订号与 `collab:` 广播的金样（ADMIN-US-290 阶段 M 的 AC#4 判据，构建计划 T1）。
+ * 成员与邀请命令写下的审计、通知、修订号与 `collab:` 广播的金样（ADMIN-US-290 阶段 M 的 AC#4 判据，构建计划 T1、T5）。
  *
- * 金样在阶段 M 改动任何东西之前，经当时的命令入口（Admin 引擎，`repository.operation()`）录下：邀请、重发、撤销；邀请后接受；两名管理者时
- * 邀请后拒绝；另一名管理者改角色；同样的权限再提交一次；移出名下有分支与进行中变更请求的成员；移出已停用的成员；名下有遗留时自己退出；
- * 重复接受与重复拒绝；自己把权限清空。每一步记下它写进审计的事件、写进通知表的通知（类别、收件人、详情）、版本行的修订号与审计条数的
- * 增量、回执条数的增量，以及从 `realtime.messages` 读到的 `collab:` 广播。标识、操作 ID、时刻与序号换成占位，人换成角色名。
+ * 金样 `team-member-audit.golden.json` 在阶段 M 改动任何东西之前，经当时的命令入口（Admin 引擎，`repository.operation()`）录下：邀请、重发、
+ * 撤销；邀请后接受；两名管理者时邀请后拒绝；另一名管理者改角色；同样的权限再提交一次；移出名下有分支与进行中变更请求的成员；移出已停用
+ * 的成员；名下有遗留时自己退出；重复接受与重复拒绝；自己把权限清空。每一步记下它写进审计的事件、写进通知表的通知（类别、收件人、详情）、
+ * 版本行的修订号与审计条数的增量、回执条数的增量，以及从 `realtime.messages` 读到的 `collab:` 广播。标识、操作 ID、时刻与序号换成占位，
+ * 人换成角色名。金样此后不再重录：它是引擎的判据。
  *
- * - 录制：`ADMIN_CAPTURE_MEMBER_GOLDEN=1` 运行本文件，重写 `team-member-audit.golden.json`；
- * - 核对（默认）：按金样逐项比对。
+ * 阶段 M 起同一组场景经平台的 `rx_team_*` RPC 执行（{@link rpcDriver}），审计、通知、修订号与广播由 Admin 挂在平台成员表与邀请表上的
+ * 触发器在 RPC 的事务里写。与金样只差下面四处，各自在 {@link withPhaseMDeltas} 里写明并逐项核对，其余逐项相同：
+ * - 操作 ID 由服务端在每个事务里生成一个（客户端不再给），同一步的审计事件共用它，各步互不相同；
+ * - 没有回执：成员与邀请动作不进命令入口的回执表；
+ * - 自己把权限清空记成退出（`leave`）：平台的触发器分不清「对自己调权限为空」与「退出」，两者是同一件事；
+ * - 接受邀请时成员的邮箱存小写：遗留通知详情里的邮箱是小写的写法。
  */
 const goldenFile = new URL('./team-member-audit.golden.json', import.meta.url);
-const capturing = process.env['ADMIN_CAPTURE_MEMBER_GOLDEN'] === '1';
 
 let db: TestDatabase;
 let pool: pg.Pool;
@@ -63,61 +68,64 @@ interface MemberDriver {
   leave(bench: Bench, user: Person): Promise<void>;
 }
 
-/** 邀请的有效期：七天减一小时（客户端的写法）。 */
-const lifetime = 7 * 86_400_000 - 3_600_000;
-const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
-
-/** 经 Admin 的命令入口执行（阶段 M 之前）：令牌由客户端生成，命令带它的摘要。 */
-function engineDriver(): MemberDriver {
+/** 经平台的 `rx_team_*` RPC 执行（阶段 M 起，以登录用户身份调用）：令牌由服务端生成，只在邀请的返回值里出现一次。 */
+function rpcDriver(): MemberDriver {
   const tokens = new Map<string, string>();
-  const op = (bench: Bench, who: Person, data: Record<string, unknown>) =>
-    repository.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as Command);
+  const tokenOf = (bench: Bench, id: string) => {
+    const token = tokens.get(`${bench.teamId}/${id}`);
+    if (token === undefined) throw new Error(`No token was issued for invitation ${id}`);
+    return token;
+  };
   return {
     async invite(bench, actor, input) {
-      const token = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
-      tokens.set(`${bench.teamId}/${input.id}`, token);
-      const expiresAt = Date.now() + lifetime;
+      const expiresAt = Date.now() + inviteLifetime;
       bench.labels.set(String(expiresAt), '<expiresAt>');
-      await op(bench, actor, {
-        type: 'invite',
-        id: input.id,
-        email: input.email,
-        permissions: [...rolePresets[input.role]],
-        tokenHash: sha256(token),
-        expiresAt,
-        expectedVersion: input.expectedVersion
+      const issued = await asMember<{ token: string }>(pool, actor, 'rx_team_invite', {
+        p_team_id: bench.teamId,
+        p_invitation_id: input.id,
+        p_email: input.email,
+        p_permissions: [...rolePresets[input.role]],
+        p_expires_at: expiresAt,
+        p_expected_version: input.expectedVersion
       });
+      tokens.set(`${bench.teamId}/${input.id}`, issued.token);
     },
     async revoke(bench, actor, id, expectedVersion) {
-      await op(bench, actor, { type: 'revoke_invite', id, expectedVersion });
+      await asMember(pool, actor, 'rx_team_invitation_revoke', {
+        p_team_id: bench.teamId,
+        p_invitation_id: id,
+        p_expected_version: expectedVersion
+      });
     },
     async accept(bench, user, id) {
-      await op(bench, user, { type: 'accept_invite', id, tokenHash: sha256(tokenOf(tokens, bench, id)) });
+      await asMember(pool, user, 'rx_team_invitation_accept', {
+        p_team_id: bench.teamId,
+        p_invitation_id: id,
+        p_token: tokenOf(bench, id)
+      });
     },
     async decline(bench, user, id) {
-      await op(bench, user, { type: 'decline_invite', id, tokenHash: sha256(tokenOf(tokens, bench, id)) });
+      await asMember(pool, user, 'rx_team_invitation_decline', {
+        p_team_id: bench.teamId,
+        p_invitation_id: id,
+        p_token: tokenOf(bench, id)
+      });
     },
     async setMember(bench, actor, userId, permissions, generation) {
-      await op(bench, actor, {
-        type: 'member',
-        userId,
-        permissions: [...permissions],
-        active: permissions.length > 0,
-        expectedGeneration: generation
+      await asMember(pool, actor, 'rx_team_set_permissions', {
+        p_team_id: bench.teamId,
+        p_user_id: userId,
+        p_permissions: [...permissions],
+        p_expected_generation: generation
       });
     },
     async leave(bench, user) {
-      await op(bench, user, { type: 'leave' });
+      await asMember(pool, user, 'rx_team_leave', { p_team_id: bench.teamId });
     }
   };
 }
-function tokenOf(tokens: Map<string, string>, bench: Bench, id: string): string {
-  const token = tokens.get(`${bench.teamId}/${id}`);
-  if (token === undefined) throw new Error(`No token was issued for invitation ${id}`);
-  return token;
-}
 
-const driver = engineDriver();
+const driver = rpcDriver();
 
 /** 新工作台：初始管理员 `admin`，其余人按 `others` 的角色经邀请与接受加入（加入不录进金样）。 */
 async function workbench(
@@ -295,6 +303,9 @@ function relabel(value: unknown, labels: Map<string, string>): unknown {
   return value;
 }
 
+/** 各步审计事件的操作 ID（每步至多一个），按执行顺序。 */
+const stepOperations: unknown[] = [];
+
 /** 按 JSON 文本排序：同一步里的通知与广播没有先后之分，换成占位之后按内容排。 */
 const byJson = (a: unknown, b: unknown) => JSON.stringify(a).localeCompare(JSON.stringify(b));
 
@@ -345,6 +356,7 @@ async function record(bench: Bench, step: string, work: () => Promise<void>): Pr
     );
   });
   expect(operations.size).toBeLessThanOrEqual(1);
+  stepOperations.push(...operations);
   const notices = await pool.query<{
     user_id: string;
     kind: string;
@@ -563,15 +575,76 @@ afterAll(async () => {
   await db?.stop();
 });
 
-describe('成员与邀请动作的审计、通知、修订号与广播金样（ADMIN-US-290 阶段 M，T1）', () => {
-  it(capturing ? '录制金样' : '与金样逐项相同', { timeout: 120_000 }, async () => {
+/** 把一条退出的审计事件写成金样里的形状：自己把权限清空的那一步，平台的触发器记成退出（`leave`）。 */
+function asLeave(entry: unknown): unknown {
+  const { event, ...row } = entry as { event: Record<string, unknown> } & Record<string, unknown>;
+  const details = event['details'] as Record<string, unknown>;
+  const result = details['result'] as Record<string, unknown>;
+  const snapshot = details['snapshot'] as Record<string, unknown>;
+  return {
+    ...row,
+    action: 'leave',
+    event: {
+      ...event,
+      action: 'leave',
+      details: {
+        type: 'leave',
+        operationId: details['operationId'],
+        result: {
+          userId: result['userId'],
+          generation: result['generation'],
+          previousPermissions: result['previousPermissions'],
+          branches: 0,
+          requests: 0
+        },
+        snapshot: { actor: snapshot['actor'] }
+      }
+    }
+  };
+}
+
+/**
+ * 阶段 M 起与金样的差异（见文件开头）：没有回执；自己把权限清空记成退出；遗留通知详情里的邮箱是小写的写法。操作 ID 在金样与实际里
+ * 都换成了占位，服务端生成的那一处另在用例里核对。
+ */
+function withPhaseMDeltas(golden: Record<string, StepRecord[]>): Record<string, StepRecord[]> {
+  const expected = structuredClone(golden);
+  for (const steps of Object.values(expected)) for (const step of steps) step.receipts = 0;
+  for (const step of expected['self set_permissions([])']) step.audit = step.audit.map(asLeave);
+  for (const step of expected['self leave with leftovers'])
+    step.notifications = step.notifications
+      .map(notice => {
+        const { details, ...rest } = notice as { details: Record<string, unknown> };
+        return { ...rest, details: { ...details, email: '<email-lower:leaver>' } };
+      })
+      .sort(byJson);
+  return expected;
+}
+
+beforeAll(async () => {
+  db = await startTestDatabase({ name: 'admin-member-golden' });
+  pool = db.pool;
+  repository = new CollaborationRepository(pool);
+}, 120_000);
+
+afterAll(async () => {
+  await db?.stop();
+});
+
+describe('成员与邀请动作的审计、通知、修订号与广播（ADMIN-US-290 阶段 M，AC#4，T5）', () => {
+  it('经平台 RPC 与经 Admin 引擎录下的金样相同，只差写明的四处', { timeout: 120_000 }, async () => {
     const recorded: Record<string, StepRecord[]> = {};
     for (const [name, run] of scenarios) recorded[name] = await run();
-    if (capturing) {
-      await writeFile(goldenFile, `${JSON.stringify(recorded, null, 2)}\n`);
-      return;
-    }
     const golden = JSON.parse(await readFile(goldenFile, 'utf8')) as Record<string, StepRecord[]>;
-    expect(recorded).toEqual(golden);
+    // 差异一：操作 ID 由服务端每个事务生成一个——都是 UUID，各步互不相同（同一步共用一个已在 record() 里核对）
+    expect(stepOperations.length).toBeGreaterThan(0);
+    for (const operation of stepOperations)
+      expect(operation).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(new Set(stepOperations).size).toBe(stepOperations.length);
+    // 差异二至四：没有回执、自己清空权限记成退出、遗留通知里的邮箱是小写
+    expect(recorded['self set_permissions([])'][0].audit).toEqual(
+      golden['self set_permissions([])'][0].audit.map(asLeave)
+    );
+    expect(recorded).toEqual(withPhaseMDeltas(golden));
   });
 });
