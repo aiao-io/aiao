@@ -20,7 +20,7 @@ import {
   teamSqlDirectory,
   type InstallConnection
 } from './install.js';
-import { rerunProductMigrationsOn } from './test-database.testing.js';
+import { installOn, rerunProductMigrationsOn } from './test-database.testing.js';
 
 /**
  * ADMIN-US-290 阶段 A 里不碰库的那一半：团队 SQL 的清单与目录、起点判定的「团队 SQL 没装齐」、安装顺序（平台日志同步 SQL →
@@ -376,6 +376,14 @@ describe('安装与只重跑产品迁移要单个连接：团队 SQL 每个文�
   it('rerunProductMigrationsOn 失败时销毁借出的连接（失败的迁移会让它停在中止的事务里），不还给连接池', async () => {
     const { pool, clients } = fakePool(inventoryRow({ admin: true, team: teamScripts.slice(0, 4) }));
     await expect(rerunProductMigrationsOn(pool as unknown as pg.Pool)).rejects.toBeInstanceOf(InstallRefused);
+    expect(clients).toHaveLength(1);
+    expect(clients[0].released).toEqual([true]);
+  });
+
+  it('installOn 失败时同样销毁借出的连接，不把停在中止事务里的连接还给连接池', async () => {
+    // public 里有安装集之外的对象：起点判为 occupied，安装拒绝
+    const { pool, clients } = fakePool(inventoryRow({ others: ['foreign_table'] }));
+    await expect(installOn(pool as unknown as pg.Pool)).rejects.toBeInstanceOf(InstallRefused);
     expect(clients).toHaveLength(1);
     expect(clients[0].released).toEqual([true]);
   });

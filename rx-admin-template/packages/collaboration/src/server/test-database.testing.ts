@@ -53,10 +53,14 @@ export interface TestDatabaseOptions {
 /** 在连接池借出的单个连接上执行安装（安装要在同一个连接上开事务）。 */
 export async function installOn(pool: pg.Pool, options?: InstallOptions): Promise<InstallReport> {
   const client = await pool.connect();
+  // 与 rerunProductMigrationsOn 同理：安装失败时连接可能停在中止的事务里，销毁、不还给连接池
+  let failed = true;
   try {
-    return await installAdmin(client, options);
+    const report = await installAdmin(client, options);
+    failed = false;
+    return report;
   } finally {
-    client.release();
+    client.release(failed);
   }
 }
 
