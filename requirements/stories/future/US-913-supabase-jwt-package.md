@@ -1,11 +1,11 @@
 ---
 id: US-913
 title: Supabase JWT 本地验签包：@aiao/supabase-jwt
-status: In Review
+status: Done
 priority: High
 epic: epic-018-server-public-packages
 created: 2026-12-08
-updated: 2026-12-18
+updated: 2026-12-19
 tags: [supabase, jwt, auth, server, packaging]
 ---
 
@@ -51,7 +51,7 @@ tags: [supabase, jwt, auth, server, packaging]
 | 4   | 有效会话与轮换后的 JWKS                | 验签并观测网络调用                     | 密钥已缓存时零网络调用；公钥轮换后新 token 经 kid 未命中刷新路径可验；刷新后仍未知按「验签不可用」拒绝 | ✅   |
 | 5   | Node、Deno 与 Workers（workerd）运行时 | 跑同一组用例                           | 结果一致（WebCrypto 同代码）                                                                           | ✅   |
 | 6   | 账号已删除、token 未过期               | 验签                                   | 仍通过（按残留窗口口径），包文档写明该语义                                                             | ✅   |
-| 7   | 协作包改从本包导入                     | 跑协作包单测、Deno 验签用例与全栈 e2e  | 全部通过；协作包里不再有验签实现的副本                                                                 | ⚠️   |
+| 7   | 协作包改从本包导入                     | 跑协作包单测、Deno 验签用例与全栈 e2e  | 全部通过；协作包里不再有验签实现的副本                                                                 | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
@@ -64,7 +64,7 @@ tags: [supabase, jwt, auth, server, packaging]
 - AC#4 ✅：单测「公钥轮换」「刷新后仍未知的 kid」「并发的未命中只取一次」：缓存命中零网络调用；kid 未命中时 30 秒退避内不刷新、按 `unavailable` 拒绝，退避后刷新一次再验；刷新后仍未知按 `unavailable` 拒绝；JWKS 非 2xx、超时、非 JSON、公钥不可导入同样按 `unavailable`，失败冷却 5 秒。`test-gotrue` 在真 GoTrue 上换签名密钥（同一地址，旧公钥仍发布）复现：轮换前一次 JWKS 请求，新 kid 刷新后通过（共两次），伪造的 kid 刷新后按 `unavailable` 拒绝。
 - AC#5 ✅：`pnpm nx run supabase-jwt:test-runtimes` 把 `src/verifier.spec.ts` 原样打成一个产物（`vitest` 换成最小替身），在 Node、Supabase Edge Runtime v1.74（docker，内置 Deno 2.1.4，即 Edge Function 线上运行时）与 workerd（wrangler 本地运行时，`nodejs_compat`）里各跑一遍，三端全部通过且用例名单一致。用例只用 WebCrypto 签测试令牌，不用 `node:crypto` / Buffer。说明：本机没有独立的 Deno CLI，`--runtimes=deno`（`deno test`）未跑，Deno 一端是 Edge Runtime。
 - AC#6 ✅：`test-gotrue` 在库里删掉账号后，删除前签发、未过期的令牌仍通过本地验签；单测「残留窗口」同样钉住本包从不访问 Auth。语义写进包 README「公开语义：残留窗口」与 `createSupabaseJwtVerifier` 的 TSDoc。
-- AC#7 ⚠️：协作包 `identity.ts` 只剩接缝（Node / Edge 的变量名、把 `SupabaseJwtError` 换成协作错误码、`confirm` 向 Auth 确认邮箱），验签、JWKS 缓存与 base64url 解码都从本包导入；`encoding.ts` 删掉 `fromBase64Url` / `base64UrlJson`，`config.ts` 读 anon key 角色改用 `unverifiedClaims`。`pnpm nx run admin-collaboration:test` 全部通过；`identity.spec.ts`（`scripts/deno-identity.mjs` 的打包方式）在 Supabase Edge Runtime 里全部通过；`pnpm nx run admin-collaboration:test-integration`（一次性 PG 容器，命令入口的契约用例在 Node 与 Edge Runtime 各跑一遍）全部通过。`pnpm nx run admin-collaboration:test-deno`（本机 Deno 2.9.9 的 `deno test` 与 Edge Runtime v1.74 各跑一遍 `identity.spec.ts`）全部通过、用例名单一致。**还差**：Admin 三端全栈 e2e 不在本机跑，由 PR #12 的 CI 验证（按 roadmap 批次 23，改协作包的 PR 以 Admin 全栈 e2e 的三端分片放行）。
+- AC#7 ✅：协作包 `identity.ts` 只剩接缝（Node / Edge 的变量名、把 `SupabaseJwtError` 换成协作错误码、`confirm` 向 Auth 确认邮箱），验签、JWKS 缓存与 base64url 解码都从本包导入；`encoding.ts` 删掉 `fromBase64Url` / `base64UrlJson`，`config.ts` 读 anon key 角色改用 `unverifiedClaims`。`pnpm nx run admin-collaboration:test` 全部通过；`identity.spec.ts`（`scripts/deno-identity.mjs` 的打包方式）在 Supabase Edge Runtime 里全部通过；`pnpm nx run admin-collaboration:test-integration`（一次性 PG 容器，命令入口的契约用例在 Node 与 Edge Runtime 各跑一遍）全部通过。`pnpm nx run admin-collaboration:test-deno`（本机 Deno 2.9.9 的 `deno test` 与 Edge Runtime v1.74 各跑一遍 `identity.spec.ts`）全部通过、用例名单一致。Admin 三端全栈 e2e 由 PR #12 的 CI 验证（提交 15c6cafe）：`ci / test (admin-collaboration +22)` 里 `admin-collaboration:test` 与 `supabase-jwt:test` 全部通过，`ci / test (integration)` 里 `admin-collaboration:test-integration` 全部通过；Admin 全栈 e2e 的 `ci / e2e (admin angular …)`、`(admin react …)`、`(admin vue …)` 各片、各自的 `-en` 分片、`ci / e2e (admin storefront …)` 与 `(admin storefront-en …)` 各片、`ci / e2e (admin fullflow-angular 1/1)`、`(admin fullflow-react 1/1)`、`(admin fullflow-vue 1/1)` 全部通过，Playwright 汇总只有 passed，没有 flaky 与重试（Admin 全栈配置不重试）。CI 的全栈 e2e 走 Node 命令入口（默认，按 `SUPABASE_JWT_SECRET` 经本包 HS256 验签）；Edge 一端由 `ci / test (integration)` 的 Edge Runtime 契约用例与上面本机 `test-deno` 覆盖，该证据之后 `identity.ts`、`identity.spec.ts`、`scripts/deno-identity.mjs` 与本包实现没有改动。按提交 15c6cafe 的树 grep，协作包里没有 `crypto.subtle.verify` / `importKey`、JWKS 取用与缓存、base64url 解码的实现，用例与脚本里只剩签测试令牌的辅助函数（签发，不是验签）。
 
 ## 技术笔记
 
