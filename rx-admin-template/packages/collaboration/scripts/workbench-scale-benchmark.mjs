@@ -9,7 +9,9 @@
 //   含冷启动与建连，是单个请求的上界。
 // 下发、首次载入与团队页是浏览器经 PostgREST 读的只读函数：这里以登录成员的身份直连数据库调用（与 PostgREST 同一个事务形态，pg-read.ts）。
 // 测量项（每项 BENCH_SCALE_SAMPLES 个样本，默认 200，取 p95），门槛见故事技术笔记的预算表：
-//   ordinary.{thread,review,read_notice,member}  服务端 p95 ≤ 50 ms
+//   ordinary.{thread,review,read_notice,member}  服务端 p95 ≤ 50 ms（member 是 ADMIN-US-290 阶段 M 起平台的调整权限 RPC
+//                                                `rx_team_set_permissions`，浏览器经 PostgREST 调用、不经 Edge Function：这里以管理员的
+//                                                身份直连数据库调用，与 PostgREST 同一个事务形态，计整次调用的耗时）
 //   upload5 / upload100 / oneClick5 / oneClick100 服务端 p95 ≤ 300 ms
 //   pull1 / pull100                              单次调用 p95 ≤ 100 ms（另记读取块数）
 //   behind100（起点落后 100 个版本、改 100 条，生成合并预览并合并 = merge_branch）服务端 p95 ≤ 500 ms、Edge CPU p95 ≤ 1500 ms
@@ -22,6 +24,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
+import { sqlTeamMembers } from '../../../scripts/dev/accounts.mjs';
 import { diffRecords } from '../dist/server/changes.js';
 import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
@@ -220,9 +223,12 @@ async function extendMainline(owner, context, from, count) {
          storage_bytes = storage_bytes + $3 * $4::bigint * 2 WHERE team_id = $1 AND app_id = $2`,
       [seed.teamId, seed.appId, count, context.versionBytes]
     );
+    // 成员的分支用量（ADMIN-US-290 阶段 M 起在 admin_private.member_usage，没有行时为 0）
     await client.query(
-      `UPDATE admin_private.memberships SET branch_versions = branch_versions + $4, branch_bytes = branch_bytes + $4 * $5::bigint
-       WHERE team_id = $1 AND app_id = $2 AND user_id = $3`,
+      `INSERT INTO admin_private.member_usage AS u (team_id, app_id, user_id, branch_versions, branch_bytes)
+       VALUES ($1, $2, $3, $4, $4 * $5::bigint)
+       ON CONFLICT (team_id, app_id, user_id) DO UPDATE SET branch_versions = u.branch_versions + EXCLUDED.branch_versions,
+         branch_bytes = u.branch_bytes + EXCLUDED.branch_bytes`,
       [seed.teamId, seed.appId, admin.id, count, context.versionBytes]
     );
     await client.query('COMMIT');
@@ -435,25 +441,24 @@ async function main() {
     }
   };
   try {
-    const database = await startDatabase(network, cleanups);
+    const database = await startDatabase(network, cleanups, [reviewer]);
     const owner = database.owner;
     const repository = new CollaborationRepository(owner);
     const as = (who, data) => repository.operation(who, seed.teamId, seed.appId, command(data));
     const reader = new CollaborationReader(() => pgReadSource(owner, admin.id));
 
-    // 1. 工作台、审核人与初始记录（经命令）
+    // 1. 工作台、审核人与初始记录（经命令；审核人经平台的邀请与接受 RPC 加入，ADMIN-US-290 阶段 M）
     const seeding = performance.now();
     await repository.initialize(seed);
-    await as(admin, {
-      type: 'invite',
+    const members = sqlTeamMembers(owner);
+    const { token: reviewerToken } = await members.invite(admin, seed.teamId, {
       id: 'scale-reviewer',
       email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'scale-token',
+      permissions: [...rolePresets.reviewer],
       expiresAt: Date.now() + 86_400_000,
       expectedVersion: 0
     });
-    await as(reviewer, { type: 'accept_invite', id: 'scale-reviewer', tokenHash: 'scale-token' });
+    await members.accept(reviewer, seed.teamId, 'scale-reviewer', reviewerToken);
     await as(admin, { type: 'policy', stages: [], expectedVersion: 1 });
     // 配额覆盖值调高（与部署命令 --set-quota 同一列）：默认的主干版本数配额就是 5 万，复测要在它之上继续合并
     await owner.query(
@@ -693,18 +698,17 @@ async function main() {
       ordinary.read_notice.push(
         (await required(warm.url, admin, { type: 'read_notice', id: seedId('n', 2 * i + 1) })).serverMs
       );
-    for (let i = 0; i < samples; i++)
-      ordinary.member.push(
-        (
-          await required(warm.url, admin, {
-            type: 'member',
-            userId: reviewer.id,
-            permissions: i % 2 === 0 ? [...rolePresets.reviewer, 'edit'] : rolePresets.reviewer,
-            active: true,
-            expectedGeneration: 1 + i
-          })
-        ).serverMs
+    for (let i = 0; i < samples; i++) {
+      const started = performance.now();
+      await members.setPermissions(
+        admin,
+        seed.teamId,
+        reviewer.id,
+        i % 2 === 0 ? [...rolePresets.reviewer, 'edit'] : [...rolePresets.reviewer],
+        1 + i
       );
+      ordinary.member.push(performance.now() - started);
+    }
     await as(admin, { type: 'policy', stages: [], expectedVersion: policy + 1 });
     report.ordinary = Object.fromEntries(Object.entries(ordinary).map(([type, values]) => [type, stats(values)]));
     log('ordinary', JSON.stringify(report.ordinary));

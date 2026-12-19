@@ -132,7 +132,11 @@ export const connection = (host, port, user, password) => {
  * 起数据库容器并经安装清单安装（ADMIN-US-281 AC#13：平台的日志同步 SQL 在前、产品迁移在后）。容器与连接池一建好就登记进 cleanups：
  * 后续步骤（装 Realtime、安装）失败时也能清理，不泄漏容器与网络。
  */
-export async function startDatabase(network, cleanups) {
+/**
+ * 起一次性库并安装。`members` 是另要登记进认证服务用户表（邮箱已验证）的账号：平台的接受邀请命令只认邮箱已验证的登录用户
+ * （ADMIN-US-290 阶段 M 起成员经平台的邀请与接受 RPC 加入），管理员总是登记。
+ */
+export async function startDatabase(network, cleanups, members = []) {
   const container = `admin-edge-bench-db-${randomUUID().slice(0, 8)}`;
   const password = randomUUID();
   await run(
@@ -165,13 +169,14 @@ export async function startDatabase(network, cleanups) {
   await superuser.connect();
   try {
     await installRealtime(superuser);
-    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：裸镜像的 auth.users 没有 GoTrue 维护的验证列，补上并把读取用的管理员登记为已验证
+    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：裸镜像的 auth.users 没有 GoTrue 维护的验证列，补上并把管理员与要加入的成员登记为已验证
     await superuser.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
-    await superuser.query(
-      `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
-       ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
-      [admin.id, admin.email]
-    );
+    for (const user of [admin, ...members])
+      await superuser.query(
+        `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
+         ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
+        [user.id, user.email]
+      );
   } finally {
     await superuser.end();
   }

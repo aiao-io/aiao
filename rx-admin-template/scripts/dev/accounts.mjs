@@ -76,6 +76,10 @@ const inviteLifetime = 7 * 86_400_000 - 3_600_000;
  *   发邀请，交回服务端生成的令牌
  * @property {(actor: { id: string, email: string }, teamId: string, invitationId: string, token: string) => Promise<unknown>} accept 接受邀请
  */
+/**
+ * {@link sqlTeamMembers} 另带的调整权限（基准脚本测平台的调整权限命令用）。
+ * @typedef {TeamMembersPort & { setPermissions(actor: { id: string, email: string }, teamId: string, userId: string, permissions: string[], expectedGeneration: number): Promise<{ generation: number, previousPermissions: string[] }> }} SqlTeamMembers
+ */
 
 /**
  * 让测试账号成为团队的有效成员：不是的，由管理员发邀请、账号本人接受；已是有效成员的保持原样（包括在页面上改过的权限）。
@@ -111,7 +115,7 @@ export async function ensureMemberships({ teamMembers, workspace, owner, members
  * 按参数名调用，成功提交、失败回滚并原样抛出数据库的错误。本地开发的种子用它：不必为每个账号签令牌，规则照样在平台的事务里裁决。
  *
  * @param {{ connect(): Promise<{ query(sql: string, values?: unknown[]): Promise<{ rows: any[] }>, release(): void }> }} pool 迁移所有者的连接池
- * @returns {TeamMembersPort}
+ * @returns {SqlTeamMembers}
  */
 export function sqlTeamMembers(pool) {
   async function call(actor, fn, args) {
@@ -149,6 +153,13 @@ export function sqlTeamMembers(pool) {
         p_expected_version: invitation.expectedVersion
       }),
     accept: (actor, teamId, invitationId, token) =>
-      call(actor, 'rx_team_invitation_accept', { p_team_id: teamId, p_invitation_id: invitationId, p_token: token })
+      call(actor, 'rx_team_invitation_accept', { p_team_id: teamId, p_invitation_id: invitationId, p_token: token }),
+    setPermissions: (actor, teamId, userId, permissions, expectedGeneration) =>
+      call(actor, 'rx_team_set_permissions', {
+        p_team_id: teamId,
+        p_user_id: userId,
+        p_permissions: permissions,
+        p_expected_generation: expectedGeneration
+      })
   };
 }

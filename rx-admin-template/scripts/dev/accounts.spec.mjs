@@ -234,6 +234,23 @@ describe('经迁移所有者的连接以账号本人的身份调平台的成员�
     assert.equal(client.released, 1);
   });
 
+  it('调整权限：调 rx_team_set_permissions，交回平台的结果（基准脚本测调整权限用它）', async () => {
+    const { statements, pool } = fakePool();
+    const result = await sqlTeamMembers(pool).setPermissions(
+      { id: 'owner-id', email: ownerEmail },
+      'team',
+      'editor-id',
+      ['read'],
+      3
+    );
+    assert.deepEqual(result, { teamId: 't', userId: 'u' });
+    assert.equal(
+      statements[3].sql,
+      'SELECT public.rx_team_set_permissions(p_team_id => $1, p_user_id => $2, p_permissions => $3, p_expected_generation => $4) AS result'
+    );
+    assert.deepEqual(statements[3].values, ['team', 'editor-id', ['read'], 3]);
+  });
+
   it('接受：调 rx_team_invitation_accept；失败时回滚、原样抛出数据库的错误，连接照样归还', async () => {
     const ok = fakePool();
     await sqlTeamMembers(ok.pool).accept(

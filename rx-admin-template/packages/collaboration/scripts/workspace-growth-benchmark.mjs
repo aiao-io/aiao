@@ -8,7 +8,8 @@
 // - BENCH_RECORDS（默认 1000）：记录条数；BENCH_CHECKPOINTS（默认 10,50,100,200）：在这些提交数上测量。
 // - BENCH_SAMPLES（默认 7）：每项取中位数的样本数；BENCH_READERS（默认 4）：并发读摘要的读者数。
 // - BENCH_SHARED（默认 0）：为 1 时先把初始记录合并进共享分支，共享记录表有 BENCH_RECORDS 行，任务从共享头起步（AC#1 的规模用它）。
-// - BENCH_COMMANDS（默认 thread）：要测量的普通命令，逗号分隔，可选 thread、reply、review、read_notice、member；
+// - BENCH_COMMANDS（默认 thread）：要测量的普通命令，逗号分隔，可选 thread、reply、review、read_notice、member
+//   （member 是 ADMIN-US-290 阶段 M 起平台的调整权限 RPC `rx_team_set_permissions`，以管理员的身份直连数据库调用，与 PostgREST 同一个事务形态）；
 //   `commandMs` / `commandWalBytes` 始终是 thread（发一条评论）。多测的命令会新增回复、审核与通知：团队页不含讨论与审核，
 //   只有本人的通知窗口随通知增多，到窗口上限（50 条）为止。
 // - BENCH_BULK（默认 100）：每个测量点再测「上传一个改动这么多条记录的提交」与「生成候选并合并这些改动」，各取 BENCH_SAMPLES 次中位数；
@@ -30,6 +31,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import pg from 'pg';
+import { sqlTeamMembers } from '../../../scripts/dev/accounts.mjs';
 import { diffRecords } from '../dist/server/changes.js';
 import { uuidv7, withFingerprint } from '../dist/server/commit.js';
 import { CollaborationReader } from '../dist/server/reader.js';
@@ -274,13 +276,15 @@ async function startDatabase(cleanups) {
   await superuser.connect();
   try {
     await installRealtime(superuser);
-    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：裸镜像的 auth.users 没有 GoTrue 维护的验证列，补上并把读取用的管理员登记为已验证
+    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：裸镜像的 auth.users 没有 GoTrue 维护的验证列，补上并把读取用的管理员登记为已验证；
+    // 审核人经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M），接受命令只认邮箱已验证的登录用户，一并登记
     await superuser.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
-    await superuser.query(
-      `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
-       ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
-      [admin.id, admin.email]
-    );
+    for (const user of [admin, reviewer])
+      await superuser.query(
+        `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
+         ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
+        [user.id, user.email]
+      );
   } finally {
     await superuser.end();
   }
@@ -362,15 +366,9 @@ async function sample(context, type) {
     return measured(pool, () => operation(admin, { type: 'read_notice', id: notice.id }));
   }
   state.edit = !state.edit;
-  const permissions = state.edit ? [...rolePresets.reviewer, 'edit'] : rolePresets.reviewer;
+  const permissions = state.edit ? [...rolePresets.reviewer, 'edit'] : [...rolePresets.reviewer];
   const result = await measured(pool, () =>
-    operation(admin, {
-      type: 'member',
-      userId: reviewer.id,
-      permissions,
-      active: true,
-      expectedGeneration: state.generation
-    })
+    sqlTeamMembers(pool).setPermissions(admin, seed.teamId, reviewer.id, permissions, state.generation)
   );
   state.generation++;
   return result;
@@ -518,28 +516,20 @@ async function seedSharedBranch(repository, root) {
   return { head: merged['head'], records };
 }
 
-/** 审核人：受邀并接受，带评论与审核权限；回复、审核、已读与成员变更的样本都用它。 */
-async function inviteReviewer(repository) {
-  await repository.operation(
-    admin,
-    seed.teamId,
-    seed.appId,
-    command({
-      type: 'invite',
-      id: 'bench-reviewer',
-      email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'bench-token',
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    })
-  );
-  await repository.operation(
-    reviewer,
-    seed.teamId,
-    seed.appId,
-    command({ type: 'accept_invite', id: 'bench-reviewer', tokenHash: 'bench-token' })
-  );
+/**
+ * 审核人：经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M，管理员邀请、审核人带服务端令牌接受），带评论与审核权限；
+ * 回复、审核、已读与成员变更的样本都用它。
+ */
+async function inviteReviewer(pool) {
+  const members = sqlTeamMembers(pool);
+  const { token } = await members.invite(admin, seed.teamId, {
+    id: 'bench-reviewer',
+    email: reviewer.email,
+    permissions: [...rolePresets.reviewer],
+    expiresAt: Date.now() + 3600000,
+    expectedVersion: 0
+  });
+  await members.accept(reviewer, seed.teamId, 'bench-reviewer', token);
 }
 
 async function main() {
@@ -553,7 +543,7 @@ async function main() {
     // 共享分支的根：初始化时写下的 baseline 提交，还没有合并时共享头就是它
     const { root } = await reader.team(workspace, admin.id, teamWindow);
     const start = seedShared ? await seedSharedBranch(repository, root) : { head: root, records: {} };
-    await inviteReviewer(repository);
+    await inviteReviewer(pool);
     const taskId = randomUUID();
     const prId = randomUUID();
     await operation({ type: 'task', id: taskId, name: '基准任务', expectedHead: start.head });
