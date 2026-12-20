@@ -7,6 +7,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { CollaborationRepository } from './repository.js';
 import { asMember, joinTeam, rpcFailure, setTeamMember } from './team-members.testing.js';
+import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -68,7 +69,7 @@ const lastResult = async (space: Bench['space']) =>
 const head = async (space: Bench['space']) =>
   (
     await pool.query<{ head: string }>(
-      "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+      "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
       [...scoped(space)]
     )
   ).rows[0].head;
@@ -100,7 +101,7 @@ async function pushed(bench: Bench, who: Identity, id: string) {
 async function submitted(bench: Bench, who: Identity, taskId: string) {
   const id = randomUUID();
   const { rows } = await pool.query<{ head: string }>(
-    'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+    'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
     [...scoped(bench.space), `tasks/${taskId}`]
   );
   await bench.op(who, { type: 'submit', id, taskId, title: taskId, description: '', expectedSource: rows[0].head });
@@ -153,8 +154,8 @@ describe('退出工作台在 PostgreSQL 上（ADMIN-US-272）', () => {
     await pushed(bench, editor, 'landed');
     const landed = await submitted(bench, editor, 'landed');
     const { rows } = await pool.query<{ candidate_id: string; source: string; target: string }>(
-      `SELECT p.candidate_id, c.source, c.target FROM admin_private.prs p
-       JOIN admin_private.candidates c ON c.team_id = p.team_id AND c.app_id = p.app_id AND c.id = p.candidate_id
+      `SELECT p.candidate_id, c.source, c.target FROM ${teamTables.prs} p
+       JOIN ${teamTables.candidates} c ON c.team_id = p.team_id AND c.app_id = p.app_id AND c.id = p.candidate_id
        WHERE p.team_id = $1 AND p.app_id = $2 AND p.id = $3`,
       [...scoped(bench.space), landed]
     );
@@ -224,7 +225,7 @@ describe('退出工作台在 PostgreSQL 上（ADMIN-US-272）', () => {
     const taskHead = async (taskId: string) =>
       (
         await pool.query<{ head: string }>(
-          'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+          'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
           [...scoped(bench.space), `tasks/${taskId}`]
         )
       ).rows[0].head;

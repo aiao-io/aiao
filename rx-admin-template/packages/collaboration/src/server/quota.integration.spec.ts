@@ -45,7 +45,7 @@ type Bench = Awaited<ReturnType<typeof workbench>>;
 const mainHead = async (space: Bench['space']) =>
   (
     await pool.query<{ head: string }>(
-      "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+      "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
       scoped(space)
     )
   ).rows[0].head;

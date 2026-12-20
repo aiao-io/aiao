@@ -11,6 +11,7 @@ import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
+import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -60,28 +61,27 @@ async function freshWorkspace(appId: string) {
     (await pool.query<T>(sql, [...scope, ...params])).rows;
   const root = (
     await rows<{ id: string }>(
-      "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'"
+      `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`
     )
   )[0].id;
   /** 分支引用的头（已提交的值）。 */
   const head = async (taskId: string) =>
     (
-      await rows<{ head: string }>(
-        'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
-        [`tasks/${taskId}`]
-      )
+      await rows<{ head: string }>('SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3', [
+        `tasks/${taskId}`
+      ])
     )[0].head;
   /** 分支名下的变更请求（已提交的值），按标识排序。 */
   const prs = (taskId: string) =>
     rows<{ id: string; status: string; revision: number; candidate_id: string | null }>(
-      `SELECT id, status, revision, candidate_id FROM admin_private.prs
+      `SELECT id, status, revision, candidate_id FROM ${teamTables.prs}
        WHERE team_id = $1 AND app_id = $2 AND task_id = $3 ORDER BY id`,
       [taskId]
     );
   /** 变更请求的全部合并预览（已提交的值），按生成顺序。 */
   const candidates = (prId: string) =>
     rows<{ id: string; source: string; actor_id: string }>(
-      `SELECT id, source, actor_id FROM admin_private.candidates
+      `SELECT id, source, actor_id FROM ${teamTables.candidates}
        WHERE team_id = $1 AND app_id = $2 AND pr_id = $3 ORDER BY seq`,
       [prId]
     );
@@ -229,7 +229,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     await pool.query(
       `CREATE FUNCTION admin_private.fail_preview() RETURNS trigger LANGUAGE plpgsql AS $$
        BEGIN RAISE EXCEPTION 'injected preview failure'; END $$;
-       CREATE TRIGGER fail_preview BEFORE INSERT ON admin_private.candidates FOR EACH ROW
+       CREATE TRIGGER fail_preview BEFORE INSERT ON rx_team.candidates FOR EACH ROW
        EXECUTE FUNCTION admin_private.fail_preview();`
     );
     try {
@@ -244,17 +244,17 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
         op({ type: 'upload', register: null, taskId: 'task', expectedHead: 'v2', commits: [third] })
       ).rejects.toThrow(/injected preview failure/);
     } finally {
-      await pool.query('DROP TRIGGER IF EXISTS fail_preview ON admin_private.candidates');
+      await pool.query('DROP TRIGGER IF EXISTS fail_preview ON rx_team.candidates');
       await pool.query('DROP FUNCTION IF EXISTS admin_private.fail_preview()');
     }
     expect(await head('task')).toBe('v2');
     expect((await prs('task'))[0]).toMatchObject({ revision: before.revision + 1, candidate_id: regenerated });
     expect(await candidates('cr')).toHaveLength(2);
-    expect((await pool.query("SELECT 1 FROM admin_private.commits WHERE id = 'v3'")).rows).toEqual([]);
+    expect((await pool.query(`SELECT 1 FROM ${teamTables.commits} WHERE id = 'v3'`)).rows).toEqual([]);
     // 推送时生成的预览照常合并：合并按入库的版本重算，与预览一致，主干得到 v2 的内容
     await op({ type: 'merge', prId: 'cr', candidateId: regenerated, expectedSource: 'v2', expectedTarget: root });
     const shared = await rows<{ record_id: string; fields: Record<string, unknown> }>(
-      'SELECT record_id, fields FROM public.shared_records WHERE team_id = $1 AND app_id = $2 ORDER BY record_id'
+      `SELECT record_id, fields FROM ${teamTables.shared} WHERE team_id = $1 AND app_id = $2 ORDER BY record_id`
     );
     expect(shared.map(row => [row.record_id, row.fields['name']])).toEqual([
       ['c', '电脑'],
@@ -396,13 +396,13 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const facts = async () => ({
       head: (
         await ready.rows<{ head: string }>(
-          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+          "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
         )
       )[0].head,
       prs: await ready.prs('tiaojia'),
       commits: (
         await ready.rows<{ count: number }>(
-          'SELECT count(*)::int AS count FROM admin_private.commits WHERE team_id = $1 AND app_id = $2'
+          `SELECT count(*)::int AS count FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2`
         )
       )[0].count
     });
@@ -418,7 +418,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       { id: result['prId'], status: 'merged', revision: 1, candidate_id: result['candidateId'] }
     ]);
     const [version] = await rows<{ parent_ids: string[]; kind: string; author_id: string; message: string }>(
-      'SELECT parent_ids, kind, author_id, message FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+      `SELECT parent_ids, kind, author_id, message FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
       [after.head]
     );
     expect(version).toEqual({ parent_ids: [root], kind: 'normal', author_id: merger.id, message: 'Merge 调价' });
@@ -543,7 +543,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
         op({ type: 'merge', prId: 'cr-b', candidateId: candidateB, expectedSource: source, expectedTarget: root }),
       decisions: () =>
         rows<{ pr_id: string; decision: string }>(
-          'SELECT pr_id, decision FROM admin_private.reviews WHERE team_id = $1 AND app_id = $2 ORDER BY seq'
+          `SELECT pr_id, decision FROM ${teamTables.reviews} WHERE team_id = $1 AND app_id = $2 ORDER BY seq`
         )
     };
   }
@@ -688,7 +688,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const main = async () =>
       (
         await rows<{ head: string }>(
-          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+          "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
         )
       )[0].head;
     const where = { prId: 'cr-a', title: '调价 A', taskId: 'task', branch: 'Task' };
@@ -759,9 +759,9 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       [admin.id, root]
     );
     await rows(
-      `INSERT INTO admin_private.refs (team_id, app_id, ref, head)
-       SELECT $1, $2, 'tasks/level-' || i, $3 FROM generate_series(1, 101) AS i`,
-      [source]
+      `INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by)
+       SELECT $1, $2, 'tasks/level-' || i, $3, 1, $4 FROM generate_series(1, 101) AS i`,
+      [source, admin.id]
     );
     const client = await pool.connect();
     try {
@@ -810,7 +810,10 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       expect(deep).toHaveLength(shallow.length);
       const recursive = deep.findIndex(sql => sql.includes('WITH RECURSIVE'));
       expect(recursive).toBeGreaterThan(-1);
-      expect(recursive).toBeLessThan(deep.findIndex(sql => sql.includes('FOR UPDATE')));
+      // 第一把行锁：平台锁变更请求行（FOR NO KEY UPDATE）或引用的咨询锁
+      expect(recursive).toBeLessThan(
+        deep.findIndex(sql => /FOR NO KEY UPDATE|FOR UPDATE|pg_advisory_xact_lock/.test(sql))
+      );
     } finally {
       await client.query('ROLLBACK');
       client.release();
@@ -825,7 +828,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const main = async () =>
       (
         await rows<{ head: string }>(
-          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+          "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
         )
       )[0].head;
     const tooLong = { code: 'limit', message: '来源链过长（超过 100 层），无法合并' };
@@ -850,7 +853,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     expect(await main()).toBe(root);
     expect(
       await rows<{ status: string }>(
-        'SELECT status FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT status FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         ['cr-d']
       )
     ).toEqual([{ status: 'review' }]);

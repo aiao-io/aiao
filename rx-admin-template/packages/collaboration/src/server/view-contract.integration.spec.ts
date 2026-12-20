@@ -306,7 +306,18 @@ const shapeDeltas: readonly { readonly path: readonly string[]; readonly golden:
     now: { anyOf: ['null', 'string'] }
   },
   {
-    path: ['shapes', 'admin_commit_exchange', 'object', 'commits', 'array', 'object', 'units', 'array', 'object', 'transactionId'],
+    path: [
+      'shapes',
+      'admin_commit_exchange',
+      'object',
+      'commits',
+      'array',
+      'object',
+      'units',
+      'array',
+      'object',
+      'transactionId'
+    ],
     golden: 'null',
     now: { anyOf: ['null', 'string'] }
   }

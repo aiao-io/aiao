@@ -1,6 +1,8 @@
+import { pgTeamStore } from '@aiao/rx-plugin-team/server';
 import {
   checkCommitExchangeBatch,
   computeCommitExchangeRecordFingerprint,
+  parseCommitExchangeRecord,
   serializeCommitExchangeRecord,
   type CommitExchangeRecord
 } from '@aiao/rx-plugin-working-tree/exchange';
@@ -27,17 +29,18 @@ import {
   type SucceededTaskRow,
   type TaskPageRow
 } from '../rows.js';
-import { recordKeys } from '../schema.js';
+import { namespaceOf } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { pgReadSource } from './pg-read.js';
-import { PgCommitStore } from './pg-store.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
+import { teamRecordsOf } from './team-keys.js';
 import { asMember, inviteLifetime, joinTeam, setTeamMember } from './team-members.testing.js';
 import { mergeMessage } from './team-rules.js';
+import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -67,13 +70,13 @@ const op = (actor: Identity, data: Record<string, unknown>, workspace = own) =>
   repository.operation(actor, workspace.teamId, workspace.appId, command(data));
 
 /**
- * 写下一个升级前形状的合并版本（ADMIN-US-275 AC#6 的旧数据）：与压缩合并之前的合并命令写下的一样——种类 merge，第一父是主干头、
- * 第二父是分支头，带合并预览，单元是合并结果相对主干头的增量；共享记录、键索引与共享头随之推进。现行的合并命令只写压缩合并版本，
- * 所以经提交存储直接写入；主干位置序号由共享头前进的触发器编上，侧枝版本经迁移的回填函数归组（与升级时的存量回填同一个函数）。
+ * 写下一个双父形状的合并版本（ADMIN-US-275 AC#6 的旧数据形状；ADMIN-US-290 阶段 C 起是平台 `mergeMethod: 'merge'` 写下的形状）：种类
+ * merge，第一父是主干头、第二父是分支头，单元是合并结果相对主干头的增量；经平台的存储接口写下（同平台双父合并的写法：提交、主干内容、
+ * 主干序号与侧枝归组、共享引用推进）。Admin 的合并命令只写压缩合并版本，所以直接经存储接口写入。
  */
 async function legacyMerge(
   workspace: { teamId: string; appId: string },
-  input: { head: string; source: string; candidateId: string; title: string; before: Records; after: Records }
+  input: { head: string; source: string; side: readonly string[]; title: string; before: Records; after: Records }
 ): Promise<string> {
   const id = randomUUID();
   const changes = diffAssets(input.before, input.after);
@@ -88,26 +91,16 @@ async function legacyMerge(
   });
   const touched = new Set(changes.map(change => change.entityId));
   const upsert = Object.fromEntries(Object.entries(input.after).filter(([recordId]) => touched.has(recordId)));
-  const scope = [workspace.teamId, workspace.appId, id];
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const store = new PgCommitStore(client, workspace.teamId, workspace.appId);
-    await store.append([{ record, candidateId: input.candidateId }]);
-    await store.apply({
-      upsert,
-      remove: [],
-      keys: Object.entries(upsert).flatMap(([recordId, row]) =>
-        recordKeys(assetSchema, row).map(key => ({ ...key, recordId }))
-      )
-    });
-    await client.query(
-      "UPDATE admin_private.refs SET head = $3, revision = revision + 1 WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
-      scope
-    );
-    await client.query('UPDATE public.admin_shared SET head = $3 WHERE team_id = $1 AND app_id = $2', scope);
-    // 升级前的数据由迁移 202612070249 回填主干位置序号并为侧枝版本归组（ADMIN-US-248）：这里写下的旧数据同样经那个回填函数归组
-    await client.query('SELECT admin_private.backfill_mainline($1, $2)', [workspace.teamId, workspace.appId]);
+    const store = pgTeamStore(client);
+    await store.insertCommits(workspace, [parseCommitExchangeRecord(record)], admin.id);
+    await store.writeRecords(workspace, teamRecordsOf(upsert, namespaceOf(assetSchema)), []);
+    await store.recordMerge(workspace, id, input.side);
+    const trunk = await store.lockRef(workspace, 'shared');
+    if (trunk?.head !== input.head) throw new Error('the trunk moved while writing the two-parent merge');
+    await store.writeRef(workspace, 'shared', id, trunk, admin.id);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -178,7 +171,6 @@ const projections = [
   'admin_schemas',
   // 审计事件（热表与归档表合在一起，ADMIN-US-217 AC#6）：审计分页与最近一窗读它
   'admin_audit_events',
-  'shared_records',
   'admin_shared',
   'admin_audit',
   'admin_changes',
@@ -240,7 +232,7 @@ beforeAll(async () => {
   const category: Records = { category: { entity: 'AssetCategory', fields: { name: 'Computers' } } };
   root = (
     await pool.query<{ id: string }>(
-      "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+      `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
       [own.teamId, own.appId]
     )
   ).rows[0].id;
@@ -659,7 +651,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
     await op(admin, { type: 'policy', stages: [], expectedVersion: 1 }, chain);
     const start = (
       await pool.query<{ id: string }>(
-        "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+        `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
         [chain.teamId, chain.appId]
       )
     ).rows[0].id;
@@ -702,7 +694,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
           await legacyMerge(chain, {
             head,
             source: parent,
-            candidateId: String(candidate['candidateId']),
+            side: group,
             title: task,
             before,
             after: records
@@ -714,7 +706,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
     expect(
       (
         await pool.query<{ parent_ids: string[] }>(
-          'SELECT parent_ids FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+          `SELECT parent_ids FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
           [chain.teamId, chain.appId, head]
         )
       ).rows[0].parent_ids
@@ -971,7 +963,7 @@ describe('ADMIN-US-218 AC#6 / ADMIN-US-219 AC#1: the team page does not grow wit
           reason: `Round ${index}`,
           expectedRevision: (
             await pool.query<{ revision: number }>(
-              `SELECT coalesce(max(revision), 0)::int AS revision FROM admin_private.reviews
+              `SELECT coalesce(max(revision), 0)::int AS revision FROM ${teamTables.reviews}
                WHERE team_id = $1 AND app_id = $2 AND pr_id = 'pr-2' AND reviewer_id = $3`,
               [teamId, 'assets', reviewer.id]
             )
@@ -1069,7 +1061,7 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
   it('traces a trunk version to its change request and source branch, and lists every branch whoever owns it', async () => {
     const candidate = (
       await pool.query<{ candidate_id: string }>(
-        'SELECT candidate_id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT candidate_id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [teamId, 'assets', sharedHead]
       )
     ).rows[0].candidate_id;
@@ -1207,7 +1199,7 @@ describe('ADMIN-US-256 branch succession on the branch projection', () => {
     // 同一团队的另一个应用里有同名分支也被接替了：「被谁接替」按工作区反查，不会串到这边
     const sideRoot = (
       await pool.query<{ id: string }>(
-        "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+        `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
         [otherApp.teamId, otherApp.appId]
       )
     ).rows[0].id;
@@ -1318,7 +1310,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
   const trunk = async () =>
     (
       await pool.query<{ head: string }>(
-        "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+        "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
         [teamId, 'assets']
       )
     ).rows[0].head;
@@ -1326,7 +1318,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
   const createdAt = async (id: string) =>
     (
       await pool.query<{ created_at: Date }>(
-        'SELECT created_at FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT created_at FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [teamId, 'assets', id]
       )
     ).rows[0].created_at.toISOString();
@@ -1335,7 +1327,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
     let count = 0;
     for (let at: string | null = head; at !== null && at !== base; count++) {
       const found: pg.QueryResult<{ first_parent: string | null }> = await pool.query(
-        'SELECT first_parent FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT first_parent FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [teamId, 'assets', at]
       );
       at = found.rows[0].first_parent;
@@ -1510,21 +1502,21 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   const trunk = async () =>
     (
       await pool.query<{ head: string }>(
-        "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+        "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
         scoped
       )
     ).rows[0].head;
   const prRow = async (id: string) =>
     (
       await pool.query<{ candidate_id: string; task_id: string }>(
-        'SELECT candidate_id, task_id FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT candidate_id, task_id FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [...scoped, id]
       )
     ).rows[0];
   const branchHead = async (taskId: string) =>
     (
       await pool.query<{ head: string }>(
-        'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+        'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
         [...scoped, `tasks/${taskId}`]
       )
     ).rows[0].head;
@@ -1586,10 +1578,15 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   /** 当前预览改写成某人生成、带某种冲突选择（读模型的输入：读取函数只读这几列）。 */
   async function previewBy(id: string, actor: Identity, choice: 'custom' | 'source') {
     const { candidate_id: candidateId } = await prRow(id);
+    // 生成者在平台的候选上，Admin 形状的冲突选择在 candidate_meta 上（ADMIN-US-290 阶段 C）
     await pool.query(
-      `UPDATE admin_private.candidates SET actor_id = $4, resolutions = $5::jsonb
-       WHERE team_id = $1 AND app_id = $2 AND id = $3`,
-      [...scoped, candidateId, actor.id, JSON.stringify([{ key: 'AssetCategory/x/name', choice, value: 'x' }])]
+      'UPDATE rx_team.candidates SET created_by = $4 WHERE team_id = $1 AND app_id = $2 AND candidate_id = $3',
+      [...scoped, candidateId, actor.id]
+    );
+    await pool.query(
+      `UPDATE admin_private.candidate_meta SET resolutions = $4::jsonb
+       WHERE team_id = $1 AND app_id = $2 AND candidate_id = $3`,
+      [...scoped, candidateId, JSON.stringify([{ key: 'AssetCategory/x/name', choice, value: 'x' }])]
     );
   }
   /** 来源分支状态行上的两份名单里加一名成员（读模型的输入）。 */
@@ -1782,7 +1779,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     const ordered = async (author: Identity | null) =>
       (
         await pool.query<{ id: string }>(
-          `SELECT id FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND ($3::text IS NULL OR author_id = $3)
+          `SELECT id FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND ($3::text IS NULL OR author_id = $3)
            ORDER BY seq DESC`,
           [...scoped, author?.id ?? null]
         )

@@ -230,7 +230,7 @@ async function submittedRequest(bench: Bench, who: Person, taskId: string): Prom
   const id = randomUUID();
   bench.labels.set(id, '<request>');
   const { rows } = await pool.query<{ head: string }>(
-    'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+    'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
     [...scope(bench), `tasks/${taskId}`]
   );
   await repository.operation(who, bench.teamId, bench.appId, {
@@ -245,7 +245,7 @@ async function submittedRequest(bench: Bench, who: Person, taskId: string): Prom
 }
 async function sharedHead(bench: Bench): Promise<string> {
   const { rows } = await pool.query<{ head: string }>(
-    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+    "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
     scope(bench)
   );
   return rows[0].head;

@@ -1563,7 +1563,9 @@ function withDeltas(expected: Record<string, StepRecord[]>): Record<string, Step
     expect(keys, `delta scenario ${delta.scenario}`).toHaveLength(1);
     const steps = copy[keys[0]].filter(item => item.step === delta.step);
     expect(steps, `delta step ${delta.scenario}/${delta.step}`).toHaveLength(1);
-    const parent = delta.path.slice(0, -1).reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], steps[0]);
+    const parent = delta.path
+      .slice(0, -1)
+      .reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], steps[0]);
     const last = delta.path.at(-1) as string;
     const holder = parent as Record<string, unknown>;
     expect(holder[last], `golden value of ${delta.scenario}/${delta.step}`).toEqual(delta.golden);
