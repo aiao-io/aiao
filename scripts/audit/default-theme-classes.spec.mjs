@@ -53,6 +53,30 @@ test('Vue 单文件组件：模板与脚本的类名进多重集，<style> 块�
   });
 });
 
+// 块的切分不区分大小写，结束标签认 HTML 的写法（`</script >`、`</script\n>`、带属性），CodeQL js/bad-tag-filter：
+// 原先只认小写的 `</script>`，这样写的脚本块整块漏掉，里面的类名改了也报不出来
+test('Vue 单文件组件：大小写不同或结束标签带空白、属性的 <script> / <style> 块同样切出', () => {
+  const vue = [
+    '<SCRIPT setup lang="ts">',
+    "const panel = cn('rounded');",
+    '</SCRIPT >',
+    '<script lang="ts">',
+    "export const extra = cn('shadow');",
+    '</script\n>',
+    '<template><div class="flex" /></template>',
+    '<Style scoped>.x { color: red; }</style foo="bar">'
+  ].join('\n');
+
+  assert.deepEqual(themeFingerprint('a/Comp.vue', vue), {
+    classes: ['flex', 'rounded', 'shadow'],
+    styles: '<Style scoped>.x { color: red; }</style foo="bar">'
+  });
+  assert.deepEqual(compareThemeFile('a/Comp.vue', vue, vue.replace("cn('shadow')", "cn('shadow-lg')")), [
+    'a/Comp.vue：新增类名 shadow-lg',
+    'a/Comp.vue：去掉类名 shadow'
+  ]);
+});
+
 test('只换顺序、换行或挪动位置不算改动；增删类名、改样式、改样式表都逐文件报出', () => {
   const before = '<div class="btn btn-sm"></div>\n<span class="badge"></span>';
   const reordered = '<span class="badge"></span>\n<div\n  class="btn btn-sm"\n></div>';
