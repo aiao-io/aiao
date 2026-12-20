@@ -13,7 +13,7 @@
 
 服务端：
 
-- 迁移里的 [`admin_invitation_preview`](../../supabase/migrations/202612020245_invitation_preview_decline.sql)：邀请状态约束、通知表的类别与详情两列、通知投影、预览函数及其授权；写法对照 [`rx_caller_grants`](../../supabase/migrations/202611290001_rx_caller_grants.sql)。
+- 迁移里的 [`admin_invitation_preview`](../../supabase/migrations/202612020245_invitation_preview_decline.sql)：邀请状态约束、通知表的类别与详情两列、通知投影、预览函数及其授权；写法对照 [`rx_caller_grants`](../../supabase/migrations/202611290001_team_grants.sql)。
 - [`decline()`](../../packages/collaboration/src/server/membership.ts) 所在的成员命令：`invite()`、`invitationOf()`、`demandUsable()`、`accept()`。
 - [`fromInvitee`](../../packages/collaboration/src/server/engine.ts)、`plan()`、`execute()`、`receipt()`、`auditExcluded`；[`route()`](../../packages/collaboration/src/server/handler.ts) 与 `respond()`；[`confirm()`](../../packages/collaboration/src/server/identity.ts)；[`parseCommand()`](../../packages/collaboration/src/server/input.ts)；[`exclusive`](../../packages/collaboration/src/server/scope.ts) 与 `gather()`；[`authorize()`](../../packages/collaboration/src/server/access.ts)；[`PgWorkspaceWriter`](../../packages/collaboration/src/server/pg-workspace.ts) 的加载与写回；[`errorReport()`](../../../packages/error-reporting/src/report.ts) 的脱敏。
 

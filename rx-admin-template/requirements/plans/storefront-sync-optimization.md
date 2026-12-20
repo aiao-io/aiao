@@ -71,7 +71,7 @@ P6～P8 之后（根 US-044、US-247、US-248），三种账号与延迟仍是�
 | 同一账号已验证 → 取消邮箱验证 → 恢复验证，全程没有购物车写入                  | 本人区始终存在，水位不变，可见行数 `1 → 0 → 1`，从原水位拉增量均为空 | 每次先判定有效读取权限，恢复后补快照 |
 | 购物车连续写三次，分页上限为二                                                | 第一页末条 ID 小于范围水位，从末条 ID 续拉可拿到第三条               | 不得用水位替代分页进度               |
 
-[分区函数](../../supabase/migrations/202612130281_caller_buckets.sql#L20)对已登录账号返回本人区，[购物车 RLS](../../supabase/migrations/202612130285_storefront_cart.sql#L193)和[订单 RLS](../../supabase/migrations/202612130286_storefront_checkout.sql#L41)还依赖[邮箱验证与读取授权](../../supabase/migrations/202611290001_rx_caller_grants.sql#L16)。因此 `bucket` 仍在且 `head === cursor` 不能单独证明缓存有效。
+[分区函数](../../supabase/migrations/202612130281_caller_buckets.sql#L20)对已登录账号返回本人区，[购物车 RLS](../../supabase/migrations/202612130285_storefront_cart.sql#L193)和[订单 RLS](../../supabase/migrations/202612130286_storefront_checkout.sql#L41)还依赖[邮箱验证与读取授权](../../supabase/migrations/202611290001_team_grants.sql)。因此 `bucket` 仍在且 `head === cursor` 不能单独证明缓存有效。
 
 - [x] 平台负责调用方身份、分区与可读列检查。由产品的服务端规则明确给出每个实体当前的可读范围，购物车和订单与 `rx_caller_scopes('read')` 对齐。公开投影遵循 [anon 读取策略](../../supabase/migrations/202612130282_public_catalog.sql#L77)。未证明可见性稳定的自定义 RLS 不启用此优化。
 - [x] 确认撤权后立即停止展示相关副本，复用现有清理流程，保留必要的待推记录与清理失败状态。恢复授权时即使水位未变也重建快照。授权查询失败、响应缺项和空数据都不能直接触发删除。跨标签页、换号、权限收缩以及授权恢复分别验证。
