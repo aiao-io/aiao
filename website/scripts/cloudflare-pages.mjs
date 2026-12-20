@@ -3,9 +3,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectName = 'rx';
-const domainName = 'rx.aiao.io';
+const domainName = 'docs.aiao.io';
 const maxAssetBytes = 25 * 1024 * 1024;
 const deploymentPageSize = 25;
+const projectPageSize = 10;
 
 async function request(credentials, suffix, { method = 'GET', body, allowMissing = false } = {}) {
   const { accountId, apiToken } = credentials;
@@ -55,25 +56,36 @@ async function createProject(credentials) {
   }
 }
 
-/** 关联正式域名并返回验证状态；DNS 与证书仍需 Cloudflare 验证。 */
+async function listAll(credentials, path, query) {
+  const items = [];
+  for (let page = 1; ; page++) {
+    const payload = await request(credentials, `${path}?${new URLSearchParams({ ...query, page })}`);
+    items.push(...payload.result);
+    const lastPage = payload.result_info?.total_pages;
+    if (lastPage ? page >= lastPage : payload.result.length < query.per_page) return items;
+  }
+}
+
+/** 关联正式域名并返回验证状态；域名挂在同账号其他项目时报出该项目。DNS 与证书仍需 Cloudflare 验证。 */
 export async function bindDomain(credentials) {
   const base = `/${projectName}/domains`;
   const payload = await request(credentials, `${base}/${domainName}`, { allowMissing: true });
   if (payload !== null) return payload.result;
+  const projects = await listAll(credentials, '', { per_page: projectPageSize });
+  const holder = projects.find(project => project.domains.some(domain => domain === domainName));
+  if (holder) {
+    throw new Error(
+      `${domainName} 仍绑定在 Pages 项目 ${holder.name}；同一账号的自定义域名只能属于一个项目。先在 Cloudflare 从 ${holder.name} 移除它再重跑，并把 DNS CNAME 改指 ${projectName} 项目的 pages.dev 子域`
+    );
+  }
   return (await request(credentials, base, { method: 'POST', body: { name: domainName } })).result;
 }
 
 async function previewDeployments(credentials, branch) {
-  const deployments = [];
-  for (let page = 1; ; page++) {
-    const payload = await request(
-      credentials,
-      `/${projectName}/deployments?env=preview&per_page=${deploymentPageSize}&page=${page}`
-    );
-    deployments.push(...payload.result);
-    const lastPage = payload.result_info?.total_pages;
-    if (lastPage ? page >= lastPage : payload.result.length < deploymentPageSize) break;
-  }
+  const deployments = await listAll(credentials, `/${projectName}/deployments`, {
+    env: 'preview',
+    per_page: deploymentPageSize
+  });
   return deployments.filter(
     item => item.environment === 'preview' && item.deployment_trigger?.metadata?.branch === branch
   );

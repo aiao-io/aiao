@@ -61,21 +61,40 @@ test('生产分支不是 main 时拒绝发布', async t => {
 });
 
 test('已关联域名返回实际验证状态，不重复创建', async t => {
-  const domain = { name: 'rx.aiao.io', status: 'pending' };
-  const calls = apiMock(t, [{ result: domain, endpoint: '/rx/domains/rx.aiao.io' }]);
+  const domain = { name: 'docs.aiao.io', status: 'pending' };
+  const calls = apiMock(t, [{ result: domain, endpoint: '/rx/domains/docs.aiao.io' }]);
   assert.deepEqual(await bindDomain(credentials), domain);
   assert.equal(calls.length, 1);
 });
 
-test('域名不存在时关联到 Pages 项目', async t => {
-  const domain = { name: 'rx.aiao.io', status: 'pending' };
+const projectsEndpoint = page => `?per_page=10&page=${page}`;
+const listedProject = { ...project, domains: ['rx-test.pages.dev'] };
+
+test('域名不在任何项目时关联到 Pages 项目，近似域名不算占用', async t => {
+  const domain = { name: 'docs.aiao.io', status: 'pending' };
+  const lookalike = { name: 'other', domains: ['other.pages.dev', 'api.docs.aiao.io', 'docs.aiao.io.example.com'] };
   const calls = apiMock(t, [
-    { status: 404, success: false, endpoint: '/rx/domains/rx.aiao.io' },
+    { status: 404, success: false, endpoint: '/rx/domains/docs.aiao.io' },
+    { result: [listedProject, lookalike], result_info: { total_pages: 1 }, endpoint: projectsEndpoint(1) },
     { result: domain, endpoint: '/rx/domains' }
   ]);
   assert.deepEqual(await bindDomain(credentials), domain);
-  assert.ok(calls[1].url.endsWith('/pages/projects/rx/domains'));
-  assert.deepEqual(JSON.parse(calls[1].body), { name: 'rx.aiao.io' });
+  assert.equal(calls[2].method, 'POST');
+  assert.deepEqual(JSON.parse(calls[2].body), { name: 'docs.aiao.io' });
+});
+
+test('域名挂在同账号其他项目时报出该项目，不再尝试关联', async t => {
+  const calls = apiMock(t, [
+    { status: 404, success: false, endpoint: '/rx/domains/docs.aiao.io' },
+    { result: [listedProject], result_info: { total_pages: 2 }, endpoint: projectsEndpoint(1) },
+    {
+      result: [{ name: 'legacy', domains: ['legacy.pages.dev', 'docs.aiao.io'] }],
+      result_info: { total_pages: 2 },
+      endpoint: projectsEndpoint(2)
+    }
+  ]);
+  await assert.rejects(bindDomain(credentials), /docs\.aiao\.io 仍绑定在 Pages 项目 legacy/);
+  assert.equal(calls.length, 3);
 });
 
 async function assetFixture(t) {
