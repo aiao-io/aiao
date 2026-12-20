@@ -306,7 +306,7 @@ const customers = await Customer.find({
 
 ## Query operator mapping
 
-| Aiao operator         | PostgREST mapping                |
+| Aiao operator           | PostgREST mapping                |
 | ----------------------- | -------------------------------- |
 | `=` / `!=`              | `eq` / `neq`                     |
 | `<` / `<=` / `>` / `>=` | `lt` / `lte` / `gt` / `gte`      |

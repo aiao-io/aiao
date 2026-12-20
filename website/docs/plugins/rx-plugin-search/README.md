@@ -213,7 +213,7 @@ const { query, results, state, error, retry } = useSearch(db);
 | 字段           | 说明                               |
 | -------------- | ---------------------------------- |
 | `entity`       | 实体名（如 `Article`）             |
-| `collection`   | Aiao collection 名               |
+| `collection`   | Aiao collection 名                 |
 | `id`           | 主键                               |
 | `rank`         | BM25 rank（升序）                  |
 | `matchedField` | 命中字段名                         |

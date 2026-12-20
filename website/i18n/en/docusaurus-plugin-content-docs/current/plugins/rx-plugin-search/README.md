@@ -219,7 +219,7 @@ Returns a `SearchHandle`:
 | Field          | Description                                                    |
 | -------------- | -------------------------------------------------------------- |
 | `entity`       | Entity name (e.g. `Article`)                                   |
-| `collection`   | Aiao collection name                                         |
+| `collection`   | Aiao collection name                                           |
 | `id`           | Primary key                                                    |
 | `rank`         | BM25 rank (ascending)                                          |
 | `matchedField` | The matched field name                                         |

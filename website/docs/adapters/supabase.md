@@ -935,7 +935,7 @@ const customers = await Customer.find({
 
 ## 查询操作符映射
 
-| Aiao 操作符           | PostgREST 映射                   |
+| Aiao 操作符             | PostgREST 映射                   |
 | ----------------------- | -------------------------------- |
 | `=` / `!=`              | `eq` / `neq`                     |
 | `<` / `<=` / `>` / `>=` | `lt` / `lte` / `gt` / `gte`      |
