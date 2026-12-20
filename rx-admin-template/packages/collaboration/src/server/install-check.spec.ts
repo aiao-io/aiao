@@ -506,7 +506,10 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     const baseline = await readInstallBaseline();
     expect(baseline.relations['admin_shared']?.kind).toBe('v');
     expect(baseline.relations['shared_records']).toEqual(
-      expect.objectContaining({ kind: 'v', privileges: expect.objectContaining({ authenticated: ['SELECT'], anon: [] }) })
+      expect.objectContaining({
+        kind: 'v',
+        privileges: expect.objectContaining({ authenticated: ['SELECT'], anon: [] })
+      })
     );
     expect(baseline.triggers['shared_records.reject_write']).toEqual(
       expect.objectContaining({ function: 'admin_private.reject_projection_write()', enabled: true })

@@ -3,8 +3,8 @@
  * 单元落库，业务表之间有外键时，先写被引用的记录、撤回时倒着撤，顺序才不会撞上外键；分支上的提交本来就是按写下的先后记的，合并提交照样
  * 保留它。候选的摘要指纹照旧按记录键规范化（与单元的先后无关），同一份结果的指纹不变。
  */
-import type { TeamChangeUnit } from '../pull-records.js';
 import type { TeamMergePolicy } from '../pull-protocol.js';
+import type { TeamChangeUnit } from '../pull-records.js';
 import { teamDigestOf, teamUnitsOf } from '../pull-records.js';
 import { submitTeamPull } from '../server/pull-engine.js';
 import { parseTeamSubmitCommand } from '../server/pull-parse.js';

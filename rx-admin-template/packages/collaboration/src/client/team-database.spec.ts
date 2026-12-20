@@ -24,8 +24,8 @@ import {
   retryBusy,
   TEAM_GRANTS_ADAPTER,
   teamDatabaseName,
-  teamStorageGeneration,
   teamDatabaseOptions,
+  teamStorageGeneration,
   type TeamDatabase,
   type TeamDatabaseFactory,
   type TeamScope

@@ -129,8 +129,7 @@ function assertEntity(entity: unknown, path: string): void {
  */
 export function assertTeamSchema(manifest: unknown): asserts manifest is TeamSchemaManifest {
   demandSchema(
-    isPlainObject(manifest) &&
-      Object.keys(manifest).every(key => ['version', 'entities', 'blankText'].includes(key)),
+    isPlainObject(manifest) && Object.keys(manifest).every(key => ['version', 'entities', 'blankText'].includes(key)),
     '$'
   );
   demandSchema(Number.isSafeInteger(manifest['version']) && (manifest['version'] as number) >= 1, '$.version');

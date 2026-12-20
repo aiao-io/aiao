@@ -68,10 +68,12 @@ describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，A
   });
 
   it('public.shared_records 不再是表：只在新的基线里定义成平台主干记录上的只读视图（客户端读取契约不变），别的文件不再建也不再读它', () => {
-    expect(
-      migrations.filter(({ sql }) => /public\.shared_records\b/.test(code(sql))).map(({ name }) => name)
-    ).toEqual([baseline]);
-    expect(code(migrations.find(({ name }) => name === baseline)?.sql ?? '')).not.toMatch(/TABLE[^;]*public\.shared_records/);
+    expect(migrations.filter(({ sql }) => /public\.shared_records\b/.test(code(sql))).map(({ name }) => name)).toEqual([
+      baseline
+    ]);
+    expect(code(migrations.find(({ name }) => name === baseline)?.sql ?? '')).not.toMatch(
+      /TABLE[^;]*public\.shared_records/
+    );
   });
 
   it('阶段 M 的成员行锁 lock_members() 随之删掉（Admin 专属命令改按平台的锁顺序只锁用到的成员行，构建计划 C10）', () => {

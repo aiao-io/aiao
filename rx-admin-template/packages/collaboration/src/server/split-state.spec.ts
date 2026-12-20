@@ -176,9 +176,9 @@ describe('receipt retention', () => {
     // 保留期的边界与平台相同（ADMIN-US-290 阶段 C，构建计划 §7）：写下之后整整 30 天那一刻仍然有效
     expect(await act(workspace, command, { now: 1000 + receiptRetentionMs, operationId: 'op' })).toEqual(first);
     // 过期后同一操作 ID 按新请求裁决：任务已存在
-    expect(
-      await codeOf(() => act(workspace, command, { now: 1000 + receiptRetentionMs + 1, operationId: 'op' }))
-    ).toBe('exists');
+    expect(await codeOf(() => act(workspace, command, { now: 1000 + receiptRetentionMs + 1, operationId: 'op' }))).toBe(
+      'exists'
+    );
   });
   it('does not create a commit twice when an expired upload is retried', async () => {
     const workspace = create();

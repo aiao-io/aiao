@@ -22,8 +22,8 @@
 
 ## Demo
 
-| 框架    | 地址                                                       |
-| ------- | ---------------------------------------------------------- |
+| 框架    | 地址                                                           |
+| ------- | -------------------------------------------------------------- |
 | Angular | [docs.aiao.io/demo/angular](https://docs.aiao.io/demo/angular) |
 | React   | [docs.aiao.io/demo/react](https://docs.aiao.io/demo/react)     |
 | Vue     | [docs.aiao.io/demo/vue](https://docs.aiao.io/demo/vue)         |

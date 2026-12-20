@@ -16,9 +16,9 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
+import { CollaborationReader } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { CollaborationReader } from '../reader.js';
 import { rewriteAsLegacyMerge } from './legacy-shape-fixture.js';
 import { pgReadSource } from './pg-read.js';
 import { teamRefLockKey } from './pg-workspace.js';
@@ -27,8 +27,8 @@ import { adminTrunk, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
-import { carriesMergedMessage } from './team-rules.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
+import { carriesMergedMessage } from './team-rules.js';
 import { onPlatform, TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -687,7 +687,6 @@ describe('锁：平台的锁顺序，只锁用到的成员行（构建计划 §6
   });
 });
 
-
 describe('阶段 C 收尾：接替过的分支的一键合并与压缩合并之后另存出的分支（D-45 第 1 项）', () => {
   /** 一键合并一条分支（经命令入口，主干保护为无需审核）。 */
   const mergeBranch = (space: Workbench, who: Identity, taskId: string, head: string, title: string) =>
@@ -702,7 +701,13 @@ describe('阶段 C 收尾：接替过的分支的一键合并与压缩合并之�
   function addition(parent: string, before: Records, name: string) {
     const recordId = randomUUID();
     const after: Records = { ...before, [recordId]: categoryRecord(name) };
-    const commit = taskCommit({ id: randomUUID(), parent, authorId: owner.id, message: name, changes: diffAssets(before, after) });
+    const commit = taskCommit({
+      id: randomUUID(),
+      parent,
+      authorId: owner.id,
+      message: name,
+      changes: diffAssets(before, after)
+    });
     return { commit, after, recordId };
   }
   /** 接替：把 `content` 相对主干内容 `trunkContent` 的差异重放成主干头上的一个版本。 */

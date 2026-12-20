@@ -21,8 +21,8 @@ Chinese readers can use the [简体中文 README](README.zh-CN.md).
 
 ## Demo
 
-| Framework | URL                                                        |
-| --------- | ---------------------------------------------------------- |
+| Framework | URL                                                            |
+| --------- | -------------------------------------------------------------- |
 | Angular   | [docs.aiao.io/demo/angular](https://docs.aiao.io/demo/angular) |
 | React     | [docs.aiao.io/demo/react](https://docs.aiao.io/demo/react)     |
 | Vue       | [docs.aiao.io/demo/vue](https://docs.aiao.io/demo/vue)         |

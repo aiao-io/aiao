@@ -197,10 +197,10 @@ export async function seedWorkspace(repository, owner) {
   const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));
   await repository.initialize(seed);
   const root = (
-    await owner.query("SELECT commit_id AS id FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'", [
-      seed.teamId,
-      seed.appId
-    ])
+    await owner.query(
+      "SELECT commit_id AS id FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+      [seed.teamId, seed.appId]
+    )
   ).rows[0].id;
   await operation({ type: 'policy', stages: [], expectedVersion: 1 });
   const records = initialRecords();
