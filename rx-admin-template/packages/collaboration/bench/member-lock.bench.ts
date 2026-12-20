@@ -13,15 +13,17 @@ import { percentile, round } from './append-lock-stats.js';
 import { operation, person } from './append-lock-workload.js';
 
 /**
- * 成员行锁的基准（ADMIN-US-290 阶段 M，构建计划 T14）。
+ * 成员行锁的基准（ADMIN-US-290 阶段 M 的 T14 建，阶段 C 的 S4 按平台的锁顺序重量，D-43 第 5 项）。
  *
- * 阶段 M 起引擎命令在取治理行锁之后经 `admin_private.lock_members()` 共享锁团队的**全部**成员行（`FOR SHARE … ORDER BY user_id`），平台的成员
- * 命令（`rx_team_set_permissions` 等）改一名成员的行要等在途的引擎命令提交（构建计划 M7、§6）。这里在 {@link startTestDatabase} 起的一次性库
- * （与集成用例同一个镜像、同一份安装清单）上建一个 BENCH_MEMBER_COUNT（默认 200）名成员的团队，回答两个问题：
- * - 锁全部成员行本身多贵：单独调用 `lock_members()` 的耗时；
- * - 引擎命令与调整权限并发时彼此拖慢多少、有没有死锁：每档 N 个引擎客户端闭环登记分支（`task` 命令，每次都锁全部成员行），先单独跑
- *   （基线），再加一个调整权限的客户端轮流改 BENCH_MEMBER_TARGETS（默认 10）名成员的权限（编辑者 ↔ 编辑者加审核，与平台的 RPC 同一条路径，
- *   以登录管理员的身份调用），记下两边的吞吐、耗时分位与失败（错误码）。任何失败（死锁 40P01、锁超时等）都让基准失败。
+ * 阶段 M 的引擎命令在取治理行锁之后经 `admin_private.lock_members()` 共享锁团队的**全部**成员行，四个以上引擎客户端持续并发时平台的成员命令
+ * （`rx_team_set_permissions` 等）大约每 10 秒才排进去一次。阶段 C 起 Admin 专属命令按平台的锁顺序只锁用到的行（构建计划 C10、§6）：分支登记
+ * （`task`）只共享锁调用者自己的成员行（平台的 `rx_team.pull_members()`）与新分支的引用，治理行与 `lock_members()` 不在了。这里在
+ * {@link startTestDatabase} 起的一次性库（与集成用例同一个镜像、同一份安装清单）上建一个 BENCH_MEMBER_COUNT（默认 200）名成员的团队，回答两个问题：
+ * - 锁调用者的成员行本身多贵：单独调用 `rx_team.pull_members()`（一名成员）的耗时；
+ * - 引擎命令与调整权限并发时彼此拖慢多少、有没有死锁：每档 N 个引擎客户端闭环登记分支（`task` 命令），先单独跑（基线），再加一个调整权限的
+ *   客户端轮流改 BENCH_MEMBER_TARGETS（默认 10）名成员的权限（编辑者 ↔ 编辑者加审核，与平台的 RPC 同一条路径，以登录管理员的身份调用），记下
+ *   两边的吞吐、耗时分位与失败（错误码）。被改权限的成员不发引擎命令；两边只在版本行（写事务的最后一条语句）上排队。任何失败（死锁 40P01、
+ *   锁超时等）都让基准失败。
  *
  * 环境变量：BENCH_MEMBER_COUNT（默认 200）、BENCH_MEMBER_TARGETS（默认 10）、BENCH_MEMBER_LEVELS（引擎客户端数，默认 1,4,16）、
  * BENCH_MEMBER_DURATION_MS（每段测量时长，默认 10000）、BENCH_MEMBER_OUT（结果 JSON 的路径，默认 `test-output/member-lock/` 下按时间命名）。
@@ -109,7 +111,7 @@ async function prepareTeam(db: TestDatabase, repository: CollaborationRepository
   await repository.initialize({ ...workspace, name: 'member-lock', bootstrapKey: randomUUID(), admin, schema });
   for (const member of members) await joinTeam(db.pool, workspace.teamId, admin, member, rolePresets.editor);
   const { rows } = await db.pool.query<{ head: string | null }>(
-    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+    "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
     [workspace.teamId, workspace.appId]
   );
   const head = rows[0]?.head;
@@ -117,21 +119,22 @@ async function prepareTeam(db: TestDatabase, repository: CollaborationRepository
   return { admin, workspace, head, members, targets: members.slice(0, config.targets) };
 }
 
-/** 单独调用 `lock_members()`（一个事务里锁团队的全部成员行再回滚）`count` 次的耗时分位。 */
-async function probeLockMembers(db: TestDatabase, teamId: string, count: number) {
+/** 单独调用 `rx_team.pull_members()`（一个事务里共享锁一名成员的行再回滚，Admin 专属命令取的成员锁）`count` 次的耗时分位。 */
+async function probeMemberLock(db: TestDatabase, team: Team, count: number) {
   const client = await db.pool.connect();
   try {
     const tally = new Tally();
     const started = performance.now();
+    const actor = team.members[config.targets];
     for (let index = 0; index < count; index++)
       await tally.time(async () => {
         await client.query('BEGIN');
         try {
           const { rows } = await client.query<{ n: string }>(
-            'SELECT count(*) AS n FROM admin_private.lock_members($1)',
-            [teamId]
+            'SELECT count(*) AS n FROM rx_team.pull_members($1, $2::text[])',
+            [team.workspace.teamId, [actor.id]]
           );
-          if (Number(rows[0].n) !== config.members + 1) throw new Error(`lock_members 锁了 ${rows[0].n} 行`);
+          if (Number(rows[0].n) !== 1) throw new Error(`pull_members 锁了 ${rows[0].n} 行`);
         } finally {
           await client.query('ROLLBACK');
         }
@@ -205,7 +208,7 @@ async function writeResult(result: Record<string, unknown>): Promise<string> {
 /** 预算：建团队（每名成员两次 RPC），每档基线与并发两段，加上余量。 */
 const budgetMs = 600_000 + config.levels.length * 2 * (config.durationMs + 30_000);
 
-describe('成员行锁的基准（ADMIN-US-290 阶段 M）', () => {
+describe('成员行锁的基准（ADMIN-US-290 阶段 M 建，阶段 C 起只锁用到的成员行）', () => {
   let db: TestDatabase | null = null;
   let repository: CollaborationRepository;
   let team: Team;
@@ -224,11 +227,11 @@ describe('成员行锁的基准（ADMIN-US-290 阶段 M）', () => {
   });
 
   it(
-    '锁全部成员行的耗时；引擎命令与调整权限并发时的吞吐、耗时分位，没有死锁与失败',
+    '锁一名成员行的耗时；引擎命令与调整权限并发时的吞吐、耗时分位，没有死锁与失败',
     async () => {
       if (!db) throw new Error('基准库没有起来');
-      const lockMembers = await probeLockMembers(db, team.workspace.teamId, 200);
-      console.log(`[member-lock] lock_members(${config.members + 1} 行) ${JSON.stringify(lockMembers.latencyMs)}`);
+      const memberLock = await probeMemberLock(db, team, 200);
+      console.log(`[member-lock] pull_members(1 行) ${JSON.stringify(memberLock.latencyMs)}`);
       const levels = [];
       for (const clients of config.levels)
         for (const adjust of [false, true]) {
@@ -239,12 +242,12 @@ describe('成员行锁的基准（ADMIN-US-290 阶段 M）', () => {
       const file = await writeResult({
         generatedAt: new Date().toISOString(),
         config,
-        lockMembers,
+        memberLock,
         levels
       });
       console.log(`[member-lock] 结果写在 ${file}`);
       const measured = [
-        lockMembers,
+        memberLock,
         ...levels.flatMap(level => (level.setPermissions ? [level.engine, level.setPermissions] : [level.engine]))
       ];
       const failures = measured.map(item => item.errors).filter(errors => Object.keys(errors).length);
