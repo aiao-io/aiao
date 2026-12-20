@@ -26,9 +26,15 @@ interface DeployRequest {
 const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 
-/** 平台错误按错误码交出（409 / 400 / 404 与命令入口同一套），别的错误是 500 并带原文（用例据此看清楚）。 */
+/**
+ * 平台错误按错误码交出（409 / 400 / 404 与命令入口同一套）；别的错误只回 500 `internal` 与空细节，原文与堆栈写进入口容器的
+ * 日志（不经响应交给客户端，CodeQL js/stack-trace-exposure）。
+ */
 function failure(error: unknown): Response {
-  if (!(error instanceof TeamCommitError)) return json({ error: 'internal', details: { message: String(error) } }, 500);
+  if (!(error instanceof TeamCommitError)) {
+    console.error('[stack-schema] 部署登记的内部错误', error);
+    return json({ error: 'internal', details: {} }, 500);
+  }
   const status: Partial<Record<string, number>> = { invalid: 400, not_found: 404, state: 409 };
   return json({ error: error.code, details: error.details }, status[error.code] ?? 500);
 }

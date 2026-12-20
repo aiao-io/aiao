@@ -14,7 +14,8 @@
  *    再以受邀人的会话拒绝一份真实的待接受邀请（请求体带明文邀请令牌，ADMIN-US-245 AC#17）→ 各是确定失败（400，SQLSTATE `P0001`，应用
  *    按 `failed` 照实显示、不当成可能已生效）。断言数据库与 PostgREST 这段时间的日志里有这两次错误，且不含 access token、受邀邮箱、明文
  *    邀请令牌与它的摘要和任何密钥原值；最后删掉触发器。
- * 结果写到 `.state/acceptance/monitor-<时刻>.json`。
+ * 结果写到 `.state/acceptance/monitor-<时刻>.json`：只有判定、本机的元数据与按固定词表归一的摘要（`lib/monitor-report.mjs`），
+ * 网络上读回的响应正文只在内存里用来算判定，不原样落盘。
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -22,6 +23,7 @@ import path from 'node:path';
 import pg from 'pg';
 import { command, signIn } from './lib/clients.mjs';
 import { loadEnv, ownerDatabaseUrl, secretNames } from './lib/env.mjs';
+import { monitorReport } from './lib/monitor-report.mjs';
 import { composeProject, deployedWorkspace, frameworks, local, ownerEmail, siteRoot, stateRoot } from './lib/paths.mjs';
 import { compose, request, run, waitFor } from './lib/process.mjs';
 import { linkedRelease } from './lib/releases.mjs';
@@ -124,6 +126,7 @@ async function main() {
     throw new Error(`演练的邀请没有建成：${issued.status} ${JSON.stringify(issued.body)}`);
   const declineToken = issued.body.token;
   const declinerSession = await signIn(secrets, decliner);
+  // 名字与 lib/monitor-report.mjs 的 drillSensitiveNames 一致：报告里的泄露项只列登记过的名字
   const sensitive = {
     accessToken: token,
     declinerAccessToken: declinerSession.token,
@@ -258,9 +261,8 @@ async function main() {
   }
   await mkdir(path.join(stateRoot, 'acceptance'), { recursive: true });
   const file = path.join(stateRoot, 'acceptance', `monitor-${result.at.replace(/[-:.]/g, '').slice(0, 15)}.json`);
-  // 验收报告只写入本机私有状态目录，内容用于离线取证。
-  // codeql[js/http-to-file-access]
-  await writeFile(file, `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
+  // 验收报告只写入本机私有状态目录：形状固定，响应正文里的取值按词表归一之后才落盘
+  await writeFile(file, `${JSON.stringify(monitorReport(result), null, 2)}\n`, { mode: 0o600 });
   for (const [name, passed] of Object.entries(result.checks)) console.info(`${passed ? '✅' : '❌'} ${name}`);
   console.info(`结果：${path.relative(process.cwd(), file)}`);
   if (!Object.values(result.checks).every(Boolean)) process.exitCode = 1;

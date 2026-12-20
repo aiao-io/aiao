@@ -18,6 +18,7 @@ import { readMigrations } from '../dist/server/server/migrate.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/server/service-role.js';
 import { collaborationService } from '../dist/server/server/start.js';
+import { composeFixtures } from './compose-fixtures.mjs';
 import { fixtureService } from './e2e-fixtures.mjs';
 
 /**
@@ -55,20 +56,13 @@ function localSupabaseUrl(raw) {
     throw new Error(`Supabase CI URL 必须是 localhost 的 HTTP 地址，实际为 ${raw}`);
   return url.origin;
 }
-const compose = await readFile(path.join(root, 'docker/docker-compose.ci.yml'), 'utf8');
-const key = name => {
-  const value = compose
-    .match(new RegExp(`${name}:\\s*([^\\n]+)`))?.[1]
-    .trim()
-    .replace(/^['"]|['"]$/g, '');
-  if (!value) throw new Error(`Missing fixture ${name}`);
-  return value;
-};
+/** 隔离栈 compose 文件里的四个夹具取值：只认白名单里的变量，逐个按形状校验（见 `compose-fixtures.mjs`）。 */
+const fixtureValues = composeFixtures(await readFile(path.join(root, 'docker/docker-compose.ci.yml'), 'utf8'));
 const supabaseUrl = localSupabaseUrl(
   (await exec('bash', [path.join(root, 'docker/supabase-ci-url.sh')])).stdout.trim()
 );
-const supabaseKey = key('SUPABASE_ANON_KEY');
-const auth = createClient(supabaseUrl, key('SUPABASE_SERVICE_KEY'), {
+const supabaseKey = fixtureValues.anonKey;
+const auth = createClient(supabaseUrl, fixtureValues.serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 const stackId =
@@ -171,14 +165,13 @@ function accessToken(account) {
     email: account.email,
     exp: Math.floor(Date.now() / 1000) + 600
   })}`;
-  return `${input}.${createHmac('sha256', key('JWT_SECRET')).update(input).digest('base64url')}`;
+  return `${input}.${createHmac('sha256', fixtureValues.jwtSecret).update(input).digest('base64url')}`;
 }
 /** 迁移会通知 PostgREST 重新加载结构缓存；等新的只读投影出现在缓存里再开始用例。 */
 async function waitForProjections() {
   const deadline = Date.now() + 30000;
   for (;;) {
-    // CI 状态文件只提供本机动态端口，已限制为 localhost 的 HTTP URL。
-    // codeql[js/file-access-to-http]
+    // 地址已限制为 localhost 的 HTTP URL；带的 key 是校验过的公开 anon key
     const response = await fetch(new URL('/rest/v1/admin_workspaces?select=team_id&limit=1', supabaseUrl), {
       headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` }
     });
@@ -226,7 +219,7 @@ try {
   relay = await databaseRelay();
   const relayPort = relay.address().port;
   owner = new pg.Pool({
-    connectionString: databaseUrl('127.0.0.1', relayPort, 'postgres', key('POSTGRES_PASSWORD')),
+    connectionString: databaseUrl('127.0.0.1', relayPort, 'postgres', fixtureValues.postgresPassword),
     max: 4
   });
   // 连接池里空闲连接的断开（例如停服务时）只记一行，不让进程在清理之前崩溃
@@ -253,7 +246,7 @@ try {
         SUPABASE_URL: `http://${stackGateway}:8000`,
         ADMIN_PUBLIC_SUPABASE_URL: supabaseUrl,
         SUPABASE_ANON_KEY: supabaseKey,
-        ADMIN_JWT_SECRET: key('JWT_SECRET'),
+        ADMIN_JWT_SECRET: fixtureValues.jwtSecret,
         ADMIN_DATABASE_URL: databaseUrl(stackDatabase, 5432, serviceRole, servicePassword),
         ADMIN_ALLOWED_ORIGINS: origins
       }
@@ -264,7 +257,7 @@ try {
       {
         SUPABASE_URL: supabaseUrl,
         SUPABASE_ANON_KEY: supabaseKey,
-        SUPABASE_JWT_SECRET: key('JWT_SECRET'),
+        SUPABASE_JWT_SECRET: fixtureValues.jwtSecret,
         ADMIN_DATABASE_URL: databaseUrl('127.0.0.1', relayPort, serviceRole, servicePassword),
         ADMIN_ALLOWED_ORIGINS: origins
       }

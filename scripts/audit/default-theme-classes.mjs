@@ -128,11 +128,18 @@ export function classTokensFromSource(source, jsx) {
   return tokens;
 }
 
+/**
+ * 脚本块与样式块：标签名不区分大小写；结束标签按 HTML 的写法认，标签名之后可以有空白与属性（`</script >`、
+ * `</script\n>`、`</style foo="bar">`），只写 `</script>` 会把这样结尾的整块漏掉，块里的类名改了也报不出来。
+ */
+const SCRIPT_BLOCK = /<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi;
+const STYLE_BLOCK = /<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi;
+
 /** Vue 单文件组件按块切开：模板、脚本与样式。 */
 const splitVue = text => {
   const template = text.match(/<template>([\s\S]*)<\/template>/)?.[1] ?? '';
-  const scripts = [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(match => match[1]);
-  const styles = [...text.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/g)].map(match => match[0]);
+  const scripts = [...text.matchAll(SCRIPT_BLOCK)].map(match => match[1]);
+  const styles = [...text.matchAll(STYLE_BLOCK)].map(match => match[0]);
   return { template, scripts, styles };
 };
 
