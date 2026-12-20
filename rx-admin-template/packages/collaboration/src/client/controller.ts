@@ -3592,8 +3592,9 @@ export class CollaborationController extends EventTarget {
     await this.refresh(true).catch((error: unknown) => this.failure(error));
   }
   /**
-   * 发出一个成员与邀请动作（ADMIN-US-290 阶段 M）：成功后刷新团队页；结果不确定（`unavailable`）时重读团队页，用 `applied` 按读到的成员表与
-   * 邀请记录判断这次是否已生效（它可以抛 `stale`）；核对不出以 `uncertain` 拒绝，用户按原参数重试。其余失败原样抛出。
+   * 发出一个成员与邀请动作（ADMIN-US-290 阶段 M）：成功后刷新团队页；结果不确定（`unavailable`，含适配层自动重发之后平台以版本或代次已变化
+   * 拒绝的那种：被拒的可能正是之前那次已生效的写入）时重读团队页，用 `applied` 按读到的成员表与邀请记录判断这次是否已生效（它可以抛
+   * `stale`）；核对不出以 `uncertain` 拒绝，用户按原参数重试。其余失败原样抛出。
    */
   private async memberAction(
     pending: Promise<unknown>,

@@ -8,10 +8,11 @@
  * 代次的比较交换与状态守着（邀请、撤销按版本，调整按代次，接受、拒绝、退出按状态幂等）。
  *
  * 这一层只做三件事：离线不发出；失败按 `member-errors.ts` 换成协作错误；没有收到响应与网关 503、504 按命令入口的 {@link retryPolicy}
- * 用同样的参数自动重发，单次等待超过时限按没有收到响应处理（之前那次可能仍会生效，重发由比较交换或状态守着）。成功之后的刷新与结果不确定时
- * 的读回核对由调用方（控制器与各个页面）做。
+ * 用同样的参数自动重发，单次等待超过时限按没有收到响应处理（之前那次可能仍会生效，重发由比较交换或状态守着）。自动重发之后平台以
+ * `conflict` 拒绝（邀请、撤销按版本，调整按代次）时，被拒的可能正是之前那次已经生效的结果，不能当成「别人先改了」的 `stale`：按结果不确定
+ * （`unavailable`）交回，由调用方照常读回核对。成功之后的刷新与结果不确定时的读回核对由调用方（控制器与各个页面）做。
  */
-import type { TeamInvitationIssued } from '@aiao/rx-plugin-team';
+import { TeamCommandError, type TeamInvitationIssued } from '@aiao/rx-plugin-team';
 import { CollaborationError, demand, type Permission } from '../model.js';
 import { retryPolicy } from './api.js';
 import { memberError, memberRetryable } from './member-errors.js';
@@ -62,6 +63,8 @@ export interface TeamMembersOptions {
 
 /** 离线时的说法：与云端命令被拦下时同一句。 */
 const offlineBlocked = '当前离线：联网后再试，离线时不会发出请求';
+/** 结果不确定时的说法：与 `member-errors.ts` 的 `unavailable` 同一句（调用方读回核对，核对不出再给「结果未确认」）。 */
+const unavailableMessage = '服务暂时不可用，请稍后按原请求重试';
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 /** 单次调用超过时限：与没有收到响应同样处理（可以重发，结果不确定）。 */
 class TimedOut extends Error {
@@ -69,6 +72,20 @@ class TimedOut extends Error {
     super('The member command did not answer in time');
     this.name = 'TimedOut';
   }
+}
+
+/**
+ * 一次调用最后的失败换成协作错误。重发过时，平台的 `conflict` 可能拒的正是之前那次没有应答、却已经生效的写入：按结果不确定交回，
+ * 调用方按版本、代次或成员关系读回核对，不当成别人先改了的 `stale`。
+ *
+ * @param error - 最后一次调用的失败
+ * @param retried - 这次调用之前是否已经发出过（之前那次没有应答、超时或网关 503、504）
+ * @returns 协作错误
+ */
+function finalError(error: unknown, retried: boolean): CollaborationError {
+  if (retried && error instanceof TeamCommandError && error.code === 'conflict')
+    return new CollaborationError('unavailable', unavailableMessage);
+  return memberError(error);
 }
 
 /**
@@ -114,7 +131,10 @@ export class TeamMembers implements TeamMembersApi {
     return this.run(api => api.leave(teamId));
   }
 
-  /** 离线不发出；能重发的失败按 {@link retryPolicy} 重发；最后的失败换成协作错误。 */
+  /**
+   * 离线不发出；能重发的失败按 {@link retryPolicy} 重发；最后的失败换成协作错误。重发过（之前那次没有应答、可能已生效）之后收到的
+   * `conflict` 按结果不确定交回（见文件开头）。
+   */
   private async run<T>(work: (api: TeamMembersApi) => Promise<T>): Promise<T> {
     demand(this.options.online(), 'offline', offlineBlocked);
     const api = this.options.api();
@@ -123,9 +143,8 @@ export class TeamMembers implements TeamMembersApi {
         return await this.answered(work(api));
       } catch (error) {
         const again = error instanceof TimedOut || memberRetryable(error);
-        if (!again) throw memberError(error);
-        if (attempt >= retryPolicy.attempts)
-          throw new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试');
+        if (!again) throw finalError(error, attempt > 1);
+        if (attempt >= retryPolicy.attempts) throw new CollaborationError('unavailable', unavailableMessage);
         await this.wait(Math.min(retryPolicy.baseDelayMs * 2 ** (attempt - 1), retryPolicy.maxDelayMs));
       }
     }

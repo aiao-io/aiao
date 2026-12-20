@@ -223,3 +223,105 @@ describe('经平台成员命令的内存替身走真实规则（ADMIN-US-290 阶
     expect(await codeOf(adapter.acceptInvitation('team', 'i', 'wrong'))).toBe('forbidden');
   });
 });
+
+describe('适配层自动重发之后收到平台的 conflict：第一次可能已生效，按结果不确定交回（ADMIN-US-290 阶段 M 评审）', () => {
+  const admin = { id: 'admin', email: 'admin@example.test', verified: true };
+  /** 内存替身前面加一层：前 `lost` 次调用照常在「服务端」生效，应答却丢了（与 postgrest-js 报的状态 0 同形）。 */
+  function lossy(fake: MemoryTeamMembers, lost: number, status = 0): TeamMembersApi {
+    let remaining = lost;
+    const call =
+      <A extends unknown[], R>(work: (...args: A) => Promise<R>) =>
+      async (...args: A): Promise<R> => {
+        const result = await work(...args);
+        if (remaining-- > 0) throw failing(status);
+        return result;
+      };
+    return {
+      invite: call(fake.invite.bind(fake)),
+      revokeInvitation: call(fake.revokeInvitation.bind(fake)),
+      acceptInvitation: call(fake.acceptInvitation.bind(fake)),
+      declineInvitation: call(fake.declineInvitation.bind(fake)),
+      setPermissions: call(fake.setPermissions.bind(fake)),
+      leave: call(fake.leave.bind(fake))
+    };
+  }
+  function world(lost: number, status = 0) {
+    const state = {
+      teamId: 'team',
+      members: {
+        admin: { ...admin, permissions: [...rolePresets.admin], generation: 1, active: true },
+        bob: {
+          id: 'bob',
+          email: 'bob@example.test',
+          verified: true,
+          permissions: [...rolePresets.editor],
+          generation: 1,
+          active: true
+        }
+      }
+    } as unknown as Workspace;
+    const fake = new MemoryTeamMembers(
+      state,
+      () => admin,
+      () => 1000
+    );
+    const adapter = new TeamMembers({
+      api: () => lossy(fake, lost, status),
+      online: () => true,
+      wait: async () => undefined
+    });
+    return { state, fake, adapter };
+  }
+  const invitation = {
+    id: 'i',
+    email: 'c@example.test',
+    permissions: rolePresets.viewer,
+    expiresAt: 5000,
+    expectedVersion: 0
+  };
+
+  it('邀请：第一次已存下（版本 1）、应答丢了，重发被版本比较拒绝——交回 unavailable，不是 stale', async () => {
+    const { fake, adapter } = world(1);
+    expect(await codeOf(adapter.invite('team', invitation))).toBe('unavailable');
+    expect(fake.summaries()).toEqual([expect.objectContaining({ id: 'i', version: 1, state: 'pending' })]);
+  });
+
+  it('撤销：第一次已撤销、应答丢了（网关 504），重发被版本比较拒绝——交回 unavailable', async () => {
+    const { fake, adapter } = world(0);
+    await adapter.invite('team', invitation);
+    const lostOnce = new TeamMembers({
+      api: () => lossy(fake, 1, 504),
+      online: () => true,
+      wait: async () => undefined
+    });
+    expect(await codeOf(lostOnce.revokeInvitation('team', 'i', 1))).toBe('unavailable');
+    expect(fake.summaries()).toEqual([expect.objectContaining({ id: 'i', version: 2, state: 'revoked' })]);
+  });
+
+  it('调整权限：第一次已生效（代次 2）、应答丢了（网关 503），重发被代次比较拒绝——交回 unavailable', async () => {
+    const { state, adapter } = world(1, 503);
+    expect(await codeOf(adapter.setPermissions('team', 'bob', rolePresets.viewer, 1))).toBe('unavailable');
+    expect(state.members['bob']).toMatchObject({ permissions: rolePresets.viewer, generation: 2 });
+  });
+
+  it('单次等待超时之后重发被比较交换拒绝，同样交回 unavailable；第一次就被拒（没有重发）仍是确定的 stale', async () => {
+    vi.useFakeTimers();
+    try {
+      let first = true;
+      const setPermissions = vi.fn(() => {
+        if (!first) return Promise.reject(failing(400, 'P0001', 'conflict', 'the member changed since it was read'));
+        first = false;
+        return new Promise<never>(() => undefined);
+      });
+      const { adapter } = members(api({ setPermissions }), true, 1000);
+      const outcome = codeOf(adapter.setPermissions('team', 'bob', ['read'], 1));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await outcome).toBe('unavailable');
+      expect(setPermissions).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    const { adapter } = world(0);
+    expect(await codeOf(adapter.setPermissions('team', 'bob', rolePresets.viewer, 7))).toBe('stale');
+  });
+});

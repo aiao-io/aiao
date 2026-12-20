@@ -83,7 +83,10 @@ export type InviteOutcome =
 /** 结果不确定的错误码：应答可能丢了，命令可能已经生效。 */
 const isUncertain = (error: unknown): boolean =>
   error instanceof CollaborationError && ['uncertain', 'unavailable', 'internal', 'network'].includes(error.code);
-/** 重试时上一次其实已生效：平台按预期版本拒绝（`stale`），这时同样按读回核对。 */
+/**
+ * 用户点「重试」时上一次其实已生效：平台按预期版本拒绝（`stale`），这时同样按读回核对。适配层自己的自动重发遇到同样的拒绝时已经交回
+ * `unavailable`（`team-members.ts`），走 {@link isUncertain}。
+ */
 const isRetriedStale = (error: unknown, retried: boolean): boolean =>
   retried && error instanceof CollaborationError && error.code === 'stale';
 
