@@ -94,6 +94,7 @@ export class Labels {
     this.counters.set(kind, count);
     this.values.set(value, `<${kind}:${count}>`);
   }
+  /** 一个取值的占位；没有时为 undefined。 */
   get(value: string): string | undefined {
     return this.values.get(value);
   }
@@ -748,6 +749,7 @@ async function broadcastsSince(pool: pg.Pool, bench: Bench, before: Mark, normal
  */
 export class Session {
   private serial = 0;
+  /** 录下的各步：金样里这个场景的内容。 */
   readonly steps: StepRecord[] = [];
   constructor(
     readonly context: GoldenContext,
