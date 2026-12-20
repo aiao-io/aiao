@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Records } from '../model.js';
@@ -303,6 +304,18 @@ afterAll(async () => {
 });
 
 describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2）', () => {
+  /**
+   * 目录一半（阶段 C 的 S3 起单独核对）：存储切到 rx_team 之后，读取路径改读平台存储与附表（迁移 `202612200290_team_storage.sql`），
+   * 对象的集合、列的名字、类型与先后、`security_barrier`、所有者、权限与函数签名都要与阶段 C 之前录下的金样逐项相同。只读目录，不要
+   * 工作台的数据，所以不经命令入口。
+   */
+  it('读取路径的目录、列、权限与函数签名与金样相同（存储切到 rx_team 之后）', async () => {
+    if (capturing) return;
+    const recorded = JSON.parse(await readFile(goldenFile, 'utf8')) as Awaited<ReturnType<typeof catalog>>;
+    const listed = await catalog(db.pool);
+    expect(listed).toEqual({ relations: recorded.relations, functions: recorded.functions });
+  });
+
   it('读取路径的目录、列、权限与读取函数的结构与金样相同', { timeout: 300_000 }, async () => {
     const context = goldenContext(db, new CollaborationRepository(db.pool));
     const seed = await seeded(context);

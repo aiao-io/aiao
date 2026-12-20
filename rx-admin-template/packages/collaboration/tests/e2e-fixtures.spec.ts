@@ -152,9 +152,10 @@ describe('清理（removeRows）', () => {
     const { workbench } = await fixtures.roles('/__roles?deployed=1');
     const cleanup = fakeClient();
     await fixtures.removeRows(poolOf(cleanup));
-    const unpublish = index(cleanup, 'DELETE FROM public.published_catalog_items p USING public.shared_records s');
+    const unpublish = index(cleanup, 'DELETE FROM public.published_catalog_items p USING rx_team.records s');
     expect(unpublish).toBeGreaterThan(index(cleanup, 'BEGIN'));
-    expect(unpublish).toBeLessThan(index(cleanup, 'DELETE FROM public.shared_records'));
+    // ADMIN-US-290 阶段 C：主干记录在平台的 rx_team.records，删工作区行时由 team_cleanup() 删掉
+    expect(unpublish).toBeLessThan(index(cleanup, 'DELETE FROM admin_private.workspaces'));
     expect(cleanup.queries[unpublish].values).toEqual([[workbench.teamId]]);
     const repair = publishedCatalogRepair.map((sql: string) =>
       cleanup.queries.findLastIndex(query => query.sql === sql)

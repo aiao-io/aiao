@@ -582,18 +582,18 @@ const grantsDefinition = async () =>
   ).rows[0];
 
 describe('团队的作用域、团队 SQL 重跑与篡改演练、升级过程中的订单读取（ADMIN-US-290 AC#2）', () => {
-  /** 在一个回滚的事务里以迁移所有者写一个团队分区的根提交与分支引用，再扮演某人读团队的只读投影 `rx_team_refs`。 */
+  /**
+   * 在一个回滚的事务里以迁移所有者在工作台分区里再写一条指向主干根的分支引用，再扮演某人读团队的只读投影 `rx_team_refs`
+   * （ADMIN-US-290 阶段 C 起初始化在平台上写下主干的根与共享引用 shared，一个分区只能有一个根）。
+   */
   async function refsSeenBy(who: Identity): Promise<string[]> {
     const client = await main.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query(
-        `INSERT INTO rx_team.commits (team_id, app_id, commit_id, parent_ids, kind, message, author_id, created_at, content_fingerprint, uploaded_by)
-         VALUES ($1, $2, 'us290-root', '{}', 'baseline', 'root', NULL, now(), repeat('0', 64), 'deploy')`,
-        [workspace.teamId, workspace.appId]
-      );
-      await client.query(
-        "INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by) VALUES ($1, $2, 'main', 'us290-root', 1, 'deploy')",
+        `INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by)
+         SELECT c.team_id, c.app_id, 'main', c.commit_id, 1, 'deploy' FROM rx_team.commits c
+         WHERE c.team_id = $1 AND c.app_id = $2 AND cardinality(c.parent_ids) = 0`,
         [workspace.teamId, workspace.appId]
       );
       await client.query('SET LOCAL ROLE authenticated');
@@ -601,9 +601,10 @@ describe('团队的作用域、团队 SQL 重跑与篡改演练、升级过程�
         "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
         [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
       );
-      const { rows } = await client.query<{ ref: string }>('SELECT ref FROM public.rx_team_refs WHERE team_id = $1', [
-        workspace.teamId
-      ]);
+      const { rows } = await client.query<{ ref: string }>(
+        'SELECT ref FROM public.rx_team_refs WHERE team_id = $1 ORDER BY ref',
+        [workspace.teamId]
+      );
       return rows.map(row => row.ref);
     } finally {
       await client.query('ROLLBACK');
@@ -622,7 +623,7 @@ describe('团队的作用域、团队 SQL 重跑与篡改演练、升级过程�
       { user_id: reader.id, permissions: [...rolePresets.viewer] },
       { user_id: unverified.id, permissions: [...rolePresets.editor] }
     ]);
-    expect(await refsSeenBy(reader)).toEqual(['main']);
+    expect(await refsSeenBy(reader)).toEqual(['main', 'shared']);
     const scopes = await as(
       reader,
       async client => (await client.query<{ s: string[] }>("SELECT public.rx_caller_scopes('read') AS s")).rows[0].s

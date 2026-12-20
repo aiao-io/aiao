@@ -11,31 +11,24 @@ import { rolePresets } from '../../../scripts/dev/accounts.mjs';
  * 两种目标的差别只在 `accessToken`：隔离栈按它的 HS256 共享密钥签令牌，已部署目标以真实的验证码登录取令牌（ES256）。
  */
 
-/** 本轮建过的团队的全部行，按外键从叶到根删除（归档表也指向治理行，必须先于它删除）。 */
+/**
+ * 本轮建过的团队的 Admin 行，按外键从叶到根删除（归档表也指向治理行，必须先于它删除）。共享数据、提交、引用、PR、候选、审核与工作台
+ * 自 ADMIN-US-290 阶段 C 起在平台的 rx_team，Admin 在平台上缺的列在附表里：删工作区行时 team_cleanup() 一并删掉这个分区的附表与平台
+ * 存储，最后一个工作区删掉时再删成员、邀请与团队行。讨论与通知指向平台的 PR，要在删工作区之前删掉。
+ */
 export const workspaceTables = [
   'public.admin_changes',
   'public.admin_audit',
   'admin_private.audit_archive',
   'public.admin_workspace_versions',
-  'public.admin_shared',
-  'admin_private.record_keys',
-  'public.shared_records',
   'admin_private.comments',
   'admin_private.notifications',
   'admin_private.threads',
-  'admin_private.reviews',
   // 接替比对（ADMIN-US-257，202612070257）指向治理行
   'admin_private.task_comparisons',
-  'admin_private.candidates',
-  'admin_private.prs',
-  'admin_private.refs',
   'admin_private.tasks',
-  'admin_private.commit_changes',
-  'admin_private.commits',
   'admin_private.operations',
-  'admin_private.policies',
-  'admin_private.schemas',
-  // 成员的分支用量（ADMIN-US-290 阶段 M）；成员与邀请在平台的 rx_team 表里，删最后一个工作区时由 team_cleanup() 随团队行一起删
+  // 成员的分支用量（ADMIN-US-290 阶段 M）
   'admin_private.member_usage',
   'admin_private.workspaces'
 ];
@@ -105,10 +98,10 @@ WHERE s.entity = 'CatalogItem' AND s.team_id = d.team_id AND s.app_id = d.app_id
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category, price = EXCLUDED.price
   WHERE (p.name, p.category, p.price) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.category, EXCLUDED.price)`
 ];
-/** 本轮团队主干上的商品从公开投影撤下（清理时先于删主干记录，见 `removeRows`）。 */
-const unpublishTeams = `DELETE FROM public.published_catalog_items p USING public.shared_records s
+/** 本轮团队主干上的商品从公开投影撤下（清理时先于删工作区行，见 `removeRows`：删工作区行时 team_cleanup() 删主干记录）。 */
+const unpublishTeams = `DELETE FROM public.published_catalog_items p USING rx_team.records s
 WHERE s.team_id = ANY($1::text[]) AND s.entity = 'CatalogItem'
-  AND admin_private.canonical_uuid(s.record_id) AND s.record_id::uuid = p.id`;
+  AND admin_private.canonical_uuid(s.entity_id) AND s.entity_id::uuid = p.id`;
 /** 一个栈上同时只有一轮用例接管部署的工作台：会话级咨询锁的键。 */
 const takeoverLock = 'admin-e2e-deployed-workbench';
 

@@ -433,6 +433,63 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
     expect(overview.overview[branch]).toEqual(expect.objectContaining({ ahead: 2, behind: 1 }));
   });
 
+  it('审核中的第二条分支：审核收件箱、本人的分支窗口、版本历史与改动计数、分支的版本链与字段级变更都读平台的存储', async () => {
+    const bench = new TeamBench(service, own);
+    const second = 'storage-open';
+    const head = await bench.register(editor.id, second, [category(randomUUID(), '工具')]);
+    const { candidate } = await bench.submit(editor.id, second, `draft-${second}`);
+    const inbox = async (who: Identity) =>
+      (
+        await readAs<{ ids: string[] }>(who, 'SELECT public.admin_review_inbox($1, $2) AS ids', [own.teamId, own.appId])
+      )[0].ids;
+    expect(await inbox(reviewer)).toEqual([`draft-${second}`]);
+    expect(await inbox(editor)).toEqual([]);
+    const [tasks] = await readAs<{ page: { id: string; head: string }[] }>(
+      editor,
+      'SELECT public.admin_task_page($1, $2, $3, NULL, 50) AS page',
+      [own.teamId, own.appId, editor.id]
+    );
+    expect(tasks.page.map(task => [task.id, task.head])).toEqual([
+      [second, head],
+      [branch, flow.head]
+    ]);
+    const [history] = await readAs<{ history: { id: string; candidate_id: string | null }[] }>(
+      viewer,
+      'SELECT public.admin_commit_history($1, $2, $3, NULL, 100) AS history',
+      [own.teamId, own.appId, flow.merge]
+    );
+    expect(history.history.map(item => [item.id, item.candidate_id])).toEqual([
+      [flow.merge, flow.candidateId],
+      [flow.target, null]
+    ]);
+    const [counts] = await readAs<{ counts: Record<string, number> }>(
+      viewer,
+      'SELECT public.admin_commit_change_counts($1, $2, $3) AS counts',
+      [own.teamId, own.appId, [flow.merge, head, flow.target]]
+    );
+    expect(counts.counts).toEqual({ [flow.merge]: 2, [head]: 1 });
+    const [path] = await readAs<{ path: { id: string; parent_id: string }[] }>(
+      viewer,
+      'SELECT public.admin_commit_path_page($1, $2, $3, $4, 100) AS path',
+      [own.teamId, own.appId, head, candidate.base]
+    );
+    expect(path.path).toEqual([{ id: head, parent_id: candidate.base, kind: 'normal', candidate_id: null }]);
+    const [changes] = await readAs<{ changes: { commit_id: string; entity: string }[] }>(
+      viewer,
+      'SELECT public.admin_commit_changes($1, $2, $3) AS changes',
+      [own.teamId, own.appId, [flow.merge]]
+    );
+    expect(changes.changes.map(change => change.entity).sort()).toEqual(['AssetCategory', 'CatalogItem']);
+    // 分支的下发：从分支头走到起点（主干上的压缩合并版本）为止，起点之下的主干已随已知的主干版本代表
+    const [exchange] = await readAs<{ page: { commits: { commitId: string }[]; remaining: number } }>(
+      viewer,
+      'SELECT public.admin_commit_exchange($1, $2, $3, $4, 100) AS page',
+      [own.teamId, own.appId, `tasks/${second}`, [flow.merge]]
+    );
+    expect(exchange.page.commits.map(item => item.commitId)).toEqual([head]);
+    expect(exchange.page.remaining).toBe(1);
+  });
+
   it('pullMetaComplete：平台的每个 PR 都有 Admin 的修订号行；安装集核对仍然通过', async () => {
     expect(await verifyInstallSet(db.pool)).toEqual([]);
   });
