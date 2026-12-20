@@ -21,7 +21,7 @@ import {
 } from '@aiao/rx-plugin-team/server';
 import { lineageLimit, type ExclusionCategory } from '../approval.js';
 import { conditionKeys, conditionRefusals, type ConditionKey } from '../merge-conditions.js';
-import { CollaborationError, type Check, type StageProgress } from '../model.js';
+import { CollaborationError, permissions, type Check, type StageProgress } from '../model.js';
 import { unavailable, type UnavailableReason } from './availability.js';
 import { reportedViolations } from './schemas.js';
 
@@ -490,12 +490,7 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
   no_trunk: bootstrapped,
   no_workbench: bootstrapped,
   // 缺权限
-  ...Object.fromEntries(
-    ['read', 'edit', 'comment', 'review', 'merge', 'manage'].map(permission => [
-      `needs_${permission}`,
-      needsRule(permission)
-    ])
-  ),
+  ...Object.fromEntries(permissions.map(permission => [`needs_${permission}`, needsRule(permission)])),
   // 请求本身
   invalid_request: fixed(
     'parity-defect',
