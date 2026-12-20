@@ -153,7 +153,8 @@ export async function openPushBox(page: Page) {
   const push = syncAction(page);
   await expect(push).toHaveAttribute('data-action', 'push');
   await expect(push).not.toHaveAttribute('aria-disabled', 'true');
-  await push.click();
+  // 打开推送弹窗要读出待推送的清单，整轮负载下页面主线程可能忙上十几秒，点击要等派发完成才返回：与本文件里其余等待一样给足 30 秒
+  await push.click({ timeout: 30_000 });
   await expect(pushDialog(page)).toBeVisible();
   await expect(pushDialog(page).getByTestId('my-changes-list')).toBeVisible();
   await expect(pushBox(page)).toBeFocused();
