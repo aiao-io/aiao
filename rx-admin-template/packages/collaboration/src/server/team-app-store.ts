@@ -575,14 +575,17 @@ class PgAdminStore implements AdminAppStore {
     cap: QuotaLimits | null = null
   ) {
     const scope = [partition.teamId, partition.appId];
-    // 存储按这次的上限做条件累加：并发写入先提交、累加之后超过配额时不命中
-    const { rowCount } = await this.#sql.query(
-      `UPDATE public.admin_workspace_versions
-       SET mainline_versions = mainline_versions + $3, storage_bytes = storage_bytes + $4
-       WHERE team_id = $1 AND app_id = $2 AND ($5::bigint IS NULL OR storage_bytes + $4 <= $5)`,
-      [...scope, usage.versions, usage.storage, cap?.storage ?? null]
-    );
-    if (rowCount !== 1) return this.storageMiss(partition, cap);
+    // 工作台的两项为零时不碰版本行（阶段 C 的命令入口把它们留到事务最后一条语句累加，版本行锁只覆盖提交本身）
+    if (usage.versions !== 0 || usage.storage !== 0) {
+      // 存储按这次的上限做条件累加：并发写入先提交、累加之后超过配额时不命中
+      const { rowCount } = await this.#sql.query(
+        `UPDATE public.admin_workspace_versions
+         SET mainline_versions = mainline_versions + $3, storage_bytes = storage_bytes + $4
+         WHERE team_id = $1 AND app_id = $2 AND ($5::bigint IS NULL OR storage_bytes + $4 <= $5)`,
+        [...scope, usage.versions, usage.storage, cap?.storage ?? null]
+      );
+      if (rowCount !== 1) return this.storageMiss(partition, cap);
+    }
     if (member === null) return null;
     // 写入者的分支用量：还没有份额行时按 0 计，增量不超过份额才插入；已有行时按累加之后的值判定（并发的第一次写入等在同一个键上）
     const added = await this.#sql.query(

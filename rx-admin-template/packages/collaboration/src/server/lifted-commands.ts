@@ -56,7 +56,7 @@ import {
 } from '@aiao/rx-plugin-team/server';
 import type { PoolClient } from 'pg';
 import { stageWaiting } from '../approval.js';
-import { uuidv7 } from '../commit.js';
+import { uuidv7, verifyFingerprints } from '../commit.js';
 import {
   CollaborationError,
   demand,
@@ -67,6 +67,7 @@ import {
   type Environment,
   type Identity,
   type PullRequest,
+  type QuotaLimits,
   type Resolution,
   type StoredCandidate,
   type Task,
@@ -74,6 +75,7 @@ import {
   type Workspace
 } from '../model.js';
 import type { OverrideMark } from '../overrides.js';
+import { quotaLimits } from '../quota-limits.js';
 import { authorize, prFor, taskFor } from './access.js';
 import { preload } from './content.js';
 import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussion.js';
@@ -107,6 +109,7 @@ import {
   reviewRevision,
   schemaGuards,
   submitGuards,
+  uploadTaskGuards,
   type LiftedCommand,
   type PullMeta
 } from './team-rules.js';
@@ -187,6 +190,62 @@ export function oncePerCommand(store: AdminAppStore): AdminAppStore {
   };
 }
 
+/** 一条 Admin 命令里累下的用量（{@link deferredUsage}）：主干版本数、存储、各写入者的分支用量与推送通过配额判定时的上限。 */
+interface UsageHolder {
+  versions: number;
+  storage: number;
+  readonly members: Record<string, { versions: number; bytes: number }>;
+  cap: QuotaLimits | null;
+}
+
+/**
+ * 一条 Admin 命令范围内的 Admin 存储：用量不在平台那一步里累加，记在 `holder` 里，由收尾在写回的最后几条语句里按上限条件累加（写入者的
+ * 分支用量、版本行，同 Admin 专属命令的写回 `pg-workspace.ts`）：并发的写入先提交、累加之后越线即以 `limit` 整笔回滚，越过 80% 按版本行
+ * 那条语句带回的前后值判定。行锁因此只覆盖提交本身，同一成员推送不同的分支、合并与推送彼此不在用量行上排队。
+ *
+ * @param store - 这个事务的 Admin 存储（可写）
+ * @param holder - 这条命令累下的用量
+ * @returns 包过的存储
+ */
+export function deferredUsage(store: AdminAppStore, holder: UsageHolder): AdminAppStore {
+  return {
+    ...bound(store),
+    addUsage: (_partition, usage, member, cap) => {
+      holder.versions += usage.versions;
+      holder.storage += usage.storage;
+      if (member !== null) {
+        const mine = holder.members[member.userId] ?? { versions: 0, bytes: 0 };
+        holder.members[member.userId] = { versions: mine.versions + member.versions, bytes: mine.bytes + member.bytes };
+      }
+      if (cap !== undefined && cap !== null) holder.cap = cap;
+      return Promise.resolve(null);
+    }
+  };
+}
+
+/** 存储的方法绑在它自己身上（类的方法展开之后不带 `this`）。 */
+function bound(store: AdminAppStore): AdminAppStore {
+  return {
+    workbench: partition => store.workbench(partition),
+    schema: (partition, version) => store.schema(partition, version),
+    tasks: (partition, taskIds) => store.tasks(partition, taskIds),
+    pullIdsOf: (partition, sourceRef) => store.pullIdsOf(partition, sourceRef),
+    memberUsage: (partition, userId) => store.memberUsage(partition, userId),
+    pullMeta: (partition, pullIds) => store.pullMeta(partition, pullIds),
+    candidateMeta: (partition, candidateIds) => store.candidateMeta(partition, candidateIds),
+    reviewMeta: (partition, pullId) => store.reviewMeta(partition, pullId),
+    threads: (partition, pullIds) => store.threads(partition, pullIds),
+    registerTask: (partition, task) => store.registerTask(partition, task),
+    addVersionAuthor: (partition, taskId, userId) => store.addVersionAuthor(partition, taskId, userId),
+    putPullMeta: (partition, pullId, meta) => store.putPullMeta(partition, pullId, meta),
+    putCandidateMeta: (partition, candidateId, meta) => store.putCandidateMeta(partition, candidateId, meta),
+    putReviewMeta: (partition, pullId, seq, meta) => store.putReviewMeta(partition, pullId, seq, meta),
+    addUsage: (partition, usage, member, cap) => store.addUsage(partition, usage, member, cap),
+    appendChanges: (partition, log) => store.appendChanges(partition, log),
+    newId: () => store.newId()
+  };
+}
+
 // ———————————————————————————————————————— 命令入口 ————————————————————————————————————————
 
 /** 一条上移命令的执行上下文（{@link runLiftedCommand}）：事务里的连接、调用者、工作台、时刻与部署注入的扩展。 */
@@ -229,6 +288,8 @@ interface Step {
   readonly reopened: Map<string, Thread[]>;
   /** 一键合并在平台的一步里生成、附表还没写的预览的 Admin 检查（调平台之前按现行算好；没有算时为 null） */
   pendingChecks: readonly Check[] | null;
+  /** 这条命令累下的工作台用量（{@link deferredUsage}），收尾在版本行那条语句里累加 */
+  readonly usage: UsageHolder;
 }
 
 /** 每种上移命令在平台上怎么执行：调平台之前与调用本身，交回拼结果的函数。 */
@@ -250,6 +311,9 @@ export async function runLiftedCommand(run: LiftedRun, command: LiftedCommand): 
   const { client, user, env } = run;
   const partition = { teamId: run.teamId, appId: run.appId };
   demand(user.verified, 'forbidden', '需要已验证的用户身份');
+  // 部署身份登记数据模式（ADMIN-US-246）：不是成员，不按查看权核对，走部署登记（同 `repository.registerSchema()`）
+  if (command.type === 'schema' && user.deploy !== undefined)
+    return deploySchema({ client, user, teamId: run.teamId, appId: run.appId, options: run.options }, command);
   const loader = new PgWorkspaceLoader(client, run.teamId, run.appId);
   demand(await loader.workbench(), 'forbidden', '当前用户没有操作权限');
   await firstLocks(loader, command, user);
@@ -259,6 +323,11 @@ export async function runLiftedCommand(run: LiftedRun, command: LiftedCommand): 
   await gatherLifted(new UnlockedLoader(loader), command, user);
   const before = structuredClone(loader.state);
   const store = pgTeamStore(client);
+  if (command.type === 'upload') {
+    // 现行的先后：所有者与分支状态 → 版本指纹 → 首次登记与分支头（引擎在 plan() 之后、执行之前复算指纹）
+    uploadTaskGuards(before, user, command);
+    verifyFingerprints(command.commits);
+  }
   const facts =
     command.type === 'upload' ? await registrationFactsOf(store, partition, command.register) : ({} as const);
   liftedGuards(before, user, command, facts);
@@ -294,7 +363,8 @@ function stepOf(
       return step.pendingChecks;
     }
   });
-  const app = oncePerCommand(pgAdminAppStore(run.client));
+  const usage: UsageHolder = { versions: 0, storage: 0, members: {}, cap: null };
+  const app = oncePerCommand(deferredUsage(pgAdminAppStore(run.client), usage));
   const database = pgTeamBoundDatabase(run.client, (sql, mode) => (mode === 'write' ? app : pgAdminAppStore(sql)));
   const step: Step = {
     run,
@@ -304,7 +374,8 @@ function stepOf(
     store,
     histories,
     reopened: new Map(),
-    pendingChecks: null
+    pendingChecks: null,
+    usage
   };
   return step;
 }
@@ -1170,13 +1241,20 @@ async function finished(
     env: run.env,
     quota: run.options.quota ?? defaultQuota
   });
-  const changes = stateChanges(after, next);
+  const changes = {
+    ...stateChanges(after, next),
+    usage: { versions: step.usage.versions, storage: step.usage.storage },
+    memberUsage: step.usage.members
+  };
+  const quota = run.options.quota ?? defaultQuota;
   const writer = new PgWorkspaceWriter(run.client, run.teamId, run.appId, {
     actorId: run.user.id,
     operationId: command.operationId,
-    quota: run.options.quota ?? defaultQuota
+    quota
   });
-  await writer.save(changes, noEffects(), run.env.now, signalOf(before, after, changes));
+  // 用量在写回的最后几条语句里按推送时的上限条件累加；越过 80% 按版本行那条语句带回的前后值判定（收尾按读到的用量算出的那几条不写）
+  const effects = { ...noEffects(), quota: step.usage.cap, limits: quotaLimits(after, quota) };
+  await writer.save(changes, effects, run.env.now, signalOf(before, after, changes));
   return structuredClone(result);
 }
 
