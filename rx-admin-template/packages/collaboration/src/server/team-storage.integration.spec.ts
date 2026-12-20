@@ -488,6 +488,13 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
     );
     expect(exchange.page.commits.map(item => item.commitId)).toEqual([head]);
     expect(exchange.page.remaining).toBe(1);
+    // 名下进行中的工作（成员离开时的遗留计数）读平台的 PR：已合并的分支不计，审核中的分支与变更请求各计一
+    const { rows: owned } = await db.pool.query('SELECT branches, requests FROM admin_private.owned_work($1, $2, $3)', [
+      own.teamId,
+      own.appId,
+      editor.id
+    ]);
+    expect(owned).toEqual([{ branches: '1', requests: '1' }]);
   });
 
   it('pullMetaComplete：平台的每个 PR 都有 Admin 的修订号行；安装集核对仍然通过', async () => {

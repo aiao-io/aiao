@@ -1159,9 +1159,8 @@ describe('重跑产品迁移（AC#14、AC#15）', () => {
       const defining = /CREATE OR REPLACE FUNCTION public\.rx_caller_(grants|buckets)\(/;
       const migrations = await readMigrations();
       const pauses = migrations.filter(migration => defining.test(migration.sql)).map(migration => migration.name);
-      expect(pauses).toEqual(
-        expect.arrayContaining(['202611290001_rx_caller_grants.sql', '202612130281_caller_buckets.sql'])
-      );
+      // ADMIN-US-290 阶段 C：授权函数只在 202611290001_team_grants.sql 定义（生成的 202611290001_rx_caller_grants.sql 删掉）
+      expect(pauses).toEqual(['202611290001_team_grants.sql', '202612130281_caller_buckets.sql']);
       const own = { scope: `user:${shopper.id}`, permissions: ['read', 'edit'] };
       let quantity = 0;
       for (const migration of migrations) {
