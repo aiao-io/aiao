@@ -28,7 +28,9 @@
 --
 -- 锁顺序：成员与邀请命令先锁团队行（FOR NO KEY UPDATE）再锁邀请或成员行，触发器写审计时对工作区行取 KEY SHARE（外键），最后改版本行；
 -- 引擎命令先对工作区行加 FOR SHARE（策略与数据模式 FOR NO KEY UPDATE，与 KEY SHARE 相容），再经 lock_members() 共享锁成员行，版本行
--- 同样最后。两边都只在最后一步碰版本行，没有环。
+-- 同样最后。两边都只在最后一步碰版本行，没有环。例外：删工作区时 team_cleanup()（202611290001_team_grants.sql，AFTER DELETE，已持着
+-- 工作区行）再锁团队行，与成员命令「团队行 → 工作区行的 KEY SHARE」交错可能成环，PostgreSQL 中止其中一个事务；只有夹具、用例与演练
+-- 删工作区（D-25：部署只有一个工作台、不删），部署里不发生。
 --
 -- 函数都是定义者权限、search_path 为空；除 lock_members() 外只给迁移所有者（触发器以所有者身份调用它们）。可重复执行：函数
 -- CREATE OR REPLACE，触发器 DROP IF EXISTS 之后再建，都在同一个事务里，别的连接看不到触发器不在的时刻。

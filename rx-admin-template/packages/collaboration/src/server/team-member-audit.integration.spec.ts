@@ -26,6 +26,13 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * - 没有回执：成员与邀请动作不进命令入口的回执表；
  * - 自己把权限清空记成退出（`leave`）：平台的触发器分不清「对自己调权限为空」与「退出」，两者是同一件事；
  * - 接受邀请时成员的邮箱存小写：遗留通知详情里的邮箱是小写的写法。
+ *
+ * 另有三处金样的场景碰不到（金样里的人邮箱本来就是小写、客户端按预设的顺序发权限、场景里没有再撤销一次），写在这里以免误会：
+ * - 初始管理员的邮箱同样存小写：初始化经 `rx_team.ensure_team()` 建团队，它存 `lower(btrim(email))`（原先按初始化给的写法存），遗留通知
+ *   与邀请预览里的邀请人随之是小写；
+ * - `member` 审计与「角色变更」通知里的权限是平台存下的词表顺序（原先按命令发来的顺序）；
+ * - 撤销已撤销的邀请与阶段 M 之前一样放行并记一条撤销邀请（预期版本是撤销前的版本），见 `team-members.integration.spec.ts`
+ *   「撤销已撤销的邀请」。
  */
 const goldenFile = new URL('./team-member-audit.golden.json', import.meta.url);
 

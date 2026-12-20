@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-018-server-public-packages
 created: 2026-12-08
-updated: 2026-12-18
+updated: 2026-12-20
 tags: [supabase, sql, rls, audit, templates, server, packaging]
 ---
 
@@ -65,6 +65,8 @@ admin-template 迁移已验证了四套通用数据库设计：`rx_caller_grants
 - AC#4 ✅：「配额」一组：限额 1000 时三次各扣 400，第三次返回 false、用量停在 800；归还（负数）不受限额约束；没有覆盖值时取调用方给的部署级默认值；60 个连接同时各扣 100，恰好 10 个成功、用量恰好等于限额；登录用户不能直接调用计量函数；成员份额列存在、从 0 起计。
 - AC#5 ✅：`test-postgres` 的第二组参数把 schema、成员表、分区（两个分区列）、作用域键模式、授权函数与按权限取作用域的函数、热表 / 归档表 / 归档函数 / 键列 / 序号列 / 时间列、邀请表与五个邀请函数、令牌入参（改为调用方传摘要）、限额表 / 用量表 / 计量函数与各列全部换掉，同一套用例全部通过。
 - AC#6 ✅：Admin 改用本包：协作包 `src/server/sql-templates.ts` 写 Admin 的参数，`pnpm nx run admin-collaboration:generate-sql` 重写四份迁移（`202611180003_audit_archive`、`202611290001_rx_caller_grants`、`202612020245_invitation_preview_decline`、`202612070248_quota`），文件开头注明是生成物；`src/server/sql-templates.spec.ts` 核对磁盘上的四份与按参数渲染的结果逐字相同（守住「不手改生成物」）。语义比对 `pnpm nx run admin-collaboration:sql-templates-parity`：两个一次性 `supabase/postgres` 容器各经安装清单 `installAdmin()` 装一遍，一边是四份手写原文（取自 `--base`，默认 `main`）、一边是模板生成的四份加拆出的两份，按技术笔记里的口径比对 `public`、`admin_private` 与频道策略，结果逐项相同；故意改掉生成物里的一个读取条件、给归档表多授一条权限，两处都被报出。`supabase/install-baseline.json` 里授权函数的定义摘要随生成物的注释更新（安装集核对按 `pg_get_functiondef` 的摘要比对，函数体里的注释换了）。`invitation-preview.spec.ts`（PGlite 上执行生成的预览函数，与引擎的 `accept()` 逐场景对照）、`read-policy-migrations.spec.ts`、`migrate.spec.ts` 与 `deploy` 的迁移说明门禁通过；`pnpm nx run admin-collaboration:test` 与 `admin-collaboration:test-integration`（含 `install.integration.spec.ts` 的安装集核对）通过。Admin 三端全栈 e2e 照常由 PR #12 的 CI 跑。
+- ADMIN-US-290 阶段 M 之后 AC#6 的比对面：Admin 的五份生成物里只有审计归档（`202611180003_audit_archive`）与授权函数（`202611290001_rx_caller_grants`）两份仍与 `main` 的手写原文比对；邀请预览（`202612020245_invitation_preview_decline`，改读平台的邀请表、团队级）、配额（`202612070248_quota`，成员份额改存 `admin_private.member_usage`）与新生成的 `role_of()`（`202612190290_member_roles`）没有适用的原文——原文读写的 `admin_private.memberships` 表与 `admin_private.invitations` 在阶段 M 已经不在——`sql-templates-parity` 两边都装生成物（`sql-templates.ts` 的 `original: 'none'`）。这三份的语义改由 Admin 的 `sql-templates.spec.ts`（生成参数）与集成用例（`team-members.integration.spec.ts` 的邀请、预览与触发器函数同口径，配额的集成用例）核对，记在 [ADMIN-US-290](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 阶段 M 的验收证据。
+- 修复（ADMIN-US-290 阶段 M 评审发现）：邀请模板的邀请与撤销、成员模板的改权限，比较交换的预期值传 NULL 时原先悄悄跳过核对；现在在加锁之前以 `invalid`（`22023`）拒绝并点名参数，比较改用 `IS DISTINCT FROM`（邀请不传预期版本仍按默认的 0）。`templates.spec.ts` 核对渲染结果，`test-postgres` 两组参数各加 NULL 的检查；平台由它生成的 `sql/03-invitations.sql` 随之重新生成，见 [US-341](../collaboration/US-341-team-member-rules-invitation-list.md)。Admin 只取邀请模板的预览，生成物不变。
 
 ## 技术笔记
 
