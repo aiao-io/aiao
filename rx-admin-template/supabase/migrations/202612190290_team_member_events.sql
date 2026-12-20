@@ -250,7 +250,8 @@ BEGIN
   ELSIF NEW.state = 'pending' AND NEW.version <> OLD.version THEN
     v_action := 'invite';
     v_details := pg_catalog.jsonb_build_object('expectedVersion', OLD.version);
-  ELSIF NEW.state = 'revoked' AND OLD.state <> 'revoked' THEN
+  -- 撤销：由待接受或已拒绝改成已撤销；已撤销的再撤销一次平台照样放行（版本加一），与阶段 M 之前的引擎一样记一条撤销邀请
+  ELSIF NEW.state = 'revoked' AND (OLD.state <> 'revoked' OR NEW.version <> OLD.version) THEN
     v_action := 'revoke_invite';
     v_details := pg_catalog.jsonb_build_object('id', NEW.id, 'expectedVersion', OLD.version,
       'result', pg_catalog.jsonb_build_object('invitationId', NEW.id));

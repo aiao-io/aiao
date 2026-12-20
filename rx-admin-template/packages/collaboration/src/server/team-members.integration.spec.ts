@@ -305,6 +305,44 @@ describe('邀请的接受、拒绝、列表与预览（ADMIN-US-290 阶段 M，A
     expect(await versions(bench)).toEqual(before);
   });
 
+  it('撤销已撤销的邀请：平台照样放行（版本加一），审计照旧记一条撤销邀请，修订号与审计条数各加一，不报错（与阶段 M 之前的引擎相同）', async () => {
+    const bench = await workbench('revoke-twice');
+    await invite(bench, bench.admin, 'twice', `twice+${randomUUID().slice(0, 8)}@example.test`, rolePresets.viewer);
+    const revoke = (expected: number) =>
+      asMember<{ invitationId: string; version: number }>(pool, bench.admin, 'rx_team_invitation_revoke', {
+        p_team_id: bench.teamId,
+        p_invitation_id: 'twice',
+        p_expected_version: expected
+      });
+    expect(await revoke(1)).toEqual({ invitationId: 'twice', version: 2 });
+    const before = await versions(bench);
+    expect(await revoke(2)).toEqual({ invitationId: 'twice', version: 3 });
+    expect(await versions(bench)).toEqual({ revision: before.revision + 1, auditCount: before.auditCount + 1 });
+    const { rows } = await pool.query<{ action: string; actor_id: string; details: Record<string, unknown> }>(
+      `SELECT action, actor_id, details FROM public.admin_audit
+        WHERE team_id = $1 AND app_id = $2 AND action = 'revoke_invite' ORDER BY seq`,
+      [bench.teamId, bench.appId]
+    );
+    expect(rows.map(row => [row.action, row.actor_id])).toEqual([
+      ['revoke_invite', bench.admin.id],
+      ['revoke_invite', bench.admin.id]
+    ]);
+    expect(rows.map(row => row.details['details'])).toEqual([
+      expect.objectContaining({
+        type: 'revoke_invite',
+        id: 'twice',
+        expectedVersion: 1,
+        result: { invitationId: 'twice' }
+      }),
+      expect.objectContaining({
+        type: 'revoke_invite',
+        id: 'twice',
+        expectedVersion: 2,
+        result: { invitationId: 'twice' }
+      })
+    ]);
+  });
+
   it('接受时成员的邮箱存小写', async () => {
     const bench = await workbench('lower');
     const mixed = person('Mixed.Case', 'Example.test');
