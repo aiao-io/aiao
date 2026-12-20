@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { isolatedStackNames } from './isolated-stack.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packageDir = path.resolve(here, '..');
@@ -32,6 +33,8 @@ const args = process.argv.slice(2);
 // 每次运行一个新标识：compose 项目、容器名与状态文件都由它派生；browser-server.mjs 按同一个标识找栈
 process.env['SUPABASE_CI_ID'] = `admin-e2e-${process.pid}`;
 process.env['SUPABASE_CI_INIT'] = 'none';
+/** 本栈的 compose 项目名与数据库容器名：与 docker/supabase-ci-identity.sh 同一份推导（见 isolated-stack.mjs）。 */
+const stack = isolatedStackNames(process.env['SUPABASE_CI_ID']);
 
 /** 运行一个命令（输出直接写到终端），退出码非 0 时抛错。 */
 function run(command, commandArgs, options = {}) {
@@ -43,32 +46,27 @@ function run(command, commandArgs, options = {}) {
     );
   });
 }
+/** 运行一个命令并取标准输出（参数数组直接交给 execFile，不经 shell），退出码非 0 时抛错。 */
 const capture = async (command, commandArgs) => (await promisify(execFile)(command, commandArgs)).stdout.trim();
 
-/** 本栈的 compose 项目名：取自 docker/supabase-ci-identity.sh（与起栈、删栈脚本同一份推导）。 */
-const projectName = () =>
-  // 路径作为位置参数传给 bash，不拼进命令字符串
-  capture('bash', [
+/** 以迁移所有者在本栈的数据库容器里执行一段 SQL（`docker exec`，与 browser-server.mjs 找库的方式相同）。 */
+function psql(sql) {
+  return capture('docker', [
+    'exec',
+    stack.database,
+    'psql',
+    '-X',
+    '-q',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-U',
+    'postgres',
+    '-d',
+    'postgres',
+    '-tA',
     '-c',
-    'source "$1" && printf %s "$SUPABASE_CI_PROJECT_NAME"',
-    'supabase-ci-identity',
-    path.join(dockerDir, 'supabase-ci-identity.sh')
+    sql
   ]);
-async function psql(sql) {
-  const project = await projectName();
-  const composeArgs = ['compose', '-p', project, '-f', path.join(dockerDir, 'docker-compose.ci.yml')];
-  return capture(
-    'docker',
-    [...composeArgs, 'exec', '-T', 'db', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1'].concat([
-      '-U',
-      'postgres',
-      '-d',
-      'postgres',
-      '-tA',
-      '-c',
-      sql
-    ])
-  );
 }
 
 /** 本栈基础设施：PostgREST 暴露的空 schema，等 Realtime 建好频道表与函数，再让 PostgREST 重载。 */
@@ -88,9 +86,7 @@ async function infrastructure() {
   }
   // PostgREST 可能在 schema 建好之前就启动了：让它重载，产品迁移之后 browser-server.mjs 再等投影可见
   await psql("NOTIFY pgrst, 'reload schema'");
-  console.info(
-    `✅ 一次性栈就绪：${await capture(path.join(dockerDir, 'supabase-ci-url.sh'), [])}（${await projectName()}）`
-  );
+  console.info(`✅ 一次性栈就绪：${await capture(path.join(dockerDir, 'supabase-ci-url.sh'), [])}（${stack.project}）`);
 }
 
 // 三端比对读 JSON 报告：调用方没指定报告位置时写到临时目录
