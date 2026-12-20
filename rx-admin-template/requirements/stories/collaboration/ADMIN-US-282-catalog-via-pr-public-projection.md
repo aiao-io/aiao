@@ -74,7 +74,7 @@ capabilities: [rx:US-033]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-ADMIN-US-290 阶段 C 修订（2026-12-20）：主干记录搬进平台的 `rx_team.records`，目录的两个触发器挂在它上面，标识的跨工作台唯一改由 `admin_private.catalog_item_ids` 守着。阶段 C 从空库重建（D-31、D-42 第 4 项），AC#16 的存量核对随之删掉：迁移不再核对阶段 C 之前的存量（`catalog-publish.integration.spec.ts`，见 [ADMIN-US-290](ADMIN-US-290-collaboration-on-platform-team.md) 阶段 C 的 S6）。
+ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，目录的两个触发器挂在它上面，标识的跨工作台唯一改由 `admin_private.catalog_item_ids` 守着。阶段 C 从空库重建（D-31、D-42 第 4 项），AC#16 的存量核对随之删掉：迁移不再核对阶段 C 之前的存量（`catalog-publish.integration.spec.ts`，见 [ADMIN-US-290](ADMIN-US-290-collaboration-on-platform-team.md) 阶段 C 的 S6）。
 
 验收证据（分支 `claude/rx-admin-template-features-43826c`，代码截至提交 `8458ed322`）：
 
