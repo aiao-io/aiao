@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-19T21:44:48.442Z",
+  "at": "2026-12-20T03:07:34.014Z",
   "catalog": {
     "columnGrants": 505,
     "functions": 99,
@@ -91,7 +91,7 @@
       "rows": 0
     },
     "admin_private.commits": {
-      "md5": "8909c732aabb8297e7bf5f179641a047",
+      "md5": "bc8a2aa7b89395e267b0ca90e693765d",
       "rows": 1
     },
     "admin_private.member_usage": {
@@ -111,7 +111,7 @@
       "rows": 1
     },
     "admin_private.order_receipts": {
-      "md5": "bd743b83c67f321d1992b666e63e7395",
+      "md5": "abe81f4e1e081a2d1a9a828fc85f770b",
       "rows": 1
     },
     "admin_private.policies": {
@@ -127,7 +127,7 @@
       "rows": 0
     },
     "admin_private.refs": {
-      "md5": "3db7f6f191b0e5f85ba84ecff5a053d8",
+      "md5": "ea089dfe93014bbd73961f6cc7b9dc7c",
       "rows": 1
     },
     "admin_private.reviews": {
@@ -135,7 +135,7 @@
       "rows": 0
     },
     "admin_private.schemas": {
-      "md5": "dc4b73d7c7e09b75bb54686c4839b6f7",
+      "md5": "a4f7b55a42dd14c52983a899629f56c9",
       "rows": 1
     },
     "admin_private.task_comparisons": {
@@ -155,11 +155,11 @@
       "rows": 0
     },
     "admin_private.workspaces": {
-      "md5": "da72ec7b93017454713f9f61e89e5a6a",
+      "md5": "6d90ebdd6b885e4d45d0648440bede26",
       "rows": 1
     },
     "public.admin_audit": {
-      "md5": "0a5497ce6e963f4a8eaff6138346d9a3",
+      "md5": "60dbca8fb7f4e75a0e940863044cf90c",
       "rows": 1
     },
     "public.admin_changes": {
@@ -167,15 +167,15 @@
       "rows": 0
     },
     "public.admin_order_items": {
-      "md5": "84bd476eaeea2d5670b675285eda7ff4",
+      "md5": "e6ef5843a04dfe47d107fc27c66cd06e",
       "rows": 1
     },
     "public.admin_orders": {
-      "md5": "bf4504960f485b1d2868d82cfcbd8365",
+      "md5": "e8f954f0741c863cc0d8a62a2c4cdaa6",
       "rows": 1
     },
     "public.admin_shared": {
-      "md5": "289ef37fcbfcadd45c5edc39a4386965",
+      "md5": "b2441875180d6bffd16a8c9ebc5799ad",
       "rows": 1
     },
     "public.admin_workspace_versions": {
@@ -183,23 +183,23 @@
       "rows": 1
     },
     "public.rx_backend": {
-      "md5": "b012faecfe694a93373e998036f68a85",
+      "md5": "9b7c6d7d62647a829ee34ca372583275",
       "rows": 1
     },
     "public.rx_branch": {
-      "md5": "ac1459aa82d3cc694beaf3c1134e5d61",
+      "md5": "44cff28e33f0c92a0c8ea3fca9c6cece",
       "rows": 1
     },
     "public.rx_change": {
-      "md5": "7c9673e1d2f7757ac1200e4b35cc7ad7",
+      "md5": "8c044bf11581262938ecd31a64f5d4bb",
       "rows": 2
     },
     "public.rx_change_history": {
-      "md5": "81c26c390a46010727e21ee88cbf980a",
+      "md5": "3d5846cde6e3e8e7fccc4d1e92f9f5c2",
       "rows": 2
     },
     "public.rx_sync_entity": {
-      "md5": "82741e7318c905fc21ca8d5b3f071103",
+      "md5": "ec420933de71171b92ff0352d6aef0cf",
       "rows": 5
     },
     "public.shared_records": {
@@ -231,7 +231,7 @@
       "rows": 0
     },
     "rx_team.members": {
-      "md5": "48be8193da5bdba70a0def81e9431c98",
+      "md5": "7731efd0a70d98a1c89007b1fd5cae71",
       "rows": 1
     },
     "rx_team.pull_operations": {
@@ -259,7 +259,7 @@
       "rows": 0
     },
     "rx_team.teams": {
-      "md5": "b5f0f3639a26e8d5cc967779dd52c1a9",
+      "md5": "86522a0289a1100b6f7a4b950816cd00",
       "rows": 1
     },
     "rx_team.trunk_commits": {
@@ -271,16 +271,16 @@
       "rows": 0
     }
   },
-  "directory": "acceptance/migration-check-20261219T214322",
+  "directory": "acceptance/migration-check-20261220T030654",
   "dumps": {
     "full": {
-      "bytes": 659681,
-      "lines": 17833,
-      "sha256": "c856a5d9b768f921839abc1e075ce6f916859e3d93f6269d8c40b5ffb4c76fa6"
+      "bytes": 660375,
+      "lines": 17843,
+      "sha256": "e32f87c41d8b2d7b5f594cc93f79267a34e287aaf2382312db4549b3b8690e0b"
     },
     "product": {
-      "bytes": 499012,
-      "sha256": "4e1641bbc0dfefa66fb0166eab8aa60e42ef3fe36379ab162cdad493933ac968"
+      "bytes": 499706,
+      "sha256": "d0407b0ca29328916bff0225f7ec96791c104ab02bda2f9d120fd8f26241190e"
     }
   },
   "installDrills": {
@@ -423,13 +423,13 @@
     },
     "guardsDuringInstall": {
       "first": {
-        "checks": 857,
+        "checks": 913,
         "guardedChecks": 0,
         "unguarded": []
       },
       "upgrade": {
-        "checks": 480,
-        "guardedChecks": 480,
+        "checks": 602,
+        "guardedChecks": 602,
         "unguarded": []
       }
     },
@@ -462,11 +462,11 @@
     },
     {
       "name": "rx-plugin-team/sql/03-invitations.sql",
-      "sha256": "10455462fd559e88e7af0e4b0055a7ff797987c47c1f19fdb0361d5fca681377"
+      "sha256": "4342702e6f18d36263caa4663e0df3ee983b0c131a6e8c9cc08d2b0e95a2face"
     },
     {
       "name": "rx-plugin-team/sql/04-members.sql",
-      "sha256": "55eb1b9d0e81fc49190607314e114414efc3a0ad23b0db2119fffd2f955b12af"
+      "sha256": "9ae87a246454f70a6dd46a2d550b4f8ed467326085885e46c44b09e60aa02c6e"
     },
     {
       "name": "rx-plugin-team/sql/05-realtime.sql",
@@ -646,7 +646,7 @@
     },
     {
       "name": "202612190290_team_member_events.sql",
-      "sha256": "222ad00aa1c9b1ff9fd7cddd3f60e2b516fc71e7f16bb611d28c981627c9c5cb"
+      "sha256": "9cd22cbf189adc9c98415ff97814f754ba9d67f0c3e2005c3c9349bf1ef19c5f"
     }
   ],
   "migrationsRoot": "../../supabase/migrations",
@@ -660,7 +660,7 @@
       "scopes": [
         "team:admin-template-local",
         "team:admin-template-local:app:assets",
-        "user:75bfdbfe-4fae-40bb-b046-1324605ca016"
+        "user:92ee1340-f178-4f42-ad97-128d84eabe29"
       ],
       "teamMembersListed": true,
       "teamRefsReadable": true
@@ -702,7 +702,7 @@
       "kind": "installed"
     },
     "upgradeReads": {
-      "completed": 605,
+      "completed": 1051,
       "denials": []
     }
   }

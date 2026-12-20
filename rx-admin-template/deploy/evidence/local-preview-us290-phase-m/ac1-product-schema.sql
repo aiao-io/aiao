@@ -747,7 +747,8 @@ BEGIN
   ELSIF NEW.state = 'pending' AND NEW.version <> OLD.version THEN
     v_action := 'invite';
     v_details := pg_catalog.jsonb_build_object('expectedVersion', OLD.version);
-  ELSIF NEW.state = 'revoked' AND OLD.state <> 'revoked' THEN
+  -- 撤销：由待接受或已拒绝改成已撤销；已撤销的再撤销一次平台照样放行（版本加一），与阶段 M 之前的引擎一样记一条撤销邀请
+  ELSIF NEW.state = 'revoked' AND (OLD.state <> 'revoked' OR NEW.version <> OLD.version) THEN
     v_action := 'revoke_invite';
     v_details := pg_catalog.jsonb_build_object('id', NEW.id, 'expectedVersion', OLD.version,
       'result', pg_catalog.jsonb_build_object('invitationId', NEW.id));
@@ -6085,6 +6086,9 @@ CREATE FUNCTION public.rx_team_invitation_revoke(p_team_id text, p_invitation_id
 DECLARE
   v_invitation rx_team.invitations%ROWTYPE;
 BEGIN
+  IF p_expected_version IS NULL THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'p_expected_version must not be null';
+  END IF;
   PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;
   PERFORM 1
   FROM rx_team.members m
@@ -6100,7 +6104,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002', DETAIL = 'no such invitation';
   END IF;
-  IF v_invitation.version <> p_expected_version THEN
+  IF v_invitation.version IS DISTINCT FROM p_expected_version THEN
     RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the invitation changed since it was read';
   END IF;
   IF v_invitation.state = 'accepted' THEN
@@ -6152,6 +6156,9 @@ DECLARE
   v_token text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   v_version integer;
 BEGIN
+  IF p_expected_version IS NULL THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'p_expected_version must not be null';
+  END IF;
   PERFORM 1 FROM rx_team.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;
   SELECT m.* INTO v_actor
   FROM rx_team.members m
@@ -6176,7 +6183,7 @@ BEGIN
   FROM rx_team.invitations i
   WHERE i.team_id = p_team_id AND i.id = p_invitation_id
   FOR UPDATE;
-  IF coalesce(v_previous.version, 0) <> coalesce(p_expected_version, 0) THEN
+  IF coalesce(v_previous.version, 0) IS DISTINCT FROM p_expected_version THEN
     RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the invitation changed since it was read';
   END IF;
   IF v_previous.state = 'accepted' THEN
@@ -6268,6 +6275,9 @@ BEGIN
   IF p_permissions IS NULL OR NOT (p_permissions <@ v_vocabulary) THEN
     RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'unknown permission';
   END IF;
+  IF p_expected_generation IS NULL THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'p_expected_generation must not be null';
+  END IF;
   -- 按词表顺序去重，存下来的权限与授权快照里的一样有序
   v_permissions := ARRAY(SELECT v.p FROM unnest(v_vocabulary) WITH ORDINALITY AS v(p, i)
     WHERE v.p = ANY (p_permissions) ORDER BY v.i);
@@ -6286,7 +6296,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002', DETAIL = 'no such member';
   END IF;
-  IF v_target.generation <> p_expected_generation THEN
+  IF v_target.generation IS DISTINCT FROM p_expected_generation THEN
     RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the member changed since it was read';
   END IF;
   -- 最后一名管理员：目标此刻持有整个集合、改完不再持有，且没有别的有效成员持有它
