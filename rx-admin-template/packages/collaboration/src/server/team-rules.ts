@@ -221,6 +221,12 @@ export function uploadGuards(state: RuleState, user: Identity, command: Upload, 
   registrationGuards(command, facts);
 }
 
+/**
+ * 分支带着已经压缩合并进主干的版本（从已合并的分支另存而来）时推送、送审与合并的拒绝说明（D-45 第 1 项：照平台拒绝，写明出路）。
+ */
+export const carriesMergedMessage =
+  '这条分支带着已经合并进主干的版本（从已合并的分支另存而来），不能再推送或合并。请用「更新分支」把它接到主干上，或把修改搬到从主干开的新分支';
+
 /** 接受一条版本链要的已有数据：命令里已存在的版本、分支头到共同起点路径上的版本，与新版本改到的记录在起点时的内容。 */
 export interface ChainFacts {
   /** 命令里已存在的版本，以标识为键 */
@@ -229,6 +235,8 @@ export interface ChainFacts {
   readonly path: ReadonlySet<string>;
   /** 新版本改到的记录在起点时的内容；找不到可信共同起点为 null */
   readonly content: Records | null;
+  /** 起点沿第一父链往回走碰到了已经压缩合并进主干的版本（{@link carriesMergedMessage}）；此时 `content` 为 null */
+  readonly carriesMerged: boolean;
 }
 
 /**
@@ -272,6 +280,7 @@ export function acceptedChain(
     demand(!existing || facts.path.has(commit.commitId), 'ancestry', '不能接管其他分支的版本');
     if (!existing) {
       assertChangesFit(state.schema, commit.units);
+      demand(!facts.carriesMerged, 'ancestry', carriesMergedMessage);
       demand(content, 'ancestry', '找不到可信共同起点');
       applyVerified(content, commit.units, model);
       known.set(commit.commitId, {

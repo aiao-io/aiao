@@ -288,6 +288,11 @@ interface Step {
   readonly reopened: Map<string, Thread[]>;
   /** 一键合并在平台的一步里生成、附表还没写的预览的 Admin 检查（调平台之前按现行算好；没有算时为 null） */
   pendingChecks: readonly Check[] | null;
+  /**
+   * 一键合并那条 PR 的覆盖标注（调平台之前按现行算好；不是一键合并时为 null）。它的标识由平台生成、调平台之前不知道，这条命令又只建这一条
+   * PR，所以按命令记，不按 PR 标识记（{@link histories}）
+   */
+  oneStepOverrides: readonly OverrideMark[] | null;
   /** 这条命令累下的工作台用量（{@link deferredUsage}），收尾在版本行那条语句里累加 */
   readonly usage: UsageHolder;
 }
@@ -353,7 +358,7 @@ function stepOf(
   const permanent = adminTeamExtension({
     quota: run.options.quota ?? defaultQuota,
     history: made => {
-      const overrides = histories.get(made.pullId);
+      const overrides = step.oneStepOverrides ?? histories.get(made.pullId);
       if (overrides === undefined)
         throw new Error(`the history of ${made.pullId} was not computed before the platform step`);
       return { overrides };
@@ -375,6 +380,7 @@ function stepOf(
     histories,
     reopened: new Map(),
     pendingChecks: null,
+    oneStepOverrides: null,
     usage
   };
   return step;
@@ -828,7 +834,9 @@ async function toReview(step: Step, command: LiftedCommand, prId: string): Promi
 /** 一键合并到主干（平台的 `mergeTeamBranch`：建 PR、生成预览与合并在平台的一步里）。 */
 async function mergeBranch(step: Step, command: Extract<LiftedCommand, { type: 'merge_branch' }>): Promise<Finisher> {
   const { before } = step;
-  step.pendingChecks = (await oneStepPreview(step, command)).checks;
+  const preview = await oneStepPreview(step, command);
+  step.pendingChecks = preview.checks;
+  step.oneStepOverrides = preview.overrides;
   const parsed = parseTeamSubmitCommand({
     operationId: command.operationId,
     sourceRef: taskRef(command.taskId),

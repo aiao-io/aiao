@@ -230,7 +230,8 @@ function touchedKeys(units: readonly TeamRecordKey[]): TeamRecordKey[] {
 
 /**
  * 版本链核对要的已有数据（`acceptedChain()` 的 `ChainFacts`）：命令里已存在的版本；起点沿第一父链到共同起点（主干上的版本）的路径；
- * 新版本改到的记录在起点时的内容——主干头的内容按共同起点之后的合并倒回去，再接上任务分支自己的版本。找不到可信共同起点时内容为 null。
+ * 新版本改到的记录在起点时的内容——主干头的内容按共同起点之后的合并倒回去，再接上任务分支自己的版本。找不到可信共同起点时内容为 null，
+ * 其中碰到已经压缩合并进主干的版本（从已合并的分支另存而来）另记 `carriesMerged`。
  */
 async function chainFacts(
   reads: TeamHookReads,
@@ -244,7 +245,8 @@ async function chainFacts(
   );
   const existing = new Map(stored.map(record => [record.commitId, metaOf(record)]));
   const chain = await reads.readTaskChain(partition, start, chainLimit);
-  if (chain.kind !== 'mainline') return { existing, path: new Set<string>(), content: null };
+  if (chain.kind !== 'mainline')
+    return { existing, path: new Set<string>(), content: null, carriesMerged: chain.kind === 'merged' };
   const path = new Set([chain.base, ...chain.commits.map(commit => commit.commitId)]);
   const keys = touchedKeys(commits.flatMap(commit => commit.units));
   const trunk: Records = adminRecordsOf(await reads.readRecords(partition, keys));
@@ -255,7 +257,7 @@ async function chainFacts(
     units.filter(unit => ids.has(unit.entityId)) as unknown as readonly ChangeSet[];
   for (const merge of [...merges].reverse()) revertChanges(trunk, relevant(merge.units));
   for (const commit of chain.commits) applyChanges(trunk, relevant(commit.units));
-  return { existing, path, content: trunk };
+  return { existing, path, content: trunk, carriesMerged: false };
 }
 
 /**

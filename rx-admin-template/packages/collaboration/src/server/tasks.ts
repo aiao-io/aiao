@@ -620,7 +620,8 @@ function acceptChain(state: Workspace, user: Identity, start: string, commits: r
   const { head, fresh } = acceptedChain(state, user, start, commits, {
     existing: preloaded(run.facts.existing, 'existing commits'),
     path: preloaded(run.facts.path, 'commit ancestry'),
-    content: preloaded(run.facts.content, 'parent content')
+    content: preloaded(run.facts.content, 'parent content'),
+    carriesMerged: false
   });
   for (const commit of fresh) run.effects.commits.push({ record: structuredClone(commit), candidateId: null });
   return head;

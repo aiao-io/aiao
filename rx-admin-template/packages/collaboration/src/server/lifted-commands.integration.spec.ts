@@ -36,6 +36,11 @@ import { startTestDatabase, type TestDatabase } from './test-database.testing.js
  * 执行，命令入口与读取视图的形状不变（AC#5～AC#11）。这份金样记下现行引擎对每个场景的回答，阶段 C 之后同一组场景经新的执行路径必须给出
  * 同样的回答；有意的差异（构建计划 F3 的合并单元与事务标识等）在核对处逐项写明，不重录金样。
  *
+ * 金样的场景碰不到、由负责人在 Admin D-45 定下的差异：一，原分支压缩合并之后另存出的分支，推送与合并以 `ancestry` 拒绝并写明出路
+ * （`admin-commands.integration.spec.ts`「阶段 C 收尾」）；二，合并结果与反向补丁把之前没有的字段写成 `null`、修改单元里只在反向补丁出现
+ * 的字段保留，写明为存储差异（业务表的列本来如此，回放把 `null` 与没有同等看待）；三，只含空白的文本两边都算缺失（平台清单带
+ * `blankText: 'empty'`，`team-schema.spec.ts`）。
+ *
  * 每一步录下：命令入口的响应（HTTP 状态与正文，拒绝时是 `{error, message, details}`），修订号、审计条数与回执条数的增量，写进审计的
  * 事件，写进通知表的通知，`collab:` 广播，以及工作台各投影（`admin_workspaces`、`admin_tasks`、`admin_prs`、`admin_candidates`、
  * `admin_reviews`、`admin_commits`、主干记录 `admin_shared_records()`）与 `admin_changes`、`published_catalog_items` 的变化。标识、

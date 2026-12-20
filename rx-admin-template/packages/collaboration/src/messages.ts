@@ -93,6 +93,8 @@ export const collaborationEnglish: Record<string, string> = {
   必须处理的讨论尚未解决: 'Required discussions are unresolved',
   成员不存在: 'Member not found',
   找不到可信共同起点: 'A trusted common ancestor could not be found',
+  '这条分支带着已经合并进主干的版本（从已合并的分支另存而来），不能再推送或合并。请用「更新分支」把它接到主干上，或把修改搬到从主干开的新分支':
+    'This branch carries versions that were already merged into main (it was saved from a merged branch), so it can no longer be pushed or merged. Use “Update branch” to move it onto main, or move the changes to a new branch from main',
   接口不存在: 'Endpoint not found',
   版本图不能包含环: 'The version graph cannot contain cycles',
   版本的父链不连续: 'The version parent chain is not continuous',

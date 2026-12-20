@@ -24,6 +24,7 @@ import { conditionKeys, conditionRefusals, type ConditionKey } from '../merge-co
 import { CollaborationError, permissions, type Check, type StageProgress } from '../model.js';
 import { unavailable, type UnavailableReason } from './availability.js';
 import { reportedViolations } from './schemas.js';
+import { carriesMergedMessage } from './team-rules.js';
 
 /** 阶段 C 起经平台引擎执行的十三种命令（构建计划 §4.2），按命令入口的顺序。 */
 export const liftedCommandTypes = [
@@ -129,7 +130,6 @@ export const adminMessages = {
   normalOnly: '分支上的版本必须是普通版本',
   authorMustBeCaller: '新版本的作者必须是当前用户',
   parentChain: '版本的父链不连续',
-  noTrustedBase: '找不到可信共同起点',
   contentMismatch: '版本内容与其父版本不一致',
   tooManyChanges: '单个版本最多包含 10000 项变更',
   branchTooLong: '分支上的版本太多（超过 10000 个），无法生成合并预览',
@@ -343,10 +343,10 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
     }
   ),
   already_merged: fixed(
-    'parity-defect',
-    'the source carries versions already squashed into the trunk (forked from a merged branch); Admin computes a preview from the base, the platform refuses',
+    'reachable',
+    'the source carries versions already squashed into the trunk (saved from a merged branch); D-45 item 1 takes the platform refusal',
     'ancestry',
-    m.noTrustedBase
+    carriesMergedMessage
   ),
   task_too_long: fixed(
     'parity-defect',

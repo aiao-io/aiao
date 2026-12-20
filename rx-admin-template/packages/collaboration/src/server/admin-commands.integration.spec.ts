@@ -24,6 +24,7 @@ import { adminTrunk, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
+import { carriesMergedMessage } from './team-rules.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
 import { onPlatform, TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -680,5 +681,127 @@ describe('锁：平台的锁顺序，只锁用到的成员行（构建计划 §6
     expect(await outcomeWithin(demote, 600)).toBe('pending');
     await upload.commit();
     await expect(demote).resolves.toBeDefined();
+  });
+});
+
+
+describe('阶段 C 收尾：接替过的分支的一键合并与压缩合并之后另存出的分支（D-45 第 1 项）', () => {
+  /** 一键合并一条分支（经命令入口，主干保护为无需审核）。 */
+  const mergeBranch = (space: Workbench, who: Identity, taskId: string, head: string, title: string) =>
+    op(space, who, { type: 'merge_branch', taskId, title, description: '', expectedSource: head });
+  /** 拒绝的错误（码与说明）。 */
+  const refusal = (work: Promise<unknown>) =>
+    work.then(
+      () => null,
+      (error: { code?: string; message?: string }) => ({ code: error.code, message: error.message })
+    );
+  /** 新增分类的版本：在 `before` 之上新增一条。 */
+  function addition(parent: string, before: Records, name: string) {
+    const recordId = randomUUID();
+    const after: Records = { ...before, [recordId]: categoryRecord(name) };
+    const commit = taskCommit({ id: randomUUID(), parent, authorId: owner.id, message: name, changes: diffAssets(before, after) });
+    return { commit, after, recordId };
+  }
+  /** 接替：把 `content` 相对主干内容 `trunkContent` 的差异重放成主干头上的一个版本。 */
+  async function succeed(space: Workbench, taskId: string, head: string, trunkContent: Records, content: Records) {
+    const trunk = (await space.bench.head(adminTrunk)) as string;
+    const replay = taskCommit({
+      id: randomUUID(),
+      parent: trunk,
+      authorId: owner.id,
+      message: '重放',
+      changes: diffAssets(trunkContent, content)
+    });
+    const nextId = randomUUID();
+    await op(space, owner, { type: 'succeed', id: nextId, taskId, expectedHead: head, base: trunk, commits: [replay] });
+    return { nextId, head: replay.commitId };
+  }
+  const trunkNames = async (space: Workbench) =>
+    (
+      await rows<{ name: string }>(
+        "SELECT fields->>'name' AS name FROM rx_team.records WHERE team_id = $1 AND app_id = $2 AND entity = 'AssetCategory'",
+        scope(space)
+      )
+    )
+      .map(row => row.name)
+      .sort();
+
+  it('接替过的分支一键合并：平台生成标识的 PR 拿到照现行算好的覆盖标注，合并写进主干', async () => {
+    const space = await workbench('none');
+    const branch = await pushedBranch(space, owner);
+    const other = await pushedBranch(space, owner);
+    await mergeBranch(space, owner, other.taskId, other.head, '先合并另一条');
+    const trunkContent: Records = { [other.recordId]: categoryRecord(other.name) };
+    const next = await succeed(space, branch.taskId, branch.head, trunkContent, {
+      ...trunkContent,
+      [branch.recordId]: categoryRecord(branch.name)
+    });
+    const merged = (await mergeBranch(space, owner, next.nextId, next.head, '合并接替的分支')) as {
+      prId: string;
+      candidateId: string;
+      head: string;
+    };
+    expect(await space.bench.head(adminTrunk)).toBe(merged.head);
+    expect(await trunkNames(space)).toEqual([branch.name, other.name].sort());
+    expect(
+      await rows(
+        'SELECT overrides FROM admin_private.candidate_meta WHERE team_id = $1 AND app_id = $2 AND candidate_id = $3',
+        [...scope(space), merged.candidateId]
+      )
+    ).toEqual([{ overrides: [] }]);
+  });
+
+  it('原分支压缩合并之后，另存出的分支推送与一键合并都以 ancestry 拒绝、写明出路，什么都不写；更新分支之后照常合并', async () => {
+    const space = await workbench('none');
+    const source = await pushedBranch(space, owner);
+    const before: Records = { [source.recordId]: categoryRecord(source.name) };
+    const fork = addition(source.head, before, '另存新增');
+    const forkId = randomUUID();
+    await op(space, owner, {
+      type: 'fork',
+      id: forkId,
+      name: '另存',
+      taskId: source.taskId,
+      expectedHead: source.head,
+      commits: [fork.commit]
+    });
+    await mergeBranch(space, owner, source.taskId, source.head, '合并原分支');
+    const trunk = await space.bench.head(adminTrunk);
+    const pulls = async () =>
+      (
+        await rows<{ n: string }>(
+          'SELECT count(*) AS n FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND source_ref = $3',
+          [...scope(space), `tasks/${forkId}`]
+        )
+      )[0].n;
+    const expected = { code: 'ancestry', message: carriesMergedMessage };
+    // 推送：版本链核对认出分支带着已压缩合并的版本，平台的表里没有新版本
+    const more = addition(fork.commit.commitId, fork.after, '再推新增');
+    expect(
+      await refusal(
+        op(space, owner, {
+          type: 'upload',
+          taskId: forkId,
+          expectedHead: fork.commit.commitId,
+          commits: [more.commit],
+          register: null
+        })
+      )
+    ).toEqual(expected);
+    expect(
+      await rows('SELECT 1 FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND commit_id = $3', [
+        ...scope(space),
+        more.commit.commitId
+      ])
+    ).toEqual([]);
+    expect(await space.bench.head(`tasks/${forkId}`)).toBe(fork.commit.commitId);
+    // 一键合并：平台生成候选时认出（already_merged），没有建出 PR，主干不动
+    expect(await refusal(mergeBranch(space, owner, forkId, fork.commit.commitId, '合并另存'))).toEqual(expected);
+    expect(await pulls()).toBe('0');
+    expect(await space.bench.head(adminTrunk)).toBe(trunk);
+    // 出路：更新分支（接替）把另存新增的那条重放到主干头上，接替的分支照常合并
+    const next = await succeed(space, forkId, fork.commit.commitId, before, fork.after);
+    await mergeBranch(space, owner, next.nextId, next.head, '合并接替的分支');
+    expect(await trunkNames(space)).toEqual([source.name, '另存新增'].sort());
   });
 });
