@@ -154,6 +154,22 @@ describe('主要的几行（构建计划 §8）', () => {
     });
   });
 
+  it('冲突选择：不在冲突里是 stale；手动填写缺少取值是 Admin 的「自定义冲突值不能为空」；重复是「冲突选择重复」', () => {
+    expect(mapped(platform('invalid', { problem: 'unused_resolution' }), facts('candidate')).message).toBe(
+      '冲突位置已变化，请刷新预览'
+    );
+    expect(
+      mapped(platform('invalid', { problem: 'invalid_resolution', choice: 'custom' }), facts('candidate'))
+    ).toEqual({
+      code: 'invalid',
+      message: '自定义冲突值不能为空',
+      details: {}
+    });
+    expect(mapped(platform('invalid', { problem: 'duplicate_resolution' }), facts('candidate')).message).toBe(
+      '冲突选择重复'
+    );
+  });
+
   it('一键合并在要求审核的档位：state「主干保护需要审核，请先送审」', () => {
     expect(mapped(platform('forbidden', { problem: 'review_required' }), facts('merge_branch'))).toEqual({
       code: 'state',

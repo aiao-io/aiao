@@ -90,6 +90,7 @@ export const adminMessages = {
   previewExpired: '合并预览已过期，请重新预览、检查和审核',
   conflictMoved: '冲突位置已变化，请刷新预览',
   duplicateResolution: '冲突选择重复',
+  customValueMissing: '自定义冲突值不能为空',
   idempotencyKey: '幂等键已绑定其他请求或参数',
   idempotencyCommit: '相同版本 ID 不能修改内容或作者',
   diverged: '此分支已分叉，请另存为新分支',
@@ -368,7 +369,12 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
   too_many_records: fixed('reachable', '', 'limit', m.tooManyChanges),
   // 冲突选择
   unused_resolution: fixed('reachable', '', 'stale', m.conflictMoved),
-  invalid_resolution: fixed('reachable', '', 'stale', m.conflictMoved),
+  invalid_resolution: fixed(
+    'parity-defect',
+    'team-keys validates whole-record values first, so only a custom choice without a value is left; Admin judges that value only when the key hits a conflict',
+    'invalid',
+    m.customValueMissing
+  ),
   duplicate_resolution: fixed('reachable', '', 'invalid', m.duplicateResolution),
   resolution_limit: unreachable("Admin's command parser enforces the same 10000-resolution limit first"),
   // 状态与转换
