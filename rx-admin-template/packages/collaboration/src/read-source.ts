@@ -33,9 +33,23 @@ export const readPageSize = 500;
 
 /** PostgREST 的 JWT 错误（过期、签名无效、缺少声明）与 401：会话失效，按需重新登录。 */
 const jwtErrors = ['PGRST301', 'PGRST302', 'PGRST303'];
+/** 会话失效时的说法：读取与成员命令（`client/member-errors.ts`）同一句。 */
+export const sessionExpiredMessage = '会话已失效，请重新登录';
+
+/**
+ * 一次 PostgREST 请求的失败是不是会话失效：HTTP 401（令牌过期或被注销后 supabase-js 退回匿名密钥，访客没有权限），或 PostgREST 的
+ * JWT 错误（`PGRST301`、`PGRST302`、`PGRST303`）。读取与成员命令都按它报 `unauthenticated`，由控制器退出登录、锁定。
+ *
+ * @param status - HTTP 状态
+ * @param code - PostgREST 错误体的 `code`（SQLSTATE 或 `PGRST*`）；没有时为 undefined 或空串
+ * @returns 会话失效时为 true
+ */
+export function sessionExpired(status: number, code: string | undefined): boolean {
+  return status === 401 || (code !== undefined && jwtErrors.includes(code));
+}
 function readFailure(status: number, code: string | undefined): CollaborationError {
-  return status === 401 || (code !== undefined && jwtErrors.includes(code)) ?
-      new CollaborationError('unauthenticated', '会话已失效，请重新登录')
+  return sessionExpired(status, code) ?
+      new CollaborationError('unauthenticated', sessionExpiredMessage)
     : new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试');
 }
 

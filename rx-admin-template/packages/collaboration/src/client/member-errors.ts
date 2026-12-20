@@ -3,7 +3,8 @@
  *
  * @remarks
  * 阶段 M 起六个成员与邀请动作由浏览器直接调用平台的 `rx_team_*` RPC（`team-members.ts`），失败时拿到的是平台的
- * `TeamCommandError`：错误码、英文说明、HTTP 状态与 SQLSTATE。这里按三类换成协作错误：
+ * `TeamCommandError`：错误码、英文说明、HTTP 状态与 SQLSTATE。会话失效（HTTP 401 或 PostgREST 的 JWT 错误）与读取来源一样是
+ * `unauthenticated`（控制器退出登录、锁定，提示重新登录）；其余按三类换成协作错误：
  * - 平台明确拒绝（已知错误码，说明在 {@link memberDetailMessage} 的表里）：错误码保留，`conflict` 换成命令入口同一个 `stale`；说明换成词条，
  *   与阶段 M 之前命令入口给出的中文相同；
  * - 结果不确定或确定回滚、可以按原参数再发：没有收到响应（状态 0）、网关的 5xx（没有 SQLSTATE）、语句超时 57014、死锁 40P01、串行化失败
@@ -13,6 +14,7 @@
  */
 import { TeamCommandError } from '@aiao/rx-plugin-team';
 import { CollaborationError, errorStatus } from '../model.js';
+import { sessionExpired, sessionExpiredMessage } from '../read-source.js';
 
 /** 平台的说明（`TeamCommandError.detail`）到词条：与阶段 M 之前命令入口给出的中文同一句。 */
 const detailMessages: Readonly<Record<string, string>> = Object.freeze({
@@ -88,7 +90,7 @@ export function memberRetryable(error: unknown): boolean {
 }
 
 /**
- * 把平台成员与邀请命令的失败换成协作错误（分类见文件开头）。已经是协作错误的原样交回。
+ * 把平台成员与邀请命令的失败换成协作错误（会话失效与三类分法见文件开头）。已经是协作错误的原样交回。
  *
  * @param error - 平台客户端抛出的错误
  * @returns 协作错误
@@ -99,6 +101,8 @@ export function memberError(error: unknown): CollaborationError {
     const raw = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     return new CollaborationError('failed', failedMessage, { detail: raw });
   }
+  if (sessionExpired(error.status, error.sqlState))
+    return new CollaborationError('unauthenticated', sessionExpiredMessage);
   if (transient(error)) return new CollaborationError('unavailable', unavailableMessage);
   const message = error.code === 'unknown' ? undefined : memberDetailMessage(error.detail);
   if (message === undefined)

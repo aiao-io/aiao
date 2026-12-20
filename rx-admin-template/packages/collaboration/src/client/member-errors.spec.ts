@@ -128,19 +128,36 @@ describe('平台错误换成协作错误（M11）', () => {
   });
 
   it('函数没有执行权（permission denied for function，42501）是确定失败的 failed，不是结果不确定；技术详情里留着 SQLSTATE 与原文', () => {
-    const error = memberError(failure('unknown', 'permission denied for function rx_team_invite', 401, '42501'));
+    // 以登录用户（authenticated）调用时 PostgREST 对 42501 回 403；401 是会话失效（见下一例）
+    const error = memberError(failure('unknown', 'permission denied for function rx_team_invite', 403, '42501'));
     expect(error).toBeInstanceOf(CollaborationError);
     expect(error.code).toBe('failed');
     expect(['uncertain', 'unavailable', 'internal', 'network']).not.toContain(error.code);
     expect(error.message).toBe('操作没有完成：服务端拒绝了这次请求，原因不明，请联系管理员');
     expect(error.details).toEqual({
-      status: 401,
+      status: 403,
       sqlState: '42501',
       detail: 'permission denied for function rx_team_invite'
     });
-    expect(memberRetryable(failure('unknown', 'permission denied for function rx_team_invite', 401, '42501'))).toBe(
+    expect(memberRetryable(failure('unknown', 'permission denied for function rx_team_invite', 403, '42501'))).toBe(
       false
     );
+  });
+
+  it('会话失效（HTTP 401，或 PostgREST 的 JWT 错误 PGRST301、PGRST302、PGRST303）是 unauthenticated，与读取来源同一句，不叫人联系管理员', () => {
+    const expired = { code: 'unauthenticated', message: '会话已失效，请重新登录' };
+    // 会话在别处被注销：supabase-js 退回匿名密钥，访客没有执行权，PostgREST 回 401 与 42501
+    expect(mapped(failure('unknown', 'permission denied for function rx_team_invite', 401, '42501'))).toEqual(expired);
+    for (const sqlState of ['PGRST301', 'PGRST302', 'PGRST303']) {
+      expect(mapped(failure('unknown', 'JWT expired', 401, sqlState)), sqlState).toEqual(expired);
+      expect(mapped(failure('unknown', 'JWT expired', 400, sqlState)), `${sqlState} at 400`).toEqual(expired);
+    }
+    expect(memberRetryable(failure('unknown', 'JWT expired', 401, 'PGRST303'))).toBe(false);
+    expect(memberWireError(failure('unknown', 'JWT expired', 401, 'PGRST303'))).toEqual({
+      status: 401,
+      error: 'unauthenticated',
+      message: '会话已失效，请重新登录'
+    });
   });
 
   it('函数不存在（42883）、不认识的 P0001 与平台已知错误码配上没见过的说明，同样是确定失败的 failed', () => {

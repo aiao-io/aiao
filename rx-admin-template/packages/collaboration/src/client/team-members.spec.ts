@@ -117,7 +117,7 @@ describe('成员与邀请命令的适配层（ADMIN-US-290 阶段 M，T11）', (
 
   it('函数没有执行权（42501）只发一次，是确定失败的 failed；语句超时（57014）只发一次，是 unavailable；平台拒绝只发一次', async () => {
     const denied = vi.fn(async () => {
-      throw failing(401, '42501', 'unknown', 'permission denied for function rx_team_invite');
+      throw failing(403, '42501', 'unknown', 'permission denied for function rx_team_invite');
     });
     expect(
       await codeOf(
