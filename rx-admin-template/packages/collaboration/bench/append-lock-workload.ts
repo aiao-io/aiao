@@ -316,11 +316,11 @@ export async function prepare(
   const { workspace, admin } = stack;
   const scope = [workspace.teamId, workspace.appId];
   const { rows } = await pool.query<{ record_id: string; entity: string; fields: Record<string, Value> }>(
-    'SELECT record_id, entity, fields FROM public.shared_records WHERE team_id = $1 AND app_id = $2',
+    'SELECT entity_id AS record_id, entity, fields FROM rx_team.records WHERE team_id = $1 AND app_id = $2',
     scope
   );
   const heads = await pool.query<{ head: string }>(
-    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+    "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
     scope
   );
   const records: Records = Object.fromEntries(
@@ -383,7 +383,8 @@ async function publish(stack: Stack, merge: PublisherSlot, window: Window, prepa
     operation(merge.repository, stack.admin, stack.workspace, { type: 'merge', ...prepared })
   );
   if (!merged.ok || !measured) return;
-  const sharedWrite = merge.statements.findIndex(text => text.includes('INSERT INTO public.shared_records'));
+  // 阶段 C 起主干记录由平台的合并写进 rx_team.records（ADMIN-US-290）
+  const sharedWrite = merge.statements.findIndex(text => text.includes('INSERT INTO rx_team.records'));
   window.merges.push({ statements: merge.statements.length, sharedWrite });
 }
 

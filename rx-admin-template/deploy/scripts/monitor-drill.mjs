@@ -139,7 +139,7 @@ async function main() {
     ...secretValues
   };
   const [{ rows: shared }, collectorBefore] = await Promise.all([
-    owner.query("SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'", [
+    owner.query("SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'", [
       deployedWorkspace.teamId,
       deployedWorkspace.appId
     ]),

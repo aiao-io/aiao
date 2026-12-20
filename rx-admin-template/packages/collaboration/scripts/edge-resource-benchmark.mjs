@@ -197,7 +197,7 @@ export async function seedWorkspace(repository, owner) {
   const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));
   await repository.initialize(seed);
   const root = (
-    await owner.query("SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'", [
+    await owner.query("SELECT commit_id AS id FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'", [
       seed.teamId,
       seed.appId
     ])
@@ -480,8 +480,8 @@ async function main() {
     await database.owner.query('VACUUM ANALYZE');
     const counts = (
       await database.owner.query(
-        `SELECT (SELECT count(*)::int FROM public.shared_records WHERE team_id = $1) AS shared,
-                (SELECT count(*)::int FROM admin_private.commits WHERE team_id = $1) AS commits`,
+        `SELECT (SELECT count(*)::int FROM rx_team.records WHERE team_id = $1) AS shared,
+                (SELECT count(*)::int FROM rx_team.commits WHERE team_id = $1) AS commits`,
         [seed.teamId]
       )
     ).rows[0];

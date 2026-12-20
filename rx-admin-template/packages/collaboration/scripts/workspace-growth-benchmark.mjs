@@ -397,9 +397,11 @@ async function measureOrdinary(context, commits, lastUploadMsPerCommit) {
   ).rows;
   const [rows] = (
     await pool.query(
-      `SELECT (SELECT pg_column_size(p.*) FROM admin_private.prs p WHERE team_id = $1 AND app_id = $2 AND id = $3) AS pr,
+      `SELECT (SELECT pg_column_size(p.*) + pg_column_size(m.*) FROM rx_team.pulls p
+                JOIN admin_private.pull_meta m USING (team_id, app_id, pull_id)
+                WHERE p.team_id = $1 AND p.app_id = $2 AND p.pull_id = $3) AS pr,
               (SELECT pg_column_size(v.*) FROM public.admin_workspace_versions v WHERE team_id = $1 AND app_id = $2) AS version,
-              (SELECT pg_column_size(r.*) FROM admin_private.refs r WHERE team_id = $1 AND app_id = $2 AND ref = $4) AS task_ref`,
+              (SELECT pg_column_size(r.*) FROM rx_team.refs r WHERE team_id = $1 AND app_id = $2 AND ref = $4) AS task_ref`,
       [seed.teamId, seed.appId, prId, `tasks/${taskId}`]
     )
   ).rows;
@@ -423,19 +425,20 @@ async function measureOrdinary(context, commits, lastUploadMsPerCommit) {
   }
   // 切片 B 起共享数据移出摘要，只在共享头变化时另行下载，单独记录
   const shared = await reader.records(workspace, snapshot.head);
-  // 切片 C 起提交与字段级变更在提交表、共享记录按行物化；切片 D 起其余集合也各自成表，这里记录它们的规模
+  // 切片 C 起提交与字段级变更在提交表、共享记录按行物化；切片 D 起其余集合也各自成表，这里记录它们的规模（ADMIN-US-290 阶段 C 起版本、
+  // 主干记录与审核在平台的 rx_team）
   const [store] = (
     await pool.query(
-      `SELECT (SELECT count(*) FROM admin_private.commits WHERE team_id = $1) AS commits,
-              (SELECT count(*) FROM admin_private.commit_changes WHERE team_id = $1) AS changes,
-              (SELECT count(*) FROM public.shared_records WHERE team_id = $1) AS shared_rows,
+      `SELECT (SELECT count(*) FROM rx_team.commits WHERE team_id = $1) AS commits,
+              (SELECT count(*) FROM rx_team.commit_changes WHERE team_id = $1) AS changes,
+              (SELECT count(*) FROM rx_team.records WHERE team_id = $1) AS shared_rows,
               (SELECT count(*) FROM admin_private.threads WHERE team_id = $1) AS threads,
               (SELECT count(*) FROM admin_private.comments WHERE team_id = $1) AS comments,
-              (SELECT count(*) FROM admin_private.reviews WHERE team_id = $1) AS reviews,
+              (SELECT count(*) FROM rx_team.reviews WHERE team_id = $1) AS reviews,
               (SELECT count(*) FROM admin_private.notifications WHERE team_id = $1) AS notifications,
               (SELECT count(*) FROM admin_private.operations WHERE team_id = $1) AS operations,
               (SELECT count(*) FROM public.admin_audit WHERE team_id = $1) AS audit,
-              pg_total_relation_size('admin_private.commits') + pg_total_relation_size('admin_private.commit_changes') AS store_bytes`,
+              pg_total_relation_size('rx_team.commits') + pg_total_relation_size('rx_team.commit_changes') AS store_bytes`,
       [seed.teamId]
     )
   ).rows;

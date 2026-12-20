@@ -143,23 +143,24 @@ async function extendMainline(owner, context, from, count) {
   const at = `timestamptz '2026-01-01T00:00:00Z' + t * interval '10 minutes'`;
   try {
     await client.query('BEGIN');
+    // ADMIN-US-290 阶段 C 起版本、主干序号、引用、变更请求与候选都在平台的 rx_team，形状同平台压缩合并写下的：主干版本带主干序号与
+    // 候选引用，分支版本记作压进同一个序号（squashed），来源引用记下合并它的 PR；Admin 的修订号、预览形状在附表里
     await query(
-      `INSERT INTO admin_private.commits(team_id, app_id, id, parent_ids, kind, author_id, message, created_at,
-         content_fingerprint, candidate_id, mainline_seq)
+      `INSERT INTO rx_team.commits(team_id, app_id, commit_id, parent_ids, kind, author_id, message, created_at,
+         content_fingerprint, uploaded_by)
        SELECT ${p.team}::text, ${p.app}::text, md5('scale-m-' || t)::uuid::text, ARRAY[${parent}], 'normal', ${p.admin}::text,
-         'Merge 规模分支 ' || t, ${at} + interval '1 second', md5('m1-' || t) || md5('m2-' || t), md5('scale-c-' || t)::uuid::text,
-         ${p.firstSeq}::bigint + t - ${p.from}::int
+         'Merge 规模分支 ' || t, ${at} + interval '1 second', md5('m1-' || t) || md5('m2-' || t), ${p.admin}::text
        FROM ${series} ORDER BY t`
     );
     await query(
-      `INSERT INTO admin_private.commits(team_id, app_id, id, parent_ids, kind, author_id, message, created_at,
-         content_fingerprint)
+      `INSERT INTO rx_team.commits(team_id, app_id, commit_id, parent_ids, kind, author_id, message, created_at,
+         content_fingerprint, uploaded_by)
        SELECT ${p.team}::text, ${p.app}::text, md5('scale-b-' || t)::uuid::text, ARRAY[${parent}], 'normal', ${p.admin}::text,
-         '规模分支 ' || t, ${at}, md5('b1-' || t) || md5('b2-' || t)
+         '规模分支 ' || t, ${at}, md5('b1-' || t) || md5('b2-' || t), ${p.admin}::text
        FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.commit_changes(team_id, app_id, commit_id, sequence, unit_id, transaction_id, namespace,
+      `INSERT INTO rx_team.commit_changes(team_id, app_id, commit_id, sequence, unit_id, transaction_id, namespace,
          entity, entity_id, operation, patch, inverse_patch, origin)
        SELECT ${p.team}::text, ${p.app}::text, md5(side || t)::uuid::text, k, md5(side || t)::uuid::text, NULL, 'assets', 'Asset', 'a' || x.j, 'update',
          jsonb_build_object('purchasePrice', 1001 + x.j + x.m), jsonb_build_object('purchasePrice', 1000 + x.j + x.m), 'local'
@@ -171,21 +172,48 @@ async function extendMainline(owner, context, from, count) {
        SELECT ${p.team}::text, ${p.app}::text, md5('scale-t-' || t)::uuid::text, '规模分支 ' || t, ${p.admin}::text, ${parent} FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.refs(team_id, app_id, ref, head, revision)
-       SELECT ${p.team}::text, ${p.app}::text, 'tasks/' || md5('scale-t-' || t)::uuid::text, md5('scale-b-' || t)::uuid::text, 1 FROM ${series}`
+      `INSERT INTO rx_team.refs(team_id, app_id, ref, head, revision, updated_by, squashed_by)
+       SELECT ${p.team}::text, ${p.app}::text, 'tasks/' || md5('scale-t-' || t)::uuid::text, md5('scale-b-' || t)::uuid::text, 1,
+         ${p.admin}::text, md5('scale-p-' || t)::uuid::text FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.prs(team_id, app_id, id, task_id, author_id, title, description, target, status, revision,
-         candidate_id, subscribers)
-       SELECT ${p.team}::text, ${p.app}::text, md5('scale-p-' || t)::uuid::text, md5('scale-t-' || t)::uuid::text, ${p.admin}::text, '规模分支 ' || t, '',
-         'shared', 'merged', 1, md5('scale-c-' || t)::uuid::text, ARRAY[${p.admin}::text] FROM ${series}`
+      `INSERT INTO rx_team.pulls(team_id, app_id, pull_id, source_ref, title, author_id, state, revision, candidate_id,
+         merge_commit_id, merged_by, created_at, updated_at)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-p-' || t)::uuid::text, 'tasks/' || md5('scale-t-' || t)::uuid::text,
+         '规模分支 ' || t, ${p.admin}::text, 'merged', 1, NULL, md5('scale-m-' || t)::uuid::text, ${p.admin}::text, ${at}, ${at} + interval '1 second'
+       FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.candidates(team_id, app_id, id, pr_id, base, source, target, schema_version, policy_version,
-         resolutions, conflicts, checks, actor_id, at, changes)
-       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, md5('scale-p-' || t)::uuid::text, ${parent}, md5('scale-b-' || t)::uuid::text, ${parent},
-         ${p.schemaVersion}::int, ${p.policyVersion}::int, '[]', '[]', '[]', ${p.admin}::text,
-         (extract(epoch FROM ${at}) * 1000)::bigint + 1000,
+      `INSERT INTO rx_team.candidates(team_id, app_id, candidate_id, pull_id, base, source, target, resolutions, conflicts,
+         summary, digest, findings, schema_version, policy_revision, approval_base, source_authors, created_by, created_at)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, md5('scale-p-' || t)::uuid::text, ${parent},
+         md5('scale-b-' || t)::uuid::text, ${parent}, '[]', '[]', '{}', encode(sha256(convert_to('scale-c-' || t, 'UTF8')), 'hex'),
+         '[]', ${p.schemaVersion}::int, ${p.policyVersion}::int, md5('scale-c-' || t)::uuid::text, ARRAY[${p.admin}::text],
+         ${p.admin}::text, ${at} + interval '1 second'
+       FROM ${series}`
+    );
+    await query(
+      `UPDATE rx_team.pulls SET candidate_id = md5('scale-c-' || t)::uuid::text
+       FROM ${series} WHERE team_id = ${p.team}::text AND app_id = ${p.app}::text AND pull_id = md5('scale-p-' || t)::uuid::text`
+    );
+    await query(
+      `INSERT INTO rx_team.trunk_commits(team_id, app_id, commit_id, mainline_seq, candidate_id)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-m-' || t)::uuid::text, ${p.firstSeq}::bigint + t - ${p.from}::int,
+         md5('scale-c-' || t)::uuid::text FROM ${series}`
+    );
+    await query(
+      `INSERT INTO rx_team.trunk_commits(team_id, app_id, commit_id, merge_seq, squashed)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-b-' || t)::uuid::text, ${p.firstSeq}::bigint + t - ${p.from}::int, true
+       FROM ${series}`
+    );
+    await query(
+      `INSERT INTO admin_private.pull_meta(team_id, app_id, pull_id, revision, candidate_id, subscribers)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-p-' || t)::uuid::text, 1, md5('scale-c-' || t)::uuid::text,
+         ARRAY[${p.admin}::text] FROM ${series}`
+    );
+    await query(
+      `INSERT INTO admin_private.candidate_meta(team_id, app_id, candidate_id, resolutions, conflicts, checks, changes)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, '[]', '[]', '[]',
          (SELECT jsonb_agg(jsonb_build_object('namespace', 'assets', 'entity', 'Asset', 'entityId', 'a' || x.j,
             'operation', 'update', 'patch', jsonb_build_object('purchasePrice', 1001 + x.j + x.m),
             'inversePatch', jsonb_build_object('purchasePrice', 1000 + x.j + x.m)) ORDER BY k)
@@ -201,23 +229,19 @@ async function extendMainline(owner, context, from, count) {
          jsonb_build_object('entity', 'Asset', 'fields', ${asset('1001 + x.j + x.m')})
        FROM ${units}`
     );
-    // 共享记录：被改过的资产的价格 = 1000 + j + 到第 until 个版本为止改过的次数
+    // 主干记录（平台的 rx_team.records）：被改过的资产的价格 = 1000 + j + 到第 until 个版本为止改过的次数
     await query(
-      `UPDATE public.shared_records s SET fields = jsonb_set(s.fields, '{purchasePrice}',
+      `UPDATE rx_team.records s SET fields = jsonb_set(s.fields, '{purchasePrice}',
          to_jsonb(1000 + j.j + ((${p.until}::bigint * ${changedPerCommit} - 1 - j.j) / ${p.assets}::int + 1)))
        FROM (SELECT DISTINCT x.j FROM ${units}) AS j
-       WHERE s.team_id = ${p.team}::text AND s.app_id = ${p.app}::text AND s.record_id = 'a' || j.j`
+       WHERE s.team_id = ${p.team}::text AND s.app_id = ${p.app}::text AND s.entity = 'Asset' AND s.entity_id = 'a' || j.j`
     );
     const head = mainId(from + count - 1);
     await client.query(
-      `UPDATE admin_private.refs SET head = $3, revision = revision + 1 WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'`,
-      [seed.teamId, seed.appId, head]
+      `UPDATE rx_team.refs SET head = $3, revision = revision + 1, updated_by = $4
+       WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'`,
+      [seed.teamId, seed.appId, head, admin.id]
     );
-    await client.query('UPDATE public.admin_shared SET head = $3 WHERE team_id = $1 AND app_id = $2', [
-      seed.teamId,
-      seed.appId,
-      head
-    ]);
     await client.query(
       `UPDATE public.admin_workspace_versions SET mainline_versions = mainline_versions + $3,
          storage_bytes = storage_bytes + $3 * $4::bigint * 2 WHERE team_id = $1 AND app_id = $2`,
@@ -276,7 +300,7 @@ async function seedRetention(owner) {
 /** 当前共享记录里这些标识的行（不计时；各项测量都按库里的现值改，不在本进程里维护一份副本）。 */
 async function current(owner, ids) {
   const { rows } = await owner.query(
-    'SELECT record_id, entity, fields FROM public.shared_records WHERE team_id = $1 AND app_id = $2 AND record_id = ANY($3)',
+    'SELECT entity_id AS record_id, entity, fields FROM rx_team.records WHERE team_id = $1 AND app_id = $2 AND entity_id = ANY($3)',
     [seed.teamId, seed.appId, ids]
   );
   return Object.fromEntries(rows.map(row => [row.record_id, { entity: row.entity, fields: row.fields }]));
@@ -407,15 +431,15 @@ function countingSource(source) {
 
 async function mainlineAt(owner, seq) {
   const { rows } = await owner.query(
-    'SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND mainline_seq = $3',
+    'SELECT commit_id AS id FROM rx_team.trunk_commits WHERE team_id = $1 AND app_id = $2 AND mainline_seq = $3',
     [seed.teamId, seed.appId, seq]
   );
   return rows[0].id;
 }
 async function headSeq(owner) {
   const { rows } = await owner.query(
-    `SELECT c.id, c.mainline_seq::int AS seq FROM admin_private.refs r JOIN admin_private.commits c
-       ON c.team_id = r.team_id AND c.app_id = r.app_id AND c.id = r.head
+    `SELECT r.head AS id, coalesce(c.mainline_seq, 0)::int AS seq FROM rx_team.refs r LEFT JOIN rx_team.trunk_commits c
+       ON c.team_id = r.team_id AND c.app_id = r.app_id AND c.commit_id = r.head
      WHERE r.team_id = $1 AND r.app_id = $2 AND r.ref = 'shared'`,
     [seed.teamId, seed.appId]
   );
@@ -512,12 +536,12 @@ async function main() {
     const start = await headSeq(owner);
     const counts = (
       await owner.query(
-        `SELECT (SELECT count(*)::int FROM admin_private.commits WHERE team_id = $1 AND mainline_seq IS NOT NULL) AS mainline,
-                (SELECT count(*)::int FROM admin_private.commits WHERE team_id = $1) AS commits,
-                (SELECT count(*)::int FROM admin_private.commit_changes WHERE team_id = $1) AS changes,
-                (SELECT count(*)::int FROM public.shared_records WHERE team_id = $1) AS records,
-                (SELECT count(*)::int FROM admin_private.prs WHERE team_id = $1 AND status = 'merged') AS merged_requests,
-                (SELECT count(*)::int FROM admin_private.candidates WHERE team_id = $1) AS previews,
+        `SELECT (SELECT count(*)::int FROM rx_team.trunk_commits WHERE team_id = $1 AND mainline_seq IS NOT NULL) AS mainline,
+                (SELECT count(*)::int FROM rx_team.commits WHERE team_id = $1) AS commits,
+                (SELECT count(*)::int FROM rx_team.commit_changes WHERE team_id = $1) AS changes,
+                (SELECT count(*)::int FROM rx_team.records WHERE team_id = $1) AS records,
+                (SELECT count(*)::int FROM rx_team.pulls WHERE team_id = $1 AND state = 'merged') AS merged_requests,
+                (SELECT count(*)::int FROM rx_team.candidates WHERE team_id = $1) AS previews,
                 (SELECT count(*)::int FROM admin_private.tasks WHERE team_id = $1) AS branches,
                 (SELECT count(*)::int FROM admin_private.operations WHERE team_id = $1) AS receipts,
                 (SELECT count(*)::int FROM public.admin_audit WHERE team_id = $1) AS audit,
@@ -831,8 +855,8 @@ async function main() {
       context.next += behind;
       const base = (
         await owner.query(
-          `SELECT c.mainline_seq::int AS seq FROM admin_private.tasks t JOIN admin_private.commits c
-             ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.id = t.base WHERE t.team_id = $1 AND t.id = $2`,
+          `SELECT coalesce(c.mainline_seq, 0)::int AS seq FROM admin_private.tasks t LEFT JOIN rx_team.trunk_commits c
+             ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.commit_id = t.base WHERE t.team_id = $1 AND t.id = $2`,
           [seed.teamId, taskId]
         )
       ).rows[0].seq;
