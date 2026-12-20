@@ -24,9 +24,11 @@ describe('模板生成的迁移（US-915）', () => {
     expect(names.indexOf('202612020245_notification_kinds.sql')).toBe(
       names.indexOf('202612020245_invitation_preview_decline.sql') + 1
     );
-    expect(names.indexOf('202612070248_quota_usage_backfill.sql')).toBe(names.indexOf('202612070248_quota.sql') + 1);
-    // ADMIN-US-290 阶段 A：团队的作用域与成员表的镜像紧随生成的授权快照，重跑时团队作用域的空窗只在这两个文件之间
-    expect(names.indexOf('202611290001_team_grants.sql')).toBe(names.indexOf('202611290001_rx_caller_grants.sql') + 1);
+    // ADMIN-US-290 阶段 C：授权快照只由手写的 202611290001_team_grants.sql 定义（团队与团队 × 应用两种作用域键），生成的那一份删掉，
+    // 重跑时不再有团队作用域的空窗；配额的存量回填与工作区投影追加的列随之删掉（从空库重建，工作区投影在 202612200290_team_storage.sql）
+    expect(names).not.toContain('202611290001_rx_caller_grants.sql');
+    expect(names).not.toContain('202612070248_quota_usage_backfill.sql');
+    expect(names).toContain('202611290001_team_grants.sql');
   });
 
   it('生成物里没有残留的占位符，开头写明来源与重新生成的命令', () => {
@@ -45,10 +47,9 @@ describe('阶段 M 的生成参数（ADMIN-US-290）', () => {
     return migration.render();
   };
 
-  it('五份生成物：授权快照、审计归档、邀请预览、配额，加上由角色预设生成的 role_of()', () => {
+  it('四份生成物（ADMIN-US-290 阶段 C）：审计归档、邀请预览、配额，加上由角色预设生成的 role_of()；授权快照只有手写的一份', () => {
     expect(generatedMigrations.map(migration => migration.file)).toEqual([
       '202611180003_audit_archive.sql',
-      '202611290001_rx_caller_grants.sql',
       '202612020245_invitation_preview_decline.sql',
       '202612070248_quota.sql',
       '202612190290_member_roles.sql'

@@ -45,8 +45,9 @@ describe('读取判定在每个迁移文件里都是加固后的版本（ADMIN-U
           if (!statement.includes('admin_private.caller_verified()')) loose.push(`${name}：${check}`);
         }
     expect(loose).toEqual([]);
-    // can_read、can_manage、can_read_topic 各一处，admin_workspaces 三处，审核收件箱一处
-    expect(definitions).toBe(7);
+    // can_read、can_manage、can_read_topic 各一处；admin_workspaces 与审核收件箱自 ADMIN-US-290 阶段 C 起各只在
+    // 202612200290_team_storage.sql 里定义一处（改读 rx_team，每个读 rx_team 的视图与函数只定义一次）
+    expect(definitions).toBe(5);
   });
 
   it('邮箱验证的判定定义在首个迁移里、早于第一处引用', () => {

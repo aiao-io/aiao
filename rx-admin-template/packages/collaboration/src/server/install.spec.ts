@@ -64,6 +64,7 @@ function inventoryRow(overrides: Record<string, unknown> = {}): Record<string, u
     others: [],
     team: [...teamScripts],
     legacy_members: [],
+    legacy_storage: [],
     ...overrides
   };
 }
@@ -258,6 +259,74 @@ describe('起点判定：团队 SQL（ADMIN-US-290 技术笔记）', () => {
     const refused = await installAdmin(connection, { migrations: directory }).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(InstallRefused);
     expect((refused as InstallRefused).startPoint.kind).toBe('pre-team-members');
+    expect((refused as Error).message).toContain('rebuild from an empty database (D-31, D-42 item 4)');
+    await expect(rerunProductMigrations(connection, directory)).rejects.toBeInstanceOf(InstallRefused);
+    expect(executed).toEqual([]);
+  });
+});
+
+describe('阶段 C 之前装的库（ADMIN-US-290 阶段 C，C16）', () => {
+  /** 阶段 C 搬进 rx_team 的 Admin 存储表：库里还有任何一张就是阶段 C 之前装的。 */
+  const legacyStorage = [
+    'admin_private.commits',
+    'admin_private.commit_changes',
+    'admin_private.refs',
+    'admin_private.prs',
+    'admin_private.candidates',
+    'admin_private.reviews',
+    'admin_private.policies',
+    'admin_private.schemas',
+    'admin_private.record_keys',
+    'public.shared_records'
+  ];
+
+  it('还有任何一张搬进 rx_team 的存储表：起点 pre-team-storage，逐个列出依据', async () => {
+    for (const table of legacyStorage) {
+      const point = await detectStartPoint(
+        fakeConnection(inventoryRow({ admin: true, legacy_storage: [table] })).connection
+      );
+      expect(point.kind, table).toBe('pre-team-storage');
+      expect(point.evidence, table).toContain(`storage tables from before ADMIN-US-290 phase C: ${table}`);
+    }
+    const all = await detectStartPoint(
+      fakeConnection(inventoryRow({ admin: true, legacy_storage: legacyStorage })).connection
+    );
+    expect(all.evidence).toContain(`storage tables from before ADMIN-US-290 phase C: ${legacyStorage.join(', ')}`);
+  });
+
+  it('阶段 M 之前装的库同时有旧成员表与旧存储表：先按阶段 M 判定（两者都要从空库重建）', async () => {
+    const point = await detectStartPoint(
+      fakeConnection(
+        inventoryRow({
+          admin: true,
+          legacy_members: ['admin_private.invitations'],
+          legacy_storage: ['admin_private.commits']
+        })
+      ).connection
+    );
+    expect(point.kind).toBe('pre-team-members');
+  });
+
+  it('起点判定读的目录快照列出这十张表（`admin_private` 的九张与 `public.shared_records`）', async () => {
+    const queries: string[] = [];
+    await detectStartPoint({
+      query: async (sql: string) => {
+        queries.push(sql);
+        return { rows: [inventoryRow({ admin: true })] };
+      }
+    });
+    for (const table of legacyStorage) expect(queries.join('\n'), table).toContain(`'${table}'`);
+  });
+
+  it('阶段 C 之前装的库：安装在执行任何 SQL 之前拒绝，写明要从空库重建（D-31、D-42 第 4 项）；只重跑产品迁移同样拒绝', async () => {
+    const { directory } = await productMigrations();
+    const { connection, executed } = fakeConnection(
+      inventoryRow({ admin: true, legacy_storage: ['admin_private.commits', 'public.shared_records'] })
+    );
+    const refused = await installAdmin(connection, { migrations: directory }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(InstallRefused);
+    expect((refused as InstallRefused).startPoint.kind).toBe('pre-team-storage');
+    expect((refused as Error).message).toContain('moved to the platform team storage (ADMIN-US-290 phase C)');
     expect((refused as Error).message).toContain('rebuild from an empty database (D-31, D-42 item 4)');
     await expect(rerunProductMigrations(connection, directory)).rejects.toBeInstanceOf(InstallRefused);
     expect(executed).toEqual([]);

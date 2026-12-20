@@ -9,6 +9,7 @@ import {
   compareTeamClientFunctions,
   compareTeamGuardTriggers,
   compareTeamMemberRules,
+  compareTeamStorage,
   installRoles,
   memberGuardDeviations,
   memberGuardTriggers,
@@ -17,12 +18,16 @@ import {
   platformTeamTriggers,
   readInstallBaseline,
   requireMemberGuards,
+  retiredAdminTables,
   teamClientAccessSql,
+  teamStorageForeignKeys,
+  teamStorageTriggers,
   type InstallBaseline,
   type InstallSnapshot,
   type MemberGuardEntry,
   type RegistrationEntry,
-  type RoleEntry
+  type RoleEntry,
+  type TeamStorageFacts
 } from './install-check.js';
 
 /**
@@ -401,5 +406,102 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
     ]);
     expect(memberGuardDeviations(false, guards)).toEqual([]);
     expect(memberGuardDeviations(true, [])).toEqual([]);
+  });
+});
+
+describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）', () => {
+  /** 阶段 C 装好的库读出来的事实：没有退役的表，外键齐全，目录的两个触发器对普通会话生效，每个 PR 都有 pull_meta。 */
+  const installed = (): TeamStorageFacts => ({
+    retired: [],
+    foreignKeys: teamStorageForeignKeys.map(key => ({ ...key, columns: [...key.columns] })),
+    triggers: teamStorageTriggers.map(trigger => ({ ...trigger, enabled: 'O' })),
+    pullsWithoutMeta: []
+  });
+
+  it('退役的表：阶段 C 搬进 rx_team 的九张 Admin 表与 public.shared_records，加上阶段 M 退役的成员表与邀请表', () => {
+    expect([...retiredAdminTables].sort()).toEqual(
+      [
+        'admin_private.candidates',
+        'admin_private.commit_changes',
+        'admin_private.commits',
+        'admin_private.invitations',
+        'admin_private.memberships',
+        'admin_private.policies',
+        'admin_private.prs',
+        'admin_private.record_keys',
+        'admin_private.refs',
+        'admin_private.reviews',
+        'admin_private.schemas',
+        'public.shared_records'
+      ].sort()
+    );
+  });
+
+  it('装好的库：没有偏差', () => {
+    expect(compareTeamStorage(installed())).toEqual([]);
+  });
+
+  it('退役的表还在（teamStorageOnly）：逐张报出', () => {
+    expect(compareTeamStorage({ ...installed(), retired: ['admin_private.commits', 'public.shared_records'] })).toEqual([
+      'retired table admin_private.commits is still installed (ADMIN-US-290 phase C keeps this data in rx_team)',
+      'retired table public.shared_records is still installed (ADMIN-US-290 phase C keeps this data in rx_team)'
+    ]);
+  });
+
+  it('Admin 的附表与讨论、通知、分支表引用 rx_team 的外键（teamStorageForeignKeys）：缺了逐条报出，列不同也算缺', () => {
+    const tables = new Set(teamStorageForeignKeys.map(key => key.table));
+    for (const table of [
+      'admin_private.workspaces',
+      'admin_private.pull_meta',
+      'admin_private.candidate_meta',
+      'admin_private.review_meta',
+      'admin_private.schema_meta',
+      'admin_private.tasks',
+      'admin_private.threads',
+      'admin_private.notifications'
+    ])
+      expect(tables.has(table), table).toBe(true);
+    expect(teamStorageForeignKeys.every(key => key.references.startsWith('rx_team.'))).toBe(true);
+    const [first, second, ...rest] = installed().foreignKeys;
+    const facts = { ...installed(), foreignKeys: [{ ...second, columns: ['team_id', 'app_id', 'other'] }, ...rest] };
+    expect(compareTeamStorage(facts)).toEqual([
+      `missing foreign key ${first.table} (${first.columns.join(', ')}) -> ${first.references}`,
+      `missing foreign key ${second.table} (${second.columns.join(', ')}) -> ${second.references}`
+    ]);
+  });
+
+  it('目录的两个触发器挂在 rx_team.records 上（构建计划 C15）：缺了、调用的函数不对、不是 O（只在 replica 下触发或停用）都报出', () => {
+    expect(teamStorageTriggers).toEqual([
+      { key: 'rx_team.records.check_catalog_item', function: 'admin_private.check_catalog_item()' },
+      { key: 'rx_team.records.publish_catalog_item', function: 'admin_private.publish_catalog_item()' }
+    ]);
+    const [check, publish] = installed().triggers;
+    expect(compareTeamStorage({ ...installed(), triggers: [{ ...publish, enabled: 'R' }] })).toEqual([
+      'missing team storage trigger rx_team.records.check_catalog_item (admin_private.check_catalog_item())',
+      'team storage trigger rx_team.records.publish_catalog_item is not enabled for ordinary sessions (tgenabled R)'
+    ]);
+    expect(
+      compareTeamStorage({
+        ...installed(),
+        triggers: [{ ...check, function: 'admin_private.other()' }, { ...publish, enabled: 'D' }]
+      })
+    ).toEqual([
+      'team storage trigger rx_team.records.check_catalog_item calls admin_private.other() instead of admin_private.check_catalog_item()',
+      'team storage trigger rx_team.records.publish_catalog_item is not enabled for ordinary sessions (tgenabled D)'
+    ]);
+  });
+
+  it('Admin 工作台的每个 PR 都有 pull_meta（pullMetaComplete）：缺的逐个报出', () => {
+    expect(compareTeamStorage({ ...installed(), pullsWithoutMeta: ['t1/admin/pr-1'] })).toEqual([
+      'pull t1/admin/pr-1 has no pull_meta (every rx_team.pulls row of an Admin workbench needs one)'
+    ]);
+  });
+
+  it('登记的基线：admin_shared 是视图，没有 shared_records；目录的两个触发器在 rx_team.records 上', async () => {
+    const baseline = await readInstallBaseline();
+    expect(baseline.relations['admin_shared']?.kind).toBe('v');
+    expect(baseline.relations['shared_records']).toBeUndefined();
+    for (const trigger of teamStorageTriggers)
+      expect(baseline.triggers[trigger.key], trigger.key).toEqual(expect.objectContaining({ function: trigger.function, enabled: true }));
   });
 });
