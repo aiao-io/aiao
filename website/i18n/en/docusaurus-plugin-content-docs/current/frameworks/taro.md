@@ -1,6 +1,6 @@
 # Taro (miniprograms)
 
-`@aiao/rx-taro` (**experimental**) is a build configuration plugin that gives Taro 4.3 (vite compiler) projects a **one-line** hookup of the miniprogram adapter's build prerequisites. It is not an AiaoRX runtime plugin. WeChat (`weapp`) and Douyin (`tt`) are currently supported; Alipay goes through the `./vite` subpath (see below).
+`@aiao/rx-taro` (**experimental**) is a build configuration plugin that gives Taro 4.3 (vite compiler) projects a **one-line** hookup of the miniprogram adapter's build prerequisites. It is not an Aiao runtime plugin. WeChat (`weapp`) and Douyin (`tt`) are currently supported; Alipay goes through the `./vite` subpath (see below).
 
 Platform guarantees follow the [miniprogram adapter](/adapters/miniprogram.md): Douyin is experimental, Android is unverified, single connection, no crash-recovery guarantee. This package does not widen that support.
 
@@ -33,7 +33,7 @@ The plugin does four things. Missing the first three only errors in the develope
 | Emits the wasm the adapter depends on to `wa-sqlite/wa-sqlite.wasm` at the artifact root                                  | The wasm is not found at database creation                                                                  |
 | Rewrites the `import.meta.url` inside `@subframe7536/sqlite-wasm`'s glue to an empty string                               | Miniprograms have no `import.meta`; vite would also inline the ~0.7 MB wasm into the code package as base64 |
 | Douyin: rewrites free-standing `globalThis` in the artifact to the real global object registered at entry (`rx-realm.js`) | In Douyin modules `globalThis` is `undefined`; comlink's module top level throws a TypeError on load        |
-| Raises the build target to `es2020` when it is still Taro's hardcoded `es6`                                               | The vite 4 in the Taro 4.3 template cannot rewrite AiaoRX's BigInt literals under es6; the build errors     |
+| Raises the build target to `es2020` when it is still Taro's hardcoded `es6`                                               | The vite 4 in the Taro 4.3 template cannot rewrite Aiao's BigInt literals under es6; the build errors       |
 
 The wasm goes through vite's `emitFile`, landing relative to `outputRoot` — no dependency on `copy.patterns`. The Douyin entry `app.js` must be non-strict mode; with `use strict` the build fails.
 

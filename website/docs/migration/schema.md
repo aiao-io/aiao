@@ -1,6 +1,6 @@
 # Schema 迁移
 
-当实体结构发生变化（新增字段、重命名、数据回填）时，通过 AiaoRX 的 **迁移脚本** 机制在数据库连接前执行一次性数据变更。
+当实体结构发生变化（新增字段、重命名、数据回填）时，通过 Aiao 的 **迁移脚本** 机制在数据库连接前执行一次性数据变更。
 
 ## 迁移机制
 
@@ -27,7 +27,7 @@ interface MigrationType {
 
 ## 内建系统迁移
 
-SQLite 系列适配器与 PGlite 会在应用迁移、业务 Repository 和新版 change trigger 启用前，自动升级 AiaoRX 自己维护的系统表。应用不需要为 `rx_change` 编写迁移脚本。
+SQLite 系列适配器与 PGlite 会在应用迁移、业务 Repository 和新版 change trigger 启用前，自动升级 Aiao 自己维护的系统表。应用不需要为 `rx_change` 编写迁移脚本。
 
 - 系统迁移先获取后端排他升级锁，以排除正在执行的旧写事务；锁获取失败时 `connect()` 会中止。
 - DDL、旧数据兼容处理、trigger 重建和系统版本水位在同一事务提交。任一步失败都会整体回滚，修复问题后可直接重连重试。
@@ -42,7 +42,7 @@ SQLite 系列适配器与 PGlite 会在应用迁移、业务 Repository 和新�
 - DDL、旧数据兼容处理、trigger 重建和系统版本水位在同一事务提交；任何一步失败都整体回滚，崩溃后数据库仍停在事务开始前的状态，不会留下半迁移 schema。
 - 因此迁移**没有需要人工清理的中间状态**：修好问题后直接重连即可重试，不需要手工改任何系统表。
 
-> AiaoRX **不提供**跨 Tab / Worker / 进程的 writer lease 或 epoch fencing。排他性只到 SQLite / PGlite
+> Aiao **不提供**跨 Tab / Worker / 进程的 writer lease 或 epoch fencing。排他性只到 SQLite / PGlite
 > 自身的锁为止：它能挡住同时在写的事务，但挡不住一个「先连上、又长时间挂起、之后才恢复」的旧客户端。
 > 这类跨 realm 排他必须由发布系统承担（见下节）。
 

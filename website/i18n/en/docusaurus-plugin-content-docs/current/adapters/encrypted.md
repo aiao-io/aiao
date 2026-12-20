@@ -184,7 +184,7 @@ The following fields **cannot** be marked `encrypted: true`:
 - FTS full-text search fields (`searchable: true`)
 - computed fields
 
-Violations throw `EncryptedConfigurationError` at AiaoRX connection time — fail-fast.
+Violations throw `EncryptedConfigurationError` at Aiao connection time — fail-fast.
 
 Running `where` / `order` / `group` / FTS queries on encrypted fields throws `EncryptedQueryError` (intercepted before SQL generation).
 

@@ -1,6 +1,6 @@
 # Mini-program adapter (experimental)
 
-`@aiao/rx-adapter-miniprogram` is an experimental **single-connection** AiaoRX adapter for WeChat / Douyin / Alipay mini-programs. It reuses
+`@aiao/rx-adapter-miniprogram` is an experimental **single-connection** Aiao adapter for WeChat / Douyin / Alipay mini-programs. It reuses
 the repositories, transactions, migrations, and change events of `@aiao/rx-adapter-sqlite-core`, loads the synchronous wa-sqlite through the platform's WASM entry (`WXWebAssembly` /
 `TTWebAssembly` / the Alipay logic layer's `WebAssembly`), and writes the database file into the platform user directory
 (`wx.env.USER_DATA_PATH` / `tt.getEnvInfoSync().common.USER_DATA_PATH` / `my.env.USER_DATA_PATH`).
@@ -65,7 +65,7 @@ Before connecting you must wait for the `/runtime` bootstrap — WeChat uses `pr
 `prepareMiniProgramHostRuntime(createDouyinMiniProgramHost(tt, { runtimeGlobal }))`, Alipay uses
 `prepareMiniProgramHostRuntime(createAlipayMiniProgramHost(my, { randomWorker, webAssembly }))`. The bootstrap prefetches a synchronous secure random pool through the platform's
 `getRandomValues` and fills in `structuredClone`, `TextEncoder`, `TextDecoder`, and `performance.now`.
-A missing trusted random source, an exhausted pool, or a failing platform call errors immediately — no degrading to non-cryptographic randomness. Do not load any AiaoRX,
+A missing trusted random source, an exhausted pool, or a failing platform call errors immediately — no degrading to non-cryptographic randomness. Do not load any Aiao,
 adapter main entry, or wa-sqlite glue before the bootstrap completes.
 
 - The random pool defaults to `DEFAULT_MINI_PROGRAM_RANDOM_POOL_SIZE` (64 KiB); when it drops to a quarter, the next pool is replenished in the background;
@@ -174,7 +174,7 @@ the same wasm as base64 text                            →  wa-sqlite/wa-sqlite
   `"compileOptions": { "transpile": { "script": { "ignore": ["workers/**"] } } }`, otherwise the IDE swaps a non-working core-js into the Worker.
 - The text copy is for the devtools simulator: it reads bundle files as UTF-8 text and rewrites binaries; the wasm runtime reads `.wasm` first against the locked version's fingerprint,
   falls back to the copy on mismatch, and errors if neither matches.
-- The simulator's logic layer has no `BigInt`; it must wait for `prepareMiniProgramHostRuntime` to fill it in. The AiaoRX stack (`@aiao/rx`, the adapter main entry, rxjs)
+- The simulator's logic layer has no `BigInt`; it must wait for `prepareMiniProgramHostRuntime` to fill it in. The Aiao stack (`@aiao/rx`, the adapter main entry, rxjs)
   must therefore stay in dynamic `import()` chunks evaluated only after bootstrap; bundlers merging them into a common chunk statically `require`d by pages break this
   (Taro's `manualChunks` is exactly that; the lazy-split plugin handles it).
 - The devtools' "real device debugging" runs the logic layer through Boatman (a JS interpreter written in JS), which deviates in two places: `var` inside a labeled statement

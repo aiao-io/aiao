@@ -1,6 +1,6 @@
 # Plugin authoring
 
-A plugin is a factory passed to `rx.use()`. AiaoRX calls the factory with the database instance, then calls the plugin’s `install(scope)` when its dependencies are ready.
+A plugin is a factory passed to `rx.use()`. Aiao calls the factory with the database instance, then calls the plugin’s `install(scope)` when its dependencies are ready.
 
 ## Write a plugin that logs new Todos
 
@@ -44,7 +44,7 @@ Each call to `install` receives a fresh `LifecycleScope`. Acquire each listener,
 
 An unmet dependency keeps the plugin pending. `connect()` can finish while that plugin is still waiting. Declare dependencies through `inject`. Calling `connect()` from inside `install()` can make the connection wait on its own completion.
 
-Register a plugin that contributes repositories or system tables before `init()` or the first `connect()`. For system tables, the `system` property implements `AiaoRxSystemContribution`. AiaoRX reads it during `use()` so it can include those tables and migrations in database initialization.
+Register a plugin that contributes repositories or system tables before `init()` or the first `connect()`. For system tables, the `system` property implements `AiaoRxSystemContribution`. Aiao reads it during `use()` so it can include those tables and migrations in database initialization.
 
 ## Contribute a plugin
 

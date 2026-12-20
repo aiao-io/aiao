@@ -1,6 +1,6 @@
 # React 集成
 
-`@aiao/rx-react` 提供了 React 集成，包括 Context Provider 和一系列响应式 Hooks，让你在 React 应用中轻松使用 AiaoRX。
+`@aiao/rx-react` 提供了 React 集成，包括 Context Provider 和一系列响应式 Hooks，让你在 React 应用中轻松使用 Aiao。
 
 ## 安装
 
@@ -12,7 +12,7 @@ npm install @aiao/rx @aiao/rx-react
 
 ### AiaoRxProvider
 
-使用 `AiaoRxProvider` 将 AiaoRX 实例注入到 React 组件树中：
+使用 `AiaoRxProvider` 将 Aiao 实例注入到 React 组件树中：
 
 ```tsx
 import { AiaoRxProvider } from '@aiao/rx-react';

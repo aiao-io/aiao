@@ -127,7 +127,7 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
 
 ### RLS self-check
 
-`connect()` by default tries to call the `rx_check_rls` RPC, checking whether the current AiaoRX business tables have Row Level Security enabled.
+`connect()` by default tries to call the `rx_check_rls` RPC, checking whether the current Aiao business tables have Row Level Security enabled.
 
 When no entity of the instance syncs through Supabase, there is nothing to check and the RPC is not called; see [Identity and grants only](#identity-and-grants-only).
 
@@ -224,7 +224,7 @@ An update affecting 0 rows throws — no silent skip, no partial row inserted:
 
 Both errors carry JSON-text `details` with keys `op` / `schema` / `table` / `entityId` / `reason`; `message` starts with `rx:`. Direct-write `mutations()` throws `SupabaseDataError` and rolls back the whole batch. Whether push fails the whole batch or returns per-entity rejections depends on whether [push receipts](../migration/supabase-push-receipts.md) are enabled.
 
-Distinguishing "rejected" from "no longer exists" relies on the existence probe `rx_existing_ids` (`SECURITY DEFINER`, only accepting tables with AiaoRX sync triggers attached), which answers "do these ids exist" bypassing row-level permissions and returns no column values. See [Supabase update push semantics migration](../migration/supabase-update-push.md) for upgrading from older versions.
+Distinguishing "rejected" from "no longer exists" relies on the existence probe `rx_existing_ids` (`SECURITY DEFINER`, only accepting tables with Aiao sync triggers attached), which answers "do these ids exist" bypassing row-level permissions and returns no column values. See [Supabase update push semantics migration](../migration/supabase-update-push.md) for upgrading from older versions.
 
 Every `p_changes` in a local push carries `clientId` and `localId`, which together form the remote idempotency key. The database must have the partial unique indexes from `docker/sql/01-rx-system-tables.sql` installed and use the same version of `rx_mutations`: on a pure retry batch the RPC returns the first commit's remoteId and skips duplicate entity upserts/deletes. The upgrade script keeps the earliest change per duplicate key, deletes the later duplicates, and only then creates the unique index.
 
@@ -306,7 +306,7 @@ const customers = await Customer.find({
 
 ## Query operator mapping
 
-| AiaoRX operator         | PostgREST mapping                |
+| Aiao operator           | PostgREST mapping                |
 | ----------------------- | -------------------------------- |
 | `=` / `!=`              | `eq` / `neq`                     |
 | `<` / `<=` / `>` / `>=` | `lt` / `lte` / `gt` / `gte`      |

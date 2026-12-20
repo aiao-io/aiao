@@ -5,12 +5,12 @@ sidebar_position: 2
 # HTTP QueryCache 协议规范
 
 > 面向**任何语言后端**（Node / Go / Python / Java / …）的对接规范。
-> 你不需要理解 AiaoRX 内部，只要实现下面这组 REST 端点，AiaoRX 前端就能把你的 API
+> 你不需要理解 Aiao 内部，只要实现下面这组 REST 端点，Aiao 前端就能把你的 API
 > 当作 QueryCache 的**远端事实源**。
 
 ## 定位
 
-这组协议对应 AiaoRX 的 `SyncType.QueryCache`：
+这组协议对应 Aiao 的 `SyncType.QueryCache`：
 
 - **远端（你的后端）是权威事实源**，读写都以你为准；
 - 客户端 SQLite 只做**行缓存**，从不保存远端没有的行；

@@ -34,7 +34,7 @@ SQLite 系的备份用 `octet_length()` 做分页探测，要求 SQLite ≥ 3.43
 「目标」指恢复的落点，必须同时满足：
 
 - **空**：不存在，或不含任何数据库内容。已初始化过的引擎目录、系统表或元数据——即使没有业务记录——也不算空目标（如 sqliteai 每条连接自建的 `_sqliteai_vector` 表），恢复前报 `target_not_empty`。
-- **未连接**：目标 AiaoRX 实例不能已经 `connect()`；已连接或正在恢复时报 `target_busy`。
+- **未连接**：目标 Aiao 实例不能已经 `connect()`；已连接或正在恢复时报 `target_busy`。
 - **可独占**：必须先取得目标的独占使用权、再检查空状态，并保持独占直到恢复完成或失败处理结束；期间其他连接与恢复请求都被拒绝。
 
 内存目标只承诺当前实例内可用：恢复出的库只活在本实例里，实例结束后必须从归档重新恢复。
@@ -67,7 +67,7 @@ SQLite 系的备份用 `octet_length()` 做分页探测，要求 SQLite ≥ 3.43
 | `adapter.engine` / `adapter.engineCompatibility`   | 引擎与数据兼容键（`sqlite` / `sqlite-3`，`postgres` / `postgres-<大版本>`） | 相等                              |
 | `adapter.extensions`                               | 源库加载的扩展                                                              | 目标须提供归档用到的全部          |
 | `adapter.engineVersion` / `adapter.storage`        | 引擎完整版本、源存储后端                                                    | 仅记录                            |
-| `rx.version`                                       | 源 AiaoRX 版本                                                              | 仅记录                            |
+| `rx.version`                                       | 源 Aiao 版本                                                                | 仅记录                            |
 | `rx.systemSchemaVersion` / `rx.changeCodecVersion` | 内部版本                                                                    | 相等                              |
 | `schemaFingerprint`                                | 实体结构指纹                                                                | 相等                              |
 | `encryption.authDomain`                            | 加密认证域（无加密为 `null`）                                               | 相等，否则 `auth_domain_mismatch` |
@@ -233,7 +233,7 @@ await target.connect('pglite');
 
 IndexedDB 目标：验证通过之前不落盘，提交点是一次性刷入 IndexedDB 的完整落盘；独占 Web Lock 与持久标记保护整个过程。
 
-**内存目标**：内存库没有「之后再打开同一个位置」这回事，恢复结果经 `PGliteRestoredDatabase` 句柄交给 adapter 领取。句柄只能被领取一次，且只能被恢复时校验过的那个 AiaoRX 实例、以同一组扩展领取：
+**内存目标**：内存库没有「之后再打开同一个位置」这回事，恢复结果经 `PGliteRestoredDatabase` 句柄交给 adapter 领取。句柄只能被领取一次，且只能被恢复时校验过的那个 Aiao 实例、以同一组扩展领取：
 
 ```typescript
 import { AiaoRxAdapterPGlite, restorePGliteDatabase } from '@aiao/rx-adapter-pglite';
@@ -357,7 +357,7 @@ await adapter.restore(archiveStream, {
 
 :::warning 只承诺同一 adapter 的组合
 
-归档只能恢复到支持矩阵中**同一 adapter、同一 AiaoRX 版本线**的目标（system schema / change-codec 版本按相等比较，低版本客户端产出的归档报 `incompatible_archive`）。不同 adapter 之间、不同数据库引擎之间的迁移与格式转换是 Out of Scope。加密归档还要求目标认证域（当前为库名）完全相同。
+归档只能恢复到支持矩阵中**同一 adapter、同一 Aiao 版本线**的目标（system schema / change-codec 版本按相等比较，低版本客户端产出的归档报 `incompatible_archive`）。不同 adapter 之间、不同数据库引擎之间的迁移与格式转换是 Out of Scope。加密归档还要求目标认证域（当前为库名）完全相同。
 
 :::
 

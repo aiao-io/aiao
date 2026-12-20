@@ -5,7 +5,7 @@ This page describes the transaction event mechanism in the current implementatio
 ## Summary
 
 - Transactions are primarily the adapter's responsibility
-- The AiaoRX core adds a layer of event buffering on top
+- The Aiao core adds a layer of event buffering on top
 - During a transaction, non-transaction events go into a buffer queue
 - After `COMMIT` they are dispatched in their original order
 - After `ROLLBACK` the buffered events are dropped

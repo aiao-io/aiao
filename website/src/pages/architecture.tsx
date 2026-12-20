@@ -249,7 +249,7 @@ function ArchitectureContent({ copy }: ArchitectureContentProps): ReactNode {
               variants={itemVariants}
               className='text-foreground mt-4 max-w-4xl text-4xl leading-[1.05] font-semibold tracking-tight sm:text-5xl lg:text-6xl'
             >
-              {copy('AiaoRX 如何组织浏览器内数据链路')}
+              {copy('Aiao 如何组织浏览器内数据链路')}
             </motion.h1>
             <motion.p
               variants={itemVariants}
@@ -609,7 +609,7 @@ export default function ArchitecturePage(): ReactNode {
   return (
     <Layout
       title={copy('技术架构')}
-      description={copy('AiaoRX 如何把数据库、响应式查询、模型驱动开发与同步协作在浏览器内组织成清晰层次')}
+      description={copy('Aiao 如何把数据库、响应式查询、模型驱动开发与同步协作在浏览器内组织成清晰层次')}
     >
       <ArchitectureContent copy={copy} />
     </Layout>

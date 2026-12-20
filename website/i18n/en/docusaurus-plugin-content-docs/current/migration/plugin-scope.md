@@ -147,7 +147,7 @@ The `storage` accessor on the plugin instance is honestly marked optional:
 
 Code that holds the plugin instance directly (instead of going through `db.storage`) needs a null check.
 
-When two storage plugin instances are installed on the same AiaoRX instance, the later one's whole `install()` is a no-op — there is no more `#ownsStorage`-style bookkeeping; "who installs, tears down" is guaranteed by the scope.
+When two storage plugin instances are installed on the same Aiao instance, the later one's whole `install()` is a no-op — there is no more `#ownsStorage`-style bookkeeping; "who installs, tears down" is guaranteed by the scope.
 
 ### The search plugin no longer calls `connect()` itself
 

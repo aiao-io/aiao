@@ -4,7 +4,7 @@
 本地 SQLite 只做行缓存，读写都以远端为准。适合已有一套后端接口、不打算把数据库结构暴露给客户端的场景。
 
 :::tip 后端对接者请看协议规范
-如果你是要**实现后端**（Node / Go / Python …）来对接 AiaoRX 前端，请看
+如果你是要**实现后端**（Node / Go / Python …）来对接 Aiao 前端，请看
 [HTTP QueryCache 协议规范](/adapters/http-protocol.md)——一份语言无关的端点 + JSON 契约，不看 TS 源码也能照着实现。
 :::
 

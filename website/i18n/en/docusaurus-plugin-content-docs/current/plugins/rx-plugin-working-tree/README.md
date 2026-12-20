@@ -121,7 +121,7 @@ Write capture only covers **the write paths that go through the adapter and the 
 
 Such writes do not enter the working tree, do not enter history, are not visible to `status()`, and will make the relationship between the working tree and the main data **silently drift**.
 
-So a database with commit capability enabled has one hard constraint: **business tables may only be written through AiaoRX**.
+So a database with commit capability enabled has one hard constraint: **business tables may only be written through Aiao**.
 
 That sentence is not a disclaimer footnote — **not pretending to stop something beats not stopping it**. A gate that claims to stop writes but does not makes people treat "no error" as "not bypassed", and the time it is actually bypassed also raises no error.
 
@@ -488,7 +488,7 @@ The fork point is recorded in the same transaction as the commit (`rx_commit_for
 
 ## Read-only checkouts
 
-Without switching branches or touching the working tree, open the **complete data** of another branch or a reachable commit on the current branch read-only, and browse it with ordinary queries and entity lists (US-313). `db.workingTree.checkouts` copies the business data into an independent snapshot database, layers the deltas needed to walk from the current branch to the target on top, then opens it read-only with a second AiaoRX instance.
+Without switching branches or touching the working tree, open the **complete data** of another branch or a reachable commit on the current branch read-only, and browse it with ordinary queries and entity lists (US-313). `db.workingTree.checkouts` copies the business data into an independent snapshot database, layers the deltas needed to walk from the current branch to the target on top, then opens it read-only with a second Aiao instance.
 
 | View        | Target         | What you see                                                                                                                                                           |
 | ----------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -838,7 +838,7 @@ There is also `mounted`: the table set this instance is currently mounted on (`d
 The view obtained from opening a read-only checkout hands `view.rx` to each framework's existing Provider, and the query hooks and rx-model entity lists inside work as usual (on a read-only instance, lists render no write controls):
 
 - React: `<AiaoRxProvider db={view.rx}>…</AiaoRxProvider>`
-- Vue: `provideAiaoRx(view.rx)` in a child component; keep the view in a `shallowRef` — an AiaoRX instance's private fields cannot survive a deep reactive proxy
+- Vue: `provideAiaoRx(view.rx)` in a child component; keep the view in a `shallowRef` — an Aiao instance's private fields cannot survive a deep reactive proxy
 - Angular: `{ provide: AiaoRx, useValue: view.rx }` in a child component's injector, for example through `NgComponentOutlet`'s `injector`
 
 `useWorktrees()` itself must be called **outside** the nested Provider: the snapshot instance has no working-tree plugin installed. Writable checkouts mount on the main instance, so there is no such nesting.

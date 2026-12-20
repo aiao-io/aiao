@@ -1,6 +1,6 @@
 # P2P sessions and file sharing
 
-`@aiao/rx-plugin-p2p` provides framework-agnostic LAN peer-to-peer services. A pair of devices reuses one authenticated session; file bytes travel directly over a WebRTC DataChannel or a host-provided TLS TCP connection. File holding declarations can sync through AiaoRX; byte transfer and database sync are configured separately.
+`@aiao/rx-plugin-p2p` provides framework-agnostic LAN peer-to-peer services. A pair of devices reuses one authenticated session; file bytes travel directly over a WebRTC DataChannel or a host-provided TLS TCP connection. File holding declarations can sync through Aiao; byte transfer and database sync are configured separately.
 
 ## Integration responsibilities
 
