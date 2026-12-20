@@ -28,6 +28,11 @@ export interface HistoryDriver {
   commit(id: string): Promise<CommitContent>;
   candidate(id: string): Promise<Candidate>;
   history(query: HistoryQuery): Promise<CommitPage>;
+  /**
+   * 原分支压缩合并之后，带着它的提交的另存分支还能不能接着推送与合并：现行的 Admin 引擎可以（缺省）；ADMIN-US-290 阶段 C 起合并经平台，
+   * 平台 US-336 AC#4 拒绝（带着已经压缩合并过的提交，找不到可信的共同起点），回放到这里就不再动这些分支（差异记在故事里，待负责人定）。
+   */
+  readonly mergesCarriedSquashed?: false;
 }
 /** 一次回放的统计，供用例确认场景确实覆盖了合并、冲突与长链。 */
 export interface HistoryStats {
@@ -105,6 +110,8 @@ interface Task {
   head: string;
   content: Records;
   pr: string | null;
+  /** 另存时从原分支带过来的提交（不是另存出来的为空） */
+  carried: readonly string[];
 }
 
 /**
@@ -113,6 +120,16 @@ interface Task {
  * 每次生成候选，都用全量快照上的三方合并算出同一份结果，要求候选记录、冲突与检查完全一致；
  * 每轮结束再核对共享记录与全部提交（任务提交与合并提交）的内容都与各自的全量快照相同。
  */
+/** 去掉取值为 null 的字段（见 {@link replayHistory} 里的核对）。 */
+function withoutNulls(records: Records): Records {
+  return Object.fromEntries(
+    Object.entries(records).map(([id, row]) => [
+      id,
+      { ...row, fields: Object.fromEntries(Object.entries(row.fields).filter(([, value]) => value !== null)) }
+    ])
+  );
+}
+
 export async function replayHistory(seed: number, driver: HistoryDriver, rounds = 8): Promise<HistoryStats> {
   const next = seeded(seed);
   let counter = 0;
@@ -137,16 +154,22 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
     let parent = task.head;
     let current = task.content;
     for (let index = 0; index < count; index++) {
-      const after = Array.from({ length: 1 + pick(next, 3) }).reduce<Records>(
-        records => validEdit(next, records, serial),
-        current
-      );
+      // 几次编辑可能互相抵消：普通版本至少要有一个单元（平台的批次规则，命令解析时拒绝空版本），抵消了就重来
+      let after = current;
+      let changes = diffAssets(current, after);
+      while (!changes.length) {
+        after = Array.from({ length: 1 + pick(next, 3) }).reduce<Records>(
+          records => validEdit(next, records, serial),
+          current
+        );
+        changes = diffAssets(current, after);
+      }
       const commit = taskCommit({
         id: uuidv7(),
         parent,
         authorId: author,
         message: `提交 ${serial()}`,
-        changes: diffAssets(current, after)
+        changes
       });
       snapshots.set(commit.commitId, structuredClone(after));
       sealed.set(commit.commitId, commit);
@@ -178,7 +201,14 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
     });
     snapshots.set(commit.commitId, structuredClone(after));
     sealed.set(commit.commitId, commit);
-    const task: Task = { id: `t${serial()}`, base: origin.base, head: commit.commitId, content: after, pr: null };
+    const task: Task = {
+      id: `t${serial()}`,
+      base: origin.base,
+      head: commit.commitId,
+      content: after,
+      pr: null,
+      carried: [...carried]
+    };
     await driver.run({
       type: 'fork',
       id: task.id,
@@ -228,7 +258,7 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
     );
     // 经 HTTP 或 JSONB 往返的结果没有值为 undefined 的键，两边都按 JSON 形态比较
     const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
-    expect(canonical(candidate.records)).toBe(canonical(expected.records));
+    expect(canonical(withoutNulls(candidate.records))).toBe(canonical(withoutNulls(expected.records)));
     expect(canonical(wire(candidate.conflicts))).toBe(canonical(wire(expected.conflicts)));
     // 服务端只读改动过的记录做定向检查，这里在全量快照上按同一份清单检查整份结果，两者必须一致
     expect(canonical(candidate.checks)).toBe(canonical(checkRecords(assetSchema, expected.records)));
@@ -238,6 +268,14 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
       target: head
     });
     return candidate;
+  };
+  /** 带着刚压缩合并的分支上的提交的另存分支，不再推送与合并（见 {@link HistoryDriver.mergesCarriedSquashed}）。 */
+  const dropCarriers = (merged: Task) => {
+    const squashed = new Set<string>();
+    for (let cursor = merged.head; cursor !== merged.base; cursor = sealed.get(cursor)!.parentIds[0])
+      squashed.add(cursor);
+    for (const task of tasks.filter(item => item.carried.some(id => squashed.has(id))))
+      tasks.splice(tasks.indexOf(task), 1);
   };
   const attempt = async (task: Task) => {
     if (!task.pr) {
@@ -282,6 +320,7 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
     snapshots.set(head, structuredClone(shared));
     tasks.splice(tasks.indexOf(task), 1);
     stats.merges++;
+    if (driver.mergesCarriedSquashed === false) dropCarriers(task);
   };
   /** 共享分支的提交历史（逐页读取，每页 3 个），从新到旧。 */
   const sharedHistory = async () => {
@@ -294,20 +333,32 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
     } while (before);
     return ids;
   };
-  /** 共享记录、共享分支的历史与已知的每个提交的内容，都必须等于旧实现里各自存的全量快照与合并顺序。 */
+  /**
+   * 共享记录、共享分支的历史与已知的每个提交的内容，都必须等于旧实现里各自存的全量快照与合并顺序。取值为 null 的字段与没有这个字段
+   * 同等看待：ADMIN-US-290 阶段 C 起合并版本由平台写，平台的三方合并把删掉的字段写成 null（业务表的列本来就是这样，客户端读到的相同）。
+   */
   const verify = async () => {
     const records = await driver.records();
     expect(records.head).toBe(head);
-    expect(canonical(records.records)).toBe(canonical(shared));
+    expect(canonical(withoutNulls(records.records))).toBe(canonical(withoutNulls(shared)));
     expect(await sharedHistory()).toEqual(mergeHeads);
     for (const [id, snapshot] of snapshots)
-      expect(canonical((await driver.commit(id)).records), `commit ${id}`).toBe(canonical(snapshot));
+      expect(canonical(withoutNulls((await driver.commit(id)).records)), `commit ${id}`).toBe(
+        canonical(withoutNulls(snapshot))
+      );
   };
 
   await driver.run({ type: 'policy', stages: [], expectedVersion: 1 });
   for (let round = 0; round < rounds; round++) {
     if (tasks.length < 3 && next() < 0.8) {
-      const task: Task = { id: `t${serial()}`, base: head, head, content: structuredClone(shared), pr: null };
+      const task: Task = {
+        id: `t${serial()}`,
+        base: head,
+        head,
+        content: structuredClone(shared),
+        pr: null,
+        carried: []
+      };
       await driver.run({ type: 'task', id: task.id, name: `任务 ${task.id}`, expectedHead: head });
       await upload(task, 1 + pick(next, 3));
       tasks.push(task);

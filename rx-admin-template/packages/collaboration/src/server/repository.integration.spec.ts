@@ -27,6 +27,7 @@ import { receiptSweepLimit } from './pg-workspace.js';
 import { pgReads } from './reads.testing.js';
 import { CollaborationRepository } from './repository.js';
 import { asMember, inviteLifetime, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
+import { teamTables } from './team-tables.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,
@@ -516,11 +517,16 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     await expect(repository.operation(admin, input.teamId, input.appId, merge)).rejects.toThrow(/injected failure/);
     const after = await projected.read(admin, input.teamId, input.appId);
     expect(after).toEqual(before);
-    expect((await pool.query('SELECT head FROM public.admin_shared')).rows).toEqual([{ head: before.root }]);
-    expect((await pool.query('SELECT count(*)::int AS count FROM public.shared_records')).rows[0].count).toBe(0);
+    expect(
+      (await pool.query("SELECT head FROM rx_team.refs WHERE team_id = $1 AND ref = 'shared'", [input.teamId])).rows
+    ).toEqual([{ head: before.root }]);
+    expect(
+      (await pool.query(`SELECT count(*)::int AS count FROM ${teamTables.shared} WHERE team_id = $1`, [input.teamId]))
+        .rows[0].count
+    ).toBe(0);
     // 合并版本靠合并预览标识认出（压缩合并版本的种类是 normal，ADMIN-US-275）
     expect(
-      (await pool.query('SELECT count(*)::int AS count FROM admin_private.commits WHERE candidate_id IS NOT NULL'))
+      (await pool.query(`SELECT count(*)::int AS count FROM ${teamTables.commits} WHERE candidate_id IS NOT NULL`))
         .rows[0].count
     ).toBe(0);
     await expect(projected.receipt(admin, input.teamId, input.appId, merge.operationId)).resolves.toEqual({
@@ -982,30 +988,33 @@ describe('PostgreSQL transaction and RLS boundary', () => {
   it('lets readable members read the materialized shared records, nobody else, and nobody write them', async () => {
     const mine = await mergedWorkspace('records-rls');
     const other = { id: randomUUID(), email: 'other-admin@example.test', verified: true };
+    // 平台按认证服务的邮箱验证判定有效成员（ADMIN-US-290 阶段 C：上移命令经平台引擎），初始管理员也要先登记账号
+    await registerUsers(db, [other]);
     const theirs = await mergedWorkspace('records-rls-other', other);
     const client = await pool.connect();
-    const readRows = async (team: string) =>
-      (await client.query('SELECT record_id, entity, fields FROM public.shared_records WHERE team_id = $1', [team]))
-        .rows;
+    // ADMIN-US-290 阶段 C 起主干记录在平台的 rx_team.records，成员经读取函数 admin_shared_records() 读（不是成员得到 NULL）
+    const readRows = async (team: string, app: string) => {
+      const { rows } = await client.query<{ value: { records: Record<string, unknown>[] } | null }>(
+        'SELECT public.admin_shared_records($1, $2, NULL) AS value',
+        [team, app]
+      );
+      return rows[0].value === null ? [] : rows[0].value.records;
+    };
     try {
       await client.query('SET ROLE authenticated');
       await client.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [admin.id]);
-      expect(await readRows(mine.seed.teamId)).toEqual([
+      expect(await readRows(mine.seed.teamId, mine.seed.appId)).toEqual([
         { record_id: 'category', entity: 'AssetCategory', fields: { name: 'Computers' } }
       ]);
-      expect(await readRows(theirs.seed.teamId)).toEqual([]);
-      const visible = (
-        await client.query<{ team_id: string }>('SELECT DISTINCT team_id FROM public.shared_records')
-      ).rows.map(row => row.team_id);
-      expect(visible).toContain(mine.seed.teamId);
-      expect(visible).not.toContain(theirs.seed.teamId);
+      expect(await readRows(theirs.seed.teamId, theirs.seed.appId)).toEqual([]);
       await client.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [randomUUID()]);
-      expect((await client.query('SELECT * FROM public.shared_records')).rows).toEqual([]);
+      expect(await readRows(mine.seed.teamId, mine.seed.appId)).toEqual([]);
       await client.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [admin.id]);
       for (const sql of [
-        `INSERT INTO public.shared_records(team_id, app_id, record_id, entity, fields) VALUES ('${mine.seed.teamId}', 'records-rls', 'x', 'AssetCategory', '{}')`,
-        `UPDATE public.shared_records SET fields = '{}'::jsonb`,
-        'DELETE FROM public.shared_records'
+        'SELECT * FROM rx_team.records',
+        `INSERT INTO rx_team.records(team_id, app_id, namespace, entity, entity_id, fields) VALUES ('${mine.seed.teamId}', 'records-rls', 'assets', 'AssetCategory', 'x', '{}')`,
+        `UPDATE rx_team.records SET fields = '{}'::jsonb`,
+        'DELETE FROM rx_team.records'
       ])
         await expect(client.query(sql), sql).rejects.toThrow(/permission denied/);
       for (const table of privateTables)
@@ -1031,7 +1040,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         Object.fromEntries(
           (
             await pool.query<{ record_id: string; entity: string; fields: unknown }>(
-              'SELECT record_id, entity, fields FROM public.shared_records WHERE team_id = $1 AND app_id = $2',
+              `SELECT record_id, entity, fields FROM ${teamTables.shared} WHERE team_id = $1 AND app_id = $2`,
               [seed.teamId, seed.appId]
             )
           ).rows.map(item => [item.record_id, { entity: item.entity, fields: item.fields }])
@@ -1039,25 +1048,20 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const op = (data: Record<string, unknown>) => repository.operation(admin, seed.teamId, seed.appId, command(data));
       const read = await projected.readRecords(admin, seed.teamId, seed.appId);
       expect(read).toEqual({ head, records: await rows() });
-      expect((await pool.query('SELECT head FROM public.admin_shared WHERE team_id = $1', [seed.teamId])).rows).toEqual(
-        [{ head }]
-      );
       // 共享头在引用表里，治理行只剩治理字段，不含状态、提交与记录
       expect(
-        (await pool.query("SELECT head FROM admin_private.refs WHERE team_id = $1 AND ref = 'shared'", [seed.teamId]))
-          .rows
+        (await pool.query("SELECT head FROM rx_team.refs WHERE team_id = $1 AND ref = 'shared'", [seed.teamId])).rows
       ).toEqual([{ head }]);
-      // 配额覆盖值两列（ADMIN-US-248，202612070248）：治理字段之外不存提交与记录
+      // 配额覆盖值两列（ADMIN-US-248，202612070248）：治理字段之外不存提交与记录；ADMIN-US-290 阶段 C 起数据模式与策略的版本在平台的
+      // 工作台行上，这里不再有
       expect(Object.keys(await row()).sort()).toEqual([
         'app_id',
         'bootstrap_key',
         'initial_admin_id',
         'name',
-        'policy_version',
         // 配额覆盖值（ADMIN-US-248，202612070248）
         'quota_storage',
         'quota_versions',
-        'schema_version',
         'team_id'
       ]);
 
@@ -1090,21 +1094,42 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         head: merged['head'],
         records: edited
       });
-      expect((await pool.query('SELECT head FROM public.admin_shared WHERE team_id = $1', [seed.teamId])).rows).toEqual(
-        [{ head: merged['head'] }]
-      );
-      // 合并提交的单元相对第一父（合并前的共享头）：单元 ID 都是合并提交的 ID，不属于任何事务，来源 local
-      const stored = await pool.query(
-        `SELECT sequence, unit_id, transaction_id, operation, patch, inverse_patch, origin FROM admin_private.commit_changes
+      expect(
+        (await pool.query("SELECT head FROM rx_team.refs WHERE team_id = $1 AND ref = 'shared'", [seed.teamId])).rows
+      ).toEqual([{ head: merged['head'] }]);
+      // 合并提交的单元相对第一父（合并前的共享头），来源 local；ADMIN-US-290 阶段 C 起由平台写（构建计划 F3、C13）：每个单元各有标识，
+      // 多于一个单元时共用一个事务标识
+      const stored = await pool.query<Record<string, unknown>>(
+        `SELECT sequence, unit_id, transaction_id, operation, patch, inverse_patch, origin FROM rx_team.commit_changes
          WHERE team_id = $1 AND app_id = $2 AND commit_id = $3 ORDER BY sequence`,
         [seed.teamId, seed.appId, merged['head']]
       );
-      const unit = { unit_id: merged['head'], transaction_id: null, origin: 'local' };
-      expect(stored.rows).toEqual([
-        { sequence: 0, ...unit, operation: 'update', patch: { description: 'Edited' }, inverse_patch: {} },
-        { sequence: 1, ...unit, operation: 'insert', patch: { name: 'Extra' }, inverse_patch: null }
+      expect(
+        stored.rows.map(({ sequence, operation, patch, inverse_patch, origin }) => ({
+          sequence,
+          operation,
+          patch,
+          inverse_patch,
+          origin
+        }))
+      ).toEqual([
+        // 平台的修改单元：之前没有的字段在反向补丁里写成 null（Admin 现行的写法不写它）
+        {
+          sequence: 0,
+          origin: 'local',
+          operation: 'update',
+          patch: { description: 'Edited' },
+          inverse_patch: { description: null }
+        },
+        { sequence: 1, origin: 'local', operation: 'insert', patch: { name: 'Extra' }, inverse_patch: null }
       ]);
-      expect((await projected.readCommit(admin, seed.teamId, seed.appId, head)).records).toEqual(first.records);
+      expect(new Set(stored.rows.map(row => row['unit_id'])).size).toBe(2);
+      expect(new Set(stored.rows.map(row => row['transaction_id'])).size).toBe(1);
+      expect(stored.rows[0]['transaction_id']).not.toBeNull();
+      // 第一次合并时的内容由主干倒着撤掉第二次合并推出：平台的反向补丁把之前没有的字段写成 null（ADMIN-US-290 阶段 C）
+      expect((await projected.readCommit(admin, seed.teamId, seed.appId, head)).records).toEqual({
+        category: { entity: 'AssetCategory', fields: { ...first.records['category'].fields, description: null } }
+      });
       // 逐记录变更日志投影照旧：每次合并改动到的记录各一行，带合并前后的整行
       const log = await pool.query<{ merge_id: string; record_id: string; before_data: unknown; after_data: unknown }>(
         `SELECT merge_id, record_id, before_data, after_data FROM public.admin_changes
@@ -1144,13 +1169,13 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           commits: [{ ...honest, message: 'Tampered' }]
         })
       ).rejects.toMatchObject({ code: 'invalid', message: '版本指纹与内容不一致' });
-      const taskCommits = 'SELECT count(*)::int AS count FROM admin_private.commits WHERE team_id = $1 AND kind = $2';
+      const taskCommits = `SELECT count(*)::int AS count FROM ${teamTables.commits} WHERE team_id = $1 AND kind = $2`;
       expect((await pool.query(taskCommits, [seed.teamId, 'normal'])).rows[0].count).toBe(0);
       await op({ type: 'upload', register: null, taskId: 'task', expectedHead: root, commits: [honest] });
       // 存下的是交换记录本身：记录里的时间与平台算的内容指纹原样落库
       const stored = await pool.query(
         `SELECT content_fingerprint, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
-         FROM admin_private.commits WHERE team_id = $1 AND kind = 'normal'`,
+         FROM ${teamTables.commits} WHERE team_id = $1 AND kind = 'normal'`,
         [seed.teamId]
       );
       expect(stored.rows).toEqual([
@@ -1224,14 +1249,12 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     const short = await measure(3);
     const long = await measure(500);
     expect(long).toEqual(short);
-    // 不再沿祖先链做环检测；为核对父内容只沿任务自己在共同起点之后的提交走一次，读它们对被改动记录的变更
-    expect(long.filter(sql => /RECURSIVE/i.test(sql))).toHaveLength(1);
-    expect(long.filter(sql => /admin_private\.commit_changes\b/.test(sql) && /entity_id = ANY/.test(sql))).toHaveLength(
-      1
-    );
-    // 提交表上的四条：治理行读取时按部分唯一索引取共享分支根、已存在提交的查重、任务路径、追加新提交
-    expect(long.filter(sql => /admin_private\.commits\b/.test(sql))).toHaveLength(4);
-    expect(long.filter(sql => /kind = 'baseline'/.test(sql))).toHaveLength(1);
+    // 不再沿祖先链做环检测；为核对父内容只沿任务自己在共同起点之后的提交走：阶段 C 起守卫预检与平台扩展的 beforeUpload 各走一次
+    // （ADMIN-US-290 构建计划 C2：预检定第一个错误，钩子在引用锁之下再判），次数与历史长度无关
+    expect(long.filter(sql => /RECURSIVE/i.test(sql))).toHaveLength(2);
+    // 提交与单元都在平台的 rx_team.commits / commit_changes（阶段 C）：语句与 3 个版本的链逐条相同（上面的 toEqual），读写都按主键与
+    // 任务路径，不随历史长度变化
+    expect(long.filter(sql => /rx_team\.commits\b/.test(sql)).length).toBeGreaterThan(0);
   }, 60000);
   it('keeps the workspace rows free of commit content: uploading a thousand changed records adds only a small audit event and receipt', async () => {
     const seed = { ...input, teamId: randomUUID(), appId: 'row-size', bootstrapKey: randomUUID() };
@@ -1244,7 +1267,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           (
             await pool.query(
               `SELECT (SELECT pg_column_size(w.*) FROM admin_private.workspaces w WHERE team_id = $1)
-                 + (SELECT pg_column_size(r.*) FROM admin_private.refs r WHERE team_id = $1 AND ref = 'tasks/task')
+                 + (SELECT pg_column_size(r.*) FROM rx_team.refs r WHERE team_id = $1 AND ref = 'tasks/task')
                  + coalesce((SELECT pg_column_size(o.*) FROM admin_private.operations o WHERE team_id = $1 AND operation_id = $2), 0)
                  + coalesce((SELECT pg_column_size(a.*) FROM public.admin_audit a
                      WHERE team_id = $1 AND details->>'operationId' = $2), 0) AS bytes`,
@@ -1322,7 +1345,9 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       records: () => projected.readRecords(historyAdmin, seed.teamId, seed.appId),
       commit: id => projected.readCommit(historyAdmin, seed.teamId, seed.appId, id),
       candidate: id => projected.readCandidate(historyAdmin, seed.teamId, seed.appId, id),
-      history: query => projected.readHistory(historyAdmin, seed.teamId, seed.appId, query)
+      history: query => projected.readHistory(historyAdmin, seed.teamId, seed.appId, query),
+      // 合并经平台（ADMIN-US-290 阶段 C）：平台 US-336 AC#4 拒绝带着已经压缩合并过的提交的分支
+      mergesCarriedSquashed: false
     };
   }
   it.each([3, 11, 27])(
@@ -1340,7 +1365,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         const stats = await replayHistory(seed_, repositoryDriver(seed), 6);
         expect(stats.commits).toBeGreaterThan(5);
         const rows = await pool.query<{ record_id: string }>(
-          'SELECT record_id FROM public.shared_records WHERE team_id = $1',
+          `SELECT record_id FROM ${teamTables.shared} WHERE team_id = $1`,
           [seed.teamId]
         );
         expect(rows.rowCount).toBe(
@@ -1748,7 +1773,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const head = await seededTask(seed, op, 'task');
       await holder.query('BEGIN');
       await holder.query(
-        "SELECT 1 FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'tasks/task' FOR UPDATE",
+        "SELECT 1 FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'tasks/task' FOR UPDATE",
         [seed.teamId, seed.appId]
       );
       const next = signed(
@@ -1760,16 +1785,23 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       // 上传已锁定任务名下（此时为空）的 PR，正等任务引用；等待期间有人在这个任务上建了 PR 并提交
       const upload = op({ type: 'upload', register: null, taskId: 'task', expectedHead: head, commits: [next] });
       await expect(outcomeWithin(upload, 300)).resolves.toBe('pending');
+      // 平台的 PR 行连同 Admin 的 pull_meta（ADMIN-US-290 阶段 C）：一条草稿
       await holder.query(
-        `INSERT INTO admin_private.prs(team_id, app_id, id, task_id, author_id, title, description, target, status, revision)
-         VALUES ($1, $2, 'late-pr', 'task', $3, 'Late', '', 'shared', 'draft', 0)`,
+        `INSERT INTO rx_team.pulls(team_id, app_id, pull_id, source_ref, title, author_id, state, revision, draft,
+           created_at, updated_at)
+         VALUES ($1, $2, 'late-pr', 'tasks/task', 'Late', $3, 'open', 1, true, now(), now())`,
+        [seed.teamId, seed.appId, admin.id]
+      );
+      await holder.query(
+        `INSERT INTO admin_private.pull_meta(team_id, app_id, pull_id, revision, candidate_id, subscribers)
+         VALUES ($1, $2, 'late-pr', 0, NULL, ARRAY[$3])`,
         [seed.teamId, seed.appId, admin.id]
       );
       await holder.query('COMMIT');
       // 上传发现 PR 集合变了，整体重来：新 PR 同样被锁定并随上传过期，修订号前进
       await expect(upload).resolves.toMatchObject({ head: 'task-2' });
       const pr = await pool.query<{ revision: number; candidate_id: string | null }>(
-        "SELECT revision, candidate_id FROM admin_private.prs WHERE team_id = $1 AND id = 'late-pr'",
+        `SELECT revision, candidate_id FROM ${teamTables.prs} WHERE team_id = $1 AND id = 'late-pr'`,
         [seed.teamId]
       );
       expect(pr.rows).toEqual([{ revision: 1, candidate_id: null }]);
@@ -1796,7 +1828,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
   /** 分支引用的头与登记表里接替自它的分支（命令路径与只读投影之外，直接读私有表）。 */
   async function branchOf(seed: { teamId: string; appId: string }, taskId: string) {
     const head = await pool.query<{ head: string }>(
-      'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+      'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
       [seed.teamId, seed.appId, `tasks/${taskId}`]
     );
     const successors = await pool.query<{ id: string }>(
@@ -1838,7 +1870,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         await successions.drop();
       }
       expect(await branchOf(seed, 'task')).toEqual({ head, successors: ['next'] });
-      const stored = await pool.query('SELECT 1 FROM admin_private.commits WHERE team_id = $1 AND id = $2', [
+      const stored = await pool.query(`SELECT 1 FROM ${teamTables.commits} WHERE team_id = $1 AND id = $2`, [
         seed.teamId,
         'task-2'
       ]);
@@ -1902,7 +1934,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       }
       expect(await branchOf(seed, 'first')).toEqual({ head: first, successors: ['first-next'] });
       const prs = await pool.query<{ id: string; task_id: string; status: string; candidate_id: string | null }>(
-        'SELECT id, task_id, status, candidate_id FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 ORDER BY id',
+        `SELECT id, task_id, status, candidate_id FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 ORDER BY id`,
         [seed.teamId, seed.appId]
       );
       expect(prs.rows).toEqual([{ id: 'pr-first', task_id: 'first-next', status: 'review', candidate_id: null }]);
@@ -1922,7 +1954,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         await successions.drop();
       }
       const after = await pool.query<{ id: string }>(
-        'SELECT id FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 ORDER BY id',
+        `SELECT id FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 ORDER BY id`,
         [seed.teamId, seed.appId]
       );
       expect(after.rows).toEqual([{ id: 'pr-first' }]);
@@ -2298,7 +2330,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         await archives.drop();
       }
       const prs = await pool.query<{ id: string; task_id: string; status: string }>(
-        'SELECT id, task_id, status FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 ORDER BY id',
+        `SELECT id, task_id, status FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 ORDER BY id`,
         [seed.teamId, seed.appId]
       );
       expect(prs.rows).toEqual([{ id: 'pr-first', task_id: 'first', status: 'review' }]);
@@ -2391,7 +2423,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       expect(late - early).toBeLessThan(3_000);
       expect(await governance()).toBe(earlyRow);
       const pr = await pool.query(
-        "SELECT pg_column_size(p.*) AS bytes FROM admin_private.prs p WHERE team_id = $1 AND id = 'pr'",
+        `SELECT pg_column_size(p.*) AS bytes FROM ${teamTables.prs} p WHERE team_id = $1 AND id = 'pr'`,
         [seed.teamId]
       );
       expect(Number(pr.rows[0].bytes)).toBeLessThan(1_000);
@@ -2436,9 +2468,9 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       await expect(repository.operation(admin, seed.teamId, seed.appId, upload)).rejects.toMatchObject({
         code: 'diverged'
       });
-      expect(await count("SELECT count(*) FROM admin_private.commits WHERE team_id = $1 AND id = 'c1'")).toBe(1);
+      expect(await count(`SELECT count(*) FROM ${teamTables.commits} WHERE team_id = $1 AND id = 'c1'`)).toBe(1);
       // 根与上传的那一个提交
-      expect(await count('SELECT count(*) FROM admin_private.commits WHERE team_id = $1')).toBe(2);
+      expect(await count(`SELECT count(*) FROM ${teamTables.commits} WHERE team_id = $1`)).toBe(2);
       // 过期回执由之后的普通写事务顺手清掉：下一条命令就删除了上传那条过期回执
       await op({ type: 'task', id: 't0', name: 'T0', expectedHead: root });
       expect(
@@ -2582,31 +2614,33 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       await client.query('BEGIN');
       const root = (
         await client.query<{ id: string }>(
-          "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+          `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
           [seed.teamId, seed.appId]
         )
       ).rows[0].id;
       await client.query(
-        `INSERT INTO admin_private.commits(team_id, app_id, id, parent_ids, kind, author_id, message, created_at, content_fingerprint)
+        `INSERT INTO rx_team.commits(team_id, app_id, commit_id, parent_ids, kind, author_id, message, created_at,
+           content_fingerprint, uploaded_by)
          SELECT $1, $2, size || '-' || i, ARRAY[$3], 'normal', $4, size || ' ' || i,
-           timestamptz '2026-12-01T00:00:00Z' + i * interval '1 second', encode(sha256(convert_to(size || '-' || i, 'UTF8')), 'hex')
+           timestamptz '2026-12-01T00:00:00Z' + i * interval '1 second', encode(sha256(convert_to(size || '-' || i, 'UTF8')), 'hex'),
+           $4
          FROM generate_series(1, 300) AS i CROSS JOIN unnest(ARRAY['big', 'skew']) AS size
          WHERE size = 'big' OR i <= 100`,
         [seed.teamId, seed.appId, root, admin.id]
       );
       await client.query(
-        `INSERT INTO admin_private.commit_changes(team_id, app_id, commit_id, sequence, unit_id, transaction_id, namespace,
+        `INSERT INTO rx_team.commit_changes(team_id, app_id, commit_id, sequence, unit_id, transaction_id, namespace,
            entity, entity_id, operation, patch, inverse_patch, origin)
          SELECT $1, $2, c.id, u, c.id || '-' || u, NULL, 'assets', 'AssetCategory', 'record-' || u, 'update',
            jsonb_build_object('name', 'after ' || c.id), jsonb_build_object('name', 'before ' || c.id), 'local'
-         FROM admin_private.commits c
+         FROM ${teamTables.commits} c
          CROSS JOIN LATERAL generate_series(0, CASE WHEN c.id LIKE 'big-%' THEN 999 ELSE 9 END) AS u
          WHERE c.team_id = $1 AND c.app_id = $2 AND c.kind = 'normal'
          ORDER BY md5(c.id || '-' || u)`,
         [seed.teamId, seed.appId]
       );
-      await client.query('ALTER TABLE admin_private.commit_changes ALTER COLUMN commit_id SET (n_distinct = 50)');
-      await client.query('ANALYZE admin_private.commit_changes');
+      await client.query('ALTER TABLE rx_team.commit_changes ALTER COLUMN commit_id SET (n_distinct = 50)');
+      await client.query('ANALYZE rx_team.commit_changes');
       // 规模复测里这张表远大于 effective_cache_size（镜像默认 128 MB）：按缓存放不下整张表来估随机读的代价
       await client.query("SET LOCAL effective_cache_size = '4MB'");
       const statements: { sql: string; params: unknown[] }[] = [];
@@ -2728,7 +2762,9 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       ]);
       const fixed: Records = {
         ...broken,
-        p2: project('Gemini', { code: 'GE', budget: 1 }),
+        // 清掉取值写成 null（客户端改字段写的就是这种单元）：平台的修改单元按补丁合并字段，补丁里没有的字段原样保留（ADMIN-US-290
+        // 阶段 C），不像 Admin 现行的写法把只在反向补丁里的字段删掉
+        p2: project('Gemini', { code: 'GE', budget: 1, stage: null }),
         m2: milestone('Review', 'p2')
       };
       await op({
@@ -2760,19 +2796,8 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         expectedTarget: root
       });
       expect((await projected.readRecords(admin, seed.teamId, seed.appId)).records).toEqual(fixed);
-      const keys = await pool.query<{ record_id: string; kind: string; field: string; value: string }>(
-        'SELECT record_id, kind, field, value FROM admin_private.record_keys WHERE team_id = $1 ORDER BY record_id, kind, field',
-        [seed.teamId]
-      );
-      expect(keys.rows).toEqual([
-        { record_id: 'm1', kind: 'reference', field: 'projectId', value: 'p1' },
-        { record_id: 'm2', kind: 'reference', field: 'projectId', value: 'p2' },
-        { record_id: 'p1', kind: 'unique', field: 'code', value: '"AP"' },
-        { record_id: 'p1', kind: 'unique', field: 'title', value: '"Apollo"' },
-        { record_id: 'p2', kind: 'unique', field: 'code', value: '"GE"' },
-        { record_id: 'p2', kind: 'unique', field: 'title', value: '"Gemini"' }
-      ]);
-      // 删除仍被引用的项目：未改动的里程碑经键索引被找出来，报关联记录不存在
+      // 唯一与关联检查经平台按字段取值查主干记录（ADMIN-US-290 阶段 C：Admin 的键索引不在了，平台的 findRecords 按规范化的取值比较）
+      // 删除仍被引用的项目：未改动的里程碑经平台的按字段查询被找出来，报关联记录不存在
       await op({
         type: 'task',
         id: 'drop',
@@ -2830,7 +2855,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       );
       expect(rejected).toMatchObject({ code: 'invalid', message: '版本内容与其父版本不一致' });
       const stored = await pool.query(
-        "SELECT id FROM admin_private.commits WHERE team_id = $1 AND kind = 'normal' ORDER BY id",
+        `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND kind = 'normal' ORDER BY id`,
         [seed.teamId]
       );
       expect(stored.rows.map(row => row['id'])).toEqual(['c1']);
@@ -2910,9 +2935,8 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           'm3a.projectId',
           'm3b.projectId'
         ]);
-        const candidateReads = statements.filter(statement =>
-          /public\.shared_records|admin_private\.record_keys/.test(statement.sql)
-        );
+        // ADMIN-US-290 阶段 C 起主干记录在平台的 rx_team.records：候选与合并经平台按记录键与字段取值读
+        const candidateReads = statements.filter(statement => /rx_team\.records\b/.test(statement.sql));
         statements.length = 0;
         // 共享数据还没有改动，仍按同一份候选合并：重新核对同样只读改动过的记录
         const fixedEdit = { ...edited, m3a: milestone('A 3', 'p2'), m3b: milestone('B 3', 'p2') };
@@ -2939,17 +2963,11 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           })
         );
         const mergeReads = statements.filter(
-          statement =>
-            /SELECT/.test(statement.sql) && /public\.shared_records|admin_private\.record_keys/.test(statement.sql)
+          statement => /SELECT/.test(statement.sql) && /rx_team\.records\b/.test(statement.sql)
         );
-        // 每条读取都带记录或键的过滤，从不整表读取共享记录；按键查询走 record_keys 的索引
+        // 每条读取都带记录键或字段取值的过滤，从不整表读取主干记录（语句与参数的形状与主干记录的总数无关，见下面的比较）
         for (const statement of [...candidateReads, ...mergeReads])
-          if (/FROM public\.shared_records/.test(statement.sql) && !/IN \(/.test(statement.sql))
-            expect(statement.params[2], statement.sql).not.toBeNull();
-        for (const statement of candidateReads.filter(item => /admin_private\.record_keys/.test(item.sql))) {
-          const plan = await planOf(statement.sql, statement.params);
-          expect(plan.filter(node => node['Node Type'] === 'Seq Scan').map(node => node['Relation Name'])).toEqual([]);
-        }
+          expect(statement.params.length, statement.sql).toBeGreaterThan(2);
         const shape = (list: typeof statements) =>
           list.map(statement => [
             statement.sql.replace(/\s+/g, ' ').trim(),
@@ -3010,7 +3028,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       );
       expect(await op({ type: 'schema', schema: unique, expectedVersion: 1 }, deployer)).toEqual({ schemaVersion: 2 });
       const versions = await pool.query(
-        'SELECT version FROM admin_private.schemas WHERE team_id = $1 ORDER BY version',
+        'SELECT version FROM admin_private.schema_meta WHERE team_id = $1 ORDER BY version',
         [seed.teamId]
       );
       expect(versions.rows.map(row => row['version'])).toEqual([1, 2]);
