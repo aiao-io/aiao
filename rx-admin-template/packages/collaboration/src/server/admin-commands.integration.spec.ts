@@ -1,9 +1,11 @@
 import {
   mergeTeamPull,
+  parseTeamAutoMergeCommand,
   parseTeamCommitUpload,
   parseTeamMergeCommand,
   pgTeamBoundDatabase,
   pgTeamStore,
+  setTeamAutoMerge,
   uploadTeamCommits,
   type TeamCommitPartition,
   type TeamPullDatabase
@@ -23,7 +25,7 @@ import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
-import { TeamBench, type BenchUnit } from './team-storage.testing.js';
+import { onPlatform, TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -385,12 +387,30 @@ describe('Admin 专属命令读写 rx_team 与附表（构建计划 §4.5，T18�
     ).toEqual([{ read: true }]);
   });
 
-  it('接替登记：进行中的变更请求经平台改指接替分支，候选与自动合并清掉、平台记 retarget 审计；pull_meta 修订号加一；Admin 记接替审计与比对', async () => {
+  it('接替登记：进行中的变更请求经平台改指接替分支，候选与开着的自动合并清掉、平台记 retarget 审计；pull_meta 修订号加一；Admin 记接替审计与比对', async () => {
     const space = await workbench();
     const branch = await pushedBranch(space, owner);
     const pullId = randomUUID();
     const submitted = await space.bench.submit(owner.id, branch.taskId, pullId);
     expect(submitted.candidate.candidateId).toEqual(expect.any(String));
+    // 开着「通过后自动合并」（经平台；Admin 的修订号加一）：接替时两边都清掉它，写回核对引擎与平台的结果一致
+    await onPlatform(service, database =>
+      setTeamAutoMerge(
+        contextOf(database, space.partition, owner.id),
+        pullId,
+        parseTeamAutoMergeCommand({
+          operationId: randomUUID(),
+          enabled: true,
+          expectedRevision: submitted.pull.revision
+        })
+      )
+    );
+    expect(
+      await rows<{ auto_merge_by: string }>(
+        'SELECT auto_merge_by FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
+        [...scope(space), pullId]
+      )
+    ).toEqual([{ auto_merge_by: owner.id }]);
     const trunk = await space.bench.head(adminTrunk);
     const replay = taskCommit({
       id: randomUUID(),
@@ -420,7 +440,7 @@ describe('Admin 专属命令读写 rx_team 与附表（构建计划 §4.5，T18�
         'SELECT revision, candidate_id FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
         [...scope(space), pullId]
       )
-    ).toEqual([{ revision: 1, candidate_id: null }]);
+    ).toEqual([{ revision: 2, candidate_id: null }]);
     expect(
       await rows(
         "SELECT details->>'from' AS from, details->>'to' AS to, actor_id FROM rx_team.audit WHERE team_id = $1 AND app_id = $2 AND kind = 'retarget'",
