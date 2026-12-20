@@ -58,21 +58,21 @@ describe('回滚时列出比目标发布新的迁移', () => {
     const current = {
       migrations: [
         { name: '202611180001_service_role.sql', sha256: 'a' },
-        { name: '202611180002_exchange_commits.sql', sha256: 'b-new' },
+        { name: '202611290001_team_grants.sql', sha256: 'b-new' },
         { name: '202611180003_audit_archive.sql', sha256: 'c' }
       ]
     };
     const target = {
       migrations: [
         { name: '202611180001_service_role.sql', sha256: 'a' },
-        { name: '202611180002_exchange_commits.sql', sha256: 'b-old' }
+        { name: '202611290001_team_grants.sql', sha256: 'b-old' }
       ]
     };
     const notes = await migrationNotes(current, target);
     assert.deepEqual(
       notes.map(note => [note.name, note.change, note.reversible]),
       [
-        ['202611180002_exchange_commits.sql', 'changed', false],
+        ['202611290001_team_grants.sql', 'changed', false],
         ['202611180003_audit_archive.sql', 'added', true]
       ]
     );

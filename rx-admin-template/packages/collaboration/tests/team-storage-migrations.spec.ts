@@ -60,15 +60,17 @@ const teamReadPaths = [
 describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，AC#12）', () => {
   it('没有哪个文件再建或读搬进 rx_team 的 Admin 表', () => {
     const found = migrations.flatMap(({ name, sql }) =>
-      retired.filter(table => new RegExp(`${table.replace('.', '\\.')}\\b`).test(code(sql))).map(table => `${name}：${table}`)
+      retired
+        .filter(table => new RegExp(`${table.replace('.', '\\.')}\\b`).test(code(sql)))
+        .map(table => `${name}：${table}`)
     );
     expect(found).toEqual([]);
   });
 
   it('阶段 M 的成员行锁 lock_members() 随之删掉（Admin 专属命令改按平台的锁顺序只锁用到的成员行，构建计划 C10）', () => {
-    expect(migrations.filter(({ sql }) => code(sql).includes('admin_private.lock_members')).map(({ name }) => name)).toEqual(
-      []
-    );
+    expect(
+      migrations.filter(({ sql }) => code(sql).includes('admin_private.lock_members')).map(({ name }) => name)
+    ).toEqual([]);
   });
 
   it('每个改读 rx_team 的只读投影与读取函数只在新的基线里定义一次', () => {
@@ -86,7 +88,10 @@ describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，A
       expect(sql.indexOf(`CREATE TABLE IF NOT EXISTS admin_private.${table}`), table).toBeGreaterThan(0);
     const firstView = sql.indexOf('CREATE OR REPLACE VIEW');
     expect(sql.indexOf('CREATE TABLE IF NOT EXISTS admin_private.review_meta')).toBeLessThan(firstView);
-    const lastDefinition = Math.max(sql.lastIndexOf('CREATE OR REPLACE VIEW'), sql.lastIndexOf('CREATE OR REPLACE FUNCTION'));
+    const lastDefinition = Math.max(
+      sql.lastIndexOf('CREATE OR REPLACE VIEW'),
+      sql.lastIndexOf('CREATE OR REPLACE FUNCTION')
+    );
     expect(sql.indexOf('admin_private.guard_projection(')).toBeGreaterThan(lastDefinition);
     expect(sql.indexOf('admin_private.unverified_read_paths()')).toBeGreaterThan(lastDefinition);
   });

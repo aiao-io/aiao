@@ -22,8 +22,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- 团队页分页（PR 与本人任务按创建顺序倒序取一页）
-CREATE INDEX IF NOT EXISTS prs_order ON admin_private.prs (team_id, app_id, seq);
+-- 团队页分页（本人任务按创建顺序倒序取一页；PR 的分页索引在 rx_team.pulls 上，见 202612200290_team_storage.sql）
 CREATE INDEX IF NOT EXISTS tasks_owner ON admin_private.tasks (team_id, app_id, owner_id, seq);
 
 -- 当前用户能否管理成员：邀请只对管理者可见。与 can_read() 同样以定义者身份读成员表。
@@ -46,8 +45,8 @@ GRANT EXECUTE ON FUNCTION admin_private.can_manage(text, text), admin_private.ca
 -- 只读投影：视图以所有者身份读私有表，可见范围写在视图条件里（等价于 RLS：can_read 成员资格，通知与回执另限本人，
 -- 邀请另限管理者）；security_barrier 保证调用方的筛选条件不会先于这些条件求值而泄露行。
 -- 不暴露的列：邀请令牌摘要、请求指纹、初始化密钥、提交内容指纹。
--- 工作区行（public.admin_workspaces）与提交元数据（public.admin_commits）、沿提交图的读取函数在 202611180002 里按交换格式定义：
--- 它们引用的提交表列在那里才有，放在这里的话，新结构的库上重跑本文件会因为列不存在或视图删列而失败。
+-- 读平台存储的投影与读取函数（工作区行、共享头与共享记录、提交、分支、变更请求、候选、审核与数据模式）自 ADMIN-US-290 阶段 C 起
+-- 只在 202612200290_team_storage.sql 里定义一次：它们读 rx_team 的表与 Admin 的附表，附表在那个文件里建。
 CREATE OR REPLACE VIEW public.admin_members WITH (security_barrier = true) AS
   SELECT m.team_id, m.app_id, m.user_id, m.email, m.permissions, m.generation, m.seq
   FROM admin_private.memberships m
@@ -60,42 +59,6 @@ CREATE OR REPLACE VIEW public.admin_invitations WITH (security_barrier = true) A
   FROM rx_team.invitations i
   JOIN admin_private.workspaces w ON w.team_id = i.team_id
   WHERE admin_private.can_manage(w.team_id, w.app_id);
--- 分支投影的接替三列（接替自、原起点、被谁接替）由 202612040256 追加：这里只在投影还不存在时建出最初的样子，按名称顺序重跑时
--- 不把追加的列写回去（CREATE OR REPLACE VIEW 不能删列）
-DO $$ BEGIN
-  IF to_regclass('public.admin_tasks') IS NULL THEN
-    CREATE VIEW public.admin_tasks WITH (security_barrier = true) AS
-      SELECT t.team_id, t.app_id, t.id, t.name, t.owner_id, t.base, t.origin_task_id, r.head, t.seq
-      FROM admin_private.tasks t
-      JOIN admin_private.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
-      WHERE admin_private.can_read(t.team_id, t.app_id);
-  END IF;
-END $$;
--- 202612060263 在末尾追加自动合并三列：这里只在投影不存在时创建，按名称顺序重跑时不删掉追加的列
-DO $$ BEGIN
-  IF to_regclass('public.admin_prs') IS NULL THEN
-    CREATE VIEW public.admin_prs WITH (security_barrier = true) AS
-      SELECT p.team_id, p.app_id, p.id, p.task_id, p.author_id, p.title, p.description, p.target, p.status, p.revision,
-        p.candidate_id, p.subscribers, p.seq
-      FROM admin_private.prs p
-      WHERE admin_private.can_read(p.team_id, p.app_id);
-  END IF;
-END $$;
--- 202612070257 在末尾追加覆盖标注一列：这里只在投影不存在时创建，按名称顺序重跑时不删掉追加的列
-DO $$ BEGIN
-  IF to_regclass('public.admin_candidates') IS NULL THEN
-    CREATE VIEW public.admin_candidates WITH (security_barrier = true) AS
-      SELECT c.team_id, c.app_id, c.id, c.pr_id, c.base, c.source, c.target, c.schema_version, c.policy_version,
-        c.resolutions, c.conflicts, c.checks, c.actor_id, c.at, c.changes, c.seq
-      FROM admin_private.candidates c
-      WHERE admin_private.can_read(c.team_id, c.app_id);
-  END IF;
-END $$;
-CREATE OR REPLACE VIEW public.admin_reviews WITH (security_barrier = true) AS
-  SELECT r.team_id, r.app_id, r.id, r.pr_id, r.reviewer_id, r.source, r.candidate_id, r.stage_id, r.decision,
-    r.generation, r.revision, r.reason, r.at, r.dismissed_reviewer_id, r.seq
-  FROM admin_private.reviews r
-  WHERE admin_private.can_read(r.team_id, r.app_id);
 CREATE OR REPLACE VIEW public.admin_threads WITH (security_barrier = true) AS
   SELECT t.team_id, t.app_id, t.id, t.pr_id, t.candidate_id, t.record_id, t.field, t.required, t.resolved,
     t.resolved_candidate_id, t.revision, t.seq
@@ -122,36 +85,13 @@ CREATE OR REPLACE VIEW public.admin_receipts WITH (security_barrier = true) AS
   FROM admin_private.operations o
   WHERE o.actor_id = auth.uid()::text AND o.at > (extract(epoch FROM now()) * 1000)::bigint - 2592000000
     AND admin_private.can_read(o.team_id, o.app_id);
-CREATE OR REPLACE VIEW public.admin_schemas WITH (security_barrier = true) AS
-  SELECT s.team_id, s.app_id, s.version, s.manifest, s.created_at
-  FROM admin_private.schemas s
-  WHERE admin_private.can_read(s.team_id, s.app_id);
-
--- 共享记录连同共享头：同一条语句读出，客户端据头判断记录与它手里的版本是否一致
-CREATE OR REPLACE FUNCTION public.admin_shared_records(p_team_id text, p_app_id text, p_record_ids text[] DEFAULT NULL)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT jsonb_build_object(
-    'head', (SELECT r.head FROM admin_private.refs r
-      WHERE r.team_id = p_team_id AND r.app_id = p_app_id AND r.ref = 'shared'),
-    'records', (SELECT coalesce(jsonb_agg(jsonb_build_object('record_id', s.record_id, 'entity', s.entity,
-        'fields', s.fields) ORDER BY s.record_id), '[]'::jsonb)
-      FROM public.shared_records s
-      WHERE s.team_id = p_team_id AND s.app_id = p_app_id
-        AND (p_record_ids IS NULL OR s.record_id = ANY (p_record_ids))))
-  WHERE admin_private.can_read(p_team_id, p_app_id)
-$$;
-
 -- 授权：Supabase 给 public 下新建的视图与函数默认授予 anon / authenticated 全部权限，这里收回，只给登录用户读。
-REVOKE ALL ON public.admin_members, public.admin_invitations, public.admin_tasks,
-  public.admin_prs, public.admin_candidates, public.admin_reviews, public.admin_threads, public.admin_comments,
-  public.admin_notifications, public.admin_receipts, public.admin_schemas
+REVOKE ALL ON public.admin_members, public.admin_invitations, public.admin_threads, public.admin_comments,
+  public.admin_notifications, public.admin_receipts
   FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.admin_members, public.admin_invitations, public.admin_tasks,
-  public.admin_prs, public.admin_candidates, public.admin_reviews, public.admin_threads, public.admin_comments,
-  public.admin_notifications, public.admin_receipts, public.admin_schemas
+GRANT SELECT ON public.admin_members, public.admin_invitations, public.admin_threads, public.admin_comments,
+  public.admin_notifications, public.admin_receipts
   TO authenticated;
-REVOKE ALL ON FUNCTION public.admin_shared_records(text, text, text[]) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_shared_records(text, text, text[]) TO authenticated;
 
 -- 私有频道的授权（Realtime 在加入频道与令牌刷新时以登录用户身份对 realtime.messages 试读、试写）：
 -- 只有该团队与应用的可读成员能接收广播与在线状态，也只能上报在线状态；广播只由命令事务经 realtime.send() 写入。

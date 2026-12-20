@@ -23,17 +23,17 @@
 --   审计详情与引擎的白名单（协作包 audit-details.ts 的 memberAuditFields）、快照（脱敏邮箱与角色）逐项相同；每个团队的每个工作区
 --   （部署里只有一个）各写一份：审计、通知、版本行修订号与审计条数各加一，再以新修订号在 collab:<团队>:<应用> 上广播 changed。
 --   一个事务一个操作 ID（admin.team_operation，事务内有效）。团队没有任何工作区时报错（失败关闭）：没有地方审计，就不让成员改动提交。
--- 三、引擎读成员行改经 lock_members()（只给协作专用角色）：团队的全部成员按 user_id 顺序加 FOR SHARE，与平台的 pull_members() 同序。
---   引擎的裁决要读别人的权限（阶段的审核人、合并时计入的批准、通知的管理者），只锁调用者会让合并算进一名刚被降级的审核人。
+-- 三、阶段 M 的引擎经 lock_members() 共享锁团队的全部成员行；ADMIN-US-290 阶段 C 起 Admin 专属命令按平台的锁顺序只锁用到的成员行
+--   （团队行 FOR NO KEY UPDATE → 平台的 rx_team.pull_members()，构建计划 C10、§6），lock_members() 随之删掉。降级与批准照旧不能交错：
+--   两边都先锁团队行，平台在团队行之下以 FOR SHARE 读审核人的成员行。
 --
 -- 锁顺序：成员与邀请命令先锁团队行（FOR NO KEY UPDATE）再锁邀请或成员行，触发器写审计时对工作区行取 KEY SHARE（外键），最后改版本行；
--- 引擎命令先对工作区行加 FOR SHARE（策略与数据模式 FOR NO KEY UPDATE，与 KEY SHARE 相容），再经 lock_members() 共享锁成员行，版本行
--- 同样最后。两边都只在最后一步碰版本行，没有环。例外：删工作区时 team_cleanup()（202611290001_team_grants.sql，AFTER DELETE，已持着
--- 工作区行）再锁团队行，与成员命令「团队行 → 工作区行的 KEY SHARE」交错可能成环，PostgreSQL 中止其中一个事务；只有夹具、用例与演练
--- 删工作区（D-25：部署只有一个工作台、不删），部署里不发生。
+-- 变更请求命令与 Admin 专属命令同样先锁团队行（上传只锁调用者的成员行），版本行同样最后。两边都只在最后一步碰版本行，没有环。例外：
+-- 删工作区时 team_cleanup()（202611290001_team_grants.sql，AFTER DELETE，已持着工作区行）再锁团队行，与成员命令「团队行 → 工作区行的
+-- KEY SHARE」交错可能成环，PostgreSQL 中止其中一个事务；只有夹具、用例与演练删工作区（D-25：部署只有一个工作台、不删），部署里不发生。
 --
--- 函数都是定义者权限、search_path 为空；除 lock_members() 外只给迁移所有者（触发器以所有者身份调用它们）。可重复执行：函数
--- CREATE OR REPLACE，触发器 DROP IF EXISTS 之后再建，都在同一个事务里，别的连接看不到触发器不在的时刻。
+-- 函数都是定义者权限、search_path 为空，只给迁移所有者（触发器以所有者身份调用它们）。可重复执行：函数 CREATE OR REPLACE，触发器
+-- DROP IF EXISTS 之后再建，都在同一个事务里，别的连接看不到触发器不在的时刻。
 BEGIN;
 
 -- 脱敏邮箱：与 audit-details.ts 的 maskEmail() 同一口径——保留本地部分的第一个字符，其余换成 ***，域名保留，一律小写；
@@ -53,7 +53,8 @@ $$;
 REVOKE ALL ON FUNCTION admin_private.mask_email(text) FROM PUBLIC, anon, authenticated;
 
 -- 名下进行中的工作（C09 的口径，与 pg-workspace.ts 的 ownedWork() 和浏览器的 CollaborationReader.ownedWork() 同一份）：分支按状态行里的
--- 当前所有者计，排除已归档、已删除、已合并与已被接替的；变更请求按来源分支的当前所有者与状态（草稿、审核中）计
+-- 当前所有者计，排除已归档、已删除、已合并与已被接替的；变更请求按来源分支的当前所有者与状态（草稿、审核中，即平台上打开着的 PR）计。
+-- ADMIN-US-290 阶段 C 起变更请求在平台的 rx_team.pulls（来源引用 tasks/<分支>，状态 open / closed / merged 加草稿标记）。
 CREATE OR REPLACE FUNCTION admin_private.owned_work(p_team_id text, p_app_id text, p_user_id text)
 RETURNS TABLE (branches bigint, requests bigint)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -61,28 +62,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     (SELECT pg_catalog.count(*) FROM admin_private.task_states s
      WHERE s.team_id = p_team_id AND s.app_id = p_app_id AND s.owner_id = p_user_id
        AND s.archived_at IS NULL AND s.deleted_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM admin_private.prs p
-         WHERE p.team_id = s.team_id AND p.app_id = s.app_id AND p.task_id = s.task_id AND p.status = 'merged')
+       AND NOT EXISTS (SELECT 1 FROM rx_team.pulls p
+         WHERE p.team_id = s.team_id AND p.app_id = s.app_id AND p.source_ref = 'tasks/' || s.task_id
+           AND p.state = 'merged')
        AND NOT EXISTS (SELECT 1 FROM admin_private.tasks n
          WHERE n.team_id = s.team_id AND n.app_id = s.app_id AND n.succeeded_from = s.task_id)),
-    (SELECT pg_catalog.count(*) FROM admin_private.prs p
-     JOIN admin_private.task_states s ON s.team_id = p.team_id AND s.app_id = p.app_id AND s.task_id = p.task_id
-     WHERE p.team_id = p_team_id AND p.app_id = p_app_id AND s.owner_id = p_user_id AND p.status IN ('draft', 'review'))
+    (SELECT pg_catalog.count(*) FROM rx_team.pulls p
+     JOIN admin_private.task_states s ON s.team_id = p.team_id AND s.app_id = p.app_id AND 'tasks/' || s.task_id = p.source_ref
+     WHERE p.team_id = p_team_id AND p.app_id = p_app_id AND s.owner_id = p_user_id AND p.state = 'open')
 $$;
 REVOKE ALL ON FUNCTION admin_private.owned_work(text, text, text) FROM PUBLIC, anon, authenticated;
-
--- 引擎读成员行（见文件开头第三节）：团队的全部成员，按 user_id 顺序加 FOR SHARE；只给协作专用角色
-CREATE OR REPLACE FUNCTION admin_private.lock_members(p_team_id text)
-RETURNS TABLE (user_id text, email text, permissions text[], generation integer, active boolean, seq bigint)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT m.user_id, m.email, m.permissions, m.generation, m.active, m.seq
-  FROM rx_team.members m
-  WHERE m.team_id = p_team_id
-  ORDER BY m.user_id
-  FOR SHARE OF m
-$$;
-REVOKE ALL ON FUNCTION admin_private.lock_members(text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION admin_private.lock_members(text) TO admin_collaboration;
 
 -- 这个事务的操作 ID：第一次取时生成并记在事务内有效的设置里，之后同一个事务取到的都是它
 CREATE OR REPLACE FUNCTION admin_private.team_operation()

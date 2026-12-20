@@ -145,7 +145,7 @@
         "command": "node scripts/generate-sql.mjs"
       },
       "metadata": {
-        "description": "US-915, ADMIN-US-290 phase M: rewrite the five generated product migrations in src/server/sql-templates.ts (caller grants, audit archive, invitation preview and quota from @aiao/supabase-sql templates with the Admin parameters; role_of() from rolePresets)"
+        "description": "US-915, ADMIN-US-290 phases M and C: rewrite the four generated product migrations in src/server/sql-templates.ts (audit archive, invitation preview and quota from @aiao/supabase-sql templates with the Admin parameters; role_of() from rolePresets)"
       }
     },
     "sql-templates-parity": {

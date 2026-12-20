@@ -484,12 +484,36 @@ export async function teamSqlDirectory(from: string = path.dirname(fileURLToPath
 
 /**
  * 库的起点：空库、已按本安装集装好、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、阶段 M 之前装的库（`admin_private.memberships`
- * 还是表或还有 `admin_private.invitations`，ADMIN-US-290 阶段 M）、只装了产品迁移、平台对象装到一半，或 `public`
- * 里已有安装集之外的对象（平台系统表脚本末尾的整库授权会落到它们上面；库里已经有平台对象时，升级还会把别的应用对授权函数与分区函数
- * 的覆盖换掉）。
+ * 还是表或还有 `admin_private.invitations`，ADMIN-US-290 阶段 M）、阶段 C 之前装的库（还有任何一张搬进 `rx_team` 的存储表，
+ * ADMIN-US-290 阶段 C）、只装了产品迁移、平台对象装到一半，或 `public` 里已有安装集之外的对象（平台系统表脚本末尾的整库授权会落到
+ * 它们上面；库里已经有平台对象时，升级还会把别的应用对授权函数与分区函数的覆盖换掉）。
  */
 export type StartPointKind =
-  'empty' | 'installed' | 'team-partial' | 'pre-team-members' | 'product-only' | 'partial' | 'occupied';
+  | 'empty'
+  | 'installed'
+  | 'team-partial'
+  | 'pre-team-members'
+  | 'pre-team-storage'
+  | 'product-only'
+  | 'partial'
+  | 'occupied';
+
+/**
+ * 阶段 C 搬进 `rx_team` 的 Admin 存储表（ADMIN-US-290 阶段 C，构建计划 §3.1、C16）：共享数据、提交、引用、PR、候选、审核、策略、数据模式
+ * 与唯一值索引。库里还有任何一张就是阶段 C 之前装的，起点 `pre-team-storage`：存储不原地搬迁，从空库重建（D-31、D-42 第 4 项）。
+ */
+export const legacyStorageTables = Object.freeze([
+  'admin_private.commits',
+  'admin_private.commit_changes',
+  'admin_private.refs',
+  'admin_private.prs',
+  'admin_private.candidates',
+  'admin_private.reviews',
+  'admin_private.policies',
+  'admin_private.schemas',
+  'admin_private.record_keys',
+  'public.shared_records'
+]);
 
 /** 起点判定的结果：类型与判定依据（给运维看的逐条事实）。 */
 export interface StartPoint {
@@ -510,6 +534,8 @@ interface Inventory {
   team: string[];
   /** 阶段 M 之前的成员与邀请表（`admin_private.memberships` 是表、`admin_private.invitations` 在）。 */
   legacyMembers: string[];
+  /** 阶段 C 之前的存储表（{@link legacyStorageTables} 里还在的）。 */
+  legacyStorage: string[];
 }
 
 async function inventory(connection: InstallConnection): Promise<Inventory> {
@@ -544,7 +570,9 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
           WHERE c.oid = pg_catalog.to_regclass('admin_private.memberships') AND c.relkind = 'r')
           THEN 'admin_private.memberships (table)' END),
         (CASE WHEN pg_catalog.to_regclass('admin_private.invitations') IS NOT NULL THEN 'admin_private.invitations' END)
-      ) AS m(found) WHERE m.found IS NOT NULL) AS legacy_members`);
+      ) AS m(found) WHERE m.found IS NOT NULL) AS legacy_members,
+      ARRAY(SELECT t FROM pg_catalog.unnest(ARRAY[${quote(legacyStorageTables)}]) WITH ORDINALITY AS l(t, position)
+        WHERE pg_catalog.to_regclass(t) IS NOT NULL ORDER BY l.position) AS legacy_storage`);
   const row = rows[0] as {
     admin: boolean;
     tables: string[];
@@ -555,6 +583,7 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     others: string[];
     team: string[];
     legacy_members: string[];
+    legacy_storage: string[];
   };
   return {
     admin: row.admin,
@@ -565,7 +594,8 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
     realtime: row.realtime,
     others: row.others,
     team: row.team,
-    legacyMembers: row.legacy_members
+    legacyMembers: row.legacy_members,
+    legacyStorage: row.legacy_storage
   };
 }
 
@@ -605,6 +635,10 @@ export async function detectStartPoint(connection: InstallConnection): Promise<S
     evidence.push(`member tables from before ADMIN-US-290 phase M: ${found.legacyMembers.join(', ')}`);
     return { kind: 'pre-team-members', evidence };
   }
+  if (found.admin && found.legacyStorage.length) {
+    evidence.push(`storage tables from before ADMIN-US-290 phase C: ${found.legacyStorage.join(', ')}`);
+    return { kind: 'pre-team-storage', evidence };
+  }
   if (!found.admin && found.others.length) {
     evidence.push(
       `public has objects outside the install set: ${found.others.slice(0, 10).join(', ')}${found.others.length > 10 ? ', …' : ''}`
@@ -635,6 +669,8 @@ export class InstallRefused extends Error {
         'public is not empty: it holds objects outside the Admin install set (another app, the platform test fixtures or demo SQL); the system tables script grants every table and sequence in public to anon and authenticated, and the upgrade replaces the caller functions; install into an empty Supabase project'
       : startPoint.kind === 'pre-team-members' ?
         'This database was installed before members and invitations moved to the platform team SQL (ADMIN-US-290 phase M): its member and invitation tables are not converted in place; rebuild from an empty database (D-31, D-42 item 4)'
+      : startPoint.kind === 'pre-team-storage' ?
+        'This database was installed before shared data, versions, change requests, previews, reviews and the workbench moved to the platform team storage (ADMIN-US-290 phase C): its storage tables are not converted in place; rebuild from an empty database (D-31, D-42 item 4)'
       : startPoint.kind === 'product-only' ?
         'This database only has the product migrations: the platform SQL is not added in place (the system tables script would grant on the existing Admin objects); rebuild from an empty database (D-31)'
       : startPoint.kind === 'team-partial' || startPoint.kind === 'empty' ?
@@ -812,7 +848,7 @@ async function runTeam(
  *
  * @param connection - 迁移所有者（Supabase 的 postgres 角色）的单个连接（{@link SingleConnection}，传连接池时报错）
  * @returns 起点、模式、执行的平台脚本、团队 SQL 与产品迁移
- * @throws InstallRefused 起点是只装了产品迁移、平台对象装到一半或 `public` 里有安装集之外的对象
+ * @throws InstallRefused 起点是阶段 M 或阶段 C 之前装的库、只装了产品迁移、平台对象装到一半或 `public` 里有安装集之外的对象
  */
 export async function installAdmin(connection: SingleConnection, options: InstallOptions = {}): Promise<InstallReport> {
   requireSingleConnection(connection, 'installAdmin()');
@@ -849,7 +885,7 @@ export async function installAdmin(connection: SingleConnection, options: Instal
 /**
  * 在已按本安装集装好的库上只重跑产品迁移（迁移幂等的用例与逐文件重跑的夹具用），一并先重跑团队 SQL（ADMIN-US-290：产品迁移
  * 依赖团队 SQL 建的角色与表；与安装一样在每个文件的事务里做同样的核对，守卫触发器按登记的安装基线）：起点不是「已装好」时拒绝，所以
- * 不能用它在空库、团队 SQL 没装齐、阶段 M 之前装的或只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「开头到 BEGIN、快照、
+ * 不能用它在空库、团队 SQL 没装齐、阶段 M 或阶段 C 之前装的、只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「开头到 BEGIN、快照、
  * 其余部分、核对、提交」是几条消息，要落在同一个连接上：只收单个连接（{@link SingleConnection}），传连接池时在发出任何语句之前报错；
  * 集成用例经 `test-database.testing.ts` 的 `rerunProductMigrationsOn()` 借出连接再调。
  *

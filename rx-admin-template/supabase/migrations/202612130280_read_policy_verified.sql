@@ -13,10 +13,12 @@
 -- 本迁移只做核对：admin_private.unverified_read_paths() 列出读成员行却没有核对邮箱验证的函数与视图，迁移在有遗漏时失败，
 -- 迁移核对也读它。新增直接读成员行来放行读取的函数或视图，要么经 can_read() / can_manage() 判定，要么调用 caller_verified()。
 -- 触发器函数不算读取路径：客户端调不到它们（只能由触发器调用），例如挂在平台成员表与邀请表上写审计与通知的触发器（ADMIN-US-290）。
--- 阶段 M 起成员与邀请在平台的 rx_team.members / rx_team.invitations（ADMIN-US-290）：Admin 建的、客户端（anon 或 authenticated）能执行
--- 或能读的函数与视图直接读这两张表时同样要核对邮箱验证；经授权快照的 rx_caller_scopes() 判定也算（快照只交给邮箱已验证的调用者）。
--- 平台自己的 public.rx_team_* 函数不在核对之内（由平台的参考 SQL 负责），只给专用角色或迁移所有者的（锁成员行的 lock_members()、
--- 成员的兼容视图、遮掩邮箱等内部函数）客户端调不到，同样不算。
+-- 阶段 M 起成员与邀请在平台的 rx_team.members / rx_team.invitations，阶段 C 起共享数据、提交、引用、变更请求、预览、审核与工作台也在
+-- rx_team（ADMIN-US-290，构建计划 §9）：Admin 建的、客户端（anon 或 authenticated）能执行或能读的函数与视图直接读 rx_team 的任何对象时
+-- 同样要核对邮箱验证；经授权快照的 rx_caller_scopes() 判定也算（快照只交给邮箱已验证的调用者）。读 rx_team 的读取路径大多建在本文件
+-- 之后（202612200290_team_storage.sql），那个文件末尾再跑一次同样的核对。
+-- 平台自己的 public.rx_team_* 函数不在核对之内（由平台的参考 SQL 负责），只给专用角色或迁移所有者的（成员的兼容视图、遮掩邮箱、
+-- 名下进行中的工作等内部函数）客户端调不到，同样不算。
 -- 可重复执行。
 BEGIN;
 
@@ -51,9 +53,10 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
       AND d.body NOT LIKE '%can_manage(%'
       AND d.body NOT LIKE '%email_confirmed_at%'
     ) OR (
-      -- 客户端调得到、直接读平台成员表或邀请表的 Admin 函数与视图（ADMIN-US-290 阶段 M）：同样要核对邮箱验证，或经授权快照判定
+      -- 客户端调得到、直接读 rx_team 的 Admin 函数与视图（ADMIN-US-290 阶段 M 的成员表与邀请表，阶段 C 起的全部平台存储）：同样要核对
+      -- 邮箱验证，或经授权快照判定
       d.reachable AND pg_catalog.left(d.name, 24) <> 'function public.rx_team_'
-      AND (d.body LIKE '%rx_team.members%' OR d.body LIKE '%rx_team.invitations%')
+      AND d.body LIKE '%rx_team.%'
       AND d.body NOT LIKE '%caller_verified()%'
       AND d.body NOT LIKE '%can_read(%'
       AND d.body NOT LIKE '%can_manage(%'

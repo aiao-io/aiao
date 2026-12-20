@@ -10,11 +10,10 @@ BEGIN;
 --   3. 存量回填：每条已有分支一行（名称与所有者取自分支表，其余为初始值），ON CONFLICT DO NOTHING。
 --   4. 分支表的插入后触发器：每条新登记的分支在同一事务里得到初始状态行。放在数据库而不放在写回层，是因为函数回滚到上一版之后旧引擎
 --      照样会建分支（task、fork、首次推送登记与接替登记），状态行也不能缺。SECURITY INVOKER：以插入者（专用角色）的权限写状态表。
---   5. 只读投影 public.admin_tasks 改写：名称与所有者改从状态行取（内连接：每条分支都有状态行，由回填与触发器保证，不靠视图兜底），
---      在末尾追加归档时间、删除时间、状态修订号、最后一次变化的时间与操作者，以及两个现算的布尔列——deleted（已删除）与 in_archive
---      （进「已归档」分区：我归档的、名下有已合并变更请求的、已被接替的）。已有列的名字、类型与顺序不变（含 202612040256 追加的接替三列），
---      CREATE OR REPLACE VIEW 保留原有授权；可见范围仍只有 can_read。已删除的行照常返回：历史与审计按标识读名称时要用，列表查询自己过滤。
--- 全部语句幂等，可重复执行；202611170004 与 202612040256 的投影语句只在需要时执行，按名称顺序重跑全部迁移时不把这里追加的列删掉。
+--   5. 只读投影 public.admin_tasks：名称与所有者从状态行取（内连接：每条分支都有状态行，由触发器保证，不靠视图兜底），带出归档时间、
+--      删除时间、状态修订号、最后一次变化的时间与操作者，以及两个现算的布尔列——deleted（已删除）与 in_archive（进「已归档」分区：我归档的、
+--      名下有已合并变更请求的、已被接替的）。投影自 ADMIN-US-290 阶段 C 起读平台的引用与 PR，只在 202612200290_team_storage.sql 里定义。
+-- 全部语句幂等，可重复执行。
 
 -- 1. 状态表
 CREATE TABLE IF NOT EXISTS admin_private.task_states (
@@ -62,29 +61,6 @@ END $$;
 REVOKE ALL ON FUNCTION admin_private.task_state_on_insert() FROM PUBLIC, anon, authenticated;
 CREATE OR REPLACE TRIGGER task_state_on_insert AFTER INSERT ON admin_private.tasks
   FOR EACH ROW EXECUTE FUNCTION admin_private.task_state_on_insert();
-
--- 5. 投影：名称与所有者取自状态行，末尾追加可变状态与两个现算列（in_archive 的已合并按 prs_task 判，已被接替按唯一部分索引判）
---    只在投影还没有 in_archive 时执行：分支移交（202612060254）在这之后又追加了列，按名称顺序重跑时这里不能把那些列删掉
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_attribute
-      WHERE attrelid = 'public.admin_tasks'::regclass AND attname = 'in_archive' AND NOT attisdropped) THEN
-    CREATE OR REPLACE VIEW public.admin_tasks WITH (security_barrier = true) AS
-      SELECT t.team_id, t.app_id, t.id, st.name, st.owner_id, t.base, t.origin_task_id, r.head, t.seq,
-        t.succeeded_from, t.origin_base, n.id AS succeeded_by,
-        st.archived_at, st.deleted_at, st.revision AS state_revision, st.changed_at AS state_changed_at,
-        st.changed_by AS state_changed_by,
-        st.deleted_at IS NOT NULL AS deleted,
-        (st.archived_at IS NOT NULL OR n.id IS NOT NULL OR EXISTS (
-          SELECT 1 FROM admin_private.prs p
-          WHERE p.team_id = t.team_id AND p.app_id = t.app_id AND p.task_id = t.id AND p.status = 'merged'
-        )) AS in_archive
-      FROM admin_private.tasks t
-      JOIN admin_private.task_states st ON st.team_id = t.team_id AND st.app_id = t.app_id AND st.task_id = t.id
-      JOIN admin_private.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
-      LEFT JOIN admin_private.tasks n ON n.team_id = t.team_id AND n.app_id = t.app_id AND n.succeeded_from = t.id
-      WHERE admin_private.can_read(t.team_id, t.app_id);
-  END IF;
-END $$;
 
 -- PostgREST 重新加载结构缓存
 NOTIFY pgrst, 'reload schema';

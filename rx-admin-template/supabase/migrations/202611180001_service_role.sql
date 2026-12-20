@@ -14,34 +14,29 @@ DO $$ BEGIN
 END $$;
 
 REVOKE ALL ON ALL TABLES IN SCHEMA admin_private FROM admin_collaboration;
-REVOKE ALL ON public.shared_records, public.admin_shared, public.admin_audit, public.admin_changes,
-  public.admin_workspace_versions FROM admin_collaboration;
+REVOKE ALL ON public.admin_audit, public.admin_changes, public.admin_workspace_versions FROM admin_collaboration;
 -- schema 的使用权同样先收回再授予：202611160001 重跑时会先收回再授予 authenticated 的使用权，ACL 里的顺序随之变化；
 -- 这里收回再授予，重跑后的 ACL 与第一次执行逐项相同（ADMIN-US-217 AC#1 的结构导出比对发现）
 REVOKE ALL ON SCHEMA admin_private FROM admin_collaboration;
 GRANT USAGE ON SCHEMA admin_private TO admin_collaboration;
 
--- 治理行：命令只读名称、初始化归属与两个版本号，只改两个版本号（行锁 FOR SHARE / FOR UPDATE 要求对至少一列有 UPDATE 权限）；
--- 初始化密钥不授予，新建工作区只由初始化以迁移所有者执行
-GRANT SELECT (team_id, app_id, name, initial_admin_id, schema_version, policy_version),
-  UPDATE (schema_version, policy_version) ON admin_private.workspaces TO admin_collaboration;
--- 引用、PR、讨论、评论与通知：命令读取、新增并按差异改写
-GRANT SELECT, INSERT, UPDATE ON admin_private.refs, admin_private.prs, admin_private.threads,
-  admin_private.comments, admin_private.notifications TO admin_collaboration;
+-- 治理行：命令只读名称与初始化归属，不改写、不加锁（ADMIN-US-290 阶段 C：数据模式与规则的版本在平台的工作台行上，锁顺序随平台，
+-- 没有治理行锁）；初始化密钥不授予，新建工作区只由初始化以迁移所有者执行
+GRANT SELECT (team_id, app_id, name, initial_admin_id) ON admin_private.workspaces TO admin_collaboration;
+-- 讨论、评论与通知：命令读取、新增并按差异改写
+GRANT SELECT, INSERT, UPDATE ON admin_private.threads, admin_private.comments, admin_private.notifications
+  TO admin_collaboration;
 -- 成员（ADMIN-US-290 阶段 M）：成员与邀请只经平台的 rx_team_* RPC 写，命令只读成员的兼容视图（引擎锁成员行经定义者函数
 -- admin_private.lock_members()，202612190290）；成员的分支用量按条件累加，读取、新增与改写用量两列，不删除
 GRANT SELECT ON admin_private.memberships TO admin_collaboration;
 GRANT SELECT, INSERT, UPDATE ON admin_private.member_usage TO admin_collaboration;
--- 只追加的表：策略、数据模式、任务元数据、候选、审核、提交与字段级变更，不能改写也不能删除
-GRANT SELECT, INSERT ON admin_private.policies, admin_private.schemas, admin_private.tasks, admin_private.candidates,
-  admin_private.reviews, admin_private.commits, admin_private.commit_changes TO admin_collaboration;
+-- 只追加的表：任务元数据，不能改写也不能删除
+GRANT SELECT, INSERT ON admin_private.tasks TO admin_collaboration;
 -- 回执：过期清理要删除并先对待删的行加锁（FOR UPDATE SKIP LOCKED 要求 UPDATE 权限），因此只多授予 at 一列的 UPDATE
 GRANT SELECT, INSERT, DELETE, UPDATE (at) ON admin_private.operations TO admin_collaboration;
--- 共享记录的键索引与共享记录：只有合并事务与数据模式登记改写它们
-GRANT SELECT, INSERT, DELETE ON admin_private.record_keys TO admin_collaboration;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.shared_records TO admin_collaboration;
--- 公开投影的写入：共享头与版本行只改对应列，审计与逐记录变更日志只追加
-GRANT SELECT, UPDATE (head) ON public.admin_shared TO admin_collaboration;
+-- 共享数据、提交、引用、PR、候选、审核与工作台自 ADMIN-US-290 阶段 C 起在 rx_team：专用角色经继承的 rx_team_commands 成员资格
+-- （202611290001_team_grants.sql）拿到平台给命令入口的最小权限与行级策略，这里不再授予任何 Admin 的存储表
+-- 公开投影的写入：版本行只改对应列，审计与逐记录变更日志只追加
 GRANT SELECT, UPDATE (revision, audit_count) ON public.admin_workspace_versions TO admin_collaboration;
 GRANT INSERT ON public.admin_audit, public.admin_changes TO admin_collaboration;
 -- 之后的迁移在 admin_private 里建、授予专用角色的表：上面的 REVOKE ALL ON ALL TABLES 也收回了它们的权限。按名称顺序重跑全部迁移时
@@ -71,21 +66,26 @@ DO $$ BEGIN
   IF to_regclass('admin_private.task_comparisons') IS NOT NULL THEN
     GRANT SELECT, INSERT ON admin_private.task_comparisons TO admin_collaboration;
   END IF;
+  -- 平台存储上 Admin 缺的列（ADMIN-US-290 阶段 C，202612200290_team_storage.sql）：PR 的 Admin 修订号、当前预览与订阅者可改，
+  -- 候选与审核的 Admin 一侧只追加，数据模式的 Admin 描述只读（只由初始化与部署登记以迁移所有者写）
+  IF to_regclass('admin_private.pull_meta') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE (revision, candidate_id, subscribers) ON admin_private.pull_meta TO admin_collaboration;
+    GRANT SELECT, INSERT ON admin_private.candidate_meta, admin_private.review_meta TO admin_collaboration;
+    GRANT SELECT ON admin_private.schema_meta TO admin_collaboration;
+  END IF;
 END $$;
 
 -- 行级策略：这些表都开着 RLS，原有策略只给 authenticated 读；专用角色不能绕过 RLS，需要自己的策略才能读写行。
 -- 策略只对它生效（TO admin_collaboration），不改变 anon / authenticated 的可见范围；能做什么仍由上面的表与列权限决定。
--- 成员的兼容视图不在里面（视图不能建策略，它以所有者身份读平台的成员表）。
+-- 成员的兼容视图不在里面（视图不能建策略，它以所有者身份读平台的成员表）；之后的迁移建的表（分支状态、接替比对、阶段 C 的附表）
+-- 在建表的迁移里各自建这条策略。
 DO $$
 DECLARE
   target regclass;
 BEGIN
   FOREACH target IN ARRAY ARRAY[
-    'admin_private.workspaces', 'admin_private.member_usage', 'admin_private.policies', 'admin_private.schemas',
-    'admin_private.tasks', 'admin_private.refs', 'admin_private.prs', 'admin_private.candidates',
-    'admin_private.reviews', 'admin_private.threads', 'admin_private.comments', 'admin_private.notifications',
-    'admin_private.operations', 'admin_private.commits', 'admin_private.commit_changes',
-    'admin_private.record_keys', 'public.shared_records', 'public.admin_shared', 'public.admin_audit',
+    'admin_private.workspaces', 'admin_private.member_usage', 'admin_private.tasks', 'admin_private.threads',
+    'admin_private.comments', 'admin_private.notifications', 'admin_private.operations', 'public.admin_audit',
     'public.admin_changes', 'public.admin_workspace_versions'
   ]::regclass[] LOOP
     EXECUTE format('DROP POLICY IF EXISTS admin_collaboration_service ON %s', target);

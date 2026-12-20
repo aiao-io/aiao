@@ -18,6 +18,8 @@ import type { InstallConnection } from './install.js';
  *   的那一份（{@link compareTeamGuardTriggers}），访客与登录账号碰不到 `rx_team` 模式与它的表（{@link teamClientAccessSql}），
  *   有工作区的团队在团队行上存着 Admin 的成员规则（最后一名管理员持有六项权限、邀请只能授予五个角色预设）；成员命令开着而守卫有偏差时
  *   另报一条「成员命令开着却没有 Admin 的守卫」；
+ * - 存储在 `rx_team`（ADMIN-US-290 阶段 C 的 AC#12）：退役的 Admin 表一张都不在，Admin 的表引用平台存储的外键齐全，`rx_team.records` 上
+ *   目录的两个触发器对普通会话生效，Admin 工作台的每个 PR 都有 `pull_meta`（{@link compareTeamStorage}）；
  * - 每张表与视图上的触发器（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）在、生效、调用的函数
  *   与触发时机不变；
  * - 每张表的行级安全开关与策略（含 Realtime 消息表上的频道策略）与基线一致；
@@ -136,6 +138,138 @@ export const platformTeamTriggers: readonly PlatformTeamTrigger[] = Object.freez
     createdBy: 'sql/04-members.sql'
   }
 ]);
+/**
+ * 退役的 Admin 表（ADMIN-US-290 阶段 C 的 AC#12，构建计划 §3.1）：阶段 C 搬进 `rx_team` 的九张存储表与 `public.shared_records`，加上
+ * 阶段 M 退役的成员表（现在是兼容视图）与邀请表。装好的库里一张都不能是表（安装集核对的 teamStorageOnly）；阶段 C 之前装的库安装步骤以
+ * 起点 `pre-team-storage` 拒绝（`install.ts`）。
+ */
+export const retiredAdminTables = Object.freeze([
+  'admin_private.commits',
+  'admin_private.commit_changes',
+  'admin_private.refs',
+  'admin_private.prs',
+  'admin_private.candidates',
+  'admin_private.reviews',
+  'admin_private.policies',
+  'admin_private.schemas',
+  'admin_private.record_keys',
+  'public.shared_records',
+  'admin_private.memberships',
+  'admin_private.invitations'
+]);
+
+/** 一条外键：引用方的表（「模式.表」）、按顺序的列与被引用的表。 */
+export interface StorageForeignKey {
+  readonly table: string;
+  readonly columns: readonly string[];
+  readonly references: string;
+}
+/**
+ * Admin 的表引用平台存储的外键（ADMIN-US-290 阶段 C 的 AC#12，构建计划 §3.2～§3.4）：工作区指向平台的团队与工作台，四张附表指向它们补充的
+ * 平台行，分支的起点与原起点指向平台的提交，讨论与通知指向平台的 PR 与候选。少一条，Admin 的行就可能指着平台上不存在的东西（安装集核对的
+ * teamStorageForeignKeys）。
+ */
+export const teamStorageForeignKeys: readonly StorageForeignKey[] = Object.freeze([
+  { table: 'admin_private.workspaces', columns: ['team_id'], references: 'rx_team.teams' },
+  { table: 'admin_private.workspaces', columns: ['team_id', 'app_id'], references: 'rx_team.workbenches' },
+  { table: 'admin_private.pull_meta', columns: ['team_id', 'app_id', 'pull_id'], references: 'rx_team.pulls' },
+  {
+    table: 'admin_private.pull_meta',
+    columns: ['team_id', 'app_id', 'candidate_id'],
+    references: 'rx_team.candidates'
+  },
+  {
+    table: 'admin_private.candidate_meta',
+    columns: ['team_id', 'app_id', 'candidate_id'],
+    references: 'rx_team.candidates'
+  },
+  {
+    table: 'admin_private.review_meta',
+    columns: ['team_id', 'app_id', 'pull_id', 'seq'],
+    references: 'rx_team.reviews'
+  },
+  {
+    table: 'admin_private.schema_meta',
+    columns: ['team_id', 'app_id', 'version'],
+    references: 'rx_team.schema_versions'
+  },
+  { table: 'admin_private.tasks', columns: ['team_id', 'app_id', 'base'], references: 'rx_team.commits' },
+  { table: 'admin_private.tasks', columns: ['team_id', 'app_id', 'origin_base'], references: 'rx_team.commits' },
+  { table: 'admin_private.threads', columns: ['team_id', 'app_id', 'pr_id'], references: 'rx_team.pulls' },
+  { table: 'admin_private.threads', columns: ['team_id', 'app_id', 'candidate_id'], references: 'rx_team.candidates' },
+  {
+    table: 'admin_private.threads',
+    columns: ['team_id', 'app_id', 'resolved_candidate_id'],
+    references: 'rx_team.candidates'
+  },
+  { table: 'admin_private.notifications', columns: ['team_id', 'app_id', 'pr_id'], references: 'rx_team.pulls' },
+  {
+    table: 'admin_private.notifications',
+    columns: ['team_id', 'app_id', 'candidate_id'],
+    references: 'rx_team.candidates'
+  }
+]);
+/**
+ * Admin 挂在平台主干内容表 `rx_team.records` 上的目录触发器（ADMIN-US-290 阶段 C 的 AC#11，构建计划 C15，迁移
+ * `202612130282_public_catalog.sql`）：校验并认领商品的记录标识（BEFORE），公开商品随合并发布、删掉的商品释放标识（AFTER）。它们必须对普通
+ * 会话生效（`tgenabled = 'O'`）：只在复制会话里触发或停用时，合并照样写主干，公开目录却不跟着变、标识也不再跨工作台唯一。
+ */
+export const teamStorageTriggers: readonly AdminTeamTrigger[] = Object.freeze([
+  { key: 'rx_team.records.check_catalog_item', function: 'admin_private.check_catalog_item()' },
+  { key: 'rx_team.records.publish_catalog_item', function: 'admin_private.publish_catalog_item()' }
+]);
+/** 存储切到 `rx_team` 之后安装集核对读的事实（{@link captureTeamStorage}）。 */
+export interface TeamStorageFacts {
+  /** 还是表的退役表（{@link retiredAdminTables}） */
+  readonly retired: readonly string[];
+  /** `admin_private` 的表引用 `rx_team` 的外键 */
+  readonly foreignKeys: readonly StorageForeignKey[];
+  /** `rx_team.records` 上的目录触发器：键、调用的函数与 `tgenabled` */
+  readonly triggers: readonly (AdminTeamTrigger & { readonly enabled: string })[];
+  /** Admin 工作台里没有 `pull_meta` 的 PR（「团队/应用/PR」） */
+  readonly pullsWithoutMeta: readonly string[];
+}
+
+/**
+ * 存储切到 `rx_team` 之后的核对（ADMIN-US-290 阶段 C 的 AC#12，构建计划 §10.2）：teamStorageOnly（退役的表一张都不在）、
+ * teamStorageForeignKeys（{@link teamStorageForeignKeys} 都在，列与被引用的表一致）、目录的两个触发器（{@link teamStorageTriggers}）
+ * 在、调用的函数不变、对普通会话生效，以及 pullMetaComplete（Admin 工作台的每个 PR 都有 `pull_meta`）。
+ *
+ * @param facts - 库里读出的事实
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareTeamStorage(facts: TeamStorageFacts): string[] {
+  const out = facts.retired.map(
+    table => `retired table ${table} is still installed (ADMIN-US-290 phase C keeps this data in rx_team)`
+  );
+  for (const expected of teamStorageForeignKeys) {
+    const found = facts.foreignKeys.some(
+      key =>
+        key.table === expected.table &&
+        key.references === expected.references &&
+        key.columns.join(',') === expected.columns.join(',')
+    );
+    if (!found)
+      out.push(`missing foreign key ${expected.table} (${expected.columns.join(', ')}) -> ${expected.references}`);
+  }
+  for (const expected of teamStorageTriggers) {
+    const found = facts.triggers.find(trigger => trigger.key === expected.key);
+    if (found === undefined) {
+      out.push(`missing team storage trigger ${expected.key} (${expected.function})`);
+      continue;
+    }
+    if (found.function !== expected.function)
+      out.push(`team storage trigger ${expected.key} calls ${found.function} instead of ${expected.function}`);
+    if (found.enabled !== 'O')
+      out.push(
+        `team storage trigger ${expected.key} is not enabled for ordinary sessions (tgenabled ${found.enabled})`
+      );
+  }
+  for (const pull of facts.pullsWithoutMeta)
+    out.push(`pull ${pull} has no pull_meta (every rx_team.pulls row of an Admin workbench needs one)`);
+  return out;
+}
+
 /** 守着成员命令的全部触发器：Admin 的五个加平台的邀请组合触发器，按键排序。 */
 export const memberGuardTriggers: readonly AdminTeamTrigger[] = Object.freeze(
   [...adminTeamTriggers, ...platformTeamTriggers.map(({ key, function: fn }) => ({ key, function: fn }))].sort(
@@ -807,6 +941,67 @@ export async function verifyTeamMemberGuards(
   return [...clients, ...guards, ...memberGuardDeviations(commandsOpen, guards)];
 }
 
+/**
+ * 读存储切到 `rx_team` 之后的事实（{@link compareTeamStorage}）：退役的表、`admin_private` 引用 `rx_team` 的外键、`rx_team.records` 上的
+ * 目录触发器，以及 Admin 工作台里没有 `pull_meta` 的 PR（至多 100 个；附表或平台的 PR 表还不在时没有）。只读目录与这两张表，不改库。
+ *
+ * @param connection - 迁移所有者的连接
+ * @returns 库里的事实
+ */
+export async function captureTeamStorage(connection: InstallConnection): Promise<TeamStorageFacts> {
+  const retired = await connection.query(`
+    SELECT l.t AS name FROM pg_catalog.unnest(ARRAY[${retiredAdminTables.map(literal).join(', ')}]) WITH ORDINALITY AS l(t, position)
+    WHERE EXISTS (SELECT 1 FROM pg_catalog.pg_class c WHERE c.oid = pg_catalog.to_regclass(l.t) AND c.relkind IN ('r', 'p'))
+    ORDER BY l.position`);
+  const keys = await connection.query(`
+    SELECT n.nspname || '.' || c.relname AS "table",
+      ARRAY(SELECT a.attname::text FROM pg_catalog.unnest(k.conkey) WITH ORDINALITY AS u(attnum, position)
+        JOIN pg_catalog.pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum ORDER BY u.position) AS columns,
+      rn.nspname || '.' || rc.relname AS "references"
+    FROM pg_catalog.pg_constraint k
+      JOIN pg_catalog.pg_class c ON c.oid = k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_catalog.pg_class rc ON rc.oid = k.confrelid JOIN pg_catalog.pg_namespace rn ON rn.oid = rc.relnamespace
+    WHERE k.contype = 'f' AND n.nspname = 'admin_private' AND rn.nspname = 'rx_team'
+    ORDER BY 1, 3, 2`);
+  const triggers = await connection.query(`
+    SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function,
+      t.tgenabled::text AS enabled
+    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'rx_team' AND c.relname = 'records' AND NOT t.tgisinternal
+      AND t.tgname = ANY (ARRAY[${teamStorageTriggers.map(trigger => literal(trigger.key.slice(trigger.key.lastIndexOf('.') + 1))).join(', ')}]::text[])
+    ORDER BY 1`);
+  const { rows: present } = await connection.query(
+    `SELECT pg_catalog.to_regclass('admin_private.pull_meta') IS NOT NULL AND pg_catalog.to_regclass('rx_team.pulls') IS NOT NULL
+       AND pg_catalog.to_regclass('admin_private.workspaces') IS NOT NULL AS present`
+  );
+  const pulls =
+    present[0]?.['present'] === true ?
+      (
+        await connection.query(`
+          SELECT p.team_id || '/' || p.app_id || '/' || p.pull_id AS pull FROM rx_team.pulls p
+          JOIN admin_private.workspaces w ON w.team_id = p.team_id AND w.app_id = p.app_id
+          WHERE NOT EXISTS (SELECT 1 FROM admin_private.pull_meta m
+            WHERE m.team_id = p.team_id AND m.app_id = p.app_id AND m.pull_id = p.pull_id)
+          ORDER BY 1 LIMIT 100`)
+      ).rows
+    : [];
+  return {
+    retired: retired.rows.map(row => String(row['name'])),
+    foreignKeys: keys.rows.map(row => ({
+      table: String(row['table']),
+      columns: row['columns'] as string[],
+      references: String(row['references'])
+    })),
+    triggers: triggers.rows.map(row => ({
+      key: String(row['key']),
+      function: String(row['function']),
+      enabled: String(row['enabled'])
+    })),
+    pullsWithoutMeta: pulls.map(row => String(row['pull']))
+  };
+}
+
 /** 基线文件 `supabase/install-baseline.json`：从本模块所在目录向上逐级查找（源码与编译产物都能找到）。 */
 export async function installBaselineFile(
   from: string = path.dirname(fileURLToPath(import.meta.url))
@@ -828,8 +1023,8 @@ export async function readInstallBaseline(file?: string): Promise<InstallBaselin
 }
 
 /**
- * 安装集核对：按登记的基线比对库里的安装集与种子数据，再核对成员命令的守卫（{@link verifyTeamMemberGuards}），返回逐条偏差（空数组表示
- * 通过）。
+ * 安装集核对：按登记的基线比对库里的安装集与种子数据，再核对成员命令的守卫（{@link verifyTeamMemberGuards}）与存储在 `rx_team`
+ * （{@link compareTeamStorage}），返回逐条偏差（空数组表示通过）。
  */
 export async function verifyInstallSet(connection: InstallConnection, baseline?: InstallBaseline): Promise<string[]> {
   const expected = baseline ?? (await readInstallBaseline());
@@ -837,6 +1032,7 @@ export async function verifyInstallSet(connection: InstallConnection, baseline?:
   const actual = await captureInstallSet(connection);
   return [
     ...compareInstallSet(expected, actual, await captureSeedRows(connection, Object.keys(expected.registrations))),
-    ...(await verifyTeamMemberGuards(connection, actual, pins))
+    ...(await verifyTeamMemberGuards(connection, actual, pins)),
+    ...compareTeamStorage(await captureTeamStorage(connection))
   ];
 }

@@ -1,22 +1,21 @@
-import { auditArchiveSql, callerGrantsSql, invitationsSql, quotaSql, type MembersTable } from '@aiao/supabase-sql';
-import { permissions } from '../model.js';
+import { auditArchiveSql, invitationsSql, quotaSql, type MembersTable } from '@aiao/supabase-sql';
 import { roleIds, rolePresets } from '../roles.js';
 
 /**
- * 生成的产品迁移（US-915 AC#6，ADMIN-US-290 阶段 M）：四份由 `@aiao/supabase-sql` 模板按 Admin 参数生成，一份（`role_of()`）由角色预设
- * `rolePresets` 生成。
+ * 生成的产品迁移（US-915 AC#6，ADMIN-US-290 阶段 M、阶段 C）：三份由 `@aiao/supabase-sql` 模板按 Admin 参数生成，一份（`role_of()`）由
+ * 角色预设 `rolePresets` 生成。
  *
- * 授权快照、审计归档、邀请预览与配额的设计只在模板里维护一份，角色的判定只在 `roles.ts` 里维护一份：这五个文件是生成物，不要手改——改这里的
- * 参数（或角色预设），再运行 `pnpm nx run admin-collaboration:generate-sql` 重写它们；`sql-templates.spec.ts` 核对磁盘上的文件与按参数渲染的
- * 结果逐字相同。模板只覆盖迁移里通用的那一部分；Admin 独有的部分各拆成紧随其后的一份手写迁移：
+ * 审计归档、邀请预览与配额的设计只在模板里维护一份，角色的判定只在 `roles.ts` 里维护一份：这四个文件是生成物，不要手改——改这里的参数（或
+ * 角色预设），再运行 `pnpm nx run admin-collaboration:generate-sql` 重写它们；`sql-templates.spec.ts` 核对磁盘上的文件与按参数渲染的结果
+ * 逐字相同。模板只覆盖迁移里通用的那一部分；Admin 独有的部分各拆成一份手写迁移：
  * - 通知的类别与详情（原在邀请预览那一份里）→ `202612020245_notification_kinds.sql`；
- * - 配额用量的存量回填与工作区投影追加的四列 → `202612070248_quota_usage_backfill.sql`；
- * - 团队的作用域 `team:<团队>`（读 `rx_team.members`）、平台成员与邀请命令的执行权、工作区删除时的团队清理与平台命令入口角色的成员资格
- *   （ADMIN-US-290）→ `202611290001_team_grants.sql`：它重新定义 `rx_caller_grants()`，同时给出团队与团队 × 应用两种作用域键，模板只有
- *   一张成员表、一种作用域，渲染不出这一份；
+ * - 授权快照 `rx_caller_grants()`（ADMIN-US-290）→ `202611290001_team_grants.sql`：同时给出团队（读 `rx_team.members`）与团队 × 应用两种
+ *   作用域键，模板只有一张成员表、一种作用域，渲染不出这一份。阶段 C 起授权快照只在那里定义：之前由授权模板生成、紧排在它之前的
+ *   `202611290001_rx_caller_grants.sql` 删掉，全量重跑时不再有少了团队作用域的空窗；
  * - 挂在平台成员表与邀请表上的规则与事件触发器（ADMIN-US-290 阶段 M）→ 紧随 `role_of()` 的 `202612190290_team_member_events.sql`。
  * 阶段 M 起成员与邀请的命令是平台的 `rx_team_*` RPC（团队 SQL 03、04），邀请模板只取预览：按团队读平台的成员、邀请与团队表，令牌入参
- * 取摘要（原始令牌只出现在接受与拒绝的请求体里，ADMIN-US-245）。成员表变成兼容视图之后，配额的成员份额改在 `admin_private.member_usage`。
+ * 取摘要（原始令牌只出现在接受与拒绝的请求体里，ADMIN-US-245）。成员表变成兼容视图之后，配额的成员份额改在 `admin_private.member_usage`；
+ * 配额用量的存量回填随阶段 C 删掉（从空库重建，D-31），工作区投影在 `202612200290_team_storage.sql`。
  */
 
 /** 生成文件开头的说明（英文：协作包源码里的汉字字面量都要进界面词条目录，这两行不是界面文字）：来源模板与重新生成的命令。 */
@@ -78,7 +77,7 @@ function memberRolesSql(): string {
   ].join('\n');
 }
 
-/** 五份生成的迁移，按文件名排序。 */
+/** 四份生成的迁移，按文件名排序。 */
 export const generatedMigrations: readonly GeneratedMigration[] = Object.freeze([
   {
     file: '202611180003_audit_archive.sql',
@@ -105,19 +104,6 @@ export const generatedMigrations: readonly GeneratedMigration[] = Object.freeze(
           { name: 'audit_archive_thread', column: 'thread_id' }
         ],
         deniedRoles: ['PUBLIC', 'anon', 'authenticated', 'admin_collaboration']
-      }),
-    original: 'base'
-  },
-  {
-    file: '202611290001_rx_caller_grants.sql',
-    render: () =>
-      callerGrantsSql({
-        header: generated('caller-grants', 'ADMIN-US-224, ADMIN-US-280, ADMIN-US-285'),
-        parts: ['grants'],
-        members,
-        scope: 'team:{team_id}:app:{app_id}',
-        // 用户端的购物车直写在调用者自己的个人分区（ADMIN-US-285），写策略经 rx_caller_scopes('edit') 读它：个人分区只有查看与编辑
-        personalScope: { prefix: 'user:', permissions: permissions.filter(item => item === 'read' || item === 'edit') }
       }),
     original: 'base'
   },

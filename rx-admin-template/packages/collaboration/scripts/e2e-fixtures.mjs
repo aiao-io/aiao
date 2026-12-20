@@ -92,16 +92,16 @@ export const orderDefaultLimits = { items: 20, quantity: 999 };
 export const publishedCatalogRepair = [
   `DELETE FROM public.published_catalog_items p
 WHERE NOT EXISTS (
-  SELECT 1 FROM public.shared_records s, admin_private.deployed_workspace() d
+  SELECT 1 FROM rx_team.records s, admin_private.deployed_workspace() d
   WHERE s.entity = 'CatalogItem' AND s.team_id = d.team_id AND s.app_id = d.app_id
-    AND admin_private.canonical_uuid(s.record_id) AND s.record_id::uuid = p.id
+    AND admin_private.canonical_uuid(s.entity_id) AND s.entity_id::uuid = p.id
     AND COALESCE(s.fields ->> 'visibility', '') = 'public'
 )`,
   `INSERT INTO public.published_catalog_items AS p (id, name, category, price)
-SELECT s.record_id::uuid, s.fields ->> 'name', s.fields ->> 'category', (s.fields ->> 'price')::numeric(12, 2)
-FROM public.shared_records s, admin_private.deployed_workspace() d
+SELECT s.entity_id::uuid, s.fields ->> 'name', s.fields ->> 'category', (s.fields ->> 'price')::numeric(12, 2)
+FROM rx_team.records s, admin_private.deployed_workspace() d
 WHERE s.entity = 'CatalogItem' AND s.team_id = d.team_id AND s.app_id = d.app_id
-  AND admin_private.canonical_uuid(s.record_id) AND COALESCE(s.fields ->> 'visibility', '') = 'public'
+  AND admin_private.canonical_uuid(s.entity_id) AND COALESCE(s.fields ->> 'visibility', '') = 'public'
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, category = EXCLUDED.category, price = EXCLUDED.price
   WHERE (p.name, p.category, p.price) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.category, EXCLUDED.price)`
 ];

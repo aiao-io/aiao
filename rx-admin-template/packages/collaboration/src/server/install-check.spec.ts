@@ -442,10 +442,12 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
   });
 
   it('退役的表还在（teamStorageOnly）：逐张报出', () => {
-    expect(compareTeamStorage({ ...installed(), retired: ['admin_private.commits', 'public.shared_records'] })).toEqual([
-      'retired table admin_private.commits is still installed (ADMIN-US-290 phase C keeps this data in rx_team)',
-      'retired table public.shared_records is still installed (ADMIN-US-290 phase C keeps this data in rx_team)'
-    ]);
+    expect(compareTeamStorage({ ...installed(), retired: ['admin_private.commits', 'public.shared_records'] })).toEqual(
+      [
+        'retired table admin_private.commits is still installed (ADMIN-US-290 phase C keeps this data in rx_team)',
+        'retired table public.shared_records is still installed (ADMIN-US-290 phase C keeps this data in rx_team)'
+      ]
+    );
   });
 
   it('Admin 的附表与讨论、通知、分支表引用 rx_team 的外键（teamStorageForeignKeys）：缺了逐条报出，列不同也算缺', () => {
@@ -483,7 +485,10 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     expect(
       compareTeamStorage({
         ...installed(),
-        triggers: [{ ...check, function: 'admin_private.other()' }, { ...publish, enabled: 'D' }]
+        triggers: [
+          { ...check, function: 'admin_private.other()' },
+          { ...publish, enabled: 'D' }
+        ]
       })
     ).toEqual([
       'team storage trigger rx_team.records.check_catalog_item calls admin_private.other() instead of admin_private.check_catalog_item()',
@@ -502,6 +507,8 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     expect(baseline.relations['admin_shared']?.kind).toBe('v');
     expect(baseline.relations['shared_records']).toBeUndefined();
     for (const trigger of teamStorageTriggers)
-      expect(baseline.triggers[trigger.key], trigger.key).toEqual(expect.objectContaining({ function: trigger.function, enabled: true }));
+      expect(baseline.triggers[trigger.key], trigger.key).toEqual(
+        expect.objectContaining({ function: trigger.function, enabled: true })
+      );
   });
 });

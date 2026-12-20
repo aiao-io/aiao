@@ -22,6 +22,10 @@
 -- 二、工作区删除时清理团队（M15）：工作区对团队行有外键（202611160001 的 workspaces_team_fk），团队行由初始化经 rx_team.ensure_team()
 --   先建。删掉一个团队的最后一个工作区时，team_cleanup() 先锁团队行（与成员命令同一把锁），再删这个团队的邀请、成员与团队行：成员
 --   的 team:<团队> 作用域随之消失，不会留下读得到成员邮箱的团队。
+--   ADMIN-US-290 阶段 C 起工作区对平台的工作台也有外键（workspaces_workbench_fk），这个分区的共享数据、提交、引用、PR、候选、审核与
+--   工作台都在 rx_team：删掉任何一个工作区时 team_cleanup() 先删它在 Admin 附表里的行（202612200290_team_storage.sql），再删这个分区的
+--   平台存储（子表在前）。删工作区的一方（夹具、用例与演练；部署不删工作区，D-25）先删工作区自己的 Admin 行（分支、讨论、通知、审计等，
+--   它们对工作区有外键），再删工作区行。
 --
 -- 三、团队 × 应用的作用域与读取判定 can_read() / can_manage() / can_read_topic() 按工作区读成员的兼容视图 admin_private.memberships
 --   （202611160001：团队成员 × 团队的工作区），授权函数的 team:<团队> 读 rx_team.members。
@@ -32,8 +36,8 @@
 -- 函数收回，要收回只能改平台角色的授权（每次重跑 06 又授回去）；阶段 C 起平台的上传在自己的事务里调 commit_event()；专用角色本来
 -- 就经 admin_private.broadcast() 与 rx_team.pull_event() 发同一类通知（ADMIN-US-290 技术笔记「平台第二批的授权」）。
 --
--- 本文件紧随生成的 202611290001_rx_caller_grants.sql（只给团队 × 应用的作用域）：每次发布全量重跑时，授权函数在那个文件提交之后、
--- 本文件提交之前少了 team:<团队>（团队 × 应用的作用域始终都在，订单与购物车的读写没有拒绝窗口），空窗只在相邻两个文件之间。
+-- 授权快照只在本文件里定义（ADMIN-US-290 阶段 C）：原先由 @aiao/supabase-sql 的授权模板生成、紧排在本文件之前的那一份
+-- （202611290001_rx_caller_grants.sql，只给团队 × 应用的作用域）删掉，全量重跑时授权函数不再有少了 team:<团队> 的空窗。
 -- 可重复执行。
 BEGIN;
 
@@ -53,11 +57,29 @@ GRANT EXECUTE ON FUNCTION public.rx_team_invite(text, text, text, text[], bigint
   public.rx_team_set_permissions(text, text, text[], integer),
   public.rx_team_leave(text) TO authenticated;
 
--- 工作区删除时清理团队（见文件开头第二节）：只管删除。还有别的工作区时什么都不做；最后一个工作区删掉时先锁团队行，再删邀请、成员与团队行。
+-- 工作区删除时清理团队（见文件开头第二节）：只管删除。先删这个分区在 Admin 附表里的行与平台存储（子表在前）；还有别的工作区时到此为止；
+-- 最后一个工作区删掉时再锁团队行，删邀请、成员与团队行。
 CREATE OR REPLACE FUNCTION admin_private.team_cleanup()
 RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  DELETE FROM admin_private.review_meta x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM admin_private.candidate_meta x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM admin_private.pull_meta x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM admin_private.schema_meta x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.records x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.trunk_commits x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.reviews x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.candidates x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.pulls x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.audit x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.pull_operations x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.schema_versions x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.workbenches x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.refs x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.commit_operations x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.commit_changes x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
+  DELETE FROM rx_team.commits x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
   IF EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = OLD.team_id) THEN
     RETURN NULL;
   END IF;

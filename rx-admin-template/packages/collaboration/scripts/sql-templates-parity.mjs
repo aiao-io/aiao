@@ -4,9 +4,10 @@
  *
  * 起两个一次性 `supabase/postgres` 容器（与集成用例同一个镜像，补上 Realtime 的消息表与 GoTrue 的邮箱验证列），都经安装清单
  * `installAdmin()` 安装（平台日志同步 SQL 在前、团队 SQL 居中、产品迁移在后）：
- * - 原版：当前迁移目录，生成物里登记了手写原文的（`sql-templates.ts` 的 `original: 'base'`）换回 `--base`（默认 `main`）里的手写原文；
- *   没有适用原文的（`original: 'none'`：ADMIN-US-290 阶段 M 新生成的 `role_of()`，以及改读平台成员与邀请表的邀请预览、成员份额改在
- *   `admin_private.member_usage` 的配额——原文读写的表在阶段 M 已经不在）两边都装生成物，紧随它们拆出去的 Admin 独有迁移两边也都装；
+ * - 原版：当前迁移目录，生成物里登记了手写原文的（`sql-templates.ts` 的 `original: 'base'`，ADMIN-US-290 阶段 C 起只剩审计归档）换回
+ *   `--base`（默认 `main`）里的手写原文；没有适用原文的（`original: 'none'`：ADMIN-US-290 阶段 M 新生成的 `role_of()`，以及改读平台成员
+ *   与邀请表的邀请预览、成员份额改在 `admin_private.member_usage` 的配额——原文读写的表在阶段 M 已经不在）两边都装生成物，拆出去的 Admin
+ *   独有迁移两边也都装。授权快照阶段 C 起只有手写的一份（`202611290001_team_grants.sql`），不再是生成物；
  * - 模板版：当前迁移目录原样。
  * 再按同一口径读两边的目录（`public`、`admin_private` 与 Realtime 消息表上的频道策略）逐项比对，有差异逐条列出并以非零退出：
  * - 函数：签名、语言、易变性、安全上下文（定义者与否）、`search_path` 等配置、返回类型、各角色的执行权、函数体（去掉注释与空白差异之后）；
