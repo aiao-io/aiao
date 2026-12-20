@@ -579,7 +579,7 @@ export class PgWorkspaceWriter {
     await this.tasks(changes.tasks);
     await this.taskStates(changes.states);
     await this.taskLists(changes.lists);
-    await this.prs(changes.prs.updated);
+    await this.prs(changes.prs.updated, changes.prsBefore);
     await this.comparisons(changes.comparisons);
     await this.threads(changes.threads, changes.comments);
     await this.notifications(changes.notifications);
@@ -820,15 +820,18 @@ export class PgWorkspaceWriter {
     if (updated.rowCount !== rows.length) throw new Error('The state rows of the tasks are missing');
   }
   /**
-   * 改过的变更请求（加载时已锁住）：来源分支变了（接替，ADMIN-US-257）先经平台的 `retargetTeamPull()` 改指——平台清掉当前候选与自动合并、
-   * 自己的修订号加一并记一条 `retarget` 审计，Admin 的常设扩展把 `pull_meta` 加一；之后平台持有的字段必须与引擎的结果一致（Admin 专属命令
-   * 不改别的），最后按引擎的结果写 `pull_meta` 的修订号、当前预览与订阅者（Admin 的编号）。
+   * 改过的变更请求：按命令开始时的副本（`prsBefore`）判断引擎改了什么。来源分支变了（接替，ADMIN-US-257；接替已锁住这条 PR）经平台的
+   * `retargetTeamPull()` 改指——平台清掉当前候选与自动合并、自己的修订号加一并记一条 `retarget` 审计，Admin 的常设扩展把 `pull_meta`
+   * 加一——之后重读平台的行，必须与引擎的结果一致；别的平台持有的字段 Admin 专属命令不改，改了即内部错误。不重读平台的行：订阅只锁
+   * `pull_meta`，平台的 PR 行此间可能被并发的命令改过，与 Admin 写的那几列无关。最后按引擎的结果写 `pull_meta` 的修订号、当前预览与订阅者
+   * （Admin 的编号）。
    */
-  private async prs(updated: readonly PullRequest[]): Promise<void> {
+  private async prs(updated: readonly PullRequest[], before: Readonly<Record<string, PullRequest>>): Promise<void> {
     for (const pr of updated) {
-      let current = await this.pullRequest(pr.id);
-      if (current.taskId !== pr.taskId) current = await this.retarget(pr);
-      if (platformFields(current) !== platformFields(pr))
+      const previous = sideRow(before, pr.id, 'pull');
+      const retargeted = previous.taskId !== pr.taskId;
+      const changed = retargeted ? platformFields(await this.retarget(pr)) : platformFields(previous);
+      if (changed !== platformFields(pr))
         throw new Error(`Admin-only commands changed platform-owned fields of pull ${pr.id}`);
       const meta: PullMeta = { revision: pr.revision, candidateId: pr.candidateId, subscribers: pr.subscribers };
       await this.admin.putPullMeta(this.partition, pr.id, meta);

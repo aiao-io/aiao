@@ -74,6 +74,11 @@ export interface WorkspaceChanges {
   /** 共享头的推进；没有变化时为 null。 */
   shared: HeadMove | null;
   prs: RowChanges<PullRequest>;
+  /**
+   * 改动过的 PR 在命令开始时（加载之后）的样子，以 PR 标识为键（ADMIN-US-290 阶段 C）：写回据它判断引擎改了哪些平台持有的字段（只许经
+   * 平台改指来源），不重读平台的行——订阅只锁 `pull_meta`，平台的 PR 行此间可能被并发的命令改过。
+   */
+  prsBefore: Record<string, PullRequest>;
   /** 新生成的候选（候选不可变）。 */
   candidates: StoredCandidate[];
   /** 新写的接替比对（ADMIN-US-257 步骤三，只追加）。 */
@@ -211,12 +216,14 @@ function noticeChanges(before: Workspace, after: Workspace) {
 export function stateChanges(before: Workspace, after: Workspace): WorkspaceChanges {
   const members = keyed(before.members, after.members, 'member');
   if (members.created.length || members.updated.length) throw new Error('The engine does not write member rows');
+  const prs = keyed(before.prs, after.prs, 'PR');
   return {
     policy: canonical(before.policy) === canonical(after.policy) ? null : after.policy,
     schema: before.schemaVersion === after.schemaVersion ? null : after.schema,
     ...taskChanges(before, after),
     shared: before.head === after.head ? null : { from: before.head, to: after.head },
-    prs: keyed(before.prs, after.prs, 'PR'),
+    prs,
+    prsBefore: Object.fromEntries(prs.updated.map(pr => [pr.id, before.prs[pr.id]])),
     candidates: appended(keyed(before.candidates, after.candidates, 'candidate'), 'candidate'),
     comparisons: appended(keyed(before.comparisons ?? {}, after.comparisons ?? {}, 'comparison'), 'comparison'),
     reviews: appended(listed(before.reviews, after.reviews, 'review'), 'review'),
