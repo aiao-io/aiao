@@ -35,6 +35,7 @@ import { checkMerged } from '../checks.js';
 import {
   CollaborationError,
   demand,
+  permissions,
   type ChangeSet,
   type Check,
   type Commit,
@@ -110,13 +111,16 @@ const memberOf = (state: TeamMemberState): Member => ({
   active: true
 });
 
+/** 上传者此刻一定持有的两项权限：平台的 `canWrite` 核对过 read（有效成员）与 edit。 */
+const writerPermissions = permissions.filter(permission => permission === 'read' || permission === 'edit');
+
 /**
  * 上传者：平台在任何钩子之前已核对他是带 edit 的有效成员（`canWrite`），上传的守卫只读这两项权限（`editTask()`、`authorize(edit)`）。
  */
 const writerOf = (userId: string): Member => ({
   id: userId,
   email: '',
-  permissions: ['read', 'edit'],
+  permissions: writerPermissions,
   generation: 0,
   active: true
 });
