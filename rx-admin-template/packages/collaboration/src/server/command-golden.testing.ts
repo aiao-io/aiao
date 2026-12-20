@@ -68,7 +68,7 @@ export async function golden<T>(file: URL, value: T): Promise<T> {
     // 按仓库的 Prettier 设置写（与 `nx format:check` 一致），评审时只看内容的差异
     const filepath = fileURLToPath(file);
     const options = await prettier.resolveConfig(filepath);
-    await writeFile(file, await prettier.format(JSON.stringify(value), { ...options, filepath }));
+    await writeFile(file, await prettier.format(JSON.stringify(value, null, 2), { ...options, filepath }));
     return value;
   }
   return JSON.parse(await readFile(file, 'utf8')) as T;
@@ -110,18 +110,21 @@ const epochMs = { min: 1.7e12, max: 2.2e12 };
 
 /**
  * 深度替换：已知标识换成占位，时刻换成 `<at>` / `<time>`，内容指纹换成 `<fingerprint>`，键名 `seq` 的取值换成 `<seq>`（序号来自全库的
- * 序列，与场景的先后有关）。对象的键同样替换。剩下的 UUID 记进 `unlabelled`，由调用方报错。
+ * 序列，与场景的先后有关）。对象的键同样替换，并按替换之后的写法排序。剩下的 UUID 记进 `unlabelled`，由调用方报错。
  */
 export function relabel(value: unknown, labels: Labels, unlabelled: Set<string>): unknown {
   if (typeof value === 'string') return relabelText(value, labels, unlabelled);
   if (typeof value === 'number') return value >= epochMs.min && value <= epochMs.max ? '<at>' : value;
   if (Array.isArray(value)) return value.map(item => relabel(item, labels, unlabelled));
   if (value === null || typeof value !== 'object') return value;
+  // 键按换成占位之后的写法排序：jsonb 以随机标识为键的对象（审计快照里的人）读出来的先后随标识变，重录时金样的文本也要稳定
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [
-      relabelText(key, labels, unlabelled),
-      key === 'seq' && item !== null ? '<seq>' : relabel(item, labels, unlabelled)
-    ])
+    Object.entries(value)
+      .map(([key, item]): [string, unknown] => [
+        relabelText(key, labels, unlabelled),
+        key === 'seq' && item !== null ? '<seq>' : relabel(item, labels, unlabelled)
+      ])
+      .sort(([a], [b]) => (a < b ? -1 : Number(a > b)))
   );
 }
 function relabelText(value: string, labels: Labels, unlabelled: Set<string>): string {
