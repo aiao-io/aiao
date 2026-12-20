@@ -962,6 +962,33 @@ async function leavePrivileges(pool: pg.Pool) {
   return rows;
 }
 
+/** 在团队 SQL 文件末尾的 `NOTIFY pgrst` 之前（顶层，文件自己的事务里）插入一段 SQL：模拟平台改了团队 SQL。 */
+const beforeNotify = (text: string) => (body: string) => {
+  const end = body.lastIndexOf('NOTIFY pgrst');
+  if (end < 0) throw new Error('团队 SQL 里找不到 NOTIFY');
+  return `${body.slice(0, end)}${text}\n${body.slice(end)}`;
+};
+/** 平台的邀请组合触发器与 Admin 的五个触发器此刻的状态（`tgenabled`；不在时没有这一行）。 */
+async function guardTriggerStates(pool: pg.Pool) {
+  const { rows } = await pool.query<{ key: string; enabled: string }>(
+    `SELECT c.relname || '.' || t.tgname AS key, t.tgenabled::text AS enabled
+     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+     WHERE c.relnamespace = 'rx_team'::regnamespace AND c.relname IN ('members', 'invitations') AND NOT t.tgisinternal
+       AND (left(t.tgname, 6) = 'admin_' OR t.tgname = 'invitations_permission_sets')
+     ORDER BY 1`
+  );
+  return rows.map(row => `${row.key} ${row.enabled}`);
+}
+/** 访客与登录账号对 `rx_team` 模式与它的表的访问（模式的 USAGE、成员表的 SELECT）。 */
+async function teamSchemaAccess(pool: pg.Pool) {
+  const { rows } = await pool.query(
+    `SELECT has_schema_privilege('anon', 'rx_team', 'USAGE') AS anon_usage,
+       has_schema_privilege('authenticated', 'rx_team', 'USAGE') AS authenticated_usage,
+       has_table_privilege('authenticated', 'rx_team.members', 'SELECT') AS members_select`
+  );
+  return rows[0];
+}
+
 describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
   let half: TestDatabase;
   /**
@@ -1104,4 +1131,104 @@ describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
     },
     180_000
   );
+
+  // ADMIN-US-290 阶段 M 评审：团队 SQL 的事务里除了执行权的允许名单，另核对客户端碰不到 rx_team 模式与它的表，平台的邀请组合触发器
+  // （04 建出之后）与 Admin 的五个触发器（产品迁移建出、重装时已经在）没有被删掉或停用。偏差都在那个文件自己的事务里报错、文件回滚
+  it.each([
+    [
+      '04 把 rx_team 模式的 USAGE 授给登录账号',
+      membersScript,
+      'GRANT USAGE ON SCHEMA rx_team TO authenticated;',
+      'authenticated has USAGE on schema rx_team'
+    ],
+    [
+      '04 把平台成员表的 SELECT 授给登录账号',
+      membersScript,
+      'GRANT USAGE ON SCHEMA rx_team TO authenticated;\nGRANT SELECT ON rx_team.members TO authenticated;',
+      'authenticated holds SELECT on rx_team.members'
+    ],
+    [
+      '04 把平台成员表的一列授给访客',
+      membersScript,
+      'GRANT SELECT (email) ON rx_team.members TO anon;',
+      'anon holds column privileges on rx_team.members'
+    ],
+    [
+      '04 停用平台的邀请组合触发器',
+      membersScript,
+      'ALTER TABLE rx_team.invitations DISABLE TRIGGER invitations_permission_sets;',
+      'rx_team.invitations.invitations_permission_sets (tgenabled D instead of O)'
+    ],
+    [
+      '05 删掉平台的邀请组合触发器（04 已经建出）',
+      'sql/05-realtime.sql',
+      'DROP TRIGGER invitations_permission_sets ON rx_team.invitations;',
+      'rx_team.invitations.invitations_permission_sets (missing)'
+    ],
+    [
+      '03 删掉 Admin 的邀请事件触发器（重装时它已经在）',
+      'sql/03-invitations.sql',
+      'DROP TRIGGER IF EXISTS admin_invitations_events ON rx_team.invitations;',
+      'rx_team.invitations.admin_invitations_events (missing)'
+    ],
+    [
+      '04 让 Admin 的退出核对只在复制会话里触发',
+      membersScript,
+      'ALTER TABLE rx_team.members ENABLE REPLICA TRIGGER admin_members_leave_verified;',
+      'rx_team.members.admin_members_leave_verified (tgenabled R instead of O)'
+    ]
+  ])(
+    '团队 SQL %s：安装在那个文件的事务里报错并指出偏差，文件回滚；模式与表的访问、触发器都不变，核对通过',
+    async (_case, script, text, reported) => {
+      expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+      const triggers = await guardTriggerStates(installed.pool);
+      expect(triggers).toHaveLength(6);
+      const access = await teamSchemaAccess(installed.pool);
+      const team = await changedTeamDirectory(script, beforeNotify(text));
+      try {
+        const failed = await installOn(installed.pool, { team }).catch((error: unknown) => error);
+        expect(failed).toBeInstanceOf(Error);
+        expect((failed as Error).message).toContain(reported);
+      } finally {
+        await rm(team, { recursive: true, force: true });
+      }
+      expect(await guardTriggerStates(installed.pool)).toEqual(triggers);
+      expect(await teamSchemaAccess(installed.pool)).toEqual(access);
+      expect(access).toEqual({ anon_usage: false, authenticated_usage: false, members_select: false });
+      expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+      expect(await verifyInstallSet(installed.pool)).toEqual([]);
+    },
+    180_000
+  );
+
+  it('库里 Admin 的触发器事先被删掉（不是团队 SQL 删的）：重装照常完成，产品迁移把它建回来，核对通过', async () => {
+    expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+    await installed.pool.query('DROP TRIGGER admin_invitations_order ON rx_team.invitations');
+    expect(await verifyInstallSet(installed.pool)).toContain(
+      'missing Admin team trigger rx_team.invitations.admin_invitations_order'
+    );
+    await installOn(installed.pool);
+    expect(await guardTriggerStates(installed.pool)).toHaveLength(6);
+    expect(await verifyInstallSet(installed.pool)).toEqual([]);
+  }, 180_000);
+
+  it('核对报出客户端对 rx_team 的访问与平台的邀请组合触发器停用，成员命令开着时另报「成员命令开着却没有 Admin 的守卫」并带上它们', async () => {
+    expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+    await installed.pool.query('GRANT USAGE ON SCHEMA rx_team TO authenticated');
+    await installed.pool.query('ALTER TABLE rx_team.invitations DISABLE TRIGGER invitations_permission_sets');
+    try {
+      const deviations = await verifyInstallSet(installed.pool);
+      expect(deviations).toContain('authenticated has USAGE on schema rx_team');
+      expect(deviations).toContain(
+        'platform team trigger rx_team.invitations.invitations_permission_sets is not enabled for ordinary sessions (tgenabled D instead of O)'
+      );
+      const summary = deviations.find(line => line.startsWith('member commands open without Admin guards: '));
+      expect(summary).toContain('authenticated has USAGE on schema rx_team');
+      expect(summary).toContain('rx_team.invitations.invitations_permission_sets');
+    } finally {
+      await installed.pool.query('REVOKE USAGE ON SCHEMA rx_team FROM authenticated');
+      await installed.pool.query('ALTER TABLE rx_team.invitations ENABLE TRIGGER invitations_permission_sets');
+    }
+    expect(await verifyInstallSet(installed.pool)).toEqual([]);
+  }, 180_000);
 });

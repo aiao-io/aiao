@@ -381,15 +381,6 @@ const clientTeamGrantsSql = `
     has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated
   FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND left(p.proname, 8) = 'rx_team_' ORDER BY 1`;
 
-/** Admin 挂在平台成员表与邀请表上的触发器（名字以 `admin_` 开头），与 `install-check.ts` 读的是同一组。 */
-const adminTeamTriggersSql = `
-  SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function,
-    t.tgenabled::text AS enabled
-  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE n.nspname = 'rx_team' AND c.relname IN ('members', 'invitations') AND NOT t.tgisinternal
-    AND left(t.tgname, 6) = 'admin_'
-  ORDER BY 1`;
-
 /** 有工作区的团队在团队行上存的成员规则；平台的团队表或 Admin 的工作区表还不在时没有。 */
 async function memberRulesRows(client) {
   const { rows: present } = await client.query(
@@ -425,8 +416,9 @@ async function teamMemberRulesAdmin(owner, installer) {
 
 /**
  * ADMIN-US-290 阶段 M 的安装窗口（G8）：`work`（一次安装）进行期间不停查目录，只要六个成员与邀请命令登录账号都能执行、库里又有团队，
- * Admin 的五个触发器与团队行上的成员规则就都要在（按安装集核对的 `compareAdminTeamTriggers`、`compareTeamMemberRules` 判定）。每次查询在
- * 自己的只读事务里、不等锁（撞上安装持有的锁时那一次不算）；看到的偏差记下来。
+ * 守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器）、客户端碰不到 `rx_team`、团队行上的成员规则就都要成立（按安装集核对的
+ * `memberGuardTriggersSql` 与 `compareTeamGuardTriggers`、`teamClientAccessSql`、`compareTeamMemberRules` 判定，同一份查询与比较）。每次
+ * 查询在自己的只读事务里、不等锁（撞上安装持有的锁时那一次不算）；看到的偏差记下来。
  */
 async function pollMemberGuardsDuring(owner, installer, work) {
   const unguarded = new Set();
@@ -444,12 +436,14 @@ async function pollMemberGuardsDuring(owner, installer, work) {
           rows.some(row => row.signature === signature && row.authenticated)
         );
         const { teams, rules } = await memberRulesRows(client);
-        const triggers = (await client.query(adminTeamTriggersSql)).rows;
+        const triggers = (await client.query(installer.memberGuardTriggersSql)).rows;
+        const access = (await client.query(installer.teamClientAccessSql)).rows.map(row => row.deviation);
         checks++;
         if (open && teams > 0) {
           guardedChecks++;
           const deviations = [
-            ...installer.compareAdminTeamTriggers(triggers),
+            ...installer.compareTeamGuardTriggers(triggers),
+            ...access,
             ...installer.compareTeamMemberRules(rules)
           ];
           for (const deviation of deviations) unguarded.add(deviation);

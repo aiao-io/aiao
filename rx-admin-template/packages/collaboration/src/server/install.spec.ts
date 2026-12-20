@@ -5,7 +5,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
-import { clientTeamFunctions, openTeamCommands } from './install-check.js';
+import {
+  adminTeamTriggers,
+  clientTeamFunctions,
+  memberGuardTriggers,
+  memberGuardTriggersSql,
+  openTeamCommands,
+  platformTeamTriggers,
+  teamClientAccessSql
+} from './install-check.js';
 import {
   detectStartPoint,
   InjectedInstallFailure,
@@ -80,14 +88,26 @@ const teamBodies = async () => {
   const root = await teamSqlDirectory();
   return Promise.all(teamScripts.map(script => readFile(path.join(root, script), 'utf8')));
 };
+/** 平台的邀请组合触发器由 04 建出：04 起的文件提交之前都要它在（假连接读到的触发器是空的，之前就在的一个都没有）。 */
+const platformTriggersFrom = teamScripts.indexOf('sql/04-members.sql');
+/** 每个团队 SQL 文件在安装里的语句数：读守卫触发器、原文、核对、提交。 */
+const stepsPerFile = 4;
 /**
- * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 M）：每个文件去掉末尾的 `COMMIT;` 原样执行（事务开着），同一个事务里核对客户端能执行的
- * 团队函数恰好是允许的那一份（{@link teamClientGuardSql}，最后一个文件之后另要求允许的都在），再提交。
+ * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 M）：每个文件先读一次守卫触发器，再去掉末尾的 `COMMIT;` 原样执行（事务开着），同一个事务里
+ * 核对客户端能执行的团队函数、客户端对 rx_team 的访问与守卫触发器（{@link teamClientGuardSql}，最后一个文件之后另要求允许的函数都在），
+ * 再提交。
  */
 const teamSteps = async () =>
   (await teamBodies()).flatMap((body, index, bodies) => [
+    memberGuardTriggersSql,
     body.slice(0, body.lastIndexOf('\nCOMMIT;')),
-    teamClientGuardSql({ complete: index === bodies.length - 1 }),
+    teamClientGuardSql({
+      complete: index === bodies.length - 1,
+      triggers:
+        index >= platformTriggersFrom ?
+          [...platformTeamTriggers.map(({ key, function: fn }) => ({ key, function: fn }))]
+        : []
+    }),
     'COMMIT'
   ]);
 /** 一份团队 SQL 目录：平台的七个文件原样复制，`replace` 里给出的文件换成给定的内容。 */
@@ -260,8 +280,8 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
     );
     expect(failed).toBeInstanceOf(InjectedInstallFailure);
     expect((failed as Error).message).toContain(failAfter);
-    // 注入的失败在第三个文件提交之后：前三个文件各自「原文、核对、提交」
-    expect(executed.slice(-9)).toEqual((await teamSteps()).slice(0, 9));
+    // 注入的失败在第三个文件提交之后：前三个文件各自「读守卫触发器、原文、核对、提交」
+    expect(executed.slice(-3 * stepsPerFile)).toEqual((await teamSteps()).slice(0, 3 * stepsPerFile));
     expect(executed.join('\n')).not.toContain('product_migration');
   });
 
@@ -295,7 +315,7 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
 
   it('核对按名字前缀 rx_team_ 取 public 里的全部函数，带参数名的签名逐个对照允许的那一份，访客与登录账号的执行权都按实际生效的算', () => {
     for (const complete of [false, true]) {
-      const sql = teamClientGuardSql({ complete });
+      const sql = teamClientGuardSql({ complete, triggers: [] });
       for (const signature of clientTeamFunctions) expect(sql).toContain(`'${signature}'`);
       expect(sql).toContain("p.pronamespace = 'public'::regnamespace");
       expect(sql).toContain("pg_catalog.left(p.proname, 8) = 'rx_team_'");
@@ -307,22 +327,77 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
       expect(sql).toMatch(/RAISE EXCEPTION '[^']*clientTeamFunctions[^']*'/);
     }
     // 只有最后一个文件之后才要求允许的函数都在（前面的文件还没建出它们）
-    expect(teamClientGuardSql({ complete: false })).not.toContain('missing');
-    expect(teamClientGuardSql({ complete: true })).toContain('missing');
+    expect(teamClientGuardSql({ complete: false, triggers: [] })).not.toContain('missing');
+    expect(teamClientGuardSql({ complete: true, triggers: [] })).toContain('missing');
+  });
+
+  it('同一个事务里另核对客户端对 rx_team 的访问（与安装集核对同一条查询）与给出的守卫触发器（在、函数不变、对普通会话生效）', () => {
+    const none = teamClientGuardSql({ complete: false, triggers: [] });
+    expect(none).toContain(teamClientAccessSql);
+    expect(none).not.toContain(memberGuardTriggersSql);
+    const guarded = teamClientGuardSql({ complete: false, triggers: memberGuardTriggers });
+    expect(guarded).toContain(teamClientAccessSql);
+    expect(guarded).toContain(memberGuardTriggersSql);
+    for (const trigger of memberGuardTriggers) {
+      expect(guarded).toContain(`'${trigger.key}'`);
+      expect(guarded).toContain(`'${trigger.function}'`);
+    }
+    expect(guarded).toContain("t.enabled <> 'O'");
+    expect(guarded).not.toMatch(/\b(REVOKE|GRANT)\b/);
+    // 守卫的触发器：Admin 的五个加平台的邀请组合触发器（04 建出），按键排序
+    expect(memberGuardTriggers.map(trigger => trigger.key)).toEqual(
+      [...adminTeamTriggers, ...platformTeamTriggers].map(trigger => trigger.key).sort()
+    );
+    expect(platformTeamTriggers).toEqual([
+      {
+        key: 'rx_team.invitations.invitations_permission_sets',
+        function: 'rx_team.invitation_permissions_allowed()',
+        createdBy: 'sql/04-members.sql'
+      }
+    ]);
+  });
+
+  it('每个文件提交之前要在的触发器：平台的从 04 起；执行之前就在、生效的（重装时 Admin 的五个）每个文件都要；之前就停用或缺了的不拦', async () => {
+    const admin = adminTeamTriggers.map(trigger => ({ ...trigger, enabled: 'O' }));
+    const [disabled, ...intact] = admin;
+    const executed: string[] = [];
+    const connection: InstallConnection = {
+      query: async (sql: string) => {
+        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        executed.push(sql);
+        if (sql === memberGuardTriggersSql) return { rows: [{ ...disabled, enabled: 'D' }, ...intact] };
+        return { rows: [] };
+      }
+    };
+    await rerunProductMigrations(connection, (await productMigrations()).directory);
+    const guards = executed.filter((_sql, index) => index % stepsPerFile === 2).slice(0, teamScripts.length);
+    const keysOf = (index: number) =>
+      [...memberGuardTriggers].filter(trigger => guards[index].includes(`'${trigger.key}'`));
+    for (const index of teamScripts.keys()) {
+      const expected = [
+        ...intact.map(trigger => trigger.key),
+        ...(index >= platformTriggersFrom ? platformTeamTriggers.map(trigger => trigger.key) : [])
+      ].sort();
+      expect(
+        keysOf(index).map(trigger => trigger.key),
+        teamScripts[index]
+      ).toEqual(expected);
+    }
   });
 
   it('每个团队 SQL 文件：原文去掉末尾的 COMMIT; 执行，同一个事务里核对，再提交；平台的七个文件都是恰好一个以 COMMIT; 结尾的事务', async () => {
     const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
     await rerunProductMigrations(connection, (await productMigrations()).directory);
     const bodies = await teamBodies();
+    const steps = await teamSteps();
     for (const [index, body] of bodies.entries()) {
-      const [open, guard, commit] = executed.slice(index * 3, index * 3 + 3);
+      const [snapshot, open, guard, commit] = executed.slice(index * stepsPerFile, (index + 1) * stepsPerFile);
+      expect(snapshot, teamScripts[index]).toBe(memberGuardTriggersSql);
       expect(`${open}\nCOMMIT;`, teamScripts[index]).toBe(body.trimEnd());
       expect(open, teamScripts[index]).not.toMatch(/^COMMIT;$/m);
-      expect([guard, commit], teamScripts[index]).toEqual([
-        teamClientGuardSql({ complete: index === bodies.length - 1 }),
-        'COMMIT'
-      ]);
+      expect([guard, commit], teamScripts[index]).toEqual(
+        steps.slice(index * stepsPerFile + 2, (index + 1) * stepsPerFile)
+      );
     }
   });
 
@@ -398,13 +473,13 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
 
   it('团队 SQL 文件在自己的事务里失败（含核对报错）：回滚这个事务再抛出，之前的文件已提交，之后的文件与产品迁移都不执行', async () => {
     const steps = await teamSteps();
-    const failing = steps[2 * 3 + 1];
+    const failing = steps[2 * stepsPerFile + 2];
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
         if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
         executed.push(sql);
-        if (sql === failing && executed.length === 2 * 3 + 2)
+        if (sql === failing && executed.length === 2 * stepsPerFile + 3)
           throw new Error('unexpected client-executable team function');
         return { rows: [] };
       }
@@ -413,7 +488,7 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
       (error: unknown) => error
     );
     expect((failed as Error).message).toBe('unexpected client-executable team function');
-    expect(executed).toEqual([...steps.slice(0, 2 * 3 + 2), 'ROLLBACK']);
+    expect(executed).toEqual([...steps.slice(0, 2 * stepsPerFile + 3), 'ROLLBACK']);
   });
 });
 

@@ -4,14 +4,17 @@ import {
   adminTeamTriggers,
   checkedRoles,
   clientTeamFunctions,
-  compareAdminTeamTriggers,
   compareInstallSet,
   compareTeamClientFunctions,
+  compareTeamGuardTriggers,
   compareTeamMemberRules,
   installRoles,
   memberGuardDeviations,
+  memberGuardTriggers,
+  memberGuardTriggersSql,
   openTeamCommands,
   readInstallBaseline,
+  teamClientAccessSql,
   type InstallSnapshot,
   type RegistrationEntry,
   type RoleEntry
@@ -232,8 +235,8 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
     ]);
   });
 
-  it('Admin 挂在平台成员表与邀请表上的五个触发器：缺了、调用的函数不对或不是 O（只在 replica 下触发、停用）都报出', () => {
-    const ok = adminTeamTriggers.map(trigger => ({ key: trigger.key, function: trigger.function, enabled: 'O' }));
+  it('守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器）：缺了、调用的函数不对或不是 O（只在 replica 下触发、停用）都报出，写明是谁的', () => {
+    const ok = memberGuardTriggers.map(trigger => ({ key: trigger.key, function: trigger.function, enabled: 'O' }));
     expect(adminTeamTriggers.map(trigger => trigger.key)).toEqual([
       'rx_team.invitations.admin_invitations_decline_usable',
       'rx_team.invitations.admin_invitations_events',
@@ -241,15 +244,46 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
       'rx_team.members.admin_members_events',
       'rx_team.members.admin_members_leave_verified'
     ]);
-    expect(compareAdminTeamTriggers(ok)).toEqual([]);
-    const [first, second, third, ...rest] = ok;
+    expect(memberGuardTriggers.map(trigger => trigger.key)).toEqual([
+      'rx_team.invitations.admin_invitations_decline_usable',
+      'rx_team.invitations.admin_invitations_events',
+      'rx_team.invitations.admin_invitations_order',
+      'rx_team.invitations.invitations_permission_sets',
+      'rx_team.members.admin_members_events',
+      'rx_team.members.admin_members_leave_verified'
+    ]);
+    expect(compareTeamGuardTriggers(ok)).toEqual([]);
+    const [first, second, third, platform, ...rest] = ok;
     expect(
-      compareAdminTeamTriggers([{ ...first, enabled: 'R' }, { ...second, function: 'admin_private.other()' }, ...rest])
+      compareTeamGuardTriggers([
+        { ...first, enabled: 'R' },
+        { ...second, function: 'admin_private.other()' },
+        { ...platform, enabled: 'D' },
+        ...rest
+      ])
     ).toEqual([
       `Admin team trigger ${first.key} is not enabled for ordinary sessions (tgenabled R instead of O)`,
       `Admin team trigger ${second.key} calls admin_private.other() instead of ${second.function}`,
-      `missing Admin team trigger ${third.key}`
+      `missing Admin team trigger ${third.key}`,
+      `platform team trigger ${platform.key} is not enabled for ordinary sessions (tgenabled D instead of O)`
     ]);
+    expect(compareTeamGuardTriggers(ok.filter(row => row.key !== platform.key))).toEqual([
+      `missing platform team trigger ${platform.key}`
+    ]);
+  });
+
+  it('客户端对 rx_team 的访问：模式的 USAGE、表与视图的任何权限（含列权限）、序列的权限，访客与登录账号逐个查（PUBLIC 的授权两者都算）', () => {
+    expect(teamClientAccessSql).toContain("pg_catalog.has_schema_privilege(r.role, 'rx_team', 'USAGE')");
+    expect(teamClientAccessSql).toContain('pg_catalog.has_table_privilege(r.role, c.oid, x.privilege)');
+    expect(teamClientAccessSql).toContain('pg_catalog.has_sequence_privilege(r.role, c.oid, x.privilege)');
+    expect(teamClientAccessSql).toContain(
+      "pg_catalog.has_any_column_privilege(r.role, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')"
+    );
+    expect(teamClientAccessSql).toContain("ARRAY['anon', 'authenticated']");
+    expect(teamClientAccessSql).toContain("c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')");
+    // 只读目录，不收回、不授予
+    expect(teamClientAccessSql).not.toMatch(/\b(REVOKE|GRANT)\b/);
+    expect(memberGuardTriggersSql).toContain("t.tgname = ANY (ARRAY['invitations_permission_sets']::text[])");
   });
 
   it('团队行上的成员规则：最后一名管理员要持有六项权限，邀请只能授予五个角色预设（按词表顺序）；不是这一份的团队逐个报出', () => {
