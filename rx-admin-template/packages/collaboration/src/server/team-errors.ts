@@ -564,8 +564,13 @@ function blocked(error: TeamCommitError, facts: TeamRefusalFacts): Collaboration
   return conditionError(first, facts);
 }
 
-/** SQLSTATE 换成 Admin 的暂时不可用原因（与 `availability.ts` 同口径）；认不得的按内部错误抛出。 */
-function reasonOf(sqlstate: unknown): UnavailableReason {
+/**
+ * 平台 `unavailable` 带的 SQLSTATE 换成 Admin 的暂时不可用原因（与 `availability.ts` 同口径）；认不得的按内部错误抛出。
+ *
+ * @param sqlstate - 平台错误详情里的 `sqlstate`
+ * @returns Admin 的暂时不可用原因（HTTP 层据此回 503 加 Retry-After）
+ */
+export function teamUnavailableReason(sqlstate: unknown): UnavailableReason {
   if (sqlstate === '40001' || sqlstate === '40P01' || sqlstate === '23505') return 'conflict';
   if (sqlstate === '57014' || sqlstate === '55P03' || sqlstate === '25P03') return 'timeout';
   if (sqlstate === '53300') return 'pool';
@@ -608,7 +613,7 @@ const codeTable: Readonly<
   idempotency: () => admin('idempotency', m.idempotencyKey),
   stale: (_error, facts) => staleMerge(facts),
   blocked,
-  unavailable: error => unavailable(reasonOf(error.details['sqlstate']))
+  unavailable: error => unavailable(teamUnavailableReason(error.details['sqlstate']))
 };
 
 /** 扩展能用的 Admin 错误码（`ext:` 之后的名字）；`unauthenticated`、`unavailable` 与内部错误不由扩展给出。 */

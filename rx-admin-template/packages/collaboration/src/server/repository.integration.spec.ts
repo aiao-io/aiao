@@ -22,11 +22,9 @@ import { rootMessage } from './engine.js';
 import { historyAdmin, replayHistory, type HistoryDriver } from './history.testing.js';
 import { readMigrations } from './migrate.js';
 import { PgCommitStore } from './pg-store.js';
-import { advance, emptyState, PgWorkspaceWriter, receiptSweepLimit } from './pg-workspace.js';
-import { noEffects } from './plan.js';
+import { receiptSweepLimit } from './pg-workspace.js';
 import { pgReads } from './reads.testing.js';
 import { CollaborationRepository } from './repository.js';
-import { stateChanges } from './state-changes.js';
 import { asMember, inviteLifetime, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
 import {
   registerUsers,
@@ -1808,36 +1806,6 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       });
       await expect(merge('fourth', String(fresh), fourth.source)).rejects.toMatchObject({ code: 'approval' });
       expect(await prStatus('fourth')).toBe('review');
-    } finally {
-      await removeWorkspace(seed);
-    }
-  });
-
-  it('advances a ref only from the expected head, and reports a clear conflict when the compare-and-swap fails', async () => {
-    const { seed, op } = await freshWorkspace('ref-cas');
-    try {
-      const head = await seededTask(seed, op, 'task');
-      const root = await rootOf(seed);
-      const scope: [string, string] = [seed.teamId, seed.appId];
-      expect(await advance(pool, scope, 'tasks/task', { from: root, to: root })).toBe(head);
-      expect(await advance(pool, scope, 'shared', { from: head, to: root })).toBe(root);
-      expect(await advance(pool, scope, 'tasks/missing', { from: root, to: head })).toBeNull();
-      const refs = await pool.query<{ ref: string; head: string | null; revision: string }>(
-        'SELECT ref, head, revision FROM admin_private.refs WHERE team_id = $1 ORDER BY ref',
-        [seed.teamId]
-      );
-      expect(refs.rows).toEqual([
-        { ref: 'shared', head: root, revision: '0' },
-        { ref: 'tasks/task', head, revision: '1' }
-      ]);
-      const empty = stateChanges(emptyState(seed.teamId, seed.appId), emptyState(seed.teamId, seed.appId));
-      const writer = new PgWorkspaceWriter(pool, seed.teamId, seed.appId);
-      await expect(
-        writer.save({ ...empty, heads: { task: { from: root, to: head } } }, noEffects(), Date.now())
-      ).rejects.toMatchObject({ code: 'diverged', details: { remoteHead: head } });
-      await expect(
-        writer.save({ ...empty, shared: { from: head, to: root } }, noEffects(), Date.now())
-      ).rejects.toMatchObject({ code: 'stale', details: { current: root } });
     } finally {
       await removeWorkspace(seed);
     }

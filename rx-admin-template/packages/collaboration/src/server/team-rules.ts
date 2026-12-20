@@ -1102,8 +1102,13 @@ export function reviewOf(pullId: string, review: TeamReview, meta: ReviewMeta): 
   };
 }
 
-/** 平台的合并规则翻成 Admin 的策略：Admin 写的阶段都带标识与前置。 */
-function policyOf(workbench: TeamStoredWorkbench): Policy {
+/**
+ * 平台的合并规则翻成 Admin 的策略：Admin 写的阶段都带标识与前置；没有标识的阶段说明工作台不是 Admin 写的，按内部错误抛出。
+ *
+ * @param workbench - 平台的工作台行
+ * @returns Admin 的策略（版本号是平台的规则修订号）
+ */
+export function policyOf(workbench: TeamStoredWorkbench): Policy {
   const stages = workbench.policy.stages.map(stage => {
     if (stage.id === undefined) throw new Error(`stage ${stage.name} has no id: Admin always writes stage ids`);
     return {

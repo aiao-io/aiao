@@ -38,6 +38,7 @@ import type {
   Lineage,
   Link,
   Path,
+  RefLock,
   SharedChange,
   WorkspaceLoader
 } from './store.js';
@@ -286,8 +287,8 @@ export class MemoryCommitStore implements CommitStore {
   }
 }
 
-/** 只含治理字段、全部成员、在线记录与共享头的空局部状态；其余集合由加载器按需填入。 */
-function governanceState(full: Workspace): Workspace {
+/** 只含工作台字段、全部成员与共享头的空局部状态；其余集合由加载器按需填入。 */
+function workbenchState(full: Workspace): Workspace {
   return structuredClone({
     ...full,
     tasks: {},
@@ -332,10 +333,27 @@ class MemoryLoader implements WorkspaceLoader {
    * （例如撤销阻塞意见与同一分支另一条上的审核，RV-01a2395349f87ff396e9b055e80350a7）。不存在的 PR 不记。
    */
   readonly locked: string[] = [];
+  /**
+   * 这条命令在 PostgreSQL 上会取的锁，按取锁顺序（ADMIN-US-290 阶段 C，构建计划 §6）：`team`（团队行）、`members:<按标识排好、逗号分隔>`、
+   * `pr:<标识>`、`pull_meta:<标识>`、`ref:<引用名>`（共享锁另带 `/share`）。不存在的变更请求不记。用例据此核对每条命令的锁与全局顺序。
+   */
+  readonly locks: string[] = [];
   constructor(private readonly full: Workspace) {}
-  governance(): Promise<boolean> {
-    this.state = governanceState(this.full);
+  workbench(): Promise<boolean> {
+    this.state = workbenchState(this.full);
     return Promise.resolve(true);
+  }
+  lockTeam(): Promise<void> {
+    this.locks.push('team');
+    return Promise.resolve();
+  }
+  lockMembers(userIds: readonly string[]): Promise<void> {
+    if (userIds.length) this.locks.push(`members:${[...userIds].sort().join(',')}`);
+    return Promise.resolve();
+  }
+  lockPullMeta(prId: string): Promise<void> {
+    if (Object.hasOwn(this.full.prs, prId)) this.locks.push(`pull_meta:${prId}`);
+    return this.prs([prId]);
   }
   receipt(operationId: string, now: number): Promise<boolean> {
     const receipt = Object.hasOwn(this.full.receipts, operationId) ? this.full.receipts[operationId] : undefined;
@@ -344,12 +362,15 @@ class MemoryLoader implements WorkspaceLoader {
     return Promise.resolve(valid);
   }
   lockPrs(ids: readonly string[]): Promise<void> {
-    this.locked.push(...[...ids].filter(id => Object.hasOwn(this.full.prs, id)).sort());
+    const existing = [...new Set(ids)].filter(id => Object.hasOwn(this.full.prs, id)).sort();
+    this.locked.push(...existing);
+    this.locks.push(...existing.map(id => `pr:${id}`));
     return this.prs(ids);
   }
   async lockTaskPrs(taskId: string): Promise<string[]> {
     const ids = await this.taskPrIds(taskId);
     this.locked.push(...ids);
+    this.locks.push(...ids.map(id => `pr:${id}`));
     await this.prs(ids);
     return ids;
   }
@@ -368,11 +389,13 @@ class MemoryLoader implements WorkspaceLoader {
   taskPrs(taskIds: readonly string[]): Promise<void> {
     return this.prs([...this.prsOf(taskIds)]);
   }
-  sharedRef(): Promise<void> {
+  sharedRef(lock: RefLock): Promise<void> {
+    this.lockRef('shared', lock);
     this.state.head = this.full.head;
     return Promise.resolve();
   }
-  task(id: string): Promise<void> {
+  task(id: string, lock: RefLock): Promise<void> {
+    this.lockRef(`tasks/${id}`, lock);
     copy(this.full.tasks, this.state.tasks, [id]);
     // 同 PostgreSQL：读分支时另读「被谁接替」（ADMIN-US-256），由完整状态里接替自指向它的那一行现算
     if (Object.hasOwn(this.state.tasks, id))
@@ -445,6 +468,10 @@ class MemoryLoader implements WorkspaceLoader {
   prTask(prId: string): Promise<string | undefined> {
     return Promise.resolve(Object.hasOwn(this.full.prs, prId) ? this.full.prs[prId].taskId : undefined);
   }
+  /** 记下引用的锁：排他记引用名，共享另带 `/share`，不加锁不记。 */
+  private lockRef(ref: string, lock: RefLock): void {
+    if (lock !== 'none') this.locks.push(lock === 'share' ? `ref:${ref}/share` : `ref:${ref}`);
+  }
   /** 这些任务名下全部 PR 的标识。 */
   private prsOf(taskIds: readonly string[]): Set<string> {
     return new Set(
@@ -471,6 +498,8 @@ export class MemoryWorkspace {
   lastLocked: readonly string[] | undefined;
   /** 最近一条命令对加载器的调用（方法名，按调用顺序；见 {@link recording}）。 */
   lastCalls: readonly string[] | undefined;
+  /** 最近一条命令在 PostgreSQL 上会取的锁，按取锁顺序（见 {@link MemoryLoader.locks}）。 */
+  lastLockLog: readonly string[] | undefined;
   constructor(
     readonly state: Workspace,
     private readonly options: EngineOptions = {}
@@ -512,6 +541,7 @@ export class MemoryWorkspace {
     } finally {
       this.lastLoaded = loader.state;
       this.lastLocked = loader.locked;
+      this.lastLockLog = loader.locks;
       this.lastCalls = calls;
     }
   }

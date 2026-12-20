@@ -433,7 +433,7 @@ function succeedGuards(state: Workspace, user: Identity, command: Succeed): Task
  * {@link acceptChain} 之前接配额判定。
  *
  * 被接替分支有进行中的变更请求时（至多一条，ADMIN-US-257 步骤二）：同一事务里把它改指接替分支、修订号加一、当前合并预览清空（写法同
- * {@link upload} 让预览过期），批准因此一律不再计入、需要重新生成合并预览；退回修改与必须处理的讨论按变更请求保留。订阅者与给过结论的审核者
+ * {@link upload} 让预览过期）、开着的自动合并清掉，批准因此一律不再计入、需要重新生成合并预览；退回修改与必须处理的讨论按变更请求保留。订阅者与给过结论的审核者
  * 各收到一条通知（操作者本人除外）。结果另带改指的变更请求（没有时为 null），审计按它归到这条变更请求名下。
  */
 function succeed(state: Workspace, user: Identity, command: Succeed, env: Environment, run: Run) {
@@ -463,6 +463,8 @@ function succeed(state: Workspace, user: Identity, command: Succeed, env: Enviro
     pr.taskId = command.id;
     pr.revision++;
     pr.candidateId = null;
+    // 开着的「通过后自动合并」随改指清掉（同推送；阶段 C 起改指经平台的 retargetTeamPull，它同样清掉，ADMIN-US-290 构建计划 §4.5）
+    pr.autoMerge = null;
     notifySucceeded(state, user.id, pr, env);
   }
   const trace = traceSuccession(state, user, command, original, pr?.id ?? null, run, env);

@@ -1,4 +1,4 @@
-import { deployTeamSchema, pgTeamBoundDatabase, pgTeamStore } from '@aiao/rx-plugin-team/server';
+import { deployTeamSchema, pgTeamBoundDatabase, pgTeamStore, TeamCommitError } from '@aiao/rx-plugin-team/server';
 import { parseCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { Pool, PoolClient } from 'pg';
 import { uuidv7 } from '../commit.js';
@@ -24,6 +24,7 @@ import { defaultQuota } from './quota.js';
 import { RetryCommand } from './scope.js';
 import { runCommand } from './service.js';
 import type { CommandStore } from './store.js';
+import { liftedCommandTypes, teamUnavailableReason } from './team-errors.js';
 import { teamSchemaOf } from './team-schema.js';
 
 /**
@@ -51,16 +52,20 @@ export const bootstrapDeployId = (teamId: string) => `deploy:bootstrap:${teamId}
 const newId = () => uuidv7();
 /** 一条命令最多执行的次数：遇到需要重来的并发情形（见 {@link retryable}）时回滚并从头再试。 */
 const attempts = 4;
+/** 数据库报告的并发冲突：死锁、序列化失败、并发插入同一主键。 */
+const conflictStates: readonly unknown[] = ['40P01', '40001', '23505'];
 /**
  * 可以整体重试的失败：加锁后发现需要的行集合变了（{@link RetryCommand}），或数据库报告的并发冲突——
  * 死锁（40P01）、序列化失败（40001）、并发插入同一主键（23505，例如两条请求同时建同 ID 的任务、或复用同一个操作 ID）。
+ * 平台在保存点里执行的一步（ADMIN-US-290 阶段 C，构建计划 C1）把这几种换成带 SQLSTATE 的 `unavailable`，同样整体重试。
  * 重试从头加载，第二次就会看到对方已提交的结果，按正常的业务规则裁决（例如「已存在」或原回执）。
  */
 function retryable(error: unknown): boolean {
   if (error instanceof RetryCommand) return true;
+  if (error instanceof TeamCommitError)
+    return error.code === 'unavailable' && conflictStates.includes(error.details['sqlstate']);
   if (error instanceof CollaborationError || !(error instanceof Error)) return false;
-  const code = (error as Error & { code?: unknown }).code;
-  return code === '40P01' || code === '40001' || code === '23505';
+  return conflictStates.includes((error as Error & { code?: unknown }).code);
 }
 /**
  * 每个事务的时限，与事务一起开启（`SET LOCAL`，随事务结束失效）：Supavisor / PgBouncer 的 transaction 模式下连接不保留会话状态，
@@ -81,6 +86,8 @@ const begin = [
  */
 function surfaced(error: unknown): unknown {
   if (error instanceof RetryCommand) return unavailable('conflict');
+  if (error instanceof TeamCommitError && error.code === 'unavailable')
+    return unavailable(teamUnavailableReason(error.details['sqlstate']));
   const rejected = publishRejection(error);
   if (rejected) return rejected;
   const reason = unavailableReason(error);
@@ -107,9 +114,9 @@ function publishRejection(error: unknown): CollaborationError | undefined {
 }
 
 /**
- * 协作数据的 PostgreSQL 仓储，只负责写：初始化与命令。工作区不是一行 JSONB：治理行、成员、策略、数据模式、任务与引用、PR、
- * 候选、审核、讨论、通知、邀请、回执与审计分表存放，命令只加载并锁定它涉及的行（锁顺序见 `scope.ts`），写回只改动差异，
- * 成本因此与工作区的历史长度无关；每条改变状态的命令在同一事务里经 Realtime 广播失效通知（见 `pg-workspace.ts`）。
+ * 协作数据的 PostgreSQL 仓储，只负责写：初始化与命令。ADMIN-US-290 阶段 C 起共享数据、提交、引用、PR、候选、审核与工作台存在平台的
+ * `rx_team`，Admin 只留分支登记与状态、讨论、通知、回执、审计、用量与附表；命令只加载并锁定它涉及的行（平台的锁顺序，见 `scope.ts`），
+ * 写回只改动差异，成本因此与工作区的历史长度无关；每条改变状态的命令在同一事务里经 Realtime 广播失效通知（见 `pg-workspace.ts`）。
  * 读取不经这里：浏览器经 Supabase 的只读投影读取，可见范围由投影的成员资格条件裁决（迁移 `202611170004_supabase_native.sql`）。
  * `options` 是部署入口注入引擎的扩展：`checks` 为特殊业务检查（见 `checks.ts` 的 `RecordCheck`），默认没有。
  */
@@ -298,6 +305,7 @@ export class CollaborationRepository {
    * 客户端用同一个操作 ID 重发时按回执裁决，不会重复执行。
    */
   async operation(user: Identity, teamId: string, appId: string, command: Command) {
+    assertAdminOnly(command);
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.transaction(client => this.execute(client, user, teamId, appId, command));
@@ -354,10 +362,18 @@ export class CollaborationRepository {
     );
     return inserted.rows.map(row => row.user_id);
   }
+  /**
+   * 在调用方开好的事务里执行一条 Admin 专属命令（ADMIN-US-290 阶段 C，构建计划 §4.5）：加载器读平台的 `rx_team` 与 Admin 的附表并按平台的
+   * 锁顺序取锁，写回只经平台的存储接口与命令写平台的行（分支引用、另存与接替的版本、接替时改指变更请求）。
+   */
   private async execute(client: PoolClient, user: Identity, teamId: string, appId: string, command: Command) {
-    const writer = new PgWorkspaceWriter(client, teamId, appId);
+    const writer = new PgWorkspaceWriter(client, teamId, appId, {
+      actorId: user.id,
+      operationId: command.operationId,
+      quota: this.options.quota ?? defaultQuota
+    });
     const store: CommandStore = {
-      commits: new PgCommitStore(client, teamId, appId),
+      commits: new PgCommitStore(client, teamId, appId, user.id),
       loader: new PgWorkspaceLoader(client, teamId, appId),
       save: (changes, effects, at) => writer.save(changes, effects, at)
     };
@@ -431,6 +447,17 @@ export class CollaborationRepository {
       client.release(broken);
     }
   }
+}
+
+/**
+ * 命令入口只把 16 种 Admin 专属命令交给 Admin 引擎（ADMIN-US-290 阶段 C，构建计划 §4.5）：存储切到 `rx_team` 之后，13 种上移命令要经
+ * 平台引擎执行（阶段 C 的 S5 由 `lifted-commands.ts` 接上），在那之前明确拒绝，不让它们落到已经不在的表上、也不让 Admin 引擎写平台的行。
+ */
+function assertAdminOnly(command: Command): void {
+  if ((liftedCommandTypes as readonly string[]).includes(command.type))
+    throw new Error(
+      `The ${command.type} command runs on the platform engine (ADMIN-US-290 phase C, stage S5); the Admin engine only runs the 16 Admin-only commands`
+    );
 }
 
 /** 键按字典序排好的 JSON 文本：jsonb 读回来的对象不保留键的先后，比较清单内容时用它。 */

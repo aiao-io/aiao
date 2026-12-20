@@ -40,34 +40,42 @@ export interface CommitStore extends ContentSource {
   reindex(keys: readonly IndexedKey[]): Promise<void>;
 }
 
-/** 引用行的锁：推进前排他（FOR UPDATE）、读取期间不许别人推进（FOR SHARE），或不加锁。 */
-export type RefLock = 'update' | 'share' | 'none';
 /**
- * 治理行的锁：策略与数据模式命令排他（`update`，PostgreSQL 实现取 FOR NO KEY UPDATE：与平台成员命令写审计时的外键 KEY SHARE 相容，
- * ADMIN-US-290 阶段 M），其余命令共享（FOR SHARE），只读查询不加锁。取治理行锁之后再共享锁团队的全部成员行（`lock_members()`）。
+ * 引用的锁（ADMIN-US-290 阶段 C 起是平台的事务级咨询锁，键同平台的 `lockKey('ref', …)`）：推进或新建前排他（`update`，就是平台的
+ * `lockRef()`，与平台的上传、合并同一把）、读取期间不许别人推进（`share`，同一个键上的共享锁：与平台的排他锁互斥、彼此相容），或不加锁。
  */
-export type GovernanceLock = 'update' | 'share' | 'none';
+export type RefLock = 'update' | 'share' | 'none';
 
 /**
- * 命令事务的加载器：按固定的锁顺序把命令涉及的行读进一份局部工作区状态（只含这些行的 {@link Workspace}），
- * 引擎在这份局部状态上裁决。PostgreSQL 实现按调用加行锁，内存实现（测试用）从完整状态里截取。
- * 锁顺序由调用顺序保证：先治理行，再 PR 行，再引用行（共享引用先于任务引用）；写回时最后才动版本行。
- * 治理行之后的读取都发生在取得治理行锁之后，因此一定能看到在此之前提交的成员与策略变更。
+ * 命令事务的加载器：按平台的锁顺序把命令涉及的行读进一份局部工作区状态（只含这些行的 {@link Workspace}），引擎在这份局部状态上裁决。
+ * PostgreSQL 实现按调用加锁，内存实现（测试用）从完整状态里截取并记下会取的锁。
+ * 锁顺序由调用顺序保证（ADMIN-US-290 阶段 C，构建计划 §6）：团队行 → 涉及的成员行（按用户标识）→ 变更请求行（按标识）→ `pull_meta` 行
+ * → 引用（按引用名，共享引用 `shared` 排在 `tasks/…` 前面）；写回时最后才动版本行。治理行与团队全部成员行的共享锁（阶段 M 的
+ * `lock_members()`）不在了。
  */
 export interface WorkspaceLoader {
-  /** 局部状态：只含已读取的行；治理字段（名称、策略、数据模式版本）、全部成员与共享头总在其中。 */
+  /** 局部状态：只含已读取的行；工作台字段（名称、策略、数据模式版本）、全部成员（不加锁读）与共享头总在其中。 */
   readonly state: Workspace;
   /**
-   * 治理行（按 `lock` 加锁）、全部成员（命令事务里共享锁成员行，ADMIN-US-290 阶段 M）、当前策略、共享头与共享分支的根（不加锁）；工作区
-   * 不存在时返回 false。必须最先调用。
+   * 工作台（Admin 的工作区行、平台的工作台行与它当前版本的清单）、全部成员、共享头与根、用量，都不加锁；工作区不存在时返回 false。
+   * 必须最先调用。
    */
-  governance(lock: GovernanceLock): Promise<boolean>;
+  workbench(): Promise<boolean>;
+  /** 锁住团队行（平台的 `rx_team.pull_lock()`，FOR NO KEY UPDATE）：与平台的变更请求命令、成员命令串行。 */
+  lockTeam(): Promise<void>;
+  /**
+   * 共享锁这些成员的行（平台的 `rx_team.pull_members()`，按用户标识，FOR SHARE）并在取锁之后重读他们：在途的降级与移出先提交，这条命令
+   * 按改动后的成员行裁决；平台的成员命令改这几行要等这条命令提交。别的成员不锁。
+   */
+  lockMembers(userIds: readonly string[]): Promise<void>;
   /** 读取保留期内（`now` 之前 {@link receiptRetentionMs} 以内）的回执；有则返回 true。 */
   receipt(operationId: string, now: number): Promise<boolean>;
-  /** 锁定（FOR UPDATE，按 ID 升序）并读取这些 PR；不存在的忽略。 */
+  /** 锁定（FOR NO KEY UPDATE，按 ID 升序，同平台锁变更请求行）并读取这些 PR；不存在的忽略。 */
   lockPrs(ids: readonly string[]): Promise<void>;
-  /** 锁定（FOR UPDATE，按 ID 升序）并读取某个任务名下的全部 PR，返回它们的 ID（升序）。 */
+  /** 锁定（FOR NO KEY UPDATE，按 ID 升序）并读取某个任务名下的全部 PR，返回它们的 ID（升序）。 */
   lockTaskPrs(taskId: string): Promise<string[]>;
+  /** 读取（不加锁）这条 PR，并锁住它的 `pull_meta` 行（FOR UPDATE）：订阅只改订阅者，不锁平台的 PR 行。 */
+  lockPullMeta(prId: string): Promise<void>;
   /** 某个任务名下全部 PR 的 ID（升序，不加锁），用来确认锁定之后集合没有变化。 */
   taskPrIds(taskId: string): Promise<string[]>;
   /** 读取（不加锁）这些 PR。 */
@@ -76,7 +84,7 @@ export interface WorkspaceLoader {
   taskPrs(taskIds: readonly string[]): Promise<void>;
   /** 按 `lock` 锁定共享引用并重新读取共享头。 */
   sharedRef(lock: RefLock): Promise<void>;
-  /** 读取任务元数据与任务头，按 `lock` 锁定任务引用；任务不存在时不出现在状态里。 */
+  /** 按 `lock` 锁定任务引用（还不存在也锁住这个名字），再读任务元数据与任务头；任务不存在时不出现在状态里。 */
   task(id: string, lock: RefLock): Promise<void>;
   /**
    * 一次往返、不加锁地读出分支的来源链（ADMIN-US-262 AC#14，RV-01a239c809df74599b501219fa5b274d）：这条分支与沿 `originTaskId` 的来源分支

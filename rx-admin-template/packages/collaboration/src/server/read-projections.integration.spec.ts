@@ -33,6 +33,7 @@ import { pgReadSource } from './pg-read.js';
 import { PgCommitStore } from './pg-store.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
+import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
 import { asMember, inviteLifetime, joinTeam, setTeamMember } from './team-members.testing.js';
@@ -920,7 +921,11 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
         at: 1,
         details: {}
       });
-      await new PgWorkspaceWriter(client, teamId, 'assets').save(stateChanges(state, after), noEffects(), Date.now());
+      await new PgWorkspaceWriter(client, teamId, 'assets', {
+        actorId: admin.id,
+        operationId: 'probe',
+        quota: defaultQuota
+      }).save(stateChanges(state, after), noEffects(), Date.now());
       const pending = await pool.query(`SELECT 1 FROM realtime.messages WHERE topic = $1 AND payload ? 'revision'`, [
         topic(own)
       ]);
