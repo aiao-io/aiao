@@ -119,7 +119,8 @@ function assertEntity(entity: unknown, path: string): void {
 
 /**
  * 校验 schema 清单的形状：版本是正整数；实体不重复；字段名不重复；引用指向清单里的实体；取值规则（US-340）配得对：类型是已知的
- * 一种，格式只配 `string`，上下界与步长只配 `number` / `integer`（有限数，下界不大于上界，步长大于 0）。
+ * 一种，格式只配 `string`，上下界与步长只配 `number` / `integer`（有限数，下界不大于上界，步长大于 0）；`blankText` 不设或是
+ * `'value'` / `'empty'`。
  *
  * @param manifest - `JSON.parse` 之后的清单
  * @throws {@link TeamCommitError} `invalid`（`invalid_schema`，`details.path` 指明位置）
@@ -128,10 +129,15 @@ function assertEntity(entity: unknown, path: string): void {
  */
 export function assertTeamSchema(manifest: unknown): asserts manifest is TeamSchemaManifest {
   demandSchema(
-    isPlainObject(manifest) && Object.keys(manifest).every(key => ['version', 'entities'].includes(key)),
+    isPlainObject(manifest) &&
+      Object.keys(manifest).every(key => ['version', 'entities', 'blankText'].includes(key)),
     '$'
   );
   demandSchema(Number.isSafeInteger(manifest['version']) && (manifest['version'] as number) >= 1, '$.version');
+  demandSchema(
+    manifest['blankText'] === undefined || manifest['blankText'] === 'value' || manifest['blankText'] === 'empty',
+    '$.blankText'
+  );
   const entities = manifest['entities'];
   demandSchema(Array.isArray(entities), '$.entities');
   entities.forEach((entity, index) => assertEntity(entity, `$.entities[${index}]`));
@@ -164,8 +170,15 @@ export function teamSystemFieldsOf(schema: TeamSchemaManifest): (key: TeamRecord
   return (key, field) => (byEntity.get(`${key.namespace}.${key.entity}`) ?? fallback).has(field);
 }
 
-/** 字段的取值是不是「空」：不存在、`null` 或空串。 */
-const isEmpty = (value: unknown) => value === undefined || value === null || value === '';
+/** 字段的取值是不是「空」的判定。 */
+type EmptyTest = (value: unknown) => boolean;
+/** 缺省的空：不存在、`null` 或空串。 */
+const isEmpty: EmptyTest = value => value === undefined || value === null || value === '';
+/** `blankText: 'empty'` 的空：另加只含空白的文本（`trim()` 之后为空串）。 */
+const isEmptyOrBlank: EmptyTest = value => isEmpty(value) || (typeof value === 'string' && value.trim() === '');
+/** 清单的空的口径（{@link TeamSchemaManifest.blankText}）。 */
+const emptyTestOf = (schema: TeamSchemaManifest): EmptyTest =>
+  schema.blankText === 'empty' ? isEmptyOrBlank : isEmpty;
 
 /** 一条发现。 */
 const finding = (key: TeamRecordKey, problem: TeamCheckFinding['problem'], field: string | null): TeamCheckFinding => ({
@@ -265,7 +278,7 @@ function valueProblem(field: TeamSchemaField, value: unknown): TeamCheckFinding[
 }
 
 /** 不查库就能判的几项：实体、字段、必填与取值规则。 */
-function localFindings(record: TeamRecord, entity: TeamSchemaEntity | undefined): TeamCheckFinding[] {
+function localFindings(record: TeamRecord, entity: TeamSchemaEntity | undefined, empty: EmptyTest): TeamCheckFinding[] {
   if (!entity) return [finding(record, 'unknown_entity', null)];
   const system = new Set(entity.systemFields ?? teamSystemFields);
   const declared = new Map(entity.fields.map(field => [field.name, field]));
@@ -274,8 +287,8 @@ function localFindings(record: TeamRecord, entity: TeamSchemaEntity | undefined)
     .map(name => finding(record, 'unknown_field', name));
   for (const field of entity.fields) {
     const value = record.fields[field.name];
-    if (field.required && isEmpty(value)) found.push(finding(record, 'required', field.name));
-    const problem = isEmpty(value) ? null : valueProblem(field, value);
+    if (field.required && empty(value)) found.push(finding(record, 'required', field.name));
+    const problem = empty(value) ? null : valueProblem(field, value);
     if (problem) found.push(finding(record, problem, field.name));
   }
   return found;
@@ -318,9 +331,10 @@ async function uniqueFindings(
   records: readonly TeamRecord[],
   entity: TeamSchemaEntity,
   field: TeamSchemaField,
-  lookup: TeamRecordLookup
+  lookup: TeamRecordLookup,
+  empty: EmptyTest
 ): Promise<TeamCheckFinding[]> {
-  const owners = records.filter(record => !isEmpty(record.fields[field.name]));
+  const owners = records.filter(record => !empty(record.fields[field.name]));
   if (owners.length === 0) return [];
   const values = owners.map(record => record.fields[field.name]);
   const matches = await lookup.byField(entity, field.name, values, field.type);
@@ -342,11 +356,12 @@ async function uniqueFindings(
 async function referenceFindings(
   records: readonly TeamRecord[],
   field: TeamSchemaField,
-  lookup: TeamRecordLookup
+  lookup: TeamRecordLookup,
+  empty: EmptyTest
 ): Promise<TeamCheckFinding[]> {
   const target = field.references;
   if (!target) return [];
-  const owners = records.filter(record => !isEmpty(record.fields[field.name]));
+  const owners = records.filter(record => !empty(record.fields[field.name]));
   const ids = owners.map(record => record.fields[field.name]).filter(value => typeof value === 'string');
   const found = await lookup.get([...new Set(ids)].map(entityId => ({ ...target, entityId })));
   const present = new Set(found.map(record => record.entityId));
@@ -410,13 +425,16 @@ export async function checkTeamRecords(
   lookup: TeamRecordLookup
 ): Promise<TeamCheckFinding[]> {
   const entities = new Map(schema.entities.map(entity => [`${entity.namespace}.${entity.entity}`, entity]));
-  const found = changed.flatMap(record => localFindings(record, entities.get(`${record.namespace}.${record.entity}`)));
+  const empty = emptyTestOf(schema);
+  const found = changed.flatMap(record =>
+    localFindings(record, entities.get(`${record.namespace}.${record.entity}`), empty)
+  );
   for (const entity of schema.entities) {
     const records = changed.filter(record => record.namespace === entity.namespace && record.entity === entity.entity);
     if (records.length === 0) continue;
     for (const field of entity.fields) {
-      if (field.unique) found.push(...(await uniqueFindings(records, entity, field, lookup)));
-      found.push(...(await referenceFindings(records, field, lookup)));
+      if (field.unique) found.push(...(await uniqueFindings(records, entity, field, lookup, empty)));
+      found.push(...(await referenceFindings(records, field, lookup, empty)));
     }
   }
   found.push(...(await danglingFindings(schema, deleted, lookup)));

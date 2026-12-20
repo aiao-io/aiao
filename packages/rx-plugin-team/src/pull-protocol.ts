@@ -70,6 +70,11 @@ export interface TeamSchemaManifest {
   readonly version: number;
   /** 仅经 PR 的实体 */
   readonly entities: readonly TeamSchemaEntity[];
+  /**
+   * 只含空白的文本（`trim()` 之后为空串）怎么算：缺省 `'value'` 当作取值，必填不报，类型、取值集合、格式、唯一与引用照查；
+   * `'empty'` 与不存在、`null`、空串同样算空，必填报 `required`，其余规则都不查（US-340 的后续）
+   */
+  readonly blankText?: 'value' | 'empty';
 }
 
 /**
