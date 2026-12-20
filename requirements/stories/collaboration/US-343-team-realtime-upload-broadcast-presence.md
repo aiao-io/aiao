@@ -93,7 +93,7 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
 
 ## 技术笔记
 
-- **后续（ADMIN-US-290 阶段 E1，Admin D-48 第 2 项）**：`TeamChannel` 加入之后被服务端关闭（Realtime 回 `CLOSED`，例如令牌刷新之后重新鉴权）时换一个新频道重新加入，重新上报位置；realtime-js 不会重订阅已关掉的频道，原先状态停在 `denied`、要等应用自己重建。还没加入就被关闭的与订阅被拒（`CHANNEL_ERROR`）照旧是 `denied`，不空转。三端绑定的 API 不变。用例：`channel.spec.ts`「ADMIN-US-290 E1 平台后续」（加入后关闭即换新频道、旧频道迟到的回调丢弃、重新上报位置；重新加入的频道还没加入就被关闭则是 `denied`）。
+- **后续（ADMIN-US-290 阶段 E1，[Admin D-48](../../../rx-admin-template/requirements/decisions.md#d-48阶段-e1-的全栈用例改动与频道被关之后的重新加入) 第 2 项）**：`TeamChannel` 加入之后被服务端关闭（Realtime 回 `CLOSED`，例如令牌刷新之后重新鉴权）时换一个新频道重新加入，重新上报位置；realtime-js 不会重订阅已关掉的频道，原先状态停在 `denied`、要等应用自己重建。还没加入就被关闭的与订阅被拒（`CHANNEL_ERROR`）照旧是 `denied`，不空转。三端绑定的 API 不变。用例：`channel.spec.ts`「ADMIN-US-290 E1 平台后续」（加入后关闭即换新频道、旧频道迟到的回调丢弃、重新上报位置；重新加入的频道还没加入就被关闭则是 `denied`）。
 
 - **上传广播不锁团队行**：`realtime.send` 在事务里调用、随事务提交才发出，不需要团队行；只是不能用团队修订号（加一要锁团队行）。客户端收到不带修订号的 `refs` 事件按「去读一下」处理即可，不靠修订号去重。
 - **在线字段的白名单**放在插件选项里，客户端发送前与接收后都按它过滤；服务端不看在线载荷（Supabase Presence 不经数据库）。
