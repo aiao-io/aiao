@@ -186,7 +186,7 @@ async function asUser(database, uid, work) {
 const failure = promise =>
   promise.then(
     () => null,
-    error => ({ code: error.code, message: error.message })
+    error => ({ code: error.code, message: error.message, detail: error.detail })
   );
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 const columns = set => set.partition;
@@ -753,9 +753,22 @@ async function invitations(set, owner, client) {
       newLink.userId === users.yvonne.id,
     `${stale?.message}/${oldLink?.message}`
   );
-  // 撤回：预览与接受都给 voided
+  // 撤回：预览与接受都给 voided；预期版本为 NULL 时以 invalid 拒绝、点名参数（不悄悄跳过版本的比较交换）
   await addMember(owner, set, n, users.alice, ['read'], false);
   const revokeMe = await invite('inv-a', users.alice.email, ['read']);
+  const nullRevoke = await failure(call(users.bob.id, fns.revoke, ['inv-a', null]));
+  const nullInvite = await failure(invite('inv-a', users.alice.email, ['read'], null));
+  check(
+    set,
+    'AC#3 撤回与重发的预期版本为 NULL：以 invalid（22023）拒绝，细节点名 p_expected_version，邀请不变',
+    [nullRevoke, nullInvite].every(
+      result =>
+        result?.message === 'invalid' &&
+        result.code === '22023' &&
+        result.detail === 'p_expected_version must not be null'
+    ),
+    `${nullRevoke?.message}/${nullRevoke?.detail} ${nullInvite?.message}/${nullInvite?.detail}`
+  );
   await call(users.bob.id, fns.revoke, ['inv-a', 1]);
   const revokedPreview = await preview(users.alice.id, 'inv-a', revokeMe.token);
   const revokedAccept = await failure(accept(users.alice.id, 'inv-a', revokeMe.token));
@@ -941,6 +954,18 @@ async function memberCommands(set, owner, client) {
   );
   const stale = await failure(setPermissions(n, users.alice, users.dave, ['read'], before.generation));
   check(set, '成员命令：带过期代次报 conflict（P0001）', stale?.message === 'conflict' && stale?.code === 'P0001');
+  const nullGeneration = await failure(call(users.alice.id, n, fns.setPermissions, [users.dave.id, ['read'], null]));
+  const untouched = await memberRow(n, users.dave);
+  check(
+    set,
+    '成员命令：预期代次为 NULL 时以 invalid（22023）拒绝，细节点名 p_expected_generation，权限与代次不变',
+    nullGeneration?.message === 'invalid' &&
+      nullGeneration.code === '22023' &&
+      nullGeneration.detail === 'p_expected_generation must not be null' &&
+      untouched.generation === after.generation &&
+      untouched.permissions.join() === after.permissions.join(),
+    `${nullGeneration?.message}/${nullGeneration?.detail}`
+  );
   const noRead = await failure(setPermissions(n, users.alice, users.dave, ['edit']));
   const unknown = await failure(setPermissions(n, users.alice, users.dave, ['read', 'owner']));
   check(

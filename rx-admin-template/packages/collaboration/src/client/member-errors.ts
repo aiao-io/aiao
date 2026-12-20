@@ -29,6 +29,9 @@ const detailMessages: Readonly<Record<string, string>> = Object.freeze({
   'only a verified member with manage can change permissions': '当前用户没有操作权限',
   'only a verified member with manage can invite': '当前用户没有操作权限',
   'only a verified member with manage can revoke': '当前用户没有操作权限',
+  // 比较交换的预期值为空（平台拒绝，不再悄悄跳过核对）：客户端总是带读到的版本或代次，只有绕过界面才会遇到
+  'p_expected_generation must not be null': '请求字段不合法',
+  'p_expected_version must not be null': '请求字段不合法',
   // Admin 补在平台退出命令上的规则（迁移 202612190290_team_member_events.sql）
   'only a member with a verified email can leave': '需要已验证的用户身份',
   'remove the member instead of revoking an accepted invitation': '已接受的邀请不能撤回成员关系，请使用移除成员',

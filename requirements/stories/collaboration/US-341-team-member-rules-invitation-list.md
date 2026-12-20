@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-20
 tags: [collaboration, supabase, team, membership, invitation, admin]
 ---
 
@@ -70,6 +70,7 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
 - AC#1～#7：真栈用例 `src/__tests__/stack/member-rules.stack.spec.ts`，按 AC 编号各有一条；另有「两名持六项的成员同时互相降级，只有一个成功」（规则在团队行的锁下判）与设置函数的校验（集合缺 manage、未知权限、组合缺 read、空表、无人持有的集合、团队不存在）。AC#2 同时断言乙做同一改动仍是 US-239 的 `forbidden`。AC#6 以成员会话经 PostgREST 试了 `rx_team` 下的设置函数、`public` 下的同名函数与直接改团队表，都被拒；库里 `authenticated` / `anon` 没有设置函数的执行权，也没有团队表的写权；配置不变。AC#7 断言第二遍返回 false、团队行的 `xmin` 不变，换个写法（权限乱序、重复，组合重复）的同一份配置同样返回 false。
 - AC#3：同一次 `test-stack` 里 `team.stack.spec.ts`（US-239 AC#1～#7）不改断言通过；`member-rules.stack.spec.ts` 的 AC#3 一条确认未设时两项配置是 `{manage}` 与不限，持六项的唯一成员可以降成 read 与 manage，最后一名 manage 成员退出时细节写明默认集合，邀请组合不限。
 - AC#8：AC#5 一条经 `TeamMembersClient.listInvitations()` 读列表，再以同一会话直接调 `rx_team_invitations` 比对：列逐一对应（驼峰），没有令牌与摘要；单测 `src/__tests__/members.spec.ts` 核对函数名、参数与行的映射。
+- 修复（ADMIN-US-290 阶段 M 评审发现，客户端改为直接调成员与邀请命令之后暴露）：比较交换的预期值传 NULL 时原先被悄悄跳过——`rx_team_set_permissions` 的 `v_target.generation <> p_expected_generation` 与 `rx_team_invitation_revoke` 的 `v_invitation.version <> p_expected_version` 遇到 NULL 得 NULL，`IF` 不成立，改动照样生效。现在三处带预期值的命令（邀请、撤销、改权限）在加锁之前以 `invalid`（`22023`）拒绝 NULL、细节点名参数（`p_expected_version must not be null` / `p_expected_generation must not be null`），比较改用 `IS DISTINCT FROM`；邀请不传预期版本时仍按默认的 0。邀请与撤销改在 `@aiao/supabase-sql` 的邀请模板里、由 `generate-sql` 重新生成 `sql/03-invitations.sql`，模板里的成员命令（`membersSql` 的改权限）同样修；`sql/04-members.sql` 手写处同改。没有新增客户端能执行的函数，函数签名不变。用例：`src/__tests__/plugin.spec.ts`「比较交换的预期值……为 NULL 时以 invalid 拒绝」逐个函数核对 01～07 里每个 `p_expected_*` 参数（修之前三处都不成立）；真栈 `member-rules.stack.spec.ts`「比较交换的预期值为 NULL」直接调 PostgREST，修之前改权限返回 200 且生效，修之后三个命令都是 400 `invalid`、成员与邀请不变；`packages/supabase-sql` 的 `templates.spec.ts` 核对两个模板的渲染结果。
 - 复验：`pnpm nx run-many -t lint test build typecheck -p rx-plugin-team rx-plugin-team-angular rx-plugin-team-react rx-plugin-team-vue`、`pnpm nx run rx-plugin-team:test-stack`、`pnpm nx run rx-plugin-team:generate-sql --args=--check`（02、03 仍与模板一致，本故事没动公共模板）。Admin 一侧由 ADMIN-US-290 AC#3 验收。
 
 ## 技术笔记

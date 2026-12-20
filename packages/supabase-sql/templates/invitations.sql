@@ -119,6 +119,7 @@ GRANT EXECUTE ON FUNCTION {{preview_function}}({{partition_types}}, text, text) 
 
 -- 创建或重发：只有邮箱已验证、有效的成员管理者能发；邀请的权限必须含 read，且不超出邀请人自己的权限；有效期不超过上限；
 -- 对方已是有效成员时拒绝（改权限走成员命令）。同一邀请标识再发一次即重发：带预期的版本号，换新令牌、版本加一，旧链接随之失效。
+-- 预期的版本号不传按 0（新邀请）；显式传 NULL 以 invalid 拒绝，不让比较交换被悄悄跳过。
 -- 令牌由数据库生成，只在返回值里出现这一次，表里只存它的摘要。
 CREATE OR REPLACE FUNCTION {{invite_function}}(
   {{partition_params}}, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint,
@@ -133,6 +134,9 @@ DECLARE
   v_token text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   v_version integer;
 BEGIN
+  IF p_expected_version IS NULL THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'p_expected_version must not be null';
+  END IF;
   PERFORM 1 FROM {{partition_table}} w WHERE {{match_w_params}} FOR NO KEY UPDATE;
   SELECT m.* INTO v_actor
   FROM {{members}} m
@@ -157,7 +161,7 @@ BEGIN
   FROM {{invitations}} i
   WHERE {{match_i_params}} AND i.id = p_invitation_id
   FOR UPDATE;
-  IF coalesce(v_previous.version, 0) <> coalesce(p_expected_version, 0) THEN
+  IF coalesce(v_previous.version, 0) IS DISTINCT FROM p_expected_version THEN
     RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the invitation changed since it was read';
   END IF;
   IF v_previous.state = 'accepted' THEN
@@ -175,7 +179,7 @@ BEGIN
 END
 $$;
 
--- 撤销：只有有效的成员管理者，带预期的版本号；已接受的邀请不能撤销（撤成员关系走成员命令）。
+-- 撤销：只有有效的成员管理者，带预期的版本号（NULL 以 invalid 拒绝）；已接受的邀请不能撤销（撤成员关系走成员命令）。
 CREATE OR REPLACE FUNCTION {{revoke_function}}(
   {{partition_params}}, p_invitation_id text, p_expected_version integer)
 RETURNS jsonb
@@ -183,6 +187,9 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_invitation {{invitations}}%ROWTYPE;
 BEGIN
+  IF p_expected_version IS NULL THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'p_expected_version must not be null';
+  END IF;
   PERFORM 1 FROM {{partition_table}} w WHERE {{match_w_params}} FOR NO KEY UPDATE;
   PERFORM 1
   FROM {{members}} m
@@ -198,7 +205,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002', DETAIL = 'no such invitation';
   END IF;
-  IF v_invitation.version <> p_expected_version THEN
+  IF v_invitation.version IS DISTINCT FROM p_expected_version THEN
     RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the invitation changed since it was read';
   END IF;
   IF v_invitation.state = 'accepted' THEN

@@ -14,6 +14,23 @@ const auditColumns = [
   { name: 'seq', type: 'bigint' }
 ];
 
+/** 渲染结果里一个函数的定义（从 CREATE 到 `$$;`），用来核对函数体里的语句顺序。 */
+function functionBody(sql: string, name: string): string {
+  const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  expect(start, name).toBeGreaterThanOrEqual(0);
+  return sql.slice(start, sql.indexOf('\n$$;', start));
+}
+/**
+ * 比较交换的预期值（版本、代次）为 NULL 时以 invalid 拒绝、细节点名参数，排在任何比较之前；比较用 IS DISTINCT FROM，不让 NULL 悄悄
+ * 跳过核对（`x <> NULL` 是 NULL，IF 不成立）。
+ */
+function expectNullExpectedRejected(body: string, parameter: string): void {
+  const check = `  IF ${parameter} IS NULL THEN\n    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = '${parameter} must not be null';`;
+  expect(body, parameter).toContain(check);
+  expect(body.indexOf(check)).toBeLessThan(body.indexOf(`IS DISTINCT FROM ${parameter}`));
+  expect(body).not.toMatch(new RegExp(`<> (coalesce\\()?${parameter}`));
+}
+
 describe('callerGrantsSql', () => {
   it('默认输出成员表、授权函数与按权限取作用域的函数，包在一个事务里', () => {
     const sql = callerGrantsSql({ members, scope: 'team:{team_id}' });
@@ -106,6 +123,13 @@ describe('membersSql', () => {
     expect(sql).toContain("NOTIFY pgrst, 'reload schema';");
     expect(sql).toContain('COMMIT;');
     expect(sql).not.toContain('{{');
+  });
+
+  it('改权限的预期代次为 NULL 时以 invalid 拒绝、点名参数，不跳过代次的比较交换', () => {
+    expectNullExpectedRejected(
+      functionBody(membersSql(base), 'public.rx_member_set_permissions'),
+      'p_expected_generation'
+    );
   });
 
   it('作用域前缀跟着 scope 走：tenant: 前缀、分区表的键列另起名、不核邮箱、函数放进私有 schema', () => {
@@ -278,6 +302,17 @@ describe('invitationsSql', () => {
     const lock = 'PERFORM 1 FROM team_private.teams w WHERE w.team_id = p_team_id FOR NO KEY UPDATE;';
     expect(sql.split(lock)).toHaveLength(5);
     expect(sql).not.toMatch(/FROM team_private\.teams w WHERE [^;]* FOR UPDATE;/);
+  });
+
+  it('邀请与撤销的预期版本为 NULL 时以 invalid 拒绝、点名参数，不跳过版本的比较交换（邀请不传时仍按默认的 0）', () => {
+    const sql = invitationsSql(base);
+    const invite = functionBody(sql, 'public.rx_invitation_invite');
+    expect(invite).toContain('  p_expected_version integer DEFAULT 0)');
+    expectNullExpectedRejected(invite, 'p_expected_version');
+    expect(invite).toContain('IF coalesce(v_previous.version, 0) IS DISTINCT FROM p_expected_version THEN');
+    const revoke = functionBody(sql, 'public.rx_invitation_revoke');
+    expectNullExpectedRejected(revoke, 'p_expected_version');
+    expect(revoke).toContain('IF v_invitation.version IS DISTINCT FROM p_expected_version THEN');
   });
 
   it('只要状态约束与预览、调用方传摘要、换函数名', () => {

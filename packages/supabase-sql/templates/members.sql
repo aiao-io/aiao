@@ -36,7 +36,7 @@ GRANT EXECUTE ON FUNCTION {{list_function}}({{partition_types}}) TO {{executors}
 -- {{/list}}
 -- {{#permissions}}
 
--- 改一名成员的权限；权限给空数组即移出。返回新的代次与改动前的权限。
+-- 改一名成员的权限；权限给空数组即移出。带预期的代次（NULL 以 invalid 拒绝，不让比较交换被悄悄跳过）。返回新的代次与改动前的权限。
 CREATE OR REPLACE FUNCTION {{set_permissions_function}}(
   {{partition_params}}, p_user_id text, p_permissions text[], p_expected_generation integer)
 RETURNS jsonb
@@ -49,6 +49,9 @@ DECLARE
 BEGIN
   IF p_permissions IS NULL OR NOT (p_permissions <@ v_vocabulary) THEN
     RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'unknown permission';
+  END IF;
+  IF p_expected_generation IS NULL THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'p_expected_generation must not be null';
   END IF;
   -- 按词表顺序去重，存下来的权限与授权快照里的一样有序
   v_permissions := ARRAY(SELECT v.p FROM unnest(v_vocabulary) WITH ORDINALITY AS v(p, i)
@@ -67,7 +70,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002', DETAIL = 'no such member';
   END IF;
-  IF v_target.generation <> p_expected_generation THEN
+  IF v_target.generation IS DISTINCT FROM p_expected_generation THEN
     RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the member changed since it was read';
   END IF;
   IF v_target.active AND NOT (v_target.permissions <@ v_actor.permissions) THEN

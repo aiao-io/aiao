@@ -99,7 +99,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   ORDER BY m.seq
 $$;
 
--- 改一名成员的权限；权限给空数组即移出。返回新的代次与改动前的权限。
+-- 改一名成员的权限；权限给空数组即移出。带预期的代次（NULL 以 invalid 拒绝，不让比较交换被悄悄跳过）。返回新的代次与改动前的权限。
 CREATE OR REPLACE FUNCTION public.rx_team_set_permissions(
   p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)
 RETURNS jsonb
@@ -113,6 +113,9 @@ DECLARE
 BEGIN
   IF p_permissions IS NULL OR NOT (p_permissions <@ v_vocabulary) THEN
     RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'unknown permission';
+  END IF;
+  IF p_expected_generation IS NULL THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'p_expected_generation must not be null';
   END IF;
   -- 按词表顺序去重，存下来的权限与授权快照里的一样有序
   v_permissions := ARRAY(SELECT v.p FROM unnest(v_vocabulary) WITH ORDINALITY AS v(p, i)
@@ -132,7 +135,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002', DETAIL = 'no such member';
   END IF;
-  IF v_target.generation <> p_expected_generation THEN
+  IF v_target.generation IS DISTINCT FROM p_expected_generation THEN
     RAISE EXCEPTION 'conflict' USING ERRCODE = 'P0001', DETAIL = 'the member changed since it was read';
   END IF;
   -- 最后一名管理员：目标此刻持有整个集合、改完不再持有，且没有别的有效成员持有它

@@ -306,6 +306,61 @@ describe.skipIf(!url || !container)('US-341 团队成员规则可配与邀请列
     expect(stored).toBe(`{${all.join(',')}} ${jsonbText(presets)}`);
   });
 
+  it('比较交换的预期值为 NULL（直接调 PostgREST）：改权限、撤销与邀请都以 invalid 拒绝并点名参数，成员与邀请不变', async () => {
+    const teamId = `rules-null-${runId}`;
+    await team(teamId, alice);
+    await member(teamId, bob, ['read', 'edit', 'comment']);
+    const before = await rowOf(teamId, bob);
+    const issued = await membersOf(alice).invite(teamId, {
+      id: 'null-cas',
+      email: `null-cas-${runId}@team.test`,
+      permissions: ['read'],
+      expiresAt: Date.now() + day
+    });
+    const rpc = async (fn: string, args: Record<string, unknown>) => {
+      const { error, status } = await clientOf(alice.id).rpc(fn, args);
+      return { status, message: error?.message, details: error?.details, code: error?.code };
+    };
+    expect(
+      await rpc('rx_team_set_permissions', {
+        p_team_id: teamId,
+        p_user_id: bob.id,
+        p_permissions: ['read'],
+        p_expected_generation: null
+      })
+    ).toEqual({ status: 400, message: 'invalid', details: 'p_expected_generation must not be null', code: '22023' });
+    expect(await rowOf(teamId, bob)).toBe(before);
+    expect(
+      await rpc('rx_team_invitation_revoke', {
+        p_team_id: teamId,
+        p_invitation_id: 'null-cas',
+        p_expected_version: null
+      })
+    ).toEqual({ status: 400, message: 'invalid', details: 'p_expected_version must not be null', code: '22023' });
+    expect(
+      await rpc('rx_team_invite', {
+        p_team_id: teamId,
+        p_invitation_id: 'null-cas',
+        p_email: `null-cas-${runId}@team.test`,
+        p_permissions: ['read'],
+        p_expires_at: Date.now() + day,
+        p_expected_version: null
+      })
+    ).toEqual({ status: 400, message: 'invalid', details: 'p_expected_version must not be null', code: '22023' });
+    const [stored] = (await membersOf(alice).listInvitations(teamId)).filter(item => item.id === 'null-cas');
+    expect(stored).toMatchObject({ state: 'pending', version: issued.version });
+    // 不传预期版本的邀请照旧按默认的 0：同一个标识已有版本 1，以 conflict 拒绝
+    expect(
+      await rpc('rx_team_invite', {
+        p_team_id: teamId,
+        p_invitation_id: 'null-cas',
+        p_email: `null-cas-${runId}@team.test`,
+        p_permissions: ['read'],
+        p_expires_at: Date.now() + day
+      })
+    ).toMatchObject({ message: 'conflict' });
+  });
+
   it('设置的校验：集合须含 manage、只取六项权限、组合须含 read 且不能是空表；没有成员持有的集合以 state 拒绝；团队不存在为 not_found', async () => {
     const teamId = `rules-check-${runId}`;
     await team(teamId, alice);

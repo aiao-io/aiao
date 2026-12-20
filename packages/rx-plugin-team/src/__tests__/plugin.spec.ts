@@ -315,6 +315,29 @@ describe('@aiao/rx-plugin-team/server', () => {
     ]);
   });
 
+  it('比较交换的预期值（p_expected_*：邀请与撤销的版本、改权限的代次）为 NULL 时以 invalid 拒绝并点名参数，比较用 IS DISTINCT FROM', () => {
+    const packageRoot = path.join(import.meta.dirname, '..', '..');
+    const guarded = teamMigrationFiles.flatMap(file => {
+      const text = readFileSync(path.join(packageRoot, file), 'utf8');
+      return [...text.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\(([^)]*)\)[\s\S]*?\n\$\$;/g)].flatMap(
+        ([body, name, parameters]) =>
+          [...parameters.matchAll(/\b(p_expected_\w+)\b/g)].map(([, parameter]) => {
+            const check = `  IF ${parameter} IS NULL THEN\n    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = '${parameter} must not be null';`;
+            const at = body.indexOf(check);
+            const compared = body.indexOf(`IS DISTINCT FROM ${parameter}`);
+            // 拒绝 NULL 排在比较之前；不再有 `<> p_expected_*`（与 NULL 比较得 NULL，IF 不成立，核对被悄悄跳过）
+            const ok = at > 0 && compared > at && !new RegExp(`<> (coalesce\\()?${parameter}`).test(body);
+            return `${file} ${name} ${parameter} ${ok ? 'guarded' : 'unguarded'}`;
+          })
+      );
+    });
+    expect(guarded).toEqual([
+      'sql/03-invitations.sql public.rx_team_invite p_expected_version guarded',
+      'sql/03-invitations.sql public.rx_team_invitation_revoke p_expected_version guarded',
+      'sql/04-members.sql public.rx_team_set_permissions p_expected_generation guarded'
+    ]);
+  });
+
   it('US-343 上传之后的通知 rx_team.commit_event() 不读不锁团队行；命令入口的角色能执行广播入口；撤权写明是否失去 read', () => {
     const packageRoot = path.join(import.meta.dirname, '..', '..');
     const text = (file: string) => readFileSync(path.join(packageRoot, file), 'utf8');
