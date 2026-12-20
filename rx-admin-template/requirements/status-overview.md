@@ -17,7 +17,7 @@
 
 ## 进行中（1 条）
 
-- [ADMIN-US-290 协作包改用平台的团队协作能力：删掉上移的引擎、命令入口与迁移](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)（✅ 3 / ⚠️ 1 / ⬜ 12）：阶段 A（团队 SQL 并装、Admin 独占授权函数）的 AC#1、AC#2 已有本地与预演栈证据，阶段 A 合入等 CI 三端全栈分片；阶段 M（成员与邀请改走平台 SQL）的 AC#4 已有本地与预演栈证据，AC#3 等 CI 三端全栈分片与全栈用例文件改动（OQ1）的 owner 确认；阶段 C 起的 AC 未开始
+- [ADMIN-US-290 协作包改用平台的团队协作能力：删掉上移的引擎、命令入口与迁移](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)（✅ 3 / ⚠️ 1 / ⬜ 12）：阶段 A（团队 SQL 并装、Admin 独占授权函数）的 AC#1、AC#2 已有本地与预演栈证据，阶段 A 合入等 CI 三端全栈分片；阶段 M（成员与邀请改走平台 SQL）的 AC#4 已有本地与预演栈证据，AC#3 等 CI 三端全栈分片与全栈用例文件改动（OQ1）的 owner 确认；阶段 C（存储与引擎）已在现行引擎上录下判据（13 种上移命令与客户端读取契约的金样）与阶段 C 之前的基准，行为未改，AC#5 起未开始
 
 ## 待评审（0 条）
 
