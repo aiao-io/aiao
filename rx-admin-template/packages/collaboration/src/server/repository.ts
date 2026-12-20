@@ -24,7 +24,9 @@ import { defaultQuota } from './quota.js';
 import { RetryCommand } from './scope.js';
 import { runCommand } from './service.js';
 import type { CommandStore } from './store.js';
+import { deploySchema, runLiftedCommand } from './lifted-commands.js';
 import { liftedCommandTypes, teamUnavailableReason } from './team-errors.js';
+import type { LiftedCommand } from './team-rules.js';
 import { teamSchemaOf } from './team-schema.js';
 
 /**
@@ -187,50 +189,46 @@ export class CollaborationRepository {
   }): Promise<SchemaRegistration> {
     const deployer: Identity = { id: `deploy:${input.releaseId}`, email: '', verified: true, deploy: input.releaseId };
     const where = `${input.teamId}/${input.appId}`;
-    const current = await this.pool.query<{ schema_version: number; manifest: unknown }>(
-      `SELECT w.schema_version, s.manifest FROM admin_private.workspaces w
-         JOIN admin_private.schemas s ON s.team_id = w.team_id AND s.app_id = w.app_id AND s.version = w.schema_version
+    const current = await this.pool.query<{ version: number; manifest: unknown }>(
+      `SELECT s.version, s.manifest FROM rx_team.workbenches w
+         JOIN admin_private.schema_meta s ON s.team_id = w.team_id AND s.app_id = w.app_id AND s.version = (w.schema ->> 'version')::int
         WHERE w.team_id = $1 AND w.app_id = $2`,
       [input.teamId, input.appId]
     );
     const row = current.rows[0];
     demand(row, 'not_found', '工作台不存在', { workspace: where });
-    if (row.schema_version === input.schema.schemaVersion) {
+    if (row.version === input.schema.schemaVersion) {
       demand(
         canonical(row.manifest) === canonical(input.schema),
         'idempotency',
         '工作台已登记这个编号的数据模式，内容与这份清单不同',
-        { workspace: where, schemaVersion: row.schema_version }
+        { workspace: where, schemaVersion: row.version }
       );
-      return { status: 'current', schemaVersion: row.schema_version };
+      return { status: 'current', schemaVersion: row.version };
     }
     const command = {
       type: 'schema',
       schema: input.schema,
-      expectedVersion: row.schema_version,
+      expectedVersion: row.version,
       operationId: `deploy-schema:${input.releaseId}:${input.schema.schemaVersion}`
-    } as Command;
+    } as Extract<Command, { type: 'schema' }>;
     try {
-      if (!input.dryRun) {
-        await this.operation(deployer, input.teamId, input.appId, command);
-        return { status: 'upgraded', schemaVersion: input.schema.schemaVersion };
-      }
       await this.transaction(async client => {
-        await this.execute(client, deployer, input.teamId, input.appId, command);
-        throw new DryRunRollback();
+        await deploySchema({ client, user: deployer, teamId: input.teamId, appId: input.appId, options: this.options }, command);
+        if (input.dryRun) throw new DryRunRollback();
       });
+      return { status: 'upgraded', schemaVersion: input.schema.schemaVersion };
     } catch (error) {
       if (error instanceof DryRunRollback) return { status: 'upgradable', schemaVersion: input.schema.schemaVersion };
       if (error instanceof CollaborationError && error.code === 'checks')
         return {
           status: 'rejected',
-          schemaVersion: row.schema_version,
+          schemaVersion: row.version,
           checks: (error.details['checks'] ?? []) as SchemaRegistrationCheck[],
           total: Number(error.details['total'] ?? 0)
         };
       throw error;
     }
-    throw new Error('unreachable');
   }
   /**
    * 部署时设置工作台的配额覆盖值（ADMIN-US-248 AC#5、AC#6）：只由部署命令行以迁移所有者的连接调用（`bootstrap.ts --set-quota`），命令入口
@@ -305,10 +303,16 @@ export class CollaborationRepository {
    * 客户端用同一个操作 ID 重发时按回执裁决，不会重复执行。
    */
   async operation(user: Identity, teamId: string, appId: string, command: Command) {
-    assertAdminOnly(command);
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.transaction(client => this.execute(client, user, teamId, appId, command));
+        return await this.transaction(client =>
+          isLifted(command) ?
+            runLiftedCommand(
+              { client, user, teamId, appId, env: { now: Date.now(), id: newId }, options: this.options, lastAttempt: attempt >= attempts },
+              command
+            )
+          : this.execute(client, user, teamId, appId, command)
+        );
       } catch (error) {
         if (attempt >= attempts || !retryable(error)) throw surfaced(error);
       }
@@ -450,15 +454,11 @@ export class CollaborationRepository {
 }
 
 /**
- * 命令入口只把 16 种 Admin 专属命令交给 Admin 引擎（ADMIN-US-290 阶段 C，构建计划 §4.5）：存储切到 `rx_team` 之后，13 种上移命令要经
- * 平台引擎执行（阶段 C 的 S5 由 `lifted-commands.ts` 接上），在那之前明确拒绝，不让它们落到已经不在的表上、也不让 Admin 引擎写平台的行。
+ * 13 种上移命令经平台引擎执行（ADMIN-US-290 阶段 C，`lifted-commands.ts`），其余 16 种由 Admin 引擎执行（构建计划 §4.5）：Admin 引擎从不
+ * 写平台持有的行（`pg-workspace.ts` 的写回守着）。
  */
-function assertAdminOnly(command: Command): void {
-  if ((liftedCommandTypes as readonly string[]).includes(command.type))
-    throw new Error(
-      `The ${command.type} command runs on the platform engine (ADMIN-US-290 phase C, stage S5); the Admin engine only runs the 16 Admin-only commands`
-    );
-}
+const isLifted = (command: Command): command is LiftedCommand =>
+  (liftedCommandTypes as readonly string[]).includes(command.type);
 
 /** 键按字典序排好的 JSON 文本：jsonb 读回来的对象不保留键的先后，比较清单内容时用它。 */
 function canonical(value: unknown): string {

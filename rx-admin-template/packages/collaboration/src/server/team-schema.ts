@@ -22,6 +22,17 @@ const valueTypes: Readonly<Record<string, NonNullable<TeamSchemaField['type']>>>
   date: 'date'
 };
 
+/**
+ * 记录字段在平台上的取值类型（唯一值按它规范化，平台的 `findRecords()` 按它比较）；关联字段没有类型。扩展的检查与阶段 C 命令入口的预读共用。
+ *
+ * @param field - Admin 清单里的字段
+ * @returns 平台的取值类型；关联字段为 undefined
+ */
+export function teamValueTypeOf(field: RecordField): TeamSchemaField['type'] {
+  if (field.target !== undefined) return undefined;
+  return valueTypes[field.descriptor.valueType];
+}
+
 /** 百分比格式的刻度固有值域：实际值域取它与声明值域的交集（与 `@aiao/rx` 的取值校验相同）。 */
 const percentageDomain = { '0..1': [0, 1], '0..100': [0, 100] } as const;
 

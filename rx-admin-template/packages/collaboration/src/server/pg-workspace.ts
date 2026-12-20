@@ -330,6 +330,15 @@ export class PgWorkspaceLoader implements WorkspaceLoader {
   async prReviews(prId: string): Promise<void> {
     this.state.reviews = await this.reviewsOf([prId]);
   }
+  /**
+   * 读取（不加锁）这些变更请求的审核记录（替换局部状态里的审核记录，同 {@link PgWorkspaceLoader.prReviews}）：阶段 C 的命令入口在平台
+   * 执行之后按执行之前读过的那几条重读（ADMIN-US-290 构建计划 §4.1 第 9 步）。
+   *
+   * @param prIds - 变更请求标识
+   */
+  async reviewsFor(prIds: readonly string[]): Promise<void> {
+    this.state.reviews = await this.reviewsOf([...new Set(prIds)]);
+  }
   async taskReviews(taskIds: readonly string[]): Promise<void> {
     const found = await this.query<{ pull_id: string }>(taskPullIds, [[...taskIds]]);
     this.state.reviews = await this.reviewsOf(found.rows.map(row => row.pull_id));
@@ -573,7 +582,16 @@ export class PgWorkspaceWriter {
     this.team = pgTeamStore(client);
     this.admin = pgAdminAppStore(client);
   }
-  async save(written: WorkspaceChanges, effects: Effects, now: number): Promise<void> {
+  /**
+   * 写回一条命令的差异（顺序见类的说明）。
+   *
+   * @param written - 局部状态的差异（只含 Admin 自己的行）
+   * @param effects - 命令效果
+   * @param now - 当前时刻
+   * @param signal - 广播按哪份差异算类别与标识：缺省就是 `written`；阶段 C 的命令入口另交上平台那一步改到的行（变更请求、候选、审核、
+   *   分支头与主干），广播与现行相同（ADMIN-US-290 构建计划 C19）
+   */
+  async save(written: WorkspaceChanges, effects: Effects, now: number, signal?: WorkspaceChanges): Promise<void> {
     const changes = withoutNearLimit(written, effects);
     assertAdminOnly(changes, effects);
     await this.tasks(changes.tasks);
@@ -588,7 +606,7 @@ export class PgWorkspaceWriter {
     await this.memberUsage(changes, effects);
     if (!changes.revised) return;
     await this.sweep(now);
-    await this.publish(changes, effects, now);
+    await this.publish(changes, effects, now, signal ?? changes);
   }
   /**
    * 写事务的最后一条语句：版本行加一，并以新的修订号广播失效通知。撤权事件只由平台成员表上的 Admin 触发器广播（ADMIN-US-290 阶段 M：
@@ -600,8 +618,13 @@ export class PgWorkspaceWriter {
    * 新值减去这次的增量就是累加之前的值，某一项由低于配额的 80% 变为不低于 80% 时，在同一条语句里给持有 manage 的有效成员各写一条「用量接近
    * 上限」（AC#4），广播随之带上通知类别与收件人。版本行在这里按提交顺序串行，并发的两笔写入各自看到对方提交后的值，越线只发一次。
    */
-  private async publish(changes: WorkspaceChanges, effects: Effects, now: number): Promise<void> {
-    const { changed } = broadcastOf(changes);
+  private async publish(
+    changes: WorkspaceChanges,
+    effects: Effects,
+    now: number,
+    signal: WorkspaceChanges
+  ): Promise<void> {
+    const { changed } = broadcastOf(signal);
     const [teamId, appId] = this.scope;
     const cap = effects.quota?.storage ?? null;
     const noticed = {

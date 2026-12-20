@@ -171,6 +171,35 @@ export function execute(
     schemaCommand(next, user, command, run) ??
     discussionCommand(next, user, command, env, run);
   demand(result, 'invalid', '不支持的操作');
+  settle({ next, written, usage: state.usage, user, command, result, env, quota: run.quota });
+  effects.limits = quotaLimits(next, run.quota);
+  Object.assign(state, next);
+  return { result: structuredClone(result), effects };
+}
+/** {@link settle} 的输入。 */
+export interface Settlement {
+  /** 命令执行之后的局部状态（引擎的副本，或阶段 C 的命令入口在平台执行之后重读的状态） */
+  readonly next: Workspace;
+  /** 命令执行之前 `next.notifications` 的条数：之后的是这条命令按类别写的通知 */
+  readonly written: number;
+  /** 命令执行之前的工作台用量：越过 80% 按它与执行之后的用量判定 */
+  readonly usage: Workspace['usage'];
+  readonly user: Identity;
+  readonly command: Command;
+  readonly result: Record<string, unknown>;
+  readonly env: Environment;
+  /** 部署级的配额设置 */
+  readonly quota: QuotaSettings;
+}
+/**
+ * 一条改变状态的命令执行之后的收尾（引擎与阶段 C 的命令入口共用一份，ADMIN-US-290 构建计划 §4.1 第 9 步）：在 `next` 上依次写审核结论与
+ * 合并的类别通知（审核者加进订阅者），订阅者的通用通知（已按类别收到通知的人不再收），用量越过 80% 的「用量接近上限」，按白名单写审计，
+ * 记下回执，修订号加一。
+ *
+ * @param input - 见 {@link Settlement}
+ */
+export function settle(input: Settlement): void {
+  const { next, written, user, command, result, env } = input;
   const noticed = noticePr(command);
   // 审核结论与合并的结果：审核者加进订阅者，退回修改与合并给作者与来源分支所有者写具体类别（ADMIN-US-263 AC#8），先于下面的去重
   notifyOutcome(next, user.id, command, result, env);
@@ -178,9 +207,9 @@ export function execute(
   const specific = new Set(next.notifications.slice(written).map(notice => notice.userId));
   if (noticed !== null) notify(next, user.id, noticed, null, env, specific);
   // 用量越过 80% 时给持有 manage 的成员写「用量接近上限」（ADMIN-US-248 AC#4），含操作者本人；说的是工作台的状态，不参与上面的去重。
-  // PostgreSQL 写回不用这里按事务内读到的值算出的通知，按版本行累加语句带回的前后值重新判定（`pg-workspace.ts`），并发越线时只发一次
-  notifyNearLimit(next, state.usage, run.quota, env);
-  effects.limits = quotaLimits(next, run.quota);
+  // Admin 专属命令的 PostgreSQL 写回不用这里按事务内读到的值算出的通知，按版本行累加语句带回的前后值重新判定（`pg-workspace.ts`），
+  // 并发越线时只发一次
+  notifyNearLimit(next, input.usage, input.quota, env);
   // 订阅与标记通知已读不写审计（ADMIN-US-259）：回执、修订号与通知照常。详情按命令的白名单收录，快照从执行之后的局部状态算出
   if (isAudited(command))
     for (const [step, outcome] of auditedSteps(next, command, result))
@@ -200,8 +229,6 @@ export function execute(
     at: env.now
   };
   next.revision++;
-  Object.assign(state, next);
-  return { result: structuredClone(result), effects };
 }
 /**
  * 给订阅者写通用通知的命令所属的变更请求：审核结论、合并、改状态与送审（送审即改为待审核，与 `pr_state` 同样通知；新建时只有作者
@@ -254,6 +281,24 @@ function auditedSteps(
     [command, result],
     [merge, outcome]
   ];
+}
+/**
+ * 按回执重放（引擎与阶段 C 的命令入口共用）：回执只给仍有查看权的成员（部署身份登记数据模式除外），同一操作者、同一请求指纹才原样交回，
+ * 否则 `idempotency`；推送与接替登记另核对此刻仍可编辑这条分支，另存核对此刻仍可另存。
+ *
+ * @param state - 局部状态（推送、另存与接替登记要读到分支）
+ * @param user - 调用者
+ * @param command - 命令
+ * @param previous - 这个操作 ID 的回执
+ * @returns 回执里存下的结果（副本）
+ */
+export function replayReceipt(
+  state: Workspace,
+  user: Identity,
+  command: Command,
+  previous: Workspace['receipts'][string]
+) {
+  return receipt(state, user, command, previous);
 }
 function receipt(state: Workspace, user: Identity, command: Command, previous: Workspace['receipts'][string]) {
   // 回执只给仍有查看权的成员（部署身份登记数据模式除外）

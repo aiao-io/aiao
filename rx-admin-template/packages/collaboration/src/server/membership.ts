@@ -56,6 +56,27 @@ function policy(state: Workspace, user: Identity, command: Extract<Command, { ty
     stages: structuredClone(command.stages),
     ...(keepApprovals && { keepApprovals })
   };
+  return announcePolicy(state, previous, user, command, env);
+}
+/**
+ * 主干保护改过之后（引擎与阶段 C 的命令入口共用，ADMIN-US-290）：给除操作者之外的每名有效成员写「主干保护」通知，交回现行形状的结果——
+ * 新旧修订号、旧的阶段、档位的前后，以及写明了或之前开着保留批准时它的前后。
+ *
+ * @param state - 改过之后的局部状态（`policy` 已是新的）
+ * @param previous - 改之前的策略
+ * @param user - 操作者
+ * @param command - 改主干保护的命令
+ * @param env - 当前时间与标识生成器
+ * @returns 命令的结果
+ */
+export function announcePolicy(
+  state: Workspace,
+  previous: Workspace['policy'],
+  user: Identity,
+  command: Extract<Command, { type: 'policy' }>,
+  env: Environment
+): Record<string, unknown> {
+  const keepApprovals = state.policy.keepApprovals === true;
   const changedKeep =
     command.keepApprovals === undefined && !previous.keepApprovals ?
       {}

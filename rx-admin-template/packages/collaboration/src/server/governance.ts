@@ -468,8 +468,15 @@ function autoMergeAfter(state: Workspace, user: Identity, pr: PullRequest, env: 
   const enabler: Identity = { id: flag.by, email: state.members[flag.by].email, verified: true };
   return { autoMerged: { ...mergeCandidate(state, enabler, pr, candidate, env, run), trigger: 'auto_merge' } };
 }
-/** 写明计入的批准最初针对哪份预览，以及合并时采用的预览。 */
-function approvalPreviews(state: Workspace, pr: PullRequest, candidate: StoredCandidate) {
+/**
+ * 写明计入的批准最初针对哪份预览，以及合并时采用的预览（引擎与阶段 C 的命令入口共用）。
+ *
+ * @param state - 合并时的局部状态（审核记录与历史预览基准已读进来）
+ * @param pr - 变更请求
+ * @param candidate - 合并采用的预览
+ * @returns 每条计入的批准：审核标识、它最初针对的预览与合并采用的预览
+ */
+export function approvalPreviews(state: Workspace, pr: PullRequest, candidate: StoredCandidate) {
   const assignment = stageAssignment(
     state.policy,
     state.members,

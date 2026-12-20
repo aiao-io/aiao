@@ -10,9 +10,12 @@ import {
   type CommitRow,
   type LinkRow
 } from '../derive.js';
-import type { ChangeUnit, CommitMeta, CommitSummary, DataRow, Records } from '../model.js';
+import type { ChangeUnit, CommitMeta, CommitSummary, DataRow, Records, SchemaManifest } from '../model.js';
+import { recordKeyText, schemaModel, type RecordKey } from '../schema.js';
 import type { NewCommit } from './plan.js';
 import type { CommitStore, Lineage, Path, SharedChange } from './store.js';
+import { adminRecordsOf } from './team-keys.js';
+import { teamValueTypeOf } from './team-schema.js';
 
 interface SharedRow {
   record_id: string;
@@ -57,7 +60,8 @@ export class PgCommitStore implements CommitStore {
     private readonly client: Pick<PoolClient, 'query'>,
     teamId: string,
     appId: string,
-    private readonly uploadedBy: string | null = null
+    private readonly uploadedBy: string | null = null,
+    private readonly schema?: SchemaManifest
   ) {
     this.partition = { teamId, appId };
     this.scope = [teamId, appId];
@@ -163,11 +167,40 @@ export class PgCommitStore implements CommitStore {
     }
     return rows;
   }
-  holders(): Promise<Map<string, string[]>> {
-    return Promise.reject(liftedOnly('Unique-key lookups during merge checks'));
+  /**
+   * 唯一键的持有者：经平台的 `findRecords()` 按字段在平台上的取值类型比较（与平台的唯一检查同一口径）。只有阶段 C 的命令入口在调平台之前
+   * 照现行算预览时用（构造时给了清单）；Admin 专属命令不读。
+   */
+  async holders(keys: readonly RecordKey[]): Promise<Map<string, string[]>> {
+    const model = schemaModel(this.lifted('Unique-key lookups during merge checks'));
+    const found = new Map<string, string[]>();
+    for (const key of keys) {
+      const entity = model.entity(key.entity);
+      const field = entity?.field(key.field);
+      const rows =
+        entity === undefined || field === undefined ?
+          []
+        : await pgTeamStore(this.client).findRecords(
+            this.partition,
+            entity,
+            key.field,
+            [JSON.parse(key.value)],
+            teamValueTypeOf(field)
+          );
+      found.set(recordKeyText(key), rows.map(row => row.entityId).sort());
+    }
+    return found;
   }
-  referencing(): Promise<Records> {
-    return Promise.reject(liftedOnly('Reference lookups during merge checks'));
+  /** 有单值关联指向这些记录的主干记录（整行），经平台的 `findRecords()` 按清单里的关联字段读；只有阶段 C 的命令入口用（同 {@link holders}）。 */
+  async referencing(ids: readonly string[]): Promise<Records> {
+    const model = schemaModel(this.lifted('Reference lookups during merge checks'));
+    const rows: Records = {};
+    for (const entity of model.entities)
+      for (const field of entity.fields.filter(item => item.target !== undefined)) {
+        const found = await pgTeamStore(this.client).findRecords(this.partition, entity, field.name, [...ids]);
+        Object.assign(rows, adminRecordsOf(found));
+      }
+    return rows;
   }
   /**
    * 追加另存与接替的版本链：经平台的存储接口 `insertCommits()` 写进 `rx_team.commits` 与 `rx_team.commit_changes`（父先于子，上传者是这条
@@ -190,5 +223,10 @@ export class PgCommitStore implements CommitStore {
   }
   reindex(): Promise<void> {
     return Promise.reject(liftedOnly('Rebuilding the key index'));
+  }  /** 构造时给的清单；没给说明是 Admin 专属命令走到了只有上移命令的预读才用的读取，按内部错误处理。 */
+  private lifted(what: string): SchemaManifest {
+    if (this.schema === undefined) liftedOnly(what);
+    return this.schema;
   }
+
 }

@@ -378,6 +378,22 @@ const adminGatherers: Gatherers<AdminOnlyType> = {
   }
 };
 
+/**
+ * 读一条上移命令要读的行（阶段 C 的命令入口用，ADMIN-US-290 构建计划 §4.1 第 6 步）：与内存引擎同一组读取，守卫因此读到与现行相同的
+ * 状态。命令入口交进来的加载器已按平台的锁顺序取好锁（团队行 → 成员行 → 变更请求行），这里的取锁调用由它换成不加锁的读。
+ *
+ * @param loader - 加载器
+ * @param command - 上移命令
+ * @param user - 调用者
+ */
+export function gatherLifted(
+  loader: WorkspaceLoader,
+  command: Extract<Command, { type: LiftedType }>,
+  user: { id: string }
+): Promise<void> {
+  return (liftedGatherers[command.type] as Gatherer<LiftedType>)(loader, command, user);
+}
+
 const isLifted = (command: Command): command is Extract<Command, { type: LiftedType }> =>
   (liftedCommandTypes as readonly string[]).includes(command.type);
 
