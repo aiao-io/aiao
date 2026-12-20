@@ -10,7 +10,7 @@ import {
   type TeamCommitPartition,
   type TeamPullDatabase
 } from '@aiao/rx-plugin-team/server';
-import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
+import { checkCommitExchangeBatch, serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,6 +18,9 @@ import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { CollaborationReader } from '../reader.js';
+import { rewriteAsLegacyMerge } from './legacy-shape-fixture.js';
+import { pgReadSource } from './pg-read.js';
 import { teamRefLockKey } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
 import { adminTrunk, CollaborationRepository } from './repository.js';
@@ -749,6 +752,36 @@ describe('阶段 C 收尾：接替过的分支的一键合并与压缩合并之�
         [...scope(space), merged.candidateId]
       )
     ).toEqual([{ overrides: [] }]);
+  });
+
+  it('全栈用例的夹具 rewriteAsLegacyMerge：压缩合并版本改写成双父形状，压进去的分支版本成为它的侧枝、随它下发；不是压缩合并版本时什么都不改', async () => {
+    const space = await workbench('none');
+    const branch = await pushedBranch(space, owner);
+    const merged = (await mergeBranch(space, owner, branch.taskId, branch.head, '合并分支')) as { head: string };
+    const entry = { ...space.partition, name: 'Legacy' };
+    const reader = new CollaborationReader(() => pgReadSource(db.pool, owner.id));
+    const root = branch.base;
+    expect((await reader.exchange(entry, { branch: adminTrunk }, [], 100)).commits.map(c => c.commitId)).toEqual([
+      root,
+      merged.head
+    ]);
+    await rewriteAsLegacyMerge(db.pool, space.partition, merged.head, branch.head);
+    expect(
+      await rows(
+        `SELECT c.kind, c.parent_ids, t.mainline_seq, t.candidate_id IS NOT NULL AS candidate
+         FROM rx_team.commits c JOIN rx_team.trunk_commits t USING (team_id, app_id, commit_id)
+         WHERE c.team_id = $1 AND c.app_id = $2 AND c.commit_id = $3`,
+        [...scope(space), merged.head]
+      )
+    ).toEqual([{ kind: 'merge', parent_ids: [root, branch.head], mainline_seq: '1', candidate: true }]);
+    const whole = await reader.exchange(entry, { branch: adminTrunk }, [], 100);
+    expect(whole.commits.map(c => c.commitId)).toEqual([root, branch.head, merged.head]);
+    expect(checkCommitExchangeBatch(whole.commits)).toBeUndefined();
+    // 再改一次：它已经不是压缩合并版本，以 invalid 拒绝，什么都不改
+    await expect(rewriteAsLegacyMerge(db.pool, space.partition, merged.head, branch.head)).rejects.toMatchObject({
+      code: 'invalid'
+    });
+    expect((await reader.exchange(entry, { branch: adminTrunk }, [], 100)).commits).toEqual(whole.commits);
   });
 
   it('原分支压缩合并之后，另存出的分支推送与一键合并都以 ancestry 拒绝、写明出路，什么都不写；更新分支之后照常合并', async () => {

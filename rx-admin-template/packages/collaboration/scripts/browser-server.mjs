@@ -327,7 +327,7 @@ try {
   process.exitCode = 1;
 }
 /**
- * 用户端用例的数据夹具（迁移所有者连接）：主干上的商品（等同于一次合并的结果，发布触发器随之更新公开投影）、购物车与下单的上限、
+ * 用户端用例的数据夹具（迁移所有者连接）：主干上的商品（平台的 `rx_team.records`，等同于一次合并的结果，发布触发器随之更新公开投影）、购物车与下单的上限、
  * 某个账号在服务端的购物车行与订单副本。调用方（`e2e-fixtures.mjs`）只让它动本轮建的工作台与账号。
  * @param {pg.Pool} pool 迁移所有者的连接池
  */
@@ -336,14 +336,15 @@ function storefrontFixtures(pool) {
     product: async (workspace, id, fields) => {
       if (fields === null) {
         await pool.query(
-          "DELETE FROM public.shared_records WHERE team_id = $1 AND app_id = $2 AND record_id = $3 AND entity = 'CatalogItem'",
+          "DELETE FROM rx_team.records WHERE team_id = $1 AND app_id = $2 AND entity = 'CatalogItem' AND entity_id = $3",
           [workspace.teamId, workspace.appId, id]
         );
         return;
       }
       await pool.query(
-        `INSERT INTO public.shared_records (team_id, app_id, record_id, entity, fields) VALUES ($1, $2, $3, 'CatalogItem', $4)
-         ON CONFLICT (team_id, app_id, record_id) DO UPDATE SET fields = EXCLUDED.fields`,
+        `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
+         VALUES ($1, $2, 'catalog', 'CatalogItem', $3, $4)
+         ON CONFLICT (team_id, app_id, namespace, entity, entity_id) DO UPDATE SET fields = EXCLUDED.fields`,
         [workspace.teamId, workspace.appId, id, JSON.stringify(fields)]
       );
     },
