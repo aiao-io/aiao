@@ -76,6 +76,7 @@ import {
   type TeamCommandEffects,
   type TeamCommandEvent,
   type TeamCommandName,
+  type TeamCommandRequest,
   type TeamPullHookContext,
   type TeamPullOpening,
   type TeamPullStatusView,
@@ -208,6 +209,8 @@ export class PullHooks<X> {
   readonly #store: TeamPullStore;
   readonly #app: TeamAppBinding<X>;
   readonly #identity: CommandIdentity;
+  /** 这条命令里各钩子共用的暂存（P6） */
+  readonly #memo = new Map<string, unknown>();
   #workbench: Promise<TeamStoredWorkbench> | null = null;
 
   constructor(context: TeamPullContext<X>, store: TeamPullStore, app: TeamAppBinding<X>, identity: CommandIdentity) {
@@ -261,6 +264,19 @@ export class PullHooks<X> {
     await callHook('beforeReplay', () => hook(context, replay));
   }
 
+  /** 平台的第一次写入之前（P6）：只读，可以拒绝。 */
+  async beforeCommand(request: TeamCommandRequest): Promise<void> {
+    const hook = this.#context.extension?.beforeCommand;
+    if (hook === undefined || request.input.operationId === undefined) return;
+    const context = {
+      ...this.#base(),
+      app: this.#app.read(),
+      operationId: request.input.operationId,
+      caller: this.#identity.caller
+    };
+    await callHook('beforeCommand', () => hook(context, request));
+  }
+
   /** 平台写完之后、通知与回执之前：唯一写应用存储的钩子。 */
   async afterCommand(operationId: string, event: TeamCommandEvent): Promise<TeamCommandEffects> {
     const hook = this.#context.extension?.afterCommand;
@@ -285,7 +301,7 @@ export class PullHooks<X> {
 
   #base() {
     const { partition, userId } = this.#context;
-    return { reads: hookReadsOf(this.#store), partition, userId, now: this.#identity.now };
+    return { reads: hookReadsOf(this.#store), partition, userId, now: this.#identity.now, memo: this.#memo };
   }
 
   /** PR 钩子的上下文：在调钩子之前建好（读工作台出的平台错误不算扩展的错误）。 */
@@ -352,6 +368,7 @@ async function withReceipt<X, T extends object>(
       await hooks.replay(body.operationId, { command, target, input: body, stored: previous.receipt });
       return previous.receipt as TeamWithExtension<T>;
     }
+    await hooks.beforeCommand({ command, target, input: body });
     const outcome = await work({ store, caller, now, hooks });
     const effects = await hooks.afterCommand(body.operationId, outcome.event);
     const announce = mergeAnnounce(outcome.announce, effects.announce);

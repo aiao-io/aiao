@@ -97,6 +97,7 @@ export {
   type TeamCommandEvent,
   type TeamCommandHookContext,
   type TeamCommandName,
+  type TeamCommandRequest,
   type TeamExtensionErrorCode,
   type TeamHookContext,
   type TeamHookName,

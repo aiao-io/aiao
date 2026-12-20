@@ -88,6 +88,11 @@ export interface TeamHookContext<X> {
   readonly userId: string;
   /** 命令的当前时刻（毫秒） */
   readonly now: number;
+  /**
+   * 这一条命令（同一个事务）里各钩子共用的暂存（Admin ADMIN-US-290 阶段 E2 的平台后续 P6）：`beforeUpload` / `beforeCommand` 记下的，
+   * 之后的钩子与 `afterCommand` 读得到。每条命令一份新的，不跨命令、不跨事务；平台不读也不写它
+   */
+  readonly memo: Map<string, unknown>;
 }
 
 /**
@@ -388,6 +393,18 @@ export type TeamExtensionErrorCode = Exclude<
 >;
 
 /**
+ * 交给 `beforeCommand` 的写命令（上传除外，上传有 `beforeUpload`）：命令名、目标（PR 标识；工作台的命令与建 PR、一步送审、一键合并为
+ * 空串）与解析过的请求体（带 `operationId`，带了 `meta` 的带着它）。
+ *
+ * @public
+ */
+export interface TeamCommandRequest {
+  readonly command: Exclude<TeamCommandName, 'upload'>;
+  readonly target: string;
+  readonly input: { readonly operationId: string } & Readonly<Record<string, unknown>>;
+}
+
+/**
  * 钩子的名字。
  *
  * @public
@@ -399,6 +416,7 @@ export type TeamHookName =
   | 'excludedReviewers'
   | 'mergeBlockers'
   | 'beforeReplay'
+  | 'beforeCommand'
   | 'afterCommand'
   | 'mapError'
   | 'mergeMessage';
@@ -436,6 +454,11 @@ export interface TeamServerExtension<X = void> {
   ) => Promise<readonly TeamExtensionBlocker[]>;
   /** 平台的调用者与指纹核对通过之后，再确认一次重放的授权。只读，可以拒绝 */
   readonly beforeReplay?: (context: TeamReplayHookContext<X>, replay: TeamReplayEvent) => Promise<void>;
+  /**
+   * 写命令（上传除外）在团队行锁、调用者核对与回执查找之后、平台的第一次写入之前（Admin ADMIN-US-290 阶段 E2 的平台后续 P6）：拿到命令
+   * 名、目标与解析过的请求，可以先按应用的规则拒绝（什么都不写），可以把命令之前的状态记进 `memo` 留给 `afterCommand`。只读；重放不调它
+   */
+  readonly beforeCommand?: (context: TeamCommandHookContext<X>, request: TeamCommandRequest) => Promise<void>;
   /** 唯一写的钩子：平台全部写完之后、通知与回执之前运行；抛错整笔回滚 */
   readonly afterCommand?: (
     context: TeamCommandHookContext<X>,

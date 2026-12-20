@@ -438,7 +438,15 @@ function uploadHooks<X>(
 ): UploadHooks {
   const { userId, command, now } = base;
   const reads = hookReadsOf(store);
-  const shared = { reads, partition: command.partition, userId, now, operationId: command.operationId };
+  // 这条上传里各钩子共用的暂存（P6）：beforeUpload 记下的，afterCommand 读得到
+  const shared = {
+    reads,
+    partition: command.partition,
+    userId,
+    now,
+    operationId: command.operationId,
+    memo: new Map()
+  };
   const { beforeUpload, beforeReplay, afterCommand } = extension;
   return {
     replay: async (stored, current) => {
