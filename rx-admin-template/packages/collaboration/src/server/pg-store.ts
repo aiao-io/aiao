@@ -12,7 +12,7 @@ import {
 } from '../derive.js';
 import type { ChangeUnit, CommitMeta, CommitSummary, DataRow, Records } from '../model.js';
 import type { NewCommit } from './plan.js';
-import type { CommitStore, Lineage, Path } from './store.js';
+import type { CommitStore, Lineage, Path, SharedChange } from './store.js';
 
 interface SharedRow {
   record_id: string;
@@ -184,8 +184,9 @@ export class PgCommitStore implements CommitStore {
       this.uploadedBy
     );
   }
-  apply(): Promise<void> {
-    return Promise.reject(liftedOnly('Writing trunk records'));
+  apply(change: SharedChange): Promise<void> {
+    const records = Object.keys(change.upsert).length + change.remove.length;
+    return Promise.reject(liftedOnly(`Writing ${records} trunk records`));
   }
   reindex(): Promise<void> {
     return Promise.reject(liftedOnly('Rebuilding the key index'));
