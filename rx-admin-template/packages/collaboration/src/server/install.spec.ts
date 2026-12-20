@@ -371,8 +371,9 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
       expect(guarded).toContain(`'${trigger.functionDigest}'`);
     }
     expect(guarded).toContain("t.enabled <> 'O'");
-    expect(guarded).toContain('t.definition <> e.definition');
-    expect(guarded).toContain('t.function_digest <> e.digest');
+    // 读不出定义（NULL）同样算偏差，不悄悄放过
+    expect(guarded).toContain('t.definition IS DISTINCT FROM e.definition');
+    expect(guarded).toContain('t.function_digest IS DISTINCT FROM e.digest');
     expect(guarded).not.toMatch(/\b(REVOKE|GRANT)\b/);
     // 先撤掉团队 SQL 在事务里改的 search_path：触发器的定义按会话默认的设置读出，与基线、文件开头读到的一致
     for (const sql of [none, guarded]) expect(sql).toMatch(/^BEGIN\n {2}SET LOCAL search_path TO DEFAULT;$/m);

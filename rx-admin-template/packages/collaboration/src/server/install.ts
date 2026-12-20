@@ -256,7 +256,7 @@ $guard_team_client_functions$`;
 
 /**
  * {@link teamClientGuardSql} 里核对触发器的那一段：给出的每个触发器都在、调用的函数不变、对普通会话生效（`O`），定义与调用的函数的定义
- * 摘要是安装基线的那一份；一个触发器有几处偏差就报几条。没有要核对的时为空。
+ * 摘要是安装基线的那一份（读不出来的 NULL 同样算不同）；一个触发器有几处偏差就报几条。没有要核对的时为空。
  */
 function guardTriggersSql(triggers: readonly PinnedGuardTrigger[]): string {
   if (triggers.length === 0) return '';
@@ -271,9 +271,9 @@ function guardTriggersSql(triggers: readonly PinnedGuardTrigger[]): string {
       CROSS JOIN LATERAL pg_catalog.unnest(CASE WHEN t.key IS NULL THEN ARRAY['missing'] ELSE ARRAY[
         CASE WHEN t.function <> e.fn THEN pg_catalog.format('calls %s instead of %s', t.function, e.fn) END,
         CASE WHEN t.enabled <> 'O' THEN pg_catalog.format('tgenabled %s instead of O', t.enabled) END,
-        CASE WHEN t.definition <> e.definition
+        CASE WHEN t.definition IS DISTINCT FROM e.definition
           THEN pg_catalog.format('defined as %s instead of %s', t.definition, e.definition) END,
-        CASE WHEN t.function_digest <> e.digest
+        CASE WHEN t.function_digest IS DISTINCT FROM e.digest
           THEN pg_catalog.format('function %s has definition md5 %s instead of %s', t.function, t.function_digest, e.digest) END
       ] END) AS i(issue)
     WHERE i.issue IS NOT NULL

@@ -420,6 +420,9 @@ async function teamMemberRulesAdmin(owner, installer) {
  * 守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器，含定义与调用的函数是安装基线 `memberGuards` 的那一份）、客户端碰不到
  * `rx_team`、团队行上的成员规则就都要成立（按安装集核对的 `captureTeamGuardTriggers` 与 `compareTeamGuardTriggers`、`teamClientAccessSql`、
  * `compareTeamMemberRules` 判定，同一份查询与比较）。每次查询在自己的只读事务里、不等锁（撞上安装持有的锁时那一次不算）；看到的偏差记下来。
+ * 触发器的定义（`pg_get_triggerdef()`）按触发器的 OID 去目录里现查、不随事务的快照：快照之前先共享锁平台成员表与邀请表，删建触发器的
+ * 事务在这次查询期间提交不进来，读到的触发器行与它们的定义是同一个时刻的。首次安装还没建出 `rx_team` 模式或这两张表时没有可守的（也
+ * 没有团队），照样算查过一次。
  */
 async function pollMemberGuardsDuring(owner, installer, work) {
   const pins = installer.requireMemberGuards(await installer.readInstallBaseline());
@@ -433,6 +436,8 @@ async function pollMemberGuardsDuring(owner, installer, work) {
       try {
         await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
         await client.query("SET LOCAL lock_timeout = '50ms'");
+        // LOCK 不取快照：锁拿到之后的第一条查询才定下这个事务的快照
+        await client.query('LOCK TABLE rx_team.members, rx_team.invitations IN ACCESS SHARE MODE');
         const { rows } = await client.query(clientTeamGrantsSql);
         const open = installer.openTeamCommands.every(signature =>
           rows.some(row => row.signature === signature && row.authenticated)
@@ -451,7 +456,9 @@ async function pollMemberGuardsDuring(owner, installer, work) {
           for (const deviation of deviations) unguarded.add(deviation);
         }
       } catch (error) {
-        if (error.code !== '55P03') throw error;
+        // 55P03：撞上安装持有的锁，这一次不算；3F000、42P01：首次安装还没建出 rx_team 模式、成员表或邀请表
+        if (error.code === '3F000' || error.code === '42P01') checks++;
+        else if (error.code !== '55P03') throw error;
       } finally {
         await client.query('ROLLBACK').catch(() => undefined);
         client.release();
