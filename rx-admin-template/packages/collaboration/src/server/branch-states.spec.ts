@@ -341,7 +341,7 @@ describe('已登记分支的改名、归档、恢复与删除（ADMIN-US-253 步
     expect(reused.code).toBe('idempotency');
   });
 
-  it('四条命令只加载这条分支与它名下的变更请求：先锁分支引用、再读名下的变更请求（与建变更请求同一锁顺序）', async () => {
+  it('四条命令只加载这条分支与它名下的变更请求，按平台的锁顺序取锁（ADMIN-US-290 阶段 C，构建计划 §6）：改名锁调用者与分支引用、再读名下的变更请求；归档、恢复与删除先锁团队行（与建变更请求、送审串行），再锁调用者、名下的变更请求与分支引用', async () => {
     const state = await create();
     await pushed(state, 'b', '乙');
     await pushed(state, 'other', '别的分支');
@@ -352,10 +352,16 @@ describe('已登记分支的改名、归档、恢复与删除（ADMIN-US-253 步
       () => restore(state, 'b'),
       () => remove(state, 'b')
     ];
+    const calls: Record<string, string[]> = {
+      rename_task: ['workbench', 'lockMembers', 'task', 'taskPrs', 'receipt'],
+      archive_task: ['workbench', 'lockTeam', 'lockMembers', 'lockTaskPrs', 'task', 'receipt'],
+      restore_task: ['workbench', 'lockTeam', 'lockMembers', 'lockTaskPrs', 'task', 'receipt'],
+      delete_task: ['workbench', 'lockTeam', 'lockMembers', 'lockTaskPrs', 'task', 'receipt']
+    };
     for (const build of builds) {
       const command = build();
       await act(state, command);
-      expect(space(state).lastCalls, command.type).toEqual(['governance', 'receipt', 'task', 'taskPrs']);
+      expect(space(state).lastCalls, command.type).toEqual(calls[command.type]);
       expect(Object.keys(space(state).lastLoaded!.tasks), command.type).toEqual(['b']);
     }
   });

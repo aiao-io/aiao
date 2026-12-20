@@ -200,6 +200,22 @@ describe('接替已送审的分支（ADMIN-US-257 步骤一、步骤二的服务
     expect(auditPr(event, () => undefined)).toBe('pr');
   });
 
+  it('改指的变更请求开着「通过后自动合并」时随接替清掉（同推送清掉自动合并；阶段 C 起改指经平台的 retargetTeamPull，它清掉自动合并，ADMIN-US-290 构建计划 §4.5）', async () => {
+    const state = await create('review');
+    await reviewed(state);
+    await act(state, { type: 'auto_merge', prId: 'pr', enabled: true, expectedRevision: state.prs.pr.revision });
+    expect(state.prs.pr.autoMerge).not.toBeNull();
+    await advanceReviewed(state, 'auto');
+    const revision = state.prs.pr.revision;
+    await act(state, succeed(state, { id: 'tiaojia-auto', taskId: 'tiaojia' }));
+    expect(state.prs.pr).toMatchObject({
+      taskId: 'tiaojia-auto',
+      revision: revision + 1,
+      candidateId: null,
+      autoMerge: null
+    });
+  });
+
   it('AC#8：审核资格名单并入接替分支——移交来的分支更新之后，推送过版本的原所有者仍不能批准；作者在接替之后批准自己的变更请求被拒；被接替分支上已关闭的旧变更请求不能重新打开', async () => {
     const state = await create('review');
     const head = await pushed(state, 'tiaojia', '调价');
@@ -654,7 +670,7 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
       await act(state, succeed(state, { id: `level-${level}`, taskId: `level-${level - 1}` }));
     const replay = await version(state, 'replay', state.head, category('tiaojia'));
     await act(state, succeed(state, { id: 'level-100', taskId: 'level-99', commits: [replay] }));
-    expect(space(state).lastCalls?.slice(0, 4)).toEqual(['governance', 'receipt', 'taskLineage', 'lockTaskPrs']);
+    expect(space(state).lastCalls?.slice(0, 4)).toEqual(['workbench', 'taskLineage', 'lockTeam', 'lockMembers']);
     const audits = audited(state, 'succeed').length;
     const late = await version(state, 'too-deep', state.head, category('too-deep'));
     const error = await refusal(act(state, succeed(state, { id: 'level-101', taskId: 'level-100', commits: [late] })));
@@ -666,7 +682,7 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     expect(state.tasks['level-101']).toBeUndefined();
     expect(space(state).store.record('too-deep')).toBeUndefined();
     expect(audited(state, 'succeed')).toHaveLength(audits);
-    // 被接替分支不存在：只读了来源链、不取锁，以 not_found 拒绝
+    // 被接替分支不存在：只读了来源链、不取锁（回执在取锁之后读），以 not_found 拒绝
     const ghost = {
       type: 'succeed',
       id: 'ghost-next',
@@ -676,8 +692,9 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
       commits: []
     };
     expect((await refusal(act(state, ghost))).code).toBe('not_found');
-    expect(space(state).lastCalls).toEqual(['governance', 'receipt', 'taskLineage']);
+    expect(space(state).lastCalls).toEqual(['workbench', 'taskLineage', 'receipt']);
     expect(space(state).lastLocked).toEqual([]);
+    expect(space(state).lastLockLog).toEqual([]);
     // 更新到第 100 次的分支（100 条来源分支）没有超过上限：一键合并照常，主干前进并带上重放的改动
     const main = state.head;
     await act(state, {

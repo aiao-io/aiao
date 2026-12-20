@@ -564,7 +564,7 @@ describe('来源链有深度上限、在取锁之前一次读完（RV-01a239c809
     await refusal(() => mergeBranch(space, 'copy'));
     const shallow = space.lastCalls;
     expect(shallow).toEqual([
-      'governance',
+      'workbench',
       'receipt',
       'taskLineage',
       'lockTaskPrs',
@@ -585,7 +585,7 @@ describe('来源链有深度上限、在取锁之前一次读完（RV-01a239c809
     await refusal(() => merge(space, 'cr-c', admin));
     const shallowMerge = space.lastCalls;
     expect(shallowMerge).toEqual([
-      'governance',
+      'workbench',
       'receipt',
       'prTask',
       'taskLineage',
@@ -613,10 +613,10 @@ describe('来源链有深度上限、在取锁之前一次读完（RV-01a239c809
       expectedSource: 'x'
     };
     expect(await refusal(() => act(space, unknownBranch, jia))).toMatchObject({ code: 'not_found' });
-    expect(space.lastCalls).toEqual(['governance', 'receipt', 'taskLineage']);
+    expect(space.lastCalls).toEqual(['workbench', 'receipt', 'taskLineage']);
     const unknownRequest = { type: 'merge', prId: 'ghost', candidateId: 'c', expectedSource: 'x', expectedTarget: 'y' };
     expect(await refusal(() => act(space, unknownRequest, jia))).toMatchObject({ code: 'not_found' });
-    expect(space.lastCalls).toEqual(['governance', 'receipt', 'prTask']);
+    expect(space.lastCalls).toEqual(['workbench', 'receipt', 'prTask']);
     expect(space.lastLocked).toEqual([]);
   });
 
