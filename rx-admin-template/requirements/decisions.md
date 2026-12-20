@@ -543,3 +543,12 @@ D-37 修订（2026-12-12，本地优先）：订单改为服务端优先。第 1
 
 - 理由：在马上要删的代码上优化不值得；阶段 C 的命令入口与全栈行为不变，单条命令仍在百毫秒以内。
 - 范围：阶段 E2 删掉包装之后按同样的做法再量一次，仍按 C24 判定；这一条只放过阶段 C。
+
+## D-47：阶段 C 的全栈用例改动
+
+2026-12-20 产品负责人拍板（选择题，推荐项「批准按阶段 C 的形状改」）。[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 写明「阶段 C 合入之前全栈 e2e 不改断言」（D-43 的范围）；阶段 C 把主干记录与主干引用搬进平台的 `rx_team`，`public.shared_records` 与 `public.admin_shared` 换成平台存储上的同名只读视图（列不变，挂拒写触发器），客户端读取契约不变：
+
+1. **`projection-guard.spec.ts`（只在 `guard` 项目里跑，不在 CI 的三端分片里）按阶段 C 的形状改。** 产品表只剩 `admin_changes`、`admin_audit`、`admin_workspace_versions`，仍断言误授权之后写入被行级安全拒绝；`shared_records` 与 `admin_shared` 归到只读视图那一组，断言拒写触发器拒绝；内容摘要加上 `rx_team` 的表。
+
+- 理由：S3 把 `admin_shared` 改成视图时这条用例就已经对不上；视图只读由拒写触发器守住，比行级安全的读策略更直接。
+- 范围：只批准上面这一个用例文件；阶段 C 合入之前其他全栈用例的断言照旧不改。
