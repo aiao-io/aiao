@@ -1124,7 +1124,7 @@ test('撤权：被撤成员立即从在线列表消失并锁定，令牌刷新�
   const signedIn = await client.auth.verifyOtp({ email: fixture.reviewer.email, token: otp, type: 'email' });
   expect(signedIn.error).toBeNull();
   const subscribedToken = signedIn.data.session!.access_token;
-  const topic = `collab:${fixture.teamId}:${fixture.appId}`;
+  const topic = `rx:team:${fixture.teamId}`;
   const statuses: string[] = [];
   client
     .channel(topic, { config: { private: true } })
@@ -1416,7 +1416,8 @@ test('恢复历史版本：形成分支上的修改，推送、审批后合并�
 
 /**
  * 记下页面打到这个 Supabase 项目上 AiaoRx 接口的请求（`/rest/v1/rpc/rx_*` 与 `/rest/v1/rx_*`，记成 `rpc/<函数>` 或表名），
- * 以及 Realtime 上 AiaoRx 变更频道（`rx:` 开头的主题）的订阅帧。协作自己的频道是 `collab:` 开头的，不算在内；成员与邀请的六个平台
+ * 以及 Realtime 上 AiaoRx 变更频道（`rx:` 开头的主题）的订阅帧。协作自己的频道（ADMIN-US-290 阶段 E1 起是平台的团队频道，`rx:team:`
+ * 开头）不算在内；成员与邀请的六个平台
  * RPC（`rx_team_*`，ADMIN-US-290 阶段 M 起由成员页与落地卡片发出，不是团队库的连接）同样不算在内。
  */
 function rxTraffic(page: Page, fixture: Fixture) {
@@ -1431,7 +1432,8 @@ function rxTraffic(page: Page, fixture: Fixture) {
   page.on('websocket', socket =>
     socket.on('framesent', frame => {
       const text = typeof frame.payload === 'string' ? frame.payload : frame.payload.toString();
-      if (text.includes('phx_join') && text.includes('realtime:rx:')) joins.push(text);
+      if (text.includes('phx_join') && text.includes('realtime:rx:') && !text.includes('realtime:rx:team:'))
+        joins.push(text);
     })
   );
   return { calls: () => [...calls], joins: () => [...joins] };

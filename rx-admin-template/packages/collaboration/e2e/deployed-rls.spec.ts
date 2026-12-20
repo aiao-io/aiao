@@ -314,7 +314,7 @@ test('PostgREST 与 Realtime 上的 RLS：只读投影、读取函数、写入�
   // 私有频道：成员能加入，跨团队与被撤成员加入时被 Realtime 按 RLS 拒绝
   const join = async (client: SupabaseClient, token: string) => {
     await client.realtime.setAuth(token);
-    const channel = client.channel(`collab:${own.teamId}:${own.appId}`, { config: { private: true } });
+    const channel = client.channel(`rx:team:${own.teamId}`, { config: { private: true } });
     const state = await new Promise<string>(resolve => {
       const timer = setTimeout(() => resolve('TIMED_OUT'), 15000);
       channel.subscribe(status => {

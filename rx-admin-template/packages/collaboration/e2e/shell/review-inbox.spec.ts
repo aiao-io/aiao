@@ -143,8 +143,8 @@ async function joinChannel(
   const signedIn = await client.auth.verifyOtp({ email: account.email, token: otp, type: 'email' });
   expect(signedIn.error).toBeNull();
   await client.realtime.setAuth(signedIn.data.session!.access_token);
-  const { teamId, appId } = fixture.workbench;
-  const channel = client.channel(`collab:${teamId}:${appId}`, { config: { private: true } });
+  const { teamId } = fixture.workbench;
+  const channel = client.channel(`rx:team:${teamId}`, { config: { private: true } });
   const status = await new Promise<string>(resolve => {
     const timer = setTimeout(() => resolve('TIMED_OUT'), 15_000);
     channel.subscribe(value => {

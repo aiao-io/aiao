@@ -1202,7 +1202,7 @@ test(
       expect([reply.status, reply.body], reply.text).toEqual([200, []]);
     }
     // 订阅工作台的私有频道：两人都被拒
-    const topic = `collab:${workbench.teamId}:${workbench.appId}`;
+    const topic = `rx:team:${workbench.teamId}`;
     expect(await joinChannel(fixture, holder.token, topic), '邮箱未验证的成员订阅').toBe('CHANNEL_ERROR');
     expect(await joinChannel(fixture, outsider.token, topic), '登录的非成员订阅').toBe('CHANNEL_ERROR');
 
