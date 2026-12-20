@@ -202,7 +202,8 @@ const fieldOf = (error: unknown, field: string): unknown =>
  * 测试应用的扩展：分支只有所有者能推送（主干除外）；建 PR 要带 `meta.ticket`；掌舵人是分支的现任所有者，前任所有者回避；
  * 未解决的必需线程阻塞合并；重放上传要仍是所有者；`mapError` 把 ZA999 映射成 conflict、目录的唯一索引映射成 transient
  * （也试图把 40001 映射成 conflict——平台的可重试错误扩展改不了）。开关 `read_write` / `lock_read` 让检查与推导在只读的执行器上
- * 写入或加锁。
+ * 写入或加锁。合并提交的说明是 Admin 的写法 `Merge <标题>`（ADMIN-US-290 阶段 C 的平台后续 P3；这个钩子拿不到分区，`/ext` 之下的
+ * 合并都用它）。
  */
 export const stackExtension: TeamServerExtension<ExtTx> = {
   beforeUpload: async ({ app, partition, userId, command, trunk }) => {
@@ -245,7 +246,8 @@ export const stackExtension: TeamServerExtension<ExtTx> = {
         detail: String(fieldOf(error, 'detail') ?? '')
       });
     return code === '23505' && fieldOf(error, 'constraint') === 'catalog_item_unique' ? 'transient' : null;
-  }
+  },
+  mergeMessage: pull => `Merge ${pull.title}`
 };
 
 /** 同一来源上别的 PR（含已关闭的）里仍生效的要求修改：按记录顺序，要求修改成为阻塞者，本人的批准或针对他的撤销解除。 */

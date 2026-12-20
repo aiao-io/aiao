@@ -68,6 +68,7 @@ import {
   excludedFrom,
   hookReadsOf,
   mergeAnnounce,
+  mergeMessageOf,
   runExtended,
   stewardFrom,
   teamMetaPrint,
@@ -1274,25 +1275,31 @@ function assertRecomputed(candidate: TeamCandidate, computed: TeamCandidateCompu
 }
 
 /**
- * 写合并提交：单元是合并结果相对原主干头的增量，作者是合并人。双父合并的第一父是原主干头、第二父是来源头；压缩合并（US-336）
- * 只有一个父（原主干头）、种类是 `normal`（交换格式要求它至少有一个单元：没有改动的合并在重算核对时已以 `empty` 拒绝，US-339），
- * 连同候选引用记进主干，来源引用标为终态。交回合并提交与主干内容的改动。
+ * 写合并提交：单元是合并结果相对原主干头的增量，作者是合并人，说明是 `message`（扩展的 `mergeMessage` 给的，或平台的默认写法，
+ * ADMIN-US-290 P3）。双父合并的第一父是原主干头、第二父是来源头；压缩合并（US-336）只有一个父（原主干头）、种类是 `normal`（交换
+ * 格式要求它至少有一个单元：没有改动的合并在重算核对时已以 `empty` 拒绝，US-339），连同候选引用记进主干，来源引用标为终态。交回
+ * 合并提交与主干内容的改动。
  */
 async function writeMergeCommit(
   store: TeamPullStore,
   partition: TeamCommitPartition,
   merger: string,
-  merging: { readonly pull: TeamPull; readonly candidate: TeamCandidate; readonly squash: boolean },
+  merging: {
+    readonly pull: TeamPull;
+    readonly candidate: TeamCandidate;
+    readonly squash: boolean;
+    readonly message: string;
+  },
   computed: TeamCandidateComputation,
   now: number
 ) {
-  const { pull, candidate, squash } = merging;
+  const { pull, candidate, squash, message } = merging;
   const units = teamUnitsOf(computed.delta, () => crypto.randomUUID());
   const draft = {
     commitId: crypto.randomUUID(),
     parentIds: squash ? [candidate.target] : [candidate.target, candidate.source],
     kind: squash ? ('normal' as const) : ('merge' as const),
-    message: `合并数据 PR：${pull.title}`,
+    message,
     authorId: merger,
     createdAt: new Date(now),
     units
@@ -1356,7 +1363,9 @@ async function mergeStep<X>(
   assertRecomputed(candidate, computed, status);
   // 候选绑定规则版本（上面已核对），合并的形状就是生成候选时的那一种
   const squash = teamMergeMethodOf(workbench.policy) === 'squash';
-  const written = await writeMergeCommit(store, partition, merger.userId, { pull, candidate, squash }, computed, now);
+  const message = mergeMessageOf(context.extension?.mergeMessage, pull);
+  const merging = { pull, candidate, squash, message };
+  const written = await writeMergeCommit(store, partition, merger.userId, merging, computed, now);
   const mergeCommitId = written.commitId;
   const revision = await store.writeRef(partition, workbench.trunk, mergeCommitId, trunk, merger.userId);
   const next: TeamPull = {

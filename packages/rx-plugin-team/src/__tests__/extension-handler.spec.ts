@@ -122,6 +122,41 @@ describe('memoryTeamServer({ extension })：钩子经同一个命令入口', () 
     });
   });
 
+  it('ADMIN-US-290 P3 mergeMessage：合并提交的说明取钩子给的；交回空白说明回 500，什么都不写', async () => {
+    const merging = async (mergeMessage: (title: string) => string) => {
+      const { call, database } = await opened({ ...deskRules(), mergeMessage: pull => mergeMessage(pull.title) });
+      await call(author, 'POST', '/commits', uploadBody('tasks/t', null, [taskCommit('t-1', 'root', author, p1())]));
+      const pull = (
+        await call(author, 'POST', '/pulls', { sourceRef: 'tasks/t', title: '调价', meta: { ticket: 'T' } })
+      ).body;
+      const pullId = String(pull['pullId']);
+      const candidate = (
+        await call(author, 'POST', `/pulls/${pullId}/candidates`, { expectedRevision: 1, resolutions: [] })
+      ).body;
+      const candidateId = String(candidate['candidateId']);
+      await call(reviewer, 'POST', `/pulls/${pullId}/reviews`, {
+        verdict: 'approve',
+        candidateId,
+        expectedRevision: 0
+      });
+      const before = JSON.stringify(database.state);
+      const merged = await call(merger, 'POST', `/pulls/${pullId}/merge`, {
+        candidateId,
+        expectedSourceHead: candidate['source'],
+        expectedTargetHead: candidate['target']
+      });
+      return { database, merged, before };
+    };
+    const good = await merging(title => `Merge ${title}`);
+    expect(good.merged.status).toBe(200);
+    const commitId = String(good.merged.body['mergeCommitId']);
+    expect(good.database.commit({ teamId: 'acme', appId: 'prices' }, commitId)?.record.message).toBe('Merge 调价');
+    const blank = await merging(() => ' ');
+    expect(blank.merged.status).toBe(500);
+    expect(blank.merged.body).toMatchObject({ error: 'internal' });
+    expect(JSON.stringify(blank.database.state)).toBe(blank.before);
+  });
+
   it('upload() 带 meta 并交回 extension；被拒时抛 TeamCommitError', async () => {
     const { entry } = await opened();
     const partition = { teamId: 'acme', appId: 'prices' };

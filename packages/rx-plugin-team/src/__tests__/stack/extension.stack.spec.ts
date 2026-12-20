@@ -401,6 +401,18 @@ describe.skipIf(!url || !container).each(entries)('US-334 事务内扩展点（�
     expect(landed).toMatchObject({ value: { status: 200, body: { pullId } } });
   });
 
+  it('ADMIN-US-290 P3 mergeMessage：合并提交的说明取钩子给的（Merge <标题>）', async () => {
+    const desk = await opened('p3');
+    await task(desk, author, 't');
+    const { pullId, candidate } = await approved(desk, author, 't');
+    const merged = await desk.post(merger.id, `/pulls/${pullId}/merge`, mergeBody(candidate));
+    expect(merged.status).toBe(200);
+    const commitId = literal(String(merged.body['mergeCommitId']));
+    expect(
+      await sql(`SELECT message FROM rx_team.commits WHERE ${where(desk.partition)} AND commit_id = ${commitId}`)
+    ).toBe('Merge t');
+  });
+
   it('AC#7 回避名单含前任所有者、掌舵人是现任所有者：前任回 excluded_reviewer 且批准不再计入；现任能掌舵但不能批准；作者回 needs_steer', async () => {
     const desk = await opened('ac7');
     await task(desk, author, 's');

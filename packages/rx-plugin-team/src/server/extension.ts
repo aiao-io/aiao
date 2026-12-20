@@ -400,7 +400,8 @@ export type TeamHookName =
   | 'mergeBlockers'
   | 'beforeReplay'
   | 'afterCommand'
-  | 'mapError';
+  | 'mapError'
+  | 'mergeMessage';
 
 /**
  * 命令入口的事务内扩展（US-334）：应用的规则在平台的同一个事务、同一把锁之下裁决。
@@ -442,6 +443,12 @@ export interface TeamServerExtension<X = void> {
   ) => Promise<TeamCommandEffects | void>;
   /** 纯函数、同步：回滚之后，把不是 TeamCommitError、也不是平台可重试的错误映射成带类型的错误或 `transient` */
   readonly mapError?: (error: unknown) => TeamCommitError | 'transient' | null;
+  /**
+   * 纯函数、同步（Admin ADMIN-US-290 阶段 C 的平台后续 P3）：合并提交的说明。合并、一键合并、批准并合并与自动合并都经同一个合并
+   * 步骤，双父合并与压缩合并都用它，拿到的是合并之前的 PR（副本）。交回的要是 1～10000 个字符、不是空白、不含 NUL 的文本，否则
+   * （或抛错）即 {@link TeamExtensionFault}（`mergeMessage`）、整笔回滚。不给时说明是 `合并数据 PR：<标题>`
+   */
+  readonly mergeMessage?: (pull: TeamPull) => string;
 }
 
 /**
@@ -590,6 +597,35 @@ export async function runExtended<X, T>(
 /** 交回值不合规即扩展的编程错误。 */
 function demandShape(condition: boolean, hook: TeamHookName, what: string, value: unknown): asserts condition {
   if (!condition) throw new TeamExtensionFault(hook, `扩展的 ${hook} 交回的${what}不合规`, { cause: value });
+}
+
+/** 合并提交的说明至多的字符数（ADMIN-US-290 P3，与 PR 描述的上限相同）。 */
+const mergeMessageLimit = 10_000;
+
+const isMergeMessage = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.trim().length > 0 &&
+  value.length <= mergeMessageLimit &&
+  !value.includes('\u0000');
+
+/**
+ * 合并提交的说明（ADMIN-US-290 P3）：扩展给了 `mergeMessage` 就用它（交给它 PR 的副本，交回不合规或抛错即
+ * {@link TeamExtensionFault}），否则是 `合并数据 PR：<标题>`。
+ *
+ * @param hook - 扩展的 `mergeMessage`；不装扩展或没有这个钩子为 `undefined`
+ * @param pull - 合并之前的 PR
+ * @returns 说明
+ */
+export function mergeMessageOf(hook: TeamServerExtension<unknown>['mergeMessage'], pull: TeamPull): string {
+  if (hook === undefined) return `合并数据 PR：${pull.title}`;
+  let message: unknown;
+  try {
+    message = hook(structuredClone(pull));
+  } catch (error) {
+    throw new TeamExtensionFault('mergeMessage', 'mergeMessage 抛错', { cause: error });
+  }
+  demandShape(isMergeMessage(message), 'mergeMessage', '合并说明', message);
+  return message;
 }
 
 /** 用户标识、通知的类别与标识：1～128 位，不含 NUL。 */
