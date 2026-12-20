@@ -231,8 +231,15 @@ const teamDatabaseNameLimit = 41;
 const utf8 = new TextEncoder();
 
 /**
- * 团队库的库名：`<前缀>-<作用域的 80 位散列>`（20 位十六进制）。用户、团队、应用三项按 JSON 数组参与散列，
- * 切分方式不同的组合不会混为一谈；同一作用域永远得到同一个库名，刷新、离线冷启动都打开同一个库。
+ * 工作台副本的存储代次：服务端的版本历史换了一套、本机副本与云端不再相通时加一。代次参与库名的散列（{@link teamDatabaseName}），
+ * 换代之后同一作用域得到新库名；旧库不打开、不迁移、不删除（Admin D-11 第 4 条的做法）。第 2 代是 ADMIN-US-290 阶段 C：存储切到平台的
+ * `rx_team`、预演栈从零重建（D-42 第 4 项）。订单库（服务端优先，D-37）不随它换代。
+ */
+export const teamStorageGeneration = 2;
+
+/**
+ * 团队库的库名：`<前缀>-<作用域的 80 位散列>`（20 位十六进制）。用户、团队、应用三项按 JSON 数组参与散列（工作台副本另带存储代次
+ * {@link teamStorageGeneration}），切分方式不同的组合不会混为一谈；同一作用域永远得到同一个库名，刷新、离线冷启动都打开同一个库。
  *
  * @remarks
  * 不把三项原样拼进库名：两个 UUID 加应用 ID 远超 sqlite-wasm 的路径上限（见 {@link teamDatabaseNameLimit}），
@@ -244,7 +251,8 @@ const utf8 = new TextEncoder();
  * @param kind 同一作用域下的另一种本机库（订单库，ADMIN-US-284）：参与散列、不加长库名，前缀的上限与工作台副本相同；不给时是工作台副本
  */
 export function teamDatabaseName(prefix: string, scope: TeamScope, kind?: 'orders'): string {
-  const parts = [scope.userId, scope.teamId, scope.appId, ...(kind ? [kind] : [])];
+  // 工作台副本带存储代次（第 1 代只散列用户、团队与应用，已弃用），订单库照旧带它的种类、不换代
+  const parts = [scope.userId, scope.teamId, scope.appId, kind ?? `generation:${teamStorageGeneration}`];
   const name = `${prefix}-${scopeHash(JSON.stringify(parts))}`;
   demand(
     utf8.encode(name).length <= teamDatabaseNameLimit && !prefix.includes(':'),

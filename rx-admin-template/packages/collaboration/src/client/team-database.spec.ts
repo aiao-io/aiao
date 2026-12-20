@@ -24,6 +24,7 @@ import {
   retryBusy,
   TEAM_GRANTS_ADAPTER,
   teamDatabaseName,
+  teamStorageGeneration,
   teamDatabaseOptions,
   type TeamDatabase,
   type TeamDatabaseFactory,
@@ -170,6 +171,14 @@ describe('团队库的库名：用户 × 团队 × 应用', () => {
       ].map(item => teamDatabaseName('admin-workbench', item))
     );
     expect(names.size).toBe(6);
+  });
+  it('阶段 C 换代（ADMIN-US-290，D-42 第 4 项）：同一作用域的工作台副本换了新库名，阶段 C 之前的库名不再打开；订单库名不变', () => {
+    const scope = { userId: 'u1', teamId: 't1', appId: 'a1' };
+    expect(teamStorageGeneration).toBe(2);
+    // 阶段 C 之前同一作用域的工作台副本库名（散列只含用户、团队与应用），换代之后不再是它
+    expect(teamDatabaseName('admin-workbench', scope)).not.toBe('admin-workbench-2b8508e1222b3f0ba66b');
+    expect(teamDatabaseName('admin-workbench', scope)).toMatch(/^admin-workbench-[0-9a-f]{20}$/);
+    expect(teamDatabaseName('admin-workbench', scope, 'orders')).toBe('admin-workbench-1961b88f686e213c0e07');
   });
   it('库名短到 sqlite-wasm 的 IndexedDB 文件系统放得下（回滚日志「<库名>@0_1.sqlite.db-journal」不超过 63 字节），也不含被当作 URL 协议的冒号', () => {
     const name = teamDatabaseName('admin-workbench-vue', { userId: uuid(), teamId: uuid(), appId: 'a'.repeat(128) });
