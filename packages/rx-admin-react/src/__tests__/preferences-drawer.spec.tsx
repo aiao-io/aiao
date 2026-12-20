@@ -431,6 +431,24 @@ describe('PreferencesDrawer', () => {
       expect(list.hasAttribute('data-reordering')).toBe(false);
     });
 
+    it('拖到第一行之上、指针越出部件区（落在本区块标题上）再放手，照样排到最前', () => {
+      const { shell } = mount();
+      openDrawer(shell);
+      fireEvent.click(screen.getByTestId('pref-tab-layout'));
+      const { list } = layOut();
+      const dataTransfer = newTransfer();
+      fireEvent(screen.getByTestId('pref-widget-lock'), dragEvent('dragstart', dataTransfer, 255));
+      fireEvent(screen.getByTestId('pref-widget-search'), dragEvent('dragover', dataTransfer, 5));
+      // 指针停在抽屉顶边附近时浏览器会自动上滚抽屉，列表从静止的指针下移走：指针此刻在列表之上、部件区之外
+      const heading = screen.getByRole('heading', { level: 3, name: '顶栏部件' });
+      expect(screen.getByTestId('pref-widgets').contains(heading)).toBe(false);
+      fireEvent(heading, dragEvent('dragover', dataTransfer, -6));
+      fireEvent(heading, dragEvent('drop', dataTransfer, -6));
+      expect(shell.preferences.value.widget.order.slice(0, 2)).toEqual(['lock', 'search']);
+      expect(list.hasAttribute('data-reordering')).toBe(false);
+      expect(widgetKeys().slice(0, 2)).toEqual(['lock', 'search']);
+    });
+
     it('拖放被中止（dragend）时撤销占位，不改顺序', () => {
       const { shell } = mount();
       openDrawer(shell);
