@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { taskCommit } from '../commit.testing.js';
-import { teamAccessScope, type Command, type Identity, type Permission, type Records } from '../model.js';
+import { teamAccessScope, type Identity, type Permission } from '../model.js';
 import { rolePresets } from '../roles.js';
-import { assetSchema, diffAssets } from '../schema.testing.js';
+import { assetSchema } from '../schema.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
 import { asMember, joinTeam, setTeamMember } from './team-members.testing.js';
+import { TeamBench } from './team-storage.testing.js';
 import {
   installOn,
   registerUsers,
@@ -43,10 +43,6 @@ const own = { teamId: randomUUID(), appId: 'assets' };
 const otherApp = { teamId: randomUUID(), appId: 'other-app' };
 const workspaces = [own, otherApp];
 const topicOf = (workspace: { teamId: string; appId: string }) => `collab:${workspace.teamId}:${workspace.appId}`;
-
-const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
-const op = (actor: Identity, data: Record<string, unknown>, workspace = own) =>
-  repository.operation(actor, workspace.teamId, workspace.appId, command(data));
 
 /** 以 PostgREST 的方式在只读事务里扮演某个登录用户或访客；`pool` 默认是夹具的连接池（AC#10 换成另一条连接）。 */
 async function as<T>(who: Identity | 'anon', work: (client: pg.PoolClient) => Promise<T>, pool = db.pool): Promise<T> {
@@ -89,7 +85,7 @@ async function projections(): Promise<{ name: string; scoped: boolean }[]> {
     SELECT c.relname AS name,
       EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'team_id' AND NOT a.attisdropped) AS scoped
     FROM pg_class c
-    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('v', 'r') AND (c.relname LIKE 'admin\\_%' OR c.relname = 'shared_records')
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('v', 'r') AND c.relname LIKE 'admin\\_%'
     ORDER BY 1`);
   return rows;
 }
@@ -151,15 +147,16 @@ beforeAll(async () => {
     registered(() => true)
   );
   repository = new CollaborationRepository(db.pool);
+  // 本工作台无需审核（管理员自己送审、自己合并）
   for (const workspace of workspaces)
     await repository.initialize({
       ...workspace,
       name: workspace.appId,
       bootstrapKey: randomUUID(),
       admin,
-      schema: assetSchema
+      schema: assetSchema,
+      ...(workspace === own ? { protection: 'none' as const } : {})
     });
-  await op(admin, { type: 'policy', stages: [], expectedVersion: 1 });
   // 成员经平台的成员与邀请命令加入（ADMIN-US-290 阶段 M）
   const join = (who: Identity, granted: readonly Permission[], workspace = own) =>
     joinTeam(db.pool, workspace.teamId, admin, who, granted);
@@ -190,50 +187,41 @@ beforeAll(async () => {
     p_expires_at: Date.now() + 3600000,
     p_expected_version: 0
   });
-  const root = (
-    await db.pool.query<{ id: string }>(
-      "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
-      [own.teamId, own.appId]
-    )
-  ).rows[0].id;
-  const category: Records = { category: { entity: 'AssetCategory', fields: { name: 'Computers' } } };
-  await op(admin, { type: 'task', id: 'task', name: 'Task', expectedHead: root });
-  await op(admin, {
-    type: 'upload',
-    register: null,
-    taskId: 'task',
-    expectedHead: root,
-    commits: [
-      taskCommit({
-        id: 'commit-1',
-        parent: root,
-        authorId: admin.id,
-        message: 'First',
-        changes: diffAssets({}, category)
-      })
-    ]
-  });
-  await op(admin, { type: 'pr', id: 'pr', taskId: 'task', title: 'First', description: '', target: 'shared' });
-  await op(admin, { type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 });
-  const candidate = await op(admin, { type: 'candidate', prId: 'pr', expectedRevision: 1, resolutions: [] });
-  await op(admin, {
-    type: 'thread',
-    id: 'thread',
-    prId: 'pr',
-    candidateId: null,
-    recordId: null,
-    field: null,
-    body: 'Policy discussion',
-    required: false,
-    mentions: [unverified.id, reader.id]
-  });
-  await op(admin, {
-    type: 'merge',
-    prId: 'pr',
-    candidateId: candidate['candidateId'],
-    expectedSource: 'commit-1',
-    expectedTarget: root
-  });
+  // 主干数据经平台的引擎写（ADMIN-US-290 阶段 C：存储在 rx_team，Admin 的常设扩展写附表）；讨论与提及是 Admin 专属命令，阶段 C 的 S4
+  // 才改到平台存储之上，这里直接写 Admin 自己的讨论、评论与两条提及通知（邮箱未验证的成员与只读成员各一条）
+  const bench = new TeamBench(db.pool, own);
+  await bench.register(admin.id, 'task', [
+    {
+      unitId: randomUUID(),
+      transactionId: null,
+      namespace: 'assets',
+      entity: 'AssetCategory',
+      entityId: randomUUID(),
+      operation: 'insert',
+      patch: { name: 'Computers' },
+      inversePatch: null,
+      origin: 'local'
+    }
+  ]);
+  const { candidate } = await bench.submit(admin.id, 'task', 'pr');
+  const scope = [own.teamId, own.appId];
+  await db.pool.query(
+    `INSERT INTO admin_private.threads (team_id, app_id, id, pr_id, candidate_id, record_id, field, required, resolved,
+       resolved_candidate_id, revision) VALUES ($1, $2, 'thread', 'pr', NULL, NULL, NULL, false, false, NULL, 0)`,
+    scope
+  );
+  await db.pool.query(
+    `INSERT INTO admin_private.comments (team_id, app_id, id, thread_id, author_id, body, deleted, revision, at)
+     VALUES ($1, $2, 'comment', 'thread', $3, 'Policy discussion', false, 0, $4)`,
+    [...scope, admin.id, Date.now()]
+  );
+  for (const who of [unverified, reader])
+    await db.pool.query(
+      `INSERT INTO admin_private.notifications (team_id, app_id, id, user_id, pr_id, thread_id, candidate_id, read, at)
+       VALUES ($1, $2, $3, $4, 'pr', 'thread', NULL, false, $5)`,
+      [...scope, randomUUID(), who.id, Date.now()]
+    );
+  await bench.merge(admin.id, 'pr', candidate);
 }, 180_000);
 afterAll(async () => {
   await db?.stop();
@@ -244,14 +232,14 @@ describe('邮箱未验证的成员与登录的非成员读到的一样（AC#1）
     const stranger = await readSurface(outsider);
     expect(Object.keys(stranger).length).toBeGreaterThan(15);
     expect(await readSurface(unverified)).toEqual(stranger);
-    expect(stranger['view shared_records']).toBe(JSON.stringify([{ n: 0 }]));
+    expect(stranger['function admin_shared_records/3']).toBe(JSON.stringify([{ r: null }]));
     expect(stranger['topic']).toBe(JSON.stringify([{ ok: false }]));
   });
 
   it('管理员、编辑者与只读成员读得到各自有权读的数据，频道判定放行', async () => {
     for (const who of [admin, editor, reader]) {
       const surface = await readSurface(who);
-      expect(surface['view shared_records'], who.email).not.toBe(JSON.stringify([{ n: 0 }]));
+      expect(surface['function admin_shared_records/3'], who.email).not.toBe(JSON.stringify([{ r: null }]));
       expect(surface['view admin_workspaces'], who.email).toBe(JSON.stringify([{ n: 1 }]));
       expect(surface['topic'], who.email).toBe(JSON.stringify([{ ok: true }]));
       expect(surface['topic messages'], who.email).not.toBe(JSON.stringify([{ n: 0 }]));
@@ -309,18 +297,12 @@ describe('全量重跑不回退（AC#10）', () => {
       )
       .map(migration => migration.name);
 
-  it('至少覆盖首个迁移、202611170004 与 admin_workspaces 的三处定义', async () => {
-    expect(await readCheckFiles()).toEqual(
-      expect.arrayContaining([
-        '202611160001_collaboration.sql',
-        '202611170004_supabase_native.sql',
-        '202611180002_exchange_commits.sql',
-        // 配额那一份改由模板生成之后，工作台投影的这一处定义拆在紧随其后的回填迁移里（US-915）
-        '202612070248_quota_usage_backfill.sql',
-        '202612080265_review_inbox.sql',
-        '202612090264_approval_retention.sql'
-      ])
-    );
+  it('覆盖首个迁移、202611170004 与 admin_workspaces、审核收件箱的唯一一处定义（ADMIN-US-290 阶段 C 起在 202612200290）', async () => {
+    expect(await readCheckFiles()).toEqual([
+      '202611160001_collaboration.sql',
+      '202611170004_supabase_native.sql',
+      '202612200290_team_storage.sql'
+    ]);
   });
 
   // 全量重跑两轮产品迁移、每个文件之后核对一遍：机器忙时远超默认的 20 秒
@@ -338,7 +320,7 @@ describe('全量重跑不回退（AC#10）', () => {
       const migrations = await readMigrations();
       const checkpoint = async (where: string) => {
         const stranger = await readSurface(outsider, own, watcher);
-        expect(stranger['view shared_records'], where).toBe(JSON.stringify([{ n: 0 }]));
+        expect(stranger['function admin_shared_records/3'], where).toBe(JSON.stringify([{ r: null }]));
         expect(await readSurface(unverified, own, watcher), `${where}：邮箱未验证的成员`).toEqual(stranger);
         expect(stable(await readSurface(reader, own, watcher)), `${where}：只读成员`).toEqual(readerBaseline);
       };
@@ -362,7 +344,7 @@ describe('全量重跑不回退（AC#10）', () => {
 });
 
 describe('读平台成员表与邀请表的读取路径（ADMIN-US-290 阶段 M，M19）', () => {
-  it('Admin 建的、客户端调得到的函数读 rx_team.members 却不核对邮箱验证：核对报出；只给专用角色的 lock_members、兼容视图与平台自己的 rx_team_* 函数不算', async () => {
+  it('Admin 建的、客户端调得到的函数读 rx_team 却不核对邮箱验证：核对报出；只给迁移所有者的函数、兼容视图与平台自己的 rx_team_* 函数不算；阶段 M 的 lock_members 随阶段 C 删掉', async () => {
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
@@ -381,7 +363,17 @@ describe('读平台成员表与邀请表的读取路径（ADMIN-US-290 阶段 M�
       const lock = await client.query<{ found: string | null }>(
         "SELECT to_regprocedure('admin_private.lock_members(text)')::text AS found"
       );
-      expect(lock.rows[0].found).toBe('admin_private.lock_members(text)');
+      expect(lock.rows[0].found).toBeNull();
+      // 阶段 C：读平台存储的任何对象（不只是成员表与邀请表）同样要核对
+      await client.query(`CREATE FUNCTION public.admin_scratch_heads(p_team_id text) RETURNS SETOF text
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+          SELECT r.head FROM rx_team.refs r WHERE r.team_id = p_team_id $$`);
+      await client.query('GRANT EXECUTE ON FUNCTION public.admin_scratch_heads(text) TO authenticated');
+      const after = await client.query<{ path: string }>('SELECT admin_private.unverified_read_paths() AS path');
+      expect(after.rows.map(row => row.path)).toEqual([
+        'function public.admin_scratch_heads',
+        'function public.admin_scratch_team_emails'
+      ]);
     } finally {
       await client.query('ROLLBACK');
       client.release();
@@ -399,7 +391,7 @@ describe('邮箱通过验证之后（AC#4）', () => {
       client.query('UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1', [unverified.id])
     );
     const surface = await readSurface(unverified);
-    expect(surface['view shared_records']).not.toBe(JSON.stringify([{ n: 0 }]));
+    expect(surface['function admin_shared_records/3']).not.toBe(JSON.stringify([{ r: null }]));
     expect(surface['topic']).toBe(JSON.stringify([{ ok: true }]));
     expect(await membershipOf(unverified)).toEqual(before);
     await db.asSuperuser(client =>
