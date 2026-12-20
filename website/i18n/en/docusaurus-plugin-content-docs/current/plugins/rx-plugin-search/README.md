@@ -219,7 +219,7 @@ Returns a `SearchHandle`:
 | Field          | Description                                                    |
 | -------------- | -------------------------------------------------------------- |
 | `entity`       | Entity name (e.g. `Article`)                                   |
-| `collection`   | AiaoRX collection name                                         |
+| `collection`   | Aiao collection name                                         |
 | `id`           | Primary key                                                    |
 | `rank`         | BM25 rank (ascending)                                          |
 | `matchedField` | The matched field name                                         |
@@ -243,7 +243,7 @@ The binding layer does not force a DOM, but the demos / docs follow one conventi
 
 ## Schema drift handling
 
-On first mount, the FTS5 table computes a signature from `(table, field-list, normalizer-version)` and writes it into an AiaoRX migration record (`fts5__<table>__v1__install__<signature>`). Later mounts compare the signature:
+On first mount, the FTS5 table computes a signature from `(table, field-list, normalizer-version)` and writes it into an Aiao migration record (`fts5__<table>__v1__install__<signature>`). Later mounts compare the signature:
 
 - **Signature matches**: reuse directly, `.search()` works immediately
 - **Signature differs**: throw `SearchSchemaMismatchError`, **never auto-DROP**

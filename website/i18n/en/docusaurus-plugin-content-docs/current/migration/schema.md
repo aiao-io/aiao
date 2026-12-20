@@ -1,6 +1,6 @@
 # Schema migrations
 
-When an entity's structure changes (new fields, renames, data backfills), run a one-time data change before the database connects using AiaoRX's **migration script** mechanism.
+When an entity's structure changes (new fields, renames, data backfills), run a one-time data change before the database connects using Aiao's **migration script** mechanism.
 
 ## Migration mechanism
 
@@ -27,7 +27,7 @@ Execution rules:
 
 ## Built-in system migrations
 
-The SQLite-family adapters and PGlite automatically upgrade the system tables AiaoRX maintains itself, before application migrations, business repositories, and the new change triggers are enabled. Applications do not need to write migration scripts for `rx_change`.
+The SQLite-family adapters and PGlite automatically upgrade the system tables Aiao maintains itself, before application migrations, business repositories, and the new change triggers are enabled. Applications do not need to write migration scripts for `rx_change`.
 
 - System migrations first take an exclusive upgrade lock on the backend to exclude old write transactions in flight; if the lock cannot be acquired, `connect()` aborts.
 - DDL, legacy data compatibility handling, trigger rebuilding, and the system version watermark commit in the same transaction. Any step failing rolls the whole thing back; fix the problem and reconnect to retry.
@@ -42,7 +42,7 @@ System migrations run inside **one backend-exclusive transaction** (`BEGIN EXCLU
 - DDL, legacy data compatibility handling, trigger rebuilding, and the system version watermark commit in the same transaction; any step failing rolls the whole thing back, and after a crash the database remains at its pre-transaction state — no half-migrated schema is left behind.
 - Migrations therefore have **no intermediate state needing manual cleanup**: fix the problem and reconnect to retry; no manual edits to any system table.
 
-> AiaoRX does **not** provide a cross-tab / worker / process writer lease or epoch fencing. Exclusivity only extends to SQLite / PGlite's own locks: it can block transactions that are writing at the same time, but it cannot block an old client that "connected earlier, hung for a long time, and recovers later". That kind of cross-realm exclusion must be handled by the release system (see the next section).
+> Aiao does **not** provide a cross-tab / worker / process writer lease or epoch fencing. Exclusivity only extends to SQLite / PGlite's own locks: it can block transactions that are writing at the same time, but it cannot block an old client that "connected earlier, hung for a long time, and recovers later". That kind of cross-realm exclusion must be handled by the release system (see the next section).
 
 ## Release order
 

@@ -17,7 +17,7 @@
 
 ## 准备数据库
 
-把五个实体加入同一 AiaoRX，在连接前安装历史、搜索插件并注册本地适配器。完整 `BoardShell` 的首轮支持组合是 **sqlite-wasm 主线程 `vfs: 'idb'`**；实例工厂返回未连接的数据库，库名由外壳分配：
+把五个实体加入同一 Aiao，在连接前安装历史、搜索插件并注册本地适配器。完整 `BoardShell` 的首轮支持组合是 **sqlite-wasm 主线程 `vfs: 'idb'`**；实例工厂返回未连接的数据库，库名由外壳分配：
 
 ```ts
 import { AiaoRx, SyncType } from '@aiao/rx';

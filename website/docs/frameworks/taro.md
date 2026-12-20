@@ -1,6 +1,6 @@
 # Taro（小程序）
 
-`@aiao/rx-taro`（**实验性**）是给 Taro 4.3（vite 编译器）项目**一行接入**小程序适配器构建前提的构建配置插件，不是 AiaoRX 运行时插件。目前支持微信（`weapp`）与抖音（`tt`）；支付宝经 `./vite` 子路径（见下文）。
+`@aiao/rx-taro`（**实验性**）是给 Taro 4.3（vite 编译器）项目**一行接入**小程序适配器构建前提的构建配置插件，不是 Aiao 运行时插件。目前支持微信（`weapp`）与抖音（`tt`）；支付宝经 `./vite` 子路径（见下文）。
 
 平台口径以[小程序适配器](/adapters/miniprogram.md)为准：抖音为实验性、Android 未验证，单连接，不保证崩溃恢复。本包不扩大支持面。
 
@@ -33,7 +33,7 @@ export default defineConfig<'vite'>({
 | 把 adapter 依赖的 wasm 发到产物根的 `wa-sqlite/wa-sqlite.wasm`              | 建库时找不到 wasm                                                             |
 | 把 `@subframe7536/sqlite-wasm` glue 里的 `import.meta.url` 抹成空串         | 小程序没有 `import.meta`；vite 还会把约 0.7 MB 的 wasm 以 base64 内联进代码包 |
 | 抖音：产物里自由的 `globalThis` 改指入口登记的真实全局对象（`rx-realm.js`） | 抖音模块里 `globalThis` 是 `undefined`，comlink 模块顶层一加载就 TypeError    |
-| 构建目标仍是 Taro 写死的 `es6` 时抬到 `es2020`                              | Taro 4.3 模板带的 vite 4 在 es6 下改写不了 AiaoRX 的 BigInt 字面量，构建报错  |
+| 构建目标仍是 Taro 写死的 `es6` 时抬到 `es2020`                              | Taro 4.3 模板带的 vite 4 在 es6 下改写不了 Aiao 的 BigInt 字面量，构建报错  |
 
 wasm 走 vite 的 `emitFile`，落点相对 `outputRoot`，不依赖 `copy.patterns`。抖音入口 `app.js` 必须是非严格模式，带 `use strict` 时构建失败。
 

@@ -1,6 +1,6 @@
 # Query operators
 
-AiaoRX describes query conditions with one unified `RuleGroup` structure.
+Aiao describes query conditions with one unified `RuleGroup` structure.
 
 ## Basic structure
 

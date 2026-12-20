@@ -73,7 +73,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
   -f docker/sql/production/rx-change-grants.sql
 ```
 
-四份文件只改 AiaoRX 自己的表、函数、触发器与通知策略，业务表的权限保持原样。不要重跑整份 `01-rx-system-tables.sql`：它末尾给开发与测试库用的 `GRANT ALL ON ALL TABLES IN SCHEMA public` 会把 public 下业务表的权限一并放宽给 `anon` / `authenticated`，生产权限脚本只收回 AiaoRX 自己的对象，放宽的业务表权限不会被收回。
+四份文件只改 Aiao 自己的表、函数、触发器与通知策略，业务表的权限保持原样。不要重跑整份 `01-rx-system-tables.sql`：它末尾给开发与测试库用的 `GRANT ALL ON ALL TABLES IN SCHEMA public` 会把 public 下业务表的权限一并放宽给 `anon` / `authenticated`，生产权限脚本只收回 Aiao 自己的对象，放宽的业务表权限不会被收回。
 
 `ON_ERROR_STOP` 只让 psql 遇错停下，不会撤销此前已经提交的语句，所以要加 `--single-transaction`。使用 Supabase SQL Editor 时，把 `BEGIN;`、四份文件的完整内容和 `COMMIT;` 放在**同一次执行**中，不要分开提交。
 

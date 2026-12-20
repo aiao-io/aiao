@@ -5,11 +5,11 @@ sidebar_position: 2
 # HTTP QueryCache protocol specification
 
 > An integration spec for backends in **any language** (Node / Go / Python / Java / …).
-> You do not need to understand AiaoRX internals — implement the REST endpoints below and the AiaoRX frontend can treat your API as the **remote source of truth** for its QueryCache.
+> You do not need to understand Aiao internals — implement the REST endpoints below and the Aiao frontend can treat your API as the **remote source of truth** for its QueryCache.
 
 ## Positioning
 
-This protocol corresponds to AiaoRX's `SyncType.QueryCache`:
+This protocol corresponds to Aiao's `SyncType.QueryCache`:
 
 - **The remote (your backend) is the authoritative source of truth**; reads and writes all defer to you;
 - the client SQLite acts only as a **row cache** and never keeps rows the remote does not have;

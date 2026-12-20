@@ -1,6 +1,6 @@
 # @aiao/rx-plugin-graph
 
-`@aiao/rx-plugin-graph` 为 AiaoRX 提供图结构建模、边关系存储，以及邻居与路径查询能力。
+`@aiao/rx-plugin-graph` 为 Aiao 提供图结构建模、边关系存储，以及邻居与路径查询能力。
 
 它适合这些场景：
 

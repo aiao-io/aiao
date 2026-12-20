@@ -17,7 +17,7 @@ A full view requires loading the corresponding binding's `board-view.css` subpat
 
 ## Prepare the database
 
-Add the five entities to the same AiaoRX. Install the history and search plugins and register the local adapter before connecting. The first supported combination for the full `BoardShell` is **sqlite-wasm on the main thread with `vfs: 'idb'`**; the instance factory returns an unconnected database and the shell assigns the database name:
+Add the five entities to the same Aiao. Install the history and search plugins and register the local adapter before connecting. The first supported combination for the full `BoardShell` is **sqlite-wasm on the main thread with `vfs: 'idb'`**; the instance factory returns an unconnected database and the shell assigns the database name:
 
 ```ts
 import { AiaoRx, SyncType } from '@aiao/rx';

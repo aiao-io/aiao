@@ -1,6 +1,6 @@
 # React integration
 
-`@aiao/rx-react` connects AiaoRX to React through a provider and reactive Hooks.
+`@aiao/rx-react` connects Aiao to React through a provider and reactive Hooks.
 
 ## Install
 
@@ -25,7 +25,7 @@ export function AppRoot({ rx }: { rx: AiaoRx }) {
 
 ## Subscribe to an entity query
 
-Use the query Hooks from the package inside a component below the provider. The query result follows AiaoRX changes and is cleaned up with the component lifecycle.
+Use the query Hooks from the package inside a component below the provider. The query result follows Aiao changes and is cleaned up with the component lifecycle.
 
 ```tsx
 import { useFind } from '@aiao/rx-react';

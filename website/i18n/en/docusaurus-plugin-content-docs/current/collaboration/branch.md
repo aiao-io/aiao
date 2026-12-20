@@ -1,6 +1,6 @@
 # Branch management
 
-AiaoRX provides Git-like branch management: create multiple local data branches, experiment safely, then merge or switch selectively.
+Aiao provides Git-like branch management: create multiple local data branches, experiment safely, then merge or switch selectively.
 
 ## Quick start
 

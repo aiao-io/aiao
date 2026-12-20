@@ -18,10 +18,10 @@ Undo/Redo 由 [@aiao/rx-plugin-history](../plugins/rx-plugin-history/README.md) 
 
 ### 1. 时间边界限制
 
-**只能撤销 AiaoRX 初始化之后的数据变更。**
+**只能撤销 Aiao 初始化之后的数据变更。**
 
-- AiaoRX 初始化之前的历史数据无变更记录，无法追踪和还原
-- 系统记录 AiaoRX 初始化时间作为 undo/redo 操作的起始边界
+- Aiao 初始化之前的历史数据无变更记录，无法追踪和还原
+- 系统记录 Aiao 初始化时间作为 undo/redo 操作的起始边界
 - 确保所有可撤销的操作都有完整的变更日志支持
 
 ### 2. 事务完整性

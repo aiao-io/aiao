@@ -33,7 +33,7 @@ Internally `get()` builds a `where` from the `id` and forces `limit: 1`. When yo
 
 ## About caching
 
-Within one AiaoRX lifecycle, the same entity usually hits the same entity reference cache, so you often get the same object reference instead of a fresh object each time.
+Within one Aiao lifecycle, the same entity usually hits the same entity reference cache, so you often get the same object reference instead of a fresh object each time.
 
 This is only an in-process cache, not a persistent cache across restarts.
 

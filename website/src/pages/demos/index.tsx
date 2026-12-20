@@ -75,7 +75,7 @@ export default function DemosIndexPage() {
   return (
     <Layout
       title={copy('在线演示')}
-      description={copy('直接对比 AiaoRX 在 Angular、React、Vue 中的真实接入方式与页面复杂度')}
+      description={copy('直接对比 Aiao 在 Angular、React、Vue 中的真实接入方式与页面复杂度')}
     >
       <main className='home-shell px-4 pt-20 pb-28 sm:px-6 sm:pt-28'>
         <div className='mx-auto max-w-7xl'>

@@ -1,6 +1,6 @@
 # Sync strategies
 
-AiaoRX supports flexible synchronization between local and remote data. Configure the `sync` option to get anything from fully offline to real-time sync.
+Aiao supports flexible synchronization between local and remote data. Configure the `sync` option to get anything from fully offline to real-time sync.
 
 ```ts
 import { AiaoRx, SyncType } from '@aiao/rx';
@@ -473,7 +473,7 @@ Invalid entries throw `AiaoRxSyncOverrideError` before entity bindings are estab
 | `reason`        | Meaning                                                                                                                                                                                                                                                                                                                  |
 | :-------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unregistered`  | The target is not in this instance's `entities` (including auto-generated relation junction entities)                                                                                                                                                                                                                    |
-| `system-entity` | The target is a system table injected by AiaoRX or a plugin                                                                                                                                                                                                                                                              |
+| `system-entity` | The target is a system table injected by Aiao or a plugin                                                                                                                                                                                                                                                              |
 | `duplicate`     | Multiple overrides for the same entity                                                                                                                                                                                                                                                                                   |
 | `invalid-entry` | `syncOverrides` is not an array, the array has holes (sparse), an entry is not an object, or `entity` is not an entity class                                                                                                                                                                                             |
 | `invalid-sync`  | `sync` is `null`, missing, or has a wrong `type`, or adapter option shapes are wrong; Full / Filter / QueryCache missing a side; Filter's `remote.filter` missing or not a function (the return value is checked only at pull time); an override-declared side has no same-named adapter registered at the library level |

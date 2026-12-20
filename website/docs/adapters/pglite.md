@@ -124,7 +124,7 @@ const settings = await firstValueFrom(
 
 ### 3. 全文搜索
 
-PGlite 原生支持 PostgreSQL 的 `tsvector` / GIN 索引；当前 AiaoRX 元数据 API 暂未直接暴露这些扩展字段，需要通过 raw SQL 自行创建索引。结构化字段的全文搜索请优先使用 [`@aiao/rx-plugin-search`](/plugins/rx-plugin-search/README.md)：本适配器已支持（pg-tsvector 后端）；SQLite 家族里兼容 sqlite-wasm / sqlite / sqliteai（FTS5 后端），wa-sqlite 与小程序适配器尚未放行。
+PGlite 原生支持 PostgreSQL 的 `tsvector` / GIN 索引；当前 Aiao 元数据 API 暂未直接暴露这些扩展字段，需要通过 raw SQL 自行创建索引。结构化字段的全文搜索请优先使用 [`@aiao/rx-plugin-search`](/plugins/rx-plugin-search/README.md)：本适配器已支持（pg-tsvector 后端）；SQLite 家族里兼容 sqlite-wasm / sqlite / sqliteai（FTS5 后端），wa-sqlite 与小程序适配器尚未放行。
 
 ### 4. 数组类型
 
@@ -175,7 +175,7 @@ await adapter.transaction(async (executor: TransactionExecutor) => {
 
 ### 触发器
 
-PGlite 支持数据库触发器（通过 AiaoRX 的钩子机制）：
+PGlite 支持数据库触发器（通过 Aiao 的钩子机制）：
 
 ```typescript
 @Entity({
@@ -366,7 +366,7 @@ if ('storage' in navigator && 'persist' in navigator.storage) {
 
 ### 从 SQLite 迁移到 PGlite
 
-AiaoRX 没有整库导出/导入 API。保留数据的迁移方式是：保持旧库连接，用公开的查询/写入 API 把数据搬进一个**新 `dbName`** 的目标库，校验后再断开旧库（口径见[适配器切换与数据迁移](/migration/adapters.md)）。
+Aiao 没有整库导出/导入 API。保留数据的迁移方式是：保持旧库连接，用公开的查询/写入 API 把数据搬进一个**新 `dbName`** 的目标库，校验后再断开旧库（口径见[适配器切换与数据迁移](/migration/adapters.md)）。
 
 ```typescript
 import { firstValueFrom } from 'rxjs';

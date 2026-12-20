@@ -591,7 +591,7 @@ await session.signIn(auth => auth.signInAnonymously());
 
 ### 换号与跨标签页
 
-身份每变一次（登录、换号、退出，或启动确认出与本机记录不同的人），`generation` 加一、`identityChange$` 发出一次；上下线与重复确认不算。换号后整页重新载入，按新身份打开它自己的库；会话层不替应用换掉已经注入的 AiaoRX 实例。异步回调回来时用 `session.isCurrent(generation)` 比一下，旧身份的结果就丢掉；在途的同步响应不会落进别的身份的库，由身份绑定保证。
+身份每变一次（登录、换号、退出，或启动确认出与本机记录不同的人），`generation` 加一、`identityChange$` 发出一次；上下线与重复确认不算。换号后整页重新载入，按新身份打开它自己的库；会话层不替应用换掉已经注入的 Aiao 实例。异步回调回来时用 `session.isCurrent(generation)` 比一下，旧身份的结果就丢掉；在途的同步响应不会落进别的身份的库，由身份绑定保证。
 
 同一个浏览器里，一个标签页主动退出，其他标签页经跨标签页通道随之退出，离线也一样；一个标签页登录或换号，supabase-js 把它广播给其他标签页，各自经 Auth 确认之后发出同一个身份变化。各标签页开着的库原样保留，本机数据不归会话层管。
 
@@ -678,7 +678,7 @@ interface SupabaseAdapterOptions extends IAiaoRxAdapterOptions {
 
 ### RLS 自检
 
-`connect()` 默认会尝试调用 `rx_check_rls` RPC，检查当前 AiaoRX 业务表是否启用了 Row Level Security。
+`connect()` 默认会尝试调用 `rx_check_rls` RPC，检查当前 Aiao 业务表是否启用了 Row Level Security。
 
 默认检查日志表 `rx_change`、分支表 `rx_branch`，以及经远端同步的业务实体映射的表或视图。同步插件等贡献的系统表（`rx_migration`、`rx_sync`、`rx_sync_bucket_progress` 等）只存本地，只存本地的业务实体（含两端都写却是 `SyncType.None` 的）也没有远端表，都不检查。实例里没有实体经远端同步时（[只接身份与授权](#只接身份与授权)）一张都不查、不调这个 RPC。`rlsCheck.tables` 给出的表原样检查。
 
@@ -810,7 +810,7 @@ const { data } = await client.rpc('rx_mutations', {
 
 两种错误的 `details` 都是 JSON 文本，键为 `op` / `schema` / `table` / `entityId` / `reason`；`message` 以 `rx:` 开头。直写的 `mutations()` 抛 `SupabaseDataError` 并整批回滚。推送是否整批失败或返回逐实体拒绝，取决于是否启用[推送回执](../migration/supabase-push-receipts.md)。
 
-区分「被拒」与「已不存在」依赖存在性探针 `rx_existing_ids`（`SECURITY DEFINER`，只接受挂了 AiaoRX 同步触发器的表），它绕过行级权限回答「这些 id 是否存在」，不返回任何列值。从旧版本升级见 [Supabase 修改推送语义迁移](../migration/supabase-update-push.md)。
+区分「被拒」与「已不存在」依赖存在性探针 `rx_existing_ids`（`SECURITY DEFINER`，只接受挂了 Aiao 同步触发器的表），它绕过行级权限回答「这些 id 是否存在」，不返回任何列值。从旧版本升级见 [Supabase 修改推送语义迁移](../migration/supabase-update-push.md)。
 
 本地 push 的每条 `p_changes` 都携带 `clientId` 和 `localId`，两者组成远端幂等键。数据库必须安装 `docker/sql/01-rx-system-tables.sql` 中的部分唯一索引，并使用同版本的 `rx_mutations`：RPC 收到纯重试批次时返回首次提交的 remoteId，同时跳过重复的实体 upsert/delete。升级脚本会先为每个重复键保留最早 change、删除后续重复记录，再创建唯一索引。
 
@@ -935,7 +935,7 @@ const customers = await Customer.find({
 
 ## 查询操作符映射
 
-| AiaoRX 操作符           | PostgREST 映射                   |
+| Aiao 操作符           | PostgREST 映射                   |
 | ----------------------- | -------------------------------- |
 | `=` / `!=`              | `eq` / `neq`                     |
 | `<` / `<=` / `>` / `>=` | `lt` / `lte` / `gt` / `gte`      |
@@ -1195,7 +1195,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rx-change-grant
 
 分支表、远端身份表与日志表一样开着 RLS、只建读取策略。Supabase 上整库 `GRANT` 很常见，只收回写权限并不牢靠；没有写策略，客户端即便重新拿到写权限也改不了一行。这三张表因此不会被 Supabase Advisor 报成 `RLS Disabled in Public`，[RLS 自检](#rls-自检)默认检查的 `rx_branch` 也能通过。已有部署重新执行一次生产权限脚本即可生效。
 
-脚本可以重复执行。任何含 `GRANT ALL ON ALL TABLES IN SCHEMA public` 的脚本（如 `docker/sql/01-rx-system-tables.sql`）重跑后会把权限放宽回去，01～04 里先 DROP 再重建的函数也会重新带上默认权限，之后都要再执行一次本脚本，所以它总是最后执行。本脚本只收回 AiaoRX 自己的对象：01 的整库授权会把执行那一刻 public 下的业务表一并放宽，这部分它收不回来。所以从旧版本升级时不重跑 01，走增量脚本，见[从旧版本升级](#从旧版本升级)；在已有业务表的库上首次执行 01 之后，要核对并恢复业务表自己的权限。仓库的开发初始化脚本（`docker/init-db.sh`）与 CI 的 Supabase 环境都在 01～04 之后加载它，开发库与生产同口径；仓库的 Supabase 测试以 `authenticated` 测试用户身份运行，对 `rx_change` 的预置与清理经 `service_role` 身份。
+脚本可以重复执行。任何含 `GRANT ALL ON ALL TABLES IN SCHEMA public` 的脚本（如 `docker/sql/01-rx-system-tables.sql`）重跑后会把权限放宽回去，01～04 里先 DROP 再重建的函数也会重新带上默认权限，之后都要再执行一次本脚本，所以它总是最后执行。本脚本只收回 Aiao 自己的对象：01 的整库授权会把执行那一刻 public 下的业务表一并放宽，这部分它收不回来。所以从旧版本升级时不重跑 01，走增量脚本，见[从旧版本升级](#从旧版本升级)；在已有业务表的库上首次执行 01 之后，要核对并恢复业务表自己的权限。仓库的开发初始化脚本（`docker/init-db.sh`）与 CI 的 Supabase 环境都在 01～04 之后加载它，开发库与生产同口径；仓库的 Supabase 测试以 `authenticated` 测试用户身份运行，对 `rx_change` 的预置与清理经 `service_role` 身份。
 
 #### 适用边界
 

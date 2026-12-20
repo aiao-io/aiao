@@ -25,11 +25,11 @@ const tagline =
 // zh 文案与历史上静态 metadata 条目逐字节一致。
 const description =
   process.env.DOCUSAURUS_CURRENT_LOCALE === 'en' ?
-    'AiaoRX provides Angular, React, and Vue with an in-browser database, reactive queries, and a type-safe unified entity model.'
-  : 'AiaoRX 为 Angular、React、Vue 提供浏览器内数据库、响应式查询与类型安全的统一实体模型。';
+    'Aiao provides Angular, React, and Vue with an in-browser database, reactive queries, and a type-safe unified entity model.'
+  : 'Aiao 为 Angular、React、Vue 提供浏览器内数据库、响应式查询与类型安全的统一实体模型。';
 
 const config: Config = {
-  title: 'AiaoRX',
+  title: 'Aiao',
   tagline,
   favicon: '/favicon.ico',
   // 未来标志，详见 https://docusaurus.io/docs/api/docusaurus-config#future
@@ -147,7 +147,7 @@ const config: Config = {
       },
       {
         name: 'keywords',
-        content: 'Aiao, Local-first, AiaoRX, RxJS, WebAssembly, SQLite, PGlite, Angular, React, Vue, TypeScript'
+        content: 'Aiao, Local-first, RxJS, WebAssembly, SQLite, PGlite, Angular, React, Vue, TypeScript'
       }
     ],
     colorMode: {
@@ -156,9 +156,9 @@ const config: Config = {
       respectPrefersColorScheme: false
     },
     navbar: {
-      title: 'AiaoRX',
+      title: 'Aiao',
       logo: {
-        alt: 'AiaoRX Logo',
+        alt: 'Aiao Logo',
         src: '/logo.svg'
       },
       items: [
@@ -205,7 +205,7 @@ const config: Config = {
           ]
         }
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Aiao Team. AiaoRX 是 Aiao 的浏览器内数据基础设施。`
+      copyright: `Copyright © ${new Date().getFullYear()} Aiao Team. Aiao 是浏览器内数据基础设施。`
     },
     prism: {
       theme: prismThemes.oneLight,

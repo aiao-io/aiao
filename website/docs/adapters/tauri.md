@@ -122,7 +122,7 @@ await rx.disconnectAll();
 
 ## DevTools 调试窗口
 
-Tauri WebView 不支持安装 Chrome 扩展，`@aiao/rx-devtools` 在 Tauri 上的形态是**开发态调试窗口**（US-905）：显式开发配置下创建标签固定的 `rx-devtools` 窗口，与主 WebView 的 connector 之间走版本化、双向、严格校验的定向 transport。调试窗口**不是第二个 AiaoRX writer**——它不直接打开 SQLite，只通过主 WebView connector 经 US-210 宿主与文件宿主的窄接缝使用受限调试能力；release 产物静态不含调试窗口 bootstrap、专用 command 与只服务该 label 的 capability。DevTools 的 VFS 强制档里，idb 档与 opfs 档同形态地跑在 dedicated Worker（生产路径仍保留 SharedWorker 让多标签页共享同一条连接）。接入方式见[开发者工具](../devtools/README.md)。
+Tauri WebView 不支持安装 Chrome 扩展，`@aiao/rx-devtools` 在 Tauri 上的形态是**开发态调试窗口**（US-905）：显式开发配置下创建标签固定的 `rx-devtools` 窗口，与主 WebView 的 connector 之间走版本化、双向、严格校验的定向 transport。调试窗口**不是第二个 Aiao writer**——它不直接打开 SQLite，只通过主 WebView connector 经 US-210 宿主与文件宿主的窄接缝使用受限调试能力；release 产物静态不含调试窗口 bootstrap、专用 command 与只服务该 label 的 capability。DevTools 的 VFS 强制档里，idb 档与 opfs 档同形态地跑在 dedicated Worker（生产路径仍保留 SharedWorker 让多标签页共享同一条连接）。接入方式见[开发者工具](../devtools/README.md)。
 
 ## 与 Electron 的选择
 

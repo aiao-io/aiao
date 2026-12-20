@@ -1,6 +1,6 @@
 # Angular 集成
 
-`@aiao/rx-angular` 提供了 Angular 集成，包括服务注入、响应式信号 (Signals) 和指令，让你在 Angular 应用中轻松使用 AiaoRX。
+`@aiao/rx-angular` 提供了 Angular 集成，包括服务注入、响应式信号 (Signals) 和指令，让你在 Angular 应用中轻松使用 Aiao。
 
 ## 安装
 
@@ -10,9 +10,9 @@ npm install @aiao/rx @aiao/rx-angular
 
 ## 核心概念
 
-### 提供 AiaoRX 实例
+### 提供 Aiao 实例
 
-使用 `provideAiaoRx` 在应用或模块级别提供 AiaoRX 实例。参数是 `AiaoRxSource` —— 实例、`Promise`，或返回二者之一的工厂；工厂在注入上下文中执行：
+使用 `provideAiaoRx` 在应用或模块级别提供 Aiao 实例。参数是 `AiaoRxSource` —— 实例、`Promise`，或返回二者之一的工厂；工厂在注入上下文中执行：
 
 ```typescript
 import { ApplicationConfig } from '@angular/core';

@@ -213,7 +213,7 @@ const { query, results, state, error, retry } = useSearch(db);
 | 字段           | 说明                               |
 | -------------- | ---------------------------------- |
 | `entity`       | 实体名（如 `Article`）             |
-| `collection`   | AiaoRX collection 名               |
+| `collection`   | Aiao collection 名               |
 | `id`           | 主键                               |
 | `rank`         | BM25 rank（升序）                  |
 | `matchedField` | 命中字段名                         |
@@ -237,7 +237,7 @@ const { query, results, state, error, retry } = useSearch(db);
 
 ## Schema 漂移处理
 
-FTS5 表在首次挂载时按 `(table, field-list, normalizer-version)` 计算签名并写入 AiaoRX migration 记录（`fts5__<table>__v1__install__<签名>`）。后续挂载会比对签名：
+FTS5 表在首次挂载时按 `(table, field-list, normalizer-version)` 计算签名并写入 Aiao migration 记录（`fts5__<table>__v1__install__<签名>`）。后续挂载会比对签名：
 
 - **签名一致**：直接复用，`.search()` 立即可用
 - **签名不一致**：抛 `SearchSchemaMismatchError`，**不会自动 DROP**

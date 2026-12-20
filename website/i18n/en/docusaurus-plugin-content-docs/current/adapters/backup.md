@@ -34,7 +34,7 @@ SQLite-family backups use `octet_length()` for paging probes, which requires SQL
 The "target" is where the restore lands. It must satisfy all of the following:
 
 - **Empty**: it does not exist, or it contains no database content. An engine directory that was only initialized, system tables, or metadata — even with no business rows — does not count as empty (e.g. the `_sqliteai_vector` table sqliteai creates on every connection); restore reports `target_not_empty` beforehand.
-- **Not connected**: the target AiaoRX instance must not have `connect()`ed already; a connected or currently-restoring target reports `target_busy`.
+- **Not connected**: the target Aiao instance must not have `connect()`ed already; a connected or currently-restoring target reports `target_busy`.
 - **Exclusive**: exclusive access to the target must be acquired first, then the empty state checked, and the exclusivity held until the restore completes or failure handling finishes; during that window, other connections and restore requests are rejected.
 
 An in-memory target is only promised to be usable within the current instance: the restored database lives only in this instance, and once the instance ends it must be restored again from the archive.
@@ -67,7 +67,7 @@ The archive begins with a manifest (`AiaoRxBackupManifest`); compatibility is va
 | `adapter.engine` / `adapter.engineCompatibility`   | engine and data compatibility keys (`sqlite` / `sqlite-3`, `postgres` / `postgres-<major>`) | equal                                           |
 | `adapter.extensions`                               | extensions loaded by the source database                                                    | target must provide everything the archive used |
 | `adapter.engineVersion` / `adapter.storage`        | full engine version, source storage backend                                                 | recorded only                                   |
-| `rx.version`                                       | source AiaoRX version                                                                       | recorded only                                   |
+| `rx.version`                                       | source Aiao version                                                                       | recorded only                                   |
 | `rx.systemSchemaVersion` / `rx.changeCodecVersion` | internal versions                                                                           | equal                                           |
 | `schemaFingerprint`                                | entity schema fingerprint                                                                   | equal                                           |
 | `encryption.authDomain`                            | encryption auth domain (`null` without encryption)                                          | equal, otherwise `auth_domain_mismatch`         |
@@ -232,7 +232,7 @@ await target.connect('pglite');
 
 IndexedDB targets: nothing is persisted until validation passes; the commit point is one complete flush into IndexedDB. An exclusive Web Lock and the persistent marker protect the whole process.
 
-**In-memory targets**: an in-memory database has no "reopen the same location later" — the restore result is handed to the adapter through a `PGliteRestoredDatabase` handle. The handle can be claimed exactly once, and only by the AiaoRX instance validated during restore, with the same set of extensions:
+**In-memory targets**: an in-memory database has no "reopen the same location later" — the restore result is handed to the adapter through a `PGliteRestoredDatabase` handle. The handle can be claimed exactly once, and only by the Aiao instance validated during restore, with the same set of extensions:
 
 ```typescript
 import { AiaoRxAdapterPGlite, restorePGliteDatabase } from '@aiao/rx-adapter-pglite';
@@ -341,7 +341,7 @@ From `@aiao/rx` (archive container and error classification, shared by both ends
 
 :::warning Only same-adapter combinations are promised
 
-An archive can only be restored to a target with the **same adapter and the same AiaoRX version line** in the support matrix (system schema / change-codec versions are compared for equality; archives produced by older clients report `incompatible_archive`). Migration and format conversion between different adapters or database engines is out of scope. Encrypted archives additionally require the target auth domain (currently the database name) to be exactly identical.
+An archive can only be restored to a target with the **same adapter and the same Aiao version line** in the support matrix (system schema / change-codec versions are compared for equality; archives produced by older clients report `incompatible_archive`). Migration and format conversion between different adapters or database engines is out of scope. Encrypted archives additionally require the target auth domain (currently the database name) to be exactly identical.
 
 :::
 

@@ -1,6 +1,6 @@
 # P2P 会话与文件共享
 
-`@aiao/rx-plugin-p2p` 提供框架无关的局域网 P2P 服务。一对设备复用一条已认证会话，文件字节经 WebRTC DataChannel 或宿主接入的 TLS TCP 直传。文件持有声明可通过 AiaoRX 同步，字节传输与数据库同步分别配置。
+`@aiao/rx-plugin-p2p` 提供框架无关的局域网 P2P 服务。一对设备复用一条已认证会话，文件字节经 WebRTC DataChannel 或宿主接入的 TLS TCP 直传。文件持有声明可通过 Aiao 同步，字节传输与数据库同步分别配置。
 
 ## 接入职责
 

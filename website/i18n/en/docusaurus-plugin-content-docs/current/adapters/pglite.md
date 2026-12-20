@@ -124,7 +124,7 @@ const settings = await firstValueFrom(
 
 ### 3. Full-text search
 
-PGlite natively supports PostgreSQL's `tsvector` / GIN indexes; the current AiaoRX metadata API does not directly expose these extension fields yet, so create the indexes yourself through raw SQL. For full-text search on structured fields, prefer [`@aiao/rx-plugin-search`](/plugins/rx-plugin-search/README.md): this adapter supports it (pg-tsvector backend); in the SQLite family, sqlite-wasm / sqlite / sqliteai are compatible (FTS5 backend), while wa-sqlite and the mini-program adapter are not yet allowlisted.
+PGlite natively supports PostgreSQL's `tsvector` / GIN indexes; the current Aiao metadata API does not directly expose these extension fields yet, so create the indexes yourself through raw SQL. For full-text search on structured fields, prefer [`@aiao/rx-plugin-search`](/plugins/rx-plugin-search/README.md): this adapter supports it (pg-tsvector backend); in the SQLite family, sqlite-wasm / sqlite / sqliteai are compatible (FTS5 backend), while wa-sqlite and the mini-program adapter are not yet allowlisted.
 
 ### 4. Array types
 
@@ -175,7 +175,7 @@ await adapter.transaction(async (executor: TransactionExecutor) => {
 
 ### Triggers
 
-PGlite supports database triggers (through AiaoRX's hook mechanism):
+PGlite supports database triggers (through Aiao's hook mechanism):
 
 ```typescript
 @Entity({
@@ -366,7 +366,7 @@ if ('storage' in navigator && 'persist' in navigator.storage) {
 
 ### From SQLite to PGlite
 
-AiaoRX has no whole-database export/import API. The data-preserving migration path: keep the old database connected, move the data with the public query/write APIs into a target database with a **new `dbName`**, and disconnect the old one after verifying (see [Adapter switching and data migration](/migration/adapters.md) for the approach).
+Aiao has no whole-database export/import API. The data-preserving migration path: keep the old database connected, move the data with the public query/write APIs into a target database with a **new `dbName`**, and disconnect the old one after verifying (see [Adapter switching and data migration](/migration/adapters.md) for the approach).
 
 ```typescript
 import { firstValueFrom } from 'rxjs';

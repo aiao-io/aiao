@@ -90,7 +90,7 @@ Angular 绑定的 `@angular/*` peer 统一为 `^22.3.3`：下限是工作区构�
 | :------------------------------------------------ | :------------------------------------------------------------- |
 | `@aiao/rx-model` / `-angular` / `-react` / `-vue` | 默认实体 UI 与独立 `/headless` 入口；Headless 不加载 VTable    |
 | `@aiao/rx-admin` / 三框架绑定                     | 后台导航、布局与偏好管理，复用实体 UI 与国际化                 |
-| `@aiao/rx-i18n` / 三框架绑定                      | ICU 消息与 `Intl.*` 格式化，可选 AiaoRX 持久化；小程序尚不支持 |
+| `@aiao/rx-i18n` / 三框架绑定                      | ICU 消息与 `Intl.*` 格式化，可选 Aiao 持久化；小程序尚不支持 |
 | `@aiao/rx-plugin-board` / 三框架绑定              | 单人任务看板；完整宿主首轮使用 sqlite-wasm 主线程 IDB          |
 | `@aiao/rx-plugin-p2p`                             | 认证会话与文件字节传输；应用提供发现、信令、认证和存储         |
 
