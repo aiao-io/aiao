@@ -87,6 +87,8 @@ capabilities: []
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+ADMIN-US-290 阶段 C 修订（2026-12-20）：版本与主干序号搬进平台的 `rx_team.commits` 与 `rx_team.trunk_commits`，AC#3 的补号迁移 `202612070249_mainline_seq.sql` 随之删掉（产品没有存量部署，预演栈从零重建，D-31、D-42 第 4 项）。AC#2 的规模种子改写进平台的表，AC#3 的证据改为经命令入口以压缩合并写下主干、核对主干序号与各种读法和沿第一父链独立算出的结果相同（`mainline-seq.integration.spec.ts`，见 [ADMIN-US-290](ADMIN-US-290-collaboration-on-platform-team.md) 阶段 C 的 S6）。
+
 验收证据（交付阶段：配额、份额与用量的服务端判定与写回、部署配置的校验、部署命令设置配额、「用量与配额」页与「用量接近上限」通知、推送确认条上的提示、侧栏标记、超限时的结果提示与「需要处理」条目、主干位置序号与按序号增量下发都已交付；目标规模复测（AC#1）在 GitHub Actions 上做完，团队页体积与读取耗时两项按产品负责人的决定处置之后复测通过；起点落后 100 个版本的合并服务端 p95 曾超标，查明是读版本单元的语句随统计信息改走整表顺序扫描，改为逐个版本走主键之后复测通过，门槛项全部在预算内。按 D-30 本轮只在 React 上验收，浏览器用例 `e2e/shell/usage.spec.ts` 在 React 上通过，GitHub Actions「Admin React e2e」运行 47660025758）。
 
 - 复验入口：单测 `pnpm nx run admin-collaboration:test`（本故事的用例在 `src/server/quota.spec.ts`、`src/client/usage-view.spec.ts`、`src/client/sync-workbench.spec.ts`、`src/client/push-confirm.spec.ts`、`src/client/pushable-badge.spec.ts`、`src/client/attention-card.spec.ts`，另改了 `src/server/runtime.spec.ts`、`src/server/input.spec.ts`、`src/client/audit-text.spec.ts`、`src/space-features.spec.ts`、`src/client/space-directory.spec.ts`），三端菜单 `apps/*/src/app/shell/workbench-menu.spec.*` 的「菜单项上的徽标」；PostgreSQL 集成层 `src/server/quota.integration.spec.ts` 与 `src/server/mainline-seq.integration.spec.ts`（Docker，单独运行），迁移重跑不变见 `src/server/repository.integration.spec.ts` 的「runs every migration file in name order and is unchanged by running them again……」；浏览器用例 `e2e/shell/usage.spec.ts`（配额经夹具 `/__set-quota` 设置，与部署命令 `--set-quota` 同一个入口 `setQuota()`）。

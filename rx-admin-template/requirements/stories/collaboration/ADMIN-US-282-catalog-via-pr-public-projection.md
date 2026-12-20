@@ -74,6 +74,8 @@ capabilities: [rx:US-033]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+ADMIN-US-290 阶段 C 修订（2026-12-20）：主干记录搬进平台的 `rx_team.records`，目录的两个触发器挂在它上面，标识的跨工作台唯一改由 `admin_private.catalog_item_ids` 守着。阶段 C 从空库重建（D-31、D-42 第 4 项），AC#16 的存量核对随之删掉：迁移不再核对阶段 C 之前的存量（`catalog-publish.integration.spec.ts`，见 [ADMIN-US-290](ADMIN-US-290-collaboration-on-platform-team.md) 阶段 C 的 S6）。
+
 验收证据（分支 `claude/rx-admin-template-features-43826c`，代码截至提交 `8458ed322`）：
 
 - 实现：三端注册商品实体 `catalog/CatalogItem`（各端 `src/app/entities/catalog-entities.ts`，三端逐字相同），数据模式编号提高到 3，清单与指纹表 [`collaboration-schema.json`](../../../schema/collaboration-schema.json)、[`collaboration-schema.lock.json`](../../../schema/collaboration-schema.lock.json) 已重新生成。迁移 [`202612130282_public_catalog.sql`](../../../supabase/migrations/202612130282_public_catalog.sql) 已登记进 [`deploy/migrations.json`](../../../deploy/migrations.json)，内容是公开投影 `public.published_catalog_items`、BEFORE 触发器 `check_catalog_item`、部分唯一索引 `shared_records_catalog_item_id`、AFTER 触发器 `publish_catalog_item`（含售价放不进投影时的拒绝）与按差集修复；清单里的回滚是一段可执行的 SQL，连同日志登记一起删。仓储 [`repository.ts`](../../../packages/collaboration/src/server/repository.ts) 把发布拒绝转成可读的合并失败。手册见[部署手册「商品与公开投影」](../../../deploy/README.md#商品与公开投影admin-us-282)。
