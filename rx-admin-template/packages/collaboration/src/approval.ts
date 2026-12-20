@@ -30,10 +30,12 @@ function canReview(members: Readonly<Record<string, Member>>, id: string): boole
   const member = Object.hasOwn(members, id) ? members[id] : undefined;
   return !!member?.active && member.permissions.includes('review');
 }
+/** 判定拦截项要读的审核记录的几项：所在的变更请求、审核者、结论与撤销的对象（ADMIN-US-290 阶段 C 的扩展钩子只有这几项）。 */
+export type BlockingReview = Pick<Review, 'prId' | 'reviewerId' | 'decision' | 'dismissedReviewerId'>;
 /** 一条分支上仍拦着合并的两类意见（{@link branchBlockers} 的结果），各项的 `prId` 就是它所在的变更请求。 */
-export interface BranchBlockers<T> {
+export interface BranchBlockers<T, R extends BlockingReview = Review> {
   /** 仍生效的退回修改：每名审核者最近一次退回修改的那条记录，按审核者第一次成为拦截者的先后 */
-  reviews: Review[];
+  reviews: R[];
   /** 未解决的必须处理讨论，按输入的顺序 */
   threads: T[];
 }
@@ -51,14 +53,17 @@ export interface BranchBlockers<T> {
  * @param threads - 讨论线程（可含别的变更请求的）
  * @returns 仍生效的退回修改与未解决的必须处理讨论
  */
-export function branchBlockers<T extends Pick<Thread, 'prId' | 'required' | 'resolved'>>(
+export function branchBlockers<
+  T extends Pick<Thread, 'prId' | 'required' | 'resolved'>,
+  R extends BlockingReview = Review
+>(
   members: Readonly<Record<string, Member>>,
   prs: readonly Pick<PullRequest, 'id' | 'status'>[],
-  reviews: readonly Review[],
+  reviews: readonly R[],
   threads: readonly T[]
-): BranchBlockers<T> {
+): BranchBlockers<T, R> {
   const counted = new Set(prs.filter(pr => pr.status !== 'merged').map(pr => pr.id));
-  const active = new Map<string, Review>();
+  const active = new Map<string, R>();
   for (const review of reviews.filter(r => counted.has(r.prId))) {
     if (review.decision === 'request_changes') active.set(review.reviewerId, review);
     else active.delete(review.dismissedReviewerId ?? review.reviewerId);
@@ -128,12 +133,15 @@ export const lineageTooLong = (chain: readonly string[]): boolean => chain.lengt
  * @param threads - 讨论线程（可含别的变更请求的）
  * @returns 仍生效的退回修改与未解决的必须处理讨论，各项的 `prId` 是它所在的变更请求
  */
-export function lineageBlockers<T extends Pick<Thread, 'prId' | 'required' | 'resolved'>>(
+export function lineageBlockers<
+  T extends Pick<Thread, 'prId' | 'required' | 'resolved'>,
+  R extends BlockingReview = Review
+>(
   members: Readonly<Record<string, Member>>,
   branches: readonly (readonly Pick<PullRequest, 'id' | 'status'>[])[],
-  reviews: readonly Review[],
+  reviews: readonly R[],
   threads: readonly T[]
-): BranchBlockers<T> {
+): BranchBlockers<T, R> {
   const found = branches
     .filter((prs, index) => index === 0 || !prs.some(pr => pr.status === 'merged'))
     .map(prs => branchBlockers(members, prs, reviews, threads));

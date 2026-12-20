@@ -37,7 +37,7 @@ const encoder = new TextEncoder();
  * @param commit - 版本（平台交换记录）
  * @returns 字节数
  */
-export const commitBytes = (commit: Pick<Commit, 'units'>): number =>
+export const commitBytes = (commit: { readonly units: readonly unknown[] }): number =>
   encoder.encode(JSON.stringify(commit.units)).length;
 
 /**
@@ -53,7 +53,7 @@ export const commitBytes = (commit: Pick<Commit, 'units'>): number =>
 export function quotaGuard(
   state: Pick<Workspace, 'quota' | 'usage' | 'memberUsage'>,
   userId: string,
-  commits: readonly Pick<Commit, 'units'>[],
+  commits: readonly { readonly units: readonly unknown[] }[],
   settings: QuotaSettings
 ): QuotaLimits {
   const limits = quotaLimits(state, settings);

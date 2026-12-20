@@ -13,7 +13,7 @@ export function taskFor(state: Pick<Workspace, 'tasks'>, id: string): Task {
   demand(task, 'not_found', '分支不存在');
   return task;
 }
-export function editTask(state: Pick<Workspace, 'members'>, user: Identity, task: Task): void {
+export function editTask(state: Pick<Workspace, 'members'>, user: Identity, task: Pick<Task, 'ownerId'>): void {
   authorize(state, user, 'edit');
   demand(task.ownerId === user.id, 'forbidden', '只有分支所有者可以编辑这条分支');
 }
@@ -24,7 +24,11 @@ export function editTask(state: Pick<Workspace, 'members'>, user: Identity, task
  * @param user - 调用者
  * @param task - 原分支
  */
-export function forkTask(state: Pick<Workspace, 'members'>, user: Identity, task: Task): void {
+export function forkTask(
+  state: Pick<Workspace, 'members'>,
+  user: Identity,
+  task: Pick<Task, 'ownerId' | 'pastOwners'>
+): void {
   authorize(state, user, 'edit');
   demand(
     task.ownerId === user.id || task.pastOwners.includes(user.id),

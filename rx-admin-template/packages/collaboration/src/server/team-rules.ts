@@ -119,7 +119,7 @@ const merged = (state: Pick<RuleState, 'prs'>, task: Task) => branchMerged(state
  * 已被接替的分支是终态（ADMIN-US-256，契约 C09）：不能再推送、送审、一键合并、更新，也不能在它上面新建或重开变更请求，以 state 拒绝，
  * 详情带接替分支的标识（客户端据此指向更新后的分支）。另存为新分支（`fork`）不受影响。分支要经加载器的 `task()` 读出（带「被谁接替」）。
  */
-export function assertNotSucceeded(task: Task): void {
+export function assertNotSucceeded(task: Pick<Task, 'succeededBy'>): void {
   demand(!task.succeededBy, 'state', '此分支已被接替，请在更新后的分支上继续', { successorId: task.succeededBy });
 }
 /** 已归档或已删除（ADMIN-US-253）：在送审与一键合并的判定表里同已合并一样是终态。 */
@@ -128,7 +128,7 @@ const closed = (task: Task) => task.archivedAt !== null || task.deletedAt !== nu
  * 已归档、已删除的分支（ADMIN-US-253，契约 C09）不能推送、送审、一键合并、更新，也不能在它上面新建或重开变更请求，以 state 拒绝；另存为
  * 新分支（`fork`）不受影响（AC#16 的出路）。已删除的先报：删除不能撤销，已归档的还能恢复。分支要经加载器的 `task()` 读出（带状态行）。
  */
-export function assertOpen(task: Task): void {
+export function assertOpen(task: Pick<Task, 'archivedAt' | 'deletedAt'>): void {
   demand(task.deletedAt === null, 'state', '此分支已删除');
   demand(task.archivedAt === null, 'state', '此分支已归档');
 }

@@ -86,6 +86,8 @@ export interface TeamDeskOptions<X, S> {
   readonly extension?: TeamServerExtension<X>;
   /** 审核中推送当场重算（US-339） */
   readonly regenerateOnPush?: boolean;
+  /** 部署的清单；不给时是 {@link deskSchema} */
+  readonly schema?: TeamSchemaManifest;
 }
 
 /**
@@ -95,6 +97,7 @@ export interface TeamDeskOptions<X, S> {
 export class TeamDesk<X = void, S = undefined> {
   #operations = 0;
   #commits = 0;
+  readonly #schema: TeamSchemaManifest;
   readonly server: MemoryTeamServer<X, S>;
   readonly partition = deskPartition;
 
@@ -105,6 +108,7 @@ export class TeamDesk<X = void, S = undefined> {
 
   constructor(options: TeamDeskOptions<X, S> = {}) {
     const database = options.database ?? (new MemoryTeamDatabase() as unknown as MemoryTeamDatabase<X, S>);
+    this.#schema = options.schema ?? deskSchema;
     for (const [userId, permissions] of Object.entries(deskPermissions))
       database.member(deskPartition.teamId, userId, permissions);
     // 选项的类型按 X 是否为 void 分成两种，泛型的 X 解不开，这里按「必给存储」的那一种传
@@ -133,7 +137,7 @@ export class TeamDesk<X = void, S = undefined> {
       database: this.database,
       partition: this.partition,
       deployId: 'deploy:test',
-      schema: deskSchema,
+      schema: this.#schema,
       trunk: trunkRef,
       ...(policy === undefined ? {} : { defaultPolicy: policy })
     });
@@ -160,13 +164,29 @@ export class TeamDesk<X = void, S = undefined> {
     return this.#send<T>(userId, 'GET', path, undefined);
   }
 
-  /** 以某个用户上传一批提交。 */
-  async push(userId: string, ref: string, expectedHead: string | null, commits: readonly CommitExchangeRecord[]) {
+  /** 以某个用户上传一批提交（可带交给扩展的 `meta`）。 */
+  async push(
+    userId: string,
+    ref: string,
+    expectedHead: string | null,
+    commits: readonly CommitExchangeRecord[],
+    meta?: Record<string, unknown>
+  ) {
     return this.post<{ head: string }>(userId, 'commits', {
       ref,
       expectedHead,
-      commits: commits.map(serializeCommitExchangeRecord)
+      commits: commits.map(serializeCommitExchangeRecord),
+      ...(meta === undefined ? {} : { meta })
     });
+  }
+
+  /**
+   * 造一条普通提交（不上传）：作者是 `userId`，标识按序号生成。
+   *
+   * @returns 提交
+   */
+  draft(userId: string, branch: string, parentId: string, units: readonly TeamUnit[]): CommitExchangeRecord {
+    return teamTestCommit({ commitId: `${branch}-c${++this.#commits}`, parentId, authorId: userId, units });
   }
 
   /** 引用此刻的头；不存在为 `null`。 */
