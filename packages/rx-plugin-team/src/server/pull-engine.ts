@@ -1294,7 +1294,7 @@ async function writeMergeCommit(
   now: number
 ) {
   const { pull, candidate, squash, message } = merging;
-  const units = teamUnitsOf(computed.delta, () => crypto.randomUUID());
+  const units = teamUnitsOf(computed.delta, () => crypto.randomUUID(), computed.order);
   const draft = {
     commitId: crypto.randomUUID(),
     parentIds: squash ? [candidate.target] : [candidate.target, candidate.source],

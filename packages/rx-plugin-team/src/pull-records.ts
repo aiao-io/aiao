@@ -427,16 +427,25 @@ const keyOf = (record: TeamRecordKey): TeamRecordKey => ({
 });
 
 /**
- * 把增量写成合并提交的单元：每条记录一个单元，按记录排序，同属一个事务。
+ * 把增量写成合并提交的单元：每条记录一个单元，同属一个事务。给了 `order`（记录的文本键，按任务分支上第一次写下的先后，Admin
+ * ADMIN-US-290 阶段 C 的平台后续 P5）时按它排，设备逐个单元落库与撤回时先写被引用的记录、倒着撤，不撞外键；不在 `order` 里的排在后面，
+ * 按记录排序。不给时全按记录排序。
  *
  * @param delta - 增量
  * @param newId - 生成单元与事务 ID（服务端用 `crypto.randomUUID`）
+ * @param order - 记录的文本键（{@link teamRecordKeyText}）按写下的先后
  * @returns 单元
  *
  * @public
  */
-export function teamUnitsOf(delta: TeamRecordDelta, newId: () => string): TeamChangeUnit[] {
-  const contents = unitContents(delta);
+export function teamUnitsOf(
+  delta: TeamRecordDelta,
+  newId: () => string,
+  order: readonly string[] = []
+): TeamChangeUnit[] {
+  const rank = new Map(order.map((key, index) => [key, index]));
+  const place = (content: UnitContent) => rank.get(teamRecordKeyText(content)) ?? order.length;
+  const contents = unitContents(delta).sort((a, b) => place(a) - place(b));
   const transactionId = contents.length > 1 ? newId() : null;
   return contents.map(content => ({ ...content, unitId: newId(), transactionId, origin: 'local' }));
 }

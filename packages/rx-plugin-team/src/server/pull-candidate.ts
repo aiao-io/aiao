@@ -56,6 +56,8 @@ export interface TeamCandidateComputation {
   readonly findings: readonly TeamCheckFinding[];
   /** 目标头里改到的记录（合并时据它改主干内容） */
   readonly targetContent: ReadonlyMap<string, TeamRecord>;
+  /** 任务分支上改到的记录（文本键），按第一次写下的先后：合并提交的单元按它排（ADMIN-US-290 P5） */
+  readonly order: readonly string[];
 }
 
 /**
@@ -246,7 +248,8 @@ export async function computeTeamCandidate(
     digest: await teamDigestOf(delta),
     summary: teamSummaryOf(delta),
     findings,
-    targetContent: target
+    targetContent: target,
+    order: [...new Set(taskUnits.map(unit => teamRecordKeyText(unit)))]
   };
 }
 
