@@ -40,15 +40,17 @@ import {
   type Check,
   type Commit,
   type CommitMeta,
+  type DataRow,
   type Member,
   type PullRequest,
   type QuotaSettings,
   type Records,
   type SchemaManifest,
-  type Thread
+  type Thread,
+  type Value
 } from '../model.js';
 import type { OverrideMark } from '../overrides.js';
-import { isMissing, schemaModel, uniqueKey } from '../schema.js';
+import { isMissing, schemaModel, uniqueKey, type EntityModel, type RecordField } from '../schema.js';
 import { editTask } from './access.js';
 import { commitBytes, quotaGuard } from './quota.js';
 import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
@@ -261,8 +263,10 @@ async function chainFacts(
 }
 
 /**
- * Admin 形状的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台读出主干里共用唯一键的记录、关联指向的
- * 记录与引用了改动记录的记录。
+ * Admin 形状的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干（同阶段 C 之前的
+ * `merge-inputs.ts`）：
+ * 1. 改动过的记录取值涉及的唯一键（持有者读整行，都是受牵连的记录）与关联目标，引用了改动记录的记录（也是受牵连的记录）；
+ * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
  */
 async function adminChecksOf(
   reads: TeamHookReads,
@@ -285,29 +289,37 @@ async function adminChecksOf(
       if (suspect) suspects.add(record.entityId);
     }
   };
-  for (const row of Object.values(merged)) {
+  /** 唯一键在主干里的持有者；`suspect` 时持有者整行读进来、算受牵连的记录。读过的键不再读。 */
+  const loadHolders = async (entity: EntityModel, field: RecordField, value: Value, suspect: boolean) => {
+    const key = uniqueKey(entity.entity, field, value);
+    if (Object.hasOwn(holders, key)) return;
+    const found = await reads.findRecords(partition, entity, field.name, [value], teamValueTypeOf(field));
+    holders[key] = found.map(record => record.entityId).sort();
+    if (suspect) relate(found, true);
+  };
+  /** 一行要的跨记录数据：唯一键的持有者与关联目标（读过的、改动过的不再读）。 */
+  const preload = async (row: DataRow, suspect: boolean) => {
     const entity = model.entity(row.entity);
     for (const field of entity?.fields ?? []) {
       const value = row.fields[field.name];
-      if (isMissing(value)) continue;
-      if (field.descriptor.unique && entity !== undefined) {
-        const found = await reads.findRecords(partition, entity, field.name, [value], teamValueTypeOf(field));
-        holders[uniqueKey(entity.entity, field, value)] = found.map(record => record.entityId).sort();
-        relate(found, true);
-      }
+      if (entity === undefined || isMissing(value)) continue;
+      if (field.descriptor.unique) await loadHolders(entity, field, value, suspect);
       const target = field.target === undefined ? undefined : model.entity(field.target);
-      if (target === undefined || typeof value !== 'string') continue;
+      if (target === undefined || typeof value !== 'string' || known.has(value)) continue;
       known.add(value);
       relate(
         await reads.readRecords(partition, [{ namespace: target.namespace, entity: target.entity, entityId: value }]),
         false
       );
     }
-  }
+  };
+  for (const row of Object.values(merged)) await preload(row, true);
   const changedEntities = new Set([...after, ...delta.deletes].map(record => record.entity));
   for (const entity of model.entities)
     for (const field of entity.fields.filter(item => item.target !== undefined && changedEntities.has(item.target)))
       relate(await reads.findRecords(partition, entity, field.name, [...touched]), true);
+  // 第二轮：受牵连的记录自己的唯一键与关联目标
+  for (const id of [...suspects]) await preload(related[id], false);
   return checkMerged(schema, {
     touched: [...touched].sort(),
     merged,

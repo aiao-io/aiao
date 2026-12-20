@@ -9,7 +9,8 @@ import { TeamCommitError, type TeamServerExtension } from '@aiao/rx-plugin-team/
 import { MemoryTeamDatabase } from '@aiao/rx-plugin-team/testing';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it } from 'vitest';
-import type { QuotaSettings, Thread } from '../model.js';
+import { checkRecords } from '../checks.js';
+import type { QuotaSettings, Records, Thread } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import {
   adminKey,
@@ -31,8 +32,9 @@ const oneStage: TeamMergePolicy = {
 };
 const direct: TeamMergePolicy = { stages: [], keepApprovals: false, mergeMethod: 'squash' };
 
-/** 一条分类的变更单元。 */
-function category(
+/** 资产清单里一个实体的变更单元。 */
+function unitOf(
+  entity: string,
   operation: TeamUnit['operation'],
   entityId: string,
   patch: Record<string, unknown> | null,
@@ -42,13 +44,23 @@ function category(
     unitId: `${entityId}-${operation}-${JSON.stringify(patch)}`,
     transactionId: null,
     namespace: 'assets',
-    entity: 'AssetCategory',
+    entity,
     entityId,
     operation,
     patch,
     inversePatch,
     origin: 'local'
   };
+}
+
+/** 一条分类的变更单元。 */
+function category(
+  operation: TeamUnit['operation'],
+  entityId: string,
+  patch: Record<string, unknown> | null,
+  inversePatch: Record<string, unknown> | null = null
+): TeamUnit {
+  return unitOf('AssetCategory', operation, entityId, patch, inversePatch);
 }
 
 /** 一个装了 Admin 扩展与 Admin 存储的工作台：Admin 的行按初始化写好（根、配额、第一版 schema_meta）。 */
@@ -427,6 +439,45 @@ describe('建 PR、掌舵人、回避、合并阻塞与重放（T12）', () => {
       problem: 'ext:forbidden',
       message: '只有分支所有者可以编辑这条分支'
     });
+  });
+});
+
+describe('候选的定向检查：受牵连的记录（checkMerged 的预读）', () => {
+  it('受牵连记录自己的唯一键与关联目标照样预读，检查与整份核对的结果相同', async () => {
+    const { desk, admin: state } = await adminDesk(direct);
+    // 主干：两个分类、各挂一个资产
+    await register(desk, owner, 'a', [
+      [
+        category('insert', 'k', { name: '办公' }),
+        category('insert', 'k2', { name: '仓储' }),
+        unitOf('Asset', 'insert', 'r', { name: '工作站', categoryId: 'k' }),
+        unitOf('Asset', 'insert', 'r2', { name: '显示器', categoryId: 'k2' })
+      ]
+    ]);
+    const first = await submit(desk, owner, 'a');
+    await desk.post(merger, 'pulls/pr-a/merge', {
+      candidateId: first.candidate.candidateId,
+      expectedSourceHead: first.candidate.source,
+      expectedTargetHead: first.candidate.target
+    });
+    // 分类改名：引用它的资产 r 受牵连，查 r 的唯一键（资产名）要它的持有者；新资产与 r2 重名：r2 受牵连，查 r2 的关联要分类 k2
+    await register(desk, owner, 'b', [
+      [
+        category('update', 'k', { name: '办公室' }, { name: '办公' }),
+        unitOf('Asset', 'insert', 'r3', { name: '显示器', categoryId: 'k' })
+      ]
+    ]);
+    const { candidate } = await submit(desk, owner, 'b');
+    const merged: Records = {
+      k: { entity: 'AssetCategory', fields: { name: '办公室' } },
+      k2: { entity: 'AssetCategory', fields: { name: '仓储' } },
+      r: { entity: 'Asset', fields: { name: '工作站', categoryId: 'k' } },
+      r2: { entity: 'Asset', fields: { name: '显示器', categoryId: 'k2' } },
+      r3: { entity: 'Asset', fields: { name: '显示器', categoryId: 'k' } }
+    };
+    const checks = state().candidateMeta[adminKey(desk.partition, candidate.candidateId)].checks;
+    expect(checks).toEqual(checkRecords(assetSchema, merged));
+    expect(checks.map(check => `${check.recordId}/${check.field}`)).toEqual(['r3/name']);
   });
 });
 
