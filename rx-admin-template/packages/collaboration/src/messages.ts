@@ -1785,6 +1785,8 @@ export const collaborationEnglish: Record<string, string> = {
   '修改超过单个版本的上限：一个请求装得下的版本随更新发出，其余留在此设备、计入未推送，之后点推送续传':
     'Your changes exceed the limit of one version: the versions that fit in one request go out with the update, the rest stay on this device as unpushed until you push again',
   更新并推送: 'Update and push',
+  '此设备上有升级之前没确认结果的成员或邀请操作：成员与邀请改由平台处理之后已无法确认，记录已清除，请到「成员与权限」与「邀请记录」页核对现状':
+    'This device had member or invitation actions from before the upgrade whose results were never confirmed. Members and invitations are now handled by the platform, so they can no longer be confirmed and the records were cleared. Check the current state on the “Members and permissions” and “Invitations” pages',
   '上一次的更新分支已经生效：已停到更新后的分支上':
     'Your last branch update already took effect: you are now on the updated branch',
   上一次的更新分支已经生效: 'Your last branch update already took effect',

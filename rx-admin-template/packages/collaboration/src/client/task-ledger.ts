@@ -9,7 +9,7 @@ import {
 } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
 import type { CarryProblem } from './carry.js';
-import type { PendingRequest } from './pending-requests.js';
+import { retiredCommands, type PendingRequest } from './pending-requests.js';
 
 /** 一个本机任务的身份：用户 × 团队 × 应用 × 任务。进账本键、团队库名与解锁集合，不只存在于框架内存里（ADMIN-US-204）。 */
 export interface Context {
@@ -610,22 +610,33 @@ export class TaskLedger {
   }
   /**
    * 这个工作台的待确认请求（ADMIN-US-232），按首次发出时间排列；每条单独成键（按幂等键），多个标签页交错写不互相覆盖。
-   * 存储里损坏的记录按没有处理并清掉。
+   * 存储里损坏的记录按没有处理并清掉；不再有的命令类型（{@link retiredCommands}，ADMIN-US-290 阶段 M）不列出，由
+   * {@link TaskLedger.dropRetiredPending} 清掉。
    */
   pendingRequests(scope: SpaceScope): PendingRequest[] {
-    const prefix = pendingPrefix(scope);
-    const keys: string[] = [];
-    for (let index = 0; index < this.storage.length; index++) {
-      const key = this.storage.key(index);
-      if (key?.startsWith(prefix)) keys.push(key);
-    }
     const requests: PendingRequest[] = [];
-    for (const key of keys) {
+    for (const key of pendingKeys(this.storage, scope)) {
       const request = parsePending(this.storage.getItem(key));
-      if (request) requests.push(request);
-      else this.storage.removeItem(key);
+      if (!request) this.storage.removeItem(key);
+      else if (!retiredCommands.includes(request.type)) requests.push(request);
     }
     return requests.sort((a, b) => a.createdAt - b.createdAt || a.operationId.localeCompare(b.operationId));
+  }
+  /**
+   * 清掉这个工作台里不再有的命令类型留下的待确认记录（{@link retiredCommands}，ADMIN-US-290 阶段 M 之前的成员调整与撤回邀请）。
+   *
+   * @param scope - 用户 × 工作台
+   * @returns 清掉的条数（调用方据此提示一次）
+   */
+  dropRetiredPending(scope: SpaceScope): number {
+    let dropped = 0;
+    for (const key of pendingKeys(this.storage, scope)) {
+      const request = parsePending(this.storage.getItem(key));
+      if (!request || !retiredCommands.includes(request.type)) continue;
+      this.storage.removeItem(key);
+      dropped++;
+    }
+    return dropped;
   }
   /** 读一条待确认请求；没有或损坏时为 undefined。 */
   pendingRequest(scope: SpaceScope, operationId: string): PendingRequest | undefined {
@@ -684,6 +695,16 @@ export class TaskLedger {
 /** 待确认请求的键前缀（格式版本加 用户 × 工作台）；其他标签页按它过滤 `storage` 事件。 */
 export const pendingPrefix = (scope: SpaceScope) =>
   `admin-collaboration-pending-v2:${JSON.stringify([scope.userId, scope.teamId, scope.appId])}:`;
+/** 一个工作台的待确认记录的键（先收齐再读，读的途中清掉键不影响遍历）。 */
+function pendingKeys(storage: LedgerStorage, scope: SpaceScope): string[] {
+  const prefix = pendingPrefix(scope);
+  const keys: string[] = [];
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index);
+    if (key?.startsWith(prefix)) keys.push(key);
+  }
+  return keys;
+}
 /** 存储里的一条待确认请求；形状不完整（存储里的值不可信）时为 undefined。 */
 function parsePending(value: string | null): PendingRequest | undefined {
   if (value === null) return undefined;

@@ -549,6 +549,31 @@ describe('待确认请求按 用户 × 工作台、按幂等键各自成键（AD
     expect(storage.getItem(`${prefix}partial`)).toBeNull();
     expect(ledger.pendingRequest(scope, 'nan')).toBeUndefined();
   });
+
+  it('阶段 M 之前写下的成员调整与撤回邀请记录（member、revoke_invite）不再列出；清掉它们交回条数，别的记录与别的工作台不动（ADMIN-US-290）', () => {
+    const storage = memoryStorage();
+    const ledger = new TaskLedger(storage);
+    const retired = (operationId: string, type: string): PendingRequest => ({
+      ...request(operationId, 5),
+      type,
+      branchId: null,
+      branchName: null,
+      range: null,
+      command: { type, expectedGeneration: 1 }
+    });
+    ledger.writePending(scope, request('upload', 1));
+    ledger.writePending(scope, retired('member', 'member'));
+    ledger.writePending(scope, retired('revoke', 'revoke_invite'));
+    const other = { ...scope, appId: 'other' };
+    ledger.writePending(other, retired('elsewhere', 'member'));
+    expect(ledger.pendingRequests(scope).map(item => item.operationId)).toEqual(['upload']);
+    expect(ledger.dropRetiredPending(scope)).toBe(2);
+    expect(ledger.pendingRequest(scope, 'member')).toBeUndefined();
+    expect(ledger.pendingRequest(scope, 'revoke')).toBeUndefined();
+    expect(ledger.pendingRequest(scope, 'upload')).toMatchObject({ type: 'upload' });
+    expect(ledger.pendingRequest(other, 'elsewhere')).toMatchObject({ type: 'member' });
+    expect(ledger.dropRetiredPending(scope)).toBe(0);
+  });
 });
 
 describe('更新分支的本机记录（ADMIN-US-256 步骤二）', () => {

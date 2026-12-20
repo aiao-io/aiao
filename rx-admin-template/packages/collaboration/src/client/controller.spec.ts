@@ -772,6 +772,41 @@ describe('client concurrency and recovery', () => {
     expect(controller.pendingRequests()).toEqual([]);
   });
 
+  it('阶段 M 之前留在本机的成员调整与撤回邀请记录：进入工作台之后清掉并提示一次，不出现在需要处理里；已有提示时不盖掉它（ADMIN-US-290）', async () => {
+    const { controller, storage } = await setup();
+    // 记录在进入之前就在本机（升级之前留下的）：换到另一个工作台模拟带着旧记录进入
+    const scope = { userId: 'alice', teamId: 'team', appId: 'orders' };
+    const retired = (operationId: string, type: string) =>
+      JSON.stringify({
+        operationId,
+        type,
+        branchId: null,
+        branchName: null,
+        createdAt: 1,
+        command: { type },
+        range: null,
+        code: 'unavailable',
+        missing: false
+      });
+    storage.setItem(`${pendingPrefix(scope)}member-op`, retired('member-op', 'member'));
+    storage.setItem(`${pendingPrefix(scope)}revoke-op`, retired('revoke-op', 'revoke_invite'));
+    controller.notify('别的提示', 'error');
+    controller.workspace = { teamId: 'team', appId: 'orders', name: 'Orders' };
+    controller.changed();
+    expect(controller.message).toBe('别的提示');
+    expect(controller.pendingRequests()).toEqual([]);
+    controller.notify('');
+    controller.changed();
+    expect(controller.message).toBe(
+      '此设备上有升级之前没确认结果的成员或邀请操作：成员与邀请改由平台处理之后已无法确认，记录已清除，请到「成员与权限」与「邀请记录」页核对现状'
+    );
+    expect(storage.getItem(`${pendingPrefix(scope)}member-op`)).toBeNull();
+    expect(storage.getItem(`${pendingPrefix(scope)}revoke-op`)).toBeNull();
+    controller.notify('');
+    controller.changed();
+    expect(controller.message).toBe('');
+  });
+
   it('clears malformed pending data instead of blocking future commands', async () => {
     const { controller, storage } = await setup();
     const key = `${pendingPrefix({ userId: 'alice', teamId: 'team', appId: 'assets' })}broken`;

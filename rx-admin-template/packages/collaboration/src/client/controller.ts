@@ -79,7 +79,13 @@ import {
   type MirrorRecord
 } from './local-copy-repair.js';
 import type { MergedBranch, MergedMovePlan } from './merged-branch.js';
-import { commandName, pendingRecord, reconcilesBefore, type PendingRequest } from './pending-requests.js';
+import {
+  commandName,
+  pendingRecord,
+  reconcilesBefore,
+  retiredPendingNotice,
+  type PendingRequest
+} from './pending-requests.js';
 import type { PendingRow } from './pending-rows.js';
 import type { PullSummary } from './pull-summary.js';
 import { mirrorMoveName } from './repair-dialog.js';
@@ -358,6 +364,8 @@ export class CollaborationController extends EventTarget {
   private readonly mergeOrigins = new Map<string, string | null>();
   /** 本页正在合并的来源分支（ADMIN-US-235 AC#10）：命令进行中不为它起已合并的遮罩，成功后记为已确认。 */
   private readonly mergingHere = new Set<string>();
+  /** 本页已清过不再有的待确认记录的工作台（用户 × 工作台的键，{@link CollaborationController.dropRetiredRequests}）。 */
+  private readonly retiredSwept = new Set<string>();
   private generation = 0;
   private disposed = false;
   private feed?: WorkspaceFeed;
@@ -759,6 +767,7 @@ export class CollaborationController extends EventTarget {
   }
   /** 通知界面重绘（派发 `change` 事件）。 */
   changed() {
+    this.dropRetiredRequests();
     this.followMerged();
     this.followArchived();
     // 所在分支随切换与首次推送登记而变（ADMIN-US-254 AC#2）：与上次上报相同时频道不重发
@@ -3282,6 +3291,18 @@ export class CollaborationController extends EventTarget {
     this.tasks.ledger.removePending(scope, request.operationId);
     this.notify(tx(unreceivedNotice, { v0: tx(commandName(request.type)) }));
     this.changed();
+  }
+  /**
+   * 进入工作台之后清掉阶段 M 之前留在本机、已无法确认的成员调整与撤回邀请记录（ADMIN-US-290，`retiredCommands`），清到了就提示一次。
+   * 每个工作台本页只清一次；此刻已有提示时先不清，等提示清掉之后的下一次重绘再清（不盖掉别的提示）。
+   */
+  private dropRetiredRequests(): void {
+    const scope = this.pendingScope();
+    if (!scope || this.message) return;
+    const key = JSON.stringify([scope.userId, scope.teamId, scope.appId]);
+    if (this.retiredSwept.has(key)) return;
+    this.retiredSwept.add(key);
+    if (this.tasks.ledger.dropRetiredPending(scope) > 0) this.notify(retiredPendingNotice);
   }
   /** 待确认记录的作用域（用户 × 工作台）；没登录或没进入工作台时为 undefined。 */
   private pendingScope(): { userId: string; teamId: string; appId: string } | undefined {

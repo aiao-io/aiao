@@ -8,7 +8,8 @@
  *   主干保护）不参与核对，先后由服务端已有的预期修订号裁决。
  * - 带版本的命令（推送、另存）不存版本内容，只存幂等键与版本范围，重试时从本机库重新导出，避免 4 MiB 的请求体写进 `localStorage`。
  * - 成员与邀请动作不进这里（ADMIN-US-290 阶段 M）：它们由浏览器直接调用平台的 RPC，不经命令入口、没有幂等键，结果不确定时由发起它的
- *   页面按读回核对（`team-members.ts`）。请求体带明文令牌的命令因此不再有。
+ *   页面按读回核对（`team-members.ts`）。请求体带明文令牌的命令因此不再有。阶段 M 之前写下的成员调整与撤回邀请记录
+ *   （{@link retiredCommands}）读取时不再列出，控制器清掉它们并提示一次（{@link retiredPendingNotice}）。
  * - 需要处理条目（`uncertain`）由记录现算（{@link uncertainItem}），不另存一份。
  */
 import { attentionActions, type AttentionDetail, type AttentionItem } from './attention.js';
@@ -67,6 +68,17 @@ export const branchCommands: readonly string[] = [
 
 /** 带版本的命令：记录里不存版本内容。接替登记（ADMIN-US-256）的版本链同样从本机库重新导出。 */
 export const versionedCommands: readonly string[] = ['upload', 'fork', 'succeed'];
+
+/**
+ * 不再有的命令类型（ADMIN-US-290 阶段 M）：成员的调整（`member`）与撤回邀请（`revoke_invite`）原先经命令入口，结果不确定时写待确认记录；
+ * 改走平台的 RPC 之后命令入口不再接受它们，按原幂等键既确认不了、也重发不了（库按 D-31 从空重建，原来的回执也不在了）。浏览器的
+ * `localStorage` 不随之清空，这类记录读取时不列出（`TaskLedger.pendingRequests`），进入工作台之后由控制器清掉并提示一次。
+ */
+export const retiredCommands: readonly string[] = ['member', 'revoke_invite'];
+
+/** 清掉不再有的命令留下的记录时的提示（中文原文）：写明为什么清、去哪里核对。 */
+export const retiredPendingNotice =
+  '此设备上有升级之前没确认结果的成员或邀请操作：成员与邀请改由平台处理之后已无法确认，记录已清除，请到「成员与权限」与「邀请记录」页核对现状';
 
 /**
  * 拉取或某条分支上的下一条云端命令发出之前，要不要先按原幂等键核对这条待确认记录（D-29，契约 C13）：同一条分支上带分支的写命令，且
