@@ -601,7 +601,7 @@ test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读�
 }) => {
   test.slow();
   const fixture = await roleFixture(page.request, 0, 'none');
-  const { editor: leaver, viewer } = fixture.accounts;
+  const { admin, editor: leaver, viewer } = fixture.accounts;
   // 仍是成员：命令入口连续 4 次 503（请求没到服务端），之后重试成功
   await login(page, leaver);
   await enterWorkbench(page);
@@ -615,22 +615,32 @@ test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读�
   expect((await ledger(page, fixture)).members.map(member => member.id)).toContain(leaver.id);
   await submitOf(page).click();
   await expectLeft(page, 0);
-  // 平台的退出命令没有幂等键（ADMIN-US-290 阶段 M）：重试发出了不止一个退出请求，「不重复执行」由状态守着，审计里只有一条退出
+  // 平台的退出命令没有幂等键（ADMIN-US-290 阶段 M）：重试发出了不止一个退出请求（这一半的前 4 个被拦下，没到服务端）
   expect(leaves().length).toBeGreaterThan(1);
   // 已退出：请求送到服务端、响应在路上断掉；退出时不预读回执
   const other = await accountContext(browser, baseURL, viewer);
   await enterWorkbench(other.page);
-  const audit = (await state(other.page, fixture, fixture.workbench)).audit;
-  expect(audit.filter(event => event.action === 'leave' && event.actorId === leaver.id)).toHaveLength(1);
   await chooseLeave(other.page);
   await expect(confirmBox(other.page)).toBeVisible();
   const receipts: string[] = [];
   other.page.on('request', request => {
     if (/\/admin_receipts\?/.test(request.url())) receipts.push(request.url());
   });
-  await loseReceipts(other.context, 4);
+  const otherLeaves = leaveOperations(other.context);
+  // 丢掉的应答数与客户端自动重发的次数相同（命令入口的重试策略，共 4 次）：每一次都送到了服务端，应答都在路上断掉
+  const lost = 4;
+  await loseReceipts(other.context, lost);
   await submitOf(other.page).click();
   await expectLeft(other.page, 0);
   expect(receipts).toEqual([]);
+  // 第一次已经退出（撤权的广播先把页面带到无权访问页），客户端仍按没有收到应答重发到用完：这些重复的退出请求都到了服务端，
+  // 「不重复执行」由状态守着，审计里两人各恰好一条退出
+  await expect.poll(() => otherLeaves().length, { timeout: 30_000 }).toBeGreaterThanOrEqual(lost);
   await other.context.close();
+  const host = await accountContext(browser, baseURL, admin);
+  await enterWorkbench(host.page);
+  const audit = (await state(host.page, fixture, fixture.workbench)).audit;
+  expect(audit.filter(event => event.action === 'leave' && event.actorId === viewer.id)).toHaveLength(1);
+  expect(audit.filter(event => event.action === 'leave' && event.actorId === leaver.id)).toHaveLength(1);
+  await host.context.close();
 });
