@@ -2,10 +2,8 @@ import {
   mergeTeamPull,
   parseTeamCommitUpload,
   parseTeamMergeCommand,
-  parseTeamReviewCommand,
   pgTeamBoundDatabase,
   pgTeamStore,
-  reviewTeamPull,
   uploadTeamCommits,
   type TeamCommitPartition,
   type TeamPullDatabase
@@ -36,7 +34,8 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * - 接替：进行中的变更请求改指接替分支，平台清掉候选与自动合并、记一条 `retarget` 审计，`pull_meta` 的修订号加一，Admin 记接替审计与比对；
  * - 上移命令（阶段 C 的 S5 才经平台引擎执行）由命令入口明确拒绝，不落到搬走的表上；
  * - 锁（T19）：调整一名成员的权限不等别人的 Admin 专属命令（D-43 第 5 项：治理行与全部成员行的共享锁不在了），只等锁了这名成员的命令；
- *   归档等团队行；归档与同一分支的推送、讨论与同一变更请求的合并、接替与合并、降级与审核都串行、不成死锁。
+ *   归档等团队行；归档与同一分支的推送、讨论与同一变更请求的合并、接替与合并都串行、不成死锁（降级与审核、改主干保护与调整权限在
+ *   `team-members.integration.spec.ts`）。
  * 变更请求、推送与合并经平台的引擎函数造（`team-storage.testing.ts`），阶段 C 的 S5 之前命令入口还不执行它们。
  */
 let db: TestDatabase;
@@ -618,55 +617,6 @@ describe('锁：平台的锁顺序，只锁用到的成员行（构建计划 §6
     // 两条都等合并提交之后才裁决：变更请求已合并，讨论与接替都以 state 拒绝
     await expect(thread).rejects.toMatchObject({ code: 'state' });
     await expect(succeed).rejects.toMatchObject({ code: 'state' });
-  });
-
-  it('降级与审核同时到达（阶段 M 的情形，阶段 C 起审核经平台）：审核等在团队行上，降级提交之后以 forbidden 拒绝、不写审核', async () => {
-    const space = await workbench();
-    const branch = await pushedBranch(space, owner);
-    const pullId = randomUUID();
-    const submitted = await space.bench.submit(owner.id, branch.taskId, pullId);
-    const held = await holdRpc(admin, 'rx_team_set_permissions', {
-      p_team_id: space.partition.teamId,
-      p_user_id: reviewer.id,
-      p_permissions: [...rolePresets.viewer],
-      p_expected_generation: await memberGeneration(db.pool, space.partition.teamId, reviewer.id)
-    });
-    const review = (async () => {
-      const client = await service.connect();
-      try {
-        await client.query('BEGIN');
-        const result = await reviewTeamPull(
-          contextOf(
-            pgTeamBoundDatabase(client, sql => pgAdminAppStore(sql)),
-            space.partition,
-            reviewer.id
-          ),
-          pullId,
-          parseTeamReviewCommand({
-            operationId: randomUUID(),
-            verdict: 'approve',
-            candidateId: submitted.candidate.candidateId,
-            expectedRevision: 0
-          })
-        );
-        await client.query('COMMIT');
-        return result;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
-    })();
-    expect(await outcomeWithin(review, 600)).toBe('pending');
-    await held.commit();
-    await expect(review).rejects.toMatchObject({ code: 'forbidden' });
-    expect(
-      await rows('SELECT 1 FROM rx_team.reviews WHERE team_id = $1 AND app_id = $2 AND pull_id = $3', [
-        ...scope(space),
-        pullId
-      ])
-    ).toEqual([]);
   });
 
   it('同一名成员的推送与调整权限：调整权限等在途的推送（成员行的共享锁），没有死锁', async () => {

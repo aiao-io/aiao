@@ -20,6 +20,7 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { schemaExitCode } from './bootstrap-task.js';
 import { rootMessage } from './engine.js';
 import { historyAdmin, replayHistory, type HistoryDriver } from './history.testing.js';
+import { retiredAdminTables } from './install-check.js';
 import { readMigrations } from './migrate.js';
 import { PgCommitStore } from './pg-store.js';
 import { receiptSweepLimit } from './pg-workspace.js';
@@ -32,6 +33,9 @@ import {
   startTestDatabase,
   type TestDatabase
 } from './test-database.testing.js';
+const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
+  workspaceTables: string[];
+};
 const admin: Identity = { id: randomUUID(), email: 'admin@example.test', verified: true };
 /** 部署身份（ADMIN-US-246）：数据模式只由它登记。 */
 const deployer: Identity = { id: 'deploy:release-1', email: '', verified: true, deploy: 'release-1' };
@@ -48,30 +52,29 @@ const input = {
   admin,
   schema: assetSchema
 };
-/** admin_private 下的全部表：普通登录用户一律不能读写。 */
+/**
+ * admin_private 下的全部表：普通登录用户一律不能读写。ADMIN-US-290 阶段 C 起提交、引用、PR、候选、审核、策略、数据模式与键索引搬进平台的
+ * rx_team，Admin 留下附表（`pull_meta`、`candidate_meta`、`review_meta`、`schema_meta`、`catalog_item_ids`）。
+ */
 const privateTables = [
   'workspaces',
   // 成员的兼容视图（ADMIN-US-290 阶段 M）与成员份额表
   'memberships',
   'member_usage',
-  'policies',
   'tasks',
   // 分支的可变状态（ADMIN-US-253，202612050253）
   'task_states',
-  'refs',
-  'prs',
-  'candidates',
   // 接替比对（ADMIN-US-257，202612070257）
   'task_comparisons',
-  'reviews',
   'threads',
   'comments',
   'notifications',
   'operations',
-  'commits',
-  'commit_changes',
-  'schemas',
-  'record_keys'
+  'pull_meta',
+  'candidate_meta',
+  'review_meta',
+  'schema_meta',
+  'catalog_item_ids'
 ];
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 /** 一个新成员：邮箱带上标识的前缀（认证服务的邮箱唯一），在认证服务里登记为邮箱已验证。 */
@@ -96,46 +99,15 @@ const outcomeWithin = (pending: Promise<unknown>, ms: number) =>
 /** 相对 `before` 的内容形成一个任务提交：唯一的父是 `parent`，字段级变更加上平台算的内容指纹。 */
 const signed = (id: string, parent: string, before: Records, after: Records, message = id): Commit =>
   taskCommit({ id, parent, authorId: admin.id, message, changes: diffAssets(before, after) });
-/** 工作区共享分支的根（初始化时写下的 baseline 提交）：新任务从它起步，第一次合并之前共享头就是它。 */
+/** 工作区共享分支的根（初始化时写下的 baseline 提交，ADMIN-US-290 阶段 C 起在平台的 rx_team.commits）：新任务从它起步。 */
 async function rootOf(workspace: { teamId: string; appId: string }): Promise<string> {
   const found = await pool.query<{ id: string }>(
-    "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+    'SELECT commit_id AS id FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND cardinality(parent_ids) = 0',
     [workspace.teamId, workspace.appId]
   );
   return found.rows[0].id;
 }
-/** 工作区的全部表，按外键依赖从叶到根排列：删除时依次清空。 */
-const workspaceTables = [
-  'public.admin_changes',
-  'public.admin_audit',
-  // 归档表同样指向治理行（迁移 202611180003），归档过的工作区要先清它
-  'admin_private.audit_archive',
-  'public.admin_workspace_versions',
-  'public.admin_shared',
-  'admin_private.record_keys',
-  'public.shared_records',
-  'admin_private.comments',
-  'admin_private.notifications',
-  'admin_private.threads',
-  'admin_private.reviews',
-  // 接替比对（ADMIN-US-257，202612070257）
-  'admin_private.task_comparisons',
-  'admin_private.candidates',
-  'admin_private.prs',
-  'admin_private.refs',
-  // 分支的可变状态行指向分支（ADMIN-US-253，202612050253；外键 ON DELETE CASCADE，这里照样先清，删除顺序不靠级联）
-  'admin_private.task_states',
-  'admin_private.tasks',
-  'admin_private.commit_changes',
-  'admin_private.commits',
-  'admin_private.operations',
-  'admin_private.policies',
-  'admin_private.schemas',
-  // 成员的分支用量（ADMIN-US-290 阶段 M）；成员与邀请在平台的 rx_team 表里，删最后一个工作区时随团队行一起删
-  'admin_private.member_usage',
-  'admin_private.workspaces'
-];
-/** 删除测试自建的工作区及其全部行，避免影响按行数断言的 RLS 用例。 */
+/** 删除测试自建的工作区及其全部行（与全栈夹具同一份清理顺序；删工作区行时 team_cleanup() 一并删这个分区的附表与平台存储）。 */
 async function removeWorkspace(workspace: { teamId: string; appId: string }) {
   for (const table of workspaceTables) {
     await pool.query(`DELETE FROM ${table} WHERE team_id = $1 AND app_id = $2`, [workspace.teamId, workspace.appId]);
@@ -160,7 +132,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     await expect(repository.initialize({ ...input, bootstrapKey: 'wrong' })).rejects.toThrow(/初始化/);
     // 重复初始化不再写根：仍是第一次初始化写下的那一个 baseline 提交
     const roots = await pool.query(
-      "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+      "SELECT commit_id AS id FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
       [input.teamId, input.appId]
     );
     expect(roots.rows).toEqual([{ id: root }]);
@@ -200,10 +172,12 @@ describe('PostgreSQL transaction and RLS boundary', () => {
   it('writes the shared branch root at initialization: one baseline commit without parents, author or units', async () => {
     const root = await rootOf(input);
     const stored = await pool.query(
-      `SELECT c.id, c.parent_ids, c.kind, c.author_id, c.message, c.candidate_id, c.content_fingerprint,
-         (SELECT count(*)::int FROM admin_private.commit_changes x
-           WHERE x.team_id = c.team_id AND x.app_id = c.app_id AND x.commit_id = c.id) AS units
-       FROM admin_private.commits c WHERE c.team_id = $1 AND c.app_id = $2 AND c.id = $3`,
+      `SELECT c.commit_id AS id, c.parent_ids, c.kind, c.author_id, c.message, t.candidate_id, c.content_fingerprint,
+         (SELECT count(*)::int FROM rx_team.commit_changes x
+           WHERE x.team_id = c.team_id AND x.app_id = c.app_id AND x.commit_id = c.commit_id) AS units
+       FROM rx_team.commits c
+       LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
+       WHERE c.team_id = $1 AND c.app_id = $2 AND c.commit_id = $3`,
       [input.teamId, input.appId, root]
     );
     const record = { kind: 'baseline', parentIds: [], message: rootMessage, authorId: null, units: [] } as const;
@@ -222,11 +196,12 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     // 共享头的初值就是根；工作区行带上根，界面据此显示「空分支」
     await expect(projected.branch(admin, input.teamId, input.appId)).resolves.toEqual({ head: root, root });
     await expect(projected.readRecords(admin, input.teamId, input.appId)).resolves.toEqual({ head: root, records: {} });
-    // 一个工作区只有一个根：再写一个 baseline 提交被部分唯一索引拒绝
+    // 一个工作区只有一个根：再写一个 baseline 提交被平台的部分唯一索引拒绝
     await expect(
       pool.query(
-        `INSERT INTO admin_private.commits(team_id, app_id, id, parent_ids, kind, author_id, message, created_at, content_fingerprint)
-         VALUES ($1, $2, 'second-root', '{}', 'baseline', NULL, 'Second root', now(), repeat('a', 64))`,
+        `INSERT INTO rx_team.commits(team_id, app_id, commit_id, parent_ids, kind, author_id, message, created_at,
+           content_fingerprint, uploaded_by)
+         VALUES ($1, $2, 'second-root', '{}', 'baseline', NULL, 'Second root', now(), repeat('a', 64), 'deploy:test')`,
         [input.teamId, input.appId]
       )
     ).rejects.toThrow(/commits_root/);
@@ -242,10 +217,11 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         /permission denied/
       );
       await expect(client.query("UPDATE public.admin_shared SET head = 'forged'")).rejects.toThrow(/permission denied/);
-      await expect(client.query("UPDATE public.shared_records SET fields = '{}'::jsonb")).rejects.toThrow(
+      // 主干记录在平台的 rx_team.records（ADMIN-US-290 阶段 C）：登录账号连读都不行
+      await expect(client.query("UPDATE rx_team.records SET fields = '{}'::jsonb")).rejects.toThrow(
         /permission denied/
       );
-      await expect(client.query('DELETE FROM public.shared_records')).rejects.toThrow(/permission denied/);
+      await expect(client.query('DELETE FROM rx_team.records')).rejects.toThrow(/permission denied/);
       await expect(client.query('DELETE FROM public.admin_audit')).rejects.toThrow(/permission denied/);
       // ADMIN-US-203 验收 5：绕过 PR 直接插入共享数据、共享头、合并审计、变更日志与版本同样被拒（在线状态已不写库）。
       // 用不带 ON CONFLICT 的纯 INSERT：只要 INSERT 授权被放开，错误就不再是 permission denied（RLS 拒绝或主键冲突），用例随即变红。
@@ -253,9 +229,9 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const forgedInserts: [table: string, sql: string, params: string[]][] = [
         ['admin_shared', `INSERT INTO public.admin_shared(team_id, app_id, head) VALUES ($1, $2, 'forged')`, own],
         [
-          'shared_records',
-          `INSERT INTO public.shared_records(team_id, app_id, record_id, entity, fields)
-           VALUES ($1, $2, 'forged', 'AssetCategory', '{}'::jsonb)`,
+          'rx_team.records',
+          `INSERT INTO rx_team.records(team_id, app_id, namespace, entity, entity_id, fields)
+           VALUES ($1, $2, 'assets', 'AssetCategory', 'forged', '{}'::jsonb)`,
           own
         ],
         [
@@ -280,7 +256,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         await expect(client.query(sql, params), `INSERT INTO ${table}`).rejects.toThrow(/permission denied/);
       for (const table of privateTables)
         await expect(client.query(`SELECT * FROM admin_private.${table}`), table).rejects.toThrow(/permission denied/);
-      await expect(client.query('UPDATE admin_private.refs SET head = NULL'), 'refs').rejects.toThrow(
+      await expect(client.query("UPDATE rx_team.refs SET head = 'forged'"), 'refs').rejects.toThrow(
         /permission denied/
       );
       await expect(
@@ -568,10 +544,11 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         // 平台的团队行与初始管理员（ADMIN-US-290 阶段 M：初始化经 rx_team.ensure_team() 建，同一个事务）
         'rx_team.teams',
         'rx_team.members',
-        'admin_private.policies',
-        'admin_private.refs',
-        'admin_private.commits',
-        'public.admin_shared',
+        // 平台的工作台、主干的根与引用（ADMIN-US-290 阶段 C：初始化经平台的存储与部署登记写，同一个事务）
+        'rx_team.workbenches',
+        'rx_team.refs',
+        'rx_team.commits',
+        'admin_private.schema_meta',
         'public.admin_audit',
         'public.admin_workspace_versions'
       ])
@@ -791,14 +768,13 @@ describe('PostgreSQL transaction and RLS boundary', () => {
   async function schemaSignature() {
     const result = await pool.query<{ kind: string; name: string; detail: string }>(
       `WITH tables(schema_name, table_name) AS (
-         VALUES ('admin_private','workspaces'),('admin_private','memberships'),('admin_private','commits'),
-           ('admin_private','commit_changes'),('admin_private','policies'),('admin_private','tasks'),('admin_private','refs'),
-           ('admin_private','prs'),('admin_private','candidates'),('admin_private','reviews'),('admin_private','threads'),
-           ('admin_private','comments'),('admin_private','notifications'),('admin_private','member_usage'),
-           ('admin_private','operations'),('admin_private','schemas'),('admin_private','record_keys'),
-           ('admin_private','task_states'),('admin_private','task_comparisons'),
+         VALUES ('admin_private','workspaces'),('admin_private','memberships'),('admin_private','tasks'),
+           ('admin_private','threads'),('admin_private','comments'),('admin_private','notifications'),
+           ('admin_private','member_usage'),('admin_private','operations'),('admin_private','task_states'),
+           ('admin_private','task_comparisons'),('admin_private','pull_meta'),('admin_private','candidate_meta'),
+           ('admin_private','review_meta'),('admin_private','schema_meta'),('admin_private','catalog_item_ids'),
            ('public','admin_task_comparisons'),
-           ('public','admin_shared'),('public','shared_records'),('public','admin_audit'),
+           ('public','admin_shared'),('public','admin_audit'),
            ('public','admin_changes'),('public','admin_workspace_versions'),('public','admin_workspaces'),
            ('public','admin_members'),('public','admin_invitations'),('public','admin_tasks'),('public','admin_prs'),
            ('public','admin_candidates'),('public','admin_reviews'),('public','admin_threads'),('public','admin_comments'),
@@ -829,77 +805,38 @@ describe('PostgreSQL transaction and RLS boundary', () => {
   it('runs every migration file in name order and is unchanged by running them again, in full or one by one', async () => {
     const migrations = await readMigrations();
     expect(migrations.map(migration => migration.name)).toEqual(migrations.map(migration => migration.name).sort());
-    expect(migrations.map(migration => migration.name)).toEqual(
+    // 存储切到 rx_team（ADMIN-US-290 阶段 C）：建搬走的表的迁移已删，读平台存储的投影与读取函数只在新基线里定义一次
+    const names = migrations.map(migration => migration.name);
+    expect(names).toEqual(
       expect.arrayContaining([
         '202611160001_collaboration.sql',
-        '202611170001_commit_store.sql',
         '202611170002_workspace_tables.sql',
-        '202611170003_schema_manifests.sql',
         '202611170004_supabase_native.sql',
         '202611180001_service_role.sql',
-        '202611180002_exchange_commits.sql'
+        '202612200290_team_storage.sql'
       ])
     );
+    for (const retired of ['202611170001_commit_store.sql', '202611170003_schema_manifests.sql'])
+      expect(names, retired).not.toContain(retired);
     const before = await schemaSignature();
     expect(
       before.filter(row => row.kind === 'column' && row.name.startsWith('public.admin_shared.')).map(row => row.name)
     ).toEqual(['public.admin_shared.app_id', 'public.admin_shared.head', 'public.admin_shared.team_id']);
-    for (const table of ['admin_private.commits', 'admin_private.commit_changes', 'public.shared_records'])
-      expect(
-        before.some(row => row.kind === 'column' && row.name.startsWith(`${table}.`)),
-        table
-      ).toBe(true);
-    // 提交表是交换格式：有序的父与按位置展开的两列（各带外键），种类、可空的作者与内容指纹；每个工作区一个根
     const columns = (table: string) =>
       before
         .filter(row => row.kind === 'column' && row.name.startsWith(`${table}.`))
         .map(row => row.name.slice(table.length + 1))
         .sort();
-    expect(columns('admin_private.commits')).toEqual([
-      'app_id',
-      'author_id',
-      'candidate_id',
-      'content_fingerprint',
-      'created_at',
-      'first_parent',
-      'id',
-      'kind',
-      'mainline_seq',
-      'merge_parent',
-      'merged_seq',
-      'message',
-      'parent_ids',
-      'seq',
-      'side_rank',
-      'team_id'
-    ]);
-    expect(columns('admin_private.commit_changes')).toEqual([
-      'app_id',
-      'commit_id',
-      'entity',
-      'entity_id',
-      'inverse_patch',
-      'namespace',
-      'operation',
-      'origin',
-      'patch',
-      'sequence',
-      'team_id',
-      'transaction_id',
-      'unit_id'
-    ]);
-    for (const constraint of [
-      'admin_private.commits.commits_first_parent_fkey',
-      'admin_private.commits.commits_merge_parent_fkey',
-      'admin_private.commits.commits_exchange_shape',
-      'admin_private.commits.commits_message_present',
-      'admin_private.commit_changes.commit_changes_origin'
-    ])
-      expect(before, constraint).toContainEqual(expect.objectContaining({ kind: 'constraint', name: constraint }));
-    expect(before).toContainEqual(expect.objectContaining({ kind: 'index', name: 'admin_private.commits_root' }));
-    // 主干位置序号与侧枝归组（ADMIN-US-248 AC#3）：唯一索引、归组索引与共享头前进时编号的触发器，重跑迁移不变
-    for (const index of ['admin_private.commits_mainline_seq', 'admin_private.commits_merged_seq'])
-      expect(before, index).toContainEqual(expect.objectContaining({ kind: 'index', name: index }));
+    // 退役的表一张都不是表（成员的兼容视图照旧是视图）；全量重跑与倒序逐个重跑之后同样
+    const retiredTables = async () =>
+      (
+        await pool.query<{ name: string }>(
+          `SELECT name FROM unnest($1::text[]) AS name
+           JOIN pg_catalog.pg_class c ON c.oid = pg_catalog.to_regclass(name) WHERE c.relkind = 'r'`,
+          [[...retiredAdminTables]]
+        )
+      ).rows.map(row => row.name);
+    expect(await retiredTables()).toEqual([]);
     // 治理行只剩治理字段，整行状态列已删除；成员表按用户有索引，审计按写入顺序、PR 与线程有索引
     expect(
       before
@@ -907,22 +844,13 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         .map(row => row.name)
     ).toEqual(
       // 配额覆盖值（ADMIN-US-248，202612070248）
-      [
-        'app_id',
-        'bootstrap_key',
-        'initial_admin_id',
-        'name',
-        'policy_version',
-        'quota_storage',
-        'quota_versions',
-        'schema_version',
-        'team_id'
-      ].map(column => `admin_private.workspaces.${column}`)
+      // 数据模式版本与规则版本在平台的工作台行上（ADMIN-US-290 阶段 C）
+      ['app_id', 'bootstrap_key', 'initial_admin_id', 'name', 'quota_storage', 'quota_versions', 'team_id'].map(
+        column => `admin_private.workspaces.${column}`
+      )
     );
     for (const index of [
       'admin_private.member_usage_pkey',
-      'admin_private.prs_task',
-      'admin_private.reviews_pr',
       'admin_private.threads_pr',
       'admin_private.comments_thread',
       'admin_private.notifications_user',
@@ -930,7 +858,8 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       'public.admin_audit_order',
       'public.admin_audit_pr',
       'public.admin_audit_thread',
-      'admin_private.record_keys_value'
+      'admin_private.pull_meta_pkey',
+      'admin_private.review_meta_id'
     ])
       expect(before, index).toContainEqual(expect.objectContaining({ kind: 'index', name: index }));
     // 成员的兼容视图（ADMIN-US-290 阶段 M）不是表、没有行级安全开关：它只授给专用角色，以所有者身份读平台的成员表
@@ -1048,6 +977,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     expect(
       (await pool.query('SELECT count(*)::int AS count FROM admin_private.workspaces')).rows[0].count
     ).toBeGreaterThan(0);
+    expect(await retiredTables()).toEqual([]);
   });
   it('lets readable members read the materialized shared records, nobody else, and nobody write them', async () => {
     const mine = await mergedWorkspace('records-rls');

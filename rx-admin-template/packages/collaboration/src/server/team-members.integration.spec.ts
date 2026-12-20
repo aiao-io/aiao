@@ -1,15 +1,22 @@
+import {
+  parseTeamPolicyCommand,
+  parseTeamReviewCommand,
+  reviewTeamPull,
+  setTeamMergePolicy
+} from '@aiao/rx-plugin-team/server';
 import { createHash, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { taskCommit } from '../commit.testing.js';
 import { memberActions, type Command, type Identity, type Permission } from '../model.js';
 import { CollaborationReader } from '../reader.js';
 import { canGrant, roleIds, roleOf, rolePresets, type RoleId } from '../roles.js';
-import { assetSchema, diffAssets } from '../schema.testing.js';
+import { assetSchema } from '../schema.testing.js';
 import { spaceFeatures, spaceFeatureState } from '../space-features.js';
 import { maskEmail } from './audit-details.js';
 import { pgReadSource } from './pg-read.js';
+import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
+import { adminTeamExtension } from './team-extension.js';
 import {
   asMember,
   inviteLifetime,
@@ -19,6 +26,7 @@ import {
   rpcFailure,
   setTeamMember
 } from './team-members.testing.js';
+import { onPlatform, TeamBench } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mjs', import.meta.url).href)) as {
@@ -47,9 +55,11 @@ const person = (name: string, domain = 'example.test'): Identity => ({
   verified: true
 });
 const full = rolePresets.admin;
+/** 平台命令带的 Admin 常设扩展（与命令入口同一个）。 */
+const platformExtension = adminTeamExtension({ quota: defaultQuota });
 
-/** 一个新工作台：初始管理员与它的团队。 */
-async function workbench(name = 'team') {
+/** 一个新工作台：初始管理员与它的团队（初始档缺省为需要审核）。 */
+async function workbench(name = 'team', protection: 'none' | 'review' = 'review') {
   const admin = person(`${name}-admin`);
   const teamId = `${name}-${randomUUID()}`;
   await registerUsers(db, [admin]);
@@ -59,9 +69,10 @@ async function workbench(name = 'team') {
     name,
     bootstrapKey: randomUUID(),
     admin,
-    schema: assetSchema
+    schema: assetSchema,
+    protection
   });
-  return { teamId, appId: 'assets', admin };
+  return { teamId, appId: 'assets', admin, platform: new TeamBench(pool, { teamId, appId: 'assets' }) };
 }
 type Bench = Awaited<ReturnType<typeof workbench>>;
 
@@ -446,8 +457,8 @@ describe('工作区删除时清理团队（ADMIN-US-290 阶段 M，M15）', () =
   });
 });
 
-describe('引擎命令与平台成员命令的锁（ADMIN-US-290 阶段 M，M7）', () => {
-  it('降级与审核同时到达：审核等在审核人的成员行上，降级提交之后读到新的权限，批准以 forbidden 拒绝', async () => {
+describe('变更请求命令与平台成员命令的锁（ADMIN-US-290 阶段 M 的 M7，阶段 C 起按平台的锁顺序，构建计划 §6）', () => {
+  it('降级与审核同时到达：审核（阶段 C 起经平台）等在团队行上，降级提交之后读到新的权限，批准以 forbidden 拒绝、不写审核', async () => {
     const bench = await workbench('demote');
     const editor = person('demote-editor');
     const reviewer = person('demote-reviewer');
@@ -464,58 +475,59 @@ describe('引擎命令与平台成员命令的锁（ADMIN-US-290 阶段 M，M7�
         p_expected_generation: await memberGeneration(pool, bench.teamId, reviewer.id)
       });
     });
-    const review = engineOp(bench, reviewer, {
-      type: 'review',
-      prId: request.prId,
-      candidateId: request.candidateId,
-      expectedSource: request.source,
-      decision: 'approve',
-      reason: '',
-      expectedRevision: request.revision
-    });
+    const review = onPlatform(pool, database =>
+      reviewTeamPull(
+        { database, extension: platformExtension, userId: reviewer.id, partition: bench },
+        request.prId,
+        parseTeamReviewCommand({
+          operationId: randomUUID(),
+          verdict: 'approve',
+          candidateId: request.candidateId,
+          expectedRevision: 0
+        })
+      )
+    );
     expect(await outcomeWithin(review, 600)).toBe('pending');
     await held.commit();
     await expect(review).rejects.toMatchObject({ code: 'forbidden' });
     const { rows } = await pool.query(
-      'SELECT 1 FROM admin_private.reviews WHERE team_id = $1 AND app_id = $2 AND pr_id = $3',
+      'SELECT 1 FROM rx_team.reviews WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
       [bench.teamId, bench.appId, request.prId]
     );
     expect(rows).toEqual([]);
   });
 
-  it('改主干保护与改成员权限交错（先拿成员行、再写审计）：不成死锁，两条都完成；保护命令等成员命令提交', async () => {
+  it('改主干保护（阶段 C 起经平台）与改成员权限：保护命令等在团队行上，成员命令提交之后照常完成，不成死锁', async () => {
     const bench = await workbench('policy');
     const editor = person('policy-editor');
     await join(bench, [[editor, rolePresets.editor]]);
-    const generation = await memberGeneration(pool, bench.teamId, editor.id);
-    // 成员命令先持有成员行（RPC 里同样会锁它），保护命令随后取工作区行、等成员行；成员命令再写审计（对工作区行取 KEY SHARE）
+    // 成员命令先持有团队行与成员行、写下审计（触发器对工作区行取 KEY SHARE），保护命令随后取团队行
     const held = await holdOpen(async client => {
       await client.query('SET LOCAL lock_timeout = 5000');
-      await client.query('SELECT 1 FROM rx_team.members WHERE team_id = $1 AND user_id = $2 FOR UPDATE', [
-        bench.teamId,
-        editor.id
-      ]);
-    });
-    const { rows } = await pool.query<{ policy_version: number }>(
-      'SELECT policy_version FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2',
-      [bench.teamId, bench.appId]
-    );
-    const policy = engineOp(bench, bench.admin, {
-      type: 'policy',
-      stages: [],
-      expectedVersion: rows[0].policy_version
-    });
-    expect(await outcomeWithin(policy, 600)).toBe('pending');
-    await held.run(client =>
-      rpcIn(client, bench.admin, 'rx_team_set_permissions', {
+      await rpcIn(client, bench.admin, 'rx_team_set_permissions', {
         p_team_id: bench.teamId,
         p_user_id: editor.id,
         p_permissions: [...rolePresets.reviewer],
-        p_expected_generation: generation
-      })
+        p_expected_generation: await memberGeneration(pool, bench.teamId, editor.id)
+      });
+    });
+    const { rows } = await pool.query<{ policy_revision: number }>(
+      'SELECT policy_revision FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
+      [bench.teamId, bench.appId]
     );
+    const policy = onPlatform(pool, database =>
+      setTeamMergePolicy(
+        { database, extension: platformExtension, userId: bench.admin.id, partition: bench },
+        parseTeamPolicyCommand({
+          operationId: randomUUID(),
+          expectedRevision: rows[0].policy_revision,
+          policy: { stages: [], keepApprovals: false, mergeMethod: 'squash' }
+        })
+      )
+    );
+    expect(await outcomeWithin(policy, 600)).toBe('pending');
     await held.commit();
-    await expect(policy).resolves.toMatchObject({ policyVersion: rows[0].policy_version + 1 });
+    await expect(policy).resolves.toMatchObject({ policyRevision: rows[0].policy_revision + 1 });
     expect((await teamMember(bench, editor.id)).permissions).toEqual([...rolePresets.reviewer]);
   });
 });
@@ -556,48 +568,28 @@ describe('触发器用的 SQL 函数与 TypeScript 同口径（ADMIN-US-290 阶�
   });
 
   it('owned_work() 与浏览器读取的 ownedWork() 相同：进行中的分支与变更请求计入，已归档、已删除、已合并与已被接替的不计', async () => {
-    const bench = await workbench('owned');
+    const bench = await workbench('owned', 'none');
     const editor = person('owned-editor');
     await join(bench, [[editor, rolePresets.editor]]);
-    await engineOp(bench, bench.admin, { type: 'policy', stages: [], expectedVersion: 1 });
     // 审核中：一条分支、一条变更请求；只推送：一条分支；归档：不计；合并：不计
     await openRequest(bench, editor);
     await pushedTask(bench, editor);
     const archived = await pushedTask(bench, editor);
-    const { rows: state } = await pool.query<{ revision: number }>(
-      'SELECT revision FROM admin_private.task_states WHERE team_id = $1 AND app_id = $2 AND task_id = $3',
-      [bench.teamId, bench.appId, archived]
-    );
-    await engineOp(bench, editor, { type: 'archive_task', taskId: archived, expectedRevision: state[0].revision });
+    await engineOp(bench, editor, { type: 'archive_task', taskId: archived, expectedRevision: 0 });
     const deleted = await pushedTask(bench, editor);
     await engineOp(bench, editor, { type: 'delete_task', taskId: deleted, expectedRevision: 0 });
     // 接替登记（ADMIN-US-256）：被接替的那一条不计，接替它的那一条计
     const replaced = await pushedTask(bench, editor);
-    const { rows: refs } = await pool.query<{ ref: string; head: string }>(
-      "SELECT ref, head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref IN ('shared', $3)",
-      [bench.teamId, bench.appId, `tasks/${replaced}`]
-    );
-    const headOf = (ref: string) => refs.find(row => row.ref === ref)?.head;
     await engineOp(bench, editor, {
       type: 'succeed',
       id: randomUUID(),
       taskId: replaced,
-      expectedHead: headOf(`tasks/${replaced}`),
-      base: headOf('shared'),
+      expectedHead: await bench.platform.head(`tasks/${replaced}`),
+      base: await bench.platform.head('shared'),
       commits: []
     });
     const merged = await openRequest(bench, editor);
-    const { rows: candidate } = await pool.query<{ target: string }>(
-      'SELECT target FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
-      [bench.teamId, bench.appId, merged.candidateId]
-    );
-    await engineOp(bench, bench.admin, {
-      type: 'merge',
-      prId: merged.prId,
-      candidateId: merged.candidateId,
-      expectedSource: merged.source,
-      expectedTarget: candidate[0].target
-    });
+    await bench.platform.merge(bench.admin.id, merged.prId, merged.candidate);
     const sql = (
       await pool.query<{ branches: string; requests: string }>(
         'SELECT branches, requests FROM admin_private.owned_work($1, $2, $3)',
@@ -878,64 +870,38 @@ async function probe(who: Identity, fn: string, args: Record<string, unknown>): 
   }
 }
 
-/** 建一条已推送一个版本的分支（不送审），返回分支标识。 */
+/** 经命令入口登记一条分支（Admin 专属命令），再经平台推送一个新增分类的版本（阶段 C 起上传经平台引擎），返回分支标识。 */
 async function pushedTask(bench: Bench, who: Identity): Promise<string> {
   const taskId = randomUUID();
-  const { rows } = await pool.query<{ head: string }>(
-    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
-    [bench.teamId, bench.appId]
-  );
-  const parent = rows[0].head;
+  const parent = await bench.platform.head('shared');
   await engineOp(bench, who, { type: 'task', id: taskId, name: 'owned', expectedHead: parent });
-  const commit = taskCommit({
-    id: randomUUID(),
-    parent,
-    authorId: who.id,
-    message: 'owned',
-    changes: diffAssets({}, { [randomUUID()]: { entity: 'AssetCategory', fields: { name: `owned-${randomUUID()}` } } })
-  });
-  await engineOp(bench, who, { type: 'upload', register: null, taskId, expectedHead: parent, commits: [commit] });
+  await bench.platform.push(who.id, taskId, [
+    {
+      unitId: randomUUID(),
+      transactionId: null,
+      namespace: 'assets',
+      entity: 'AssetCategory',
+      entityId: randomUUID(),
+      operation: 'insert',
+      patch: { name: `owned-${randomUUID()}` },
+      inversePatch: null,
+      origin: 'local'
+    }
+  ]);
   return taskId;
 }
 
-/** 经 Admin 的命令入口执行一条引擎命令（分支、变更请求、审核、主干保护：阶段 M 之后仍由 Admin 引擎执行）。 */
+/** 经 Admin 的命令入口执行一条 Admin 专属命令（分支登记与状态、移交、讨论、通知：阶段 C 起仍由 Admin 引擎执行）。 */
 function engineOp(bench: Bench, who: Identity, data: Record<string, unknown>) {
   return repository.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as Command);
 }
 
-/** 建一条已推送一个版本的分支并送审，返回变更请求、预览、修订号与来源头。 */
+/** 建一条已推送一个版本的分支并经平台一步送审，返回变更请求、预览与来源头。 */
 async function openRequest(bench: Bench, who: Identity) {
-  const taskId = randomUUID();
-  const { rows } = await pool.query<{ head: string }>(
-    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
-    [bench.teamId, bench.appId]
-  );
-  const parent = rows[0].head;
-  await engineOp(bench, who, { type: 'task', id: taskId, name: 'locks', expectedHead: parent });
-  const commit = taskCommit({
-    id: randomUUID(),
-    parent,
-    authorId: who.id,
-    message: 'locks',
-    changes: diffAssets({}, { [randomUUID()]: { entity: 'AssetCategory', fields: { name: `locks-${randomUUID()}` } } })
-  });
-  await engineOp(bench, who, { type: 'upload', register: null, taskId, expectedHead: parent, commits: [commit] });
+  const taskId = await pushedTask(bench, who);
   const prId = randomUUID();
-  await engineOp(bench, who, {
-    type: 'submit',
-    id: prId,
-    taskId,
-    title: 'locks',
-    description: '',
-    expectedSource: commit.commitId
-  });
-  const pr = await pool.query<{ candidate_id: string; revision: number; source: string }>(
-    `SELECT p.candidate_id, p.revision, c.source FROM admin_private.prs p
-     JOIN admin_private.candidates c ON c.team_id = p.team_id AND c.app_id = p.app_id AND c.id = p.candidate_id
-     WHERE p.team_id = $1 AND p.app_id = $2 AND p.id = $3`,
-    [bench.teamId, bench.appId, prId]
-  );
-  return { prId, candidateId: pr.rows[0].candidate_id, revision: pr.rows[0].revision, source: pr.rows[0].source };
+  const { candidate } = await bench.platform.submit(who.id, taskId, prId);
+  return { prId, candidateId: candidate.candidateId, source: candidate.source, candidate };
 }
 
 /** 开一个事务执行 `work` 之后不提交：返回的 `run` 在同一个事务里接着执行，`commit` 提交并归还连接。 */
