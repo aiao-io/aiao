@@ -1,5 +1,5 @@
 import { lineageLimit, lineageOf, lineageTooLong } from '../approval.js';
-import { applyChanges, applyVerified } from '../changes.js';
+import { applyChanges } from '../changes.js';
 import { commitBatchLimit } from '../commit.js';
 import {
   auditOverrideLimit,
@@ -17,15 +17,27 @@ import {
   type Workspace
 } from '../model.js';
 import { compareSummary, compareUpdate, overridesOf, type OverrideMark } from '../overrides.js';
-import { protectionOf } from '../protection.js';
 import { rowAt } from '../records.js';
-import { assertChangesFit, recordNameParts, schemaModel, systemFieldOf } from '../schema.js';
-import { mainActionOf } from '../submission.js';
-import { authorize, branchMerged, editTask, expected, forkTask, managePr, prFor, taskFor } from './access.js';
+import { recordNameParts, schemaModel, systemFieldOf } from '../schema.js';
+import { authorize, branchMerged, editTask, expected, forkTask, taskFor } from './access.js';
 import { notifyNewVersion, notifyRequested, notifySucceeded } from './discussion.js';
-import { assertBranchClear, generatePreview, mergeIntoMain, previewInputs, previewSummary } from './governance.js';
+import { generatePreview, mergeIntoMain, previewInputs, previewSummary } from './governance.js';
 import { preloaded, type MergeDeclaration, type Plan, type Run } from './plan.js';
 import { assertQuota, recordUsage } from './quota.js';
+import {
+  acceptedChain,
+  assertNotSucceeded,
+  assertOpen,
+  declaredOrigin,
+  mergeBranchGuards,
+  ongoing,
+  prGuards,
+  prStateGuards,
+  registrationGuards,
+  submitGuards,
+  uploadHeadGuards,
+  uploadTaskGuards
+} from './team-rules.js';
 import { isTransferCommand, transferCommand } from './transfer.js';
 
 type Submit = Extract<Command, { type: 'submit' }>;
@@ -59,25 +71,6 @@ const authorsOf = (commits: readonly Commit[]) => [
 
 /** 分支是否已合并，见 `access.ts` 的 {@link branchMerged}。 */
 const merged = (state: Workspace, task: Task) => branchMerged(state, task.id);
-/** 分支上进行中的变更请求（未送审的草稿或审核中），C09：一条分支至多一条。 */
-const ongoing = (pr: PullRequest) => pr.status === 'draft' || pr.status === 'review';
-/**
- * 已被接替的分支是终态（ADMIN-US-256，契约 C09）：不能再推送、送审、一键合并、更新，也不能在它上面新建或重开变更请求，以 state 拒绝，
- * 详情带接替分支的标识（客户端据此指向更新后的分支）。另存为新分支（`fork`）不受影响。分支要经加载器的 `task()` 读出（带「被谁接替」）。
- */
-function assertNotSucceeded(task: Task): void {
-  demand(!task.succeededBy, 'state', '此分支已被接替，请在更新后的分支上继续', { successorId: task.succeededBy });
-}
-/** 已归档或已删除（ADMIN-US-253）：在送审与一键合并的判定表里同已合并一样是终态。 */
-const closed = (task: Task) => task.archivedAt !== null || task.deletedAt !== null;
-/**
- * 已归档、已删除的分支（ADMIN-US-253，契约 C09）不能推送、送审、一键合并、更新，也不能在它上面新建或重开变更请求，以 state 拒绝；另存为
- * 新分支（`fork`）不受影响（AC#16 的出路）。已删除的先报：删除不能撤销，已归档的还能恢复。分支要经加载器的 `task()` 读出（带状态行）。
- */
-function assertOpen(task: Task): void {
-  demand(task.deletedAt === null, 'state', '此分支已删除');
-  demand(task.archivedAt === null, 'state', '此分支已归档');
-}
 /** 版本链里的版本标识与改动到的记录（排好序）：上传、另存分叉与接替登记都只按这些记录推导父内容。 */
 function chainScope(commits: readonly Commit[]) {
   const ids = commits.map(commit => commit.commitId);
@@ -119,7 +112,7 @@ export function taskPlan(state: Workspace, user: Identity, command: Command): Pl
     };
   }
   if (command.type !== 'upload' && command.type !== 'fork') return undefined;
-  const task = command.type === 'upload' ? registeredTask(state, user, command) : taskFor(state, command.taskId);
+  const task = command.type === 'upload' ? uploadTaskGuards(state, user, command) : taskFor(state, command.taskId);
   if (task && command.type === 'upload') editTask(state, user, task);
   if (task && command.type === 'fork') forkTask(state, user, task);
   const { ids, touched } = chainScope(command.commits);
@@ -213,20 +206,7 @@ export function taskCommand(
   if (command.type === 'fork') return fork(state, user, command, run);
   if (command.type === 'succeed') return succeed(state, user, command, env, run);
   if (command.type === 'pr') {
-    demand(command.target === 'shared', 'invalid', '变更请求的目标必须是主干');
-    const task = taskFor(state, command.taskId);
-    editTask(state, user, task);
-    assertNotSucceeded(task);
-    assertOpen(task);
-    // 合并之后来源分支是终态（C09、C12）：不能再在它上面建变更请求，与推送同一句
-    demand(!merged(state, task), 'state', '此分支已合并，请新建分支');
-    demand(task.head !== task.base, 'empty', '先推送分支的修改再创建变更请求');
-    demand(!state.prs[command.id], 'exists', '变更请求标识已存在');
-    demand(
-      !Object.values(state.prs).some(pr => pr.taskId === task.id && ongoing(pr)),
-      'exists',
-      '分支已有打开的变更请求'
-    );
+    const task = prGuards(state, user, command);
     state.prs[command.id] = {
       id: command.id,
       taskId: task.id,
@@ -248,38 +228,6 @@ export function taskCommand(
   return undefined;
 }
 /**
- * 送审的校验（ADMIN-US-262，契约 C04 修订第 ① 项、C09）：调用者是分支所有者且有 edit（forbidden）；分支头就是对话框里写明的
- * `expectedSource`（stale，对话框重读后再确认，审核的因此就是用户看到的那个版本）；其余按界面同一张判定表（`submission.ts`）：
- * 分支没有已合并的变更请求（state）；没有待审核的变更请求（exists）；分支有已推送的版本（empty）；有升级前的草稿时请求的标识就是它，
- * 没有草稿时标识没被占用（exists）。已被接替的分支以 state 拒绝（ADMIN-US-256）；已归档、已删除的分支同样以 state 拒绝（ADMIN-US-253，
- * 判定表里按终态传入）。
- *
- * @returns 分支，以及要原地送审的草稿（没有时为 undefined）
- */
-function submitGuards(state: Workspace, user: Identity, command: Submit) {
-  const task = taskFor(state, command.taskId);
-  editTask(state, user, task);
-  assertNotSucceeded(task);
-  assertOpen(task);
-  expected(task.head, command.expectedSource);
-  // 与「我的修改」页、分支菜单同一张判定表（`submission.ts`）：所有者与编辑权上面已核对，未推送条数只有本机知道，按 0 算；
-  // 合并权不计：有合并权的成员同样可以送审或请求合并（例如变更请求页上升级前未送审的那一条），一键合并走 `merge_branch`
-  const decision = mainActionOf({
-    protection: protectionOf(state.policy.stages),
-    canEdit: true,
-    canMerge: false,
-    branch: { owner: true, pushed: task.head !== task.base, closed: closed(task) },
-    prs: Object.values(state.prs).filter(pr => pr.taskId === task.id),
-    unpushed: 0
-  });
-  demand(decision, 'state', '此分支已合并，请新建分支');
-  demand(decision.action !== 'view-change-request', 'exists', '分支已有打开的变更请求');
-  demand(!decision.blocked, 'empty', '先推送分支的修改再创建变更请求');
-  if (decision.prId) demand(decision.prId === command.id, 'exists', '分支已有打开的变更请求');
-  else demand(!Object.hasOwn(state.prs, command.id), 'exists', '变更请求标识已存在');
-  return { task, draft: decision.prId ? state.prs[decision.prId] : undefined };
-}
-/**
  * 送审，也是请求合并（ADMIN-US-262）：在同一次执行里建出变更请求——状态直接是待审核，作者自动订阅——或把升级前的草稿原地改为
  * 待审核（标题与说明按请求更新，修订号加一），再生成合并预览。有冲突或检查不通过不算失败，结果带上冲突数与检查数。
  * 随后写「被请求审核」或「被请求合并」（步骤三，`discussion.ts` 的 `notifyRequested()`）。
@@ -294,42 +242,6 @@ function submit(state: Workspace, user: Identity, command: Submit, env: Environm
   const preview = generatePreview(state, user, pr, [], env, run);
   notifyRequested(state, user.id, pr, preview.candidate, env);
   return { prId: pr.id, revision: pr.revision, head: task.head, ...previewSummary(preview) };
-}
-/**
- * 一键合并到主干的校验（ADMIN-US-262 步骤四，契约 C12「主干保护与一键合并」），全部按事务内读到的状态：调用者是分支的当前所有者且此刻
- * 同时持有 edit 与 merge（forbidden）；主干保护为无需审核，即零个审批阶段（state，改档先提交时按新策略判定）；分支头就是对话框里写明的
- * `expectedSource`（stale）；其余按界面同一张判定表（`submission.ts` 的「合并到主干」一行）：分支没有已合并的变更请求（state），没有
- * 进行中的变更请求——审核中或升级前未送审的那一条（exists），有已推送的版本（empty）。最后按分支判定退回修改与必须处理的讨论
- * （ADMIN-US-262 AC#13，`governance.ts` 的 `assertBranchClear()`）：撤回不清除它们，这条分支名下已关闭的变更请求上仍生效的照样以
- * review、thread 拒绝，详情写明拦在哪一条的哪一项上；判定表不读审核记录，界面的主动作因此不预先停用。不判定配额：不带入新的上传内容。
- *
- * @returns 分支
- */
-function mergeBranchGuards(state: Workspace, user: Identity, command: MergeBranch): Task {
-  const task = taskFor(state, command.taskId);
-  editTask(state, user, task);
-  demand(
-    state.members[user.id].permissions.includes('merge'),
-    'forbidden',
-    '没有合并权，不能直接合并到主干：请求合并，由有合并权的成员合并'
-  );
-  assertNotSucceeded(task);
-  assertOpen(task);
-  demand(protectionOf(state.policy.stages) === 'none', 'state', '主干保护需要审核，请先送审');
-  expected(task.head, command.expectedSource);
-  const decision = mainActionOf({
-    protection: 'none',
-    canEdit: true,
-    canMerge: true,
-    branch: { owner: true, pushed: task.head !== task.base, closed: closed(task) },
-    prs: Object.values(state.prs).filter(pr => pr.taskId === task.id),
-    unpushed: 0
-  });
-  demand(decision, 'state', '此分支已合并，请新建分支');
-  demand(decision.action === 'merge-to-main', 'exists', '分支已有打开的变更请求');
-  demand(!decision.blocked, 'empty', '这条分支还没有可合并的修改');
-  assertBranchClear(state, task.id);
-  return task;
 }
 /**
  * 一键合并到主干（ADMIN-US-262 步骤四）：在同一次执行里建出变更请求（作者是调用者并自动订阅，与其他变更请求一样列出），再生成合并预览、
@@ -373,30 +285,6 @@ function opened(state: Workspace, user: Identity, command: Submit, task: Task): 
   return pr;
 }
 /**
- * 改状态的校验：可管理、修订号一致、不是已合并的变更请求；改为待审核或草稿（重开）时分支不能已合并、不能已被接替（C09：两者都是终态），
- * 不能已归档或已删除（ADMIN-US-253），
- * 分支上也不能已有别的进行中的变更请求。改为待审核只接受已关闭与草稿：已是待审核的再改一次不改状态，却会重算预览、作废批准并再次
- * 给全体审核者或合并者写被请求审核或被请求合并（RV-01a238dd36e6789fb01a3ad53c31e83a），按 state 拒绝。
- */
-function prStateGuards(state: Workspace, user: Identity, command: PrState) {
-  const pr = prFor(state, command.prId);
-  managePr(state, user, pr);
-  expected(pr.revision, command.expectedRevision);
-  demand(pr.status !== 'merged', 'state', '已合并的变更请求不能重开');
-  const task = taskFor(state, pr.taskId);
-  if (command.status === 'closed') return { pr, task };
-  demand(command.status !== 'review' || pr.status !== 'review', 'state', '变更请求已在审核中');
-  demand(!merged(state, task), 'state', '此分支已合并，请新建分支');
-  assertNotSucceeded(task);
-  assertOpen(task);
-  demand(
-    !Object.values(state.prs).some(other => other.id !== pr.id && other.taskId === pr.taskId && ongoing(other)),
-    'exists',
-    '分支已有打开的变更请求'
-  );
-  return { pr, task };
-}
-/**
  * 改状态：改为待审核（已关闭的重新打开，以及发布窗口内上一版前端的请求审核）时在同一事务里生成合并预览（ADMIN-US-262），
  * 结果带上冲突数与检查数，并与送审一样写「被请求审核」或「被请求合并」；改为已关闭（撤回或关闭）与草稿时照旧让预览过期。
  */
@@ -417,40 +305,12 @@ function prState(state: Workspace, user: Identity, command: PrState, env: Enviro
   return { prId: pr.id, revision: pr.revision, at: env.now, ...previewSummary(preview) };
 }
 /**
- * 上传要用的分支：已在云端登记的照常取（已被接替的以 state 拒绝，ADMIN-US-256；已归档、已删除的同样以 state 拒绝，ADMIN-US-253；带登记信息
- * 时起点必须与已登记的一致）；还没登记时要求带
- * 登记信息并有编辑权，返回 undefined，由上传在同一个事务里写入分支行（ADMIN-US-229）。
- */
-function registeredTask(state: Workspace, user: Identity, command: Extract<Command, { type: 'upload' }>) {
-  const task = state.tasks[command.taskId];
-  if (task) {
-    editTask(state, user, task);
-    assertNotSucceeded(task);
-    assertOpen(task);
-    demand(!command.register || command.register.base === task.base, 'invalid', '登记信息与云端的分支不一致');
-    return task;
-  }
-  demand(command.register, 'not_found', '分支不存在');
-  authorize(state, user, 'edit');
-  return undefined;
-}
-/**
- * 首次登记声明的原起点（ADMIN-US-256）：仅在此设备时更新过的分支才有；不声明（缺省或 null）为 null。解析命令时已把缺省补成 null，
- * 内存里直接执行的命令（测试）可能不带这一项，按同一含义处理。
- */
-const declaredOrigin = (command: Upload): string | null => command.register?.originBase ?? null;
-/**
  * 首次推送：核对声明的起点在主干的第一父链上、声明的原起点（有时）在主干第一父链上且不晚于起点（ADMIN-US-256），写入分支行（所有者是
  * 调用者，起点与头都是声明的起点，原起点存下供 ADMIN-US-257 计算，本身只存不算）。
  */
 function register(state: Workspace, user: Identity, command: Extract<Command, { type: 'upload' }>, run: Run) {
-  const declared = command.register!;
-  demand(run.facts.onMain === true, 'ancestry', '分支的起点不在主干的历史上');
+  const declared = registrationGuards(command, run.facts);
   const originBase = declaredOrigin(command);
-  demand(originBase === null || run.facts.originOnMain === true, 'ancestry', '分支的原起点不在主干的历史上或晚于起点');
-  demand(command.expectedHead === declared.base, 'diverged', '此分支已分叉，请另存为新分支', {
-    remoteHead: declared.base
-  });
   state.tasks[command.taskId] = {
     id: command.taskId,
     name: declared.name,
@@ -471,10 +331,9 @@ function register(state: Workspace, user: Identity, command: Extract<Command, { 
  * 一条「有新版本」（步骤三，`discussion.ts` 的 `notifyNewVersion()`），推送者本人除外。
  */
 function upload(state: Workspace, user: Identity, command: Upload, env: Environment, run: Run) {
-  if (!registeredTask(state, user, command)) register(state, user, command, run);
+  if (!uploadTaskGuards(state, user, command)) register(state, user, command, run);
   const task = taskFor(state, command.taskId);
-  demand(task.head === command.expectedHead, 'diverged', '此分支已分叉，请另存为新分支', { remoteHead: task.head });
-  demand(!merged(state, task), 'state', '此分支已合并，请新建分支');
+  uploadHeadGuards(state, task, command);
   // 起点就是任务头，而任务头沿父链必然回到共同起点（建任务与每次上传都保持这一点），无需再回溯整条链
   const head = acceptWithinQuota(state, user, command.expectedHead, command.commits, run);
   task.head = head;
@@ -756,39 +615,11 @@ function acceptWithinQuota(
   return head;
 }
 function acceptChain(state: Workspace, user: Identity, start: string, commits: readonly Commit[], run: Run): string {
-  demand(commits.length > 0 && commits.length <= commitBatchLimit, 'invalid', '一次推送需要 1～100 个版本');
-  const known = new Map(preloaded(run.facts.existing, 'existing commits'));
-  const path = preloaded(run.facts.path, 'commit ancestry');
-  const content = structuredClone(preloaded(run.facts.content, 'parent content'));
-  const model = schemaModel(state.schema);
-  let head = start;
-  for (const commit of commits) {
-    demand(commit.kind === 'normal', 'invalid', '分支上的版本必须是普通版本');
-    demand(commit.parentIds.length === 1 && commit.parentIds[0] === head, 'ancestry', '版本的父链不连续');
-    const existing = known.get(commit.commitId);
-    demand(
-      !existing || existing.contentFingerprint === commit.contentFingerprint,
-      'idempotency',
-      '相同版本 ID 不能修改内容或作者'
-    );
-    demand(existing || commit.authorId === user.id, 'forbidden', '新版本的作者必须是当前用户');
-    demand(!existing || path.has(commit.commitId), 'ancestry', '不能接管其他分支的版本');
-    if (!existing) {
-      assertChangesFit(state.schema, commit.units);
-      demand(content, 'ancestry', '找不到可信共同起点');
-      applyVerified(content, commit.units, model);
-      known.set(commit.commitId, {
-        id: commit.commitId,
-        parentIds: [...commit.parentIds],
-        kind: commit.kind,
-        authorId: commit.authorId,
-        message: commit.message,
-        createdAt: commit.createdAt,
-        contentFingerprint: commit.contentFingerprint
-      });
-      run.effects.commits.push({ record: structuredClone(commit), candidateId: null });
-    }
-    head = commit.commitId;
-  }
+  const { head, fresh } = acceptedChain(state, user, start, commits, {
+    existing: preloaded(run.facts.existing, 'existing commits'),
+    path: preloaded(run.facts.path, 'commit ancestry'),
+    content: preloaded(run.facts.content, 'parent content')
+  });
+  for (const commit of fresh) run.effects.commits.push({ record: structuredClone(commit), candidateId: null });
   return head;
 }

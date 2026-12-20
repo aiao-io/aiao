@@ -21,7 +21,7 @@ import {
 } from '../model.js';
 import { authorize } from './access.js';
 import { auditPr, auditThread } from './engine.js';
-import { branchBlocking, progress } from './governance.js';
+import { branchBlocking, progress } from './team-rules.js';
 
 /**
  * 读取的参照模型（测试用）：在完整的内存工作区上，按与 public 只读投影相同的可见规则算出读取结果。

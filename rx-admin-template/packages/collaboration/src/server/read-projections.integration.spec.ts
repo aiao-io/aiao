@@ -29,7 +29,6 @@ import {
 } from '../rows.js';
 import { recordKeys } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { mergeMessage } from './governance.js';
 import { pgReadSource } from './pg-read.js';
 import { PgCommitStore } from './pg-store.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
@@ -37,6 +36,7 @@ import { noEffects } from './plan.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
 import { asMember, inviteLifetime, joinTeam, setTeamMember } from './team-members.testing.js';
+import { mergeMessage } from './team-rules.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**

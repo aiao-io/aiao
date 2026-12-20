@@ -4,8 +4,8 @@ import { unitsOf } from '../commit.testing.js';
 import { demand, type DataRow, type Identity } from '../model.js';
 import { rowAt } from '../records.js';
 import { recordKeys } from '../schema.js';
-import { mergeMessage } from './governance.js';
 import type { MemoryWorkspace } from './memory.testing.js';
+import { mergeMessage } from './team-rules.js';
 
 /**
  * 在内存工作区里写下一个升级前形状的合并版本（ADMIN-US-275 AC#6 的旧数据）：种类 `merge`，第一父是此刻的主干头、

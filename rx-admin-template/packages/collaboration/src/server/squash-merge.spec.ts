@@ -9,9 +9,9 @@ import { onTrunk } from '../derive.js';
 import type { Command, Commit, DataRow, Identity, Records } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { reviewRevision } from './governance.js';
 import { legacyMerge } from './legacy-merge.testing.js';
 import { MemoryWorkspace } from './memory.testing.js';
+import { reviewRevision } from './team-rules.js';
 
 /**
  * 压缩合并（ADMIN-US-275，契约 C12「压缩合并」）：每次合并在主干上只写一个版本——种类 `normal`、唯一的父是事务内读到的主干头、

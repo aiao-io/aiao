@@ -5,8 +5,8 @@ import { CollaborationError, type Command, type DataRow, type Identity, type Rec
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { plan } from './engine.js';
-import { reviewRevision } from './governance.js';
 import { MemoryWorkspace } from './memory.testing.js';
+import { reviewRevision } from './team-rules.js';
 
 /**
  * 合并条件清单与服务端拒绝码的矩阵（ADMIN-US-263 AC#2，步骤一）：用读到的团队页与变更请求详情算出合并条件，第一项未满足的条件

@@ -13,10 +13,10 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { blockers, progress, reviewRevision } from './governance.js';
 import { parseCommand } from './input.js';
 import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 import { auditPage } from './reference.testing.js';
+import { blockers, progress, reviewRevision } from './team-rules.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 const reviewer: Identity = { id: 'reviewer', email: 'reviewer@example.test', verified: true };

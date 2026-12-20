@@ -19,12 +19,13 @@ import { parseSchemaManifest } from '../schema.js';
 import { authorize, editTask, forkTask, taskFor } from './access.js';
 import { auditDetails, bootstrapDetails, isAudited, type AuditedCommand } from './audit-details.js';
 import { discussionCommand, discussionPlan, notify, notifyOutcome } from './discussion.js';
-import { approveMergeSteps, governanceCommand, governancePlan } from './governance.js';
+import { governanceCommand, governancePlan } from './governance.js';
 import { policyCommand } from './membership.js';
 import { noEffects, noFacts, type Effects, type Facts, type Plan } from './plan.js';
 import { defaultQuota, notifyNearLimit } from './quota.js';
 import { schemaCommand, schemaPlan } from './schemas.js';
 import { taskCommand, taskPlan } from './tasks.js';
+import { approveMergeSteps } from './team-rules.js';
 
 /** 共享分支根的提交消息：平台要求系统根节点的消息非空，界面不列出根。 */
 export const rootMessage = '主干起点';

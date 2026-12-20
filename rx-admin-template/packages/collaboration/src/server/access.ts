@@ -1,5 +1,5 @@
 import { demand, type Identity, type Permission, type PullRequest, type Task, type Workspace } from '../model.js';
-export function authorize(state: Workspace, user: Identity, permission: Permission) {
+export function authorize(state: Pick<Workspace, 'members'>, user: Identity, permission: Permission) {
   const member = state.members[user.id];
   demand(
     user.verified && member?.active && member.permissions.includes('read') && member.permissions.includes(permission),
@@ -8,12 +8,12 @@ export function authorize(state: Workspace, user: Identity, permission: Permissi
   );
   return member;
 }
-export function taskFor(state: Workspace, id: string): Task {
+export function taskFor(state: Pick<Workspace, 'tasks'>, id: string): Task {
   const task = state.tasks[id];
   demand(task, 'not_found', '分支不存在');
   return task;
 }
-export function editTask(state: Workspace, user: Identity, task: Task): void {
+export function editTask(state: Pick<Workspace, 'members'>, user: Identity, task: Task): void {
   authorize(state, user, 'edit');
   demand(task.ownerId === user.id, 'forbidden', '只有分支所有者可以编辑这条分支');
 }
@@ -24,7 +24,7 @@ export function editTask(state: Workspace, user: Identity, task: Task): void {
  * @param user - 调用者
  * @param task - 原分支
  */
-export function forkTask(state: Workspace, user: Identity, task: Task): void {
+export function forkTask(state: Pick<Workspace, 'members'>, user: Identity, task: Task): void {
   authorize(state, user, 'edit');
   demand(
     task.ownerId === user.id || task.pastOwners.includes(user.id),
@@ -32,12 +32,12 @@ export function forkTask(state: Workspace, user: Identity, task: Task): void {
     '只有分支的当前或历任所有者可以另存这条分支'
   );
 }
-export function prFor(state: Workspace, id: string): PullRequest {
+export function prFor(state: Pick<Workspace, 'prs'>, id: string): PullRequest {
   const pr = state.prs[id];
   demand(pr, 'not_found', '变更请求不存在');
   return pr;
 }
-export function openPr(state: Workspace, id: string): PullRequest {
+export function openPr(state: Pick<Workspace, 'prs'>, id: string): PullRequest {
   const pr = prFor(state, id);
   demand(pr.status !== 'closed' && pr.status !== 'merged', 'state', '变更请求已关闭或合并');
   return pr;
@@ -50,7 +50,7 @@ export function openPr(state: Workspace, id: string): PullRequest {
  * @param taskId - 分支
  * @returns 已合并时为 true
  */
-export function branchMerged(state: Workspace, taskId: string): boolean {
+export function branchMerged(state: Pick<Workspace, 'prs'>, taskId: string): boolean {
   return Object.values(state.prs).some(pr => pr.taskId === taskId && pr.status === 'merged');
 }
 /**
@@ -62,7 +62,7 @@ export function branchMerged(state: Workspace, taskId: string): boolean {
  * @param id - 变更请求标识
  * @returns 变更请求
  */
-export function unmergedPr(state: Workspace, id: string): PullRequest {
+export function unmergedPr(state: Pick<Workspace, 'prs'>, id: string): PullRequest {
   const pr = prFor(state, id);
   demand(
     pr.status !== 'merged' && (pr.status !== 'closed' || !branchMerged(state, pr.taskId)),
@@ -80,13 +80,17 @@ export function unmergedPr(state: Workspace, id: string): PullRequest {
  * @param pr - 变更请求
  * @returns 能管理时为 true
  */
-export function mayManagePr(state: Workspace, user: Pick<Identity, 'id'>, pr: PullRequest): boolean {
+export function mayManagePr(
+  state: Pick<Workspace, 'members' | 'tasks'>,
+  user: Pick<Identity, 'id'>,
+  pr: PullRequest
+): boolean {
   const permissions = Object.hasOwn(state.members, user.id) ? state.members[user.id].permissions : [];
   return (
     (taskFor(state, pr.taskId).ownerId === user.id && permissions.includes('edit')) || permissions.includes('merge')
   );
 }
-export function managePr(state: Workspace, user: Identity, pr: PullRequest): void {
+export function managePr(state: Pick<Workspace, 'members' | 'tasks'>, user: Identity, pr: PullRequest): void {
   authorize(state, user, 'read');
   demand(mayManagePr(state, user, pr), 'forbidden', '没有管理此变更请求的权限');
 }

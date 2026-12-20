@@ -4,9 +4,9 @@ import { CollaborationError, type Command, type DataRow, type Identity, type Rec
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { plan } from './engine.js';
-import { blockers, reviewRevision } from './governance.js';
 import { MemoryWorkspace } from './memory.testing.js';
 import { auditPage } from './reference.testing.js';
+import { blockers, reviewRevision } from './team-rules.js';
 
 /**
  * 退回修改与必须处理的讨论按分支延续（ADMIN-US-262 步骤五，AC#13，契约 C12「主干保护与一键合并」2026-12-03 拍板）：撤回或关闭变更请求

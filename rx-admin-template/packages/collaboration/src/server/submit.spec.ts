@@ -4,11 +4,11 @@ import { CollaborationError, type Command, type Commit, type DataRow, type Ident
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { plan } from './engine.js';
-import { blockers, progress, reviewRevision } from './governance.js';
 import { parseCommand } from './input.js';
 import { MemoryWorkspace } from './memory.testing.js';
 import type { Plan } from './plan.js';
 import { auditPage } from './reference.testing.js';
+import { blockers, progress, reviewRevision } from './team-rules.js';
 
 /**
  * 一步送审（ADMIN-US-262 步骤一，契约 C04 修订第 ① 项、D-19）：`submit` 一条命令建出待审核的变更请求并生成合并预览，

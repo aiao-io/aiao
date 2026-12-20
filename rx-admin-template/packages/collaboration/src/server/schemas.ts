@@ -1,27 +1,11 @@
 import { checkRecords } from '../checks.js';
 import { demand, type Check, type Command, type Identity, type Records, type Workspace } from '../model.js';
-import { parseSchemaManifest, recordKeys, schemaModel } from '../schema.js';
-import { expected } from './access.js';
+import { recordKeys, schemaModel } from '../schema.js';
 import { preloaded, type Plan, type Run } from './plan.js';
+import { schemaGuards } from './team-rules.js';
 
 /** 拒绝登记时最多返回的违规明细条数：全部共享记录都不合格时明细会很大，响应只带前面这些与总数。 */
 export const reportedViolations = 100;
-
-type SchemaCommand = Extract<Command, { type: 'schema' }>;
-
-/**
- * 登记新版本前的授权与状态校验：数据模式只由部署登记（ADMIN-US-246 AC#5，成员的会话含管理员一律拒绝），期望的当前版本一致、新清单
- * 合法且版本更高。返回解析后的新清单。
- */
-function schemaGuards(state: Workspace, user: Identity, command: SchemaCommand) {
-  demand(user.deploy, 'forbidden', '数据模式只由部署登记');
-  expected(state.schemaVersion, command.expectedVersion);
-  const schema = parseSchemaManifest(command.schema);
-  demand(schema.schemaVersion > state.schemaVersion, 'invalid', '数据模式版本必须递增', {
-    current: state.schemaVersion
-  });
-  return schema;
-}
 
 /**
  * 共享记录在新清单下的违规明细：先看结构，实体不在清单里报在 `$record` 上、字段不在清单里逐个报出；

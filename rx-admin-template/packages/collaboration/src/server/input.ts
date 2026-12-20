@@ -1,7 +1,7 @@
 import { parseCommits } from '../commit.js';
 import { demand, type AuditQuery, type Command, type HistoryQuery } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
-import { mergeMessage } from './governance.js';
+import { mergeMessage } from './team-rules.js';
 type Rule = (value: unknown) => boolean;
 /** 命令文本的长度上限，与提交消息的上限相同。 */
 const maxText = 10000;

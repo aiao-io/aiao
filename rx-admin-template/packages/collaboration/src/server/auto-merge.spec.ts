@@ -4,9 +4,9 @@ import type { Command, Commit, Identity, Permission, Records, Workspace } from '
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { auditPr } from './engine.js';
-import { reviewRevision } from './governance.js';
 import { parseCommand } from './input.js';
 import { MemoryWorkspace, setMember } from './memory.testing.js';
+import { reviewRevision } from './team-rules.js';
 
 /**
  * 批准并合并与通过后自动合并（ADMIN-US-263 交付阶段第 3 步，契约 C05 修订第 ④、⑤ 项、C06 补充第 ② 项）：在内存引擎上走完整的命令流程

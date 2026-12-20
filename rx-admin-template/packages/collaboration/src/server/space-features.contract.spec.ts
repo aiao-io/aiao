@@ -17,8 +17,8 @@ import {
   spaceFeatureState,
   type SpaceFeature
 } from '../space-features.js';
-import { reviewRevision } from './governance.js';
 import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
+import { reviewRevision } from './team-rules.js';
 
 /**
  * 功能权限表与引擎授权的契约矩阵（ADMIN-US-242 AC#7，契约 C08「入口所需的权限与命令相同，不得更宽」）：对含查看权的全部 32 种

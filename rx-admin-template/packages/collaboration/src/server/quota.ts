@@ -3,6 +3,7 @@ import {
   type Commit,
   type Environment,
   type QuotaItem,
+  type QuotaLimits,
   type QuotaSettings,
   type Workspace,
   type WorkspaceUsage
@@ -40,8 +41,36 @@ export const commitBytes = (commit: Pick<Commit, 'units'>): number =>
   encoder.encode(JSON.stringify(commit.units)).length;
 
 /**
- * 写入新版本之前的配额判定（三项依次，见文件说明）。只计这次真正新增的版本（重发已接受的版本不重复计）。通过时把这次的上限记进
- * `effects.quota`，写回据此做条件累加。
+ * 写入新版本之前的配额判定（三项依次，见文件说明），只判不写：阶段 C 起平台扩展的 `beforeUpload` 在引用锁之下用它（ADMIN-US-290，
+ * `team-rules.ts`），引擎的 {@link assertQuota} 也用它。只计这次真正新增的版本（重发已接受的版本不重复计）。
+ *
+ * @param state - 带配额覆盖值、用量与写入者分支用量的状态
+ * @param userId - 写入者
+ * @param commits - 这次新增的版本
+ * @param settings - 部署级默认值
+ * @returns 这次生效的上限（写回据此做条件累加）
+ */
+export function quotaGuard(
+  state: Pick<Workspace, 'quota' | 'usage' | 'memberUsage'>,
+  userId: string,
+  commits: readonly Pick<Commit, 'units'>[],
+  settings: QuotaSettings
+): QuotaLimits {
+  const limits = quotaLimits(state, settings);
+  const bytes = commits.reduce((sum, commit) => sum + commitBytes(commit), 0);
+  const mine = state.memberUsage[userId] ?? { versions: 0, bytes: 0 };
+  const refuse = (item: QuotaItem, used: number, quota: number) =>
+    demand(false, 'limit', '超过工作台的配额', { item, used, quota });
+  if (state.usage.storage + bytes > limits.storage) refuse('storage', state.usage.storage, limits.storage);
+  if (mine.versions + commits.length > limits.memberVersions)
+    refuse('member-versions', mine.versions, limits.memberVersions);
+  if (mine.bytes + bytes > limits.memberBytes) refuse('member-bytes', mine.bytes, limits.memberBytes);
+  if (state.usage.versions >= limits.versions) refuse('versions', state.usage.versions, limits.versions);
+  return limits;
+}
+
+/**
+ * 写入新版本之前的配额判定（{@link quotaGuard}）。通过时把这次的上限记进 `effects.quota`，写回据此做条件累加。
  *
  * @param state - 局部状态（带用量与写入者的分支用量）
  * @param userId - 写入者
@@ -56,17 +85,7 @@ export function assertQuota(
   settings: QuotaSettings,
   effects: Effects
 ): void {
-  const limits = quotaLimits(state, settings);
-  const bytes = commits.reduce((sum, commit) => sum + commitBytes(commit), 0);
-  const mine = state.memberUsage[userId] ?? { versions: 0, bytes: 0 };
-  const refuse = (item: QuotaItem, used: number, quota: number) =>
-    demand(false, 'limit', '超过工作台的配额', { item, used, quota });
-  if (state.usage.storage + bytes > limits.storage) refuse('storage', state.usage.storage, limits.storage);
-  if (mine.versions + commits.length > limits.memberVersions)
-    refuse('member-versions', mine.versions, limits.memberVersions);
-  if (mine.bytes + bytes > limits.memberBytes) refuse('member-bytes', mine.bytes, limits.memberBytes);
-  if (state.usage.versions >= limits.versions) refuse('versions', state.usage.versions, limits.versions);
-  effects.quota = limits;
+  effects.quota = quotaGuard(state, userId, commits, settings);
 }
 
 /**
