@@ -15,7 +15,9 @@ import type { StackKeys } from './types.js';
  * - 失败按应用同一份映射（`client/member-errors.ts` 的 {@link memberWireError}）写成命令入口的错误形状 `{ status, body: { error, message } }`，
  *   用例里的状态码、错误码与中文提示不变；
  * - 邀请的令牌由服务端生成：用例给的 `tokenHash` 只是一个名字，邀请成功之后记下它对应的服务端令牌，之后的接受与拒绝带同一个名字时换成
- *   服务端令牌（{@link serverToken}）。
+ *   服务端令牌（{@link serverToken}）；
+ * - 请求经 Kong 与 PostgREST，网关偶尔自己回 502、503、504（成员动作多的用例里一百多次请求撞上一次就失败）：这几种至多再发几次
+ *   （{@link retryingGateway}）。用例经 `failNextCommands` 注入的失败、PostgREST 的应答与没有收到响应都原样交回，注入与丢回执的语义不变。
  */
 
 /** 六种成员与邀请命令各自对应的平台 RPC。 */
@@ -132,7 +134,7 @@ export async function memberCall(
   command: Readonly<Record<string, unknown>>
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const client = createClient(stack.supabaseUrl, stack.supabaseKey, {
-    global: { fetch: fetcher },
+    global: { fetch: retryingGateway(fetcher) },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
   });
   const call = prepare(new TeamMembersClient(client), teamId, command);
@@ -142,6 +144,56 @@ export async function memberCall(
     const wire = memberWireError(error);
     return { status: wire.status, body: { error: wire.error, message: wire.message } };
   }
+}
+
+/** 网关错误最多发几次（第一次加重发）。 */
+export const gatewayAttempts = 4;
+/** 重发之前的等待（毫秒）：第一次重发等 250，之后每次翻倍。 */
+const gatewayDelayMs = 250;
+/** 网关会回的状态码。 */
+const gatewayStatuses: readonly number[] = Object.freeze([502, 503, 504]);
+/** PostgREST 没有执行请求就回的 503：正在重载结构缓存（与读取的 `settledRead` 同一种）。 */
+const notExecuted: readonly string[] = Object.freeze(['PGRST002']);
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+/**
+ * 这个应答是不是网关自己给的错误、可以按原样重发：状态是 502、503、504，正文不是 PostgREST 的错误（PostgREST 的错误带 `code`，SQLSTATE 或
+ * `PGRST*`；只有「正在重载结构缓存」算没有执行），也不是用例注入的（`failNextCommands` 回命令入口的形状，带 `error`）。Kong 的错误正文只有
+ * `message`，或者干脆不是 JSON（网关的 HTML 错误页）。
+ */
+async function fromGateway(response: Response): Promise<boolean> {
+  if (!gatewayStatuses.includes(response.status)) return false;
+  const text = await response.clone().text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return true;
+  }
+  if (!body || typeof body !== 'object') return true;
+  const { code, error } = body as { code?: unknown; error?: unknown };
+  if (error !== undefined) return false;
+  return code === undefined || (typeof code === 'string' && notExecuted.includes(code));
+}
+
+/**
+ * 给成员与邀请 RPC 的 fetch 包一层：网关自己给的 502、503、504（{@link fromGateway}）按原样重发，至多 {@link gatewayAttempts} 次，等待
+ * 250、500、1000 毫秒；其余应答（成功、PostgREST 的拒绝与 SQLSTATE、用例注入的失败）与没有收到响应（抛出）都原样交回。六个 RPC 由
+ * 版本、代次的比较交换或状态守着（预期值为 NULL 由平台拒绝），重发不会重复生效；网关在请求已执行之后才出错时，重发得到的是比较交换的
+ * 拒绝，用例照样看到失败，不会被当成成功。
+ *
+ * @param fetcher - 原来的 fetch
+ * @param wait - 重发之前的等待，测试可注入
+ * @returns 包了一层的 fetch
+ */
+export function retryingGateway(fetcher: typeof fetch, wait: (ms: number) => Promise<void> = pause): typeof fetch {
+  return async (input, init) => {
+    for (let attempt = 1; ; attempt++) {
+      const response = await fetcher(input, init);
+      if (attempt >= gatewayAttempts || !(await fromGateway(response))) return response;
+      await wait(gatewayDelayMs * 2 ** (attempt - 1));
+    }
+  };
 }
 
 /** 没有响应体的状态码（`Response` 不能给它们带正文）。 */
