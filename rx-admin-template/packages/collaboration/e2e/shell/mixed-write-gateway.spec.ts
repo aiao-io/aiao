@@ -6,6 +6,7 @@ import { diffRecords } from '../../src/changes.js';
 import type { Records } from '../../src/model.js';
 import { fixtures, roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
 import { exchangeCommit } from '../support/api.js';
+import { bearerFetch, memberCall } from '../support/members.js';
 
 /**
  * 混合写入（ADMIN-EPIC-011）各故事里「绕过界面」的验收：在全栈用例的一次性栈上，以真实账号经网关直接请求 PostgREST
@@ -121,6 +122,21 @@ async function signIn(fixture: RoleFixture, account: Account): Promise<Session> 
 async function unverify(request: APIRequestContext, account: Account) {
   const response = await request.get(`${fixtures}/__email-confirmed?userId=${account.id}&confirmed=0`);
   expect(response.ok(), await response.text()).toBe(true);
+}
+
+/**
+ * 以成员的会话调平台的成员与邀请命令（ADMIN-US-290 阶段 M 起成员动作不经命令入口，见支持层 {@link memberCall}），期望成功。
+ * 用例文件里的这处传输助手改动按 D-43 第 7 项获批。
+ */
+async function memberCommand(
+  fixture: RoleFixture,
+  actor: Session,
+  workspace: RoleSpace,
+  body: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const result = await memberCall(bearerFetch(actor.token), fixture, workspace.teamId, body);
+  expect(result.status, `${String(body['type'])}: ${JSON.stringify(result.body)}`).toBe(200);
+  return result.body;
 }
 
 /** 经命令入口提交一条协作命令（与浏览器同一条写路径），期望成功。 */
@@ -1159,7 +1175,7 @@ test(
       admin,
       `admin_members?${where}&user_id=eq.${holder.id}&select=generation`
     );
-    await command(request, admin, workbench, {
+    await memberCommand(fixture, admin, workbench, {
       type: 'member',
       userId: holder.id,
       permissions: ['read', 'edit', 'comment', 'review', 'merge', 'manage'],
