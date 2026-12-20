@@ -29,7 +29,7 @@ test('英文提问表单的文档链接打开英文站点', () => {
 test('英文 README 直达的官网文档都有英文源文件', () => {
   const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
   const sources = new URL('../../website/i18n/en/docusaurus-plugin-content-docs/current/', import.meta.url);
-  const links = [...readme.matchAll(/\]\((https:\/\/rx\.aiao\.io\/(?:en\/)?docs\/[^)#?]*)/g)];
+  const links = [...readme.matchAll(/\]\((https:\/\/docs\.aiao\.io\/(?:en\/)?docs\/[^)#?]*)/g)];
   assert.ok(links.length > 0);
   for (const [, href] of links) {
     const route = new URL(href).pathname;
