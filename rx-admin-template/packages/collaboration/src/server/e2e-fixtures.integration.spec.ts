@@ -26,8 +26,9 @@ const realItem = randomUUID();
 /** 主干上的一件商品，等同于一次合并的结果（发布触发器随之更新公开投影）。 */
 async function put(workspace: { teamId: string; appId: string }, id: string, visibility: 'public' | 'internal') {
   await db.pool.query(
-    `INSERT INTO public.shared_records (team_id, app_id, record_id, entity, fields) VALUES ($1, $2, $3, 'CatalogItem', $4)
-     ON CONFLICT (team_id, app_id, record_id) DO UPDATE SET fields = EXCLUDED.fields`,
+    `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
+     VALUES ($1, $2, 'catalog', 'CatalogItem', $3, $4)
+     ON CONFLICT (team_id, app_id, namespace, entity, entity_id) DO UPDATE SET fields = EXCLUDED.fields`,
     [
       workspace.teamId,
       workspace.appId,

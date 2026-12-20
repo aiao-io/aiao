@@ -105,11 +105,12 @@ const myOrders = async (who: Identity) =>
   );
 const orderCount = async () =>
   Number((await db.pool.query("SELECT count(*) AS n FROM public.admin_orders WHERE source = 'customer'")).rows[0].n);
-/** 以迁移所有者在部署的工作台主干上放一条商品（触发器发布公开的那些）。 */
+/** 以迁移所有者在部署的工作台主干（平台的 `rx_team.records`，ADMIN-US-290 阶段 C）上放一条商品（触发器发布公开的那些）。 */
 async function putProduct(id: string, fields: Record<string, unknown>) {
   await db.pool.query(
-    `INSERT INTO public.shared_records (team_id, app_id, record_id, entity, fields) VALUES ($1, $2, $3, 'CatalogItem', $4)
-     ON CONFLICT (team_id, app_id, record_id) DO UPDATE SET fields = EXCLUDED.fields`,
+    `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
+     VALUES ($1, $2, 'catalog', 'CatalogItem', $3, $4)
+     ON CONFLICT (team_id, app_id, namespace, entity, entity_id) DO UPDATE SET fields = EXCLUDED.fields`,
     [workspace.teamId, workspace.appId, id, JSON.stringify(fields)]
   );
 }
@@ -523,7 +524,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
       try {
         await holder.query('BEGIN');
         await holder.query(
-          'UPDATE public.shared_records SET fields = fields || $2::jsonb WHERE team_id = $3 AND record_id = $1',
+          "UPDATE rx_team.records SET fields = fields || $2::jsonb WHERE team_id = $3 AND entity = 'CatalogItem' AND entity_id = $1",
           [record, JSON.stringify(patch), workspace.teamId]
         );
         let settled = false;
