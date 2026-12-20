@@ -6,13 +6,19 @@ import { fileURLToPath } from 'node:url';
 import {
   captureTeamGuardTriggers,
   clientTeamFunctions,
+  clientTeamPublicObjects,
   memberGuardTriggers,
   memberGuardTriggersSql,
   platformTeamTriggers,
   productOverrides,
+  readInstallBaseline,
+  requireMemberGuards,
   teamClientAccessSql,
   type AdminTeamTrigger,
-  type AdminTeamTriggerRow
+  type AdminTeamTriggerRow,
+  type ClientPublicObject,
+  type InstallBaseline,
+  type MemberGuardEntry
 } from './install-check.js';
 import { applyMigrations } from './migrate.js';
 import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlStatement } from './sql-statements.js';
@@ -27,9 +33,10 @@ import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlSt
  *   平台 US-335），在产品迁移里同时给出 `team:<团队>` 与 `team:<团队>:app:<应用>`。团队 SQL 不创建、不替换授权函数，重跑它
  *   不会出现拒绝窗口。阶段 M 起成员与邀请只经团队 SQL 03、04 授给 authenticated 的六个命令写（ADMIN-US-290 阶段 M），客户端能执行的
  *   `rx_team_*` 函数必须恰好是允许名单：安装在每个文件自己的事务里、提交之前核对（{@link teamClientGuardSql}），平台多给了一个函数、
- *   给了访客或改了签名时这个文件回滚（失败关闭）；同一处另核对客户端碰不到 `rx_team` 模式与它的表、守着成员命令的触发器没有被删掉或
- *   停用。文件里外层 `BEGIN;`/`COMMIT;` 之外不能有任何事务控制（中途提交会让核对落空），执行之前就拒绝。Admin 的成员规则与触发器在产品迁移与初始化里，团队 SQL 重跑不删它们；还没有团队
- *   之前六个命令无从调用（每个命令都要调用者是团队成员），所以首次安装在产品迁移建出触发器之前也没有绕过 Admin 守卫的窗口。
+ *   给了访客或改了签名时这个文件回滚（失败关闭）；同一处另核对客户端碰不到 `rx_team` 模式与它的表、守着成员命令的触发器没有被删掉、
+ *   停用或改掉含义（定义与调用的函数按安装基线的 `memberGuards` 核对），以及这个文件在 `public` 里建出或改动的、客户端能访问的对象都在
+ *   允许名单里（与文件事务开头的快照比）。文件里外层 `BEGIN;`/`COMMIT;` 之外不能有任何事务控制（中途提交会让核对落空），执行之前
+ *   就拒绝。Admin 的成员规则与触发器在产品迁移与初始化里，团队 SQL 重跑不删它们；还没有团队之前六个命令无从调用（每个命令都要调用者是团队成员），所以首次安装在产品迁移建出触发器之前也没有绕过 Admin 守卫的窗口。
  * - 首次安装只面向空库：系统表、同步函数、工具函数与生产权限四份脚本放在同一个事务里，任一份失败整体回滚。系统表脚本末尾的整库授权
  *   与关掉日志表、分支表、远端身份表行级安全的那一段，由同一事务里随后的生产权限脚本收回，别的连接看不到这段宽松的状态。
  * - 已按本安装集装好的库走升级：平台的增量脚本、同步函数、工具函数与生产权限脚本同一个事务（平台的升级指引，不重跑系统表脚本）。
@@ -52,8 +59,8 @@ export interface InstallConnection {
 }
 
 /**
- * 安装与只重跑产品迁移用的单个连接（`pg.Client` 或连接池借出的连接）：平台事务、团队 SQL 每个文件的「原文、核对、提交」都跨好几条
- * 消息，必须落在同一个连接上，连接池会把它们分给不同的连接。连接池（`pg.Pool`，带 `totalCount` 计数）在编译期被拒绝；`.mjs` 脚本
+ * 安装与只重跑产品迁移用的单个连接（`pg.Client` 或连接池借出的连接）：平台事务、团队 SQL 每个文件的「开头到 BEGIN、快照、其余部分、
+ * 核对、提交」都跨好几条消息，必须落在同一个连接上，连接池会把它们分给不同的连接。连接池（`pg.Pool`，带 `totalCount` 计数）在编译期被拒绝；`.mjs` 脚本
  * 绕过类型传进来时，在发出任何语句之前报错。调用方自己借出连接、用完归还，与发布流水线的 `bootstrap --install` 一样。
  */
 export type SingleConnection = InstallConnection & { readonly totalCount?: never };
@@ -110,27 +117,105 @@ const teamPublicRelations = Object.freeze(['rx_team_refs']);
 
 /** 写成 SQL 的字符串字面量。 */
 const sqlLiteral = (text: string) => `'${text.replaceAll("'", "''")}'`;
+/** 写成 SQL 的文本数组字面量（空数组同样带类型）。 */
+const textArray = (values: readonly string[]) => `ARRAY[${values.map(sqlLiteral).join(', ')}]::text[]`;
 /** {@link clientTeamFunctions} 写成 SQL 的签名数组字面量。 */
-const clientSignatures = `ARRAY[${clientTeamFunctions.map(sqlLiteral).join(', ')}]::text[]`;
+const clientSignatures = textArray(clientTeamFunctions);
+
+/** 团队 SQL 一个文件提交之前要核对的守卫触发器，连同安装基线记下的含义（定义与调用的函数的定义摘要）。 */
+export type PinnedGuardTrigger = AdminTeamTrigger & Readonly<MemberGuardEntry>;
+/** `public` 里一个对象在团队 SQL 文件事务开头的样子：标识（`f:<oid>` 或 `r:<oid>`）与指纹（{@link publicObjectsSnapshotSql}）。 */
+export interface PublicObjectState {
+  readonly key: string;
+  readonly state: string;
+}
+
 /**
- * 在团队 SQL 每个文件自己的事务里、提交之前执行的核对（ADMIN-US-290 阶段 M，失败关闭）。三件事，任一有偏差就报错、列出全部偏差，这个
- * 文件的事务回滚，偏差不会以开着的状态提交：
+ * `public` 里的函数与表、视图、序列，每个一行（ADMIN-US-290 阶段 M 复核）：标识、类别（`function` / `relation`）、类型、名称（函数带参数名的
+ * 签名）、是否定义者权限、访客与登录账号实际生效的权限（`PUBLIC` 的授权两者都算，写成 `anon [EXECUTE], authenticated [EXECUTE]`，谁都没有
+ * 时为空）与指纹。指纹取目录里的原值、不经 `pg_get_*def()` 还原（不随 `search_path` 变）：函数是参数、函数体、`SET` 的配置、定义者权限、
+ * 所有者、语言、易变性与严格性；表、视图与序列是所有者、选项（含 `security_barrier`、`security_invoker`）、行级安全开关、视图的规则、列与
+ * 策略；两者都含客户端的权限。同一个事务里前后两次读，指纹相同就是这个文件没碰过它。
+ */
+const publicObjectsSql = `
+    SELECT 'f:' || p.oid::text AS key, 'function' AS class,
+      CASE p.prokind WHEN 'p' THEN 'procedure' WHEN 'a' THEN 'aggregate' WHEN 'w' THEN 'window function' ELSE 'function' END AS kind,
+      p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS name, p.prosecdef AS definer, cl.clients,
+      pg_catalog.md5(pg_catalog.concat_ws('|', p.proname, p.proargtypes, p.prokind, p.prosecdef, p.proowner, p.prolang, p.prosrc,
+        p.probin, p.proconfig, p.provolatile, p.proisstrict, p.proleakproof, p.proparallel, p.proretset, p.prorettype, cl.clients)) AS state
+    FROM pg_catalog.pg_proc p
+      CROSS JOIN LATERAL (SELECT pg_catalog.array_to_string(ARRAY(
+        SELECT r.role || ' [EXECUTE]' FROM pg_catalog.unnest(ARRAY['anon', 'authenticated']) WITH ORDINALITY AS r(role, position)
+        WHERE pg_catalog.has_function_privilege(r.role, p.oid, 'EXECUTE') ORDER BY r.position), ', ') AS clients) AS cl
+    WHERE p.pronamespace = 'public'::regnamespace
+    UNION ALL
+    SELECT 'r:' || c.oid::text, 'relation',
+      CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view'
+        WHEN 'm' THEN 'materialized view' WHEN 'S' THEN 'sequence' ELSE 'foreign table' END,
+      c.relname::text, false, cl.clients,
+      pg_catalog.md5(pg_catalog.concat_ws('|', c.relname, c.relkind, c.relowner, c.reloptions, c.relrowsecurity, c.relforcerowsecurity,
+        (SELECT pg_catalog.string_agg(w.ev_action::text, ',' ORDER BY w.rulename) FROM pg_catalog.pg_rewrite w WHERE w.ev_class = c.oid),
+        (SELECT pg_catalog.string_agg(a.attname || ' ' || a.atttypid::text, ',' ORDER BY a.attnum)
+          FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
+        (SELECT pg_catalog.string_agg(pg_catalog.concat_ws(' ', pol.polname, pol.polcmd, pol.polpermissive, pol.polroles,
+            pol.polqual::text, pol.polwithcheck::text), ',' ORDER BY pol.polname)
+          FROM pg_catalog.pg_policy pol WHERE pol.polrelid = c.oid),
+        cl.clients)) AS state
+    FROM pg_catalog.pg_class c
+      CROSS JOIN LATERAL (SELECT pg_catalog.array_to_string(ARRAY(
+        SELECT r.role || ' [' || h.held || ']'
+        FROM pg_catalog.unnest(ARRAY['anon', 'authenticated']) WITH ORDINALITY AS r(role, position)
+          CROSS JOIN LATERAL (SELECT pg_catalog.array_to_string(ARRAY(
+            SELECT x.privilege
+            FROM pg_catalog.unnest(CASE WHEN c.relkind = 'S' THEN ARRAY['USAGE', 'SELECT', 'UPDATE']
+              ELSE ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] END)
+              WITH ORDINALITY AS x(privilege, position)
+            WHERE CASE WHEN c.relkind = 'S' THEN pg_catalog.has_sequence_privilege(r.role, c.oid, x.privilege)
+              ELSE pg_catalog.has_table_privilege(r.role, c.oid, x.privilege) END
+            ORDER BY x.position), ', ') AS privileges) AS t
+          CROSS JOIN LATERAL (SELECT CASE WHEN t.privileges <> '' THEN t.privileges
+            WHEN c.relkind <> 'S' AND pg_catalog.has_any_column_privilege(r.role, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+              THEN 'column privileges' ELSE '' END AS held) AS h
+        WHERE h.held <> ''
+        ORDER BY r.position), ', ') AS clients) AS cl
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')`;
+/** 团队 SQL 每个文件的事务开头读的 `public` 对象快照（{@link publicObjectsSql} 的标识与指纹），交给这个文件的核对。 */
+export const publicObjectsSnapshotSql = `SELECT o.key, o.state FROM (${publicObjectsSql}) AS o ORDER BY 1`;
+
+/** 读 `public` 对象的快照（{@link publicObjectsSnapshotSql}）。 */
+async function capturePublicObjects(connection: InstallConnection): Promise<PublicObjectState[]> {
+  const { rows } = await connection.query(publicObjectsSnapshotSql);
+  return rows.map(row => ({ key: String(row['key']), state: String(row['state']) }));
+}
+
+/**
+ * 在团队 SQL 每个文件自己的事务里、提交之前执行的核对（ADMIN-US-290 阶段 M 与复核，失败关闭）。先撤掉这个文件在事务里改的 `search_path`
+ * （`SET LOCAL search_path TO DEFAULT`：触发器的定义与基线、事务开头读到的一样按会话默认的设置写出），再核对四件事，任一有偏差就报错、
+ * 列出全部偏差，这个文件的事务回滚，偏差不会以开着的状态提交：
  * 1. `public` 里名字以 `rx_team_` 开头的函数，访客与登录账号实际生效的执行权（`has_function_privilege`，`PUBLIC` 的授权两者都算有）必须
  *    恰好是允许名单（{@link clientTeamFunctions}）——名单里的只给登录账号，名单外的谁都不能执行。签名带参数名：平台改了某个命令的参数名
  *    或类型、加了同名的重载，新签名不在名单里，照样报出；之后跟着平台改名单（连同安装基线），先看过新函数再放进来。
  * 2. 访客与登录账号碰不到 `rx_team`：模式的 USAGE、表、视图与序列上的任何权限（含列权限）都不能有（{@link teamClientAccessSql}，与安装集
  *    核对同一条查询）。
  * 3. `triggers` 里守着成员命令的触发器（平台的邀请组合触发器从建出它的 04 起，Admin 的五个与之前就在的那些由调用方给出）都在、调用的
- *    函数不变、对普通会话生效。
+ *    函数不变、对普通会话生效，定义（时机、事件、`UPDATE OF` 的列与 WHEN 条件）与调用的函数的定义摘要是安装基线记下的那一份
+ *    （{@link PinnedGuardTrigger}）：`CREATE OR REPLACE TRIGGER … WHEN (false)` 或把触发器函数换成直接放行同样报出。
+ * 4. 这个文件在 `public` 里建出或改动的对象（与 `snapshot`，即这个文件事务开头读到的快照比：标识不在快照里是新建，指纹不同是改动），访客或
+ *    登录账号能执行或读写的，名字以 `rx_team_` 开头的函数（第 1 条管）之外，必须在 {@link clientTeamPublicObjects} 里、客户端的权限与名单
+ *    一致；偏差写明对象、新建还是改动、是否定义者权限与客户端的权限。之前就在、这个文件没碰过的对象（Admin 自己的）不算。
  *
  * 只核对，不收回、不授予：阶段 M 的六个成员与邀请命令本来就由团队 SQL 03、04 授给登录账号。名单里的函数要等建出它的那个文件执行之后才在，
  * 所以前面的文件只核对已经建出的函数；`complete` 为 true（最后一个文件）时另要求名单里的都在。
  *
- * @param options - `complete`：这是最后一个团队 SQL 文件，名单里的函数都要在；`triggers`：这个文件提交之前必须在、生效的触发器
- *   （{@link guardTriggersAfter}）
+ * @param options - `complete`：这是最后一个团队 SQL 文件，名单里的函数都要在；`triggers`：这个文件提交之前必须在、生效、含义不变的触发器
+ *   （{@link guardTriggersAfter}）；`snapshot`：这个文件事务开头 `public` 里的对象（{@link publicObjectsSnapshotSql}）
  * @returns 一条 `DO` 语句
  */
-export function teamClientGuardSql(options: { complete: boolean; triggers: readonly AdminTeamTrigger[] }): string {
+export function teamClientGuardSql(options: {
+  complete: boolean;
+  triggers: readonly PinnedGuardTrigger[];
+  snapshot: readonly PublicObjectState[];
+}): string {
   const absent =
     options.complete ?
       `
@@ -145,6 +230,7 @@ export function teamClientGuardSql(options: { complete: boolean; triggers: reado
 DECLARE
   drifted text[];
 BEGIN
+  SET LOCAL search_path TO DEFAULT;
   SELECT ARRAY(
     SELECT pg_catalog.format('public.%s (executable by %s instead of %s)', f.signature, f.actual, f.expected)
     FROM (
@@ -159,42 +245,81 @@ BEGIN
       CASE WHEN e.signature = ANY (${clientSignatures}) THEN 'authenticated' ELSE 'nobody' END AS expected) AS f
     WHERE f.actual <> f.expected
     ORDER BY 1) INTO drifted;${absent}
-  SELECT drifted || ARRAY(${teamClientAccessSql}) INTO drifted;${guardTriggersSql(options.triggers)}
+  SELECT drifted || ARRAY(${teamClientAccessSql}) INTO drifted;${guardTriggersSql(options.triggers)}${publicObjectsGuardSql(options.snapshot)}
   IF pg_catalog.cardinality(drifted) > 0 THEN
-    RAISE EXCEPTION 'Team SQL would leave the member commands unguarded: %. Admin only lets clients (anon, authenticated) execute the functions in clientTeamFunctions, each by authenticated only, gives clients no access to the rx_team schema or its tables, and keeps the triggers guarding the member commands (memberGuardTriggers) present and enabled, so this team SQL file is rolled back instead of committing it; review the change and update install-check.ts (with the install baseline) together with the platform SQL',
+    RAISE EXCEPTION 'Team SQL would leave the member commands unguarded or open objects in public to clients: %. Admin only lets clients (anon, authenticated) execute the functions in clientTeamFunctions, each by authenticated only, gives clients no access to the rx_team schema or its tables, keeps the triggers guarding the member commands (memberGuardTriggers) present, enabled and defined as recorded in the install baseline (memberGuards: the trigger definition and the md5 of the definition of its function), and lets a team SQL file create or change no other object in public that clients can execute or read than those in clientTeamPublicObjects, with the client privileges listed there, so this team SQL file is rolled back instead of committing it; review the change and update install-check.ts (with the install baseline) together with the platform SQL',
       pg_catalog.array_to_string(drifted, '; ');
   END IF;
 END
 $guard_team_client_functions$`;
 }
 
-/** {@link teamClientGuardSql} 里核对触发器的那一段：给出的每个触发器都在、调用的函数不变、对普通会话生效（`O`）。没有要核对的时为空。 */
-function guardTriggersSql(triggers: readonly AdminTeamTrigger[]): string {
+/**
+ * {@link teamClientGuardSql} 里核对触发器的那一段：给出的每个触发器都在、调用的函数不变、对普通会话生效（`O`），定义与调用的函数的定义
+ * 摘要是安装基线的那一份；一个触发器有几处偏差就报几条。没有要核对的时为空。
+ */
+function guardTriggersSql(triggers: readonly PinnedGuardTrigger[]): string {
   if (triggers.length === 0) return '';
-  const keys = `ARRAY[${triggers.map(trigger => sqlLiteral(trigger.key)).join(', ')}]::text[]`;
-  const functions = `ARRAY[${triggers.map(trigger => sqlLiteral(trigger.function)).join(', ')}]::text[]`;
+  const column = (pick: (trigger: PinnedGuardTrigger) => string) =>
+    `pg_catalog.unnest(${textArray(triggers.map(pick))})`;
   return `
   SELECT drifted || ARRAY(
-    SELECT pg_catalog.format('%s (%s)', e.key, CASE WHEN t.key IS NULL THEN 'missing'
-        WHEN t.function <> e.fn THEN pg_catalog.format('calls %s instead of %s', t.function, e.fn)
-        ELSE pg_catalog.format('tgenabled %s instead of O', t.enabled) END)
-    FROM ROWS FROM (pg_catalog.unnest(${keys}), pg_catalog.unnest(${functions})) AS e(key, fn)
-    LEFT JOIN (${memberGuardTriggersSql}) AS t ON t.key = e.key
-    WHERE t.key IS NULL OR t.function <> e.fn OR t.enabled <> 'O'
+    SELECT pg_catalog.format('%s (%s)', e.key, i.issue)
+    FROM ROWS FROM (${column(trigger => trigger.key)}, ${column(trigger => trigger.function)},
+        ${column(trigger => trigger.definition)}, ${column(trigger => trigger.functionDigest)}) AS e(key, fn, definition, digest)
+      LEFT JOIN (${memberGuardTriggersSql}) AS t ON t.key = e.key
+      CROSS JOIN LATERAL pg_catalog.unnest(CASE WHEN t.key IS NULL THEN ARRAY['missing'] ELSE ARRAY[
+        CASE WHEN t.function <> e.fn THEN pg_catalog.format('calls %s instead of %s', t.function, e.fn) END,
+        CASE WHEN t.enabled <> 'O' THEN pg_catalog.format('tgenabled %s instead of O', t.enabled) END,
+        CASE WHEN t.definition <> e.definition
+          THEN pg_catalog.format('defined as %s instead of %s', t.definition, e.definition) END,
+        CASE WHEN t.function_digest <> e.digest
+          THEN pg_catalog.format('function %s has definition md5 %s instead of %s', t.function, t.function_digest, e.digest) END
+      ] END) AS i(issue)
+    WHERE i.issue IS NOT NULL
     ORDER BY 1) INTO drifted;`;
 }
 
 /**
- * 一个团队 SQL 文件提交之前必须在、生效的守卫触发器（{@link memberGuardTriggers}）：平台的触发器从建出它的那个文件起（{@link
- * platformTeamTriggers} 的 `createdBy`），加上这个文件执行之前就在、调用的函数对、对普通会话生效的那些（重装时 Admin 的五个已由上一次的
- * 产品迁移建出）。团队 SQL 不能删掉或停用它们；之前就缺了或停用的（不是这个文件干的）不拦，随后的产品迁移把 Admin 的重建，安装集核对
- * 在安装之后再看一遍。
+ * {@link teamClientGuardSql} 里核对 `public` 对象的那一段：与事务开头的快照比，这个文件建出或改动的、客户端能访问的对象，名字以 `rx_team_`
+ * 开头的函数之外，不在 {@link clientTeamPublicObjects} 里或客户端的权限与名单不同的逐个报出。
+ */
+function publicObjectsGuardSql(snapshot: readonly PublicObjectState[]): string {
+  const allowed = (pick: (object: ClientPublicObject) => string) =>
+    `pg_catalog.unnest(${textArray(clientTeamPublicObjects.map(pick))})`;
+  return `
+  SELECT drifted || ARRAY(
+    SELECT pg_catalog.format('public.%s (%s %s by this file%s, clients %s%s)', o.name, o.kind,
+        CASE WHEN s.key IS NULL THEN 'created' ELSE 'changed' END, CASE WHEN o.definer THEN ', security definer' ELSE '' END,
+        o.clients, CASE WHEN a.name IS NULL THEN ', not in clientTeamPublicObjects' ELSE ' instead of ' || a.clients END)
+    FROM (${publicObjectsSql}) AS o
+      LEFT JOIN ROWS FROM (pg_catalog.unnest(${textArray(snapshot.map(object => object.key))}),
+        pg_catalog.unnest(${textArray(snapshot.map(object => object.state))})) AS s(key, state) ON s.key = o.key
+      LEFT JOIN ROWS FROM (${allowed(object => object.kind)}, ${allowed(object => object.name)},
+        ${allowed(object => object.clients)}) AS a(class, name, clients) ON a.class = o.class AND a.name = o.name
+    WHERE o.clients <> '' AND o.state IS DISTINCT FROM s.state
+      AND (a.name IS NULL OR a.clients <> o.clients)
+      AND NOT (o.class = 'function' AND pg_catalog.left(o.name, 8) = 'rx_team_')
+    ORDER BY 1) INTO drifted;`;
+}
+
+/**
+ * 一个团队 SQL 文件提交之前必须在、生效、含义不变的守卫触发器（{@link memberGuardTriggers}）：平台的触发器从建出它的那个文件起（{@link
+ * platformTeamTriggers} 的 `createdBy`），加上这个文件事务开头就在、调用的函数对、对普通会话生效、定义与调用的函数的定义摘要都是安装基线
+ * 那一份的那些（重装时 Admin 的五个已由上一次的产品迁移建出）。团队 SQL 不能删掉、停用或改掉它们的含义；之前就缺了、停用或与基线不同的
+ * （不是这个文件干的，例如升级时新的产品迁移要改 Admin 的触发器函数、旧的还在库里）不拦，随后的产品迁移把 Admin 的重建，安装集核对在安装
+ * 之后再看一遍。
  *
  * @param index - 团队 SQL 文件在 {@link teamScripts} 里的位置
- * @param before - 这个文件执行之前库里的守卫触发器（{@link captureTeamGuardTriggers}）
+ * @param before - 这个文件事务开头库里的守卫触发器（{@link captureTeamGuardTriggers}）
+ * @param pins - 安装基线记下的守卫触发器的含义（平台建的那几个由 {@link guardPins} 确认都有）
  * @returns 要核对的触发器，按键排序
  */
-function guardTriggersAfter(index: number, before: readonly AdminTeamTriggerRow[]): AdminTeamTrigger[] {
+function guardTriggersAfter(
+  index: number,
+  before: readonly AdminTeamTriggerRow[],
+  pins: Readonly<Record<string, MemberGuardEntry>>
+): PinnedGuardTrigger[] {
   const created = new Set<string>();
   for (const trigger of platformTeamTriggers) {
     const at = teamScripts.indexOf(trigger.createdBy);
@@ -204,11 +329,34 @@ function guardTriggersAfter(index: number, before: readonly AdminTeamTriggerRow[
       );
     if (at <= index) created.add(trigger.key);
   }
-  return memberGuardTriggers.filter(
-    trigger =>
-      created.has(trigger.key) ||
-      before.some(row => row.key === trigger.key && row.function === trigger.function && row.enabled === 'O')
-  );
+  const intact = (trigger: AdminTeamTrigger, pin: MemberGuardEntry) =>
+    before.some(
+      row =>
+        row.key === trigger.key &&
+        row.function === trigger.function &&
+        row.enabled === 'O' &&
+        row.definition === pin.definition &&
+        row.functionDigest === pin.functionDigest
+    );
+  return memberGuardTriggers.flatMap(trigger => {
+    const pin = pins[trigger.key];
+    return pin && (created.has(trigger.key) || intact(trigger, pin)) ? [{ ...trigger, ...pin }] : [];
+  });
+}
+
+/**
+ * 安装基线里守着成员命令的触发器的含义（{@link requireMemberGuards}），并确认平台建的那几个都有：安装从建出它们的文件起按基线核对，缺了就
+ * 无从核对，在执行任何 SQL 之前报错（失败关闭）。Admin 的触发器只在之前就在、与基线一致时核对，基线里没有某一个时在安装里不核对，由安装集
+ * 核对报出。
+ */
+function guardPins(baseline: InstallBaseline): Readonly<Record<string, MemberGuardEntry>> {
+  const pins = requireMemberGuards(baseline);
+  const absent = platformTeamTriggers.filter(trigger => !pins[trigger.key]).map(trigger => trigger.key);
+  if (absent.length)
+    throw new Error(
+      `The install baseline has no memberGuards entry for ${absent.join(', ')}: install checks the platform team triggers against it from the team SQL file that creates them; regenerate the baseline with ADMIN_UPDATE_INSTALL_BASELINE=1 (see deploy/README.md)`
+    );
+  return pins;
 }
 
 /** 团队 SQL 的事务外框：第一条语句是 `BEGIN`、最后一条是 `COMMIT`（不区分大小写，不带别的写法）。 */
@@ -216,15 +364,24 @@ const frameBegin = /^BEGIN$/i;
 const frameCommit = /^COMMIT$/i;
 /** 拒绝团队 SQL 文件时的说法（文件与原因由调用处补上）。 */
 const teamFrameHint =
-  'install.ts checks the client-executable rx_team_* functions, client access to rx_team and the member command guard triggers inside each team SQL transaction before its own COMMIT, so a team SQL file must be exactly one transaction: BEGIN; as its first statement, COMMIT; as its last, and no other transaction control (COMMIT, END, ROLLBACK, ABORT, BEGIN, START TRANSACTION, SAVEPOINT, RELEASE, PREPARE TRANSACTION) anywhere in between; the file was refused before any SQL ran, update it together with the platform SQL';
+  'install.ts checks the client-executable rx_team_* functions, client access to rx_team, the member command guard triggers and the client-accessible objects the file creates or changes in public inside each team SQL transaction before its own COMMIT, so a team SQL file must be exactly one transaction: BEGIN; as its first statement, COMMIT; as its last, and no other transaction control (COMMIT, END, ROLLBACK, ABORT, BEGIN, START TRANSACTION, SAVEPOINT, RELEASE, PREPARE TRANSACTION) anywhere in between; the file was refused before any SQL ran, update it together with the platform SQL';
+
+/** 团队 SQL 一个文件在安装里的两段（{@link openTeamTransaction}）。 */
+interface TeamFile {
+  /** 文件开头到它自己的 `BEGIN;`（含）：执行之后事务开着，安装在这里读守卫触发器与 `public` 对象的快照。 */
+  readonly begin: string;
+  /** 其余部分，去掉末尾的 `COMMIT;`：执行之后事务还开着，安装在同一个事务里执行 {@link teamClientGuardSql} 再提交。 */
+  readonly rest: string;
+}
 
 /**
- * 团队 SQL 一个文件去掉末尾的 `COMMIT;`：执行之后事务还开着，安装在同一个事务里执行 {@link teamClientGuardSql} 再提交。按顶层语句核对（{@link topLevelStatements}：注释、字符串与美元引用里的关键字不算）：第一条语句是 `BEGIN`、最后一条是
- * `COMMIT`，中间不能有任何事务控制（大小写不论，与别的语句写在同一行也算）——文件中途的 `commit;` 会把它之前的语句提前提交，
- * 核对在那之后才跑，等于绕过（ADMIN-US-290 阶段 M 评审）。字符串、注释或美元引用没有收尾、无法判定时同样拒绝。不是这个形状时
- * 在执行任何 SQL 之前抛错，写明文件与行号，不退回到让文件自己提交。
+ * 团队 SQL 一个文件按事务外框分成两段（{@link TeamFile}）：开头到 `BEGIN;`，与之后到末尾的 `COMMIT;` 之前；两段接起来就是原文去掉
+ * `COMMIT;`。按顶层语句核对（{@link topLevelStatements}：注释、字符串与美元引用里的关键字不算）：第一条语句是 `BEGIN`、最后一条是
+ * `COMMIT`，中间不能有任何事务控制（大小写不论，与别的语句写在同一行也算）——文件中途的 `commit;` 会把它之前的语句提前提交，核对在那之后
+ * 才跑，等于绕过（ADMIN-US-290 阶段 M 评审）。字符串、注释或美元引用没有收尾、无法判定时同样拒绝。不是这个形状时在执行任何 SQL 之前抛错，
+ * 写明文件与行号，不退回到让文件自己提交。
  */
-function openTeamTransaction(script: string, body: string): string {
+function openTeamTransaction(script: string, body: string): TeamFile {
   let statements: SqlStatement[];
   try {
     statements = topLevelStatements(body);
@@ -235,12 +392,13 @@ function openTeamTransaction(script: string, body: string): string {
     });
   }
   const first = statements.at(0);
+  const second = statements.at(1);
   const last = statements.at(-1);
   const framed = !!first && !!last && first !== last && frameBegin.test(first.text) && frameCommit.test(last.text);
   const stray = statements.filter(
     statement => isTransactionControl(statement) && !(framed && (statement === first || statement === last))
   );
-  if (!framed || stray.length > 0 || !first || !last) {
+  if (!framed || stray.length > 0 || !second || !last) {
     const found =
       stray.map(statement => `line ${statement.line}: ${statement.text.split('\n')[0].slice(0, 60)}`).join('; ') ||
       `line ${first?.line ?? 1}: the file does not start with BEGIN; and end with COMMIT;`;
@@ -248,8 +406,8 @@ function openTeamTransaction(script: string, body: string): string {
       `Team SQL ${script} has transaction control outside its BEGIN/COMMIT frame (${found}); ${teamFrameHint}`
     );
   }
-  // 只去掉 COMMIT 本身与它前面的那一个换行，之前的内容原样执行
-  return body.slice(0, last.start).replace(/\n$/, '');
+  // 在第二条语句的起点分开（BEGIN; 与它之后的注释归第一段）；只去掉 COMMIT 本身与它前面的那一个换行，之间的内容原样执行
+  return { begin: body.slice(0, second.start), rest: body.slice(second.start, last.start).replace(/\n$/, '') };
 }
 
 /** 起点判定里列出已装的团队 SQL 文件的那一段 SQL；清单里有文件没有标志时抛错（平台加了文件，这里要跟着补标志）。 */
@@ -492,6 +650,11 @@ export interface InstallOptions {
   /** 团队 SQL 的根目录（{@link teamScripts} 相对它），默认 `@aiao/rx-plugin-team` 的包根。 */
   team?: string;
   /**
+   * 安装集的基线：团队 SQL 的事务里按它的 `memberGuards` 核对守卫触发器的含义（ADMIN-US-290 阶段 M 复核），默认读
+   * `supabase/install-baseline.json`（与安装集核对同一份）。重新生成基线的集成用例传入按团队 SQL 现在的样子读出的那一份。
+   */
+  baseline?: InstallBaseline;
+  /**
    * 夹具：执行完这份脚本之后注入失败。平台脚本（ADMIN-US-281 AC#12）：整个平台事务回滚、之后的都不执行；团队 SQL（ADMIN-US-290）：
    * 之前的文件已各自提交，之后的文件与产品迁移都不执行。
    */
@@ -594,10 +757,9 @@ async function runPlatform(
 }
 
 /**
- * 读出团队 SQL 并去掉每个文件末尾的 `COMMIT;`（{@link openTeamTransaction}）：在执行任何 SQL 之前读，哪个文件不是这个形状时
- * 库里没有任何变化。
+ * 读出团队 SQL 并按事务外框分成两段（{@link openTeamTransaction}）：在执行任何 SQL 之前读，哪个文件不是这个形状时库里没有任何变化。
  */
-async function readTeam(options: InstallOptions): Promise<string[]> {
+async function readTeam(options: InstallOptions): Promise<TeamFile[]> {
   const directory = options.team ?? (await teamSqlDirectory());
   return Promise.all(
     teamScripts.map(async script => openTeamTransaction(script, await readFile(path.join(directory, script), 'utf8')))
@@ -605,22 +767,26 @@ async function readTeam(options: InstallOptions): Promise<string[]> {
 }
 
 /**
- * 逐个执行团队 SQL（ADMIN-US-290 阶段 A、阶段 M）：每个文件在它自己的事务里执行，不再包一层（文件里的 `BEGIN;` 与 `SET LOCAL` 要求如此）；
- * 执行之前先读一次守卫触发器（{@link captureTeamGuardTriggers}），文件末尾的 `COMMIT;` 换成「核对客户端能执行的团队函数、客户端对
- * `rx_team` 的访问与守卫触发器（{@link teamClientGuardSql}，最后一个文件另要求允许的函数都在），再提交」：客户端能调的函数多出来、
- * 改了签名或给了访客，客户端碰得到 `rx_team`，或守卫触发器被删掉、停用时这个文件不提交。某个文件失败时回滚它的事务再抛出：之前的文件
- * 已经提交，起点判定为团队 SQL 没装齐，重走安装步骤接着装。
+ * 逐个执行团队 SQL（ADMIN-US-290 阶段 A、阶段 M 与复核）：每个文件在它自己的事务里执行，不再包一层（文件里的 `BEGIN;` 与 `SET LOCAL`
+ * 要求如此）。先执行到文件自己的 `BEGIN;`，在这个事务的开头读一次守卫触发器（{@link captureTeamGuardTriggers}）与 `public` 对象的快照
+ * （{@link publicObjectsSnapshotSql}），再执行其余部分，文件末尾的 `COMMIT;` 换成「核对客户端能执行的团队函数、客户端对 `rx_team` 的访问、
+ * 守卫触发器（含按安装基线核对定义与调用的函数）与这个文件在 `public` 里建出或改动的、客户端能访问的对象（{@link teamClientGuardSql}，最后
+ * 一个文件另要求允许的函数都在），再提交」：有偏差时这个文件不提交。某个文件失败时回滚它的事务再抛出：之前的文件已经提交，起点判定为团队
+ * SQL 没装齐，重走安装步骤接着装。
  */
 async function runTeam(
   connection: InstallConnection,
-  bodies: readonly string[],
+  files: readonly TeamFile[],
+  pins: Readonly<Record<string, MemberGuardEntry>>,
   failAfter: string | undefined
 ): Promise<string[]> {
   for (const [index, script] of teamScripts.entries()) {
-    const triggers = guardTriggersAfter(index, await captureTeamGuardTriggers(connection));
     try {
-      await connection.query(bodies[index]);
-      await connection.query(teamClientGuardSql({ complete: index === teamScripts.length - 1, triggers }));
+      await connection.query(files[index].begin);
+      const triggers = guardTriggersAfter(index, await captureTeamGuardTriggers(connection), pins);
+      const snapshot = await capturePublicObjects(connection);
+      await connection.query(files[index].rest);
+      await connection.query(teamClientGuardSql({ complete: index === teamScripts.length - 1, triggers, snapshot }));
       await connection.query('COMMIT');
     } catch (error) {
       await connection.query('ROLLBACK');
@@ -653,7 +819,8 @@ export async function installAdmin(connection: SingleConnection, options: Instal
       'Realtime has not created realtime.messages yet: the production grants add channel policies on it, install once Realtime is ready'
     );
   const mode = startPoint.kind === 'empty' ? 'first' : 'upgrade';
-  const teamBodies = await readTeam(options);
+  const teamFiles = await readTeam(options);
+  const pins = guardPins(options.baseline ?? (await readInstallBaseline()));
   // 升级一个装过产品迁移的库：产品覆盖的三个函数随平台脚本同一个事务按原样重建
   const carry = mode === 'upgrade' && startPoint.evidence.includes(productEvidence);
   const platform = await runPlatform(connection, platformScripts[mode], options, carry);
@@ -663,9 +830,9 @@ export async function installAdmin(connection: SingleConnection, options: Instal
         `; product overrides kept in the same transaction: ${platform.carried.join(', ')}`
       : '')
   );
-  const team = await runTeam(connection, teamBodies, options.failAfter);
+  const team = await runTeam(connection, teamFiles, pins, options.failAfter);
   log(
-    `team SQL (one transaction per file, client-executable rx_team_* functions checked before each commit, Admin owns rx_caller_grants()): ${team.join(', ')}`
+    `team SQL (one transaction per file, client-executable rx_team_* functions, member guard triggers and new client-accessible objects in public checked before each commit, Admin owns rx_caller_grants()): ${team.join(', ')}`
   );
   const migrations = await applyMigrations(connection, options.migrations);
   log(`product migrations: ${migrations.length} files`);
@@ -674,10 +841,10 @@ export async function installAdmin(connection: SingleConnection, options: Instal
 
 /**
  * 在已按本安装集装好的库上只重跑产品迁移（迁移幂等的用例与逐文件重跑的夹具用），一并先重跑团队 SQL（ADMIN-US-290：产品迁移
- * 依赖团队 SQL 建的角色与表；与安装一样在每个文件的事务里核对客户端能执行的团队函数）：起点不是「已装好」时拒绝，所以不能用它在空库、
- * 团队 SQL 没装齐、阶段 M 之前装的或只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「原文、核对、提交」是三条消息，要落在同一个连接上：
- * 只收单个连接（{@link SingleConnection}），传连接池时在发出任何语句之前报错；集成用例经 `test-database.testing.ts` 的
- * `rerunProductMigrationsOn()` 借出连接再调。
+ * 依赖团队 SQL 建的角色与表；与安装一样在每个文件的事务里做同样的核对，守卫触发器按登记的安装基线）：起点不是「已装好」时拒绝，所以
+ * 不能用它在空库、团队 SQL 没装齐、阶段 M 之前装的或只装了产品迁移的库上绕过安装清单。团队 SQL 每个文件的「开头到 BEGIN、快照、
+ * 其余部分、核对、提交」是几条消息，要落在同一个连接上：只收单个连接（{@link SingleConnection}），传连接池时在发出任何语句之前报错；
+ * 集成用例经 `test-database.testing.ts` 的 `rerunProductMigrationsOn()` 借出连接再调。
  *
  * @param connection - 迁移所有者的单个连接
  * @param directory - 产品迁移目录，默认 `supabase/migrations`
@@ -687,6 +854,7 @@ export async function rerunProductMigrations(connection: SingleConnection, direc
   requireSingleConnection(connection, 'rerunProductMigrations()');
   const startPoint = await detectStartPoint(connection);
   if (startPoint.kind !== 'installed') throw new InstallRefused(startPoint);
-  await runTeam(connection, await readTeam({}), undefined);
+  const files = await readTeam({});
+  await runTeam(connection, files, guardPins(await readInstallBaseline()), undefined);
   return applyMigrations(connection, directory);
 }

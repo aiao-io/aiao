@@ -10,12 +10,15 @@ import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import {
   captureInstallSet,
+  captureTeamGuardTriggers,
   installBaselineFile,
   openTeamCommands,
+  platformTeamTriggers,
   productOverrides,
   readInstallBaseline,
   verifyInstallSet,
-  type InstallBaseline
+  type InstallBaseline,
+  type MemberGuardEntry
 } from './install-check.js';
 import {
   detectStartPoint,
@@ -30,6 +33,7 @@ import {
 // 夹具「只装了产品迁移的库」故意绕过安装清单（入口核对放行的唯一一处，见 tests/install-entries.spec.ts）
 import { applyMigrations as applyProductMigrationsOnly } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { topLevelStatements } from './sql-statements.js';
 import { joinTeam } from './team-members.testing.js';
 import {
   installOn,
@@ -162,6 +166,34 @@ async function runPlatformScripts(pool: pg.Pool, scripts: readonly string[]): Pr
     await client.query('ROLLBACK');
     throw error;
   } finally {
+    client.release();
+  }
+}
+
+/**
+ * 重新生成基线（`ADMIN_UPDATE_INSTALL_BASELINE=1`）时平台建的守卫触发器的定义（ADMIN-US-290 阶段 M 复核）：安装在建出它们的团队 SQL
+ * 文件的事务里按基线核对它们，平台改了团队 SQL 而基线还是旧的时，生成新基线的那次安装自己就装不上。在空库上一个回滚的事务里执行平台
+ * 首次安装的脚本与团队 SQL（去掉每个文件外层的 `BEGIN;`/`COMMIT;`），读出这几个触发器的定义，库里不留任何东西。Admin 的触发器由产品迁移
+ * 建出，首次安装的团队 SQL 阶段还没有它们，不用在这里先读。
+ */
+async function platformGuardPins(pool: pg.Pool): Promise<Record<string, MemberGuardEntry>> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const script of platformScripts.first) await client.query(await platformSql(script));
+    for (const script of teamScripts) {
+      const body = await teamSql(script);
+      const statements = topLevelStatements(body);
+      await client.query(body.slice(statements[1].start, statements[statements.length - 1].start));
+    }
+    const rows = await captureTeamGuardTriggers(client);
+    return Object.fromEntries(
+      rows
+        .filter(row => platformTeamTriggers.some(trigger => trigger.key === row.key))
+        .map(row => [row.key, { definition: row.definition, functionDigest: row.functionDigest }])
+    );
+  } finally {
+    await client.query('ROLLBACK');
     client.release();
   }
 }
@@ -316,7 +348,11 @@ describe('首次安装：平台四份脚本同一个事务（AC#12），安装�
 
   it('去掉注入之后：先装平台 SQL 再装产品迁移，安装集核对通过（平台对象齐全、没有夹具与 demo、三个覆盖是产品的版本）', async () => {
     const lines: string[] = [];
-    const report = await installOn(main.pool, { log: line => lines.push(line) });
+    const updating = !!process.env['ADMIN_UPDATE_INSTALL_BASELINE'];
+    // 重新生成基线时，平台建的守卫触发器按团队 SQL 现在的样子核对（见 platformGuardPins），其余照常读登记的基线
+    const baseline =
+      updating ? { ...(await readInstallBaseline()), memberGuards: await platformGuardPins(main.pool) } : undefined;
+    const report = await installOn(main.pool, { log: line => lines.push(line), ...(baseline ? { baseline } : {}) });
     expect(report.mode).toBe('first');
     expect(report.platform).toEqual(platformScripts.first);
     // ADMIN-US-290 AC#1：平台日志同步 SQL → 团队 SQL 01～07（逐个文件，不装平台默认的授权函数）→ 产品迁移
@@ -345,10 +381,10 @@ describe('首次安装：平台四份脚本同一个事务（AC#12），安装�
       commands_write: true,
       functions: true
     });
-    if (process.env['ADMIN_UPDATE_INSTALL_BASELINE']) {
+    if (updating) {
       const baseline: InstallBaseline = {
         $comment:
-          'ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，三个产品覆盖、平台登记表里的同步登记与安装集建的两个角色。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异',
+          'ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，三个产品覆盖、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义与它们调用的函数的定义摘要（memberGuards）。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异',
         ...(await captureInstallSet(main.pool))
       };
       await writeFile(await installBaselineFile(), `${JSON.stringify(baseline, null, 2)}\n`);
@@ -979,6 +1015,10 @@ async function guardTriggerStates(pool: pg.Pool) {
   );
   return rows.map(row => `${row.key} ${row.enabled}`);
 }
+/** 守着成员命令的触发器此刻的定义与它们调用的函数的定义摘要（按键排序），用来证明文件回滚之后两者都不变。 */
+async function guardDefinitions(pool: pg.Pool) {
+  return (await captureTeamGuardTriggers(pool)).map(row => `${row.key} ${row.definition} ${row.functionDigest}`);
+}
 /** 访客与登录账号对 `rx_team` 模式与它的表的访问（模式的 USAGE、成员表的 SELECT）。 */
 async function teamSchemaAccess(pool: pg.Pool) {
   const { rows } = await pool.query(
@@ -1200,6 +1240,163 @@ describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
     },
     180_000
   );
+
+  // ADMIN-US-290 阶段 M 复核：守着成员命令的触发器只核对在、函数名与 tgenabled 时，WHEN 条件、时机、事件与函数体都能悄悄改掉——Admin
+  // 的「邀请只能授予五个角色预设」只由平台的 invitations_permission_sets 执行。安装在每个文件的事务里按安装基线（memberGuards）核对
+  // 触发器的定义与它调用的函数的定义摘要：平台的从建出它的 04 起，之前就在、与基线一致的（重装时 Admin 的五个、03 之前已有的平台触发器）
+  // 每个文件都要
+  it.each([
+    [
+      '04 给平台的邀请组合触发器加上 WHEN (false)（时机、事件与函数都不变）',
+      membersScript,
+      'CREATE OR REPLACE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW WHEN (false) EXECUTE FUNCTION rx_team.invitation_permissions_allowed();',
+      'rx_team.invitations.invitations_permission_sets (defined as CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW WHEN (false) EXECUTE FUNCTION rx_team.invitation_permissions_allowed() instead of CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION rx_team.invitation_permissions_allowed())'
+    ],
+    [
+      '05 把平台的邀请组合函数换成直接放行',
+      'sql/05-realtime.sql',
+      "CREATE OR REPLACE FUNCTION rx_team.invitation_permissions_allowed() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN RETURN NEW; END $$;",
+      'rx_team.invitations.invitations_permission_sets (function rx_team.invitation_permissions_allowed() has definition md5 '
+    ],
+    [
+      '03 把平台的邀请组合触发器改成 AFTER（重装时它在 04 之前就在）',
+      'sql/03-invitations.sql',
+      'CREATE OR REPLACE TRIGGER invitations_permission_sets AFTER INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION rx_team.invitation_permissions_allowed();',
+      'rx_team.invitations.invitations_permission_sets (defined as CREATE TRIGGER invitations_permission_sets AFTER INSERT OR UPDATE OF permissions ON rx_team.invitations'
+    ],
+    [
+      '04 让 Admin 的退出核对也在 INSERT 时触发、WHEN 条件改成 false',
+      membersScript,
+      'CREATE OR REPLACE TRIGGER admin_members_leave_verified BEFORE INSERT OR UPDATE OF active ON rx_team.members FOR EACH ROW WHEN (false) EXECUTE FUNCTION admin_private.member_leave_verified();',
+      'rx_team.members.admin_members_leave_verified (defined as CREATE TRIGGER admin_members_leave_verified BEFORE INSERT OR UPDATE OF active ON rx_team.members FOR EACH ROW WHEN (false)'
+    ],
+    [
+      '03 把 Admin 的邀请去重函数换成直接放行',
+      'sql/03-invitations.sql',
+      "CREATE OR REPLACE FUNCTION admin_private.invitation_order() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN RETURN NEW; END $$;",
+      'rx_team.invitations.admin_invitations_order (function admin_private.invitation_order() has definition md5 '
+    ]
+  ])(
+    '团队 SQL %s：安装在那个文件的事务里报错，指出触发器的定义或它调用的函数与安装基线不同，文件回滚；定义都不变，核对通过',
+    async (_case, script, text, reported) => {
+      expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+      const definitions = await guardDefinitions(installed.pool);
+      expect(definitions).toHaveLength(6);
+      const team = await changedTeamDirectory(script, beforeNotify(text));
+      try {
+        const failed = await installOn(installed.pool, { team }).catch((error: unknown) => error);
+        expect(failed).toBeInstanceOf(Error);
+        expect((failed as Error).message).toContain(reported);
+        expect((failed as Error).message).toContain('memberGuards');
+      } finally {
+        await rm(team, { recursive: true, force: true });
+      }
+      expect(await guardDefinitions(installed.pool)).toEqual(definitions);
+      expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+      expect(await verifyInstallSet(installed.pool)).toEqual([]);
+    },
+    180_000
+  );
+
+  it('库里的守卫触发器被加了 WHEN (false)、调用的函数被换成直接放行（不经安装步骤）：核对指出与安装基线哪里不同，成员命令开着时另报一条；重走安装步骤恢复，核对通过', async () => {
+    expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+    const definitions = await guardDefinitions(installed.pool);
+    await installed.pool.query(
+      'CREATE OR REPLACE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW WHEN (false) EXECUTE FUNCTION rx_team.invitation_permissions_allowed()'
+    );
+    await installed.pool.query(
+      "CREATE OR REPLACE FUNCTION admin_private.invitation_order() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN RETURN NEW; END $$"
+    );
+    const deviations = await verifyInstallSet(installed.pool);
+    const platform =
+      'platform team trigger rx_team.invitations.invitations_permission_sets is defined as CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW WHEN (false) EXECUTE FUNCTION rx_team.invitation_permissions_allowed() instead of CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION rx_team.invitation_permissions_allowed()';
+    expect(deviations).toContain(platform);
+    const admin = deviations.find(line =>
+      line.startsWith(
+        'Admin team trigger rx_team.invitations.admin_invitations_order calls admin_private.invitation_order(), whose definition differs from the install baseline (md5 '
+      )
+    );
+    expect(admin).toBeDefined();
+    const summary = deviations.find(line => line.startsWith('member commands open without Admin guards: '));
+    expect(summary).toContain(platform);
+    expect(summary).toContain(admin);
+    // 平台的触发器由 04 先删再建、Admin 的函数由产品迁移重建：之前与基线不同的不算这一次的团队 SQL 干的，安装照常完成
+    await installOn(installed.pool);
+    expect(await guardDefinitions(installed.pool)).toEqual(definitions);
+    expect(await verifyInstallSet(installed.pool)).toEqual([]);
+  }, 180_000);
+
+  // ADMIN-US-290 阶段 M 复核：团队 SQL 在 public 里建出或改动、客户端（Supabase 的默认权限下新对象访客与登录账号都能用）能执行或读写的
+  // 对象，名字以 rx_team_ 开头的函数之外必须在允许名单（clientTeamPublicObjects）里、客户端的权限与名单一致；按这个文件事务开头的快照比，
+  // 之前就在、没被这个文件改过的 Admin 对象不算
+  it.each([
+    [
+      '04 在 public 里建一个读平台成员表的定义者函数',
+      membersScript,
+      "CREATE FUNCTION public.team_side_door() RETURNS SETOF text LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$ SELECT m.email FROM rx_team.members m $$;",
+      'public.team_side_door() (function created by this file, security definer, clients anon [EXECUTE], authenticated [EXECUTE], not in clientTeamPublicObjects)'
+    ],
+    [
+      '06 在 public 里建一个读平台成员表的视图',
+      'sql/06-commits.sql',
+      'CREATE VIEW public.team_members_view AS SELECT m.team_id, m.user_id, m.email FROM rx_team.members m;',
+      'public.team_members_view (view created by this file, clients anon [SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER], authenticated [SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER], not in clientTeamPublicObjects)'
+    ],
+    [
+      '03 把 Admin 只给登录账号的一个函数另授给访客',
+      'sql/03-invitations.sql',
+      'GRANT EXECUTE ON FUNCTION public.admin_review_inbox(text, text) TO anon;',
+      'public.admin_review_inbox(p_team_id text, p_app_id text) (function changed by this file, security definer, clients anon [EXECUTE], authenticated [EXECUTE], not in clientTeamPublicObjects)'
+    ],
+    [
+      '06 把团队的只读投影另授给访客',
+      'sql/06-commits.sql',
+      'GRANT SELECT ON public.rx_team_refs TO anon;',
+      'public.rx_team_refs (view changed by this file, clients anon [SELECT], authenticated [SELECT] instead of authenticated [SELECT])'
+    ]
+  ])(
+    '团队 SQL %s：安装在那个文件的事务里报错并列出对象与客户端的权限，文件回滚；public 里没有多出对象、权限不变，核对通过',
+    async (_case, script, text, reported) => {
+      expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+      const team = await changedTeamDirectory(script, beforeNotify(text));
+      try {
+        const failed = await installOn(installed.pool, { team }).catch((error: unknown) => error);
+        expect(failed).toBeInstanceOf(Error);
+        expect((failed as Error).message).toContain(reported);
+      } finally {
+        await rm(team, { recursive: true, force: true });
+      }
+      const { rows } = await installed.pool.query(
+        "SELECT to_regprocedure('public.team_side_door()') IS NULL AND to_regclass('public.team_members_view') IS NULL AS absent"
+      );
+      expect(rows[0].absent).toBe(true);
+      expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+      expect(await verifyInstallSet(installed.pool)).toEqual([]);
+    },
+    180_000
+  );
+
+  it('团队 SQL 在自己的事务里改了 search_path、在 public 里建了客户端碰不到的函数：安装照常完成（触发器的定义按会话默认的 search_path 比对）；多出来的函数与之前一样由安装集核对报出，删掉之后核对通过', async () => {
+    expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+    const definitions = await guardDefinitions(installed.pool);
+    const team = await changedTeamDirectory(
+      membersScript,
+      beforeNotify(
+        `CREATE FUNCTION public.team_internal() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;
+REVOKE ALL ON FUNCTION public.team_internal() FROM PUBLIC, anon, authenticated;
+SET LOCAL search_path = rx_team, admin_private, public;`
+      )
+    );
+    try {
+      expect(await installOn(installed.pool, { team })).toMatchObject({ mode: 'upgrade', team: teamScripts });
+      expect(await guardDefinitions(installed.pool)).toEqual(definitions);
+      expect(await verifyInstallSet(installed.pool)).toEqual([`extra function team_internal() ${notInInstallSet}`]);
+    } finally {
+      await rm(team, { recursive: true, force: true });
+      await installed.pool.query('DROP FUNCTION IF EXISTS public.team_internal()');
+    }
+    expect(await verifyInstallSet(installed.pool)).toEqual([]);
+  }, 180_000);
 
   it('库里 Admin 的触发器事先被删掉（不是团队 SQL 删的）：重装照常完成，产品迁移把它建回来，核对通过', async () => {
     expect((await detectStartPoint(installed.pool)).kind).toBe('installed');

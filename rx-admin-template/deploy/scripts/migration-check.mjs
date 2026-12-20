@@ -23,7 +23,8 @@
  * 成员与邀请改走平台 SQL（ADMIN-US-290 阶段 M，AC#3、AC#4）：
  * - 客户端能执行的 `public.rx_team_*` 函数恰好是允许名单：六个成员与邀请命令与四个读取函数，都只给登录账号，访客一个都不能执行；
  * - 部署的工作台所在的团队，团队行上存的是 Admin 的成员规则（最后一名管理员持六项权限，邀请只能授予五个角色预设）；
- * - 两次安装期间不停查目录：只要六个命令开着、库里有团队，Admin 挂在平台成员表与邀请表上的五个触发器与成员规则就都在；
+ * - 两次安装期间不停查目录：只要六个命令开着、库里有团队，Admin 挂在平台成员表与邀请表上的五个触发器、平台的邀请组合触发器与成员规则
+ *   就都在，触发器的定义与调用的函数是安装基线 `memberGuards` 的那一份；
  * - 经 PostgREST 走一遍邀请、接受、降级、退出，另发一份自定义权限的邀请被拒：Admin 审计依次多四条且不含明文邮箱，受邀人收到
  *   「角色变更」通知，修订号与审计数各加四。
  * 安装集的演练（ADMIN-US-281，同在这个干净栈上）：
@@ -416,11 +417,12 @@ async function teamMemberRulesAdmin(owner, installer) {
 
 /**
  * ADMIN-US-290 阶段 M 的安装窗口（G8）：`work`（一次安装）进行期间不停查目录，只要六个成员与邀请命令登录账号都能执行、库里又有团队，
- * 守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器）、客户端碰不到 `rx_team`、团队行上的成员规则就都要成立（按安装集核对的
- * `memberGuardTriggersSql` 与 `compareTeamGuardTriggers`、`teamClientAccessSql`、`compareTeamMemberRules` 判定，同一份查询与比较）。每次
- * 查询在自己的只读事务里、不等锁（撞上安装持有的锁时那一次不算）；看到的偏差记下来。
+ * 守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器，含定义与调用的函数是安装基线 `memberGuards` 的那一份）、客户端碰不到
+ * `rx_team`、团队行上的成员规则就都要成立（按安装集核对的 `captureTeamGuardTriggers` 与 `compareTeamGuardTriggers`、`teamClientAccessSql`、
+ * `compareTeamMemberRules` 判定，同一份查询与比较）。每次查询在自己的只读事务里、不等锁（撞上安装持有的锁时那一次不算）；看到的偏差记下来。
  */
 async function pollMemberGuardsDuring(owner, installer, work) {
+  const pins = installer.requireMemberGuards(await installer.readInstallBaseline());
   const unguarded = new Set();
   let checks = 0;
   let guardedChecks = 0;
@@ -436,13 +438,13 @@ async function pollMemberGuardsDuring(owner, installer, work) {
           rows.some(row => row.signature === signature && row.authenticated)
         );
         const { teams, rules } = await memberRulesRows(client);
-        const triggers = (await client.query(installer.memberGuardTriggersSql)).rows;
+        const triggers = await installer.captureTeamGuardTriggers(client);
         const access = (await client.query(installer.teamClientAccessSql)).rows.map(row => row.deviation);
         checks++;
         if (open && teams > 0) {
           guardedChecks++;
           const deviations = [
-            ...installer.compareTeamGuardTriggers(triggers),
+            ...installer.compareTeamGuardTriggers(triggers, pins),
             ...access,
             ...installer.compareTeamMemberRules(rules)
           ];

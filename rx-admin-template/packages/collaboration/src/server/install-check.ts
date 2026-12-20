@@ -14,7 +14,8 @@ import type { InstallConnection } from './install.js';
  * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；客户端能执行的 `public.rx_team_*` 函数恰好是允许名单
  *   （{@link clientTeamFunctions}，阶段 M 开放的六个成员与邀请命令加四个读取函数），多出来的、访客也能执行的、缺了的逐个报出；
  * - 成员命令的守卫（ADMIN-US-290 阶段 M）：Admin 挂在平台成员表与邀请表上的五个触发器（{@link adminTeamTriggers}）与平台的邀请组合
- *   触发器（{@link platformTeamTriggers}）对普通会话生效，访客与登录账号碰不到 `rx_team` 模式与它的表（{@link teamClientAccessSql}），
+ *   触发器（{@link platformTeamTriggers}）对普通会话生效，定义（时机、事件、WHEN 条件）与调用的函数的定义摘要是基线 `memberGuards` 一节
+ *   的那一份（{@link compareTeamGuardTriggers}），访客与登录账号碰不到 `rx_team` 模式与它的表（{@link teamClientAccessSql}），
  *   有工作区的团队在团队行上存着 Admin 的成员规则（最后一名管理员持有六项权限、邀请只能授予五个角色预设）；成员命令开着而守卫有偏差时
  *   另报一条「成员命令开着却没有 Admin 的守卫」；
  * - 每张表与视图上的触发器（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）在、生效、调用的函数
@@ -74,6 +75,30 @@ export const clientTeamFunctions = Object.freeze([
   'rx_team_commit_page(p_team_id text, p_app_id text, p_ref text, p_after text, p_limit integer)'
 ]);
 
+/** 团队 SQL 在 `public` 里建出或改动、客户端能访问的一个对象：函数（带参数名的签名）或表、视图、序列（名称），与客户端应有的权限。 */
+export interface ClientPublicObject {
+  readonly kind: 'function' | 'relation';
+  readonly name: string;
+  /** 访客与登录账号实际生效的权限，写成 `anon [EXECUTE], authenticated [EXECUTE]`（谁都没有的角色不写）。 */
+  readonly clients: string;
+}
+/**
+ * 团队 SQL 在 `public` 里建出或改动、客户端（访客与登录账号）能执行或读写的对象的允许名单（ADMIN-US-290 阶段 M 复核，失败关闭）：名字以
+ * `rx_team_` 开头的函数由 {@link clientTeamFunctions} 管，此外只有 02 的作用域函数（授权函数之上按权限取作用域键，RLS 与读取函数都用它，
+ * 访客与登录账号都能执行）与 06 的只读投影 `rx_team_refs`（只给登录账号读）。安装在每个团队 SQL 文件的事务里、提交之前，把这个文件建出或
+ * 改动（与事务开头的快照比）的、客户端能访问的对象逐个对照这一份，不在名单里或客户端的权限与名单不同时这个文件回滚（`install.ts` 的
+ * `teamClientGuardSql`）；Supabase 的默认权限让 `public` 里新建的函数、表与视图访客与登录账号都能用，平台多建一个就是多开一个口子。之前就在、
+ * 这个文件没碰过的对象（Admin 自己的）不算；客户端碰不到的新对象由安装集核对照旧报成多出来的对象。
+ */
+export const clientTeamPublicObjects: readonly ClientPublicObject[] = Object.freeze([
+  {
+    kind: 'function',
+    name: 'rx_caller_scopes(p_permission text)',
+    clients: 'anon [EXECUTE], authenticated [EXECUTE]'
+  },
+  { kind: 'relation', name: 'rx_team_refs', clients: 'authenticated [SELECT]' }
+]);
+
 /** 守着成员命令的一个触发器（Admin 的，或平台的）：键（「模式.表.触发器」）与调用的函数。 */
 export interface AdminTeamTrigger {
   readonly key: string;
@@ -117,10 +142,16 @@ export const memberGuardTriggers: readonly AdminTeamTrigger[] = Object.freeze(
     (a, b) => (a.key < b.key ? -1 : 1)
   )
 );
-/** 读守着成员命令的触发器（{@link memberGuardTriggers}：平台成员表与邀请表上名字以 `admin_` 开头的，加平台的邀请组合触发器）。 */
+/**
+ * 读守着成员命令的触发器（{@link memberGuardTriggers}：平台成员表与邀请表上名字以 `admin_` 开头的，加平台的邀请组合触发器）：键、调用的
+ * 函数、`tgenabled`、定义（`pg_get_triggerdef()`，非 pretty 的写法：表名总带模式名，函数在 `search_path` 里看不见时带模式名——Admin 与
+ * 平台的触发器函数在 `admin_private` 与 `rx_team`，会话默认的 `search_path` 里都看不见）与调用的函数的定义摘要（`pg_get_functiondef()` 的
+ * md5：函数体、`SET` 的配置、定义者权限、易变性与严格性）。
+ */
 export const memberGuardTriggersSql = `
     SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function,
-      t.tgenabled::text AS enabled
+      t.tgenabled::text AS enabled, pg_catalog.pg_get_triggerdef(t.oid) AS definition,
+      pg_catalog.md5(pg_catalog.pg_get_functiondef(t.tgfoid)) AS function_digest
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'rx_team' AND c.relname IN ('members', 'invitations') AND NOT t.tgisinternal
@@ -198,6 +229,16 @@ export interface RegistrationEntry {
   bucketColumn: string | null;
   bucketScope?: string;
 }
+/**
+ * 守着成员命令的一个触发器的含义（ADMIN-US-290 阶段 M 复核）：只核对在、函数名与 `tgenabled` 时，`CREATE OR REPLACE TRIGGER … WHEN (false)`
+ * 或把触发器函数换成直接放行都看不出来，所以基线另记下这两项。
+ */
+export interface MemberGuardEntry {
+  /** 触发器的定义（{@link memberGuardTriggersSql} 的 `definition`）：时机、事件、`UPDATE OF` 的列、FOR EACH、WHEN 条件与调用的函数。 */
+  definition: string;
+  /** 调用的函数的定义摘要（`pg_get_functiondef()` 的 md5）。 */
+  functionDigest: string;
+}
 /** 安装集的快照（基线与实际用同一个形状）。 */
 export interface InstallSnapshot {
   functions: Record<string, FunctionEntry>;
@@ -211,6 +252,8 @@ export interface InstallSnapshot {
   registrations: Record<string, RegistrationEntry>;
   /** 安装集建的角色（{@link installRoles}），键是角色名；不存在的角色不出现。 */
   roles: Record<string, RoleEntry>;
+  /** 守着成员命令的触发器（{@link memberGuardTriggers}）的含义，键是触发器的键；不存在的触发器不出现。 */
+  memberGuards: Record<string, MemberGuardEntry>;
 }
 /**
  * 种子行：一个没被安装集登记的实体在平台日志表或变更历史表里留下的行数（测试夹具、demo 的 SQL 或手工写进去的数据）。
@@ -335,7 +378,13 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
     policies: sortKeys(policies),
     overrides,
     registrations: sortKeys(registrations),
-    roles: await captureRoles(connection)
+    roles: await captureRoles(connection),
+    memberGuards: Object.fromEntries(
+      (await captureTeamGuardTriggers(connection)).map(row => [
+        row.key,
+        { definition: row.definition, functionDigest: row.functionDigest }
+      ])
+    )
   };
 }
 
@@ -578,8 +627,8 @@ export function compareTeamClientFunctions(actual: InstallSnapshot): string[] {
   return out;
 }
 
-/** 库里守着成员命令的一个触发器：键、调用的函数与 `pg_trigger.tgenabled`（O、R、A、D）。 */
-export interface AdminTeamTriggerRow {
+/** 库里守着成员命令的一个触发器：键、调用的函数、`pg_trigger.tgenabled`（O、R、A、D）、定义与调用的函数的定义摘要。 */
+export interface AdminTeamTriggerRow extends Readonly<MemberGuardEntry> {
   readonly key: string;
   readonly function: string;
   readonly enabled: string;
@@ -587,25 +636,63 @@ export interface AdminTeamTriggerRow {
 
 /**
  * 守着成员命令的触发器（{@link memberGuardTriggers}：Admin 的五个与平台的邀请组合触发器）在不在、调用的函数对不对、是否对普通会话
- * 生效（`O`）。偏差写明是 Admin 的还是平台的。
+ * 生效（`O`），定义（时机、事件、WHEN 条件）与调用的函数的定义摘要是不是基线 `memberGuards` 一节的那一份（ADMIN-US-290 阶段 M 复核）。
+ * 偏差写明是 Admin 的还是平台的；基线里没有某个触发器时同样报出（要重新生成基线），不当作一致。
  *
- * @param rows - 库里的这些触发器（{@link memberGuardTriggersSql}）
+ * @param rows - 库里的这些触发器（{@link captureTeamGuardTriggers}）
+ * @param pins - 基线记下的含义（{@link requireMemberGuards}）
  * @returns 逐条偏差；空数组表示通过
  */
-export function compareTeamGuardTriggers(rows: readonly AdminTeamTriggerRow[]): string[] {
+export function compareTeamGuardTriggers(
+  rows: readonly AdminTeamTriggerRow[],
+  pins: Readonly<Record<string, MemberGuardEntry>>
+): string[] {
+  return memberGuardTriggers.flatMap(expected =>
+    guardTriggerDeviations(
+      expected,
+      rows.find(row => row.key === expected.key),
+      pins[expected.key]
+    )
+  );
+}
+
+/** {@link compareTeamGuardTriggers} 里的一个触发器。 */
+function guardTriggerDeviations(
+  expected: AdminTeamTrigger,
+  found: AdminTeamTriggerRow | undefined,
+  pin: MemberGuardEntry | undefined
+): string[] {
+  const owner = platformTeamTriggers.some(trigger => trigger.key === expected.key) ? 'platform' : 'Admin';
+  const name = `${owner} team trigger ${expected.key}`;
+  if (!found) return [`missing ${name}`];
   const out: string[] = [];
-  for (const expected of memberGuardTriggers) {
-    const owner = platformTeamTriggers.some(trigger => trigger.key === expected.key) ? 'platform' : 'Admin';
-    const found = rows.find(row => row.key === expected.key);
-    if (!found) out.push(`missing ${owner} team trigger ${expected.key}`);
-    else if (found.function !== expected.function)
-      out.push(`${owner} team trigger ${expected.key} calls ${found.function} instead of ${expected.function}`);
-    else if (found.enabled !== 'O')
-      out.push(
-        `${owner} team trigger ${expected.key} is not enabled for ordinary sessions (tgenabled ${found.enabled} instead of O)`
-      );
-  }
+  if (found.function !== expected.function) out.push(`${name} calls ${found.function} instead of ${expected.function}`);
+  if (found.enabled !== 'O')
+    out.push(`${name} is not enabled for ordinary sessions (tgenabled ${found.enabled} instead of O)`);
+  if (!pin) return [...out, `${name} has no entry in the install baseline (memberGuards): regenerate the baseline`];
+  if (found.definition !== pin.definition)
+    out.push(`${name} is defined as ${found.definition} instead of ${pin.definition}`);
+  if (found.functionDigest !== pin.functionDigest)
+    out.push(
+      `${name} calls ${found.function}, whose definition differs from the install baseline (md5 ${found.functionDigest} instead of ${pin.functionDigest})`
+    );
   return out;
+}
+
+/**
+ * 基线里守着成员命令的触发器的含义（`memberGuards` 一节）。没有这一节的旧基线直接报错、要求重新生成：缺了它时核对与安装都无从比对
+ * 触发器的定义，不能当作没有偏差。
+ *
+ * @param baseline - 登记的基线
+ * @returns `memberGuards` 一节
+ * @throws Error 基线没有 `memberGuards` 一节
+ */
+export function requireMemberGuards(baseline: InstallBaseline): Readonly<Record<string, MemberGuardEntry>> {
+  const guards = (baseline as Partial<InstallBaseline>).memberGuards;
+  if (guards) return guards;
+  throw new Error(
+    'supabase/install-baseline.json has no memberGuards section (the definitions of the triggers guarding the member commands, ADMIN-US-290 phase M): regenerate the baseline with ADMIN_UPDATE_INSTALL_BASELINE=1 (see deploy/README.md)'
+  );
 }
 
 /** 有工作区的一个团队在团队行上存的成员规则（`rx_team.teams` 的两列）。 */
@@ -654,8 +741,8 @@ export function memberGuardDeviations(commandsOpen: boolean, guards: readonly st
 }
 
 /**
- * 读守着成员命令的触发器（{@link memberGuardTriggersSql}）。安装在每个团队 SQL 文件执行之前也读一次：之前就在、生效的触发器，这个文件
- * 提交之前仍要在（`install.ts` 的 `teamClientGuardSql`）。
+ * 读守着成员命令的触发器（{@link memberGuardTriggersSql}）。安装在每个团队 SQL 文件的事务开头也读一次：之前就在、生效、定义与基线一致的
+ * 触发器，这个文件提交之前仍要这样（`install.ts` 的 `teamClientGuardSql`）。
  *
  * @param connection - 迁移所有者的连接
  * @returns 库里这些触发器的键、调用的函数与 `tgenabled`
@@ -665,7 +752,9 @@ export async function captureTeamGuardTriggers(connection: InstallConnection): P
   return rows.map(row => ({
     key: String(row['key']),
     function: String(row['function']),
-    enabled: String(row['enabled'])
+    enabled: String(row['enabled']),
+    definition: String(row['definition']),
+    functionDigest: String(row['function_digest'])
   }));
 }
 /** 读访客与登录账号对 `rx_team` 的访问偏差（{@link teamClientAccessSql}）。 */
@@ -693,20 +782,22 @@ async function captureTeamMemberRules(connection: InstallConnection): Promise<Te
 }
 
 /**
- * 成员命令的守卫（ADMIN-US-290 阶段 M）：客户端能执行的团队函数与允许名单、守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器）、
- * 客户端对 `rx_team` 模式与它的表的访问、团队行上的成员规则，以及命令开着而守卫有偏差时的那一条。
+ * 成员命令的守卫（ADMIN-US-290 阶段 M）：客户端能执行的团队函数与允许名单、守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器，
+ * 含定义与调用的函数是不是基线的那一份）、客户端对 `rx_team` 模式与它的表的访问、团队行上的成员规则，以及命令开着而守卫有偏差时的那一条。
  *
  * @param connection - 迁移所有者的连接
  * @param actual - 库里的安装集快照
+ * @param pins - 基线记下的守卫触发器的含义（{@link requireMemberGuards}）
  * @returns 逐条偏差；空数组表示通过
  */
 export async function verifyTeamMemberGuards(
   connection: InstallConnection,
-  actual: InstallSnapshot
+  actual: InstallSnapshot,
+  pins: Readonly<Record<string, MemberGuardEntry>>
 ): Promise<string[]> {
   const clients = compareTeamClientFunctions(actual);
   const guards = [
-    ...compareTeamGuardTriggers(await captureTeamGuardTriggers(connection)),
+    ...compareTeamGuardTriggers(await captureTeamGuardTriggers(connection), pins),
     ...(await captureTeamClientAccess(connection)),
     ...compareTeamMemberRules(await captureTeamMemberRules(connection))
   ];
@@ -742,9 +833,10 @@ export async function readInstallBaseline(file?: string): Promise<InstallBaselin
  */
 export async function verifyInstallSet(connection: InstallConnection, baseline?: InstallBaseline): Promise<string[]> {
   const expected = baseline ?? (await readInstallBaseline());
+  const pins = requireMemberGuards(expected);
   const actual = await captureInstallSet(connection);
   return [
     ...compareInstallSet(expected, actual, await captureSeedRows(connection, Object.keys(expected.registrations))),
-    ...(await verifyTeamMemberGuards(connection, actual))
+    ...(await verifyTeamMemberGuards(connection, actual, pins))
   ];
 }

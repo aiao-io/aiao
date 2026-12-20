@@ -4,6 +4,7 @@ import {
   adminTeamTriggers,
   checkedRoles,
   clientTeamFunctions,
+  clientTeamPublicObjects,
   compareInstallSet,
   compareTeamClientFunctions,
   compareTeamGuardTriggers,
@@ -13,9 +14,13 @@ import {
   memberGuardTriggers,
   memberGuardTriggersSql,
   openTeamCommands,
+  platformTeamTriggers,
   readInstallBaseline,
+  requireMemberGuards,
   teamClientAccessSql,
+  type InstallBaseline,
   type InstallSnapshot,
+  type MemberGuardEntry,
   type RegistrationEntry,
   type RoleEntry
 } from './install-check.js';
@@ -32,7 +37,8 @@ const snapshot = (registrations: Record<string, RegistrationEntry>): InstallSnap
   policies: {},
   overrides: {},
   registrations,
-  roles: {}
+  roles: {},
+  memberGuards: {}
 });
 const product = {
   'public.CartItem': { table: 'public.storefront_cart_items', bucketColumn: 'rx_bucket' },
@@ -235,8 +241,21 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
     ]);
   });
 
+  /** 每个守着成员命令的触发器在基线里的定义（测试用的假值：定义写成「<键> 的定义」，摘要按键各不相同）。 */
+  const pins: Record<string, MemberGuardEntry> = Object.fromEntries(
+    memberGuardTriggers.map((trigger, index) => [
+      trigger.key,
+      { definition: `CREATE TRIGGER ${trigger.key}`, functionDigest: `${index}`.repeat(32) }
+    ])
+  );
+  const intact = memberGuardTriggers.map(trigger => ({
+    key: trigger.key,
+    function: trigger.function,
+    enabled: 'O',
+    ...pins[trigger.key]
+  }));
+
   it('守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器）：缺了、调用的函数不对或不是 O（只在 replica 下触发、停用）都报出，写明是谁的', () => {
-    const ok = memberGuardTriggers.map(trigger => ({ key: trigger.key, function: trigger.function, enabled: 'O' }));
     expect(adminTeamTriggers.map(trigger => trigger.key)).toEqual([
       'rx_team.invitations.admin_invitations_decline_usable',
       'rx_team.invitations.admin_invitations_events',
@@ -252,24 +271,96 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
       'rx_team.members.admin_members_events',
       'rx_team.members.admin_members_leave_verified'
     ]);
-    expect(compareTeamGuardTriggers(ok)).toEqual([]);
-    const [first, second, third, platform, ...rest] = ok;
+    expect(compareTeamGuardTriggers(intact, pins)).toEqual([]);
+    const [first, second, third, platform, ...rest] = intact;
     expect(
-      compareTeamGuardTriggers([
-        { ...first, enabled: 'R' },
-        { ...second, function: 'admin_private.other()' },
-        { ...platform, enabled: 'D' },
-        ...rest
-      ])
+      compareTeamGuardTriggers(
+        [
+          { ...first, enabled: 'R' },
+          { ...second, function: 'admin_private.other()' },
+          { ...platform, enabled: 'D' },
+          ...rest
+        ],
+        pins
+      )
     ).toEqual([
       `Admin team trigger ${first.key} is not enabled for ordinary sessions (tgenabled R instead of O)`,
       `Admin team trigger ${second.key} calls admin_private.other() instead of ${second.function}`,
       `missing Admin team trigger ${third.key}`,
       `platform team trigger ${platform.key} is not enabled for ordinary sessions (tgenabled D instead of O)`
     ]);
-    expect(compareTeamGuardTriggers(ok.filter(row => row.key !== platform.key))).toEqual([
-      `missing platform team trigger ${platform.key}`
+    expect(
+      compareTeamGuardTriggers(
+        intact.filter(row => row.key !== platform.key),
+        pins
+      )
+    ).toEqual([`missing platform team trigger ${platform.key}`]);
+  });
+
+  // ADMIN-US-290 阶段 M 复核：只核对在、函数名与 tgenabled 时，WHEN 条件、时机、事件与函数体都能悄悄改掉
+  it('守着成员命令的触发器的含义：定义（时机、事件、WHEN 条件）与调用的函数的定义摘要和安装基线（memberGuards）不同都报出；基线里没有这一项同样报出', () => {
+    const [first, second, , platform, ...rest] = intact;
+    const loosened = `${platform.definition} WHEN (false)`;
+    expect(
+      compareTeamGuardTriggers(
+        [
+          { ...first, functionDigest: 'f'.repeat(32) },
+          second,
+          intact[2],
+          { ...platform, definition: loosened },
+          ...rest
+        ],
+        pins
+      )
+    ).toEqual([
+      `Admin team trigger ${first.key} calls ${first.function}, whose definition differs from the install baseline (md5 ${'f'.repeat(32)} instead of ${first.functionDigest})`,
+      `platform team trigger ${platform.key} is defined as ${loosened} instead of ${platform.definition}`
     ]);
+    const withoutSecond = Object.fromEntries(Object.entries(pins).filter(([key]) => key !== second.key));
+    expect(compareTeamGuardTriggers(intact, withoutSecond)).toEqual([
+      `Admin team trigger ${second.key} has no entry in the install baseline (memberGuards): regenerate the baseline`
+    ]);
+    // 读库的那一条查询同时带出定义与函数的定义摘要
+    expect(memberGuardTriggersSql).toContain('pg_catalog.pg_get_triggerdef(t.oid) AS definition');
+    expect(memberGuardTriggersSql).toContain(
+      'pg_catalog.md5(pg_catalog.pg_get_functiondef(t.tgfoid)) AS function_digest'
+    );
+  });
+
+  it('登记的基线记下六个守卫触发器的定义与函数的定义摘要：平台的邀请组合触发器是 04 建的那一份，Admin 的五个各带自己的时机、事件与 WHEN 条件', async () => {
+    const baseline = await readInstallBaseline();
+    const guards = requireMemberGuards(baseline);
+    expect(Object.keys(guards)).toEqual(memberGuardTriggers.map(trigger => trigger.key));
+    for (const [key, entry] of Object.entries(guards)) expect(entry.functionDigest, key).toMatch(/^[0-9a-f]{32}$/);
+    expect(guards['rx_team.invitations.invitations_permission_sets'].definition).toBe(
+      'CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION rx_team.invitation_permissions_allowed()'
+    );
+    expect(guards['rx_team.members.admin_members_leave_verified'].definition).toBe(
+      'CREATE TRIGGER admin_members_leave_verified BEFORE UPDATE OF active ON rx_team.members FOR EACH ROW WHEN ((old.active AND (NOT new.active))) EXECUTE FUNCTION admin_private.member_leave_verified()'
+    );
+    for (const trigger of memberGuardTriggers)
+      expect(guards[trigger.key].definition, trigger.key).toContain(`EXECUTE FUNCTION ${trigger.function}`);
+    expect(platformTeamTriggers.every(trigger => guards[trigger.key])).toBe(true);
+  });
+
+  it('没有 memberGuards 一节的旧基线：核对与安装都直接报错、要求重新生成，不当作没有偏差', () => {
+    const old: Partial<InstallBaseline> = { $comment: '', ...snapshot({}) };
+    delete old.memberGuards;
+    expect(() => requireMemberGuards(old as InstallBaseline)).toThrow(/memberGuards.*regenerate/);
+  });
+
+  it('团队 SQL 在 public 里建出或改动、客户端能访问的对象（rx_team_ 开头的函数之外）的允许名单：作用域函数与团队的只读投影，客户端的权限与登记的基线一致', async () => {
+    expect(clientTeamPublicObjects).toEqual([
+      {
+        kind: 'function',
+        name: 'rx_caller_scopes(p_permission text)',
+        clients: 'anon [EXECUTE], authenticated [EXECUTE]'
+      },
+      { kind: 'relation', name: 'rx_team_refs', clients: 'authenticated [SELECT]' }
+    ]);
+    const baseline = await readInstallBaseline();
+    expect(baseline.functions['rx_caller_scopes(p_permission text)'].executableBy).toEqual(['anon', 'authenticated']);
+    expect(baseline.relations['rx_team_refs'].privileges).toMatchObject({ anon: [], authenticated: ['SELECT'] });
   });
 
   it('客户端对 rx_team 的访问：模式的 USAGE、表与视图的任何权限（含列权限）、序列的权限，访客与登录账号逐个查（PUBLIC 的授权两者都算）', () => {

@@ -1,5 +1,5 @@
 {
-  "$comment": "ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，三个产品覆盖、平台登记表里的同步登记与安装集建的两个角色。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异",
+  "$comment": "ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，三个产品覆盖、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义与它们调用的函数的定义摘要（memberGuards）。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异",
   "functions": {
     "admin_audit_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_pr_id text, p_thread_id text, p_actions text[], p_actor_id text)": {
       "executableBy": ["authenticated"],
@@ -376,6 +376,32 @@
     "update_updated_at_column()": {
       "executableBy": ["admin_collaboration", "anon", "authenticated", "rx_team_commands"],
       "securityDefiner": false
+    }
+  },
+  "memberGuards": {
+    "rx_team.invitations.admin_invitations_decline_usable": {
+      "definition": "CREATE TRIGGER admin_invitations_decline_usable BEFORE UPDATE OF state ON rx_team.invitations FOR EACH ROW WHEN (((old.state = 'pending'::text) AND (new.state = 'declined'::text))) EXECUTE FUNCTION admin_private.invitation_decline_usable()",
+      "functionDigest": "611b6c30f72adab821b18b6234b66a39"
+    },
+    "rx_team.invitations.admin_invitations_events": {
+      "definition": "CREATE TRIGGER admin_invitations_events AFTER INSERT OR UPDATE ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_events()",
+      "functionDigest": "bac77ef3c1b0fcbbf6242f2d4ba1f9e9"
+    },
+    "rx_team.invitations.admin_invitations_order": {
+      "definition": "CREATE TRIGGER admin_invitations_order BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_order()",
+      "functionDigest": "b173a2377bf6c6c51aaee94c47c3c7bc"
+    },
+    "rx_team.invitations.invitations_permission_sets": {
+      "definition": "CREATE TRIGGER invitations_permission_sets BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION rx_team.invitation_permissions_allowed()",
+      "functionDigest": "c95d66cdafaf74f9d82c5dd16a4cd513"
+    },
+    "rx_team.members.admin_members_events": {
+      "definition": "CREATE TRIGGER admin_members_events AFTER UPDATE ON rx_team.members FOR EACH ROW WHEN ((old.generation IS DISTINCT FROM new.generation)) EXECUTE FUNCTION admin_private.member_events()",
+      "functionDigest": "7b1e80ac10a184ecdf42a5d0b22ee5b5"
+    },
+    "rx_team.members.admin_members_leave_verified": {
+      "definition": "CREATE TRIGGER admin_members_leave_verified BEFORE UPDATE OF active ON rx_team.members FOR EACH ROW WHEN ((old.active AND (NOT new.active))) EXECUTE FUNCTION admin_private.member_leave_verified()",
+      "functionDigest": "7d975e695d6c190beafae7bee9c78e06"
     }
   },
   "overrides": {

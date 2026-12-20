@@ -8,10 +8,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   adminTeamTriggers,
   clientTeamFunctions,
+  clientTeamPublicObjects,
   memberGuardTriggers,
   memberGuardTriggersSql,
   openTeamCommands,
   platformTeamTriggers,
+  readInstallBaseline,
+  requireMemberGuards,
   teamClientAccessSql
 } from './install-check.js';
 import {
@@ -22,12 +25,14 @@ import {
   platformScripts,
   platformSqlDirectory,
   platformTables,
+  publicObjectsSnapshotSql,
   rerunProductMigrations,
   teamClientGuardSql,
   teamScripts,
   teamSqlDirectory,
   type InstallConnection
 } from './install.js';
+import { topLevelStatements } from './sql-statements.js';
 import { installOn, rerunProductMigrationsOn } from './test-database.testing.js';
 
 /**
@@ -90,26 +95,45 @@ const teamBodies = async () => {
 };
 /** 平台的邀请组合触发器由 04 建出：04 起的文件提交之前都要它在（假连接读到的触发器是空的，之前就在的一个都没有）。 */
 const platformTriggersFrom = teamScripts.indexOf('sql/04-members.sql');
-/** 每个团队 SQL 文件在安装里的语句数：读守卫触发器、原文、核对、提交。 */
-const stepsPerFile = 4;
+/** 平台建的守卫触发器连同登记的基线里它们的定义与函数的定义摘要（安装从建出它们的文件起按这一份核对）。 */
+const platformPins = async () => {
+  const guards = requireMemberGuards(await readInstallBaseline());
+  return platformTeamTriggers.map(({ key, function: fn }) => ({ key, function: fn, ...guards[key] }));
+};
+/** 团队 SQL 一个文件在安装里的两段：开头到 `BEGIN;`（含），之后到末尾的 `COMMIT;` 之前（不含它前面的那一个换行）。 */
+const framed = (body: string) => {
+  const statements = topLevelStatements(body);
+  const last = statements[statements.length - 1];
+  return [body.slice(0, statements[1].start), body.slice(statements[1].start, last.start).replace(/\n$/, '')];
+};
+/** 每个团队 SQL 文件在安装里的语句数：文件自己的 `BEGIN;`、读守卫触发器、读 public 的对象、原文其余部分、核对、提交。 */
+const stepsPerFile = 6;
+/** 核对在每个文件的语句里的位置（从 0 起）。 */
+const guardStep = 4;
 /**
- * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 M）：每个文件先读一次守卫触发器，再去掉末尾的 `COMMIT;` 原样执行（事务开着），同一个事务里
- * 核对客户端能执行的团队函数、客户端对 rx_team 的访问与守卫触发器（{@link teamClientGuardSql}，最后一个文件之后另要求允许的函数都在），
- * 再提交。
+ * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 M 与复核）：每个文件先执行到它自己的 `BEGIN;`，在这个事务里读一次守卫触发器与 `public` 的
+ * 对象，再执行其余部分（去掉末尾的 `COMMIT;`，事务开着），同一个事务里核对客户端能执行的团队函数、客户端对 rx_team 的访问、守卫触发器
+ * （按登记的基线核对定义）与这个文件在 public 里建出或改动的客户端能访问的对象（{@link teamClientGuardSql}，最后一个文件之后另要求允许的
+ * 函数都在），再提交。
  */
-const teamSteps = async () =>
-  (await teamBodies()).flatMap((body, index, bodies) => [
-    memberGuardTriggersSql,
-    body.slice(0, body.lastIndexOf('\nCOMMIT;')),
-    teamClientGuardSql({
-      complete: index === bodies.length - 1,
-      triggers:
-        index >= platformTriggersFrom ?
-          [...platformTeamTriggers.map(({ key, function: fn }) => ({ key, function: fn }))]
-        : []
-    }),
-    'COMMIT'
-  ]);
+const teamSteps = async () => {
+  const pins = await platformPins();
+  return (await teamBodies()).flatMap((body, index, bodies) => {
+    const [begin, rest] = framed(body);
+    return [
+      begin,
+      memberGuardTriggersSql,
+      publicObjectsSnapshotSql,
+      rest,
+      teamClientGuardSql({
+        complete: index === bodies.length - 1,
+        triggers: index >= platformTriggersFrom ? pins : [],
+        snapshot: []
+      }),
+      'COMMIT'
+    ];
+  });
+};
 /** 一份团队 SQL 目录：平台的七个文件原样复制，`replace` 里给出的文件换成给定的内容。 */
 async function teamDirectory(replace: Record<string, string>): Promise<string> {
   const directory = await mkdtemp(path.join(tmpdir(), 'collaboration-team-sql-'));
@@ -280,7 +304,7 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
     );
     expect(failed).toBeInstanceOf(InjectedInstallFailure);
     expect((failed as Error).message).toContain(failAfter);
-    // 注入的失败在第三个文件提交之后：前三个文件各自「读守卫触发器、原文、核对、提交」
+    // 注入的失败在第三个文件提交之后：前三个文件各自「BEGIN、读守卫触发器与 public 的对象、原文其余部分、核对、提交」
     expect(executed.slice(-3 * stepsPerFile)).toEqual((await teamSteps()).slice(0, 3 * stepsPerFile));
     expect(executed.join('\n')).not.toContain('product_migration');
   });
@@ -315,7 +339,7 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
 
   it('核对按名字前缀 rx_team_ 取 public 里的全部函数，带参数名的签名逐个对照允许的那一份，访客与登录账号的执行权都按实际生效的算', () => {
     for (const complete of [false, true]) {
-      const sql = teamClientGuardSql({ complete, triggers: [] });
+      const sql = teamClientGuardSql({ complete, triggers: [], snapshot: [] });
       for (const signature of clientTeamFunctions) expect(sql).toContain(`'${signature}'`);
       expect(sql).toContain("p.pronamespace = 'public'::regnamespace");
       expect(sql).toContain("pg_catalog.left(p.proname, 8) = 'rx_team_'");
@@ -327,23 +351,31 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
       expect(sql).toMatch(/RAISE EXCEPTION '[^']*clientTeamFunctions[^']*'/);
     }
     // 只有最后一个文件之后才要求允许的函数都在（前面的文件还没建出它们）
-    expect(teamClientGuardSql({ complete: false, triggers: [] })).not.toContain('missing');
-    expect(teamClientGuardSql({ complete: true, triggers: [] })).toContain('missing');
+    expect(teamClientGuardSql({ complete: false, triggers: [], snapshot: [] })).not.toContain('(missing)');
+    expect(teamClientGuardSql({ complete: true, triggers: [], snapshot: [] })).toContain('(missing)');
   });
 
-  it('同一个事务里另核对客户端对 rx_team 的访问（与安装集核对同一条查询）与给出的守卫触发器（在、函数不变、对普通会话生效）', () => {
-    const none = teamClientGuardSql({ complete: false, triggers: [] });
+  it('同一个事务里另核对客户端对 rx_team 的访问（与安装集核对同一条查询）与给出的守卫触发器（在、函数不变、对普通会话生效、定义与函数的定义摘要是基线的那一份）', async () => {
+    const pins = requireMemberGuards(await readInstallBaseline());
+    const pinned = memberGuardTriggers.map(trigger => ({ ...trigger, ...pins[trigger.key] }));
+    const none = teamClientGuardSql({ complete: false, triggers: [], snapshot: [] });
     expect(none).toContain(teamClientAccessSql);
     expect(none).not.toContain(memberGuardTriggersSql);
-    const guarded = teamClientGuardSql({ complete: false, triggers: memberGuardTriggers });
+    const guarded = teamClientGuardSql({ complete: false, triggers: pinned, snapshot: [] });
     expect(guarded).toContain(teamClientAccessSql);
     expect(guarded).toContain(memberGuardTriggersSql);
-    for (const trigger of memberGuardTriggers) {
+    for (const trigger of pinned) {
       expect(guarded).toContain(`'${trigger.key}'`);
       expect(guarded).toContain(`'${trigger.function}'`);
+      expect(guarded).toContain(`'${trigger.definition.replaceAll("'", "''")}'`);
+      expect(guarded).toContain(`'${trigger.functionDigest}'`);
     }
     expect(guarded).toContain("t.enabled <> 'O'");
+    expect(guarded).toContain('t.definition <> e.definition');
+    expect(guarded).toContain('t.function_digest <> e.digest');
     expect(guarded).not.toMatch(/\b(REVOKE|GRANT)\b/);
+    // 先撤掉团队 SQL 在事务里改的 search_path：触发器的定义按会话默认的设置读出，与基线、文件开头读到的一致
+    for (const sql of [none, guarded]) expect(sql).toMatch(/^BEGIN\n {2}SET LOCAL search_path TO DEFAULT;$/m);
     // 守卫的触发器：Admin 的五个加平台的邀请组合触发器（04 建出），按键排序
     expect(memberGuardTriggers.map(trigger => trigger.key)).toEqual(
       [...adminTeamTriggers, ...platformTeamTriggers].map(trigger => trigger.key).sort()
@@ -357,20 +389,104 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     ]);
   });
 
-  it('每个文件提交之前要在的触发器：平台的从 04 起；执行之前就在、生效的（重装时 Admin 的五个）每个文件都要；之前就停用或缺了的不拦', async () => {
-    const admin = adminTeamTriggers.map(trigger => ({ ...trigger, enabled: 'O' }));
-    const [disabled, ...intact] = admin;
+  // ADMIN-US-290 阶段 M 复核：团队 SQL 在 public 里建出或改动的、客户端能访问的对象，事务开头的快照之外都要在允许名单里
+  it('同一个事务里另核对这个文件在 public 里建出或改动的对象：与事务开头的快照比，客户端能执行或读写的、rx_team_ 开头的函数之外不在允许名单里（或客户端的权限与名单不同）的报出，带上客户端的权限', () => {
+    const snapshot = [
+      { key: 'f:16384', state: 'a'.repeat(32) },
+      { key: 'r:16390', state: 'b'.repeat(32) }
+    ];
+    const sql = teamClientGuardSql({ complete: false, triggers: [], snapshot });
+    // 核对与快照读的是同一条对象查询
+    const objects = publicObjectsSnapshotSql.slice(
+      publicObjectsSnapshotSql.indexOf('(') + 1,
+      publicObjectsSnapshotSql.lastIndexOf(') AS o')
+    );
+    expect(objects).toContain('UNION ALL');
+    expect(sql).toContain(`(${objects}) AS o`);
+    expect(sql).toContain("ARRAY['f:16384', 'r:16390']::text[]");
+    expect(sql).toContain(`ARRAY['${'a'.repeat(32)}', '${'b'.repeat(32)}']::text[]`);
+    for (const allowed of clientTeamPublicObjects) {
+      expect(sql).toContain(`'${allowed.name}'`);
+      expect(sql).toContain(`'${allowed.clients}'`);
+    }
+    expect(sql).toContain("o.clients <> ''");
+    expect(sql).toContain('o.state IS DISTINCT FROM s.state');
+    expect(sql).toContain("NOT (o.class = 'function' AND pg_catalog.left(o.name, 8) = 'rx_team_')");
+    expect(sql).toMatch(/RAISE EXCEPTION '[^']*clientTeamPublicObjects[^']*'/);
+    // 没有快照（假连接）时照样是一条合法的数组
+    expect(teamClientGuardSql({ complete: false, triggers: [], snapshot: [] })).toContain('ARRAY[]::text[]');
+    // 快照按对象读：函数与表、视图、序列，客户端的权限按实际生效的算，指纹不依赖 search_path
+    for (const part of [
+      "p.pronamespace = 'public'::regnamespace",
+      "c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')",
+      "pg_catalog.has_function_privilege(r.role, p.oid, 'EXECUTE')",
+      'pg_catalog.has_table_privilege(r.role, c.oid, x.privilege)',
+      'pg_catalog.has_sequence_privilege(r.role, c.oid, x.privilege)',
+      "pg_catalog.has_any_column_privilege(r.role, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')",
+      'p.prosrc',
+      'p.prosecdef',
+      'p.proconfig',
+      'w.ev_action',
+      'c.relrowsecurity',
+      'pol.polqual'
+    ])
+      expect(publicObjectsSnapshotSql).toContain(part);
+    expect(publicObjectsSnapshotSql).not.toMatch(/pg_get_(viewdef|functiondef)/);
+  });
+
+  it('文件事务开头读到的 public 对象原样交给这个文件的核对；读快照在文件自己的 BEGIN; 之后、其余部分之前', async () => {
+    const snapshot = [{ key: 'f:16384', state: 'c'.repeat(32) }];
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
         if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
         executed.push(sql);
-        if (sql === memberGuardTriggersSql) return { rows: [{ ...disabled, enabled: 'D' }, ...intact] };
+        if (sql === publicObjectsSnapshotSql) return { rows: snapshot };
         return { rows: [] };
       }
     };
     await rerunProductMigrations(connection, (await productMigrations()).directory);
-    const guards = executed.filter((_sql, index) => index % stepsPerFile === 2).slice(0, teamScripts.length);
+    const pins = await platformPins();
+    for (const index of teamScripts.keys()) {
+      const steps = executed.slice(index * stepsPerFile, (index + 1) * stepsPerFile);
+      expect(steps[2], teamScripts[index]).toBe(publicObjectsSnapshotSql);
+      expect(steps[guardStep], teamScripts[index]).toBe(
+        teamClientGuardSql({
+          complete: index === teamScripts.length - 1,
+          triggers: index >= platformTriggersFrom ? pins : [],
+          snapshot
+        })
+      );
+    }
+  });
+
+  it('每个文件提交之前要在的触发器：平台的从 04 起；执行之前就在、生效、定义与函数的定义摘要都是基线那一份的（重装时 Admin 的五个）每个文件都要；之前就停用、缺了或与基线不同的不拦', async () => {
+    const pins = requireMemberGuards(await readInstallBaseline());
+    const admin = adminTeamTriggers.map(trigger => ({ ...trigger, enabled: 'O', ...pins[trigger.key] }));
+    const [disabled, redefined, rewritten, ...intact] = admin;
+    const executed: string[] = [];
+    const connection: InstallConnection = {
+      query: async (sql: string) => {
+        if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
+        executed.push(sql);
+        if (sql === memberGuardTriggersSql)
+          return {
+            rows: [
+              { ...disabled, enabled: 'D', function_digest: disabled.functionDigest },
+              {
+                ...redefined,
+                definition: `${redefined.definition} WHEN (false)`,
+                function_digest: redefined.functionDigest
+              },
+              { ...rewritten, function_digest: 'f'.repeat(32) },
+              ...intact.map(trigger => ({ ...trigger, function_digest: trigger.functionDigest }))
+            ]
+          };
+        return { rows: [] };
+      }
+    };
+    await rerunProductMigrations(connection, (await productMigrations()).directory);
+    const guards = executed.filter((_sql, index) => index % stepsPerFile === guardStep).slice(0, teamScripts.length);
     const keysOf = (index: number) =>
       [...memberGuardTriggers].filter(trigger => guards[index].includes(`'${trigger.key}'`));
     for (const index of teamScripts.keys()) {
@@ -385,18 +501,39 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     }
   });
 
-  it('每个团队 SQL 文件：原文去掉末尾的 COMMIT; 执行，同一个事务里核对，再提交；平台的七个文件都是恰好一个以 COMMIT; 结尾的事务', async () => {
+  it('登记的基线里没有平台建的守卫触发器的定义：安装与只重跑产品迁移在执行任何 SQL 之前报错，要求重新生成基线', async () => {
+    const baseline = await readInstallBaseline();
+    const { directory } = await productMigrations();
+    const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
+    const failed = await installAdmin(connection, {
+      migrations: directory,
+      baseline: { ...baseline, memberGuards: {} }
+    }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect((failed as Error).message).toContain('rx_team.invitations.invitations_permission_sets');
+    expect((failed as Error).message).toContain('memberGuards');
+    expect(executed).toEqual([]);
+  });
+
+  it('每个团队 SQL 文件：执行到它自己的 BEGIN;，再执行去掉末尾 COMMIT; 的其余部分，同一个事务里核对，再提交；平台的七个文件都是恰好一个以 COMMIT; 结尾的事务', async () => {
     const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
     await rerunProductMigrations(connection, (await productMigrations()).directory);
     const bodies = await teamBodies();
     const steps = await teamSteps();
     for (const [index, body] of bodies.entries()) {
-      const [snapshot, open, guard, commit] = executed.slice(index * stepsPerFile, (index + 1) * stepsPerFile);
-      expect(snapshot, teamScripts[index]).toBe(memberGuardTriggersSql);
-      expect(`${open}\nCOMMIT;`, teamScripts[index]).toBe(body.trimEnd());
-      expect(open, teamScripts[index]).not.toMatch(/^COMMIT;$/m);
+      const [begin, triggers, objects, rest, guard, commit] = executed.slice(
+        index * stepsPerFile,
+        (index + 1) * stepsPerFile
+      );
+      expect(
+        topLevelStatements(begin).map(statement => statement.text),
+        teamScripts[index]
+      ).toEqual(['BEGIN']);
+      expect([triggers, objects], teamScripts[index]).toEqual([memberGuardTriggersSql, publicObjectsSnapshotSql]);
+      expect(`${begin}${rest}\nCOMMIT;`, teamScripts[index]).toBe(body.trimEnd());
+      expect(rest, teamScripts[index]).not.toMatch(/^(BEGIN|COMMIT);$/m);
       expect([guard, commit], teamScripts[index]).toEqual(
-        steps.slice(index * stepsPerFile + 2, (index + 1) * stepsPerFile)
+        steps.slice(index * stepsPerFile + guardStep, (index + 1) * stepsPerFile)
       );
     }
   });
@@ -473,13 +610,13 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
 
   it('团队 SQL 文件在自己的事务里失败（含核对报错）：回滚这个事务再抛出，之前的文件已提交，之后的文件与产品迁移都不执行', async () => {
     const steps = await teamSteps();
-    const failing = steps[2 * stepsPerFile + 2];
+    const failing = steps[2 * stepsPerFile + guardStep];
     const executed: string[] = [];
     const connection: InstallConnection = {
       query: async (sql: string) => {
         if (sql.includes("to_regnamespace('admin_private')")) return { rows: [inventoryRow({ admin: true })] };
         executed.push(sql);
-        if (sql === failing && executed.length === 2 * stepsPerFile + 3)
+        if (sql === failing && executed.length === 2 * stepsPerFile + guardStep + 1)
           throw new Error('unexpected client-executable team function');
         return { rows: [] };
       }
@@ -488,7 +625,7 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
       (error: unknown) => error
     );
     expect((failed as Error).message).toBe('unexpected client-executable team function');
-    expect(executed).toEqual([...steps.slice(0, 2 * stepsPerFile + 3), 'ROLLBACK']);
+    expect(executed).toEqual([...steps.slice(0, 2 * stepsPerFile + guardStep + 1), 'ROLLBACK']);
   });
 });
 
