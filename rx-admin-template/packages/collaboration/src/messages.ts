@@ -154,6 +154,8 @@ export const collaborationEnglish: Record<string, string> = {
   记录格式错误: 'Invalid record format',
   '单个分支最多包含 10000 条记录': 'A branch can contain at most 10000 records',
   '单个版本最多包含 10000 项变更': 'A version can contain at most 10000 changes',
+  '分支上的版本太多（超过 10000 个），无法生成合并预览':
+    'This branch has too many versions (more than 10000) to build a merge preview',
   变更格式错误: 'Invalid change format',
   版本指纹与内容不一致: 'The version fingerprint does not match its content',
   分支上的版本必须是普通版本: 'Branch versions must be normal versions',
