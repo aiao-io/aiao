@@ -336,14 +336,19 @@ async function announce(pool: TeamSqlPool, body: AppCommand): Promise<unknown> {
 const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
 
-/** 应用命令的 HTTP 包装：失败交出错误码与细节（并发用例据此确认不是死锁）。 */
+/**
+ * 应用命令的 HTTP 包装：平台错误交出错误码与细节（并发用例据此确认不是死锁）；别的错误只回 `internal` 与空细节，
+ * 原文与堆栈写进入口容器的日志（不经响应交给客户端，CodeQL js/stack-trace-exposure）。
+ */
 async function appResponse(pool: TeamSqlPool, action: string, request: Request): Promise<Response> {
   try {
     return json(await appCommand(pool, action, (await request.json()) as AppCommand), 200);
   } catch (error) {
-    const code = error instanceof TeamCommitError ? error.code : 'internal';
-    const details = error instanceof TeamCommitError ? error.details : { message: String(error) };
-    return json({ error: code, details }, code === 'unavailable' ? 503 : 500);
+    if (!(error instanceof TeamCommitError)) {
+      console.error(`[stack-extension] 应用命令 ${action} 的内部错误`, error);
+      return json({ error: 'internal', details: {} }, 500);
+    }
+    return json({ error: error.code, details: error.details }, error.code === 'unavailable' ? 503 : 500);
   }
 }
 
