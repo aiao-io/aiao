@@ -3,7 +3,8 @@
  * `TeamSchemaManifest` 交给平台的 `deployTeamSchema()`，Admin 的描述原样另存在 `schema_meta`（界面、记录名称与 Admin 的检查都读它）。
  *
  * 翻译只用平台清单表达得了的部分：必填、唯一、关联、取值类型、取值集合、文本格式（邮箱、网址、电话、标识）与数值的上下界和步长。
- * 平台表达不了的 Admin 规则（只含空白的文本算缺失、网址限定协议）由扩展的合并阻塞 `ext:checks` 补上，合并不比任一边弱（C11）；
+ * 只含空白的文本 Admin 算缺失，翻出来的清单带 `blankText: 'empty'`，平台同样对待（平台 US-340 的后续，D-45 第 4 项）。
+ * 平台表达不了的 Admin 规则（网址限定协议）由扩展的合并阻塞 `ext:checks` 补上，合并不比任一边弱（C11）；
  * 两边的差异由检查语料逐条列出（`team-schema.spec.ts`）。纯函数。
  */
 import type { FieldFormat } from '@aiao/rx';
@@ -133,7 +134,8 @@ function entityOf(model: SchemaModel, entity: EntityModel): TeamSchemaEntity {
 }
 
 /**
- * Admin 的数据模式清单翻成平台的清单：版本号相同，实体、命名空间、记录字段与系统字段一一对应。
+ * Admin 的数据模式清单翻成平台的清单：版本号相同，实体、命名空间、记录字段与系统字段一一对应；只含空白的文本算空
+ * （`blankText: 'empty'`，与 Admin 的 `isMissing()` 同一口径）。
  *
  * @param manifest - Admin 的清单（`parseSchemaManifest()` 解析过的）
  * @returns 平台的清单（平台的 `assertTeamSchema()` 收得下）
@@ -141,5 +143,9 @@ function entityOf(model: SchemaModel, entity: EntityModel): TeamSchemaEntity {
  */
 export function teamSchemaOf(manifest: SchemaManifest): TeamSchemaManifest {
   const model = schemaModel(manifest);
-  return { version: manifest.schemaVersion, entities: model.entities.map(entity => entityOf(model, entity)) };
+  return {
+    version: manifest.schemaVersion,
+    entities: model.entities.map(entity => entityOf(model, entity)),
+    blankText: 'empty'
+  };
 }

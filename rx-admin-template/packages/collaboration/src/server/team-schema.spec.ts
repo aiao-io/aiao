@@ -248,16 +248,14 @@ const slotRecords: Records = Object.fromEntries(
 );
 
 /**
- * 两边已知的差异（检查语料里出现的全部）：
- * - `blank`：只含空白的文本。Admin 当作缺失：必填报错，取值规则与唯一都不查；平台当作取值：必填不报，类型、取值集合、格式与唯一照查。
- *   必填一侧 Admin 更严（`ext:checks` 补上）；取值规则与唯一一侧平台更严，是平台要改的那一处（平台 US-340 的后续，阶段 C 的命令入口
- *   之前修掉）。
+ * 两边已知的差异（检查语料里出现的全部）。只含空白的文本不再是差异：Admin 当作缺失（必填报错，取值规则与唯一都不查），翻出来的平台
+ * 清单带 `blankText: 'empty'`（平台 US-340 的后续，D-45 第 4 项），平台同样对待。
  * - `first-holder`：唯一字段的重复取值，Admin 不报按标识排第一的持有者，平台每个持有者都报（两边都拦，平台多报一处位置）。
  * - `url-scheme`：网址限定了协议，平台的格式不带协议（Admin 更严，`ext:checks` 补上）。
  */
-type Difference = 'blank' | 'first-holder' | 'url-scheme';
+type Difference = 'first-holder' | 'url-scheme';
 
-/** 只含空白的文本（Admin 的 `isMissing()` 当作缺失、平台的 `isEmpty()` 不当作空）。 */
+/** 只含空白的文本（Admin 的 `isMissing()` 与 `blankText: 'empty'` 的平台都当作缺失）。 */
 const isBlank = (value: Value | undefined) => typeof value === 'string' && value.length > 0 && value.trim() === '';
 
 /** 一处只在一边出现的位置属于哪种已知差异；都不是为 `null`。 */
@@ -271,7 +269,6 @@ function differenceOf(
   const row = records[recordId];
   const descriptor = schemaModel(manifest).entity(row.entity)?.field(field)?.descriptor;
   const value = row.fields[field];
-  if (isBlank(value)) return 'blank';
   if (side === 'admin')
     return descriptor !== undefined && 'format' in descriptor && descriptor.format?.kind === 'url' ?
         'url-scheme'
@@ -332,6 +329,7 @@ describe('清单翻译（T9）', () => {
   it('版本、命名空间、系统字段、关联、类型、取值集合、格式与数值范围', () => {
     const schema = teamSchemaOf(formsSchema);
     expect(schema.version).toBe(4);
+    expect(schema.blankText).toBe('empty');
     const [form] = schema.entities;
     expect(form.namespace).toBe('forms');
     expect(form.systemFields).toEqual(['createdAt', 'updatedAt', 'createdBy', 'updatedBy']);
@@ -356,26 +354,26 @@ describe('清单翻译（T9）', () => {
 });
 
 describe('检查语料：Admin 的检查与平台的发现（C11，T9）', () => {
-  it('只在一边出现的位置都是已知差异，三种都出现过', async () => {
+  it('只在一边出现的位置都是已知差异，两种都出现过', async () => {
     const { seen, unexplained } = await corpus(checkCorpus);
     expect(unexplained).toEqual([]);
-    expect([...seen].sort()).toEqual(['blank', 'first-holder', 'url-scheme']);
+    expect([...seen].sort()).toEqual(['first-holder', 'url-scheme']);
   });
 
-  it('平台拦下、Admin 放行的样本：平台多出的位置全是只含空白的文本（平台 US-340 要改的那一处）', async () => {
+  it('没有平台拦下、Admin 放行的样本：只含空白的文本两边都当作缺失（D-45 第 4 项）', async () => {
     const { platformOnly, samples } = await corpus(checkCorpus);
-    for (const { index, places } of platformOnly)
-      for (const place of places) {
-        const [recordId, field] = place.split('/');
-        expect(isBlank(samples[index].records[recordId].fields[field]), `#${index} ${place}`).toBe(true);
-      }
+    expect(platformOnly).toEqual([]);
+    const blanks = samples.flatMap(({ records }) =>
+      Object.values(records).flatMap(row => Object.values(row.fields).filter(value => isBlank(value)))
+    );
+    expect(blanks.length).toBeGreaterThan(0);
     const blank: Records = {
       f1: { entity: 'Form', fields: { title: 'x', parentId: 'f1', label: '  ', count: '  ' } },
       f2: { entity: 'Form', fields: { title: 'y', parentId: 'f1', label: '  ' } }
     };
-    expect(await bothChecks(formsSchema, blank)).toEqual({ admin: [], platform: ['f1/count', 'f1/label', 'f2/label'] });
+    expect(await bothChecks(formsSchema, blank)).toEqual({ admin: [], platform: [] });
     const required: Records = { f1: { entity: 'Form', fields: { title: '  ', parentId: 'f1' } } };
-    expect(await bothChecks(formsSchema, required)).toEqual({ admin: ['f1/title'], platform: [] });
+    expect(await bothChecks(formsSchema, required)).toEqual({ admin: ['f1/title'], platform: ['f1/title'] });
   });
 
   it('唯一日期与布尔按同一规则归一：同一时刻的不同写法、0 / 1 与 false / true 两边都算重复，平台多报第一个持有者', async () => {
