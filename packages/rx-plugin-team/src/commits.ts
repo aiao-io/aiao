@@ -16,6 +16,7 @@ import {
   type TeamCommitPartition,
   type TeamCommitReceipt,
   type TeamCommitUploadBody,
+  type TeamJsonObject,
   type TeamWithExtension
 } from './commit-protocol.js';
 import type { TeamSquashMerge } from './pull-protocol.js';
@@ -52,6 +53,8 @@ export interface TeamCommitUploadRequest {
   readonly expectedHead: string | null;
   /** `exportCommits()` 交出的那种记录 */
   readonly commits: readonly CommitExchangeRecord[];
+  /** 交给命令入口的扩展的不透明字段（US-334）：给了就原样带上，不给不出现；命令入口没装扩展时带它被拒（`invalid`） */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -60,7 +63,7 @@ export interface TeamCommitUploadRequest {
  * @public
  */
 export type TeamCommitUploadResult =
-  | { readonly ok: true; readonly receipt: TeamCommitReceipt }
+  | { readonly ok: true; readonly receipt: TeamWithExtension<TeamCommitReceipt> }
   | { readonly ok: false; readonly reason: 'diverged'; readonly head: string | null };
 
 /**
@@ -204,7 +207,8 @@ export class TeamCommitClient {
       operationId: request.operationId,
       ref: request.ref,
       expectedHead: request.expectedHead,
-      commits: request.commits.map(serializeCommitExchangeRecord)
+      commits: request.commits.map(serializeCommitExchangeRecord),
+      ...(request.meta === undefined ? {} : { meta: request.meta })
     };
     const target = this.#endpoint(partition, 'commits');
     const send = this.#options.fetch ?? ((input, init) => fetch(input, init));
@@ -215,7 +219,7 @@ export class TeamCommitClient {
     }).catch(() => {
       throw new TeamCommitError('unavailable', '连不上命令入口，请稍后用同一个操作 ID 重试');
     });
-    if (response.ok) return { ok: true, receipt: (await response.json()) as TeamCommitReceipt };
+    if (response.ok) return { ok: true, receipt: (await response.json()) as TeamWithExtension<TeamCommitReceipt> };
     const failure = await failureOf(response);
     if (failure.code !== 'diverged') throw failure;
     const head = failure.details['head'];

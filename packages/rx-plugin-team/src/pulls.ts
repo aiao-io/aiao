@@ -8,7 +8,8 @@ import {
   teamCommitErrorCodes,
   type TeamCommitErrorCode,
   type TeamCommitPartition,
-  type TeamJsonObject
+  type TeamJsonObject,
+  type TeamWithExtension
 } from './commit-protocol.js';
 import type {
   TeamApproveMergeResult,
@@ -115,7 +116,7 @@ export class TeamPullClient {
   registerSchema(
     partition: TeamCommitPartition,
     request: { readonly schema: TeamSchemaManifest; readonly trunk?: string } & TeamPullCommandOptions
-  ): Promise<TeamWorkbench> {
+  ): Promise<TeamWithExtension<TeamWorkbench>> {
     return this.#send(partition, 'POST', 'workbench/schema', request);
   }
 
@@ -126,7 +127,7 @@ export class TeamPullClient {
   setPolicy(
     partition: TeamCommitPartition,
     request: { readonly expectedRevision: number; readonly policy: TeamMergePolicy } & TeamPullCommandOptions
-  ): Promise<TeamWorkbench> {
+  ): Promise<TeamWithExtension<TeamWorkbench>> {
     return this.#send(partition, 'POST', 'workbench/policy', request);
   }
 
@@ -148,8 +149,10 @@ export class TeamPullClient {
       readonly description?: string;
       readonly draft?: boolean;
       readonly pullId?: string;
+      /** 交给命令入口的扩展的不透明字段（US-334）：给了就原样带上 */
+      readonly meta?: TeamJsonObject;
     } & TeamPullCommandOptions
-  ): Promise<TeamPull> {
+  ): Promise<TeamWithExtension<TeamPull>> {
     return this.#send(partition, 'POST', 'pulls', request);
   }
 
@@ -233,7 +236,7 @@ export class TeamPullClient {
       readonly expectedRevision: number;
       readonly resolutions: readonly TeamResolution[];
     } & TeamPullCommandOptions
-  ): Promise<TeamCandidate> {
+  ): Promise<TeamWithExtension<TeamCandidate>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/candidates`, request);
   }
 
@@ -251,7 +254,7 @@ export class TeamPullClient {
       readonly reviewerId?: string;
       readonly reason?: string;
     } & TeamPullCommandOptions
-  ): Promise<TeamReviewResult> {
+  ): Promise<TeamWithExtension<TeamReviewResult>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/reviews`, request);
   }
 
@@ -264,7 +267,7 @@ export class TeamPullClient {
       readonly expectedSourceHead: string;
       readonly expectedTargetHead: string;
     } & TeamPullCommandOptions
-  ): Promise<TeamMergeReceipt> {
+  ): Promise<TeamWithExtension<TeamMergeReceipt>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/merge`, request);
   }
 
@@ -273,7 +276,7 @@ export class TeamPullClient {
     partition: TeamCommitPartition,
     pullId: string,
     request: { readonly expectedRevision: number } & TeamPullCommandOptions
-  ): Promise<TeamPull> {
+  ): Promise<TeamWithExtension<TeamPull>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/close`, request);
   }
 
@@ -282,7 +285,7 @@ export class TeamPullClient {
     partition: TeamCommitPartition,
     pullId: string,
     request: { readonly expectedRevision: number } & TeamPullCommandOptions
-  ): Promise<TeamPull> {
+  ): Promise<TeamWithExtension<TeamPull>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/reopen`, request);
   }
 
@@ -293,7 +296,7 @@ export class TeamPullClient {
   submit(
     partition: TeamCommitPartition,
     request: TeamPullRaiseRequest & { readonly pullId?: string } & TeamPullCommandOptions
-  ): Promise<TeamSubmitResult> {
+  ): Promise<TeamWithExtension<TeamSubmitResult>> {
     return this.#send(partition, 'POST', 'pulls/submit', request);
   }
 
@@ -304,7 +307,7 @@ export class TeamPullClient {
   mergeBranch(
     partition: TeamCommitPartition,
     request: TeamPullRaiseRequest & TeamPullCommandOptions
-  ): Promise<TeamMergeBranchResult> {
+  ): Promise<TeamWithExtension<TeamMergeBranchResult>> {
     return this.#send(partition, 'POST', 'pulls/merge-branch', request);
   }
 
@@ -319,7 +322,7 @@ export class TeamPullClient {
       readonly expectedTargetHead: string;
       readonly reason?: string;
     } & TeamPullCommandOptions
-  ): Promise<TeamApproveMergeResult> {
+  ): Promise<TeamWithExtension<TeamApproveMergeResult>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/approve-merge`, request);
   }
 
@@ -328,7 +331,7 @@ export class TeamPullClient {
     partition: TeamCommitPartition,
     pullId: string,
     request: { readonly enabled: boolean; readonly expectedRevision: number } & TeamPullCommandOptions
-  ): Promise<TeamPull> {
+  ): Promise<TeamWithExtension<TeamPull>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/auto-merge`, request);
   }
 
@@ -339,7 +342,7 @@ export class TeamPullClient {
     partition: TeamCommitPartition,
     pullId: string,
     request: TeamPullEditRequest & { readonly expectedRevision: number } & TeamPullCommandOptions
-  ): Promise<TeamPull> {
+  ): Promise<TeamWithExtension<TeamPull>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/edit`, request);
   }
 
@@ -350,7 +353,7 @@ export class TeamPullClient {
     partition: TeamCommitPartition,
     pullId: string,
     request: { readonly draft: boolean; readonly expectedRevision: number } & TeamPullCommandOptions
-  ): Promise<TeamPull> {
+  ): Promise<TeamWithExtension<TeamPull>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/draft`, request);
   }
 
@@ -362,7 +365,7 @@ export class TeamPullClient {
     partition: TeamCommitPartition,
     pullId: string,
     request: { readonly sourceRef: string; readonly expectedRevision: number } & TeamPullCommandOptions
-  ): Promise<TeamPull> {
+  ): Promise<TeamWithExtension<TeamPull>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/retarget`, request);
   }
 
@@ -470,6 +473,8 @@ export interface TeamPullRaiseRequest {
   readonly expectedSourceHead: string;
   /** 描述（US-339） */
   readonly description?: string;
+  /** 交给命令入口的扩展的不透明字段（US-334）：给了就原样带上 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
