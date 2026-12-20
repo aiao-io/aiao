@@ -3605,7 +3605,6 @@ export class CollaborationController extends EventTarget {
     this.contentGeneration++;
     this.changed();
   }
-  /** 后台加载内容失败：版本已变化会随下一次刷新自动恢复，不提示；其余按统一的失败路径处理。 */
   /**
    * 成员与邀请动作之后刷新团队页（成员表、邀请记录与授权随之更新）：动作已在平台生效，刷新失败只提示，不把动作当成失败。
    */
@@ -3631,6 +3630,7 @@ export class CollaborationController extends EventTarget {
     }
     await this.refreshAfterMember();
   }
+  /** 后台加载内容失败：版本已变化会随下一次刷新自动恢复，不提示；其余按统一的失败路径处理。 */
   private contentFailed(error: unknown): void {
     if (error instanceof CollaborationError && error.code === 'stale') return;
     void this.failure(error);
