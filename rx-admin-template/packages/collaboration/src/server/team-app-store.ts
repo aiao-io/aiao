@@ -4,13 +4,15 @@
  * `candidate_meta`、`review_meta` 与合并的变更日志。
  *
  * 平台按模式给出两种：检查与推导钩子拿只读的（PostgreSQL 上是平台的只读执行器，写或加锁即 `TeamExtensionFault`；内存里是冻结的副本，
- * 写即抛 TypeError），`afterCommand` 拿可写的。这里定义接口与内存实现（`MemoryTeamDatabase` 的应用存储）；PostgreSQL 实现落在附表建出
- * 之后（S3）。
+ * 写即抛 TypeError），`afterCommand` 拿可写的。这里定义接口、内存实现（`MemoryTeamDatabase` 的应用存储）与 PostgreSQL 实现
+ * （{@link pgAdminAppStore}，读写迁移 `202612200290_team_storage.sql` 的附表与 Admin 自己的表，S3）。
  */
-import type { TeamCommitPartition, TeamHookReads } from '@aiao/rx-plugin-team/server';
+import type { TeamCommitPartition, TeamHookReads, TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
 import type { MemoryTeamExtension } from '@aiao/rx-plugin-team/testing';
 import { uuidv7 } from '../commit.js';
 import type { DataRow, MemberUsage, QuotaOverride, SchemaManifest, Task, Thread, WorkspaceUsage } from '../model.js';
+import { commentOf, threadOf, type CommentRow, type TaskRow, type ThreadRow } from '../rows.js';
+import { parseSchemaManifest } from '../schema.js';
 import type { CandidateMeta, PullMeta, ReviewMeta } from './team-rules.js';
 
 /** Admin 的分支登记与状态行（头取自平台的引用）。 */
@@ -254,4 +256,321 @@ export function memoryAdminExtension(state: AdminAppState): MemoryTeamExtension<
     state,
     attach: (draft: AdminAppState, reads: TeamHookReads) => new MemoryAdminStore(draft, reads)
   };
+}
+
+/** 可空的计数列（bigint 读回来是文本）。 */
+const optionalCount = (value: unknown) => (value === null ? null : Number(value));
+
+/** `taskOf()` 读的那些列，头之外（头取自平台的引用，这里不读）。 */
+const taskColumns = `t.id, st.name, st.owner_id, t.base, t.origin_task_id, t.succeeded_from, t.origin_base,
+  st.archived_at, st.deleted_at, st.revision AS state_revision, st.changed_at AS state_changed_at,
+  st.changed_by AS state_changed_by, st.past_owners, st.version_authors, st.transfer_to, st.transfer_by, st.transfer_at,
+  (SELECT n.id FROM admin_private.tasks n
+    WHERE n.team_id = t.team_id AND n.app_id = t.app_id AND n.succeeded_from = t.id) AS succeeded_by`;
+
+/** 读回来的分支行转成 Admin 的分支登记与状态行。 */
+function taskRowOf(row: Omit<TaskRow, 'head'> & { succeeded_by: string | null }): TeamTaskRow {
+  const optional = (value: string | number | null) => (value === null ? null : Number(value));
+  const transfer =
+    row.transfer_to === null || row.transfer_by === null || row.transfer_at === null ?
+      null
+    : { toId: row.transfer_to, byId: row.transfer_by, at: Number(row.transfer_at) };
+  return {
+    id: row.id,
+    name: row.name,
+    ownerId: row.owner_id,
+    base: row.base,
+    originTaskId: row.origin_task_id,
+    succeededFrom: row.succeeded_from,
+    originBase: row.origin_base,
+    succeededBy: row.succeeded_by,
+    archivedAt: optional(row.archived_at),
+    deletedAt: optional(row.deleted_at),
+    stateRevision: row.state_revision,
+    stateChangedAt: optional(row.state_changed_at),
+    stateChangedBy: row.state_changed_by,
+    pastOwners: row.past_owners,
+    versionAuthors: row.version_authors,
+    transfer
+  };
+}
+
+/**
+ * 一个事务里的 PostgreSQL Admin 存储：每个方法一两条语句，读写 Admin 自己的表（分支登记与状态、成员份额、讨论、版本行与变更日志）与
+ * 阶段 C 的附表（`pull_meta`、`candidate_meta`、`review_meta`、`schema_meta`）。缺了按设计必在的行（工作区没有版本行、主干没有根、给
+ * 没登记的分支加版本作者）按内部错误抛出，不补默认值。
+ */
+class PgAdminStore implements AdminAppStore {
+  readonly #sql: TeamSqlExecutor;
+
+  constructor(sql: TeamSqlExecutor) {
+    this.#sql = sql;
+  }
+
+  async workbench(partition: TeamCommitPartition) {
+    const { rows } = await this.#sql.query(
+      `SELECT (SELECT c.commit_id FROM rx_team.commits c
+           WHERE c.team_id = w.team_id AND c.app_id = w.app_id AND cardinality(c.parent_ids) = 0) AS root,
+         w.quota_versions, w.quota_storage, v.mainline_versions, v.storage_bytes
+       FROM admin_private.workspaces w
+       JOIN public.admin_workspace_versions v ON v.team_id = w.team_id AND v.app_id = w.app_id
+       WHERE w.team_id = $1 AND w.app_id = $2`,
+      [partition.teamId, partition.appId]
+    );
+    const row = rows.at(0);
+    if (row === undefined) return null;
+    if (typeof row['root'] !== 'string')
+      throw new Error(`workbench ${partition.teamId}/${partition.appId} has no trunk root`);
+    return {
+      root: row['root'],
+      quota: { versions: optionalCount(row['quota_versions']), storage: optionalCount(row['quota_storage']) },
+      usage: { versions: Number(row['mainline_versions']), storage: Number(row['storage_bytes']) }
+    };
+  }
+
+  async schema(partition: TeamCommitPartition, version: number) {
+    const { rows } = await this.#sql.query(
+      'SELECT manifest FROM admin_private.schema_meta WHERE team_id = $1 AND app_id = $2 AND version = $3',
+      [partition.teamId, partition.appId, version]
+    );
+    const row = rows.at(0);
+    return row === undefined ? null : parseSchemaManifest(row['manifest']);
+  }
+
+  async tasks(partition: TeamCommitPartition, taskIds: readonly string[]) {
+    const { rows } = await this.#sql.query(
+      `SELECT ${taskColumns}
+       FROM admin_private.tasks t
+       JOIN admin_private.task_states st ON st.team_id = t.team_id AND st.app_id = t.app_id AND st.task_id = t.id
+       WHERE t.team_id = $1 AND t.app_id = $2 AND t.id = ANY ($3::text[])
+       ORDER BY t.seq`,
+      [partition.teamId, partition.appId, [...taskIds]]
+    );
+    return rows.map(row => taskRowOf(row as unknown as Omit<TaskRow, 'head'> & { succeeded_by: string | null }));
+  }
+
+  async pullIdsOf(partition: TeamCommitPartition, sourceRef: string) {
+    const { rows } = await this.#sql.query(
+      'SELECT pull_id FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND source_ref = $3 ORDER BY seq',
+      [partition.teamId, partition.appId, sourceRef]
+    );
+    return rows.map(row => String(row['pull_id']));
+  }
+
+  async memberUsage(partition: TeamCommitPartition, userId: string) {
+    const { rows } = await this.#sql.query(
+      `SELECT branch_versions, branch_bytes FROM admin_private.member_usage
+       WHERE team_id = $1 AND app_id = $2 AND user_id = $3`,
+      [partition.teamId, partition.appId, userId]
+    );
+    const row = rows.at(0);
+    return row === undefined ?
+        { versions: 0, bytes: 0 }
+      : { versions: Number(row['branch_versions']), bytes: Number(row['branch_bytes']) };
+  }
+
+  async pullMeta(partition: TeamCommitPartition, pullIds: readonly string[]) {
+    const { rows } = await this.#sql.query(
+      `SELECT pull_id, revision, candidate_id, subscribers FROM admin_private.pull_meta
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY ($3::text[])`,
+      [partition.teamId, partition.appId, [...pullIds]]
+    );
+    return Object.fromEntries(
+      rows.map(row => [
+        String(row['pull_id']),
+        {
+          revision: Number(row['revision']),
+          candidateId: row['candidate_id'] === null ? null : String(row['candidate_id']),
+          subscribers: row['subscribers'] as string[]
+        }
+      ])
+    );
+  }
+
+  async candidateMeta(partition: TeamCommitPartition, candidateIds: readonly string[]) {
+    const { rows } = await this.#sql.query(
+      `SELECT candidate_id, resolutions, conflicts, checks, changes, overrides FROM admin_private.candidate_meta
+       WHERE team_id = $1 AND app_id = $2 AND candidate_id = ANY ($3::text[])`,
+      [partition.teamId, partition.appId, [...candidateIds]]
+    );
+    return Object.fromEntries(
+      rows.map(row => [
+        String(row['candidate_id']),
+        {
+          resolutions: row['resolutions'],
+          conflicts: row['conflicts'],
+          checks: row['checks'],
+          changes: row['changes'],
+          overrides: row['overrides']
+        } as CandidateMeta
+      ])
+    );
+  }
+
+  async reviewMeta(partition: TeamCommitPartition, pullId: string) {
+    const { rows } = await this.#sql.query(
+      `SELECT seq, id, source, revision, stage_id FROM admin_private.review_meta
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
+      [partition.teamId, partition.appId, pullId]
+    );
+    return Object.fromEntries(
+      rows.map(row => [
+        String(row['seq']),
+        {
+          id: String(row['id']),
+          source: row['source'] === null ? null : String(row['source']),
+          revision: Number(row['revision']),
+          stageId: String(row['stage_id'])
+        }
+      ])
+    );
+  }
+
+  async threads(partition: TeamCommitPartition, pullIds: readonly string[]) {
+    const threads = await this.#sql.query(
+      `SELECT id, pr_id, candidate_id, record_id, field, required, resolved, resolved_candidate_id, revision
+       FROM admin_private.threads WHERE team_id = $1 AND app_id = $2 AND pr_id = ANY ($3::text[]) ORDER BY seq`,
+      [partition.teamId, partition.appId, [...pullIds]]
+    );
+    const comments = await this.#sql.query(
+      `SELECT c.id, c.thread_id, c.author_id, c.body, c.deleted, c.revision, c.at
+       FROM admin_private.comments c
+       JOIN admin_private.threads t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.id = c.thread_id
+       WHERE c.team_id = $1 AND c.app_id = $2 AND t.pr_id = ANY ($3::text[]) ORDER BY c.seq`,
+      [partition.teamId, partition.appId, [...pullIds]]
+    );
+    const byThread = Map.groupBy(comments.rows as unknown as CommentRow[], row => row.thread_id);
+    return (threads.rows as unknown as ThreadRow[]).map(row =>
+      threadOf(row, (byThread.get(row.id) ?? []).map(commentOf))
+    );
+  }
+
+  async registerTask(partition: TeamCommitPartition, task: TeamTaskRow) {
+    const scope = [partition.teamId, partition.appId, task.id];
+    // 分支表的插入后触发器写下初始状态行（名称与所有者），这里再按登记时的整行写可变状态
+    await this.#sql.query(
+      `INSERT INTO admin_private.tasks (team_id, app_id, id, name, owner_id, base, origin_task_id, succeeded_from, origin_base)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [...scope, task.name, task.ownerId, task.base, task.originTaskId, task.succeededFrom, task.originBase]
+    );
+    await this.#sql.query(
+      `UPDATE admin_private.task_states SET name = $4, owner_id = $5, archived_at = $6, deleted_at = $7, revision = $8,
+         changed_at = $9, changed_by = $10, past_owners = $11, version_authors = $12, transfer_to = $13, transfer_by = $14,
+         transfer_at = $15
+       WHERE team_id = $1 AND app_id = $2 AND task_id = $3`,
+      [
+        ...scope,
+        task.name,
+        task.ownerId,
+        task.archivedAt,
+        task.deletedAt,
+        task.stateRevision,
+        task.stateChangedAt,
+        task.stateChangedBy,
+        task.pastOwners,
+        task.versionAuthors,
+        task.transfer?.toId ?? null,
+        task.transfer?.byId ?? null,
+        task.transfer?.at ?? null
+      ]
+    );
+  }
+
+  async addVersionAuthor(partition: TeamCommitPartition, taskId: string, userId: string) {
+    const { rowCount } = await this.#sql.query(
+      `UPDATE admin_private.task_states
+       SET version_authors = CASE WHEN $4 = ANY (version_authors) THEN version_authors ELSE array_append(version_authors, $4) END
+       WHERE team_id = $1 AND app_id = $2 AND task_id = $3`,
+      [partition.teamId, partition.appId, taskId, userId]
+    );
+    if (rowCount !== 1) throw new Error(`task ${taskId} is not registered`);
+  }
+
+  async putPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta) {
+    await this.#sql.query(
+      `INSERT INTO admin_private.pull_meta AS m (team_id, app_id, pull_id, revision, candidate_id, subscribers)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (team_id, app_id, pull_id) DO UPDATE
+         SET revision = EXCLUDED.revision, candidate_id = EXCLUDED.candidate_id, subscribers = EXCLUDED.subscribers`,
+      [partition.teamId, partition.appId, pullId, meta.revision, meta.candidateId, [...meta.subscribers]]
+    );
+  }
+
+  async putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta) {
+    await this.#sql.query(
+      `INSERT INTO admin_private.candidate_meta (team_id, app_id, candidate_id, resolutions, conflicts, checks, changes, overrides)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        partition.teamId,
+        partition.appId,
+        candidateId,
+        JSON.stringify(meta.resolutions),
+        JSON.stringify(meta.conflicts),
+        JSON.stringify(meta.checks),
+        JSON.stringify(meta.changes),
+        JSON.stringify(meta.overrides)
+      ]
+    );
+  }
+
+  async putReviewMeta(partition: TeamCommitPartition, pullId: string, seq: number, meta: ReviewMeta) {
+    await this.#sql.query(
+      `INSERT INTO admin_private.review_meta (team_id, app_id, pull_id, seq, id, source, revision, stage_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [partition.teamId, partition.appId, pullId, seq, meta.id, meta.source, meta.revision, meta.stageId]
+    );
+  }
+
+  async addUsage(
+    partition: TeamCommitPartition,
+    usage: WorkspaceUsage,
+    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null
+  ) {
+    const { rowCount } = await this.#sql.query(
+      `UPDATE public.admin_workspace_versions
+       SET mainline_versions = mainline_versions + $3, storage_bytes = storage_bytes + $4
+       WHERE team_id = $1 AND app_id = $2`,
+      [partition.teamId, partition.appId, usage.versions, usage.storage]
+    );
+    if (rowCount !== 1) throw new Error(`workbench ${partition.teamId}/${partition.appId} is not initialised`);
+    if (member === null) return;
+    await this.#sql.query(
+      `INSERT INTO admin_private.member_usage AS u (team_id, app_id, user_id, branch_versions, branch_bytes)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (team_id, app_id, user_id) DO UPDATE
+         SET branch_versions = u.branch_versions + EXCLUDED.branch_versions, branch_bytes = u.branch_bytes + EXCLUDED.branch_bytes`,
+      [partition.teamId, partition.appId, member.userId, member.versions, member.bytes]
+    );
+  }
+
+  async appendChanges(partition: TeamCommitPartition, log: AdminChangeLog) {
+    if (log.records.length === 0) return;
+    await this.#sql.query(
+      `INSERT INTO public.admin_changes (team_id, app_id, merge_id, record_id, before_data, after_data)
+       SELECT $1, $2, $3, x.id, x.before, x.after
+       FROM jsonb_to_recordset($4::jsonb) AS x(id text, before jsonb, after jsonb)`,
+      [partition.teamId, partition.appId, log.head, JSON.stringify(log.records)]
+    );
+  }
+
+  newId(): string {
+    return uuidv7();
+  }
+}
+
+/**
+ * PostgreSQL 上的 Admin 存储（ADMIN-US-290 阶段 C，构建计划 §5）：读写 Admin 自己的表与附表，交给 `pgTeamBoundDatabase()` /
+ * `pgTeamDatabase()` 的 `app` 参数。平台按模式给出执行器：读模式是只读的执行器，这里的写语句在那里被拒（`TeamExtensionFault`）。
+ *
+ * @param sql - 这个事务的执行器（连接以协作专用角色或迁移所有者登录）
+ * @returns Admin 存储
+ *
+ * @example
+ * ```ts
+ * const database = pgTeamBoundDatabase(client, sql => pgAdminAppStore(sql));
+ * await uploadTeamCommits(database, userId, command, { extension: adminTeamExtension({ quota }) });
+ * ```
+ */
+export function pgAdminAppStore(sql: TeamSqlExecutor): AdminAppStore {
+  return new PgAdminStore(sql);
 }

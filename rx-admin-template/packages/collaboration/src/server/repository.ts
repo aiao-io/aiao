@@ -1,3 +1,5 @@
+import { deployTeamSchema, pgTeamBoundDatabase, pgTeamStore } from '@aiao/rx-plugin-team/server';
+import { parseCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { Pool, PoolClient } from 'pg';
 import { uuidv7 } from '../commit.js';
 import {
@@ -22,6 +24,7 @@ import { defaultQuota } from './quota.js';
 import { RetryCommand } from './scope.js';
 import { runCommand } from './service.js';
 import type { CommandStore } from './store.js';
+import { teamSchemaOf } from './team-schema.js';
 
 /**
  * Admin 写进平台团队行的成员规则（ADMIN-US-290 阶段 M，M2；平台 US-341）：「最后一名管理员」要持有全部六项权限（不是平台默认的只有
@@ -32,6 +35,17 @@ export const memberRules = Object.freeze({
   lastAdmin: [...rolePresets.admin],
   invitationSets: roleIds.map(id => [...rolePresets[id]])
 });
+
+/** Admin 工作台在平台上的主干名（ADMIN-US-290 阶段 C）：共享分支 `shared`。 */
+export const adminTrunk = 'shared';
+/**
+ * 初始化时写平台存储的部署身份（ADMIN-US-290 阶段 C，构建计划 §4.6）：工作台的第一次登记、主干的根与共享引用都记在它名下，与成员的
+ * 用户标识不可能相同（平台的 `deploy:` 前缀）。
+ *
+ * @param teamId - 团队标识
+ * @returns `deploy:bootstrap:<团队>`
+ */
+export const bootstrapDeployId = (teamId: string) => `deploy:bootstrap:${teamId}`;
 
 /** 服务端生成的标识（审计事件、候选、合并提交等）一律用 UUIDv7，按生成时间有序。 */
 const newId = () => uuidv7();
@@ -105,12 +119,17 @@ export class CollaborationRepository {
     private readonly options: EngineOptions = {}
   ) {}
   /**
-   * 初始化工作区（可信服务端部署命令调用，以迁移所有者连接）：同一事务里经 `rx_team.ensure_team()` 建出平台的团队行与初始管理员
-   * （六项权限俱全的平台成员），经 `rx_team.set_member_rules()` 写下 Admin 的成员规则（{@link memberRules}：最后一名管理员要持有六项
-   * 权限、邀请只能授予五个角色预设，ADMIN-US-290 阶段 M），再建出治理行、第一版策略、第一个数据模式版本，以及共享分支的根（`baseline`
-   * 提交，共享头的初值）。成员只在平台的成员表里（`admin_private.memberships` 是兼容视图），这里不写成员行。
-   * 参数与已有团队的稳定键一致时返回既有团队，不重置策略、权限与数据模式，也不再写根（新版本经 `schema` 命令登记）；成员规则照样
-   * 再写一次（与库里相同时平台不改团队行），部署重跑初始化即可把规则校正回 Admin 的版本。
+   * 初始化工作区（可信服务端部署命令调用，以迁移所有者连接；ADMIN-US-290 阶段 C，构建计划 §4.6）：同一事务里依次
+   * 1. 按团队与应用取事务级咨询锁；
+   * 2. 经 `rx_team.ensure_team()` 建出平台的团队行与初始管理员（六项权限俱全的平台成员），经 `rx_team.set_member_rules()` 写下 Admin
+   *    的成员规则（{@link memberRules}：最后一名管理员要持有六项权限、邀请只能授予五个角色预设，阶段 M）；
+   * 3. 经平台的存储写下主干的根（没有父、没有作者、没有单元的 `baseline` 提交）与指向它的共享引用 `shared`；
+   * 4. 经平台的 `deployTeamSchema()`（绑在这个事务上，部署身份 {@link bootstrapDeployId}）登记工作台：主干 `shared`，清单由 Admin 的
+   *    清单翻译（`team-schema.ts`），合并规则是初始档的审批阶段、不保留批准、压缩合并（D-25 第 5 项）；
+   * 5. 写精简后的工作区行、第一版数据模式的 Admin 描述（`schema_meta`）、版本行与初始化审计。
+   * 成员只在平台的成员表里，策略与数据模式版本在平台的工作台行上，这里都不另写。参数与已有工作区的稳定键一致时返回既有工作区，不重置
+   * 策略、权限与数据模式，也不再写根（新版本经部署登记）；成员规则照样再写一次（与库里相同时平台不改团队行），部署重跑初始化即可把
+   * 规则校正回 Admin 的版本。
    */
   async initialize(input: Parameters<typeof bootstrap>[0]) {
     return this.transaction(async client => {
@@ -345,34 +364,34 @@ export class CollaborationRepository {
     return runCommand(store, user, command, { now: Date.now(), id: newId }, this.options);
   }
   /**
-   * 新建工作区的全部初始行：治理行、第一版策略、第一个数据模式版本、共享分支的根提交、指向根的共享引用与共享头投影、
-   * 版本行（修订号 0、一条审计）和初始化审计事件，同一个事务里落地，任一步失败整体回滚。
+   * 新建工作区的全部初始行（{@link CollaborationRepository.initialize} 的第 3～5 步），同一个事务里落地，任一步失败整体回滚：平台的主干根、
+   * 共享引用与工作台（经平台的存储与部署登记，绑在这个事务上），再写 Admin 的工作区行、数据模式描述、版本行（修订号 0、一条审计）与
+   * 初始化审计事件。
    */
-  private async create(client: Queryable, state: Workspace, root: Commit): Promise<void> {
+  private async create(client: PoolClient, state: Workspace, root: Commit): Promise<void> {
     const scope = [state.teamId, state.appId];
+    const partition = { teamId: state.teamId, appId: state.appId };
+    const deployId = bootstrapDeployId(state.teamId);
+    const store = pgTeamStore(client);
+    await store.insertCommits(partition, [parseCommitExchangeRecord(root)], deployId);
+    await store.writeRef(partition, adminTrunk, root.commitId, null, deployId);
+    await deployTeamSchema({
+      database: pgTeamBoundDatabase(client, () => undefined),
+      partition,
+      deployId,
+      schema: teamSchemaOf(state.schema),
+      trunk: adminTrunk,
+      defaultPolicy: { stages: state.policy.stages, keepApprovals: false, mergeMethod: 'squash' }
+    });
     await client.query(
-      `INSERT INTO admin_private.workspaces(team_id, app_id, name, bootstrap_key, initial_admin_id, schema_version, policy_version)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [...scope, state.name, state.bootstrapKey, state.initialAdminId, state.schemaVersion, state.policy.version]
+      `INSERT INTO admin_private.workspaces(team_id, app_id, name, bootstrap_key, initial_admin_id)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [...scope, state.name, state.bootstrapKey, state.initialAdminId]
     );
-    await client.query('INSERT INTO admin_private.policies(team_id, app_id, version, stages) VALUES ($1, $2, $3, $4)', [
-      ...scope,
-      state.policy.version,
-      JSON.stringify(state.policy.stages)
-    ]);
     await client.query(
-      'INSERT INTO admin_private.schemas(team_id, app_id, version, manifest) VALUES ($1, $2, $3, $4)',
+      'INSERT INTO admin_private.schema_meta(team_id, app_id, version, manifest) VALUES ($1, $2, $3, $4)',
       [...scope, state.schemaVersion, JSON.stringify(state.schema)]
     );
-    await new PgCommitStore(client, state.teamId, state.appId).append([{ record: root, candidateId: null }]);
-    await client.query(`INSERT INTO admin_private.refs(team_id, app_id, ref, head) VALUES ($1, $2, 'shared', $3)`, [
-      ...scope,
-      root.commitId
-    ]);
-    await client.query('INSERT INTO public.admin_shared(team_id, app_id, head) VALUES ($1, $2, $3)', [
-      ...scope,
-      root.commitId
-    ]);
     await client.query(
       'INSERT INTO public.admin_workspace_versions(team_id, app_id, revision, audit_count) VALUES ($1, $2, $3, $4)',
       [...scope, state.revision, state.audit.length]
