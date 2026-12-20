@@ -294,6 +294,38 @@ function mapShape(value: unknown): Shape {
   return { object: Object.fromEntries(entries.map(([key, item]) => [key, mapShape(item)])) };
 }
 
+/**
+ * 阶段 C 与金样之间有意的差异（同 `lifted-commands.integration.spec.ts` 的差异项）：平台的合并单元多于一个时共用一个事务标识（构建计划
+ * F3、C13），读取函数交出的合并版本单元里 `transaction_id` / `transactionId` 由只有 null 变成 null 或文本。核对时先确认金样在那个位置确实
+ * 是旧值，再换成新值整体比对。
+ */
+const shapeDeltas: readonly { readonly path: readonly string[]; readonly golden: Shape; readonly now: Shape }[] = [
+  {
+    path: ['shapes', 'admin_commit_changes', 'array', 'object', 'transaction_id'],
+    golden: 'null',
+    now: { anyOf: ['null', 'string'] }
+  },
+  {
+    path: ['shapes', 'admin_commit_exchange', 'object', 'commits', 'array', 'object', 'units', 'array', 'object', 'transactionId'],
+    golden: 'null',
+    now: { anyOf: ['null', 'string'] }
+  }
+];
+
+/** 金样换上差异项：位置必须找得到、金样必须是旧值。 */
+function withShapeDeltas<T>(expected: T): T {
+  const copy = structuredClone(expected);
+  for (const delta of shapeDeltas) {
+    const parent = delta.path
+      .slice(0, -1)
+      .reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], copy) as Record<string, unknown>;
+    const last = delta.path.at(-1) as string;
+    expect(parent[last], `golden shape at ${delta.path.join('.')}`).toEqual(delta.golden);
+    parent[last] = delta.now;
+  }
+  return copy;
+}
+
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-view-contract' });
   if (capturing) await assertCapturable(db.pool);
@@ -330,6 +362,7 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
     }
     expect(Object.keys(reads).sort()).toEqual(Object.keys(shapes).sort());
     const recorded = { ...listed, shapes };
-    expect(recorded).toEqual(await golden(goldenFile, recorded));
+    const expected = await golden(goldenFile, recorded);
+    expect(recorded).toEqual(capturing ? expected : withShapeDeltas(expected));
   });
 });

@@ -34,11 +34,11 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * `insertCommits()`、接替时进行中的变更请求经 `retargetTeamPull()` 改指），按平台的锁顺序只锁用到的行：
  * - 分支登记、另存、改名、归档、恢复、删除、移交、讨论、订阅与通知照旧，搬走的表不在；
  * - 接替：进行中的变更请求改指接替分支，平台清掉候选与自动合并、记一条 `retarget` 审计，`pull_meta` 的修订号加一，Admin 记接替审计与比对；
- * - 上移命令（阶段 C 的 S5 才经平台引擎执行）由命令入口明确拒绝，不落到搬走的表上；
+ * - 上移命令经平台引擎执行（阶段 C 的 S5，`lifted-commands.ts`）：以协作专用角色送审，平台的行与附表、Admin 的审计与回执都写得进；
  * - 锁（T19）：调整一名成员的权限不等别人的 Admin 专属命令（D-43 第 5 项：治理行与全部成员行的共享锁不在了），只等锁了这名成员的命令；
  *   归档等团队行；归档与同一分支的推送、讨论与同一变更请求的合并、接替与合并都串行、不成死锁（降级与审核、改主干保护与调整权限在
  *   `team-members.integration.spec.ts`）。
- * 变更请求、推送与合并经平台的引擎函数造（`team-storage.testing.ts`），阶段 C 的 S5 之前命令入口还不执行它们。
+ * 变更请求、推送与合并多数经平台的引擎函数造（`team-storage.testing.ts`，不经命令入口的上移命令，只看 Admin 专属命令）。
  */
 let db: TestDatabase;
 let service: pg.Pool;
@@ -462,28 +462,43 @@ describe('Admin 专属命令读写 rx_team 与附表（构建计划 §4.5，T18�
     expect(await space.bench.head(`tasks/${nextId}`)).toBe(replay.commitId);
   });
 
-  it('上移命令（阶段 C 的 S5 才经平台引擎执行）由命令入口明确拒绝：不碰搬走的表、不写任何行', async () => {
+  it('上移命令经平台引擎执行（阶段 C 的 S5）：协作专用角色送审，平台建出客户端选定标识的 PR 与候选，pull_meta 按 Admin 的编号，审计与回执照旧', async () => {
     const space = await workbench();
     const branch = await pushedBranch(space, owner);
     const [before] = await rows<{ revision: string }>(
       'SELECT revision FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2',
       scope(space)
     );
-    await expect(
-      op(space, owner, {
-        type: 'submit',
-        id: randomUUID(),
-        taskId: branch.taskId,
-        title: '送审',
-        description: '',
-        expectedSource: branch.head
-      })
-    ).rejects.toThrow(/platform engine/);
+    const prId = `submit-${randomUUID()}`;
+    const result = await op(space, owner, {
+      type: 'submit',
+      id: prId,
+      taskId: branch.taskId,
+      title: '送审',
+      description: '',
+      expectedSource: branch.head
+    });
+    expect(result).toMatchObject({ prId, revision: 0, head: branch.head, conflictCount: 0, checkCount: 0 });
+    const [pull] = await rows<{ state: string; draft: boolean; candidate_id: string; revision: number }>(
+      'SELECT state, draft, candidate_id, revision FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
+      [...scope(space), prId]
+    );
+    expect(pull).toMatchObject({ state: 'open', draft: false, candidate_id: result['candidateId'] });
+    const [meta] = await rows<{ revision: number; candidate_id: string; subscribers: string[] }>(
+      'SELECT revision, candidate_id, subscribers FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
+      [...scope(space), prId]
+    );
+    expect(meta).toEqual({ revision: 0, candidate_id: result['candidateId'], subscribers: [owner.id] });
     const [after] = await rows<{ revision: string }>(
       'SELECT revision FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2',
       scope(space)
     );
-    expect(after.revision).toBe(before.revision);
+    expect(Number(after.revision)).toBe(Number(before.revision) + 1);
+    const audit = await rows<{ action: string; pr_id: string }>(
+      `SELECT action, pr_id FROM public.admin_audit WHERE team_id = $1 AND app_id = $2 AND action = 'submit'`,
+      scope(space)
+    );
+    expect(audit).toEqual([{ action: 'submit', pr_id: prId }]);
   });
 });
 
