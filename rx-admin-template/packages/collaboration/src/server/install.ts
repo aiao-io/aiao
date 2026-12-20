@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clientTeamFunctions, productOverrides } from './install-check.js';
 import { applyMigrations } from './migrate.js';
+import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlStatement } from './sql-statements.js';
 
 /**
  * Admin 的安装清单（ADMIN-US-281、ADMIN-US-290 阶段 A）：一个部署只有一种安装集，按固定顺序装——平台的日志同步 SQL 在前，
@@ -150,20 +151,45 @@ END
 $guard_team_client_functions$`;
 }
 
+/** 团队 SQL 的事务外框：第一条语句是 `BEGIN`、最后一条是 `COMMIT`（不区分大小写，不带别的写法）。 */
+const frameBegin = /^BEGIN$/i;
+const frameCommit = /^COMMIT$/i;
+/** 拒绝团队 SQL 文件时的说法（文件与原因由调用处补上）。 */
+const teamFrameHint =
+  'install.ts checks the client-executable rx_team_* functions inside each team SQL transaction before its own COMMIT, so a team SQL file must be exactly one transaction: BEGIN; as its first statement, COMMIT; as its last, and no other transaction control (COMMIT, END, ROLLBACK, ABORT, BEGIN, START TRANSACTION, SAVEPOINT, RELEASE, PREPARE TRANSACTION) anywhere in between; the file was refused before any SQL ran, update it together with the platform SQL';
+
 /**
- * 团队 SQL 一个文件去掉末尾的 `COMMIT;`：执行之后事务还开着，安装在同一个事务里执行 {@link teamClientGuardSql} 再提交。
- * 文件要恰好一个独占一行的 `BEGIN;` 与 `COMMIT;`，且 `COMMIT;` 是最后一条语句；不是这个形状时抛错（平台改了文件的事务写法，
- * 这里跟着改），不退回到让文件自己提交。
+ * 团队 SQL 一个文件去掉末尾的 `COMMIT;`：执行之后事务还开着，安装在同一个事务里执行 {@link teamClientGuardSql} 再提交。按顶层语句核对（{@link topLevelStatements}：注释、字符串与美元引用里的关键字不算）：第一条语句是 `BEGIN`、最后一条是
+ * `COMMIT`，中间不能有任何事务控制（大小写不论，与别的语句写在同一行也算）——文件中途的 `commit;` 会把它之前的语句提前提交，
+ * 核对在那之后才跑，等于绕过（ADMIN-US-290 阶段 M 评审）。字符串、注释或美元引用没有收尾、无法判定时同样拒绝。不是这个形状时
+ * 在执行任何 SQL 之前抛错，写明文件与行号，不退回到让文件自己提交。
  */
 function openTeamTransaction(script: string, body: string): string {
-  const begins = body.match(/^BEGIN;$/gm)?.length;
-  const commits = body.match(/^COMMIT;$/gm)?.length;
-  const end = /\nCOMMIT;\s*$/.exec(body);
-  if (begins !== 1 || commits !== 1 || !end)
+  let statements: SqlStatement[];
+  try {
+    statements = topLevelStatements(body);
+  } catch (error) {
+    if (!(error instanceof AmbiguousSqlError)) throw error;
+    throw new Error(`Team SQL ${script} cannot be checked: ${error.message} (line ${error.line}); ${teamFrameHint}`, {
+      cause: error
+    });
+  }
+  const first = statements.at(0);
+  const last = statements.at(-1);
+  const framed = !!first && !!last && first !== last && frameBegin.test(first.text) && frameCommit.test(last.text);
+  const stray = statements.filter(
+    statement => isTransactionControl(statement) && !(framed && (statement === first || statement === last))
+  );
+  if (!framed || stray.length > 0 || !first || !last) {
+    const found =
+      stray.map(statement => `line ${statement.line}: ${statement.text.split('\n')[0].slice(0, 60)}`).join('; ') ||
+      `line ${first?.line ?? 1}: the file does not start with BEGIN; and end with COMMIT;`;
     throw new Error(
-      `Team SQL ${script} is not one transaction ending with COMMIT;: install.ts checks the client-executable rx_team_* functions inside each team SQL transaction, update it together with the platform SQL`
+      `Team SQL ${script} has transaction control outside its BEGIN/COMMIT frame (${found}); ${teamFrameHint}`
     );
-  return body.slice(0, end.index);
+  }
+  // 只去掉 COMMIT 本身与它前面的那一个换行，之前的内容原样执行
+  return body.slice(0, last.start).replace(/\n$/, '');
 }
 
 /** 起点判定里列出已装的团队 SQL 文件的那一段 SQL；清单里有文件没有标志时抛错（平台加了文件，这里要跟着补标志）。 */

@@ -345,6 +345,57 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     }
   );
 
+  /** 在团队 SQL 文件开头的 `BEGIN;` 那一行之后（顶层，不在任何函数体里）插入一段 SQL。 */
+  const inserted = (text: string) => (body: string) => {
+    const begin = body.indexOf('\nBEGIN;\n') + '\nBEGIN;\n'.length;
+    return `${body.slice(0, begin)}${text}\n${body.slice(begin)}`;
+  };
+  it.each([
+    ['小写的 commit; 与 begin;（中间提交）', inserted('commit;\nbegin;')],
+    ['END;', inserted('END;\nBEGIN;')],
+    ['ROLLBACK;', inserted('ROLLBACK;\nBEGIN;')],
+    ['ABORT;', inserted('abort;\nbegin;')],
+    ['START TRANSACTION', inserted('COMMIT;\nstart transaction;')],
+    ['SAVEPOINT 与 RELEASE', inserted('SAVEPOINT s1;\nRELEASE SAVEPOINT s1;')],
+    ['ROLLBACK TO SAVEPOINT', inserted('savepoint s2;\nrollback to savepoint s2;')],
+    ['PREPARE TRANSACTION', inserted("PREPARE TRANSACTION 'admin-split';")],
+    ['与别的语句写在同一行', inserted('SELECT 1; Commit; SELECT 2;')],
+    ['BEGIN 带别的写法', (body: string) => body.replace(/^BEGIN;$/m, 'BEGIN ISOLATION LEVEL READ COMMITTED;')],
+    ['美元引用没有收尾（无法判定）', inserted('SELECT $tag$ never closed;')],
+    ['块注释没有收尾（无法判定）', inserted('/* never closed')],
+    ['字符串没有收尾（无法判定）', inserted("SELECT 'never closed;")]
+  ])(
+    '团队 SQL 文件里外层 BEGIN/COMMIT 之外还有事务控制（%s）：执行任何 SQL 之前拒绝，写明是哪个文件、哪一行，不让文件中途提交绕过核对',
+    async (_case, change) => {
+      const broken = teamScripts[4];
+      const team = await teamDirectory({ [broken]: change((await teamBodies())[4]) });
+      const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
+      const failed = await installAdmin(connection, { team, migrations: (await productMigrations()).directory }).catch(
+        (error: unknown) => error
+      );
+      expect(failed).toBeInstanceOf(Error);
+      expect((failed as Error).message).toContain(broken);
+      expect((failed as Error).message).toMatch(/line \d+/);
+      expect(executed).toEqual([]);
+    }
+  );
+  it.each([
+    ['行注释', '-- commit; rollback; end;'],
+    ['嵌套的块注释', '/* commit; /* end; */ rollback; */'],
+    ['字符串（含两个单引号的转义）', "SELECT 'it''s; commit; end;';"],
+    ['反斜杠转义的字符串', "SELECT E'\\'; commit;';"],
+    ['带引号的标识符', 'SELECT 1 AS "commit;";'],
+    ['美元引用的函数体', 'DO $body$ BEGIN PERFORM 1; END $body$;'],
+    ['匿名美元引用', 'DO $$BEGIN COMMIT; END$$;'],
+    ['位置参数不是美元引用', 'PREPARE fetch_one AS SELECT $1::int; DEALLOCATE fetch_one;']
+  ])('注释、字符串与美元引用里的事务关键字不算（%s）：照常安装', async (_case, text) => {
+    const changed = teamScripts[4];
+    const team = await teamDirectory({ [changed]: inserted(text)((await teamBodies())[4]) });
+    const { connection, executed } = fakeConnection(inventoryRow({ admin: true }));
+    await installAdmin(connection, { team, migrations: (await productMigrations()).directory });
+    expect(executed.some(sql => sql.includes(text))).toBe(true);
+  });
+
   it('团队 SQL 文件在自己的事务里失败（含核对报错）：回滚这个事务再抛出，之前的文件已提交，之后的文件与产品迁移都不执行', async () => {
     const steps = await teamSteps();
     const failing = steps[2 * 3 + 1];
