@@ -43,7 +43,8 @@
         "{workspaceRoot}/rx-admin-template/supabase/migrations/**/*",
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",
-        "{workspaceRoot}/packages/rx-model-vue/src/**/*"
+        "{workspaceRoot}/packages/rx-model-vue/src/**/*",
+        "{workspaceRoot}/docker/docker-compose.ci.yml"
       ],
       "dependsOn": ["build-server"]
     },

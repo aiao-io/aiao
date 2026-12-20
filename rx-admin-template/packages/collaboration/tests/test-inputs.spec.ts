@@ -52,6 +52,10 @@ const crossProjectReads: [string, string[]][] = [
   [
     '三端实体列表组件的源码（e2e-migration 在其中找 testid）',
     apps.map(app => `{workspaceRoot}/packages/rx-model-${app}/src/**/*`)
+  ],
+  [
+    '隔离栈的 compose 文件（compose-fixtures 校验仓库里那份的夹具取值）',
+    ['{workspaceRoot}/docker/docker-compose.ci.yml']
   ]
 ];
 
