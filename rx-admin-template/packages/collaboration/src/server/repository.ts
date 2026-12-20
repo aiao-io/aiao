@@ -187,51 +187,8 @@ export class CollaborationRepository {
     readonly releaseId: string;
     readonly dryRun: boolean;
   }): Promise<SchemaRegistration> {
-    const deployer: Identity = { id: `deploy:${input.releaseId}`, email: '', verified: true, deploy: input.releaseId };
-    const where = `${input.teamId}/${input.appId}`;
-    const current = await this.pool.query<{ version: number; manifest: unknown }>(
-      `SELECT s.version, s.manifest FROM rx_team.workbenches w
-         JOIN admin_private.schema_meta s ON s.team_id = w.team_id AND s.app_id = w.app_id AND s.version = (w.schema ->> 'version')::int
-        WHERE w.team_id = $1 AND w.app_id = $2`,
-      [input.teamId, input.appId]
-    );
-    const row = current.rows[0];
-    demand(row, 'not_found', '工作台不存在', { workspace: where });
-    if (row.version === input.schema.schemaVersion) {
-      demand(
-        canonical(row.manifest) === canonical(input.schema),
-        'idempotency',
-        '工作台已登记这个编号的数据模式，内容与这份清单不同',
-        { workspace: where, schemaVersion: row.version }
-      );
-      return { status: 'current', schemaVersion: row.version };
-    }
-    const command = {
-      type: 'schema',
-      schema: input.schema,
-      expectedVersion: row.version,
-      operationId: `deploy-schema:${input.releaseId}:${input.schema.schemaVersion}`
-    } as Extract<Command, { type: 'schema' }>;
-    try {
-      await this.transaction(async client => {
-        await deploySchema(
-          { client, user: deployer, teamId: input.teamId, appId: input.appId, options: this.options },
-          command
-        );
-        if (input.dryRun) throw new DryRunRollback();
-      });
-      return { status: 'upgraded', schemaVersion: input.schema.schemaVersion };
-    } catch (error) {
-      if (error instanceof DryRunRollback) return { status: 'upgradable', schemaVersion: input.schema.schemaVersion };
-      if (error instanceof CollaborationError && error.code === 'checks')
-        return {
-          status: 'rejected',
-          schemaVersion: row.version,
-          checks: (error.details['checks'] ?? []) as SchemaRegistrationCheck[],
-          total: Number(error.details['total'] ?? 0)
-        };
-      throw error;
-    }
+    // 与命令同样整体重试可重试的冲突（另一个部署同时登记、死锁、序列化失败），每次重读当前的版本；用尽或不能重试的按 surfaced() 交出
+    return this.retried(() => this.registerSchemaOnce(input));
   }
   /**
    * 部署时设置工作台的配额覆盖值（ADMIN-US-248 AC#5、AC#6）：只由部署命令行以迁移所有者的连接调用（`bootstrap.ts --set-quota`），命令入口
@@ -306,27 +263,90 @@ export class CollaborationRepository {
    * 客户端用同一个操作 ID 重发时按回执裁决，不会重复执行。
    */
   async operation(user: Identity, teamId: string, appId: string, command: Command) {
+    return this.retried(attempt =>
+      this.transaction(client =>
+        isLifted(command) ?
+          runLiftedCommand(
+            {
+              client,
+              user,
+              teamId,
+              appId,
+              env: { now: Date.now(), id: newId },
+              options: this.options,
+              lastAttempt: attempt >= attempts
+            },
+            command
+          )
+        : this.execute(client, user, teamId, appId, command)
+      )
+    );
+  }
+  /**
+   * 整体重试一段工作（最多 {@link attempts} 次）：可重试的冲突（死锁、序列化失败、并发插入同一主键、平台的 `unavailable`、需要重来的
+   * 并发情形）再做一次；用尽或不能重试的失败经 surfaced() 交出。
+   */
+  private async retried<T>(work: (attempt: number) => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.transaction(client =>
-          isLifted(command) ?
-            runLiftedCommand(
-              {
-                client,
-                user,
-                teamId,
-                appId,
-                env: { now: Date.now(), id: newId },
-                options: this.options,
-                lastAttempt: attempt >= attempts
-              },
-              command
-            )
-          : this.execute(client, user, teamId, appId, command)
-        );
+        return await work(attempt);
       } catch (error) {
         if (attempt >= attempts || !retryable(error)) throw surfaced(error);
       }
+    }
+  }
+  /** 部署登记数据模式的一次尝试（见 {@link registerSchema}）。 */
+  private async registerSchemaOnce(input: {
+    readonly teamId: string;
+    readonly appId: string;
+    readonly schema: Workspace['schema'];
+    readonly releaseId: string;
+    readonly dryRun: boolean;
+  }): Promise<SchemaRegistration> {
+    const deployer: Identity = { id: `deploy:${input.releaseId}`, email: '', verified: true, deploy: input.releaseId };
+    const where = `${input.teamId}/${input.appId}`;
+    const current = await this.pool.query<{ version: number; manifest: unknown }>(
+      `SELECT s.version, s.manifest FROM rx_team.workbenches w
+         JOIN admin_private.schema_meta s ON s.team_id = w.team_id AND s.app_id = w.app_id AND s.version = (w.schema ->> 'version')::int
+        WHERE w.team_id = $1 AND w.app_id = $2`,
+      [input.teamId, input.appId]
+    );
+    const row = current.rows[0];
+    demand(row, 'not_found', '工作台不存在', { workspace: where });
+    if (row.version === input.schema.schemaVersion) {
+      demand(
+        canonical(row.manifest) === canonical(input.schema),
+        'idempotency',
+        '工作台已登记这个编号的数据模式，内容与这份清单不同',
+        { workspace: where, schemaVersion: row.version }
+      );
+      return { status: 'current', schemaVersion: row.version };
+    }
+    const command = {
+      type: 'schema',
+      schema: input.schema,
+      expectedVersion: row.version,
+      operationId: `deploy-schema:${input.releaseId}:${input.schema.schemaVersion}`
+    } as Extract<Command, { type: 'schema' }>;
+    try {
+      await this.transaction(async client => {
+        await deploySchema(
+          { client, user: deployer, teamId: input.teamId, appId: input.appId, options: this.options },
+          command
+        );
+        if (input.dryRun) throw new DryRunRollback();
+      });
+      return { status: 'upgraded', schemaVersion: input.schema.schemaVersion };
+    } catch (error) {
+      if (error instanceof DryRunRollback) return { status: 'upgradable', schemaVersion: input.schema.schemaVersion };
+      if (error instanceof CollaborationError && error.code === 'checks')
+        return {
+          status: 'rejected',
+          schemaVersion: row.version,
+          checks: (error.details['checks'] ?? []) as SchemaRegistrationCheck[],
+          total: Number(error.details['total'] ?? 0)
+        };
+      throw error;
     }
   }
   /**

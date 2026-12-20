@@ -288,6 +288,8 @@ interface Step {
   readonly reopened: Map<string, Thread[]>;
   /** 一键合并在平台的一步里生成、附表还没写的预览的 Admin 检查（调平台之前按现行算好；没有算时为 null） */
   pendingChecks: readonly Check[] | null;
+  /** 这条命令有意不经平台（Admin 允许、平台不收的原地改状态，见 {@link stateSteps}）：没有平台的事件不是平台按回执重放 */
+  local: boolean;
   /**
    * 一键合并那条 PR 的覆盖标注（调平台之前按现行算好；不是一键合并时为 null）。它的标识由平台生成、调平台之前不知道，这条命令又只建这一条
    * PR，所以按命令记，不按 PR 标识记（{@link histories}）
@@ -342,7 +344,8 @@ export async function runLiftedCommand(run: LiftedRun, command: LiftedCommand): 
     step,
     command
   );
-  if (scope.events.length === 0 && executes(command)) return platformReplayed(loader, user, command, env.now);
+  if (scope.events.length === 0 && executes(command) && !step.local)
+    return platformReplayed(loader, user, command, env.now);
   return finished(step, command, finish, scope.events);
 }
 
@@ -380,6 +383,7 @@ function stepOf(
     histories,
     reopened: new Map(),
     pendingChecks: null,
+    local: false,
     oneStepOverrides: null,
     usage
   };
@@ -435,15 +439,16 @@ async function rowLocks(loader: PgWorkspaceLoader, command: LiftedCommand): Prom
     command.type === 'submit' ||
     command.type === 'merge_branch'
   ) {
-    await loader.lockTaskPrs(command.taskId);
+    await loader.lockPullMetaRows(await loader.lockTaskPrs(command.taskId));
     return;
   }
   const prId = targetPull(command);
   if (prId === null) return;
   const taskId = command.type === 'dismiss' ? await loader.prTask(prId) : undefined;
-  if (taskId !== undefined) await loader.lockTaskPrs(taskId);
+  if (taskId !== undefined) await loader.lockPullMetaRows(await loader.lockTaskPrs(taskId));
   else await loader.lockPrs([prId]);
   if (revisesPull(command)) await loader.lockPullMeta(prId);
+  else if (taskId === undefined) await loader.lockPullMetaRows([prId]);
 }
 
 /**
@@ -695,6 +700,14 @@ async function upload(step: Step, command: Extract<LiftedCommand, { type: 'uploa
     .map(pr => pr.id)
     .sort();
   const reviewing = Object.values(before.prs).find(pr => pr.taskId === command.taskId && pr.status === 'review');
+  // 配额与版本链先核对（与扩展的 beforeUpload 同一份规则），通过了才拿这些单元算审核中那条变更请求的历史预览
+  const scope = { app: pgAdminAppStore(run.client), reads: readsOf(step.store), partition, userId: run.user.id };
+  await onPlatform(step, command, () =>
+    uploadChainRules({ quota: run.options.quota ?? defaultQuota }, scope, {
+      expectedHead: command.expectedHead,
+      commits: command.commits
+    })
+  );
   if (task !== undefined && reviewing !== undefined)
     await prepareHistory(
       step,
@@ -703,13 +716,6 @@ async function upload(step: Step, command: Extract<LiftedCommand, { type: 'uploa
       [],
       command.commits.flatMap(commit => commit.units)
     );
-  const scope = { app: pgAdminAppStore(run.client), reads: readsOf(step.store), partition, userId: run.user.id };
-  await onPlatform(step, command, () =>
-    uploadChainRules({ quota: run.options.quota ?? defaultQuota }, scope, {
-      expectedHead: command.expectedHead,
-      commits: command.commits
-    })
-  );
   const body = {
     operationId: command.operationId,
     ref: taskRef(command.taskId),
@@ -944,6 +950,7 @@ async function setState(
 
 /** 平台不动、Admin 照常加修订号的改状态：`pull_meta` 加一、清掉当前预览。 */
 async function revisePullMeta(step: Step, previous: PullRequest): Promise<void> {
+  step.local = true;
   await pgAdminAppStore(step.run.client).putPullMeta(step.partition, previous.id, {
     revision: previous.revision + 1,
     candidateId: null,

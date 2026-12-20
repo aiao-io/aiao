@@ -224,6 +224,159 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
     }
   });
 
+  it('复核：原地改状态（草稿再转为草稿、关闭已关闭的）不经平台，只按 Admin 的编号给修订号加一，不是两边回执不一致的内部错误', async () => {
+    const bench = await workbench(context, { slug: 'entry-same-state', people: [['editor', 'editor']] });
+    const s = new Session(context, bench);
+    const { taskId } = await branch(s, 'editor', 'a');
+    const prId = s.id('pr');
+    await s.silent('editor', { type: 'pr', id: prId, taskId, title: '草稿', description: '', target: 'shared' });
+    for (const status of ['draft', 'closed', 'closed'] as const) {
+      const before = (await s.pr(prId)).revision;
+      await s.silent('editor', { type: 'pr_state', prId, status, expectedRevision: before });
+      expect(await s.pr(prId)).toMatchObject({ status, revision: before + 1 });
+    }
+  });
+
+  it('复核：推送与订阅同时改 pull_meta：推送等订阅提交、按新的订阅者写回，订阅者不丢', async () => {
+    const bench = await workbench(context, {
+      slug: 'entry-subscribe',
+      people: [
+        ['editor', 'editor'],
+        ['reviewer', 'reviewer']
+      ]
+    });
+    const s = new Session(context, bench);
+    const { taskId, head } = await branch(s, 'editor', 'a');
+    const prId = s.id('pr');
+    await s.silent('editor', {
+      type: 'submit',
+      id: prId,
+      taskId,
+      title: '送审',
+      description: '',
+      expectedSource: head
+    });
+    const reviewer = of(bench, 'reviewer');
+    // 另一个事务替审核者订阅：锁住 pull_meta 行、加上订阅者，先不提交
+    const holder = await db.pool.connect();
+    await holder.query('BEGIN');
+    await holder.query(
+      `UPDATE admin_private.pull_meta SET subscribers = array_append(subscribers, $4)
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
+      [bench.teamId, bench.appId, prId, reviewer.id]
+    );
+    const editor = of(bench, 'editor');
+    const next = version(
+      bench,
+      'next',
+      head,
+      editor,
+      changesOf(bench, category(s, 'a'), { ...category(s, 'a'), ...category(s, 'b') })
+    );
+    const pending = context.repository.operation(editor, bench.teamId, bench.appId, {
+      type: 'upload',
+      operationId: s.operation(),
+      taskId,
+      expectedHead: head,
+      register: null,
+      commits: [next]
+    });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await holder.query('COMMIT');
+    holder.release();
+    await pending;
+    const { rows } = await db.pool.query<{ subscribers: string[] }>(
+      'SELECT subscribers FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
+      [bench.teamId, bench.appId, prId]
+    );
+    expect(rows[0].subscribers).toContain(reviewer.id);
+  });
+
+  it('复核：部署登记数据模式遇到可重试的冲突照旧整体重试，不把原始错误交给部署命令', async () => {
+    const bench = await workbench(context, { slug: 'entry-schema-retry', people: [] });
+    // 第一次写 schema_meta 时撞上序列化失败（序列不随事务回滚，所以只撞一次）
+    await db.pool.query(
+      `CREATE SEQUENCE admin_private.schema_retry_seq;
+       CREATE FUNCTION admin_private.schema_retry_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         IF nextval('admin_private.schema_retry_seq') = 1 THEN
+           RAISE EXCEPTION 'injected serialization failure' USING ERRCODE = '40001';
+         END IF;
+         RETURN NEW;
+       END $$;
+       CREATE TRIGGER schema_retry_fault BEFORE INSERT ON admin_private.schema_meta FOR EACH ROW
+       EXECUTE FUNCTION admin_private.schema_retry_fault();`
+    );
+    try {
+      const schema = { ...structuredClone(bench.schema), schemaVersion: bench.schema.schemaVersion + 1 };
+      const outcome = await context.repository
+        .registerSchema({ teamId: bench.teamId, appId: bench.appId, schema, releaseId: 'retry-release', dryRun: false })
+        .catch((error: unknown) => error);
+      expect(outcome).toEqual({ status: 'upgraded', schemaVersion: schema.schemaVersion });
+    } finally {
+      await db.pool.query(
+        `DROP TRIGGER IF EXISTS schema_retry_fault ON admin_private.schema_meta;
+         DROP FUNCTION IF EXISTS admin_private.schema_retry_fault();
+         DROP SEQUENCE IF EXISTS admin_private.schema_retry_seq;`
+      );
+    }
+  });
+
+  it('复核：推送先过版本链与配额的核对，再算历史预览——审核中的分支带着已解决的锚定讨论时，清单外的字段照旧报字段不受支持', async () => {
+    const bench = await workbench(context, {
+      slug: 'entry-upload-order',
+      people: [
+        ['editor', 'editor'],
+        ['reviewer', 'reviewer']
+      ]
+    });
+    const s = new Session(context, bench);
+    const { taskId, head } = await branch(s, 'editor', 'a');
+    const prId = s.id('pr');
+    await s.silent('editor', {
+      type: 'submit',
+      id: prId,
+      taskId,
+      title: '送审',
+      description: '',
+      expectedSource: head
+    });
+    const preview = await s.preview(prId);
+    const threadId = s.id('thread');
+    await s.silent('reviewer', {
+      type: 'thread',
+      id: threadId,
+      prId,
+      candidateId: preview.id,
+      recordId: recordId(bench, 'a'),
+      field: 'name',
+      body: '看一下名称',
+      required: true,
+      mentions: []
+    });
+    await s.silent('reviewer', { type: 'resolve_thread', threadId, resolved: true, expectedRevision: 0 });
+    const editor = of(bench, 'editor');
+    // 清单里没有的字段：版本链核对先拒（字段不受支持），不先拿未核对的单元算历史预览
+    const bad = version(
+      bench,
+      'bad',
+      head,
+      editor,
+      changesOf(bench, {}, { [recordId(bench, 'ghost')]: { entity: 'AssetCategory', fields: { name: 'x', bogus: 1 } } })
+    );
+    const error = await context.repository
+      .operation(editor, bench.teamId, bench.appId, {
+        type: 'upload',
+        operationId: s.operation(),
+        taskId,
+        expectedHead: head,
+        register: null,
+        commits: [bad]
+      })
+      .catch((caught: unknown) => caught as { code?: string; message?: string });
+    expect(error).toMatchObject({ code: 'invalid', message: '字段不受支持' });
+  });
+
   it('组合命令全有或全无：原地送审草稿时生成预览失败，改标题说明与转为待审核一并回滚', async () => {
     const bench = await workbench(context, { slug: 'entry-composite', people: [['editor', 'editor']] });
     const s = new Session(context, bench);

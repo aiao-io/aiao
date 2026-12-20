@@ -270,6 +270,20 @@ export class PgWorkspaceLoader implements WorkspaceLoader {
     await this.readPulls(ids, true);
     return ids;
   }
+  /**
+   * 排他锁住这些 PR 的 `pull_meta` 行（按标识升序，锁顺序在 PR 行之后）。上移命令的扩展在平台那一步里整行写回 `pull_meta`（修订号、
+   * 当前预览与订阅者），订阅只锁这一行：不锁就会把同时提交的订阅者写丢。只取锁，状态由之后的读取装进来。
+   *
+   * @param prIds - PR 标识
+   */
+  async lockPullMetaRows(prIds: readonly string[]): Promise<void> {
+    if (!prIds.length) return;
+    await this.query(
+      `SELECT 1 FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY($3::text[])
+       ORDER BY pull_id FOR UPDATE`,
+      [[...prIds].sort()]
+    );
+  }
   async taskPrIds(taskId: string): Promise<string[]> {
     return (await this.admin.pullIdsOf(this.partition, taskRef(taskId))).sort();
   }
