@@ -15,7 +15,8 @@ import type { StackKeys } from './types.js';
  * - 失败按应用同一份映射（`client/member-errors.ts` 的 {@link memberWireError}）写成命令入口的错误形状 `{ status, body: { error, message } }`，
  *   用例里的状态码、错误码与中文提示不变；
  * - 邀请的令牌由服务端生成：用例给的 `tokenHash` 只是一个名字，邀请成功之后记下它对应的服务端令牌，之后的接受与拒绝带同一个名字时换成
- *   服务端令牌（{@link serverToken}）；
+ *   服务端令牌（{@link serverToken}）；用例按这个名字拼出的邀请链接同样换（{@link withServerToken}：`invitationLink()` 与 `login()`
+ *   的回跳目标），落地卡片读到的是服务端令牌；
  * - 请求经 Kong 与 PostgREST，网关偶尔自己回 502、503、504（成员动作多的用例里一百多次请求撞上一次就失败）：这几种至多再发几次
  *   （{@link retryingGateway}）。用例经 `failNextCommands` 注入的失败、PostgREST 的应答与没有收到响应都原样交回，注入与丢回执的语义不变。
  */
@@ -54,13 +55,44 @@ export function isMemberCommand(command: Readonly<Record<string, unknown>>): boo
 const issuedTokens = new Map<string, string>();
 /**
  * 用例给的令牌名对应的服务端令牌：经 {@link memberCall} 发出的邀请记下过它时换成服务端令牌，否则原样交回（本来就是服务端令牌，
- * 例如夹具交来的 `fixture.token` 与邀请链接里的令牌）。
+ * 例如夹具交来的 `fixture.token` 与签发邀请返回的令牌）。
  *
  * @param named - 用例手里的令牌
  * @returns 发给服务端的令牌
  */
 export function serverToken(named: string): string {
   return issuedTokens.get(named) ?? named;
+}
+/** 邀请片段的开头：`#join=<encodeURIComponent 转义的 JSON>`（与应用的 `createInvitationLink()` 读法相同）。 */
+const joinFragment = '#join=';
+/** 邀请片段里的 JSON；解析不出来或不是对象时为 null（这样的片段里没有记下过的令牌名）。 */
+function ticketOf(encoded: string): Record<string, unknown> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decodeURIComponent(encoded));
+  } catch {
+    return null;
+  }
+  return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ?
+      (parsed as Record<string, unknown>)
+    : null;
+}
+/**
+ * 用例按令牌名拼出的邀请链接（或拼好之后交给 `login()` 的回跳目标，例如旧地址 `/collaboration#join=…`）里的令牌换成服务端令牌
+ * （{@link serverToken}）：片段里的 `token` 是经 {@link memberCall} 发出的邀请记下过的名字时才换，路径、片段里的其余字段与转义写法不变。
+ * 不带邀请片段、片段解析不出来、令牌本来就是服务端的（夹具与签发邀请交来的）或故意改坏的，原样交回：这些用例要的就是原来那个地址。
+ *
+ * @param target - 完整链接或站内地址
+ * @returns 令牌换过之后的同一个地址
+ */
+export function withServerToken(target: string): string {
+  const at = target.indexOf(joinFragment);
+  if (at < 0) return target;
+  const ticket = ticketOf(target.slice(at + joinFragment.length));
+  const named = ticket?.['token'];
+  if (!ticket || !isText(named) || serverToken(named) === named) return target;
+  const replaced = encodeURIComponent(JSON.stringify({ ...ticket, token: serverToken(named) }));
+  return `${target.slice(0, at)}${joinFragment}${replaced}`;
 }
 
 /** 命令里的一个字段，类型不对时报错（用例写错了，不当成服务端的拒绝）。 */

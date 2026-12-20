@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { gatewayAttempts, retryingGateway } from '../e2e/support/members.js';
+import { gatewayAttempts, memberCall, retryingGateway, serverToken, withServerToken } from '../e2e/support/members.js';
 
 /**
  * 全栈用例的成员支持层（`e2e/support/members.ts`，ADMIN-US-290 阶段 M 评审）：成员与邀请 RPC 经 Kong 与 PostgREST，网关偶尔回 502、503、
@@ -99,5 +99,61 @@ describe('成员 RPC 的网关错误重发（e2e 支持层）', () => {
       retryingGateway(fetcher, async () => undefined)('http://stack/rest/v1/rpc/rx_team_leave')
     ).rejects.toThrow('Failed to fetch');
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * 阶段 M 起邀请的令牌由服务端生成，用例给的 `tokenHash` 只是一个名字（`issuedTokens` 的键）。用例与支持层按这个名字拼出的邀请链接
+ * （`invitationLink()`、拼好之后交给 `login()` 的回跳目标）要换成服务端令牌，否则落地卡片读出「链接无效」。
+ */
+describe('按令牌名拼出的邀请链接（e2e 支持层）', () => {
+  const stack = { supabaseUrl: 'http://stack', supabaseKey: 'anon' };
+  const ticket = (token: string) =>
+    encodeURIComponent(JSON.stringify({ teamId: 'team-1', appId: 'app-1', id: 'invite-1', token }));
+  async function issue(name: string, token: string) {
+    const issued = await memberCall(
+      async () => json(200, { invitationId: 'invite-1', version: 1, token }),
+      stack,
+      'team-1',
+      {
+        type: 'invite',
+        id: 'invite-1',
+        email: 'guest@example.test',
+        permissions: ['read'],
+        expiresAt: Date.now() + 60_000,
+        expectedVersion: 0,
+        tokenHash: name
+      }
+    );
+    expect(issued.status).toBe(200);
+  }
+
+  it('经支持层发出的邀请记下令牌名：旧地址与站点根的链接里换成服务端令牌，路径、其余字段与转义写法不变', async () => {
+    await issue('link-name', 'server-secret');
+    expect(serverToken('link-name')).toBe('server-secret');
+    expect(withServerToken(`/collaboration#join=${ticket('link-name')}`)).toBe(
+      `/collaboration#join=${ticket('server-secret')}`
+    );
+    expect(withServerToken(`http://127.0.0.1:4200/#join=${ticket('link-name')}`)).toBe(
+      `http://127.0.0.1:4200/#join=${ticket('server-secret')}`
+    );
+  });
+
+  it('同一个名字再邀请一次：换成最近一次的服务端令牌', async () => {
+    await issue('reused-name', 'first-secret');
+    await issue('reused-name', 'second-secret');
+    expect(withServerToken(`/#join=${ticket('reused-name')}`)).toBe(`/#join=${ticket('second-secret')}`);
+  });
+
+  it.each([
+    ['没有片段', '/pulls'],
+    ['片段不是邀请', '/collaboration#layout-content'],
+    ['令牌本来就是服务端的（夹具交来的）', `/#join=${ticket('fixture-server-token')}`],
+    ['故意改坏的令牌', `/#join=${ticket('server-secretx')}`],
+    ['片段解析不出来', '/#join=%7Bnot-json'],
+    ['片段里不是对象', `/#join=${encodeURIComponent('"text"')}`]
+  ])('%s：原样交回', async (_case, target) => {
+    await issue('kept-name', 'server-secret');
+    expect(withServerToken(target)).toBe(target);
   });
 });

@@ -4,17 +4,19 @@ import { fileURLToPath } from 'node:url';
 import { testPointsKey } from '../../src/client/test-points.js';
 import { fixtures } from '../fixtures.js';
 import { t } from './i18n.js';
+import { withServerToken } from './members.js';
 import type { Account } from './types.js';
 import { chooseItemByName } from './ui-sdk.js';
 import { recordWebLocksIn } from './web-locks.js';
 
 /**
  * 经全局登录页登录（全站都要登录），登录后回到 `target`（默认站点根：工作台的首页，ADMIN-US-237）；顶栏出现这个账号的
- * 账号菜单即登录完成（菜单只显示头像，可访问名称带邮箱）。
+ * 账号菜单即登录完成（菜单只显示头像，可访问名称带邮箱）。用例按邀请时起的令牌名拼出的 `#join=…` 换成服务端令牌
+ * （{@link withServerToken}，ADMIN-US-290 阶段 M），其余目标原样。
  */
 export async function login(page: Page, account: Account, target = '/') {
   // 目标里的片段（邀请链接的 `#join=…`）原样放在登录页自己地址的片段里，不编码进 redirect（ADMIN-US-245，与应用的 loginUrl 同形）
-  const [path, ...fragment] = target.split('#');
+  const [path, ...fragment] = withServerToken(target).split('#');
   await page.goto(`/login?redirect=${encodeURIComponent(path)}${fragment.length ? `#${fragment.join('#')}` : ''}`);
   await submitLogin(page, account);
   // 登录后整页载入目标地址，顶栏的账号菜单随外壳异步挂上：几个浏览器上下文同时登录时会超过默认的 5 秒
