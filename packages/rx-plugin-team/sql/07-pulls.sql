@@ -428,5 +428,206 @@ REVOKE ALL ON FUNCTION rx_team.pull_lock(text), rx_team.pull_members(text, text[
 GRANT EXECUTE ON FUNCTION rx_team.pull_lock(text), rx_team.pull_members(text, text[]),
   rx_team.pull_event(text, text[], text[]) TO rx_team_commands;
 
+-- 版本历史的读取（Admin ADMIN-US-290 阶段 E2 的平台后续，D-49 第 1 项）：团队的可读成员按标识读提交的元数据、沿第一父链读一段历史、
+-- 读分支提交到主干的谱系、读一批提交的字段级变更与改动的记录数、读主干的记录。都只读、不加锁、以所有者身份读私有表；不是该团队的
+-- 可读成员时返回 NULL（不说明对象在不在），参数越界报 22023。提交元数据的形状：commitId、parentIds、kind、message、authorId、
+-- createdAt（toISOString() 的写法）与 candidateId（主干上压缩合并版本的候选，别的提交为 null），按 p_ids 的顺序。
+CREATE OR REPLACE FUNCTION rx_team.commit_meta(p_team_id text, p_app_id text, p_ids text[])
+RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'commitId', c.commit_id, 'parentIds', to_jsonb(c.parent_ids), 'kind', c.kind, 'message', c.message,
+      'authorId', c.author_id,
+      'createdAt', to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'candidateId', t.candidate_id)
+    ORDER BY i.position), '[]'::jsonb)
+  FROM unnest(p_ids) WITH ORDINALITY AS i(commit_id, position)
+  JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = i.commit_id
+  LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
+$$;
+REVOKE ALL ON FUNCTION rx_team.commit_meta(text, text, text[]) FROM PUBLIC, anon, authenticated;
+
+-- 一批提交的元数据（至多 100 个标识），按 p_ids 的顺序；不存在的标识不出现。
+CREATE OR REPLACE FUNCTION public.rx_team_commits(p_team_id text, p_app_id text, p_ids text[])
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NOT (('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))) THEN
+    RETURN NULL;
+  END IF;
+  IF p_ids IS NULL OR cardinality(p_ids) > 100 THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'rx_team_commits reads 0 to 100 ids';
+  END IF;
+  RETURN rx_team.commit_meta(p_team_id, p_app_id, p_ids);
+END
+$$;
+
+-- 沿第一父链的一段历史：从 p_from（含）往回走到 p_until（不含）或根为止，至多 p_limit 个（1～100），由新到旧。结果 { commits, more }：
+-- more 表示走满了这一页、后面还有（下一页从最后一个的第一父接着读）。p_from 不存在或等于 p_until 时是空页。成本只与页大小有关。
+CREATE OR REPLACE FUNCTION public.rx_team_commit_history(
+  p_team_id text, p_app_id text, p_from text, p_until text DEFAULT NULL, p_limit integer DEFAULT 100)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_ids text[];
+  v_next text;
+BEGIN
+  IF NOT (('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))) THEN
+    RETURN NULL;
+  END IF;
+  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 100 THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'rx_team_commit_history reads 1 to 100 commits per page';
+  END IF;
+  WITH RECURSIVE chain AS (
+    SELECT c.commit_id, c.parent_ids[1] AS first_parent, 1 AS depth FROM rx_team.commits c
+    WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = p_from AND c.commit_id IS DISTINCT FROM p_until
+    UNION ALL
+    SELECT c.commit_id, c.parent_ids[1], chain.depth + 1 FROM chain
+    JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = chain.first_parent
+    WHERE chain.depth < p_limit AND c.commit_id IS DISTINCT FROM p_until
+  )
+  SELECT array_agg(chain.commit_id ORDER BY chain.depth),
+    (array_agg(chain.first_parent ORDER BY chain.depth DESC))[1]
+  INTO v_ids, v_next
+  FROM chain;
+  RETURN jsonb_build_object(
+    'commits', rx_team.commit_meta(p_team_id, p_app_id, coalesce(v_ids, '{}'::text[])),
+    'more', coalesce(cardinality(v_ids), 0) = p_limit AND v_next IS NOT NULL AND v_next IS DISTINCT FROM p_until
+      AND EXISTS (SELECT 1 FROM rx_team.commits c
+        WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = v_next));
+END
+$$;
+
+-- 分支提交的谱系：从 p_commit_id（含）沿第一父链走到第一个主干版本（根、主干上的压缩合并版本或双父合并版本）为止，含它，由新到旧。
+-- 提交不存在时是空数组。成本与分支自己的长度有关。
+CREATE OR REPLACE FUNCTION public.rx_team_commit_lineage(p_team_id text, p_app_id text, p_commit_id text)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_ids text[];
+BEGIN
+  IF NOT (('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))) THEN
+    RETURN NULL;
+  END IF;
+  WITH RECURSIVE chain AS (
+    SELECT c.commit_id, c.parent_ids[1] AS first_parent, c.kind, t.candidate_id, 1 AS depth FROM rx_team.commits c
+    LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
+    WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = p_commit_id
+    UNION ALL
+    SELECT c.commit_id, c.parent_ids[1], c.kind, t.candidate_id, chain.depth + 1 FROM chain
+    JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = chain.first_parent
+    LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
+    WHERE chain.kind = 'normal' AND chain.candidate_id IS NULL
+  )
+  SELECT array_agg(chain.commit_id ORDER BY chain.depth) INTO v_ids FROM chain;
+  RETURN rx_team.commit_meta(p_team_id, p_app_id, coalesce(v_ids, '{}'::text[]));
+END
+$$;
+
+-- 一批提交（至多 100 个）的字段级变更，可按实体 ID 筛（至多 1000 个）：按 p_commit_ids 的顺序、提交内按写入顺序。单元的形状同交换记录
+-- 的单元，另带 commitId。
+CREATE OR REPLACE FUNCTION public.rx_team_commit_changes(
+  p_team_id text, p_app_id text, p_commit_ids text[], p_entity_ids text[] DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NOT (('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))) THEN
+    RETURN NULL;
+  END IF;
+  IF p_commit_ids IS NULL OR cardinality(p_commit_ids) > 100 OR cardinality(p_entity_ids) > 1000 THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023',
+      DETAIL = 'rx_team_commit_changes reads 0 to 100 commits and at most 1000 entity ids';
+  END IF;
+  RETURN (
+    SELECT coalesce(jsonb_agg(jsonb_build_object('commitId', x.commit_id, 'unitId', x.unit_id,
+        'transactionId', x.transaction_id, 'namespace', x.namespace, 'entity', x.entity, 'entityId', x.entity_id,
+        'operation', x.operation, 'patch', x.patch, 'inversePatch', x.inverse_patch, 'origin', x.origin)
+      ORDER BY i.position, x.sequence), '[]'::jsonb)
+    FROM unnest(p_commit_ids) WITH ORDINALITY AS i(commit_id, position)
+    JOIN rx_team.commit_changes x ON x.team_id = p_team_id AND x.app_id = p_app_id AND x.commit_id = i.commit_id
+    WHERE p_entity_ids IS NULL OR x.entity_id = ANY (p_entity_ids));
+END
+$$;
+
+-- 一批提交（至多 100 个）各改了几条记录（同一记录的多个单元算一条）：{ 提交标识: 条数 }，没有改动的提交不出现。
+CREATE OR REPLACE FUNCTION public.rx_team_commit_change_counts(p_team_id text, p_app_id text, p_commit_ids text[])
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NOT (('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))) THEN
+    RETURN NULL;
+  END IF;
+  IF p_commit_ids IS NULL OR cardinality(p_commit_ids) > 100 THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'rx_team_commit_change_counts reads 0 to 100 commits';
+  END IF;
+  RETURN (
+    SELECT coalesce(jsonb_object_agg(counted.commit_id, counted.records), '{}'::jsonb)
+    FROM (
+      SELECT x.commit_id, count(DISTINCT (x.namespace, x.entity, x.entity_id)) AS records
+      FROM rx_team.commit_changes x
+      WHERE x.team_id = p_team_id AND x.app_id = p_app_id AND x.commit_id = ANY (p_commit_ids)
+      GROUP BY x.commit_id
+    ) counted);
+END
+$$;
+
+-- 工作台主干此刻的记录：{ head, records, more }，head 是主干头（分区没登记工作台时为 null，没有记录）。给了 p_entity_ids（至多 1000 个）
+-- 只取这些实体 ID 的记录、不分页；不给时按（命名空间, 实体, 实体 ID）分页，一页至多 p_limit 条（1～1000），p_after 是上一页最后一条的
+-- { namespace, entity, entityId }。记录的形状：namespace、entity、entityId、fields。
+CREATE OR REPLACE FUNCTION public.rx_team_records(
+  p_team_id text, p_app_id text, p_entity_ids text[] DEFAULT NULL, p_after jsonb DEFAULT NULL, p_limit integer DEFAULT 1000)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_head text;
+  v_rows jsonb;
+  v_count integer;
+BEGIN
+  IF NOT (('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))) THEN
+    RETURN NULL;
+  END IF;
+  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 1000 OR cardinality(p_entity_ids) > 1000
+    OR (p_after IS NOT NULL AND (p_entity_ids IS NOT NULL OR jsonb_typeof(p_after -> 'namespace') IS DISTINCT FROM 'string'
+      OR jsonb_typeof(p_after -> 'entity') IS DISTINCT FROM 'string'
+      OR jsonb_typeof(p_after -> 'entityId') IS DISTINCT FROM 'string')) THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023',
+      DETAIL = 'rx_team_records reads at most 1000 entity ids, or pages of 1 to 1000 records after a record key';
+  END IF;
+  SELECT r.head INTO v_head FROM rx_team.workbenches w
+  JOIN rx_team.refs r ON r.team_id = w.team_id AND r.app_id = w.app_id AND r.ref = w.trunk
+  WHERE w.team_id = p_team_id AND w.app_id = p_app_id;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('namespace', page.namespace, 'entity', page.entity,
+      'entityId', page.entity_id, 'fields', page.fields) ORDER BY page.namespace, page.entity, page.entity_id), '[]'::jsonb),
+    count(*)
+  INTO v_rows, v_count
+  FROM (
+    SELECT s.namespace, s.entity, s.entity_id, s.fields FROM rx_team.records s
+    WHERE s.team_id = p_team_id AND s.app_id = p_app_id
+      AND (p_entity_ids IS NULL OR s.entity_id = ANY (p_entity_ids))
+      AND (p_after IS NULL OR (s.namespace, s.entity, s.entity_id)
+        > (p_after ->> 'namespace', p_after ->> 'entity', p_after ->> 'entityId'))
+    ORDER BY s.namespace, s.entity, s.entity_id
+    LIMIT CASE WHEN p_entity_ids IS NULL THEN p_limit + 1 END
+  ) page;
+  IF p_entity_ids IS NULL AND v_count > p_limit THEN
+    RETURN jsonb_build_object('head', v_head, 'records', v_rows - p_limit, 'more', true);
+  END IF;
+  RETURN jsonb_build_object('head', v_head, 'records', v_rows, 'more', false);
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.rx_team_commits(text, text, text[]),
+  public.rx_team_commit_history(text, text, text, text, integer),
+  public.rx_team_commit_lineage(text, text, text),
+  public.rx_team_commit_changes(text, text, text[], text[]),
+  public.rx_team_commit_change_counts(text, text, text[]),
+  public.rx_team_records(text, text, text[], jsonb, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rx_team_commits(text, text, text[]),
+  public.rx_team_commit_history(text, text, text, text, integer),
+  public.rx_team_commit_lineage(text, text, text),
+  public.rx_team_commit_changes(text, text, text[], text[]),
+  public.rx_team_commit_change_counts(text, text, text[]),
+  public.rx_team_records(text, text, text[], jsonb, integer) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
 COMMIT;

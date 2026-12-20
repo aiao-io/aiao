@@ -19,7 +19,8 @@ import {
   type TeamJsonObject,
   type TeamWithExtension
 } from './commit-protocol.js';
-import type { TeamSquashMerge } from './pull-protocol.js';
+import type { TeamRecordKey, TeamSquashMerge } from './pull-protocol.js';
+import type { TeamChangeUnit, TeamRecord } from './pull-records.js';
 
 /**
  * {@link TeamCommitClient} 的选项。
@@ -168,6 +169,79 @@ function squashesOf(json: unknown): Pick<TeamCommitPage, 'squashes'> {
   return { squashes: json.map(squashOf) };
 }
 
+/** 读主干记录时一页的默认条数（也是上限）。 */
+const teamRecordsPageLimit = 1000;
+
+/**
+ * 一个提交的元数据（版本历史的读取，Admin ADMIN-US-290 阶段 E2 的平台后续）：不带单元，`createdAt` 是 `toISOString()` 的写法；
+ * `candidateId` 只有主干上的压缩合并版本才有（合并它的候选），别的提交为 `null`。
+ *
+ * @public
+ */
+export interface TeamCommitMeta {
+  readonly commitId: string;
+  readonly parentIds: readonly string[];
+  readonly kind: CommitExchangeRecord['kind'];
+  readonly message: string;
+  readonly authorId: string;
+  readonly createdAt: string;
+  readonly candidateId: string | null;
+}
+
+/**
+ * 沿第一父链读一段历史：从 `from`（含）往回走到 `until`（不含）或根为止。
+ *
+ * @public
+ */
+export interface TeamCommitHistoryRequest {
+  readonly from: string;
+  /** 终点（不含）；不给时走到根 */
+  readonly until?: string | null;
+  /** 一页至多几个（1～100），默认 100 */
+  readonly limit?: number;
+}
+
+/**
+ * 历史的一页：由新到旧；`more` 表示走满了这一页、后面还有（下一页从最后一个的第一父接着读）。
+ *
+ * @public
+ */
+export interface TeamCommitHistoryPage {
+  readonly commits: readonly TeamCommitMeta[];
+  readonly more: boolean;
+}
+
+/**
+ * 一个提交里的一个变更单元：交换记录的单元，另带所属的提交。
+ *
+ * @public
+ */
+export type TeamCommitChange = TeamChangeUnit & { readonly commitId: string };
+
+/**
+ * 读主干的记录：给了 `entityIds`（至多 1000 个）只取这些实体 ID 的记录、不分页；不给时按（命名空间, 实体, 实体 ID）分页，`after` 是上一页
+ * 最后一条的位置。
+ *
+ * @public
+ */
+export interface TeamRecordsRequest {
+  readonly entityIds?: readonly string[];
+  readonly after?: TeamRecordKey;
+  /** 一页至多几条（1～1000），默认 1000 */
+  readonly limit?: number;
+}
+
+/**
+ * 主干记录的一页：`head` 是读的那一刻的主干头（分区没登记工作台时为 `null`），`more` 表示后面还有。
+ *
+ * @public
+ */
+export interface TeamRecordsPage {
+  readonly head: string | null;
+  readonly records: readonly TeamRecord[];
+  readonly more: boolean;
+}
+
 /**
  * 提交交换的客户端：上传经命令入口（`POST <url>/teams/:teamId/apps/:appId/commits`），下载经只读函数
  * `rx_team_commit_page()`，读头经只读投影 `rx_team_refs`，按操作 ID 查回执经命令入口（`GET .../receipts/commits/:operationId`，
@@ -303,6 +377,112 @@ export class TeamCommitClient {
     });
     if (!response.ok) throw await failureOf(response);
     return (await response.json()) as TeamWithExtension<TeamCommitReceipt> | null;
+  }
+
+  /**
+   * 按标识读一批提交的元数据（至多 100 个），按给的顺序；不存在的不出现。
+   *
+   * @param partition - 分区
+   * @param ids - 提交标识
+   * @returns 元数据
+   * @throws {@link TeamCommitError} 不是该团队的可读成员（`forbidden`）、超过 100 个（`invalid`）、其余失败（`internal`）
+   */
+  async commits(partition: TeamCommitPartition, ids: readonly string[]): Promise<TeamCommitMeta[]> {
+    return this.#read<TeamCommitMeta[]>('rx_team_commits', partition, { p_ids: [...ids] });
+  }
+
+  /**
+   * 沿第一父链读一段历史（由新到旧），成本只与页大小有关。
+   *
+   * @param partition - 分区
+   * @param request - 见 {@link TeamCommitHistoryRequest}
+   * @returns 见 {@link TeamCommitHistoryPage}；`from` 不存在或等于 `until` 时是空页
+   * @throws {@link TeamCommitError} 不是该团队的可读成员（`forbidden`）、页大小越界（`invalid`）、其余失败（`internal`）
+   */
+  async history(partition: TeamCommitPartition, request: TeamCommitHistoryRequest): Promise<TeamCommitHistoryPage> {
+    return this.#read<TeamCommitHistoryPage>('rx_team_commit_history', partition, {
+      p_from: request.from,
+      p_until: request.until ?? null,
+      p_limit: request.limit ?? teamCommitPageLimit
+    });
+  }
+
+  /**
+   * 分支提交的谱系：从它（含）沿第一父链走到第一个主干版本（根、主干上的压缩合并版本或双父合并版本）为止，含它，由新到旧。
+   *
+   * @param partition - 分区
+   * @param commitId - 分支上的提交
+   * @returns 谱系上的提交；提交不存在时为空
+   * @throws {@link TeamCommitError} 不是该团队的可读成员（`forbidden`）、其余失败（`internal`）
+   */
+  async lineage(partition: TeamCommitPartition, commitId: string): Promise<TeamCommitMeta[]> {
+    return this.#read<TeamCommitMeta[]>('rx_team_commit_lineage', partition, { p_commit_id: commitId });
+  }
+
+  /**
+   * 一批提交（至多 100 个）的字段级变更，可按实体 ID 筛（至多 1000 个）：按给的提交顺序、提交内按写入顺序。
+   *
+   * @param partition - 分区
+   * @param request - 提交标识与可选的实体 ID
+   * @returns 变更单元
+   * @throws {@link TeamCommitError} 不是该团队的可读成员（`forbidden`）、超过上限（`invalid`）、其余失败（`internal`）
+   */
+  async changes(
+    partition: TeamCommitPartition,
+    request: { readonly commitIds: readonly string[]; readonly entityIds?: readonly string[] }
+  ): Promise<TeamCommitChange[]> {
+    return this.#read<TeamCommitChange[]>('rx_team_commit_changes', partition, {
+      p_commit_ids: [...request.commitIds],
+      p_entity_ids: request.entityIds ? [...request.entityIds] : null
+    });
+  }
+
+  /**
+   * 一批提交（至多 100 个）各改了几条记录（同一记录的多个单元算一条）；没有改动的提交不出现。
+   *
+   * @param partition - 分区
+   * @param commitIds - 提交标识
+   * @returns 提交标识到条数
+   * @throws {@link TeamCommitError} 不是该团队的可读成员（`forbidden`）、超过 100 个（`invalid`）、其余失败（`internal`）
+   */
+  async changeCounts(partition: TeamCommitPartition, commitIds: readonly string[]): Promise<Map<string, number>> {
+    const counts = await this.#read<Record<string, number>>('rx_team_commit_change_counts', partition, {
+      p_commit_ids: [...commitIds]
+    });
+    return new Map(Object.entries(counts).map(([id, count]) => [id, Number(count)]));
+  }
+
+  /**
+   * 读工作台主干此刻的记录。
+   *
+   * @param partition - 分区
+   * @param request - 见 {@link TeamRecordsRequest}
+   * @returns 见 {@link TeamRecordsPage}
+   * @throws {@link TeamCommitError} 不是该团队的可读成员（`forbidden`）、参数越界（`invalid`）、其余失败（`internal`）
+   */
+  async records(partition: TeamCommitPartition, request: TeamRecordsRequest = {}): Promise<TeamRecordsPage> {
+    return this.#read<TeamRecordsPage>('rx_team_records', partition, {
+      p_entity_ids: request.entityIds ? [...request.entityIds] : null,
+      p_after:
+        request.after ?
+          { namespace: request.after.namespace, entity: request.after.entity, entityId: request.after.entityId }
+        : null,
+      p_limit: request.limit ?? teamRecordsPageLimit
+    });
+  }
+
+  /** 调一个版本历史的读取函数：没有结果（不是可读成员）即 `forbidden`，参数越界即 `invalid`，其余失败即 `internal`。 */
+  async #read<T>(fn: string, partition: TeamCommitPartition, args: Record<string, unknown>): Promise<T> {
+    const { data, error } = await this.#options.supabase.rpc(fn, {
+      p_team_id: partition.teamId,
+      p_app_id: partition.appId,
+      ...args
+    });
+    if (error?.code === '22023')
+      throw new TeamCommitError('invalid', error.details ?? error.message, { code: error.code });
+    if (error) throw new TeamCommitError('internal', error.message, { code: error.code });
+    if (data === null) throw new TeamCommitError('forbidden', '不是这个团队的可读成员');
+    return data as T;
   }
 
   /** 命令入口上一个分区的接口地址。 */

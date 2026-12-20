@@ -269,6 +269,10 @@
       "executableBy": ["admin_collaboration", "rx_team_commands"],
       "securityDefiner": true
     },
+    "rx_team.commit_meta(p_team_id text, p_app_id text, p_ids text[])": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
     "rx_team.commit_records(p_team_id text, p_app_id text, p_ids text[])": {
       "executableBy": [],
       "securityDefiner": false
@@ -317,7 +321,27 @@
       "executableBy": ["admin_collaboration", "rx_team_commands"],
       "securityDefiner": true
     },
+    "rx_team_commit_change_counts(p_team_id text, p_app_id text, p_commit_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_commit_changes(p_team_id text, p_app_id text, p_commit_ids text[], p_entity_ids text[])": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_commit_history(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_commit_lineage(p_team_id text, p_app_id text, p_commit_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
     "rx_team_commit_page(p_team_id text, p_app_id text, p_ref text, p_after text, p_limit integer)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_commits(p_team_id text, p_app_id text, p_ids text[])": {
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
@@ -350,6 +374,10 @@
       "securityDefiner": true
     },
     "rx_team_members(p_team_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
+    "rx_team_records(p_team_id text, p_app_id text, p_entity_ids text[], p_after jsonb, p_limit integer)": {
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
