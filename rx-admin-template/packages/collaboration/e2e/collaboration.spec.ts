@@ -42,6 +42,7 @@ import {
   login,
   logout,
   mainRecords,
+  memberCommandOf,
   mentionMember,
   mergeToMain,
   notificationPanel,
@@ -1415,7 +1416,8 @@ test('恢复历史版本：形成分支上的修改，推送、审批后合并�
 
 /**
  * 记下页面打到这个 Supabase 项目上 AiaoRx 接口的请求（`/rest/v1/rpc/rx_*` 与 `/rest/v1/rx_*`，记成 `rpc/<函数>` 或表名），
- * 以及 Realtime 上 AiaoRx 变更频道（`rx:` 开头的主题）的订阅帧。协作自己的频道是 `collab:` 开头的，不算在内。
+ * 以及 Realtime 上 AiaoRx 变更频道（`rx:` 开头的主题）的订阅帧。协作自己的频道是 `collab:` 开头的，不算在内；成员与邀请的六个平台
+ * RPC（`rx_team_*`，ADMIN-US-290 阶段 M 起由成员页与落地卡片发出，不是团队库的连接）同样不算在内。
  */
 function rxTraffic(page: Page, fixture: Fixture) {
   const origin = new URL(fixture.supabaseUrl).origin;
@@ -1424,7 +1426,7 @@ function rxTraffic(page: Page, fixture: Fixture) {
   page.on('request', request => {
     const url = new URL(request.url());
     const match = url.origin === origin ? /^\/rest\/v1\/((?:rpc\/)?rx_\w+)/.exec(url.pathname) : null;
-    if (match?.[1]) calls.push(match[1]);
+    if (match?.[1] && !memberCommandOf(request.url())) calls.push(match[1]);
   });
   page.on('websocket', socket =>
     socket.on('framesent', frame => {
