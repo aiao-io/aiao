@@ -19,6 +19,7 @@ import {
 import { startEdgeFunction } from './edge-fixture.js';
 import { transactionLimits } from './repository.js';
 import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
+import { teamTables } from './team-tables.testing.js';
 
 /**
  * 同一套命令契约，分别打 Node 入口与 Edge Function 入口（ADMIN-US-220 AC#2）：两个入口都以协作专用数据库角色、经 transaction 模式的
@@ -69,7 +70,7 @@ async function workspace(): Promise<Workspace> {
     schema: assetSchema
   });
   const root = await stack.owner.query<{ id: string }>(
-    "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+    `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
     [seed.teamId, seed.appId]
   );
   return { ...seed, root: root.rows[0].id };
@@ -135,11 +136,11 @@ async function facts(space: Workspace) {
   const row = await value(
     `SELECT
        (SELECT count(*)::int FROM admin_private.tasks WHERE team_id = $1 AND app_id = $2) AS tasks,
-       (SELECT count(*)::int FROM admin_private.commits WHERE team_id = $1 AND app_id = $2) AS commits,
+       (SELECT count(*)::int FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2) AS commits,
        (SELECT count(*)::int FROM admin_private.operations WHERE team_id = $1 AND app_id = $2) AS receipts,
        (SELECT count(*)::int FROM public.admin_audit WHERE team_id = $1 AND app_id = $2) AS audit,
        (SELECT revision::int FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2) AS revision,
-       (SELECT count(*)::int FROM public.shared_records WHERE team_id = $1 AND app_id = $2) AS shared,
+       (SELECT count(*)::int FROM ${teamTables.shared} WHERE team_id = $1 AND app_id = $2) AS shared,
        (SELECT count(*)::int FROM realtime.messages
           WHERE topic = 'collab:' || $1 || ':' || $2 AND event = 'changed' AND private) AS broadcasts`,
     scope
@@ -261,7 +262,7 @@ describe.each(entries)('命令契约：%s 入口', entry => {
     );
     const replies = await Promise.all(uploads.map(upload => send(entry, space, upload, admin)));
     const head = (
-      await value(`SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'tasks/race'`, [
+      await value(`SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'tasks/race'`, [
         space.teamId,
         space.appId
       ])
@@ -455,7 +456,7 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       );
     }
     const after = await facts(space);
-    const head = await value(`SELECT head FROM public.admin_shared WHERE team_id = $1 AND app_id = $2`, [
+    const head = await value(`SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'`, [
       space.teamId,
       space.appId
     ]);
@@ -658,7 +659,7 @@ describe.each(entries)('命令契约：%s 入口', entry => {
     await step({ type: 'pr', id: 'pr', taskId: 'task', title: '合并', description: '', target: 'shared' });
     await step({ type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 });
     const prRevision = () =>
-      revisionOf('SELECT revision FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND id = $3', ['pr']);
+      revisionOf(`SELECT revision FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND id = $3`, ['pr']);
     const { candidateId } = await step({
       type: 'candidate',
       prId: 'pr',
@@ -726,7 +727,7 @@ describe.each(entries)('命令契约：%s 入口', entry => {
     });
     // 送审与一键合并到主干（ADMIN-US-262）：两条新分支都从合并之后的主干起步；一键合并要求主干保护为无需审核
     const trunk = String(
-      (await value("SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'", scope))[
+      (await value("SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'", scope))[
         'head'
       ]
     );
