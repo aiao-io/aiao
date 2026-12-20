@@ -180,6 +180,12 @@ const publicObjectsSql = `
         ORDER BY r.position), ', ') AS clients) AS cl
     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')`;
 /** 团队 SQL 每个文件的事务开头读的 `public` 对象快照（{@link publicObjectsSql} 的标识与指纹），交给这个文件的核对。 */
+/**
+ * 每个团队 SQL 文件开头执行：把会话级的 `search_path` 复位。文件里不带 `LOCAL` 的 `SET search_path` 在提交之后仍留在这个连接上，
+ * 下一个文件开头读守卫触发器时函数名会按留下的路径省掉模式名，与安装基线对不上，Admin 的触发器就会被当成「执行之前已偏差」而不再核对。
+ */
+export const resetTeamSessionSql = 'RESET search_path';
+
 export const publicObjectsSnapshotSql = `SELECT o.key, o.state FROM (${publicObjectsSql}) AS o ORDER BY 1`;
 
 /** 读 `public` 对象的快照（{@link publicObjectsSnapshotSql}）。 */
@@ -782,6 +788,7 @@ async function runTeam(
 ): Promise<string[]> {
   for (const [index, script] of teamScripts.entries()) {
     try {
+      await connection.query(resetTeamSessionSql);
       await connection.query(files[index].begin);
       const triggers = guardTriggersAfter(index, await captureTeamGuardTriggers(connection), pins);
       const snapshot = await capturePublicObjects(connection);

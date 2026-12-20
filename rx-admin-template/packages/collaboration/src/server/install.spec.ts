@@ -27,6 +27,7 @@ import {
   platformTables,
   publicObjectsSnapshotSql,
   rerunProductMigrations,
+  resetTeamSessionSql,
   teamClientGuardSql,
   teamScripts,
   teamSqlDirectory,
@@ -106,10 +107,10 @@ const framed = (body: string) => {
   const last = statements[statements.length - 1];
   return [body.slice(0, statements[1].start), body.slice(statements[1].start, last.start).replace(/\n$/, '')];
 };
-/** 每个团队 SQL 文件在安装里的语句数：文件自己的 `BEGIN;`、读守卫触发器、读 public 的对象、原文其余部分、核对、提交。 */
-const stepsPerFile = 6;
+/** 每个团队 SQL 文件在安装里的语句数：复位会话的 search_path、文件自己的 `BEGIN;`、读守卫触发器、读 public 的对象、原文其余部分、核对、提交。 */
+const stepsPerFile = 7;
 /** 核对在每个文件的语句里的位置（从 0 起）。 */
-const guardStep = 4;
+const guardStep = 5;
 /**
  * 安装执行团队 SQL 的语句（ADMIN-US-290 阶段 M 与复核）：每个文件先执行到它自己的 `BEGIN;`，在这个事务里读一次守卫触发器与 `public` 的
  * 对象，再执行其余部分（去掉末尾的 `COMMIT;`，事务开着），同一个事务里核对客户端能执行的团队函数、客户端对 rx_team 的访问、守卫触发器
@@ -121,6 +122,8 @@ const teamSteps = async () => {
   return (await teamBodies()).flatMap((body, index, bodies) => {
     const [begin, rest] = framed(body);
     return [
+      // 每个文件开头先把会话级的 search_path 复位：上一个文件不带 LOCAL 的 SET 不能带进下一个文件的守卫核对
+      resetTeamSessionSql,
       begin,
       memberGuardTriggersSql,
       publicObjectsSnapshotSql,
@@ -450,7 +453,7 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const pins = await platformPins();
     for (const index of teamScripts.keys()) {
       const steps = executed.slice(index * stepsPerFile, (index + 1) * stepsPerFile);
-      expect(steps[2], teamScripts[index]).toBe(publicObjectsSnapshotSql);
+      expect(steps[3], teamScripts[index]).toBe(publicObjectsSnapshotSql);
       expect(steps[guardStep], teamScripts[index]).toBe(
         teamClientGuardSql({
           complete: index === teamScripts.length - 1,
@@ -522,10 +525,11 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
     const bodies = await teamBodies();
     const steps = await teamSteps();
     for (const [index, body] of bodies.entries()) {
-      const [begin, triggers, objects, rest, guard, commit] = executed.slice(
+      const [reset, begin, triggers, objects, rest, guard, commit] = executed.slice(
         index * stepsPerFile,
         (index + 1) * stepsPerFile
       );
+      expect(reset, teamScripts[index]).toBe(resetTeamSessionSql);
       expect(
         topLevelStatements(begin).map(statement => statement.text),
         teamScripts[index]
