@@ -18,7 +18,7 @@ const knowledge = {
         hosts: ['node'],
         framework: null,
         version: '1.2.3',
-        homepage: 'https://rx.aiao.io/docs/getting-started'
+        homepage: 'https://docs.aiao.io/docs/getting-started'
       },
       {
         name: '@aiao/rx-adapter-pglite',
@@ -28,7 +28,7 @@ const knowledge = {
         hosts: ['node'],
         framework: null,
         version: '1.2.3',
-        homepage: 'https://rx.aiao.io/docs/adapters/pglite',
+        homepage: 'https://docs.aiao.io/docs/adapters/pglite',
         notes: '仅 memory 存储'
       },
       {

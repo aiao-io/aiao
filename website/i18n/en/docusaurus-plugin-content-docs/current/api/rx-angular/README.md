@@ -55,7 +55,7 @@ Run package tests with:
 pnpm  nx test rx-angular --run
 ```
 
-Read the [English Angular guide](https://rx.aiao.io/en/docs/frameworks/angular) and the [Chinese mirror](https://github.com/aiao-io/aiao/blob/main/packages/rx-angular/README.zh-CN.md) for the full API.
+Read the [English Angular guide](https://docs.aiao.io/en/docs/frameworks/angular) and the [Chinese mirror](https://github.com/aiao-io/aiao/blob/main/packages/rx-angular/README.zh-CN.md) for the full API.
 
 AiaoRX 的 Angular 绑定。
 提供 Signals、依赖注入和变更检测集成。

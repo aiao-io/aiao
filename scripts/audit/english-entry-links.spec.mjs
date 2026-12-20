@@ -3,13 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const templates = new URL('../../.github/ISSUE_TEMPLATE/', import.meta.url);
-const docs = 'https://rx.aiao.io/';
+const docs = 'https://docs.aiao.io/';
 
 test('GitHub Issue 入口分别提供英文与中文文档链接', () => {
   const chooser = readFileSync(new URL('config.yml', templates), 'utf8');
   const docsSite = [...chooser.matchAll(/^\s+url: (\S+)$/gm)]
     .map(([, url]) => new URL(url))
-    .filter(url => url.origin === 'https://rx.aiao.io');
+    .filter(url => url.origin === 'https://docs.aiao.io');
   assert.ok(
     docsSite.some(url => url.pathname === '/en/'),
     '缺少英文文档入口'
