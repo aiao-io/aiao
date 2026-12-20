@@ -27,6 +27,7 @@ import {
   PgCommitStore,
   pgTeamTransaction,
   readOnlySql,
+  translated,
   type PgCommitDatabaseOptions,
   type TeamSqlExecutor,
   type TeamSqlPool
@@ -820,6 +821,66 @@ export function pgTeamDatabase<X>(
           write: () => app(client, 'write')
         })
       )
+  };
+}
+
+/**
+ * 绑在应用自己持有的事务上的团队存储（Admin ADMIN-US-290 阶段 C 的平台后续 P2，US-334 的后续）：应用已在这条连接上开了事务、
+ * 加了自己的锁，平台的命令（`createTeamPull()`、`uploadTeamCommits()` 等）拿它当 `database` 就在这个事务里逐步执行，几步之间可以
+ * 夹着应用自己的读写，最后由应用提交或回滚。
+ *
+ * 每次 `transaction(work)` 是一个保存点：`SAVEPOINT rx_team_step_<n>`，执行 `work`，正常返回即 `RELEASE`；抛错即
+ * `ROLLBACK TO SAVEPOINT` 再 `RELEASE`，把错误抛回（平台的可重试错误换成 `unavailable`，与 {@link pgTeamDatabase} 相同）。所以失败的
+ * 一步不留下任何行（平台的与应用的都不留），一条出错的 SQL 也不会让外层事务失效，拒绝的细节可以在同一把锁下、干净的状态上再读。
+ * 不发 `BEGIN`、`COMMIT` 与 `SET LOCAL`：时限、重试与锁顺序都归持有事务的应用。应用存储同 {@link pgTeamDatabase}：写模式拿到这条
+ * 连接，读模式拿到只读的执行器。
+ *
+ * @remarks
+ * 同一条连接上的步骤一次一步（像一条连接上的任何语句一样不能并发）；可以嵌套，保存点按后进先出释放。回到保存点本身失败（连接已经
+ * 坏了）时照样抛出原来的错误，外层事务此时已不可用，持有它的应用回滚时会发现。
+ *
+ * @param client - 应用已经 `BEGIN` 了的事务连接，角色要是 `rx_team_commands` 的成员
+ * @param app - 给一步建出应用存储：拿到执行器与模式
+ * @returns 交给平台命令的存储
+ *
+ * @example
+ * ```ts
+ * await appTransaction(pool, async client => {
+ *   const store = pgTeamStore(client);
+ *   await store.lockTeam(teamId); // 应用先按平台的锁顺序加自己的锁、做自己的检查
+ *   const database = pgTeamBoundDatabase(client, (sql, mode) => new AppTx(sql, mode));
+ *   const pull = await createTeamPull({ database, extension, userId, partition }, command);
+ *   await client.query('INSERT INTO app.audit (pull_id) VALUES ($1)', [pull.pullId]);
+ * });
+ * ```
+ *
+ * @public
+ */
+export function pgTeamBoundDatabase<X>(
+  client: TeamSqlExecutor,
+  app: (sql: TeamSqlExecutor, mode: TeamAppMode) => X
+): TeamPullDatabase<X> {
+  let steps = 0;
+  return {
+    transaction: async work => {
+      const savepoint = `rx_team_step_${++steps}`;
+      await client.query(`SAVEPOINT ${savepoint}`);
+      try {
+        const result = await work(new PgTeamStore(client), {
+          read: () => app(readOnlySql(client), 'read'),
+          write: () => app(client, 'write')
+        });
+        await client.query(`RELEASE SAVEPOINT ${savepoint}`);
+        return result;
+      } catch (error) {
+        // 回到保存点失败说明连接已经坏了：外层事务随之不可用，照样抛原来的错误，持有事务的应用回滚时会发现
+        await client
+          .query(`ROLLBACK TO SAVEPOINT ${savepoint}`)
+          .then(() => client.query(`RELEASE SAVEPOINT ${savepoint}`))
+          .catch(() => undefined);
+        throw translated(error);
+      }
+    }
   };
 }
 

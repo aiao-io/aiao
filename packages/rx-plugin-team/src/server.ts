@@ -15,7 +15,8 @@
  * - schema 由部署登记（US-340）：不经成员会话的 {@link deployTeamSchema}（操作者记为部署身份，同编号同内容重跑无变化）与不写库的
  *   预演 {@link previewTeamSchema}；命令入口的 `deployOnlySchema` 关掉成员会话登记；
  * - 事务内扩展点（US-334）：{@link TeamServerExtension} 的钩子在平台的同一个事务、同一把锁之下运行，应用的存储经
- *   {@link pgTeamDatabase} 与平台共用一条连接，应用自己的命令用 {@link pgTeamTransaction} 与 {@link pgTeamStore}；
+ *   {@link pgTeamDatabase} 与平台共用一条连接，应用自己的命令用 {@link pgTeamTransaction} 与 {@link pgTeamStore}；应用自己持有
+ *   事务时，平台的命令经 {@link pgTeamBoundDatabase} 在这个事务里逐步执行（每一步一个保存点）；
  * - 组合命令（US-338）：一步送审 {@link submitTeamPull}、一键合并 {@link mergeTeamBranch}、批准并合并
  *   {@link approveAndMergeTeamPull} 与自动合并的开关 {@link setTeamAutoMerge}（最后一个批准在 {@link reviewTeamPull} 的事务里
  *   触发合并），各在一个事务里全有或全无；
@@ -124,7 +125,7 @@ export {
   type TeamSqlPoolClient,
   type TeamSqlResult
 } from './server/pg-commit-store.js';
-export { pgCommitDatabase, pgTeamDatabase, pgTeamStore } from './server/pg-pull-store.js';
+export { pgCommitDatabase, pgTeamBoundDatabase, pgTeamDatabase, pgTeamStore } from './server/pg-pull-store.js';
 export {
   approveAndMergeTeamPull,
   createTeamPull,

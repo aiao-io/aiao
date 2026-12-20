@@ -4,6 +4,7 @@
  * - `<前缀>/ext/...` 是装了 {@link stackExtension} 的命令入口，应用存储经 `pgTeamDatabase` 与平台共用一条连接；
  * - `<前缀>/ext/app/<命令>` 是应用自己的命令（`pgTeamTransaction` + `pgTeamStore`，按平台的锁顺序：团队行 → 成员行 → PR 行 → 引用 →
  *   应用的行），只在一次性栈的 docker 网络里，不验身份；`announce`（US-343）以命令入口的角色经平台的事件语句发应用类别 `notices`；
+ *   `bound`（ADMIN-US-290 阶段 C 的平台后续 P2）在应用自己持有的事务里经 `pgTeamBoundDatabase` 一步步跑平台的上传；
  * - `<前缀>/push/...` 是打开了审核中推送当场重算（US-339 `regenerateOnPush`）的命令入口，装 {@link previewExtension}：上传重算了
  *   候选时记「有新版本」的通知与已批准的审核者，按分支延续的要求修改由它算成合并阻塞。
  * `/ext` 的钩子只对应用标识以 `ext-` 开头的分区生效。
@@ -11,13 +12,17 @@
 import { demandCommit, TeamCommitError, type TeamCommitPartition } from '../../commit-protocol.js';
 import type { TeamPull } from '../../pull-protocol.js';
 import {
+  parseTeamCommitUpload,
   pgCommitDatabase,
+  pgTeamBoundDatabase,
   pgTeamDatabase,
   pgTeamStore,
   pgTeamTransaction,
   teamCommitHandlerFromEnv,
   teamEventStatement,
   teamExtensionError,
+  TeamExtensionFault,
+  uploadTeamCommits,
   type TeamAppMode,
   type TeamCommandEffects,
   type TeamCommandEvent,
@@ -298,6 +303,7 @@ interface AppCommand {
  */
 async function appCommand(pool: TeamSqlPool, action: string, body: AppCommand): Promise<unknown> {
   if (action === 'announce') return announce(pool, body);
+  if (action === 'bound') return boundCommand(pool, body as BoundCommand);
   const partition = { teamId: body.teamId, appId: body.appId };
   return pgTeamTransaction(pool, {}, async client => {
     const store = pgTeamStore(client);
@@ -312,6 +318,65 @@ async function appCommand(pool: TeamSqlPool, action: string, body: AppCommand): 
       : 'UPDATE rx_team_ext_test.branches SET archived = true WHERE team_id = $1 AND app_id = $2 AND ref = $3';
     const { rowCount } = await client.query(statement, [body.teamId, body.appId, target]);
     return { ok: true, rows: rowCount };
+  });
+}
+
+/** `bound` 的请求体：两次上传的请求体原样带来（同一个分区）。 */
+interface BoundCommand extends AppCommand {
+  readonly refused: unknown;
+  readonly sneaked: unknown;
+}
+
+/** `bound` 里平台写完提交与引用之后拒绝的扩展：先写一行应用审计，再拒绝。 */
+const refusingExtension: TeamServerExtension<ExtTx> = {
+  afterCommand: async ({ app, partition, userId, operationId }) => {
+    await app.audit(partition, 'bound-2', operationId, userId, null);
+    throw teamExtensionError('state', 'ext:bound_refused', '平台写完之后拒绝');
+  }
+};
+
+/** `bound` 里在只读的应用存储上写入的扩展。 */
+const sneakingExtension: TeamServerExtension<ExtTx> = {
+  beforeUpload: async ({ app, partition }) => app.sneak(partition)
+};
+
+/** 一步的结论：成功为 `ok`；失败交出错误码与问题、扩展的编程错误交出钩子、SQL 错误交出 SQLSTATE。 */
+function stepOf(work: Promise<unknown>): Promise<Record<string, unknown>> {
+  return work.then(
+    () => ({ ok: true }),
+    (error: unknown) => {
+      if (error instanceof TeamCommitError) return { code: error.code, problem: error.details['problem'] ?? null };
+      if (error instanceof TeamExtensionFault) return { fault: error.hook };
+      return { sqlstate: fieldOf(error, 'code') ?? null };
+    }
+  );
+}
+
+/**
+ * ADMIN-US-290 阶段 C 的平台后续 P2：应用自己持有事务（`pgTeamTransaction`），平台的命令经 `pgTeamBoundDatabase` 在这个事务里一步步
+ * 执行。一个事务里依次：
+ * 1. 应用写一行审计 `bound-1`；
+ * 2. 上传：平台写了提交与引用，扩展的 `afterCommand` 写审计 `bound-2` 之后拒绝；
+ * 3. 一条出错的 SQL（除以零）；
+ * 4. 上传：`beforeUpload` 在只读的应用存储上写入；
+ * 5. 应用写审计 `bound-5`，再读这个分区的主干头；
+ * 然后提交，交回每一步的结论。失败的步骤什么都不留、外层事务照常可用，库里只剩 `bound-1` 与 `bound-5`。
+ */
+async function boundCommand(pool: TeamSqlPool, body: BoundCommand): Promise<unknown> {
+  const partition = { teamId: body.teamId, appId: body.appId };
+  return pgTeamTransaction(pool, {}, async client => {
+    const bound = pgTeamBoundDatabase(client, (sql, mode) => new ExtTx(sql, mode));
+    const audit = (name: string) =>
+      bound.transaction((_store, app) => app.write().audit(partition, name, 'bound', body.userId, null));
+    const upload = (request: unknown, extension: TeamServerExtension<ExtTx>) =>
+      uploadTeamCommits(bound, body.userId, parseTeamCommitUpload(partition, request), { extension });
+    await audit('bound-1');
+    const refused = await stepOf(upload(body.refused, refusingExtension));
+    const broken = await stepOf(bound.transaction((_store, app) => app.write().sql.query('SELECT 1 / 0')));
+    const sneaked = await stepOf(upload(body.sneaked, sneakingExtension));
+    await audit('bound-5');
+    const head = await pgTeamStore(client).readHead(partition, 'main');
+    return { refused, broken, sneaked, head };
   });
 }
 

@@ -5,6 +5,7 @@
  *
  * 命令入口的扩展（US-334）在这里同样成立：应用的状态放在同一份副本里，与平台的状态一起提交、一起丢弃；检查与推导钩子拿到的是
  * 冻结的副本；`lockLog` 记下每个事务依次拿到的锁，`serialize` 让并发的事务排队（与 PostgreSQL 上同一把锁的排队同一个效果）。
+ * 应用自己持有事务时（Admin ADMIN-US-290 阶段 C 的平台后续 P2），`boundTransaction` 交出绑在这个事务上的存储，每一步像一个保存点。
  */
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { TeamCommitPartition } from '../commit-protocol.js';
@@ -179,6 +180,57 @@ const auditMatches = (entry: TeamAuditRecord, filter: TeamAuditFilter) =>
 /** 存储接口的方法名。 */
 type StoreMethod = keyof TeamPullStore;
 
+/** 一个进行中的事务：状态副本，以及在它上面的平台存储与应用存储。 */
+interface MemoryDraft<X, S> {
+  readonly state: MemoryTeamState<S>;
+  readonly store: TeamPullStore;
+  readonly app: TeamAppBinding<X>;
+}
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * 把应用状态按原对象还原成快照：对象删掉现有的键再换上快照的，数组清空再放回快照的元素；不是对象或数组时直接用快照。写模式拿到的
+ * 应用存储握着的是原对象，还原之后照样写进这个事务。
+ */
+function restoredExtension<S>(current: S, snapshot: S): S {
+  if (Array.isArray(current) && Array.isArray(snapshot)) {
+    current.splice(0, current.length, ...(snapshot as unknown[]));
+    return current;
+  }
+  if (!isPlainRecord(current) || !isPlainRecord(snapshot)) return snapshot;
+  for (const key of Object.keys(current)) Reflect.deleteProperty(current, key);
+  Object.assign(current, snapshot);
+  return current;
+}
+
+/** 一步失败时把事务的状态还原成这一步开始时的快照：平台的表整张换回，应用状态按原对象还原。 */
+function restoreState<S>(state: MemoryTeamState<S>, snapshot: MemoryTeamState<S>): void {
+  const { extension, ...platform } = snapshot;
+  Object.assign(state, platform);
+  state.extension = restoredExtension(state.extension, extension);
+}
+
+/** 绑在一个内存事务上的存储：每一步开始时给状态拍快照，正常返回交出结果的副本，抛错即还原快照再抛回。 */
+function boundDatabase<X, S>(
+  state: MemoryTeamState<S>,
+  store: TeamPullStore,
+  app: TeamAppBinding<X>
+): TeamPullDatabase<X> {
+  return {
+    transaction: async step => {
+      const snapshot = structuredClone(state);
+      try {
+        return structuredClone(await step(store, app));
+      } catch (error) {
+        restoreState(state, snapshot);
+        throw error;
+      }
+    }
+  };
+}
+
 /**
  * 内存版的 {@link TeamPullDatabase}（也是提交交换的 `TeamCommitDatabase`）。
  *
@@ -292,20 +344,42 @@ export class MemoryTeamDatabase<X = void, S = undefined> implements TeamPullData
   }
 
   async transaction<T>(work: (store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>): Promise<T> {
+    return this.#enqueue(draft => work(draft.store, draft.app));
+  }
+
+  /**
+   * 应用自己持有的一个事务（Admin ADMIN-US-290 阶段 C 的平台后续 P2，与 PostgreSQL 上的 `pgTeamBoundDatabase()` 对应）：`work`
+   * 拿到绑在这个事务上的 `database`，平台的命令拿它逐步执行，几步之间可以夹着应用自己经 `store` 与 `app` 的读写。
+   *
+   * 整个是一个事务（`transactions` 加一、`lockLog` 一条、与 {@link MemoryTeamDatabase.transaction} 同一条队列），`work` 正常返回才
+   * 换上状态。`database.transaction()` 的每一步像一个保存点：开始时给状态拍一份快照，抛错即把状态（平台的与应用的）还原到快照再
+   * 抛回，之前与之后的步骤照常。应用的状态按原对象还原：失败之前写模式拿到的应用存储照样写进这个事务。
+   *
+   * @param work - 事务体：绑定的存储、这个事务的平台存储与应用存储
+   * @returns 事务体的结果
+   */
+  async boundTransaction<T>(
+    work: (database: TeamPullDatabase<X>, store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>
+  ): Promise<T> {
+    return this.#enqueue(({ state, store, app }) => work(boundDatabase(state, store, app), store, app));
+  }
+
+  /** 排队（`serialize` 时）执行一个事务。 */
+  #enqueue<T>(work: (draft: MemoryDraft<X, S>) => Promise<T>): Promise<T> {
     if (this.#queue === null) return this.#run(work);
     const turn = this.#queue.then(() => this.#run(work));
     this.#queue = turn.catch(() => undefined);
     return turn;
   }
 
-  async #run<T>(work: (store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>): Promise<T> {
+  async #run<T>(work: (draft: MemoryDraft<X, S>) => Promise<T>): Promise<T> {
     this.transactions++;
     const locks: TeamLockEvent[] = [];
     this.#lockLog.push(locks);
-    const draft = structuredClone(this.state);
-    const store = this.#guarded(new MemoryStore(draft, locks));
-    const result = await work(store, this.#bound(draft, store));
-    this.state = draft;
+    const state = structuredClone(this.state);
+    const store = this.#guarded(new MemoryStore(state, locks));
+    const result = await work({ state, store, app: this.#bound(state, store) });
+    this.state = state;
     return structuredClone(result);
   }
 
