@@ -104,6 +104,97 @@ function memorySource(
   };
   return { source, queries };
 }
+/** 提交的元数据行（与平台读取函数交回的形状对应的蛇形写法，用例沿用它写夹具）。 */
+interface CommitFixture {
+  id: string;
+  parent_ids: string[];
+  kind: string;
+  author_id: string | null;
+  message: string;
+  candidate_id: string | null;
+  created_at: string;
+}
+/** 单元的一行（蛇形写法）。 */
+type ChangeFixture = Row & { commit_id: string; entity_id: string };
+/**
+ * 平台版本历史读取函数的内存实现（ADMIN-US-290 阶段 E2，D-49 第 1 项）：`rx_team_commits` 按标识、`rx_team_commit_history` 沿第一父链
+ * 走到终点（不含）或满一页、`rx_team_commit_lineage` 只穿过不带合并预览的 normal（含停下的那一个）、`rx_team_commit_changes` 按提交与
+ * 实体 ID 筛、`rx_team_records` 交出主干头与记录（按实体 ID 筛，不分页）。
+ */
+function platformHistory(
+  commits: readonly CommitFixture[],
+  changes: readonly ChangeFixture[] = [],
+  shared: { head: string; records: { record_id: string; entity: string; fields: Row }[] } = { head: '', records: [] }
+): Record<string, (args: Row) => unknown> {
+  const byId = new Map(commits.map(commit => [commit.id, commit]));
+  const meta = (commit: CommitFixture) => ({
+    commitId: commit.id,
+    parentIds: commit.parent_ids,
+    kind: commit.kind,
+    message: commit.message,
+    authorId: commit.author_id,
+    createdAt: commit.created_at,
+    candidateId: commit.candidate_id
+  });
+  return {
+    rx_team_commits: args => (args['p_ids'] as string[]).flatMap(id => (byId.has(id) ? [meta(byId.get(id)!)] : [])),
+    rx_team_commit_history: args => {
+      const until = (args['p_until'] as string | null) ?? null;
+      const limit = Number(args['p_limit']);
+      const rows: CommitFixture[] = [];
+      let cursor: string | null = String(args['p_from']);
+      while (cursor !== null && cursor !== until && byId.has(cursor) && rows.length < limit) {
+        rows.push(byId.get(cursor)!);
+        cursor = byId.get(cursor)!.parent_ids[0] ?? null;
+      }
+      return { commits: rows.map(meta), more: rows.length === limit && cursor !== null && cursor !== until };
+    },
+    rx_team_commit_lineage: args => {
+      const rows: CommitFixture[] = [];
+      for (let cursor = byId.get(String(args['p_commit_id'])); cursor;) {
+        rows.push(cursor);
+        if (cursor.kind !== 'normal' || cursor.candidate_id !== null) break;
+        cursor = byId.get(cursor.parent_ids[0] ?? '');
+      }
+      return rows.map(meta);
+    },
+    rx_team_commit_changes: args => {
+      const entities = args['p_entity_ids'] as string[] | null;
+      return (args['p_commit_ids'] as string[]).flatMap(id =>
+        changes
+          .filter(change => change.commit_id === id && (entities === null || entities.includes(change.entity_id)))
+          .map(change => ({
+            commitId: change.commit_id,
+            unitId: change['unit_id'],
+            transactionId: change['transaction_id'],
+            namespace: change['namespace'],
+            entity: change['entity'],
+            entityId: change.entity_id,
+            operation: change['operation'],
+            patch: structuredClone(change['patch']),
+            inversePatch: structuredClone(change['inverse_patch']),
+            origin: change['origin']
+          }))
+      );
+    },
+    rx_team_records: args => {
+      const entities = args['p_entity_ids'] as string[] | null;
+      return {
+        head: shared.head,
+        more: false,
+        records: shared.records
+          .filter(record => entities === null || entities.includes(record.record_id))
+          // 每次交回新的对象（同 PostgREST 每次解析出新的 JSON）：推导会就地改记录
+          .map(record => ({
+            namespace: 'assets',
+            entity: record.entity,
+            entityId: record.record_id,
+            fields: structuredClone(record.fields)
+          }))
+      };
+    }
+  };
+}
 /** 某个读取函数被调用时的入参，按调用顺序。 */
 const callsOf = (queries: ReturnType<typeof memorySource>['queries'], fn: string) =>
   queries.filter(entry => entry.view === fn).map(entry => entry.args);
@@ -988,9 +1079,13 @@ describe('PR 详情与内容推导', () => {
   it('推导内容时核对共享头：服务端的共享头已不是手里的版本就按版本已变化拒绝，读取函数返回 NULL 即无权访问', async () => {
     const shared = vi.fn((args: Row) => ({
       head: 'merge-2',
-      records: args['p_record_ids'] === null ? [{ record_id: 'a', entity: 'AssetCategory', fields: { name: 'A' } }] : []
+      more: false,
+      records:
+        args['p_entity_ids'] === null ?
+          [{ namespace: 'assets', entity: 'AssetCategory', entityId: 'a', fields: { name: 'A' } }]
+        : []
     }));
-    const reader = new CollaborationReader(() => memorySource({}, { admin_shared_records: shared }).source);
+    const reader = new CollaborationReader(() => memorySource({}, { rx_team_records: shared }).source);
     await expect(reader.records(workspace, 'merge-1')).rejects.toMatchObject({ code: 'stale' });
     await expect(reader.records(workspace, 'merge-2')).resolves.toEqual({
       head: 'merge-2',
@@ -1017,24 +1112,6 @@ describe('PR 详情与内容推导', () => {
       commit('m2', ['m1', 's2'], 'merge', 'alice', 'k2'),
       commit('t1', ['m1'], 'normal', 'bob', null)
     ];
-    // 读取函数的行带出合并预览标识（迁移 202612020275），与提交元数据同一列
-    const links: Record<string, { id: string; parent_id: string | null; kind: string; candidate_id: string | null }> = {
-      r: { id: 'r', parent_id: null, kind: 'baseline', candidate_id: null },
-      m1: { id: 'm1', parent_id: 'r', kind: 'merge', candidate_id: 'k1' },
-      m2: { id: 'm2', parent_id: 'm1', kind: 'merge', candidate_id: 'k2' },
-      t1: { id: 't1', parent_id: 'm1', kind: 'normal', candidate_id: null }
-    };
-    /** 与迁移里的 admin_commit_path_page() 一样：从 from 沿第一父走到 until（不含）或满 limit 个。 */
-    const walk = (from: string, until: string | null, limit: number) => {
-      const rows = [];
-      for (
-        let cursor: string | null = from;
-        cursor && cursor !== until && rows.length < limit;
-        cursor = links[cursor].parent_id
-      )
-        rows.push(links[cursor]);
-      return rows;
-    };
     const unit = { unit_id: 'u', transaction_id: null, origin: 'local', sequence: 0 };
     const changes = [
       {
@@ -1059,18 +1136,11 @@ describe('PR 详情与内容推导', () => {
       }
     ];
     const { source } = memorySource(
-      { admin_commits: commits },
-      {
-        admin_shared_records: () => ({
-          head: 'm2',
-          records: [{ record_id: 'a', entity: 'AssetCategory', fields: { name: 'A2' } }]
-        }),
-        admin_commit_path_page: args =>
-          walk(String(args['p_from']), (args['p_until'] as string | null) ?? null, Number(args['p_limit'])),
-        admin_commit_lineage: args => [links[String(args['p_id'])], links['m1']],
-        admin_commit_changes: args =>
-          changes.filter(change => (args['p_commit_ids'] as string[]).includes(change.commit_id))
-      }
+      {},
+      platformHistory(commits, changes, {
+        head: 'm2',
+        records: [{ record_id: 'a', entity: 'AssetCategory', fields: { name: 'A2' } }]
+      })
     );
     const reader = new CollaborationReader(() => source);
     const shared = { head: 'm2', root: 'r' };
@@ -1112,30 +1182,6 @@ describe('PR 详情与内容推导', () => {
       row('q2', ['m1'], 'normal', 'alice', 'k2'),
       row('t1', ['q2'], 'normal', 'bob', null)
     ];
-    const links = Object.fromEntries(
-      commits.map(commit => [
-        commit.id,
-        { id: commit.id, parent_id: commit.parent_ids[0] ?? null, kind: commit.kind, candidate_id: commit.candidate_id }
-      ])
-    );
-    /** 与迁移里的 admin_commit_path_page() 一样：从 from 沿第一父走到 until（不含）或满 limit 个。 */
-    const walk = (from: string, until: string | null, limit: number) => {
-      const rows = [];
-      for (
-        let cursor: string | null = from;
-        cursor && cursor !== until && rows.length < limit;
-        cursor = links[cursor].parent_id
-      )
-        rows.push(links[cursor]);
-      return rows;
-    };
-    /** 与迁移里的 admin_commit_lineage() 一样：只穿过不带合并预览标识的 normal，含停下的那一个。 */
-    const lineage = (id: string) => {
-      const rows = [links[id]];
-      while (rows.at(-1)!.kind === 'normal' && rows.at(-1)!.candidate_id === null)
-        rows.push(links[rows.at(-1)!.parent_id!]);
-      return rows;
-    };
     const unit = { unit_id: 'u', transaction_id: null, origin: 'local', sequence: 0 };
     const changes = [
       {
@@ -1160,21 +1206,18 @@ describe('PR 详情与内容推导', () => {
       }
     ];
     const calls: string[] = [];
+    const history = platformHistory(commits, changes, {
+      head: 'q2',
+      records: [{ record_id: 'a', entity: 'AssetCategory', fields: { name: 'A2' } }]
+    });
     const { source } = memorySource(
-      { admin_commits: commits, admin_candidates: [{ ...scope, id: 'k2', pr_id: 'pr-2' }] },
+      { admin_candidates: [{ ...scope, id: 'k2', pr_id: 'pr-2' }] },
       {
-        admin_shared_records: () => ({
-          head: 'q2',
-          records: [{ record_id: 'a', entity: 'AssetCategory', fields: { name: 'A2' } }]
-        }),
-        admin_commit_path_page: args =>
-          walk(String(args['p_from']), (args['p_until'] as string | null) ?? null, Number(args['p_limit'])),
-        admin_commit_lineage: args => {
-          calls.push(String(args['p_id']));
-          return lineage(String(args['p_id']));
-        },
-        admin_commit_changes: args =>
-          changes.filter(change => (args['p_commit_ids'] as string[]).includes(change.commit_id))
+        ...history,
+        rx_team_commit_lineage: args => {
+          calls.push(String(args['p_commit_id']));
+          return history['rx_team_commit_lineage'](args);
+        }
       }
     );
     const reader = new CollaborationReader(() => source);
@@ -1199,7 +1242,9 @@ describe('PR 详情与内容推导', () => {
       }
     });
     expect(calls).toEqual(['t1']);
-    expect(lineage('t1').map(link => link.id)).toEqual(['t1', 'q2']);
+    expect(
+      (history['rx_team_commit_lineage']({ p_commit_id: 't1' }) as { commitId: string }[]).map(link => link.commitId)
+    ).toEqual(['t1', 'q2']);
     // 经合并预览找回变更请求
     await expect(reader.candidatePr(workspace, 'k2')).resolves.toBe('pr-2');
     await expect(reader.candidatePr(workspace, 'missing')).rejects.toMatchObject({ code: 'not_found' });
@@ -1608,13 +1653,13 @@ describe('邀请预览（ADMIN-US-245）', () => {
 });
 
 describe('版本历史的读取（ADMIN-US-258）', () => {
-  it('每个版本改了几条记录：按每批 50 个标识调读取函数并合并，没有改动的版本不在结果里；读取函数返回 NULL 即无权访问', async () => {
+  it('每个版本改了几条记录：按每批 100 个标识调平台的读取函数并合并，没有改动的版本不在结果里；读取函数返回 NULL 即无权访问', async () => {
     const calls: string[][] = [];
     const ids = Array.from({ length: 120 }, (_, index) => `c${index}`);
     const { source } = memorySource(
       {},
       {
-        admin_commit_change_counts: args => {
+        rx_team_commit_change_counts: args => {
           const batch = args['p_commit_ids'] as string[];
           calls.push(batch);
           return Object.fromEntries(batch.filter(id => id !== 'c7').map(id => [id, Number(id.slice(1)) % 3]));
@@ -1622,7 +1667,7 @@ describe('版本历史的读取（ADMIN-US-258）', () => {
       }
     );
     const counts = await new CollaborationReader(() => source).changeCounts(workspace, [...ids, 'c1']);
-    expect(calls.map(batch => batch.length)).toEqual([50, 50, 20]);
+    expect(calls.map(batch => batch.length)).toEqual([100, 20]);
     expect(counts.get('c5')).toBe(2);
     expect(counts.has('c7')).toBe(false);
     expect(counts.size).toBe(119);
@@ -1790,33 +1835,34 @@ describe('团队分支的查看改动（ADMIN-US-254 AC#1）', () => {
       inverse_patch: { name: 'A1' }
     });
     const pages: Row[] = [];
+    const commits = Object.values(links).map(row => ({
+      id: row.id,
+      parent_ids: row.parent_id === null ? [] : [row.parent_id],
+      kind: row.kind,
+      author_id: null,
+      message: row.id,
+      candidate_id: row.candidate_id,
+      created_at: '2026-11-18T00:00:00.000Z'
+    }));
+    const history = platformHistory(commits, changes, {
+      head: 'm1',
+      records: [{ record_id: 'a', entity: 'AssetCategory', fields: { name: 'A1' } }]
+    });
     const { source, queries } = memorySource(
       {},
       {
-        admin_shared_records: () => ({
-          head: 'm1',
-          records: [{ record_id: 'a', entity: 'AssetCategory', fields: { name: 'A1' } }]
-        }),
+        ...history,
         // 按页读：从 p_from 沿第一父走到 p_until（不含）或满 p_limit 个
-        admin_commit_path_page: args => {
+        rx_team_commit_history: args => {
           pages.push(args);
-          const rows = [];
-          const until = (args['p_until'] as string | null) ?? null;
-          for (let cursor: string | null = String(args['p_from']); cursor && cursor !== until;) {
-            if (rows.length === Number(args['p_limit'])) break;
-            rows.push(links[cursor]);
-            cursor = links[cursor].parent_id;
-          }
-          return rows;
-        },
-        admin_commit_changes: args =>
-          changes.filter(change => (args['p_commit_ids'] as string[]).includes(change.commit_id))
+          return history['rx_team_commit_history'](args);
+        }
       }
     );
     return { source, queries, pages };
   }
 
-  it('分支自己的版本链按页读（每页至多 100 个版本），给出起点到分支头的净改动；不调用不限长度的 admin_commit_path', async () => {
+  it('分支自己的版本链按页读（平台的 rx_team_commit_history，每页至多 100 个版本），给出起点到分支头的净改动；不调用不限长度的 admin_commit_path', async () => {
     const { source, queries, pages } = branchFixture();
     const reader = new CollaborationReader(() => source);
     const diff = await reader.branchChanges(workspace, { head: 'm1', root: 'r' }, { base: 'm1', head: 't205' });

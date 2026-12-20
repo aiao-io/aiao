@@ -193,11 +193,73 @@ interface MemberRow {
   permissions: Permission[];
   generation: number;
 }
-/** 读取函数 `admin_shared_records` 的结果：同一条语句读出的共享头与（可只取部分的）共享记录。 */
+/** 平台读取函数 `rx_team_records` 的一页：同一条语句读出的主干头与（可只取部分的）主干记录。 */
 interface SharedRows {
   head: string | null;
-  records: { record_id: string; entity: string; fields: DataRow['fields'] }[];
+  records: { entityId: string; entity: string; namespace: string; fields: DataRow['fields'] }[];
+  more: boolean;
 }
+/** 平台版本历史读取函数交回的提交元数据（`rx_team_commits`、`rx_team_commit_history`、`rx_team_commit_lineage`）。 */
+interface CommitMetaRow {
+  commitId: string;
+  parentIds: string[];
+  kind: CommitRow['kind'];
+  message: string;
+  authorId: string | null;
+  createdAt: string;
+  candidateId: string | null;
+}
+/** 平台读取函数 `rx_team_commit_changes` 的一个单元（交换记录的单元另带所属提交）。 */
+interface CommitChangeRow {
+  commitId: string;
+  unitId: string;
+  transactionId: string | null;
+  namespace: string;
+  entity: string;
+  entityId: string;
+  operation: ChangeRow['operation'];
+  patch: ChangeRow['patch'];
+  inversePatch: ChangeRow['inverse_patch'];
+  origin: ChangeRow['origin'];
+}
+/** 平台元数据换成提交元数据行。 */
+const commitRowOf = (meta: CommitMetaRow): CommitRow => ({
+  id: meta.commitId,
+  parent_ids: meta.parentIds,
+  kind: meta.kind,
+  author_id: meta.authorId,
+  message: meta.message,
+  created_at: meta.createdAt,
+  candidate_id: meta.candidateId
+});
+/** 平台元数据换成走图的一行。 */
+const linkRowOf = (meta: CommitMetaRow): LinkRow => ({
+  id: meta.commitId,
+  parent_id: meta.parentIds[0] ?? null,
+  kind: meta.kind,
+  candidate_id: meta.candidateId
+});
+/** 平台的变更单元换成单元行（序号只用来保持顺序：平台已按提交与写入顺序排好）。 */
+const changeRowOf = (unit: CommitChangeRow, sequence: number): ChangeRow => ({
+  commit_id: unit.commitId,
+  sequence,
+  unit_id: unit.unitId,
+  transaction_id: unit.transactionId,
+  namespace: unit.namespace,
+  entity: unit.entity,
+  entity_id: unit.entityId,
+  operation: unit.operation,
+  patch: unit.patch,
+  inverse_patch: unit.inversePatch,
+  origin: unit.origin
+});
+/** 平台版本历史读取函数一次至多读多少个提交（`rx_team_commits`、`rx_team_commit_changes` 与 `rx_team_commit_change_counts`）。 */
+const commitsPerCall = 100;
+/** 平台读取函数 `rx_team_records` 一页至多多少条（也是按实体 ID 读时一次至多带多少个）。 */
+const recordsPerCall = 1000;
+/** 按给定的批大小分批；没有元素时没有批次。 */
+const chunksOf = <T>(items: readonly T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
 /** 读取函数 `admin_commit_exchange` 的结果：分支此刻的头（分支不存在时为 null）、这一页的交换记录（JSON 形态）与是否还有。 */
 interface ExchangeRows {
   head: string | null;
@@ -256,7 +318,6 @@ const taskColumns = [
   'transfer_by',
   'transfer_at'
 ];
-const commitColumns = ['id', 'parent_ids', 'kind', 'author_id', 'message', 'candidate_id', 'created_at'];
 const threadColumns = [
   'id',
   'pr_id',
@@ -415,7 +476,7 @@ function branchGovernance(
   };
 }
 
-/** 按页读版本链（`admin_commit_path_page`）时每页的版本数：读取函数允许的上限。 */
+/** 按页读版本链（平台的 `rx_team_commit_history`）时每页的版本数：读取函数允许的上限。 */
 export const pathPageSize = 100;
 
 /**
@@ -891,8 +952,8 @@ export class CollaborationReader {
     return found;
   }
   /**
-   * 每个版本改了几条记录（ADMIN-US-258）：只读读取函数 `admin_commit_change_counts`（迁移 `202612030258_commit_change_counts.sql`），
-   * 标识按每批 50 个调用，改动不下发到浏览器。没有改动的版本不在结果里（按 0 呈现）；读取函数返回 NULL 即无权访问。
+   * 每个版本改了几条记录（ADMIN-US-258）：平台的只读读取函数 `rx_team_commit_change_counts`（ADMIN-US-290 阶段 E2，D-49 第 1 项），
+   * 标识按每批 100 个调用，改动不下发到浏览器。没有改动的版本不在结果里（按 0 呈现）；读取函数返回 NULL 即无权访问。
    *
    * @param workspace - 工作台
    * @param ids - 版本标识（可重复）
@@ -900,8 +961,8 @@ export class CollaborationReader {
    */
   async changeCounts(workspace: WorkspaceEntry, ids: readonly string[]): Promise<Map<string, number>> {
     const found = new Map<string, number>();
-    for (const batch of batchesOf([...new Set(ids)])) {
-      const counts = await this.source().call<Record<string, number>>('admin_commit_change_counts', {
+    for (const batch of chunksOf([...new Set(ids)], commitsPerCall)) {
+      const counts = await this.source().call<Record<string, number>>('rx_team_commit_change_counts', {
         p_team_id: workspace.teamId,
         p_app_id: workspace.appId,
         p_commit_ids: batch
@@ -1203,8 +1264,9 @@ export class CollaborationReader {
     return found;
   }
   /**
-   * 推导提交与候选内容用的读取：`expected` 是调用方手里的共享头，读到的共享记录必须正是这个版本。版本链一律经 `admin_commit_path_page`
-   * 按页读：整段读取的 `admin_commit_path` 沿第一父链走完全程、没有上限，单次响应随历史无界增长，迁移 202612100254 已把它收回。
+   * 推导提交与候选内容用的读取：`expected` 是调用方手里的共享头，读到的共享记录必须正是这个版本。都经平台的版本历史读取函数
+   * （ADMIN-US-290 阶段 E2，D-49 第 1 项）：按标识读元数据、沿第一父链按页读历史（版本链也按页读，单次响应不随历史增长）、读谱系、
+   * 读字段级变更与主干记录；读取函数返回 NULL 即无权访问。
    */
   private content(workspace: WorkspaceEntry, expected: string): ContentSource {
     const source = this.source();
@@ -1213,30 +1275,59 @@ export class CollaborationReader {
       demand(value !== null, 'forbidden', '当前用户没有操作权限');
       return value;
     };
+    /** 沿第一父链读一页（至多 100 个）。 */
+    const historyPage = async (from: string, until: string | null, limit: number) =>
+      readable(
+        await source.call<{ commits: CommitMetaRow[]; more: boolean }>('rx_team_commit_history', {
+          ...args,
+          p_from: from,
+          p_until: until,
+          p_limit: limit
+        })
+      );
     /** 按页读一段版本链：以每页最后一个版本的第一父接着读，走到终点、链断开或回到读过的版本（环交给 pathOf 拒绝）为止。 */
     const pagedPath = async (from: string, until: string | null) => {
       const rows: LinkRow[] = [];
       const seen = new Set<string>();
       let cursor: string | null = from;
       while (cursor !== null && cursor !== until && !seen.has(cursor)) {
-        const page: LinkRow[] = readable(
-          await source.call<LinkRow[]>('admin_commit_path_page', {
-            ...args,
-            p_from: cursor,
-            p_until: until,
-            p_limit: pathPageSize
-          })
-        );
-        for (const row of page) seen.add(row.id);
-        rows.push(...page);
-        cursor = page.length === pathPageSize ? page[page.length - 1].parent_id : null;
+        const page = await historyPage(cursor, until, pathPageSize);
+        const links = page.commits.map(linkRowOf);
+        for (const row of links) seen.add(row.id);
+        rows.push(...links);
+        cursor = page.more ? links[links.length - 1].parent_id : null;
       }
       return pathOf(rows, from, until);
     };
+    /** 读主干记录：给了实体 ID 按每批 1000 个读，不给时按页读完；每一页的主干头都必须正是 `expected`。 */
+    const sharedRows = async (records: readonly string[] | undefined) => {
+      const pages: SharedRows[] = [];
+      const read = async (call: Record<string, unknown>) => {
+        const page = readable(await source.call<SharedRows>('rx_team_records', { ...args, ...call }));
+        demand(page.head === expected, 'stale', '版本已变化，请刷新后重试');
+        pages.push(page);
+        return page;
+      };
+      if (records)
+        for (const batch of chunksOf([...new Set(records)], recordsPerCall))
+          await read({ p_entity_ids: batch, p_after: null, p_limit: recordsPerCall });
+      else
+        for (let after: Record<string, string> | null = null, more = true; more;) {
+          const page = await read({ p_entity_ids: null, p_after: after, p_limit: recordsPerCall });
+          const last = page.records.at(-1);
+          more = page.more && last !== undefined;
+          after = last ? { namespace: last.namespace, entity: last.entity, entityId: last.entityId } : null;
+        }
+      return pages.flatMap(page => page.records);
+    };
     return {
       commits: async ids => {
-        const rows = await this.byIds<CommitRow>('admin_commits', this.scope(workspace), commitColumns, ids);
-        return new Map<string, CommitSummary>(rows.map(row => [row.id, commitSummaryOf(row)]));
+        const found = new Map<string, CommitSummary>();
+        for (const batch of chunksOf([...new Set(ids)], commitsPerCall)) {
+          const rows = readable(await source.call<CommitMetaRow[]>('rx_team_commits', { ...args, p_ids: batch }));
+          for (const row of rows) found.set(row.commitId, commitSummaryOf(commitRowOf(row)));
+        }
+        return found;
       },
       path: async (from, until) => {
         if (from === until) return { links: [], reached: true };
@@ -1244,39 +1335,46 @@ export class CollaborationReader {
       },
       history: async (from, until, limit) => {
         if (from === until || limit < 1) return [];
-        const rows = readable(
-          await source.call<CommitRow[]>('admin_commit_history', {
-            ...args,
-            p_from: from,
-            p_until: until,
-            p_limit: limit
-          })
-        );
-        return rows.map(commitSummaryOf);
+        // 一页至多 100 个；调用方多要一个（判断是否还有更早的）时，走满了这一页再从最后一个的第一父补读
+        const page = await historyPage(from, until, Math.min(limit, pathPageSize));
+        const rows = [...page.commits];
+        const last = rows.at(-1)?.parentIds[0];
+        if (limit > pathPageSize && page.more && last !== undefined)
+          rows.push(...(await historyPage(last, until, limit - pathPageSize)).commits);
+        return rows.map(row => commitSummaryOf(commitRowOf(row)));
       },
       lineage: async id =>
-        lineageOf(readable(await source.call<LinkRow[]>('admin_commit_lineage', { ...args, p_id: id })), id),
+        lineageOf(
+          readable(await source.call<CommitMetaRow[]>('rx_team_commit_lineage', { ...args, p_commit_id: id })).map(
+            linkRowOf
+          ),
+          id
+        ),
       changes: async (ids, records) => {
         if (!ids.length) return new Map();
-        const rows = readable(
-          await source.call<ChangeRow[]>('admin_commit_changes', {
-            ...args,
-            p_commit_ids: [...ids],
-            p_record_ids: records ? [...records] : null
-          })
-        );
+        const rows: ChangeRow[] = [];
+        for (const batch of chunksOf([...new Set(ids)], commitsPerCall)) {
+          // 平台一次至多按 1000 个实体 ID 筛：更多时不筛、在这里按实体 ID 留下，单元的先后不变
+          const filter = records && records.length <= recordsPerCall ? [...records] : null;
+          const units = readable(
+            await source.call<CommitChangeRow[]>('rx_team_commit_changes', {
+              ...args,
+              p_commit_ids: batch,
+              p_entity_ids: filter
+            })
+          );
+          const wanted = records && filter === null ? new Set(records) : null;
+          rows.push(
+            ...units
+              .filter(unit => wanted === null || wanted.has(unit.entityId))
+              .map((unit, index) => changeRowOf(unit, index))
+          );
+        }
         return changesOf(rows);
       },
       shared: async records => {
-        const found = readable(
-          await source.call<SharedRows>('admin_shared_records', {
-            ...args,
-            p_record_ids: records ? [...records] : null
-          })
-        );
-        demand(found.head === expected, 'stale', '版本已变化，请刷新后重试');
         const rows: Records = {};
-        for (const row of found.records) rows[row.record_id] = { entity: row.entity, fields: row.fields };
+        for (const row of await sharedRows(records)) rows[row.entityId] = { entity: row.entity, fields: row.fields };
         return rows;
       }
     };
