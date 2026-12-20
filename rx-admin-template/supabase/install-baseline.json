@@ -1187,6 +1187,16 @@
         "admin_collaboration": []
       }
     },
+    "shared_records": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
     "storefront_cart_items": {
       "kind": "r",
       "rls": true,
@@ -1308,6 +1318,11 @@
       "type": 93,
       "enabled": true
     },
+    "admin_shared.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
     "admin_task_comparisons.reject_write": {
       "function": "admin_private.reject_projection_write()",
       "type": 93,
@@ -1413,6 +1428,21 @@
       "type": 29,
       "enabled": true
     },
+    "rx_team.records.check_catalog_item": {
+      "function": "admin_private.check_catalog_item()",
+      "type": 23,
+      "enabled": true
+    },
+    "rx_team.records.publish_catalog_item": {
+      "function": "admin_private.publish_catalog_item()",
+      "type": 29,
+      "enabled": true
+    },
+    "shared_records.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
     "storefront_cart_items.check_cart_quantity": {
       "function": "admin_private.check_cart_quantity()",
       "type": 23,
@@ -1446,21 +1476,6 @@
     "storefront_my_orders.rx_timestamp_trigger": {
       "function": "rx_update_timestamp_trigger()",
       "type": 19,
-      "enabled": true
-    },
-    "admin_shared.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
-      "enabled": true
-    },
-    "rx_team.records.check_catalog_item": {
-      "function": "admin_private.check_catalog_item()",
-      "type": 23,
-      "enabled": true
-    },
-    "rx_team.records.publish_catalog_item": {
-      "function": "admin_private.publish_catalog_item()",
-      "type": 29,
       "enabled": true
     }
   }

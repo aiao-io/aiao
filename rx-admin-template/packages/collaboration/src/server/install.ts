@@ -500,7 +500,8 @@ export type StartPointKind =
 
 /**
  * 阶段 C 搬进 `rx_team` 的 Admin 存储表（ADMIN-US-290 阶段 C，构建计划 §3.1、C16）：共享数据、提交、引用、PR、候选、审核、策略、数据模式
- * 与唯一值索引。库里还有任何一张就是阶段 C 之前装的，起点 `pre-team-storage`：存储不原地搬迁，从空库重建（D-31、D-42 第 4 项）。
+ * 与唯一值索引。库里还有任何一张（是表，不是同名视图：阶段 C 的 `public.shared_records` 是平台主干记录上的只读视图）就是阶段 C 之前装的，
+ * 起点 `pre-team-storage`：存储不原地搬迁，从空库重建（D-31、D-42 第 4 项）。
  */
 export const legacyStorageTables = Object.freeze([
   'admin_private.commits',
@@ -572,7 +573,9 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
         (CASE WHEN pg_catalog.to_regclass('admin_private.invitations') IS NOT NULL THEN 'admin_private.invitations' END)
       ) AS m(found) WHERE m.found IS NOT NULL) AS legacy_members,
       ARRAY(SELECT t FROM pg_catalog.unnest(ARRAY[${quote(legacyStorageTables)}]) WITH ORDINALITY AS l(t, position)
-        WHERE pg_catalog.to_regclass(t) IS NOT NULL ORDER BY l.position) AS legacy_storage`);
+        WHERE EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+          WHERE c.oid = pg_catalog.to_regclass(t) AND c.relkind IN ('r', 'p'))
+        ORDER BY l.position) AS legacy_storage`);
   const row = rows[0] as {
     admin: boolean;
     tables: string[];

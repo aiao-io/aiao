@@ -3,8 +3,8 @@
 -- ============================================
 -- 阶段 C 起共享数据、提交、引用、数据 PR、候选、审核与工作台的规则和 schema 都存在平台的 rx_team（团队 SQL 06、07）：
 --   - admin_private 的 commits、commit_changes、refs、prs、candidates、reviews、policies、schemas、record_keys 与 public.shared_records
---     不再建（建它们的迁移已删或改写，安装集核对的 teamStorageOnly 守着）；阶段 C 之前装的库安装步骤以起点 pre-team-storage 拒绝，从空库
---     重建（D-31、D-42 第 4 项，构建计划 C16）；
+--     这几张表不再建（建它们的迁移已删或改写，安装集核对的 teamStorageOnly 守着；public.shared_records 换成同名、同列的只读视图，客户端
+--     读取契约不变）；阶段 C 之前装的库安装步骤以起点 pre-team-storage 拒绝，从空库重建（D-31、D-42 第 4 项，构建计划 C16）；
 --   - Admin 在平台上缺的那几列放在这里的五张附表里（只放平台没有的数据，构建计划 C9）：
 --       pull_meta       PR 的 Admin 修订号（Admin 的编号：建 PR 与新送审为 0，每次送审、改状态、生成预览、开关自动合并、合并、接替改指
 --                       与推送各加一）、Admin 的当前预览与订阅者；每个 rx_team.pulls 行恰好一行（安装集核对的 pullMetaComplete）
@@ -211,10 +211,19 @@ CREATE OR REPLACE VIEW public.admin_commits WITH (security_barrier = true) AS
   LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
   WHERE admin_private.can_read(c.team_id, c.app_id);
 
+-- 主干记录：客户端读取契约里的 public.shared_records（原来是开着行级安全、只有读策略的表）改成平台主干记录上的只读视图，列与写法
+-- 不变（Admin 的记录标识就是平台的 entity_id），只列调用者可读的工作台；阶段 E2 客户端改读平台之后删掉。名字不以 admin_ 开头，
+-- 拒写触发器在下面单独挂。
+CREATE OR REPLACE VIEW public.shared_records WITH (security_barrier = true) AS
+  SELECT r.team_id, r.app_id, r.entity_id AS record_id, r.entity, r.fields
+  FROM rx_team.records r
+  JOIN admin_private.workspaces w ON w.team_id = r.team_id AND w.app_id = r.app_id
+  WHERE admin_private.can_read(r.team_id, r.app_id);
+
 REVOKE ALL ON public.admin_shared, public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
-  public.admin_reviews, public.admin_tasks, public.admin_commits FROM PUBLIC, anon, authenticated;
+  public.admin_reviews, public.admin_tasks, public.admin_commits, public.shared_records FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.admin_shared, public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
-  public.admin_reviews, public.admin_tasks, public.admin_commits TO authenticated;
+  public.admin_reviews, public.admin_tasks, public.admin_commits, public.shared_records TO authenticated;
 
 -- 4. 读取函数（一条语句、一份快照，返回 JSON 以免受 PostgREST 行数上限截断）：不可读的工作区返回 NULL；只读、不加锁。
 -- 版本在主干上的位置：根是 0，主干第一父链上的合并版本是平台的主干序号（rx_team.trunk_commits.mainline_seq）；双父合并带进主干的侧枝
@@ -689,6 +698,8 @@ GRANT EXECUTE ON FUNCTION public.admin_shared_records(text, text, text[]),
 SELECT admin_private.guard_projection(v)
 FROM pg_catalog.unnest(ARRAY['public.admin_shared', 'public.admin_workspaces', 'public.admin_schemas', 'public.admin_prs',
   'public.admin_candidates', 'public.admin_reviews', 'public.admin_tasks', 'public.admin_commits']::regclass[]) AS v;
+CREATE OR REPLACE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.shared_records
+  FOR EACH ROW EXECUTE FUNCTION admin_private.reject_projection_write();
 
 DO $$
 DECLARE

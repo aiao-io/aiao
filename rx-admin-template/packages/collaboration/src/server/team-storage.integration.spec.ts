@@ -242,12 +242,16 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
     expect(await snapshot()).toEqual(before);
   });
 
-  it('搬进 rx_team 的表一张都不在；安装集核对通过（含 teamStorageOnly、外键、目录触发器与 pullMetaComplete）', async () => {
-    const { rows } = await db.pool.query<{ name: string }>(
-      'SELECT t AS name FROM unnest($1::text[]) AS t WHERE to_regclass(t) IS NOT NULL AND t <> $2',
-      [retiredAdminTables, 'admin_private.memberships']
+  it('搬进 rx_team 的表一张都不在（成员表与 shared_records 是同名的兼容视图）；安装集核对通过（含 teamStorageOnly、外键、目录触发器与 pullMetaComplete）', async () => {
+    const { rows } = await db.pool.query<{ name: string; kind: string }>(
+      `SELECT l.t AS name, c.relkind::text AS kind FROM unnest($1::text[]) WITH ORDINALITY AS l(t, position)
+       JOIN pg_class c ON c.oid = to_regclass(l.t) ORDER BY l.position`,
+      [retiredAdminTables]
     );
-    expect(rows).toEqual([]);
+    expect(rows).toEqual([
+      { name: 'public.shared_records', kind: 'v' },
+      { name: 'admin_private.memberships', kind: 'v' }
+    ]);
     expect(await verifyInstallSet(db.pool)).toEqual([]);
   });
 });

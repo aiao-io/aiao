@@ -502,10 +502,15 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     ]);
   });
 
-  it('登记的基线：admin_shared 是视图，没有 shared_records；目录的两个触发器在 rx_team.records 上', async () => {
+  it('登记的基线：admin_shared 与 shared_records 都是只读视图（shared_records 不再是表，只给登录账号读）；目录的两个触发器在 rx_team.records 上', async () => {
     const baseline = await readInstallBaseline();
     expect(baseline.relations['admin_shared']?.kind).toBe('v');
-    expect(baseline.relations['shared_records']).toBeUndefined();
+    expect(baseline.relations['shared_records']).toEqual(
+      expect.objectContaining({ kind: 'v', privileges: expect.objectContaining({ authenticated: ['SELECT'], anon: [] }) })
+    );
+    expect(baseline.triggers['shared_records.reject_write']).toEqual(
+      expect.objectContaining({ function: 'admin_private.reject_projection_write()', enabled: true })
+    );
     for (const trigger of teamStorageTriggers)
       expect(baseline.triggers[trigger.key], trigger.key).toEqual(
         expect.objectContaining({ function: trigger.function, enabled: true })

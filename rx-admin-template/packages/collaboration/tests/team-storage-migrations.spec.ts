@@ -29,8 +29,7 @@ const retired = [
   'admin_private.reviews',
   'admin_private.policies',
   'admin_private.schemas',
-  'admin_private.record_keys',
-  'public.shared_records'
+  'admin_private.record_keys'
 ];
 /** 新的基线：附表、外键、读 rx_team 的只读投影与读取函数。 */
 const baseline = '202612200290_team_storage.sql';
@@ -44,6 +43,7 @@ const teamReadPaths = [
   'VIEW public.admin_reviews',
   'VIEW public.admin_tasks',
   'VIEW public.admin_commits',
+  'VIEW public.shared_records',
   'FUNCTION public.admin_shared_records',
   'FUNCTION public.admin_commit_lineage',
   'FUNCTION public.admin_commit_history',
@@ -65,6 +65,13 @@ describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，A
         .map(table => `${name}：${table}`)
     );
     expect(found).toEqual([]);
+  });
+
+  it('public.shared_records 不再是表：只在新的基线里定义成平台主干记录上的只读视图（客户端读取契约不变），别的文件不再建也不再读它', () => {
+    expect(
+      migrations.filter(({ sql }) => /public\.shared_records\b/.test(code(sql))).map(({ name }) => name)
+    ).toEqual([baseline]);
+    expect(code(migrations.find(({ name }) => name === baseline)?.sql ?? '')).not.toMatch(/TABLE[^;]*public\.shared_records/);
   });
 
   it('阶段 M 的成员行锁 lock_members() 随之删掉（Admin 专属命令改按平台的锁顺序只锁用到的成员行，构建计划 C10）', () => {
