@@ -102,6 +102,7 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
   3. 终态：合并在持着来源引用的锁时把 `rx_team.refs.squashed_by` 写成 PR；上传在锁住引用之后读到它即拒绝（与合并同一把锁），建 PR 在压缩合并的工作台上读引用状态（持着团队行，与合并同一把锁）。
   4. 主干下载：`rx_team_commit_page()` 在 `p_ref` 是工作台的主干时转给 `rx_team.trunk_page()`（`07`）。侧枝记下把它带进主干的合并的序号（`merge_seq`），压缩合并压进去的分支提交另标 `squashed`（不下发，候选从它们往回走照样认出已合并）；早先装的库重跑 `07` 时从各个双父合并的第二父往回补记 `merge_seq`。两条下载路径共用 `rx_team.commit_records()` 组装交换记录。
   5. 客户端落地：`TeamCommitSync.pull` 带 `landing`（本机主干分支与本机分支 → 远端引用、远端头）；本机分支操作（`importCommitsToBranch`、`branchSummary`、`switchBranch`）由 `team.commitSync()` 在装了历史插件时给出。「未推送修改」= 分支上有未提交条目，或分支头不是应用记下的远端头。
+- **后续（ADMIN-US-290 阶段 C 构建计划 P3，纯增量）**：合并提交的说明可由扩展钩子 `mergeMessage(pull)` 决定，压缩合并与双父合并都经它；不装钩子时仍是 `合并数据 PR：<标题>`。Admin 返回 `Merge <标题>`，全栈用例从服务端读这条说明。钩子的约束与用例记在 [US-334](US-334-team-server-extension-seam.md) 的同名后续里。
 
 ## References
 

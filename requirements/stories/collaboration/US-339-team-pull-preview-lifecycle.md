@@ -100,6 +100,7 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
 - **审核中推送的锁**：上传今天只持来源引用的咨询锁、不锁团队行。重算要读工作台与 PR：在上传事务里按「PR 行 → 引用」的子序加锁会与合并（团队行 → 成员行 → PR 行 → 引用）冲突；实现前先定是让上传在推进待审核 PR 的来源时也按完整顺序加锁（只在有待审核 PR 时），还是把重算放到上传之后的另一个事务（就不再是「同一个事务」）。Admin 现行是同一个事务。
 - **记录数上限放在候选计算里**：改动的记录数在三方合并时就知道，超限当场拒绝，不写候选。
 - **要改的文件**：`src/pull-protocol.ts`（`TeamPull` 的描述、草稿状态，`can` 的刷新与改指入口）、`src/server/pull-engine.ts`（刷新的授权、关闭后撤销、改指、空合并）、`src/server/commit-engine.ts`（审核中推送的重算）、`src/server/pull-candidate.ts`（记录数上限）、`src/server/pull-parse.ts`、`src/server/commit-handler.ts`（新路由）、`src/server/pg-pull-store.ts` 与 `sql/07-pulls.sql`（PR 的描述与草稿列、审计类别）、`src/pulls.ts`、`rx-plugin-team-{angular,react,vue}/src/use-team-pull.ts`、`src/testing/memory-team-database.ts`、`README.md` 与 `website/docs/adapters/supabase.md`（及英文版）；新增导出登记进 `requirements/api-baseline/`。
+- **后续（ADMIN-US-290 阶段 C 构建计划 P1、P4）**：建 PR 与一步送审可以带客户端选定的 PR 标识 `pullId`（纯增量，记在 [US-322](US-322-pr-only-write-mode.md) 与 [US-338](US-338-team-composite-commands-auto-merge.md) 的后续里）；PR 标题、审核与撤销的理由、审批阶段名的上限放宽到 10000 个字符（Admin [D-44](../../../rx-admin-template/requirements/decisions.md#d-44阶段-c-放宽平台的标题理由与阶段名上限)，只放宽，记在 US-322 与 [US-337](US-337-team-policy-stage-prerequisites.md) 的后续里）。本故事改标题（`editTeamPull`）的上限随之是 10000 个字符。
 
 ## References
 
