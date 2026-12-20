@@ -115,6 +115,34 @@ describe('TeamChannel', () => {
     expect(channel.snapshot.status).toBe('joining');
   });
 
+  it('ADMIN-US-290 E1 平台后续：加入之后被服务端关闭（CLOSED）时换一个新频道重新加入并重新上报位置；还没加入就被关闭的照旧是 denied', () => {
+    const { supabase, channel } = open();
+    channel.join();
+    channel.view({ recordId: 'order-42' });
+    const first = supabase.last;
+    first.status('SUBSCRIBED');
+    expect(first.tracked).toEqual([{ userId: 'user-a', recordId: 'order-42' }]);
+    first.presence = { s: [{ userId: 'u', recordId: null }] };
+    first.emit('presence', 'sync');
+    first.status('CLOSED');
+    expect(supabase.removed).toEqual([first]);
+    expect(supabase.channels).toHaveLength(2);
+    expect(channel.snapshot).toMatchObject({ status: 'joining', presence: [] });
+    // 旧频道迟到的回调一律丢弃
+    first.emit('broadcast', 'changed', { payload: { revision: 9, kinds: [], ids: [] } });
+    expect(channel.snapshot.lastChange).toBeNull();
+    const second = supabase.last;
+    second.status('SUBSCRIBED');
+    expect(channel.snapshot.status).toBe('joined');
+    expect(second.tracked).toEqual([{ userId: 'user-a', recordId: 'order-42' }]);
+    // 重新加入的频道还没加入就被关闭（例如令牌已被吊销）：denied，不再空转
+    second.status('CLOSED');
+    const third = supabase.last;
+    third.status('CLOSED');
+    expect(supabase.channels).toHaveLength(3);
+    expect(channel.snapshot.status).toBe('denied');
+  });
+
   it('变更通知进状态与事件流；不合规的载荷丢弃', () => {
     const { supabase, channel } = open();
     const changes: unknown[] = [];

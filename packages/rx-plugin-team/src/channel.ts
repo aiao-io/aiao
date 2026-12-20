@@ -186,6 +186,8 @@ interface ViewReport {
  * - 撤权（US-343）：本会话的成员失去 read 时置 `revoked`，只被降级时不置；两种都调 `onRevoked`（插件据此重读授权快照）。
  *   别的成员失去 read 时，他的会话立即从在线列表去掉、不等在线超时，直到他的会话都离开频道之后才不再记着他；
  * - Presence：本会话以会话标识为键上报正在看的记录与应用登记的在线字段，每次（重新）订阅成功后重新上报；断线后服务端在空闲超时内移除；
+ * - 加入之后被服务端关闭（`CLOSED`，例如令牌刷新之后重新鉴权）时换一个新频道重新加入（ADMIN-US-290 E1 的平台后续）；还没加入就被
+ *   关闭或订阅被拒时是 `denied`，不再重试；
  * - {@link TeamChannel.state$} 是 BehaviorSubject 支撑的状态流，订阅当场拿到当前快照；Angular / React / Vue 的绑定都只订阅它。
  *
  * 离开（{@link TeamChannel.leave}）之后旧频道迟到的回调一律丢弃，之后还能再加入；结束（{@link TeamChannel.dispose}）之后不能再加入。
@@ -272,6 +274,12 @@ export class TeamChannel {
       })
       .subscribe(status => {
         if (!current()) return;
+        // 加入之后被服务端关闭（例如令牌刷新之后重新鉴权）：realtime-js 不会重订阅关掉的频道，换一个新频道重新加入；
+        // 还没加入就被关闭的（重新鉴权被拒）照旧是 denied，不空转
+        if (status === 'CLOSED' && this.snapshot.status === 'joined') {
+          this.join();
+          return;
+        }
         const next = statusOf[status] ?? 'joining';
         if (next !== 'joined') this.#sessions = [];
         this.#update(next === 'joined' ? { status: next } : { status: next, presence: [] });
