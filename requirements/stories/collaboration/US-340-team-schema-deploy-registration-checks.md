@@ -93,6 +93,7 @@ AC#8 移出（`candidate_acs`）：「更强的检查」两种做法实现前定
   - **预演**：`previewTeamSchema()` 与部署登记共用判定（同一个内部函数），不写、不加锁、不核对团队是否存在；部署时在自己的事务里重新检查，以部署时的结论为准。
   - **PostgreSQL 上的规范化查找**：`findRecords` 多一个可选的取值类型。布尔把 `0` / `1` 与 `false` / `true` 一起按包含查，照旧走 `fields` 的索引；日期的时区写法无穷多，包含查不全，另按 UTC 日期前后一天的三个日期前缀取候选、再按规范化的取值筛，这一支只扫这个实体的行（只有声明唯一的日期字段走到；Admin 现有清单没有唯一的布尔或日期字段）。不给类型时语句与之前逐字相同。
   - **`teamSchemaOf()` 不变**：它照旧只生成 `required`、`unique`、`references`、`values`，现有输出不变；要取值规则的应用在清单里自己写。
+- **后续（Admin [ADMIN-US-290](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 阶段 C 构建计划 C11、T9 的检查语料发现，待修）**：Admin 把只含空白的文本当作缺失——必填报错，类型、取值集合、格式与唯一都不查；平台的空值只认不存在、`null` 与空串，只含空白的文本照样按类型、取值集合、格式与唯一检查，必填却不报。语料（Admin `packages/collaboration/src/server/team-schema.spec.ts`，随机历史编辑、规划、每种格式、产品清单与唯一日期布尔共 281 份）里两边只在一边出现的位置，除了这一条，只有唯一字段平台多报第一个持有者（两边都拦）与网址限定协议（Admin 更严）。Admin 更严的一侧由 Admin 扩展的合并阻塞 `ext:checks` 补上；平台更严的一侧（只含空白的文本落在有类型、取值集合、格式或唯一的字段上，平台拦、Admin 放行）要在 Admin 阶段 C 的命令入口接上之前修掉。把只含空白的文本当作空，必填一侧对平台的其他使用方是收紧，修法要平台负责人确认。
 - **要改的文件**：`src/server/pull-engine.ts`（部署登记、同内容无变化、预演）、`src/server/commit-handler.ts`（关掉成员会话登记的选项；注入检查）、`src/pull-protocol.ts` 与 `src/pull-checks.ts`（规则、规范化唯一值）、`src/pulls.ts`（`teamSchemaOf()` 生成新规则）、`src/server/pg-pull-store.ts` 与 `sql/07-pulls.sql`（审计操作者）、`src/server.ts`（导出）、`src/testing/memory-team-database.ts`、`README.md` 与 `website/docs/adapters/supabase.md`（及英文版）；新增导出登记进 `requirements/api-baseline/`。
 
 ## References
