@@ -20,6 +20,7 @@ import { MemoryWorkspace, seedMember } from './memory.testing.js';
 import { quotaGuard } from './quota.js';
 import {
   acceptedChain,
+  carriesMergedMessage,
   liftedGuards,
   ruleStateOf,
   type LiftedCommand,
@@ -666,7 +667,7 @@ describe('版本链与配额（beforeUpload 用的两项，T8）', () => {
     }),
     kind
   });
-  const facts = { existing: new Map(), path: new Set([base]), content: {} };
+  const facts = { existing: new Map(), path: new Set([base]), content: {}, carriesMerged: false };
   const state = { schema: assetSchema };
 
   it('按现行的先后：普通版本、父链、同 ID 不同内容、作者、接管别的分支的版本；新版本按顺序交回', () => {
@@ -703,6 +704,10 @@ describe('版本链与配额（beforeUpload 用的两项，T8）', () => {
     });
     const chain = [commit('c1', base), commit('c2', 'c1')];
     expect(acceptedChain(state, jia, base, chain, facts)).toEqual({ head: 'c2', fresh: chain });
+    // 起点沿第一父链碰到压缩合并进主干的版本（原分支合并之后另存出的分支，D-45 第 1 项）：新版本以 ancestry 拒绝并写明出路
+    expect(
+      outcome(() => acceptedChain(state, jia, base, chain, { ...facts, content: null, carriesMerged: true }))
+    ).toMatchObject({ code: 'ancestry', message: carriesMergedMessage });
     expect(
       acceptedChain(state, jia, base, chain, { ...facts, path: new Set([base, 'c1']), existing: same }).fresh
     ).toEqual([chain[1]]);
