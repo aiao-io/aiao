@@ -303,6 +303,7 @@ const schema = {
   - **阶段前置**（US-337）：`after` 列出前置阶段的 `id`，只能引用排在它前面的阶段（不成环、不引用自身、不重复），`id` 在规则里不重复；不合格时以 `invalid` 拒绝，`details.field` 指到出问题的项（如 `policy.stages[2].after[0]`）、`details.stage` 是那个阶段的标识。没有前置的阶段同时入座：业务与财务可以同时审，法务写 `after: ['business', 'finance']` 等两者都凑齐。
   - **指定审核人**：设规则时必须都是持有 `review` 的有效成员（命令在事务里以 `FOR SHARE` 读他们的成员行），否则以 `invalid`（`invalid_reviewers`）拒绝，`details.reviewers` 按在规则里第一次出现的顺序逐个列出（`not_member`：不在团队里、已停用、邮箱未验证或没有 `read`；`needs_review`：没有 `review`）。之后审核人失去 `review`，他的批准随权限代次不再计数，规则本身照样有效。
   - **旧形状**：`id` 与 `after` 要么每个阶段都带、要么都不带。都不带的规则（本故事之前登记的，平台默认规则也是）原样存下，命令也原样交回；读工作台与读 PR 时按先后推出（`teamApprovalStagesOf()`：标识取阶段名、前置是前一个阶段），行为与之前相同，`stage_waiting` 照旧列出阶段名。
+  - **名字与长度**（Admin D-44，ADMIN-US-290 阶段 C 的平台后续 P4）：阶段名不是空白、至多 10000 个字符；旧形状的阶段以名字为标识，名字不能重复，每个阶段都带 `id` 时阶段之间允许同名（按标识区分）。PR 的标题（建 PR、一步送审、一键合并与改标题）同样至多 10000 个字符，审核、撤销与批准并合并的理由与 PR 的描述也是至多 10000 个字符。
 
 ```ts
 await pulls.setPolicy(partition, {

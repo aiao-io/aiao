@@ -26,6 +26,11 @@ const stageLimit = 20;
 const minimumLimit = 100;
 /** 一次至多提交的冲突选择数（与单个提交的单元上限同一量级）。 */
 const resolutionLimit = 10_000;
+/**
+ * 文字的上限（字符数）：PR 的标题与描述、审核与撤销的理由、审批阶段名（Admin D-44，ADMIN-US-290 阶段 C 的平台后续 P4：与 Admin
+ * 现行的上限一致，平台只放宽、不收紧）。
+ */
+const textLimit = 10_000;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -34,14 +39,11 @@ const isIdentifier = (value: unknown): value is string => typeof value === 'stri
 /** 用户、候选与提交标识：1～128 位，不含 NUL。 */
 const isToken = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 128 && !value.includes('\u0000');
-/** 说明文字：至多 2000 字，不含 NUL。 */
+/** 说明文字（审核与撤销的理由；PR 的描述，US-339，空串即没有描述）：至多 10000 字（D-44），不含 NUL。 */
 const isText = (value: unknown): value is string =>
-  typeof value === 'string' && value.length <= 2000 && !value.includes('\u0000');
-/** PR 的标题：不是空白，至多 200 字，不含 NUL。 */
-const isTitle = (value: unknown): value is string => isText(value) && value.trim().length > 0 && value.length <= 200;
-/** PR 的描述（US-339）：至多 10000 字，不含 NUL；空串即没有描述。 */
-const isDescription = (value: unknown): value is string =>
-  typeof value === 'string' && value.length <= 10_000 && !value.includes('\u0000');
+  typeof value === 'string' && value.length <= textLimit && !value.includes('\u0000');
+/** PR 的标题与审批阶段名：不是空白，至多 10000 字（D-44），不含 NUL。 */
+const isLabel = (value: unknown): value is string => isText(value) && value.trim().length > 0;
 
 const invalidRequest = (field: string) =>
   new TeamCommitError('invalid', '请求字段不合法', { problem: 'invalid_request', field });
@@ -106,7 +108,7 @@ function parseStage(value: unknown, index: number): TeamApprovalStage {
   const path = `policy.stages[${index}]`;
   demandField(isPlainObject(value) && Object.keys(value).every(key => stageKeys.includes(key)), path);
   const { name, minimum, reviewers } = value;
-  demandField(typeof name === 'string' && name.trim().length > 0 && name.length <= 64, `${path}.name`);
+  demandField(isLabel(name), `${path}.name`);
   demandField(
     typeof minimum === 'number' && Number.isSafeInteger(minimum) && minimum >= 1 && minimum <= minimumLimit,
     `${path}.minimum`
@@ -154,9 +156,10 @@ const mergeMethods: readonly unknown[] = ['merge', 'squash'] satisfies TeamMerge
 const isMergeMethod = (value: unknown): value is TeamMergeMethod => mergeMethods.includes(value);
 
 /**
- * 解析合并规则：至多 20 个阶段，阶段名不重复、所需人数 1～100、指定的审核人不重复；阶段的标识与前置要么都带、要么都不带，
- * 标识不重复、前置只引用排在前面的阶段（US-337）；零个阶段时不能打开「保留已有批准」；合并的形状（US-336）可选，只收 `merge` 与
- * `squash`。指定的审核人是不是持有 review 的有效成员由改规则的命令在事务里核对。
+ * 解析合并规则：至多 20 个阶段，阶段名不是空白、至多 10000 字（D-44），所需人数 1～100、指定的审核人不重复；阶段的标识与前置要么
+ * 都带、要么都不带，标识不重复、前置只引用排在前面的阶段（US-337）；不带标识的旧形状阶段名不重复（名字就是它们的标识），带标识的
+ * 阶段之间允许同名（D-44）；零个阶段时不能打开「保留已有批准」；合并的形状（US-336）可选，只收 `merge` 与 `squash`。指定的审核人
+ * 是不是持有 review 的有效成员由改规则的命令在事务里核对。
  *
  * @param value - `JSON.parse` 之后的规则
  * @returns 规则（旧形状原样，不补标识与前置；没带 `mergeMethod` 时也不补，请求指纹与之前相同）
@@ -173,7 +176,9 @@ export function parseTeamMergePolicy(value: unknown): TeamMergePolicy {
   demandField(Array.isArray(stages) && stages.length <= stageLimit, 'policy.stages');
   demandField(typeof keepApprovals === 'boolean', 'policy.keepApprovals');
   const parsed = stages.map(parseStage);
-  demandField(new Set(parsed.map(stage => stage.name)).size === parsed.length, 'policy.stages');
+  // 旧形状的阶段以名字为标识，名字不能重复；每个阶段都带标识时允许同名（D-44），其余情形的先后与之前相同
+  const identified = parsed.every(stage => stage.id !== undefined);
+  demandField(identified || new Set(parsed.map(stage => stage.name)).size === parsed.length, 'policy.stages');
   assertStageGraph(parsed);
   demandCommit(!keepApprovals || parsed.length > 0, 'invalid', '零个审批阶段时不能保留已有批准', {
     problem: 'keep_approvals_without_stages'
@@ -249,7 +254,7 @@ function pullIdOf(fields: Record<string, unknown>): { readonly pullId?: string }
 function descriptionOf(fields: Record<string, unknown>): { readonly description?: string } {
   if (!Object.hasOwn(fields, 'description')) return {};
   const { description } = fields;
-  demandField(isDescription(description), 'description');
+  demandField(isText(description), 'description');
   return { description };
 }
 
@@ -274,7 +279,7 @@ export function parseTeamPullCreateCommand(body: unknown): TeamPullCreateCommand
   const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title'], ['description', 'draft', 'meta', 'pullId']);
   const { sourceRef, title } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
-  demandField(isTitle(title), 'title');
+  demandField(isLabel(title), 'title');
   const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
   const { operationId } = fields;
   return { operationId, sourceRef, title, ...descriptionOf(fields), ...draftOf(fields), ...meta, ...pullIdOf(fields) };
@@ -469,7 +474,7 @@ export function parseTeamSubmitCommand(body: unknown): TeamSubmitCommand {
   );
   const { sourceRef, title, expectedSourceHead } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
-  demandField(isTitle(title), 'title');
+  demandField(isLabel(title), 'title');
   demandField(isToken(expectedSourceHead), 'expectedSourceHead');
   const description = descriptionOf(fields);
   const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
@@ -581,7 +586,7 @@ export function parseTeamPullEditCommand(body: unknown): TeamPullEditCommand {
   demandField(isRevision(expectedRevision), 'expectedRevision');
   const hasTitle = Object.hasOwn(fields, 'title');
   demandField(hasTitle || Object.hasOwn(fields, 'description'), 'title');
-  demandField(!hasTitle || isTitle(fields['title']), 'title');
+  demandField(!hasTitle || isLabel(fields['title']), 'title');
   const title = hasTitle ? { title: fields['title'] as string } : {};
   return { operationId: fields.operationId, expectedRevision, ...title, ...descriptionOf(fields) };
 }

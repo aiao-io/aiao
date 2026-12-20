@@ -212,6 +212,51 @@ describe.skipIf(!url || !container).each(entries)('US-337 审批阶段带前置�
     expect(await policyRevisionOf(desk.partition)).toBe('2');
   });
 
+  it('ADMIN-US-290 P4（D-44）：带标识的阶段同名照收、旧形状同名回 400；10000 个字符的阶段名、标题与理由照收，10001 个字符的标题回 400', async () => {
+    const desk = await opened('p4');
+    const long = 'x'.repeat(10_000);
+    const policy = async (expectedRevision: number, stages: unknown[]) =>
+      desk.post(admin.id, '/workbench/policy', { expectedRevision, policy: { stages, keepApprovals: false } });
+    const same = [stage('business', '审核', [business.id], []), stage('finance', '审核', [finance.id], ['business'])];
+    expect(await policy(1, same)).toMatchObject({ status: 200, body: { policyRevision: 2 } });
+    const legacy = [
+      { name: '审核', minimum: 1, reviewers: [] },
+      { name: '审核', minimum: 1, reviewers: [] }
+    ];
+    expect(await policy(2, legacy)).toMatchObject({
+      status: 400,
+      body: { error: 'invalid', details: { field: 'policy.stages' } }
+    });
+    expect(await policy(2, [stage('business', long, [business.id], [])])).toMatchObject({
+      status: 200,
+      body: { policyRevision: 3 }
+    });
+    expect(
+      await sql(
+        `SELECT length(policy -> 'stages' -> 0 ->> 'name') FROM rx_team.workbenches WHERE ${where(desk.partition)}`
+      )
+    ).toBe('10000');
+    const commit = taskCommit('long-1', 'root', author.id, [
+      priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })
+    ]);
+    expect((await desk.upload(author.id, 'tasks/long', [commit])).status).toBe(200);
+    const tooLong = await desk.post(author.id, '/pulls', { sourceRef: 'tasks/long', title: `${long}x` });
+    expect(tooLong).toMatchObject({ status: 400, body: { error: 'invalid', details: { field: 'title' } } });
+    const created = await desk.post(author.id, '/pulls', { sourceRef: 'tasks/long', title: long });
+    expect(created.status).toBe(200);
+    const pullId = String(created.body['pullId']);
+    const changes = await desk.post(business.id, `/pulls/${pullId}/reviews`, {
+      verdict: 'request_changes',
+      reason: long,
+      expectedRevision: 0
+    });
+    expect(changes.status).toBe(200);
+    expect(
+      await sql(`SELECT concat_ws('/', (SELECT length(title) FROM rx_team.pulls WHERE ${where(desk.partition)}),
+        (SELECT length(reason) FROM rx_team.reviews WHERE ${where(desk.partition)}))`)
+    ).toBe('10000/10000');
+  });
+
   it('AC#5 指定审核人里有非成员、已停用的成员、没有 review 的成员：回 400 invalid、逐个列出；全是合格成员时成功', async () => {
     const desk = await opened('ac5');
     const policy = {
