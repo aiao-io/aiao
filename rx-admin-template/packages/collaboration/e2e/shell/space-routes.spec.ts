@@ -450,9 +450,11 @@ test(
     // 不重复生效：只发出过一次上传（同一个幂等键），云端只多 1 个版本
     expect(new Set(sent).size).toBe(1);
     expect((await rows(page, stack, `admin_commits?${scope(space)}&select=id`)).length).toBe(commitsBefore + 1);
-    // 新通知可见
+    // 新通知可见：评论的通知经实时信号或每 10 秒一次的核对到达本页，与上面等同步轮次一样等足 30 秒
     await openView(page, '通知');
-    await expect(page.getByRole('heading', { name: t('通知（{v0} 条未读）', { v0: 1 }) })).toBeVisible();
+    await expect(page.getByRole('heading', { name: t('通知（{v0} 条未读）', { v0: 1 }) })).toBeVisible({
+      timeout: 30_000
+    });
     // 另一个标签页始终停在工作台
     await expect(other).toHaveURL(workbenchAddress);
     await expect(syncGroup(other)).toBeVisible();
