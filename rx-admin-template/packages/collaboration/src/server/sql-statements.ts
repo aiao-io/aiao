@@ -87,10 +87,10 @@ class SqlScanner {
     this.start = -1;
   }
 
-  /** 行注释：到行尾为止（换行留给语句，当空白）。 */
+  /** 行注释：到行尾为止（换行留给语句，当空白）。与 PostgreSQL 的词法一样，单独的回车（`\r`）同样结束行注释。 */
   private lineComment(index: number): number {
-    const end = this.sql.indexOf('\n', index);
-    return end < 0 ? this.sql.length : end;
+    const ends = [this.sql.indexOf('\n', index), this.sql.indexOf('\r', index)].filter(at => at >= 0);
+    return ends.length ? Math.min(...ends) : this.sql.length;
   }
   /** 块注释（可以嵌套），在语句里当一个空格（`SELECT/* *\/1` 仍是两个词）。 */
   private blockComment(index: number): number {

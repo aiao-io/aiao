@@ -26,6 +26,20 @@ describe('topLevelStatements', () => {
     ]);
   });
 
+  it('行注释在单独的回车处结束（与 PostgreSQL 的词法一致）：注释后面经回车接的 commit 是一条语句', () => {
+    expect(topLevelStatements('BEGIN;\nSELECT 1; -- note\rcommit;\nCOMMIT;').map(statement => statement.text)).toEqual([
+      'BEGIN',
+      'SELECT 1',
+      'commit',
+      'COMMIT'
+    ]);
+    expect(topLevelStatements('BEGIN;\n-- note\rEND;\nCOMMIT;').map(statement => statement.text)).toEqual([
+      'BEGIN',
+      'END',
+      'COMMIT'
+    ]);
+  });
+
   it('文档里的例子：匿名美元引用里的 COMMIT 不算语句', () => {
     expect(
       topLevelStatements('BEGIN;\nDO $$BEGIN COMMIT; END$$; -- commit;\nCOMMIT;').map(statement => statement.text)

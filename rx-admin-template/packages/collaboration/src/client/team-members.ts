@@ -74,16 +74,20 @@ class TimedOut extends Error {
   }
 }
 
+/** 重发之后可能是之前那次已生效造成的拒绝：比较交换落空与操作者失去权限（见 {@link finalError}）。 */
+const settledByEarlierAttempt: ReadonlySet<string> = new Set(['conflict', 'forbidden']);
+
 /**
  * 一次调用最后的失败换成协作错误。重发过时，平台的 `conflict` 可能拒的正是之前那次没有应答、却已经生效的写入：按结果不确定交回，
- * 调用方按版本、代次或成员关系读回核对，不当成别人先改了的 `stale`。
+ * 调用方按版本、代次或成员关系读回核对，不当成别人先改了的 `stale`。`forbidden` 同理：管理员去掉自己的成员管理，第一次已生效，
+ * 重发时平台先核对操作者、回 `forbidden`；读回核对时没生效的照样以没生效告终。
  *
  * @param error - 最后一次调用的失败
  * @param retried - 这次调用之前是否已经发出过（之前那次没有应答、超时或网关 503、504）
  * @returns 协作错误
  */
 function finalError(error: unknown, retried: boolean): CollaborationError {
-  if (retried && error instanceof TeamCommandError && error.code === 'conflict')
+  if (retried && error instanceof TeamCommandError && settledByEarlierAttempt.has(error.code))
     return new CollaborationError('unavailable', unavailableMessage);
   return memberError(error);
 }

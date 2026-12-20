@@ -286,6 +286,21 @@ describe('适配层自动重发之后收到平台的 conflict：第一次可能�
     expect(fake.summaries()).toEqual([expect.objectContaining({ id: 'i', version: 1, state: 'pending' })]);
   });
 
+  it('管理员去掉自己的成员管理：第一次已生效、应答丢了，重发时平台先核对操作者已没有管理权回 forbidden——同样交回 unavailable', async () => {
+    const { state, fake, adapter } = world(0);
+    // 先让 bob 也成为全权管理员，去掉自己的管理权才不撞「最后一名管理员」
+    await adapter.setPermissions('team', 'bob', [...rolePresets.admin], 1);
+    const lostOnce = new TeamMembers({
+      api: () => lossy(fake, 1, 503),
+      online: () => true,
+      wait: async () => undefined
+    });
+    expect(await codeOf(lostOnce.setPermissions('team', 'admin', [...rolePresets.merger], 1))).toBe('unavailable');
+    expect(state.members['admin']).toEqual(
+      expect.objectContaining({ permissions: [...rolePresets.merger], generation: 2 })
+    );
+  });
+
   it('撤销：第一次已撤销、应答丢了（网关 504），重发被版本比较拒绝——交回 unavailable', async () => {
     const { fake, adapter } = world(0);
     await adapter.invite('team', invitation);
