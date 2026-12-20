@@ -68,7 +68,7 @@ export interface WorkspaceLoader {
    * 按改动后的成员行裁决；平台的成员命令改这几行要等这条命令提交。别的成员不锁。
    */
   lockMembers(userIds: readonly string[]): Promise<void>;
-  /** 读取保留期内（`now` 之前 {@link receiptRetentionMs} 以内）的回执；有则返回 true。 */
+  /** 读取保留期内（`now` 之前 {@link receiptRetentionMs} 以内，含边界，与平台相同）的回执；有则返回 true。 */
   receipt(operationId: string, now: number): Promise<boolean>;
   /** 锁定（FOR NO KEY UPDATE，按 ID 升序，同平台锁变更请求行）并读取这些 PR；不存在的忽略。 */
   lockPrs(ids: readonly string[]): Promise<void>;

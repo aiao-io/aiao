@@ -173,11 +173,12 @@ describe('receipt retention', () => {
     const workspace = create();
     const command = { type: 'task', id: 'task', name: 'Task', expectedHead: workspace.state.root };
     const first = await act(workspace, command, { now: 1000, operationId: 'op' });
-    expect(await act(workspace, command, { now: 1000 + receiptRetentionMs - 1, operationId: 'op' })).toEqual(first);
+    // 保留期的边界与平台相同（ADMIN-US-290 阶段 C，构建计划 §7）：写下之后整整 30 天那一刻仍然有效
+    expect(await act(workspace, command, { now: 1000 + receiptRetentionMs, operationId: 'op' })).toEqual(first);
     // 过期后同一操作 ID 按新请求裁决：任务已存在
-    expect(await codeOf(() => act(workspace, command, { now: 1000 + receiptRetentionMs, operationId: 'op' }))).toBe(
-      'exists'
-    );
+    expect(
+      await codeOf(() => act(workspace, command, { now: 1000 + receiptRetentionMs + 1, operationId: 'op' }))
+    ).toBe('exists');
   });
   it('does not create a commit twice when an expired upload is retried', async () => {
     const workspace = create();
@@ -197,9 +198,9 @@ describe('receipt retention', () => {
       commits: [commit]
     };
     await act(workspace, upload, { now: 2000, operationId: 'upload' });
-    expect(await codeOf(() => act(workspace, upload, { now: 2000 + receiptRetentionMs, operationId: 'upload' }))).toBe(
-      'diverged'
-    );
+    expect(
+      await codeOf(() => act(workspace, upload, { now: 2000 + receiptRetentionMs + 1, operationId: 'upload' }))
+    ).toBe('diverged');
     expect((await workspace.store.commits(['c1'])).size).toBe(1);
     expect(workspace.state.tasks['task'].head).toBe('c1');
   });

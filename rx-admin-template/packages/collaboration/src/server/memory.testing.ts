@@ -357,7 +357,7 @@ class MemoryLoader implements WorkspaceLoader {
   }
   receipt(operationId: string, now: number): Promise<boolean> {
     const receipt = Object.hasOwn(this.full.receipts, operationId) ? this.full.receipts[operationId] : undefined;
-    const valid = !!receipt && receipt.at > now - receiptRetentionMs;
+    const valid = !!receipt && receipt.at >= now - receiptRetentionMs;
     if (valid) this.state.receipts[operationId] = structuredClone(receipt);
     return Promise.resolve(valid);
   }
@@ -662,7 +662,7 @@ export class MemoryWorkspace {
   /** 有界清理：每个写事务最多删除 {@link memoryReceiptSweep} 条过期回执，最旧的先删。 */
   private sweepReceipts(now: number): void {
     const expired = Object.values(this.state.receipts)
-      .filter(receipt => receipt.at <= now - receiptRetentionMs)
+      .filter(receipt => receipt.at < now - receiptRetentionMs)
       .sort((a, b) => a.at - b.at)
       .slice(0, memoryReceiptSweep);
     for (const receipt of expired) delete this.state.receipts[receipt.operationId];

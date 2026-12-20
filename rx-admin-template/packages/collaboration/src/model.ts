@@ -675,6 +675,8 @@ export interface Receipt {
 /**
  * 幂等回执的保留期：30 天。期内用原操作 ID 重试返回原结果；过期后同一 ID 按新请求处理，
  * 提交仍按提交 ID 去重，不会重复建提交。客户端超过保留期仍未确认的请求不再自动重试，交给用户确认。
+ * 边界与平台的 `teamCommitReceiptRetentionMs` 相同（ADMIN-US-290 阶段 C，构建计划 §7）：写下之后整整 30 天那一刻仍有效、再晚 1 毫秒
+ * 过期，平台与 Admin 的回执在同一个事务里以同一个时刻写下，两边因此同时过期，不会只剩平台的回执让平台重放而 Admin 认不出。
  */
 export const receiptRetentionMs = 30 * 86_400_000;
 /**

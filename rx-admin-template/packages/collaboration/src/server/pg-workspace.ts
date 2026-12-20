@@ -256,7 +256,7 @@ export class PgWorkspaceLoader implements WorkspaceLoader {
   async receipt(operationId: string, now: number): Promise<boolean> {
     const found = await this.query<ReceiptRow>(
       `SELECT operation_id, actor_id, fingerprint, result, at FROM admin_private.operations
-       WHERE team_id = $1 AND app_id = $2 AND operation_id = $3 AND at > $4`,
+       WHERE team_id = $1 AND app_id = $2 AND operation_id = $3 AND at >= $4`,
       [operationId, now - receiptRetentionMs]
     );
     for (const row of found.rows) this.state.receipts[row.operation_id] = receiptOf(row);
@@ -1049,7 +1049,7 @@ export class PgWorkspaceWriter {
       `DELETE FROM admin_private.operations
        WHERE team_id = $1 AND app_id = $2 AND operation_id = ANY(ARRAY(
          SELECT operation_id FROM admin_private.operations
-         WHERE team_id = $1 AND app_id = $2 AND at <= $3 ORDER BY at LIMIT $4 FOR UPDATE SKIP LOCKED
+         WHERE team_id = $1 AND app_id = $2 AND at < $3 ORDER BY at LIMIT $4 FOR UPDATE SKIP LOCKED
        ))`,
       [...this.scope, now - receiptRetentionMs, receiptSweepLimit]
     );

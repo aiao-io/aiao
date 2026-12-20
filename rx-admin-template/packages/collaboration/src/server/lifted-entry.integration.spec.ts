@@ -1,12 +1,13 @@
 import {
   parseTeamCommitUpload,
   pgTeamBoundDatabase,
+  pgTeamStore,
   uploadTeamCommits,
   type TeamCommitPartition
 } from '@aiao/rx-plugin-team/server';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Commit, Records } from '../model.js';
+import { receiptRetentionMs, type Commit, type Records } from '../model.js';
 import {
   changesOf,
   goldenContext,
@@ -17,6 +18,7 @@ import {
   workbench,
   type GoldenContext
 } from './command-golden.testing.js';
+import { PgWorkspaceLoader } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
 import { pgAdminAppStore } from './team-app-store.js';
@@ -174,6 +176,52 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
     expect(error).toBeInstanceOf(Error);
     expect(String(error)).toMatch(/receipt stores disagree/);
     expect(await counters(s)).toEqual(before);
+  });
+
+  it('§7 两边回执的保留期边界相同：推送在同一个事务里以同一个时刻写下 Admin 与平台的回执，整整 30 天那一刻两边都有效、再晚 1 毫秒两边都过期', async () => {
+    const bench = await workbench(context, { slug: 'entry-retention', people: [['editor', 'editor']] });
+    const s = new Session(context, bench);
+    const { taskId, head } = await branch(s, 'editor', 'a');
+    const editor = of(bench, 'editor');
+    const next = version(bench, 'next', head, editor, changesOf(bench, {}, category(s, 'next')));
+    const operationId = s.operation();
+    await context.repository.operation(editor, bench.teamId, bench.appId, {
+      type: 'upload',
+      operationId,
+      taskId,
+      expectedHead: head,
+      register: null,
+      commits: [next]
+    });
+    const partition: TeamCommitPartition = { teamId: bench.teamId, appId: bench.appId };
+    const [admin] = (
+      await db.pool.query<{ at: string }>(
+        'SELECT at FROM admin_private.operations WHERE team_id = $1 AND app_id = $2 AND operation_id = $3',
+        [bench.teamId, bench.appId, operationId]
+      )
+    ).rows;
+    const [platform] = (
+      await db.pool.query<{ at: string }>(
+        `SELECT (extract(epoch FROM created_at) * 1000)::bigint AS at FROM rx_team.commit_operations
+         WHERE team_id = $1 AND app_id = $2 AND operation_id = $3`,
+        [bench.teamId, bench.appId, operationId]
+      )
+    ).rows;
+    const at = Number(admin.at);
+    expect(Number(platform.at)).toBe(at);
+    const client = await db.pool.connect();
+    try {
+      const both = async (now: number) => ({
+        admin: await new PgWorkspaceLoader(client, bench.teamId, bench.appId).receipt(operationId, now),
+        platform:
+          (await pgTeamStore(client).readReceipt(partition, operationId, new Date(now - receiptRetentionMs))) !== null
+      });
+      expect(await both(at + receiptRetentionMs - 1)).toEqual({ admin: true, platform: true });
+      expect(await both(at + receiptRetentionMs)).toEqual({ admin: true, platform: true });
+      expect(await both(at + receiptRetentionMs + 1)).toEqual({ admin: false, platform: false });
+    } finally {
+      client.release();
+    }
   });
 
   it('组合命令全有或全无：原地送审草稿时生成预览失败，改标题说明与转为待审核一并回滚', async () => {

@@ -342,7 +342,7 @@ export async function runLiftedCommand(run: LiftedRun, command: LiftedCommand): 
     step,
     command
   );
-  if (scope.events.length === 0 && executes(command)) return platformReplayed(loader, user, command);
+  if (scope.events.length === 0 && executes(command)) return platformReplayed(loader, user, command, env.now);
   return finished(step, command, finish, scope.events);
 }
 
@@ -543,8 +543,8 @@ async function replayed(loader: PgWorkspaceLoader, user: Identity, command: Lift
  * 平台按它的回执重放、没有执行（构建计划 §7）：两个相同的推送同时到达，后到的一方等在引用锁上，平台在锁之下读到先到那一方的回执。先到
  * 那一方已提交，Admin 的回执此刻读得到，按 Admin 的规则重放；读不到说明两边的回执不一致（[G6]），按内部错误拒绝，什么都不写。
  */
-async function platformReplayed(loader: PgWorkspaceLoader, user: Identity, command: LiftedCommand) {
-  if (!(await loader.receipt(command.operationId, Date.now())))
+async function platformReplayed(loader: PgWorkspaceLoader, user: Identity, command: LiftedCommand, now: number) {
+  if (!(await loader.receipt(command.operationId, now)))
     throw new Error(
       `receipt stores disagree on ${command.operationId}: the platform replayed without an Admin receipt`
     );
