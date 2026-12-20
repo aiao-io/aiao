@@ -27,7 +27,7 @@
 --   平台存储（子表在前）。删工作区的一方（夹具、用例与演练；部署不删工作区，D-25）先删工作区自己的 Admin 行（分支、讨论、通知、审计等，
 --   它们对工作区有外键），再删工作区行。
 --
--- 三、团队 × 应用的作用域与读取判定 can_read() / can_manage() / can_read_topic() 按工作区读成员的兼容视图 admin_private.memberships
+-- 三、团队 × 应用的作用域与读取判定 can_read() / can_manage() 按工作区读成员的兼容视图 admin_private.memberships
 --   （202611160001：团队成员 × 团队的工作区），授权函数的 team:<团队> 读 rx_team.members。
 --
 -- 协作专用角色 admin_collaboration 是 NOINHERIT（202611180001）：加入平台命令入口的角色 rx_team_commands（团队 SQL 06 建）时要

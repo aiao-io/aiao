@@ -8,24 +8,27 @@ import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { memberAuditFields } from './audit-details.js';
 import { CollaborationRepository } from './repository.js';
+import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, inviteLifetime } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
- * 成员与邀请命令写下的审计、通知、修订号与 `collab:` 广播的金样（ADMIN-US-290 阶段 M 的 AC#4 判据，构建计划 T1、T5）。
+ * 成员与邀请命令写下的审计、通知、修订号与广播的金样（ADMIN-US-290 阶段 M 的 AC#4 判据，构建计划 T1、T5）。
  *
  * 金样 `team-member-audit.golden.json` 在阶段 M 改动任何东西之前，经当时的命令入口（Admin 引擎，`repository.operation()`）录下：邀请、重发、
  * 撤销；邀请后接受；两名管理者时邀请后拒绝；另一名管理者改角色；同样的权限再提交一次；移出名下有分支与进行中变更请求的成员；移出已停用
  * 的成员；名下有遗留时自己退出；重复接受与重复拒绝；自己把权限清空。每一步记下它写进审计的事件、写进通知表的通知（类别、收件人、详情）、
- * 版本行的修订号与审计条数的增量、回执条数的增量，以及从 `realtime.messages` 读到的 `collab:` 广播。标识、操作 ID、时刻与序号换成占位，
+ * 版本行的修订号与审计条数的增量、回执条数的增量，以及从 `realtime.messages` 读到的广播（当时在 `collab:<团队>:<应用>` 上）。标识、操作 ID、时刻与序号换成占位，
  * 人换成角色名。金样此后不再重录：它是引擎的判据。
  *
  * 阶段 M 起同一组场景经平台的 `rx_team_*` RPC 执行（{@link rpcDriver}），审计、通知、修订号与广播由 Admin 挂在平台成员表与邀请表上的
- * 触发器在 RPC 的事务里写。与金样只差下面四处，各自在 {@link withPhaseMDeltas} 里写明并逐项核对，其余逐项相同：
+ * 触发器在 RPC 的事务里写。与金样只差下面五处，各自在 {@link withPhaseMDeltas} 里写明并逐项核对，其余逐项相同：
  * - 操作 ID 由服务端在每个事务里生成一个（客户端不再给），同一步的审计事件共用它，各步互不相同；
  * - 没有回执：成员与邀请动作不进命令入口的回执表；
  * - 自己把权限清空记成退出（`leave`）：平台的触发器分不清「对自己调权限为空」与「退出」，两者是同一件事；
- * - 接受邀请时成员的邮箱存小写：遗留通知详情里的邮箱是小写的写法。
+ * - 接受邀请时成员的邮箱存小写：遗留通知详情里的邮箱是小写的写法；
+ * - 阶段 E1 起广播在平台的团队频道 `rx:team:<团队>` 上（读法见 `team-broadcast.testing.ts`，解码回金样的形状），撤权事件由平台成员表上的
+ *   触发器发、只在原来可读的成员少了权限时发：移出已停用的成员不再有撤权事件。
  *
  * 另有三处金样的场景碰不到（金样里的人邮箱本来就是小写、客户端按预设的顺序发权限、场景里没有再撤销一次），写在这里以免误会：
  * - 初始管理员的邮箱同样存小写：初始化经 `rx_team.ensure_team()` 建团队，它存 `lower(btrim(email))`（原先按初始化给的写法存），遗留通知
@@ -299,7 +302,8 @@ async function mark(bench: Bench): Promise<Mark> {
     messages: new Set(row.messages)
   };
 }
-const topicOf = (bench: Bench) => `collab:${bench.teamId}:${bench.appId}`;
+/** 工作台所在团队的频道（ADMIN-US-290 阶段 E1 起广播在平台的团队频道上，读出来解码回原来的形状，见 `team-broadcast.testing.ts`）。 */
+const topicOf = (bench: Bench) => teamTopic(bench.teamId);
 
 /** 深度替换：标识与有效期换成占位。 */
 function relabel(value: unknown, labels: Map<string, string>): unknown {
@@ -400,8 +404,10 @@ async function record(bench: Bench, step: string, work: () => Promise<void>): Pr
     `SELECT id::text, event, payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'`,
     [topicOf(bench)]
   );
-  const broadcasts = messages.rows
-    .filter(row => !before.messages.has(row.id))
+  const broadcasts = adminBroadcastsOf(
+    messages.rows.filter(row => !before.messages.has(row.id)),
+    bench.appId
+  )
     .map(row => {
       // realtime.send() 给载荷补的消息标识不比
       const payload = Object.fromEntries(
@@ -602,11 +608,16 @@ function asLeave(entry: unknown): unknown {
 }
 
 /**
- * 阶段 M 起与金样的差异（见文件开头）：没有回执；自己把权限清空记成退出；遗留通知详情里的邮箱是小写的写法。操作 ID 在金样与实际里
+ * 阶段 M 起与金样的差异（见文件开头）：没有回执；自己把权限清空记成退出；遗留通知详情里的邮箱是小写的写法；阶段 E1 起移出已停用的
+ * 成员不再有撤权事件。操作 ID 在金样与实际里
  * 都换成了占位，服务端生成的那一处另在用例里核对。
  */
 function withPhaseMDeltas(golden: Record<string, StepRecord[]>): Record<string, StepRecord[]> {
   const expected = structuredClone(golden);
+  // ADMIN-US-290 阶段 E1：撤权事件改由平台成员表上的触发器发，只在原来可读的成员少了权限时发；本来就停用的成员再被移出一次
+  // 不再发（他本来就不在频道里，原来的 Admin 触发器照样发了一条）
+  for (const step of expected['removal of an already inactive member'])
+    step.broadcasts = step.broadcasts.filter(item => (item as { event: string }).event !== 'revoked');
   for (const steps of Object.values(expected)) for (const step of steps) step.receipts = 0;
   for (const step of expected['self set_permissions([])']) step.audit = step.audit.map(asLeave);
   for (const step of expected['self leave with leftovers'])

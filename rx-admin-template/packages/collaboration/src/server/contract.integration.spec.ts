@@ -142,7 +142,7 @@ async function facts(space: Workspace) {
        (SELECT revision::int FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2) AS revision,
        (SELECT count(*)::int FROM ${teamTables.shared} WHERE team_id = $1 AND app_id = $2) AS shared,
        (SELECT count(*)::int FROM realtime.messages
-          WHERE topic = 'collab:' || $1 || ':' || $2 AND event = 'changed' AND private) AS broadcasts`,
+          WHERE topic = 'rx:team:' || $1 AND event = 'changed' AND private AND payload -> 'ids' ? ('app:' || $2)) AS broadcasts`,
     scope
   );
   return row;

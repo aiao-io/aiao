@@ -3,7 +3,8 @@
 -- ============================================
 -- 授权函数 rx_caller_grants() 与引擎的 authorize() 都要求成员启用、带 read、邮箱已验证；读取一侧原来只看成员行，邮箱未验证的
 -- 成员调用授权函数得到空，经 REST 却读得到主干记录。读取判定因此并进同一个口径，判定只有一个答案：
--- - admin_private.can_read()（主干记录、各只读投影与读取函数的判定）、can_manage()（邀请记录）、can_read_topic()（私有频道），
+-- - admin_private.can_read()（主干记录、各只读投影与读取函数的判定）、can_manage()（邀请记录；阶段 E1 之前另有私有频道的
+--   can_read_topic()，实时改用平台的团队频道之后删掉），
 --   都追加 admin_private.caller_verified()；
 -- - 直接读成员行来放行读取的 public.admin_workspaces 视图（三处定义）与审核收件箱 public.admin_review_inbox() 同样追加；
 -- - public.admin_members 等经 can_read() 判定，随之收紧；邀请预览 admin_invitation_preview() 与授权函数本来就核对邮箱验证。
@@ -41,12 +42,12 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
   )
   SELECT d.name FROM definitions d
   WHERE (
-      -- 三个判定函数自己必须调用 caller_verified()
-      d.name IN ('function admin_private.can_read', 'function admin_private.can_manage', 'function admin_private.can_read_topic')
+      -- 两个判定函数自己必须调用 caller_verified()
+      d.name IN ('function admin_private.can_read', 'function admin_private.can_manage')
       AND d.body NOT LIKE '%caller_verified()%'
     ) OR (
       -- 其余直接读成员行的函数与视图：经判定函数、调用 caller_verified() 或自己核对邮箱验证
-      d.name NOT IN ('function admin_private.can_read', 'function admin_private.can_manage', 'function admin_private.can_read_topic')
+      d.name NOT IN ('function admin_private.can_read', 'function admin_private.can_manage')
       AND d.body LIKE '%admin_private.memberships%'
       AND d.body NOT LIKE '%caller_verified()%'
       AND d.body NOT LIKE '%can_read(%'

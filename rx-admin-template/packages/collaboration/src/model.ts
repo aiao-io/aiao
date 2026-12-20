@@ -902,7 +902,7 @@ export const signalKinds = [
 /** 单个失效类别，见 {@link signalKinds}。 */
 export type SignalKind = (typeof signalKinds)[number];
 /**
- * 命令提交后经私有频道广播的失效通知（事件 `changed`）：只含修订号、类别与标识，不含任何业务内容。
+ * 命令提交后经平台的团队私有频道广播的失效通知（事件 `changed`，编码见 `team-signal.ts`）：只含修订号、类别与标识，不含任何业务内容。
  * `prIds` 是 PR 行或详情有变化的 PR，`noticeUserIds` 是通知有变化（新收到或标为已读）的成员。
  */
 export interface WorkspaceSignal {
@@ -910,15 +910,6 @@ export interface WorkspaceSignal {
   kinds: SignalKind[];
   prIds: string[];
   noticeUserIds: string[];
-}
-/** 撤权事件（事件 `revoked`）：失去读权限的成员。各端把他们移出在线列表，被撤成员锁定团队上下文。 */
-export interface RevocationSignal {
-  revision: number;
-  userIds: string[];
-}
-/** 一个工作区的私有 Realtime 频道：`collab:<团队>:<应用>`（团队与应用标识不含冒号，频道名因此一一对应）。 */
-export function channelTopic(workspace: { teamId: string; appId: string }): string {
-  return `collab:${workspace.teamId}:${workspace.appId}`;
 }
 /** 共享分支的全部记录及其版本：`head` 与摘要的 `head` 一致时内容才与摘要匹配。 */
 export interface SharedRecords {

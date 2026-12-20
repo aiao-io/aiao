@@ -21,6 +21,7 @@ import { assetSchema } from '../schema.testing.js';
 import { commandHandler, type CommandHandler } from './handler.js';
 import { defaultQuota } from './quota.js';
 import type { CollaborationRepository } from './repository.js';
+import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { joinTeam } from './team-members.testing.js';
 import { registerUsers, type TestDatabase } from './test-database.testing.js';
 
@@ -514,7 +515,8 @@ async function mark(context: GoldenContext, bench: Bench): Promise<Mark> {
     rows: views
   };
 }
-const topicOf = (bench: Bench) => `collab:${bench.teamId}:${bench.appId}`;
+/** 工作台所在团队的频道（ADMIN-US-290 阶段 E1 起 Admin 的广播在平台的团队频道上，读出来解码回原来的形状，见 `team-broadcast.testing.ts`）。 */
+const topicOf = (bench: Bench) => teamTopic(bench.teamId);
 
 /** 一步写下的东西（金样里的一项），空的项去掉（{@link compact}）。 */
 export interface StepRecord {
@@ -602,7 +604,7 @@ export interface Work {
 }
 
 /**
- * 执行一步并录下它写下的东西：响应（状态与正文）、修订号、审计条数与回执条数的增量、审计事件、通知、`collab:` 广播，以及各投影的
+ * 执行一步并录下它写下的东西：响应（状态与正文）、修订号、审计条数与回执条数的增量、审计事件、通知、广播（团队频道上这个工作台的，解码回金样的形状），以及各投影的
  * 变化。标识换成占位；还有没换成占位的 UUID 时报错（录制漏了一类标识，不能把随机值写进金样）。部署入口（登记数据模式等）不经命令入口，
  * 由调用方把它的结果或错误换成响应的形状交进来。
  *
@@ -738,14 +740,16 @@ async function noticesSince(pool: pg.Pool, bench: Bench, seq: number, normalise:
     .sort(byJson);
 }
 
-/** 一步发出的 `collab:` 广播：载荷去掉消息标识，修订号录成相对这一步之前的增量，收件人按占位排序。 */
+/** 一步发出的广播（团队频道上这个工作台的，解码回阶段 E1 之前 `collab:` 的形状）：修订号录成相对这一步之前的增量，收件人按占位排序。 */
 async function broadcastsSince(pool: pg.Pool, bench: Bench, before: Mark, normalise: (value: unknown) => unknown) {
   const { rows } = await pool.query<{ id: string; event: string; payload: Record<string, unknown> }>(
-    `SELECT id::text, event, payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'`,
+    `SELECT id::text, event, payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast' ORDER BY inserted_at, id`,
     [topicOf(bench)]
   );
-  return rows
-    .filter(row => !before.messages.has(row.id))
+  return adminBroadcastsOf(
+    rows.filter(row => !before.messages.has(row.id)),
+    bench.appId
+  )
     .map(row => {
       const payload = Object.fromEntries(
         Object.entries(row.payload).filter(([key]) => key !== 'id' && key !== 'revision')

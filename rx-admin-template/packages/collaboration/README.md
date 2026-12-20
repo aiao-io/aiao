@@ -83,10 +83,10 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 
 - 不用命名的预编译语句：`pg` 的参数化查询走无名语句，与 Parse/Bind/Execute 在同一事务里完成；
 - 不用会话级设置与启动参数：连接参数里不带 `statement_timeout` 等（连接池会拒绝或丢弃它们），每个事务开头以 `SET LOCAL` 设语句超时 30 秒、等锁超时 10 秒、事务空闲超时 15 秒，随事务结束失效；
-- 不用 LISTEN / NOTIFY、会话级咨询锁、临时表与跨事务游标：广播是事务里的一次插入（经定义者函数 `admin_private.broadcast()` 调 `realtime.send()`），并发靠行锁与比较交换；只有初始化用到事务级的 `pg_advisory_xact_lock`，事务结束即释放，且初始化以迁移所有者直连执行；
+- 不用 LISTEN / NOTIFY、会话级咨询锁、临时表与跨事务游标：广播是事务里的一次插入（经定义者函数 `admin_private.broadcast()` 调平台的 `rx_team_broadcast()`，最终是 `realtime.send()`），并发靠行锁与比较交换；只有初始化用到事务级的 `pg_advisory_xact_lock`，事务结束即释放，且初始化以迁移所有者直连执行；
 - 连接在借出期间被连接池断开（排队超时等）时，仓储接住连接上的 error 事件、把连接从池里销毁，返回可重试错误，不让进程或 worker 崩溃。
 
-**专用角色的权限**（迁移 `202611180001_service_role.sql`，`service-role.integration.spec.ts` 验证）：只有命令事务用到的表与列权限——治理行只读名称、初始化归属与两个修订号（数据模式与主干保护）、只改这两个修订号，读不到也改不了 `bootstrap_key`，不能新建或删除工作台；主干保护、数据模式、分支元数据、合并预览、审核、版本与字段级变更只读与追加；审计与逐记录变更日志只追加、不可读；每张表上只对它生效的 RLS 策略；广播只能经 `admin_private.broadcast()` 发往 `collab:<团队>:<应用>` 的 `changed` / `revoked` 事件。它不是超级用户，不能绕过 RLS，没有 auth、storage、vault、realtime 的权限，不能建表、改表、改 RLS 策略，也不能 `SET ROLE` 成别的角色。
+**专用角色的权限**（迁移 `202611180001_service_role.sql`，`service-role.integration.spec.ts` 验证）：只有命令事务用到的表与列权限——治理行只读名称、初始化归属与两个修订号（数据模式与主干保护）、只改这两个修订号，读不到也改不了 `bootstrap_key`，不能新建或删除工作台；主干保护、数据模式、分支元数据、合并预览、审核、版本与字段级变更只读与追加；审计与逐记录变更日志只追加、不可读；每张表上只对它生效的 RLS 策略；广播只能经 `admin_private.broadcast()` 把 Admin 的失效通知（`changed`）经平台的 `rx_team_broadcast()` 发往 `rx:team:<团队>`（阶段 E1；专用角色经继承的 `rx_team_commands` 成员资格也能直接调 `rx_team_broadcast()`，载荷同样只能有修订号、类别与标识）。它不是超级用户，不能绕过 RLS，没有 auth、storage、vault、realtime 的权限，不能建表、改表、改 RLS 策略，也不能 `SET ROLE` 成别的角色。
 
 **本机起函数**：`pnpm nx run admin-collaboration:serve-edge` 在 `supabase/edge-runtime:v1.74.0` 容器里加载函数目录，主服务（`scripts/edge-runtime/main`）按线上限额创建 worker（每个请求 CPU 软限 1 秒、硬限 2 秒，内存 256 MB），平台层的失败按线上的状态码回应（启动失败 503 `BOOT_ERROR`、资源上限 546 `WORKER_LIMIT`）。环境变量取自当前进程（同上表的 Edge Function 一栏），`EDGE_PORT`（默认 54329）与 `EDGE_NETWORK`（数据库在 docker 网络里时设置）只给脚本用。
 
@@ -119,12 +119,12 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 
 ### 实时：失效通知、撤权与在线状态
 
-每个工作台一个 Realtime **私有频道** `collab:<团队>:<应用>`（`private: true`）。迁移在 `realtime.messages` 上建两条 RLS：select 只允许该工作台的可读成员（`extension` 为 broadcast 或 presence），insert 只允许可读成员写 presence（供 Presence 上报）；客户端没有任何写广播的权限，广播只由命令事务写入。Realtime 在加入频道与令牌刷新（`setAuth`）时以登录用户身份试读、试写这张表来鉴权。
+实时用平台的私有频道 `rx:team:<团队>`（`private: true`，ADMIN-US-290 阶段 E1；客户端是平台的 `TeamChannel`）。频道授权是平台 SQL 05 在 `realtime.messages` 上的两条 RLS：select 只允许在 `team:<团队>` 作用域上有 read 的成员（`extension` 为 broadcast 或 presence，按授权快照判定），insert 只允许可读成员写 presence；客户端没有任何写广播的权限，广播只由服务端写入。Realtime 在加入频道与令牌刷新（`setAuth`）时以登录用户身份试读、试写这张表来鉴权。Admin 不再另设频道与策略。
 
-- **失效通知**（事件 `changed`）：每条改变状态的命令在事务最后一条语句里把修订号行加一，并以新修订号调用 `realtime.send(payload, 'changed', 'collab:<团队>:<应用>', true)`。载荷只有 `revision`、`kinds`（`members` / `policy` / `schema` / `tasks` / `prs` / `details` / `shared` / `notices` / `audit`）、`prIds` 与 `noticeUserIds`（另有 Realtime 自动加的消息 `id`），由写回的行推导（`server/signal.ts`），不含任何业务内容。广播是事务里的一次插入，事务落地后 Realtime 才从 WAL 读到，回滚则不发。客户端据此只重读变化的部分：工作台页的类别有变化才重读工作台页，否则只读工作台行；点到的变更请求详情标为过期（显示中的照常显示、后台重读）；被点名的成员才重读通知窗口。
-- **撤权事件**（事件 `revoked`，载荷 `revision` 与 `userIds`）：成员失去读权限的同一事务里与失效通知一起写入。其他成员把他移出在线列表，他自己的页面立即锁定（与 ADMIN-US-201 AC#7 相同的锁定路径），时限是一次广播的延迟。
-- **在线状态**：同一频道的 Realtime Presence，键是页面会话，载荷是 `userId` 与当前查看的 `prId`、`recordId`，以及所在的已登记分支 `branchId`（ADMIN-US-254 AC#2：仅在此设备的分支与主干位置为 null，名称不进载荷）；只在查看位置变化时上报，订阅成功（含断线重连）后重新上报，不写数据库、不调用命令接口，也不授予任何权限。离开（关闭页面、退出、被撤权锁定）即从其他成员的列表消失；网络中断（连接不再收发、也没有关闭握手）时由 Realtime 在连接空闲超时后移除，本机隔离栈实测约 60 秒（原先按 45 秒心跳过期），断网一方的页面约 50 秒后因心跳无应答显示「实时连接暂不可用」并转入重连。可见的在线列表没有变化（Presence 重复下发全量状态、非成员会话进出）时页面不重绘。显示时只保留当前有效成员；在线载荷是成员自己上报的，只作协作提示（取值经标识格式校验后以文本显示）。
-- **修订号行保留**：`admin_workspace_versions.revision` 仍是同一工作台写事务的落地顺序。Broadcast 不保证送达，断线期间的消息会丢；客户端靠修订号连续性发现漏收（跳号即整页重读），重连成功或掉线时读一次工作台行，修订号比手里的新就整页重读（补齐），恢复之前不显示「已是最新」之类的结论。广播与修订号行加一在同一条语句里（`UPDATE … RETURNING` 之后直接 `realtime.send`），不多一次往返，写事务在修订号行上的排队时间与改造前相同，只多一次分区表插入。
+- **失效通知**（事件 `changed`）：每条改变状态的命令在事务最后一条语句里把修订号行加一，并以新修订号调用 `admin_private.broadcast(团队, 应用, 载荷)`（定义者函数，只授给专用角色），它把载荷编码成平台的形状、经平台的 `public.rx_team_broadcast()` 发出：`revision` 是 Admin 版本行的修订号，`kinds` 是加了 `admin:` 前缀的类别（`members` / `policy` / `schema` / `tasks` / `prs` / `details` / `shared` / `notices` / `audit`），`ids` 依次是 `app:<应用>`、`pr:<变更请求>` 与 `notice:<收件人>`（另有 Realtime 自动加的消息 `id`），由写回的行推导（`server/signal.ts`，编码与解码见 `team-signal.ts`），不含任何业务内容。广播是事务里的一次插入，事务落地后 Realtime 才从 WAL 读到，回滚则不发。客户端只认这个工作台的 Admin 事件（平台自己的事件与同一个 `team_id` 下别的应用的不转交），据此只重读变化的部分：工作台页的类别有变化才重读工作台页，否则只读工作台行；点到的变更请求详情标为过期（显示中的照常显示、后台重读）；被点名的成员才重读通知窗口。
+- **撤权事件**（事件 `revoked`，载荷 `revision`、`userIds` 与 `keepsRead`）：平台成员表上的触发器在成员失去任何一项权限的同一事务里写入，只被降级、仍持有 read 的成员在 `keepsRead` 里。失去 read 的成员被其他成员移出在线列表，他自己的页面立即锁定（与 ADMIN-US-201 AC#7 相同的锁定路径），时限是一次广播的延迟；只被降级的不锁定，由随后的失效通知重读权限。
+- **在线状态**：同一频道的 Realtime Presence，键是页面会话，载荷是 `userId`、平台自带的 `recordId`，以及 Admin 登记的在线字段：所在的应用 `appId`、当前查看的 `prId` 与所在的已登记分支 `branchId`（ADMIN-US-254 AC#2：仅在此设备的分支与主干位置为 null，名称不进载荷）；频道按 `team_id` 分，在线列表只留同一个应用的会话。只在查看位置变化时上报，订阅成功（含断线重连）后重新上报，不写数据库、不调用命令接口，也不授予任何权限。频道加入之后被服务端关闭时 `TeamChannel` 换一个新频道重新加入。离开（关闭页面、退出、被撤权锁定）即从其他成员的列表消失；网络中断（连接不再收发、也没有关闭握手）时由 Realtime 在连接空闲超时后移除，本机隔离栈实测约 60 秒（原先按 45 秒心跳过期），断网一方的页面约 50 秒后因心跳无应答显示「实时连接暂不可用」并转入重连。可见的在线列表没有变化（Presence 重复下发全量状态、非成员会话进出）时页面不重绘。显示时只保留当前有效成员；在线载荷是成员自己上报的，只作协作提示（取值经标识格式校验后以文本显示）。
+- **修订号行保留**：`admin_workspace_versions.revision` 仍是同一工作台写事务的落地顺序。Broadcast 不保证送达，断线期间的消息会丢；客户端靠修订号连续性发现漏收（跳号即整页重读），重连成功或掉线时读一次工作台行，修订号比手里的新就整页重读（补齐），恢复之前不显示「已是最新」之类的结论。广播与修订号行加一在同一条语句里（`UPDATE … RETURNING` 之后直接调 `admin_private.broadcast()`），不多一次往返，写事务在修订号行上的排队时间与改造前相同，只多一次分区表插入。
 
 ## 版本协议与存储
 

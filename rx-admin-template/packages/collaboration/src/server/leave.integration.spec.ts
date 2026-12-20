@@ -6,6 +6,7 @@ import type { Command, Identity, Permission } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { CollaborationRepository } from './repository.js';
+import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, rpcFailure, setTeamMember } from './team-members.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -22,7 +23,8 @@ let pool: pg.Pool;
 let repository: CollaborationRepository;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
-const topic = (workspace: { teamId: string; appId: string }) => `collab:${workspace.teamId}:${workspace.appId}`;
+/** 工作台所在团队的频道（ADMIN-US-290 阶段 E1）。 */
+const topic = (workspace: { teamId: string; appId: string }) => teamTopic(workspace.teamId);
 
 /** 一个新工作台：管理员加上 `others` 里按角色预设加入的成员（自定义权限加入之后由管理员改）。 */
 async function workbench(admin: Identity, others: readonly [Identity, readonly Permission[]][] = []) {
@@ -197,11 +199,15 @@ describe('退出工作台在 PostgreSQL 上（ADMIN-US-272）', () => {
     const last = (await audit(bench.space)).at(-1)!;
     expect(last).toMatchObject({ actor_id: editor.id, action: 'leave' });
     expect(JSON.stringify(last.details)).not.toContain(editor.email);
-    // 失效通知与撤权事件在同一条语句里写出，修订号相同（同一时刻插入，先后不定）
-    const { rows: broadcasts } = await pool.query<{ event: string; payload: { revision: number; userIds?: string[] } }>(
+    // 失效通知（Admin 的触发器）与撤权事件（平台成员表上的触发器）在同一个事务里写出：解码之后撤权按这次的 Admin 修订号比对
+    const messages = await pool.query<{ event: string; payload: Record<string, unknown> }>(
       `SELECT event, payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'`,
       [topic(bench.space)]
     );
+    const broadcasts = adminBroadcastsOf(messages.rows, bench.space.appId) as {
+      event: string;
+      payload: { revision: number };
+    }[];
     const latest = Math.max(...broadcasts.map(row => row.payload.revision));
     expect(
       broadcasts

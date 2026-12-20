@@ -227,8 +227,7 @@ async function removeLocalFixture(owner, workspace) {
   await transaction(owner, async client => {
     for (const table of workspaceTables)
       await client.query(`DELETE FROM ${table} WHERE team_id = $1 AND app_id = $2`, scope);
-    await client.query("DELETE FROM realtime.messages WHERE topic = 'collab:' || $1 || ':' || $2", scope);
-    // 成员表镜像（ADMIN-US-290 阶段 A）在团队私有频道上发的成员变动广播
+    // 团队私有频道上的广播：Admin 的失效通知（ADMIN-US-290 阶段 E1）与平台成员表上的触发器发的成员变动
     await client.query("DELETE FROM realtime.messages WHERE topic = 'rx:team:' || $1", [workspace.teamId]);
   });
 }

@@ -312,32 +312,51 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
     expect(await privileges()).toEqual(before);
   });
 
-  it('读写不了 auth、storage、vault 与 realtime，只能经定义者函数向协作私有频道广播', async () => {
+  it('读写不了 auth、storage、vault 与 realtime，只能经定义者函数向团队私有频道广播 Admin 的失效通知', async () => {
     for (const sql of [
       'SELECT * FROM auth.users',
       'INSERT INTO auth.users(id) VALUES (gen_random_uuid())',
       'SELECT * FROM storage.objects',
       'SELECT * FROM vault.secrets',
       'SELECT * FROM realtime.messages',
-      "INSERT INTO realtime.messages(topic, extension, payload) VALUES ('collab:x:y', 'broadcast', '{}')",
-      "SELECT realtime.send('{}', 'changed', 'collab:x:y', true)"
+      "INSERT INTO realtime.messages(topic, extension, payload) VALUES ('rx:team:x', 'broadcast', '{}')",
+      "SELECT realtime.send('{}', 'changed', 'rx:team:x', true)"
     ])
       expect(await asService(sql), sql).toMatch(/permission denied|does not exist/);
-    expect(await asService(`SELECT admin_private.broadcast('{"revision":1}', 'changed', 'collab:x:y')`)).toBe('ok');
-    for (const [event, topic] of [
-      ['changed', 'other-app:topic'],
-      ['changed', 'collab:x'],
-      ['presence', 'collab:x:y'],
-      ['changed', 'collab:x:y:z']
-    ])
-      expect(await asService('SELECT admin_private.broadcast($1, $2, $3)', ['{}', event, topic]), topic).toMatch(
-        /only sends collaboration invalidations/
-      );
+    // ADMIN-US-290 阶段 E1：Admin 的载荷编码成平台的形状（类别加 admin: 前缀，标识分 app:、pr:、notice:），经平台的
+    // rx_team_broadcast() 发到团队频道 rx:team:<团队>
+    const payload = { revision: 7, kinds: ['prs', 'notices'], prIds: ['pr-1'], noticeUserIds: ['user-1'] };
+    expect(await asService('SELECT admin_private.broadcast($1, $2, $3)', [workspace.teamId, 'assets', payload])).toBe(
+      'ok'
+    );
+    const { rows } = await owner.query<{ event: string; payload: Record<string, unknown>; private: boolean }>(
+      `SELECT event, payload, private FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'
+       ORDER BY inserted_at DESC, id DESC LIMIT 1`,
+      [`rx:team:${workspace.teamId}`]
+    );
+    expect(rows).toEqual([
+      {
+        event: 'changed',
+        private: true,
+        payload: {
+          id: expect.any(String),
+          revision: 7,
+          kinds: ['admin:prs', 'admin:notices'],
+          ids: ['app:assets', 'pr:pr-1', 'notice:user-1']
+        }
+      }
+    ]);
+    // 平台的校验照旧把关：没有修订号、不认识的团队都拒绝
+    for (const [team, body] of [
+      [workspace.teamId, { kinds: ['prs'], prIds: [], noticeUserIds: [] }],
+      [randomUUID(), payload]
+    ] as const)
+      expect(await asService('SELECT admin_private.broadcast($1, $2, $3)', [team, 'assets', body])).toBe('invalid');
     // 普通登录用户不能调用这个广播函数
     expect(
       (
         await owner.query(
-          "SELECT has_function_privilege('authenticated', 'admin_private.broadcast(jsonb, text, text)', 'EXECUTE') AS allowed"
+          "SELECT has_function_privilege('authenticated', 'admin_private.broadcast(text, text, jsonb)', 'EXECUTE') AS allowed"
         )
       ).rows[0]
     ).toEqual({ allowed: false });
@@ -358,7 +377,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       'SET ROLE postgres',
       'SET ROLE service_role',
       'SET ROLE authenticated',
-      "CREATE OR REPLACE FUNCTION admin_private.broadcast(payload jsonb, event text, topic text) RETURNS void LANGUAGE sql AS 'SELECT 1'"
+      "CREATE OR REPLACE FUNCTION admin_private.broadcast(p_team_id text, p_app_id text, p_payload jsonb) RETURNS void LANGUAGE sql AS 'SELECT 1'"
     ])
       expect(await asService(sql), sql).toMatch(/permission denied|must be owner|must be member/);
     // 没有授权选项：转授只得到「没有授予任何权限」的警告，anon 仍然没有权限

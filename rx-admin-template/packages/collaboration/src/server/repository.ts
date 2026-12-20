@@ -3,7 +3,6 @@ import { parseCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange
 import type { Pool, PoolClient } from 'pg';
 import { uuidv7 } from '../commit.js';
 import {
-  channelTopic,
   CollaborationError,
   demand,
   signalKinds,
@@ -246,13 +245,9 @@ export class CollaborationRepository {
            UPDATE public.admin_workspace_versions SET revision = revision + 1, audit_count = audit_count + 1
            WHERE team_id = $1 AND app_id = $2 RETURNING revision
          )
-         SELECT admin_private.broadcast(jsonb_build_object('revision', version.revision) || $3::jsonb, 'changed', $4)
+         SELECT admin_private.broadcast($1, $2, jsonb_build_object('revision', version.revision) || $3::jsonb)
          FROM version`,
-        [
-          ...scope,
-          JSON.stringify({ kinds, prIds: [], noticeUserIds: [...new Set(noticed)].sort() }),
-          channelTopic({ teamId: input.teamId, appId: input.appId })
-        ]
+        [...scope, JSON.stringify({ kinds, prIds: [], noticeUserIds: [...new Set(noticed)].sort() })]
       );
       return { before, after };
     });

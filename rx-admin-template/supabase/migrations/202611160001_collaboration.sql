@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS public.admin_workspace_versions (
 );
 -- 读取判定与授权函数 rx_caller_grants()、引擎的 authorize() 同口径（ADMIN-US-280）：成员启用、带 read、邮箱已验证。
 -- 邮箱验证读 GoTrue 维护的 auth.users.email_confirmed_at，用 plpgsql：函数体在调用时才解析，没有认证服务的临时库也能执行本迁移。
--- 读取判定的加固版本是每一处的唯一定义：本文件与之后定义或改写读取判定的迁移（202611170004 的 can_manage / can_read_topic、
+-- 读取判定的加固版本是每一处的唯一定义：本文件与之后定义或改写读取判定的迁移（202611170004 的 can_manage、
 -- admin_workspaces 的三处定义、202612080265 的审核收件箱）都直接写成加固后的版本，全量重跑到任何一个文件都不会换回只看成员行的版本；
 -- 202612130280 在末尾核对这一点。
 CREATE OR REPLACE FUNCTION admin_private.caller_verified()

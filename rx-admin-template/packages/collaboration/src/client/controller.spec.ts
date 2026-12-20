@@ -15,6 +15,7 @@ import {
   type PullRequest,
   type PullRequestDetail,
   type Records,
+  type WorkspaceSignal,
   type WorkspaceSummary
 } from '../model.js';
 import { CollaborationReader, type WorkspaceEntry } from '../reader.js';
@@ -22,6 +23,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { legacyMerge } from '../server/legacy-merge.testing.js';
 import { MemoryWorkspace } from '../server/memory.testing.js';
+import { teamSignalPayload } from '../team-signal.js';
 import { answerTabs } from './account-channel.js';
 import type { UpdatePlan } from './branch-update.js';
 import { carryRefusal } from './carry.js';
@@ -3618,15 +3620,33 @@ async function joined(opts: { readonly noDocument?: boolean } = {}) {
     revision,
     team,
     status,
+    // 服务端在团队频道上发的 Admin 失效通知（ADMIN-US-290 阶段 E1，编码见 team-signal.ts）
     signal: (payload: Record<string, unknown>) =>
       handler(
         'broadcast',
         'changed'
-      )({ event: 'changed', payload: { kinds: [], prIds: [], noticeUserIds: [], ...payload } }),
+      )({
+        event: 'changed',
+        payload: teamSignalPayload(
+          { kinds: [], prIds: [], noticeUserIds: [], ...payload } as unknown as WorkspaceSignal,
+          'assets'
+        )
+      }),
     revoke: (userIds: string[]) =>
       handler('broadcast', 'revoked')({ event: 'revoked', payload: { revision: revision + 1, userIds } }),
+    // 在线状态按平台的形状上报（记录用平台自带的 recordId，变更请求与所在分支是 Admin 登记的在线字段）
     presence: (state: Record<string, Record<string, unknown>[]>) => {
-      channel.presenceState.mockReturnValue(state as never);
+      const platform = Object.fromEntries(
+        Object.entries(state).map(([key, metas]) => [
+          key,
+          metas.map(({ prId, branchId, ...rest }) =>
+            prId === undefined && branchId === undefined ?
+              rest
+            : { ...rest, fields: { appId: 'assets', prId, branchId } }
+          )
+        ])
+      );
+      channel.presenceState.mockReturnValue(platform as never);
       handler('presence', 'sync')({});
     }
   };
@@ -3976,7 +3996,7 @@ describe('Realtime 失效通知按修订号推进，只重读变化的部分（A
     expect(version).toHaveBeenCalled();
     await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
   });
-  it('频道被服务端关闭后重新加入：realtime-js 不会自动重订阅已关闭的频道，订阅成功照常上报在线状态（ADMIN-US-263 AC#4）', async () => {
+  it('加入之后频道被服务端关闭：平台的 TeamChannel 换一个新频道重新加入（realtime-js 不会自动重订阅已关闭的频道），订阅成功照常上报在线状态（ADMIN-US-263 AC#4、ADMIN-US-290 阶段 E1）', async () => {
     const { controller, status, channel } = await joined();
     const client = vi.mocked(createClient).mock.results.at(-1)!.value as {
       channel: ReturnType<typeof vi.fn>;
@@ -3987,6 +4007,7 @@ describe('Realtime 失效通知按修订号推进，只重读变化的部分（A
       head: root
     });
     expect(client.channel).toHaveBeenCalledTimes(1);
+    status('SUBSCRIBED');
     status('CLOSED');
     expect(client.channel).toHaveBeenCalledTimes(2);
     expect(channel.subscribe).toHaveBeenCalledTimes(2);
@@ -4021,7 +4042,11 @@ describe('Realtime Presence 与撤权（ADMIN-US-219 AC#3、AC#4）', () => {
       head: root
     });
     status('SUBSCRIBED');
-    expect(channel.track).toHaveBeenCalledWith({ userId: 'alice', prId: 'pr', recordId: null, branchId: 'task' });
+    expect(channel.track).toHaveBeenCalledWith({
+      userId: 'alice',
+      recordId: null,
+      fields: { appId: 'assets', prId: 'pr', branchId: 'task' }
+    });
     presence({
       s1: [{ userId: 'alice', prId: 'pr', recordId: null, branchId: null }],
       s2: [{ userId: 'stranger', prId: null, recordId: null, branchId: null }]
@@ -4038,7 +4063,11 @@ describe('Realtime Presence 与撤权（ADMIN-US-219 AC#3、AC#4）', () => {
       head: root
     });
     status('SUBSCRIBED');
-    expect(channel.track).toHaveBeenLastCalledWith({ userId: 'alice', prId: null, recordId: null, branchId: 'task' });
+    expect(channel.track).toHaveBeenLastCalledWith({
+      userId: 'alice',
+      recordId: null,
+      fields: { appId: 'assets', prId: null, branchId: 'task' }
+    });
     controller.snapshot = {
       ...controller.snapshot!,
       members: [
@@ -4437,6 +4466,12 @@ describe('评审回归：同步、回执、离线读取、通知修订号、撤�
     expect(online()).toEqual(['alice']);
     team.mockResolvedValueOnce(teamPageOf({ ...controller.snapshot!, revision: revision + 2, members }));
     await controller.refresh();
+    // 被撤的会话被 Realtime 踢出频道，重新加入之后是一个新会话（平台在他的会话都离开之前一直把他从在线列表去掉）
+    presence({ s1: [{ userId: 'alice', prId: null, recordId: null, branchId: null }] });
+    presence({
+      s1: [{ userId: 'alice', prId: null, recordId: null, branchId: null }],
+      s3: [{ userId: 'bob', prId: null, recordId: null, branchId: null }]
+    });
     expect(online()).toEqual(['alice', 'bob']);
   });
 });
@@ -5310,7 +5345,7 @@ describe('离线开工（ADMIN-US-252）', () => {
     await cold.reconnect();
     expect(cold.online).toBe(true);
     expect(client.channel).toHaveBeenCalledTimes(1);
-    expect(client.channel).toHaveBeenCalledWith('collab:team:assets', expect.anything());
+    expect(client.channel).toHaveBeenCalledWith('rx:team:team', expect.anything());
     await cold.reconnect();
     expect(client.channel).toHaveBeenCalledTimes(1);
   });
@@ -5347,7 +5382,7 @@ describe('离线开工（ADMIN-US-252）', () => {
     expect(cold.workspace).toMatchObject({ teamId: 'team', appId: 'assets' });
     expect(team).toHaveBeenCalled();
     expect(cold.snapshot).not.toBeNull();
-    expect(client.channel).toHaveBeenCalledExactlyOnceWith('collab:team:assets', expect.anything());
+    expect(client.channel).toHaveBeenCalledExactlyOnceWith('rx:team:team', expect.anything());
     expect(cold.task).not.toBeNull();
   });
 });

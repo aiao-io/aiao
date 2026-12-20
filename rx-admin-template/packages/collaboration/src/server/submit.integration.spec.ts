@@ -10,6 +10,7 @@ import { pgReadSource } from './pg-read.js';
 import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
+import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -286,12 +287,14 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       );
     /** 工作区频道上最近一条失效通知里点名的通知收件人。 */
     const lastNoticed = async () => {
-      const { rows } = await pool.query<{ payload: { noticeUserIds: string[] } }>(
-        `SELECT payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'
-         ORDER BY inserted_at DESC, id DESC LIMIT 1`,
-        [`collab:${seed.teamId}:${seed.appId}`]
+      // 团队频道上这个工作台的 Admin 失效通知（ADMIN-US-290 阶段 E1），解码回 noticeUserIds
+      const { rows } = await pool.query<{ event: string; payload: Record<string, unknown> }>(
+        `SELECT event, payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'
+           AND payload -> 'kinds' ?| ARRAY['admin:audit']
+         ORDER BY inserted_at DESC, (payload ->> 'revision')::int DESC LIMIT 1`,
+        [teamTopic(seed.teamId)]
       );
-      return rows[0].payload.noticeUserIds;
+      return (adminBroadcastsOf(rows, seed.appId)[0].payload as { noticeUserIds: string[] }).noticeUserIds;
     };
     // 编辑者送审：审核者收到被请求审核，送审人自己没有
     await asEditor({ type: 'task', id: 'task', name: 'Task', expectedHead: root });

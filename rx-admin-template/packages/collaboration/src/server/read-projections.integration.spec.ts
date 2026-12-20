@@ -37,6 +37,7 @@ import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
+import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { teamRecordsOf } from './team-keys.js';
 import { asMember, inviteLifetime, joinTeam, setTeamMember } from './team-members.testing.js';
 import { mergeMessage } from './team-rules.js';
@@ -45,8 +46,9 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 
 /**
  * ADMIN-US-219 的数据库边界：public 下的只读投影与读取函数按成员资格裁决可见范围（跨团队、跨应用、被撤成员、匿名一律读不到，
- * 通知与回执只读本人的，邀请只对管理者可见），任何写入都被拒绝，敏感列不出现在投影里；私有频道的 realtime.messages 策略
- * 只让可读成员接收广播与在线状态、只能上报在线状态；命令事务提交后才有广播，回滚则没有，载荷只含修订号、类别与标识。
+ * 通知与回执只读本人的，邀请只对管理者可见），任何写入都被拒绝，敏感列不出现在投影里；团队私有频道（平台的 realtime.messages
+ * 策略，ADMIN-US-290 阶段 E1 起 Admin 不再另设频道）只让可读成员接收广播与在线状态、只能上报在线状态；命令事务提交后才有广播，
+ * 回滚则没有，载荷只含修订号、类别与标识。
  * 身份按 PostgREST 与 Realtime 的做法注入：`SET LOCAL ROLE` 加 `request.jwt.claims`。
  */
 let db: TestDatabase;
@@ -64,7 +66,8 @@ const own = { teamId, appId: 'assets' };
 const otherTeam = { teamId: randomUUID(), appId: 'assets' };
 // 成员资格按团队算（ADMIN-US-290 阶段 M）：另一个应用的工作台放在另一个团队里，两边的成员才互不相同
 const otherApp = { teamId: randomUUID(), appId: 'other-app' };
-const topic = (workspace: { teamId: string; appId: string }) => `collab:${workspace.teamId}:${workspace.appId}`;
+// 失效通知与撤权事件在平台的团队私有频道上（ADMIN-US-290 阶段 E1）：频道按团队，三个工作台各在自己的团队里
+const topic = (workspace: { teamId: string; appId: string }) => teamTopic(workspace.teamId);
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 const op = (actor: Identity, data: Record<string, unknown>, workspace = own) =>
   repository.operation(actor, workspace.teamId, workspace.appId, command(data));
@@ -797,8 +800,10 @@ describe('ADMIN-US-219 public read projections and private channel authorization
 });
 
 describe('ADMIN-US-219 broadcast invalidation in the command transaction', () => {
-  /** 某个频道上全部广播的事件名与载荷，按写入顺序。 */
-  /** 工作区频道上的广播（按写入顺序）。每一条都必须是私有消息：公开频道不经 RLS 鉴权，任何人都能订阅同名频道。 */
+  /**
+   * 工作台所在团队频道上的全部广播（按写入顺序，含平台自己的成员事件）。每一条都必须是私有消息：公开频道不经 RLS 鉴权，
+   * 任何人都能订阅同名频道。
+   */
   const messages = async (workspace: { teamId: string; appId: string }) => {
     const { rows } = await pool.query<{ event: string; payload: Record<string, unknown>; private: boolean }>(
       `SELECT event, payload, private FROM realtime.messages
@@ -817,18 +822,28 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
         )
       ).rows[0].revision
     );
-  const allowedKinds = ['members', 'policy', 'schema', 'tasks', 'prs', 'details', 'shared', 'notices', 'audit'];
-  /** 失效通知的白名单：Realtime 自动加的消息 ID，加上修订号、类别与标识，别的什么都没有。 */
+  /** Admin 的失效通知（团队频道上带 `admin:` 类别的 `changed`，见 `team-signal.ts`），原样载荷。 */
+  const adminMessages = async (workspace: { teamId: string; appId: string }) =>
+    (await messages(workspace)).filter(
+      message => message.event === 'changed' && adminBroadcastsOf([message], workspace.appId).length > 0
+    );
+  /** 解码回失效通知的形状（修订号、类别、变更请求与通知收件人）。 */
+  const decoded = (payload: Record<string, unknown>) =>
+    adminBroadcastsOf([{ event: 'changed', payload }], 'assets')[0].payload;
+  const allowedKinds = ['members', 'policy', 'schema', 'tasks', 'prs', 'details', 'shared', 'notices', 'audit'].map(
+    kind => `admin:${kind}`
+  );
+  /** 失效通知的白名单：Realtime 自动加的消息 ID，加上修订号、类别与标识（平台的载荷形状），别的什么都没有。 */
   const assertSignal = (payload: Record<string, unknown>) => {
-    expect(Object.keys(payload).sort()).toEqual(['id', 'kinds', 'noticeUserIds', 'prIds', 'revision']);
+    expect(Object.keys(payload).sort()).toEqual(['id', 'ids', 'kinds', 'revision']);
     expect(Number.isSafeInteger(payload['revision'])).toBe(true);
     expect((payload['kinds'] as string[]).every(kind => allowedKinds.includes(kind))).toBe(true);
-    for (const key of ['prIds', 'noticeUserIds'])
-      expect((payload[key] as unknown[]).every(value => typeof value === 'string')).toBe(true);
+    expect((payload['ids'] as unknown[]).every(value => typeof value === 'string')).toBe(true);
   };
 
   it('sends one invalidation per committed command carrying the new revision, the kinds and the ids only', async () => {
     const before = (await messages(own)).length;
+    const elsewhere = await messages(otherTeam);
     await op(admin, {
       type: 'reply',
       threadId: 'thread',
@@ -839,26 +854,26 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
     expect(sent.map(message => message.event)).toEqual(['changed']);
     const [{ payload }] = sent;
     assertSignal(payload);
-    expect(payload).toMatchObject({
+    expect(decoded(payload)).toEqual({
       revision: await revision(),
       kinds: ['details', 'notices', 'audit'],
       prIds: ['pr-2'],
       noticeUserIds: [reviewer.id]
     });
     expect(JSON.stringify(sent)).not.toContain('A body that must not travel');
-    // 其他工作区的频道上没有任何东西
-    expect(await messages(otherTeam)).toEqual([]);
+    // 其他团队的频道上没有多出任何东西（那里只有它自己初始化时平台发的事件）
+    expect(await messages(otherTeam)).toEqual(elsewhere);
   });
 
   it('marks shared, task and member changes with their kinds', async () => {
-    const before = (await messages(own)).length;
+    const before = (await adminMessages(own)).length;
     await op(admin, { type: 'task', id: 'task-3', name: 'Third', expectedHead: sharedHead });
     await op(admin, { type: 'subscribe', prId: 'pr-2', subscribed: false });
     await op(admin, { type: 'policy', stages: [], expectedVersion: 2 });
-    const sent = (await messages(own)).slice(before).map(message => message.payload);
+    const sent = (await adminMessages(own)).slice(before).map(message => message.payload);
     sent.forEach(assertSignal);
     // 修改主干保护会通知其他成员（ADMIN-US-243 AC#9），这一条带上 notices；订阅不再写审计（ADMIN-US-259），它的广播没有 audit
-    expect(sent.map(payload => payload['kinds'])).toEqual([
+    expect(sent.map(payload => decoded(payload)['kinds'])).toEqual([
       ['tasks', 'audit'],
       ['prs'],
       ['policy', 'notices', 'audit']
@@ -872,18 +887,24 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
     await registerUsers(db, [member]);
     await joinTeam(pool, teamId, admin, member, ['read']);
     const before = (await messages(own)).length;
-    // 移出经平台的成员命令（ADMIN-US-290 阶段 M）：Admin 挂在平台成员表上的触发器在同一个事务里写下两条消息（插入时间相同），
-    // Realtime 提交后按写入顺序一并广播
+    // 移出经平台的成员命令（ADMIN-US-290 阶段 M）：平台成员表上的触发器在同一个事务里发撤权与成员变更（带平台的团队修订号），
+    // Admin 挂在成员表上的触发器发 Admin 的失效通知（阶段 E1 起 Admin 不再另发撤权）；Realtime 提交后按写入顺序一并广播
     await setTeamMember(pool, teamId, admin, member.id, []);
     const sent = (await messages(own)).slice(before);
-    expect(sent.map(message => message.event).sort()).toEqual(['changed', 'revoked']);
-    const changed = sent.find(message => message.event === 'changed')!.payload;
-    assertSignal(changed);
-    expect(changed).toMatchObject({ revision: await revision(), kinds: ['members', 'audit'] });
+    expect(sent.map(message => message.event).sort()).toEqual(['changed', 'changed', 'revoked']);
+    const changed = sent.filter(message => message.event === 'changed').map(message => message.payload);
+    const adminChanged = changed.filter(payload => adminBroadcastsOf([{ event: 'changed', payload }], 'assets').length);
+    expect(adminChanged).toHaveLength(1);
+    assertSignal(adminChanged[0]);
+    expect(decoded(adminChanged[0])).toMatchObject({ revision: await revision(), kinds: ['members', 'audit'] });
+    const { rows } = await pool.query<{ revision: string }>('SELECT revision FROM rx_team.teams WHERE team_id = $1', [
+      teamId
+    ]);
     expect(sent.find(message => message.event === 'revoked')!.payload).toEqual({
       id: expect.any(String),
-      revision: await revision(),
-      userIds: [member.id]
+      revision: Number(rows[0].revision),
+      userIds: [member.id],
+      keepsRead: []
     });
   });
 
@@ -918,10 +939,8 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
         operationId: 'probe',
         quota: defaultQuota
       }).save(stateChanges(state, after), noEffects(), Date.now());
-      const pending = await pool.query(`SELECT 1 FROM realtime.messages WHERE topic = $1 AND payload ? 'revision'`, [
-        topic(own)
-      ]);
-      expect(pending.rows.length).toBe(once.length);
+      // 另一个连接读不到事务里还没提交的广播
+      expect(await messages(own)).toHaveLength(once.length);
       await client.query('ROLLBACK');
     } finally {
       client.release();

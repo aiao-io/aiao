@@ -26,7 +26,6 @@ import {
   type QuotaSettings,
   type Records,
   type Resolution,
-  type RevocationSignal,
   type SchemaManifest,
   type SharedRecords,
   type SignalKind,
@@ -874,7 +873,7 @@ export class CollaborationController extends EventTarget {
     this.source = supabaseReadSource(this.session.auth);
     this.feed = new WorkspaceFeed(this.session.auth, {
       changed: signal => this.onSignal(signal),
-      revoked: signal => this.onRevoked(signal),
+      revoked: userIds => this.onRevoked(userIds),
       presence: sessions => this.onPresence(sessions),
       status: status => this.onFeedStatus(status)
     });
@@ -3068,8 +3067,8 @@ export class CollaborationController extends EventTarget {
     this.changed();
   }
   /** 撤权事件：自己被撤权立即锁定（停止接收频道消息、锁定团队上下文）；他人被撤权立即从在线列表移除。 */
-  private onRevoked(signal: RevocationSignal): void {
-    if (this.user && signal.userIds.includes(this.user.id)) {
+  private onRevoked(userIds: string[]): void {
+    if (this.user && userIds.includes(this.user.id)) {
       // 本页正在退出（ADMIN-US-272）：由退出的结果锁定；同一浏览器的另一个标签页刚退出：照常锁定，不当作被移出、不报错
       if (this.leaving) return;
       if (this.tasks.ledger.leftWorkbench(this.user.id)) {
@@ -3081,7 +3080,8 @@ export class CollaborationController extends EventTarget {
       void this.failure(new CollaborationError('revoked', '你已不是工作台的成员，工作台里的修改已锁定'));
       return;
     }
-    for (const id of signal.userIds) this.revokedUsers.set(id, signal.revision);
+    // 撤权事件来自平台的成员触发器、带的是平台的修订号：按此刻读到的 Admin 修订号记下，团队页读到更新的修订号且他又有 read 时不再扣掉
+    for (const id of userIds) this.revokedUsers.set(id, this.snapshot?.revision ?? 0);
     if (this.snapshot) this.snapshot = { ...this.snapshot, presence: this.visibleSessions(this.snapshot) };
     this.changed();
   }
@@ -3174,10 +3174,7 @@ export class CollaborationController extends EventTarget {
     this.live = recovered;
     if (recovered && this.message === realtimeUnavailable) this.notify('');
     if (!recovered) this.notify(realtimeUnavailable, 'warning');
-    // 频道被服务端关闭后 realtime-js 不会自动重订阅已关闭的频道：重新加入一个（旧的被 start 里的 stop 撤销，迟到的回调一律丢弃）。
-    // 只在 CLOSED 时重启：订阅被拒是 CHANNEL_ERROR、加入超时是 TIMED_OUT，频道仍会随套接字重连自行重试，重启反而会空转
-    if (status === 'CLOSED' && this.workspace && this.user && this.feed)
-      this.feed.start(this.workspace, { userId: this.user.id, sessionId: this.sessionId });
+    // 频道被服务端关闭（CLOSED）时平台的 TeamChannel 自己换一个新频道重新加入（ADMIN-US-290 阶段 E1），这里只按状态提示与补齐
     if (recovered || lost) void this.catchUp().catch(error => this.failure(error));
     this.changed();
   }

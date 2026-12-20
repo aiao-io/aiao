@@ -802,10 +802,10 @@ async function main() {
       dataUnchanged: JSON.stringify(dataBefore) === JSON.stringify(dataAfter),
       rlsOnEveryProductTable: productTables.every(relation => relation.rls),
       noProductTableInRealtimePublication: published.length === 0,
-      // 产品的两条频道策略、平台生产权限脚本的日志通知策略 rx_changes_receive（ADMIN-US-281）与团队 SQL 05 的团队频道两条策略
-      // rx_team_receive、rx_team_presence（ADMIN-US-290）
+      // 平台生产权限脚本的日志通知策略 rx_changes_receive（ADMIN-US-281）与团队 SQL 05 的团队频道两条策略 rx_team_receive、
+      // rx_team_presence（ADMIN-US-290）；产品自己的 collab: 频道策略随阶段 E1 删掉，实时只走平台的团队频道
       realtimeMessagePolicies:
-        firstCatalog.policies.filter(row => row.schemaname === 'realtime').length === 5 &&
+        firstCatalog.policies.filter(row => row.schemaname === 'realtime').length === 3 &&
         ['rx_changes_receive', 'rx_team_receive', 'rx_team_presence'].every(name =>
           firstCatalog.policies.some(row => row.schemaname === 'realtime' && row.policyname === name)
         ),

@@ -648,13 +648,8 @@ export function fixtureService(options) {
     if (catalog) await client.query(unpublishTeams, [teams]);
     for (const table of workspaceTables)
       await client.query(`DELETE FROM ${table} WHERE team_id = ANY($1::text[])`, [teams]);
-    // Realtime 只按天分区定期清理，测试数据随团队一起删掉
-    await client.query(
-      "DELETE FROM realtime.messages WHERE topic LIKE 'collab:%' AND split_part(topic, ':', 2) = ANY($1::text[])",
-      [teams]
-    );
-    // 成员表镜像到 rx_team.members（ADMIN-US-290 阶段 A）时，平台的触发器在团队私有频道 rx:team:<团队> 上发成员变动的广播；
-    // 镜像的团队行与成员行随上面删工作区与成员行一起删掉
+    // Realtime 只按天分区定期清理，测试数据随团队一起删掉：团队私有频道 rx:team:<团队> 上 Admin 的失效通知（ADMIN-US-290 阶段 E1）
+    // 与平台成员表上的触发器发的成员变动；团队行与成员行随上面删工作区与成员行一起删掉
     await client.query(
       "DELETE FROM realtime.messages WHERE topic = ANY (SELECT 'rx:team:' || t FROM unnest($1::text[]) AS t)",
       [teams]

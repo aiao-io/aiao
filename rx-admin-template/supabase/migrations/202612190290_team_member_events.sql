@@ -2,7 +2,7 @@
 -- 平台成员与邀请命令上的 Admin 规则与事件（ADMIN-US-290 阶段 M，AC#3、AC#4；构建计划 M3、M7、M12、M13）
 -- ============================================
 -- 阶段 M 起成员与邀请只经平台的 rx_team_* RPC 写（团队 SQL 03、04，客户端直接调用）。Admin 在平台的 rx_team.members 与
--- rx_team.invitations 上挂触发器，在 RPC 自己的事务里补上平台没有的三条规则，并写下 Admin 的审计、通知、修订号与 collab: 广播：
+-- rx_team.invitations 上挂触发器，在 RPC 自己的事务里补上平台没有的三条规则，并写下 Admin 的审计、通知、修订号与团队频道上的广播：
 -- 同一个事务，与成员和邀请的改动一起成立或一起回滚，客户端绕不过。
 --
 -- 一、BEFORE 规则（名字以 admin_ 开头，排在平台的 invitations_permission_sets 之前触发）：
@@ -19,9 +19,9 @@
 --     审计与广播）。成员把自己停用一律记成退出（leave）：触发器分不清「对自己调权限为空」与 rx_team_leave，两者是同一件事。接受邀请让
 --     停用的成员重新启用（操作者就是他自己）不记：邀请的触发器记接受。其余记成调成员（member）：调整前后都有效、不是调整自己、权限
 --     集合确实变了时给他写一条「角色变更」；失去 read 时，名下还有进行中的分支或变更请求就给此刻全部有效的成员管理者各写一条「成员离开
---     后的遗留」（被移出时另带执行移出的人）。失去 read（含本来就停用的成员再被移出一次）时另发 revoked。
+--     后的遗留」（被移出时另带执行移出的人）。撤权事件 revoked 由平台成员表上的触发器发（带 keepsRead，ADMIN-US-290 阶段 E1）。
 --   审计详情与引擎的白名单（协作包 audit-details.ts 的 memberAuditFields）、快照（脱敏邮箱与角色）逐项相同；每个团队的每个工作区
---   （部署里只有一个）各写一份：审计、通知、版本行修订号与审计条数各加一，再以新修订号在 collab:<团队>:<应用> 上广播 changed。
+--   （部署里只有一个）各写一份：审计、通知、版本行修订号与审计条数各加一，再以新修订号在团队频道 rx:team:<团队> 上广播 changed。
 --   一个事务一个操作 ID（admin.team_operation，事务内有效）。团队没有任何工作区时报错（失败关闭）：没有地方审计，就不让成员改动提交。
 -- 三、阶段 M 的引擎经 lock_members() 共享锁团队的全部成员行；ADMIN-US-290 阶段 C 起 Admin 专属命令按平台的锁顺序只锁用到的成员行
 --   （团队行 FOR NO KEY UPDATE → 平台的 rx_team.pull_members()，构建计划 C10、§6），lock_members() 随之删掉。降级与批准照旧不能交错：
@@ -116,9 +116,10 @@ REVOKE ALL ON FUNCTION admin_private.member_email(text, text) FROM PUBLIC, anon,
 
 -- 在一个工作区里写下一次成员或邀请事件：审计（详情外面包上事件的标识、操作者、动作、操作 ID 与时刻）、通知（p_notices：每项
 -- {userId, kind, details}）、版本行的修订号与审计条数各加一，再以新修订号广播 changed（类别按 signalKinds 的顺序：members、notices、
--- audit，收件人按标识排序）；p_revoked 不为空时另发 revoked
+-- audit，收件人按标识排序；经 admin_private.broadcast() 发在团队频道上）
+DROP FUNCTION IF EXISTS admin_private.publish_team_event(text, text, text, text, jsonb, jsonb, text);
 CREATE OR REPLACE FUNCTION admin_private.publish_team_event(
-  p_team_id text, p_app_id text, p_actor text, p_action text, p_details jsonb, p_notices jsonb, p_revoked text)
+  p_team_id text, p_app_id text, p_actor text, p_action text, p_details jsonb, p_notices jsonb)
 RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -126,7 +127,6 @@ DECLARE
   v_id text := pg_catalog.gen_random_uuid()::text;
   v_operation text := admin_private.team_operation();
   v_revision bigint;
-  v_topic text := 'collab:' || p_team_id || ':' || p_app_id;
   v_recipients jsonb;
 BEGIN
   INSERT INTO public.admin_audit (team_id, app_id, id, actor_id, action, details, created_at, pr_id, thread_id)
@@ -147,17 +147,13 @@ BEGIN
   END IF;
   SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT r.id ORDER BY r.id), '[]'::jsonb) INTO v_recipients
   FROM (SELECT n.value ->> 'userId' COLLATE "C" AS id FROM pg_catalog.jsonb_array_elements(p_notices) AS n(value)) AS r;
-  PERFORM admin_private.broadcast(pg_catalog.jsonb_build_object('revision', v_revision,
+  PERFORM admin_private.broadcast(p_team_id, p_app_id, pg_catalog.jsonb_build_object('revision', v_revision,
     'kinds', CASE WHEN pg_catalog.jsonb_array_length(p_notices) > 0 THEN '["members", "notices", "audit"]'::jsonb
       ELSE '["members", "audit"]'::jsonb END,
-    'prIds', '[]'::jsonb, 'noticeUserIds', v_recipients), 'changed', v_topic);
-  IF p_revoked IS NOT NULL THEN
-    PERFORM admin_private.broadcast(
-      pg_catalog.jsonb_build_object('revision', v_revision, 'userIds', pg_catalog.jsonb_build_array(p_revoked)), 'revoked', v_topic);
-  END IF;
+    'prIds', '[]'::jsonb, 'noticeUserIds', v_recipients));
 END
 $$;
-REVOKE ALL ON FUNCTION admin_private.publish_team_event(text, text, text, text, jsonb, jsonb, text)
+REVOKE ALL ON FUNCTION admin_private.publish_team_event(text, text, text, text, jsonb, jsonb)
   FROM PUBLIC, anon, authenticated;
 
 -- 团队的工作区（按应用标识）；一个都没有时报错（失败关闭，见文件开头第二节）
@@ -271,7 +267,7 @@ BEGIN
     'actor', admin_private.mask_email(v_actor_email), 'invitee', admin_private.mask_email(NEW.email),
     'role', admin_private.role_of(NEW.permissions)));
   FOR v_app IN SELECT admin_private.team_workspaces(NEW.team_id) LOOP
-    PERFORM admin_private.publish_team_event(NEW.team_id, v_app, v_actor, v_action, v_details, v_notices, NULL);
+    PERFORM admin_private.publish_team_event(NEW.team_id, v_app, v_actor, v_action, v_details, v_notices);
   END LOOP;
   RETURN NULL;
 END
@@ -329,8 +325,7 @@ BEGIN
         'result', pg_catalog.jsonb_build_object('userId', NEW.user_id, 'generation', NEW.generation,
           'previousPermissions', pg_catalog.to_jsonb(OLD.permissions), 'previousActive', OLD.active)) END;
     PERFORM admin_private.publish_team_event(NEW.team_id, v_app, v_actor, CASE WHEN v_leave THEN 'leave' ELSE 'member' END,
-      v_details || pg_catalog.jsonb_build_object('snapshot', v_snapshot), v_notices,
-      CASE WHEN NEW.can_read THEN NULL ELSE NEW.user_id END);
+      v_details || pg_catalog.jsonb_build_object('snapshot', v_snapshot), v_notices);
   END LOOP;
   RETURN NULL;
 END

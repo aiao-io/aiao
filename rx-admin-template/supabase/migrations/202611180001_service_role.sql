@@ -95,17 +95,24 @@ BEGIN
   END LOOP;
 END $$;
 
--- 广播：realtime schema 的使用权只属于 Supabase 内置角色，迁移所有者也不能转授，专用角色因此经这个定义者函数广播。
--- 它以所有者身份调用 realtime.send()，只接受协作私有频道 collab:<团队>:<应用> 与 changed / revoked 两类事件，其余一律报错；
--- 发出的仍是私有频道上的 Broadcast 消息，与命令事务同一个事务，回滚则不发。
-CREATE OR REPLACE FUNCTION admin_private.broadcast(payload jsonb, event text, topic text)
+-- 广播（ADMIN-US-290 阶段 E1）：Admin 的失效通知 changed 改在平台的团队私有频道 rx:team:<团队> 上发，经平台的
+-- public.rx_team_broadcast()（载荷只能有修订号、类别与标识）。这个定义者函数把 Admin 的载荷 {revision, kinds, prIds, noticeUserIds}
+-- 编码成平台的形状：类别加 admin: 前缀，标识依次是 app:<应用>、pr:<变更请求>、notice:<收件人>（与协作包 team-signal.ts 同一口径），
+-- 与命令事务同一个事务，回滚则不发。撤权事件只由平台成员表上的触发器发（带 keepsRead）。阶段 E1 之前的 collab:<团队>:<应用> 频道不再用。
+DROP FUNCTION IF EXISTS admin_private.broadcast(jsonb, text, text);
+CREATE OR REPLACE FUNCTION admin_private.broadcast(p_team_id text, p_app_id text, p_payload jsonb)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  IF topic IS NULL OR topic !~ '^collab:[^:]+:[^:]+$' OR event IS NULL OR event NOT IN ('changed', 'revoked') THEN
-    RAISE EXCEPTION 'admin_private.broadcast only sends collaboration invalidations' USING ERRCODE = '42501';
-  END IF;
-  PERFORM realtime.send(payload, event, topic, true);
+  PERFORM public.rx_team_broadcast(p_team_id, 'changed', pg_catalog.jsonb_build_object(
+    'revision', p_payload -> 'revision',
+    'kinds', coalesce((SELECT pg_catalog.jsonb_agg('admin:' || k.value ORDER BY k.ordinality)
+      FROM pg_catalog.jsonb_array_elements_text(p_payload -> 'kinds') WITH ORDINALITY AS k), '[]'::jsonb),
+    'ids', pg_catalog.jsonb_build_array('app:' || p_app_id)
+      || coalesce((SELECT pg_catalog.jsonb_agg('pr:' || i.value ORDER BY i.ordinality)
+        FROM pg_catalog.jsonb_array_elements_text(p_payload -> 'prIds') WITH ORDINALITY AS i), '[]'::jsonb)
+      || coalesce((SELECT pg_catalog.jsonb_agg('notice:' || n.value ORDER BY n.ordinality)
+        FROM pg_catalog.jsonb_array_elements_text(p_payload -> 'noticeUserIds') WITH ORDINALITY AS n), '[]'::jsonb)));
 END $$;
-REVOKE ALL ON FUNCTION admin_private.broadcast(jsonb, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION admin_private.broadcast(jsonb, text, text) TO admin_collaboration;
+REVOKE ALL ON FUNCTION admin_private.broadcast(text, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION admin_private.broadcast(text, text, jsonb) TO admin_collaboration;
 COMMIT;

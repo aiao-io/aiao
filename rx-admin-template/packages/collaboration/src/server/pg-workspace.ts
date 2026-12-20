@@ -10,7 +10,6 @@ import {
 import type { PoolClient } from 'pg';
 import { lineageLimit } from '../approval.js';
 import {
-  channelTopic,
   CollaborationError,
   demand,
   receiptRetentionMs,
@@ -580,8 +579,9 @@ export interface WriterContext {
  * 命令效果，顺序固定——新分支的登记行与引用（平台的 `writeRef()`，另存与接替的版本已由 `PgCommitStore` 经 `insertCommits()` 写下）→ 分支
  * 状态行 → 变更请求（接替时经平台的 `retargetTeamPull()` 改指，`pull_meta` 写 Admin 的修订号、当前预览与订阅者）→ 接替比对 → 讨论与
  * 通知 → 审计 → 回执 → 份额 → 有界清理过期回执 → 版本行与广播。版本行是最后一条语句：所有写事务只在这一步排队，持锁时间只覆盖提交本身。
- * 同一条语句经 `admin_private.broadcast()`（定义者函数，内部调用 `realtime.send()`）向私有频道 `collab:<团队>:<应用>` 写入失效通知：通知是
- * 事务的一部分，提交后 Realtime 才从 WAL 读到并广播，回滚则不发；载荷只含修订号、类别与标识（见 `signal.ts`）。
+ * 同一条语句经 `admin_private.broadcast()`（定义者函数，内部调用平台的 `rx_team_broadcast()`）向团队私有频道 `rx:team:<团队>` 写入失效通知
+ * （ADMIN-US-290 阶段 E1，编码见 `team-signal.ts`）：通知是事务的一部分，提交后 Realtime 才从 WAL 读到并广播，回滚则不发；载荷只含修订号、
+ * 类别与标识（见 `signal.ts`）。
  */
 export class PgWorkspaceWriter {
   private readonly scope: [string, string];
@@ -626,8 +626,8 @@ export class PgWorkspaceWriter {
     await this.publish(changes, effects, now, signal ?? changes);
   }
   /**
-   * 写事务的最后一条语句：版本行加一，并以新的修订号广播失效通知。撤权事件只由平台成员表上的 Admin 触发器广播（ADMIN-US-290 阶段 M：
-   * 引擎命令不改成员行）。
+   * 写事务的最后一条语句：版本行加一，并以新的修订号在平台的团队频道上广播失效通知（`admin_private.broadcast()`，ADMIN-US-290 阶段 E1）。
+   * 撤权事件只由平台成员表上的触发器广播（引擎命令不改成员行）。
    * 广播只是往 realtime.messages 插一行（Realtime 提交后从 WAL 读取），不另开往返，版本行的持锁时间因此不变。
    * 版本行随初始化写入，缺了说明数据已损坏：语句不产出行（不加修订号也不广播），按内部错误回滚整个事务。
    *
@@ -651,40 +651,39 @@ export class PgWorkspaceWriter {
     const published = await this.client.query(
       `WITH version AS (
          UPDATE public.admin_workspace_versions SET revision = revision + 1, audit_count = audit_count + $3,
-           mainline_versions = mainline_versions + $6, storage_bytes = storage_bytes + $7
-         WHERE team_id = $1 AND app_id = $2 AND ($8::bigint IS NULL OR storage_bytes + $7 <= $8)
+           mainline_versions = mainline_versions + $5, storage_bytes = storage_bytes + $6
+         WHERE team_id = $1 AND app_id = $2 AND ($7::bigint IS NULL OR storage_bytes + $6 <= $7)
          RETURNING revision, mainline_versions, storage_bytes
        ), crossed AS (
          SELECT usage.item, usage.used, usage.quota
          FROM version, LATERAL (VALUES
-           ('versions', version.mainline_versions, $9::bigint, $6::bigint),
-           ('storage', version.storage_bytes, $10::bigint, $7::bigint)
+           ('versions', version.mainline_versions, $8::bigint, $5::bigint),
+           ('storage', version.storage_bytes, $9::bigint, $6::bigint)
          ) AS usage(item, used, quota, delta)
          WHERE usage.quota IS NOT NULL AND usage.used - usage.delta < usage.quota * ${nearLimitRatio}
            AND usage.used >= usage.quota * ${nearLimitRatio}
        ), notices AS (
          INSERT INTO admin_private.notifications(team_id, app_id, id, user_id, pr_id, thread_id, candidate_id, read, at, kind, details)
-         SELECT $1, $2, gen_random_uuid()::text, m.user_id, NULL, NULL, NULL, false, $11, 'quota-near-limit',
+         SELECT $1, $2, gen_random_uuid()::text, m.user_id, NULL, NULL, NULL, false, $10, 'quota-near-limit',
            jsonb_build_object('item', crossed.item, 'used', crossed.used, 'quota', crossed.quota)
          FROM crossed
          JOIN admin_private.memberships m ON m.team_id = $1 AND m.app_id = $2
          WHERE m.can_read AND 'manage' = ANY(m.permissions)
          RETURNING user_id
        ), signal AS (
-         SELECT CASE WHEN count(*) = 0 THEN $4::jsonb ELSE $12::jsonb || jsonb_build_object('noticeUserIds', (
+         SELECT CASE WHEN count(*) = 0 THEN $4::jsonb ELSE $11::jsonb || jsonb_build_object('noticeUserIds', (
            SELECT jsonb_agg(DISTINCT id ORDER BY id) FROM (
              SELECT jsonb_array_elements_text($4::jsonb -> 'noticeUserIds') AS id UNION SELECT user_id FROM notices
            ) AS recipients)) END AS payload
          FROM notices
        )
-       SELECT admin_private.broadcast(jsonb_build_object('revision', version.revision) || signal.payload, 'changed', $5)
+       SELECT admin_private.broadcast($1, $2, jsonb_build_object('revision', version.revision) || signal.payload)
        FROM version, signal`,
       [
         teamId,
         appId,
         changes.audit.length,
         JSON.stringify(changed),
-        channelTopic({ teamId, appId }),
         changes.usage.versions,
         changes.usage.storage,
         cap,

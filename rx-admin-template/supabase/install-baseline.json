@@ -385,7 +385,7 @@
     },
     "rx_team.invitations.admin_invitations_events": {
       "definition": "CREATE TRIGGER admin_invitations_events AFTER INSERT OR UPDATE ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_events()",
-      "functionDigest": "bac77ef3c1b0fcbbf6242f2d4ba1f9e9"
+      "functionDigest": "7f8862d5b36047c4b4fde4f99247a988"
     },
     "rx_team.invitations.admin_invitations_order": {
       "definition": "CREATE TRIGGER admin_invitations_order BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_order()",
@@ -397,7 +397,7 @@
     },
     "rx_team.members.admin_members_events": {
       "definition": "CREATE TRIGGER admin_members_events AFTER UPDATE ON rx_team.members FOR EACH ROW WHEN ((old.generation IS DISTINCT FROM new.generation)) EXECUTE FUNCTION admin_private.member_events()",
-      "functionDigest": "7b1e80ac10a184ecdf42a5d0b22ee5b5"
+      "functionDigest": "a57933b89287c870026efe9c8e5e1eed"
     },
     "rx_team.members.admin_members_leave_verified": {
       "definition": "CREATE TRIGGER admin_members_leave_verified BEFORE UPDATE OF active ON rx_team.members FOR EACH ROW WHEN ((old.active AND (NOT new.active))) EXECUTE FUNCTION admin_private.member_leave_verified()",
@@ -510,18 +510,6 @@
       "command": "SELECT",
       "roles": ["authenticated"],
       "using": "f94d304ffeeac8cc932f0691e4309edf",
-      "check": null
-    },
-    "realtime.messages:admin_collaboration_presence": {
-      "command": "INSERT",
-      "roles": ["authenticated"],
-      "using": null,
-      "check": "ac58afb59e33f117667c082ce6cfe900"
-    },
-    "realtime.messages:admin_collaboration_read": {
-      "command": "SELECT",
-      "roles": ["authenticated"],
-      "using": "82fe72cb3897186d561315514ee5539e",
       "check": null
     },
     "realtime.messages:rx_changes_receive": {

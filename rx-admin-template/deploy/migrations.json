@@ -84,20 +84,20 @@
     },
     {
       "name": "202611170004_supabase_native.sql",
-      "summary": "public 下的只读投影（成员、邀请、讨论、评论、通知、回执）、realtime.messages 的私有频道策略、can_manage() / can_read_topic()，删除 admin_presence；ADMIN-US-290 阶段 M：邀请记录投影 public.admin_invitations 改读平台的 rx_team.invitations（列不变）；阶段 C：读平台存储的投影与读取函数（分支、变更请求、候选、审核、数据模式、共享记录）挪到 202612200290_team_storage.sql，只在那里定义一次",
+      "summary": "public 下的只读投影（成员、邀请、讨论、评论、通知、回执）、can_manage()，删除 admin_presence；ADMIN-US-290 阶段 M：邀请记录投影 public.admin_invitations 改读平台的 rx_team.invitations（列不变）；阶段 C：读平台存储的投影与读取函数（分支、变更请求、候选、审核、数据模式、共享记录）挪到 202612200290_team_storage.sql，只在那里定义一次；阶段 E1：私有频道 collab:<团队>:<应用> 的两条 realtime.messages 策略与判定函数 can_read_topic() 删掉（DROP … IF EXISTS），失效通知与在线状态改走平台的团队频道 rx:team:<团队>（平台 SQL 05 的策略）",
       "reversible": false,
-      "previousRelease": "兼容：只增加投影、函数与策略（admin_presence 在此之前已停用）。阶段 M、阶段 C 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库安装步骤以起点 pre-team-members 拒绝，阶段 C 之前装的库以起点 pre-team-storage 拒绝，跨过阶段 M 或阶段 C 回滚要从空库重建",
+      "previousRelease": "兼容：只增加投影、函数与策略（admin_presence 在此之前已停用）。阶段 E1 起不兼容：之前的前端订阅 collab: 频道，策略删掉之后订阅被拒，提示实时通知不可用、收不到失效通知（命令与读取照常），随发布一起换前端。阶段 M、阶段 C 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库安装步骤以起点 pre-team-members 拒绝，阶段 C 之前装的库以起点 pre-team-storage 拒绝，跨过阶段 M 或阶段 C 回滚要从空库重建",
       "dataImpact": "投影与函数不存数据；删除 admin_presence 只丢在线状态（Presence 不再写库）",
       "rollback": "不回滚：跨过阶段 M 或阶段 C 回滚要从空库重建；阶段 C 之内投影是 CREATE OR REPLACE，重跑迁移即可",
       "forwardFix": "视图与函数都是 CREATE OR REPLACE，修正后重跑迁移即可"
     },
     {
       "name": "202611180001_service_role.sql",
-      "summary": "协作专用角色 admin_collaboration（NOLOGIN）、最小表与列权限、只对它生效的 RLS 策略与广播函数 admin_private.broadcast()；ADMIN-US-290 阶段 M：专用角色对成员的兼容视图只有 SELECT，对成员份额表 admin_private.member_usage 有 SELECT、INSERT、UPDATE 与自己的行级策略；阶段 C：搬进 rx_team 的存储表、共享记录与共享头不再授予（专用角色经继承的 rx_team_commands 成员资格拿到平台给命令入口的权限），治理行只读名称与初始化归属，重跑时在同一个事务里授回四张附表",
+      "summary": "协作专用角色 admin_collaboration（NOLOGIN）、最小表与列权限、只对它生效的 RLS 策略与广播函数 admin_private.broadcast()（阶段 E1 起签名是 (团队, 应用, 载荷)：把 Admin 的失效通知编码成平台的形状，经平台的 public.rx_team_broadcast() 发到团队频道 rx:team:<团队>，旧签名 (jsonb, text, text) 先删掉）；ADMIN-US-290 阶段 M：专用角色对成员的兼容视图只有 SELECT，对成员份额表 admin_private.member_usage 有 SELECT、INSERT、UPDATE 与自己的行级策略；阶段 C：搬进 rx_team 的存储表、共享记录与共享头不再授予（专用角色经继承的 rx_team_commands 成员资格拿到平台给命令入口的权限），治理行只读名称与初始化归属，重跑时在同一个事务里授回四张附表",
       "reversible": false,
-      "previousRelease": "兼容：只新增角色与授权；回滚到用 postgres 连库的发布时它闲置。阶段 M、阶段 C 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库安装步骤以起点 pre-team-members 拒绝，阶段 C 之前装的库以起点 pre-team-storage 拒绝，跨过阶段 M 或阶段 C 回滚要从空库重建",
+      "previousRelease": "兼容：只新增角色与授权；回滚到用 postgres 连库的发布时它闲置。阶段 E1 起不兼容：之前的服务端按旧签名 broadcast(jsonb, text, text) 调用，旧签名删掉之后每条改状态的命令报内部错误，跨过阶段 E1 回滚要从空库重建。阶段 M、阶段 C 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库安装步骤以起点 pre-team-members 拒绝，阶段 C 之前装的库以起点 pre-team-storage 拒绝，跨过阶段 M 或阶段 C 回滚要从空库重建",
       "dataImpact": "不存数据；收回授权会让命令入口（只用这个角色连库）全部失败",
-      "rollback": "不回滚：跨过阶段 M 或阶段 C 回滚要从空库重建；授权写错时补 GRANT 写进新迁移",
+      "rollback": "不回滚：跨过阶段 M、阶段 C 或阶段 E1 回滚要从空库重建；授权写错时补 GRANT 写进新迁移",
       "forwardFix": "权限不足时补 GRANT 写进新迁移；口令泄露时重设口令（流水线第 2 步换 ADMIN_SERVICE_PASSWORD）并更新函数密钥"
     },
     {
@@ -219,7 +219,7 @@
     },
     {
       "name": "202612130280_read_policy_verified.sql",
-      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage() / can_read_topic()、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图）并在有遗漏时失败；触发器函数客户端调不到，不算读取路径；ADMIN-US-290 阶段 M：核对另覆盖客户端调得到、直接读平台成员表或邀请表的 Admin 函数与视图（经授权快照的 rx_caller_scopes() 判定也算已核对）；阶段 C：扩展到直接读 rx_team 任何对象的客户端读取路径，202612200290_team_storage.sql 末尾再核对一次",
+      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage()（can_read_topic() 随阶段 E1 删掉）、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图）并在有遗漏时失败；触发器函数客户端调不到，不算读取路径；ADMIN-US-290 阶段 M：核对另覆盖客户端调得到、直接读平台成员表或邀请表的 Admin 函数与视图（经授权快照的 rx_caller_scopes() 判定也算已核对）；阶段 C：扩展到直接读 rx_team 任何对象的客户端读取路径，202612200290_team_storage.sql 末尾再核对一次",
       "reversible": false,
       "previousRelease": "兼容：上一版前端只读得到自己有权读的工作台；收紧之后邮箱未验证的成员读不到，与授权函数、命令入口的口径一致。阶段 C 改写了这个文件（ADMIN-US-290，D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 C 之前装的库（还有任何一张搬进 rx_team 的存储表）安装步骤以起点 pre-team-storage 拒绝，跨过阶段 C 回滚要从空库重建",
       "dataImpact": "不改数据：只替换判定函数与视图条件、新建两个私有函数",
@@ -291,7 +291,7 @@
     },
     {
       "name": "202612190290_team_member_events.sql",
-      "summary": "平台成员与邀请命令上的 Admin 规则与事件（ADMIN-US-290 阶段 M，AC#3、AC#4）：rx_team.invitations / rx_team.members 上的五个触发器——邀请权限按词表顺序去重、邀请人失权之后拒绝邀请为 voided、邮箱未验证的成员不能退出三条 BEFORE 规则，以及在 RPC 的事务里写 Admin 审计、通知（邀请被拒、角色变更、成员离开后的遗留）、版本行修订号与 collab: 广播的两个 AFTER 触发器；mask_email()、owned_work() 等只给迁移所有者的函数；阶段 C：owned_work() 改读平台的 PR，引擎锁成员行的 lock_members() 删掉（Admin 专属命令按平台的锁顺序只锁用到的成员行）",
+      "summary": "平台成员与邀请命令上的 Admin 规则与事件（ADMIN-US-290 阶段 M，AC#3、AC#4）：rx_team.invitations / rx_team.members 上的五个触发器——邀请权限按词表顺序去重、邀请人失权之后拒绝邀请为 voided、邮箱未验证的成员不能退出三条 BEFORE 规则，以及在 RPC 的事务里写 Admin 审计、通知（邀请被拒、角色变更、成员离开后的遗留）、版本行修订号与失效通知的两个 AFTER 触发器（阶段 E1 起经 admin_private.broadcast() 发到平台的团队频道，撤权事件只由平台成员表上的触发器发，publish_team_event() 去掉撤权参数、旧签名先删掉）；mask_email()、owned_work() 等只给迁移所有者的函数；阶段 C：owned_work() 改读平台的 PR，引擎锁成员行的 lock_members() 删掉（Admin 专属命令按平台的锁顺序只锁用到的成员行）",
       "reversible": false,
       "previousRelease": "阶段 M、阶段 C 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库安装步骤以起点 pre-team-members 拒绝，阶段 C 之前装的库以起点 pre-team-storage 拒绝，跨过阶段 M 或阶段 C 回滚要从空库重建",
       "dataImpact": "不改已有数据：触发器只在之后的成员与邀请命令里写审计、通知与版本行",

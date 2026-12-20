@@ -6,6 +6,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
+import { teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, setTeamMember } from './team-members.testing.js';
 import { TeamBench } from './team-storage.testing.js';
 import {
@@ -42,7 +43,10 @@ const own = { teamId: randomUUID(), appId: 'assets' };
 // 成员资格按团队算（ADMIN-US-290 阶段 M）：第二个工作台在另一个团队里，两个工作台的成员才互不相同
 const otherApp = { teamId: randomUUID(), appId: 'other-app' };
 const workspaces = [own, otherApp];
-const topicOf = (workspace: { teamId: string; appId: string }) => `collab:${workspace.teamId}:${workspace.appId}`;
+/** 工作台所在团队的频道（ADMIN-US-290 阶段 E1 起实时在平台的团队频道上）。 */
+const topicOf = (workspace: { teamId: string; appId: string }) => teamTopic(workspace.teamId);
+/** 平台的频道判定（团队 SQL 05 的 realtime.messages 策略同一个条件）：频道名去掉 rx: 是调用者带 read 的作用域。 */
+const channelCheck = "substr($1, 4) = ANY ((SELECT public.rx_caller_scopes('read'))::text[])";
 
 /** 以 PostgREST 的方式在只读事务里扮演某个登录用户或访客；`pool` 默认是夹具的连接池（AC#10 换成另一条连接）。 */
 async function as<T>(who: Identity | 'anon', work: (client: pg.PoolClient) => Promise<T>, pool = db.pool): Promise<T> {
@@ -119,7 +123,7 @@ async function readSurface(who: Identity | 'anon', workspace = own, pool = db.po
       pool
     );
   }
-  surface['topic'] = await outcome(who, 'SELECT admin_private.can_read_topic($1) AS ok', [topicOf(workspace)], pool);
+  surface['topic'] = await outcome(who, `SELECT ${channelCheck} AS ok`, [topicOf(workspace)], pool);
   surface['topic messages'] = await outcome(
     who,
     "SELECT count(*)::int AS n FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'",
@@ -259,9 +263,9 @@ describe('八类人 × 两个工作台：读取判定与授权函数逐项一致
         if (byGrants) granted++;
         const reads = await as(who, async client => {
           const { rows } = await client.query<{ read: boolean; topic: boolean; listed: boolean }>(
-            `SELECT admin_private.can_read($1, $2) AS read, admin_private.can_read_topic($3) AS topic,
-               EXISTS (SELECT 1 FROM public.admin_workspaces w WHERE w.team_id = $1 AND w.app_id = $2) AS listed`,
-            [workspace.teamId, workspace.appId, topicOf(workspace)]
+            `SELECT admin_private.can_read($2, $3) AS read, ${channelCheck} AS topic,
+               EXISTS (SELECT 1 FROM public.admin_workspaces w WHERE w.team_id = $2 AND w.app_id = $3) AS listed`,
+            [topicOf(workspace), workspace.teamId, workspace.appId]
           );
           return rows[0];
         });
@@ -291,7 +295,7 @@ describe('全量重跑不回退（AC#10）', () => {
   const readCheckFiles = async () =>
     (await readMigrations())
       .filter(migration =>
-        /admin_private\.(can_read|can_manage|can_read_topic)\(wanted|VIEW public\.admin_workspaces|FUNCTION public\.admin_review_inbox/.test(
+        /admin_private\.(can_read|can_manage)\(wanted|VIEW public\.admin_workspaces|FUNCTION public\.admin_review_inbox/.test(
           migration.sql
         )
       )

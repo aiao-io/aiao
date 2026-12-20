@@ -32,15 +32,8 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     AND m.app_id = wanted_app AND m.user_id = auth.uid()::text AND m.can_read AND 'manage' = ANY (m.permissions))
     AND admin_private.caller_verified()
 $$;
--- 当前用户能否读私有频道 collab:<团队>:<应用>：可读成员才能订阅广播、读取与上报在线状态。
-CREATE OR REPLACE FUNCTION admin_private.can_read_topic(wanted_topic text)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT EXISTS (SELECT 1 FROM admin_private.memberships m WHERE m.user_id = auth.uid()::text AND m.can_read
-    AND 'collab:' || m.team_id || ':' || m.app_id = wanted_topic)
-    AND admin_private.caller_verified()
-$$;
-REVOKE ALL ON FUNCTION admin_private.can_manage(text, text), admin_private.can_read_topic(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION admin_private.can_manage(text, text), admin_private.can_read_topic(text) TO authenticated;
+REVOKE ALL ON FUNCTION admin_private.can_manage(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION admin_private.can_manage(text, text) TO authenticated;
 
 -- 只读投影：视图以所有者身份读私有表，可见范围写在视图条件里（等价于 RLS：can_read 成员资格，通知与回执另限本人，
 -- 邀请另限管理者）；security_barrier 保证调用方的筛选条件不会先于这些条件求值而泄露行。
@@ -93,14 +86,11 @@ GRANT SELECT ON public.admin_members, public.admin_invitations, public.admin_thr
   public.admin_notifications, public.admin_receipts
   TO authenticated;
 
--- 私有频道的授权（Realtime 在加入频道与令牌刷新时以登录用户身份对 realtime.messages 试读、试写）：
--- 只有该团队与应用的可读成员能接收广播与在线状态，也只能上报在线状态；广播只由命令事务经 realtime.send() 写入。
+-- 实时改用平台的团队私有频道 rx:team:<团队>（ADMIN-US-290 阶段 E1）：频道的授权在平台的团队 SQL 05 里（按授权快照判定），
+-- 阶段 E1 之前的私有频道 collab:<团队>:<应用> 的两条策略与它的判定函数 can_read_topic() 删掉。
 DROP POLICY IF EXISTS admin_collaboration_read ON realtime.messages;
-CREATE POLICY admin_collaboration_read ON realtime.messages FOR SELECT TO authenticated
-  USING (extension IN ('broadcast', 'presence') AND admin_private.can_read_topic(topic));
 DROP POLICY IF EXISTS admin_collaboration_presence ON realtime.messages;
-CREATE POLICY admin_collaboration_presence ON realtime.messages FOR INSERT TO authenticated
-  WITH CHECK (extension = 'presence' AND admin_private.can_read_topic(topic));
+DROP FUNCTION IF EXISTS admin_private.can_read_topic(text);
 
 -- PostgREST 重新加载结构缓存，新视图与函数立即可查
 NOTIFY pgrst, 'reload schema';
