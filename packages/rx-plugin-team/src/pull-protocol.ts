@@ -691,8 +691,11 @@ export interface TeamApproveMergeResult {
   readonly merge: TeamMergeReceipt;
 }
 
-/** PR 标识：字母、数字、下划线与连字符，至多 64 位（服务端生成 UUID）。 */
-const pullIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
+/**
+ * PR 标识：字母、数字、下划线与连字符，至多 128 位（服务端生成 UUID；建 PR 与一步送审也可以由客户端选定，Admin ADMIN-US-290 阶段 C
+ * 的平台后续 P1）。命令入口的 PR 路径、列表的游标与审计的筛选都按它。
+ */
+const pullIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * PR 标识合不合规。

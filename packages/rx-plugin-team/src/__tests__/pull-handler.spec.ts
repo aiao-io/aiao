@@ -199,6 +199,35 @@ describe('teamCommitHandler：数据 PR 的接口', () => {
     expect(read.policyRevision).toBe(2);
   });
 
+  it('ADMIN-US-290 P1：建 PR 带客户端选定的标识（至多 128 位）经路径可读；用过的标识回 409 pull_id_taken；一键合并带它回 400', async () => {
+    const { call } = setup();
+    await call(admin, 'POST', '/workbench/schema', { schema: priceSchema });
+    await call(author, 'POST', '/commits', uploadBody('main', null, [rootCommit('root')], 'op-root'));
+    for (const name of ['a', 'b']) {
+      const task = taskCommit(`${name}-1`, 'root', author, [
+        priceUnit('insert', name, { id: name, sku: name, amount: 1 })
+      ]);
+      await call(author, 'POST', '/commits', uploadBody(`tasks/${name}`, null, [task], `op-${name}`));
+    }
+    const pullId = 'p'.repeat(128);
+    const created = await call(author, 'POST', '/pulls', { sourceRef: 'tasks/a', title: 'a', pullId });
+    expect(created.status).toBe(200);
+    expect(created.body['pullId']).toBe(pullId);
+    expect((await call(reader, 'GET', `/pulls/${pullId}`)).status).toBe(200);
+    expect((await call(reader, 'GET', `/pulls/${'p'.repeat(129)}`)).status).toBe(404);
+    const taken = await call(author, 'POST', '/pulls', { sourceRef: 'tasks/b', title: 'b', pullId });
+    expect(taken.status).toBe(409);
+    expect(taken.body).toMatchObject({ error: 'state', details: { problem: 'pull_id_taken', pullId } });
+    const quick = await call(merger, 'POST', '/pulls/merge-branch', {
+      sourceRef: 'tasks/b',
+      title: 'b',
+      expectedSourceHead: 'b-1',
+      pullId: 'quick-b'
+    });
+    expect(quick.status).toBe(400);
+    expect(quick.body).toMatchObject({ error: 'invalid', details: { problem: 'invalid_request', field: 'pullId' } });
+  });
+
   it('不是团队成员：403；没有工作台时读 PR 报 404', async () => {
     const { call } = setup();
     const stranger = await call('bbbbbbbb-0000-4000-8000-000000000009', 'GET', '/pulls');

@@ -135,7 +135,11 @@ export class TeamPullClient {
     return this.#send(partition, 'GET', 'pulls');
   }
 
-  /** 建数据 PR：带 edit 的成员把一条已上传的任务分支提交合并；可带描述、建为草稿（US-339）。 */
+  /**
+   * 建数据 PR：带 edit 的成员把一条已上传的任务分支提交合并；可带描述、建为草稿（US-339）。可带客户端选定的 PR 标识 `pullId`
+   * （1～128 位字母、数字、下划线与连字符，Admin ADMIN-US-290 阶段 C 的平台后续 P1）：已被任何状态的 PR 用过即 `state`
+   * （`pull_id_taken`）；不带时服务端生成 UUID。
+   */
   create(
     partition: TeamCommitPartition,
     request: {
@@ -143,6 +147,7 @@ export class TeamPullClient {
       readonly title: string;
       readonly description?: string;
       readonly draft?: boolean;
+      readonly pullId?: string;
     } & TeamPullCommandOptions
   ): Promise<TeamPull> {
     return this.#send(partition, 'POST', 'pulls', request);
@@ -283,10 +288,11 @@ export class TeamPullClient {
 
   /**
    * 一步送审（US-338）：建 PR 并生成候选，一个事务；带预期的来源头，对不上即 `stale`、什么都不建。有冲突也成功，候选带着冲突。
+   * 可带客户端选定的 PR 标识 `pullId`（同 {@link TeamPullClient.create}，ADMIN-US-290 P1）。
    */
   submit(
     partition: TeamCommitPartition,
-    request: TeamPullRaiseRequest & TeamPullCommandOptions
+    request: TeamPullRaiseRequest & { readonly pullId?: string } & TeamPullCommandOptions
   ): Promise<TeamSubmitResult> {
     return this.#send(partition, 'POST', 'pulls/submit', request);
   }

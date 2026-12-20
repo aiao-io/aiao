@@ -9,13 +9,14 @@ import {
   type TeamJsonObject
 } from '../commit-protocol.js';
 import { assertTeamSchema } from '../pull-checks.js';
-import type {
-  TeamApprovalStage,
-  TeamMergeMethod,
-  TeamMergePolicy,
-  TeamResolution,
-  TeamReviewVerdict,
-  TeamSchemaManifest
+import {
+  isTeamPullId,
+  type TeamApprovalStage,
+  type TeamMergeMethod,
+  type TeamMergePolicy,
+  type TeamResolution,
+  type TeamReviewVerdict,
+  type TeamSchemaManifest
 } from '../pull-protocol.js';
 import { parseTeamExtensionMeta } from './extension.js';
 
@@ -229,6 +230,19 @@ export interface TeamPullCreateCommand {
   readonly draft?: boolean;
   /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
   readonly meta?: TeamJsonObject;
+  /**
+   * 客户端选定的 PR 标识（Admin ADMIN-US-290 阶段 C 的平台后续 P1）：1～128 位字母、数字、下划线与连字符（{@link isTeamPullId}）；
+   * 请求体里不带时不出现，服务端生成 UUID
+   */
+  readonly pullId?: string;
+}
+
+/** 请求体里带了的 PR 标识（ADMIN-US-290 P1）：不带时什么都不加，请求指纹与之前相同；带了放在最后。 */
+function pullIdOf(fields: Record<string, unknown>): { readonly pullId?: string } {
+  if (!Object.hasOwn(fields, 'pullId')) return {};
+  const { pullId } = fields;
+  demandField(typeof pullId === 'string' && isTeamPullId(pullId), 'pullId');
+  return { pullId };
 }
 
 /** 请求体里带了的描述（US-339）：不带时什么都不加，请求指纹与之前相同。 */
@@ -248,21 +262,22 @@ function draftOf(fields: Record<string, unknown>): { readonly draft?: boolean } 
 }
 
 /**
- * 解析建数据 PR的请求体：可带描述与草稿（US-339）。
+ * 解析建数据 PR的请求体：可带描述与草稿（US-339），可带客户端选定的 PR 标识（ADMIN-US-290 P1）。
  *
  * @param body - `JSON.parse` 之后的请求体
- * @returns 解析过的请求（没带描述、草稿与 `meta` 时不出现这几项）
+ * @returns 解析过的请求（没带描述、草稿、`meta` 与 `pullId` 时不出现这几项）
  * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
  *
  * @public
  */
 export function parseTeamPullCreateCommand(body: unknown): TeamPullCreateCommand {
-  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title'], ['description', 'draft', 'meta']);
+  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title'], ['description', 'draft', 'meta', 'pullId']);
   const { sourceRef, title } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
   demandField(isTitle(title), 'title');
   const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
-  return { operationId: fields.operationId, sourceRef, title, ...descriptionOf(fields), ...draftOf(fields), ...meta };
+  const { operationId } = fields;
+  return { operationId, sourceRef, title, ...descriptionOf(fields), ...draftOf(fields), ...meta, ...pullIdOf(fields) };
 }
 
 const choices = ['source', 'target', 'custom'];
@@ -433,26 +448,33 @@ export interface TeamSubmitCommand {
   readonly expectedSourceHead: string;
   /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
   readonly meta?: TeamJsonObject;
+  /** 客户端选定的 PR 标识（ADMIN-US-290 P1，同建 PR）：只有一步送审收它，一键合并带了即 `invalid`；请求体里不带时不出现 */
+  readonly pullId?: string;
 }
 
 /**
- * 解析一步送审或一键合并的请求体（两个命令同一个形状）。
+ * 解析一步送审或一键合并的请求体（两个命令同一个形状；`pullId` 只有一步送审收，一键合并在命令里拒绝它）。
  *
  * @param body - `JSON.parse` 之后的请求体
- * @returns 解析过的请求（没带描述与 `meta` 时不出现这两项）
+ * @returns 解析过的请求（没带描述、`meta` 与 `pullId` 时不出现这几项）
  * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
  *
  * @public
  */
 export function parseTeamSubmitCommand(body: unknown): TeamSubmitCommand {
-  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'title', 'expectedSourceHead'], ['description', 'meta']);
+  const fields = fieldsOf(
+    body,
+    ['operationId', 'sourceRef', 'title', 'expectedSourceHead'],
+    ['description', 'meta', 'pullId']
+  );
   const { sourceRef, title, expectedSourceHead } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
   demandField(isTitle(title), 'title');
   demandField(isToken(expectedSourceHead), 'expectedSourceHead');
   const description = descriptionOf(fields);
   const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
-  return { operationId: fields.operationId, sourceRef, title, ...description, expectedSourceHead, ...meta };
+  const { operationId } = fields;
+  return { operationId, sourceRef, title, ...description, expectedSourceHead, ...meta, ...pullIdOf(fields) };
 }
 
 /**

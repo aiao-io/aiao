@@ -90,6 +90,7 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
 - 一键合并的「来源分支的作者」平台默认是新 PR 的掌舵人，也就是建 PR 的调用者，默认总是成立；收紧靠扩展的 `pullSteward`（Admin 给分支的所有者）。
 - 与 Admin 现行规则对齐、AC 里没写的三处：`direct` 档不能开启自动合并（`state`：`no_stages`，没有批准可等）；关闭 PR 清掉开启状态、重开不恢复；复核不过清掉开启状态时 PR 修订号不变（开关命令才加一）。
 - 一键合并交回的 `blocked` 细节带 `conflicts` 与 `findings`（事务回滚之后再读不到那份候选），没有合并命令的 `changesRequestedBy` 与 `stages`（新建的 PR 上没有审核）。
+- **后续（ADMIN-US-290 阶段 C 构建计划 P1，纯增量）**：一步送审可以带客户端选定的 PR 标识 `pullId`（同 US-322 建 PR 的后续：1～128 位字母、数字、下划线与连字符，用过即 `state`、`pull_id_taken`，PR、候选与回执都不写）；一键合并的 PR 标识仍由服务端生成，请求带了 `pullId` 即 `invalid`（`field: pullId`），在开事务之前拒绝。`parseTeamSubmitCommand` 收这个可选字段，`TeamPullClient.submit` 的请求可带它；`TeamPullSession` 与三端 `useTeamPull` 不变。不带时请求指纹与之前相同。用例：`pull-id.spec.ts`「P1 一步送审与一键合并」（送审用这个标识、候选挂在它上面，用过的标识整份状态不变；一键合并带它回 `invalid`、事务数不变），`pull-handler.spec.ts` 经命令入口的一键合并带它回 400，真栈 `composite.stack.spec.ts`「ADMIN-US-290 P1」两个入口一步送审带用过的标识回 409、带新标识成功，一键合并带它回 400。
 
 ## 技术笔记
 

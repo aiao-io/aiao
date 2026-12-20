@@ -761,7 +761,20 @@ function demandReady(pull: TeamPull, message: string): void {
 }
 
 /**
- * 建 PR 这一步（建 PR、一步送审与一键合并共用）。`expectedSourceHead` 给了时，来源头与它不同即 `stale`。
+ * 新 PR 的标识（Admin ADMIN-US-290 阶段 C 的平台后续 P1）：客户端选定的，或服务端生成的 UUID。客户端选定的标识不能已被这个分区里
+ * 任何状态（打开、关闭、已合并）的 PR 用过，否则 `state`（`pull_id_taken`）。在这里明确核对、不靠主键冲突：平台表上的 23505 会被
+ * 当成可重试的 `unavailable`。调用方持着团队行，建 PR 的命令都在它之下排队，读到的是已提交的 PR。
+ */
+async function pullIdFor(store: TeamPullStore, partition: TeamCommitPartition, requested: string | undefined) {
+  if (requested === undefined) return crypto.randomUUID();
+  const existing = await store.readPull(partition, requested, false);
+  demandCommit(existing === null, 'state', '这个数据 PR 标识已经用过', { problem: 'pull_id_taken', pullId: requested });
+  return requested;
+}
+
+/**
+ * 建 PR 这一步（建 PR、一步送审与一键合并共用）。`expectedSourceHead` 给了时，来源头与它不同即 `stale`。客户端选定的标识在
+ * `pull_exists` 之后核对（{@link pullIdFor}）。
  */
 async function createStep<X>(
   context: TeamPullContext<X>,
@@ -782,9 +795,10 @@ async function createStep<X>(
     problem: 'pull_exists',
     pullId: open?.pullId
   });
+  const pullId = await pullIdFor(store, partition, command.pullId);
   const at = new Date(now).toISOString();
   const pull: TeamPull = {
-    pullId: crypto.randomUUID(),
+    pullId,
     sourceRef: command.sourceRef,
     title: command.title,
     ...describedAs(command.description),
@@ -833,12 +847,14 @@ async function sourceHeadOf(
  * 建数据 PR：带 edit 的成员把一条任务分支（已上传的引用）提交合并；同一条来源引用同时至多一个打开着的 PR（草稿也算）。
  * 可带描述、建为草稿（US-339）：草稿不能审核、不能合并，转为待审核之后照常（{@link setTeamPullDraft}）。
  * 装了扩展时，`beforeOpenPull` 在来源检查之后、`pull_exists` 之前运行，拿到请求里的 `meta`。
+ * 可带客户端选定的 PR 标识（Admin ADMIN-US-290 阶段 C 的平台后续 P1）：在 `pull_exists` 之后核对，这个分区里任何状态的 PR 用过即
+ * `state`（`pull_id_taken`，带这个标识）；不带时服务端生成 UUID。
  *
  * @param context - 见 {@link TeamPullContext}
  * @param command - 解析过的请求；不装扩展时不能带 `meta`
  * @returns 新 PR（装了扩展时带 `extension`）
  * @throws {@link TeamCommitError} `forbidden`、`invalid`（`source_is_trunk`；不装扩展时带了 `meta`）、
- *   `state`（`no_workbench`、`no_source`、`pull_exists`；压缩合并的工作台上来源已被合并时 `source_merged`，US-336）
+ *   `state`（`no_workbench`、`no_source`、`pull_exists`、`pull_id_taken`；压缩合并的工作台上来源已被合并时 `source_merged`，US-336）
  *
  * @public
  */
@@ -1414,13 +1430,14 @@ export function mergeTeamPull<X = void>(
   );
 }
 
-/** 组合命令里建 PR 这一步的请求：一步送审与一键合并的请求去掉预期的来源头。 */
+/** 组合命令里建 PR 这一步的请求：一步送审与一键合并的请求去掉预期的来源头（客户端选定的 PR 标识照带，ADMIN-US-290 P1）。 */
 const createOf = (command: TeamSubmitCommand): TeamPullCreateCommand => ({
   operationId: command.operationId,
   sourceRef: command.sourceRef,
   title: command.title,
   ...(command.description === undefined ? {} : { description: command.description }),
-  ...(command.meta === undefined ? {} : { meta: command.meta })
+  ...(command.meta === undefined ? {} : { meta: command.meta }),
+  ...(command.pullId === undefined ? {} : { pullId: command.pullId })
 });
 
 /** 组合命令里生成候选这一步的请求：刚建的 PR 的修订号，没有冲突选择。 */
@@ -1433,12 +1450,14 @@ const candidateOf = (command: TeamSubmitCommand, pull: TeamPull): TeamCandidateC
 /**
  * 一步送审（US-338）：建 PR 并生成候选，一个事务、一条回执。带预期的来源头：建 PR 时读到的来源头与候选绑定的来源头都必须是它，
  * 否则 `stale`，PR、候选与回执都不写。规则与分开的两条命令相同（带 edit、来源不是主干、同一来源至多一个打开着的 PR，装了扩展时
- * `beforeOpenPull` 拿到 `meta`、掌舵人决定谁能生成候选）；有冲突也成功，候选带着冲突等作者裁决。
+ * `beforeOpenPull` 拿到 `meta`、掌舵人决定谁能生成候选）；有冲突也成功，候选带着冲突等作者裁决。可带客户端选定的 PR 标识（同
+ * {@link createTeamPull}，ADMIN-US-290 P1）。
  *
  * @param context - 见 {@link TeamPullContext}
  * @param command - 解析过的请求（{@link parseTeamSubmitCommand}）；不装扩展时不能带 `meta`
  * @returns 带候选的 PR 与候选（装了扩展时带 `extension`）
- * @throws {@link TeamCommitError} `stale`（`source_moved`，`details.source` 是事务里读到的来源头），以及建 PR 与生成候选的错误
+ * @throws {@link TeamCommitError} `stale`（`source_moved`，`details.source` 是事务里读到的来源头），以及建 PR（含 `pull_id_taken`）
+ *   与生成候选的错误
  *
  * @public
  */
@@ -1482,12 +1501,14 @@ function demandClean(candidate: TeamCandidate): void {
  * 一键合并（US-338，Admin ADMIN-US-262 的「合并到主干」）：只在 `direct` 档（零个审批阶段，否则 `forbidden`：需要审核的档位没有
  * 一键合并）；调用者同时持有 edit 与 merge，且是来源分支的作者——新 PR 的掌舵人（平台默认是建 PR 的调用者，应用经扩展的
  * `pullSteward` 收紧，比如只有分支的所有者）。建 PR、生成候选、检查、合并一个事务：带预期的来源头，有冲突或检查有发现即
- * `blocked`，任一步不成整笔回滚，不留打开的 PR 与候选。审计与回执各一条（合并审计的 `trigger` 是 `merge_branch`）。
+ * `blocked`，任一步不成整笔回滚，不留打开的 PR 与候选。审计与回执各一条（合并审计的 `trigger` 是 `merge_branch`）。PR 标识总由
+ * 服务端生成：请求带了 `pullId` 即 `invalid`（ADMIN-US-290 P1），不开事务。
  *
  * @param context - 见 {@link TeamPullContext}
- * @param command - 解析过的请求（{@link parseTeamSubmitCommand}）；不装扩展时不能带 `meta`
+ * @param command - 解析过的请求（{@link parseTeamSubmitCommand}）；不装扩展时不能带 `meta`，不能带 `pullId`
  * @returns 已合并的 PR、候选与合并的回执（装了扩展时带 `extension`）
- * @throws {@link TeamCommitError} `forbidden`（`needs_edit`、`needs_merge`、`review_required`、`not_source_author`）、
+ * @throws {@link TeamCommitError} `invalid`（带了 `pullId`，`details.field` 为 `pullId`）、
+ *   `forbidden`（`needs_edit`、`needs_merge`、`review_required`、`not_source_author`）、
  *   `stale`（`source_moved`）、`blocked`（`details.reasons` 为 `conflicts` / `checks_failed`，`details.conflicts` 与
  *   `details.findings` 列出它们；扩展的阻塞同合并），以及建 PR、生成候选与合并的错误
  *
@@ -1498,6 +1519,10 @@ export async function mergeTeamBranch<X = void>(
   command: TeamSubmitCommand
 ): Promise<TeamWithExtension<TeamMergeBranchResult>> {
   demandMetaAllowed(context, command.meta);
+  demandCommit(command.pullId === undefined, 'invalid', '请求字段不合法', {
+    problem: 'invalid_request',
+    field: 'pullId'
+  });
   return withReceipt(context, 'merge_branch', '', command, async scope => {
     const { caller, hooks } = scope;
     demandPermission(caller, 'edit', '只有同时带 edit 与 merge 的成员能一键合并');

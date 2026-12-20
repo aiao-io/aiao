@@ -503,6 +503,33 @@ describe.skipIf(!url || !container).each(entries)('US-338 组合命令（命令�
     ).toBe('999');
   });
 
+  it('ADMIN-US-290 P1 客户端选定的 PR 标识：建 PR 与一步送审都用它；用过的标识（含已关闭的 PR）409 pull_id_taken，一键合并带它 400', async () => {
+    const desk = await open('pull-id', direct);
+    const a = await push(desk, author, 'a', 'root', [insert('p1', { sku: 'A', amount: 1 })]);
+    const b = await push(desk, author, 'b', 'root', [insert('p2', { sku: 'B', amount: 1 })]);
+    const pullId = `draft-${'x'.repeat(100)}`;
+    const created = await desk.post(author.id, '/pulls', { sourceRef: 'tasks/a', title: 'a', pullId });
+    expect(created.status).toBe(200);
+    expect(created.body).toMatchObject({ pullId, sourceRef: 'tasks/a' });
+    expect((await desk.post(author.id, `/pulls/${pullId}/close`, { expectedRevision: 1 })).status).toBe(200);
+    const before = await counts(desk.partition);
+    const taken = await submit(desk, author, 'b', b, { pullId });
+    expect(taken.status).toBe(409);
+    expect(taken.body).toMatchObject({ error: 'state', details: { problem: 'pull_id_taken', pullId } });
+    expect(await counts(desk.partition)).toBe(before);
+    const submitted = await submit(desk, author, 'b', b, { pullId: 'submit-b' });
+    expect(submitted.status).toBe(200);
+    expect(record(submitted.body['candidate'])['pullId']).toBe('submit-b');
+    expect(
+      await sql(
+        `SELECT string_agg(pull_id || ':' || state, ',' ORDER BY seq) FROM rx_team.pulls WHERE ${where(desk.partition)}`
+      )
+    ).toBe(`${pullId}:closed,submit-b:open`);
+    const quick = await mergeBranch(desk, merger, 'a', a, { pullId: 'quick-a' });
+    expect(quick.status).toBe(400);
+    expect(quick.body).toMatchObject({ error: 'invalid', details: { field: 'pullId' } });
+  });
+
   it('只读成员一步送审被拒（forbidden）', async () => {
     const desk = await open('reader');
     const head = await push(desk, author, 'r', 'root', [insert('p1', { sku: 'A', amount: 1 })]);

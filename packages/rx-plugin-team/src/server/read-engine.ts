@@ -60,8 +60,8 @@ const isUserId = (value: unknown): value is string =>
 
 const pullStates: readonly unknown[] = ['open', 'closed', 'merged'] satisfies TeamPullState[];
 
-/** PR 列表的游标：最后一个 PR 的更新时间（服务端写下的毫秒精度 ISO 8601）与标识，以 `~` 相连。 */
-const pullCursorPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)~([A-Za-z0-9_-]{1,64})$/;
+/** PR 列表的游标：最后一个 PR 的更新时间（服务端写下的毫秒精度 ISO 8601）与标识（与 `isTeamPullId` 同一口径），以 `~` 相连。 */
+const pullCursorPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)~([A-Za-z0-9_-]{1,128})$/;
 
 const pullCursorOf = (pull: Pick<TeamPull, 'updatedAt' | 'pullId'>): string => `${pull.updatedAt}~${pull.pullId}`;
 
