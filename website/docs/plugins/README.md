@@ -17,4 +17,4 @@
 | 单人看板 | [board](/plugins/rx-plugin-board/README.md)               | 看板领域服务、三框架视图与备份外壳；尚未发布    |
 | 文件直传 | [p2p](/plugins/rx-plugin-p2p/README.md)                   | 已认证的设备会话与分块文件传输；尚未发布        |
 
-[客户端国际化](/i18n/README.md)是独立运行时，可静态使用，也可选用 AiaoRX 持久化。它不需要通过 `rx.use()` 注册。自行开发插件时，先阅读[编写插件](/plugins/authoring.md)的生命周期与错误处理约定。
+[客户端国际化](/i18n/README.md)是独立运行时，可静态使用，也可选用 Aiao 持久化。它不需要通过 `rx.use()` 注册。自行开发插件时，先阅读[编写插件](/plugins/authoring.md)的生命周期与错误处理约定。

@@ -12,7 +12,7 @@ Available:
 - `flush()` as a write barrier, an `autoSave` switch, `changes$` change notifications
 - add / remove sync between same-origin tabs
 
-> The scope is NEW drafts only. **Unsaved UPDATE staging** for existing entities and inverse-patch-based **restore / rollback** are not provided, limited by the AiaoRX core event entry points; see "Current boundaries" for details.
+> The scope is NEW drafts only. **Unsaved UPDATE staging** for existing entities and inverse-patch-based **restore / rollback** are not provided, limited by the Aiao core event entry points; see "Current boundaries" for details.
 
 ## Fitting scenarios
 

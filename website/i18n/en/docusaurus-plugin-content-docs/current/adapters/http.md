@@ -4,7 +4,7 @@
 the local SQLite acts only as a row cache, and reads and writes defer to the remote. It suits apps that already have a backend API and do not want to expose the database structure to the client.
 
 :::tip Backend integrators, read the protocol spec
-If you are **implementing a backend** (Node / Go / Python …) to integrate with the AiaoRX frontend, see
+If you are **implementing a backend** (Node / Go / Python …) to integrate with the Aiao frontend, see
 [HTTP QueryCache protocol specification](/adapters/http-protocol.md) — a language-agnostic endpoint + JSON contract you can implement without reading any TS source.
 :::
 

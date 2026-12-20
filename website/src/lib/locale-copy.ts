@@ -66,10 +66,10 @@ const englishCopy: Readonly<Record<string, string>> = {
   '查看单人任务看板、认证会话和文件共享的接入方式与当前边界。':
     'Review task boards, authenticated sessions, file sharing, and their current boundaries.',
   在线演示: 'Live Demos',
-  '直接对比 AiaoRX 在 Angular、React、Vue 中的真实接入方式与页面复杂度':
-    'Compare how AiaoRX is integrated in Angular, React, and Vue through runnable pages and realistic UI complexity.',
-  'AiaoRX 为 Angular、React、Vue 提供浏览器内数据库、响应式查询与类型安全的统一模型。':
-    'AiaoRX provides Angular, React, and Vue with an in-browser database, reactive queries, and a type-safe shared model.',
+  '直接对比 Aiao 在 Angular、React、Vue 中的真实接入方式与页面复杂度':
+    'Compare how Aiao is integrated in Angular, React, and Vue through runnable pages and realistic UI complexity.',
+  'Aiao 为 Angular、React、Vue 提供浏览器内数据库、响应式查询与类型安全的统一模型。':
+    'Aiao provides Angular, React, and Vue with an in-browser database, reactive queries, and a type-safe shared model.',
   '对照三套框架的可运行页面与源码，评估实际接入方式。':
     'Compare runnable pages and source code across all three frameworks.',
   浏览器内的数据基础设施: 'In-browser data infrastructure',
@@ -146,23 +146,23 @@ const englishCopy: Readonly<Record<string, string>> = {
   'Angular 演示': 'Angular Demo',
   'React 演示': 'React Demo',
   'Vue 演示': 'Vue Demo',
-  '查看 AiaoRX 在 Angular 中的查询、实体详情、关系数据与管理页面实现':
+  '查看 Aiao 在 Angular 中的查询、实体详情、关系数据与管理页面实现':
     'Explore queries, entity details, relationships, and admin pages in Angular.',
-  '查看 AiaoRX 在 React 中的查询、实体详情、代码编辑器与分支管理实现':
+  '查看 Aiao 在 React 中的查询、实体详情、代码编辑器与分支管理实现':
     'Explore queries, entity details, the code editor, and branch management in React.',
-  '查看 AiaoRX 在 Vue 中的查询、实体详情、关系页与文件管理实现':
+  '查看 Aiao 在 Vue 中的查询、实体详情、关系页与文件管理实现':
     'Explore queries, entity details, relationships, and file management in Vue.',
   基准测试: 'Benchmarks',
   演示启动失败: 'The demo could not start.',
-  'AiaoRX 基准测试': 'AiaoRX Benchmarks',
-  '在独立运行的基准测试应用中查看 AiaoRX 的实时测试结果': 'Run the AiaoRX benchmarks and inspect their results.',
+  'Aiao 基准测试': 'Aiao Benchmarks',
+  '在独立运行的基准测试应用中查看 Aiao 的实时测试结果': 'Run the Aiao benchmarks and inspect their results.',
   演示运行失败: 'The demo stopped running.',
   重新加载演示: 'Reload demo',
   '界面与源码 1:1 对照': 'Compare UI and source 1:1',
   技术架构: 'Architecture',
-  'AiaoRX 如何把数据库、响应式查询、模型驱动开发与同步协作在浏览器内组织成清晰层次':
-    'How AiaoRX organizes the database, reactive queries, model-driven development, synchronization, and collaboration into clear layers inside the browser',
-  'AiaoRX 如何组织浏览器内数据链路': 'How AiaoRX organizes the in-browser data path',
+  'Aiao 如何把数据库、响应式查询、模型驱动开发与同步协作在浏览器内组织成清晰层次':
+    'How Aiao organizes the database, reactive queries, model-driven development, synchronization, and collaboration into clear layers inside the browser',
+  'Aiao 如何组织浏览器内数据链路': 'How Aiao organizes the in-browser data path',
   '存储、响应式查询、实体模型与 UI 绑定分别承担明确职责，远端同步作为可选协作层接入。':
     'Storage, reactive queries, the entity model, and UI binding each carry a clear responsibility, with remote sync joining as an optional collaboration layer.',
   存储层: 'Storage layer',
@@ -293,7 +293,7 @@ const englishCopy: Readonly<Record<string, string>> = {
   '先通过在线演示观察查询、关系与写入如何落地，再结合文档评估存储、框架绑定与同步边界。':
     'Watch how queries, relations, and writes come together in the live demos, then use the docs to evaluate storage, framework binding, and sync boundaries.',
   查看在线演示: 'View live demos',
-  'AiaoRX 是否适合你的项目': 'Is AiaoRX right for your project?',
+  'Aiao 是否适合你的项目': 'Is Aiao right for your project?',
   '先核对本地执行、响应式查询和跨框架模型是否对应你的真实需求，再评估引入数据库与 RxJS 的成本。':
     'Check whether local execution, reactive queries, and a cross-framework model match your real needs before weighing the cost of introducing a database and RxJS.',
   '需要浏览器内 SQL 与事务': 'You need in-browser SQL and transactions',
@@ -306,8 +306,8 @@ const englishCopy: Readonly<Record<string, string>> = {
   '类型、查询、关系与生成代码需要围绕实体模型组织，而不是分散在页面中。':
     'Types, queries, relations, and generated code should be organized around the entity model instead of scattered across pages.',
   先确认三个关键需求: 'Confirm three key requirements first',
-  '这三个条件越明确，AiaoRX 带来的收益越容易验证。':
-    'The clearer these three conditions are, the easier the benefits of AiaoRX are to verify.',
+  '这三个条件越明确，Aiao 带来的收益越容易验证。':
+    'The clearer these three conditions are, the easier the benefits of Aiao are to verify.',
   '前端承担复杂业务规则，需要事务、关系查询和可持续演进的本地数据层。':
     'The frontend carries complex business rules and needs transactions, relation queries, and a local data layer that can keep evolving.',
   '多个 Angular、React 或 Vue 应用需要共享模型、查询与写入语义。':
@@ -321,7 +321,7 @@ const englishCopy: Readonly<Record<string, string>> = {
   '应用需要开箱即用的托管同步服务、CRDT 多人实时协同或完整的服务端身份与权限体系。':
     'The app needs out-of-the-box hosted sync, CRDT multiplayer collaboration, or a complete server-side identity and permission system.',
   适用场景与不适用场景: 'Where it fits and where it does not',
-  适合的场景: 'Where AiaoRX fits',
+  适合的场景: 'Where Aiao fits',
   '符合的条件越多，接入收益越清晰。': 'The more conditions you match, the clearer the integration payoff.',
   不适合的情况: 'Where it does not fit',
   '以下场景通常有更轻量或更成熟的方案。': 'These cases usually have lighter or more mature alternatives.',
@@ -333,8 +333,8 @@ const englishCopy: Readonly<Record<string, string>> = {
   用在线演示验证关键场景: 'Verify the key scenarios in the live demos',
   '重点观察查询结果如何更新、关系数据如何组织，以及同一模型在三套框架中的绑定差异。':
     'Focus on how query results update, how relation data is organized, and how the same model binds differently across the three frameworks.',
-  '根据本地数据库、响应式查询与跨框架模型需求，判断 AiaoRX 是否适合当前项目':
-    'Decide whether AiaoRX fits your project based on your needs for a local database, reactive queries, and a cross-framework model',
+  '根据本地数据库、响应式查询与跨框架模型需求，判断 Aiao 是否适合当前项目':
+    'Decide whether Aiao fits your project based on your needs for a local database, reactive queries, and a cross-framework model',
   '执行 SQL': 'Run SQL',
   执行结果: 'Results',
   '正在启动浏览器内 SQLite…': 'Starting in-browser SQLite…',

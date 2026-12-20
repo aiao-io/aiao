@@ -160,7 +160,7 @@ test('API pages move into one shard per package; manuals, the API landing page a
   assert.match(rendered.full, /## api\/_media\/headless\.md/);
   assert.doesNotMatch(rendered.full, /类：AiaoRx|核心包 API|PGlite 后端/);
   const [rx, pglite] = rendered.shards;
-  assert.match(rx.text, /^# AiaoRX API 全文：rx\n/);
+  assert.match(rx.text, /^# Aiao API 全文：rx\n/);
   assert.match(rx.text, /发布版本：`v1\.2\.3`/);
   assert.match(rx.text, /事实摘要：`digest`/);
   assert.match(rx.text, /## api\/rx\/classes\/AiaoRx\.md\n\n# 类：AiaoRx\n\n```ts\nnew AiaoRx\(options\);\n```/);

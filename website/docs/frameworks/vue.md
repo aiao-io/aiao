@@ -1,6 +1,6 @@
 # Vue 集成
 
-`@aiao/rx-vue` 提供了 Vue 3 集成，包括一系列响应式 Composables，让你在 Vue 应用中轻松使用 AiaoRX。
+`@aiao/rx-vue` 提供了 Vue 3 集成，包括一系列响应式 Composables，让你在 Vue 应用中轻松使用 Aiao。
 
 ## 安装
 
@@ -10,7 +10,7 @@ npm install @aiao/rx @aiao/rx-vue
 
 ## 核心概念
 
-### 提供 AiaoRX 实例
+### 提供 Aiao 实例
 
 `provideAiaoRx` 底层是 Vue 的 `provide`，只能在**组件的 setup 中**调用 —— 在 `createApp()` 之后的模块顶层调用没有活动组件实例，Vue 会告警且什么也不会被提供。放在会渲染业务组件的祖先组件里：
 
@@ -36,9 +36,9 @@ provideAiaoRx(rx);
 </template>
 ```
 
-### 注入 AiaoRX 实例
+### 注入 Aiao 实例
 
-在组件中使用 `injectAiaoRx` 获取 AiaoRX 实例：
+在组件中使用 `injectAiaoRx` 获取 Aiao 实例：
 
 ```typescript
 import { injectAiaoRx } from '@aiao/rx-vue';

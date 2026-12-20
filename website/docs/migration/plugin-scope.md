@@ -147,7 +147,7 @@ BroadcastChannel 按纪元建立和关闭。断开连接后的草稿增删不会
 
 直接持有插件实例（而不是走 `db.storage`）的代码需要补一次判空。
 
-同一个 AiaoRX 实例上装了两个 storage 插件实例时，后装的那个整个 `install()` 都是空操作——不再有 `#ownsStorage` 之类的记账，「谁装谁拆」由作用域保证。
+同一个 Aiao 实例上装了两个 storage 插件实例时，后装的那个整个 `install()` 都是空操作——不再有 `#ownsStorage` 之类的记账，「谁装谁拆」由作用域保证。
 
 ### 搜索插件不再自己发起 `connect()`
 

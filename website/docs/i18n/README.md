@@ -1,6 +1,6 @@
 # 客户端国际化
 
-`@aiao/rx-i18n` 提供框架无关的 ICU MessageFormat 消息运行时，以及数字、日期和相对时间格式化。静态目录无需数据库；语言偏好、应用覆盖与缺失文案诊断可按需存入 AiaoRX。
+`@aiao/rx-i18n` 提供框架无关的 ICU MessageFormat 消息运行时，以及数字、日期和相对时间格式化。静态目录无需数据库；语言偏好、应用覆盖与缺失文案诊断可按需存入 Aiao。
 
 ## 静态目录与接入状态
 
@@ -57,7 +57,7 @@ function App() {
 
 ## 持久化与目录优先级
 
-在第一次 `init()` / `connect()` 之前，把 `i18nEntities()` 加入 AiaoRX 的 `entities`。将数据库传给运行时，先 `await runtime.init()` 再展示依赖语言的首屏：
+在第一次 `init()` / `connect()` 之前，把 `i18nEntities()` 加入 Aiao 的 `entities`。将数据库传给运行时，先 `await runtime.init()` 再展示依赖语言的首屏：
 
 ```ts
 import { I18n, i18nEntities } from '@aiao/rx-i18n';
@@ -69,7 +69,7 @@ await runtime.setLocale('en');
 await runtime.setMessages({ locale: 'en', namespace: 'app', messages: { greeting: 'Welcome, {name}' } });
 ```
 
-语言偏好使用设备本地的 `SyncType.None`，同源多 Tab 沿用 AiaoRX 的既有通知链路；`multiInstance: false` 不接收其他实例写入。目录按本地覆盖、远端缓存、随包目录的优先级合并。回退依次尝试请求语言、用户偏好语言、设备语言与默认语言，每一步都尝试父语言并去重。
+语言偏好使用设备本地的 `SyncType.None`，同源多 Tab 沿用 Aiao 的既有通知链路；`multiInstance: false` 不接收其他实例写入。目录按本地覆盖、远端缓存、随包目录的优先级合并。回退依次尝试请求语言、用户偏好语言、设备语言与默认语言，每一步都尝试父语言并去重。
 
 远端目录实体 `RemoteMessageEntry` 默认也不启用同步。需要服务器分发时，在数据库初始化前单独配置 QueryCache，并安装相应插件与适配器；完整示例见仓库 `apps/dev-rx-http` 的 `?i18n=1` 页面。应用覆盖与远端缓存分表存储，清除远端缓存不会删除本地覆盖。
 

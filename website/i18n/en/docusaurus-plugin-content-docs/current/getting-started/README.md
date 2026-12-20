@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide takes you through the smallest local AiaoRX data path.
+This guide takes you through the smallest local Aiao data path.
 
 Start with **model definition → local database → query → write → UI binding**. Once that path matches your application, continue with synchronization, branches, and collaboration.
 

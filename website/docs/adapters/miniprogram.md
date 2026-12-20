@@ -1,6 +1,6 @@
 # 小程序适配器（实验性）
 
-`@aiao/rx-adapter-miniprogram` 是实验性的微信 / 抖音 / 支付宝小程序**单连接** AiaoRX 适配器。它复用
+`@aiao/rx-adapter-miniprogram` 是实验性的微信 / 抖音 / 支付宝小程序**单连接** Aiao 适配器。它复用
 `@aiao/rx-adapter-sqlite-core` 的仓库、事务、迁移和变更事件，用平台的 WASM 入口（`WXWebAssembly` /
 `TTWebAssembly` / 支付宝逻辑层的 `WebAssembly`）加载同步版 wa-sqlite，并把数据库文件写入平台用户目录
 （`wx.env.USER_DATA_PATH` / `tt.getEnvInfoSync().common.USER_DATA_PATH` / `my.env.USER_DATA_PATH`）。
@@ -65,7 +65,7 @@ wa-sqlite 的 Emscripten glue 与 wasm 二进制都取自
 `prepareMiniProgramHostRuntime(createDouyinMiniProgramHost(tt, { runtimeGlobal }))`，支付宝用
 `prepareMiniProgramHostRuntime(createAlipayMiniProgramHost(my, { randomWorker, webAssembly }))`。引导会经平台的
 `getRandomValues` 预取同步安全随机池，并补齐 `structuredClone`、`TextEncoder`、`TextDecoder` 和 `performance.now`。
-缺少可信随机源、随机池耗尽或平台调用失败时会立即报错，不会降级为非加密随机数。在引导完成前不要加载任何 AiaoRX、
+缺少可信随机源、随机池耗尽或平台调用失败时会立即报错，不会降级为非加密随机数。在引导完成前不要加载任何 Aiao、
 adapter 主入口或 wa-sqlite glue。
 
 - 随机池默认 `DEFAULT_MINI_PROGRAM_RANDOM_POOL_SIZE`（64 KiB），剩余量跌到四分之一时后台自动补给下一池；
@@ -175,7 +175,7 @@ i64 返回值的构造器取回）、Worker 里的 `crypto.getRandomValues`、�
   `"compileOptions": { "transpile": { "script": { "ignore": ["workers/**"] } } }`，否则 IDE 会给 Worker 换进跑不起来的 core-js。
 - 文本副本是给开发者工具模拟器的：它把代码包文件当 UTF-8 文本读，二进制被改写；wasm 运行时按锁定版本的指纹先读
   `.wasm`、对不上再读副本，都对不上就抛错。
-- 模拟器逻辑层没有 `BigInt`，要等 `prepareMiniProgramHostRuntime` 补上。所以 AiaoRX 栈（`@aiao/rx`、adapter 主入口、rxjs）
+- 模拟器逻辑层没有 `BigInt`，要等 `prepareMiniProgramHostRuntime` 补上。所以 Aiao 栈（`@aiao/rx`、adapter 主入口、rxjs）
   必须留在动态 `import()` 的 chunk 里，在引导之后才求值；打包器把它们并进页面静态 `require` 的公共 chunk 时就会出问题
   （Taro 的 `manualChunks` 正是如此，需要懒加载分包的插件处理）。
 - 开发者工具的「真机调试」用 Boatman（JS 写的 JS 解释器）跑逻辑层，它有两处偏差：标签语句（`label: {…}`）内部的

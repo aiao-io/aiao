@@ -1,6 +1,6 @@
 # @aiao/rx-plugin-tree
 
-`@aiao/rx-plugin-tree` provides tree structures on the adjacency list model for AiaoRX: the entity base class, the decorator, `TreeRepository`, and **true incremental merge** for the four tree queries.
+`@aiao/rx-plugin-tree` provides tree structures on the adjacency list model for Aiao: the entity base class, the decorator, `TreeRepository`, and **true incremental merge** for the four tree queries.
 
 This capability used to be built into `@aiao/rx`. Core held 4 tree query task types, tree branches in 3 merge switches, and roughly 1100 lines of tree-specific merge logic — reachable from always-loaded switches, impossible for tree-shaking to drop, so applications that never used trees still paid for the bytes. After the extraction, installing the plugin is what gives you trees.
 

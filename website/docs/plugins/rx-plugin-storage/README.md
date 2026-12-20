@@ -1,6 +1,6 @@
 # @aiao/rx-plugin-storage
 
-`@aiao/rx-plugin-storage` 提供了在浏览器中管理文件的能力，使用 [OPFS (Origin Private File System)](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system) 存储文件内容，配合 AiaoRX 管理文件元数据（名称、大小、类型、路径等）。
+`@aiao/rx-plugin-storage` 提供了在浏览器中管理文件的能力，使用 [OPFS (Origin Private File System)](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system) 存储文件内容，配合 Aiao 管理文件元数据（名称、大小、类型、路径等）。
 
 ## 安装
 
@@ -13,7 +13,7 @@ npm install @aiao/rx @aiao/rx-plugin-storage
 ### 文件存储层
 
 - **OPFS**: 存储文件二进制内容，高性能本地读写，完全私有，不暴露给用户
-- **AiaoRX (`StorageFileMeta`)**: 存储文件元数据，可以查询，变化经 `rx.storage.watch()` 监听；不写变更日志，不随版本走（见[与分支、提交和恢复的关系](#与分支提交和恢复的关系)）
+- **Aiao (`StorageFileMeta`)**: 存储文件元数据，可以查询，变化经 `rx.storage.watch()` 监听；不写变更日志，不随版本走（见[与分支、提交和恢复的关系](#与分支提交和恢复的关系)）
 
 ### 插件接口
 

@@ -7,7 +7,7 @@ Its purpose is issue reproduction: when a user hits an error, bring back that re
 ## Core features
 
 - **Off by default**: once installed, the plugin does nothing; the application explicitly calls `start()` to begin.
-- **Separate recording database**: events go to another AiaoRX you provide through a factory; the recorded application database gains not a single row, and the working tree and sync never see the recordings.
+- **Separate recording database**: events go to another Aiao you provide through a factory; the recorded application database gains not a single row, and the working tree and sync never see the recordings.
 - **Survives reloads**: after a page reload the session continues with the same id, and unflushed events are not lost.
 - **Size limits**: per-session and total limits, both configurable; the plugin never deletes recordings on its own.
 - **Masking by default**: inputs are recorded only as `*` of the same length; blocks marked `data-rx-replay-block` are recorded only as a placeholder.
@@ -30,7 +30,7 @@ npm install @aiao/rx-plugin-replay-vue
 
 ## Register the plugin
 
-The plugin has exactly one required option: the recording database factory `createRecordingDb`. It receives the recording entities and returns **another AiaoRX** (whether or not it has been `init()`ed). Do not return the application database being recorded.
+The plugin has exactly one required option: the recording database factory `createRecordingDb`. It receives the recording entities and returns **another Aiao** (whether or not it has been `init()`ed). Do not return the application database being recorded.
 
 ```typescript
 import { AiaoRx, SyncType } from '@aiao/rx';

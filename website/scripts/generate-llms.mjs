@@ -155,7 +155,7 @@ function renderShardLinks(site, names) {
 
 function renderShard(site, knowledge, name, pages) {
   return [
-    `# AiaoRX API 全文：${name}`,
+    `# Aiao API 全文：${name}`,
     '',
     `发布版本：\`${knowledge.version}\``,
     `事实摘要：\`${knowledge.digest}\``,
@@ -189,9 +189,9 @@ export function renderLlms({ siteUrl, knowledge, docs, limits = LLMS_LIMITS }) {
   );
   const shardNames = [...shardPages.keys()].sort((a, b) => a.localeCompare(b, 'en'));
   const indexLines = [
-    '# AiaoRX',
+    '# Aiao',
     '',
-    `> 面向 AI 助手的 AiaoRX 发布包、组合情景与离线样例索引。发布版本：\`${knowledge.version}\`。`,
+    `> 面向 AI 助手的 Aiao 发布包、组合情景与离线样例索引。发布版本：\`${knowledge.version}\`。`,
     '',
     `- 事实摘要：\`${knowledge.digest}\``,
     `- 文档站：${site.href}`,
@@ -215,7 +215,7 @@ export function renderLlms({ siteUrl, knowledge, docs, limits = LLMS_LIMITS }) {
   if (shardNames.length) indexLines.push(...renderShardLinks(site, shardNames));
   const index = indexLines.join('\n');
   const full = [
-    '# AiaoRX 完整文档',
+    '# Aiao 完整文档',
     '',
     `发布版本：\`${knowledge.version}\``,
     `事实摘要：\`${knowledge.digest}\``,

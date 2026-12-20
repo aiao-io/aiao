@@ -1,6 +1,6 @@
 # @aiao/rx-plugin-storage
 
-`@aiao/rx-plugin-storage` brings file management to the browser: file contents live in [OPFS (Origin Private File System)](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system), while AiaoRX manages file metadata (name, size, type, path, and so on).
+`@aiao/rx-plugin-storage` brings file management to the browser: file contents live in [OPFS (Origin Private File System)](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system), while Aiao manages file metadata (name, size, type, path, and so on).
 
 ## Installation
 
@@ -13,7 +13,7 @@ npm install @aiao/rx @aiao/rx-plugin-storage
 ### The file storage layer
 
 - **OPFS**: stores file binary content — high-performance local reads and writes, fully private, never exposed to the user
-- **AiaoRX (`StorageFileMeta`)**: stores file metadata — queryable, and changes are observable through `rx.storage.watch()`; it writes no change log and does not follow versions (see [Relationship with branches, commits, and restore](#relationship-with-branches-commits-and-restore))
+- **Aiao (`StorageFileMeta`)**: stores file metadata — queryable, and changes are observable through `rx.storage.watch()`; it writes no change log and does not follow versions (see [Relationship with branches, commits, and restore](#relationship-with-branches-commits-and-restore))
 
 ### Plugin interface
 

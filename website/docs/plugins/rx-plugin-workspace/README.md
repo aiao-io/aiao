@@ -12,7 +12,7 @@
 - `flush()` 写盘屏障、`autoSave` 开关、`changes$` 变更通知
 - 同源标签页之间的 add / remove 同步
 
-> 范围仅限 NEW 草稿。已存在实体的**未保存 UPDATE 暂存**与基于 inverse patch 的 **restore / rollback** 均未提供，受 AiaoRX 核心事件入口限制，详见「当前边界」。
+> 范围仅限 NEW 草稿。已存在实体的**未保存 UPDATE 暂存**与基于 inverse patch 的 **restore / rollback** 均未提供，受 Aiao 核心事件入口限制，详见「当前边界」。
 
 ## 适用场景
 

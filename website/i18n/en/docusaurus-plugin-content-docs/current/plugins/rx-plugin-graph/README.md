@@ -1,6 +1,6 @@
 # @aiao/rx-plugin-graph
 
-`@aiao/rx-plugin-graph` adds graph modeling, edge storage, and neighbor and path queries to AiaoRX.
+`@aiao/rx-plugin-graph` adds graph modeling, edge storage, and neighbor and path queries to Aiao.
 
 It fits these scenarios:
 
