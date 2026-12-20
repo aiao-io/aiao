@@ -277,7 +277,10 @@ export class PgWorkspaceLoader implements WorkspaceLoader {
     await this.readPulls([...new Set(ids)], false);
   }
   async taskPrs(taskIds: readonly string[]): Promise<void> {
-    for (const taskId of taskIds) await this.prs(await this.taskPrIds(taskId));
+    // 来源链上各条分支名下的 PR 标识一条查询读完（RV-01a239c809df74599b501219fa5b274d：往返次数与来源链的深度无关）
+    if (!taskIds.length) return;
+    const found = await this.query<{ pull_id: string }>(taskPullIds, [[...taskIds]]);
+    await this.readPulls(found.rows.map(row => row.pull_id).sort(), false);
   }
   async lockPullMeta(prId: string): Promise<void> {
     const pull = await this.team.readPull(this.partition, prId, false);

@@ -223,10 +223,9 @@ export class PgCommitStore implements CommitStore {
   }
   reindex(): Promise<void> {
     return Promise.reject(liftedOnly('Rebuilding the key index'));
-  }  /** 构造时给的清单；没给说明是 Admin 专属命令走到了只有上移命令的预读才用的读取，按内部错误处理。 */
+  } /** 构造时给的清单；没给说明是 Admin 专属命令走到了只有上移命令的预读才用的读取，按内部错误处理。 */
   private lifted(what: string): SchemaManifest {
     if (this.schema === undefined) liftedOnly(what);
     return this.schema;
   }
-
 }

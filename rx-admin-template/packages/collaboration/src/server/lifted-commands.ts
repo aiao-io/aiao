@@ -56,6 +56,7 @@ import {
 } from '@aiao/rx-plugin-team/server';
 import type { PoolClient } from 'pg';
 import { stageWaiting } from '../approval.js';
+import { uuidv7 } from '../commit.js';
 import {
   CollaborationError,
   demand,
@@ -72,22 +73,20 @@ import {
   type Thread,
   type Workspace
 } from '../model.js';
-import { uuidv7 } from '../commit.js';
 import type { OverrideMark } from '../overrides.js';
 import { authorize, prFor, taskFor } from './access.js';
+import { preload } from './content.js';
 import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussion.js';
 import { stepOperationId } from './encoding.js';
 import { replayReceipt, settle, type EngineOptions } from './engine.js';
 import { approvalPreviews, generatePreview, mergeIntoMain, previewInputs, previewSummary } from './governance.js';
 import { announcePolicy } from './membership.js';
-import { preload } from './content.js';
 import { PgCommitStore } from './pg-store.js';
-import { adminTrunk } from './repository.js';
-import { reportedViolations, schemaViolations } from './schemas.js';
-import { teamSchemaOf } from './team-schema.js';
 import { PgWorkspaceLoader, PgWorkspaceWriter, taskRef } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
+import { adminTrunk } from './repository.js';
+import { reportedViolations, schemaViolations } from './schemas.js';
 import { gatherLifted, RetryCommand } from './scope.js';
 import { stateChanges, type WorkspaceChanges } from './state-changes.js';
 import type { RefLock, WorkspaceLoader } from './store.js';
@@ -111,6 +110,7 @@ import {
   type LiftedCommand,
   type PullMeta
 } from './team-rules.js';
+import { teamSchemaOf } from './team-schema.js';
 
 /** 一次请求（一次尝试）的范围：平台交出的事件记在这里；是不是最后一次重试。 */
 export interface LiftedScope {
@@ -181,7 +181,7 @@ export function oncePerCommand(store: AdminAppStore): AdminAppStore {
     },
     putCandidateMeta: (partition, candidateId, meta) => store.putCandidateMeta(partition, candidateId, meta),
     putReviewMeta: (partition, pullId, seq, meta) => store.putReviewMeta(partition, pullId, seq, meta),
-    addUsage: (partition, usage, member) => store.addUsage(partition, usage, member),
+    addUsage: (partition, usage, member, cap) => store.addUsage(partition, usage, member, cap),
     appendChanges: (partition, log) => store.appendChanges(partition, log),
     newId: () => store.newId()
   };
@@ -232,7 +232,9 @@ interface Step {
 }
 
 /** 每种上移命令在平台上怎么执行：调平台之前与调用本身，交回拼结果的函数。 */
-type Handlers = { [K in LiftedCommand['type']]: (step: Step, command: Extract<LiftedCommand, { type: K }>) => Promise<Finisher> };
+type Handlers = {
+  [K in LiftedCommand['type']]: (step: Step, command: Extract<LiftedCommand, { type: K }>) => Promise<Finisher>;
+};
 
 /**
  * 在调用方开好的事务里经平台引擎执行一条上移命令（见文件说明）。
@@ -350,7 +352,12 @@ const revisesPull = (command: LiftedCommand) =>
  * 的全部（与现行同一组），其余锁目标变更请求；改修订号的命令再锁它的 `pull_meta`（C6）。都按标识的顺序。
  */
 async function rowLocks(loader: PgWorkspaceLoader, command: LiftedCommand): Promise<void> {
-  if (command.type === 'upload' || command.type === 'pr' || command.type === 'submit' || command.type === 'merge_branch') {
+  if (
+    command.type === 'upload' ||
+    command.type === 'pr' ||
+    command.type === 'submit' ||
+    command.type === 'merge_branch'
+  ) {
     await loader.lockTaskPrs(command.taskId);
     return;
   }
@@ -461,7 +468,9 @@ async function replayed(loader: PgWorkspaceLoader, user: Identity, command: Lift
  */
 async function platformReplayed(loader: PgWorkspaceLoader, user: Identity, command: LiftedCommand) {
   if (!(await loader.receipt(command.operationId, Date.now())))
-    throw new Error(`receipt stores disagree on ${command.operationId}: the platform replayed without an Admin receipt`);
+    throw new Error(
+      `receipt stores disagree on ${command.operationId}: the platform replayed without an Admin receipt`
+    );
   return replayed(loader, user, command);
 }
 
@@ -518,7 +527,13 @@ async function prepareHistory(
   const { run, before } = step;
   const scratch = structuredClone(before);
   scratch.prs[pr.id] = structuredClone(pr);
-  const declaration = previewInputs(scratch, task, Object.hasOwn(before.prs, pr.id) ? pr : undefined, resolutions, pending);
+  const declaration = previewInputs(
+    scratch,
+    task,
+    Object.hasOwn(before.prs, pr.id) ? pr : undefined,
+    resolutions,
+    pending
+  );
   const facts = await preload(new PgCommitStore(run.client, run.teamId, run.appId, run.user.id, before.schema), {
     type: 'inputs',
     ...declaration
@@ -561,7 +576,8 @@ async function platformResolutions(step: Step, task: Task, resolutions: readonly
   if (!resolutions.length) return [];
   const { store, partition } = step;
   const chain = await store.readTaskChain(partition, task.head, 10_000);
-  if (chain.kind !== 'mainline') return resolutions.map(resolution => platformResolutionOf(resolution, recordIndexOf([])));
+  if (chain.kind !== 'mainline')
+    return resolutions.map(resolution => platformResolutionOf(resolution, recordIndexOf([])));
   const merges = await store.readMainlineAfter(partition, chain.seq);
   const keys = [...chain.commits.flatMap(commit => commit.units), ...merges.flatMap(merge => merge.units)];
   const index = recordIndexOf(keys);
@@ -603,7 +619,13 @@ async function upload(step: Step, command: Extract<LiftedCommand, { type: 'uploa
     .sort();
   const reviewing = Object.values(before.prs).find(pr => pr.taskId === command.taskId && pr.status === 'review');
   if (task !== undefined && reviewing !== undefined)
-    await prepareHistory(step, task, reviewing, [], command.commits.flatMap(commit => commit.units));
+    await prepareHistory(
+      step,
+      task,
+      reviewing,
+      [],
+      command.commits.flatMap(commit => commit.units)
+    );
   const scope = { app: pgAdminAppStore(run.client), reads: readsOf(step.store), partition, userId: run.user.id };
   await onPlatform(step, command, () =>
     uploadChainRules({ quota: run.options.quota ?? defaultQuota }, scope, {
@@ -834,7 +856,10 @@ async function setState(
   state: 'open' | 'closed',
   operationId: string
 ): Promise<void> {
-  const parsed = parseTeamPullStateCommand({ operationId, expectedRevision: (await platformPull(step, prId)).revision });
+  const parsed = parseTeamPullStateCommand({
+    operationId,
+    expectedRevision: (await platformPull(step, prId)).revision
+  });
   await onPlatform(step, command, () => setTeamPullState(step.pulls, prId, state, parsed));
 }
 
@@ -877,7 +902,9 @@ function reviewed(
 ) {
   const { next, before } = done;
   const known = new Set(before.reviews.map(review => review.id));
-  const entry = next.reviews.find(review => review.prId === prId && !known.has(review.id) && review.reviewerId === run.user.id);
+  const entry = next.reviews.find(
+    review => review.prId === prId && !known.has(review.id) && review.reviewerId === run.user.id
+  );
   if (entry === undefined) throw new Error(`the review of ${prId} by ${run.user.id} is not loaded`);
   const { approval } = guarded;
   if (approval !== null) {
@@ -1004,7 +1031,13 @@ async function policy(step: Step, command: Extract<LiftedCommand, { type: 'polic
     operationId: command.operationId,
     expectedRevision: command.expectedVersion,
     policy: {
-      stages: command.stages.map(({ id, name, minimum, reviewers, after }) => ({ id, name, minimum, reviewers, after })),
+      stages: command.stages.map(({ id, name, minimum, reviewers, after }) => ({
+        id,
+        name,
+        minimum,
+        reviewers,
+        after
+      })),
       keepApprovals,
       mergeMethod: 'squash'
     }
@@ -1183,7 +1216,17 @@ async function reloaded(
 }
 
 /** Admin 变更请求里平台持有的与附表里的字段：两边任一变了就算这条变更请求改了（广播的 `prs` 类别）。 */
-const prPrint = (pr: PullRequest) => JSON.stringify([pr.taskId, pr.title, pr.description, pr.status, pr.revision, pr.candidateId, pr.subscribers, pr.autoMerge]);
+const prPrint = (pr: PullRequest) =>
+  JSON.stringify([
+    pr.taskId,
+    pr.title,
+    pr.description,
+    pr.status,
+    pr.revision,
+    pr.candidateId,
+    pr.subscribers,
+    pr.autoMerge
+  ]);
 
 /**
  * 广播按哪份差异算（构建计划 C19，与现行的广播相同）：Admin 自己写的行（通知、审计、订阅者、讨论），加上平台那一步改到的行——新建与改了的
@@ -1192,7 +1235,9 @@ const prPrint = (pr: PullRequest) => JSON.stringify([pr.taskId, pr.title, pr.des
 function signalOf(before: Workspace, after: Workspace, admin: WorkspaceChanges): WorkspaceChanges {
   const prs = Object.values(after.prs);
   const created = prs.filter(item => !Object.hasOwn(before.prs, item.id));
-  const updated = prs.filter(item => Object.hasOwn(before.prs, item.id) && prPrint(before.prs[item.id]) !== prPrint(item));
+  const updated = prs.filter(
+    item => Object.hasOwn(before.prs, item.id) && prPrint(before.prs[item.id]) !== prPrint(item)
+  );
   const known = new Set(before.reviews.map(item => item.id));
   const tasks = Object.values(after.tasks);
   return {
@@ -1206,7 +1251,10 @@ function signalOf(before: Workspace, after: Workspace, admin: WorkspaceChanges):
         .map(item => [item.id, { from: before.tasks[item.id].head, to: item.head }])
     ),
     shared: before.head === after.head ? null : { from: before.head, to: after.head },
-    prs: { created, updated: [...updated, ...admin.prs.updated.filter(item => !updated.some(pr => pr.id === item.id))] },
+    prs: {
+      created,
+      updated: [...updated, ...admin.prs.updated.filter(item => !updated.some(pr => pr.id === item.id))]
+    },
     candidates: Object.values(after.candidates).filter(item => !Object.hasOwn(before.candidates, item.id)),
     reviews: after.reviews.filter(item => !known.has(item.id))
   };

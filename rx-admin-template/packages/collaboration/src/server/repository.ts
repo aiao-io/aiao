@@ -18,13 +18,13 @@ import { roleIds, rolePresets } from '../roles.js';
 import { unavailable, unavailableReason } from './availability.js';
 import { bootstrap, type EngineOptions } from './engine.js';
 import { setQuotaAction } from './input.js';
+import { deploySchema, runLiftedCommand } from './lifted-commands.js';
 import { PgCommitStore } from './pg-store.js';
 import { PgWorkspaceLoader, PgWorkspaceWriter, type Queryable } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
 import { RetryCommand } from './scope.js';
 import { runCommand } from './service.js';
 import type { CommandStore } from './store.js';
-import { deploySchema, runLiftedCommand } from './lifted-commands.js';
 import { liftedCommandTypes, teamUnavailableReason } from './team-errors.js';
 import type { LiftedCommand } from './team-rules.js';
 import { teamSchemaOf } from './team-schema.js';
@@ -214,7 +214,10 @@ export class CollaborationRepository {
     } as Extract<Command, { type: 'schema' }>;
     try {
       await this.transaction(async client => {
-        await deploySchema({ client, user: deployer, teamId: input.teamId, appId: input.appId, options: this.options }, command);
+        await deploySchema(
+          { client, user: deployer, teamId: input.teamId, appId: input.appId, options: this.options },
+          command
+        );
         if (input.dryRun) throw new DryRunRollback();
       });
       return { status: 'upgraded', schemaVersion: input.schema.schemaVersion };
@@ -308,7 +311,15 @@ export class CollaborationRepository {
         return await this.transaction(client =>
           isLifted(command) ?
             runLiftedCommand(
-              { client, user, teamId, appId, env: { now: Date.now(), id: newId }, options: this.options, lastAttempt: attempt >= attempts },
+              {
+                client,
+                user,
+                teamId,
+                appId,
+                env: { now: Date.now(), id: newId },
+                options: this.options,
+                lastAttempt: attempt >= attempts
+              },
               command
             )
           : this.execute(client, user, teamId, appId, command)

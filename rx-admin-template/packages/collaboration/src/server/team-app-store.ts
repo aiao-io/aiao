@@ -10,7 +10,17 @@
 import type { TeamCommitPartition, TeamHookReads, TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
 import type { MemoryTeamExtension } from '@aiao/rx-plugin-team/testing';
 import { uuidv7 } from '../commit.js';
-import type { DataRow, MemberUsage, QuotaOverride, SchemaManifest, Task, Thread, WorkspaceUsage } from '../model.js';
+import type {
+  DataRow,
+  MemberUsage,
+  QuotaItem,
+  QuotaLimits,
+  QuotaOverride,
+  SchemaManifest,
+  Task,
+  Thread,
+  WorkspaceUsage
+} from '../model.js';
 import { commentOf, threadOf, type CommentRow, type TaskRow, type ThreadRow } from '../rows.js';
 import { parseSchemaManifest } from '../schema.js';
 import type { CandidateMeta, PullMeta, ReviewMeta } from './team-rules.js';
@@ -23,6 +33,13 @@ export interface AdminWorkbenchRow {
   readonly root: string;
   readonly quota: QuotaOverride;
   readonly usage: WorkspaceUsage;
+}
+
+/** 条件累加没有命中的一项（{@link AdminAppStore.addUsage}）：越过的是哪一项、提交之后的用量与配额（`limit` 拒绝的详情）。 */
+export interface QuotaMiss {
+  readonly item: Extract<QuotaItem, 'storage' | 'member-versions' | 'member-bytes'>;
+  readonly used: number;
+  readonly quota: number;
 }
 
 /** 合并写进 `admin_changes` 的一条：新的主干头与逐条记录的前后值。 */
@@ -66,12 +83,17 @@ export interface AdminAppStore {
   putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta): Promise<void>;
   /** 写 `review_meta` 的一行 */
   putReviewMeta(partition: TeamCommitPartition, pullId: string, seq: number, meta: ReviewMeta): Promise<void>;
-  /** 累加用量：工作台的主干版本数与存储，分支上的版本另计入写入者 */
+  /**
+   * 累加用量：工作台的主干版本数与存储，分支上的版本另计入写入者。给了 `cap`（推送通过配额判定时的上限，ADMIN-US-248）时按它做条件累加：
+   * 累加之后存储超过配额、或写入者超过本人份额（并发的写入先提交）即不累加那一项，交回越过的是哪一项、提交之后的用量与配额；调用方
+   * 整笔拒绝（扩展抛出拒绝，平台回滚这一步）。合并不判定配额，不给 `cap`。
+   */
   addUsage(
     partition: TeamCommitPartition,
     usage: WorkspaceUsage,
-    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null
-  ): Promise<void>;
+    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null,
+    cap?: QuotaLimits | null
+  ): Promise<QuotaMiss | null>;
   /** 追加一条合并的变更日志 */
   appendChanges(partition: TeamCommitPartition, log: AdminChangeLog): Promise<void>;
   /** 新的 Admin 标识（UUIDv7，审核记录等用） */
@@ -119,6 +141,24 @@ export const emptyAdminState = (): AdminAppState => ({
  */
 export const adminKey = (partition: TeamCommitPartition, ...rest: readonly (string | number)[]) =>
   [partition.teamId, partition.appId, ...rest].join('|');
+
+/** 内存里的条件累加（同 PostgreSQL 的 {@link AdminAppStore.addUsage}）：先判存储，再判写入者的版本数与字节数。 */
+function memoryMiss(
+  current: WorkspaceUsage,
+  usage: WorkspaceUsage,
+  mine: MemberUsage | null,
+  member: { readonly versions: number; readonly bytes: number } | null,
+  cap: QuotaLimits
+): QuotaMiss | null {
+  if (current.storage + usage.storage > cap.storage)
+    return { item: 'storage', used: current.storage, quota: cap.storage };
+  if (mine === null || member === null) return null;
+  if (mine.versions + member.versions > cap.memberVersions)
+    return { item: 'member-versions', used: mine.versions, quota: cap.memberVersions };
+  if (mine.bytes + member.bytes > cap.memberBytes)
+    return { item: 'member-bytes', used: mine.bytes, quota: cap.memberBytes };
+  return null;
+}
 
 const pick = <T>(table: Record<string, T>, keys: readonly string[], partition: TeamCommitPartition) =>
   Object.fromEntries(
@@ -214,21 +254,28 @@ class MemoryAdminStore implements AdminAppStore {
   async addUsage(
     partition: TeamCommitPartition,
     usage: WorkspaceUsage,
-    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null
+    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null,
+    cap: QuotaLimits | null = null
   ) {
     const key = adminKey(partition);
     const row = this.#state.workbenches[key];
     if (row === undefined) throw new Error(`workbench ${key} is not initialised`);
+    const mine =
+      member === null ? null : (
+        (this.#state.memberUsage[adminKey(partition, member.userId)] ?? { versions: 0, bytes: 0 })
+      );
+    const missed = cap === null ? null : memoryMiss(row.usage, usage, mine, member, cap);
+    if (missed !== null) return missed;
     this.#state.workbenches[key] = {
       ...row,
       usage: { versions: row.usage.versions + usage.versions, storage: row.usage.storage + usage.storage }
     };
-    if (member === null) return;
-    const mine = this.#state.memberUsage[adminKey(partition, member.userId)] ?? { versions: 0, bytes: 0 };
+    if (member === null || mine === null) return null;
     this.#state.memberUsage[adminKey(partition, member.userId)] = {
       versions: mine.versions + member.versions,
       bytes: mine.bytes + member.bytes
     };
+    return null;
   }
 
   async appendChanges(partition: TeamCommitPartition, log: AdminChangeLog) {
@@ -524,23 +571,31 @@ class PgAdminStore implements AdminAppStore {
   async addUsage(
     partition: TeamCommitPartition,
     usage: WorkspaceUsage,
-    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null
+    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null,
+    cap: QuotaLimits | null = null
   ) {
+    const scope = [partition.teamId, partition.appId];
+    // 存储按这次的上限做条件累加：并发写入先提交、累加之后超过配额时不命中
     const { rowCount } = await this.#sql.query(
       `UPDATE public.admin_workspace_versions
        SET mainline_versions = mainline_versions + $3, storage_bytes = storage_bytes + $4
-       WHERE team_id = $1 AND app_id = $2`,
-      [partition.teamId, partition.appId, usage.versions, usage.storage]
+       WHERE team_id = $1 AND app_id = $2 AND ($5::bigint IS NULL OR storage_bytes + $4 <= $5)`,
+      [...scope, usage.versions, usage.storage, cap?.storage ?? null]
     );
-    if (rowCount !== 1) throw new Error(`workbench ${partition.teamId}/${partition.appId} is not initialised`);
-    if (member === null) return;
-    await this.#sql.query(
+    if (rowCount !== 1) return this.storageMiss(partition, cap);
+    if (member === null) return null;
+    // 写入者的分支用量：还没有份额行时按 0 计，增量不超过份额才插入；已有行时按累加之后的值判定（并发的第一次写入等在同一个键上）
+    const added = await this.#sql.query(
       `INSERT INTO admin_private.member_usage AS u (team_id, app_id, user_id, branch_versions, branch_bytes)
-       VALUES ($1, $2, $3, $4, $5)
+       SELECT $1, $2, $3, $4, $5
+       WHERE ($6::bigint IS NULL OR $4 <= $6) AND ($7::bigint IS NULL OR $5 <= $7)
        ON CONFLICT (team_id, app_id, user_id) DO UPDATE
-         SET branch_versions = u.branch_versions + EXCLUDED.branch_versions, branch_bytes = u.branch_bytes + EXCLUDED.branch_bytes`,
-      [partition.teamId, partition.appId, member.userId, member.versions, member.bytes]
+         SET branch_versions = u.branch_versions + EXCLUDED.branch_versions, branch_bytes = u.branch_bytes + EXCLUDED.branch_bytes
+         WHERE ($6::bigint IS NULL OR u.branch_versions + EXCLUDED.branch_versions <= $6)
+           AND ($7::bigint IS NULL OR u.branch_bytes + EXCLUDED.branch_bytes <= $7)`,
+      [...scope, member.userId, member.versions, member.bytes, cap?.memberVersions ?? null, cap?.memberBytes ?? null]
     );
+    return added.rowCount === 1 ? null : this.shareMiss(partition, member, cap);
   }
 
   async appendChanges(partition: TeamCommitPartition, log: AdminChangeLog) {
@@ -555,6 +610,39 @@ class PgAdminStore implements AdminAppStore {
 
   newId(): string {
     return uuidv7();
+  }
+
+  /** 存储的条件累加没有命中：提交之后的存储与配额；没有上限时不会落空，版本行根本不在说明工作台没有初始化。 */
+  private async storageMiss(partition: TeamCommitPartition, cap: QuotaLimits | null): Promise<QuotaMiss> {
+    const { rows } = await this.#sql.query(
+      'SELECT storage_bytes FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2',
+      [partition.teamId, partition.appId]
+    );
+    const row = rows.at(0) as { storage_bytes: string } | undefined;
+    if (row === undefined || cap === null)
+      throw new Error(`workbench ${partition.teamId}/${partition.appId} is not initialised`);
+    return { item: 'storage', used: Number(row.storage_bytes), quota: cap.storage };
+  }
+
+  /** 份额的条件累加没有命中：越过的是版本数还是字节数、提交之后的用量与份额（还没有份额行时用量是 0）。 */
+  private async shareMiss(
+    partition: TeamCommitPartition,
+    member: { readonly userId: string; readonly versions: number },
+    cap: QuotaLimits | null
+  ): Promise<QuotaMiss> {
+    if (cap === null) throw new Error(`the member usage of ${member.userId} missed without a limit`);
+    const { rows } = await this.#sql.query(
+      'SELECT branch_versions, branch_bytes FROM admin_private.member_usage WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+      [partition.teamId, partition.appId, member.userId]
+    );
+    const row = (rows.at(0) as { branch_versions: string; branch_bytes: string } | undefined) ?? {
+      branch_versions: '0',
+      branch_bytes: '0'
+    };
+    const versions = Number(row.branch_versions);
+    if (versions + member.versions > cap.memberVersions)
+      return { item: 'member-versions', used: versions, quota: cap.memberVersions };
+    return { item: 'member-bytes', used: Number(row.branch_bytes), quota: cap.memberBytes };
   }
 }
 

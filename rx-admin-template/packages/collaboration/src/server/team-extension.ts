@@ -55,7 +55,6 @@ import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
 import { adminRefusal, extensionAdminCodes, type ExtensionAdminCode } from './team-errors.js';
 import { candidatesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
 import { adminChangesOf, adminConflictOf, adminRecordsOf, adminResolutionOf } from './team-keys.js';
-import { teamValueTypeOf } from './team-schema.js';
 import {
   acceptedChain,
   assertNotSucceeded,
@@ -67,6 +66,7 @@ import {
   uploadTaskGuards,
   type RegistrationFacts
 } from './team-rules.js';
+import { teamValueTypeOf } from './team-schema.js';
 
 /**
  * 新预览要读历史预览才算得出的部分（ADMIN-US-290 阶段 C，S5）：接替过的分支「覆盖了主干的更新」的标注。阶段 C 的命令入口在调平台之前、
@@ -205,7 +205,11 @@ export async function registrationFactsOf(
 
 /** 平台上传里的首次登记两项，见 {@link registrationFactsOf}。 */
 const registrationFacts = (reads: TeamHookReads, partition: TeamCommitPartition, upload: AdminUpload) =>
-  registrationFactsOf(reads, partition, upload.register === null ? null : { ...upload.register, originBase: declaredOrigin(upload) });
+  registrationFactsOf(
+    reads,
+    partition,
+    upload.register === null ? null : { ...upload.register, originBase: declaredOrigin(upload) }
+  );
 
 /** 平台存下的提交翻成 Admin 的元数据（版本链核对读它）。 */
 const metaOf = (record: CommitExchangeRecord): CommitMeta => ({
@@ -653,8 +657,15 @@ async function afterUpload(
     usage: workbench.usage,
     memberUsage: { [userId]: await app.memberUsage(partition, userId) }
   };
-  guarded(() => quotaGuard(usage, userId, step.fresh, options.quota));
-  await app.addUsage(partition, { versions: 0, storage: bytes }, { userId, versions: step.fresh.length, bytes });
+  const limits = guarded(() => quotaGuard(usage, userId, step.fresh, options.quota));
+  // 权威的一次：按上限条件累加，并发的写入先提交、越线时整笔拒绝（同现行写回的条件累加）
+  const missed = await app.addUsage(
+    partition,
+    { versions: 0, storage: bytes },
+    { userId, versions: step.fresh.length, bytes },
+    limits
+  );
+  if (missed !== null) refusalOf(new CollaborationError('limit', '超过工作台的配额', { ...missed }));
   const regenerated = step.regenerated;
   for (const pullId of await app.pullIdsOf(partition, step.input.ref))
     await touchPull(context, books, pullId, {
