@@ -29,22 +29,32 @@ function scripted(failure: () => unknown) {
 const user: Identity = { id: 'u', email: 'u@example.test', verified: true };
 const rename = { type: 'rename_task', operationId: 'op', taskId: 't', name: '改名', expectedRevision: 0 } as Command;
 
-describe('命令入口（ADMIN-US-290 阶段 C 的 S4）', () => {
-  it('上移命令在阶段 C 的 S5 接上平台引擎之前明确拒绝，不开事务', async () => {
-    const { pool, connects } = scripted(() => new Error('unexpected'));
-    const command = {
-      type: 'pr',
-      operationId: 'op',
-      id: 'p',
-      taskId: 't',
-      title: 't',
-      description: '',
-      target: 'shared'
-    };
-    await expect(new CollaborationRepository(pool).operation(user, 'team', 'app', command as Command)).rejects.toThrow(
-      'The pr command runs on the platform engine'
+describe('命令入口（ADMIN-US-290 阶段 C 的 S4、S5）', () => {
+  const draft = {
+    type: 'pr',
+    operationId: 'op',
+    id: 'p',
+    taskId: 't',
+    title: 't',
+    description: '',
+    target: 'shared'
+  } as Command;
+
+  it('上移命令在事务里经平台引擎执行（S5）：事务里的失败原样抛出，不能重试的只试一次', async () => {
+    const { pool, connects } = scripted(() => new Error('boom'));
+    await expect(new CollaborationRepository(pool).operation(user, 'team', 'app', draft)).rejects.toThrow('boom');
+    expect(connects()).toBe(1);
+  });
+
+  it('上移命令遇到死锁同样整体重试，用尽时按暂时不可用（conflict）返回', async () => {
+    const { pool, connects } = scripted(() =>
+      Object.assign(new Error('deadlock detected'), { code: '40P01', severity: 'ERROR' })
     );
-    expect(connects()).toBe(0);
+    const error = await new CollaborationRepository(pool)
+      .operation(user, 'team', 'app', draft)
+      .catch((caught: unknown) => caught);
+    expect(connects()).toBe(4);
+    expect(error).toMatchObject({ code: 'unavailable', details: { reason: 'conflict' } });
   });
 
   it('平台一步里的死锁（unavailable 带 40P01）整体重试，用尽时按暂时不可用（conflict）返回', async () => {

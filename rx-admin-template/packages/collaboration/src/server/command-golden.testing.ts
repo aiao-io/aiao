@@ -74,6 +74,17 @@ export async function golden<T>(file: URL, value: T): Promise<T> {
   return JSON.parse(await readFile(file, 'utf8')) as T;
 }
 
+/**
+ * 核对时把这一次录下的内容另写一份（带 `ADMIN_GOLDEN_RECEIVED=<文件>` 运行时）：金样很大，断言的差异会被截断，逐项比对时看这份文件。
+ *
+ * @param value - 这一次录下的内容
+ */
+export async function writeReceived(value: unknown): Promise<void> {
+  const target = process.env['ADMIN_GOLDEN_RECEIVED'];
+  if (target === undefined || target === '') return;
+  await writeFile(target, JSON.stringify(value, null, 2));
+}
+
 /** 用例里的一个人：角色名（金样里的占位）与登录身份。 */
 export interface Person extends Identity {
   readonly name: string;
@@ -195,7 +206,11 @@ export function goldenContext(db: TestDatabase, repository: CollaborationReposit
       }
     },
     origins: [],
-    publicConfig: { supabaseUrl: 'http://localhost', supabaseKey: 'anon', quota: defaultQuota }
+    publicConfig: { supabaseUrl: 'http://localhost', supabaseKey: 'anon', quota: defaultQuota },
+    // 内部错误的响应不带细节：录制时把原始错误打出来，差异一眼看到原因
+    onError: error => {
+      console.error(error);
+    }
   });
   return { db, repository, handler, tokens };
 }
