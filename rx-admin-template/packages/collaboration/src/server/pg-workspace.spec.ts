@@ -320,6 +320,62 @@ describe('命令路径写回（Admin 专属命令）', () => {
     ]);
   });
 
+  it('改订阅者只写 pull_meta：平台持有的字段按加载时的副本核对，不重读平台的 PR（订阅不锁 PR 行，并发关闭不让它失败）', async () => {
+    const pr = {
+      id: 'p',
+      taskId: 't',
+      authorId: 'u',
+      title: '调价',
+      description: '',
+      target: 'shared' as const,
+      status: 'review' as const,
+      revision: 2,
+      candidateId: null,
+      subscribers: ['u'],
+      autoMerge: null
+    };
+    const loaded = { ...before, prs: { p: pr } };
+    const subscribed = { ...loaded, revision: 5, prs: { p: { ...pr, subscribers: ['u', 'v'] } } };
+    const { client, statements } = recording([
+      ...present,
+      // 加载之后别人关闭了这个 PR：平台的行已是 closed
+      [
+        'FROM rx_team.pulls',
+        one({ pull_id: 'p', source_ref: 'tasks/t', state: 'closed', draft: false, author_id: 'u', title: '调价' })
+      ]
+    ]);
+    await writer(client).save(stateChanges(loaded, subscribed), noEffects(), 1000);
+    expect(statements.some(statement => statement.sql.includes('FROM rx_team.pulls'))).toBe(false);
+    const meta = statements.find(statement => statement.sql.includes('INSERT INTO admin_private.pull_meta'));
+    expect(meta?.params).toEqual(['team', 'app', 'p', 2, null, ['u', 'v']]);
+  });
+
+  it('Admin 专属命令改了平台持有的 PR 字段（来源分支之外）：按内部错误处理，什么都不写', async () => {
+    const pr = {
+      id: 'p',
+      taskId: 't',
+      authorId: 'u',
+      title: '调价',
+      description: '',
+      target: 'shared' as const,
+      status: 'review' as const,
+      revision: 2,
+      candidateId: null,
+      subscribers: ['u'],
+      autoMerge: null
+    };
+    const loaded = { ...before, prs: { p: pr } };
+    const { client, statements } = recording(present);
+    await expect(
+      writer(client).save(
+        stateChanges(loaded, { ...loaded, revision: 5, prs: { p: { ...pr, title: '改了标题' } } }),
+        noEffects(),
+        1000
+      )
+    ).rejects.toThrow('Admin-only commands changed platform-owned fields of pull p');
+    expect(statements.some(statement => statement.sql.includes('pull_meta'))).toBe(false);
+  });
+
   it('名单只许变长：缩短说明引擎与存储约定不一致，按内部错误处理（ADMIN-US-254）', () => {
     expect(() => stateChanges(before, { ...before, tasks: { t: { ...task, versionAuthors: [] } } })).toThrow(
       'The review lists of task t may only grow'
