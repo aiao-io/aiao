@@ -384,8 +384,8 @@ importers:
         specifier: ^36.3.0
         version: 36.3.0
       ag-grid-enterprise:
-        specifier: ^36.3.0
-        version: 36.3.0
+        specifier: ^37.0.0
+        version: 37.0.0
       ag-grid-react:
         specifier: ^36.3.0
         version: 36.3.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1167,8 +1167,8 @@ importers:
         specifier: ^36.3.0
         version: 36.3.0
       ag-grid-enterprise:
-        specifier: ^36.3.0
-        version: 36.3.0
+        specifier: ^37.0.0
+        version: 37.0.0
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -10072,7 +10072,7 @@ packages:
     engines: {node: '>= 18'}
     peerDependencies:
       '@types/react': '*'
-      vue: ^3.5.47
+      vue: '*'
     peerDependenciesMeta:
       '@types/react':
         optional: true
@@ -11762,20 +11762,23 @@ packages:
     resolution: {integrity: sha512-Xwrja8nx9e5o2N1my4DsKCeKpdrnACyr1wtbPxBDgGzKzKyE9kRtBFA8mWldI+RVlD7CBZNWY/wQ2+ydwOR6kQ==}
     engines: {node: '>=14.0'}
 
-  ag-charts-community@14.3.0:
-    resolution: {integrity: sha512-rrvL9hSEFOJ9Y3vKrChlekX4c4wV/zevNGdtufuSIgyDAEh6v8SVRz9DuUdZKhjo8xEXGEfdhbUNmjMHzyYFMQ==}
+  ag-charts-community@15.0.0:
+    resolution: {integrity: sha512-KQ4hco+mYP+lRjbgADx7PxEJ9sIgWTI5TB1+BZOYAPOkc/TNQFRELw9DUZumBzJoWv037LX1H76DYONlnNswFw==}
 
-  ag-charts-core@14.3.0:
-    resolution: {integrity: sha512-8RRcQlIplanR55Y+9x1Mg991zKpY/Wd+v5VyLEgpo7/ZM+1EwfqNf2vur0uj/QqTOUAbA5zJFTqArhOpOLMfKw==}
+  ag-charts-core@15.0.0:
+    resolution: {integrity: sha512-v8KCcM+GUatzRaMXhmFXwJ3X7lLJc9ZYNV8igl2tRaM0vHVSEFNUNPKSYQv3tu03OLxg4mKUS/YJYjoOpHj5QQ==}
 
-  ag-charts-enterprise@14.3.0:
-    resolution: {integrity: sha512-wpNwV4rQ27A+CbIXOAwYaCvjT7Hp/FYb+jy3R+SLfP1xuPISjw2kD7rNnHHwfWDn5dqrWNz7bemochlbJ72Q2A==}
+  ag-charts-enterprise@15.0.0:
+    resolution: {integrity: sha512-EFR0KgZ9gl/laQ9fiyu7GxwIksVpMcxnRasz0CdwnVDGh+2cxnomaafpcD3j0DA+NoNcDBza1q91YTPBWE+W3Q==}
 
-  ag-charts-locale@14.3.0:
-    resolution: {integrity: sha512-GnvnGooJyMjAVw3UxtzADsCi2aJQ9p+GsidmHC5KQcEvQCWEatzJ7Y1HFqpv05koM49caILtq1MLr7rYayzilQ==}
+  ag-charts-locale@15.0.0:
+    resolution: {integrity: sha512-t0vTn0c/BpzkWmF6Eww3bH+yGiDl4u7aJIZiFa52d5A+6kEZ4VZ3fT+4udI6lYfLylW9L9Yn7OezsQ9zI7lFng==}
 
   ag-charts-types@14.3.0:
     resolution: {integrity: sha512-6VtzUYBKN5mFY24/Eye3RUn1AAq7s+/B4hEu83ZOK/Pjqx26tHq2MoxiXlBE8F7oQO0VpjV5rZZaw6wxSpMNJg==}
+
+  ag-charts-types@15.0.0:
+    resolution: {integrity: sha512-L4f3T+Lh4ae8fTMN6eHkwxd4UYb4M1STNSZuBXpbMBJc0qVLTx23nUlvjbJ7aoFtkLoHlV0WnEgizfLJP4m/PQ==}
 
   ag-grid-angular@36.3.0:
     resolution: {integrity: sha512-Ci+C0Me8TtxwxHVeWGqBY/6buaLB+Yq4W8EAfyhuJzpqt3L9R65k8NThELL7HwWQq4Qz83Df1ZiBXLFrK+8dow==}
@@ -11786,8 +11789,11 @@ packages:
   ag-grid-community@36.3.0:
     resolution: {integrity: sha512-0JRaIwE82TuOcx+upA3OnTyhDAIUDqrMxLoBib6yVON0SyfICdpOnwD4QdiT0A1lgrC8SkzLBFRst73bTREF6Q==}
 
-  ag-grid-enterprise@36.3.0:
-    resolution: {integrity: sha512-VZ1t+3MeoSFDlwMvacJbNu+A6b2gSceiaKh44c//DB4mZAMvKxsZAFCw4/51TAw/MkW5FKeVIwpUreHEemkf4g==}
+  ag-grid-community@37.0.0:
+    resolution: {integrity: sha512-SE0FIZf7ThOEpxWdPjvf4extYWeMpCL9h/4r+m8On83SAzAeOo6Qss3AUNAYwQ+d4H1bsC5RNEaGwlTsm00KHg==}
+
+  ag-grid-enterprise@37.0.0:
+    resolution: {integrity: sha512-CR32PptDn1y/Oaocb4OHSHpUWgwVz/bR6varVyqqhpKs31rweF7yBZcyrmV+CcKK8F5nuQsE6QdpoHbogTsbzA==}
 
   ag-grid-react@36.3.0:
     resolution: {integrity: sha512-Ttpb5J7b3oun8AdzTrLnXd5iMyh/G3R1esdG3nXnrfPC4kzFsM3sD0/h/wATE3dw7MH1oEKERa7xvQ+8QLuk1A==}
@@ -11802,6 +11808,9 @@ packages:
 
   ag-stack@36.3.0:
     resolution: {integrity: sha512-KbX/b6cM0GIJ4cz6W3jk8YoDG/XpqOC4WurYl8CDuQtER2d4rihjPI4tOLN4LqS0yfVspZ31ED1273kfG+6m0w==}
+
+  ag-stack@37.0.0:
+    resolution: {integrity: sha512-/EI0CPsmFKY/9LbvHWR/jdqXeeXjht9aLQ6xTeI11JCp8l8JYu4eHSAT+fPo/DbT3+wiwN7hyjzgDUZemo7eqQ==}
 
   agent-base@6.0.2:
     resolution: {integrity: sha512-RZNwNclF7+MS/8bDg70amg32dyeZGZxiDuQmZxKLAlQjr3jGyLx+4Kkk58UO7D2QdgFIQCovuSuZESne6RG6XQ==}
@@ -16704,7 +16713,7 @@ packages:
       imagemin: '*'
       lightningcss: '*'
       postcss: '*'
-      sharp: ^0.35.6
+      sharp: '*'
       svgo: '*'
       uglify-js: '*'
       webpack: ^5.1.0
@@ -32095,28 +32104,30 @@ snapshots:
 
   adm-zip@0.6.1: {}
 
-  ag-charts-community@14.3.0:
+  ag-charts-community@15.0.0:
     dependencies:
-      ag-charts-core: 14.3.0
-      ag-charts-locale: 14.3.0
-      ag-charts-types: 14.3.0
+      ag-charts-core: 15.0.0
+      ag-charts-locale: 15.0.0
+      ag-charts-types: 15.0.0
     optional: true
 
-  ag-charts-core@14.3.0:
+  ag-charts-core@15.0.0:
     dependencies:
-      ag-charts-types: 14.3.0
+      ag-charts-types: 15.0.0
     optional: true
 
-  ag-charts-enterprise@14.3.0:
+  ag-charts-enterprise@15.0.0:
     dependencies:
-      ag-charts-community: 14.3.0
-      ag-charts-core: 14.3.0
+      ag-charts-community: 15.0.0
+      ag-charts-core: 15.0.0
     optional: true
 
-  ag-charts-locale@14.3.0:
+  ag-charts-locale@15.0.0:
     optional: true
 
   ag-charts-types@14.3.0: {}
+
+  ag-charts-types@15.0.0: {}
 
   ag-grid-angular@36.3.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4)):
     dependencies:
@@ -32130,13 +32141,18 @@ snapshots:
       ag-charts-types: 14.3.0
       ag-stack: 36.3.0
 
-  ag-grid-enterprise@36.3.0:
+  ag-grid-community@37.0.0:
     dependencies:
-      ag-grid-community: 36.3.0
-      ag-stack: 36.3.0
+      ag-charts-types: 15.0.0
+      ag-stack: 37.0.0
+
+  ag-grid-enterprise@37.0.0:
+    dependencies:
+      ag-grid-community: 37.0.0
+      ag-stack: 37.0.0
     optionalDependencies:
-      ag-charts-community: 14.3.0
-      ag-charts-enterprise: 14.3.0
+      ag-charts-community: 15.0.0
+      ag-charts-enterprise: 15.0.0
 
   ag-grid-react@36.3.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
@@ -32151,6 +32167,8 @@ snapshots:
       vue: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
 
   ag-stack@36.3.0: {}
+
+  ag-stack@37.0.0: {}
 
   agent-base@6.0.2(supports-color@10.2.2):
     dependencies:

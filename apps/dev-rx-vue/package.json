@@ -37,7 +37,7 @@
     "@tanstack/vue-virtual": "^3.13.60",
     "@vueuse/rxjs": "^15.1.0",
     "ag-grid-community": "^36.3.0",
-    "ag-grid-enterprise": "^36.3.0",
+    "ag-grid-enterprise": "^37.0.0",
     "clsx": "^2.1.1"
   },
   "devDependencies": {
