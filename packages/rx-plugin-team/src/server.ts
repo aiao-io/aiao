@@ -93,6 +93,7 @@ export {
   TeamExtensionFault,
   teamExtensionError,
   type TeamAnnounce,
+  type TeamCandidatePreview,
   type TeamCommandEffects,
   type TeamCommandEvent,
   type TeamCommandHookContext,
