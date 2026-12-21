@@ -71,7 +71,7 @@
 - 批次 23 主线第 0～4 步已完成（US-249、Admin 三端补验、epic-018 四个包、工作树地基、平台十条故事），第 5 步的平台三批与 Admin 阶段 A、M 已交付、CI 三端全栈分片通过；第 2 步只剩按[发布计划](release-plan.md)发 npm（待 owner 执行）。
 - 第 5 步阶段 C 已完成（S0～S8，PR #12 的 CI 三端全栈分片（含 `-en`）与三端比对全部放行；CI 报出的一处候选检查漏预读已修）：上移的 13 种命令经平台引擎执行，存储在 `rx_team`；S6 的集成用例改到平台存储，S7 的本机代次与夹具、`public.shared_records` 换成同名只读视图（客户端读取契约不变），S8 的预演栈从零重建（`migration-check` 31 项通过、`deploy-local` 与 `verify-install` 通过）与基准复测；构建计划 §7 的回执边界对齐平台。T25 的删减挪到阶段 E2（随 `lifted-commands.ts` 一起删）。
 - 阶段 C 与现行不同的四处由 owner 在 [Admin D-45](../rx-admin-template/requirements/decisions.md#d-45阶段-c-与现行引擎不同的四处) 拍板（另存分支照平台拒绝并写明出路、P5 获批、两处数据形状写明为存储差异、空白文本平台加开关）；单客户端耗时超出 C24 的 1.5 倍，owner 在 [D-46](../rx-admin-template/requirements/decisions.md#d-46阶段-c-的单客户端耗时超出预算接受到阶段-e2-再量) 接受到阶段 E2 再量；`projection-guard.spec.ts` 按只读视图改由 [D-47](../rx-admin-template/requirements/decisions.md#d-47阶段-c-的全栈用例改动) 批准。
-- 阶段 E1（实时改用平台频道）进行中：失效通知经平台的 `rx_team_broadcast()` 发到 `rx:team:<团队>`，撤权只由平台成员表上的触发器发，客户端改用 `TeamChannel`，Admin 的频道策略删掉；四个全栈用例文件只换频道名、平台补上频道被关之后的重新加入，由 owner 在 [Admin D-48](../rx-admin-template/requirements/decisions.md#d-48阶段-e1-的全栈用例改动与频道被关之后的重新加入) 拍板。之后是 E2（客户端改用平台客户端，删上移的命令入口、读取视图与 T25 的残留）、F（从零重建与全部演练）。Dependency graph 已打开，PR #12 的 Dependency review 通过。
+- 阶段 E1（实时改用平台频道）已完成（PR #12 的 CI 三端全栈分片与三端比对放行）：失效通知经平台的 `rx_team_broadcast()` 发到 `rx:team:<团队>`，撤权只由平台成员表上的触发器发，客户端改用 `TeamChannel`，Admin 的频道策略删掉；四个全栈用例文件只换频道名、平台补上频道被关之后的重新加入，由 owner 在 [Admin D-48](../rx-admin-template/requirements/decisions.md#d-48阶段-e1-的全栈用例改动与频道被关之后的重新加入) 拍板。之后是 E2（客户端改用平台客户端，删上移的命令入口、读取视图与 T25 的残留）、F（从零重建与全部演练）。Dependency graph 已打开，PR #12 的 Dependency review 通过。
 
 ## 排期批次
 
@@ -114,7 +114,7 @@ owner 2026-12-18 要求下一步重点完成 Admin 协作包（`rx-admin-templat
 | 5.0b | 平台第二批：US-336（压缩合并）、US-337（阶段前置）、US-338（组合命令）、US-339（预览生命周期）、US-340（schema）（✅ 已完成）                            | 4（US-339 另需 US-334、US-338） | 各故事 AC；新选项不设时行为不变                                                                      |
 | 5.C  | ADMIN-US-290 阶段 C：存储切到 `rx_team`，上移命令经平台引擎，命令入口与读取视图形状不变；从零重建（✅ 已完成，CI 三端全栈分片通过；T25 的删减挪到 5.E2） | 5.M、5.0b                       | ADMIN-US-290 AC#5～AC#12：三端全栈 e2e 不改断言通过；`admin_private` 没有上移的表                    |
 | 5.0c | 平台第三批：US-342（只读查询）、US-343（实时）（✅ 已完成）                                                                                              | 4                               | 各故事 AC，三端绑定对称                                                                              |
-| 5.E1 | ADMIN-US-290 阶段 E1：实时改用 `TeamChannel`（🚧 进行中，见即办清单）                                                                                    | 5.C、US-343                     | ADMIN-US-290 AC#13                                                                                   |
+| 5.E1 | ADMIN-US-290 阶段 E1：实时改用 `TeamChannel`（✅ 已完成，CI 三端全栈分片通过）                                                                           | 5.C、US-343                     | ADMIN-US-290 AC#13                                                                                   |
 | 5.E2 | ADMIN-US-290 阶段 E2：客户端改用平台客户端，删上移的命令入口与读取视图                                                                                   | 5.E1、US-338 的客户端、US-342   | ADMIN-US-290 AC#14、AC#15；副线 US-329 的 Admin 替代做法（首次载入下载全部历史）在这里换成浅边界导入 |
 | 5.F  | ADMIN-US-290 阶段 F：收尾                                                                                                                                | 5.E2                            | ADMIN-US-290 AC#16：预演栈从零重建全部演练通过，CI 三端分片与比对放行；本表第 5 步关闭               |
 
