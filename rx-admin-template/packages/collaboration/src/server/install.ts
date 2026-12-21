@@ -500,7 +500,7 @@ export type StartPointKind =
 
 /**
  * 阶段 C 搬进 `rx_team` 的 Admin 存储表（ADMIN-US-290 阶段 C，构建计划 §3.1、C16）：共享数据、提交、引用、PR、候选、审核、策略、数据模式
- * 与唯一值索引。库里还有任何一张（是表，不是同名视图：阶段 C 的 `public.shared_records` 是平台主干记录上的只读视图）就是阶段 C 之前装的，
+ * 与唯一值索引。库里还有任何一张（是表，不是同名视图：阶段 C 起 `public.shared_records` 是平台主干记录上的只读视图，阶段 E2 起不再有）就是阶段 C 之前装的，
  * 起点 `pre-team-storage`：存储不原地搬迁，从空库重建（D-31、D-42 第 4 项）。
  */
 export const legacyStorageTables = Object.freeze([

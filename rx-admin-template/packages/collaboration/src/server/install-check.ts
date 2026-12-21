@@ -12,7 +12,7 @@ import type { InstallConnection } from './install.js';
  * - 平台对象齐全、没有多出来的表与函数（测试夹具、demo 的 SQL 都会多出对象）；
  * - 授权函数 `rx_caller_grants()`、分区函数 `rx_caller_buckets()` 与变更历史的编辑判定 `rx_caller_can_edit()` 是产品迁移的版本；
  * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；客户端能执行的 `public.rx_team_*` 函数恰好是允许名单
- *   （{@link clientTeamFunctions}，阶段 M 开放的六个成员与邀请命令加四个读取函数，阶段 E2 另加六个版本历史的读取函数），多出来的、访客也能执行的、缺了的逐个报出；
+ *   （{@link clientTeamFunctions}，阶段 M 开放的六个成员与邀请命令加四个读取函数，阶段 E2 另加七个版本历史的读取函数），多出来的、访客也能执行的、缺了的逐个报出；
  * - 成员命令的守卫（ADMIN-US-290 阶段 M）：Admin 挂在平台成员表与邀请表上的五个触发器（{@link adminTeamTriggers}）与平台的邀请组合
  *   触发器（{@link platformTeamTriggers}）对普通会话生效，定义（时机、事件、WHEN 条件）与调用的函数的定义摘要是基线 `memberGuards` 一节
  *   的那一份（{@link compareTeamGuardTriggers}），访客与登录账号碰不到 `rx_team` 模式与它的表（{@link teamClientAccessSql}），
@@ -65,7 +65,7 @@ export const openTeamCommands = Object.freeze([
 ]);
 /**
  * 客户端（访客与登录账号）能执行的 `public.rx_team_*` 函数的允许名单（ADMIN-US-290 阶段 M，失败关闭）：{@link openTeamCommands} 加上阶段 A
- * 起照旧开放的四个读取函数（邀请预览、成员列表、邀请列表与提交分页）与阶段 E2 的六个版本历史读取函数（D-49 第 1 项），都只给登录账号。团队 SQL 每个文件在自己的事务里提交之前，安装
+ * 起照旧开放的四个读取函数（邀请预览、成员列表、邀请列表与提交分页）与阶段 E2 的七个版本历史读取函数（D-49 第 1 项，含读根提交的 `rx_team_commit_root`），都只给登录账号。团队 SQL 每个文件在自己的事务里提交之前，安装
  * 步骤核对实际生效的执行权恰好是这一份（`install.ts` 的 `teamClientGuardSql`），安装集核对同样逐个报出（{@link compareTeamClientFunctions}）：
  * 平台新加一个客户端能调的团队函数、给访客授了执行权、改了签名，Admin 都要先看过再加进来。
  */
@@ -79,6 +79,7 @@ export const clientTeamFunctions = Object.freeze([
   'rx_team_commits(p_team_id text, p_app_id text, p_ids text[])',
   'rx_team_commit_history(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)',
   'rx_team_commit_lineage(p_team_id text, p_app_id text, p_commit_id text)',
+  'rx_team_commit_root(p_team_id text, p_app_id text)',
   'rx_team_commit_changes(p_team_id text, p_app_id text, p_commit_ids text[], p_entity_ids text[])',
   'rx_team_commit_change_counts(p_team_id text, p_app_id text, p_commit_ids text[])',
   'rx_team_records(p_team_id text, p_app_id text, p_entity_ids text[], p_after jsonb, p_limit integer)'

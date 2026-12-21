@@ -157,22 +157,6 @@ export interface InvitationRow {
   accepted_by: string | null;
 }
 
-/** PR 行的列，按表里的顺序。 */
-export const prColumns = [
-  'id',
-  'task_id',
-  'author_id',
-  'title',
-  'description',
-  'target',
-  'status',
-  'revision',
-  'candidate_id',
-  'subscribers',
-  'auto_merge_by',
-  'auto_merge_generation',
-  'auto_merge_source'
-] as const;
 /**
  * Admin 附表 `candidate_meta` 经只读投影 `admin_candidate_meta` 读出的行（不含变更）：预览所属的变更请求与 Admin 形状的冲突选择、冲突、检查与
  * 覆盖标注。候选在平台的列（基准、来源、目标、版本、批准归属、生成者与时间）读平台命令入口的 GET，不在这里。
@@ -183,21 +167,6 @@ export type CandidateMetaRow = Pick<
 >;
 /** {@link CandidateMetaRow} 的列。 */
 export const candidateMetaColumns = ['id', 'pr_id', 'resolutions', 'conflicts', 'checks', 'overrides'] as const;
-/** 审核行的列。 */
-export const reviewColumns = [
-  'id',
-  'pr_id',
-  'reviewer_id',
-  'source',
-  'candidate_id',
-  'stage_id',
-  'decision',
-  'generation',
-  'revision',
-  'reason',
-  'at',
-  'dismissed_reviewer_id'
-] as const;
 /** 通知行的列。 */
 export const noticeColumns = [
   'id',
@@ -234,49 +203,6 @@ export const prOf = (row: PrRow): PullRequest => ({
 export interface PageSequence {
   seq: number;
 }
-/**
- * 读取函数 `admin_pr_page` 交回的一行变更请求（紧凑写法，团队页体积，ADMIN-US-248 AC#1）：列名同只读投影 `admin_prs`；值为空的列不写，
- * 目标恒为 `shared` 不写，说明为空串时不写，订阅名单正好只有作者时不写。{@link prRowOf} 按同一份约定还原。
- */
-export type PrPageRow = Omit<
-  PrRow,
-  | 'description'
-  | 'target'
-  | 'candidate_id'
-  | 'subscribers'
-  | 'auto_merge_by'
-  | 'auto_merge_generation'
-  | 'auto_merge_source'
-> &
-  Partial<
-    Pick<
-      PrRow,
-      'description' | 'candidate_id' | 'subscribers' | 'auto_merge_by' | 'auto_merge_generation' | 'auto_merge_source'
-    >
-  > &
-  PageSequence;
-/**
- * 把 {@link PrPageRow} 还原成投影的行：省去的列按读取函数的约定补回（这是读取函数的输出约定，不是读不到时的兜底）。
- *
- * @param row - 读取函数交回的一行
- * @returns 与只读投影 `admin_prs` 同形的行，带写入顺序
- */
-export const prRowOf = (row: PrPageRow): PrRow & PageSequence => ({
-  id: row.id,
-  task_id: row.task_id,
-  author_id: row.author_id,
-  title: row.title,
-  description: row.description ?? '',
-  target: 'shared',
-  status: row.status,
-  revision: row.revision,
-  candidate_id: row.candidate_id ?? null,
-  subscribers: row.subscribers ?? [row.author_id],
-  auto_merge_by: row.auto_merge_by ?? null,
-  auto_merge_generation: row.auto_merge_generation ?? null,
-  auto_merge_source: row.auto_merge_source ?? null,
-  seq: row.seq
-});
 /** 分支行里一定有值的列（{@link TaskPageRow} 照写）。 */
 type TaskPageRequired = 'id' | 'name' | 'base' | 'head' | 'state_revision';
 /**

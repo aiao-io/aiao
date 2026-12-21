@@ -174,6 +174,21 @@ CREATE OR REPLACE VIEW public.rx_team_refs WITH (security_barrier = true) AS
   WHERE ('team:' || r.team_id) = ANY ((SELECT public.rx_caller_scopes('read'))::text[]);
 REVOKE ALL ON public.rx_team_refs FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.rx_team_refs TO authenticated;
+-- 只读视图结构上只读：单表的简单视图按 PostgreSQL 的规则可自动更新，且以所有者身份写 rx_team 的表（绕过行级安全）；只有上面的 REVOKE
+-- 挡着写入，一次整库的误授权（GRANT ALL ON ALL TABLES IN SCHEMA public）就会放开它。INSTEAD OF 触发器把插入、更新、删除一律以权限错误
+-- （42501）拒绝，不再取决于表权限。引擎以专用角色直接写表，不经视图。
+CREATE OR REPLACE FUNCTION rx_team.reject_view_write() RETURNS trigger
+LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  RAISE EXCEPTION 'rx_team projections are read-only'
+    USING ERRCODE = '42501',
+      DETAIL = pg_catalog.format('%s on %I.%I is rejected', TG_OP, TG_TABLE_SCHEMA, TG_TABLE_NAME);
+END
+$$;
+REVOKE ALL ON FUNCTION rx_team.reject_view_write() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS reject_write ON public.rx_team_refs;
+CREATE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.rx_team_refs
+  FOR EACH ROW EXECUTE FUNCTION rx_team.reject_view_write();
 
 -- 一批提交的交换记录（createdAt 按 toISOString() 的写法，单元按 sequence），按 p_ids 的顺序；下载的两条路（下面的任务分支与 07 的主干）
 -- 共用。只给下载函数用，客户端没有执行权。

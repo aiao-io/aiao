@@ -4,7 +4,7 @@ import type { ExchangeDownload } from './team-tasks.js';
 import { exchangeRecordOf } from './team.testing.js';
 
 /**
- * 内存服务端（`MemoryWorkspace`）上的下发接口替身，约定与只读函数 `admin_commit_exchange` 相同：已知提交连同全部祖先不再下发，
+ * 内存服务端（`MemoryWorkspace`）上的下发接口替身，约定与平台的下载函数 `rx_team_commit_page` 相同：已知提交连同全部祖先不再下发，
  * 不认识的已知提交忽略；其余提交父先于子，合并提交经第二父带进来的侧枝排在它前面；每页至多 `pageSize` 个，
  * 只在第一父链上的提交处断开，合并提交与它的侧枝不拆开；`head` 是分支此刻的头。真实的 SQL 实现由集成测试覆盖。
  */

@@ -65,7 +65,7 @@ export function entityPagePath(entity: Pick<WorkbenchEntity, 'namespace' | 'name
 }
 
 /**
- * 待我审核的变更请求条数（ADMIN-US-265 起取变更请求收件箱）：服务端读取函数 `admin_review_inbox` 的结果，与变更请求页的「待我审核」分组、
+ * 待我审核的变更请求条数（ADMIN-US-265 起取变更请求收件箱）：平台命令入口的收件箱，与变更请求页的「待我审核」分组、
  * 铃铛的「待我审核」筛选同一份口径（有审批阶段时按审核资格、排除名单与最近一次结论；无需审核时是持有合并权的成员等着合并的）。还没读到
  * 时为 null；离线时是上次读到的值。
  *

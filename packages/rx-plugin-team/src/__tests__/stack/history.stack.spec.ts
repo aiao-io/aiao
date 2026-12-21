@@ -134,6 +134,13 @@ describe.skipIf(!url || !container || !base)('版本历史的读取（D-49 第 1
     expect(await client.lineage(partition, 'missing')).toEqual([]);
   });
 
+  it('根提交：可读成员读得到分区的根（没有父提交）；还没有提交的分区读到 null；非成员 forbidden', async () => {
+    const client = clientFor(reader);
+    expect(await client.root(partition)).toMatchObject({ commitId: 'root', parentIds: [], kind: 'baseline' });
+    expect(await client.root({ teamId, appId: 'empty' })).toBeNull();
+    expect((await rejection(clientFor(outsider).root(partition))).code).toBe('forbidden');
+  });
+
   it('字段级变更按给的提交顺序、提交内按写入顺序，可按实体 ID 筛；改动的记录数同一记录算一条、没有改动的提交不出现', async () => {
     const client = clientFor(reader);
     const changes = await client.changes(partition, { commitIds: ['b-2', 'a-2'] });

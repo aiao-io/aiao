@@ -13,6 +13,7 @@ import {
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { parseLiftedCommand } from './input.js';
+import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { joinTeam, setTeamMember } from './team-members.testing.js';
 import { RoutedRepository } from './team-route.js';
 import { teamTables } from './team-tables.testing.js';
@@ -102,25 +103,10 @@ const lapsed = async (space: Bench['space'], prId: string) =>
     )
   ).rows;
 
-/** 以 PostgREST 的方式扮演登录用户，在只读事务里经投影 `admin_prs` 读一条变更请求的自动合并开启者。 */
+/** 以登录用户的身份经平台命令入口的 GET（与浏览器同一份客户端，进程内）读一条变更请求的自动合并开启者。 */
 async function projectedBy(who: Identity, space: Bench['space'], prId: string) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SET LOCAL ROLE authenticated');
-    await client.query(
-      "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
-      [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
-    );
-    const { rows } = await client.query<{ auto_merge_by: string | null }>(
-      'SELECT auto_merge_by FROM public.admin_prs WHERE team_id = $1 AND app_id = $2 AND id = $3',
-      [...scoped(space), prId]
-    );
-    return rows[0]?.auto_merge_by;
-  } finally {
-    await client.query('ROLLBACK');
-    client.release();
-  }
+  const { pull } = await pgPlatformReads(pool, who.id)().pulls.read({ teamId: space.teamId, appId: space.appId }, prId);
+  return pull.autoMerge?.enabledBy;
 }
 /** 作者推送一个版本并送审，返回变更请求标识。 */
 async function submitted(bench: Bench, author: Identity, title: string, changes?: ChangeSet[]) {
@@ -292,7 +278,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
       auto_merge_generation: 1,
       auto_merge_source: await branchHead(bench.space, first.taskId)
     });
-    // 作者（只读投影的读者，不持有合并权）经投影读得到开启者
+    // 作者（只读成员，不持有合并权）经平台的 GET 读得到开启者
     expect(await projectedBy(author, bench.space, first.id)).toBe(merger.id);
     const merged = await bench.op(reviewer, await conclusion(bench, reviewer, first.id));
     expect(merged['autoMerged']).toMatchObject({ mergedBy: merger.id });

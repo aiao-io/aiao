@@ -10,7 +10,8 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 
 /**
  * 主干位置序号与按序号增量下发（ADMIN-US-248 AC#2、AC#3）在真实 PostgreSQL 上的证据。ADMIN-US-290 阶段 C 起版本、主干序号与引用存在平台的
- * `rx_team.commits`、`rx_team.trunk_commits` 与 `rx_team.refs`，`admin_commit_exchange()` 改读它们（迁移 `202612200290_team_storage.sql`）：
+ * `rx_team.commits`、`rx_team.trunk_commits` 与 `rx_team.refs`，阶段 E2 起下发读平台的下载函数 `rx_team_commit_page()`（Admin 自己的
+ * `admin_commit_exchange()` 随阶段 E2 删掉，这里的证据改用平台的函数，已知版本是单个的 `p_after`）：
  * - AC#2：两份种子主干分别有 5 万与 1000 个版本，云端都比本机多 3 个版本；按序号下发恰好是这 3 个，返回字节数相同，5 万那份的读取块数
  *   （`EXPLAIN (ANALYZE, BUFFERS)` 的共享块命中加读入）不超过 1000 那份的 1.2 倍；首次载入的「共 m 个版本」（remaining）与分支的落后数
  *   和沿第一父链逐个计数的结果相等。种子直接写进平台的表（与平台合并写下的形状相同：主干版本各有主干序号）。
@@ -45,15 +46,13 @@ async function asMember<T>(work: (client: pg.PoolClient) => Promise<T>): Promise
   }
 }
 type Exchange = { head: string; more: boolean; remaining: number; commits: { commitId: string }[] };
-/** 调用下发函数（现行或参照的写法）。 */
-const exchange = (fn: string, space: Workspace, ref: string, known: readonly string[], limit: number) =>
+/** 调用平台的下载函数：`after` 是已知的最后一个提交（null 从根开始）。 */
+const exchange = (space: Workspace, ref: string, after: string | null, limit: number) =>
   asMember(async client => {
-    const { rows } = await client.query<{ page: Exchange }>(`SELECT public.${fn}($1, $2, $3, $4, $5) AS page`, [
-      ...scoped(space),
-      ref,
-      known,
-      limit
-    ]);
+    const { rows } = await client.query<{ page: Exchange }>(
+      'SELECT public.rx_team_commit_page($1, $2, $3, $4, $5) AS page',
+      [...scoped(space), ref, after, limit]
+    );
     return rows[0].page;
   });
 
@@ -156,15 +155,15 @@ const chainLength = async (space: Workspace, from: string) =>
 /** 下发函数这一次调用的读取块数（共享块命中加读入；先热一次缓存，命中与读入合计与缓存状态无关）与返回的字节数。 */
 async function measured(space: Workspace, known: string) {
   return asMember(async client => {
-    const args = [...scoped(space), 'shared', [known], 100];
-    await client.query('SELECT public.admin_commit_exchange($1, $2, $3, $4, $5)', args);
+    const args = [...scoped(space), 'shared', known, 100];
+    await client.query('SELECT public.rx_team_commit_page($1, $2, $3, $4, $5)', args);
     const { rows } = await client.query<{ 'QUERY PLAN': [{ Plan: Record<string, number> }] }>(
-      'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT public.admin_commit_exchange($1, $2, $3, $4, $5)',
+      'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT public.rx_team_commit_page($1, $2, $3, $4, $5)',
       args
     );
     const plan = rows[0]['QUERY PLAN'][0].Plan;
     const result = await client.query<{ page: Exchange; bytes: number }>(
-      'SELECT public.admin_commit_exchange($1, $2, $3, $4, $5) AS page, octet_length(public.admin_commit_exchange($1, $2, $3, $4, $5)::text) AS bytes',
+      'SELECT public.rx_team_commit_page($1, $2, $3, $4, $5) AS page, octet_length(public.rx_team_commit_page($1, $2, $3, $4, $5)::text) AS bytes',
       args
     );
     return {
@@ -200,7 +199,7 @@ describe('主干位置序号与按序号增量下发（ADMIN-US-248）', () => {
     expect(largeRead.bytes).toBe(smallRead.bytes);
     expect(largeRead.blocks).toBeLessThanOrEqual(smallRead.blocks * 1.2);
     // 首次载入的「共 m 个版本」：从零下发时 remaining 就是根到头的版本数，等于沿第一父链逐个计数
-    const first = await exchange('admin_commit_exchange', large, 'shared', [], 100);
+    const first = await exchange(large, 'shared', null, 100);
     expect(first.remaining).toBe(await chainLength(large, 'tail-3'));
     expect(first.remaining).toBe(50_004);
     expect(first.commits).toHaveLength(100);
@@ -302,7 +301,7 @@ describe('主干位置序号与按序号增量下发（ADMIN-US-248）', () => {
       const known: string[] = [];
       const remaining: number[] = [];
       for (let more = true; more;) {
-        const page = await exchange('admin_commit_exchange', space, adminTrunk, known, limit);
+        const page = await exchange(space, adminTrunk, known.at(-1) ?? null, limit);
         known.push(...page.commits.map(commit => commit.commitId));
         remaining.push(page.remaining);
         more = page.more;
@@ -312,14 +311,14 @@ describe('主干位置序号与按序号增量下发（ADMIN-US-248）', () => {
     }
     // 停在任一旧主干头的成员拉取：恰好它之后的合并版本
     for (const [index, old] of mainHeads.entries()) {
-      const page = await exchange('admin_commit_exchange', space, adminTrunk, [old], 100);
+      const page = await exchange(space, adminTrunk, old, 100);
       expect(page.commits.map(commit => commit.commitId)).toEqual(mainHeads.slice(index + 1));
       expect(page).toMatchObject({ head, more: false, remaining: mainHeads.length - index - 1 });
     }
     // 读未合并的分支 d：起点（第三个合并版本）之前的主干，再接分支自己的版本；已知第一个合并版本时从它之后读
-    const branchD = await exchange('admin_commit_exchange', space, 'tasks/d', [], 100);
+    const branchD = await exchange(space, 'tasks/d', null, 100);
     expect(branchD.commits.map(commit => commit.commitId)).toEqual([...mainHeads, ...branches.d]);
-    const fromFirst = await exchange('admin_commit_exchange', space, 'tasks/d', [mainHeads[1]], 100);
+    const fromFirst = await exchange(space, 'tasks/d', mainHeads[1], 100);
     expect(fromFirst.commits.map(commit => commit.commitId)).toEqual([...mainHeads.slice(2), ...branches.d]);
   });
 });

@@ -104,7 +104,7 @@ export interface CommitContent extends CommitSummary {
   records: Records;
 }
 /**
- * 下发接口的一页（只读函数 `admin_commit_exchange`）：`head` 是读取时该分支的头，`commits` 是客户端已知提交之后、
+ * 下发接口的一页（平台的下载函数 `rx_team_commit_page`）：`head` 是读取时该分支的头，`commits` 是客户端已知提交之后、
  * 到 `head` 为止需要导入的交换记录（父先于子，最后一个是这一页的头），`more` 表示这一页之后还有。
  */
 export interface CommitExchangePage<T = Commit> {

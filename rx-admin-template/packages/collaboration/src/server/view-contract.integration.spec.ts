@@ -28,6 +28,7 @@ import { startTestDatabase, type TestDatabase } from './test-database.testing.js
  *   `rx_team_commit_page()`——对象的集合、每个视图与表的列（名字、类型、先后）、`security_barrier`、所有者、访客与登录账号的权限，每个
  *   函数的参数（含缺省值）、返回类型、定义者权限、易变性、`search_path` 与执行权；
  * - `public.admin_shared` 只录客户端看得到的契约（列、类型、先后与权限）：阶段 C 把它从表换成 `rx_team` 上的视图（构建计划 §3.1）；
+ *   阶段 E2 收尾（AC#15）上移的视图与函数（见下面的 `removedRelations`、`removedFunctions`）删掉，核对时先从金样里去掉；
  * - 阶段 C 改写的读取函数（返回 jsonb）在一个有数据的工作台上读出来的结构：键与取值的类型，数组按元素合并。平台的两个读取路径阶段 C
  *   起才有 Admin 的数据（构建计划 F18），只录签名；成员与邀请的两个读取路径阶段 M 已经定型，同样只录签名。
  *
@@ -42,8 +43,6 @@ let db: TestDatabase;
 const orderDomain = /^admin_order/;
 /** 平台的读取路径：客户端可达、阶段 C 起读到 Admin 的数据（构建计划 C23）。 */
 const platformReadPaths = ['rx_team_refs', 'rx_team_commit_page'];
-/** 阶段 C 从表换成视图的对象：只录客户端看得到的契约。 */
-const becomesView = 'admin_shared';
 
 /** 客户端的两个角色。 */
 const clientRoles = ['anon', 'authenticated'] as const;
@@ -102,11 +101,7 @@ async function catalog(pool: pg.Pool) {
   return {
     relations: relations.rows
       .filter(row => !orderDomain.test(row.name))
-      .map(row =>
-        row.name === becomesView ?
-          { name: row.name, columns: row.columns, privileges: row.privileges }
-        : { ...row, securityBarrier: (row.options ?? []).includes('security_barrier=true') }
-      ),
+      .map(row => ({ ...row, securityBarrier: (row.options ?? []).includes('security_barrier=true') })),
     functions: functions.rows.filter(row => !orderDomain.test(row.name))
   };
 }
@@ -234,25 +229,12 @@ type Reads = Record<string, readonly Readonly<Record<string, unknown>>[]>;
 
 /** 阶段 C 改写的读取函数各自的读法（一个函数可以有几种读法，结构合并）。 */
 function readsOf(seed: Awaited<ReturnType<typeof seeded>>): Reads {
-  const commits = [...seed.merged.commits, ...seed.open.commits, seed.head];
   return {
     admin_audit_page: [
       { p_before: null, p_limit: 50, p_pr_id: null, p_thread_id: null, p_actions: null, p_actor_id: null }
     ],
     admin_branch_overview: [{ p_task_ids: [seed.merged.taskId, seed.open.taskId] }],
-    admin_commit_change_counts: [{ p_commit_ids: commits }],
-    admin_commit_changes: [{ p_commit_ids: commits, p_record_ids: null }],
-    admin_commit_exchange: [
-      { p_ref: 'shared', p_known: [], p_limit: 100 },
-      { p_ref: `tasks/${seed.open.taskId}`, p_known: [], p_limit: 100 }
-    ],
-    admin_commit_history: [{ p_from: seed.head, p_until: null, p_limit: 100 }],
-    admin_commit_lineage: [{ p_id: seed.head }, { p_id: seed.open.commits[1] }],
-    admin_commit_path_page: [{ p_from: seed.open.commits[1], p_until: null, p_limit: 100 }],
     admin_notice_page: [{ p_before: null, p_limit: 50 }],
-    admin_pr_page: [{ p_before: null, p_limit: 50, p_author_id: null }],
-    admin_review_inbox: [{}],
-    admin_shared_records: [{ p_record_ids: null }],
     admin_task_page: [{ p_owner_id: of(seed.bench, 'editor').id, p_before: null, p_limit: 50 }]
   };
 }
@@ -295,9 +277,8 @@ function mapShape(value: unknown): Shape {
 }
 
 /**
- * 阶段 C 与金样之间有意的差异（同 `lifted-commands.integration.spec.ts` 的差异项）：平台的合并单元多于一个时共用一个事务标识（构建计划
- * F3、C13），读取函数交出的合并版本单元里 `transaction_id` / `transactionId` 由只有 null 变成 null 或文本。核对时先确认金样在那个位置确实
- * 是旧值，再换成新值整体比对。
+ * 金样与现在之间有意的差异：阶段 E2 分支概览不再交回名下最近的变更请求。核对时先确认金样在那个位置确实是旧值，再换成新值整体比对。
+ * （阶段 C 的另一类差异——合并版本单元里的事务标识——属于已删掉的 `admin_commit_changes`、`admin_commit_exchange`，随它们去掉。）
  */
 const shapeDeltas: readonly {
   readonly path: readonly string[];
@@ -305,27 +286,6 @@ const shapeDeltas: readonly {
   /** 现在的结构；没有（`undefined`）表示这个键被去掉了。 */
   readonly now: Shape | undefined;
 }[] = [
-  {
-    path: ['shapes', 'admin_commit_changes', 'array', 'object', 'transaction_id'],
-    golden: 'null',
-    now: { anyOf: ['null', 'string'] }
-  },
-  {
-    path: [
-      'shapes',
-      'admin_commit_exchange',
-      'object',
-      'commits',
-      'array',
-      'object',
-      'units',
-      'array',
-      'object',
-      'transactionId'
-    ],
-    golden: 'null',
-    now: { anyOf: ['null', 'string'] }
-  },
   // 阶段 E2（D-49 第 1 项）：分支概览只读 Admin 的分支登记与平台的公开读取，名下最近的变更请求（request）改由客户端向平台命令入口取，函数不再交回它
   {
     path: ['shapes', 'admin_branch_overview', 'object', '<id>', 'object', 'request'],
@@ -377,6 +337,60 @@ function withoutAdded(listed: Awaited<ReturnType<typeof catalog>>): Awaited<Retu
   return { ...listed, relations: listed.relations.filter(relation => !Object.hasOwn(addedRelations, relation.name)) };
 }
 
+/**
+ * 阶段 E2 去掉的列（D-49，迁移 `202612200290_team_storage.sql`）：客户端能读的视图不再直读平台的表，工作区行不再带数据模式版本、规则版本与阶段、
+ * 保留批准与根提交（客户端读平台命令入口的 GET workbench 与读取函数 `rx_team_commit_root()`），分支行不再带 `in_archive`（名下有已合并的变更请求，
+ * 客户端向平台取）。金样里这些列还在，核对前先去掉，位置必须找得到。
+ */
+const removedColumns: Readonly<Record<string, readonly string[]>> = {
+  admin_workspaces: ['schema_version', 'policy_version', 'policy_stages', 'root', 'policy_keep_approvals'],
+  admin_tasks: ['in_archive']
+};
+/** 阶段 E2 收尾删掉的上移视图（金样里有；`shared_records` 不以 admin_ 开头、不在目录里，不列）：核对前从金样里去掉，位置必须找得到。 */
+const removedRelations = ['admin_shared', 'admin_prs', 'admin_candidates', 'admin_reviews', 'admin_commits'] as const;
+/** 阶段 E2 收尾删掉的上移读取函数（金样里有，一个函数名可以有几个重载）。 */
+const removedFunctions = [
+  'admin_shared_records',
+  'admin_commit_lineage',
+  'admin_commit_history',
+  'admin_commit_changes',
+  'admin_commit_change_counts',
+  'admin_commit_exchange',
+  'admin_commit_path_page',
+  'admin_review_inbox',
+  'admin_pr_page'
+] as const;
+/** 金样去掉删掉的视图与函数（目录与读取函数的结构）。 */
+function withoutRemoved<T extends { relations: { name: string }[]; functions: { name: string }[] }>(recorded: T): T {
+  for (const name of removedRelations)
+    expect(
+      recorded.relations.map(relation => relation.name),
+      `golden relation ${name}`
+    ).toContain(name);
+  for (const name of removedFunctions)
+    expect(
+      recorded.functions.map(row => row.name),
+      `golden function ${name}`
+    ).toContain(name);
+  return {
+    ...recorded,
+    relations: recorded.relations.filter(relation => !(removedRelations as readonly string[]).includes(relation.name)),
+    functions: recorded.functions.filter(row => !(removedFunctions as readonly string[]).includes(row.name))
+  };
+}
+/** 金样的视图与表目录换上去掉的列。 */
+function withRemovedColumns(relations: Awaited<ReturnType<typeof catalog>>['relations']) {
+  const copy = structuredClone(relations) as { name: string; columns: { name: string }[] }[];
+  for (const [name, removed] of Object.entries(removedColumns)) {
+    const relation = copy.find(candidate => candidate.name === name);
+    expect(relation, `golden relation ${name}`).toBeDefined();
+    const names = relation!.columns.map(column => column.name);
+    for (const column of removed) expect(names, `golden column ${name}.${column}`).toContain(column);
+    relation!.columns = relation!.columns.filter(column => !removed.includes(column.name));
+  }
+  return copy as unknown as Awaited<ReturnType<typeof catalog>>['relations'];
+}
+
 /** 金样换上差异项：位置必须找得到、金样必须是旧值。 */
 function withShapeDeltas<T>(expected: T): T {
   const copy = structuredClone(expected);
@@ -390,6 +404,15 @@ function withShapeDeltas<T>(expected: T): T {
     else parent[last] = delta.now;
   }
   return copy;
+}
+
+/** 读取函数结构一半的金样：去掉删掉的视图与函数、它们的结构、去掉的列，再换上差异项。 */
+function withoutRemovedShapes(expected: Awaited<ReturnType<typeof catalog>> & { shapes: Record<string, Shape> }) {
+  const trimmed = withoutRemoved(expected);
+  const shapes = Object.fromEntries(
+    Object.entries(expected.shapes).filter(([name]) => !(removedFunctions as readonly string[]).includes(name))
+  );
+  return withShapeDeltas({ ...trimmed, relations: withRemovedColumns(trimmed.relations), shapes });
 }
 
 beforeAll(async () => {
@@ -409,9 +432,11 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
    */
   it('读取路径的目录、列、权限与函数签名与金样相同（存储切到 rx_team 之后）', async () => {
     if (capturing) return;
-    const recorded = JSON.parse(await readFile(goldenFile, 'utf8')) as Awaited<ReturnType<typeof catalog>>;
+    const recorded = withoutRemoved(
+      JSON.parse(await readFile(goldenFile, 'utf8')) as Awaited<ReturnType<typeof catalog>>
+    );
     const listed = withoutAdded(await catalog(db.pool));
-    expect(listed).toEqual({ relations: recorded.relations, functions: recorded.functions });
+    expect(listed).toEqual({ relations: withRemovedColumns(recorded.relations), functions: recorded.functions });
   });
 
   it('读取路径的目录、列、权限与读取函数的结构与金样相同', { timeout: 300_000 }, async () => {
@@ -429,6 +454,6 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
     expect(Object.keys(reads).sort()).toEqual(Object.keys(shapes).sort());
     const recorded = { ...listed, shapes };
     const expected = await golden(goldenFile, recorded);
-    expect(recorded).toEqual(capturing ? expected : withShapeDeltas(expected));
+    expect(recorded).toEqual(capturing ? expected : withoutRemovedShapes(expected));
   });
 });

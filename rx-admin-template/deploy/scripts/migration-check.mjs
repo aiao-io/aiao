@@ -62,12 +62,12 @@ import { productSchemaFromDumps } from './migration-schema-check.mjs';
 const restrictKey = 'admintemplatemigrationcheck';
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 
-/** 产品的表与视图：`admin_private` 下的全部表，`public` 下的 admin_* 与 shared_records。 */
+/** 产品的表与视图：`admin_private` 下的全部表，`public` 下的 admin_*。 */
 const productRelations = `
   SELECT n.nspname AS schema, c.relname AS name, c.relkind AS kind, c.relrowsecurity AS rls
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE c.relkind IN ('r', 'v', 'p')
-    AND (n.nspname = 'admin_private' OR (n.nspname = 'public' AND (c.relname LIKE 'admin\\_%' OR c.relname = 'shared_records')))
+    AND (n.nspname = 'admin_private' OR (n.nspname = 'public' AND c.relname LIKE 'admin\\_%'))
   ORDER BY 1, 2`;
 /** 团队 SQL 的表（ADMIN-US-290 阶段 A）：团队与成员的镜像、团队修订号，阶段 C 起团队数据也在这里。 */
 const teamRelations = `
@@ -83,7 +83,7 @@ const catalogQueries = {
   policies: `SELECT schemaname, tablename, policyname, permissive, roles::text, cmd, qual, with_check FROM pg_policies
     WHERE schemaname IN ('admin_private', 'public', 'rx_team') OR (schemaname = 'realtime' AND tablename = 'messages') ORDER BY 1, 2, 3`,
   grants: `SELECT table_schema, table_name, grantee, privilege_type FROM information_schema.role_table_grants
-    WHERE (table_schema IN ('admin_private', 'rx_team') OR (table_schema = 'public' AND (table_name LIKE 'admin\\_%' OR table_name = 'shared_records' OR table_name LIKE 'rx\\_team\\_%')))
+    WHERE (table_schema IN ('admin_private', 'rx_team') OR (table_schema = 'public' AND (table_name LIKE 'admin\\_%' OR table_name LIKE 'rx\\_team\\_%')))
       AND grantee IN ('anon', 'authenticated', 'service_role', 'admin_collaboration', 'rx_team_commands', 'PUBLIC') ORDER BY 1, 2, 3, 4`,
   columnGrants: `SELECT table_schema, table_name, column_name, grantee, privilege_type FROM information_schema.column_privileges
     WHERE table_schema IN ('admin_private', 'public') AND grantee = 'admin_collaboration' ORDER BY 1, 2, 3, 4, 5`,
@@ -98,7 +98,7 @@ const catalogQueries = {
     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal
       AND (c.relname LIKE 'admin\\_%' OR c.relname LIKE 'storefront\\_%'
-        OR c.relname IN ('shared_records', 'published_catalog_items', 'rx_change')) ORDER BY 1, 2`,
+        OR c.relname IN ('published_catalog_items', 'rx_change')) ORDER BY 1, 2`,
   /** 没有恰好一个生效的拒写触发器的 admin_* 视图（ADMIN-US-279，迁移 202612120279 的核对函数）：返回空才算通过。 */
   unguardedProjections: `SELECT name FROM admin_private.unguarded_projections() AS name`,
   /** 读成员行却没有核对邮箱验证的函数与视图（ADMIN-US-280 AC#7，迁移 202612130280 的核对函数）：返回空才算通过。 */
@@ -748,9 +748,7 @@ async function main() {
     await writeFile(path.join(directory, 'product-schema.sql'), firstProduct);
     const productTables = firstCatalog.relations.filter(relation => relation.kind !== 'v');
     const published = firstCatalog.publication.filter(
-      row =>
-        row.schemaname === 'admin_private' ||
-        (row.schemaname === 'public' && /^(admin_|shared_records$)/.test(row.tablename))
+      row => row.schemaname === 'admin_private' || (row.schemaname === 'public' && row.tablename.startsWith('admin_'))
     );
     const notProductVersion = name =>
       halfUpgrade.some(line => line.startsWith(`${name} is not the product migration version`));

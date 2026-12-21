@@ -502,18 +502,25 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     ]);
   });
 
-  it('登记的基线：admin_shared 与 shared_records 都是只读视图（shared_records 不再是表，只给登录账号读）；目录的两个触发器在 rx_team.records 上', async () => {
+  it('登记的基线：阶段 E2 删掉的上移视图与函数（含 shared_records 与 admin_shared）一个也不在；目录的两个触发器在 rx_team.records 上', async () => {
     const baseline = await readInstallBaseline();
-    expect(baseline.relations['admin_shared']?.kind).toBe('v');
-    expect(baseline.relations['shared_records']).toEqual(
-      expect.objectContaining({
-        kind: 'v',
-        privileges: expect.objectContaining({ authenticated: ['SELECT'], anon: [] })
-      })
-    );
-    expect(baseline.triggers['shared_records.reject_write']).toEqual(
-      expect.objectContaining({ function: 'admin_private.reject_projection_write()', enabled: true })
-    );
+    const views = ['admin_shared', 'admin_prs', 'admin_candidates', 'admin_reviews', 'admin_commits', 'shared_records'];
+    const functions = [
+      'admin_shared_records',
+      'admin_commit_lineage',
+      'admin_commit_history',
+      'admin_commit_changes',
+      'admin_commit_change_counts',
+      'admin_commit_exchange',
+      'admin_commit_path_page',
+      'admin_review_inbox',
+      'admin_pr_page'
+    ];
+    for (const view of views) expect(baseline.relations[view], view).toBeUndefined();
+    expect(Object.keys(baseline.triggers).filter(key => views.some(view => key.startsWith(`${view}.`)))).toEqual([]);
+    expect(
+      Object.keys(baseline.functions).filter(signature => functions.some(name => signature.startsWith(`${name}(`)))
+    ).toEqual([]);
     for (const trigger of teamStorageTriggers)
       expect(baseline.triggers[trigger.key], trigger.key).toEqual(
         expect.objectContaining({ function: trigger.function, enabled: true })

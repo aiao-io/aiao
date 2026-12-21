@@ -393,7 +393,7 @@ describe('安装顺序：平台日志同步 SQL → 团队 SQL 01～07（逐个�
 });
 
 describe('客户端能执行的团队函数在团队 SQL 的同一个事务里核对（ADMIN-US-290 阶段 M，失败关闭）', () => {
-  it('允许的是阶段 M 开放的六个成员与邀请命令，加上阶段 A 起照旧开放的四个读取函数与阶段 E2 的六个版本历史读取函数，都只给登录账号', () => {
+  it('允许的是阶段 M 开放的六个成员与邀请命令，加上阶段 A 起照旧开放的四个读取函数与阶段 E2 的七个版本历史读取函数，都只给登录账号', () => {
     expect(clientTeamFunctions.slice(0, openTeamCommands.length)).toEqual(openTeamCommands);
     expect(clientTeamFunctions.map(signature => signature.slice(0, signature.indexOf('(')))).toEqual([
       'rx_team_invite',
@@ -409,6 +409,7 @@ describe('客户端能执行的团队函数在团队 SQL 的同一个事务里�
       'rx_team_commits',
       'rx_team_commit_history',
       'rx_team_commit_lineage',
+      'rx_team_commit_root',
       'rx_team_commit_changes',
       'rx_team_commit_change_counts',
       'rx_team_records'

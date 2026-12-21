@@ -29,8 +29,8 @@ const metaOf = (row: CommitRow & { content_fingerprint: string }): CommitMeta =>
 });
 /**
  * 提交元数据的列（别名 `c` 是 `rx_team.commits`、`t` 是 `rx_team.trunk_commits`）；`created_at` 按 `toISOString()` 的写法读出（UTC、毫秒），
- * 交换记录的时间因此逐字往返。主干上的压缩合并版本带它依据的候选（平台只在主干第一父链上的行写 `candidate_id`）。与公开投影
- * `admin_commits` 同一组列。
+ * 交换记录的时间因此逐字往返。主干上的压缩合并版本带它依据的候选（平台只在主干第一父链上的行写 `candidate_id`）。与平台读取函数
+ * `rx_team_commits` 的列同源。
  */
 const commitColumns = `c.commit_id AS id, c.parent_ids, c.kind, c.author_id, c.message, t.candidate_id,
   to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at`;
@@ -111,7 +111,7 @@ export class PgCommitStore implements CommitStore {
   /**
    * 沿第一父只穿过分支上的版本（`normal` 且不带合并预览标识），走到第一个主干版本（含它）为止：压缩合并版本也是 `normal`，
    * 不按合并预览截断的话血缘会穿过整条主干一直走到根，成本随主干历史增长（判定见 `derive.ts` 的 `onTrunk()`，
-   * 与读取函数 `admin_commit_lineage()` 一致）。
+   * 与平台的读取函数 `rx_team_commit_lineage()` 一致）。
    */
   async lineage(id: string): Promise<Lineage> {
     const result = await this.client.query<LinkRow>(

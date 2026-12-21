@@ -420,6 +420,18 @@ export class TeamCommitClient {
   }
 
   /**
+   * 分区的根提交（第一台设备上传的、没有父提交的那个版本；每个分区至多一个）。
+   *
+   * @param partition - 分区
+   * @returns 根提交的元数据；分区还没有任何提交时为 `null`
+   * @throws {@link TeamCommitError} 不是该团队的可读成员（`forbidden`）、其余失败（`internal`）
+   */
+  async root(partition: TeamCommitPartition): Promise<TeamCommitMeta | null> {
+    const [root] = await this.#read<TeamCommitMeta[]>('rx_team_commit_root', partition, {});
+    return root ?? null;
+  }
+
+  /**
    * 一批提交（至多 100 个）的字段级变更，可按实体 ID 筛（至多 1000 个）：按给的提交顺序、提交内按写入顺序。
    *
    * @param partition - 分区

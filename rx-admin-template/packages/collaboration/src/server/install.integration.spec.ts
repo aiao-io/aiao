@@ -867,7 +867,7 @@ describe('重跑（AC#8）、只做了平台升级的一半（AC#5）与核对�
 });
 
 describe('误跑系统表脚本之后按手册恢复（AC#6）', () => {
-  it('改成员行被拒、主干写不进；核对逐表指出行级安全与多出的表权限；先生产权限脚本再产品迁移之后核对通过，数据与误操作之前相同', async () => {
+  it('改成员行被拒、工作区行写不进；核对逐表指出行级安全与多出的表权限；先生产权限脚本再产品迁移之后核对通过，数据与误操作之前相同', async () => {
     const before = await dataDigest(main.pool, false);
     const backend = (await main.pool.query('SELECT id FROM public.rx_backend')).rows;
     await main.pool.query(await platformSql('01-rx-system-tables.sql'));
@@ -877,12 +877,12 @@ describe('误跑系统表脚本之后按手册恢复（AC#6）', () => {
       [reader.id]
     );
     expect(selfPromote.error).toBeDefined();
-    const sharedWrite = await attempt(
+    const workspaceWrite = await attempt(
       reader,
-      "INSERT INTO public.shared_records (team_id, app_id, entity, record_id, fields) VALUES ($1, $2, 'Asset', 'x', '{}')",
+      "INSERT INTO public.admin_workspaces (team_id, app_id, name) VALUES ($1, $2, 'x')",
       [workspace.teamId, workspace.appId]
     );
-    expect(sharedWrite.error).toBeDefined();
+    expect(workspaceWrite.error).toBeDefined();
     const deviations = await verify();
     for (const table of ['rx_change', 'rx_branch', 'rx_backend'])
       expect(deviations).toContain(`row level security disabled on ${table}`);
@@ -1346,8 +1346,8 @@ describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
     [
       '03 把 Admin 只给登录账号的一个函数另授给访客',
       'sql/03-invitations.sql',
-      'GRANT EXECUTE ON FUNCTION public.admin_review_inbox(text, text) TO anon;',
-      'public.admin_review_inbox(p_team_id text, p_app_id text) (function changed by this file, security definer, clients anon [EXECUTE], authenticated [EXECUTE], not in clientTeamPublicObjects)'
+      'GRANT EXECUTE ON FUNCTION public.admin_branch_overview(text, text, text[]) TO anon;',
+      'public.admin_branch_overview(p_team_id text, p_app_id text, p_task_ids text[]) (function changed by this file, security definer, clients anon [EXECUTE], authenticated [EXECUTE], not in clientTeamPublicObjects)'
     ],
     [
       '06 把团队的只读投影另授给访客',

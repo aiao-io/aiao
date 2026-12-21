@@ -17,7 +17,7 @@ BEGIN;
 --      - public.admin_notice_page(p_team_id, p_app_id, p_before, p_limit)：调用者本人的通知（与投影同一个条件 user_id = auth.uid()），
 --        走 notifications_user（工作区 + 收件人 + seq）。
 --      可见范围与对应的投影相同：变更请求与分支对全体可读成员可见，通知只有本人。
---   2. 行的紧凑写法（团队页体积，读取层 src/rows.ts 的 prRowOf()、taskRowOf()、noticeRowOf() 按同一份约定还原成投影的行，模型不变）：
+--   2. 行的紧凑写法（团队页体积，读取层 src/rows.ts 的 taskRowOf()、noticeRowOf() 按同一份约定还原成投影的行，模型不变）：
 --      列名与投影相同；值为空的列不写（jsonb_strip_nulls；通知的详情原样带上，详情里的空值不动）；能由行里其余的列或调用参数推出的列
 --      不写——变更请求的目标恒为 shared
 --      （表上的检查约束），说明为空串时不写，订阅名单正好只有作者时不写；分支的所有者就是入参 p_owner_id，历任所有者与版本作者名单
@@ -26,8 +26,8 @@ BEGIN;
 --      在里面，行数与移交、接替的次数有关，与分支总数无关。
 -- 浏览器读团队页时只调这三个函数取窗口；投影照旧保留（按标识补读窗口之外的行、计数与其余读取都还经投影）。
 -- 自 ADMIN-US-290 阶段 C 起变更请求与分支头在平台的 rx_team.pulls / rx_team.refs：admin_pr_page() 与 admin_task_page() 改读它们与 Admin
--- 的附表，只在 202612200290_team_storage.sql 里定义一次，变更请求的两个分页索引改建在 rx_team.pulls 上（同一个文件）；这里只剩读 Admin
--- 自己的表的 admin_notice_page() 与状态行的部分索引。
+-- 的附表，只在 202612200290_team_storage.sql 里定义一次；阶段 E2 起变更请求的窗口读平台命令入口的 GET pull-page，admin_pr_page() 与它的两个
+-- 分页索引在那个文件里删掉（只剩 admin_task_page()）；这里只剩读 Admin 自己的表的 admin_notice_page() 与状态行的部分索引。
 -- 全部语句幂等（CREATE OR REPLACE、IF NOT EXISTS），可整套重跑。
 
 CREATE INDEX IF NOT EXISTS task_states_moved ON admin_private.task_states (team_id, app_id, owner_id)

@@ -9,6 +9,7 @@ import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import { clientTeamFunctions, retiredAdminTables, verifyInstallSet } from './install-check.js';
+import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { adminTrunk, bootstrapDeployId, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { joinTeam } from './team-members.testing.js';
@@ -81,6 +82,9 @@ const catalogItem = (entityId: string, name: string, visibility: 'public' | 'int
   inversePatch: null,
   origin: 'local'
 });
+
+/** 以某人的身份读平台的入口（命令入口的 GET 与进程内的平台客户端，同浏览器的读取层）。 */
+const platformReads = (who: Identity) => pgPlatformReads(db.pool, who.id)();
 
 /** 以登录账号（authenticated，JWT 的 sub 是这个人）在一个回滚的事务里读。 */
 async function readAs<T extends pg.QueryResultRow>(who: Identity, sql: string, values: unknown[] = []): Promise<T[]> {
@@ -198,24 +202,33 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
         versions_counted: true
       }
     ]);
-    // 工作区的投影读出平台的工作台：数据模式版本、规则版本、审批阶段、保留批准，主干头与根都是这个根
-    const [workspace] = await readAs(
-      admin,
-      'SELECT schema_version, policy_version, policy_stages, policy_keep_approvals, head, root FROM public.admin_workspaces WHERE team_id = $1',
-      [own.teamId]
-    );
-    expect(workspace).toEqual({
-      schema_version: 1,
-      policy_version: 1,
-      policy_stages: stagesFor('review'),
-      policy_keep_approvals: false,
-      head: root,
-      root
-    });
-    const [shared] = await readAs(admin, 'SELECT head FROM public.admin_shared WHERE team_id = $1 AND app_id = $2', [
-      own.teamId,
-      own.appId
+    // 工作区的投影只带主干头（阶段 E2 起不再读平台的工作台与提交表）：头与根都是这个根；工作台的数据模式版本、规则版本、审批阶段与保留批准
+    // 在平台的工作台行上（客户端读命令入口的 GET workbench），根经平台的读取函数 rx_team_commit_root()
+    const [workspace] = await readAs(admin, 'SELECT head FROM public.admin_workspaces WHERE team_id = $1', [
+      own.teamId
     ]);
+    expect(workspace).toEqual({ head: root });
+    const [rootRead] = await readAs<{ root: { commitId: string; parentIds: string[] }[] }>(
+      admin,
+      'SELECT public.rx_team_commit_root($1, $2) AS root',
+      [own.teamId, own.appId]
+    );
+    expect(rootRead.root).toEqual([expect.objectContaining({ commitId: root, parentIds: [], kind: 'baseline' })]);
+    expect(
+      (
+        await db.pool.query(
+          `SELECT schema_version, policy_revision, policy -> 'stages' AS stages, (policy ->> 'keepApprovals')::boolean AS keep
+           FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2`,
+          [own.teamId, own.appId]
+        )
+      ).rows
+    ).toEqual([{ schema_version: 1, policy_revision: 1, stages: stagesFor('review'), keep: false }]);
+    // 共享头读平台的引用视图（Admin 自己的 admin_shared 随阶段 E2 删掉）
+    const [shared] = await readAs(
+      admin,
+      "SELECT head FROM public.rx_team_refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+      [own.teamId, own.appId]
+    );
     expect(shared).toEqual({ head: root });
   });
 
@@ -242,21 +255,18 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
     expect(await snapshot()).toEqual(before);
   });
 
-  it('搬进 rx_team 的表一张都不在（成员表与 shared_records 是同名的兼容视图）；安装集核对通过（含 teamStorageOnly、外键、目录触发器与 pullMetaComplete）', async () => {
+  it('搬进 rx_team 的表一张都不在（成员表是同名的兼容视图，shared_records 随阶段 E2 删掉）；安装集核对通过（含 teamStorageOnly、外键、目录触发器与 pullMetaComplete）', async () => {
     const { rows } = await db.pool.query<{ name: string; kind: string }>(
       `SELECT l.t AS name, c.relkind::text AS kind FROM unnest($1::text[]) WITH ORDINALITY AS l(t, position)
        JOIN pg_class c ON c.oid = to_regclass(l.t) ORDER BY l.position`,
       [retiredAdminTables]
     );
-    expect(rows).toEqual([
-      { name: 'public.shared_records', kind: 'v' },
-      { name: 'admin_private.memberships', kind: 'v' }
-    ]);
+    expect(rows).toEqual([{ name: 'admin_private.memberships', kind: 'v' }]);
     expect(await verifyInstallSet(db.pool)).toEqual([]);
   });
 });
 
-describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来的形状（构建计划 §9，T14）', () => {
+describe('平台的引擎经 Admin 的扩展写附表，读取只经平台的读取与 Admin 附表的投影（构建计划 §9，T14；阶段 E2）', () => {
   const branch = 'storage-flow';
   const pullId = `draft-${branch}`;
   let flow: { head: string; candidateId: string; source: string; target: string; merge: string };
@@ -284,7 +294,7 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
   it('首次推送登记分支（所有者、起点、版本作者）、记下成员的分支用量；分支投影的头取自平台的引用，合并之后进「已归档」', async () => {
     const [task] = await readAs(
       viewer,
-      `SELECT id, name, owner_id, base, head, past_owners, version_authors, in_archive, deleted
+      `SELECT id, name, owner_id, base, head, past_owners, version_authors, deleted
        FROM public.admin_tasks WHERE team_id = $1 AND app_id = $2`,
       [own.teamId, own.appId]
     );
@@ -296,9 +306,17 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
       head: flow.head,
       past_owners: [editor.id],
       version_authors: [editor.id],
-      in_archive: true,
       deleted: false
     });
+    // 「进已归档」不再是投影的列（阶段 E2）：名下有已合并的变更请求是平台 PR 的状态，客户端经命令入口的 GET pull-page 按来源引用取
+    expect(
+      (
+        await db.pool.query('SELECT state FROM rx_team.pulls WHERE team_id = $1 AND source_ref = $2', [
+          own.teamId,
+          `tasks/${branch}`
+        ])
+      ).rows
+    ).toEqual([{ state: 'merged' }]);
     const { rows } = await db.pool.query(
       'SELECT branch_versions, branch_bytes > 0 AS bytes FROM admin_private.member_usage WHERE team_id = $1 AND user_id = $2',
       [own.teamId, editor.id]
@@ -306,38 +324,30 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
     expect(rows).toEqual([{ branch_versions: '2', bytes: true }]);
   });
 
-  it('变更请求：客户端选定的标识、Admin 的修订号（送审 0、合并加一）、当前预览与订阅者；状态按 Admin 的四种', async () => {
-    const [pr] = await readAs(
+  it('变更请求：客户端选定的标识、平台的状态与修订号，Admin 附表的订阅者与当前预览（投影 admin_pull_meta）、Admin 的修订号（送审 0、合并加一）', async () => {
+    const { pull } = await platformReads(viewer).pulls.read(own, pullId);
+    expect(pull).toMatchObject({
+      pullId,
+      sourceRef: `tasks/${branch}`,
+      authorId: editor.id,
+      title: branch,
+      state: 'merged',
+      candidateId: flow.candidateId
+    });
+    const [meta] = await readAs(
       viewer,
-      `SELECT id, task_id, author_id, title, description, target, status, revision, candidate_id, subscribers
-       FROM public.admin_prs WHERE team_id = $1 AND app_id = $2`,
+      'SELECT id, candidate_id, subscribers FROM public.admin_pull_meta WHERE team_id = $1 AND app_id = $2',
       [own.teamId, own.appId]
     );
-    expect(pr).toEqual({
-      id: pullId,
-      task_id: branch,
-      author_id: editor.id,
-      title: branch,
-      description: '',
-      target: 'shared',
-      status: 'merged',
-      revision: 1,
-      candidate_id: flow.candidateId,
-      subscribers: [editor.id]
-    });
-    const [page] = await readAs<{ page: unknown }>(viewer, 'SELECT public.admin_pr_page($1, $2, NULL, 50) AS page', [
-      own.teamId,
-      own.appId
-    ]);
-    expect(page.page).toEqual([
-      expect.objectContaining({
-        id: pullId,
-        task_id: branch,
-        status: 'merged',
-        revision: 1,
-        candidate_id: flow.candidateId
-      })
-    ]);
+    expect(meta).toEqual({ id: pullId, candidate_id: flow.candidateId, subscribers: [editor.id] });
+    const { rows } = await db.pool.query(
+      'SELECT revision FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
+      [own.teamId, own.appId, pullId]
+    );
+    expect(rows).toEqual([{ revision: 1 }]);
+    // 变更请求按来源分支读：平台命令入口的 GET pull-page 按来源引用筛
+    const listed = await platformReads(viewer).pulls.listPage(own, { sourceRef: `tasks/${branch}` });
+    expect(listed.items.map(item => [item.pull.pullId, item.pull.state])).toEqual([[pullId, 'merged']]);
   });
 
   it('预览与审核：平台的候选与审核接上 Admin 形状的附表（变更、检查、审核标识、来源头与修订号）', async () => {
@@ -345,7 +355,7 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
       viewer,
       `SELECT id, pr_id, base, source, target, schema_version, policy_version, actor_id, resolutions, conflicts, checks,
          jsonb_array_length(changes) AS changes, overrides, approval_base_id, at > 0 AS at
-       FROM public.admin_candidates WHERE team_id = $1 AND app_id = $2`,
+       FROM public.admin_candidate_meta WHERE team_id = $1 AND app_id = $2`,
       [own.teamId, own.appId]
     );
     expect(candidate).toEqual({
@@ -365,48 +375,56 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
       approval_base_id: null,
       at: true
     });
+    const { reviews } = await platformReads(viewer).pulls.read(own, pullId);
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatchObject({
+      reviewerId: reviewer.id,
+      candidateId: flow.candidateId,
+      verdict: 'approve',
+      reason: '',
+      dismissedReviewerId: null
+    });
     const [review] = await readAs(
       viewer,
-      `SELECT pr_id, reviewer_id, source, candidate_id, stage_id, decision, revision, reason, dismissed_reviewer_id,
-         id ~ '^[0-9a-f-]{36}$' AS uuid
-       FROM public.admin_reviews WHERE team_id = $1 AND app_id = $2`,
+      `SELECT pr_id, seq::int AS seq, source, stage_id, revision, id ~ '^[0-9a-f-]{36}$' AS uuid
+       FROM public.admin_review_meta WHERE team_id = $1 AND app_id = $2`,
       [own.teamId, own.appId]
     );
     expect(review).toEqual({
       pr_id: pullId,
-      reviewer_id: reviewer.id,
+      seq: reviews[0].seq,
       source: flow.source,
-      candidate_id: flow.candidateId,
       stage_id: '',
-      decision: 'approve',
       revision: 1,
-      reason: '',
-      dismissed_reviewer_id: null,
       uuid: true
     });
   });
 
   it('合并：主干写单父的压缩合并版本（带候选引用、说明是 Merge <标题>），共享头与共享记录跟着它，变更日志与主干用量记下这次合并', async () => {
-    const [commit] = await readAs(
-      viewer,
-      'SELECT parent_ids, kind, author_id, message, candidate_id FROM public.admin_commits WHERE team_id = $1 AND id = $2',
-      [own.teamId, flow.merge]
-    );
-    expect(commit).toEqual({
-      parent_ids: [flow.target],
-      kind: 'normal',
-      author_id: merger.id,
-      message: `Merge ${branch}`,
-      candidate_id: flow.candidateId
-    });
+    const [commits] = await readAs<{
+      commits: { parentIds: string[]; kind: string; authorId: string; message: string; candidateId: string }[];
+    }>(viewer, 'SELECT public.rx_team_commits($1, $2, $3) AS commits', [own.teamId, own.appId, [flow.merge]]);
+    expect(commits.commits).toEqual([
+      expect.objectContaining({
+        parentIds: [flow.target],
+        kind: 'normal',
+        authorId: merger.id,
+        message: `Merge ${branch}`,
+        candidateId: flow.candidateId
+      })
+    ]);
     const [shared] = await readAs<{ records: { head: string; records: { entity: string }[] } }>(
       viewer,
-      'SELECT public.admin_shared_records($1, $2) AS records',
+      'SELECT public.rx_team_records($1, $2) AS records',
       [own.teamId, own.appId]
     );
     expect(shared.records.head).toBe(flow.merge);
     expect(shared.records.records.map(record => record.entity).sort()).toEqual(['AssetCategory', 'CatalogItem']);
-    const [head] = await readAs(viewer, 'SELECT head FROM public.admin_shared WHERE team_id = $1', [own.teamId]);
+    const [head] = await readAs(
+      viewer,
+      "SELECT head FROM public.rx_team_refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+      [own.teamId, own.appId]
+    );
     expect(head).toEqual({ head: flow.merge });
     const { rows } = await db.pool.query(
       `SELECT (SELECT count(*)::int FROM public.admin_changes WHERE team_id = $1 AND merge_id = $2) AS changes,
@@ -414,17 +432,17 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
       [own.teamId, flow.merge]
     );
     expect(rows[0]).toEqual({ changes: 2, versions: '1' });
-    // 提交的血缘、历史与下发：分支版本走到起点为止；主干的下发只有根与压缩合并版本
-    const [lineage] = await readAs<{ lineage: { id: string; kind: string; candidate_id: string | null }[] }>(
+    // 提交的谱系、历史与下发（平台的读取函数）：分支版本走到起点为止；主干的下发只有根与压缩合并版本
+    const [lineage] = await readAs<{ lineage: { commitId: string; kind: string; candidateId: string | null }[] }>(
       viewer,
-      'SELECT public.admin_commit_lineage($1, $2, $3) AS lineage',
+      'SELECT public.rx_team_commit_lineage($1, $2, $3) AS lineage',
       [own.teamId, own.appId, flow.head]
     );
-    expect(lineage.lineage.at(-1)).toEqual(expect.objectContaining({ id: flow.target, kind: 'baseline' }));
+    expect(lineage.lineage.at(-1)).toEqual(expect.objectContaining({ commitId: flow.target, kind: 'baseline' }));
     const [exchange] = await readAs<{ page: { head: string; remaining: number; commits: { commitId: string }[] } }>(
       viewer,
-      'SELECT public.admin_commit_exchange($1, $2, $3, $4, 100) AS page',
-      [own.teamId, own.appId, adminTrunk, []]
+      'SELECT public.rx_team_commit_page($1, $2, $3, NULL, 100) AS page',
+      [own.teamId, own.appId, adminTrunk]
     );
     expect(exchange.page.head).toBe(flow.merge);
     expect(exchange.page.commits.map(item => item.commitId)).toEqual([flow.target, flow.merge]);
@@ -437,15 +455,12 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
     expect(overview.overview[branch]).toEqual(expect.objectContaining({ ahead: 2, behind: 1 }));
   });
 
-  it('审核中的第二条分支：审核收件箱、本人的分支窗口、版本历史与改动计数、分支的版本链与字段级变更都读平台的存储', async () => {
+  it('审核中的第二条分支：审核收件箱（平台命令入口）、本人的分支窗口、版本历史与改动计数、分支的版本链与字段级变更都读平台的存储', async () => {
     const bench = new TeamBench(service, own);
     const second = 'storage-open';
     const head = await bench.register(editor.id, second, [category(randomUUID(), '工具')]);
     const { candidate } = await bench.submit(editor.id, second, `draft-${second}`);
-    const inbox = async (who: Identity) =>
-      (
-        await readAs<{ ids: string[] }>(who, 'SELECT public.admin_review_inbox($1, $2) AS ids', [own.teamId, own.appId])
-      )[0].ids;
+    const inbox = async (who: Identity) => (await platformReads(who).pulls.inbox(own)).map(item => item.pull.pullId);
     expect(await inbox(reviewer)).toEqual([`draft-${second}`]);
     expect(await inbox(editor)).toEqual([]);
     const [tasks] = await readAs<{ page: { id: string; head: string }[] }>(
@@ -457,38 +472,38 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
       [second, head],
       [branch, flow.head]
     ]);
-    const [history] = await readAs<{ history: { id: string; candidate_id: string | null }[] }>(
+    const [history] = await readAs<{ history: { commits: { commitId: string; candidateId: string | null }[] } }>(
       viewer,
-      'SELECT public.admin_commit_history($1, $2, $3, NULL, 100) AS history',
+      'SELECT public.rx_team_commit_history($1, $2, $3, NULL, 100) AS history',
       [own.teamId, own.appId, flow.merge]
     );
-    expect(history.history.map(item => [item.id, item.candidate_id])).toEqual([
+    expect(history.history.commits.map(item => [item.commitId, item.candidateId])).toEqual([
       [flow.merge, flow.candidateId],
       [flow.target, null]
     ]);
     const [counts] = await readAs<{ counts: Record<string, number> }>(
       viewer,
-      'SELECT public.admin_commit_change_counts($1, $2, $3) AS counts',
+      'SELECT public.rx_team_commit_change_counts($1, $2, $3) AS counts',
       [own.teamId, own.appId, [flow.merge, head, flow.target]]
     );
     expect(counts.counts).toEqual({ [flow.merge]: 2, [head]: 1 });
-    const [path] = await readAs<{ path: { id: string; parent_id: string }[] }>(
+    const [path] = await readAs<{ path: { commits: { commitId: string; parentIds: string[] }[] } }>(
       viewer,
-      'SELECT public.admin_commit_path_page($1, $2, $3, $4, 100) AS path',
+      'SELECT public.rx_team_commit_history($1, $2, $3, $4, 100) AS path',
       [own.teamId, own.appId, head, candidate.base]
     );
-    expect(path.path).toEqual([{ id: head, parent_id: candidate.base, kind: 'normal', candidate_id: null }]);
-    const [changes] = await readAs<{ changes: { commit_id: string; entity: string }[] }>(
+    expect(path.path.commits.map(item => [item.commitId, item.parentIds[0]])).toEqual([[head, candidate.base]]);
+    const [changes] = await readAs<{ changes: { commitId: string; entity: string }[] }>(
       viewer,
-      'SELECT public.admin_commit_changes($1, $2, $3) AS changes',
+      'SELECT public.rx_team_commit_changes($1, $2, $3) AS changes',
       [own.teamId, own.appId, [flow.merge]]
     );
     expect(changes.changes.map(change => change.entity).sort()).toEqual(['AssetCategory', 'CatalogItem']);
     // 分支的下发：从分支头走到起点（主干上的压缩合并版本）为止，起点之下的主干已随已知的主干版本代表
     const [exchange] = await readAs<{ page: { commits: { commitId: string }[]; remaining: number } }>(
       viewer,
-      'SELECT public.admin_commit_exchange($1, $2, $3, $4, 100) AS page',
-      [own.teamId, own.appId, `tasks/${second}`, [flow.merge]]
+      'SELECT public.rx_team_commit_page($1, $2, $3, $4, 100) AS page',
+      [own.teamId, own.appId, `tasks/${second}`, flow.merge]
     );
     expect(exchange.page.commits.map(item => item.commitId)).toEqual([head]);
     expect(exchange.page.remaining).toBe(1);

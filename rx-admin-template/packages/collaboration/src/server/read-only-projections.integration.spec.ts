@@ -41,11 +41,13 @@ const op = (actor: Identity, data: Record<string, unknown>) =>
 
 /**
  * 三张开着行级安全、只有读策略的产品表：不是视图，不挂拒写触发器，由行级安全守住（AC#3）。ADMIN-US-290 阶段 C 起主干记录在平台的
- * `rx_team.records`（`public.shared_records` 不在了），`admin_shared` 成了读平台引用的视图，与别的投影一样挂拒写触发器。
+ * `rx_team.records`（`public.shared_records` 不在了），阶段 E2 起 `admin_shared` 也不在了，客户端读平台的引用视图。
  */
 const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 /** 拒写触发器给出的原因。 */
 const readOnly = /admin projections are read-only/;
+/** 平台的只读视图（`rx_team_refs`）的拒写触发器给出的原因。 */
+const platformReadOnly = /rx_team projections are read-only/;
 
 type Caller = Identity | 'anon';
 interface Outcome {
@@ -281,7 +283,8 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
   });
 
   it('AC#2: every admin_* view rejects inserts, updates and deletes from a read-only member and a visitor', async () => {
-    expect(views.length).toBeGreaterThanOrEqual(15);
+    // 阶段 E2 收尾删掉 5 个 admin_* 视图之后剩 14 个
+    expect(views.length).toBeGreaterThanOrEqual(14);
     const visibleToReader: string[] = [];
     for (const relation of views) {
       const row = await sampleRow(relation);
@@ -306,7 +309,7 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
     // 只读成员看得到大半投影：拒写不是因为看不到。他只经平台的邀请命令加入过（ADMIN-US-290 阶段 M），成员与邀请动作不留回执，
     // 回执投影里没有他的行
     expect(visibleToReader).toEqual(
-      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_prs', 'admin_commits'])
+      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_tasks', 'admin_pull_meta'])
     );
     expect(await dataDigest()).toEqual(before);
   });
@@ -330,6 +333,46 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
       }
     }
     expect(await dataDigest()).toEqual(before);
+  });
+
+  it('AC#3b: the platform read-only view rx_team_refs rejects writes after the mistaken grant too', async () => {
+    // 平台的公开视图是单表的简单视图，按 PostgreSQL 的规则可自动更新、以属主身份写 rx_team 的表：整库误授权之后只剩拒写触发器挡着
+    const platformViews = ['rx_team_refs'];
+    const digest = async () =>
+      (
+        await pool.query<{ rows: number; md5: string }>(
+          `SELECT count(*)::int AS rows, md5(string_agg(t::text, ',' ORDER BY t::text)) AS md5 FROM (
+             SELECT r::text FROM rx_team.refs r) t(t)`
+        )
+      ).rows[0];
+    const baseline = await digest();
+    expect(baseline.rows).toBeGreaterThan(1);
+    for (const relation of platformViews) {
+      const granted = await pool.query<{ allowed: boolean }>('SELECT has_table_privilege($1, $2, $3) AS allowed', [
+        'authenticated',
+        `public.${relation}`,
+        'UPDATE'
+      ]);
+      expect(granted.rows[0].allowed, `${relation} 的 UPDATE 被误授权放开`).toBe(true);
+      const row = await sampleRow(relation);
+      for (const who of [reader, 'anon'] as const) {
+        const label = `${relation} as ${who === 'anon' ? 'anon' : 'reader'}`;
+        const inserted = await write(who, insertCopy(relation), [row]);
+        expect(inserted.code, `INSERT ${label}: ${inserted.message}`).toBe('42501');
+        expect(inserted.message, `INSERT ${label}`).toMatch(platformReadOnly);
+        for (const sql of [`UPDATE public.${relation} SET team_id = team_id`, `DELETE FROM public.${relation}`]) {
+          const outcome = await write(who, sql);
+          const target = `${sql.split(' ')[0]} ${label}`;
+          // 同 AC#2：行级触发器按行触发，访客看不到行
+          if (who === 'anon') expect(outcome, target).toMatchObject({ rows: 0 });
+          else {
+            expect(outcome.code, `${target}: ${outcome.message}`).toBe('42501');
+            expect(outcome.message, target).toMatch(platformReadOnly);
+          }
+        }
+      }
+    }
+    expect(await digest()).toEqual(baseline);
   });
 
   it('AC#4: members still read through the projections and the engine still writes the private tables', async () => {
@@ -375,7 +418,8 @@ describe('ADMIN-US-279 AC#5: the guard is part of the migrated structure', () =>
        GROUP BY 1, 2 ORDER BY 1`
     );
     const views = rows.filter(row => row.kind === 'v');
-    expect(views.length).toBeGreaterThanOrEqual(15);
+    // 阶段 E2 收尾删掉 5 个 admin_* 视图之后剩 14 个
+    expect(views.length).toBeGreaterThanOrEqual(14);
     for (const row of views) expect(row.triggers, row.relation).toEqual(['reject_write']);
     expect(rows.filter(row => row.kind !== 'v' && row.triggers.includes('reject_write'))).toEqual([]);
     expect(await unguarded()).toEqual([]);

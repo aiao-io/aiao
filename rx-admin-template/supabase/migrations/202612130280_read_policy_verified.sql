@@ -6,7 +6,7 @@
 -- - admin_private.can_read()（主干记录、各只读投影与读取函数的判定）、can_manage()（邀请记录；阶段 E1 之前另有私有频道的
 --   can_read_topic()，实时改用平台的团队频道之后删掉），
 --   都追加 admin_private.caller_verified()；
--- - 直接读成员行来放行读取的 public.admin_workspaces 视图（三处定义）与审核收件箱 public.admin_review_inbox() 同样追加；
+-- - 直接读成员行来放行读取的 public.admin_workspaces 视图（三处定义）同样追加（审核收件箱 public.admin_review_inbox() 阶段 E2 起改读平台命令入口的收件箱，删掉了）；
 -- - public.admin_members 等经 can_read() 判定，随之收紧；邀请预览 admin_invitation_preview() 与授权函数本来就核对邮箱验证。
 --
 -- 迁移按文件逐个提交，每次发布都全量重跑：加固后的定义直接写在定义它们的旧迁移里（202611160001、202611170004、202611180002、
