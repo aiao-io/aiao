@@ -187,7 +187,7 @@ export const teamStorageForeignKeys: readonly StorageForeignKey[] = Object.freez
   },
   {
     table: 'admin_private.candidate_meta',
-    columns: ['team_id', 'app_id', 'candidate_id'],
+    columns: ['team_id', 'app_id', 'pull_id', 'candidate_id'],
     references: 'rx_team.candidates'
   },
   {

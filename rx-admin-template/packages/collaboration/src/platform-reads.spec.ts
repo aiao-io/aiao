@@ -90,7 +90,7 @@ describe('平台候选与 Admin 附表拼成候选行与预览摘要（ADMIN-US-
   };
   it('基准、来源、目标、版本、生成者与时间按平台，选择、冲突、检查与覆盖标注按附表；批准归属是自己时为空，沿用别的候选时带上它', () => {
     const own = teamCandidate('c', 'p', { base: 'b0', source: 's1', target: 't1', createdBy: 'bob' });
-    expect(candidateRowOf(own, meta)).toEqual({
+    expect(candidateRowOf(own, meta, [])).toEqual({
       id: 'c',
       pr_id: 'p',
       base: 'b0',

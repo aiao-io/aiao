@@ -146,7 +146,7 @@ export const reviewRowOf = (review: TeamReview, prId: string, meta: ReviewMetaRo
 
 /**
  * 平台候选与 Admin 附表拼成候选行：基准、来源、目标、版本、批准归属、生成者与时间按平台（批准归属是自己时为空，生成时间取毫秒），冲突选择、
- * 冲突、检查与覆盖标注按附表（Admin 的形状）；变更按 `changes`（摘要读取时不给，为空数组）。
+ * 冲突、检查与覆盖标注按附表（Admin 的形状）；变更按 `changes`（摘要读取没有变更，调用方传空数组）。
  *
  * @param candidate - 平台的候选
  * @param meta - Admin 附表的行
@@ -156,7 +156,7 @@ export const reviewRowOf = (review: TeamReview, prId: string, meta: ReviewMetaRo
 export const candidateRowOf = (
   candidate: TeamCandidate,
   meta: CandidateMetaRow,
-  changes: CandidateRow['changes'] = []
+  changes: CandidateRow['changes']
 ): CandidateRow => ({
   id: candidate.candidateId,
   pr_id: candidate.pullId,

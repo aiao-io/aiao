@@ -504,6 +504,28 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
   it('pullMetaComplete：平台的每个 PR 都有 Admin 的修订号行；安装集核对仍然通过', async () => {
     expect(await verifyInstallSet(db.pool)).toEqual([]);
   });
+
+  it('候选附表的 pull_id 与平台候选的 pull_id 恒为同一个：改成同分区里另一条变更请求的标识被外键拒绝（23503），改成自己的标识照常通过', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query<{ pull_id: string }>(
+        'SELECT pull_id FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND pull_id <> $3',
+        [own.teamId, own.appId, pullId]
+      );
+      expect(rows.length).toBeGreaterThan(0);
+      const update = (id: string) =>
+        client.query(
+          'UPDATE admin_private.candidate_meta SET pull_id = $4 WHERE team_id = $1 AND app_id = $2 AND candidate_id = $3',
+          [own.teamId, own.appId, flow.candidateId, id]
+        );
+      await expect(update(pullId)).resolves.toMatchObject({ rowCount: 1 });
+      await expect(update(rows[0].pull_id)).rejects.toMatchObject({ code: '23503' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
 });
 
 describe('目录触发器挂在 rx_team.records 上（构建计划 C15，T15）', () => {

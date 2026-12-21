@@ -9,7 +9,8 @@
 --       pull_meta       PR 的 Admin 修订号（Admin 的编号：建 PR 与新送审为 0，每次送审、改状态、生成预览、开关自动合并、合并、接替改指
 --                       与推送各加一）、Admin 的当前预览与订阅者；每个 rx_team.pulls 行恰好一行（安装集核对的 pullMetaComplete）
 --       candidate_meta  预览的 Admin 形状：冲突选择、冲突、检查、变更与覆盖标注，seq 是生成的先后；pull_id 是预览所属的变更请求（候选到变更请求
---                       的对应是 Admin 自己的概念，平台没有这个公开读取，D-49 第 1 项）
+--                       的对应是 Admin 自己的概念，平台没有这个公开读取，D-49 第 1 项）；外键按（变更请求，候选）两列一起指向平台的候选，
+--                       记的变更请求不可能与平台候选自己的对不上
 --       review_meta     审核的 Admin 标识（UUIDv7）、审核时的来源头、Admin 的审核修订号与阶段
 --       schema_meta     数据模式版本的 Admin 描述（清单原文），只由初始化与部署登记以迁移所有者写
 --       catalog_item_ids 商品记录标识的跨工作台唯一性（202612130282 的目录触发器维护）：主键冲突的 23505 在 admin_private，平台不把它当
@@ -61,8 +62,7 @@ CREATE TABLE IF NOT EXISTS admin_private.candidate_meta (
   changes jsonb NOT NULL,
   overrides jsonb NOT NULL DEFAULT '[]'::jsonb,
   PRIMARY KEY (team_id, app_id, candidate_id),
-  FOREIGN KEY (team_id, app_id, candidate_id) REFERENCES rx_team.candidates(team_id, app_id, candidate_id),
-  FOREIGN KEY (team_id, app_id, pull_id) REFERENCES rx_team.pulls(team_id, app_id, pull_id),
+  FOREIGN KEY (team_id, app_id, pull_id, candidate_id) REFERENCES rx_team.candidates(team_id, app_id, pull_id, candidate_id),
   CONSTRAINT candidate_meta_arrays CHECK (
     jsonb_typeof(resolutions) = 'array' AND jsonb_typeof(conflicts) = 'array' AND jsonb_typeof(checks) = 'array'
     AND jsonb_typeof(changes) = 'array' AND jsonb_typeof(overrides) = 'array'

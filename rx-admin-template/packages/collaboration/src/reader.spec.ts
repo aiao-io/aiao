@@ -694,7 +694,9 @@ describe('列表上的「预览待刷新」（ADMIN-US-262 步骤三）', () => 
         pullOf('draft', 2, 'task-a', 'draft', { candidateId: 'cand-2' }),
         teamPull('no-preview', 'task-a', 3)
       ],
-      candidates: [teamCandidate('cand-1', 'reviewing'), teamCandidate('cand-2', 'draft')]
+      candidates: [teamCandidate('cand-1', 'reviewing'), teamCandidate('cand-2', 'draft')],
+      // 候选的 GET 要把来源链整条重放一遍，重算不出来（candidate_inconsistent）就整条拒绝；摘要只要候选的头，读 PR 附带的当前候选就够，不走那一条
+      failures: { candidate: new TeamCommitError('ancestry', '候选不一致', { problem: 'candidate_inconsistent' }) }
     });
     const { source, queries } = memorySource({
       admin_workspaces: [workspaceRow],
@@ -718,10 +720,30 @@ describe('列表上的「预览待刷新」（ADMIN-US-262 步骤三）', () => 
     expect(team.previews).toEqual({
       'cand-1': { id: 'cand-1', source: 'reviewing-source', target: 'merge-1', policyVersion: 2, schemaVersion: 1 }
     });
-    // 摘要读平台的候选（只取候选、不取改动），不读 Admin 的附表；团队页只读 PR 的窗口，不逐个读 PR
+    // 摘要读平台读 PR 附带的当前候选（不重放候选的来源链），不读 Admin 的附表，只读审核中的 PR
     expect(queries.filter(entry => entry.view === 'admin_candidate_meta')).toEqual([]);
-    expect(callsTo(calls, 'candidate')).toEqual([['reviewing', 'cand-1', { limit: 1 }]]);
-    expect(callsTo(calls, 'read')).toEqual([]);
+    expect(callsTo(calls, 'candidate')).toEqual([]);
+    expect(callsTo(calls, 'read')).toEqual([['reviewing']]);
+  });
+  it('审核中的变更请求读不到当前合并预览：团队页按数据不一致拒绝，不当作没有预览', async () => {
+    const { platform } = memoryPlatform({ pulls: [teamPull('reviewing', 'task-a', 1, { candidateId: 'cand-1' })] });
+    const { source } = memorySource({
+      admin_workspaces: [workspaceRow],
+      admin_members: [member('alice', 1)],
+      admin_invitations: [],
+      admin_pull_meta: [pullMeta('reviewing')],
+      admin_tasks: [task('task-a', 1)],
+      admin_notifications: []
+    });
+    await expect(
+      new CollaborationReader(() => source, platform).team(workspace, 'alice', {
+        prs: 10,
+        tasks: 10,
+        notices: 10,
+        taskIds: [],
+        prIds: []
+      })
+    ).rejects.toMatchObject({ code: 'unavailable' });
   });
 });
 

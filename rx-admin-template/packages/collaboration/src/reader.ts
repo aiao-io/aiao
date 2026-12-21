@@ -680,12 +680,10 @@ export class CollaborationReader {
     const wanted = [...new Set([...prRows.map(pr => pr.task_id), ...window.taskIds, ...noticed])].filter(
       id => !known.has(id)
     );
-    const reviewing = prRows.flatMap(pr =>
-      pr.status === 'review' && pr.candidate_id !== null ? [{ prId: pr.id, candidateId: pr.candidate_id }] : []
-    );
+    const reviewing = prRows.filter(pr => pr.status === 'review' && pr.candidate_id !== null);
     const [others, stamps] = await Promise.all([
       this.byIds<SucceededTaskRow & Sequenced>('admin_tasks', scope, taskColumns, wanted),
-      inBatches(reviewing, ({ prId, candidateId }) => this.platformCandidate(workspace, prId, candidateId))
+      inBatches(reviewing, pr => this.currentCandidate(workspace, pr.id))
     ]);
     const tasks = [...owned, ...others].sort((a, b) => Number(a.seq) - Number(b.seq));
     return {
@@ -761,7 +759,8 @@ export class CollaborationReader {
         view.candidate?.candidateId === meta.id ?
           view.candidate
         : await this.platformCandidate(workspace, pr.id, meta.id),
-        meta
+        meta,
+        []
       )
     );
     for (const row of made) summaries[row.id] = candidateSummary(candidateOf(row));
@@ -1273,6 +1272,15 @@ export class CollaborationReader {
   }
   private partition(workspace: WorkspaceEntry): { teamId: string; appId: string } {
     return { teamId: workspace.teamId, appId: workspace.appId };
+  }
+  /**
+   * 读平台的变更请求带出的当前候选（只要候选的头：预览摘要用）：不走 `GET pulls/:id/candidates/:cid`，那一条要把来源链整条重放、重算改动，
+   * 摘要用不到；当前候选在审核中的变更请求上一定存在，没有即数据不一致。
+   */
+  private async currentCandidate(workspace: WorkspaceEntry, prId: string): Promise<TeamCandidate> {
+    const view = await this.fromPlatform(platform => platform.pulls.read(this.partition(workspace), prId));
+    demand(view.candidate, 'unavailable', '审核中的变更请求缺少当前合并预览', { prId });
+    return view.candidate;
   }
   /** 读平台的候选（`GET pulls/:id/candidates/:cid`，只要候选这一项：改动取第一条即可，Admin 形状的变更读附表）。 */
   private async platformCandidate(

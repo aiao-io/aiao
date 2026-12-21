@@ -49,6 +49,7 @@ export const collaborationEnglish: Record<string, string> = {
   变更请求的来源不是分支: 'The change request does not come from a branch',
   '审核缺少 Admin 的附表行': 'The review is missing its Admin attachment row',
   '变更请求缺少 Admin 的附表行': 'The change request is missing its Admin attachment row',
+  审核中的变更请求缺少当前合并预览: 'The change request under review has no current merge preview',
   变更请求没有当前预览: 'The change request has no current preview',
   审计事件不存在: 'Audit event not found',
   '此分支已分叉，请另存为新分支': 'This branch has diverged. Save your work as a new branch',
