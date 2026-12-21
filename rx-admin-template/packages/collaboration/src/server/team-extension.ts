@@ -6,7 +6,8 @@
  * - `beforeUpload`：F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，再版本链），都在任何写入之前；
  * - `beforeOpenPull`、`pullSteward`、`excludedReviewers`、`mergeBlockers`、`beforeReplay`：建 PR 与重开、掌舵人是分支的当前所有者、
  *   历任所有者与版本作者回避、按分支与来源链延续的退回修改与必须处理的讨论、来源链过长、平台查不出而 Admin 查得出的检查；
- * - `afterCommand`：写 Admin 的附表（`pull_meta`、`candidate_meta`、`review_meta`）、分支登记、用量与合并的变更日志；只有审核权的成员
+ * - `afterCommand`：写 Admin 的附表（`pull_meta`、`candidate_meta`——新预览的覆盖标注与特殊业务检查在这里按平台的数据现算，重新打开的讨论记进
+ *   `memo` 留给命令的收尾——、`review_meta`）、分支登记、用量与合并的变更日志；只有审核权的成员
  *   刷新出有冲突的预览、并发写入越过配额时整笔拒绝；
  * - `mapError`：公开商品的发布触发器（`ZA282`）与跨工作台的商品标识冲突；`mergeMessage`：`Merge <标题>`。
  *
@@ -271,10 +272,17 @@ async function chainFacts(
 }
 
 /**
- * Admin 形状的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干（同阶段 C 之前的
- * `merge-inputs.ts`）：
+ * Admin 形状的检查（`checks.ts` 的 `checkMerged()`，加上部署注入的特殊业务检查）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干
+ * （同阶段 C 之前的 `merge-inputs.ts`）：
  * 1. 改动过的记录取值涉及的唯一键（持有者读整行，都是受牵连的记录）与关联目标，引用了改动记录的记录（也是受牵连的记录）；
  * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
+ *
+ * @param options - 部署注入的特殊业务检查（不给即没有）
+ * @param reads - 平台的只读读取
+ * @param partition - 分区
+ * @param schema - 候选生成时的数据模式
+ * @param delta - 候选的结果相对主干头的增量
+ * @returns 检查，与它们涉及的记录所在的位置（实体）
  */
 export async function adminChecksOf(
   options: Pick<AdminExtensionOptions, 'checks'>,

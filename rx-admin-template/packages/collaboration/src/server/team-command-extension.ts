@@ -4,9 +4,9 @@
  * 浏览器经平台的客户端直接调平台的命令（`teams/:teamId/apps/:appId/...`），Admin 的规则与收尾在平台的同一个事务里成立，取代阶段 C 的
  * `lifted-commands.ts`（命令入口先跑守卫、再调平台、再收尾）：
  * - `beforeUpload` / `beforeCommand`（P6）：平台的请求翻成 Admin 的命令，以只读执行器读命令之前的 Admin 状态（与阶段 C 同一组读取，
- *   `scope.ts` 的 `gatherLifted()`），按 Admin 的先后跑守卫（第一个错误因此与现行一致），算好要在平台那一步之前算的东西（新预览的覆盖标注
- *   与重新打开的讨论、一键合并的预览），连同拒绝详情要用的事实记进 `memo`；
- * - `afterCommand`：常设扩展（`team-extension.ts`）写附表，再照阶段 C 的收尾重读状态、拼 Admin 的结果、写类别通知，走引擎同一份收尾
+ *   `scope.ts` 的 `gatherLifted()`），按 Admin 的先后跑守卫（第一个错误因此与现行一致），一键合并另按平台的候选预览先拒绝冲突与检查不通过
+ *   （{@link oneStepRefusal}），连同拒绝详情要用的事实记进 `memo`；
+ * - `afterCommand`：常设扩展（`team-extension.ts`）写附表（新预览的覆盖标注与重新打开的讨论由它按平台的数据现算，`team-history.ts`），再照阶段 C 的收尾重读状态、拼 Admin 的结果、写类别通知，走引擎同一份收尾
  *   （`engine.ts` 的 `settle()`：订阅者通知、用量越线、审计、修订号）并写回（版本行加一并广播）；Admin 的结果成为平台结果的 `extension`
  *   （回执里同样存着它）。结果里变更请求的修订号是平台 PR 的修订号（客户端以它作预期修订号）；
  * - `refineRefusal`（P8）：平台在这条命令里拒绝时，按 `memo` 里命令之前的事实换成 Admin 的错误（`team-errors.ts` 的封闭表），带 Admin
@@ -438,7 +438,7 @@ async function sceneOf(
   };
 }
 
-// ———————————————————————————————————————— 预算（平台那一步之前） ————————————————————————————————————————
+// ———————————————————————————————————————— 结果的拼法（平台那一步之前备好） ————————————————————————————————————————
 
 /** 变更请求的当前预览（收尾时读，平台刚生成过一定在）。 */
 function currentPreview(next: Workspace, pr: PullRequest): StoredCandidate {
@@ -540,7 +540,7 @@ function prepareUpload(scene: Scene, command: Extract<LiftedCommand, { type: 'up
   };
 }
 
-/** 平台写命令的预算：每种 Admin 命令照阶段 C 的写法，在平台那一步之前算好并交回收尾。 */
+/** 平台写命令的收尾：每种 Admin 命令照阶段 C 的写法，在平台那一步之前核对守卫、备好状态，交回平台那一步之后拼结果的函数。 */
 async function prepareCommand(scene: Scene): Promise<Finisher> {
   const { before, user, env } = scene;
   const command = scene.command;
