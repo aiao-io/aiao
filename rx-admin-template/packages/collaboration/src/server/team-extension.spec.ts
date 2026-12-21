@@ -639,7 +639,7 @@ describe('新预览的历史：覆盖标注、重新打开的讨论与一键合�
     expect(overridesOf(desk, state, 'pr-mine')).toEqual([]);
   });
 
-  it('重新生成的预览上：锚定的记录变了的已解决必须处理讨论重新打开，没变的与不必须处理的不动', async () => {
+  it('重新生成的预览上：锚定的记录变了的已解决必须处理讨论重新打开，没变的、不必须处理的与预览已不在的不动', async () => {
     const captured: (ReadonlyMap<string, readonly string[]> | undefined)[] = [];
     const { desk, admin: state } = await adminDesk(direct, settings, base => ({
       ...base,
@@ -670,7 +670,8 @@ describe('新预览的历史：覆盖标注、重新打开的讨论与一键合�
       thread('required-cat', 'cat', true, true),
       thread('required-only', 'only', true, true),
       thread('comment-cat', 'cat', false, true),
-      thread('open-cat', 'cat', true, false)
+      thread('open-cat', 'cat', true, false),
+      { ...thread('orphan-cat', 'cat', true, true), candidateId: 'pruned-candidate' }
     ])
       state().threads[adminKey(desk.partition, item.id)] = item;
     await advance(desk, 'rename', category('update', 'cat', { name: '主干的' }, { name: '办公' }));
@@ -716,6 +717,61 @@ describe('新预览的历史：覆盖标注、重新打开的讨论与一键合�
         conflicts: [{ recordId: 'cat', field: 'name', entity: 'AssetCategory', title: '我的' }]
       }
     });
+  });
+
+  it('部署注入的检查指向改动之外的记录：照常报告，实体与显示名为 null（不当作内部错误）', async () => {
+    const reports: RefusalReports[] = [];
+    const { desk } = await adminDesk(direct, settings, base => ({
+      ...base,
+      mergeBlockers: async (context, pull, status) => {
+        const { reads, partition } = context;
+        if (status.candidate !== null) {
+          const preview = await reads.readCandidatePreview(partition, pull.sourceRef, status.candidate.resolutions);
+          const ghost = [{ recordId: 'ghost', field: 'name', message: '名称必须唯一' }];
+          reports.push(await reportsOf({ reads, partition }, preview, ghost, new Map(), assetSchema));
+        }
+        return (await base.mergeBlockers?.(context, pull, status)) ?? [];
+      }
+    }));
+    await advance(desk, 'seed', ...seedUnits);
+    await register(desk, merger, 'plain', [[category('insert', 'plain', { name: '普通' })]]);
+    await submit(desk, merger, 'plain');
+    await desk.get(owner, 'pulls/pr-plain');
+    expect(reports.at(-1)).toEqual({
+      checkReport: {
+        checkCount: 1,
+        checks: [{ recordId: 'ghost', field: 'name', message: '名称必须唯一', entity: null, title: null }]
+      }
+    });
+  });
+
+  it('当前预览已有平台的检查发现：合并阻塞不再读它的 Admin 检查', async () => {
+    const asked: string[] = [];
+    const { desk } = await adminDesk(direct, settings, base => ({
+      ...base,
+      mergeBlockers: async (context, pull, status) => {
+        const store = context.app;
+        const app = new Proxy(store, {
+          get: (target, property) => {
+            const value: unknown = Reflect.get(target, property, target);
+            if (typeof value !== 'function') return value;
+            if (property !== 'candidateMeta') return value.bind(target);
+            return (partition: Parameters<typeof store.candidateMeta>[0], ids: readonly string[]) => {
+              asked.push(...ids);
+              return store.candidateMeta(partition, ids);
+            };
+          }
+        });
+        return (await base.mergeBlockers?.({ ...context, app }, pull, status)) ?? [];
+      }
+    }));
+    await advance(desk, 'seed', ...seedUnits);
+    await register(desk, merger, 'bad', [[category('insert', 'bad', { name: '办公' })]]);
+    const { candidate } = await submit(desk, merger, 'bad');
+    asked.length = 0;
+    await desk.get(owner, 'pulls/pr-bad');
+    expect(candidate.findings).not.toHaveLength(0);
+    expect(asked).not.toContain(candidate.candidateId);
   });
 
   it('一键合并检查不通过（部署注入的特殊业务检查）：合并阻塞为 ext:checks，检查详情写明在哪（记录、字段、说明、实体与显示名）', async () => {

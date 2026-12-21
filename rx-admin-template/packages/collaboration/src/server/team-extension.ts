@@ -578,10 +578,10 @@ async function mergeBlockers(
   if (blocking.threads.length > 0)
     found.push({ reason: 'ext:required_thread', details: { threads: blocking.threads.map(thread => thread.id) } });
   const candidate = status.candidate;
-  if (candidate !== null && status.current) {
+  // 预览已有平台的发现（冲突）时平台自会拦下，Admin 的检查不算（也省掉这次读，或一次候选预览的现算）
+  if (candidate !== null && status.current && candidate.findings.length === 0) {
     const checks = await adminChecksOfCurrent(options, context, pull, candidate);
-    if (candidate.findings.length === 0 && checks.length > 0)
-      found.push({ reason: 'ext:checks', details: { count: checks.length } });
+    if (checks.length > 0) found.push({ reason: 'ext:checks', details: { count: checks.length } });
   }
   return found;
 }

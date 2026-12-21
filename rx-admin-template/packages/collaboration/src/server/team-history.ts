@@ -211,7 +211,7 @@ function resultRow(delta: TeamRecordDelta, recordId: string, target: Records): D
  * @param history - 平台读法与分区
  * @param made - 新预览：平台的候选与它的结果增量
  * @param threads - 这条变更请求的讨论
- * @param earlier - 讨论解决时对应的预览（按标识；`threads` 引用的都要在里面）
+ * @param earlier - 讨论解决时对应的预览（按标识；不在里面的讨论跳过）
  * @returns 要重新打开的讨论标识
  */
 export async function reopenedThreadsOf(
@@ -220,16 +220,18 @@ export async function reopenedThreadsOf(
   threads: readonly Thread[],
   earlier: ReadonlyMap<string, EarlierPreview>
 ): Promise<string[]> {
+  const previewIdOf = (thread: Thread) => thread.resolvedCandidateId ?? thread.candidateId!;
+  // 解决时对应的预览已不在（没有存下的变更）的讨论没有可比的取值，同 `governance.ts` 的 `reopenTargets()` 跳过
   const anchored = threads.filter(
-    thread => thread.required && thread.resolved && thread.candidateId !== null && thread.recordId !== null
+    thread =>
+      thread.required &&
+      thread.resolved &&
+      thread.candidateId !== null &&
+      thread.recordId !== null &&
+      earlier.has(previewIdOf(thread))
   );
   if (anchored.length === 0) return [];
-  const previews = anchored.map(thread => {
-    const id = thread.resolvedCandidateId ?? thread.candidateId!;
-    const preview = earlier.get(id);
-    if (preview === undefined) throw new Error(`preview ${id} of thread ${thread.id} is not loaded`);
-    return preview;
-  });
+  const previews = anchored.map(thread => earlier.get(previewIdOf(thread))!);
   const seqs = new Map<string, number>();
   for (const { candidate } of [...previews, { candidate: made.candidate }]) {
     if (seqs.has(candidate.target)) continue;
@@ -261,7 +263,7 @@ export async function reopenedThreadsOf(
   for (const thread of anchored) {
     const recordId = thread.recordId!;
     if (index.locate(recordId) === null) continue;
-    const preview = earlier.get(thread.resolvedCandidateId ?? thread.candidateId!)!;
+    const preview = earlier.get(previewIdOf(thread))!;
     const old = applyChanges(
       structuredClone(await trunkAt(preview.candidate.target)),
       preview.changes.filter(change => change.entityId === recordId)
@@ -311,14 +313,9 @@ export async function reportsOf(
   const conflicts: readonly TeamConflict[] = candidate.conflicts.slice(0, listedIssues);
   const listed = checks.slice(0, listedIssues);
   if (conflicts.length === 0 && listed.length === 0) return {};
-  const keys = distinctKeys([
-    ...conflicts,
-    ...listed.map(check => {
-      const place = places.get(check.recordId);
-      if (place === undefined) throw new Error(`check on ${check.recordId} has no known location`);
-      return place;
-    })
-  ]);
+  // 部署注入的检查可以指向任何记录标识；不在改动与跨记录读到的记录里的，没有位置可读，实体与显示名为 null（同 `governance.ts` 的 `locate()`）
+  const placed = listed.flatMap(check => places.get(check.recordId) ?? []);
+  const keys = distinctKeys([...conflicts, ...placed]);
   const sides = await sidesOf(history, candidate, keys);
   return {
     ...(candidate.conflicts.length === 0 ?
