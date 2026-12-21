@@ -7,6 +7,7 @@ import type { Command, Identity, Records, Value } from '../src/model.js';
 import { CollaborationRepository } from '../src/server/repository.js';
 import type { TestDatabase } from '../src/server/test-database.testing.js';
 import { newOp, type OpRecord, type Role } from './append-lock-stats.js';
+import { ActorRoute } from './platform-route.js';
 
 /**
  * 全库咨询锁基准的负载：被测的产品入口、各角色的一轮与发布者。入口与载荷都照对应的集成用例写，以 PostgREST 的事务形态扮演登录用户
@@ -72,7 +73,8 @@ export interface Worker extends Slot, Pusher {
 export interface PublisherSlot extends Slot {
   readonly name: string;
   readonly pool: pg.Pool;
-  readonly repository: CollaborationRepository;
+  /** 这条连接上的平台路线：上移命令经平台入口、Admin 专属命令经仓储，都用这条连接（ADMIN-US-290 阶段 E2）。 */
+  readonly route: ActorRoute;
   readonly statements: string[];
 }
 
@@ -290,7 +292,7 @@ export const cycles: Record<Role, (stack: Stack, worker: Worker, window: Window)
 
 // ── 发布：经协作引擎的真实命令 ────────────────────────────────────────────────
 
-/** 以 `actor` 在工作台上执行一条协作命令。 */
+/** 以 `actor` 经 Admin 自己的命令入口（仓储）执行一条 Admin 专属命令；上移命令改用 {@link ActorRoute.operation}（平台路线）。 */
 export const operation = (
   repository: CollaborationRepository,
   actor: Identity,
@@ -306,20 +308,22 @@ export interface Prepared {
   expectedTarget: string;
 }
 
-/** 在分支上改主干记录、推送、建变更请求、送审并生成合并预览（同 `catalog-publish.integration.spec.ts` 的 prepare）。 */
+/**
+ * 在分支上改主干记录、推送、建变更请求、送审并生成合并预览（同 `catalog-publish.integration.spec.ts` 的 prepare）。分支经 Admin 的命令入口，
+ * 其余五条是上移命令，经 `route` 的平台路线；变更请求的修订号读平台（建变更请求之后一次、转待审核之后用它的结果），与浏览器一样。
+ */
 export async function prepare(
-  pool: pg.Pool,
-  repository: CollaborationRepository,
+  route: ActorRoute,
   stack: Pick<Stack, 'admin' | 'workspace'>,
   edit: (records: Records) => Records
 ): Promise<Prepared> {
   const { workspace, admin } = stack;
   const scope = [workspace.teamId, workspace.appId];
-  const { rows } = await pool.query<{ record_id: string; entity: string; fields: Record<string, Value> }>(
+  const { rows } = await route.pool.query<{ record_id: string; entity: string; fields: Record<string, Value> }>(
     'SELECT entity_id AS record_id, entity, fields FROM rx_team.records WHERE team_id = $1 AND app_id = $2',
     scope
   );
-  const heads = await pool.query<{ head: string }>(
+  const heads = await route.pool.query<{ head: string }>(
     "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
     scope
   );
@@ -329,13 +333,20 @@ export async function prepare(
   const head = heads.rows[0].head;
   const changes = diffRecords(records, edit(structuredClone(records)), () => 'catalog');
   const id = `bench-${randomUUID().slice(0, 8)}`;
-  const op = (data: Record<string, unknown>) => operation(repository, admin, workspace, data);
+  const op = (data: Record<string, unknown>) =>
+    route.operation(admin, workspace, { operationId: randomUUID(), ...data } as Command);
   await op({ type: 'task', id, name: id, expectedHead: head });
   const commit = taskCommit({ id: `${id}-c1`, parent: head, authorId: admin.id, message: id, changes });
   await op({ type: 'upload', register: null, taskId: id, expectedHead: head, commits: [commit] });
   await op({ type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
-  await op({ type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
-  const candidate = await op({ type: 'candidate', prId: id, expectedRevision: 1, resolutions: [] });
+  const { revision } = await route.pullOf(admin, workspace, id);
+  const review = await op({ type: 'pr_state', prId: id, status: 'review', expectedRevision: revision });
+  const candidate = await op({
+    type: 'candidate',
+    prId: id,
+    expectedRevision: Number(review['revision']),
+    resolutions: []
+  });
   return { prId: id, candidateId: String(candidate['candidateId']), expectedSource: `${id}-c1`, expectedTarget: head };
 }
 
@@ -363,10 +374,11 @@ function recordStatements(client: pg.PoolClient, slot: PublisherSlot): void {
 /** 发布者的一条连接：专用连接池（一条连接），`application_name` 供采样归属；在途期间记下发出的每条语句。 */
 export function publisherSlot(stack: Stack, name: string): PublisherSlot {
   const pool = new pg.Pool({ ...stack.db.connection, user: 'postgres', max: 1, application_name: name });
+  const repository = new CollaborationRepository(pool);
   const slot: PublisherSlot = {
     name,
     pool,
-    repository: new CollaborationRepository(pool),
+    route: new ActorRoute(pool, repository),
     current: null,
     statements: []
   };
@@ -380,7 +392,7 @@ async function publish(stack: Stack, merge: PublisherSlot, window: Window, prepa
   const measured = window.measuring;
   merge.statements.length = 0;
   const merged = await timed(merge, window, 'publish', () =>
-    operation(merge.repository, stack.admin, stack.workspace, { type: 'merge', ...prepared })
+    merge.route.operation(stack.admin, stack.workspace, { type: 'merge', operationId: randomUUID(), ...prepared })
   );
   if (!merged.ok || !measured) return;
   // 阶段 C 起主干记录由平台的合并写进 rx_team.records（ADMIN-US-290）
@@ -399,7 +411,7 @@ export async function publishLoop(
   while (!window.stopping) {
     const started = performance.now();
     const edit = bumpPrices(stack, stack.publishRound++);
-    const prepared = await timed(prep, window, 'publish-prep', () => prepare(prep.pool, prep.repository, stack, edit));
+    const prepared = await timed(prep, window, 'publish-prep', () => prepare(prep.route, stack, edit));
     if (prepared.ok) await publish(stack, merge, window, prepared.value);
     while (!window.stopping && performance.now() < started + intervalMs) await sleep(20);
   }

@@ -15,7 +15,6 @@ import { percentile, round, type Role } from './append-lock-stats.js';
 import {
   asUser,
   cartRowId,
-  operation,
   person,
   preludeOf,
   prepare,
@@ -25,6 +24,7 @@ import {
   type Stack,
   type Workspace
 } from './append-lock-workload.js';
+import { ActorRoute } from './platform-route.js';
 
 /**
  * 全库咨询锁基准的一次性栈：在 {@link TestDatabase}（集成用例同一个镜像、同一份安装清单）上建部署的工作台、上架商品、登记各角色的
@@ -75,17 +75,17 @@ async function member(db: TestDatabase, admin: Identity, workspace: Workspace, i
 }
 
 /** 一次合并上架全部商品（都公开），之后公开投影里有它们的售价。 */
-async function seedCatalog(stack: Stack, repository: CollaborationRepository): Promise<void> {
+async function seedCatalog(stack: Stack, route: ActorRoute): Promise<void> {
   const row = (name: string, price: number) => ({
     entity: 'CatalogItem',
     fields: { name, category: '基准', price, visibility: 'public' }
   });
-  const prepared = await prepare(stack.db.pool, repository, stack, records => ({
+  const prepared = await prepare(route, stack, records => ({
     ...records,
     ...Object.fromEntries(stack.stable.map((product, index) => [product.id, row(`结算商品 ${index}`, product.price)])),
     ...Object.fromEntries(stack.published.map((id, index) => [id, row(`发布商品 ${index}`, 100)]))
   }));
-  await operation(repository, stack.admin, stack.workspace, { type: 'merge', ...prepared });
+  await route.operation(stack.admin, stack.workspace, { type: 'merge', operationId: randomUUID(), ...prepared });
   const { rows } = await stack.db.pool.query<{ n: string }>('SELECT count(*) AS n FROM public.published_catalog_items');
   const expected = stack.stable.length + stack.published.length;
   if (Number(rows[0].n) !== expected) throw new Error(`公开投影里有 ${rows[0].n} 件商品，应有 ${expected} 件`);
@@ -106,7 +106,13 @@ export async function prepareStack(db: TestDatabase, catalog: Catalog, needed: R
   const workspace = { teamId: `0${randomUUID().slice(1)}`, appId: 'assets' };
   const repository = new CollaborationRepository(db.pool);
   await repository.initialize({ ...workspace, name: 'append-lock', bootstrapKey: randomUUID(), admin, schema });
-  await operation(repository, admin, workspace, { type: 'policy', stages: [], expectedVersion: 1 });
+  const route = new ActorRoute(db.pool, repository);
+  await route.operation(admin, workspace, {
+    type: 'policy',
+    operationId: randomUUID(),
+    stages: [],
+    expectedVersion: 1
+  });
   const keys = await db.pool.query<{ classid: string; objid: string }>(
     `SELECT (pg_catalog.hashtext('rx')::bigint & 4294967295)::text AS classid,
        (pg_catalog.hashtext('rx_change:append')::bigint & 4294967295)::text AS objid`
@@ -122,7 +128,7 @@ export async function prepareStack(db: TestDatabase, catalog: Catalog, needed: R
     lockKey: [keys.rows[0].classid, keys.rows[0].objid],
     publishRound: 0
   };
-  await seedCatalog(stack, repository);
+  await seedCatalog(stack, route);
   for (const role of ['cart', 'checkout'] as const)
     for (let index = 0; index < needed[role]; index++) stack.accounts[role].push(await shopper(db, stack, role, index));
   for (let index = 0; index < needed.order; index++)

@@ -42,6 +42,7 @@ import {
   token
 } from './edge-resource-benchmark.mjs';
 import { pgPlatformReads } from './pg-platform-reads.mjs';
+import { isPlatformCommand, liftedRequest, platformRepository } from './platform-route.mjs';
 import { budgets, checks } from './workbench-scale-report.mjs';
 
 const run = promisify(execFile);
@@ -327,13 +328,27 @@ async function editCommit(owner, head, ids, kind, marker) {
 
 const window = (offset, size) => Array.from({ length: size }, (_, i) => allIds[(offset + i) % allIds.length]);
 
-/** 经 Edge Function 发命令：返回状态、结果、服务端耗时（Server-Timing）与端到端耗时。 */
+/**
+ * 经 Edge Function 发命令：返回状态、结果、服务端耗时（Server-Timing）与端到端耗时。上移命令（阶段 E2，ADMIN-US-290）经平台入口：浏览器同一份
+ * 客户端映射，一个命令一个请求，服务端耗时取那个响应的 Server-Timing；Admin 专属命令照旧走 `workspaces/:团队/:应用/commands`。
+ */
 async function post(url, who, data) {
+  const wrapped = command(data);
+  if (isPlatformCommand(wrapped)) {
+    const sent = await liftedRequest({
+      url,
+      token: token(who),
+      partition: { teamId: seed.teamId, appId: seed.appId },
+      command: wrapped
+    });
+    const timing = /app;dur=([\d.]+)/.exec(sent.requests[0].headers.get('server-timing') ?? '');
+    return { status: sent.status, body: sent.body, wallMs: sent.wallMs, serverMs: timing ? Number(timing[1]) : null };
+  }
   const started = performance.now();
   const response = await fetch(`${url}/workspaces/${seed.teamId}/${seed.appId}/commands`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token(who)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(command(data))
+    body: JSON.stringify(wrapped)
   });
   const body = await response.json().catch(() => ({}));
   const wallMs = performance.now() - started;
@@ -468,7 +483,8 @@ async function main() {
   try {
     const database = await startDatabase(network, cleanups, [reviewer]);
     const owner = database.owner;
-    const repository = new CollaborationRepository(owner);
+    // 上移命令的种子经平台入口（进程内，ADMIN-US-290 阶段 E2，`platform-route.mjs`），Admin 专属命令照旧交给仓储
+    const repository = platformRepository(new CollaborationRepository(owner), owner);
     const as = (who, data) => repository.operation(who, seed.teamId, seed.appId, command(data));
     const reader = new CollaborationReader(() => pgReadSource(owner, admin.id), pgPlatformReads(owner, admin.id));
 
@@ -504,7 +520,7 @@ async function main() {
     });
     const space = (
       await owner.query(
-        'SELECT schema_version, policy_version FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2',
+        'SELECT schema_version, policy_revision AS policy_version FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
         [seed.teamId, seed.appId]
       )
     ).rows[0];
@@ -667,7 +683,9 @@ async function main() {
     await owner.query('VACUUM ANALYZE');
     // 4. 普通命令：评论、审核（退回修改）、已读、成员变更，各 samples 次。审核要有审批阶段：临时换成默认的一个审核阶段，测完换回
     const policy = (
-      await owner.query('SELECT policy_version FROM admin_private.workspaces WHERE team_id = $1', [seed.teamId])
+      await owner.query('SELECT policy_revision AS policy_version FROM rx_team.workbenches WHERE team_id = $1', [
+        seed.teamId
+      ])
     ).rows[0].policy_version;
     await as(admin, {
       type: 'policy',

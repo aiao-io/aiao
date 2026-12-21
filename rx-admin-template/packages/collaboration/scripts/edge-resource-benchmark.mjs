@@ -12,6 +12,9 @@
 //   另测一次带 100 个提交（单次上限）的上传；BENCH_EDGE_ROUNDS（默认 1）是每档重复的轮数。结果写到 BENCH_OUT（可选）。
 // - 一键合并到主干（ADMIN-US-262 步骤四）：改动最多的一档用正式命令 `merge_branch` 再测一次（分支登记与上传各自先发、不计入），
 //   门槛沿用 ADMIN-US-226 V6：CPU ≤ 1500 毫秒、内存 ≤ 128 MB，结果在报告的 `oneClickMerge` 里。
+// - 阶段 E2（ADMIN-US-290，D-46 复测判据 C24）起十二种上移命令经平台入口：浏览器同一份客户端映射与平台客户端（`platform-route.mjs`），
+//   请求落在同一个 Edge Function 的 `teams/:团队/apps/:应用/...`，一个命令一个请求（要变更请求的修订号时另读一次平台，也占一个 worker，
+//   不计入样本）；Admin 专属命令（`task` 等）照旧走 `workspaces/:团队/:应用/commands`。种子同样经平台入口（进程内）。
 // - 送审与带审核中变更请求的上传（ADMIN-US-262「Edge 预算」）：改动最多的一档，送审（`submit`，一次生成合并预览）与在这条审核中的
 //   分支上再上传一个同样大小的版本（上传加同一事务里重新生成预览，D-19）各测一次，门槛同上，结果在报告的 `review` 里。
 import { execFile } from 'node:child_process';
@@ -29,6 +32,7 @@ import { installAdmin } from '../dist/server/server/install.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/server/service-role.js';
+import { isPlatformCommand, liftedRequest, platformRepository, pullOf } from './platform-route.mjs';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';
@@ -208,8 +212,14 @@ export async function seedWorkspace(repository, owner) {
   await operation({ type: 'task', id: 'seed', name: '种子', expectedHead: root });
   await operation({ type: 'upload', register: null, taskId: 'seed', expectedHead: root, commits: [first] });
   await operation({ type: 'pr', id: 'seed', taskId: 'seed', title: '种子', description: '', target: 'shared' });
-  await operation({ type: 'pr_state', prId: 'seed', status: 'review', expectedRevision: 0 });
-  const { candidateId } = await operation({ type: 'candidate', prId: 'seed', expectedRevision: 1, resolutions: [] });
+  const drafted = await repository.pullRevision(admin, seed.teamId, seed.appId, 'seed');
+  const reviewing = await operation({ type: 'pr_state', prId: 'seed', status: 'review', expectedRevision: drafted });
+  const { candidateId } = await operation({
+    type: 'candidate',
+    prId: 'seed',
+    expectedRevision: reviewing.revision,
+    resolutions: []
+  });
   const merged = await operation({
     type: 'merge',
     prId: 'seed',
@@ -274,10 +284,43 @@ export async function channel(network, service, runtime = {}, functions = undefi
     runtime: { EDGE_FRESH_WORKER: '1', EDGE_WALL_CLOCK_LIMIT_MS: '20000', ...runtime }
   });
   let shutdowns = 0;
+  const partition = { teamId: seed.teamId, appId: seed.appId };
+  /** 取刚发出的那个请求的关闭事件，拼成样本。 */
+  const sampled = async (label, status, error, requestBytes, wallMs) => {
+    const shutdown = await shutdownEvent(edge, ++shutdowns);
+    const memory = shutdown.event.memory_used ?? {};
+    const sample = {
+      label,
+      status,
+      error,
+      requestBytes,
+      wallMs,
+      cpuMs: shutdown.event.cpu_time_used,
+      reason: shutdown.event.reason,
+      memoryTotalMb: Math.round(((memory.total ?? 0) / 1048576) * 10) / 10,
+      memoryHeapMb: Math.round(((memory.heap ?? 0) / 1048576) * 10) / 10
+    };
+    console.info(JSON.stringify(sample));
+    return sample;
+  };
   return {
     edge,
     async send(label, data, bytes, route = `/workspaces/${seed.teamId}/${seed.appId}/commands`) {
-      const body = JSON.stringify(route.endsWith('/commands') ? command(data) : data);
+      const wrapped = route.endsWith('/commands') ? command(data) : data;
+      // 上移命令经平台入口（阶段 E2）：浏览器同一份客户端映射，一个命令一个请求
+      if (route.endsWith('/commands') && isPlatformCommand(wrapped)) {
+        const sent = await liftedRequest({ url: edge.url, token: token(admin), partition, command: wrapped });
+        const [request] = sent.requests;
+        const sample = await sampled(
+          label,
+          sent.status,
+          sent.body.error,
+          bytes ?? request.bytes,
+          Math.round(sent.wallMs)
+        );
+        return { sample, result: sent.body };
+      }
+      const body = JSON.stringify(wrapped);
       const started = performance.now();
       const response = await fetch(`${edge.url}${route}`, {
         method: 'POST',
@@ -286,21 +329,14 @@ export async function channel(network, service, runtime = {}, functions = undefi
       });
       const result = await response.json().catch(() => ({}));
       const wallMs = Math.round(performance.now() - started);
-      const shutdown = await shutdownEvent(edge, ++shutdowns);
-      const memory = shutdown.event.memory_used ?? {};
-      const sample = {
-        label,
-        status: response.status,
-        error: result.error,
-        requestBytes: bytes ?? Buffer.byteLength(body),
-        wallMs,
-        cpuMs: shutdown.event.cpu_time_used,
-        reason: shutdown.event.reason,
-        memoryTotalMb: Math.round(((memory.total ?? 0) / 1048576) * 10) / 10,
-        memoryHeapMb: Math.round(((memory.heap ?? 0) / 1048576) * 10) / 10
-      };
-      console.info(JSON.stringify(sample));
+      const sample = await sampled(label, response.status, result.error, bytes ?? Buffer.byteLength(body), wallMs);
       return { sample, result };
+    },
+    /** 变更请求此刻的平台修订号（发 `pr_state`、`candidate` 之前读）：占一个 worker，关闭事件取走不计入样本。 */
+    async pullRevision(prId) {
+      const pull = await pullOf({ url: edge.url, token: token(admin), fetch }, partition, prId);
+      await shutdownEvent(edge, ++shutdowns);
+      return pull.revision;
     }
   };
 }
@@ -326,11 +362,17 @@ async function bulkRound(measure, state, count, round) {
     commits: [commit]
   });
   await step(`pr(${count})`, { type: 'pr', id: taskId, taskId, title: taskId, description: '', target: 'shared' });
-  await step(`pr_state(${count})`, { type: 'pr_state', prId: taskId, status: 'review', expectedRevision: 0 });
+  const drafted = await measure.pullRevision(taskId);
+  const reviewing = await step(`pr_state(${count})`, {
+    type: 'pr_state',
+    prId: taskId,
+    status: 'review',
+    expectedRevision: drafted
+  });
   const { candidateId } = await step(`candidate(${count})`, {
     type: 'candidate',
     prId: taskId,
-    expectedRevision: 1,
+    expectedRevision: reviewing.revision,
     resolutions: []
   });
   const merged = await step(`merge(${count})`, {
@@ -471,7 +513,7 @@ async function main() {
   const cleanups = [() => run('docker', ['network', 'rm', network])];
   try {
     const database = await startDatabase(network, cleanups);
-    const repository = new CollaborationRepository(database.owner);
+    const repository = platformRepository(new CollaborationRepository(database.owner), database.owner);
     const seeding = performance.now();
     const state = await seedWorkspace(repository, database.owner);
     console.info(

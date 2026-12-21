@@ -11,16 +11,17 @@ import {
   recordId,
   send,
   Session,
+  tokenOf,
   version,
   workbench,
   type Answer,
-  type Bench,
-  type GoldenContext
+  type Bench
 } from '../src/server/command-golden.testing.js';
 import { CollaborationRepository } from '../src/server/repository.js';
 import { setTeamMember } from '../src/server/team-members.testing.js';
 import { startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round } from './append-lock-stats.js';
+import { platformContext, type PlatformContext } from './platform-route.js';
 
 /**
  * 阶段 C 之前的基准（ADMIN-US-290 构建计划 S0 的 T3，判据 C24）：13 种上移命令现在由 Admin 引擎执行，阶段 C 起交给平台引擎、每条变更请求
@@ -31,7 +32,9 @@ import { percentile, round } from './append-lock-stats.js';
  *   预览过期时，所有者重新生成预览再批准或合并（主干保护开着「保留批准」，干净的前进沿用已有批准），这类重试记作争用，不算失败；
  * - B3：B2 的同时另有一个客户端经平台的 `rx_team_set_permissions` 轮流改几名成员的权限（与浏览器同一条 RPC，以登录管理员的身份），记它的
  *   次数与耗时分位（阶段 M 的已知风险：引擎命令共享锁团队的全部成员行，四个以上客户端持续并发时它排不进去，D-43 第 5 项）。
- * 命令经 `command-golden.testing.ts` 的进程内命令入口发出（与 Node 入口、Edge Function 同一个处理函数，不含网络）。任何意外的失败都让基准
+ * 命令经 `command-golden.testing.ts` 的进程内命令入口发出（与 Node 入口、Edge Function 同一个处理函数，不含网络）；阶段 E2 起十二种上移命令改经
+ * 平台路线（`platform-route.ts`：浏览器同一份客户端映射、平台客户端与运行时处理函数装配，请求落在 `teams/:团队/apps/:应用/...`），讨论与回复这类
+ * Admin 专属命令照旧走 Admin 的命令入口，场景与阶段 C 相同，D-46 据此在阶段 E2 复测判据 C24。任何意外的失败都让基准
  * 失败。结果写成 JSON，数字记进 ADMIN-US-290 的验收证据。
  *
  * 环境变量：BENCH_TEAM_SINGLE_MS（B1 的时长，默认 15000）、BENCH_TEAM_LEVELS（B2 的客户端数，默认 4,16）、BENCH_TEAM_DURATION_MS（B2、B3
@@ -140,6 +143,22 @@ interface Client {
   serial: number;
 }
 
+/** 变更请求此刻在平台上的样子（平台入口的 GET，与浏览器读取层同一个来源）。 */
+function pullOf(context: PlatformContext, bench: Bench, prId: string) {
+  return context.route.pull(tokenOf(of(bench, 'admin')), bench, prId);
+}
+
+/** 变更请求当前预览的标识、来源与目标：标识读平台的 PR，来源与目标读 Admin 附表的投影 `admin_candidate_meta`（浏览器同一个来源）。 */
+async function previewOf(context: PlatformContext, s: Session, prId: string) {
+  const { candidateId } = await pullOf(context, s.bench, prId);
+  if (candidateId === null) throw new Error(`变更请求 ${prId} 没有预览`);
+  const [row] = await s.rows(
+    'SELECT source, target FROM public.admin_candidate_meta WHERE team_id = $1 AND app_id = $2 AND id = $3',
+    [candidateId]
+  );
+  return { id: candidateId, source: String(row['source']), target: String(row['target']) };
+}
+
 /** 预览过期时最多重新生成几次（主干一直在前进时放弃这一轮）。 */
 const refreshes = 8;
 
@@ -148,7 +167,7 @@ const refreshes = 8;
  * 预览再试。
  */
 async function lifecycle(
-  context: GoldenContext,
+  context: PlatformContext,
   s: Session,
   tally: Tally,
   client: Client,
@@ -195,7 +214,7 @@ async function lifecycle(
   if (mix) await discuss(context, bench, tally, client, prId, op);
   else await refresh(context, s, tally, editor.name, prId, op);
   const approve = async () => {
-    const preview = await s.preview(prId);
+    const preview = await previewOf(context, s, prId);
     return send(context, bench, of(bench, client.reviewer), {
       type: 'review',
       operationId: op(),
@@ -209,7 +228,7 @@ async function lifecycle(
   };
   if (!(await retried(context, s, tally, 'review', prId, editor.name, op, approve))) return;
   const merge = async () => {
-    const preview = await s.preview(prId);
+    const preview = await previewOf(context, s, prId);
     return send(context, bench, of(bench, 'merger'), {
       type: 'merge',
       operationId: op(),
@@ -224,7 +243,7 @@ async function lifecycle(
 
 /** 执行一条批准或合并；预览过期时所有者重新生成预览再试，返回最终是否成功。 */
 async function retried(
-  context: GoldenContext,
+  context: PlatformContext,
   s: Session,
   tally: Tally,
   kind: string,
@@ -244,14 +263,14 @@ async function retried(
 
 /** 所有者重新生成预览（计作 `candidate`）。 */
 async function refresh(
-  context: GoldenContext,
+  context: PlatformContext,
   s: Session,
   tally: Tally,
   owner: string,
   prId: string,
   op: () => string
 ) {
-  const { revision } = await s.pr(prId);
+  const { revision } = await pullOf(context, s.bench, prId);
   await tally.time('candidate', () =>
     send(context, s.bench, of(s.bench, owner), {
       type: 'candidate',
@@ -265,7 +284,7 @@ async function refresh(
 
 /** 一条讨论与一条回复（Admin 专属命令，计作 `thread`、`reply`）。 */
 async function discuss(
-  context: GoldenContext,
+  context: PlatformContext,
   bench: Bench,
   tally: Tally,
   client: Client,
@@ -314,7 +333,7 @@ async function adjustLoop(db: TestDatabase, bench: Bench, tally: Tally, deadline
 
 /** 一段测量：`count` 个客户端闭环跑生命周期，`adjust` 为真时另有改权限的客户端。 */
 async function measure(
-  context: GoldenContext,
+  context: PlatformContext,
   s: Session,
   roster: readonly Client[],
   options: { mix: boolean; adjust: boolean; durationMs: number }
@@ -350,16 +369,16 @@ async function writeResult(result: Record<string, unknown>): Promise<string> {
 /** 预算：建工作台，B1 一段，B2 每档两段（不改权限、改权限），加上余量。 */
 const budgetMs = 300_000 + config.singleMs + config.levels.length * 2 * (config.durationMs + 60_000);
 
-describe('阶段 C 之前的基准（ADMIN-US-290 构建计划 S0 的 T3）', () => {
+describe('平台路线的基准（ADMIN-US-290 构建计划 S0 的 T3，阶段 E2 复测）', () => {
   let db: TestDatabase | null = null;
-  let context: GoldenContext;
+  let context: PlatformContext;
   let session: Session;
   let roster: Client[];
 
   beforeAll(async () => {
     const database = await startTestDatabase({ name: 'admin-team-storage-bench', poolSize: clients * 2 + 6 });
     db = database;
-    context = goldenContext(database, new CollaborationRepository(database.pool));
+    context = platformContext(goldenContext(database, new CollaborationRepository(database.pool)));
     roster = Array.from({ length: clients }, (_, index) => ({
       index,
       editor: `editor${index}`,

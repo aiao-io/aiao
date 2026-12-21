@@ -1,7 +1,8 @@
 // ADMIN-US-226 V6：直接推送的复合命令放得进 Edge Function 吗（`nx run admin-collaboration:benchmark-direct-push`）。
 // 沿用 `edge-resource-benchmark.mjs` 的工作区与测量通道（1 万条共享记录、1000 个提交；每个请求由新建的 worker 处理，cpuMs 是该
 // worker 的 cpu_time_used，含冷启动、建连与认证；限额与线上相同：CPU 软限 1 秒、硬限 2 秒，内存 256 MB），函数产物换成测量专用
-// 入口（`scripts/direct-push/entry.ts`，只在这里打包）：一个请求里按契约 C06 补充第 1 条的顺序完成分支登记、上传、变更请求、
+// 入口（`scripts/direct-push/entry.ts`，只在这里打包；阶段 E2 起十二种上移命令在这个 worker 里经浏览器同一份客户端映射与平台客户端发到平台入口，
+// 变更请求的修订号写 `$revision`，由入口取前一步结果里的修订号，建变更请求之后没有就读一次平台，ADMIN-US-290 D-46 复测）：一个请求里按契约 C06 补充第 1 条的顺序完成分支登记、上传、变更请求、
 // 请求审核、合并预览（含检查）与合并。改动 100、1000、5000、10000 条，每档两组：每条改一个字段；每条改全部可编辑字段（文本字段
 // 写满 200 字，名称加后缀保持唯一）。另测不含上传的「合并已推送的分支」10000 条一档。结果写到 BENCH_OUT（可选）。
 import { build } from 'esbuild';
@@ -23,6 +24,7 @@ import {
   startDatabase,
   taskCommit
 } from './edge-resource-benchmark.mjs';
+import { platformRepository } from './platform-route.mjs';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -120,8 +122,8 @@ async function directPush(measure, state, count, mode, round) {
     { type: 'task', id: taskId, name: taskId, expectedHead: state.head },
     { type: 'upload', register: null, taskId, expectedHead: state.head, commits: [commit] },
     { type: 'pr', id: taskId, taskId, title: taskId, description: '', target: 'shared' },
-    { type: 'pr_state', prId: taskId, status: 'review', expectedRevision: 0 },
-    { type: 'candidate', prId: taskId, expectedRevision: 1, resolutions: [] },
+    { type: 'pr_state', prId: taskId, status: 'review', expectedRevision: '$revision' },
+    { type: 'candidate', prId: taskId, expectedRevision: '$revision', resolutions: [] },
     {
       type: 'merge',
       prId: taskId,
@@ -153,8 +155,8 @@ async function mergePushed(measure, state, count, round) {
   });
   const { sample, result } = await composite(measure, `merge-pushed(${count})`, [
     { type: 'pr', id: taskId, taskId, title: taskId, description: '', target: 'shared' },
-    { type: 'pr_state', prId: taskId, status: 'review', expectedRevision: 0 },
-    { type: 'candidate', prId: taskId, expectedRevision: 1, resolutions: [] },
+    { type: 'pr_state', prId: taskId, status: 'review', expectedRevision: '$revision' },
+    { type: 'candidate', prId: taskId, expectedRevision: '$revision', resolutions: [] },
     {
       type: 'merge',
       prId: taskId,
@@ -179,7 +181,7 @@ async function main() {
     const functions = await measurementFunctions();
     cleanups.push(() => rm(functions, { recursive: true, force: true }));
     const database = await startDatabase(network, cleanups);
-    const repository = new CollaborationRepository(database.owner);
+    const repository = platformRepository(new CollaborationRepository(database.owner), database.owner);
     const seeding = performance.now();
     const state = await seedWorkspace(repository, database.owner);
     console.info(`Seeded the workspace in ${Math.round(performance.now() - seeding)} ms`);
