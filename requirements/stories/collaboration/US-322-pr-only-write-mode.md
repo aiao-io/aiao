@@ -19,7 +19,7 @@ tags: [collaboration, permission, supabase, review, merge]
 
 ## 立项
 
-2026-12-18 owner 决定把 Admin 协作包的服务端与领域引擎迁到平台，本故事随 [epic-017](../../epics/epic-017-pr-only-team-data.md#解锁记录) 解锁，按同日冻结的[三项决策](../../epics/epic-017-pr-only-team-data.md#已冻结的决策)实现。前置 [US-321](US-321-supabase-commit-exchange.md) 与 [US-239](../adapter/US-239-supabase-team-membership-realtime.md)；排在 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 4 步的最后。
+2026-12-18 owner 决定把 Admin 协作包的服务端与领域引擎迁到平台，本故事随 [epic-017](../../epics/epic-017-pr-only-team-data.md#解锁记录) 解锁，按同日冻结的[三项决策](../../epics/epic-017-pr-only-team-data.md#已冻结的决策)实现。前置 [US-321](US-321-supabase-commit-exchange.md) 与 [US-239](../adapter/US-239-supabase-team-membership-realtime.md)。
 
 ## 现状
 

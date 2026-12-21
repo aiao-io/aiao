@@ -88,7 +88,7 @@ pnpm nx run dev-rx-p2p-e2e:e2e-remote
 ```
 
 `apps/dev-rx-p2p-e2e/playwright.demo.config.ts`：构建产物经 wrangler 起 Worker，两个浏览器上下文模拟两台设备，
-覆盖 US-707 AC#1～#3、AC#6 的浏览器部分，以及 US-704 AC#9、US-706 AC#2 / AC#6 的服务端合同；
+覆盖 US-707 AC#1～#3、AC#6，以及 US-704 AC#9、US-706 AC#2 / AC#6 的服务端合同；
 `admin.spec.ts` 覆盖 US-713 的管理后台，处置的结果以 service role 直接读库、读 R2 为准。CI 由 supabase action 起栈。
 Worker 启动前，`scripts/e2e-admin-user.mjs` 先在栈里建好管理员账号，并把它的用户 id 交给 `ADMIN_USER_IDS`。
 本地首次运行前先执行一次 `pnpm nx run dev-rx-p2p:supabase-up`：webServer 本地只等 3 分钟，首次起栈要拉取 Supabase 镜像，可能超过这个时限；栈已在运行时 e2e 直接复用。
@@ -131,4 +131,4 @@ Worker 启动前，`scripts/e2e-admin-user.mjs` 先在栈里建好管理员账�
 - **必须是安全上下文**（https 或 localhost）：连接票据用 WebCrypto 的 Ed25519 验签，OPFS 也只在安全上下文可用。
 - **服务器回退单次上传 ≤ 100 MB**：Cloudflare 免费 / Pro 域名的请求体上限；更大的文件需要分片上传。
 - **信令有上限**：同时在线至多 256 台设备、每个账号 32 个实例，满员时连接被关闭、客户端稍后自动重连；同一来源地址每分钟至多发起 600 次信令连接。
-- 断点续传、Electron / Tauri 双进程不在这一轮（US-707 下一轮与阶段 B）。
+- 本应用不做断点续传：下载失败后整份丢弃、重新下载（协议层的续传见 US-705）。Electron / Tauri 宿主归 US-714。

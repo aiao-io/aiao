@@ -1,6 +1,6 @@
 ---
 id: epic-011-task-board-domain-model
-status: In Progress
+status: Done
 startDate: 2026-10-19
 targetDate: TBD
 owner: jimmy
@@ -38,12 +38,14 @@ Board / Column / Task 是应用领域模型。它消费现有实体、仓储、�
 
 ## 目标
 
-- [ ] 板、列、任务与 board 级标签归属明确；跨板移动拒绝，列的板归属在应用服务入口创建后不可改。
-- [ ] 单卡与列可拖拽，本列排序原子提交；失败恢复原顺序，撤销恢复整个业务事务。
-- [ ] 三端均能从空库完成创建、编辑、删除确认与取消；支持键盘等价操作与明确状态反馈。
-- [ ] sqlite-wasm 主线程持久化连接上走通导出、启动恢复、切换到新库、失败保留原库与重开闭环。
-- [ ] 搜索仅返回当前板任务，分页不漏项，切板与数据变更不会让迟到结果复活。
-- [ ] 同一份种子数据贯穿 demo 与自动化验收；US-541 保持价值待证，不影响单人版关闭。
+- [x] 板、列、任务与 board 级标签归属明确；跨板移动拒绝，列的板归属在应用服务入口创建后不可改（[US-534](../stories/domain/US-534-board-column-task-skeleton.md)）。
+- [x] 单卡与列可拖拽，本列排序原子提交；失败恢复原顺序，撤销恢复整个业务事务（[US-535](../stories/domain/US-535-cross-column-move-ordering.md)、[US-539](../stories/domain/US-539-board-tri-framework-ui.md)）。
+- [x] 三端均能从空库完成创建、编辑、删除确认与取消；支持键盘等价操作与明确状态反馈（[US-536](../stories/domain/US-536-task-detail-editing.md)、[US-539](../stories/domain/US-539-board-tri-framework-ui.md)）。
+- [x] sqlite-wasm 主线程持久化连接上走通导出、启动恢复、切换到新库、失败保留原库与重开闭环（[US-537](../stories/domain/US-537-board-backup-restore.md)）。
+- [x] 搜索仅返回当前板任务，分页不漏项，切板与数据变更不会让迟到结果复活（[US-538](../stories/domain/US-538-board-task-search.md)）。
+- [x] 同一份种子数据贯穿 demo 与自动化验收（[US-540](../stories/domain/US-540-board-end-to-end-demo.md)）。
+
+团队版（US-541）在立项池，未获准，不算本 Epic 的在办范围；准入时本 Epic 重新打开。
 
 ## 故事
 
@@ -72,8 +74,7 @@ US-540 消费其他故事，不新增领域能力；US-538 仍需实现板级搜
 **US-541 不随本记录解锁**：入场条件是具名团队出现「离线拖拽任务、回网后互相覆盖」的具体症状，
 或 owner 另行决定推进团队演示。US-535 的单人移动语义只提供设计输入；身份与冲突规则的定义、实现和验收均归 US-541。
 
-`priority` 保持 `Low`，执行次序以 [roadmap 批次 6](../roadmap.md#批次-6看板首轮切片epic-011-已解锁)
-为准；`targetDate` 保持 `TBD`，不估完整 8 条的交期。
+`priority` 保持 `Low`，单人版 7 条已全部交付，剩下的 US-541 在 [roadmap 立项池](../roadmap.md#立项池待-owner-决策未进任何批次)；`targetDate` 保持 `TBD`，不估完整 8 条的交期。
 
 ## 首轮可开工切片
 

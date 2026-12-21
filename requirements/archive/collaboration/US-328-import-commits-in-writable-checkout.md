@@ -5,11 +5,13 @@ status: Backlog
 priority: Low
 epic: epic-014-commit-graph-remote-exchange
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-21
 tags: [collaboration, working-tree, worktree, import, admin]
 ---
 
 # 用户故事：可写检出位内导入远端提交
+
+> owner 2026-12-21 决定撤回并归档：唯一的使用方 ADMIN-US-260 已撤回，没有应用要在可写检出位里拉取。不再计入状态统计与排期，正文保留撤回时的内容；依据与重新立项的条件见 [epic-014](../../epics/epic-014-commit-graph-remote-exchange.md#撤回的故事)。
 
 ## 作为/我想要/以便
 
@@ -25,7 +27,7 @@ tags: [collaboration, working-tree, worktree, import, admin]
 
 原唯一的使用方 [ADMIN-US-260](../../../rx-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）在 V10 不通过后不交付（产品负责人已确认），现已撤回并归档（[Admin D-38](../../../rx-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)）：Admin 不提供工作树，入口不出现。Admin 原设计按「回主工作树拉取」，今天没有用户踩到这条路径。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
 
-**解锁条件**：出现需要它的新产品场景，即应用要在可写检出位里拉取它持有的分支，且该场景通过 epic-006 的准入评审（[US-241](../adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 已交付）。Admin 的 ADMIN-US-260 已撤回，不再作解锁依据。
+**解锁条件**：出现需要它的新产品场景，即应用要在可写检出位里拉取它持有的分支，且该场景通过 epic-006 的准入评审（[US-241](../../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 已交付）。Admin 的 ADMIN-US-260 已撤回，不再作解锁依据。
 
 ## 现状
 
@@ -35,7 +37,7 @@ tags: [collaboration, working-tree, worktree, import, admin]
    if (!executor.tableSet.isMain) return { ok: false, reason: 'not_main_checkout' };
    ```
 
-2. **导入不是日志同步。** epic-006 设计指点 12 定的是「多检出位下只有主检出位同步」（owner 定），指日志同步的拉取与推送；提交导入（[US-319](US-319-remote-commit-import.md)）是另一条路径，`not_main_checkout` 沿用了同一条边界。放开导入要先确认不改变设计指点 12 对日志同步的结论。
+2. **导入不是日志同步。** epic-006 设计指点 12 定的是「多检出位下只有主检出位同步」（owner 定），指日志同步的拉取与推送；提交导入（[US-319](../../stories/collaboration/US-319-remote-commit-import.md)）是另一条路径，`not_main_checkout` 沿用了同一条边界。放开导入要先确认不改变设计指点 12 对日志同步的结论。
 
 ## 范围边界
 
@@ -74,4 +76,4 @@ tags: [collaboration, working-tree, worktree, import, admin]
 ## References
 
 - [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 9；[阶段 0 验证记录](../../../rx-admin-template/requirements/plans/sync-workbench-validation-verification.md) V10
-- [US-319 导入远端提交](US-319-remote-commit-import.md)、[US-314 可写检出位](US-314-writable-worktrees.md)
+- [US-319 导入远端提交](../../stories/collaboration/US-319-remote-commit-import.md)、[US-314 可写检出位](../../stories/collaboration/US-314-writable-worktrees.md)

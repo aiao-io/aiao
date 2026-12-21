@@ -14,7 +14,7 @@ owner: jimmy
 
 公司内网里，大文件在已持有副本的机器之间点对点直传——元数据（谁有什么）走现有同步、字节流不经服务器；断外网时局域网照传，没有 peer 在线时回退服务器直下。
 
-本 Epic 六条故事已上升为产品 aiao-pool（文件池）的技术底座；产品化增量的故事、决策与里程碑在 [apps/dev-rx-p2p/requirements](../../apps/dev-rx-p2p/requirements/README.md)（`POOL-US-*` 编号，独立统计），平台故事的编号、状态与验收口径保持独立。
+本 Epic 的故事是产品 aiao-pool（文件池）的技术底座；产品化增量的故事、决策与里程碑在 [apps/dev-rx-p2p/requirements](../../apps/dev-rx-p2p/requirements/README.md)（`POOL-US-*` 编号，独立统计），平台故事的编号、状态与验收口径保持独立。
 
 ## 为什么单列一个 Epic
 
@@ -24,12 +24,13 @@ owner: jimmy
 
 ## 目标
 
-- [ ] 文件清单实体与「局域网里谁有」的本地活查询、对等发现与信令（[US-704](../stories/future/US-704-p2p-manifest-discovery.md)）
-- [ ] 浏览器 WebRTC / 桌面 TCP 的分块直传、内容校验、断点续传与多源（[US-705](../stories/future/US-705-p2p-byte-transfer.md)）
+- [ ] 文件清单实体与「谁有」的本地活查询、浏览器对等发现与信令（[US-704](../stories/future/US-704-p2p-manifest-discovery.md)）
+- [x] 浏览器 WebRTC / 桌面 TLS TCP 的分块直传、内容校验、断点续传与多源（[US-705](../stories/future/US-705-p2p-byte-transfer.md)）
 - [x] 无 peer 回退服务器、认证复用与坏 peer 隔离（[US-706](../stories/future/US-706-p2p-fallback-auth.md)）
-- [ ] 跨运行时 demo 与多实例 e2e（[US-707](../stories/future/US-707-p2p-cross-runtime-e2e.md)）；Tauri 双进程、大文件与离线超 TTL 验收由 US-707 阶段 B 认领
+- [x] 参考应用与浏览器双设备 e2e 进仓库门禁（[US-707](../stories/future/US-707-p2p-cross-runtime-e2e.md)）
 - [x] 与同一台设备只建一条已认证会话，多个文件与后续协议在会话上复用（[US-708](../stories/future/US-708-p2p-peer-session.md)）
 - [x] 管理员在 demo 里总览并处置账号、在线设备与服务器副本（[US-713](../stories/future/US-713-p2p-admin-console.md)）
+- [ ] Electron 与 Tauri 宿主：局域网发现、TLS TCP 互传、离线凭据与 1 GiB 大文件（[US-714](../stories/future/US-714-p2p-desktop-hosts.md)）
 
 ## 交付前置与关闭边界
 
@@ -37,7 +38,8 @@ owner: jimmy
 - US-704 先选定真实认证宿主、用户/设备标识和服务端授权合同，依赖身份的验收在此之前不启动；现有 HTTP 示例的 Bearer 格式检查不能作为身份验证。
 - 持久持有声明与临时在线状态分离：服务器断开超过 presence TTL 后，局域网发现/探测仍可恢复可用 peer，心跳不写同步实体。
 - 大文件目标与缓冲上限见 US-705；US-707 的 1 MiB 用例只作握手/协议冒烟，不能代替大文件验收。
-- 六条故事的全部承诺通过后方可关闭 Epic；Tauri 验收有明确故事与阶段，不留范围外的永久关闭条件。
+- 浏览器与桌面分开关闭：浏览器半边由 US-704～US-708、US-713 关闭；要桌面宿主才能验的承诺集中在 US-714，协议与通道在两个 Node 进程之间的用例不充当它的证据。
+- 全部故事的承诺通过后方可关闭 Epic；桌面宿主（含 Tauri）的验收归 US-714，不留范围外的永久关闭条件。
 
 ## 故事
 
@@ -46,9 +48,10 @@ owner: jimmy
 - [US-704 文件清单与 P2P 发现](../stories/future/US-704-p2p-manifest-discovery.md) (High)
 - [US-705 P2P 字节传输](../stories/future/US-705-p2p-byte-transfer.md) (High)
 - [US-706 服务器兜底与认证](../stories/future/US-706-p2p-fallback-auth.md) (Medium)
-- [US-707 跨运行时 demo 与多实例 e2e](../stories/future/US-707-p2p-cross-runtime-e2e.md) (Medium)
+- [US-707 P2P 参考应用与浏览器双设备 e2e](../stories/future/US-707-p2p-cross-runtime-e2e.md) (Medium)
 - [US-708 P2P 会话层：一对设备一条会话、多协议复用](../stories/future/US-708-p2p-peer-session.md) (High)
 - [US-713 P2P demo 管理后台：管理员总览并处置账号与服务](../stories/future/US-713-p2p-admin-console.md) (Medium)
+- [US-714 P2P 桌面宿主：Electron 与 Tauri 经局域网发现与 TLS TCP 互传，断外网时照样可用](../stories/future/US-714-p2p-desktop-hosts.md) (High) — 承接 US-704 / US-705 / US-707 的桌面半边；开工时点跟 Aiao Pool 的 M2
 
 ## 非目标
 
@@ -68,8 +71,8 @@ owner: jimmy
 
 先行交付的是框架无关的协议层 `@aiao/rx-plugin-p2p`：持有声明与撤回、分块校验、续传与多源、
 WebRTC / TLS TCP 帧传输与服务器回退。它的内存协议测试只证明协议实现，不充当任何 AC 的验收证据；
-四条故事仍按各自 AC 在真实宿主上验收，认证宿主、信令与 mDNS 宿主接入、跨运行时 e2e 都是关闭条件。
-`priority` 不变，`targetDate` 保持 `TBD`，执行次序以 [roadmap 批次 7](../roadmap.md#批次-7局域网-p2p-大文件共享p2p-epic-已解锁) 为准。
+各条故事按自己的 AC 在真实宿主上验收：认证宿主、信令与浏览器 e2e 是浏览器半边的关闭条件，mDNS 与桌面宿主接入是 US-714 的关闭条件。
+`priority` 不变，`targetDate` 保持 `TBD`，执行次序见 [roadmap](../roadmap.md#下一步已准入按顺序)。
 
 **US-708（2026-11-03，owner 决定）**：会话层在 PR #172 内完成。它修的是协议层自身的四处缺陷——一条连接只服务一个文件、
 握手按内容授权、帧格式没有版本协商、没有取消与心跳（见故事的「解决的问题」），病灶数不少于新增的一个抽象（会话）；

@@ -23,7 +23,7 @@ tags: [supabase, jwt, auth, server, packaging]
 
 ## 立项
 
-2026-12-18 owner 拍板：开源发布到 npm `@aiao` 作用域，协作包在同一个 PR 里改用本包、删掉原实现，仓库里不留两份。排在 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 2 步。
+2026-12-18 owner 拍板：开源发布到 npm `@aiao` 作用域，协作包在同一个 PR 里改用本包、删掉原实现，仓库里不留两份。
 
 ## 范围边界
 

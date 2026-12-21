@@ -21,7 +21,7 @@ tags: [core, permission, grants, sqlite, pglite]
 
 2026-11-29 US-238 的真栈用例 AC#2 发现：离线重开之后读回的 `snapshot.updatedAt` 与关库前内存里的不相等。起初误记成「本地 SQLite 的 UPDATE 重写 `updatedAt`」的核心问题；核对之后确认 UPDATE 时重写 `updatedAt` 是设计（owner 同日确认），问题在授权快照借用了这一列。
 
-2026-12-18 owner 排进 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 副线，同日定下做法：改写走同一事务里的「删掉再新建」（见技术笔记）。
+2026-12-18 owner 准入，同日定下做法：改写走同一事务里的「删掉再新建」（见技术笔记）。
 
 ## 现状
 

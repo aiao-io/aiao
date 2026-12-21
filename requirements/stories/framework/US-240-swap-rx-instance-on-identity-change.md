@@ -7,6 +7,7 @@ epic: epic-015-identity-scoped-sync
 created: 2026-11-29
 updated: 2026-12-01
 tags: [framework, angular, react, vue, identity]
+admission: pending
 ---
 
 # 用户故事：换号不整页刷新

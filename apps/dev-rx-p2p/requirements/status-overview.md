@@ -22,17 +22,17 @@
 
 ## 技术底座（指针，非本目录状态）
 
-技术底座六条故事与 epic-012 立项池的状态以根 requirements 为准，这里只做指针，不复制状态。
+技术底座的故事与 epic-012 立项池的状态以根 requirements 为准，这里只做指针，不复制状态。
 
-- [rx:US-704 文件清单与 P2P 发现](../../../requirements/stories/future/US-704-p2p-manifest-discovery.md)、[rx:US-705 P2P 字节传输](../../../requirements/stories/future/US-705-p2p-byte-transfer.md)、[rx:US-706 服务器兜底与认证](../../../requirements/stories/future/US-706-p2p-fallback-auth.md)、[rx:US-707 跨运行时 demo 与多实例 e2e](../../../requirements/stories/future/US-707-p2p-cross-runtime-e2e.md)
-- [rx:US-708 P2P 会话层](../../../requirements/stories/future/US-708-p2p-peer-session.md)、[rx:US-713 P2P demo 管理后台](../../../requirements/stories/future/US-713-p2p-admin-console.md)
-- epic-012 立项池（US-709～US-712）见[根 epic-012](../../../requirements/epics/epic-012-p2p-lan-collaboration.md)；排期与准入见[根 roadmap 批次 7](../../../requirements/roadmap.md#批次-7局域网-p2p-大文件共享p2p-epic-已解锁)
+- [rx:US-704 文件清单与 P2P 发现](../../../requirements/stories/future/US-704-p2p-manifest-discovery.md)、[rx:US-705 P2P 字节传输](../../../requirements/stories/future/US-705-p2p-byte-transfer.md)、[rx:US-706 服务器兜底与认证](../../../requirements/stories/future/US-706-p2p-fallback-auth.md)、[rx:US-707 P2P 参考应用与浏览器双设备 e2e](../../../requirements/stories/future/US-707-p2p-cross-runtime-e2e.md)
+- [rx:US-708 P2P 会话层](../../../requirements/stories/future/US-708-p2p-peer-session.md)、[rx:US-713 P2P demo 管理后台](../../../requirements/stories/future/US-713-p2p-admin-console.md)、[rx:US-714 P2P 桌面宿主](../../../requirements/stories/future/US-714-p2p-desktop-hosts.md)
+- epic-012 立项池（US-709～US-712）见[根 epic-012](../../../requirements/epics/epic-012-p2p-lan-collaboration.md)；排期与准入见[根 roadmap 立项池](../../../requirements/roadmap.md#立项池待-owner-决策未进任何批次)
 
 ## 未完成验收与关闭条件
 
-- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC5、AC7～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核）；AC6 的分块 AAD 有单元证据，浏览器断点续传端到端交互待 rx:US-705 续传补齐；阶段 D（正式环境复验）未开始。
+- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC5、AC7～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核）；AC6 的分块 AAD 有单元证据，浏览器断点续传端到端交互待本应用接入续传（协议层已由 rx:US-705 交付，应用接入尚无故事认领）；阶段 D（正式环境复验）未开始。
 - [POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)：AC1～AC8 已在本地真栈 e2e 关闭（governance / governance-gated / governance-limits）；AC9 只有单元证据，缺对真栈限流存储与日志的逐项检查。
-- 底座故事的剩余验收以根故事为准；US-707 阶段 B（Tauri 双进程、离线局域网、大文件）与桌面端归 M2。
+- 底座故事的剩余验收以根故事为准；桌面宿主（rx:US-714：Electron 与 Tauri 互传、离线局域网、1 GiB 大文件）归 M2。
 
 ## 范围说明
 

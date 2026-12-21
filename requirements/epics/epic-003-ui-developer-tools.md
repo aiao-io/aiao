@@ -1,6 +1,6 @@
 ---
 id: epic-003-ui-developer-tools
-status: In Progress
+status: Done
 startDate: 2025-07-01
 targetDate: 2026-12-01
 owner: jimmy
@@ -14,7 +14,7 @@ owner: jimmy
 
 ## 目标
 
-- [ ] 实体组件 Headless API：三框架共享逻辑、消费方自定义展示，保留默认 UI
+- [x] 实体组件 Headless API：三框架共享逻辑、消费方自定义展示，保留默认 UI（[US-403](../stories/ui/US-403-entity-components-headless.md)）
 - [x] 代码编辑器组件（跨 3 端）
 - [x] 浏览器 DevTools 面板（连接器 + Chrome 扩展）
 - [x] Electron 原生本地存储 DevTools 调试

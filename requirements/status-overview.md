@@ -8,26 +8,24 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 179  |
-| 🚧 In Progress | 4    |
-| 👀 In Review   | 1    |
-| 📝 Backlog     | 18   |
+| ✅ Done        | 181  |
+| 🚧 In Progress | 1    |
+| 👀 In Review   | 2    |
+| 📝 Backlog     | 16   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 202  |
+| **合计**       | 200  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
 
-## 进行中（4 条）
+## 进行中（1 条）
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
-- [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#4、#7、#8（3/9）
-- [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)：未通过 AC#7（1/8）
-- [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)：未通过 AC#4～#8（5/8）
 
-## 待评审（1 条）
+## 待评审（2 条）
 
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
+- [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#7（1/7）
 
 ## 阻塞（0 条）
 
@@ -153,9 +151,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-324 超限拆分：工作树的净变更超过单个提交的上限时，整棵工作树按序拆成几个提交](stories/collaboration/US-324-oversized-working-tree-split-commits.md)
 - ✅ [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md)
 - ⬜ [US-326 启用提交能力的库与全文搜索、派生索引插件的组合验收：切分支、导入、放弃、恢复之后搜索结果跟随当前分支](stories/collaboration/US-326-working-tree-search-index-acceptance.md)
-- ⬜ [US-327 启用提交能力的库的备份与恢复组合验收：分支、分支头、版本历史与未提交修改原样回来](stories/collaboration/US-327-working-tree-backup-restore-acceptance.md)
 - ✅ [US-330 工作树变更流与全部分支的汇总：未提交条数随写入更新，一次读出各分支的头、未提交条数与领先落后](stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)
-- ⬜ [US-331 检出位认领状态的公开查询：不挂上就知道某个检出位此刻是否被别的标签页占着](stories/collaboration/US-331-checkout-claim-state-query.md)
 - ✅ [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)
 - ✅ [US-333 写入前置条件：普通写入口带预期分支与记录基线，落库的同一事务里核对](stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)
 
@@ -194,8 +190,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 ### [任务看板领域模型](epics/epic-011-task-board-domain-model.md)
 
-单人范围 US-534～US-540 已获 owner 授权；US-541 团队版保留价值待证。
-当前排期与准入见 [roadmap 批次 6](roadmap.md#批次-6看板首轮切片epic-011-已解锁)。
+单人版 US-534～US-540 已全部交付；团队版 US-541 在 [roadmap 立项池](roadmap.md#立项池待-owner-决策未进任何批次)。
 
 - ✅ [US-534 看板领域模型骨架：Board / Column / Task 与按列排序域](stories/domain/US-534-board-column-task-skeleton.md)
 - ✅ [US-535 跨列移动与本列排序的领域语义](stories/domain/US-535-cross-column-move-ordering.md)
@@ -208,7 +203,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 ### [P2P 会话与局域网协作](epics/epic-012-p2p-lan-collaboration.md)
 
-四条均价值待证，留在立项池，共同前置是 US-708 会话层；owner 已定会话层之后先做 US-709，排序不等于解锁。
+四条都在 [roadmap 立项池](roadmap.md#立项池待-owner-决策未进任何批次)，共同前置 US-708 会话层已交付；owner 已定先做 US-709，排序不等于解锁。
 
 - ⬜ [US-709 整库克隆：从局域网里自己的另一台设备克隆数据库](stories/future/US-709-p2p-database-clone.md)
 - ⬜ [US-710 实时信号：在线状态、编辑标记与变更提示](stories/future/US-710-p2p-live-signals.md)
@@ -217,26 +212,25 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 ### [局域网 P2P 大文件共享](epics/epic-013-p2p-file-share.md)
 
-US-704～US-707 已获 owner 授权，US-708 会话层由 owner 决定在 PR #172 内完成，US-713 管理后台由 owner 决定随独立 demo 交付；认证宿主已选定（Supabase + Cloudflare，见 US-704「开工前置」），US-707 本轮交付独立 demo 与浏览器半边。
-当前排期与准入见 [roadmap 批次 7](roadmap.md#批次-7局域网-p2p-大文件共享p2p-epic-已解锁)。
+浏览器半边在参考应用 `apps/dev-rx-p2p` 上验收（认证宿主是 Supabase + Cloudflare，见 US-704「开工前置」）；要桌面宿主才能验的承诺集中在 US-714。当前排期见 [roadmap](roadmap.md#下一步已准入按顺序)。
 
-- 🚧 [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)
-- 🚧 [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)
+- 👀 [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)
+- ✅ [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)
 - ✅ [US-706 服务器兜底与认证](stories/future/US-706-p2p-fallback-auth.md)
-- 🚧 [US-707 跨运行时 demo 与多实例 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)
+- ✅ [US-707 P2P 参考应用与浏览器双设备 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)
 - ✅ [US-708 P2P 会话层：一对设备一条会话、多协议复用](stories/future/US-708-p2p-peer-session.md)
 - ✅ [US-713 P2P demo 管理后台：管理员总览并处置账号与服务](stories/future/US-713-p2p-admin-console.md)
+- ⬜ [US-714 P2P 桌面宿主：Electron 与 Tauri 经局域网发现与 TLS TCP 互传，断外网时照样可用](stories/future/US-714-p2p-desktop-hosts.md)
 
 ### [提交图远端交换与草稿回写](epics/epic-014-commit-graph-remote-exchange.md)
 
 - ✅ [US-319 导入远端提交：保留提交身份并快进分支头](stories/collaboration/US-319-remote-commit-import.md)
 - ✅ [US-320 放弃与恢复回写业务表](stories/collaboration/US-320-discard-restore-projection.md)
-- ⬜ [US-328 可写检出位内导入远端提交：挂在可写检出位上也能快进它持有的分支](stories/collaboration/US-328-import-commits-in-writable-checkout.md)
 - ✅ [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](stories/collaboration/US-329-import-known-shallow-boundary.md)
 
 ### [按身份授权的同步与本机数据隔离](epics/epic-015-identity-scoped-sync.md)
 
-US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台标准逻辑」之后补的连接层缺口，Admin 是它们的第一个三端业务验收；排期见 [roadmap 批次 13](roadmap.md#批次-13supabase-标准接入epic-015-续admin-是首个三端业务验收)。US-040（恢复时核对身份绑定）是 Admin 的 ADMIN-US-222 验收时发现的缺口，已交付。US-043 / US-244 / US-044 是 Supabase 日志同步的请求优化，价值待证，在 [roadmap 立项池](roadmap.md#立项池待-owner-决策未进任何批次)；基线是 Admin 购物车集成用例的请求预算（ADMIN-US-288 AC#8，普通用户 16 次、成员 18 次）。
+US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台标准逻辑」之后补的连接层缺口，Admin 是它们的第一个三端业务验收，已全部交付。US-040（恢复时核对身份绑定）是 Admin 的 ADMIN-US-222 验收时发现的缺口，已交付。US-043 / US-244 是 Supabase 日志同步的请求优化，在 [roadmap 立项池](roadmap.md#立项池待-owner-决策未进任何批次)；基线是 Admin 购物车集成用例的请求预算（ADMIN-US-288 AC#8），购物车这条路径已由 US-044、US-245、US-247 降到每轮 1 次，剩下不走批读的多分区拉取。
 
 - ✅ [US-029 按作用域的成员写权限：实体声明作用域与所需权限，本地写入口快速拒绝，三端按行显隐入口](stories/core/US-029-rbac-owner-role-permission.md)
 - ✅ [US-033 按授权分区同步（只读）：分区决定能读什么，实体同步规则决定同步哪些](stories/core/US-033-identity-scoped-read-sync.md)
@@ -276,7 +270,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 ### [仅经 PR 的团队数据：Supabase 上的提交图交换、数据 PR 与团队协作](epics/epic-017-pr-only-team-data.md)
 
-价值待证：具名使用方只有 Admin，且它已有可用的产品实现；三条都在 [roadmap 立项池](roadmap.md#立项池待-owner-决策未进任何批次)，解锁信号见各故事的「解锁条件」。
+全部交付，Epic 已关闭。首个使用方是 Admin，它改用平台包的收尾见 [roadmap](roadmap.md#在做)；包尚未发布到 npm，见[发布计划](release-plan.md#下一次发布0031-新包首发)。
 
 - ✅ [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](stories/adapter/US-239-supabase-team-membership-realtime.md)
 - ✅ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)

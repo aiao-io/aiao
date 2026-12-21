@@ -1,6 +1,6 @@
 ---
 id: epic-014-commit-graph-remote-exchange
-status: In Progress
+status: Done
 startDate: 2026-11-17
 targetDate: TBD
 owner: jimmy
@@ -20,7 +20,7 @@ owner: jimmy
 
 - [x] 导入远端提交并快进分支头，保留提交身份，支持多父合并提交（[US-319](../stories/collaboration/US-319-remote-commit-import.md)）。
 - [x] `discard()` / `restore()` 回写业务表，查询结果与工作树状态一致（[US-320](../stories/collaboration/US-320-discard-restore-projection.md)）。
-- [ ] 导入支持已知浅边界，首次载入不必下载全部历史（[US-329](../stories/collaboration/US-329-import-known-shallow-boundary.md)；Admin [ADMIN-US-226](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 10）。
+- [x] 导入支持已知浅边界，首次载入不必下载全部历史（[US-329](../stories/collaboration/US-329-import-known-shallow-boundary.md)；Admin [ADMIN-US-226](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 10）。
 
 ## 故事
 
@@ -28,11 +28,14 @@ owner: jimmy
 
 - [US-319 导入远端提交：保留提交身份并快进分支头](../stories/collaboration/US-319-remote-commit-import.md) (High)
 - [US-320 放弃与恢复回写业务表](../stories/collaboration/US-320-discard-restore-projection.md) (High)
-- [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](../stories/collaboration/US-329-import-known-shallow-boundary.md) (High) — 批次 23 副线
-- [US-328 可写检出位内导入远端提交：挂在可写检出位上也能快进它持有的分支](../stories/collaboration/US-328-import-commits-in-writable-checkout.md) (Low) — 立项池，价值待证
+- [US-329 导入支持已知浅边界：首次载入只取最近一段历史，不必下载主干全部提交](../stories/collaboration/US-329-import-known-shallow-boundary.md) (High)
 
 ## 非目标
 
-- 推送协议与服务端实现：导出沿用 `commits$` / `commitChanges()`，上传与权威裁决由使用方的服务端负责（Admin 产品见其协作包）。做成平台能力登记在 [epic-017](epic-017-pr-only-team-data.md) 的 US-321，价值待证。
-- 三方字段级合并与「停在合并状态由用户裁决」：目前由使用方服务端执行，平台需要时另立故事（已登记为 epic-017 的 US-322，价值待证）。
-- 可写检出位上的同步：沿用 epic-006 的「只有主检出位同步」。可写检出位上的导入（今天返回 `not_main_checkout`）登记为 [US-328](../stories/collaboration/US-328-import-commits-in-writable-checkout.md)，价值待证，解锁前不改这条边界。
+- 推送协议与服务端实现：导出沿用 `commits$` / `commitChanges()`，上传与权威裁决由使用方的服务端负责（Admin 产品见其协作包）。做成平台能力由 [epic-017](epic-017-pr-only-team-data.md) 的 US-321 交付。
+- 三方字段级合并与「停在合并状态由用户裁决」：目前由使用方服务端执行，平台一侧由 [epic-017](epic-017-pr-only-team-data.md) 的 US-322 交付。
+- 可写检出位上的同步：沿用 epic-006 的「只有主检出位同步」。可写检出位上的导入今天返回 `not_main_checkout`，不在本 Epic 范围，见[撤回的故事](#撤回的故事)。
+
+## 撤回的故事
+
+owner 2026-12-21 决定撤回 [US-328 可写检出位内导入远端提交](../archive/collaboration/US-328-import-commits-in-writable-checkout.md)并归档，编号不再复用：唯一的使用方 ADMIN-US-260 已撤回（Admin D-38），没有应用要在可写检出位里拉取它持有的分支。重新立项的条件：出现这样的产品场景并通过 epic-006 的准入评审；届时新开编号，不把归档文件移回 `stories/`。

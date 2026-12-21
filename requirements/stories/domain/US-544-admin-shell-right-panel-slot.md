@@ -7,6 +7,7 @@ epic: epic-010-model-driven-admin-framework
 created: 2026-12-01
 updated: 2026-12-01
 tags: [domain, admin-framework, admin-shell, layout, tri-framework, admin]
+admission: pending
 ---
 
 # 用户故事：外壳右侧面板插槽

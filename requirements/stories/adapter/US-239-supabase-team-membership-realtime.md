@@ -19,7 +19,7 @@ tags: [adapter, supabase, membership, realtime, presence]
 
 ## 立项
 
-2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台，本故事随 [epic-017](../../epics/epic-017-pr-only-team-data.md#解锁记录) 解锁：审核权与合并权的判定要用它的成员与权限（US-322），提交交换要用它的分区成员资格（US-321）。按同日冻结的[三项决策](../../epics/epic-017-pr-only-team-data.md#已冻结的决策)实现，排在 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 4 步的第一条。
+2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台，本故事随 [epic-017](../../epics/epic-017-pr-only-team-data.md#解锁记录) 解锁：审核权与合并权的判定要用它的成员与权限（US-322），提交交换要用它的分区成员资格（US-321）。按同日冻结的[三项决策](../../epics/epic-017-pr-only-team-data.md#已冻结的决策)实现，是 US-321、US-322 的前置。
 
 ## 现状
 

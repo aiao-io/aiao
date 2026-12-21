@@ -9,6 +9,7 @@ updated: 2026-12-08
 tags: [p2p, signaling, server, packaging, webrtc]
 # 仅登记已明确移出当前承诺范围的候选数字 AC：
 candidate_acs: [8]
+admission: pending
 ---
 
 # 用户故事：信令服务抽包

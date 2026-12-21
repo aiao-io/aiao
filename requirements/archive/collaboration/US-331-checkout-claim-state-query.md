@@ -5,11 +5,13 @@ status: Backlog
 priority: Low
 epic: epic-006-working-tree-commits
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-21
 tags: [collaboration, worktree, multi-tab, admin]
 ---
 
 # 用户故事：检出位认领状态的公开查询
+
+> owner 2026-12-21 决定撤回并归档：唯一的使用方 ADMIN-US-260 已撤回，没有应用要列出工作树并标明占用。不再计入状态统计与排期，正文保留撤回时的内容；依据与重新立项的条件见 [epic-006](../../epics/epic-006-working-tree-commits.md#撤回的故事)。
 
 ## 作为/我想要/以便
 
@@ -25,7 +27,7 @@ tags: [collaboration, worktree, multi-tab, admin]
 
 原唯一的使用方 [ADMIN-US-260](../../../rx-admin-template/requirements/archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)（工作树并行编辑）在 V10 不通过后不交付（产品负责人已确认），现已撤回并归档（[Admin D-38](../../../rx-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)），今天没有用户踩到。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
 
-**解锁条件**：出现需要它的新产品场景，即应用要列出工作树并标明「已在别的标签页打开」，且该场景通过 epic-006 的准入评审（[US-241](../adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 已交付）。Admin 的 ADMIN-US-260 已撤回，不再作解锁依据。
+**解锁条件**：出现需要它的新产品场景，即应用要列出工作树并标明「已在别的标签页打开」，且该场景通过 epic-006 的准入评审（[US-241](../../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 已交付）。Admin 的 ADMIN-US-260 已撤回，不再作解锁依据。
 
 ## Admin 原设计的做法
 
@@ -69,4 +71,4 @@ tags: [collaboration, worktree, multi-tab, admin]
 ## References
 
 - [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 21
-- [US-314 可写检出位](US-314-writable-worktrees.md)：Web Lock 控制认领，别人持有时报 `in_use`
+- [US-314 可写检出位](../../stories/collaboration/US-314-writable-worktrees.md)：Web Lock 控制认领，别人持有时报 `in_use`

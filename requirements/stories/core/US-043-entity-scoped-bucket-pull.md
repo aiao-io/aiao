@@ -7,6 +7,7 @@ epic: epic-015-identity-scoped-sync
 created: 2026-12-14
 updated: 2026-12-18
 tags: [core, sync, bucket, supabase, performance]
+admission: pending
 ---
 
 # 用户故事：按实体限定拉取的分区

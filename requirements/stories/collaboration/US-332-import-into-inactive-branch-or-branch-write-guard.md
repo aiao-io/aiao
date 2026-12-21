@@ -21,7 +21,7 @@ tags: [collaboration, working-tree, branch, import, admin]
 
 [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 1「导入提交到非激活分支或分支级写保护」（对应验证 V2、V4）中不阻塞 Admin 的那一半。阻塞的那一半（切换进行中的写入不丢）由 [US-323](US-323-switch-branch-writes-never-lost.md) 在本轮修复；本故事产品负责人未排进本轮。
 
-2026-12-18 owner 排进 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 3 步，同日定下做法：导入写进非激活分支，不做分支级写保护。它也是 epic-017 平台化之后团队数据客户端的拉取路径。
+2026-12-18 owner 准入，同日定下做法：导入写进非激活分支，不做分支级写保护。它也是 epic-017 平台化之后团队数据客户端的拉取路径。
 
 ## Admin 踩到的症状
 
@@ -46,7 +46,7 @@ tags: [collaboration, working-tree, branch, import, admin]
 ### Out of Scope
 
 - 切换进行中的写入落点：[US-323](US-323-switch-branch-writes-never-lost.md)。
-- 可写检出位内导入：[US-328](US-328-import-commits-in-writable-checkout.md)。
+- 可写检出位内导入：[US-328](../../archive/collaboration/US-328-import-commits-in-writable-checkout.md)。
 - 分支级写保护（不采用，见技术笔记）。
 
 ## 验收标准

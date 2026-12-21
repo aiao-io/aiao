@@ -5,11 +5,13 @@ status: Backlog
 priority: Low
 epic: epic-006-working-tree-commits
 created: 2026-12-01
-updated: 2026-12-06
+updated: 2026-12-21
 tags: [collaboration, working-tree, backup, restore, admin]
 ---
 
 # 用户故事：启用提交能力的库的备份与恢复组合验收
+
+> owner 2026-12-21 决定撤回并归档：唯一的使用方 ADMIN-US-268 已收窄为导出与云端重建、不做文件恢复，平台没有第二个要备份版本库的使用方。不再计入状态统计与排期，正文保留撤回时的内容；依据与重新立项的条件见 [epic-006](../../epics/epic-006-working-tree-commits.md#撤回的故事)。
 
 ## 作为/我想要/以便
 
@@ -42,8 +44,8 @@ sqlite-wasm 主线程 + IndexedDB，三条分支（已存版本与未存修改�
 
 ## 现状
 
-1. **备份恢复不承诺版本库。** [US-217](../adapter/US-217-local-database-backup-restore.md) 的独立性检查写明「不依赖工作树 / commit graph」，它的验收没有启用提交能力的库。
-2. **兼容核对不看作用域。** [`assertAiaoRxBackupCompatible()`](../../../packages/rx/src/backup/backup-manifest.ts) 只比适配器、系统表版本与实体结构指纹；身份绑定由 [US-040](../core/US-040-restore-identity-binding.md) 核对，同一身份下不同作用域（Admin 的空间）之间的恢复不拒绝。
+1. **备份恢复不承诺版本库。** [US-217](../../stories/adapter/US-217-local-database-backup-restore.md) 的独立性检查写明「不依赖工作树 / commit graph」，它的验收没有启用提交能力的库。
+2. **兼容核对不看作用域。** [`assertAiaoRxBackupCompatible()`](../../../packages/rx/src/backup/backup-manifest.ts) 只比适配器、系统表版本与实体结构指纹；身份绑定由 [US-040](../../stories/core/US-040-restore-identity-binding.md) 核对，同一身份下不同作用域（Admin 的空间）之间的恢复不拒绝。
 3. **多标签页备份的口径。** `target_busy` 的定义包括「备份源的存储还被其他连接持有，快照看不到它们的提交」（`packages/rx/src/backup/backup-error.ts`），V9 在另一个标签页开着时拿到的是快照，没有触发它。
 
 ## 范围边界
@@ -57,7 +59,7 @@ sqlite-wasm 主线程 + IndexedDB，三条分支（已存版本与未存修改�
 
 ### Out of Scope
 
-- 同一身份下跨作用域（跨空间）恢复的拒绝：平台不拒绝，由使用方核对（Admin 见 ADMIN-US-268）。是否把整库作用域（[US-039](../core/US-039-instance-access-scope.md)）并进恢复核对另行评估，不在本故事。
+- 同一身份下跨作用域（跨空间）恢复的拒绝：平台不拒绝，由使用方核对（Admin 见 ADMIN-US-268）。是否把整库作用域（[US-039](../../stories/core/US-039-instance-access-scope.md)）并进恢复核对另行评估，不在本故事。
 - 云端核对与恢复后的补拉：使用方的协议。
 
 ## 验收标准
@@ -78,7 +80,7 @@ sqlite-wasm 主线程 + IndexedDB，三条分支（已存版本与未存修改�
 ## 技术笔记
 
 - 提交能力的表随整库归档（V9 恢复后分支与历史一致即是这个结果，属实测推断，未逐表核对源码）；平台套件要核对的是恢复后能力守卫与分支激活态读回正确，不是另做一份导出。
-- 插件集合的组合表与 [US-314](US-314-writable-worktrees.md) 的表集指纹同一口径：指纹不同时挂载会重建，恢复路径要给出同样明确的结论。
+- 插件集合的组合表与 [US-314](../../stories/collaboration/US-314-writable-worktrees.md) 的表集指纹同一口径：指纹不同时挂载会重建，恢复路径要给出同样明确的结论。
 
 ## 实现文件
 
@@ -89,4 +91,4 @@ sqlite-wasm 主线程 + IndexedDB，三条分支（已存版本与未存修改�
 ## References
 
 - [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md)：缺口 7；[阶段 0 验证记录](../../../rx-admin-template/requirements/plans/sync-workbench-validation-verification.md) V9
-- [US-217 本地数据库一致性备份与恢复](../adapter/US-217-local-database-backup-restore.md)、[US-040 恢复归档时核对身份绑定](../core/US-040-restore-identity-binding.md)
+- [US-217 本地数据库一致性备份与恢复](../../stories/adapter/US-217-local-database-backup-restore.md)、[US-040 恢复归档时核对身份绑定](../../stories/core/US-040-restore-identity-binding.md)

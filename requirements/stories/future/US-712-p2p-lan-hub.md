@@ -7,6 +7,7 @@ epic: epic-012-p2p-lan-collaboration
 created: 2026-11-03
 updated: 2026-11-03
 tags: [p2p, hub, sync, querycache, pglite]
+admission: pending
 ---
 
 # 用户故事：局域网枢纽

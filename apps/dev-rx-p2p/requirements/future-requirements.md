@@ -37,13 +37,13 @@ Tauri 侧只需把 TCP 服务放进 Rust 进程（plugin/command），协议层�
 
 以下现状依据现有需求与验收记录整理，属于文档基线，不是本次新增的运行验收。
 
-| 现有基础                                                         | 后续需要补齐                                           | 依据                                                                                     |
-| ---------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| 浏览器版已上线：账号/设备登记、持久清单、WebRTC 直传、服务器回退 | M1 五项（管理后台上线、回退加密、续传、域名、限流）    | [路线图](roadmap.md)、[验收记录](verification-report.md)                                 |
-| 协议层 `@aiao/rx-plugin-p2p` 会话层已随 PR #172 合并             | 桌面端复用同一会话层，不改协议                         | [rx:US-708](../../../requirements/stories/future/US-708-p2p-peer-session.md)             |
-| Cloudflare Worker + DO 信令 + R2 回退已上线（版本 aa0962b2）     | 回退内容加密（POOL-US-101）、限流与举报（POOL-US-102） | [验收记录](verification-report.md)                                                       |
-| Supabase Auth + rx-plugin-sync + wa-sqlite 本地库已上线          | Team 席位、支付与配额（M3）                            | [决策 D-03](decisions.md)                                                                |
-| 仓库已有 rx-adapter-electron / rx-adapter-tauri 双进程经验       | 桌面端接线、安装包与真实环境验收（M2）                 | [rx:US-707 阶段 B](../../../requirements/stories/future/US-707-p2p-cross-runtime-e2e.md) |
+| 现有基础                                                         | 后续需要补齐                                           | 依据                                                                          |
+| ---------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| 浏览器版已上线：账号/设备登记、持久清单、WebRTC 直传、服务器回退 | M1 五项（管理后台上线、回退加密、续传、域名、限流）    | [路线图](roadmap.md)、[验收记录](verification-report.md)                      |
+| 协议层 `@aiao/rx-plugin-p2p` 会话层已随 PR #172 合并             | 桌面端复用同一会话层，不改协议                         | [rx:US-708](../../../requirements/stories/future/US-708-p2p-peer-session.md)  |
+| Cloudflare Worker + DO 信令 + R2 回退已上线（版本 aa0962b2）     | 回退内容加密（POOL-US-101）、限流与举报（POOL-US-102） | [验收记录](verification-report.md)                                            |
+| Supabase Auth + rx-plugin-sync + wa-sqlite 本地库已上线          | Team 席位、支付与配额（M3）                            | [决策 D-03](decisions.md)                                                     |
+| 仓库已有 rx-adapter-electron / rx-adapter-tauri 双进程经验       | 桌面端接线、安装包与真实环境验收（M2）                 | [rx:US-714](../../../requirements/stories/future/US-714-p2p-desktop-hosts.md) |
 
 ## 风险与对策（立项方案 §10 摘录）
 

@@ -19,7 +19,7 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 
 ## 立项
 
-2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台，本故事随 [epic-017](../../epics/epic-017-pr-only-team-data.md#解锁记录) 解锁；同日冻结 epic-017 的[三项决策](../../epics/epic-017-pr-only-team-data.md#已冻结的决策)：服务端用 TypeScript 引擎、Edge Function 与 Node 两个入口共用，客户端、服务端与 SQL 迁移放进一个新插件包加三端绑定，合并规则平台给默认、应用可配。排在 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 4 步，在 US-239 之后。
+2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台，本故事随 [epic-017](../../epics/epic-017-pr-only-team-data.md#解锁记录) 解锁；同日冻结 epic-017 的[三项决策](../../epics/epic-017-pr-only-team-data.md#已冻结的决策)：服务端用 TypeScript 引擎、Edge Function 与 Node 两个入口共用，客户端、服务端与 SQL 迁移放进一个新插件包加三端绑定，合并规则平台给默认、应用可配。前置是 US-239。
 
 ## 现状
 

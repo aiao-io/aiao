@@ -1,6 +1,6 @@
 ---
 id: epic-017-pr-only-team-data
-status: In Progress
+status: Done
 startDate: 2026-12-18
 targetDate: TBD
 owner: jimmy
@@ -36,10 +36,10 @@ owner: jimmy
 - [x] 提交图远端交换：服务端存提交与引用，按预期头比较交换上传、分页下载，与 working-tree 的导出 / 导入对接（[US-321](../stories/collaboration/US-321-supabase-commit-exchange.md)）
 - [x] 仅经 PR 写入：实体声明写入模式；数据 PR、绑定候选的检查与审核、三方字段合并、原子合并与审计（[US-322](../stories/collaboration/US-322-pr-only-write-mode.md)）
 - [x] 团队成员、邀请与协作实时：六项权限的授予与撤回、邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员（[US-239](../stories/adapter/US-239-supabase-team-membership-realtime.md)）
-- [ ] 应用规则进得了平台的事务：上传、建 PR、审核与合并的事务内扩展点，约束错误映射，导出按连接的存储（[US-334](../stories/collaboration/US-334-team-server-extension-seam.md)）
+- [x] 应用规则进得了平台的事务：上传、建 PR、审核与合并的事务内扩展点，约束错误映射，导出按连接的存储（[US-334](../stories/collaboration/US-334-team-server-extension-seam.md)）
 - [x] 应用可以独占授权函数：授权快照拆成成员表与作用域、默认授权函数两部分（[US-335](../stories/collaboration/US-335-team-grants-split-app-owned.md)）
 - [x] 合并形状可选压缩：主干只写单父版本、按主干序号分页下载、客户端落地单父的合并（[US-336](../stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）
-- [ ] 审批阶段带前置：按 `after` 并行、人数上限 100、指定审核人须持有 review（[US-337](../stories/collaboration/US-337-team-policy-stage-prerequisites.md)）
+- [x] 审批阶段带前置：按 `after` 并行、人数上限 100、指定审核人须持有 review（[US-337](../stories/collaboration/US-337-team-policy-stage-prerequisites.md)）
 - [x] 组合命令全有或全无：一步送审、一键合并、批准并合并与自动合并（[US-338](../stories/collaboration/US-338-team-composite-commands-auto-merge.md)）
 - [x] 预览生命周期：审核者刷新、审核中推送当场重算、关闭后撤销阻塞、描述与草稿、改指来源、记录数上限（[US-339](../stories/collaboration/US-339-team-pull-preview-lifecycle.md)）
 - [x] schema 由部署登记：部署身份的幂等登记、可关掉的成员会话登记、预演与更强的检查（[US-340](../stories/collaboration/US-340-team-schema-deploy-registration-checks.md)）
@@ -75,14 +75,14 @@ owner: jimmy
 
 立项时具名使用方只有 Admin，它已有可用的产品实现，三条故事按 [CONVENTIONS「价值待证」](../CONVENTIONS.md#价值待证)留在立项池。
 
-2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台（US-321、US-322 解锁条件的第二条），三条一并解锁，同日冻结下一节的三项决策。排期见 [roadmap 批次 23](../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 4 步：US-239 → US-321 → US-322；平台交付之后由 Admin 另立故事迁移（主线第 5 步）。
+2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台（US-321、US-322 解锁条件的第二条），三条一并解锁，同日冻结下一节的三项决策。顺序是 US-239 → US-321 → US-322；平台交付之后由 Admin 另立故事迁移。
 
-三条故事都已交付（US-239、US-321、US-322）。Admin 改用平台包是 roadmap 批次 23 主线第 5 步，由 Admin 的 [ADMIN-US-290](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 承接；迁移评审列出的平台缺口按 owner 2026-12-19 的决定（Admin [D-42](../../rx-admin-template/requirements/decisions.md#d-42协作服务端迁到平台的做法)）登记为 US-334～US-343，本 Epic 继续进行。顺序：US-334、US-335、US-341 先做（解锁 Admin 阶段 A 与 M），再做 US-336～US-340（解锁阶段 C），最后 US-342、US-343（解锁阶段 E1、E2），见 [roadmap 批次 23](../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 5 步。
+三条故事都已交付（US-239、US-321、US-322）。Admin 改用平台包由 Admin 的 [ADMIN-US-290](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 承接；迁移评审列出的平台缺口按 owner 2026-12-19 的决定（Admin [D-42](../../rx-admin-template/requirements/decisions.md#d-42协作服务端迁到平台的做法)）登记为 US-334～US-343，十条也已全部交付，本 Epic 关闭。交付顺序：US-334、US-335、US-341 先做（解锁 Admin 阶段 A 与 M），再做 US-336～US-340（解锁阶段 C），最后 US-342、US-343（解锁阶段 E1、E2）。Admin 一侧剩余的阶段见 [roadmap](../roadmap.md#在做)。
 
 ## 已冻结的决策
 
 owner 2026-12-18 定。
 
-1. **服务端形态：TypeScript 领域引擎。** Edge Function 与 Node 两个命令入口共用一个引擎，沿用 Admin D-09 第 1 条「不改写为 PL/pgSQL」；Admin 的单测、PostgreSQL 集成用例与全栈 e2e 是现成的回归基线。平台的 Supabase 部署因此从「只装参考 SQL」变成「参考 SQL 加一个函数」；验签与错误上报用 epic-018 的 `@aiao/supabase-jwt`、`@aiao/error-reporting`，批次 23 里排在本 Epic 之前。不采用 PL/pgSQL RPC：三方字段合并、候选、审核聚合与检查都要用 SQL 重写，现有的 TS 用例作废。
+1. **服务端形态：TypeScript 领域引擎。** Edge Function 与 Node 两个命令入口共用一个引擎，沿用 Admin D-09 第 1 条「不改写为 PL/pgSQL」；Admin 的单测、PostgreSQL 集成用例与全栈 e2e 是现成的回归基线。平台的 Supabase 部署因此从「只装参考 SQL」变成「参考 SQL 加一个函数」；验签与错误上报用 epic-018 的 `@aiao/supabase-jwt`、`@aiao/error-reporting`，先于本 Epic 交付。不采用 PL/pgSQL RPC：三方字段合并、候选、审核聚合与检查都要用 SQL 重写，现有的 TS 用例作废。
 2. **包划分：一个新插件包加三端绑定。** `rx-plugin-team`（US-321 开工时定名：成员与实时、提交交换与数据 PR 都按团队分区、都在团队的权限之下，US-239 已以这个名字建包与三端绑定，改名只有搬迁成本）：主入口是客户端（写入模式声明、上传队列、导入、PR 与审核客户端），`./server` 子路径是领域引擎与 fetch 风格的命令入口，SQL 迁移随包发布；三端绑定 `rx-plugin-team-{angular,react,vue}`，API 对称。沿用 epic-018「不按 client/server 拆包」的守则，前端产物不引入 `./server`。
 3. **合并规则：平台给默认，应用可配。** 默认取 Admin 现行规则（要求修改阻塞、不能自审、批准随权限代次失效）；审批阶段、主干保护档位与保留已有批准的开关（默认关）由应用按工作台配置；任何配置都不放宽候选绑定、审核聚合与唯一写入口（C04～C06）。

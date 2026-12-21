@@ -68,6 +68,7 @@ Aiao Desktop、Aiao Media、Aiao Model Design、Aiao Code 与 Aiao BOM 已迁出
 | `migration-release.json`                                       | 当前发布的迁移清单（门禁读它）                                             |
 | `epics/`                                                       | 史诗目标与阶段划分                                                         |
 | `stories/`                                                     | 按领域拆分的用户故事（**状态真相源**，含 `story.template.md`）             |
+| `archive/`                                                     | 经 owner 决定撤回的故事（保留编号与正文，不计入统计）                      |
 | `api-baseline/`                                                | 各包公开 API 表面基线（由门禁生成与校验）                                  |
 | `reviews/`                                                     | 按项目保存问题，持续记录修复、复核、异议与不修结论                         |
 | [domain-research/](domain-research/README.md)                  | 候选领域研究区：领域想法在成为用户故事之前的家（不是故事、不参与状态统计） |

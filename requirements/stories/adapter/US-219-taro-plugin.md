@@ -81,7 +81,7 @@ demo 的 [`noBabelVitePlugin()`](../../../apps/dev-rx-miniprogram/config/no-babe
 - **要搬的 glue 改写、realm 两个 vite 插件与 wasm 资产插件已在微信开发者工具、抖音开发者工具、支付宝开发者工具与 iOS 真机走查过**（US-211 阶段 B / C、examples/README.md；
   走查所用构建见 US-211 技术笔记「走查证据对应的构建」），搬迁不改逻辑。
 - **仓库已有 npm 安装路径的验证手段**：根 `package.json` 的 `local-registry` target（`@nx/js:verdaccio`）。
-- **不需要随插件分发的 Taro patch**：`patches/@tarojs__vite-runner@4.3.0.patch` 的改动一是 copy 静默、二是支付宝平台插件
+- **不需要随插件分发的 Taro patch**：`patches/@tarojs__vite-runner@4.3.3.patch` 的改动一是 copy 静默、二是支付宝平台插件
   新增产物走 `emitFile`，都不在 `weapp` / `tt` 路径上。
 
 ## 范围边界

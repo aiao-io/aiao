@@ -21,7 +21,7 @@ tags: [core, identity, device-data, storage, admin]
 
 [ADMIN-US-226](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 平台缺口 13「适配器 dropStorage 登记为受支持的移除入口」（不验证；ADMIN-US-236 的「释放后可删」随 V3 观测，本轮未测）。本故事认领 [epic-015](../../epics/epic-015-identity-scoped-sync.md) 目标「本机数据按账号隔离」里「从此设备移除此账户数据」这一半（含工作台库的移除），并随之冻结 epic-015 待冻结的决策 2。
 
-2026-12-18 owner 排进 [roadmap 批次 23](../../roadmap.md#批次-23supabase-适配器与-admin-协作包) 副线（连同 US-242、US-243），同日按 Admin 的做法冻结决策 2 的前三项（见范围边界）。
+2026-12-18 owner 准入（连同 US-242、US-243），同日按 Admin 的做法冻结决策 2 的前三项（见范围边界）。
 
 ## Admin 踩到的症状
 
