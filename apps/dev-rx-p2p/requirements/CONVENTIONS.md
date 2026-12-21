@@ -25,6 +25,7 @@
 | `desktop/`  | 桌面端形态（Electron / Tauri、局域网发现增强）                           | POOL-US-201~299 |
 | `commerce/` | 商业化与增长（免费/Team 双档、支付、扩展渠道）                           | POOL-US-301~399 |
 | `collab/`   | 协作纵深（epic-012 产品化视图：整库克隆、实时信号、远程 DevTools、枢纽） | POOL-US-401~499 |
+| `transfer/` | 传输体验（断点续传、失败恢复）                                           | POOL-US-501~599 |
 
 > 新增故事按目录就近取未占用编号，不强制重排既有编号。
 
