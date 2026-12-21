@@ -224,6 +224,28 @@ describe('结果增量、合并提交的单元与摘要指纹', () => {
     expect(await teamDigestOf(teamDeltaOf(target, other, keys))).not.toBe(await teamDigestOf(delta));
   });
 
+  it('字段「不存在」与「为 null」不算两种内容：只差在这一点的记录不进增量，摘要指纹也不分；真有改动的记录原样交回', async () => {
+    const plain = mapOf(price('p1', { amount: 1 }), price('p2', { amount: 2 }));
+    const nulled = mapOf(price('p1', { amount: 1, note: null }), price('p2', { amount: 3, note: null }));
+    const delta = teamDeltaOf(plain, nulled, [...plain.keys()]);
+    expect(delta.updates).toEqual([
+      { before: price('p2', { amount: 2 }), after: price('p2', { amount: 3, note: null }) }
+    ]);
+    const onlyNull = teamDeltaOf(plain, mapOf(price('p1', { amount: 1, note: null })), [
+      teamRecordKeyText(price('p1', {}))
+    ]);
+    expect(teamSummaryOf(onlyNull)).toEqual({ inserted: 0, updated: 0, deleted: 0 });
+    // 指纹不看 null 与「不存在」的差别：撤回合并提交得到的「null」与原来的「不存在」指纹相同
+    const digest = (before: TeamRecord, after: TeamRecord) =>
+      teamDigestOf({ inserts: [], updates: [{ before, after }], deletes: [] });
+    expect(await digest(price('p2', { amount: 2, note: null }), price('p2', { amount: 3 }))).toBe(
+      await digest(price('p2', { amount: 2 }), price('p2', { amount: 3, note: null }))
+    );
+    expect(await digest(price('p2', { amount: 2 }), price('p2', { amount: 3 }))).not.toBe(
+      await digest(price('p2', { amount: 2 }), price('p2', { amount: 4 }))
+    );
+  });
+
   it('规范化的 JSON：键序与值为 undefined 的键不算', () => {
     expect(canonicalJson({ b: 1, a: [1, { d: undefined, c: 2 }] })).toBe('{"a":[1,{"c":2}],"b":1}');
     expect(canonicalJson(undefined)).toBe('undefined');

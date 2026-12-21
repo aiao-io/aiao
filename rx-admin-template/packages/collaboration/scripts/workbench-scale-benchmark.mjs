@@ -214,8 +214,8 @@ async function extendMainline(owner, context, from, count) {
          ARRAY[${p.admin}::text] FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.candidate_meta(team_id, app_id, candidate_id, resolutions, conflicts, checks, changes)
-       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, '[]', '[]', '[]',
+      `INSERT INTO admin_private.candidate_meta(team_id, app_id, candidate_id, pull_id, resolutions, conflicts, checks, changes)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, md5('scale-p-' || t)::uuid::text, '[]', '[]', '[]',
          (SELECT jsonb_agg(jsonb_build_object('namespace', 'assets', 'entity', 'Asset', 'entityId', 'a' || x.j,
             'operation', 'update', 'patch', jsonb_build_object('purchasePrice', 1001 + x.j + x.m),
             'inversePatch', jsonb_build_object('purchasePrice', 1000 + x.j + x.m)) ORDER BY k)

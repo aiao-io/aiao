@@ -971,8 +971,10 @@ export interface PullMeta {
   readonly candidateId: string | null;
   readonly subscribers: readonly string[];
 }
-/** `admin_private.candidate_meta` 的一行：Admin 形状的选择、冲突、检查、变更与覆盖标注（构建计划 §3.4）。 */
+/** `admin_private.candidate_meta` 的一行：预览所属的变更请求，Admin 形状的选择、冲突、检查、变更与覆盖标注（构建计划 §3.4）。 */
 export interface CandidateMeta {
+  /** 预览所属的变更请求（候选到变更请求的对应是 Admin 的概念，读取层按它找回变更请求） */
+  readonly pullId: string;
   readonly resolutions: readonly Resolution[];
   readonly conflicts: readonly Conflict[];
   readonly checks: readonly Check[];

@@ -1,4 +1,10 @@
-import { teamPullPageLimit, type TeamPull, type TeamPullPageQuery, type TeamReview } from '@aiao/rx-plugin-team';
+import {
+  teamPullPageLimit,
+  type TeamCandidate,
+  type TeamPull,
+  type TeamPullPageQuery,
+  type TeamReview
+} from '@aiao/rx-plugin-team';
 import { type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { lineageBlockers, lineageLimit, stageProgress } from './approval.js';
 import {
@@ -53,13 +59,16 @@ import {
   type Records,
   type SchemaManifest,
   type SharedRecords,
+  type StoredCandidate,
   type Task,
   type WorkspaceUsage
 } from './model.js';
 import {
+  candidateRowOf,
   platformFailure,
   pullRowOf,
   reviewRowOf,
+  stampOf,
   statusOf,
   taskIdOf,
   type PlatformReads,
@@ -69,27 +78,24 @@ import {
 import { readPageSize, type Filter, type ReadSource } from './read-source.js';
 import { sortRecords } from './records.js';
 import {
+  candidateMetaColumns,
   candidateOf,
-  candidateSummaryColumns,
   commentOf,
   comparisonColumns,
   comparisonOf,
   invitationOf,
   noticeOf,
   noticeRowOf,
-  previewColumns,
-  previewOf,
   prOf,
   reviewOf,
   taskOf,
   taskRowOf,
   threadOf,
-  type CandidateRow,
+  type CandidateMetaRow,
   type CommentRow,
   type ComparisonRow,
   type InvitationRow,
   type NoticePageRow,
-  type PreviewRow,
   type PrRow,
   type ReviewRow,
   type SucceededTaskRow,
@@ -644,7 +650,8 @@ export class CollaborationReader {
    * 团队页：工作区行之后，成员、邀请（只有管理者读得到）、最近的 PR、本人最近的任务与通知并行读取（PR 窗口经平台命令入口的 `GET pull-page`，
    * 分支与通知窗口经读取函数 {@link windowFunctions}），再按标识补读 `window.prIds` 里不在窗口内的 PR（平台的 `GET pulls/:id`），把 PR 与
    * Admin 附表的订阅者按标识拼起来（`admin_pull_meta`），最后补读这些 PR 的来源任务与 `window.taskIds` 里不在窗口内的任务，同时按标识补读
-   * 其中审核中变更请求当前预览的五列摘要（ADMIN-US-262「预览待刷新」，{@link previewColumns}，读 `admin_candidate_meta`，不读变更内容）。
+   * 其中审核中变更请求当前预览的摘要（ADMIN-US-262「预览待刷新」：标识、分支版本、主干版本、策略修订与数据模式版本，{@link stampOf}，按变更请求读平台的
+   * `GET pulls/:id/candidates/:cid`，只取候选、不取改动）。
    * PR 按平台的更新时间取最近的 `window.prs` 个，返回时按创建先后排列；体积只与窗口大小、成员数与要带上的标识数有关，与讨论、审核、通知与提交的
    * 总条数无关；读取耗时同样与已合并的分支与变更请求数无关。
    */
@@ -673,12 +680,10 @@ export class CollaborationReader {
     const wanted = [...new Set([...prRows.map(pr => pr.task_id), ...window.taskIds, ...noticed])].filter(
       id => !known.has(id)
     );
-    const reviewing = prRows.flatMap(pr =>
-      pr.status === 'review' && pr.candidate_id !== null ? [pr.candidate_id] : []
-    );
+    const reviewing = prRows.filter(pr => pr.status === 'review' && pr.candidate_id !== null);
     const [others, stamps] = await Promise.all([
       this.byIds<SucceededTaskRow & Sequenced>('admin_tasks', scope, taskColumns, wanted),
-      this.byIds<PreviewRow>('admin_candidate_meta', scope, previewColumns, reviewing)
+      inBatches(reviewing, pr => this.currentCandidate(workspace, pr.id))
     ]);
     const tasks = [...owned, ...others].sort((a, b) => Number(a.seq) - Number(b.seq));
     return {
@@ -704,7 +709,7 @@ export class CollaborationReader {
       invitations: invitations.map(invitationOf),
       tasks: tasks.map(taskOf),
       prs: prRows.map(prOf),
-      previews: Object.fromEntries(stamps.map(row => [row.id, previewOf(row)])),
+      previews: Object.fromEntries(stamps.map(candidate => [candidate.candidateId, stampOf(candidate)])),
       earlier: { prs: recent.earlier, tasks: mine.earlier },
       notices,
       auditCount: Number(row.audit_count),
@@ -722,7 +727,8 @@ export class CollaborationReader {
   }
   /**
    * 一个 PR 的详情：候选（不含变更）、审核记录与讨论（含评论），各自按写入顺序全部读取——审核记录读平台命令入口（`GET pulls/:id` 带全部审核），审核标识与
-   * Admin 的审核修订号、阶段读 Admin 附表的只读投影 `admin_review_meta`，按接受顺序拼起来（ADMIN-US-290 阶段 E2）；候选读 `admin_candidate_meta`；当前候选的阶段进度按 `approval.ts` 的规则，用团队页的
+   * Admin 的审核修订号、阶段读 Admin 附表的只读投影 `admin_review_meta`，按接受顺序拼起来（ADMIN-US-290 阶段 E2）；候选的标识、冲突选择、冲突、检查与覆盖标注读
+   * `admin_candidate_meta`，在平台的列读平台（当前候选取自读这个 PR 的回答，旧候选各读一次 `GET pulls/:id/candidates/:cid`）；当前候选的阶段进度按 `approval.ts` 的规则，用团队页的
    * 成员与策略推导。拦着合并的阻塞意见与必须处理讨论按分支推导（ADMIN-US-262 AC#13、AC#14）：同时读这条分支与它名下的 PR；它是另存出来的时
    * 沿来源链逐条读来源分支与它们名下的 PR，最多读到深度上限，超过时不再往前读、`governance.lineageTooLong` 写明来源链过长
    * （RV-01a239c809df74599b501219fa5b274d）；其余要判定的几条另读它们的审核记录与未解决的必须处理讨论（{@link branchGovernance}）。
@@ -735,7 +741,7 @@ export class CollaborationReader {
     const scope = { ...this.scope(workspace), pr_id: { eq: pr.id } };
     const [view, candidates, reviewMetas, threads, comments, branch, own, comparisons] = await Promise.all([
       this.fromPlatform(platform => platform.pulls.read(this.partition(workspace), pr.id)),
-      this.all<CandidateRow & Sequenced>('admin_candidate_meta', scope, [...candidateSummaryColumns, 'seq']),
+      this.all<CandidateMetaRow & Sequenced>('admin_candidate_meta', scope, [...candidateMetaColumns, 'seq']),
       this.all<ReviewMetaRow & Sequenced>('admin_review_meta', scope, reviewMetaColumns),
       this.all<ThreadRow & Sequenced>('admin_threads', scope, threadColumns),
       this.all<CommentRow & Sequenced>('admin_comments', scope, commentColumns),
@@ -748,7 +754,16 @@ export class CollaborationReader {
     const others = [...branch, ...(await this.originPrs(workspace, chain))].filter(row => row.id !== pr.id);
     const elsewhere = await this.elsewhere(workspace, pr.taskId, others);
     const summaries: Record<string, CandidateSummary> = {};
-    for (const row of candidates) summaries[row.id] = candidateSummary(candidateOf({ ...row, changes: [] }));
+    const made = await inBatches(candidates, async meta =>
+      candidateRowOf(
+        view.candidate?.candidateId === meta.id ?
+          view.candidate
+        : await this.platformCandidate(workspace, pr.id, meta.id),
+        meta,
+        []
+      )
+    );
+    for (const row of made) summaries[row.id] = candidateSummary(candidateOf(row));
     const list = reviews.map(reviewOf);
     const members = Object.fromEntries(team.members.map(member => [member.id, member]));
     const reviewBranch = { ownerId: own.owner_id, pastOwners: own.past_owners, versionAuthors: own.version_authors };
@@ -933,19 +948,29 @@ export class CollaborationReader {
     return commitContent(this.content(workspace, shared.head), shared, id);
   }
   /**
-   * 一个合并候选的完整内容（由它的目标版本加存储的变更推导）；`shared` 是当前共享头与根。未知 ID 返回 `not_found`。候选读 Admin 附表的只读投影
-   * `admin_candidate_meta`（Admin 形状的冲突选择、检查与存储的变更，连同平台候选表里的几列，见迁移 `202612200290_team_storage.sql`）。
+   * 一个合并候选的完整内容（由它的目标版本加存储的变更推导）；`shared` 是当前共享头与根。未知 ID 返回 `not_found`。Admin 形状的冲突选择、检查与存储的变更
+   * 读 Admin 附表的只读投影 `admin_candidate_meta`（见迁移 `202612200290_team_storage.sql`），基准、来源、目标、版本、生成者与时间读平台的
+   * `GET pulls/:id/candidates/:cid`（变更请求取自附表的 `pr_id`）。
    */
   async candidate(workspace: WorkspaceEntry, shared: SharedBranch, id: string): Promise<Candidate> {
-    const [row] = await this.source().rows<CandidateRow>('admin_candidate_meta', {
-      columns: [...candidateSummaryColumns, 'changes'],
-      where: { ...this.scope(workspace), id: { eq: id } }
-    });
-    demand(row, 'not_found', '合并预览不存在');
-    return candidateContent(this.content(workspace, shared.head), shared, candidateOf(row));
+    const [meta] = await this.source().rows<CandidateMetaRow & { changes: StoredCandidate['changes'] }>(
+      'admin_candidate_meta',
+      {
+        columns: [...candidateMetaColumns, 'changes'],
+        where: { ...this.scope(workspace), id: { eq: id } }
+      }
+    );
+    demand(meta, 'not_found', '合并预览不存在');
+    const candidate = await this.platformCandidate(workspace, meta.pr_id, id);
+    return candidateContent(
+      this.content(workspace, shared.head),
+      shared,
+      candidateOf(candidateRowOf(candidate, meta, meta.changes))
+    );
   }
   /**
-   * 合并预览所属的变更请求（ADMIN-US-275 AC#2）：主干上的合并版本经它的合并预览找回变更请求，只读 Admin 附表的投影 `admin_candidate_meta` 这一列。
+   * 合并预览所属的变更请求（ADMIN-US-275 AC#2）：主干上的合并版本经它的合并预览找回变更请求，只读 Admin 附表的投影 `admin_candidate_meta` 的 `pr_id` 一列
+   * （候选到变更请求的对应是 Admin 自己的概念，平台没有这个公开读取，D-49 第 1 项）。
    * 不可读或不存在的合并预览返回 `not_found`。
    */
   async candidatePr(workspace: WorkspaceEntry, candidateId: string): Promise<string> {
@@ -1247,6 +1272,26 @@ export class CollaborationReader {
   }
   private partition(workspace: WorkspaceEntry): { teamId: string; appId: string } {
     return { teamId: workspace.teamId, appId: workspace.appId };
+  }
+  /**
+   * 读平台的变更请求带出的当前候选（只要候选的头：预览摘要用）：不走 `GET pulls/:id/candidates/:cid`，那一条要把来源链整条重放、重算改动，
+   * 摘要用不到；当前候选在审核中的变更请求上一定存在，没有即数据不一致。
+   */
+  private async currentCandidate(workspace: WorkspaceEntry, prId: string): Promise<TeamCandidate> {
+    const view = await this.fromPlatform(platform => platform.pulls.read(this.partition(workspace), prId));
+    demand(view.candidate, 'unavailable', '审核中的变更请求缺少当前合并预览', { prId });
+    return view.candidate;
+  }
+  /** 读平台的候选（`GET pulls/:id/candidates/:cid`，只要候选这一项：改动取第一条即可，Admin 形状的变更读附表）。 */
+  private async platformCandidate(
+    workspace: WorkspaceEntry,
+    prId: string,
+    candidateId: string
+  ): Promise<TeamCandidate> {
+    const page = await this.fromPlatform(platform =>
+      platform.pulls.candidate(this.partition(workspace), prId, candidateId, { limit: 1 })
+    );
+    return page.candidate;
   }
   /** 经平台入口读：失败换成协作错误（{@link platformFailure}）。 */
   private async fromPlatform<T>(read: (platform: PlatformReads) => Promise<T>): Promise<T> {

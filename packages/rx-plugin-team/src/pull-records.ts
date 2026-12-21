@@ -339,7 +339,17 @@ export interface TeamRecordDelta {
 }
 
 /**
- * 算合并结果相对目标头的增量。
+ * 去掉取值为 `null` 的字段：补丁里「不存在」写成 `null`（{@link teamUnitsOf} 的正反补丁都是），撤回合并提交得到的是「存在、为 `null`」而不是
+ * 原来的「不存在」，业务表的列也把两者同等看待（ADMIN-US-290 D-45）。判定一条记录有没有改动、计摘要指纹都按这个口径，生成候选与之后按候选
+ * 绑定的历史重算（撤回、再套用单元）才会得到同一份增量与同一个指纹。
+ */
+const withoutNulls = (record: TeamRecord): TeamRecord => ({
+  ...record,
+  fields: Object.fromEntries(Object.entries(record.fields).filter(([, value]) => value !== null))
+});
+
+/**
+ * 算合并结果相对目标头的增量。字段「不存在」与「为 `null`」不算两种内容：只差在这一点的记录不进增量；进了增量的记录原样交回。
  *
  * @param target - 目标头的内容（至少含 `keys` 里的记录）
  * @param result - 合并结果（`keys` 里的记录；不在即删除）
@@ -361,7 +371,8 @@ export function teamDeltaOf(
     const after = result.get(text);
     if (!before && after) inserts.push(after);
     if (before && !after) deletes.push(before);
-    if (before && after && !same(before.fields, after.fields)) updates.push({ before, after });
+    if (before && after && !same(withoutNulls(before).fields, withoutNulls(after).fields))
+      updates.push({ before, after });
   }
   return { inserts, updates, deletes };
 }
@@ -451,7 +462,8 @@ export function teamUnitsOf(
 }
 
 /**
- * 增量的摘要指纹：单元内容（不含单元与事务 ID）规范化之后的 SHA-256。同一份结果总得到同一个指纹。
+ * 增量的摘要指纹：单元内容（不含单元与事务 ID）规范化之后的 SHA-256。同一份结果总得到同一个指纹；字段「不存在」与「为 `null`」不算两种内容
+ * （见 {@link teamDeltaOf}）。
  *
  * @param delta - 增量
  * @returns 64 位十六进制
@@ -459,7 +471,13 @@ export function teamUnitsOf(
  * @public
  */
 export async function teamDigestOf(delta: TeamRecordDelta): Promise<string> {
-  const text = canonicalJson(unitContents(delta));
+  const text = canonicalJson(
+    unitContents({
+      inserts: delta.inserts.map(withoutNulls),
+      updates: delta.updates.map(({ before, after }) => ({ before: withoutNulls(before), after: withoutNulls(after) })),
+      deletes: delta.deletes.map(withoutNulls)
+    })
+  );
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }

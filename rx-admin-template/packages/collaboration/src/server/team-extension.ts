@@ -678,6 +678,7 @@ async function candidateMetaOf(
   const schema = await schemaOf(app, reads, partition);
   const overrides = await historyOf(context, made, task, schema);
   await app.putCandidateMeta(partition, made.candidate.candidateId, {
+    pullId: made.pullId,
     resolutions: made.candidate.resolutions.map(adminResolutionOf),
     conflicts: made.candidate.conflicts.map(adminConflictOf),
     checks: (await adminChecksOf(options, reads, partition, schema, made.delta)).checks,

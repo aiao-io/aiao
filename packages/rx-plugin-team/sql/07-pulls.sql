@@ -204,6 +204,8 @@ CREATE TABLE IF NOT EXISTS rx_team.candidates (
   FOREIGN KEY (team_id, app_id, pull_id) REFERENCES rx_team.pulls (team_id, app_id, pull_id),
   CONSTRAINT candidates_digest CHECK (digest ~ '^[0-9a-f]{64}$')
 );
+-- 候选连同所属的变更请求唯一：扩展的附表按（变更请求，候选）两列一起外键到这里，附表记的变更请求不可能与候选自己的对不上
+CREATE UNIQUE INDEX IF NOT EXISTS candidates_pull_candidate ON rx_team.candidates (team_id, app_id, pull_id, candidate_id);
 
 -- 审核记录：服务端按接受顺序编号（seq），只追加。generation 是审核者当时的权限代次，代次变了批准就不再计数。
 CREATE TABLE IF NOT EXISTS rx_team.reviews (

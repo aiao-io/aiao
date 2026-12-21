@@ -4,7 +4,6 @@ import type {
   Notice,
   NoticeKind,
   Permission,
-  PreviewStamp,
   PullRequest,
   Review,
   StoredCandidate,
@@ -77,7 +76,9 @@ export interface TaskRow {
  * （`server/pg-workspace.ts`），不与加锁的那条语句同读。
  */
 export type SucceededTaskRow = TaskRow & { succeeded_by: string | null };
-/** 候选行；摘要读取时 `changes` 为空数组。 */
+/**
+ * 候选行：平台候选（读命令入口的 GET，`platform-reads.ts` 的 {@link candidateRowOf}）与 Admin 附表合起来的形状；摘要读取时 `changes` 为空数组。
+ */
 export interface CandidateRow {
   id: string;
   pr_id: string;
@@ -172,30 +173,16 @@ export const prColumns = [
   'auto_merge_generation',
   'auto_merge_source'
 ] as const;
-/** 候选行的列（不含变更）。 */
-export const candidateSummaryColumns = [
-  'id',
-  'pr_id',
-  'base',
-  'source',
-  'target',
-  'schema_version',
-  'policy_version',
-  'resolutions',
-  'conflicts',
-  'checks',
-  'actor_id',
-  'at',
-  'overrides',
-  'approval_base_id'
-] as const;
 /**
- * 团队页补读的预览摘要的五列（ADMIN-US-262「预览待刷新」）：标识、分支版本、主干版本、策略修订与数据模式版本，判定是否仍是当前的
- * 只要这些（`preview.ts`），不读冲突、检查与变更内容。
+ * Admin 附表 `candidate_meta` 经只读投影 `admin_candidate_meta` 读出的行（不含变更）：预览所属的变更请求与 Admin 形状的冲突选择、冲突、检查与
+ * 覆盖标注。候选在平台的列（基准、来源、目标、版本、批准归属、生成者与时间）读平台命令入口的 GET，不在这里。
  */
-export const previewColumns = ['id', 'source', 'target', 'policy_version', 'schema_version'] as const;
-/** 预览摘要的五列（{@link previewColumns}）。 */
-export type PreviewRow = Pick<CandidateRow, (typeof previewColumns)[number]>;
+export type CandidateMetaRow = Pick<
+  CandidateRow,
+  'id' | 'pr_id' | 'resolutions' | 'conflicts' | 'checks' | 'overrides'
+>;
+/** {@link CandidateMetaRow} 的列。 */
+export const candidateMetaColumns = ['id', 'pr_id', 'resolutions', 'conflicts', 'checks', 'overrides'] as const;
 /** 审核行的列。 */
 export const reviewColumns = [
   'id',
@@ -440,14 +427,6 @@ export const comparisonOf = (row: ComparisonRow): TaskComparison => ({
   marks: row.marks,
   actorId: row.actor_id,
   at: asNumber(row.at)
-});
-/** 预览摘要的五列转成判定用的 {@link PreviewStamp}。 */
-export const previewOf = (row: PreviewRow): PreviewStamp => ({
-  id: row.id,
-  source: row.source,
-  target: row.target,
-  policyVersion: row.policy_version,
-  schemaVersion: row.schema_version
 });
 /** 审核行转模型；撤销他人阻塞意见的记录才带 `dismissedReviewerId`。 */
 export const reviewOf = (row: ReviewRow): Review => {
