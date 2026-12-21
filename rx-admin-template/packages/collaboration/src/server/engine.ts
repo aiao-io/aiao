@@ -178,7 +178,7 @@ export function execute(
 }
 /** {@link settle} 的输入。 */
 export interface Settlement {
-  /** 命令执行之后的局部状态（引擎的副本，或阶段 C 的命令入口在平台执行之后重读的状态） */
+  /** 命令执行之后的局部状态（引擎的副本，或`team-command-extension.ts` 的命令扩展在平台执行之后重读的状态） */
   readonly next: Workspace;
   /** 命令执行之前 `next.notifications` 的条数：之后的是这条命令按类别写的通知 */
   readonly written: number;
@@ -192,7 +192,7 @@ export interface Settlement {
   readonly quota: QuotaSettings;
 }
 /**
- * 一条改变状态的命令执行之后的收尾（引擎与阶段 C 的命令入口共用一份，ADMIN-US-290 构建计划 §4.1 第 9 步）：在 `next` 上依次写审核结论与
+ * 一条改变状态的命令执行之后的收尾（引擎与`team-command-extension.ts` 的命令扩展共用一份，ADMIN-US-290 构建计划 §4.1 第 9 步）：在 `next` 上依次写审核结论与
  * 合并的类别通知（审核者加进订阅者），订阅者的通用通知（已按类别收到通知的人不再收），用量越过 80% 的「用量接近上限」，按白名单写审计，
  * 记下回执，修订号加一。
  *
@@ -283,7 +283,7 @@ function auditedSteps(
   ];
 }
 /**
- * 按回执重放（引擎与阶段 C 的命令入口共用）：回执只给仍有查看权的成员（部署身份登记数据模式除外），同一操作者、同一请求指纹才原样交回，
+ * 按回执重放（引擎与`team-command-extension.ts` 的命令扩展共用）：回执只给仍有查看权的成员（部署身份登记数据模式除外），同一操作者、同一请求指纹才原样交回，
  * 否则 `idempotency`；推送与接替登记另核对此刻仍可编辑这条分支，另存核对此刻仍可另存。
  *
  * @param state - 局部状态（推送、另存与接替登记要读到分支）

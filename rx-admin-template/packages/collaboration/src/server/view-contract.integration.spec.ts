@@ -16,7 +16,7 @@ import {
   workbench,
   type Bench
 } from './command-golden.testing.js';
-import { CollaborationRepository } from './repository.js';
+import { RoutedRepository } from './team-route.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -423,7 +423,7 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
   });
 
   it('读取路径的目录、列、权限与读取函数的结构与金样相同', { timeout: 300_000 }, async () => {
-    const context = goldenContext(db, new CollaborationRepository(db.pool));
+    const context = goldenContext(db, new RoutedRepository(db.pool));
     const seed = await seeded(context);
     const listed = withoutAdded(await catalog(db.pool));
     const reads = readsOf(seed);

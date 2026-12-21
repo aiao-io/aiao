@@ -4,7 +4,7 @@ import type { Command, Commit, Identity, Permission, Records, Workspace } from '
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { auditPr } from './engine.js';
-import { parseCommand } from './input.js';
+import { parseLiftedCommand } from './input.js';
 import { MemoryWorkspace, setMember } from './memory.testing.js';
 import { reviewRevision } from './team-rules.js';
 
@@ -229,11 +229,11 @@ describe('批准并合并（ADMIN-US-263 AC#5、AC#7，C05 修订第 ④ 项）'
       reason: '',
       expectedRevision: 0
     };
-    expect(parseCommand(base)).toMatchObject({ type: 'approve_merge' });
-    expect(() => parseCommand({ ...base, stageId: 'review' })).toThrow();
+    expect(parseLiftedCommand(base)).toMatchObject({ type: 'approve_merge' });
+    expect(() => parseLiftedCommand({ ...base, stageId: 'review' })).toThrow();
     const missing: Record<string, unknown> = { ...base };
     delete missing['expectedTarget'];
-    expect(() => parseCommand(missing)).toThrow();
+    expect(() => parseLiftedCommand(missing)).toThrow();
   });
 });
 

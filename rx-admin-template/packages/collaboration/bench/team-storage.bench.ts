@@ -17,8 +17,8 @@ import {
   type Bench,
   type GoldenContext
 } from '../src/server/command-golden.testing.js';
-import { CollaborationRepository } from '../src/server/repository.js';
 import { setTeamMember } from '../src/server/team-members.testing.js';
+import { RoutedRepository } from '../src/server/team-route.js';
 import { startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round } from './append-lock-stats.js';
 
@@ -359,7 +359,7 @@ describe('阶段 C 之前的基准（ADMIN-US-290 构建计划 S0 的 T3）', ()
   beforeAll(async () => {
     const database = await startTestDatabase({ name: 'admin-team-storage-bench', poolSize: clients * 2 + 6 });
     db = database;
-    context = goldenContext(database, new CollaborationRepository(database.pool));
+    context = goldenContext(database, new RoutedRepository(database.pool));
     roster = Array.from({ length: clients }, (_, index) => ({
       index,
       editor: `editor${index}`,

@@ -138,9 +138,10 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 /**
- * 唯一的业务接口：`POST /workspaces/:teamId/:appId/commands`。命令使用本地验签得到的身份，成员关系与权限由仓储在命令事务里按成员表
- * 裁决。成员与邀请动作不经这里（ADMIN-US-290 阶段 M：浏览器直接调用平台的 `rx_team_*` RPC），解析即以 `invalid` 拒绝，邀请令牌因此
- * 不进入命令入口。
+ * Admin 自己的业务接口：`POST /workspaces/:teamId/:appId/commands`，只收 16 种 Admin 专属命令。命令使用本地验签得到的身份，成员关系与
+ * 权限由仓储在命令事务里按成员表裁决。成员与邀请动作不经这里（ADMIN-US-290 阶段 M：浏览器直接调用平台的 `rx_team_*` RPC），13 种上移命令
+ * 也不经这里（阶段 E2：浏览器经平台的客户端调平台的命令入口 `teams/...`，Admin 的规则由命令扩展在那里生效），解析即以 `invalid` 拒绝，
+ * 邀请令牌因此不进入命令入口。
  */
 async function route(request: Request, path: string[], user: Identity, options: HandlerOptions) {
   demand(

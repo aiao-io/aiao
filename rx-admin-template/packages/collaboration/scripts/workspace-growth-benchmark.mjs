@@ -40,7 +40,7 @@ import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
 import { installAdmin } from '../dist/server/server/install.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
-import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { RoutedRepository } from '../dist/server/server/team-route.js';
 import { pgPlatformReads } from './pg-platform-reads.mjs';
 
 const run = promisify(execFile);
@@ -540,7 +540,7 @@ async function main() {
   const cleanups = [];
   try {
     const pool = await startDatabase(cleanups);
-    const repository = new CollaborationRepository(pool);
+    const repository = new RoutedRepository(pool);
     const reader = new CollaborationReader(() => pgReadSource(pool, admin.id), pgPlatformReads(pool, admin.id));
     await repository.initialize(seed);
     const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));

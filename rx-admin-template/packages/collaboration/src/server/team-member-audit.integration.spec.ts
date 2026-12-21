@@ -7,9 +7,9 @@ import type { Command, Identity, MemberAction, Permission } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { memberAuditFields } from './audit-details.js';
-import { CollaborationRepository } from './repository.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, inviteLifetime } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -41,7 +41,7 @@ const goldenFile = new URL('./team-member-audit.golden.json', import.meta.url);
 
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 /** 用例里的一个人：角色名（金样里的占位）与登录身份。 */
 interface Person extends Identity {
@@ -633,7 +633,7 @@ function withPhaseMDeltas(golden: Record<string, StepRecord[]>): Record<string, 
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-member-golden' });
   pool = db.pool;
-  repository = new CollaborationRepository(pool);
+  repository = new RoutedRepository(pool);
 }, 120_000);
 
 afterAll(async () => {

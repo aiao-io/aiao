@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { adminTrunk, CollaborationRepository } from './repository.js';
+import { adminTrunk } from './repository.js';
+import { RoutedRepository } from './team-route.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -20,7 +21,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  */
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 const admin: Identity = { id: randomUUID(), email: 'mainline-admin@example.test', verified: true };
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
@@ -179,7 +180,7 @@ beforeAll(async () => {
   pool = db.pool;
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
   await registerUsers(db, [admin]);
-  repository = new CollaborationRepository(pool);
+  repository = new RoutedRepository(pool);
 }, 120_000);
 
 afterAll(async () => {

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 平台拒绝换成 Admin 错误的封闭表（ADMIN-US-290 阶段 C，构建计划 C8、§8、T10）。
  *
- * 阶段 C 的命令入口先按 Admin 的顺序跑 Admin 的守卫（C2），再调平台引擎；平台的拒绝走到这张表，说明是并发，或是两边规则的差异。
+ * 命令扩展（`team-command-extension.ts`）先按 Admin 的顺序跑 Admin 的守卫（C2），守卫通过才由平台引擎执行；平台的拒绝走到这张表，说明是并发，或是两边规则的差异。
  * 表按平台的 `details.problem` 取一项：
  * - `reachable`：Admin 命令入口上能走到（平台先于 Admin 的守卫判定的，或只有平台判定的）；
  * - `unreachable`：从 Admin 命令入口走不到（只在平台的 HTTP 入口、客户端代码、部署之外的路径上，或 Admin 的解析与守卫先拒），写明为什么；

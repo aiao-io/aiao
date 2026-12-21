@@ -30,7 +30,7 @@ import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { commitBytes } from '../dist/server/server/quota.js';
-import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { RoutedRepository } from '../dist/server/server/team-route.js';
 import {
   channel,
   seed as edgeSeed,
@@ -42,6 +42,7 @@ import {
   token
 } from './edge-resource-benchmark.mjs';
 import { pgPlatformReads } from './pg-platform-reads.mjs';
+import { sendCommand } from './platform-command.mjs';
 import { budgets, checks } from './workbench-scale-report.mjs';
 
 const run = promisify(execFile);
@@ -327,18 +328,25 @@ async function editCommit(owner, head, ids, kind, marker) {
 
 const window = (offset, size) => Array.from({ length: size }, (_, i) => allIds[(offset + i) % allIds.length]);
 
-/** 经 Edge Function 发命令：返回状态、结果、服务端耗时（Server-Timing）与端到端耗时。 */
+/**
+ * 被测库的连接池：上移命令经平台的命令入口发（同浏览器的客户端映射，ADMIN-US-290 阶段 E2），客户端「此刻的状态」从它读，不经 Edge Function、
+ * 不计时。`main()` 起库之后赋值。
+ */
+let platformPool = null;
+
+/**
+ * 经 Edge Function 发命令：Admin 专属命令 POST Admin 的命令入口，上移命令经平台的命令入口（`platform-command.mjs`）。返回状态、结果、服务端耗时
+ * （Server-Timing；上移命令取最重的一个请求）、端到端耗时与发出的请求。
+ */
 async function post(url, who, data) {
-  const started = performance.now();
-  const response = await fetch(`${url}/workspaces/${seed.teamId}/${seed.appId}/commands`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token(who)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(command(data))
+  if (platformPool === null) throw new Error('the database pool of the platform route was not set');
+  return sendCommand({
+    url,
+    pool: platformPool,
+    token: token(who),
+    partition: { teamId: seed.teamId, appId: seed.appId },
+    command: command(data)
   });
-  const body = await response.json().catch(() => ({}));
-  const wallMs = performance.now() - started;
-  const timing = /app;dur=([\d.]+)/.exec(response.headers.get('server-timing') ?? '');
-  return { status: response.status, body, wallMs, serverMs: timing ? Number(timing[1]) : null };
 }
 async function required(url, who, data) {
   const sent = await post(url, who, data);
@@ -349,13 +357,17 @@ async function required(url, who, data) {
 
 /** 测量模式的通道：每个请求一个新 worker，按顺序取关闭事件里的 CPU 与内存。 */
 async function freshChannel(network, service) {
-  const measure = await channel(network, service);
+  const measure = await channel(network, service, platformPool);
   let shutdowns = 0;
   return {
     stop: () => measure.edge.stop(),
     async send(who, data) {
       const sent = await post(measure.edge.url, who, data);
-      const shutdown = await shutdownEvent(measure.edge, ++shutdowns);
+      if (sent.requests.length === 0) throw new Error(`${data.type} did not reach the edge function`);
+      // 一条上移命令可能不止一个请求：每个请求一个关闭事件，取 CPU 最重的那个（写命令本身）
+      const events = [];
+      for (let i = 0; i < sent.requests.length; i++) events.push(await shutdownEvent(measure.edge, ++shutdowns));
+      const shutdown = events.reduce((top, next) => (next.event.cpu_time_used > top.event.cpu_time_used ? next : top));
       const memory = shutdown.event.memory_used ?? {};
       return {
         ...sent,
@@ -369,7 +381,7 @@ async function freshChannel(network, service) {
 
 /** worker 复用的通道（线上限额）：先热身几次，冷启动不计入样本。 */
 async function warmChannel(network, service) {
-  const edge = (await channel(network, service, { EDGE_FRESH_WORKER: '0' })).edge;
+  const edge = (await channel(network, service, platformPool, { EDGE_FRESH_WORKER: '0' })).edge;
   return edge;
 }
 
@@ -468,7 +480,8 @@ async function main() {
   try {
     const database = await startDatabase(network, cleanups, [reviewer]);
     const owner = database.owner;
-    const repository = new CollaborationRepository(owner);
+    platformPool = owner;
+    const repository = new RoutedRepository(owner);
     const as = (who, data) => repository.operation(who, seed.teamId, seed.appId, command(data));
     const reader = new CollaborationReader(() => pgReadSource(owner, admin.id), pgPlatformReads(owner, admin.id));
 

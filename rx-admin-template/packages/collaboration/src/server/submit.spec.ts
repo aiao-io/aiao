@@ -4,7 +4,7 @@ import { CollaborationError, type Command, type Commit, type DataRow, type Ident
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { plan } from './engine.js';
-import { parseCommand } from './input.js';
+import { parseLiftedCommand } from './input.js';
 import { MemoryWorkspace } from './memory.testing.js';
 import type { Plan } from './plan.js';
 import { auditPage } from './reference.testing.js';
@@ -410,7 +410,7 @@ describe('送审命令：一条命令建出待审核的变更请求并生成合�
       description: '',
       expectedSource: 'head'
     };
-    expect(parseCommand(command)).toEqual(command);
+    expect(parseLiftedCommand(command)).toEqual(command);
     const missing = Object.fromEntries(Object.entries(command).filter(([key]) => key !== 'expectedSource'));
     for (const value of [
       { ...command, target: 'shared' },
@@ -418,7 +418,7 @@ describe('送审命令：一条命令建出待审核的变更请求并生成合�
       { ...command, description: 'x'.repeat(10001) },
       missing
     ])
-      expect(await codeOf(() => parseCommand(value)), JSON.stringify(value).slice(0, 80)).toBe('invalid');
+      expect(await codeOf(() => parseLiftedCommand(value)), JSON.stringify(value).slice(0, 80)).toBe('invalid');
   });
 });
 
@@ -1099,9 +1099,9 @@ describe('一键合并到主干 merge_branch（ADMIN-US-262 步骤四，契约 C
       description: '',
       expectedSource: 'h'
     };
-    expect(parseCommand(valid)).toEqual(valid);
+    expect(parseLiftedCommand(valid)).toEqual(valid);
     for (const extra of [{ id: 'pr' }, { target: 'shared' }, { title: '  ' }, { expectedSource: undefined }])
-      expect(() => parseCommand({ ...valid, ...extra }), JSON.stringify(extra)).toThrow();
+      expect(() => parseLiftedCommand({ ...valid, ...extra }), JSON.stringify(extra)).toThrow();
     const space = create();
     const start = await started(space);
     await branch(space, jia, 'jia', [{ ...start, d: category('显示器') }]);

@@ -168,7 +168,7 @@ export class PgCommitStore implements CommitStore {
     return rows;
   }
   /**
-   * 唯一键的持有者：经平台的 `findRecords()` 按字段在平台上的取值类型比较（与平台的唯一检查同一口径）。只有阶段 C 的命令入口在调平台之前
+   * 唯一键的持有者：经平台的 `findRecords()` 按字段在平台上的取值类型比较（与平台的唯一检查同一口径）。只有命令扩展（`team-command-extension.ts`）在调平台之前
    * 照现行算预览时用（构造时给了清单）；Admin 专属命令不读。
    */
   async holders(keys: readonly RecordKey[]): Promise<Map<string, string[]>> {
@@ -191,7 +191,7 @@ export class PgCommitStore implements CommitStore {
     }
     return found;
   }
-  /** 有单值关联指向这些记录的主干记录（整行），经平台的 `findRecords()` 按清单里的关联字段读；只有阶段 C 的命令入口用（同 {@link holders}）。 */
+  /** 有单值关联指向这些记录的主干记录（整行），经平台的 `findRecords()` 按清单里的关联字段读；只有命令扩展（`team-command-extension.ts`）用（同 {@link holders}）。 */
   async referencing(ids: readonly string[]): Promise<Records> {
     const model = schemaModel(this.lifted('Reference lookups during merge checks'));
     const rows: Records = {};

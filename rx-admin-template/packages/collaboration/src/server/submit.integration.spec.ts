@@ -9,10 +9,10 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
-import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -24,7 +24,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 const admin: Identity = { id: randomUUID(), email: 'submit-admin@example.test', verified: true };
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 /** 时限内的结果：成功、失败或仍在等待；用于断言某个调用是否被行锁挡住。 */
@@ -129,7 +129,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     pool = db.pool;
     // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
     await registerUsers(db, [admin]);
-    repository = new CollaborationRepository(pool);
+    repository = new RoutedRepository(pool);
   }, 120_000);
   afterAll(async () => {
     await db?.stop();
@@ -172,7 +172,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
   }, 60000);
 
   it('AC#5 的服务端部分：审核中的变更请求随上传在同一事务里重新生成合并预览——提交之前别的连接看到的仍是旧分支头与旧预览，提交之后两者一起出现；生成预览失败时整个上传回滚，分支头与预览都不变', async () => {
-    const { op, root, head, prs, candidates, rows } = await freshWorkspace('upload-regenerate');
+    const { seed, op, root, head, prs, candidates, rows } = await freshWorkspace('upload-regenerate');
     // 无需审核：最后直接合并推送时生成的那份预览，核对它与按入库版本重算的结果一致
     await op({ type: 'policy', stages: [], expectedVersion: 1 });
     await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
@@ -234,17 +234,18 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
        CREATE TRIGGER fail_preview BEFORE INSERT ON rx_team.candidates FOR EACH ROW
        EXECUTE FUNCTION admin_private.fail_preview();`
     );
+    const third = taskCommit({
+      id: 'v3',
+      parent: 'v2',
+      authorId: admin.id,
+      message: 'v3',
+      changes: diffAssets(v2, { ...v2, e: category('键盘') })
+    });
+    const pushThird = command({ type: 'upload', register: null, taskId: 'task', expectedHead: 'v2', commits: [third] });
     try {
-      const third = taskCommit({
-        id: 'v3',
-        parent: 'v2',
-        authorId: admin.id,
-        message: 'v3',
-        changes: diffAssets(v2, { ...v2, e: category('键盘') })
+      await expect(repository.operation(admin, seed.teamId, seed.appId, pushThird)).rejects.toMatchObject({
+        code: 'internal'
       });
-      await expect(
-        op({ type: 'upload', register: null, taskId: 'task', expectedHead: 'v2', commits: [third] })
-      ).rejects.toThrow(/injected preview failure/);
     } finally {
       await pool.query('DROP TRIGGER IF EXISTS fail_preview ON rx_team.candidates');
       await pool.query('DROP FUNCTION IF EXISTS admin_private.fail_preview()');

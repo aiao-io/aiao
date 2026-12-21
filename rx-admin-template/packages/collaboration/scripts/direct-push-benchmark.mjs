@@ -184,7 +184,7 @@ async function main() {
     const state = await seedWorkspace(repository, database.owner);
     console.info(`Seeded the workspace in ${Math.round(performance.now() - seeding)} ms`);
     await database.owner.query('VACUUM ANALYZE');
-    const measure = await channel(network, database.service, {}, functions);
+    const measure = await channel(network, database.service, database.owner, {}, functions);
     cleanups.unshift(() => measure.edge.stop());
     const samples = [];
     let round = 1;

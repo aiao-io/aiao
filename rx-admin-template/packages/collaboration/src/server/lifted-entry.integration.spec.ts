@@ -1,10 +1,4 @@
-import {
-  parseTeamCommitUpload,
-  pgTeamBoundDatabase,
-  pgTeamStore,
-  uploadTeamCommits,
-  type TeamCommitPartition
-} from '@aiao/rx-plugin-team/server';
+import { pgTeamStore, type TeamCommitPartition } from '@aiao/rx-plugin-team/server';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { receiptRetentionMs, type Commit, type Records } from '../model.js';
@@ -13,31 +7,31 @@ import {
   goldenContext,
   of,
   recordId,
+  send,
   Session,
   version,
   workbench,
   type GoldenContext
 } from './command-golden.testing.js';
 import { PgWorkspaceLoader } from './pg-workspace.js';
-import { defaultQuota } from './quota.js';
-import { CollaborationRepository } from './repository.js';
-import { pgAdminAppStore } from './team-app-store.js';
-import { adminTeamExtension } from './team-extension.js';
+import { RoutedRepository } from './team-route.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
- * 阶段 C 命令入口的几条约定（ADMIN-US-290 构建计划 S5 的 T21～T24），金样（`lifted-commands.integration.spec.ts`）之外单独核对：
- * - [G2] 推送超配额与版本链的毛病在写入任何东西之前被拒：守卫预检照扩展的写法先判，平台那一步一条语句都不发（没有 SAVEPOINT、没有 INSERT）；
- * - [G6] 平台按它的回执重放、Admin 却没有回执：内部错误，什么都不写，不再补一次审计与通知；
+ * 上移命令经平台命令入口执行的几条约定（ADMIN-US-290 构建计划 S5 的 T21～T24，阶段 E2 起经客户端的映射与平台的命令入口，
+ * `team-route.ts`），金样（`lifted-commands.integration.spec.ts`）之外单独核对：
+ * - [G2] 推送超配额与版本链的毛病在写入任何东西之前被拒：Admin 的守卫预检照扩展的写法先判，平台那一步一条语句都不发（没有 SAVEPOINT、没有 INSERT）；
  * - 组合命令全有或全无（构建计划 §4.3）：原地送审草稿的最后一步（生成预览）失败时，前两步（改标题说明、转为待审核）一并回滚；
+ * - 同状态的改状态（D-50 第 2 项）：平台以 `state` 拒绝，不加修订号；
  * - AC#6：合并经平台写单父版本，说明是 `Merge <标题>`，带候选引用，分支上的版本不进主干的祖先链。
+ * 阶段 C 的 [G6]（平台按它的回执重放、Admin 却没有回执）随命令入口的包装一起删了：平台命令入口上两边的回执在同一个事务里写，不会各有各的。
  */
 let db: TestDatabase;
 let context: GoldenContext;
 
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-lifted-entry' });
-  context = goldenContext(db, new CollaborationRepository(db.pool));
+  context = goldenContext(db, new RoutedRepository(db.pool));
 }, 120_000);
 
 afterAll(async () => {
@@ -82,6 +76,20 @@ function recordingPool(statements: string[]): pg.Pool {
   } as unknown as pg.Pool;
 }
 
+/** 等到有一条语句停在 `table` 相关的锁上（最多 30 秒）。 */
+async function blockedOn(table: string): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const { rowCount } = await db.pool.query(
+      "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE $1 AND pid <> pg_backend_pid()",
+      [`%${table}%`]
+    );
+    if (rowCount) return;
+    if (Date.now() > deadline) throw new Error(`nothing waited on a lock of ${table}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
+
 /** 工作台此刻的修订号、审计条数与回执条数。 */
 async function counters(s: Session) {
   const { rows } = await db.pool.query<{ revision: string; audit: string; receipts: string }>(
@@ -99,7 +107,7 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
     const s = new Session(context, bench);
     const { taskId, head } = await branch(s, 'editor', 'a');
     const statements: string[] = [];
-    const recording = new CollaborationRepository(recordingPool(statements));
+    const recording = new RoutedRepository(recordingPool(statements), undefined, db.pool);
     const editor = of(bench, 'editor');
     const send = (commits: Commit[]) =>
       recording
@@ -133,49 +141,6 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
     });
     expect(statements.filter(sql => /\bSAVEPOINT\b/i.test(sql))).toEqual([]);
     expect(statements.filter(sql => /^\s*INSERT\b/i.test(sql))).toEqual([]);
-  });
-
-  it('[G6] 平台按它的回执重放而 Admin 没有回执：内部错误，修订号、审计与回执都不动', async () => {
-    const bench = await workbench(context, { slug: 'entry-g6', people: [['editor', 'editor']] });
-    const s = new Session(context, bench);
-    const { taskId, head } = await branch(s, 'editor', 'a');
-    const editor = of(bench, 'editor');
-    const next = version(bench, 'next', head, editor, changesOf(bench, {}, category(s, 'next')));
-    const operationId = s.operation();
-    const partition: TeamCommitPartition = { teamId: bench.teamId, appId: bench.appId };
-    // 另一个事务绕过命令入口、直接经平台以同一个操作 ID 推送同样的版本，持着引用锁不提交
-    const holder = await db.pool.connect();
-    await holder.query('BEGIN');
-    await uploadTeamCommits(
-      pgTeamBoundDatabase(holder, sql => pgAdminAppStore(sql)),
-      editor.id,
-      parseTeamCommitUpload(partition, {
-        operationId,
-        ref: `tasks/${taskId}`,
-        expectedHead: head,
-        commits: [next]
-      }),
-      { extension: adminTeamExtension({ quota: defaultQuota }), regenerateOnPush: true }
-    );
-    const before = await counters(s);
-    const pending = context.repository
-      .operation(editor, bench.teamId, bench.appId, {
-        type: 'upload',
-        operationId,
-        taskId,
-        expectedHead: head,
-        register: null,
-        commits: [next]
-      })
-      .catch((error: unknown) => error);
-    // 命令入口的守卫预检读到的还是旧头，平台那一步等在引用锁上；放开之后平台读到先到那一方的回执
-    await new Promise(resolve => setTimeout(resolve, 300));
-    await holder.query('COMMIT');
-    holder.release();
-    const error = await pending;
-    expect(error).toBeInstanceOf(Error);
-    expect(String(error)).toMatch(/receipt stores disagree/);
-    expect(await counters(s)).toEqual(before);
   });
 
   it('§7 两边回执的保留期边界相同：推送在同一个事务里以同一个时刻写下 Admin 与平台的回执，整整 30 天那一刻两边都有效、再晚 1 毫秒两边都过期', async () => {
@@ -224,19 +189,32 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
     }
   });
 
-  it('复核：原地改状态（草稿再转为草稿、关闭已关闭的）不经平台，只按 Admin 的编号给修订号加一，不是两边回执不一致的内部错误', async () => {
+  it('复核（D-50 第 2 项）：同状态的改状态（草稿再转为草稿、关闭已关闭的）平台以 state 拒绝，不加修订号，也不是两边回执不一致的内部错误', async () => {
     const bench = await workbench(context, { slug: 'entry-same-state', people: [['editor', 'editor']] });
     const s = new Session(context, bench);
     const { taskId } = await branch(s, 'editor', 'a');
     const prId = s.id('pr');
     await s.silent('editor', { type: 'pr', id: prId, taskId, title: '草稿', description: '', target: 'shared' });
-    for (const status of ['draft', 'closed', 'closed'] as const) {
-      const before = (await s.pr(prId)).revision;
-      await s.silent('editor', { type: 'pr_state', prId, status, expectedRevision: before });
-      expect(await s.pr(prId)).toMatchObject({ status, revision: before + 1 });
-    }
+    const editor = of(bench, 'editor');
+    const change = async (status: 'draft' | 'closed') =>
+      send(context, bench, editor, {
+        type: 'pr_state',
+        operationId: s.operation(),
+        prId,
+        status,
+        expectedRevision: (await s.pr(prId)).revision
+      });
+    const before = await s.pr(prId);
+    expect((await change('draft')).body).toMatchObject({ error: 'state' });
+    expect(await s.pr(prId)).toEqual(before);
+    expect((await change('closed')).status).toBe(200);
+    const closed = await s.pr(prId);
+    expect(closed).toMatchObject({ status: 'closed', revision: before.revision + 1 });
+    expect((await change('closed')).body).toMatchObject({ error: 'state' });
+    expect(await s.pr(prId)).toEqual(closed);
   });
 
+  // 构建计划 C6：推送在平台那一步之后写 `pull_meta` 之前，先锁它的行，等并发的订阅提交、按新的订阅者写回（命令扩展的 afterCommand 取锁）。
   it('复核：推送与订阅同时改 pull_meta：推送等订阅提交、按新的订阅者写回，订阅者不丢', async () => {
     const bench = await workbench(context, {
       slug: 'entry-subscribe',
@@ -281,7 +259,8 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
       register: null,
       commits: [next]
     });
-    await new Promise(resolve => setTimeout(resolve, 300));
+    // 等推送真的停在 pull_meta 的行锁上再放开订阅（负载高时固定等多久都可能让推送还没读到旧订阅者）
+    await blockedOn('pull_meta');
     await holder.query('COMMIT');
     holder.release();
     await pending;
@@ -390,18 +369,19 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
        CREATE TRIGGER fail_candidate BEFORE INSERT ON rx_team.candidates FOR EACH ROW
        EXECUTE FUNCTION admin_private.fail_candidate();`
     );
+    const submit = {
+      type: 'submit' as const,
+      operationId: s.operation(),
+      id: prId,
+      taskId,
+      title: '送审',
+      description: '说明',
+      expectedSource: head
+    };
     try {
       await expect(
-        context.repository.operation(of(bench, 'editor'), bench.teamId, bench.appId, {
-          type: 'submit',
-          operationId: s.operation(),
-          id: prId,
-          taskId,
-          title: '送审',
-          description: '说明',
-          expectedSource: head
-        })
-      ).rejects.toThrow(/injected candidate failure/);
+        context.repository.operation(of(bench, 'editor'), bench.teamId, bench.appId, submit)
+      ).rejects.toMatchObject({ code: 'internal' });
     } finally {
       await db.pool.query('DROP TRIGGER IF EXISTS fail_candidate ON rx_team.candidates');
       await db.pool.query('DROP FUNCTION IF EXISTS admin_private.fail_candidate()');
@@ -413,6 +393,11 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
     );
     expect(rows).toEqual([{ title: '草稿', draft: true, description: '' }]);
     expect(await counters(s)).toEqual(before);
+    // 失败的原因就是注入的触发器：拿掉它，同一条命令（同一个操作标识，上一次没有留回执）照常送审成功
+    await expect(
+      context.repository.operation(of(bench, 'editor'), bench.teamId, bench.appId, submit)
+    ).resolves.toMatchObject({ prId });
+    expect((await s.pr(prId)).status).toBe('review');
   });
 
   it('AC#6：合并写单父版本，说明是 Merge <标题>，带候选引用；分支上的版本不进主干的祖先链', async () => {

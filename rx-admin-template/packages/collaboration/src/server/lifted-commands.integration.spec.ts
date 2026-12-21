@@ -25,9 +25,8 @@ import {
   type GoldenContext,
   type StepRecord
 } from './command-golden.testing.js';
-import { CollaborationRepository } from './repository.js';
 import { setTeamMember } from './team-members.testing.js';
-import { teamRouteContext } from './team-route.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -1606,13 +1605,14 @@ async function assertF3Storage(): Promise<void> {
 }
 
 /**
- * 阶段 E2 经平台命令入口执行时与金样写明的差异（ADMIN-US-290 阶段 E2，`ADMIN_LIFTED_ROUTE=platform`），其余逐项相同：
- * - 结果里变更请求的修订号是平台 PR 的修订号（客户端以它作下一条命令的预期修订号）：送审、改状态、生成预览与开关自动合并的 `body.revision`；
- * - 平台在 Admin 的钩子之前就拒绝的几种绕过界面的请求，按平台的先后与说法：已合并的分支先报终态（同事推送、带过期的头推送）；邮箱未验证的
- *   成员与非成员同样报没有权限；首次推送的预期头不是起点报父链不连续（客户端首次推送照平台的写法不带预期头）；批次的形状（不是普通版本、
- *   不连成链、空批次、超过 100 个）报平台的说法；批准不带合并预览、撤销不带理由报字段不合法；
+ * 阶段 E2 经平台命令入口执行时与金样写明的差异（ADMIN-US-290 阶段 E2），其余逐项相同（变更请求的修订号也相同：平台路线把结果里平台 PR 的
+ * 修订号换回 Admin 的编号，`team-route.ts`）：
+ * - 平台在 Admin 的钩子之前就拒绝的几种绕过界面的请求，按平台的先后与说法（D-51 第 2 项）：已合并的分支先报终态（同事推送、带过期的头推送）；
+ *   邮箱未验证的成员与非成员同样报没有权限；首次推送的预期头不是起点报父链不连续（客户端首次推送照平台的写法不带预期头）；批次的形状（不是
+ *   普通版本、不连成链、空批次、超过 100 个）报平台的说法；批准不带合并预览、撤销不带理由报字段不合法；这几步取这一次录下的；
+ * - 会话里登记数据模式：Admin 的命令入口不再收这条命令（部署登记走 `repository.registerSchema()`，平台命令入口只收部署身份），不论谁发、清单
+ *   对不对，一律是 `invalid`「操作不受支持」（{@link unsupportedSteps}，逐步写明，不取录下的）。
  */
-const platformRevisionCommands = new Set(['submit', 'pr_state', 'candidate', 'auto_merge']);
 const platformDeltas: readonly { readonly scenario: string; readonly step: string }[] = [
   { scenario: 'up-refuse', step: 'a colleague pushes a merged branch' },
   { scenario: 'up-refuse', step: 'the owner pushes a merged branch with a stale head' },
@@ -1625,26 +1625,38 @@ const platformDeltas: readonly { readonly scenario: string; readonly step: strin
   { scenario: 'review', step: 'approval without a preview id' },
   { scenario: 'dismiss', step: 'dismiss without a reason' }
 ];
+/** 会话里登记数据模式的几步：命令入口不收这条命令。 */
+const unsupportedSteps: readonly { readonly scenario: string; readonly step: string }[] = [
+  { scenario: 'schema', step: 'the admin registers a schema in a session' },
+  { scenario: 'schema', step: 'a viewer registers a schema in a session' },
+  { scenario: 'schema', step: 'a non-member registers a schema' },
+  { scenario: 'schema', step: 'an invalid manifest' }
+];
 
-/** 平台路线下金样换上写明的差异：写明的步骤取这一次录下的，变更请求的修订号取平台的。 */
+/** 平台路线下金样换上写明的差异：写明的步骤取这一次录下的，会话里登记数据模式的几步换成「操作不受支持」。 */
 function withPlatformDeltas(
   expected: Record<string, StepRecord[]>,
   recorded: Record<string, StepRecord[]>
 ): Record<string, StepRecord[]> {
   const copy = structuredClone(expected);
-  for (const delta of platformDeltas) {
+  const located = (delta: { scenario: string; step: string }) => {
     const key = Object.keys(copy).find(item => item.startsWith(`${delta.scenario}: `));
     const index = key === undefined ? -1 : copy[key].findIndex(item => item.step === delta.step);
     expect(index, `platform delta ${delta.scenario}/${delta.step}`).toBeGreaterThanOrEqual(0);
-    copy[key!][index] = recorded[key!][index];
+    return { key: key!, index };
+  };
+  for (const delta of platformDeltas) {
+    const { key, index } = located(delta);
+    copy[key][index] = recorded[key][index];
   }
-  for (const [key, steps] of Object.entries(copy))
-    steps.forEach((step, index) => {
-      const body = step.body as Record<string, unknown> | undefined;
-      const got = recorded[key]?.[index]?.body as Record<string, unknown> | undefined;
-      if (platformRevisionCommands.has(step.command) && body?.['revision'] !== undefined && got !== undefined)
-        body['revision'] = got['revision'];
-    });
+  for (const delta of unsupportedSteps) {
+    const { key, index } = located(delta);
+    copy[key][index] = {
+      ...copy[key][index],
+      status: 409,
+      body: { details: {}, error: 'invalid', message: '操作不受支持' }
+    };
+  }
   return copy;
 }
 
@@ -1660,9 +1672,8 @@ const scenarios: readonly Scenario[] = [
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-lifted-golden' });
   if (capturing) await assertCapturable(db.pool);
-  const admin = goldenContext(db, new CollaborationRepository(db.pool));
-  // ADMIN-US-290 阶段 E2：ADMIN_LIFTED_ROUTE=platform 时上移命令经平台的命令入口与 Admin 的命令扩展执行（team-route.testing.ts）
-  context = process.env['ADMIN_LIFTED_ROUTE'] === 'platform' ? teamRouteContext(admin) : admin;
+  // 上移命令经平台的命令入口与 Admin 的命令扩展执行（ADMIN-US-290 阶段 E2，goldenContext() 接了 team-route.testing.ts 的平台路线）
+  context = goldenContext(db, new RoutedRepository(db.pool));
 }, 120_000);
 
 afterAll(async () => {
@@ -1680,9 +1691,8 @@ describe('13 种上移命令的金样（ADMIN-US-290 阶段 C，构建计划 S0 
     }
     await writeReceived(recorded);
     const expected = await golden(goldenFile, recorded);
-    const platform = process.env['ADMIN_LIFTED_ROUTE'] === 'platform';
     if (capturing) expect(recorded).toEqual(expected);
-    else expect(recorded).toEqual(platform ? withPlatformDeltas(withDeltas(expected), recorded) : withDeltas(expected));
+    else expect(recorded).toEqual(withPlatformDeltas(withDeltas(expected), recorded));
     if (!capturing) await assertF3Storage();
   });
 });

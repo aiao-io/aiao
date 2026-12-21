@@ -16,7 +16,6 @@ import { maskEmail } from './audit-details.js';
 import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { defaultQuota } from './quota.js';
-import { CollaborationRepository } from './repository.js';
 import { adminTeamExtension } from './team-extension.js';
 import {
   asMember,
@@ -27,6 +26,7 @@ import {
   rpcFailure,
   setTeamMember
 } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { onPlatform, TeamBench } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -47,7 +47,7 @@ const { workspaceTables } = (await import(new URL('../../scripts/e2e-fixtures.mj
  */
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const person = (name: string, domain = 'example.test'): Identity => ({
@@ -119,7 +119,7 @@ async function teamMember(bench: Bench, userId: string) {
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-team-members' });
   pool = db.pool;
-  repository = new CollaborationRepository(pool);
+  repository = new RoutedRepository(pool);
 }, 120_000);
 
 afterAll(async () => {

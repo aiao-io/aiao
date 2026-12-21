@@ -8,8 +8,8 @@ import pg from 'pg';
 import type { Identity } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { parseSchemaManifest } from '../src/schema.js';
-import { CollaborationRepository } from '../src/server/repository.js';
 import { joinTeam } from '../src/server/team-members.testing.js';
+import { RoutedRepository } from '../src/server/team-route.js';
 import { postgresImage, registerUsers, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round, type Role } from './append-lock-stats.js';
 import {
@@ -75,7 +75,7 @@ async function member(db: TestDatabase, admin: Identity, workspace: Workspace, i
 }
 
 /** 一次合并上架全部商品（都公开），之后公开投影里有它们的售价。 */
-async function seedCatalog(stack: Stack, repository: CollaborationRepository): Promise<void> {
+async function seedCatalog(stack: Stack, repository: RoutedRepository): Promise<void> {
   const row = (name: string, price: number) => ({
     entity: 'CatalogItem',
     fields: { name, category: '基准', price, visibility: 'public' }
@@ -104,7 +104,7 @@ export async function prepareStack(db: TestDatabase, catalog: Catalog, needed: R
     JSON.parse(await readFile(new URL('../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
   );
   const workspace = { teamId: `0${randomUUID().slice(1)}`, appId: 'assets' };
-  const repository = new CollaborationRepository(db.pool);
+  const repository = new RoutedRepository(db.pool);
   await repository.initialize({ ...workspace, name: 'append-lock', bootstrapKey: randomUUID(), admin, schema });
   await operation(repository, admin, workspace, { type: 'policy', stages: [], expectedVersion: 1 });
   const keys = await db.pool.query<{ classid: string; objid: string }>(

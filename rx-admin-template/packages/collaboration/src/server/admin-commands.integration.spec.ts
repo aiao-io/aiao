@@ -29,6 +29,7 @@ import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { carriesMergedMessage } from './team-rules.js';
 import { onPlatform, TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -39,7 +40,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * `insertCommits()`、接替时进行中的变更请求经 `retargetTeamPull()` 改指），按平台的锁顺序只锁用到的行：
  * - 分支登记、另存、改名、归档、恢复、删除、移交、讨论、订阅与通知照旧，搬走的表不在；
  * - 接替：进行中的变更请求改指接替分支，平台清掉候选与自动合并、记一条 `retarget` 审计，`pull_meta` 的修订号加一，Admin 记接替审计与比对；
- * - 上移命令经平台引擎执行（阶段 C 的 S5，`lifted-commands.ts`）：以协作专用角色送审，平台的行与附表、Admin 的审计与回执都写得进；
+ * - 上移命令经平台的命令入口执行（阶段 E2，`team-command-extension.ts`）：以协作专用角色送审，平台的行与附表、Admin 的审计与回执都写得进；
  * - 锁（T19）：调整一名成员的权限不等别人的 Admin 专属命令（D-43 第 5 项：治理行与全部成员行的共享锁不在了），只等锁了这名成员的命令；
  *   归档等团队行；归档与同一分支的推送、讨论与同一变更请求的合并、接替与合并都串行、不成死锁（降级与审核、改主干保护与调整权限在
  *   `team-members.integration.spec.ts`）。
@@ -47,7 +48,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  */
 let db: TestDatabase;
 let service: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('admin-commands-admin');
@@ -194,7 +195,7 @@ beforeAll(async () => {
   await db.pool.query(await servicePasswordStatement(password));
   service = new pg.Pool({ ...db.connection, user: serviceRole, password, max: 8 });
   service.on('error', () => undefined);
-  repository = new CollaborationRepository(service);
+  repository = new RoutedRepository(service);
 }, 180_000);
 afterAll(async () => {
   await service?.end().catch(() => undefined);
