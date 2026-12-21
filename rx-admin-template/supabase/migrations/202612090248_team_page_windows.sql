@@ -17,7 +17,7 @@ BEGIN;
 --      - public.admin_notice_page(p_team_id, p_app_id, p_before, p_limit)：调用者本人的通知（与投影同一个条件 user_id = auth.uid()），
 --        走 notifications_user（工作区 + 收件人 + seq）。
 --      可见范围与对应的投影相同：变更请求与分支对全体可读成员可见，通知只有本人。
---   2. 行的紧凑写法（团队页体积，读取层 src/rows.ts 的 prRowOf()、taskRowOf()、noticeRowOf() 按同一份约定还原成投影的行，模型不变）：
+--   2. 行的紧凑写法（团队页体积，读取层 src/rows.ts 的 taskRowOf()、noticeRowOf() 按同一份约定还原成投影的行，模型不变）：
 --      列名与投影相同；值为空的列不写（jsonb_strip_nulls；通知的详情原样带上，详情里的空值不动）；能由行里其余的列或调用参数推出的列
 --      不写——变更请求的目标恒为 shared
 --      （表上的检查约束），说明为空串时不写，订阅名单正好只有作者时不写；分支的所有者就是入参 p_owner_id，历任所有者与版本作者名单
