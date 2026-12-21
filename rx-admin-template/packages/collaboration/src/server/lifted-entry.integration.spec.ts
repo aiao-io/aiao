@@ -14,12 +14,12 @@ import {
   type GoldenContext
 } from './command-golden.testing.js';
 import { PgWorkspaceLoader } from './pg-workspace.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 上移命令经平台命令入口执行的几条约定（ADMIN-US-290 构建计划 S5 的 T21～T24，阶段 E2 起经客户端的映射与平台的命令入口，
- * `team-route.ts`），金样（`lifted-commands.integration.spec.ts`）之外单独核对：
+ * `platform-route.testing.ts`），金样（`lifted-commands.integration.spec.ts`）之外单独核对：
  * - [G2] 推送超配额与版本链的毛病在写入任何东西之前被拒：Admin 的守卫预检照扩展的写法先判，平台那一步一条语句都不发（没有 SAVEPOINT、没有 INSERT）；
  * - 组合命令全有或全无（构建计划 §4.3）：原地送审草稿的最后一步（生成预览）失败时，前两步（改标题说明、转为待审核）一并回滚；
  * - 同状态的改状态（D-50 第 2 项）：平台以 `state` 拒绝，不加修订号；

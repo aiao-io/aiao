@@ -16,7 +16,7 @@ import {
   workbench,
   type Bench
 } from './command-golden.testing.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**

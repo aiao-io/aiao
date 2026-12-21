@@ -5,7 +5,7 @@ import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { adminTrunk } from './repository.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**

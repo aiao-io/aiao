@@ -7,7 +7,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { defaultQuota } from './quota.js';
 import { joinTeam } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**

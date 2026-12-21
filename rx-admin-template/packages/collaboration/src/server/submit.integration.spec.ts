@@ -12,7 +12,7 @@ import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
 import { gather } from './scope.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 

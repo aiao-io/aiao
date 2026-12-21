@@ -30,7 +30,7 @@ import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { commitBytes } from '../dist/server/server/quota.js';
-import { RoutedRepository } from '../dist/server/server/team-route.js';
+import { CollaborationRepository } from '../dist/server/server/repository.js';
 import {
   channel,
   seed as edgeSeed,
@@ -42,7 +42,7 @@ import {
   token
 } from './edge-resource-benchmark.mjs';
 import { pgPlatformReads } from './pg-platform-reads.mjs';
-import { sendCommand } from './platform-command.mjs';
+import { isPlatformCommand, liftedRequest, platformRepository } from './platform-route.mjs';
 import { budgets, checks } from './workbench-scale-report.mjs';
 
 const run = promisify(execFile);
@@ -214,8 +214,8 @@ async function extendMainline(owner, context, from, count) {
          ARRAY[${p.admin}::text] FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.candidate_meta(team_id, app_id, candidate_id, pull_id, resolutions, conflicts, checks, changes)
-       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, md5('scale-p-' || t)::uuid::text, '[]', '[]', '[]',
+      `INSERT INTO admin_private.candidate_meta(team_id, app_id, candidate_id, resolutions, conflicts, checks, changes)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, '[]', '[]', '[]',
          (SELECT jsonb_agg(jsonb_build_object('namespace', 'assets', 'entity', 'Asset', 'entityId', 'a' || x.j,
             'operation', 'update', 'patch', jsonb_build_object('purchasePrice', 1001 + x.j + x.m),
             'inversePatch', jsonb_build_object('purchasePrice', 1000 + x.j + x.m)) ORDER BY k)
@@ -329,24 +329,31 @@ async function editCommit(owner, head, ids, kind, marker) {
 const window = (offset, size) => Array.from({ length: size }, (_, i) => allIds[(offset + i) % allIds.length]);
 
 /**
- * 被测库的连接池：上移命令经平台的命令入口发（同浏览器的客户端映射，ADMIN-US-290 阶段 E2），客户端「此刻的状态」从它读，不经 Edge Function、
- * 不计时。`main()` 起库之后赋值。
- */
-let platformPool = null;
-
-/**
- * 经 Edge Function 发命令：Admin 专属命令 POST Admin 的命令入口，上移命令经平台的命令入口（`platform-command.mjs`）。返回状态、结果、服务端耗时
- * （Server-Timing；上移命令取最重的一个请求）、端到端耗时与发出的请求。
+ * 经 Edge Function 发命令：返回状态、结果、服务端耗时（Server-Timing）与端到端耗时。上移命令（阶段 E2，ADMIN-US-290）经平台入口：浏览器同一份
+ * 客户端映射，一个命令一个请求，服务端耗时取那个响应的 Server-Timing；Admin 专属命令照旧走 `workspaces/:团队/:应用/commands`。
  */
 async function post(url, who, data) {
-  if (platformPool === null) throw new Error('the database pool of the platform route was not set');
-  return sendCommand({
-    url,
-    pool: platformPool,
-    token: token(who),
-    partition: { teamId: seed.teamId, appId: seed.appId },
-    command: command(data)
+  const wrapped = command(data);
+  if (isPlatformCommand(wrapped)) {
+    const sent = await liftedRequest({
+      url,
+      token: token(who),
+      partition: { teamId: seed.teamId, appId: seed.appId },
+      command: wrapped
+    });
+    const timing = /app;dur=([\d.]+)/.exec(sent.requests[0].headers.get('server-timing') ?? '');
+    return { status: sent.status, body: sent.body, wallMs: sent.wallMs, serverMs: timing ? Number(timing[1]) : null };
+  }
+  const started = performance.now();
+  const response = await fetch(`${url}/workspaces/${seed.teamId}/${seed.appId}/commands`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token(who)}`, 'content-type': 'application/json' },
+    body: JSON.stringify(wrapped)
   });
+  const body = await response.json().catch(() => ({}));
+  const wallMs = performance.now() - started;
+  const timing = /app;dur=([\d.]+)/.exec(response.headers.get('server-timing') ?? '');
+  return { status: response.status, body, wallMs, serverMs: timing ? Number(timing[1]) : null };
 }
 async function required(url, who, data) {
   const sent = await post(url, who, data);
@@ -357,17 +364,13 @@ async function required(url, who, data) {
 
 /** 测量模式的通道：每个请求一个新 worker，按顺序取关闭事件里的 CPU 与内存。 */
 async function freshChannel(network, service) {
-  const measure = await channel(network, service, platformPool);
+  const measure = await channel(network, service);
   let shutdowns = 0;
   return {
     stop: () => measure.edge.stop(),
     async send(who, data) {
       const sent = await post(measure.edge.url, who, data);
-      if (sent.requests.length === 0) throw new Error(`${data.type} did not reach the edge function`);
-      // 一条上移命令可能不止一个请求：每个请求一个关闭事件，取 CPU 最重的那个（写命令本身）
-      const events = [];
-      for (let i = 0; i < sent.requests.length; i++) events.push(await shutdownEvent(measure.edge, ++shutdowns));
-      const shutdown = events.reduce((top, next) => (next.event.cpu_time_used > top.event.cpu_time_used ? next : top));
+      const shutdown = await shutdownEvent(measure.edge, ++shutdowns);
       const memory = shutdown.event.memory_used ?? {};
       return {
         ...sent,
@@ -381,7 +384,7 @@ async function freshChannel(network, service) {
 
 /** worker 复用的通道（线上限额）：先热身几次，冷启动不计入样本。 */
 async function warmChannel(network, service) {
-  const edge = (await channel(network, service, platformPool, { EDGE_FRESH_WORKER: '0' })).edge;
+  const edge = (await channel(network, service, { EDGE_FRESH_WORKER: '0' })).edge;
   return edge;
 }
 
@@ -480,8 +483,8 @@ async function main() {
   try {
     const database = await startDatabase(network, cleanups, [reviewer]);
     const owner = database.owner;
-    platformPool = owner;
-    const repository = new RoutedRepository(owner);
+    // 上移命令的种子经平台入口（进程内，ADMIN-US-290 阶段 E2，`platform-route.mjs`），Admin 专属命令照旧交给仓储
+    const repository = platformRepository(new CollaborationRepository(owner), owner);
     const as = (who, data) => repository.operation(who, seed.teamId, seed.appId, command(data));
     const reader = new CollaborationReader(() => pgReadSource(owner, admin.id), pgPlatformReads(owner, admin.id));
 
@@ -517,7 +520,7 @@ async function main() {
     });
     const space = (
       await owner.query(
-        'SELECT schema_version, policy_version FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2',
+        'SELECT schema_version, policy_revision AS policy_version FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
         [seed.teamId, seed.appId]
       )
     ).rows[0];
@@ -570,13 +573,12 @@ async function main() {
 
     // 3. 读取（造数刚结束、历史版本都是改 5 条的规模种子时）：拉取下发，本机落后 1 个与 100 个版本，各 samples 次；读取块数另记（同 AC#2 的口径）
     const source = pgReadSource(owner, admin.id);
-    // 下发读平台的下载函数 rx_team_commit_page（阶段 E2 起 Admin 自己的 admin_commit_exchange 已删）：已知的最后一个版本是单个的 p_after
-    const exchange = (after, limit = 100) =>
-      source.call('rx_team_commit_page', {
+    const exchange = (known, limit = 100) =>
+      source.call('admin_commit_exchange', {
         p_team_id: seed.teamId,
         p_app_id: seed.appId,
         p_ref: 'shared',
-        p_after: after,
+        p_known: known,
         p_limit: limit
       });
     const tip = await headSeq(owner);
@@ -586,17 +588,17 @@ async function main() {
       let page;
       for (let i = 0; i < samples + 3; i++) {
         const started = performance.now();
-        page = await exchange(known);
+        page = await exchange([known]);
         if (i >= 3) times.push(performance.now() - started);
       }
       if (page.commits.length !== lag) throw new Error(`pull ${lag} returned ${page.commits.length} versions`);
       report[`pull${lag}`] = {
         ms: stats(times),
-        blocks: await blocksOf(owner, 'SELECT public.rx_team_commit_page($1, $2, $3, $4, $5)', [
+        blocks: await blocksOf(owner, 'SELECT public.admin_commit_exchange($1, $2, $3, $4, $5)', [
           seed.teamId,
           seed.appId,
           'shared',
-          known,
+          [known],
           100
         ]),
         bytes: Buffer.byteLength(JSON.stringify(page))
@@ -607,7 +609,7 @@ async function main() {
     // 首次载入：本机什么都没有，按客户端的页大小（100）从头读到主干头。第一页含初始记录那个版本（一次导入全部记录），
     // 首末页的比较从第二页起取
     const pages = [];
-    let known = null;
+    let known = [];
     let bytes = 0;
     let loaded = 0;
     let remaining = null;
@@ -620,7 +622,7 @@ async function main() {
       bytes += Buffer.byteLength(JSON.stringify(page));
       loaded += page.commits.length;
       if (!page.more) break;
-      known = page.commits.at(-1).commitId;
+      known = [page.commits.at(-1).commitId];
     }
     const rest = pages.length > 2 ? pages.slice(1) : pages;
     const edge = Math.min(10, Math.floor(rest.length / 2)) || 1;
@@ -681,7 +683,9 @@ async function main() {
     await owner.query('VACUUM ANALYZE');
     // 4. 普通命令：评论、审核（退回修改）、已读、成员变更，各 samples 次。审核要有审批阶段：临时换成默认的一个审核阶段，测完换回
     const policy = (
-      await owner.query('SELECT policy_version FROM admin_private.workspaces WHERE team_id = $1', [seed.teamId])
+      await owner.query('SELECT policy_revision AS policy_version FROM rx_team.workbenches WHERE team_id = $1', [
+        seed.teamId
+      ])
     ).rows[0].policy_version;
     await as(admin, {
       type: 'policy',

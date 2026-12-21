@@ -15,7 +15,7 @@ import {
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
 import { joinTeam } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,

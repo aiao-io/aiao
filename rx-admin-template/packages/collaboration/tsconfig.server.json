@@ -17,6 +17,7 @@
     "src/rows.ts",
     "src/approval.ts",
     "src/transfer.ts",
+    "src/team-commands.ts",
     "src/overrides.ts",
     "src/submission.ts",
     "src/preview.ts",

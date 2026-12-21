@@ -26,7 +26,7 @@ import {
   rpcFailure,
   setTeamMember
 } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { onPlatform, TeamBench } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 

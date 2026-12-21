@@ -21,7 +21,7 @@ import { startEdgeFunction } from './edge-fixture.js';
 import { errorResponse } from './handler.js';
 import { transactionLimits } from './repository.js';
 import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
-import { runOnPlatform } from './team-route.js';
+import { runOnPlatform } from './platform-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 
 /**

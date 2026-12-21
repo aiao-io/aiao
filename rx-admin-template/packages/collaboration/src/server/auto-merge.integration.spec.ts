@@ -15,7 +15,7 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { parseLiftedCommand } from './input.js';
 import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { joinTeam, setTeamMember } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 

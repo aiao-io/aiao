@@ -2,8 +2,8 @@
  * 平台路线（ADMIN-US-290 阶段 E2）：Admin 的 29 种命令里的 13 种上移命令不再经 Admin 的命令入口，客户端（`../team-commands.ts` 的
  * {@link runPlatformCommand}，平台的客户端 `TeamCommitClient` / `TeamPullClient`）把它们发到平台的命令入口（`teamCommitHandler` 装 Admin 的
  * 命令扩展 {@link adminCommandExtension}），平台的回答按客户端的写法翻回 Admin 的形状（成功取结果的 `extension`，拒绝取 Admin 的错误）；
- * Admin 专属命令照旧经 Admin 的命令入口。集成用例与容量基准（`scripts/*-benchmark.mjs`）都经它执行命令，所以放在服务端的构建里
- * （`.testing.ts` 不编进 `dist/server`）。录制上下文的一半在 `team-route.testing.ts`。
+ * Admin 专属命令照旧经 Admin 的命令入口。集成用例与进程内的基准（`bench/member-lock.bench.ts`）经它执行命令，只给测试用
+ * （编进构建的脚本基准另走 `scripts/platform-route.mjs`）。录制上下文的一半在 `team-route.testing.ts`。
  *
  * 客户端「此刻的状态」由这里从库里读：平台 PR 的修订号（用例发的是 Admin 编号的预期修订号，按「落后几个」换到平台的编号，过期的命令照样
  * 过期）、上一份主干保护是否保留批准、记录在哪个命名空间与实体。

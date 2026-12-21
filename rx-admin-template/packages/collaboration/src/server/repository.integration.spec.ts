@@ -28,7 +28,7 @@ import { receiptSweepLimit } from './pg-workspace.js';
 import { pgReads } from './reads.testing.js';
 import { deploySchema } from './schema-deploy.js';
 import { asMember, inviteLifetime, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import {
   registerUsers,

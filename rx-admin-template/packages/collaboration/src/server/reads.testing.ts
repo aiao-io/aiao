@@ -48,7 +48,7 @@ export function pgReads(pool: Pool) {
     return rows.map(taskOf);
   };
   /**
-   * 变更请求的 Admin 修订号（`pull_meta.revision`）：上移命令的用例按它给预期修订号（Admin 的编号），平台路线（`team-route.ts`）
+   * 变更请求的 Admin 修订号（`pull_meta.revision`）：上移命令的用例按它给预期修订号（Admin 的编号），平台路线（`platform-route.testing.ts`）
    * 换成平台的修订号再发；读取层交回的是平台的修订号（客户端发平台命令时作预期值，D-49 第 2 项）。
    */
   const adminRevisions = async (teamId: string, appId: string) =>

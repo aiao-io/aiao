@@ -18,7 +18,7 @@ import {
   type BenchOptions,
   type GoldenContext
 } from './command-golden.testing.js';
-import { RoutedRepository } from './team-route.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 let db: TestDatabase;

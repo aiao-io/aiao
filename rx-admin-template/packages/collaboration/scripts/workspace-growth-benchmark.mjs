@@ -40,8 +40,9 @@ import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
 import { installAdmin } from '../dist/server/server/install.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
-import { RoutedRepository } from '../dist/server/server/team-route.js';
+import { CollaborationRepository } from '../dist/server/server/repository.js';
 import { pgPlatformReads } from './pg-platform-reads.mjs';
+import { platformRepository } from './platform-route.mjs';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';
@@ -179,12 +180,13 @@ async function bulkRound(context, round) {
     operation({ type: 'upload', register: null, taskId, expectedHead: head, commits: [commit] })
   );
   await operation({ type: 'pr', id: taskId, taskId, title: `批量改动 ${round}`, description: '', target: 'shared' });
-  await operation({ type: 'pr_state', prId: taskId, status: 'review', expectedRevision: 0 });
+  const drafted = await repository.pullRevision(admin, seed.teamId, seed.appId, taskId);
+  const reviewing = await operation({ type: 'pr_state', prId: taskId, status: 'review', expectedRevision: drafted });
   let candidateId;
   const candidateMs = await timed(async () => {
-    candidateId = (await operation({ type: 'candidate', prId: taskId, expectedRevision: 1, resolutions: [] }))[
-      'candidateId'
-    ];
+    candidateId = (
+      await operation({ type: 'candidate', prId: taskId, expectedRevision: reviewing['revision'], resolutions: [] })
+    )['candidateId'];
   });
   await repository.operation(
     reviewer,
@@ -508,8 +510,14 @@ async function seedSharedBranch(repository, root) {
     description: '',
     target: 'shared'
   });
-  await operation({ type: 'pr_state', prId: 'seed-pr', status: 'review', expectedRevision: 0 });
-  const { candidateId } = await operation({ type: 'candidate', prId: 'seed-pr', expectedRevision: 1, resolutions: [] });
+  const drafted = await repository.pullRevision(admin, seed.teamId, seed.appId, 'seed-pr');
+  const reviewing = await operation({ type: 'pr_state', prId: 'seed-pr', status: 'review', expectedRevision: drafted });
+  const { candidateId } = await operation({
+    type: 'candidate',
+    prId: 'seed-pr',
+    expectedRevision: reviewing['revision'],
+    resolutions: []
+  });
   const merged = await operation({
     type: 'merge',
     prId: 'seed-pr',
@@ -540,7 +548,8 @@ async function main() {
   const cleanups = [];
   try {
     const pool = await startDatabase(cleanups);
-    const repository = new RoutedRepository(pool);
+    // 十二种上移命令经平台入口（ADMIN-US-290 阶段 E2，`platform-route.mjs`），Admin 专属命令照旧交给仓储
+    const repository = platformRepository(new CollaborationRepository(pool), pool);
     const reader = new CollaborationReader(() => pgReadSource(pool, admin.id), pgPlatformReads(pool, admin.id));
     await repository.initialize(seed);
     const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));
@@ -585,7 +594,8 @@ async function main() {
         committed += size;
         if (committed === size) {
           await operation({ type: 'pr', id: prId, taskId, title: '基准 PR', description: '', target: 'shared' });
-          await operation({ type: 'pr_state', prId, status: 'review', expectedRevision: 0 });
+          const drafted = await repository.pullRevision(admin, seed.teamId, seed.appId, prId);
+          await operation({ type: 'pr_state', prId, status: 'review', expectedRevision: drafted });
         }
       }
       state.head = head;
