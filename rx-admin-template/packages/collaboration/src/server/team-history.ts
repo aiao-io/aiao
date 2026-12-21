@@ -71,12 +71,41 @@ async function seqOf(history: TeamHistoryReads, commitId: string): Promise<numbe
   return chain.kind === 'mainline' && chain.base === commitId ? chain.seq : null;
 }
 
-/** 候选的来源一侧：共同起点之后到来源头的任务提交。 */
-async function taskChainOf(history: TeamHistoryReads, heads: CandidateHeads) {
+/** 共同起点之后到来源头的任务提交（父先于子）与共同起点的主干序号。 */
+interface SourceChain {
+  readonly seq: number;
+  readonly commits: readonly TeamChainCommit[];
+}
+
+/**
+ * 候选的来源一侧：共同起点之后到来源头的任务提交。一键合并在同一条命令里生成候选随即压缩合并，附表在合并之后才写：这时来源头已随合并进了
+ * 主干、却不在第一父链上（平台读任务链得到 `merged`，停在来源头本身），改为沿第一父逐个读回共同起点。
+ */
+async function taskChainOf(history: TeamHistoryReads, heads: CandidateHeads): Promise<SourceChain> {
   const chain = await history.reads.readTaskChain(history.partition, heads.source, chainLimit);
-  if (chain.kind !== 'mainline' || chain.base !== heads.base)
-    throw new Error(`the source ${heads.source} no longer reaches its base ${heads.base}`);
-  return chain;
+  if (chain.kind === 'mainline' && chain.base === heads.base) return chain;
+  if (chain.kind === 'merged' && chain.commitId === heads.source) return squashedChainOf(history, heads);
+  throw new Error(`the source ${heads.source} no longer reaches its base ${heads.base}`);
+}
+
+/** 已压缩进主干的来源：从来源头沿第一父读到共同起点（至多 {@link chainLimit} 步），共同起点必须在主干的第一父链上。 */
+async function squashedChainOf(history: TeamHistoryReads, heads: CandidateHeads): Promise<SourceChain> {
+  const seq = await seqOf(history, heads.base);
+  if (seq === null) throw new Error(`the base ${heads.base} is not on the trunk`);
+  const commits: TeamChainCommit[] = [];
+  for (let id = heads.source; id !== heads.base;) {
+    const [record] = await history.reads.readCommitRecords(history.partition, [id]);
+    if (record === undefined || record.parentIds.length === 0 || commits.length === chainLimit)
+      throw new Error(`the source ${heads.source} no longer reaches its base ${heads.base}`);
+    commits.unshift({
+      commitId: record.commitId,
+      parentIds: record.parentIds,
+      authorId: record.authorId,
+      units: record.units
+    });
+    id = record.parentIds[0];
+  }
+  return { seq, commits };
 }
 
 /** 新预览的历史所要的分支：这条分支登记的起点与原起点（接替过的分支两者不同）。 */

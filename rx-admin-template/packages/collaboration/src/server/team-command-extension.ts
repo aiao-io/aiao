@@ -757,7 +757,8 @@ async function finished(
  * 一键合并的拒绝（ADMIN-US-262 步骤四，契约 C12）：平台在一步里生成候选随即合并，被拒时事务已回滚、读不到候选，所以在平台那一步之前按平台的
  * 候选预览（来源引用此刻与主干合并的结果，同一个事务里紧接着生成的候选就是它）照现行的先后与详情拒绝：有同字段冲突即 `conflict`（详情写明冲突
  * 在哪，至多 100 处，另给总数），检查不通过即 `checks`（逐条写明在哪与说明）。改动超限与分支上的修改已全在主干上由平台随后拒绝（同一个
- * `limit`、`empty`）。
+ * `limit`、`empty`）。平台读不出预览（分支带着已合并的版本即 `ancestry`、改动超限即 `limit` 等，与生成候选相同）时这里不拒绝：平台的
+ * 拒绝不是扩展合规的拒绝，原样抛出会被当成扩展的编程错误；紧接着平台生成候选时以同一个错误拒绝，再经 `refineRefusal` 换成 Admin 的错误。
  */
 async function oneStepRefusal(
   options: AdminCommandOptions,
@@ -766,7 +767,11 @@ async function oneStepRefusal(
   command: Extract<LiftedCommand, { type: 'merge_branch' }>
 ): Promise<void> {
   const { reads, partition } = context;
-  const preview = await reads.readCandidatePreview(partition, `tasks/${command.taskId}`, []);
+  const preview = await reads.readCandidatePreview(partition, `tasks/${command.taskId}`, []).catch((error: unknown) => {
+    if (error instanceof TeamCommitError) return null;
+    throw error;
+  });
+  if (preview === null) return;
   const schema = scene.before.schema;
   const { checks, places } = await adminChecksOf({ checks: options.checks }, reads, partition, schema, preview.delta);
   const reports = await reportsOf({ reads, partition }, preview, checks, places, schema);

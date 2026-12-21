@@ -4,7 +4,13 @@
  * 再确认；`afterCommand` 写 Admin 的附表；`mapError` 与合并说明。最后一组是阶段 E2 的就绪：同一个扩展挂在平台的命令入口上，
  * 上传、建 PR、生成候选、审核与合并照 Admin 的规则走通。
  */
-import type { TeamCandidate, TeamMergePolicy, TeamPull, TeamSubmitResult } from '@aiao/rx-plugin-team';
+import type {
+  TeamCandidate,
+  TeamMergeBranchResult,
+  TeamMergePolicy,
+  TeamPull,
+  TeamSubmitResult
+} from '@aiao/rx-plugin-team';
 import { TeamCommitError, type TeamServerExtension } from '@aiao/rx-plugin-team/server';
 import { MemoryTeamDatabase } from '@aiao/rx-plugin-team/testing';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
@@ -807,6 +813,34 @@ describe('新预览的历史：覆盖标注、重新打开的讨论与一键合�
     await advance(desk, 'plain', category('insert', 'plain', { name: '普通' }));
     const meta = Object.values(state().candidateMeta);
     expect(meta.at(-1)).toMatchObject({ conflicts: [], checks: [], overrides: [] });
+  });
+
+  it('接替过的分支一键合并：附表在合并之后才写，来源已压缩进主干，覆盖标注照样按共同起点之后的分支版本算出', async () => {
+    const { desk, admin: state } = await adminDesk(direct);
+    const start = await advance(desk, 'seed', ...seedUnits);
+    const renamed = await advance(desk, 'rename', category('update', 'cat', { name: '主干的' }, { name: '办公' }));
+    const first = desk.draft(merger, 'next', renamed, [
+      category('update', 'cat', { name: '我的' }, { name: '主干的' })
+    ]);
+    const second = desk.draft(merger, 'next', first.commitId, [category('insert', 'only', { name: '仅分支' })]);
+    await desk.push(merger, 'tasks/next', null, [first, second], {
+      register: { name: 'next', base: renamed, originBase: start }
+    });
+    const { candidate } = await desk.post<TeamMergeBranchResult>(merger, 'pulls/merge-branch', {
+      sourceRef: 'tasks/next',
+      title: 'next',
+      expectedSourceHead: second.commitId
+    });
+    expect(state().candidateMeta[adminKey(desk.partition, candidate.candidateId)].overrides).toEqual([
+      {
+        recordId: 'cat',
+        entity: 'AssetCategory',
+        field: 'name',
+        origin: '办公',
+        main: '主干的',
+        version: { id: renamed, message: 'Merge rename', authorId: merger }
+      }
+    ]);
   });
 });
 
