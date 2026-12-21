@@ -1,7 +1,8 @@
 import { parseCommits } from '../commit.js';
 import { demand, type AuditQuery, type Command, type HistoryQuery } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
-import { mergeMessage } from './team-rules.js';
+import type { LiftedCommandType } from './team-errors.js';
+import { mergeMessage, type AdminOnlyCommand, type LiftedCommand } from './team-rules.js';
 type Rule = (value: unknown) => boolean;
 /** 命令文本的长度上限，与提交消息的上限相同。 */
 const maxText = 10000;
@@ -92,10 +93,45 @@ const resolution: Rule = value => {
   );
 };
 /**
- * 每种命令的字段规则。成员与邀请动作（`model.ts` 的 `MemberAction`）不在这里：ADMIN-US-290 阶段 M 起浏览器直接调用平台的 `rx_team_*`
- * RPC，命令入口收到它们时按不受支持的操作以 `invalid` 拒绝（{@link parseCommand}），令牌不经过命令入口。
+ * Admin 专属命令（16 种）的字段规则。成员与邀请动作（`model.ts` 的 `MemberAction`）不在这里：ADMIN-US-290 阶段 M 起浏览器直接调用平台的
+ * `rx_team_*` RPC，命令入口收到它们时按不受支持的操作以 `invalid` 拒绝（{@link parseCommand}），令牌不经过命令入口。
  */
-const shapes: Record<Command['type'], Record<string, Rule>> = {
+const adminShapes: Record<AdminOnlyCommand['type'], Record<string, Rule>> = {
+  // 共享分支有根（初始化时写下的 baseline 提交），任务与共享分支的头因此从不为空，期望的头都是提交标识
+  task: { id, name: label, expectedHead: id },
+  fork: { id, name: label, taskId: id, expectedHead: id, commits },
+  // 接替登记（ADMIN-US-256）：原起点由服务端从被接替的分支带过去，请求里带它即是多余字段（契约 C09）
+  succeed: { id, taskId: id, expectedHead: id, base: id, commits: chain },
+  // 改名、归档、恢复与删除分支（ADMIN-US-253）：分支标识与预期的状态修订号；改名另带名称，校验同新建分支的名称（去掉首尾空白由引擎做）
+  rename_task: { taskId: id, name: label, expectedRevision: integer },
+  archive_task: { taskId: id, expectedRevision: integer },
+  restore_task: { taskId: id, expectedRevision: integer },
+  delete_task: { taskId: id, expectedRevision: integer },
+  // 分支移交（ADMIN-US-254）：分支标识、预期的状态修订号；发起另带接收方，答复另带接收或拒绝
+  transfer_task: { taskId: id, toId: id, expectedRevision: integer },
+  answer_transfer: { taskId: id, accept: boolean, expectedRevision: integer },
+  cancel_transfer: { taskId: id, expectedRevision: integer },
+  thread: {
+    id,
+    prId: id,
+    candidateId: nullableId,
+    recordId: nullableId,
+    field: nullableId,
+    body: label,
+    required: boolean,
+    mentions: list(id)
+  },
+  reply: { threadId: id, body: label, mentions: list(id) },
+  edit_comment: { threadId: id, commentId: id, body: text, deleted: boolean, expectedRevision: integer },
+  resolve_thread: { threadId: id, resolved: boolean, expectedRevision: integer },
+  subscribe: { prId: id, subscribed: boolean },
+  read_notice: { id }
+};
+/**
+ * 上移命令（13 种）的字段规则：命令入口不收它们（{@link parseCommand}），只有平台命令入口上 Admin 的命令扩展把平台的请求翻成 Admin 命令之后
+ * 用它校验（{@link parseLiftedCommand}，ADMIN-US-290 阶段 E2），内存引擎的单元测试也用它造命令。
+ */
+const liftedShapes: Record<LiftedCommandType, Record<string, Rule>> = {
   policy: {
     stages: list(stage, 20),
     expectedVersion: integer,
@@ -109,21 +145,7 @@ const shapes: Record<Command['type'], Record<string, Rule>> = {
     },
     expectedVersion: integer
   },
-  // 共享分支有根（初始化时写下的 baseline 提交），任务与共享分支的头因此从不为空，期望的头都是提交标识
-  task: { id, name: label, expectedHead: id },
   upload: { taskId: id, expectedHead: id, commits, register: registration },
-  fork: { id, name: label, taskId: id, expectedHead: id, commits },
-  // 接替登记（ADMIN-US-256）：原起点由服务端从被接替的分支带过去，请求里带它即是多余字段（契约 C09）
-  succeed: { id, taskId: id, expectedHead: id, base: id, commits: chain },
-  // 改名、归档、恢复与删除分支（ADMIN-US-253）：分支标识与预期的状态修订号；改名另带名称，校验同新建分支的名称（去掉首尾空白由引擎做）
-  rename_task: { taskId: id, name: label, expectedRevision: integer },
-  archive_task: { taskId: id, expectedRevision: integer },
-  restore_task: { taskId: id, expectedRevision: integer },
-  delete_task: { taskId: id, expectedRevision: integer },
-  // 分支移交（ADMIN-US-254）：分支标识、预期的状态修订号；发起另带接收方，答复另带接收或拒绝
-  transfer_task: { taskId: id, toId: id, expectedRevision: integer },
-  answer_transfer: { taskId: id, accept: boolean, expectedRevision: integer },
-  cancel_transfer: { taskId: id, expectedRevision: integer },
   pr: { id, taskId: id, title, description: text, target: oneOf('shared') },
   // 送审（ADMIN-US-262）：标题与说明的校验同 pr；变更请求的目标只有主干，请求里不接受目标（C12）
   submit: { id, taskId: id, title, description: text, expectedSource: id },
@@ -141,21 +163,6 @@ const shapes: Record<Command['type'], Record<string, Rule>> = {
     expectedRevision: integer
   },
   dismiss: { prId: id, reviewerId: id, reason: label, expectedRevision: integer },
-  thread: {
-    id,
-    prId: id,
-    candidateId: nullableId,
-    recordId: nullableId,
-    field: nullableId,
-    body: label,
-    required: boolean,
-    mentions: list(id)
-  },
-  reply: { threadId: id, body: label, mentions: list(id) },
-  edit_comment: { threadId: id, commentId: id, body: text, deleted: boolean, expectedRevision: integer },
-  resolve_thread: { threadId: id, resolved: boolean, expectedRevision: integer },
-  subscribe: { prId: id, subscribed: boolean },
-  read_notice: { id },
   merge: { prId: id, candidateId: id, expectedSource: id, expectedTarget: id },
   // 批准并合并（ADMIN-US-263 AC#5）：批准与合并的并集；不选阶段，带阶段标识即是多余字段
   approve_merge: {
@@ -171,9 +178,13 @@ const shapes: Record<Command['type'], Record<string, Rule>> = {
 };
 /**
  * 解析器认得的全部命令类型（ADMIN-US-259）：审计事件文案登记表的完备性测试由它与成员与邀请动作（`model.ts` 的 `memberActions`，由平台
- * 成员表与邀请表上的触发器写审计，ADMIN-US-290 阶段 M）取全集，新增命令而不登记文案即失败。
+ * 成员表与邀请表上的触发器写审计，ADMIN-US-290 阶段 M）取全集，新增命令而不登记文案即失败。含上移命令：它们经平台命令入口执行，审计照样由
+ * Admin 的命令扩展写。
  */
-export const commandTypes: readonly Command['type'][] = Object.freeze(Object.keys(shapes) as Command['type'][]);
+export const commandTypes: readonly Command['type'][] = Object.freeze([
+  ...(Object.keys(adminShapes) as Command['type'][]),
+  ...(Object.keys(liftedShapes) as Command['type'][])
+]);
 /**
  * 不写审计的命令（ADMIN-US-259）：订阅与标记通知已读是个人行为，没有追责价值；引擎照常写回执、推进修订号与写通知，只是不追加审计。
  */
@@ -186,14 +197,29 @@ export const systemAuditActions: readonly string[] = Object.freeze(['bootstrap',
 /** 部署命令设置工作台配额的审计动作（ADMIN-US-248，不经命令产生，执行者是部署身份）。 */
 export const setQuotaAction = 'set_quota';
 /**
- * 对不可信 JSON 完整校验，拒绝客户端主体、任意表名和额外属性。登记信息里没有声明原起点的补成 null（ADMIN-US-256）：引擎与审计只见到
- * 一种写法。成员与邀请动作不是命令入口的命令（ADMIN-US-290 阶段 M），与其他不认得的类型一样以「操作不受支持」拒绝。
+ * 对不可信 JSON 完整校验，拒绝客户端主体、任意表名和额外属性：Admin 命令入口只收 16 种 Admin 专属命令（ADMIN-US-290 阶段 E2）。13 种上移
+ * 命令改经平台的命令入口（`teams/...`），成员与邀请动作改由客户端直接调用平台的 `rx_team_*` RPC（阶段 M），与其他不认得的类型一样以
+ * 「操作不受支持」拒绝。登记信息里没有声明原起点的补成 null（ADMIN-US-256）：引擎与审计只见到一种写法。
  */
-export function parseCommand(value: unknown): Command {
+export function parseCommand(value: unknown): AdminOnlyCommand {
+  return parseShaped(value, adminShapes) as AdminOnlyCommand;
+}
+/**
+ * 校验平台命令入口的命令扩展翻出来的上移命令（ADMIN-US-290 阶段 E2），规则同 {@link parseCommand}，只是认 13 种上移命令。
+ *
+ * @param value - 翻译出的 Admin 命令
+ * @returns 校验过的上移命令
+ * @throws CollaborationError 不是上移命令（`invalid`「操作不受支持」），或字段不合法（`invalid`）
+ */
+export function parseLiftedCommand(value: unknown): LiftedCommand {
+  return parseShaped(value, liftedShapes) as LiftedCommand;
+}
+/** 按一组字段规则校验命令：类型不在这组规则里即不受支持。 */
+function parseShaped(value: unknown, shapes: Readonly<Record<string, Record<string, Rule>>>): Command {
   demand(value && typeof value === 'object', 'invalid', '请求格式错误');
   const command = value as Record<string, unknown>;
   demand(typeof command['type'] === 'string' && Object.hasOwn(shapes, command['type']), 'invalid', '操作不受支持');
-  const shape = shapes[command['type'] as Command['type']];
+  const shape = shapes[command['type'] as string];
   demand(object({ type: oneOf(command['type']), operationId: id, ...shape })(command), 'invalid', '请求字段不合法');
   return withOriginBase(command as unknown as Command);
 }

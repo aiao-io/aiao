@@ -2,7 +2,7 @@
  * @fileoverview 阶段 E2 挂在平台命令入口上的 Admin 命令扩展（ADMIN-US-290 阶段 E2，D-49、D-50，平台后续 P6～P8）。
  *
  * 浏览器经平台的客户端直接调平台的命令（`teams/:teamId/apps/:appId/...`），Admin 的规则与收尾在平台的同一个事务里成立，取代阶段 C 的
- * `lifted-commands.ts`（命令入口先跑守卫、再调平台、再收尾）：
+ * 命令入口（已删的 `lifted-commands.ts`：先跑守卫、再调平台、再收尾）：
  * - `beforeUpload` / `beforeCommand`（P6）：平台的请求翻成 Admin 的命令，以只读执行器读命令之前的 Admin 状态（与阶段 C 同一组读取，
  *   `scope.ts` 的 `gatherLifted()`），按 Admin 的先后跑守卫（第一个错误因此与现行一致），算好要在平台那一步之前算的东西（新预览的覆盖标注
  *   与重新打开的讨论、一键合并的预览），连同拒绝详情要用的事实记进 `memo`；
@@ -53,17 +53,17 @@ import { preload } from './content.js';
 import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussion.js';
 import { settle, type EngineOptions } from './engine.js';
 import { approvalPreviews, generatePreview, mergeIntoMain, previewInputs, previewSummary } from './governance.js';
-import { parseCommand } from './input.js';
-import { deferredUsage, oncePerCommand, type UsageHolder } from './lifted-commands.js';
+import { parseLiftedCommand } from './input.js';
 import { announcePolicy } from './membership.js';
 import { PgCommitStore } from './pg-store.js';
 import { PgWorkspaceLoader, PgWorkspaceWriter, type Queryable } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { gatherLifted } from './scope.js';
-import { stateChanges, type WorkspaceChanges } from './state-changes.js';
+import { signalOf, stateChanges } from './state-changes.js';
 import type { RefLock, WorkspaceLoader } from './store.js';
 import type { AdminCommandApp } from './team-app-store.js';
+import { deferredUsage, oncePerCommand, type UsageHolder } from './team-app-wrappers.js';
 import {
   adminErrorOf,
   adminRefusal,
@@ -430,7 +430,7 @@ async function sceneOf(
   await guarded(() => authorize(loader.state, user, 'read'));
   // Admin 的命令解析照旧把关字段（如标题至多 9994 个字符，合并说明要带 `Merge ` 前缀）：翻译出的命令经它再核对一遍
   const translated = await command(loader);
-  const adminCommand = (await guarded(() => parseCommand(JSON.parse(JSON.stringify(translated))))) as LiftedCommand;
+  const adminCommand = await guarded(() => parseLiftedCommand(JSON.parse(JSON.stringify(translated))));
   await gatherLifted(new UnlockedLoader(loader), adminCommand, user);
   const before = structuredClone(loader.state);
   return {
@@ -814,48 +814,6 @@ async function reloaded(app: AdminCommandApp, scene: Scene, events: readonly Tea
   const state = loader.state;
   if (before.approvalBases !== undefined) state.approvalBases = structuredClone(before.approvalBases);
   return state;
-}
-
-/** Admin 变更请求里平台持有的与附表里的字段：两边任一变了就算这条变更请求改了（广播的 `prs` 类别）。 */
-const prPrint = (pr: PullRequest) =>
-  JSON.stringify([
-    pr.taskId,
-    pr.title,
-    pr.description,
-    pr.status,
-    pr.revision,
-    pr.candidateId,
-    pr.subscribers,
-    pr.autoMerge
-  ]);
-
-/** 广播按哪份差异算：Admin 自己写的行，加上平台那一步改到的行（同阶段 C）。 */
-function signalOf(before: Workspace, after: Workspace, admin: WorkspaceChanges): WorkspaceChanges {
-  const prs = Object.values(after.prs);
-  const created = prs.filter(item => !Object.hasOwn(before.prs, item.id));
-  const updated = prs.filter(
-    item => Object.hasOwn(before.prs, item.id) && prPrint(before.prs[item.id]) !== prPrint(item)
-  );
-  const known = new Set(before.reviews.map(item => item.id));
-  const tasks = Object.values(after.tasks);
-  return {
-    ...admin,
-    policy: JSON.stringify(before.policy) === JSON.stringify(after.policy) ? null : after.policy,
-    schema: before.schemaVersion === after.schemaVersion ? null : after.schema,
-    tasks: tasks.filter(item => !Object.hasOwn(before.tasks, item.id)),
-    heads: Object.fromEntries(
-      tasks
-        .filter(item => Object.hasOwn(before.tasks, item.id) && before.tasks[item.id].head !== item.head)
-        .map(item => [item.id, { from: before.tasks[item.id].head, to: item.head }])
-    ),
-    shared: before.head === after.head ? null : { from: before.head, to: after.head },
-    prs: {
-      created,
-      updated: [...updated, ...admin.prs.updated.filter(item => !updated.some(pr => pr.id === item.id))]
-    },
-    candidates: Object.values(after.candidates).filter(item => !Object.hasOwn(before.candidates, item.id)),
-    reviews: after.reviews.filter(item => !known.has(item.id))
-  };
 }
 
 /** 结果里变更请求的修订号换成平台 PR 的修订号（客户端以它作下一条命令的预期修订号）。 */

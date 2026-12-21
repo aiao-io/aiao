@@ -73,7 +73,7 @@ describe('HTTP identity boundary', () => {
     expect(await response.json()).toMatchObject({ error: 'invalid', message: '操作不受支持' });
     expect(repository.operation).not.toHaveBeenCalled();
   });
-  it('hands an upload of exchange records to the repository and refuses old-protocol commits before it', async () => {
+  it('hands a fork of exchange records to the repository and refuses old-protocol commits before it', async () => {
     const commit = taskCommit({
       id: 'c1',
       parent: 'root',
@@ -81,14 +81,23 @@ describe('HTTP identity boundary', () => {
       message: 'First',
       changes: diffAssets({}, { cat: { entity: 'AssetCategory', fields: { name: 'Laptops' } } })
     });
+    // 带提交的 Admin 专属命令是另存分叉；上传改经平台的命令入口（阶段 E2），这里按不受支持拒绝
     const upload = (commits: unknown[]) =>
-      post({ type: 'upload', register: null, operationId: 'op', taskId: 'task', expectedHead: 'root', commits });
+      post({
+        type: 'fork',
+        id: 'fork',
+        name: 'Fork',
+        operationId: 'op',
+        taskId: 'task',
+        expectedHead: 'root',
+        commits
+      });
     expect((await upload([commit])).status).toBe(200);
     expect(repository.operation).toHaveBeenCalledWith(
       user,
       'team',
       'assets',
-      expect.objectContaining({ type: 'upload', register: null, commits: [commit] })
+      expect.objectContaining({ type: 'fork', commits: [commit] })
     );
     vi.mocked(repository.operation).mockClear();
     // 全量记录的旧提交、切片 C 的 ChangeSet 提交（parent / changes / fingerprint）、带合并关联的提交，都在解析时被拒
@@ -118,6 +127,19 @@ describe('HTTP identity boundary', () => {
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({ error: 'invalid' });
     }
+    expect(repository.operation).not.toHaveBeenCalled();
+  });
+  it('no longer accepts the 13 lifted commands: they go through the platform entry (ADMIN-US-290 phase E2)', async () => {
+    const response = await post({
+      type: 'upload',
+      register: null,
+      operationId: 'op',
+      taskId: 'task',
+      expectedHead: 'root',
+      commits: []
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'invalid', message: '操作不受支持', details: {} });
     expect(repository.operation).not.toHaveBeenCalled();
   });
   it('no longer accepts presence as a command: online state is Realtime Presence (ADMIN-US-219)', async () => {

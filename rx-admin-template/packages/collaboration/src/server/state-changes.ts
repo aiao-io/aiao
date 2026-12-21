@@ -245,3 +245,48 @@ export function stateChanges(before: Workspace, after: Workspace): WorkspaceChan
     memberUsage: memberUsageChanges(before, after)
   };
 }
+
+/** Admin 变更请求里平台持有的与附表里的字段：两边任一变了就算这条变更请求改了（广播的 `prs` 类别）。 */
+const prPrint = (pr: PullRequest) =>
+  JSON.stringify([
+    pr.taskId,
+    pr.title,
+    pr.description,
+    pr.status,
+    pr.revision,
+    pr.candidateId,
+    pr.subscribers,
+    pr.autoMerge
+  ]);
+
+/**
+ * 广播按哪份差异算（构建计划 C19，与现行的广播相同）：Admin 自己写的行（通知、审计、订阅者、讨论），加上平台那一步改到的行——新建与改了的
+ * 变更请求、新的候选与审核、分支头与新登记的分支、主干头、策略与数据模式。
+ */
+export function signalOf(before: Workspace, after: Workspace, admin: WorkspaceChanges): WorkspaceChanges {
+  const prs = Object.values(after.prs);
+  const created = prs.filter(item => !Object.hasOwn(before.prs, item.id));
+  const updated = prs.filter(
+    item => Object.hasOwn(before.prs, item.id) && prPrint(before.prs[item.id]) !== prPrint(item)
+  );
+  const known = new Set(before.reviews.map(item => item.id));
+  const tasks = Object.values(after.tasks);
+  return {
+    ...admin,
+    policy: JSON.stringify(before.policy) === JSON.stringify(after.policy) ? null : after.policy,
+    schema: before.schemaVersion === after.schemaVersion ? null : after.schema,
+    tasks: tasks.filter(item => !Object.hasOwn(before.tasks, item.id)),
+    heads: Object.fromEntries(
+      tasks
+        .filter(item => Object.hasOwn(before.tasks, item.id) && before.tasks[item.id].head !== item.head)
+        .map(item => [item.id, { from: before.tasks[item.id].head, to: item.head }])
+    ),
+    shared: before.head === after.head ? null : { from: before.head, to: after.head },
+    prs: {
+      created,
+      updated: [...updated, ...admin.prs.updated.filter(item => !updated.some(pr => pr.id === item.id))]
+    },
+    candidates: Object.values(after.candidates).filter(item => !Object.hasOwn(before.candidates, item.id)),
+    reviews: after.reviews.filter(item => !known.has(item.id))
+  };
+}

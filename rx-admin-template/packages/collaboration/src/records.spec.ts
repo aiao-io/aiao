@@ -5,7 +5,7 @@ import type { Records, Resolution } from './model.js';
 import { assertRecords, canonical, mergeRecords as merge3, sortRecords } from './records.js';
 import { assertRecordsFit, systemFieldOf } from './schema.js';
 import { assetSchema, diffAssets } from './schema.testing.js';
-import { parseCommand } from './server/input.js';
+import { parseCommand, parseLiftedCommand } from './server/input.js';
 /** 资产清单下的三方合并：系统字段按清单认出。 */
 const mergeRecords = (base: Records, source: Records, target: Records, resolutions: Resolution[]) =>
   merge3(base, source, target, resolutions, systemFieldOf(assetSchema));
@@ -126,7 +126,7 @@ describe('three-way data contract', () => {
       changes: diffAssets({}, { c: { entity: 'AssetCategory', fields: { name: 'Laptops' } } })
     });
     const upload = (value: unknown) =>
-      parseCommand({
+      parseLiftedCommand({
         type: 'upload',
         register: null,
         operationId: 'op',

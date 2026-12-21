@@ -176,9 +176,11 @@ describe('fetch 风格的命令处理函数', () => {
       message: 'Big',
       changes: diffAssets({}, records)
     });
+    // 命令入口只收 Admin 专属命令（阶段 E2）：带整批版本的是另存分叉；上传改经平台的命令入口，不在这里
     const body = JSON.stringify({
-      type: 'upload',
-      register: null,
+      type: 'fork',
+      id: 'fork',
+      name: 'Fork',
       operationId: 'op',
       taskId: 'task',
       expectedHead: 'root',
@@ -193,8 +195,7 @@ describe('fetch 风格的命令处理函数', () => {
       'team',
       'assets',
       expect.objectContaining({
-        type: 'upload',
-        register: null,
+        type: 'fork',
         commits: [expect.objectContaining({ commitId: 'big' })]
       })
     );

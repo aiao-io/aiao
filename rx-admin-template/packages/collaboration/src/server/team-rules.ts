@@ -3,7 +3,7 @@
  *
  * 守卫都是纯函数：只读一份 {@link RuleState}、按 Admin 现行的先后拒绝第一项不满足的，什么都不写。三个调用方用同一份：
  * - Admin 引擎（阶段 C 之前的全部命令、阶段 C 起的 16 种 Admin 专属命令）：引擎的局部状态 `Workspace` 就满足 `RuleState`；
- * - 阶段 C 的命令入口在调平台引擎之前的守卫预检（C2，`lifted-commands.ts`）：`RuleState` 由 {@link ruleStateOf} 从平台的形状
+ * - 平台命令入口上命令扩展在平台那一步之前的守卫预检（C2，`team-command-extension.ts`，阶段 C 起）：`RuleState` 由 {@link ruleStateOf} 从平台的形状
  *   （`rx_team` 的工作台、引用、PR、候选、审核与成员）加 Admin 的附表翻出来，第一个错误因此与现行一致；
  * - 平台扩展点上常设的钩子（C3，`team-extension.ts`）：在平台的锁之下再判一次，规则在平台的事务里成立。
  *
@@ -902,6 +902,8 @@ export function schemaGuards(state: Pick<RuleState, 'schemaVersion'>, user: Iden
 
 /** 经平台引擎执行的命令。 */
 export type LiftedCommand = Extract<Command, { type: LiftedCommandType }>;
+/** 由 Admin 引擎执行的 16 种 Admin 专属命令（Admin 命令入口只收它们，`repository.ts`）。 */
+export type AdminOnlyCommand = Exclude<Command, LiftedCommand>;
 
 /**
  * 阶段 C 命令入口的守卫预检（C2）：按命令跑 Admin 现行的守卫，第一个错误因此与现行一致；只读、什么都不写。上传只判 F5 第 1～7 步，

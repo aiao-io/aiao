@@ -16,7 +16,7 @@ import {
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { auditPr } from './engine.js';
-import { parseCommand } from './input.js';
+import { parseLiftedCommand } from './input.js';
 import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
@@ -613,7 +613,7 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     };
     const accepted = await act(state, legacyCommand, owner, 'legacy-operation');
     expect(state.tasks.legacy.originBase).toBeNull();
-    const normalized = parseCommand({
+    const normalized = parseLiftedCommand({
       ...legacyCommand,
       operationId: 'legacy-operation',
       commits: [JSON.parse(JSON.stringify(legacyCommit)) as unknown]

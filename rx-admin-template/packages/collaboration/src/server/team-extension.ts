@@ -11,7 +11,7 @@
  * - `mapError`：公开商品的发布触发器（`ZA282`）与跨工作台的商品标识冲突；`mergeMessage`：`Merge <标题>`。
  *
  * 规则都调 `team-rules.ts`（引擎与阶段 C 的守卫预检用的同一份）。拒绝经 `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与
- * 详情交出。阶段 C 的命令入口另包一层（`lifted-commands.ts`）记事件、处理最后一次重试。
+ * 详情交出。
  */
 import type { TeamCandidate, TeamExtensionBlocker, TeamPull, TeamRecordKey } from '@aiao/rx-plugin-team';
 import {
@@ -71,8 +71,8 @@ import {
 import { teamValueTypeOf } from './team-schema.js';
 
 /**
- * 新预览要读历史预览才算得出的部分（ADMIN-US-290 阶段 C，S5）：接替过的分支「覆盖了主干的更新」的标注。阶段 C 的命令入口在调平台之前、
- * 在同一份三方输入上算好（`lifted-commands.ts`），重新打开锚定的讨论也由它写。
+ * 新预览要读历史预览才算得出的部分（ADMIN-US-290 阶段 C，S5）：接替过的分支「覆盖了主干的更新」的标注。命令扩展（`team-command-extension.ts`）在平台那一步之前、
+ * 在同一份三方输入上算好，重新打开锚定的讨论也由它写。
  */
 export type CandidateHistory = (made: TeamCandidateMade) => { readonly overrides: readonly OverrideMark[] };
 
@@ -805,7 +805,7 @@ function mapError(error: unknown): ReturnType<NonNullable<TeamServerExtension<Ad
  * 平台扩展点上常设的 Admin 扩展（见文件说明）。
  *
  * @param options - 部署级的配额设置
- * @returns 交给平台命令入口（阶段 E2）或阶段 C 命令入口的包装（`lifted-commands.ts`）的扩展
+ * @returns 交给平台命令入口的扩展（阶段 E2，命令扩展 `team-command-extension.ts` 在它外面再包一层）
  *
  * @example
  * ```ts

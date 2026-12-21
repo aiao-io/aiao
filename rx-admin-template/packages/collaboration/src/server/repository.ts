@@ -17,15 +17,15 @@ import { roleIds, rolePresets } from '../roles.js';
 import { unavailable, unavailableReason } from './availability.js';
 import { bootstrap, type EngineOptions } from './engine.js';
 import { setQuotaAction } from './input.js';
-import { deploySchema, runLiftedCommand } from './lifted-commands.js';
 import { PgCommitStore } from './pg-store.js';
 import { PgWorkspaceLoader, PgWorkspaceWriter, type Queryable } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
+import { deploySchema } from './schema-deploy.js';
 import { RetryCommand } from './scope.js';
 import { runCommand } from './service.js';
 import type { CommandStore } from './store.js';
 import { liftedCommandTypes, teamUnavailableReason } from './team-errors.js';
-import type { LiftedCommand } from './team-rules.js';
+import type { AdminOnlyCommand } from './team-rules.js';
 import { teamSchemaOf } from './team-schema.js';
 
 /**
@@ -253,38 +253,23 @@ export class CollaborationRepository {
     });
   }
   /**
-   * 执行一条命令：命令只锁它涉及的行；遇到需要重来的并发情形时整体回滚并重试（最多 {@link attempts} 次）。
+   * 执行一条 Admin 专属命令：命令只锁它涉及的行；遇到需要重来的并发情形时整体回滚并重试（最多 {@link attempts} 次）。
    * 连接池耗尽、连接中断、数据库超时以及重试用尽的并发冲突以 `unavailable` 抛出（可重试的明确错误），事务已整体回滚，
-   * 客户端用同一个操作 ID 重发时按回执裁决，不会重复执行。
+   * 客户端用同一个操作 ID 重发时按回执裁决，不会重复执行。13 种上移命令不经这里（ADMIN-US-290 阶段 E2），改走平台的命令入口
+   * （`team-entry.ts`）；传进来的上移命令按「操作不受支持」拒绝，什么都不写。
    */
-  async operation(user: Identity, teamId: string, appId: string, command: Command) {
-    return this.retried(attempt =>
-      this.transaction(client =>
-        isLifted(command) ?
-          runLiftedCommand(
-            {
-              client,
-              user,
-              teamId,
-              appId,
-              env: { now: Date.now(), id: newId },
-              options: this.options,
-              lastAttempt: attempt >= attempts
-            },
-            command
-          )
-        : this.execute(client, user, teamId, appId, command)
-      )
-    );
+  async operation(user: Identity, teamId: string, appId: string, command: AdminOnlyCommand) {
+    demand(!isLifted(command), 'invalid', '操作不受支持');
+    return this.retried(() => this.transaction(client => this.execute(client, user, teamId, appId, command)));
   }
   /**
    * 整体重试一段工作（最多 {@link attempts} 次）：可重试的冲突（死锁、序列化失败、并发插入同一主键、平台的 `unavailable`、需要重来的
    * 并发情形）再做一次；用尽或不能重试的失败经 surfaced() 交出。
    */
-  private async retried<T>(work: (attempt: number) => Promise<T>): Promise<T> {
+  private async retried<T>(work: () => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await work(attempt);
+        return await work();
       } catch (error) {
         if (attempt >= attempts || !retryable(error)) throw surfaced(error);
       }
@@ -480,10 +465,10 @@ export class CollaborationRepository {
 }
 
 /**
- * 13 种上移命令经平台引擎执行（ADMIN-US-290 阶段 C，`lifted-commands.ts`），其余 16 种由 Admin 引擎执行（构建计划 §4.5）：Admin 引擎从不
+ * 13 种上移命令经平台的命令入口执行（ADMIN-US-290 阶段 E2，`team-entry.ts`），其余 16 种由 Admin 引擎执行（构建计划 §4.5）：Admin 引擎从不
  * 写平台持有的行（`pg-workspace.ts` 的写回守着）。
  */
-const isLifted = (command: Command): command is LiftedCommand =>
+const isLifted = (command: { readonly type: string }): boolean =>
   (liftedCommandTypes as readonly string[]).includes(command.type);
 
 /** 键按字典序排好的 JSON 文本：jsonb 读回来的对象不保留键的先后，比较清单内容时用它。 */
