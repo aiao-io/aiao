@@ -9,7 +9,7 @@ import { TeamCommitError, type TeamServerExtension } from '@aiao/rx-plugin-team/
 import { MemoryTeamDatabase } from '@aiao/rx-plugin-team/testing';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it } from 'vitest';
-import { checkRecords } from '../checks.js';
+import { checkRecords, type RecordCheck } from '../checks.js';
 import type { QuotaSettings, Records, Thread } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import {
@@ -19,7 +19,8 @@ import {
   type AdminAppState,
   type AdminAppStore
 } from './team-app-store.js';
-import { adminTeamExtension } from './team-extension.js';
+import { adminChecksOf, adminTeamExtension, reopenedThreadsKey } from './team-extension.js';
+import { reportsOf, type RefusalReports } from './team-history.js';
 import { teamSchemaOf } from './team-schema.js';
 import { deskMembers, TeamDesk, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
 
@@ -64,11 +65,16 @@ function category(
 }
 
 /** 一个装了 Admin 扩展与 Admin 存储的工作台：Admin 的行按初始化写好（根、配额、第一版 schema_meta）。 */
-async function adminDesk(policy: TeamMergePolicy = oneStage, quota: QuotaSettings = settings) {
+async function adminDesk(
+  policy: TeamMergePolicy = oneStage,
+  quota: QuotaSettings = settings,
+  extend: (extension: TeamServerExtension<AdminAppStore>) => TeamServerExtension<AdminAppStore> = base => base,
+  checks?: RecordCheck
+) {
   const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
   });
-  const extension = adminTeamExtension({ quota });
+  const extension = extend(adminTeamExtension({ quota, ...(checks === undefined ? {} : { checks }) }));
   const desk = new TeamDesk<AdminAppStore, AdminAppState>({
     database,
     extension,
@@ -552,5 +558,197 @@ describe('阶段 E2 的就绪：同一个扩展挂在平台的命令入口上（
     // 已合并的分支不再收推送：平台的 source_merged
     const error = await teamRejection(push(desk, owner, 'e2', [category('insert', 'c-late', { name: 'late' })]));
     expect(error.details['problem']).toBe('source_merged');
+  });
+});
+
+/**
+ * 新预览要读历史才算得出的东西，按平台的数据在 `afterCommand` 里算（阶段 E2 的 T25）：接替过的分支「覆盖了主干的更新」、锚定的记录变了而要重新
+ * 打开的已解决必须处理讨论，与一键合并被拒时的冲突、检查详情。算法与金样是 `succession-trace.spec.ts` 里 Admin 自己的预览引擎的结果。
+ */
+describe('新预览的历史：覆盖标注、重新打开的讨论与一键合并的详情（T25）', () => {
+  const seedUnits = [category('insert', 'cat', { name: '办公' })];
+
+  /** 经一键合并把一条新分支的修改并进主干，返回新的主干头。 */
+  async function advance(desk: Desk, branch: string, ...units: TeamUnit[]) {
+    await register(desk, merger, branch, [units]);
+    await desk.post(merger, 'pulls/merge-branch', {
+      sourceRef: `tasks/${branch}`,
+      title: branch,
+      expectedSourceHead: desk.head(`tasks/${branch}`)
+    });
+    return desk.head(trunkRef) ?? '';
+  }
+
+  /** 接替分支：新起点 `base`、原起点 `originBase`，版本链直接接在新起点上。 */
+  async function succeed(desk: Desk, branch: string, base: string, originBase: string, units: TeamUnit[]) {
+    const commit = desk.draft(owner, branch, base, units);
+    await desk.push(owner, `tasks/${branch}`, null, [commit], { register: { name: branch, base, originBase } });
+    return commit.commitId;
+  }
+
+  const overridesOf = (desk: Desk, state: () => AdminAppState, pullId: string) => {
+    const meta = state().pullMeta[adminKey(desk.partition, pullId)];
+    return state().candidateMeta[adminKey(desk.partition, meta.candidateId ?? '')].overrides;
+  };
+
+  it('更新时保留自己的值：送审生成的预览标出这处覆盖，写明原起点的值、被覆盖的主干值与改它的主干版本', async () => {
+    const { desk, admin: state } = await adminDesk(direct);
+    const start = await advance(desk, 'seed', ...seedUnits);
+    const renamed = await advance(desk, 'rename', category('update', 'cat', { name: '主干的' }, { name: '办公' }));
+    await succeed(desk, 'next', renamed, start, [
+      category('update', 'cat', { name: '我的' }, { name: '主干的' }),
+      category('insert', 'only', { name: '仅分支' })
+    ]);
+    await submit(desk, owner, 'next');
+    expect(overridesOf(desk, state, 'pr-next')).toEqual([
+      {
+        recordId: 'cat',
+        entity: 'AssetCategory',
+        field: 'name',
+        origin: '办公',
+        main: '主干的',
+        version: { id: renamed, message: 'Merge rename', authorId: merger }
+      }
+    ]);
+  });
+
+  it('整条记录的覆盖：分支删除了主干改过的记录', async () => {
+    const { desk, admin: state } = await adminDesk(direct);
+    const start = await advance(desk, 'seed', ...seedUnits);
+    const renamed = await advance(desk, 'rename', category('update', 'cat', { name: '主干的' }, { name: '办公' }));
+    await succeed(desk, 'next', renamed, start, [category('delete', 'cat', null, { name: '主干的' })]);
+    await submit(desk, owner, 'next');
+    expect(overridesOf(desk, state, 'pr-next')).toEqual([
+      {
+        recordId: 'cat',
+        entity: 'AssetCategory',
+        field: null,
+        origin: { entity: 'AssetCategory', fields: { name: '办公' } },
+        main: { entity: 'AssetCategory', fields: { name: '主干的' } },
+        version: { id: renamed, message: 'Merge rename', authorId: merger }
+      }
+    ]);
+  });
+
+  it('从未更新过的分支送审：没有覆盖标注；主干此后改过同一字段也一样', async () => {
+    const { desk, admin: state } = await adminDesk(direct);
+    await advance(desk, 'seed', ...seedUnits);
+    await register(desk, owner, 'mine', [[category('update', 'cat', { name: '我的' }, { name: '办公' })]]);
+    await advance(desk, 'rename', category('update', 'cat', { name: '主干的' }, { name: '办公' }));
+    await submit(desk, owner, 'mine');
+    expect(overridesOf(desk, state, 'pr-mine')).toEqual([]);
+  });
+
+  it('重新生成的预览上：锚定的记录变了的已解决必须处理讨论重新打开，没变的与不必须处理的不动', async () => {
+    const captured: (ReadonlyMap<string, readonly string[]> | undefined)[] = [];
+    const { desk, admin: state } = await adminDesk(direct, settings, base => ({
+      ...base,
+      afterCommand: async (context, event) => {
+        const effects = await base.afterCommand?.(context, event);
+        captured.push(context.memo.get(reopenedThreadsKey) as ReadonlyMap<string, readonly string[]> | undefined);
+        return effects;
+      }
+    }));
+    await advance(desk, 'seed', ...seedUnits);
+    await register(desk, owner, 'mine', [
+      [category('update', 'cat', { name: '我的' }, { name: '办公' }), category('insert', 'only', { name: '仅分支' })]
+    ]);
+    const { candidate } = await submit(desk, owner, 'mine');
+    const thread = (id: string, recordId: string, required: boolean, resolved: boolean): Thread => ({
+      id,
+      prId: 'pr-mine',
+      candidateId: candidate.candidateId,
+      recordId,
+      field: 'name',
+      required,
+      resolved,
+      resolvedCandidateId: null,
+      revision: 0,
+      comments: []
+    });
+    for (const item of [
+      thread('required-cat', 'cat', true, true),
+      thread('required-only', 'only', true, true),
+      thread('comment-cat', 'cat', false, true),
+      thread('open-cat', 'cat', true, false)
+    ])
+      state().threads[adminKey(desk.partition, item.id)] = item;
+    await advance(desk, 'rename', category('update', 'cat', { name: '主干的' }, { name: '办公' }));
+    const { pull } = await desk.get<{ pull: TeamPull }>(owner, 'pulls/pr-mine');
+    const result = await desk.post<TeamCandidate>(owner, 'pulls/pr-mine/candidates', {
+      expectedRevision: pull.revision,
+      resolutions: [{ namespace: 'assets', entity: 'AssetCategory', entityId: 'cat', field: 'name', choice: 'target' }]
+    });
+    expect(result.candidateId).not.toBe(candidate.candidateId);
+    expect(captured.at(-1)?.get('pr-mine')).toEqual(['required-cat']);
+  });
+
+  /** 合并阻塞的钩子里按候选预览现算冲突与检查详情（命令入口的一键合并拒绝用同一份算法），记在 `reports` 里。 */
+  const reporting =
+    (reports: RefusalReports[], checks?: RecordCheck) => (base: TeamServerExtension<AdminAppStore>) => ({
+      ...base,
+      mergeBlockers: async (
+        context: Parameters<NonNullable<TeamServerExtension<AdminAppStore>['mergeBlockers']>>[0],
+        pull: TeamPull,
+        status: Parameters<NonNullable<TeamServerExtension<AdminAppStore>['mergeBlockers']>>[2]
+      ) => {
+        const { reads, partition } = context;
+        if (status.candidate !== null) {
+          const preview = await reads.readCandidatePreview(partition, pull.sourceRef, status.candidate.resolutions);
+          const found = await adminChecksOf({ checks }, reads, partition, assetSchema, preview.delta);
+          reports.push(await reportsOf({ reads, partition }, preview, found.checks, found.places, assetSchema));
+        }
+        return (await base.mergeBlockers?.(context, pull, status)) ?? [];
+      }
+    });
+
+  it('冲突在哪：记录、字段、实体与来源一侧的显示名，总数另给；没有检查就没有检查详情', async () => {
+    const reports: RefusalReports[] = [];
+    const { desk } = await adminDesk(direct, settings, reporting(reports));
+    await advance(desk, 'seed', ...seedUnits);
+    await register(desk, merger, 'mine', [[category('update', 'cat', { name: '我的' }, { name: '办公' })]]);
+    await advance(desk, 'rename', category('update', 'cat', { name: '主干的' }, { name: '办公' }));
+    await submit(desk, merger, 'mine');
+    await desk.get(owner, 'pulls/pr-mine');
+    expect(reports.at(-1)).toEqual({
+      conflictReport: {
+        conflictCount: 1,
+        conflicts: [{ recordId: 'cat', field: 'name', entity: 'AssetCategory', title: '我的' }]
+      }
+    });
+  });
+
+  it('一键合并检查不通过（部署注入的特殊业务检查）：合并阻塞为 ext:checks，检查详情写明在哪（记录、字段、说明、实体与显示名）', async () => {
+    const reports: RefusalReports[] = [];
+    const forbidden: RecordCheck = ({ changed }) =>
+      changed
+        .filter(record => record.after?.fields['name'] === '禁用')
+        .map(record => ({ recordId: record.id, field: 'name', message: '名称必须唯一' }));
+    const { desk } = await adminDesk(direct, settings, reporting(reports, forbidden), forbidden);
+    await advance(desk, 'seed', ...seedUnits);
+    await register(desk, merger, 'bad', [[category('insert', 'bad', { name: '禁用' })]]);
+    const error = await teamRejection(
+      desk.post(merger, 'pulls/merge-branch', {
+        sourceRef: 'tasks/bad',
+        title: 'bad',
+        expectedSourceHead: desk.head('tasks/bad')
+      })
+    );
+    expect(error.code).toBe('blocked');
+    expect(error.details['extension']).toEqual([{ reason: 'ext:checks', details: { count: 1 } }]);
+    expect(reports.at(-1)).toEqual({
+      checkReport: {
+        checkCount: 1,
+        checks: [{ recordId: 'bad', field: 'name', message: '名称必须唯一', entity: 'AssetCategory', title: '禁用' }]
+      }
+    });
+  });
+
+  it('一键合并通过：没有冲突与检查时不记详情，合并之后 candidate_meta 照常写（带特殊业务检查的结果为空）', async () => {
+    const { desk, admin: state } = await adminDesk(direct);
+    await advance(desk, 'seed', ...seedUnits);
+    await advance(desk, 'plain', category('insert', 'plain', { name: '普通' }));
+    const meta = Object.values(state().candidateMeta);
+    expect(meta.at(-1)).toMatchObject({ conflicts: [], checks: [], overrides: [] });
   });
 });

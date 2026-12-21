@@ -684,7 +684,8 @@ function readsOf(store: TeamPullStore): TeamHookReads {
     listPulls: (partition, limit) => store.listPulls(partition, limit),
     readCandidates: (partition, ids) => store.readCandidates(partition, ids),
     readReviews: (partition, pullId) => store.readReviews(partition, pullId),
-    readPull: (partition, pullId) => store.readPull(partition, pullId, false)
+    readPull: (partition, pullId) => store.readPull(partition, pullId, false),
+    readCandidatePreview: () => Promise.reject(new Error('the guard pre-checks never read a candidate preview'))
   };
 }
 
