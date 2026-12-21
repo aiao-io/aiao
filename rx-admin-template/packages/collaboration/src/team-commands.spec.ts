@@ -288,7 +288,7 @@ describe('Admin 命令到平台调用的映射', () => {
       entityId: 'asset-1'
     });
   });
-  it('review：批准与要求修改带决定、候选与原因（没有候选时不带）；撤销别人的阻塞意见是 dismiss', async () => {
+  it('review：批准与要求修改带决定、候选、原因与看到的分支头（没有候选时不带候选）；撤销别人的阻塞意见是 dismiss', async () => {
     const { clients, pulls } = fakeClients();
     const review = {
       type: 'review',
@@ -306,11 +306,18 @@ describe('Admin 命令到平台调用的映射', () => {
       verdict: 'request_changes',
       candidateId: 'cand',
       reason: '再改改',
-      expectedRevision: 3
+      expectedRevision: 3,
+      expectedSourceHead: 'h2'
     });
     await run(clients, { ...review, candidateId: null, decision: 'approve' });
     const sent = pulls.review.mock.calls.at(-1)![2];
-    expect(sent).toEqual({ operationId, verdict: 'approve', reason: '再改改', expectedRevision: 3 });
+    expect(sent).toEqual({
+      operationId,
+      verdict: 'approve',
+      reason: '再改改',
+      expectedRevision: 3,
+      expectedSourceHead: 'h2'
+    });
     expect('candidateId' in sent).toBe(false);
     await run(clients, {
       type: 'dismiss',

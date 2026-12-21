@@ -351,6 +351,8 @@ async function dispatch(
           verdict: command.decision,
           expectedRevision: command.expectedRevision,
           reason: command.reason,
+          // 审核的就是用户看到的那个版本（平台后续 P9，D-51 第 1 项）：带上看到的分支头，来源前进了即「版本已变化」
+          expectedSourceHead: command.expectedSource,
           ...(command.candidateId === null ? {} : { candidateId: command.candidateId })
         })
       );

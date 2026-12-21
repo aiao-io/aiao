@@ -1611,8 +1611,6 @@ async function assertF3Storage(): Promise<void> {
  * - 平台在 Admin 的钩子之前就拒绝的几种绕过界面的请求，按平台的先后与说法：已合并的分支先报终态（同事推送、带过期的头推送）；邮箱未验证的
  *   成员与非成员同样报没有权限；首次推送的预期头不是起点报父链不连续（客户端首次推送照平台的写法不带预期头）；批次的形状（不是普通版本、
  *   不连成链、空批次、超过 100 个）报平台的说法；批准不带合并预览、撤销不带理由报字段不合法；
- * - 审核不再核对客户端看到的来源头（平台的审核请求不带它，平台核对批准的合并预览仍是当前的）：带过期来源头的批准被接受，同一场景随后几步
- *   的审核修订号与标识随之顺延。
  */
 const platformRevisionCommands = new Set(['submit', 'pr_state', 'candidate', 'auto_merge']);
 const platformDeltas: readonly { readonly scenario: string; readonly step: string }[] = [
@@ -1624,10 +1622,7 @@ const platformDeltas: readonly { readonly scenario: string; readonly step: strin
   { scenario: 'up-refuse', step: 'a batch whose versions do not chain' },
   { scenario: 'up-refuse', step: 'an empty batch' },
   { scenario: 'up-refuse', step: '101 versions in one push' },
-  { scenario: 'review', step: 'approval with a stale expected source' },
-  { scenario: 'review', step: 'approval with a stale reviewer revision' },
   { scenario: 'review', step: 'approval without a preview id' },
-  { scenario: 'review', step: 'request changes' },
   { scenario: 'dismiss', step: 'dismiss without a reason' }
 ];
 

@@ -251,14 +251,15 @@ async function adminCommandOf(
           reason,
           expectedRevision
         };
-      // 平台的审核请求不带预期的来源头（平台核对批准的候选仍是当前的）：Admin 的守卫取分支此刻的头
+      // 审核带客户端看到的来源头（平台后续 P9）：Admin 的守卫照现行核对；没带时取分支此刻的头（平台照样核对候选仍是当前的）
       const pr = adminPr();
+      const seen = typeof input['expectedSourceHead'] === 'string' ? input['expectedSourceHead'] : undefined;
       return {
         type: 'review',
         operationId,
         prId,
         candidateId: (input['candidateId'] as string | null | undefined) ?? null,
-        expectedSource: pr === undefined ? '' : (reads.admin.tasks[pr.taskId]?.head ?? ''),
+        expectedSource: seen ?? (pr === undefined ? '' : (reads.admin.tasks[pr.taskId]?.head ?? '')),
         decision: input['verdict'] === 'approve' ? 'approve' : 'request_changes',
         reason,
         expectedRevision
