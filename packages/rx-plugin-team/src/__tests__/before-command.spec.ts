@@ -126,8 +126,9 @@ describe('beforeCommand 与 memo（P6）', () => {
     const refined: TeamServerExtension<DeskTx> = {
       ...extension(seen),
       beforeCommand: async ({ memo }, request) => void memo.set('facts', { command: request.command, current: 7 }),
-      refineRefusal: (error, memo) => {
+      refineRefusal: (error, memo, command) => {
         if (broken) return 'not an error' as never;
+        expect(command).toBe('close');
         const facts = memo.get('facts') as { command: string; current: number } | undefined;
         if (facts === undefined) return error;
         return teamExtensionError('conflict', 'ext:stale', '数据已经变了，请刷新', {

@@ -391,7 +391,7 @@ async function withReceipt<X, T extends object>(
       await store.writePullReceipt(partition, body.operationId, stored, new Date(now), expired);
       return result;
     },
-    memo
+    { memo, command }
   );
 }
 

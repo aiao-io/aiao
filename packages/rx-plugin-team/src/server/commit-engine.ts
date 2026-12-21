@@ -566,6 +566,6 @@ export async function uploadTeamCommits<X>(
       const lock = push ? () => pushLocks(store, command, { userId, now }) : () => plainLocks(store, command);
       return uploadIn(store, userId, command, receipts, hooks, lock);
     },
-    memo
+    { memo, command: 'upload' }
   );
 }

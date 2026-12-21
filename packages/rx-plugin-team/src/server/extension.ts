@@ -479,9 +479,14 @@ export interface TeamServerExtension<X = void> {
   /**
    * 纯函数、同步（Admin ADMIN-US-290 阶段 E2 的平台后续 P8）：一条写命令以 {@link TeamCommitError} 失败、事务回滚之后，拿到这条命令的
    * `memo`（`beforeUpload` / `beforeCommand` 记下的命令之前的状态），可以换成带应用自己的说明与详情的错误（码仍是平台的）。交回的不是
-   * {@link TeamCommitError}（或抛错）即 {@link TeamExtensionFault}（`refineRefusal`）。不认识的原样交回
+   * {@link TeamCommitError}（或抛错）即 {@link TeamExtensionFault}（`refineRefusal`）。不认识的原样交回。在第一个钩子之前就拒绝的（成员资格、
+   * 终态的来源、幂等键）`memo` 是空的，`command` 说明是哪条命令
    */
-  readonly refineRefusal?: (error: TeamCommitError, memo: ReadonlyMap<string, unknown>) => TeamCommitError;
+  readonly refineRefusal?: (
+    error: TeamCommitError,
+    memo: ReadonlyMap<string, unknown>,
+    command: TeamCommandName
+  ) => TeamCommitError;
   /**
    * 纯函数、同步（Admin ADMIN-US-290 阶段 C 的平台后续 P3）：合并提交的说明。合并、一键合并、批准并合并与自动合并都经同一个合并
    * 步骤，双父合并与压缩合并都用它，拿到的是合并之前的 PR（副本）。交回的要是 1～10000 个字符、不是空白、不含 NUL 的文本，否则
@@ -624,14 +629,14 @@ export async function runExtended<X, T>(
   database: TeamPullDatabase<X>,
   extension: TeamServerExtension<X> | undefined,
   work: (store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>,
-  memo?: ReadonlyMap<string, unknown>
+  refusal?: { readonly memo: ReadonlyMap<string, unknown>; readonly command: TeamCommandName }
 ): Promise<T> {
   if (extension === undefined) return database.transaction(work);
   try {
     return await database.transaction(work);
   } catch (error) {
     const classified = classifiedError(error, extension.mapError);
-    throw memo === undefined ? classified : refinedRefusal(classified, extension.refineRefusal, memo);
+    throw refusal === undefined ? classified : refinedRefusal(classified, extension.refineRefusal, refusal);
   }
 }
 
@@ -639,12 +644,12 @@ export async function runExtended<X, T>(
 function refinedRefusal(
   error: unknown,
   hook: TeamServerExtension<unknown>['refineRefusal'],
-  memo: ReadonlyMap<string, unknown>
+  refusal: { readonly memo: ReadonlyMap<string, unknown>; readonly command: TeamCommandName }
 ): unknown {
   if (hook === undefined || !(error instanceof TeamCommitError)) return error;
   let refined: unknown;
   try {
-    refined = hook(error, memo);
+    refined = hook(error, refusal.memo, refusal.command);
   } catch (cause) {
     return new TeamExtensionFault('refineRefusal', 'refineRefusal 抛错', { cause });
   }
