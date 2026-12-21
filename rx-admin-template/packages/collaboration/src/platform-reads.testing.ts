@@ -12,7 +12,8 @@ import {
   type TeamPullListItem,
   type TeamPullPageQuery,
   type TeamPullView,
-  type TeamReview
+  type TeamReview,
+  type TeamWorkbench
 } from '@aiao/rx-plugin-team';
 import type { PlatformReads } from './platform-reads.js';
 
@@ -95,10 +96,30 @@ export function teamReview(
   };
 }
 
+/**
+ * 一个平台工作台：主干 `shared`、数据模式版本 1、规则版本 2、一个审核阶段（一人批准即可、不指定审核人、不保留批准）、档位 `review`；
+ * `overrides` 改其余的。
+ *
+ * @param overrides - 覆盖的字段
+ * @returns 平台工作台
+ */
+export function teamWorkbench(overrides: Partial<TeamWorkbench> = {}): TeamWorkbench {
+  return {
+    trunk: 'shared',
+    schema: { version: 1, entities: [] },
+    policy: { stages: [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }], keepApprovals: false },
+    policyRevision: 2,
+    protection: 'review',
+    ...overrides
+  };
+}
+
 /** {@link memoryPlatform} 的夹具。 */
 export interface PlatformFixture {
   /** 分区里的全部 PR。 */
   readonly pulls?: readonly TeamPull[];
+  /** 工作台（`GET workbench`）：不给时是 {@link teamWorkbench} 的缺省值；`null` 是分区还没有登记工作台。 */
+  readonly workbench?: TeamWorkbench | null;
   /** 各 PR 的审核记录，以 PR 标识为键。 */
   readonly reviews?: Readonly<Record<string, readonly TeamReview[]>>;
   /** 收件箱里的 PR 标识（按给定的顺序）。 */
@@ -108,7 +129,9 @@ export interface PlatformFixture {
   /** 提交下发：按请求给出一页。 */
   readonly download?: (request: Parameters<PlatformReads['commits']['download']>[1]) => TeamCommitPage;
   /** 让某个读取方法失败：方法名到错误。 */
-  readonly failures?: Readonly<Partial<Record<'listPage' | 'read' | 'inbox' | 'receipt' | 'download', Error>>>;
+  readonly failures?: Readonly<
+    Partial<Record<'listPage' | 'read' | 'inbox' | 'receipt' | 'workbench' | 'download', Error>>
+  >;
 }
 
 /** 替身记下的一次调用：方法名与参数（分区之外）。 */
@@ -189,6 +212,11 @@ export function memoryPlatform(fixture: PlatformFixture = {}): {
         calls.push({ method: 'inbox', args: [] });
         fail('inbox');
         return (fixture.inbox ?? []).map(id => item(found(id)));
+      },
+      async workbench() {
+        calls.push({ method: 'workbench', args: [] });
+        fail('workbench');
+        return fixture.workbench === undefined ? teamWorkbench() : fixture.workbench;
       },
       async receipt(_partition: TeamCommitPartition, operationId: string) {
         calls.push({ method: 'receipt', args: [operationId] });

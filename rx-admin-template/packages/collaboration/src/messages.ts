@@ -758,6 +758,7 @@ export const collaborationEnglish: Record<string, string> = {
   审计归档规则至少要按天数或按条数之一: 'An audit archive rule needs an age in days, a per-workbench count, or both',
   审计归档策略的取值不合法: 'An audit archive policy setting is invalid',
   '读取工作台数据失败，请稍后重试': 'Could not read workbench data. Try again later',
+  工作台还没有根版本: 'The workbench has no root version yet',
   工作台副本配置不正确: 'The workbench database is not configured correctly',
   '已复制到分支，尚未推送': 'Copied into the branch; not pushed yet',
   '已放弃修改，分支回到上一个版本': 'Changes discarded; the branch is back at its last version',

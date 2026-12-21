@@ -361,11 +361,13 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
         name: 'rx_caller_scopes(p_permission text)',
         clients: 'anon [EXECUTE], authenticated [EXECUTE]'
       },
-      { kind: 'relation', name: 'rx_team_refs', clients: 'authenticated [SELECT]' }
+      { kind: 'relation', name: 'rx_team_refs', clients: 'authenticated [SELECT]' },
+      { kind: 'relation', name: 'rx_team_candidates', clients: 'authenticated [SELECT]' }
     ]);
     const baseline = await readInstallBaseline();
     expect(baseline.functions['rx_caller_scopes(p_permission text)'].executableBy).toEqual(['anon', 'authenticated']);
     expect(baseline.relations['rx_team_refs'].privileges).toMatchObject({ anon: [], authenticated: ['SELECT'] });
+    expect(baseline.relations['rx_team_candidates'].privileges).toMatchObject({ anon: [], authenticated: ['SELECT'] });
   });
 
   it('客户端对 rx_team 的访问：模式的 USAGE、表与视图的任何权限（含列权限）、序列的权限，访客与登录账号逐个查（PUBLIC 的授权两者都算）', () => {

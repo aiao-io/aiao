@@ -341,6 +341,10 @@
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
+    "rx_team_commit_root(p_team_id text, p_app_id text)": {
+      "executableBy": ["authenticated"],
+      "securityDefiner": true
+    },
     "rx_team_commits(p_team_id text, p_app_id text, p_ids text[])": {
       "executableBy": ["authenticated"],
       "securityDefiner": true
@@ -1221,6 +1225,16 @@
         "anon": [],
         "rx_team_commands": ["SELECT", "INSERT", "UPDATE"],
         "admin_collaboration": ["SELECT", "INSERT", "UPDATE"]
+      }
+    },
+    "rx_team_candidates": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
       }
     },
     "rx_team_refs": {

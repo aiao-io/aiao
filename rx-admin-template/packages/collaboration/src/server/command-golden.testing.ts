@@ -387,8 +387,67 @@ export async function readAs(
   }
 }
 
+/**
+ * 以迁移所有者在只读事务里读一组查询（读平台的表）：金样录的是阶段 C 之前的行形状，阶段 E2 把工作区行与分支行里读平台表的列（数据模式版本、
+ * 规则、根、`in_archive`）挪出了客户端能读的视图，录制与回放改在这里直读 `rx_team`（测试自己是迁移所有者，不是客户端读取路径）。
+ *
+ * @param pool - 连接池
+ * @param queries - 语句与参数
+ */
+async function readOwner(
+  pool: pg.Pool,
+  queries: readonly (readonly [sql: string, params: readonly unknown[]])[]
+): Promise<Record<string, unknown>[][]> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const results: Record<string, unknown>[][] = [];
+    for (const [sql, params] of queries)
+      results.push((await client.query<Record<string, unknown>>(sql, [...params])).rows);
+    return results;
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
 /** 一行投影：列名到取值。 */
 type Row = Record<string, unknown>;
+
+/**
+ * 金样里 `admin_workspaces` 的行形状（阶段 C 之前的十五列）：工作区行 × 平台的工作台、主干头、根与版本行。阶段 E2 起客户端读的视图只剩
+ * 其中不读平台表的列，这一份读法给录制与回放用（以迁移所有者读）。
+ */
+const workspaceRows = `
+  SELECT w.team_id, w.app_id, w.name, b.schema_version, b.policy_revision AS policy_version, b.policy -> 'stages' AS policy_stages,
+    r.head, v.revision, v.audit_count,
+    (SELECT c.commit_id FROM rx_team.commits c
+      WHERE c.team_id = w.team_id AND c.app_id = w.app_id AND cardinality(c.parent_ids) = 0) AS root,
+    v.mainline_versions, v.storage_bytes, w.quota_versions, w.quota_storage,
+    coalesce((b.policy ->> 'keepApprovals')::boolean, false) AS policy_keep_approvals
+  FROM admin_private.workspaces w
+  JOIN rx_team.workbenches b ON b.team_id = w.team_id AND b.app_id = w.app_id
+  JOIN rx_team.refs r ON r.team_id = w.team_id AND r.app_id = w.app_id AND r.ref = b.trunk
+  JOIN public.admin_workspace_versions v ON v.team_id = w.team_id AND v.app_id = w.app_id
+  WHERE w.team_id = $1 AND w.app_id = $2`;
+/** 金样里 `admin_tasks` 的行形状（阶段 C 之前的列，含 `in_archive`）：同 {@link workspaceRows}。 */
+const taskRows = `
+  SELECT t.team_id, t.app_id, t.id, st.name, st.owner_id, t.base, t.origin_task_id, r.head, t.seq,
+    t.succeeded_from, t.origin_base, n.id AS succeeded_by,
+    st.archived_at, st.deleted_at, st.revision AS state_revision, st.changed_at AS state_changed_at,
+    st.changed_by AS state_changed_by,
+    st.deleted_at IS NOT NULL AS deleted,
+    (st.archived_at IS NOT NULL OR n.id IS NOT NULL OR EXISTS (
+      SELECT 1 FROM rx_team.pulls p
+      WHERE p.team_id = t.team_id AND p.app_id = t.app_id AND p.source_ref = 'tasks/' || t.id AND p.state = 'merged'
+    )) AS in_archive,
+    st.past_owners, st.version_authors, st.transfer_to, st.transfer_by, st.transfer_at
+  FROM admin_private.tasks t
+  JOIN admin_private.task_states st ON st.team_id = t.team_id AND st.app_id = t.app_id AND st.task_id = t.id
+  JOIN rx_team.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
+  LEFT JOIN admin_private.tasks n ON n.team_id = t.team_id AND n.app_id = t.app_id AND n.succeeded_from = t.id
+  WHERE t.team_id = $1 AND t.app_id = $2
+  ORDER BY t.seq`;
 
 /** 服务端生成标识的投影与种类：按 `seq`（生成顺序）给新标识编号，同一份用例在阶段 C 之后编出同样的号。 */
 const generated: readonly (readonly [view: string, kind: string])[] = [
@@ -407,12 +466,14 @@ const generated: readonly (readonly [view: string, kind: string])[] = [
  */
 export async function labelServerIds(context: GoldenContext, bench: Bench): Promise<void> {
   const scope = [bench.teamId, bench.appId];
-  const [workspace, ...lists] = await readAs(context.db.pool, of(bench, 'admin'), [
-    ['SELECT root FROM public.admin_workspaces WHERE team_id = $1 AND app_id = $2', scope],
-    ...generated.map(
+  const [workspace] = await readOwner(context.db.pool, [[`SELECT root FROM (${workspaceRows}) x`, scope]]);
+  const lists = await readAs(
+    context.db.pool,
+    of(bench, 'admin'),
+    generated.map(
       ([view]) => [`SELECT id FROM public.${view} WHERE team_id = $1 AND app_id = $2 ORDER BY seq`, scope] as const
     )
-  ]);
+  );
   const root = workspace[0]?.['root'];
   if (typeof root !== 'string') throw new Error(`Workbench ${bench.slug} has no root`);
   bench.labels.set(root, '<root>');
@@ -437,8 +498,6 @@ interface Mark {
 
 /** 录进金样的投影：名字、主键列与读法（以管理员身份读 `public` 的投影与读取函数）。 */
 const projections: readonly (readonly [name: string, key: readonly string[], sql: string])[] = [
-  ['admin_workspaces', ['team_id'], 'SELECT * FROM public.admin_workspaces WHERE team_id = $1 AND app_id = $2'],
-  ['admin_tasks', ['id'], 'SELECT * FROM public.admin_tasks WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
   ['admin_prs', ['id'], 'SELECT * FROM public.admin_prs WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
   ['admin_candidates', ['id'], 'SELECT * FROM public.admin_candidates WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
   ['admin_reviews', ['id'], 'SELECT * FROM public.admin_reviews WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
@@ -494,15 +553,24 @@ async function mark(context: GoldenContext, bench: Bench): Promise<Mark> {
     of(bench, 'admin'),
     projections.map(([, , sql]) => [sql, scope] as const)
   );
-  const views = new Map(
-    projections.map(([name, key], index) => [
-      name,
-      keyed(
-        read[index].map(row => (name === 'shared_records' ? (row['row'] as Row) : row)),
-        key
-      )
-    ])
-  );
+  const [workspaces, tasks] = await readOwner(pool, [
+    [workspaceRows, scope],
+    [taskRows, scope]
+  ]);
+  const views = new Map([
+    ['admin_workspaces', keyed(workspaces, ['team_id'])],
+    ['admin_tasks', keyed(tasks, ['id'])],
+    ...projections.map(
+      ([name, key], index) =>
+        [
+          name,
+          keyed(
+            read[index].map(row => (name === 'shared_records' ? (row['row'] as Row) : row)),
+            key
+          )
+        ] as const
+    )
+  ]);
   for (const [name, table] of await ownerRows(pool, bench)) views.set(name, table);
   const row = rows[0];
   return {
@@ -869,10 +937,13 @@ export class Session {
   }
   /** 工作台的策略修订号。 */
   async policyVersion(): Promise<number> {
-    const [row] = await this.rows(
-      'SELECT policy_version FROM public.admin_workspaces WHERE team_id = $1 AND app_id = $2'
-    );
-    return Number(row['policy_version']);
+    const [[row]] = await readOwner(this.context.db.pool, [
+      [
+        'SELECT policy_revision FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
+        [this.bench.teamId, this.bench.appId]
+      ]
+    ]);
+    return Number(row['policy_revision']);
   }
   /** 分支的状态修订号（改名、归档、移交等 Admin 专属命令用）。 */
   async stateRevision(taskId: string): Promise<number> {

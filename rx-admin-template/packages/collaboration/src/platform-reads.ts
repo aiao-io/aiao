@@ -7,11 +7,13 @@ import {
   TeamCommitClient,
   TeamCommitError,
   TeamPullClient,
+  teamApprovalStagesOf,
   type TeamPull,
-  type TeamReview
+  type TeamReview,
+  type TeamWorkbench
 } from '@aiao/rx-plugin-team';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CollaborationError, demand, type PullRequest } from './model.js';
+import { CollaborationError, demand, type Policy, type PullRequest } from './model.js';
 import { sessionExpiredMessage } from './read-source.js';
 import { type PrRow, type ReviewRow } from './rows.js';
 
@@ -20,8 +22,8 @@ import { type PrRow, type ReviewRow } from './rows.js';
  * 浏览器里是 {@link browserPlatformReads} 建的真实客户端，测试里是内存替身或经 `teamCommitHandler` 的进程内客户端。
  */
 export interface PlatformReads {
-  /** 数据 PR 的读取：分页列表、读一个 PR（带审核记录）、收件箱与回执。 */
-  readonly pulls: Pick<TeamPullClient, 'listPage' | 'read' | 'inbox' | 'receipt'>;
+  /** 数据 PR 的读取：分页列表、读一个 PR（带审核记录）、收件箱与回执，以及工作台（数据模式版本与审批策略）。 */
+  readonly pulls: Pick<TeamPullClient, 'listPage' | 'read' | 'inbox' | 'receipt' | 'workbench'>;
   /** 提交下发：某个已知提交之后的一页。 */
   readonly commits: Pick<TeamCommitClient, 'download'>;
 }
@@ -79,6 +81,24 @@ export const statusOf = (pull: Pick<TeamPull, 'state' | 'draft'>): PullRequest['
       'draft'
     : 'review'
   : pull.state;
+
+/**
+ * 平台工作台的审批策略换成 Admin 的策略：版本是平台的规则版本，阶段按平台的推出规则补全标识与前置（Admin 登记的规则都带），保留批准只在打开时写。
+ *
+ * @param workbench - 平台的工作台
+ * @returns Admin 的审批策略
+ */
+export const policyOf = (workbench: TeamWorkbench): Policy => ({
+  version: workbench.policyRevision,
+  stages: teamApprovalStagesOf(workbench.policy).map(stage => ({
+    id: stage.id,
+    name: stage.name,
+    minimum: stage.minimum,
+    reviewers: [...stage.reviewers],
+    after: [...stage.after]
+  })),
+  ...(workbench.policy.keepApprovals && { keepApprovals: true })
+});
 
 /** Admin 附表 `pull_meta` 经只读投影 `admin_pull_meta` 读出的行。 */
 export interface PullMetaRow {

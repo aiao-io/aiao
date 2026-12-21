@@ -113,7 +113,7 @@ const teamMarkers: Readonly<Record<string, string>> = Object.freeze({
   'sql/07-pulls.sql': "pg_catalog.to_regprocedure('rx_team.pull_event(text, text[], text[])')"
 });
 /** 团队 SQL 建在 `public` 里的表与视图（团队函数都以 `rx_` 开头，本来就不算安装集之外的对象）。 */
-const teamPublicRelations = Object.freeze(['rx_team_refs']);
+const teamPublicRelations = Object.freeze(['rx_team_refs', 'rx_team_candidates']);
 
 /** 写成 SQL 的字符串字面量。 */
 const sqlLiteral = (text: string) => `'${text.replaceAll("'", "''")}'`;

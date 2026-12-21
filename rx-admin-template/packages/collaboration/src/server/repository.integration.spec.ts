@@ -954,7 +954,6 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       'state_changed_at',
       'state_changed_by',
       'deleted',
-      'in_archive',
       'past_owners',
       'version_authors',
       'transfer_to',

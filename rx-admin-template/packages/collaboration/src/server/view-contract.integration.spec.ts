@@ -385,6 +385,28 @@ function withoutAdded(listed: Awaited<ReturnType<typeof catalog>>): Awaited<Retu
   return { ...listed, relations: listed.relations.filter(relation => !Object.hasOwn(addedRelations, relation.name)) };
 }
 
+/**
+ * 阶段 E2 去掉的列（D-49，迁移 `202612200290_team_storage.sql`）：客户端能读的视图不再直读平台的表，工作区行不再带数据模式版本、规则版本与阶段、
+ * 保留批准与根提交（客户端读平台命令入口的 GET workbench 与读取函数 `rx_team_commit_root()`），分支行不再带 `in_archive`（名下有已合并的变更请求，
+ * 客户端向平台取）。金样里这些列还在，核对前先去掉，位置必须找得到。
+ */
+const removedColumns: Readonly<Record<string, readonly string[]>> = {
+  admin_workspaces: ['schema_version', 'policy_version', 'policy_stages', 'root', 'policy_keep_approvals'],
+  admin_tasks: ['in_archive']
+};
+/** 金样的视图与表目录换上去掉的列。 */
+function withRemovedColumns(relations: Awaited<ReturnType<typeof catalog>>['relations']) {
+  const copy = structuredClone(relations) as { name: string; columns: { name: string }[] }[];
+  for (const [name, removed] of Object.entries(removedColumns)) {
+    const relation = copy.find(candidate => candidate.name === name);
+    expect(relation, `golden relation ${name}`).toBeDefined();
+    const names = relation!.columns.map(column => column.name);
+    for (const column of removed) expect(names, `golden column ${name}.${column}`).toContain(column);
+    relation!.columns = relation!.columns.filter(column => !removed.includes(column.name));
+  }
+  return copy as unknown as Awaited<ReturnType<typeof catalog>>['relations'];
+}
+
 /** 金样换上差异项：位置必须找得到、金样必须是旧值。 */
 function withShapeDeltas<T>(expected: T): T {
   const copy = structuredClone(expected);
@@ -419,7 +441,7 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
     if (capturing) return;
     const recorded = JSON.parse(await readFile(goldenFile, 'utf8')) as Awaited<ReturnType<typeof catalog>>;
     const listed = withoutAdded(await catalog(db.pool));
-    expect(listed).toEqual({ relations: recorded.relations, functions: recorded.functions });
+    expect(listed).toEqual({ relations: withRemovedColumns(recorded.relations), functions: recorded.functions });
   });
 
   it('读取路径的目录、列、权限与读取函数的结构与金样相同', { timeout: 300_000 }, async () => {
@@ -437,6 +459,8 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
     expect(Object.keys(reads).sort()).toEqual(Object.keys(shapes).sort());
     const recorded = { ...listed, shapes };
     const expected = await golden(goldenFile, recorded);
-    expect(recorded).toEqual(capturing ? expected : withShapeDeltas(expected));
+    expect(recorded).toEqual(
+      capturing ? expected : { ...withShapeDeltas(expected), relations: withRemovedColumns(expected.relations) }
+    );
   });
 });

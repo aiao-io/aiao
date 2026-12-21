@@ -198,20 +198,27 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
         versions_counted: true
       }
     ]);
-    // 工作区的投影读出平台的工作台：数据模式版本、规则版本、审批阶段、保留批准，主干头与根都是这个根
-    const [workspace] = await readAs(
+    // 工作区的投影只带主干头（阶段 E2 起不再读平台的工作台与提交表）：头与根都是这个根；工作台的数据模式版本、规则版本、审批阶段与保留批准
+    // 在平台的工作台行上（客户端读命令入口的 GET workbench），根经平台的读取函数 rx_team_commit_root()
+    const [workspace] = await readAs(admin, 'SELECT head FROM public.admin_workspaces WHERE team_id = $1', [
+      own.teamId
+    ]);
+    expect(workspace).toEqual({ head: root });
+    const [rootRead] = await readAs<{ root: { commitId: string; parentIds: string[] }[] }>(
       admin,
-      'SELECT schema_version, policy_version, policy_stages, policy_keep_approvals, head, root FROM public.admin_workspaces WHERE team_id = $1',
-      [own.teamId]
+      'SELECT public.rx_team_commit_root($1, $2) AS root',
+      [own.teamId, own.appId]
     );
-    expect(workspace).toEqual({
-      schema_version: 1,
-      policy_version: 1,
-      policy_stages: stagesFor('review'),
-      policy_keep_approvals: false,
-      head: root,
-      root
-    });
+    expect(rootRead.root).toEqual([expect.objectContaining({ commitId: root, parentIds: [], kind: 'baseline' })]);
+    expect(
+      (
+        await db.pool.query(
+          `SELECT schema_version, policy_revision, policy -> 'stages' AS stages, (policy ->> 'keepApprovals')::boolean AS keep
+           FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2`,
+          [own.teamId, own.appId]
+        )
+      ).rows
+    ).toEqual([{ schema_version: 1, policy_revision: 1, stages: stagesFor('review'), keep: false }]);
     const [shared] = await readAs(admin, 'SELECT head FROM public.admin_shared WHERE team_id = $1 AND app_id = $2', [
       own.teamId,
       own.appId
@@ -284,7 +291,7 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
   it('首次推送登记分支（所有者、起点、版本作者）、记下成员的分支用量；分支投影的头取自平台的引用，合并之后进「已归档」', async () => {
     const [task] = await readAs(
       viewer,
-      `SELECT id, name, owner_id, base, head, past_owners, version_authors, in_archive, deleted
+      `SELECT id, name, owner_id, base, head, past_owners, version_authors, deleted
        FROM public.admin_tasks WHERE team_id = $1 AND app_id = $2`,
       [own.teamId, own.appId]
     );
@@ -296,9 +303,17 @@ describe('平台的引擎经 Admin 的扩展写附表，只读投影读出原来
       head: flow.head,
       past_owners: [editor.id],
       version_authors: [editor.id],
-      in_archive: true,
       deleted: false
     });
+    // 「进已归档」不再是投影的列（阶段 E2）：名下有已合并的变更请求是平台 PR 的状态，客户端经命令入口的 GET pull-page 按来源引用取
+    expect(
+      (
+        await db.pool.query('SELECT state FROM rx_team.pulls WHERE team_id = $1 AND source_ref = $2', [
+          own.teamId,
+          `tasks/${branch}`
+        ])
+      ).rows
+    ).toEqual([{ state: 'merged' }]);
     const { rows } = await db.pool.query(
       'SELECT branch_versions, branch_bytes > 0 AS bytes FROM admin_private.member_usage WHERE team_id = $1 AND user_id = $2',
       [own.teamId, editor.id]

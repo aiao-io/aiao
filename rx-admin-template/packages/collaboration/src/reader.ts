@@ -58,6 +58,7 @@ import {
 } from './model.js';
 import {
   platformFailure,
+  policyOf,
   pullRowOf,
   reviewRowOf,
   statusOf,
@@ -176,17 +177,12 @@ export interface NoticeWindow {
   earlier: boolean;
   unread: number;
 }
-/** 工作区行：治理字段、当前策略的阶段、共享头、修订号与审计总数。 */
+/** 工作区行：共享头、修订号、审计总数、用量与配额（规则与数据模式版本读平台的 GET workbench，根版本读 `rx_team_commit_root`）。 */
 interface WorkspaceRow {
   team_id: string;
   app_id: string;
   name: string;
-  schema_version: number;
-  policy_version: number;
-  policy_stages: Policy['stages'];
-  policy_keep_approvals?: boolean;
   head: string;
-  root: string;
   revision: string | number;
   audit_count: string | number;
   /** 用量与配额覆盖值（ADMIN-US-248，迁移 202612070248）；bigint，驱动读成字符串 */
@@ -299,14 +295,9 @@ const workspaceColumns = [
   'team_id',
   'app_id',
   'name',
-  'schema_version',
-  'policy_version',
-  'policy_stages',
-  'policy_keep_approvals',
   'head',
   'revision',
   'audit_count',
-  'root',
   'mainline_versions',
   'storage_bytes',
   'quota_versions',
@@ -535,6 +526,8 @@ export const pathPageSize = 100;
 export class CollaborationReader {
   /** 已合并的平台 PR（按工作台与标识缓存）：合并之后标题与来源都不再变，版本来源与历史页反复要用。 */
   private readonly mergedCache = new Map<string, TeamPull>();
+  /** 工作台的根版本（按团队与应用缓存）：初始化时写下、此后不变，团队页每次刷新不必再读。 */
+  private readonly rootCache = new Map<string, string>();
 
   /**
    * @param source 返回当前的读取来源；浏览器里随认证客户端建立，测试里直连数据库。
@@ -641,7 +634,8 @@ export class CollaborationReader {
     return (await this.pullsOf(workspace, { state: 'open' })).length;
   }
   /**
-   * 团队页：工作区行之后，成员、邀请（只有管理者读得到）、最近的 PR、本人最近的任务与通知并行读取（PR 窗口经平台命令入口的 `GET pull-page`，
+   * 团队页：工作区行之后，工作台的规则与数据模式版本（平台命令入口的 `GET workbench`）、根版本（`rx_team_commit_root`，按工作台缓存）、
+   * 成员、邀请（只有管理者读得到）、最近的 PR、本人最近的任务与通知并行读取（PR 窗口经平台命令入口的 `GET pull-page`，
    * 分支与通知窗口经读取函数 {@link windowFunctions}），再按标识补读 `window.prIds` 里不在窗口内的 PR（平台的 `GET pulls/:id`），把 PR 与
    * Admin 附表的订阅者按标识拼起来（`admin_pull_meta`），最后补读这些 PR 的来源任务与 `window.taskIds` 里不在窗口内的任务，同时按标识补读
    * 其中审核中变更请求当前预览的五列摘要（ADMIN-US-262「预览待刷新」，{@link previewColumns}，读 `admin_candidate_meta`，不读变更内容）。
@@ -652,7 +646,9 @@ export class CollaborationReader {
     const row = await this.workspaceRow(workspace);
     const scope = this.scope(workspace);
     const args = { p_team_id: workspace.teamId, p_app_id: workspace.appId };
-    const [members, invitations, recent, mine, notices] = await Promise.all([
+    const [governance, root, members, invitations, recent, mine, notices] = await Promise.all([
+      this.governance(workspace),
+      this.root(workspace),
       this.all<MemberRow & Sequenced>('admin_members', scope, ['user_id', 'email', 'permissions', 'generation', 'seq']),
       this.all<InvitationRow & Sequenced>('admin_invitations', scope, invitationColumns),
       this.pullWindow(workspace, window.prs),
@@ -686,14 +682,10 @@ export class CollaborationReader {
       appId: row.app_id,
       name: row.name,
       revision: Number(row.revision),
-      schemaVersion: row.schema_version,
+      schemaVersion: governance.schemaVersion,
       head: row.head,
-      root: row.root,
-      policy: {
-        version: row.policy_version,
-        stages: row.policy_stages,
-        ...(row.policy_keep_approvals && { keepApprovals: true })
-      },
+      root,
+      policy: governance.policy,
       members: members.map(member => ({
         id: member.user_id,
         email: member.email,
@@ -1380,6 +1372,29 @@ export class CollaborationReader {
         return pull ? [[id, pull] as const] : [];
       })
     );
+  }
+  /** 工作台此刻的数据模式版本与审批策略：平台命令入口的 `GET workbench`（登记过才有，没有即无权访问）。 */
+  private async governance(workspace: WorkspaceEntry): Promise<{ schemaVersion: number; policy: Policy }> {
+    const workbench = await this.fromPlatform(platform => platform.pulls.workbench(this.partition(workspace)));
+    demand(workbench !== null, 'forbidden', '当前用户没有操作权限');
+    return { schemaVersion: workbench.schema.version, policy: policyOf(workbench) };
+  }
+  /** 工作台的根版本（共享分支的第一个版本）：读平台的 `rx_team_commit_root`，读到之后按工作台缓存。 */
+  private async root(workspace: WorkspaceEntry): Promise<string> {
+    const key = `${workspace.teamId}/${workspace.appId}`;
+    const known = this.rootCache.get(key);
+    if (known !== undefined) return known;
+    const found = await this.source().call<CommitMetaRow[]>('rx_team_commit_root', {
+      p_team_id: workspace.teamId,
+      p_app_id: workspace.appId
+    });
+    demand(found !== null, 'forbidden', '当前用户没有操作权限');
+    demand(found.length === 1, 'unavailable', '工作台还没有根版本', {
+      teamId: workspace.teamId,
+      appId: workspace.appId
+    });
+    this.rootCache.set(key, found[0].commitId);
+    return found[0].commitId;
   }
   private scope(workspace: WorkspaceEntry): Record<string, Filter> {
     return { team_id: { eq: workspace.teamId }, app_id: { eq: workspace.appId } };

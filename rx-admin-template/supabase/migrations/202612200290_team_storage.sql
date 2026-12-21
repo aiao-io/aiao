@@ -26,9 +26,12 @@
 -- shared_records，admin_commit_* 与 admin_shared_records、admin_review_inbox、admin_pr_page；阶段 E2 收尾删掉），变更请求、候选、审核、收件箱、回执与提交下发改读
 -- 平台命令入口的 GET 与下载函数，版本历史读平台的 rx_team_commit_* 读取函数。留在这里的 Admin 读取只读 Admin 的表与平台的公开读取：
 --   - admin_workspaces、admin_tasks 与 admin_task_page 的共享头与分支头读平台的引用视图 public.rx_team_refs，不再直读 rx_team.refs；
+--     admin_workspaces 不再带数据模式版本、规则版本与阶段、保留批准与根提交（客户端读平台命令入口的 GET workbench 与读取函数
+--     rx_team_commit_root()），admin_tasks 不再带 in_archive（名下有已合并的变更请求，客户端向平台取），两个视图都不再读 rx_team 的任何表；
 --   - admin_branch_overview 的领先、落后与最近推送读平台的 rx_team_commit_history 与 rx_team_commits，不再交回名下最近的变更请求（客户端向平台取）；
 --   - 新增三个 Admin 附表的只读投影 admin_pull_meta、admin_candidate_meta、admin_review_meta，客户端在平台 GET 之外读它们、按标识拼起来
---     （admin_candidate_meta 另带平台候选表里的几列：平台没有候选到变更请求的公开读取，读旧候选的 GET 要重算改动、Admin 的候选上会对不上指纹）。
+--     （admin_candidate_meta 另带平台候选的几列：读旧候选的 GET 要重算改动、Admin 的候选上会对不上指纹，改读平台的公开投影
+--     public.rx_team_candidates，不直读 rx_team.candidates）。
 -- 全部语句幂等，可重复执行。
 BEGIN;
 
@@ -142,19 +145,16 @@ CREATE OR REPLACE VIEW public.admin_shared WITH (security_barrier = true) AS
   JOIN admin_private.workspaces w ON w.team_id = r.team_id AND w.app_id = r.app_id
   WHERE r.ref = 'shared' AND admin_private.can_read(r.team_id, r.app_id);
 
--- 工作区行：治理行 × 平台的工作台（数据模式版本、规则版本、审批阶段与保留批准）× 主干头 × 根 × 版本行与配额。只列调用者自己是可读成员的
--- 工作区（直接读成员行，核对邮箱验证）
+-- 工作区行：治理行 × 主干头（平台的引用视图）× 版本行与配额。只列调用者自己是可读成员的工作区（直接读成员行，核对邮箱验证）。
+-- 数据模式版本、规则版本与阶段、保留批准与根提交不在这里（阶段 E2，D-49）：客户端读平台的 GET workbench 与 rx_team_commit_root()。
+-- 去掉了列，旧定义的库上 CREATE OR REPLACE 做不了，先删再建（同一个事务里，授权与拒写触发器在文件末尾补上）。
+DROP VIEW IF EXISTS public.admin_workspaces;
 CREATE OR REPLACE VIEW public.admin_workspaces WITH (security_barrier = true) AS
-  SELECT w.team_id, w.app_id, w.name, b.schema_version, b.policy_revision AS policy_version,
-    b.policy -> 'stages' AS policy_stages, r.head, v.revision, v.audit_count,
-    (SELECT c.commit_id FROM rx_team.commits c
-      WHERE c.team_id = w.team_id AND c.app_id = w.app_id AND cardinality(c.parent_ids) = 0) AS root,
-    v.mainline_versions, v.storage_bytes, w.quota_versions, w.quota_storage,
-    coalesce((b.policy ->> 'keepApprovals')::boolean, false) AS policy_keep_approvals
+  SELECT w.team_id, w.app_id, w.name, r.head, v.revision, v.audit_count, v.mainline_versions, v.storage_bytes,
+    w.quota_versions, w.quota_storage
   FROM admin_private.memberships m
   JOIN admin_private.workspaces w ON w.team_id = m.team_id AND w.app_id = m.app_id
-  JOIN rx_team.workbenches b ON b.team_id = w.team_id AND b.app_id = w.app_id
-  JOIN public.rx_team_refs r ON r.team_id = w.team_id AND r.app_id = w.app_id AND r.ref = b.trunk
+  JOIN public.rx_team_refs r ON r.team_id = w.team_id AND r.app_id = w.app_id AND r.ref = 'shared'
   JOIN public.admin_workspace_versions v ON v.team_id = w.team_id AND v.app_id = w.app_id
   WHERE m.user_id = auth.uid()::text AND m.can_read AND admin_private.caller_verified();
 
@@ -194,17 +194,15 @@ CREATE OR REPLACE VIEW public.admin_reviews WITH (security_barrier = true) AS
     AND m.seq = r.seq
   WHERE admin_private.can_read(r.team_id, r.app_id);
 
--- 分支：Admin 的分支登记与状态行 × 平台的引用 tasks/<分支>（头）。in_archive 的「名下有已合并的变更请求」读平台的 PR
+-- 分支：Admin 的分支登记与状态行 × 平台的引用 tasks/<分支>（头）。「名下有已合并的变更请求」不在这里（阶段 E2，D-49）：客户端经平台命令入口
+-- 的 GET pull-page 按来源引用取，`in_archive` 列随之去掉（客户端本来就不读，按归档、被接替与已合并的变更请求自己判定）。同样先删再建。
+DROP VIEW IF EXISTS public.admin_tasks;
 CREATE OR REPLACE VIEW public.admin_tasks WITH (security_barrier = true) AS
   SELECT t.team_id, t.app_id, t.id, st.name, st.owner_id, t.base, t.origin_task_id, r.head, t.seq,
     t.succeeded_from, t.origin_base, n.id AS succeeded_by,
     st.archived_at, st.deleted_at, st.revision AS state_revision, st.changed_at AS state_changed_at,
     st.changed_by AS state_changed_by,
     st.deleted_at IS NOT NULL AS deleted,
-    (st.archived_at IS NOT NULL OR n.id IS NOT NULL OR EXISTS (
-      SELECT 1 FROM rx_team.pulls p
-      WHERE p.team_id = t.team_id AND p.app_id = t.app_id AND p.source_ref = 'tasks/' || t.id AND p.state = 'merged'
-    )) AS in_archive,
     st.past_owners, st.version_authors, st.transfer_to, st.transfer_by, st.transfer_at
   FROM admin_private.tasks t
   JOIN admin_private.task_states st ON st.team_id = t.team_id AND st.app_id = t.app_id AND st.task_id = t.id
@@ -230,15 +228,16 @@ CREATE OR REPLACE VIEW public.admin_pull_meta WITH (security_barrier = true) AS
   WHERE admin_private.can_read(m.team_id, m.app_id);
 
 -- 预览：Admin 形状的冲突选择、冲突、检查、变更与覆盖标注，连同它在平台候选表里的几列（所属的变更请求、基准、来源、目标、版本、批准归属、生成者与时间）。
--- 平台没有候选到变更请求的公开读取，命令入口的 GET 读旧候选要按候选绑定的历史重算改动、Admin 的候选上重算的指纹对不上时整条拒绝
--- （candidate_inconsistent，repository.integration.spec 的随机历史复现），所以平台的这几列在这里随附表一起交出、不重算；批准归属是自己时为空
+-- 命令入口的 GET 读旧候选要按候选绑定的历史重算改动、Admin 的候选上重算的指纹对不上时整条拒绝（candidate_inconsistent，
+-- repository.integration.spec 的随机历史复现），所以平台的这几列在这里随附表一起交出、不重算：读平台的公开投影 public.rx_team_candidates
+-- （团队 SQL 07，只有候选的归属列），不再直读 rx_team.candidates；批准归属是自己时为空
 CREATE OR REPLACE VIEW public.admin_candidate_meta WITH (security_barrier = true) AS
   SELECT m.team_id, m.app_id, m.candidate_id AS id, c.pull_id AS pr_id, c.base, c.source, c.target, c.schema_version,
     c.policy_revision AS policy_version, m.resolutions, m.conflicts, m.checks, c.created_by AS actor_id,
     (extract(epoch FROM c.created_at) * 1000)::bigint AS at, m.changes, m.seq, m.overrides,
     nullif(c.approval_base, c.candidate_id) AS approval_base_id
   FROM admin_private.candidate_meta m
-  JOIN rx_team.candidates c ON c.team_id = m.team_id AND c.app_id = m.app_id AND c.candidate_id = m.candidate_id
+  JOIN public.rx_team_candidates c ON c.team_id = m.team_id AND c.app_id = m.app_id AND c.candidate_id = m.candidate_id
   WHERE admin_private.can_read(m.team_id, m.app_id);
 
 -- 审核的 Admin 标识、审核时的来源头、Admin 的审核修订号与阶段；seq 是平台的接受顺序，与平台的审核记录一一对应

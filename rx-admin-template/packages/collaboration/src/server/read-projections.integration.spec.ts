@@ -1441,7 +1441,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
     });
   }, 60000);
 
-  it('admin_tasks 的可变状态列：成员与只读成员读到当前名称、归档与删除时间、状态修订号与最后变更，已删除的行照常返回；in_archive 对已归档、名下有已合并变更请求、已被接替的为真；被移出成员与其他工作台不可见', async () => {
+  it('admin_tasks 的可变状态列：成员与只读成员读到当前名称、归档与删除时间、状态修订号与最后变更，已删除的行照常返回（阶段 E2 起投影没有 in_archive：名下有已合并的变更请求读平台）；被移出成员与其他工作台不可见', async () => {
     const start = await trunk();
     for (const id of ['state-renamed', 'state-archived', 'state-deleted', 'state-old'])
       await op(admin, { type: 'task', id, name: id, expectedHead: start });
@@ -1465,7 +1465,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
           (
             await client.query(
               `SELECT id, name, archived_at IS NOT NULL AS archived, deleted_at IS NOT NULL AS deleted_time, deleted,
-                 in_archive, state_revision, state_changed_at IS NOT NULL AS changed, state_changed_by
+                 state_revision, state_changed_at IS NOT NULL AS changed, state_changed_by
                FROM public.admin_tasks WHERE team_id = $1 AND app_id = $2 AND id = ANY($3::text[]) ORDER BY id`,
               [workspace.teamId, workspace.appId, ids]
             )
@@ -1474,7 +1474,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
     const initial = { archived: false, deleted_time: false, deleted: false, state_revision: 0, changed: false };
     const changed = { state_revision: 1, changed: true, state_changed_by: admin.id };
     const expected = [
-      { id: 'state-archived', name: 'state-archived', ...initial, archived: true, in_archive: true, ...changed },
+      { id: 'state-archived', name: 'state-archived', ...initial, archived: true, ...changed },
       // 已删除的行照常返回（历史与审计按标识读名称），列表查询自己按 deleted 过滤
       {
         id: 'state-deleted',
@@ -1482,19 +1482,18 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
         ...initial,
         deleted_time: true,
         deleted: true,
-        in_archive: false,
         ...changed
       },
-      { id: 'state-new', name: 'state-old', ...initial, in_archive: false, state_changed_by: null },
-      // 已被接替的进「已归档」分区
-      { id: 'state-old', name: 'state-old', ...initial, in_archive: true, state_changed_by: null },
-      { id: 'state-renamed', name: '新名称', ...initial, in_archive: false, ...changed },
-      // 名下有已合并变更请求的进「已归档」分区
-      { id: 'task', name: 'Task', ...initial, in_archive: true, state_changed_by: null }
+      { id: 'state-new', name: 'state-old', ...initial, state_changed_by: null },
+      // 已被接替的：投影里 succeeded_by 非空（客户端据此放进「已归档」分区）
+      { id: 'state-old', name: 'state-old', ...initial, state_changed_by: null },
+      { id: 'state-renamed', name: '新名称', ...initial, ...changed },
+      // 名下有已合并变更请求的（客户端向平台取变更请求的状态）
+      { id: 'task', name: 'Task', ...initial, state_changed_by: null }
     ];
     for (const who of [admin, reviewer]) expect(await rows(who), who.email).toEqual(expected);
     for (const who of [revoked, outsider, sideApp]) expect(await rows(who), who.email).toEqual([]);
-    expect(await attempt('anon', 'SELECT in_archive FROM public.admin_tasks')).toMatch(/permission denied/);
+    expect(await attempt('anon', 'SELECT id FROM public.admin_tasks')).toMatch(/permission denied/);
     // 读取层的分支投影带出同样的状态（毫秒数）；退出时名下进行中的分支不计已归档、已删除与已被接替的
     const { tasks } = await reader(reviewer).branches(entry, { limit: 50, ids: [] });
     expect(tasks.find(task => task.id === 'state-archived')).toMatchObject({
@@ -1653,11 +1652,18 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   async function expected(who: Identity): Promise<string[]> {
     return as(who, async client => {
       const read = async <T extends pg.QueryResultRow>(sql: string) => (await client.query<T>(sql, scoped)).rows;
-      const [workspace] = await read<{ policy_stages: Stage[] }>(
-        'SELECT policy_stages FROM public.admin_workspaces WHERE team_id = $1 AND app_id = $2'
+      const [workspace] = await read<{ head: string }>(
+        'SELECT head FROM public.admin_workspaces WHERE team_id = $1 AND app_id = $2'
       );
       if (!workspace) return [];
-      const policy = { version: 0, stages: workspace.policy_stages };
+      // 审批阶段在平台的工作台行上（工作区投影不再带）
+      const stages = (
+        await pool.query<{ stages: Stage[] }>(
+          'SELECT policy -> $3 AS stages FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
+          [...scoped, 'stages']
+        )
+      ).rows[0].stages;
+      const policy = { version: 0, stages };
       const members = await read<{ user_id: string; permissions: Permission[] }>(
         'SELECT user_id, permissions FROM public.admin_members WHERE team_id = $1 AND app_id = $2'
       );
@@ -1927,7 +1933,7 @@ describe('ADMIN-US-248 AC#1 团队页三个窗口的读取函数（admin_pr_page
       );
     const expected = async (who: Identity, owner: Identity) =>
       (await viewRows<SucceededTaskRow & { seq: string }>(who, 'admin_tasks', `AND owner_id = '${owner.id}'`)).map(
-        row => comparable(row, ['deleted', 'in_archive'])
+        row => comparable(row, ['deleted'])
       );
     expect(await owned(reviewer, admin)).toEqual(await expected(reviewer, admin));
     expect((await owned(reviewer, admin)).map(row => row['id'])).toEqual(expect.arrayContaining(['task-2', 'task']));

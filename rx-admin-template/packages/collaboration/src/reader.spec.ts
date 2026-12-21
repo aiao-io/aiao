@@ -2,7 +2,7 @@ import { TeamCommitError, type TeamPull } from '@aiao/rx-plugin-team';
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlatformReads } from './platform-reads.js';
-import { callsTo, instant, memoryPlatform, teamPull, teamReview } from './platform-reads.testing.js';
+import { callsTo, instant, memoryPlatform, teamPull, teamReview, teamWorkbench } from './platform-reads.testing.js';
 import { readPageSize, supabaseReadSource, type Filter, type ReadSource, type RowQuery } from './read-source.js';
 import { CollaborationReader } from './reader.js';
 import { noticeOf, taskOf, type NoticeRow, type SucceededTaskRow } from './rows.js';
@@ -83,6 +83,16 @@ function windowFunctions(tables: Record<string, Row[]>, caller: string): Record<
       ).map(row => compact(row, key => key === 'user_id'))
   };
 }
+/** 工作台的根版本（平台 `rx_team_commit_root` 交回的元数据）：团队页的 `root`。 */
+const rootMeta = {
+  commitId: 'root-1',
+  parentIds: [],
+  kind: 'baseline',
+  message: 'baseline',
+  authorId: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  candidateId: null
+};
 /**
  * 内存里的只读投影：按与 PostgREST 相同的语义执行筛选、排序、偏移与条数上限（上限取 {@link readPageSize}），
  * 并记下每次查询（读取函数连同入参），用来断言读取的顺序、范围与分页。读取函数按名字给出固定结果；团队页三个窗口的读取函数缺省按
@@ -98,7 +108,11 @@ function memorySource(
     query: RowQuery | { count: Readonly<Record<string, Filter>> };
     args?: Row;
   }[] = [];
-  const answers = { ...windowFunctions(tables, caller), ...functions };
+  const answers: Record<string, (args: Row) => unknown> = {
+    rx_team_commit_root: () => [rootMeta],
+    ...windowFunctions(tables, caller),
+    ...functions
+  };
   const source: ReadSource = {
     async rows<T extends object>(view: string, query: RowQuery) {
       forbidLifted(view);
@@ -228,9 +242,6 @@ const workspace = { teamId: 'team', appId: 'assets', name: 'Team' };
 const workspaceRow = {
   ...scope,
   name: 'Team',
-  schema_version: 1,
-  policy_version: 2,
-  policy_stages: [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }],
   head: 'merge-1',
   revision: '12',
   audit_count: '40'
@@ -372,9 +383,26 @@ describe('团队页只读取团队页需要的元数据，窗口外的不读', (
       prIds: []
     });
     expect(queries[0]).toMatchObject({ view: 'admin_workspaces', query: { where: { team_id: { eq: 'team' } } } });
+    // 工作区行不再带规则、数据模式版本与根：规则与数据模式版本读平台的 GET workbench，根读 rx_team_commit_root
+    expect(queries[0].query).toMatchObject({
+      columns: [
+        'team_id',
+        'app_id',
+        'name',
+        'head',
+        'revision',
+        'audit_count',
+        'mainline_versions',
+        'storage_bytes',
+        'quota_versions',
+        'quota_storage'
+      ]
+    });
+    expect(callsOf(queries, 'rx_team_commit_root')).toEqual([{ p_team_id: 'team', p_app_id: 'assets' }]);
     expect(team).toMatchObject({
       revision: 12,
       head: 'merge-1',
+      root: 'root-1',
       schemaVersion: 1,
       auditCount: 40,
       policy: { version: 2, stages: [{ id: 'review' }] },
@@ -394,7 +422,7 @@ describe('团队页只读取团队页需要的元数据，窗口外的不读', (
     // PR 窗口经平台命令入口的 GET pull-page（只取窗口那么多，没有变更请求之外的读取）；分支与通知窗口经读取函数（迁移 202612090248）：
     // 各多取一条判断窗口之外还有没有；分支按当前所有者取
     expect(callsTo(calls, 'listPage')).toEqual([[{ limit: 2 }]]);
-    expect(calls.map(call => call.method)).toEqual(['listPage']);
+    expect(calls.map(call => call.method).sort()).toEqual(['listPage', 'workbench']);
     const args = { p_team_id: 'team', p_app_id: 'assets', p_before: null };
     expect(callsOf(queries, 'admin_task_page')).toEqual([{ ...args, p_owner_id: 'alice', p_limit: 2 }]);
     expect(callsOf(queries, 'admin_notice_page')).toEqual([{ ...args, p_limit: 3 }]);
@@ -414,6 +442,67 @@ describe('团队页只读取团队页需要的元数据，窗口外的不读', (
       reader.team(workspace, 'alice', { prs: 50, tasks: 50, notices: 50, taskIds: [], prIds: [] })
     ).rejects.toMatchObject({ code: 'forbidden' });
     await expect(reader.version(workspace)).rejects.toMatchObject({ code: 'forbidden' });
+  });
+  it('规则与数据模式版本读平台的 GET workbench（旧形状的阶段补全标识与前置，保留批准只在打开时带出），根版本读 rx_team_commit_root 并按工作台缓存', async () => {
+    const window = { prs: 1, tasks: 1, notices: 1, taskIds: [], prIds: [] };
+    const { platform, calls } = memoryPlatform({
+      workbench: teamWorkbench({
+        schema: { version: 7, entities: [] },
+        policy: {
+          stages: [
+            { name: '一审', minimum: 1, reviewers: ['bob'] },
+            { name: '二审', minimum: 2, reviewers: [] }
+          ],
+          keepApprovals: true
+        },
+        policyRevision: 5
+      })
+    });
+    const { source, queries } = memorySource({ admin_workspaces: [workspaceRow], admin_members: [] });
+    const reader = new CollaborationReader(() => source, platform);
+    const first = await reader.team(workspace, 'alice', window);
+    expect(first).toMatchObject({
+      schemaVersion: 7,
+      root: 'root-1',
+      policy: {
+        version: 5,
+        keepApprovals: true,
+        stages: [
+          { id: '一审', name: '一审', minimum: 1, reviewers: ['bob'], after: [] },
+          { id: '二审', name: '二审', minimum: 2, reviewers: [], after: ['一审'] }
+        ]
+      }
+    });
+    // 根不变，第二次刷新不再读；规则与数据模式版本每次都读（登记与改规则随时发生）
+    await reader.team(workspace, 'alice', window);
+    expect(callsOf(queries, 'rx_team_commit_root')).toHaveLength(1);
+    expect(callsTo(calls, 'workbench')).toHaveLength(2);
+    // 保留批准关着时不带这个键
+    const closed = await new CollaborationReader(() => source, memoryPlatform().platform).team(
+      workspace,
+      'alice',
+      window
+    );
+    expect(closed.policy).not.toHaveProperty('keepApprovals');
+  });
+  it('分区还没登记工作台、读不到根（不是可读成员）即按无权访问处理，工作台登记了却没有根版本是服务端不可用', async () => {
+    const window = { prs: 1, tasks: 1, notices: 1, taskIds: [], prIds: [] };
+    const tables = { admin_workspaces: [workspaceRow], admin_members: [] };
+    const unregistered = new CollaborationReader(
+      () => memorySource(tables).source,
+      memoryPlatform({ workbench: null }).platform
+    );
+    await expect(unregistered.team(workspace, 'alice', window)).rejects.toMatchObject({ code: 'forbidden' });
+    const unreadable = new CollaborationReader(
+      () => memorySource(tables, { rx_team_commit_root: () => null }).source,
+      emptyPlatform
+    );
+    await expect(unreadable.team(workspace, 'alice', window)).rejects.toMatchObject({ code: 'forbidden' });
+    const rootless = new CollaborationReader(
+      () => memorySource(tables, { rx_team_commit_root: () => [] }).source,
+      emptyPlatform
+    );
+    await expect(rootless.team(workspace, 'alice', window)).rejects.toMatchObject({ code: 'unavailable' });
   });
   it('全量读取按写入顺序的游标一页页接着读，直到不足一页，结果按写入顺序', async () => {
     const members = Array.from({ length: readPageSize + 3 }, (_, index) => member(`user-${index}`, index));
