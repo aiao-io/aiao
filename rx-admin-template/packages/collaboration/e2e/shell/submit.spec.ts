@@ -7,16 +7,20 @@ import {
   bilingual,
   branchChip,
   checkUpdates,
+  commandOf,
+  commandRoute,
   createPr,
   createRecord,
   createTask,
   enterWorkbench,
   expectUnpushed,
+  isCommandRequest,
   login,
   openPr,
   openPushBox,
   openView,
   prShown,
+  pullRevision,
   pushBoxAction,
   pushBranch,
   pushDialog,
@@ -83,10 +87,10 @@ async function changeRequestsOf(page: Page, fixture: RoleFixture, branch: string
 
 /** 让送审命令的响应丢失：请求送到服务端、响应在路上断掉（连同自动重发共 `count` 次）；其余命令照常。 */
 async function loseSubmitReceipts(context: BrowserContext, count = 4) {
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
+  const commands = commandRoute;
   let remaining = count;
   const handler = async (route: Route) => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
+    const body = commandOf(route.request());
     if (route.request().method() !== 'POST' || body?.type !== 'submit' || remaining <= 0) return route.fallback();
     remaining -= 1;
     await route.fetch();
@@ -102,10 +106,10 @@ async function loseSubmitReceipts(context: BrowserContext, count = 4) {
  */
 async function offlineAfterUpload(page: Page) {
   const context = page.context();
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
+  const commands = commandRoute;
   let handled = false;
   const handler = async (route: Route) => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
+    const body = commandOf(route.request());
     if (handled || route.request().method() !== 'POST' || body?.type !== 'upload') return route.fallback();
     handled = true;
     const response = await route.fetch();
@@ -130,9 +134,8 @@ async function reportOnline(page: Page) {
 function sentCommands(page: Page): string[] {
   const sent: string[] = [];
   page.on('request', request => {
-    if (request.method() !== 'POST' || !/\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      return;
-    sent.push((request.postDataJSON() as { type?: string } | null)?.type ?? '');
+    if (!isCommandRequest(request)) return;
+    sent.push(commandOf(request)?.type ?? '');
   });
   return sent;
 }
@@ -486,7 +489,12 @@ test(
       });
     }
     const first = (await state(page, fixture, space)).prs.find(pr => pr.title === '原标题甲')!;
-    await act(page, space, { type: 'candidate', prId: first.id, expectedRevision: 0, resolutions: [] });
+    await act(page, space, {
+      type: 'candidate',
+      prId: first.id,
+      expectedRevision: await pullRevision(page, space, first.id),
+      resolutions: []
+    });
     // 本机停在第二条草稿的分支上：分支为已推送，主动作是送审（作用于那条草稿）
     await expect(branchChip(page)).toHaveAttribute('data-branch-state', 'pushed');
     await openView(page, '我的修改');

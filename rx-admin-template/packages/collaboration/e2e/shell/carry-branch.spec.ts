@@ -8,6 +8,7 @@ import {
   accountContext,
   act,
   branchMenuNames,
+  commandRoute,
   createRecord,
   createTask,
   editRecord,
@@ -16,9 +17,11 @@ import {
   expectList,
   expectUnpushed,
   fillSettled,
+  isCommandRequest,
   login,
   openBranch,
   pullBranch,
+  pullRevision,
   pushBranch,
   pushRound,
   recordValue,
@@ -43,7 +46,7 @@ const keys = (fixture: RoleFixture) => ({ supabaseUrl: fixture.supabaseUrl, supa
 function commandLog(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
-    if (request.method() === 'POST' && request.url().includes('/commands')) sent.push(request.url());
+    if (isCommandRequest(request)) sent.push(request.url());
   });
   return sent;
 }
@@ -75,8 +78,18 @@ async function mergeIntoMain(page: Page, authorId: string, fixture: RoleFixture,
   );
   await act(page, space, { type: 'upload', register: null, taskId: id, expectedHead: head, commits: [commit] });
   await act(page, space, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
-  await act(page, space, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
-  const candidate = await act(page, space, { type: 'candidate', prId: id, expectedRevision: 1, resolutions: [] });
+  await act(page, space, {
+    type: 'pr_state',
+    prId: id,
+    status: 'review',
+    expectedRevision: await pullRevision(page, space, id)
+  });
+  const candidate = await act(page, space, {
+    type: 'candidate',
+    prId: id,
+    expectedRevision: await pullRevision(page, space, id),
+    resolutions: []
+  });
   const current = await state(page, keys(fixture), space);
   await act(page, space, {
     type: 'merge',
@@ -253,7 +266,7 @@ test('乙上有已存成、尚未确认上传结果的版本，另有 1 项未�
   // 再推一次，请求送到了服务端、回应在路上丢了：版本已存成，上传结果未确认
   await createRecord(page, '资产分类', { 分类名: '已存成的' });
   await page.route(
-    '**/collaboration-api/workspaces/*/*/commands',
+    commandRoute,
     async route => {
       await route.fetch();
       await route.abort('connectionreset');
@@ -261,7 +274,7 @@ test('乙上有已存成、尚未确认上传结果的版本，另有 1 项未�
     { times: 4 }
   );
   await expect(await pushRound(page)).toHaveAttribute('data-kind', 'failure');
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoute);
   await createRecord(page, '资产分类', { 分类名: '另一项' });
   const dialog = await newBranchDialog(page, '调价');
   const carry = dialog.getByTestId('branch-carry-carry');

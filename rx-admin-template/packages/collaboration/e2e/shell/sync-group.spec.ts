@@ -9,6 +9,8 @@ import {
   branchMenuNames,
   checkUpdates,
   clickDisabled,
+  commandOf,
+  commandRoute,
   createRecord,
   createTask,
   enterWorkbench,
@@ -22,6 +24,7 @@ import {
   freshOtp,
   holdRealtime,
   insertCategory,
+  isCommandRequest,
   login,
   logout,
   mergedElsewhere,
@@ -53,8 +56,8 @@ const hiddenWidgets = ['language', 'timezone', 'theme', 'fullscreen', 'refresh',
 function commandLog(page: Page) {
   const commands: string[] = [];
   const listen = (request: Request) => {
-    if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-    const body = request.postDataJSON() as { type?: string } | null;
+    if (!isCommandRequest(request)) return;
+    const body = commandOf(request);
     if (body?.type) commands.push(body.type);
   };
   page.on('request', listen);
@@ -298,8 +301,8 @@ test(
       release = resolve;
     });
     let uploads = 0;
-    await page.route('**/commands', async route => {
-      const body = route.request().postDataJSON() as { type?: string } | null;
+    await page.route(commandRoute, async route => {
+      const body = commandOf(route.request());
       if (body?.type === 'upload') {
         uploads += 1;
         await held;
@@ -326,7 +329,7 @@ test(
     release();
     await expect(group(page)).toHaveAttribute('data-sync-round', String(Number(round) + 1), { timeout: 30_000 });
     await expect(action(page)).not.toHaveAttribute('aria-busy', 'true');
-    await page.unroute('**/commands');
+    await page.unroute(commandRoute);
   }
 );
 

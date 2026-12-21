@@ -6,6 +6,8 @@ import {
   bilingual,
   branchChip,
   closeBranchMenu,
+  commandOf,
+  commandRoute,
   commitOf,
   createRecord,
   createTask,
@@ -198,8 +200,8 @@ test(
     const held = new Promise<void>(resolve => {
       release = resolve;
     });
-    await page.route('**/commands', async route => {
-      const body = route.request().postDataJSON() as { type?: string } | null;
+    await page.route(commandRoute, async route => {
+      const body = commandOf(route.request());
       if (body?.type === 'upload') await held;
       await route.continue();
     });
@@ -229,7 +231,7 @@ test(
     await expect(branchChip(page)).toContainText(t('分支：{v0}', { v0: '甲' }));
     release();
     await expect(group).toHaveAttribute('data-sync-round', String(round + 1), { timeout: 30_000 });
-    await page.unroute('**/commands');
+    await page.unroute(commandRoute);
     await closeBranchMenu(page);
     await openBranchMenu(page);
     // 推送成功后这条分支已登记：切换与新建恢复可用，「改名…」只对仅在此设备的分支开放，不再出现
@@ -265,7 +267,7 @@ test(
       );
     const ledgerBefore = await ledger();
     // 版本下载的读取函数断掉：取回丁时下载中断
-    const download = '**/rest/v1/rpc/admin_commit_exchange';
+    const download = '**/rest/v1/rpc/rx_team_commit_page';
     await page.route(download, route => route.abort('internetdisconnected'));
     await branchChip(page).click();
     await itemOf(page, '丁').click();

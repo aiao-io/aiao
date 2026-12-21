@@ -12,6 +12,7 @@ export * from './i18n.js';
 export * from './invitation.js';
 export * from './members.js';
 export * from './multi-tab.js';
+export * from './platform.js';
 export * from './realtime.js';
 export * from './scripts.js';
 export * from './session.js';

@@ -8,6 +8,7 @@ import {
   act,
   api,
   bilingual,
+  commandRoute,
   createRecord,
   createTask,
   editor,
@@ -21,7 +22,9 @@ import {
   memberCommandOf,
   openPr,
   openView,
+  pullRevision,
   pushRound,
+  receiptRoute,
   rows,
   scope,
   secondTab,
@@ -74,8 +77,6 @@ const uncertainItems = (page: Page) =>
   );
 /** 侧栏「我的修改」入口上的需要处理数。 */
 const attentionCount = (page: Page) => page.getByTestId('space-my-changes').first().getByTestId('sync-attention-count');
-/** 发往协作命令入口的请求。 */
-const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 
 /** 经账号菜单点「退出工作台」：菜单没展开时先展开（被拦下后菜单保持展开）。 */
 async function chooseLeave(page: Page) {
@@ -160,7 +161,12 @@ async function requestInReview(author: Page, authorId: string, fixture: RoleFixt
     ]
   });
   await act(author, fixture.workbench, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
-  await act(author, fixture.workbench, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
+  await act(author, fixture.workbench, {
+    type: 'pr_state',
+    prId: id,
+    status: 'review',
+    expectedRevision: await pullRevision(author, fixture.workbench, id)
+  });
   return id;
 }
 /** 在实体页打开「+ 新增」对话框、填一个字段不保存：这个标签页有未保存的输入。 */
@@ -346,7 +352,7 @@ test('审核者批准之后退出（AC#2）：停在变更请求页上的管理�
   const preview = await act(authorSide.page, fixture.workbench, {
     type: 'candidate',
     prId: id,
-    expectedRevision: 1,
+    expectedRevision: await pullRevision(authorSide.page, fixture.workbench, id),
     resolutions: []
   });
   await login(page, reviewer);
@@ -455,14 +461,14 @@ test('退出之前先按原幂等键核对待确认请求（AC#4）：已被接�
   await expect(confirmBox(page)).toHaveCount(0);
   await expect(uncertainItems(page)).toHaveCount(2);
   // 核对回执时断网：拦下，写明先联网确认这 2 条的结果，不发出退出
-  await page.context().route(/\/admin_receipts\?/, route => route.abort('internetdisconnected'));
+  await page.context().route(receiptRoute, route => route.abort('internetdisconnected'));
   await chooseLeave(page);
   await expect(page.getByTestId('account-menu')).toContainText(
     t('有 {v0} 条发往云端的请求核对不出结果：先联网确认这几条的结果，再退出工作台', { v0: 2 }),
     { timeout: 20_000 }
   );
   await expect(confirmBox(page)).toHaveCount(0);
-  await page.context().unroute(/\/admin_receipts\?/);
+  await page.context().unroute(receiptRoute);
   expect(leaves()).toEqual([]);
   expect((await state(page, fixture, fixture.workbench)).audit.map(event => event.action)).not.toContain('leave');
 });
@@ -624,7 +630,7 @@ test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读�
   await expect(confirmBox(other.page)).toBeVisible();
   const receipts: string[] = [];
   other.page.on('request', request => {
-    if (/\/admin_receipts\?/.test(request.url())) receipts.push(request.url());
+    if (receiptRoute.test(request.url())) receipts.push(request.url());
   });
   const otherLeaves = leaveOperations(other.context);
   // 丢掉的应答数与客户端自动重发的次数相同（命令入口的重试策略，共 4 次）：每一次都送到了服务端，应答都在路上断掉

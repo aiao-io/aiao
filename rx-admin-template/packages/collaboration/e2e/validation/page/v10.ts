@@ -80,11 +80,12 @@ export async function v10Open(options: {
   // 一次性栈刚起来时 PostgREST 可能还在重载结构缓存（PGRST002）：短暂重试
   let data: unknown;
   for (let attempt = 1; ; attempt++) {
-    const answer = await client.rpc('admin_commit_exchange', {
+    // 阶段 E2 起下发读平台的下载函数（上移的 admin_commit_exchange 不再是读取契约）
+    const answer = await client.rpc('rx_team_commit_page', {
       p_team_id: options.teamId,
       p_app_id: options.appId,
       p_ref: 'shared',
-      p_known: [],
+      p_after: null,
       p_limit: 100
     });
     if (!answer.error) {
@@ -223,13 +224,18 @@ export async function v10Upload(options: { teamId: string; appId: string }) {
   };
   const taskId = crypto.randomUUID();
   const task = await send({ type: 'task', id: taskId, name: taskId, expectedHead: serverHead });
-  const upload = await send({
-    type: 'upload',
-    register: null,
-    taskId,
-    expectedHead: serverHead,
-    commits: commits.map(record => serializeCommitExchangeRecord(record))
+  // 上传经平台的提交交换入口（`teams/:团队/apps/:应用/commits`，阶段 E2 起 Admin 的命令入口不再收上传）
+  const response = await fetch(`/collaboration-api/teams/${options.teamId}/apps/${options.appId}/commits`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      operationId: crypto.randomUUID(),
+      ref: `tasks/${taskId}`,
+      expectedHead: serverHead,
+      commits: commits.map(record => serializeCommitExchangeRecord(record))
+    })
   });
+  const upload = { status: response.status, body: await response.json() };
   return { exported: commits.length, task: task.status, upload: upload.status, body: upload.body };
 }
 

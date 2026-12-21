@@ -25,6 +25,7 @@ import {
   mergedElsewhere,
   offlineShellCached,
   openView,
+  pullRevision,
   rowOf,
   rows,
   scope,
@@ -84,8 +85,18 @@ async function submittedPr(author: Page, authorId: string, fixture: RoleFixture,
     ]
   });
   await act(author, space, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
-  await act(author, space, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
-  const preview = await act(author, space, { type: 'candidate', prId: id, expectedRevision: 1, resolutions: [] });
+  await act(author, space, {
+    type: 'pr_state',
+    prId: id,
+    status: 'review',
+    expectedRevision: await pullRevision(author, space, id)
+  });
+  const preview = await act(author, space, {
+    type: 'candidate',
+    prId: id,
+    expectedRevision: await pullRevision(author, space, id),
+    resolutions: []
+  });
   if (critic)
     await act(critic, space, {
       type: 'review',

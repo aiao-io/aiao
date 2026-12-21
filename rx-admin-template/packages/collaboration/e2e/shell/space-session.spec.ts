@@ -131,7 +131,7 @@ test(
     // 在一个干净的浏览器上下文里登录。本机工作台库下线之后（ADMIN-US-267）登录后的页面都进入工作台：断掉主干版本的下载，
     // 首次载入完成不了；外壳挂载即缓存外壳文档，等离线外壳缓存好本页之后离线打开工作台地址
     const context = await browser.newContext();
-    const download = '**/rest/v1/rpc/admin_commit_exchange';
+    const download = '**/rest/v1/rpc/rx_team_commit_page';
     await context.route(download, route => route.abort('internetdisconnected'));
     const fresh = await context.newPage();
     await login(fresh, fixture.accounts.viewer);

@@ -21,6 +21,7 @@ import {
   openPr,
   openView,
   prShown,
+  pullRevision,
   pushBranch,
   pushRound,
   rows,
@@ -277,7 +278,12 @@ test(
     const reviewerSide = await accountContext(browser, baseURL, reviewer);
     const { a, taskId } = await blockedRequest(page, reviewerSide.page, fixture);
     await reviewerSide.context.close();
-    await act(page, space, { type: 'pr_state', prId: a.id, status: 'closed', expectedRevision: 0 });
+    await act(page, space, {
+      type: 'pr_state',
+      prId: a.id,
+      status: 'closed',
+      expectedRevision: await pullRevision(page, space, a.id)
+    });
     // 管理员打开已关闭的 A：记在 A 上的退回修改可以撤销，填理由后撤销
     const adminSide = await accountContext(browser, baseURL, admin);
     const manager = adminSide.page;

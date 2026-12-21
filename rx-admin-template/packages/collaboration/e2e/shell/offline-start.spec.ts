@@ -28,6 +28,7 @@ import {
   firstOpenOnNewDevice,
   freshOtp,
   insertCategory,
+  isCommandRequest,
   login,
   logout,
   mergedElsewhere,
@@ -108,7 +109,7 @@ async function reopenOffline(context: BrowserContext, path = '/entities/assets/A
   const commands: string[] = [];
   context.on('request', request => {
     if (cloudRequest.test(request.url())) cloud.push(`${request.method()} ${request.url()}`);
-    if (request.method() === 'POST' && request.url().includes('/commands')) commands.push(request.url());
+    if (isCommandRequest(request)) commands.push(request.url());
   });
   for (const open of context.pages()) await open.close();
   const page = await context.newPage();
@@ -431,7 +432,7 @@ test(
     // 干净的浏览器上下文。本机工作台库下线之后（ADMIN-US-267）登录后的页面都进入工作台：断掉主干版本的下载，首次载入完成不了；
     // 外壳挂载即缓存外壳文档，等离线外壳缓存好本页之后离线打开
     const context = await browser.newContext({ baseURL });
-    const download = '**/rest/v1/rpc/admin_commit_exchange';
+    const download = '**/rest/v1/rpc/rx_team_commit_page';
     await context.route(download, route => route.abort('internetdisconnected'));
     const fresh = await context.newPage();
     await login(fresh, fixture.accounts.editor);

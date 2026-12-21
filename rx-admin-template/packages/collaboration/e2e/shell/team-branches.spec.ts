@@ -15,6 +15,7 @@ import {
   exchangeCommit,
   expectUnpushed,
   insertCategory,
+  isCommandRequest,
   login,
   notificationBell,
   openNotifications,
@@ -66,7 +67,7 @@ function cloudRequests(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
     const url = request.url();
-    if (request.method() === 'POST' && (url.includes('/commands') || url.includes('/rest/v1/rpc/'))) sent.push(url);
+    if (isCommandRequest(request) || (request.method() === 'POST' && url.includes('/rest/v1/rpc/'))) sent.push(url);
   });
   return sent;
 }

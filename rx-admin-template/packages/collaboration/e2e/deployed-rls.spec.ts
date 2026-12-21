@@ -4,6 +4,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { diffRecords } from '../src/changes.js';
 import { fixtures } from './fixtures.js';
 import { bearerFetch, isMemberCommand, memberCall } from './support/members.js';
+import { entryUrl, isLiftedCommand, platformCommand, pullRevisionOf, requestPlatform } from './support/platform.js';
 
 /**
  * 已部署目标上 PostgREST 层的 RLS 验收（ADMIN-US-217 AC#5，对应 `read-projections.integration.spec.ts` 的数据库矩阵）：
@@ -89,6 +90,12 @@ function commandsOf(stack: { supabaseUrl: string; supabaseKey: string }) {
       expect(result.status, JSON.stringify(result.body)).toBe(200);
       return result.body;
     }
+    if (isLiftedCommand(command)) {
+      // 十二种上移命令经平台的命令入口（ADMIN-US-290 阶段 E2，D-49 第 3 项）
+      const result = await platformCommand(requestPlatform(request, token, stack, entryUrl), workspace, command);
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      return result.body;
+    }
     const response = await request.post(
       `/collaboration-api/workspaces/${workspace.teamId}/${workspace.appId}/commands`,
       {
@@ -162,12 +169,17 @@ test('PostgREST 与 Realtime 上的 RLS：只读投影、读取函数、写入�
     description: '',
     target: 'shared'
   });
-  await act(request, admin.token, own, { type: 'pr_state', prId: 'rls', status: 'review', expectedRevision: 0 });
+  await act(request, admin.token, own, {
+    type: 'pr_state',
+    prId: 'rls',
+    status: 'review',
+    expectedRevision: await pullRevisionOf(requestPlatform(request, admin.token, fixture, entryUrl), own, 'rls')
+  });
   await act(request, admin.token, own, { type: 'policy', stages: [], expectedVersion: 1 });
   const candidate = await act(request, admin.token, own, {
     type: 'candidate',
     prId: 'rls',
-    expectedRevision: 1,
+    expectedRevision: await pullRevisionOf(requestPlatform(request, admin.token, fixture, entryUrl), own, 'rls'),
     resolutions: []
   });
   await act(request, admin.token, own, {

@@ -10,6 +10,8 @@ import {
   branchMenuItem,
   branchMenuNames,
   checkUpdates,
+  commandOf,
+  commandRoute,
   commitOf,
   countCommands,
   createPr,
@@ -239,8 +241,8 @@ test(
     let uploading: () => void = () => undefined;
     const held = new Promise<void>(resolve => (release = resolve));
     const uploaded = new Promise<void>(resolve => (uploading = resolve));
-    await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-      const body = route.request().postDataJSON() as { type?: string } | null;
+    await page.route(commandRoute, async route => {
+      const body = commandOf(route.request());
       if (body?.type === 'upload') {
         uploading();
         await held;
@@ -390,7 +392,7 @@ test(
     if ((await action.getAttribute('data-action')) !== 'pull') await checkUpdates(page);
     await expect(action).toHaveAttribute('data-action', 'pull');
     // 甲这一页的版本下载从此不返回
-    await page.route('**/rest/v1/rpc/admin_commit_exchange', () => new Promise<void>(() => undefined));
+    await page.route('**/rest/v1/rpc/rx_team_commit_page', () => new Promise<void>(() => undefined));
     await action.click();
     await expect(gate(other)).toHaveAttribute('data-reason', 'busy', { timeout: 10_000 });
     await expect(gate(other)).toContainText(pulling());
@@ -446,7 +448,7 @@ test(
     const second = await context.newPage();
     const downloads: string[] = [];
     second.on('request', request => {
-      if (request.url().includes('/rpc/admin_commit_exchange')) downloads.push(request.url());
+      if (request.url().includes('/rpc/rx_team_commit_page')) downloads.push(request.url());
     });
     await second.goto(first.url());
     const loading = (page: Page) => page.getByTestId('space-loading');

@@ -20,6 +20,7 @@ import {
   openPr,
   openPrTab,
   openView,
+  pullRevision,
   pushBranch,
   pushedElsewhere,
   pushRound,
@@ -654,8 +655,18 @@ test(
       description: '',
       target: 'shared'
     });
-    await act(me.page, space, { type: 'pr_state', prId: oldPr, status: 'review', expectedRevision: 0 });
-    await act(me.page, space, { type: 'pr_state', prId: oldPr, status: 'closed', expectedRevision: 1 });
+    await act(me.page, space, {
+      type: 'pr_state',
+      prId: oldPr,
+      status: 'review',
+      expectedRevision: await pullRevision(me.page, space, oldPr)
+    });
+    await act(me.page, space, {
+      type: 'pr_state',
+      prId: oldPr,
+      status: 'closed',
+      expectedRevision: await pullRevision(me.page, space, oldPr)
+    });
     const prId = randomUUID();
     await act(me.page, space, {
       type: 'submit',

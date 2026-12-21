@@ -6,6 +6,8 @@ import {
   act,
   bilingual,
   branchChip,
+  commandOf,
+  commandRoute,
   createPr,
   createRecord,
   createTask,
@@ -16,6 +18,7 @@ import {
   expectUnpushed,
   firstOpenOnNewDevice,
   freshOtp,
+  isCommandRequest,
   login,
   openPushBox,
   openView,
@@ -389,14 +392,14 @@ test(
     const commitsBefore = (await rows(page, stack, `admin_commits?${scope(space)}&select=id`)).length;
     const sent: string[] = [];
     page.on('request', request => {
-      if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-      const body = request.postDataJSON() as { type?: string; operationId?: string } | null;
+      if (!isCommandRequest(request)) return;
+      const body = commandOf(request);
       if (body?.type === 'upload') sent.push(body.operationId ?? '');
     });
     let release: () => void = () => undefined;
     const released = new Promise<void>(resolve => (release = resolve));
-    await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-      const body = route.request().postDataJSON() as { type?: string } | null;
+    await page.route(commandRoute, async route => {
+      const body = commandOf(route.request());
       if (body?.type === 'upload') await released;
       await route.continue();
     });
@@ -413,10 +416,7 @@ test(
     await page.keyboard.press('Escape');
     // 期间：那条请求的回执到达，另一名成员在我的变更请求里留言，我收到通知
     const landed = page.waitForResponse(
-      response =>
-        response.request().method() === 'POST' &&
-        response.url().includes('/commands') &&
-        (response.request().postDataJSON() as { type?: string }).type === 'upload'
+      response => isCommandRequest(response.request()) && commandOf(response.request())?.type === 'upload'
     );
     const round = Number(await syncGroup(page).getAttribute('data-sync-round'));
     release();

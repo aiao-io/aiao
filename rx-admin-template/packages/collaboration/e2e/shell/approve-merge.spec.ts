@@ -10,6 +10,8 @@ import {
   act,
   api,
   bilingual,
+  commandOf,
+  commandRoute,
   enterWorkbench,
   exchangeCommit,
   login,
@@ -448,10 +450,10 @@ test(
 
 /** 让批准并合并的响应丢失：请求送到服务端、响应在路上断掉（连同自动重发共 `count` 次）；其余命令照常。 */
 async function loseApproveMergeReceipts(context: BrowserContext, count = 4) {
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
+  const commands = commandRoute;
   let remaining = count;
   const handler = async (route: Route) => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
+    const body = commandOf(route.request());
     if (route.request().method() !== 'POST' || body?.type !== 'approve_merge' || remaining <= 0)
       return route.fallback();
     remaining -= 1;

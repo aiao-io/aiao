@@ -12,9 +12,11 @@ import {
   enterWorkbench,
   exchangeCommit,
   expectForbidden,
+  isCommandRequest,
   login,
   offlineShellCached,
   openView,
+  pullRevision,
   rest,
   rows,
   scope,
@@ -141,7 +143,12 @@ async function submittedPr(author: Page, authorId: string, fixture: RoleFixture,
     ]
   });
   await act(author, fixture.workbench, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
-  await act(author, fixture.workbench, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
+  await act(author, fixture.workbench, {
+    type: 'pr_state',
+    prId: id,
+    status: 'review',
+    expectedRevision: await pullRevision(author, fixture.workbench, id)
+  });
   return { prId: id, source };
 }
 /** 生成合并预览（任何有合并权或是作者的成员都行）。 */
@@ -212,7 +219,7 @@ test(
     await openMembers(page, admin);
     const commands: string[] = [];
     page.on('request', item => {
-      if (item.method() === 'POST' && item.url().includes('/commands')) commands.push(item.url());
+      if (isCommandRequest(item)) commands.push(item.url());
     });
     const row = rowOf(page, editor.id);
     // 选好角色但还没保存，之后断网：保存也保留、读出原因

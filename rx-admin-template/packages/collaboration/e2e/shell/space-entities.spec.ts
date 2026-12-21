@@ -17,6 +17,7 @@ import {
   field,
   fillField,
   freshOtp,
+  isCommandRequest,
   listRecords,
   login,
   logout,
@@ -47,7 +48,7 @@ const changesLink = (page: Page) => page.getByTestId('space-changes').first();
 function commandLog(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
-    if (request.method() === 'POST' && request.url().includes('/commands')) sent.push(request.url());
+    if (isCommandRequest(request)) sent.push(request.url());
   });
   return sent;
 }

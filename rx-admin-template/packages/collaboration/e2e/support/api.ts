@@ -1,7 +1,9 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, type BrowserContext, type CDPSession, type Page, type Route } from '@playwright/test';
 import type { Audit, ChangeSet, Commit } from '../../src/model.js';
+import { isLiftedFunction, isLiftedPath, liftedRest, liftedRpc, type LiftedSource } from './lifted-reads.js';
 import { isMemberCommand, memberCall, memberRpcRoute, pageFetch, pageStack } from './members.js';
+import { commandRoute, isLiftedCommand, pagePlatform, platformClients, platformCommand } from './platform.js';
 import type { StackKeys, WorkspaceKey } from './types.js';
 
 /**
@@ -20,10 +22,12 @@ export function parsed<T>(
 }
 /**
  * 以页面里的会话提交一条命令。成员与邀请的六种命令（ADMIN-US-290 阶段 M）换成平台的 `rx_team_*` RPC，结果写成命令入口的形状
- * （见 `members.ts`）；其余命令发往协作命令入口。
+ * （见 `members.ts`）；十二种上移命令（阶段 E2）经平台客户端发到命令入口的 `teams/:团队/apps/:应用/...`，与浏览器同一份写法，结果与错误同样写成命令入口的形状
+ * （见 `platform.ts`）；其余命令发往协作命令入口。
  */
 export async function api(page: Page, workspace: { teamId: string; appId: string }, command: Record<string, unknown>) {
   if (isMemberCommand(command)) return memberCall(pageFetch(page), await pageStack(page), workspace.teamId, command);
+  if (isLiftedCommand(command)) return platformCommand(await pagePlatform(page), workspace, command);
   const response = await page.evaluate(
     async ({ workspace, command }) => {
       const key = Object.keys(localStorage).find(key => key.startsWith('admin-collaboration-auth:'));
@@ -60,7 +64,7 @@ async function settledRead(read: () => Promise<{ status: number; text: string }>
  * 以页面里的会话直接读 Supabase：PostgREST 上 public 下的只读投影与读取函数，可见范围由 RLS 按这个会话裁决，
  * 与浏览器界面的读取同一条路径（读取不经协作命令入口）。
  */
-export async function rest(page: Page, fixture: StackKeys, path: string) {
+export async function restRaw(page: Page, fixture: StackKeys, path: string) {
   const response = await settledRead(() =>
     page.evaluate(
       async ({ url, key, path }) => {
@@ -78,6 +82,21 @@ export async function rest(page: Page, fixture: StackKeys, path: string) {
   return parsed<unknown>(`GET /rest/v1/${path}`, response);
 }
 /**
+ * 以页面里的会话读一个只读投影或读取函数（路径是 `视图?查询`，读取函数写成 `rpc/函数?参数`）。阶段 E2 起上移的视图（`admin_prs`、`admin_reviews`、`admin_candidates`、
+ * `admin_commits`、`shared_records`）不再是读取契约，改读平台命令入口的 GET、平台的版本历史读取函数与 Admin 附表的投影，写成原来的行形状（见 `lifted-reads.ts`）；其余照常经 PostgREST。
+ */
+export async function rest(page: Page, fixture: StackKeys, path: string) {
+  if (!isLiftedPath(path)) return restRaw(page, fixture, path);
+  return (await liftedRest(await liftedSource(page, fixture), path))!;
+}
+/** 页面这一端读上移视图要用的来源：平台客户端从页面里以页面的会话发出，附表的投影照常经 PostgREST。 */
+async function liftedSource(page: Page, fixture: StackKeys): Promise<LiftedSource> {
+  return {
+    clients: platformClients(await pagePlatform(page, fixture)),
+    raw: path => restRaw(page, fixture, path)
+  };
+}
+/**
  * 阶段 M 起邀请预览是团队级的（ADMIN-US-290，构建计划 M8）：`admin_invitation_preview(p_team_id, p_invitation_id, p_token_hash)` 不再收
  * `p_app_id`。用例照旧按工作台传参（阶段 C 合入之前全栈用例不改断言），这里去掉它再发；其余函数的参数原样。
  */
@@ -87,6 +106,7 @@ function teamLevelArgs(fn: string, args: Record<string, unknown>): Record<string
 }
 /** 以页面里的会话调用一个读取函数（与浏览器的读取同样经 PostgREST 的 `rpc`，POST 带 JSON 参数）。 */
 export async function rpc(page: Page, fixture: StackKeys, fn: string, args: Record<string, unknown>) {
+  if (isLiftedFunction(fn)) return (await liftedRpc(await liftedSource(page, fixture), fn, args))!;
   const sent = teamLevelArgs(fn, args);
   const response = await settledRead(() =>
     page.evaluate(
@@ -197,10 +217,9 @@ export async function commitOf(page: Page, fixture: StackKeys & WorkspaceKey, id
   return { parentIds: row.parent_ids, kind: row.kind, authorId: row.author_id };
 }
 
-/** 发往协作命令入口的请求（拦截用）：`/collaboration-api/workspaces/:团队/:应用/commands`。 */
-const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 /**
  * 让命令入口对接下来的 `count` 条命令返回 `status`（默认 503，与命令入口的 `unavailable` 同形：错误码、消息与 `Retry-After`）。
+ * 命令入口是 Admin 自己的 `workspaces/:团队/:应用/commands` 与十二种上移命令的平台入口 `teams/:团队/apps/:应用/...` 上的写请求（{@link commandRoute}，读取不拦）。
  * 在浏览器上下文里拦截、不转发到命令入口，所以空间状态不变；次数用完自动撤销，也可以提前调用返回的函数撤销。
  * 页面与经 {@link api} 绕过界面发出的命令都经过这里（同一个上下文）。成员与邀请的六个平台 RPC（ADMIN-US-290 阶段 M）同样算作命令、
  * 共用这个次数：网关的 5xx 不带 SQLSTATE，应用按没有结果处理（跨源请求，响应带上允许跨源的头）。
