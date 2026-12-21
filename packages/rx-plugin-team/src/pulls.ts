@@ -369,6 +369,23 @@ export class TeamPullClient {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/retarget`, request);
   }
 
+  /**
+   * 已有 PR 的组合送审（Admin ADMIN-US-290 阶段 E2 的平台后续 P7）：关闭的先重开，带了标题或描述的改掉，草稿取消草稿，再生成候选，
+   * 一个事务；只收关闭的或草稿。
+   */
+  ready(
+    partition: TeamCommitPartition,
+    pullId: string,
+    request: {
+      readonly expectedRevision: number;
+      readonly title?: string;
+      readonly description?: string;
+      readonly expectedSourceHead?: string;
+    } & TeamPullCommandOptions
+  ): Promise<TeamWithExtension<TeamSubmitResult>> {
+    return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/ready`, request);
+  }
+
   async #send<T>(partition: TeamCommitPartition, method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
     const token = await this.#options.accessToken();
     if (!token) throw new TeamCommitError('unauthenticated', '请登录');

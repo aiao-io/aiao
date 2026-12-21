@@ -52,6 +52,7 @@ import {
   mergeTeamPull,
   readTeamPull,
   readTeamWorkbench,
+  readyTeamPull,
   registerTeamSchema,
   retargetTeamPull,
   reviewTeamPull,
@@ -72,6 +73,7 @@ import {
   parseTeamPullCreateCommand,
   parseTeamPullDraftCommand,
   parseTeamPullEditCommand,
+  parseTeamPullReadyCommand,
   parseTeamPullRetargetCommand,
   parseTeamPullStateCommand,
   parseTeamReviewCommand,
@@ -278,6 +280,8 @@ function lifecycleEndpoint<X>(
     return withBody(options, (context, body) => setTeamPullDraft(context, pullId, parseTeamPullDraftCommand(body)));
   if (action === 'retarget')
     return withBody(options, (context, body) => retargetTeamPull(context, pullId, parseTeamPullRetargetCommand(body)));
+  if (action === 'ready')
+    return withBody(options, (context, body) => readyTeamPull(context, pullId, parseTeamPullReadyCommand(body)));
   return null;
 }
 

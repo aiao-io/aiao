@@ -41,6 +41,7 @@ import type {
   TeamPullCreateCommand,
   TeamPullDraftCommand,
   TeamPullEditCommand,
+  TeamPullReadyCommand,
   TeamPullRetargetCommand,
   TeamReviewCommand,
   TeamSubmitCommand
@@ -201,7 +202,8 @@ export type TeamCommandName =
   | 'auto_merge'
   | 'edit'
   | 'draft'
-  | 'retarget';
+  | 'retarget'
+  | 'ready';
 
 /**
  * 审核中推送（US-339）：打开了「审核中推送当场重算」的命令入口上，上传推进了一个打开着、不是草稿的 PR 的来源引用，在上传的同一个
@@ -293,6 +295,13 @@ export type TeamCommandEvent =
       readonly command: 'submit';
       readonly input: TeamSubmitCommand;
       /** 依次执行的单步：建 PR、生成候选，形状与单条命令的事件相同（US-338） */
+      readonly steps: readonly TeamCommandEvent[];
+      readonly result: TeamSubmitResult;
+    }
+  | {
+      readonly command: 'ready';
+      readonly input: TeamPullReadyCommand;
+      /** 依次执行的单步：按需重开、改标题与描述、取消草稿，最后生成候选（Admin ADMIN-US-290 阶段 E2 的平台后续 P7） */
       readonly steps: readonly TeamCommandEvent[];
       readonly result: TeamSubmitResult;
     }

@@ -621,6 +621,48 @@ export function parseTeamPullDraftCommand(body: unknown): TeamPullDraftCommand {
 }
 
 /**
+ * 已有 PR 的组合送审请求（Admin ADMIN-US-290 阶段 E2 的平台后续 P7）：预期的 PR 修订号，可带新标题、新描述与预期的来源头。
+ *
+ * @public
+ */
+export interface TeamPullReadyCommand {
+  readonly operationId: string;
+  readonly expectedRevision: number;
+  /** 新标题；不改时不出现 */
+  readonly title?: string;
+  /** 新描述（空串即去掉描述）；不改时不出现 */
+  readonly description?: string;
+  /** 预期的来源头：生成的候选绑定的来源头必须是它；不核对时不出现 */
+  readonly expectedSourceHead?: string;
+}
+
+/**
+ * 解析已有 PR 的组合送审请求体（P7）。
+ *
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的请求
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段）
+ *
+ * @public
+ */
+export function parseTeamPullReadyCommand(body: unknown): TeamPullReadyCommand {
+  const fields = fieldsOf(body, ['operationId', 'expectedRevision'], ['title', 'description', 'expectedSourceHead']);
+  const { expectedRevision } = fields;
+  demandField(isRevision(expectedRevision), 'expectedRevision');
+  const hasTitle = Object.hasOwn(fields, 'title');
+  demandField(!hasTitle || isLabel(fields['title']), 'title');
+  const hasHead = Object.hasOwn(fields, 'expectedSourceHead');
+  demandField(!hasHead || isToken(fields['expectedSourceHead']), 'expectedSourceHead');
+  return {
+    operationId: fields.operationId,
+    expectedRevision,
+    ...(hasTitle ? { title: fields['title'] as string } : {}),
+    ...descriptionOf(fields),
+    ...(hasHead ? { expectedSourceHead: fields['expectedSourceHead'] as string } : {})
+  };
+}
+
+/**
  * 改指来源的请求（US-339）：新的来源引用与预期的 PR 修订号。
  *
  * @public

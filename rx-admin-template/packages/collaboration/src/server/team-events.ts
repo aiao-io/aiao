@@ -1,6 +1,6 @@
 /**
  * @fileoverview 平台命令事件的归一（ADMIN-US-290 阶段 C，构建计划 §4.4、T11）：平台的 `afterCommand` 每条命令只交一次事件，组合命令
- * （一步送审、一键合并、批准并合并）的单步在 `steps` 里，自动合并嵌在批准的 `autoMerge` 里，审核中推送重算的候选挂在上传的
+ * （一步送审、一键合并、批准并合并，阶段 E2 起另有已有 PR 的组合送审 `ready`）的单步在 `steps` 里，自动合并嵌在批准的 `autoMerge` 里，审核中推送重算的候选挂在上传的
  * `regenerated` 上。Admin 的扩展（`team-extension.ts`）与阶段 C 的命令入口写附表、通知与审计时只认平的列表：合并、候选、审核与
  * 自动合并的失效各一张。只认 `create`、`merge` 的写法会漏掉组合命令里的这些步骤（故事技术笔记「扩展事件」）。
  *
@@ -12,7 +12,7 @@ import type { TeamCommandEvent, TeamRecordDelta } from '@aiao/rx-plugin-team/ser
 /** 组合命令之外的单步事件：组合命令拆开之后剩下的就是它们。 */
 export type TeamStepEvent = Exclude<
   TeamCommandEvent,
-  { readonly command: 'submit' | 'merge_branch' | 'approve_merge' }
+  { readonly command: 'submit' | 'merge_branch' | 'approve_merge' | 'ready' }
 >;
 /** 一次合并（直接合并、组合命令里的合并、自动合并）。 */
 export type TeamMergeEvent = Extract<TeamCommandEvent, { readonly command: 'merge' }>;
@@ -57,6 +57,7 @@ export function stepsOf(event: TeamCommandEvent): TeamStepEvent[] {
     case 'submit':
     case 'merge_branch':
     case 'approve_merge':
+    case 'ready':
       return event.steps.flatMap(stepsOf);
     case 'review':
       return event.autoMerge?.outcome === 'merged' ? [event, event.autoMerge.merge] : [event];
