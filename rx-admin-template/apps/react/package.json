@@ -20,7 +20,7 @@
     "@aiao/rx-react": "workspace:*",
     "@aiao/rx-test": "workspace:*",
     "@rx-admin-template/collaboration": "workspace:*",
-    "lucide-react": "^1.91.0",
+    "lucide-react": "^1.94.0",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {

@@ -26,9 +26,9 @@
     "@aiao/rx-test": "workspace:*",
     "@aiao/utils": "workspace:*",
     "@modules/orbit": "workspace:*",
-    "@tanstack/react-virtual": "^3.14.34",
+    "@tanstack/react-virtual": "^3.15.3",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.91.0",
+    "lucide-react": "^1.94.0",
     "react-use": "^17.6.1"
   },
   "devDependencies": {

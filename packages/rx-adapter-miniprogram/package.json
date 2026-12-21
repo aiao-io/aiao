@@ -63,7 +63,7 @@
   "dependencies": {
     "@aiao/rx-adapter-sqlite-core": "workspace:^",
     "@aiao/rx-adapter-wa-sqlite": "workspace:^",
-    "@subframe7536/sqlite-wasm": "1.3.1",
+    "@subframe7536/sqlite-wasm": "1.4.1",
     "@ungap/structured-clone": "1.4.0",
     "wa-sqlite": "https://codeload.github.com/rhashimoto/wa-sqlite/tar.gz/2bf1c59d89eb6497535a4217bc62fec68a0bb994"
   },

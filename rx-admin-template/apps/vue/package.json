@@ -19,11 +19,11 @@
     "@aiao/rx-plugin-sync": "workspace:*",
     "@aiao/rx-test": "workspace:*",
     "@aiao/rx-vue": "workspace:*",
-    "@lucide/vue": "^1.91.0",
+    "@lucide/vue": "^1.94.0",
     "@rx-admin-template/collaboration": "workspace:*",
     "rxjs": "^7.8.2",
     "vue": "^3.5.47",
-    "vue-router": "^5.7.1"
+    "vue-router": "^5.7.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
