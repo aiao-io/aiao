@@ -34,7 +34,6 @@ import {
   type TeamPullStatusView,
   type TeamRecord,
   type TeamRecordDelta,
-  type TeamReviewInboxEntry,
   type TeamServerExtension
 } from '@aiao/rx-plugin-team/server';
 import { serializeCommitExchangeRecord, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
@@ -623,48 +622,57 @@ async function excludedReviewers(
  */
 async function concludedOnCurrent(
   context: TeamPullHookContext<AdminAppStore>,
-  entry: TeamReviewInboxEntry,
-  currentPreview: string | null
+  pull: TeamPull,
+  candidateId: string | null
 ): Promise<boolean> {
   const { app, reads, partition, userId } = context;
-  const latest = entry.status.reviews.findLast(review => review.reviewerId === userId && review.verdict !== 'dismiss');
+  const reviews = await reads.readReviews(partition, pull.pullId);
+  const latest = reviews.findLast(review => review.reviewerId === userId && review.verdict !== 'dismiss');
   if (latest === undefined) return false;
-  if (latest.verdict === 'approve') return latest.candidateId === currentPreview;
-  const meta = (await app.reviewMeta(partition, entry.pull.pullId))[String(latest.seq)];
-  if (meta === undefined) throw new Error(`review_meta of ${entry.pull.pullId}#${latest.seq} is missing`);
-  return meta.source === (await reads.readHead(partition, entry.pull.sourceRef));
+  if (latest.verdict === 'approve') return latest.candidateId === candidateId;
+  const meta = (await app.reviewMeta(partition, pull.pullId))[String(latest.seq)];
+  if (meta === undefined) throw new Error(`review_meta of ${pull.pullId}#${latest.seq} is missing`);
+  return meta.source === (await reads.readHead(partition, pull.sourceRef));
 }
 
 /**
  * 待我审核（契约 C07、ADMIN-US-265，阶段 E2 的平台后续 P11）：打开着、不是草稿、不是我发起的变更请求，且满足其一：空间有审批阶段时，
  * 我持有 review、不在回避名单上（作者之外见 {@link excludedOf}）、至少在一个阶段合格，并且我最近一次结论不再针对当前内容
  * （{@link concludedOnCurrent}）；空间是直接推送（零个阶段）时，我持有 merge。预览是否因主干前进而过期不影响：过期的预览仍在收件箱里
- * （平台自己的口径在这时会把它们拿掉）。
+ * （平台自己的口径在这时会把它们拿掉）。只用 PR 自带的字段、权限与附表筛，不求平台的逐个推导（合并阻塞最重）：
+ * 没有资格的成员一个 PR 也不读，有资格的只读各个 PR 的审核记录与预览。
  */
-async function reviewInbox(
-  context: TeamPullHookContext<AdminAppStore>,
-  entries: readonly TeamReviewInboxEntry[]
-): Promise<string[]> {
+async function reviewInbox(context: TeamPullHookContext<AdminAppStore>, pulls: readonly TeamPull[]): Promise<string[]> {
   const { app, partition, caller, workbench } = context;
   const stages = teamApprovalStagesOf(workbench.policy);
   const direct = stages.length === 0;
   if (!caller.permissions.includes(direct ? 'merge' : 'review')) return [];
-  const candidates = entries.filter(
-    ({ pull }) => pull.state === 'open' && pull.draft !== true && pull.authorId !== caller.userId
+  const candidates = pulls.filter(
+    pull => pull.state === 'open' && pull.draft !== true && pull.authorId !== caller.userId
   );
-  if (direct) return candidates.map(({ pull }) => pull.pullId);
+  if (direct) return candidates.map(({ pullId }) => pullId);
   if (!stages.some(stage => stage.reviewers.length === 0 || stage.reviewers.includes(caller.userId))) return [];
-  const ids = candidates.map(({ pull }) => pull.pullId);
-  const metas = await app.pullMeta(partition, ids);
-  const tasks = await app.tasks(partition, [...new Set(candidates.map(({ pull }) => branchOf(pull.sourceRef)))]);
+  const metas = await app.pullMeta(
+    partition,
+    candidates.map(({ pullId }) => pullId)
+  );
+  const tasks = await app.tasks(partition, [...new Set(candidates.map(({ sourceRef }) => branchOf(sourceRef)))]);
+  // 合并预览是 Admin 的 `pull_meta.candidate_id` 指着的那份（契约 C05 第 ⑥ 项）：没有（来源推送之后还没重新生成，关闭、转草稿与
+  // 改目标都清空它）就没有，平台那边留着的旧候选不算；一次读齐
+  const previewIds = [...new Set(Object.values(metas).flatMap(({ candidateId }) => candidateId ?? []))];
+  const previews = new Map(
+    (await context.reads.readCandidates(partition, previewIds)).map(preview => [preview.candidateId, preview] as const)
+  );
   const found: string[] = [];
-  for (const entry of candidates) {
-    const { pull, status } = entry;
+  for (const pull of candidates) {
     const task = tasks.find(row => row.id === branchOf(pull.sourceRef));
     if (task === undefined) throw new Error(`branch ${branchOf(pull.sourceRef)} is not registered`);
     if (!Object.hasOwn(metas, pull.pullId)) throw new Error(`pull_meta of ${pull.pullId} is missing`);
-    if (excludedOf(task, status.candidate).includes(caller.userId)) continue;
-    if (!(await concludedOnCurrent(context, entry, metas[pull.pullId].candidateId))) found.push(pull.pullId);
+    const { candidateId } = metas[pull.pullId];
+    const preview = candidateId === null ? null : (previews.get(candidateId) ?? null);
+    if (candidateId !== null && preview === null) throw new Error(`candidate ${candidateId} is missing`);
+    if (excludedOf(task, preview).includes(caller.userId)) continue;
+    if (!(await concludedOnCurrent(context, pull, candidateId))) found.push(pull.pullId);
   }
   return found;
 }

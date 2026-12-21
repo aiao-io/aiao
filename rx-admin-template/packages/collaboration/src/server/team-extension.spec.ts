@@ -24,7 +24,7 @@ import { reportsOf, type RefusalReports } from './team-history.js';
 import { teamSchemaOf } from './team-schema.js';
 import { deskMembers, TeamDesk, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
 
-const { owner, colleague, reviewer, merger, admin } = deskMembers;
+const { owner, colleague, reviewer, second, merger, admin } = deskMembers;
 const settings: QuotaSettings = { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 };
 const oneStage: TeamMergePolicy = {
   stages: [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }],
@@ -807,5 +807,131 @@ describe('新预览的历史：覆盖标注、重新打开的讨论与一键合�
     await advance(desk, 'plain', category('insert', 'plain', { name: '普通' }));
     const meta = Object.values(state().candidateMeta);
     expect(meta.at(-1)).toMatchObject({ conflicts: [], checks: [], overrides: [] });
+  });
+});
+
+describe('待我审核：reviewInbox（契约 C07、ADMIN-US-265，平台后续 P11）', () => {
+  /** 收件箱里的 PR 标识（平台的 `GET inbox`，经 Admin 的扩展）。 */
+  const inbox = async (desk: Desk, userId: string) =>
+    (await desk.get<{ pull: TeamPull }[]>(userId, 'inbox')).map(item => item.pull.pullId).sort();
+
+  it('直接推送（零个阶段）：持有 merge 的成员看得到别人发起、打开着、不是草稿的变更请求；只持有 review 的看不到；自己发起的不在', async () => {
+    const { desk } = await adminDesk(direct);
+    await register(desk, owner, 'a');
+    await register(desk, merger, 'mine');
+    await register(desk, owner, 'draft');
+    await submit(desk, owner, 'a');
+    await submit(desk, merger, 'mine');
+    await desk.post(owner, 'pulls', { pullId: 'pr-draft', sourceRef: 'tasks/draft', title: 'd', draft: true });
+    expect(await inbox(desk, merger)).toEqual(['pr-a']);
+    expect(await inbox(desk, reviewer)).toEqual([]);
+    expect(await inbox(desk, owner)).toEqual([]);
+  });
+
+  it('有阶段：阶段的审核人名单为空时有 review 的人都合格；名单里没有我则一条都没有，名单里有我才列出', async () => {
+    const stage = (reviewers: string[]): TeamMergePolicy => ({
+      ...oneStage,
+      stages: [{ id: 'review', name: '审核', minimum: 1, reviewers, after: [] }]
+    });
+    const { desk } = await adminDesk(stage([second]));
+    await register(desk, owner, 'a');
+    await submit(desk, owner, 'a');
+    expect(await inbox(desk, reviewer)).toEqual([]);
+    expect(await inbox(desk, second)).toEqual(['pr-a']);
+    const open = await adminDesk(oneStage);
+    await register(open.desk, owner, 'a');
+    await submit(open.desk, owner, 'a');
+    expect(await inbox(open.desk, reviewer)).toEqual(['pr-a']);
+    expect(await inbox(open.desk, owner)).toEqual([]);
+  });
+
+  it('不满足资格的成员不求平台的逐个推导（合并阻塞最重）：没有 review、不是阶段的审核人时一个 PR 都不求', async () => {
+    const blockers: string[] = [];
+    const { desk } = await adminDesk(oneStage, settings, base => ({
+      ...base,
+      mergeBlockers: async (context, pull, status) => {
+        blockers.push(pull.pullId);
+        return (await base.mergeBlockers?.(context, pull, status)) ?? [];
+      }
+    }));
+    await register(desk, owner, 'a');
+    await submit(desk, owner, 'a');
+    blockers.length = 0;
+    expect(await inbox(desk, colleague)).toEqual([]);
+    expect(blockers).toEqual([]);
+    expect(await inbox(desk, reviewer)).toEqual(['pr-a']);
+  });
+
+  it('我最近一次结论是否仍针对当前内容：批准当前预览退出，来源推送之后预览换新回来；退回修改在来源版本不变时退出，来源推送之后回来', async () => {
+    const { desk, admin: state } = await adminDesk(oneStage);
+    await register(desk, owner, 'a');
+    const { candidate } = await submit(desk, owner, 'a');
+    await desk.post(reviewer, 'pulls/pr-a/reviews', {
+      verdict: 'request_changes',
+      candidateId: candidate.candidateId,
+      expectedRevision: 0,
+      reason: '改一下'
+    });
+    expect(await inbox(desk, reviewer)).toEqual([]);
+    await push(desk, owner, 'a', [category('update', 'c-a', { name: 'a2' }, { name: 'a' })]);
+    expect(await inbox(desk, reviewer)).toEqual(['pr-a']);
+    const meta = state().pullMeta[adminKey(desk.partition, 'pr-a')];
+    await desk.post(reviewer, 'pulls/pr-a/reviews', {
+      verdict: 'approve',
+      candidateId: meta.candidateId,
+      expectedRevision: meta.revision
+    });
+    expect(await inbox(desk, reviewer)).toEqual([]);
+  });
+
+  it('合并预览是 pull_meta 指着的那份：它清空时（来源推送之后还没重新生成）旧预览的生成者不再被回避；指着时手动填写取值的生成者被回避', async () => {
+    const { desk, admin: state } = await adminDesk(oneStage);
+    await register(desk, owner, 'a');
+    const { candidate } = await submit(desk, owner, 'a');
+    // 把预览改成带手动取值的、由 second 生成的
+    const platform = Object.values(desk.database.state.candidates).find(
+      row => row.candidateId === candidate.candidateId
+    );
+    expect(platform).toBeDefined();
+    Object.assign(platform ?? {}, {
+      createdBy: second,
+      resolutions: [{ recordId: 'x', field: 'name', choice: 'custom' }]
+    });
+    expect(await inbox(desk, second)).toEqual([]);
+    const metaKey = adminKey(desk.partition, 'pr-a');
+    state().pullMeta[metaKey] = { ...state().pullMeta[metaKey], candidateId: null };
+    expect(await inbox(desk, second)).toEqual(['pr-a']);
+  });
+
+  it('附表缺行是编程错误：分支、pull_meta、退回修改的 review_meta 缺哪一行，收件箱都整个失败（internal），不兜底；补回就恢复', async () => {
+    const { desk, admin: state } = await adminDesk(oneStage);
+    await register(desk, owner, 'a');
+    const { candidate } = await submit(desk, owner, 'a');
+    await desk.post(reviewer, 'pulls/pr-a/reviews', {
+      verdict: 'request_changes',
+      candidateId: candidate.candidateId,
+      expectedRevision: 0,
+      reason: '改一下'
+    });
+    const metaKey = adminKey(desk.partition, 'pr-a');
+    const reviewKeys = Object.keys(state().reviewMeta);
+    const kept = {
+      review: structuredClone(state().reviewMeta),
+      pull: structuredClone(state().pullMeta[metaKey]),
+      task: structuredClone(state().tasks)
+    };
+    const failing = () => expect(desk.get(reviewer, 'inbox')).rejects.toMatchObject({ code: 'internal' });
+    for (const key of reviewKeys) delete state().reviewMeta[key];
+    await failing();
+    state().reviewMeta = kept.review;
+    expect(await inbox(desk, reviewer)).toEqual([]);
+    delete (state().pullMeta as Record<string, unknown>)[metaKey];
+    await failing();
+    state().pullMeta[metaKey] = kept.pull;
+    expect(await inbox(desk, reviewer)).toEqual([]);
+    state().tasks = {};
+    await failing();
+    state().tasks = kept.task;
+    expect(await inbox(desk, reviewer)).toEqual([]);
   });
 });
