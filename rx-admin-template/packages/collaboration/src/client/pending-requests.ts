@@ -10,6 +10,8 @@
  * - 成员与邀请动作不进这里（ADMIN-US-290 阶段 M）：它们由浏览器直接调用平台的 RPC，不经命令入口、没有幂等键，结果不确定时由发起它的
  *   页面按读回核对（`team-members.ts`）。请求体带明文令牌的命令因此不再有。阶段 M 之前写下的成员调整与撤回邀请记录
  *   （{@link retiredCommands}）读取时不再列出，控制器清掉它们并提示一次（{@link retiredPendingNotice}）。
+ * - 确认结果的渠道由命令类型决定，记录不另存（ADMIN-US-290 阶段 E2，AC#14）：十二种上移命令（`team-commands.ts` 的 `channelOf()`）按幂等键查平台的
+ *   只读回执（上传查提交交换的回执，其余查数据 PR 命令的回执），Admin 自己的命令读回执投影；一律只查不发。
  * - 需要处理条目（`uncertain`）由记录现算（{@link uncertainItem}），不另存一份。
  */
 import { attentionActions, type AttentionDetail, type AttentionItem } from './attention.js';

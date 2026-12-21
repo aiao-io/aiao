@@ -36,6 +36,7 @@ import {
 } from '../model.js';
 import { supabaseReadSource, type ReadSource } from '../read-source.js';
 import { CollaborationReader, type TeamPage, type TeamWindow, type WorkspaceEntry } from '../reader.js';
+import { namespaceOf } from '../schema.js';
 import {
   snapshotGrants,
   spaceFeatureState,
@@ -43,6 +44,7 @@ import {
   type SpaceFeatureState,
   type SpaceGrants
 } from '../space-features.js';
+import { isPlatformType, type PlatformFacts } from '../team-commands.js';
 import { previousOwnerOf } from '../transfer.js';
 import { askTabs, browserAccountChannel, holdTabs, keepTabs, pageId, type AccountChannel } from './account-channel.js';
 import { CollaborationApi } from './api.js';
@@ -750,7 +752,15 @@ export class CollaborationController extends EventTarget {
         demand(!error && data.session && data.session.user.id === this.user?.id, 'unauthenticated', '请重新登录');
         return data.session.access_token;
       },
-      () => this.generation
+      () => this.generation,
+      undefined,
+      {
+        supabase: () => {
+          demand(this.auth, 'configuration', '认证未配置');
+          return this.auth;
+        },
+        facts: () => this.platformFacts()
+      }
     );
     this.reader = new CollaborationReader(() => {
       demand(this.source, 'configuration', '认证未配置');
@@ -1233,7 +1243,7 @@ export class CollaborationController extends EventTarget {
   async confirmRequest(operationId: string, reconciling = false): Promise<'accepted' | 'missing'> {
     const { scope, workspace, request } = this.pendingOf(operationId);
     demand(this.online, 'offline', offlineBlocked);
-    const receipt = await this.reader.receipt(workspace, operationId).catch((error: unknown) => {
+    const receipt = await this.receiptOf(workspace, request.type, operationId).catch((error: unknown) => {
       throw reconciling && unreachable(error) ? new CollaborationError('unreachable', unreachableReconcile) : error;
     });
     if (receipt.status !== 'accepted' || !('value' in receipt) || !receipt.value) {
@@ -3633,6 +3643,39 @@ export class CollaborationController extends EventTarget {
     void this.failure(error);
   }
   /**
+   * 按幂等键查一条命令的回执（只读，不重发）：上移命令（`team-commands.ts` 的 {@link isPlatformType}）经平台的只读回执接口查
+   * （上传是提交交换的回执，其余是数据 PR 命令的回执），Admin 自己的命令仍读回执投影。待确认记录只存命令类型，渠道由它决定。
+   */
+  private receiptOf(
+    workspace: WorkspaceEntry,
+    type: string,
+    operationId: string
+  ): Promise<{ status: 'accepted' | 'unknown'; value?: Record<string, unknown> }> {
+    return isPlatformType(type) ?
+        this.api.platformReceipt(workspace, type, operationId)
+      : this.reader.receipt(workspace, operationId);
+  }
+  /**
+   * 上移命令发出时才读的几项（`team-commands.ts` 的 {@link PlatformFacts}）：冲突选择里的记录所在的命名空间与实体（按共享分支与各分支头、起点已读到
+   * 的记录找；找不到的按冲突位置已变化处理）、已有的变更请求的修订号（送审升级前的草稿）与现行主干保护的保留批准。
+   */
+  private platformFacts(): PlatformFacts {
+    const snapshot = this.snapshot;
+    return {
+      locate: recordId => {
+        const schema = this.schema();
+        if (!snapshot || !schema) return undefined;
+        const heads = snapshot.tasks.flatMap(task => [task.head, task.base]);
+        const rows = [this.sharedRecords(), ...heads.map(head => this.commits.known(head)?.records)];
+        const entity = rows.find(records => records !== undefined && Object.hasOwn(records, recordId))?.[recordId]
+          .entity;
+        return entity === undefined ? undefined : { namespace: namespaceOf(schema)(entity), entity };
+      },
+      pull: prId => snapshot?.prs.find(pr => pr.id === prId),
+      keepApprovals: snapshot?.policy.keepApprovals
+    };
+  }
+  /**
    * 执行一条命令（ADMIN-US-232 起按分支的待确认记录）：离线时不发出、也不留记录；同一条分支上结果不确定的请求先按原幂等键核对
    * （D-29，{@link CollaborationController.reconcileBranch}），不再拦下。先查回执，已接受就用回执结果，否则发送；回执查不到、且这个请求已超过自动重试期限时，服务端可能已
    * 清理回执，重发可能让它生效两次（例如重复评论），所以不再自动发送、保留记录并抛出 `expired`，由用户核对后重新发送
@@ -3664,7 +3707,7 @@ export class CollaborationController extends EventTarget {
     let acknowledged = false;
     let sent = false;
     try {
-      const receipt = durable ? await this.reader.receipt(workspace, operationId) : { status: 'unknown' };
+      const receipt = durable ? await this.receiptOf(workspace, request.type, operationId) : { status: 'unknown' };
       demand(epoch === this.generation, 'cancelled', '上下文已切换');
       let result: Record<string, unknown>;
       if (receipt.status === 'accepted' && 'value' in receipt) {
@@ -4652,7 +4695,7 @@ export class CollaborationController extends EventTarget {
   ): Promise<Record<string, unknown> | undefined> {
     const { upload } = next;
     const scope = { userId: context.userId, teamId: context.teamId, appId: context.appId };
-    const receipt = await this.reader.receipt(workspace, upload.operationId);
+    const receipt = await this.receiptOf(workspace, 'upload', upload.operationId);
     demand(viewEpoch === this.generation, 'cancelled', '上下文已切换');
     if (receipt.status === 'accepted') return receipt.value;
     try {
