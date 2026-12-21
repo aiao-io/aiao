@@ -102,6 +102,10 @@ async function readFunctions(): Promise<{ name: string; arity: number }[]> {
     ORDER BY 1, 2`);
   return rows;
 }
+/** 平台的只读视图：分支头与候选的归属。 */
+const platformViews = ['rx_team_refs', 'rx_team_candidates'] as const;
+/** 平台的读取函数（只收团队与应用两个参数的形态）：主干记录与分区的根提交；不可读的调用者得到 NULL。 */
+const platformFunctions = ['rx_team_records', 'rx_team_commit_root'] as const;
 /** 一个人对工作台的整套读面：每个投影、每个读取函数、私有频道的读取判定与频道里的消息。 */
 async function readSurface(who: Identity | 'anon', workspace = own, pool = db.pool): Promise<Record<string, string>> {
   const surface: Record<string, string> = {};
@@ -123,6 +127,22 @@ async function readSurface(who: Identity | 'anon', workspace = own, pool = db.po
       pool
     );
   }
+  // 浏览器读主干记录、根提交、分支头与候选归属走的平台读取（ADMIN-US-290 阶段 E2 起 admin_shared_records 等已删）：放行靠平台的授权快照
+  // rx_caller_grants()，读面里要有它们，邮箱未验证的成员才与非成员逐项相同
+  for (const name of platformViews)
+    surface[`platform view ${name}`] = await outcome(
+      who,
+      `SELECT count(*)::int AS n FROM public.${name} WHERE team_id = $1 AND app_id = $2`,
+      [workspace.teamId, workspace.appId],
+      pool
+    );
+  for (const name of platformFunctions)
+    surface[`platform function ${name}`] = await outcome(
+      who,
+      `SELECT to_jsonb(r) AS r FROM public.${name}($1, $2) AS r`,
+      [workspace.teamId, workspace.appId],
+      pool
+    );
   surface['topic'] = await outcome(who, `SELECT ${channelCheck} AS ok`, [topicOf(workspace)], pool);
   surface['topic messages'] = await outcome(
     who,
@@ -238,6 +258,10 @@ describe('邮箱未验证的成员与登录的非成员读到的一样（AC#1）
     expect(await readSurface(unverified)).toEqual(stranger);
     expect(stranger['function admin_branch_overview/3']).toBe(JSON.stringify([{ r: null }]));
     expect(stranger['topic']).toBe(JSON.stringify([{ ok: false }]));
+    // 平台读取（主干记录、根提交、引用与候选）同样：视图读到空，函数得到 NULL
+    for (const name of platformViews) expect(stranger[`platform view ${name}`]).toBe(JSON.stringify([{ n: 0 }]));
+    for (const name of platformFunctions)
+      expect(stranger[`platform function ${name}`]).toBe(JSON.stringify([{ r: null }]));
   });
 
   it('管理员、编辑者与只读成员读得到各自有权读的数据，频道判定放行', async () => {
@@ -247,6 +271,11 @@ describe('邮箱未验证的成员与登录的非成员读到的一样（AC#1）
       expect(surface['view admin_workspaces'], who.email).toBe(JSON.stringify([{ n: 1 }]));
       expect(surface['topic'], who.email).toBe(JSON.stringify([{ ok: true }]));
       expect(surface['topic messages'], who.email).not.toBe(JSON.stringify([{ n: 0 }]));
+      // 对照：成员读得到平台的引用、候选归属、主干记录与根提交（不是读面的夹具从没写进数据）
+      for (const name of platformViews)
+        expect(surface[`platform view ${name}`], `${who.email} ${name}`).not.toBe(JSON.stringify([{ n: 0 }]));
+      for (const name of platformFunctions)
+        expect(surface[`platform function ${name}`], `${who.email} ${name}`).not.toBe(JSON.stringify([{ r: null }]));
     }
     expect((await readSurface(admin))['view admin_invitations']).not.toBe(JSON.stringify([{ n: 0 }]));
   });
@@ -395,6 +424,11 @@ describe('邮箱通过验证之后（AC#4）', () => {
     const surface = await readSurface(unverified);
     expect(surface['function admin_branch_overview/3']).not.toBe(JSON.stringify([{ r: null }]));
     expect(surface['topic']).toBe(JSON.stringify([{ ok: true }]));
+    // 平台读取靠授权快照里的邮箱验证：验证之后读得到
+    for (const name of platformViews)
+      expect(surface[`platform view ${name}`], name).not.toBe(JSON.stringify([{ n: 0 }]));
+    for (const name of platformFunctions)
+      expect(surface[`platform function ${name}`], name).not.toBe(JSON.stringify([{ r: null }]));
     expect(await membershipOf(unverified)).toEqual(before);
     await db.asSuperuser(client =>
       client.query('UPDATE auth.users SET email_confirmed_at = NULL WHERE id = $1', [unverified.id])

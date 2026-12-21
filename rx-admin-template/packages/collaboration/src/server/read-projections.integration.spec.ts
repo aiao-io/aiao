@@ -9,9 +9,10 @@ import {
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { listedInStages, reviewExclusion } from '../approval.js';
 import { withFingerprint } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
-import type { Command, Commit, Identity, Permission, Records } from '../model.js';
+import type { Command, Commit, Identity, Permission, Records, Resolution, Stage } from '../model.js';
 import { CollaborationReader, type ExchangeBranch } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import {
@@ -1592,9 +1593,18 @@ describe('ADMIN-US-265 待我审核与变更请求分页（读取层读平台命
   async function previewBy(id: string, actor: Identity, choice: 'custom' | 'source') {
     const { candidate_id: candidateId } = await prRow(id);
     // 生成者在平台的候选上，Admin 形状的冲突选择在 candidate_meta 上（ADMIN-US-290 阶段 C）
+    // 平台的回避名单读平台候选自己的冲突选择（手动填写取值的生成者不能批准），所以平台的候选上也写同一份选择
     await pool.query(
-      'UPDATE rx_team.candidates SET created_by = $4 WHERE team_id = $1 AND app_id = $2 AND candidate_id = $3',
-      [...scoped, candidateId, actor.id]
+      `UPDATE rx_team.candidates SET created_by = $4, resolutions = $5::jsonb
+       WHERE team_id = $1 AND app_id = $2 AND candidate_id = $3`,
+      [
+        ...scoped,
+        candidateId,
+        actor.id,
+        JSON.stringify([
+          { namespace: 'assets', entity: 'AssetCategory', entityId: 'x', field: 'name', choice, value: 'x' }
+        ])
+      ]
     );
     await pool.query(
       `UPDATE admin_private.candidate_meta SET resolutions = $4::jsonb
@@ -1657,9 +1667,12 @@ describe('ADMIN-US-265 待我审核与变更请求分页（读取层读平台命
     await submitted(people.editor, 'manual-replaced');
     await previewBy('manual-replaced', people.reviewer, 'custom');
     await pushAgain(people.editor, 'manual-replaced');
-    // 已合并的不列出
+    // 已批准、等着合并的：合并在对照用例里做（合并让主干前进，其余变更请求的预览随之过期，平台的收件箱不再列它们）
     await submitted(people.editor, 'merged');
     await conclude(people.reviewer, 'merged', 'approve');
+  }, 120000);
+  /** 合并「merged」：主干前进，之后其余变更请求的预览都已过期。 */
+  async function mergeIt() {
     const merged = await prRow('merged');
     await act(people.merger, {
       type: 'merge',
@@ -1668,6 +1681,120 @@ describe('ADMIN-US-265 待我审核与变更请求分页（读取层读平台命
       expectedSource: await branchHead(merged.task_id),
       expectedTarget: await trunk()
     });
+  }
+
+  /**
+   * 按 approval.ts 的审核资格与排除名单、C07 的口径算出的待我审核（对照用的另一份实现，ADMIN-US-265；上移的 admin_review_inbox 删掉之后留下的
+   * 对照）：以迁移所有者读存储里的变更请求、审核记录、预览、分支状态与成员。有审批阶段：持有 review 的有效成员、不在排除名单上（作者、分支的
+   * 当前与历任所有者、版本作者、手动填写取值的预览生成者）、在至少一个阶段合格、最近一次结论不再针对当前内容；无需审核：持有 merge、不是作者。
+   * 只算打开着的（review 状态）变更请求，不看预览是否已过期。
+   */
+  async function expected(who: Identity): Promise<string[]> {
+    const read = async <T extends pg.QueryResultRow>(sql: string) => (await pool.query<T>(sql, scoped)).rows;
+    const [workbench] = await read<{ stages: Stage[] }>(
+      "SELECT policy -> 'stages' AS stages FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2"
+    );
+    const policy = { version: 0, stages: workbench.stages };
+    const [me] = (
+      await pool.query<{ permissions: Permission[] }>(
+        'SELECT permissions FROM rx_team.members WHERE team_id = $1 AND user_id = $2 AND active',
+        [inbox.teamId, who.id]
+      )
+    ).rows;
+    if (!me) return [];
+    const prs = await read<{
+      id: string;
+      author_id: string;
+      task_id: string;
+      candidate_id: string | null;
+      status: string;
+    }>(
+      `SELECT id, author_id, task_id, candidate_id, status FROM ${teamTables.prs} p WHERE p.team_id = $1 AND p.app_id = $2 ORDER BY p.seq`
+    );
+    const reviews = await read<{
+      pr_id: string;
+      reviewer_id: string;
+      decision: string;
+      candidate_id: string | null;
+      source: string | null;
+    }>(
+      `SELECT pr_id, reviewer_id, decision, candidate_id, source FROM ${teamTables.reviews} r WHERE r.team_id = $1 AND r.app_id = $2 ORDER BY r.seq`
+    );
+    const candidates = await read<{ id: string; actor_id: string; resolutions: Resolution[] }>(
+      `SELECT id, actor_id, resolutions FROM ${teamTables.candidates} c WHERE c.team_id = $1 AND c.app_id = $2`
+    );
+    const tasks = await read<{
+      id: string;
+      owner_id: string;
+      past_owners: string[];
+      version_authors: string[];
+      head: string;
+    }>(
+      `SELECT t.id, s.owner_id, s.past_owners, s.version_authors, r.head
+       FROM admin_private.tasks t
+       JOIN admin_private.task_states s ON s.team_id = t.team_id AND s.app_id = t.app_id AND s.task_id = t.id
+       JOIN rx_team.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
+       WHERE t.team_id = $1 AND t.app_id = $2`
+    );
+    const pending = (pr: (typeof prs)[number]) => {
+      if (pr.status !== 'review' || pr.author_id === who.id) return false;
+      if (!policy.stages.length) return me.permissions.includes('merge');
+      if (!me.permissions.includes('review') || !listedInStages(policy, who.id)) return false;
+      const task = tasks.find(item => item.id === pr.task_id)!;
+      const candidate = candidates.find(item => item.id === pr.candidate_id);
+      const excluded = reviewExclusion(
+        { authorId: pr.author_id },
+        candidate ? { actorId: candidate.actor_id, resolutions: candidate.resolutions } : null,
+        { ownerId: task.owner_id, pastOwners: task.past_owners, versionAuthors: task.version_authors }
+      )(who.id);
+      if (excluded !== null) return false;
+      const latest = reviews
+        .filter(item => item.pr_id === pr.id && item.reviewer_id === who.id && item.decision !== 'dismiss')
+        .at(-1);
+      if (!latest) return true;
+      return latest.decision === 'approve' ? latest.candidate_id !== pr.candidate_id : latest.source !== task.head;
+    };
+    return prs.filter(pending).map(pr => pr.id);
+  }
+
+  it('待我审核：平台收件箱与 approval.ts 的口径逐成员对照（ADMIN-US-265，上移的 admin_review_inbox 删掉之后的对照）；夹具覆盖没有结论、批准仍有效、批准后有新预览、退回后有新版本、作者本人、历任所有者、版本作者与手动填写取值的生成者', async () => {
+    const results: Record<string, string[]> = {};
+    const differences: string[] = [];
+    // 平台收件箱与 approval.ts 的两处已知口径差：要求修改过的审核者在来源没有新版本时仍然看得到它（平台的规则，「他可以批准来解除」；
+    // approval.ts 的待我审核在这时不再列出，ADMIN-US-265 / C07）。其余逐成员相同。
+    const platformKeeps: Record<string, string[]> = { 'inbox-reviewer': ['returned'] };
+    for (const who of everyone()) {
+      const name = who.email.split('@')[0];
+      const ids = who === people.stranger ? [] : await reader(who).reviewInbox(entry);
+      results[name] = ids;
+      const reference = await expected(who);
+      const keeps = platformKeeps[name] ?? [];
+      expect(ids, `${name} 收件箱里平台多留的`).toEqual(expect.arrayContaining(keeps));
+      const comparable = ids.filter(id => !keeps.includes(id));
+      if (JSON.stringify([...comparable].sort()) !== JSON.stringify([...reference].sort()))
+        differences.push(`${name}: platform=${JSON.stringify(comparable)} approval=${JSON.stringify(reference)}`);
+    }
+    expect(differences).toEqual([]);
+    // 对照：读面不是空的——有结论的、作者本人、排除名单与手动填写取值的各有各的结果
+    expect(results['inbox-reviewer']).toEqual(
+      expect.arrayContaining([
+        'fresh',
+        'reapprove',
+        'returned-updated',
+        'by-admin',
+        'past-owner',
+        'chosen',
+        'manual-replaced'
+      ])
+    );
+    expect(results['inbox-reviewer']).not.toContain('approved');
+    expect(results['inbox-reviewer']).not.toContain('manual');
+    expect(results['inbox-second']).toEqual(expect.arrayContaining(['approved', 'manual', 'returned']));
+    expect(results['inbox-second']).not.toContain('past-owner');
+    expect(results['inbox-second']).not.toContain('version-author');
+    expect(results['inbox-editor']).toEqual([]);
+    expect(results['inbox-admin']).not.toContain('by-admin');
+    await mergeIt();
   }, 120000);
 
   it('变更请求分页（读取层读平台的 pull-page，「我发起的」「全部」）：按作者或不筛、按更新时间从新到旧逐页读完，与平台表里的顺序一致、不漏不重，已合并的照常列出；只读成员读得到，非成员报 forbidden', async () => {
