@@ -9,30 +9,6 @@
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
-    "admin_commit_change_counts(p_team_id text, p_app_id text, p_commit_ids text[])": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
-    "admin_commit_changes(p_team_id text, p_app_id text, p_commit_ids text[], p_record_ids text[])": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
-    "admin_commit_exchange(p_team_id text, p_app_id text, p_ref text, p_known text[], p_limit integer)": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
-    "admin_commit_history(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
-    "admin_commit_lineage(p_team_id text, p_app_id text, p_id text)": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
-    "admin_commit_path_page(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
     "admin_invitation_preview(p_team_id text, p_invitation_id text, p_token_hash text)": {
       "executableBy": ["authenticated"],
       "securityDefiner": true
@@ -46,18 +22,6 @@
       "securityDefiner": true
     },
     "admin_order_emails(p_team text, p_app text, p_orders uuid[])": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
-    "admin_pr_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_author_id text)": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
-    "admin_review_inbox(p_team_id text, p_app_id text)": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
-    "admin_shared_records(p_team_id text, p_app_id text, p_record_ids text[])": {
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
@@ -707,16 +671,6 @@
         "admin_collaboration": []
       }
     },
-    "admin_candidates": {
-      "kind": "v",
-      "rls": false,
-      "privileges": {
-        "authenticated": ["SELECT"],
-        "anon": [],
-        "rx_team_commands": [],
-        "admin_collaboration": []
-      }
-    },
     "admin_changes": {
       "kind": "r",
       "rls": true,
@@ -728,16 +682,6 @@
       }
     },
     "admin_comments": {
-      "kind": "v",
-      "rls": false,
-      "privileges": {
-        "authenticated": ["SELECT"],
-        "anon": [],
-        "rx_team_commands": [],
-        "admin_collaboration": []
-      }
-    },
-    "admin_commits": {
       "kind": "v",
       "rls": false,
       "privileges": {
@@ -797,16 +741,6 @@
         "admin_collaboration": []
       }
     },
-    "admin_prs": {
-      "kind": "v",
-      "rls": false,
-      "privileges": {
-        "authenticated": ["SELECT"],
-        "anon": [],
-        "rx_team_commands": [],
-        "admin_collaboration": []
-      }
-    },
     "admin_pull_meta": {
       "kind": "v",
       "rls": false,
@@ -837,27 +771,7 @@
         "admin_collaboration": []
       }
     },
-    "admin_reviews": {
-      "kind": "v",
-      "rls": false,
-      "privileges": {
-        "authenticated": ["SELECT"],
-        "anon": [],
-        "rx_team_commands": [],
-        "admin_collaboration": []
-      }
-    },
     "admin_schemas": {
-      "kind": "v",
-      "rls": false,
-      "privileges": {
-        "authenticated": ["SELECT"],
-        "anon": [],
-        "rx_team_commands": [],
-        "admin_collaboration": []
-      }
-    },
-    "admin_shared": {
       "kind": "v",
       "rls": false,
       "privileges": {
@@ -1247,16 +1161,6 @@
         "admin_collaboration": []
       }
     },
-    "shared_records": {
-      "kind": "v",
-      "rls": false,
-      "privileges": {
-        "authenticated": ["SELECT"],
-        "anon": [],
-        "rx_team_commands": [],
-        "admin_collaboration": []
-      }
-    },
     "storefront_cart_items": {
       "kind": "r",
       "rls": true,
@@ -1303,17 +1207,7 @@
       "type": 93,
       "enabled": true
     },
-    "admin_candidates.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
-      "enabled": true
-    },
     "admin_comments.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
-      "enabled": true
-    },
-    "admin_commits.reject_write": {
       "function": "admin_private.reject_projection_write()",
       "type": 93,
       "enabled": true
@@ -1363,11 +1257,6 @@
       "type": 19,
       "enabled": true
     },
-    "admin_prs.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
-      "enabled": true
-    },
     "admin_pull_meta.reject_write": {
       "function": "admin_private.reject_projection_write()",
       "type": 93,
@@ -1383,17 +1272,7 @@
       "type": 93,
       "enabled": true
     },
-    "admin_reviews.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
-      "enabled": true
-    },
     "admin_schemas.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
-      "enabled": true
-    },
-    "admin_shared.reject_write": {
       "function": "admin_private.reject_projection_write()",
       "type": 93,
       "enabled": true
@@ -1511,11 +1390,6 @@
     "rx_team.records.publish_catalog_item": {
       "function": "admin_private.publish_catalog_item()",
       "type": 29,
-      "enabled": true
-    },
-    "shared_records.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
       "enabled": true
     },
     "storefront_cart_items.check_cart_quantity": {

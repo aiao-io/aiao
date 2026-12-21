@@ -26,8 +26,8 @@ BEGIN;
 --      在里面，行数与移交、接替的次数有关，与分支总数无关。
 -- 浏览器读团队页时只调这三个函数取窗口；投影照旧保留（按标识补读窗口之外的行、计数与其余读取都还经投影）。
 -- 自 ADMIN-US-290 阶段 C 起变更请求与分支头在平台的 rx_team.pulls / rx_team.refs：admin_pr_page() 与 admin_task_page() 改读它们与 Admin
--- 的附表，只在 202612200290_team_storage.sql 里定义一次，变更请求的两个分页索引改建在 rx_team.pulls 上（同一个文件）；这里只剩读 Admin
--- 自己的表的 admin_notice_page() 与状态行的部分索引。
+-- 的附表，只在 202612200290_team_storage.sql 里定义一次；阶段 E2 起变更请求的窗口读平台命令入口的 GET pull-page，admin_pr_page() 与它的两个
+-- 分页索引在那个文件里删掉（只剩 admin_task_page()）；这里只剩读 Admin 自己的表的 admin_notice_page() 与状态行的部分索引。
 -- 全部语句幂等（CREATE OR REPLACE、IF NOT EXISTS），可整套重跑。
 
 CREATE INDEX IF NOT EXISTS task_states_moved ON admin_private.task_states (team_id, app_id, owner_id)

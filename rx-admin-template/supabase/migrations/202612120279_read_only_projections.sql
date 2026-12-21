@@ -10,8 +10,8 @@ BEGIN;
 --      先删后建的视图会丢掉触发器（CREATE OR REPLACE VIEW 不会）。
 --      迁移核对（deploy/scripts/migration-check.mjs）发现哪个视图没有恰好一个拒写触发器时失败并指出视图名。
 --   3. admin_private.unguarded_projections()：列出没有恰好一个生效的拒写触发器的 admin_* 视图，迁移核对与集成用例都读它。
---   4. 遍历 public 里名字以 admin_ 开头的全部视图挂上触发器。同前缀的四张表（admin_shared、admin_changes、admin_audit、
---      admin_workspace_versions）与 shared_records 不是视图，不挂：它们开着行级安全且只有读策略，表权限放开之后写入照样被拦下。
+--   4. 遍历 public 里名字以 admin_ 开头的全部视图挂上触发器。同前缀的几张表（admin_changes、admin_audit、
+--      admin_workspace_versions，阶段 C 之前另有 admin_shared 与 shared_records）不是视图，不挂：它们开着行级安全且只有读策略，表权限放开之后写入照样被拦下。
 -- 引擎以专用角色直接写 admin_private 的表，不经投影，不受影响；读取函数、投影的读取与私有频道的授权都不变。
 -- 误授权之后的恢复办法是重跑产品迁移：各迁移对视图与产品表的 REVOKE 把表权限收回（部署手册）。
 -- 全部语句幂等，可重复执行。

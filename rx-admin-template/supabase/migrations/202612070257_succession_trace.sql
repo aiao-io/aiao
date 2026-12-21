@@ -1,8 +1,8 @@
 BEGIN;
 -- 接替留痕（ADMIN-US-257 步骤三，契约 C09 接替、C03 修订第 ④ 项）：
 --   1. 合并预览的覆盖标注 overrides（jsonb 数组）：生成预览时按来源分支的原起点算出、写定。自 ADMIN-US-290 阶段 C 起预览在平台的
---      rx_team.candidates，标注是它的 Admin 一侧 admin_private.candidate_meta 的一列，只读投影 public.admin_candidates 带出它，
---      都在 202612200290_team_storage.sql 里定义。
+--      rx_team.candidates，标注是它的 Admin 一侧 admin_private.candidate_meta 的一列，只读投影 public.admin_candidate_meta 带出它（阶段 E2 之前是
+--      public.admin_candidates），都在 202612200290_team_storage.sql 里定义。
 --   2. 新表 admin_private.task_comparisons：每次接替一行，记接替分支、被接替分支、改指的变更请求、两个起点、覆盖了主干的更新的处数、
 --      「与更新前相比」三类不一致的总数（counts）与明细（marks，每类至多 500 处）、操作者与时间。只追加：专用角色授 SELECT、INSERT，
 --      开启行级安全并只建 admin_collaboration_service 策略（202611180001 的循环只覆盖它列出的表，重跑它时的授回写在那里）。

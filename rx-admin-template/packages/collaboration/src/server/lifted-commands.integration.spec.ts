@@ -43,8 +43,8 @@ import { startTestDatabase, type TestDatabase } from './test-database.testing.js
  * `blankText: 'empty'`，`team-schema.spec.ts`）。
  *
  * 每一步录下：命令入口的响应（HTTP 状态与正文，拒绝时是 `{error, message, details}`），修订号、审计条数与回执条数的增量，写进审计的
- * 事件，写进通知表的通知，广播（阶段 E1 起在团队频道上，按 `team-broadcast.testing.ts` 解码回金样的形状），以及工作台各投影（`admin_workspaces`、`admin_tasks`、`admin_prs`、`admin_candidates`、
- * `admin_reviews`、`admin_commits`、主干记录 `admin_shared_records()`）与 `admin_changes`、`published_catalog_items` 的变化。标识、
+ * 事件，写进通知表的通知，广播（阶段 E1 起在团队频道上，按 `team-broadcast.testing.ts` 解码回金样的形状），以及工作台各投影的行形状（`admin_workspaces`、`admin_tasks`、`admin_prs`、`admin_candidates`、
+ * `admin_reviews`、`admin_commits`、主干记录；阶段 E2 收尾客户端的这些视图与函数删掉，录制与回放直读 `rx_team` 与附表，行形状不变）与 `admin_changes`、`published_catalog_items` 的变化。标识、
  * 时刻与序号换成占位（`command-golden.testing.ts`）。空的项不录：拒绝的一步只剩响应，即什么都没写。
  *
  * 拒绝矩阵（AC#7～AC#9，构建计划 [G2]）：每个前置条件各一步，另取多个原因同时成立的组合，钉住现行引擎先报哪一个（所有者 × 已合并 ×

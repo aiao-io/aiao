@@ -9,22 +9,19 @@ import {
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { listedInStages, reviewExclusion } from '../approval.js';
 import { withFingerprint } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
-import type { Command, Commit, Identity, Permission, Records, Resolution, Stage } from '../model.js';
+import type { Command, Commit, Identity, Permission, Records } from '../model.js';
 import { CollaborationReader, type ExchangeBranch } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import {
   noticeOf,
   noticeRowOf,
   prOf,
-  prRowOf,
   taskOf,
   taskRowOf,
   type NoticePageRow,
   type NoticeRow,
-  type PrPageRow,
   type PrRow,
   type SucceededTaskRow,
   type TaskPageRow
@@ -164,9 +161,6 @@ const projections = [
   'admin_members',
   'admin_invitations',
   'admin_tasks',
-  'admin_prs',
-  'admin_candidates',
-  'admin_reviews',
   // Admin 附表的只读投影（ADMIN-US-290 阶段 E2，D-49 第 2 项）：变更请求、候选与审核的平台部分读命令入口的 GET，Admin 的部分读这三个
   'admin_pull_meta',
   'admin_candidate_meta',
@@ -175,26 +169,15 @@ const projections = [
   'admin_comments',
   'admin_notifications',
   'admin_receipts',
-  'admin_commits',
   'admin_schemas',
   // 审计事件（热表与归档表合在一起，ADMIN-US-217 AC#6）：审计分页与最近一窗读它
   'admin_audit_events',
-  'admin_shared',
   'admin_audit',
   'admin_changes',
   'admin_workspace_versions'
 ];
 /** 读取函数与调用方式（参数之外的部分由用例补上团队与应用）。 */
 const functions: [name: string, args: (head: string) => string][] = [
-  ['admin_shared_records', () => 'NULL'],
-  // 按页读的版本链（迁移 202612090254，ADMIN-US-254 AC#1）：浏览器读版本链的唯一入口；整段读取的 admin_commit_path 已在 202612100254 退役
-  ['admin_commit_path_page', head => `'${head}', NULL, 10`],
-  ['admin_commit_lineage', () => `'commit-2'`],
-  ['admin_commit_history', head => `'${head}', NULL, 10`],
-  ['admin_commit_changes', () => `ARRAY['commit-1', 'commit-2']`],
-  ['admin_commit_exchange', () => `'shared', NULL, 10`],
-  // 每个版本改了几条记录（迁移 202612030258，ADMIN-US-258）
-  ['admin_commit_change_counts', head => `ARRAY['commit-1', '${head}']`],
   // 分支页每行的概览（迁移 202612040253，ADMIN-US-253）
   ['admin_branch_overview', () => `ARRAY['task']`],
   // 审计分页（迁移 202612060259，ADMIN-US-217 AC#6、ADMIN-US-259）：热表与归档表各自带上限地取再合并；按动作、按操作者与两者同时
@@ -203,8 +186,8 @@ const functions: [name: string, args: (head: string) => string][] = [
   ['admin_audit_page', () => `NULL, 10, NULL, NULL, ARRAY['invite', 'accept_invite']`],
   ['admin_audit_page', () => `NULL, 10, NULL, NULL, NULL, '${admin.id}'`],
   ['admin_audit_page', () => `NULL, 10, NULL, NULL, ARRAY['policy'], '${admin.id}'`],
-  // 团队页三个窗口（迁移 202612090248，ADMIN-US-248 AC#1）：先判定成员资格，再按 seq 倒序带上限地走索引
-  ['admin_pr_page', () => 'NULL, 10'],
+  // 团队页的分支与通知窗口（迁移 202612090248，ADMIN-US-248 AC#1）：先判定成员资格，再按 seq 倒序带上限地走索引（变更请求窗口
+  // admin_pr_page 随阶段 E2 删掉，读平台命令入口的 GET pull-page）
   ['admin_task_page', () => `'${admin.id}', NULL, 10`],
   ['admin_notice_page', () => 'NULL, 10']
 ];
@@ -440,7 +423,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       ])
     ).rows)
       expect(text).not.toContain(fingerprint.fingerprint);
-    // 提交的内容指纹不在投影里：它只随下发接口（admin_commit_exchange）交出，供导入方复算核对
+    // 提交的内容指纹不在投影里：它只随平台的下载函数（rx_team_commit_page）交出，供导入方复算核对
     for (const commit of Object.values(uploaded)) expect(text).not.toContain(commit.contentFingerprint);
   });
 
@@ -554,19 +537,14 @@ describe('ADMIN-US-219 public read projections and private channel authorization
     for (const who of [admin, reviewer, outsider])
       expect(await attempt(who, call), who.email).toMatch(/function public\.admin_commit_path\(.*\) does not exist/);
     expect(await attempt('anon', call)).toMatch(/does not exist/);
-    // 按页读的版本链仍在，每页至多 100 个版本：成员读得到，越界报 22023
+    // 阶段 E2 起按页读的 admin_commit_path_page 也不在了：版本链按页读平台的 rx_team_commit_history（每页至多 100 个版本，见 ADMIN-US-254 AC#1 的用例）
     expect(
-      await as(
-        admin,
-        async client =>
-          (
-            await client.query<{ value: unknown[] }>(
-              'SELECT public.admin_commit_path_page($1, $2, $3, NULL, 100) AS value',
-              [teamId, 'assets', sharedHead]
-            )
-          ).rows[0].value.length
-      )
-    ).toBeGreaterThan(0);
+      (
+        await pool.query(
+          "SELECT to_regprocedure('public.admin_commit_path_page(text, text, text, text, integer)') AS fn"
+        )
+      ).rows[0]
+    ).toEqual({ fn: null });
   });
 
   it('answers the read functions for members only: NULL for other teams, applications and revoked members, denied to anon', async () => {
@@ -579,19 +557,23 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       for (const who of [outsider, sideApp, revoked]) expect(await value(who), `${name} for ${who.email}`).toBeNull();
       expect(await attempt('anon', sql(own)), `${name} for anon`).toMatch(/permission denied/);
     }
+    // 主干记录连同主干头读平台的 rx_team_records()（阶段 E2 删掉了 Admin 自己的 admin_shared_records）
     const records = await as(
       admin,
       async client =>
         (
-          await client.query<{ value: { head: string; records: unknown[] } }>(
-            'SELECT public.admin_shared_records($1, $2) AS value',
+          await client.query<{ value: { head: string; more: boolean; records: unknown[] } }>(
+            'SELECT public.rx_team_records($1, $2) AS value',
             [teamId, 'assets']
           )
         ).rows[0].value
     );
     expect(records).toEqual({
       head: sharedHead,
-      records: [{ record_id: 'category', entity: 'AssetCategory', fields: { name: 'Computers' } }]
+      more: false,
+      records: [
+        { namespace: expect.any(String), entity: 'AssetCategory', entityId: 'category', fields: { name: 'Computers' } }
+      ]
     });
   });
 
@@ -1076,18 +1058,14 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
       await expect(reader(who).changeCounts(entry, ids), who.email).rejects.toMatchObject({ code: 'forbidden' });
     // 跨工作区：拿这个工作区的版本标识去问自己的工作区，读到的是空
     expect(await reader(outsider).changeCounts({ ...otherTeam, name: 'Other team' }, ids)).toEqual(new Map());
-    // 一次最多数前 100 个标识
-    const many = await as(
-      admin,
-      async client =>
-        (
-          await client.query<{ value: Record<string, number> }>(
-            'SELECT public.admin_commit_change_counts($1, $2, $3) AS value',
-            [teamId, 'assets', [...Array.from({ length: 100 }, (_, index) => `filler-${index}`), 'commit-1']]
-          )
-        ).rows[0].value
-    );
-    expect(many).toEqual({});
+    // 平台的读取函数一次至多读 100 个标识，更多报 22023（读取层按 100 个一批读）
+    expect(
+      await attempt(admin, 'SELECT public.rx_team_commit_change_counts($1, $2, $3) AS value', [
+        teamId,
+        'assets',
+        Array.from({ length: 101 }, (_, index) => `filler-${index}`)
+      ])
+    ).toMatch(/invalid/);
   });
 
   it('traces a trunk version to its change request and source branch, and lists every branch whoever owns it', async () => {
@@ -1128,7 +1106,7 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
     ).rejects.toMatchObject({ code: 'forbidden' });
   });
 
-  it('ADMIN-US-254 AC#1：查看改动按页读分支自己的版本链（admin_commit_path_page，每页 1～100 个），只读成员给出同一条链与相同的净改动', async () => {
+  it('ADMIN-US-254 AC#1：查看改动按页读分支自己的版本链（平台的 rx_team_commit_history，每页 1～100 个），只读成员给出同一条链与相同的净改动', async () => {
     // 一条三个版本的分支：新增一个分类、改它的名称、再把主干上的分类改名
     const base = sharedHead;
     const start: Records = (await reader(admin).records(entry, sharedHead)).records;
@@ -1150,16 +1128,17 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
     await op(admin, { type: 'upload', register: null, taskId: 'paged-branch', expectedHead: base, commits });
     const head = 'paged-3';
     const pageOf = (who: Identity, from: string, limit: number) =>
-      as(
-        who,
-        async client =>
-          (
-            await client.query<{ value: { id: string; parent_id: string }[] | null }>(
-              'SELECT public.admin_commit_path_page($1, $2, $3, $4, $5) AS value',
-              [teamId, 'assets', from, base, limit]
-            )
-          ).rows[0].value
-      );
+      as(who, async client => {
+        const { value } = (
+          await client.query<{ value: { commits: { commitId: string; parentIds: string[] }[] } | null }>(
+            'SELECT public.rx_team_commit_history($1, $2, $3, $4, $5) AS value',
+            [teamId, 'assets', from, base, limit]
+          )
+        ).rows[0];
+        return value === null ? null : (
+            value.commits.map(commit => ({ id: commit.commitId, parent_id: commit.parentIds[0] }))
+          );
+      });
     // 分支自己的版本链，按离分支头的远近排序（整段读取的函数已退役，期望的链按构造写死）
     const whole = ['paged-3', 'paged-2', 'paged-1'];
     // 每页一个：逐页接着读得到整条链，按远近排序
@@ -1177,10 +1156,10 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
       expect(
         await attempt(
           reviewer,
-          `SELECT public.admin_commit_path_page('${teamId}', 'assets', '${head}', NULL, ${limit})`
+          `SELECT public.rx_team_commit_history('${teamId}', 'assets', '${head}', NULL, ${limit})`
         ),
         `limit ${limit}`
-      ).toMatch(/1 to 100 versions per page/);
+      ).toMatch(/invalid/);
     expect(await pageOf(outsider, head, 10)).toBeNull();
     const expected = await reader(reviewer).compare(
       entry,
@@ -1508,7 +1487,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
   }, 60000);
 });
 
-describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 approval.ts 的口径对照', () => {
+describe('ADMIN-US-265 待我审核与变更请求分页（读取层读平台命令入口的 GET，ADMIN-US-290 阶段 E2）', () => {
   const inbox = { teamId: randomUUID(), appId: 'assets' };
   const entry = { ...inbox, name: 'Inbox' };
   const people = {
@@ -1533,17 +1512,6 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   const scoped = [inbox.teamId, inbox.appId];
   const reader = (who: Identity) =>
     new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id));
-  /**
-   * SQL 读取函数 `admin_review_inbox` 的结果（调用者以 authenticated 角色经 PostgREST 的同一条路径调它；非成员为 NULL，按空处理）。读取层已改读平台命令入口的
-   * 收件箱（ADMIN-US-290 阶段 E2，D-49 第 2 项）；上移的函数留到阶段 E2 收尾删除，这里照旧核对它的口径。
-   */
-  const inboxOf = (who: Identity) =>
-    as(
-      who,
-      async client =>
-        (await client.query<{ value: string[] | null }>('SELECT public.admin_review_inbox($1, $2) AS value', scoped))
-          .rows[0].value ?? []
-    );
   const trunk = async () =>
     (
       await pool.query<{ head: string }>(
@@ -1644,82 +1612,6 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     );
   }
 
-  /**
-   * 按 approval.ts 的审核资格与排除名单、C07 的口径算出的待我审核（对照用的另一份实现）：读调用者经只读投影看得到的变更请求、审核记录、
-   * 预览、分支与成员。有审批阶段：持有 review 的有效成员、不在排除名单上、在至少一个阶段合格、最近一次结论不再针对当前内容；
-   * 无需审核：持有 merge、不是作者。
-   */
-  async function expected(who: Identity): Promise<string[]> {
-    return as(who, async client => {
-      const read = async <T extends pg.QueryResultRow>(sql: string) => (await client.query<T>(sql, scoped)).rows;
-      const [workspace] = await read<{ head: string }>(
-        'SELECT head FROM public.admin_workspaces WHERE team_id = $1 AND app_id = $2'
-      );
-      if (!workspace) return [];
-      // 审批阶段在平台的工作台行上（工作区投影不再带）
-      const stages = (
-        await pool.query<{ stages: Stage[] }>(
-          'SELECT policy -> $3 AS stages FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
-          [...scoped, 'stages']
-        )
-      ).rows[0].stages;
-      const policy = { version: 0, stages };
-      const members = await read<{ user_id: string; permissions: Permission[] }>(
-        'SELECT user_id, permissions FROM public.admin_members WHERE team_id = $1 AND app_id = $2'
-      );
-      const me = members.find(member => member.user_id === who.id);
-      if (!me) return [];
-      const prs = await read<{
-        id: string;
-        author_id: string;
-        task_id: string;
-        candidate_id: string | null;
-        status: string;
-      }>(
-        'SELECT id, author_id, task_id, candidate_id, status FROM public.admin_prs WHERE team_id = $1 AND app_id = $2 ORDER BY seq'
-      );
-      const reviews = await read<{
-        pr_id: string;
-        reviewer_id: string;
-        decision: string;
-        candidate_id: string | null;
-        source: string | null;
-      }>(
-        'SELECT pr_id, reviewer_id, decision, candidate_id, source FROM public.admin_reviews WHERE team_id = $1 AND app_id = $2 ORDER BY seq'
-      );
-      const candidates = await read<{ id: string; actor_id: string; resolutions: Resolution[] }>(
-        'SELECT id, actor_id, resolutions FROM public.admin_candidates WHERE team_id = $1 AND app_id = $2'
-      );
-      const tasks = await read<{
-        id: string;
-        owner_id: string;
-        past_owners: string[];
-        version_authors: string[];
-        head: string;
-      }>(
-        'SELECT id, owner_id, past_owners, version_authors, head FROM public.admin_tasks WHERE team_id = $1 AND app_id = $2'
-      );
-      const pending = (pr: (typeof prs)[number]) => {
-        if (pr.status !== 'review' || pr.author_id === who.id) return false;
-        if (!policy.stages.length) return me.permissions.includes('merge');
-        if (!me.permissions.includes('review') || !listedInStages(policy, who.id)) return false;
-        const task = tasks.find(item => item.id === pr.task_id)!;
-        const candidate = candidates.find(item => item.id === pr.candidate_id);
-        const excluded = reviewExclusion(
-          { authorId: pr.author_id },
-          candidate ? { actorId: candidate.actor_id, resolutions: candidate.resolutions } : null,
-          { ownerId: task.owner_id, pastOwners: task.past_owners, versionAuthors: task.version_authors }
-        )(who.id);
-        if (excluded !== null) return false;
-        const latest = reviews
-          .filter(item => item.pr_id === pr.id && item.reviewer_id === who.id && item.decision !== 'dismiss')
-          .at(-1);
-        if (!latest) return true;
-        return latest.decision === 'approve' ? latest.candidate_id !== pr.candidate_id : latest.source !== task.head;
-      };
-      return prs.filter(pending).map(pr => pr.id);
-    });
-  }
   const everyone = () => Object.values(people);
 
   beforeAll(async () => {
@@ -1778,55 +1670,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     });
   }, 120000);
 
-  it('需要审核：每名成员读到的集合等于按 approval.ts 算出的集合；夹具覆盖没有结论、批准仍有效、批准后有新预览、退回后有新版本、作者本人与排除名单的四类（第四类分手动填写、只选二选一、手动填写的是旧预览）', async () => {
-    const results: Record<string, string[]> = {};
-    for (const who of everyone()) {
-      const ids = await inboxOf(who);
-      expect(ids, who.email).toEqual(await expected(who));
-      results[who.email.split('@')[0]] = ids;
-    }
-    expect(results['inbox-reviewer']).toEqual([
-      'fresh',
-      'reapprove',
-      'returned-updated',
-      'by-admin',
-      'past-owner',
-      'version-author',
-      'chosen',
-      'manual-replaced'
-    ]);
-    expect(results['inbox-second']).toEqual([
-      'fresh',
-      'approved',
-      'reapprove',
-      'returned-updated',
-      'returned',
-      'by-admin',
-      'manual',
-      'chosen',
-      'manual-replaced'
-    ]);
-    expect(results['inbox-admin']).not.toContain('by-admin');
-    // 没有 review 的成员（编辑者、只读成员）与非成员读不到任何变更请求
-    for (const key of ['inbox-editor', 'inbox-viewer', 'inbox-stranger']) expect(results[key], key).toEqual([]);
-  }, 60000);
-
-  it('无需审核：持有 merge、不是作者的成员列出全部待审核的变更请求；只有 review 的审核者不列出', async () => {
-    await act(people.admin, { type: 'policy', stages: [], expectedVersion: 2 });
-    try {
-      for (const who of everyone()) expect(await inboxOf(who), who.email).toEqual(await expected(who));
-      const open = await inboxOf(people.merger);
-      expect(open).toContain('fresh');
-      expect(open).toContain('by-admin');
-      expect(open).not.toContain('merged');
-      expect(await inboxOf(people.admin)).not.toContain('by-admin');
-      expect(await inboxOf(people.reviewer)).toEqual([]);
-    } finally {
-      await act(people.admin, { type: 'policy', stages: [stage], expectedVersion: 3 });
-    }
-  }, 60000);
-
-  it('变更请求分页（读取层读平台的 pull-page，「我发起的」「全部」；上移的函数 admin_pr_page 仍核对权限与越界）：按作者或不筛、按更新时间从新到旧逐页读完，与平台表里的顺序一致、不漏不重，已合并的照常列出；只读成员读得到，非成员报 forbidden，匿名被拒，条数越界报 22023', async () => {
+  it('变更请求分页（读取层读平台的 pull-page，「我发起的」「全部」）：按作者或不筛、按更新时间从新到旧逐页读完，与平台表里的顺序一致、不漏不重，已合并的照常列出；只读成员读得到，非成员报 forbidden', async () => {
     const ordered = async (author: Identity | null) =>
       (
         await pool.query<{ id: string }>(
@@ -1856,16 +1700,11 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     await expect(
       reader(people.stranger).prPage(entry, { authorId: null, before: null, limit: 10 })
     ).rejects.toMatchObject({ code: 'forbidden' });
-    const call = 'SELECT public.admin_pr_page($1, $2, NULL, $3, NULL) AS value';
-    expect(await attempt('anon', call, [...scoped, 10])).toMatch(/permission denied/);
-    await expect(as(people.reviewer, client => client.query(call, [...scoped, 501]))).rejects.toMatchObject({
-      code: '22023'
-    });
   }, 60000);
 
   it('读取层的待我审核读平台命令入口的收件箱（ADMIN-US-290 阶段 E2，D-49 第 2 项）：规则、回避名单与预览是否过期由平台一处裁决；有 review 的审核者读到刚送审的，作者、没有 review 的成员读不到，非成员被拒', async () => {
     await submitted(people.editor, 'platform-fresh');
-    // 刚送审的预览是当前的；此前夹具里的预览因主干前进都已过期，平台的收件箱不列它们（口径与上移的函数不同：那个不看预览是否过期）
+    // 刚送审的预览是当前的；此前夹具里的预览因主干前进都已过期，平台的收件箱不列它们
     expect(await reader(people.reviewer).reviewInbox(entry)).toEqual(['platform-fresh']);
     expect(await reader(people.second).reviewInbox(entry)).toEqual(['platform-fresh']);
     expect(await reader(people.editor).reviewInbox(entry)).toEqual([]);
@@ -1873,22 +1712,20 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     await expect(reader(people.stranger).reviewInbox(entry)).rejects.toMatchObject({ code: 'forbidden' });
   }, 60000);
 
-  it('非成员与被移出的成员读到 NULL（读取层按空处理），匿名被拒（AC#6）', async () => {
-    const call = 'SELECT public.admin_review_inbox($1, $2) AS value';
-    const value = (who: Identity) =>
-      as(who, async client => (await client.query<{ value: unknown }>(call, scoped)).rows[0].value);
-    expect(await value(people.reviewer)).not.toBeNull();
-    expect(await value(people.stranger)).toBeNull();
-    expect(await value(outsider)).toBeNull();
-    expect(await attempt('anon', call, scoped)).toMatch(/permission denied/);
+  it('非成员与被移出的成员读收件箱被拒（forbidden），匿名被拒（unauthenticated，AC#6）', async () => {
+    expect(await reader(people.reviewer).reviewInbox(entry)).toEqual(expect.any(Array));
+    await expect(reader(people.stranger).reviewInbox(entry)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(reader(outsider).reviewInbox(entry)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(
+      new CollaborationReader(() => pgReadSource(pool, null), pgPlatformReads(pool, null)).reviewInbox(entry)
+    ).rejects.toMatchObject({ code: 'unauthenticated' });
     await setTeamMember(pool, inbox.teamId, people.admin, people.viewer.id, []);
-    expect(await value(people.viewer)).toBeNull();
     // 读取层读平台命令入口的收件箱：被移出的成员不再是成员，平台拒绝
     await expect(reader(people.viewer).reviewInbox(entry)).rejects.toMatchObject({ code: 'forbidden' });
   }, 60000);
 });
 
-describe('ADMIN-US-248 AC#1 团队页三个窗口的读取函数（admin_pr_page、admin_task_page、admin_notice_page）', () => {
+describe('ADMIN-US-248 AC#1 团队页窗口的读取函数（admin_task_page、admin_notice_page；变更请求窗口读平台的 pull-page）', () => {
   const args = [own.teamId, own.appId];
   /** 投影的全部列（与读取函数交回的列名相同），按 seq 倒序；比对用，不经读取层。 */
   const viewRows = async <T extends pg.QueryResultRow>(who: Identity, relation: string, extra = '') =>
@@ -1911,19 +1748,6 @@ describe('ADMIN-US-248 AC#1 团队页三个窗口的读取函数（admin_pr_page
     );
   const page = <T>(who: Identity, sql: string, params: unknown[]) =>
     as(who, async client => (await client.query<{ value: T[] | null }>(sql, params)).rows[0].value);
-
-  it('变更请求：成员与只读成员读到与投影相同的行（按约定还原），按 seq 倒序、游标之前、带上限；目标、空说明与只有作者的订阅名单省去', async () => {
-    const sql = 'SELECT public.admin_pr_page($1, $2, $3, $4) AS value';
-    for (const who of [admin, reviewer]) {
-      const expected = (await viewRows<PrRow & { seq: string }>(who, 'admin_prs')).map(row => comparable(row));
-      const rows = (await page<PrPageRow>(who, sql, [...args, null, 500]))!;
-      expect(rows.map(row => comparable(prRowOf(row)))).toEqual(expected);
-      expect(rows.every(row => !('target' in row) && !('team_id' in row) && !('auto_merge_by' in row))).toBe(true);
-      const [newest] = rows;
-      expect(await page<PrPageRow>(who, sql, [...args, newest.seq, 500])).toEqual(rows.slice(1));
-      expect(await page<PrPageRow>(who, sql, [...args, null, 1])).toEqual(rows.slice(0, 1));
-    }
-  });
 
   it('分支：按当前所有者取，移交来的分支（当前所有者不是登记所有者）也在、移交走的不在，与投影按 owner_id 筛的相同；两份名单只有当前所有者时省去', async () => {
     const sql = 'SELECT public.admin_task_page($1, $2, $3, $4, $5) AS value';
@@ -1995,8 +1819,6 @@ describe('ADMIN-US-248 AC#1 团队页三个窗口的读取函数（admin_pr_page
 
   it('入参不合法报 22023（每页 1～500 行、分支要给所有者）；不可读的身份先读到 NULL，入参不合法也一样', async () => {
     for (const [sql, params] of [
-      ['SELECT public.admin_pr_page($1, $2, NULL, $3)', [0]],
-      ['SELECT public.admin_pr_page($1, $2, NULL, $3)', [501]],
       ['SELECT public.admin_notice_page($1, $2, NULL, $3)', [0]],
       ['SELECT public.admin_task_page($1, $2, $3, NULL, $4)', [admin.id, 501]],
       ['SELECT public.admin_task_page($1, $2, $3, NULL, $4)', [null, 10]]
@@ -2019,7 +1841,18 @@ describe('ADMIN-US-248 AC#1 团队页三个窗口的读取函数（admin_pr_page
       taskIds: [],
       prIds: []
     });
-    const prs = await viewRows<PrRow & { seq: string }>(admin, 'admin_prs');
+    // 变更请求：平台的 PR × Admin 附表（阶段 E2 之前的 admin_prs 视图的形状），以迁移所有者读、按 seq 倒序
+    const prs = (
+      await pool.query<PrRow & { seq: string }>(
+        `SELECT p.pull_id AS id, substr(p.source_ref, 7) AS task_id, p.author_id, p.title, p.description, 'shared'::text AS target,
+           CASE WHEN p.state = 'open' AND p.draft THEN 'draft' WHEN p.state = 'open' THEN 'review' ELSE p.state END AS status,
+           m.revision, m.candidate_id, m.subscribers, p.seq, p.auto_merge_by, p.auto_merge_generation, p.auto_merge_source
+         FROM rx_team.pulls p
+         JOIN admin_private.pull_meta m ON m.team_id = p.team_id AND m.app_id = p.app_id AND m.pull_id = p.pull_id
+         WHERE p.team_id = $1 AND p.app_id = $2 ORDER BY p.seq DESC`,
+        args
+      )
+    ).rows;
     const notices = await viewRows<NoticeRow & { seq: string }>(admin, 'admin_notifications');
     const tasks = await viewRows<SucceededTaskRow & { seq: string }>(
       admin,

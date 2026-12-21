@@ -449,12 +449,51 @@ const taskRows = `
   WHERE t.team_id = $1 AND t.app_id = $2
   ORDER BY t.seq`;
 
-/** 服务端生成标识的投影与种类：按 `seq`（生成顺序）给新标识编号，同一份用例在阶段 C 之后编出同样的号。 */
-const generated: readonly (readonly [view: string, kind: string])[] = [
-  ['admin_prs', 'pr'],
-  ['admin_candidates', 'candidate'],
-  ['admin_reviews', 'review'],
-  ['admin_commits', 'commit']
+/** 金样里 `admin_prs` 的行形状：平台的 PR × Admin 的修订号、当前预览与订阅者；状态按 Admin 的四种。 */
+const prRows = `
+  SELECT p.team_id, p.app_id, p.pull_id AS id, substr(p.source_ref, 7) AS task_id, p.author_id, p.title, p.description,
+    'shared'::text AS target,
+    CASE WHEN p.state = 'open' AND p.draft THEN 'draft' WHEN p.state = 'open' THEN 'review' ELSE p.state END AS status,
+    m.revision, m.candidate_id, m.subscribers, p.seq, p.auto_merge_by, p.auto_merge_generation, p.auto_merge_source
+  FROM rx_team.pulls p
+  JOIN admin_private.pull_meta m ON m.team_id = p.team_id AND m.app_id = p.app_id AND m.pull_id = p.pull_id
+  WHERE p.team_id = $1 AND p.app_id = $2`;
+/** 金样里 `admin_candidates` 的行形状：平台的候选 × Admin 形状的选择、冲突、检查、变更与覆盖标注。 */
+const candidateRows = `
+  SELECT c.team_id, c.app_id, c.candidate_id AS id, c.pull_id AS pr_id, c.base, c.source, c.target, c.schema_version,
+    c.policy_revision AS policy_version, m.resolutions, m.conflicts, m.checks, c.created_by AS actor_id,
+    (extract(epoch FROM c.created_at) * 1000)::bigint AS at, m.changes, m.seq, m.overrides,
+    nullif(c.approval_base, c.candidate_id) AS approval_base_id
+  FROM rx_team.candidates c
+  JOIN admin_private.candidate_meta m ON m.team_id = c.team_id AND m.app_id = c.app_id AND m.candidate_id = c.candidate_id
+  WHERE c.team_id = $1 AND c.app_id = $2`;
+/** 金样里 `admin_reviews` 的行形状：平台的审核 × Admin 的标识、审核时的来源头、修订号与阶段。 */
+const reviewRows = `
+  SELECT r.team_id, r.app_id, m.id, r.pull_id AS pr_id, r.reviewer_id, m.source, r.candidate_id, m.stage_id,
+    r.verdict AS decision, r.generation, m.revision, r.reason, (extract(epoch FROM r.created_at) * 1000)::bigint AS at,
+    r.dismissed_reviewer_id, r.seq
+  FROM rx_team.reviews r
+  JOIN admin_private.review_meta m ON m.team_id = r.team_id AND m.app_id = r.app_id AND m.pull_id = r.pull_id
+    AND m.seq = r.seq
+  WHERE r.team_id = $1 AND r.app_id = $2`;
+/** 金样里 `admin_commits` 的行形状：交换记录去掉单元与内容指纹，主干上的压缩合并版本带它依据的候选。 */
+const commitRows = `
+  SELECT c.team_id, c.app_id, c.commit_id AS id, c.parent_ids, c.kind, c.author_id, c.message, t.candidate_id,
+    to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at, c.seq
+  FROM rx_team.commits c
+  LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
+  WHERE c.team_id = $1 AND c.app_id = $2`;
+/** 金样里 `shared_records` 的行形状：平台的主干记录（记录标识就是平台的实体标识），按记录标识排。 */
+const recordRows = `
+  SELECT jsonb_build_object('record_id', s.entity_id, 'entity', s.entity, 'fields', s.fields) AS row
+  FROM rx_team.records s WHERE s.team_id = $1 AND s.app_id = $2 ORDER BY s.entity_id`;
+
+/** 服务端生成标识的种类与读法：按 `seq`（生成顺序）给新标识编号，同一份用例在阶段 C 之后编出同样的号。 */
+const generated: readonly (readonly [rows: string, kind: string])[] = [
+  [prRows, 'pr'],
+  [candidateRows, 'candidate'],
+  [reviewRows, 'review'],
+  [commitRows, 'commit']
 ];
 
 /**
@@ -467,12 +506,9 @@ const generated: readonly (readonly [view: string, kind: string])[] = [
 export async function labelServerIds(context: GoldenContext, bench: Bench): Promise<void> {
   const scope = [bench.teamId, bench.appId];
   const [workspace] = await readOwner(context.db.pool, [[`SELECT root FROM (${workspaceRows}) x`, scope]]);
-  const lists = await readAs(
+  const lists = await readOwner(
     context.db.pool,
-    of(bench, 'admin'),
-    generated.map(
-      ([view]) => [`SELECT id FROM public.${view} WHERE team_id = $1 AND app_id = $2 ORDER BY seq`, scope] as const
-    )
+    generated.map(([rows]) => [`SELECT id FROM (${rows}) x ORDER BY seq`, scope] as const)
   );
   const root = workspace[0]?.['root'];
   if (typeof root !== 'string') throw new Error(`Workbench ${bench.slug} has no root`);
@@ -496,17 +532,13 @@ interface Mark {
   readonly rows: Map<string, Map<string, Row>>;
 }
 
-/** 录进金样的投影：名字、主键列与读法（以管理员身份读 `public` 的投影与读取函数）。 */
+/** 录进金样的其余投影：名字、主键列与读法（阶段 E2 把它们的客户端视图删了，行形状不变，直读 `rx_team` 与附表，以迁移所有者读）。 */
 const projections: readonly (readonly [name: string, key: readonly string[], sql: string])[] = [
-  ['admin_prs', ['id'], 'SELECT * FROM public.admin_prs WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
-  ['admin_candidates', ['id'], 'SELECT * FROM public.admin_candidates WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
-  ['admin_reviews', ['id'], 'SELECT * FROM public.admin_reviews WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
-  ['admin_commits', ['id'], 'SELECT * FROM public.admin_commits WHERE team_id = $1 AND app_id = $2 ORDER BY seq'],
-  [
-    'shared_records',
-    ['record_id'],
-    "SELECT r AS row FROM jsonb_array_elements(public.admin_shared_records($1, $2, NULL) -> 'records') AS r"
-  ]
+  ['admin_prs', ['id'], `${prRows} ORDER BY p.seq`],
+  ['admin_candidates', ['id'], `${candidateRows} ORDER BY m.seq`],
+  ['admin_reviews', ['id'], `${reviewRows} ORDER BY r.seq`],
+  ['admin_commits', ['id'], `${commitRows} ORDER BY c.seq`],
+  ['shared_records', ['record_id'], recordRows]
 ];
 /** 工作台的版本行里另录成增量的两列：每一步都变，录在增量里而不是行的差异里。 */
 const deltaColumns = new Set(['revision', 'audit_count']);
@@ -548,14 +580,10 @@ async function mark(context: GoldenContext, bench: Bench): Promise<Mark> {
        ARRAY(SELECT id::text FROM realtime.messages WHERE topic = $3) AS messages`,
     [...scope, topicOf(bench)]
   );
-  const read = await readAs(
-    pool,
-    of(bench, 'admin'),
-    projections.map(([, , sql]) => [sql, scope] as const)
-  );
-  const [workspaces, tasks] = await readOwner(pool, [
+  const [workspaces, tasks, ...read] = await readOwner(pool, [
     [workspaceRows, scope],
-    [taskRows, scope]
+    [taskRows, scope],
+    ...projections.map(([, , sql]) => [sql, scope] as const)
   ]);
   const views = new Map([
     ['admin_workspaces', keyed(workspaces, ['team_id'])],
@@ -887,6 +915,11 @@ export class Session {
     ]);
     return rows;
   }
+  /** 以迁移所有者读一条读平台表的查询（工作台的两列参数在前）。 */
+  async ownerRows(sql: string, params: readonly unknown[] = []): Promise<Record<string, unknown>[]> {
+    const [rows] = await readOwner(this.context.db.pool, [[sql, [this.bench.teamId, this.bench.appId, ...params]]]);
+    return rows;
+  }
   /** 主干头。 */
   async shared(): Promise<string> {
     const [row] = await this.rows('SELECT head FROM public.admin_workspaces WHERE team_id = $1 AND app_id = $2');
@@ -903,10 +936,9 @@ export class Session {
   }
   /** 变更请求的状态、修订号与当前预览。 */
   async pr(prId: string): Promise<{ status: string; revision: number; candidateId: string | null }> {
-    const [row] = await this.rows(
-      'SELECT status, revision, candidate_id FROM public.admin_prs WHERE team_id = $1 AND app_id = $2 AND id = $3',
-      [prId]
-    );
+    const [row] = await this.ownerRows(`SELECT status, revision, candidate_id FROM (${prRows}) x WHERE id = $3`, [
+      prId
+    ]);
     if (!row) throw new Error(`No change request ${prId}`);
     return {
       status: String(row['status']),
@@ -918,18 +950,15 @@ export class Session {
   async preview(prId: string): Promise<{ id: string; source: string; target: string }> {
     const { candidateId } = await this.pr(prId);
     if (candidateId === null) throw new Error(`Change request ${prId} has no preview`);
-    const [row] = await this.rows(
-      'SELECT source, target FROM public.admin_candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
-      [candidateId]
-    );
+    const [row] = await this.ownerRows(`SELECT source, target FROM (${candidateRows}) x WHERE id = $3`, [candidateId]);
     return { id: candidateId, source: String(row['source']), target: String(row['target']) };
   }
   /** 审核者在变更请求上的最新审核修订号（撤销记在被撤销者名下），没有时为 0。 */
   async reviewRevision(prId: string, reviewer: string): Promise<number> {
     const id = of(this.bench, reviewer).id;
-    const [row] = await this.rows(
-      `SELECT coalesce(max(revision), 0) AS revision FROM public.admin_reviews
-       WHERE team_id = $1 AND app_id = $2 AND pr_id = $3
+    const [row] = await this.ownerRows(
+      `SELECT coalesce(max(revision), 0) AS revision FROM (${reviewRows}) x
+       WHERE pr_id = $3
          AND (CASE WHEN decision = 'dismiss' THEN dismissed_reviewer_id ELSE reviewer_id END) = $4`,
       [prId, id]
     );

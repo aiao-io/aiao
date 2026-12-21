@@ -41,7 +41,7 @@ const op = (actor: Identity, data: Record<string, unknown>) =>
 
 /**
  * 三张开着行级安全、只有读策略的产品表：不是视图，不挂拒写触发器，由行级安全守住（AC#3）。ADMIN-US-290 阶段 C 起主干记录在平台的
- * `rx_team.records`（`public.shared_records` 不在了），`admin_shared` 成了读平台引用的视图，与别的投影一样挂拒写触发器。
+ * `rx_team.records`（`public.shared_records` 不在了），阶段 E2 起 `admin_shared` 也不在了，客户端读平台的引用视图。
  */
 const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 /** 拒写触发器给出的原因。 */
@@ -281,7 +281,8 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
   });
 
   it('AC#2: every admin_* view rejects inserts, updates and deletes from a read-only member and a visitor', async () => {
-    expect(views.length).toBeGreaterThanOrEqual(15);
+    // 阶段 E2 收尾删掉 5 个 admin_* 视图之后剩 14 个
+    expect(views.length).toBeGreaterThanOrEqual(14);
     const visibleToReader: string[] = [];
     for (const relation of views) {
       const row = await sampleRow(relation);
@@ -306,7 +307,7 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
     // 只读成员看得到大半投影：拒写不是因为看不到。他只经平台的邀请命令加入过（ADMIN-US-290 阶段 M），成员与邀请动作不留回执，
     // 回执投影里没有他的行
     expect(visibleToReader).toEqual(
-      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_prs', 'admin_commits'])
+      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_tasks', 'admin_pull_meta'])
     );
     expect(await dataDigest()).toEqual(before);
   });
@@ -375,7 +376,8 @@ describe('ADMIN-US-279 AC#5: the guard is part of the migrated structure', () =>
        GROUP BY 1, 2 ORDER BY 1`
     );
     const views = rows.filter(row => row.kind === 'v');
-    expect(views.length).toBeGreaterThanOrEqual(15);
+    // 阶段 E2 收尾删掉 5 个 admin_* 视图之后剩 14 个
+    expect(views.length).toBeGreaterThanOrEqual(14);
     for (const row of views) expect(row.triggers, row.relation).toEqual(['reject_write']);
     expect(rows.filter(row => row.kind !== 'v' && row.triggers.includes('reject_write'))).toEqual([]);
     expect(await unguarded()).toEqual([]);

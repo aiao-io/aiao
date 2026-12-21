@@ -669,7 +669,7 @@ export class CollaborationController extends EventTarget {
   appSchemaVersion: number | null = null;
   /** Supabase 认证客户端（全局会话的）；会话初始化完成后才存在。 */
   /**
-   * 待我审核（ADMIN-US-265，服务端读取函数 `admin_review_inbox` 的结果）：变更请求标识与读取时间。变更请求页的「待我审核」分组、铃铛的
+   * 待我审核（ADMIN-US-265，平台命令入口的收件箱）：变更请求标识与读取时间。变更请求页的「待我审核」分组、铃铛的
    * 「待我审核」筛选与概览的待我审核数读同一份。每份新的团队页（修订号变化：变更请求、审核、成员与主干保护的变化都会推进它）之后重读；
    * 离线时保留上次读到的结果与读取时间；还没读到、或换了账号与工作台之后为 null。
    */
@@ -1159,7 +1159,7 @@ export class CollaborationController extends EventTarget {
     this.changed();
   }
   /**
-   * 变更请求页「我发起的」「全部」两组（ADMIN-US-265）：经读取函数 `admin_pr_page` 按作者（「全部」不筛）、按写入顺序分页读取，不在团队页
+   * 变更请求页「我发起的」「全部」两组（ADMIN-US-265）：经平台命令入口的 `GET pull-page` 按作者（「全部」不筛）、按更新时间分页读取，不在团队页
    * 窗口的最近 {@link teamWindowSize} 条里筛选。同 {@link CollaborationController.prDetail}：同步返回最近一次读到的结果，还没读过（或换了账号与
    * 工作台之后）时返回 null 并在后台读第一页。之后每份修订号前进的团队页按已读的页数重读；离线时不读，保留上次的结果与读取时间。
    *

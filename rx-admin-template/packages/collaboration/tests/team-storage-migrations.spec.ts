@@ -33,28 +33,36 @@ const retired = [
 ];
 /** 新的基线：附表、外键、读 rx_team 的只读投影与读取函数。 */
 const baseline = '202612200290_team_storage.sql';
-/** 改读 rx_team 的只读投影与读取函数（构建计划 §9）。 */
+/** 留下的读取路径（构建计划 §9，阶段 E2 之后只读 Admin 的表与平台的公开读取）：每个只在新的基线里定义一次。 */
 const teamReadPaths = [
-  'VIEW public.admin_shared',
   'VIEW public.admin_workspaces',
   'VIEW public.admin_schemas',
-  'VIEW public.admin_prs',
-  'VIEW public.admin_candidates',
-  'VIEW public.admin_reviews',
   'VIEW public.admin_tasks',
-  'VIEW public.admin_commits',
-  'VIEW public.shared_records',
-  'FUNCTION public.admin_shared_records',
-  'FUNCTION public.admin_commit_lineage',
-  'FUNCTION public.admin_commit_history',
-  'FUNCTION public.admin_commit_changes',
-  'FUNCTION public.admin_commit_change_counts',
-  'FUNCTION public.admin_commit_exchange',
-  'FUNCTION public.admin_commit_path_page',
+  'VIEW public.admin_pull_meta',
+  'VIEW public.admin_candidate_meta',
+  'VIEW public.admin_review_meta',
   'FUNCTION public.admin_branch_overview',
-  'FUNCTION public.admin_review_inbox',
-  'FUNCTION public.admin_pr_page',
   'FUNCTION public.admin_task_page'
+];
+/** 阶段 E2 收尾（AC#15）删掉的上移视图与函数：新的基线只 `DROP ... IF EXISTS` 它们，没有文件再建、再读。 */
+const liftedViews = [
+  'admin_shared',
+  'admin_prs',
+  'admin_candidates',
+  'admin_reviews',
+  'admin_commits',
+  'shared_records'
+];
+const liftedFunctions = [
+  'admin_shared_records',
+  'admin_commit_lineage',
+  'admin_commit_history',
+  'admin_commit_changes',
+  'admin_commit_change_counts',
+  'admin_commit_exchange',
+  'admin_commit_path_page',
+  'admin_review_inbox',
+  'admin_pr_page'
 ];
 
 describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，AC#12）', () => {
@@ -67,13 +75,21 @@ describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，A
     expect(found).toEqual([]);
   });
 
-  it('public.shared_records 不再是表：只在新的基线里定义成平台主干记录上的只读视图（客户端读取契约不变），别的文件不再建也不再读它', () => {
-    expect(migrations.filter(({ sql }) => /public\.shared_records\b/.test(code(sql))).map(({ name }) => name)).toEqual([
-      baseline
-    ]);
-    expect(code(migrations.find(({ name }) => name === baseline)?.sql ?? '')).not.toMatch(
-      /TABLE[^;]*public\.shared_records/
+  it('阶段 E2 收尾删掉的上移视图与函数只在新的基线里 DROP IF EXISTS：没有文件再建它们，也没有代码再引用（注释除外）', () => {
+    const lifted = [...liftedViews, ...liftedFunctions];
+    const mentions = (object: string) =>
+      migrations.filter(({ sql }) => new RegExp(`public\\.${object}\\b`).test(code(sql))).map(({ name }) => name);
+    expect(Object.fromEntries(lifted.map(name => [name, mentions(name)]))).toEqual(
+      Object.fromEntries(lifted.map(name => [name, [baseline]]))
     );
+    const sql = code(migrations.find(({ name }) => name === baseline)?.sql ?? '');
+    for (const name of lifted) {
+      expect(sql, name).not.toMatch(new RegExp(`CREATE (OR REPLACE )?(VIEW|FUNCTION|TABLE) public\\.${name}\\b`));
+    }
+    for (const name of liftedViews)
+      expect(sql, name).toMatch(new RegExp(`DROP VIEW IF EXISTS[^;]*public\\.${name}\\b`));
+    for (const name of liftedFunctions)
+      expect(sql, name).toMatch(new RegExp(`DROP FUNCTION IF EXISTS public\\.${name}\\(`));
   });
 
   it('阶段 M 的成员行锁 lock_members() 随之删掉（Admin 专属命令改按平台的锁顺序只锁用到的成员行，构建计划 C10）', () => {

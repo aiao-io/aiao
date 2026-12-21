@@ -32,7 +32,8 @@ CREATE OR REPLACE VIEW admin_private.memberships WITH (security_barrier = true) 
   SELECT w.team_id, w.app_id, m.user_id, m.email, m.permissions, m.generation, m.active, m.can_read, m.seq
   FROM rx_team.members m
   JOIN admin_private.workspaces w ON w.team_id = m.team_id;
--- 共享头的投影 public.admin_shared 自 ADMIN-US-290 阶段 C 起是 rx_team.refs 上的视图（202612200290_team_storage.sql），不再是表。
+-- 共享头的投影 public.admin_shared 自 ADMIN-US-290 阶段 C 起是 rx_team.refs 上的视图，阶段 E2 起客户端读平台的引用视图 public.rx_team_refs，
+-- 它在 202612200290_team_storage.sql 里删掉；不再是表。
 CREATE TABLE IF NOT EXISTS public.admin_audit (
   team_id text NOT NULL, app_id text NOT NULL, id text NOT NULL, actor_id text NOT NULL,
   action text NOT NULL, details jsonb NOT NULL, created_at timestamptz NOT NULL,

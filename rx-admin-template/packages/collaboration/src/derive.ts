@@ -29,7 +29,7 @@ export interface Link {
 /**
  * 主干上的版本（ADMIN-US-275，契约 C12「压缩合并」）：种类不是 `normal`（升级前的双父合并版本 `merge` 与共享分支根
  * `baseline`），或带合并预览标识（压缩合并写下的单父 `normal` 版本）。分支上的版本是不带合并预览标识的 `normal`，
- * 分支血缘走到第一个主干版本为止。迁移里的 `admin_commit_lineage()` 与 PostgreSQL 存储的血缘查询按同一判定截断。
+ * 分支血缘走到第一个主干版本为止。平台的 `rx_team_commit_lineage()` 与 PostgreSQL 存储的血缘查询按同一判定截断。
  *
  * @param commit - 版本的种类与合并预览标识（走图的节点或提交摘要）
  * @returns 是不是主干上的版本
@@ -56,7 +56,7 @@ export interface LinkRow {
   kind: CommitKind;
   candidate_id: string | null;
 }
-/** 提交元数据的一行（提交表与公开投影 `admin_commits` 同名列）；`created_at` 是 `toISOString()` 写法的文本。 */
+/** 提交元数据的一行（提交表与平台读取函数 `rx_team_commits` 的同名列）；`created_at` 是 `toISOString()` 写法的文本。 */
 export interface CommitRow {
   id: string;
   parent_ids: string[];

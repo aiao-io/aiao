@@ -21,6 +21,7 @@ import { schemaExitCode } from './bootstrap-task.js';
 import { rootMessage } from './engine.js';
 import { historyAdmin, replayHistory, type HistoryDriver } from './history.testing.js';
 import { retiredAdminTables } from './install-check.js';
+import { liftedFunctions, liftedViews } from './lifted-objects.testing.js';
 import { readMigrations } from './migrate.js';
 import { PgCommitStore } from './pg-store.js';
 import { receiptSweepLimit } from './pg-workspace.js';
@@ -212,12 +213,14 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     try {
       await client.query('SET ROLE authenticated');
       await client.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [admin.id]);
-      expect((await client.query('SELECT * FROM public.admin_shared')).rows).toHaveLength(1);
+      expect((await client.query('SELECT * FROM public.admin_workspaces')).rows).toHaveLength(1);
       expect((await client.query('SELECT * FROM public.admin_workspace_versions')).rows).toHaveLength(1);
       await expect(client.query('UPDATE public.admin_workspace_versions SET revision = 999')).rejects.toThrow(
         /permission denied/
       );
-      await expect(client.query("UPDATE public.admin_shared SET head = 'forged'")).rejects.toThrow(/permission denied/);
+      await expect(client.query("UPDATE public.admin_workspaces SET head = 'forged'")).rejects.toThrow(
+        /permission denied/
+      );
       // 主干记录在平台的 rx_team.records（ADMIN-US-290 阶段 C）：登录账号连读都不行
       await expect(client.query("UPDATE rx_team.records SET fields = '{}'::jsonb")).rejects.toThrow(
         /permission denied/
@@ -228,7 +231,11 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       // 用不带 ON CONFLICT 的纯 INSERT：只要 INSERT 授权被放开，错误就不再是 permission denied（RLS 拒绝或主键冲突），用例随即变红。
       const own = [input.teamId, input.appId];
       const forgedInserts: [table: string, sql: string, params: string[]][] = [
-        ['admin_shared', `INSERT INTO public.admin_shared(team_id, app_id, head) VALUES ($1, $2, 'forged')`, own],
+        [
+          'admin_workspaces',
+          `INSERT INTO public.admin_workspaces(team_id, app_id, name, head) VALUES ($1, $2, 'forged', 'forged')`,
+          own
+        ],
         [
           'rx_team.records',
           `INSERT INTO rx_team.records(team_id, app_id, namespace, entity, entity_id, fields)
@@ -266,7 +273,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         'operations'
       ).rejects.toThrow(/permission denied/);
       await client.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [randomUUID()]);
-      expect((await client.query('SELECT * FROM public.admin_shared')).rows).toHaveLength(0);
+      expect((await client.query('SELECT * FROM public.admin_workspaces')).rows).toHaveLength(0);
       expect((await client.query('SELECT * FROM public.admin_workspace_versions')).rows).toHaveLength(0);
     } finally {
       await client.query('RESET ROLE');
@@ -780,11 +787,11 @@ describe('PostgreSQL transaction and RLS boundary', () => {
            ('admin_private','task_comparisons'),('admin_private','pull_meta'),('admin_private','candidate_meta'),
            ('admin_private','review_meta'),('admin_private','schema_meta'),('admin_private','catalog_item_ids'),
            ('public','admin_task_comparisons'),
-           ('public','admin_shared'),('public','admin_audit'),
+           ('public','admin_audit'),('public','admin_pull_meta'),('public','admin_candidate_meta'),('public','admin_review_meta'),
            ('public','admin_changes'),('public','admin_workspace_versions'),('public','admin_workspaces'),
-           ('public','admin_members'),('public','admin_invitations'),('public','admin_tasks'),('public','admin_prs'),
-           ('public','admin_candidates'),('public','admin_reviews'),('public','admin_threads'),('public','admin_comments'),
-           ('public','admin_notifications'),('public','admin_receipts'),('public','admin_commits'),('public','admin_schemas'),
+           ('public','admin_members'),('public','admin_invitations'),('public','admin_tasks'),
+           ('public','admin_threads'),('public','admin_comments'),
+           ('public','admin_notifications'),('public','admin_receipts'),('public','admin_schemas'),
            ('realtime','messages')
        )
        SELECT 'column' AS kind, c.table_schema || '.' || c.table_name || '.' || c.column_name AS name,
@@ -825,9 +832,17 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     for (const retired of ['202611170001_commit_store.sql', '202611170003_schema_manifests.sql'])
       expect(names, retired).not.toContain(retired);
     const before = await schemaSignature();
-    expect(
-      before.filter(row => row.kind === 'column' && row.name.startsWith('public.admin_shared.')).map(row => row.name)
-    ).toEqual(['public.admin_shared.app_id', 'public.admin_shared.head', 'public.admin_shared.team_id']);
+    // 阶段 E2 收尾删掉的上移视图与函数在全量重跑与倒序逐个重跑之后同样一个也不在
+    const liftedObjects = async () =>
+      (
+        await pool.query<{ name: string }>(
+          `SELECT name FROM unnest($1::text[]) AS name WHERE pg_catalog.to_regclass(name) IS NOT NULL
+           UNION ALL SELECT p.proname FROM pg_catalog.pg_proc p
+           WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY ($2::text[])`,
+          [[...liftedViews.map(view => `public.${view}`)], [...liftedFunctions]]
+        )
+      ).rows.map(row => row.name);
+    expect(await liftedObjects()).toEqual([]);
     const columns = (table: string) =>
       before
         .filter(row => row.kind === 'column' && row.name.startsWith(`${table}.`))
@@ -972,10 +987,12 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     expect(await pastOwnerTriggers()).toBe(1);
     expect(await rerunProductMigrationsOn(pool)).toEqual(migrations.map(migration => migration.name));
     expect(await schemaSignature()).toEqual(before);
+    expect(await liftedObjects()).toEqual([]);
     expect(await projection()).toEqual(projected253);
     expect(await triggers()).toBe(1);
     for (const migration of [...migrations].reverse()) await pool.query(migration.sql);
     expect(await schemaSignature()).toEqual(before);
+    expect(await liftedObjects()).toEqual([]);
     expect(await projection()).toEqual(projected253);
     expect(await triggers()).toBe(1);
     expect(await pastOwnerTriggers()).toBe(1);
@@ -991,13 +1008,14 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     await registerUsers(db, [other]);
     const theirs = await mergedWorkspace('records-rls-other', other);
     const client = await pool.connect();
-    // ADMIN-US-290 阶段 C 起主干记录在平台的 rx_team.records，成员经读取函数 admin_shared_records() 读（不是成员得到 NULL）
+    // ADMIN-US-290 阶段 C 起主干记录在平台的 rx_team.records，成员经平台的读取函数 rx_team_records() 读（不是成员得到 NULL）
     const readRows = async (team: string, app: string) => {
-      const { rows } = await client.query<{ value: { records: Record<string, unknown>[] } | null }>(
-        'SELECT public.admin_shared_records($1, $2, NULL) AS value',
-        [team, app]
-      );
-      return rows[0].value === null ? [] : rows[0].value.records;
+      const { rows } = await client.query<{
+        value: { records: { entityId: string; entity: string; fields: unknown }[] } | null;
+      }>('SELECT public.rx_team_records($1, $2) AS value', [team, app]);
+      return rows[0].value === null ?
+          []
+        : rows[0].value.records.map(({ entityId, entity, fields }) => ({ record_id: entityId, entity, fields }));
     };
     try {
       await client.query('SET ROLE authenticated');

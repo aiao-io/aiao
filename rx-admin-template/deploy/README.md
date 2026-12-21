@@ -234,7 +234,7 @@ pnpm nx run rx-admin-template:migration-check
 
 ### 商品与公开投影（ADMIN-US-282）
 
-商品（`catalog/CatalogItem`）是工作台实体，只经变更请求进主干：有 edit 的成员在分支上改、推送、请求合并，进主干要 merge。合并事务逐行写主干记录 `public.shared_records`；迁移 `202612130282_public_catalog.sql` 在这张表上挂两个触发器：
+商品（`catalog/CatalogItem`）是工作台实体，只经变更请求进主干：有 edit 的成员在分支上改、推送、请求合并，进主干要 merge。合并事务逐行写主干记录（平台的 `rx_team.records`；阶段 E2 起 `public.shared_records` 视图已删）；迁移 `202612130282_public_catalog.sql` 在这张表上挂两个触发器：
 
 - `check_catalog_item`（BEFORE）：商品的记录标识只收规范的小写 UUID，并且跨工作台唯一（部分唯一索引 `shared_records_catalog_item_id` 保证，内部商品同样占用标识）。违反时合并整体回滚，命令入口报出「商品的记录标识必须是规范的小写 UUID」或「商品的记录标识已被别的工作台占用」。
 - `publish_catalog_item`（AFTER，与合并同一个事务）：只把**部署的那一个工作台**（按 `team_id`、`app_id` 排序的第一个，与客户端进入的同一个）主干上可见范围为 `public` 的商品写进只读的公开投影 `public.published_catalog_items`（记录标识、名称、分类、售价）。可见范围缺失按内部处理；只改成本价、或只改内部商品的合并不写投影，不产生对外可见的事件。

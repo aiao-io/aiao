@@ -1624,7 +1624,7 @@ describe('PostgREST 读取来源', () => {
         new Response(null, { status: 200, headers: { 'content-range': '0-0/7' } })
       : Response.json(request.url.includes('/rpc/') ? { head: null, records: [] } : [])
     );
-    await source.rows('admin_prs', {
+    await source.rows('admin_tasks', {
       columns: ['id', 'seq'],
       where: { team_id: { eq: 'team' }, id: { in: ['a', 'b'] }, seq: { lt: 9 } },
       order: [['seq', 'desc']],
@@ -1638,7 +1638,13 @@ describe('PostgREST 读取来源', () => {
       limit: 500
     });
     await expect(source.count('admin_notifications', { read: { eq: false } })).resolves.toBe(7);
-    await source.call('admin_shared_records', { p_team_id: 'team', p_app_id: 'assets', p_record_ids: null });
+    await source.call('admin_task_page', {
+      p_team_id: 'team',
+      p_app_id: 'assets',
+      p_owner_id: 'alice',
+      p_before: null,
+      p_limit: 10
+    });
     const [rows, paged, count, call] = requests;
     expect(decodeURIComponent(new URL(rows.url).search)).toBe(
       '?select=id,seq&team_id=eq.team&id=in.(a,b)&seq=lt.9&order=seq.desc&limit=51'
@@ -1646,8 +1652,14 @@ describe('PostgREST 读取来源', () => {
     expect(decodeURIComponent(new URL(paged.url).search)).toBe('?select=user_id&order=seq.asc&offset=500&limit=500');
     expect(count.method).toBe('HEAD');
     expect(count.headers.get('prefer')).toContain('count=exact');
-    expect(new URL(call.url).pathname).toBe('/rest/v1/rpc/admin_shared_records');
-    expect(await call.json()).toEqual({ p_team_id: 'team', p_app_id: 'assets', p_record_ids: null });
+    expect(new URL(call.url).pathname).toBe('/rest/v1/rpc/admin_task_page');
+    expect(await call.json()).toEqual({
+      p_team_id: 'team',
+      p_app_id: 'assets',
+      p_owner_id: 'alice',
+      p_before: null,
+      p_limit: 10
+    });
   });
   it('会话失效（401 或 JWT 错误）报 unauthenticated，其余失败报 unavailable，都不当作空结果', async () => {
     const statuses = [401, 400, 503];
@@ -1660,9 +1672,9 @@ describe('PostgREST 读取来源', () => {
       );
     });
     const query = { columns: ['id'], where: {} };
-    await expect(source.rows('admin_prs', query)).rejects.toMatchObject({ code: 'unauthenticated' });
-    await expect(source.rows('admin_prs', query)).rejects.toMatchObject({ code: 'unauthenticated' });
-    await expect(source.rows('admin_prs', query)).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(source.rows('admin_tasks', query)).rejects.toMatchObject({ code: 'unauthenticated' });
+    await expect(source.rows('admin_tasks', query)).rejects.toMatchObject({ code: 'unauthenticated' });
+    await expect(source.rows('admin_tasks', query)).rejects.toMatchObject({ code: 'unavailable' });
   });
 });
 

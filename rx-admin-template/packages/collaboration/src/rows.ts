@@ -248,7 +248,7 @@ export interface PageSequence {
   seq: number;
 }
 /**
- * 读取函数 `admin_pr_page` 交回的一行变更请求（紧凑写法，团队页体积，ADMIN-US-248 AC#1）：列名同只读投影 `admin_prs`；值为空的列不写，
+ * 读取函数交回的一行变更请求（紧凑写法，团队页体积，ADMIN-US-248 AC#1；阶段 E2 起读平台的 pull-page，上移的 `admin_pr_page` 与 `admin_prs` 已删）：列名同变更请求的行；值为空的列不写，
  * 目标恒为 `shared` 不写，说明为空串时不写，订阅名单正好只有作者时不写。{@link prRowOf} 按同一份约定还原。
  */
 export type PrPageRow = Omit<
@@ -272,7 +272,7 @@ export type PrPageRow = Omit<
  * 把 {@link PrPageRow} 还原成投影的行：省去的列按读取函数的约定补回（这是读取函数的输出约定，不是读不到时的兜底）。
  *
  * @param row - 读取函数交回的一行
- * @returns 与只读投影 `admin_prs` 同形的行，带写入顺序
+ * @returns 变更请求的行，带写入顺序
  */
 export const prRowOf = (row: PrPageRow): PrRow & PageSequence => ({
   id: row.id,
