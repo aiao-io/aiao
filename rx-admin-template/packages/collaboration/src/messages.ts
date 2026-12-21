@@ -1298,6 +1298,9 @@ export const collaborationEnglish: Record<string, string> = {
     'Push not finished: {v0} batches pushed, {v1} remaining ({v2}). Your changes are safe on this device; push again once online to continue with the remaining batches',
   '第 {v0} 批，共 {v1} 批': 'Batch {v0} of {v1}',
   数据模式只由部署登记: 'The data schema is registered only by the deployment',
+  // ADMIN-US-290 阶段 E2：平台命令入口上 Admin 命令扩展的拒绝
+  来源必须是已登记的分支: 'The source must be a registered branch',
+  主干保护只能用压缩合并: 'Trunk protection only supports squash merges',
   工作台不存在: 'Workbench not found',
   '工作台已登记这个编号的数据模式，内容与这份清单不同':
     'The workbench already has this data schema version registered with different content',

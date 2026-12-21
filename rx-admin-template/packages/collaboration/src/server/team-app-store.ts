@@ -350,6 +350,11 @@ function taskRowOf(row: Omit<TaskRow, 'head'> & { succeeded_by: string | null })
 class PgAdminStore implements AdminAppStore {
   readonly #sql: TeamSqlExecutor;
 
+  /** 这个事务的 SQL 执行器（阶段 E2 的命令扩展拿它建加载器与写回，见 {@link AdminCommandApp}）。 */
+  get sql(): TeamSqlExecutor {
+    return this.#sql;
+  }
+
   constructor(sql: TeamSqlExecutor) {
     this.#sql = sql;
   }
@@ -663,5 +668,25 @@ class PgAdminStore implements AdminAppStore {
  * ```
  */
 export function pgAdminAppStore(sql: TeamSqlExecutor): AdminAppStore {
+  return new PgAdminStore(sql);
+}
+
+/**
+ * 阶段 E2 挂在平台命令入口上的 Admin 应用存储（ADMIN-US-290）：Admin 的附表，加这个事务的 SQL 执行器——命令扩展
+ * （`team-command-extension.ts`）在钩子里用它读命令之前的 Admin 状态、在收尾时写回通知、审计与版本行。读模式拿到的是只读执行器。
+ *
+ * @public
+ */
+export interface AdminCommandApp extends AdminAppStore {
+  readonly sql: TeamSqlExecutor;
+}
+
+/**
+ * PostgreSQL 上的 {@link AdminCommandApp}：交给 `pgTeamDatabase(pool, options, (sql) => pgAdminCommandApp(sql))`。
+ *
+ * @param sql - 平台交给应用存储的执行器（写模式是事务的连接，读模式是只读的包装）
+ * @returns Admin 应用存储
+ */
+export function pgAdminCommandApp(sql: TeamSqlExecutor): AdminCommandApp {
   return new PgAdminStore(sql);
 }

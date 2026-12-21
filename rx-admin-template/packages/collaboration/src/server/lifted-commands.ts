@@ -191,7 +191,7 @@ export function oncePerCommand(store: AdminAppStore): AdminAppStore {
 }
 
 /** 一条 Admin 命令里累下的用量（{@link deferredUsage}）：主干版本数、存储、各写入者的分支用量与推送通过配额判定时的上限。 */
-interface UsageHolder {
+export interface UsageHolder {
   versions: number;
   storage: number;
   readonly members: Record<string, { versions: number; bytes: number }>;

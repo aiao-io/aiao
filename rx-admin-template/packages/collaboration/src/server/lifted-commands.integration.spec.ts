@@ -27,6 +27,7 @@ import {
 } from './command-golden.testing.js';
 import { CollaborationRepository } from './repository.js';
 import { setTeamMember } from './team-members.testing.js';
+import { teamRouteContext } from './team-route.testing.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -1616,7 +1617,9 @@ const scenarios: readonly Scenario[] = [
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-lifted-golden' });
   if (capturing) await assertCapturable(db.pool);
-  context = goldenContext(db, new CollaborationRepository(db.pool));
+  const admin = goldenContext(db, new CollaborationRepository(db.pool));
+  // ADMIN-US-290 阶段 E2：ADMIN_LIFTED_ROUTE=platform 时上移命令经平台的命令入口与 Admin 的命令扩展执行（team-route.testing.ts）
+  context = process.env['ADMIN_LIFTED_ROUTE'] === 'platform' ? teamRouteContext(admin) : admin;
 }, 120_000);
 
 afterAll(async () => {
