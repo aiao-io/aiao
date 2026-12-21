@@ -272,6 +272,112 @@ describe('fetch 风格的命令处理函数', () => {
   });
 });
 
+// ADMIN-US-290 阶段 E2：同一个入口也承载平台的命令入口。去掉入口前缀之后第一段是 `teams` 的请求整个交给平台入口，
+// 别的请求不受影响；平台入口自己做来源校验、预检、验签与错误响应，这里只负责分流与统一的 Server-Timing
+describe('平台命令入口的分流（ADMIN-US-290 阶段 E2）', () => {
+  const platformResponse = () =>
+    new Response(JSON.stringify({ from: 'platform' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Expose-Headers': 'Retry-After' }
+    });
+  const withTeam = (options: Pick<HandlerOptions, 'basePath'> = {}) => {
+    const operation = vi.fn(async () => ({ from: 'admin' }));
+    const team = vi.fn<(request: Request) => Promise<Response>>(async () => platformResponse());
+    const handle = commandHandler({
+      repository: { operation },
+      identities,
+      origins: ['https://product.example'],
+      publicConfig: {
+        supabaseUrl: 'https://project.supabase.test',
+        supabaseKey: 'public-key',
+        quota: { versions: 100_000, storage: 1_000_000_000, share: 100, historyHint: 10_000 }
+      },
+      team,
+      ...options
+    });
+    return { handle, operation, team };
+  };
+  it('第一段是 teams 的请求（含 Edge 的函数名前缀与开发代理前缀）交给平台入口，Admin 的路由一次也不碰', async () => {
+    const { handle, operation, team } = withTeam({ basePath: '/admin-collaboration' });
+    for (const path of [
+      '/admin-collaboration/teams/t/apps/a/workbench',
+      '/teams/t/apps/a/workbench',
+      '/admin-collaboration/collaboration-api/teams/t/apps/a/workbench'
+    ]) {
+      const response = await handle(new Request(`http://edge.test${path}`, { headers: { authorization: 'Bearer x' } }));
+      expect(await response.json(), path).toEqual({ from: 'platform' });
+    }
+    expect(team).toHaveBeenCalledTimes(3);
+    expect(operation).not.toHaveBeenCalled();
+    // 平台入口只认入口前缀：带着开发代理前缀的请求去掉它再交给平台入口，其余原样
+    const paths = team.mock.calls.map(([request]) => new URL(request.url).pathname);
+    expect(paths).toEqual([
+      '/admin-collaboration/teams/t/apps/a/workbench',
+      '/teams/t/apps/a/workbench',
+      '/admin-collaboration/teams/t/apps/a/workbench'
+    ]);
+  });
+  it('改写路径时请求的方法、头与请求体原样带过去', async () => {
+    const { handle, team } = withTeam();
+    await handle(
+      command('http://node.test/collaboration-api/teams/t/apps/a/commits?x=1', { operationId: 'op' }, { 'x-test': '1' })
+    );
+    const [forwarded] = team.mock.calls[0];
+    expect(new URL(forwarded.url).pathname + new URL(forwarded.url).search).toBe('/teams/t/apps/a/commits?x=1');
+    expect(forwarded.method).toBe('POST');
+    expect(forwarded.headers.get('x-test')).toBe('1');
+    expect(forwarded.headers.get('authorization')).toBe('Bearer valid');
+    expect(await forwarded.json()).toEqual({ operationId: 'op' });
+  });
+  it('workspaces/... 与别的路径照旧走 Admin 的路由；只按整段匹配 teams，形似的路径不会被截走', async () => {
+    const { handle, operation, team } = withTeam();
+    const admin = await handle(command('http://node.test/workspaces/team/assets/commands', task));
+    expect(await admin.json()).toEqual({ from: 'admin' });
+    expect(operation).toHaveBeenCalledTimes(1);
+    for (const path of ['/teamsx/t/apps/a/workbench', '/workspaces/teams/assets/commands/teams', '/config']) {
+      await handle(new Request(`http://node.test${path}`, { headers: { authorization: 'Bearer valid' } }));
+    }
+    expect(team).not.toHaveBeenCalled();
+    // 路径里残缺的百分号编码交给平台入口按客户端错误处理，分流本身不抛错
+    await handle(new Request('http://node.test/teams/%E0%A4%A/apps/a/workbench'));
+    expect(team).toHaveBeenCalledTimes(1);
+  });
+  it('没装配平台入口时 teams/... 与别的未知路径一样以 not_found 拒绝', async () => {
+    const handle = setup(async () => ({}));
+    const response = await handle(
+      new Request('http://node.test/teams/t/apps/a/workbench', { headers: { authorization: 'Bearer valid' } })
+    );
+    const unknown = await handle(
+      new Request('http://node.test/nowhere/t/apps/a/workbench', { headers: { authorization: 'Bearer valid' } })
+    );
+    expect(await response.json()).toMatchObject({ error: 'not_found' });
+    expect(response.status).toBe(unknown.status);
+  });
+  it('平台入口的响应同样带 Server-Timing，跨源时额外暴露它（Admin 自己的响应暴露 Retry-After 与 Server-Timing）', async () => {
+    const { handle } = withTeam();
+    const response = await handle(
+      new Request('http://node.test/teams/t/apps/a/workbench', { headers: { origin: 'https://product.example' } })
+    );
+    expect(response.headers.get('server-timing')).toMatch(/^app;dur=\d+(?:\.\d)?$/);
+    expect(response.headers.get('access-control-expose-headers')).toBe('Retry-After, Server-Timing');
+    // 不带来源（服务端调用）的响应没有跨源头，不凭空加一个
+    const direct = await handle(new Request('http://node.test/teams/t/apps/a/workbench'));
+    expect(direct.headers.get('server-timing')).not.toBeNull();
+    const bare = commandHandler({
+      repository: { operation: vi.fn() },
+      identities,
+      origins: [],
+      publicConfig: { supabaseUrl: '', supabaseKey: '', quota: { versions: 1, storage: 1, share: 1, historyHint: 1 } },
+      team: async () => new Response('{}')
+    });
+    expect(
+      (await bare(new Request('http://node.test/teams/t/apps/a/workbench'))).headers.get(
+        'access-control-expose-headers'
+      )
+    ).toBeNull();
+  });
+});
+
 // US-248：公开目录的版本清单与按版本共享的快照。访客不登录，命令入口以公开密钥经 PostgREST 读（与访客自己读到的完全相同），
 // 清单让共享缓存（CDN）存 30 秒、浏览器每次重新验证；快照地址带着远端身份、版本与每页行数，版本对得上时按版本缓存（浏览器长期、
 // 共享缓存 1 小时），版本已前进时不缓存。两个地址都按来源分开缓存（Vary: Origin）

@@ -47,6 +47,12 @@ export interface HandlerOptions {
    * 入口访问 Supabase 的地址与公开 key（见 `catalog-snapshot.ts`）；不装配时没有这两个接口。
    */
   catalog?: CatalogConfig;
+  /**
+   * 平台的命令入口（`@aiao/rx-plugin-team` 的 `teamCommitHandler`，见 `team-entry.ts`，ADMIN-US-290 阶段 E2）：去掉 `basePath` 与开发代理前缀
+   * 之后第一段路径是 `teams` 的请求（`teams/:teamId/apps/:appId/...`）整个交给它，来源校验、预检、验签与错误响应都由它自己做；
+   * 其余请求仍走 Admin 自己的路由。不装配时 `teams/...` 与别的未知路径一样以 `not_found` 拒绝。
+   */
+  team?: CommandHandler;
 }
 /** 单个请求体的上限：与客户端分批上传用的是同一个常量（`requestBodyLimit`，取值理由见那里）。 */
 export const bodyLimit = requestBodyLimit;
@@ -82,6 +88,9 @@ export function errorResponse(error: unknown, headers: Headers = baseHeaders()):
   return json({ error: error.code, message: error.message, details: error.details }, errorStatus(error.code), headers);
 }
 
+/** 开发代理带来的路径前缀：去掉入口自身的前缀之后同样可有可无。 */
+const proxyPrefix = '/collaboration-api';
+
 /** 去掉路径开头的前缀（只按整段匹配）。 */
 function stripPrefix(pathname: string, prefix: string): string {
   if (!prefix) return pathname;
@@ -91,10 +100,7 @@ function stripPrefix(pathname: string, prefix: string): string {
 /** 把路径拆成已解码的路径段；残缺的百分号编码是客户端错误，不是服务端故障。 */
 function pathSegments(pathname: string, basePath: string): string[] {
   try {
-    return stripPrefix(stripPrefix(pathname, basePath), '/collaboration-api')
-      .split('/')
-      .filter(Boolean)
-      .map(decodeURIComponent);
+    return stripPrefix(stripPrefix(pathname, basePath), proxyPrefix).split('/').filter(Boolean).map(decodeURIComponent);
   } catch {
     throw new CollaborationError('invalid', '请求格式错误');
   }
@@ -160,14 +166,34 @@ async function route(request: Request, path: string[], user: Identity, options: 
  * 跨源调用时额外暴露 `Retry-After` 与 `Server-Timing`，浏览器脚本才能读到可重试错误的等待时间与服务端耗时。
  * 每个响应都带 `Server-Timing: app;dur=<毫秒>`：本处理函数自己的耗时（不含网关、Edge Function 冷启动与网络），
  * 监控与预算核对据此区分服务端耗时与端到端耗时（ADMIN-US-217 AC#6）。
+ * 装配了 `team` 时，`teams/...` 的请求整个交给平台的命令入口（ADMIN-US-290 阶段 E2），它的响应同样带 Server-Timing。
  */
 export function commandHandler(options: HandlerOptions): CommandHandler {
   return async request => {
     const started = performance.now();
-    const response = await respond(request, options);
+    const teamRequest = options.team ? teamRequestOf(request, options.basePath ?? '') : null;
+    const response = options.team && teamRequest ? await options.team(teamRequest) : await respond(request, options);
     response.headers.set('Server-Timing', `app;dur=${(performance.now() - started).toFixed(1)}`);
+    // 平台的响应只暴露 Retry-After：跨源时浏览器脚本同样要读到服务端耗时
+    const exposed = teamRequest ? response.headers.get('Access-Control-Expose-Headers') : null;
+    if (exposed !== null) response.headers.set('Access-Control-Expose-Headers', `${exposed}, Server-Timing`);
     return response;
   };
+}
+
+/**
+ * 交给平台命令入口的请求：路径（去掉 `basePath` 与开发代理前缀之后）的第一段是 `teams` 才是；不是即 `null`。
+ * 平台入口只认 `basePath`，不认开发代理前缀，所以带着代理前缀的请求改写成不带它的（`basePath` 原样保留，其余部分与请求体不变）。
+ * 只看第一段的原文，不解码：`teams` 里没有要解码的字符，残缺的百分号编码留给平台入口按客户端错误处理。
+ */
+function teamRequestOf(request: Request, basePath: string): Request | null {
+  const url = new URL(request.url);
+  const afterBase = stripPrefix(url.pathname, basePath);
+  const rest = stripPrefix(afterBase, proxyPrefix);
+  if (rest.split('/').find(Boolean) !== 'teams') return null;
+  if (rest === afterBase) return request;
+  url.pathname = `${basePath}${rest}`;
+  return new Request(url, request);
 }
 
 /** 处理一个请求（不含计时）：来源与预检、公开配置、公开目录、健康检查、身份校验与命令路由，错误统一转成响应。 */

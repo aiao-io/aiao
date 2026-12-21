@@ -428,6 +428,44 @@ describe.each(entries)('命令契约：%s 入口', entry => {
     outcomes[entry]['denials'] = { results, config: [config.status, await config.json()], facts: await facts(space) };
   });
 
+  it('平台的命令入口（ADMIN-US-290 阶段 E2）：teams/... 在同一个入口、同一个 transaction 模式的连接池上；成员读得到，非成员、缺令牌与白名单外的来源被拒，预检回 204', async () => {
+    const space = await workspace();
+    const reader = person('contract-platform-reader');
+    const outsider = person('contract-platform-outsider');
+    await member(space, reader, ['read']);
+    await stack.register(outsider);
+    const platform = async (
+      who: Person | null,
+      rest: string,
+      init: { method?: string; headers?: Record<string, string> } = {}
+    ) => {
+      const response = await fetch(`${stack.bases[entry]}/teams/${space.teamId}/apps/${space.appId}/${rest}`, {
+        method: init.method ?? 'GET',
+        headers: { ...(who ? { authorization: `Bearer ${stack.token(who)}` } : {}), ...init.headers }
+      });
+      const text = await response.text();
+      const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      return [response.status, body['error'] ?? body['trunk'] ?? null, response.headers.get('server-timing') !== null];
+    };
+    const results = {
+      memberWorkbench: await platform(reader, 'workbench'),
+      memberPulls: await platform(reader, 'pulls'),
+      outsider: await platform(outsider, 'workbench'),
+      missingToken: await platform(null, 'workbench'),
+      foreignOrigin: await platform(reader, 'workbench', { headers: { origin: 'https://evil.example' } }),
+      preflight: await platform(null, 'commits', { method: 'OPTIONS', headers: { origin: contractOrigin } })
+    };
+    expect(results).toEqual({
+      memberWorkbench: [200, 'shared', true],
+      memberPulls: [200, null, true],
+      outsider: [403, 'forbidden', true],
+      missingToken: [401, 'unauthenticated', true],
+      foreignOrigin: [403, 'forbidden', true],
+      preflight: [204, null, true]
+    });
+    outcomes[entry]['platformEntry'] = results;
+  });
+
   it('事务失败回滚：合并在写审计时失败，共享记录、共享头、合并提交、回执与广播都不落地；去掉故障后用原操作 ID 重试成功', async () => {
     const space = await workspace();
     await ok(entry, space, { type: 'policy', stages: [], expectedVersion: 1 });
@@ -869,6 +907,7 @@ describe('两个入口逐项一致', () => {
       'concurrentUploads',
       'revocationRaces',
       'denials',
+      'platformEntry',
       'rollback',
       'lockTimeout',
       'poolExhausted',
