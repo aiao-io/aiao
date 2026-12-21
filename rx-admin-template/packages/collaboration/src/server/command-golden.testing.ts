@@ -20,9 +20,9 @@ import { namespaceOf } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import { commandHandler, type CommandHandler } from './handler.js';
 import { defaultQuota } from './quota.js';
-import type { CollaborationRepository } from './repository.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { joinTeam } from './team-members.testing.js';
+import { teamRouteContext, type RoutedRepository } from './team-route.testing.js';
 import { registerUsers, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -182,20 +182,21 @@ export interface Bench {
 /** 录制的上下文：一次性库、仓储与命令入口。 */
 export interface GoldenContext {
   readonly db: TestDatabase;
-  readonly repository: CollaborationRepository;
+  readonly repository: RoutedRepository;
   readonly handler: CommandHandler;
   /** 令牌到身份：命令入口的身份校验换成查表（验签由 `identity.spec.ts` 核对，这里只关心命令）。 */
   readonly tokens: Map<string, Identity>;
 }
 
 /**
- * 录制的上下文：命令入口装配现行的仓储与查表的身份校验，不限来源（请求不带 Origin）。
+ * 录制的上下文：命令入口装配现行的仓储与查表的身份校验，不限来源（请求不带 Origin）。13 种上移命令不经 Admin 的命令入口（ADMIN-US-290
+ * 阶段 E2），上下文在它前面接一层平台路线（`team-route.testing.ts`）：上移命令经客户端的映射与平台的命令入口执行，Admin 专属命令照旧。
  *
  * @param db - 一次性库
  * @param repository - 以迁移所有者连接的仓储
  * @returns 上下文
  */
-export function goldenContext(db: TestDatabase, repository: CollaborationRepository): GoldenContext {
+export function goldenContext(db: TestDatabase, repository: RoutedRepository): GoldenContext {
   const tokens = new Map<string, Identity>();
   const handler = commandHandler({
     repository,
@@ -213,7 +214,7 @@ export function goldenContext(db: TestDatabase, repository: CollaborationReposit
       console.error(error);
     }
   });
-  return { db, repository, handler, tokens };
+  return teamRouteContext({ db, repository, handler, tokens });
 }
 
 /**

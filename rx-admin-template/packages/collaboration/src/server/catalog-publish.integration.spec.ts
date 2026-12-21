@@ -14,8 +14,8 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
-import { CollaborationRepository } from './repository.js';
 import { joinTeam } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.testing.js';
 import {
   registerUsers,
   rerunProductMigrationsOn,
@@ -30,7 +30,7 @@ import {
  * AC#16 的存量核对随之删掉（迁移不再核对阶段 C 之前的存量）。
  */
 let db: TestDatabase;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 let schema: SchemaManifest;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
@@ -153,6 +153,17 @@ const merge = (
   prepared: Awaited<ReturnType<typeof prepare>>,
   operationId?: string
 ) => op(actor, { type: 'merge', ...prepared }, workspace, operationId);
+/**
+ * 合并，遇到可重试的失败（暂时不可用）时由客户端用同一个操作 ID 重发一次（ADMIN-US-290 阶段 E2）：平台命令入口没有「最后一次重试」的说法，
+ * 并发合并撞上商品标识的唯一索引时先按暂时不可用返回，重发时对方已提交，触发器的核对给出「已被别的工作台占用」。
+ */
+async function mergeResent(actor: Identity, workspace: Workspace, prepared: Awaited<ReturnType<typeof prepare>>) {
+  const operationId = randomUUID();
+  const error = await failure(merge(actor, workspace, prepared, operationId));
+  if (error === undefined) return;
+  if ((error as { code?: unknown }).code !== 'unavailable') throw error;
+  await merge(actor, workspace, prepared, operationId);
+}
 /** 改主干并以管理员合并（无需审核）。 */
 const change = async (workspace: Workspace, edit: (records: Records) => Records) =>
   merge(admin, workspace, await prepare(admin, workspace, edit));
@@ -188,7 +199,7 @@ beforeAll(async () => {
   schema = parseSchemaManifest(
     JSON.parse(await readFile(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
   );
-  repository = new CollaborationRepository(db.pool);
+  repository = new RoutedRepository(db.pool);
   for (const workspace of [deployed, second])
     await repository.initialize({
       ...workspace,
@@ -583,12 +594,12 @@ describe('并发与发布范围（AC#15、AC#17）', () => {
         logs: await publicLogs()
       };
       const release = await holdNextMerge();
-      const one = merge(admin, deployed, a).then(
+      const one = mergeResent(admin, deployed, a).then(
         () => 'ok',
         (error: Error) => error.message
       );
       await new Promise(resolve => setTimeout(resolve, 300));
-      const two = merge(admin, second, b).then(
+      const two = mergeResent(admin, second, b).then(
         () => 'ok',
         (error: Error) => error.message
       );

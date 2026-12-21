@@ -30,7 +30,7 @@ import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { commitBytes } from '../dist/server/server/quota.js';
-import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { RoutedRepository } from '../dist/server/server/team-route.testing.js';
 import {
   channel,
   seed as edgeSeed,
@@ -468,7 +468,7 @@ async function main() {
   try {
     const database = await startDatabase(network, cleanups, [reviewer]);
     const owner = database.owner;
-    const repository = new CollaborationRepository(owner);
+    const repository = new RoutedRepository(owner);
     const as = (who, data) => repository.operation(who, seed.teamId, seed.appId, command(data));
     const reader = new CollaborationReader(() => pgReadSource(owner, admin.id), pgPlatformReads(owner, admin.id));
 

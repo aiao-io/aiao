@@ -5,8 +5,9 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CollaborationApi } from '../client/api.js';
 import { taskCommit } from '../commit.testing.js';
-import type { Command, Permission, Records } from '../model.js';
+import { CollaborationError, type Command, type Permission, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { isPlatformCommand, type PlatformCommand } from '../team-commands.js';
 import {
   contractOrigin,
   person,
@@ -17,8 +18,10 @@ import {
   type Person
 } from './contract-stack.testing.js';
 import { startEdgeFunction } from './edge-fixture.js';
+import { errorResponse } from './handler.js';
 import { transactionLimits } from './repository.js';
 import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
+import { runOnPlatform } from './team-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 
 /**
@@ -76,7 +79,11 @@ async function workspace(): Promise<Workspace> {
   return { ...seed, root: root.rows[0].id };
 }
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data });
-/** 向一个入口提交命令；`who` 为 null 时不带令牌，为字符串时原样作为令牌。 */
+/**
+ * 向一个入口提交命令；`who` 为 null 时不带令牌，为字符串时原样作为令牌。13 种上移命令不经 Admin 的命令入口（ADMIN-US-290 阶段 E2）：
+ * 经客户端同一份映射发到同一个入口上的平台命令入口（`teams/...`，真实的 HTTP 请求），回答翻回 Admin 的形状，状态码与 Retry-After 按
+ * Admin 的错误码算（同命令入口的写法）。
+ */
 async function send(
   entry: Entry,
   space: Workspace,
@@ -88,6 +95,35 @@ async function send(
     who === null ? undefined
     : typeof who === 'string' ? who
     : stack.token(who);
+  if (isPlatformCommand(body as unknown as Command)) {
+    // 状态码与 Retry-After 取平台入口最后一次的真实响应；正文翻成 Admin 的 `{error, message, details}`
+    let last: Response | undefined;
+    const post = async (input: RequestInfo | URL, init?: RequestInit) => {
+      last = await fetch(input, {
+        ...init,
+        headers: { ...Object.fromEntries(new Headers(init?.headers)), ...headers }
+      });
+      return last;
+    };
+    try {
+      const result = await runOnPlatform(
+        stack.owner,
+        { url: stack.bases[entry], fetch: post },
+        token ?? null,
+        { teamId: space.teamId, appId: space.appId },
+        body as unknown as PlatformCommand
+      );
+      return { status: 200, body: result, retryAfter: null };
+    } catch (error) {
+      if (!(error instanceof CollaborationError) || last === undefined) throw error;
+      const response = errorResponse(error);
+      return {
+        status: last.status,
+        body: (await response.json()) as Record<string, unknown>,
+        retryAfter: last.headers.get('retry-after')
+      };
+    }
+  }
   const response = await fetch(`${stack.bases[entry]}/workspaces/${space.teamId}/${space.appId}/commands`, {
     method: 'POST',
     headers: {
@@ -669,7 +705,7 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       stages: [{ id: 'review', name: '复核', minimum: 1, reviewers: [], after: [] }],
       expectedVersion: 1
     });
-    // 数据模式只由部署登记（ADMIN-US-246 AC#5）：命令入口上即便是管理员也被拒，工作台不变
+    // 数据模式只由部署登记（ADMIN-US-246 AC#5）：命令入口不收这条命令（阶段 E2），即便是管理员也被拒（不受支持的操作），工作台不变
     const refused = await send(
       entry,
       space,
@@ -680,9 +716,9 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       }),
       admin
     );
-    expect(refused.status).toBe(403);
-    expect(refused.body['message']).toBe('数据模式只由部署登记');
-    steps.push(['schema', 403]);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: 'invalid', message: '操作不受支持' });
+    steps.push(['schema', 409]);
     await step({ type: 'task', id: 'task', name: '任务', expectedHead: space.root });
     const source = commit('c1', space.root, {}, records('一'));
     await step({ type: 'upload', register: null, taskId: 'task', expectedHead: space.root, commits: [source] });

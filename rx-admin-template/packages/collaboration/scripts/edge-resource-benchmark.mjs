@@ -27,8 +27,8 @@ import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
 import { startEdgeFunction } from '../dist/server/server/edge-fixture.js';
 import { installAdmin } from '../dist/server/server/install.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
-import { CollaborationRepository } from '../dist/server/server/repository.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/server/service-role.js';
+import { RoutedRepository } from '../dist/server/server/team-route.testing.js';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';
@@ -471,7 +471,7 @@ async function main() {
   const cleanups = [() => run('docker', ['network', 'rm', network])];
   try {
     const database = await startDatabase(network, cleanups);
-    const repository = new CollaborationRepository(database.owner);
+    const repository = new RoutedRepository(database.owner);
     const seeding = performance.now();
     const state = await seedWorkspace(repository, database.owner);
     console.info(

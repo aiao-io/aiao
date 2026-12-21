@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { Command, Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import { pgReads } from '../server/reads.testing.js';
-import { CollaborationRepository } from '../server/repository.js';
+import { RoutedRepository } from '../server/team-route.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
 import { TaskLedger, type Context } from './task-ledger.js';
 import { openTeamDatabase } from './team-database.js';
@@ -28,7 +28,7 @@ import { memoryStorage } from './team.testing.js';
  */
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 const admin: Identity = { id: randomUUID(), email: 'team-exchange@example.test', verified: true };
 const teamId = randomUUID();
 const appId = 'assets';
@@ -49,7 +49,7 @@ beforeAll(async () => {
   pool = db.pool;
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
   await registerUsers(db, [admin]);
-  repository = new CollaborationRepository(pool);
+  repository = new RoutedRepository(pool);
   await repository.initialize({
     teamId,
     appId,

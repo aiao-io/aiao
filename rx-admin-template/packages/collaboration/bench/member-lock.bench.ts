@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Identity } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { parseSchemaManifest } from '../src/schema.js';
-import { CollaborationRepository } from '../src/server/repository.js';
 import { joinTeam, setTeamMember } from '../src/server/team-members.testing.js';
+import { RoutedRepository } from '../src/server/team-route.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round } from './append-lock-stats.js';
 import { operation, person } from './append-lock-workload.js';
@@ -100,7 +100,7 @@ interface Team {
 }
 
 /** 建工作台（无需审核），登记 `count` 名成员，都经平台的邀请与接受 RPC 以编辑者加入。 */
-async function prepareTeam(db: TestDatabase, repository: CollaborationRepository): Promise<Team> {
+async function prepareTeam(db: TestDatabase, repository: RoutedRepository): Promise<Team> {
   const admin = person('member-lock-admin');
   const members = Array.from({ length: config.members }, (_, index) => person(`member-lock-${index}`));
   await registerUsers(db, [admin, ...members]);
@@ -146,13 +146,7 @@ async function probeMemberLock(db: TestDatabase, team: Team, count: number) {
 }
 
 /** 一档：`clients` 个引擎客户端闭环登记分支，`adjust` 为真时另有一个客户端轮流改目标成员的权限。 */
-async function runLevel(
-  repository: CollaborationRepository,
-  db: TestDatabase,
-  team: Team,
-  clients: number,
-  adjust: boolean
-) {
+async function runLevel(repository: RoutedRepository, db: TestDatabase, team: Team, clients: number, adjust: boolean) {
   const engine = new Tally();
   const adjusting = new Tally();
   const deadline = performance.now() + config.durationMs;
@@ -210,7 +204,7 @@ const budgetMs = 600_000 + config.levels.length * 2 * (config.durationMs + 30_00
 
 describe('成员行锁的基准（ADMIN-US-290 阶段 M 建，阶段 C 起只锁用到的成员行）', () => {
   let db: TestDatabase | null = null;
-  let repository: CollaborationRepository;
+  let repository: RoutedRepository;
   let team: Team;
 
   beforeAll(async () => {
@@ -219,7 +213,7 @@ describe('成员行锁的基准（ADMIN-US-290 阶段 M 建，阶段 C 起只锁
       poolSize: Math.max(...config.levels) + 4
     });
     db = database;
-    repository = new CollaborationRepository(database.pool);
+    repository = new RoutedRepository(database.pool);
     team = await prepareTeam(database, repository);
   }, 900_000);
   afterAll(async () => {

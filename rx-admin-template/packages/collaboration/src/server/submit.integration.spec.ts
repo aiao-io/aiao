@@ -9,10 +9,10 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
-import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -24,7 +24,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 const admin: Identity = { id: randomUUID(), email: 'submit-admin@example.test', verified: true };
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 /** 时限内的结果：成功、失败或仍在等待；用于断言某个调用是否被行锁挡住。 */
@@ -129,7 +129,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     pool = db.pool;
     // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
     await registerUsers(db, [admin]);
-    repository = new CollaborationRepository(pool);
+    repository = new RoutedRepository(pool);
   }, 120_000);
   afterAll(async () => {
     await db?.stop();
@@ -244,7 +244,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       });
       await expect(
         op({ type: 'upload', register: null, taskId: 'task', expectedHead: 'v2', commits: [third] })
-      ).rejects.toThrow(/injected preview failure/);
+      ).rejects.toMatchObject({ code: 'internal' });
     } finally {
       await pool.query('DROP TRIGGER IF EXISTS fail_preview ON rx_team.candidates');
       await pool.query('DROP FUNCTION IF EXISTS admin_private.fail_preview()');

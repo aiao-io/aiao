@@ -4,7 +4,7 @@ import pg from 'pg';
 import { diffRecords } from '../src/changes.js';
 import { taskCommit } from '../src/commit.testing.js';
 import type { Command, Identity, Records, Value } from '../src/model.js';
-import { CollaborationRepository } from '../src/server/repository.js';
+import { RoutedRepository } from '../src/server/team-route.testing.js';
 import type { TestDatabase } from '../src/server/test-database.testing.js';
 import { newOp, type OpRecord, type Role } from './append-lock-stats.js';
 
@@ -72,7 +72,7 @@ export interface Worker extends Slot, Pusher {
 export interface PublisherSlot extends Slot {
   readonly name: string;
   readonly pool: pg.Pool;
-  readonly repository: CollaborationRepository;
+  readonly repository: RoutedRepository;
   readonly statements: string[];
 }
 
@@ -292,7 +292,7 @@ export const cycles: Record<Role, (stack: Stack, worker: Worker, window: Window)
 
 /** 以 `actor` 在工作台上执行一条协作命令。 */
 export const operation = (
-  repository: CollaborationRepository,
+  repository: RoutedRepository,
   actor: Identity,
   workspace: Workspace,
   data: Record<string, unknown>
@@ -309,7 +309,7 @@ export interface Prepared {
 /** 在分支上改主干记录、推送、建变更请求、送审并生成合并预览（同 `catalog-publish.integration.spec.ts` 的 prepare）。 */
 export async function prepare(
   pool: pg.Pool,
-  repository: CollaborationRepository,
+  repository: RoutedRepository,
   stack: Pick<Stack, 'admin' | 'workspace'>,
   edit: (records: Records) => Records
 ): Promise<Prepared> {
@@ -366,7 +366,7 @@ export function publisherSlot(stack: Stack, name: string): PublisherSlot {
   const slot: PublisherSlot = {
     name,
     pool,
-    repository: new CollaborationRepository(pool),
+    repository: new RoutedRepository(pool),
     current: null,
     statements: []
   };

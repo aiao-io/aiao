@@ -6,8 +6,8 @@ import { CollaborationError, type Command, type Identity, type QuotaSettings } f
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { defaultQuota } from './quota.js';
-import { CollaborationRepository } from './repository.js';
 import { joinTeam } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -27,7 +27,7 @@ const scoped = (space: { teamId: string; appId: string }) => [space.teamId, spac
 
 /** 一个新工作台，按给定的部署级配额：管理员加一名编辑者。 */
 async function workbench(quota: Partial<QuotaSettings>) {
-  const repository = new CollaborationRepository(pool, { quota: { ...defaultQuota, ...quota } });
+  const repository = new RoutedRepository(pool, { quota: { ...defaultQuota, ...quota } });
   const admin = person('quota-admin');
   const editor = person('quota-editor');
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，两名成员都登记为已验证

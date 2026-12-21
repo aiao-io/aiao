@@ -36,11 +36,11 @@ import { pgReadSource } from './pg-read.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
-import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { teamRecordsOf } from './team-keys.js';
 import { asMember, inviteLifetime, joinTeam, setTeamMember } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.testing.js';
 import { mergeMessage } from './team-rules.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -54,7 +54,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  */
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('matrix-admin');
@@ -219,7 +219,7 @@ beforeAll(async () => {
   pool = db.pool;
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的账号都登记为已验证
   await registerUsers(db, [admin, reviewer, revoked, outsider, sideApp]);
-  repository = new CollaborationRepository(pool);
+  repository = new RoutedRepository(pool);
   const seed = (workspace: { teamId: string; appId: string }, owner: Identity, name: string) =>
     repository.initialize({ ...workspace, name, bootstrapKey: randomUUID(), admin: owner, schema: assetSchema });
   await seed(own, admin, 'Matrix');

@@ -12,9 +12,9 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { parseCommand } from './input.js';
-import { CollaborationRepository } from './repository.js';
+import { parseLiftedCommand } from './input.js';
 import { joinTeam, setTeamMember } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -26,7 +26,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  */
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 /** 用例之间会复用同一个称呼：邮箱带上标识的前缀，在认证服务的用户表里唯一（auth.users.email 有唯一约束）。 */
 const person = (name: string): Identity => {
@@ -215,7 +215,7 @@ const rejection = async (work: Promise<unknown>) => {
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-auto-merge' });
   pool = db.pool;
-  repository = new CollaborationRepository(pool);
+  repository = new RoutedRepository(pool);
 }, 120_000);
 
 afterAll(async () => {
@@ -577,7 +577,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       }
     });
     expect(() =>
-      parseCommand({
+      parseLiftedCommand({
         type: 'candidate',
         prId: change.id,
         expectedRevision: 0,
@@ -587,7 +587,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       })
     ).toThrow();
     expect(() =>
-      parseCommand({
+      parseLiftedCommand({
         type: 'review',
         prId: change.id,
         candidateId: current.candidate_id,

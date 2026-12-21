@@ -25,8 +25,9 @@ import { readMigrations } from './migrate.js';
 import { PgCommitStore } from './pg-store.js';
 import { receiptSweepLimit } from './pg-workspace.js';
 import { pgReads } from './reads.testing.js';
-import { CollaborationRepository } from './repository.js';
+import { deploySchema } from './schema-deploy.js';
 import { asMember, inviteLifetime, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import {
   registerUsers,
@@ -42,7 +43,7 @@ const admin: Identity = { id: randomUUID(), email: 'admin@example.test', verifie
 const deployer: Identity = { id: 'deploy:release-1', email: '', verified: true, deploy: 'release-1' };
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 /** 读取经浏览器同一条路径：public 下的只读投影与读取函数，以 authenticated 角色加 JWT 声明读取（见 reads.testing.ts）。 */
 let projected: ReturnType<typeof pgReads>;
 const input = {
@@ -120,7 +121,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     pool = db.pool;
     // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
     await registerUsers(db, [admin, historyAdmin]);
-    repository = new CollaborationRepository(pool);
+    repository = new RoutedRepository(pool);
     projected = pgReads(pool);
     await repository.initialize(input);
   }, 120_000);
@@ -514,7 +515,10 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     await pool.query(
       `CREATE FUNCTION admin_private.fail_merge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action = 'merge' THEN RAISE EXCEPTION 'injected failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_merge BEFORE INSERT ON public.admin_audit FOR EACH ROW EXECUTE FUNCTION admin_private.fail_merge();`
     );
-    await expect(repository.operation(admin, input.teamId, input.appId, merge)).rejects.toThrow(/injected failure/);
+    // 平台命令入口把事务里没有预料到的失败按内部错误返回（500，客户端用原操作 ID 重发），不带数据库的原始说明
+    await expect(repository.operation(admin, input.teamId, input.appId, merge)).rejects.toMatchObject({
+      code: 'internal'
+    });
     const after = await projected.read(admin, input.teamId, input.appId);
     expect(after).toEqual(before);
     expect(
@@ -1168,7 +1172,9 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           expectedHead: root,
           commits: [{ ...honest, message: 'Tampered' }]
         })
-      ).rejects.toMatchObject({ code: 'invalid', message: '版本指纹与内容不一致' });
+      )
+        // 指纹对不上由平台的解析在 Admin 的钩子之前拒绝，说法是平台的（阶段 E2，D-51 第 2 项同一类差异）
+        .rejects.toMatchObject({ code: 'invalid', message: '提交的内容指纹与内容不符' });
       const taskCommits = `SELECT count(*)::int AS count FROM ${teamTables.commits} WHERE team_id = $1 AND kind = $2`;
       expect((await pool.query(taskCommits, [seed.teamId, 'normal'])).rows[0].count).toBe(0);
       await op({ type: 'upload', register: null, taskId: 'task', expectedHead: root, commits: [honest] });
@@ -1205,7 +1211,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       },
       query: pool.query.bind(pool)
     } as unknown as pg.Pool;
-    const counting = new CollaborationRepository(counted);
+    const counting = new RoutedRepository(counted, undefined, pool);
     const measure = async (length: number) => {
       const seed = { ...input, teamId: randomUUID(), appId: `chain-${length}`, bootstrapKey: randomUUID() };
       await repository.initialize(seed);
@@ -1249,9 +1255,9 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     const short = await measure(3);
     const long = await measure(500);
     expect(long).toEqual(short);
-    // 不再沿祖先链做环检测；为核对父内容只沿任务自己在共同起点之后的提交走：阶段 C 起守卫预检与平台扩展的 beforeUpload 各走一次
-    // （ADMIN-US-290 构建计划 C2：预检定第一个错误，钩子在引用锁之下再判），次数与历史长度无关
-    expect(long.filter(sql => /RECURSIVE/i.test(sql))).toHaveLength(2);
+    // 不再沿祖先链做环检测；为核对父内容只沿任务自己在共同起点之后的提交走：阶段 E2 起守卫在平台扩展的 beforeUpload 里与父链核对一起判，
+    // 只走一次（阶段 C 的命令入口另有一次预检，共两次），次数与历史长度无关
+    expect(long.filter(sql => /RECURSIVE/i.test(sql))).toHaveLength(1);
     // 提交与单元都在平台的 rx_team.commits / commit_changes（阶段 C）：语句与 3 个版本的链逐条相同（上面的 toEqual），读写都按主键与
     // 任务路径，不随历史长度变化
     expect(long.filter(sql => /rx_team\.commits\b/.test(sql)).length).toBeGreaterThan(0);
@@ -2434,12 +2440,20 @@ describe('PostgreSQL transaction and RLS boundary', () => {
 
   it('replays a receipt within the retention period, treats an expired one as a new request without duplicating commits, and sweeps expired receipts in bounded batches', async () => {
     const { seed, op } = await freshWorkspace('retention');
-    const age = (where: string, params: unknown[] = []) =>
-      pool.query(`UPDATE admin_private.operations SET at = at - $2 WHERE team_id = $1 AND ${where}`, [
+    // 上移命令的回执两边都有（Admin 的 `operations` 与平台的 `commit_operations`，同一个事务以同一个时刻写下）：两边一起老化
+    const age = async (where: string, params: unknown[] = []) => {
+      const expired = receiptRetentionMs + 60_000;
+      await pool.query(`UPDATE admin_private.operations SET at = at - $2 WHERE team_id = $1 AND ${where}`, [
         seed.teamId,
-        receiptRetentionMs + 60_000,
+        expired,
         ...params
       ]);
+      await pool.query(
+        `UPDATE rx_team.commit_operations SET created_at = created_at - make_interval(secs => $2::float8 / 1000)
+         WHERE team_id = $1 AND ${where}`,
+        [seed.teamId, expired, ...params]
+      );
+    };
     const count = async (sql: string) => Number((await pool.query(sql, [seed.teamId])).rows[0].count);
     try {
       const root = await rootOf(seed);
@@ -2923,7 +2937,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         await op({ type: 'pr', id: 'pr-edit', taskId: 'edit', title: 'edit', description: '', target: 'shared' });
         await op({ type: 'pr_state', prId: 'pr-edit', status: 'review', expectedRevision: 0 });
         const statements: { sql: string; params: unknown[] }[] = [];
-        const recording = new CollaborationRepository(recordingPool(statements));
+        const recording = new RoutedRepository(recordingPool(statements), undefined, pool);
         const result = await recording.operation(
           admin,
           seed.teamId,
@@ -3011,22 +3025,26 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         required.entities[0].fields.find(field => field.field === 'code')!,
         { required: true }
       );
-      expect(await errorOf(op({ type: 'schema', schema: required, expectedVersion: 1 }, deployer))).toMatchObject({
-        code: 'checks',
-        details: {
-          checks: [
-            { recordId: 'p1', field: 'code', message: '必填文本不能为空' },
-            { recordId: 'p2', field: 'code', message: '必填文本不能为空' }
-          ],
-          total: 2
-        }
+      // 数据模式只经部署登记（阶段 E2 起命令入口与平台命令入口都不收这条命令）：主干有不满足的记录时报出不能升级、不写任何东西
+      const deploy = { teamId: seed.teamId, appId: seed.appId, releaseId: 'release-schema', dryRun: false };
+      expect(await repository.registerSchema({ ...deploy, schema: required })).toEqual({
+        status: 'rejected',
+        schemaVersion: 1,
+        checks: [
+          { recordId: 'p1', field: 'code', message: '必填文本不能为空' },
+          { recordId: 'p2', field: 'code', message: '必填文本不能为空' }
+        ],
+        total: 2
       });
       const unique = structuredClone({ ...planningSchema, schemaVersion: 2 });
       Object.assign(
         unique.entities[0].fields.find(field => field.field === 'stage')!,
         { unique: true }
       );
-      expect(await op({ type: 'schema', schema: unique, expectedVersion: 1 }, deployer)).toEqual({ schemaVersion: 2 });
+      expect(await repository.registerSchema({ ...deploy, schema: unique })).toEqual({
+        status: 'upgraded',
+        schemaVersion: 2
+      });
       const versions = await pool.query(
         'SELECT version FROM admin_private.schema_meta WHERE team_id = $1 ORDER BY version',
         [seed.teamId]
@@ -3037,11 +3055,27 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       expect(await errorOf(projected.readSchema(admin, seed.teamId, seed.appId, 3))).toMatchObject({
         code: 'not_found'
       });
-      expect(
-        await errorOf(op({ type: 'schema', schema: { ...unique, schemaVersion: 3 }, expectedVersion: 1 }, deployer))
-      ).toMatchObject({
-        code: 'stale'
-      });
+      // 预期的版本已不是当前版本（并发的另一次登记先提交）：守卫以 stale 拒绝，整笔回滚
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        expect(
+          await errorOf(
+            deploySchema(
+              { client, user: deployer, teamId: seed.teamId, appId: seed.appId, options: {} },
+              {
+                type: 'schema',
+                operationId: randomUUID(),
+                schema: { ...unique, schemaVersion: 3 },
+                expectedVersion: 1
+              }
+            )
+          )
+        ).toMatchObject({ code: 'stale' });
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
     } finally {
       await removeWorkspace(seed);
     }

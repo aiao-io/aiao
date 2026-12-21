@@ -5,9 +5,9 @@ import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Permission } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { CollaborationRepository } from './repository.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, rpcFailure, setTeamMember } from './team-members.testing.js';
+import { RoutedRepository } from './team-route.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -20,7 +20,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  */
 let db: TestDatabase;
 let pool: pg.Pool;
-let repository: CollaborationRepository;
+let repository: RoutedRepository;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 /** 工作台所在团队的频道（ADMIN-US-290 阶段 E1）。 */
@@ -134,7 +134,7 @@ async function visible(who: Identity, relation: string, space: Bench['space']): 
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-leave' });
   pool = db.pool;
-  repository = new CollaborationRepository(pool);
+  repository = new RoutedRepository(pool);
 }, 120_000);
 
 afterAll(async () => {
