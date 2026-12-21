@@ -627,6 +627,7 @@ async function candidateMetaOf(
   const overrides = historic && options.history !== undefined ? options.history(made).overrides : [];
   const schema = await schemaOf(app, reads, partition);
   await app.putCandidateMeta(partition, made.candidate.candidateId, {
+    pullId: made.pullId,
     resolutions: made.candidate.resolutions.map(adminResolutionOf),
     conflicts: made.candidate.conflicts.map(adminConflictOf),
     checks: await adminChecksOf(reads, partition, schema, made.delta),

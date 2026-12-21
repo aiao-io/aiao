@@ -252,6 +252,7 @@ describe('afterCommand：Admin 的附表（T12）', () => {
       subscribers: [owner]
     });
     expect(state().candidateMeta[adminKey(desk.partition, candidate.candidateId)]).toEqual({
+      pullId: 'pr-a',
       resolutions: [],
       conflicts: [],
       checks: [],

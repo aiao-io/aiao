@@ -345,20 +345,12 @@ const addedRelations: Readonly<Record<string, readonly string[]>> = {
     'app_id',
     'id',
     'pr_id',
-    'base',
-    'source',
-    'target',
-    'schema_version',
-    'policy_version',
     'resolutions',
     'conflicts',
     'checks',
-    'actor_id',
-    'at',
     'changes',
     'seq',
-    'overrides',
-    'approval_base_id'
+    'overrides'
   ],
   admin_review_meta: ['team_id', 'app_id', 'pr_id', 'seq', 'id', 'source', 'revision', 'stage_id']
 };

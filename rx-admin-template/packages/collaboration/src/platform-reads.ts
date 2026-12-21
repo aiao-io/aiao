@@ -1,27 +1,29 @@
 /**
- * @fileoverview 浏览器读取经平台命令入口的 GET 与平台的下载函数（ADMIN-US-290 阶段 E2，D-49 第 2 项）：变更请求、审核、收件箱、回执与
+ * @fileoverview 浏览器读取经平台命令入口的 GET 与平台的下载函数（ADMIN-US-290 阶段 E2，D-49 第 2 项）：变更请求、候选、审核、收件箱、回执与
  * 提交下发的平台部分都从这里读，Admin 自己的附属数据（订阅者、审核标识、冲突选择与检查等）仍经 {@link ReadSource} 读 Admin 的只读投影，
- * 在 `reader.ts` 里按标识拼起来。候选读 Admin 附表的投影（连同平台候选表里的几列），不经命令入口：读旧候选的 GET 要重算改动，Admin 的候选上会对不上指纹。
+ * 在 `reader.ts` 里按标识拼起来。候选在平台的列（基准、来源、目标、版本、批准归属、生成者与时间）读 `GET pulls/:id/candidates/:cid`，候选到变更请求
+ * 的对应与 Admin 形状的冲突选择、检查与变更读 Admin 附表的投影 `admin_candidate_meta`（只读 Admin 的表，不读平台存储）。
  */
 import {
   TeamCommitClient,
   TeamCommitError,
   TeamPullClient,
+  type TeamCandidate,
   type TeamPull,
   type TeamReview
 } from '@aiao/rx-plugin-team';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CollaborationError, demand, type PullRequest } from './model.js';
+import { CollaborationError, demand, type PreviewStamp, type PullRequest } from './model.js';
 import { sessionExpiredMessage } from './read-source.js';
-import { type PrRow, type ReviewRow } from './rows.js';
+import { type CandidateMetaRow, type CandidateRow, type PrRow, type ReviewRow } from './rows.js';
 
 /**
  * 读取要用的平台入口：命令入口的 GET（{@link TeamPullClient} 的读取方法）与提交下发（{@link TeamCommitClient.download}）。
  * 浏览器里是 {@link browserPlatformReads} 建的真实客户端，测试里是内存替身或经 `teamCommitHandler` 的进程内客户端。
  */
 export interface PlatformReads {
-  /** 数据 PR 的读取：分页列表、读一个 PR（带审核记录）、收件箱与回执。 */
-  readonly pulls: Pick<TeamPullClient, 'listPage' | 'read' | 'inbox' | 'receipt'>;
+  /** 数据 PR 的读取：分页列表、读一个 PR（带审核记录与当前候选）、收件箱、回执与按标识读候选。 */
+  readonly pulls: Pick<TeamPullClient, 'listPage' | 'read' | 'inbox' | 'receipt' | 'candidate'>;
   /** 提交下发：某个已知提交之后的一页。 */
   readonly commits: Pick<TeamCommitClient, 'download'>;
 }
@@ -140,4 +142,49 @@ export const reviewRowOf = (review: TeamReview, prId: string, meta: ReviewMetaRo
   reason: review.reason,
   at: Date.parse(review.createdAt),
   dismissed_reviewer_id: review.dismissedReviewerId
+});
+
+/**
+ * 平台候选与 Admin 附表拼成候选行：基准、来源、目标、版本、批准归属、生成者与时间按平台（批准归属是自己时为空，生成时间取毫秒），冲突选择、
+ * 冲突、检查与覆盖标注按附表（Admin 的形状）；变更按 `changes`（摘要读取时不给，为空数组）。
+ *
+ * @param candidate - 平台的候选
+ * @param meta - Admin 附表的行
+ * @param changes - Admin 存储的变更
+ * @returns 候选行
+ */
+export const candidateRowOf = (
+  candidate: TeamCandidate,
+  meta: CandidateMetaRow,
+  changes: CandidateRow['changes'] = []
+): CandidateRow => ({
+  id: candidate.candidateId,
+  pr_id: candidate.pullId,
+  base: candidate.base,
+  source: candidate.source,
+  target: candidate.target,
+  schema_version: candidate.schemaVersion,
+  policy_version: candidate.policyRevision,
+  approval_base_id: candidate.approvalBase === candidate.candidateId ? null : candidate.approvalBase,
+  resolutions: meta.resolutions,
+  conflicts: meta.conflicts,
+  checks: meta.checks,
+  actor_id: candidate.createdBy,
+  at: Date.parse(candidate.createdAt),
+  changes,
+  overrides: meta.overrides
+});
+
+/**
+ * 平台候选的预览摘要（ADMIN-US-262「预览待刷新」）：标识、分支版本、主干版本、策略修订与数据模式版本，判定是否仍是当前的只要这些（`preview.ts`）。
+ *
+ * @param candidate - 平台的候选
+ * @returns 预览摘要
+ */
+export const stampOf = (candidate: TeamCandidate): PreviewStamp => ({
+  id: candidate.candidateId,
+  source: candidate.source,
+  target: candidate.target,
+  policyVersion: candidate.policyRevision,
+  schemaVersion: candidate.schemaVersion
 });

@@ -1,8 +1,16 @@
 import { TeamCommitError } from '@aiao/rx-plugin-team';
 import { describe, expect, it } from 'vitest';
 import { CollaborationError } from './model.js';
-import { platformFailure, pullRowOf, reviewRowOf, statusOf, taskIdOf } from './platform-reads.js';
-import { instant, teamPull, teamReview } from './platform-reads.testing.js';
+import {
+  candidateRowOf,
+  platformFailure,
+  pullRowOf,
+  reviewRowOf,
+  stampOf,
+  statusOf,
+  taskIdOf
+} from './platform-reads.js';
+import { instant, teamCandidate, teamPull, teamReview } from './platform-reads.testing.js';
 
 describe('平台的变更请求与审核换成读取层的行（ADMIN-US-290 阶段 E2，D-49 第 2 项）', () => {
   it('变更请求的来源引用是任务分支 tasks/<分支>，别的引用是内部错误；状态按 Admin 的四种', () => {
@@ -68,6 +76,53 @@ describe('平台的变更请求与审核换成读取层的行（ADMIN-US-290 阶
     expect(
       reviewRowOf(teamReview(2, 'dan', 'dismiss', null, { dismissedReviewerId: 'carol' }), 'p', meta)
     ).toMatchObject({ decision: 'dismiss', dismissed_reviewer_id: 'carol' });
+  });
+});
+
+describe('平台候选与 Admin 附表拼成候选行与预览摘要（ADMIN-US-290 阶段 E2，D-49 第 2 项）', () => {
+  const meta = {
+    id: 'c',
+    pr_id: 'p',
+    resolutions: [{ key: 'a', choice: 'source' as const }],
+    conflicts: [],
+    checks: [{ recordId: 'a', field: 'name', message: '必填' }],
+    overrides: []
+  };
+  it('基准、来源、目标、版本、生成者与时间按平台，选择、冲突、检查与覆盖标注按附表；批准归属是自己时为空，沿用别的候选时带上它', () => {
+    const own = teamCandidate('c', 'p', { base: 'b0', source: 's1', target: 't1', createdBy: 'bob' });
+    expect(candidateRowOf(own, meta)).toEqual({
+      id: 'c',
+      pr_id: 'p',
+      base: 'b0',
+      source: 's1',
+      target: 't1',
+      schema_version: 1,
+      policy_version: 2,
+      approval_base_id: null,
+      resolutions: meta.resolutions,
+      conflicts: [],
+      checks: meta.checks,
+      actor_id: 'bob',
+      at: Date.parse(instant(5)),
+      changes: [],
+      overrides: []
+    });
+    const kept = teamCandidate('c', 'p', { approvalBase: 'older' });
+    expect(candidateRowOf(kept, meta, [{ huge: true }] as never)).toMatchObject({
+      approval_base_id: 'older',
+      changes: [{ huge: true }]
+    });
+  });
+  it('预览摘要只带标识、分支版本、主干版本、策略修订与数据模式版本', () => {
+    expect(
+      stampOf(teamCandidate('c', 'p', { source: 's1', target: 't1', policyRevision: 4, schemaVersion: 3 }))
+    ).toEqual({
+      id: 'c',
+      source: 's1',
+      target: 't1',
+      policyVersion: 4,
+      schemaVersion: 3
+    });
   });
 });
 

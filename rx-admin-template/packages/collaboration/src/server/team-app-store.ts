@@ -441,7 +441,7 @@ class PgAdminStore implements AdminAppStore {
 
   async candidateMeta(partition: TeamCommitPartition, candidateIds: readonly string[]) {
     const { rows } = await this.#sql.query(
-      `SELECT candidate_id, resolutions, conflicts, checks, changes, overrides FROM admin_private.candidate_meta
+      `SELECT candidate_id, pull_id, resolutions, conflicts, checks, changes, overrides FROM admin_private.candidate_meta
        WHERE team_id = $1 AND app_id = $2 AND candidate_id = ANY ($3::text[])`,
       [partition.teamId, partition.appId, [...candidateIds]]
     );
@@ -449,6 +449,7 @@ class PgAdminStore implements AdminAppStore {
       rows.map(row => [
         String(row['candidate_id']),
         {
+          pullId: String(row['pull_id']),
           resolutions: row['resolutions'],
           conflicts: row['conflicts'],
           checks: row['checks'],
@@ -550,12 +551,13 @@ class PgAdminStore implements AdminAppStore {
 
   async putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta) {
     await this.#sql.query(
-      `INSERT INTO admin_private.candidate_meta (team_id, app_id, candidate_id, resolutions, conflicts, checks, changes, overrides)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      `INSERT INTO admin_private.candidate_meta (team_id, app_id, candidate_id, pull_id, resolutions, conflicts, checks, changes, overrides)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         partition.teamId,
         partition.appId,
         candidateId,
+        meta.pullId,
         JSON.stringify(meta.resolutions),
         JSON.stringify(meta.conflicts),
         JSON.stringify(meta.checks),

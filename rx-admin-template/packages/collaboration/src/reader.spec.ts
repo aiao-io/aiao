@@ -2,7 +2,7 @@ import { TeamCommitError, type TeamPull } from '@aiao/rx-plugin-team';
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlatformReads } from './platform-reads.js';
-import { callsTo, instant, memoryPlatform, teamPull, teamReview } from './platform-reads.testing.js';
+import { callsTo, instant, memoryPlatform, teamCandidate, teamPull, teamReview } from './platform-reads.testing.js';
 import { readPageSize, supabaseReadSource, type Filter, type ReadSource, type RowQuery } from './read-source.js';
 import { CollaborationReader } from './reader.js';
 import { noticeOf, taskOf, type NoticeRow, type SucceededTaskRow } from './rows.js';
@@ -269,24 +269,16 @@ const task = (id: string, seq: number, owner = 'alice') => ({
 /** Admin 附表 `pull_meta` 的投影行（`admin_pull_meta`）：订阅者缺省只有作者 alice。 */
 const pullMeta = (id: string, subscribers = ['alice']) => ({ ...scope, id, candidate_id: null, subscribers });
 /**
- * 预览的投影行（`admin_candidate_meta`）：平台候选表里的几列（所属的变更请求、基准、来源 `<pr>-source`、目标 `merge-1`、版本、生成者与时间）加上
- * Admin 附表的冲突选择、冲突、检查、变更与覆盖标注（都为空）；`extra` 改其余的。
+ * 预览的投影行（`admin_candidate_meta`，只读 Admin 的附表）：所属的变更请求加上 Admin 形状的冲突选择、冲突、检查、变更与覆盖标注（都为空）；`extra` 改
+ * 其余的。候选在平台的列（基准、来源、目标、版本、批准归属、生成者与时间）是平台的候选，见 `teamCandidate`。
  */
 const candidateMeta = (id: string, prId: string, seq: number, extra: Row = {}) => ({
   ...scope,
   id,
   pr_id: prId,
-  base: 'base',
-  source: `${prId}-source`,
-  target: 'merge-1',
-  schema_version: 1,
-  policy_version: 2,
-  approval_base_id: null,
   resolutions: [],
   conflicts: [],
   checks: [],
-  actor_id: 'alice',
-  at: Date.parse(instant(5)),
   changes: [],
   overrides: [],
   seq,
@@ -593,7 +585,7 @@ describe('团队页只读取团队页需要的元数据，窗口外的不读', (
         seq: 2
       }
     ];
-    const { platform } = memoryPlatform({ pulls });
+    const { platform } = memoryPlatform({ pulls, candidates: [teamCandidate('cand', 'busy')] });
     const { source } = memorySource({
       admin_workspaces: [workspaceRow],
       admin_members: [member('alice', 1)],
@@ -695,13 +687,14 @@ describe('团队页只读取团队页需要的元数据，窗口外的不读', (
 });
 
 describe('列表上的「预览待刷新」（ADMIN-US-262 步骤三）', () => {
-  it('团队页在同一窗里按标识补读审核中变更请求当前预览的五列摘要（标识、分支版本、主干版本、策略修订、数据模式版本），不读变更内容；没有预览的与不在审核中的不读', async () => {
+  it('团队页在同一窗里按标识向平台补读审核中变更请求当前预览的摘要（标识、分支版本、主干版本、策略修订、数据模式版本），不读 Admin 附表里的变更内容；没有预览的与不在审核中的不读', async () => {
     const { platform, calls } = memoryPlatform({
       pulls: [
         teamPull('reviewing', 'task-a', 1, { candidateId: 'cand-1' }),
         pullOf('draft', 2, 'task-a', 'draft', { candidateId: 'cand-2' }),
         teamPull('no-preview', 'task-a', 3)
-      ]
+      ],
+      candidates: [teamCandidate('cand-1', 'reviewing'), teamCandidate('cand-2', 'draft')]
     });
     const { source, queries } = memorySource({
       admin_workspaces: [workspaceRow],
@@ -725,14 +718,9 @@ describe('列表上的「预览待刷新」（ADMIN-US-262 步骤三）', () => 
     expect(team.previews).toEqual({
       'cand-1': { id: 'cand-1', source: 'reviewing-source', target: 'merge-1', policyVersion: 2, schemaVersion: 1 }
     });
-    const reads = queries.filter(entry => entry.view === 'admin_candidate_meta').map(entry => entry.query as RowQuery);
-    expect(reads).toEqual([
-      expect.objectContaining({
-        columns: ['id', 'source', 'target', 'policy_version', 'schema_version'],
-        where: { ...scopeFilter, id: { in: ['cand-1'] } }
-      })
-    ]);
-    // 摘要不经平台命令入口：团队页只读 PR 的窗口
+    // 摘要读平台的候选（只取候选、不取改动），不读 Admin 的附表；团队页只读 PR 的窗口，不逐个读 PR
+    expect(queries.filter(entry => entry.view === 'admin_candidate_meta')).toEqual([]);
+    expect(callsTo(calls, 'candidate')).toEqual([['reviewing', 'cand-1', { limit: 1 }]]);
     expect(callsTo(calls, 'read')).toEqual([]);
   });
 });
@@ -741,6 +729,10 @@ describe('PR 详情与内容推导', () => {
   it('读取一个 PR 的候选、审核与讨论，按审批规则推导阻塞意见与阶段进度', async () => {
     const { platform, calls } = memoryPlatform({
       pulls: [teamPull('pr', 'task', 1, { candidateId: 'cand' })],
+      candidates: [
+        teamCandidate('old', 'pr', { source: 'old-source', approvalBase: 'cand', createdAt: instant(3) }),
+        teamCandidate('cand', 'pr', { source: 's' })
+      ],
       reviews: {
         pr: [
           teamReview(1, 'bob', 'approve', 'cand'),
@@ -752,10 +744,7 @@ describe('PR 详情与内容推导', () => {
     });
     const { source, queries } = memorySource({
       admin_tasks: [task('task', 1)],
-      admin_candidate_meta: [
-        candidateMeta('old', 'pr', 1, { source: 'old-source', approval_base_id: 'cand', at: Date.parse(instant(3)) }),
-        candidateMeta('cand', 'pr', 2, { source: 's' })
-      ],
+      admin_candidate_meta: [candidateMeta('old', 'pr', 1), candidateMeta('cand', 'pr', 2)],
       admin_review_meta: [reviewMeta('pr', 1, 'r1'), reviewMeta('pr', 2, 'r2'), reviewMeta('pr', 3, 'r3')],
       admin_threads: [
         {
@@ -818,7 +807,7 @@ describe('PR 详情与内容推导', () => {
       policy: { version: 2, stages: [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }] }
     };
     const detail = await reader.prDetail(workspace, request, team);
-    // 候选读 Admin 附表的投影（平台候选表里的几列随它交出），不带变更
+    // 候选的标识、冲突选择与检查读 Admin 附表的投影，在平台的列读平台的候选，不带变更
     expect(Object.keys(detail.candidates)).toEqual(['old', 'cand']);
     expect(detail.candidates['cand']).not.toHaveProperty('changes');
     expect(detail.candidates['cand']).toMatchObject({
@@ -862,8 +851,9 @@ describe('PR 详情与内容推导', () => {
       // 来源分支的当前所有者与两份名单读自同一条分支投影（ADMIN-US-254）
       branch: aliceBranch
     });
-    // 平台只读一次这个 PR（审核记录）；候选不经命令入口：读旧候选的 GET 要重算改动，Admin 的候选上重算的指纹会对不上
+    // 平台读一次这个 PR（审核记录与当前候选）；当前候选取自它，只有旧候选另读一次候选
     expect(callsTo(calls, 'read')).toEqual([['pr']]);
+    expect(callsTo(calls, 'candidate')).toEqual([['pr', 'old', { limit: 1 }]]);
     // 候选与审核的附表按变更请求读，不读变更内容
     const metaColumns = queries
       .filter(entry => entry.view === 'admin_candidate_meta')
@@ -2160,8 +2150,11 @@ describe('平台入口上的其余读取（ADMIN-US-290 阶段 E2，D-49）', ()
     expect(callsTo(calls, 'inbox')).toEqual([[]]);
   });
 
-  it('候选的完整内容读 Admin 附表的投影（冲突选择、检查、覆盖标注与存储的变更，连同平台候选表里的几列），不经命令入口；不存在的候选 not_found', async () => {
-    const { platform, calls } = memoryPlatform();
+  it('候选的完整内容：冲突选择、检查、覆盖标注与存储的变更读 Admin 附表的投影，基准、来源、目标、版本、生成者与时间读平台的候选；不存在的候选 not_found', async () => {
+    const { platform, calls } = memoryPlatform({
+      pulls: [teamPull('pr', 'task', 1)],
+      candidates: [teamCandidate('cand', 'pr', { source: 'branch-head', target: 'm1', createdBy: 'bob' })]
+    });
     const commits = platformHistory(
       [
         {
@@ -2180,12 +2173,7 @@ describe('平台入口上的其余读取（ADMIN-US-290 阶段 E2，D-49）', ()
     const { source, queries } = memorySource(
       {
         admin_candidate_meta: [
-          candidateMeta('cand', 'pr', 1, {
-            source: 'branch-head',
-            target: 'm1',
-            actor_id: 'bob',
-            checks: [{ recordId: 'a', field: 'name', message: '必填' }]
-          })
+          candidateMeta('cand', 'pr', 1, { checks: [{ recordId: 'a', field: 'name', message: '必填' }] })
         ]
       },
       commits
@@ -2203,7 +2191,7 @@ describe('平台入口上的其余读取（ADMIN-US-290 阶段 E2，D-49）', ()
     expect(queries.find(entry => entry.view === 'admin_candidate_meta')?.query).toMatchObject({
       columns: expect.arrayContaining(['changes', 'pr_id'])
     });
-    expect(calls).toEqual([]);
+    expect(callsTo(calls, 'candidate')).toEqual([['pr', 'cand', { limit: 1 }]]);
     await expect(reader.candidate(workspace, { head: 'm1', root: 'm1' }, 'missing')).rejects.toMatchObject({
       code: 'not_found'
     });

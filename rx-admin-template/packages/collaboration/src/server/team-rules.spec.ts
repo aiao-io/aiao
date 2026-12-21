@@ -270,6 +270,7 @@ function sourcesOf(state: Workspace): RuleSources {
       Object.values(state.candidates).map(candidate => [
         candidate.id,
         {
+          pullId: candidate.prId,
           resolutions: candidate.resolutions,
           conflicts: candidate.conflicts,
           checks: candidate.checks,

@@ -8,7 +8,8 @@
 --   - Admin 在平台上缺的那几列放在这里的五张附表里（只放平台没有的数据，构建计划 C9）：
 --       pull_meta       PR 的 Admin 修订号（Admin 的编号：建 PR 与新送审为 0，每次送审、改状态、生成预览、开关自动合并、合并、接替改指
 --                       与推送各加一）、Admin 的当前预览与订阅者；每个 rx_team.pulls 行恰好一行（安装集核对的 pullMetaComplete）
---       candidate_meta  预览的 Admin 形状：冲突选择、冲突、检查、变更与覆盖标注，seq 是生成的先后
+--       candidate_meta  预览的 Admin 形状：冲突选择、冲突、检查、变更与覆盖标注，seq 是生成的先后；pull_id 是预览所属的变更请求（候选到变更请求
+--                       的对应是 Admin 自己的概念，平台没有这个公开读取，D-49 第 1 项）
 --       review_meta     审核的 Admin 标识（UUIDv7）、审核时的来源头、Admin 的审核修订号与阶段
 --       schema_meta     数据模式版本的 Admin 描述（清单原文），只由初始化与部署登记以迁移所有者写
 --       catalog_item_ids 商品记录标识的跨工作台唯一性（202612130282 的目录触发器维护）：主键冲突的 23505 在 admin_private，平台不把它当
@@ -28,7 +29,8 @@
 --   - admin_workspaces、admin_tasks 与 admin_task_page 的共享头与分支头读平台的引用视图 public.rx_team_refs，不再直读 rx_team.refs；
 --   - admin_branch_overview 的领先、落后与最近推送读平台的 rx_team_commit_history 与 rx_team_commits，不再交回名下最近的变更请求（客户端向平台取）；
 --   - 新增三个 Admin 附表的只读投影 admin_pull_meta、admin_candidate_meta、admin_review_meta，客户端在平台 GET 之外读它们、按标识拼起来
---     （admin_candidate_meta 另带平台候选表里的几列：平台没有候选到变更请求的公开读取，读旧候选的 GET 要重算改动、Admin 的候选上会对不上指纹）。
+--     （只列 Admin 附表的列，不 JOIN 平台的 rx_team.*：候选在平台的列——基准、来源、目标、版本、批准归属、生成者与时间——读平台命令入口的
+--     GET pulls/:id/candidates/:cid，候选到变更请求的对应读 candidate_meta 的 pull_id）。
 -- 全部语句幂等，可重复执行。
 BEGIN;
 
@@ -51,6 +53,7 @@ CREATE TABLE IF NOT EXISTS admin_private.candidate_meta (
   team_id text NOT NULL,
   app_id text NOT NULL,
   candidate_id text NOT NULL,
+  pull_id text NOT NULL,
   seq bigint GENERATED ALWAYS AS IDENTITY,
   resolutions jsonb NOT NULL,
   conflicts jsonb NOT NULL,
@@ -59,6 +62,7 @@ CREATE TABLE IF NOT EXISTS admin_private.candidate_meta (
   overrides jsonb NOT NULL DEFAULT '[]'::jsonb,
   PRIMARY KEY (team_id, app_id, candidate_id),
   FOREIGN KEY (team_id, app_id, candidate_id) REFERENCES rx_team.candidates(team_id, app_id, candidate_id),
+  FOREIGN KEY (team_id, app_id, pull_id) REFERENCES rx_team.pulls(team_id, app_id, pull_id),
   CONSTRAINT candidate_meta_arrays CHECK (
     jsonb_typeof(resolutions) = 'array' AND jsonb_typeof(conflicts) = 'array' AND jsonb_typeof(checks) = 'array'
     AND jsonb_typeof(changes) = 'array' AND jsonb_typeof(overrides) = 'array'
@@ -129,8 +133,8 @@ CREATE INDEX IF NOT EXISTS admin_pulls_author ON rx_team.pulls (team_id, app_id,
 CREATE INDEX IF NOT EXISTS admin_pulls_source ON rx_team.pulls (team_id, app_id, source_ref, seq);
 -- 主干记录按记录标识查（Admin 的记录标识在工作台里跨实体唯一，就是平台的 entity_id；不建唯一索引：那里的 23505 平台按可重试处理）
 CREATE INDEX IF NOT EXISTS admin_records_id ON rx_team.records (team_id, app_id, entity_id);
--- 阶段 E2：候选按所属变更请求读（admin_candidate_meta 的 pr_id），Admin 当前预览反查变更请求（admin_pull_meta 按预览标识读）
-CREATE INDEX IF NOT EXISTS admin_candidates_pull ON rx_team.candidates (team_id, app_id, pull_id);
+-- 阶段 E2：候选按所属变更请求读（admin_candidate_meta 的 pr_id，读 Admin 附表的 pull_id），Admin 当前预览反查变更请求（admin_pull_meta 按预览标识读）
+CREATE INDEX IF NOT EXISTS candidate_meta_pull ON admin_private.candidate_meta (team_id, app_id, pull_id);
 CREATE INDEX IF NOT EXISTS pull_meta_candidate ON admin_private.pull_meta (team_id, app_id, candidate_id);
 
 -- 3. 只读投影（以所有者身份读，可见范围写在条件里，security_barrier 防止调用方的筛选先于条件求值）
@@ -229,16 +233,12 @@ CREATE OR REPLACE VIEW public.admin_pull_meta WITH (security_barrier = true) AS
   FROM admin_private.pull_meta m
   WHERE admin_private.can_read(m.team_id, m.app_id);
 
--- 预览：Admin 形状的冲突选择、冲突、检查、变更与覆盖标注，连同它在平台候选表里的几列（所属的变更请求、基准、来源、目标、版本、批准归属、生成者与时间）。
--- 平台没有候选到变更请求的公开读取，命令入口的 GET 读旧候选要按候选绑定的历史重算改动、Admin 的候选上重算的指纹对不上时整条拒绝
--- （candidate_inconsistent，repository.integration.spec 的随机历史复现），所以平台的这几列在这里随附表一起交出、不重算；批准归属是自己时为空
+-- 预览：Admin 形状的冲突选择、冲突、检查、变更与覆盖标注，连同预览所属的变更请求（pull_id，Admin 自己的候选到变更请求的对应）。只读 Admin 的附表，
+-- 不 JOIN 平台的 rx_team.*：候选在平台的列（基准、来源、目标、版本、批准归属、生成者与时间）读平台命令入口的 GET，不在这里交出
 CREATE OR REPLACE VIEW public.admin_candidate_meta WITH (security_barrier = true) AS
-  SELECT m.team_id, m.app_id, m.candidate_id AS id, c.pull_id AS pr_id, c.base, c.source, c.target, c.schema_version,
-    c.policy_revision AS policy_version, m.resolutions, m.conflicts, m.checks, c.created_by AS actor_id,
-    (extract(epoch FROM c.created_at) * 1000)::bigint AS at, m.changes, m.seq, m.overrides,
-    nullif(c.approval_base, c.candidate_id) AS approval_base_id
+  SELECT m.team_id, m.app_id, m.candidate_id AS id, m.pull_id AS pr_id, m.resolutions, m.conflicts, m.checks, m.changes,
+    m.seq, m.overrides
   FROM admin_private.candidate_meta m
-  JOIN rx_team.candidates c ON c.team_id = m.team_id AND c.app_id = m.app_id AND c.candidate_id = m.candidate_id
   WHERE admin_private.can_read(m.team_id, m.app_id);
 
 -- 审核的 Admin 标识、审核时的来源头、Admin 的审核修订号与阶段；seq 是平台的接受顺序，与平台的审核记录一一对应
