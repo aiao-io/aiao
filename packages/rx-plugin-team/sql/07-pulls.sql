@@ -524,6 +524,23 @@ BEGIN
 END
 $$;
 
+-- 分区的根提交：第一台设备上传的那个没有父提交的版本（每个分区至多一个，唯一索引 commits_root）。结果是至多一个元素的数组，元素是提交的元数据（形状同
+-- rx_team_commits），分区还没有任何提交时是空数组（SQL 的 NULL 留给「不是可读成员」）。
+CREATE OR REPLACE FUNCTION public.rx_team_commit_root(p_team_id text, p_app_id text)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_root text;
+BEGIN
+  IF NOT (('team:' || p_team_id) = ANY (public.rx_caller_scopes('read'))) THEN
+    RETURN NULL;
+  END IF;
+  SELECT c.commit_id INTO v_root FROM rx_team.commits c
+  WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND cardinality(c.parent_ids) = 0;
+  RETURN rx_team.commit_meta(p_team_id, p_app_id, CASE WHEN v_root IS NULL THEN '{}'::text[] ELSE ARRAY[v_root] END);
+END
+$$;
+
 -- 一批提交（至多 100 个）的字段级变更，可按实体 ID 筛（至多 1000 个）：按 p_commit_ids 的顺序、提交内按写入顺序。单元的形状同交换记录
 -- 的单元，另带 commitId。
 CREATE OR REPLACE FUNCTION public.rx_team_commit_changes(
@@ -616,15 +633,27 @@ BEGIN
 END
 $$;
 
+-- 合并候选的只读投影：可读成员看得到候选的归属（所属的 PR、基准、来源、目标、版本、批准归属、生成者与时间），不含冲突选择、冲突、
+-- 检查与改动（读它们经命令入口的 GET）。候选只追加、不改写，所以这些列一经写下不再变。可见范围同 rx_team_refs（授权快照里的读权限）。
+CREATE OR REPLACE VIEW public.rx_team_candidates WITH (security_barrier = true) AS
+  SELECT c.team_id, c.app_id, c.candidate_id, c.pull_id, c.base, c.source, c.target, c.schema_version, c.policy_revision,
+    c.approval_base, c.created_by, c.created_at
+  FROM rx_team.candidates c
+  WHERE ('team:' || c.team_id) = ANY ((SELECT public.rx_caller_scopes('read'))::text[]);
+REVOKE ALL ON public.rx_team_candidates FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.rx_team_candidates TO authenticated;
+
 REVOKE ALL ON FUNCTION public.rx_team_commits(text, text, text[]),
   public.rx_team_commit_history(text, text, text, text, integer),
   public.rx_team_commit_lineage(text, text, text),
+  public.rx_team_commit_root(text, text),
   public.rx_team_commit_changes(text, text, text[], text[]),
   public.rx_team_commit_change_counts(text, text, text[]),
   public.rx_team_records(text, text, text[], jsonb, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.rx_team_commits(text, text, text[]),
   public.rx_team_commit_history(text, text, text, text, integer),
   public.rx_team_commit_lineage(text, text, text),
+  public.rx_team_commit_root(text, text),
   public.rx_team_commit_changes(text, text, text[], text[]),
   public.rx_team_commit_change_counts(text, text, text[]),
   public.rx_team_records(text, text, text[], jsonb, integer) TO authenticated;
