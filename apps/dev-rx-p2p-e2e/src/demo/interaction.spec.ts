@@ -86,6 +86,8 @@ test.describe('文件共享与本机管理交互', () => {
       await expect(fileRow(fetcher, fileName)).toContainText('服务器副本');
       await expect(fileRow(holder, fileName).getByTestId('file-revoke')).toBeVisible();
       expect(await storedDigest(holder, contentHash)).toBe(contentHash);
+      // US-704 AC#7 的另一侧：撤回经同步到达原持有者，它的持有者列表里不再有这台设备（自己的徽标写「本设备」，不含设备名）
+      await expect(fileRow(holder, fileName)).not.toContainText(fetcher.name);
 
       await fetcher.page.setViewportSize({ width: 390, height: 844 });
       const mobileDownload = fileRow(fetcher, fileName).getByTestId('file-download');
