@@ -148,6 +148,10 @@ async function setup(coordinate?: SpaceCoordinator, opts: { readonly noDocument?
   await controller.tasks.login('alice');
   vi.spyOn(controller.reader, 'team').mockResolvedValue(teamPageOf(controller.snapshot));
   vi.spyOn(controller.reader, 'receipt').mockResolvedValue({ status: 'unknown' });
+  // 上移命令的回执经平台的只读接口查（ADMIN-US-290 阶段 E2）：夹具里与读回执投影的替身共用一份，专门的用例（「按渠道查回执」）另行区分
+  vi.spyOn(controller.api, 'platformReceipt').mockImplementation((workspace, _type, operationId) =>
+    controller.reader.receipt(workspace, operationId)
+  );
   vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
   const download = memoryDownload(space);
   const exchange = vi
@@ -2898,7 +2902,7 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
     controllers.push(reloaded);
     Object.assign(reloaded, { user: alice, workspace: controller.workspace, snapshot: controller.snapshot });
     vi.spyOn(reloaded.reader, 'team').mockResolvedValue(teamPageOf(controller.snapshot!));
-    vi.spyOn(reloaded.reader, 'receipt').mockResolvedValue({
+    vi.spyOn(reloaded.api, 'platformReceipt').mockResolvedValue({
       status: 'accepted',
       value: { head: 'merged', taskId: 'other' }
     });
@@ -6964,5 +6968,116 @@ describe('重修复「重新载入本机副本」的接线（ADMIN-US-236 步骤
         }
       }
     ]);
+  });
+});
+
+describe('上移命令走平台客户端：待确认请求按命令类型选回执渠道（ADMIN-US-290 阶段 E2，AC#14、AC#15）', () => {
+  const scope = { userId: 'alice', teamId: 'team', appId: 'assets' };
+  /** 发一个结果未知的命令，留下待确认请求。 */
+  async function lost(controller: CollaborationController, command: Record<string, unknown>, operationId: string) {
+    vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    await expect(controller.run(command, operationId)).rejects.toThrow('network');
+  }
+  it('上移命令的待确认请求联网后查平台的只读回执，Admin 自己的命令仍读回执投影；一律不重发（AC#14）', async () => {
+    const { controller, ledger } = await setup();
+    await lost(controller, { type: 'policy', stages: [], expectedVersion: 1 }, 'op-policy');
+    await lost(controller, { type: 'auto_merge', prId: 'pr', enabled: true, expectedRevision: 2 }, 'op-auto');
+    ledger.writePending(scope, {
+      operationId: 'op-upload',
+      type: 'upload',
+      branchId: 'task',
+      branchName: null,
+      createdAt: Date.now(),
+      command: null,
+      range: { expectedHead: root, head: 'c1' },
+      code: 'network',
+      missing: false
+    });
+    ledger.writePending(scope, {
+      operationId: 'op-reply',
+      type: 'reply',
+      branchId: null,
+      branchName: null,
+      createdAt: Date.now(),
+      command: { type: 'reply', threadId: 't', body: 'b', mentions: [] },
+      range: null,
+      code: 'network',
+      missing: false
+    });
+    const send = vi.mocked(controller.api.command);
+    send.mockClear();
+    vi.mocked(controller.api.platformReceipt).mockReset().mockResolvedValue({ status: 'unknown' });
+    vi.mocked(controller.reader.receipt).mockReset().mockResolvedValue({ status: 'unknown' });
+    await controller.confirmPendingRequests();
+    const platform = vi.mocked(controller.api.platformReceipt).mock.calls.map(call => [call[1], call[2]]);
+    expect(platform).toEqual(
+      expect.arrayContaining([
+        ['policy', 'op-policy'],
+        ['auto_merge', 'op-auto'],
+        ['upload', 'op-upload']
+      ])
+    );
+    expect(platform).toHaveLength(3);
+    expect(vi.mocked(controller.reader.receipt).mock.calls).toEqual([[controller.workspace, 'op-reply']]);
+    expect(send).not.toHaveBeenCalled();
+    // 查不到回执：记录保留并写明服务端没有收到，不重发
+    expect(controller.pendingRequests().map(request => [request.operationId, request.missing])).toEqual(
+      expect.arrayContaining([
+        ['op-policy', true],
+        ['op-upload', true],
+        ['op-reply', true]
+      ])
+    );
+  });
+  it('平台回执里的 extension 就是命令的结果：已被接受的上移命令按成功处理并清掉记录', async () => {
+    const { controller } = await setup();
+    await lost(controller, { type: 'policy', stages: [], expectedVersion: 1 }, 'op-policy');
+    vi.mocked(controller.api.platformReceipt).mockResolvedValue({ status: 'accepted', value: { policyVersion: 2 } });
+    expect(await controller.confirmRequest('op-policy')).toBe('accepted');
+    expect(controller.api.platformReceipt).toHaveBeenCalledWith(controller.workspace, 'policy', 'op-policy');
+    expect(controller.pendingRequests()).toEqual([]);
+  });
+  it('确认结果时连不上服务端：核对新命令之前的那次按 unreachable 抛出（这次没有发出），错误来自平台渠道也一样', async () => {
+    const { controller } = await setup();
+    await lost(controller, { type: 'policy', stages: [], expectedVersion: 1 }, 'op-policy');
+    vi.mocked(controller.api.platformReceipt).mockRejectedValue(new CollaborationError('network', '网络中断'));
+    await expect(controller.confirmRequest('op-policy', true)).rejects.toMatchObject({ code: 'unreachable' });
+    await expect(controller.confirmRequest('op-policy')).rejects.toMatchObject({ code: 'network' });
+  });
+  it('命令发出之前先查平台的回执，已接受就用回执、不再发送', async () => {
+    const { controller } = await setup();
+    const send = vi.spyOn(controller.api, 'command');
+    vi.mocked(controller.api.platformReceipt).mockResolvedValue({ status: 'accepted', value: { policyVersion: 3 } });
+    await expect(controller.run({ type: 'policy', stages: [], expectedVersion: 1 }, 'op-done')).resolves.toEqual({
+      policyVersion: 3
+    });
+    expect(controller.api.platformReceipt).toHaveBeenCalledWith(controller.workspace, 'policy', 'op-done');
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('平台命令要按此刻状态才写得出的几项：已有的变更请求的修订号、现行的保留批准、冲突里的记录所在的命名空间与实体', async () => {
+    const { controller } = await setup();
+    const snapshot = controller.snapshot!;
+    const pr = {
+      id: 'pr-draft',
+      taskId: 'task',
+      authorId: 'alice',
+      title: '草稿',
+      description: '',
+      target: 'shared' as const,
+      status: 'draft' as const,
+      revision: 6,
+      candidateId: null,
+      subscribers: [],
+      autoMerge: null
+    };
+    controller.snapshot = { ...snapshot, prs: [pr], policy: { ...snapshot.policy, keepApprovals: true } };
+    await controller.loadSchema();
+    vi.spyOn(controller, 'sharedRecords').mockReturnValue({ 'category-1': { entity: 'AssetCategory', fields: {} } });
+    const facts = controller['platformFacts']();
+    expect(facts.pull('pr-draft')).toMatchObject({ revision: 6 });
+    expect(facts.pull('other')).toBeUndefined();
+    expect(facts.keepApprovals).toBe(true);
+    expect(facts.locate('category-1')).toEqual({ namespace: 'assets', entity: 'AssetCategory' });
+    expect(facts.locate('ghost')).toBeUndefined();
   });
 });
