@@ -12,6 +12,43 @@ import { type ChangeSet, type Conflict, type DataRow, type Records, type Resolut
 /** 整条记录的冲突位置在 Admin 键里的写法。 */
 const wholeRecord = '$record';
 
+/** 记录所在的实体。 */
+export type TeamEntityRef = Pick<TeamRecordKey, 'namespace' | 'entity'>;
+
+/** 按记录标识找它所在的实体。 */
+export interface TeamRecordIndex {
+  /**
+   * @param recordId - 记录标识
+   * @returns 它所在的实体；不在索引里为 `null`
+   * @throws Error 同一个标识落在两个实体里
+   */
+  locate(recordId: string): TeamEntityRef | null;
+}
+
+/**
+ * 由一批记录位置建出按标识找实体的索引（`team-history.ts` 按候选增量、旧预览的改动与主干合并的单元找锚定讨论的记录）。
+ *
+ * @param keys - 记录位置
+ * @returns 索引；同一个标识落在两个实体里时，查它才报错
+ */
+export function recordIndexOf(keys: Iterable<TeamRecordKey>): TeamRecordIndex {
+  const found = new Map<string, Map<string, TeamEntityRef>>();
+  for (const { namespace, entity, entityId } of keys) {
+    const entities = found.get(entityId) ?? new Map<string, TeamEntityRef>();
+    entities.set(JSON.stringify([namespace, entity]), { namespace, entity });
+    found.set(entityId, entities);
+  }
+  return {
+    locate(recordId) {
+      const entities = found.get(recordId);
+      if (entities === undefined) return null;
+      if (entities.size > 1)
+        throw new Error(`record ${recordId} is ambiguous across ${[...entities.keys()].join(', ')}`);
+      return [...entities.values()][0];
+    }
+  };
+}
+
 /**
  * 平台冲突位置在 Admin 里的键。
  *

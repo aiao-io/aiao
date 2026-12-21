@@ -249,4 +249,46 @@ describe('JSON 校验与钩子的平台读法', () => {
     expect(read.stored?.title).toBe('tasks/t');
     expect(desk.database.lockLog.at(-1)).toEqual([]);
   });
+
+  it('readCandidatePreview：来源引用此刻与主干合并得到的候选，与随后生成的候选相同；主干动过、有冲突也照算；交回的是副本', async () => {
+    const desk = await new PriceDesk().open();
+    await desk.task(author, 'a', [priceUnit('insert', 'pa', { id: 'pa', sku: 'A', amount: 1 })]);
+    const pull = await desk.create(author, 'tasks/a');
+    const preview = () =>
+      desk.database.transaction(async store => {
+        const reads = hookReadsOf(store);
+        const result = await reads.readCandidatePreview(prices, 'tasks/a', []);
+        (result.delta.inserts as unknown[]).length = 0;
+        return reads.readCandidatePreview(prices, 'tasks/a', []);
+      });
+    const before = await preview();
+    const candidate = await desk.candidate(author, pull.pullId);
+    expect(before).toMatchObject({
+      base: candidate.base,
+      source: candidate.source,
+      target: candidate.target,
+      digest: candidate.digest,
+      conflicts: [],
+      findings: []
+    });
+    expect(before.delta.inserts.map(record => record.entityId)).toEqual(['pa']);
+    await desk.land(author, 'b', [priceUnit('insert', 'pb', { id: 'pb', sku: 'B', amount: 2 })]);
+    const after = await preview();
+    expect(after.target).toBe(desk.trunk());
+    expect(after.base).toBe(candidate.base);
+    expect(after.delta.inserts.map(record => record.entityId)).toEqual(['pa']);
+  });
+
+  it('readCandidatePreview：没有工作台、来源引用或主干时按生成候选的同一种拒绝，不猜', async () => {
+    const desk = await new PriceDesk().open();
+    const problem = async (partition: typeof prices, ref: string) => {
+      const failure = await failureOf(
+        desk.database.transaction(store => hookReadsOf(store).readCandidatePreview(partition, ref, []))
+      );
+      expect(failure).toBeInstanceOf(TeamCommitError);
+      return (failure as TeamCommitError).details['problem'];
+    };
+    expect(await problem({ teamId: 'nobody', appId: 'none' }, 'tasks/a')).toBe('no_workbench');
+    expect(await problem(prices, 'tasks/missing')).toBe('no_source');
+  });
 });

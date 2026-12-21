@@ -6,7 +6,8 @@
  * - `beforeUpload`：F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，再版本链），都在任何写入之前；
  * - `beforeOpenPull`、`pullSteward`、`excludedReviewers`、`mergeBlockers`、`beforeReplay`：建 PR 与重开、掌舵人是分支的当前所有者、
  *   历任所有者与版本作者回避、按分支与来源链延续的退回修改与必须处理的讨论、来源链过长、平台查不出而 Admin 查得出的检查；
- * - `afterCommand`：写 Admin 的附表（`pull_meta`、`candidate_meta`、`review_meta`）、分支登记、用量与合并的变更日志；只有审核权的成员
+ * - `afterCommand`：写 Admin 的附表（`pull_meta`、`candidate_meta`——新预览的覆盖标注与特殊业务检查在这里按平台的数据现算，重新打开的讨论记进
+ *   `memo` 留给命令的收尾——、`review_meta`）、分支登记、用量与合并的变更日志；只有审核权的成员
  *   刷新出有冲突的预览、并发写入越过配额时整笔拒绝；
  * - `mapError`：公开商品的发布触发器（`ZA282`）与跨工作台的商品标识冲突；`mergeMessage`：`Merge <标题>`。
  *
@@ -31,7 +32,7 @@ import {
 import { serializeCommitExchangeRecord, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { lineageBlockers, lineageLimit, lineageOf, lineageTooLong, type BlockingReview } from '../approval.js';
 import { applyChanges, revertChanges } from '../changes.js';
-import { checkMerged } from '../checks.js';
+import { checkMerged, type RecordCheck } from '../checks.js';
 import {
   CollaborationError,
   demand,
@@ -46,7 +47,6 @@ import {
   type QuotaSettings,
   type Records,
   type SchemaManifest,
-  type Thread,
   type Value
 } from '../model.js';
 import type { OverrideMark } from '../overrides.js';
@@ -56,6 +56,7 @@ import { commitBytes, quotaGuard } from './quota.js';
 import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
 import { adminRefusal, extensionAdminCodes, type ExtensionAdminCode } from './team-errors.js';
 import { candidatesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
+import { overridesOfCandidate, reopenedThreadsOf, type EarlierPreview } from './team-history.js';
 import { adminChangesOf, adminConflictOf, adminRecordsOf, adminResolutionOf } from './team-keys.js';
 import {
   acceptedChain,
@@ -70,27 +71,19 @@ import {
 } from './team-rules.js';
 import { teamValueTypeOf } from './team-schema.js';
 
-/**
- * 新预览要读历史预览才算得出的部分（ADMIN-US-290 阶段 C，S5）：接替过的分支「覆盖了主干的更新」的标注。命令扩展（`team-command-extension.ts`）在平台那一步之前、
- * 在同一份三方输入上算好，重新打开锚定的讨论也由它写。
- */
-export type CandidateHistory = (made: TeamCandidateMade) => { readonly overrides: readonly OverrideMark[] };
-
 /** {@link adminTeamExtension} 的选项。 */
 export interface AdminExtensionOptions {
   /** 部署级的配额设置（`config.ts` 的 `quotaSettings()`） */
   readonly quota: QuotaSettings;
   /**
-   * 新预览的历史部分（见 {@link CandidateHistory}）：来源分支接替过（原起点不是起点）或这条 PR 有已解决、锚定到记录的必须处理讨论时才
-   * 用到。不给时遇到这两种情形直接报错，不猜成空。
+   * 部署注入的特殊业务检查（`checks.ts` 的 {@link RecordCheck}，默认没有）：对每份新预览改动过的记录追加在清单规则之后，任何一条都会
+   * 让预览不能批准与合并（与引擎的 `generatePreview()` 同一口径）。
    */
-  readonly history?: CandidateHistory;
-  /**
-   * 同一条组合命令里刚生成、`candidate_meta` 还没写的预览的 Admin 检查（一键合并：平台在一步里生成预览随即合并，附表在命令末尾的
-   * `afterCommand` 才写）。命令扩展（`team-command-extension.ts`）在调平台之前按现行的写法算好交进来；不给时遇到这种预览直接报错。
-   */
-  readonly pendingChecks?: (candidate: TeamCandidate) => readonly Check[];
+  readonly checks?: RecordCheck;
 }
+
+/** `memo` 里重新打开的讨论的键：{@link adminTeamExtension} 的 `afterCommand` 记下 `Map<变更请求标识, 讨论标识[]>`，命令的收尾写进讨论行。 */
+export const reopenedThreadsKey = 'admin:reopened-threads';
 
 /** 分支的引用前缀：Admin 的分支都是 `tasks/<分支>`。 */
 const branchPrefix = 'tasks/';
@@ -263,21 +256,33 @@ async function chainFacts(
 }
 
 /**
- * Admin 形状的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干（同阶段 C 之前的
- * `merge-inputs.ts`）：
+ * Admin 形状的检查（`checks.ts` 的 `checkMerged()`，加上部署注入的特殊业务检查）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干
+ * （同阶段 C 之前的 `merge-inputs.ts`）：
  * 1. 改动过的记录取值涉及的唯一键（持有者读整行，都是受牵连的记录）与关联目标，引用了改动记录的记录（也是受牵连的记录）；
  * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
+ *
+ * @param options - 部署注入的特殊业务检查（不给即没有）
+ * @param reads - 平台的只读读取
+ * @param partition - 分区
+ * @param schema - 候选生成时的数据模式
+ * @param delta - 候选的结果相对主干头的增量
+ * @returns 检查，与它们涉及的记录所在的位置（实体）
  */
-async function adminChecksOf(
+export async function adminChecksOf(
+  options: Pick<AdminExtensionOptions, 'checks'>,
   reads: TeamHookReads,
   partition: TeamCommitPartition,
   schema: SchemaManifest,
   delta: TeamRecordDelta
-): Promise<Check[]> {
+): Promise<AdminChecks> {
   const model = schemaModel(schema);
+  const places = new Map<string, TeamRecordKey>();
+  const place = ({ namespace, entity, entityId }: TeamRecordKey) =>
+    places.set(entityId, { namespace, entity, entityId });
   const after = [...delta.inserts, ...delta.updates.map(update => update.after)];
   const merged = adminRecordsOf(after);
   const touched = new Set([...after, ...delta.deletes].map(record => record.entityId));
+  for (const record of [...after, ...delta.deletes]) place(record);
   const related: Records = {};
   const known = new Set(touched);
   const suspects = new Set<string>();
@@ -285,6 +290,7 @@ async function adminChecksOf(
   const relate = (records: readonly TeamRecord[], suspect: boolean) => {
     for (const record of records.filter(item => !touched.has(item.entityId))) {
       Object.assign(related, adminRecordsOf([record]));
+      place(record);
       known.add(record.entityId);
       if (suspect) suspects.add(record.entityId);
     }
@@ -320,7 +326,7 @@ async function adminChecksOf(
       relate(await reads.findRecords(partition, entity, field.name, [...touched]), true);
   // 第二轮：受牵连的记录自己的唯一键与关联目标
   for (const id of [...suspects]) await preload(related[id], false);
-  return checkMerged(schema, {
+  const checks = checkMerged(schema, {
     touched: [...touched].sort(),
     merged,
     related,
@@ -328,6 +334,35 @@ async function adminChecksOf(
     suspects: [...suspects],
     holders
   });
+  const extra = options.checks === undefined ? [] : extensionChecks(options.checks, schema, delta);
+  return { checks: [...checks, ...extra], places };
+}
+
+/** {@link adminChecksOf} 的结果：检查，与它们涉及的记录所在的位置（实体）。 */
+export interface AdminChecks {
+  readonly checks: Check[];
+  readonly places: ReadonlyMap<string, TeamRecordKey>;
+}
+
+/**
+ * 部署注入的特殊业务检查对这份预览改动过的记录的检查（`governance.ts` 的 `extensionChecks()` 同一口径）：按记录标识排序的前后整行；
+ * 交回的不是可存进预览的检查（记录、字段与文案都是文本）说明部署注入的扩展有误，按内部错误处理。
+ */
+function extensionChecks(hook: RecordCheck, schema: SchemaManifest, delta: TeamRecordDelta): Check[] {
+  const rowOf = (record: TeamRecord) => adminRecordsOf([record])[record.entityId];
+  const changed = [
+    ...delta.inserts.map(record => ({ id: record.entityId, before: undefined, after: rowOf(record) })),
+    ...delta.updates.map(({ before, after }) => ({ id: after.entityId, before: rowOf(before), after: rowOf(after) })),
+    ...delta.deletes.map(record => ({ id: record.entityId, before: rowOf(record), after: undefined }))
+  ].sort((a, b) =>
+    a.id < b.id ? -1
+    : a.id > b.id ? 1
+    : 0
+  );
+  const checks = hook({ schema: structuredClone(schema), changed });
+  if (!checks.every(check => [check.recordId, check.field, check.message].every(text => typeof text === 'string')))
+    throw new Error('The record check extension returned malformed checks');
+  return checks.map(({ recordId, field, message }) => ({ recordId, field, message }));
 }
 
 /** 工作台的 Admin 行；没有初始化即内部错误。 */
@@ -527,27 +562,32 @@ async function mergeBlockers(
   if (blocking.threads.length > 0)
     found.push({ reason: 'ext:required_thread', details: { threads: blocking.threads.map(thread => thread.id) } });
   const candidate = status.candidate;
+  // 预览已有平台的发现（冲突）时平台自会拦下，Admin 的检查不算（也省掉这次读，或一次候选预览的现算）
   if (candidate !== null && status.current && candidate.findings.length === 0) {
-    const checks = await adminChecksCount(options, app, partition, candidate);
-    if (checks > 0) found.push({ reason: 'ext:checks', details: { count: checks } });
+    const checks = await adminChecksOfCurrent(options, context, pull, candidate);
+    if (checks.length > 0) found.push({ reason: 'ext:checks', details: { count: checks.length } });
   }
   return found;
 }
 
 /**
- * 当前预览的 Admin 检查有几条：读 `candidate_meta`；同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并）问
- * {@link AdminExtensionOptions.pendingChecks}，没给即报错，不当成没有检查。
+ * 当前预览的 Admin 检查：读 `candidate_meta`；同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并）按平台的候选预览
+ * （同一个事务里就是这份预览的结果增量）现算。
  */
-async function adminChecksCount(
+async function adminChecksOfCurrent(
   options: AdminExtensionOptions,
-  app: AdminAppStore,
-  partition: TeamCommitPartition,
+  context: TeamPullHookContext<AdminAppStore>,
+  pull: TeamPull,
   candidate: TeamCandidate
-): Promise<number> {
+): Promise<readonly Check[]> {
+  const { app, reads, partition } = context;
   const meta = (await app.candidateMeta(partition, [candidate.candidateId]))[candidate.candidateId];
-  if (meta !== undefined) return meta.checks.length;
-  if (options.pendingChecks === undefined) throw new Error(`candidate ${candidate.candidateId} has no Admin side row`);
-  return options.pendingChecks(candidate).length;
+  if (meta !== undefined) return meta.checks;
+  const preview = await reads.readCandidatePreview(partition, pull.sourceRef, candidate.resolutions);
+  if (preview.digest !== candidate.digest)
+    throw new Error(`the preview of ${pull.sourceRef} no longer matches candidate ${candidate.candidateId}`);
+  const schema = await schemaOf(app, reads, partition);
+  return (await adminChecksOf(options, reads, partition, schema, preview.delta)).checks;
 }
 
 /** 回避名单：分支的当前与历任所有者、版本作者，以及当前候选里手动填写过取值的生成者。 */
@@ -594,24 +634,38 @@ async function touchPull(
 }
 
 /**
- * 新预览要不要读历史预览（见 {@link CandidateHistory}）：来源分支接替过（原起点不是起点），或这条 PR 有已解决、锚定到记录的必须处理讨论。
- * 命令扩展（`team-command-extension.ts`）用同一份判断决定要不要先算。
- *
- * @param task - 来源分支
- * @param threads - 这条 PR 的讨论线程
- * @returns 要不要读历史预览
+ * 新预览要读历史才算得出的部分（ADMIN-US-290 阶段 E2，T25）：接替过的分支「覆盖了主干的更新」的标注，与锚定的记录变了而要重新打开的已解决必须
+ * 处理讨论（记进 `memo`，见 {@link reopenedThreadsKey}），都按平台的候选、增量与主干的合并记录算（`team-history.ts`）。
  */
-export function needsHistory(
-  task: Pick<TeamTaskRow, 'base' | 'originBase'>,
-  threads: readonly Pick<Thread, 'required' | 'resolved' | 'candidateId' | 'recordId'>[]
-): boolean {
-  if (task.originBase !== null && task.originBase !== task.base) return true;
-  return threads.some(
-    thread => thread.required && thread.resolved && thread.candidateId !== null && thread.recordId !== null
-  );
+async function historyOf(
+  context: TeamCommandHookContext<AdminAppStore>,
+  made: TeamCandidateMade,
+  task: TeamTaskRow,
+  schema: SchemaManifest
+): Promise<readonly OverrideMark[]> {
+  const { app, reads, partition, memo } = context;
+  const threads = await app.threads(partition, [made.pullId]);
+  const history = { reads, partition };
+  const anchors = threads.flatMap(thread => {
+    const id = thread.resolvedCandidateId ?? thread.candidateId;
+    return thread.required && thread.resolved && id !== null && thread.recordId !== null ? [id] : [];
+  });
+  const ids = [...new Set(anchors)];
+  const candidates = await reads.readCandidates(partition, ids);
+  const metas = await app.candidateMeta(partition, ids);
+  const earlier = new Map<string, EarlierPreview>();
+  for (const candidate of candidates) {
+    if (!Object.hasOwn(metas, candidate.candidateId)) continue;
+    earlier.set(candidate.candidateId, { candidate, changes: metas[candidate.candidateId].changes });
+  }
+  const reopened = await reopenedThreadsOf(history, made, threads, earlier);
+  const known = (memo.get(reopenedThreadsKey) ?? new Map<string, string[]>()) as Map<string, string[]>;
+  known.set(made.pullId, reopened);
+  memo.set(reopenedThreadsKey, known);
+  return overridesOfCandidate(history, made.candidate, task, schema);
 }
 
-/** 新候选的 `candidate_meta`：Admin 形状的选择、冲突、变更与检查，接替过的分支另带覆盖标注（见 {@link CandidateHistory}）。 */
+/** 新候选的 `candidate_meta`：Admin 形状的选择、冲突、变更与检查，接替过的分支另带覆盖标注（见 {@link historyOf}）。 */
 async function candidateMetaOf(
   options: AdminExtensionOptions,
   context: TeamCommandHookContext<AdminAppStore>,
@@ -621,16 +675,12 @@ async function candidateMetaOf(
   const pull = await reads.readPull(partition, made.pullId);
   if (pull === null) throw new Error(`pull ${made.pullId} vanished`);
   const task = await taskOf(app, partition, branchOf(pull.sourceRef));
-  const historic = needsHistory(task, await app.threads(partition, [made.pullId]));
-  // 覆盖了主干的更新与重新打开锚定的讨论要读历史预览的内容：没有交进来就直接报错，不猜成空
-  if (historic && options.history === undefined)
-    throw new Error(`the preview of ${made.pullId} needs earlier previews, which this extension was not given`);
-  const overrides = historic && options.history !== undefined ? options.history(made).overrides : [];
   const schema = await schemaOf(app, reads, partition);
+  const overrides = await historyOf(context, made, task, schema);
   await app.putCandidateMeta(partition, made.candidate.candidateId, {
     resolutions: made.candidate.resolutions.map(adminResolutionOf),
     conflicts: made.candidate.conflicts.map(adminConflictOf),
-    checks: await adminChecksOf(reads, partition, schema, made.delta),
+    checks: (await adminChecksOf(options, reads, partition, schema, made.delta)).checks,
     changes: adminChangesOf(made.delta),
     overrides: [...overrides]
   });

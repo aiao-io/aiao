@@ -12,10 +12,26 @@ import {
   adminKeyOf,
   adminRecordsOf,
   adminResolutionOf,
+  recordIndexOf,
   teamRecordsOf
 } from './team-keys.js';
 
 const price = (entityId: string) => ({ namespace: 'public', entity: 'Price', entityId });
+
+describe('按记录标识找实体的索引（T25 的锚定讨论）', () => {
+  it('找得到的交回实体，不在索引里的为 null', () => {
+    const index = recordIndexOf([price('p1'), price('p2'), { namespace: 'public', entity: 'Shop', entityId: 's1' }]);
+    expect(index.locate('p1')).toEqual({ namespace: 'public', entity: 'Price' });
+    expect(index.locate('s1')).toEqual({ namespace: 'public', entity: 'Shop' });
+    expect(index.locate('missing')).toBeNull();
+  });
+
+  it('同一个记录标识落在两个实体里：不猜，查它才报错', () => {
+    const ambiguous = recordIndexOf([price('x1'), { namespace: 'public', entity: 'Shop', entityId: 'x1' }]);
+    expect(() => ambiguous.locate('x1')).toThrow(/x1/);
+    expect(recordIndexOf([price('x1'), price('x1')]).locate('x1')).toEqual({ namespace: 'public', entity: 'Price' });
+  });
+});
 
 describe('冲突选择的键（T9）', () => {
   it('平台的选择翻回 Admin 的键与取值', () => {

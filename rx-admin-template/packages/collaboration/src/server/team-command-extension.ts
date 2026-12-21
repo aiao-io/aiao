@@ -4,9 +4,9 @@
  * 浏览器经平台的客户端直接调平台的命令（`teams/:teamId/apps/:appId/...`），Admin 的规则与收尾在平台的同一个事务里成立，取代阶段 C 的
  * 命令入口（已删的 `lifted-commands.ts`：先跑守卫、再调平台、再收尾）：
  * - `beforeUpload` / `beforeCommand`（P6）：平台的请求翻成 Admin 的命令，以只读执行器读命令之前的 Admin 状态（与阶段 C 同一组读取，
- *   `scope.ts` 的 `gatherLifted()`），按 Admin 的先后跑守卫（第一个错误因此与现行一致），算好要在平台那一步之前算的东西（新预览的覆盖标注
- *   与重新打开的讨论、一键合并的预览），连同拒绝详情要用的事实记进 `memo`；
- * - `afterCommand`：常设扩展（`team-extension.ts`）写附表，再照阶段 C 的收尾重读状态、拼 Admin 的结果、写类别通知，走引擎同一份收尾
+ *   `scope.ts` 的 `gatherLifted()`），按 Admin 的先后跑守卫（第一个错误因此与现行一致），一键合并另按平台的候选预览先拒绝冲突与检查不通过
+ *   （{@link oneStepRefusal}），连同拒绝详情要用的事实记进 `memo`；
+ * - `afterCommand`：常设扩展（`team-extension.ts`）写附表（新预览的覆盖标注与重新打开的讨论由它按平台的数据现算，`team-history.ts`），再照阶段 C 的收尾重读状态、拼 Admin 的结果、写类别通知，走引擎同一份收尾
  *   （`engine.ts` 的 `settle()`：订阅者通知、用量越线、审计、修订号）并写回（版本行加一并广播）；Admin 的结果成为平台结果的 `extension`
  *   （回执里同样存着它）。结果里变更请求的修订号是平台 PR 的修订号（客户端以它作预期修订号）；
  * - `refineRefusal`（P8）：平台在这条命令里拒绝时，按 `memo` 里命令之前的事实换成 Admin 的错误（`team-errors.ts` 的封闭表），带 Admin
@@ -32,30 +32,23 @@ import { uuidv7 } from '../commit.js';
 import {
   CollaborationError,
   type AutoMergeLapse,
-  type Check,
   type Command,
   type Commit,
   type Environment,
   type Identity,
   type PullRequest,
   type QuotaSettings,
-  type Resolution,
   type Stage,
   type StoredCandidate,
-  type Task,
-  type Thread,
   type Workspace
 } from '../model.js';
-import type { OverrideMark } from '../overrides.js';
 import { quotaLimits } from '../quota-limits.js';
 import { authorize, prFor, taskFor } from './access.js';
-import { preload } from './content.js';
 import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussion.js';
 import { settle, type EngineOptions } from './engine.js';
-import { approvalPreviews, generatePreview, mergeIntoMain, previewInputs, previewSummary } from './governance.js';
+import { approvalPreviews, previewSummary } from './governance.js';
 import { parseLiftedCommand } from './input.js';
 import { announcePolicy } from './membership.js';
-import { PgCommitStore } from './pg-store.js';
 import { PgWorkspaceLoader, PgWorkspaceWriter, type Queryable } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
@@ -66,13 +59,15 @@ import type { AdminCommandApp } from './team-app-store.js';
 import { deferredUsage, oncePerCommand, type UsageHolder } from './team-app-wrappers.js';
 import {
   adminErrorOf,
+  adminMessages,
   adminRefusal,
   extensionAdminCodes,
   type ExtensionAdminCode,
   type TeamRefusalFacts
 } from './team-errors.js';
 import { candidatesOf, reviewsOf, stepsOf } from './team-events.js';
-import { adminTeamExtension, needsHistory, registrationFactsOf } from './team-extension.js';
+import { adminChecksOf, adminTeamExtension, registrationFactsOf, reopenedThreadsKey } from './team-extension.js';
+import { reportsOf } from './team-history.js';
 import { adminResolutionOf } from './team-keys.js';
 import {
   approveMergeSteps,
@@ -103,6 +98,8 @@ interface Done {
   readonly before: Workspace;
   readonly next: Workspace;
   readonly events: readonly TeamCommandEvent[];
+  /** 新预览让重新打开的讨论（常设扩展按平台的数据算好记在 `memo` 里），按变更请求标识 */
+  readonly reopened: ReadonlyMap<string, readonly string[]>;
 }
 type Finisher = (done: Done) => Record<string, unknown>;
 
@@ -114,12 +111,6 @@ interface Scene {
   readonly partition: TeamCommitPartition;
   /** 守卫读到的状态（不再改） */
   readonly before: Workspace;
-  /** 新预览的覆盖标注，按 PR 标识（扩展写 `candidate_meta` 时取） */
-  readonly histories: Map<string, readonly OverrideMark[]>;
-  /** 新预览让重新打开的讨论（收尾写进 `next`），按 PR 标识 */
-  readonly reopened: Map<string, Thread[]>;
-  /** 一键合并在平台的一步里生成的预览的 Admin 检查与覆盖标注 */
-  oneStep: { readonly checks: readonly Check[]; readonly overrides: readonly OverrideMark[] } | null;
   /** 这条命令累下的工作台用量（收尾在版本行那条语句里累加） */
   readonly usage: UsageHolder;
   /** 平台拒绝时换成 Admin 错误要用的事实（拒绝时才算：要读的行只在拒绝它的那类命令上读过） */
@@ -439,9 +430,6 @@ async function sceneOf(
     env: { now, id: () => uuidv7() },
     partition,
     before,
-    histories: new Map(),
-    reopened: new Map(),
-    oneStep: null,
     usage: { versions: 0, storage: 0, members: {}, cap: null },
     facts: () => refusalFacts(before, adminCommand, user),
     finish: () => {
@@ -450,82 +438,7 @@ async function sceneOf(
   };
 }
 
-// ———————————————————————————————————————— 预算（平台那一步之前） ————————————————————————————————————————
-
-/**
- * 新预览要读历史预览的部分（覆盖标注与重新打开的讨论）：要读时在平台那一步之前、在同一份三方输入上照现行的写法算好，覆盖标注交给扩展写进
- * `candidate_meta`，重新打开的讨论留到收尾写进 `next`。
- */
-async function prepareHistory(
-  options: AdminCommandOptions,
-  app: AdminCommandApp,
-  scene: Scene,
-  task: Task,
-  pr: PullRequest,
-  resolutions: Resolution[],
-  pending: readonly Commit['units'][number][] = []
-): Promise<void> {
-  const { before, user, env, partition } = scene;
-  const threads = Object.values(before.threads).filter(thread => thread.prId === pr.id);
-  if (!needsHistory(task, threads)) return;
-  const scratch = structuredClone(before);
-  scratch.prs[pr.id] = structuredClone(pr);
-  const declaration = previewInputs(
-    scratch,
-    task,
-    Object.hasOwn(before.prs, pr.id) ? pr : undefined,
-    resolutions,
-    pending
-  );
-  const store = new PgCommitStore(queryable(app), partition.teamId, partition.appId, user.id, before.schema);
-  const facts = await preload(store, { type: 'inputs', ...declaration });
-  const preview = generatePreview(scratch, user, scratch.prs[pr.id], resolutions, env, {
-    facts,
-    effects: noEffects(),
-    checks: options.checks,
-    quota: options.quota ?? defaultQuota
-  });
-  scene.histories.set(pr.id, preview.candidate.overrides);
-  scene.reopened.set(
-    pr.id,
-    preview.reopenedThreads.map(id => scratch.threads[id])
-  );
-}
-
-/** 一键合并的预览照现行算一遍（冲突、检查不通过、没有改动按现行的先后与详情拒绝），通过时交回预览。 */
-async function oneStepPreview(
-  options: AdminCommandOptions,
-  app: AdminCommandApp,
-  scene: Scene,
-  command: Extract<LiftedCommand, { type: 'merge_branch' }>
-): Promise<StoredCandidate> {
-  const { before, user, env, partition } = scene;
-  const scratch = structuredClone(before);
-  const task = taskFor(scratch, command.taskId);
-  const pr: PullRequest = {
-    id: `preview-${command.operationId}`,
-    taskId: task.id,
-    authorId: user.id,
-    title: command.title,
-    description: command.description,
-    target: 'shared',
-    status: 'review',
-    revision: 0,
-    candidateId: null,
-    subscribers: [user.id],
-    autoMerge: null
-  };
-  scratch.prs[pr.id] = pr;
-  const store = new PgCommitStore(queryable(app), partition.teamId, partition.appId, user.id, before.schema);
-  const facts = await preload(store, { type: 'inputs', ...previewInputs(scratch, task, undefined, []) });
-  mergeIntoMain(scratch, user, pr, env, {
-    facts,
-    effects: noEffects(),
-    checks: options.checks,
-    quota: options.quota ?? defaultQuota
-  });
-  return currentPreview(scratch, prFor(scratch, pr.id));
-}
+// ———————————————————————————————————————— 结果的拼法（平台那一步之前备好） ————————————————————————————————————————
 
 /** 变更请求的当前预览（收尾时读，平台刚生成过一定在）。 */
 function currentPreview(next: Workspace, pr: PullRequest): StoredCandidate {
@@ -534,11 +447,15 @@ function currentPreview(next: Workspace, pr: PullRequest): StoredCandidate {
   return next.candidates[pr.candidateId];
 }
 
-/** 一条 PR 的新预览重新打开的讨论（收尾写进 `next`），交回它们的标识。 */
-function reopenIn(scene: Scene, next: Workspace, prId: string): string[] {
-  const threads = scene.reopened.get(prId) ?? [];
-  for (const thread of threads) next.threads[thread.id] = structuredClone(thread);
-  return threads.map(thread => thread.id);
+/** 一条 PR 的新预览重新打开的讨论：写进收尾的状态（解决标记清掉、修订号加一），交回它们的标识。 */
+function reopenIn({ next, reopened }: Done, prId: string): string[] {
+  const ids = reopened.get(prId) ?? [];
+  for (const id of ids) {
+    const thread = next.threads[id];
+    thread.resolved = false;
+    thread.revision++;
+  }
+  return [...ids];
 }
 
 /** 推送与改状态清掉开着的自动合并时结果里的一项（同现行的 `clearAutoMerge()`）。 */
@@ -602,32 +519,17 @@ function reviewed(done: Done, scene: Scene, guards: ReturnType<typeof reviewGuar
 const lapseOf = (reason: 'permission' | 'source_updated'): AutoMergeLapse =>
   reason === 'permission' ? 'permission' : 'source-updated';
 
-/** 推送：审核中推送时在平台那一步之前算好那条变更请求的历史预览，收尾写「有新版本」。 */
-async function prepareUpload(
-  options: AdminCommandOptions,
-  app: AdminCommandApp,
-  scene: Scene,
-  command: Extract<LiftedCommand, { type: 'upload' }>
-): Promise<Finisher> {
+/** 推送：审核中推送时平台随即重算那条变更请求的预览，收尾写「有新版本」。 */
+function prepareUpload(scene: Scene, command: Extract<LiftedCommand, { type: 'upload' }>): Finisher {
   const { before, user, env } = scene;
-  const task = Object.hasOwn(before.tasks, command.taskId) ? before.tasks[command.taskId] : undefined;
   const reviewing = Object.values(before.prs).find(pr => pr.taskId === command.taskId && pr.status === 'review');
-  if (task !== undefined && reviewing !== undefined)
-    await prepareHistory(
-      options,
-      app,
-      scene,
-      task,
-      reviewing,
-      [],
-      command.commits.flatMap(commit => commit.units)
-    );
-  return ({ next }) => {
+  return done => {
+    const { next } = done;
     const head = taskFor(next, command.taskId).head;
     if (reviewing === undefined) return { taskId: command.taskId, head, preview: null };
     const pr = prFor(next, reviewing.id);
     const candidate = currentPreview(next, pr);
-    const reopenedThreads = reopenIn(scene, next, pr.id);
+    const reopenedThreads = reopenIn(done, pr.id);
     notifyNewVersion(next, user.id, pr, env);
     return {
       taskId: command.taskId,
@@ -638,35 +540,22 @@ async function prepareUpload(
   };
 }
 
-/** 平台写命令的预算：每种 Admin 命令照阶段 C 的写法，在平台那一步之前算好并交回收尾。 */
-async function prepareCommand(options: AdminCommandOptions, app: AdminCommandApp, scene: Scene): Promise<Finisher> {
+/** 平台写命令的收尾：每种 Admin 命令照阶段 C 的写法，在平台那一步之前核对守卫、备好状态，交回平台那一步之后拼结果的函数。 */
+async function prepareCommand(scene: Scene): Promise<Finisher> {
   const { before, user, env } = scene;
   const command = scene.command;
   switch (command.type) {
     case 'upload':
-      return prepareUpload(options, app, scene, command);
+      return prepareUpload(scene, command);
     case 'pr':
       return ({ next }) => ({ prId: command.id, head: taskFor(next, command.taskId).head });
     case 'submit': {
-      const { task, draft } = await guarded(() => submitGuards(before, user, command));
-      const target: PullRequest = draft ?? {
-        id: command.id,
-        taskId: task.id,
-        authorId: user.id,
-        title: command.title,
-        description: command.description,
-        target: 'shared',
-        status: 'review',
-        revision: 0,
-        candidateId: null,
-        subscribers: [user.id],
-        autoMerge: null
-      };
-      await prepareHistory(options, app, scene, task, target, []);
-      return ({ next }) => {
+      const { task } = await guarded(() => submitGuards(before, user, command));
+      return done => {
+        const { next } = done;
         const pr = prFor(next, command.id);
         const candidate = currentPreview(next, pr);
-        const reopenedThreads = reopenIn(scene, next, pr.id);
+        const reopenedThreads = reopenIn(done, pr.id);
         notifyRequested(next, user.id, pr, candidate, env);
         return {
           prId: pr.id,
@@ -676,20 +565,16 @@ async function prepareCommand(options: AdminCommandOptions, app: AdminCommandApp
         };
       };
     }
-    case 'merge_branch': {
-      const preview = await guarded(() => oneStepPreview(options, app, scene, command));
-      scene.oneStep = { checks: preview.checks, overrides: preview.overrides };
+    case 'merge_branch':
       return ({ next, events }) => {
         const [merge] = events.flatMap(stepsOf).flatMap(event => (event.command === 'merge' ? [event] : []));
         if (merge === undefined) throw new Error('the one-step merge produced no merge event');
         return landed(next, before, merge.before.pullId, merge.result.mergeCommitId, merge.candidate.candidateId);
       };
-    }
     case 'pr_state': {
       const previous = prFor(before, command.prId);
-      if (command.status === 'review')
-        await prepareHistory(options, app, scene, taskFor(before, previous.taskId), previous, []);
-      return ({ next }) => {
+      return done => {
+        const { next } = done;
         const pr = prFor(next, command.prId);
         if (command.status !== 'review')
           return {
@@ -699,20 +584,18 @@ async function prepareCommand(options: AdminCommandOptions, app: AdminCommandApp
             ...clearedAutoMerge(previous, command.status === 'closed' ? 'closed' : 'withdrawn')
           };
         const candidate = currentPreview(next, pr);
-        const reopenedThreads = reopenIn(scene, next, pr.id);
+        const reopenedThreads = reopenIn(done, pr.id);
         notifyRequested(next, user.id, pr, candidate, env);
         return { prId: pr.id, revision: pr.revision, at: env.now, ...previewSummary({ candidate, reopenedThreads }) };
       };
     }
-    case 'candidate': {
-      const previous = prFor(before, command.prId);
-      await prepareHistory(options, app, scene, taskFor(before, previous.taskId), previous, command.resolutions);
-      return ({ next }) => {
+    case 'candidate':
+      return done => {
+        const { next } = done;
         const pr = prFor(next, command.prId);
         const made = currentPreview(next, pr);
-        return { candidateId: made.id, revision: pr.revision, reopenedThreads: reopenIn(scene, next, pr.id) };
+        return { candidateId: made.id, revision: pr.revision, reopenedThreads: reopenIn(done, pr.id) };
       };
-    }
     case 'review': {
       const guards = await guarded(() => reviewGuards(before, user, command));
       const flag = prFor(before, command.prId).autoMerge;
@@ -842,7 +725,8 @@ async function finished(
   const after = await reloaded(app, scene, events);
   const next = structuredClone(after);
   const written = next.notifications.length;
-  const result = scene.finish({ before: scene.before, next, events });
+  const reopened = context.memo.get(reopenedThreadsKey) as ReadonlyMap<string, readonly string[]> | undefined;
+  const result = scene.finish({ before: scene.before, next, events, reopened: reopened ?? new Map() });
   const quota = options.quota ?? defaultQuota;
   settle({
     next,
@@ -867,6 +751,29 @@ async function finished(
   const effects = { ...noEffects(), quota: scene.usage.cap, limits: quotaLimits(after, quota) };
   await writer.save(changes, effects, scene.env.now, signalOf(scene.before, after, changes));
   return structuredClone(result);
+}
+
+/**
+ * 一键合并的拒绝（ADMIN-US-262 步骤四，契约 C12）：平台在一步里生成候选随即合并，被拒时事务已回滚、读不到候选，所以在平台那一步之前按平台的
+ * 候选预览（来源引用此刻与主干合并的结果，同一个事务里紧接着生成的候选就是它）照现行的先后与详情拒绝：有同字段冲突即 `conflict`（详情写明冲突
+ * 在哪，至多 100 处，另给总数），检查不通过即 `checks`（逐条写明在哪与说明）。改动超限与分支上的修改已全在主干上由平台随后拒绝（同一个
+ * `limit`、`empty`）。
+ */
+async function oneStepRefusal(
+  options: AdminCommandOptions,
+  context: TeamCommandHookContext<AdminCommandApp>,
+  scene: Scene,
+  command: Extract<LiftedCommand, { type: 'merge_branch' }>
+): Promise<void> {
+  const { reads, partition } = context;
+  const preview = await reads.readCandidatePreview(partition, `tasks/${command.taskId}`, []);
+  const schema = scene.before.schema;
+  const { checks, places } = await adminChecksOf({ checks: options.checks }, reads, partition, schema, preview.delta);
+  const reports = await reportsOf({ reads, partition }, preview, checks, places, schema);
+  if (reports.conflictReport !== undefined)
+    throw adminRefusal('conflict', adminMessages.mergeBranchConflict, reports.conflictReport as TeamJsonObject);
+  if (reports.checkReport !== undefined)
+    throw adminRefusal('checks', adminMessages.mergeBranchChecks, reports.checkReport as TeamJsonObject);
 }
 
 // ———————————————————————————————————————— 拒绝的详情 ————————————————————————————————————————
@@ -1002,33 +909,9 @@ function refine(error: TeamCommitError, memo: ReadonlyMap<string, unknown>, comm
  * ```
  */
 export function adminCommandExtension(options: AdminCommandOptions): TeamServerExtension<AdminCommandApp> {
-  const quota = options.quota ?? defaultQuota;
-  const permanent = adminTeamExtension({ quota });
-  /** 这条命令的常设扩展：覆盖标注与一键合并的检查取 `memo` 里的现场（读取与没有现场的命令用不带它们的那一份）。 */
-  const attachmentsOf = (memo: ReadonlyMap<string, unknown>) => {
-    const scene = memo.get(sceneKey) as Scene | undefined;
-    if (scene === undefined) return permanent;
-    return adminTeamExtension({
-      quota,
-      history: made => {
-        const overrides = scene.oneStep?.overrides ?? scene.histories.get(made.pullId);
-        if (overrides === undefined)
-          throw new Error(`the history of ${made.pullId} was not computed before the platform step`);
-        return { overrides };
-      },
-      pendingChecks: () => {
-        if (scene.oneStep === null) throw new Error('a fresh preview was merged without its Admin checks');
-        return scene.oneStep.checks;
-      }
-    });
-  };
+  const permanent = adminTeamExtension({ quota: options.quota ?? defaultQuota, checks: options.checks });
   return {
     ...permanent,
-    mergeBlockers: (context, pull, status) => {
-      const hook = attachmentsOf(context.memo).mergeBlockers;
-      if (hook === undefined) throw new Error('the Admin extension has no mergeBlockers hook');
-      return hook(context, pull, status);
-    },
     beforeUpload: async context => {
       await permanent.beforeUpload?.(context);
       const { app, partition, userId, now } = context;
@@ -1037,7 +920,7 @@ export function adminCommandExtension(options: AdminCommandOptions): TeamServerE
       await guarded(() => uploadTaskGuards(scene.before, scene.user, command));
       const facts = await registrationFactsOf(context.reads, partition, command.register);
       await guarded(() => liftedGuards(scene.before, scene.user, command, facts));
-      scene.finish = await prepareCommand(options, app, scene);
+      scene.finish = await prepareCommand(scene);
       context.memo.set(sceneKey, scene);
     },
     beforeCommand: async (context, request) => {
@@ -1050,14 +933,15 @@ export function adminCommandExtension(options: AdminCommandOptions): TeamServerE
         return adminCommandOf(request, { readPull: prId => reads.readPull(partition, prId), admin: loader.state });
       });
       await guarded(() => liftedGuards(scene.before, scene.user, scene.command, {}));
-      scene.finish = await prepareCommand(options, app, scene);
+      if (scene.command.type === 'merge_branch') await oneStepRefusal(options, context, scene, scene.command);
+      scene.finish = await prepareCommand(scene);
       context.memo.set(sceneKey, scene);
     },
     afterCommand: async (context, event) => {
       const scene = context.memo.get(sceneKey) as Scene | undefined;
       if (scene === undefined) throw new Error(`no Admin scene for ${event.command}: the before hook did not run`);
       const app = oncePerCommand(deferredUsage(context.app, scene.usage));
-      await attachmentsOf(context.memo).afterCommand?.({ ...context, app }, event);
+      await permanent.afterCommand?.({ ...context, app }, event);
       const result = await withPullRevision(context, await finished(options, context, scene, event));
       return { output: JSON.parse(JSON.stringify(result)) as TeamJsonObject };
     },

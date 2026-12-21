@@ -4,6 +4,7 @@
  */
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import {
+  demandCommit,
   TeamCommitError,
   teamExtensionMetaLimit,
   teamExtensionOutputLimit,
@@ -19,12 +20,15 @@ import type {
   TeamAutoMerge,
   TeamAutoMergeLapse,
   TeamCandidate,
+  TeamCheckFinding,
+  TeamConflict,
   TeamExtensionBlocker,
   TeamMergeBlocker,
   TeamMergeBranchResult,
   TeamMergeReceipt,
   TeamPull,
   TeamRecordKey,
+  TeamResolution,
   TeamReview,
   TeamSubmitResult,
   TeamWorkbench
@@ -34,6 +38,7 @@ import type { TeamMemberState, TeamReviewAggregate } from '../pull-rules.js';
 import type { TeamCommitUploadCommand } from './commit-engine.js';
 import type { TeamCommitRefState } from './commit-store.js';
 import { isPlatformTransient, sqlstateOf, TeamReadOnlyViolation, unavailableOf } from './pg-commit-store.js';
+import { computeTeamCandidate } from './pull-candidate.js';
 import type {
   TeamApproveMergeCommand,
   TeamAutoMergeCommand,
@@ -72,7 +77,41 @@ export type TeamHookReads = Pick<
 > & {
   /** 读 PR（不加锁）；没有为 `null` */
   readPull(partition: TeamCommitPartition, pullId: string): Promise<TeamPull | null>;
+  /**
+   * 来源引用此刻与主干合并会得到的候选，不写任何东西（Admin ADMIN-US-290 阶段 E2 的平台后续 P10）：共同起点、两个头、冲突、检查发现与
+   * 结果增量，与生成候选算的是同一份（同一个事务里紧接着生成就得到同样的候选）。一键合并在平台生成候选之前要按结果拒绝（冲突与检查的
+   * 详情由应用写），以及应用在候选写下附表之前检查它时用。
+   *
+   * @param partition - 分区
+   * @param sourceRef - 来源引用
+   * @param resolutions - 冲突选择；一键合并不带
+   * @throws {@link TeamCommitError} `state`（`no_workbench`、`no_source`、`no_trunk`）、`limit`（`too_many_records`）、`ancestry`、
+   *   `invalid`（冲突选择不合规），与生成候选相同
+   */
+  readCandidatePreview(
+    partition: TeamCommitPartition,
+    sourceRef: string,
+    resolutions: readonly TeamResolution[]
+  ): Promise<TeamCandidatePreview>;
 };
+
+/**
+ * 候选的预览（{@link TeamHookReads.readCandidatePreview}）：共同起点与两个头、没有被选择覆盖的冲突、检查发现、结果相对主干头的增量与摘要指纹。
+ *
+ * @public
+ */
+export interface TeamCandidatePreview {
+  /** 共同起点 B */
+  readonly base: string;
+  /** 来源头 S */
+  readonly source: string;
+  /** 主干头 T */
+  readonly target: string;
+  readonly conflicts: readonly TeamConflict[];
+  readonly findings: readonly TeamCheckFinding[];
+  readonly delta: TeamRecordDelta;
+  readonly digest: string;
+}
 
 /**
  * 每个钩子都拿到的上下文。
@@ -815,7 +854,27 @@ export function hookReadsOf(store: TeamPullStore): TeamHookReads {
     listPulls: (partition, limit) => copy(store.listPulls(partition, limit)),
     readCandidates: (partition, ids) => copy(store.readCandidates(partition, ids)),
     readReviews: (partition, pullId) => copy(store.readReviews(partition, pullId)),
-    readPull: (partition, pullId) => copy(store.readPull(partition, pullId, false))
+    readPull: (partition, pullId) => copy(store.readPull(partition, pullId, false)),
+    readCandidatePreview: async (partition, sourceRef, resolutions) => {
+      const workbench = await store.readWorkbench(partition);
+      demandCommit(workbench, 'state', '这个分区还没有登记工作台', { problem: 'no_workbench' });
+      const [source, target] = await Promise.all([
+        store.readHead(partition, sourceRef),
+        store.readHead(partition, workbench.trunk)
+      ]);
+      demandCommit(source, 'state', '来源引用不存在', { problem: 'no_source' });
+      demandCommit(target, 'state', '主干不存在', { problem: 'no_trunk' });
+      const computed = await computeTeamCandidate(store, partition, workbench, { source, target }, resolutions);
+      return structuredClone({
+        base: computed.base,
+        source,
+        target,
+        conflicts: computed.conflicts,
+        findings: computed.findings,
+        delta: computed.delta,
+        digest: computed.digest
+      });
+    }
   };
 }
 
