@@ -215,6 +215,10 @@ export interface PullRequest {
   description: string;
   target: 'shared';
   status: 'draft' | 'review' | 'closed' | 'merged';
+  /**
+   * 修订号。客户端读到的是平台 PR 的修订号（`TeamPull.revision`，ADMIN-US-290 阶段 E2，D-49 第 2 项）：改状态、生成预览、开关自动合并与合并
+   * 的命令把它作 `expectedRevision` 发给平台；服务端只有 Admin 的代码仍读 `pull_meta.revision`（Admin 的编号），两者不是同一个数。
+   */
   revision: number;
   candidateId: string | null;
   subscribers: string[];
@@ -937,12 +941,12 @@ export interface AuditPage {
   nextBefore: string | null;
 }
 /**
- * 变更请求的一页（ADMIN-US-265「我发起的」「全部」，读取函数 `admin_pr_page`）：`prs` 按写入顺序从新到旧；`nextBefore` 是本页最旧一条的
- * 写入顺序，继续往前读时作游标，没有更早的时为 null。
+ * 变更请求的一页（ADMIN-US-265「我发起的」「全部」，平台命令入口的 `GET pull-page`，ADMIN-US-290 阶段 E2）：`prs` 按更新时间从新到旧；
+ * `nextBefore` 是平台交回的游标，继续往前读时原样带回，没有更早的时为 null。
  */
 export interface PrPage {
   prs: PullRequest[];
-  nextBefore: number | null;
+  nextBefore: string | null;
 }
 interface Operation {
   operationId: string;

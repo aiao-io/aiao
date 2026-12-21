@@ -3,6 +3,7 @@ import { demand, type AuditQuery, type HistoryQuery, type Identity, type Task } 
 import { readPageSize } from '../read-source.js';
 import { CollaborationReader, type WorkspaceEntry } from '../reader.js';
 import { taskOf, type SucceededTaskRow } from '../rows.js';
+import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import type { ReferenceSummary } from './reference.testing.js';
 
@@ -13,7 +14,8 @@ import type { ReferenceSummary } from './reference.testing.js';
  * （浏览器只按需读其中的一部分）。
  */
 export function pgReads(pool: Pool) {
-  const reader = (user: Identity) => new CollaborationReader(() => pgReadSource(pool, user.id));
+  const reader = (user: Identity) =>
+    new CollaborationReader(() => pgReadSource(pool, user.id), pgPlatformReads(pool, user.id));
   const entry = (teamId: string, appId: string): WorkspaceEntry => ({ teamId, appId, name: teamId });
   /** 工作区的全部任务（团队页只带本人的与 PR 用到的，断言要看全部）。 */
   const allTasks = async (user: Identity, teamId: string, appId: string): Promise<Task[]> => {
@@ -45,6 +47,19 @@ export function pgReads(pool: Pool) {
     });
     return rows.map(taskOf);
   };
+  /**
+   * 变更请求的 Admin 修订号（`pull_meta.revision`）：上移命令的服务端路径还按它核对预期修订号（阶段 E2 收尾换成平台的修订号），读取层交回的是平台的
+   * 修订号（客户端发平台命令时作预期值，D-49 第 2 项）；驱动上移命令的用例按 Admin 的取。
+   */
+  const adminRevisions = async (teamId: string, appId: string) =>
+    new Map(
+      (
+        await pool.query<{ pull_id: string; revision: number }>(
+          'SELECT pull_id, revision FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2',
+          [teamId, appId]
+        )
+      ).rows.map(row => [row.pull_id, row.revision])
+    );
   const reads = {
     reader,
     /** 当前账号可访问的团队与应用。 */
@@ -61,6 +76,7 @@ export function pgReads(pool: Pool) {
       });
       const details = await Promise.all(team.prs.map(pr => reader(user).prDetail(workspace, pr, team)));
       const notices = team.notices;
+      const revisions = await adminRevisions(teamId, appId);
       return {
         teamId: team.teamId,
         appId: team.appId,
@@ -72,7 +88,7 @@ export function pgReads(pool: Pool) {
         policy: team.policy,
         members: team.members,
         tasks: await allTasks(user, teamId, appId),
-        prs: team.prs,
+        prs: team.prs.map(pr => ({ ...pr, revision: revisions.get(pr.id)! })),
         candidates: Object.assign({}, ...details.map(detail => detail.candidates)),
         reviews: details.flatMap(detail => detail.reviews),
         threads: details.flatMap(detail => detail.threads),

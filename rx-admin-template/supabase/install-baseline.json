@@ -693,6 +693,16 @@
         "admin_collaboration": []
       }
     },
+    "admin_candidate_meta": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
     "admin_candidates": {
       "kind": "v",
       "rls": false,
@@ -793,7 +803,27 @@
         "admin_collaboration": []
       }
     },
+    "admin_pull_meta": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
     "admin_receipts": {
+      "kind": "v",
+      "rls": false,
+      "privileges": {
+        "authenticated": ["SELECT"],
+        "anon": [],
+        "rx_team_commands": [],
+        "admin_collaboration": []
+      }
+    },
+    "admin_review_meta": {
       "kind": "v",
       "rls": false,
       "privileges": {
@@ -1254,6 +1284,11 @@
       "type": 93,
       "enabled": true
     },
+    "admin_candidate_meta.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
     "admin_candidates.reject_write": {
       "function": "admin_private.reject_projection_write()",
       "type": 93,
@@ -1319,7 +1354,17 @@
       "type": 93,
       "enabled": true
     },
+    "admin_pull_meta.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
     "admin_receipts.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "admin_review_meta.reject_write": {
       "function": "admin_private.reject_projection_write()",
       "type": 93,
       "enabled": true

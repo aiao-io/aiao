@@ -299,7 +299,12 @@ function mapShape(value: unknown): Shape {
  * F3、C13），读取函数交出的合并版本单元里 `transaction_id` / `transactionId` 由只有 null 变成 null 或文本。核对时先确认金样在那个位置确实
  * 是旧值，再换成新值整体比对。
  */
-const shapeDeltas: readonly { readonly path: readonly string[]; readonly golden: Shape; readonly now: Shape }[] = [
+const shapeDeltas: readonly {
+  readonly path: readonly string[];
+  readonly golden: Shape;
+  /** 现在的结构；没有（`undefined`）表示这个键被去掉了。 */
+  readonly now: Shape | undefined;
+}[] = [
   {
     path: ['shapes', 'admin_commit_changes', 'array', 'object', 'transaction_id'],
     golden: 'null',
@@ -320,8 +325,65 @@ const shapeDeltas: readonly { readonly path: readonly string[]; readonly golden:
     ],
     golden: 'null',
     now: { anyOf: ['null', 'string'] }
+  },
+  // 阶段 E2（D-49 第 1 项）：分支概览只读 Admin 的分支登记与平台的公开读取，名下最近的变更请求（request）改由客户端向平台命令入口取，函数不再交回它
+  {
+    path: ['shapes', 'admin_branch_overview', 'object', '<id>', 'object', 'request'],
+    golden: { object: { id: 'string', status: 'string', title: 'string' } },
+    now: undefined
   }
 ];
+
+/**
+ * 阶段 E2 新增的三个 Admin 附表只读投影（D-49 第 2 项，迁移 `202612200290_team_storage.sql`）：变更请求、候选与审核的 Admin 部分，客户端在平台命令入口的
+ * GET 之外读它们。它们不在阶段 C 之前录下的金样里，核对金样时先分出来，契约（列、`security_barrier`、权限）在下面单独写明。
+ */
+const addedRelations: Readonly<Record<string, readonly string[]>> = {
+  admin_pull_meta: ['team_id', 'app_id', 'id', 'candidate_id', 'subscribers'],
+  admin_candidate_meta: [
+    'team_id',
+    'app_id',
+    'id',
+    'pr_id',
+    'base',
+    'source',
+    'target',
+    'schema_version',
+    'policy_version',
+    'resolutions',
+    'conflicts',
+    'checks',
+    'actor_id',
+    'at',
+    'changes',
+    'seq',
+    'overrides',
+    'approval_base_id'
+  ],
+  admin_review_meta: ['team_id', 'app_id', 'pr_id', 'seq', 'id', 'source', 'revision', 'stage_id']
+};
+/** 目录里去掉阶段 E2 新增的投影，并核对它们的契约：只读视图、`security_barrier`、只给登录账号读、列如上。 */
+function withoutAdded(listed: Awaited<ReturnType<typeof catalog>>): Awaited<ReturnType<typeof catalog>> {
+  type Described = {
+    name: string;
+    kind: string;
+    securityBarrier: boolean;
+    columns: { name: string; type: string }[];
+    privileges: Record<string, string[]>;
+  };
+  const added = listed.relations.filter(relation => Object.hasOwn(addedRelations, relation.name)) as Described[];
+  expect(added.map(relation => relation.name).sort()).toEqual(Object.keys(addedRelations).sort());
+  for (const relation of added) {
+    expect(relation.kind, relation.name).toBe('view');
+    expect(relation.securityBarrier, relation.name).toBe(true);
+    expect(relation.privileges, relation.name).toEqual({ anon: [], authenticated: ['SELECT'] });
+    expect(
+      relation.columns.map(column => column.name),
+      relation.name
+    ).toEqual(addedRelations[relation.name]);
+  }
+  return { ...listed, relations: listed.relations.filter(relation => !Object.hasOwn(addedRelations, relation.name)) };
+}
 
 /** 金样换上差异项：位置必须找得到、金样必须是旧值。 */
 function withShapeDeltas<T>(expected: T): T {
@@ -332,7 +394,8 @@ function withShapeDeltas<T>(expected: T): T {
       .reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], copy) as Record<string, unknown>;
     const last = delta.path.at(-1) as string;
     expect(parent[last], `golden shape at ${delta.path.join('.')}`).toEqual(delta.golden);
-    parent[last] = delta.now;
+    if (delta.now === undefined) delete parent[last];
+    else parent[last] = delta.now;
   }
   return copy;
 }
@@ -355,14 +418,14 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
   it('读取路径的目录、列、权限与函数签名与金样相同（存储切到 rx_team 之后）', async () => {
     if (capturing) return;
     const recorded = JSON.parse(await readFile(goldenFile, 'utf8')) as Awaited<ReturnType<typeof catalog>>;
-    const listed = await catalog(db.pool);
+    const listed = withoutAdded(await catalog(db.pool));
     expect(listed).toEqual({ relations: recorded.relations, functions: recorded.functions });
   });
 
   it('读取路径的目录、列、权限与读取函数的结构与金样相同', { timeout: 300_000 }, async () => {
     const context = goldenContext(db, new CollaborationRepository(db.pool));
     const seed = await seeded(context);
-    const listed = await catalog(db.pool);
+    const listed = withoutAdded(await catalog(db.pool));
     const reads = readsOf(seed);
     const shapes: Record<string, Shape> = {};
     for (const fn of [...new Set(listed.functions.map(row => row.name))]) {

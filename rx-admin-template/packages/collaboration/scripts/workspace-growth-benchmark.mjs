@@ -41,6 +41,7 @@ import { installAdmin } from '../dist/server/server/install.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
+import { pgPlatformReads } from './pg-platform-reads.mjs';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';
@@ -540,7 +541,7 @@ async function main() {
   try {
     const pool = await startDatabase(cleanups);
     const repository = new CollaborationRepository(pool);
-    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id));
+    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id), pgPlatformReads(pool, admin.id));
     await repository.initialize(seed);
     const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));
     // 共享分支的根：初始化时写下的 baseline 提交，还没有合并时共享头就是它

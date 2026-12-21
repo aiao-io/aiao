@@ -20,6 +20,7 @@ import { CollaborationReader } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { rewriteAsLegacyMerge } from './legacy-shape-fixture.js';
+import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { teamRefLockKey } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
@@ -764,7 +765,7 @@ describe('阶段 C 收尾：接替过的分支的一键合并与压缩合并之�
     const branch = await pushedBranch(space, owner);
     const merged = (await mergeBranch(space, owner, branch.taskId, branch.head, '合并分支')) as { head: string };
     const entry = { ...space.partition, name: 'Legacy' };
-    const reader = new CollaborationReader(() => pgReadSource(db.pool, owner.id));
+    const reader = new CollaborationReader(() => pgReadSource(db.pool, owner.id), pgPlatformReads(db.pool, owner.id));
     const root = branch.base;
     expect((await reader.exchange(entry, { branch: adminTrunk }, [], 100)).commits.map(c => c.commitId)).toEqual([
       root,

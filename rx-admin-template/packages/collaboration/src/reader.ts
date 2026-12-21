@@ -1,4 +1,5 @@
-import { parseCommitExchangeRecord, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
+import { teamPullPageLimit, type TeamPull, type TeamPullPageQuery, type TeamReview } from '@aiao/rx-plugin-team';
+import { type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { lineageBlockers, lineageLimit, stageProgress } from './approval.js';
 import {
   candidateContent,
@@ -23,6 +24,7 @@ import {
 import {
   auditPageSize,
   auditSummarySize,
+  CollaborationError,
   demand,
   prPageSize,
   type Audit,
@@ -54,6 +56,16 @@ import {
   type Task,
   type WorkspaceUsage
 } from './model.js';
+import {
+  platformFailure,
+  pullRowOf,
+  reviewRowOf,
+  statusOf,
+  taskIdOf,
+  type PlatformReads,
+  type PullMetaRow,
+  type ReviewMetaRow
+} from './platform-reads.js';
 import { readPageSize, type Filter, type ReadSource } from './read-source.js';
 import { sortRecords } from './records.js';
 import {
@@ -65,12 +77,9 @@ import {
   invitationOf,
   noticeOf,
   noticeRowOf,
-  prColumns,
   previewColumns,
   previewOf,
   prOf,
-  prRowOf,
-  reviewColumns,
   reviewOf,
   taskOf,
   taskRowOf,
@@ -81,7 +90,6 @@ import {
   type InvitationRow,
   type NoticePageRow,
   type PreviewRow,
-  type PrPageRow,
   type PrRow,
   type ReviewRow,
   type SucceededTaskRow,
@@ -134,8 +142,8 @@ export interface TeamPage {
   quota: QuotaOverride;
 }
 /**
- * 一条已登记分支的概览（ADMIN-US-253 分支页的一行）：只读读取函数 `admin_branch_overview` 现算，两个计数各自最多数到 101（超过 100 时
- * 界面显示「100+」），成本与分支和主干的历史长度无关。
+ * 一条已登记分支的概览（ADMIN-US-253 分支页的一行）：领先、落后与推送时间由只读读取函数 `admin_branch_overview` 现算（只读 Admin 的分支登记与
+ * 平台的公开读取），两个计数各自最多数到 101（超过 100 时界面显示「100+」），成本与分支和主干的历史长度无关；名下最近的变更请求取自平台命令入口。
  */
 export interface BranchOverview {
   /** 领先：云端分支头沿第一父链回到分支起点经过的版本数（不含起点），最多 101 */
@@ -260,14 +268,26 @@ const recordsPerCall = 1000;
 /** 按给定的批大小分批；没有元素时没有批次。 */
 const chunksOf = <T>(items: readonly T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
-/** 读取函数 `admin_commit_exchange` 的结果：分支此刻的头（分支不存在时为 null）、这一页的交换记录（JSON 形态）与是否还有。 */
-interface ExchangeRows {
-  head: string | null;
-  more: boolean;
-  /** 还要下发的版本数（含本页，ADMIN-US-239）；上一版服务端没有这个字段 */
-  remaining?: number;
-  commits: unknown[];
+/** 同时发给平台命令入口的读取至多几个（按标识逐个读 PR、候选与来源分支名下的变更请求时分批并行）。 */
+const platformConcurrency = 8;
+/** 平台版本历史的合并版本按页扫描找来源变更请求时至多扫几页，扫不到的再按标识逐个读。 */
+const mergedScanPages = 3;
+/** 分批并行：每批至多 {@link platformConcurrency} 个同时进行，结果按输入顺序。 */
+async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const found: R[] = [];
+  for (const batch of chunksOf(items, platformConcurrency)) found.push(...(await Promise.all(batch.map(work))));
+  return found;
 }
+/** 变更请求的先后键：平台的创建时间（毫秒精度的 ISO 8601，可直接比较）与标识。平台的 PR 没有序号，按创建先后排列用它。 */
+type CreatedKey = readonly [createdAt: string, id: string];
+const createdKey = (pull: Pick<TeamPull, 'createdAt' | 'pullId'>): CreatedKey => [pull.createdAt, pull.pullId];
+const byCreated = (a: CreatedKey, b: CreatedKey) =>
+  a[0] < b[0] ? -1
+  : a[0] > b[0] ? 1
+  : a[1] < b[1] ? -1
+  : a[1] > b[1] ? 1
+  : 0;
+const byCreatedPull = (a: TeamPull, b: TeamPull) => byCreated(createdKey(a), createdKey(b));
 /**
  * 下发接口要读的分支：共享分支，或某个任务分支。每页最多 {@link exchangePageSize}.maximum 个提交。
  */
@@ -361,11 +381,12 @@ const auditView = 'admin_audit_events';
  */
 const auditPageFunction = 'admin_audit_page';
 /**
- * 团队页三个窗口的读取函数（迁移 `202612090248_team_page_windows.sql`，ADMIN-US-248 AC#1）：最近的变更请求、本人的分支与本人的通知。
- * 投影是 security_barrier 视图，经它取「按 seq 倒序的前若干条」时排序与上限推不进去，读取耗时随已合并的分支与变更请求数增长；
- * 读取函数先判定一次成员资格再走索引，每页的成本只与页大小有关。交回的行是紧凑写法（`rows.ts` 的 {@link prRowOf} 等按约定还原）。
+ * 团队页两个窗口的读取函数（迁移 `202612090248_team_page_windows.sql`，ADMIN-US-248 AC#1）：本人的分支与本人的通知（最近的变更请求自阶段 E2 起
+ * 读平台命令入口的 `GET pull-page`，不再经读取函数）。投影是 security_barrier 视图，经它取「按 seq 倒序的前若干条」时排序与上限推不进去，
+ * 读取耗时随已合并的分支与变更请求数增长；读取函数先判定一次成员资格再走索引，每页的成本只与页大小有关。交回的行是紧凑写法
+ * （`rows.ts` 的 {@link taskRowOf} 等按约定还原）。
  */
-const windowFunctions = { prs: 'admin_pr_page', tasks: 'admin_task_page', notices: 'admin_notice_page' } as const;
+const windowFunctions = { tasks: 'admin_task_page', notices: 'admin_notice_page' } as const;
 /** 按动作筛选时一次至多带几个动作名（与读取函数的上限相同）。 */
 const auditActionLimit = 32;
 /** 动作名的格式（与命令入口的标识规则相同）。 */
@@ -410,9 +431,13 @@ function auditFilterOf(query: AuditQuery): Pick<AuditSlice, 'actions' | 'actorId
   return { actions: actions ?? null, actorId: actorId ?? null };
 }
 type Sequenced = { seq: string | number };
-/** 拦截项推导时读的 PR 列（ADMIN-US-262 AC#13、AC#14）：同一条分支与来源链上各条分支上的 PR。 */
-type BranchPrRow = Pick<PullRequest, 'id' | 'title' | 'status'> & { task_id: string } & Sequenced;
-const branchPrColumns = ['id', 'title', 'status', 'task_id', 'seq'];
+/**
+ * 拦截项推导时读的 PR（ADMIN-US-262 AC#13、AC#14）：同一条分支与来源链上各条分支上的 PR；先后按平台的创建时间（`createdAt`，见
+ * {@link byCreated}）。
+ */
+type BranchPrRow = Pick<PullRequest, 'id' | 'title' | 'status'> & { task_id: string; createdAt: string };
+/** Admin 附表投影 `admin_review_meta` 读的列。 */
+const reviewMetaColumns = ['pr_id', 'seq', 'id', 'source', 'revision', 'stage_id'];
 /**
  * 来源链上的一条分支（读的列，ADMIN-US-262 AC#14）：标识、名称与它另存所依据的分支，以及被它接替的分支（ADMIN-US-256，与 `approval.ts`
  * 的 `originOf()` 同一口径）。
@@ -430,6 +455,27 @@ const lineageColumns = ['id', 'name', 'origin_task_id', 'succeeded_from', 'owner
 /** 来源链上的上一条：另存所依据的分支，或被它接替的分支。 */
 const lineageOrigin = (row: LineageRow): string | null => row.origin_task_id ?? row.succeeded_from;
 const bySeq = (a: Sequenced, b: Sequenced) => Number(a.seq) - Number(b.seq);
+/**
+ * 平台的审核记录配上 Admin 附表里同一个接受顺序的行（审核标识、审核时的来源头、Admin 的审核修订号与阶段），按接受顺序；每条审核都有附表的行，
+ * 没有即数据不一致。
+ *
+ * @param prId - 审核所属的变更请求
+ * @param reviews - 平台的审核记录
+ * @param metas - 这个变更请求在 Admin 附表里的审核行
+ * @returns 审核行（带接受顺序）
+ */
+function reviewRowsOf(
+  prId: string,
+  reviews: readonly TeamReview[],
+  metas: readonly ReviewMetaRow[]
+): (ReviewRow & Sequenced)[] {
+  const bySequence = new Map(metas.map(meta => [Number(meta.seq), meta]));
+  return reviews.map(review => {
+    const meta = bySequence.get(review.seq);
+    demand(meta, 'unavailable', '审核缺少 Admin 的附表行', { prId, seq: review.seq });
+    return { ...reviewRowOf(review, prId, meta), seq: review.seq };
+  });
+}
 /**
  * 按分支推导的拦截项（ADMIN-US-262 AC#13、AC#14，契约 C12）：这一条与这条分支、来源链上其余各条的审核记录按写入顺序（seq）合在一起、讨论按
  * 创建顺序，按 `approval.ts` 的 `lineageBlockers()` 判定——撤回或关闭的那几条上、另存所依据的分支上仍生效的同样拦着；另列出拦截项所在的其他
@@ -466,7 +512,7 @@ function branchGovernance(
   const where = new Set([...found.reviews, ...found.threads].map(item => item.prId));
   const requests = lineage
     .flatMap(task => others.filter(row => row.task_id === task.id && where.has(row.id)).map(row => ({ row, task })))
-    .sort((a, b) => bySeq(a.row, b.row))
+    .sort((a, b) => byCreated([a.row.createdAt, a.row.id], [b.row.createdAt, b.row.id]))
     .map(({ row, task }) => ({ id: row.id, title: row.title, status: row.status, taskId: task.id, branch: task.name }));
   return {
     prId: pr.id,
@@ -480,14 +526,24 @@ function branchGovernance(
 export const pathPageSize = 100;
 
 /**
- * 协作数据的只读访问：浏览器经 Supabase 的只读投影读取团队页、PR 详情、通知、审计、回执与数据模式，提交与候选的内容
- * 由提交图在客户端推导（与服务端同一份 `derive.ts`）。全部不加锁、不写库，可见范围由投影的成员资格条件裁决：
+ * 协作数据的只读访问：浏览器经 Supabase 的只读投影读取团队页、通知、审计与数据模式，变更请求、候选、审核、收件箱、回执与提交下发读平台
+ * （命令入口的 GET 与平台的下载函数，ADMIN-US-290 阶段 E2，D-49）再与 Admin 附表的只读投影按标识拼起来；提交与候选的内容由提交图在客户端
+ * 推导（与服务端同一份 `derive.ts`）。全部不加锁、不写库，可见范围由投影的成员资格条件与平台的成员校验裁决：
  * 工作区行读不到（不是成员、被撤权或工作区不存在）即按无权访问处理。
  * 多条查询组成的读取按「先读工作区行、再读其余部分」的顺序发出，其余部分都不早于工作区行里的修订号。
  */
 export class CollaborationReader {
-  /** @param source 返回当前的读取来源；浏览器里随认证客户端建立，测试里直连数据库。 */
-  constructor(private readonly source: () => ReadSource) {}
+  /** 已合并的平台 PR（按工作台与标识缓存）：合并之后标题与来源都不再变，版本来源与历史页反复要用。 */
+  private readonly mergedCache = new Map<string, TeamPull>();
+
+  /**
+   * @param source 返回当前的读取来源；浏览器里随认证客户端建立，测试里直连数据库。
+   * @param platform 返回平台的读取入口（命令入口的 GET 与提交下发）；浏览器里用 {@link browserPlatformReads}，测试里是替身或进程内的命令入口。
+   */
+  constructor(
+    private readonly source: () => ReadSource,
+    private readonly platform: () => PlatformReads
+  ) {}
 
   /**
    * 当前账号可访问的团队与应用，按团队、应用排序。工作区投影没有写入顺序列，按偏移每页 {@link readPageSize} 行翻页，
@@ -514,9 +570,9 @@ export class CollaborationReader {
   /**
    * 某成员名下进行中的分支数与进行中的变更请求数（ADMIN-US-241 移除成员的确认框，C09 的口径）。不用团队页窗口内的列表：
    * 窗口之外的会漏，所以现读——分支按 `owner_id`（状态行里的当前所有者，ADMIN-US-253）翻页读完只读投影 `admin_tasks` 的标识、「被谁接替」
-   * 与归档、删除时间，去掉已被接替的（ADMIN-US-256，同已合并是终态）与已归档、已删除的（ADMIN-US-253），再按任务标识分批读 `admin_prs` 的
-   * 状态：去掉其中已有已合并变更请求的分支；变更请求数是这些分支（含已归档的）名下未送审与审核中的变更请求，按来源分支的当前所有者计、
-   * 不按作者（ADMIN-US-254，C09）。与服务端的计数（`pg-workspace.ts` 的 `ownedWork()`）同一口径。
+   * 与归档、删除时间，去掉已被接替的（ADMIN-US-256，同已合并是终态）与已归档、已删除的（ADMIN-US-253），再按分支向平台读它名下的变更请求
+   * （`GET pull-page` 按来源引用筛，ADMIN-US-290 阶段 E2）：去掉其中已有已合并变更请求的分支；变更请求数是这些分支（含已归档的）名下未送审与
+   * 审核中的变更请求，按来源分支的当前所有者计、不按作者（ADMIN-US-254，C09）。与服务端的计数（`pg-workspace.ts` 的 `ownedWork()`）同一口径。
    *
    * @param workspace - 工作台
    * @param userId - 成员的用户标识
@@ -534,20 +590,16 @@ export class CollaborationReader {
       'deleted_at'
     ]);
     const live = owned.filter(task => task.succeeded_by === null && task.deleted_at === null);
-    const ids = live.map(task => task.id);
     const merged = new Set<string>();
     let requests = 0;
-    for (let start = 0; start < ids.length; start += idsPerRequest) {
-      const rows = await this.source().rows<{ task_id: string; status: string }>('admin_prs', {
-        columns: ['task_id', 'status'],
-        where: {
-          ...scope,
-          task_id: { in: ids.slice(start, start + idsPerRequest) },
-          status: { in: ['draft', 'review', 'merged'] }
-        }
-      });
-      for (const row of rows) if (row.status === 'merged') merged.add(row.task_id);
-      requests += rows.filter(row => row.status !== 'merged').length;
+    for (const { id, pulls } of await this.branchPulls(
+      workspace,
+      live.map(task => task.id)
+    )) {
+      for (const pull of pulls) {
+        if (pull.state === 'merged') merged.add(id);
+        if (pull.state === 'open') requests++;
+      }
     }
     const branches = live.filter(task => task.archived_at === null && !merged.has(task.id)).length;
     return { branches, requests };
@@ -565,63 +617,55 @@ export class CollaborationReader {
     const owned = (
       await this.all<SucceededTaskRow & Sequenced>('admin_tasks', { ...scope, owner_id: { eq: userId } }, taskColumns)
     ).filter(task => task.succeeded_by === null && task.deleted_at === null);
-    const ids = owned.map(task => task.id);
-    const prs: (PrRow & Sequenced)[] = [];
-    for (let start = 0; start < ids.length; start += idsPerRequest)
-      prs.push(
-        ...(await this.source().rows<PrRow & Sequenced>('admin_prs', {
-          columns: [...prColumns, 'seq'],
-          where: {
-            ...scope,
-            task_id: { in: ids.slice(start, start + idsPerRequest) },
-            status: { in: ['draft', 'review', 'merged'] }
-          }
-        }))
-      );
-    const merged = new Set(prs.filter(pr => pr.status === 'merged').map(pr => pr.task_id));
+    const pulls = (
+      await this.branchPulls(
+        workspace,
+        owned.map(task => task.id)
+      )
+    ).flatMap(({ pulls }) => pulls);
+    const merged = new Set(pulls.filter(pull => pull.state === 'merged').map(pull => taskIdOf(pull.sourceRef)));
+    const open = pulls.filter(pull => pull.state === 'open').sort(byCreatedPull);
     return {
       tasks: owned.filter(task => task.archived_at === null && !merged.has(task.id)).map(taskOf),
-      prs: prs
-        .filter(pr => pr.status !== 'merged')
-        .sort(bySeq)
-        .map(prOf)
+      prs: (await this.prRowsOf(workspace, open)).map(prOf)
     };
   }
   /**
    * 进行中的变更请求数（ADMIN-US-243 保存主干保护前的确认框）：未送审与审核中的变更请求，改档会让它们的合并预览与已有批准过期。
-   * 只读计数（只读投影 `admin_prs` 按状态计数），不用团队页窗口内的列表：窗口之外的会漏。
+   * 读平台命令入口里打开着的变更请求并数一遍（`GET pull-page` 按状态筛、翻页读完），不用团队页窗口内的列表：窗口之外的会漏。
    *
    * @param workspace - 工作台
    * @returns 进行中的变更请求数
    */
-  openRequests(workspace: WorkspaceEntry): Promise<number> {
-    return this.source().count('admin_prs', { ...this.scope(workspace), status: { in: ['draft', 'review'] } });
+  async openRequests(workspace: WorkspaceEntry): Promise<number> {
+    return (await this.pullsOf(workspace, { state: 'open' })).length;
   }
   /**
-   * 团队页：工作区行之后，成员、邀请（只有管理者读得到）、最近的 PR、本人最近的任务与通知并行读取（三个窗口经读取函数，
-   * {@link windowFunctions}），再按标识补读 `window.prIds` 里不在窗口内的 PR，最后补读这些 PR 的来源任务与 `window.taskIds` 里不在窗口内的
-   * 任务，同时按标识补读其中审核中变更请求当前预览的五列摘要（ADMIN-US-262「预览待刷新」，{@link previewColumns}）。
-   * 体积只与窗口大小、成员数与要带上的标识数有关，与讨论、审核、通知与提交的总条数无关；读取耗时同样与已合并的分支与变更请求数无关。
+   * 团队页：工作区行之后，成员、邀请（只有管理者读得到）、最近的 PR、本人最近的任务与通知并行读取（PR 窗口经平台命令入口的 `GET pull-page`，
+   * 分支与通知窗口经读取函数 {@link windowFunctions}），再按标识补读 `window.prIds` 里不在窗口内的 PR（平台的 `GET pulls/:id`），把 PR 与
+   * Admin 附表的订阅者按标识拼起来（`admin_pull_meta`），最后补读这些 PR 的来源任务与 `window.taskIds` 里不在窗口内的任务，同时按标识补读
+   * 其中审核中变更请求当前预览的五列摘要（ADMIN-US-262「预览待刷新」，{@link previewColumns}，读 `admin_candidate_meta`，不读变更内容）。
+   * PR 按平台的更新时间取最近的 `window.prs` 个，返回时按创建先后排列；体积只与窗口大小、成员数与要带上的标识数有关，与讨论、审核、通知与提交的
+   * 总条数无关；读取耗时同样与已合并的分支与变更请求数无关。
    */
   async team(workspace: WorkspaceEntry, userId: string, window: TeamWindow): Promise<TeamPage> {
     const row = await this.workspaceRow(workspace);
     const scope = this.scope(workspace);
     const args = { p_team_id: workspace.teamId, p_app_id: workspace.appId };
-    const [members, invitations, prs, mine, notices] = await Promise.all([
+    const [members, invitations, recent, mine, notices] = await Promise.all([
       this.all<MemberRow & Sequenced>('admin_members', scope, ['user_id', 'email', 'permissions', 'generation', 'seq']),
       this.all<InvitationRow & Sequenced>('admin_invitations', scope, invitationColumns),
-      this.functionWindow<PrPageRow>(windowFunctions.prs, args, window.prs),
+      this.pullWindow(workspace, window.prs),
       this.functionWindow<TaskPageRow>(windowFunctions.tasks, { ...args, p_owner_id: userId }, window.tasks),
       this.notices(workspace, userId, window.notices)
     ]);
-    const listed = new Set(prs.rows.map(pr => pr.id));
-    const pinned = await this.byIds<PrRow & Sequenced>(
-      'admin_prs',
-      scope,
-      [...prColumns, 'seq'],
+    const listed = new Set(recent.pulls.map(pull => pull.pullId));
+    const pinned = await this.pullsById(
+      workspace,
       [...new Set(window.prIds)].filter(id => !listed.has(id))
     );
-    const prRows = [...prs.rows.map(prRowOf), ...pinned].sort((a, b) => Number(a.seq) - Number(b.seq));
+    const pulls = [...recent.pulls, ...pinned].sort(byCreatedPull);
+    const prRows = await this.prRowsOf(workspace, pulls);
     const owned = mine.rows.map(task => taskRowOf(task, userId));
     const known = new Set(owned.map(task => task.id));
     // 移交通知（ADMIN-US-254）指向的分支一并读进团队页：通知行按它此刻的待接收移交写明待答复、已撤回或已失效
@@ -632,9 +676,9 @@ export class CollaborationReader {
     const reviewing = prRows.flatMap(pr =>
       pr.status === 'review' && pr.candidate_id !== null ? [pr.candidate_id] : []
     );
-    const [others, previews] = await Promise.all([
+    const [others, stamps] = await Promise.all([
       this.byIds<SucceededTaskRow & Sequenced>('admin_tasks', scope, taskColumns, wanted),
-      this.byIds<PreviewRow>('admin_candidates', scope, previewColumns, reviewing)
+      this.byIds<PreviewRow>('admin_candidate_meta', scope, previewColumns, reviewing)
     ]);
     const tasks = [...owned, ...others].sort((a, b) => Number(a.seq) - Number(b.seq));
     return {
@@ -660,8 +704,8 @@ export class CollaborationReader {
       invitations: invitations.map(invitationOf),
       tasks: tasks.map(taskOf),
       prs: prRows.map(prOf),
-      previews: Object.fromEntries(previews.map(row => [row.id, previewOf(row)])),
-      earlier: { prs: prs.earlier, tasks: mine.earlier },
+      previews: Object.fromEntries(stamps.map(row => [row.id, previewOf(row)])),
+      earlier: { prs: recent.earlier, tasks: mine.earlier },
       notices,
       auditCount: Number(row.audit_count),
       usage: { versions: Number(row.mainline_versions), storage: Number(row.storage_bytes) },
@@ -677,7 +721,8 @@ export class CollaborationReader {
     return { revision: Number(row.revision), auditCount: Number(row.audit_count), head: row.head };
   }
   /**
-   * 一个 PR 的详情：候选（不含变更）、审核记录与讨论（含评论），各自按写入顺序全部读取；当前候选的阶段进度按 `approval.ts` 的规则，用团队页的
+   * 一个 PR 的详情：候选（不含变更）、审核记录与讨论（含评论），各自按写入顺序全部读取——审核记录读平台命令入口（`GET pulls/:id` 带全部审核），审核标识与
+   * Admin 的审核修订号、阶段读 Admin 附表的只读投影 `admin_review_meta`，按接受顺序拼起来（ADMIN-US-290 阶段 E2）；候选读 `admin_candidate_meta`；当前候选的阶段进度按 `approval.ts` 的规则，用团队页的
    * 成员与策略推导。拦着合并的阻塞意见与必须处理讨论按分支推导（ADMIN-US-262 AC#13、AC#14）：同时读这条分支与它名下的 PR；它是另存出来的时
    * 沿来源链逐条读来源分支与它们名下的 PR，最多读到深度上限，超过时不再往前读、`governance.lineageTooLong` 写明来源链过长
    * （RV-01a239c809df74599b501219fa5b274d）；其余要判定的几条另读它们的审核记录与未解决的必须处理讨论（{@link branchGovernance}）。
@@ -688,15 +733,17 @@ export class CollaborationReader {
     team: { members: readonly Member[]; policy: Policy }
   ): Promise<PullRequestDetail> {
     const scope = { ...this.scope(workspace), pr_id: { eq: pr.id } };
-    const [candidates, reviews, threads, comments, branch, own, comparisons] = await Promise.all([
-      this.all<CandidateRow & Sequenced>('admin_candidates', scope, [...candidateSummaryColumns, 'seq']),
-      this.all<ReviewRow & Sequenced>('admin_reviews', scope, [...reviewColumns, 'seq']),
+    const [view, candidates, reviewMetas, threads, comments, branch, own, comparisons] = await Promise.all([
+      this.fromPlatform(platform => platform.pulls.read(this.partition(workspace), pr.id)),
+      this.all<CandidateRow & Sequenced>('admin_candidate_meta', scope, [...candidateSummaryColumns, 'seq']),
+      this.all<ReviewMetaRow & Sequenced>('admin_review_meta', scope, reviewMetaColumns),
       this.all<ThreadRow & Sequenced>('admin_threads', scope, threadColumns),
       this.all<CommentRow & Sequenced>('admin_comments', scope, commentColumns),
-      this.all<BranchPrRow>('admin_prs', { ...this.scope(workspace), task_id: { eq: pr.taskId } }, branchPrColumns),
+      this.branchPrs(workspace, [pr.taskId]),
       this.branchRow(workspace, pr.taskId),
       this.all<ComparisonRow & Sequenced>('admin_task_comparisons', scope, [...comparisonColumns, 'seq'])
     ]);
+    const reviews = reviewRowsOf(pr.id, view.reviews, reviewMetas);
     const { chain, tooLong } = await this.lineage(workspace, own);
     const others = [...branch, ...(await this.originPrs(workspace, chain))].filter(row => row.id !== pr.id);
     const elsewhere = await this.elsewhere(workspace, pr.taskId, others);
@@ -750,25 +797,24 @@ export class CollaborationReader {
     return { notices: page.rows.map(row => noticeOf(noticeRowOf(row, userId))), earlier: page.earlier, unread };
   }
   /**
-   * 待我审核（ADMIN-US-265，读取函数 `admin_review_inbox`）：调用者在工作台里待审核的变更请求标识，按写入顺序。口径见迁移
-   * `202612080265_review_inbox.sql`：有审批阶段时按审核资格、排除名单与最近一次结论是否仍针对当前内容，无需审核时是持有合并权的成员等着合并的。
-   * 这是呈现用的读模型，能不能批准仍由引擎裁决。读取函数对不可读的工作区返回 null：没有任何可见的变更请求，按空处理。
+   * 待我审核（ADMIN-US-265）：调用者在工作台里待审核的变更请求标识，读平台命令入口的收件箱（`GET inbox`，ADMIN-US-290 阶段 E2，D-49 第 2 项）：
+   * 他此刻能批准、尚未批准的打开着的变更请求，「能批准」与规则、回避名单与掌舵人由平台连同 Admin 的常设扩展一处裁决；按创建先后排列。
+   * 这是呈现用的读模型，能不能批准仍由引擎裁决。
    *
    * @param workspace - 工作台
    * @returns 变更请求标识
    */
   async reviewInbox(workspace: WorkspaceEntry): Promise<string[]> {
-    const ids = await this.source().call<string[]>('admin_review_inbox', {
-      p_team_id: workspace.teamId,
-      p_app_id: workspace.appId
-    });
-    return ids ?? [];
+    const items = await this.fromPlatform(platform => platform.pulls.inbox(this.partition(workspace)));
+    return items
+      .map(item => item.pull)
+      .sort(byCreatedPull)
+      .map(pull => pull.pullId);
   }
   /**
-   * 变更请求分页（ADMIN-US-265 变更请求页的「我发起的」「全部」两组）：与团队页的窗口同一个读取函数 `admin_pr_page`（迁移
-   * `202612090248_team_page_windows.sql`），多带可选的作者参数 `p_author_id`。从新到旧，`before` 是上一页的 `nextBefore`（本页最旧一条的
-   * 写入顺序，不含），`authorId` 为空时不按作者筛选。每页 1～{@link prPageSize}.maximum 条，多取一条判断还有没有更早的。交回的行是紧凑写法，
-   * 经 `rows.ts` 的 {@link prRowOf} 还原；读取函数只读这一页，体积与工作台里变更请求的总数无关；工作台不可读时报 `forbidden`。
+   * 变更请求分页（ADMIN-US-265 变更请求页的「我发起的」「全部」两组）：平台命令入口的 `GET pull-page`（ADMIN-US-290 阶段 E2，D-49 第 2 项），
+   * 按作者筛（`authorId` 为空时不筛），从新到旧——按平台的更新时间，同一时刻按标识倒序；`before` 是上一页的 `nextBefore`（平台的游标，原样带回）。
+   * 每页 1～{@link prPageSize}.maximum 条，一页的体积与工作台里变更请求的总数无关；订阅者按标识取 Admin 附表（`admin_pull_meta`）。
    *
    * @param workspace - 工作台
    * @param query - 作者（为空时不筛）、游标与条数
@@ -776,22 +822,21 @@ export class CollaborationReader {
    */
   async prPage(
     workspace: WorkspaceEntry,
-    query: { readonly authorId: string | null; readonly before: number | null; readonly limit: number }
+    query: { readonly authorId: string | null; readonly before: string | null; readonly limit: number }
   ): Promise<PrPage> {
     const limit = pageLimit(query.limit, prPageSize);
-    const rows = await this.source().call<PrPageRow[]>(windowFunctions.prs, {
-      p_team_id: workspace.teamId,
-      p_app_id: workspace.appId,
-      p_before: query.before,
-      p_limit: limit + 1,
-      p_author_id: query.authorId
-    });
-    demand(rows !== null, 'forbidden', '当前用户没有操作权限');
-    const page = rows.slice(0, limit);
-    return {
-      prs: page.map(row => prOf(prRowOf(row))),
-      nextBefore: rows.length > limit ? Number(page.at(-1)!.seq) : null
-    };
+    const page = await this.fromPlatform(platform =>
+      platform.pulls.listPage(this.partition(workspace), {
+        limit,
+        ...(query.authorId !== null && { authorId: query.authorId }),
+        ...(query.before !== null && { cursor: query.before })
+      })
+    );
+    const rows = await this.prRowsOf(
+      workspace,
+      page.items.map(item => item.pull)
+    );
+    return { prs: rows.map(prOf), nextBefore: page.nextCursor };
   }
   /** 最近的一窗审计事件（{@link auditSummarySize} 条，时间正序），含已归档的事件（经 {@link auditPageFunction}）。 */
   async recentAudit(workspace: WorkspaceEntry): Promise<Audit[]> {
@@ -853,7 +898,11 @@ export class CollaborationReader {
       p_token_hash: tokenDigest
     });
   }
-  /** 幂等回执：只读得到本人的、保留期内的回执；读不到即 `unknown`。 */
+  /**
+   * 幂等回执：只读得到本人的、保留期内的回执，读不到即 `unknown`。先读 Admin 自己命令的回执（只读投影 `admin_receipts`），没有再读平台命令入口里
+   * 数据 PR 命令的回执（`GET receipts/pulls/:operationId`，ADMIN-US-290 阶段 E2，D-49 第 2 项）；平台这边只在查询那一刻服务端没有回执时为 `unknown`，
+   * 判定命令没有生效之前要确认请求已经结束。
+   */
   async receipt(
     workspace: WorkspaceEntry,
     operationId: string
@@ -862,7 +911,9 @@ export class CollaborationReader {
       columns: ['result'],
       where: { ...this.scope(workspace), operation_id: { eq: operationId } }
     });
-    return row ? { status: 'accepted', value: row.result } : { status: 'unknown' };
+    if (row) return { status: 'accepted', value: row.result };
+    const value = await this.fromPlatform(platform => platform.pulls.receipt(this.partition(workspace), operationId));
+    return value === null ? { status: 'unknown' } : { status: 'accepted', value: { ...value } };
   }
   /** 按版本读取登记过的数据模式清单并严格解析；未登记的版本返回 `not_found`。清单只追加、不可修改，可按版本长期缓存。 */
   async schema(workspace: WorkspaceEntry, version: number): Promise<SchemaManifest> {
@@ -881,9 +932,12 @@ export class CollaborationReader {
   commit(workspace: WorkspaceEntry, shared: SharedBranch, id: string): Promise<CommitContent> {
     return commitContent(this.content(workspace, shared.head), shared, id);
   }
-  /** 一个合并候选的完整内容（由它的目标版本加存储的变更推导）；`shared` 是当前共享头与根。未知 ID 返回 `not_found`。 */
+  /**
+   * 一个合并候选的完整内容（由它的目标版本加存储的变更推导）；`shared` 是当前共享头与根。未知 ID 返回 `not_found`。候选读 Admin 附表的只读投影
+   * `admin_candidate_meta`（Admin 形状的冲突选择、检查与存储的变更，连同平台候选表里的几列，见迁移 `202612200290_team_storage.sql`）。
+   */
   async candidate(workspace: WorkspaceEntry, shared: SharedBranch, id: string): Promise<Candidate> {
-    const [row] = await this.source().rows<CandidateRow>('admin_candidates', {
+    const [row] = await this.source().rows<CandidateRow>('admin_candidate_meta', {
       columns: [...candidateSummaryColumns, 'changes'],
       where: { ...this.scope(workspace), id: { eq: id } }
     });
@@ -891,11 +945,11 @@ export class CollaborationReader {
     return candidateContent(this.content(workspace, shared.head), shared, candidateOf(row));
   }
   /**
-   * 合并预览所属的变更请求（ADMIN-US-275 AC#2）：主干上的合并版本经它的合并预览找回变更请求，只读这一列。
+   * 合并预览所属的变更请求（ADMIN-US-275 AC#2）：主干上的合并版本经它的合并预览找回变更请求，只读 Admin 附表的投影 `admin_candidate_meta` 这一列。
    * 不可读或不存在的合并预览返回 `not_found`。
    */
   async candidatePr(workspace: WorkspaceEntry, candidateId: string): Promise<string> {
-    const [row] = await this.source().rows<{ pr_id: string }>('admin_candidates', {
+    const [row] = await this.source().rows<{ pr_id: string }>('admin_candidate_meta', {
       columns: ['pr_id'],
       where: { ...this.scope(workspace), id: { eq: candidateId } }
     });
@@ -903,9 +957,9 @@ export class CollaborationReader {
     return row.pr_id;
   }
   /**
-   * 主干版本来自哪条分支（ADMIN-US-258）：按合并预览标识分批读 `admin_candidates` 的变更请求，再分批读变更请求的标题与分支、分支的名称，
-   * 不新增服务端对象。压缩合并与升级前的双父合并版本都带合并预览标识，读法相同，不沿第二父去找。读不到的合并预览与变更请求不在结果里；
-   * 分支读不到时名称为 null。
+   * 主干版本来自哪条分支（ADMIN-US-258）：按合并预览标识分批读 `admin_candidate_meta` 的变更请求，再读这些变更请求的标题与来源分支（平台命令入口：
+   * 先翻几页已合并的变更请求，翻不到的按标识逐个读，合并之后不再变、读到就缓存）与分支的名称（`admin_tasks`）。压缩合并与升级前的双父合并版本都带合并
+   * 预览标识，读法相同，不沿第二父去找。读不到的合并预览与变更请求不在结果里；分支读不到时名称为 null。
    *
    * @param workspace - 工作台
    * @param candidateIds - 合并预览标识（可重复）
@@ -918,35 +972,30 @@ export class CollaborationReader {
     const scope = this.scope(workspace);
     const unique = (ids: readonly string[]) => [...new Set(ids)];
     const candidates = await this.byIds<{ id: string; pr_id: string }>(
-      'admin_candidates',
+      'admin_candidate_meta',
       scope,
       ['id', 'pr_id'],
       unique(candidateIds)
     );
-    const prs = await this.byIds<{ id: string; task_id: string; title: string }>(
-      'admin_prs',
-      scope,
-      ['id', 'task_id', 'title'],
-      unique(candidates.map(row => row.pr_id))
-    );
+    const prs = await this.mergedPulls(workspace, unique(candidates.map(row => row.pr_id)));
     const tasks = await this.byIds<{ id: string; name: string }>(
       'admin_tasks',
       scope,
       ['id', 'name'],
-      unique(prs.map(row => row.task_id))
+      unique([...prs.values()].map(pull => taskIdOf(pull.sourceRef)))
     );
-    const prById = new Map(prs.map(row => [row.id, row]));
     const names = new Map(tasks.map(row => [row.id, row.name]));
     const found = new Map<string, VersionOrigin>();
     for (const candidate of candidates) {
-      const request = prById.get(candidate.pr_id);
+      const request = prs.get(candidate.pr_id);
       if (!request) continue;
+      const taskId = taskIdOf(request.sourceRef);
       found.set(candidate.id, {
         candidateId: candidate.id,
-        prId: request.id,
+        prId: request.pullId,
         title: request.title,
-        taskId: request.task_id,
-        branch: names.get(request.task_id) ?? null
+        taskId,
+        branch: names.get(taskId) ?? null
       });
     }
     return found;
@@ -973,24 +1022,32 @@ export class CollaborationReader {
     return found;
   }
   /**
-   * 已登记分支的概览（ADMIN-US-253 分支页）：只读读取函数 `admin_branch_overview`（迁移 `202612040253_branch_overview.sql`），标识去重后按每批
-   * 50 个调用，一页的领先、落后、最近推送与名下最近一条变更请求一次取回，不逐行发请求。不认识的标识与别的工作台的分支不在结果里；读取函数
-   * 返回 NULL 即无权访问。
+   * 已登记分支的概览（ADMIN-US-253 分支页）：领先、落后与最近推送来自只读读取函数 `admin_branch_overview`（迁移 `202612200290_team_storage.sql`，只读 Admin 的
+   * 分支登记与平台的公开读取），标识去重后按每批 50 个调用；名下最近一条变更请求（按创建先后）读平台命令入口（`GET pull-page` 按来源引用筛）。不认识的
+   * 标识与别的工作台的分支不在结果里；读取函数返回 NULL 即无权访问。
    *
    * @param workspace - 工作台
    * @param ids - 分支标识（可重复）
    * @returns 分支标识 → 概览
    */
   async branchOverview(workspace: WorkspaceEntry, ids: readonly string[]): Promise<Map<string, BranchOverview>> {
-    const found = new Map<string, BranchOverview>();
+    const counted = new Map<string, Omit<BranchOverview, 'request'>>();
     for (const batch of batchesOf([...new Set(ids)])) {
-      const overview = await this.source().call<Record<string, BranchOverview>>('admin_branch_overview', {
-        p_team_id: workspace.teamId,
-        p_app_id: workspace.appId,
-        p_task_ids: batch
-      });
+      const overview = await this.source().call<Record<string, Omit<BranchOverview, 'request'>>>(
+        'admin_branch_overview',
+        { p_team_id: workspace.teamId, p_app_id: workspace.appId, p_task_ids: batch }
+      );
       demand(overview !== null, 'forbidden', '当前用户没有操作权限');
-      for (const [id, item] of Object.entries(overview)) found.set(id, item);
+      for (const [id, item] of Object.entries(overview)) counted.set(id, item);
+    }
+    const requests = await this.branchPrs(workspace, [...counted.keys()]);
+    const found = new Map<string, BranchOverview>();
+    for (const [id, item] of counted) {
+      const latest = requests.filter(row => row.task_id === id).at(-1);
+      found.set(id, {
+        ...item,
+        request: latest ? { id: latest.id, title: latest.title, status: latest.status } : null
+      });
     }
     return found;
   }
@@ -1019,7 +1076,7 @@ export class CollaborationReader {
   }
   /**
    * 两个版本之间的净差异（ADMIN-US-258 AC#3，`derive.ts` 的 `versionDiff()`）：只读云端的版本链与改动，不产生任何写入。版本链经
-   * `admin_commit_path_page` 按页读（每页至多 {@link pathPageSize} 个版本），单次响应只与页大小有关。
+   * 平台的 `rx_team_commit_history` 按页读（每页至多 {@link pathPageSize} 个版本），单次响应只与页大小有关。
    *
    * @param workspace - 工作台
    * @param shared - 当前共享头与根
@@ -1051,11 +1108,12 @@ export class CollaborationReader {
     return versionDiff(this.content(workspace, shared.head), shared, pair, limit);
   }
   /**
-   * 下发接口（只读函数 `admin_commit_exchange`）：`known` 是客户端已有的提交（连同它们的全部祖先都不再下发），返回其后到分支头
-   * 为止要导入的交换记录，按平台 `importCommits()` 收的批次排好——父先于子，最后一个是这一页的头，合并提交带进来的侧枝提交排在它前面；
-   * 每条都经平台的 `parseCommitExchangeRecord()` 严格解析（`createdAt` 还原成 `Date`），可以原样交给 `importCommits()`。
-   * 分页只在分支第一父链上的提交处断开（合并提交与它的侧枝不拆开）；`more` 为 true 时以这一页的头为 `known` 接着读。
-   * 可见范围与其余投影相同（可读成员）；不可读时 `forbidden`，任务不存在时 `not_found`，`limit` 须是 1～100 的整数。
+   * 下发接口（平台的下载函数 `rx_team_commit_page`，ADMIN-US-290 阶段 E2，D-49 第 1 项）：`known` 是客户端已有的提交，其后到分支头为止要导入的交换记录，
+   * 按平台 `importCommits()` 收的批次排好——父先于子，最后一个是这一页的头，合并提交带进来的侧枝提交排在它前面；记录已经由平台客户端严格解析，可以原样
+   * 交给 `importCommits()`。平台的下载只认这条分支第一父链上的一个已知提交，所以 `known` 从后往前试：最后一个在第一父链上的作起点，不在的（只可能是客户端还
+   * 没上传的本机提交，例如新设备本机库的初始提交）被忽略，一个都不在就从根开始；与上移的下发函数「不认识的已知提交忽略」同一口径。分页只在分支第一父链上的
+   * 提交处断开（合并提交与它的侧枝不拆开）；`more` 为 true 时以这一页的头为 `known` 接着读。可见范围是可读成员；不可读时 `forbidden`，分支不存在时
+   * `not_found`，`limit` 须是 1～100 的整数。
    */
   async exchange(
     workspace: WorkspaceEntry,
@@ -1063,21 +1121,13 @@ export class CollaborationReader {
     known: readonly string[],
     limit?: number
   ): Promise<CommitExchangePage<CommitExchangeRecord>> {
-    const found = await this.source().call<ExchangeRows>('admin_commit_exchange', {
-      p_team_id: workspace.teamId,
-      p_app_id: workspace.appId,
-      p_ref: 'taskId' in branch ? `tasks/${branch.taskId}` : 'shared',
-      p_known: [...known],
-      p_limit: pageLimit(limit, exchangePageSize)
-    });
-    demand(found !== null, 'forbidden', '当前用户没有操作权限');
-    demand(found.head !== null, 'not_found', '分支不存在');
-    return {
-      head: found.head,
-      more: found.more,
-      commits: found.commits.map(json => parseCommitExchangeRecord(json)),
-      ...(typeof found.remaining === 'number' && { remaining: found.remaining })
+    const request = {
+      ref: 'taskId' in branch ? `tasks/${branch.taskId}` : 'shared',
+      limit: pageLimit(limit, exchangePageSize)
     };
+    const page = await this.downloaded(workspace, request, [...known].reverse());
+    demand(page.head !== null, 'not_found', '分支不存在');
+    return { head: page.head, more: page.more, remaining: page.remaining, commits: [...page.commits] };
   }
   /** 提交历史的一页（从新到旧，只含元数据）：分支从 `range.head` 走到 `range.until`（不含），`before` 接着上一页往前读。 */
   history(
@@ -1135,21 +1185,18 @@ export class CollaborationReader {
     return { chain, tooLong: origin !== null && !seen.has(origin) };
   }
   /**
-   * 来源链上各条分支（不含这条分支本身）名下的 PR（ADMIN-US-262 AC#14），按写入顺序；标识按 {@link idsPerRequest} 个一批并行读。不是另存出来的
-   * 分支不读。
+   * 来源链上各条分支（不含这条分支本身）名下的 PR（ADMIN-US-262 AC#14），按创建先后；不是另存出来的分支不读。
    */
-  private async originPrs(workspace: WorkspaceEntry, lineage: readonly LineageRow[]): Promise<BranchPrRow[]> {
-    const scope = this.scope(workspace);
-    const found = await Promise.all(
-      batchesOf(lineage.slice(1).map(task => task.id)).map(ids =>
-        this.all<BranchPrRow>('admin_prs', { ...scope, task_id: { in: ids } }, branchPrColumns)
-      )
+  private originPrs(workspace: WorkspaceEntry, lineage: readonly LineageRow[]): Promise<BranchPrRow[]> {
+    return this.branchPrs(
+      workspace,
+      lineage.slice(1).map(task => task.id)
     );
-    return found.flat().sort(bySeq);
   }
   /**
    * 其余要判定的 PR 的审核记录与未解决的必须处理讨论（ADMIN-US-262 AC#13、AC#14）：这条分支上其余未合并的几条，以及来源链上未合并分支名下的
-   * 各条，标识按 {@link idsPerRequest} 个一批并行读；没有这样的 PR 时不读。已合并的 PR 不参与，来源链上已合并的分支整条不参与（终态）。
+   * 各条；审核记录按 PR 读平台命令入口、配上 Admin 附表的审核标识，讨论标识按 {@link idsPerRequest} 个一批并行读；没有这样的 PR 时不读。已合并的 PR
+   * 不参与，来源链上已合并的分支整条不参与（终态）。
    */
   private async elsewhere(workspace: WorkspaceEntry, ownTaskId: string, others: readonly BranchPrRow[]) {
     const merged = new Set(
@@ -1157,16 +1204,182 @@ export class CollaborationReader {
     );
     const ids = others.filter(row => row.status !== 'merged' && !merged.has(row.task_id)).map(row => row.id);
     const found = await Promise.all(
-      batchesOf(ids).map(batch => {
+      batchesOf(ids).map(async batch => {
         const scope = { ...this.scope(workspace), pr_id: { in: batch } };
         const blocking = { ...scope, required: { eq: true }, resolved: { eq: false } };
-        return Promise.all([
-          this.all<ReviewRow & Sequenced>('admin_reviews', scope, [...reviewColumns, 'seq']),
-          this.all<ThreadRow & Sequenced>('admin_threads', blocking, threadColumns)
+        const [metas, threads, views] = await Promise.all([
+          this.all<ReviewMetaRow & Sequenced>('admin_review_meta', scope, reviewMetaColumns),
+          this.all<ThreadRow & Sequenced>('admin_threads', blocking, threadColumns),
+          inBatches(batch, id => this.fromPlatform(platform => platform.pulls.read(this.partition(workspace), id)))
         ]);
+        return {
+          reviews: views.flatMap(view =>
+            reviewRowsOf(
+              view.pull.pullId,
+              view.reviews,
+              metas.filter(meta => meta.pr_id === view.pull.pullId)
+            )
+          ),
+          threads
+        };
       })
     );
-    return { reviews: found.flatMap(([reviews]) => reviews), threads: found.flatMap(([, threads]) => threads) };
+    return { reviews: found.flatMap(item => item.reviews), threads: found.flatMap(item => item.threads) };
+  }
+  /** 一页下载：已知提交按给的先后（最近的在前）逐个试作起点，平台说不在第一父链上（`ancestry`）就换下一个，都不在就从根开始。 */
+  private async downloaded(
+    workspace: WorkspaceEntry,
+    request: { ref: string; limit: number },
+    candidates: readonly string[]
+  ) {
+    for (const afterCommitId of candidates) {
+      try {
+        return await this.fromPlatform(platform =>
+          platform.commits.download(this.partition(workspace), { ...request, afterCommitId })
+        );
+      } catch (error) {
+        if (!(error instanceof CollaborationError && error.code === 'ancestry')) throw error;
+      }
+    }
+    return this.fromPlatform(platform =>
+      platform.commits.download(this.partition(workspace), { ...request, afterCommitId: null })
+    );
+  }
+  private partition(workspace: WorkspaceEntry): { teamId: string; appId: string } {
+    return { teamId: workspace.teamId, appId: workspace.appId };
+  }
+  /** 经平台入口读：失败换成协作错误（{@link platformFailure}）。 */
+  private async fromPlatform<T>(read: (platform: PlatformReads) => Promise<T>): Promise<T> {
+    try {
+      return await read(this.platform());
+    } catch (error) {
+      throw platformFailure(error);
+    }
+  }
+  /** 按条件读完平台的变更请求（一页至多 {@link teamPullPageLimit} 条，按更新时间新的在前）。 */
+  private async pullsOf(
+    workspace: WorkspaceEntry,
+    query: Pick<TeamPullPageQuery, 'state' | 'authorId' | 'sourceRef'>
+  ): Promise<TeamPull[]> {
+    const found: TeamPull[] = [];
+    for (let cursor: string | undefined; ;) {
+      const page = await this.fromPlatform(platform =>
+        platform.pulls.listPage(this.partition(workspace), {
+          ...query,
+          limit: teamPullPageLimit,
+          ...(cursor !== undefined && { cursor })
+        })
+      );
+      found.push(...page.items.map(item => item.pull));
+      if (page.nextCursor === null) return found;
+      cursor = page.nextCursor;
+    }
+  }
+  /** 一组分支名下的全部变更请求（平台按来源引用筛），分批并行；每条分支一项，按传入的先后。 */
+  private branchPulls(
+    workspace: WorkspaceEntry,
+    taskIds: readonly string[]
+  ): Promise<{ id: string; pulls: TeamPull[] }[]> {
+    return inBatches(taskIds, async id => ({ id, pulls: await this.pullsOf(workspace, { sourceRef: `tasks/${id}` }) }));
+  }
+  /** 一组分支名下的变更请求（拦截项推导与分支概览用），按创建先后。 */
+  private async branchPrs(workspace: WorkspaceEntry, taskIds: readonly string[]): Promise<BranchPrRow[]> {
+    const found = await this.branchPulls(workspace, taskIds);
+    return found
+      .flatMap(({ id, pulls }) =>
+        pulls.map(pull => ({
+          id: pull.pullId,
+          title: pull.title,
+          status: statusOf(pull),
+          task_id: id,
+          createdAt: pull.createdAt
+        }))
+      )
+      .sort((a, b) => byCreated([a.createdAt, a.id], [b.createdAt, b.id]));
+  }
+  /**
+   * 团队页的变更请求窗口：平台按更新时间新的在前取最近的 `limit` 个（一页至多 {@link teamPullPageLimit}，不够再翻），以及窗口之外是否还有更早的。
+   */
+  private async pullWindow(workspace: WorkspaceEntry, limit: number): Promise<{ pulls: TeamPull[]; earlier: boolean }> {
+    const found: TeamPull[] = [];
+    for (let cursor: string | undefined; ;) {
+      const page = await this.fromPlatform(platform =>
+        platform.pulls.listPage(this.partition(workspace), {
+          limit: Math.min(teamPullPageLimit, limit - found.length),
+          ...(cursor !== undefined && { cursor })
+        })
+      );
+      found.push(...page.items.map(item => item.pull));
+      if (page.nextCursor === null || found.length >= limit) return { pulls: found, earlier: page.nextCursor !== null };
+      cursor = page.nextCursor;
+    }
+  }
+  /** 按标识读平台的变更请求；不存在的（已删除）标识不出现在结果里，其余失败照常抛出。 */
+  private async pullsById(workspace: WorkspaceEntry, ids: readonly string[]): Promise<TeamPull[]> {
+    const found = await inBatches(ids, async id => {
+      try {
+        return (await this.fromPlatform(platform => platform.pulls.read(this.partition(workspace), id))).pull;
+      } catch (error) {
+        if (error instanceof CollaborationError && error.code === 'not_found') return null;
+        throw error;
+      }
+    });
+    return found.filter(pull => pull !== null);
+  }
+  /** Admin 附表的变更请求行（订阅者）按标识取，分批；返回以标识为键的表。 */
+  private async pullMetas(workspace: WorkspaceEntry, ids: readonly string[]): Promise<Map<string, PullMetaRow>> {
+    const rows = await this.byIds<PullMetaRow>(
+      'admin_pull_meta',
+      this.scope(workspace),
+      ['id', 'candidate_id', 'subscribers'],
+      [...new Set(ids)]
+    );
+    return new Map(rows.map(row => [row.id, row]));
+  }
+  /** 平台的变更请求配上 Admin 附表的订阅者，换成变更请求行；每个平台的变更请求都有附表的行，没有即数据不一致。 */
+  private async prRowsOf(workspace: WorkspaceEntry, pulls: readonly TeamPull[]): Promise<PrRow[]> {
+    const metas = await this.pullMetas(
+      workspace,
+      pulls.map(pull => pull.pullId)
+    );
+    return pulls.map(pull => {
+      const meta = metas.get(pull.pullId);
+      demand(meta, 'unavailable', '变更请求缺少 Admin 的附表行', { prId: pull.pullId });
+      return pullRowOf(pull, meta);
+    });
+  }
+  private mergedKey(workspace: WorkspaceEntry, id: string): string {
+    return `${workspace.teamId}/${workspace.appId}/${id}`;
+  }
+  /**
+   * 已合并的变更请求按标识读（版本来源与历史页）：缓存里没有的先翻几页平台的已合并列表（最近合并的在前，历史页要的多半就在前几页），
+   * 翻不到的再按标识逐个读；已合并的读到就缓存。读不到的标识不在结果里。
+   */
+  private async mergedPulls(workspace: WorkspaceEntry, ids: readonly string[]): Promise<Map<string, TeamPull>> {
+    const key = (id: string) => this.mergedKey(workspace, id);
+    const missing = () => ids.filter(id => !this.mergedCache.has(key(id)));
+    const remember = (pull: TeamPull) => {
+      if (pull.state === 'merged') this.mergedCache.set(key(pull.pullId), pull);
+    };
+    let cursor: string | undefined;
+    for (let page = 0; page < mergedScanPages && missing().length > 0 && (page === 0 || cursor !== undefined); page++) {
+      const read = await this.fromPlatform(platform =>
+        platform.pulls.listPage(this.partition(workspace), {
+          state: 'merged',
+          limit: teamPullPageLimit,
+          ...(cursor !== undefined && { cursor })
+        })
+      );
+      for (const item of read.items) remember(item.pull);
+      cursor = read.nextCursor ?? undefined;
+    }
+    for (const pull of await this.pullsById(workspace, missing())) remember(pull);
+    return new Map(
+      ids.flatMap(id => {
+        const pull = this.mergedCache.get(key(id));
+        return pull ? [[id, pull] as const] : [];
+      })
+    );
   }
   private scope(workspace: WorkspaceEntry): Record<string, Filter> {
     return { team_id: { eq: workspace.teamId }, app_id: { eq: workspace.appId } };

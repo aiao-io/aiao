@@ -6,6 +6,7 @@ import type { Command, Identity, Permission, Records } from '../model.js';
 import { CollaborationReader } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
@@ -278,13 +279,17 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const asEditor = (data: Record<string, unknown>) =>
       repository.operation(editor, seed.teamId, seed.appId, command(data));
     const notices = async (who: Identity) =>
-      (await new CollaborationReader(() => pgReadSource(pool, who.id)).notices(workspace, who.id, 50)).notices.map(
-        notice => ({
-          kind: notice.kind,
-          prId: notice.prId,
-          userId: notice.userId
-        })
-      );
+      (
+        await new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id)).notices(
+          workspace,
+          who.id,
+          50
+        )
+      ).notices.map(notice => ({
+        kind: notice.kind,
+        prId: notice.prId,
+        userId: notice.userId
+      }));
     /** 工作区频道上最近一条失效通知里点名的通知收件人。 */
     const lastNoticed = async () => {
       // 团队频道上这个工作台的 Admin 失效通知（ADMIN-US-290 阶段 E1），解码回 noticeUserIds
@@ -861,7 +866,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       )
     ).toEqual([{ status: 'review' }]);
     // 读取：经只读投影读到第 100 条来源分支就停，写明来源链过长
-    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id));
+    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id), pgPlatformReads(pool, admin.id));
     const entry = { teamId: seed.teamId, appId: seed.appId, name: seed.name };
     const team = await reader.team(entry, admin.id, { prs: 10, tasks: 1, notices: 1, taskIds: [], prIds: [] });
     const detail = await reader.prDetail(

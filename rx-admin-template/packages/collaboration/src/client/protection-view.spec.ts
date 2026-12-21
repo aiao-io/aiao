@@ -2,6 +2,7 @@ import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collaborationEnglish } from '../messages.js';
 import { CollaborationError, type Member, type Notice, type Stage, type WorkspaceSummary } from '../model.js';
+import { callsTo, memoryPlatform, teamPull } from '../platform-reads.testing.js';
 import { stagesFor } from '../protection.js';
 import type { ReadSource } from '../read-source.js';
 import { CollaborationReader } from '../reader.js';
@@ -607,18 +608,21 @@ describe('离线只读（ADMIN-US-243 AC#8）', () => {
 });
 
 describe('进行中的变更请求计数（ADMIN-US-243 AC#2）', () => {
-  it('确认框里的数量只读计数：未送审与审核中的变更请求，在工作台范围内，不读行', async () => {
-    const count = vi.fn<ReadSource['count']>(async () => 2);
-    const source = { rows: vi.fn(), count, call: vi.fn() } as unknown as ReadSource;
-    expect(
-      await new CollaborationReader(() => source).openRequests({ teamId: 'team', appId: 'assets', name: '' })
-    ).toBe(2);
-    expect(count).toHaveBeenCalledWith('admin_prs', {
-      team_id: { eq: 'team' },
-      app_id: { eq: 'assets' },
-      status: { in: ['draft', 'review'] }
+  it('确认框里的数量读平台命令入口里打开着的变更请求（未送审与审核中），在工作台范围内，不读 Admin 的投影', async () => {
+    const { platform, calls } = memoryPlatform({
+      pulls: [
+        teamPull('p1', 't1', 1),
+        teamPull('p2', 't2', 2, { draft: true }),
+        teamPull('p3', 't3', 3, { state: 'merged' })
+      ]
     });
+    const source = { rows: vi.fn(), count: vi.fn(), call: vi.fn() } as unknown as ReadSource;
+    expect(
+      await new CollaborationReader(() => source, platform).openRequests({ teamId: 'team', appId: 'assets', name: '' })
+    ).toBe(2);
+    expect(callsTo(calls, 'listPage')).toEqual([[{ state: 'open', limit: 100 }]]);
     expect(source.rows).not.toHaveBeenCalled();
+    expect(source.count).not.toHaveBeenCalled();
   });
 });
 

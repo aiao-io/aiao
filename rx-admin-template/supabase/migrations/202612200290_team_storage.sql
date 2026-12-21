@@ -22,6 +22,13 @@
 -- （202611180001 重跑时在同一个事务里授回）；catalog_item_ids 只由定义者权限的触发器写，谁都不授。投影由迁移所有者拥有、security_barrier，
 -- 只授登录账号 SELECT；读取函数是定义者权限、search_path 为空，只授登录账号执行。新建的投影在这里挂上拒写触发器（202612120279），
 -- 末尾再跑一次读取路径的邮箱验证核对（202612130280：读 rx_team 的客户端读取路径都要经 can_read() 或核对邮箱验证）。
+-- 阶段 E2（读取，D-49）：浏览器的读取不再读这里的上移视图与函数（admin_prs、admin_candidates、admin_reviews、admin_commits、admin_shared、
+-- shared_records，admin_commit_* 与 admin_shared_records、admin_review_inbox、admin_pr_page；阶段 E2 收尾删掉），变更请求、候选、审核、收件箱、回执与提交下发改读
+-- 平台命令入口的 GET 与下载函数，版本历史读平台的 rx_team_commit_* 读取函数。留在这里的 Admin 读取只读 Admin 的表与平台的公开读取：
+--   - admin_workspaces、admin_tasks 与 admin_task_page 的共享头与分支头读平台的引用视图 public.rx_team_refs，不再直读 rx_team.refs；
+--   - admin_branch_overview 的领先、落后与最近推送读平台的 rx_team_commit_history 与 rx_team_commits，不再交回名下最近的变更请求（客户端向平台取）；
+--   - 新增三个 Admin 附表的只读投影 admin_pull_meta、admin_candidate_meta、admin_review_meta，客户端在平台 GET 之外读它们、按标识拼起来
+--     （admin_candidate_meta 另带平台候选表里的几列：平台没有候选到变更请求的公开读取，读旧候选的 GET 要重算改动、Admin 的候选上会对不上指纹）。
 -- 全部语句幂等，可重复执行。
 BEGIN;
 
@@ -122,6 +129,9 @@ CREATE INDEX IF NOT EXISTS admin_pulls_author ON rx_team.pulls (team_id, app_id,
 CREATE INDEX IF NOT EXISTS admin_pulls_source ON rx_team.pulls (team_id, app_id, source_ref, seq);
 -- 主干记录按记录标识查（Admin 的记录标识在工作台里跨实体唯一，就是平台的 entity_id；不建唯一索引：那里的 23505 平台按可重试处理）
 CREATE INDEX IF NOT EXISTS admin_records_id ON rx_team.records (team_id, app_id, entity_id);
+-- 阶段 E2：候选按所属变更请求读（admin_candidate_meta 的 pr_id），Admin 当前预览反查变更请求（admin_pull_meta 按预览标识读）
+CREATE INDEX IF NOT EXISTS admin_candidates_pull ON rx_team.candidates (team_id, app_id, pull_id);
+CREATE INDEX IF NOT EXISTS pull_meta_candidate ON admin_private.pull_meta (team_id, app_id, candidate_id);
 
 -- 3. 只读投影（以所有者身份读，可见范围写在条件里，security_barrier 防止调用方的筛选先于条件求值）
 
@@ -144,7 +154,7 @@ CREATE OR REPLACE VIEW public.admin_workspaces WITH (security_barrier = true) AS
   FROM admin_private.memberships m
   JOIN admin_private.workspaces w ON w.team_id = m.team_id AND w.app_id = m.app_id
   JOIN rx_team.workbenches b ON b.team_id = w.team_id AND b.app_id = w.app_id
-  JOIN rx_team.refs r ON r.team_id = w.team_id AND r.app_id = w.app_id AND r.ref = b.trunk
+  JOIN public.rx_team_refs r ON r.team_id = w.team_id AND r.app_id = w.app_id AND r.ref = b.trunk
   JOIN public.admin_workspace_versions v ON v.team_id = w.team_id AND v.app_id = w.app_id
   WHERE m.user_id = auth.uid()::text AND m.can_read AND admin_private.caller_verified();
 
@@ -198,7 +208,7 @@ CREATE OR REPLACE VIEW public.admin_tasks WITH (security_barrier = true) AS
     st.past_owners, st.version_authors, st.transfer_to, st.transfer_by, st.transfer_at
   FROM admin_private.tasks t
   JOIN admin_private.task_states st ON st.team_id = t.team_id AND st.app_id = t.app_id AND st.task_id = t.id
-  JOIN rx_team.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
+  JOIN public.rx_team_refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
   LEFT JOIN admin_private.tasks n ON n.team_id = t.team_id AND n.app_id = t.app_id AND n.succeeded_from = t.id
   WHERE admin_private.can_read(t.team_id, t.app_id);
 
@@ -211,6 +221,32 @@ CREATE OR REPLACE VIEW public.admin_commits WITH (security_barrier = true) AS
   LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
   WHERE admin_private.can_read(c.team_id, c.app_id);
 
+-- 阶段 E2 的 Admin 附表只读投影（D-49 第 2 项）：变更请求、候选与审核的平台部分经平台命令入口的 GET 读（TeamPullClient），Admin 自己的附属数据
+-- 经这三个只读投影读，在客户端按标识拼起来。只列 Admin 附表的列，可见范围同其余投影（can_read() 的成员资格）。
+-- PR 的订阅者与 Admin 的当前预览（修订号是 Admin 编号，只在服务端用，客户端改用平台的修订号，不放进投影）
+CREATE OR REPLACE VIEW public.admin_pull_meta WITH (security_barrier = true) AS
+  SELECT m.team_id, m.app_id, m.pull_id AS id, m.candidate_id, m.subscribers
+  FROM admin_private.pull_meta m
+  WHERE admin_private.can_read(m.team_id, m.app_id);
+
+-- 预览：Admin 形状的冲突选择、冲突、检查、变更与覆盖标注，连同它在平台候选表里的几列（所属的变更请求、基准、来源、目标、版本、批准归属、生成者与时间）。
+-- 平台没有候选到变更请求的公开读取，命令入口的 GET 读旧候选要按候选绑定的历史重算改动、Admin 的候选上重算的指纹对不上时整条拒绝
+-- （candidate_inconsistent，repository.integration.spec 的随机历史复现），所以平台的这几列在这里随附表一起交出、不重算；批准归属是自己时为空
+CREATE OR REPLACE VIEW public.admin_candidate_meta WITH (security_barrier = true) AS
+  SELECT m.team_id, m.app_id, m.candidate_id AS id, c.pull_id AS pr_id, c.base, c.source, c.target, c.schema_version,
+    c.policy_revision AS policy_version, m.resolutions, m.conflicts, m.checks, c.created_by AS actor_id,
+    (extract(epoch FROM c.created_at) * 1000)::bigint AS at, m.changes, m.seq, m.overrides,
+    nullif(c.approval_base, c.candidate_id) AS approval_base_id
+  FROM admin_private.candidate_meta m
+  JOIN rx_team.candidates c ON c.team_id = m.team_id AND c.app_id = m.app_id AND c.candidate_id = m.candidate_id
+  WHERE admin_private.can_read(m.team_id, m.app_id);
+
+-- 审核的 Admin 标识、审核时的来源头、Admin 的审核修订号与阶段；seq 是平台的接受顺序，与平台的审核记录一一对应
+CREATE OR REPLACE VIEW public.admin_review_meta WITH (security_barrier = true) AS
+  SELECT m.team_id, m.app_id, m.pull_id AS pr_id, m.seq, m.id, m.source, m.revision, m.stage_id
+  FROM admin_private.review_meta m
+  WHERE admin_private.can_read(m.team_id, m.app_id);
+
 -- 主干记录：客户端读取契约里的 public.shared_records（原来是开着行级安全、只有读策略的表）改成平台主干记录上的只读视图，列与写法
 -- 不变（Admin 的记录标识就是平台的 entity_id），只列调用者可读的工作台；阶段 E2 客户端改读平台之后删掉。名字不以 admin_ 开头，
 -- 拒写触发器在下面单独挂。
@@ -221,9 +257,11 @@ CREATE OR REPLACE VIEW public.shared_records WITH (security_barrier = true) AS
   WHERE admin_private.can_read(r.team_id, r.app_id);
 
 REVOKE ALL ON public.admin_shared, public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
-  public.admin_reviews, public.admin_tasks, public.admin_commits, public.shared_records FROM PUBLIC, anon, authenticated;
+  public.admin_reviews, public.admin_tasks, public.admin_commits, public.shared_records, public.admin_pull_meta,
+  public.admin_candidate_meta, public.admin_review_meta FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.admin_shared, public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
-  public.admin_reviews, public.admin_tasks, public.admin_commits, public.shared_records TO authenticated;
+  public.admin_reviews, public.admin_tasks, public.admin_commits, public.shared_records, public.admin_pull_meta,
+  public.admin_candidate_meta, public.admin_review_meta TO authenticated;
 
 -- 4. 读取函数（一条语句、一份快照，返回 JSON 以免受 PostgREST 行数上限截断）：不可读的工作区返回 NULL；只读、不加锁。
 -- 版本在主干上的位置：根是 0，主干第一父链上的合并版本是平台的主干序号（rx_team.trunk_commits.mainline_seq）；双父合并带进主干的侧枝
@@ -479,58 +517,45 @@ BEGIN
 END;
 $$;
 
--- 分支页每行的概览（ADMIN-US-253）：ahead 沿分支头的第一父链回到起点（封顶 101），behind 是主干头与起点的位置差（封顶 101），pushedAt 是
--- 分支头版本的时间（等于起点时为 null），request 是名下最近一条变更请求（按平台的 seq）。一次至多看前 50 个标识
+-- 分支页每行的概览（ADMIN-US-253）：ahead 是分支头沿第一父链回到起点经过的版本数（封顶 101），behind 是主干头沿第一父链回到起点经过的
+-- 版本数（封顶 101），pushedAt 是分支头版本的时间（等于起点时为 null）。一次至多看前 50 个标识。阶段 E2 起只读 Admin 的分支登记与平台的公开
+-- 读取（引用视图 rx_team_refs、版本历史函数 rx_team_commit_history 与 rx_team_commits，D-49 第 1 项），不再读 rx_team 的表；名下最近的变更请求
+-- （原来的 request）在客户端经平台命令入口的 GET 取。历史函数一次至多走 100 个版本，超过一页即封顶 101。
 CREATE OR REPLACE FUNCTION public.admin_branch_overview(
   p_team_id text, p_app_id text, p_task_ids text[]
 )
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT (
-    SELECT coalesce(jsonb_object_agg(t.id, jsonb_build_object(
-      'ahead', (
-        WITH RECURSIVE walk AS (
-          SELECT c.commit_id AS id, c.first_parent, 1 AS depth FROM rx_team.commits c
-          WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = r.head
-            AND c.commit_id IS DISTINCT FROM t.base
-          UNION ALL
-          SELECT c.commit_id, c.first_parent, walk.depth + 1 FROM walk
-          JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = walk.first_parent
-          WHERE walk.depth < 101 AND c.commit_id IS DISTINCT FROM t.base
-        )
-        SELECT count(*) FROM walk
-      ),
-      'behind', (
-        SELECT least(head.position - base.position, 101) FROM
-          (SELECT CASE WHEN cardinality(c.parent_ids) = 0 THEN 0 ELSE m.mainline_seq END AS position
-            FROM rx_team.commits c
-            LEFT JOIN rx_team.trunk_commits m ON m.team_id = c.team_id AND m.app_id = c.app_id AND m.commit_id = c.commit_id
-            WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = shared.head) head,
-          (SELECT CASE WHEN cardinality(c.parent_ids) = 0 THEN 0 ELSE m.mainline_seq END AS position
-            FROM rx_team.commits c
-            LEFT JOIN rx_team.trunk_commits m ON m.team_id = c.team_id AND m.app_id = c.app_id AND m.commit_id = c.commit_id
-            WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = t.base) base
-      ),
-      'pushedAt', (
-        SELECT to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') FROM rx_team.commits c
-        WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = r.head AND r.head IS DISTINCT FROM t.base
-      ),
-      'request', (
-        SELECT jsonb_build_object('id', p.pull_id, 'title', p.title, 'status',
-            CASE WHEN p.state = 'open' AND p.draft THEN 'draft' WHEN p.state = 'open' THEN 'review' ELSE p.state END)
-        FROM rx_team.pulls p
-        WHERE p.team_id = p_team_id AND p.app_id = p_app_id AND p.source_ref = 'tasks/' || t.id
-        ORDER BY p.seq DESC LIMIT 1
-      )
-    )), '{}'::jsonb)
-    FROM admin_private.tasks t
-    JOIN rx_team.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
-    CROSS JOIN (
-      SELECT s.head FROM rx_team.refs s WHERE s.team_id = p_team_id AND s.app_id = p_app_id AND s.ref = 'shared'
-    ) shared
-    WHERE t.team_id = p_team_id AND t.app_id = p_app_id
-      AND t.id = ANY (coalesce(p_task_ids[1:50], '{}'::text[]))
-  )
-  WHERE admin_private.can_read(p_team_id, p_app_id)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_shared text;
+  v_task record;
+  v_ahead jsonb;
+  v_behind jsonb;
+  v_result jsonb := '{}'::jsonb;
+BEGIN
+  IF NOT admin_private.can_read(p_team_id, p_app_id) THEN
+    RETURN NULL;
+  END IF;
+  SELECT s.head INTO v_shared FROM public.rx_team_refs s
+  WHERE s.team_id = p_team_id AND s.app_id = p_app_id AND s.ref = 'shared';
+  IF v_shared IS NULL THEN
+    RETURN v_result;
+  END IF;
+  FOR v_task IN
+    SELECT t.id, t.base, r.head FROM admin_private.tasks t
+    JOIN public.rx_team_refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
+    WHERE t.team_id = p_team_id AND t.app_id = p_app_id AND t.id = ANY (coalesce(p_task_ids[1:50], '{}'::text[]))
+  LOOP
+    v_ahead := public.rx_team_commit_history(p_team_id, p_app_id, v_task.head, v_task.base, 100);
+    v_behind := public.rx_team_commit_history(p_team_id, p_app_id, v_shared, v_task.base, 100);
+    v_result := v_result || jsonb_build_object(v_task.id, jsonb_build_object(
+      'ahead', CASE WHEN (v_ahead ->> 'more')::boolean THEN 101 ELSE jsonb_array_length(v_ahead -> 'commits') END,
+      'behind', CASE WHEN (v_behind ->> 'more')::boolean THEN 101 ELSE jsonb_array_length(v_behind -> 'commits') END,
+      'pushedAt', CASE WHEN v_task.head IS DISTINCT FROM v_task.base
+        THEN public.rx_team_commits(p_team_id, p_app_id, ARRAY[v_task.head]) -> 0 ->> 'createdAt' END
+    ));
+  END LOOP;
+  RETURN v_result;
+END
 $$;
 
 -- 审核收件箱（ADMIN-US-255）：等调用者审核的变更请求（审核中、不是自己发起的；免审批时有合并权的成员，需要审核时按审核资格与阶段名单，
@@ -662,7 +687,7 @@ BEGIN
     ) w
     JOIN admin_private.tasks t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.id = w.id
     JOIN admin_private.task_states st ON st.team_id = t.team_id AND st.app_id = t.app_id AND st.task_id = t.id
-    JOIN rx_team.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
+    JOIN public.rx_team_refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
     LEFT JOIN admin_private.tasks n ON n.team_id = t.team_id AND n.app_id = t.app_id AND n.succeeded_from = t.id
   );
 END $$;
@@ -697,7 +722,8 @@ GRANT EXECUTE ON FUNCTION public.admin_shared_records(text, text, text[]),
 
 SELECT admin_private.guard_projection(v)
 FROM pg_catalog.unnest(ARRAY['public.admin_shared', 'public.admin_workspaces', 'public.admin_schemas', 'public.admin_prs',
-  'public.admin_candidates', 'public.admin_reviews', 'public.admin_tasks', 'public.admin_commits']::regclass[]) AS v;
+  'public.admin_candidates', 'public.admin_reviews', 'public.admin_tasks', 'public.admin_commits', 'public.admin_pull_meta',
+  'public.admin_candidate_meta', 'public.admin_review_meta']::regclass[]) AS v;
 CREATE OR REPLACE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.shared_records
   FOR EACH ROW EXECUTE FUNCTION admin_private.reject_projection_write();
 

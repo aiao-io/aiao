@@ -34,6 +34,7 @@ import {
   type WorkspaceSignal,
   type WorkspaceSummary
 } from '../model.js';
+import { browserPlatformReads } from '../platform-reads.js';
 import { supabaseReadSource, type ReadSource } from '../read-source.js';
 import { CollaborationReader, type TeamPage, type TeamWindow, type WorkspaceEntry } from '../reader.js';
 import { namespaceOf } from '../schema.js';
@@ -762,10 +763,22 @@ export class CollaborationController extends EventTarget {
         facts: () => this.platformFacts()
       }
     );
-    this.reader = new CollaborationReader(() => {
-      demand(this.source, 'configuration', '认证未配置');
-      return this.source;
-    });
+    this.reader = new CollaborationReader(
+      () => {
+        demand(this.source, 'configuration', '认证未配置');
+        return this.source;
+      },
+      // 读取的平台部分（ADMIN-US-290 阶段 E2，D-49）：与 `api` 同一个前缀与会话令牌，平台的命令处理函数挂在它下面
+      () => {
+        demand(this.auth, 'configuration', '认证未配置');
+        const auth = this.auth;
+        return browserPlatformReads({
+          supabase: auth,
+          url: base,
+          accessToken: async () => (await auth.auth.getSession()).data.session?.access_token
+        });
+      }
+    );
     this.members = new TeamMembers({
       api: () => {
         demand(this.auth, 'configuration', '认证未配置');
@@ -3143,7 +3156,7 @@ export class CollaborationController extends EventTarget {
     if (key === 'mine' && authorId === null) return;
     try {
       const prs: PullRequest[] = [];
-      let before: number | null = null;
+      let before: string | null = null;
       for (let page = 0; page < known.pages; page++) {
         const read = await this.reader.prPage(workspace, { authorId, before, limit: prPageSize.default });
         prs.push(...read.prs);

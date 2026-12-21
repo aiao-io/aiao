@@ -1,0 +1,143 @@
+/**
+ * @fileoverview 浏览器读取经平台命令入口的 GET 与平台的下载函数（ADMIN-US-290 阶段 E2，D-49 第 2 项）：变更请求、审核、收件箱、回执与
+ * 提交下发的平台部分都从这里读，Admin 自己的附属数据（订阅者、审核标识、冲突选择与检查等）仍经 {@link ReadSource} 读 Admin 的只读投影，
+ * 在 `reader.ts` 里按标识拼起来。候选读 Admin 附表的投影（连同平台候选表里的几列），不经命令入口：读旧候选的 GET 要重算改动，Admin 的候选上会对不上指纹。
+ */
+import {
+  TeamCommitClient,
+  TeamCommitError,
+  TeamPullClient,
+  type TeamPull,
+  type TeamReview
+} from '@aiao/rx-plugin-team';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { CollaborationError, demand, type PullRequest } from './model.js';
+import { sessionExpiredMessage } from './read-source.js';
+import { type PrRow, type ReviewRow } from './rows.js';
+
+/**
+ * 读取要用的平台入口：命令入口的 GET（{@link TeamPullClient} 的读取方法）与提交下发（{@link TeamCommitClient.download}）。
+ * 浏览器里是 {@link browserPlatformReads} 建的真实客户端，测试里是内存替身或经 `teamCommitHandler` 的进程内客户端。
+ */
+export interface PlatformReads {
+  /** 数据 PR 的读取：分页列表、读一个 PR（带审核记录）、收件箱与回执。 */
+  readonly pulls: Pick<TeamPullClient, 'listPage' | 'read' | 'inbox' | 'receipt'>;
+  /** 提交下发：某个已知提交之后的一页。 */
+  readonly commits: Pick<TeamCommitClient, 'download'>;
+}
+
+/** {@link browserPlatformReads} 的选项。 */
+export interface BrowserPlatformOptions {
+  /** 以当前用户身份连接的 Supabase 客户端：提交下发经它调平台的 `rx_team_commit_page`。 */
+  readonly supabase: SupabaseClient;
+  /** 命令入口的地址：与 `CollaborationApi` 同一个前缀，平台的命令处理函数挂在它下面的 `teams/:teamId/apps/:appId/...`。 */
+  readonly url: string;
+  /** 取当前会话的访问令牌。 */
+  readonly accessToken: () => Promise<string | null | undefined>;
+  /** 发请求用的 fetch，默认全局 `fetch`（验收脚本用它统计响应字节）。 */
+  readonly fetch?: typeof globalThis.fetch;
+}
+
+/**
+ * 浏览器的平台入口：平台的两个客户端，共用同一个地址与令牌。
+ *
+ * @param options - 见 {@link BrowserPlatformOptions}
+ * @returns 读取用的平台入口
+ */
+export function browserPlatformReads(options: BrowserPlatformOptions): PlatformReads {
+  return {
+    pulls: new TeamPullClient({ url: options.url, accessToken: options.accessToken, fetch: options.fetch }),
+    commits: new TeamCommitClient({
+      supabase: options.supabase,
+      url: options.url,
+      accessToken: options.accessToken,
+      fetch: options.fetch
+    })
+  };
+}
+
+/** 平台读取的失败换成协作错误：会话失效、无权访问、不存在与已知提交不在第一父链上原样保留错误码，其余（网关、服务端错误）按暂不可用。其它异常原样抛出。 */
+export function platformFailure(error: unknown): unknown {
+  if (!(error instanceof TeamCommitError)) return error;
+  if (error.code === 'unauthenticated') return new CollaborationError('unauthenticated', sessionExpiredMessage);
+  if (error.code === 'forbidden') return new CollaborationError('forbidden', '当前用户没有操作权限');
+  if (error.code === 'not_found') return new CollaborationError('not_found', '读取的内容不存在', error.details);
+  if (error.code === 'ancestry')
+    return new CollaborationError('ancestry', '已知版本不在这条分支的第一父链上', error.details);
+  return new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试');
+}
+
+/** 按来源引用 `tasks/<分支>` 取分支标识；引用不是任务分支即内部错误（Admin 的变更请求都来自任务分支）。 */
+export function taskIdOf(sourceRef: string): string {
+  demand(sourceRef.startsWith('tasks/'), 'unavailable', '变更请求的来源不是分支', { sourceRef });
+  return sourceRef.slice('tasks/'.length);
+}
+/** 平台 PR 的 Admin 状态：打开着的草稿 draft、打开着的 review，其余 closed、merged。 */
+export const statusOf = (pull: Pick<TeamPull, 'state' | 'draft'>): PullRequest['status'] =>
+  pull.state === 'open' ?
+    pull.draft ?
+      'draft'
+    : 'review'
+  : pull.state;
+
+/** Admin 附表 `pull_meta` 经只读投影 `admin_pull_meta` 读出的行。 */
+export interface PullMetaRow {
+  id: string;
+  candidate_id: string | null;
+  subscribers: string[];
+}
+/** Admin 附表 `review_meta` 经只读投影 `admin_review_meta` 读出的行。 */
+export interface ReviewMetaRow {
+  pr_id: string;
+  seq: string | number;
+  id: string;
+  source: string | null;
+  revision: number;
+  stage_id: string;
+}
+
+/**
+ * 平台 PR 与 Admin 附表拼成变更请求的行：状态、来源分支、说明与自动合并按平台，订阅者按附表，修订号是平台的修订号（客户端发命令时作预期值）。
+ *
+ * @param pull - 平台的 PR
+ * @param meta - Admin 附表的行
+ * @returns 变更请求行
+ */
+export const pullRowOf = (pull: TeamPull, meta: Pick<PullMetaRow, 'subscribers'>): PrRow => ({
+  id: pull.pullId,
+  task_id: taskIdOf(pull.sourceRef),
+  author_id: pull.authorId,
+  title: pull.title,
+  description: pull.description ?? '',
+  target: 'shared',
+  status: statusOf(pull),
+  revision: pull.revision,
+  candidate_id: pull.candidateId,
+  subscribers: meta.subscribers,
+  auto_merge_by: pull.autoMerge?.enabledBy ?? null,
+  auto_merge_generation: pull.autoMerge?.generation ?? null,
+  auto_merge_source: pull.autoMerge?.sourceHead ?? null
+});
+
+/**
+ * 平台审核与 Admin 附表拼成审核行：结论、审核者、候选、代次、理由与时间按平台，标识、来源头、Admin 的审核修订号与阶段按附表。
+ *
+ * @param review - 平台的审核（带接受顺序 `seq`）
+ * @param prId - 所属的变更请求
+ * @param meta - Admin 附表里同一个接受顺序的行
+ * @returns 审核行
+ */
+export const reviewRowOf = (review: TeamReview, prId: string, meta: ReviewMetaRow): ReviewRow => ({
+  id: meta.id,
+  pr_id: prId,
+  reviewer_id: review.reviewerId,
+  source: meta.source,
+  candidate_id: review.candidateId,
+  stage_id: meta.stage_id,
+  decision: review.verdict,
+  generation: review.generation,
+  revision: meta.revision,
+  reason: review.reason,
+  at: Date.parse(review.createdAt),
+  dismissed_reviewer_id: review.dismissedReviewerId
+});
