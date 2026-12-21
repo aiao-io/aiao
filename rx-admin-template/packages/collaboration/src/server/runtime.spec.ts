@@ -123,6 +123,39 @@ describe('两个入口共用一份装配，只是变量名与连接池不同（A
       configurationError(() => build({ ...edgeEnvironment, SUPABASE_ANON_KEY: jwt('service_role') }, edgeEntry))
     ).toBe('configuration: SUPABASE_ANON_KEY 必须是公开 anon 或 publishable key');
   });
+  it('两个入口都在同一个路径前缀下承载平台的命令入口（ADMIN-US-290 阶段 E2）：teams/... 的预检、来源与验签由平台入口处理，workspaces/... 仍是 Admin 的', async () => {
+    const edge = build(edgeEnvironment, edgeEntry);
+    const rest: Record<string, string> = { ...edgeEnvironment };
+    for (const name of ['ADMIN_JWKS_URL', 'ADMIN_JWT_ISSUER', 'SUPABASE_JWT_SECRET']) delete rest[name];
+    const node = build({ ...rest, SUPABASE_JWT_SECRET: 'local-secret' }, nodeEntry);
+    for (const [runtime, base] of [
+      [edge, 'https://edge.test/admin-collaboration'],
+      [node, 'https://node.test']
+    ] as const) {
+      const preflight = await runtime.handler(
+        new Request(`${base}/teams/t/apps/a/commits`, { method: 'OPTIONS', headers: { origin: 'https://app.example' } })
+      );
+      expect(preflight.status, base).toBe(204);
+      expect(preflight.headers.get('access-control-allow-origin'), base).toBe('https://app.example');
+      expect(preflight.headers.get('access-control-allow-methods'), base).toBe('GET, POST, OPTIONS');
+      expect(preflight.headers.get('server-timing'), base).toMatch(/^app;dur=/);
+      const foreign = await runtime.handler(
+        new Request(`${base}/teams/t/apps/a/workbench`, { headers: { origin: 'https://evil.example' } })
+      );
+      expect(foreign.status, base).toBe(403);
+      // 平台入口的错误体：没有令牌即 unauthenticated（平台的错误码，不带 Admin 的 message 词条）
+      const anonymous = await runtime.handler(new Request(`${base}/teams/t/apps/a/workbench`));
+      expect(anonymous.status, base).toBe(401);
+      expect(await anonymous.json(), base).toMatchObject({ error: 'unauthenticated', message: '请登录' });
+      const admin = await runtime.handler(
+        new Request(`${base}/workspaces/t/a/commands`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' }
+        })
+      );
+      expect(admin.status, base).toBe(401);
+    }
+  });
   it('入口访问 Supabase 的地址与浏览器不同（自托管的内部网络）时，公开配置下发 ADMIN_PUBLIC_SUPABASE_URL', async () => {
     const internal = build({ ...edgeEnvironment, SUPABASE_URL: 'http://kong:8000' }, edgeEntry);
     const split = build(

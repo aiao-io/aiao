@@ -14,6 +14,9 @@ import {
   type TokenVariables
 } from './identity.js';
 import { CollaborationRepository } from './repository.js';
+import { pgAdminAppStore } from './team-app-store.js';
+import { teamCommandEntry } from './team-entry.js';
+import { adminTeamExtension } from './team-extension.js';
 
 /**
  * 连接池设置：连接数上限、取连接的最长等待（超时即按「连接池耗尽」返回可重试的 503，见 `repository.ts`）与空闲连接的回收时间。
@@ -115,15 +118,28 @@ export function collaborationRuntime(
   const pool = new pg.Pool({ connectionString: connection, ...entry.pool });
   // 空闲连接被对端断开（数据库重启、连接池回收空闲连接）只上报：下一次取连接时自动新建，不让进程或 worker 崩溃
   pool.on('error', error => void report(error, 'pool', null));
+  const identities = createIdentities({ rules, fetch: options.fetch });
+  const onError = (error: unknown, request: RequestContext) => report(error, 'request', request);
   const handler = commandHandler({
     repository: new CollaborationRepository(pool, { ...options.engine, quota }),
-    identities: createIdentities({ rules, fetch: options.fetch }),
+    identities,
     origins,
     publicConfig: { supabaseUrl: publicUrl, supabaseKey, quota },
     // 公开目录的版本清单与共享快照（US-248）：入口自己访问 Supabase 的地址，与健康检查探测 Auth 同一个
     catalog: { supabaseUrl, supabaseKey, fetch: options.fetch },
     basePath: entry.basePath,
-    onError: (error, request) => report(error, 'request', request),
+    onError,
+    // 平台的命令入口（ADMIN-US-290 阶段 E2）：`teams/...` 由它处理，与 Admin 自己的路由共用连接池、令牌校验、来源与上报器。
+    // Admin 的扩展与应用存储在这里一处给出，两者要是同一种存储
+    team: teamCommandEntry({
+      pool,
+      identities,
+      origins,
+      basePath: entry.basePath,
+      onError,
+      extension: adminTeamExtension({ quota }),
+      app: sql => pgAdminAppStore(sql)
+    }),
     health: healthCheck({
       entry: entry.name,
       release,
