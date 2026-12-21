@@ -13,6 +13,7 @@ import { canGrant, roleIds, roleOf, rolePresets, type RoleId } from '../roles.js
 import { assetSchema } from '../schema.testing.js';
 import { spaceFeatures, spaceFeatureState } from '../space-features.js';
 import { maskEmail } from './audit-details.js';
+import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
@@ -597,7 +598,10 @@ describe('触发器用的 SQL 函数与 TypeScript 同口径（ADMIN-US-290 阶�
       )
     ).rows.map(row => ({ branches: Number(row.branches), requests: Number(row.requests) }))[0];
     expect(sql).toEqual({ branches: 3, requests: 1 });
-    const reader = new CollaborationReader(() => pgReadSource(pool, bench.admin.id));
+    const reader = new CollaborationReader(
+      () => pgReadSource(pool, bench.admin.id),
+      pgPlatformReads(pool, bench.admin.id)
+    );
     expect(await reader.ownedWork({ teamId: bench.teamId, appId: bench.appId, name: 'owned' }, editor.id)).toEqual(sql);
   });
 });

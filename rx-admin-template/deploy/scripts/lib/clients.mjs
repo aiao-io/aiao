@@ -15,6 +15,7 @@ export const { createClient } = await load('@supabase/supabase-js');
 export const { computeCommitExchangeRecordFingerprint } = await load('@aiao/rx-plugin-working-tree/exchange');
 export const { CollaborationReader } = await dist('reader.js');
 export const { supabaseReadSource } = await dist('read-source.js');
+export const { browserPlatformReads } = await dist('platform-reads.js');
 export const { diffRecords } = await dist('changes.js');
 
 const quiet = { auth: { persistSession: false, autoRefreshToken: false } };
@@ -78,7 +79,17 @@ export function readerFor(secrets, token, fetcher = fetch) {
     ...quiet,
     global: { fetch: fetcher, headers: { Authorization: `Bearer ${token}` } }
   });
-  return new CollaborationReader(() => supabaseReadSource(client));
+  // 读取的平台部分（命令入口的 GET 与下载）：与 PostgREST 同一个会话令牌，平台的命令处理函数挂在命令入口的地址下面
+  const platform = browserPlatformReads({
+    supabase: client,
+    url: local.functionUrl,
+    accessToken: async () => token,
+    fetch: fetcher
+  });
+  return new CollaborationReader(
+    () => supabaseReadSource(client),
+    () => platform
+  );
 }
 
 /**

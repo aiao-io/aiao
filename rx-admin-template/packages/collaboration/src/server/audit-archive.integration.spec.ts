@@ -6,6 +6,7 @@ import { CollaborationReader } from '../reader.js';
 import { assetSchema } from '../schema.testing.js';
 import { archiveAudit } from './audit-archive.js';
 import { readMigrations } from './migrate.js';
+import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
@@ -48,7 +49,8 @@ const otherTeam = workspace();
 const day = 1440;
 
 const entry = (target: Workspace) => ({ ...target, name: 'Archive' });
-const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
+const reader = (who: Identity) =>
+  new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id));
 
 /** 以 PostgREST 的方式在一个只读事务里扮演某个身份：登录用户为 authenticated 角色加 JWT 声明，未登录为 anon。 */
 async function as<T>(who: Identity | 'anon', work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -494,7 +496,10 @@ describe('ADMIN-US-217 AC#6：审计按策略归档且仍可查询', () => {
     await pool.query('ANALYZE public.admin_audit, admin_private.audit_archive');
     const scanned = await scanCounter();
     try {
-      const measured = new CollaborationReader(() => pgReadSource(scanned.pool, admin.id));
+      const measured = new CollaborationReader(
+        () => pgReadSource(scanned.pool, admin.id),
+        pgPlatformReads(scanned.pool, admin.id)
+      );
       const limit = 100;
       const bound = 2 * (limit + 1) + 4;
       let before: string | null = null;
@@ -744,7 +749,10 @@ describe('ADMIN-US-259 AC#4：审计按类别与操作者在服务端筛选', ()
     await pool.query('ANALYZE public.admin_audit, admin_private.audit_archive');
     const scanned = await scanCounter();
     try {
-      const measured = new CollaborationReader(() => pgReadSource(scanned.pool, admin.id));
+      const measured = new CollaborationReader(
+        () => pgReadSource(scanned.pool, admin.id),
+        pgPlatformReads(scanned.pool, admin.id)
+      );
       // 页大小取小、最新的 400 条又全是订阅与已读，上界才分得出走没走对索引：不走排除这两类的部分索引时第一页要先读过这 400 条；
       // 按动作筛选不走按动作的索引、或同时按操作者却先按动作取再筛操作者时，读的行数随该动作的总量增长，都超过上界
       const limit = 20;

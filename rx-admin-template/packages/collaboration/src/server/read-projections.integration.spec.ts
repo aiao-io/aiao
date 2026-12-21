@@ -31,6 +31,7 @@ import {
 } from '../rows.js';
 import { namespaceOf } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
@@ -166,6 +167,10 @@ const projections = [
   'admin_prs',
   'admin_candidates',
   'admin_reviews',
+  // Admin 附表的只读投影（ADMIN-US-290 阶段 E2，D-49 第 2 项）：变更请求、候选与审核的平台部分读命令入口的 GET，Admin 的部分读这三个
+  'admin_pull_meta',
+  'admin_candidate_meta',
+  'admin_review_meta',
   'admin_threads',
   'admin_comments',
   'admin_notifications',
@@ -593,7 +598,12 @@ describe('ADMIN-US-219 public read projections and private channel authorization
   it('downloads exchange records that pass the platform batch rules and fingerprints, in bounded pages, for members only', async () => {
     const entry = { ...own, name: 'Matrix' };
     const download = (who: Identity, branch: ExchangeBranch, known: readonly string[], limit?: number) =>
-      new CollaborationReader(() => pgReadSource(pool, who.id)).exchange(entry, branch, known, limit);
+      new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id)).exchange(
+        entry,
+        branch,
+        known,
+        limit
+      );
     /** 一页能原样交给平台导入：批次形状合格（父先于子、最后一个是头、都是头的祖先），每个提交的内容指纹复算一致。 */
     const importable = (commits: readonly CommitExchangeRecord[]) => {
       expect(checkCommitExchangeBatch(commits)).toBeUndefined();
@@ -612,12 +622,13 @@ describe('ADMIN-US-219 public read projections and private channel authorization
     const merged = await download(admin, { taskId: 'task' }, []);
     expect(importable(merged.commits)).toEqual([root, 'commit-1']);
     expect(serializeCommitExchangeRecord(merged.commits[1])).toEqual(uploaded['commit-1']);
-    // 已知的提交连同祖先都不再下发；不认识的已知提交忽略（只可能是客户端还没上传的）
+    // 已知的提交连同祖先都不再下发；不认识的已知提交忽略（只可能是客户端还没上传的）：平台的下载只认第一父链上的一个已知提交，读取层从后往前试
     expect(importable((await download(admin, { branch: 'shared' }, [root])).commits)).toEqual([sharedHead]);
     expect((await download(admin, { branch: 'shared' }, [sharedHead])).commits).toEqual([]);
     expect(importable((await download(admin, { branch: 'shared' }, ['unknown'])).commits)).toEqual(
       importable(shared.commits)
     );
+    expect(importable((await download(admin, { branch: 'shared' }, [root, 'unknown'])).commits)).toEqual([sharedHead]);
     // 任务分支：从共享头之后到任务头；从零下发时带上整条共享历史
     const task = await download(admin, { taskId: 'task-2' }, [sharedHead]);
     expect(task).toMatchObject({ head: 'commit-2', more: false });
@@ -715,7 +726,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       ).rows[0].parent_ids
     ).toEqual([groups[2].at(-1)]);
     const entry = { ...chain, name: 'Chain' };
-    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id));
+    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id), pgPlatformReads(pool, admin.id));
     const everything = groups.flat();
     const whole = await reader.exchange(entry, { branch: 'shared' }, [], 100);
     expect(whole.more).toBe(false);
@@ -950,7 +961,8 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
 });
 
 describe('ADMIN-US-218 AC#6 / ADMIN-US-219 AC#1: the team page does not grow with collaboration activity', () => {
-  const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
+  const reader = (who: Identity) =>
+    new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id));
   const window = { prs: 50, tasks: 50, notices: 50, taskIds: [], prIds: [] };
   const entry = { ...own, name: 'Matrix' };
   /** 团队页的字节数：去掉随命令数增长的计数（修订号、审计总数、未读数）之后序列化。 */
@@ -1016,7 +1028,8 @@ describe('ADMIN-US-218 AC#6 / ADMIN-US-219 AC#1: the team page does not grow wit
 });
 
 describe('ADMIN-US-258 version history reads: records per version, origin branch, every branch, net difference', () => {
-  const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
+  const reader = (who: Identity) =>
+    new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id));
   const entry = { ...own, name: 'Matrix' };
 
   it('counts the distinct records each version changed for readable members only (read-only members included), nothing across workspaces', async () => {
@@ -1189,7 +1202,8 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
 });
 
 describe('ADMIN-US-256 branch succession on the branch projection', () => {
-  const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
+  const reader = (who: Identity) =>
+    new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id));
   const entry = { ...own, name: 'Matrix' };
   /** 某个身份经投影读到的、这个工作区里这几条分支的接替三列。 */
   const succession = (who: Identity, workspace: { teamId: string; appId: string }, ids: string[]) =>
@@ -1323,7 +1337,8 @@ describe('ADMIN-US-256 branch succession on the branch projection', () => {
 });
 
 describe('ADMIN-US-253 branch management reads: the per-branch overview and the mutable state on the branch projection', () => {
-  const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
+  const reader = (who: Identity) =>
+    new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id));
   const entry = { ...own, name: 'Matrix' };
   /** 当前的主干头（直接读私有表）。 */
   const trunk = async () =>
@@ -1517,7 +1532,19 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   const act = (who: Identity, data: Record<string, unknown>) =>
     repository.operation(who, inbox.teamId, inbox.appId, command(data));
   const scoped = [inbox.teamId, inbox.appId];
-  const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
+  const reader = (who: Identity) =>
+    new CollaborationReader(() => pgReadSource(pool, who.id), pgPlatformReads(pool, who.id));
+  /**
+   * SQL 读取函数 `admin_review_inbox` 的结果（调用者以 authenticated 角色经 PostgREST 的同一条路径调它；非成员为 NULL，按空处理）。读取层已改读平台命令入口的
+   * 收件箱（ADMIN-US-290 阶段 E2，D-49 第 2 项）；上移的函数留到阶段 E2 收尾删除，这里照旧核对它的口径。
+   */
+  const inboxOf = (who: Identity) =>
+    as(
+      who,
+      async client =>
+        (await client.query<{ value: string[] | null }>('SELECT public.admin_review_inbox($1, $2) AS value', scoped))
+          .rows[0].value ?? []
+    );
   const trunk = async () =>
     (
       await pool.query<{ head: string }>(
@@ -1748,7 +1775,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   it('需要审核：每名成员读到的集合等于按 approval.ts 算出的集合；夹具覆盖没有结论、批准仍有效、批准后有新预览、退回后有新版本、作者本人与排除名单的四类（第四类分手动填写、只选二选一、手动填写的是旧预览）', async () => {
     const results: Record<string, string[]> = {};
     for (const who of everyone()) {
-      const ids = await reader(who).reviewInbox(entry);
+      const ids = await inboxOf(who);
       expect(ids, who.email).toEqual(await expected(who));
       results[who.email.split('@')[0]] = ids;
     }
@@ -1781,31 +1808,30 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   it('无需审核：持有 merge、不是作者的成员列出全部待审核的变更请求；只有 review 的审核者不列出', async () => {
     await act(people.admin, { type: 'policy', stages: [], expectedVersion: 2 });
     try {
-      for (const who of everyone())
-        expect(await reader(who).reviewInbox(entry), who.email).toEqual(await expected(who));
-      const open = await reader(people.merger).reviewInbox(entry);
+      for (const who of everyone()) expect(await inboxOf(who), who.email).toEqual(await expected(who));
+      const open = await inboxOf(people.merger);
       expect(open).toContain('fresh');
       expect(open).toContain('by-admin');
       expect(open).not.toContain('merged');
-      expect(await reader(people.admin).reviewInbox(entry)).not.toContain('by-admin');
-      expect(await reader(people.reviewer).reviewInbox(entry)).toEqual([]);
+      expect(await inboxOf(people.admin)).not.toContain('by-admin');
+      expect(await inboxOf(people.reviewer)).toEqual([]);
     } finally {
       await act(people.admin, { type: 'policy', stages: [stage], expectedVersion: 3 });
     }
   }, 60000);
 
-  it('变更请求分页（admin_pr_page，「我发起的」「全部」）：按作者或不筛、从新到旧逐页读完，与表里的顺序一致、不漏不重，已合并的照常列出；只读成员读得到，非成员报 forbidden，匿名被拒，条数越界报 22023', async () => {
+  it('变更请求分页（读取层读平台的 pull-page，「我发起的」「全部」；上移的函数 admin_pr_page 仍核对权限与越界）：按作者或不筛、按更新时间从新到旧逐页读完，与平台表里的顺序一致、不漏不重，已合并的照常列出；只读成员读得到，非成员报 forbidden，匿名被拒，条数越界报 22023', async () => {
     const ordered = async (author: Identity | null) =>
       (
         await pool.query<{ id: string }>(
-          `SELECT id FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND ($3::text IS NULL OR author_id = $3)
-           ORDER BY seq DESC`,
+          `SELECT pull_id AS id FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND ($3::text IS NULL OR author_id = $3)
+           ORDER BY updated_at DESC, pull_id COLLATE "C" DESC`,
           [...scoped, author?.id ?? null]
         )
       ).rows.map(row => row.id);
     const walk = async (who: Identity, author: Identity | null) => {
       const ids: string[] = [];
-      let before: number | null = null;
+      let before: string | null = null;
       do {
         const page = await reader(who).prPage(entry, { authorId: author?.id ?? null, before, limit: 4 });
         ids.push(...page.prs.map(pr => pr.id));
@@ -1831,6 +1857,16 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     });
   }, 60000);
 
+  it('读取层的待我审核读平台命令入口的收件箱（ADMIN-US-290 阶段 E2，D-49 第 2 项）：规则、回避名单与预览是否过期由平台一处裁决；有 review 的审核者读到刚送审的，作者、没有 review 的成员读不到，非成员被拒', async () => {
+    await submitted(people.editor, 'platform-fresh');
+    // 刚送审的预览是当前的；此前夹具里的预览因主干前进都已过期，平台的收件箱不列它们（口径与上移的函数不同：那个不看预览是否过期）
+    expect(await reader(people.reviewer).reviewInbox(entry)).toEqual(['platform-fresh']);
+    expect(await reader(people.second).reviewInbox(entry)).toEqual(['platform-fresh']);
+    expect(await reader(people.editor).reviewInbox(entry)).toEqual([]);
+    expect(await reader(people.viewer).reviewInbox(entry)).toEqual([]);
+    await expect(reader(people.stranger).reviewInbox(entry)).rejects.toMatchObject({ code: 'forbidden' });
+  }, 60000);
+
   it('非成员与被移出的成员读到 NULL（读取层按空处理），匿名被拒（AC#6）', async () => {
     const call = 'SELECT public.admin_review_inbox($1, $2) AS value';
     const value = (who: Identity) =>
@@ -1841,7 +1877,8 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     expect(await attempt('anon', call, scoped)).toMatch(/permission denied/);
     await setTeamMember(pool, inbox.teamId, people.admin, people.viewer.id, []);
     expect(await value(people.viewer)).toBeNull();
-    expect(await reader(people.viewer).reviewInbox(entry)).toEqual([]);
+    // 读取层读平台命令入口的收件箱：被移出的成员不再是成员，平台拒绝
+    await expect(reader(people.viewer).reviewInbox(entry)).rejects.toMatchObject({ code: 'forbidden' });
   }, 60000);
 });
 
@@ -1966,7 +2003,10 @@ describe('ADMIN-US-248 AC#1 团队页三个窗口的读取函数（admin_pr_page
 
   it('团队页经读取层读到的窗口与投影一致：同一份夹具上 team() 的变更请求、本人的分支与通知逐项等于投影行转出的模型', async () => {
     const entry = { ...own, name: 'Matrix' };
-    const team = await new CollaborationReader(() => pgReadSource(pool, admin.id)).team(entry, admin.id, {
+    const team = await new CollaborationReader(
+      () => pgReadSource(pool, admin.id),
+      pgPlatformReads(pool, admin.id)
+    ).team(entry, admin.id, {
       prs: 50,
       tasks: 50,
       notices: 50,
@@ -1981,7 +2021,16 @@ describe('ADMIN-US-248 AC#1 团队页三个窗口的读取函数（admin_pr_page
       `AND owner_id = '${admin.id}'`
     );
     expect(prs.length).toBeLessThan(50);
-    expect(team.prs).toEqual(prs.map(prOf).reverse());
+    // 变更请求：与投影行转出的模型逐项相同，只有修订号不同——客户端读到的是平台 PR 的修订号（Admin 的编号只在服务端用）
+    const platformRevisions = new Map(
+      (
+        await pool.query<{ pull_id: string; revision: number }>(
+          'SELECT pull_id, revision FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2',
+          [own.teamId, own.appId]
+        )
+      ).rows.map(row => [row.pull_id, Number(row.revision)])
+    );
+    expect(team.prs).toEqual(prs.map(row => ({ ...prOf(row), revision: platformRevisions.get(row.id) })).reverse());
     expect(team.notices.notices).toEqual(notices.slice(0, 50).map(noticeOf).reverse());
     expect(team.tasks).toEqual(expect.arrayContaining(tasks.slice(0, 50).map(taskOf)));
     expect(team.tasks.find(task => task.id === 'task')).toMatchObject({ ownerId: admin.id, pastOwners: [admin.id] });

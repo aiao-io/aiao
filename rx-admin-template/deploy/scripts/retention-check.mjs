@@ -27,6 +27,7 @@ import { isDeepStrictEqual } from 'node:util';
 import pg from 'pg';
 import { workspaceTables } from '../../packages/collaboration/scripts/e2e-fixtures.mjs';
 import {
+  browserPlatformReads,
   CollaborationReader,
   command,
   countingFetch,
@@ -388,7 +389,16 @@ function hostedClients(target, workspace) {
     });
   const createReader = fetcher => {
     const supabase = client(fetcher);
-    return new CollaborationReader(() => supabaseReadSource(supabase));
+    const platform = browserPlatformReads({
+      supabase,
+      url: `${target.origin}/functions/v1/admin-collaboration`,
+      accessToken: async () => target.token,
+      fetch: fetcher
+    });
+    return new CollaborationReader(
+      () => supabaseReadSource(supabase),
+      () => platform
+    );
   };
   const endpoint = `${target.origin}/functions/v1/admin-collaboration/workspaces/${workspace.teamId}/${workspace.appId}/commands`;
   const sendCommand = async cmd => {

@@ -41,6 +41,7 @@ import {
   taskCommit,
   token
 } from './edge-resource-benchmark.mjs';
+import { pgPlatformReads } from './pg-platform-reads.mjs';
 import { budgets, checks } from './workbench-scale-report.mjs';
 
 const run = promisify(execFile);
@@ -469,7 +470,7 @@ async function main() {
     const owner = database.owner;
     const repository = new CollaborationRepository(owner);
     const as = (who, data) => repository.operation(who, seed.teamId, seed.appId, command(data));
-    const reader = new CollaborationReader(() => pgReadSource(owner, admin.id));
+    const reader = new CollaborationReader(() => pgReadSource(owner, admin.id), pgPlatformReads(owner, admin.id));
 
     // 1. 工作台、审核人与初始记录（经命令；审核人经平台的邀请与接受 RPC 加入，ADMIN-US-290 阶段 M）
     const seeding = performance.now();
@@ -631,7 +632,11 @@ async function main() {
     // 分列在 responseParts），另记读取层拼出的团队页对象序列化之后的字节数（bytes，按字段分列在 parts）
     const teamPage = async () => {
       const counting = countingSource(pgReadSource(owner, admin.id));
-      const team = await new CollaborationReader(() => counting.source).team(workspace, admin.id, teamWindow);
+      const team = await new CollaborationReader(() => counting.source, pgPlatformReads(owner, admin.id)).team(
+        workspace,
+        admin.id,
+        teamWindow
+      );
       const teamTimes = [];
       for (let i = 0; i < samples; i++) {
         const started = performance.now();

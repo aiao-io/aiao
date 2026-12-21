@@ -4127,7 +4127,7 @@ describe('Realtime Presence 与撤权（ADMIN-US-219 AC#3、AC#4）', () => {
     });
     page.mockImplementation(async (_workspace, query) =>
       query.before === null ?
-        { prs: [prOf(query.authorId === null ? 'p-all' : 'p-mine')], nextBefore: 7 }
+        { prs: [prOf(query.authorId === null ? 'p-all' : 'p-mine')], nextBefore: 'cursor-7' }
       : { prs: [prOf('p-old')], nextBefore: null }
     );
     const { controller, team, signal, revision } = await joined();
@@ -4144,7 +4144,7 @@ describe('Realtime Presence 与撤权（ADMIN-US-219 AC#3、AC#4）', () => {
     await controller.loadEarlierChangeRequests('mine');
     expect(controller.changeRequestList('mine')).toMatchObject({ earlier: false });
     expect(controller.changeRequestList('mine')!.prs.map(item => item.id)).toEqual(['p-mine', 'p-old']);
-    expect(page).toHaveBeenLastCalledWith(expect.anything(), { authorId: 'alice', before: 7, limit: 50 });
+    expect(page).toHaveBeenLastCalledWith(expect.anything(), { authorId: 'alice', before: 'cursor-7', limit: 50 });
     // 修订号前进：两组按各自已读的页数重读
     page.mockClear();
     vi.spyOn(controller.reader, 'version').mockResolvedValue({ revision: revision + 1, auditCount: 1, head: root });
