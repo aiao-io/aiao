@@ -35,11 +35,11 @@ import {
   type TeamPullPage,
   type TeamPullPageQuery
 } from '../read-protocol.js';
-import { runExtended } from './extension.js';
+import { runExtended, type TeamReviewInboxEntry } from './extension.js';
 import { teamCandidateDeltaOf } from './pull-candidate.js';
 import { callerOf, PullHooks, type TeamPullContext } from './pull-engine.js';
 import type { TeamAppBinding, TeamAuditFilter, TeamPullCursor, TeamPullFilter, TeamPullStore } from './pull-store.js';
-import { resolvedPolicy, teamPullEntries, teamPullStatus } from './pull-view.js';
+import { resolvedPolicy, teamPullEntries, teamPullStatus, type TeamPullStatus } from './pull-view.js';
 
 const invalidRequest = (field: string) => ({ problem: 'invalid_request', field });
 
@@ -202,26 +202,41 @@ export async function readTeamPullReceipt<X = void>(
   });
 }
 
-/** 列表里每个 PR 的入口：与读 PR 同一份推导；工作台只在有 PR 时读（没有 PR 的分区可以还没登记工作台）。 */
-async function itemsOf<X>(
+/** 列表里一个 PR 的推导：入口、平台的状态与调用者是否已批准。 */
+interface PullInspection {
+  readonly item: TeamPullListItem;
+  readonly status: TeamPullStatus;
+  readonly approved: boolean;
+}
+
+/** 列表与收件箱里每个 PR 的推导：与读 PR 同一份；工作台只在有 PR 时读（没有 PR 的分区可以还没登记工作台）。 */
+async function inspectPulls<X>(
   context: TeamPullContext<X>,
-  scope: { readonly store: TeamPullStore; readonly app: TeamAppBinding<X>; readonly caller: TeamMemberState },
-  pulls: readonly TeamPull[],
-  keep: (item: TeamPullListItem, approved: boolean) => boolean
-): Promise<TeamPullListItem[]> {
+  scope: { readonly store: TeamPullStore; readonly hooks: PullHooks<X>; readonly caller: TeamMemberState },
+  pulls: readonly TeamPull[]
+): Promise<PullInspection[]> {
   if (pulls.length === 0) return [];
-  const { store, app, caller } = scope;
-  const hooks = new PullHooks(context, store, app, { caller, now: context.now ?? Date.now(), operationId: null });
+  const { store, hooks, caller } = scope;
   const workbench = await hooks.workbench();
   const policy = resolvedPolicy(workbench.policy);
-  const items: TeamPullListItem[] = [];
+  const inspections: PullInspection[] = [];
   for (const pull of pulls) {
     const status = await teamPullStatus(store, context.partition, workbench, pull, [caller.userId], hooks.derive(true));
     const item = { pull, can: teamPullEntries(workbench, pull, status, caller) };
-    const approved = teamApprovedBy({ ...status, policy }, caller.userId);
-    if (keep(item, approved)) items.push(item);
+    inspections.push({ item, status, approved: teamApprovedBy({ ...status, policy }, caller.userId) });
   }
-  return items;
+  return inspections;
+}
+
+/** 分页列表里每个 PR 的入口。 */
+async function itemsOf<X>(
+  context: TeamPullContext<X>,
+  scope: { readonly store: TeamPullStore; readonly app: TeamAppBinding<X>; readonly caller: TeamMemberState },
+  pulls: readonly TeamPull[]
+): Promise<TeamPullListItem[]> {
+  const { store, app, caller } = scope;
+  const hooks = new PullHooks(context, store, app, { caller, now: context.now ?? Date.now(), operationId: null });
+  return (await inspectPulls(context, { store, hooks, caller }, pulls)).map(({ item }) => item);
 }
 
 /**
@@ -246,7 +261,7 @@ export async function pageTeamPulls<X = void>(
     const caller = await callerOf(store, context);
     const rows = await store.pagePulls(context.partition, request.filter, request.after, request.limit + 1);
     const pulls = rows.slice(0, request.limit);
-    const items = await itemsOf(context, { store, app, caller }, pulls, () => true);
+    const items = await itemsOf(context, { store, app, caller }, pulls);
     const last = pulls.at(-1);
     return { items, nextCursor: rows.length > request.limit && last !== undefined ? pullCursorOf(last) : null };
   });
@@ -272,6 +287,9 @@ async function openPullsOf(store: TeamPullStore, partition: TeamCommitPartition)
  * - 「尚未批准」：他在这个 PR 上没有一份还算数的批准（针对当前候选、或保留已有批准时批准归属相同的旧候选，代次未变）。批准过旧
  *   候选、候选重新生成之后，PR 回到收件箱；要求修改过的审核者仍然看得到它（他可以批准来解除）。
  *
+ * 装了扩展的 `reviewInbox`（Admin ADMIN-US-290 阶段 E2 的平台后续 P11）时，以上口径整个交给它：它拿到调用者与全部打开着的 PR
+ * （连同平台的推导）、交回收件箱里的 PR 标识，平台只按列表的顺序排列并带上调用者的入口；没有 review 的成员也不再提前判空。
+ *
  * @param context - 见 {@link TeamPullContext}
  * @returns 收件箱里的 PR 与调用者在它上面的入口
  * @throws {@link TeamCommitError} `forbidden`
@@ -281,12 +299,37 @@ async function openPullsOf(store: TeamPullStore, partition: TeamCommitPartition)
 export function readTeamReviewInbox<X = void>(context: TeamPullContext<X>): Promise<TeamPullListItem[]> {
   return runExtended(context.database, context.extension, async (store, app) => {
     const caller = await callerOf(store, context);
-    // 没有 review 的成员什么都批准不了：不必逐个推导
-    if (!caller.permissions.includes('review')) return [];
-    const open = await openPullsOf(store, context.partition);
-    return itemsOf(context, { store, app, caller }, open, (item, approved) => item.can.approve && !approved);
+    const hooked = context.extension?.reviewInbox !== undefined;
+    // 没有 review 的成员什么都批准不了：不必逐个推导（装了 reviewInbox 的由钩子裁决，例如直接推送时看的是 merge）
+    if (!hooked && !caller.permissions.includes('review')) return [];
+    const hooks = new PullHooks(context, store, app, { caller, now: context.now ?? Date.now(), operationId: null });
+    const inspections = await inspectPulls(
+      context,
+      { store, hooks, caller },
+      await openPullsOf(store, context.partition)
+    );
+    if (inspections.length === 0) return [];
+    const listed = await hooks.inbox(inspections.map(inboxEntryOf));
+    return inspections
+      .filter(({ item, approved }) => (listed === null ? item.can.approve && !approved : listed.has(item.pull.pullId)))
+      .map(({ item }) => item);
   });
 }
+
+/** 交给 `reviewInbox` 的一个 PR。 */
+const inboxEntryOf = ({ item, status, approved }: PullInspection): TeamReviewInboxEntry => ({
+  pull: item.pull,
+  status: {
+    candidate: status.candidate,
+    current: status.current,
+    reviews: status.reviews,
+    aggregate: status.aggregate,
+    blockers: status.blockers
+  },
+  excluded: [...status.excluded],
+  approved,
+  can: item.can
+});
 
 /** 结果增量写成改动列表，按记录位置排序（与摘要指纹的顺序相同）。 */
 function changesOf(delta: TeamRecordDelta): TeamCandidateChange[] {

@@ -67,6 +67,7 @@ import {
   effectsFrom,
   excludedFrom,
   hookReadsOf,
+  inboxFrom,
   mergeAnnounce,
   mergeMessageOf,
   runExtended,
@@ -81,6 +82,7 @@ import {
   type TeamPullOpening,
   type TeamPullStatusView,
   type TeamReplayEvent,
+  type TeamReviewInboxEntry,
   type TeamServerExtension
 } from './extension.js';
 import {
@@ -291,6 +293,19 @@ export class PullHooks<X> {
     if (hook === undefined) return {};
     const context = { ...this.#base(), app: this.#app.write(), operationId, caller: this.#identity.caller };
     return effectsFrom(await callHook('afterCommand', () => hook(context, event)), false);
+  }
+
+  /**
+   * 审核收件箱里的 PR 标识（P11）：扩展的 `reviewInbox` 给的，已校验；没有这个钩子为 `null`（收件箱是平台的口径）。
+   *
+   * @param entries - 全部打开着的 PR 与平台的推导
+   */
+  async inbox(entries: readonly TeamReviewInboxEntry[]): Promise<ReadonlySet<string> | null> {
+    const hook = this.#context.extension?.reviewInbox;
+    if (hook === undefined) return null;
+    const context = await this.#hookContext();
+    const offered = new Set(entries.map(entry => entry.pull.pullId));
+    return callHook('reviewInbox', async () => inboxFrom(await hook(context, entries), offered));
   }
 
   async #excluded(pull: TeamPull, candidate: TeamCandidate | null): Promise<readonly string[]> {
