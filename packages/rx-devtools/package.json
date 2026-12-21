@@ -64,7 +64,7 @@
   },
   "peerDependencies": {
     "@aiao/rx": "workspace:^",
-    "vitest": "4.1.11"
+    "vitest": "5.1.2"
   },
   "peerDependenciesMeta": {
     "vitest": {
@@ -75,6 +75,6 @@
     "@aiao/rx": "workspace:*",
     "@aiao/rx-adapter-encrypted": "workspace:*",
     "@aiao/rx-plugin-history": "workspace:*",
-    "vitest": "4.1.11"
+    "vitest": "5.1.2"
   }
 }

@@ -91,7 +91,7 @@
   },
   "dependencies": {
     "rxjs": "^7.8.2",
-    "vitest": "4.1.11"
+    "vitest": "5.1.2"
   },
   "devDependencies": {
     "@aiao/rx-client-generator": "workspace:*"

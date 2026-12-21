@@ -28,7 +28,7 @@
     "@types/chrome": "^0.3.10",
     "daisyui": "^5.8.3",
     "tailwindcss": "^4.3.5",
-    "vite": "8.4.2",
+    "vite": "8.4.4",
     "vite-plugin-zip-pack": "^1.2.4"
   }
 }
