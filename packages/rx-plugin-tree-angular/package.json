@@ -32,10 +32,10 @@
     "@aiao/rx": "workspace:*",
     "@aiao/rx-angular": "workspace:*",
     "@aiao/rx-plugin-tree": "workspace:*",
-    "@angular/common": "22.3.3",
-    "@angular/compiler": "22.3.3",
-    "@angular/core": "22.3.3",
-    "@angular/platform-browser": "22.3.3",
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
     "vitest": "4.1.11"
   },
   "publishConfig": {
