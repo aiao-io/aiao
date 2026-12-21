@@ -428,6 +428,7 @@ export type TeamHookName =
   | 'beforeCommand'
   | 'afterCommand'
   | 'mapError'
+  | 'refineRefusal'
   | 'mergeMessage';
 
 /**
@@ -475,6 +476,12 @@ export interface TeamServerExtension<X = void> {
   ) => Promise<TeamCommandEffects | void>;
   /** 纯函数、同步：回滚之后，把不是 TeamCommitError、也不是平台可重试的错误映射成带类型的错误或 `transient` */
   readonly mapError?: (error: unknown) => TeamCommitError | 'transient' | null;
+  /**
+   * 纯函数、同步（Admin ADMIN-US-290 阶段 E2 的平台后续 P8）：一条写命令以 {@link TeamCommitError} 失败、事务回滚之后，拿到这条命令的
+   * `memo`（`beforeUpload` / `beforeCommand` 记下的命令之前的状态），可以换成带应用自己的说明与详情的错误（码仍是平台的）。交回的不是
+   * {@link TeamCommitError}（或抛错）即 {@link TeamExtensionFault}（`refineRefusal`）。不认识的原样交回
+   */
+  readonly refineRefusal?: (error: TeamCommitError, memo: ReadonlyMap<string, unknown>) => TeamCommitError;
   /**
    * 纯函数、同步（Admin ADMIN-US-290 阶段 C 的平台后续 P3）：合并提交的说明。合并、一键合并、批准并合并与自动合并都经同一个合并
    * 步骤，双父合并与压缩合并都用它，拿到的是合并之前的 PR（副本）。交回的要是 1～10000 个字符、不是空白、不含 NUL 的文本，否则
@@ -616,14 +623,34 @@ export function classifiedError(error: unknown, mapError: TeamServerExtension<un
 export async function runExtended<X, T>(
   database: TeamPullDatabase<X>,
   extension: TeamServerExtension<X> | undefined,
-  work: (store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>
+  work: (store: TeamPullStore, app: TeamAppBinding<X>) => Promise<T>,
+  memo?: ReadonlyMap<string, unknown>
 ): Promise<T> {
   if (extension === undefined) return database.transaction(work);
   try {
     return await database.transaction(work);
   } catch (error) {
-    throw classifiedError(error, extension.mapError);
+    const classified = classifiedError(error, extension.mapError);
+    throw memo === undefined ? classified : refinedRefusal(classified, extension.refineRefusal, memo);
   }
+}
+
+/** 回滚之后把这条命令的平台错误交给扩展的 `refineRefusal`（P8）；别的错误与没有这个钩子时原样交回。 */
+function refinedRefusal(
+  error: unknown,
+  hook: TeamServerExtension<unknown>['refineRefusal'],
+  memo: ReadonlyMap<string, unknown>
+): unknown {
+  if (hook === undefined || !(error instanceof TeamCommitError)) return error;
+  let refined: unknown;
+  try {
+    refined = hook(error, memo);
+  } catch (cause) {
+    return new TeamExtensionFault('refineRefusal', 'refineRefusal 抛错', { cause });
+  }
+  if (!(refined instanceof TeamCommitError))
+    return new TeamExtensionFault('refineRefusal', '扩展的 refineRefusal 交回的错误不合规', { cause: refined });
+  return refined;
 }
 
 /** 交回值不合规即扩展的编程错误。 */

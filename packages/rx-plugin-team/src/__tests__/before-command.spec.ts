@@ -117,4 +117,56 @@ describe('beforeCommand 与 memo（P6）', () => {
     expect(again.body).toEqual(created.body);
     expect(seen).toHaveLength(count);
   });
+
+  it('refineRefusal：平台在这条命令里拒绝时拿到同一份暂存，交回的错误换掉原来的；交回的不是平台错误即扩展的编程错误（500）', async () => {
+    const seen: unknown[] = [];
+    const database = new MemoryTeamDatabase<DeskTx, DeskState>({ extension: deskMemory });
+    for (const [userId, permissions] of Object.entries(matrix)) database.member('acme', userId, permissions);
+    let broken = false;
+    const refined: TeamServerExtension<DeskTx> = {
+      ...extension(seen),
+      beforeCommand: async ({ memo }, request) => void memo.set('facts', { command: request.command, current: 7 }),
+      refineRefusal: (error, memo) => {
+        if (broken) return 'not an error' as never;
+        const facts = memo.get('facts') as { command: string; current: number } | undefined;
+        if (facts === undefined) return error;
+        return teamExtensionError('conflict', 'ext:stale', '数据已经变了，请刷新', {
+          current: facts.current,
+          was: error.code
+        });
+      }
+    };
+    const entry = memoryTeamServer({ database, extension: refined });
+    const call = async (userId: string, path: string, body: object) => {
+      const response = await entry.fetch(`${entry.url}${base}${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${entry.tokenOf(userId)}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    };
+    await call(admin, '/workbench/schema', { operationId: 'op-schema', schema: priceSchema });
+    await call(author, '/commits', uploadBody('main', null, [rootCommit('root')], 'op-root'));
+    const task = taskCommit('t-1', 'root', author, [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+    await call(author, '/commits', uploadBody('tasks/t', null, [task], 'op-task'));
+    const created = await call(author, '/pulls', {
+      operationId: 'op-create',
+      sourceRef: 'tasks/t',
+      title: 't',
+      meta: { ticket: 'T' }
+    });
+    const pullId = String(created.body['pullId']);
+    const stale = await call(author, `/pulls/${pullId}/close`, { operationId: 'op-close', expectedRevision: 9 });
+    expect(stale).toMatchObject({
+      status: 409,
+      body: {
+        error: 'conflict',
+        message: '数据已经变了，请刷新',
+        details: { problem: 'ext:stale', current: 7, was: 'conflict' }
+      }
+    });
+    broken = true;
+    const fault = await call(author, `/pulls/${pullId}/close`, { operationId: 'op-close-2', expectedRevision: 9 });
+    expect(fault.status).toBe(500);
+  });
 });

@@ -434,18 +434,19 @@ function uploadHooks<X>(
   store: TeamPullStore,
   app: TeamAppBinding<X>,
   extension: TeamServerExtension<X>,
-  base: { readonly userId: string; readonly command: TeamCommitUploadCommand; readonly now: number }
+  base: { readonly userId: string; readonly command: TeamCommitUploadCommand; readonly now: number },
+  memo: Map<string, unknown>
 ): UploadHooks {
   const { userId, command, now } = base;
   const reads = hookReadsOf(store);
-  // 这条上传里各钩子共用的暂存（P6）：beforeUpload 记下的，afterCommand 读得到
+  // 这条上传里各钩子共用的暂存（P6）：beforeUpload 记下的，afterCommand 读得到，回滚之后交给 refineRefusal（P8）
   const shared = {
     reads,
     partition: command.partition,
     userId,
     now,
     operationId: command.operationId,
-    memo: new Map()
+    memo
   };
   const { beforeUpload, beforeReplay, afterCommand } = extension;
   return {
@@ -555,9 +556,16 @@ export async function uploadTeamCommits<X>(
       uploadIn(store, userId, command, receipts, noHooks, () => plainLocks(store, command))
     );
   // 带扩展或打开了审核中推送的只有后两个重载，它们的存储是 TeamPullDatabase
-  return runExtended(database as TeamPullDatabase<X>, extension, (store, app) => {
-    const hooks = extension === undefined ? noHooks : uploadHooks(store, app, extension, { userId, command, now });
-    const lock = push ? () => pushLocks(store, command, { userId, now }) : () => plainLocks(store, command);
-    return uploadIn(store, userId, command, receipts, hooks, lock);
-  });
+  const memo = new Map<string, unknown>();
+  return runExtended(
+    database as TeamPullDatabase<X>,
+    extension,
+    (store, app) => {
+      const hooks =
+        extension === undefined ? noHooks : uploadHooks(store, app, extension, { userId, command, now }, memo);
+      const lock = push ? () => pushLocks(store, command, { userId, now }) : () => plainLocks(store, command);
+      return uploadIn(store, userId, command, receipts, hooks, lock);
+    },
+    memo
+  );
 }

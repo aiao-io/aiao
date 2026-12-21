@@ -210,15 +210,22 @@ export class PullHooks<X> {
   readonly #store: TeamPullStore;
   readonly #app: TeamAppBinding<X>;
   readonly #identity: CommandIdentity;
-  /** 这条命令里各钩子共用的暂存（P6） */
-  readonly #memo = new Map<string, unknown>();
+  /** 这条命令里各钩子共用的暂存（P6）；写命令由调用方建好交进来，回滚之后 `refineRefusal` 还要读它（P8） */
+  readonly #memo: Map<string, unknown>;
   #workbench: Promise<TeamStoredWorkbench> | null = null;
 
-  constructor(context: TeamPullContext<X>, store: TeamPullStore, app: TeamAppBinding<X>, identity: CommandIdentity) {
+  constructor(
+    context: TeamPullContext<X>,
+    store: TeamPullStore,
+    app: TeamAppBinding<X>,
+    identity: CommandIdentity,
+    memo = new Map<string, unknown>()
+  ) {
     this.#context = context;
     this.#store = store;
     this.#app = app;
     this.#identity = identity;
+    this.#memo = memo;
   }
 
   /** 工作台；没登记即 `state`（`no_workbench`）。 */
@@ -354,31 +361,38 @@ async function withReceipt<X, T extends object>(
   const now = context.now ?? Date.now();
   const expired = new Date(now - teamCommitReceiptRetentionMs);
   const fingerprint = await fingerprintOf(command, target, body);
-  return runExtended(context.database, context.extension, async (store, app) => {
-    const { partition, userId } = context;
-    demandCommit(await store.lockTeam(partition.teamId), 'forbidden', '不是这个团队的有效成员');
-    const caller = await callerOf(store, context);
-    const hooks = new PullHooks(context, store, app, { caller, now, operationId: body.operationId });
-    const previous = await store.readPullReceipt(partition, userId, body.operationId, expired);
-    if (previous) {
-      demandCommit(
-        previous.actorId === userId && previous.requestFingerprint === fingerprint,
-        'idempotency',
-        '这个操作 ID 已经用于另一个请求'
-      );
-      await hooks.replay(body.operationId, { command, target, input: body, stored: previous.receipt });
-      return previous.receipt as TeamWithExtension<T>;
-    }
-    await hooks.beforeCommand({ command, target, input: body });
-    const outcome = await work({ store, caller, now, hooks });
-    const effects = await hooks.afterCommand(body.operationId, outcome.event);
-    const announce = mergeAnnounce(outcome.announce, effects.announce);
-    await store.announce(partition.teamId, announce.kinds, announce.ids);
-    const result = effects.output === undefined ? outcome.result : { ...outcome.result, extension: effects.output };
-    const stored = { actorId: userId, requestFingerprint: fingerprint, receipt: result };
-    await store.writePullReceipt(partition, body.operationId, stored, new Date(now), expired);
-    return result;
-  });
+  // 这条命令里各钩子共用的暂存：建在事务之外，回滚之后交给 refineRefusal（P8）
+  const memo = new Map<string, unknown>();
+  return runExtended(
+    context.database,
+    context.extension,
+    async (store, app) => {
+      const { partition, userId } = context;
+      demandCommit(await store.lockTeam(partition.teamId), 'forbidden', '不是这个团队的有效成员');
+      const caller = await callerOf(store, context);
+      const hooks = new PullHooks(context, store, app, { caller, now, operationId: body.operationId }, memo);
+      const previous = await store.readPullReceipt(partition, userId, body.operationId, expired);
+      if (previous) {
+        demandCommit(
+          previous.actorId === userId && previous.requestFingerprint === fingerprint,
+          'idempotency',
+          '这个操作 ID 已经用于另一个请求'
+        );
+        await hooks.replay(body.operationId, { command, target, input: body, stored: previous.receipt });
+        return previous.receipt as TeamWithExtension<T>;
+      }
+      await hooks.beforeCommand({ command, target, input: body });
+      const outcome = await work({ store, caller, now, hooks });
+      const effects = await hooks.afterCommand(body.operationId, outcome.event);
+      const announce = mergeAnnounce(outcome.announce, effects.announce);
+      await store.announce(partition.teamId, announce.kinds, announce.ids);
+      const result = effects.output === undefined ? outcome.result : { ...outcome.result, extension: effects.output };
+      const stored = { actorId: userId, requestFingerprint: fingerprint, receipt: result };
+      await store.writePullReceipt(partition, body.operationId, stored, new Date(now), expired);
+      return result;
+    },
+    memo
+  );
 }
 
 /** 主干头（`null` 即主干还不存在）是一个空的根，或主干还不存在：登记工作台之前主干上不能有业务数据。 */
