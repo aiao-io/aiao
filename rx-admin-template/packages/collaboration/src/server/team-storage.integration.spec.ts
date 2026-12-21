@@ -351,30 +351,35 @@ describe('平台的引擎经 Admin 的扩展写附表，读取只经平台的读
   });
 
   it('预览与审核：平台的候选与审核接上 Admin 形状的附表（变更、检查、审核标识、来源头与修订号）', async () => {
-    const [candidate] = await readAs(
+    // Admin 附表的投影只交 Admin 形状的部分；候选在平台的列（基准、来源、目标、版本、批准归属、生成者与时间）读平台命令入口的 GET
+    const [meta] = await readAs(
       viewer,
-      `SELECT id, pr_id, base, source, target, schema_version, policy_version, actor_id, resolutions, conflicts, checks,
-         jsonb_array_length(changes) AS changes, overrides, approval_base_id, at > 0 AS at
+      `SELECT id, pr_id, resolutions, conflicts, checks, jsonb_array_length(changes) AS changes, overrides
        FROM public.admin_candidate_meta WHERE team_id = $1 AND app_id = $2`,
       [own.teamId, own.appId]
     );
-    expect(candidate).toEqual({
+    expect(meta).toEqual({
       id: flow.candidateId,
       pr_id: pullId,
-      base: flow.target,
-      source: flow.source,
-      target: flow.target,
-      schema_version: 1,
-      policy_version: 1,
-      actor_id: editor.id,
       resolutions: [],
       conflicts: [],
       checks: [],
       changes: 2,
-      overrides: [],
-      approval_base_id: null,
-      at: true
+      overrides: []
     });
+    const { candidate } = await platformReads(viewer).pulls.candidate(own, pullId, flow.candidateId, { limit: 1 });
+    expect(candidate).toMatchObject({
+      candidateId: flow.candidateId,
+      pullId,
+      base: flow.target,
+      source: flow.source,
+      target: flow.target,
+      schemaVersion: 1,
+      policyRevision: 1,
+      createdBy: editor.id,
+      approvalBase: flow.candidateId
+    });
+    expect(Date.parse(candidate.createdAt)).toBeGreaterThan(0);
     const { reviews } = await platformReads(viewer).pulls.read(own, pullId);
     expect(reviews).toHaveLength(1);
     expect(reviews[0]).toMatchObject({
