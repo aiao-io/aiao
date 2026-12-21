@@ -373,10 +373,10 @@ importers:
         version: 2.13.0
       '@ui-sdk/angular':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@ui-sdk/core@0.1.0-beta.25)
+        version: 0.1.0-beta.25(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@ui-sdk/core@0.1.0-beta.26)
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       ag-grid-angular:
         specifier: ^36.3.0
         version: 36.3.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))
@@ -1920,10 +1920,10 @@ importers:
         version: 1.91.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))
       '@ui-sdk/angular':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@ui-sdk/core@0.1.0-beta.25)
+        version: 0.1.0-beta.25(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@ui-sdk/core@0.1.0-beta.26)
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
@@ -1941,11 +1941,11 @@ importers:
   packages/rx-admin-react:
     dependencies:
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       '@ui-sdk/react':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.25)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.1.0-beta.25(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.26)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
         specifier: ^1.77.0
         version: 1.91.0(@types/react@19.3.3)(react@19.3.1)
@@ -1969,11 +1969,11 @@ importers:
         specifier: ^1.91.0
         version: 1.91.0(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       '@ui-sdk/vue':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
+        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.26)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
       rxjs:
         specifier: ^7.8.2
         version: 7.8.2
@@ -2143,11 +2143,11 @@ importers:
         specifier: workspace:^
         version: link:../utils
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       '@ui-sdk/web':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)
+        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.26)
       '@visactor/vtable':
         specifier: ~1.26.9
         version: 1.26.9
@@ -2190,10 +2190,10 @@ importers:
         version: 1.91.0(@angular/common@22.3.3(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(rxjs@7.8.2))(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))
       '@ui-sdk/angular':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@ui-sdk/core@0.1.0-beta.25)
+        version: 0.1.0-beta.25(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@ui-sdk/core@0.1.0-beta.26)
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       '@visactor/vtable':
         specifier: ~1.26.9
         version: 1.26.9
@@ -2235,11 +2235,11 @@ importers:
         specifier: workspace:^
         version: link:../rx-i18n-react
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       '@ui-sdk/react':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.25)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.1.0-beta.25(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.26)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@visactor/vtable':
         specifier: ~1.26.9
         version: 1.26.9
@@ -2284,11 +2284,11 @@ importers:
         specifier: ^1.91.0
         version: 1.91.0(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       '@ui-sdk/vue':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
+        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.26)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))
       '@visactor/vtable':
         specifier: ~1.26.9
         version: 1.26.9
@@ -3294,11 +3294,11 @@ importers:
         specifier: ^2.120.0
         version: 2.120.0(@opentelemetry/api@1.10.0)
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       '@ui-sdk/web':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)
+        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.26)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -10072,7 +10072,7 @@ packages:
     engines: {node: '>= 18'}
     peerDependencies:
       '@types/react': '*'
-      vue: ^3.5.47
+      vue: '*'
     peerDependenciesMeta:
       '@types/react':
         optional: true
@@ -11007,8 +11007,8 @@ packages:
       '@angular/core': 22.3.3
       '@ui-sdk/core': ^0.1.0-beta.25
 
-  '@ui-sdk/core@0.1.0-beta.25':
-    resolution: {integrity: sha512-hKF2mFYdD+nzW8j6M38wXeLPWz/EP1D3DsoXN0XEjnRxTXNgTJvoAiL+MOl7xoqMPqMGQAeKx2shNeRB0xh7yg==}
+  '@ui-sdk/core@0.1.0-beta.26':
+    resolution: {integrity: sha512-VP0AQxU2PBtFuVSXFUew4p80KVy0HuQY9rDKTgqO6C3ipRDeVSEsG7gX/nT3pJmm0Lb0ecXF6aJnURHsvcUuqw==}
 
   '@ui-sdk/react@0.1.0-beta.25':
     resolution: {integrity: sha512-v6gJ/VvMJRU0ZjKA6NJ5tqICrembZ4WC8VMY+Yzc+SbnWAZvM3WqKs8v1Q9/UqnWdTaGE4Gfdm8OcgPdfJS+cw==}
@@ -16704,7 +16704,7 @@ packages:
       imagemin: '*'
       lightningcss: '*'
       postcss: '*'
-      sharp: ^0.35.6
+      sharp: '*'
       svgo: '*'
       uglify-js: '*'
       webpack: ^5.1.0
@@ -31015,29 +31015,29 @@ snapshots:
       '@typescript-eslint/types': 8.75.0
       eslint-visitor-keys: 5.0.1
 
-  '@ui-sdk/angular@0.1.0-beta.25(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@ui-sdk/core@0.1.0-beta.25)':
+  '@ui-sdk/angular@0.1.0-beta.25(@angular/core@22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4))(@ui-sdk/core@0.1.0-beta.26)':
     dependencies:
       '@angular/core': 22.3.3(@angular/compiler@22.3.3)(rxjs@7.8.2)(zone.js@0.16.4)
-      '@ui-sdk/core': 0.1.0-beta.25
+      '@ui-sdk/core': 0.1.0-beta.26
 
-  '@ui-sdk/core@0.1.0-beta.25': {}
+  '@ui-sdk/core@0.1.0-beta.26': {}
 
-  '@ui-sdk/react@0.1.0-beta.25(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.25)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@ui-sdk/react@0.1.0-beta.25(@types/react@19.3.3)(@ui-sdk/core@0.1.0-beta.26)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.25
+      '@ui-sdk/core': 0.1.0-beta.26
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     optionalDependencies:
       '@types/react': 19.3.3
 
-  '@ui-sdk/vue@0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))':
+  '@ui-sdk/vue@0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.26)(vue@3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb)))':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.25
+      '@ui-sdk/core': 0.1.0-beta.26
       vue: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
 
-  '@ui-sdk/web@0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)':
+  '@ui-sdk/web@0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.26)':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.25
+      '@ui-sdk/core': 0.1.0-beta.26
 
   '@ungap/structured-clone@1.4.0': {}
 

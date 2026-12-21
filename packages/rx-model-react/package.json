@@ -81,7 +81,7 @@
   },
   "dependencies": {
     "@aiao/rx-i18n-react": "workspace:^",
-    "@ui-sdk/core": "0.1.0-beta.25",
+    "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/react": "0.1.0-beta.25"
   }
 }

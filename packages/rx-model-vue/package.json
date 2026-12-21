@@ -81,7 +81,7 @@
   },
   "dependencies": {
     "@aiao/rx-i18n-vue": "workspace:^",
-    "@ui-sdk/core": "0.1.0-beta.25",
+    "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/vue": "0.1.0-beta.25"
   }
 }
