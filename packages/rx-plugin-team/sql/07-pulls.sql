@@ -642,6 +642,10 @@ CREATE OR REPLACE VIEW public.rx_team_candidates WITH (security_barrier = true) 
   WHERE ('team:' || c.team_id) = ANY ((SELECT public.rx_caller_scopes('read'))::text[]);
 REVOKE ALL ON public.rx_team_candidates FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.rx_team_candidates TO authenticated;
+-- 同 06 的 rx_team_refs：整库误授权之后只剩拒写触发器挡着，候选只追加的约定不取决于表权限。
+DROP TRIGGER IF EXISTS reject_write ON public.rx_team_candidates;
+CREATE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.rx_team_candidates
+  FOR EACH ROW EXECUTE FUNCTION rx_team.reject_view_write();
 
 REVOKE ALL ON FUNCTION public.rx_team_commits(text, text, text[]),
   public.rx_team_commit_history(text, text, text, text, integer),

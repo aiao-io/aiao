@@ -269,6 +269,10 @@
       "executableBy": ["admin_collaboration", "rx_team_commands"],
       "securityDefiner": true
     },
+    "rx_team.reject_view_write()": {
+      "executableBy": [],
+      "securityDefiner": false
+    },
     "rx_team.send(p_team_id text, p_event text, p_payload jsonb)": {
       "executableBy": [],
       "securityDefiner": true
@@ -1390,6 +1394,16 @@
     "rx_team.records.publish_catalog_item": {
       "function": "admin_private.publish_catalog_item()",
       "type": 29,
+      "enabled": true
+    },
+    "rx_team_candidates.reject_write": {
+      "function": "rx_team.reject_view_write()",
+      "type": 93,
+      "enabled": true
+    },
+    "rx_team_refs.reject_write": {
+      "function": "rx_team.reject_view_write()",
+      "type": 93,
       "enabled": true
     },
     "storefront_cart_items.check_cart_quantity": {

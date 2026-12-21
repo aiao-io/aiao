@@ -23,16 +23,16 @@ pnpm add @aiao/rx-plugin-working-tree @aiao/rx-plugin-history
 
 参考 SQL 随包发布在 `sql/`，按顺序以迁移所有者执行（每个文件自带事务、可重复执行）：
 
-| 文件                    | 内容                                                                                                                                                                                                                               |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `01-teams.sql`          | `rx_team` schema 与团队表（团队标识只用字母、数字、下划线与连字符；团队的两项成员规则配置）                                                                                                                                        |
-| `02-members-scopes.sql` | 成员表 `rx_team.members` 与 `rx_caller_scopes()`（模板生成）；不创建、不替换 `rx_caller_grants()`                                                                                                                                  |
-| `03-invitations.sql`    | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                                                                                                                                      |
-| `04-members.sql`        | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team.set_member_rules()`（部署方设成员规则）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`；邀请的权限组合检查与邀请列表 `rx_team_invitations()` |
-| `05-realtime.sql`       | 团队频道的广播与频道策略、成员变动触发器（撤权写明是否失去 read）、服务端广播入口 `rx_team_broadcast()`（授给 `service_role`，命令入口的角色在 `06` 里授予）                                                                       |
-| `06-commits.sql`        | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`（也能执行 `rx_team_broadcast()`）与上传之后的通知 `rx_team.commit_event()`；只读投影 `rx_team_refs` 与 `rx_team_commit_page()`                             |
-| `07-pulls.sql`          | 仅经 PR 写入：工作台、主干内容、PR、候选、审核、审计与回执；命令入口锁团队行、读成员与发通知的定义者函数（US-322）                                                                                                                 |
-| `08-default-grants.sql` | 平台默认的 `rx_caller_grants()`（模板生成）：作用域键 `team:<团队>` 与 `user:<uid>`。**可以不装**：应用定义自己的授权函数时跳过，前提是它给出 `team:<团队>`                                                                        |
+| 文件                    | 内容                                                                                                                                                                                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `01-teams.sql`          | `rx_team` schema 与团队表（团队标识只用字母、数字、下划线与连字符；团队的两项成员规则配置）                                                                                                                                                              |
+| `02-members-scopes.sql` | 成员表 `rx_team.members` 与 `rx_caller_scopes()`（模板生成）；不创建、不替换 `rx_caller_grants()`                                                                                                                                                        |
+| `03-invitations.sql`    | 邀请表、`rx_team_invitation_preview()` 与邀请命令（模板生成）                                                                                                                                                                                            |
+| `04-members.sql`        | `rx_team.ensure_team()`（部署方建团队与第一名管理员）、`rx_team.set_member_rules()`（部署方设成员规则）、`rx_team_members()`、`rx_team_set_permissions()`、`rx_team_leave()`；邀请的权限组合检查与邀请列表 `rx_team_invitations()`                       |
+| `05-realtime.sql`       | 团队频道的广播与频道策略、成员变动触发器（撤权写明是否失去 read）、服务端广播入口 `rx_team_broadcast()`（授给 `service_role`，命令入口的角色在 `06` 里授予）                                                                                             |
+| `06-commits.sql`        | 提交、提交变更、引用与幂等回执四张表；命令入口的角色 `rx_team_commands`（也能执行 `rx_team_broadcast()`）与上传之后的通知 `rx_team.commit_event()`；只读投影 `rx_team_refs`（挂拒写触发器，整库误授权之后也写不进）与 `rx_team_commit_page()`            |
+| `07-pulls.sql`          | 仅经 PR 写入：工作台、主干内容、PR、候选、审核、审计与回执；命令入口锁团队行、读成员与发通知的定义者函数（US-322）；读分区根提交的 `rx_team_commit_root()` 与主干记录的 `rx_team_records()`，合并候选的只读投影 `rx_team_candidates`（同样挂拒写触发器） |
+| `08-default-grants.sql` | 平台默认的 `rx_caller_grants()`（模板生成）：作用域键 `team:<团队>` 与 `user:<uid>`。**可以不装**：应用定义自己的授权函数时跳过，前提是它给出 `team:<团队>`                                                                                              |
 
 频道策略建在 `realtime.messages` 上：Realtime 首次连库建出它之后再执行（或重跑）`05-realtime.sql`。`08-default-grants.sql` 覆盖平台日志同步 SQL 里的 `rx_caller_grants()`，两套一起装时放在平台脚本之后。`@aiao/rx-plugin-team/server` 的 `teamMigrationFiles` 按顺序列出这八个文件，最后一个就是 `teamDefaultGrantsFile`。
 

@@ -46,6 +46,8 @@ const op = (actor: Identity, data: Record<string, unknown>) =>
 const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 /** 拒写触发器给出的原因。 */
 const readOnly = /admin projections are read-only/;
+/** 平台的只读视图（`rx_team_refs`、`rx_team_candidates`）的拒写触发器给出的原因。 */
+const platformReadOnly = /rx_team projections are read-only/;
 
 type Caller = Identity | 'anon';
 interface Outcome {
@@ -331,6 +333,46 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
       }
     }
     expect(await dataDigest()).toEqual(before);
+  });
+
+  it('AC#3b: the platform read-only views rx_team_refs and rx_team_candidates reject writes after the mistaken grant too', async () => {
+    // 平台的两个公开视图是单表的简单视图，按 PostgreSQL 的规则可自动更新、以属主身份写 rx_team 的表：整库误授权之后只剩拒写触发器挡着
+    const platformViews = ['rx_team_refs', 'rx_team_candidates'];
+    const digest = async () =>
+      (
+        await pool.query<{ rows: number; md5: string }>(
+          `SELECT count(*)::int AS rows, md5(string_agg(t::text, ',' ORDER BY t::text)) AS md5 FROM (
+             SELECT r::text FROM rx_team.refs r UNION ALL SELECT c::text FROM rx_team.candidates c) t(t)`
+        )
+      ).rows[0];
+    const baseline = await digest();
+    expect(baseline.rows).toBeGreaterThan(1);
+    for (const relation of platformViews) {
+      const granted = await pool.query<{ allowed: boolean }>('SELECT has_table_privilege($1, $2, $3) AS allowed', [
+        'authenticated',
+        `public.${relation}`,
+        'UPDATE'
+      ]);
+      expect(granted.rows[0].allowed, `${relation} 的 UPDATE 被误授权放开`).toBe(true);
+      const row = await sampleRow(relation);
+      for (const who of [reader, 'anon'] as const) {
+        const label = `${relation} as ${who === 'anon' ? 'anon' : 'reader'}`;
+        const inserted = await write(who, insertCopy(relation), [row]);
+        expect(inserted.code, `INSERT ${label}: ${inserted.message}`).toBe('42501');
+        expect(inserted.message, `INSERT ${label}`).toMatch(platformReadOnly);
+        for (const sql of [`UPDATE public.${relation} SET team_id = team_id`, `DELETE FROM public.${relation}`]) {
+          const outcome = await write(who, sql);
+          const target = `${sql.split(' ')[0]} ${label}`;
+          // 同 AC#2：行级触发器按行触发，访客看不到行
+          if (who === 'anon') expect(outcome, target).toMatchObject({ rows: 0 });
+          else {
+            expect(outcome.code, `${target}: ${outcome.message}`).toBe('42501');
+            expect(outcome.message, target).toMatch(platformReadOnly);
+          }
+        }
+      }
+    }
+    expect(await digest()).toEqual(baseline);
   });
 
   it('AC#4: members still read through the projections and the engine still writes the private tables', async () => {
