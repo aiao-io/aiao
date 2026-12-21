@@ -14,9 +14,9 @@ import {
   type TokenVariables
 } from './identity.js';
 import { CollaborationRepository } from './repository.js';
-import { pgAdminAppStore } from './team-app-store.js';
+import { pgAdminCommandApp } from './team-app-store.js';
+import { adminCommandExtension } from './team-command-extension.js';
 import { teamCommandEntry } from './team-entry.js';
-import { adminTeamExtension } from './team-extension.js';
 
 /**
  * 连接池设置：连接数上限、取连接的最长等待（超时即按「连接池耗尽」返回可重试的 503，见 `repository.ts`）与空闲连接的回收时间。
@@ -137,8 +137,8 @@ export function collaborationRuntime(
       origins,
       basePath: entry.basePath,
       onError,
-      extension: adminTeamExtension({ quota }),
-      app: sql => pgAdminAppStore(sql)
+      extension: adminCommandExtension({ quota, checks: options.engine?.checks }),
+      app: sql => pgAdminCommandApp(sql)
     }),
     health: healthCheck({
       entry: entry.name,

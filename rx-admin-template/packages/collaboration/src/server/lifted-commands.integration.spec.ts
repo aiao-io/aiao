@@ -1605,6 +1605,54 @@ async function assertF3Storage(): Promise<void> {
   }
 }
 
+/**
+ * 阶段 E2 经平台命令入口执行时与金样写明的差异（ADMIN-US-290 阶段 E2，`ADMIN_LIFTED_ROUTE=platform`），其余逐项相同：
+ * - 结果里变更请求的修订号是平台 PR 的修订号（客户端以它作下一条命令的预期修订号）：送审、改状态、生成预览与开关自动合并的 `body.revision`；
+ * - 平台在 Admin 的钩子之前就拒绝的几种绕过界面的请求，按平台的先后与说法：已合并的分支先报终态（同事推送、带过期的头推送）；邮箱未验证的
+ *   成员与非成员同样报没有权限；首次推送的预期头不是起点报父链不连续（客户端首次推送照平台的写法不带预期头）；批次的形状（不是普通版本、
+ *   不连成链、空批次、超过 100 个）报平台的说法；批准不带合并预览、撤销不带理由报字段不合法；
+ * - 审核不再核对客户端看到的来源头（平台的审核请求不带它，平台核对批准的合并预览仍是当前的）：带过期来源头的批准被接受，同一场景随后几步
+ *   的审核修订号与标识随之顺延。
+ */
+const platformRevisionCommands = new Set(['submit', 'pr_state', 'candidate', 'auto_merge']);
+const platformDeltas: readonly { readonly scenario: string; readonly step: string }[] = [
+  { scenario: 'up-refuse', step: 'a colleague pushes a merged branch' },
+  { scenario: 'up-refuse', step: 'the owner pushes a merged branch with a stale head' },
+  { scenario: 'up-refuse', step: 'a member with an unverified email pushes' },
+  { scenario: 'up-refuse', step: 'registering with an expected head other than the base' },
+  { scenario: 'up-refuse', step: 'a version that is not a normal version' },
+  { scenario: 'up-refuse', step: 'a batch whose versions do not chain' },
+  { scenario: 'up-refuse', step: 'an empty batch' },
+  { scenario: 'up-refuse', step: '101 versions in one push' },
+  { scenario: 'review', step: 'approval with a stale expected source' },
+  { scenario: 'review', step: 'approval with a stale reviewer revision' },
+  { scenario: 'review', step: 'approval without a preview id' },
+  { scenario: 'review', step: 'request changes' },
+  { scenario: 'dismiss', step: 'dismiss without a reason' }
+];
+
+/** 平台路线下金样换上写明的差异：写明的步骤取这一次录下的，变更请求的修订号取平台的。 */
+function withPlatformDeltas(
+  expected: Record<string, StepRecord[]>,
+  recorded: Record<string, StepRecord[]>
+): Record<string, StepRecord[]> {
+  const copy = structuredClone(expected);
+  for (const delta of platformDeltas) {
+    const key = Object.keys(copy).find(item => item.startsWith(`${delta.scenario}: `));
+    const index = key === undefined ? -1 : copy[key].findIndex(item => item.step === delta.step);
+    expect(index, `platform delta ${delta.scenario}/${delta.step}`).toBeGreaterThanOrEqual(0);
+    copy[key!][index] = recorded[key!][index];
+  }
+  for (const [key, steps] of Object.entries(copy))
+    steps.forEach((step, index) => {
+      const body = step.body as Record<string, unknown> | undefined;
+      const got = recorded[key]?.[index]?.body as Record<string, unknown> | undefined;
+      if (platformRevisionCommands.has(step.command) && body?.['revision'] !== undefined && got !== undefined)
+        body['revision'] = got['revision'];
+    });
+  return copy;
+}
+
 /** 全部场景，按录制顺序。 */
 const scenarios: readonly Scenario[] = [
   ...uploadScenarios,
@@ -1637,7 +1685,9 @@ describe('13 种上移命令的金样（ADMIN-US-290 阶段 C，构建计划 S0 
     }
     await writeReceived(recorded);
     const expected = await golden(goldenFile, recorded);
-    expect(recorded).toEqual(capturing ? expected : withDeltas(expected));
+    const platform = process.env['ADMIN_LIFTED_ROUTE'] === 'platform';
+    if (capturing) expect(recorded).toEqual(expected);
+    else expect(recorded).toEqual(platform ? withPlatformDeltas(withDeltas(expected), recorded) : withDeltas(expected));
     if (!capturing) await assertF3Storage();
   });
 });

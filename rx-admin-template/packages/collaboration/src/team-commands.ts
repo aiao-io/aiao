@@ -22,7 +22,7 @@ import {
   type TeamResolution
 } from '@aiao/rx-plugin-team';
 import { CommitExchangeJsonError, parseCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
-import { CollaborationError, demand, type Command, type Resolution } from './model.js';
+import { CollaborationError, demand, type Command, type PullRequest, type Resolution } from './model.js';
 
 /** 经平台客户端发出的命令类型（构建计划 §4.2 的十三种去掉 `schema`：数据模式只由部署登记，成员会话从不发它）。 */
 export const platformCommandTypes = [
@@ -121,7 +121,7 @@ export interface RecordLocation {
  */
 export interface PlatformFacts {
   readonly locate: (recordId: string) => RecordLocation | undefined;
-  readonly pull: (prId: string) => { readonly revision: number } | undefined;
+  readonly pull: (prId: string) => { readonly revision: number; readonly status: PullRequest['status'] } | undefined;
   readonly keepApprovals: boolean | undefined;
 }
 
@@ -222,8 +222,9 @@ async function submit(
   command: Extract<Command, { type: 'submit' }>,
   facts: PlatformFacts
 ): Promise<Record<string, unknown>> {
+  // 只有还是草稿的才原地送审（`ready`）：新建的送审重试时 PR 已经在（待审核），仍按原请求发一步送审，平台按回执重放
   const existing = facts.pull(command.id);
-  if (existing === undefined)
+  if (existing?.status !== 'draft')
     return extensionOf(
       await clients.pulls.submit(partition, {
         operationId: command.operationId,
@@ -266,7 +267,11 @@ async function prState(
 function policyOf(command: Extract<Command, { type: 'policy' }>, facts: PlatformFacts) {
   return {
     stages: command.stages.map(({ id, name, minimum, reviewers, after }) => ({ id, name, minimum, reviewers, after })),
-    keepApprovals: command.stages.length > 0 && (command.keepApprovals ?? facts.keepApprovals ?? false),
+    // 不要审核却要保留批准：照发，由服务端按 Admin 的规则拒绝；其余按「不带时沿用现行的」算出完整的规则
+    keepApprovals:
+      command.keepApprovals === true && command.stages.length === 0 ?
+        true
+      : command.stages.length > 0 && (command.keepApprovals ?? facts.keepApprovals ?? false),
     mergeMethod: 'squash' as const
   };
 }
@@ -445,6 +450,28 @@ export interface PlatformRefusalRule {
  * 不在表里的平台拒绝错误码、说明与详情原样带过来，不猜成某个 Admin 错误。
  */
 export const platformRefusals: readonly PlatformRefusalRule[] = [
+  {
+    // 不要审核却要保留批准（平台的解析先拒绝）：Admin 的说法
+    platform: 'invalid',
+    when: details => details['problem'] === 'keep_approvals_without_stages',
+    code: 'invalid',
+    message: '需要审核时才能开启保留批准'
+  },
+  {
+    // 前置引用了排在后面（或不存在）的阶段：Admin 的写法单说这一条
+    platform: 'invalid',
+    when: details =>
+      typeof details['field'] === 'string' && /^policy\.stages\[\d+\]\.after\[\d+\]$/.test(details['field']),
+    code: 'invalid',
+    message: '审批前置阶段必须位于当前阶段之前'
+  },
+  {
+    // 阶段的个数（至多 20 个）在 Admin 的命令解析里按请求的形状拒绝
+    platform: 'invalid',
+    when: details => details['field'] === 'policy.stages' && details['problem'] === 'invalid_request',
+    code: 'invalid',
+    message: '请求字段不合法'
+  },
   {
     platform: 'invalid',
     when: details => typeof details['field'] === 'string' && details['field'].startsWith('policy.'),

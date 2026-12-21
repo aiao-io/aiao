@@ -19,6 +19,7 @@ import {
   TeamCommitError,
   type TeamCommandEvent,
   type TeamCommandHookContext,
+  type TeamCommandName,
   type TeamCommandRequest,
   type TeamCommitPartition,
   type TeamJsonObject,
@@ -298,11 +299,15 @@ async function adminCommandOf(
       const policy = input['policy'] as { stages: Stage[]; keepApprovals?: boolean; mergeMethod?: string };
       if (policy.mergeMethod !== undefined && policy.mergeMethod !== 'squash')
         throw adminRefusal('invalid', '主干保护只能用压缩合并', { field: 'policy.mergeMethod' });
+      // 客户端总发完整的规则：与「不带时沿用」算出的相同就当作没说（Admin 的结果只在命令说了时带保留批准的两项）
+      const inherited = policy.stages.length > 0 && (reads.admin.policy.keepApprovals ?? false);
       return {
         type: 'policy',
         operationId,
         stages: policy.stages,
-        keepApprovals: policy.keepApprovals,
+        ...(policy.keepApprovals === undefined || policy.keepApprovals === inherited ?
+          {}
+        : { keepApprovals: policy.keepApprovals }),
         expectedVersion: Number(input['expectedRevision'])
       };
     }
@@ -981,19 +986,38 @@ function refusalFacts(before: Workspace, command: LiftedCommand, user: Identity)
   };
 }
 
-/** 平台的拒绝换成 Admin 的错误（`ext:<码>`）；已经是 Admin 的、可重试的与表里没有的原样交回。 */
-function refine(error: TeamCommitError, memo: ReadonlyMap<string, unknown>): TeamCommitError {
+/** 平台的命令名在 Admin 里对应的命令（在第一个钩子之前就被拒、没有现场时按它查表）。 */
+const adminTypes: Readonly<Record<TeamCommandName, LiftedCommand['type']>> = {
+  upload: 'upload',
+  schema: 'schema',
+  policy: 'policy',
+  create: 'pr',
+  candidate: 'candidate',
+  review: 'review',
+  merge: 'merge',
+  close: 'pr_state',
+  reopen: 'pr_state',
+  submit: 'submit',
+  merge_branch: 'merge_branch',
+  approve_merge: 'approve_merge',
+  auto_merge: 'auto_merge',
+  edit: 'pr_state',
+  draft: 'pr_state',
+  retarget: 'pr_state',
+  ready: 'pr_state'
+};
+
+/**
+ * 平台的拒绝换成 Admin 的错误（`ext:<码>`）：有现场时按命令之前的事实查封闭表，在第一个钩子之前就被拒的（成员资格、终态的来源、幂等键）
+ * 只按命令名查；已经是 Admin 的、可重试的与表里没有的原样交回。
+ */
+function refine(error: TeamCommitError, memo: ReadonlyMap<string, unknown>, command: TeamCommandName): TeamCommitError {
   const scene = memo.get(sceneKey) as Scene | undefined;
   const problem = error.details['problem'];
-  if (
-    scene === undefined ||
-    error.code === 'unavailable' ||
-    (typeof problem === 'string' && problem.startsWith('ext:'))
-  )
-    return error;
+  if (error.code === 'unavailable' || (typeof problem === 'string' && problem.startsWith('ext:'))) return error;
   let admin: CollaborationError;
   try {
-    admin = adminErrorOf(error, scene.facts());
+    admin = adminErrorOf(error, scene === undefined ? { command: adminTypes[command] } : scene.facts());
   } catch {
     return error;
   }

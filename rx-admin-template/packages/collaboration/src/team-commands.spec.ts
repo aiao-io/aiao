@@ -21,7 +21,7 @@ import {
 
 const partition = { teamId: 'team', appId: 'assets' };
 const operationId = 'op-1';
-const fact = { revision: 7 };
+const fact = { revision: 7, status: 'draft' as const };
 
 /** 平台客户端的替身：每个方法返回带 `extension` 的响应，`extension` 就是 Admin 的结果。 */
 function fakeClients() {
@@ -203,6 +203,16 @@ describe('Admin 命令到平台调用的映射', () => {
     });
     expect(pulls.submit).not.toHaveBeenCalled();
   });
+  it('submit 的重试：上一次已经建出待审核的变更请求，仍按原请求发一步送审（平台按回执重放），不走原地送审', async () => {
+    const { clients, pulls } = fakeClients();
+    await run(
+      clients,
+      { type: 'submit', operationId, id: 'pr1', taskId: 't1', title: '标题', description: '', expectedSource: 'h2' },
+      facts({ pull: prId => (prId === 'pr1' ? { revision: 2, status: 'review' } : undefined) })
+    );
+    expect(pulls.submit).toHaveBeenCalledTimes(1);
+    expect(pulls.ready).not.toHaveBeenCalled();
+  });
   it('merge_branch：一键合并', async () => {
     const { clients, pulls } = fakeClients();
     await run(clients, {
@@ -374,12 +384,15 @@ describe('Admin 命令到平台调用的映射', () => {
     expect(pulls.setPolicy.mock.calls.at(-1)![1].policy.keepApprovals).toBe(false);
     await run(clients, base, facts({ keepApprovals: undefined }));
     expect(pulls.setPolicy.mock.calls.at(-1)![1].policy.keepApprovals).toBe(false);
+    // 不要审核却明说要保留批准：照发，由服务端拒绝（平台的解析先拒，客户端换成 Admin 的说法）
     await run(clients, { ...base, stages: [], keepApprovals: true }, facts({ keepApprovals: true }));
     expect(pulls.setPolicy.mock.calls.at(-1)![1].policy).toEqual({
       stages: [],
-      keepApprovals: false,
+      keepApprovals: true,
       mergeMethod: 'squash'
     });
+    await run(clients, { ...base, stages: [] }, facts({ keepApprovals: true }));
+    expect(pulls.setPolicy.mock.calls.at(-1)![1].policy.keepApprovals).toBe(false);
   });
   it('响应里没有 extension 说明两端协议不一致，结果读不出，按结果不确定处理', async () => {
     const { clients, pulls } = fakeClients();
