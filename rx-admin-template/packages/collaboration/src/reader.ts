@@ -804,9 +804,10 @@ export class CollaborationReader {
     return { notices: page.rows.map(row => noticeOf(noticeRowOf(row, userId))), earlier: page.earlier, unread };
   }
   /**
-   * 待我审核（ADMIN-US-265）：调用者在工作台里待审核的变更请求标识，读平台命令入口的收件箱（`GET inbox`，ADMIN-US-290 阶段 E2，D-49 第 2 项）：
-   * 他此刻能批准、尚未批准的打开着的变更请求，「能批准」与规则、回避名单与掌舵人由平台连同 Admin 的常设扩展一处裁决；按创建先后排列。
-   * 这是呈现用的读模型，能不能批准仍由引擎裁决。
+   * 待我审核（ADMIN-US-265）：调用者在工作台里待审核的变更请求标识，读平台命令入口的收件箱（`GET inbox`，ADMIN-US-290 阶段 E2，D-49 第 2 项），
+   * 口径是契约 C07：由 Admin 常设扩展的 `reviewInbox` 钩子（D-52 第 1 项）裁决，而不是平台自己的「此刻能批准」——有审批阶段时是我持有 review、
+   * 不在排除名单上、至少在一个阶段合格、最近一次结论不针对当前内容的打开着的变更请求（预览因主干前进而过期的仍在，要求修改之后来源没有新版本的不在），
+   * 直接推送时是我持有 merge 的；都不含草稿与我自己发起的。按创建先后排列。这是呈现用的读模型，能不能批准仍由引擎裁决。
    *
    * @param workspace - 工作台
    * @returns 变更请求标识

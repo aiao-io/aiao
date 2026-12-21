@@ -4,6 +4,7 @@
  * 只认钩子的上下文与平台的事件，不依赖哪一次请求，阶段 E2 原样挂到平台的命令入口上（`teamCommitHandler` 的 `extension`）。Admin 的规则
  * 在平台的同一个事务、同一把锁之下成立：
  * - `beforeUpload`：F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，再版本链），都在任何写入之前；
+ * - `reviewInbox`：「待我审核」照契约 C07 与 ADMIN-US-265（阶段 E2 的平台后续 P11，D-52 第 1 项）；
  * - `beforeOpenPull`、`pullSteward`、`excludedReviewers`、`mergeBlockers`、`beforeReplay`：建 PR 与重开、掌舵人是分支的当前所有者、
  *   历任所有者与版本作者回避、按分支与来源链延续的退回修改与必须处理的讨论、来源链过长、平台查不出而 Admin 查得出的检查；
  * - `afterCommand`：写 Admin 的附表（`pull_meta`、`candidate_meta`——新预览的覆盖标注与特殊业务检查在这里按平台的数据现算，重新打开的讨论记进
@@ -14,7 +15,13 @@
  * 规则都调 `team-rules.ts`（引擎与命令扩展的守卫预检用的同一份）。拒绝经 `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与
  * 详情交出。
  */
-import type { TeamCandidate, TeamExtensionBlocker, TeamPull, TeamRecordKey } from '@aiao/rx-plugin-team';
+import {
+  teamApprovalStagesOf,
+  type TeamCandidate,
+  type TeamExtensionBlocker,
+  type TeamPull,
+  type TeamRecordKey
+} from '@aiao/rx-plugin-team';
 import {
   type TeamCommandEvent,
   type TeamCommandHookContext,
@@ -590,19 +597,84 @@ async function adminChecksOfCurrent(
   return (await adminChecksOf(options, reads, partition, schema, preview.delta)).checks;
 }
 
-/** 回避名单：分支的当前与历任所有者、版本作者，以及当前候选里手动填写过取值的生成者。 */
+/** 回避名单（作者之外）：分支的当前与历任所有者、版本作者，以及当前候选里手动填写过取值的生成者（契约 C05 第 ①、⑥ 项）。 */
+function excludedOf(task: TeamTaskRow, candidate: TeamCandidate | null): string[] {
+  const manual =
+    candidate !== null && candidate.resolutions.some(resolution => resolution.choice === 'custom') ?
+      [candidate.createdBy]
+    : [];
+  return [...new Set([task.ownerId, ...task.pastOwners, ...task.versionAuthors, ...manual])];
+}
+
+/** 回避名单：见 {@link excludedOf}。 */
 async function excludedReviewers(
   context: TeamPullHookContext<AdminAppStore>,
   pull: TeamPull,
   candidate: TeamCandidate | null
 ): Promise<string[]> {
   const { app, partition } = context;
-  const task = await taskOf(app, partition, branchOf(pull.sourceRef));
-  const manual =
-    candidate !== null && candidate.resolutions.some(resolution => resolution.choice === 'custom') ?
-      [candidate.createdBy]
-    : [];
-  return [...new Set([task.ownerId, ...task.pastOwners, ...task.versionAuthors, ...manual])];
+  return excludedOf(await taskOf(app, partition, branchOf(pull.sourceRef)), candidate);
+}
+
+/**
+ * 调用者在这个变更请求上最近一次不是撤销的结论是否仍针对当前内容（契约 C07）：没有结论，不算；批准针对的是当前预览（Admin 的
+ * `pull_meta.candidate_id`），不算；退回修改审核时的来源头（`review_meta.source`）就是来源分支此刻的头，不算。
+ */
+async function concludedOnCurrent(
+  context: TeamPullHookContext<AdminAppStore>,
+  pull: TeamPull,
+  candidateId: string | null
+): Promise<boolean> {
+  const { app, reads, partition, userId } = context;
+  const reviews = await reads.readReviews(partition, pull.pullId);
+  const latest = reviews.findLast(review => review.reviewerId === userId && review.verdict !== 'dismiss');
+  if (latest === undefined) return false;
+  if (latest.verdict === 'approve') return latest.candidateId === candidateId;
+  const meta = (await app.reviewMeta(partition, pull.pullId))[String(latest.seq)];
+  if (meta === undefined) throw new Error(`review_meta of ${pull.pullId}#${latest.seq} is missing`);
+  return meta.source === (await reads.readHead(partition, pull.sourceRef));
+}
+
+/**
+ * 待我审核（契约 C07、ADMIN-US-265，阶段 E2 的平台后续 P11）：打开着、不是草稿、不是我发起的变更请求，且满足其一：空间有审批阶段时，
+ * 我持有 review、不在回避名单上（作者之外见 {@link excludedOf}）、至少在一个阶段合格，并且我最近一次结论不再针对当前内容
+ * （{@link concludedOnCurrent}）；空间是直接推送（零个阶段）时，我持有 merge。预览是否因主干前进而过期不影响：过期的预览仍在收件箱里
+ * （平台自己的口径在这时会把它们拿掉）。只用 PR 自带的字段、权限与附表筛，不求平台的逐个推导（合并阻塞最重）：
+ * 没有资格的成员一个 PR 也不读，有资格的只读各个 PR 的审核记录与预览。
+ */
+async function reviewInbox(context: TeamPullHookContext<AdminAppStore>, pulls: readonly TeamPull[]): Promise<string[]> {
+  const { app, partition, caller, workbench } = context;
+  const stages = teamApprovalStagesOf(workbench.policy);
+  const direct = stages.length === 0;
+  if (!caller.permissions.includes(direct ? 'merge' : 'review')) return [];
+  const candidates = pulls.filter(
+    pull => pull.state === 'open' && pull.draft !== true && pull.authorId !== caller.userId
+  );
+  if (direct) return candidates.map(({ pullId }) => pullId);
+  if (!stages.some(stage => stage.reviewers.length === 0 || stage.reviewers.includes(caller.userId))) return [];
+  const metas = await app.pullMeta(
+    partition,
+    candidates.map(({ pullId }) => pullId)
+  );
+  const tasks = await app.tasks(partition, [...new Set(candidates.map(({ sourceRef }) => branchOf(sourceRef)))]);
+  // 合并预览是 Admin 的 `pull_meta.candidate_id` 指着的那份（契约 C05 第 ⑥ 项）：没有（来源推送之后还没重新生成，关闭、转草稿与
+  // 改目标都清空它）就没有，平台那边留着的旧候选不算；一次读齐
+  const previewIds = [...new Set(Object.values(metas).flatMap(({ candidateId }) => candidateId ?? []))];
+  const previews = new Map(
+    (await context.reads.readCandidates(partition, previewIds)).map(preview => [preview.candidateId, preview] as const)
+  );
+  const found: string[] = [];
+  for (const pull of candidates) {
+    const task = tasks.find(row => row.id === branchOf(pull.sourceRef));
+    if (task === undefined) throw new Error(`branch ${branchOf(pull.sourceRef)} is not registered`);
+    if (!Object.hasOwn(metas, pull.pullId)) throw new Error(`pull_meta of ${pull.pullId} is missing`);
+    const { candidateId } = metas[pull.pullId];
+    const preview = candidateId === null ? null : (previews.get(candidateId) ?? null);
+    if (candidateId !== null && preview === null) throw new Error(`candidate ${candidateId} is missing`);
+    if (excludedOf(task, preview).includes(caller.userId)) continue;
+    if (!(await concludedOnCurrent(context, pull, candidateId))) found.push(pull.pullId);
+  }
+  return found;
 }
 
 // ———————————————————————————————————————— afterCommand ————————————————————————————————————————
@@ -875,6 +947,7 @@ export function adminTeamExtension(options: AdminExtensionOptions): TeamServerEx
     pullSteward: async (context, pull) =>
       (await taskOf(context.app, context.partition, branchOf(pull.sourceRef))).ownerId,
     excludedReviewers,
+    reviewInbox,
     mergeBlockers: (context, pull, status) => mergeBlockers(options, context, pull, status),
     beforeReplay: async (context, replay) => {
       if (replay.command !== 'upload' || replay.input.ref === (await context.reads.readTrunk(context.partition)))

@@ -109,6 +109,7 @@ export {
   type TeamPushRegeneration,
   type TeamReplayEvent,
   type TeamReplayHookContext,
+  type TeamReviewInboxEntry,
   type TeamServerExtension,
   type TeamUploadHookContext
 } from './server/extension.js';

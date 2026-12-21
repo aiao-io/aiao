@@ -8,6 +8,7 @@ import { parseTeamCommitUpload, uploadTeamCommits } from '../server/commit-engin
 import type { TeamServerExtension } from '../server/extension.js';
 import { listTeamPulls, readTeamWorkbench } from '../server/pull-engine.js';
 import type { TeamAppBinding, TeamPullStore } from '../server/pull-store.js';
+import { readTeamReviewInbox } from '../server/read-engine.js';
 import { MemoryTeamDatabase } from '../testing/memory-team-database.js';
 import { rootCommit, uploadBody } from './commit-fixtures.js';
 import { deskMemory, type DeskState, type DeskTx } from './extension-fixtures.js';
@@ -438,6 +439,10 @@ function marking(database: RecordingDesk): TeamServerExtension<DeskTx> {
       mark('mergeBlockers');
       return [];
     },
+    reviewInbox: async (_context, pulls) => {
+      mark('reviewInbox');
+      return pulls.map(pull => pull.pullId);
+    },
     beforeReplay: async () => void mark('beforeReplay'),
     afterCommand: async () => void mark('afterCommand')
   };
@@ -690,6 +695,36 @@ describe('B：钩子在调用序列里的位置', () => {
           "▶beforeReplay",
         ],
       }
+    `);
+  });
+
+  it('收件箱（读路径）：reviewInbox 在成员与工作台读完之后、按需求推导之前，什么都不写', async () => {
+    const database = new RecordingDesk();
+    const plain = new PriceDesk(prices, database);
+    await plain.register(admin, priceSchema);
+    await plain.upload(author, 'main', null, [rootCommit('root')]);
+    const d = new PriceDesk(prices, database, marking(database));
+    await d.task(author, 't', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+    const pull = await d.create(author, 'tasks/t');
+    await d.candidate(author, pull.pullId);
+    expect((await readTeamReviewInbox(d.as(reviewer))).map(item => item.pull.pullId)).toEqual([pull.pullId]);
+    const calls = database.last();
+    expect(calls.filter(call => writes.has(call))).toEqual([]);
+    expect(calls).toMatchInlineSnapshot(`
+      [
+        "members",
+        "pagePulls",
+        "readWorkbench",
+        "▶reviewInbox",
+        "readCandidates",
+        "readHead",
+        "readHead",
+        "readReviews",
+        "members",
+        "▶pullSteward",
+        "▶excludedReviewers",
+        "▶mergeBlockers",
+      ]
     `);
   });
 
