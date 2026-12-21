@@ -33,12 +33,12 @@ import { pgPlatformReads } from './pg-platform-reads.testing.js';
 import { pgReadSource } from './pg-read.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
+import { RoutedRepository } from './platform-route.testing.js';
 import { defaultQuota } from './quota.js';
 import { stateChanges } from './state-changes.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { teamRecordsOf } from './team-keys.js';
 import { asMember, inviteLifetime, joinTeam, setTeamMember } from './team-members.testing.js';
-import { RoutedRepository } from './platform-route.testing.js';
 import { mergeMessage } from './team-rules.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -1667,7 +1667,7 @@ describe('ADMIN-US-265 待我审核与变更请求分页（读取层读平台命
     await submitted(people.editor, 'manual-replaced');
     await previewBy('manual-replaced', people.reviewer, 'custom');
     await pushAgain(people.editor, 'manual-replaced');
-    // 已批准、等着合并的：合并在对照用例里做（合并让主干前进，其余变更请求的预览随之过期，平台的收件箱不再列它们）
+    // 已批准、等着合并的：合并在对照用例里做（合并让主干前进，其余变更请求的预览随之过期，待我审核照旧列着它们，C07）
     await submitted(people.editor, 'merged');
     await conclude(people.reviewer, 'merged', 'approve');
   }, 120000);
@@ -1757,24 +1757,34 @@ describe('ADMIN-US-265 待我审核与变更请求分页（读取层读平台命
     return prs.filter(pending).map(pr => pr.id);
   }
 
-  it('待我审核：平台收件箱与 approval.ts 的口径逐成员对照（ADMIN-US-265，上移的 admin_review_inbox 删掉之后的对照）；夹具覆盖没有结论、批准仍有效、批准后有新预览、退回后有新版本、作者本人、历任所有者、版本作者与手动填写取值的生成者', async () => {
+  /** 现行策略的版本（改策略时的预期版本）。 */
+  const policyVersion = async () =>
+    (
+      await pool.query<{ version: number }>(
+        'SELECT policy_revision AS version FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
+        scoped
+      )
+    ).rows[0].version;
+  const setStages = async (stages: (typeof stage)[]) =>
+    act(people.admin, { type: 'policy', stages, expectedVersion: await policyVersion() });
+  /** 逐成员对照：读取层读到的待我审核（平台的收件箱经 Admin 的 reviewInbox 钩子）与 approval.ts 的口径完全相同，返回各成员读到的。 */
+  async function comparedInboxes(): Promise<Record<string, string[]>> {
     const results: Record<string, string[]> = {};
     const differences: string[] = [];
-    // 平台收件箱与 approval.ts 的两处已知口径差：要求修改过的审核者在来源没有新版本时仍然看得到它（平台的规则，「他可以批准来解除」；
-    // approval.ts 的待我审核在这时不再列出，ADMIN-US-265 / C07）。其余逐成员相同。
-    const platformKeeps: Record<string, string[]> = { 'inbox-reviewer': ['returned'] };
     for (const who of everyone()) {
       const name = who.email.split('@')[0];
       const ids = who === people.stranger ? [] : await reader(who).reviewInbox(entry);
       results[name] = ids;
       const reference = await expected(who);
-      const keeps = platformKeeps[name] ?? [];
-      expect(ids, `${name} 收件箱里平台多留的`).toEqual(expect.arrayContaining(keeps));
-      const comparable = ids.filter(id => !keeps.includes(id));
-      if (JSON.stringify([...comparable].sort()) !== JSON.stringify([...reference].sort()))
-        differences.push(`${name}: platform=${JSON.stringify(comparable)} approval=${JSON.stringify(reference)}`);
+      if (JSON.stringify([...ids].sort()) !== JSON.stringify([...reference].sort()))
+        differences.push(`${name}: platform=${JSON.stringify(ids)} approval=${JSON.stringify(reference)}`);
     }
     expect(differences).toEqual([]);
+    return results;
+  }
+
+  it('待我审核：平台收件箱与 approval.ts 的口径逐成员对照（ADMIN-US-265、C07，D-52 第 1 项：Admin 的 reviewInbox 钩子）；夹具覆盖没有结论、批准仍有效、批准后有新预览、退回后有新版本、退回后没有新版本、作者本人、历任所有者、版本作者与手动填写取值的生成者；主干前进、其余预览过期之后照旧；直接推送的空间看 merge 权限', async () => {
+    const results = await comparedInboxes();
     // 对照：读面不是空的——有结论的、作者本人、排除名单与手动填写取值的各有各的结果
     expect(results['inbox-reviewer']).toEqual(
       expect.arrayContaining([
@@ -1789,13 +1799,30 @@ describe('ADMIN-US-265 待我审核与变更请求分页（读取层读平台命
     );
     expect(results['inbox-reviewer']).not.toContain('approved');
     expect(results['inbox-reviewer']).not.toContain('manual');
+    // 要求修改之后来源没有新版本：不再列出（平台自己的口径会留着它，由钩子拿掉）
+    expect(results['inbox-reviewer']).not.toContain('returned');
     expect(results['inbox-second']).toEqual(expect.arrayContaining(['approved', 'manual', 'returned']));
     expect(results['inbox-second']).not.toContain('past-owner');
     expect(results['inbox-second']).not.toContain('version-author');
     expect(results['inbox-editor']).toEqual([]);
     expect(results['inbox-admin']).not.toContain('by-admin');
+    // 合并 merged：主干前进，其余变更请求的预览都过期，待我审核不变（只是少了已合并的那条）
     await mergeIt();
-  }, 120000);
+    const afterMerge = await comparedInboxes();
+    for (const [name, ids] of Object.entries(results))
+      expect(afterMerge[name], `${name} 主干前进之后`).toEqual(ids.filter(id => id !== 'merged'));
+    expect(afterMerge['inbox-reviewer']).toEqual(expect.arrayContaining(['fresh', 'reapprove', 'chosen']));
+    // 直接推送（零个阶段）：持有 merge 且不是作者的都看得到；审核者与编辑者没有 merge
+    await setStages([]);
+    const direct = await comparedInboxes();
+    expect(direct['inbox-merger']).toEqual(expect.arrayContaining(['fresh', 'approved', 'manual', 'by-admin']));
+    expect(direct['inbox-admin']).not.toContain('by-admin');
+    expect(direct['inbox-admin']).toContain('fresh');
+    for (const name of ['inbox-reviewer', 'inbox-second', 'inbox-editor', 'inbox-viewer', 'inbox-stranger'])
+      expect(direct[name], name).toEqual([]);
+    await setStages([stage]);
+    expect(await comparedInboxes()).toEqual(afterMerge);
+  }, 180000);
 
   it('变更请求分页（读取层读平台的 pull-page，「我发起的」「全部」）：按作者或不筛、按更新时间从新到旧逐页读完，与平台表里的顺序一致、不漏不重，已合并的照常列出；只读成员读得到，非成员报 forbidden', async () => {
     const ordered = async (author: Identity | null) =>
@@ -1829,15 +1856,39 @@ describe('ADMIN-US-265 待我审核与变更请求分页（读取层读平台命
     ).rejects.toMatchObject({ code: 'forbidden' });
   }, 60000);
 
-  it('读取层的待我审核读平台命令入口的收件箱（ADMIN-US-290 阶段 E2，D-49 第 2 项）：规则、回避名单与预览是否过期由平台一处裁决；有 review 的审核者读到刚送审的，作者、没有 review 的成员读不到，非成员被拒', async () => {
+  it('读取层的待我审核读平台命令入口的收件箱（ADMIN-US-290 阶段 E2，D-49 第 2 项）：口径是 C07（Admin 的 reviewInbox 钩子，D-52 第 1 项）；有 review 的审核者读到刚送审的，作者、没有 review 的成员读不到，非成员被拒', async () => {
     await submitted(people.editor, 'platform-fresh');
-    // 刚送审的预览是当前的；此前夹具里的预览因主干前进都已过期，平台的收件箱不列它们
-    expect(await reader(people.reviewer).reviewInbox(entry)).toEqual(['platform-fresh']);
-    expect(await reader(people.second).reviewInbox(entry)).toEqual(['platform-fresh']);
+    for (const who of [people.reviewer, people.second]) {
+      const ids = await reader(who).reviewInbox(entry);
+      expect(ids).toContain('platform-fresh');
+      expect([...ids].sort()).toEqual([...(await expected(who))].sort());
+    }
     expect(await reader(people.editor).reviewInbox(entry)).toEqual([]);
     expect(await reader(people.viewer).reviewInbox(entry)).toEqual([]);
     await expect(reader(people.stranger).reviewInbox(entry)).rejects.toMatchObject({ code: 'forbidden' });
   }, 60000);
+
+  it('主干前进之后待我审核仍列着全部（review-inbox.spec 的场景）：审核者名下几条审核中的变更请求，另一条被合并、主干前进，它们的预览都过期，收件箱一条不少、仍按创建先后', async () => {
+    const names = ['focus-a', 'focus-b', 'focus-c'];
+    for (const name of names) await submitted(people.editor, name);
+    await submitted(people.editor, 'focus-merge');
+    await conclude(people.second, 'focus-merge', 'approve');
+    const mine = async () => (await reader(people.reviewer).reviewInbox(entry)).filter(id => id.startsWith('focus-'));
+    expect(await mine()).toEqual([...names, 'focus-merge']);
+    const merged = await prRow('focus-merge');
+    await act(people.merger, {
+      type: 'merge',
+      prId: 'focus-merge',
+      candidateId: merged.candidate_id,
+      expectedSource: await branchHead(merged.task_id),
+      expectedTarget: await trunk()
+    });
+    // 三条的预览都不再是当前的（主干前进），平台自己的口径会把它们全拿掉；C07 不拿
+    expect(await mine()).toEqual(names);
+    expect([...(await reader(people.reviewer).reviewInbox(entry))].sort()).toEqual(
+      [...(await expected(people.reviewer))].sort()
+    );
+  }, 120000);
 
   it('非成员与被移出的成员读收件箱被拒（forbidden），匿名被拒（unauthenticated，AC#6）', async () => {
     expect(await reader(people.reviewer).reviewInbox(entry)).toEqual(expect.any(Array));
