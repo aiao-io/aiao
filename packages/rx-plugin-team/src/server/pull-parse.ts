@@ -351,6 +351,8 @@ export interface TeamReviewCommand {
   readonly reason: string;
   /** 预期的审核修订号：自己的（批准、要求修改），或被撤销者的（撤销） */
   readonly expectedRevision: number;
+  /** 预期的来源头（Admin ADMIN-US-290 阶段 E2 的平台后续 P9）：带了就核对来源此刻的头；不核对时不出现 */
+  readonly expectedSourceHead?: string;
 }
 
 /**
@@ -366,9 +368,11 @@ export function parseTeamReviewCommand(body: unknown): TeamReviewCommand {
   const fields = fieldsOf(
     body,
     ['operationId', 'verdict', 'expectedRevision'],
-    ['candidateId', 'reviewerId', 'reason']
+    ['candidateId', 'reviewerId', 'reason', 'expectedSourceHead']
   );
   const { verdict, expectedRevision } = fields;
+  const hasHead = Object.hasOwn(fields, 'expectedSourceHead');
+  demandField(!hasHead || isToken(fields['expectedSourceHead']), 'expectedSourceHead');
   const candidateId = fields['candidateId'] ?? null;
   const reviewerId = fields['reviewerId'] ?? null;
   const reason = fields['reason'] ?? '';
@@ -380,7 +384,8 @@ export function parseTeamReviewCommand(body: unknown): TeamReviewCommand {
   demandField(verdict !== 'approve' || candidateId !== null, 'candidateId');
   demandField((verdict === 'dismiss') === (reviewerId !== null), 'reviewerId');
   demandField(verdict !== 'dismiss' || reason.trim().length > 0, 'reason');
-  return { operationId: fields.operationId, verdict, candidateId, reviewerId, reason, expectedRevision };
+  const head = hasHead ? { expectedSourceHead: fields['expectedSourceHead'] as string } : {};
+  return { operationId: fields.operationId, verdict, candidateId, reviewerId, reason, expectedRevision, ...head };
 }
 
 /**

@@ -1125,6 +1125,9 @@ async function reviewStep<X>(
   const reviewable = pull.state === 'open' || (dismissal && pull.state === 'closed');
   demandCommit(reviewable, 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
   if (!dismissal) demandReady(pull, '草稿还没送审，不能审核');
+  // 带了预期的来源头（P9）：审核的就是调用者看到的那个版本，来源前进了即 stale
+  if (command.expectedSourceHead !== undefined)
+    demandSourceHead((await store.readHead(partition, pull.sourceRef)) ?? '', command.expectedSourceHead);
   const workbench = await hooks.workbench();
   const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(false));
   if (command.verdict === 'approve') assertApproval(workbench, pull, status, caller, command);

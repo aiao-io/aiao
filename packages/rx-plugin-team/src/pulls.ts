@@ -253,6 +253,8 @@ export class TeamPullClient {
       readonly candidateId?: string;
       readonly reviewerId?: string;
       readonly reason?: string;
+      /** 预期的来源头（P9）：带了就核对来源此刻的头，对不上即 `stale`（`source_moved`） */
+      readonly expectedSourceHead?: string;
     } & TeamPullCommandOptions
   ): Promise<TeamWithExtension<TeamReviewResult>> {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/reviews`, request);
