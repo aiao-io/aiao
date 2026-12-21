@@ -1,8 +1,7 @@
-import { TeamCommitClient, TeamPullClient } from '@aiao/rx-plugin-team';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { noFacts, platformClients } from '../../bench/platform-clients.js';
 import { CollaborationError, type Command } from '../../src/model.js';
 import { collaborationRuntime, edgeEntry } from '../../src/server/runtime.js';
-import { isPlatformCommand, runPlatformCommand } from '../../src/team-commands.js';
+import { isPlatformCommand, runPlatformCommand, type PlatformCommand } from '../../src/team-commands.js';
 
 /**
  * ADMIN-US-226 V6 的测量专用入口（只打进直接推送基准的函数产物，不进部署产物）：与部署的 Edge Function 同一个处理函数，另加
@@ -28,46 +27,41 @@ interface StepResult {
   body: unknown;
 }
 
-/** 上移命令经平台入口：平台的客户端以这一个请求的令牌连到处理函数，返回状态与 Admin 命令的结果（或 Admin 错误的正文）。 */
+/**
+ * 上移命令经平台入口：平台的客户端以这一个请求的令牌连到处理函数，返回状态与 Admin 命令的结果（或 Admin 错误的正文）。
+ *
+ * @throws Error 请求没带令牌，或 Admin 错误在发出任何请求之前就抛了（没有应答可报状态，不编一个状态码顶替）
+ */
 async function lifted(
   request: Request,
   base: string,
   partition: { teamId: string; appId: string },
-  command: Command,
+  command: PlatformCommand,
   revision: number | undefined
 ): Promise<StepResult> {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
+  if (token === undefined) throw new Error('直接推送的上移命令缺少 Bearer 令牌');
   const statuses: number[] = [];
-  const options = {
+  const clients = platformClients({
     url: base,
-    accessToken: async () => token,
-    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+    token,
+    fetch: async (input, init) => {
       const response = await handler(new Request(input, init));
       statuses.push(response.status);
       return response;
     }
-  };
-  const clients = {
-    commits: new TeamCommitClient({ ...options, supabase: {} as SupabaseClient }),
-    pulls: new TeamPullClient(options)
-  };
-  const sent = { ...command } as Record<string, unknown>;
-  if (sent['expectedRevision'] === '$revision')
-    sent['expectedRevision'] = revision ?? (await clients.pulls.read(partition, String(sent['prId']))).pull.revision;
+  });
+  const sent: PlatformCommand = { ...command };
+  if ('expectedRevision' in sent && (sent.expectedRevision as unknown) === '$revision')
+    sent.expectedRevision = revision ?? (await clients.pulls.read(partition, sent.prId)).pull.revision;
   try {
-    const body = await runPlatformCommand(
-      clients,
-      partition,
-      sent as unknown as Parameters<typeof runPlatformCommand>[2],
-      { locate: () => undefined, pull: () => undefined, keepApprovals: undefined }
-    );
+    const body = await runPlatformCommand(clients, partition, sent, noFacts);
     return { status: 200, body };
   } catch (error) {
     if (!(error instanceof CollaborationError)) throw error;
-    return {
-      status: statuses.at(-1) ?? 0,
-      body: { error: error.code, message: error.message, details: error.details }
-    };
+    const status = statuses.at(-1);
+    if (status === undefined) throw error;
+    return { status, body: { error: error.code, message: error.message, details: error.details } };
   }
 }
 

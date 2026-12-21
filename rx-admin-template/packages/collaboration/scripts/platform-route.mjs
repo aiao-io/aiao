@@ -44,11 +44,13 @@ export async function pullOf(options, partition, prId) {
 
 /**
  * 对一个在跑的入口发一条上移命令，每个 HTTP 请求的状态、响应头与请求体字节数记在 `requests` 里。成功时 `body` 是 Admin 命令的结果，
- * Admin 的拒绝换成 `{ error, message, details }`，`status` 是最后一个响应的状态；发出的不是一个请求（重试、预检）时报错，调用方按「一个命令一个请求」取样。
+ * Admin 的拒绝换成 `{ error, message, details }`，`status` 是那个唯一响应的状态。调用方按「一个命令一个请求」取样：发出的不是一个请求（重试、预检）时报错；
+ * 没带令牌、或客户端在发请求之前就拒绝（没有应答可报状态）时同样报错，不编一个状态码。
  *
  * @param {{ url: string; token: string; fetch?: typeof fetch; partition: { teamId: string; appId: string }; command: object }} options
  */
 export async function liftedRequest({ url, token, fetch: transport = globalThis.fetch, partition, command }) {
+  if (!token) throw new Error(`${command.type} 缺少访问令牌`);
   const requests = [];
   const recording = async (input, init) => {
     const response = await transport(input, init);
@@ -57,17 +59,19 @@ export async function liftedRequest({ url, token, fetch: transport = globalThis.
   };
   const started = performance.now();
   let body;
-  let status = 200;
+  let failure;
   try {
     body = await runPlatformCommand(platformClients({ url, token, fetch: recording }), partition, command, noFacts);
   } catch (error) {
     if (!(error instanceof CollaborationError)) throw error;
-    body = { error: error.code, message: error.message, details: error.details };
-    status = requests.at(-1)?.status ?? 0;
+    failure = error;
   }
   const wallMs = performance.now() - started;
+  // 没有应答就没有状态可报：客户端在发请求之前抛的 Admin 错误原样抛出，不编一个状态码顶替
+  if (requests.length === 0 && failure) throw failure;
   if (requests.length !== 1) throw new Error(`${command.type} 发出了 ${requests.length} 个请求，应当是 1 个`);
-  return { status, body, wallMs, requests };
+  if (failure) body = { error: failure.code, message: failure.message, details: failure.details };
+  return { status: requests[0].status, body, wallMs, requests };
 }
 
 /** 进程内入口的地址：只用来拼请求的地址，处理函数不看主机。 */

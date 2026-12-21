@@ -1,5 +1,4 @@
-import { TeamCommitClient, TeamPullClient, type TeamPull } from '@aiao/rx-plugin-team';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { TeamCommitClient, TeamPull, TeamPullClient } from '@aiao/rx-plugin-team';
 import type pg from 'pg';
 import { CollaborationError, type Command, type Identity } from '../src/model.js';
 import type { GoldenContext } from '../src/server/command-golden.testing.js';
@@ -17,6 +16,7 @@ import {
   type PlatformFacts,
   type PlatformPartition
 } from '../src/team-commands.js';
+import { noFacts, platformClients } from './platform-clients.js';
 
 /**
  * 基准的平台路线（ADMIN-US-290 阶段 E2，D-46 判据 C24 的复测）：十二种上移命令（`team-commands.ts` 的 `platformCommandTypes`）与浏览器同一条
@@ -27,12 +27,6 @@ import {
 
 /** 进程内的入口地址：只用来拼请求的地址，处理函数不看主机。 */
 const origin = 'http://bench.local';
-
-/**
- * 基准里命令发出时客户端要知道的几项：基准的场景里没有冲突选择（`resolutions` 一律为空）、变更请求都是新建的（送审走一步送审），改保护的命令
- * 自己带 `keepApprovals`，所以三项都是空的；要知道变更请求的修订号时读平台（{@link PlatformRoute.pull}），与浏览器从读取层拿到的是同一个值。
- */
-export const noFacts: PlatformFacts = { locate: () => undefined, pull: () => undefined, keepApprovals: undefined };
 
 /** 平台的命令入口（运行时同一个装配）与到它的客户端。 */
 export class PlatformRoute {
@@ -72,15 +66,11 @@ export class PlatformRoute {
 
   /** 用 `token` 的身份连到平台入口的两个客户端（提交交换的 `supabase` 只在下发时用，这里不需要）。 */
   clients(token: string): { readonly commits: TeamCommitClient; readonly pulls: TeamPullClient } {
-    const options = {
+    return platformClients({
       url: origin,
-      accessToken: async () => token,
-      fetch: (input: RequestInfo | URL, init?: RequestInit) => this.handler(new Request(input, init))
-    };
-    return {
-      commits: new TeamCommitClient({ ...options, supabase: {} as SupabaseClient }),
-      pulls: new TeamPullClient(options)
-    };
+      token,
+      fetch: (input, init) => this.handler(new Request(input, init))
+    });
   }
 
   /**
