@@ -21,6 +21,8 @@ import {
   branchChip,
   checkUpdates,
   chooseLocale,
+  commandOf,
+  commandRoute,
   commitOf,
   createPr,
   createRecord,
@@ -42,7 +44,6 @@ import {
   login,
   logout,
   mainRecords,
-  memberCommandOf,
   mentionMember,
   mergeToMain,
   notificationPanel,
@@ -55,6 +56,7 @@ import {
   presenceOf,
   prShown,
   pullBranch,
+  pullRevision,
   pushBranch,
   pushDialog,
   pushRound,
@@ -324,8 +326,8 @@ test('真实身份、分支保存、推送、非作者审批与原子合并', as
   const refresh = page.getByTestId('preview-refresh');
   await expect(refresh).toBeVisible();
   const candidateRequests: string[] = [];
-  await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-    const command = route.request().postDataJSON() as { type: string; operationId: string };
+  await page.route(commandRoute, async route => {
+    const command = commandOf(route.request()) as { type: string; operationId: string };
     if (command.type !== 'candidate') return route.continue();
     candidateRequests.push(command.operationId);
     if (candidateRequests.length === 1)
@@ -724,11 +726,13 @@ test('留在工作台（本机数据已下线，ADMIN-US-267）：账号菜单�
     const denied = await rest(reader, fixture, `${view}?${scope(fixture.secondary)}&select=*`);
     expect(denied, view).toEqual({ status: 200, body: [] });
   }
-  const commits = await rest(
-    reader,
-    fixture,
-    `rpc/admin_commit_history?p_team_id=${fixture.secondary.teamId}&p_app_id=assets&p_from=x&p_until=y&p_limit=10`
-  );
+  const commits = await rpc(reader, fixture, 'admin_commit_history', {
+    p_team_id: fixture.secondary.teamId,
+    p_app_id: 'assets',
+    p_from: 'x',
+    p_until: 'y',
+    p_limit: 10
+  });
   expect(commits).toEqual({ status: 200, body: null });
   expect(
     await rest(reader, fixture, `admin_workspaces?${scope({ teamId: fixture.teamId, appId: 'other-app' })}&select=*`)
@@ -763,8 +767,18 @@ test('六项权限独立生效，指定审核人与并行人数门槛不能绕�
       commits: [exchangeCommit(`commit-${id}`, head, fixture.admin.id, id, changes)]
     });
     await act(page, fixture, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
-    await act(page, fixture, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
-    return act(page, fixture, { type: 'candidate', prId: id, expectedRevision: 1, resolutions: [] });
+    await act(page, fixture, {
+      type: 'pr_state',
+      prId: id,
+      status: 'review',
+      expectedRevision: await pullRevision(page, fixture, id)
+    });
+    return act(page, fixture, {
+      type: 'candidate',
+      prId: id,
+      expectedRevision: await pullRevision(page, fixture, id),
+      resolutions: []
+    });
   };
   const candidate = await prepare('permission', root, {});
   await act(page, fixture, {
@@ -1414,11 +1428,13 @@ test('恢复历史版本：形成分支上的修改，推送、审批后合并�
   await reviewContext.close();
 });
 
+/** 是不是平台的团队函数（`rx_team_*`，记成 `rpc/<函数>`）。 */
+const isTeamFunction = (call: string) => /^(?:rpc\/)?rx_team_/.test(call);
 /**
  * 记下页面打到这个 Supabase 项目上 AiaoRx 接口的请求（`/rest/v1/rpc/rx_*` 与 `/rest/v1/rx_*`，记成 `rpc/<函数>` 或表名），
  * 以及 Realtime 上 AiaoRx 变更频道（`rx:` 开头的主题）的订阅帧。协作自己的频道（ADMIN-US-290 阶段 E1 起是平台的团队频道，`rx:team:`
- * 开头）不算在内；成员与邀请的六个平台
- * RPC（`rx_team_*`，ADMIN-US-290 阶段 M 起由成员页与落地卡片发出，不是团队库的连接）同样不算在内。
+ * 开头）不算在内；平台的团队函数（`rx_team_*`：阶段 M 起成员页与落地卡片发的成员与邀请 RPC，阶段 E2 起版本下发与版本历史的读取，
+ * 都不是团队库的连接）同样不算在内。
  */
 function rxTraffic(page: Page, fixture: Fixture) {
   const origin = new URL(fixture.supabaseUrl).origin;
@@ -1427,7 +1443,7 @@ function rxTraffic(page: Page, fixture: Fixture) {
   page.on('request', request => {
     const url = new URL(request.url());
     const match = url.origin === origin ? /^\/rest\/v1\/((?:rpc\/)?rx_\w+)/.exec(url.pathname) : null;
-    if (match?.[1] && !memberCommandOf(request.url())) calls.push(match[1]);
+    if (match?.[1] && !isTeamFunction(match[1])) calls.push(match[1]);
   });
   page.on('websocket', socket =>
     socket.on('framesent', frame => {

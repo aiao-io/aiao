@@ -12,6 +12,7 @@ import {
   api,
   branchChip,
   closeBranchMenu,
+  commandOf,
   createRecord,
   createTask,
   editor,
@@ -23,6 +24,7 @@ import {
   fillField,
   freshOtp,
   holdRealtime,
+  isCommandRequest,
   issueInvitation,
   login,
   mergeToMain,
@@ -30,6 +32,7 @@ import {
   openPr,
   openView,
   pullBranch,
+  pullRevision,
   pushBranch,
   pushRound,
   rows,
@@ -164,8 +167,18 @@ async function changeRequestByEditor(browser: Browser, baseURL: string | undefin
     ]
   });
   await act(author.page, space, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
-  await act(author.page, space, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
-  await act(author.page, space, { type: 'candidate', prId: id, expectedRevision: 1, resolutions: [] });
+  await act(author.page, space, {
+    type: 'pr_state',
+    prId: id,
+    status: 'review',
+    expectedRevision: await pullRevision(author.page, space, id)
+  });
+  await act(author.page, space, {
+    type: 'candidate',
+    prId: id,
+    expectedRevision: await pullRevision(author.page, space, id),
+    resolutions: []
+  });
   await author.context.close();
   return id;
 }
@@ -450,8 +463,8 @@ test('离线期间被改为只读成员、又离线保存了 2 项（共 5 项�
   // 恢复联网之后记下发出的推送命令（建分支 `task` 与上传 `upload`）：一条都不应自动发出
   const pushes: string[] = [];
   page.on('request', request => {
-    if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-    const body = request.postDataJSON() as { type?: string } | null;
+    if (!isCommandRequest(request)) return;
+    const body = commandOf(request);
     if (body?.type === 'task' || body?.type === 'upload') pushes.push(body.type);
   });
   await page.context().setOffline(false);

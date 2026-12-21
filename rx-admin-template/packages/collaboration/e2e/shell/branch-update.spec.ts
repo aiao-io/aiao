@@ -23,6 +23,7 @@ import {
   cancelUpdate,
   chooseConflict,
   closeBranchMenu,
+  commandRoute,
   confirmConflicts,
   confirmUpdate,
   conflictItem,
@@ -41,6 +42,7 @@ import {
   freshOtp,
   holdRealtime,
   insertCategory,
+  isCommandRequest,
   login,
   loseReceipts,
   mergedElsewhere,
@@ -90,7 +92,7 @@ const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g,
 const behindCount = (page: Page) => page.getByTestId('branch-chip-behind');
 
 /** 发往协作命令入口的请求（拦截用），与 support 里的同一地址。 */
-const commandEntry = '**/collaboration-api/workspaces/*/*/commands';
+const commandEntry = commandRoute;
 /** 「我的修改」页与需要处理区块（条目 `attention-item`、动作 `attention-action`、结果 `attention-result`）。 */
 const myChanges = (page: Page) => page.getByTestId('my-changes');
 const attention = (page: Page) => myChanges(page).getByTestId('my-changes-attention');
@@ -123,7 +125,7 @@ function cloudRequests(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
     const url = request.url();
-    if (request.method() === 'POST' && (url.includes('/commands') || url.includes('/rest/v1/rpc/'))) sent.push(url);
+    if (isCommandRequest(request) || (request.method() === 'POST' && url.includes('/rest/v1/rpc/'))) sent.push(url);
   });
   return sent;
 }

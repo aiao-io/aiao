@@ -10,6 +10,8 @@ import {
   bilingual,
   branchChip,
   closeBranchMenu,
+  commandOf,
+  commandRoute,
   createPr,
   createRecord,
   createTask,
@@ -650,9 +652,9 @@ test('已合并的分支上有 2 项未推送修改（1 项已保存，1 项在�
   await createPr(page);
   // 上次未完成上传的版本：存成了版本，上传没送到服务端
   await createRecord(page, '资产分类', { 分类名: '上传没完成的' });
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
+  const commands = commandRoute;
   await page.route(commands, async route => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
+    const body = commandOf(route.request());
     if (body?.type === 'upload') return route.abort('internetdisconnected');
     return route.fallback();
   });

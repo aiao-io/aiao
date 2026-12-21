@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { diffRecords } from '../../src/changes.js';
 import type { Records } from '../../src/model.js';
 import { act, exchangeCommit, state } from './api.js';
+import { pullRevision } from './platform.js';
 import type { StackKeys, WorkspaceKey } from './types.js';
 
 /** 冲突基线里的一个参与者：页面里登录的账号。 */
@@ -57,7 +58,12 @@ async function branch(
     ]
   });
   await act(actor.page, workspace, { type: 'pr', id, taskId: id, title, description: '', target: 'shared' });
-  await act(actor.page, workspace, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
+  await act(actor.page, workspace, {
+    type: 'pr_state',
+    prId: id,
+    status: 'review',
+    expectedRevision: await pullRevision(actor.page, workspace, id)
+  });
   return commit;
 }
 /** 生成合并预览（不带冲突选择）、审核者批准、合并者合并到共享数据；返回合并后的主干头。 */

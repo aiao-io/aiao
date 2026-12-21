@@ -7,6 +7,8 @@ import {
   bilingual,
   checkUpdates,
   closeBranchMenu,
+  commandOf,
+  commandRoute,
   createRecord,
   enterWorkbench,
   entityTab,
@@ -43,8 +45,8 @@ const resultHint = (page: Page) => result(page).getByTestId('hint-first-pull');
  */
 async function rejectNextUpload(page: Page) {
   let rejected = false;
-  await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-    const command = route.request().postDataJSON() as { type?: string } | null;
+  await page.route(commandRoute, async route => {
+    const command = commandOf(route.request());
     if (rejected || command?.type !== 'upload') return route.fallback();
     rejected = true;
     await route.fulfill({

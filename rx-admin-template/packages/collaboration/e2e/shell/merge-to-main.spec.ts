@@ -9,6 +9,8 @@ import {
   branchChip,
   branchMenuItem,
   checkUpdates,
+  commandOf,
+  commandRoute,
   createRecord,
   createTask,
   editRecord,
@@ -17,12 +19,15 @@ import {
   expectMergedArchived,
   expectUnpushed,
   insertCategory,
+  isLiftedCommand,
   login,
   mergedElsewhere,
   openBranch,
   openVersionByAddress,
   openView,
+  pagePlatform,
   parsed,
+  platformCommand,
   prShown,
   pullBranch,
   pushBranch,
@@ -100,8 +105,9 @@ const changeRequests = (page: Page, fixture: RoleFixture) =>
 
 const insert = insertCategory;
 const rename = renameCategory;
-/** 以页面里的会话按给定的幂等键提交一条命令（同一幂等键重发用）。 */
+/** 以页面里的会话按给定的幂等键提交一条命令（同一幂等键重发用）：上移命令经平台入口（ADMIN-US-290 阶段 E2，D-49 第 3 项），其余发往协作命令入口。 */
 async function sendWithKey(page: Page, space: RoleSpace, command: Record<string, unknown>, operationId: string) {
+  if (isLiftedCommand(command)) return platformCommand(await pagePlatform(page), space, command, operationId);
   const response = await page.evaluate(
     async ({ space, command, operationId }) => {
       const key = Object.keys(localStorage).find(item => item.startsWith('admin-collaboration-auth:'));
@@ -120,10 +126,10 @@ async function sendWithKey(page: Page, space: RoleSpace, command: Record<string,
 }
 /** 让一键合并的响应丢失：请求送到服务端、响应在路上断掉（连同自动重发共 `count` 次）；其余命令照常。 */
 async function loseMergeReceipts(context: BrowserContext, count = 4) {
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
+  const commands = commandRoute;
   let remaining = count;
   const handler = async (route: Route) => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
+    const body = commandOf(route.request());
     if (route.request().method() !== 'POST' || body?.type !== 'merge_branch' || remaining <= 0) return route.fallback();
     remaining -= 1;
     await route.fetch();

@@ -9,6 +9,8 @@ import {
   branchChip,
   checkUpdates,
   closeBranchMenu,
+  commandOf,
+  commandRoute,
   createRecord,
   createTask,
   editRecord,
@@ -211,10 +213,10 @@ test('当前分支已推送、另一台设备向它又推送了 1 个版本，�
   await pushBranch(page);
   await createRecord(page, '资产分类', { 分类名: '存成了版本的' });
   // 让这一批上传得到明确的拒绝：版本已在本机存成、云端没有收到，成为没传上去的版本
-  const pattern = '**/collaboration-api/workspaces/*/*/commands';
+  const pattern = commandRoute;
   let refused = false;
   await page.route(pattern, async route => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
+    const body = commandOf(route.request());
     if (refused || body?.type !== 'upload') return route.fallback();
     refused = true;
     await route.fulfill({
@@ -281,9 +283,9 @@ test('有未推送的修改时检查更新：执行一次检查、不弹结果�
   await page.context().setOffline(false);
 });
 
-/** 拉取主干时每页一个版本：改写下发请求（`admin_commit_exchange`）的页大小，↓N 跨多页。 */
+/** 拉取主干时每页一个版本：改写下发请求（`rx_team_commit_page`）的页大小，↓N 跨多页。 */
 async function onePerPage(context: BrowserContext) {
-  await context.route('**/rest/v1/rpc/admin_commit_exchange', async route => {
+  await context.route('**/rest/v1/rpc/rx_team_commit_page', async route => {
     const body = route.request().postDataJSON() as Record<string, unknown>;
     await route.continue({ postData: JSON.stringify({ ...body, p_limit: 1 }) });
   });
@@ -305,7 +307,7 @@ test('拉取到一半断网（每页一个版本，↓2 跨两页）：停在拉
   await onePerPage(page.context());
   // 第二页的下发断网：第一页落地之后才断
   let pages = 0;
-  await page.route('**/rest/v1/rpc/admin_commit_exchange', async route => {
+  await page.route('**/rest/v1/rpc/rx_team_commit_page', async route => {
     pages += 1;
     if (pages === 2) return route.abort('internetdisconnected');
     return route.fallback();
@@ -320,7 +322,7 @@ test('拉取到一半断网（每页一个版本，↓2 跨两页）：停在拉
   await expect(branchChip(page)).toHaveAttribute('data-branch-state', 'trunk');
   await expectList(page, '资产分类', 'name', []);
   await expect(pullable(page)).toHaveText('1', { timeout: 30_000 });
-  await page.unroute('**/rest/v1/rpc/admin_commit_exchange');
+  await page.unroute('**/rest/v1/rpc/rx_team_commit_page');
   await pullBranch(page);
   await expectList(page, '资产分类', 'name', ['第一页', '第二页']);
   await expect(pullable(page)).toHaveCount(0);

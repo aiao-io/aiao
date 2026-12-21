@@ -14,12 +14,14 @@ import {
   expectForbidden,
   fillSettled,
   freshOtp,
+  isCommandRequest,
   login,
   logout,
   offlineShellCached,
   openPr,
   openView,
   prShown,
+  pullRevision,
   rows,
   scope,
   secondTab,
@@ -152,8 +154,18 @@ async function openRequest(author: Side, fixture: RoleFixture, title: string): P
     ]
   });
   await act(author.page, space, { type: 'pr', id, taskId: id, title, description: '', target: 'shared' });
-  await act(author.page, space, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
-  const result = await act(author.page, space, { type: 'candidate', prId: id, expectedRevision: 1, resolutions: [] });
+  await act(author.page, space, {
+    type: 'pr_state',
+    prId: id,
+    status: 'review',
+    expectedRevision: await pullRevision(author.page, space, id)
+  });
+  const result = await act(author.page, space, {
+    type: 'candidate',
+    prId: id,
+    expectedRevision: await pullRevision(author.page, space, id),
+    resolutions: []
+  });
   return { id, title, candidateId: String(result['candidateId']), source, target: head };
 }
 /** 分支所有者（作者，持有编辑权）重新生成合并预览。 */
@@ -675,7 +687,7 @@ test('离线：在线打开过「主干保护」之后断网，只读显示上�
   await offlineShellCached(page);
   const commands: string[] = [];
   page.on('request', item => {
-    if (item.method() === 'POST' && item.url().includes('/commands')) commands.push(item.url());
+    if (isCommandRequest(item)) commands.push(item.url());
   });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.context().setOffline(true);

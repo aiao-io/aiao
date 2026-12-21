@@ -6,7 +6,17 @@ import { diffRecords } from '../../src/changes.js';
 import type { Records } from '../../src/model.js';
 import { fixtures, roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
 import { exchangeCommit } from '../support/api.js';
+import { liftedRest, liftedRpc, type LiftedSource } from '../support/lifted-reads.js';
 import { bearerFetch, memberCall } from '../support/members.js';
+import {
+  entryUrl,
+  isLiftedCommand,
+  platformClients,
+  platformCommand,
+  pullRevisionOf,
+  requestPlatform
+} from '../support/platform.js';
+import type { StackKeys } from '../support/types.js';
 
 /**
  * 混合写入（ADMIN-EPIC-011）各故事里「绕过界面」的验收：在全栈用例的一次性栈上，以真实账号经网关直接请求 PostgREST
@@ -139,13 +149,22 @@ async function memberCommand(
   return result.body;
 }
 
-/** 经命令入口提交一条协作命令（与浏览器同一条写路径），期望成功。 */
+/**
+ * 经命令入口提交一条协作命令（与浏览器同一条写路径），期望成功：十二种上移命令经平台的命令入口（ADMIN-US-290 阶段 E2，D-49 第 3 项，支持层的
+ * `platformCommand`），其余发往协作命令入口。
+ */
 async function command(
   request: APIRequestContext,
+  stack: StackKeys,
   actor: Session,
   workspace: RoleSpace,
   body: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
+  if (isLiftedCommand(body)) {
+    const result = await platformCommand(requestPlatform(request, actor.token, stack, entryUrl), workspace, body);
+    expect(result.status, `${String(body['type'])}: ${JSON.stringify(result.body)}`).toBe(200);
+    return result.body;
+  }
   const response = await request.post(
     `/collaboration-api/workspaces/${encodeURIComponent(workspace.teamId)}/${encodeURIComponent(workspace.appId)}/commands`,
     { headers: { authorization: `Bearer ${actor.token}` }, data: { ...body, operationId: randomUUID() } }
@@ -153,6 +172,32 @@ async function command(
   const text = await response.text();
   expect(response.status(), `${String(body['type'])}: ${text}`).toBe(200);
   return JSON.parse(text) as Record<string, unknown>;
+}
+
+/**
+ * 上移的视图与读取函数经平台读取的来源（ADMIN-US-290 阶段 E2，D-49 第 3 项）：平台客户端以这个成员的令牌调命令入口与版本历史的读取函数，
+ * Admin 附表的投影照常经网关读。
+ */
+function liftedSourceOf(request: APIRequestContext, stack: StackKeys, gateway: Gateway, who: Session): LiftedSource {
+  return {
+    clients: platformClients(requestPlatform(request, who.token, stack, entryUrl)),
+    raw: async path => {
+      const reply = await gateway.rest(who, path);
+      return { status: reply.status, body: reply.body };
+    }
+  };
+}
+/** 读一个上移的视图（`视图?查询`）的行，期望读取成功。 */
+async function liftedRows<T>(
+  request: APIRequestContext,
+  stack: StackKeys,
+  gateway: Gateway,
+  who: Session,
+  path: string
+): Promise<T[]> {
+  const reply = (await liftedRest(liftedSourceOf(request, stack, gateway, who), path))!;
+  expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+  return reply.body as T[];
 }
 
 /** 把商品从 `before` 改成 `after`：在任务分支上提交、送审、生成候选并合并（工作台无需审核）。返回任务与变更请求的标识。 */
@@ -165,6 +210,7 @@ async function mergeCatalog(
   after: Records
 ) {
   const workbench = fixture.workbench;
+  const send = (body: Record<string, unknown>) => command(request, fixture, admin, workbench, body);
   const [{ head }] = await gateway.rows<{ head: string }>(
     admin,
     `admin_workspaces?team_id=eq.${workbench.teamId}&app_id=eq.${workbench.appId}&select=head`
@@ -177,15 +223,15 @@ async function mergeCatalog(
     id,
     diffRecords(before, after, () => 'catalog')
   );
-  await command(request, admin, workbench, { type: 'task', id, name: id, expectedHead: head });
-  await command(request, admin, workbench, {
+  await send({ type: 'task', id, name: id, expectedHead: head });
+  await send({
     type: 'upload',
     register: null,
     taskId: id,
     expectedHead: head,
     commits: [commit]
   });
-  await command(request, admin, workbench, {
+  await send({
     type: 'pr',
     id,
     taskId: id,
@@ -193,14 +239,19 @@ async function mergeCatalog(
     description: '',
     target: 'shared'
   });
-  await command(request, admin, workbench, { type: 'pr_state', prId: id, status: 'review', expectedRevision: 0 });
-  const candidate = await command(request, admin, workbench, {
+  await send({
+    type: 'pr_state',
+    prId: id,
+    status: 'review',
+    expectedRevision: await pullRevisionOf(requestPlatform(request, admin.token, fixture, entryUrl), workbench, id)
+  });
+  const candidate = await send({
     type: 'candidate',
     prId: id,
-    expectedRevision: 1,
+    expectedRevision: await pullRevisionOf(requestPlatform(request, admin.token, fixture, entryUrl), workbench, id),
     resolutions: []
   });
-  await command(request, admin, workbench, {
+  await send({
     type: 'merge',
     prId: id,
     candidateId: candidate['candidateId'],
@@ -1212,22 +1263,28 @@ test(
       ['编辑者', editor],
       ['只读成员', viewer]
     ] as const) {
-      const shared = await gateway.rows<{ record_id: string }>(member, `shared_records?${where}&select=record_id`);
+      const shared = await liftedRows<{ record_id: string }>(
+        request,
+        fixture,
+        gateway,
+        member,
+        `shared_records?${where}&select=record_id`
+      );
       expect(
         shared.map(row => row.record_id),
         label
       ).toEqual([record]);
       expect(await gateway.rows(member, `admin_workspaces?${where}&select=team_id`), label).toHaveLength(1);
-      const reply = await gateway.rpc(member, 'admin_shared_records', {
+      const reply = (await liftedRpc(liftedSourceOf(request, fixture, gateway, member), 'admin_shared_records', {
         p_team_id: workbench.teamId,
         p_app_id: workbench.appId,
         p_record_ids: null
-      });
-      expect(reply.status, reply.text).toBe(200);
-      expect(reply.text, `${label}经读取函数读主干记录`).toContain(record);
+      }))!;
+      expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+      expect(JSON.stringify(reply.body), `${label}经读取函数读主干记录`).toContain(record);
       expect(await joinChannel(fixture, member.token, topic), `${label}订阅`).toBe('SUBSCRIBED');
     }
-    const prs = await gateway.rows<{ id: string }>(admin, `admin_prs?${where}&select=id`);
+    const prs = await liftedRows<{ id: string }>(request, fixture, gateway, admin, `admin_prs?${where}&select=id`);
     expect(prs.map(row => row.id)).toContain(prId);
     expect(await gateway.rows(admin, invitations)).toEqual(issued);
     for (const member of [editor, viewer])
