@@ -14,7 +14,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { parseLiftedCommand } from './input.js';
 import { joinTeam, setTeamMember } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 

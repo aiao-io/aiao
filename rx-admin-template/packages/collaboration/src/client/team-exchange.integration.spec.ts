@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { Command, Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
 import { pgReads } from '../server/reads.testing.js';
-import { RoutedRepository } from '../server/team-route.testing.js';
+import { RoutedRepository } from '../server/team-route.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
 import { TaskLedger, type Context } from './task-ledger.js';
 import { openTeamDatabase } from './team-database.js';

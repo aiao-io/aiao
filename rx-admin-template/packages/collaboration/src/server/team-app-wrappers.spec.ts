@@ -55,6 +55,19 @@ describe('一条 Admin 命令的修订号只加一次（C6）', () => {
     });
     expect(typeof once.newId()).toBe('string');
   });
+
+  it('取锁读 pull_meta 的调用原样委托（包装不能把它丢成不加锁的读，C6）', async () => {
+    const state = emptyAdminState();
+    const plain = storeOf(state);
+    await plain.putPullMeta(deskPartition, 'p1', { revision: 1, candidateId: null, subscribers: ['u'] });
+    for (const store of [
+      oncePerCommand(storeOf(state)),
+      deferredUsage(storeOf(state), { versions: 0, storage: 0, members: {}, cap: null })
+    ])
+      expect(await store.lockPullMeta(deskPartition, ['p1', 'none'])).toEqual({
+        p1: { revision: 1, candidateId: null, subscribers: ['u'] }
+      });
+  });
 });
 
 describe('用量交给收尾累加（deferredUsage）', () => {

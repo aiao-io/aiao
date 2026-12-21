@@ -469,7 +469,7 @@ function autoMergeAfter(state: Workspace, user: Identity, pr: PullRequest, env: 
   return { autoMerged: { ...mergeCandidate(state, enabler, pr, candidate, env, run), trigger: 'auto_merge' } };
 }
 /**
- * 写明计入的批准最初针对哪份预览，以及合并时采用的预览（引擎与阶段 C 的命令入口共用）。
+ * 写明计入的批准最初针对哪份预览，以及合并时采用的预览（引擎与`team-command-extension.ts` 的命令扩展共用）。
  *
  * @param state - 合并时的局部状态（审核记录与历史预览基准已读进来）
  * @param pr - 变更请求

@@ -5,7 +5,7 @@ import { taskCommit } from '../commit.testing.js';
 import { permissions, type Command, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { teamTables } from './team-tables.testing.js';
 import {
   registerUsers,

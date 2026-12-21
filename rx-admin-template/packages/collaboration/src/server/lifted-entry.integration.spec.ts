@@ -14,12 +14,12 @@ import {
   type GoldenContext
 } from './command-golden.testing.js';
 import { PgWorkspaceLoader } from './pg-workspace.js';
-import { RoutedRepository } from './team-route.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * 上移命令经平台命令入口执行的几条约定（ADMIN-US-290 构建计划 S5 的 T21～T24，阶段 E2 起经客户端的映射与平台的命令入口，
- * `team-route.testing.ts`），金样（`lifted-commands.integration.spec.ts`）之外单独核对：
+ * `team-route.ts`），金样（`lifted-commands.integration.spec.ts`）之外单独核对：
  * - [G2] 推送超配额与版本链的毛病在写入任何东西之前被拒：Admin 的守卫预检照扩展的写法先判，平台那一步一条语句都不发（没有 SAVEPOINT、没有 INSERT）；
  * - 组合命令全有或全无（构建计划 §4.3）：原地送审草稿的最后一步（生成预览）失败时，前两步（改标题说明、转为待审核）一并回滚；
  * - 同状态的改状态（D-50 第 2 项）：平台以 `state` 拒绝，不加修订号；
@@ -214,10 +214,8 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
     expect(await s.pr(prId)).toEqual(closed);
   });
 
-  // 已知缺口（阶段 E2 的命令扩展）：阶段 C 的命令入口在平台那一步之前锁 `pull_meta` 的行（构建计划 C6），推送因此等订阅提交、按新的订阅者
-  // 写回；命令扩展（`team-command-extension.ts`）不取这把锁，按钩子里读到的旧订阅者写回，并发订阅的审核者丢了。断言不变，用 `it.fails`
-  // 记下这个差距：扩展补上锁之后这条会变红，届时把 `it.fails` 改回 `it`。
-  it.fails('复核：推送与订阅同时改 pull_meta：推送等订阅提交、按新的订阅者写回，订阅者不丢', async () => {
+  // 构建计划 C6：推送在平台那一步之后写 `pull_meta` 之前，先锁它的行，等并发的订阅提交、按新的订阅者写回（命令扩展的 afterCommand 取锁）。
+  it('复核：推送与订阅同时改 pull_meta：推送等订阅提交、按新的订阅者写回，订阅者不丢', async () => {
     const bench = await workbench(context, {
       slug: 'entry-subscribe',
       people: [
@@ -371,17 +369,18 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
        CREATE TRIGGER fail_candidate BEFORE INSERT ON rx_team.candidates FOR EACH ROW
        EXECUTE FUNCTION admin_private.fail_candidate();`
     );
+    const submit = {
+      type: 'submit' as const,
+      operationId: s.operation(),
+      id: prId,
+      taskId,
+      title: '送审',
+      description: '说明',
+      expectedSource: head
+    };
     try {
       await expect(
-        context.repository.operation(of(bench, 'editor'), bench.teamId, bench.appId, {
-          type: 'submit',
-          operationId: s.operation(),
-          id: prId,
-          taskId,
-          title: '送审',
-          description: '说明',
-          expectedSource: head
-        })
+        context.repository.operation(of(bench, 'editor'), bench.teamId, bench.appId, submit)
       ).rejects.toMatchObject({ code: 'internal' });
     } finally {
       await db.pool.query('DROP TRIGGER IF EXISTS fail_candidate ON rx_team.candidates');
@@ -394,6 +393,11 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
     );
     expect(rows).toEqual([{ title: '草稿', draft: true, description: '' }]);
     expect(await counters(s)).toEqual(before);
+    // 失败的原因就是注入的触发器：拿掉它，同一条命令（同一个操作标识，上一次没有留回执）照常送审成功
+    await expect(
+      context.repository.operation(of(bench, 'editor'), bench.teamId, bench.appId, submit)
+    ).resolves.toMatchObject({ prId });
+    expect((await s.pr(prId)).status).toBe('review');
   });
 
   it('AC#6：合并写单父版本，说明是 Merge <标题>，带候选引用；分支上的版本不进主干的祖先链', async () => {

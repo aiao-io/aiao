@@ -18,7 +18,7 @@ import {
   type GoldenContext
 } from '../src/server/command-golden.testing.js';
 import { setTeamMember } from '../src/server/team-members.testing.js';
-import { RoutedRepository } from '../src/server/team-route.testing.js';
+import { RoutedRepository } from '../src/server/team-route.js';
 import { startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round } from './append-lock-stats.js';
 

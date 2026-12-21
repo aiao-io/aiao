@@ -29,7 +29,7 @@ import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { carriesMergedMessage } from './team-rules.js';
 import { onPlatform, TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';

@@ -64,6 +64,11 @@ export interface AdminAppStore {
   memberUsage(partition: TeamCommitPartition, userId: string): Promise<MemberUsage>;
   /** `pull_meta`，以 PR 标识为键；没有的不出现 */
   pullMeta(partition: TeamCommitPartition, pullIds: readonly string[]): Promise<Record<string, PullMeta>>;
+  /**
+   * 排他锁住这些 PR 的 `pull_meta` 行（按标识升序）再读出（构建计划 C6）：扩展整行写回修订号、当前预览与订阅者，订阅只锁这一行，
+   * 不先锁就会把同时提交的订阅者写丢。读到的是等锁之后提交的最新值；没有的不出现。
+   */
+  lockPullMeta(partition: TeamCommitPartition, pullIds: readonly string[]): Promise<Record<string, PullMeta>>;
   /** `candidate_meta`，以候选标识为键；没有的不出现 */
   candidateMeta(
     partition: TeamCommitPartition,
@@ -207,6 +212,10 @@ class MemoryAdminStore implements AdminAppStore {
   }
 
   async pullMeta(partition: TeamCommitPartition, pullIds: readonly string[]) {
+    return pick(this.#state.pullMeta, pullIds, partition);
+  }
+
+  async lockPullMeta(partition: TeamCommitPartition, pullIds: readonly string[]) {
     return pick(this.#state.pullMeta, pullIds, partition);
   }
 
@@ -422,21 +431,11 @@ class PgAdminStore implements AdminAppStore {
   }
 
   async pullMeta(partition: TeamCommitPartition, pullIds: readonly string[]) {
-    const { rows } = await this.#sql.query(
-      `SELECT pull_id, revision, candidate_id, subscribers FROM admin_private.pull_meta
-       WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY ($3::text[])`,
-      [partition.teamId, partition.appId, [...pullIds]]
-    );
-    return Object.fromEntries(
-      rows.map(row => [
-        String(row['pull_id']),
-        {
-          revision: Number(row['revision']),
-          candidateId: row['candidate_id'] === null ? null : String(row['candidate_id']),
-          subscribers: row['subscribers'] as string[]
-        }
-      ])
-    );
+    return this.#pullMeta(partition, pullIds, '');
+  }
+
+  async lockPullMeta(partition: TeamCommitPartition, pullIds: readonly string[]) {
+    return this.#pullMeta(partition, pullIds, 'ORDER BY pull_id FOR UPDATE');
   }
 
   async candidateMeta(partition: TeamCommitPartition, candidateIds: readonly string[]) {
@@ -580,7 +579,7 @@ class PgAdminStore implements AdminAppStore {
     cap: QuotaLimits | null = null
   ) {
     const scope = [partition.teamId, partition.appId];
-    // 工作台的两项为零时不碰版本行（阶段 C 的命令入口把它们留到事务最后一条语句累加，版本行锁只覆盖提交本身）
+    // 工作台的两项为零时不碰版本行（`team-command-extension.ts` 的命令扩展把它们留到事务最后一条语句累加，版本行锁只覆盖提交本身）
     if (usage.versions !== 0 || usage.storage !== 0) {
       // 存储按这次的上限做条件累加：并发写入先提交、累加之后超过配额时不命中
       const { rowCount } = await this.#sql.query(
@@ -651,6 +650,25 @@ class PgAdminStore implements AdminAppStore {
     if (versions + member.versions > cap.memberVersions)
       return { item: 'member-versions', used: versions, quota: cap.memberVersions };
     return { item: 'member-bytes', used: Number(row.branch_bytes), quota: cap.memberBytes };
+  }
+
+  /** 读 `pull_meta`；`tail` 是语句的收尾（取锁时按标识升序加排他锁）。 */
+  async #pullMeta(partition: TeamCommitPartition, pullIds: readonly string[], tail: string) {
+    const { rows } = await this.#sql.query(
+      `SELECT pull_id, revision, candidate_id, subscribers FROM admin_private.pull_meta
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY ($3::text[]) ${tail}`,
+      [partition.teamId, partition.appId, [...pullIds]]
+    );
+    return Object.fromEntries(
+      rows.map(row => [
+        String(row['pull_id']),
+        {
+          revision: Number(row['revision']),
+          candidateId: row['candidate_id'] === null ? null : String(row['candidate_id']),
+          subscribers: row['subscribers'] as string[]
+        }
+      ])
+    );
   }
 }
 

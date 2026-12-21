@@ -27,7 +27,7 @@ import { receiptSweepLimit } from './pg-workspace.js';
 import { pgReads } from './reads.testing.js';
 import { deploySchema } from './schema-deploy.js';
 import { asMember, inviteLifetime, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { teamTables } from './team-tables.testing.js';
 import {
   registerUsers,
@@ -1256,7 +1256,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     const long = await measure(500);
     expect(long).toEqual(short);
     // 不再沿祖先链做环检测；为核对父内容只沿任务自己在共同起点之后的提交走：阶段 E2 起守卫在平台扩展的 beforeUpload 里与父链核对一起判，
-    // 只走一次（阶段 C 的命令入口另有一次预检，共两次），次数与历史长度无关
+    // 只走一次，次数与历史长度无关
     expect(long.filter(sql => /RECURSIVE/i.test(sql))).toHaveLength(1);
     // 提交与单元都在平台的 rx_team.commits / commit_changes（阶段 C）：语句与 3 个版本的链逐条相同（上面的 toEqual），读写都按主键与
     // 任务路径，不随历史长度变化

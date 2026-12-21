@@ -9,7 +9,7 @@ import type { Identity } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { parseSchemaManifest } from '../src/schema.js';
 import { joinTeam } from '../src/server/team-members.testing.js';
-import { RoutedRepository } from '../src/server/team-route.testing.js';
+import { RoutedRepository } from '../src/server/team-route.js';
 import { postgresImage, registerUsers, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round, type Role } from './append-lock-stats.js';
 import {

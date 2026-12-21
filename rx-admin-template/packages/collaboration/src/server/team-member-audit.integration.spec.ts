@@ -9,7 +9,7 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { memberAuditFields } from './audit-details.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, inviteLifetime } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**

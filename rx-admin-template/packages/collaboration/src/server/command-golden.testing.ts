@@ -22,7 +22,8 @@ import { commandHandler, type CommandHandler } from './handler.js';
 import { defaultQuota } from './quota.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { joinTeam } from './team-members.testing.js';
-import { teamRouteContext, type RoutedRepository } from './team-route.testing.js';
+import type { RoutedRepository } from './team-route.js';
+import { teamRouteContext } from './team-route.testing.js';
 import { registerUsers, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -190,7 +191,7 @@ export interface GoldenContext {
 
 /**
  * 录制的上下文：命令入口装配现行的仓储与查表的身份校验，不限来源（请求不带 Origin）。13 种上移命令不经 Admin 的命令入口（ADMIN-US-290
- * 阶段 E2），上下文在它前面接一层平台路线（`team-route.testing.ts`）：上移命令经客户端的映射与平台的命令入口执行，Admin 专属命令照旧。
+ * 阶段 E2），上下文在它前面接一层平台路线（`team-route.ts`；录制上下文的一半在 `team-route.testing.ts`）：上移命令经客户端的映射与平台的命令入口执行，Admin 专属命令照旧。
  *
  * @param db - 一次性库
  * @param repository - 以迁移所有者连接的仓储

@@ -7,7 +7,7 @@ import type { Identity } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { parseSchemaManifest } from '../src/schema.js';
 import { joinTeam, setTeamMember } from '../src/server/team-members.testing.js';
-import { RoutedRepository } from '../src/server/team-route.testing.js';
+import { RoutedRepository } from '../src/server/team-route.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round } from './append-lock-stats.js';
 import { operation, person } from './append-lock-workload.js';

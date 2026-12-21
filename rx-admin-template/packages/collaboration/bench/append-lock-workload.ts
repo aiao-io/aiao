@@ -4,7 +4,7 @@ import pg from 'pg';
 import { diffRecords } from '../src/changes.js';
 import { taskCommit } from '../src/commit.testing.js';
 import type { Command, Identity, Records, Value } from '../src/model.js';
-import { RoutedRepository } from '../src/server/team-route.testing.js';
+import { RoutedRepository } from '../src/server/team-route.js';
 import type { TestDatabase } from '../src/server/test-database.testing.js';
 import { newOp, type OpRecord, type Role } from './append-lock-stats.js';
 

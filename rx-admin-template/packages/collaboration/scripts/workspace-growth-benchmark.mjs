@@ -40,7 +40,7 @@ import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
 import { installAdmin } from '../dist/server/server/install.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
-import { RoutedRepository } from '../dist/server/server/team-route.testing.js';
+import { RoutedRepository } from '../dist/server/server/team-route.js';
 import { pgPlatformReads } from './pg-platform-reads.mjs';
 
 const run = promisify(execFile);

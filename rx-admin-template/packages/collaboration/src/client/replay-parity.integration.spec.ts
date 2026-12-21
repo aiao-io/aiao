@@ -13,7 +13,7 @@ import { mergeRecords } from '../records.js';
 import { namespaceOf, systemFieldOf } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import { pgReads } from '../server/reads.testing.js';
-import { RoutedRepository } from '../server/team-route.testing.js';
+import { RoutedRepository } from '../server/team-route.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
 import { readLocalRecords } from './local-records.testing.js';
 import { openTeamDatabase, type TeamDatabase } from './team-database.js';

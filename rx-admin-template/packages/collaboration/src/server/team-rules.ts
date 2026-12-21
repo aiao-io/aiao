@@ -906,7 +906,7 @@ export type LiftedCommand = Extract<Command, { type: LiftedCommandType }>;
 export type AdminOnlyCommand = Exclude<Command, LiftedCommand>;
 
 /**
- * 阶段 C 命令入口的守卫预检（C2）：按命令跑 Admin 现行的守卫，第一个错误因此与现行一致；只读、什么都不写。上传只判 F5 第 1～7 步，
+ * 命令扩展的守卫预检（C2）：按命令跑 Admin 现行的守卫，第一个错误因此与现行一致；只读、什么都不写。上传只判 F5 第 1～7 步，
  * 配额与版本链由平台扩展的 `beforeUpload` 在引用锁之下判（它们要读已有的版本与父内容）；合并条件、预览与阶段按这份状态判。
  *
  * @param state - 状态（`Workspace`，或 {@link ruleStateOf} 从平台的形状翻出来的）

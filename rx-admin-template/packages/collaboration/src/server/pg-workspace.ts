@@ -269,20 +269,6 @@ export class PgWorkspaceLoader implements WorkspaceLoader {
     await this.readPulls(ids, true);
     return ids;
   }
-  /**
-   * 排他锁住这些 PR 的 `pull_meta` 行（按标识升序，锁顺序在 PR 行之后）。上移命令的扩展在平台那一步里整行写回 `pull_meta`（修订号、
-   * 当前预览与订阅者），订阅只锁这一行：不锁就会把同时提交的订阅者写丢。只取锁，状态由之后的读取装进来。
-   *
-   * @param prIds - PR 标识
-   */
-  async lockPullMetaRows(prIds: readonly string[]): Promise<void> {
-    if (!prIds.length) return;
-    await this.query(
-      `SELECT 1 FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY($3::text[])
-       ORDER BY pull_id FOR UPDATE`,
-      [[...prIds].sort()]
-    );
-  }
   async taskPrIds(taskId: string): Promise<string[]> {
     return (await this.admin.pullIdsOf(this.partition, taskRef(taskId))).sort();
   }
@@ -347,7 +333,7 @@ export class PgWorkspaceLoader implements WorkspaceLoader {
     this.state.reviews = await this.reviewsOf([prId]);
   }
   /**
-   * 读取（不加锁）这些变更请求的审核记录（替换局部状态里的审核记录，同 {@link PgWorkspaceLoader.prReviews}）：阶段 C 的命令入口在平台
+   * 读取（不加锁）这些变更请求的审核记录（替换局部状态里的审核记录，同 {@link PgWorkspaceLoader.prReviews}）：命令扩展（`team-command-extension.ts`）在平台
    * 执行之后按执行之前读过的那几条重读（ADMIN-US-290 构建计划 §4.1 第 9 步）。
    *
    * @param prIds - 变更请求标识
@@ -605,7 +591,7 @@ export class PgWorkspaceWriter {
    * @param written - 局部状态的差异（只含 Admin 自己的行）
    * @param effects - 命令效果
    * @param now - 当前时刻
-   * @param signal - 广播按哪份差异算类别与标识：缺省就是 `written`；阶段 C 的命令入口另交上平台那一步改到的行（变更请求、候选、审核、
+   * @param signal - 广播按哪份差异算类别与标识：缺省就是 `written`；命令扩展（`team-command-extension.ts`）另交上平台那一步改到的行（变更请求、候选、审核、
    *   分支头与主干），广播与现行相同（ADMIN-US-290 构建计划 C19）
    */
   async save(written: WorkspaceChanges, effects: Effects, now: number, signal?: WorkspaceChanges): Promise<void> {

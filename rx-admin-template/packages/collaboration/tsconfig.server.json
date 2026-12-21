@@ -26,7 +26,8 @@
     "src/protection.ts",
     "src/reader.ts",
     "src/platform-reads.ts",
-    "src/read-source.ts"
+    "src/read-source.ts",
+    "src/team-commands.ts"
   ],
   "references": [
     {

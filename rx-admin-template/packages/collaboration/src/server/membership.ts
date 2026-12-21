@@ -59,7 +59,7 @@ function policy(state: Workspace, user: Identity, command: Extract<Command, { ty
   return announcePolicy(state, previous, user, command, env);
 }
 /**
- * 主干保护改过之后（引擎与阶段 C 的命令入口共用，ADMIN-US-290）：给除操作者之外的每名有效成员写「主干保护」通知，交回现行形状的结果——
+ * 主干保护改过之后（引擎与`team-command-extension.ts` 的命令扩展共用，ADMIN-US-290）：给除操作者之外的每名有效成员写「主干保护」通知，交回现行形状的结果——
  * 新旧修订号、旧的阶段、档位的前后，以及写明了或之前开着保留批准时它的前后。
  *
  * @param state - 改过之后的局部状态（`policy` 已是新的）

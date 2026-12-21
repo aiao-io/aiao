@@ -10,7 +10,7 @@
  *   刷新出有冲突的预览、并发写入越过配额时整笔拒绝；
  * - `mapError`：公开商品的发布触发器（`ZA282`）与跨工作台的商品标识冲突；`mergeMessage`：`Merge <标题>`。
  *
- * 规则都调 `team-rules.ts`（引擎与阶段 C 的守卫预检用的同一份）。拒绝经 `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与
+ * 规则都调 `team-rules.ts`（引擎与命令扩展的守卫预检用的同一份）。拒绝经 `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与
  * 详情交出。
  */
 import type { TeamCandidate, TeamExtensionBlocker, TeamPull, TeamRecordKey } from '@aiao/rx-plugin-team';
@@ -87,7 +87,7 @@ export interface AdminExtensionOptions {
   readonly history?: CandidateHistory;
   /**
    * 同一条组合命令里刚生成、`candidate_meta` 还没写的预览的 Admin 检查（一键合并：平台在一步里生成预览随即合并，附表在命令末尾的
-   * `afterCommand` 才写）。阶段 C 的命令入口在调平台之前按现行的写法算好交进来；不给时遇到这种预览直接报错。
+   * `afterCommand` 才写）。命令扩展（`team-command-extension.ts`）在调平台之前按现行的写法算好交进来；不给时遇到这种预览直接报错。
    */
   readonly pendingChecks?: (candidate: TeamCandidate) => readonly Check[];
 }
@@ -181,7 +181,7 @@ function adminUploadOf(command: TeamCommitUploadCommand) {
 type AdminUpload = ReturnType<typeof adminUploadOf>;
 
 /**
- * 首次登记的两项（扩展的 `beforeUpload` 与阶段 C 命令入口的守卫预检共用）：起点在主干第一父链上（读得到它所在的主干序号），原起点（有时）
+ * 首次登记的两项（扩展的 `beforeUpload` 与命令扩展的守卫预检共用）：起点在主干第一父链上（读得到它所在的主干序号），原起点（有时）
  * 也在且不晚于起点。不登记时为空。
  *
  * @param reads - 平台的读取（只用 `readTaskChain`）
@@ -390,7 +390,7 @@ export interface UploadRuleScope {
 }
 
 /**
- * 上传的配额与版本链（F5 第 8、9 步，扩展的 `beforeUpload` 与阶段 C 命令入口的守卫预检共用一份）：先按命令里还不存在的版本判配额，再核对
+ * 上传的配额与版本链（F5 第 8、9 步，扩展的 `beforeUpload` 里跑）：先按命令里还不存在的版本判配额，再核对
  * 版本链（普通版本、父链、同一 ID 换内容、作者、只能接管本分支路径上的版本、清单与前像）。只读、什么都不写；拒绝是扩展的拒绝
  * （`ext:<Admin 错误码>`）。
  *
@@ -398,7 +398,7 @@ export interface UploadRuleScope {
  * @param scope - 见 {@link UploadRuleScope}
  * @param upload - 预期的分支头（首次推送是声明的起点）与版本链
  */
-export async function uploadChainRules(
+async function uploadChainRules(
   options: AdminExtensionOptions,
   scope: UploadRuleScope,
   upload: { readonly expectedHead: string; readonly commits: Commit[] }
@@ -581,7 +581,8 @@ async function touchPull(
   change: { readonly bump: 'merge' | 'step'; readonly candidateId?: string | null }
 ): Promise<void> {
   const { app, partition } = context;
-  const meta = (await app.pullMeta(partition, [pullId]))[pullId];
+  // 先锁行再读（C6）：并发的订阅提交之后，按新的订阅者写回
+  const meta = (await app.lockPullMeta(partition, [pullId]))[pullId];
   if (meta === undefined) throw new Error(`pull ${pullId} has no pull_meta`);
   const skip = books.bumped.has(pullId) || (change.bump === 'step' && books.created.has(pullId));
   if (!skip) books.bumped.add(pullId);
@@ -594,7 +595,7 @@ async function touchPull(
 
 /**
  * 新预览要不要读历史预览（见 {@link CandidateHistory}）：来源分支接替过（原起点不是起点），或这条 PR 有已解决、锚定到记录的必须处理讨论。
- * 阶段 C 的命令入口用同一份判断决定要不要先算。
+ * 命令扩展（`team-command-extension.ts`）用同一份判断决定要不要先算。
  *
  * @param task - 来源分支
  * @param threads - 这条 PR 的讨论线程
@@ -681,7 +682,10 @@ async function afterUpload(
   );
   if (missed !== null) refusalOf(new CollaborationError('limit', '超过工作台的配额', { ...missed }));
   const regenerated = step.regenerated;
-  for (const pullId of await app.pullIdsOf(partition, step.input.ref))
+  const pullIds = await app.pullIdsOf(partition, step.input.ref);
+  // 分支名下各条 PR 的 `pull_meta` 一次按标识升序锁齐（与别的整批取锁同一顺序，不互等）
+  await app.lockPullMeta(partition, pullIds);
+  for (const pullId of pullIds)
     await touchPull(context, books, pullId, {
       bump: 'step',
       candidateId: regenerated?.pull.pullId === pullId ? regenerated.candidate.candidateId : null

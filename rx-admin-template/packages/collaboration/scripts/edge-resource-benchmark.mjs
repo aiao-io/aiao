@@ -28,7 +28,9 @@ import { startEdgeFunction } from '../dist/server/server/edge-fixture.js';
 import { installAdmin } from '../dist/server/server/install.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/server/service-role.js';
-import { RoutedRepository } from '../dist/server/server/team-route.testing.js';
+import { RoutedRepository } from '../dist/server/server/team-route.js';
+import { isPlatformCommand } from '../dist/server/team-commands.js';
+import { sendCommand } from './platform-command.mjs';
 
 const run = promisify(execFile);
 const image = 'supabase/postgres:17.6.1.136';
@@ -257,8 +259,11 @@ export async function shutdownEvent(edge, count) {
   }
 }
 
-/** 一个测量通道：一个开着测量模式的函数容器，按顺序发请求并取每个请求的关闭事件。 */
-export async function channel(network, service, runtime = {}, functions = undefined) {
+/**
+ * 一个测量通道：一个开着测量模式的函数容器，按顺序发请求并取每个请求的关闭事件。`owner` 是被测库的连接池：上移命令经平台的命令入口发
+ * （同浏览器的客户端映射，ADMIN-US-290 阶段 E2），客户端「此刻的状态」从它读，不经函数、不计时。
+ */
+export async function channel(network, service, owner, runtime = {}, functions = undefined) {
   const edge = await startEdgeFunction({
     network,
     ...(functions ? { functions } : {}),
@@ -274,25 +279,53 @@ export async function channel(network, service, runtime = {}, functions = undefi
     runtime: { EDGE_FRESH_WORKER: '1', EDGE_WALL_CLOCK_LIMIT_MS: '20000', ...runtime }
   });
   let shutdowns = 0;
+  /** 取这条命令发出的每个请求的关闭事件；一条上移命令可能不止一个请求，取 CPU 最重的那个（写命令本身）。 */
+  const heaviest = async count => {
+    const events = [];
+    for (let i = 0; i < count; i++) events.push(await shutdownEvent(edge, ++shutdowns));
+    return events.reduce((top, next) => (next.event.cpu_time_used > top.event.cpu_time_used ? next : top));
+  };
   return {
     edge,
     async send(label, data, bytes, route = `/workspaces/${seed.teamId}/${seed.appId}/commands`) {
-      const body = JSON.stringify(route.endsWith('/commands') ? command(data) : data);
+      const isCommand = route.endsWith('/commands');
+      const sending = isCommand ? command(data) : data;
+      const body = JSON.stringify(sending);
+      let requestBytes = Buffer.byteLength(body);
       const started = performance.now();
-      const response = await fetch(`${edge.url}${route}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token(admin)}`, 'content-type': 'application/json' },
-        body
-      });
-      const result = await response.json().catch(() => ({}));
+      let response;
+      let result;
+      let requests = 1;
+      if (isCommand && isPlatformCommand(data)) {
+        const sent = await sendCommand({
+          url: edge.url,
+          pool: owner,
+          token: token(admin),
+          partition: { teamId: seed.teamId, appId: seed.appId },
+          command: sending
+        });
+        response = { status: sent.status };
+        result = sent.body;
+        requests = sent.requests.length;
+        if (requests === 0) throw new Error(`${label} did not reach the edge function: ${JSON.stringify(result)}`);
+        // 平台的请求体与 Admin 的命令体不同：取最大的那个请求
+        requestBytes = Math.max(...sent.requests.map(request => request.bytes));
+      } else {
+        response = await fetch(`${edge.url}${route}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token(admin)}`, 'content-type': 'application/json' },
+          body
+        });
+        result = await response.json().catch(() => ({}));
+      }
       const wallMs = Math.round(performance.now() - started);
-      const shutdown = await shutdownEvent(edge, ++shutdowns);
+      const shutdown = await heaviest(requests);
       const memory = shutdown.event.memory_used ?? {};
       const sample = {
         label,
         status: response.status,
         error: result.error,
-        requestBytes: bytes ?? Buffer.byteLength(body),
+        requestBytes: bytes ?? requestBytes,
         wallMs,
         cpuMs: shutdown.event.cpu_time_used,
         reason: shutdown.event.reason,
@@ -487,7 +520,7 @@ async function main() {
     ).rows[0];
 
     // 线上限额：基线（最轻的命令）、各档改动条数的上传 / 候选 / 合并、100 个提交的上传
-    const production = await channel(network, database.service);
+    const production = await channel(network, database.service, database.owner);
     cleanups.unshift(() => production.edge.stop());
     const baseline = (
       await production.send('task(baseline)', { type: 'task', id: 'baseline', name: '基线', expectedHead: state.head })
@@ -527,7 +560,9 @@ async function main() {
     const heaviest = Math.max(...bulkSizes);
     const margins = [];
     for (const memoryLimitMb of memoryLimits) {
-      const tight = await channel(network, database.service, { EDGE_MEMORY_LIMIT_MB: String(memoryLimitMb) });
+      const tight = await channel(network, database.service, database.owner, {
+        EDGE_MEMORY_LIMIT_MB: String(memoryLimitMb)
+      });
       try {
         margins.push({ memoryLimitMb, samples: await bulkRound(tight, state, heaviest, 100 + margins.length) });
       } catch (error) {
@@ -537,7 +572,7 @@ async function main() {
       }
     }
     for (const cpuLimitMs of cpuLimits) {
-      const tight = await channel(network, database.service, {
+      const tight = await channel(network, database.service, database.owner, {
         EDGE_CPU_SOFT_LIMIT_MS: String(cpuLimitMs),
         EDGE_CPU_HARD_LIMIT_MS: String(cpuLimitMs)
       });

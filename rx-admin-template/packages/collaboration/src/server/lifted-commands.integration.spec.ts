@@ -26,7 +26,7 @@ import {
   type StepRecord
 } from './command-golden.testing.js';
 import { setTeamMember } from './team-members.testing.js';
-import { RoutedRepository } from './team-route.testing.js';
+import { RoutedRepository } from './team-route.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -1606,7 +1606,7 @@ async function assertF3Storage(): Promise<void> {
 
 /**
  * 阶段 E2 经平台命令入口执行时与金样写明的差异（ADMIN-US-290 阶段 E2），其余逐项相同（变更请求的修订号也相同：平台路线把结果里平台 PR 的
- * 修订号换回 Admin 的编号，`team-route.testing.ts`）：
+ * 修订号换回 Admin 的编号，`team-route.ts`）：
  * - 平台在 Admin 的钩子之前就拒绝的几种绕过界面的请求，按平台的先后与说法（D-51 第 2 项）：已合并的分支先报终态（同事推送、带过期的头推送）；
  *   邮箱未验证的成员与非成员同样报没有权限；首次推送的预期头不是起点报父链不连续（客户端首次推送照平台的写法不带预期头）；批次的形状（不是
  *   普通版本、不连成链、空批次、超过 100 个）报平台的说法；批准不带合并预览、撤销不带理由报字段不合法；这几步取这一次录下的；
