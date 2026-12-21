@@ -222,11 +222,12 @@ export interface TeamPullStatusView {
 }
 
 /**
- * 交给 `reviewInbox` 的一个打开着的 PR：与读 PR 同一份推导（装了扩展时掌舵人、回避名单与合并阻塞一并计入）。
+ * `reviewInbox` 按需求取到的一个打开着的 PR：与读 PR 同一份推导（装了扩展时掌舵人、回避名单与合并阻塞一并计入）。
  *
  * @public
  */
 export interface TeamReviewInboxEntry {
+  /** 这个打开着的 PR */
   readonly pull: TeamPull;
   /** 当前候选、是否仍是当前的、审核记录与聚合、阻塞原因（与读 PR 的 `blockers` 相同：扩展给了合并阻塞时以 `extension` 结尾） */
   readonly status: TeamPullStatusView;
@@ -521,15 +522,17 @@ export interface TeamServerExtension<X = void> {
     status: TeamPullStatusView
   ) => Promise<readonly TeamExtensionBlocker[]>;
   /**
-   * 谁在审核收件箱里（Admin ADMIN-US-290 阶段 E2 的平台后续 P11）：`GET inbox` 拿到调用者（`context.caller`）与分区里全部打开着的 PR
-   * （含草稿，连同平台的推导，见 {@link TeamReviewInboxEntry}），交回收件箱里的 PR 标识；应用可以经 `context.app` 读自己的附表。
-   * 结果仍按平台列表的顺序、每条带调用者的入口，与钩子交回的顺序无关；交回的不是数组、含不是字符串的、重复的、或不在给出的 PR 里的，
-   * 即 {@link TeamExtensionFault}（`reviewInbox`）。不装这个钩子时收件箱是平台的口径：调用者带 review、此刻能批准、尚未批准的 PR；
-   * 装了之后平台的口径不再起作用（没有 review 的成员也交给钩子裁决）。没有打开着的 PR 时不调。只读
+   * 谁在审核收件箱里（Admin ADMIN-US-290 阶段 E2 的平台后续 P11）：`GET inbox` 拿到调用者（`context.caller`）、分区里全部打开着的 PR
+   * （含草稿）与一个按需求的推导 `inspect`（交一个给出的 PR、取回平台对它的推导，见 {@link TeamReviewInboxEntry}，同一个 PR 只推导一次），
+   * 交回收件箱里的 PR 标识；应用可以经 `context.app` 读自己的附表。推导要逐个读存储，所以先用 PR 自带的字段与调用者的权限筛、
+   * 用得上才 `inspect`（没有资格的成员一个都不必推导）。结果仍按平台列表的顺序、每条带调用者的入口（平台会为交回的 PR 补推导），与钩子交回的顺序无关；
+   * 交回的不是数组、含不是字符串的、重复的、或不在给出的 PR 里的，即 {@link TeamExtensionFault}（`reviewInbox`）。不装这个钩子时收件箱是平台的口径：
+   * 调用者带 review、此刻能批准、尚未批准的 PR；装了之后平台的口径不再起作用（没有 review 的成员也交给钩子裁决）。没有打开着的 PR 时不调。只读
    */
   readonly reviewInbox?: (
     context: TeamPullHookContext<X>,
-    pulls: readonly TeamReviewInboxEntry[]
+    pulls: readonly TeamPull[],
+    inspect: (pull: TeamPull) => Promise<TeamReviewInboxEntry>
   ) => Promise<readonly string[]>;
   /** 平台的调用者与指纹核对通过之后，再确认一次重放的授权。只读，可以拒绝 */
   readonly beforeReplay?: (context: TeamReplayHookContext<X>, replay: TeamReplayEvent) => Promise<void>;

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { TeamCommitPartition } from '../commit-protocol.js';
-import type { TeamMergePolicy } from '../pull-protocol.js';
+import type { TeamMergePolicy, TeamPull } from '../pull-protocol.js';
 import { TeamExtensionFault, type TeamReviewInboxEntry, type TeamServerExtension } from '../server/extension.js';
 import type { TeamPullContext } from '../server/pull-engine.js';
 import { pageTeamPulls, readTeamReviewInbox } from '../server/read-engine.js';
@@ -40,14 +40,16 @@ class InboxDesk extends PriceDesk<DeskTx, DeskState> {
   }
 }
 
-/** 装了钩子的工作台：钩子按 `decide` 给收件箱，每次调用都记下来。 */
+/** 装了钩子的工作台：钩子先把每个 PR 都推导一遍，再按 `decide` 给收件箱，每次调用都记下来。 */
 async function deskWith(
   decide: (entries: readonly TeamReviewInboxEntry[], userId: string, app: DeskTx) => readonly string[] | unknown
 ) {
   const calls: { userId: string; entries: readonly TeamReviewInboxEntry[]; app: DeskTx; workbenchTrunk: string }[] = [];
   const extension: TeamServerExtension<DeskTx> = {
     ...deskRules(),
-    reviewInbox: async (context, entries) => {
+    reviewInbox: async (context, pulls, inspect) => {
+      const entries: TeamReviewInboxEntry[] = [];
+      for (const pull of pulls) entries.push(await inspect(pull));
       calls.push({ userId: context.caller.userId, entries, app: context.app, workbenchTrunk: context.workbench.trunk });
       return decide(entries, context.userId, context.app) as readonly string[];
     }
@@ -58,7 +60,7 @@ async function deskWith(
 }
 
 describe('P11 审核收件箱钩子 reviewInbox', () => {
-  it('钩子拿到调用者与全部打开着的 PR（关闭的不给）：PR、平台的推导（候选、是否当前、审核、聚合、回避名单、是否已批准）与调用者的入口；结果按平台列表的顺序，不按钩子交回的顺序', async () => {
+  it('钩子拿到调用者与全部打开着的 PR（关闭的不给），按需求取平台的推导（PR、候选、是否当前、审核、聚合、回避名单、是否已批准）与调用者的入口）；结果按平台列表的顺序，不按钩子交回的顺序', async () => {
     const { desk, calls } = await deskWith(entries => entries.map(entry => entry.pull.pullId).reverse());
     const first = await desk.raise('first');
     const second = await desk.raise('second');
@@ -176,5 +178,40 @@ describe('P11 审核收件箱钩子 reviewInbox', () => {
     const pullId = await plain.raise('one');
     expect((await readTeamReviewInbox(plain.as(reviewer))).map(item => item.pull.pullId)).toEqual([pullId]);
     expect(await readTeamReviewInbox(plain.as(author))).toEqual([]);
+  });
+
+  it('推导按需求：钩子不取就不推导（没有资格的成员一个 PR 的合并阻塞都不求）；同一个 PR 取多次只推导一次；交回而没取的 PR 由平台补推导', async () => {
+    const blocked: string[] = [];
+    let plan: (
+      pulls: readonly TeamPull[],
+      inspect: (pull: TeamPull) => Promise<TeamReviewInboxEntry>
+    ) => Promise<string[]> = async () => [];
+    const rules = deskRules();
+    const desk = new InboxDesk({
+      ...rules,
+      mergeBlockers: async (context, pull, status) => {
+        blocked.push(pull.pullId);
+        return (await rules.mergeBlockers?.(context, pull, status)) ?? [];
+      },
+      reviewInbox: (_, pulls, inspect) => plan(pulls, inspect)
+    });
+    await desk.open(open);
+    const first = await desk.raise('first');
+    const second = await desk.raise('second');
+    blocked.length = 0;
+
+    // 钩子什么都不取：没有一个 PR 被推导
+    expect(await readTeamReviewInbox(desk.as(reader))).toEqual([]);
+    expect(blocked).toEqual([]);
+
+    // 只取一个、取两次、交回另一个：被取的推导一次，交回而没取的由平台补推导，每个 PR 一次
+    plan = async (pulls, inspect) => {
+      await inspect(pulls[0]);
+      await inspect(pulls[0]);
+      return pulls.map(pull => pull.pullId);
+    };
+    const inbox = await readTeamReviewInbox(desk.as(reviewer));
+    expect(inbox.map(item => item.pull.pullId).sort()).toEqual([first, second].sort());
+    expect([...blocked].sort()).toEqual([first, second].sort());
   });
 });

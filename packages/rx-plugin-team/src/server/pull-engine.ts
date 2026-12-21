@@ -296,16 +296,20 @@ export class PullHooks<X> {
   }
 
   /**
-   * 审核收件箱里的 PR 标识（P11）：扩展的 `reviewInbox` 给的，已校验；没有这个钩子为 `null`（收件箱是平台的口径）。
+   * 审核收件箱里的 PR 标识（P11）：扩展的 `reviewInbox` 给的，已校验；调用方先确认装了这个钩子。
    *
-   * @param entries - 全部打开着的 PR 与平台的推导
+   * @param pulls - 全部打开着的 PR
+   * @param inspect - 一个 PR 的平台推导（按需，调用方负责暂存）
    */
-  async inbox(entries: readonly TeamReviewInboxEntry[]): Promise<ReadonlySet<string> | null> {
+  async inbox(
+    pulls: readonly TeamPull[],
+    inspect: (pull: TeamPull) => Promise<TeamReviewInboxEntry>
+  ): Promise<ReadonlySet<string>> {
     const hook = this.#context.extension?.reviewInbox;
-    if (hook === undefined) return null;
+    if (hook === undefined) throw new Error('reviewInbox 没有装');
     const context = await this.#hookContext();
-    const offered = new Set(entries.map(entry => entry.pull.pullId));
-    return callHook('reviewInbox', async () => inboxFrom(await hook(context, entries), offered));
+    const offered = new Set(pulls.map(pull => pull.pullId));
+    return callHook('reviewInbox', async () => inboxFrom(await hook(context, pulls, inspect), offered));
   }
 
   async #excluded(pull: TeamPull, candidate: TeamCandidate | null): Promise<readonly string[]> {
