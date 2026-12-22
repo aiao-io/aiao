@@ -2,8 +2,8 @@
  * V10（ADMIN-US-226 AC#10）的第二、三项：工作树（可写检出位）在 sqlite-wasm 主线程 + IndexedDB 上的组合。
  *
  * 甲页面挂主检出位，乙页面打开同一个空间库并为另一条分支开一个可写检出位、挂上它；两边各自写入、存版本、切分支，甲同时拉取
- * （切到主干镜像导入、切回）。结束后核对两边互不改动对方的数据与所在分支。再在乙的检出位里 `exportCommits()`，以真实会话经命令入口
- * 上传：服务端接受（前像与指纹核对通过）。第一项（向根 epic-006 发起 Admin 场景的准入评审）是治理评审，不在这里。
+ * （切到主干镜像导入、切回）。结束后核对两边互不改动对方的数据与所在分支。再在乙的检出位里 `exportCommits()`，以真实会话
+ * 上传到平台的团队路由：服务端接受（前像与指纹核对通过）。第一项（向根 epic-006 发起 Admin 场景的准入评审）是治理评审，不在这里。
  */
 import { AiaoRxChange, getEntityMetadata, type EntityType } from '@aiao/rx';
 import { WorktreeUnavailableError } from '@aiao/rx-plugin-working-tree';
@@ -12,10 +12,13 @@ import { createClient } from '@supabase/supabase-js';
 import { firstValueFrom } from 'rxjs';
 import type { TeamDatabase, TeamScope } from '../../../src/client/team-database.js';
 import type { Records } from '../../../src/model.js';
+import { bearerFetch } from '../../support/members.js';
+import { sessionCaller, teamCall, type TeamCaller } from '../../support/team-commands.js';
 import { credentials, exchangeRecord, openSpace } from './space.js';
 
 let space: TeamDatabase | undefined;
 let token = '';
+let caller: TeamCaller | undefined;
 let serverHead = '';
 let scope: TeamScope | undefined;
 let heldWrite: { release: () => void; done: Promise<unknown> } | undefined;
@@ -75,6 +78,7 @@ export async function v10Open(options: {
   const signed = await client.auth.verifyOtp({ email: options.email, token: options.otp, type: 'email' });
   if (signed.error || !signed.data.session) throw new Error(`sign-in failed: ${signed.error?.message}`);
   token = signed.data.session.access_token;
+  caller = sessionCaller(bearerFetch(token), options, options.userId);
   scope = { userId: options.userId, teamId: options.teamId, appId: options.appId };
   space = await openSpace(scope, 'v10');
   // 一次性栈刚起来时 PostgREST 可能还在重载结构缓存（PGRST002）：短暂重试
@@ -209,26 +213,32 @@ export async function v10WorktreeLoop(options: { rounds: number }) {
   return { expected, errors, current: await space!.currentBranch() };
 }
 
-/** 乙调：在检出位里导出 wt 自主干头之后的版本，作为新任务经命令入口上传，返回服务端的应答。 */
+/**
+ * 乙调：在检出位里导出 wt 自主干头之后的版本，作为新任务上传，返回服务端的应答：任务经命令入口新建，版本发到平台的团队路由
+ * （ADMIN-US-290 阶段 E2，支持层的 {@link teamCall}）。
+ */
 export async function v10Upload(options: { teamId: string; appId: string }) {
   await space!.switchBranch('wt');
   const { commits } = await space!.tree.exportCommits({ afterCommitId: serverHead });
-  const send = async (command: Record<string, unknown>) => {
-    const response = await fetch(`/collaboration-api/workspaces/${options.teamId}/${options.appId}/commands`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ ...command, operationId: crypto.randomUUID() })
-    });
-    return { status: response.status, body: await response.json() };
-  };
   const taskId = crypto.randomUUID();
-  const task = await send({ type: 'task', id: taskId, name: taskId, expectedHead: serverHead });
-  const upload = await send({
+  const task = await fetch(`/collaboration-api/workspaces/${options.teamId}/${options.appId}/commands`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      type: 'task',
+      id: taskId,
+      name: taskId,
+      expectedHead: serverHead,
+      operationId: crypto.randomUUID()
+    })
+  });
+  const upload = await teamCall(caller!, options, {
     type: 'upload',
     register: null,
     taskId,
     expectedHead: serverHead,
-    commits: commits.map(record => serializeCommitExchangeRecord(record))
+    commits: commits.map(record => serializeCommitExchangeRecord(record)),
+    operationId: crypto.randomUUID()
   });
   return { exported: commits.length, task: task.status, upload: upload.status, body: upload.body };
 }
