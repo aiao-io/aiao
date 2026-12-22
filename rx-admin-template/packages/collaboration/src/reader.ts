@@ -1,4 +1,5 @@
 import { lineageBlockers, lineageLimit, stageProgress, type ReviewBranch } from './approval.js';
+import type { FieldPlace } from './checks.js';
 import {
   candidateContent,
   candidateSummary,
@@ -7,7 +8,7 @@ import {
   commitSummaryOf,
   historyPage,
   lineageOf,
-  locatedRecords,
+  locatedIssues,
   pageLimit,
   pathOf,
   versionDiff,
@@ -16,6 +17,7 @@ import {
   type ContentSource,
   type HistoryBranchRange,
   type LinkRow,
+  type LocatedIssues,
   type SharedBranch,
   type VersionDiff,
   type VersionPair
@@ -849,30 +851,30 @@ export class CollaborationReader {
     return reviewBranchOf(await this.branchRow(workspace, taskId));
   }
   /**
-   * 写明一键合并的冲突与检查在哪要读的两项（ADMIN-US-290 阶段 E2）：工作台此刻的数据模式清单，与点到的记录的整行——依次取分支在来源头
-   * 上的内容、主干头、两者的共同起点里第一处有它的（{@link locatedRecords}）。只按标识读，不读整份记录。
+   * 写明一键合并的冲突与检查在哪要读的（ADMIN-US-290 阶段 E2）：工作台此刻的数据模式清单，与点到的记录的整行；另点到几处唯一时，再判出
+   * Admin 报其中哪几处（{@link locatedIssues}）。只按标识读，点到的唯一里真有取值重复的才读一次全部主干记录。
    *
    * @param workspace - 工作台
    * @param source - 命令预期的来源头
    * @param ids - 记录标识
-   * @returns 清单，与每个标识的整行（三处都没有的为 null）；期间主干又前进了抛 `stale`
+   * @param unique - 平台报了唯一、Admin 报不报要看合并结果的几处
+   * @returns 清单，与每个标识的整行（分支、主干头、两者的共同起点里都没有的为 null）；期间主干又前进了抛 `stale`
    */
   async issueRecords(
     workspace: WorkspaceEntry,
     source: string,
-    ids: readonly string[]
-  ): Promise<{ readonly schema: SchemaManifest; readonly records: Readonly<Record<string, DataRow | null>> }> {
+    ids: readonly string[],
+    unique: readonly FieldPlace[] = []
+  ): Promise<LocatedIssues & { readonly schema: SchemaManifest }> {
     const [row] = await this.source().rows<Pick<WorkspaceRow, 'head' | 'root' | 'schema_version'>>('admin_workspaces', {
       columns: ['head', 'root', 'schema_version'],
       where: this.scope(workspace)
     });
     demand(row, 'forbidden', '当前用户没有操作权限');
     const { head, root } = row;
-    const [schema, records] = await Promise.all([
-      this.schema(workspace, row.schema_version),
-      locatedRecords(this.content(workspace, head), { head, root }, source, ids)
-    ]);
-    return { schema, records };
+    const schema = await this.schema(workspace, row.schema_version);
+    const query = { schema, ids, unique };
+    return { schema, ...(await locatedIssues(this.content(workspace, head), { head, root }, source, query)) };
   }
   /** 按版本读取登记过的数据模式清单并严格解析；未登记的版本返回 `not_found`。清单只追加、不可修改，可按版本长期缓存。 */
   async schema(workspace: WorkspaceEntry, version: number): Promise<SchemaManifest> {

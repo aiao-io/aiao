@@ -1560,6 +1560,101 @@ describe('命令走平台时要按标识读的几项（ADMIN-US-290 阶段 E2）
       expect(callsOf(queries, 'admin_commit_path_page')).toEqual([]);
     });
 
+    describe('平台报了唯一的几处', () => {
+      /**
+       * 主干 r → q1（新增 k「电脑」、m「手机」、z「平板」）→ q2（m 改名「耳机」）；分支从 q1 起步，t1 新增 n1、n2、n3 与 n4，m 只改说明。
+       */
+      function uniqueFixture() {
+        const link = (id: string, parent: string | null, candidate: string | null = null) => ({
+          id,
+          parent_id: parent,
+          kind: parent === null ? 'baseline' : 'normal',
+          candidate_id: candidate
+        });
+        const change = (commit: string, id: string, patch: object, before: object | null = null) => ({
+          commit_id: commit,
+          sequence: 1,
+          unit_id: `${commit}-${id}`,
+          transaction_id: null,
+          origin: 'local',
+          namespace: 'assets',
+          entity: 'AssetCategory',
+          entity_id: id,
+          operation: before === null ? 'insert' : 'update',
+          patch,
+          inverse_patch: before
+        });
+        const changes = [
+          change('q2', 'm', { name: '耳机' }, { name: '手机' }),
+          change('t1', 'm', { description: '分支' }, { description: null }),
+          ...[
+            ['n1', '电脑'],
+            ['n2', '平板'],
+            ['n3', '平板'],
+            ['n4', '耳机']
+          ].map(([id, name]) => change('t1', id, { name }))
+        ];
+        const shared = [
+          { record_id: 'k', ...named('电脑') },
+          { record_id: 'm', entity: 'AssetCategory', fields: { name: '耳机', description: null } },
+          { record_id: 'z', ...named('平板') }
+        ];
+        const wanted = (args: Record<string, unknown>, id: string) =>
+          args['p_record_ids'] === null || (args['p_record_ids'] as string[]).includes(id);
+        return memorySource(
+          {
+            admin_workspaces: [{ ...workspaceRow, head: 'q2', root: 'r' }],
+            admin_schemas: [{ ...scope, version: 1, manifest: assetSchema }]
+          },
+          {
+            admin_shared_records: args => ({ head: 'q2', records: shared.filter(row => wanted(args, row.record_id)) }),
+            admin_commit_path_page: () => [link('q2', 'q1', 'k2')],
+            admin_commit_lineage: () => [link('t1', 'q1'), link('q1', 'r', 'k1')],
+            admin_commit_changes: args =>
+              changes.filter(
+                row => (args['p_commit_ids'] as string[]).includes(row.commit_id) && wanted(args, row.entity_id)
+              )
+          }
+        );
+      }
+      const nameOf = (entityId: string) => ({ entity: 'AssetCategory', entityId, field: 'name' });
+      const readIds = (queries: ReturnType<typeof memorySource>['queries']) =>
+        callsOf(queries, 'admin_shared_records').map(args => args?.['p_record_ids']);
+
+      it('没有两条被点到的记录取值相同：每条都报，另一条在主干上没有改到；只按标识读', async () => {
+        const { source, queries } = uniqueFixture();
+        const reader = new CollaborationReader(() => source);
+        const { records, duplicates } = await reader.issueRecords(workspace, 't1', [], [nameOf('n1'), nameOf('n2')]);
+        expect(duplicates).toEqual([nameOf('n1'), nameOf('n2')]);
+        expect(records).toEqual({ n1: named('电脑'), n2: named('平板') });
+        expect(readIds(queries)).toEqual([['n1', 'n2']]);
+      });
+
+      it('有取值相同的：再读一次全部主干记录找没有改到的持有者，按标识排在第一的不报，读到的那条带上整行', async () => {
+        const { source, queries } = uniqueFixture();
+        const reader = new CollaborationReader(() => source);
+        const reported = ['n1', 'n2', 'n3'].map(nameOf);
+        const { records, duplicates } = await reader.issueRecords(workspace, 't1', ['n1'], reported);
+        expect(duplicates).toEqual(['n1', 'n3', 'z'].map(nameOf));
+        expect(records).toMatchObject({ n3: named('平板'), z: named('平板') });
+        expect(readIds(queries)).toEqual([['n1', 'n2', 'n3'], null, ['z']]);
+      });
+
+      it('比的是合并之后的取值：分支只改了 m 的说明，名称取主干改过的', async () => {
+        const { source } = uniqueFixture();
+        const reader = new CollaborationReader(() => source);
+        const { duplicates } = await reader.issueRecords(workspace, 't1', [], [nameOf('m'), nameOf('n4')]);
+        expect(duplicates).toEqual([nameOf('n4')]);
+      });
+
+      it('没有点到唯一时不交回这一项，也不多读', async () => {
+        const { source, queries } = uniqueFixture();
+        const found = await new CollaborationReader(() => source).issueRecords(workspace, 't1', ['n1']);
+        expect(found.duplicates).toBeUndefined();
+        expect(readIds(queries)).toEqual([['n1']]);
+      });
+    });
+
     it('从主干头走不到分支的起点：找不到可信共同起点，不拿别的内容顶替', async () => {
       const { source } = memorySource(
         {

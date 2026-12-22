@@ -18,6 +18,7 @@ import { deskMembers, TeamDesk, teamRejection, trunkRef, type TeamUnit } from '.
 import {
   adminErrorOf,
   adminMessages,
+  contestedPlaces,
   extensionAdminCodes,
   replyFactsNeeded,
   reportedRecords,
@@ -506,6 +507,91 @@ describe('合并条件没满足（blocked）', () => {
     ]);
   });
 
+  it('平台在同一实体同一字段上报了不止一处唯一：Admin 报哪几处要看合并结果，单独点到、先读；只有一处的照报', () => {
+    const at = (entity: string, entityId: string, field: string, problem = 'unique') => ({
+      namespace: 'planning',
+      entity,
+      entityId,
+      field,
+      problem
+    });
+    const findings = [
+      at('Project', 'p1', 'code'),
+      at('Project', 'p1', 'title', 'required'),
+      at('Project', 'p2', 'code'),
+      at('Project', 'p3', 'code'),
+      at('Tag', 't1', 'label')
+    ];
+    const error = platform('blocked', { reasons: ['checks_failed'], conflicts: [], findings });
+    expect(contestedPlaces(error, 'merge_branch')).toEqual(
+      ['p1', 'p2', 'p3'].map(entityId => ({ entity: 'Project', entityId, field: 'code' }))
+    );
+    expect(reportedRecords(error, 'merge_branch')).toEqual(['p1', 't1']);
+    expect(replyFactsNeeded(error, 'merge_branch')).toEqual(['schema', 'records', 'duplicates']);
+
+    // 主干上没有改到的 p0 不报，p9 报：平台没有说到它，读到的那一份里有
+    const records: Record<string, DataRow> = {
+      p1: { entity: 'Project', fields: { code: 'X' } },
+      p2: { entity: 'Project', fields: { title: '二', code: 'X' } },
+      p9: { entity: 'Project', fields: { title: '九', code: 'Y' } },
+      t1: { entity: 'Tag', fields: { label: '红' } }
+    };
+    const duplicates = ['p2', 'p9'].map(entityId => ({ entity: 'Project', entityId, field: 'code' }));
+    const read = { schema: planningSchema, records };
+    expect(replied(error, 'merge_branch', { ...read, duplicates }).details).toEqual({
+      checkCount: 4,
+      checks: [
+        { recordId: 'p1', field: 'title', entity: 'Project', title: null, message: '必填文本不能为空' },
+        { recordId: 'p2', field: 'code', entity: 'Project', title: '二', message: '取值必须唯一' },
+        { recordId: 'p9', field: 'code', entity: 'Project', title: '九', message: '取值必须唯一' },
+        { recordId: 't1', field: 'label', entity: 'Tag', title: '红', message: '名称必须唯一' }
+      ]
+    });
+    expect(() => replied(error, 'merge_branch', read)).toThrow(/duplicates/);
+
+    // 只有这一种检查时才点到：有冲突先报冲突，整笔以 invalid 拒绝的与别的命令也不用读
+    const conflicts = [at('Project', 'p1', 'title')];
+    const refusedWith = (details: Record<string, unknown>) => platform('blocked', { ...error.details, ...details });
+    expect(contestedPlaces(refusedWith({ conflicts }), 'merge_branch')).toEqual([]);
+    expect(replyFactsNeeded(refusedWith({ conflicts }), 'merge_branch')).toEqual(['schema', 'records']);
+    const unfit = refusedWith({ findings: [...findings, at('Project', 'p1', 'owner', 'unknown_field')] });
+    expect(contestedPlaces(unfit, 'merge_branch')).toEqual([]);
+    expect(replyFactsNeeded(unfit, 'merge_branch')).toEqual([]);
+    expect(contestedPlaces(error, 'merge')).toEqual([]);
+  });
+
+  it('点到的重复不占前 100 处：其余检查照样读满 100 处，去掉 Admin 不报的之后总数与列出的都对', () => {
+    const ids = (prefix: string) => Array.from({ length: 100 }, (_, i) => `${prefix}${String(i).padStart(2, '0')}`);
+    const at = (entityId: string, field: string, problem: string) => ({
+      namespace: 'planning',
+      entity: 'Tag',
+      entityId,
+      field,
+      problem
+    });
+    const findings = [
+      ...ids('a').map(id => at(id, 'label', 'unique')),
+      ...ids('z').map(id => at(id, 'label', 'required'))
+    ];
+    const error = platform('blocked', { reasons: ['checks_failed'], conflicts: [], findings });
+    expect(reportedRecords(error, 'merge_branch')).toEqual(ids('z'));
+    const records = Object.fromEntries([
+      ['a99', { entity: 'Tag', fields: { label: '红' } }],
+      ...ids('z').map(id => [id, { entity: 'Tag', fields: {} }])
+    ]);
+    const duplicates = [{ entity: 'Tag', entityId: 'a99', field: 'label' }];
+    const { checkCount, checks } = replied(error, 'merge_branch', {
+      schema: planningSchema,
+      records,
+      duplicates
+    }).details;
+    expect(checkCount).toBe(101);
+    expect((checks as { recordId: string }[]).map(({ recordId }) => recordId)).toEqual([
+      'a99',
+      ...ids('z').slice(0, 99)
+    ]);
+  });
+
   it('一键合并的冲突与检查没有先读清单或记录：报错，不写没有名字的位置；别的命令不用读', () => {
     const conflict = { namespace: 'planning', entity: 'Project', entityId: 'p1', field: 'budget' };
     const error = platform('blocked', { reasons: ['conflicts'], conflicts: [conflict], findings: [] });
@@ -603,7 +689,8 @@ describe('表是封闭的（X13）', () => {
     checks: [],
     exclusion: 'author',
     schema: planningSchema,
-    records: {}
+    records: {},
+    duplicates: []
   } as const;
   /** 平台回应里随 problem 一起给的详情。 */
   const given = { commitId: 'c1', source: 'c2' };

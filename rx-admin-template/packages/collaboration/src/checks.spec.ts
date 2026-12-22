@@ -1,8 +1,16 @@
 import type { FieldValidationRule } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
-import { checkMerged, checkMessage, checkRecords, type CheckRule, type MergeView } from './checks.js';
+import {
+  checkMerged,
+  checkMessage,
+  checkRecords,
+  duplicatePlaces,
+  type CheckRule,
+  type FieldPlace,
+  type MergeView
+} from './checks.js';
 import { collaborationEnglish } from './messages.js';
-import type { Records, SchemaManifest } from './model.js';
+import type { Records, SchemaManifest, Value } from './model.js';
 import { planningSchema, uniqueFormsSchema } from './planning.testing.js';
 import { choose, pick, seeded } from './random.testing.js';
 import { rowAt } from './records.js';
@@ -191,6 +199,34 @@ describe('唯一性按归一后的取值比较', () => {
       'd.startsAt: 取值必须唯一',
       'd.pinned: 取值必须唯一'
     ]);
+  });
+});
+
+describe('平台报了唯一的几处里 Admin 报哪几处', () => {
+  const slot = (startsAt: Value, pinned: Value = null) => ({ entity: 'Slot', fields: { startsAt, pinned } });
+  const at = (entityId: string, field = 'startsAt'): FieldPlace => ({ entity: 'Slot', entityId, field });
+
+  it('同值的按标识排在第一的不报，没有点到的持有者也算在内；取值不合格的都不报；只见到一条的照报', () => {
+    const records: Records = {
+      s2: slot('2026-03-01'),
+      s1: slot('2026-03-01T00:00:00.000Z'),
+      s3: slot('2026-03-01T08:00:00+08:00'),
+      s4: slot('不是日期'),
+      s5: slot('不是日期'),
+      s6: slot('2026-04-01')
+    };
+    expect(
+      duplicatePlaces(
+        uniqueFormsSchema,
+        records,
+        ['s1', 's2', 's4', 's5', 's6'].map(id => at(id))
+      )
+    ).toEqual(['s2', 's3', 's6'].map(id => at(id)));
+  });
+
+  it('没有点到的取值不管：它们的重复另有平台报出的那一处', () => {
+    const records: Records = { s1: slot('2026-03-01', 1), s2: slot('2026-03-01', true), s3: slot('2026-04-01', 1) };
+    expect(duplicatePlaces(uniqueFormsSchema, records, [at('s1'), at('s2')])).toEqual([at('s2')]);
   });
 });
 

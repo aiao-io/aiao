@@ -21,14 +21,14 @@ import {
 } from '@aiao/rx-plugin-team/server';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkRecords } from '../checks.js';
+import { checkRecords, duplicatePlaces } from '../checks.js';
 import type { Check, Records, SchemaManifest, Value } from '../model.js';
 import { planningSchema, uniqueFormsSchema } from '../planning.testing.js';
 import { choose, pick, randomEdit, seeded } from '../random.testing.js';
 import { canonical } from '../records.js';
 import { namespaceOf, parseSchemaManifest, schemaModel } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
-import { adminErrorOf } from '../team-commands/errors.js';
+import { adminErrorOf, contestedPlaces } from '../team-commands/errors.js';
 import { teamRecordsOf } from './team-keys.js';
 import { teamSchemaOf } from './team-schema.js';
 
@@ -182,8 +182,12 @@ async function repliedChecks(manifest: SchemaManifest, records: Records): Promis
     conflicts: [],
     findings
   });
-  const { details } = adminErrorOf(error, 'answered', { command: 'merge_branch', schema: manifest, records });
-  return details['checks'] as Check[];
+  // 这批记录全是改动过的，合并结果就是它们自己
+  const duplicates = duplicatePlaces(manifest, records, contestedPlaces(error, 'merge_branch'));
+  const facts = { command: 'merge_branch', schema: manifest, records, duplicates } as const;
+  const { checkCount, checks } = adminErrorOf(error, 'answered', facts).details;
+  expect(checks).toHaveLength(Math.min(Number(checkCount), 100));
+  return checks as Check[];
 }
 
 /** 一个实体的一个字段的随机取值池：各种类型、空串与只含空白的文本、格式对与不对的、日期写法、布尔的 0 / 1。 */
@@ -376,10 +380,11 @@ describe('检查语料：Admin 的检查与平台的发现（C11，T9）', () =>
     expect([...seen].sort()).toEqual(['first-holder', 'url-scheme']);
   });
 
-  it('一键合并的回应里平台的发现换成 Admin 的检查：Admin 在同一处报的说明都在，每种规则都出现过；多出的只有取值不合格时的唯一', async () => {
+  it('一键合并的回应里平台的发现换成 Admin 的检查：Admin 在同一处报的说明都在，每种规则都出现过；没有多出的，少的只有网址限定的协议', async () => {
     const seen = new Set<string>();
     const wrong: string[] = [];
     const extra = new Set<string>();
+    const missing = new Set<string>();
     // 随机取值里没有不在步长刻度上的数值，补一条
     const offStep: Records = { f1: { entity: 'Form', fields: { title: 'x', parentId: 'f1', price: 0.005 } } };
     for (const [index, { manifest, records }] of [
@@ -390,20 +395,19 @@ describe('检查语料：Admin 的检查与平台的发现（C11，T9）', () =>
       const replied = await repliedChecks(manifest, records);
       const messagesAt = (checks: readonly Check[], { recordId, field }: Check) =>
         checks.filter(check => check.recordId === recordId && check.field === field).map(({ message }) => message);
+      expect(replied, `#${index}`).toHaveLength(admin.filter(check => messagesAt(replied, check).length > 0).length);
       for (const check of admin) {
         const messages = messagesAt(replied, check);
+        if (messages.length === 0) missing.add(check.message);
         if (messages.length === 0) continue;
         seen.add(check.message);
         if (!messages.includes(check.message))
           wrong.push(`#${index} ${check.recordId}/${check.field}: ${messages.join('、')} ≠ ${check.message}`);
       }
-      for (const check of replied) {
-        const messages = messagesAt(admin, check);
-        if (messages.length > 0 && !messages.includes(check.message)) extra.add(check.message);
-      }
+      for (const check of replied) if (!messagesAt(admin, check).includes(check.message)) extra.add(check.message);
     }
-    // 平台对类型或格式不对的取值照样比较唯一，Admin 只报取值不对
-    expect([...extra].sort()).toEqual(['取值必须唯一', '名称必须唯一'].sort());
+    expect([...extra]).toEqual([]);
+    expect([...missing]).toEqual(['链接协议不受支持']);
     expect(wrong).toEqual([]);
     expect([...seen].sort()).toEqual(
       [

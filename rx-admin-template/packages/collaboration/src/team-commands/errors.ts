@@ -25,7 +25,7 @@ import type {
   TeamStageProgress
 } from '@aiao/rx-plugin-team';
 import { lineageLimit, type ExclusionCategory } from '../approval.js';
-import { checkMessage, valueRule, type CheckRule } from '../checks.js';
+import { checkMessage, valueRule, type CheckRule, type FieldPlace } from '../checks.js';
 import { batchMessages } from '../commit.js';
 import { conditionKeys, conditionRefusals, type ConditionKey } from '../merge-conditions.js';
 import {
@@ -753,9 +753,11 @@ export interface TeamReplyFacts extends Pick<
   readonly schema?: SchemaManifest;
   /**
    * 一键合并的冲突与检查：{@link reportedRecords} 点到的每条记录的整行，记录显示名与检查的说明按它写。先取分支在命令预期来源头上的
-   * 内容，分支上没有（已删除）再依次取主干头、两者的共同起点；都没有时写 null，漏了一条会报错。
+   * 内容，分支上没有（已删除）再依次取主干头、两者的共同起点；都没有时写 null，漏了一条会报错。`duplicates` 里的记录也要有。
    */
   readonly records?: Readonly<Record<string, DataRow | null>>;
+  /** 一键合并的检查：{@link contestedPlaces} 点到的几处唯一按合并结果判过之后，Admin 报的几处（`checks.ts` 的 `duplicatePlaces()`） */
+  readonly duplicates?: readonly FieldPlace[];
 }
 /** 平台的回应里没有、要调用方先读的一项。 */
 export type TeamReplyFact = Exclude<keyof TeamReplyFacts, 'command'>;
@@ -794,24 +796,63 @@ const unfitMessage = (error: TeamCommitError): string | undefined =>
     .find(message => message !== undefined);
 
 /** 按记录标识排（同 Admin 的三方合并与检查，按编码单元比较），同一条记录里保持原来的先后；平台先按实体分，再按标识。 */
-const byRecord = <T extends TeamConflictLocation>(places: readonly T[]): readonly T[] =>
+const byRecord = <T extends { readonly entityId: string }>(places: readonly T[]): readonly T[] =>
   [...places].sort((a, b) =>
     a.entityId < b.entityId ? -1
     : a.entityId > b.entityId ? 1
     : 0
   );
 
-/** 一键合并没满足时要逐处写明的冲突或检查，排好序再取前 {@link reportedIssues} 处；不是一键合并的这种拒绝为空。 */
-function reportedPlaces(error: TeamCommitError, command: TeamCommandType): readonly TeamConflictLocation[] {
+/** 去掉命名空间的一处：Admin 的记录标识跨实体唯一，不看它。 */
+type AdminPlace = Omit<TeamConflictLocation, 'namespace'>;
+/** 去掉命名空间的一处检查发现。 */
+type AdminFinding = Omit<TeamCheckFinding, 'namespace'>;
+
+/** 一键合并没满足时平台报的冲突与检查。 */
+interface ReportedIssues {
+  readonly conflicts: readonly TeamConflictLocation[];
+  readonly findings: readonly TeamCheckFinding[];
+}
+/** 一键合并要逐处写明的冲突，没有冲突时是检查；不是一键合并的这种拒绝，或整笔以 `invalid` 拒绝的，两样都为空。 */
+function issuesOf(error: TeamCommitError, command: TeamCommandType): ReportedIssues {
   const { code, details } = error;
-  if (command !== 'merge_branch' || code !== 'blocked' || unfitMessage(error) !== undefined) return [];
+  if (command !== 'merge_branch' || code !== 'blocked' || unfitMessage(error) !== undefined)
+    return { conflicts: [], findings: [] };
   const conflicts = listed<TeamConflictLocation>(details['conflicts']);
-  const places = conflicts.length > 0 ? conflicts : listed<TeamConflictLocation>(details['findings']);
-  return byRecord(places).slice(0, reportedIssues);
+  return { conflicts, findings: conflicts.length > 0 ? [] : listed<TeamCheckFinding>(details['findings']) };
 }
 
 /**
- * 一键合并因冲突或检查被拒时，要先读哪些记录才写得出显示名与检查的说明（交进 {@link TeamReplyFacts.records}）。
+ * 一键合并因检查被拒时，平台报了「唯一」、Admin 报不报要看合并结果的几处：平台对取值相同的每条改动过的记录都报，Admin 不报按标识排在
+ * 第一的持有者，也不报取值本身不合格的。同一实体的同一字段上只有一处时不用看：取值相同的另一条必定在主干上没有改动过，两边都报一处。
+ *
+ * @param error - 平台回应的错误
+ * @param command - 哪一条命令
+ * @returns 要按合并结果判的几处，判过之后交进 {@link TeamReplyFacts.duplicates}；没有为空
+ */
+export function contestedPlaces(error: TeamCommitError, command: TeamCommandType): readonly FieldPlace[] {
+  const unique = issuesOf(error, command).findings.flatMap(({ entity, entityId, field, problem }) =>
+    problem === 'unique' && field !== null ? [{ entity, entityId, field }] : []
+  );
+  const byField = Map.groupBy(unique, ({ entity, field }) => `${entity}/${field}`);
+  return [...byField.values()].filter(places => places.length > 1).flat();
+}
+
+/** 平台报的检查里 Admin 一定也报的：去掉 {@link contestedPlaces} 点到的几处唯一。 */
+function settledFindings(error: TeamCommitError, command: TeamCommandType): readonly TeamCheckFinding[] {
+  const contested = new Set(contestedPlaces(error, command).map(({ entityId, field }) => `${entityId}/${field}`));
+  return issuesOf(error, command).findings.filter(
+    ({ entityId, field, problem }) => problem !== 'unique' || !contested.has(`${entityId}/${field}`)
+  );
+}
+
+/** 一键合并没满足时要逐处写明、不用看合并结果的冲突或检查，排好序再取前 {@link reportedIssues} 处；别的拒绝为空。 */
+const reportedPlaces = (error: TeamCommitError, command: TeamCommandType): readonly TeamConflictLocation[] =>
+  byRecord([...issuesOf(error, command).conflicts, ...settledFindings(error, command)]).slice(0, reportedIssues);
+
+/**
+ * 一键合并因冲突或检查被拒时，要先读哪些记录才写得出显示名与检查的说明（交进 {@link TeamReplyFacts.records}）。要看合并结果的几处唯一
+ * 另由 {@link contestedPlaces} 点到，不在其中。
  *
  * @param error - 平台回应的错误
  * @param command - 哪一条命令
@@ -831,6 +872,7 @@ export function reportedRecords(error: TeamCommitError, command: TeamCommandType
 export function replyFactsNeeded(error: TeamCommitError, command: TeamCommandType): readonly TeamReplyFact[] {
   const problem = error.details['problem'];
   if (typeof problem === 'string') return Object.hasOwn(problemFacts, problem) ? problemFacts[problem] : [];
+  if (contestedPlaces(error, command).length > 0) return ['schema', 'records', 'duplicates'];
   if (reportedPlaces(error, command).length > 0) return ['schema', 'records'];
   const revision = error.code === 'conflict' && command !== 'upload';
   return revision && repliedCurrent(error, command) === undefined ? ['current'] : [];
@@ -846,7 +888,7 @@ interface PlacedRecord {
   readonly row: DataRow | null;
 }
 /** 取一处所在的记录；调用方漏读了这条，或清单里没有这个实体，按内部错误抛出。 */
-function placedRecord(place: TeamConflictLocation, model: SchemaModel, facts: TeamReplyFacts): PlacedRecord {
+function placedRecord(place: AdminPlace, model: SchemaModel, facts: TeamReplyFacts): PlacedRecord {
   const records = need(facts, 'records');
   if (!Object.hasOwn(records, place.entityId))
     throw new Error(`refusal facts for ${facts.command} lack record ${place.entityId}`);
@@ -856,7 +898,7 @@ function placedRecord(place: TeamConflictLocation, model: SchemaModel, facts: Te
 }
 
 /** 一键合并里一处冲突或检查的位置（`governance.ts` 的 `locate()` 的写法）：显示名取标题字段的文本，没有时写 null。 */
-function issueOf({ entityId, field, entity }: TeamConflictLocation, record: PlacedRecord) {
+function issueOf({ entityId, field, entity }: AdminPlace, record: PlacedRecord) {
   const title = record.entity.title === undefined ? undefined : record.row?.fields[record.entity.title];
   return { recordId: entityId, field, entity, title: typeof title === 'string' ? title : null };
 }
@@ -865,7 +907,7 @@ function issueOf({ entityId, field, entity }: TeamConflictLocation, record: Plac
  * 平台的一处发现是 Admin 的哪条检查规则。缺失的单值关联在 Admin 是「关联记录不存在」；取值的几种（类型、取值集合、格式、范围）由 Admin
  * 自己的规则对着这个取值判出是哪一条，判不出说明读到的不是平台判的那一份，按内部错误抛出。
  */
-function checkRuleOf({ problem, entityId }: TeamCheckFinding, field: RecordField, row: DataRow | null): CheckRule {
+function checkRuleOf({ problem, entityId }: AdminFinding, field: RecordField, row: DataRow | null): CheckRule {
   if (problem === 'unique') return 'unique';
   if (problem === 'reference') return 'relation';
   if (problem === 'required') return field.target === undefined ? 'required' : 'relation';
@@ -881,7 +923,7 @@ const checkSteps: readonly CheckRule[] = ['required', 'unique', 'relation'];
 const checkStep = (rule: CheckRule) => (checkSteps.includes(rule) ? checkSteps.indexOf(rule) : checkSteps.length);
 
 /** 平台在一条记录上的几处发现换成 Admin 的几处检查：位置与说明，先后同 Admin——按检查的步骤，同一步里按清单的字段顺序。 */
-function checksOf(findings: readonly TeamCheckFinding[], record: PlacedRecord) {
+function checksOf(findings: readonly AdminFinding[], record: PlacedRecord) {
   const { entity, row } = record;
   return findings
     .map(finding => {
@@ -908,12 +950,21 @@ function conflictReportOf(error: TeamCommitError, facts: TeamReplyFacts): Record
   };
 }
 
+/** 一键合并的检查里 Admin 报的全部：一定报的，加上要看合并结果的几处唯一里 Admin 报的。 */
+function adminFindings(error: TeamCommitError, facts: TeamReplyFacts): readonly AdminFinding[] {
+  const settled = settledFindings(error, facts.command);
+  if (contestedPlaces(error, facts.command).length === 0) return settled;
+  return [...settled, ...need(facts, 'duplicates').map(place => ({ ...place, problem: 'unique' as const }))];
+}
+
 /** 一键合并的检查详情：平台的检查逐处写明在哪与说明；只有扩展补上的检查时按它给的条数。 */
 function checkReportOf(error: TeamCommitError, facts: TeamReplyFacts): Record<string, unknown> {
-  const findings = listed<TeamCheckFinding>(error.details['findings']);
-  if (findings.length === 0) return { checkCount: extensionBlocker(error, 'ext:checks')?.['count'], checks: [] };
+  if (listed(error.details['findings']).length === 0)
+    return { checkCount: extensionBlocker(error, 'ext:checks')?.['count'], checks: [] };
   const model = schemaModel(need(facts, 'schema'));
-  const checks = reportedRecords(error, facts.command).flatMap(id => {
+  const findings = adminFindings(error, facts);
+  const first = byRecord(findings).slice(0, reportedIssues);
+  const checks = [...new Set(first.map(({ entityId }) => entityId))].flatMap(id => {
     const found = findings.filter(({ entityId }) => entityId === id);
     return checksOf(found, placedRecord(found[0], model, facts));
   });

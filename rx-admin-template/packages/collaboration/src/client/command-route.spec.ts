@@ -8,7 +8,7 @@ import { teamExtensionError, type TeamServerExtension } from '@aiao/rx-plugin-te
 import { parseCommitExchangeRecord, serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import { locatedRecords } from '../derive.js';
+import { locatedIssues } from '../derive.js';
 import {
   CollaborationError,
   type CandidateSummary,
@@ -917,10 +917,11 @@ describe('一键合并因冲突或检查被拒：与命令入口的引擎（`gov
       const { path, body } = await teamRequestOf(at.keyed(oneStep(branch)) as TeamCommand, {});
       await at.desk.post(admin, path, body);
     };
-    // 内容按标识从引擎的存储推导：浏览器经只读投影读（`reader.ts` 的 `issueRecords()`），推导是同一份代码
-    at.reads.issueRecords.mockImplementation(async (_workspace, source, ids) => {
+    // 内容从引擎的存储推导：浏览器经只读投影读（`reader.ts` 的 `issueRecords()`），推导是同一份代码
+    at.reads.issueRecords.mockImplementation(async (_workspace, source, ids, unique = []) => {
       const { head, root } = engine.state;
-      return { schema: assetSchema, records: await locatedRecords(engine.store, { head, root }, source, ids) };
+      const query = { schema: assetSchema, ids, unique };
+      return { schema: assetSchema, ...(await locatedIssues(engine.store, { head, root }, source, query)) };
     });
     /** 对同一条分支一键合并，两边各自的拒绝：先是去向交出的，再是引擎的。 */
     const refusals = async (branch: string) => {
@@ -1044,6 +1045,129 @@ describe('一键合并因冲突或检查被拒：与命令入口的引擎（`gov
     expect(at.reads.issueRecords).toHaveBeenCalledExactlyOnceWith(workspace, 'mine-1', read);
     expect(at.posts()).toHaveLength(1);
     expect(at.desk.head(trunkRef)).toBe(trunk);
+  });
+
+  const named = (entity: string, name: string) => (entityId: string) => ({
+    recordId: entityId,
+    field: 'name',
+    entity,
+    title: name,
+    message: '名称必须唯一'
+  });
+  const mainline: Records = { ...start, c2: category('配件', '主干') };
+  const repeated: readonly {
+    readonly name: string;
+    readonly mine: Records;
+    readonly theirs: Records;
+    /** 平台在哪几条记录上报了唯一：Admin 报不报要看合并结果，去向另外点给读取器 */
+    readonly asked: readonly string[];
+    readonly entity?: string;
+    /** 其余几处检查所在的记录 */
+    readonly read?: readonly string[];
+    readonly checks: readonly object[];
+  }[] = [
+    {
+      name: '分支新增两条同名的：标识排在第一的不报',
+      mine: { ...start, n1: category('平板'), n2: category('平板') },
+      theirs: mainline,
+      asked: ['n1', 'n2'],
+      checks: [named('AssetCategory', '平板')('n2')]
+    },
+    {
+      name: '分支新增三条同名的：报两条',
+      mine: { ...start, x2: asset('键盘'), x3: asset('键盘'), x4: asset('键盘') },
+      theirs: mainline,
+      asked: ['x2', 'x3', 'x4'],
+      entity: 'Asset',
+      checks: ['x3', 'x4'].map(named('Asset', '键盘'))
+    },
+    {
+      name: '取值本身不合格的重复：只报取值，不再报唯一',
+      mine: { ...start, n1: row('AssetCategory', { name: 5 }), n2: row('AssetCategory', { name: 5 }) },
+      theirs: mainline,
+      asked: ['n1', 'n2'],
+      read: ['n1', 'n2'],
+      checks: ['n1', 'n2'].map(id => ({
+        ...named('AssetCategory', '')(id),
+        title: null,
+        message: '必须为文本'
+      }))
+    },
+    {
+      name: '主干上没有改到的一条也是这个取值，标识排在第一：分支的两条都报',
+      mine: { ...start, n1: category('电脑'), n2: category('电脑') },
+      theirs: mainline,
+      asked: ['n1', 'n2'],
+      checks: ['n1', 'n2'].map(named('AssetCategory', '电脑'))
+    },
+    {
+      name: '主干上没有改到的那条标识排在后面：报的有它',
+      mine: { ...start, a1: category('电脑'), a2: category('电脑') },
+      theirs: mainline,
+      asked: ['a1', 'a2'],
+      checks: ['a2', 'c1'].map(named('AssetCategory', '电脑'))
+    },
+    {
+      name: '那条是分支起步之后主干才加的',
+      mine: { ...start, n1: category('平板'), n2: category('平板') },
+      theirs: { ...start, t1: category('平板') },
+      asked: ['n1', 'n2'],
+      checks: ['n2', 't1'].map(named('AssetCategory', '平板'))
+    },
+    {
+      name: '主干上的那条在分支上改了名：合并之后不再是这个取值',
+      mine: { ...start, c1: category('笔记本'), n1: category('电脑'), n2: category('电脑') },
+      theirs: mainline,
+      asked: ['n1', 'n2'],
+      checks: [named('AssetCategory', '电脑')('n2')]
+    },
+    {
+      name: '主干上的那条在分支上删掉了',
+      mine: { ...without(start, 'c2'), n1: category('配件'), n2: category('配件') },
+      theirs: { ...start, c1: category('电脑', '主干') },
+      asked: ['n1', 'n2'],
+      checks: [named('AssetCategory', '配件')('n2')]
+    },
+    {
+      name: '分支只改了一条的说明、名称是主干改的：按合并之后的取值比',
+      mine: { ...start, c2: category('配件', '分支'), n1: category('平板') },
+      theirs: { ...start, c2: category('平板') },
+      asked: ['c2', 'n1'],
+      checks: [named('AssetCategory', '平板')('n1')]
+    },
+    {
+      name: '几个取值各自重复：只有一条改到的那个取值照报它',
+      mine: { ...start, n1: category('电脑'), n2: category('平板'), n3: category('平板') },
+      theirs: mainline,
+      asked: ['n1', 'n2', 'n3'],
+      checks: [named('AssetCategory', '电脑')('n1'), named('AssetCategory', '平板')('n3')]
+    }
+  ];
+
+  it.each(repeated.map(given => [given.name, given] as const))('取值重复：%s', async (_name, given) => {
+    const { at, push, land, refusals } = await twins();
+    await land('seed', {}, start);
+    await push(merger, 'mine', start, given.mine);
+    await land('theirs', start, given.theirs);
+    const [routed, reference] = await refusals('mine');
+    const refusal = { ...checks, details: { checkCount: given.checks.length, checks: given.checks } };
+    expect(reference).toEqual(refusal);
+    expect(routed).toEqual(refusal);
+    const asked = given.asked.map(entityId => ({ entity: given.entity ?? 'AssetCategory', entityId, field: 'name' }));
+    expect(at.reads.issueRecords).toHaveBeenCalledExactlyOnceWith(workspace, 'mine-1', given.read ?? [], asked);
+  });
+
+  it('取值重复的超过 100 处：总数照样少算排在第一的那条，列出其后的 100 条', async () => {
+    const { push, land, refusals } = await twins();
+    await land('seed', {}, start);
+    const ids = Array.from({ length: 120 }, (_, index) => `n${String(index).padStart(3, '0')}`);
+    await push(merger, 'mine', start, { ...start, ...Object.fromEntries(ids.map(id => [id, category('平板')])) });
+    const [routed, reference] = await refusals('mine');
+    expect(reference).toEqual({
+      ...checks,
+      details: { checkCount: 119, checks: ids.slice(1, 101).map(named('AssetCategory', '平板')) }
+    });
+    expect(routed).toEqual(reference);
   });
 
   it('已知的差异（检查语料里的 first-holder）：取值重复时平台说的是分支改到的那条，引擎说的是标识排在后面的那条；两边都拦、说明相同', async () => {

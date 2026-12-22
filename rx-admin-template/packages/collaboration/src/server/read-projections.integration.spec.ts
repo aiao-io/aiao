@@ -1220,6 +1220,34 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
       code: 'forbidden'
     });
   });
+
+  it('ADMIN-US-290：点到的几处唯一真有取值重复时，经真实投影读全部主干记录，找得到没有改动过的那个持有者', async () => {
+    const base = sharedHead;
+    const start: Records = (await reader(admin).records(entry, sharedHead)).records;
+    const twin = structuredClone(start['category']);
+    await op(admin, { type: 'task', id: 'twin-branch', name: 'Twin', expectedHead: base });
+    const version = taskCommit({
+      id: 'twin-1',
+      parent: base,
+      authorId: admin.id,
+      message: 'Twin',
+      changes: diffAssets(start, { ...start, 'a-twin': twin, 'b-twin': twin })
+    });
+    await op(admin, {
+      type: 'upload',
+      register: null,
+      taskId: 'twin-branch',
+      expectedHead: base,
+      commits: [version]
+    });
+    const nameOf = (entityId: string) => ({ entity: 'AssetCategory', entityId, field: 'name' });
+    const reported = ['a-twin', 'b-twin'].map(nameOf);
+    await expect(reader(reviewer).issueRecords(entry, version.commitId, [], reported)).resolves.toEqual({
+      schema: assetSchema,
+      records: { 'a-twin': twin, 'b-twin': twin, category: start['category'] },
+      duplicates: ['b-twin', 'category'].map(nameOf)
+    });
+  });
 });
 
 describe('ADMIN-US-256 branch succession on the branch projection', () => {

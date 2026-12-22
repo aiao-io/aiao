@@ -26,6 +26,7 @@ import type { CollaborationReader, WorkspaceEntry } from '../reader.js';
 import {
   adminErrorOf,
   adminMessages,
+  contestedPlaces,
   replyFactsNeeded,
   reportedRecords,
   type TeamReplyFact,
@@ -176,10 +177,15 @@ async function readExclusion(refused: Refused) {
   return { exclusion: reviewExclusion(found, preview, branch)(userId()) };
 }
 
-/** 一键合并的冲突与检查在哪：工作台此刻的数据模式清单，与平台点到的每条记录的整行（{@link reportedRecords}）。 */
+/**
+ * 一键合并的冲突与检查在哪：工作台此刻的数据模式清单，平台点到的每条记录的整行（{@link reportedRecords}），以及要看合并结果的几处唯一里
+ * Admin 报哪几处（{@link contestedPlaces}）。
+ */
 async function readIssues({ reads, workspace, command, error }: Refused) {
   if (command.type !== 'merge_branch') throw new Error(`${command.type} does not merge a branch`);
-  return reads.issueRecords(workspace, command.expectedSource, reportedRecords(error, command.type));
+  const issues = [workspace, command.expectedSource, reportedRecords(error, command.type)] as const;
+  const unique = contestedPlaces(error, command.type);
+  return unique.length === 0 ? reads.issueRecords(...issues) : reads.issueRecords(...issues, unique);
 }
 
 /** 平台的回应里没有、要先读的几项各怎么读；几项在同一次读取里的写同一个函数，只读一次。 */
@@ -189,7 +195,8 @@ const replyReads: Readonly<Record<TeamReplyFact, (refused: Refused) => Promise<O
   checks: readPreview,
   exclusion: readExclusion,
   schema: readIssues,
-  records: readIssues
+  records: readIssues,
+  duplicates: readIssues
 };
 
 /** 平台已经拒绝、原因要另读才知道却读不到时的说法。 */
