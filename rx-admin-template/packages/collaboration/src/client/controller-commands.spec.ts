@@ -185,6 +185,14 @@ async function scene() {
     const { id, source, target } = state.candidates[state.prs[prId].candidateId!];
     return { prId, candidateId: id, expectedSource: source, expectedTarget: target };
   };
+  /**
+   * 本机存着的待确认记录的键，两个账号的都算。核对「不留记录」用它：没有平台请求的记录 `pendingRequests()` 不列出（`untranslatedRecord`），
+   * 没有发出的命令误留下的正是这一种，列表总是空的。
+   */
+  const storedPending = () => {
+    const prefixes = [alice, bob].map(({ id: userId }) => pendingPrefix({ ...scope, userId }));
+    return [...storage.keys()].filter(key => prefixes.some(prefix => key.startsWith(prefix)));
+  };
   /** 断网：一次回应都没有，请求没有到服务端。 */
   const offline = async (): Promise<Response> => {
     throw new TypeError('network');
@@ -205,6 +213,7 @@ async function scene() {
     server,
     ledger,
     storage,
+    storedPending,
     database,
     reads,
     getSession,
@@ -223,6 +232,15 @@ async function scene() {
   };
 }
 type Scene = Awaited<ReturnType<typeof scene>>;
+
+/** 重新载入页面：同一份本机记录上新建的控制器，alice 登录着、停在同一个工作台，画过一次（升级之前的记录在这时清掉并提示）。 */
+function reloaded({ controller, storage }: Scene): CollaborationController {
+  const fresh = new CollaborationController('/test', async at => new MemoryTeamDatabase(at), new TaskLedger(storage));
+  controllers.push(fresh);
+  Object.assign(fresh, { user: alice, workspace: controller.workspace });
+  fresh.changed();
+  return fresh;
+}
 
 /** alice 推送了自己的分支并发起一条变更请求；交回变更请求与来源头。 */
 async function ownRequest(world: Scene, type: 'pr' | 'submit' = 'submit') {
@@ -419,13 +437,13 @@ describe('走平台的十三种一种也不发到 Admin 的命令地址（ADMIN-
   });
 
   it('登记数据模式（schema）：会话里发不出，什么都没有发出、不留记录', async () => {
-    const { controller, server } = await scene();
+    const { controller, server, storedPending } = await scene();
     const schema = { ...assetSchema, schemaVersion: 2 };
     await expect(controller.run({ type: 'schema', schema, expectedVersion: 1 })).rejects.toMatchObject({
       code: 'forbidden'
     });
     expect(server.sent).toEqual([]);
-    expect(controller.pendingRequests()).toEqual([]);
+    expect(storedPending()).toEqual([]);
   });
 
   it('Admin 自己的命令照旧发到 Admin 的命令地址，回执查 Admin 的', async () => {
@@ -580,10 +598,7 @@ describe('升级之前的浏览器留下的待确认记录（ADMIN-US-290 阶段
         .map(({ type }) => type)
         .sort()
     ).toEqual(['thread', 'upload']);
-    const fresh = new CollaborationController('/test', async at => new MemoryTeamDatabase(at), new TaskLedger(storage));
-    controllers.push(fresh);
-    Object.assign(fresh, { user: alice, workspace: controller.workspace });
-    fresh.changed();
+    const fresh = reloaded(world);
     expect(fresh.message).toBe(untranslatedPendingNotice);
     for (const type of retired) expect(storage.getItem(`${pendingPrefix(scope)}old-${type}`)).toBeNull();
     expect(fresh.pendingRequests()).toHaveLength(2);
@@ -597,10 +612,7 @@ describe('升级之前的浏览器留下的待确认记录（ADMIN-US-290 阶段
     const world = await scene();
     const { storage } = world;
     write(world, ['member', 'merge']);
-    const fresh = new CollaborationController('/test', async at => new MemoryTeamDatabase(at), new TaskLedger(storage));
-    controllers.push(fresh);
-    Object.assign(fresh, { user: alice, workspace: world.controller.workspace });
-    fresh.changed();
+    const fresh = reloaded(world);
     expect(fresh.message).toBe(retiredPendingNotice);
     expect(storage.getItem(`${pendingPrefix(scope)}old-merge`)).not.toBeNull();
     fresh.notify('');
@@ -616,7 +628,7 @@ describe('升级之前的浏览器留下的待确认记录（ADMIN-US-290 阶段
 describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () => {
   it('翻译期间退出登录：命令不发出、按已切换拒绝，两个账号名下都没有记录', async () => {
     const world = await scene();
-    const { controller, server, posts, ledger } = world;
+    const { controller, server, posts, storedPending } = world;
     const { prId } = await ownRequest(world);
     const reading = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -635,11 +647,11 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
     expect(await running).toMatchObject({ code: 'cancelled' });
     expect(posts()).toEqual([]);
     expect(world.state.prs[prId].autoMerge).toBeNull();
-    for (const userId of ['alice', 'bob']) expect(ledger.pendingRequests({ ...scope, userId })).toEqual([]);
+    expect(storedPending()).toEqual([]);
   });
 
   it('登记分支的推送在读分支头的期间换了账号：不发出、不留待确认记录，版本留在本机记录里', async () => {
-    const { controller, save, posts, reads, ledger } = await scene();
+    const { controller, save, posts, reads, ledger, storedPending } = await scene();
     await controller.createBranch('盘点', 'stay', 0);
     await save('first');
     const { context } = controller.task!;
@@ -657,7 +669,7 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
     release.resolve();
     expect(await running).toMatchObject({ code: 'cancelled' });
     expect(posts()).toEqual([]);
-    for (const userId of ['alice', 'bob']) expect(ledger.pendingRequests({ ...scope, userId })).toEqual([]);
+    expect(storedPending()).toEqual([]);
     expect(ledger.read(context)!.uploads).toHaveLength(1);
   });
 
@@ -666,7 +678,7 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
     { title: '推送', act: ({ controller }: Scene) => controller.uploadVersions() }
   ])('$title：平台请求刚交回就换了账号，不会以新账号的令牌发出旧账号的请求', async ({ act }) => {
     const world = await scene();
-    const { controller, posts, save, state, ledger } = world;
+    const { controller, posts, save, state, storedPending } = world;
     await save('first');
     const prepare = controller.commands.prepare.bind(controller.commands);
     vi.spyOn(controller.commands, 'prepare').mockImplementationOnce(async (workspace, command) => {
@@ -679,12 +691,12 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
     expect(posts()).toEqual([]);
     expect(state.policy.version).toBe(1);
     expect(state.tasks['task'].head).toBe(root);
-    for (const userId of ['alice', 'bob']) expect(ledger.pendingRequests({ ...scope, userId })).toEqual([]);
+    expect(storedPending()).toEqual([]);
   });
 
   it('翻译之前读不到：命令与推送都报暂不可用、没有发出、不留待确认记录；恢复之后再推一次照常成功', async () => {
     const world = await scene();
-    const { controller, server, save, posts, reads, state } = world;
+    const { controller, server, save, posts, reads, state, storedPending } = world;
     const { prId } = await ownRequest(world);
     server.answer((deliver, { path }) =>
       path.endsWith(`pulls/${prId}`) ? Promise.resolve(new Response(null, { status: 503 })) : deliver()
@@ -698,9 +710,26 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
     reads.refHead.mockRejectedValueOnce(failed);
     expect(await settled(controller.uploadVersions())).toBe(failed);
     expect(posts()).toEqual([]);
-    expect(controller.pendingRequests()).toEqual([]);
+    expect(storedPending()).toEqual([]);
     await controller.uploadVersions();
     expect(controller.task).toMatchObject({ registered: true, unpushed: 0, uploads: [] });
+  });
+
+  it('按原幂等键再发时查到早已被接受、本机已没有记录，之后的刷新失败：没有再发出，也不留记录，下次载入不误报升级之前的操作没有确认', async () => {
+    const world = await scene();
+    const { controller, server, posts, policy, lost, ledger, storedPending } = world;
+    server.answer(lost);
+    await settled(controller.run(policy, 'op'));
+    expect(storedPending()).toEqual([`${pendingPrefix(scope)}op`]);
+    server.answer();
+    // 另一个标签页已经确认过，记录随之清掉；这一页手上没有当时发给平台的请求
+    ledger.removePending(scope, 'op');
+    const failed = readFailure(0, undefined);
+    vi.mocked(controller.reader.team).mockRejectedValue(failed);
+    expect(await settled(controller.run(policy, 'op'))).toBe(failed);
+    expect(posts()).toHaveLength(4);
+    expect(storedPending()).toEqual([]);
+    expect(reloaded(world).message).toBe('');
   });
 
   it('登记的分支名装不进平台的 meta：推送被拒，不留待确认记录，这一批也不占着；改短之后照常推送', async () => {
