@@ -3,11 +3,14 @@
  * 拒绝换回命令入口的写法。翻译来自协作包的服务端构建产物（`admin-collaboration:build-server`），部署栈由替身应答。
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, it, mock } from 'node:test';
 import { commandSender, teamCommand } from './lib/clients.mjs';
 import { local } from './lib/paths.mjs';
 
 const workspace = { teamId: 'drill', appId: 'assets' };
+/** 产品的数据模式清单：格式正确的一份。 */
+const manifest = JSON.parse(readFileSync(new URL('../../schema/collaboration-schema.json', import.meta.url), 'utf8'));
 const scope = '/teams/drill/apps/assets';
 const entry = '/workspaces/drill/assets/commands';
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers });
@@ -178,10 +181,10 @@ describe('teamCommand：命令发到执行它的那一边', () => {
   it('schema：会话里登记不了数据模式，没有请求', async () => {
     const { sent, fetcher } = stack();
     mock.method(globalThis, 'fetch', fetcher);
-    await assert.rejects(teamCommand('token-1', workspace, { operationId: 'op-1', type: 'schema', schema: {} }), {
-      name: 'CollaborationError',
-      code: 'forbidden'
-    });
+    const register = schema => teamCommand('token-1', workspace, { operationId: 'op-1', type: 'schema', schema });
+    await assert.rejects(register(manifest), { name: 'CollaborationError', code: 'forbidden' });
+    // 清单格式不对时先报格式，与命令入口的先后相同
+    await assert.rejects(register({}), { name: 'CollaborationError', code: 'invalid' });
     assert.deepEqual(sent, []);
   });
 
