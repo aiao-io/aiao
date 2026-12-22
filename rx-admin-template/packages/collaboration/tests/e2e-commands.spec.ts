@@ -20,7 +20,7 @@ import {
 import { teamCall, tokenCaller, type TeamCaller } from '../e2e/support/team-commands.js';
 import { taskCommit } from '../src/commit.testing.js';
 import { candidateSummary, locatedIssues } from '../src/derive.js';
-import { type Identity, type QuotaSettings, type Records, type Stage } from '../src/model.js';
+import { type Command, type Identity, type QuotaSettings, type Records, type Stage } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { assetSchema, diffAssets } from '../src/schema.testing.js';
 import { commitStoreOf, directPolicy, headOf, loadedState, reviewPolicy } from '../src/server/admin-desk.testing.js';
@@ -34,7 +34,7 @@ import { adminRefusal, extensionAdminCodes } from '../src/server/team-errors.js'
 import { completeResult } from '../src/server/team-finish.testing.js';
 import { deskMembers, deskPartition, trunkRef } from '../src/server/team-server.testing.js';
 import { teamCommandTypes } from '../src/team-commands/families.js';
-import { taskRef } from '../src/team-commands/request.js';
+import { requestFingerprint, taskRef } from '../src/team-commands/request.js';
 
 /**
  * 全栈用例的命令支持层（`e2e/support/commands.ts`，ADMIN-US-290 阶段 E2，D-49 第 3 项，待产品负责人确认）：客户端改发平台的团队路由
@@ -586,6 +586,22 @@ async function conflicted({ done }: Twins) {
   await done(merger, approveMerge('trunk'));
   await done(owner, submit('a'));
 }
+/** 经分支 `branch` 把主干从 `before` 改成 `after`。 */
+async function landed({ done }: Twins, branch: string, before: Records, after: Records) {
+  await done(owner, push(owner, branch, before, after));
+  await done(owner, submit(branch));
+  await done(merger, approveMerge(branch));
+}
+/** `pr-a` 把 {@link start} 改成 `mine` 送审时还没有冲突，主干随后才改成 `theirs`：两边的冲突不在存下的预览里。 */
+async function conflictedLater(at: Twins, mine: Records, theirs: Records) {
+  await landed(at, 'seed', {}, start);
+  await at.done(owner, push(owner, 'a', start, mine));
+  await at.done(owner, submit('a'));
+  await landed(at, 'trunk', start, theirs);
+}
+/** {@link conflictedLater}，冲突在 `c1` 的说明上。 */
+const describedLater = (at: Twins) =>
+  conflictedLater(at, { ...start, c1: category('电脑', '甲') }, { ...start, c1: category('电脑', '乙') });
 
 /** `pr-a` 与主干没有冲突，但有一条分类的名称是空白：合并后的检查不通过。 */
 async function unchecked({ done }: Twins) {
@@ -734,6 +750,92 @@ describe('走平台的命令（e2e 支持层的 teamCall）：与命令入口交
     await done(admin, merge);
   });
 
+  it('预览生成之后主干才改了同一处：冲突还不在预览里，带着选择重新生成照样成功，选择写着记录真正的位置；再发一次是同一个请求', async () => {
+    const at = await twins();
+    await describedLater(at);
+    at.now.posted.length = 0;
+    const again = randomUUID();
+    const choice = { key: 'c1/description', choice: 'target' };
+    const first = await at.both(merger, candidate([choice]), again);
+    expect(first).toMatchObject({ status: 200, body: { revision: 1 } });
+    expect(await at.both(merger, candidate([choice]), again)).toEqual(first);
+    const [sent, replayed] = at.now.posts();
+    expect(replayed).toEqual(sent);
+    const command = { ...(await candidate([choice])(at.now.side)), operationId: again } as unknown as Command;
+    const placed = { namespace: 'assets', entity: 'AssetCategory', entityId: 'c1', field: 'description' };
+    expect(JSON.parse(sent.body!)).toMatchObject({
+      resolutions: [{ ...placed, choice: 'target' }],
+      meta: { admin: { fingerprint: await requestFingerprint(command) } }
+    });
+    const { candidate: preview } = await at.now.desk.get<TeamPullView>(admin, 'pulls/pr-a');
+    expect(preview).toMatchObject({ conflicts: [], resolutions: [{ ...placed, choice: 'target' }] });
+  });
+
+  it.each([{ choice: 'custom', value: '手填' }, { choice: 'target' }, { choice: 'source' }])(
+    '冲突基线（e2e/support/conflict.ts）的那一串之后，合并者带着选择 $choice 生成预览：结果相同',
+    async choice => {
+      const { done } = await twins();
+      const at = (branch: string) => ({ prId: `pr-${branch}`, expectedRevision: 0 });
+      const branched = async (userId: string, branch: string, before: Records, after: Records) => {
+        await done(userId, push(userId, branch, before, after));
+        await done(userId, () => ({ type: 'pr', id: `pr-${branch}`, ...described(branch), target: 'shared' }));
+        await done(userId, () => ({ type: 'pr_state', status: 'review', ...at(branch) }));
+      };
+      const approvedAndMerged = async (branch: string) => {
+        await done(merger, () => ({ type: 'candidate', ...at(branch), expectedRevision: 1, resolutions: [] }));
+        await done(reviewer, async side => {
+          const { candidateId, expectedSource } = await side.preview(`pr-${branch}`);
+          return { type: 'review', ...at(branch), candidateId, expectedSource, decision: 'approve', reason: '' };
+        });
+        await done(merger, async side => ({
+          type: 'merge',
+          prId: `pr-${branch}`,
+          ...(await side.preview(`pr-${branch}`))
+        }));
+      };
+      await branched(merger, 'seed', {}, start);
+      await approvedAndMerged('seed');
+      await branched(owner, 'a', start, { ...start, c1: category('电脑', '编辑者') });
+      await branched(merger, 'counted', start, { ...start, c1: category('电脑', '合并者') });
+      await approvedAndMerged('counted');
+      const body = await done(merger, candidate([{ key: 'c1/description', ...choice }], 1));
+      expect(body).toMatchObject({ revision: 2 });
+    }
+  );
+
+  const withoutFirst: Records = { c2: start['c2'] };
+  const changedFirst: Records = { ...start, c1: category('电脑', '改过') };
+  it.each([
+    { name: '分支删掉、主干改了的那条', mine: withoutFirst, theirs: changedFirst },
+    { name: '分支改了、主干删掉的那条', mine: changedFirst, theirs: withoutFirst }
+  ])('预览里还没有的整条记录的冲突，$name：按哪一边、手动给出整条、删掉，结果都相同', async ({ mine, theirs }) => {
+    const at = await twins();
+    await conflictedLater(at, mine, theirs);
+    const whole = { key: 'c1/$record', choice: 'custom', value: category('电脑', '手填') };
+    await at.done(merger, candidate([whole]));
+    for (const [index, choice] of [
+      { choice: 'source' },
+      { choice: 'target' },
+      { choice: 'custom', value: null }
+    ].entries())
+      await at.done(merger, candidate([{ key: 'c1/$record', ...choice }], index + 1));
+  });
+
+  it('预览里已经列着的一处与主干随后又改出来的一处一起选：结果相同', async () => {
+    const at = await twins();
+    const listed: Records = { ...start, c1: category('电脑', '乙') };
+    await landed(at, 'seed', {}, start);
+    await at.done(owner, push(owner, 'a', start, { c1: category('电脑', '甲'), c2: category('配件', '甲') }));
+    await landed(at, 'trunk', start, listed);
+    expect(await at.done(owner, submit('a'))).toMatchObject({ conflictCount: 1 });
+    await landed(at, 'again', listed, { ...listed, c2: category('配件', '乙') });
+    const choices = [
+      { key: 'c1/description', choice: 'source' },
+      { key: 'c2/description', choice: 'target' }
+    ];
+    await at.done(owner, candidate(choices));
+  });
+
   it('上面的表加上数据模式正好是走平台的十三种；数据模式只由部署登记，两边同样拒绝', async () => {
     expect([...accepted.map(({ type }) => type), 'schema']).toEqual([...teamCommandTypes]);
     const { both, now } = await twins();
@@ -843,6 +945,44 @@ describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与
       name: '冲突选择指向不明的位置',
       userId: owner,
       command: candidate([{ key: 'gone/name', choice: 'source' }]),
+      reply: { status: 409, body: { error: 'stale', message: '冲突位置已变化，请刷新预览' } }
+    },
+    {
+      name: '预览里还没有的冲突：审核者不能带着选择刷新',
+      setup: describedLater,
+      userId: reviewer,
+      command: candidate([{ key: 'c1/description', choice: 'source' }]),
+      reply: { status: 403, body: { error: 'forbidden' } }
+    },
+    {
+      name: '预览里还没有的冲突：修订号过期先于它',
+      setup: describedLater,
+      userId: merger,
+      command: candidate([{ key: 'c1/description', choice: 'source' }], 7),
+      reply: { status: 409, body: { error: 'stale', details: { current: 0 } } }
+    },
+    {
+      name: '预览里还没有的冲突，与一条不存在的记录一起选',
+      setup: describedLater,
+      userId: merger,
+      command: candidate([
+        { key: 'c1/description', choice: 'source' },
+        { key: 'gone/name', choice: 'source' }
+      ]),
+      reply: { status: 409, body: { error: 'stale', message: '冲突位置已变化，请刷新预览' } }
+    },
+    {
+      name: '记录在两边都有，选的那个字段没有冲突',
+      setup: describedLater,
+      userId: merger,
+      command: candidate([{ key: 'c2/description', choice: 'source' }]),
+      reply: { status: 409, body: { error: 'stale', message: '冲突位置已变化，请刷新预览' } }
+    },
+    {
+      name: '记录在，选的不是平台认的字段名',
+      setup: describedLater,
+      userId: merger,
+      command: candidate([{ key: 'c1/_description', choice: 'source' }]),
       reply: { status: 409, body: { error: 'stale', message: '冲突位置已变化，请刷新预览' } }
     },
     {

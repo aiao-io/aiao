@@ -6,10 +6,12 @@ import type { AdminTeamFetch } from '../../src/client/team-transport.js';
 import { CollaborationError, type Command } from '../../src/model.js';
 import { supabaseReadSource } from '../../src/read-source.js';
 import { CollaborationReader, type WorkspaceEntry } from '../../src/reader.js';
+import { namespaceOf } from '../../src/schema.js';
 import { parseCommand } from '../../src/server/input.js';
 import { adminMessages, teamCodeTable, type TransportOutcome } from '../../src/team-commands/errors.js';
 import { isTeamCommandType } from '../../src/team-commands/families.js';
-import { requestFingerprint, type TeamCommandRequest } from '../../src/team-commands/request.js';
+import { requestFingerprint, taskRef, type TeamCommandRequest } from '../../src/team-commands/request.js';
+import { platformResolutionOf, recordIndexOf, type TeamRecordIndex } from '../../src/team-commands/resolutions.js';
 import { adminFailure, parsed } from './commands.js';
 import { currentAccount, pageFetch, pageStack, retryingGateway } from './members.js';
 import type { StackKeys, WorkspaceKey } from './types.js';
@@ -165,11 +167,61 @@ async function requestFor(
   return translated;
 }
 
-/** 冲突选择指向的位置不在当前预览里（或没有预览）：翻译在本机就拒绝了。 */
-const isUnplaced = (command: Command, error: unknown): command is Extract<Command, { type: 'candidate' }> =>
+/** 带着冲突选择重新生成合并预览。 */
+type Regeneration = Extract<Command, { type: 'candidate' }>;
+/** 冲突选择指向的位置翻不出来：不在当前预览里（或没有预览）时应用就拒绝了，按记录找（{@link indexOf}）也找不到时说法相同。 */
+const isUnplaced = (command: Command, error: unknown): command is Regeneration =>
   command.type === 'candidate' && error instanceof CollaborationError && error.code === 'stale';
-/** 平台上不会有的实体：选择落在它上面时，平台按「冲突位置已变化」拒绝。 */
+/** 平台上不会有的位置：选择落在它上面时，平台按「冲突位置已变化」拒绝。 */
 const nowhere = { namespace: 'public', entity: 'Unplaced', field: null, choice: 'source' } as const;
+/** 冲突键 `记录/字段` 里的记录标识。 */
+const recordIdOf = ({ key }: Regeneration['resolutions'][number]) => key.split('/')[0];
+
+/**
+ * 冲突选择点到的记录各在哪个实体：以这个会话读来源分支与主干此刻的内容，不看预览。哪里都没有的记录、这个会话读不到的，不在索引里。
+ */
+async function indexOf(
+  { reads }: TeamCaller,
+  workspace: WorkspaceEntry,
+  { prId, resolutions }: Regeneration
+): Promise<TeamRecordIndex> {
+  const pull = await reads.pullRequest(workspace, prId);
+  const head = pull && (await reads.refHead(workspace, taskRef(pull.taskId)));
+  if (head === null) return recordIndexOf([]);
+  const { records, schema } = await reads.issueRecords(workspace, head, resolutions.map(recordIdOf));
+  const namespace = namespaceOf(schema);
+  return recordIndexOf(
+    Object.entries(records).flatMap(([entityId, row]) =>
+      row === null ? [] : [{ namespace: namespace(row.entity), entity: row.entity, entityId }]
+    )
+  );
+}
+/** 冲突选择按索引写成平台的位置；有一处找不到，整组换成 {@link nowhere}：这样的命令一定被拒，由平台按它的先后说是哪一种。 */
+function placed(command: Regeneration, index: TeamRecordIndex): readonly object[] {
+  try {
+    return command.resolutions.map(resolution => platformResolutionOf(resolution, index));
+  } catch (error) {
+    if (!isUnplaced(command, error)) throw error;
+    return [{ ...nowhere, entityId: recordIdOf(command.resolutions[0]) }];
+  }
+}
+/**
+ * 应用因为位置不在当前预览里而没有翻的那条：先不带选择翻一遍，再把选择与这条命令自己的指纹写回去。命令入口按主干此刻的内容重新算冲突，
+ * 预览生成之后主干又改了同一处时，用例可以不打开页面就带着选择重新生成；应用要先看到冲突才选得了，预览里没有就不发。
+ */
+async function regenerationOf(
+  caller: TeamCaller,
+  route: CommandRoute,
+  workspace: WorkspaceEntry,
+  command: Regeneration
+): Promise<TeamCommandRequest | null> {
+  const unresolved = await route.prepare(workspace, { ...command, resolutions: [] });
+  if (unresolved === null) return null;
+  const { admin } = unresolved.body['meta'] as { readonly admin: object };
+  const meta = { admin: { ...admin, fingerprint: await requestFingerprint(command) } };
+  const resolutions = placed(command, await indexOf(caller, workspace, command));
+  return { ...unresolved, body: { ...unresolved.body, resolutions, meta } };
+}
 
 /** 没有带预览的批准：平台的解析不收，翻译在本机就拒绝了。 */
 const isBlindApproval = (command: Command): command is Extract<Command, { type: 'review' }> =>
@@ -186,21 +238,21 @@ function missingPreview(error: unknown): never {
 }
 
 /**
- * 翻译一条命令。应用见到指向不明的冲突选择、没有带预览的批准就不发了，绕过界面的用例要的却是服务端的裁决：没有权限、不能改状态、修订号
- * 不符都先于它们（角色越权与审核资格的用例就靠它）。这样的选择换成平台上不会有的位置、这样的批准换成 {@link unreasoned}，照样发出去，
- * 由平台按它的先后拒绝。
+ * 翻译一条命令。应用见到当前预览里没有的冲突选择、没有带预览的批准就不发了，绕过界面的用例要的却是服务端的裁决：
+ * - 冲突选择指着的位置改从记录此刻的内容里找（{@link regenerationOf}）：预览生成之后才出现的冲突照样按所选处理。不存在的记录、不是冲突的
+ *   字段仍发出去，由平台拒绝；没有权限、不能改状态、修订号不符都先于它们（角色越权的用例就靠它）；
+ * - 没有带预览的批准换成 {@link unreasoned} 发出去，由平台按它的先后拒绝（审核资格的用例就靠它）。
  */
 async function translate(
+  caller: TeamCaller,
   route: CommandRoute,
   workspace: WorkspaceEntry,
   command: Command
 ): Promise<TeamCommandRequest> {
   const sent = isBlindApproval(command) ? { ...command, ...unreasoned } : command;
-  const request = await route.prepare(workspace, sent).catch(async (error: unknown) => {
+  const request = await route.prepare(workspace, sent).catch((error: unknown) => {
     if (!isUnplaced(command, error)) throw error;
-    const unresolved = await route.prepare(workspace, { ...command, resolutions: [] });
-    const entityId = command.resolutions[0].key.split('/')[0];
-    return unresolved && { ...unresolved, body: { ...unresolved.body, resolutions: [{ ...nowhere, entityId }] } };
+    return regenerationOf(caller, route, workspace, command);
   });
   if (request === null) throw new Error(`${command.type} 不走平台`);
   return request;
@@ -238,7 +290,7 @@ export async function teamCall(
   try {
     // 服务端收到的是 JSON：没有取值的键不在里面
     const received = parseCommand(JSON.parse(JSON.stringify(command)));
-    const request = await requestFor(caller, workspace, received, () => translate(route, at, received));
+    const request = await requestFor(caller, workspace, received, () => translate(caller, route, at, received));
     const answer = route.send(at, received, request);
     return { status: 200, body: await (isBlindApproval(received) ? answer.catch(missingPreview) : answer) };
   } catch (error) {
