@@ -1,0 +1,120 @@
+{
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "kind": "rollback-drill",
+  "at": "2026-12-22T13:05:04.986Z",
+  "releaseA": "r20261222-123859-fd269ac",
+  "workspace": "rollback-1797944704961",
+  "onA": {
+    "revision": 7,
+    "auditCount": 8,
+    "head": "5b0a8a9b-5c63-4698-bc1f-e55f7c214a61",
+    "records": [
+      "drill-1-category:回滚前的分类"
+    ]
+  },
+  "releaseB": "r20261222-130505-fd269ac",
+  "onB": {
+    "revision": 13,
+    "auditCount": 14,
+    "head": "42cd2650-8d41-4cf5-929d-65f4f8e1e39e",
+    "records": [
+      "drill-1-category:回滚前的分类",
+      "drill-2-category:新版本期间的分类"
+    ]
+  },
+  "afterRollback": {
+    "revision": 13,
+    "auditCount": 14,
+    "head": "42cd2650-8d41-4cf5-929d-65f4f8e1e39e",
+    "records": [
+      "drill-1-category:回滚前的分类",
+      "drill-2-category:新版本期间的分类"
+    ]
+  },
+  "links": {
+    "current": "r20261222-123859-fd269ac",
+    "functions": "r20261222-123859-fd269ac"
+  },
+  "afterRollbackWrite": {
+    "revision": 19,
+    "auditCount": 20,
+    "head": "2e9fb9fd-9216-4bb7-bda3-448171377959",
+    "records": [
+      "drill-1-category:回滚前的分类",
+      "drill-2-category:新版本期间的分类",
+      "drill-3-category:回滚之后的分类"
+    ]
+  },
+  "smoke": "passed",
+  "rollbackRecord": {
+    "release": "r20261222-123859-fd269ac",
+    "result": "rolled_back",
+    "from": "r20261222-130505-fd269ac",
+    "to": "r20261222-123859-fd269ac",
+    "startedAt": "2026-12-22T13:05:42.160Z",
+    "finishedAt": "2026-12-22T13:05:47.229Z",
+    "before": {
+      "current": "r20261222-130505-fd269ac",
+      "functions": "r20261222-130505-fd269ac"
+    },
+    "after": {
+      "current": "r20261222-123859-fd269ac",
+      "functions": "r20261222-123859-fd269ac"
+    },
+    "migrationsKept": [],
+    "health": {
+      "status": "ok",
+      "entry": "edge",
+      "release": "r20261222-123859-fd269ac",
+      "checks": {
+        "database": {
+          "status": "ok",
+          "latencyMs": 24
+        },
+        "auth": {
+          "status": "ok",
+          "latencyMs": 4
+        }
+      }
+    }
+  },
+  "checks": {
+    "newReleaseWentLive": true,
+    "backToPreviousRelease": true,
+    "sharedDataUnchangedByRollback": true,
+    "bothMergesPresent": true,
+    "oldVersionStillWrites": true,
+    "e2eSmokePassed": true
+  },
+  "smokeRuns": [
+    {
+      "kind": "smoke",
+      "release": "r20261222-123859-fd269ac",
+      "functions": "r20261222-123859-fd269ac",
+      "startedAt": "2026-12-22T13:05:47.612Z",
+      "finishedAt": "2026-12-22T13:06:09.354Z",
+      "args": [
+        "--project=smoke-react",
+        "--project=smoke-angular",
+        "--project=smoke-vue"
+      ],
+      "otpExpirySeconds": null,
+      "report": "acceptance/e2e-r20261222-123859-fd269ac-20261222T130547.json",
+      "expected": 3,
+      "unexpected": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "durationMs": 16499,
+      "failures": [],
+      "skippedTests": [],
+      "releaseBefore": "r20261222-123859-fd269ac",
+      "releaseAfter": "r20261222-123859-fd269ac",
+      "releaseVerified": true,
+      "releaseProblems": [],
+      "parity": null,
+      "cleanup": null,
+      "passed": true,
+      "problems": []
+    }
+  ]
+}

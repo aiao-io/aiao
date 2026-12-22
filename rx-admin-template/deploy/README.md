@@ -411,28 +411,28 @@ pnpm nx run admin-collaboration:test-deno
 
 ### 切换后从零重建的证据（ADMIN-US-290 阶段 F）
 
-这一次在**本地预演栈**上做，不是真实环境的部署，与真实 Supabase 的差别见第 9 节。演练由仓库自己的工作流「Admin deploy acceptance」（`.github/workflows/admin-deploy-acceptance.yml`）在 GitHub 的 runner 上、全新的预演栈里跑：代码在 待填：重建用的 commit，运行 待填：运行编号与链接，日期 待填：重建的日期。发布：A 待填：发布 ID、回滚演练里的 B 待填：发布 ID。工作流的制品 `admin-deploy-evidence` 原样归档在 `evidence/local-preview-us290-phase-f/`（待填：归档之后改成链接）；制品里没有的几项另外跑，单列一行。
+这一次在**本地预演栈**上做，不是真实环境的部署，与真实 Supabase 的差别见第 9 节。演练由仓库自己的工作流「Admin deploy acceptance」（`.github/workflows/admin-deploy-acceptance.yml`）在 GitHub 的 runner 上、全新的预演栈里跑：代码在 `fd269aca`，运行 [51058689009](https://github.com/aiao-io/aiao/actions/runs/51058689009)，日期 2026-12-22。发布：A `r20261222-123859-fd269ac`、回滚演练里的 B `r20261222-130505-fd269ac`。工作流的制品 `admin-deploy-evidence` 原样归档在 [`evidence/local-preview-us290-phase-f/`](evidence/local-preview-us290-phase-f/)；制品里没有的几项另外跑，单列一行。
 
 次序与上文[切换后从零重建](#admin-us-290-切换后从零重建)相同；两个基准在工作流里排在备份演练之前。
 
-| 步骤                                 | 证据文件                                             | 结果                                                                 |
-| ------------------------------------ | ---------------------------------------------------- | -------------------------------------------------------------------- |
-| `migration-check`                    | `ac1-migration-check.json`、`ac1-product-schema.sql` | 待填：检查项数与结果                                                 |
-| `deploy-local`（发布 A）             | `ac2-deployments.json`                               | 待填：各步的结果                                                     |
-| `failure-drill`                      | `ac2-failure-drill.json`                             | 待填：注入的步数与结果                                               |
-| `verify-install`                     | 制品里没有，另外跑                                   | 待填：结果（`deploy-local` 第 1 步装完做过同一份核对）               |
-| `env-check`                          | `ac3-env-check.json`                                 | 待填：结果                                                           |
-| `secrets-check`                      | 制品里没有，结果在工作流第 3 步的日志里              | 待填：结果                                                           |
-| `e2e-local -- --otp 20`              | `ac4-otp.json`                                       | 待填：三端各自的结果，`runs` 不是空列表                              |
-| `e2e-local` 三端与 `rls`             | `ac5-e2e.json`                                       | 待填：各项目的用例数与结果，`runs` 不是空列表                        |
-| `retention-check`                    | `ac6-retention.json`                                 | 待填：各命令的 p95 与归档的结果                                      |
-| `monitor-drill`                      | `ac7-monitor.json`                                   | 待填：检查项数与结果                                                 |
-| `rollback-drill`（发布 B，再回到 A） | `ac8-rollback-drill.json`                            | 待填：断言与三端冒烟的结果                                           |
-| `backup-drill`                       | `us270-ac11-backup-drill.json`                       | 待填：表数、序列数与结果                                             |
-| `e2e:guard`                          | 制品里没有，另外跑（另起一次性栈）                   | 待填：运行编号与结果                                                 |
-| `sql-templates-parity`               | 制品里没有，另外跑                                   | 待填：运行编号与结果                                                 |
-| `test-deno`                          | 制品里没有，另外跑（runner 上没有装 Deno，在本机跑） | 代码在 `aa06f780`，2026-12-22，Deno 与 Edge Runtime 各 15 项全部通过 |
-| `benchmark-growth`、`benchmark-edge` | `us270-growth.json`、`us270-ac7-edge-resource.json`  | 待填：各档是否在预算之内                                             |
+| 步骤                                 | 证据文件                                             | 结果                                                                                                                           |
+| ------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `migration-check`                    | `ac1-migration-check.json`、`ac1-product-schema.sql` | 31 项检查全部通过                                                                                                              |
+| `deploy-local`（发布 A）             | `ac2-deployments.json`                               | 8 步全部成功，三端站点与 `/shop/` 都经健康检查                                                                                 |
+| `failure-drill`                      | `ac2-failure-drill.json`                             | 8 步逐步注入失败，共 9 次，每次都停在那一步、线上仍是上一个发布                                                                |
+| `verify-install`                     | 制品里没有，另外跑                                   | 代码在 `c1c1b4b6`，2026-12-22，在本机的一次性 `supabase/postgres` 库上单独跑，通过；`deploy-local` 第 1 步装完也做过同一份核对 |
+| `env-check`                          | `ac3-env-check.json`                                 | 通过：产物里没有密钥，配置各项都对                                                                                             |
+| `secrets-check`                      | 制品里没有，结果在工作流第 3 步的日志里              | 通过（仓库文件与 3 个产物目录）                                                                                                |
+| `e2e-local -- --otp 20`              | `ac4-otp.json`                                       | 三端各 1 例，3 例全部通过，没有跳过与重试                                                                                      |
+| `e2e-local` 三端与 `rls`             | `ac5-e2e.json`                                       | 三端与 `rls` 共 55 例全部通过，没有跳过与重试，三端一致，前后发布标识相同                                                      |
+| `retention-check`                    | `ac6-retention.json`                                 | 归档前后普通命令服务端 p95 至多 18.5 毫秒（预算 50）；归档后审计逐条可查、条数不变                                             |
+| `monitor-drill`                      | `ac7-monitor.json`                                   | 15 项检查全部通过                                                                                                              |
+| `rollback-drill`（发布 B，再回到 A） | `ac8-rollback-drill.json`                            | 6 项断言全部成立：回到 A 之后主干数据不变、还能继续写；三端冒烟通过                                                            |
+| `backup-drill`                       | `us270-ac11-backup-drill.json`                       | 54 张表、16 个序列恢复后与备份时一致，没有意外的恢复错误                                                                       |
+| `e2e:guard`                          | 制品里没有，另外跑（另起一次性栈）                   | 待填：运行编号与结果                                                                                                           |
+| `sql-templates-parity`               | 制品里没有，另外跑                                   | 待填：运行编号与结果                                                                                                           |
+| `test-deno`                          | 制品里没有，另外跑（runner 上没有装 Deno，在本机跑） | 代码在 `aa06f780`，2026-12-22，Deno 与 Edge Runtime 各 15 项全部通过                                                           |
+| `benchmark-growth`、`benchmark-edge` | `us270-growth.json`、`us270-ac7-edge-resource.json`  | 都跑完；一万条改动各档 CPU 都在 1.5 秒之内，最重的一档 1042 毫秒                                                               |
 
 ## 9. 与真实 Supabase 云的差异
 
@@ -457,7 +457,7 @@ pnpm nx run admin-collaboration:test-deno
 
 1. 建 staging 与 production 两个 Supabase 项目，启用非对称 JWT 签名密钥，access token 有效期设为 10～15 分钟，`db-max-rows` ≥ 500，配置真实 SMTP 与验证码模板，开启 Realtime「只允许私有频道」。评估结论：按代码，产品只用私有频道，工作台的变更通知与在线成员（`packages/collaboration/src/client/workspace-feed.ts`）和 Supabase 适配器的数据频道都以 `private: true` 加入，频道授权走 `realtime.messages` 的 RLS（成员能加入、非成员被拒，见 `e2e/deployed-rls.spec.ts`），开启之后只拒绝公开频道，不影响产品；预演栈的租户沿用默认，不开。
 2. 把本手册的 8 步接进真实的发布流水线（CI 里执行同样的 Nx 命令，静态托管用预览部署 + promote 实现第 6～8 步），发布记录写到 CI 的制品或发布系统里。
-3. 在干净的 staging 项目上按发布顺序安装两次（第一次首次安装，第二次走升级）并比对结构导出；ADMIN-US-281 之后 `public` 里有平台的表与函数，结构快照要取装了整个安装集之后的新快照。按迁移文件及其 SHA-256 核对所用基线。`8458ed322` 上的 CI 预演在干净的预演栈上按安装清单装好整个安装集（平台 SQL：`docker/sql` 的 01、02、04 与生产权限脚本，再装 36 个产品迁移，到 `202612130286`），二次执行、注入失败、升级做了一半与恢复的演练全部通过，三端站点与 `/shop/` 下的用户端都经发布前后的核对。[产品结构快照](evidence/local-preview-2026-12-13/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-2026-12-13/ac1-migration-check.json) · [CI 发布验收](https://github.com/aiao-io/aiao/actions/runs/49111420981)。之前的基线（`6d0adf143`，30 个迁移，没有平台 SQL）留在 [`local-preview-2026-12-12/`](evidence/local-preview-2026-12-12/)。ADMIN-US-290 阶段 A 起安装集多了 `rx_team` SQL 01～07 与 `202611290001_team_grants.sql`，迁移清单按安装顺序先列 `rx_team` SQL（名称带 `rx-plugin-team/` 前缀），结构快照另含 `rx_team`：基线换成本地预演栈上 `migration-check` 的导出（[产品结构快照](evidence/local-preview-2026-12-19/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-2026-12-19/ac1-migration-check.json)），比对命令改用这个目录；托管项目的导出同样要带 `--schema=rx_team`。ADMIN-US-290 阶段 M 起成员与邀请改存平台的 `rx_team.members` / `rx_team.invitations`（`admin_private.memberships` 成了兼容视图、`admin_private.invitations` 删掉、新表 `admin_private.member_usage`、两份新迁移 `202612190290_*`），基线换成阶段 M 的导出（[产品结构快照](evidence/local-preview-us290-phase-m/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-us290-phase-m/ac1-migration-check.json)），比对命令改用这个目录；阶段 M 之前的库不能升级上来，要从空库重建（起点 `pre-team-members`）。ADMIN-US-290 阶段 C 起主干记录、版本、引用、变更请求、合并预览、审核与工作台的规则和数据模式都存在平台的 `rx_team`（`admin_private` 的九张存储表与 `public` 里的主干记录表不在，Admin 只留附表与新基线 `202612200290_team_storage.sql`），基线换成阶段 C 的导出（[产品结构快照](evidence/local-preview-us290-phase-c/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-us290-phase-c/ac1-migration-check.json)），比对命令改用这个目录；阶段 C 之前的库不能升级上来，要从空库重建（起点 `pre-team-storage`）。ADMIN-US-290 阶段 E2 起客户端下载版本改读平台的 `rx_team_commit_page()`，阶段 C 为旧客户端留的主干头、主干记录两个只读视图与下发函数不再建，`rx_team_refs` 多一个拒写触发器：阶段 C 的导出里还有那三个对象；阶段 C、E1 装的库同样要从空库重建。阶段 F 从零重建预演栈之后，基线换成那一次的导出：待填：`evidence/local-preview-us290-phase-f/` 两个文件的链接，下面比对命令的目录同时改成它。
+3. 在干净的 staging 项目上按发布顺序安装两次（第一次首次安装，第二次走升级）并比对结构导出；ADMIN-US-281 之后 `public` 里有平台的表与函数，结构快照要取装了整个安装集之后的新快照。按迁移文件及其 SHA-256 核对所用基线。`8458ed322` 上的 CI 预演在干净的预演栈上按安装清单装好整个安装集（平台 SQL：`docker/sql` 的 01、02、04 与生产权限脚本，再装 36 个产品迁移，到 `202612130286`），二次执行、注入失败、升级做了一半与恢复的演练全部通过，三端站点与 `/shop/` 下的用户端都经发布前后的核对。[产品结构快照](evidence/local-preview-2026-12-13/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-2026-12-13/ac1-migration-check.json) · [CI 发布验收](https://github.com/aiao-io/aiao/actions/runs/49111420981)。之前的基线（`6d0adf143`，30 个迁移，没有平台 SQL）留在 [`local-preview-2026-12-12/`](evidence/local-preview-2026-12-12/)。ADMIN-US-290 阶段 A 起安装集多了 `rx_team` SQL 01～07 与 `202611290001_team_grants.sql`，迁移清单按安装顺序先列 `rx_team` SQL（名称带 `rx-plugin-team/` 前缀），结构快照另含 `rx_team`：基线换成本地预演栈上 `migration-check` 的导出（[产品结构快照](evidence/local-preview-2026-12-19/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-2026-12-19/ac1-migration-check.json)），比对命令改用这个目录；托管项目的导出同样要带 `--schema=rx_team`。ADMIN-US-290 阶段 M 起成员与邀请改存平台的 `rx_team.members` / `rx_team.invitations`（`admin_private.memberships` 成了兼容视图、`admin_private.invitations` 删掉、新表 `admin_private.member_usage`、两份新迁移 `202612190290_*`），基线换成阶段 M 的导出（[产品结构快照](evidence/local-preview-us290-phase-m/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-us290-phase-m/ac1-migration-check.json)），比对命令改用这个目录；阶段 M 之前的库不能升级上来，要从空库重建（起点 `pre-team-members`）。ADMIN-US-290 阶段 C 起主干记录、版本、引用、变更请求、合并预览、审核与工作台的规则和数据模式都存在平台的 `rx_team`（`admin_private` 的九张存储表与 `public` 里的主干记录表不在，Admin 只留附表与新基线 `202612200290_team_storage.sql`），基线换成阶段 C 的导出（[产品结构快照](evidence/local-preview-us290-phase-c/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-us290-phase-c/ac1-migration-check.json)），比对命令改用这个目录；阶段 C 之前的库不能升级上来，要从空库重建（起点 `pre-team-storage`）。ADMIN-US-290 阶段 E2 起客户端下载版本改读平台的 `rx_team_commit_page()`，阶段 C 为旧客户端留的主干头、主干记录两个只读视图与下发函数不再建，`rx_team_refs` 多一个拒写触发器：阶段 C 的导出里还有那三个对象；阶段 C、E1 装的库同样要从空库重建。阶段 F 从零重建预演栈之后，基线换成那一次的导出（[产品结构快照](evidence/local-preview-us290-phase-f/ac1-product-schema.sql) · [迁移清单与验收摘要](evidence/local-preview-us290-phase-f/ac1-migration-check.json)），比对命令改用这个目录。
 
    将 `ADMIN_OWNER_DATABASE_URL` 和 `pg_dump` 的连接参数都指向该 staging 项目。使用结构快照头部所列版本的 `pg_dump`，从仓库根执行下列比对。输出字段 `secondMatchesFirst` 和 `firstMatchesBaseline` 分别对应二次迁移与仓库基线的结构一致性。
 
@@ -472,7 +472,7 @@ pnpm nx run admin-collaboration:test-deno
        > "$admin_migration_exports/$admin_migration_round/realtime.sql" || exit 1
    done
    pnpm nx run rx-admin-template:migration-schema-check -- \
-     rx-admin-template/deploy/evidence/local-preview-us290-phase-c \
+     rx-admin-template/deploy/evidence/local-preview-us290-phase-f \
      "$admin_migration_exports/first" "$admin_migration_exports/second"
    ```
 

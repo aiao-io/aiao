@@ -1,0 +1,1341 @@
+{
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "records": [
+    {
+      "release": "r20261222-123859-fd269ac",
+      "result": "released",
+      "startedAt": "2026-12-22T12:38:59.969Z",
+      "finishedAt": "2026-12-22T12:41:01.180Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": null,
+      "error": null,
+      "injected": false,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 4906
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4379
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 7670
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 13262
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "ok",
+          "durationMs": 90303
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 90
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "ok",
+          "durationMs": 453
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "ok",
+          "durationMs": 147
+        }
+      ],
+      "compensations": [],
+      "before": {
+        "current": null,
+        "functions": null
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": null,
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261222-123859-fd269ac",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 21
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 4
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-Dys8eAt6.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-3D46OWQO.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-D1_vKFyg.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "storefront": {
+          "react": {
+            "site": "http://127.0.0.1:4513/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "angular": {
+            "site": "http://127.0.0.1:4514/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "vue": {
+            "site": "http://127.0.0.1:4515/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          }
+        },
+        "isolation": {
+          "react": {
+            "files": 27,
+            "isolation": "ok"
+          },
+          "angular": {
+            "files": 33,
+            "isolation": "ok"
+          },
+          "vue": {
+            "files": 26,
+            "isolation": "ok"
+          }
+        }
+      }
+    },
+    {
+      "release": "r20261222-124102-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:41:02.994Z",
+      "finishedAt": "2026-12-22T12:41:07.903Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 1,
+      "error": "注入的失败：第 1 步（ADMIN_DEPLOY_FAIL_STEP=1）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "failed",
+          "durationMs": 4907,
+          "error": "注入的失败：第 1 步（ADMIN_DEPLOY_FAIL_STEP=1）"
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": null
+    },
+    {
+      "release": "r20261222-124108-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:41:08.087Z",
+      "finishedAt": "2026-12-22T12:41:17.662Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 2,
+      "error": "注入的失败：第 2 步（ADMIN_DEPLOY_FAIL_STEP=2）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 5043
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "failed",
+          "durationMs": 4531,
+          "error": "注入的失败：第 2 步（ADMIN_DEPLOY_FAIL_STEP=2）"
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": null
+    },
+    {
+      "release": "r20261222-124117-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:41:17.768Z",
+      "finishedAt": "2026-12-22T12:41:39.270Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 3,
+      "error": "注入的失败：第 3 步（ADMIN_DEPLOY_FAIL_STEP=3）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 4877
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4458
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "failed",
+          "durationMs": 7778,
+          "error": "注入的失败：第 3 步（ADMIN_DEPLOY_FAIL_STEP=3）"
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261222-123859-fd269ac）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": null
+    },
+    {
+      "release": "r20261222-124139-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:41:39.376Z",
+      "finishedAt": "2026-12-22T12:42:14.666Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 4,
+      "error": "注入的失败：第 4 步（ADMIN_DEPLOY_FAIL_STEP=4）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 5288
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4517
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 7487
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "failed",
+          "durationMs": 13254,
+          "error": "注入的失败：第 4 步（ADMIN_DEPLOY_FAIL_STEP=4）"
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261222-123859-fd269ac）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": null
+    },
+    {
+      "release": "r20261222-124214-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:42:14.768Z",
+      "finishedAt": "2026-12-22T12:42:54.495Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 5,
+      "error": "注入的失败：第 5 步（ADMIN_DEPLOY_FAIL_STEP=5）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 5239
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4431
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 7363
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 13114
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "failed",
+          "durationMs": 4789,
+          "error": "注入的失败：第 5 步（ADMIN_DEPLOY_FAIL_STEP=5）"
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "函数换回上一份产物（r20261222-123859-fd269ac）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": null
+    },
+    {
+      "release": "r20261222-124254-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:42:54.593Z",
+      "finishedAt": "2026-12-22T12:43:34.319Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 6,
+      "error": "注入的失败：第 6 步（ADMIN_DEPLOY_FAIL_STEP=6）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 5250
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4321
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 7359
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 13081
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "ok",
+          "durationMs": 4732
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "failed",
+          "durationMs": 78,
+          "error": "注入的失败：第 6 步（ADMIN_DEPLOY_FAIL_STEP=6）"
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "skipped",
+          "durationMs": 0
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261222-123859-fd269ac）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": null
+    },
+    {
+      "release": "r20261222-124334-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:43:34.415Z",
+      "finishedAt": "2026-12-22T12:44:14.227Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 7,
+      "error": "注入的失败：第 7 步（ADMIN_DEPLOY_FAIL_STEP=7）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 5133
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4372
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 7325
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 13081
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "ok",
+          "durationMs": 4607
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 78
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "failed",
+          "durationMs": 242,
+          "error": "注入的失败：第 7 步（ADMIN_DEPLOY_FAIL_STEP=7）"
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "skipped",
+          "durationMs": 0
+        }
+      ],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261222-123859-fd269ac）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261222-124334-fd269ac",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 11
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 2
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-Dys8eAt6.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-3D46OWQO.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-D1_vKFyg.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "storefront": {
+          "react": {
+            "site": "http://127.0.0.1:4513/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "angular": {
+            "site": "http://127.0.0.1:4514/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "vue": {
+            "site": "http://127.0.0.1:4515/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          }
+        },
+        "isolation": {
+          "react": {
+            "files": 27,
+            "isolation": "ok"
+          },
+          "angular": {
+            "files": 33,
+            "isolation": "ok"
+          },
+          "vue": {
+            "files": 26,
+            "isolation": "ok"
+          }
+        }
+      }
+    },
+    {
+      "release": "r20261222-124414-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:44:14.318Z",
+      "finishedAt": "2026-12-22T12:44:53.100Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 8,
+      "error": "注入的失败：第 8 步（ADMIN_DEPLOY_FAIL_STEP=8）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 4775
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4200
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 7156
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 12715
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "ok",
+          "durationMs": 4570
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 79
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "ok",
+          "durationMs": 266
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "failed",
+          "durationMs": 0,
+          "error": "注入的失败：第 8 步（ADMIN_DEPLOY_FAIL_STEP=8）"
+        }
+      ],
+      "compensations": [
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261222-123859-fd269ac）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261222-124414-fd269ac",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 10
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 1
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-Dys8eAt6.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-3D46OWQO.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-D1_vKFyg.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "storefront": {
+          "react": {
+            "site": "http://127.0.0.1:4513/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "angular": {
+            "site": "http://127.0.0.1:4514/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "vue": {
+            "site": "http://127.0.0.1:4515/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          }
+        },
+        "isolation": {
+          "react": {
+            "files": 27,
+            "isolation": "ok"
+          },
+          "angular": {
+            "files": 33,
+            "isolation": "ok"
+          },
+          "vue": {
+            "files": 26,
+            "isolation": "ok"
+          }
+        }
+      }
+    },
+    {
+      "release": "r20261222-124453-fd269ac",
+      "result": "failed",
+      "startedAt": "2026-12-22T12:44:53.196Z",
+      "finishedAt": "2026-12-22T12:45:31.886Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": 8,
+      "error": "注入的失败：第 8 步的 switched 注入点（ADMIN_DEPLOY_FAIL_STEP=8，ADMIN_DEPLOY_FAIL_POINT=switched）",
+      "injected": true,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 4983
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4182
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 7206
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 12561
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "ok",
+          "durationMs": 4574
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 73
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "ok",
+          "durationMs": 248
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "failed",
+          "durationMs": 1,
+          "error": "注入的失败：第 8 步的 switched 注入点（ADMIN_DEPLOY_FAIL_STEP=8，ADMIN_DEPLOY_FAIL_POINT=switched）"
+        }
+      ],
+      "compensations": [
+        {
+          "name": "current 换回切换前的发布（r20261222-123859-fd269ac）",
+          "status": "ok"
+        },
+        {
+          "name": "撤掉 staged 预览链接",
+          "status": "ok"
+        },
+        {
+          "name": "函数换回上一份产物（r20261222-123859-fd269ac）",
+          "status": "ok"
+        }
+      ],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "restored": true,
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261222-124453-fd269ac",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 9
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 2
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-Dys8eAt6.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-3D46OWQO.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-D1_vKFyg.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "storefront": {
+          "react": {
+            "site": "http://127.0.0.1:4513/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "angular": {
+            "site": "http://127.0.0.1:4514/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "vue": {
+            "site": "http://127.0.0.1:4515/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          }
+        },
+        "isolation": {
+          "react": {
+            "files": 27,
+            "isolation": "ok"
+          },
+          "angular": {
+            "files": 33,
+            "isolation": "ok"
+          },
+          "vue": {
+            "files": 26,
+            "isolation": "ok"
+          }
+        }
+      }
+    },
+    {
+      "release": "r20261222-130505-fd269ac",
+      "result": "released",
+      "startedAt": "2026-12-22T13:05:05.570Z",
+      "finishedAt": "2026-12-22T13:05:41.816Z",
+      "git": {
+        "commit": "fd269acad8ad7e9425e60e74c064664c39a0538e",
+        "dirty": false,
+        "platformChanges": []
+      },
+      "failedStep": null,
+      "error": null,
+      "injected": false,
+      "steps": [
+        {
+          "n": 1,
+          "name": "安装（平台日志 SQL、rx_team SQL、产品迁移与安装集核对）",
+          "status": "ok",
+          "durationMs": 4992
+        },
+        {
+          "n": 2,
+          "name": "设专用角色口令",
+          "status": "ok",
+          "durationMs": 4620
+        },
+        {
+          "n": 3,
+          "name": "构建并部署函数",
+          "status": "ok",
+          "durationMs": 7559
+        },
+        {
+          "n": 4,
+          "name": "初始化",
+          "status": "ok",
+          "durationMs": 13599
+        },
+        {
+          "n": 5,
+          "name": "构建三端与用户端产物",
+          "status": "ok",
+          "durationMs": 4997
+        },
+        {
+          "n": 6,
+          "name": "发布 release 目录",
+          "status": "ok",
+          "durationMs": 78
+        },
+        {
+          "n": 7,
+          "name": "健康检查",
+          "status": "ok",
+          "durationMs": 257
+        },
+        {
+          "n": 8,
+          "name": "原子切换 current",
+          "status": "ok",
+          "durationMs": 143
+        }
+      ],
+      "compensations": [],
+      "before": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-130505-fd269ac",
+        "functions": "r20261222-130505-fd269ac"
+      },
+      "restored": null,
+      "health": {
+        "function": {
+          "status": "ok",
+          "entry": "edge",
+          "release": "r20261222-130505-fd269ac",
+          "checks": {
+            "database": {
+              "status": "ok",
+              "latencyMs": 12
+            },
+            "auth": {
+              "status": "ok",
+              "latencyMs": 1
+            }
+          }
+        },
+        "auth": 200,
+        "rest": 200,
+        "realtime": 200,
+        "react": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-Dys8eAt6.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "angular": {
+          "index": "ok",
+          "route": "ok",
+          "script": "main-3D46OWQO.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "vue": {
+          "index": "ok",
+          "route": "ok",
+          "script": "/assets/index-D1_vKFyg.js",
+          "config": "ok",
+          "rewrite": "ok"
+        },
+        "storefront": {
+          "react": {
+            "site": "http://127.0.0.1:4513/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "angular": {
+            "site": "http://127.0.0.1:4514/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          },
+          "vue": {
+            "site": "http://127.0.0.1:4515/shop/",
+            "index": "ok",
+            "base": "ok",
+            "route": "ok",
+            "script": "main-QFLDOQUW.js",
+            "serviceWorker": "ok",
+            "config": "ok"
+          }
+        },
+        "isolation": {
+          "react": {
+            "files": 27,
+            "isolation": "ok"
+          },
+          "angular": {
+            "files": 33,
+            "isolation": "ok"
+          },
+          "vue": {
+            "files": 26,
+            "isolation": "ok"
+          }
+        }
+      }
+    },
+    {
+      "release": "r20261222-123859-fd269ac",
+      "result": "rolled_back",
+      "from": "r20261222-130505-fd269ac",
+      "to": "r20261222-123859-fd269ac",
+      "startedAt": "2026-12-22T13:05:42.160Z",
+      "finishedAt": "2026-12-22T13:05:47.229Z",
+      "before": {
+        "current": "r20261222-130505-fd269ac",
+        "functions": "r20261222-130505-fd269ac"
+      },
+      "after": {
+        "current": "r20261222-123859-fd269ac",
+        "functions": "r20261222-123859-fd269ac"
+      },
+      "migrationsKept": [],
+      "health": {
+        "status": "ok",
+        "entry": "edge",
+        "release": "r20261222-123859-fd269ac",
+        "checks": {
+          "database": {
+            "status": "ok",
+            "latencyMs": 24
+          },
+          "auth": {
+            "status": "ok",
+            "latencyMs": 4
+          }
+        }
+      }
+    }
+  ]
+}

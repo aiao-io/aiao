@@ -1,0 +1,772 @@
+{
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据；逻辑备份恢复到同一服务器上的新库，不是平台的每日物理备份与按时间点恢复",
+  "kind": "backup-drill",
+  "at": "2026-12-22T13:07:58.871Z",
+  "release": "r20261222-123859-fd269ac",
+  "source": {
+    "database": "postgres",
+    "user": "supabase_admin",
+    "format": "pg_dump --format=custom（同一快照上算摘要）"
+  },
+  "restoreDatabase": "admin_restore_drill",
+  "scope": {
+    "schemas": [
+      "public",
+      "admin_private",
+      "rx_team"
+    ],
+    "tables": [
+      "auth.users",
+      "auth.identities"
+    ]
+  },
+  "allowedRestoreFailures": [
+    {
+      "extension": "pg_cron",
+      "schema": "cron",
+      "reason": "pg_cron 只能建在 cron.database_name 指定的库（postgres）里，恢复库里建扩展报 can only create extension in database；作业定义随之不恢复"
+    },
+    {
+      "extension": "pg_net",
+      "schema": "net",
+      "reason": "pg_net 的后台进程只服务 pg_net.database_name 指定的库（postgres）；恢复库里没建成时，net 下的请求队列与响应表随之不恢复"
+    }
+  ],
+  "steps": [
+    {
+      "name": "备份：导出快照、pg_dump 整库、同一快照上算摘要",
+      "seconds": 0.261
+    },
+    {
+      "name": "建恢复库 admin_restore_drill（template0）",
+      "seconds": 0.124
+    },
+    {
+      "name": "恢复：pg_restore",
+      "seconds": 0.793
+    },
+    {
+      "name": "恢复库上算摘要",
+      "seconds": 0.116
+    },
+    {
+      "name": "清理：删除 admin_restore_drill 与备份文件",
+      "seconds": 0.288
+    }
+  ],
+  "backupSeconds": 0.131,
+  "backup": {
+    "snapshot": "0000004B-00000096-1",
+    "digestSeconds": 0.028
+  },
+  "dumpBytes": 841343,
+  "tocEntries": 1320,
+  "tableCount": 54,
+  "rowCount": 41,
+  "sequenceCount": 16,
+  "restoreSeconds": 0.793,
+  "restore": {
+    "exitCode": 0,
+    "ignoredReported": 0,
+    "allowedErrors": [],
+    "unexpectedErrors": [],
+    "notices": [],
+    "warnings": [],
+    "unparsed": []
+  },
+  "tables": {
+    "admin_private.audit_archive": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.candidate_meta": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.cart_keys": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.cart_limits": {
+      "backup": {
+        "rows": 1,
+        "md5": "586fe0ca197b2ba4d6dd5b915b8bd833"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "586fe0ca197b2ba4d6dd5b915b8bd833"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.cart_writes": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.catalog_item_ids": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.checkout_limits": {
+      "backup": {
+        "rows": 1,
+        "md5": "36ac1e5a0591883fb6688a6d96a01106"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "36ac1e5a0591883fb6688a6d96a01106"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.checkout_placements": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.comments": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.member_usage": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.notifications": {
+      "backup": {
+        "rows": 1,
+        "md5": "f9cfbde1006e4cca66bae63c224965ec"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "f9cfbde1006e4cca66bae63c224965ec"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.operations": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.order_limits": {
+      "backup": {
+        "rows": 1,
+        "md5": "8a4d9b9ae22ccf117c0e004eb4b89ef2"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "8a4d9b9ae22ccf117c0e004eb4b89ef2"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.order_receipts": {
+      "backup": {
+        "rows": 1,
+        "md5": "ee426973e1e224775dbc776d76e3601a"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "ee426973e1e224775dbc776d76e3601a"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.pull_meta": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.review_meta": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.schema_meta": {
+      "backup": {
+        "rows": 1,
+        "md5": "c73808c18a56203f22545b3b2ec7ba9e"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "c73808c18a56203f22545b3b2ec7ba9e"
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.task_comparisons": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.task_states": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.tasks": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.threads": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "admin_private.workspaces": {
+      "backup": {
+        "rows": 1,
+        "md5": "9c0b1fe919de8e665691a5e1876a78c8"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "9c0b1fe919de8e665691a5e1876a78c8"
+      },
+      "restoredMatchesBackup": true
+    },
+    "auth.identities": {
+      "backup": {
+        "rows": 2,
+        "md5": "e8f3f9b5c6ad0c100b1cd2fac744c783"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "e8f3f9b5c6ad0c100b1cd2fac744c783"
+      },
+      "restoredMatchesBackup": true
+    },
+    "auth.users": {
+      "backup": {
+        "rows": 2,
+        "md5": "226fc04a872f9814e1acf7b8c520c288"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "226fc04a872f9814e1acf7b8c520c288"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_audit": {
+      "backup": {
+        "rows": 6,
+        "md5": "0f8e0f49f9e7fdcf6d94a51394b1b929"
+      },
+      "restored": {
+        "rows": 6,
+        "md5": "0f8e0f49f9e7fdcf6d94a51394b1b929"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_changes": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_order_items": {
+      "backup": {
+        "rows": 1,
+        "md5": "fc950f5a3c9fc4c5ff364718eca54ac9"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "fc950f5a3c9fc4c5ff364718eca54ac9"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_orders": {
+      "backup": {
+        "rows": 1,
+        "md5": "9a9dca110b5503d0b18cf6654e49171a"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "9a9dca110b5503d0b18cf6654e49171a"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.admin_workspace_versions": {
+      "backup": {
+        "rows": 1,
+        "md5": "9286c2445e22db309738b7c601fcbd78"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "9286c2445e22db309738b7c601fcbd78"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.published_catalog_items": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rx_backend": {
+      "backup": {
+        "rows": 1,
+        "md5": "2a4403247a2f372045035f11a4d8b482"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "2a4403247a2f372045035f11a4d8b482"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rx_branch": {
+      "backup": {
+        "rows": 1,
+        "md5": "8fde5a0d88af115ec6678ec06ee9606c"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "8fde5a0d88af115ec6678ec06ee9606c"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rx_branch_owner": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rx_change": {
+      "backup": {
+        "rows": 2,
+        "md5": "3e43335f08e9ba56128cd4d4461f8f2f"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "3e43335f08e9ba56128cd4d4461f8f2f"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rx_change_history": {
+      "backup": {
+        "rows": 2,
+        "md5": "07bc0c200985bea47daf60d1d62d4eae"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "07bc0c200985bea47daf60d1d62d4eae"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.rx_sync_entity": {
+      "backup": {
+        "rows": 5,
+        "md5": "0b6b03c1152e4ebc4dde8a05da7b5ae4"
+      },
+      "restored": {
+        "rows": 5,
+        "md5": "0b6b03c1152e4ebc4dde8a05da7b5ae4"
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.storefront_cart_items": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "public.storefront_my_orders": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.audit": {
+      "backup": {
+        "rows": 1,
+        "md5": "d69eaaf3e0e811827a29cfe9c29ea301"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "d69eaaf3e0e811827a29cfe9c29ea301"
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.candidates": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.commit_changes": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.commit_operations": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.commits": {
+      "backup": {
+        "rows": 1,
+        "md5": "dbb4489d16a55c2c99856c3db7539aed"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "dbb4489d16a55c2c99856c3db7539aed"
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.invitations": {
+      "backup": {
+        "rows": 2,
+        "md5": "61cfffa1f6380b25aabd92a5e6d94953"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "61cfffa1f6380b25aabd92a5e6d94953"
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.members": {
+      "backup": {
+        "rows": 2,
+        "md5": "d3ddef0446dde4888d1b9fb6d22a5b88"
+      },
+      "restored": {
+        "rows": 2,
+        "md5": "d3ddef0446dde4888d1b9fb6d22a5b88"
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.pull_operations": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.pulls": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.records": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.refs": {
+      "backup": {
+        "rows": 1,
+        "md5": "aede451a3aa3cc909a920a8316ebe125"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "aede451a3aa3cc909a920a8316ebe125"
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.reviews": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.schema_versions": {
+      "backup": {
+        "rows": 1,
+        "md5": "62343c1b801af0cbf6c18550745e318a"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "62343c1b801af0cbf6c18550745e318a"
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.teams": {
+      "backup": {
+        "rows": 1,
+        "md5": "60c4af3165952016060ae2099d34b2fe"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "60c4af3165952016060ae2099d34b2fe"
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.trunk_commits": {
+      "backup": {
+        "rows": 0,
+        "md5": null
+      },
+      "restored": {
+        "rows": 0,
+        "md5": null
+      },
+      "restoredMatchesBackup": true
+    },
+    "rx_team.workbenches": {
+      "backup": {
+        "rows": 1,
+        "md5": "7cddb463247d800d28ad137c30b4f5fc"
+      },
+      "restored": {
+        "rows": 1,
+        "md5": "7cddb463247d800d28ad137c30b4f5fc"
+      },
+      "restoredMatchesBackup": true
+    }
+  },
+  "sequences": {
+    "admin_private.candidate_meta_seq_seq": {
+      "backup": "62",
+      "restored": "62",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.comments_seq_seq": {
+      "backup": "221",
+      "restored": "221",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.customer_order_number": {
+      "backup": null,
+      "restored": null,
+      "restoredMatchesBackup": true
+    },
+    "admin_private.notifications_seq_seq": {
+      "backup": "10127",
+      "restored": "10127",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.task_comparisons_seq_seq": {
+      "backup": null,
+      "restored": null,
+      "restoredMatchesBackup": true
+    },
+    "admin_private.tasks_seq_seq": {
+      "backup": "61",
+      "restored": "61",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.threads_seq_seq": {
+      "backup": "215",
+      "restored": "215",
+      "restoredMatchesBackup": true
+    },
+    "public.admin_audit_seq_seq": {
+      "backup": "50716",
+      "restored": "50716",
+      "restoredMatchesBackup": true
+    },
+    "public.rx_change_history_id_seq": {
+      "backup": "2",
+      "restored": "2",
+      "restoredMatchesBackup": true
+    },
+    "public.rx_change_id_seq": {
+      "backup": "2",
+      "restored": "2",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.audit_seq_seq": {
+      "backup": "159",
+      "restored": "159",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.commits_seq_seq": {
+      "backup": "201",
+      "restored": "201",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.invitations_seq_seq": {
+      "backup": "69",
+      "restored": "69",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.members_seq_seq": {
+      "backup": "156",
+      "restored": "156",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.pulls_seq_seq": {
+      "backup": "47",
+      "restored": "47",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.reviews_seq_seq": {
+      "backup": "33",
+      "restored": "33",
+      "restoredMatchesBackup": true
+    }
+  },
+  "cleanup": {
+    "restoreDatabaseDropped": true,
+    "dumpFileRemoved": true,
+    "keptDump": null,
+    "errors": []
+  },
+  "checks": {
+    "drillCompleted": true,
+    "backupHasData": true,
+    "digestCoversScope": true,
+    "dumpReadable": true,
+    "restoreErrorsAllowed": true,
+    "restoredMatchesBackup": true,
+    "sequencesMatch": true,
+    "restoreDatabaseDropped": true,
+    "dumpFileRemoved": true
+  }
+}

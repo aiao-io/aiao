@@ -1,0 +1,285 @@
+{
+  "note": "基准自己起的临时 PostgreSQL 与 edge-runtime 容器（与预演栈同一镜像）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "generatedAt": "2026-12-22T13:06:23.549Z",
+  "environment": {
+    "node": "v26.15.0",
+    "postgresImage": "supabase/postgres:17.6.1.136",
+    "records": 1000,
+    "sharedRecords": 0,
+    "changedRecordsPerCommit": 5,
+    "bulkChangedRecords": 100,
+    "commands": [
+      "thread"
+    ],
+    "samples": 7
+  },
+  "label": "admin-deploy-acceptance",
+  "checkpoints": [
+    {
+      "commits": 10,
+      "stateTextBytes": 250,
+      "stateStoredBytes": 159,
+      "rowBytes": {
+        "pr": 492,
+        "version": 104,
+        "taskRef": 208
+      },
+      "snapshotBytes": 2237,
+      "snapshotParts": {
+        "teamId": 38,
+        "appId": 8,
+        "name": 18,
+        "revision": 1,
+        "schemaVersion": 1,
+        "head": 38,
+        "root": 38,
+        "policy": 94,
+        "members": 326,
+        "invitations": 265,
+        "tasks": 513,
+        "prs": 356,
+        "previews": 218,
+        "earlier": 27,
+        "notices": 41,
+        "auditCount": 1,
+        "usage": 31,
+        "quota": 32
+      },
+      "sharedRecordsBytes": 60,
+      "historyPageBytes": 2341,
+      "commitRows": 11,
+      "commitChangeRows": 1045,
+      "sharedRows": 0,
+      "tableRows": {
+        "threads": 7,
+        "comments": 7,
+        "reviews": 0,
+        "notifications": 1,
+        "operations": 8,
+        "audit": 14
+      },
+      "commitStoreBytes": 565248,
+      "snapshotMs": 8,
+      "historyMs": 1.8,
+      "commandMs": 10,
+      "commandWalBytes": 4736,
+      "commands": {
+        "thread": {
+          "ms": 10,
+          "walBytes": 4736
+        }
+      },
+      "uploadMsPerCommit": 9,
+      "upload100Ms": 17.6,
+      "candidateMerge100Ms": 50,
+      "bulkChanges": {
+        "records": 100,
+        "uploadMs": 17.6,
+        "candidateMs": 18.9,
+        "mergeMs": 30.9,
+        "candidateAndMergeMs": 50
+      }
+    },
+    {
+      "commits": 50,
+      "stateTextBytes": 250,
+      "stateStoredBytes": 159,
+      "rowBytes": {
+        "pr": 492,
+        "version": 104,
+        "taskRef": 208
+      },
+      "snapshotBytes": 9735,
+      "snapshotParts": {
+        "teamId": 38,
+        "appId": 8,
+        "name": 18,
+        "revision": 2,
+        "schemaVersion": 1,
+        "head": 38,
+        "root": 38,
+        "policy": 94,
+        "members": 326,
+        "invitations": 265,
+        "tasks": 3901,
+        "prs": 2729,
+        "previews": 218,
+        "earlier": 27,
+        "notices": 1776,
+        "auditCount": 2,
+        "usage": 31,
+        "quota": 32
+      },
+      "sharedRecordsBytes": 53819,
+      "historyPageBytes": 11621,
+      "commitRows": 65,
+      "commitChangeRows": 2645,
+      "sharedRows": 700,
+      "tableRows": {
+        "threads": 14,
+        "comments": 14,
+        "reviews": 7,
+        "notifications": 22,
+        "operations": 22,
+        "audit": 71
+      },
+      "commitStoreBytes": 1327104,
+      "snapshotMs": 9,
+      "historyMs": 3.3,
+      "commandMs": 10,
+      "commandWalBytes": 4736,
+      "commands": {
+        "thread": {
+          "ms": 9.9,
+          "walBytes": 4736
+        }
+      },
+      "uploadMsPerCommit": 3,
+      "upload100Ms": 16.5,
+      "candidateMerge100Ms": 51.9,
+      "bulkChanges": {
+        "records": 100,
+        "uploadMs": 16.5,
+        "candidateMs": 19,
+        "mergeMs": 33.1,
+        "candidateAndMergeMs": 51.9
+      }
+    },
+    {
+      "commits": 100,
+      "stateTextBytes": 250,
+      "stateStoredBytes": 159,
+      "rowBytes": {
+        "pr": 492,
+        "version": 104,
+        "taskRef": 208
+      },
+      "snapshotBytes": 17261,
+      "snapshotParts": {
+        "teamId": 38,
+        "appId": 8,
+        "name": 18,
+        "revision": 3,
+        "schemaVersion": 1,
+        "head": 38,
+        "root": 38,
+        "policy": 94,
+        "members": 326,
+        "invitations": 265,
+        "tasks": 7297,
+        "prs": 5114,
+        "previews": 218,
+        "earlier": 27,
+        "notices": 3517,
+        "auditCount": 3,
+        "usage": 33,
+        "quota": 32
+      },
+      "sharedRecordsBytes": 108379,
+      "historyPageBytes": 11665,
+      "commitRows": 129,
+      "commitChangeRows": 4295,
+      "sharedRows": 1400,
+      "tableRows": {
+        "threads": 21,
+        "comments": 21,
+        "reviews": 14,
+        "notifications": 43,
+        "operations": 36,
+        "audit": 128
+      },
+      "commitStoreBytes": 2162688,
+      "snapshotMs": 7,
+      "historyMs": 4.3,
+      "commandMs": 9,
+      "commandWalBytes": 4736,
+      "commands": {
+        "thread": {
+          "ms": 9.2,
+          "walBytes": 4736
+        }
+      },
+      "uploadMsPerCommit": 3,
+      "upload100Ms": 16.4,
+      "candidateMerge100Ms": 50.2,
+      "bulkChanges": {
+        "records": 100,
+        "uploadMs": 16.4,
+        "candidateMs": 19.6,
+        "mergeMs": 30.7,
+        "candidateAndMergeMs": 50.2
+      }
+    },
+    {
+      "commits": 200,
+      "stateTextBytes": 250,
+      "stateStoredBytes": 159,
+      "rowBytes": {
+        "pr": 492,
+        "version": 104,
+        "taskRef": 208
+      },
+      "snapshotBytes": 24800,
+      "snapshotParts": {
+        "teamId": 38,
+        "appId": 8,
+        "name": 18,
+        "revision": 3,
+        "schemaVersion": 1,
+        "head": 38,
+        "root": 38,
+        "policy": 94,
+        "members": 326,
+        "invitations": 265,
+        "tasks": 10699,
+        "prs": 7508,
+        "previews": 218,
+        "earlier": 27,
+        "notices": 5260,
+        "auditCount": 3,
+        "usage": 33,
+        "quota": 32
+      },
+      "sharedRecordsBytes": 163539,
+      "historyPageBytes": 11715,
+      "commitRows": 243,
+      "commitChangeRows": 6195,
+      "sharedRows": 2100,
+      "tableRows": {
+        "threads": 28,
+        "comments": 28,
+        "reviews": 21,
+        "notifications": 64,
+        "operations": 50,
+        "audit": 186
+      },
+      "commitStoreBytes": 3129344,
+      "snapshotMs": 8,
+      "historyMs": 6.3,
+      "commandMs": 10,
+      "commandWalBytes": 4712,
+      "commands": {
+        "thread": {
+          "ms": 9.5,
+          "walBytes": 4712
+        }
+      },
+      "uploadMsPerCommit": 4,
+      "upload100Ms": 16.1,
+      "candidateMerge100Ms": 53.9,
+      "bulkChanges": {
+        "records": 100,
+        "uploadMs": 16.1,
+        "candidateMs": 21.6,
+        "mergeMs": 30.8,
+        "candidateAndMergeMs": 53.9
+      }
+    }
+  ],
+  "contention": {
+    "commits": 200,
+    "idleCommandMs": 10,
+    "readers": 4,
+    "contendedCommandMs": 24
+  }
+}

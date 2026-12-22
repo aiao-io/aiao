@@ -1,0 +1,175 @@
+{
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "kind": "retention",
+  "at": "2026-12-22T13:04:12.396Z",
+  "release": "r20261222-123859-fd269ac",
+  "scale": {
+    "receipts": 20000,
+    "expired": 5000,
+    "audit": 50000,
+    "notices": 10000
+  },
+  "policy": {
+    "afterDays": 90,
+    "keepLatest": 20000
+  },
+  "budgets": {
+    "commandMs": 50,
+    "teamPageBytes": 51200
+  },
+  "rounds": 100,
+  "seedMs": 2426,
+  "expiredBefore": 5000,
+  "commandsBefore": {
+    "thread": {
+      "server": {
+        "count": 100,
+        "p50": 11.5,
+        "p95": 17,
+        "max": 21
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 14.3,
+        "p95": 20.5,
+        "max": 27.8
+      }
+    },
+    "read_notice": {
+      "server": {
+        "count": 100,
+        "p50": 9.2,
+        "p95": 12.3,
+        "max": 51.1
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 11.8,
+        "p95": 16.1,
+        "max": 130.1
+      }
+    },
+    "subscribe": {
+      "server": {
+        "count": 100,
+        "p50": 9.5,
+        "p95": 12.4,
+        "max": 16.4
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 12.1,
+        "p95": 16.2,
+        "max": 19.8
+      }
+    }
+  },
+  "teamPageBefore": {
+    "ms": 211,
+    "pageBytes": 11448,
+    "responseBytes": 8342,
+    "requests": 7,
+    "unread": 4899,
+    "auditCount": 50105
+  },
+  "idempotency": {
+    "original": {
+      "status": 200,
+      "body": {
+        "taskId": "retry-task",
+        "head": "01a29dda-329c-7696-8b05-7f39aa7c56c0"
+      }
+    },
+    "within29Days": {
+      "status": 200,
+      "body": {
+        "head": "01a29dda-329c-7696-8b05-7f39aa7c56c0",
+        "taskId": "retry-task"
+      },
+      "sameResult": true
+    },
+    "tasksAfterRetry": 1,
+    "beyond31Days": {
+      "status": 409,
+      "error": "exists",
+      "message": "分支标识已存在"
+    }
+  },
+  "expiredAfter": 1,
+  "archive": {
+    "hotBefore": 50106,
+    "hotAfter": 20000,
+    "archived": 30106,
+    "pagesIdentical": true,
+    "recentIdentical": true,
+    "byPrIdentical": true,
+    "events": 50106,
+    "walkMsBefore": 2532,
+    "walkMsAfter": 4678,
+    "archiveCommandMs": 5807,
+    "oldestHotEvent": "2026-10-11T21:58:09.776Z"
+  },
+  "commandsAfter": {
+    "thread": {
+      "server": {
+        "count": 100,
+        "p50": 11.7,
+        "p95": 18.5,
+        "max": 53
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 14.2,
+        "p95": 20.9,
+        "max": 125.7
+      }
+    },
+    "read_notice": {
+      "server": {
+        "count": 100,
+        "p50": 8.5,
+        "p95": 11.7,
+        "max": 15.4
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 10.7,
+        "p95": 14.3,
+        "max": 17.5
+      }
+    },
+    "subscribe": {
+      "server": {
+        "count": 100,
+        "p50": 9.2,
+        "p95": 16.2,
+        "max": 49.5
+      },
+      "endToEnd": {
+        "count": 100,
+        "p50": 11.4,
+        "p95": 18.3,
+        "max": 129.8
+      }
+    }
+  },
+  "teamPageAfter": {
+    "ms": 203,
+    "pageBytes": 11928,
+    "responseBytes": 8514,
+    "requests": 7,
+    "unread": 4798,
+    "auditCount": 50207
+  },
+  "auditCountUnchanged": true,
+  "checks": {
+    "commandsWithinBudget": true,
+    "teamPageWithinBudget": true,
+    "retryReturnsOriginal": true,
+    "expiredRetryIsNewRequest": true,
+    "expiredReceiptsCleaned": true,
+    "archiveMovedEvents": true,
+    "archivedStillQueryable": true,
+    "auditCountUnchanged": true
+  }
+}
