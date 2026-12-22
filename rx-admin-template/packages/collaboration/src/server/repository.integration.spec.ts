@@ -2438,7 +2438,6 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     const after = (await pool.query<{ lsn: string }>('SELECT pg_current_wal_lsn() AS lsn')).rows[0].lsn;
     return Number((await pool.query('SELECT pg_wal_lsn_diff($1, $2) AS bytes', [after, before])).rows[0].bytes);
   }
-  const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
   it('keeps the WAL of an ordinary command bounded and the touched rows the same size however long the history grows', async () => {
     const { seed, op } = await freshWorkspace('bounded-wal');
@@ -2446,11 +2445,12 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       let head = await seededTask(seed, op, 'task');
       let content: Records = { task: { entity: 'AssetCategory', fields: { name: 'task' } } };
       await op({ type: 'pr', id: 'pr', taskId: 'task', title: 'PR', description: '', target: 'shared' });
-      // 量的是整个实例的 WAL 位置之差：个别一次会多出约 4 KB（不是历史变长带来的，变长之前也有）。多量几次，中位数才不受它们左右
+      // 取几次里最少的一次：插入恰好写满一个索引页时要把它分成两页，那一次多出约 4 KB，变长之前也有，一段时间里甚至能占到一多半；
+      // 命令自己写的字节随历史变长的话，每一次都会变多，最少的一次也藏不住
       const sample = async () => {
         const values: number[] = [];
         for (let index = 0; index < 21; index++) values.push(await walOf(() => op(comment('pr', 'measured'))));
-        return median(values);
+        return Math.min(...values);
       };
       const governance = async () =>
         Number(
