@@ -10,7 +10,7 @@ export { reportedViolations };
 /**
  * 共享记录在新清单下的违规明细：先看结构，实体不在清单里报在 `$record` 上、字段不在清单里逐个报出；
  * 结构都符合时再按新清单检查全部记录。结构不符的记录无法再按关联与唯一性检查，所以有结构问题时只报结构问题。
- * 引擎的 `schema` 命令与阶段 C 的部署登记（`lifted-commands.ts` 的 `deploySchema()`）共用。
+ * 引擎的 `schema` 命令与部署登记（`schema-deploy.ts` 的 `deploySchema()`）共用。
  *
  * @param schema - 新清单
  * @param records - 主干的全部记录

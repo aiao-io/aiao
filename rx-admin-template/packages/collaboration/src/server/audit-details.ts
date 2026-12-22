@@ -215,7 +215,7 @@ export const auditFields: { readonly [T in AuditedCommand]: AuditFieldSpec<T> } 
     ],
     derived: (state, command) => ({ approvedBy: mergeApprovers(state, command) })
   },
-  // 批准并合并（ADMIN-US-263 AC#5）：引擎按 `review` 与 `merge` 两条审计写下（`engine.ts` 的 `auditedSteps()`），这一项只在两步的白名单之外
+  // 批准并合并（ADMIN-US-263 AC#5）：按 `review` 与 `merge` 两条审计写下（`settle.ts` 的 `auditedSteps()`），这一项只在两步的白名单之外
   // 有人直接按它取详情时用，取法同两者的并集
   approve_merge: {
     command: ['prId', 'candidateId', 'expectedSource', 'expectedTarget', 'reason', 'expectedRevision'],
