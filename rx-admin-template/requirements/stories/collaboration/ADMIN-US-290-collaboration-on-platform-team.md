@@ -212,7 +212,7 @@ capabilities:
   - 等价：金样的 28 个场景、214 步经组合入口在 PostgreSQL 上重放，结果 待填：金样重放的结果与差异条数。
   - C24 复测（D-46，`bench/team-storage.bench.ts`，做法同阶段 C）：单客户端 p50 / p95 上传 待填：毫秒，送审 待填：毫秒，重新生成预览 待填：毫秒，批准 待填：毫秒，合并 待填：毫秒，相对阶段 C 之前的倍数 待填：倍数；并发调整权限的最长一次 待填：毫秒（上限 2 秒）；判定 待填：是否在预算之内，超出时负责人的决定。
 - 阶段 F（AC#16）。预演栈从零重建，步骤见部署手册第 8 节「ADMIN-US-290 切换后从零重建」，日期 待填：重建的日期。
-  - `migration-check` 待填：检查项数与结果；`deploy-local` 发布 A 待填：发布 ID；`verify-install`、`env-check`、`failure-drill`、`retention-check`、`monitor-drill` 待填：各项结果；`e2e-local` 三端与 `rls` 待填：各项目的用例数与结果。
+  - `migration-check` 待填：检查项数与结果；`deploy-local` 发布 A 待填：发布 ID；`verify-install`、`env-check`、`secrets-check`、`failure-drill`、`retention-check`、`monitor-drill` 待填：各项结果；`e2e-local -- --otp 20` 待填：三端验证码登录的结果；`e2e-local` 三端与 `rls` 待填：各项目的用例数与结果。
   - `rollback-drill` 以切换后的首个发布为 A：发布 B 待填：发布 ID，回到 A 待填：断言与三端冒烟的结果；`backup-drill` 待填：结果。
   - 误授权演练 `e2e:guard`、`sql-templates-parity` 与 `test-deno` 待填：结果。
   - 产品结构快照与摘要放在部署目录 `deploy/evidence/local-preview-us290-phase-f/`（待填：导出之后改成链接）。
