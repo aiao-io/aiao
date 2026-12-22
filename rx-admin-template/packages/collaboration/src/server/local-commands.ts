@@ -42,7 +42,7 @@ import type { AdminCommandStore } from './team-app-store.js';
 import { adminTeamDatabase } from './team-database.js';
 import { adminTeamExtension } from './team-extension.js';
 
-/** 执行 Admin 命令的一方：仓储与 {@link LocalCommands} 都是，造数与计时的代码不必知道是哪一个。 */
+/** 执行 Admin 命令的一方，十六种与十三种都收：造数与计时的代码只认它，不必知道命令由哪边执行。 */
 export interface CommandExecutor {
   /**
    * 执行一条命令。
@@ -59,7 +59,7 @@ export interface CommandExecutor {
 /** {@link LocalCommands} 的装配项。 */
 export interface LocalCommandOptions<X> {
   /** 执行 Admin 自己的命令的仓储 */
-  readonly repository: CommandExecutor;
+  readonly repository: Pick<CollaborationRepository, 'operation'>;
   /** 平台引擎的存储 */
   readonly database: TeamPullDatabase<X>;
   /** 平台事务里的 Admin 扩展 */
@@ -148,7 +148,13 @@ export class LocalCommands<X> implements CommandExecutor {
     const refused = refusing(command);
     const facts = await factsOf(command, this.reads(user, partition), {}).catch(refused);
     const { call, path, body } = await teamRequestOf(command, facts);
-    const context: TeamPullContext<X> = { database, extension, userId: user.id, partition };
+    const context: TeamPullContext<X> = {
+      database,
+      extension,
+      userId: user.id,
+      partition,
+      onlyActiveReviewersBlock: true
+    };
     // 平台解析的是入口读到的 JSON：没有取值的键不在里面
     const received: unknown = JSON.parse(JSON.stringify(body));
     return async () =>

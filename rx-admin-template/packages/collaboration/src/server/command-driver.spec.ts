@@ -408,6 +408,35 @@ describe('同一串命令经平台的处理函数与进程内的引擎', () => {
     expect(desk.head('tasks/t1')).toBe(commit.commitId);
   });
 
+  it('在进程内的选项同命令入口：退回修改的审核者失去审核权之后，他的退回修改不再拦住合并', async () => {
+    const desk = await open();
+    const { afterCommand } = echo;
+    const local = new LocalCommands({
+      repository: { operation: vi.fn() },
+      database: desk.database,
+      extension: { afterCommand }
+    });
+    const named = operationIds();
+    const run = (data: Record<string, unknown>, id: string = user.id) =>
+      local.operation({ ...user, id }, teamId, appId, named(data));
+    const expectedTarget = desk.head('shared');
+    const { head: expectedSource } = await branched(desk);
+    await run({ type: 'policy', stages: [], expectedVersion: 1 });
+    await run({ type: 'pr', id: 'p1', taskId: 't1', title: '标题', description: '', target: 'shared' });
+    await run({ type: 'pr_state', prId: 'p1', status: 'review', expectedRevision: 0 });
+    const { candidateId } = await run({ type: 'candidate', prId: 'p1', expectedRevision: 1, resolutions: [] });
+    const verdict = { type: 'review', prId: 'p1', candidateId, expectedSource, expectedRevision: 0 };
+    await run({ ...verdict, decision: 'request_changes', reason: '价格不对' }, deskMembers.reviewer);
+    const merge = { type: 'merge', prId: 'p1', candidateId, expectedSource, expectedTarget };
+    await expect(run(merge)).rejects.toMatchObject({
+      code: 'review',
+      message: '存在未解除的退回修改'
+    });
+    desk.database.member(teamId, deskMembers.reviewer, ['read']);
+    expect(await run(merge)).toMatchObject({ command: 'merge' });
+    expect(desk.head('shared')).not.toBe(expectedTarget);
+  });
+
   /** 平台的解析就拒绝的命令：引擎的事务还没开始。 */
   const unparsable: readonly { readonly data: Record<string, unknown>; readonly message: string }[] = [
     {
