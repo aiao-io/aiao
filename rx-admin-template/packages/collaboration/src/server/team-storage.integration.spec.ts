@@ -1147,6 +1147,29 @@ describe('删工作区：一并删这个分区的平台存储（team_cleanup）'
       teams: 0
     });
   });
+
+  it('一条语句删掉同一个团队的几个工作区：每个分区的平台存储都删完了才删团队', async () => {
+    const teamId = `cccc-${randomUUID()}`;
+    for (const appId of ['assets', 'side-app'])
+      await new CollaborationRepository(db.pool).initialize({
+        teamId,
+        appId,
+        name: '临时',
+        bootstrapKey: randomUUID(),
+        admin,
+        schema: assetSchema
+      });
+    for (const table of ['public.admin_audit', 'public.admin_workspace_versions', 'admin_private.workspaces'])
+      await db.pool.query(`DELETE FROM ${table} WHERE team_id = $1`, [teamId]);
+    const left = await db.pool.query(
+      `SELECT (SELECT count(*)::int FROM rx_team.commits WHERE team_id = $1) AS commits,
+         (SELECT count(*)::int FROM rx_team.workbenches WHERE team_id = $1) AS workbenches,
+         (SELECT count(*)::int FROM rx_team.members WHERE team_id = $1) AS members,
+         (SELECT count(*)::int FROM rx_team.teams WHERE team_id = $1) AS teams`,
+      [teamId]
+    );
+    expect(left.rows[0]).toEqual({ commits: 0, workbenches: 0, members: 0, teams: 0 });
+  });
 });
 
 describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真正的 PostgreSQL 上（阶段 E2 构建计划 §3.6、§6.2，T23）', () => {

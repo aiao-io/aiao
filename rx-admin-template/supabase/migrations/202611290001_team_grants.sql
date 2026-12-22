@@ -57,8 +57,8 @@ GRANT EXECUTE ON FUNCTION public.rx_team_invite(text, text, text, text[], bigint
   public.rx_team_set_permissions(text, text, text[], integer),
   public.rx_team_leave(text) TO authenticated;
 
--- 工作区删除时清理团队（见文件开头第二节）：只管删除。先删这个分区在 Admin 附表里的行与平台存储（子表在前）；还有别的工作区时到此为止；
--- 最后一个工作区删掉时再锁团队行，删邀请、成员与团队行。
+-- 工作区删除时清理团队（见文件开头第二节）：只管删除。先删这个分区在 Admin 附表里的行与平台存储（子表在前）；还有别的工作区，或者
+-- 同一条语句删掉的别的工作区还没清完时到此为止；最后一个清完时再锁团队行，删邀请、成员与团队行。
 CREATE OR REPLACE FUNCTION admin_private.team_cleanup()
 RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
@@ -80,7 +80,9 @@ BEGIN
   DELETE FROM rx_team.commit_operations x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
   DELETE FROM rx_team.commit_changes x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
   DELETE FROM rx_team.commits x WHERE x.team_id = OLD.team_id AND x.app_id = OLD.app_id;
-  IF EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = OLD.team_id) THEN
+  -- 一条语句删掉团队的几个工作区时，行触发器在它们都删掉之后才逐个执行：别的分区还有提交，就留给那一个工作区的触发器删团队
+  IF EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = OLD.team_id)
+    OR EXISTS (SELECT 1 FROM rx_team.commits c WHERE c.team_id = OLD.team_id) THEN
     RETURN NULL;
   END IF;
   PERFORM 1 FROM rx_team.teams t WHERE t.team_id = OLD.team_id FOR UPDATE;
