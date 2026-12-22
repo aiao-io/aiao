@@ -204,7 +204,12 @@ export interface Sending {
  * 对不上。
  */
 export interface CommandSender {
-  /** 发出去，交回换成命令入口形状的响应：HTTP 状态与正文，拒绝时正文是 `{error, message, details}`（见 {@link answerOf}）。 */
+  /**
+   * 发出去，交回换成命令入口形状的响应：状态与正文，拒绝时正文是 `{error, message, details}`（见 {@link answerOf}）。
+   *
+   * 走 Admin 命令入口的命令，状态就是响应的 HTTP 状态。带令牌的平台命令不是：它由换回来的 Admin 错误码推出，平台以 400、404 或 413 拒绝的
+   * 也是 409（见 `team-golden-deltas.testing.ts`），响应的真实状态不由重放核对。
+   */
   readonly send: (sending: Sending) => Promise<Answer>;
   /** 工作台此刻留下的回执条数，数这条路径写回执的地方：一步录下的是它的增量。 */
   readonly receipts: (pool: pg.Pool, bench: Bench) => Promise<number>;
