@@ -2,14 +2,15 @@
  * 已登记分支的改名、归档、恢复与删除（ADMIN-US-253 步骤二，AC#7～AC#12 与 AC#16 的服务端断言，契约 C09「状态与转换」）：四条命令只有
  * 分支的当前所有者且有编辑权才能发（管理员不例外），非所有者先于任何状态判定得到 forbidden；已删除、已合并、已被接替的分支一律以 state
  * 拒绝；归档与删除要求名下没有进行中的变更请求；修订号不符按 stale 拒绝。已归档与已删除的分支不能推送、建与重开变更请求、送审、一键合并与
- * 更新，另存为新分支照常放行。这里在内存引擎上跑完整的命令流程（加载、规划、执行与写回）；比较交换与并发裁决在
- * `repository.integration.spec.ts` 的真实 PostgreSQL 上。
+ * 更新，另存为新分支照常放行。这里在内存里的整套服务端上跑完整的命令流程：这四条由引擎执行，推送、送审与合并等走平台的命令入口与常设扩展；
+ * 比较交换与并发裁决在 `repository.integration.spec.ts` 的真实 PostgreSQL 上。
  */
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type Records, type Workspace } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
@@ -23,12 +24,18 @@ let serial = 0;
 const fresh = (prefix: string) => `${prefix}-${++serial}`;
 const now = 1000;
 const env = () => ({ now, id: () => fresh('generated') });
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack | MemoryWorkspace>();
 const space = (state: Workspace) => spaces.get(state)!;
 
-/** 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核。 */
-async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace> {
-  const workspace = MemoryWorkspace.create(
+/**
+ * 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核。缺省走平台的命令入口与常设扩展，
+ * `Kind` 是只跑引擎的那一种时不经平台。
+ */
+async function create(
+  protection: 'none' | 'review' = 'none',
+  Kind: typeof AdminTestStack | typeof MemoryWorkspace = AdminTestStack
+): Promise<Workspace> {
+  const workspace = Kind.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema, protection },
     env()
   );
@@ -342,7 +349,9 @@ describe('已登记分支的改名、归档、恢复与删除（ADMIN-US-253 步
   });
 
   it('四条命令只加载这条分支与它名下的变更请求，按平台的锁顺序取锁（ADMIN-US-290 阶段 C，构建计划 §6）：改名锁调用者与分支引用、再读名下的变更请求；归档、恢复与删除先锁团队行（与建变更请求、送审串行），再锁调用者、名下的变更请求与分支引用', async () => {
-    const state = await create();
+    // 核对的是引擎的加载器：四条命令是 Admin 自己的，不走平台的命令入口，整套服务端也不记它们读了什么、锁了什么
+    const state = await create('none', MemoryWorkspace);
+    const workspace = space(state) as MemoryWorkspace;
     await pushed(state, 'b', '乙');
     await pushed(state, 'other', '别的分支');
     // 按 C09 的转换表依次走一遍：改名 → 归档 → 恢复 → 删除，四条命令各断言一次加载顺序
@@ -361,8 +370,8 @@ describe('已登记分支的改名、归档、恢复与删除（ADMIN-US-253 步
     for (const build of builds) {
       const command = build();
       await act(state, command);
-      expect(space(state).lastCalls, command.type).toEqual(calls[command.type]);
-      expect(Object.keys(space(state).lastLoaded!.tasks), command.type).toEqual(['b']);
+      expect(workspace.lastCalls, command.type).toEqual(calls[command.type]);
+      expect(Object.keys(workspace.lastLoaded!.tasks), command.type).toEqual(['b']);
     }
   });
 });
