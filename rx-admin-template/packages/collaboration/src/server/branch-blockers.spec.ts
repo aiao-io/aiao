@@ -614,6 +614,28 @@ describe('来源链有深度上限、在取锁之前一次读完（RV-01a239c809
     expect(lockedPulls(space)).toEqual(['cr-d']);
   });
 
+  it('合并放行时往返次数同样不随来源链深度变化：守卫之后还要核对的合并阻塞也按标识一次读完来源链', async () => {
+    const allowed: string[][][] = [];
+    for (const depth of [1, 12]) {
+      const space = await blockedA();
+      const deepest = await forkChain(space, 'tiaojia', depth);
+      await dismiss(space, 'cr-a', admin);
+      await resolve(space, 't-a', jia);
+      await submit(space, 'cr-d', '最深一层 D', deepest);
+      await merge(space, 'cr-d', admin);
+      expect(space.state.prs['cr-d'].status).toBe('merged');
+      const merged = space.lastCalls;
+      const other = await blockedA();
+      await forkChain(other, 'tiaojia', depth);
+      await dismiss(other, 'cr-a', admin);
+      await resolve(other, 't-a', jia);
+      const { prId } = await mergeBranch(other, deepest);
+      expect(other.state.prs[String(prId)]).toMatchObject({ taskId: deepest, status: 'merged' });
+      allowed.push([[...merged], [...other.lastCalls]]);
+    }
+    expect(allowed[1]).toEqual(allowed[0]);
+  });
+
   it('分支或变更请求不存在时不取锁：一键合并与合并以 not_found 拒绝，加载只读了来源链或变更请求所属的分支', async () => {
     const space = create('none');
     const unknownBranch = {

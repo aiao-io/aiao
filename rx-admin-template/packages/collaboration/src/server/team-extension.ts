@@ -29,7 +29,7 @@ import type {
   TeamServerExtension
 } from '@aiao/rx-plugin-team/server';
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
-import { lineageBlockers, lineageLimit, lineageOf, lineageTooLong, type BlockingReview } from '../approval.js';
+import { lineageBlockers, lineageLimit, lineageOf, lineageTooLong } from '../approval.js';
 import { applyChanges, revertChanges } from '../changes.js';
 import {
   demand,
@@ -38,17 +38,15 @@ import {
   type Commit,
   type CommitMeta,
   type Member,
-  type PullRequest,
   type Records,
   type SchemaManifest,
   type Workspace
 } from '../model.js';
-import { taskRef } from '../team-commands/request.js';
 import { editTask } from './access.js';
 import { demandUploadFields } from './input.js';
 import { quotaGuard } from './quota.js';
 import { RetryCommand } from './store.js';
-import type { AdminAppStore, AdminCommandStore, GuardedRequest, TeamTaskRow } from './team-app-store.js';
+import type { AdminAppStore, AdminCommandStore, GuardedRequest, LineageFacts } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminRefusal, guarded } from './team-errors.js';
 import { stepsOf } from './team-events.js';
@@ -71,6 +69,7 @@ import {
   assertOpen,
   declaredOrigin,
   mergeMessage,
+  pullStatusOf,
   registrationGuards,
   uploadHeadGuards,
   uploadTaskGuards,
@@ -331,64 +330,28 @@ async function beforeOpenPull(
   });
 }
 
-/** 一条分支沿来源链往回的分支登记行（至多读到来源链的深度上限之外一条，用来判断是否超过上限）。 */
-async function lineageRows(app: AdminAppStore, partition: TeamCommitPartition, taskId: string): Promise<TeamTaskRow[]> {
-  const rows: TeamTaskRow[] = [];
-  let next: string | null = taskId;
-  while (next !== null && rows.length <= lineageLimit + 1 && !rows.some(row => row.id === next)) {
-    const [row] = await app.tasks(partition, [next]);
-    if (row === undefined) break;
-    rows.push(row);
-    next = row.originTaskId ?? row.succeededFrom;
-  }
-  return rows;
+/**
+ * 只读的钩子拿到的 Admin 存储总带着 {@link AdminCommandStore} 的读法：阶段 C 的命令入口只给可写的那一份套了一层（`lifted-commands.ts`）。两个
+ * 接口合成一个之后删掉。
+ */
+function fullStore(app: AdminAppStore): AdminCommandStore {
+  if (!('lineage' in app)) throw new Error('a read hook got an Admin store without the reads of a whole command');
+  return app as AdminCommandStore;
 }
 
-/** 平台 PR 的状态在 Admin 里的写法（拦截项只看是不是已合并）。 */
-const statusOf = (pull: TeamPull): PullRequest['status'] =>
-  pull.state === 'open' ?
-    pull.draft === true ?
-      'draft'
-    : 'review'
-  : pull.state;
-
 /**
- * 一条分支连同来源链上仍拦着合并的退回修改与必须处理的讨论（`approval.ts` 的 `lineageBlockers()`，与引擎同一份规则）。只读平台的 PR、
- * 审核与成员和 Admin 的讨论：组合命令里刚建的 PR 与刚写的审核要到 `afterCommand` 才有附表，这里用不着它们。
+ * 一条分支连同来源链上仍拦着合并的退回修改与必须处理的讨论（`approval.ts` 的 `lineageBlockers()`，与引擎同一份规则）。审核记录跨变更请求按
+ * 写入的先后排好：同一名审核者在几条变更请求上的结论以最后写下的为准。
  */
 async function lineageBlocking(
   context: TeamPullHookContext<AdminAppStore>,
-  rows: readonly TeamTaskRow[],
-  taskId: string
+  { prs, reviews, threads }: LineageFacts,
+  chain: readonly string[]
 ) {
-  const { app, reads, partition } = context;
-  const tasks = Object.fromEntries(rows.map(row => [row.id, row]));
-  const chain = lineageOf(tasks, taskId).slice(0, lineageLimit + 1);
-  const branches: Pick<PullRequest, 'id' | 'status'>[][] = [];
-  const written: { readonly seq: number; readonly review: BlockingReview }[] = [];
-  for (const id of chain) {
-    const prs: Pick<PullRequest, 'id' | 'status'>[] = [];
-    for (const pullId of await app.pullIdsOf(partition, taskRef(id))) {
-      const pull = await reads.readPull(partition, pullId);
-      if (pull === null) throw new Error(`pull ${pullId} vanished`);
-      prs.push({ id: pull.pullId, status: statusOf(pull) });
-      const found = await reads.readReviews(partition, pullId);
-      for (const { seq, reviewerId, verdict: decision, dismissedReviewerId } of found) {
-        const dismissed = dismissedReviewerId === null ? {} : { dismissedReviewerId };
-        written.push({ seq, review: { prId: pullId, reviewerId, decision, ...dismissed } });
-      }
-    }
-    branches.push(prs);
-  }
-  // 同一名审核者在几条变更请求上的结论以最后写下的为准：按平台的审核序号跨变更请求排好，才能交给规则
-  const reviews = written.sort((a, b) => a.seq - b.seq).map(({ review }) => review);
+  const branches = chain.slice(0, lineageLimit + 1).map(taskId => prs.filter(pr => pr.taskId === taskId));
   const reviewers = [...new Set(reviews.map(review => review.reviewerId))].sort();
   const members = Object.fromEntries(
     [...(await context.members(reviewers)).values()].map(member => [member.userId, memberOf(member)])
-  );
-  const threads = await app.threads(
-    partition,
-    branches.flat().map(pr => pr.id)
   );
   return lineageBlockers(members, branches, reviews, threads);
 }
@@ -408,11 +371,11 @@ async function mergeBlockers(
 ): Promise<TeamExtensionBlocker[]> {
   const { app, partition } = context;
   const taskId = branchOf(pull.sourceRef);
-  const rows = await lineageRows(app, partition, taskId);
+  const facts = await fullStore(app).lineage(partition, taskId);
+  const chain = lineageOf(Object.fromEntries(facts.tasks.map(task => [task.id, task])), taskId);
   const found: TeamExtensionBlocker[] = [];
-  const tasks = Object.fromEntries(rows.map(row => [row.id, row]));
-  if (lineageTooLong(lineageOf(tasks, taskId))) found.push({ reason: 'ext:lineage', details: { limit: lineageLimit } });
-  const { reviews, threads } = await lineageBlocking(context, rows, taskId);
+  if (lineageTooLong(chain)) found.push({ reason: 'ext:lineage', details: { limit: lineageLimit } });
+  const { reviews, threads } = await lineageBlocking(context, facts, chain);
   const sentBack = reviews.map(({ prId, reviewerId }) => ({ prId, reviewerId }));
   if (reviews.length > 0) found.push({ reason: 'ext:sent_back', details: listed('reviews', sentBack) });
   const threadIds = threads.map(thread => thread.id);
@@ -508,7 +471,7 @@ async function demandSameStatus(
   for (const { pullId } of touches) {
     const pull = await reads.readPull(partition, pullId);
     if (pull === null) throw new Error(`pull ${pullId} vanished`);
-    if (statusOf(pull) !== before.prs[pullId].status) throw new RetryCommand('PRs of the task changed');
+    if (pullStatusOf(pull) !== before.prs[pullId].status) throw new RetryCommand('PRs of the task changed');
   }
 }
 

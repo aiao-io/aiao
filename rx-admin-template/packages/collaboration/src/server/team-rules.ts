@@ -1016,6 +1016,17 @@ function taskIdOf(sourceRef: string): string {
 }
 
 /**
+ * 平台 PR 的状态在 Admin 里的写法：打开的按草稿与否分成两种。
+ *
+ * @param pull - 平台的 PR
+ * @returns Admin 的状态
+ */
+export const pullStatusOf = ({ state, draft }: Pick<TeamPull, 'state' | 'draft'>): PullRequest['status'] =>
+  state !== 'open' ? state
+  : draft === true ? 'draft'
+  : 'review';
+
+/**
  * 平台的 PR 加 `pull_meta` 翻成 Admin 的变更请求：状态由平台的状态与草稿推导，修订号、当前预览与订阅者取附表，自动合并取平台的。
  *
  * @param pull - 平台的 PR
@@ -1023,12 +1034,6 @@ function taskIdOf(sourceRef: string): string {
  * @returns Admin 的变更请求
  */
 export function pullRequestOf(pull: TeamPull, meta: PullMeta): PullRequest {
-  const status =
-    pull.state === 'open' ?
-      pull.draft === true ?
-        'draft'
-      : 'review'
-    : pull.state;
   return {
     id: pull.pullId,
     taskId: taskIdOf(pull.sourceRef),
@@ -1036,7 +1041,7 @@ export function pullRequestOf(pull: TeamPull, meta: PullMeta): PullRequest {
     title: pull.title,
     description: pull.description ?? '',
     target: 'shared',
-    status,
+    status: pullStatusOf(pull),
     revision: meta.revision,
     candidateId: meta.candidateId,
     subscribers: [...meta.subscribers],

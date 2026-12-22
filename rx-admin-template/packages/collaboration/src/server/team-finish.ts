@@ -275,8 +275,9 @@ function createdBy(events: readonly TeamCommandEvent[]) {
 }
 
 /**
- * 平台那一步执行之后重读状态：执行之前读过的 PR、分支、候选、审核与讨论按标识重读，加上平台新建的 PR、候选与有新审核的 PR；首次推送另读
- * 新登记的分支。历史预览基准不变（批准不改它们），照搬。
+ * 平台那一步执行之后重读状态：执行之前读过的 PR、候选、审核与讨论按标识重读，加上平台新建的 PR、候选与有新审核的 PR。分支只有推送改得动
+ * （头与版本作者，首次推送连登记）：重读推送的那一条，其余照搬执行之前读到的，读取次数因此与来源链的深度无关。历史预览基准不变（批准不改
+ * 它们），照搬。
  *
  * @param loader - 同一个事务里局部状态为空的加载器
  * @param before - 执行之前的状态
@@ -295,10 +296,9 @@ export async function reloadedState(
   if (!(await loader.workbench()))
     throw new Error(`workbench ${before.teamId}/${before.appId} vanished during the command`);
   const created = createdBy(events);
-  const tasks = new Set([...Object.keys(before.tasks), ...(command.type === 'upload' ? [command.taskId] : [])]);
+  Object.assign(loader.state.tasks, structuredClone(before.tasks));
   await loader.prs([...Object.keys(before.prs), ...created.prIds]);
-  for (const taskId of tasks) await loader.task(taskId, 'none');
-  for (const pr of Object.values(loader.state.prs)) if (!tasks.has(pr.taskId)) await loader.task(pr.taskId, 'none');
+  if (command.type === 'upload') await loader.task(command.taskId, 'none');
   await loader.candidates([...Object.keys(before.candidates), ...created.candidateIds]);
   await loader.reviewsFor([...before.reviews.map(item => item.prId), ...created.reviewPrIds]);
   await loader.threads([...new Set([...Object.keys(before.threads), ...threadIds])]);

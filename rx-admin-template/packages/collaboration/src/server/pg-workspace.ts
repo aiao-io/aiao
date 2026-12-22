@@ -38,6 +38,7 @@ import {
 } from '../rows.js';
 import { taskRef } from '../team-commands/request.js';
 import { stepOperationId } from './encoding.js';
+import { lineageChain } from './pg-lineage.js';
 import type { Effects } from './plan.js';
 import { broadcastOf } from './signal.js';
 import type { AuditEntry, RowChanges, ThreadComment, ThreadRow, WorkspaceChanges } from './state-changes.js';
@@ -110,20 +111,10 @@ interface ReceiptRow {
 }
 
 /**
- * 分支（`$3`）的来源链，一条递归查询一次读出（RV-01a239c809df74599b501219fa5b274d）：沿另存所依据的分支（`origin_task_id`）或被它接替的分支
- * （`succeeded_from`，ADMIN-US-256，与 `approval.ts` 的 `originOf()` 同一口径）走，`depth` 是第几条来源分支（这条分支本身为 0），最多走到
- * 第 `$4` 条；`seen` 是走过的分支，成环时每条只走一次。每一步按主键找来源分支，读的行数只与上限有关。按 `depth` 从近到远排好；分支头读
- * 平台的引用 `tasks/<分支>`。来源链不加锁，状态行在同一条语句里连着读（已删除的来源分支照样在链上，ADMIN-US-253）。
+ * 来源链（{@link lineageChain}）上各条分支的登记与状态，按 `depth` 从近到远排好；分支头读平台的引用 `tasks/<分支>`。来源链不加锁，状态行在
+ * 同一条语句里连着读（已删除的来源分支照样在链上，ADMIN-US-253）。
  */
-const lineageSelect = `WITH RECURSIVE chain AS (
-    SELECT t.id, coalesce(t.origin_task_id, t.succeeded_from) AS origin, 0 AS depth, ARRAY[t.id] AS seen
-    FROM admin_private.tasks t
-    WHERE t.team_id = $1 AND t.app_id = $2 AND t.id = $3
-    UNION ALL
-    SELECT t.id, coalesce(t.origin_task_id, t.succeeded_from), chain.depth + 1, chain.seen || t.id FROM chain
-    JOIN admin_private.tasks t ON t.team_id = $1 AND t.app_id = $2 AND t.id = chain.origin
-    WHERE chain.depth < $4 AND t.id <> ALL (chain.seen)
-  )
+const lineageSelect = `WITH RECURSIVE ${lineageChain}
   SELECT t.id, t.base, t.origin_task_id, t.succeeded_from, t.origin_base, r.head, s.name, s.owner_id, s.archived_at,
     s.deleted_at, s.revision AS state_revision, s.changed_at AS state_changed_at, s.changed_by AS state_changed_by,
     s.past_owners, s.version_authors, s.transfer_to, s.transfer_by, s.transfer_at

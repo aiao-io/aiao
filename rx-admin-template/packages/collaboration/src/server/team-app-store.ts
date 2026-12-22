@@ -10,9 +10,10 @@
  * 阶段 E2（构建计划 §3.3、X20、X27）起另有 {@link AdminCommandStore}：钩子承担整条命令时用的写法——`pull_meta` 的原子写法、通知与审计、
  * 版本行与广播，以及引擎用的加载器与写回（PostgreSQL 的在 `pg-workspace.ts`，内存的在这里）。
  */
+import type { TeamReview } from '@aiao/rx-plugin-team';
 import type { TeamAppMode, TeamCommitPartition, TeamHookReads, TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
 import type { MemoryTeamExtension } from '@aiao/rx-plugin-team/testing';
-import { lineageLimit, originOf } from '../approval.js';
+import { lineageLimit, originOf, type BlockingReview } from '../approval.js';
 import { uuidv7 } from '../commit.js';
 import {
   CollaborationError,
@@ -40,6 +41,7 @@ import {
 import { commentOf, threadOf, type CommentRow, type TaskRow, type ThreadRow } from '../rows.js';
 import { parseSchemaManifest } from '../schema.js';
 import { taskRef } from '../team-commands/request.js';
+import { lineageFactsSelect, type LineageRows } from './pg-lineage.js';
 import {
   assertAdminOnly,
   emptyState,
@@ -64,6 +66,7 @@ import type { RefLock } from './store.js';
 import {
   policyOf,
   pullRequestOf,
+  pullStatusOf,
   reviewOf,
   storedCandidateOf,
   type CandidateMeta,
@@ -148,6 +151,21 @@ export interface AdminAppStore {
   newId(): string;
 }
 
+/**
+ * 一条分支连同来源链上各条分支，判定合并的拦截项要看的行（{@link AdminCommandStore.lineage}）：只有判定要用的几列，不带讨论的评论与审核的
+ * 附表——组合命令里刚建的变更请求与刚写的审核要到 `afterCommand` 才有附表。
+ */
+export interface LineageFacts {
+  /** 来源链上的分支，从这条分支起由近到远，至多到来源链的深度上限；分支没有登记时为空 */
+  readonly tasks: readonly Pick<Task, 'id' | 'originTaskId' | 'succeededFrom'>[];
+  /** 这些分支名下的全部变更请求（任何状态） */
+  readonly prs: readonly Pick<PullRequest, 'id' | 'taskId' | 'status'>[];
+  /** 这些变更请求上的审核记录，按写入的先后（平台的审核序号）跨变更请求排好 */
+  readonly reviews: readonly BlockingReview[];
+  /** 这些变更请求上未解决的必须处理讨论，按创建的先后 */
+  readonly threads: readonly Pick<Thread, 'id' | 'prId' | 'required' | 'resolved'>[];
+}
+
 /** `pull_meta` 的原子写法除了修订号加一还改什么：不给 `candidateId` 时当前预览不动，给 `null` 清掉，给标识换成它。 */
 export interface PullMetaPatch {
   readonly candidateId?: string | null;
@@ -209,6 +227,15 @@ export interface AdminCommandStore extends AdminAppStore {
    * @returns 写回
    */
   writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter;
+  /**
+   * 判定一条分支的合并拦截项要看的行：来源链、链上各条分支名下的变更请求、它们的审核记录与未解决的必须处理讨论，一次读完——往返次数与来源链
+   * 的深度、变更请求的条数都无关（ADMIN-US-262 的技术笔记，RV-01a239c809df74599b501219fa5b274d）。
+   *
+   * @param partition - 分区
+   * @param taskId - 分支标识
+   * @returns 见 {@link LineageFacts}
+   */
+  lineage(partition: TeamCommitPartition, taskId: string): Promise<LineageFacts>;
   /**
    * 这些 PR 的修订号各加一，按需换当前预览；订阅者不动。一条语句，按标识的顺序取锁。
    *
@@ -637,6 +664,17 @@ class MemoryWorkspaceLoader implements HookWorkspaceLoader {
   }
 }
 
+/** 平台的审核记录里判定拦截项要看的几项。 */
+const blockingReviewOf = (
+  prId: string,
+  { reviewerId, verdict, dismissedReviewerId }: Pick<TeamReview, 'reviewerId' | 'verdict' | 'dismissedReviewerId'>
+): BlockingReview => ({
+  prId,
+  reviewerId,
+  decision: verdict,
+  ...(dismissedReviewerId === null ? {} : { dismissedReviewerId })
+});
+
 /** 差异里的评论去掉它所属的线程与 PR，就是线程里存的那一条。 */
 const bareComment = ({ id, authorId, body, deleted, revision, at }: ThreadComment): Comment => ({
   id,
@@ -869,6 +907,37 @@ class MemoryAdminStore implements AdminCommandStore {
 
   async putPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta) {
     this.#state.pullMeta[adminKey(partition, pullId)] = structuredClone(meta);
+  }
+
+  async lineage(partition: TeamCommitPartition, taskId: string) {
+    const tasks: TeamTaskRow[] = [];
+    let id: string | null = taskId;
+    while (id !== null && tasks.length <= lineageLimit && !tasks.some(task => task.id === id)) {
+      const [row] = await this.tasks(partition, [id]);
+      if (row === undefined) break;
+      tasks.push(row);
+      id = originOf(row);
+    }
+    const refs = new Map(tasks.map(task => [taskRef(task.id), task.id]));
+    const pulls = (await this.#reads.listPulls(partition, Number.MAX_SAFE_INTEGER)).filter(pull =>
+      refs.has(pull.sourceRef)
+    );
+    const written: { readonly seq: number; readonly review: BlockingReview }[] = [];
+    for (const { pullId } of pulls)
+      for (const review of await this.#reads.readReviews(partition, pullId))
+        written.push({ seq: review.seq, review: blockingReviewOf(pullId, review) });
+    const threads = await this.threads(
+      partition,
+      pulls.map(pull => pull.pullId)
+    );
+    return {
+      tasks: tasks.map(({ id, originTaskId, succeededFrom }) => ({ id, originTaskId, succeededFrom })),
+      prs: pulls.map(pull => ({ id: pull.pullId, taskId: refs.get(pull.sourceRef)!, status: pullStatusOf(pull) })),
+      reviews: written.sort((a, b) => a.seq - b.seq).map(({ review }) => review),
+      threads: threads
+        .filter(thread => thread.required && !thread.resolved)
+        .map(({ id, prId, required, resolved }) => ({ id, prId, required, resolved }))
+    };
   }
 
   async bumpPullMeta(partition: TeamCommitPartition, pullIds: readonly string[], patch: PullMetaPatch) {
@@ -1257,6 +1326,26 @@ class PgAdminStore implements AdminCommandStore {
          SET revision = EXCLUDED.revision, candidate_id = EXCLUDED.candidate_id, subscribers = EXCLUDED.subscribers`,
       [partition.teamId, partition.appId, pullId, meta.revision, meta.candidateId, [...meta.subscribers]]
     );
+  }
+
+  async lineage(partition: TeamCommitPartition, taskId: string) {
+    const { rows } = await this.#sql.query(lineageFactsSelect, [
+      partition.teamId,
+      partition.appId,
+      taskId,
+      lineageLimit
+    ]);
+    const { tasks, prs, reviews, threads } = rows[0] as unknown as LineageRows;
+    return {
+      tasks,
+      prs: prs.map(({ id, taskId: task, state, draft }) => ({
+        id,
+        taskId: task,
+        status: pullStatusOf({ state, draft })
+      })),
+      reviews: reviews.map(({ prId, ...review }) => blockingReviewOf(prId, review)),
+      threads: threads.map(({ id, prId }) => ({ id, prId, required: true, resolved: false }))
+    };
   }
 
   async bumpPullMeta(partition: TeamCommitPartition, pullIds: readonly string[], { candidateId }: PullMetaPatch) {
