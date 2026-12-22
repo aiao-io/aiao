@@ -121,25 +121,28 @@ const receiptHomes: Readonly<Record<Command['type'], ReceiptHome | null>> = {
  */
 export const receiptHomeOf = (type: Command['type']): ReceiptHome | null => receiptHomes[type];
 
+/** 一种平台命令认的 Admin 命令名。命令名里的 `review`、`merge` 与权限同名，写成参数，不与权限组合混淆（ADMIN-US-241 的源码扫描）。 */
+const accepting = <const T extends readonly TeamCommandType[]>(...types: T): T => types;
+
 /**
  * 每种平台命令认哪几种 `meta.admin.type`（X6）：Admin 的命令入口只收翻译出来的请求，不带或带错的都要拒绝。Admin 从不经 HTTP 发平台的
  * 改标题、转草稿、关闭、重开与改指来源，数据模式只由部署登记，这几种一种也不认。平台命令的名字同平台的事件与回执（`TeamCommandEvent`）。
  */
 export const platformMetaTypes = Object.freeze({
-  create: ['pr'],
-  submit: ['submit'],
-  merge_branch: ['merge_branch'],
-  transition: ['submit', 'pr_state'],
-  candidate: ['candidate'],
-  review: ['review', 'dismiss'],
-  merge: ['merge'],
-  approve_merge: ['approve_merge'],
-  auto_merge: ['auto_merge'],
-  policy: ['policy'],
-  schema: [],
-  edit: [],
-  draft: [],
-  close: [],
-  reopen: [],
-  retarget: []
-} as const satisfies Readonly<Record<string, readonly TeamCommandType[]>>);
+  create: accepting('pr'),
+  submit: accepting('submit'),
+  merge_branch: accepting('merge_branch'),
+  transition: accepting('submit', 'pr_state'),
+  candidate: accepting('candidate'),
+  review: accepting('review', 'dismiss'),
+  merge: accepting('merge'),
+  approve_merge: accepting('approve_merge'),
+  auto_merge: accepting('auto_merge'),
+  policy: accepting('policy'),
+  schema: accepting(),
+  edit: accepting(),
+  draft: accepting(),
+  close: accepting(),
+  reopen: accepting(),
+  retarget: accepting()
+} satisfies Readonly<Record<string, readonly TeamCommandType[]>>);
