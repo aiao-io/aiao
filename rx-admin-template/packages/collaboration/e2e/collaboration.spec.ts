@@ -21,6 +21,8 @@ import {
   branchChip,
   checkUpdates,
   chooseLocale,
+  commandRoutes,
+  commandTypeOf,
   commitOf,
   createPr,
   createRecord,
@@ -31,13 +33,16 @@ import {
   enterWorkbench,
   entityTab,
   exchangeCommit,
+  exchangeRows,
   expectList,
   expectUnpushed,
   field,
   fillField,
   fillSettled,
   firstOpenOnNewDevice,
+  fulfillCommandError,
   holdRealtime,
+  isDownload,
   listRecords,
   login,
   logout,
@@ -62,7 +67,6 @@ import {
   rest,
   rowOf,
   rows,
-  rpc,
   runSyncCheck,
   scope,
   state,
@@ -265,13 +269,7 @@ test('真实身份、分支保存、推送、非作者审批与原子合并', as
   expect(finalMerge.parentIds).toEqual([firstHistory.head]);
   // 下发接口经 PostgREST：共享分支从零下发的一页交换记录能原样交给平台导入（批次形状合格、每个提交的指纹复算一致），
   // 从根起步、以共享头结束，只有主干上的版本——分支上的版本不进主干的祖先链，不随合并下发
-  const download = await rpc(page, fixture, 'admin_commit_exchange', {
-    p_team_id: fixture.teamId,
-    p_app_id: fixture.appId,
-    p_ref: 'shared',
-    p_known: [],
-    p_limit: 100
-  });
+  const download = await exchangeRows(page, fixture, fixture, { ref: 'shared', after: null, limit: 100 });
   expect(download.status, JSON.stringify(download.body)).toBe(200);
   const exchange = download.body as { head: string; more: boolean; commits: CommitExchangeRecordJson[] };
   const exchanged = exchange.commits.map(json => parseCommitExchangeRecord(json));
@@ -324,16 +322,11 @@ test('真实身份、分支保存、推送、非作者审批与原子合并', as
   const refresh = page.getByTestId('preview-refresh');
   await expect(refresh).toBeVisible();
   const candidateRequests: string[] = [];
-  await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-    const command = route.request().postDataJSON() as { type: string; operationId: string };
-    if (command.type !== 'candidate') return route.continue();
-    candidateRequests.push(command.operationId);
+  await page.route(commandRoutes, async route => {
+    if (commandTypeOf(route.request()) !== 'candidate') return route.continue();
+    candidateRequests.push((route.request().postDataJSON() as { operationId: string }).operationId);
     if (candidateRequests.length === 1)
-      return route.fulfill({
-        status: 500,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'internal', message: '服务暂时不可用，请稍后按原请求重试' })
-      });
+      return fulfillCommandError(route, { error: 'internal', message: '服务暂时不可用，请稍后按原请求重试' });
     await route.continue();
   });
   await refresh.click();
@@ -1266,12 +1259,10 @@ test('跨设备续作：第二台设备取回同一分支，版本 ID、父链�
   await expect(syncGroup(other).getByTestId('sync-pushable-count')).toHaveCount(0);
   await expectList(other, '资产分类', 'name', ['设备甲录入']);
   // 经下发接口核对：服务端这个任务的交换记录就是本机历史里的那一个
-  const download = await rpc(other, fixture, 'admin_commit_exchange', {
-    p_team_id: fixture.teamId,
-    p_app_id: fixture.appId,
-    p_ref: `tasks/${task.id}`,
-    p_known: [synced.root],
-    p_limit: 100
+  const download = await exchangeRows(other, fixture, fixture, {
+    ref: `tasks/${task.id}`,
+    after: synced.root,
+    limit: 100
   });
   expect(download.status, JSON.stringify(download.body)).toBe(200);
   const exchange = download.body as { head: string; commits: CommitExchangeRecordJson[] };
@@ -1402,13 +1393,7 @@ test('恢复历史版本：形成分支上的修改，推送、审批后合并�
   expect(main).not.toContain('第二版名称');
   // 共享头只前进：新的合并版本唯一的父是上一个主干头（压缩合并，ADMIN-US-275），两个旧版本的合并都还在历史里
   expect((await commitOf(page, fixture, merged.head)).parentIds).toEqual([second.head]);
-  const history = await rpc(page, fixture, 'admin_commit_exchange', {
-    p_team_id: fixture.teamId,
-    p_app_id: fixture.appId,
-    p_ref: 'shared',
-    p_known: [],
-    p_limit: 100
-  });
+  const history = await exchangeRows(page, fixture, fixture, { ref: 'shared', after: null, limit: 100 });
   const ids = (history.body as { commits: CommitExchangeRecordJson[] }).commits.map(commit => commit.commitId);
   expect(ids).toEqual(expect.arrayContaining([first, second.head, merged.head]));
   await reviewContext.close();
@@ -1418,7 +1403,8 @@ test('恢复历史版本：形成分支上的修改，推送、审批后合并�
  * 记下页面打到这个 Supabase 项目上 AiaoRx 接口的请求（`/rest/v1/rpc/rx_*` 与 `/rest/v1/rx_*`，记成 `rpc/<函数>` 或表名），
  * 以及 Realtime 上 AiaoRx 变更频道（`rx:` 开头的主题）的订阅帧。协作自己的频道（ADMIN-US-290 阶段 E1 起是平台的团队频道，`rx:team:`
  * 开头）不算在内；成员与邀请的六个平台
- * RPC（`rx_team_*`，ADMIN-US-290 阶段 M 起由成员页与落地卡片发出，不是团队库的连接）同样不算在内。
+ * RPC（`rx_team_*`，ADMIN-US-290 阶段 M 起由成员页与落地卡片发出，不是团队库的连接）与工作台的版本下载（平台的
+ * `rx_team_commit_page()`，协作自己的读取）同样不算在内。
  */
 function rxTraffic(page: Page, fixture: Fixture) {
   const origin = new URL(fixture.supabaseUrl).origin;
@@ -1427,7 +1413,7 @@ function rxTraffic(page: Page, fixture: Fixture) {
   page.on('request', request => {
     const url = new URL(request.url());
     const match = url.origin === origin ? /^\/rest\/v1\/((?:rpc\/)?rx_\w+)/.exec(url.pathname) : null;
-    if (match?.[1] && !memberCommandOf(request.url())) calls.push(match[1]);
+    if (match?.[1] && !memberCommandOf(request.url()) && !isDownload(request)) calls.push(match[1]);
   });
   page.on('websocket', socket =>
     socket.on('framesent', frame => {

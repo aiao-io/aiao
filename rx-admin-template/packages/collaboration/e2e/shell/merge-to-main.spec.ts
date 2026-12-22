@@ -1,14 +1,17 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import type { Stage } from '../../src/model.js';
-import { roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
+import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,
   act,
+  api,
   bilingual,
   branchChip,
   branchMenuItem,
   checkUpdates,
+  commandRoutes,
+  commandTypeOf,
   createRecord,
   createTask,
   editRecord,
@@ -22,7 +25,6 @@ import {
   openBranch,
   openVersionByAddress,
   openView,
-  parsed,
   prShown,
   pullBranch,
   pushBranch,
@@ -100,37 +102,17 @@ const changeRequests = (page: Page, fixture: RoleFixture) =>
 
 const insert = insertCategory;
 const rename = renameCategory;
-/** 以页面里的会话按给定的幂等键提交一条命令（同一幂等键重发用）。 */
-async function sendWithKey(page: Page, space: RoleSpace, command: Record<string, unknown>, operationId: string) {
-  const response = await page.evaluate(
-    async ({ space, command, operationId }) => {
-      const key = Object.keys(localStorage).find(item => item.startsWith('admin-collaboration-auth:'));
-      if (!key) throw new Error('Missing authenticated test session');
-      const session = JSON.parse(localStorage.getItem(key)!) as { access_token: string };
-      const response = await fetch(`/collaboration-api/workspaces/${space.teamId}/${space.appId}/commands`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...command, operationId })
-      });
-      return { status: response.status, text: await response.text() };
-    },
-    { space, command, operationId }
-  );
-  return parsed<Record<string, unknown>>(`命令 ${String(command['type'])}`, response);
-}
 /** 让一键合并的响应丢失：请求送到服务端、响应在路上断掉（连同自动重发共 `count` 次）；其余命令照常。 */
 async function loseMergeReceipts(context: BrowserContext, count = 4) {
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
   let remaining = count;
   const handler = async (route: Route) => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
-    if (route.request().method() !== 'POST' || body?.type !== 'merge_branch' || remaining <= 0) return route.fallback();
+    if (commandTypeOf(route.request()) !== 'merge_branch' || remaining <= 0) return route.fallback();
     remaining -= 1;
     await route.fetch();
     await route.abort('connectionreset');
-    if (remaining === 0) await context.unroute(commands, handler);
+    if (remaining === 0) await context.unroute(commandRoutes, handler);
   };
-  await context.route(commands, handler);
+  await context.route(commandRoutes, handler);
 }
 /** 分支菜单里点主动作「合并到主干」（改档、改角色经实时送到之后主动作才变回来，放宽等待），等合并模式的对话框打开。 */
 async function openMergeDialog(page: Page) {
@@ -473,9 +455,9 @@ test(
     const operationId = randomUUID();
     const versionsBefore = (await versions(page, fixture)).length;
     const requestsBefore = (await changeRequests(page, fixture)).length;
-    const first = await sendWithKey(page, space, command, operationId);
+    const first = await api(page, space, command, operationId);
     expect(first.status, JSON.stringify(first.body)).toBe(200);
-    const second = await sendWithKey(page, space, command, operationId);
+    const second = await api(page, space, command, operationId);
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect(second.body).toEqual(first.body);
     expect(await versions(page, fixture)).toHaveLength(versionsBefore + 1);

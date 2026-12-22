@@ -9,6 +9,8 @@ import {
   api,
   branchChip,
   checkUpdates,
+  commandRoutes,
+  commandTypeOf,
   createRecord,
   createTask,
   deleteRecord,
@@ -39,7 +41,8 @@ import {
   syncGroup,
   t,
   tPattern,
-  unsavedForm
+  unsavedForm,
+  uploadBodyOf
 } from '../support/index.js';
 
 /**
@@ -66,14 +69,9 @@ const round = async (page: Page) => Number(await syncGroup(page).getAttribute('d
 function uploads(page: Page) {
   const sent: { operationId: string; commits: string[] }[] = [];
   page.on('request', (request: Request) => {
-    if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-    const body = request.postDataJSON() as {
-      type?: string;
-      operationId?: string;
-      commits?: { commitId: string }[];
-    } | null;
-    if (body?.type === 'upload')
-      sent.push({ operationId: body.operationId ?? '', commits: (body.commits ?? []).map(item => item.commitId) });
+    if (commandTypeOf(request) !== 'upload') return;
+    const { operationId, commits } = uploadBodyOf(request);
+    sent.push({ operationId, commits: commits.map(item => item.commitId) });
   });
   return sent;
 }
@@ -192,9 +190,8 @@ test('推送已确认、上传未完成时再保存 1 条：这次只推弹窗�
   // 把上传拖住，直到本页又保存了 1 条
   let release: () => void = () => undefined;
   const released = new Promise<void>(resolve => (release = resolve));
-  await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
-    if (body?.type === 'upload') await released;
+  await page.route(commandRoutes, async route => {
+    if (commandTypeOf(route.request()) === 'upload') await released;
     await route.continue();
   });
   const start = await round(page);
@@ -209,7 +206,7 @@ test('推送已确认、上传未完成时再保存 1 条：这次只推弹窗�
   release();
   await expect(syncGroup(page)).toHaveAttribute('data-sync-round', String(start + 1));
   await expect(syncGroup(page)).toHaveAttribute('data-kind', 'success');
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoutes);
   await expect(badge(page)).toHaveText('1');
   // 第二次：弹窗只列这 1 条，推送后生成新的版本
   await openPushBox(page);
@@ -231,7 +228,7 @@ test('上传的回应丢失：修改不丢、↑N 不变、提示结果未确认
   await expect(badge(page)).toHaveText('1');
   // 请求送到了服务端，回应在路上丢了：转发后把回应换成断网
   await page.route(
-    '**/collaboration-api/workspaces/*/*/commands',
+    commandRoutes,
     async route => {
       await route.fetch();
       await route.abort('connectionreset');
@@ -243,7 +240,7 @@ test('上传的回应丢失：修改不丢、↑N 不变、提示结果未确认
   await expect(failed).toContainText('推送结果未确认');
   await expect(failed).toContainText('在「我的修改」页的需要处理里确认结果或重试');
   await expect(badge(page)).toHaveText('1');
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoutes);
   const first = sent.at(-1)!;
   // 刷新之后结果不确定的记录仍在，只作提示：推送不停用、不指向需要处理（D-29），条目在「我的修改」页
   await page.reload();
@@ -368,7 +365,7 @@ test('仅在此设备的分支、本机还没检查到主干新版本时直接�
   // 第一次推送的回应丢失：请求送到了服务端，回应在路上断掉
   const sent = uploads(page);
   await page.route(
-    '**/collaboration-api/workspaces/*/*/commands',
+    commandRoutes,
     async route => {
       await route.fetch();
       await route.abort('connectionreset');
@@ -376,7 +373,7 @@ test('仅在此设备的分支、本机还没检查到主干新版本时直接�
     { times: 4 }
   );
   await expect(await pushRound(page)).toHaveAttribute('data-kind', 'failure');
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoutes);
   await expect(await pushRound(page)).toHaveAttribute('data-kind', 'success');
   realtime.unmute();
   await expect(branchChip(page)).toHaveAttribute('data-branch-state', 'pushed');
@@ -458,9 +455,8 @@ test('修改超过单个版本的上限（用例把上限调小，使修改需�
   let uploadsSeen = 0;
   let releaseFirst: () => void = () => undefined;
   const firstHeld = new Promise<void>(resolve => (releaseFirst = resolve));
-  await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
-    if (body?.type !== 'upload') return route.fallback();
+  await page.route(commandRoutes, async route => {
+    if (commandTypeOf(route.request()) !== 'upload') return route.fallback();
     uploadsSeen += 1;
     if (uploadsSeen >= 2) return route.abort('internetdisconnected');
     await firstHeld;
@@ -487,7 +483,7 @@ test('修改超过单个版本的上限（用例把上限调小，使修改需�
       { v0: 1, v1: 2 }
     )
   );
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoutes);
   expect((await branchVersions(page, fixture, space, taskId)).versions).toHaveLength(before.versions.length + 1);
   await expect(badge(page)).not.toHaveCount(0);
   const firstBatch = sent[0]!.commits;

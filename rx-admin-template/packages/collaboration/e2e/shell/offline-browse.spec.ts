@@ -10,6 +10,7 @@ import {
   expectList,
   fieldInput,
   insertCategory,
+  isCollaborationWrite,
   listRecords,
   login,
   mergedElsewhere,
@@ -115,7 +116,7 @@ test(
     // 恢复联网后不自动推送
     const commands: string[] = [];
     offline.on('request', request => {
-      if (request.method() === 'POST' && request.url().includes('/commands')) commands.push(request.url());
+      if (isCollaborationWrite(request)) commands.push(request.url());
     });
     await offline.context().setOffline(false);
     await offline.goto('/entities/assets/Asset');

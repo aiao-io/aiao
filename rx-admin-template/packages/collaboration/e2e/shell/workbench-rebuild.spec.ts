@@ -12,6 +12,8 @@ import {
   branchMenuNames,
   createRecord,
   createTask,
+  downloadKnown,
+  downloadRoutes,
   editor,
   enterWorkbench,
   expectList,
@@ -20,6 +22,8 @@ import {
   freshOtp,
   gate,
   insertCategory,
+  isCollaborationWrite,
+  isDownload,
   listRecords,
   login,
   mergedElsewhere,
@@ -28,6 +32,7 @@ import {
   openView,
   pushBranch,
   rest,
+  rewriteDownloadLimit,
   rows,
   rpc,
   scope,
@@ -102,12 +107,11 @@ test('移除工作台副本：确认框写明将丢失 3 项、云端重建只�
   await expect(pushableBadge(page)).toHaveCount(0);
 });
 
-/** 发往命令入口的写请求（POST …/commands）。 */
+/** 页面发出的命令。 */
 function commandRequests(context: BrowserContext): Request[] {
   const sent: Request[] = [];
   context.on('request', request => {
-    if (request.method() === 'POST' && /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      sent.push(request);
+    if (isCollaborationWrite(request)) sent.push(request);
   });
   return sent;
 }
@@ -339,10 +343,7 @@ test(
  * 页面上的 `data-first-load-page` 是这次页面加载走到注入点的页数，`__releasePage()` 放行停住的那一页。
  */
 async function pagedReload(context: BrowserContext) {
-  await context.route('**/rest/v1/rpc/admin_commit_exchange', async route => {
-    const body = route.request().postDataJSON() as Record<string, unknown>;
-    await route.continue({ postData: JSON.stringify({ ...body, p_limit: 1 }) });
-  });
+  await context.route(downloadRoutes, route => rewriteDownloadLimit(route, 1));
   await context.addInitScript(key => {
     let pages = 0;
     const waiting: (() => void)[] = [];
@@ -368,11 +369,8 @@ const holdPages = (page: Page) => page.evaluate(() => sessionStorage.setItem('e2
 const releasePage = (page: Page) => page.evaluate(() => (Reflect.get(globalThis, '__releasePage') as () => void)());
 const reachedPage = (page: Page, count: number) =>
   expect(page.locator('html')).toHaveAttribute('data-first-load-page', String(count), firstOpenOnNewDevice);
-/** 下发请求里第一次带的已知版本（`p_known`）。 */
-const firstKnown = (requests: Request[]) =>
-  requests
-    .filter(request => request.url().includes('/rpc/admin_commit_exchange'))
-    .map(request => (request.postDataJSON() as { p_known: unknown[] }).p_known)[0];
+/** 第一次下发请求从哪些已知版本接着读。 */
+const firstKnown = (requests: Request[]) => requests.filter(isDownload).map(downloadKnown)[0];
 
 test('重新载入被中断：断网时原页面停在已暂停、写明原因、不放行到实体页，点「重试」从已载入的版本继续；关闭页面再打开同样接着载；完成后 ↑N 为 0，没有恢复清理入口（AC#5）', async ({
   page,

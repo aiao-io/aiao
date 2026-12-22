@@ -12,6 +12,7 @@ import {
   api,
   branchChip,
   closeBranchMenu,
+  commandTypeOf,
   createRecord,
   createTask,
   editor,
@@ -450,9 +451,8 @@ test('离线期间被改为只读成员、又离线保存了 2 项（共 5 项�
   // 恢复联网之后记下发出的推送命令（建分支 `task` 与上传 `upload`）：一条都不应自动发出
   const pushes: string[] = [];
   page.on('request', request => {
-    if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-    const body = request.postDataJSON() as { type?: string } | null;
-    if (body?.type === 'task' || body?.type === 'upload') pushes.push(body.type);
+    const type = commandTypeOf(request);
+    if (type === 'task' || type === 'upload') pushes.push(type);
   });
   await page.context().setOffline(false);
   await expect(async () => {

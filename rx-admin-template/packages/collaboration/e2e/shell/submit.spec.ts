@@ -7,11 +7,14 @@ import {
   bilingual,
   branchChip,
   checkUpdates,
+  commandRoutes,
+  commandTypeOf,
   createPr,
   createRecord,
   createTask,
   enterWorkbench,
   expectUnpushed,
+  isCollaborationWrite,
   login,
   openPr,
   openPushBox,
@@ -83,17 +86,15 @@ async function changeRequestsOf(page: Page, fixture: RoleFixture, branch: string
 
 /** 让送审命令的响应丢失：请求送到服务端、响应在路上断掉（连同自动重发共 `count` 次）；其余命令照常。 */
 async function loseSubmitReceipts(context: BrowserContext, count = 4) {
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
   let remaining = count;
   const handler = async (route: Route) => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
-    if (route.request().method() !== 'POST' || body?.type !== 'submit' || remaining <= 0) return route.fallback();
+    if (commandTypeOf(route.request()) !== 'submit' || remaining <= 0) return route.fallback();
     remaining -= 1;
     await route.fetch();
     await route.abort('connectionreset');
-    if (remaining === 0) await context.unroute(commands, handler);
+    if (remaining === 0) await context.unroute(commandRoutes, handler);
   };
-  await context.route(commands, handler);
+  await context.route(commandRoutes, handler);
 }
 /**
  * 推送完成、送审发出之前断网（AC#2 断网的那一次）：上传送到服务端、拿到响应之后，先让浏览器报告断网（`navigator.onLine` 为 false 并派发
@@ -102,11 +103,9 @@ async function loseSubmitReceipts(context: BrowserContext, count = 4) {
  */
 async function offlineAfterUpload(page: Page) {
   const context = page.context();
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
   let handled = false;
   const handler = async (route: Route) => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
-    if (handled || route.request().method() !== 'POST' || body?.type !== 'upload') return route.fallback();
+    if (handled || commandTypeOf(route.request()) !== 'upload') return route.fallback();
     handled = true;
     const response = await route.fetch();
     await page.evaluate(() => {
@@ -115,9 +114,9 @@ async function offlineAfterUpload(page: Page) {
     });
     await route.fulfill({ response });
     // 处理完再撤下：处理途中撤下会让这条请求被放行，之后的 fulfill 报「已处理」
-    await context.unroute(commands, handler);
+    await context.unroute(commandRoutes, handler);
   };
-  await context.route(commands, handler);
+  await context.route(commandRoutes, handler);
 }
 /** 浏览器报告恢复联网：撤掉 {@link offlineAfterUpload} 设下的 `navigator.onLine`，再派发 `online`（页面据此重连）。 */
 async function reportOnline(page: Page) {
@@ -130,9 +129,7 @@ async function reportOnline(page: Page) {
 function sentCommands(page: Page): string[] {
   const sent: string[] = [];
   page.on('request', request => {
-    if (request.method() !== 'POST' || !/\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      return;
-    sent.push((request.postDataJSON() as { type?: string } | null)?.type ?? '');
+    if (isCollaborationWrite(request)) sent.push(commandTypeOf(request) ?? '');
   });
   return sent;
 }

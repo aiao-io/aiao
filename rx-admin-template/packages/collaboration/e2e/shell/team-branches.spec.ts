@@ -15,6 +15,7 @@ import {
   exchangeCommit,
   expectUnpushed,
   insertCategory,
+  isCollaborationWrite,
   login,
   notificationBell,
   openNotifications,
@@ -60,13 +61,14 @@ const actionOf = (row: Locator, action: string) => row.getByTestId(`branch-row-$
 const notices = (page: Page, kind: string) => page.locator(`[data-notice-kind="${kind}"]`);
 
 /**
- * 记下页面发往云端的写请求与读取函数（命令入口的 POST、读取函数的 POST）：离线用例断言一条都没有。会话层的联网探测是 GET，不算。
+ * 记下页面发往云端的写请求与读取函数（命令、读取函数的 POST）：离线用例断言一条都没有。会话层的联网探测是 GET，不算。
  */
 function cloudRequests(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
     const url = request.url();
-    if (request.method() === 'POST' && (url.includes('/commands') || url.includes('/rest/v1/rpc/'))) sent.push(url);
+    const read = request.method() === 'POST' && url.includes('/rest/v1/rpc/');
+    if (isCollaborationWrite(request) || read) sent.push(url);
   });
   return sent;
 }

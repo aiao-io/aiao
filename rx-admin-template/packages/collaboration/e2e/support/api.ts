@@ -1,5 +1,6 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, type BrowserContext, type CDPSession, type Page, type Route } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import type { Audit, ChangeSet, Commit } from '../../src/model.js';
 import { commandRoutes } from './commands.js';
 import { isMemberCommand, memberCall, memberRpcRoute, pageFetch, pageStack } from './members.js';
@@ -22,22 +23,28 @@ export function parsed<T>(
 /**
  * 以页面里的会话提交一条命令。成员与邀请的六种命令（ADMIN-US-290 阶段 M）换成平台的 `rx_team_*` RPC，结果写成命令入口的形状
  * （见 `members.ts`）；其余命令发往协作命令入口。
+ * `operationId` 是幂等键，默认每次新的一个；同一条命令按同一幂等键重发时由用例给（成员与邀请的 RPC 没有幂等键，不用它）。
  */
-export async function api(page: Page, workspace: { teamId: string; appId: string }, command: Record<string, unknown>) {
+export async function api(
+  page: Page,
+  workspace: { teamId: string; appId: string },
+  command: Record<string, unknown>,
+  operationId: string = randomUUID()
+) {
   if (isMemberCommand(command)) return memberCall(pageFetch(page), await pageStack(page), workspace.teamId, command);
   const response = await page.evaluate(
-    async ({ workspace, command }) => {
+    async ({ workspace, command, operationId }) => {
       const key = Object.keys(localStorage).find(key => key.startsWith('admin-collaboration-auth:'));
       if (!key) throw new Error('Missing authenticated test session');
       const session = JSON.parse(localStorage.getItem(key)!) as { access_token: string };
       const response = await fetch(`/collaboration-api/workspaces/${workspace.teamId}/${workspace.appId}/commands`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...command, operationId: crypto.randomUUID() })
+        body: JSON.stringify({ ...command, operationId })
       });
       return { status: response.status, text: await response.text() };
     },
-    { workspace, command }
+    { workspace, command, operationId }
   );
   return parsed<Record<string, unknown>>(`命令 ${String(command['type'])}`, response);
 }

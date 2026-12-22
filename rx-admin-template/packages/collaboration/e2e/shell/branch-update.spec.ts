@@ -23,6 +23,7 @@ import {
   cancelUpdate,
   chooseConflict,
   closeBranchMenu,
+  commandRoutes,
   confirmConflicts,
   confirmUpdate,
   conflictItem,
@@ -41,6 +42,7 @@ import {
   freshOtp,
   holdRealtime,
   insertCategory,
+  isCollaborationWrite,
   login,
   loseReceipts,
   mergedElsewhere,
@@ -89,8 +91,6 @@ const literal = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g,
 /** 分支下拉旁芯片上的落后数。 */
 const behindCount = (page: Page) => page.getByTestId('branch-chip-behind');
 
-/** 发往协作命令入口的请求（拦截用），与 support 里的同一地址。 */
-const commandEntry = '**/collaboration-api/workspaces/*/*/commands';
 /** 「我的修改」页与需要处理区块（条目 `attention-item`、动作 `attention-action`、结果 `attention-result`）。 */
 const myChanges = (page: Page) => page.getByTestId('my-changes');
 const attention = (page: Page) => myChanges(page).getByTestId('my-changes-attention');
@@ -116,14 +116,15 @@ const moveConflicts = (page: Page, target: 'main' | 'successor') =>
   page.locator(`[data-testid="conflict-dialog"][data-scene="move"][data-target="${target}"]`);
 
 /**
- * 记下页面发往云端的写请求与版本下发（命令入口的 POST、读取函数的 POST），离线用例断言一条都没有。会话层的联网探测（ADMIN-US-252
+ * 记下页面发往云端的写请求与版本下发（命令、读取函数的 POST），离线用例断言一条都没有。会话层的联网探测（ADMIN-US-252
  * 的重试）是 GET，不算。
  */
 function cloudRequests(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
     const url = request.url();
-    if (request.method() === 'POST' && (url.includes('/commands') || url.includes('/rest/v1/rpc/'))) sent.push(url);
+    const read = request.method() === 'POST' && url.includes('/rest/v1/rpc/');
+    if (isCollaborationWrite(request) || read) sent.push(url);
   });
   return sent;
 }
@@ -1025,7 +1026,7 @@ test.describe('结果不确定：请求没到服务端、回应丢失（ADMIN-US
         page,
         browser,
         baseURL,
-        context => void context.route(commandEntry, route => route.abort('internetdisconnected'))
+        context => void context.route(commandRoutes, route => route.abort('internetdisconnected'))
       );
       // 服务端确实没有收到：云端没有新分支
       expect(
@@ -1049,7 +1050,7 @@ test.describe('结果不确定：请求没到服务端、回应丢失（ADMIN-US
       const uncertain = itemOf(reopened, 'uncertain');
       await expect(uncertain).toBeVisible();
       // 恢复联网（撤下注入）：条目自动查询一次回执，写明服务端没有收到；不自动重发
-      await reopened.context().unroute(commandEntry);
+      await reopened.context().unroute(commandRoutes);
       const commands = countCommands(reopened.context());
       await reopened.context().setOffline(true);
       await expect(reopened.getByTestId('sync-status')).toHaveText(t('离线'));
@@ -1192,9 +1193,9 @@ test.describe('结果不确定：请求没到服务端、回应丢失（ADMIN-US
         page,
         browser,
         baseURL,
-        context => void context.route(commandEntry, route => route.abort('internetdisconnected'))
+        context => void context.route(commandRoutes, route => route.abort('internetdisconnected'))
       );
-      await page.context().unroute(commandEntry);
+      await page.context().unroute(commandRoutes);
       await updateBranch(page);
       await expect(
         page.getByText(t('服务端没有收到上次的{v0}：修改仍在这条分支上，这次照常发出', { v0: t('更新分支') }))

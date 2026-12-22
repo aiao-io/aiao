@@ -14,6 +14,7 @@ import {
   expectForbidden,
   fillSettled,
   freshOtp,
+  isCollaborationWrite,
   login,
   logout,
   offlineShellCached,
@@ -675,7 +676,7 @@ test('离线：在线打开过「主干保护」之后断网，只读显示上�
   await offlineShellCached(page);
   const commands: string[] = [];
   page.on('request', item => {
-    if (item.method() === 'POST' && item.url().includes('/commands')) commands.push(item.url());
+    if (isCollaborationWrite(item)) commands.push(item.url());
   });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.context().setOffline(true);

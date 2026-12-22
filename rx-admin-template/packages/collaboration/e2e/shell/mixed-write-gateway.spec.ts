@@ -1037,7 +1037,8 @@ test(
 
 /**
  * 以 p_team_id、p_app_id 开头、登录角色可执行的读取函数，与它们其余的参数（与 `src/server/read-policy.integration.spec.ts` 在数据库层逐个
- * 调用的同一组：其余参数取空值，翻页的取 50 条）。迁移新增这类函数时补进这里。
+ * 调用的同一组：其余参数取空值，翻页的取 50 条）。版本下载是平台的 `rx_team_commit_page()`。迁移新增
+ * 这类函数时补进这里。
  */
 const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   [
@@ -1047,7 +1048,6 @@ const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   ['admin_branch_overview', { p_task_ids: null }],
   ['admin_commit_change_counts', { p_commit_ids: null }],
   ['admin_commit_changes', { p_commit_ids: null, p_record_ids: null }],
-  ['admin_commit_exchange', { p_ref: null, p_known: null, p_limit: 50 }],
   ['admin_commit_history', { p_from: null, p_until: null, p_limit: 50 }],
   ['admin_commit_lineage', { p_id: null }],
   ['admin_commit_path_page', { p_from: null, p_until: null, p_limit: 50 }],
@@ -1056,7 +1056,8 @@ const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   ['admin_pr_page', { p_before: null, p_limit: 50, p_author_id: null }],
   ['admin_review_inbox', {}],
   ['admin_shared_records', { p_record_ids: null }],
-  ['admin_task_page', { p_owner_id: null, p_before: null, p_limit: 50 }]
+  ['admin_task_page', { p_owner_id: null, p_before: null, p_limit: 50 }],
+  ['rx_team_commit_page', { p_ref: null, p_after: null, p_limit: 50 }]
 ];
 /** 一个人对工作台的整套读面：主干记录、每个 admin_* 投影与每个读取函数，各取状态码与正文。 */
 async function readSurface(gateway: Gateway, who: Session, workbench: RoleSpace) {

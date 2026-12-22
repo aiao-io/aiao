@@ -12,6 +12,7 @@ import {
   branchMenuNames,
   createRecord,
   createTask,
+  downloadRoutes,
   editRecord,
   enterWorkbench,
   entityTab,
@@ -198,11 +199,11 @@ test('重新载入进行到一半时断网：写明原因、可继续；刷新�
   await injectReload(page, 5, ['甲', '乙']);
   await startReload(page);
   // 移除之后的首次载入被掐断：下发请求一律失败
-  await page.context().route('**/rest/v1/rpc/admin_commit_exchange', route => route.abort('internetdisconnected'));
+  await page.context().route(downloadRoutes, route => route.abort('internetdisconnected'));
   await repair(page).getByTestId('repair-start').click();
   await expect(repair(page).getByTestId('repair-failure')).toBeVisible({ timeout: 60_000 });
   await expect(repair(page).getByTestId('repair-resume')).toBeVisible();
-  await page.context().unroute('**/rest/v1/rpc/admin_commit_exchange');
+  await page.context().unroute(downloadRoutes);
   await page.reload();
   await expect(gate(page)).toHaveAttribute('data-reason', 'repairing', { timeout: 60_000 });
   await expect(gate(page)).toContainText(t('本机副本修复未完成'));

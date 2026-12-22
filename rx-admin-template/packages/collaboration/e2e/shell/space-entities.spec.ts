@@ -17,6 +17,7 @@ import {
   field,
   fillField,
   freshOtp,
+  isCollaborationWrite,
   listRecords,
   login,
   logout,
@@ -43,11 +44,11 @@ const writeBlocked = (page: Page) => editor(page).getByTestId('entity-write-bloc
 /** 侧栏空间菜单里的「变更请求」（模态对话框打开时侧栏不在无障碍树里，按标识找）。 */
 const changesLink = (page: Page) => page.getByTestId('space-changes').first();
 
-/** 记下页面发往命令入口的请求（只看 POST）。 */
+/** 记下页面发出的命令。 */
 function commandLog(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
-    if (request.method() === 'POST' && request.url().includes('/commands')) sent.push(request.url());
+    if (isCollaborationWrite(request)) sent.push(request.url());
   });
   return sent;
 }

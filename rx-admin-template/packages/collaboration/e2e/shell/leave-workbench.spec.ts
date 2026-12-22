@@ -8,6 +8,7 @@ import {
   act,
   api,
   bilingual,
+  commandRoutes,
   createRecord,
   createTask,
   editor,
@@ -22,6 +23,7 @@ import {
   openPr,
   openView,
   pushRound,
+  receiptRoutes,
   rows,
   scope,
   secondTab,
@@ -74,8 +76,6 @@ const uncertainItems = (page: Page) =>
   );
 /** 侧栏「我的修改」入口上的需要处理数。 */
 const attentionCount = (page: Page) => page.getByTestId('space-my-changes').first().getByTestId('sync-attention-count');
-/** 发往协作命令入口的请求。 */
-const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 
 /** 经账号菜单点「退出工作台」：菜单没展开时先展开（被拦下后菜单保持展开）。 */
 async function chooseLeave(page: Page) {
@@ -427,17 +427,17 @@ test('退出之前先按原幂等键核对待确认请求（AC#4）：已被接�
   // 服务端没有收到的推送：请求在发出之前断开
   await createTask(page, '没送到');
   await createRecord(page, '资产分类', { 分类名: '没送到的' });
-  await page.route(commandRoute, route => route.abort('internetdisconnected'));
+  await page.route(commandRoutes, route => route.abort('internetdisconnected'));
   await pushRound(page);
-  await page.unroute(commandRoute);
+  await page.unroute(commandRoutes);
   // 没有送达的评论
   await openPr(page, new RegExp(`^${requestId} · `));
   await page.getByLabel(t('新评论'), { exact: true }).fill('退出前的评论');
-  await page.route(commandRoute, route => route.abort('internetdisconnected'));
+  await page.route(commandRoutes, route => route.abort('internetdisconnected'));
   await page.getByRole('button', { name: t('发表评论'), exact: true }).click();
   // 评论连同自动重发都断开之后记下待确认记录：侧栏的需要处理数到 3 再离开这一页
   await expect(attentionCount(page)).toHaveAttribute('data-count', '3', { timeout: 30_000 });
-  await page.unroute(commandRoute);
+  await page.unroute(commandRoutes);
   await page.getByLabel(t('新评论'), { exact: true }).fill('');
   await openView(page, '我的修改');
   await expect(uncertainItems(page)).toHaveCount(3);
@@ -455,14 +455,14 @@ test('退出之前先按原幂等键核对待确认请求（AC#4）：已被接�
   await expect(confirmBox(page)).toHaveCount(0);
   await expect(uncertainItems(page)).toHaveCount(2);
   // 核对回执时断网：拦下，写明先联网确认这 2 条的结果，不发出退出
-  await page.context().route(/\/admin_receipts\?/, route => route.abort('internetdisconnected'));
+  await page.context().route(receiptRoutes, route => route.abort('internetdisconnected'));
   await chooseLeave(page);
   await expect(page.getByTestId('account-menu')).toContainText(
     t('有 {v0} 条发往云端的请求核对不出结果：先联网确认这几条的结果，再退出工作台', { v0: 2 }),
     { timeout: 20_000 }
   );
   await expect(confirmBox(page)).toHaveCount(0);
-  await page.context().unroute(/\/admin_receipts\?/);
+  await page.context().unroute(receiptRoutes);
   expect(leaves()).toEqual([]);
   expect((await state(page, fixture, fixture.workbench)).audit.map(event => event.action)).not.toContain('leave');
 });
@@ -624,7 +624,7 @@ test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读�
   await expect(confirmBox(other.page)).toBeVisible();
   const receipts: string[] = [];
   other.page.on('request', request => {
-    if (/\/admin_receipts\?/.test(request.url())) receipts.push(request.url());
+    if (receiptRoutes.test(request.url())) receipts.push(request.url());
   });
   const otherLeaves = leaveOperations(other.context);
   // 丢掉的应答数与客户端自动重发的次数相同（命令入口的重试策略，共 4 次）：每一次都送到了服务端，应答都在路上断掉

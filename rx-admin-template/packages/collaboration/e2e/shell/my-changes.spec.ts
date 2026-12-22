@@ -27,6 +27,7 @@ import {
   pushBranch,
   pushDialog,
   pushRound,
+  receiptRoutes,
   rows,
   scope,
   secondTab,
@@ -140,9 +141,8 @@ function cloudRequests(page: Page) {
  * 返回放开拦截的函数。
  */
 async function dropNextUpload(page: Page) {
-  const receipts = /\/rest\/v1\/admin_receipts\?/;
-  await page.route(receipts, route => route.abort('internetdisconnected'));
-  return () => page.unroute(receipts);
+  await page.route(receiptRoutes, route => route.abort('internetdisconnected'));
+  return () => page.unroute(receiptRoutes);
 }
 
 /** 云端这条分支沿第一父链回到主干之前的版本数；还没登记时为 0。 */

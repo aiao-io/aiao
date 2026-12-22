@@ -12,6 +12,7 @@ import {
   clickDisabled,
   createRecord,
   createTask,
+  downloadRoutes,
   editRecord,
   editor,
   enterWorkbench,
@@ -19,6 +20,8 @@ import {
   firstOpenOnNewDevice,
   freshOtp,
   gate,
+  isCollaborationWrite,
+  isDownload,
   login,
   mainVersion,
   mergeToMain,
@@ -116,17 +119,16 @@ const storedLocalCopy = (page: Page) =>
 function countDownloads(context: BrowserContext): () => number {
   let count = 0;
   context.on('request', request => {
-    if (request.url().includes('/rest/v1/rpc/admin_commit_exchange')) count += 1;
+    if (isDownload(request)) count += 1;
   });
   return () => count;
 }
 
-/** 发往命令入口的写请求（POST …/commands）。 */
+/** 页面发出的命令。 */
 function commandRequests(context: BrowserContext): string[] {
   const sent: string[] = [];
   context.on('request', request => {
-    if (request.method() === 'POST' && /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      sent.push(request.url());
+    if (isCollaborationWrite(request)) sent.push(request.url());
   });
   return sent;
 }
@@ -352,7 +354,7 @@ test('导入主干时本机的改前值与云端对不上（改写下发响应�
   await createRecord(page, '资产分类', { 分类名: '调价上的修改' });
   await renameOnMain(browser, baseURL, fixture, '主干上的新名称');
   // 下发的修改单元把改前的名称换成本机没有的值，内容指纹按改过的内容重算：平台据实以前像不符拒绝
-  await page.context().route('**/rest/v1/rpc/admin_commit_exchange', async route => {
+  await page.context().route(downloadRoutes, async route => {
     const response = await route.fetch();
     const body = (await response.json()) as { commits?: Record<string, unknown>[] };
     const commits = (body.commits ?? []).map(record => {
@@ -375,7 +377,7 @@ test('导入主干时本机的改前值与云端对不上（改写下发响应�
   await expect(syncAction(page)).toHaveAttribute('data-action', 'pull');
   await syncAction(page).click();
   await expect(page.getByTestId('sync-result')).toHaveAttribute('data-kind', 'failure', { timeout: 30_000 });
-  await page.context().unroute('**/rest/v1/rpc/admin_commit_exchange');
+  await page.context().unroute(downloadRoutes);
   expect(await storedLocalCopy(page)).toEqual(['reload']);
   await expectList(page, '资产分类', 'name', ['调价上的修改', '货架']);
   await expectReloadItem(page, 1);
@@ -416,8 +418,7 @@ test('当前分支的版本记录损坏（commit-graph 注入点）：点推送�
   await expect(pushableBadge(page)).toHaveText('1');
   let uploads = 0;
   page.context().on('request', request => {
-    if (request.method() === 'POST' && /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      uploads += 1;
+    if (isCollaborationWrite(request)) uploads += 1;
   });
   await corruptBranch(page, '调价');
   // 经推送弹窗推送：存版本时版本记录损坏，这一轮失败（失败的提示在顶栏）

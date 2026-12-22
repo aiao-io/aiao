@@ -10,6 +10,8 @@ import {
   act,
   api,
   bilingual,
+  commandRoutes,
+  commandTypeOf,
   enterWorkbench,
   exchangeCommit,
   login,
@@ -448,18 +450,15 @@ test(
 
 /** 让批准并合并的响应丢失：请求送到服务端、响应在路上断掉（连同自动重发共 `count` 次）；其余命令照常。 */
 async function loseApproveMergeReceipts(context: BrowserContext, count = 4) {
-  const commands = '**/collaboration-api/workspaces/*/*/commands';
   let remaining = count;
   const handler = async (route: Route) => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
-    if (route.request().method() !== 'POST' || body?.type !== 'approve_merge' || remaining <= 0)
-      return route.fallback();
+    if (commandTypeOf(route.request()) !== 'approve_merge' || remaining <= 0) return route.fallback();
     remaining -= 1;
     await route.fetch();
     await route.abort('connectionreset');
-    if (remaining === 0) await context.unroute(commands, handler);
+    if (remaining === 0) await context.unroute(commandRoutes, handler);
   };
-  await context.route(commands, handler);
+  await context.route(commandRoutes, handler);
 }
 /** 「我的修改」页需要处理区块里的一类条目。 */
 const attentionOf = (page: Page, kind: string) =>

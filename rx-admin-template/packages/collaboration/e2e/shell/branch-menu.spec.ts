@@ -6,9 +6,12 @@ import {
   bilingual,
   branchChip,
   closeBranchMenu,
+  commandRoutes,
+  commandTypeOf,
   commitOf,
   createRecord,
   createTask,
+  downloadRoutes,
   enterWorkbench,
   expectList,
   expectUnpushed,
@@ -198,9 +201,8 @@ test(
     const held = new Promise<void>(resolve => {
       release = resolve;
     });
-    await page.route('**/commands', async route => {
-      const body = route.request().postDataJSON() as { type?: string } | null;
-      if (body?.type === 'upload') await held;
+    await page.route(commandRoutes, async route => {
+      if (commandTypeOf(route.request()) === 'upload') await held;
       await route.continue();
     });
     const group = syncGroup(page);
@@ -229,7 +231,7 @@ test(
     await expect(branchChip(page)).toContainText(t('分支：{v0}', { v0: '甲' }));
     release();
     await expect(group).toHaveAttribute('data-sync-round', String(round + 1), { timeout: 30_000 });
-    await page.unroute('**/commands');
+    await page.unroute(commandRoutes);
     await closeBranchMenu(page);
     await openBranchMenu(page);
     // 推送成功后这条分支已登记：切换与新建恢复可用，「改名…」只对仅在此设备的分支开放，不再出现
@@ -265,8 +267,7 @@ test(
       );
     const ledgerBefore = await ledger();
     // 版本下载的读取函数断掉：取回丁时下载中断
-    const download = '**/rest/v1/rpc/admin_commit_exchange';
-    await page.route(download, route => route.abort('internetdisconnected'));
+    await page.route(downloadRoutes, route => route.abort('internetdisconnected'));
     await branchChip(page).click();
     await itemOf(page, '丁').click();
     await expect(page.getByText(t('读取工作台数据失败，请稍后重试'))).toBeVisible();
@@ -275,7 +276,7 @@ test(
     await expectList(page, '资产分类', 'name', ['原位置的修改']);
     expect(await ledger()).toEqual(ledgerBefore);
     // 撤去中断，再选一次：取回成功
-    await page.unroute(download);
+    await page.unroute(downloadRoutes);
     await openBranch(page, '丁');
     await expect(branchChip(page)).toHaveText(branchText('丁', t('已推送')));
     await expectList(page, '资产分类', 'name', ['丁的分类']);
