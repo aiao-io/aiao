@@ -354,6 +354,48 @@ describe('已知缺口', () => {
       expect(state.prs['pr-a'].status).toBe('review');
     }
   });
+
+  // 审核者之后在同一条分支的另一条变更请求上批准，就撤回了他的退回修改（契约 C12，ADMIN-US-262 AC#13）：摘要也这么算。扩展的合并阻塞
+  // 逐条变更请求地拼审核记录，没有按写入的先后排（`team-extension.ts` 的 `lineageBlocking()`），较早的那条退回修改排到了批准后面。按平台的
+  // 审核序号排过之后这条会变红：删掉它，`branch-blockers.spec.ts` 的两条 AC#13 改到这套服务端上就核对了
+  it('退回修改的变更请求关闭之后，同一名审核者批准了这条分支的下一条：摘要里已没有阻塞意见，合并仍被拦下', async () => {
+    const { stack, state, act, branch, submit, approval, merge } = scene();
+    await branch('a', category('one'));
+    await submit('a');
+    await act({ ...approval('pr-a'), decision: 'request_changes', reason: '名称再核对' }, reviewer);
+    await act({ type: 'pr_state', prId: 'pr-a', status: 'closed', expectedRevision: state.prs['pr-a'].revision });
+    const { head: expectedSource } = state.tasks['a'];
+    await act({ type: 'submit', id: 'pr-next', taskId: 'a', title: 'next', description: '', expectedSource });
+    await act(approval('pr-next'), reviewer);
+    const { governance } = await stack.summary(reviewer);
+    expect(governance.find(item => item.prId === 'pr-next')).toMatchObject({
+      blockers: [],
+      stages: [{ approverIds: ['reviewer'], complete: true }]
+    });
+    await expect(act(merge('pr-next'))).rejects.toMatchObject({ code: 'review', message: '存在未解除的退回修改' });
+    expect(state.prs['pr-next'].status).toBe('review');
+  });
+
+  // 版本与父版本对不上的上传，引擎以 `invalid` 拒绝。扩展核对版本链时按实体加主键读主干上的记录、却只按主键挑分支上已有的修改
+  // （`team-extension.ts` 的 `chainFacts()`），把后者应用上去时抛出的错误没有换成扩展的拒绝，请求以 500 回答、说成服务暂时不可用。换成
+  // 拒绝之后这条会变红：删掉它，`schema-flow.spec.ts`「不吻合时整批 invalid、零写入：修改的记录是另一种实体」改到这套服务端上就核对了
+  it('上传把主干上的一条记录写成另一种实体、而这条分支改过它：什么都没写，但拒绝的理由是 internal 而不是 invalid', async () => {
+    const { state, act, branch, submit, approval, merge } = scene();
+    await branch('a', category('one'));
+    await submit('a');
+    await act(approval('pr-a'), reviewer);
+    await act(merge('pr-a'));
+    const expectedHead = await branch('b', category('one', 'renamed'));
+    const [namespace, entity, entityId] = ['assets', 'Asset', 'one'];
+    const patch = { name: 'again' };
+    const changes = [
+      { namespace, entity, entityId, operation: 'update' as const, patch, inversePatch: { name: 'renamed' } }
+    ];
+    const commits = [taskCommit({ id: 'b-2', parent: expectedHead, authorId: admin.id, message: 'b-2', changes })];
+    const upload = act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
+    await expect(upload).rejects.toMatchObject({ code: 'internal' });
+    expect(state.tasks['b'].head).toBe(expectedHead);
+  });
 });
 
 describe('读取', () => {
