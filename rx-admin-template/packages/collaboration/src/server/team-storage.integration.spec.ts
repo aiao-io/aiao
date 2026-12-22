@@ -18,7 +18,7 @@ import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { stateChanges, type AuditEntry } from './state-changes.js';
 import { pgAdminAppStore, type AdminAppStore, type TxScratch } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
-import { writeInSteps, type AccruedUsage, type FinishWrites } from './team-finish-writes.js';
+import { writeInSteps, type AccruedUsage, type FinishWrites, type FreshRows } from './team-finish-writes.js';
 import { noUsage } from './team-finish.js';
 import { commitMetaOf } from './team-hook-reads.js';
 import { joinTeam } from './team-members.testing.js';
@@ -898,6 +898,8 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
         threadId: null
       });
       return {
+        previews: [],
+        reviews: [],
         subscribers: [{ pullId, userIds: [reviewer.id, editor.id, noRead.id] }],
         reopened: [threadId],
         notices: [noticeTo(reviewer, 'change-request'), noticeTo(editor, 'change-request')],
@@ -950,6 +952,13 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
           `SELECT actor_id, action, pr_id, details - 'id' AS details, created_at FROM public.admin_audit
            WHERE ${scope} AND details ->> 'operationId' = 'finish' ORDER BY seq`
         ),
+        previews: await read(
+          `SELECT resolutions, conflicts, checks, changes, overrides FROM admin_private.candidate_meta
+           WHERE ${scope} ORDER BY seq`
+        ),
+        reviews: await read(
+          `SELECT pull_id, seq, id, source, revision, stage_id FROM admin_private.review_meta WHERE ${scope} ORDER BY seq`
+        ),
         shares: await read(
           `SELECT user_id, branch_versions, branch_bytes FROM admin_private.member_usage WHERE ${scope} ORDER BY user_id`
         ),
@@ -964,6 +973,7 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
       const client = await db.pool.connect();
       try {
         await client.query('BEGIN');
+        await onPlatform(client);
         const statements: string[] = [];
         const sql: TeamSqlExecutor = {
           query: (text, params) => {
@@ -978,6 +988,42 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
         await client.query('ROLLBACK');
         client.release();
       }
+    }
+
+    const freshCandidate = randomUUID();
+    /** 平台上已有、附表还没写的一份预览与一条审核在附表里的行；JSON 列各有内容，审核一条带分支头、一条没有。 */
+    const freshOnPlatform: FreshRows = {
+      previews: [
+        {
+          candidateId: freshCandidate,
+          meta: {
+            resolutions: [],
+            conflicts: [],
+            checks: [{ kind: 'unique', recordId: '某条', field: 'name', message: '重复' }] as never,
+            changes: [{ entity: 'AdminCategory', recordId: '某条', kind: 'insert' }] as never,
+            overrides: []
+          }
+        }
+      ],
+      reviews: [
+        { pullId, seq: 9001, meta: { id: randomUUID(), source: 'v-1', revision: 3, stageId: '' } },
+        { pullId, seq: 9002, meta: { id: randomUUID(), source: null, revision: 4, stageId: 'first' } }
+      ]
+    };
+
+    /** 平台那一步写下的行：{@link freshOnPlatform} 的附表引用它们。 */
+    async function onPlatform(client: pg.PoolClient): Promise<void> {
+      await client.query(
+        `INSERT INTO rx_team.candidates
+         SELECT (jsonb_populate_record(c, jsonb_build_object('candidate_id', $3::text))).*
+         FROM rx_team.candidates c WHERE c.team_id = $1 AND c.app_id = $2 ORDER BY c.created_at LIMIT 1`,
+        [own.teamId, own.appId, freshCandidate]
+      );
+      await client.query(
+        `INSERT INTO rx_team.reviews (team_id, app_id, pull_id, seq, reviewer_id, verdict, candidate_id, generation, reason, created_at)
+         OVERRIDING SYSTEM VALUE SELECT $1, $2, $3, n, $4, 'approve', $5, 1, '', now() FROM generate_series(9001, 9002) AS n`,
+        [own.teamId, own.appId, pullId, reviewer.id, freshCandidate]
+      );
     }
 
     beforeAll(async () => {
@@ -996,6 +1042,7 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
       const far = { versions: 1e9, storage: 1e12 };
       const cases: readonly (readonly [name: string, writes: FinishWrites, statements: number])[] = [
         ['全都有', finish(), 1],
+        ['另有新预览与新审核的附表', finish(freshOnPlatform), 1],
         ['只有版本行', finish({ subscribers: [], reopened: [], notices: [], audit: [] }, noUsage()), 1],
         ['写入者还没有份额', finish({}, { members: { [viewer.id]: { versions: 1, bytes: 5 } } }), 1],
         [
@@ -1425,6 +1472,22 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     });
   });
 
+  it('订阅先提交、关闭变更请求等在 pull_meta 上：等到之后看得到刚订阅的人，关闭的通知也发给他，结果里是加一之后的修订号', async () => {
+    const bench = await raceBench('late-subscriber');
+    await drafted(bench, 'pr');
+    const close = { type: 'pr_state', prId: 'pr', status: 'closed', expectedRevision: 0 } as const;
+    const race = await raced(afterSubscribing(bench), subscribing(bench), () => bench.platform(editor, close));
+    expect(race.waitedFor).toBe('admin_private.pull_meta');
+    await expect(race.leading).resolves.toEqual({ subscribed: true });
+    await expect(race.trailing).resolves.toMatchObject({ prId: 'pr', revision: 1 });
+    const { rows } = await db.pool.query<{ user_id: string }>(
+      'SELECT user_id FROM admin_private.notifications WHERE team_id = $1 AND app_id = $2',
+      [bench.partition.teamId, bench.partition.appId]
+    );
+    expect(rows.map(row => row.user_id)).toEqual([viewer.id]);
+    expect(await metaOf(bench, 'pr')).toEqual({ revision: 1, candidate_id: null, subscribers: [editor.id, viewer.id] });
+  });
+
   it('推送的守卫一条语句读好的已有版本与起点在主干上的位置，与平台逐条读的相同；起点在主干上时来源链不另读', async () => {
     const bench = await raceBench('pushed');
     const { partition } = bench;
@@ -1782,18 +1845,18 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    * 已有的语句，要么说明为什么非多不可再改这里。同一种命令在这段生命周期里有几种走法，按最多的那一次写。
    */
   const statementLimits: Readonly<Record<string, number>> = {
-    upload: 42,
-    pr: 20,
-    submit: 30,
-    merge_branch: 60,
-    pr_state: 27,
-    candidate: 27,
-    review: 21,
-    dismiss: 22,
-    merge: 40,
-    approve_merge: 44,
-    auto_merge: 18,
-    policy: 16
+    upload: 41,
+    pr: 19,
+    submit: 28,
+    merge_branch: 58,
+    pr_state: 25,
+    candidate: 25,
+    review: 20,
+    dismiss: 21,
+    merge: 39,
+    approve_merge: 42,
+    auto_merge: 17,
+    policy: 15
   };
 
   it('每种走平台的命令一次尝试发出的语句不超过写明的条数，都没有重来', async () => {

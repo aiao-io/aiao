@@ -1,10 +1,10 @@
 /**
- * @fileoverview 经平台引擎执行的命令的收尾（ADMIN-US-290 阶段 E2，构建计划 X4、X27、X28、T21）：平台那一步写完之后重读状态，按命令拼出
- * Admin 的结果、写类别通知，再写结论与订阅者的通知、审计，最后是版本行与广播。
+ * @fileoverview 经平台引擎执行的命令的收尾（ADMIN-US-290 阶段 E2，构建计划 X4、X27、X28、T21）：平台那一步写完之后得出此刻的状态，按命令
+ * 拼出 Admin 的结果、写类别通知，再写结论与订阅者的通知、审计，最后是版本行与广播。
  *
- * 平台的 `afterCommand` 里由 {@link finishCommand} 收尾：重读（{@link reloadedState}）、拼结果（{@link finishedResult}），用
- * `AdminAppStore` 的原子写法。回执由平台留，`output` 就是它交回的 {@link AdminOutput}（主干保护只留修订号，见 {@link storedResult}）；
- * 不写 Admin 的回执。
+ * 平台的 `afterCommand` 里由 {@link finishCommand} 收尾，用 `AdminAppStore` 的原子写法。推送之后重读状态（{@link reloadedState}）；其余命令
+ * 持有团队行与变更请求行，由守卫读过的状态与平台的事件拼出，只读两把锁保护不到的行（{@link settledState}）。再由 {@link finishedResult}
+ * 拼结果。回执由平台留，`output` 就是它交回的 {@link AdminOutput}（主干保护只留修订号，见 {@link storedResult}）；不写 Admin 的回执。
  *
  * 平台的请求翻回 Admin 命令（{@link adminCommandOf}）是 `team-commands/request.ts` 的反向，审计的白名单与拼结果都按 Admin 命令取字段。
  */
@@ -51,10 +51,19 @@ import { stateChanges } from './state-changes.js';
 import { RetryCommand } from './store.js';
 import type { AdminAppStore, QuotaMiss } from './team-app-store.js';
 import { adminRefusal, guarded } from './team-errors.js';
-import { candidatesOf, mergesOf, reviewsOf, stepsOf } from './team-events.js';
-import type { AccruedUsage, FinishWrites } from './team-finish-writes.js';
+import { candidatesOf, mergesOf, reviewsOf, stepsOf, type TeamStepEvent } from './team-events.js';
+import type { AccruedUsage, FinishWrites, FreshRows } from './team-finish-writes.js';
 import { adminResolutionOf } from './team-keys.js';
-import { approveMergeSteps, autoMergeGuards, reviewGuards, stagesOf } from './team-rules.js';
+import {
+  approveMergeSteps,
+  autoMergeGuards,
+  policyOf,
+  pullRequestOf,
+  reviewGuards,
+  reviewOf,
+  stagesOf,
+  storedCandidateOf
+} from './team-rules.js';
 
 export type { AccruedUsage } from './team-finish-writes.js';
 
@@ -341,6 +350,77 @@ async function reloadedState(
   await loader.threads(ids.threadIds);
   const state = loader.state;
   if (before.approvalBases !== undefined) state.approvalBases = structuredClone(before.approvalBases);
+  return state;
+}
+
+/** 事件里新写下的预览与审核在状态里的样子：平台的行取自事件，附表的取自 `rows`（还没写，读不到）。 */
+function addFreshRows(state: Workspace, events: readonly TeamCommandEvent[], { previews, reviews }: FreshRows): void {
+  for (const { candidate } of events.flatMap(candidatesOf)) {
+    const row = previews.find(({ candidateId }) => candidateId === candidate.candidateId);
+    if (row === undefined) throw new Error(`the new preview ${candidate.candidateId} has no candidate_meta`);
+    state.candidates[candidate.candidateId] = storedCandidateOf(candidate, row.meta);
+  }
+  for (const { pull, result } of events.flatMap(reviewsOf)) {
+    const row = reviews.find(({ pullId, seq }) => pullId === pull.pullId && seq === result.seq);
+    if (row === undefined) throw new Error(`the new review ${result.seq} on ${pull.pullId} has no review_meta`);
+    state.reviews.push(reviewOf(pull.pullId, result, row.meta));
+  }
+}
+
+/** 一个单步动过哪条变更请求；改主干保护与推送没有。 */
+function pullIn(step: TeamStepEvent): string[] {
+  if (step.command === 'create') return [step.result.pullId];
+  if (step.command === 'review') return [step.pull.pullId];
+  return 'before' in step && step.before !== null && 'pullId' in step.before ? [step.before.pullId] : [];
+}
+
+/**
+ * 推送之外的命令执行之后的状态，不重读守卫读过的行：命令持有团队行与变更请求行，平台的行、主干与主干保护别人改不了，改了什么都在事件里。
+ * 不受这两把锁保护的只有 `pull_meta`（订阅者）与讨论，写过 `pull_meta` 之后才读：写过的那一行由写入的语句交回，不另发语句；没有讨论时不读。
+ *
+ * @param context - `afterCommand` 的上下文
+ * @param input - {@link finishCommand} 的输入
+ * @param threadIds - 另外要读的讨论：要重新打开、而执行之前还没读到的
+ * @returns 执行之后的状态，只含读过的行
+ */
+async function settledState(
+  { app, reads, partition }: FinishContext,
+  input: FinishInput,
+  threadIds: readonly string[]
+): Promise<Workspace> {
+  const { before, events } = input;
+  const state = settlingCopyOf(before);
+  const steps = events.flatMap(stepsOf);
+  // 转到它已经在的状态没有单步，附表照样改了
+  const same = events.flatMap(event => (event.command === 'transition' ? [event.before.pullId] : []));
+  const pullIds = [...new Set([...same, ...steps.flatMap(pullIn)])];
+  const metas = await app.pullMeta(partition, pullIds);
+  for (const id of pullIds) {
+    const pull = await reads.readPull(partition, id);
+    if (pull === null || !Object.hasOwn(metas, id)) throw new Error(`pull ${id} vanished during the command`);
+    state.prs[id] = pullRequestOf(pull, metas[id]);
+  }
+  addFreshRows(state, events, input);
+  state.head = events.flatMap(mergesOf).at(-1)?.result.mergeCommitId ?? before.head;
+  for (const step of steps) if (step.command === 'policy') state.policy = policyOf(step.result);
+  const threads = [...new Set([...Object.keys(before.threads), ...threadIds])];
+  if (threads.length === 0) return state;
+  const loader = app.loader(partition);
+  await loader.threads(threads);
+  state.threads = loader.state.threads;
+  return state;
+}
+
+/** 推送之后的状态：推送不持有团队行，守卫读过的都重读，新预览的附表还没写、由事件拼出。 */
+async function pushedState(
+  { app, partition }: FinishContext,
+  input: FinishInput,
+  threadIds: readonly string[]
+): Promise<Workspace> {
+  const { before, command, events } = input;
+  const loader = app.loader(partition, reloadScope(before, command, reloadedIds(before, [], threadIds)));
+  const state = await reloadedState(loader, before, command, [], threadIds);
+  addFreshRows(state, events, input);
   return state;
 }
 
@@ -643,10 +723,13 @@ function finishedResult(done: Done, command: FinishedCommand): Record<string, un
 export const noUsage = (): AccruedUsage => ({ versions: 0, storage: 0, members: {}, cap: null });
 
 /** {@link finishCommand} 用到的上下文：`afterCommand` 的上下文就满足它。 */
-export type FinishContext = Pick<TeamCommandHookContext<AdminAppStore>, 'app' | 'partition' | 'userId' | 'now'>;
+export type FinishContext = Pick<
+  TeamCommandHookContext<AdminAppStore>,
+  'app' | 'reads' | 'partition' | 'userId' | 'now'
+>;
 
-/** {@link finishCommand} 的输入。 */
-export interface FinishInput {
+/** {@link finishCommand} 的输入；连同平台那一步写下、附表还没写的新预览与新审核（{@link FreshRows}）。 */
+export interface FinishInput extends FreshRows {
   /** 平台写之前的局部状态：守卫读过的那一份（`TxScratch.before`） */
   readonly before: Workspace;
   /** Admin 命令（{@link adminCommandOf}；推送由扩展翻） */
@@ -724,7 +807,7 @@ function refuseMissed(missed: QuotaMiss | null): void {
  * 时另写「用量接近上限」，按版本行锁住之后的值与这次的增量判定，并发越线时只有越过的那一条写。
  */
 function finishWritesOf(
-  { before, accrued, quota }: FinishInput,
+  { before, accrued, quota, previews, reviews }: FinishInput,
   after: Workspace,
   next: Workspace,
   env: Environment
@@ -734,6 +817,8 @@ function finishWritesOf(
   const added = ({ id, subscribers }: PullRequest) =>
     subscribers.filter(userId => !after.prs[id].subscribers.includes(userId));
   return {
+    previews,
+    reviews,
     subscribers: changes.prs.updated
       .map(pr => ({ pullId: pr.id, userIds: added(pr) }))
       .filter(({ userIds }) => userIds.length > 0),
@@ -791,7 +876,7 @@ function judgeQuota({ events, accrued, quota }: FinishInput, after: Workspace, u
 }
 
 /**
- * 平台的 `afterCommand` 里收尾一条命令：附表与新预览的历史部分写完之后调一次。重读状态、拼出 Admin 的结果与类别通知，写结论与订阅者的通知、
+ * 平台的 `afterCommand` 里收尾一条命令：附表与新预览的历史部分写完之后调一次。得出此刻的状态、拼出 Admin 的结果与类别通知，写结论与订阅者的通知、
  * 审计（批准并合并、批准触发的自动合并各另有一条合并的审计），把审核者加进订阅者，重新打开讨论，累加用量，最后版本行加一并广播。
  *
  * @param context - `afterCommand` 的上下文
@@ -813,8 +898,7 @@ export async function finishCommand(context: FinishContext, input: FinishInput):
   const user: Identity = { id: userId, email: '', verified: true };
   const env: Environment = { now, id: () => app.newId() };
   const threadIds = [...reopened.values()].flat();
-  const loader = app.loader(partition, reloadScope(before, command, reloadedIds(before, events, threadIds)));
-  const after = await reloadedState(loader, before, command, events, threadIds);
+  const after = await (command.type === 'upload' ? pushedState : settledState)(context, input, threadIds);
   demandSamePulls(before, after, command);
   judgeQuota(input, after, userId);
   const next = settlingCopyOf(after);

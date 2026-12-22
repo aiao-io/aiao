@@ -8,7 +8,7 @@ import type { AdminAppStore, PullSource } from './team-app-store.js';
 import { adminRefusal } from './team-errors.js';
 import { stepsOf } from './team-events.js';
 import { adminTeamRules } from './team-extension.js';
-import { accrue } from './team-finish-writes.js';
+import { accrue, writeFreshRows } from './team-finish-writes.js';
 import { storedFacts } from './team-hook-facts.js';
 import { writeSideData, type SideDataOptions } from './team-side-data.js';
 
@@ -43,8 +43,9 @@ export function sideDataExtension(options: SideDataOptions): TeamServerExtension
       if (event.command === 'upload' && event.input.ref === (await reads.readTrunk(partition))) return;
       const created = await createdSources(context, event);
       const scope = { options, context, facts: storedFacts(context) };
-      const { accrued } = await writeSideData(scope, event, { revision: null, created });
-      const missed = await accrue(app, partition, accrued);
+      const side = await writeSideData(scope, event, { revision: null, created });
+      await writeFreshRows(app, partition, side);
+      const missed = await accrue(app, partition, side.accrued);
       if (missed !== null) throw adminRefusal('limit', '超过工作台的配额', { ...missed });
     }
   };

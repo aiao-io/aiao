@@ -3,6 +3,8 @@
  * PostgreSQL 上的一次往返（或固定的几次），用来断言读取成本不随历史、主干记录与别的分支增长，以及写了哪些行。
  */
 import type { TeamTaskChain } from '@aiao/rx-plugin-team/server';
+import type { AdminAppStore } from './team-app-store.js';
+import { writeInSteps } from './team-finish-writes.js';
 
 /** 对存储的一次调用。 */
 export interface StoreCall {
@@ -15,7 +17,8 @@ export interface StoreCall {
 }
 
 /**
- * 每次调用都记进 `calls` 的存储，其余照常；由它建出的加载器同样记着。
+ * 每次调用都记进 `calls` 的存储，其余照常；由它建出的加载器同样记着，收尾的 `writeFinish()` 拆成它的定义 `writeInSteps()`，里面的每一样
+ * 照样记着。
  *
  * @param store - 平台或 Admin 的存储
  * @param calls - 记到这里，按发出的先后
@@ -23,7 +26,10 @@ export interface StoreCall {
  */
 export function recordedStore<T extends object>(store: T, calls: StoreCall[]): T {
   return new Proxy(store, {
-    get(target, name) {
+    get(target, name, recording: T) {
+      if (name === 'writeFinish')
+        return (...args: Parameters<AdminAppStore['writeFinish']>) =>
+          writeInSteps(recording as unknown as AdminAppStore, ...args);
       const value: unknown = Reflect.get(target, name, target);
       if (typeof value !== 'function') return value;
       return (...args: readonly unknown[]) => {

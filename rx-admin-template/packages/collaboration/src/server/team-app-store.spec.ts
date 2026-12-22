@@ -632,6 +632,37 @@ describe('PostgreSQL：语句的形状与落空时的错误（X20、X27）', () 
     expect(await pgAdminAppStore(recording().sql).casPullRevision(deskPartition, 'a', 3, {})).toBe(false);
   });
 
+  it('写过的 pull_meta 锁到事务结束，再读时交回写下的那一行、不发语句；没写过的、写完又改了订阅者的照旧去读', async () => {
+    const row = { pull_id: 'a', revision: 4, candidate_id: 'c', subscribers: ['u'] };
+    const read = { ...row, pull_id: 'b', revision: 9 };
+    const { sql, statements } = recording([
+      ['UPDATE admin_private.pull_meta', [row]],
+      ['INSERT INTO admin_private.pull_meta', [{}]],
+      ['SELECT pull_id, revision', [read]]
+    ]);
+    const store = pgAdminAppStore(sql);
+    const written = { revision: 4, candidateId: 'c', subscribers: ['u'] };
+    const created = { revision: 0, candidateId: null, subscribers: ['v'] };
+    await store.casPullRevision(deskPartition, 'a', 3, { candidateId: 'c' });
+    await store.createPullMeta(deskPartition, 'new', created, { ref: 'tasks/a', head: 'v-1' });
+    expect(await store.pullMeta(deskPartition, ['a', 'new'])).toEqual({ a: written, new: created });
+    expect(statements).toHaveLength(2);
+    expect(await store.pullMeta(deskPartition, ['a', 'b'])).toEqual({ a: written, b: { ...written, revision: 9 } });
+    expect(statements.at(-1)?.params).toEqual(['acme', 'admin', ['b']]);
+    await store.bumpPullMeta(deskPartition, ['a'], {});
+    expect(await store.pullMeta(deskPartition, ['a'])).toEqual({ a: written });
+    expect(statements).toHaveLength(4);
+    await store.addSubscriber(deskPartition, 'a', 'w');
+    await store.pullMeta(deskPartition, ['a']);
+    expect(statements.at(-1)?.params).toEqual(['acme', 'admin', ['a']]);
+    // 没有命中的什么都没写，不留下
+    const missed = recording();
+    const other = pgAdminAppStore(missed.sql);
+    await other.casPullRevision(deskPartition, 'a', 3, {});
+    expect(await other.pullMeta(deskPartition, ['a'])).toEqual({});
+    expect(missed.statements).toHaveLength(2);
+  });
+
   it('addSubscriber 一条 array_append，已订阅的不重复；没有附表按内部错误失败', async () => {
     const hit = recording([['UPDATE admin_private.pull_meta', [{}]]]);
     await pgAdminAppStore(hit.sql).addSubscriber(deskPartition, 'a', 'u');
@@ -682,6 +713,8 @@ describe('PostgreSQL：语句的形状与落空时的错误（X20、X27）', () 
 
   it('writeFinish 只发一条语句：没有的段不写进去，版本行排在最后、要等前面各段写够了才改；没有写够按内部错误失败', async () => {
     const writes = {
+      previews: [],
+      reviews: [],
       subscribers: [{ pullId: 'a', userIds: ['u', 'v'] }],
       reopened: [],
       notices: [notice('n-1', owner)],
@@ -707,6 +740,37 @@ describe('PostgreSQL：语句的形状与落空时的错误（X20、X27）', () 
     await expect(pgAdminAppStore(short.sql).writeFinish(deskPartition, writes)).rejects.toThrow(
       'the finish wrote 0 of 1 rows: noticed'
     );
+  });
+
+  it('writeFinish 把新预览与新审核的附表写在最前面，同在一条语句里；内存的存储写下的相同', async () => {
+    const preview = { resolutions: [], conflicts: [], checks: [], changes: [], overrides: [] };
+    const review = { id: 'r-1', source: 'v-1', revision: 1, stageId: '' };
+    const writes = {
+      previews: [{ candidateId: 'c-9', meta: preview }],
+      reviews: [{ pullId: 'pr-a', seq: 7, meta: review }],
+      subscribers: [{ pullId: 'pr-a', userIds: [reviewer] }],
+      reopened: [],
+      notices: [],
+      audit: [],
+      accrued: noUsage(),
+      quota: { versions: null, storage: null },
+      nearAt: { versions: 1, storage: 1 },
+      nearLimit: () => [],
+      signal: () => signal
+    };
+    const written = { previewed_0: 1, review_0: 1, subscribed: 1 };
+    const row = { written, revision: '8', versions: '0', storage: '0', crossed: false };
+    const hit = recording([['UPDATE public.admin_workspace_versions', [row]]]);
+    expect(await pgAdminAppStore(hit.sql).writeFinish(deskPartition, writes)).toBeNull();
+    expect(hit.statements).toHaveLength(1);
+    expect(hit.statements[0].sql).toMatch(
+      /INSERT INTO admin_private\.candidate_meta[\s\S]*INSERT INTO admin_private\.review_meta[\s\S]*UPDATE admin_private\.pull_meta/
+    );
+    const { state, store } = memory();
+    expect(await store.writeFinish(deskPartition, writes)).toBeNull();
+    expect(state.candidateMeta[key('c-9')]).toEqual(preview);
+    expect(state.reviewMeta[key('pr-a', 7)]).toEqual(review);
+    expect(state.pullMeta[key('pr-a')].subscribers).toEqual([owner, reviewer]);
   });
 
   it('loader 与 writer 绑在同一个执行器上：平台交给钩子的执行器就够用，只读的那一个读得到、引用锁与写都被拒', async () => {

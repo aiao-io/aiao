@@ -1170,6 +1170,13 @@ const taskColumns = `t.id, st.name, st.owner_id, t.base, t.origin_task_id, t.suc
   (SELECT n.id FROM admin_private.tasks n
     WHERE n.team_id = t.team_id AND n.app_id = t.app_id AND n.succeeded_from = t.id) AS succeeded_by`;
 
+/** 读回来或写入的语句交回的 `pull_meta` 的一行：PR 标识与附表。 */
+function pullMetaRow(row: Record<string, unknown>): [pullId: string, meta: PullMeta] {
+  const candidateId = row['candidate_id'] === null ? null : String(row['candidate_id']);
+  const meta = { revision: Number(row['revision']), candidateId, subscribers: row['subscribers'] as string[] };
+  return [String(row['pull_id']), meta];
+}
+
 /** 读回来的分支行转成 Admin 的分支登记与状态行。 */
 function taskRowOf(row: Omit<TaskRow, 'head'> & { succeeded_by: string | null }): TeamTaskRow {
   const optional = (value: string | number | null) => (value === null ? null : Number(value));
@@ -1216,6 +1223,8 @@ const snapshotLoader = (
 class PgAdminStore implements AdminAppStore {
   readonly #sql: TeamSqlExecutor;
   readonly #scratch: TxScratch | undefined;
+  /** 这个事务里写过的 `pull_meta`：行锁持有到事务结束，别人改不了，再读时交回写下的那一行 */
+  readonly #written = new Map<string, PullMeta>();
 
   constructor(sql: TeamSqlExecutor, scratch: TxScratch | undefined) {
     this.#sql = sql;
@@ -1308,21 +1317,19 @@ class PgAdminStore implements AdminAppStore {
   }
 
   async pullMeta(partition: TeamCommitPartition, pullIds: readonly string[]) {
+    const written = pullIds.flatMap(id => {
+      const meta = this.#written.get(adminKey(partition, id));
+      return meta === undefined ? [] : [[id, meta] as const];
+    });
+    const known = Object.fromEntries(written);
+    const rest = pullIds.filter(id => !Object.hasOwn(known, id));
+    if (rest.length === 0) return known;
     const { rows } = await this.#sql.query(
       `SELECT pull_id, revision, candidate_id, subscribers FROM admin_private.pull_meta
        WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY ($3::text[])`,
-      [partition.teamId, partition.appId, [...pullIds]]
+      [partition.teamId, partition.appId, rest]
     );
-    return Object.fromEntries(
-      rows.map(row => [
-        String(row['pull_id']),
-        {
-          revision: Number(row['revision']),
-          candidateId: row['candidate_id'] === null ? null : String(row['candidate_id']),
-          subscribers: row['subscribers'] as string[]
-        }
-      ])
-    );
+    return { ...known, ...Object.fromEntries(rows.map(pullMetaRow)) };
   }
 
   async candidateMeta(partition: TeamCommitPartition, candidateIds: readonly string[]) {
@@ -1460,6 +1467,7 @@ class PgAdminStore implements AdminAppStore {
        WHERE r.team_id = $1 AND r.app_id = $2 AND r.ref = $7 AND r.head = $8`,
       [partition.teamId, partition.appId, pullId, meta.revision, meta.candidateId, [...meta.subscribers], ref, head]
     );
+    if (rowCount === 1) this.#written.set(adminKey(partition, pullId), meta);
     return rowCount === 1;
   }
 
@@ -1467,17 +1475,19 @@ class PgAdminStore implements AdminAppStore {
     const ids = [...new Set(pullIds)];
     if (!ids.length) return;
     // 先按标识的顺序锁行再改：两条命令各改几条 PR 时不会互相等成死锁；等到锁之后按最新的行加一
-    const { rowCount } = await this.#sql.query(
+    const { rows, rowCount } = await this.#sql.query(
       `WITH locked AS (
          SELECT pull_id FROM admin_private.pull_meta
          WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY ($3::text[]) ORDER BY pull_id FOR UPDATE
        )
        UPDATE admin_private.pull_meta AS m SET revision = m.revision + 1,
          candidate_id = CASE WHEN $4::boolean THEN $5::text ELSE m.candidate_id END
-       FROM locked WHERE m.team_id = $1 AND m.app_id = $2 AND m.pull_id = locked.pull_id`,
+       FROM locked WHERE m.team_id = $1 AND m.app_id = $2 AND m.pull_id = locked.pull_id
+       RETURNING m.pull_id, m.revision, m.candidate_id, m.subscribers`,
       [partition.teamId, partition.appId, ids, candidateId !== undefined, candidateId ?? null]
     );
     if (rowCount !== ids.length) throw new Error(`one of the pulls ${ids.join(', ')} has no pull_meta`);
+    this.#keepWritten(partition, rows);
   }
 
   async casPullRevision(
@@ -1486,12 +1496,14 @@ class PgAdminStore implements AdminAppStore {
     expected: number,
     { candidateId }: PullMetaPatch
   ) {
-    const { rowCount } = await this.#sql.query(
+    const { rows, rowCount } = await this.#sql.query(
       `UPDATE admin_private.pull_meta SET revision = revision + 1,
          candidate_id = CASE WHEN $5::boolean THEN $6::text ELSE candidate_id END
-       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3 AND revision = $4`,
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3 AND revision = $4
+       RETURNING pull_id, revision, candidate_id, subscribers`,
       [partition.teamId, partition.appId, pullId, expected, candidateId !== undefined, candidateId ?? null]
     );
+    this.#keepWritten(partition, rows);
     return rowCount === 1;
   }
 
@@ -1502,6 +1514,7 @@ class PgAdminStore implements AdminAppStore {
        WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
       [partition.teamId, partition.appId, pullId, userId]
     );
+    this.#written.delete(adminKey(partition, pullId));
     if (rowCount !== 1) throw new Error(`pull ${pullId} has no pull_meta`);
   }
 
@@ -1511,6 +1524,7 @@ class PgAdminStore implements AdminAppStore {
        WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
       [partition.teamId, partition.appId, pullId, userId]
     );
+    this.#written.delete(adminKey(partition, pullId));
     if (rowCount !== 1) throw new Error(`pull ${pullId} has no pull_meta`);
   }
 
@@ -1554,6 +1568,7 @@ class PgAdminStore implements AdminAppStore {
   }
 
   async writeFinish(partition: TeamCommitPartition, writes: FinishWrites) {
+    for (const { pullId } of writes.subscribers) this.#written.delete(adminKey(partition, pullId));
     const statement = finishStatement(partition, writes);
     const { rows } = await this.#sql.query(statement.sql, statement.params);
     const row = rows[0] as unknown as WrittenRow;
@@ -1690,6 +1705,11 @@ class PgAdminStore implements AdminAppStore {
     if (versions + member.versions > cap.memberVersions)
       return { item: 'member-versions', used: versions, quota: cap.memberVersions };
     return { item: 'member-bytes', used: Number(row.branch_bytes), quota: cap.memberBytes };
+  }
+
+  /** 记下写入的语句交回的 `pull_meta`，之后再读不发语句。 */
+  #keepWritten(partition: TeamCommitPartition, rows: readonly Record<string, unknown>[]): void {
+    for (const [id, meta] of rows.map(pullMetaRow)) this.#written.set(adminKey(partition, id), meta);
   }
 }
 

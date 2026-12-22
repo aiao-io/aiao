@@ -40,6 +40,39 @@ interface Part {
 /** 收集参数，交回它在语句里的写法。 */
 type Param = (value: unknown) => string;
 
+/** 新预览与新审核的附表，一行一段：列与 `putCandidateMeta()`、`putReviewMeta()` 写的相同。 */
+function fresh(param: Param, { previews, reviews }: Pick<FinishWrites, 'previews' | 'reviews'>): Part[] {
+  const json = (value: unknown) => `${param(JSON.stringify(value))}::jsonb`;
+  const text = (value: string | null) => `${param(value)}::text`;
+  const number = (value: number) => `${param(value)}::bigint`;
+  const row = (name: string, table: string, columns: string, values: readonly string[]): Part => ({
+    name,
+    expected: 1,
+    sql: after =>
+      `INSERT INTO ${table} (team_id, app_id, ${columns}) SELECT $1, $2, ${values.join(', ')} WHERE true${after}`
+  });
+  return [
+    ...previews.map(({ candidateId, meta }, index) =>
+      row(
+        `previewed_${index}`,
+        'admin_private.candidate_meta',
+        'candidate_id, resolutions, conflicts, checks, changes, overrides',
+        [text(candidateId), ...[meta.resolutions, meta.conflicts, meta.checks, meta.changes, meta.overrides].map(json)]
+      )
+    ),
+    ...reviews.map(({ pullId, seq, meta }, index) =>
+      row(`review_${index}`, 'admin_private.review_meta', 'pull_id, seq, id, source, revision, stage_id', [
+        text(pullId),
+        number(seq),
+        text(meta.id),
+        text(meta.source),
+        number(meta.revision),
+        text(meta.stageId)
+      ])
+    )
+  ];
+}
+
 /** 订阅者：先按标识的顺序锁行，等到之后接在最新的一行后面，已经订阅的不重复。 */
 function subscribers(param: Param, rows: FinishWrites['subscribers']): Part {
   const added = param(JSON.stringify(rows.map(({ pullId, userIds }) => ({ pull_id: pullId, user_ids: userIds }))));
@@ -90,7 +123,7 @@ function share(param: Param, { members, cap }: FinishWrites['accrued']): Part[] 
 
 /** 这条命令要写的各段，按取锁的先后。 */
 function partsOf(param: Param, writes: FinishWrites): Part[] {
-  const parts: Part[] = [];
+  const parts = fresh(param, writes);
   if (writes.subscribers.length > 0) parts.push(subscribers(param, writes.subscribers));
   if (writes.reopened.length > 0) parts.push(reopened(param, writes.reopened));
   if (writes.notices.length > 0) {

@@ -17,12 +17,13 @@ import type { AdminAppStore, PullSource } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminMessages, adminRefusal, guarded, refusalOf } from './team-errors.js';
 import { candidatesOf, mergesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
+import type { FreshRows } from './team-finish-writes.js';
 import { noUsage, type AccruedUsage } from './team-finish.js';
 import { previewHistoryOf } from './team-history.js';
 import type { HookFacts } from './team-hook-facts.js';
 import { branchOf, uploadTargetOf } from './team-hook-reads.js';
 import { adminChangesOf, adminConflictOf, adminResolutionOf, changedRecordsOf } from './team-keys.js';
-import { declaredOrigin } from './team-rules.js';
+import { declaredOrigin, type CandidateMeta } from './team-rules.js';
 
 /** 写附表要的部署设置。 */
 export interface SideDataOptions {
@@ -43,8 +44,8 @@ interface PullTouch {
   readonly candidateId?: string | null;
 }
 
-/** 写完附表之后，收尾还要用的两样。 */
-export interface SideData {
+/** 写完附表之后还没写的，由收尾合进它的那一条语句（`team-finish-writes.ts`）。 */
+export interface SideData extends FreshRows {
   /** 这条命令累下、还没写的用量 */
   readonly accrued: AccruedUsage;
   /** 新预览让重新打开的讨论，按变更请求标识（{@link previewHistoryOf}）；还没写 */
@@ -222,25 +223,25 @@ function previewsIn(step: TeamStepEvent): PreviewMade[] {
  * 同一条命令里已经合并了的预览（`landed`，一键合并）没有检查，不再算一遍：合并之前扩展的 `mergeBlockers` 按同一份增量、同一份主干内容算过，
  * 有一条就整笔拒绝，走不到这里。
  *
- * @returns 新预览让重新打开的讨论（还没写）
+ * @returns 要写的一行，与新预览让重新打开的讨论
  */
 async function candidateMetaOf(
-  { options, context: { app, reads, partition }, facts }: SideDataScope,
+  { options, context: { reads, partition }, facts }: SideDataScope,
   { sourceRef, made }: PreviewMade,
   landed: boolean
-): Promise<readonly string[]> {
+): Promise<{ readonly meta: CandidateMeta; readonly reopenedThreads: readonly string[] }> {
   const task = await facts.task(branchOf(sourceRef));
   const threads = await facts.threads(made.pullId);
   const schema = await facts.schema(made.candidate.schemaVersion);
   const { overrides, reopenedThreads } = await previewHistoryOf({ reads, partition }, { task, threads, schema }, made);
-  await app.putCandidateMeta(partition, made.candidate.candidateId, {
+  const meta = {
     resolutions: made.candidate.resolutions.map(adminResolutionOf),
     conflicts: made.candidate.conflicts.map(adminConflictOf),
     checks: landed ? [] : await adminChecksOf(reads, partition, schema, made.delta, options.checks),
     changes: adminChangesOf(made.delta),
     overrides: [...overrides]
-  });
-  return reopenedThreads;
+  };
+  return { meta, reopenedThreads };
 }
 
 /** 推送之后：首次推送登记分支，记版本作者，累下写入者的份额与工作台的存储，连同这次配额判定的上限。 */
@@ -296,15 +297,16 @@ async function merged(
 
 /** 审核的附表：审核标识、所审的分支头（撤销没有）与审核者名下的修订号。 */
 async function reviewed(
-  { context: { app, partition }, facts }: SideDataScope,
+  { context: { app }, facts }: SideDataScope,
   { pull, input, result }: Extract<TeamStepEvent, { readonly command: 'review' }>
-): Promise<void> {
-  await app.putReviewMeta(partition, pull.pullId, result.seq, {
+): Promise<FreshRows['reviews'][number]> {
+  const meta = {
     id: app.newId(),
     source: input.verdict === 'dismiss' ? null : await facts.head(pull.sourceRef),
     revision: input.expectedRevision + 1,
     stageId: ''
-  });
+  };
+  return { pullId: pull.pullId, seq: result.seq, meta };
 }
 
 /** 只有审核权的成员刷新出有冲突的预览：整笔拒绝，留给分支所有者处理（构建计划 F4）。 */
@@ -317,13 +319,13 @@ async function refreshGuard({ context: { caller }, facts }: SideDataScope, event
 }
 
 /**
- * 平台的一条命令写完之后写 Admin 的附表（见文件说明）。用量与要重新打开的讨论不写，交回给调用方。推送主干的根不是 Admin 的命令，调用方不要
- * 交进来。
+ * 平台的一条命令写完之后写 Admin 的附表（见文件说明）。新预览与新审核的附表、用量与要重新打开的讨论不写，交回给调用方（{@link SideData}）。
+ * 推送主干的根不是 Admin 的命令，调用方不要交进来。
  *
  * @param scope - 见 {@link SideDataScope}
  * @param event - 平台交出的事件
  * @param expectations - 写 `pull_meta` 时按什么核对，见 {@link PullExpectations}
- * @returns 累下的用量与要重新打开的讨论
+ * @returns 还没写的，见 {@link SideData}
  * @throws RetryCommand 新建的变更请求的来源分支在守卫读过之后又推送过：整笔重来
  * @throws TeamCommitError 配额（`ext:limit`）、只能刷新的人刷新出冲突（`ext:conflict`）、修订号已过期（`ext:stale`）
  * @throws Error 按设计必在的行缺了（内部错误）
@@ -337,16 +339,20 @@ export async function writeSideData(
   await refreshGuard(scope, event);
   await revisePulls(context, await touchesOf(facts, event), expectations);
   const accrued = noUsage();
+  const reviews: FreshRows['reviews'][number][] = [];
   for (const step of stepsOf(event)) {
     if (step.command === 'upload') await uploaded(scope, accrued, step);
     if (step.command === 'merge') await merged(context, accrued, step);
-    if (step.command === 'review') await reviewed(scope, step);
+    if (step.command === 'review') reviews.push(await reviewed(scope, step));
   }
   const reopened = new Map<string, readonly string[]>();
   const landed = new Set(mergesOf(event).map(merge => merge.candidate.candidateId));
+  const previews: FreshRows['previews'][number][] = [];
   for (const preview of stepsOf(event).flatMap(previewsIn)) {
     const { pullId, candidate } = preview.made;
-    reopened.set(pullId, await candidateMetaOf(scope, preview, landed.has(candidate.candidateId)));
+    const { meta, reopenedThreads } = await candidateMetaOf(scope, preview, landed.has(candidate.candidateId));
+    previews.push({ candidateId: candidate.candidateId, meta });
+    reopened.set(pullId, reopenedThreads);
   }
-  return { accrued, reopened };
+  return { accrued, reopened, previews, reviews };
 }

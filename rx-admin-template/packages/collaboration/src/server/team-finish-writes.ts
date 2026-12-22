@@ -1,12 +1,13 @@
 /**
- * @fileoverview 平台的命令收尾时要写的 Admin 行（ADMIN-US-290 阶段 E2，构建计划 X20、X27、X28，判据 C24）：订阅者、重新打开的讨论、通知与审计、
- * 累下的用量，最后是版本行与广播。收尾（`team-finish.ts`）只说写什么，怎么写归存储：{@link writeInSteps} 是定义，按取锁的先后一样一样写，内存的存储
+ * @fileoverview 平台的命令收尾时要写的 Admin 行（ADMIN-US-290 阶段 E2，构建计划 X20、X27、X28，判据 C24）：新预览与新审核的附表、订阅者、
+ * 重新打开的讨论、通知与审计、累下的用量，最后是版本行与广播。收尾（`team-finish.ts`）只说写什么，怎么写归存储：{@link writeInSteps} 是定义，按取锁的先后一样一样写，内存的存储
  * 就用它；PostgreSQL 的合成一条语句（`pg-finish-writes.ts`），写下的与它相同。
  */
 import type { Notice, QuotaLimits, QuotaOverride, WorkspaceUsage } from '../model.js';
 import type { Broadcast } from './signal.js';
 import type { AuditEntry } from './state-changes.js';
 import type { AdminAppStore, QuotaMiss } from './team-app-store.js';
+import type { CandidateMeta, ReviewMeta } from './team-rules.js';
 
 /**
  * 一条命令里累下的用量：主干版本数、存储、各写入者的分支用量与推送通过配额判定时的上限。写附表时只记着，由收尾在最后按上限条件累加：
@@ -26,8 +27,16 @@ export interface SettledUsage {
   readonly after: WorkspaceUsage;
 }
 
+/** 平台那一步写下的新预览与新审核在 Admin 的附表里的行：只新增，没有人等它们。 */
+export interface FreshRows {
+  /** 新预览的 Admin 形状（`candidate_meta`） */
+  readonly previews: readonly { readonly candidateId: string; readonly meta: CandidateMeta }[];
+  /** 新审核的附表（`review_meta`），`seq` 是平台的审核序号 */
+  readonly reviews: readonly { readonly pullId: string; readonly seq: number; readonly meta: ReviewMeta }[];
+}
+
 /** 收尾要写的 Admin 行，见文件说明。 */
-export interface FinishWrites {
+export interface FinishWrites extends FreshRows {
   /** 各条变更请求上新加的订阅者，按加入的先后 */
   readonly subscribers: readonly { readonly pullId: string; readonly userIds: readonly string[] }[];
   /** 要重新打开的讨论 */
@@ -49,7 +58,15 @@ export interface FinishWrites {
 /** 一样一样写用到的方法。 */
 export type StepwiseWrites = Pick<
   AdminAppStore,
-  'addSubscriber' | 'reopenThreads' | 'insertNotifications' | 'insertAudit' | 'addUsage' | 'workbench' | 'bumpVersion'
+  | 'putCandidateMeta'
+  | 'putReviewMeta'
+  | 'addSubscriber'
+  | 'reopenThreads'
+  | 'insertNotifications'
+  | 'insertAudit'
+  | 'addUsage'
+  | 'workbench'
+  | 'bumpVersion'
 >;
 type Partition = Parameters<AdminAppStore['workbench']>[0];
 
@@ -89,7 +106,23 @@ async function writeNearLimit(
 }
 
 /**
- * 按取锁的先后（X28）一样一样写：订阅者（`pull_meta`）→ 讨论、通知与审计 → 用量 → 版本行与广播最后。
+ * 一行一行写新预览与新审核的附表。
+ *
+ * @param app - 可写的 Admin 存储
+ * @param partition - 分区
+ * @param rows - 要写的行
+ */
+export async function writeFreshRows(
+  app: Pick<AdminAppStore, 'putCandidateMeta' | 'putReviewMeta'>,
+  partition: Partition,
+  { previews, reviews }: FreshRows
+): Promise<void> {
+  for (const { candidateId, meta } of previews) await app.putCandidateMeta(partition, candidateId, meta);
+  for (const { pullId, seq, meta } of reviews) await app.putReviewMeta(partition, pullId, seq, meta);
+}
+
+/**
+ * 按取锁的先后（X28）一样一样写：新预览与新审核的附表 → 订阅者（`pull_meta`）→ 讨论、通知与审计 → 用量 → 版本行与广播最后。
  *
  * @param app - 可写的 Admin 存储
  * @param partition - 分区
@@ -101,6 +134,7 @@ export async function writeInSteps(
   partition: Partition,
   writes: FinishWrites
 ): Promise<QuotaMiss | null> {
+  await writeFreshRows(app, partition, writes);
   for (const { pullId, userIds } of writes.subscribers)
     for (const userId of userIds) await app.addSubscriber(partition, pullId, userId);
   await app.reopenThreads(partition, writes.reopened);

@@ -493,9 +493,8 @@ async function finishOnPlatform(
   const created = await holdSources(context, before, event);
   const facts = guardedFacts(context, context.app.scratch());
   if (event.command === 'upload') demandRegenerated(before, event);
-  const { accrued, reopened } = await writeSideData({ options, context, facts }, event, { revision, created });
-  const { quota } = options;
-  const input = { before, command, fingerprint, events: [event], reopened, accrued, quota };
+  const side = await writeSideData({ options, context, facts }, event, { revision, created });
+  const input = { before, command, fingerprint, events: [event], ...side, quota: options.quota };
   return { output: await finishCommand(context, input) };
 }
 
