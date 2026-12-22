@@ -512,6 +512,19 @@ describe('待确认请求按 用户 × 工作台、按幂等键各自成键（AD
     code: 'unavailable',
     missing: false
   });
+  /** 走平台的命令的记录，带着发给平台的请求。 */
+  const translated = (operationId: string, type: string): PendingRequest => ({
+    ...request(operationId, 5),
+    type,
+    command: { type },
+    range: null,
+    team: {
+      client: 'pulls',
+      call: 'merge',
+      path: 'pulls/pr-1/merge',
+      body: { operationId, candidateId: 'c1', meta: { admin: { type, fingerprint: 'f' } } }
+    }
+  });
 
   it('按首次发出时间列出；关掉重开（新建实例读同一份存储）仍在；别的工作台与别的用户看不到', () => {
     const storage = memoryStorage();
@@ -573,6 +586,59 @@ describe('待确认请求按 用户 × 工作台、按幂等键各自成键（AD
     expect(ledger.pendingRequest(scope, 'upload')).toMatchObject({ type: 'upload' });
     expect(ledger.pendingRequest(other, 'elsewhere')).toMatchObject({ type: 'member' });
     expect(ledger.dropRetiredPending(scope)).toBe(0);
+  });
+
+  it('走平台的命令连同发给平台的请求原样存取；键不变，仍是 -pending-v2（ADMIN-US-290 阶段 E2）', () => {
+    const storage = memoryStorage();
+    const ledger = new TaskLedger(storage);
+    const merge = translated('merge-op', 'merge');
+    ledger.writePending(scope, merge);
+    expect(storage.key(0)).toBe('admin-collaboration-pending-v2:["alice","team","app"]:merge-op');
+    const kept = new TaskLedger(storage).pendingRequest(scope, 'merge-op');
+    expect(kept).toEqual(merge);
+    expect(JSON.stringify(kept!.team!.body)).toBe(JSON.stringify(merge.team!.body));
+    expect(ledger.pendingRequests(scope)).toEqual([merge]);
+  });
+
+  it('存下的平台请求形状不对、或幂等键不是这条记录的：按损坏处理并清掉，不重发一份说不清的请求', () => {
+    const storage = memoryStorage();
+    const ledger = new TaskLedger(storage);
+    const good = translated('op', 'merge');
+    const broken: unknown[] = [
+      null,
+      'pulls',
+      { ...good.team, client: 'admin' },
+      { ...good.team, call: 1 },
+      { ...good.team, path: undefined },
+      { ...good.team, body: null },
+      { ...good.team, body: { ...good.team!.body, operationId: 'other' } }
+    ];
+    for (const team of broken) {
+      storage.setItem(`${pendingPrefix(scope)}op`, JSON.stringify({ ...good, team }));
+      expect(ledger.pendingRequest(scope, 'op'), JSON.stringify(team)).toBeUndefined();
+      expect(ledger.pendingRequests(scope)).toEqual([]);
+      expect(storage.getItem(`${pendingPrefix(scope)}op`)).toBeNull();
+    }
+  });
+
+  it('阶段 C 的客户端写下的、没有平台请求的记录：清掉并交回条数；推送、Admin 自己的命令、带着请求的与别的工作台的不动（ADMIN-US-290 阶段 E2）', () => {
+    const storage = memoryStorage();
+    const ledger = new TaskLedger(storage);
+    const untranslated = (operationId: string, type: string): PendingRequest => ({
+      ...translated(operationId, type),
+      team: undefined
+    });
+    ledger.writePending(scope, request('upload', 1));
+    ledger.writePending(scope, untranslated('thread', 'thread'));
+    ledger.writePending(scope, untranslated('submit', 'submit'));
+    ledger.writePending(scope, untranslated('policy', 'policy'));
+    ledger.writePending(scope, translated('merge', 'merge'));
+    const other = { ...scope, appId: 'other' };
+    ledger.writePending(other, untranslated('elsewhere', 'submit'));
+    expect(ledger.dropUntranslatedPending(scope)).toBe(2);
+    expect(ledger.pendingRequests(scope).map(item => item.operationId)).toEqual(['upload', 'merge', 'thread']);
+    expect(ledger.pendingRequest(other, 'elsewhere')).toMatchObject({ type: 'submit' });
+    expect(ledger.dropUntranslatedPending(scope)).toBe(0);
   });
 });
 

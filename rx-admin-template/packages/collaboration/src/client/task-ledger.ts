@@ -8,8 +8,9 @@ import {
   type Task
 } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
+import type { TeamCommandRequest } from '../team-commands/request.js';
 import type { CarryProblem } from './carry.js';
-import { retiredCommands, type PendingRequest } from './pending-requests.js';
+import { retiredCommands, untranslatedRecord, type PendingRequest } from './pending-requests.js';
 
 /** 一个本机任务的身份：用户 × 团队 × 应用 × 任务。进账本键、团队库名与解锁集合，不只存在于框架内存里（ADMIN-US-204）。 */
 export interface Context {
@@ -630,14 +631,16 @@ export class TaskLedger {
    * @returns 清掉的条数（调用方据此提示一次）
    */
   dropRetiredPending(scope: SpaceScope): number {
-    let dropped = 0;
-    for (const key of pendingKeys(this.storage, scope)) {
-      const request = parsePending(this.storage.getItem(key));
-      if (!request || !retiredCommands.includes(request.type)) continue;
-      this.storage.removeItem(key);
-      dropped++;
-    }
-    return dropped;
+    return dropPending(this.storage, scope, request => retiredCommands.includes(request.type));
+  }
+  /**
+   * 清掉这个工作台里阶段 C 的客户端写下的、走平台的命令的待确认记录（{@link untranslatedRecord}，ADMIN-US-290 阶段 E2）。
+   *
+   * @param scope - 用户 × 工作台
+   * @returns 清掉的条数（调用方据此提示一次）
+   */
+  dropUntranslatedPending(scope: SpaceScope): number {
+    return dropPending(this.storage, scope, untranslatedRecord);
   }
   /** 读一条待确认请求；没有或损坏时为 undefined。 */
   pendingRequest(scope: SpaceScope, operationId: string): PendingRequest | undefined {
@@ -706,13 +709,37 @@ function pendingKeys(storage: LedgerStorage, scope: SpaceScope): string[] {
   }
   return keys;
 }
+/** 清掉一个工作台里符合条件的待确认记录，交回条数；损坏的留给 {@link TaskLedger.pendingRequests} 清。 */
+function dropPending(storage: LedgerStorage, scope: SpaceScope, retired: (request: PendingRequest) => boolean): number {
+  let dropped = 0;
+  for (const key of pendingKeys(storage, scope)) {
+    const request = parsePending(storage.getItem(key));
+    if (!request || !retired(request)) continue;
+    storage.removeItem(key);
+    dropped++;
+  }
+  return dropped;
+}
+/** 存下的平台请求（ADMIN-US-290 阶段 E2）：形状完整，请求体里的幂等键就是这条记录的。 */
+function isTeamRequest(value: unknown, operationId: string): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { client, call, path, body } = value as Partial<Record<keyof TeamCommandRequest, unknown>>;
+  return (
+    (client === 'commits' || client === 'pulls') &&
+    typeof call === 'string' &&
+    typeof path === 'string' &&
+    typeof body === 'object' &&
+    body !== null &&
+    Reflect.get(body, 'operationId') === operationId
+  );
+}
 /** 存储里的一条待确认请求；形状不完整（存储里的值不可信）时为 undefined。 */
 function parsePending(value: string | null): PendingRequest | undefined {
   if (value === null) return undefined;
   try {
     const record: unknown = JSON.parse(value);
     if (!record || typeof record !== 'object') return undefined;
-    const { operationId, type, branchId, createdAt, code, missing } = record as Partial<
+    const { operationId, type, branchId, createdAt, code, missing, team } = record as Partial<
       Record<keyof PendingRequest, unknown>
     >;
     const valid =
@@ -722,7 +749,8 @@ function parsePending(value: string | null): PendingRequest | undefined {
       typeof createdAt === 'number' &&
       Number.isFinite(createdAt) &&
       typeof code === 'string' &&
-      typeof missing === 'boolean';
+      typeof missing === 'boolean' &&
+      (team === undefined || isTeamRequest(team, operationId));
     return valid ? (record as PendingRequest) : undefined;
   } catch {
     return undefined;

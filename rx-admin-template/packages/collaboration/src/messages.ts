@@ -1796,6 +1796,8 @@ export const collaborationEnglish: Record<string, string> = {
   更新并推送: 'Update and push',
   '此设备上有升级之前没确认结果的成员或邀请操作：成员与邀请改由平台处理之后已无法确认，记录已清除，请到「成员与权限」与「邀请记录」页核对现状':
     'This device had member or invitation actions from before the upgrade whose results were never confirmed. Members and invitations are now handled by the platform, so they can no longer be confirmed and the records were cleared. Check the current state on the “Members and permissions” and “Invitations” pages',
+  '此设备上有升级之前没确认结果的变更请求或主干保护操作：升级之后已无法按原请求确认，记录已清除，请到「变更请求」与「主干保护」页核对现状':
+    'This device had change request or main protection actions from before the upgrade whose results were never confirmed. After the upgrade they can no longer be confirmed by their original request, so the records were cleared. Check the current state on the “Change requests” and “Main protection” pages',
   '上一次的更新分支已经生效：已停到更新后的分支上':
     'Your last branch update already took effect: you are now on the updated branch',
   上一次的更新分支已经生效: 'Your last branch update already took effect',
