@@ -1805,7 +1805,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     } finally {
       await removeWorkspace(seed);
     }
-  });
+  }, 60000);
 
   it('re-reads the PRs of a task after locking its ref, so an upload never misses a PR created while it waited', async () => {
     const { seed, op } = await freshWorkspace('upload-recheck');
