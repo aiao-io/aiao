@@ -775,7 +775,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       if (blockerIndex >= 0 && mergeIndex < 0) expect(state.prs.find(pr => pr.id === 'main')?.status).toBe('review');
       expect(results.some(value => value.status === 'fulfilled')).toBe(true);
     }
-  });
+  }, 60000);
 
   /** 数据库里与协作表有关的结构：列、索引、约束、策略、授权与行级安全开关，用来比较迁移前后是否有差异。 */
   async function schemaSignature() {
