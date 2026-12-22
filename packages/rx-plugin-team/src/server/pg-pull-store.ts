@@ -445,7 +445,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
   }
 
   async readMainlineAfter(partition: TeamCommitPartition, seq: number): Promise<TeamMainlineMerge[]> {
-    const { rows } = await this.client.query(
+    const rows = await this.#reads.query(
       `SELECT t.commit_id, t.mainline_seq, ${unitsJson} AS units
        FROM rx_team.trunk_commits t
        JOIN rx_team.commits c ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.commit_id = t.commit_id
@@ -461,7 +461,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
 
   async readRecords(partition: TeamCommitPartition, keys: readonly TeamRecordKey[]): Promise<TeamRecord[]> {
     if (keys.length === 0) return [];
-    const { rows } = await this.client.query(
+    const rows = await this.#reads.query(
       `SELECT r.namespace, r.entity, r.entity_id, r.fields FROM rx_team.records r
        JOIN unnest($3::text[], $4::text[], $5::text[]) AS k(namespace, entity, entity_id)
          ON r.namespace = k.namespace AND r.entity = k.entity AND r.entity_id = k.entity_id

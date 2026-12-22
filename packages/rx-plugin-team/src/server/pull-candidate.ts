@@ -167,6 +167,31 @@ function resultLookup(
   };
 }
 
+/** 文本键还原成记录位置。 */
+function keyOfText(text: string): TeamRecordKey {
+  const [namespace, entity, entityId] = JSON.parse(text) as [string, string, string];
+  return { namespace, entity, entityId };
+}
+
+/**
+ * 共同起点之后的各个合并，与两侧改到的记录在主干头上的内容（文本键）。来源改到的记录不必等合并读回来，同时读：PostgreSQL 的存储合成一条
+ * 语句；只有主干改到的随后另读。
+ */
+async function trunkSince(
+  store: TeamPullStore,
+  partition: TeamCommitPartition,
+  seq: number,
+  taskKeys: ReadonlySet<string>
+) {
+  const [merges, own] = await Promise.all([
+    store.readMainlineAfter(partition, seq),
+    store.readRecords(partition, [...taskKeys].map(keyOfText))
+  ]);
+  const others = [...teamTouchedKeys(merges.flatMap(merge => merge.units))].filter(key => !taskKeys.has(key));
+  const rest = others.length === 0 ? [] : await store.readRecords(partition, others.map(keyOfText));
+  return { merges, content: new Map([...own, ...rest].map(record => [teamRecordKeyText(record), record])) };
+}
+
 /**
  * 从来源头走到主干，交出共同起点与它之后的任务提交。`written` 是这个事务刚写下、手上还有的最后几个提交（父先于子，末一个是来源头）：
  * 只从存储读它们之前的那一段，一次推送一万条变更时不必把刚写下的几兆字节再读回来。
@@ -217,21 +242,14 @@ export async function computeTeamCandidate(
   written: readonly TeamChainCommit[] = []
 ): Promise<TeamCandidateComputation> {
   const chain = await taskChainOf(store, partition, heads.source, written);
-  const merges = await store.readMainlineAfter(partition, chain.seq);
+  const taskUnits = chain.commits.flatMap(commit => commit.units);
+  const taskKeys = new Set(teamTouchedKeys(taskUnits));
+  const { merges, content: target } = await trunkSince(store, partition, chain.seq, taskKeys);
   const trunkHead = merges.at(-1)?.commitId ?? chain.base;
   if (trunkHead !== heads.target)
     throw new TeamCommitError('ancestry', '主干的合并记录与主干头不一致', { problem: 'trunk_inconsistent' });
-  const taskUnits = chain.commits.flatMap(commit => commit.units);
   const targetUnits = merges.flatMap(merge => merge.units);
-  const keys = [...new Set([...teamTouchedKeys(taskUnits), ...teamTouchedKeys(targetUnits)])];
-  const stored = await store.readRecords(
-    partition,
-    keys.map(text => {
-      const [namespace, entity, entityId] = JSON.parse(text) as [string, string, string];
-      return { namespace, entity, entityId };
-    })
-  );
-  const target = new Map(stored.map(record => [teamRecordKeyText(record), record]));
+  const keys = [...new Set([...taskKeys, ...teamTouchedKeys(targetUnits)])];
   const base = new Map(target);
   revertTeamUnits(base, targetUnits);
   const source = new Map(base);
@@ -263,12 +281,6 @@ export async function computeTeamCandidate(
     targetContent: target,
     order: [...new Set(taskUnits.map(unit => teamRecordKeyText(unit)))]
   };
-}
-
-/** 文本键还原成记录位置。 */
-function keyOfText(text: string): TeamRecordKey {
-  const [namespace, entity, entityId] = JSON.parse(text) as [string, string, string];
-  return { namespace, entity, entityId };
 }
 
 /** 候选的历史与存储对不上：不猜、不交回别的内容。 */
@@ -304,17 +316,15 @@ export async function teamCandidateDeltaOf(
 ): Promise<TeamRecordDelta> {
   const chain = await store.readChainTo(partition, candidate.source, candidate.base, chainLimit);
   if (chain === null) throw inconsistent(candidate, 'source_chain');
-  const merges = await store.readMainlineAfter(partition, chain.seq);
+  const taskUnits = chain.commits.flatMap(commit => commit.units);
+  const taskKeys = new Set(teamTouchedKeys(taskUnits));
+  const { merges, content: target } = await trunkSince(store, partition, chain.seq, taskKeys);
   const end =
     candidate.target === candidate.base ? 0 : merges.findIndex(merge => merge.commitId === candidate.target) + 1;
   if (end === 0 && candidate.target !== candidate.base) throw inconsistent(candidate, 'target_not_on_trunk');
   const targetUnits = merges.slice(0, end).flatMap(merge => merge.units);
   const laterUnits = merges.slice(end).flatMap(merge => merge.units);
-  const taskUnits = chain.commits.flatMap(commit => commit.units);
-  const keys = [...new Set([...teamTouchedKeys(taskUnits), ...teamTouchedKeys(targetUnits)])];
-  const wanted = [...new Set([...keys, ...teamTouchedKeys(laterUnits)])];
-  const stored = await store.readRecords(partition, wanted.map(keyOfText));
-  const target = new Map(stored.map(record => [teamRecordKeyText(record), record]));
+  const keys = [...new Set([...taskKeys, ...teamTouchedKeys(targetUnits)])];
   revertTeamUnits(target, laterUnits);
   const base = new Map(target);
   revertTeamUnits(base, targetUnits);

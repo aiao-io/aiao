@@ -12,6 +12,7 @@ import {
   type TeamSqlResult
 } from '../server/pg-commit-store.js';
 import { pgCommitDatabase, pgTeamBoundDatabase, pgTeamDatabase, pgTeamStore } from '../server/pg-pull-store.js';
+import { computeTeamCandidate } from '../server/pull-candidate.js';
 import { transitionTeamPull } from '../server/pull-engine.js';
 import { parseTeamPullTransitionCommand } from '../server/pull-parse.js';
 import type { TeamAppMode, TeamPullStore } from '../server/pull-store.js';
@@ -529,6 +530,45 @@ describe('同一拍里发出的几次只读查询', () => {
     expect(few).toContain('fields @> ANY ($11::jsonb[])');
     expect(sent.values.slice(2, 6)).toEqual(['public', 'Price', skus.map(sku => JSON.stringify(sku)), 'sku']);
     expect(sent.values.slice(6)).toEqual(['acme', 'prices', 'public', 'Order', ['{"price":"p-1"}']]);
+  });
+
+  it('算候选：共同起点之后的合并与来源改到的记录一条语句读完；只有主干改到的记录随后另读', async () => {
+    const unit = (operation: 'insert' | 'update', entityId: string, patch: object, inversePatch: object | null) => ({
+      ...{ unitId: `u-${entityId}`, transactionId: null, namespace: 'public', entity: 'Price', entityId },
+      ...{ operation, patch, inversePatch, origin: 'local' }
+    });
+    const stored = (id: string, amount: number) => ({
+      ...{ namespace: 'public', entity: 'Price', entity_id: id },
+      fields: { id, sku: id, amount }
+    });
+    const chain = [
+      { ...chainRow('t-1', ['root'], false, null), units: [unit('update', 'p1', { amount: 2 }, { amount: 1 })] },
+      chainRow('root', [], false, null)
+    ];
+    const merge = (id: string) => ({
+      ...{ commit_id: 'm-1', mainline_seq: 1 },
+      units: [unit('update', id, { amount: 5 }, { amount: 4 })]
+    });
+    const statementsFor = async (merges: object[], target: string) => {
+      const pool = new FakePool()
+        .answer('AS r1', [{ r0: merges, r1: [stored('p1', 1)] }])
+        .answer('WITH RECURSIVE chain', chain)
+        .answer('unnest', [stored('p2', 5)]);
+      const policy = { stages: [], keepApprovals: false };
+      const workbench = { trunk: 'main', schema: priceSchema, policy, policyRevision: 1 };
+      const heads = { source: 't-1', target };
+      const { delta, targetContent } = await within(pool, store =>
+        computeTeamCandidate(store, prices, workbench, heads, [])
+      );
+      expect(delta.updates.map(({ after }) => after.fields)).toEqual([{ id: 'p1', sku: 'p1', amount: 2 }]);
+      const sent = reads(pool).filter(({ text }) => !text.includes('fields @>'));
+      return [sent.map(({ values }) => values.at(-1)), [...targetContent.values()].map(({ entityId }) => entityId)];
+    };
+    expect(await statementsFor([], 'root')).toEqual([[10_000, ['p1']], ['p1']]);
+    expect(await statementsFor([merge('p2')], 'm-1')).toEqual([
+      [10_000, ['p1'], ['p2']],
+      ['p1', 'p2']
+    ]);
   });
 });
 
