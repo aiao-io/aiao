@@ -950,9 +950,13 @@ export const memberActions: readonly MemberAction[] = Object.freeze([
   'leave'
 ] as const);
 /**
- * 命令入口接受、由 Admin 引擎执行的全部命令（29 种），按 `type` 区分，每条都带幂等键 `operationId`。
+ * Admin 形状的全部命令（29 种），按 `type` 区分，每条都带幂等键 `operationId`。
  * 涵盖审批策略、数据模式登记、任务与提交同步、PR 与合并候选（含一步送审 `submit`）、审核、讨论与订阅通知；成员与邀请动作不在其中
  * （{@link MemberAction}），在线状态不经命令，由私有频道的 Realtime Presence 承载。
+ *
+ * 谁执行按类型分成两族（`team-commands/families.ts`）：16 种由 Admin 的命令入口解析、由 Admin 引擎执行（`AdminCommand`）；另外 13 种
+ * （`TeamCommand`）发到 Admin 的命令入口即以 `invalid` 拒绝，翻译成平台的请求之后由平台的命令入口执行，其中 `schema` 只由部署登记，
+ * 会话里发不出去。
  */
 export type EngineCommand = Operation &
   (
@@ -1097,7 +1101,7 @@ export type EngineCommand = Operation &
         expectedRevision: number;
       }
   );
-/** 命令入口的命令：即 {@link EngineCommand}（ADMIN-US-290 阶段 M 起不含成员与邀请动作）。 */
+/** Admin 形状的命令，两个命令入口执行的都在内：即 {@link EngineCommand}（ADMIN-US-290 阶段 M 起不含成员与邀请动作）。 */
 export type Command = EngineCommand;
 /** 命令执行环境：当前时间与标识生成器，由调用方注入以便测试与保证同一事务内时间一致。 */
 export interface Environment {

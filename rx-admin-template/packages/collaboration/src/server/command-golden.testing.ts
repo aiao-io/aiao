@@ -26,11 +26,15 @@ import { joinTeam } from './team-members.testing.js';
 import { registerUsers, type TestDatabase } from './test-database.testing.js';
 
 /**
- * ADMIN-US-290 阶段 C 的判据（构建计划 S0 的 T1、T2）共用的录制工具：经现行的命令入口（`handler.ts` 的 {@link commandHandler}，与 Node
- * 入口、Edge Function 同一个处理函数）发命令，录下响应与它写下的东西，换成占位之后与金样比对。
+ * ADMIN-US-290 阶段 C 的判据（构建计划 S0 的 T1、T2）共用的录制工具：发命令，录下响应与它写下的东西，换成占位之后与金样比对。
  *
- * 金样在阶段 C 改动任何东西之前、经当时的 Admin 引擎录下，此后不再重录：它是阶段 C 的判据。为此录制与核对只经阶段 C 不变的东西：
- * - 命令入口（29 种命令的形状不变）与部署入口（`repository.initialize()`、`setQuota()`、`registerSchema()`）；
+ * 一种命令发到哪里由上下文的 `senderOf` 定。重放用的上下文是 `team-golden-path.testing.ts` 的 `compositeGoldenContext()`：走平台的 13 种
+ * 经组合入口发到 `/teams`，其余 16 种发到 Admin 的命令入口（`handler.ts` 的 {@link commandHandler}），两侧的处理函数都与 Node
+ * 入口、Edge Function 用的相同。
+ *
+ * 金样在阶段 C 改动任何东西之前、经当时的 Admin 引擎录下（那时两族命令都发到 Admin 的命令入口），此后不再重录：它是阶段 C 的判据。为此
+ * 录制与核对只经阶段 C 不变的东西：
+ * - 命令（29 种的 Admin 形状不变）与部署入口（`repository.initialize()`、`setQuota()`、`registerSchema()`）；
  * - 成员经平台的 `rx_team_*` RPC 加入（阶段 M 起）；
  * - 读取经 `public` 的只读投影与读取函数，以工作台的管理员身份（与浏览器经 PostgREST 读同一条路径）；
  * - 阶段 C 保留的表：`public.admin_audit`、`admin_private.notifications`、`admin_private.operations`、`public.admin_workspace_versions`、
@@ -216,8 +220,8 @@ export interface CommandSender {
 }
 
 /**
- * 录制的上下文：命令入口装配现行的仓储与查表的身份校验，不限来源（请求不带 Origin），全部命令经它发（{@link adminEntry}）。换执行路径时
- * 在它上面另写 `handler` 与 `senderOf`。
+ * 只有 Admin 命令入口的上下文：装配现行的仓储与查表的身份校验，不限来源（请求不带 Origin），命令都发给它（{@link adminEntry}）。它只收
+ * Admin 自己的 16 种；要发走平台的命令，在它上面另写 `handler` 与 `senderOf`（`compositeGoldenContext()`）。
  *
  * @param db - 一次性库
  * @param repository - 以迁移所有者连接的仓储

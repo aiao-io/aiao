@@ -83,7 +83,6 @@ import { WorkspaceReads } from './workspace-reads.testing.js';
 
 /** 登记数据模式的命令。 */
 type SchemaCommand = Extract<Command, { type: 'schema' }>;
-/** 走平台的命令。 */
 /** 两份内容不同（键的先后不算）。 */
 const differs = (a: unknown, b: unknown) => canonical(a) !== canonical(b);
 

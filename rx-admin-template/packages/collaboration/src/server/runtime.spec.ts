@@ -410,7 +410,7 @@ describe('平台的命令入口与 Admin 的命令入口共用一份装配（ADM
     expect(client.release).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
   });
 
-  it('常设扩展拿到部署级的配额设置；部署注入的特殊业务检查两侧用同一份，没有时不给', () => {
+  it('常设扩展拿到部署级的配额设置；部署注入的特殊业务检查交给平台一侧的常设扩展，没有时不给', () => {
     const extension = vi.mocked(adminTeamExtension);
     extension.mockClear();
     build({ ...edgeEnvironment, ADMIN_QUOTA_MEMBER_SHARE: '50' }, edgeEntry);
