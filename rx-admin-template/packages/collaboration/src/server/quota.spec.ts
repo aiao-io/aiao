@@ -4,21 +4,21 @@ import type { Command, Identity, Permission, QuotaSettings, Records, Workspace }
 import { quotaLimits } from '../quota-limits.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { quotaSettings } from './config.js';
-import { MemoryWorkspace } from './memory.testing.js';
 import { commitBytes, defaultQuota } from './quota.js';
 
 /**
- * 工作台的配额、成员份额与用量（ADMIN-US-248 AC#5～AC#8 的服务端部分）：在内存引擎上走完整的命令流程，断言判定点、详情、零残留、合并不判定、
- * 越过 80% 的通知与部署配置的校验。
+ * 工作台的配额、成员份额与用量（ADMIN-US-248 AC#5～AC#8 的服务端部分）：在内存里的整套服务端（`AdminTestStack`）上走完整的命令流程，断言
+ * 判定点、详情、零残留、合并不判定、越过 80% 的通知与部署配置的校验。
  */
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack>();
 const space = (state: Workspace) => spaces.get(state)!;
 const create = (quota: Partial<QuotaSettings>) => {
-  const workspace = MemoryWorkspace.create(
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env(),
     { quota: { ...defaultQuota, ...quota } }
