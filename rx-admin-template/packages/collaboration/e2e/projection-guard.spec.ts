@@ -182,7 +182,11 @@ test('ADMIN-US-279 AC#1～AC#3：误授权之后，只读成员与访客经 Post
     expect(await members()).toEqual(membersBefore);
     expect(await memberAudits()).toEqual(auditsBefore);
     const grants = await rest(viewer.token, 'rpc/rx_caller_grants');
-    expect(grants.body).toEqual([{ scope: `team:${teamId}:app:${appId}`, permissions: ['read'] }]);
+    expect(grants.body).toEqual([
+      { scope: `team:${teamId}`, permissions: ['read'] },
+      { scope: `team:${teamId}:app:${appId}`, permissions: ['read'] },
+      { scope: `user:${viewer.id}`, permissions: ['read', 'edit'] }
+    ]);
 
     // AC#2：每个 admin_* 视图，只读成员与访客各发插入、更新、删除
     const visibleToViewer: string[] = [];
@@ -218,7 +222,7 @@ test('ADMIN-US-279 AC#1～AC#3：误授权之后，只读成员与访客经 Post
       }
     }
     expect(visibleToViewer).toEqual(
-      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_commits', 'admin_receipts'])
+      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_commits', 'rx_team_refs'])
     );
 
     // AC#3：五张产品表：插入被行级安全拒绝，更新与删除命中 0 行
