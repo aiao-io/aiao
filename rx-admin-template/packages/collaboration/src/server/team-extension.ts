@@ -359,8 +359,8 @@ async function senderMembers(
 }
 
 /**
- * 一条分支连同来源链上仍拦着合并的退回修改与必须处理的讨论（`approval.ts` 的 `lineageBlockers()`，与引擎同一份规则）。审核记录跨变更请求按
- * 写入的先后排好：同一名审核者在几条变更请求上的结论以最后写下的为准。
+ * 一条分支连同来源链上仍拦着合并的退回修改与必须处理的讨论（`approval.ts` 的 `lineageBlockers()`，与守卫 `team-rules.ts` 的
+ * `branchBlocking()` 同一份规则）。审核记录跨变更请求按写入的先后排好：同一名审核者在几条变更请求上的结论以最后写下的为准。
  */
 async function lineageBlocking(
   context: TeamPullHookContext<AdminAppStore>,
