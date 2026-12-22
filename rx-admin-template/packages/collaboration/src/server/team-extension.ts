@@ -180,7 +180,7 @@ async function chainFacts(
   const own = relevant(chain.commits);
   // 记录以标识为键，实体可以换过（删掉再以同一个标识新增）：历史里的单元把它写成别的实体时，主干上的也按那种实体读，
   // 它在起点时属于哪种实体才还原得对，写错实体的上传由版本链的核对拒绝。通常第一遍就读全。
-  // 还原失败不是上传的错，不换成拒绝：推送没有锁主干，两次读取之间恰好有合并提交时也会对不上，按内部错误回答，重试即可
+  // 两样同时读：推送没有锁主干，PostgreSQL 上一条语句读完，出自同一个快照，其间提交的合并不会只看到一半。还原失败不是上传的错，不换成拒绝
   let keys = touchedKeys([...units, ...own, ...insertedKeys(schema, units)]);
   if (trunk !== null && trunk.head === chain.base) {
     const wanted = new Set(keys.map(placeOf));
@@ -188,8 +188,12 @@ async function chainFacts(
     return { existing, path, content: applyChanges(content, own), carriesMerged: false };
   }
   for (;;) {
-    const content: Records = adminRecordsOf(await reads.readRecords(partition, keys));
-    const merged = relevant(await reads.readMainlineAfter(partition, chain.seq));
+    const [records, merges] = await Promise.all([
+      reads.readRecords(partition, keys),
+      reads.readMainlineAfter(partition, chain.seq)
+    ]);
+    const content: Records = adminRecordsOf(records);
+    const merged = relevant(merges);
     const wider = touchedKeys([...keys, ...merged]);
     if (wider.length === keys.length)
       return { existing, path, content: applyChanges(revertChanges(content, merged), own), carriesMerged: false };

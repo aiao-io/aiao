@@ -175,10 +175,16 @@ async function trunkRecords(
   ids: ReadonlySet<string>
 ): Promise<TrunkRecords> {
   const wanted = <T extends TeamRecordKey>(items: readonly T[]) => items.filter(item => ids.has(item.entityId));
-  const merges = await reads.readMainlineAfter(partition, since);
+  const known = touchedKeys(wanted(units));
+  // 两样同时读：PostgreSQL 上一条语句；合并把同一个标识写成别的实体时，那几条随后另读
+  const [merges, own] = await Promise.all([
+    reads.readMainlineAfter(partition, since),
+    reads.readRecords(partition, known)
+  ]);
   const changes = new Map(merges.map(merge => [merge.commitId, [...changeSetsOf(wanted(merge.units))]]));
-  const keys = touchedKeys([...wanted(units), ...[...changes.values()].flat()]);
-  const rows = adminRecordsOf(await reads.readRecords(partition, keys));
+  const others = touchedKeys([...known, ...[...changes.values()].flat()]).slice(known.length);
+  const rest = others.length === 0 ? [] : await reads.readRecords(partition, others);
+  const rows = adminRecordsOf([...own, ...rest]);
   const after = (seq: number) =>
     merges
       .filter(merge => merge.seq > seq)

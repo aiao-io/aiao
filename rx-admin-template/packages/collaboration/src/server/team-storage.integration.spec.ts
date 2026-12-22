@@ -1564,7 +1564,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     const [registering, pushing] = bench.attempts.slice(before);
     expect([chainReads(registering), chainReads(pushing)]).toEqual([0, 1]);
     for (const statements of [registering, pushing])
-      expect(statements.filter(sql => /mainline_seq > |JOIN unnest\(\$3::text\[\], \$4/.test(sql))).toEqual([]);
+      expect(statements.filter(sql => /mainline_seq > |JOIN unnest\(\$\d+::text\[\], \$/.test(sql))).toEqual([]);
     expect(registering.length).toBeLessThanOrEqual(21);
   });
 
@@ -1598,7 +1598,11 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     await judged('head');
     await bench.platform(merger, await approved(bench, 'next', second));
     expect(await headOf(bench, adminTrunk)).not.toBe(base);
+    const before = bench.attempts.length;
     await judged('behind');
+    // 记录与要倒回去的合并一条语句读完，因此出自同一个快照
+    const history = bench.attempts[before].filter(sql => /mainline_seq > |JOIN unnest\(\$\d+::text\[\], \$/.test(sql));
+    expect(history).toHaveLength(1);
   });
 
   it('推送判过配额之后、收尾之前配额改小了并先提交：按重读的配额判，以 limit 被拒，什么都不留下', async () => {
@@ -1923,16 +1927,16 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    * 已有的语句，要么说明为什么非多不可再改这里。同一种命令在这段生命周期里有几种走法，按最多的那一次写。
    */
   const statementLimits: Readonly<Record<string, number>> = {
-    upload: 38,
-    pr: 19,
-    submit: 27,
-    merge_branch: 56,
-    pr_state: 24,
-    candidate: 24,
-    review: 20,
-    dismiss: 21,
-    merge: 39,
-    approve_merge: 42,
+    upload: 37,
+    pr: 18,
+    submit: 25,
+    merge_branch: 51,
+    pr_state: 23,
+    candidate: 22,
+    review: 18,
+    dismiss: 19,
+    merge: 36,
+    approve_merge: 37,
     auto_merge: 17,
     policy: 15
   };
