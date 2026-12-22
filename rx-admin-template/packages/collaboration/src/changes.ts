@@ -1,5 +1,5 @@
 import { demand, type ChangeSet, type DataRow, type Records, type Value } from './model.js';
-import { canonical, rowAt } from './records.js';
+import { rowAt, sameContent } from './records.js';
 import type { EntityModel, SchemaModel } from './schema.js';
 
 type Fields = Record<string, Value>;
@@ -8,7 +8,6 @@ export type NamespaceOf = (entity: string) => string;
 
 const mismatch = '版本内容与其父版本不一致';
 
-const sameValue = (a: Value | undefined, b: Value | undefined) => canonical(a) === canonical(b);
 const insertOf = (entityId: string, row: DataRow, namespaceOf: NamespaceOf): ChangeSet => ({
   namespace: namespaceOf(row.entity),
   entity: row.entity,
@@ -32,7 +31,7 @@ function updateOf(entityId: string, before: DataRow, after: DataRow, namespaceOf
   for (const field of new Set([...Object.keys(before.fields), ...Object.keys(after.fields)])) {
     const had = Object.hasOwn(before.fields, field);
     const has = Object.hasOwn(after.fields, field);
-    if (had && has && sameValue(before.fields[field], after.fields[field])) continue;
+    if (had && has && sameContent(before.fields[field], after.fields[field])) continue;
     if (has) patch[field] = after.fields[field];
     if (had) inversePatch[field] = before.fields[field];
   }
@@ -124,7 +123,7 @@ const storedValue = (fields: Record<string, Value>, field: string): Value =>
   Object.hasOwn(fields, field) ? fields[field] : null;
 /** 两边在这个字段上取值相同（缺失按 NULL）。 */
 const sameStored = (row: DataRow, fields: Record<string, Value>, field: string) =>
-  canonical(storedValue(row.fields, field)) === canonical(storedValue(fields, field));
+  sameContent(storedValue(row.fields, field), storedValue(fields, field));
 /** 记录所属实体的模型：核对前 `assertChangesFit` 已保证单元的实体在清单里，这里取不到说明调用方漏了那一步。 */
 function entityOf(model: SchemaModel, change: ChangeSet): EntityModel {
   const entity = model.entity(change.entity);

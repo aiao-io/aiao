@@ -13,7 +13,7 @@ import type {
   Thread,
   Workspace
 } from '../model.js';
-import { canonical } from '../records.js';
+import { sameContent } from '../records.js';
 import { auditPr, auditThread } from './engine.js';
 
 /** 一条新审计事件与它所属的 PR、讨论线程（供按 PR、按线程分页；与审计分页的筛选规则一致）。 */
@@ -118,7 +118,7 @@ function keyed<T>(before: Readonly<Record<string, T>>, after: Readonly<Record<st
     if (!Object.hasOwn(after, id)) throw new Error(`The ${name} ${id} disappeared from the workspace state`);
   for (const [id, value] of Object.entries(after)) {
     if (!Object.hasOwn(before, id)) changes.created.push(value);
-    else if (canonical(before[id]) !== canonical(value)) changes.updated.push(value);
+    else if (!sameContent(before[id], value)) changes.updated.push(value);
   }
   return changes;
 }
@@ -165,11 +165,11 @@ function taskChanges(before: Workspace, after: Workspace) {
   for (const task of changes.updated) {
     const previous = before.tasks[task.id];
     const state = stateOf(task);
-    if (canonical({ ...previous, head: task.head, ...state, ...listsOf(task) }) !== canonical(task))
+    if (!sameContent({ ...previous, head: task.head, ...state, ...listsOf(task) }, task))
       throw new Error(`Only the head and the state of task ${task.id} may change`);
     if (previous.head !== task.head) heads[task.id] = { from: previous.head, to: task.head };
-    if (canonical(listsOf(previous)) !== canonical(listsOf(task))) lists[task.id] = grown(previous, task);
-    if (canonical(stateOf(previous)) === canonical(state)) continue;
+    if (!sameContent(listsOf(previous), listsOf(task))) lists[task.id] = grown(previous, task);
+    if (sameContent(stateOf(previous), state)) continue;
     if (task.stateRevision !== previous.stateRevision + 1)
       throw new Error(`The state revision of task ${task.id} must grow by exactly one`);
     states[task.id] = { from: previous.stateRevision, to: state };
@@ -190,8 +190,7 @@ function threadChanges(before: Workspace, after: Workspace) {
     const previous = Object.hasOwn(before.threads, thread.id) ? before.threads[thread.id] : undefined;
     const { comments: list, ...row } = thread;
     if (!previous) threads.created.push(row);
-    else if (canonical({ ...previous, comments: [] }) !== canonical({ ...row, comments: [] }))
-      threads.updated.push(row);
+    else if (!sameContent({ ...previous, comments: [] }, { ...row, comments: [] })) threads.updated.push(row);
     const changed = listed(previous?.comments ?? [], list, 'comment');
     comments.created.push(...changed.created.map(comment => ({ ...comment, threadId: thread.id, prId: thread.prId })));
     comments.updated.push(...changed.updated.map(comment => ({ ...comment, threadId: thread.id, prId: thread.prId })));
@@ -202,7 +201,7 @@ function noticeChanges(before: Workspace, after: Workspace) {
   const changes = listed(before.notifications, after.notifications, 'notification');
   for (const notice of changes.updated) {
     const previous = before.notifications.find(item => item.id === notice.id)!;
-    if (canonical({ ...previous, read: notice.read }) !== canonical(notice) || !notice.read)
+    if (!sameContent({ ...previous, read: notice.read }, notice) || !notice.read)
       throw new Error(`Only marking notification ${notice.id} as read is supported`);
   }
   return { created: changes.created, read: changes.updated };
@@ -218,7 +217,7 @@ export function stateChanges(before: Workspace, after: Workspace): WorkspaceChan
   if (members.created.length || members.updated.length) throw new Error('The engine does not write member rows');
   const prs = keyed(before.prs, after.prs, 'PR');
   return {
-    policy: canonical(before.policy) === canonical(after.policy) ? null : after.policy,
+    policy: sameContent(before.policy, after.policy) ? null : after.policy,
     schema: before.schemaVersion === after.schemaVersion ? null : after.schema,
     ...taskChanges(before, after),
     shared: before.head === after.head ? null : { from: before.head, to: after.head },

@@ -22,7 +22,27 @@ export function canonical(value: unknown): string {
     .map(key => `${JSON.stringify(key)}:${canonical(object[key])}`)
     .join(',')}}`;
 }
-const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+/**
+ * 两份内容是否相同：与比较两边的 {@link canonical} 同义，但逐项比、不拼文本，同一个对象与相同的标量当场就有结果。
+ * 一份预览有上万条变更，收尾与核对版本时比的两份多半就是同一个对象：拼文本比要白用几十毫秒的 CPU（ADMIN-US-262「Edge 预算」）。
+ */
+export function sameContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return canonical(a) === canonical(b);
+  if (Array.isArray(a) || Array.isArray(b))
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => sameContent(item, b[index]))
+    );
+  const [left, right] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(key => Object.hasOwn(right, key) && sameContent(left[key], right[key]))
+  );
+}
 /** 取记录自己的一行：记录标识不是自有属性（例如 `toString`）时返回 undefined，不会取到原型上的成员。 */
 export const rowAt = (records: Records, id: string): DataRow | undefined =>
   Object.hasOwn(records, id) ? records[id] : undefined;
@@ -86,6 +106,13 @@ export function assertUnits(units: readonly ChangeUnit[]): void {
   }
 }
 
+/** 复制一张记录表：每条记录与它的字段各复制一层，取值只有 JSON 标量。要就地改动内容又要留着原样时用，比 `structuredClone` 省得多。 */
+export function copyRecords(records: Records): Records {
+  const copy: Records = {};
+  for (const [id, { entity, fields }] of Object.entries(records)) copy[id] = { entity, fields: { ...fields } };
+  return copy;
+}
+
 /** 按记录标识排序重建记录表：读取接口的返回顺序因此只取决于内容，不取决于存储或推导时的插入顺序。 */
 export function sortRecords(records: Records): Records {
   const sorted: Records = {};
@@ -99,7 +126,7 @@ function sameTracked(a: DataRow | undefined, b: DataRow | undefined, system: Sys
   if (a.entity !== b.entity) return false;
   const tracked = (row: DataRow) =>
     Object.fromEntries(Object.entries(row.fields).filter(([field]) => !system(row.entity, field)));
-  return same(tracked(a), tracked(b));
+  return sameContent(tracked(a), tracked(b));
 }
 
 /**
@@ -164,7 +191,7 @@ function mergeRow(id: string, sides: Sides<DataRow>, context: MergeContext): Dat
     const values = { base: base.fields[field], source: source.fields[field], target: target.fields[field] };
     const value =
       context.system(source.entity, field) ?
-        same(values.base, values.source) ? values.target
+        sameContent(values.base, values.source) ? values.target
         : values.source
       : mergeField(id, field, values, context);
     if (value !== undefined) fields[field] = value;
@@ -173,8 +200,8 @@ function mergeRow(id: string, sides: Sides<DataRow>, context: MergeContext): Dat
 }
 function mergeField(id: string, field: string, sides: Sides<Value>, context: MergeContext): Value | undefined {
   const { base, source, target } = sides;
-  if (same(source, target) || same(base, target)) return source;
-  if (same(base, source)) return target;
+  if (sameContent(source, target) || sameContent(base, target)) return source;
+  if (sameContent(base, source)) return target;
   return resolve(
     { key: `${id}/${field}`, recordId: id, field, base, source, target },
     context.resolutions,
