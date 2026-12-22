@@ -27,7 +27,7 @@ import {
 import { commitBytes, defaultQuota } from './quota.js';
 import { adminKey, type AdminCommandStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
-import { adminCommandOf, type AdminPullMeta, type FinishedCommand } from './team-finish.js';
+import { adminCommandOf, settlingCopyOf, type AdminPullMeta, type FinishedCommand } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
 import { rulesOf } from './team-guards.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
@@ -716,6 +716,30 @@ describe('从审计补全平台存下的结果（`completeResult()`，与金样�
     ['带着阶段', policy]
   ])('存下的主干保护%s：报错，不拿审计里的盖过去', (_name, wrong) => {
     for (const stored of shapes(wrong)) expect(() => completeResult(stored, audit)).toThrow('stored merge policy');
+  });
+});
+
+describe('收尾在副本上写', () => {
+  it('副本与重读的状态互不相干，只有写下之后不变的预览是同一份：上万条变更不为收尾复制', async () => {
+    const { desk } = await bench();
+    await registerBranch(desk, owner, 'a', [office]);
+    await submitBranch(desk, owner, 'a');
+    const { candidateId } = await previewOf(desk, 'pr-a');
+    const after = await loadedState(desk, async loader => {
+      await loader.workbench();
+      await loader.prs(['pr-a']);
+      await loader.candidates([candidateId]);
+      return loader.state;
+    });
+    const copy = settlingCopyOf(after);
+    expect(copy).toEqual(after);
+    expect(after.candidates[candidateId].changes).toHaveLength(1);
+    expect(copy.candidates[candidateId]).toBe(after.candidates[candidateId]);
+    expect(copy.prs['pr-a']).not.toBe(after.prs['pr-a']);
+    copy.candidates['another'] = copy.candidates[candidateId];
+    copy.prs['pr-a'].subscribers.push('someone');
+    expect(Object.keys(after.candidates)).toEqual([candidateId]);
+    expect(after.prs['pr-a'].subscribers).not.toContain('someone');
   });
 });
 

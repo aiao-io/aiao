@@ -761,6 +761,17 @@ async function saveFinish(
 }
 
 /**
+ * 收尾写在上面的副本：与重读的状态逐项比出要写回的行。预览写下之后不变，两边是同一份，不必为收尾复制、比较上万条变更。
+ *
+ * @param after - 重读之后的状态
+ * @returns 可以就地改的副本
+ */
+export function settlingCopyOf(after: Workspace): Workspace {
+  const { candidates, ...rest } = after;
+  return { ...structuredClone(rest), candidates: { ...candidates } };
+}
+
+/**
  * 平台的 `afterCommand` 里收尾一条命令：附表与新预览的历史部分写完之后调一次。重读状态、拼出 Admin 的结果与类别通知，写结论与订阅者的通知、
  * 审计（批准并合并、批准触发的自动合并各另有一条合并的审计），把审核者加进订阅者，重新打开讨论，累加用量，最后版本行加一并广播。
  *
@@ -783,7 +794,7 @@ export async function finishCommand(context: FinishContext, input: FinishInput):
   const user: Identity = { id: userId, email: '', verified: true };
   const env: Environment = { now, id: () => app.newId() };
   const after = await reloadedState(app.loader(partition), before, command, events, [...reopened.values()].flat());
-  const next = structuredClone(after);
+  const next = settlingCopyOf(after);
   reopenThreadsIn(next, reopened);
   const written = next.notifications.length;
   const result = finishedResult({ user, env, before, next, events, reopened }, command);

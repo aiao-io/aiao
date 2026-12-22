@@ -18,7 +18,7 @@ import { adminMessages, adminRefusal, guarded, refusalOf } from './team-errors.j
 import { candidatesOf, mergesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
 import { noUsage, type AccruedUsage } from './team-finish.js';
 import { previewHistoryOf } from './team-history.js';
-import { adminUploadOf, branchOf, schemaOf, taskOf, workbenchOf } from './team-hook-reads.js';
+import { branchOf, schemaOf, taskOf, uploadTargetOf, workbenchOf } from './team-hook-reads.js';
 import { adminChangesOf, adminConflictOf, adminResolutionOf, changedRecordsOf } from './team-keys.js';
 import { declaredOrigin } from './team-rules.js';
 
@@ -222,7 +222,7 @@ async function uploaded(
   accrued: AccruedUsage,
   step: Extract<TeamStepEvent, { readonly command: 'upload' }>
 ): Promise<void> {
-  const upload = adminUploadOf(step.input);
+  const upload = uploadTargetOf(step.input);
   if (step.previous === null && upload.register !== null)
     await app.registerTask(partition, {
       id: upload.taskId,

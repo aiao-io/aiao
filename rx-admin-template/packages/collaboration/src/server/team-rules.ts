@@ -58,6 +58,7 @@ import {
 import type { OverrideMark } from '../overrides.js';
 import { previewCurrent } from '../preview.js';
 import { assertStage, protectionOf } from '../protection.js';
+import { copyRecords } from '../records.js';
 import { assertChangesFit, parseSchemaManifest, schemaModel } from '../schema.js';
 import { mainActionOf } from '../submission.js';
 import { carriesMergedMessage } from '../team-commands/errors.js';
@@ -166,7 +167,8 @@ export interface RegistrationFacts {
  * 首次登记声明的原起点（ADMIN-US-256）：仅在此设备时更新过的分支才有；不声明（缺省或 null）为 null。解析命令时已把缺省补成 null，
  * 内存里直接执行的命令（测试）可能不带这一项，按同一含义处理。
  */
-export const declaredOrigin = (command: Upload): string | null => command.register?.originBase ?? null;
+export const declaredOrigin = (command: Pick<Upload, 'register'>): string | null =>
+  command.register?.originBase ?? null;
 
 /**
  * 首次推送的核对：声明的起点在主干的第一父链上、声明的原起点（有时）在主干第一父链上且不晚于起点（ADMIN-US-256），预期头就是声明的起点。
@@ -256,7 +258,7 @@ export function acceptedChain(
 ): { readonly head: string; readonly fresh: readonly Commit[] } {
   demand(commits.length > 0 && commits.length <= commitBatchLimit, 'invalid', '一次推送需要 1～100 个版本');
   const known = new Map(facts.existing);
-  const content = structuredClone(facts.content);
+  const content = facts.content && copyRecords(facts.content);
   const model = schemaModel(state.schema);
   const fresh: Commit[] = [];
   let head = start;
@@ -1068,7 +1070,8 @@ export function storedCandidateOf(candidate: TeamCandidate, meta: CandidateMeta)
     actorId: candidate.createdBy,
     at: Date.parse(candidate.createdAt),
     overrides: structuredClone([...meta.overrides]),
-    changes: structuredClone([...meta.changes])
+    // 一份预览有上万条变更，写下之后没有谁改它们：沿用附表交来的，不逐条复制
+    changes: [...meta.changes]
   };
 }
 

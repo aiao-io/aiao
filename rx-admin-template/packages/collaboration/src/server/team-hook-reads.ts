@@ -57,7 +57,24 @@ function declaredHeadOf(meta: TeamJsonObject | undefined): string | undefined {
 }
 
 /**
- * 平台的上传翻成 Admin 的上传命令（守卫、附表与收尾都读它）。请求体的预期头是 null 时照命令写明的那一个，没写明的是登记的起点；没有预期头
+ * 平台的上传推送到哪条分支、登记信息与预期头，见 {@link adminUploadOf}；不翻版本链，只要这几项的（写附表）不必把每条变更再抄一遍。
+ *
+ * @param command - 平台解析过的上传
+ * @returns Admin 的上传命令，不含版本链
+ * @throws TeamCommitError `ext:invalid`（不是推送到分支，或登记信息的形状不对）
+ */
+export function uploadTargetOf(command: TeamCommitUploadCommand) {
+  const register = registrationOf(command.meta);
+  return {
+    type: 'upload' as const,
+    operationId: command.operationId,
+    taskId: branchOf(command.ref),
+    expectedHead: command.expectedHead ?? declaredHeadOf(command.meta) ?? register?.base ?? '',
+    register
+  };
+}
+/**
+ * 平台的上传翻成 Admin 的上传命令（守卫与收尾都读它）。请求体的预期头是 null 时照命令写明的那一个，没写明的是登记的起点；没有预期头
  * 也没有登记信息时，空的预期头不等于任何分支头，守卫按预期头不对回答。
  *
  * @param command - 平台解析过的上传
@@ -65,15 +82,7 @@ function declaredHeadOf(meta: TeamJsonObject | undefined): string | undefined {
  * @throws TeamCommitError `ext:invalid`（不是推送到分支，或登记信息的形状不对）
  */
 export function adminUploadOf(command: TeamCommitUploadCommand) {
-  const register = registrationOf(command.meta);
-  return {
-    type: 'upload' as const,
-    operationId: command.operationId,
-    taskId: branchOf(command.ref),
-    expectedHead: command.expectedHead ?? declaredHeadOf(command.meta) ?? register?.base ?? '',
-    commits: command.commits.map(serializeCommitExchangeRecord) as Commit[],
-    register
-  };
+  return { ...uploadTargetOf(command), commits: command.commits.map(serializeCommitExchangeRecord) as Commit[] };
 }
 /** Admin 的上传命令，见 {@link adminUploadOf}。 */
 export type AdminUpload = ReturnType<typeof adminUploadOf>;
