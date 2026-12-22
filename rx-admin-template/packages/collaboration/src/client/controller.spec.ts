@@ -23,6 +23,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { legacyMerge } from '../server/legacy-merge.testing.js';
 import { MemoryWorkspace } from '../server/memory.testing.js';
+import { taskRef } from '../team-commands/request.js';
 import { teamSignalPayload } from '../team-signal.js';
 import { answerTabs } from './account-channel.js';
 import type { UpdatePlan } from './branch-update.js';
@@ -148,6 +149,12 @@ async function setup(coordinate?: SpaceCoordinator, opts: { readonly noDocument?
   await controller.tasks.login('alice');
   vi.spyOn(controller.reader, 'team').mockResolvedValue(teamPageOf(controller.snapshot));
   vi.spyOn(controller.reader, 'receipt').mockResolvedValue({ status: 'unknown' });
+  receiptsFromReader(controller);
+  // 登记分支的推送发出之前先读这条分支在平台上的头
+  vi.spyOn(controller.reader, 'refHead').mockImplementation(async (_workspace, ref) => {
+    const task = Object.values(space.state.tasks).find(({ id }) => taskRef(id) === ref);
+    return task?.head ?? null;
+  });
   vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
   const download = memoryDownload(space);
   const exchange = vi
@@ -166,6 +173,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+/**
+ * 回执只有一份替身，挂在 Admin 的回执上：走平台的命令查的是平台的回执（ADMIN-US-290 阶段 E2），这里也由那一份替身回答。到哪一边查由
+ * `command-route.spec.ts` 与 `controller-commands.spec.ts` 核对。
+ */
+function receiptsFromReader(controller: CollaborationController): void {
+  vi.spyOn(controller.commands, 'receipt').mockImplementation((workspace, { operationId }) =>
+    controller.reader.receipt(workspace, operationId)
+  );
+}
 let serial = 0;
 /**
  * 让命令与团队页都走内存服务端：命令由引擎执行（建任务、上传、另存、合并都按真实规则裁决），团队页每次从服务端状态重新算出，
@@ -173,7 +189,7 @@ let serial = 0;
  */
 function live(controller: CollaborationController, space: MemoryWorkspace) {
   const send = vi
-    .spyOn(controller.api, 'command')
+    .spyOn(controller.commands, 'send')
     .mockImplementation(async (_workspace, command) =>
       space.run(alice, command, { now: Date.now(), id: () => `server-${++serial}` })
     );
@@ -280,6 +296,7 @@ async function reload(
   controller.user = alice;
   await controller.tasks.login('alice');
   vi.spyOn(controller.reader, 'team').mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+  receiptsFromReader(controller);
   vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
   const download = memoryDownload(space);
   vi.spyOn(controller.downloads, 'page').mockImplementation(async (_workspace, branch, after) =>
@@ -761,7 +778,7 @@ describe('client concurrency and recovery', () => {
     const workspace = { teamId: 'new-team', appId: 'assets', name: 'new-team' };
     controller.workspace = null;
     controller.snapshot = null;
-    const command = vi.spyOn(controller.api, 'command');
+    const command = vi.spyOn(controller.commands, 'send');
     const accept = vi
       .spyOn(controller.members, 'acceptInvitation')
       .mockResolvedValue({ teamId: 'new-team', userId: 'alice' });
@@ -821,7 +838,7 @@ describe('client concurrency and recovery', () => {
     const { controller } = await setup();
     const delayed = Promise.withResolvers<NonNullable<typeof controller.snapshot>>();
     vi.mocked(controller.reader.team).mockReturnValueOnce(delayed.promise.then(teamPageOf));
-    const send = vi.spyOn(controller.api, 'command').mockResolvedValue({});
+    const send = vi.spyOn(controller.commands, 'send').mockResolvedValue({});
     const first = controller.run({ type: 'policy', stages: [], expectedVersion: 1 }, 'first');
     await vi.waitFor(() => expect(controller.reader.team).toHaveBeenCalledTimes(2));
     const second = controller.run({ type: 'policy', stages: [], expectedVersion: 2 }, 'second');
@@ -834,7 +851,7 @@ describe('client concurrency and recovery', () => {
   it('cancels queued durable actions when their original identity or workspace is locked', async () => {
     const { controller } = await setup();
     const delayed = Promise.withResolvers<Record<string, unknown>>();
-    const send = vi.spyOn(controller.api, 'command').mockReturnValueOnce(delayed.promise);
+    const send = vi.spyOn(controller.commands, 'send').mockReturnValueOnce(delayed.promise);
     const first = controller.run({ type: 'policy', stages: [], expectedVersion: 1 }, 'first');
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     const second = controller.run({ type: 'policy', stages: [], expectedVersion: 2 }, 'second');
@@ -849,7 +866,7 @@ describe('client concurrency and recovery', () => {
   });
   it('retains the original request ID after an unknown outcome and queries its receipt before retrying', async () => {
     const { controller } = await setup();
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.run({ type: 'policy', stages: [], expectedVersion: 1 }, 'operation')).rejects.toThrow(
       'network'
     );
@@ -863,7 +880,7 @@ describe('client concurrency and recovery', () => {
     const { controller, ledger, database } = await setup();
     database.edit();
     let finish: (value: Record<string, unknown>) => void = () => undefined;
-    const send = vi.spyOn(controller.api, 'command').mockImplementation(
+    const send = vi.spyOn(controller.commands, 'send').mockImplementation(
       () =>
         new Promise(resolve => {
           finish = resolve;
@@ -885,7 +902,7 @@ describe('client concurrency and recovery', () => {
     const { controller, ledger, database } = await setup();
     database.edit('original');
     let finish: (value: Record<string, unknown>) => void = () => undefined;
-    const send = vi.spyOn(controller.api, 'command').mockImplementation(
+    const send = vi.spyOn(controller.commands, 'send').mockImplementation(
       () =>
         new Promise(resolve => {
           finish = resolve;
@@ -906,7 +923,7 @@ describe('client concurrency and recovery', () => {
     database.edit('c');
     database.edit('d');
     const units = structuredClone(database.branch().entries);
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(push(controller)).rejects.toThrow('network');
     const first = send.mock.calls[0][1];
     if (first.type !== 'upload') throw new Error('expected an upload');
@@ -930,7 +947,7 @@ describe('client concurrency and recovery', () => {
     database.edit('b');
     await saveVersion(controller);
     expect(controller.task?.unpushed).toBe(2);
-    const send = vi.spyOn(controller.api, 'command').mockImplementation(async (_workspace, command) => ({
+    const send = vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => ({
       head: command.type === 'upload' ? command.commits.at(-1)?.commitId : undefined
     }));
     await push(controller);
@@ -941,7 +958,7 @@ describe('client concurrency and recovery', () => {
   });
   it('syncs nothing for an empty working tree without unsynced commits and never forms an empty commit', async () => {
     const { controller, database } = await setup();
-    const send = vi.spyOn(controller.api, 'command');
+    const send = vi.spyOn(controller.commands, 'send');
     await push(controller);
     expect(send).not.toHaveBeenCalled();
     expect(database.log.filter(entry => entry.startsWith('commit:'))).toEqual([]);
@@ -950,7 +967,7 @@ describe('client concurrency and recovery', () => {
     const { controller, database } = await setup();
     database.edit();
     let reject: (reason: unknown) => void = () => undefined;
-    const send = vi.spyOn(controller.api, 'command').mockImplementation(
+    const send = vi.spyOn(controller.commands, 'send').mockImplementation(
       () =>
         new Promise((_resolve, failure) => {
           reject = failure;
@@ -969,7 +986,7 @@ describe('client concurrency and recovery', () => {
   it('另存的回执丢失：记下按分支的待确认记录（不存版本内容、只存版本范围）；「确认结果」查到已接受后在本机落地、原分支跟上云端、切到新分支（ADMIN-US-232 AC#2）', async () => {
     const { controller, ledger, space, database } = await setup();
     database.edit('preserved');
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.fork('Saved fork')).rejects.toThrow('network');
     const [request] = controller.pendingRequests();
     expect(request).toMatchObject({ type: 'fork', branchId: 'task', code: 'network', missing: false });
@@ -1025,7 +1042,7 @@ describe('client concurrency and recovery', () => {
     const { controller, space, database } = await setup();
     database.edit('preserved');
     const send = vi
-      .spyOn(controller.api, 'command')
+      .spyOn(controller.commands, 'send')
       .mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试'));
     await expect(controller.fork('Saved fork')).rejects.toMatchObject({ code: 'unavailable' });
     const [request] = controller.pendingRequests();
@@ -1067,7 +1084,7 @@ describe('client concurrency and recovery', () => {
   it('另存落地时另一个标签页正跟随原分支跟上云端、重新进入工作台：切到新分支先等它那一段结束再切，不按「另一个标签页正在进入工作台」失败（ADMIN-US-232 AC#11）', async () => {
     const { controller, space, database } = await setup();
     database.edit('preserved');
-    const send = vi.spyOn(controller.api, 'command').mockImplementationOnce(async (_workspace, command) => {
+    const send = vi.spyOn(controller.commands, 'send').mockImplementationOnce(async (_workspace, command) => {
       const fork = command as unknown as { id: string; name: string; commits: { commitId: string }[] };
       const head = fork.commits.at(-1)!.commitId;
       space.state.tasks[fork.id] = {
@@ -1107,7 +1124,7 @@ describe('client concurrency and recovery', () => {
   it('刷新页面之后待确认的另存仍在（本机记录在 localStorage）：进入工作台后确认结果，原分支先解锁再落地新分支（ADMIN-US-232 AC#5）', async () => {
     const { controller, storage, space, database, databases } = await setup();
     database.edit('preserved');
-    vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.fork('Saved fork')).rejects.toThrow('network');
     const [request] = controller.pendingRequests();
     const forkId = request.command!['id'] as string;
@@ -1135,7 +1152,7 @@ describe('client concurrency and recovery', () => {
     vi.spyOn(reloaded.reader, 'receipt').mockResolvedValue({ status: 'accepted', value: { taskId: forkId, head } });
     await reloaded.selectWorkspace({ teamId: 'team', appId: 'assets', name: 'Team' });
     expect(reloaded.pendingRequests().map(item => item.operationId)).toEqual([request.operationId]);
-    const send = vi.spyOn(reloaded.api, 'command');
+    const send = vi.spyOn(reloaded.commands, 'send');
     expect(await reloaded.confirmRequest(request.operationId)).toBe('accepted');
     expect(send).not.toHaveBeenCalled();
     expect(reloaded.pendingRequests()).toEqual([]);
@@ -1143,7 +1160,7 @@ describe('client concurrency and recovery', () => {
   });
   it('keeps the original operation when the transport result is uncertain', async () => {
     const { controller } = await setup();
-    vi.spyOn(controller.api, 'command').mockRejectedValue(new CollaborationError('uncertain', '请求结果不确定'));
+    vi.spyOn(controller.commands, 'send').mockRejectedValue(new CollaborationError('uncertain', '请求结果不确定'));
     await expect(
       controller.run({ type: 'task', id: 'uncertain', name: 'Uncertain', expectedHead: root }, 'uncertain-op')
     ).rejects.toThrow('请求结果不确定');
@@ -1151,7 +1168,7 @@ describe('client concurrency and recovery', () => {
   });
   it('keeps the original operation when the command was accepted but refresh failed', async () => {
     const { controller } = await setup();
-    vi.spyOn(controller.api, 'command').mockResolvedValue({ taskId: 'accepted' });
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({ taskId: 'accepted' });
     vi.spyOn(controller.reader, 'team').mockRejectedValue(new CollaborationError('forbidden', '刷新失败'));
     await expect(
       controller.run({ type: 'task', id: 'accepted', name: 'Accepted', expectedHead: root }, 'accepted-op')
@@ -2734,7 +2751,7 @@ describe('requests older than the receipt retention period', () => {
   };
   /** 发一个结果未知的命令，留下待确认请求。 */
   async function unconfirmed(controller: CollaborationController) {
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.run({ type: 'policy', stages: [], expectedVersion: 1 }, 'operation')).rejects.toThrow(
       'network'
     );
@@ -2836,7 +2853,7 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
     const { controller, ledger } = await setup();
     const scope = { userId: 'alice', teamId: 'team', appId: 'assets' };
     ledger.setMainHead(scope, 'main-1');
-    vi.spyOn(controller.api, 'command').mockResolvedValue({ head: 'merged', taskId: 'other' });
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({ head: 'merged', taskId: 'other' });
     const land = landing(controller);
     const switching = vi.spyOn(controller.tasks, 'trunk');
     await controller.run(merge);
@@ -2851,7 +2868,7 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
   it('来源分支正是当前分支、且没有未推送的修改：落地之后回到「主干」；有未推送的修改时留在分支上（AC#10）', async () => {
     const { controller, ledger, database } = await setup();
     ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, 'main-1');
-    vi.spyOn(controller.api, 'command').mockResolvedValue({ head: 'merged', taskId: 'task' });
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({ head: 'merged', taskId: 'task' });
     landing(controller);
     const switching = vi.spyOn(controller.tasks, 'trunk');
     database.edit('kept');
@@ -2865,7 +2882,7 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
   it('落地回到「主干」时清掉来源分支账本里的陈旧 ↑N：分支下拉才按「已合并」过滤进「已归档」（AC#10）', async () => {
     const { controller, ledger } = await setup();
     ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, 'main-1');
-    vi.spyOn(controller.api, 'command').mockResolvedValue({ head: 'merged', taskId: 'task' });
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({ head: 'merged', taskId: 'task' });
     landing(controller);
     // 合并前账本里留着没清掉的陈旧 ↑N（例如推送之后重算还没写回）
     const context = controller.task!.context;
@@ -2877,7 +2894,7 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
   it('不落地：有未保存的输入、或落地没有完成时合并照常成功，不留待确认记录，这次合并留给 ↓N（AC#6）', async () => {
     const { controller, ledger } = await setup();
     ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, 'main-1');
-    vi.spyOn(controller.api, 'command').mockResolvedValue({ head: 'merged', taskId: 'other' });
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({ head: 'merged', taskId: 'other' });
     const land = landing(controller);
     controller.unsavedInput = true;
     await expect(controller.run(merge)).resolves.toMatchObject({ head: 'merged' });
@@ -2891,7 +2908,7 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
   it('不落地时记下原因并在控制台留一行（诊断）：有未保存的输入、另一个标签页占着独占段、本机主干头已变、落地失败；落地成功时清掉', async () => {
     const { controller, ledger } = await setup();
     ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, 'main-1');
-    vi.spyOn(controller.api, 'command').mockResolvedValue({ head: 'merged', taskId: 'other' });
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({ head: 'merged', taskId: 'other' });
     const land = landing(controller);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     controller.unsavedInput = true;
@@ -2917,7 +2934,7 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
     const { controller, ledger, storage } = await setup();
     const scope = { userId: 'alice', teamId: 'team', appId: 'assets' };
     ledger.setMainHead(scope, 'main-1');
-    vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     const land = landing(controller);
     await expect(controller.run(merge, 'op-merge')).rejects.toThrow('network');
     expect(land).not.toHaveBeenCalled();
@@ -2931,6 +2948,7 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
       status: 'accepted',
       value: { head: 'merged', taskId: 'other' }
     });
+    receiptsFromReader(reloaded);
     const elsewhere = vi.spyOn(reloaded.tasks, 'landMerge');
     expect(await reloaded.confirmRequest('op-merge')).toBe('accepted');
     expect(elsewhere).not.toHaveBeenCalled();
@@ -3005,7 +3023,8 @@ describe('已合并的分支：遮罩与拉取回到主干（ADMIN-US-235 步骤
       range: null,
       createdAt: 1,
       code: 'network',
-      missing: false
+      missing: false,
+      team: { client: 'pulls', call: 'mergeBranch', path: 'pulls/merge-branch', body: { operationId: 'op' } }
     });
     controller.snapshot = { ...controller.snapshot!, prs: [mergedPr] };
     controller.changed();
@@ -3020,7 +3039,7 @@ describe('已合并的分支：遮罩与拉取回到主干（ADMIN-US-235 步骤
   it('本页发起的合并：命令进行中与之后都不为来源分支起遮罩，记为已确认（AC#10）', async () => {
     const { controller, ledger } = await onBranch();
     controller.snapshot = { ...controller.snapshot!, prs: [{ ...mergedPr, status: 'review' }] };
-    vi.spyOn(controller.api, 'command').mockImplementation(async () => {
+    vi.spyOn(controller.commands, 'send').mockImplementation(async () => {
       controller.snapshot = { ...controller.snapshot!, prs: [mergedPr] };
       controller.changed();
       return { head: 'merged', taskId: 'task' };
@@ -3193,7 +3212,7 @@ describe('已合并的分支：遮罩与拉取回到主干（ADMIN-US-235 步骤
   }
   it('逐项选择后搬：取消零变化；确认后修改在以本机主干头为起点的仅在此设备新分支上，条目消失，不发云端命令（ADMIN-US-256 AC#7）', async () => {
     const { controller, ledger, database, space, context, mainHead, pushed } = await blockedOnBranch();
-    const send = vi.spyOn(controller.api, 'command');
+    const send = vi.spyOn(controller.commands, 'send');
     const cloud = structuredClone(space.state);
     const behind = vi.spyOn(controller, 'pendingMain').mockResolvedValue(1);
     // 前置同搬到新分支：本机主干先要拉取到最新、要联网
@@ -3251,7 +3270,7 @@ describe('已合并的分支：遮罩与拉取回到主干（ADMIN-US-235 步骤
 describe('待确认记录按分支（ADMIN-US-232）', () => {
   it('离线时不发出云端命令、不留待确认记录（AC#7）', async () => {
     const { controller } = await setup();
-    const send = vi.spyOn(controller.api, 'command');
+    const send = vi.spyOn(controller.commands, 'send');
     controller.online = false;
     await expect(controller.run({ type: 'policy', stages: [], expectedVersion: 1 })).rejects.toMatchObject({
       code: 'offline'
@@ -3265,7 +3284,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
     const send = vi
-      .spyOn(controller.api, 'command')
+      .spyOn(controller.commands, 'send')
       .mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试'));
     await expect(push(controller)).rejects.toMatchObject({ code: 'unavailable' });
     const upload = pendingUpload(ledger);
@@ -3296,7 +3315,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
     const send = vi
-      .spyOn(controller.api, 'command')
+      .spyOn(controller.commands, 'send')
       .mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试'));
     await expect(push(controller)).rejects.toMatchObject({ code: 'unavailable' });
     const upload = pendingUpload(ledger);
@@ -3315,7 +3334,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   it('「确认结果」查到推送已被接受：按已推送记账，云端这个版本只有一份（AC#5）', async () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(push(controller)).rejects.toThrow('network');
     const upload = pendingUpload(ledger);
     vi.mocked(controller.reader.receipt).mockResolvedValue({
@@ -3331,7 +3350,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
     const send = vi
-      .spyOn(controller.api, 'command')
+      .spyOn(controller.commands, 'send')
       .mockRejectedValueOnce(new TypeError('network'))
       .mockRejectedValueOnce(new TypeError('network'));
     await expect(push(controller)).rejects.toThrow('network');
@@ -3357,7 +3376,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   it('D-29：发出之前核对到上一次推送其实已被接受（只是回执丢失）：按成功处理，不再上传，云端这个版本只有一份（ADMIN-US-232 AC#15 第一种）', async () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(push(controller)).rejects.toThrow('network');
     const upload = pendingUpload(ledger);
     vi.mocked(controller.reader.receipt).mockResolvedValue({
@@ -3372,7 +3391,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   it('D-29：发出之前的核对因网络失败做不成：这次推送按网络失败处理，本机什么都不改，条目与版本都在（ADMIN-US-232 AC#15 第三种）', async () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(push(controller)).rejects.toThrow('network');
     const upload = pendingUpload(ledger);
     // 浏览器里 fetch 抛 TypeError；经 supabase-js 读回执时断网是读取失败（unavailable）：两种都按「这次没有发出」报出，不说结果未确认
@@ -3391,7 +3410,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   it('D-29：同分支上结果不确定的一键合并不停用推送与再次合并；下一条云端命令发出之前先核对它，服务端没有收到时写明并照常发出新命令', async () => {
     const { controller } = await setup();
     const command = { type: 'merge_branch', taskId: 'task', title: '调价', description: '', expectedSource: 'h2' };
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.run(command, 'op-merge')).rejects.toThrow('network');
     send.mockResolvedValueOnce({ prId: 'cr-9', head: 'main-2' });
     await controller.run(command, 'op-merge-2');
@@ -3401,7 +3420,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   });
   it('「确认结果」查到不在当前分支上的推送已被接受：本机记录里它的未推送项数只剩推送之后才保存的记录，没有就归零，退出确认不再多算（ADMIN-US-272 AC#4、ADMIN-US-234）', async () => {
     const { controller, database, ledger } = await setup();
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValue(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValue(new TypeError('network'));
     // 「Task」的推送回执丢失：内核重算记下 ↑N 1、工作树里没有推送之后保存的记录，修改留在原分支、新建「调价」
     database.edit('a');
     await expect(push(controller)).rejects.toThrow('network');
@@ -3445,7 +3464,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   it('放弃之后再重试一个其实已被接受的推送：服务端以 diverged 拒绝而云端头就是这个版本，按已推送记账、不登记分叉（AC#13）', async () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(push(controller)).rejects.toThrow('network');
     const upload = pendingUpload(ledger);
     await controller.abandonRequest(upload.operationId);
@@ -3460,7 +3479,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   it('一键合并到主干的响应丢失（ADMIN-US-262 步骤四，AC#12）：按调用方给的幂等键记成这条分支的待确认请求（请求体原样，不带版本），不拦命令（D-29）；「重试」按原幂等键再发同一个请求', async () => {
     const { controller } = await setup();
     const command = { type: 'merge_branch', taskId: 'task', title: '调价', description: '', expectedSource: 'h2' };
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.run(command, 'op-merge')).rejects.toThrow('network');
     expect(controller.pendingRequests()).toEqual([
       expect.objectContaining({
@@ -3483,7 +3502,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   it('一键合并到主干的结果还没确认时（ADMIN-US-262 AC#12），芯片下拉里这条分支不显示已合并：云端已合并的那条变更请求经实时先到也不算；放弃确认之后按云端显示', async () => {
     const { controller } = await setup();
     const command = { type: 'merge_branch', taskId: 'task', title: '调价', description: '', expectedSource: 'h2' };
-    vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.run(command, 'op-merge')).rejects.toThrow('network');
     const merged: PullRequest = {
       id: 'cr-9',
@@ -3505,7 +3524,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   });
   it('联网恢复后按原幂等键自动查一次每条待确认请求的回执，不自动重发：查不到的保留并写明服务端没有收到（AC#7）', async () => {
     const { controller } = await setup();
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.run({ type: 'policy', stages: [], expectedVersion: 1 }, 'operation')).rejects.toThrow(
       'network'
     );
@@ -3516,7 +3535,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
   });
   it('成员与邀请动作不进待确认记录（ADMIN-US-290 阶段 M）：结果不确定时没有记录、不经命令入口', async () => {
     const { controller } = await setup();
-    const command = vi.spyOn(controller.api, 'command');
+    const command = vi.spyOn(controller.commands, 'send');
     vi.spyOn(controller.members, 'invite').mockRejectedValue(
       new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试')
     );
@@ -3539,7 +3558,7 @@ describe('待确认记录按分支（ADMIN-US-232）', () => {
     database.edit('mine');
     await saveVersion(controller);
     database.edit('mine-2');
-    const send = vi.spyOn(controller.api, 'command');
+    const send = vi.spyOn(controller.commands, 'send');
     const before = ledger.read(aliceTask)!.branchId;
     await controller.discardAndFollow();
     expect(send).not.toHaveBeenCalled();
@@ -3561,7 +3580,7 @@ describe('queued uploads older than the receipt retention period', () => {
   /** 任务里留下一个上传结果未知的提交。 */
   async function queued(controller: CollaborationController, database: MemoryTeamDatabase) {
     database.edit('queued');
-    const send = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const send = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(push(controller)).rejects.toThrow('network');
     return send;
   }
@@ -3787,7 +3806,7 @@ describe('Realtime 失效通知按修订号推进，只重读变化的部分（A
     team.mockReturnValueOnce(oldRequest).mockReturnValueOnce(freshRequest);
     const oldRefresh = controller.refresh();
     await vi.waitFor(() => expect(team).toHaveBeenCalledTimes(1));
-    vi.spyOn(controller.api, 'command').mockResolvedValue({});
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({});
     const command = controller.run({ type: 'task', id: 'created', name: 'Created', expectedHead: root }, 'created-op');
     await vi.waitFor(() => expect(team).toHaveBeenCalledTimes(2));
     resolveOld(teamPageOf(controller.snapshot!));
@@ -3970,7 +3989,7 @@ describe('Realtime 失效通知按修订号推进，只重读变化的部分（A
     const { controller, team, ledger, database } = await joined();
     await controller.openTask('task');
     team.mockRejectedValue(new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试'));
-    const send = vi.spyOn(controller.api, 'command');
+    const send = vi.spyOn(controller.commands, 'send');
     database.edit();
     // 团队页读取按退避有限重试（500 + 1000 + 2000 毫秒）：假时钟一次走完，用例不真的等 3.5 秒
     const reads = team.mock.calls.length;
@@ -4744,7 +4763,7 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     const name = (scope: { userId: string; teamId: string; appId: string }) =>
       JSON.stringify([scope.userId, scope.teamId, scope.appId]);
     const { controller, database } = await setup(scope => new SpaceLock(name(scope), 'tab-a', locks, hub.open()));
-    const send = vi.spyOn(controller.api, 'command');
+    const send = vi.spyOn(controller.commands, 'send');
     const other = new SpaceLock(name({ userId: 'alice', teamId: 'team', appId: 'assets' }), 'tab-b', locks, hub.open());
     const held = Promise.withResolvers<void>();
     const pushing = other.push(() => held.promise);
@@ -4848,7 +4867,7 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     vi.spyOn(b.reader, 'team').mockResolvedValue(teamPageOf(b.snapshot));
     await b.selectWorkspace({ teamId: 'team', appId: 'assets', name: 'Team' });
     expect(b.teamDatabase()).toBe(database);
-    const send = vi.spyOn(a.api, 'command').mockImplementation(async (_workspace, command) => ({
+    const send = vi.spyOn(a.commands, 'send').mockImplementation(async (_workspace, command) => ({
       head: command.type === 'upload' ? command.commits.at(-1)?.commitId : undefined
     }));
     // 甲打开确认条时记下捕获位；之后乙保存了一条——乙可以撤销它
@@ -5000,7 +5019,7 @@ describe('成员与邀请动作经平台的 RPC（ADMIN-US-245、ADMIN-US-290 �
 
   it('加入：成功、被拒与结果不确定三种路径都经平台接受（团队、邀请标识与令牌），令牌不进本机存储，没有待确认记录，不经命令入口', async () => {
     const { controller, written } = await invitee();
-    const command = vi.spyOn(controller.api, 'command');
+    const command = vi.spyOn(controller.commands, 'send');
     const accept = vi.spyOn(controller.members, 'acceptInvitation');
     accept.mockRejectedValueOnce(lost());
     await expect(controller.acceptInvitation('new-team', 'assets', 'invite', secret)).rejects.toMatchObject({
@@ -5155,7 +5174,7 @@ describe('退出工作台（ADMIN-US-272）', () => {
   const team = { teamId: 'team', appId: 'assets', name: 'Team' };
   it('经平台退出（ADMIN-US-290 阶段 M），不经命令入口、不读回执、不写待确认记录；成功后按被撤权的同一套处理锁定，账号保持登录', async () => {
     const { controller } = await setup();
-    const command = vi.spyOn(controller.api, 'command');
+    const command = vi.spyOn(controller.commands, 'send');
     const send = vi.spyOn(controller.members, 'leave').mockResolvedValue({ generation: 2 });
     const lockTeam = vi.spyOn(controller, 'lockTeam');
     vi.spyOn(controller.reader, 'workspaces').mockResolvedValue([]);
@@ -6211,7 +6230,7 @@ describe('更新分支的控制器入口（ADMIN-US-256 步骤二、四）', () 
     const { controller, ledger } = await setup();
     ledger.writePending(scope, succeedRecord);
     const drop = vi.spyOn(controller.tasks, 'dropSuccession').mockResolvedValue(undefined);
-    const api = vi.spyOn(controller.api, 'command');
+    const api = vi.spyOn(controller.commands, 'send');
     await controller.abandonRequest('op-succeed');
     expect(drop).toHaveBeenCalledWith(aliceTask, 'op-succeed');
     expect(ledger.pendingRequests(scope)).toEqual([]);
@@ -6237,7 +6256,7 @@ describe('更新分支的控制器入口（ADMIN-US-256 步骤二、四）', () 
       const sent = await options.send!(command, 'op-succeed');
       throw sent.kind === 'accepted' ? new Error('接替登记不该被接受') : sent.error;
     });
-    const api = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(new TypeError('network'));
+    const api = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(new TypeError('network'));
     await expect(controller.applyUpdate(plan('pushed'), [])).rejects.toBeInstanceOf(TypeError);
     expect(controller.task).toMatchObject({ context: aliceTask, saved });
     // 待确认记录在本机记录里（localStorage）：另一个标签页读同一份；D-29 起条目只作提示，不拦同分支命令
@@ -6304,7 +6323,7 @@ describe('更新分支的控制器入口（ADMIN-US-256 步骤二、四）', () 
       .mockResolvedValue({ taskId: 'successor', base: 'main-2', commits: [{ commitId: 'c1' }] as never });
     const drop = vi.spyOn(controller.tasks, 'dropSuccession').mockResolvedValue(undefined);
     const adopt = vi.spyOn(controller.tasks, 'adoptSuccession');
-    const api = vi.spyOn(controller.api, 'command');
+    const api = vi.spyOn(controller.commands, 'send');
     controller.online = false;
     await expect(controller.retryRequest('op-succeed')).rejects.toMatchObject({ code: 'offline' });
     expect(exported).not.toHaveBeenCalled();
@@ -6380,7 +6399,7 @@ describe('更新分支的控制器入口（ADMIN-US-256 步骤二、四）', () 
     ledger.writePending(scope, succeedRecord);
     const exported = vi.spyOn(controller.tasks, 'successionCommits');
     const adopt = vi.spyOn(controller.tasks, 'adoptSuccession');
-    const api = vi.spyOn(controller.api, 'command');
+    const api = vi.spyOn(controller.commands, 'send');
     await controller.confirmPendingRequests();
     const receipts = vi
       .mocked(controller.reader.receipt)
@@ -6407,7 +6426,7 @@ describe('更新分支的控制器入口（ADMIN-US-256 步骤二、四）', () 
       status: 'accepted',
       value: { taskId: 'successor', head: 'c1' }
     });
-    const api = vi.spyOn(controller.api, 'command');
+    const api = vi.spyOn(controller.commands, 'send');
     const adopt = vi.spyOn(controller.tasks, 'adoptSuccession').mockResolvedValue(null);
     vi.spyOn(controller, 'refresh').mockResolvedValue(undefined);
     await controller.retryRequest('op-succeed');
@@ -6428,7 +6447,7 @@ describe('更新分支的控制器入口（ADMIN-US-256 步骤二、四）', () 
       .spyOn(controller.tasks, 'dropSuccession')
       .mockRejectedValueOnce(new CollaborationError('running', '另一个标签页正在推送'));
     const refused = new CollaborationError('diverged', '此分支已分叉，请另存为新分支');
-    vi.spyOn(controller.api, 'command').mockRejectedValueOnce(refused);
+    vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(refused);
     await expect(controller.retryRequest('op-succeed')).rejects.toBe(refused);
     expect(drop).toHaveBeenCalledTimes(1);
     expect(ledger.pendingRequests(scope)).toEqual([{ ...succeedRecord, code: 'diverged' }]);
@@ -6451,7 +6470,7 @@ describe('更新分支的控制器入口（ADMIN-US-256 步骤二、四）', () 
     const drop = vi.spyOn(controller.tasks, 'dropSuccession').mockResolvedValue(undefined);
     const adopt = vi.spyOn(controller.tasks, 'adoptSuccession').mockResolvedValue(null);
     const exists = () => new CollaborationError('exists', '分支标识已存在');
-    const api = vi.spyOn(controller.api, 'command').mockRejectedValueOnce(exists());
+    const api = vi.spyOn(controller.commands, 'send').mockRejectedValueOnce(exists());
     // 云端：原分支已被这一次的接替分支接替，接替分支之后在另一台设备上又推送过
     space.state.tasks['successor'] = {
       ...space.state.tasks['task'],
@@ -6486,7 +6505,7 @@ describe('更新分支的控制器入口（ADMIN-US-256 步骤二、四）', () 
       base: 'main-2',
       commits: [{ commitId: 'c1' }] as never
     });
-    const api = vi.spyOn(controller.api, 'command').mockResolvedValue({ taskId: 'successor', head: 'c1' });
+    const api = vi.spyOn(controller.commands, 'send').mockResolvedValue({ taskId: 'successor', head: 'c1' });
     const adopt = vi
       .spyOn(controller.tasks, 'adoptSuccession')
       .mockRejectedValueOnce(new CollaborationError('running', '另一个标签页正在推送'));
@@ -6817,7 +6836,7 @@ describe('推送时本机存版本失败（ADMIN-US-229 AC#6）', () => {
   it('测试注入点 push-commit 在存成版本之前：它抛错时不存版本、不发上传，修改原样保留、↑N 不变；再推一次照常成功', async () => {
     const { controller, database, ledger } = await setup();
     database.edit('a');
-    const send = vi.spyOn(controller.api, 'command');
+    const send = vi.spyOn(controller.commands, 'send');
     vi.stubGlobal(testPointsKey, {
       'push-commit': () => {
         throw new DOMException('存储空间不足', 'QuotaExceededError');
