@@ -1,6 +1,6 @@
 /**
  * @fileoverview 装了 Admin 存储的平台内存命令入口（ADMIN-US-290 阶段 E2）：在 `team-server.testing.ts` 的 {@link TeamDesk} 上建一个初始化好的
- * Admin 工作台，单测据此在一段真的历史上核对平台的钩子读到的（{@link AdminCommandStore} 与 `TeamHookReads`）：{@link loadedState} 读出守卫
+ * Admin 工作台，单测据此在一段真的历史上核对平台的钩子读到的（{@link AdminAppStore} 与 `TeamHookReads`）：{@link loadedState} 读出守卫
  * 读的局部状态，{@link commitStoreOf} 把同一批版本与主干内容装进 Admin 引擎的存储。
  */
 import type { TeamMergePolicy, TeamPull, TeamSubmitResult } from '@aiao/rx-plugin-team';
@@ -22,7 +22,7 @@ import {
   emptyAdminState,
   memoryAdminExtension,
   type AdminAppState,
-  type AdminCommandStore
+  type AdminAppStore
 } from './team-app-store.js';
 import { candidatesOf } from './team-events.js';
 import { previewHistoryOf, type PreviewHistory } from './team-history.js';
@@ -41,7 +41,7 @@ export const reviewPolicy: TeamMergePolicy = {
 };
 
 /** 装了 Admin 存储的驾驶。 */
-export type AdminDesk = TeamDesk<AdminCommandStore, AdminAppState>;
+export type AdminDesk = TeamDesk<AdminAppStore, AdminAppState>;
 
 /** 铺垫用的扩展（`sideDataExtension()`）写完附表之后还做什么（{@link historyExtension}）。 */
 export interface HistorySteps {
@@ -53,7 +53,7 @@ export interface HistorySteps {
    * @param histories - 各份新预览的历史部分，按 PR 标识
    */
   after(
-    context: TeamCommandHookContext<AdminCommandStore>,
+    context: TeamCommandHookContext<AdminAppStore>,
     event: TeamCommandEvent,
     histories: ReadonlyMap<string, PreviewHistory>
   ): Promise<TeamCommandEffects | void>;
@@ -75,10 +75,7 @@ export function historyExtension(steps: HistorySteps) {
   };
   const sideData = sideDataExtension({ quota: defaultQuota });
   /** 一条事件里各份新预览的历史部分，按 PR 标识。 */
-  const compute = async (
-    { app, partition, reads }: TeamCommandHookContext<AdminCommandStore>,
-    event: TeamCommandEvent
-  ) => {
+  const compute = async ({ app, partition, reads }: TeamCommandHookContext<AdminAppStore>, event: TeamCommandEvent) => {
     const histories = new Map<string, PreviewHistory>();
     for (const item of candidatesOf(event)) {
       const pull = await reads.readPull(partition, item.pullId);
@@ -90,7 +87,7 @@ export function historyExtension(steps: HistorySteps) {
     }
     return histories;
   };
-  const extension: TeamServerExtension<AdminCommandStore> = {
+  const extension: TeamServerExtension<AdminAppStore> = {
     ...sideData,
     afterCommand: async (context, event) => {
       await sideData.afterCommand?.(context, event);
@@ -122,14 +119,14 @@ const membersOf = (desk: AdminDesk): Member[] =>
  * @returns 驾驶、主干的根与 Admin 此刻的状态
  */
 export async function adminDesk(
-  extension: TeamServerExtension<AdminCommandStore>,
+  extension: TeamServerExtension<AdminAppStore>,
   policy: TeamMergePolicy = reviewPolicy,
   now?: () => number
 ): Promise<{ desk: AdminDesk; root: string; admin: () => AdminAppState }> {
-  const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({
+  const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
   });
-  const desk: AdminDesk = new TeamDesk<AdminCommandStore, AdminAppState>({
+  const desk: AdminDesk = new TeamDesk<AdminAppStore, AdminAppState>({
     database,
     extension,
     regenerateOnPush: true,

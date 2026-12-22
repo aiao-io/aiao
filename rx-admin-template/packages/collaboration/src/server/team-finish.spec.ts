@@ -25,7 +25,7 @@ import {
   type AdminDesk
 } from './admin-desk.testing.js';
 import { commitBytes, defaultQuota } from './quota.js';
-import { adminKey, type AdminCommandStore } from './team-app-store.js';
+import { adminKey, type AdminAppStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
 import { writeInSteps } from './team-finish-writes.js';
 import { adminCommandOf, settlingCopyOf, type AdminPullMeta, type FinishedCommand } from './team-finish.js';
@@ -84,11 +84,11 @@ const writeOrder = [
  * 把存储上的写按先后记进 `writes`，写审计（用量之前最后一项）时先放进 `racing`；存储的私有字段要绑在它自己身上。收尾的 `writeFinish()` 拆成它的
  * 定义 {@link writeInSteps} 在这份存储上写，里面的每一样照样记着。
  */
-const recorded = (app: AdminCommandStore, writes: string[], racing: () => Promise<unknown>): AdminCommandStore =>
+const recorded = (app: AdminAppStore, writes: string[], racing: () => Promise<unknown>): AdminAppStore =>
   new Proxy(app, {
-    get: (target, name, recording: AdminCommandStore) => {
+    get: (target, name, recording: AdminAppStore) => {
       if (name === 'writeFinish')
-        return (...args: Parameters<AdminCommandStore['writeFinish']>) => writeInSteps(recording, ...args);
+        return (...args: Parameters<AdminAppStore['writeFinish']>) => writeInSteps(recording, ...args);
       const value: unknown = Reflect.get(target, name, target);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
@@ -110,7 +110,7 @@ const inOrder = (writes: readonly string[]) => {
 async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota) {
   let running = false;
   let writes: string[] = [];
-  let racing: ((app: AdminCommandStore) => Promise<unknown>) | null = null;
+  let racing: ((app: AdminAppStore) => Promise<unknown>) | null = null;
   const permanent = adminTeamExtension({ quota });
   const { extension: prelude } = historyExtension({
     after: async (context, _event, histories) => {
@@ -118,7 +118,7 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
         await context.app.reopenThreads(context.partition, reopenedThreads);
     }
   });
-  const extension: TeamServerExtension<AdminCommandStore> = {
+  const extension: TeamServerExtension<AdminAppStore> = {
     ...permanent,
     beforePullCommand: async (context, check) => (running ? permanent.beforePullCommand?.(context, check) : undefined),
     beforeUpload: async context => (running ? permanent : prelude).beforeUpload?.(context),
@@ -195,7 +195,7 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
   };
 
   /** 配额判过之后、累加用量之前先提交的另一条命令。 */
-  const race = (write: (app: AdminCommandStore) => Promise<unknown>) => {
+  const race = (write: (app: AdminAppStore) => Promise<unknown>) => {
     racing = write;
   };
   return { desk, root, state, clock, run, race };

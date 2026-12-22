@@ -26,7 +26,7 @@ import { authorize, expected, mayManagePr, prFor } from './access.js';
 import { parseTeamCommand } from './input.js';
 import type { SnapshotScope } from './pg-snapshot.js';
 import { RetryCommand, type WorkspaceLoader } from './store.js';
-import type { AdminCommandStore, GuardedRequest } from './team-app-store.js';
+import type { AdminAppStore, GuardedRequest } from './team-app-store.js';
 import { adminMessages, guarded } from './team-errors.js';
 import { adminCommandOf, type AdminPullMeta, type FinishedPullCommand, type PullCommandInput } from './team-finish.js';
 import { branchOf } from './team-hook-reads.js';
@@ -415,7 +415,7 @@ const translated: Readonly<Partial<Record<AdminType, (input: TeamJsonObject) => 
  * 目标变更请求不存在时顶替它的一条：新生成的标识，状态里一定没有。平台的钩子不告诉命令指的是哪个标识，守卫照样按 Admin 的先后判——先报
  * 没有权限，再报「变更请求不存在」。
  */
-const absentPull = (app: Pick<AdminCommandStore, 'newId'>) => ({
+const absentPull = (app: Pick<AdminAppStore, 'newId'>) => ({
   pullId: app.newId(),
   sourceRef: taskRef(app.newId())
 });
@@ -469,7 +469,7 @@ function guardScopeOf({ type }: AdminPullMeta, { pull, input }: TeamPullCommandC
 // ———————————————————————————————————————— 守卫 ————————————————————————————————————————
 
 /** 钩子的上下文里守卫要用的：这次尝试的 Admin 存储（只读的即可）、分区与调用者。 */
-export type GuardContext = Pick<TeamCommandHookContext<AdminCommandStore>, 'app' | 'partition' | 'userId'>;
+export type GuardContext = Pick<TeamCommandHookContext<AdminAppStore>, 'app' | 'partition' | 'userId'>;
 
 /**
  * 守卫与修订号（X7）。改状态、生成预览与自动合并的开关按 Admin 编号的预期修订号判，已在各自的守卫里；送审一条草稿的 Admin 命令不带修订号，
@@ -492,7 +492,7 @@ function runGuards(state: Workspace, user: Identity, command: FinishedPullComman
  *
  * @example
  * ```ts
- * const extension: TeamServerExtension<AdminCommandStore> = { beforePullCommand: guardPullCommand };
+ * const extension: TeamServerExtension<AdminAppStore> = { beforePullCommand: guardPullCommand };
  * ```
  */
 export async function guardPullCommand(context: GuardContext, check: TeamPullCommandCheck): Promise<void> {

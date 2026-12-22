@@ -11,7 +11,7 @@ import type { Pool } from 'pg';
 import { unavailable, unavailableReason } from './availability.js';
 import { attempts, commandTransaction, retried, type CommandTransactionOptions } from './repository.js';
 import { RetryCommand } from './scope.js';
-import { freshScratch, pgAdminAppStore, type AdminCommandStore } from './team-app-store.js';
+import { freshScratch, pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminRefusal, teamUnavailableReason } from './team-errors.js';
 
 /** {@link adminTeamDatabase} 的选项：事务的时限、连接断开时的上报与尝试次数，都默认同 Admin 的命令入口。 */
@@ -76,10 +76,7 @@ function platformError(error: unknown): unknown {
  * });
  * ```
  */
-export function adminTeamDatabase(
-  pool: Pool,
-  options: AdminTeamDatabaseOptions = {}
-): TeamPullDatabase<AdminCommandStore> {
+export function adminTeamDatabase(pool: Pool, options: AdminTeamDatabaseOptions = {}): TeamPullDatabase<AdminAppStore> {
   return {
     transaction: work =>
       retried(

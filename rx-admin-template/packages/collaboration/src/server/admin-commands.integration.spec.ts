@@ -26,7 +26,7 @@ import { defaultQuota } from './quota.js';
 import { pgReads } from './reads.testing.js';
 import { adminTrunk, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
-import { pgAdminAppStore, type AdminCommandStore } from './team-app-store.js';
+import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
 import { carriesMergedMessage } from './team-rules.js';
 import { sideDataExtension } from './team-side-data.testing.js';
@@ -124,7 +124,7 @@ async function pushedBranch(space: Workbench, who: Identity, taskId = randomUUID
  * 在一个开着的事务里执行一段平台命令（绑在这个事务上的平台存储，带 PostgreSQL Admin 存储），不提交：返回 `commit` 与 `rollback`。
  * 用来让平台的上传、合并或成员命令持着它的锁，看另一条命令是否等在后面。
  */
-async function holdPlatform(work: (database: TeamPullDatabase<AdminCommandStore>) => Promise<unknown>) {
+async function holdPlatform(work: (database: TeamPullDatabase<AdminAppStore>) => Promise<unknown>) {
   const client = await service.connect();
   await client.query('BEGIN');
   await client.query('SET LOCAL lock_timeout = 8000');
@@ -180,7 +180,7 @@ const outcomeWithin = (pending: Promise<unknown>, ms: number) =>
     new Promise<'pending'>(resolve => setTimeout(() => resolve('pending'), ms))
   ]);
 
-const contextOf = (database: TeamPullDatabase<AdminCommandStore>, partition: TeamCommitPartition, userId: string) => ({
+const contextOf = (database: TeamPullDatabase<AdminAppStore>, partition: TeamCommitPartition, userId: string) => ({
   database,
   extension,
   userId,

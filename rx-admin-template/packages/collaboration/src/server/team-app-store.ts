@@ -7,8 +7,8 @@
  * 写或取锁即抛 TypeError），`afterCommand` 拿可写的。这里定义接口、内存实现（`MemoryTeamDatabase` 的应用存储）与 PostgreSQL 实现
  * （{@link pgAdminAppStore}，读写迁移 `202612200290_team_storage.sql` 的附表与 Admin 自己的表，S3）。
  *
- * 阶段 E2（构建计划 §3.3、X20、X27）起另有 {@link AdminCommandStore}：钩子承担整条命令时用的写法——`pull_meta` 的原子写法、通知与审计、
- * 版本行与广播，以及引擎用的加载器与写回（PostgreSQL 的在 `pg-workspace.ts`，内存的在这里）。
+ * 阶段 E2 起钩子承担整条命令（构建计划 §3.3、X20、X27）：`pull_meta` 的原子写法、通知与审计、版本行与广播，以及引擎用的加载器与写回
+ * （PostgreSQL 的在 `pg-workspace.ts`，内存的在这里）也在这个接口里。
  */
 import type { TeamReview } from '@aiao/rx-plugin-team';
 import type { TeamAppMode, TeamCommitPartition, TeamHookReads, TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
@@ -106,59 +106,7 @@ export interface AdminChangeLog {
 }
 
 /**
- * 钩子读写 Admin 行的接口。都按分区（团队 × 应用）读写；只读模式下的写会失败（见文件说明）。
- */
-export interface AdminAppStore {
-  /** 工作台的 Admin 行；没有初始化为 `null` */
-  workbench(partition: TeamCommitPartition): Promise<AdminWorkbenchRow | null>;
-  /** 某个版本的 Admin 清单（`schema_meta`）；没有为 `null` */
-  schema(partition: TeamCommitPartition, version: number): Promise<SchemaManifest | null>;
-  /** 分支登记与状态行（带「被谁接替」）；不在的不出现 */
-  tasks(partition: TeamCommitPartition, taskIds: readonly string[]): Promise<TeamTaskRow[]>;
-  /** 来源引用的全部 PR 标识（任何状态） */
-  pullIdsOf(partition: TeamCommitPartition, sourceRef: string): Promise<string[]>;
-  /** 成员的分支用量；没写过为零 */
-  memberUsage(partition: TeamCommitPartition, userId: string): Promise<MemberUsage>;
-  /** `pull_meta`，以 PR 标识为键；没有的不出现 */
-  pullMeta(partition: TeamCommitPartition, pullIds: readonly string[]): Promise<Record<string, PullMeta>>;
-  /** `candidate_meta`，以候选标识为键；没有的不出现 */
-  candidateMeta(
-    partition: TeamCommitPartition,
-    candidateIds: readonly string[]
-  ): Promise<Record<string, CandidateMeta>>;
-  /** 某个 PR 的 `review_meta`，以平台审核序号为键 */
-  reviewMeta(partition: TeamCommitPartition, pullId: string): Promise<Record<string, ReviewMeta>>;
-  /** 这些 PR 上的讨论线程（含评论），按创建顺序 */
-  threads(partition: TeamCommitPartition, pullIds: readonly string[]): Promise<Thread[]>;
-  /** 写分支登记与状态行（首次推送） */
-  registerTask(partition: TeamCommitPartition, task: TeamTaskRow): Promise<void>;
-  /** 版本作者追加一人（已有则不变） */
-  addVersionAuthor(partition: TeamCommitPartition, taskId: string, userId: string): Promise<void>;
-  /** 写 `pull_meta` 的一行（新建或整行替换） */
-  putPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta): Promise<void>;
-  /** 写 `candidate_meta` 的一行 */
-  putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta): Promise<void>;
-  /** 写 `review_meta` 的一行 */
-  putReviewMeta(partition: TeamCommitPartition, pullId: string, seq: number, meta: ReviewMeta): Promise<void>;
-  /**
-   * 累加用量：工作台的主干版本数与存储，分支上的版本另计入写入者。给了 `cap`（推送通过配额判定时的上限，ADMIN-US-248）时按它做条件累加：
-   * 累加之后存储超过配额、或写入者超过本人份额（并发的写入先提交）即不累加那一项，交回越过的是哪一项、提交之后的用量与配额；调用方
-   * 整笔拒绝（扩展抛出拒绝，平台回滚这一步）。合并不判定配额，不给 `cap`。
-   */
-  addUsage(
-    partition: TeamCommitPartition,
-    usage: WorkspaceUsage,
-    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null,
-    cap?: QuotaLimits | null
-  ): Promise<QuotaMiss | null>;
-  /** 追加一条合并的变更日志 */
-  appendChanges(partition: TeamCommitPartition, log: AdminChangeLog): Promise<void>;
-  /** 新的 Admin 标识（UUIDv7，审核记录等用） */
-  newId(): string;
-}
-
-/**
- * 一条分支连同来源链上各条分支，判定合并的拦截项要看的行（{@link AdminCommandStore.lineage}）：只有判定要用的几列，不带讨论的评论与审核的
+ * 一条分支连同来源链上各条分支，判定合并的拦截项要看的行（{@link AdminAppStore.lineage}）：只有判定要用的几列，不带讨论的评论与审核的
  * 附表——组合命令里刚建的变更请求与刚写的审核要到 `afterCommand` 才有附表。
  */
 export interface LineageFacts {
@@ -214,7 +162,7 @@ export interface PullSource {
   readonly head: string;
 }
 
-/** 一条分支与它所在的工作台，连同要推送的版本链要的已有数据，见 {@link AdminCommandStore.branchState}。 */
+/** 一条分支与它所在的工作台，连同要推送的版本链要的已有数据，见 {@link AdminAppStore.branchState}。 */
 export interface BranchState extends PushedFacts {
   /** 局部状态，不含变更请求 */
   readonly state: Workspace;
@@ -223,15 +171,58 @@ export interface BranchState extends PushedFacts {
 }
 
 /**
- * 钩子承担整条命令时用的 Admin 存储（ADMIN-US-290 阶段 E2，构建计划 §3.3、X20、X27）：在 {@link AdminAppStore} 之上加引擎用的加载器与
- * 写回、`pull_meta` 的原子写法（不先读再整行写，并发的订阅不会被写丢）、通知与审计、版本行与广播。
+ * 钩子与引擎读写 Admin 行的接口（ADMIN-US-290 构建计划 §3.3、X20、X27）。都按分区（团队 × 应用）读写；只读模式下的写会失败（见文件说明）。
  *
  * @remarks
- * 只写附表的调用方（接替登记里的改指来源）只要 {@link AdminAppStore}，合并的拦截项与收尾才用到这里多出来的几项。
+ * `pull_meta` 只有原子的写法：不先读再整行写，并发的订阅不会被写丢。
  *
- * 写的先后（X28）：`pull_meta` → 其余 Admin 行 → {@link AdminCommandStore.bumpVersion} 最后。
+ * 写的先后（X28）：`pull_meta` → 其余 Admin 行 → {@link AdminAppStore.bumpVersion} 最后。
  */
-export interface AdminCommandStore extends AdminAppStore {
+export interface AdminAppStore {
+  /** 工作台的 Admin 行；没有初始化为 `null` */
+  workbench(partition: TeamCommitPartition): Promise<AdminWorkbenchRow | null>;
+  /** 某个版本的 Admin 清单（`schema_meta`）；没有为 `null` */
+  schema(partition: TeamCommitPartition, version: number): Promise<SchemaManifest | null>;
+  /** 分支登记与状态行（带「被谁接替」）；不在的不出现 */
+  tasks(partition: TeamCommitPartition, taskIds: readonly string[]): Promise<TeamTaskRow[]>;
+  /** 来源引用的全部 PR 标识（任何状态） */
+  pullIdsOf(partition: TeamCommitPartition, sourceRef: string): Promise<string[]>;
+  /** 成员的分支用量；没写过为零 */
+  memberUsage(partition: TeamCommitPartition, userId: string): Promise<MemberUsage>;
+  /** `pull_meta`，以 PR 标识为键；没有的不出现 */
+  pullMeta(partition: TeamCommitPartition, pullIds: readonly string[]): Promise<Record<string, PullMeta>>;
+  /** `candidate_meta`，以候选标识为键；没有的不出现 */
+  candidateMeta(
+    partition: TeamCommitPartition,
+    candidateIds: readonly string[]
+  ): Promise<Record<string, CandidateMeta>>;
+  /** 某个 PR 的 `review_meta`，以平台审核序号为键 */
+  reviewMeta(partition: TeamCommitPartition, pullId: string): Promise<Record<string, ReviewMeta>>;
+  /** 这些 PR 上的讨论线程（含评论），按创建顺序 */
+  threads(partition: TeamCommitPartition, pullIds: readonly string[]): Promise<Thread[]>;
+  /** 写分支登记与状态行（首次推送） */
+  registerTask(partition: TeamCommitPartition, task: TeamTaskRow): Promise<void>;
+  /** 版本作者追加一人（已有则不变） */
+  addVersionAuthor(partition: TeamCommitPartition, taskId: string, userId: string): Promise<void>;
+  /** 写 `candidate_meta` 的一行 */
+  putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta): Promise<void>;
+  /** 写 `review_meta` 的一行 */
+  putReviewMeta(partition: TeamCommitPartition, pullId: string, seq: number, meta: ReviewMeta): Promise<void>;
+  /**
+   * 累加用量：工作台的主干版本数与存储，分支上的版本另计入写入者。给了 `cap`（推送通过配额判定时的上限，ADMIN-US-248）时按它做条件累加：
+   * 累加之后存储超过配额、或写入者超过本人份额（并发的写入先提交）即不累加那一项，交回越过的是哪一项、提交之后的用量与配额；调用方
+   * 整笔拒绝（扩展抛出拒绝，平台回滚这一步）。合并不判定配额，不给 `cap`。
+   */
+  addUsage(
+    partition: TeamCommitPartition,
+    usage: WorkspaceUsage,
+    member: { readonly userId: string; readonly versions: number; readonly bytes: number } | null,
+    cap?: QuotaLimits | null
+  ): Promise<QuotaMiss | null>;
+  /** 追加一条合并的变更日志 */
+  appendChanges(partition: TeamCommitPartition, log: AdminChangeLog): Promise<void>;
+  /** 新的 Admin 标识（UUIDv7，审核记录等用） */
+  newId(): string;
   /**
    * 引擎用的加载器，读这个事务里的行。取锁的读法要用可写的存储：变更请求与 `pull_meta` 的行锁、引用锁在只读的存储上被拒（PostgreSQL 上
    * 是平台的只读执行器拒绝，内存里抛 TypeError）。
@@ -253,7 +244,7 @@ export interface AdminCommandStore extends AdminAppStore {
    */
   branchState(partition: TeamCommitPartition, taskId: string, pushed: PushedChain): Promise<BranchState | null>;
   /**
-   * Admin 专属命令的写回（自带版本行与广播，不再另调 {@link AdminCommandStore.bumpVersion}）。
+   * Admin 专属命令的写回（自带版本行与广播，不再另调 {@link AdminAppStore.bumpVersion}）。
    *
    * @param partition - 分区
    * @param context - 操作者、操作 ID 与配额设置
@@ -277,7 +268,7 @@ export interface AdminCommandStore extends AdminAppStore {
    */
   holdBranch(partition: TeamCommitPartition, sourceRef: string): Promise<void>;
   /**
-   * 写新建变更请求的附表，只在来源分支的头仍是 `source.head` 时。先以 {@link AdminCommandStore.holdBranch} 锁住它：核对在另一条语句里，等到锁
+   * 写新建变更请求的附表，只在来源分支的头仍是 `source.head` 时。先以 {@link AdminAppStore.holdBranch} 锁住它：核对在另一条语句里，等到锁
    * 之后才取快照，锁释放前刚提交的推送看得到。
    *
    * @param partition - 分区
@@ -337,7 +328,7 @@ export interface AdminCommandStore extends AdminAppStore {
    */
   insertNotifications(partition: TeamCommitPartition, notices: readonly Notice[]): Promise<void>;
   /**
-   * 写审计（只新增），按发生顺序。条数要另交给 {@link AdminCommandStore.bumpVersion} 计入版本行。
+   * 写审计（只新增），按发生顺序。条数要另交给 {@link AdminAppStore.bumpVersion} 计入版本行。
    *
    * @param partition - 分区
    * @param entries - 新审计事件
@@ -759,10 +750,10 @@ const bareComment = ({ id, authorId, body, deleted, revision, at }: ThreadCommen
 class MemoryWorkspaceWriter implements HookWorkspaceWriter {
   readonly #partition: TeamCommitPartition;
   readonly #app: AdminAppState;
-  readonly #admin: AdminCommandStore;
+  readonly #admin: AdminAppStore;
   readonly #context: WriterContext;
 
-  constructor(partition: TeamCommitPartition, app: AdminAppState, admin: AdminCommandStore, context: WriterContext) {
+  constructor(partition: TeamCommitPartition, app: AdminAppState, admin: AdminAppStore, context: WriterContext) {
     this.#partition = partition;
     this.#app = app;
     this.#admin = admin;
@@ -885,7 +876,7 @@ class MemoryWorkspaceWriter implements HookWorkspaceWriter {
 /**
  * 一个事务里的内存 Admin 存储：直接读写状态副本（只读模式下是冻结的副本，加载器也拒绝取锁）；暂存由同一个事务的两种模式共用。
  */
-class MemoryAdminStore implements AdminCommandStore {
+class MemoryAdminStore implements AdminAppStore {
   readonly #state: AdminAppState;
   readonly #reads: TeamHookReads;
   readonly #scratch: TxScratch;
@@ -984,10 +975,6 @@ class MemoryAdminStore implements AdminCommandStore {
     if (!task.versionAuthors.includes(userId)) task.versionAuthors.push(userId);
   }
 
-  async putPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta) {
-    this.#state.pullMeta[adminKey(partition, pullId)] = structuredClone(meta);
-  }
-
   async holdBranch() {
     // 命令一条一条执行，没有别人可等；只核对存储可写，同 PostgreSQL 上锁只能用可写的执行器
     if (this.#mode === 'read')
@@ -996,7 +983,7 @@ class MemoryAdminStore implements AdminCommandStore {
 
   async createPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta, { ref, head }: PullSource) {
     if ((await this.#reads.readHead(partition, ref)) !== head) return false;
-    await this.putPullMeta(partition, pullId, meta);
+    this.#putPullMeta(partition, pullId, meta);
     return true;
   }
 
@@ -1034,26 +1021,26 @@ class MemoryAdminStore implements AdminCommandStore {
   async bumpPullMeta(partition: TeamCommitPartition, pullIds: readonly string[], patch: PullMetaPatch) {
     for (const pullId of new Set(pullIds)) {
       const meta = this.#pullMetaOf(partition, pullId);
-      await this.putPullMeta(partition, pullId, this.#bumped(meta, patch));
+      this.#putPullMeta(partition, pullId, this.#bumped(meta, patch));
     }
   }
 
   async casPullRevision(partition: TeamCommitPartition, pullId: string, expected: number, patch: PullMetaPatch) {
     const { [pullId]: meta } = await this.pullMeta(partition, [pullId]);
     if (meta?.revision !== expected) return false;
-    await this.putPullMeta(partition, pullId, this.#bumped(meta, patch));
+    this.#putPullMeta(partition, pullId, this.#bumped(meta, patch));
     return true;
   }
 
   async addSubscriber(partition: TeamCommitPartition, pullId: string, userId: string) {
     const meta = this.#pullMetaOf(partition, pullId);
     if (meta.subscribers.includes(userId)) return;
-    await this.putPullMeta(partition, pullId, { ...meta, subscribers: [...meta.subscribers, userId] });
+    this.#putPullMeta(partition, pullId, { ...meta, subscribers: [...meta.subscribers, userId] });
   }
 
   async removeSubscriber(partition: TeamCommitPartition, pullId: string, userId: string) {
     const meta = this.#pullMetaOf(partition, pullId);
-    await this.putPullMeta(partition, pullId, { ...meta, subscribers: meta.subscribers.filter(id => id !== userId) });
+    this.#putPullMeta(partition, pullId, { ...meta, subscribers: meta.subscribers.filter(id => id !== userId) });
   }
 
   async insertNotifications(partition: TeamCommitPartition, notices: readonly Notice[]) {
@@ -1132,6 +1119,11 @@ class MemoryAdminStore implements AdminCommandStore {
     return uuidv7();
   }
 
+  /** 写 `pull_meta` 的一行（新建或整行替换）。 */
+  #putPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta) {
+    this.#state.pullMeta[adminKey(partition, pullId)] = structuredClone(meta);
+  }
+
   #pullMetaOf(partition: TeamCommitPartition, pullId: string): PullMeta {
     const key = adminKey(partition, pullId);
     if (!Object.hasOwn(this.#state.pullMeta, key)) throw new Error(`pull ${pullId} has no pull_meta`);
@@ -1151,10 +1143,10 @@ class MemoryAdminStore implements AdminCommandStore {
  *
  * @example
  * ```ts
- * const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({ extension: memoryAdminExtension(emptyAdminState()) });
+ * const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({ extension: memoryAdminExtension(emptyAdminState()) });
  * ```
  */
-export function memoryAdminExtension(state: AdminAppState): MemoryTeamExtension<AdminCommandStore, AdminAppState> {
+export function memoryAdminExtension(state: AdminAppState): MemoryTeamExtension<AdminAppStore, AdminAppState> {
   // 平台给一个事务的只读与可写存储交同一份读法：暂存以它为键，两种模式因此共用一份，下一个事务另起一份
   const scratches = new WeakMap<TeamHookReads, TxScratch>();
   const scratchOf = (reads: TeamHookReads) => {
@@ -1221,7 +1213,7 @@ const snapshotLoader = (
  * 阶段 C 的附表（`pull_meta`、`candidate_meta`、`review_meta`、`schema_meta`）。缺了按设计必在的行（工作区没有版本行、主干没有根、给
  * 没登记的分支加版本作者）按内部错误抛出，不补默认值。
  */
-class PgAdminStore implements AdminCommandStore {
+class PgAdminStore implements AdminAppStore {
   readonly #sql: TeamSqlExecutor;
   readonly #scratch: TxScratch | undefined;
 
@@ -1433,16 +1425,6 @@ class PgAdminStore implements AdminCommandStore {
       [partition.teamId, partition.appId, taskId, userId]
     );
     if (rowCount !== 1) throw new Error(`task ${taskId} is not registered`);
-  }
-
-  async putPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta) {
-    await this.#sql.query(
-      `INSERT INTO admin_private.pull_meta AS m (team_id, app_id, pull_id, revision, candidate_id, subscribers)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (team_id, app_id, pull_id) DO UPDATE
-         SET revision = EXCLUDED.revision, candidate_id = EXCLUDED.candidate_id, subscribers = EXCLUDED.subscribers`,
-      [partition.teamId, partition.appId, pullId, meta.revision, meta.candidateId, [...meta.subscribers]]
-    );
   }
 
   async lineage(partition: TeamCommitPartition, taskId: string) {
@@ -1717,7 +1699,7 @@ class PgAdminStore implements AdminCommandStore {
  *
  * @param sql - 这个事务的执行器（连接以协作专用角色或迁移所有者登录）
  * @param scratch - 这次尝试的暂存：平台给每个钩子各建一次存储，由调用方每次尝试建一份、每次都交进来。不用
- *   {@link AdminCommandStore.scratch} 的调用方可以不给，这时取暂存按内部错误失败
+ *   {@link AdminAppStore.scratch} 的调用方可以不给，这时取暂存按内部错误失败
  * @returns Admin 存储
  *
  * @example
@@ -1728,6 +1710,6 @@ class PgAdminStore implements AdminCommandStore {
  * await uploadTeamCommits(database, userId, command, { extension: adminTeamExtension({ quota }) });
  * ```
  */
-export function pgAdminAppStore(sql: TeamSqlExecutor, scratch?: TxScratch): AdminCommandStore {
+export function pgAdminAppStore(sql: TeamSqlExecutor, scratch?: TxScratch): AdminAppStore {
   return new PgAdminStore(sql, scratch);
 }

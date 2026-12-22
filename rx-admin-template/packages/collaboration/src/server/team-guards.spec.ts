@@ -29,7 +29,7 @@ import {
   type AdminDesk
 } from './admin-desk.testing.js';
 import { parseTeamCommand } from './input.js';
-import { adminKey, type AdminAppState, type AdminCommandStore, type TxScratch } from './team-app-store.js';
+import { adminKey, type AdminAppState, type AdminAppStore, type TxScratch } from './team-app-store.js';
 import { adminErrorOf, adminMessages } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
 import { adminMetaOf, guardPullCommand, rulesOf } from './team-guards.js';
@@ -265,7 +265,7 @@ async function guarded(at: Scene, userId: string, check: TeamPullCommandCheck) {
           const value: unknown = Reflect.get(target, name, target);
           return typeof value === 'function' ? (value.bind(target) as unknown) : value;
         }
-      }) as AdminCommandStore;
+      }) as AdminAppStore;
       scratch = app.scratch();
       await guardPullCommand({ app, partition: deskPartition, userId }, check);
     })

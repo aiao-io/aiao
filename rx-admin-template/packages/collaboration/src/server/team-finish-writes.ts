@@ -6,7 +6,7 @@
 import type { Notice, QuotaLimits, QuotaOverride, WorkspaceUsage } from '../model.js';
 import type { Broadcast } from './signal.js';
 import type { AuditEntry } from './state-changes.js';
-import type { AdminCommandStore, QuotaMiss } from './team-app-store.js';
+import type { AdminAppStore, QuotaMiss } from './team-app-store.js';
 
 /**
  * 一条命令里累下的用量：主干版本数、存储、各写入者的分支用量与推送通过配额判定时的上限。写附表时只记着，由收尾在最后按上限条件累加：
@@ -48,10 +48,10 @@ export interface FinishWrites {
 
 /** 一样一样写用到的方法。 */
 export type StepwiseWrites = Pick<
-  AdminCommandStore,
+  AdminAppStore,
   'addSubscriber' | 'reopenThreads' | 'insertNotifications' | 'insertAudit' | 'addUsage' | 'workbench' | 'bumpVersion'
 >;
-type Partition = Parameters<AdminCommandStore['workbench']>[0];
+type Partition = Parameters<AdminAppStore['workbench']>[0];
 
 /**
  * 按上限条件累加一条命令累下的用量：先是写入者的份额，再是版本行（之后事务里只剩版本行的写，X28）。
@@ -62,7 +62,7 @@ type Partition = Parameters<AdminCommandStore['workbench']>[0];
  * @returns 全部累加了为 `null`；并发的写入先提交、累加之后越线时是越过的那一项，后面的不再累加
  */
 export async function accrue(
-  app: Pick<AdminCommandStore, 'addUsage'>,
+  app: Pick<AdminAppStore, 'addUsage'>,
   partition: Partition,
   { versions, storage, members, cap }: AccruedUsage
 ): Promise<QuotaMiss | null> {

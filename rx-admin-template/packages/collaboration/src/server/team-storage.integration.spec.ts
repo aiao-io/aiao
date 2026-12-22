@@ -16,7 +16,7 @@ import { defaultQuota } from './quota.js';
 import { adminTrunk, bootstrapDeployId, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
 import { stateChanges, type AuditEntry } from './state-changes.js';
-import { pgAdminAppStore, type AdminCommandStore, type TxScratch } from './team-app-store.js';
+import { pgAdminAppStore, type AdminAppStore, type TxScratch } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
 import { writeInSteps, type AccruedUsage, type FinishWrites } from './team-finish-writes.js';
 import { noUsage } from './team-finish.js';
@@ -695,8 +695,8 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
 
   /** 两个事务真正并发：第一个写了还没提交时第二个开始写、等在同一行上，再提交第一个；交回第二个的结果。 */
   async function overlapped<T>(
-    first: (store: AdminCommandStore) => Promise<unknown>,
-    second: (store: AdminCommandStore) => Promise<T>
+    first: (store: AdminAppStore) => Promise<unknown>,
+    second: (store: AdminAppStore) => Promise<T>
   ): Promise<T> {
     const waiting = Promise.withResolvers<number>();
     const release = Promise.withResolvers<void>();
@@ -756,7 +756,7 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
 
   it('修订号的比较交换：预期不对交回 false、什么都不写；两方按同一个修订号并发，只有先提交的成功', async () => {
     const before = await metaOf();
-    const cas = (expected: number, candidateId?: string | null) => (store: AdminCommandStore) =>
+    const cas = (expected: number, candidateId?: string | null) => (store: AdminAppStore) =>
       store.casPullRevision(own, pullId, expected, { candidateId });
     expect(await inTransaction(client => cas(before.revision + 1, null)(pgAdminAppStore(client)))).toBe(false);
     expect(await metaOf()).toEqual(before);
@@ -960,7 +960,7 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
     }
     type Written = Awaited<ReturnType<typeof rowsOf>>;
     /** 在一个最后回滚的事务里写（审计只有迁移所有者读得到，不用协作专用角色）：交回的结果、写下的各行与发了几条语句。 */
-    async function tried(write: (store: AdminCommandStore) => Promise<unknown>) {
+    async function tried(write: (store: AdminAppStore) => Promise<unknown>) {
       const client = await db.pool.connect();
       try {
         await client.query('BEGIN');

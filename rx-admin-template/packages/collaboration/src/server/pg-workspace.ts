@@ -43,7 +43,7 @@ import type { Effects } from './plan.js';
 import { broadcastOf } from './signal.js';
 import type { AuditEntry, RowChanges, ThreadComment, ThreadRow, WorkspaceChanges } from './state-changes.js';
 import type { RefLock, WorkspaceLoader } from './store.js';
-import { pgAdminAppStore, type AdminAppStore, type AdminCommandStore } from './team-app-store.js';
+import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminTeamRules } from './team-extension.js';
 import { policyOf, pullRequestOf, reviewOf, storedCandidateOf } from './team-rules.js';
 
@@ -173,7 +173,7 @@ export function sideRow<T>(table: Readonly<Record<string, T>>, key: string, what
 }
 
 /**
- * 平台的钩子里用的加载器（ADMIN-US-290 阶段 E2，`team-app-store.ts` 的 `AdminCommandStore.loader()`）：命令事务的 {@link WorkspaceLoader}，
+ * 平台的钩子里用的加载器（ADMIN-US-290 阶段 E2，`team-app-store.ts` 的 `AdminAppStore.loader()`）：命令事务的 {@link WorkspaceLoader}，
  * 另加平台写过之后按变更请求重读审核记录。PostgreSQL 与内存各有一份实现。
  */
 export interface HookWorkspaceLoader extends WorkspaceLoader {
@@ -185,7 +185,7 @@ export interface HookWorkspaceLoader extends WorkspaceLoader {
   reviewsFor(prIds: readonly string[]): Promise<void>;
 }
 
-/** 平台的钩子里用的写回（ADMIN-US-290 阶段 E2，`AdminCommandStore.writer()`）：只写 Admin 自己的行，最后动版本行并广播。 */
+/** 平台的钩子里用的写回（ADMIN-US-290 阶段 E2，`AdminAppStore.writer()`）：只写 Admin 自己的行，最后动版本行并广播。 */
 export interface HookWorkspaceWriter {
   /**
    * 写回一条命令的差异。
@@ -718,7 +718,7 @@ export const platformFields = (pr: PullRequest) =>
  * @throws Error 修订号不是不动或加一、换了预览却没有加修订号，或没有附表
  */
 export async function writePullMeta(
-  admin: Pick<AdminCommandStore, 'bumpPullMeta' | 'addSubscriber' | 'removeSubscriber'>,
+  admin: Pick<AdminAppStore, 'bumpPullMeta' | 'addSubscriber' | 'removeSubscriber'>,
   partition: TeamCommitPartition,
   before: PullRequest,
   after: PullRequest
@@ -756,7 +756,7 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
   private readonly scope: [string, string];
   private readonly partition: TeamCommitPartition;
   private readonly team: TeamPullStore;
-  private readonly admin: AdminCommandStore;
+  private readonly admin: AdminAppStore;
   constructor(
     private readonly client: TeamSqlExecutor,
     teamId: string,

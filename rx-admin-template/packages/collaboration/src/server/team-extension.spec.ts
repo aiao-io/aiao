@@ -17,7 +17,7 @@ import {
   emptyAdminState,
   memoryAdminExtension,
   type AdminAppState,
-  type AdminCommandStore
+  type AdminAppStore
 } from './team-app-store.js';
 import { adminTeamExtension, adminTeamRules } from './team-extension.js';
 import { teamSchemaOf } from './team-schema.js';
@@ -75,12 +75,12 @@ const declared = { admin: { type: 'upload', fingerprint: '0'.repeat(64) } };
  * 命令直接发给平台、不写明 Admin 操作，其余钩子因此是铺垫用的那一份：同一份规则，写附表、不收尾。
  */
 async function adminDesk(policy: TeamMergePolicy = oneStage, quota: QuotaSettings = settings) {
-  const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({
+  const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
   });
   const { beforeUpload } = adminTeamExtension({ quota });
-  const extension: TeamServerExtension<AdminCommandStore> = { ...sideDataExtension({ quota }), beforeUpload };
-  const desk = new TeamDesk<AdminCommandStore, AdminAppState>({
+  const extension: TeamServerExtension<AdminAppStore> = { ...sideDataExtension({ quota }), beforeUpload };
+  const desk = new TeamDesk<AdminAppStore, AdminAppState>({
     database,
     extension,
     regenerateOnPush: true,

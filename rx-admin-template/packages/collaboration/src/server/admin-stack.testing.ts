@@ -72,7 +72,7 @@ import {
   freshScratch,
   memoryAdminExtension,
   type AdminAppState,
-  type AdminCommandStore,
+  type AdminAppStore,
   type TxScratch
 } from './team-app-store.js';
 import { adminTeamExtension, type AdminExtensionOptions, type AdminTeamExtension } from './team-extension.js';
@@ -111,7 +111,7 @@ function replaceRows(target: object, source: object): void {
 }
 
 /** 记下每条命令按什么先后调用两边存储的内存库。 */
-class RecordedDatabase extends MemoryTeamDatabase<AdminCommandStore, AdminAppState> {
+class RecordedDatabase extends MemoryTeamDatabase<AdminAppStore, AdminAppState> {
   /** 最近一条走平台的命令的各次调用，见 {@link AdminTestStack.lastCalls} */
   lastCalls: readonly StoreCall[] = [];
   /** 最近一条 Admin 自己的命令的各次调用 */
@@ -119,9 +119,7 @@ class RecordedDatabase extends MemoryTeamDatabase<AdminCommandStore, AdminAppSta
   /** 最近一次事务里钩子共用的暂存 */
   scratch: TxScratch = freshScratch();
 
-  override transaction<T>(
-    work: (store: TeamPullStore, app: TeamAppBinding<AdminCommandStore>) => Promise<T>
-  ): Promise<T> {
+  override transaction<T>(work: (store: TeamPullStore, app: TeamAppBinding<AdminAppStore>) => Promise<T>): Promise<T> {
     const calls: StoreCall[] = [];
     this.lastCalls = calls;
     return super.transaction((store, app) => {
@@ -132,9 +130,9 @@ class RecordedDatabase extends MemoryTeamDatabase<AdminCommandStore, AdminAppSta
 
   override boundTransaction<T>(
     work: (
-      database: TeamPullDatabase<AdminCommandStore>,
+      database: TeamPullDatabase<AdminAppStore>,
       store: TeamPullStore,
-      app: TeamAppBinding<AdminCommandStore>
+      app: TeamAppBinding<AdminAppStore>
     ) => Promise<T>
   ): Promise<T> {
     const calls: StoreCall[] = [];
@@ -147,16 +145,16 @@ class RecordedDatabase extends MemoryTeamDatabase<AdminCommandStore, AdminAppSta
 }
 
 /** 交出的存储都记着的绑定。 */
-const recordedBinding = (app: TeamAppBinding<AdminCommandStore>, calls: StoreCall[]) => ({
+const recordedBinding = (app: TeamAppBinding<AdminAppStore>, calls: StoreCall[]) => ({
   read: () => recordedStore(app.read(), calls),
   write: () => recordedStore(app.write(), calls)
 });
 
 /** Admin 自己的一条命令所在的事务：绑在它上面的平台存储与命令、Admin 的存储，以及命令的上下文。 */
 interface AdminTurn {
-  readonly database: TeamPullDatabase<AdminCommandStore>;
+  readonly database: TeamPullDatabase<AdminAppStore>;
   readonly platform: TeamPullStore;
-  readonly admin: AdminCommandStore;
+  readonly admin: AdminAppStore;
   readonly context: WriterContext;
 }
 
@@ -193,7 +191,7 @@ export class AdminTestStack extends WorkspaceReads {
   /** 平台的内存库，Admin 的表在它的 `state.extension` */
   readonly database: RecordedDatabase;
   /** 平台的命令入口，挂着常设扩展；自己发请求的用例把平台客户端接在 {@link AdminTestStack.fetch} 上 */
-  readonly server: MemoryTeamServer<AdminCommandStore, AdminAppState>;
+  readonly server: MemoryTeamServer<AdminAppStore, AdminAppState>;
   readonly state: Workspace;
   /** 工作台在平台上的分区 */
   readonly partition: TeamCommitPartition;

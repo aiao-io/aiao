@@ -22,7 +22,7 @@ import { category, directPolicy, headOf, registerBranch, reviewPolicy, submitBra
 import { parseTeamCommand } from './input.js';
 import { commitBytes, defaultQuota } from './quota.js';
 import { RetryCommand } from './store.js';
-import { adminKey, type AdminCommandStore } from './team-app-store.js';
+import { adminKey, type AdminAppStore } from './team-app-store.js';
 import { adminEntry, type AdminEntryOptions } from './team-entry.testing.js';
 import { adminErrorOf, teamProblemTable } from './team-errors.js';
 import { adminTeamRules } from './team-extension.js';
@@ -40,7 +40,6 @@ const key = (...rest: readonly (string | number)[]) => adminKey(deskPartition, .
 /** 会等别人的行锁的写，按取锁的先后（X28）排；只新增的行没有人等，不在其中。 */
 const lockRanks: Readonly<Record<string, number>> = {
   'task(share)': 0,
-  putPullMeta: 1,
   createPullMeta: 1,
   bumpPullMeta: 1,
   casPullRevision: 1,
@@ -68,7 +67,7 @@ interface Watched {
   writes: string[];
   failure: unknown;
   /** 先写进来的另一条命令 */
-  race: ((app: AdminCommandStore) => Promise<void>) | null;
+  race: ((app: AdminAppStore) => Promise<void>) | null;
   /** 分支名下先多出来的变更请求 */
   late: readonly string[];
   /** 等到 `pull_meta` 之后才看得到已进入审核中的草稿 */
@@ -79,7 +78,7 @@ interface Watched {
 /** 什么都还没发生。 */
 const quiet = (): Watched => ({ writes: [], failure: null, race: null, late: [], promoted: [], moved: null });
 /** 等到 `pull_meta` 之后重读这条分支：名下多出 `late`，`promoted` 里的草稿已在审核中。 */
-const lateLoader = (app: AdminCommandStore, watched: Watched) => (partition: TeamCommitPartition) => {
+const lateLoader = (app: AdminAppStore, watched: Watched) => (partition: TeamCommitPartition) => {
   const loader = app.loader(partition);
   const taskPrs = loader.taskPrs.bind(loader);
   loader.taskPrs = async taskIds => {
@@ -93,7 +92,7 @@ const lateLoader = (app: AdminCommandStore, watched: Watched) => (partition: Tea
 };
 /** 写新建变更请求的附表时，来源分支的头已经不是守卫读到的那个：预期的换成 `moved`。 */
 const movedSource =
-  (app: AdminCommandStore, watched: Watched): AdminCommandStore['createPullMeta'] =>
+  (app: AdminAppStore, watched: Watched): AdminAppStore['createPullMeta'] =>
   (partition, pullId, meta, source) => {
     watched.writes.push('createPullMeta');
     return app.createPullMeta(partition, pullId, meta, { ...source, head: watched.moved ?? source.head });
@@ -106,14 +105,14 @@ const nameOf = (name: string, args: readonly unknown[]) =>
 /** 扩展原样，另把 `afterCommand` 里的写按先后记下来；收尾的 `writeFinish()` 拆成它的定义 {@link writeInSteps}，里面的每一样照样记着。 */
 const watching =
   (watched: Watched) =>
-  (extension: TeamServerExtension<AdminCommandStore>): TeamServerExtension<AdminCommandStore> => ({
+  (extension: TeamServerExtension<AdminAppStore>): TeamServerExtension<AdminAppStore> => ({
     ...extension,
     afterCommand: async (context, event) => {
       await watched.race?.(context.app);
       const app = new Proxy(context.app, {
-        get: (target, name, recording: AdminCommandStore) => {
+        get: (target, name, recording: AdminAppStore) => {
           if (name === 'writeFinish')
-            return (...args: Parameters<AdminCommandStore['writeFinish']>) => writeInSteps(recording, ...args);
+            return (...args: Parameters<AdminAppStore['writeFinish']>) => writeInSteps(recording, ...args);
           if (name === 'loader') return lateLoader(target, watched);
           if (name === 'createPullMeta') return movedSource(target, watched);
           const value: unknown = Reflect.get(target, name, target);

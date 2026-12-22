@@ -24,7 +24,7 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { defaultQuota } from './quota.js';
 import { adminTrunk } from './repository.js';
-import { pgAdminAppStore, type AdminCommandStore } from './team-app-store.js';
+import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { sideDataExtension } from './team-side-data.testing.js';
 
 /** 平台的变更单元。 */
@@ -39,7 +39,7 @@ export type BenchUnit = CommitExchangeRecord['units'][number];
  */
 export async function onPlatform<T>(
   pool: pg.Pool,
-  work: (database: TeamPullDatabase<AdminCommandStore>) => Promise<T>
+  work: (database: TeamPullDatabase<AdminAppStore>) => Promise<T>
 ): Promise<T> {
   const client = await pool.connect();
   let failed = true;
@@ -154,7 +154,7 @@ export class TeamBench {
     return onPlatform(this.#pool, database => mergeTeamPull(this.#context(database, userId), pullId, command));
   }
 
-  #context(database: TeamPullDatabase<AdminCommandStore>, userId: string) {
+  #context(database: TeamPullDatabase<AdminAppStore>, userId: string) {
     return {
       database,
       extension: this.extension,

@@ -18,7 +18,7 @@ import type { CollaborationError } from '../model.js';
 import type { TeamRequestFacts } from '../team-commands/request.js';
 import { of, Session, workbench, type Answer, type GoldenContext } from './command-golden.testing.js';
 import { scenarios } from './command-scenarios.testing.js';
-import type { AdminCommandStore } from './team-app-store.js';
+import type { AdminAppStore } from './team-app-store.js';
 import { adminTeamDatabase } from './team-database.js';
 import { adminErrorOf } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
@@ -91,7 +91,7 @@ async function factsOf(
   };
 }
 
-type Binding = TeamAppBinding<AdminCommandStore>;
+type Binding = TeamAppBinding<AdminAppStore>;
 
 /** 守卫放行的各步发出的语句条数，按命令分。 */
 const statementsOf = new Map<string, Set<number>>();

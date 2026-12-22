@@ -46,21 +46,14 @@ import { editTask } from './access.js';
 import { demandUploadFields } from './input.js';
 import { quotaGuard } from './quota.js';
 import { RetryCommand } from './store.js';
-import type {
-  AdminAppStore,
-  AdminCommandStore,
-  BranchState,
-  GuardedRequest,
-  LineageFacts,
-  PullSource
-} from './team-app-store.js';
+import type { AdminAppStore, BranchState, GuardedRequest, LineageFacts, PullSource } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminRefusal, guarded } from './team-errors.js';
 import { stepsOf } from './team-events.js';
 import { finishCommand, storedListLimit } from './team-finish.js';
 import { guardPullCommand, rulesOf, uploadFingerprintOf } from './team-guards.js';
 import { touchedKeys, trunkSeqOf } from './team-history.js';
-import { fullStore, guardedFacts, storedFacts, type HookFacts } from './team-hook-facts.js';
+import { guardedFacts, storedFacts, type HookFacts } from './team-hook-facts.js';
 import { adminUploadOf, branchOf, taskOf, type AdminUpload, type UploadRuleReads } from './team-hook-reads.js';
 import { adminRecordsOf } from './team-keys.js';
 import {
@@ -80,13 +73,13 @@ import { revisePulls, writeSideData, type SideDataOptions } from './team-side-da
 export type AdminExtensionOptions = SideDataOptions;
 
 /** 常设扩展：每条命令都要写明 Admin 操作，收尾也由它做。 */
-export type AdminTeamExtension = TeamServerExtension<AdminCommandStore>;
+export type AdminTeamExtension = TeamServerExtension<AdminAppStore>;
 
 /** 沿来源分支往回走、读主干合并记录时至多的步数（平台读任务链的同一个上限）。 */
 const chainLimit = 10_000;
 
 /** `beforeUpload` 的上下文。 */
-type UploadContext<X> = Parameters<NonNullable<TeamServerExtension<X>['beforeUpload']>>[0];
+type UploadContext = Parameters<NonNullable<TeamServerExtension<AdminAppStore>['beforeUpload']>>[0];
 
 // ———————————————————————————————————————— 推送之前 ————————————————————————————————————————
 
@@ -219,7 +212,7 @@ function rememberTrunk(reads: UploadRuleReads, known: Map<string, TeamTaskChain>
  */
 async function uploadRules(
   options: AdminExtensionOptions,
-  context: UploadContext<AdminAppStore>,
+  context: UploadContext,
   upload: AdminUpload,
   branch: BranchState
 ): Promise<void> {
@@ -249,7 +242,7 @@ async function uploadRules(
  * 推送之前的状态：名下有变更请求时连同它们一起读，审核中的那条另有审核记录、讨论与讨论锚定的预览（当场重算预览要）。
  */
 async function pushedState(
-  { app, partition, userId }: UploadContext<AdminCommandStore>,
+  { app, partition, userId }: UploadContext,
   upload: AdminUpload,
   { state, pullIds }: BranchState
 ): Promise<Workspace> {
@@ -265,7 +258,7 @@ async function pushedState(
  * （{@link uploadRules}），再把推送之前的状态（{@link pushedState}）与翻好的命令留在这次尝试的暂存里，写附表与收尾接着用。推送主干的根不是
  * Admin 的命令，都不做。
  */
-async function guardUpload(options: AdminExtensionOptions, context: UploadContext<AdminCommandStore>): Promise<void> {
+async function guardUpload(options: AdminExtensionOptions, context: UploadContext): Promise<void> {
   const { app, partition, command, current, trunk } = context;
   if (command.ref === trunk) return;
   const fingerprint = uploadFingerprintOf(command);
@@ -458,7 +451,7 @@ const isTrunkUpload = async (
  * @returns 这条命令新建的变更请求各自的来源分支
  */
 async function holdSources(
-  { app, partition }: Pick<TeamCommandHookContext<AdminCommandStore>, 'app' | 'partition'>,
+  { app, partition }: Pick<TeamCommandHookContext<AdminAppStore>, 'app' | 'partition'>,
   before: Workspace,
   event: TeamCommandEvent
 ): Promise<ReadonlyMap<string, PullSource>> {
@@ -488,7 +481,7 @@ function demandRegenerated(before: Workspace, event: Extract<TeamCommandEvent, {
  */
 async function finishOnPlatform(
   options: AdminExtensionOptions,
-  context: TeamCommandHookContext<AdminCommandStore>,
+  context: TeamCommandHookContext<AdminAppStore>,
   event: TeamCommandEvent
 ): Promise<TeamCommandEffects | undefined> {
   const { before, request } = context.app.scratch();
@@ -572,7 +565,7 @@ export const adminTeamRules = (options: AdminExtensionOptions): TeamServerExtens
  */
 export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExtension {
   return {
-    ...pullRules(options, context => guardedFacts(context, fullStore(context.app).scratch())),
+    ...pullRules(options, context => guardedFacts(context, context.app.scratch())),
     beforePullCommand: guardPullCommand,
     beforeUpload: context => guardUpload(options, context),
     afterCommand: (context, event) => finishOnPlatform(options, context, event)

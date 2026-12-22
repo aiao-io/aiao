@@ -13,7 +13,7 @@ import type { RecordCheck } from '../checks.js';
 import { CollaborationError, type QuotaSettings } from '../model.js';
 import { commitBytes, quotaGuard } from './quota.js';
 import { RetryCommand } from './store.js';
-import type { AdminAppStore, AdminCommandStore, PullSource } from './team-app-store.js';
+import type { AdminAppStore, PullSource } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminMessages, adminRefusal, guarded, refusalOf } from './team-errors.js';
 import { candidatesOf, mergesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
@@ -166,7 +166,7 @@ export interface PullExpectations {
  * @throws TeamCommitError `ext:stale`
  */
 export async function revisePulls(
-  { app, partition }: Pick<TeamCommandHookContext<AdminCommandStore>, 'app' | 'partition'>,
+  { app, partition }: Pick<TeamCommandHookContext<AdminAppStore>, 'app' | 'partition'>,
   touches: readonly PullTouch[],
   { revision, created }: PullExpectations
 ): Promise<void> {

@@ -3,7 +3,7 @@
  * Admin 的结果、写类别通知，再写结论与订阅者的通知、审计，最后是版本行与广播。
  *
  * 平台的 `afterCommand` 里由 {@link finishCommand} 收尾：重读（{@link reloadedState}）、拼结果（{@link finishedResult}），用
- * `AdminCommandStore` 的原子写法。回执由平台留，`output` 就是它交回的 {@link AdminOutput}（主干保护只留修订号，见 {@link storedResult}）；
+ * `AdminAppStore` 的原子写法。回执由平台留，`output` 就是它交回的 {@link AdminOutput}（主干保护只留修订号，见 {@link storedResult}）；
  * 不写 Admin 的回执。
  *
  * 平台的请求翻回 Admin 命令（{@link adminCommandOf}）是 `team-commands/request.ts` 的反向，审计的白名单与拼结果都按 Admin 命令取字段。
@@ -15,7 +15,6 @@ import type {
   TeamCandidateCommand,
   TeamCommandEvent,
   TeamCommandHookContext,
-  TeamCommitPartition,
   TeamJsonObject,
   TeamMergeCommand,
   TeamPolicyCommand,
@@ -50,10 +49,10 @@ import { settleAudit, settleNotices } from './settle.js';
 import { broadcastOf } from './signal.js';
 import { stateChanges } from './state-changes.js';
 import { RetryCommand } from './store.js';
-import type { AdminAppStore, AdminCommandStore, QuotaMiss } from './team-app-store.js';
+import type { AdminAppStore, QuotaMiss } from './team-app-store.js';
 import { adminRefusal, guarded } from './team-errors.js';
 import { candidatesOf, mergesOf, reviewsOf, stepsOf } from './team-events.js';
-import { accrue, type AccruedUsage, type FinishWrites } from './team-finish-writes.js';
+import type { AccruedUsage, FinishWrites } from './team-finish-writes.js';
 import { adminResolutionOf } from './team-keys.js';
 import { approveMergeSteps, autoMergeGuards, reviewGuards, stagesOf } from './team-rules.js';
 
@@ -644,7 +643,7 @@ function finishedResult(done: Done, command: FinishedCommand): Record<string, un
 export const noUsage = (): AccruedUsage => ({ versions: 0, storage: 0, members: {}, cap: null });
 
 /** {@link finishCommand} 用到的上下文：`afterCommand` 的上下文就满足它。 */
-export type FinishContext = Pick<TeamCommandHookContext<AdminCommandStore>, 'app' | 'partition' | 'userId' | 'now'>;
+export type FinishContext = Pick<TeamCommandHookContext<AdminAppStore>, 'app' | 'partition' | 'userId' | 'now'>;
 
 /** {@link finishCommand} 的输入。 */
 export interface FinishInput {
@@ -718,21 +717,6 @@ function storedResult(result: Record<string, unknown>): Record<string, unknown> 
 /** 按上限条件累加没有命中：并发的写入先提交、累加之后越线，整笔拒绝。 */
 function refuseMissed(missed: QuotaMiss | null): void {
   if (missed !== null) throw adminRefusal('limit', '超过工作台的配额', { ...missed });
-}
-
-/**
- * 按上限条件累加一条命令累下的用量：先是写入者的份额，再是版本行（之后事务里只剩版本行的写，X28）。并发的写入先提交、累加之后越线时整笔
- * 拒绝。
- *
- * @param scope - 可写的 Admin 存储与分区
- * @param accrued - 累下的用量
- * @throws TeamCommitError `ext:limit`
- */
-export async function addAccrued(
-  { app, partition }: { readonly app: Pick<AdminAppStore, 'addUsage'>; readonly partition: TeamCommitPartition },
-  accrued: AccruedUsage
-): Promise<void> {
-  refuseMissed(await accrue(app, partition, accrued));
 }
 
 /**
@@ -837,7 +821,7 @@ export async function finishCommand(context: FinishContext, input: FinishInput):
   reopenThreadsIn(next, reopened);
   const written = next.notifications.length;
   const result = finishedResult({ user, env, before, next, events, reopened }, command);
-  // 用量还没累加，执行前后相同：「用量接近上限」由 accrueUsage() 按版本行判定
+  // 用量还没累加，执行前后相同：「用量接近上限」由收尾的写按版本行判定（{@link FinishWrites.nearLimit}）
   const settlement = { next, written, usage: after.usage, user, command, result, env, quota };
   settleNotices(settlement);
   settleAudit(settlement);

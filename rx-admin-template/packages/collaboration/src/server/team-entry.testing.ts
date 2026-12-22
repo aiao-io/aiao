@@ -10,7 +10,7 @@ import type { QuotaSettings } from '../model.js';
 import { taskRef, teamRequestOf, type TeamCommandRequest, type TeamRequestFacts } from '../team-commands/request.js';
 import { adminDesk, reviewPolicy, type AdminDesk } from './admin-desk.testing.js';
 import { defaultQuota } from './quota.js';
-import { adminKey, type AdminAppState, type AdminCommandStore } from './team-app-store.js';
+import { adminKey, type AdminAppState, type AdminAppStore } from './team-app-store.js';
 import { adminTeamExtension, type AdminTeamExtension } from './team-extension.js';
 import type { FinishedCommand } from './team-finish.js';
 import { deskPartition } from './team-server.testing.js';
@@ -26,7 +26,7 @@ export interface AdminEntryOptions {
   /** 部署注入的特殊业务检查 */
   readonly checks?: RecordCheck;
   /** 挂在入口上的扩展由常设扩展变来（记下调用、铺垫时只写附表）；不给时就是常设扩展 */
-  readonly mount?: (permanent: AdminTeamExtension) => TeamServerExtension<AdminCommandStore>;
+  readonly mount?: (permanent: AdminTeamExtension) => TeamServerExtension<AdminAppStore>;
 }
 
 /** 装了常设扩展的命令入口。 */

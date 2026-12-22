@@ -19,7 +19,7 @@ import {
   memoryAdminExtension,
   pgAdminAppStore,
   type AdminAppState,
-  type AdminCommandStore
+  type AdminAppStore
 } from './team-app-store.js';
 import { noUsage } from './team-finish.js';
 import { teamSchemaOf } from './team-schema.js';
@@ -172,10 +172,10 @@ describe('内存：新建变更请求的附表', () => {
 
 /** 一个装了 Admin 扩展与 Admin 存储的工作台，成员行照平台的成员表写进 Admin 的成员视图。 */
 async function adminDesk(now?: () => number) {
-  const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({
+  const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
   });
-  const desk = new TeamDesk<AdminCommandStore, AdminAppState>({
+  const desk = new TeamDesk<AdminAppStore, AdminAppState>({
     database,
     extension: sideDataExtension({ quota: { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 } }),
     regenerateOnPush: true,
@@ -405,7 +405,7 @@ describe('内存：钩子里用的加载器与写回', () => {
     await reviewed(desk, root);
     state().threads[key('th-1')] = thread('th-1');
     state().notifications[key()] = [notice('n-1', owner)];
-    const load = async (store: AdminCommandStore) => {
+    const load = async (store: AdminAppStore) => {
       const loader = store.loader(deskPartition);
       await loader.workbench();
       await loader.task('a', 'none');
@@ -490,7 +490,7 @@ describe('内存：钩子里用的加载器与写回', () => {
         const changes = stateChanges(before, next);
         await app.write().writer(deskPartition, context).save(changes, effects, now);
       });
-    const loadOf = async (store: AdminCommandStore) => {
+    const loadOf = async (store: AdminAppStore) => {
       const loader = store.loader(deskPartition);
       await loader.workbench();
       await loader.task('a', 'none');

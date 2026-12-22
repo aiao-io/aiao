@@ -12,7 +12,6 @@ import type { SchemaManifest, Thread, Workspace } from '../model.js';
 import {
   blockingReviewOf,
   type AdminAppStore,
-  type AdminCommandStore,
   type LineageFacts,
   type TeamTaskRow,
   type TxScratch
@@ -37,7 +36,7 @@ export interface HookFacts {
   /** 工作台的配额与用量、这个写入者的分支用量 */
   usage(userId: string): Promise<UsageFacts>;
   /**
-   * 判定合并拦截项要看的行（{@link AdminCommandStore.lineage}）；`reviews` 是平台此刻读到的这条变更请求的审核记录，按写入的先后，连同一条
+   * 判定合并拦截项要看的行（{@link AdminAppStore.lineage}）；`reviews` 是平台此刻读到的这条变更请求的审核记录，按写入的先后，连同一条
    * 命令里刚写的
    */
   lineage(pull: Pick<TeamPull, 'pullId' | 'sourceRef'>, reviews: readonly TeamReview[]): Promise<LineageFacts>;
@@ -47,17 +46,6 @@ export interface HookFacts {
 
 /** 读这些事实用到的上下文：各个钩子的上下文都满足它。 */
 export type FactsContext = Pick<TeamPullHookContext<AdminAppStore>, 'app' | 'reads' | 'partition'>;
-
-/**
- * 平台交来的 Admin 存储总带着 {@link AdminCommandStore} 的读法，钩子的类型里却只写着 {@link AdminAppStore}。两个接口合成一个之后删掉。
- *
- * @param app - 钩子拿到的 Admin 存储
- * @returns 同一个存储
- */
-export function fullStore(app: AdminAppStore): AdminCommandStore {
-  if (!('lineage' in app)) throw new Error('a read hook got an Admin store without the reads of a whole command');
-  return app as AdminCommandStore;
-}
 
 /**
  * 每次都去读的一份。
@@ -76,7 +64,7 @@ export function storedFacts({ app, reads, partition }: FactsContext): HookFacts 
       const { quota, usage } = await workbenchOf(app, partition);
       return { quota, usage, memberUsage: { [userId]: await app.memberUsage(partition, userId) } };
     },
-    lineage: ({ sourceRef }) => fullStore(app).lineage(partition, branchOf(sourceRef)),
+    lineage: ({ sourceRef }) => app.lineage(partition, branchOf(sourceRef)),
     checks: async candidateId => {
       const meta = (await app.candidateMeta(partition, [candidateId]))[candidateId];
       return meta === undefined ? null : meta.checks.length;
