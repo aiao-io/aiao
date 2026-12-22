@@ -15,6 +15,7 @@ import { pgCommitDatabase, pgTeamBoundDatabase, pgTeamDatabase, pgTeamStore } fr
 import { transitionTeamPull } from '../server/pull-engine.js';
 import { parseTeamPullTransitionCommand } from '../server/pull-parse.js';
 import type { TeamAppMode, TeamPullStore } from '../server/pull-store.js';
+import { teamPullStatus } from '../server/pull-view.js';
 import { priceSchema } from './pull-fixtures.js';
 
 interface Sent {
@@ -383,58 +384,83 @@ describe('平台的一步里锁住的 PR 行只读一次', () => {
   });
 });
 
-describe('一起读的几个引用头', () => {
-  const heads = [
-    { ref: 'main', head: 'root' },
-    { ref: 'tasks/t', head: 't-1' }
-  ];
+describe('同一拍里发出的几次只读查询', () => {
+  /** 平台的一步里除去开头三条与收尾一条之外发出的语句。 */
+  const reads = (pool: FakePool) => pool.sent.slice(3, -1);
+  const created = '2026-12-18T00:00:00.123456+00:00';
+  const candidateRow = {
+    ...{ candidate_id: 'c-1', pull_id: 'p', base: 'root', source: 't-1', target: 'root', resolutions: [] },
+    ...{ conflicts: [], summary: { inserted: 1, updated: 0, deleted: 0 }, digest: 'd', findings: [] },
+    ...{ schema_version: 1, policy_revision: 1, approval_base: 'c-1', source_authors: ['u1'], created_by: 'u1' },
+    created_at: created
+  };
+  const reviewRow = {
+    ...{ seq: 7, reviewer_id: 'r', verdict: 'approve', candidate_id: 'c-1', generation: 1 },
+    ...{ dismissed_reviewer_id: null, reason: '', created_at: created }
+  };
 
-  it('同时发出的几次一条语句读完，各得其所，没有的是 null；单独的一次照旧', async () => {
+  it('几个引用头合成一条语句，各得其所，没有的是 null；单独的一次照旧', async () => {
     const pool = new FakePool()
-      .answer('SELECT ref, head FROM rx_team.refs', heads)
+      .answer('AS r1', [{ r0: [{ head: 't-1' }], r1: [{ head: 'root' }], r2: [] }])
       .answer('SELECT head FROM rx_team.refs', [{ head: 'root' }]);
     const read = await within(pool, async store => [
-      await Promise.all(['tasks/t', 'main', 'gone', 'main'].map(ref => store.readHead(prices, ref))),
+      await Promise.all(['tasks/t', 'main', 'gone'].map(ref => store.readHead(prices, ref))),
       await store.readHead(prices, 'main')
     ]);
-    expect(read).toEqual([['t-1', 'root', null, 'root'], 'root']);
-    expect(pool.sent.slice(3, -1).map(({ values }) => values)).toEqual([
-      ['acme', 'prices', ['tasks/t', 'main', 'gone']],
-      ['acme', 'prices', 'main']
-    ]);
+    expect(read).toEqual([['t-1', 'root', null], 'root']);
+    const [together, alone, ...rest] = reads(pool);
+    expect(rest).toEqual([]);
+    expect(together.values).toEqual(['acme', 'prices', 'tasks/t', 'acme', 'prices', 'main', 'acme', 'prices', 'gone']);
+    // 各条语句的参数接着编号
+    expect(together.text.match(/ref = \$\d+/g)).toEqual(['ref = $3', 'ref = $6', 'ref = $9']);
+    expect(alone).toEqual({
+      text: 'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+      values: ['acme', 'prices', 'main']
+    });
   });
 
-  it('不同分区的不合成一条；失败时每一次都得到那个错误', async () => {
-    const pool = new FakePool();
-    await within(pool, store =>
-      Promise.all([store.readHead(prices, 'main'), store.readHead({ ...prices, appId: 'notes' }, 'main')])
-    );
-    expect(pool.sent.slice(3, -1).map(({ values }) => values)).toEqual([
-      ['acme', 'prices', 'main'],
-      ['acme', 'notes', 'main']
-    ]);
-    const failure = new Error('broken');
-    const store = pgTeamStore({ query: () => Promise.reject(failure) });
-    const settled = await Promise.allSettled(['a', 'b'].map(ref => store.readHead(prices, ref)));
-    expect(settled).toEqual(Array.from({ length: 2 }, () => ({ status: 'rejected', reason: failure })));
+  it('不同的查询也合成一条，交回的与单独查的相同：时刻由 JSON 里的文本还原', async () => {
+    const pullRow = {
+      ...{ pull_id: 'p', source_ref: 'tasks/t', title: 't', author_id: 'u1', state: 'open', revision: 2 },
+      ...{ candidate_id: null, merge_commit_id: null, merged_by: null, created_at: created, updated_at: created },
+      ...{ auto_merge_by: null, auto_merge_generation: null, auto_merge_source: null, auto_merge_at: null },
+      ...{ description: '', draft: false }
+    };
+    const single = new FakePool()
+      .answer('rx_team.candidates', [{ ...candidateRow, created_at: new Date(created) }])
+      .answer('rx_team.reviews', [{ ...reviewRow, seq: '7', created_at: new Date(created) }])
+      .answer('rx_team.pulls', [{ ...pullRow, created_at: new Date(created), updated_at: new Date(created) }]);
+    const together = new FakePool().answer('AS r3', [{ r0: [candidateRow], r1: [reviewRow], r2: [pullRow], r3: [] }]);
+    const wanted = [
+      (store: TeamPullStore) => store.readCandidates(prices, ['gone', 'c-1']),
+      (store: TeamPullStore) => store.readReviews(prices, 'p'),
+      (store: TeamPullStore) => store.openPullOf(prices, 'tasks/t'),
+      (store: TeamPullStore) => store.readPull(prices, 'taken', false)
+    ];
+    const one = await within(single, async store => {
+      const found: unknown[] = [];
+      for (const read of wanted.slice(0, 3)) found.push(await read(store));
+      return found;
+    });
+    const all = await within(together, store => Promise.all(wanted.map(read => read(store))));
+    expect(all).toEqual([...one, null]);
+    expect(one[1]).toEqual([expect.objectContaining({ seq: 7, createdAt: '2026-12-18T00:00:00.123Z' })]);
+    expect([reads(single).length, reads(together).length]).toEqual([3, 1]);
   });
-});
 
-describe('一起按字段取值查的几次主干记录', () => {
-  const row = (n: number, entity: string, id: string, fields: object) => ({
-    n,
-    namespace: 'public',
-    entity,
-    entity_id: id,
-    fields
-  });
-
-  it('同时发出的几次一条语句查完，各按自己的字段与取值类型筛；没有取值的不在其中', async () => {
-    const pool = new FakePool().answer('UNION ALL', [
-      row(0, 'Price', 'p-1', { sku: 'A' }),
-      row(1, 'Price', 'p-2', { launch: '2026-12-18T00:00:00Z' }),
-      row(1, 'Price', 'p-3', { launch: '2026-12-19' }),
-      row(2, 'Order', 'o-1', { price: 'p-1' })
+  it('按字段取值查的几次各按自己的字段与取值类型筛；没有取值的不发', async () => {
+    const row = (entity: string, id: string, fields: object) => ({
+      namespace: 'public',
+      entity,
+      entity_id: id,
+      fields
+    });
+    const pool = new FakePool().answer('AS r2', [
+      {
+        r0: [row('Price', 'p-1', { sku: 'A' })],
+        r1: [row('Price', 'p-2', { launch: '2026-12-18T00:00:00Z' }), row('Price', 'p-3', { launch: '2026-12-19' })],
+        r2: [row('Order', 'o-1', { price: 'p-1' })]
+      }
     ]);
     const [price, order] = ['Price', 'Order'].map(entity => ({ namespace: 'public', entity }));
     const found = await within(pool, store =>
@@ -446,18 +472,48 @@ describe('一起按字段取值查的几次主干记录', () => {
       ])
     );
     expect(found.map(records => records.map(record => record.entityId))).toEqual([['p-1'], ['p-2'], ['o-1'], []]);
-    const [sent, ...rest] = pool.sent.slice(3, -1);
+    const [sent, ...rest] = reads(pool);
     expect(rest).toEqual([]);
-    expect(sent.text.match(/team_id = \$1 AND app_id = \$2 AND namespace = \$\d+/g)).toHaveLength(3);
     expect(sent.values.slice(0, 5)).toEqual(['acme', 'prices', 'public', 'Price', ['{"sku":"A"}']]);
-    expect(sent.values.slice(-3)).toEqual(['public', 'Order', ['{"price":"p-1"}', '{"price":"p-9"}']]);
+    expect(sent.values.slice(-5)).toEqual([
+      'acme',
+      'prices',
+      'public',
+      'Order',
+      ['{"price":"p-1"}', '{"price":"p-9"}']
+    ]);
   });
 
-  it('同时发出的几次各看自己的取值多不多：多到走不成索引的那一支按相等查，别的照旧按包含查', async () => {
+  it('失败时每一次都得到那个错误；取锁的读不与别的合', async () => {
+    const failure = new Error('broken');
+    const store = pgTeamStore({ query: () => Promise.reject(failure) });
+    const settled = await Promise.allSettled(['a', 'b'].map(ref => store.readHead(prices, ref)));
+    expect(settled).toEqual(Array.from({ length: 2 }, () => ({ status: 'rejected', reason: failure })));
+    const pool = new FakePool();
+    await within(pool, held => Promise.all([held.readPull(prices, 'p', true), held.readHead(prices, 'main')]));
+    expect(reads(pool).map(({ text }) => text.endsWith('FOR NO KEY UPDATE'))).toEqual([true, false]);
+  });
+
+  it('推导 PR 的状态：候选、两个头与审核记录一条语句读完，成员行随后才锁', async () => {
+    const pool = new FakePool().answer('AS r3', [
+      { r0: [candidateRow], r1: [{ head: 't-1' }], r2: [{ head: 'root' }], r3: [reviewRow] }
+    ]);
+    const policy = { stages: [], keepApprovals: false };
+    const workbench = { trunk: 'main', schema: priceSchema, policy, policyRevision: 1 };
+    const status = await within(pool, store =>
+      teamPullStatus(store, { partition: prices }, workbench, { ...pullShape, candidateId: 'c-1' })
+    );
+    expect([status.candidate?.candidateId, status.current, status.reviews.length]).toEqual(['c-1', true, 1]);
+    expect(reads(pool).map(({ text }) => text.includes('rx_team.pull_members'))).toEqual([false, true]);
+  });
+
+  it('同时发出的几次各看自己的取值多不多：多到走不成索引的那一次按相等查，别的照旧按包含查', async () => {
     const skus = Array.from({ length: 33 }, (_, index) => `S-${index}`);
-    const pool = new FakePool().answer('UNION ALL', [
-      row(0, 'Price', 'p-1', { sku: 'S-3' }),
-      row(1, 'Order', 'o-1', { price: 'p-1' })
+    const pool = new FakePool().answer('AS r1', [
+      {
+        r0: [{ namespace: 'public', entity: 'Price', entity_id: 'p-1', fields: { sku: 'S-3' } }],
+        r1: [{ namespace: 'public', entity: 'Order', entity_id: 'o-1', fields: { price: 'p-1' } }]
+      }
     ]);
     const [price, order] = ['Price', 'Order'].map(entity => ({ namespace: 'public', entity }));
     const found = await within(pool, store =>
@@ -467,12 +523,12 @@ describe('一起按字段取值查的几次主干记录', () => {
       ])
     );
     expect(found.map(records => records.map(record => record.entityId))).toEqual([['p-1'], ['o-1']]);
-    const [sent] = pool.statements('FROM rx_team.records');
-    const [many, few] = sent.text.split('UNION ALL');
+    const [sent] = reads(pool);
+    const [many, few] = sent.text.split('AS r0');
     expect(many).toContain('fields -> $6::text = ANY ($5::jsonb[])');
-    expect(few).toContain('fields @> ANY ($9::jsonb[])');
+    expect(few).toContain('fields @> ANY ($11::jsonb[])');
     expect(sent.values.slice(2, 6)).toEqual(['public', 'Price', skus.map(sku => JSON.stringify(sku)), 'sku']);
-    expect(sent.values.slice(6)).toEqual(['public', 'Order', ['{"price":"p-1"}']]);
+    expect(sent.values.slice(6)).toEqual(['acme', 'prices', 'public', 'Order', ['{"price":"p-1"}']]);
   });
 });
 
@@ -597,15 +653,15 @@ class PullPool extends FakePool {
     if (write !== undefined && this.writes.push(write) === this.#breakAt)
       throw new Error(`injected failure in ${write}`);
     if (write === 'UPDATE pulls') this.#update(values);
-    if (text.includes('SELECT head FROM rx_team.refs')) return { rows: [{ head: 't-1' }], rowCount: 1 };
-    if (text.includes('SELECT ref, head FROM rx_team.refs'))
-      return {
-        rows: [
-          { ref: 'main', head: 'root' },
-          { ref: 'tasks/t', head: 't-1' }
-        ],
-        rowCount: 2
-      };
+    const parts = [...text.matchAll(/FROM \((SELECT[^]*?)\) q\) AS (r\d+)/g)];
+    if (parts.length > 0) {
+      const columns = parts.map(([, sql, name]) => [name, this.#query({ rows: [], rowCount: 0 }, sql, values).rows]);
+      return { rows: [Object.fromEntries(columns)], rowCount: 1 };
+    }
+    if (text.includes('SELECT head FROM rx_team.refs')) {
+      const ref = values[Number(/ref = \$(\d+)/.exec(text)?.[1]) - 1];
+      return { rows: [{ head: ref === 'main' ? 'root' : 't-1' }], rowCount: 1 };
+    }
     if (!text.includes('FROM rx_team.pulls')) return answered;
     const hit = !text.includes("state = 'open'") || this.#row['state'] === 'open';
     return { rows: hit ? [{ ...this.#row }] : [], rowCount: hit ? 1 : 0 };

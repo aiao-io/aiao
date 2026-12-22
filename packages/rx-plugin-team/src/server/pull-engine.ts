@@ -806,20 +806,11 @@ function demandReady(pull: TeamPull, message: string): void {
 }
 
 /**
- * 新 PR 的标识（Admin ADMIN-US-290 阶段 C 的平台后续 P1）：客户端选定的，或服务端生成的 UUID。客户端选定的标识不能已被这个分区里
- * 任何状态（打开、关闭、已合并）的 PR 用过，否则 `state`（`pull_id_taken`）。在这里明确核对、不靠主键冲突：平台表上的 23505 会被
- * 当成可重试的 `unavailable`。调用方持着团队行，建 PR 的命令都在它之下排队，读到的是已提交的 PR。
- */
-async function pullIdFor(store: TeamPullStore, partition: TeamCommitPartition, requested: string | undefined) {
-  if (requested === undefined) return crypto.randomUUID();
-  const existing = await store.readPull(partition, requested, false);
-  demandCommit(existing === null, 'state', '这个数据 PR 标识已经用过', { problem: 'pull_id_taken', pullId: requested });
-  return requested;
-}
-
-/**
- * 建 PR 这一步（建 PR、一步送审与一键合并共用）。`expectedSourceHead` 给了时，来源头与它不同即 `stale`。客户端选定的标识在
- * `pull_exists` 之后核对（{@link pullIdFor}）。
+ * 建 PR 这一步（建 PR、一步送审与一键合并共用）。`expectedSourceHead` 给了时，来源头与它不同即 `stale`。
+ *
+ * 新 PR 的标识（Admin ADMIN-US-290 阶段 C 的平台后续 P1）是客户端选定的，或服务端生成的 UUID。客户端选定的标识不能已被这个分区里任何状态
+ * （打开、关闭、已合并）的 PR 用过，否则 `state`（`pull_id_taken`，在 `pull_exists` 之后核对）。在这里明确核对、不靠主键冲突：平台表上的
+ * 23505 会被当成可重试的 `unavailable`。调用方持着团队行，建 PR 的命令都在它之下排队，读到的是已提交的 PR。
  */
 async function createStep<X>(
   context: TeamPullContext<X>,
@@ -835,12 +826,18 @@ async function createStep<X>(
   demandSourceHead(sourceHead, expectedSourceHead);
   const { sourceRef, title } = command;
   await hooks.opening({ kind: 'create', sourceRef, sourceHead, title, meta: command.meta ?? null });
-  const open = await store.openPullOf(partition, command.sourceRef);
+  const requested = command.pullId ?? null;
+  // 两样同时读，按原来的先后核对
+  const [open, taken] = await Promise.all([
+    store.openPullOf(partition, command.sourceRef),
+    requested === null ? null : store.readPull(partition, requested, false)
+  ]);
   demandCommit(open === null, 'state', '这条来源已经有打开着的数据 PR', {
     problem: 'pull_exists',
     pullId: open?.pullId
   });
-  const pullId = await pullIdFor(store, partition, command.pullId);
+  demandCommit(taken === null, 'state', '这个数据 PR 标识已经用过', { problem: 'pull_id_taken', pullId: requested });
+  const pullId = requested ?? crypto.randomUUID();
   const at = new Date(now).toISOString();
   const pull: TeamPull = {
     pullId,
@@ -954,20 +951,17 @@ async function currentCandidateOf(
 }
 
 /** 审核者刷新时的当前候选：按事务里读到的两个头仍是当前的即 `state`（`candidate_current`），以免随手重算让别人的批准失效。 */
-async function staleCandidate(
-  store: TeamPullStore,
-  partition: TeamCommitPartition,
+function demandStale(
   workbench: TeamStoredWorkbench,
   pull: TeamPull,
+  candidate: TeamCandidate | undefined,
   heads: TeamCandidateHeads
-): Promise<TeamCandidate> {
-  const candidate = await currentCandidateOf(store, partition, pull);
+): void {
   if (candidate === undefined) throw new Error(`The current candidate of ${pull.pullId} is missing`);
   demandCommit(!teamCandidateCurrent(candidate, heads, workbench), 'state', '候选仍是当前的，不需要刷新', {
     problem: 'candidate_current',
     candidateId: candidate.candidateId
   });
-  return candidate;
 }
 
 /** 生成候选这一步的结果：另带这次计算，同一个事务里接着合并时用它。 */
@@ -994,11 +988,14 @@ async function candidateStep<X>(
     revision: pull.revision
   });
   const workbench = await hooks.workbench();
-  const heads = await headsOf(store, partition, pull, workbench.trunk);
+  // 候选写下就不变、PR 行已经锁住：与两个头同时读，审核者刷新时先按它判，之后算批准归属
+  const [heads, previous] = await Promise.all([
+    headsOf(store, partition, pull, workbench.trunk),
+    currentCandidateOf(store, partition, pull)
+  ]);
   demandSourceHead(heads.source, expectedSourceHead);
-  const stale = steering ? undefined : await staleCandidate(store, partition, workbench, pull, heads);
+  if (!steering) demandStale(workbench, pull, previous, heads);
   const computed = await computeTeamCandidate(store, partition, workbench, heads, command.resolutions);
-  const previous = steering ? await currentCandidateOf(store, partition, pull) : stale;
   const { resolutions } = command;
   const createdBy = caller.userId;
   const candidate = teamCandidateOf({ pullId, workbench, heads, resolutions, computed, createdBy, now, previous });

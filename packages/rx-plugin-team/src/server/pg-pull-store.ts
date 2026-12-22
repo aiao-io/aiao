@@ -214,67 +214,64 @@ class HeldPulls {
   }
 }
 
-/** 一批同一拍里发出的读：各次要读的，与按同样的先后交回的结果。 */
-interface TickBatch<Wanted, Found> {
-  readonly partition: TeamCommitPartition;
-  readonly wanted: Wanted[];
-  readonly found: Promise<readonly Found[]>;
+/** 一条只读的语句。 */
+interface ReadStatement {
+  readonly sql: string;
+  readonly params: readonly unknown[];
 }
 
-/** 同一拍里对同一个分区发出的几次读合成一次：`read` 收到各次要读的，按同样的先后交回各次的结果。失败时每一次都得到那个错误。 */
-class SameTick<Wanted, Found> {
-  readonly #read: (partition: TeamCommitPartition, wanted: readonly Wanted[]) => Promise<readonly Found[]>;
-  #open: TickBatch<Wanted, Found> | null = null;
-
-  constructor(read: (partition: TeamCommitPartition, wanted: readonly Wanted[]) => Promise<readonly Found[]>) {
-    this.#read = read;
-  }
-
-  async read(partition: TeamCommitPartition, wanted: Wanted): Promise<Found> {
-    const batch = this.#batchOf(partition);
-    const index = batch.wanted.push(wanted) - 1;
-    return (await batch.found)[index];
-  }
-
-  /** 这一拍里同一个分区的那一批；没有就新开一批，到下一个微任务发出。 */
-  #batchOf(partition: TeamCommitPartition): TickBatch<Wanted, Found> {
-    const open = this.#open;
-    if (open?.partition.teamId === partition.teamId && open.partition.appId === partition.appId) return open;
-    const wanted: Wanted[] = [];
-    const batch: TickBatch<Wanted, Found> = {
-      partition,
-      wanted,
-      found: Promise.resolve().then(() => {
-        if (this.#open === batch) this.#open = null;
-        return this.#read(partition, wanted);
-      })
-    };
-    this.#open = batch;
-    return batch;
-  }
-}
-
-/** 几个引用各自的头，没有的是 `null`；一条语句，因此出自同一个快照。 */
-async function headsOf(
+/**
+ * 几条查询一条语句：每条各是一列，行聚成 JSON——时刻因此是文本、`bigint` 是数字，各种行的解码两样都认；参数接着编号。单独一条照原样发。
+ */
+async function queryTogether(
   client: TeamSqlExecutor,
-  { teamId, appId }: TeamCommitPartition,
-  wanted: readonly string[]
-): Promise<readonly (string | null)[]> {
-  const refs = [...new Set(wanted)];
-  if (refs.length === 1) {
-    const { rows } = await client.query(
-      'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
-      [teamId, appId, refs[0]]
-    );
-    const head = rows.length === 0 ? null : String(rows[0]['head']);
-    return wanted.map(() => head);
+  statements: readonly ReadStatement[]
+): Promise<readonly (readonly Row[])[]> {
+  if (statements.length === 1) return [(await client.query(statements[0].sql, statements[0].params)).rows];
+  const params: unknown[] = [];
+  const columns = statements.map(({ sql, params: own }, n) => {
+    const offset = params.length;
+    params.push(...own);
+    const numbered = sql.replace(/\$(\d+)/g, (_, index: string) => `$${Number(index) + offset}`);
+    return `(SELECT coalesce(json_agg(q), '[]'::json) FROM (${numbered}) q) AS r${n}`;
+  });
+  const { rows } = await client.query(`SELECT ${columns.join(',\n       ')}`, params);
+  return statements.map((_, n) => rows[0]?.[`r${n}`] as readonly Row[]);
+}
+
+/** 一批同一拍里发出的查询，与按同样的先后交回的各条的行。 */
+interface TickBatch {
+  readonly statements: ReadStatement[];
+  readonly rows: Promise<readonly (readonly Row[])[]>;
+}
+
+/**
+ * 同一拍里发出的只读查询合成一条语句（{@link queryTogether}）：只往返一次，也出自同一个快照；失败时每一次都得到那个错误。取锁的读与写入不经过
+ * 这里，照旧各发各的。
+ */
+class SameTickReads {
+  readonly #client: TeamSqlExecutor;
+  #open: TickBatch | null = null;
+
+  constructor(client: TeamSqlExecutor) {
+    this.#client = client;
   }
-  const { rows } = await client.query(
-    'SELECT ref, head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = ANY ($3::text[])',
-    [teamId, appId, refs]
-  );
-  const heads = new Map(rows.map(row => [String(row['ref']), String(row['head'])]));
-  return wanted.map(ref => heads.get(ref) ?? null);
+
+  async query(sql: string, params: readonly unknown[]): Promise<readonly Row[]> {
+    const batch = (this.#open ??= this.#newBatch());
+    const index = batch.statements.push({ sql, params }) - 1;
+    return (await batch.rows)[index];
+  }
+
+  /** 新开一批，到下一个微任务发出。 */
+  #newBatch(): TickBatch {
+    const statements: ReadStatement[] = [];
+    const rows = Promise.resolve().then(() => {
+      this.#open = null;
+      return queryTogether(this.#client, statements);
+    });
+    return { statements, rows };
+  }
 }
 
 /** 一次按字段取值的查询（{@link TeamPullStore.findRecords}）。 */
@@ -313,45 +310,18 @@ function matching(records: readonly TeamRecord[], { field, values, type }: Recor
   return records.filter(record => wanted.has(keyOf(record.fields[field])));
 }
 
-/** 几次按字段取值的查询，一条语句：单独一次照原样，几次各是 `UNION ALL` 的一支，`n` 是第几次。 */
-async function lookupsOf(
-  client: TeamSqlExecutor,
-  { teamId, appId }: TeamCommitPartition,
-  lookups: readonly RecordLookup[]
-): Promise<readonly TeamRecord[][]> {
-  const params: unknown[] = [teamId, appId];
-  const columns = 'namespace, entity, entity_id, fields';
-  const wheres = lookups.map(lookup => lookupWhere(params, lookup));
-  if (wheres.length === 1) {
-    const { rows } = await client.query(`SELECT ${columns} FROM rx_team.records WHERE ${wheres[0]}`, params);
-    return [matching(rows.map(recordOf), lookups[0])];
-  }
-  const { rows } = await client.query(
-    wheres
-      .map((where, n) => `SELECT ${n} AS n, ${columns} FROM rx_team.records WHERE ${where}`)
-      .join('\n       UNION ALL '),
-    params
-  );
-  const found = Map.groupBy(rows, row => Number(row['n']));
-  return lookups.map((lookup, n) => matching((found.get(n) ?? []).map(recordOf), lookup));
-}
-
 /**
  * 一条连接上的团队存储：提交交换（父类）加数据 PR。平台自己的一步给 `held`：锁住过的 PR 行不再重读；应用自己拿的
  * （{@link pgTeamStore}）不给，它的事务里可能夹着应用自己的保存点，每次都发语句。
  */
 class PgTeamStore extends PgCommitStore implements TeamPullStore {
   readonly #held: HeldPulls | null;
-  /** 来源头与主干头这样一起读的，合成一条语句 */
-  readonly #heads: SameTick<string, string | null>;
-  /** 几个字段一起查的，合成一条语句 */
-  readonly #lookups: SameTick<RecordLookup, TeamRecord[]>;
+  readonly #reads: SameTickReads;
 
   constructor(client: TeamSqlExecutor, held: HeldPulls | null) {
     super(client);
     this.#held = held;
-    this.#heads = new SameTick((partition, refs) => headsOf(client, partition, refs));
-    this.#lookups = new SameTick((partition, lookups) => lookupsOf(client, partition, lookups));
+    this.#reads = new SameTickReads(client);
   }
 
   async lockTeam(teamId: string): Promise<boolean> {
@@ -417,8 +387,12 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     );
   }
 
-  readHead(partition: TeamCommitPartition, ref: string): Promise<string | null> {
-    return this.#heads.read(partition, ref);
+  async readHead(partition: TeamCommitPartition, ref: string): Promise<string | null> {
+    const [row] = await this.#reads.query(
+      'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+      [partition.teamId, partition.appId, ref]
+    );
+    return row === undefined ? null : String(row['head']);
   }
 
   async readCommitRecords(
@@ -505,7 +479,14 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     type?: TeamSchemaField['type']
   ): Promise<TeamRecord[]> {
     if (values.length === 0) return [];
-    return this.#lookups.read(partition, { entity, field, values, type });
+    const lookup = { entity, field, values, type };
+    const params: unknown[] = [partition.teamId, partition.appId];
+    const where = lookupWhere(params, lookup);
+    const rows = await this.#reads.query(
+      `SELECT namespace, entity, entity_id, fields FROM rx_team.records WHERE ${where}`,
+      params
+    );
+    return matching(rows.map(recordOf), lookup);
   }
 
   async allRecords(partition: TeamCommitPartition): Promise<TeamRecord[]> {
@@ -612,22 +593,24 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
   async readPull(partition: TeamCommitPartition, pullId: string, lock: boolean): Promise<TeamPull | null> {
     const held = this.#held?.get(partition, pullId);
     if (held !== undefined) return pullOf(held);
-    const { rows } = await this.client.query(
-      `SELECT ${pullColumns} FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND pull_id = $3${lock ? ' FOR NO KEY UPDATE' : ''}`,
-      [partition.teamId, partition.appId, pullId]
-    );
+    const sql = `SELECT ${pullColumns} FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`;
+    const params = [partition.teamId, partition.appId, pullId];
+    if (!lock) {
+      const [found] = await this.#reads.query(sql, params);
+      return found === undefined ? null : pullOf(found);
+    }
+    const { rows } = await this.client.query(`${sql} FOR NO KEY UPDATE`, params);
     const [row] = rows;
-    if (lock) this.#held?.set(partition, pullId, row);
+    this.#held?.set(partition, pullId, row);
     return row ? pullOf(row) : null;
   }
 
   async openPullOf(partition: TeamCommitPartition, sourceRef: string): Promise<TeamPull | null> {
-    const { rows } = await this.client.query(
+    const [row] = await this.#reads.query(
       `SELECT ${pullColumns} FROM rx_team.pulls
        WHERE team_id = $1 AND app_id = $2 AND source_ref = $3 AND state = 'open'`,
       [partition.teamId, partition.appId, sourceRef]
     );
-    const [row] = rows;
     return row ? pullOf(row) : null;
   }
 
@@ -730,7 +713,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
 
   async readCandidates(partition: TeamCommitPartition, candidateIds: readonly string[]): Promise<TeamCandidate[]> {
     if (candidateIds.length === 0) return [];
-    const { rows } = await this.client.query(
+    const rows = await this.#reads.query(
       `SELECT candidate_id, pull_id, base, source, target, resolutions, conflicts, summary, digest, findings, schema_version,
          policy_revision, approval_base, source_authors, created_by, created_at
        FROM rx_team.candidates WHERE team_id = $1 AND app_id = $2 AND candidate_id = ANY ($3::text[])`,
@@ -762,7 +745,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
   }
 
   async readReviews(partition: TeamCommitPartition, pullId: string): Promise<TeamReview[]> {
-    const { rows } = await this.client.query(
+    const rows = await this.#reads.query(
       `SELECT seq, reviewer_id, verdict, candidate_id, generation, dismissed_reviewer_id, reason, created_at
        FROM rx_team.reviews WHERE team_id = $1 AND app_id = $2 AND pull_id = $3 ORDER BY seq`,
       [partition.teamId, partition.appId, pullId]

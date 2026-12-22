@@ -105,19 +105,18 @@ export const teamCandidateCurrent = (
   candidate.schemaVersion === workbench.schema.version &&
   candidate.policyRevision === workbench.policyRevision;
 
-/** 候选是否仍是当前的。 */
-async function isCurrent(
+/** 来源头与主干头此刻的样子；不存在的是 `null`。 */
+async function headsNow(
   store: TeamPullStore,
   partition: TeamCommitPartition,
   workbench: TeamStoredWorkbench,
-  pull: TeamPull,
-  candidate: TeamCandidate
-): Promise<boolean> {
+  pull: TeamPull
+) {
   const [source, target] = await Promise.all([
     store.readHead(partition, pull.sourceRef),
     store.readHead(partition, workbench.trunk)
   ]);
-  return teamCandidateCurrent(candidate, { source, target }, workbench);
+  return { source, target };
 }
 
 /** 候选相对主干没有改动（US-339）：新增、修改与删除都是零，也没有冲突。 */
@@ -182,10 +181,14 @@ export async function teamPullStatus(
   extraMembers: readonly string[] = [],
   derive?: TeamPullDerivations
 ): Promise<TeamPullStatus> {
-  const [found] = pull.candidateId === null ? [] : await store.readCandidates(partition, [pull.candidateId]);
-  const candidate = found ?? null;
-  const current = candidate !== null && (await isCurrent(store, partition, workbench, pull, candidate));
-  const reviews = await store.readReviews(partition, pull.pullId);
+  const { candidateId } = pull;
+  // 候选、两个头与审核记录互不相干，同时发出：PostgreSQL 的存储合成一条语句
+  const [[candidate = null], heads, reviews] = await Promise.all([
+    candidateId === null ? [] : store.readCandidates(partition, [candidateId]),
+    candidateId === null ? null : headsNow(store, partition, workbench, pull),
+    store.readReviews(partition, pull.pullId)
+  ]);
+  const current = candidate !== null && heads !== null && teamCandidateCurrent(candidate, heads, workbench);
   const userIds = [...new Set([...reviews.map(review => review.reviewerId), ...extraMembers])].sort();
   const members = new Map(
     (await store.members(partition.teamId, userIds)).map(member => [member.userId, member] as const)
