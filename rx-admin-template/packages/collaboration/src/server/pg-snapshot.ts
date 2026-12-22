@@ -67,8 +67,8 @@ export interface SnapshotScope {
   readonly known?: KnownFacts;
 }
 
-/** 已经读过、不再读的几项：主干的根与清单写下之后不变（清单的版本变了照旧去读）；成员只有持有团队行的命令可以照搬。 */
-export type KnownFacts = Pick<Workspace, 'root' | 'schema'> & Partial<Pick<Workspace, 'members'>>;
+/** 已经读过、不再读的几项：主干的根与清单写下之后不变（清单的版本变了照旧去读）。 */
+export type KnownFacts = Pick<Workspace, 'root' | 'schema'>;
 
 /** 要推送的版本链：预期的分支头（首次推送是声明的起点）、命令里各版本的标识与它们改到的记录的标识。 */
 export interface PushedChain {
@@ -122,7 +122,7 @@ interface SnapshotRow {
     readonly head: string | null;
   } | null;
   readonly manifest?: unknown;
-  readonly members?: readonly (Member & { readonly seq: number })[];
+  readonly members: readonly (Member & { readonly seq: number })[];
   readonly shares: readonly { readonly id: string; readonly versions: number; readonly bytes: number }[];
   readonly chain?: readonly string[];
   readonly tasks?: readonly TaskEntry[];
@@ -164,7 +164,7 @@ const rowsByKey = (table: string, key: string, fields: string, list: string, par
 /** 字段与列同名时 `json_build_object()` 的参数。 */
 const same = (...columns: readonly string[]) => columns.map(column => `'${column}', x.${column}`).join(', ');
 
-/** 工作台：行、配额与用量、策略与主干头、各成员的分支用量，没有读过的再加主干的根、当前版本的清单与全部成员。 */
+/** 工作台：行、配额与用量、策略与主干头、各成员的分支用量与全部成员，没有读过的再加主干的根与当前版本的清单。 */
 const workbenchColumns = (known: KnownFacts | undefined): Record<string, string> => ({
   workspace: `(SELECT json_build_object('name', w.name, 'initialAdminId', w.initial_admin_id,
       'quota', json_build_object('versions', w.quota_versions, 'storage', w.quota_storage))
@@ -189,15 +189,11 @@ const workbenchColumns = (known: KnownFacts | undefined): Record<string, string>
       FROM rx_team.workbenches b WHERE b.team_id = $1 AND b.app_id = $2))`
     }
   : {}),
-  ...(known?.members === undefined ?
-    {
-      members: rowsOf(
-        'admin_private.memberships',
-        `'id', x.user_id, ${same('email', 'permissions', 'generation', 'active', 'seq')}`,
-        'true'
-      )
-    }
-  : {})
+  members: rowsOf(
+    'admin_private.memberships',
+    `'id', x.user_id, ${same('email', 'permissions', 'generation', 'active', 'seq')}`,
+    'true'
+  )
 });
 
 /** 分支的登记与状态、被谁接替与分支头。 */
@@ -807,8 +803,6 @@ export class SnapshotLoader implements HookWorkspaceLoader {
   }
   /** 全部成员，按加入的先后。 */
   #membersOf({ members }: SnapshotRow): Workspace['members'] {
-    const known = this.#scope.known?.members;
-    if (known !== undefined) return structuredClone(known);
     return Object.fromEntries(
       inOrder(members).map(({ id, email, permissions, generation, active }) => [
         id,
