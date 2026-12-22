@@ -7,6 +7,7 @@ import { TeamCommitError, teamExtensionError, type TeamServerExtension } from '@
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it, vi } from 'vitest';
 import type { Command, Commit } from '../model.js';
+import { assetSchema } from '../schema.testing.js';
 import { adminCommandTypes } from '../team-commands/families.js';
 import { requestFingerprint } from '../team-commands/request.js';
 import { adminReplyOf, entryReads, entryRequestOf, type EntryRequest, type TeamStateReads } from './command-driver.js';
@@ -142,8 +143,10 @@ describe('命令发到执行它的那一边（ADMIN-US-290 E2，T55）', () => {
 
   it('schema：会话里登记不了数据模式，没有请求', async () => {
     const { reads, calls } = platform();
-    const refused = entryRequestOf(workspace, command({ type: 'schema', schema: {} }), reads);
-    await expect(refused).rejects.toMatchObject({ name: 'CollaborationError', code: 'forbidden' });
+    const register = (schema: unknown) => entryRequestOf(workspace, command({ type: 'schema', schema }), reads);
+    await expect(register(assetSchema)).rejects.toMatchObject({ name: 'CollaborationError', code: 'forbidden' });
+    // 清单格式不对时先报格式，与命令入口的先后相同
+    await expect(register({})).rejects.toMatchObject({ name: 'CollaborationError', code: 'invalid' });
     expect(calls).toEqual([]);
   });
 
