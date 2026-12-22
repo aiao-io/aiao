@@ -1,7 +1,9 @@
 /**
  * @fileoverview `idb` VFS 跨连接锁协议（US-249）
  *
- * 协议、锁名与 wa-sqlite 的 `WebLocksMixin` 相同，新旧代码的连接照样互斥。改了三处：
+ * 协议、锁名与 wa-sqlite 的 `WebLocksMixin` 相同，新旧代码的连接照样互斥。改了四处：
+ * - 等过上限不当场放弃，先问一次锁管理器。上游定时器一到就放弃；自己的线程卡过上限时，早已批下的锁回调还排在定时器后面，
+ *   没人占的锁也被报成 `database is locked`。
  * - 等待超时之后才批下的锁当场放掉。上游超时只交回「没拿到」，迟到的锁照样记账、一直占着；
  *   主线程卡过等待上限时，这把锁挡住同库所有连接、也挡住自己之后的提交。
  * - 每一步取锁都看结果。上游开读时不看访问锁拿没拿到，没拿到也进入共享态，升保留锁时调用空的放锁函数，报 `disk I/O error`。
@@ -26,6 +28,9 @@ const SHARED: LockOptions = { mode: 'shared' };
 const EXCLUSIVE: LockOptions = { mode: 'exclusive' };
 const POLL_SHARED: LockOptions = { ifAvailable: true, mode: 'shared' };
 const POLL_EXCLUSIVE: LockOptions = { ifAvailable: true, mode: 'exclusive' };
+
+/** 等过上限时拿来问锁管理器的锁名：只以共享、轮询方式请求，不挡任何人，也不在 wa-sqlite 的 `lock##` 名下。 */
+const FENCE_NAME = 'rx-idb-lock##fence';
 
 /** 锁策略，与 `idbLockPolicy` 同义。 */
 export type IdbLockPolicy = 'exclusive' | 'shared' | 'shared+hint';
@@ -64,7 +69,10 @@ const isAbortError = (error: unknown): boolean => error instanceof DOMException 
  * 请求一把锁：等待上限内批下就交回放锁函数，超时或轮询没拿到交回 `undefined`。
  *
  * @remarks
- * 超时之后才批下的锁，回调直接返回，锁当场放开，不交给调用方。
+ * 定时器到点只说明本线程过了这么久，不说明锁被占着：线程卡过上限时，已经批下的锁回调排在定时器后面；浏览器进程忙时，
+ * 请求还没轮到处理。所以到点先向同一个锁管理器再发一次不等待的请求：它按先后处理请求，这次答复到了、要的锁还没批下，
+ * 才是真被占着，这时放弃。锁真被占着时只比上限多一次往返。
+ * 放弃之后才批下的锁，回调直接返回，锁当场放开，不交给调用方。
  * 等待上限超过 `setTimeout` 能表示的最大值时不设定时器，一直等。
  */
 function acquire(
@@ -81,12 +89,24 @@ function acquire(
       clearTimeout(timer);
       resolve(release);
     };
+    const fail = (error: unknown) => {
+      if (settled) throw error;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    };
     const timer =
       controller &&
       setTimeout(() => {
-        if (settled) return;
-        finish(undefined);
-        controller.abort();
+        const giveUp = () => {
+          if (settled) return;
+          finish(undefined);
+          controller.abort();
+        };
+        locks.request(FENCE_NAME, POLL_SHARED, giveUp).catch((error: unknown) => {
+          fail(error);
+          controller.abort();
+        });
       }, timeout);
     const callback = (lock: Lock | null) => {
       if (settled) return undefined;
@@ -94,11 +114,7 @@ function acquire(
       return new Promise<void>(release => finish(release));
     };
     locks.request(name, controller ? { ...options, signal: controller.signal } : options, callback).catch(error => {
-      if (isAbortError(error)) return;
-      if (settled) throw error;
-      settled = true;
-      clearTimeout(timer);
-      reject(error);
+      if (!isAbortError(error)) fail(error);
     });
   });
 }

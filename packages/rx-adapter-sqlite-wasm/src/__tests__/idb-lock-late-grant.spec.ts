@@ -8,8 +8,8 @@ import { sqliteWasmFactory } from './sqlite-wasm-factory.js';
  * 主线程 IndexedDB 的锁等待超时之后，迟到的锁（US-249）。
  *
  * @remarks
- * 主线程上每次锁等待的上限是 250 毫秒（US-241）。主线程被长任务占住时，锁在浏览器里已经批下，回调却排在超时之后才执行，
- * 请求方此时已经放弃。这里把第一条匹配的锁请求推迟到等待上限之后再发、且不带请求方的中止信号，复现「放弃之后锁又批下来」。
+ * 主线程上每次锁等待的上限是 250 毫秒（US-241）。前几组复现「放弃之后锁又批下来」：把第一条匹配的锁请求推迟到等待上限之后再发、
+ * 且不带请求方的中止信号。「主线程卡过等待上限，锁其实没人占」一组复现页面自己卡住：锁早已批下，回调排在到点的定时器之后。
  */
 const LATE_MS = 400;
 /** 推迟得比一笔写事务更久：迟到的锁在连接空闲时批下，下一笔事务开头再取同一把锁。 */
@@ -58,6 +58,28 @@ function delayFirstGrant(match: (name: string, options: LockOptions) => boolean,
     },
     releasedOnGrant
   };
+}
+
+/**
+ * 第 `nth` 条匹配的锁请求发出之后占住主线程，比等待上限久：锁没人占、在浏览器里已经批下，回调却排在到点的定时器之后。
+ * 与 {@link delayFirstGrant} 不同，请求与中止信号都原样转交，没有人替它推迟。
+ *
+ * @returns 有没有卡过
+ */
+function stallAfterRequest(nth: number, match: (name: string, options: LockOptions) => boolean): () => boolean {
+  let matched = 0;
+  Object.defineProperty(navigator.locks, 'request', {
+    configurable: true,
+    value(name: string, ...rest: [Grant] | [LockOptions, Grant]) {
+      const [options, grant] = rest.length === 1 ? [{}, rest[0]] : rest;
+      const granted = request.call(navigator.locks, name, options, grant);
+      if (!match(name, options) || ++matched !== nth) return granted;
+      const end = performance.now() + LATE_MS;
+      while (performance.now() < end);
+      return granted;
+    }
+  });
+  return () => matched >= nth;
 }
 
 /** 这个库的 IndexedDB 下一次开读写事务时报错：VFS 开读时要在读写事务里刷新元数据。 */
@@ -201,6 +223,28 @@ describe('主线程 IndexedDB 的锁等待超时之后（US-249）', () => {
     expect(await titles(second)).toEqual(['乙', '甲']);
     await expectNoHeldLocks(dbName);
   }, 20_000);
+});
+
+describe('主线程卡过等待上限，锁其实没人占（US-249）', () => {
+  it.each([
+    ['建连的 PRAGMA', 1, 'access'],
+    ['问迁移表在不在', 4, 'gate']
+  ] as const)(
+    '开库时%s（第 %i 次读）请求 %s 之后主线程卡住：照常打开，不报 database is locked',
+    async (_, nth, kind) => {
+      const dbName = `stalled-${nth}-${uuid().slice(0, 12)}`;
+      const stalled = stallAfterRequest(
+        nth,
+        (name, options) => name.includes(dbName) && name.endsWith(`##${kind}`) && options.mode === 'shared'
+      );
+
+      const adapter = await open(dbName);
+      expect(stalled()).toBe(true);
+      await insert(adapter, '甲');
+      expect(await titles(adapter)).toEqual(['甲']);
+      await expectNoHeldLocks(dbName);
+    }
+  );
 });
 
 describe('主线程 IndexedDB 出错时的跨连接锁（US-249）', () => {

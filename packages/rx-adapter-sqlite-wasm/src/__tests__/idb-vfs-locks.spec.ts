@@ -232,12 +232,15 @@ describe('IdbVfsLocks：超时之后迟到的锁', () => {
   }
 
   it('访问锁迟于上限才批下：交回 BUSY，放开闸门与写提示；迟到的访问锁当场放开', async () => {
-    const { manager, returned } = lateManager({ access: 40 });
+    // 迟得比机器偶尔的卡顿久：否则锁先于「再问一次」的答复批下，就不算迟到
+    const { manager, returned } = lateManager({ access: 500 });
     const locks = new IdbVfsLocks({ policy: 'shared+hint', timeout: 10, locks: manager });
     locks.hint(FILE, 'late');
     expect(await locks.lock(FILE, 'late', SHARED)).toBe(SQLITE_BUSY);
-    await new Promise(resolve => setTimeout(resolve, 60));
-    expect(returned.map(entry => entry.name)).toEqual(['hint', 'gate', 'access']);
+    // 到点先问一次锁管理器（fence），它答了、访问锁还没批下才放弃
+    await expect
+      .poll(() => returned.map(entry => entry.name), { timeout: 2000 })
+      .toEqual(['hint', 'gate', 'fence', 'access']);
     expect(returned.at(-1)?.result).toBeUndefined();
   });
 
@@ -251,6 +254,96 @@ describe('IdbVfsLocks：超时之后迟到的锁', () => {
     const { manager } = lateManager({ gate: 30 });
     const locks = new IdbVfsLocks({ policy: 'shared', timeout, locks: manager });
     expect(await locks.lock(FILE, 'patient', SHARED)).toBe(SQLITE_OK);
+  });
+});
+
+describe('IdbVfsLocks：自己这边卡过等待上限，锁其实没人占', () => {
+  /** 占住线程：锁在浏览器里已经批下，回调要排在到点的定时器之后。 */
+  function block(ms: number): void {
+    const end = performance.now() + ms;
+    while (performance.now() < end);
+  }
+
+  /** 浏览器真实的 `navigator.locks`，只是一以 `mode` 请求 `kind` 这把锁就占住线程，比等待上限久。 */
+  const stallingOn = (kind: string, mode: LockMode) =>
+    new IdbVfsLocks({
+      policy: 'shared+hint',
+      timeout: 50,
+      locks: {
+        request(name, options, callback) {
+          const request = navigator.locks.request(name, options, callback);
+          if (name.endsWith(`##${kind}`) && options.mode === mode) block(100);
+          return request;
+        }
+      }
+    });
+
+  it.each([
+    ['写提示', 'hint', 'exclusive'],
+    ['开读的闸门', 'gate', 'shared'],
+    ['开读的访问锁', 'access', 'shared'],
+    ['提交的闸门', 'gate', 'exclusive'],
+    ['提交的访问锁', 'access', 'exclusive']
+  ] as const)('请求%s之后线程卡过等待上限：照常拿到，不当成被占', async (_, kind, mode) => {
+    const name = fileName();
+    const locks = stallingOn(kind, mode);
+    locks.hint(FILE, name);
+    expect(await locks.lock(FILE, name, SHARED)).toBe(SQLITE_OK);
+    expect(await locks.lock(FILE, name, RESERVED)).toBe(SQLITE_OK);
+    expect(await locks.lock(FILE, name, EXCLUSIVE)).toBe(SQLITE_OK);
+    await locks.unlock(FILE, NONE);
+    await expectHeld(name, []);
+  });
+
+  it('锁真被另一条连接占着时线程卡过等待上限：仍交回 BUSY，不接着等，也不留锁', async () => {
+    const name = fileName();
+    const writer = connection();
+    writer.hint(FILE, name);
+    await writer.lock(FILE, name, SHARED);
+    await writer.lock(FILE, name, RESERVED);
+    await writer.lock(FILE, name, EXCLUSIVE);
+
+    const reader = stallingOn('gate', 'shared');
+    const startedAt = performance.now();
+    expect(await reader.lock(FILE, name, SHARED)).toBe(SQLITE_BUSY);
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+    await writer.unlock(FILE, NONE);
+    await expectHeld(name, []);
+  });
+
+  /** 按请求的先后答复的锁管理器：`latency` 毫秒之后才答，`failing` 这个种类报错，`held` 这个种类一直批不下来，撤回时才报中止。 */
+  function slowManager(
+    latency: number,
+    { failing, held, withdrawn }: { failing?: string; held?: string; withdrawn?: string[] } = {}
+  ): IdbLockManager {
+    return {
+      async request(name, options, callback) {
+        const kind = name.slice(name.lastIndexOf('##') + 2);
+        await new Promise(resolve => setTimeout(resolve, latency));
+        if (kind === failing) throw new TypeError('locks unavailable');
+        if (kind === held)
+          return new Promise((_, reject) =>
+            options.signal?.addEventListener('abort', () => {
+              withdrawn?.push(kind);
+              reject(new DOMException('withdrawn', 'AbortError'));
+            })
+          );
+        return callback({ name, mode: options.mode ?? 'exclusive' } as Lock);
+      }
+    };
+  }
+
+  it('锁管理器自己答得比等待上限慢（浏览器进程忙）：等它答复，照常拿到', async () => {
+    const locks = new IdbVfsLocks({ policy: 'shared+hint', timeout: 10, locks: slowManager(40) });
+    expect(await locks.lock(FILE, 'slow', SHARED)).toBe(SQLITE_OK);
+  });
+
+  it('到点之后再问锁管理器时它报错：加锁原样拒绝，不一直等，还排着的那条请求也撤回', async () => {
+    const withdrawn: string[] = [];
+    const manager = slowManager(0, { failing: 'fence', held: 'gate', withdrawn });
+    const locks = new IdbVfsLocks({ policy: 'shared+hint', timeout: 10, locks: manager });
+    await expect(locks.lock(FILE, 'fence-broken', SHARED)).rejects.toThrow('locks unavailable');
+    expect(withdrawn).toEqual(['gate']);
   });
 });
 
