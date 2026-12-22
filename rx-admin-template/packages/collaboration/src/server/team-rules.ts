@@ -503,7 +503,7 @@ export function blockingDetails(state: RuleState, { reviews, threads }: BranchBl
  * （`lineageLimit` 条来源分支，RV-01a239c809df74599b501219fa5b274d）时先以 `limit` 拒绝、写明来源链过长：加载只读到上限，再往前的来源
  * 分支上可能还有拦截项，偏保守、不放行。拒绝码与说法同变更请求的合并（`merge-conditions.ts` 的 `conditionRefusals`）。
  */
-export function assertBranchClear(state: RuleState, taskId: string): void {
+function assertBranchClear(state: RuleState, taskId: string): void {
   const { lineage, blockers: sentBack, threads: required } = conditionRefusals;
   demand(!lineageTooLong(lineageOf(state.tasks, taskId)), lineage.code, lineage.message, { limit: lineageLimit });
   const blocking = branchBlocking(state, taskId);
