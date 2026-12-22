@@ -232,7 +232,10 @@ describe('收尾的审计（ADMIN-US-290 E2，X4）', () => {
 
   it('订阅与标记通知已读不写审计', () => {
     const seed = seeded();
-    settleAudit(settlement(seed, who('yi'), { type: 'subscribe', operationId: 'op', prId: 'p1' }, {}));
+    settleAudit(
+      settlement(seed, who('yi'), { type: 'subscribe', operationId: 'op', prId: 'p1', subscribed: true }, {})
+    );
+    settleAudit(settlement(seed, who('yi'), { type: 'read_notice', operationId: 'op2', id: 'n1' }, {}));
     expect(seed.state.audit).toEqual([]);
   });
 });
