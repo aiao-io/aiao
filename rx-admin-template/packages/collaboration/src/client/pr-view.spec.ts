@@ -1545,6 +1545,24 @@ describe('预览待刷新、打开即重算与刷新合并预览（ADMIN-US-262 
     ]);
   });
 
+  it('落在整条记录上的检查（标识被主干上另一种实体的记录占用）写「整条记录」，不写内部的写法 $record', () => {
+    const value = setup({ candidate: true, permissions: reviewer, author: 'u2' });
+    value.loadAll();
+    const message = '记录标识已被主干上另一种实体的记录占用';
+    value.store.detail!.candidates['cand'] = {
+      ...value.store.detail!.candidates['cand'],
+      checks: [{ recordId: 'c', field: '$record', message }]
+    };
+    const conditions = value.draw();
+    const issue = conditions.querySelector<HTMLElement>('[data-testid="preview-issue"]')!;
+    expect(issue.textContent).toContain(`检查不通过：Final · 整条记录：${message}`);
+    conditions.querySelector<HTMLButtonElement>('[data-testid="diff-check"]')!.click();
+    const changes = value.draw();
+    const marked = changes.querySelector<HTMLElement>('[data-record-id="c"] [data-testid="diff-check-issue"]')!;
+    expect(marked.textContent).toBe(`整条记录：${message}`);
+    for (const page of [conditions, changes]) expect(page.textContent).not.toContain('$record');
+  });
+
   it('检查不通过的定位（ADMIN-US-255 AC#7）：点一条检查定位到同屏改动里那一行，差异表高亮那条记录的那个字段；不出现记录标识与字段的内部名', () => {
     const value = setup({ candidate: true, permissions: reviewer, author: 'u2' });
     value.loadAll();
