@@ -139,7 +139,7 @@ pnpm nx run rx-admin-template:rollback-local -- --to <发布 ID>    # 回到指�
 
 ### 各迁移的回滚说明
 
-完整内容（含 SQL）在 [`migrations.json`](migrations.json)，新增迁移必须在那里登记，`deploy-test` 核对每个迁移文件都有完整的说明。各条能不能撤销、对数据的影响与前向修复都以那份文件为准，这里不另抄一份表：标 `reversible: true` 的几条要么不存数据（函数、触发器、策略与约束），要么只管订单、购物车、订单邮件与审计归档自己的表，撤销的语句、前提与会丢的数据写在各自的 `rollback` 与 `dataImpact` 里；其余的迁移与 `rx_team` SQL 一律不回滚，出错时写新的幂等迁移前向修复。
+完整内容（含 SQL）在 [`migrations.json`](migrations.json)，新增迁移必须在那里登记，`deploy-test` 核对每个迁移文件都有完整的说明。各条能不能撤销、对数据的影响与前向修复都以那份文件为准，这里不另抄一份表。只看 `reversible` 不够，动手之前先读那一条的 `rollback`（语句、前提与先后）与 `dataImpact`：标 `true` 的撤销时也可能丢数据，例如 `202612020245_notification_kinds.sql` 的回滚删掉没有变更请求的通知，以及通知的 `kind`、`details` 两列；标 `false` 的有几条在同一阶段之内仍可以撤销，例如 `202612130282_public_catalog.sql`，语句同样写在 `rollback` 里。`rollback` 写明不回滚又没有给出撤销语句的（`rx_team` SQL 都是），出错时按 `forwardFix` 前向修复。
 
 **回滚登记了日志的表**（`202612130282`、`202612130284`、`202612130285`、`202612130286`）：删表的同时要删掉它在 `public.rx_sync_entity` 里的登记，`migrations.json` 里这几条的回滚语句已经包含这一步。只删表不删登记时，下一次部署重建的表没有日志触发器，登记的辅助步骤 `ensure_sync_registration()` 报偏差，提示的 `repair_sync_registration()` 也救不回来（表只存在于失败的迁移事务里），安装步骤一直停在第 1 步。删掉登记之后重新部署按「没登记过」重新登记，平台的登记函数随之删掉这个实体的旧日志；已经拉取过的副本留着旧行，直到这些行再有变化。几条之间有依赖，按倒序回滚：先 `202612130286`，再 `202612130285`、`202612130284`、`202612130282`，`202612130281` 最后（通常不回滚）。协作包的集成用例 `install.integration.spec.ts` 照这些语句倒序回滚、再走一遍安装步骤，核对通过。
 
@@ -337,6 +337,8 @@ pnpm nx run rx-admin-template:deploy-local             # 发布 A：阶段 E2 �
 pnpm nx run rx-admin-template:failure-drill
 pnpm nx run admin-collaboration:verify-install         # 要 ADMIN_OWNER_DATABASE_URL
 pnpm nx run rx-admin-template:env-check
+pnpm nx run rx-admin-template:secrets-check
+pnpm nx run rx-admin-template:e2e-local -- --otp 20    # 三端的验证码登录，跑完把有效期恢复为 1 小时
 pnpm nx run rx-admin-template:e2e-local -- --project react --project angular --project vue --project rls e2e/collaboration.spec.ts e2e/deployed-rls.spec.ts
 pnpm nx run rx-admin-template:retention-check
 pnpm nx run rx-admin-template:monitor-drill
@@ -347,7 +349,11 @@ pnpm nx run admin-collaboration:sql-templates-parity
 pnpm nx run admin-collaboration:test-deno
 ```
 
-要把结果归档成证据时，另跑 `benchmark-growth` 与 `benchmark-edge`（`BENCH_OUT` 指到 `.state/acceptance/benchmark-growth-<时刻>.json` 与 `benchmark-edge-<时刻>.json`），最后执行 `collect-evidence -- --out deploy/evidence/<目录>`：它要齐上面每一项的结果，缺一项就报错、不写任何文件。
+要把结果归档成证据时，另跑 `benchmark-growth` 与 `benchmark-edge`（`BENCH_OUT` 指到 `.state/acceptance/benchmark-growth-<时刻>.json` 与 `benchmark-edge-<时刻>.json`），最后执行 `collect-evidence -- --out deploy/evidence/<目录>`。它不会替你核对上面每一步都做了：
+
+- 缺了就报错、不写任何文件的：`migration-check`、`failure-drill`、`env-check`、`retention-check`、`monitor-drill`、`rollback-drill`、`backup-drill` 与两个基准的结果；
+- 缺了不报错的：两次 `e2e-local`（验证码、三端协作与 RLS）的记录取自 `.state/acceptance.jsonl`，没有跑过时 `ac4-otp.json`、`ac5-e2e.json` 里的 `runs` 是空列表，归档之前要打开核对；
+- 不收的：`verify-install`、`secrets-check`、`e2e:guard`、`sql-templates-parity` 与 `test-deno` 的结果，另行记录。
 
 重建之后账号与工作台都是新的：初始化只建空主干、管理员、初始主干保护与数据模式的第一个修订号，成员重新邀请。
 
