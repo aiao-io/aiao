@@ -52,8 +52,11 @@ class FakePool implements TeamSqlPool {
 const prices = { teamId: 'acme', appId: 'prices' };
 const within = <T>(pool: FakePool, work: (store: TeamPullStore) => Promise<T>) =>
   pgCommitDatabase(pool).transaction(work);
+/** 来源链上的一行；没到终点的提交带作者与变更单元（这里都没有单元），终点的单元不读。 */
 const chainRow = (commitId: string, parents: string[], onTrunk: boolean, seq: number | null) => ({
   commit_id: commitId,
+  author_id: 'u',
+  units: onTrunk || parents.length === 0 ? null : [],
   parent_ids: parents,
   on_trunk: onTrunk,
   mainline_seq: seq
@@ -74,40 +77,25 @@ describe('pgCommitDatabase：数据 PR 的读写', () => {
   });
 
   it('来源链：碰到第一父链上的合并提交、分区的根、侧枝，或走不到', async () => {
-    const mainline = new FakePool()
-      .answer('WITH RECURSIVE chain', [
-        chainRow('t-2', ['t-1'], false, null),
-        chainRow('t-1', ['m1'], false, null),
-        chainRow('m1', ['root', 'x'], true, 4)
-      ])
-      .answer('c.content_fingerprint', [
-        {
-          commit_id: 't-1',
-          parent_ids: ['m1'],
-          kind: 'normal',
-          message: 'a',
-          author_id: 'u',
-          created_at: '2026-12-18T00:00:00.000Z',
-          content_fingerprint: 'f',
-          units: []
-        },
-        {
-          commit_id: 't-2',
-          parent_ids: ['t-1'],
-          kind: 'normal',
-          message: 'b',
-          author_id: 'u',
-          created_at: '2026-12-18T00:00:00.000Z',
-          content_fingerprint: 'f',
-          units: []
-        }
-      ]);
+    const mainline = new FakePool().answer('WITH RECURSIVE chain', [
+      chainRow('t-2', ['t-1'], false, null),
+      chainRow('t-1', ['m1'], false, null),
+      chainRow('m1', ['root', 'x'], true, 4)
+    ]);
     const found = await within(mainline, store => store.readTaskChain(prices, 't-2', 10));
     expect(found).toMatchObject({
       kind: 'mainline',
       base: 'm1',
       seq: 4,
       commits: [{ commitId: 't-1' }, { commitId: 't-2' }]
+    });
+    // 链与链上提交的变更单元一条语句读完：两者因此出自同一个快照
+    expect(mainline.sent.slice(3, -1)).toHaveLength(1);
+    expect(found).toMatchObject({
+      commits: [
+        { parentIds: ['m1'], authorId: 'u', units: [] },
+        { parentIds: ['t-1'], authorId: 'u', units: [] }
+      ]
     });
     const root = new FakePool().answer('WITH RECURSIVE chain', [
       chainRow('t-1', ['root'], false, null),
@@ -124,6 +112,20 @@ describe('pgCommitDatabase：数据 PR 的读写', () => {
     });
     const long = new FakePool().answer('WITH RECURSIVE chain', [chainRow('t-2', ['t-1'], false, null)]);
     expect(await within(long, store => store.readTaskChain(prices, 't-2', 0))).toEqual({ kind: 'too_long' });
+  });
+
+  it('主干在共同起点之后的合并：序号与变更单元一条语句读完，按序号排', async () => {
+    const pool = new FakePool().answer('mainline_seq >', [
+      { commit_id: 'm2', mainline_seq: '2', units: [] },
+      { commit_id: 'm3', mainline_seq: '3', units: [{ unitId: 'x' }] }
+    ]);
+    expect(await within(pool, store => store.readMainlineAfter(prices, 1))).toEqual([
+      { commitId: 'm2', seq: 2, units: [] },
+      { commitId: 'm3', seq: 3, units: [{ unitId: 'x' }] }
+    ]);
+    expect(pool.sent.slice(3, -1)).toHaveLength(1);
+    expect(pool.sent[3].text).toContain('ORDER BY t.mainline_seq');
+    expect(pool.sent[3].values).toEqual(['acme', 'prices', 1]);
   });
 
   it('同字段同值的记录：包含查询之后按规范化的 JSON 再筛一遍', async () => {
@@ -383,12 +385,10 @@ class PullPool extends FakePool {
       ...row
     };
     const policy = { stages: [], keepApprovals: false };
-    const at = { kind: 'normal', message: 'a', author_id: 'u1', created_at: '2026-12-18T00:00:00.000Z', units: [] };
     this.answer('pull_lock', [{ ok: true }])
       .answer('pull_members', [{ user_id: 'u1', permissions: ['read', 'edit'], generation: 1 }])
       .answer('rx_team.workbenches', [{ trunk: 'main', schema: priceSchema, policy, policy_revision: 1 }])
-      .answer('WITH RECURSIVE chain', [chainRow('t-1', ['root'], false, null), chainRow('root', [], false, null)])
-      .answer('c.content_fingerprint', [{ ...at, commit_id: 't-1', parent_ids: ['root'], content_fingerprint: 'f' }]);
+      .answer('WITH RECURSIVE chain', [chainRow('t-1', ['root'], false, null), chainRow('root', [], false, null)]);
   }
 
   override async connect(): Promise<TeamSqlPoolClient> {

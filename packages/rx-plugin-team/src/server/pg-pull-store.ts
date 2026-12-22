@@ -178,6 +178,13 @@ const commitOf = (row: Row): CommitExchangeRecord => ({
   units: row['units'] as TeamChangeUnit[]
 });
 
+const chainCommitOf = (row: Row): TeamChainCommit => ({
+  commitId: String(row['commit_id']),
+  parentIds: (row['parent_ids'] as string[]).map(String),
+  authorId: textOrNull(row['author_id']),
+  units: row['units'] as TeamChangeUnit[]
+});
+
 /** 记录位置拆成三列数组，配 `unnest` 用。 */
 const columnsOf = (keys: readonly TeamRecordKey[]) => [
   keys.map(key => key.namespace),
@@ -274,21 +281,28 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     return commitIds.flatMap(commitId => byId.get(commitId) ?? []);
   }
 
+  /** 链与链上提交的变更单元一条语句读完；终点的单元用不上，走不到终点（`too_long`）时整条链的都不读。 */
   async readTaskChain(partition: TeamCommitPartition, head: string, limit: number): Promise<TeamTaskChain> {
     const { rows } = await this.client.query(
       `WITH RECURSIVE chain AS (
-         SELECT c.commit_id, c.parent_ids, 0 AS depth, t.commit_id IS NOT NULL AS on_trunk, t.mainline_seq
+         SELECT c.team_id, c.app_id, c.commit_id, c.parent_ids, c.author_id, 0 AS depth,
+           t.commit_id IS NOT NULL AS on_trunk, t.mainline_seq
          FROM rx_team.commits c
          LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
          WHERE c.team_id = $1 AND c.app_id = $2 AND c.commit_id = $3
          UNION ALL
-         SELECT p.commit_id, p.parent_ids, ch.depth + 1, t.commit_id IS NOT NULL, t.mainline_seq
+         SELECT p.team_id, p.app_id, p.commit_id, p.parent_ids, p.author_id, ch.depth + 1,
+           t.commit_id IS NOT NULL, t.mainline_seq
          FROM chain ch
          JOIN rx_team.commits p ON p.team_id = $1 AND p.app_id = $2 AND p.commit_id = ch.parent_ids[1]
          LEFT JOIN rx_team.trunk_commits t ON t.team_id = p.team_id AND t.app_id = p.app_id AND t.commit_id = p.commit_id
          WHERE NOT ch.on_trunk AND cardinality(ch.parent_ids) > 0 AND ch.depth < $4
-       )
-       SELECT commit_id, parent_ids, on_trunk, mainline_seq FROM chain ORDER BY depth`,
+       ),
+       reached AS (SELECT coalesce(bool_or(on_trunk OR cardinality(parent_ids) = 0), false) AS ok FROM chain)
+       SELECT c.commit_id, c.parent_ids, c.author_id, c.on_trunk, c.mainline_seq,
+         CASE WHEN (SELECT ok FROM reached) AND NOT c.on_trunk AND cardinality(c.parent_ids) > 0
+           THEN ${unitsJson} END AS units
+       FROM chain c ORDER BY c.depth`,
       [partition.teamId, partition.appId, head, limit]
     );
     const stop = rows.findIndex(row => row['on_trunk'] === true || (row['parent_ids'] as string[]).length === 0);
@@ -296,34 +310,22 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     const at = rows[stop];
     const commitId = String(at['commit_id']);
     if (at['on_trunk'] === true && at['mainline_seq'] === null) return { kind: 'merged', commitId };
-    const ids = rows
-      .slice(0, stop)
-      .map(row => String(row['commit_id']))
-      .reverse();
-    const records = await this.readCommitRecords(partition, ids);
-    const commits: TeamChainCommit[] = records.map(record => ({
-      commitId: record.commitId,
-      parentIds: record.parentIds,
-      authorId: record.authorId,
-      units: record.units
-    }));
+    const commits = rows.slice(0, stop).map(chainCommitOf).reverse();
     return { kind: 'mainline', base: commitId, seq: Number(at['mainline_seq'] ?? 0), commits };
   }
 
   async readMainlineAfter(partition: TeamCommitPartition, seq: number): Promise<TeamMainlineMerge[]> {
     const { rows } = await this.client.query(
-      `SELECT commit_id, mainline_seq FROM rx_team.trunk_commits
-       WHERE team_id = $1 AND app_id = $2 AND mainline_seq > $3 ORDER BY mainline_seq`,
+      `SELECT t.commit_id, t.mainline_seq, ${unitsJson} AS units
+       FROM rx_team.trunk_commits t
+       JOIN rx_team.commits c ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.commit_id = t.commit_id
+       WHERE t.team_id = $1 AND t.app_id = $2 AND t.mainline_seq > $3 ORDER BY t.mainline_seq`,
       [partition.teamId, partition.appId, seq]
     );
-    const records = await this.readCommitRecords(
-      partition,
-      rows.map(row => String(row['commit_id']))
-    );
-    return records.map((record, index) => ({
-      commitId: record.commitId,
-      seq: Number(rows[index]['mainline_seq']),
-      units: record.units
+    return rows.map(row => ({
+      commitId: String(row['commit_id']),
+      seq: Number(row['mainline_seq']),
+      units: row['units'] as TeamChangeUnit[]
     }));
   }
 
