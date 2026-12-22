@@ -34,7 +34,7 @@ import {
   type TeamRecord,
   type TeamRecordDelta
 } from '../pull-records.js';
-import type { TeamPullStore, TeamStoredWorkbench } from './pull-store.js';
+import type { TeamChainCommit, TeamPullStore, TeamStoredWorkbench } from './pull-store.js';
 
 /** 来源分支从共同起点往后至多走多少个提交。 */
 const chainLimit = 10_000;
@@ -167,9 +167,19 @@ function resultLookup(
   };
 }
 
-/** 从来源头走到主干，交出共同起点与它之后的任务提交。 */
-async function taskChainOf(store: TeamPullStore, partition: TeamCommitPartition, source: string) {
-  const chain = await store.readTaskChain(partition, source, chainLimit);
+/**
+ * 从来源头走到主干，交出共同起点与它之后的任务提交。`written` 是这个事务刚写下、手上还有的最后几个提交（父先于子，末一个是来源头）：
+ * 只从存储读它们之前的那一段，一次推送一万条变更时不必把刚写下的几兆字节再读回来。
+ */
+async function taskChainOf(
+  store: TeamPullStore,
+  partition: TeamCommitPartition,
+  source: string,
+  written: readonly TeamChainCommit[]
+) {
+  const from = written.length === 0 ? source : written[0].parentIds[0];
+  const stored = await store.readTaskChain(partition, from, chainLimit - written.length);
+  const chain = stored.kind === 'mainline' ? { ...stored, commits: [...stored.commits, ...written] } : stored;
   if (chain.kind === 'merged')
     throw new TeamCommitError('ancestry', '来源分支含有已经合并过的提交，请从主干头开一条新的任务分支', {
       problem: 'already_merged',
@@ -190,6 +200,7 @@ async function taskChainOf(store: TeamPullStore, partition: TeamCommitPartition,
  * @param workbench - 工作台（清单与主干名）
  * @param heads - 来源头与主干头
  * @param resolutions - 冲突选择
+ * @param written - 这个事务刚写下的来源提交，见 {@link taskChainOf}；没有写过为空
  * @returns 见 {@link TeamCandidateComputation}
  * @throws {@link TeamCommitError} `ancestry`（已经合并过的提交、历史不一致）、`limit`（来源离主干太远 `task_too_long`；
  *   改动的记录超过 {@link teamCandidateRecordLimit} 条 `too_many_records`，US-339）、`state`（没有要合并的提交）、
@@ -202,9 +213,10 @@ export async function computeTeamCandidate(
   partition: TeamCommitPartition,
   workbench: TeamStoredWorkbench,
   heads: TeamCandidateHeads,
-  resolutions: readonly TeamResolution[]
+  resolutions: readonly TeamResolution[],
+  written: readonly TeamChainCommit[] = []
 ): Promise<TeamCandidateComputation> {
-  const chain = await taskChainOf(store, partition, heads.source);
+  const chain = await taskChainOf(store, partition, heads.source, written);
   const merges = await store.readMainlineAfter(partition, chain.seq);
   const trunkHead = merges.at(-1)?.commitId ?? chain.base;
   if (trunkHead !== heads.target)

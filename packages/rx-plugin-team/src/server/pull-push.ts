@@ -11,6 +11,7 @@
  * PR 先不加锁地按来源引用找一次（锁住之后再核对它仍打开着、仍以这条引用为来源、不是草稿）：找的那一刻还没有、之后才建出的 PR
  * 不重算，它的候选照旧随推送过期（审核者可以刷新）。
  */
+import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { demandCommit, type TeamCommitPartition } from '../commit-protocol.js';
 import type { TeamCandidate, TeamPull, TeamReview } from '../pull-protocol.js';
 import type { TeamCommitRefState } from './commit-store.js';
@@ -90,6 +91,8 @@ export interface TeamPushInput {
   readonly pull: TeamPull;
   /** 上传之后的来源头 */
   readonly head: string;
+  /** 这次上传新写入的提交，父先于子；一个都没有新写（全都已经存在）时为空 */
+  readonly written: readonly CommitExchangeRecord[];
   /** 当前时刻（毫秒） */
   readonly now: number;
 }
@@ -115,7 +118,7 @@ export async function regenerateOnPush(
   const target = await store.readHead(partition, workbench.trunk);
   demandCommit(target, 'state', '主干不存在', { problem: 'no_trunk' });
   const heads = { source: input.head, target };
-  const computed = await computeTeamCandidate(store, partition, workbench, heads, []);
+  const computed = await computeTeamCandidate(store, partition, workbench, heads, [], input.written);
   const [previous] = pull.candidateId === null ? [] : await store.readCandidates(partition, [pull.candidateId]);
   const createdBy = input.userId;
   const candidate = teamCandidateOf({

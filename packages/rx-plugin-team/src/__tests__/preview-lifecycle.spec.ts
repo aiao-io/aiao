@@ -290,6 +290,39 @@ describe('AC#3 审核中推送：上传的同一个事务里重算候选', () =>
     ]);
   });
 
+  it('刚写下的提交从手上取：只从存储读它们之前的那一段，哪怕这一批里有已经上传过的；算出的与事后从存储重算的相同', async () => {
+    const desk = await new PriceDesk().open();
+    const { pull } = await raised(desk);
+    const amount = (from: number, to: number) => [priceUnit('update', 't-p', { amount: to }, { amount: from })];
+    const second = taskCommit('t-2', 't-1', author, amount(1, 2));
+    const third = taskCommit('t-3', 't-2', author, [...amount(2, 3), insert('t-q')]);
+    const fourth = taskCommit('t-4', 't-3', author, amount(3, 4));
+    // 另一条引用先带上了第二个提交：这一批里它已经存在，新写入的只有后两个
+    await desk.upload(author, 'tasks/other', null, [second]);
+    const chains: string[] = [];
+    const transaction: PriceDesk['database']['transaction'] = work =>
+      desk.database.transaction((store, app) => {
+        const readTaskChain = store.readTaskChain.bind(store);
+        store.readTaskChain = async (partition, head, limit) => {
+          const chain = await readTaskChain(partition, head, limit);
+          chains.push(`${head} ${limit}: ${chain.kind === 'mainline' ? chain.commits.map(item => item.commitId) : ''}`);
+          return chain;
+        };
+        return work(store, app);
+      });
+    const body = uploadBody('tasks/t', 't-1', [second, third, fourth], operation());
+    const command = parseTeamCommitUpload(desk.partition, body);
+    const receipt = await uploadTeamCommits({ transaction }, author, command, { now, regenerateOnPush: true });
+    expect(receipt).toMatchObject({ head: 't-4', created: 2 });
+    expect(chains).toEqual(['t-2 9998: t-1,t-2']);
+
+    const { candidate } = await desk.view(admin, pull.pullId);
+    expect(candidate).toMatchObject({ source: 't-4', target: desk.trunk(), summary: { inserted: 2, updated: 0 } });
+    const again = await desk.candidate(author, pull.pullId);
+    expect(again.candidateId).not.toBe(candidate?.candidateId);
+    expect(again).toMatchObject({ base: candidate?.base, digest: candidate?.digest, summary: candidate?.summary });
+  });
+
   it('上传失败时这些都不发生：候选、PR、引用与回执都不变', async () => {
     const desk = await new PriceDesk().open();
     const { pull } = await raised(desk);

@@ -361,7 +361,8 @@ interface UploadHooks {
  */
 interface UploadLocks {
   readonly current: TeamCommitRefState | null;
-  readonly regenerate: ((head: string) => Promise<TeamPushRegeneration>) | null;
+  readonly regenerate:
+    ((head: string, written: readonly CommitExchangeRecord[]) => Promise<TeamPushRegeneration>) | null;
 }
 
 /** 只锁目标引用（与 US-339 之前相同）。 */
@@ -379,7 +380,10 @@ async function pushLocks(
   const { partition } = command;
   const { current, pull } = await lockPush(store, partition, command.ref);
   if (pull === null) return { current, regenerate: null };
-  return { current, regenerate: head => regenerateOnPush(store, partition, { ...base, pull, head }) };
+  return {
+    current,
+    regenerate: (head, written) => regenerateOnPush(store, partition, { ...base, pull, head, written })
+  };
 }
 
 const noHooks: UploadHooks = {
@@ -418,7 +422,7 @@ async function uploadIn(
   await store.insertCommits(partition, fresh, userId);
   const last = command.commits[command.commits.length - 1].commitId;
   const revision = await store.writeRef(partition, ref, last, current, userId);
-  const regenerated = regenerate === null ? undefined : await regenerate(last);
+  const regenerated = regenerate === null ? undefined : await regenerate(last, fresh);
   const base: TeamCommitReceipt = { ref, head: last, revision, created: fresh.length };
   const output = await hooks.after(current, fresh, base, regenerated);
   const receipt = output === undefined ? base : { ...base, extension: output };
