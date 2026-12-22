@@ -1,5 +1,8 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import type pg from 'pg';
+import { expect } from 'vitest';
 import { diffRecords } from '../changes.js';
 import type { Commit, Records, SchemaManifest, Stage, Value } from '../model.js';
 import { rolePresets } from '../roles.js';
@@ -10,10 +13,12 @@ import {
   changesOf,
   of,
   recordId,
+  Session,
   snapshot,
   version,
+  workbench,
   type BenchOptions,
-  type Session,
+  type GoldenContext,
   type StepRecord
 } from './command-golden.testing.js';
 import { setTeamMember } from './team-members.testing.js';
@@ -22,6 +27,9 @@ import { setTeamMember } from './team-members.testing.js';
  * ADMIN-US-290 上移命令金样的场景表（阶段 C 构建计划 S0 的 T1；阶段 E2 从 `lifted-commands.integration.spec.ts` 原样搬出，标题、步骤与
  * 先后都不变）：每个场景在自己的工作台上走一串命令，由 `command-golden.testing.ts` 的 {@link Session} 逐步录下。金样按
  * `<标识前缀>: <标题>` 存，同一张表可以经不同的执行路径重放，与同一份金样比对。
+ *
+ * 一条执行路径的用例写四步：上下文的 `senderOf` 按命令类型给出怎么发（`CommandSender`）；{@link replayScenarios} 重放；
+ * {@link withGoldenDeltas} 把这条路径写明的差异换进金样，再整体比对；{@link assertMergeStorage} 核对存储差异确有其事。
  */
 
 /** 一个场景：标识前缀、标题、工作台的选项与各步。 */
@@ -1492,3 +1500,134 @@ export const scenarios: readonly Scenario[] = [
   ...mergeScenarios,
   ...governanceScenarios
 ];
+
+// ———————————————————————————————————————————— 重放 ————————————————————————————————————————————
+
+/** 一次重放录下的东西：`<标识前缀>: <标题>` 到场景的各步，形状同金样文件。 */
+export type Recording = Record<string, StepRecord[]>;
+
+/**
+ * 逐个场景各在自己的工作台上走完，录下每一步。命令（准备场景而不录的也一样）经 `context.senderOf()` 给出的执行路径发出；部署入口的几步
+ * 不是命令，直接调 `context.repository`。
+ *
+ * @param context - 录制的上下文，执行路径在它上面
+ * @param table - 要走的场景，按先后；与整份金样比对时是 {@link scenarios}
+ * @returns 录下的东西，与金样同形
+ */
+export async function replayScenarios(context: GoldenContext, table: readonly Scenario[]): Promise<Recording> {
+  const recorded: Recording = {};
+  for (const scenario of table) {
+    const bench = await workbench(context, { slug: scenario.slug, ...scenario.bench });
+    const session = new Session(context, bench);
+    await scenario.run(session);
+    recorded[`${scenario.slug}: ${scenario.title}`] = session.steps;
+  }
+  return recorded;
+}
+
+// ———————————————————————————————————————————— 与金样比对 ————————————————————————————————————————————
+
+/**
+ * 一条执行路径与金样之间有意的差异（阶段 C 构建计划 §15「Engine parity drift」：逐项写明，不重录金样）。每一项给出场景、步骤、录下的位置、
+ * 金样里的值与这条路径的值；核对时先确认金样在那个位置确实是旧值、新值确实不同，再换成新值整体比对，录下的东西与改过的金样必须完全相同。
+ */
+export interface GoldenDelta {
+  /** 场景的标识前缀 */
+  readonly scenario: string;
+  /** 步骤名（场景里唯一） */
+  readonly step: string;
+  /** 录下的那一步里的位置；上一级在金样里就没有时写上一级 */
+  readonly path: readonly (string | number)[];
+  /** 金样里的值；金样没有这一项时为 undefined */
+  readonly golden: unknown;
+  /** 这条执行路径的值；不再有这一项时为 undefined。数组多出或少掉元素时写整个数组 */
+  readonly now: unknown;
+  /** 为什么（引用构建计划或决策） */
+  readonly why: string;
+}
+
+/** 差异项说的那一步：场景与步骤必须找得到且唯一。 */
+function stepOf(recording: Recording, delta: GoldenDelta): StepRecord {
+  const keys = Object.keys(recording).filter(key => key.startsWith(`${delta.scenario}: `));
+  expect(keys, `delta scenario ${delta.scenario}`).toHaveLength(1);
+  const steps = recording[keys[0]].filter(item => item.step === delta.step);
+  expect(steps, `delta step ${delta.scenario}/${delta.step}`).toHaveLength(1);
+  return steps[0];
+}
+/** 录下的一步里某个位置的取值；没有这个位置为 undefined。 */
+const valueAt = (step: StepRecord, path: GoldenDelta['path']) =>
+  path.reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], step);
+
+/**
+ * 金样换上差异项（见 {@link GoldenDelta}），与录下的整体比对：`expect(recorded).toEqual(withGoldenDeltas(expected, recorded, deltas))`。
+ *
+ * 差异项不会放过别的东西，自己写错或用不上也判失败：要写原因，场景与步骤必须找得到且唯一，金样在那个位置必须是旧值（同一处因此写不了
+ * 两次），新旧值必须不同，这一次录下的不能还是旧值（差异没有发生，这一项该删掉）。
+ *
+ * @param expected - 金样
+ * @param recorded - 这一次录下的
+ * @param deltas - 这条执行路径的全部差异项
+ * @returns 换过之后的金样（副本）
+ */
+export function withGoldenDeltas(expected: Recording, recorded: Recording, deltas: readonly GoldenDelta[]): Recording {
+  const copy = structuredClone(expected);
+  for (const delta of deltas) {
+    const at = `${delta.scenario}/${delta.step}`;
+    expect(delta.why.trim(), `reason of ${at}`).not.toBe('');
+    const last = delta.path.at(-1) as string;
+    const holder = valueAt(stepOf(copy, delta), delta.path.slice(0, -1)) as Record<string, unknown>;
+    expect(holder, `parent of ${at}`).toBeInstanceOf(Object);
+    expect(holder[last], `golden value of ${at}`).toEqual(delta.golden);
+    expect(delta.now).not.toEqual(delta.golden);
+    expect(valueAt(stepOf(recorded, delta), delta.path), `unused delta ${at}`).not.toEqual(delta.golden);
+    holder[last] = delta.now;
+  }
+  return copy;
+}
+
+/** 平台的合并单元各有标识、多于一个单元时共用一个事务标识（构建计划 F3、C13）：每个单元的 `transactionId` 比 Admin 的 `null` 多 34 字节。 */
+const transactionIdBytes = JSON.stringify(randomUUID()).length - JSON.stringify(null).length;
+
+/** 合并让存储用量多出的字节（{@link transactionIdBytes}）：按平台实际存下的合并版本累加，金样里是 Admin 形状的合并版本。 */
+const f3Storage = (scenario: string, step: string, golden: string, now: string): GoldenDelta => ({
+  scenario,
+  step,
+  path: ['rows', 'admin_workspaces', 'changed', 0, 'set', 'storage_bytes'],
+  golden,
+  now,
+  why: 'F3/C13: platform merge commits give each unit its own unitId and one shared transactionId when there is more than one unit; storage counts the bytes the platform stores'
+});
+
+/** 平台的合并版本带来的存储差异：经平台引擎合并的执行路径都有这几项；阶段 C 的命令入口与金样的差异只有它们。 */
+export const mergeStorageDeltas: readonly GoldenDelta[] = [
+  f3Storage('mb', 'one-step merge into the trunk', '1396', '1464'),
+  f3Storage('merge', 'merge', '5566', '5634'),
+  f3Storage('catalog', 'a merge publishes a public product', '1210', '1278'),
+  f3Storage('catalog', 'a merge that makes a product internal unpublishes it', '2319', '2387')
+];
+
+/**
+ * {@link mergeStorageDeltas} 确有其事：差异项多出的字节都是 {@link transactionIdBytes} 的整数倍，且每个差异项所在的工作台主干上确有多个
+ * 单元共用一个事务标识、各单元标识不同的合并版本。
+ *
+ * @param pool - 刚重放过全部场景的那个库，迁移所有者的连接池
+ */
+export async function assertMergeStorage(pool: pg.Pool): Promise<void> {
+  for (const delta of mergeStorageDeltas) {
+    expect((Number(delta.now) - Number(delta.golden)) % transactionIdBytes).toBe(0);
+    const { rows } = await pool.query<{ units: string; units_ids: string; transactions: string; nulls: string }>(
+      `SELECT count(*) AS units, count(DISTINCT c.unit_id) AS units_ids, count(DISTINCT c.transaction_id) AS transactions,
+         count(*) FILTER (WHERE c.transaction_id IS NULL) AS nulls
+       FROM rx_team.commit_changes c
+       JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
+       WHERE t.candidate_id IS NOT NULL AND c.team_id = (SELECT team_id FROM admin_private.workspaces WHERE name = $1)
+       GROUP BY c.commit_id HAVING count(*) > 1`,
+      [`Golden ${delta.scenario}`]
+    );
+    expect(rows.length, `multi-unit merges in ${delta.scenario}`).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.units_ids).toBe(row.units);
+      expect([row.transactions, row.nulls]).toEqual(['1', '0']);
+    }
+  }
+}

@@ -186,10 +186,33 @@ export interface GoldenContext {
   readonly handler: CommandHandler;
   /** 令牌到身份：命令入口的身份校验换成查表（验签由 `identity.spec.ts` 核对，这里只关心命令）。 */
   readonly tokens: Map<string, Identity>;
+  /** 一种命令走哪条执行路径（命令的 `type`）。 */
+  readonly senderOf: (type: string) => CommandSender;
+}
+
+/** 交给执行路径的一条命令：调用者为 null 时不带令牌；命令是 JSON，可能故意不合法。 */
+export interface Sending {
+  readonly context: GoldenContext;
+  readonly bench: Bench;
+  readonly actor: Person | null;
+  readonly command: Readonly<Record<string, unknown>>;
+}
+/**
+ * 一条命令的执行路径（阶段 E2 的 T22）：怎么发、响应怎么交回、回执到哪里数。同一张场景表换一条执行路径重放，就是换它。
+ *
+ * 其余录下的东西（修订号、审计、通知、广播与各投影的变化）不由执行路径给，一律按 {@link recordWork} 的读法：换了路径写下的不同，金样就
+ * 对不上。
+ */
+export interface CommandSender {
+  /** 发出去，交回换成命令入口形状的响应：HTTP 状态与正文，拒绝时正文是 `{error, message, details}`（见 {@link answerOf}）。 */
+  readonly send: (sending: Sending) => Promise<Answer>;
+  /** 工作台此刻留下的回执条数，数这条路径写回执的地方：一步录下的是它的增量。 */
+  readonly receipts: (pool: pg.Pool, bench: Bench) => Promise<number>;
 }
 
 /**
- * 录制的上下文：命令入口装配现行的仓储与查表的身份校验，不限来源（请求不带 Origin）。
+ * 录制的上下文：命令入口装配现行的仓储与查表的身份校验，不限来源（请求不带 Origin），全部命令经它发（{@link adminEntry}）。换执行路径时
+ * 在它上面另写 `handler` 与 `senderOf`。
  *
  * @param db - 一次性库
  * @param repository - 以迁移所有者连接的仓储
@@ -213,7 +236,7 @@ export function goldenContext(db: TestDatabase, repository: CollaborationReposit
       console.error(error);
     }
   });
-  return { db, repository, handler, tokens };
+  return { db, repository, handler, tokens, senderOf: () => adminEntry };
 }
 
 /**
@@ -317,27 +340,44 @@ export interface Answer {
   readonly body: Record<string, unknown>;
 }
 
+/** Admin 命令入口的回执条数（`admin_private.operations`）。 */
+export async function adminReceipts(pool: pg.Pool, bench: Bench): Promise<number> {
+  const { rows } = await pool.query<{ receipts: string }>(
+    'SELECT count(*) AS receipts FROM admin_private.operations WHERE team_id = $1 AND app_id = $2',
+    [bench.teamId, bench.appId]
+  );
+  return Number(rows[0].receipts);
+}
+
+/** 经命令入口的执行路径：`POST /workspaces/:team/:app/commands`，带调用者的令牌，`actor` 为 null 时不带。 */
+export const adminEntry: CommandSender = {
+  send: async ({ context, bench, actor, command }) => {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (actor) headers['authorization'] = `Bearer ${tokenOf(actor)}`;
+    const response = await context.handler(
+      new Request(`http://golden.test/workspaces/${bench.teamId}/${bench.appId}/commands`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(command)
+      })
+    );
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  },
+  receipts: adminReceipts
+};
+
 /**
- * 经命令入口发一条命令（`POST /workspaces/:team/:app/commands`，带调用者的令牌）。`actor` 为 null 时不带令牌。
+ * 发一条命令，不录：经上下文给它的类型选的执行路径（{@link GoldenContext.senderOf}）。`actor` 为 null 时不带令牌。
  *
  * @returns 响应的状态与正文
  */
-export async function send(
+export function send(
   context: GoldenContext,
   bench: Bench,
   actor: Person | null,
   command: Record<string, unknown>
 ): Promise<Answer> {
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (actor) headers['authorization'] = `Bearer ${tokenOf(actor)}`;
-  const response = await context.handler(
-    new Request(`http://golden.test/workspaces/${bench.teamId}/${bench.appId}/commands`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(command)
-    })
-  );
-  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  return context.senderOf(String(command['type'])).send({ context, bench, actor, command });
 }
 
 /**
@@ -469,7 +509,7 @@ async function ownerRows(pool: pg.Pool, bench: Bench): Promise<Map<string, Map<s
 const keyed = (rows: readonly Row[], key: readonly string[]) =>
   new Map(rows.map(row => [key.map(column => String(row[column])).join('/'), row]));
 
-async function mark(context: GoldenContext, bench: Bench): Promise<Mark> {
+async function mark(context: GoldenContext, bench: Bench, receipts: CommandSender['receipts']): Promise<Mark> {
   const pool = context.db.pool;
   const scope = [bench.teamId, bench.appId];
   const { rows } = await pool.query<{
@@ -477,7 +517,6 @@ async function mark(context: GoldenContext, bench: Bench): Promise<Mark> {
     notice_seq: string;
     revision: string;
     audit_count: string;
-    receipts: string;
     messages: string[];
   }>(
     `SELECT
@@ -485,7 +524,6 @@ async function mark(context: GoldenContext, bench: Bench): Promise<Mark> {
        (SELECT coalesce(max(seq), 0) FROM admin_private.notifications WHERE team_id = $1 AND app_id = $2) AS notice_seq,
        (SELECT revision FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2) AS revision,
        (SELECT audit_count FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2) AS audit_count,
-       (SELECT count(*) FROM admin_private.operations WHERE team_id = $1 AND app_id = $2) AS receipts,
        ARRAY(SELECT id::text FROM realtime.messages WHERE topic = $3) AS messages`,
     [...scope, topicOf(bench)]
   );
@@ -510,7 +548,7 @@ async function mark(context: GoldenContext, bench: Bench): Promise<Mark> {
     noticeSeq: Number(row.notice_seq),
     revision: Number(row.revision),
     auditCount: Number(row.audit_count),
-    receipts: Number(row.receipts),
+    receipts: await receipts(pool, bench),
     messages: new Set(row.messages),
     rows: views
   };
@@ -571,7 +609,7 @@ const withoutDeltas = (name: string, row: Row): Row =>
   : row;
 
 /**
- * 发一条命令并录下它写下的东西（{@link recordWork} 经命令入口）。
+ * 发一条命令并录下它写下的东西（{@link recordWork}，经上下文给它的类型选的执行路径）。
  *
  * @param context - 录制的上下文
  * @param bench - 工作台
@@ -591,12 +629,13 @@ export function record(
     step,
     actor: actor ? `<${actor.name}>` : '<anonymous>',
     command: String(command['type']),
-    work: () => send(context, bench, actor, command)
+    work: () => send(context, bench, actor, command),
+    receipts: context.senderOf(String(command['type'])).receipts
   });
 }
 
-/** {@link recordWork} 的一步：名字、调用者与命令的占位，以及执行它的工作（交回响应）。 */
-export interface Work {
+/** {@link recordWork} 的一步：名字、调用者与命令的占位，执行它的工作（交回响应），以及它的回执到哪里数。 */
+export interface Work extends Pick<CommandSender, 'receipts'> {
   readonly step: string;
   readonly actor: string;
   readonly command: string;
@@ -618,10 +657,10 @@ export async function recordWork(
   bench: Bench,
   input: Work
 ): Promise<{ record: StepRecord; answer: Answer }> {
-  const before = await mark(context, bench);
+  const before = await mark(context, bench, input.receipts);
   const answer = await input.work();
   await labelServerIds(context, bench);
-  const after = await mark(context, bench);
+  const after = await mark(context, bench, input.receipts);
   const unlabelled = new Set<string>();
   const normalise = (value: unknown) => relabel(value, bench.labels, unlabelled);
   const rows = Object.fromEntries(
@@ -658,7 +697,7 @@ export async function recordWork(
  * @param bench - 工作台
  */
 export async function snapshot(context: GoldenContext, bench: Bench): Promise<Record<string, unknown>> {
-  const now = await mark(context, bench);
+  const now = await mark(context, bench, adminReceipts);
   const unlabelled = new Set<string>();
   const normalise = (value: unknown) => relabel(value, bench.labels, unlabelled);
   const shown = {
@@ -790,13 +829,14 @@ export class Session {
     this.steps.push(written);
     return answer;
   }
-  /** 录一步不经命令入口的工作（部署入口）：调用方把结果或错误换成响应的形状。 */
+  /** 录一步不经命令入口的工作（部署入口，回执在 Admin 的回执表）：调用方把结果或错误换成响应的形状。 */
   async work(name: string, actor: string, command: string, work: () => Promise<Answer>): Promise<Answer> {
     const { record: written, answer } = await recordWork(this.context, this.bench, {
       step: name,
       actor,
       command,
-      work
+      work,
+      receipts: adminReceipts
     });
     this.steps.push(written);
     return answer;
