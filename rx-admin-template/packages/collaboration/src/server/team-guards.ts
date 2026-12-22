@@ -14,6 +14,7 @@
 import {
   teamExtensionError,
   type TeamCommandHookContext,
+  type TeamCommitUploadCommand,
   type TeamJsonObject,
   type TeamPullCommandCheck
 } from '@aiao/rx-plugin-team/server';
@@ -23,7 +24,7 @@ import { taskRef } from '../team-commands/request.js';
 import { authorize, expected, mayManagePr, prFor } from './access.js';
 import { parseCommand } from './input.js';
 import { RetryCommand, type RefLock, type WorkspaceLoader } from './store.js';
-import type { AdminCommandStore } from './team-app-store.js';
+import type { AdminCommandStore, GuardedRequest } from './team-app-store.js';
 import { adminMessages, guarded, type LiftedCommandType } from './team-errors.js';
 import { adminCommandOf, type AdminPullMeta, type FinishedPullCommand, type PullCommandInput } from './team-finish.js';
 import { liftedGuards } from './team-rules.js';
@@ -452,6 +453,25 @@ export function adminMetaOf(check: TeamPullCommandCheck): AdminPullMeta {
   return declared;
 }
 
+/**
+ * 取出推送里 `meta.admin` 的请求指纹（X6）：推送的平台命令只有一种，`meta.admin` 恰好写明命令名与指纹。
+ *
+ * @param command - 平台解析过的推送
+ * @returns Admin 请求的指纹
+ * @throws TeamCommitError `invalid`（`ext:admin_meta`）
+ */
+export function uploadFingerprintOf({ meta }: Pick<TeamCommitUploadCommand, 'meta'>): string {
+  const declared = meta?.['admin'];
+  if (
+    !isObject(declared) ||
+    declared['type'] !== 'upload' ||
+    Object.keys(declared).length !== 2 ||
+    !metaRules.fingerprint(declared['fingerprint'])
+  )
+    throw teamExtensionError('invalid', 'ext:admin_meta', adminMessages.adminMeta);
+  return declared['fingerprint'] as string;
+}
+
 // ———————————————————————————————————————— 请求体翻回 Admin 命令 ————————————————————————————————————————
 
 const carries = (input: TeamJsonObject, ...fields: readonly string[]) =>
@@ -509,7 +529,7 @@ function runGuards(state: Workspace, user: Identity, command: FinishedPullComman
 
 /**
  * 平台写之前的 Admin 守卫（`beforePullCommand` 调它，见文件说明）。只读；状态只读一次，留在这次尝试的暂存里（`before` 与 `rules` 是同一份，
- * 后面的钩子不得改它）。
+ * 后面的钩子不得改它），翻回的命令、请求指纹与写明的修订号也留在那里（`request`），写附表与收尾接着用。
  *
  * @param context - 钩子的上下文
  * @param check - 平台交来的命令
@@ -537,6 +557,7 @@ export async function guardPullCommand(context: GuardContext, check: TeamPullCom
     return parsed as FinishedPullCommand;
   });
   const state = await rulesOf(loader, command, user);
-  Object.assign(app.scratch(), { before: state, rules: state });
+  const request: GuardedRequest = { command, fingerprint: meta.fingerprint, revision: meta.revision ?? null };
+  Object.assign(app.scratch(), { before: state, rules: state, request });
   guarded(() => runGuards(state, user, command, meta));
 }

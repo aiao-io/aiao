@@ -148,7 +148,8 @@ async function adminDesk() {
   });
   const desk = new TeamDesk<AdminCommandStore, AdminAppState>({
     database,
-    extension: adminTeamExtension({ quota: { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 } }),
+    extension: adminTeamExtension({ quota: { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 } })
+      .sideData,
     regenerateOnPush: true,
     schema: teamSchemaOf(assetSchema)
   });

@@ -56,7 +56,7 @@ const person = (name: string, domain = 'example.test'): Identity => ({
 });
 const full = rolePresets.admin;
 /** 平台命令带的 Admin 常设扩展（与命令入口同一个）。 */
-const platformExtension = adminTeamExtension({ quota: defaultQuota });
+const platformExtension = adminTeamExtension({ quota: defaultQuota }).sideData;
 
 /** 一个新工作台：初始管理员与它的团队（初始档缺省为需要审核）。 */
 async function workbench(name = 'team', protection: 'none' | 'review' = 'review') {

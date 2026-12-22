@@ -59,7 +59,6 @@ import {
   CollaborationError,
   demand,
   type ChangeSet,
-  type Check,
   type Command,
   type Environment,
   type Identity,
@@ -69,7 +68,6 @@ import {
   type Task,
   type Workspace
 } from '../model.js';
-import type { OverrideMark } from '../overrides.js';
 import { quotaLimits } from '../quota-limits.js';
 import { taskRef } from '../team-commands/request.js';
 import { authorize, prFor, taskFor } from './access.js';
@@ -86,9 +84,13 @@ import { stateChanges } from './state-changes.js';
 import { RetryCommand } from './store.js';
 import { adminKey, pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminErrorOf, adminRefusal, type TeamRefusalFacts } from './team-errors.js';
-import { adminTeamExtension, registrationFactsOf, uploadChainRules, type UploadRuleReads } from './team-extension.js';
 import {
-  currentPreview,
+  adminTeamExtension,
+  registrationFactsOf,
+  uploadChainRules,
+  type AdminTeamExtension
+} from './team-extension.js';
+import {
   finishedResult,
   noUsage,
   reloadedState,
@@ -98,6 +100,7 @@ import {
 } from './team-finish.js';
 import { rulesOf } from './team-guards.js';
 import { needsHistory } from './team-history.js';
+import type { UploadRuleReads } from './team-hook-reads.js';
 import { platformResolutionOf, recordIndexOf } from './team-keys.js';
 import {
   blockingDetails,
@@ -119,26 +122,27 @@ export interface LiftedScope {
 }
 
 /**
- * 包在常设扩展外面的阶段 C 扩展：钩子都委托给常设扩展；`afterCommand` 成功之后记下事件；`mapError` 在最后一次重试时把常设扩展交给
- * 重试的跨工作台商品标识冲突换成 `invalid`「商品的记录标识已被别的工作台占用」（详情 `reason: 'id-taken'`，同现行）。
+ * 包在常设扩展外面的阶段 C 扩展（X5）：钩子都委托给常设扩展只写附表的那一份（`sideData`）——守卫、收尾与 Admin 的回执由这个命令入口自己
+ * 做；`afterCommand` 成功之后记下事件；`mapError` 在最后一次重试时把常设扩展交给重试的跨工作台商品标识冲突换成 `invalid`「商品的记录标识
+ * 已被别的工作台占用」（详情 `reason: 'id-taken'`，同现行）。
  *
  * @param permanent - 常设扩展
  * @param scope - 这次请求的范围
  * @returns 交给平台引擎的扩展
  */
 export function liftedExtension(
-  permanent: TeamServerExtension<AdminAppStore>,
+  { sideData }: Pick<AdminTeamExtension, 'sideData'>,
   scope: LiftedScope
 ): TeamServerExtension<AdminAppStore> {
   return {
-    ...permanent,
+    ...sideData,
     afterCommand: async (context, event) => {
-      const effects = await permanent.afterCommand?.(context, event);
+      const effects = await sideData.afterCommand?.(context, event);
       scope.events.push(event);
       return effects;
     },
     mapError: error => {
-      const mapped = permanent.mapError?.(error) ?? null;
+      const mapped = sideData.mapError?.(error) ?? null;
       if (mapped !== 'transient' || !scope.lastAttempt) return mapped;
       return adminRefusal('invalid', '商品的记录标识已被别的工作台占用', { reason: 'id-taken' });
     }
@@ -261,19 +265,10 @@ interface Step {
   readonly pulls: TeamPullContext<AdminAppStore>;
   /** 平台的存储（读平台的 PR 修订号、分支名下的 PR 等） */
   readonly store: TeamPullStore;
-  /** 新预览的覆盖标注，按 PR 标识（调平台之前算好，扩展写 `candidate_meta` 时取） */
-  readonly histories: Map<string, readonly OverrideMark[]>;
   /** 新预览让重新打开的讨论（调平台之前算好，收尾时在 `next` 里打开），按 PR 标识 */
   readonly reopened: Map<string, readonly string[]>;
-  /** 一键合并在平台的一步里生成、附表还没写的预览的 Admin 检查（调平台之前按现行算好；没有算时为 null） */
-  pendingChecks: readonly Check[] | null;
   /** 这条命令有意不经平台（Admin 允许、平台不收的原地改状态，见 {@link stateSteps}）：没有平台的事件不是平台按回执重放 */
   local: boolean;
-  /**
-   * 一键合并那条 PR 的覆盖标注（调平台之前按现行算好；不是一键合并时为 null）。它的标识由平台生成、调平台之前不知道，这条命令又只建这一条
-   * PR，所以按命令记，不按 PR 标识记（{@link histories}）
-   */
-  oneStepOverrides: readonly OverrideMark[] | null;
   /** 这条命令累下的工作台用量（{@link deferredUsage}），收尾在版本行那条语句里累加 */
   readonly usage: AccruedUsage;
 }
@@ -324,7 +319,7 @@ export async function runLiftedCommand(run: LiftedRun, command: LiftedCommand): 
   return finished(step, command as FinishedCommand, scope.events);
 }
 
-/** 平台那一步的上下文：常设扩展带上调平台之前算好的覆盖标注，外包一层记事件；Admin 存储在这条命令里只给 `pull_meta` 加一次修订号。 */
+/** 平台那一步的上下文：常设扩展只写附表的那一份外包一层记事件；Admin 存储在这条命令里只给 `pull_meta` 加一次修订号。 */
 function stepOf(
   run: LiftedRun,
   partition: TeamCommitPartition,
@@ -332,37 +327,21 @@ function stepOf(
   store: TeamPullStore,
   scope: LiftedScope
 ): Step {
-  const histories = new Map<string, readonly OverrideMark[]>();
-  const permanent = adminTeamExtension({
-    quota: run.options.quota ?? defaultQuota,
-    history: made => {
-      const overrides = step.oneStepOverrides ?? histories.get(made.pullId);
-      if (overrides === undefined)
-        throw new Error(`the history of ${made.pullId} was not computed before the platform step`);
-      return { overrides };
-    },
-    pendingChecks: () => {
-      if (step.pendingChecks === null) throw new Error('a fresh preview was merged without its Admin checks');
-      return step.pendingChecks;
-    }
-  });
+  const { checks, quota = defaultQuota } = run.options;
+  const permanent = adminTeamExtension({ quota, ...(checks === undefined ? {} : { checks }) });
   const usage: AccruedUsage = noUsage();
   const app = oncePerCommand(deferredUsage(pgAdminAppStore(run.client), usage));
   const database = pgTeamBoundDatabase(run.client, (sql, mode) => (mode === 'write' ? app : pgAdminAppStore(sql)));
-  const step: Step = {
+  return {
     run,
     partition,
     before,
     pulls: { database, extension: liftedExtension(permanent, scope), userId: run.user.id, partition, now: run.env.now },
     store,
-    histories,
     reopened: new Map(),
-    pendingChecks: null,
     local: false,
-    oneStepOverrides: null,
     usage
   };
-  return step;
 }
 
 /** 会话里的数据模式登记由守卫预检拒绝（C12），从不调平台；别的命令都调平台、都交出事件。 */
@@ -476,9 +455,8 @@ async function branchPullIds(step: Step, taskId: string): Promise<string[]> {
 }
 
 /**
- * 新预览要读历史预览的部分（覆盖标注与重新打开的讨论，见 `team-extension.ts` 的 `CandidateHistory`）：要读时在调平台之前、在同一份三方
- * 输入上照现行的写法算好（`governance.ts` 的 `generatePreview()`，在状态的副本上），覆盖标注交给扩展写进 `candidate_meta`，重新打开的讨论
- * 留到收尾写进 `next`。
+ * 新预览让重新打开的讨论：要读历史预览时在调平台之前、在同一份三方输入上照现行的写法算好（`governance.ts` 的 `generatePreview()`，在状态的
+ * 副本上），留到收尾写进 `next`。覆盖标注由扩展自己算（`team-history.ts`）。
  *
  * @param step - 平台那一步的上下文
  * @param task - 来源分支
@@ -516,7 +494,6 @@ async function prepareHistory(
     checks: run.options.checks,
     quota: run.options.quota ?? defaultQuota
   });
-  step.histories.set(pr.id, preview.candidate.overrides);
   step.reopened.set(pr.id, preview.reopenedThreads);
 }
 
@@ -679,9 +656,7 @@ async function toReview(step: Step, command: LiftedCommand, prId: string): Promi
 
 /** 一键合并到主干（平台的 `mergeTeamBranch`：建 PR、生成预览与合并在平台的一步里）。 */
 async function mergeBranch(step: Step, command: Extract<LiftedCommand, { type: 'merge_branch' }>): Promise<void> {
-  const preview = await oneStepPreview(step, command);
-  step.pendingChecks = preview.checks;
-  step.oneStepOverrides = preview.overrides;
+  await demandOneStepMerge(step, command);
   const parsed = parseTeamSubmitCommand({
     operationId: command.operationId,
     sourceRef: taskRef(command.taskId),
@@ -967,10 +942,12 @@ function unknownCommand(command: never): never {
 
 /**
  * 一键合并的预览照现行算一遍（构建计划 C2 的守卫预检在一键合并上的延续，现行 `mergeIntoMain()`，在状态的副本上）：同字段冲突、检查不通过、
- * 没有改动按现行的先后与详情（至多 100 处，带记录的显示名）拒绝；通过时交回预览，它的 Admin 检查交给扩展（平台在一步里生成预览随即合并，
- * `candidate_meta` 要到命令末尾才写）。
+ * 没有改动按现行的先后与详情（至多 100 处，带记录的显示名）拒绝。平台自己那一步里的预览由扩展另判。
  */
-async function oneStepPreview(step: Step, command: Extract<LiftedCommand, { type: 'merge_branch' }>) {
+async function demandOneStepMerge(
+  step: Step,
+  command: Extract<LiftedCommand, { type: 'merge_branch' }>
+): Promise<void> {
   const { run, before } = step;
   const scratch = structuredClone(before);
   const task = taskFor(scratch, command.taskId);
@@ -998,13 +975,12 @@ async function oneStepPreview(step: Step, command: Extract<LiftedCommand, { type
     checks: run.options.checks,
     quota: run.options.quota ?? defaultQuota
   });
-  return currentPreview(scratch, prFor(scratch, pr.id));
 }
 
-/** 一键合并在平台上因冲突或检查被拒时 Admin 的详情：照现行再算一遍，取它的拒绝详情（{@link oneStepPreview}）。 */
+/** 一键合并在平台上因冲突或检查被拒时 Admin 的详情：照现行再算一遍，取它的拒绝详情（{@link demandOneStepMerge}）。 */
 async function oneStepReports(step: Step, command: Extract<LiftedCommand, { type: 'merge_branch' }>) {
   try {
-    await oneStepPreview(step, command);
+    await demandOneStepMerge(step, command);
     return {};
   } catch (error) {
     if (!(error instanceof CollaborationError)) throw error;

@@ -16,6 +16,7 @@ import type {
   TeamCandidateCommand,
   TeamCommandEvent,
   TeamCommandHookContext,
+  TeamCommitPartition,
   TeamJsonObject,
   TeamMergeCommand,
   TeamPolicyCommand,
@@ -46,7 +47,7 @@ import { signalOf } from './schema-deploy.js';
 import { settleAudit, settleNotices } from './settle.js';
 import { broadcastOf } from './signal.js';
 import { stateChanges } from './state-changes.js';
-import type { AdminCommandStore, QuotaMiss } from './team-app-store.js';
+import type { AdminAppStore, AdminCommandStore, QuotaMiss } from './team-app-store.js';
 import { adminRefusal } from './team-errors.js';
 import { candidatesOf, mergesOf, reviewsOf, stepsOf } from './team-events.js';
 import { adminResolutionOf } from './team-keys.js';
@@ -624,8 +625,25 @@ function refuseMissed(missed: QuotaMiss | null): void {
 }
 
 /**
- * 累加这条命令的用量：先是写入者的份额，再是版本行（之后事务里只剩版本行的写）。工作台的用量由这次累加越过 80% 时写「用量接近上限」，
- * 按版本行锁住之后读到的值与这次的增量判定，并发越线时只有越过的那一条写。
+ * 按上限条件累加一条命令累下的用量：先是写入者的份额，再是版本行（之后事务里只剩版本行的写，X28）。并发的写入先提交、累加之后越线时整笔
+ * 拒绝。
+ *
+ * @param scope - 可写的 Admin 存储与分区
+ * @param accrued - 累下的用量
+ * @throws TeamCommitError `ext:limit`
+ */
+export async function addAccrued(
+  { app, partition }: { readonly app: Pick<AdminAppStore, 'addUsage'>; readonly partition: TeamCommitPartition },
+  { versions, storage, members, cap }: AccruedUsage
+): Promise<void> {
+  for (const [userId, mine] of Object.entries(members))
+    refuseMissed(await app.addUsage(partition, { versions: 0, storage: 0 }, { userId, ...mine }, cap));
+  if (versions > 0 || storage > 0) refuseMissed(await app.addUsage(partition, { versions, storage }, null, cap));
+}
+
+/**
+ * 累加这条命令的用量（{@link addAccrued}）。工作台的用量由这次累加越过 80% 时写「用量接近上限」，按版本行锁住之后读到的值与这次的增量判定，
+ * 并发越线时只有越过的那一条写。
  *
  * @returns 写下的通知
  */
@@ -635,11 +653,9 @@ async function accrueUsage(
   next: Workspace,
   env: Environment
 ): Promise<Notice[]> {
-  const { versions, storage, members, cap } = accrued;
-  for (const [userId, mine] of Object.entries(members))
-    refuseMissed(await app.addUsage(partition, { versions: 0, storage: 0 }, { userId, ...mine }, cap));
+  const { versions, storage } = accrued;
+  await addAccrued({ app, partition }, accrued);
   if (versions === 0 && storage === 0) return [];
-  refuseMissed(await app.addUsage(partition, { versions, storage }, null, cap));
   const row = await app.workbench(partition);
   if (row === null) throw new Error(`workbench ${partition.teamId}/${partition.appId} vanished during the command`);
   const state = { ...next, usage: row.usage, quota: row.quota, notifications: [] as Notice[] };

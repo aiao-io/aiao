@@ -1,62 +1,65 @@
 /**
- * @fileoverview 平台扩展点上常设的 Admin 扩展（ADMIN-US-290 阶段 C，构建计划 C3、§5、T12）。
+ * @fileoverview 平台扩展点上常设的 Admin 扩展（ADMIN-US-290 阶段 C、E2，构建计划 §3.2、T19～T21）。
  *
- * 只认钩子的上下文与平台的事件，不依赖哪一次请求，阶段 E2 原样挂到平台的命令入口上（`teamCommitHandler` 的 `extension`）。Admin 的规则
- * 在平台的同一个事务、同一把锁之下成立：
- * - `beforeUpload`：F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，再版本链），都在任何写入之前；
+ * 只认钩子的上下文与平台的事件，不依赖哪一次请求，挂到平台的命令入口上（`teamCommitHandler` 的 `extension`）就承担整条命令。Admin 的规则在
+ * 平台的同一个事务、同一把锁之下成立：
+ * - `beforePullCommand`：变更请求与主干保护的守卫（`team-guards.ts`），在任何校验与写入之前；
+ * - `beforeUpload`：推送先核对 `meta.admin` 与 Admin 自己解释的字段，再按 F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，再版本链）；
  * - `beforeOpenPull`、`pullSteward`、`excludedReviewers`、`mergeBlockers`、`beforeReplay`：建 PR 与重开、掌舵人是分支的当前所有者、
  *   历任所有者与版本作者回避、按分支与来源链延续的退回修改与必须处理的讨论、来源链过长、平台查不出而 Admin 查得出的检查；
- * - `afterCommand`：写 Admin 的附表（`pull_meta`、`candidate_meta`、`review_meta`）、分支登记、用量与合并的变更日志；只有审核权的成员
- *   刷新出有冲突的预览、并发写入越过配额时整笔拒绝；
+ * - `afterCommand`：写 Admin 的附表（`team-side-data.ts`），再收尾（`team-finish.ts`：通知、审计、用量、版本行与广播），交回 Admin 的结果；
  * - `mapError`：公开商品的发布触发器（`ZA282`）与跨工作台的商品标识冲突；`mergeMessage`：`Merge <标题>`。
  *
- * 规则都调 `team-rules.ts`（引擎与阶段 C 的守卫预检用的同一份）。拒绝经 `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与
- * 详情交出。阶段 C 的命令入口另包一层（`lifted-commands.ts`）记事件、处理最后一次重试。
+ * 不带 `meta.admin` 的平台调用不能走守卫与收尾，它们用 {@link AdminTeamExtension.sideData}（X5）。规则都调 `team-rules.ts`（引擎与阶段 C 的
+ * 守卫预检用的同一份）。拒绝经 `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与详情交出。
  */
 import type { TeamCandidate, TeamExtensionBlocker, TeamPull, TeamRecordKey } from '@aiao/rx-plugin-team';
-import {
-  type TeamCommandEvent,
-  type TeamCommandHookContext,
-  type TeamCommitPartition,
-  type TeamCommitUploadCommand,
-  type TeamHookReads,
-  type TeamJsonObject,
-  type TeamMemberState,
-  type TeamPullHookContext,
-  type TeamPullStatusView,
-  type TeamRecord,
-  type TeamRecordDelta,
-  type TeamServerExtension
+import type {
+  TeamCommandEffects,
+  TeamCommandEvent,
+  TeamCommandHookContext,
+  TeamCommitPartition,
+  TeamHookReads,
+  TeamMemberState,
+  TeamPullHookContext,
+  TeamPullStatusView,
+  TeamServerExtension
 } from '@aiao/rx-plugin-team/server';
-import { serializeCommitExchangeRecord, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
+import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { lineageBlockers, lineageLimit, lineageOf, lineageTooLong, type BlockingReview } from '../approval.js';
 import { applyChanges, revertChanges } from '../changes.js';
-import { checkMerged } from '../checks.js';
 import {
-  CollaborationError,
   demand,
   permissions,
   type ChangeSet,
-  type Check,
   type Commit,
   type CommitMeta,
-  type DataRow,
   type Member,
   type PullRequest,
-  type QuotaSettings,
   type Records,
-  type SchemaManifest,
-  type Value
+  type Workspace
 } from '../model.js';
-import type { OverrideMark } from '../overrides.js';
-import { isMissing, schemaModel, uniqueKey, type EntityModel, type RecordField } from '../schema.js';
+import { taskRef } from '../team-commands/request.js';
 import { editTask } from './access.js';
-import { commitBytes, quotaGuard } from './quota.js';
-import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
-import { adminRefusal, guarded, refusalOf } from './team-errors.js';
-import { candidatesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
-import { needsHistory, touchedKeys, trunkSeqOf } from './team-history.js';
-import { adminChangesOf, adminConflictOf, adminRecordsOf, adminResolutionOf } from './team-keys.js';
+import { demandUploadFields } from './input.js';
+import { quotaGuard } from './quota.js';
+import { RetryCommand } from './store.js';
+import type { AdminAppStore, AdminCommandStore, GuardedRequest, TeamTaskRow } from './team-app-store.js';
+import { adminChecksOf } from './team-checks.js';
+import { adminRefusal, guarded } from './team-errors.js';
+import { addAccrued, finishCommand } from './team-finish.js';
+import { guardPullCommand, rulesOf, uploadFingerprintOf } from './team-guards.js';
+import { touchedKeys, trunkSeqOf } from './team-history.js';
+import {
+  adminUploadOf,
+  branchOf,
+  schemaOf,
+  taskOf,
+  workbenchOf,
+  type AdminUpload,
+  type UploadRuleReads
+} from './team-hook-reads.js';
+import { adminRecordsOf } from './team-keys.js';
 import {
   acceptedChain,
   assertNotSucceeded,
@@ -68,40 +71,30 @@ import {
   uploadTaskGuards,
   type RegistrationFacts
 } from './team-rules.js';
-import { teamValueTypeOf } from './team-schema.js';
+import { replacePulls, revisePulls, writeSideData, type PullTouch, type SideDataOptions } from './team-side-data.js';
+
+/** {@link adminTeamExtension} 的选项：部署级的配额设置与部署注入的特殊业务检查。 */
+export type AdminExtensionOptions = SideDataOptions;
 
 /**
- * 新预览要读历史预览才算得出的部分（ADMIN-US-290 阶段 C，S5）：接替过的分支「覆盖了主干的更新」的标注。阶段 C 的命令入口在调平台之前、
- * 在同一份三方输入上算好（`lifted-commands.ts`），重新打开锚定的讨论也由它写。
+ * 常设扩展，另带只写附表的一份（X5）。挂在平台命令入口上的是它自己：每条命令都要写明 Admin 操作，收尾也由它做。
  */
-export type CandidateHistory = (made: TeamCandidateMade) => { readonly overrides: readonly OverrideMark[] };
-
-/** {@link adminTeamExtension} 的选项。 */
-export interface AdminExtensionOptions {
-  /** 部署级的配额设置（`config.ts` 的 `quotaSettings()`） */
-  readonly quota: QuotaSettings;
+export interface AdminTeamExtension extends TeamServerExtension<AdminCommandStore> {
   /**
-   * 新预览的历史部分（见 {@link CandidateHistory}）：来源分支接替过（原起点不是起点）或这条 PR 有已解决、锚定到记录的必须处理讨论时才
-   * 用到。不给时遇到这两种情形直接报错，不猜成空。
+   * 同一份规则与附表，没有守卫、不核对 `meta.admin`、不收尾：给自己做守卫与收尾、不写明 Admin 操作的平台调用——阶段 C 的命令入口
+   * （`lifted-commands.ts`）与接替登记里的改指来源（`pg-workspace.ts`）。只要阶段 C 的附表存储。不能挂在平台的命令入口上：谁都能直接调它，
+   * 守卫不能省。
    */
-  readonly history?: CandidateHistory;
-  /**
-   * 同一条组合命令里刚生成、`candidate_meta` 还没写的预览的 Admin 检查（一键合并：平台在一步里生成预览随即合并，附表在命令末尾的
-   * `afterCommand` 才写）。阶段 C 的命令入口在调平台之前按现行的写法算好交进来；不给时遇到这种预览直接报错。
-   */
-  readonly pendingChecks?: (candidate: TeamCandidate) => readonly Check[];
+  readonly sideData: TeamServerExtension<AdminAppStore>;
 }
 
-/** 分支的引用前缀：Admin 的分支都是 `tasks/<分支>`。 */
-const branchPrefix = 'tasks/';
 /** 沿来源分支往回走、读主干合并记录时至多的步数（平台读任务链的同一个上限）。 */
 const chainLimit = 10_000;
 
-/** 引用对应的分支标识；不是 Admin 的分支即「请求字段不合法」。 */
-function branchOf(ref: string): string {
-  if (!ref.startsWith(branchPrefix)) refusalOf(new CollaborationError('invalid', '请求字段不合法'));
-  return ref.slice(branchPrefix.length);
-}
+/** `beforeUpload` 的上下文。 */
+type UploadContext<X> = Parameters<NonNullable<TeamServerExtension<X>['beforeUpload']>>[0];
+
+// ———————————————————————————————————————— 推送之前 ————————————————————————————————————————
 
 /** 平台的成员状态翻成 Admin 的有效成员（平台只交出有效成员）。 */
 const memberOf = (state: TeamMemberState): Member => ({
@@ -125,40 +118,6 @@ const writerOf = (userId: string): Member => ({
   generation: 0,
   active: true
 });
-
-/** 上传里的登记信息（`meta.register`）：分支名、起点与原起点；不带为 `null`，形状不对即「请求字段不合法」。 */
-function registrationOf(meta: TeamJsonObject | undefined) {
-  const register = meta?.['register'];
-  if (register === undefined || register === null) return null;
-  const record = register as Record<string, unknown>;
-  const valid =
-    typeof register === 'object' &&
-    !Array.isArray(register) &&
-    typeof record['name'] === 'string' &&
-    record['name'].trim().length > 0 &&
-    typeof record['base'] === 'string' &&
-    (record['originBase'] === undefined || record['originBase'] === null || typeof record['originBase'] === 'string');
-  if (!valid) refusalOf(new CollaborationError('invalid', '请求字段不合法'));
-  return {
-    name: record['name'] as string,
-    base: record['base'] as string,
-    originBase: (record['originBase'] ?? null) as string | null
-  };
-}
-
-/** 平台的上传翻成 Admin 的上传命令（守卫读它）。没有预期头也没有登记信息时，空的预期头不等于任何分支头，守卫按预期头不对回答。 */
-function adminUploadOf(command: TeamCommitUploadCommand) {
-  const register = registrationOf(command.meta);
-  return {
-    type: 'upload' as const,
-    operationId: command.operationId,
-    taskId: branchOf(command.ref),
-    expectedHead: command.expectedHead ?? register?.base ?? '',
-    commits: command.commits.map(serializeCommitExchangeRecord) as Commit[],
-    register
-  };
-}
-type AdminUpload = ReturnType<typeof adminUploadOf>;
 
 /**
  * 首次登记的两项（扩展的 `beforeUpload` 与阶段 C 命令入口的守卫预检共用）：起点在主干第一父链上（读得到它所在的主干序号），原起点（有时）
@@ -232,106 +191,8 @@ async function chainFacts(
   return { existing, path, content: trunk, carriesMerged: false };
 }
 
-/**
- * Admin 形状的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干（同阶段 C 之前的
- * `merge-inputs.ts`）：
- * 1. 改动过的记录取值涉及的唯一键（持有者读整行，都是受牵连的记录）与关联目标，引用了改动记录的记录（也是受牵连的记录）；
- * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
- */
-async function adminChecksOf(
-  reads: TeamHookReads,
-  partition: TeamCommitPartition,
-  schema: SchemaManifest,
-  delta: TeamRecordDelta
-): Promise<Check[]> {
-  const model = schemaModel(schema);
-  const after = [...delta.inserts, ...delta.updates.map(update => update.after)];
-  const merged = adminRecordsOf(after);
-  const touched = new Set([...after, ...delta.deletes].map(record => record.entityId));
-  const related: Records = {};
-  const known = new Set(touched);
-  const suspects = new Set<string>();
-  const holders: Record<string, string[]> = {};
-  const relate = (records: readonly TeamRecord[], suspect: boolean) => {
-    for (const record of records.filter(item => !touched.has(item.entityId))) {
-      Object.assign(related, adminRecordsOf([record]));
-      known.add(record.entityId);
-      if (suspect) suspects.add(record.entityId);
-    }
-  };
-  /** 唯一键在主干里的持有者；`suspect` 时持有者整行读进来、算受牵连的记录。读过的键不再读。 */
-  const loadHolders = async (entity: EntityModel, field: RecordField, value: Value, suspect: boolean) => {
-    const key = uniqueKey(entity.entity, field, value);
-    if (Object.hasOwn(holders, key)) return;
-    const found = await reads.findRecords(partition, entity, field.name, [value], teamValueTypeOf(field));
-    holders[key] = found.map(record => record.entityId).sort();
-    if (suspect) relate(found, true);
-  };
-  /** 一行要的跨记录数据：唯一键的持有者与关联目标（读过的、改动过的不再读）。 */
-  const preload = async (row: DataRow, suspect: boolean) => {
-    const entity = model.entity(row.entity);
-    for (const field of entity?.fields ?? []) {
-      const value = row.fields[field.name];
-      if (entity === undefined || isMissing(value)) continue;
-      if (field.descriptor.unique) await loadHolders(entity, field, value, suspect);
-      const target = field.target === undefined ? undefined : model.entity(field.target);
-      if (target === undefined || typeof value !== 'string' || known.has(value)) continue;
-      known.add(value);
-      relate(
-        await reads.readRecords(partition, [{ namespace: target.namespace, entity: target.entity, entityId: value }]),
-        false
-      );
-    }
-  };
-  for (const row of Object.values(merged)) await preload(row, true);
-  const changedEntities = new Set([...after, ...delta.deletes].map(record => record.entity));
-  for (const entity of model.entities)
-    for (const field of entity.fields.filter(item => item.target !== undefined && changedEntities.has(item.target)))
-      relate(await reads.findRecords(partition, entity, field.name, [...touched]), true);
-  // 第二轮：受牵连的记录自己的唯一键与关联目标
-  for (const id of [...suspects]) await preload(related[id], false);
-  return checkMerged(schema, {
-    touched: [...touched].sort(),
-    merged,
-    related,
-    known: [...known],
-    suspects: [...suspects],
-    holders
-  });
-}
-
-/** 工作台的 Admin 行；没有初始化即内部错误。 */
-async function workbenchOf(app: AdminAppStore, partition: TeamCommitPartition) {
-  const row = await app.workbench(partition);
-  if (row === null) throw new Error(`workbench ${partition.teamId}/${partition.appId} has no Admin row`);
-  return row;
-}
-
-/** 工作台当前版本的 Admin 清单；`schema_meta` 缺了即内部错误。 */
-async function schemaOf(
-  app: AdminAppStore,
-  reads: UploadRuleReads,
-  partition: TeamCommitPartition
-): Promise<SchemaManifest> {
-  const workbench = await reads.readWorkbench(partition);
-  if (workbench === null) throw new Error(`partition ${partition.teamId}/${partition.appId} has no workbench`);
-  const schema = await app.schema(partition, workbench.schema.version);
-  if (schema === null) throw new Error(`schema_meta v${workbench.schema.version} is missing`);
-  return schema;
-}
-
-/** 分支登记行；没有即内部错误（PR 的来源都已登记）。 */
-async function taskOf(app: AdminAppStore, partition: TeamCommitPartition, taskId: string): Promise<TeamTaskRow> {
-  const [task] = await app.tasks(partition, [taskId]);
-  if (task === undefined) throw new Error(`branch ${taskId} is not registered`);
-  return task;
-}
-
 /** 上传的守卫、配额与版本链，按 F5 的先后（见文件说明）。 */
-async function beforeUpload(
-  options: AdminExtensionOptions,
-  context: Parameters<NonNullable<TeamServerExtension<AdminAppStore>['beforeUpload']>>[0]
-): Promise<void> {
+async function uploadRules(options: AdminExtensionOptions, context: UploadContext<AdminAppStore>): Promise<void> {
   const { app, reads, partition, userId, command, current, trunk } = context;
   // 主干只收空的根（平台的 protected_ref 已判过），Admin 的初始化另写它；这里不再拦
   if (command.ref === trunk) return;
@@ -353,8 +214,27 @@ async function beforeUpload(
   await uploadChainRules(options, { app, reads, partition, userId }, upload);
 }
 
-/** 上传的规则读得到的平台内容：钩子的读法去掉重算候选的那一种（上传用不到，阶段 C 的守卫预检也就不必在平台存储上补它）。 */
-export type UploadRuleReads = Omit<TeamHookReads, 'readCandidateDelta'>;
+/**
+ * 平台的命令入口上推送之前：核对 `meta.admin`（X6）与 Admin 自己解释的字段，按规则判（{@link uploadRules}），再把推送之前的状态与翻好的命令
+ * 留在这次尝试的暂存里，收尾据此算命令前后的差异。推送主干的根不是 Admin 的命令，都不做。
+ */
+async function guardUpload(options: AdminExtensionOptions, context: UploadContext<AdminCommandStore>): Promise<void> {
+  const { app, partition, userId, command, current, trunk } = context;
+  if (command.ref === trunk) return;
+  const fingerprint = uploadFingerprintOf(command);
+  const { operationId, meta } = command;
+  const register = meta?.['register'] ?? null;
+  guarded(() => demandUploadFields({ operationId, taskId: branchOf(command.ref), register }));
+  await uploadRules(options, context);
+  // 平台紧接着以 source_merged 拒绝，不会走到收尾
+  if (current?.squashedBy !== undefined) return;
+  const upload = adminUploadOf(command);
+  const loader = app.loader(partition);
+  if (!(await loader.workbench())) throw new Error(`workbench ${partition.teamId}/${partition.appId} has no Admin row`);
+  const state = await rulesOf(loader, upload, { id: userId });
+  const request: GuardedRequest = { command: upload, fingerprint, revision: null };
+  Object.assign(app.scratch(), { before: state, rules: state, request });
+}
 
 /** {@link uploadChainRules} 读写的范围：Admin 存储、平台的读取、分区与上传者。 */
 export interface UploadRuleScope {
@@ -374,7 +254,7 @@ export interface UploadRuleScope {
  * @param upload - 预期的分支头（首次推送是声明的起点）与版本链
  */
 export async function uploadChainRules(
-  options: AdminExtensionOptions,
+  options: Pick<AdminExtensionOptions, 'quota'>,
   scope: UploadRuleScope,
   upload: { readonly expectedHead: string; readonly commits: Commit[] }
 ): Promise<void> {
@@ -392,6 +272,8 @@ export async function uploadChainRules(
   const schema = await schemaOf(app, reads, partition);
   guarded(() => acceptedChain({ schema }, user, upload.expectedHead, upload.commits, chain));
 }
+
+// ———————————————————————————————————————— 变更请求 ————————————————————————————————————————
 
 /** 建 PR 与重开：调用者是分支所有者且有 edit（建），分支没被接替、没归档或删除，有已推送的版本（建）。 */
 async function beforeOpenPull(
@@ -455,7 +337,7 @@ async function lineageBlocking(
   const reviews: BlockingReview[] = [];
   for (const id of chain) {
     const prs: Pick<PullRequest, 'id' | 'status'>[] = [];
-    for (const pullId of await app.pullIdsOf(partition, `${branchPrefix}${id}`)) {
+    for (const pullId of await app.pullIdsOf(partition, taskRef(id))) {
       const pull = await reads.readPull(partition, pullId);
       if (pull === null) throw new Error(`pull ${pullId} vanished`);
       prs.push({ id: pull.pullId, status: statusOf(pull) });
@@ -503,26 +385,26 @@ async function mergeBlockers(
     found.push({ reason: 'ext:required_thread', details: { threads: blocking.threads.map(thread => thread.id) } });
   const candidate = status.candidate;
   if (candidate !== null && status.current && candidate.findings.length === 0) {
-    const checks = await adminChecksCount(options, app, partition, candidate);
+    const checks = await adminChecksCount(options, context, candidate);
     if (checks > 0) found.push({ reason: 'ext:checks', details: { count: checks } });
   }
   return found;
 }
 
 /**
- * 当前预览的 Admin 检查有几条：读 `candidate_meta`；同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并）问
- * {@link AdminExtensionOptions.pendingChecks}，没给即报错，不当成没有检查。
+ * 当前预览的 Admin 检查有几条：读 `candidate_meta`；同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并）照写附表
+ * 的同一份算法当场算（X9）。
  */
 async function adminChecksCount(
   options: AdminExtensionOptions,
-  app: AdminAppStore,
-  partition: TeamCommitPartition,
-  candidate: TeamCandidate
+  { app, reads, partition }: TeamPullHookContext<AdminAppStore>,
+  { pullId, candidateId }: TeamCandidate
 ): Promise<number> {
-  const meta = (await app.candidateMeta(partition, [candidate.candidateId]))[candidate.candidateId];
+  const meta = (await app.candidateMeta(partition, [candidateId]))[candidateId];
   if (meta !== undefined) return meta.checks.length;
-  if (options.pendingChecks === undefined) throw new Error(`candidate ${candidate.candidateId} has no Admin side row`);
-  return options.pendingChecks(candidate).length;
+  const schema = await schemaOf(app, reads, partition);
+  const delta = await reads.readCandidateDelta(partition, pullId, candidateId);
+  return (await adminChecksOf(reads, partition, schema, delta, options.checks)).length;
 }
 
 /** 回避名单：分支的当前与历任所有者、版本作者，以及当前候选里手动填写过取值的生成者。 */
@@ -542,202 +424,60 @@ async function excludedReviewers(
 
 // ———————————————————————————————————————— afterCommand ————————————————————————————————————————
 
-/** 一条事件里写附表时的簿记：这条事件里新建的 PR（修订号从 0 起，只有合并再加一）与已加过一的 PR。 */
-interface EventBooks {
-  readonly created: Set<string>;
-  readonly bumped: Set<string>;
+/** 推送主干的根：不是 Admin 的命令，附表与收尾都不做（工作台由初始化另写）。 */
+const isTrunkUpload = async (
+  { reads, partition }: Pick<TeamCommandHookContext<AdminAppStore>, 'reads' | 'partition'>,
+  event: TeamCommandEvent
+): Promise<boolean> => event.command === 'upload' && event.input.ref === (await reads.readTrunk(partition));
+
+/**
+ * 推送要改的变更请求与推送之前读到的对得上。推送不锁名下没在审核的那几条：读过之后又多了一条、或审核中的换了一条时整笔重来（同阶段 C 的命令
+ * 入口），不按过时的状态拼结果与通知。
+ */
+function demandSamePulls(
+  before: Workspace,
+  event: Extract<TeamCommandEvent, { readonly command: 'upload' }>,
+  touches: readonly PullTouch[]
+): void {
+  const taskId = branchOf(event.input.ref);
+  const known = Object.values(before.prs).filter(pr => pr.taskId === taskId);
+  const reviewing = known.find(pr => pr.status === 'review')?.id;
+  const same = touches.length === known.length && touches.every(({ pullId }) => known.some(pr => pr.id === pullId));
+  if (!same || event.regenerated?.pull.pullId !== reviewing) throw new RetryCommand('PRs of the task changed');
 }
 
-/** 改一行 `pull_meta`：按需加一（同一条事件里至多一次；这条事件新建的 PR 只有合并才加），按需换当前预览。 */
-async function touchPull(
-  context: TeamCommandHookContext<AdminAppStore>,
-  books: EventBooks,
-  pullId: string,
-  change: { readonly bump: 'merge' | 'step'; readonly candidateId?: string | null }
-): Promise<void> {
-  const { app, partition } = context;
-  const meta = (await app.pullMeta(partition, [pullId]))[pullId];
-  if (meta === undefined) throw new Error(`pull ${pullId} has no pull_meta`);
-  const skip = books.bumped.has(pullId) || (change.bump === 'step' && books.created.has(pullId));
-  if (!skip) books.bumped.add(pullId);
-  await app.putPullMeta(partition, pullId, {
-    revision: skip ? meta.revision : meta.revision + 1,
-    candidateId: change.candidateId === undefined ? meta.candidateId : change.candidateId,
-    subscribers: meta.subscribers
+/**
+ * 平台的命令入口上命令写完之后：附表、新预览的历史部分，再收尾，`output` 是 Admin 的结果。守卫留下的状态与命令一定在，没有说明这条命令绕过
+ * 了守卫，按内部错误处理，整笔回滚。
+ */
+async function finishOnPlatform(
+  options: AdminExtensionOptions,
+  context: TeamCommandHookContext<AdminCommandStore>,
+  event: TeamCommandEvent
+): Promise<TeamCommandEffects | undefined> {
+  if (await isTrunkUpload(context, event)) return undefined;
+  const { before, request } = context.app.scratch();
+  if (before === null || request === undefined)
+    throw new Error(`the platform command ${event.command} reached afterCommand without its Admin guard`);
+  const { command, fingerprint, revision } = request;
+  const { accrued, reopened } = await writeSideData(options, context, event, async touches => {
+    if (event.command === 'upload') demandSamePulls(before, event, touches);
+    await revisePulls(context, touches, revision);
   });
+  const { quota } = options;
+  const input = { before, command, fingerprint, events: [event], reopened, accrued, quota };
+  return { output: await finishCommand(context, input) };
 }
 
-/** 新候选的 `candidate_meta`：Admin 形状的选择、冲突、变更与检查，接替过的分支另带覆盖标注（见 {@link CandidateHistory}）。 */
-async function candidateMetaOf(
+/** 只写附表的路径上命令写完之后：附表，最后是用量；重新打开讨论与收尾由调用方做。 */
+async function sideDataOnly(
   options: AdminExtensionOptions,
   context: TeamCommandHookContext<AdminAppStore>,
-  made: TeamCandidateMade
+  event: TeamCommandEvent
 ): Promise<void> {
-  const { app, reads, partition } = context;
-  const pull = await reads.readPull(partition, made.pullId);
-  if (pull === null) throw new Error(`pull ${made.pullId} vanished`);
-  const task = await taskOf(app, partition, branchOf(pull.sourceRef));
-  const historic = needsHistory(task, await app.threads(partition, [made.pullId]));
-  // 覆盖了主干的更新与重新打开锚定的讨论要读历史预览的内容：没有交进来就直接报错，不猜成空
-  if (historic && options.history === undefined)
-    throw new Error(`the preview of ${made.pullId} needs earlier previews, which this extension was not given`);
-  const overrides = historic && options.history !== undefined ? options.history(made).overrides : [];
-  const schema = await schemaOf(app, reads, partition);
-  await app.putCandidateMeta(partition, made.candidate.candidateId, {
-    resolutions: made.candidate.resolutions.map(adminResolutionOf),
-    conflicts: made.candidate.conflicts.map(adminConflictOf),
-    checks: await adminChecksOf(reads, partition, schema, made.delta),
-    changes: adminChangesOf(made.delta),
-    overrides: [...overrides]
-  });
-}
-
-/** 上传之后：首次推送登记分支、版本作者、用量（并发越线即拒）与分支名下各条 PR 的 `pull_meta`。 */
-async function afterUpload(
-  options: AdminExtensionOptions,
-  context: TeamCommandHookContext<AdminAppStore>,
-  books: EventBooks,
-  step: Extract<TeamStepEvent, { readonly command: 'upload' }>
-): Promise<void> {
-  const { app, reads, partition, userId } = context;
-  if (step.input.ref === (await reads.readTrunk(partition))) return;
-  const upload = adminUploadOf(step.input);
-  if (step.previous === null && upload.register !== null)
-    await app.registerTask(partition, {
-      id: upload.taskId,
-      name: upload.register.name,
-      ownerId: userId,
-      base: upload.register.base,
-      originTaskId: null,
-      succeededFrom: null,
-      originBase: declaredOrigin(upload),
-      archivedAt: null,
-      deletedAt: null,
-      stateRevision: 0,
-      stateChangedAt: null,
-      stateChangedBy: null,
-      pastOwners: [userId],
-      versionAuthors: [],
-      transfer: null
-    });
-  await app.addVersionAuthor(partition, upload.taskId, userId);
-  const bytes = step.fresh.reduce((sum, commit) => sum + commitBytes(commit), 0);
-  const workbench = await workbenchOf(app, partition);
-  const usage = {
-    quota: workbench.quota,
-    usage: workbench.usage,
-    memberUsage: { [userId]: await app.memberUsage(partition, userId) }
-  };
-  const limits = guarded(() => quotaGuard(usage, userId, step.fresh, options.quota));
-  // 权威的一次：按上限条件累加，并发的写入先提交、越线时整笔拒绝（同现行写回的条件累加）
-  const missed = await app.addUsage(
-    partition,
-    { versions: 0, storage: bytes },
-    { userId, versions: step.fresh.length, bytes },
-    limits
-  );
-  if (missed !== null) refusalOf(new CollaborationError('limit', '超过工作台的配额', { ...missed }));
-  const regenerated = step.regenerated;
-  for (const pullId of await app.pullIdsOf(partition, step.input.ref))
-    await touchPull(context, books, pullId, {
-      bump: 'step',
-      candidateId: regenerated?.pull.pullId === pullId ? regenerated.candidate.candidateId : null
-    });
-}
-
-/** 合并之后：变更日志、主干版本数与存储、`pull_meta` 加一。 */
-async function afterMerge(
-  context: TeamCommandHookContext<AdminAppStore>,
-  books: EventBooks,
-  step: Extract<TeamStepEvent, { readonly command: 'merge' }>
-): Promise<void> {
-  const { app, reads, partition } = context;
-  const head = step.result.mergeCommitId;
-  const row = (record: TeamRecord | undefined) =>
-    record === undefined ? null : adminRecordsOf([record])[record.entityId];
-  const { inserts, updates, deletes } = step.delta;
-  const records = [
-    ...inserts.map(record => ({ id: record.entityId, before: null, after: row(record) })),
-    ...updates.map(({ before, after }) => ({ id: after.entityId, before: row(before), after: row(after) })),
-    ...deletes.map(record => ({ id: record.entityId, before: row(record), after: null }))
-  ].sort((a, b) =>
-    a.id < b.id ? -1
-    : a.id > b.id ? 1
-    : 0
-  );
-  await app.appendChanges(partition, { head, records });
-  const [commit] = await reads.readCommitRecords(partition, [head]);
-  if (commit === undefined) throw new Error(`merge commit ${head} vanished`);
-  await app.addUsage(partition, { versions: 1, storage: commitBytes(commit) }, null);
-  await touchPull(context, books, step.before.pullId, { bump: 'merge' });
-}
-
-/** 只有审核权的成员刷新出有冲突的预览：整笔拒绝，留给分支所有者处理（构建计划 F4）。 */
-async function refreshGuard(
-  context: TeamCommandHookContext<AdminAppStore>,
-  step: Extract<TeamStepEvent, { readonly command: 'candidate' }>
-) {
-  const { app, partition, caller } = context;
-  if (caller === null || step.result.conflicts.length === 0) return;
-  const task = await taskOf(app, partition, branchOf(step.before.sourceRef));
-  const manages =
-    (task.ownerId === caller.userId && caller.permissions.includes('edit')) || caller.permissions.includes('merge');
-  if (!manages) refusalOf(new CollaborationError('conflict', '还有未解决的冲突'));
-}
-
-/** 一个单步的附表。 */
-async function afterStep(
-  options: AdminExtensionOptions,
-  context: TeamCommandHookContext<AdminAppStore>,
-  books: EventBooks,
-  event: TeamCommandEvent,
-  step: TeamStepEvent
-): Promise<void> {
-  const { app, reads, partition } = context;
-  switch (step.command) {
-    case 'upload':
-      return afterUpload(options, context, books, step);
-    case 'create':
-      books.created.add(step.result.pullId);
-      return app.putPullMeta(partition, step.result.pullId, {
-        revision: 0,
-        candidateId: null,
-        subscribers: [step.result.authorId]
-      });
-    case 'candidate':
-      if (event.command === 'candidate') await refreshGuard(context, step);
-      return touchPull(context, books, step.before.pullId, { bump: 'step', candidateId: step.result.candidateId });
-    case 'merge':
-      return afterMerge(context, books, step);
-    case 'close':
-    case 'reopen':
-    case 'draft':
-    case 'retarget':
-      return touchPull(context, books, step.before.pullId, { bump: 'step', candidateId: null });
-    case 'edit':
-    case 'auto_merge':
-      return touchPull(context, books, step.before.pullId, { bump: 'step' });
-    case 'review': {
-      const dismiss = step.input.verdict === 'dismiss';
-      await app.putReviewMeta(partition, step.pull.pullId, step.result.seq, {
-        id: app.newId(),
-        source: dismiss ? null : await reads.readHead(partition, step.pull.sourceRef),
-        revision: step.input.expectedRevision + 1,
-        stageId: ''
-      });
-      return;
-    }
-    case 'policy':
-    case 'schema':
-      return;
-    default:
-      return unknownStep(step);
-  }
-}
-
-/** 新的单步种类：编译期报出来。 */
-function unknownStep(step: never): never {
-  throw new Error(`unknown team step ${JSON.stringify(step)}`);
+  if (await isTrunkUpload(context, event)) return;
+  const { accrued } = await writeSideData(options, context, event, touches => replacePulls(context, touches));
+  await addAccrued(context, accrued);
 }
 
 // ———————————————————————————————————————— mapError ————————————————————————————————————————
@@ -761,18 +501,17 @@ function mapError(error: unknown): ReturnType<NonNullable<TeamServerExtension<Ad
 /**
  * 平台扩展点上常设的 Admin 扩展（见文件说明）。
  *
- * @param options - 部署级的配额设置
- * @returns 交给平台命令入口（阶段 E2）或阶段 C 命令入口的包装（`lifted-commands.ts`）的扩展
+ * @param options - 部署级的配额设置与部署注入的特殊业务检查
+ * @returns 交给平台命令入口的扩展；阶段 C 的命令入口与改指来源取它的 `sideData`
  *
  * @example
  * ```ts
- * const extension = adminTeamExtension({ quota: quotaSettings(env) });
- * const handler = teamCommitHandler({ database, verifier, origins, extension, regenerateOnPush: true });
+ * const extension = adminTeamExtension({ quota: quotaSettings(env), checks });
+ * const handler = teamCommitHandler({ database: adminTeamDatabase(pool), extension, verifier, regenerateOnPush: true });
  * ```
  */
-export function adminTeamExtension(options: AdminExtensionOptions): TeamServerExtension<AdminAppStore> {
-  return {
-    beforeUpload: context => beforeUpload(options, context),
+export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExtension {
+  const rules: TeamServerExtension<AdminAppStore> = {
     beforeOpenPull,
     pullSteward: async (context, pull) =>
       (await taskOf(context.app, context.partition, branchOf(pull.sourceRef))).ownerId,
@@ -785,12 +524,18 @@ export function adminTeamExtension(options: AdminExtensionOptions): TeamServerEx
       const state = { members: { [context.userId]: writerOf(context.userId) } };
       guarded(() => editTask(state, { id: context.userId, email: '', verified: true }, task));
     },
-    afterCommand: async (context, event) => {
-      const books: EventBooks = { created: new Set(), bumped: new Set() };
-      for (const step of stepsOf(event)) await afterStep(options, context, books, event, step);
-      for (const made of candidatesOf(event)) await candidateMetaOf(options, context, made);
-    },
     mapError,
     mergeMessage: pull => mergeMessage(pull.title)
+  };
+  return {
+    ...rules,
+    beforePullCommand: guardPullCommand,
+    beforeUpload: context => guardUpload(options, context),
+    afterCommand: (context, event) => finishOnPlatform(options, context, event),
+    sideData: {
+      ...rules,
+      beforeUpload: context => uploadRules(options, context),
+      afterCommand: (context, event) => sideDataOnly(options, context, event)
+    }
   };
 }

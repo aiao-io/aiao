@@ -54,7 +54,7 @@ const editor = person('admin-commands-editor');
 const reviewer = person('admin-commands-reviewer');
 const merger = person('admin-commands-merger');
 const people = [admin, owner, editor, reviewer, merger];
-const extension = adminTeamExtension({ quota: defaultQuota });
+const extension = adminTeamExtension({ quota: defaultQuota }).sideData;
 
 const category = (entityId: string, name: string): BenchUnit => ({
   unitId: randomUUID(),

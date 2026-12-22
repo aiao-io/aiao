@@ -1018,7 +1018,8 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
     return pullRequestOf(pull, sideRow(await this.admin.pullMeta(this.partition, [pullId]), pullId, 'pull'));
   }
   /**
-   * 经平台改指来源（构建计划 §4.3 最后一行）：绑在这个事务上的平台存储与 Admin 的常设扩展，操作 ID 由 Admin 操作 ID 派生（C7），预期的
+   * 经平台改指来源（构建计划 §4.3 最后一行）：绑在这个事务上的平台存储与 Admin 常设扩展只写附表的那一份（接替登记自己做守卫与收尾，平台
+   * 的命令里不写明 Admin 操作），操作 ID 由 Admin 操作 ID 派生（C7），预期的
    * PR 修订号读平台的；团队行、成员行、PR 行与两条分支的引用都已由加载器锁住，平台再锁一遍不多等。平台在这里拒绝说明加载之后有人绕过了
    * 这些锁，原样抛出（内部错误）。
    */
@@ -1033,7 +1034,7 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
     await retargetTeamPull(
       {
         database: pgTeamBoundDatabase(this.client, sql => pgAdminAppStore(sql)),
-        extension: adminTeamExtension({ quota: this.context.quota }),
+        extension: adminTeamExtension({ quota: this.context.quota }).sideData,
         userId: this.context.actorId,
         partition: this.partition
       },

@@ -68,7 +68,7 @@ async function adminDesk(policy: TeamMergePolicy = oneStage, quota: QuotaSetting
   const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
   });
-  const extension = adminTeamExtension({ quota });
+  const extension = adminTeamExtension({ quota }).sideData;
   const desk = new TeamDesk<AdminAppStore, AdminAppState>({
     database,
     extension,
@@ -504,7 +504,7 @@ describe('候选的定向检查：受牵连的记录（checkMerged 的预读）'
 });
 
 describe('mapError 与 mergeMessage（T12）', () => {
-  const extension: TeamServerExtension<AdminAppStore> = adminTeamExtension({ quota: settings });
+  const extension: TeamServerExtension<AdminAppStore> = adminTeamExtension({ quota: settings }).sideData;
   const pgError = (fields: Record<string, unknown>) => Object.assign(new Error('pg'), fields);
 
   it('公开商品的发布触发器（ZA282）：ext:invalid，说明与原因同现行', () => {

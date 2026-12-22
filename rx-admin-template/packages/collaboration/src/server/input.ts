@@ -80,6 +80,16 @@ const stage = object({ id, name: label, minimum: integer, reviewers: list(id), a
 const registration: Rule = value =>
   value === null ||
   object({ name: label, base: id, originBase: item => item === undefined || nullableId(item) })(value);
+/**
+ * 平台的推送里由 Admin 自己解释的几项——操作 ID、分支标识与登记信息——按 `upload` 的字段规则核对；版本链由平台的解析核对。
+ *
+ * @param fields - 操作 ID、分支标识，与登记信息（不登记为 `null`）
+ * @throws CollaborationError `invalid`「请求字段不合法」
+ */
+export function demandUploadFields(fields: Record<'operationId' | 'taskId' | 'register', unknown>): void {
+  const { taskId, register } = shapes.upload;
+  demand(object({ operationId: id, taskId, register })(fields), 'invalid', '请求字段不合法');
+}
 const resolution: Rule = value => {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;

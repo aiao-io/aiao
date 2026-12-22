@@ -66,6 +66,7 @@ import {
   reviewOf,
   storedCandidateOf,
   type CandidateMeta,
+  type LiftedCommand,
   type PullMeta,
   type ReviewMeta,
   type RuleState
@@ -151,6 +152,15 @@ export interface PullMetaPatch {
   readonly candidateId?: string | null;
 }
 
+/** 守卫判过的一条命令（阶段 E2）：请求翻回的 Admin 命令，与 `meta.admin` 里写附表、收尾还要用的两项。 */
+export interface GuardedRequest {
+  readonly command: Exclude<LiftedCommand, { type: 'schema' }>;
+  /** Admin 请求的指纹，随结果存进平台的回执 */
+  readonly fingerprint: string;
+  /** 请求写明的 Admin 修订号，写 `pull_meta` 时按它比较交换；这种命令不按它核对时为 `null` */
+  readonly revision: number | null;
+}
+
 /**
  * 一次尝试（一个事务）里钩子之间共用的暂存：平台在同一个事务里先后调用几个钩子，前面读到的由后面接着用。只活在内存里，不随事务写回，
  * 因此读模式下也能写。
@@ -160,6 +170,8 @@ export interface TxScratch {
   before: Workspace | null;
   /** 守卫读过的状态，同一个事务里不重读；还没读过为 `null` */
   rules: RuleState | null;
+  /** 守卫判过的命令；守卫没有跑（只写附表的路径，或推送主干的根）时没有 */
+  request?: GuardedRequest;
 }
 
 /**

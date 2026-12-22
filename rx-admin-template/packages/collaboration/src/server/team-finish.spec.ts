@@ -1,15 +1,15 @@
 /**
  * 经平台引擎执行的命令的收尾（ADMIN-US-290 阶段 E2，构建计划 X4、X27、X28、T21）：每条命令按翻译层（`team-commands/request.ts`）发给装了
- * Admin 扩展的平台内存命令入口，请求翻回 Admin 命令，附表写完之后由 `finishCommand()` 收尾——结果随平台的响应与回执交回，通知、审计、
+ * 常设扩展的平台内存命令入口，请求翻回 Admin 命令，附表写完之后由 `finishCommand()` 收尾——结果随平台的响应与回执交回，通知、审计、
  * 订阅者、重新打开的讨论、用量与版本行写在同一个事务里。结果、通知与审计详情的形状另与上移命令的金样比对：键的集合必须是金样里同一种命令
  * 出现过的。
  */
 import type { TeamPullView, TeamWithExtension, TeamWorkbench } from '@aiao/rx-plugin-team';
-import type { TeamCommandEvent } from '@aiao/rx-plugin-team/server';
+import type { TeamServerExtension } from '@aiao/rx-plugin-team/server';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { Commit, QuotaSettings, Stage, Thread, Workspace } from '../model.js';
+import type { Commit, QuotaSettings, Stage, Thread } from '../model.js';
 import { taskRef, teamRequestOf, type TeamRequestFacts } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
 import {
@@ -24,17 +24,10 @@ import {
   submitBranch,
   type AdminDesk
 } from './admin-desk.testing.js';
-import { deferredUsage } from './lifted-commands.js';
 import { commitBytes, defaultQuota } from './quota.js';
 import { adminKey, type AdminCommandStore } from './team-app-store.js';
-import {
-  adminCommandOf,
-  finishCommand,
-  noUsage,
-  type AccruedUsage,
-  type AdminPullMeta,
-  type FinishedCommand
-} from './team-finish.js';
+import { adminTeamExtension } from './team-extension.js';
+import { adminCommandOf, type AdminPullMeta, type FinishedCommand } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
 import { rulesOf } from './team-guards.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
@@ -76,32 +69,6 @@ const goldenKeys = {
 
 // ———————————————————————————————————————— 驾驶 ————————————————————————————————————————
 
-/** 正在收尾的一条命令；没有时平台的命令是铺垫，只写附表、不收尾。 */
-interface Running {
-  readonly before: Workspace;
-  readonly command: FinishedCommand;
-  readonly fingerprint: string;
-  readonly events: TeamCommandEvent[];
-  readonly reopened: Map<string, readonly string[]>;
-  readonly accrued: AccruedUsage;
-  /** 平台上还剩几步：最后一步之后收尾（一步转换 `transition` 是平台后续 P-E5，这里拆成现有的单步） */
-  steps: number;
-}
-/** 平台的一步：在 PR 上的哪个动作与请求体（预期修订号发之前现读）。 */
-type PullStep = readonly [action: string, body: Record<string, unknown>];
-
-/** 平台后续 P-E5 的一步转换拆成现有的单步：重开 → 改标题说明 → 草稿开关 → 生成预览，或关闭；同状态一步也没有。 */
-function transitionSteps({ pull }: TeamPullView, input: Record<string, unknown>): PullStep[] {
-  const to = input['to'];
-  if (to === 'closed') return pull.state === 'closed' ? [] : [['close', {}]];
-  const { title, description } = input;
-  const reopened = pull.state === 'closed' ? [['reopen', {}] as const] : [];
-  const edited = title === undefined ? [] : [['edit', { title, description }] as const];
-  const switched = (pull.draft === true) === (to === 'draft') ? [] : [['draft', { draft: to === 'draft' }] as const];
-  const generated = to === 'review' ? [['candidates', { resolutions: [] }] as const] : [];
-  return [...reopened, ...edited, ...switched, ...generated];
-}
-
 /** 收尾的写法按取锁的先后（X28），版本行与广播在最后（X27）。 */
 const writeOrder = [
   'addSubscriber',
@@ -112,15 +79,16 @@ const writeOrder = [
   'insertNotifications',
   'bumpVersion'
 ];
-/** 把存储上的写按先后记进 `writes`，其余照旧；存储的私有字段要绑在它自己身上。 */
-const recorded = (app: AdminCommandStore, writes: string[]): AdminCommandStore =>
+/** 把存储上的写按先后记进 `writes`，写审计（用量之前最后一项）时先放进 `racing`；存储的私有字段要绑在它自己身上。 */
+const recorded = (app: AdminCommandStore, writes: string[], racing: () => Promise<unknown>): AdminCommandStore =>
   new Proxy(app, {
     get: (target, name) => {
       const value: unknown = Reflect.get(target, name, target);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         if (writeOrder.includes(String(name))) writes.push(String(name));
-        return Reflect.apply(value, target, args) as unknown;
+        const write = () => Reflect.apply(value, target, args) as unknown;
+        return name === 'insertAudit' ? racing().then(write) : write();
       };
     }
   });
@@ -132,28 +100,28 @@ const inOrder = (writes: readonly string[]) => {
   return next === distinct.length;
 };
 
-/** 装了收尾的命令入口。 */
+/** 装了常设扩展的命令入口：{@link bench} 的 `run` 发的命令走守卫与收尾，别的平台命令是铺垫，只写附表。 */
 async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota) {
-  let running: Running | null = null;
+  let running = false;
   let writes: string[] = [];
   let racing: ((app: AdminCommandStore) => Promise<unknown>) | null = null;
-  const { extension } = historyExtension({
-    side: app => (running === null ? app : deferredUsage(app, running.accrued)),
-    after: async (context, event, histories) => {
-      const reopened = [...histories].map(([pullId, history]) => [pullId, history.reopenedThreads] as const);
-      if (running === null) {
-        for (const [, ids] of reopened) await context.app.reopenThreads(context.partition, ids);
-        return;
-      }
-      running.events.push(event);
-      for (const [pullId, ids] of reopened) running.reopened.set(pullId, ids);
-      running.steps -= 1;
-      if (running.steps > 0) return;
-      await racing?.(context.app);
-      const app = recorded(context.app, writes);
-      return { output: await finishCommand({ ...context, app }, { ...running, quota }) };
+  const permanent = adminTeamExtension({ quota });
+  const { extension: prelude } = historyExtension({
+    after: async (context, _event, histories) => {
+      for (const { reopenedThreads } of histories.values())
+        await context.app.reopenThreads(context.partition, reopenedThreads);
     }
   });
+  const extension: TeamServerExtension<AdminCommandStore> = {
+    ...permanent,
+    beforePullCommand: async (context, check) => (running ? permanent.beforePullCommand?.(context, check) : undefined),
+    beforeUpload: async context => (running ? permanent : prelude).beforeUpload?.(context),
+    afterCommand: async (context, event) => {
+      if (!running) return prelude.afterCommand?.(context, event);
+      const app = recorded(context.app, writes, async () => racing?.(context.app));
+      return permanent.afterCommand?.({ ...context, app }, event);
+    }
+  };
   const { desk, root, admin: state } = await adminDesk(extension, policy);
 
   /** 翻译一条命令之前先读的平台状态（客户端的 `command-route` 也是这样读）。 */
@@ -169,15 +137,6 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
       ...(pullId !== null && known ? { view: await desk.get<TeamPullView>(userId, `pulls/${pullId}`) } : {}),
       workbench: await desk.get<TeamWorkbench>(userId, 'workbench')
     };
-  };
-
-  /** 发一步平台命令；预期修订号现读。 */
-  const step = async (userId: string, pullId: string, [action, body]: PullStep) => {
-    const { pull } = await desk.get<TeamPullView>(userId, `pulls/${pullId}`);
-    return desk.post<TeamWithExtension<object>>(userId, `pulls/${pullId}/${action}`, {
-      expectedRevision: pull.revision,
-      ...body
-    });
   };
 
   /** 按翻译层把一条命令发给平台并收尾；交回结果与收尾写下的东西。 */
@@ -201,20 +160,11 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
       audit: state().audit[key()]?.length ?? 0,
       version: state().version[key()] ?? { revision: 0, auditCount: 0 }
     };
-    const steps = request.call === 'transition' && facts.view !== undefined ? transitionSteps(facts.view, input) : null;
     writes = [];
-    running = {
-      before,
-      command: rebuilt,
-      fingerprint: declared.fingerprint,
-      events: [],
-      reopened: new Map(),
-      accrued: noUsage(),
-      steps: steps?.length ?? 1
-    };
-    const answered = await answer(userId, command, { path: request.path, body: request.body, input, steps }).finally(
-      () => (running = null)
-    );
+    running = true;
+    const answered = await desk
+      .post<TeamWithExtension<object>>(userId, request.path, { ...request.body })
+      .finally(() => (running = false));
     expect(answered.extension?.['fingerprint']).toBe(declared.fingerprint);
     const stored = adminResultOf(command.type, answered);
     const notices = (state().notifications[key()] ?? []).slice(marks.notices);
@@ -235,34 +185,7 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
     return { stored, result, notices: notices.map(({ kind, userId: to }) => [kind, to]), rows: notices, audit, signal };
   };
 
-  /** 发出请求；同状态的改状态平台上什么都没有，`pull_meta` 照常加一、清掉预览（附表那一步的事），再直接收尾。 */
-  const answer = async (
-    userId: string,
-    command: FinishedCommand,
-    sent: {
-      readonly path: string;
-      readonly body: Readonly<Record<string, unknown>>;
-      readonly input: Record<string, unknown>;
-      readonly steps: readonly PullStep[] | null;
-    }
-  ): Promise<TeamWithExtension<object>> => {
-    if (command.type === 'upload') return desk.post(userId, sent.path, { ...sent.body });
-    if (sent.steps === null) return desk.post(userId, sent.path, sent.input);
-    const pullId = 'prId' in command ? command.prId : (command as { id: string }).id;
-    if (sent.steps.length === 0)
-      return desk.database.transaction(async (_store, binding) => {
-        if (running === null) throw new Error('no command is running');
-        const app = binding.write();
-        await app.bumpPullMeta(deskPartition, [pullId], { candidateId: null });
-        const context = { app: recorded(app, writes), partition: deskPartition, userId, now: 1 };
-        const extension = await finishCommand(context, { ...running, quota });
-        return { extension };
-      });
-    let last: TeamWithExtension<object> = {};
-    for (const item of sent.steps) last = await step(userId, pullId, item);
-    return last;
-  };
-  /** 守卫判过之后、收尾之前先写进来的另一条命令。 */
+  /** 配额判过之后、累加用量之前先提交的另一条命令。 */
   const race = (write: (app: AdminCommandStore) => Promise<unknown>) => {
     racing = write;
   };
@@ -476,7 +399,7 @@ describe('建变更请求、送审与改状态', () => {
     expect(closed.result).toEqual({ prId: 'pr-a', revision: revision(), at: expect.any(Number) });
     const previous = revision();
     const again = await run(owner, move('closed'));
-    expect(again.result).toEqual({ prId: 'pr-a', revision: previous + 1, at: 1 });
+    expect(again.result).toEqual({ prId: 'pr-a', revision: previous + 1, at: expect.any(Number) });
     expect(again.signal).toEqual({ kinds: ['prs', 'audit'], prIds: ['pr-a'], noticeUserIds: [] });
   });
 

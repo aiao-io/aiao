@@ -60,7 +60,7 @@ export class TeamBench {
   readonly #pool: pg.Pool;
   #commits = 0;
   readonly partition: TeamCommitPartition;
-  readonly extension = adminTeamExtension({ quota: defaultQuota });
+  readonly extension = adminTeamExtension({ quota: defaultQuota }).sideData;
 
   constructor(pool: pg.Pool, partition: TeamCommitPartition) {
     this.#pool = pool;

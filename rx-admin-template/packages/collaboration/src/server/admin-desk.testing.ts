@@ -8,7 +8,6 @@ import type {
   TeamCommandEffects,
   TeamCommandEvent,
   TeamCommandHookContext,
-  TeamRecordDelta,
   TeamServerExtension
 } from '@aiao/rx-plugin-team/server';
 import { MemoryTeamDatabase } from '@aiao/rx-plugin-team/testing';
@@ -24,12 +23,11 @@ import {
   emptyAdminState,
   memoryAdminExtension,
   type AdminAppState,
-  type AdminAppStore,
   type AdminCommandStore
 } from './team-app-store.js';
 import { candidatesOf } from './team-events.js';
 import { adminTeamExtension } from './team-extension.js';
-import { previewHistoryOf, type HistoryReads, type PreviewHistory } from './team-history.js';
+import { previewHistoryOf, type PreviewHistory } from './team-history.js';
 import { adminRecordsOf } from './team-keys.js';
 import { teamSchemaOf } from './team-schema.js';
 import { deskMembers, deskPartition, TeamDesk, trunkRef, type TeamUnit } from './team-server.testing.js';
@@ -46,7 +44,7 @@ export const reviewPolicy: TeamMergePolicy = {
 /** 装了 Admin 存储的驾驶。 */
 export type AdminDesk = TeamDesk<AdminCommandStore, AdminAppState>;
 
-/** 常设扩展写完附表之后还做什么（{@link historyExtension}）。 */
+/** 只写附表的那一份扩展（`adminTeamExtension().sideData`）写完附表之后还做什么（{@link historyExtension}）。 */
 export interface HistorySteps {
   /**
    * 附表写完之后：这条事件里各份新预览的历史部分已算好。
@@ -60,46 +58,29 @@ export interface HistorySteps {
     event: TeamCommandEvent,
     histories: ReadonlyMap<string, PreviewHistory>
   ): Promise<TeamCommandEffects | void>;
-  /** 常设扩展写附表时用的存储；不给时就是事务里的那一个 */
-  side?(app: AdminCommandStore): AdminAppStore;
 }
 
 /**
- * 常设扩展，新预览的历史部分在 `afterCommand` 里用 `team-history.ts` 算好再交给它：平台后续 P-E3 之前 `TeamHookReads` 没有
- * `readCandidateDelta`，这里用事件里带的增量作答（与它是同一个重算），已经生成过的预览都答得出。
+ * 只写附表的那一份常设扩展，外加记下各份新预览的历史部分（`team-history.ts`）：铺垫用的平台命令不带 `meta.admin`，用例再照各自的写法接着做。
  *
  * @param steps - 附表写完之后还做什么
  * @returns 扩展，与已经算过的历史部分（按候选标识）
  */
 export function historyExtension(steps: HistorySteps) {
-  const deltas = new Map<string, TeamRecordDelta>();
   const made = new Map<string, PreviewHistory>();
   const historyOf = (candidateId: string) => {
     const history = made.get(candidateId);
     if (history === undefined) throw new Error(`no history of ${candidateId}`);
     return history;
   };
-  const permanent = adminTeamExtension({
-    quota: defaultQuota,
-    history: ({ candidate }) => historyOf(candidate.candidateId),
-    pendingChecks: () => []
-  });
+  const { sideData } = adminTeamExtension({ quota: defaultQuota });
   /** 一条事件里各份新预览的历史部分，按 PR 标识。 */
   const compute = async (
-    { app, partition, ...context }: TeamCommandHookContext<AdminCommandStore>,
+    { app, partition, reads }: TeamCommandHookContext<AdminCommandStore>,
     event: TeamCommandEvent
   ) => {
-    const reads: HistoryReads = {
-      ...context.reads,
-      readCandidateDelta: async (_partition, _pullId, candidateId) => {
-        const delta = deltas.get(candidateId);
-        if (delta === undefined) throw new Error(`no candidate ${candidateId}`);
-        return delta;
-      }
-    };
     const histories = new Map<string, PreviewHistory>();
     for (const item of candidatesOf(event)) {
-      deltas.set(item.candidate.candidateId, item.delta);
       const pull = await reads.readPull(partition, item.pullId);
       const [task] = await app.tasks(partition, [pull?.sourceRef.slice('tasks/'.length) ?? '']);
       const threads = await app.threads(partition, [item.pullId]);
@@ -110,11 +91,10 @@ export function historyExtension(steps: HistorySteps) {
     return histories;
   };
   const extension: TeamServerExtension<AdminCommandStore> = {
-    ...permanent,
+    ...sideData,
     afterCommand: async (context, event) => {
-      const histories = await compute(context, event);
-      await permanent.afterCommand?.({ ...context, app: steps.side?.(context.app) ?? context.app }, event);
-      return steps.after(context, event, histories);
+      await sideData.afterCommand?.(context, event);
+      return steps.after(context, event, await compute(context, event));
     }
   };
   return { extension, historyOf };

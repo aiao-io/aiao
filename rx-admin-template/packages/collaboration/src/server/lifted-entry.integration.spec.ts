@@ -155,7 +155,7 @@ describe('阶段 C 的命令入口（ADMIN-US-290 构建计划 S5）', () => {
         expectedHead: head,
         commits: [next]
       }),
-      { extension: adminTeamExtension({ quota: defaultQuota }), regenerateOnPush: true }
+      { extension: adminTeamExtension({ quota: defaultQuota }).sideData, regenerateOnPush: true }
     );
     const before = await counters(s);
     const pending = context.repository
