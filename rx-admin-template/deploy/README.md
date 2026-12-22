@@ -415,24 +415,24 @@ pnpm nx run admin-collaboration:test-deno
 
 次序与上文[切换后从零重建](#admin-us-290-切换后从零重建)相同；两个基准在工作流里排在备份演练之前。
 
-| 步骤                                 | 证据文件                                             | 结果                                                                                                                           |
-| ------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `migration-check`                    | `ac1-migration-check.json`、`ac1-product-schema.sql` | 31 项检查全部通过                                                                                                              |
-| `deploy-local`（发布 A）             | `ac2-deployments.json`                               | 8 步全部成功，三端站点与 `/shop/` 都经健康检查                                                                                 |
-| `failure-drill`                      | `ac2-failure-drill.json`                             | 8 步逐步注入失败，共 9 次，每次都停在那一步、线上仍是上一个发布                                                                |
-| `verify-install`                     | 制品里没有，另外跑                                   | 代码在 `c1c1b4b6`，2026-12-22，在本机的一次性 `supabase/postgres` 库上单独跑，通过；`deploy-local` 第 1 步装完也做过同一份核对 |
-| `env-check`                          | `ac3-env-check.json`                                 | 通过：产物里没有密钥，配置各项都对                                                                                             |
-| `secrets-check`                      | 制品里没有，结果在工作流第 3 步的日志里              | 通过（仓库文件与 3 个产物目录）                                                                                                |
-| `e2e-local -- --otp 20`              | `ac4-otp.json`                                       | 三端各 1 例，3 例全部通过，没有跳过与重试                                                                                      |
-| `e2e-local` 三端与 `rls`             | `ac5-e2e.json`                                       | 三端与 `rls` 共 55 例全部通过，没有跳过与重试，三端一致，前后发布标识相同                                                      |
-| `retention-check`                    | `ac6-retention.json`                                 | 归档前后普通命令服务端 p95 至多 18.5 毫秒（预算 50）；归档后审计逐条可查、条数不变                                             |
-| `monitor-drill`                      | `ac7-monitor.json`                                   | 15 项检查全部通过                                                                                                              |
-| `rollback-drill`（发布 B，再回到 A） | `ac8-rollback-drill.json`                            | 6 项断言全部成立：回到 A 之后主干数据不变、还能继续写；三端冒烟通过                                                            |
-| `backup-drill`                       | `us270-ac11-backup-drill.json`                       | 54 张表、16 个序列恢复后与备份时一致，没有意外的恢复错误                                                                       |
-| `e2e:guard`                          | 制品里没有，另外跑（另起一次性栈）                   | 待填：运行编号与结果                                                                                                           |
-| `sql-templates-parity`               | 制品里没有，另外跑                                   | 待填：运行编号与结果                                                                                                           |
-| `test-deno`                          | 制品里没有，另外跑（runner 上没有装 Deno，在本机跑） | 代码在 `aa06f780`，2026-12-22，Deno 与 Edge Runtime 各 15 项全部通过                                                           |
-| `benchmark-growth`、`benchmark-edge` | `us270-growth.json`、`us270-ac7-edge-resource.json`  | 都跑完；一万条改动各档 CPU 都在 1.5 秒之内，最重的一档 1042 毫秒                                                               |
+| 步骤                                 | 证据文件                                             | 结果                                                                                                                                                |
+| ------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migration-check`                    | `ac1-migration-check.json`、`ac1-product-schema.sql` | 31 项检查全部通过                                                                                                                                   |
+| `deploy-local`（发布 A）             | `ac2-deployments.json`                               | 8 步全部成功，三端站点与 `/shop/` 都经健康检查                                                                                                      |
+| `failure-drill`                      | `ac2-failure-drill.json`                             | 8 步逐步注入失败，共 9 次，每次都停在那一步、线上仍是上一个发布                                                                                     |
+| `verify-install`                     | 制品里没有，另外跑                                   | 代码在 `c1c1b4b6`，2026-12-22，在本机的一次性 `supabase/postgres` 库上单独跑，通过；`deploy-local` 第 1 步装完也做过同一份核对                      |
+| `env-check`                          | `ac3-env-check.json`                                 | 通过：产物里没有密钥，配置各项都对                                                                                                                  |
+| `secrets-check`                      | 制品里没有，结果在工作流第 3 步的日志里              | 通过（仓库文件与 3 个产物目录）                                                                                                                     |
+| `e2e-local -- --otp 20`              | `ac4-otp.json`                                       | 三端各 1 例，3 例全部通过，没有跳过与重试                                                                                                           |
+| `e2e-local` 三端与 `rls`             | `ac5-e2e.json`                                       | 三端与 `rls` 共 55 例全部通过，没有跳过与重试，三端一致，前后发布标识相同                                                                           |
+| `retention-check`                    | `ac6-retention.json`                                 | 归档前后普通命令服务端 p95 至多 18.5 毫秒（预算 50）；归档后审计逐条可查、条数不变                                                                  |
+| `monitor-drill`                      | `ac7-monitor.json`                                   | 15 项检查全部通过                                                                                                                                   |
+| `rollback-drill`（发布 B，再回到 A） | `ac8-rollback-drill.json`                            | 6 项断言全部成立：回到 A 之后主干数据不变、还能继续写；三端冒烟通过                                                                                 |
+| `backup-drill`                       | `us270-ac11-backup-drill.json`                       | 54 张表、16 个序列恢复后与备份时一致，没有意外的恢复错误                                                                                            |
+| `e2e:guard`                          | 制品里没有，另外跑（另起一次性栈）                   | 代码在 `fd269aca`，运行 [51058691820](https://github.com/aiao-io/aiao/actions/runs/51058691820)：误授权之后，只读成员与访客写不进任何只读投影，通过 |
+| `sql-templates-parity`               | 制品里没有，另外跑                                   | 代码在 `aa06f780`，运行 [51063356189](https://github.com/aiao-io/aiao/actions/runs/51063356189)，通过                                               |
+| `test-deno`                          | 制品里没有，另外跑（runner 上没有装 Deno，在本机跑） | 代码在 `aa06f780`，2026-12-22，Deno 与 Edge Runtime 各 15 项全部通过                                                                                |
+| `benchmark-growth`、`benchmark-edge` | `us270-growth.json`、`us270-ac7-edge-resource.json`  | 都跑完；一万条改动各档 CPU 都在 1.5 秒之内，最重的一档 1042 毫秒                                                                                    |
 
 ## 9. 与真实 Supabase 云的差异
 
