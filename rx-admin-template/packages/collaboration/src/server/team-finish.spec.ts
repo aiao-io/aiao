@@ -122,7 +122,9 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
       return permanent.afterCommand?.({ ...context, app }, event);
     }
   };
-  const { desk, root, admin: state } = await adminDesk(extension, policy);
+  // 命令入口的时刻，每条命令走一秒：结果里的时刻要是这条命令自己的
+  const clock = { now: Date.UTC(2026, 11, 1) };
+  const { desk, root, admin: state } = await adminDesk(extension, policy, () => clock.now);
 
   /** 翻译一条命令之前先读的平台状态（客户端的 `command-route` 也是这样读）。 */
   const factsOf = async (userId: string, command: FinishedCommand): Promise<TeamRequestFacts> => {
@@ -161,6 +163,7 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
       version: state().version[key()] ?? { revision: 0, auditCount: 0 }
     };
     writes = [];
+    clock.now += 1000;
     running = true;
     const answered = await desk
       .post<TeamWithExtension<object>>(userId, request.path, { ...request.body })
@@ -189,7 +192,7 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
   const race = (write: (app: AdminCommandStore) => Promise<unknown>) => {
     racing = write;
   };
-  return { desk, root, state, run, race };
+  return { desk, root, state, clock, run, race };
 }
 
 /** 一条命令，操作 ID 按用例给。 */
@@ -377,7 +380,7 @@ describe('建变更请求、送审与改状态', () => {
   });
 
   it('撤回为草稿、关闭、再关闭一次与重新送审：开着的自动合并记下为什么清掉，同状态平台不动、Admin 照常收尾', async () => {
-    const { desk, state, run } = await bench();
+    const { desk, state, clock, run } = await bench();
     await registerBranch(desk, owner, 'a', [office]);
     await submitBranch(desk, owner, 'a');
     const revision = () => state().pullMeta[key('pr-a')].revision;
@@ -388,7 +391,7 @@ describe('建变更请求、送审与改状态', () => {
     expect(withdrawn.result).toEqual({
       prId: 'pr-a',
       revision: revision(),
-      at: expect.any(Number),
+      at: clock.now,
       autoMergeCleared: { prId: 'pr-a', by: merger, reason: 'withdrawn' }
     });
     expect(withdrawn.notices).toContainEqual(['auto-merge-lapsed', merger]);
@@ -396,10 +399,10 @@ describe('建变更请求、送审与改状态', () => {
     expect(back.result).toMatchObject({ prId: 'pr-a', revision: revision(), conflictCount: 0, reopenedThreads: [] });
     expect(back.notices.map(([kind]) => kind)).toEqual(Array(4).fill('review-requested'));
     const closed = await run(owner, move('closed'));
-    expect(closed.result).toEqual({ prId: 'pr-a', revision: revision(), at: expect.any(Number) });
+    expect(closed.result).toEqual({ prId: 'pr-a', revision: revision(), at: clock.now });
     const previous = revision();
     const again = await run(owner, move('closed'));
-    expect(again.result).toEqual({ prId: 'pr-a', revision: previous + 1, at: expect.any(Number) });
+    expect(again.result).toEqual({ prId: 'pr-a', revision: previous + 1, at: clock.now });
     expect(again.signal).toEqual({ kinds: ['prs', 'audit'], prIds: ['pr-a'], noticeUserIds: [] });
   });
 

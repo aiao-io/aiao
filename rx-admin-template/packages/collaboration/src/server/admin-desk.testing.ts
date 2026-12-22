@@ -118,11 +118,13 @@ const membersOf = (desk: AdminDesk): Member[] =>
  *
  * @param extension - 挂在命令入口上的扩展
  * @param policy - 合并规则，缺省为需要审核
+ * @param now - 命令入口的当前时刻（毫秒）；不给时是机器的时钟
  * @returns 驾驶、主干的根与 Admin 此刻的状态
  */
 export async function adminDesk(
   extension: TeamServerExtension<AdminCommandStore>,
-  policy: TeamMergePolicy = reviewPolicy
+  policy: TeamMergePolicy = reviewPolicy,
+  now?: () => number
 ): Promise<{ desk: AdminDesk; root: string; admin: () => AdminAppState }> {
   const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
@@ -131,7 +133,8 @@ export async function adminDesk(
     database,
     extension,
     regenerateOnPush: true,
-    schema: teamSchemaOf(assetSchema)
+    schema: teamSchemaOf(assetSchema),
+    now
   });
   const root = await desk.open(policy);
   const state = desk.database.state.extension;

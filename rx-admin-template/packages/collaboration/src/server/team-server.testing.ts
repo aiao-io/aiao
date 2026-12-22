@@ -88,6 +88,8 @@ export interface TeamDeskOptions<X, S> {
   readonly regenerateOnPush?: boolean;
   /** 部署的清单；不给时是 {@link deskSchema} */
   readonly schema?: TeamSchemaManifest;
+  /** 命令入口的当前时刻（毫秒）；不给时是机器的时钟 */
+  readonly now?: () => number;
 }
 
 /**
@@ -117,7 +119,8 @@ export class TeamDesk<X = void, S = undefined> {
       database,
       extension: options.extension,
       regenerateOnPush: options.regenerateOnPush,
-      deployOnlySchema: true
+      deployOnlySchema: true,
+      now: options.now
     });
   }
 
