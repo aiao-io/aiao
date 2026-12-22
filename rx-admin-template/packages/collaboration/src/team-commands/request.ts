@@ -131,10 +131,15 @@ const describedSource = ({ taskId, title, description }: Of<'pr' | 'submit' | 'm
   description
 });
 
-/** 推送：登记分支时云端还没有这条引用，预期头是 null；上一次的回应丢了、引用已经建好时照命令的。 */
+/**
+ * 推送。登记分支时云端还没有这条引用，预期头是 null；只有引用正停在命令的预期头上（别处已经建好这条分支、还没有版本）才照命令的。
+ *
+ * 引用停在别处多半是上一次的回应丢了、这一批已经写进去：仍发 null，与第一次的请求体逐字节相同，平台按幂等键交回原来的回执（它的请求
+ * 指纹含预期头，换成命令的就答「幂等键已绑定其他请求」）。不是同一个操作时，null 对着已有的引用是 `diverged`，不会覆盖别人的版本。
+ */
 function upload(command: Of<'upload'>, facts: TeamRequestFacts): Draft {
   const { taskId, commits, register } = command;
-  const creating = register !== null && need(facts, 'refHead', 'upload') === null;
+  const creating = register !== null && need(facts, 'refHead', 'upload') !== command.expectedHead;
   const expectedHead = creating ? null : command.expectedHead;
   return {
     call: 'upload',
@@ -252,11 +257,14 @@ const autoMerge = (command: Of<'auto_merge'>, facts: TeamRequestFacts): Draft =>
 /** 平台的审批阶段：只取平台认的几项。 */
 const stageOf = ({ id, name, minimum, reviewers, after }: Stage) => ({ id, name, minimum, reviewers, after });
 
-/** 修改主干保护：命令没写要不要保留批准时沿用现值，没有阶段时一定是关；合并方式固定是压缩合并。 */
+/**
+ * 修改主干保护：命令写明了要不要保留批准就原样（没有阶段却要保留由平台拒绝），没写时沿用现值、没有阶段时一定是关；合并方式固定是压缩
+ * 合并。
+ */
 function policy(command: Of<'policy'>, facts: TeamRequestFacts): Draft {
   const { stages, expectedVersion } = command;
   const keepApprovals =
-    stages.length > 0 && (command.keepApprovals ?? need(facts, 'workbench', 'policy').policy.keepApprovals);
+    command.keepApprovals ?? (stages.length > 0 && need(facts, 'workbench', 'policy').policy.keepApprovals);
   return {
     call: 'setPolicy',
     path: 'workbench/policy',

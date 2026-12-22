@@ -14,6 +14,7 @@ import {
   parseTeamReviewCommand,
   parseTeamSubmitCommand
 } from '@aiao/rx-plugin-team/server';
+import { memoryTeamServer, teamTestCommit } from '@aiao/rx-plugin-team/testing';
 import { describe, expect, it } from 'vitest';
 import { withFingerprint } from '../commit.js';
 import type { Command, Commit, Stage } from '../model.js';
@@ -50,6 +51,7 @@ const commit = (commitId: string, parentId: string): Commit =>
     ]
   });
 const commits = [commit('c1', 'c0'), commit('c2', 'c1')];
+const partition = { teamId: '00000000-0000-4000-8000-000000000001', appId: 'admin' };
 
 /** 读到的平台 PR：平台的修订号是 4；预览上有一处没处理的冲突，另一处已经选过。 */
 const view = {
@@ -91,21 +93,46 @@ describe('推送', () => {
     });
   });
 
-  it('登记分支：云端还没有这条引用时预期头是 null；已经有了（上一次的回应丢了）照命令的', async () => {
-    const registering = { ...upload, register: { name: '调价', base: 'c0', originBase: null } };
+  const registering = { ...upload, register: { name: '调价', base: 'c0', originBase: null } } satisfies TeamCommand;
+
+  it('登记分支：预期头是 null；引用正停在命令的预期头上（已经建好、还没有版本）才照命令的', async () => {
     const meta = { admin: { type: 'upload' }, register: { register: { name: '调价', base: 'c0' } } };
     const body = { operationId, ref: 'tasks/t1', commits };
-    expect(await translated(registering, { refHead: null })).toEqual({
-      ...sent,
-      body: { ...body, expectedHead: null },
-      ...meta
-    });
-    expect(await translated(registering, { refHead: 'c2' })).toEqual({
-      ...sent,
-      body: { ...body, expectedHead: 'c0' },
-      ...meta
-    });
+    for (const [refHead, expectedHead] of [
+      [null, null],
+      ['c0', 'c0'],
+      ['c2', null]
+    ])
+      expect(await translated(registering, { refHead }), String(refHead)).toEqual({
+        ...sent,
+        body: { ...body, expectedHead },
+        ...meta
+      });
     await expect(teamRequestOf(registering, {})).rejects.toThrow(/refHead/);
+  });
+
+  it('回应丢了之后重翻：读到的头已是这一批的最后一个版本，平台交回原来的回执；换一个幂等键即分叉，不覆盖', async () => {
+    const server = memoryTeamServer({ extension: {} });
+    const { teamId, appId } = partition;
+    server.database.member(teamId, 'u1', ['read', 'edit']);
+    const root = teamTestCommit({ commitId: 'c0', parentId: null, authorId: null });
+    await server.upload('u1', partition, { ref: 'shared', expectedHead: null, commits: [root] });
+    const send = async (command: TeamCommand, refHead: string | null) => {
+      const { path, body } = await teamRequestOf(command, { refHead });
+      const response = await server.fetch(`${server.url}/teams/${teamId}/apps/${appId}/${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${server.tokenOf('u1')}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    };
+    const first = await send(registering, null);
+    expect(first).toMatchObject({ status: 200, body: { ref: 'tasks/t1', head: 'c2' } });
+    expect(await send(registering, 'c2')).toEqual(first);
+    expect(await send({ ...registering, operationId: 'op-2' }, 'c2')).toMatchObject({
+      status: 409,
+      body: { error: 'diverged', details: { head: 'c2' } }
+    });
   });
 
   it('声明了原起点就带上它', async () => {
@@ -324,6 +351,15 @@ describe('主干保护与数据模式', () => {
     await expect(teamRequestOf(policy({}), {})).rejects.toThrow(/workbench/);
   });
 
+  it('没有阶段却写明要保留批准：原样交给平台，由平台拒绝，不悄悄改成关', async () => {
+    const command = policy({ stages: [], keepApprovals: true });
+    expect(await kept(command)).toBe(true);
+    const { body } = await translated(command);
+    expect(() => parseTeamPolicyCommand(body)).toThrow(
+      expect.objectContaining({ details: { problem: 'keep_approvals_without_stages' } })
+    );
+  });
+
   it('会话里登记数据模式：forbidden「数据模式只由部署登记」，不产生请求', async () => {
     const schema = { type: 'schema', operationId, schema: { schemaVersion: 2, entities: [] }, expectedVersion: 1 };
     await expect(teamRequestOf(schema as unknown as TeamCommand, {})).rejects.toEqual(
@@ -382,7 +418,6 @@ const samples: Record<Exclude<TeamCommandType, 'schema'>, [TeamCommand, TeamRequ
 };
 
 describe('请求与平台对得上', () => {
-  const partition = { teamId: '00000000-0000-4000-8000-000000000001', appId: 'admin' };
   /**
    * 平台的解析，按接口。这个分支上的平台还不收 PR 命令的 `meta`，也还没有 `transition`：去掉 `meta` 再交给解析，`transition` 不在这里核对。
    */
