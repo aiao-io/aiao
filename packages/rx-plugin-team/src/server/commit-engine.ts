@@ -344,7 +344,7 @@ export function demandSourceOpen(state: TeamCommitRefState, ref: string): void {
 interface UploadHooks {
   /** 重放之前：平台的调用者与指纹核对已通过 */
   replay(stored: TeamCommitReceipt, current: TeamCommitRefState | null): Promise<void>;
-  /** 写入之前：主干种子检查之后、`diverged` 之前 */
+  /** 写入之前：主干种子检查之后、来源终态（`source_merged`）与 `diverged` 之前 */
   before(current: TeamCommitRefState | null, trunk: string | null): Promise<void>;
   /** 平台写完之后、回执之前：交回 `output`；审核中推送重算了候选时带着它（US-339） */
   after(
@@ -410,8 +410,8 @@ async function uploadIn(
   }
   const trunk = await store.readTrunk(partition);
   if (trunk === ref) assertTrunkSeed(command, current);
-  if (current !== null) demandSourceOpen(current, ref);
   await hooks.before(current, trunk);
+  if (current !== null) demandSourceOpen(current, ref);
   const head = current?.head ?? null;
   demandCommit(head === command.expectedHead, 'diverged', '分支已被推进，请另存为新分支', { head });
   const fresh = await freshCommits(store, command, head, userId);
@@ -486,8 +486,9 @@ export function uploadTeamCommits(
   options?: TeamCommitUploadOptions
 ): Promise<TeamCommitReceipt>;
 /**
- * 装了扩展的上传（US-334）：`beforeUpload` 在引用锁、回执查找与主干种子检查之后、`diverged` 之前运行；`afterCommand` 在写完
- * 提交与引用之后、回执之前运行，它交回的 `output` 成为回执的 `extension`；重放只调 `beforeReplay`。
+ * 装了扩展的上传（US-334）：`beforeUpload` 在引用锁、回执查找与主干种子检查之后、来源终态（`source_merged`）与 `diverged` 之前
+ * 运行，它的拒绝先于这两项；`afterCommand` 在写完提交与引用之后、回执之前运行，它交回的 `output` 成为回执的 `extension`；重放只调
+ * `beforeReplay`。
  *
  * @param database - 带应用存储的存储
  * @param userId - 调用者

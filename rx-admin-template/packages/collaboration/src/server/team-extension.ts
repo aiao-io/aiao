@@ -375,9 +375,11 @@ async function beforeUpload(
   guarded(() => {
     const task = uploadTaskGuards(state, user, upload);
     if (task === undefined) registrationGuards(upload, facts);
-    // 已合并（压缩合并过）的分支由平台的 source_merged 先拒，名下的变更请求这里不用读
+    // 名下的变更请求这里不用读：已合并看引用的终态，见下面
     else uploadHeadGuards(state, task, upload);
   });
+  // 已合并（压缩合并过）的分支（F5 第 7 步）先于配额与版本链判：放行，平台紧接着以 source_merged 拒（平台后续 P-E4）
+  if (current?.squashedBy !== undefined) return;
   await uploadChainRules(options, { app, reads, partition, userId }, upload);
 }
 

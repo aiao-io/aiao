@@ -223,6 +223,28 @@ describe('beforeUpload：按 F5 的先后拒绝，什么都不写（T12）', () 
     expect(refusal(error)).toEqual({ code: 'invalid', problem: 'ext:invalid', message: '版本内容与其父版本不一致' });
   });
 
+  it('已合并的分支（平台后续 P-E4）：先报所有者与分支头，再以平台的 source_merged 拒，不报配额与父链', async () => {
+    const { desk, root } = await adminDesk(direct, { ...settings, versions: 10, share: 20 });
+    await register(desk, owner, 'a');
+    const { candidate } = await submit(desk, owner, 'a');
+    await desk.post(merger, 'pulls/pr-a/merge', {
+      candidateId: candidate.candidateId,
+      expectedSourceHead: candidate.source,
+      expectedTargetHead: candidate.target
+    });
+    const head = desk.head('tasks/a') ?? '';
+    // 两个版本超出成员份额，父链也断开
+    const first = desk.draft(owner, 'a', 'nowhere', [category('insert', 'n-0', { name: 'n0' })]);
+    const second = desk.draft(owner, 'a', first.commitId, [category('insert', 'n-1', { name: 'n1' })]);
+    const before = snapshot(desk);
+    const late = (userId: string, expectedHead: string) =>
+      teamRejection(desk.push(userId, 'tasks/a', expectedHead, [first, second])).then(refusal);
+    expect(await late(colleague, root)).toMatchObject({ code: 'forbidden', problem: 'ext:forbidden' });
+    expect(await late(owner, root)).toMatchObject({ code: 'conflict', problem: 'ext:diverged' });
+    expect(await late(owner, head)).toMatchObject({ code: 'state', problem: 'source_merged' });
+    expect(snapshot(desk)).toEqual(before);
+  });
+
   it('首次推送不带登记信息：not_found「分支不存在」', async () => {
     const { desk, root } = await adminDesk();
     const commit = desk.draft(owner, 'a', root, [category('insert', 'c-a', { name: 'a' })]);

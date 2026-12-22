@@ -2,10 +2,12 @@
  * US-334 钩子位置的契约：
  * - A 部分：不装扩展时每条命令对存储的调用序列（锁、读、写、通知与回执的先后），扩展点落地前后逐条不变；
  * - B 部分：装上一个只记位置的扩展，钩子在序列里的位置——检查、推导与重放钩子在回执查找之后，`afterCommand` 在平台最后一次写入
- *   之后、通知与回执之前，重放只带 `beforeReplay`。
+ *   之后、通知与回执之前，重放只带 `beforeReplay`；
+ * - C 部分：目标引用已被压缩合并收走（US-336 的终态）时，装了扩展先问 `beforeUpload`、放行了才以 `source_merged` 拒绝；不装扩展
+ *   时照旧先是 `source_merged`（Admin ADMIN-US-290 E2 的平台后续 P-E4）。
  */
 import { parseTeamCommitUpload, uploadTeamCommits } from '../server/commit-engine.js';
-import type { TeamServerExtension } from '../server/extension.js';
+import { teamExtensionError, type TeamServerExtension } from '../server/extension.js';
 import { listTeamPulls, readTeamWorkbench } from '../server/pull-engine.js';
 import type { TeamAppBinding, TeamPullStore } from '../server/pull-store.js';
 import { MemoryTeamDatabase } from '../testing/memory-team-database.js';
@@ -707,5 +709,71 @@ describe('B：钩子在调用序列里的位置', () => {
       return database.calls;
     };
     expect(await run({})).toEqual(await run(undefined));
+  });
+});
+
+/** 来源引用 `tasks/t`（头是 `t-1`）已被压缩合并收走的价目表：前面的步骤都不经扩展。 */
+async function mergedSource() {
+  const database = new RecordingDesk();
+  const plain = new PriceDesk(prices, database);
+  await plain.open({
+    stages: [{ name: 'review', minimum: 1, reviewers: [] }],
+    keepApprovals: false,
+    mergeMethod: 'squash'
+  });
+  await plain.task(author, 't', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+  const { pullId } = await plain.create(author, 'tasks/t');
+  await plain.candidate(author, pullId);
+  await plain.approve(reviewer, pullId);
+  await plain.merge(merger, pullId);
+  const late = taskCommit('t-2', 't-1', author, [priceUnit('update', 'p1', { amount: 2 }, { amount: 1 })]);
+  /** 装上（或不装）扩展，交出向它再上传一个新提交的函数：交回拒绝的错误，预期头可以给过期的。 */
+  const attach = (extension: TeamServerExtension<DeskTx> | undefined) => {
+    const desk = new PriceDesk(prices, database, extension);
+    return (expectedHead: string | null = 't-1') =>
+      desk.upload(author, 'tasks/t', expectedHead, [late]).then(
+        () => undefined,
+        (error: unknown) => error
+      );
+  };
+  return { database, pullId, attach };
+}
+
+describe('C：上传到已被压缩合并收走的来源引用', () => {
+  const upToTrunk = ['canWrite', 'lockRef:tasks/t', 'readReceipt', 'readTrunk'];
+
+  it('装了扩展：beforeUpload 的拒绝先于 source_merged，钩子拿到引用的终态；什么都不写', async () => {
+    const { database, pullId, attach } = await mergedSource();
+    const seen: unknown[] = [];
+    const push = attach({
+      beforeUpload: async ({ current }) => {
+        seen.push(current);
+        throw teamExtensionError('forbidden', 'ext:not_branch_owner', '只有分支的所有者能推送');
+      }
+    });
+    const before = structuredClone(database.state);
+    expect(await push()).toMatchObject({ code: 'forbidden', details: { problem: 'ext:not_branch_owner' } });
+    expect(seen).toEqual([expect.objectContaining({ head: 't-1', squashedBy: pullId })]);
+    expect(database.last()).toEqual(upToTrunk);
+    expect(database.state).toEqual(before);
+  });
+
+  it('装了扩展而 beforeUpload 放行：以 source_merged 拒绝，先于 diverged；afterCommand 不被调用', async () => {
+    const { database, pullId, attach } = await mergedSource();
+    const merged = { code: 'state', details: { problem: 'source_merged', ref: 'tasks/t', pullId } };
+    const push = attach(marking(database));
+    for (const expectedHead of ['t-1', null]) {
+      expect(await push(expectedHead)).toMatchObject(merged);
+      expect(database.last()).toEqual([...upToTrunk, '▶beforeUpload']);
+    }
+  });
+
+  it('不装扩展、或扩展不给 beforeUpload：照旧先是 source_merged，先于 diverged', async () => {
+    const { database, pullId, attach } = await mergedSource();
+    const merged = { code: 'state', details: { problem: 'source_merged', ref: 'tasks/t', pullId } };
+    for (const extension of [undefined, {}]) {
+      expect(await attach(extension)(null)).toMatchObject(merged);
+      expect(database.last()).toEqual(upToTrunk);
+    }
   });
 });

@@ -99,7 +99,7 @@ export interface TeamUploadHookContext<X> extends TeamHookContext<X> {
   readonly operationId: string;
   /** 解析过的上传（带 `meta`） */
   readonly command: TeamCommitUploadCommand;
-  /** 目标引用此刻的状态；还不存在为 `null` */
+  /** 目标引用此刻的状态；还不存在为 `null`。已被压缩合并收走的引用也交到这里（带 `squashedBy`）：钩子放行之后平台以 `source_merged` 拒绝 */
   readonly current: TeamCommitRefState | null;
   /** 分区登记的主干名；没登记工作台为 `null` */
   readonly trunk: string | null;
@@ -416,7 +416,10 @@ export type TeamHookName =
  * @public
  */
 export interface TeamServerExtension<X = void> {
-  /** 拒绝一次上传。只读。在引用锁、回执查找与主干种子检查之后、`diverged` 之前运行 */
+  /**
+   * 拒绝一次上传。只读。在引用锁、回执查找与主干种子检查之后、来源终态（`source_merged`，US-336）与 `diverged` 之前运行：引用已被
+   * 压缩合并收走时，扩展的拒绝先于 `source_merged`（Admin ADMIN-US-290 E2 的平台后续 P-E4）
+   */
   readonly beforeUpload?: (context: TeamUploadHookContext<X>) => Promise<void>;
   /** 拒绝开 PR（新建与重开）。只读。在 `pull_exists` 之前运行 */
   readonly beforeOpenPull?: (context: TeamPullHookContext<X>, opening: TeamPullOpening) => Promise<void>;
