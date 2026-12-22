@@ -8,16 +8,14 @@
 
 | 状态           | 数量 |
 | -------------- | ---: |
-| ✅ Done        |   88 |
-| 🚧 In Progress |    1 |
+| ✅ Done        |   89 |
+| 🚧 In Progress |    0 |
 | 👀 In Review   |    0 |
 | 📝 Backlog     |    0 |
 | 🚫 Blocked     |    0 |
 | **合计**       |   89 |
 
-## 进行中（1 条）
-
-- [ADMIN-US-290 协作包改用平台的团队协作能力：删掉上移的引擎、命令入口与迁移](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)（✅ 13 / ⚠️ 0 / ⬜ 3）：阶段 A（团队 SQL 并装、Admin 独占授权函数）与阶段 M（成员与邀请改走平台 SQL）已交付，AC#1～AC#4 有本地、预演栈与 CI 三端全栈分片（含 `-en`）的证据，全栈用例文件的改动按 D-43 获批；阶段 C（存储与引擎）已交付：13 种上移命令经平台引擎执行、存储在 rx_team，AC#5～AC#12 有本地、预演栈与 CI 三端全栈分片（含 `-en`）的证据，与现行不同的四处由负责人在 D-45 拍板，全栈用例的改动按 D-47 获批；阶段 E1（实时改用平台的团队频道）已交付：失效通知经平台的 `rx_team_broadcast()` 发到 `rx:team:<团队>`，撤权只由平台成员表上的触发器发，客户端改用 `TeamChannel`，Admin 的频道策略删掉，AC#13 有本地与 CI 三端全栈分片（含 `-en`）的证据，四个全栈用例文件只换频道名、平台补上频道被关之后的重新加入，由负责人在 D-48 拍板；阶段 E2（客户端改走平台、删上移的命令入口）在做：客户端、脚本与用例的支持层都已改走平台的路由，三个过渡的 SQL 对象已删，服务端上移的模块还没有删，AC#14～AC#16 未验收，做法见[构建计划](plans/us290-e2-tasks.md)
+## 进行中（0 条）
 
 ## 待评审（0 条）
 
@@ -64,7 +62,7 @@
 - ✅ [ADMIN-US-270 上线复验：在本地预演栈上核对配置、发布、邮件、监控、回滚与备份](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md)
 - ✅ [ADMIN-US-279 只读投影结构上只读：误授权之后登录账号也改不了成员与审核数据](stories/collaboration/ADMIN-US-279-read-only-projection-views.md)
 - ✅ [ADMIN-US-280 读策略与授权函数同口径：邮箱未验证的成员读不到工作台数据](stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md)
-- 🚧 [ADMIN-US-290 协作包改用平台的团队协作能力：删掉上移的引擎、命令入口与迁移](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)
+- ✅ [ADMIN-US-290 协作包改用平台的团队协作能力：删掉上移的引擎、命令入口与迁移](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)
 
 ### ADMIN-EPIC-005 Supabase 接入标准化
 

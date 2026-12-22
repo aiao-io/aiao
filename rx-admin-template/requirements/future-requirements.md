@@ -140,7 +140,7 @@ Admin 模板通用能力：
 - [US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md) 仅经 PR 写入；
 - [US-239](../../requirements/stories/adapter/US-239-supabase-team-membership-realtime.md) 团队成员、邀请与协作实时。
 
-三条都已交付；协作服务端迁上去由 [ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 承接，迁移评审列出的平台缺口按 [D-42](decisions.md#d-42协作服务端迁到平台的做法) 在根 epic-017 下登记为 US-334～US-343。
+三条都已交付；协作服务端已由 [ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 迁上去，迁移评审列出的平台缺口按 [D-42](decisions.md#d-42协作服务端迁到平台的做法) 在根 epic-017 下登记为 US-334～US-343。
 
 ### 平台能力候选（来自混合写入）
 

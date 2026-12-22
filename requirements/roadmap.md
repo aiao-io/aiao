@@ -23,10 +23,9 @@
 
 ### 在做
 
-不是本目录的故事，却是现在占着人手的两件事，按顺序：
+不是本目录的故事，却是现在占着人手的一件事：
 
-1. **Admin 协作服务端迁到平台的收尾。** [ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 还剩阶段 E2（客户端改用平台客户端，删上移的命令入口与读取视图：AC#14、AC#15）与阶段 F（删残留、文档、契约改指平台，预演栈从零重建：AC#16）。平台前置（epic-017 全部故事）已交付，按 [Admin 路线图](../rx-admin-template/requirements/roadmap.md#协作服务端迁到平台)推进；改协作包的 PR 以 Admin 全栈 e2e 的三端分片放行。
-2. **发布 0.0.31。** 8 个新包首发（团队协作插件与三端绑定、四个服务端公共包），由 owner 执行，范围与前置见[发布计划](release-plan.md#下一次发布0031-新包首发)。前置是第 1 项合入 `main`。
+1. **发布 0.0.31。** 8 个新包首发（团队协作插件与三端绑定、四个服务端公共包），由 owner 执行，范围与前置见[发布计划](release-plan.md#下一次发布0031-新包首发)。前置是 PR #12 合入 `main`：Admin 协作服务端迁到平台（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）在这个 PR 里交付。
 
 ### 下一步（已准入，按顺序）
 

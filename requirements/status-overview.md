@@ -270,7 +270,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 ### [仅经 PR 的团队数据：Supabase 上的提交图交换、数据 PR 与团队协作](epics/epic-017-pr-only-team-data.md)
 
-全部交付，Epic 已关闭。首个使用方是 Admin，它改用平台包的收尾见 [roadmap](roadmap.md#在做)；包尚未发布到 npm，见[发布计划](release-plan.md#下一次发布0031-新包首发)。
+全部交付，Epic 已关闭。首个使用方是 Admin，它已改用平台包（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）；包尚未发布到 npm，见[发布计划](release-plan.md#下一次发布0031-新包首发)。
 
 - ✅ [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](stories/adapter/US-239-supabase-team-membership-realtime.md)
 - ✅ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)

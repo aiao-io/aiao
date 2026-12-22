@@ -26,7 +26,7 @@ export function parsed<T>(
 
 /** 读请求用到的部分（用例的假请求也只给这些）。 */
 type SentRequest = Pick<Request, 'url' | 'method' | 'postDataJSON'>;
-/** 命令请求体里用到的字段：旧入口的 `type`；平台路由的 `meta.admin.type`；上传两边都带幂等键与版本。 */
+/** 命令请求体里用到的字段：Admin 命令入口的 `type`；平台路由的 `meta.admin.type`；上传带幂等键与版本。 */
 interface CommandBody {
   type?: string;
   operationId?: string;
@@ -35,7 +35,7 @@ interface CommandBody {
 }
 
 /**
- * 命令的地址（拦截用）：旧入口与平台的写路由。只列收 POST 的地址，不含同在 `/pulls/` 之下的读取：客户端发变更请求命令之前先读一次
+ * 命令的地址（拦截用）：Admin 的命令入口与平台的写路由。只列收 POST 的地址，不含同在 `/pulls/` 之下的读取：客户端发变更请求命令之前先读一次
  * `pulls/:id`，算进来会占掉用例给的拦截次数，断网注入也会断在预读上。`pulls` 本身另有 GET（列表），照旧由处理函数看方法。
  * 写成一条正则，`unroute()` 一次撤掉、`{ times }` 的次数两种地址共用。
  */
@@ -58,7 +58,7 @@ export const isCollaborationWrite = (request: SentRequest) =>
 export const isDownload = (request: SentRequest) => downloadRoutes.test(request.url());
 
 /**
- * 发往 `url` 的命令的 Admin 类型（`upload`、`submit`、`candidate`……）：旧入口按请求体的 `type`，平台路由按 `meta.admin.type`，
+ * 发往 `url` 的命令的 Admin 类型（`upload`、`submit`、`candidate`……）：Admin 的命令入口按请求体的 `type`，平台路由按 `meta.admin.type`，
  * 平台的上传按地址。不是命令、请求体里没写明类型时没有。
  */
 export function commandTypeIn(url: string, body: unknown): string | undefined {
@@ -70,7 +70,7 @@ export function commandTypeIn(url: string, body: unknown): string | undefined {
 export const commandTypeOf = (request: SentRequest) =>
   isCollaborationWrite(request) ? commandTypeIn(request.url(), request.postDataJSON()) : undefined;
 
-/** 一次上传的幂等键与版本标识（旧入口与平台的请求体里同名）。先用 {@link commandTypeOf} 认出上传再读。 */
+/** 一次上传的幂等键与版本标识（取自请求体）。先用 {@link commandTypeOf} 认出上传再读。 */
 export function uploadBodyOf(request: SentRequest): { operationId: string; commits: { commitId: string }[] } {
   if (commandTypeOf(request) !== 'upload') throw new Error(`${request.url()} 不是上传命令`);
   const { operationId, commits } = request.postDataJSON() as Required<Pick<CommandBody, 'operationId' | 'commits'>>;
