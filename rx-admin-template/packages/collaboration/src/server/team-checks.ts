@@ -56,7 +56,8 @@ function needsOf(model: SchemaModel, rows: readonly DataRow[]): RowNeeds {
 
 /**
  * 清单规则的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干：
- * 1. 改动过的记录取值涉及的唯一键（持有者读整行，都是受牵连的记录）与关联目标，引用了改动记录的记录（也是受牵连的记录）；
+ * 1. 改动过的记录取值涉及的唯一键（持有者读整行，都是受牵连的记录）与关联目标，引用了新增或删掉的记录的记录（也是受牵连的记录；
+ *    只改了字段的记录还在，引用它的不受牵连）；
  * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
  *
  * 每一轮按实体与字段一次读完：读取次数只与清单里的字段数有关，与改动了多少条记录无关（一次改一万条也是这几次）。
@@ -110,10 +111,15 @@ async function manifestChecks(
     relate(await reads.readRecords(partition, missing), false);
   };
   await preload(Object.values(merged), true);
-  const changedEntities = new Set([...after, ...delta.deletes].map(record => record.entity));
+  // 主干的内容总是通过检查：没改动的记录引用的那一条只要还在、还是同一种实体，这处引用就不会出错，不必读它
+  const moved = Map.groupBy([...delta.inserts, ...delta.deletes], record => record.entity);
   for (const entity of model.entities)
-    for (const field of entity.fields.filter(item => item.target !== undefined && changedEntities.has(item.target)))
-      relate(await reads.findRecords(partition, entity, field.name, [...touched]), true);
+    for (const field of entity.fields) {
+      const targets = field.target === undefined ? undefined : moved.get(field.target);
+      if (targets === undefined) continue;
+      const ids = targets.map(record => record.entityId);
+      relate(await reads.findRecords(partition, entity, field.name, ids), true);
+    }
   // 第二轮：受牵连的记录自己的唯一键与关联目标
   await preload(
     [...suspects].map(id => related[id]),

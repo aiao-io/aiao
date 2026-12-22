@@ -411,7 +411,7 @@ describe('candidates and merges are stored as changes relative to the target', (
       };
       await started(workspace, 'seed', [shared]);
       await merge(workspace, 'seed');
-      // 改名的分类各查一个唯一键、引用它们的资产都受牵连；新的资产各引用一个没改过的分类；同名的新分类让没改过的那一个受牵连
+      // 改名的分类各查一个唯一键（引用它们的资产不受牵连，不读）；新的资产各引用一个没改过的分类；同名的新分类让没改过的那一个受牵连
       const changed: Records = {
         ...shared,
         ...many('renamed', index => category(`Again ${index}`)),
@@ -447,6 +447,31 @@ describe('candidates and merges are stored as changes relative to the target', (
     expect(await reads(submit, 100)).toEqual({ chains: [1], commits: 0, rows: 300 });
     expect(await reads({ type: 'merge_branch' }, 10)).toEqual({ chains: [1], commits: 0, rows: 30 });
     expect(await reads({ type: 'merge_branch' }, 100)).toEqual({ chains: [1], commits: 0, rows: 300 });
+  });
+  it('changing records reads none of the records that refer to them; deleting them does, and reports every one left without its target', async () => {
+    const preview = async (referring: number, drop: boolean) => {
+      const { workspace, records } = await populated(10);
+      const owned = (index: number): DataRow => ({
+        entity: 'Asset',
+        fields: { name: `Desk ${index}`, categoryId: `c${index % 10}` }
+      });
+      const assets: Records = Object.fromEntries(
+        Array.from({ length: referring }, (_, index) => [`a${String(index).padStart(3, '0')}`, owned(index)])
+      );
+      await started(workspace, 'assets', [{ ...records, ...assets }]);
+      await merge(workspace, 'assets');
+      const edited = Object.entries(records).map(([id, row]) => [id, category(String(row.fields['name']), 'edited')]);
+      await started(workspace, 'edit', [{ ...(drop ? {} : Object.fromEntries(edited)), ...assets }]);
+      const expectedSource = workspace.state.tasks['edit'].head;
+      const submit = { type: 'submit', id: 'pr-edit', taskId: 'edit', title: 'edit', description: '', expectedSource };
+      const { candidateId } = await act(workspace, submit);
+      const { records: rows } = readsOf(workspace.database.lastCalls);
+      return { rows, checks: workspace.state.candidates[String(candidateId)].checks.map(check => check.recordId) };
+    };
+    expect(await preview(20, false)).toEqual({ rows: 30, checks: [] });
+    expect(await preview(200, false)).toEqual({ rows: 30, checks: [] });
+    const dropped = await preview(20, true);
+    expect(dropped.checks).toEqual(Array.from({ length: 20 }, (_, index) => `a${String(index).padStart(3, '0')}`));
   });
   it('keeps only the changed records in a candidate, in the merge commit and in the shared rows', async () => {
     const { workspace, records } = await populated(1000);
