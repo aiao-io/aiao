@@ -199,7 +199,7 @@ describe('three-way data contract', () => {
 
 describe('comparing and copying content without writing it out', () => {
   it('sameContent answers what comparing the canonical texts answers, for every pair', () => {
-    const values = [
+    const values: unknown[] = [
       undefined,
       null,
       0,
