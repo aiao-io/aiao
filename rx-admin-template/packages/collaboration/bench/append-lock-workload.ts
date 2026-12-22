@@ -4,7 +4,8 @@ import pg from 'pg';
 import { diffRecords } from '../src/changes.js';
 import { taskCommit } from '../src/commit.testing.js';
 import type { Command, Identity, Records, Value } from '../src/model.js';
-import { CollaborationRepository } from '../src/server/repository.js';
+import { localCommands, type CommandExecutor, type LocalCommands } from '../src/server/local-commands.js';
+import type { AdminAppStore } from '../src/server/team-app-store.js';
 import type { TestDatabase } from '../src/server/test-database.testing.js';
 import { newOp, type OpRecord, type Role } from './append-lock-stats.js';
 
@@ -72,7 +73,7 @@ export interface Worker extends Slot, Pusher {
 export interface PublisherSlot extends Slot {
   readonly name: string;
   readonly pool: pg.Pool;
-  readonly repository: CollaborationRepository;
+  readonly commands: LocalCommands<AdminAppStore>;
   readonly statements: string[];
 }
 
@@ -290,13 +291,16 @@ export const cycles: Record<Role, (stack: Stack, worker: Worker, window: Window)
 
 // ── 发布：经协作引擎的真实命令 ────────────────────────────────────────────────
 
-/** 以 `actor` 在工作台上执行一条协作命令。 */
+/** 一条带新幂等键的命令。 */
+const commandOf = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
+
+/** 以 `actor` 在工作台上执行一条协作命令；走平台的命令（ADMIN-US-290 阶段 E2）只有 {@link LocalCommands} 会交给平台的引擎。 */
 export const operation = (
-  repository: CollaborationRepository,
+  commands: CommandExecutor,
   actor: Identity,
   workspace: Workspace,
   data: Record<string, unknown>
-) => repository.operation(actor, workspace.teamId, workspace.appId, { operationId: randomUUID(), ...data } as Command);
+) => commands.operation(actor, workspace.teamId, workspace.appId, commandOf(data));
 
 /** 合并需要的三个标识。 */
 export interface Prepared {
@@ -309,7 +313,7 @@ export interface Prepared {
 /** 在分支上改主干记录、推送、建变更请求、送审并生成合并预览（同 `catalog-publish.integration.spec.ts` 的 prepare）。 */
 export async function prepare(
   pool: pg.Pool,
-  repository: CollaborationRepository,
+  commands: LocalCommands<AdminAppStore>,
   stack: Pick<Stack, 'admin' | 'workspace'>,
   edit: (records: Records) => Records
 ): Promise<Prepared> {
@@ -329,7 +333,7 @@ export async function prepare(
   const head = heads.rows[0].head;
   const changes = diffRecords(records, edit(structuredClone(records)), () => 'catalog');
   const id = `bench-${randomUUID().slice(0, 8)}`;
-  const op = (data: Record<string, unknown>) => operation(repository, admin, workspace, data);
+  const op = (data: Record<string, unknown>) => operation(commands, admin, workspace, data);
   await op({ type: 'task', id, name: id, expectedHead: head });
   const commit = taskCommit({ id: `${id}-c1`, parent: head, authorId: admin.id, message: id, changes });
   await op({ type: 'upload', register: null, taskId: id, expectedHead: head, commits: [commit] });
@@ -366,7 +370,7 @@ export function publisherSlot(stack: Stack, name: string): PublisherSlot {
   const slot: PublisherSlot = {
     name,
     pool,
-    repository: new CollaborationRepository(pool),
+    commands: localCommands(pool),
     current: null,
     statements: []
   };
@@ -375,13 +379,13 @@ export function publisherSlot(stack: Stack, name: string): PublisherSlot {
   return slot;
 }
 
-/** 合并一次；测量窗里开始且成功的，记下语句条数与写主干记录那一句的位置。 */
+/** 合并一次（翻译与解析在计时之前）；测量窗里开始且成功的，记下语句条数与写主干记录那一句的位置。 */
 async function publish(stack: Stack, merge: PublisherSlot, window: Window, prepared: Prepared): Promise<void> {
+  const { teamId, appId } = stack.workspace;
+  const execute = await merge.commands.prepare(stack.admin, teamId, appId, commandOf({ type: 'merge', ...prepared }));
   const measured = window.measuring;
   merge.statements.length = 0;
-  const merged = await timed(merge, window, 'publish', () =>
-    operation(merge.repository, stack.admin, stack.workspace, { type: 'merge', ...prepared })
-  );
+  const merged = await timed(merge, window, 'publish', execute);
   if (!merged.ok || !measured) return;
   // 阶段 C 起主干记录由平台的合并写进 rx_team.records（ADMIN-US-290）
   const sharedWrite = merge.statements.findIndex(text => text.includes('INSERT INTO rx_team.records'));
@@ -399,7 +403,7 @@ export async function publishLoop(
   while (!window.stopping) {
     const started = performance.now();
     const edit = bumpPrices(stack, stack.publishRound++);
-    const prepared = await timed(prep, window, 'publish-prep', () => prepare(prep.pool, prep.repository, stack, edit));
+    const prepared = await timed(prep, window, 'publish-prep', () => prepare(prep.pool, prep.commands, stack, edit));
     if (prepared.ok) await publish(stack, merge, window, prepared.value);
     while (!window.stopping && performance.now() < started + intervalMs) await sleep(20);
   }

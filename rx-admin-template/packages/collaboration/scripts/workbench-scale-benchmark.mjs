@@ -4,7 +4,8 @@
 // 造数：初始记录经一键合并命令写进主干，其后的历史经迁移所有者连接批量写入（只造规模、不经命令，同 retention-check 的 seed()），
 // 版本行、变更行、分支、变更请求、合并预览与合并前后的记录对照逐条写全，共享记录随之更新，主干序号随写随编；测量之前 VACUUM ANALYZE。
 // 被测的命令全部经本机 supabase/edge-runtime 里的 Edge Function（限额与线上相同：CPU 软限 1 秒、硬限 2 秒，内存 256 MB）：
-// - 耗时口径是命令入口自报的 `Server-Timing: app;dur=`（处理函数自己的耗时，不含网关与冷启动），在 worker 复用的通道上测；
+// - 走平台的命令（ADMIN-US-290 阶段 E2：推送、送审、审核、一键合并与主干保护）发到同一个函数的团队路由，其余照旧发到命令入口；
+// - 耗时口径是入口自报的 `Server-Timing: app;dur=`（处理函数自己的耗时，不含网关与冷启动），在 worker 复用的通道上测；
 // - Edge 的 CPU 与内存在测量模式（EDGE_FRESH_WORKER=1，每个请求一个新 worker，关闭事件给出 cpu_time_used 与内存）的通道上测，
 //   含冷启动与建连，是单个请求的上界。
 // 下发、首次载入与团队页是浏览器经 PostgREST 读的只读函数：这里以登录成员的身份直连数据库调用（与 PostgREST 同一个事务形态，pg-read.ts）。
@@ -28,6 +29,7 @@ import { sqlTeamMembers } from '../../../scripts/dev/accounts.mjs';
 import { diffRecords } from '../dist/server/changes.js';
 import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
+import { localCommands } from '../dist/server/server/local-commands.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { commitBytes } from '../dist/server/server/quota.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
@@ -36,10 +38,10 @@ import {
   seed as edgeSeed,
   initialRecords,
   namespaces,
+  sendCommand,
   shutdownEvent,
   startDatabase,
-  taskCommit,
-  token
+  taskCommit
 } from './edge-resource-benchmark.mjs';
 import { budgets, checks } from './workbench-scale-report.mjs';
 
@@ -326,20 +328,8 @@ async function editCommit(owner, head, ids, kind, marker) {
 
 const window = (offset, size) => Array.from({ length: size }, (_, i) => allIds[(offset + i) % allIds.length]);
 
-/** 经 Edge Function 发命令：返回状态、结果、服务端耗时（Server-Timing）与端到端耗时。 */
-async function post(url, who, data) {
-  const started = performance.now();
-  const response = await fetch(`${url}/workspaces/${seed.teamId}/${seed.appId}/commands`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token(who)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(command(data))
-  });
-  const body = await response.json().catch(() => ({}));
-  const wallMs = performance.now() - started;
-  const timing = /app;dur=([\d.]+)/.exec(response.headers.get('server-timing') ?? '');
-  return { status: response.status, body, wallMs, serverMs: timing ? Number(timing[1]) : null };
-}
-async function required(url, who, data) {
+/** 发一条命令，非 200 或入口没有自报耗时即报错；`post` 是经 Edge Function 发命令的函数（{@link sendCommand}）。 */
+async function required(post, url, who, data) {
   const sent = await post(url, who, data);
   if (sent.status !== 200 || sent.serverMs === null)
     throw new Error(`${data.type} failed: ${sent.status} ${JSON.stringify(sent.body)}`);
@@ -347,8 +337,8 @@ async function required(url, who, data) {
 }
 
 /** 测量模式的通道：每个请求一个新 worker，按顺序取关闭事件里的 CPU 与内存。 */
-async function freshChannel(network, service) {
-  const measure = await channel(network, service);
+async function freshChannel(network, database, post) {
+  const measure = await channel(network, database);
   let shutdowns = 0;
   return {
     stop: () => measure.edge.stop(),
@@ -367,8 +357,8 @@ async function freshChannel(network, service) {
 }
 
 /** worker 复用的通道（线上限额）：先热身几次，冷启动不计入样本。 */
-async function warmChannel(network, service) {
-  const edge = (await channel(network, service, { EDGE_FRESH_WORKER: '0' })).edge;
+async function warmChannel(network, database) {
+  const edge = (await channel(network, database, { EDGE_FRESH_WORKER: '0' })).edge;
   return edge;
 }
 
@@ -468,7 +458,10 @@ async function main() {
     const database = await startDatabase(network, cleanups, [reviewer]);
     const owner = database.owner;
     const repository = new CollaborationRepository(owner);
-    const as = (who, data) => repository.operation(who, seed.teamId, seed.appId, command(data));
+    // 不计时的命令在本进程里执行；经函数的命令要用的平台状态也由它读，不向被测的函数多发请求
+    const local = localCommands(owner);
+    const as = (who, data) => local.operation(who, seed.teamId, seed.appId, command(data));
+    const post = (url, who, data) => sendCommand(url, local, who, data);
     const reader = new CollaborationReader(() => pgReadSource(owner, admin.id));
 
     // 1. 工作台、审核人与初始记录（经命令；审核人经平台的邀请与接受 RPC 加入，ADMIN-US-290 阶段 M）
@@ -651,9 +644,9 @@ async function main() {
     report.teamPage = await teamPage();
     log('teamPage', JSON.stringify(report.teamPage));
 
-    const warm = await warmChannel(network, database.service);
+    const warm = await warmChannel(network, database);
     cleanups.unshift(() => warm.stop());
-    const fresh = await freshChannel(network, database.service);
+    const fresh = await freshChannel(network, database, post);
     cleanups.unshift(() => fresh.stop());
     for (let i = 0; i < 3; i++)
       await post(warm.url, admin, { type: 'subscribe', prId: seedId('p', 0), subscribed: true });
@@ -694,7 +687,7 @@ async function main() {
     for (let i = 0; i < samples; i++)
       ordinary.thread.push(
         (
-          await required(warm.url, admin, {
+          await required(post, warm.url, admin, {
             type: 'thread',
             id: `scale-thread-${i}`,
             prId: 'scale-review',
@@ -710,7 +703,7 @@ async function main() {
     for (let i = 0; i < samples; i++)
       ordinary.review.push(
         (
-          await required(warm.url, reviewer, {
+          await required(post, warm.url, reviewer, {
             type: 'review',
             prId: 'scale-review',
             candidateId: null,
@@ -723,7 +716,7 @@ async function main() {
       );
     for (let i = 0; i < samples; i++)
       ordinary.read_notice.push(
-        (await required(warm.url, admin, { type: 'read_notice', id: seedId('n', 2 * i + 1) })).serverMs
+        (await required(post, warm.url, admin, { type: 'read_notice', id: seedId('n', 2 * i + 1) })).serverMs
       );
     for (let i = 0; i < samples; i++) {
       const started = performance.now();
@@ -766,7 +759,7 @@ async function main() {
         await as(admin, { type: 'task', id: taskId, name: '复测分支', expectedHead: head });
         upload.push(
           (
-            await required(warm.url, admin, {
+            await required(post, warm.url, admin, {
               type: 'upload',
               register: null,
               taskId,
@@ -777,7 +770,7 @@ async function main() {
         );
         merge.push(
           (
-            await required(warm.url, admin, {
+            await required(post, warm.url, admin, {
               type: 'merge_branch',
               taskId,
               title: '复测分支',
@@ -872,7 +865,7 @@ async function main() {
         description: '',
         expectedSource: commit.commitId
       };
-      if (k < samples) behindTiming.push((await required(warm.url, admin, data)).serverMs);
+      if (k < samples) behindTiming.push((await required(post, warm.url, admin, data)).serverMs);
       else {
         const sent = await fresh.send(admin, data);
         if (sent.status !== 200) throw new Error(`behind merge failed: ${sent.status} ${JSON.stringify(sent.body)}`);

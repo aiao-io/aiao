@@ -25,6 +25,8 @@
 // 切片 E 起：`bulkChanges` 是改动 BENCH_BULK 条记录的上传（`uploadMs`）、生成候选（`candidateMs`）、合并（`mergeMs`）与
 // 候选加合并（`candidateAndMergeMs`）的服务端耗时中位数（含仓储事务，不含 HTTP）；`upload100Ms` 与 `candidateMerge100Ms`
 // 是其中的上传与候选加合并两项。上传要核对变更能应用到父内容，主任务的 `uploadMsPerCommit` 因此包含按改动记录推导父内容的读取。
+// ADMIN-US-290 阶段 E2 起推送、变更请求、审核、合并与主干保护在本进程里交给平台的引擎（`server/local-commands.ts`，与入口装配的那一份相同），
+// 其余命令仍经仓储。翻译、读平台的修订号与解析请求在部署上分属浏览器与 HTTP 层，都在计时与 WAL 之前做完：计的仍是执行的那一笔事务。
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -38,6 +40,7 @@ import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
 import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
 import { installAdmin } from '../dist/server/server/install.js';
+import { localCommands } from '../dist/server/server/local-commands.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
@@ -167,25 +170,25 @@ function bulkEdit(shared, round) {
  * 审核人批准（不计时；免审批策略下这一步同样合法），合并（计时）。每轮推进共享分支，`state.shared` 随之更新。
  */
 async function bulkRound(context, round) {
-  const { repository, state } = context;
-  const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));
+  const { local, state } = context;
+  const operation = data => local.operation(admin, seed.teamId, seed.appId, command(data));
+  const prepare = data => local.prepare(admin, seed.teamId, seed.appId, command(data));
   const head = state.sharedHead;
   const taskId = `bulk-${round}`;
   const after = bulkEdit(state.shared, round);
   await operation({ type: 'task', id: taskId, name: `批量改动 ${round}`, expectedHead: head });
   const commit = taskCommit(head, `批量改动 ${round}`, diffRecords(state.shared, after, namespaces));
-  const uploadMs = await timed(() =>
-    operation({ type: 'upload', register: null, taskId, expectedHead: head, commits: [commit] })
+  const uploadMs = await timed(
+    await prepare({ type: 'upload', register: null, taskId, expectedHead: head, commits: [commit] })
   );
   await operation({ type: 'pr', id: taskId, taskId, title: `批量改动 ${round}`, description: '', target: 'shared' });
   await operation({ type: 'pr_state', prId: taskId, status: 'review', expectedRevision: 0 });
+  const generate = await prepare({ type: 'candidate', prId: taskId, expectedRevision: 1, resolutions: [] });
   let candidateId;
   const candidateMs = await timed(async () => {
-    candidateId = (await operation({ type: 'candidate', prId: taskId, expectedRevision: 1, resolutions: [] }))[
-      'candidateId'
-    ];
+    candidateId = (await generate())['candidateId'];
   });
-  await repository.operation(
+  await local.operation(
     reviewer,
     seed.teamId,
     seed.appId,
@@ -199,15 +202,16 @@ async function bulkRound(context, round) {
       expectedRevision: 0
     })
   );
+  const merge = await prepare({
+    type: 'merge',
+    prId: taskId,
+    candidateId,
+    expectedSource: commit.commitId,
+    expectedTarget: head
+  });
   let merged;
   const mergeMs = await timed(async () => {
-    merged = await operation({
-      type: 'merge',
-      prId: taskId,
-      candidateId,
-      expectedSource: commit.commitId,
-      expectedTarget: head
-    });
+    merged = await merge();
   });
   state.sharedHead = merged['head'];
   state.shared = after;
@@ -332,30 +336,27 @@ const comment = prId =>
  * 已读（管理员读一条未读通知）、成员变更（管理员切换审核人的编辑权限）。`state` 记着下一次要用的修订号与代次。
  */
 async function sample(context, type) {
-  const { pool, repository, prId, state } = context;
-  const operation = (actor, data) => repository.operation(actor, seed.teamId, seed.appId, command(data));
+  const { pool, local, prId, state } = context;
+  const execution = async (actor, data) =>
+    measured(pool, await local.prepare(actor, seed.teamId, seed.appId, command(data)));
   if (type === 'thread') {
     const threadId = randomUUID();
-    const result = await measured(pool, () => operation(admin, { ...comment(prId), id: threadId }));
+    const result = await execution(admin, { ...comment(prId), id: threadId });
     state.thread = threadId;
     return result;
   }
   if (type === 'reply')
-    return measured(pool, () =>
-      operation(reviewer, { type: 'reply', threadId: state.thread, body: '基准回复', mentions: [] })
-    );
+    return execution(reviewer, { type: 'reply', threadId: state.thread, body: '基准回复', mentions: [] });
   if (type === 'review') {
-    const result = await measured(pool, () =>
-      operation(reviewer, {
-        type: 'review',
-        prId,
-        candidateId: null,
-        expectedSource: state.head,
-        decision: 'request_changes',
-        reason: '基准审核意见',
-        expectedRevision: state.reviewRevision
-      })
-    );
+    const result = await execution(reviewer, {
+      type: 'review',
+      prId,
+      candidateId: null,
+      expectedSource: state.head,
+      decision: 'request_changes',
+      reason: '基准审核意见',
+      expectedRevision: state.reviewRevision
+    });
     state.reviewRevision++;
     return result;
   }
@@ -363,7 +364,7 @@ async function sample(context, type) {
     const team = await context.reader.team(workspace, admin.id, teamWindow);
     const notice = team.notices.notices.find(item => !item.read);
     if (!notice) throw new Error('read_notice needs an unread notification; include reply or review in BENCH_COMMANDS');
-    return measured(pool, () => operation(admin, { type: 'read_notice', id: notice.id }));
+    return execution(admin, { type: 'read_notice', id: notice.id });
   }
   state.edit = !state.edit;
   const permissions = state.edit ? [...rolePresets.reviewer, 'edit'] : [...rolePresets.reviewer];
@@ -477,7 +478,7 @@ async function measureOrdinary(context, commits, lastUploadMsPerCommit) {
 
 /** 并发读取团队页时，写命令的耗时。 */
 async function measureContention(context) {
-  const { repository, reader, prId } = context;
+  const { local, reader, prId } = context;
   let active = true;
   const loops = Array.from({ length: readers }, async () => {
     while (active) await reader.team(workspace, admin.id, teamWindow);
@@ -485,15 +486,15 @@ async function measureContention(context) {
   await new Promise(resolve => setTimeout(resolve, 500));
   const contended = [];
   for (let i = 0; i < samples; i++)
-    contended.push(await timed(() => repository.operation(admin, seed.teamId, seed.appId, comment(prId))));
+    contended.push(await timed(() => local.operation(admin, seed.teamId, seed.appId, comment(prId))));
   active = false;
   await Promise.all(loops);
   return { readers, contendedCommandMs: Math.round(median(contended)) };
 }
 
 /** BENCH_SHARED=1：免审批策略下把初始记录经一个种子任务从根合并进共享分支，返回共享头与共享记录。 */
-async function seedSharedBranch(repository, root) {
-  const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));
+async function seedSharedBranch(local, root) {
+  const operation = data => local.operation(admin, seed.teamId, seed.appId, command(data));
   const records = initialRecords();
   const commit = taskCommit(root, '基准共享记录', diffRecords({}, records, namespaces));
   await operation({ type: 'policy', stages: [], expectedVersion: 1 });
@@ -539,13 +540,13 @@ async function main() {
   const cleanups = [];
   try {
     const pool = await startDatabase(cleanups);
-    const repository = new CollaborationRepository(pool);
+    const local = localCommands(pool);
     const reader = new CollaborationReader(() => pgReadSource(pool, admin.id));
-    await repository.initialize(seed);
-    const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));
+    await new CollaborationRepository(pool).initialize(seed);
+    const operation = data => local.operation(admin, seed.teamId, seed.appId, command(data));
     // 共享分支的根：初始化时写下的 baseline 提交，还没有合并时共享头就是它
     const { root } = await reader.team(workspace, admin.id, teamWindow);
-    const start = seedShared ? await seedSharedBranch(repository, root) : { head: root, records: {} };
+    const start = seedShared ? await seedSharedBranch(local, root) : { head: root, records: {} };
     await inviteReviewer(pool);
     const taskId = randomUUID();
     const prId = randomUUID();
@@ -578,7 +579,7 @@ async function main() {
           parent = next.commit.commitId;
         }
         const upload = command({ type: 'upload', register: null, taskId, expectedHead: head, commits: batch });
-        const ms = await timed(() => repository.operation(admin, seed.teamId, seed.appId, upload));
+        const ms = await timed(await local.prepare(admin, seed.teamId, seed.appId, upload));
         lastUploadMsPerCommit = ms / size;
         head = parent;
         committed += size;
@@ -590,7 +591,7 @@ async function main() {
       state.head = head;
       if (vacuumBeforeMeasure) await pool.query('VACUUM ANALYZE');
       const result = await measureCheckpoint(
-        { pool, repository, reader, prId, taskId, state },
+        { pool, local, reader, prId, taskId, state },
         committed,
         lastUploadMsPerCommit
       );
@@ -601,7 +602,7 @@ async function main() {
     const contention = {
       commits: idle.commits,
       idleCommandMs: idle.commandMs,
-      ...(await measureContention({ repository, reader, prId }))
+      ...(await measureContention({ local, reader, prId }))
     };
     console.info(JSON.stringify(contention));
     const report = {

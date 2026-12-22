@@ -8,7 +8,9 @@ import pg from 'pg';
 import type { Identity } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { parseSchemaManifest } from '../src/schema.js';
+import { localCommands, type LocalCommands } from '../src/server/local-commands.js';
 import { CollaborationRepository } from '../src/server/repository.js';
+import type { AdminAppStore } from '../src/server/team-app-store.js';
 import { joinTeam } from '../src/server/team-members.testing.js';
 import { postgresImage, registerUsers, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round, type Role } from './append-lock-stats.js';
@@ -75,17 +77,17 @@ async function member(db: TestDatabase, admin: Identity, workspace: Workspace, i
 }
 
 /** 一次合并上架全部商品（都公开），之后公开投影里有它们的售价。 */
-async function seedCatalog(stack: Stack, repository: CollaborationRepository): Promise<void> {
+async function seedCatalog(stack: Stack, commands: LocalCommands<AdminAppStore>): Promise<void> {
   const row = (name: string, price: number) => ({
     entity: 'CatalogItem',
     fields: { name, category: '基准', price, visibility: 'public' }
   });
-  const prepared = await prepare(stack.db.pool, repository, stack, records => ({
+  const prepared = await prepare(stack.db.pool, commands, stack, records => ({
     ...records,
     ...Object.fromEntries(stack.stable.map((product, index) => [product.id, row(`结算商品 ${index}`, product.price)])),
     ...Object.fromEntries(stack.published.map((id, index) => [id, row(`发布商品 ${index}`, 100)]))
   }));
-  await operation(repository, stack.admin, stack.workspace, { type: 'merge', ...prepared });
+  await operation(commands, stack.admin, stack.workspace, { type: 'merge', ...prepared });
   const { rows } = await stack.db.pool.query<{ n: string }>('SELECT count(*) AS n FROM public.published_catalog_items');
   const expected = stack.stable.length + stack.published.length;
   if (Number(rows[0].n) !== expected) throw new Error(`公开投影里有 ${rows[0].n} 件商品，应有 ${expected} 件`);
@@ -104,9 +106,10 @@ export async function prepareStack(db: TestDatabase, catalog: Catalog, needed: R
     JSON.parse(await readFile(new URL('../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
   );
   const workspace = { teamId: `0${randomUUID().slice(1)}`, appId: 'assets' };
-  const repository = new CollaborationRepository(db.pool);
-  await repository.initialize({ ...workspace, name: 'append-lock', bootstrapKey: randomUUID(), admin, schema });
-  await operation(repository, admin, workspace, { type: 'policy', stages: [], expectedVersion: 1 });
+  const deployed = { ...workspace, name: 'append-lock', bootstrapKey: randomUUID(), admin, schema };
+  await new CollaborationRepository(db.pool).initialize(deployed);
+  const commands = localCommands(db.pool);
+  await operation(commands, admin, workspace, { type: 'policy', stages: [], expectedVersion: 1 });
   const keys = await db.pool.query<{ classid: string; objid: string }>(
     `SELECT (pg_catalog.hashtext('rx')::bigint & 4294967295)::text AS classid,
        (pg_catalog.hashtext('rx_change:append')::bigint & 4294967295)::text AS objid`
@@ -122,7 +125,7 @@ export async function prepareStack(db: TestDatabase, catalog: Catalog, needed: R
     lockKey: [keys.rows[0].classid, keys.rows[0].objid],
     publishRound: 0
   };
-  await seedCatalog(stack, repository);
+  await seedCatalog(stack, commands);
   for (const role of ['cart', 'checkout'] as const)
     for (let index = 0; index < needed[role]; index++) stack.accounts[role].push(await shopper(db, stack, role, index));
   for (let index = 0; index < needed.order; index++)
