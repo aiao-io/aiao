@@ -12,7 +12,7 @@ import type {
 } from '@aiao/rx-plugin-team/server';
 import { MemoryTeamDatabase } from '@aiao/rx-plugin-team/testing';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
-import type { Commit, Member, Workspace } from '../model.js';
+import type { Commit, Member, SchemaManifest, Workspace } from '../model.js';
 import { recordKeys } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import { MemoryCommitStore } from './memory.testing.js';
@@ -289,10 +289,14 @@ export function loadedState(
 /**
  * 引擎的提交存储，装着内存库里同一批版本与主干内容：在它上面照引擎的写法预读与生成预览，读到的就是平台的那段历史。
  *
- * @param desk - 驾驶
+ * @param desk - 驾驶，或别的装了同一种内存库的夹具
+ * @param schema - 此刻的数据模式清单（键索引按它算），缺省是资产清单
  * @returns 内存的提交存储
  */
-export async function commitStoreOf(desk: AdminDesk): Promise<MemoryCommitStore> {
+export async function commitStoreOf(
+  desk: Pick<AdminDesk, 'database'>,
+  schema: SchemaManifest = assetSchema
+): Promise<MemoryCommitStore> {
   const { commits, trunk, records } = desk.database.state;
   const store = new MemoryCommitStore();
   for (const [key, { record }] of Object.entries(commits))
@@ -302,7 +306,7 @@ export async function commitStoreOf(desk: AdminDesk): Promise<MemoryCommitStore>
     });
   const upsert = adminRecordsOf(Object.values(records));
   const keys = Object.entries(upsert).flatMap(([recordId, row]) =>
-    recordKeys(assetSchema, row).map(key => ({ ...key, recordId }))
+    recordKeys(schema, row).map(key => ({ ...key, recordId }))
   );
   await store.apply({ upsert, remove: [], keys });
   return store;

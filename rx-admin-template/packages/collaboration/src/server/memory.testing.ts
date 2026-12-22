@@ -1,34 +1,27 @@
 import { lineageLimit, originOf } from '../approval.js';
-import { candidateContent, commitContent, historyPage, onTrunk, type SharedBranch } from '../derive.js';
+import { onTrunk } from '../derive.js';
 import {
   CollaborationError,
   demand,
   receiptRetentionMs,
-  type Candidate,
   type ChangeUnit,
   type Command,
   type Comment,
   type Commit,
-  type CommitContent,
   type CommitMeta,
-  type CommitPage,
   type CommitSummary,
   type Environment,
-  type HistoryQuery,
   type Identity,
   type Member,
   type Permission,
   type Records,
   type SchemaManifest,
-  type SharedRecords,
   type Workspace
 } from '../model.js';
-import { sortRecords } from '../records.js';
 import { recordKeyText, type RecordKey } from '../schema.js';
-import { authorize, prFor, taskFor } from './access.js';
+import { authorize } from './access.js';
 import { bootstrap, type EngineOptions } from './engine.js';
 import type { Effects, MergeLog, NewCommit } from './plan.js';
-import { referenceSummary, type ReferenceSummary } from './reference.testing.js';
 import { runCommand } from './service.js';
 import type { ThreadComment, WorkspaceChanges } from './state-changes.js';
 import type {
@@ -42,6 +35,7 @@ import type {
   SharedChange,
   WorkspaceLoader
 } from './store.js';
+import { WorkspaceReads } from './workspace-reads.testing.js';
 
 /**
  * 成员加入工作台（引擎单元测试的夹具，ADMIN-US-290 阶段 M）：成员与邀请动作改由平台的 `rx_team_*` RPC 执行，引擎不再有邀请与接受的命令，
@@ -486,7 +480,7 @@ class MemoryLoader implements WorkspaceLoader {
  * 内存里的一个工作区：完整状态加上 {@link MemoryCommitStore}，走与仓储相同的加载、`runCommand` 与写回，
  * 区别只在不经过数据库事务；供引擎、HTTP 路由与随机历史测试使用。`state` 是完整的逻辑状态，测试可以直接读改。
  */
-export class MemoryWorkspace {
+export class MemoryWorkspace extends WorkspaceReads {
   readonly store = new MemoryCommitStore();
   /** 每次合并写进变更日志的内容，按合并顺序。 */
   readonly changeLog: MergeLog[] = [];
@@ -504,6 +498,7 @@ export class MemoryWorkspace {
     readonly state: Workspace,
     private readonly options: EngineOptions = {}
   ) {
+    super();
     this.schemas.set(state.schemaVersion, structuredClone(state.schema));
   }
   /** 用初始管理员与第一个数据模式版本建一个空工作区；`options` 是注入引擎的扩展（特殊业务检查），默认没有。 */
@@ -545,48 +540,12 @@ export class MemoryWorkspace {
       this.lastCalls = calls;
     }
   }
-  /** 参照模型下的整页读取（见 `reference.testing.ts`）；授权失败以被拒绝的 Promise 报告，与读取路径一致。 */
-  async summary(user: Identity): Promise<ReferenceSummary> {
-    return referenceSummary(this.state, user);
-  }
-  /** 共享分支当前的全部记录与头提交；需要 read 权限。 */
-  async records(user: Identity): Promise<SharedRecords> {
-    authorize(this.state, user, 'read');
-    return { head: this.state.head, records: sortRecords(await this.store.shared()) };
-  }
-  /** 一个提交的完整内容，推导与浏览器读取同一份 `derive.ts`；需要 read 权限。 */
-  async commit(user: Identity, id: string): Promise<CommitContent> {
-    authorize(this.state, user, 'read');
-    return commitContent(this.store, this.branch(), id);
-  }
-  /** 一个合并候选的完整内容；需要 read 权限，未知 ID 返回 `not_found`。 */
-  async candidate(user: Identity, id: string): Promise<Candidate> {
-    authorize(this.state, user, 'read');
-    demand(Object.hasOwn(this.state.candidates, id), 'not_found', '合并预览不存在');
-    return structuredClone(await candidateContent(this.store, this.branch(), this.state.candidates[id]));
-  }
-  /** 提交历史的一页：共享分支、任务分支或 PR 的来源任务三者恰好取一；需要 read 权限。 */
-  async history(user: Identity, query: HistoryQuery): Promise<CommitPage> {
-    authorize(this.state, user, 'read');
-    const selectors = [query.branch, query.taskId, query.prId].filter(value => value !== undefined);
-    demand(selectors.length === 1, 'invalid', '请求字段不合法');
-    if (query.branch !== undefined) {
-      demand(query.branch === 'shared', 'invalid', '请求字段不合法');
-      return historyPage(this.store, { head: this.state.head, until: this.state.root }, query);
-    }
-    const task = taskFor(this.state, query.taskId ?? prFor(this.state, query.prId!).taskId);
-    return historyPage(this.store, { head: task.head, until: task.base }, query);
-  }
   /** 按版本读取登记过的数据模式清单；需要 read 权限，未登记的版本返回 `not_found`。 */
   async schema(user: Identity, version: number): Promise<SchemaManifest> {
     authorize(this.state, user, 'read');
     const schema = this.schemas.get(version);
     demand(schema, 'not_found', '数据模式不存在');
     return structuredClone(schema);
-  }
-  /** 共享分支的头与根：推导内容用。 */
-  private branch(): SharedBranch {
-    return { head: this.state.head, root: this.state.root };
   }
   /**
    * 写回之前的全部比较交换：数据模式版本不能已存在、任务头与共享头都还是期望的旧头（任务不存在时远端头为 null）、分支状态行还是期望的旧

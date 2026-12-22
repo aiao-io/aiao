@@ -1,0 +1,355 @@
+/**
+ * 内存里的整套服务端（ADMIN-US-290 阶段 E2，T43）：走平台的命令真的发到平台的命令入口、挂着常设扩展，Admin 自己的命令在同一份状态上由
+ * Admin 引擎执行；对用例的接口与 `MemoryWorkspace` 相同。规则本身由各份规则的用例核对，这里只核对这套驾驶自己的约定。
+ */
+import { describe, expect, it } from 'vitest';
+import { taskCommit } from '../commit.testing.js';
+import { type Command, type Environment, type Identity, type Records } from '../model.js';
+import { rolePresets } from '../roles.js';
+import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
+import { bootstrap, type EngineOptions } from './engine.js';
+import { seedMember, setMember } from './memory.testing.js';
+import { defaultQuota } from './quota.js';
+
+const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
+const admin = person('admin');
+const reviewer = person('reviewer');
+const input = { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema };
+
+/** 标识依次是 `id-1`、`id-2`……的环境。 */
+function counted(): Environment {
+  let serial = 0;
+  return { now: 1000, id: () => `id-${++serial}` };
+}
+const stage = (id: string) => ({ id, name: id, minimum: 1, reviewers: [], after: [] });
+const category = (id: string, name = id): Records => ({ [id]: { entity: 'AssetCategory', fields: { name } } });
+
+/** 一套服务端与发命令的几个动作：管理员是作者，另有一名合并者 `reviewer`。 */
+function scene(options: EngineOptions & { protection?: 'none' | 'review' } = {}) {
+  const { protection = 'review', ...engine } = options;
+  const env = counted();
+  const stack = AdminTestStack.create({ ...input, protection }, env, engine);
+  const { state } = stack;
+  seedMember(state, reviewer, rolePresets.merger);
+  let operations = 0;
+  const act = (command: Record<string, unknown>, actor = admin, operationId = `op-${++operations}`) =>
+    stack.run(actor, { ...command, operationId } as Command, env);
+  /** 建在 `parent` 上的一个版本：把 `parent` 时的内容改成 `after`。 */
+  const version = async (id: string, parent: string, after: Records, author = admin) => {
+    const { records } = await stack.commit(admin, parent);
+    return taskCommit({ id, parent, authorId: author.id, message: id, changes: diffAssets(records, after) });
+  };
+  /** 从主干头开一条分支，推送一个把主干内容改成 `after` 的版本；版本标识是 `<分支>-1`。 */
+  const branch = async (id: string, after: Records) => {
+    const base = state.head;
+    await act({ type: 'task', id, name: id, expectedHead: base });
+    const commits = [await version(`${id}-1`, base, after)];
+    await act({ type: 'upload', register: null, taskId: id, expectedHead: base, commits });
+    return `${id}-1`;
+  };
+  /** 送审一条推送过的分支；变更请求的标识是 `pr-<分支>`。 */
+  const submit = (id: string) =>
+    act({
+      type: 'submit',
+      id: `pr-${id}`,
+      taskId: id,
+      title: id,
+      description: '',
+      expectedSource: state.tasks[id].head
+    });
+  /** 对一条变更请求当前合并预览的批准。 */
+  const approval = (prId: string) => {
+    const { id, source } = state.candidates[state.prs[prId].candidateId!];
+    return {
+      type: 'review',
+      prId,
+      candidateId: id,
+      expectedSource: source,
+      decision: 'approve',
+      reason: '',
+      expectedRevision: 0
+    };
+  };
+  /** 合并一条变更请求的当前合并预览。 */
+  const merge = (prId: string) => {
+    const { id, source, target } = state.candidates[state.prs[prId].candidateId!];
+    return { type: 'merge', prId, candidateId: id, expectedSource: source, expectedTarget: target };
+  };
+  return { stack, state, act, version, branch, submit, approval, merge };
+}
+
+describe('状态（AdminTestStack.state）', () => {
+  it('建好就读得到初始的状态，与引擎的初始化逐项相同；执行命令之后还是同一个对象，没变的行也还是原来的', async () => {
+    const stack = AdminTestStack.create(input, counted());
+    const { state } = stack;
+    const { state: initial, root } = bootstrap(input, counted());
+    expect(state).toEqual(initial);
+    expect(stack.store.record(state.root)).toEqual(root);
+    const member = state.members['admin'];
+    const command: Command = { type: 'task', id: 'a', name: 'A', expectedHead: state.head, operationId: 'op' };
+    await stack.run(admin, command, counted());
+    expect(stack.state).toBe(state);
+    expect(state.members['admin']).toBe(member);
+    // 只多了这条命令写下的：分支、回执、一条审计与一次修订
+    expect(state).toEqual({
+      ...initial,
+      revision: 1,
+      tasks: { a: expect.objectContaining({ id: 'a', head: state.root, ownerId: 'admin' }) },
+      receipts: { op: expect.objectContaining({ actorId: 'admin', operationId: 'op' }) },
+      audit: [...initial.audit, expect.objectContaining({ action: 'task', operationId: 'op', at: 1000 })]
+    });
+  });
+
+  it('直接改的成员、分支与主干保护由下一条命令接手，平台与 Admin 两边都照改过的判', async () => {
+    const { state, act, branch, submit, approval, merge } = scene();
+    await branch('a', category('one'));
+    // 直接写成员行、改成员、删成员、换分支的所有者、换主干保护
+    const boss = person('boss');
+    state.members[boss.id] = { ...boss, permissions: [...rolePresets.admin], generation: 1, active: true };
+    state.tasks['a'].ownerId = boss.id;
+    await expect(submit('a')).rejects.toMatchObject({ code: 'forbidden' });
+    state.tasks['a'].ownerId = admin.id;
+    state.policy = { version: 5, stages: [stage('first'), stage('second')] };
+    await submit('a');
+    setMember(state, reviewer.id, ['read']);
+    await expect(act(approval('pr-a'), reviewer)).rejects.toMatchObject({ code: 'forbidden' });
+    delete state.members[reviewer.id];
+    await expect(act({ type: 'subscribe', prId: 'pr-a', subscribed: true }, reviewer)).rejects.toMatchObject({
+      code: 'forbidden'
+    });
+    await act(approval('pr-a'), boss);
+    await expect(act(merge('pr-a'))).rejects.toMatchObject({ code: 'approval' });
+    // 主干保护的下一次修改接着改过的修订号
+    await act({ type: 'policy', stages: [stage('first')], expectedVersion: 5 });
+    expect(state.policy).toEqual({ version: 6, stages: [stage('first')] });
+    expect(Object.keys(state.members)).toEqual(['admin', 'boss']);
+  });
+
+  it('改分支的头，平台的引用跟着改；直接写进一条分支，两边都有它', async () => {
+    const { stack, state, act, branch, version } = scene();
+    await branch('a', category('one'));
+    state.tasks['a'].head = state.root;
+    state.tasks['b'] = { ...state.tasks['a'], id: 'b', name: 'b', head: 'a-1' };
+    const commits = [await version('a-2', state.root, category('two'))];
+    await act({ type: 'upload', register: null, taskId: 'a', expectedHead: state.root, commits });
+    expect(state.tasks['a'].head).toBe('a-2');
+    const next = [await version('b-2', 'a-1', category('three'))];
+    await act({ type: 'upload', register: null, taskId: 'b', expectedHead: 'a-1', commits: next });
+    expect(state.tasks['b'].head).toBe('b-2');
+    expect((await stack.history(admin, { taskId: 'b' })).commits.map(commit => commit.id)).toEqual(['b-2', 'a-1']);
+  });
+
+  it('别的直接改动没有命令写得出来，下一条命令报出改了哪一项，不当作没看见', async () => {
+    const { state, act, branch } = scene();
+    await branch('a', category('one'));
+    const command = { type: 'rename_task', taskId: 'a', name: 'B', expectedRevision: 0 };
+    state.head = 'elsewhere';
+    await expect(act(command)).rejects.toThrow('state.head');
+    state.head = state.root;
+    delete state.tasks['a'];
+    await expect(act(command)).rejects.toThrow('state.tasks.a');
+  });
+});
+
+describe('命令的去向（AdminTestStack.run）', () => {
+  it('走平台的命令以自己的幂等键发到平台的命令入口，回执留在平台；重发交回原来的结果，什么都不多写', async () => {
+    const { stack, state, act, branch, submit, approval, merge, version } = scene();
+    const command = {
+      type: 'upload',
+      register: { name: 'a', base: state.root },
+      taskId: 'a',
+      expectedHead: state.root,
+      commits: [await version('a-1', state.root, category('one'))]
+    };
+    const uploaded = await act(command, admin, 'upload-op');
+    await submit('a');
+    await act(approval('pr-a'), reviewer);
+    const landing = merge('pr-a');
+    const merged = await act(landing, admin, 'merge-op');
+    const { receipts, pullReceipts } = stack.database.state;
+    expect(Object.keys(receipts)).toEqual(['team|assets|upload-op']);
+    expect(Object.keys(pullReceipts)).toContain('team|assets|admin|merge-op');
+    expect(state.receipts).toEqual({});
+    await branch('b', { ...category('one'), ...category('two') });
+    const before = structuredClone(state);
+    expect(await act(command, admin, 'upload-op')).toEqual(uploaded);
+    expect(await act(landing, admin, 'merge-op')).toEqual(merged);
+    expect(state).toEqual(before);
+    await expect(act({ ...landing, expectedSource: 'other' }, admin, 'merge-op')).rejects.toMatchObject({
+      code: 'idempotency'
+    });
+  });
+
+  it('Admin 自己的命令写在同一段历史上：另存的版本与引用进平台，接着就能走平台送审', async () => {
+    const { stack, state, act, branch, submit, version } = scene();
+    await branch('a', category('one'));
+    const commits = [await version('copy-1', state.root, category('two'))];
+    await act({ type: 'fork', id: 'copy', name: 'copy', taskId: 'a', expectedHead: state.root, commits });
+    const partition = { teamId: 'team', appId: 'assets' };
+    expect(stack.database.commit(partition, 'copy-1')).toMatchObject({ uploadedBy: 'admin' });
+    expect(stack.database.ref(partition, 'tasks/copy')).toEqual({ head: 'copy-1', revision: 1, updatedBy: 'admin' });
+    expect(stack.database.state.events.at(-1)).toMatchObject({ kinds: ['refs'], ids: ['tasks/copy'] });
+    expect(state.tasks['copy']).toMatchObject({ originTaskId: 'a', head: 'copy-1' });
+    await submit('copy');
+    expect(state.candidates[state.prs['pr-copy'].candidateId!]).toMatchObject({ source: 'copy-1', target: state.root });
+  });
+
+  it('接替登记经平台改指变更请求的来源，两边的修订号各加一；接替比对留在状态里', async () => {
+    const { stack, state, act, branch, submit, version } = scene({ protection: 'none' });
+    await branch('old', category('one'));
+    await submit('old');
+    await branch('other', category('two'));
+    const landing = {
+      type: 'merge_branch',
+      taskId: 'other',
+      title: 'other',
+      description: '',
+      expectedSource: 'other-1'
+    };
+    await act(landing);
+    const revision = state.prs['pr-old'].revision;
+    const pullOf = () => stack.database.state.pulls['team|assets|pr-old'];
+    const platform = pullOf().revision;
+    expect(state).not.toHaveProperty('comparisons');
+    const commits = [await version('new-1', state.head, { ...category('one'), ...category('two') })];
+    await act({ type: 'succeed', id: 'new', taskId: 'old', expectedHead: 'old-1', base: state.head, commits });
+    expect(state.prs['pr-old']).toMatchObject({ taskId: 'new', candidateId: null, revision: revision + 1 });
+    expect(pullOf()).toMatchObject({ sourceRef: 'tasks/new', candidateId: null, revision: platform + 1 });
+    expect(state.comparisons).toEqual({ new: expect.objectContaining({ fromId: 'old', prId: 'pr-old' }) });
+    // 改指之后照常走平台：在接替分支上重新生成合并预览
+    await act({ type: 'candidate', prId: 'pr-old', expectedRevision: revision + 1, resolutions: [] });
+    expect(state.candidates[state.prs['pr-old'].candidateId!]).toMatchObject({ source: 'new-1', target: state.head });
+  });
+
+  it('中途失败的命令两边都不留痕迹，之后同一条命令照常执行', async () => {
+    const { stack, state, act, branch, version } = scene();
+    await branch('a', category('one'));
+    const request = { type: 'pr', id: 'pr-a', taskId: 'a', title: 'a', description: '', target: 'shared' };
+    const commits = [await version('copy-1', state.root, category('two'))];
+    const fork = { type: 'fork', id: 'copy', name: 'copy', taskId: 'a', expectedHead: state.root, commits };
+    const before = structuredClone(state);
+    stack.database.failOn('announceRef');
+    await expect(act(fork)).rejects.toThrow('injected failure in announceRef');
+    stack.database.failOn('writePullReceipt');
+    await expect(act(request)).rejects.toMatchObject({ code: 'internal' });
+    expect(state).toEqual(before);
+    expect(stack.store.record('copy-1')).toBeUndefined();
+    await act(fork);
+    await act(request);
+    expect(Object.keys(state.tasks)).toEqual(['a', 'copy']);
+    expect(state.prs['pr-a']).toMatchObject({ status: 'draft', revision: 0 });
+  });
+
+  it('同时发出的命令依次执行，各自看到前一条写下的', async () => {
+    const { state, act } = scene();
+    const named = (name: string) => act({ type: 'task', id: 'same', name, expectedHead: state.root });
+    const [first, second] = await Promise.allSettled([named('first'), named('second')]);
+    expect(first.status).toBe('fulfilled');
+    expect(second).toMatchObject({ status: 'rejected', reason: { code: 'exists' } });
+    expect(state.tasks['same'].name).toBe('first');
+    expect(state.revision).toBe(1);
+  });
+
+  it('部署注入的特殊业务检查与配额对两种命令都生效', async () => {
+    const { state, act, branch, submit, version } = scene({
+      checks: ({ changed }) => changed.map(({ id }) => ({ recordId: id, field: 'name', message: '不许' })),
+      quota: { ...defaultQuota, versions: 4, share: 25 }
+    });
+    await branch('a', category('one'));
+    await submit('a');
+    expect(state.candidates[state.prs['pr-a'].candidateId!].checks).toEqual([
+      { recordId: 'one', field: 'name', message: '不许' }
+    ]);
+    const over = { code: 'limit', details: { item: 'member-versions', used: 1, quota: 1 } };
+    const next = [await version('a-2', 'a-1', category('two'))];
+    await expect(
+      act({ type: 'upload', register: null, taskId: 'a', expectedHead: 'a-1', commits: next })
+    ).rejects.toMatchObject(over);
+    const commits = [await version('copy-1', state.root, category('two'))];
+    await expect(
+      act({ type: 'fork', id: 'copy', name: 'copy', taskId: 'a', expectedHead: state.root, commits })
+    ).rejects.toMatchObject(over);
+  });
+});
+
+describe('拒绝（adminErrorOf）', () => {
+  it('平台的回应里没有的详情照此刻的状态补上：Admin 的修订号、不能审核的原因、冲突落在的记录', async () => {
+    const { stack, state, act, branch, submit, approval } = scene();
+    await branch('a', category('one', '甲'));
+    await submit('a');
+    // 平台的修订号与 Admin 的是两个编号：报出的是 Admin 的
+    const { revision } = state.prs['pr-a'];
+    expect(stack.database.state.pulls['team|assets|pr-a'].revision).not.toBe(revision);
+    await expect(
+      act({ type: 'candidate', prId: 'pr-a', expectedRevision: revision + 5, resolutions: [] })
+    ).rejects.toMatchObject({ code: 'stale', details: { current: revision } });
+    await expect(act(approval('pr-a'))).rejects.toMatchObject({
+      code: 'forbidden',
+      message: '不能审核自己的变更请求'
+    });
+    await act({ type: 'policy', stages: [], expectedVersion: 1 });
+    const direct = (taskId: string) => ({
+      type: 'merge_branch',
+      taskId,
+      title: taskId,
+      description: '',
+      expectedSource: `${taskId}-1`
+    });
+    await branch('b', category('one', '乙'));
+    await branch('c', category('one', '丙'));
+    await act(direct('b'));
+    await expect(act(direct('c'))).rejects.toMatchObject({
+      code: 'conflict',
+      details: { conflictCount: 1, conflicts: [{ recordId: 'one', entity: 'AssetCategory', title: '丙' }] }
+    });
+  });
+
+  it('不是有效成员的人由平台自己拒绝：没有验证邮箱的、没有加入的', async () => {
+    const { state, act, branch } = scene();
+    await branch('a', category('one'));
+    const request = { type: 'pr', id: 'pr-a', taskId: 'a', title: 'a', description: '', target: 'shared' };
+    for (const caller of [{ ...admin, verified: false }, person('stranger')])
+      await expect(act(request, caller)).rejects.toMatchObject({ code: 'forbidden' });
+    expect(state.prs).toEqual({});
+    // 验证之后照常
+    await act(request);
+    expect(state.prs['pr-a'].authorId).toBe('admin');
+  });
+
+  it('会话里不能登记数据模式，部署身份也不走这里', async () => {
+    const { act } = scene();
+    const command = { type: 'schema', schema: { ...assetSchema, schemaVersion: 2 }, expectedVersion: 1 };
+    await expect(act(command, { ...admin, deploy: 'release' })).rejects.toMatchObject({ code: 'forbidden' });
+  });
+});
+
+describe('读取', () => {
+  it('摘要、主干内容、版本内容、合并预览与提交历史读的都是平台此刻的内容', async () => {
+    const { stack, state, act, branch, submit, approval, merge } = scene();
+    await branch('a', category('one'));
+    await submit('a');
+    await act(approval('pr-a'), reviewer);
+    const candidateId = state.prs['pr-a'].candidateId!;
+    await act(merge('pr-a'));
+    expect(state.head).not.toBe(state.root);
+    expect(await stack.records(reviewer)).toEqual({ head: state.head, records: category('one') });
+    expect(await stack.commit(reviewer, state.head)).toMatchObject({
+      parentIds: [state.root],
+      candidateId,
+      records: category('one')
+    });
+    expect(await stack.candidate(reviewer, candidateId)).toMatchObject({ prId: 'pr-a', records: category('one') });
+    const { commits } = await stack.history(reviewer, { branch: 'shared' });
+    expect(commits.map(commit => commit.id)).toEqual([state.head]);
+    expect((await stack.history(reviewer, { prId: 'pr-a' })).commits.map(commit => commit.id)).toEqual(['a-1']);
+    expect(await stack.summary(reviewer)).toMatchObject({
+      head: state.head,
+      revision: state.revision,
+      auditCount: state.audit.length,
+      governance: [{ prId: 'pr-a', stages: [{ approverIds: ['reviewer'], complete: true }] }]
+    });
+    for (const read of [stack.summary(person('stranger')), stack.records(person('stranger'))])
+      await expect(read).rejects.toMatchObject({ code: 'forbidden' });
+  });
+});
