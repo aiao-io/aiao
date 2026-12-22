@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import type { Command, Environment, Identity, Records, Workspace } from '../model.js';
+import type { Command, Commit, Environment, Identity, Records, Workspace } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
@@ -561,17 +561,19 @@ describe('读取', () => {
   });
 });
 
-describe('已知缺口：另存出的分支先合并', () => {
-  // 原分支先合并、另存出的分支被拒，照 D-45 第 1 项。反过来的一种那一项没有写到：另存出的分支带着原分支的版本先合并，那些版本同样算压缩合并进了
-  // 主干，原分支也就不能再推送与合并，说明写的却是「从已合并的分支另存而来」。阶段 C 之前的引擎两种都放行。待产品负责人定；`golden.spec.ts` 的随机历史
-  // 回放到这里就不再动原分支（`history.testing.ts` 的 `mergesCarriedSquashed`）
-  it('原分支不能再推送与合并，什么都没写；更新分支之后照常合并', async () => {
+describe('另存出的分支先合并（D-56，待产品负责人确认）', () => {
+  // 原分支先合并、另存出的分支被拒，照 D-45 第 1 项。反过来也一样：另存出的分支带着原分支的版本先合并，那些版本已经压缩合并进主干，
+  // 原分支与从它另存出的其他分支都不能再推送与合并。说明因此不说是谁另存自谁
+  it('原分支与从它另存出的另一条都不能再推送与合并，说明对它们同样成立，什么都没写；更新分支之后照常合并', async () => {
     const { stack, state, act, version, branch } = scene({ protection: 'none' });
     const root = state.head;
     const shared = await branch('a', category('one'));
     const copied = await version('copy-1', shared, { ...category('one'), ...category('copy') });
-    const fork = { type: 'fork', id: 'copy', name: 'copy', taskId: 'a', expectedHead: shared, commits: [copied] };
-    await act(fork);
+    const sibling = await version('sibling-1', shared, { ...category('one'), ...category('sibling') });
+    const fork = (id: string, commits: readonly Commit[]) =>
+      act({ type: 'fork', id, name: id, taskId: 'a', expectedHead: shared, commits });
+    await fork('copy', [copied]);
+    await fork('sibling', [sibling]);
     const mergeBranch = (taskId: string) =>
       act({
         type: 'merge_branch',
@@ -582,12 +584,16 @@ describe('已知缺口：另存出的分支先合并', () => {
       });
     await mergeBranch('copy');
     const trunk = state.head;
+    expect(carriesMergedMessage).toBe(
+      '这条分支带着已经合并进主干的版本（另存分支时共用的版本，已随另一条分支合并），不能再推送或合并。请用「更新分支」把它接到主干上，或把修改搬到从主干开的新分支'
+    );
     const refused = { code: 'ancestry', message: carriesMergedMessage };
     const mine = { ...category('one'), ...category('mine') };
     const commits = [await version('a-2', shared, mine)];
     const upload = { type: 'upload', register: null, taskId: 'a', expectedHead: shared, commits };
     await expect(act(upload)).rejects.toMatchObject(refused);
     await expect(mergeBranch('a')).rejects.toMatchObject(refused);
+    await expect(mergeBranch('sibling')).rejects.toMatchObject(refused);
     expect(state).toMatchObject({ head: trunk, tasks: { a: { base: root, head: shared } } });
     expect(stack.store.record('a-2')).toBeUndefined();
     // 出路与另一种相同：更新分支把自己的修改重放到主干头上

@@ -46,10 +46,11 @@ export const reportedViolations = 100;
 const reportedIssues = 100;
 
 /**
- * 分支带着已经压缩合并进主干的版本（从已合并的分支另存而来）时推送、送审与合并的拒绝说明（D-45 第 1 项：照平台拒绝，写明出路）。
+ * 分支带着已经压缩合并进主干的版本时推送、送审与合并的拒绝说明：另存出的分支与原分支共用另存之前的版本，其中一条先合并，这些版本就
+ * 进了主干，共用它们的其他分支都不能再推送与合并——原分支先合并是 D-45 第 1 项，另存出的先合并是 D-56（待产品负责人确认）。照平台拒绝，写明出路。
  */
 export const carriesMergedMessage =
-  '这条分支带着已经合并进主干的版本（从已合并的分支另存而来），不能再推送或合并。请用「更新分支」把它接到主干上，或把修改搬到从主干开的新分支';
+  '这条分支带着已经合并进主干的版本（另存分支时共用的版本，已随另一条分支合并），不能再推送或合并。请用「更新分支」把它接到主干上，或把修改搬到从主干开的新分支';
 
 /**
  * 要按状态才写得出的拒绝详情：调用方在平台那一步的保存点回滚之后、同样的锁之下读好交进来。每一项只在用到它的那几行要求。
@@ -397,7 +398,7 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
   ),
   already_merged: fixed(
     'reachable',
-    'the source carries versions already squashed into the trunk (saved from a merged branch); D-45 item 1 takes the platform refusal',
+    'the source carries versions already squashed into the trunk (shared with a merged branch it was saved from or that was saved from it); D-45 item 1 and D-56 take the platform refusal',
     'ancestry',
     m.carriesMerged
   ),

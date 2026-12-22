@@ -33,7 +33,7 @@ export interface HistoryDriver {
   /**
    * 一条分支压缩合并之后，与它共有提交的其他分支还能不能接着推送与合并：只跑 Admin 引擎时可以（缺省）；ADMIN-US-290 阶段 C 起合并经平台，
    * 平台 US-336 AC#4 拒绝（带着已经压缩合并过的提交，找不到可信的共同起点），回放到这里就不再动这些分支。原分支先合并、另存出的分支被拒
-   * 照 D-45 第 1 项；另存出的分支先合并、原分支被拒，那一项没有写到，钉在 `admin-stack.spec.ts` 的「已知缺口」。
+   * 照 D-45 第 1 项；另存出的分支先合并、原分支被拒照 D-56（待产品负责人确认），用例在 `admin-stack.spec.ts`。
    */
   readonly mergesCarriedSquashed?: false;
 }
