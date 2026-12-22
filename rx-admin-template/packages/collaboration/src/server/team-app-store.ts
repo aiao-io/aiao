@@ -192,6 +192,8 @@ export interface TxScratch {
   rules: RuleState | null;
   /** 守卫判过的命令；守卫没有跑（推送主干的根）时没有 */
   request?: GuardedRequest;
+  /** `before` 连来源链上各条分支名下的变更请求、审核记录与必须处理的讨论都在（合并的几种命令） */
+  lineage?: boolean;
 }
 
 /**
@@ -666,8 +668,14 @@ class MemoryWorkspaceLoader implements HookWorkspaceLoader {
   }
 }
 
-/** 平台的审核记录里判定拦截项要看的几项。 */
-const blockingReviewOf = (
+/**
+ * 平台的审核记录里判定拦截项要看的几项。
+ *
+ * @param prId - 变更请求标识
+ * @param review - 平台的审核记录
+ * @returns 审核记录
+ */
+export const blockingReviewOf = (
   prId: string,
   { reviewerId, verdict, dismissedReviewerId }: Pick<TeamReview, 'reviewerId' | 'verdict' | 'dismissedReviewerId'>
 ): BlockingReview => ({

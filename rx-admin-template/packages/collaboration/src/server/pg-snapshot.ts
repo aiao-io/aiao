@@ -479,7 +479,7 @@ class Snapshot {
       const comments = this.#comments.get(thread.id) ?? [];
       return threadOf(
         thread,
-        comments.map(({ threadId: _thread, seq: _seq, ...comment }) => comment)
+        comments.map(({ id, authorId, body, deleted, revision, at }) => ({ id, authorId, body, deleted, revision, at }))
       );
     });
   }
@@ -522,6 +522,10 @@ export class SnapshotLoader implements HookWorkspaceLoader {
   readonly #manifest: (version: number) => Promise<SchemaManifest | null>;
   #found: Snapshot | null = null;
 
+  get state(): Workspace {
+    return this.#inner.state;
+  }
+
   /**
    * @param sql - 这个事务的执行器（只读的即可）
    * @param partition - 分区
@@ -541,10 +545,6 @@ export class SnapshotLoader implements HookWorkspaceLoader {
     this.#partition = partition;
     this.#scope = scope;
     this.#inner = inner;
-  }
-
-  get state(): Workspace {
-    return this.#inner.state;
   }
 
   async workbench(): Promise<boolean> {
@@ -577,19 +577,6 @@ export class SnapshotLoader implements HookWorkspaceLoader {
       memberUsage: Object.fromEntries(row.shares.map(({ id, versions, bytes }) => [id, { versions, bytes }]))
     });
     return true;
-  }
-
-  /** 当前版本的清单：版本没变就是已经读过的那一份，变了另去读。 */
-  async #schemaOf(version: number, manifest: unknown): Promise<SchemaManifest | null> {
-    const known = this.#scope.known?.schema;
-    if (known === undefined) return manifest === null ? null : parseSchemaManifest(manifest);
-    return known.schemaVersion === version ? known : this.#manifest(version);
-  }
-  /** 全部成员，按加入的先后。 */
-  #membersOf({ members }: SnapshotRow): Workspace['members'] {
-    const known = this.#scope.known?.members;
-    if (known !== undefined) return structuredClone(known);
-    return Object.fromEntries(inOrder(members).map(({ seq: _seq, ...member }) => [member.id, member]));
   }
 
   lockTeam(): Promise<void> {
@@ -699,6 +686,24 @@ export class SnapshotLoader implements HookWorkspaceLoader {
     const own = ids.map(id => bases.get(id)!).filter(base => base.prId === prId);
     this.state.approvalBases = Object.fromEntries(
       own.map(({ id, approvalBase }) => [id, approvalBase === id ? {} : { approvalBaseId: approvalBase }])
+    );
+  }
+
+  /** 当前版本的清单：版本没变就是已经读过的那一份，变了另去读。 */
+  async #schemaOf(version: number, manifest: unknown): Promise<SchemaManifest | null> {
+    const known = this.#scope.known?.schema;
+    if (known === undefined) return manifest === null ? null : parseSchemaManifest(manifest);
+    return known.schemaVersion === version ? known : this.#manifest(version);
+  }
+  /** 全部成员，按加入的先后。 */
+  #membersOf({ members }: SnapshotRow): Workspace['members'] {
+    const known = this.#scope.known?.members;
+    if (known !== undefined) return structuredClone(known);
+    return Object.fromEntries(
+      inOrder(members).map(({ id, email, permissions, generation, active }) => [
+        id,
+        { id, email, permissions, generation, active }
+      ])
     );
   }
 

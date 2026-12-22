@@ -44,13 +44,13 @@ import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussio
 import { announcePolicy } from './membership.js';
 import type { SnapshotScope } from './pg-snapshot.js';
 import type { HookWorkspaceLoader } from './pg-workspace.js';
-import { notifyNearLimit } from './quota.js';
+import { notifyNearLimit, quotaGuard } from './quota.js';
 import { signalOf } from './schema-deploy.js';
 import { settleAudit, settleNotices } from './settle.js';
 import { broadcastOf } from './signal.js';
 import { stateChanges } from './state-changes.js';
 import type { AdminAppStore, AdminCommandStore, QuotaMiss } from './team-app-store.js';
-import { adminRefusal } from './team-errors.js';
+import { adminRefusal, guarded } from './team-errors.js';
 import { candidatesOf, mergesOf, reviewsOf, stepsOf } from './team-events.js';
 import { adminResolutionOf } from './team-keys.js';
 import { approveMergeSteps, autoMergeGuards, reviewGuards, stagesOf } from './team-rules.js';
@@ -802,6 +802,15 @@ export function settlingCopyOf(after: Workspace): Workspace {
 }
 
 /**
+ * 推送的配额按重读的状态再判一次，上限取这一次的：守卫读过之后配额改小了、或别人先推送过的，以重读的为准。推送不持有团队行，守卫读到的可能
+ * 已经过时；其后到版本行锁住之前再变的，由按上限条件的累加兜住。
+ */
+function judgeQuota({ events, accrued, quota }: FinishInput, after: Workspace, userId: string): void {
+  for (const event of events)
+    if (event.command === 'upload') accrued.cap = guarded(() => quotaGuard(after, userId, event.fresh, quota));
+}
+
+/**
  * 平台的 `afterCommand` 里收尾一条命令：附表与新预览的历史部分写完之后调一次。重读状态、拼出 Admin 的结果与类别通知，写结论与订阅者的通知、
  * 审计（批准并合并、批准触发的自动合并各另有一条合并的审计），把审核者加进订阅者，重新打开讨论，累加用量，最后版本行加一并广播。
  *
@@ -826,6 +835,7 @@ export async function finishCommand(context: FinishContext, input: FinishInput):
   const threadIds = [...reopened.values()].flat();
   const loader = app.loader(partition, reloadScope(before, command, reloadedIds(before, events, threadIds)));
   const after = await reloadedState(loader, before, command, events, threadIds);
+  judgeQuota(input, after, userId);
   const next = settlingCopyOf(after);
   reopenThreadsIn(next, reopened);
   const written = next.notifications.length;

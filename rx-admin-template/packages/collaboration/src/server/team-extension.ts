@@ -53,6 +53,7 @@ import { stepsOf } from './team-events.js';
 import { finishCommand, storedListLimit } from './team-finish.js';
 import { guardPullCommand, rulesOf, uploadFingerprintOf } from './team-guards.js';
 import { touchedKeys, trunkSeqOf } from './team-history.js';
+import { fullStore, guardedFacts, storedFacts, type HookFacts } from './team-hook-facts.js';
 import {
   adminUploadOf,
   branchOf,
@@ -292,19 +293,19 @@ async function uploadChainRules(
 
 /** 建 PR 与重开：调用者是分支所有者且有 edit（建），分支没被接替、没归档或删除，有已推送的版本（建）。 */
 async function beforeOpenPull(
-  context: TeamPullHookContext<AdminAppStore>,
+  { caller }: TeamPullHookContext<AdminAppStore>,
+  facts: HookFacts,
   opening: Parameters<NonNullable<TeamServerExtension<AdminAppStore>['beforeOpenPull']>>[1]
 ): Promise<void> {
-  const { app, partition, caller } = context;
   if (opening.kind === 'reopen') {
-    const task = await taskOf(app, partition, branchOf(opening.pull.sourceRef));
+    const task = await facts.task(branchOf(opening.pull.sourceRef));
     guarded(() => {
       assertNotSucceeded(task);
       assertOpen(task);
     });
     return;
   }
-  const row = await taskOf(app, partition, branchOf(opening.sourceRef));
+  const row = await facts.task(branchOf(opening.sourceRef));
   const task = { ...row, head: opening.sourceHead };
   const state = { members: { [caller.userId]: memberOf(caller) } };
   guarded(() => {
@@ -316,11 +317,18 @@ async function beforeOpenPull(
 }
 
 /**
- * 只读的钩子拿到的 Admin 存储总带着 {@link AdminCommandStore} 的读法，钩子的类型里却只写着 {@link AdminAppStore}。两个接口合成一个之后删掉。
+ * 退回修改过的审核者此刻的成员状态：拦截项只看他们还能不能审核。没有人退回修改过时不去读。
  */
-function fullStore(app: AdminAppStore): AdminCommandStore {
-  if (!('lineage' in app)) throw new Error('a read hook got an Admin store without the reads of a whole command');
-  return app as AdminCommandStore;
+async function senderMembers(
+  { members }: TeamPullHookContext<AdminAppStore>,
+  { reviews }: Pick<LineageFacts, 'reviews'>
+): Promise<Record<string, Member>> {
+  const senders = new Set(
+    reviews.filter(review => review.decision === 'request_changes').map(review => review.reviewerId)
+  );
+  if (senders.size === 0) return {};
+  const found = await members([...senders].sort());
+  return Object.fromEntries([...found.values()].map(member => [member.userId, memberOf(member)]));
 }
 
 /**
@@ -329,15 +337,12 @@ function fullStore(app: AdminAppStore): AdminCommandStore {
  */
 async function lineageBlocking(
   context: TeamPullHookContext<AdminAppStore>,
-  { prs, reviews, threads }: LineageFacts,
+  facts: LineageFacts,
   chain: readonly string[]
 ) {
+  const { prs, reviews, threads } = facts;
   const branches = chain.slice(0, lineageLimit + 1).map(taskId => prs.filter(pr => pr.taskId === taskId));
-  const reviewers = [...new Set(reviews.map(review => review.reviewerId))].sort();
-  const members = Object.fromEntries(
-    [...(await context.members(reviewers)).values()].map(member => [member.userId, memberOf(member)])
-  );
-  return lineageBlockers(members, branches, reviews, threads);
+  return lineageBlockers(await senderMembers(context, facts), branches, reviews, threads);
 }
 
 /** 一种阻塞的列表：平台的阻塞合计至多 64 KiB，超过 {@link storedListLimit} 项时只带前面的，`omitted` 写明没带上的还有几项。 */
@@ -346,27 +351,32 @@ const listed = (name: string, items: readonly TeamJsonValue[]): TeamJsonObject =
   ...(items.length > storedListLimit ? { omitted: items.length - storedListLimit } : {})
 });
 
+/** 判定合并阻塞的一次调用：部署设置、钩子的上下文与 Admin 的事实。 */
+interface BlockerScope {
+  readonly options: AdminExtensionOptions;
+  readonly context: TeamPullHookContext<AdminAppStore>;
+  readonly facts: HookFacts;
+}
+
 /** 合并阻塞（见文件说明）：只交回阻塞，不抛 Admin 的拒绝。 */
 async function mergeBlockers(
-  options: AdminExtensionOptions,
-  context: TeamPullHookContext<AdminAppStore>,
+  { options, context, facts }: BlockerScope,
   pull: TeamPull,
   status: TeamPullStatusView
 ): Promise<TeamExtensionBlocker[]> {
-  const { app, partition } = context;
   const taskId = branchOf(pull.sourceRef);
-  const facts = await fullStore(app).lineage(partition, taskId);
-  const chain = lineageOf(Object.fromEntries(facts.tasks.map(task => [task.id, task])), taskId);
+  const lineage = await facts.lineage(pull, status.reviews);
+  const chain = lineageOf(Object.fromEntries(lineage.tasks.map(task => [task.id, task])), taskId);
   const found: TeamExtensionBlocker[] = [];
   if (lineageTooLong(chain)) found.push({ reason: 'ext:lineage', details: { limit: lineageLimit } });
-  const { reviews, threads } = await lineageBlocking(context, facts, chain);
+  const { reviews, threads } = await lineageBlocking(context, lineage, chain);
   const sentBack = reviews.map(({ prId, reviewerId }) => ({ prId, reviewerId }));
   if (reviews.length > 0) found.push({ reason: 'ext:sent_back', details: listed('reviews', sentBack) });
   const threadIds = threads.map(thread => thread.id);
   if (threads.length > 0) found.push({ reason: 'ext:required_thread', details: listed('threads', threadIds) });
   const candidate = status.candidate;
   if (candidate !== null && status.current && candidate.findings.length === 0) {
-    const checks = await adminChecksCount(options, context, candidate);
+    const checks = await adminChecksCount({ options, context, facts }, candidate);
     if (checks > 0) found.push({ reason: 'ext:checks', details: { count: checks } });
   }
   return found;
@@ -379,13 +389,12 @@ async function mergeBlockers(
  * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算。
  */
 async function adminChecksCount(
-  options: AdminExtensionOptions,
-  { app, reads, partition }: TeamPullHookContext<AdminAppStore>,
-  { pullId, candidateId }: TeamCandidate
+  { options, context: { reads, partition }, facts }: BlockerScope,
+  { pullId, candidateId, schemaVersion }: TeamCandidate
 ): Promise<number> {
-  const meta = (await app.candidateMeta(partition, [candidateId]))[candidateId];
-  if (meta !== undefined && options.checks === undefined) return meta.checks.length;
-  const schema = await schemaOf(app, reads, partition);
+  const stored = options.checks === undefined ? await facts.checks(candidateId) : null;
+  if (stored !== null) return stored;
+  const schema = await facts.schema(schemaVersion);
   const delta = await reads.readCandidateDelta(partition, pullId, candidateId);
   return (await adminChecksOf(reads, partition, schema, delta, options.checks)).length;
 }
@@ -394,11 +403,8 @@ async function adminChecksCount(
  * 回避名单：分支的当前与历任所有者、版本作者。名单上的人不能批准、退回修改与撤销阻塞意见。当前预览里手动填写过取值的生成者不列进来：平台
  * 自己不让他批准与撤销，退回修改他照常可以（契约 C05 修订第 ① 项的第四类）。
  */
-async function excludedReviewers(
-  { app, partition }: TeamPullHookContext<AdminAppStore>,
-  pull: TeamPull
-): Promise<string[]> {
-  const { ownerId, pastOwners, versionAuthors } = await taskOf(app, partition, branchOf(pull.sourceRef));
+async function excludedReviewers(facts: HookFacts, pull: TeamPull): Promise<string[]> {
+  const { ownerId, pastOwners, versionAuthors } = await facts.task(branchOf(pull.sourceRef));
   return [...new Set([ownerId, ...pastOwners, ...versionAuthors])];
 }
 
@@ -468,14 +474,16 @@ async function finishOnPlatform(
   context: TeamCommandHookContext<AdminCommandStore>,
   event: TeamCommandEvent
 ): Promise<TeamCommandEffects | undefined> {
-  if (await isTrunkUpload(context, event)) return undefined;
   const { before, request } = context.app.scratch();
-  if (before === null || request === undefined)
+  if (before === null || request === undefined) {
+    if (await isTrunkUpload(context, event)) return undefined;
     throw new Error(`the platform command ${event.command} reached afterCommand without its Admin guard`);
+  }
   const { command, fingerprint, revision } = request;
   for (const step of stepsOf(event))
     if (step.command === 'create') await holdSource(context, before, branchOf(step.result.sourceRef));
-  const { accrued, reopened } = await writeSideData(options, context, event, async touches => {
+  const facts = guardedFacts(context, context.app.scratch());
+  const { accrued, reopened } = await writeSideData({ options, context, facts }, event, async touches => {
     if (event.command === 'upload') demandSamePulls(before, event, touches);
     await revisePulls(context, touches, revision);
     if (event.command === 'upload') await demandSameStatus(context, before, touches);
@@ -503,6 +511,25 @@ function mapError(error: unknown): ReturnType<NonNullable<TeamServerExtension<Ad
   return adminRefusal('invalid', catalogMessages[detail], { reason: detail });
 }
 
+/** {@link adminTeamRules} 与 {@link adminTeamExtension} 共用的规则；`factsOf` 是从哪里取 Admin 的事实（`team-hook-facts.ts`）。 */
+const pullRules = (
+  options: AdminExtensionOptions,
+  factsOf: (context: TeamPullHookContext<AdminAppStore>) => HookFacts
+): TeamServerExtension<AdminAppStore> => ({
+  beforeOpenPull: (context, opening) => beforeOpenPull(context, factsOf(context), opening),
+  pullSteward: async (context, pull) => (await factsOf(context).task(branchOf(pull.sourceRef))).ownerId,
+  excludedReviewers: (context, pull) => excludedReviewers(factsOf(context), pull),
+  mergeBlockers: (context, pull, status) => mergeBlockers({ options, context, facts: factsOf(context) }, pull, status),
+  beforeReplay: async (context, replay) => {
+    if (replay.command !== 'upload' || replay.input.ref === (await context.reads.readTrunk(context.partition))) return;
+    const task = await taskOf(context.app, context.partition, branchOf(replay.input.ref));
+    const state = { members: { [context.userId]: writerOf(context.userId) } };
+    guarded(() => editTask(state, { id: context.userId, email: '', verified: true }, task));
+  },
+  mapError,
+  mergeMessage: pull => mergeMessage(pull.title)
+});
+
 /**
  * 平台在自己的锁之下按 Admin 的规则判的那几项：建 PR 与重开、掌舵人、回避名单、合并阻塞、重放再确认、数据库错误与合并说明。常设扩展在它
  * 之上加守卫与收尾；接替登记里的改指来源（`pg-workspace.ts`）不带 `meta.admin`、附表自己写，只用这几项。不能挂在平台的命令入口上：谁都能
@@ -511,24 +538,8 @@ function mapError(error: unknown): ReturnType<NonNullable<TeamServerExtension<Ad
  * @param options - 部署级的配额设置与部署注入的特殊业务检查
  * @returns 没有守卫、不写附表、不收尾的扩展
  */
-export function adminTeamRules(options: AdminExtensionOptions): TeamServerExtension<AdminAppStore> {
-  return {
-    beforeOpenPull,
-    pullSteward: async (context, pull) =>
-      (await taskOf(context.app, context.partition, branchOf(pull.sourceRef))).ownerId,
-    excludedReviewers,
-    mergeBlockers: (context, pull, status) => mergeBlockers(options, context, pull, status),
-    beforeReplay: async (context, replay) => {
-      if (replay.command !== 'upload' || replay.input.ref === (await context.reads.readTrunk(context.partition)))
-        return;
-      const task = await taskOf(context.app, context.partition, branchOf(replay.input.ref));
-      const state = { members: { [context.userId]: writerOf(context.userId) } };
-      guarded(() => editTask(state, { id: context.userId, email: '', verified: true }, task));
-    },
-    mapError,
-    mergeMessage: pull => mergeMessage(pull.title)
-  };
-}
+export const adminTeamRules = (options: AdminExtensionOptions): TeamServerExtension<AdminAppStore> =>
+  pullRules(options, storedFacts);
 
 /**
  * 平台扩展点上常设的 Admin 扩展（见文件说明）。
@@ -546,7 +557,7 @@ export function adminTeamRules(options: AdminExtensionOptions): TeamServerExtens
  */
 export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExtension {
   return {
-    ...adminTeamRules(options),
+    ...pullRules(options, context => guardedFacts(context, fullStore(context.app).scratch())),
     beforePullCommand: guardPullCommand,
     beforeUpload: context => guardUpload(options, context),
     afterCommand: (context, event) => finishOnPlatform(options, context, event)

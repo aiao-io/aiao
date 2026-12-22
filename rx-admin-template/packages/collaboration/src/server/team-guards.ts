@@ -501,7 +501,8 @@ export async function guardPullCommand(context: GuardContext, check: TeamPullCom
   const meta = adminMetaOf(check);
   guarded(() => demand(translated[meta.type]?.(input) ?? true, 'invalid', adminMessages.invalidRequest));
   const user: Identity = { id: userId, email: '', verified: true };
-  const loader = app.loader(partition, guardScopeOf(meta, check));
+  const scope = guardScopeOf(meta, check);
+  const loader = app.loader(partition, scope);
   const initialised = await loader.workbench();
   const command = guarded(() => {
     demand(initialised, 'forbidden', adminMessages.noPermission);
@@ -513,6 +514,6 @@ export async function guardPullCommand(context: GuardContext, check: TeamPullCom
   });
   const state = await rulesOf(loader, command, user);
   const request: GuardedRequest = { command, fingerprint: meta.fingerprint, revision: meta.revision ?? null };
-  Object.assign(app.scratch(), { before: state, rules: state, request });
+  Object.assign(app.scratch(), { before: state, rules: state, request, lineage: scope.lineage === true });
   guarded(() => runGuards(state, user, command, meta));
 }

@@ -7,6 +7,7 @@ import type { TeamServerExtension } from '@aiao/rx-plugin-team/server';
 import type { AdminCommandStore } from './team-app-store.js';
 import { adminTeamRules } from './team-extension.js';
 import { addAccrued } from './team-finish.js';
+import { storedFacts } from './team-hook-facts.js';
 import { revisePulls, writeSideData, type SideDataOptions } from './team-side-data.js';
 
 /**
@@ -21,7 +22,8 @@ export function sideDataExtension(options: SideDataOptions): TeamServerExtension
     afterCommand: async (context, event) => {
       const { reads, partition } = context;
       if (event.command === 'upload' && event.input.ref === (await reads.readTrunk(partition))) return;
-      const { accrued } = await writeSideData(options, context, event, touches => revisePulls(context, touches, null));
+      const scope = { options, context, facts: storedFacts(context) };
+      const { accrued } = await writeSideData(scope, event, touches => revisePulls(context, touches, null));
       await addAccrued(context, accrued);
     }
   };
