@@ -10,10 +10,11 @@ import {
   type CommitKind,
   type CommitPage,
   type CommitSummary,
+  type DataRow,
   type Records,
   type StoredCandidate
 } from './model.js';
-import { maxChanges, sortRecords } from './records.js';
+import { maxChanges, rowAt, sortRecords } from './records.js';
 
 /**
  * 提交图里的一个节点：走图只需要的信息。`parent` 是第一父（根为 null）：每个提交的单元是相对第一父的增量，
@@ -337,6 +338,36 @@ export async function commitRecords(
   demand(start, 'ancestry', '找不到可信共同起点');
   const changes = await source.changes(lineage.links.map(link => link.id));
   return forward(start, lineage.links, changes);
+}
+/**
+ * 几条记录各自的整行，依次取分支在版本 `commit` 时、主干头、两者的共同起点里第一处有这条记录的：哪一边删掉了它，都还认得出它是哪一条。
+ * 与服务端写明冲突与检查在哪时同一个先后。共同起点是分支血缘接到的主干版本；共享记录只读一次，起点从同一份反推。
+ *
+ * @param source - 只读存储
+ * @param shared - 当前共享头与根
+ * @param commit - 分支上的版本
+ * @param ids - 要取的记录标识
+ * @returns 每个标识一项；三处都没有的为 null
+ */
+export async function locatedRecords(
+  source: ContentSource,
+  shared: SharedBranch,
+  commit: string,
+  ids: readonly string[]
+): Promise<Record<string, DataRow | null>> {
+  const [{ links, anchor }, trunk] = await Promise.all([source.lineage(commit), source.shared(ids)]);
+  const start =
+    anchor.id === shared.root ? {} : await revertShared(source, structuredClone(trunk), shared.head, anchor.id, ids);
+  demand(start, 'ancestry', '找不到可信共同起点');
+  const changes = await source.changes(
+    links.map(link => link.id),
+    ids
+  );
+  const branch = forward(structuredClone(start), links, changes);
+  const places = [branch, trunk, start];
+  return Object.fromEntries(
+    ids.map(id => [id, places.map(rows => rowAt(rows, id)).find(row => row !== undefined) ?? null])
+  );
 }
 /** 候选最终结果的记录（可只取 `ids`）：它生成时的目标版本 T 的记录加上它存储的变更。 */
 export async function candidateRecords(

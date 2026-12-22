@@ -1189,6 +1189,37 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
       reader(outsider).branchChanges(entry, { head: sharedHead, root }, { base, head })
     ).rejects.toMatchObject({ code: 'forbidden' });
   });
+
+  it('ADMIN-US-290：一键合并的冲突与检查落在哪几条记录上，按标识经真实投影读：分支上有的取分支的，分支删掉的取主干的，都没有为 null；非成员读不到', async () => {
+    const base = sharedHead;
+    const start: Records = (await reader(admin).records(entry, sharedHead)).records;
+    const placed = { entity: 'AssetCategory', fields: { name: 'Placed' } };
+    const after: Records = { ...start, placed };
+    delete after['category'];
+    await op(admin, { type: 'task', id: 'issue-branch', name: 'Issue', expectedHead: base });
+    const version = taskCommit({
+      id: 'issue-1',
+      parent: base,
+      authorId: admin.id,
+      message: 'Issue',
+      changes: diffAssets(start, after)
+    });
+    await op(admin, {
+      type: 'upload',
+      register: null,
+      taskId: 'issue-branch',
+      expectedHead: base,
+      commits: [version]
+    });
+    const ids = ['category', 'placed', 'gone'];
+    await expect(reader(reviewer).issueRecords(entry, version.commitId, ids)).resolves.toEqual({
+      schema: assetSchema,
+      records: { category: start['category'], placed, gone: null }
+    });
+    await expect(reader(outsider).issueRecords(entry, version.commitId, ids)).rejects.toMatchObject({
+      code: 'forbidden'
+    });
+  });
 });
 
 describe('ADMIN-US-256 branch succession on the branch projection', () => {

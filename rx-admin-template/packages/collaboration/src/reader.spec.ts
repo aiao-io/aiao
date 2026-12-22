@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readPageSize, supabaseReadSource, type Filter, type ReadSource, type RowQuery } from './read-source.js';
 import { CollaborationReader } from './reader.js';
 import { noticeOf, prOf, taskOf, type NoticeRow, type PrRow, type SucceededTaskRow } from './rows.js';
+import { assetSchema } from './schema.testing.js';
 
 type Row = Record<string, unknown>;
 const matches = (row: Row, where: Readonly<Record<string, Filter>>) =>
@@ -1417,6 +1418,179 @@ describe('命令走平台时要按标识读的几项（ADMIN-US-290 阶段 E2）
       versionAuthors: ['dave']
     });
     await expect(reader.reviewBranch(workspace, 'b')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  describe('一键合并被拒的冲突与检查落在哪几条记录上', () => {
+    const named = (name: string) => ({ entity: 'AssetCategory', fields: { name } });
+    /**
+     * 主干 r → q1（新增 a、b、c、g）→ q2（改 a，删 b、g）；分支从 q1 起步，t1 改 a、删 c，t2 改 b、删 g。`trunk` 是读共享记录那一刻的主干头，
+     * 不给时与工作台行上的相同。
+     */
+    function issueFixture(trunk = 'q2') {
+      const link = (id: string, parent: string | null, kind: string, candidate: string | null) => ({
+        id,
+        parent_id: parent,
+        kind,
+        candidate_id: candidate
+      });
+      const links: Record<string, ReturnType<typeof link>> = {
+        r: link('r', null, 'baseline', null),
+        q1: link('q1', 'r', 'normal', 'k1'),
+        q2: link('q2', 'q1', 'normal', 'k2'),
+        t1: link('t1', 'q1', 'normal', null),
+        t2: link('t2', 't1', 'normal', null)
+      };
+      let sequence = 0;
+      const change = (commit: string, id: string, before: string | null, after: string | null) => ({
+        commit_id: commit,
+        sequence: ++sequence,
+        unit_id: `u-${sequence}`,
+        transaction_id: null,
+        origin: 'local',
+        namespace: 'assets',
+        entity: 'AssetCategory',
+        entity_id: id,
+        operation:
+          before === null ? 'insert'
+          : after === null ? 'delete'
+          : 'update',
+        patch: after === null ? null : { name: after },
+        inverse_patch: before === null ? null : { name: before }
+      });
+      const changes = [
+        ...['a', 'b', 'c', 'g'].map(id => change('q1', id, null, id)),
+        change('q2', 'a', 'a', 'a 主干'),
+        change('q2', 'b', 'b', null),
+        change('q2', 'g', 'g', null),
+        change('t1', 'a', 'a', 'a 分支'),
+        change('t1', 'c', 'c', null),
+        change('t2', 'b', 'b', 'b 分支'),
+        change('t2', 'g', 'g', null)
+      ];
+      const shared = [
+        { record_id: 'a', ...named('a 主干') },
+        { record_id: 'c', ...named('c') }
+      ];
+      return memorySource(
+        {
+          admin_workspaces: [{ ...workspaceRow, head: 'q2', root: 'r', schema_version: 2 }],
+          admin_schemas: [
+            { ...scope, version: 1, manifest: { ...assetSchema, schemaVersion: 1 } },
+            { ...scope, version: 2, manifest: { ...assetSchema, schemaVersion: 2 } }
+          ]
+        },
+        {
+          admin_shared_records: args => ({
+            head: trunk,
+            records: shared.filter(row => (args['p_record_ids'] as string[]).includes(row.record_id))
+          }),
+          admin_commit_path_page: args => {
+            const rows = [];
+            for (let cursor = args['p_from'] as string | null; cursor && cursor !== args['p_until'];) {
+              rows.push(links[cursor]);
+              cursor = links[cursor].parent_id;
+            }
+            return rows;
+          },
+          admin_commit_lineage: args => {
+            const rows = [links[String(args['p_id'])]];
+            while (rows.at(-1)!.kind === 'normal' && rows.at(-1)!.candidate_id === null)
+              rows.push(links[rows.at(-1)!.parent_id!]);
+            return rows;
+          },
+          admin_commit_changes: args =>
+            changes.filter(
+              row =>
+                (args['p_commit_ids'] as string[]).includes(row.commit_id) &&
+                (args['p_record_ids'] as string[]).includes(row.entity_id)
+            )
+        }
+      );
+    }
+
+    it('每条取第一处有它的整行：分支、主干头、两者的共同起点；都没有为 null，点到的一条不漏；清单是工作台此刻的版本', async () => {
+      const { source } = issueFixture();
+      const reader = new CollaborationReader(() => source);
+      const ids = ['a', 'b', 'c', 'g', 'gone', 'toString'];
+      const { schema, records } = await reader.issueRecords(workspace, 't2', ids);
+      expect(records).toEqual({
+        a: named('a 分支'),
+        b: named('b 分支'),
+        c: named('c'),
+        g: named('g'),
+        gone: null,
+        toString: null
+      });
+      expect(Object.keys(records).sort()).toEqual([...ids].sort());
+      expect(schema).toEqual({ ...assetSchema, schemaVersion: 2 });
+    });
+
+    it('只按点到的标识读：共享记录与变更都带标识，共享记录、工作台与清单各读一次', async () => {
+      const { source, queries } = issueFixture();
+      await new CollaborationReader(() => source).issueRecords(workspace, 't2', ['a', 'c']);
+      expect(callsOf(queries, 'admin_shared_records')).toEqual([
+        { p_team_id: 'team', p_app_id: 'assets', p_record_ids: ['a', 'c'] }
+      ]);
+      const changes = callsOf(queries, 'admin_commit_changes');
+      expect(changes).toHaveLength(2);
+      for (const args of changes) expect(args).toMatchObject({ p_record_ids: ['a', 'c'] });
+      expect(queries.filter(({ view }) => view === 'admin_workspaces').map(({ query }) => query)).toEqual([
+        { columns: ['head', 'root', 'schema_version'], where: scopeFilter }
+      ]);
+      expect(queries.filter(({ view }) => view === 'admin_schemas')).toHaveLength(1);
+    });
+
+    it('分支从主干的根起步：起点没有记录，不沿主干往回读', async () => {
+      const { source, queries } = memorySource(
+        {
+          admin_workspaces: [{ ...workspaceRow, head: 'q1', root: 'r' }],
+          admin_schemas: [{ ...scope, version: 1, manifest: assetSchema }]
+        },
+        {
+          admin_shared_records: () => ({ head: 'q1', records: [{ record_id: 'a', ...named('主干') }] }),
+          admin_commit_lineage: () => [
+            { id: 't1', parent_id: 'r', kind: 'normal', candidate_id: null },
+            { id: 'r', parent_id: null, kind: 'baseline', candidate_id: null }
+          ],
+          admin_commit_changes: () => []
+        }
+      );
+      const { records } = await new CollaborationReader(() => source).issueRecords(workspace, 't1', ['a', 'b']);
+      expect(records).toEqual({ a: named('主干'), b: null });
+      expect(callsOf(queries, 'admin_commit_path_page')).toEqual([]);
+    });
+
+    it('从主干头走不到分支的起点：找不到可信共同起点，不拿别的内容顶替', async () => {
+      const { source } = memorySource(
+        {
+          admin_workspaces: [{ ...workspaceRow, head: 'q2', root: 'r' }],
+          admin_schemas: [{ ...scope, version: 1, manifest: assetSchema }]
+        },
+        {
+          admin_shared_records: () => ({ head: 'q2', records: [{ record_id: 'a', ...named('主干') }] }),
+          admin_commit_lineage: () => [
+            { id: 't1', parent_id: 'q1', kind: 'normal', candidate_id: null },
+            { id: 'q1', parent_id: 'r', kind: 'normal', candidate_id: 'k1' }
+          ],
+          admin_commit_path_page: () => [{ id: 'q2', parent_id: 'r', kind: 'normal', candidate_id: 'k2' }],
+          admin_commit_changes: () => []
+        }
+      );
+      await expect(new CollaborationReader(() => source).issueRecords(workspace, 't1', ['a'])).rejects.toMatchObject({
+        code: 'ancestry',
+        message: '找不到可信共同起点'
+      });
+    });
+
+    it('两次读取之间主干又前进了：版本已变化；无权访问：forbidden', async () => {
+      const moved = new CollaborationReader(() => issueFixture('q3').source);
+      await expect(moved.issueRecords(workspace, 't2', ['a'])).rejects.toMatchObject({
+        code: 'stale',
+        message: '版本已变化，请刷新后重试'
+      });
+      const denied = new CollaborationReader(() => memorySource({}).source);
+      await expect(denied.issueRecords(workspace, 't2', ['a'])).rejects.toMatchObject({ code: 'forbidden' });
+    });
   });
 });
 
