@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import { type Command, type Environment, type Identity, type Records } from '../model.js';
+import type { Command, Environment, Identity, Records, Workspace } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
@@ -321,6 +321,38 @@ describe('拒绝（adminErrorOf）', () => {
     const { act } = scene();
     const command = { type: 'schema', schema: { ...assetSchema, schemaVersion: 2 }, expectedVersion: 1 };
     await expect(act(command, { ...admin, deploy: 'release' })).rejects.toMatchObject({ code: 'forbidden' });
+  });
+});
+
+describe('已知缺口', () => {
+  // 平台照契约 C05 正文「遗留的要求修改仍待显式解除」，一直计着它；Admin 照 C12「失去审核权的审核者的退回修改照旧失效」，不再计它，也就
+  // 不收撤销。两边的规则定成一份之后这条会变红：删掉它，把 `engine.spec.ts`「要求修改的审核人被移除或失去审核权后……」改到这套服务端上
+  it('退回修改的审核人失去审核权之后，变更请求没有出路：平台仍拦着合并，Admin 又说没有可撤销的阻塞意见', async () => {
+    const losses: ((state: Workspace) => unknown)[] = [
+      state => setMember(state, reviewer.id, ['read']),
+      state => delete state.members[reviewer.id]
+    ];
+    for (const lose of losses) {
+      const { stack, state, act, branch, submit, approval, merge } = scene();
+      const boss = person('boss');
+      seedMember(state, boss, rolePresets.admin);
+      await branch('a', category('one'));
+      await submit('a');
+      await act({ ...approval('pr-a'), decision: 'request_changes', reason: '名称再核对' }, reviewer);
+      await act(approval('pr-a'), boss);
+      lose(state);
+      expect((await stack.summary(boss)).governance[0].blockers).toEqual([]);
+      const dismissal = {
+        type: 'dismiss',
+        prId: 'pr-a',
+        reviewerId: reviewer.id,
+        reason: '已离开',
+        expectedRevision: 1
+      };
+      await expect(act(dismissal, boss)).rejects.toMatchObject({ code: 'state' });
+      await expect(act(merge('pr-a'))).rejects.toMatchObject({ code: 'review', message: '存在未解除的退回修改' });
+      expect(state.prs['pr-a'].status).toBe('review');
+    }
   });
 });
 

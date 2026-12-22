@@ -13,6 +13,7 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { parseCommand } from './input.js';
 import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 import { auditPage } from './reference.testing.js';
@@ -22,11 +23,12 @@ const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: tr
 const reviewer: Identity = { id: 'reviewer', email: 'reviewer@example.test', verified: true };
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
-/** 每个工作区状态对应的内存存储：引擎状态保持不含提交与共享记录，它们存在存储里。 */
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+/** 每份状态所在的工作台：状态不含提交与共享记录，它们存在平台里。 */
+const spaces = new WeakMap<Workspace, AdminTestStack | MemoryWorkspace>();
 const space = (state: Workspace) => spaces.get(state)!;
-const create = () => {
-  const workspace = MemoryWorkspace.create(
+/** 建一个空工作台：缺省走平台的命令入口与常设扩展，`Kind` 是只跑引擎的那一种时不经平台。 */
+const create = (Kind: typeof AdminTestStack | typeof MemoryWorkspace = AdminTestStack) => {
+  const workspace = Kind.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
@@ -83,6 +85,9 @@ async function ready(state: Workspace, suffix = '1', price = 100) {
   await act(state, { type: 'candidate', prId: `pr${suffix}`, expectedRevision: 1, resolutions: [] });
   return state.candidates[state.prs[`pr${suffix}`].candidateId!];
 }
+/** 主干前进之后重新生成合并预览：冲突选择只能针对当前预览里列出的冲突。 */
+const refresh = (state: Workspace, prId: string) =>
+  act(state, { type: 'candidate', prId, expectedRevision: state.prs[prId].revision, resolutions: [] });
 function approve(state: Workspace, prId: string, candidateId: string, actor = reviewer, expectedRevision = 0) {
   return act(
     state,
@@ -101,7 +106,7 @@ function approve(state: Workspace, prId: string, candidateId: string, actor = re
 describe('初始化不泄露初始化密钥', () => {
   it('审计事件不含初始化密钥：成员可经审计投影读到每一条审计', () => {
     const key = `bootstrap-key-${crypto.randomUUID()}`;
-    const workspace = MemoryWorkspace.create(
+    const workspace = AdminTestStack.create(
       { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: key, admin, schema: assetSchema },
       env()
     );
@@ -141,7 +146,7 @@ describe('authoritative collaboration transactions', () => {
     await act(state, {
       ...command,
       expectedHead: 'a',
-      commits: [await commit(state, 'b', 'a', records(), 'first')]
+      commits: [await commit(state, 'b', 'a', records(110), 'first')]
     });
     expect((await act(state, command, admin, 'upload'))['head']).toBe('a');
     expect(state.tasks.t.head).toBe('b');
@@ -152,7 +157,7 @@ describe('authoritative collaboration transactions', () => {
       act(state, {
         ...command,
         expectedHead: 'b',
-        commits: [await commit(state, 'c', 'b', records(), 'first', reviewer.id)]
+        commits: [await commit(state, 'c', 'b', records(120), 'first', reviewer.id)]
       })
     ).rejects.toThrow(/作者/);
     await expect(act(state, { ...command, expectedHead: 'changed' }, admin, 'upload')).rejects.toThrow(/幂等/);
@@ -279,6 +284,7 @@ describe('authoritative collaboration transactions', () => {
       expectedSource: 'commit3',
       expectedTarget: base
     });
+    await refresh(state, 'pr2');
     await act(state, {
       type: 'candidate',
       prId: 'pr2',
@@ -634,7 +640,9 @@ describe('governance, discussion and identity regressions', () => {
         description: '',
         target: 'other'
       })
-    ).rejects.toThrow(/主干/);
+    ).rejects.toMatchObject({ code: 'invalid' });
+    // 平台的请求里没有目标：合并只进主干。写着别的目标的请求在读状态之前就被拒，什么都不写
+    expect(Object.keys(state.prs)).toEqual(['pr1', 'intent']);
   });
 
   it('reopens resolved required threads only when the anchored result changes in a new candidate', async () => {
@@ -807,9 +815,17 @@ describe('cross-feature acceptance boundaries', () => {
     await expect(act(state, make)).rejects.toThrow(/版本/);
     const candidate = state.candidates[state.prs.pr1.candidateId!];
     expect(state.candidates[original.id]).toEqual(original);
-    state.tasks.task1.base = 'missing';
-    await expect(act(state, { ...make, expectedRevision: state.prs.pr1.revision })).rejects.toThrow(/共同起点/);
-    state.tasks.task1.base = state.root;
+    // 接在云端没有的版本后面：找不到它的来历，不收
+    const stray = taskCommit({
+      id: 'stray',
+      parent: 'missing',
+      authorId: admin.id,
+      message: 'Stray',
+      changes: diffAssets({}, records(500))
+    });
+    const onto = { type: 'upload', register: null, taskId: 'task1', expectedHead: candidate.source };
+    await expect(act(state, { ...onto, commits: [stray] })).rejects.toMatchObject({ code: 'ancestry' });
+    expect(state.tasks.task1.head).toBe(candidate.source);
     await approve(state, 'pr1', candidate.id);
     await act(state, {
       type: 'merge',
@@ -832,6 +848,18 @@ describe('cross-feature acceptance boundaries', () => {
       })
     ).rejects.toThrow(/合并/);
     expect(state).toEqual(before);
+    // 从已合并的分支另存出的分支带着合并过的版本，与主干之间没有可信的共同起点：不能送审，不建变更请求
+    await act(state, {
+      type: 'fork',
+      id: 'copy',
+      name: 'Copy',
+      taskId: 'task1',
+      expectedHead: candidate.source,
+      commits: [await commit(state, 'copy1', candidate.source, records(500))]
+    });
+    const submit = { type: 'submit', id: 'pr-copy', taskId: 'copy', title: 'Copy', description: '' };
+    await expect(act(state, { ...submit, expectedSource: 'copy1' })).rejects.toMatchObject({ code: 'ancestry' });
+    expect(Object.keys(state.prs)).toEqual(['pr1']);
   });
 });
 
@@ -1013,8 +1041,12 @@ describe('on-demand reads', () => {
     const workspace = space(state);
     expect(await workspace.records(reviewer)).toEqual({ head: state.head, records: records(100) });
     expect((await workspace.records(reviewer)).records['asset'].fields['purchasePrice']).toBe(100);
-    // 提交内容带着它自身相对第一父的单元：任务提交是上传的单元，合并提交是这次合并对共享数据的改动
-    const units = (unitId: string) => unitsOf(diffAssets({}, records(100)), unitId);
+    // 提交内容带着它自身相对第一父的单元：任务提交是上传的单元，合并提交是这次合并对共享数据的改动。合并提交的单元由平台合成：
+    // 标识各不相同，同一次合并共用一个事务标识
+    const units = unitsOf(diffAssets({}, records(100)), 'commit1');
+    const { changes: landed } = await workspace.commit(reviewer, state.head);
+    expect(new Set(landed.map(unit => unit.unitId)).size).toBe(units.length);
+    expect(new Set(landed.map(unit => unit.transactionId)).size).toBe(1);
     expect(await workspace.commit(reviewer, 'commit1')).toEqual({
       id: 'commit1',
       parentIds: [state.root],
@@ -1022,7 +1054,7 @@ describe('on-demand reads', () => {
       authorId: 'admin',
       message: 'Assets',
       createdAt: expect.any(String),
-      changes: units('commit1'),
+      changes: units,
       records: records(100)
     });
     expect(await workspace.commit(reviewer, state.head)).toEqual({
@@ -1033,7 +1065,7 @@ describe('on-demand reads', () => {
       message: 'Merge Asset update',
       createdAt: expect.any(String),
       candidateId: candidate.id,
-      changes: units(state.head),
+      changes: units.map(unit => ({ ...unit, unitId: expect.any(String), transactionId: expect.any(String) })),
       records: records(100)
     });
     // 共享分支根：没有父、没有作者、没有单元，内容为空记录
@@ -1289,7 +1321,9 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
 
   it('要求修改的审核人被移除或失去审核权后，阻塞意见随之失效，与批准的失效规则对称', async () => {
     for (const change of [['read'], []] as Permission[][]) {
-      const state = create();
+      // 平台自己另计退回修改，不看审核人此刻还能不能审核，合并因此仍被拦住（`admin-stack.spec.ts` 的「已知缺口」）：
+      // 两边的规则定成一份之前，这一条只跑引擎
+      const state = create(MemoryWorkspace);
       invite(state);
       const merge = await blocked(state);
       await expect(act(state, merge)).rejects.toThrow(/退回修改/);
@@ -1404,6 +1438,7 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
       expectedSource: 'commit3',
       expectedTarget: state.head
     });
+    await refresh(state, 'pr2');
     const bulky = 'x'.repeat(5000);
     await act(state, {
       type: 'candidate',
@@ -1421,49 +1456,32 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
     expect(stored.resolutions).toEqual([{ key: 'asset/purchasePrice', choice: 'custom', value: bulky }]);
   });
   it('内存工作区的写回与数据库事务一样原子：写回时比较交换失败，提交、共享记录、键索引与状态都保持原样', async () => {
-    let interfere = false;
-    const workspace: MemoryWorkspace = MemoryWorkspace.create(
-      { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
-      env(),
-      {
-        // 在引擎执行与写回之间改动共享头，模拟写回时的比较交换失败
-        checks: () => {
-          if (interfere) workspace.state.head = 'elsewhere';
-          return [];
-        }
-      }
-    );
-    spaces.set(workspace.state, workspace);
-    const state = workspace.state;
+    const state = create();
     invite(state);
     const candidate = await ready(state);
     await approve(state, 'pr1', candidate.id);
-    const head = state.head;
+    const stack = space(state) as AdminTestStack;
     const records = await shared(state);
-    const index = workspace.store.indexRows();
+    const index = stack.store.indexRows();
     const before = structuredClone(state);
-    const ids: string[] = [];
+    const stored = structuredClone(stack.database.state);
     const merge = {
       type: 'merge',
       prId: 'pr1',
       candidateId: candidate.id,
       expectedSource: 'commit1',
-      expectedTarget: head,
-      operationId: 'merge'
-    } as Command;
-    interfere = true;
-    await expect(
-      workspace.run(admin, merge, { now: 1000, id: () => ids[ids.push(`tx-${ids.length}`) - 1] })
-    ).rejects.toMatchObject({ code: 'stale' });
-    interfere = false;
-    state.head = head;
-    expect(ids.length).toBeGreaterThan(0);
-    for (const id of ids) expect(workspace.store.record(id), id).toBeUndefined();
-    expect(await shared(state)).toEqual(records);
-    expect(workspace.store.indexRows()).toEqual(index);
-    expect(workspace.changeLog).toEqual([]);
-    expect(state).toEqual(before);
-    await workspace.run(admin, merge, env());
+      expectedTarget: state.head
+    };
+    // 合并先写合并提交与主干内容，再比较交换主干的引用；此后还有变更请求、审计、Admin 的附表与回执
+    for (const step of ['writeRef', 'updatePull', 'insertAudit', 'writePullReceipt'] as const) {
+      stack.database.failOn(step);
+      await expect(act(state, merge, admin, 'merge'), step).rejects.toMatchObject({ code: 'internal' });
+      expect(stack.database.state, step).toEqual(stored);
+      expect(await shared(state), step).toEqual(records);
+      expect(stack.store.indexRows(), step).toEqual(index);
+      expect(state, step).toEqual(before);
+    }
+    await act(state, merge, admin, 'merge');
     expect(state.prs.pr1.status).toBe('merged');
   });
   it('合并结果相对共享分支的变更超过单个提交的变更数上限时拒绝生成候选，不合成超限的合并提交', async () => {
@@ -1743,6 +1761,7 @@ describe('批准由服务端归入阶段、后续阶段可以审核了与排除�
       expectedSource: 'commit3',
       expectedTarget: base
     });
+    await refresh(state, 'pr2');
     await act(
       state,
       {
