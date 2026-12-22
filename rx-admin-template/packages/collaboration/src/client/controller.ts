@@ -1,6 +1,6 @@
 import { isNetworkError } from '@aiao/rx';
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
-import { TeamMembersClient, type TeamInvitationIssued } from '@aiao/rx-plugin-team';
+import { TeamCommitClient, TeamMembersClient, type TeamInvitationIssued } from '@aiao/rx-plugin-team';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { lineageOf } from '../approval.js';
 import type { SharedBranch, VersionDiff } from '../derive.js';
@@ -57,6 +57,7 @@ import {
 } from './audit-timeline.js';
 import type { BranchUpdateResult, UpdatePlan, UpdateProblem } from './branch-update.js';
 import { carryBlocker, type CarryProblem } from './carry.js';
+import { CommitDownloads } from './commit-download.js';
 import { CommitHistory, type HistoryBranch, type HistoryView, type RemoteHistoryBranch } from './commit-history.js';
 import { clearConflictDrafts } from './conflict-plan.js';
 import { ContentCache } from './content-cache.js';
@@ -558,6 +559,8 @@ export class CollaborationController extends EventTarget {
   readonly api: CollaborationApi;
   /** 只读访问：经 Supabase 的只读投影读取，可见范围由 RLS 按当前会话裁决。 */
   readonly reader: CollaborationReader;
+  /** 主干与任务分支的提交下载（经平台的提交交换，ADMIN-US-290 阶段 E2） */
+  readonly downloads: CommitDownloads;
   /**
    * 成员与邀请动作（ADMIN-US-290 阶段 M）：经当前会话直接调用平台的 `rx_team_*` RPC，离线不发出、失败按平台的错误换成协作错误、没有收到
    * 响应时按命令入口的重试策略重发（`team-members.ts`）。不进命令入口，也不写待确认记录。
@@ -755,6 +758,10 @@ export class CollaborationController extends EventTarget {
     this.reader = new CollaborationReader(() => {
       demand(this.source, 'configuration', '认证未配置');
       return this.source;
+    });
+    this.downloads = new CommitDownloads(() => {
+      demand(this.auth, 'configuration', '认证未配置');
+      return new TeamCommitClient({ supabase: this.auth, url: base });
     });
     this.members = new TeamMembers({
       api: () => {
@@ -4706,9 +4713,9 @@ export class CollaborationController extends EventTarget {
     demand(remote === upload.head, 'expired', '待上传版本已超过回执保留期，请核对云端版本后确认推送');
     return { taskId: context.taskId, head: upload.head };
   }
-  /** 下发接口绑定到一个团队：读这个团队的共享分支或某个任务分支。 */
+  /** 下载绑定到一个团队：读这个团队的共享分支或某个任务分支。 */
   private download(workspace: WorkspaceEntry): ExchangeDownload {
-    return (branch, known) => this.reader.exchange(workspace, branch, known);
+    return (branch, after) => this.downloads.page(workspace, branch, after);
   }
   /** 编辑界面里还有未保存的输入时拒绝（见 {@link CollaborationController.unsavedInput}）。 */
   private assertSaved(): void {

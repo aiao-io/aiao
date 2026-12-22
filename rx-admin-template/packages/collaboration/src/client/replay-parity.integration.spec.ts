@@ -153,9 +153,8 @@ async function localSpace(): Promise<{ space: TeamDatabase; branch: string }> {
     teamIdentity(scope),
     grantsSession(scope, ['read', 'edit']).session
   );
-  const seen: string[] = [];
-  for (;;) {
-    const page = await reads().exchange(admin, teamId, appId, { branch: 'shared' }, seen);
+  for (let after: string | null = null; ;) {
+    const page = await reads().download(admin, teamId, appId, { branch: 'shared' }, after);
     if (page.commits.length) {
       const status = await space.tree.status();
       const imported = await space.tree.importCommits(page.commits, {
@@ -166,7 +165,7 @@ async function localSpace(): Promise<{ space: TeamDatabase; branch: string }> {
       if (!imported.ok) throw new Error(`import rejected: ${JSON.stringify(imported)}`);
     }
     if (!page.more) break;
-    seen.push(page.commits.at(-1)!.commitId);
+    after = page.commits.at(-1)!.commitId;
   }
   const branch = `replay-${randomUUID().slice(0, 8)}`;
   const top = (await space.tree.listCommits({ limit: 1 })).headCommitId!;

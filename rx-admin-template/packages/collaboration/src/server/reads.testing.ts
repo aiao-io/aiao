@@ -1,10 +1,29 @@
-import type { Pool } from 'pg';
+import { TeamCommitClient, type TeamCommitClientOptions } from '@aiao/rx-plugin-team';
+import pg, { type Pool } from 'pg';
+import { CommitDownloads, type ExchangeBranch, type ExchangePage } from '../client/commit-download.js';
 import { demand, type AuditQuery, type HistoryQuery, type Identity, type Task } from '../model.js';
 import { readPageSize } from '../read-source.js';
 import { CollaborationReader, type WorkspaceEntry } from '../reader.js';
 import { taskOf, type SucceededTaskRow } from '../rows.js';
 import { pgReadSource } from './pg-read.js';
 import type { ReferenceSummary } from './reference.testing.js';
+
+/**
+ * 平台客户端用的 `supabase.rpc()` 的替身：以该用户身份经 {@link pgReadSource} 调用读取函数；数据库的错误与 PostgREST 一样，以消息与
+ * SQLSTATE 交回、不抛出。
+ */
+function pgRpc(pool: Pool, user: Identity): TeamCommitClientOptions['supabase'] {
+  const source = pgReadSource(pool, user.id);
+  const rpc = async (fn: string, args: Readonly<Record<string, unknown>>) => {
+    try {
+      return { data: await source.call(fn, args), error: null };
+    } catch (error) {
+      if (!(error instanceof pg.DatabaseError)) throw error;
+      return { data: null, error: { message: error.message, code: error.code } };
+    }
+  };
+  return { rpc } as unknown as TeamCommitClientOptions['supabase'];
+}
 
 /**
  * 集成测试里的读取路径：与浏览器同一个 {@link CollaborationReader}，经 {@link pgReadSource} 以 authenticated 角色读
@@ -105,15 +124,21 @@ export function pgReads(pool: Pool) {
       });
       return { head: team.head, root: team.root };
     },
-    /** 下发接口：客户端已知的提交之后到分支头的交换记录（与浏览器同一个读取函数）。 */
-    exchange: (
+    /** 提交下载的一页（与浏览器同一个适配与平台客户端）：分支在 `after` 之后的交换记录；给了 `limit` 时每页至多这么多个。 */
+    download(
       user: Identity,
       teamId: string,
       appId: string,
-      branch: Parameters<CollaborationReader['exchange']>[1],
-      known: readonly string[],
+      branch: ExchangeBranch,
+      after: string | null,
       limit?: number
-    ) => reader(user).exchange(entry(teamId, appId), branch, known, limit),
+    ): Promise<ExchangePage> {
+      const client = new TeamCommitClient({ supabase: pgRpc(pool, user), url: '/collaboration' });
+      const downloads = new CommitDownloads(() => ({
+        download: (partition, request) => client.download(partition, { ...request, limit })
+      }));
+      return downloads.page({ teamId, appId }, branch, after);
+    },
     /** 提交历史的一页：分支范围按查询取共享头、任务或 PR 来源任务的头与共同起点，与改造前的服务端规则一致。 */
     async readHistory(user: Identity, teamId: string, appId: string, query: HistoryQuery) {
       const view = await reads.read(user, teamId, appId);

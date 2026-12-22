@@ -104,20 +104,6 @@ export interface CommitContent extends CommitSummary {
   records: Records;
 }
 /**
- * 下发接口的一页（只读函数 `admin_commit_exchange`）：`head` 是读取时该分支的头，`commits` 是客户端已知提交之后、
- * 到 `head` 为止需要导入的交换记录（父先于子，最后一个是这一页的头），`more` 表示这一页之后还有。
- */
-export interface CommitExchangePage<T = Commit> {
-  head: string;
-  commits: T[];
-  more: boolean;
-  /**
-   * 从已知版本之后到分支头还要下发的版本数（含本页；第一父链上的版本加合并带进来的侧枝版本，ADMIN-US-239）：首次载入按它算总数。
-   * 上一版服务端不返回时缺省
-   */
-  remaining?: number;
-}
-/**
  * 提交历史分页的查询，即 `GET .../history` 的参数：共享分支（`branch: 'shared'`）、某个任务分支（`taskId`）
  * 或某个 PR 的来源任务（`prId`），三者恰好取一。任务分支从任务头走到它的共同起点（不含）。
  * `before` 是上一页的 `nextBefore`，从它的父提交接着往前读。

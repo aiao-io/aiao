@@ -10,10 +10,11 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listedInStages, reviewExclusion } from '../approval.js';
+import type { ExchangeBranch } from '../client/commit-download.js';
 import { withFingerprint } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
 import type { Command, Commit, Identity, Permission, Records, Resolution, Stage } from '../model.js';
-import { CollaborationReader, type ExchangeBranch } from '../reader.js';
+import { CollaborationReader } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import {
   noticeOf,
@@ -35,6 +36,7 @@ import { pgReadSource } from './pg-read.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
+import { pgReads } from './reads.testing.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
@@ -591,9 +593,8 @@ describe('ADMIN-US-219 public read projections and private channel authorization
   });
 
   it('downloads exchange records that pass the platform batch rules and fingerprints, in bounded pages, for members only', async () => {
-    const entry = { ...own, name: 'Matrix' };
-    const download = (who: Identity, branch: ExchangeBranch, known: readonly string[], limit?: number) =>
-      new CollaborationReader(() => pgReadSource(pool, who.id)).exchange(entry, branch, known, limit);
+    const download = (who: Identity, branch: ExchangeBranch, after: string | null, limit?: number) =>
+      pgReads(pool).download(who, own.teamId, own.appId, branch, after, limit);
     /** 一页能原样交给平台导入：批次形状合格（父先于子、最后一个是头、都是头的祖先），每个提交的内容指纹复算一致。 */
     const importable = (commits: readonly CommitExchangeRecord[]) => {
       expect(checkCommitExchangeBatch(commits)).toBeUndefined();
@@ -602,47 +603,47 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       return commits.map(commit => commit.commitId);
     };
     // 共享分支从零下发：根与压缩合并版本（ADMIN-US-275：合并版本单父，分支上的版本不进主干的祖先链，不再随它下发）
-    const shared = await download(admin, { branch: 'shared' }, []);
+    const shared = await download(admin, { branch: 'shared' }, null);
     // 还要下发的版本数（ADMIN-US-239）：含本页
     expect(shared).toMatchObject({ head: sharedHead, more: false, remaining: 2 });
     expect(importable(shared.commits)).toEqual([root, sharedHead]);
     expect(shared.commits.map(commit => commit.kind)).toEqual(['baseline', 'normal']);
     expect(shared.commits[1].parentIds).toEqual([root]);
     // 上传的任务提交按它所在的分支原样交回：时间、作者、单元九列与指纹都是上传时的那一份
-    const merged = await download(admin, { taskId: 'task' }, []);
+    const merged = await download(admin, { taskId: 'task' }, null);
     expect(importable(merged.commits)).toEqual([root, 'commit-1']);
     expect(serializeCommitExchangeRecord(merged.commits[1])).toEqual(uploaded['commit-1']);
-    // 已知的提交连同祖先都不再下发；不认识的已知提交忽略（只可能是客户端还没上传的）
-    expect(importable((await download(admin, { branch: 'shared' }, [root])).commits)).toEqual([sharedHead]);
-    expect((await download(admin, { branch: 'shared' }, [sharedHead])).commits).toEqual([]);
-    expect(importable((await download(admin, { branch: 'shared' }, ['unknown'])).commits)).toEqual(
-      importable(shared.commits)
-    );
+    // 已知的提交连同祖先都不再下发；不认识的、不在这条分支第一父链上的已知提交拒绝（本机副本与云端对不上），不从头下发
+    expect(importable((await download(admin, { branch: 'shared' }, root)).commits)).toEqual([sharedHead]);
+    expect((await download(admin, { branch: 'shared' }, sharedHead)).commits).toEqual([]);
+    for (const after of ['unknown', 'commit-1'])
+      await expect(download(admin, { branch: 'shared' }, after), after).rejects.toMatchObject({
+        code: 'local-copy',
+        details: { subkind: 'reload', cause: 'ancestry', commitId: after }
+      });
     // 任务分支：从共享头之后到任务头；从零下发时带上整条共享历史
-    const task = await download(admin, { taskId: 'task-2' }, [sharedHead]);
+    const task = await download(admin, { taskId: 'task-2' }, sharedHead);
     expect(task).toMatchObject({ head: 'commit-2', more: false });
     expect(importable(task.commits)).toEqual(['commit-2']);
     expect(serializeCommitExchangeRecord(task.commits[0])).toEqual(uploaded['commit-2']);
-    expect(importable((await download(admin, { taskId: 'task-2' }, [])).commits)).toEqual([
+    expect(importable((await download(admin, { taskId: 'task-2' }, null)).commits)).toEqual([
       root,
       sharedHead,
       'commit-2'
     ]);
     // 分页：只在第一父链上的版本处断开；压缩合并版本自成一组（升级前合并版本连同侧枝成组，见下一条用例）
-    const first = await download(admin, { branch: 'shared' }, [], 1);
+    const first = await download(admin, { branch: 'shared' }, null, 1);
     expect(first.more).toBe(true);
     expect(importable(first.commits)).toEqual([root]);
-    const rest = await download(admin, { branch: 'shared' }, importable(first.commits), 1);
+    const rest = await download(admin, { branch: 'shared' }, root, 1);
     expect(rest.more).toBe(false);
     expect(importable(rest.commits)).toEqual([sharedHead]);
-    // 页大小越界、不存在的任务、非成员与被撤成员
-    for (const limit of [0, 101, 1.5])
-      await expect(download(admin, { branch: 'shared' }, [], limit), String(limit)).rejects.toMatchObject({
-        code: 'invalid'
-      });
-    await expect(download(admin, { taskId: 'missing' }, [])).rejects.toMatchObject({ code: 'not_found' });
+    // 页大小越界时收进 1～100；不存在的任务、非成员与被撤成员拒绝
+    expect(importable((await download(admin, { branch: 'shared' }, null, 0)).commits)).toEqual([root]);
+    expect(importable((await download(admin, { branch: 'shared' }, null, 101)).commits)).toEqual([root, sharedHead]);
+    await expect(download(admin, { taskId: 'missing' }, null)).rejects.toMatchObject({ code: 'not_found' });
     for (const who of [outsider, sideApp, revoked])
-      await expect(download(who, { branch: 'shared' }, []), who.email).rejects.toMatchObject({ code: 'forbidden' });
+      await expect(download(who, { branch: 'shared' }, null), who.email).rejects.toMatchObject({ code: 'forbidden' });
   });
 
   it('pages exchange records by whole merge groups on a chain mixing upgrade-era merges and squash merges: every limit downloads each commit once, parents first', async () => {
@@ -714,10 +715,10 @@ describe('ADMIN-US-219 public read projections and private channel authorization
         )
       ).rows[0].parent_ids
     ).toEqual([groups[2].at(-1)]);
-    const entry = { ...chain, name: 'Chain' };
-    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id));
+    const download = (after: string | null, limit: number) =>
+      pgReads(pool).download(admin, chain.teamId, chain.appId, { branch: 'shared' }, after, limit);
     const everything = groups.flat();
-    const whole = await reader.exchange(entry, { branch: 'shared' }, [], 100);
+    const whole = await download(null, 100);
     expect(whole.more).toBe(false);
     expect(whole.commits.map(commit => commit.commitId)).toEqual(everything);
     expect(checkCommitExchangeBatch(whole.commits)).toBeUndefined();
@@ -735,7 +736,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       const pages: string[][] = [];
       const known: string[] = [];
       for (let more = true; more;) {
-        const page = await reader.exchange(entry, { branch: 'shared' }, known, limit);
+        const page = await download(known.at(-1) ?? null, limit);
         expect(checkCommitExchangeBatch(page.commits), `limit ${limit}`).toBeUndefined();
         // 还要下发的版本数（ADMIN-US-239）：含本页、含旧合并版本带进来的侧枝，与之后各页实际下发的版本数之和一致
         expect(page.remaining, `limit ${limit}`).toBe(everything.length - known.length);

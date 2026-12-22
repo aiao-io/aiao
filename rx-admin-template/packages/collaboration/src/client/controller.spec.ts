@@ -151,8 +151,8 @@ async function setup(coordinate?: SpaceCoordinator, opts: { readonly noDocument?
   vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
   const download = memoryDownload(space);
   const exchange = vi
-    .spyOn(controller.reader, 'exchange')
-    .mockImplementation(async (_workspace, branch, known) => download(branch, known));
+    .spyOn(controller.downloads, 'page')
+    .mockImplementation(async (_workspace, branch, after) => download(branch, after));
   await controller.openTask('task');
   return { controller, storage, ledger, space, exchange, databases, database: databases.of() };
 }
@@ -282,8 +282,8 @@ async function reload(
   vi.spyOn(controller.reader, 'team').mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
   vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
   const download = memoryDownload(space);
-  vi.spyOn(controller.reader, 'exchange').mockImplementation(async (_workspace, branch, known) =>
-    download(branch, known)
+  vi.spyOn(controller.downloads, 'page').mockImplementation(async (_workspace, branch, after) =>
+    download(branch, after)
   );
   return controller;
 }
@@ -440,7 +440,7 @@ describe('session verification and access recovery', () => {
     const team = Promise.withResolvers<ReturnType<typeof teamPageOf>>();
     vi.spyOn(local.reader, 'workspaces').mockReturnValue(directory.promise);
     vi.spyOn(local.reader, 'team').mockReturnValue(team.promise);
-    const exchange = vi.spyOn(local.reader, 'exchange');
+    const exchange = vi.spyOn(local.downloads, 'page');
     const opening = local.initialize();
     void opening.catch(() => undefined);
     await vi.waitFor(() => expect(local.cachedWorkbench()).toEqual(workspace));
@@ -636,7 +636,7 @@ describe('session verification and access recovery', () => {
     const cold = new CollaborationController('/test', databases.open, new TaskLedger(storage));
     controllers.push(cold);
     await cold.initialize();
-    const exchange = vi.spyOn(cold.reader, 'exchange');
+    const exchange = vi.spyOn(cold.downloads, 'page');
     const team = vi.spyOn(cold.reader, 'team');
     await expect(cold.enterSpaceOffline({ teamId: 'other', appId: 'assets' })).rejects.toMatchObject({
       code: 'offline'
@@ -1375,7 +1375,9 @@ describe('on-demand content', () => {
 
 describe('团队任务落在团队库的 working-tree 上（ADMIN-US-221）', () => {
   it('新设备打开分支：镜像共享分支、从共同起点建分支，再导入任务已有的提交，提交 ID、父链与作者与服务端一致（AC#1）', async () => {
-    const { controller, space, exchange, databases } = await setup();
+    const { controller, ledger, space, exchange, databases } = await setup();
+    // `setup()` 不经首次载入：补记首次载入时记下的本机主干头，主干从它之后接着读
+    ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, root);
     const remote = await uploadFromAnotherDevice(space);
     space.state.tasks['task2'] = {
       id: 'task2',
@@ -1403,9 +1405,9 @@ describe('团队任务落在团队库的 working-tree 上（ADMIN-US-221）', ()
     expect(controller.task!.commits).toEqual([
       { id: second, parentId: root, authorId: 'alice', message: '第二个任务', synced: true }
     ]);
-    expect(exchange.mock.calls.map(([, branch, known]) => [branch, known])).toEqual([
-      [{ branch: 'shared' }, [root]],
-      [{ taskId: 'task2' }, [root]]
+    expect(exchange.mock.calls.map(([, branch, after]) => [branch, after])).toEqual([
+      [{ branch: 'shared' }, root],
+      [{ taskId: 'task2' }, root]
     ]);
     const log = databases.of().log;
     expect(log.slice(-3)).toEqual([
@@ -2075,7 +2077,7 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
     const database = cold.teamDatabase()!;
     const close = vi.spyOn(database, 'close');
     const team = vi.spyOn(cold.reader, 'team');
-    const exchange = vi.spyOn(cold.reader, 'exchange');
+    const exchange = vi.spyOn(cold.downloads, 'page');
     await cold.reopenSpace();
     expect(close).toHaveBeenCalledOnce();
     expect(cold.teamDatabase()).toBe(database);
@@ -4631,11 +4633,11 @@ describe('多标签页的锁与跟随（ADMIN-US-250）', () => {
     await controller.refresh();
     const download = memoryDownload(space);
     let saved = false;
-    exchange.mockImplementation(async (_workspace, branch, known) => {
+    exchange.mockImplementation(async (_workspace, branch, after) => {
       // 下载途中、遮罩已起：库仍停在这条分支上，一次保存照常写进它（遮罩期间本页不得名）
       if (!saved && controller.gate?.reason === 'busy') database.edit('saved-during-pull');
       saved = true;
-      return download(branch, known);
+      return download(branch, after);
     });
     await controller.pullMain();
     expect(database.branches.get(trunk)?.entries.map(entry => entry.entityId)).toEqual(['saved-during-pull']);

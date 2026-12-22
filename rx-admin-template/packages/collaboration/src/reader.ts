@@ -1,4 +1,3 @@
-import { parseCommitExchangeRecord, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { lineageBlockers, lineageLimit, stageProgress } from './approval.js';
 import {
   candidateContent,
@@ -31,7 +30,6 @@ import {
   type Candidate,
   type CandidateSummary,
   type CommitContent,
-  type CommitExchangePage,
   type CommitPage,
   type CommitSummary,
   type DataRow,
@@ -198,20 +196,6 @@ interface SharedRows {
   head: string | null;
   records: { record_id: string; entity: string; fields: DataRow['fields'] }[];
 }
-/** 读取函数 `admin_commit_exchange` 的结果：分支此刻的头（分支不存在时为 null）、这一页的交换记录（JSON 形态）与是否还有。 */
-interface ExchangeRows {
-  head: string | null;
-  more: boolean;
-  /** 还要下发的版本数（含本页，ADMIN-US-239）；上一版服务端没有这个字段 */
-  remaining?: number;
-  commits: unknown[];
-}
-/**
- * 下发接口要读的分支：共享分支，或某个任务分支。每页最多 {@link exchangePageSize}.maximum 个提交。
- */
-export type ExchangeBranch = { branch: 'shared' } | { taskId: string };
-/** 下发接口的每页提交数：不传时取 `default`，超过 `maximum` 的请求被拒绝。 */
-export const exchangePageSize = { default: 100, maximum: 100 } as const;
 
 const workspaceColumns = [
   'team_id',
@@ -988,35 +972,6 @@ export class CollaborationReader {
     if (task.head === task.base) return Promise.resolve({ before: {}, after: {}, changed: 0 });
     const pair = { older: task.base, newer: task.head, base: task.base };
     return versionDiff(this.content(workspace, shared.head), shared, pair, limit);
-  }
-  /**
-   * 下发接口（只读函数 `admin_commit_exchange`）：`known` 是客户端已有的提交（连同它们的全部祖先都不再下发），返回其后到分支头
-   * 为止要导入的交换记录，按平台 `importCommits()` 收的批次排好——父先于子，最后一个是这一页的头，合并提交带进来的侧枝提交排在它前面；
-   * 每条都经平台的 `parseCommitExchangeRecord()` 严格解析（`createdAt` 还原成 `Date`），可以原样交给 `importCommits()`。
-   * 分页只在分支第一父链上的提交处断开（合并提交与它的侧枝不拆开）；`more` 为 true 时以这一页的头为 `known` 接着读。
-   * 可见范围与其余投影相同（可读成员）；不可读时 `forbidden`，任务不存在时 `not_found`，`limit` 须是 1～100 的整数。
-   */
-  async exchange(
-    workspace: WorkspaceEntry,
-    branch: ExchangeBranch,
-    known: readonly string[],
-    limit?: number
-  ): Promise<CommitExchangePage<CommitExchangeRecord>> {
-    const found = await this.source().call<ExchangeRows>('admin_commit_exchange', {
-      p_team_id: workspace.teamId,
-      p_app_id: workspace.appId,
-      p_ref: 'taskId' in branch ? `tasks/${branch.taskId}` : 'shared',
-      p_known: [...known],
-      p_limit: pageLimit(limit, exchangePageSize)
-    });
-    demand(found !== null, 'forbidden', '当前用户没有操作权限');
-    demand(found.head !== null, 'not_found', '分支不存在');
-    return {
-      head: found.head,
-      more: found.more,
-      commits: found.commits.map(json => parseCommitExchangeRecord(json)),
-      ...(typeof found.remaining === 'number' && { remaining: found.remaining })
-    };
   }
   /** 提交历史的一页（从新到旧，只含元数据）：分支从 `range.head` 走到 `range.until`（不含），`before` 接着上一页往前读。 */
   history(

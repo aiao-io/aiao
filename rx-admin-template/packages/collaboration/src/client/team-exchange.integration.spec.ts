@@ -21,8 +21,8 @@ import { memoryStorage } from './team.testing.js';
 
 /**
  * ADMIN-US-221 客户端与真实服务端之间的协议：团队库是 Node 里启用了 working-tree 的 PGlite（history + working-tree），
- * 服务端是临时 Docker PostgreSQL 上的协作仓储（经安装清单安装、专用的命令事务），下发经与浏览器同一个 `CollaborationReader`
- * 以 authenticated 角色读 `admin_commit_exchange()`。证明的是协议与提交身份：服务端接受本机提交（指纹、前像、作者都过），
+ * 服务端是临时 Docker PostgreSQL 上的协作仓储（经安装清单安装、专用的命令事务），下载经与浏览器同一个适配与平台客户端
+ * （`TeamCommitClient.download()`）以 authenticated 角色读 `rx_team_commit_page()`。证明的是协议与提交身份：服务端接受本机提交（指纹、前像、作者都过），
  * 下发的记录能原样导入，第二台设备的提交 ID、父链与作者与服务端一致。PGlite 与浏览器里 sqlite-wasm 的落库形态不同，
  * 取值形态以 e2e（真实浏览器 + sqlite-wasm）为准。
  */
@@ -36,11 +36,11 @@ let root = '';
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 const op = (data: Record<string, unknown>) => repository.operation(admin, teamId, appId, command(data));
 const contextOf = (taskId: string): Context => ({ userId: admin.id, teamId, appId, taskId });
-/** 与浏览器同一个读取器：每页至多 `limit` 个提交（给小页时也走一遍分页）。 */
+/** 与浏览器同一条下载：每页至多 `limit` 个提交（给小页时也走一遍分页）。 */
 const download =
   (limit?: number): ExchangeDownload =>
-  (branch, known) =>
-    pgReads(pool).reader(admin).exchange({ teamId, appId, name: teamId }, branch, known, limit);
+  (branch, after) =>
+    pgReads(pool).download(admin, teamId, appId, branch, after, limit);
 const remoteTask = async (id: string) =>
   (await pgReads(pool).read(admin, teamId, appId)).tasks.find(task => task.id === id)!;
 
@@ -276,8 +276,8 @@ describe('本机副本自检：真实库上的前像不符（ADMIN-US-236 AC#3�
     const before = await businessRows(tasks);
     const branchId = await tasks.database!.currentBranch();
     const merged = await merge('rename');
-    const tampered: ExchangeDownload = async (branch, known) => {
-      const page = await download()(branch, known);
+    const tampered: ExchangeDownload = async (branch, after) => {
+      const page = await download()(branch, after);
       return { ...page, commits: page.commits.map(otherBefore) };
     };
     const scope = { userId: admin.id, teamId, appId };

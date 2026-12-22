@@ -633,10 +633,11 @@ async function importAll(
   download: ExchangeDownload,
   branch: Parameters<ExchangeDownload>[0]
 ): Promise<void> {
-  const { headCommitId } = await database.tree.listCommits({ limit: 1 });
-  const known = headCommitId ? [headCommitId] : [];
+  const [head] = (await database.tree.listCommits({ limit: 1 })).entries;
+  // 还停在自己写下的根上（云端没有它）的主干镜像从头载入，任务分支从它的起点接着读
+  let after = 'branch' in branch && !head.parentIds.length ? null : head.commitId;
   for (let more = true; more;) {
-    const page = await download(branch, known);
+    const page = await download(branch, after);
     more = page.more;
     if (!page.commits.length) continue;
     const status = await database.tree.status();
@@ -646,6 +647,6 @@ async function importAll(
       expectedWorkingTreeRevision: status.workingTreeRevision
     });
     if (!imported.ok) throw new Error(`Cannot import ${JSON.stringify(branch)}: ${imported.reason}`);
-    known.push(page.commits[page.commits.length - 1].commitId);
+    after = page.commits[page.commits.length - 1].commitId;
   }
 }

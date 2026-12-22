@@ -1,4 +1,5 @@
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
+import type { TeamSquashMerge } from '@aiao/rx-plugin-team';
 import {
   CommitErrorCode,
   type CommitImportResult,
@@ -12,12 +13,10 @@ import {
   demand,
   type Command,
   type Commit,
-  type CommitExchangePage,
   type Records,
   type Resolution,
   type SchemaManifest
 } from '../model.js';
-import type { ExchangeBranch } from '../reader.js';
 import { schemaModel } from '../schema.js';
 import { snapshotGrants, spaceFeatureState } from '../space-features.js';
 import {
@@ -42,6 +41,7 @@ import {
   readMain,
   type CarryEntry
 } from './carry.js';
+import type { ExchangeBranch, ExchangePage } from './commit-download.js';
 import {
   planRestore,
   reloadRecords,
@@ -98,11 +98,11 @@ export type SpaceEvent =
   | { readonly type: 'busy'; readonly operation: SpaceOperation }
   | { readonly type: 'idle' }
   | { readonly type: 'remote'; readonly message: SpaceMessage };
-/** 读一页下发记录：`known` 是本机已有的提交（连同祖先都不再下发），即 `CollaborationReader.exchange()` 绑定当前团队之后的样子。 */
-export type ExchangeDownload = (
-  branch: ExchangeBranch,
-  known: readonly string[]
-) => Promise<CommitExchangePage<CommitExchangeRecord>>;
+/**
+ * 读一页下发记录：`after` 是本机已有的、这条分支第一父链上的最后一个提交（它连同祖先都不再下发），还没有时为 null、从根开始，即
+ * `CommitDownloads.page()` 绑定当前团队之后的样子。
+ */
+export type ExchangeDownload = (branch: ExchangeBranch, after: string | null) => Promise<ExchangePage>;
 /** 服务端任务行里打开任务要用的部分：ID、名称、共同起点与远端头。 */
 export interface RemoteTask {
   readonly id: string;
@@ -452,8 +452,8 @@ export class TeamTasks {
         const origin = await this.loadOrigin(database, scope, current);
         if (current !== sharedBranchId) await database.switchBranch(sharedBranchId);
         // 测试注入点：读到一页之后、导入之前（AC#11 注入本机写入失败）
-        const paged: ExchangeDownload = async (branch, known) => {
-          const page = await download(branch, known);
+        const paged: ExchangeDownload = async (branch, after) => {
+          const page = await download(branch, after);
           await reachTestPoint('first-load-page');
           return page;
         };
@@ -462,7 +462,7 @@ export class TeamTasks {
           paged,
           { branch: 'shared' },
           {
-            known: await headOf(database),
+            after: await this.mainAfter(database, scope),
             land: intoCurrent(database, 'mirror'),
             onPage: page => {
               const before = loaded;
@@ -1039,7 +1039,7 @@ export class TeamTasks {
           database,
           download,
           { taskId: context.taskId },
-          { known: entry.remoteHead, land: intoCurrent(database, 'branch') }
+          { after: entry.remoteHead, land: intoCurrent(database, 'branch') }
         );
       if (fresh) await this.branchAt(database, branchId, entry.remoteHead);
       const remoteHead = fresh ? await onNewBranch(database, branchId, entry.branchId, follow) : await follow();
@@ -1061,7 +1061,7 @@ export class TeamTasks {
    */
   follow(context: Context, download: ExchangeDownload): Promise<TaskView> {
     return this.restart(context, (database, remoteHead) =>
-      pull(database, download, { taskId: context.taskId }, { known: remoteHead, land: intoCurrent(database, 'branch') })
+      pull(database, download, { taskId: context.taskId }, { after: remoteHead, land: intoCurrent(database, 'branch') })
     );
   }
   /**
@@ -2189,18 +2189,19 @@ export class TeamTasks {
       throw dirty;
     }
     const landing = mirrorLanding(database, mirror.headRevision);
+    const squashes: TeamSquashMerge[] = [];
     const failed = await pull(
       database,
       download,
       { branch: 'shared' },
-      { known: mirror.headCommitId, until, land: landing.land }
+      { after: mirror.headCommitId, until, land: landing.land, onPage: page => squashes.push(...page.squashes) }
     ).then(
       () => null,
       (error: unknown) => ({ error })
     );
     const head = (await mirrorRow(database)).headCommitId;
     this.ledger.setMainHead(scope, head);
-    const summary = summarizePull(landing.landed, head, mirror.headCommitId);
+    const summary = summarizePull(landing.landed, head, mirror.headCommitId, squashes);
     const landed = summary.versions.length;
     if (landed)
       for (const item of this.entriesOf(scope).filter(value => value.nameSource !== 'unnamed'))
@@ -2460,7 +2461,7 @@ export class TeamTasks {
           database,
           download,
           { taskId: successor.id },
-          { known: successor.base, land: intoCurrent(database, 'branch') }
+          { after: successor.base, land: intoCurrent(database, 'branch') }
         )
       );
       return {
@@ -2606,6 +2607,16 @@ export class TeamTasks {
     this.releaseOpen = undefined;
   }
   /**
+   * 停在主干镜像上时，主干从哪个版本之后接着下载：镜像的头；镜像还停在本机启用提交能力时自己写下的根上（云端没有它）时为 null，
+   * 从云端主干的根开始。云端主干的根同样没有父，两者靠本机记录分辨：它是记下的本机主干头，或首次载入到此恰好只载入了它一个。
+   */
+  private async mainAfter(database: TeamDatabase, scope: TeamScope): Promise<string | null> {
+    const [head] = (await database.tree.listCommits({ limit: 1 })).entries;
+    if (head.parentIds.length) return head.commitId;
+    const loaded = this.ledger.mainHead(scope) === head.commitId || this.ledger.spaceLoadProgress(scope)?.loaded === 1;
+    return loaded ? head.commitId : null;
+  }
+  /**
    * 新设备（或第一次）打开任务：镜像共享分支、从共同起点建分支、切过去并导入任务的已有提交。
    * @param current 导入之后核对上下文没有切换（退出、换账号），切换了就抛出 `cancelled`，新分支随之删掉。
    */
@@ -2621,7 +2632,7 @@ export class TeamTasks {
       database,
       download,
       { branch: 'shared' },
-      { known: await headOf(database), land: intoCurrent(database, 'mirror') }
+      { after: await this.mainAfter(database, scopeOf(context)), land: intoCurrent(database, 'mirror') }
     );
     const branchId = taskBranchId(task.id);
     await this.branchAt(database, branchId, task.base);
@@ -2630,7 +2641,7 @@ export class TeamTasks {
         database,
         download,
         { taskId: task.id },
-        { known: task.base, land: intoCurrent(database, 'branch') }
+        { after: task.base, land: intoCurrent(database, 'branch') }
       );
       current();
       return head;
@@ -3273,11 +3284,11 @@ function ownCommits(entries: readonly TreeLogEntry[], base: string): readonly Tr
 }
 /** 逐页导入（{@link pull}）的选项。 */
 interface PullOptions {
-  /** 本机已有的提交（通常是目标分支的头） */
-  readonly known: string;
+  /** 从本机已有的哪个提交之后读（通常是目标分支的头）；还没有云端的提交时为 null，从根开始 */
+  readonly after: string | null;
   /** 只导入到这个提交为止（合并之后的落地，ADMIN-US-235） */
   readonly until?: string;
-  /** 每导入一页之后的报告（ADMIN-US-239 的进度） */
+  /** 每导入一页之后的报告 */
   readonly onPage?: (page: PulledPage) => void;
   /**
    * 导入一页：导入当前分支（{@link intoCurrent}），或拉取落地时导入非激活的主干镜像（{@link mirrorLanding}，US-332）。被拒时抛出
@@ -3286,7 +3297,7 @@ interface PullOptions {
   readonly land: (commits: readonly CommitExchangeRecord[]) => Promise<void>;
 }
 /**
- * 逐页导入一条分支在服务端的提交，直到下发接口说没有更多：每一页原样交给 `land`，`more` 时把这一页的头加进已知提交。
+ * 逐页导入一条分支在服务端的提交，直到下发接口说没有更多：每一页原样交给 `land`，`more` 时从这一页的头接着读。
  * 说还有更多的页必须带来没见过的页尾提交；空页或重复的页说明下发接口违约，按响应格式不正确拒绝（`invalid`），不原地重读。
  * 给了 `until`（合并之后的落地，ADMIN-US-235）时读到含它的那一页为止，只导入它与它在这一页里的祖先，之后的不导入；最后一页也没有
  * 它时同样按 `invalid` 拒绝，这一页不导入。导入被拒时按目标归类后抛出（{@link importPage}）。
@@ -3299,26 +3310,31 @@ async function pull(
   options: PullOptions
 ): Promise<string> {
   const { until, onPage, land } = options;
-  const seen = [options.known];
-  for (;;) {
-    const page = await withinStall(download(branch, seen), testLimit('pull-stall-ms', pullStallMs));
+  const seen = new Set<string | null>();
+  for (let after = options.after; ;) {
+    seen.add(after);
+    const page = await withinStall(download(branch, after), testLimit('pull-stall-ms', pullStallMs));
     const reached = until !== undefined && page.commits.some(commit => commit.commitId === until);
     // 读到最后一页也没有 `until`：一个版本都不导入
     demand(until === undefined || reached || page.more, 'invalid', '协作服务尚未配置或响应格式不正确');
     const commits = reached ? ancestry(page.commits, until) : page.commits;
     if (commits.length) await land(commits);
-    onPage?.({ imported: commits.length, remaining: page.remaining ?? null });
+    onPage?.({ imported: commits.length, remaining: page.remaining ?? null, squashes: page.squashes ?? [] });
     if (reached) return until;
     if (!page.more) return page.head;
     const last = page.commits.at(-1)?.commitId;
-    demand(last !== undefined && !seen.includes(last), 'invalid', '协作服务尚未配置或响应格式不正确');
-    seen.push(last);
+    demand(last !== undefined && !seen.has(last), 'invalid', '协作服务尚未配置或响应格式不正确');
+    after = last;
   }
 }
-/** 导入了一页之后的报告（ADMIN-US-239 的进度）：这一页导入的版本数与下载这一页时服务端给出的剩余版本数（含这一页，没有时为 null）。 */
+/**
+ * 导入了一页之后的报告：这一页导入的版本数与下载这一页时服务端给出的剩余版本数（含这一页，没有时为 null；ADMIN-US-239 的进度），
+ * 以及这一页里主干上的压缩合并（ADMIN-US-275 的标签）。
+ */
 interface PulledPage {
   readonly imported: number;
   readonly remaining: number | null;
+  readonly squashes: readonly TeamSquashMerge[];
 }
 /** 一页提交里的 `head` 与它在这一页里的祖先，保持原来的父先于子顺序。 */
 function ancestry(commits: readonly CommitExchangeRecord[], head: string): CommitExchangeRecord[] {

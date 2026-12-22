@@ -395,8 +395,9 @@ export class TaskLedger {
     else this.storage.setItem(loadOriginKey(scope), branchId);
   }
   /**
-   * 首次载入进行到哪里（ADMIN-US-239）：已载入的版本数与总数（总数未知时为 null），与「已载入完成」同一个键。续传不靠它（以本机主干头
-   * 为已知版本自然从断点继续），它只供进度页从已载入的数量接着显示，以及同一账号的其他标签页显示同一进度。
+   * 首次载入进行到哪里（ADMIN-US-239）：已载入的版本数与总数（总数未知时为 null），与「已载入完成」同一个键。续传从本机主干头接着下载
+   * （恰好只载入了一个版本时，主干头是云端主干的根，靠它与本机自己写下的根分辨），它供进度页从已载入的数量接着显示，以及同一账号的
+   * 其他标签页显示同一进度。
    * @returns 进度；没开始、已完成或读不懂时为 null
    */
   spaceLoadProgress(scope: SpaceScope): SpaceLoadProgress | null {

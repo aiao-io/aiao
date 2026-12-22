@@ -283,14 +283,14 @@ describe('压缩合并：每次合并在主干上只写一个单父版本（ADMI
   it('另一台设备从合并前的主干头拉取：只下发这一个单父版本，过得了平台导入的批次规则，父是前一个主干版本（AC#5 的下发部分）', async () => {
     const { space, first, prId } = await approvedThreeVersions();
     const head = await merge(space, prId, yi);
-    const page = await memoryDownload(space)({ branch: 'shared' }, [first]);
+    const page = await memoryDownload(space)({ branch: 'shared' }, first);
     expect(page).toMatchObject({ head, more: false });
     expect(page.commits.map(commit => [commit.commitId, commit.kind, commit.parentIds])).toEqual([
       [head, 'normal', [first]]
     ]);
     expect(checkCommitExchangeBatch(page.commits)).toBeUndefined();
     // 从零下发：只有主干上的版本，分支上的版本不再随合并带下来
-    const all = await memoryDownload(space)({ branch: 'shared' }, []);
+    const all = await memoryDownload(space)({ branch: 'shared' }, null);
     expect(all.commits.map(commit => commit.commitId)).toEqual([space.state.root, first, head]);
     expect(checkCommitExchangeBatch(all.commits)).toBeUndefined();
   });
@@ -334,11 +334,11 @@ describe('压缩合并：每次合并在主干上只写一个单父版本（ADMI
     expect(diffAssets(await content(space, legacy), await content(space, squash))).toEqual(diffAssets(afterA, afterB2));
     // 另一台设备从更早的主干头拉取：旧版本连同它带进来的侧枝、压缩合并版本，一页过得了平台导入的批次规则
     const download = memoryDownload(space);
-    const fromRoot = await download({ branch: 'shared' }, [root]);
+    const fromRoot = await download({ branch: 'shared' }, root);
     expect(fromRoot.commits.map(commit => commit.commitId)).toEqual([a.head, legacy, squash]);
     expect(checkCommitExchangeBatch(fromRoot.commits)).toBeUndefined();
     // 从旧合并版本之后拉取：只有压缩合并版本，B 分支上的版本不下发
-    expect((await download({ branch: 'shared' }, [legacy])).commits.map(commit => commit.commitId)).toEqual([squash]);
+    expect((await download({ branch: 'shared' }, legacy)).commits.map(commit => commit.commitId)).toEqual([squash]);
   });
 
   it('以合并前的主干头为起点的分支：合并预览以压缩合并版本为目标照常三方合并，同字段修改报冲突，选择之后合并到主干；接替分支以最新主干为起点登记（AC#7 的服务端部分）', async () => {
