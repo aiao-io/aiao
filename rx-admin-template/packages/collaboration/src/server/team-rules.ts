@@ -9,7 +9,7 @@
  *
  * 守卫从 `tasks.ts`、`governance.ts`、`membership.ts`、`schemas.ts` 原样搬来，说明一并搬来；引擎改为调用这里。
  */
-import type { TeamCandidate, TeamPull, TeamReview } from '@aiao/rx-plugin-team';
+import type { TeamCandidate, TeamMergePolicy, TeamPull, TeamReview } from '@aiao/rx-plugin-team';
 import type { TeamMemberState, TeamStoredWorkbench } from '@aiao/rx-plugin-team/server';
 import {
   branchBlockers,
@@ -1109,13 +1109,13 @@ export function reviewOf(pullId: string, review: TeamReview, meta: ReviewMeta): 
 }
 
 /**
- * 平台的合并规则翻成 Admin 的策略：Admin 写的阶段都带标识与前置；没有标识的阶段说明工作台不是 Admin 写的，按内部错误抛出。
+ * 平台合并规则里的审批阶段翻成 Admin 的：Admin 写的阶段都带标识与前置；没有标识的阶段说明规则不是 Admin 写的，按内部错误抛出。
  *
- * @param workbench - 平台的工作台行
- * @returns Admin 的策略（版本号是平台的规则修订号）
+ * @param policy - 平台的合并规则
+ * @returns Admin 的审批阶段
  */
-export function policyOf(workbench: TeamStoredWorkbench): Policy {
-  const stages = workbench.policy.stages.map(stage => {
+export function stagesOf(policy: Pick<TeamMergePolicy, 'stages'>): Stage[] {
+  return policy.stages.map(stage => {
     if (stage.id === undefined) throw new Error(`stage ${stage.name} has no id: Admin always writes stage ids`);
     return {
       id: stage.id,
@@ -1125,9 +1125,18 @@ export function policyOf(workbench: TeamStoredWorkbench): Policy {
       after: [...(stage.after ?? [])]
     };
   });
+}
+
+/**
+ * 平台的合并规则翻成 Admin 的策略（阶段见 {@link stagesOf}）。
+ *
+ * @param workbench - 平台的工作台行
+ * @returns Admin 的策略（版本号是平台的规则修订号）
+ */
+export function policyOf(workbench: TeamStoredWorkbench): Policy {
   return {
     version: workbench.policyRevision,
-    stages,
+    stages: stagesOf(workbench.policy),
     ...(workbench.policy.keepApprovals ? { keepApprovals: true } : {})
   };
 }

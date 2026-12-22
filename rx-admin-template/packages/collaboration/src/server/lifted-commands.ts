@@ -58,18 +58,15 @@ import { verifyFingerprints } from '../commit.js';
 import {
   CollaborationError,
   demand,
-  type AutoMergeLapse,
   type ChangeSet,
   type Check,
   type Command,
   type Environment,
   type Identity,
   type PullRequest,
-  type QuotaLimits,
   type Resolution,
   type StoredCandidate,
   type Task,
-  type Thread,
   type Workspace
 } from '../model.js';
 import type { OverrideMark } from '../overrides.js';
@@ -77,11 +74,9 @@ import { quotaLimits } from '../quota-limits.js';
 import { taskRef } from '../team-commands/request.js';
 import { authorize, prFor, taskFor } from './access.js';
 import { preload } from './content.js';
-import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussion.js';
 import { stepOperationId } from './encoding.js';
 import { replayReceipt, settle, type EngineOptions } from './engine.js';
-import { approvalPreviews, generatePreview, mergeIntoMain, previewInputs, previewSummary } from './governance.js';
-import { announcePolicy } from './membership.js';
+import { generatePreview, mergeIntoMain, previewInputs } from './governance.js';
 import { PgCommitStore } from './pg-store.js';
 import { PgWorkspaceLoader, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
@@ -92,19 +87,24 @@ import { stateChanges } from './state-changes.js';
 import type { RefLock, WorkspaceLoader } from './store.js';
 import { adminKey, pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminErrorOf, adminRefusal, type TeamRefusalFacts } from './team-errors.js';
-import { candidatesOf, reviewsOf, stepsOf } from './team-events.js';
 import { adminTeamExtension, registrationFactsOf, uploadChainRules, type UploadRuleReads } from './team-extension.js';
+import {
+  currentPreview,
+  finishedResult,
+  noUsage,
+  reloadedState,
+  reopenThreadsIn,
+  type AccruedUsage,
+  type FinishedCommand
+} from './team-finish.js';
 import { needsHistory } from './team-history.js';
 import { platformResolutionOf, recordIndexOf } from './team-keys.js';
 import {
-  approveMergeSteps,
-  autoMergeGuards,
   blockingDetails,
   branchBlocking,
   isCurrent,
   liftedGuards,
   progress,
-  reviewGuards,
   reviewRevision,
   submitGuards,
   uploadTaskGuards,
@@ -187,14 +187,6 @@ export function oncePerCommand(store: AdminAppStore): AdminAppStore {
   };
 }
 
-/** 一条 Admin 命令里累下的用量（{@link deferredUsage}）：主干版本数、存储、各写入者的分支用量与推送通过配额判定时的上限。 */
-interface UsageHolder {
-  versions: number;
-  storage: number;
-  readonly members: Record<string, { versions: number; bytes: number }>;
-  cap: QuotaLimits | null;
-}
-
 /**
  * 一条 Admin 命令范围内的 Admin 存储：用量不在平台那一步里累加，记在 `holder` 里，由收尾在写回的最后几条语句里按上限条件累加（写入者的
  * 分支用量、版本行，同 Admin 专属命令的写回 `pg-workspace.ts`）：并发的写入先提交、累加之后越线即以 `limit` 整笔回滚，越过 80% 按版本行
@@ -204,7 +196,7 @@ interface UsageHolder {
  * @param holder - 这条命令累下的用量
  * @returns 包过的存储
  */
-export function deferredUsage(store: AdminAppStore, holder: UsageHolder): AdminAppStore {
+export function deferredUsage(store: AdminAppStore, holder: AccruedUsage): AdminAppStore {
   return {
     ...bound(store),
     addUsage: (_partition, usage, member, cap) => {
@@ -259,16 +251,6 @@ export interface LiftedRun {
   readonly lastAttempt: boolean;
 }
 
-/** 平台那一步执行之后拼结果的函数：拿到执行之前与之后的状态与平台交出的事件，在 `next` 上写类别通知并交回 Admin 的结果。 */
-type Finisher = (done: Done) => Record<string, unknown>;
-
-/** 平台那一步执行之后：执行之前的状态、重读之后的状态（收尾在它上面写）与平台交出的事件。 */
-interface Done {
-  readonly before: Workspace;
-  readonly next: Workspace;
-  readonly events: readonly TeamCommandEvent[];
-}
-
 /** 平台那一步的上下文（{@link handlers} 用）。 */
 interface Step {
   readonly run: LiftedRun;
@@ -281,8 +263,8 @@ interface Step {
   readonly store: TeamPullStore;
   /** 新预览的覆盖标注，按 PR 标识（调平台之前算好，扩展写 `candidate_meta` 时取） */
   readonly histories: Map<string, readonly OverrideMark[]>;
-  /** 新预览让重新打开的讨论（调平台之前算好，收尾时写进 `next`），按 PR 标识 */
-  readonly reopened: Map<string, Thread[]>;
+  /** 新预览让重新打开的讨论（调平台之前算好，收尾时在 `next` 里打开），按 PR 标识 */
+  readonly reopened: Map<string, readonly string[]>;
   /** 一键合并在平台的一步里生成、附表还没写的预览的 Admin 检查（调平台之前按现行算好；没有算时为 null） */
   pendingChecks: readonly Check[] | null;
   /** 这条命令有意不经平台（Admin 允许、平台不收的原地改状态，见 {@link stateSteps}）：没有平台的事件不是平台按回执重放 */
@@ -293,12 +275,12 @@ interface Step {
    */
   oneStepOverrides: readonly OverrideMark[] | null;
   /** 这条命令累下的工作台用量（{@link deferredUsage}），收尾在版本行那条语句里累加 */
-  readonly usage: UsageHolder;
+  readonly usage: AccruedUsage;
 }
 
-/** 每种上移命令在平台上怎么执行：调平台之前与调用本身，交回拼结果的函数。 */
+/** 每种上移命令在平台上怎么执行：调平台之前与调用本身；结果由收尾拼（`team-finish.ts` 的 `finishedResult()`）。 */
 type Handlers = {
-  [K in LiftedCommand['type']]: (step: Step, command: Extract<LiftedCommand, { type: K }>) => Promise<Finisher>;
+  [K in LiftedCommand['type']]: (step: Step, command: Extract<LiftedCommand, { type: K }>) => Promise<void>;
 };
 
 /**
@@ -337,13 +319,10 @@ export async function runLiftedCommand(run: LiftedRun, command: LiftedCommand): 
   liftedGuards(before, user, command, facts);
   const scope: LiftedScope = { events: [], lastAttempt: run.lastAttempt };
   const step = stepOf(run, partition, before, store, scope);
-  const finish = await (handlers[command.type] as (step: Step, command: LiftedCommand) => Promise<Finisher>)(
-    step,
-    command
-  );
+  await (handlers[command.type] as (step: Step, command: LiftedCommand) => Promise<void>)(step, command);
   if (scope.events.length === 0 && executes(command) && !step.local)
     return platformReplayed(loader, user, command, env.now);
-  return finished(step, command, finish, scope.events);
+  return finished(step, command as FinishedCommand, scope.events);
 }
 
 /** 平台那一步的上下文：常设扩展带上调平台之前算好的覆盖标注，外包一层记事件；Admin 存储在这条命令里只给 `pull_meta` 加一次修订号。 */
@@ -368,7 +347,7 @@ function stepOf(
       return step.pendingChecks;
     }
   });
-  const usage: UsageHolder = { versions: 0, storage: 0, members: {}, cap: null };
+  const usage: AccruedUsage = noUsage();
   const app = oncePerCommand(deferredUsage(pgAdminAppStore(run.client), usage));
   const database = pgTeamBoundDatabase(run.client, (sql, mode) => (mode === 'write' ? app : pgAdminAppStore(sql)));
   const step: Step = {
@@ -625,29 +604,7 @@ async function prepareHistory(
     quota: run.options.quota ?? defaultQuota
   });
   step.histories.set(pr.id, preview.candidate.overrides);
-  step.reopened.set(
-    pr.id,
-    preview.reopenedThreads.map(id => scratch.threads[id])
-  );
-}
-
-/** 一条 PR 的新预览重新打开的讨论（收尾写进 `next`），交回它们的标识。 */
-function reopenIn(step: Step, next: Workspace, prId: string): string[] {
-  const threads = step.reopened.get(prId) ?? [];
-  for (const thread of threads) next.threads[thread.id] = structuredClone(thread);
-  return threads.map(thread => thread.id);
-}
-
-/** 变更请求的当前预览（收尾时读，平台刚生成过一定在）。 */
-function currentPreview(next: Workspace, pr: PullRequest): StoredCandidate {
-  if (pr.candidateId === null || !Object.hasOwn(next.candidates, pr.candidateId))
-    throw new Error(`pull ${pr.id} has no current preview after the platform step`);
-  return next.candidates[pr.candidateId];
-}
-
-/** 推送与改状态清掉开着的自动合并时结果里的一项（ADMIN-US-263，同现行的 `clearAutoMerge()`）。 */
-function clearedAutoMerge(pr: PullRequest, reason: Extract<AutoMergeLapse, 'source-updated' | 'withdrawn' | 'closed'>) {
-  return pr.autoMerge === null ? {} : { autoMergeCleared: { prId: pr.id, by: pr.autoMerge.by, reason } };
+  step.reopened.set(pr.id, preview.reopenedThreads);
 }
 
 /** 新的冲突选择翻成平台的：按任务分支与主干自共同起点以来改到的记录找实体（`team-keys.ts`）。 */
@@ -689,7 +646,7 @@ function readsOf(store: TeamPullStore): UploadRuleReads {
  * 推送（构建计划 §4.2 第一行）：守卫预检之后照扩展的写法先判配额与版本链（平台的解析先于扩展的钩子拒绝不是普通版本的提交，Admin 的
  * 先后要求配额在前），再经平台上传（审核中推送时平台在同一事务里重算预览）；平台返回之后分支名下的变更请求集合变了就整体重试。
  */
-async function upload(step: Step, command: Extract<LiftedCommand, { type: 'upload' }>): Promise<Finisher> {
+async function upload(step: Step, command: Extract<LiftedCommand, { type: 'upload' }>): Promise<void> {
   const { before, run, partition } = step;
   const task = Object.hasOwn(before.tasks, command.taskId) ? before.tasks[command.taskId] : undefined;
   const locked = Object.values(before.prs)
@@ -730,24 +687,10 @@ async function upload(step: Step, command: Extract<LiftedCommand, { type: 'uploa
   const after = await branchPullIds(step, command.taskId);
   if (after.length !== locked.length || after.some((id, index) => id !== locked[index]))
     throw new RetryCommand('PRs of the task changed');
-  return ({ next }) => {
-    const head = taskFor(next, command.taskId).head;
-    if (reviewing === undefined) return { taskId: command.taskId, head, preview: null };
-    const pr = prFor(next, reviewing.id);
-    const candidate = currentPreview(next, pr);
-    const reopenedThreads = reopenIn(step, next, pr.id);
-    notifyNewVersion(next, run.user.id, pr, run.env);
-    return {
-      taskId: command.taskId,
-      head,
-      preview: { prId: pr.id, ...previewSummary({ candidate, reopenedThreads }) },
-      ...clearedAutoMerge(reviewing, 'source-updated')
-    };
-  };
 }
 
 /** 建草稿（`createTeamPull`，客户端选定的 PR 标识，P1）。 */
-async function pr(step: Step, command: Extract<LiftedCommand, { type: 'pr' }>): Promise<Finisher> {
+async function pr(step: Step, command: Extract<LiftedCommand, { type: 'pr' }>): Promise<void> {
   const parsed = parseTeamPullCreateCommand({
     operationId: command.operationId,
     pullId: command.id,
@@ -757,11 +700,10 @@ async function pr(step: Step, command: Extract<LiftedCommand, { type: 'pr' }>): 
     draft: true
   });
   await onPlatform(step, command, () => createTeamPull(step.pulls, parsed));
-  return ({ next }) => ({ prId: command.id, head: taskFor(next, command.taskId).head });
 }
 
 /** 送审：新建是平台的一步送审，原地送审草稿是改标题说明 → 转为待审核 → 生成预览（构建计划 §4.3）。 */
-async function submit(step: Step, command: Extract<LiftedCommand, { type: 'submit' }>): Promise<Finisher> {
+async function submit(step: Step, command: Extract<LiftedCommand, { type: 'submit' }>): Promise<void> {
   const { before, run } = step;
   const { task, draft } = submitGuards(before, run.user, command);
   const target: PullRequest = draft ?? {
@@ -789,18 +731,6 @@ async function submit(step: Step, command: Extract<LiftedCommand, { type: 'submi
     });
     await onPlatform(step, command, () => submitTeamPull(step.pulls, parsed));
   } else await promoteDraft(step, command, draft);
-  return ({ next }) => {
-    const pr = prFor(next, command.id);
-    const candidate = currentPreview(next, pr);
-    const reopenedThreads = reopenIn(step, next, pr.id);
-    notifyRequested(next, run.user.id, pr, candidate, run.env);
-    return {
-      prId: pr.id,
-      revision: pr.revision,
-      head: task.head,
-      ...previewSummary({ candidate, reopenedThreads })
-    };
-  };
 }
 
 /** 原地送审草稿：改标题与说明 → 转为待审核 → 生成预览，每一步一个派生的平台操作 ID。 */
@@ -835,8 +765,7 @@ async function toReview(step: Step, command: LiftedCommand, prId: string): Promi
 }
 
 /** 一键合并到主干（平台的 `mergeTeamBranch`：建 PR、生成预览与合并在平台的一步里）。 */
-async function mergeBranch(step: Step, command: Extract<LiftedCommand, { type: 'merge_branch' }>): Promise<Finisher> {
-  const { before } = step;
+async function mergeBranch(step: Step, command: Extract<LiftedCommand, { type: 'merge_branch' }>): Promise<void> {
   const preview = await oneStepPreview(step, command);
   step.pendingChecks = preview.checks;
   step.oneStepOverrides = preview.overrides;
@@ -848,64 +777,15 @@ async function mergeBranch(step: Step, command: Extract<LiftedCommand, { type: '
     expectedSourceHead: command.expectedSource
   });
   await onPlatform(step, command, () => mergeTeamBranch(step.pulls, parsed));
-  return ({ next, events }) => {
-    const [merge] = events.flatMap(stepsOf).flatMap(event => (event.command === 'merge' ? [event] : []));
-    if (merge === undefined) throw new Error('the one-step merge produced no merge event');
-    return landed(next, before, merge.before.pullId, merge.result.mergeCommitId, merge.candidate.candidateId);
-  };
-}
-
-/** 合并写进主干之后的结果（现行 `landPreview()` 的形状）：新的主干头、变更请求、来源分支、合并时的来源头、合并预览与此刻的策略。 */
-function landed(next: Workspace, before: Workspace, prId: string, head: string, candidateId: string) {
-  const pr = prFor(next, prId);
-  const candidate = next.candidates[candidateId] ?? before.candidates[candidateId];
-  if (candidate === undefined) throw new Error(`merge preview ${candidateId} is not loaded`);
-  return {
-    head,
-    prId: pr.id,
-    taskId: pr.taskId,
-    candidateId: candidate.id,
-    source: candidate.source,
-    policy: structuredClone(before.policy)
-  };
-}
-
-/** 合并之后的结果（现行 `mergeCandidate()` 的形状）：`landed` 加这条变更请求上的审核记录、保留批准时的批准归属与合并人。 */
-function mergedOutcome(done: Done, prId: string, head: string, candidateId: string, mergedBy: string) {
-  const { next, before } = done;
-  const view = { ...next, approvalBases: before.approvalBases };
-  const candidate = next.candidates[candidateId] ?? before.candidates[candidateId];
-  if (candidate === undefined) throw new Error(`merge preview ${candidateId} is not loaded`);
-  const pr = prFor(next, prId);
-  return {
-    ...landed(next, before, prId, head, candidateId),
-    approvals: next.reviews.filter(review => review.prId === prId).map(review => review.id),
-    ...(before.policy.keepApprovals && { approvalPreviews: approvalPreviews(view, pr, candidate) }),
-    mergedBy
-  };
 }
 
 /** 改状态（构建计划 §4.3）：关闭；转为草稿（关闭的先重开）；转为待审核（关闭的先重开，草稿再转为待审核）并生成预览。 */
-async function prState(step: Step, command: Extract<LiftedCommand, { type: 'pr_state' }>): Promise<Finisher> {
-  const { before, run } = step;
+async function prState(step: Step, command: Extract<LiftedCommand, { type: 'pr_state' }>): Promise<void> {
+  const { before } = step;
   const previous = prFor(before, command.prId);
   const task = taskFor(before, previous.taskId);
   if (command.status === 'review') await prepareHistory(step, task, previous, []);
   await stateSteps(step, command, previous);
-  return ({ next }) => {
-    const pr = prFor(next, command.prId);
-    if (command.status !== 'review')
-      return {
-        prId: pr.id,
-        revision: pr.revision,
-        at: run.env.now,
-        ...clearedAutoMerge(previous, command.status === 'closed' ? 'closed' : 'withdrawn')
-      };
-    const candidate = currentPreview(next, pr);
-    const reopenedThreads = reopenIn(step, next, pr.id);
-    notifyRequested(next, run.user.id, pr, candidate, run.env);
-    return { prId: pr.id, revision: pr.revision, at: run.env.now, ...previewSummary({ candidate, reopenedThreads }) };
-  };
 }
 
 /**
@@ -956,7 +836,7 @@ async function revisePullMeta(step: Step, previous: PullRequest): Promise<void> 
 }
 
 /** 生成预览（平台的 `generateTeamCandidate`；冲突选择按记录翻成平台的位置，平台的预期修订号读平台的，C6）。 */
-async function candidate(step: Step, command: Extract<LiftedCommand, { type: 'candidate' }>): Promise<Finisher> {
+async function candidate(step: Step, command: Extract<LiftedCommand, { type: 'candidate' }>): Promise<void> {
   const { before } = step;
   const previous = prFor(before, command.prId);
   const task = taskFor(before, previous.taskId);
@@ -968,45 +848,10 @@ async function candidate(step: Step, command: Extract<LiftedCommand, { type: 'ca
     resolutions
   });
   await onPlatform(step, command, () => generateTeamCandidate(step.pulls, command.prId, parsed));
-  return ({ next }) => {
-    const pr = prFor(next, command.prId);
-    const made = currentPreview(next, pr);
-    return { candidateId: made.id, revision: pr.revision, reopenedThreads: reopenIn(step, next, pr.id) };
-  };
 }
-
-/** 一次审核在收尾时的结果与类别通知：审核标识与新的审核修订号，批准让后续阶段可以审核时写「后续阶段可以审核了」。 */
-function reviewed(
-  done: Done,
-  run: LiftedRun,
-  guarded: ReturnType<typeof reviewGuards>,
-  prId: string,
-  expectedRevision: number
-) {
-  const { next, before } = done;
-  const known = new Set(before.reviews.map(review => review.id));
-  const entry = next.reviews.find(
-    review => review.prId === prId && !known.has(review.id) && review.reviewerId === run.user.id
-  );
-  if (entry === undefined) throw new Error(`the review of ${prId} by ${run.user.id} is not loaded`);
-  const { approval } = guarded;
-  if (approval !== null) {
-    const view = { ...next, approvalBases: before.approvalBases };
-    notifyStageReady(view, run.user.id, prFor(next, prId), approval.candidate, approval.before, run.env);
-    next.notifications = view.notifications;
-  }
-  return { reviewId: entry.id, revision: expectedRevision + 1 };
-}
-
-/** 平台自动合并失效的原因在 Admin 里的写法。 */
-const lapseOf = (reason: 'permission' | 'source_updated'): AutoMergeLapse =>
-  reason === 'permission' ? 'permission' : 'source-updated';
 
 /** 批准或退回修改（平台的 `reviewTeamPull`；批准可能在同一步里触发自动合并）。 */
-async function review(step: Step, command: Extract<LiftedCommand, { type: 'review' }>): Promise<Finisher> {
-  const { before, run } = step;
-  const guarded = reviewGuards(before, run.user, command);
-  const flag = prFor(before, command.prId).autoMerge;
+async function review(step: Step, command: Extract<LiftedCommand, { type: 'review' }>): Promise<void> {
   const parsed = parseTeamReviewCommand({
     operationId: command.operationId,
     verdict: command.decision,
@@ -1015,26 +860,10 @@ async function review(step: Step, command: Extract<LiftedCommand, { type: 'revie
     expectedRevision: command.expectedRevision
   });
   await onPlatform(step, command, () => reviewTeamPull(step.pulls, command.prId, parsed));
-  return done => {
-    const recorded = reviewed(done, run, guarded, command.prId, command.expectedRevision);
-    const [event] = done.events.flatMap(reviewsOf);
-    const auto = event?.autoMerge;
-    if (auto === undefined || flag === null) return recorded;
-    if (auto.outcome === 'lapsed')
-      return { ...recorded, autoMergeLapsed: { prId: command.prId, by: flag.by, reason: lapseOf(auto.lapse.reason) } };
-    const merge = auto.merge;
-    return {
-      ...recorded,
-      autoMerged: {
-        ...mergedOutcome(done, command.prId, merge.result.mergeCommitId, merge.candidate.candidateId, flag.by),
-        trigger: 'auto_merge'
-      }
-    };
-  };
 }
 
 /** 撤销阻塞意见（平台的 `reviewTeamPull`，结论 `dismiss`，记在被撤销者名下的修订号上）。 */
-async function dismiss(step: Step, command: Extract<LiftedCommand, { type: 'dismiss' }>): Promise<Finisher> {
+async function dismiss(step: Step, command: Extract<LiftedCommand, { type: 'dismiss' }>): Promise<void> {
   const parsed = parseTeamReviewCommand({
     operationId: command.operationId,
     verdict: 'dismiss',
@@ -1043,32 +872,21 @@ async function dismiss(step: Step, command: Extract<LiftedCommand, { type: 'dism
     expectedRevision: command.expectedRevision
   });
   await onPlatform(step, command, () => reviewTeamPull(step.pulls, command.prId, parsed));
-  return ({ next, before }) => {
-    const known = new Set(before.reviews.map(item => item.id));
-    const entry = next.reviews.find(item => item.prId === command.prId && !known.has(item.id));
-    if (entry === undefined) throw new Error(`the dismissal on ${command.prId} is not loaded`);
-    return { reviewId: entry.id };
-  };
 }
 
 /** 合并（平台的 `mergeTeamPull`，压缩合并，提交说明由扩展给 `Merge <标题>`）。 */
-async function merge(step: Step, command: Extract<LiftedCommand, { type: 'merge' }>): Promise<Finisher> {
-  const { run } = step;
+async function merge(step: Step, command: Extract<LiftedCommand, { type: 'merge' }>): Promise<void> {
   const parsed = parseTeamMergeCommand({
     operationId: command.operationId,
     candidateId: command.candidateId,
     expectedSourceHead: command.expectedSource,
     expectedTargetHead: command.expectedTarget
   });
-  const receipt = await onPlatform(step, command, () => mergeTeamPull(step.pulls, command.prId, parsed));
-  return done => mergedOutcome(done, command.prId, receipt.mergeCommitId, command.candidateId, run.user.id);
+  await onPlatform(step, command, () => mergeTeamPull(step.pulls, command.prId, parsed));
 }
 
 /** 批准并合并（平台的 `approveAndMergeTeamPull`）：两条审计、合并人是调用者。 */
-async function approveMerge(step: Step, command: Extract<LiftedCommand, { type: 'approve_merge' }>): Promise<Finisher> {
-  const { before, run } = step;
-  const steps = approveMergeSteps(command);
-  const guarded = reviewGuards(before, run.user, steps.review);
+async function approveMerge(step: Step, command: Extract<LiftedCommand, { type: 'approve_merge' }>): Promise<void> {
   const parsed = parseTeamApproveMergeCommand({
     operationId: command.operationId,
     candidateId: command.candidateId,
@@ -1077,38 +895,22 @@ async function approveMerge(step: Step, command: Extract<LiftedCommand, { type: 
     expectedSourceHead: command.expectedSource,
     expectedTargetHead: command.expectedTarget
   });
-  const result = await onPlatform(step, command, () => approveAndMergeTeamPull(step.pulls, command.prId, parsed));
-  return done => {
-    const recorded = reviewed(done, run, guarded, command.prId, command.expectedRevision);
-    return {
-      ...mergedOutcome(done, command.prId, result.merge.mergeCommitId, command.candidateId, run.user.id),
-      ...recorded,
-      trigger: 'approve_merge'
-    };
-  };
+  await onPlatform(step, command, () => approveAndMergeTeamPull(step.pulls, command.prId, parsed));
 }
 
 /** 开关自动合并（平台的 `setTeamAutoMerge`，平台的预期修订号读平台的，C6）。 */
-async function autoMerge(step: Step, command: Extract<LiftedCommand, { type: 'auto_merge' }>): Promise<Finisher> {
-  const { before, run } = step;
-  const { previous } = autoMergeGuards(before, run.user, command);
+async function autoMerge(step: Step, command: Extract<LiftedCommand, { type: 'auto_merge' }>): Promise<void> {
   const parsed = parseTeamAutoMergeCommand({
     operationId: command.operationId,
     enabled: command.enabled,
     expectedRevision: (await platformPull(step, command.prId)).revision
   });
   await onPlatform(step, command, () => setTeamAutoMerge(step.pulls, command.prId, parsed));
-  return ({ next }) => {
-    const pr = prFor(next, command.prId);
-    const by = previous === null ? run.user.id : previous.by;
-    return { prId: pr.id, enabled: command.enabled, by, revision: pr.revision };
-  };
 }
 
 /** 改主干保护（平台的 `setTeamMergePolicy`：阶段带标识与前置，压缩合并）。 */
-async function policy(step: Step, command: Extract<LiftedCommand, { type: 'policy' }>): Promise<Finisher> {
-  const { before, run } = step;
-  const previous = before.policy;
+async function policy(step: Step, command: Extract<LiftedCommand, { type: 'policy' }>): Promise<void> {
+  const previous = step.before.policy;
   const keepApprovals = command.stages.length > 0 && (command.keepApprovals ?? previous.keepApprovals ?? false);
   const parsed = parseTeamPolicyCommand({
     operationId: command.operationId,
@@ -1126,11 +928,10 @@ async function policy(step: Step, command: Extract<LiftedCommand, { type: 'polic
     }
   });
   await onPlatform(step, command, () => setTeamMergePolicy(step.pulls, parsed));
-  return ({ next }) => announcePolicy(next, previous, run.user, command, run.env);
 }
 
 /** 会话里登记数据模式：守卫预检已拒绝（`schemaGuards()` 只放行部署身份，部署身份走 `repository.registerSchema()`）。 */
-function schema(): Promise<Finisher> {
+function schema(): Promise<void> {
   throw new Error('schema commands in member sessions are refused by the guards before any platform step');
 }
 
@@ -1160,15 +961,19 @@ const handlers: Handlers = {
  */
 async function finished(
   step: Step,
-  command: LiftedCommand,
-  finish: Finisher,
+  command: FinishedCommand,
   events: readonly TeamCommandEvent[]
 ): Promise<Record<string, unknown>> {
   const { run, before } = step;
-  const after = await reloaded(run, before, command, events);
+  const loader = new PgWorkspaceLoader(run.client, run.teamId, run.appId);
+  const after = await reloadedState(loader, before, command, events, [...step.reopened.values()].flat());
   const next = structuredClone(after);
+  reopenThreadsIn(next, step.reopened);
   const written = next.notifications.length;
-  const result = finish({ before, next, events });
+  const result = finishedResult(
+    { user: run.user, env: run.env, before, next, events, reopened: step.reopened },
+    command
+  );
   settle({
     next,
     written,
@@ -1194,41 +999,6 @@ async function finished(
   const effects = { ...noEffects(), quota: step.usage.cap, limits: quotaLimits(after, quota) };
   await writer.save(changes, effects, run.env.now, signalOf(before, after, changes));
   return structuredClone(result);
-}
-
-/** 平台那一步新建的 PR、候选与有新审核的 PR。 */
-function createdBy(events: readonly TeamCommandEvent[]) {
-  const steps = events.flatMap(stepsOf);
-  return {
-    prIds: steps.flatMap(item => (item.command === 'create' ? [item.result.pullId] : [])),
-    candidateIds: events.flatMap(candidatesOf).map(made => made.candidate.candidateId),
-    reviewPrIds: events.flatMap(reviewsOf).map(item => item.pull.pullId)
-  };
-}
-
-/**
- * 平台那一步执行之后重读状态：执行之前读过的 PR、分支、候选、审核与讨论按标识重读，加上平台新建的 PR、候选与有新审核的 PR；首次推送另读
- * 新登记的分支。历史预览基准不变（批准不改它们），照搬。
- */
-async function reloaded(
-  run: LiftedRun,
-  before: Workspace,
-  command: LiftedCommand,
-  events: readonly TeamCommandEvent[]
-): Promise<Workspace> {
-  const loader = new PgWorkspaceLoader(run.client, run.teamId, run.appId);
-  if (!(await loader.workbench())) throw new Error(`workbench ${run.teamId}/${run.appId} vanished during the command`);
-  const created = createdBy(events);
-  const tasks = new Set([...Object.keys(before.tasks), ...(command.type === 'upload' ? [command.taskId] : [])]);
-  await loader.prs([...Object.keys(before.prs), ...created.prIds]);
-  for (const taskId of tasks) await loader.task(taskId, 'none');
-  for (const pr of Object.values(loader.state.prs)) if (!tasks.has(pr.taskId)) await loader.task(pr.taskId, 'none');
-  await loader.candidates([...Object.keys(before.candidates), ...created.candidateIds]);
-  await loader.reviewsFor([...before.reviews.map(item => item.prId), ...created.reviewPrIds]);
-  await loader.threads(Object.keys(before.threads));
-  const state = loader.state;
-  if (before.approvalBases !== undefined) state.approvalBases = structuredClone(before.approvalBases);
-  return state;
 }
 
 // ———————————————————————————————————————— 拒绝的详情 ————————————————————————————————————————
