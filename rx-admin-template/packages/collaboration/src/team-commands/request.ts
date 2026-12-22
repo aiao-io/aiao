@@ -5,7 +5,7 @@
  * 平台的修订号与 Admin 的是两个编号（X7）：请求体里的预期修订号是刚读到的平台修订号，Admin 的放进 `meta.admin.revision`，由扩展在锁之下
  * 核对；审核命令的预期修订号是审核者自己的，两边同一个编号，原样。要先读的平台状态由调用方交进来（{@link TeamRequestFacts}），缺了就报错。
  */
-import type { TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
+import { teamExtensionMetaLimit, type TeamPullView, type TeamWorkbench } from '@aiao/rx-plugin-team';
 import { CollaborationError, demand, type Command, type Stage } from '../model.js';
 import { assertStage } from '../protection.js';
 import { canonical } from '../records.js';
@@ -316,7 +316,7 @@ const translations: { readonly [T in TeamCommandType]: (command: Of<T>, facts: T
  * @param facts - 先读好的平台状态
  * @returns 平台请求
  * @throws CollaborationError `forbidden`（会话里登记数据模式）、`stale`（冲突选择指向的位置不在当前预览里）、`invalid`（整条记录的取值实体
- * 对不上，审批阶段自身不合格）、`candidate`（批准没有带预览）：都没有产生请求
+ * 对不上，审批阶段自身不合格，登记的分支名装不进平台的 `meta`）、`candidate`（批准没有带预览）：都没有产生请求
  * @throws Error 缺了这种命令要先读的一项
  *
  * @example
@@ -332,6 +332,9 @@ export async function teamRequestOf(command: TeamCommand, facts: TeamRequestFact
     ...(register === undefined || register === null ? {} : { register }),
     admin: { type: command.type, fingerprint: await requestFingerprint(command), ...admin }
   };
+  // 只有登记信息里的分支名会变长：Admin 准许一万字，平台的 meta 至多 16 KiB；发出去只会答「字段不合法」，用户不知道要改什么
+  const size = new TextEncoder().encode(JSON.stringify(meta)).length;
+  demand(size <= teamExtensionMetaLimit, 'invalid', '分支名称太长，请改短后再推送');
   return {
     client: call === 'upload' ? 'commits' : 'pulls',
     call,

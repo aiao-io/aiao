@@ -19,8 +19,18 @@ const sessionSchema: GoldenDelta = {
   why: 'plan 6.2: a session schema command is refused by the shared translation before any request, so a non-member gets the same answer as a member'
 };
 
-/** 经组合入口重放与金样之间的全部差异项：平台的合并版本多出的存储字节，与非成员在会话里登记数据模式。 */
-export const teamEntryDeltas: readonly GoldenDelta[] = [...mergeStorageDeltas, sessionSchema];
+/** 邮箱未验证的成员推送（Admin D-54 第 1 项，待产品负责人确认）：平台在扩展之前就按没有权限拒绝，错误码、状态与写下的行相同。 */
+const unverifiedPush: GoldenDelta = {
+  scenario: 'up-refuse',
+  step: 'a member with an unverified email pushes',
+  path: ['body', 'message'],
+  golden: '需要已验证的用户身份',
+  now: '当前用户没有操作权限',
+  why: 'the platform counts a member whose email is not verified as having no access (canWrite) before any hook runs; the production identity never set verified to false, so no user has seen the golden text'
+};
+
+/** 经组合入口重放与金样之间的全部差异项：平台的合并版本多出的存储字节，非成员在会话里登记数据模式，邮箱未验证的成员推送。 */
+export const teamEntryDeltas: readonly GoldenDelta[] = [...mergeStorageDeltas, sessionSchema, unverifiedPush];
 
 /**
  * Admin 的回执里都有哪几种命令（回执的指纹是请求的规范化文本，含命令名）。

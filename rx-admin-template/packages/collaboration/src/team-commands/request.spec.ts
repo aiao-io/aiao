@@ -2,7 +2,7 @@
  * Admin 命令翻成平台请求（ADMIN-US-290 阶段 E2，构建计划 T12、§4.3）：每种命令发到哪个接口、请求体有哪些字段、`meta.admin` 带什么，逐行
  * 钉住；要先读的平台状态缺了就报错，不猜。
  */
-import type { TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
+import { teamExtensionMetaLimit, type TeamPullView, type TeamWorkbench } from '@aiao/rx-plugin-team';
 import {
   TeamCommitError,
   parseTeamApproveMergeCommand,
@@ -580,5 +580,20 @@ describe('请求指纹', () => {
     const long = { type: 'pr', operationId, id: 'pr-1', taskId: 't1', title: 't', target: 'shared' } as const;
     const { body } = await teamRequestOf({ ...long, description: '长'.repeat(10_000) }, {});
     expect(new TextEncoder().encode(JSON.stringify(body['meta'])).length).toBeLessThan(200);
+  });
+
+  it('登记的分支名撑过平台 meta 的上限时不产生请求，说明是名称太长；刚好装得下的照发、平台收下', async () => {
+    const registering = (name: string) => teamRequestOf(upload({ name, base: 'c0' }), { refHead: null });
+    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+    const rest = bytes((await registering('')).body['meta']);
+    const longest = 'x'.repeat(teamExtensionMetaLimit - rest);
+    const { body } = await registering(longest);
+    expect(bytes(body['meta'])).toBe(teamExtensionMetaLimit);
+    expect(parseTeamCommitUpload({ teamId: 'team', appId: 'app' }, body).meta).toEqual(body['meta']);
+    for (const name of [`${longest}x`, '长'.repeat(6000)])
+      await expect(registering(name)).rejects.toMatchObject({
+        code: 'invalid',
+        message: '分支名称太长，请改短后再推送'
+      });
   });
 });

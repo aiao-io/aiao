@@ -522,6 +522,7 @@ export const collaborationEnglish: Record<string, string> = {
   空分支: 'Empty branch',
   分支名称: 'Branch name',
   名称不能为空: 'The name cannot be empty',
+  '分支名称太长，请改短后再推送': 'The branch name is too long. Shorten it, then push again',
   主干: 'Main',
   '修改来自历史版本的恢复，推送后形成新的版本':
     'These changes come from restoring a past version; pushing creates a new version',
