@@ -556,13 +556,13 @@ async function main() {
 
     // 3. 读取（造数刚结束、历史版本都是改 5 条的规模种子时）：拉取下发，本机落后 1 个与 100 个版本，各 samples 次；读取块数另记（同 AC#2 的口径）
     const source = pgReadSource(owner, admin.id);
-    const exchange = (known, limit = 100) =>
-      source.call('admin_commit_exchange', {
+    const download = after =>
+      source.call('rx_team_commit_page', {
         p_team_id: seed.teamId,
         p_app_id: seed.appId,
         p_ref: 'shared',
-        p_known: known,
-        p_limit: limit
+        p_after: after,
+        p_limit: 100
       });
     const tip = await headSeq(owner);
     for (const lag of [1, 100]) {
@@ -571,17 +571,17 @@ async function main() {
       let page;
       for (let i = 0; i < samples + 3; i++) {
         const started = performance.now();
-        page = await exchange([known]);
+        page = await download(known);
         if (i >= 3) times.push(performance.now() - started);
       }
       if (page.commits.length !== lag) throw new Error(`pull ${lag} returned ${page.commits.length} versions`);
       report[`pull${lag}`] = {
         ms: stats(times),
-        blocks: await blocksOf(owner, 'SELECT public.admin_commit_exchange($1, $2, $3, $4, $5)', [
+        blocks: await blocksOf(owner, 'SELECT public.rx_team_commit_page($1, $2, $3, $4, $5)', [
           seed.teamId,
           seed.appId,
           'shared',
-          [known],
+          known,
           100
         ]),
         bytes: Buffer.byteLength(JSON.stringify(page))
@@ -592,20 +592,20 @@ async function main() {
     // 首次载入：本机什么都没有，按客户端的页大小（100）从头读到主干头。第一页含初始记录那个版本（一次导入全部记录），
     // 首末页的比较从第二页起取
     const pages = [];
-    let known = [];
+    let after = null;
     let bytes = 0;
     let loaded = 0;
     let remaining = null;
     const loadStarted = performance.now();
     for (;;) {
       const started = performance.now();
-      const page = await exchange(known);
+      const page = await download(after);
       pages.push(performance.now() - started);
       remaining ??= page.remaining;
       bytes += Buffer.byteLength(JSON.stringify(page));
       loaded += page.commits.length;
       if (!page.more) break;
-      known = [page.commits.at(-1).commitId];
+      after = page.commits.at(-1).commitId;
     }
     const rest = pages.length > 2 ? pages.slice(1) : pages;
     const edge = Math.min(10, Math.floor(rest.length / 2)) || 1;
