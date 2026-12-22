@@ -105,9 +105,14 @@ describe('这个目录浏览器也用（X19）', () => {
     const root = fileURLToPath(new URL('.', import.meta.url));
     const files = readdirSync(root).filter(name => name.endsWith('.ts') && !name.endsWith('.spec.ts'));
     expect(files).toContain('families.ts');
-    const imported = files.flatMap(name =>
-      [...readFileSync(`${root}${name}`, 'utf8').matchAll(/from '([^']+)'/g)].map(match => `${name}: ${match[1]}`)
+    const serverOnly = (specifier: string) =>
+      specifier === 'pg' || specifier.includes('server') || specifier.includes('node:');
+    const refused = files.flatMap(name =>
+      [...readFileSync(`${root}${name}`, 'utf8').matchAll(/from '([^']+)'/g)]
+        .map(([, specifier]) => specifier)
+        .filter(serverOnly)
+        .map(specifier => `${name}: ${specifier}`)
     );
-    expect(imported.filter(line => /server|node:|: pg$/.test(line))).toEqual([]);
+    expect(refused).toEqual([]);
   });
 });
