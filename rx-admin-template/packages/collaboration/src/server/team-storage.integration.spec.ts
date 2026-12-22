@@ -259,7 +259,7 @@ describe('初始化：平台的团队、主干与工作台，再写 Admin 的行
     expect(await snapshot()).toEqual(before);
   });
 
-  it('搬进 rx_team 的表一张都不在（成员表与 shared_records 是同名的兼容视图）；安装集核对通过（含 teamStorageOnly、外键、目录触发器与 pullMetaComplete）', async () => {
+  it('搬进 rx_team 的表一张都不在（只剩成员表是同名的兼容视图）；安装集核对通过（含 teamStorageOnly、外键、目录触发器与 pullMetaComplete）', async () => {
     const { rows } = await db.pool.query<{ name: string; kind: string }>(
       `SELECT l.t AS name, c.relkind::text AS kind FROM unnest($1::text[]) WITH ORDINALITY AS l(t, position)
        JOIN pg_class c ON c.oid = to_regclass(l.t) ORDER BY l.position`,
