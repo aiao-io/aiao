@@ -228,6 +228,34 @@ function rememberTrunk(reads: UploadRuleReads, known: Map<string, TeamTaskChain>
 }
 
 /**
+ * 分支与首次登记的守卫：不用工作台的清单与配额就能判。
+ *
+ * @param context - 平台交来的推送
+ * @param reads - 查登记的起点用的读取
+ * @param upload - 翻好的命令，字段规则已核对过
+ * @param known - 推送之前读到的这条分支；没登记、或应用没有工作台时为空
+ */
+async function branchRules(
+  { partition, userId, current }: UploadContext,
+  reads: UploadRuleReads,
+  upload: AdminUpload,
+  known: BranchState['state']['tasks']
+): Promise<void> {
+  const row = Object.hasOwn(known, upload.taskId) ? known[upload.taskId] : null;
+  if (row !== null && current === null) throw new Error(`branch ${upload.taskId} is registered without a ref`);
+  const tasks = row === null || current === null ? {} : { [row.id]: { ...row, head: current.head } };
+  const state = { members: { [userId]: writerOf(userId) }, tasks, prs: {} };
+  const user = { id: userId, email: '', verified: true };
+  const facts = row === null ? await registrationFacts(reads, partition, upload) : {};
+  guarded(() => {
+    const task = uploadTaskGuards(state, user, upload);
+    if (task === undefined) registrationGuards(upload, facts);
+    // 名下的变更请求这里不用读：已合并看引用的终态，见 uploadRules()
+    else uploadHeadGuards(state, task, upload);
+  });
+}
+
+/**
  * 上传的守卫、配额与版本链，按 F5 的先后（见文件说明）；`upload` 是翻好的命令，字段规则已核对过；`branch` 是推送之前读到的工作台、用量与这条
  * 分支。
  */
@@ -238,22 +266,10 @@ async function uploadRules(
   branch: BranchState
 ): Promise<void> {
   const { partition, userId, current } = context;
-  const { tasks: known } = branch.state;
-  const row = Object.hasOwn(known, upload.taskId) ? known[upload.taskId] : null;
   const { expectedHead: start } = upload;
   const chains = new Map(branch.startSeq === null ? [] : [[start, trunkChain(start, branch.startSeq)]]);
   const reads = rememberTrunk(context.reads, chains);
-  if (row !== null && current === null) throw new Error(`branch ${upload.taskId} is registered without a ref`);
-  const tasks = row === null || current === null ? {} : { [row.id]: { ...row, head: current.head } };
-  const state = { members: { [userId]: writerOf(userId) }, tasks, prs: {} };
-  const user = { id: userId, email: '', verified: true };
-  const facts = row === null ? await registrationFacts(reads, partition, upload) : {};
-  guarded(() => {
-    const task = uploadTaskGuards(state, user, upload);
-    if (task === undefined) registrationGuards(upload, facts);
-    // 名下的变更请求这里不用读：已合并看引用的终态，见下面
-    else uploadHeadGuards(state, task, upload);
-  });
+  await branchRules(context, reads, upload, branch.state.tasks);
   // 已合并（压缩合并过）的分支（F5 第 7 步）先于配额与版本链判：放行，平台紧接着以 source_merged 拒（平台后续 P-E4）
   if (current?.squashedBy !== undefined) return;
   await uploadChainRules(options, { reads, partition, userId }, upload, branch);
@@ -294,7 +310,11 @@ async function guardUpload(options: AdminExtensionOptions, context: UploadContex
     commitIds: commits.map(commit => commit.commitId),
     entityIds: [...new Set(commits.flatMap(commit => commit.units.map(unit => unit.entityId)))]
   });
-  if (branch === null) throw new Error(`workbench ${partition.teamId}/${partition.appId} has no Admin row`);
+  if (branch === null) {
+    // 应用没有工作台（例如已经删掉）：分支与起点都不在，先给出明确的拒绝；规则都过了才是 Admin 的行缺了，算服务端故障
+    await branchRules(context, context.reads, upload, {});
+    throw new Error(`workbench ${partition.teamId}/${partition.appId} has no Admin row`);
+  }
   await uploadRules(options, context, upload, branch);
   // 平台紧接着以 source_merged 拒绝，不会走到收尾
   if (current?.squashedBy !== undefined) return;

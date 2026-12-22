@@ -70,11 +70,8 @@ function category(
 /** 推送的 `meta.admin`：常设扩展的 `beforeUpload` 先核对它（X6）。 */
 const declared = { admin: { type: 'upload', fingerprint: '0'.repeat(64) } };
 
-/**
- * 一个装了 Admin 扩展与 Admin 存储的工作台：Admin 的行按初始化写好（根、配额、第一版 schema_meta）。推送之前的核对是常设扩展的，变更请求的
- * 命令直接发给平台、不写明 Admin 操作，其余钩子因此是铺垫用的那一份：同一份规则，写附表、不收尾。
- */
-async function adminDesk(policy: TeamMergePolicy = oneStage, quota: QuotaSettings = settings) {
+/** 装了 Admin 扩展与 Admin 存储、还没有开通任何工作台的内存库。 */
+function unopenedDesk(quota: QuotaSettings = settings) {
   const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
   });
@@ -87,6 +84,15 @@ async function adminDesk(policy: TeamMergePolicy = oneStage, quota: QuotaSetting
     onlyActiveReviewersBlock: true,
     schema: teamSchemaOf(assetSchema)
   });
+  return { desk, extension };
+}
+
+/**
+ * 一个装了 Admin 扩展与 Admin 存储的工作台：Admin 的行按初始化写好（根、配额、第一版 schema_meta）。推送之前的核对是常设扩展的，变更请求的
+ * 命令直接发给平台、不写明 Admin 操作，其余钩子因此是铺垫用的那一份：同一份规则，写附表、不收尾。
+ */
+async function adminDesk(policy: TeamMergePolicy = oneStage, quota: QuotaSettings = settings) {
+  const { desk, extension } = unopenedDesk(quota);
   const root = await desk.open(policy);
   const state = desk.database.state.extension;
   state.workbenches[adminKey(desk.partition)] = {
@@ -266,6 +272,21 @@ describe('beforeUpload：按 F5 的先后拒绝，什么都不写（T12）', () 
     const commit = desk.draft(owner, 'a', root, [category('insert', 'c-a', { name: 'a' })]);
     const error = await teamRejection(desk.push(owner, 'tasks/a', root, [commit], declared));
     expect(refusal(error)).toEqual({ code: 'not_found', problem: 'ext:not_found', message: '分支不存在' });
+  });
+
+  it.each([
+    ['带登记信息', true, { code: 'ancestry', problem: 'ext:ancestry', message: '分支的起点不在主干的历史上' }],
+    ['不带登记信息', false, { code: 'not_found', problem: 'ext:not_found', message: '分支不存在' }]
+  ])('应用没有工作台（例如已经删掉），%s：明确拒绝，不是服务端故障，什么都不写', async (_name, registers, expected) => {
+    const { desk } = unopenedDesk();
+    const base = 'gone-root';
+    const commit = desk.draft(owner, 'a', base, [category('insert', 'c-a', { name: 'a' })]);
+    const before = snapshot(desk);
+    const [head, meta] =
+      registers ? [null, { register: { name: 'a', base, originBase: null }, ...declared }] : [base, declared];
+    const error = await teamRejection(desk.push(owner, 'tasks/a', head, [commit], meta));
+    expect(refusal(error)).toEqual(expected);
+    expect(snapshot(desk)).toEqual(before);
   });
 });
 

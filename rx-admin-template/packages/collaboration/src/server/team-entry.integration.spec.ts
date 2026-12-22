@@ -133,6 +133,26 @@ describe('组合入口上走平台的命令：金样之外的约定（ADMIN-US-2
     expect(statements.filter(sql => /^\s*INSERT\b/i.test(sql))).toEqual([]);
   });
 
+  it('推送到团队里没有工作台的应用（例如已经删掉）：明确拒绝，不当作服务端故障，设备不会一直重试', async () => {
+    const bench = await workbench(context, { slug: 'entry-gone', people: [['editor', 'editor']] });
+    const s = new Session(context, bench);
+    const editor = of(bench, 'editor');
+    const base = `${bench.slug}-gone-root`;
+    const send = (register: { name: string; base: string; originBase: null } | null) =>
+      commands
+        .operation(editor, bench.teamId, 'gone', {
+          type: 'upload',
+          operationId: s.operation(),
+          taskId: s.id('gone'),
+          expectedHead: base,
+          register,
+          commits: [version(bench, 'gone-1', base, editor, changesOf(bench, {}, category(s, 'gone')))]
+        })
+        .catch((error: unknown) => error);
+    expect(await send({ name: 'gone', base, originBase: null })).toMatchObject({ code: 'ancestry' });
+    expect(await send(null)).toMatchObject({ code: 'not_found' });
+  });
+
   it('§7 两边回执的保留期边界相同：Admin 专属命令的回执与推送在平台上的回执，都在整整 30 天那一刻还有效、再晚 1 毫秒过期', async () => {
     const bench = await workbench(context, { slug: 'entry-retention', people: [['editor', 'editor']] });
     const s = new Session(context, bench);
