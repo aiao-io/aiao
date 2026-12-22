@@ -17,7 +17,7 @@ import {
   type Records,
   type Workspace
 } from '../model.js';
-import type { RecordKey } from '../schema.js';
+import type { RecordKey } from '../schema.testing.js';
 import { isTeamCommand } from './command-driver.js';
 import { assertAdminOnly } from './pg-workspace.js';
 import type { NewCommit } from './plan.js';

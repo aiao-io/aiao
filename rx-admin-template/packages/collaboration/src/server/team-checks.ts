@@ -130,7 +130,7 @@ async function manifestChecks(
 }
 
 /**
- * 一份合并预览的 Admin 检查：清单规则在前，部署注入的特殊业务检查追加在后（同内存引擎）。只读。
+ * 一份合并预览的 Admin 检查：清单规则在前，部署注入的特殊业务检查追加在后。只读。
  *
  * @param reads - 钩子的读法（只读主干的内容）
  * @param partition - 分区

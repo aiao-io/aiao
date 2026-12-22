@@ -201,7 +201,7 @@ export interface HookWorkspaceWriter {
 /**
  * 命令事务的 PostgreSQL 加载器（ADMIN-US-290 阶段 C 起读平台的 `rx_team` 与 Admin 的附表），绑定一个团队下的一个应用与一个连接，随该连接
  * 所在的事务执行：平台的行经平台的存储接口读与锁（团队行、成员行、PR 行、引用的咨询锁），附表与 Admin 自己的表经 `pgAdminAppStore()` 与
- * 这里的几条查询读，再用 `team-rules.ts` 的翻译换成引擎读的形状（与守卫预检、扩展钩子同一份翻译）。按调用顺序加锁（构建计划 §6），引擎在
+ * 这里的几条查询读，再用 `team-rules.ts` 的翻译换成引擎读的形状（与扩展的钩子同一份翻译）。按调用顺序加锁（构建计划 §6），引擎在
  * 局部状态上裁决，之后由 {@link PgWorkspaceWriter} 只写回差异。浏览器的只读查询不经这里，走 public 下的只读投影。
  */
 export class PgWorkspaceLoader implements HookWorkspaceLoader {

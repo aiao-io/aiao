@@ -287,7 +287,7 @@ function createdBy(events: readonly TeamCommandEvent[]) {
  * @param threadIds - 另外要读的讨论：要重新打开、而执行之前还没读到的
  * @returns 执行之后的状态，只含读过的行
  */
-export async function reloadedState(
+async function reloadedState(
   loader: HookWorkspaceLoader,
   before: Workspace,
   command: TeamCommand,
@@ -327,7 +327,7 @@ export interface Done {
  * @param next - 重读之后的状态，就地改
  * @param reopened - 要重新打开的讨论，按 PR 标识
  */
-export function reopenThreadsIn(next: Workspace, reopened: ReadonlyMap<string, readonly string[]>): void {
+function reopenThreadsIn(next: Workspace, reopened: ReadonlyMap<string, readonly string[]>): void {
   for (const id of [...reopened.values()].flat()) {
     if (!Object.hasOwn(next.threads, id)) throw new Error(`thread ${id} to reopen is not loaded`);
     const thread = next.threads[id];
@@ -592,7 +592,7 @@ const finishers: {
  * @param command - 命令
  * @returns Admin 的结果
  */
-export function finishedResult(done: Done, command: FinishedCommand): Record<string, unknown> {
+function finishedResult(done: Done, command: FinishedCommand): Record<string, unknown> {
   const finish = finishers[command.type] as (done: Done, command: FinishedCommand) => Record<string, unknown>;
   return finish(done, command);
 }

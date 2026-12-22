@@ -1,5 +1,5 @@
 /**
- * @fileoverview 上移命令的金样经组合入口重放时的执行路径（ADMIN-US-290 阶段 E2 的 T22，构建计划 §6.2）：处理函数是
+ * @fileoverview 走平台的命令的金样经组合入口重放时的执行路径（ADMIN-US-290 阶段 E2 的 T22，构建计划 §6.2）：处理函数是
  * `compositeHandler()`，与 `runtime.ts` 同样装配，在进程内调用、连真的 PostgreSQL。走平台的十三种命令经浏览器发命令用的同一个
  * `CommandRoute`：先读平台的状态，用共用的翻译层翻成请求，经真的平台客户端与传输发到 `/teams`，结果与错误换回 Admin 的；其余十六种照旧
  * 发到 Admin 的命令入口。

@@ -6,15 +6,7 @@ import {
   type EntityPropertyFieldDescriptor,
   type EntityToOneRelationFieldDescriptor
 } from '@aiao/rx';
-import {
-  CollaborationError,
-  demand,
-  type ChangeSet,
-  type DataRow,
-  type Records,
-  type SchemaManifest,
-  type Value
-} from './model.js';
+import { CollaborationError, demand, type ChangeSet, type DataRow, type SchemaManifest, type Value } from './model.js';
 import { canonical, isIdentifier } from './records.js';
 
 /**
@@ -70,16 +62,6 @@ export interface SchemaModel {
   readonly entities: readonly EntityModel[];
   /** 按实体名取实体模型；不在清单里时为 undefined。 */
   entity(name: string): EntityModel | undefined;
-}
-/**
- * 共享记录的一个检查键，由合并事务按清单维护在键索引里，唯一与关联检查按键查询，不扫全表：
- * `unique` 是唯一字段的取值（`value` 为规范化 JSON 文本），`reference` 是单值关联指向的记录标识（`value` 即标识）。
- */
-export interface RecordKey {
-  kind: 'unique' | 'reference';
-  entity: string;
-  field: string;
-  value: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -138,8 +120,6 @@ export function uniqueValue(field: RecordField, value: Value): Value {
 export function uniqueKey(entity: string, field: RecordField, value: Value): string {
   return JSON.stringify([entity, field.name, canonical(uniqueValue(field, value))]);
 }
-/** {@link RecordKey}（`unique`）对应的唯一键文本，与 {@link uniqueKey} 一致。 */
-export const recordKeyText = (key: RecordKey) => JSON.stringify([key.entity, key.field, key.value]);
 
 function parseEntity(value: unknown, index: number): EntityFieldsDescriptor {
   try {
@@ -313,11 +293,6 @@ export function fitRow(model: SchemaModel, row: DataRow): EntityModel {
   for (const field of Object.keys(row.fields)) demand(entity.accepts(field), 'invalid', '字段不受支持');
   return entity;
 }
-/** 记录表的每条记录都必须属于清单里的实体、只含该实体的记录字段与系统字段（网络输入与合并结果的结构核对）。 */
-export function assertRecordsFit(manifest: SchemaManifest, records: Records): void {
-  const model = schemaModel(manifest);
-  for (const row of Object.values(records)) fitRow(model, row);
-}
 /**
  * 字段级变更必须属于清单里的实体、命名空间与清单一致，`patch` 与 `inversePatch` 只含该实体的记录字段与系统字段；
  * 否则抛出 `invalid`。只核对结构，必填、类型与跨记录约束由最终结果检查负责，未完成的草稿因此可以同步。
@@ -330,27 +305,4 @@ export function assertChangesFit(manifest: SchemaManifest, changes: readonly Cha
     for (const fields of [change.patch, change.inversePatch])
       for (const field of Object.keys(fields ?? {})) demand(entity.accepts(field), 'invalid', '字段不受支持');
   }
-}
-
-/**
- * 一条共享记录在键索引里的全部键：唯一字段的非缺失取值（`unique`），以及单值关联指向的记录标识（`reference`，只收非缺失的文本）。
- * 记录必须符合清单（共享记录只经合并写入，合并前已核对）。
- */
-export function recordKeys(manifest: SchemaManifest, row: DataRow): RecordKey[] {
-  const entity = fitRow(schemaModel(manifest), row);
-  const keys: RecordKey[] = [];
-  for (const field of entity.fields) {
-    const value = row.fields[field.name];
-    if (isMissing(value)) continue;
-    if (field.descriptor.unique)
-      keys.push({
-        kind: 'unique',
-        entity: entity.entity,
-        field: field.name,
-        value: canonical(uniqueValue(field, value))
-      });
-    if (field.target !== undefined && typeof value === 'string')
-      keys.push({ kind: 'reference', entity: entity.entity, field: field.name, value });
-  }
-  return keys;
 }

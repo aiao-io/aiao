@@ -24,8 +24,7 @@ import {
 import { setTeamMember } from './team-members.testing.js';
 
 /**
- * ADMIN-US-290 上移命令金样的场景表（阶段 C 构建计划 S0 的 T1；阶段 E2 从 `lifted-commands.integration.spec.ts` 原样搬出，标题、步骤与
- * 先后都不变）：每个场景在自己的工作台上走一串命令，由 `command-golden.testing.ts` 的 {@link Session} 逐步录下。金样按
+ * ADMIN-US-290 走平台的命令的金样场景表（阶段 C 构建计划 S0 的 T1，阶段 E2 从录金样的用例里原样搬出，标题、步骤与先后都不变）：每个场景在自己的工作台上走一串命令，由 `command-golden.testing.ts` 的 {@link Session} 逐步录下。金样按
  * `<标识前缀>: <标题>` 存，同一张表可以经不同的执行路径重放，与同一份金样比对。
  *
  * 一条执行路径的用例写四步：上下文的 `senderOf` 按命令类型给出怎么发（`CommandSender`）；{@link replayScenarios} 重放；
@@ -1598,7 +1597,7 @@ const f3Storage = (scenario: string, step: string, golden: string, now: string):
   why: 'F3/C13: platform merge commits give each unit its own unitId and one shared transactionId when there is more than one unit; storage counts the bytes the platform stores'
 });
 
-/** 平台的合并版本带来的存储差异：经平台引擎合并的执行路径都有这几项；阶段 C 的命令入口与金样的差异只有它们。 */
+/** 平台的合并版本带来的存储差异：经平台引擎合并的执行路径都有这几项。 */
 export const mergeStorageDeltas: readonly GoldenDelta[] = [
   f3Storage('mb', 'one-step merge into the trunk', '1396', '1464'),
   f3Storage('merge', 'merge', '5566', '5634'),

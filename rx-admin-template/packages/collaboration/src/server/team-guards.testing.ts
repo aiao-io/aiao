@@ -27,7 +27,7 @@ import {
 import { adminErrorOf } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
 
-/** 上移命令的金样里守卫之外给出的拒绝，写成 `<命令>/<错误码>/<说明>`：平台那一步（生成预览之后）、目录触发器，与发送之前的翻译。 */
+/** 走平台的命令的金样里守卫之外给出的拒绝，写成 `<命令>/<错误码>/<说明>`：平台那一步（生成预览之后）、目录触发器，与发送之前的翻译。 */
 export const afterGuards: readonly string[] = [
   'candidate/conflict/还有未解决的冲突',
   'candidate/stale/冲突位置已变化，请刷新预览',

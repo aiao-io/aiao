@@ -1,7 +1,7 @@
 /**
  * @fileoverview 平台命令事件的归一（ADMIN-US-290 阶段 C，构建计划 §4.4、T11）：平台的 `afterCommand` 每条命令只交一次事件，组合命令
  * （一步送审、一键合并、批准并合并、一步转到目标状态）的单步在 `steps` 里，自动合并嵌在批准的 `autoMerge` 里，审核中推送重算的候选挂在上传的
- * `regenerated` 上。Admin 的扩展（`team-extension.ts`）与阶段 C 的命令入口写附表、通知与审计时只认平的列表：合并、候选、审核与
+ * `regenerated` 上。Admin 的扩展（`team-extension.ts`）写附表、通知与审计时只认平的列表：合并、候选、审核与
  * 自动合并的失效各一张。只认 `create`、`merge` 的写法会漏掉组合命令里的这些步骤（故事技术笔记「扩展事件」）。
  *
  * 每个函数都对 `command` 做穷尽的 `switch`、以 `never` 收尾：平台加了新的事件种类，这里编译不过，不会悄悄漏掉。

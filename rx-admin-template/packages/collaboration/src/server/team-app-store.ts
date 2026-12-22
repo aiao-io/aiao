@@ -292,7 +292,7 @@ export interface AdminCommandStore extends AdminAppStore {
    */
   insertAudit(partition: TeamCommitPartition, entries: readonly AuditEntry[]): Promise<void>;
   /**
-   * 重新打开讨论并把修订号加一；解决时的预览标识留着，同引擎的 `reopenThreads()`。
+   * 重新打开讨论并把修订号加一；解决时的预览标识留着。
    *
    * @param partition - 分区
    * @param threadIds - 讨论标识；空列表什么都不做

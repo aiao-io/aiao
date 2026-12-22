@@ -300,7 +300,7 @@ export function acceptedChain(
  *
  * @returns 来源分支
  */
-export function prGuards(state: RuleState, user: Identity, command: CommandOf<'pr'>): Task {
+function prGuards(state: RuleState, user: Identity, command: CommandOf<'pr'>): Task {
   demand(command.target === 'shared', 'invalid', '变更请求的目标必须是主干');
   const task = taskFor(state, command.taskId);
   editTask(state, user, task);
@@ -327,7 +327,7 @@ export function prGuards(state: RuleState, user: Identity, command: CommandOf<'p
  *
  * @returns 分支，以及要原地送审的草稿（没有时为 undefined）
  */
-export function submitGuards(state: RuleState, user: Identity, command: Submit) {
+function submitGuards(state: RuleState, user: Identity, command: Submit) {
   const task = taskFor(state, command.taskId);
   editTask(state, user, task);
   assertNotSucceeded(task);
@@ -361,7 +361,7 @@ export function submitGuards(state: RuleState, user: Identity, command: Submit) 
  *
  * @returns 分支
  */
-export function mergeBranchGuards(state: RuleState, user: Identity, command: MergeBranch): Task {
+function mergeBranchGuards(state: RuleState, user: Identity, command: MergeBranch): Task {
   const task = taskFor(state, command.taskId);
   editTask(state, user, task);
   demand(
@@ -395,7 +395,7 @@ export function mergeBranchGuards(state: RuleState, user: Identity, command: Mer
  *
  * @returns 变更请求与来源分支
  */
-export function prStateGuards(state: RuleState, user: Identity, command: PrState) {
+function prStateGuards(state: RuleState, user: Identity, command: PrState) {
   const pr = prFor(state, command.prId);
   managePr(state, user, pr);
   expected(pr.revision, command.expectedRevision);
@@ -631,7 +631,7 @@ export function reviewGuards(state: RuleState, user: Identity, command: ReviewCo
  * @param env - 时间与标识生成器
  * @returns 审核记录（调用方写进状态）
  */
-export function reviewEntry(guarded: GuardedReview, user: Identity, command: ReviewCommand, env: Environment): Review {
+function reviewEntry(guarded: GuardedReview, user: Identity, command: ReviewCommand, env: Environment): Review {
   return {
     id: env.id(),
     prId: guarded.pr.id,
@@ -667,7 +667,7 @@ function currentPreview(state: RuleState, pr: PullRequest): StoredCandidate | nu
  *
  * @returns 变更请求
  */
-export function dismissGuards(state: RuleState, user: Identity, command: CommandOf<'dismiss'>): PullRequest {
+function dismissGuards(state: RuleState, user: Identity, command: CommandOf<'dismiss'>): PullRequest {
   authorize(state, user, 'manage');
   authorize(state, user, 'review');
   const pr = unmergedPr(state, command.prId);
@@ -700,7 +700,7 @@ export function dismissGuards(state: RuleState, user: Identity, command: Command
  *
  * @returns 当前合并预览（没有时为 null）、拦截项与合并条件
  */
-export function mergeState(state: RuleState, pr: PullRequest) {
+function mergeState(state: RuleState, pr: PullRequest) {
   const candidate =
     pr.candidateId !== null && Object.hasOwn(state.candidates, pr.candidateId) ?
       state.candidates[pr.candidateId]
@@ -811,7 +811,7 @@ const planEnv: Environment = { now: 0, id: () => 'plan' };
  *
  * @returns 要合并的预览
  */
-export function approveMergeGuards(state: RuleState, user: Identity, command: ApproveMerge): StoredCandidate {
+function approveMergeGuards(state: RuleState, user: Identity, command: ApproveMerge): StoredCandidate {
   const trial = structuredClone(state);
   const steps = approveMergeSteps(command);
   authorize(trial, user, 'merge');
@@ -1131,7 +1131,7 @@ export function policyOf(workbench: TeamStoredWorkbench): Policy {
 }
 
 /**
- * 从平台的形状加 Admin 的附表翻出 {@link RuleState}（守卫预检与扩展钩子读的状态）。纯函数；附表缺行、分支没有头、阶段没有标识、
+ * 从平台的形状加 Admin 的附表翻出 {@link RuleState}（扩展的钩子读的状态）。纯函数；附表缺行、分支没有头、阶段没有标识、
  * 清单版本对不上都按内部错误抛出，不补默认值。
  *
  * @param sources - 见 {@link RuleSources}

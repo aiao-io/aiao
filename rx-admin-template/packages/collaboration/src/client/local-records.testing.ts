@@ -1,7 +1,8 @@
 import { getEntityMetadata, type AiaoRx, type EntityType } from '@aiao/rx';
 import { firstValueFrom } from 'rxjs';
 import type { Records, SchemaManifest, Value } from '../model.js';
-import { assertRecordsFit, schemaModel, type RecordField } from '../schema.js';
+import { schemaModel, type RecordField } from '../schema.js';
+import { assertRecordsFit } from '../schema.testing.js';
 
 /**
  * 用例读一个本机库里属于数据模式清单的全部记录（验证页 V5 与重放对照的集成测试）：保留原记录标识，每条只取清单里的记录字段，

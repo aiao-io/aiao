@@ -15,8 +15,8 @@ import type { Records, SchemaManifest, Value } from './model.js';
 import { planningSchema, uniqueFormsSchema } from './planning.testing.js';
 import { choose, pick, seeded } from './random.testing.js';
 import { rowAt } from './records.js';
-import { isMissing, recordKeys, recordKeyText, schemaModel } from './schema.js';
-import { assetSchema } from './schema.testing.js';
+import { isMissing, schemaModel } from './schema.js';
+import { assetSchema, recordKeys, recordKeyText } from './schema.testing.js';
 
 const describeChecks = (schema: SchemaManifest, records: Records) =>
   checkRecords(schema, records).map(check => `${check.recordId}.${check.field}: ${check.message}`);

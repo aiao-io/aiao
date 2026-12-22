@@ -31,7 +31,7 @@ type TrunkLink = { readonly id: string };
  * @param changes - 各提交的变更，以提交标识为键
  * @returns `rows`
  */
-export function revert(rows: Records, links: readonly TrunkLink[], changes: ReadonlyMap<string, ChangeSet[]>): Records {
+function revert(rows: Records, links: readonly TrunkLink[], changes: ReadonlyMap<string, ChangeSet[]>): Records {
   for (const link of links) revertChanges(rows, changes.get(link.id) ?? []);
   return rows;
 }
@@ -112,21 +112,6 @@ const isAnchored = <T extends Pick<Thread, 'required' | 'resolved' | 'candidateI
   thread: T
 ): thread is T & { readonly candidateId: string; readonly recordId: string } =>
   thread.required && thread.resolved && thread.candidateId !== null && thread.recordId !== null;
-
-/**
- * 新预览要不要读历史（见 {@link previewHistoryOf}）：来源分支接替过（原起点不是起点），或这条变更请求有已解决、锚定到记录的必须处理讨论。
- *
- * @param task - 来源分支
- * @param threads - 这条变更请求上的讨论
- * @returns 要不要读历史
- */
-export function needsHistory(
-  task: Pick<TeamTaskRow, 'base' | 'originBase'>,
-  threads: readonly Pick<Thread, 'required' | 'resolved' | 'candidateId' | 'recordId'>[]
-): boolean {
-  if (task.originBase !== null && task.originBase !== task.base) return true;
-  return threads.some(isAnchored);
-}
 
 /**
  * 一批变更单元（或记录）的位置，去重。
@@ -302,8 +287,8 @@ async function reopenedThreads(scope: HistoryScope, source: HistorySource, made:
 }
 
 /**
- * 一份新预览的历史部分（见文件说明）：在 `afterCommand` 里，候选已经写下之后算。分支没有更新过、也没有锚定的讨论时什么都不读
- * （{@link needsHistory} 为假）。只读、什么都不写：标注由调用方写进 `candidate_meta`，讨论由命令的收尾重新打开。
+ * 一份新预览的历史部分（见文件说明）：在 `afterCommand` 里，候选已经写下之后算。分支没有接替过（没有原起点，或它就是起点）、
+ * 也没有已解决且锚定到记录的必须处理讨论时什么都不读。只读、什么都不写：标注由调用方写进 `candidate_meta`，讨论由命令的收尾重新打开。
  *
  * @param scope - 平台的读取与分区
  * @param source - 来源分支、变更请求上的讨论与清单

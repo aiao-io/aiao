@@ -20,7 +20,7 @@ import {
   type AdminDesk
 } from './admin-desk.testing.js';
 import { adminKey } from './team-app-store.js';
-import { needsHistory, previewHistoryOf, type HistoryReads, type PreviewHistory } from './team-history.js';
+import { previewHistoryOf, type HistoryReads, type PreviewHistory } from './team-history.js';
 import { deskMembers, deskPartition, type TeamUnit } from './team-server.testing.js';
 
 const { owner, merger } = deskMembers;
@@ -271,10 +271,6 @@ describe('不用读历史的预览', () => {
     const { candidate } = await submitBranch(desk, owner, 'a');
     expect(historyOf(candidate.candidateId)).toEqual(expected);
     const task = admin().tasks[adminKey(deskPartition, 'a')];
-    expect(needsHistory(task, [])).toBe(false);
-    expect(needsHistory({ ...task, originBase: task.base }, [])).toBe(false);
-    expect(needsHistory({ ...task, originBase: 'earlier' }, [])).toBe(true);
-    expect(needsHistory(task, [anchored('t', candidate.candidateId, 'cat')])).toBe(true);
     expect(headOf(desk, 'tasks/a')).toBe(candidate.source);
     const made = {
       via: 'candidate' as const,
@@ -284,10 +280,13 @@ describe('不用读历史的预览', () => {
       delta: { inserts: [], updates: [], deletes: [] },
       sideCommitIds: []
     };
+    // 平台的读取一样都不给：一读就抛错
     const scope = { reads: {} as HistoryReads, partition: deskPartition };
-    expect(await previewHistoryOf(scope, { task, threads: [], schema: assetSchema }, made)).toEqual({
-      overrides: [],
-      reopenedThreads: []
-    });
+    const history = (source: typeof task, threads: Thread[]) =>
+      previewHistoryOf(scope, { task: source, threads, schema: assetSchema }, made);
+    expect(await history(task, [])).toEqual(expected);
+    expect(await history({ ...task, originBase: task.base }, [])).toEqual(expected);
+    await expect(history({ ...task, originBase: 'earlier' }, [])).rejects.toThrow(TypeError);
+    await expect(history(task, [anchored('t', candidate.candidateId, 'cat')])).rejects.toThrow(TypeError);
   });
 });

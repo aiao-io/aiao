@@ -66,7 +66,7 @@ export interface TeamRefusalFacts {
   readonly conflictCount?: number;
   /** Admin 形状的检查（合并、批准的详情） */
   readonly checks?: readonly Check[];
-  /** 一键合并的冲突详情：总数与至多 100 处的位置（`governance.ts` 的 `mergeIntoMain()` 的写法） */
+  /** 一键合并的冲突详情：总数与至多 100 处的位置 */
   readonly conflictReport?: Readonly<Record<string, unknown>>;
   /** 一键合并的检查详情：总数与至多 100 处的位置 */
   readonly checkReport?: Readonly<Record<string, unknown>>;
@@ -276,8 +276,7 @@ const detailsOf = (error: TeamCommitError): Record<string, unknown> =>
   Object.fromEntries(Object.entries(error.details).filter(([key]) => key !== 'problem'));
 
 /**
- * 交换记录的解析（逐条的格式）与批次形状：说法与详情同 Admin 的命令解析（`commit.ts` 的 `parseCommits()`）。阶段 C 的命令入口先按同一套
- * 规则解析；浏览器直接发给平台时由平台判。
+ * 交换记录的解析（逐条的格式）与批次形状：说法与详情同 Admin 的命令解析（`commit.ts` 的 `parseCommits()`）。
  */
 const exchangeRule = (message: string): TeamProblemRule => ({
   reach: 'reachable',
@@ -319,7 +318,7 @@ function invalidField(error: TeamCommitError, facts: TeamRefusalFacts): Collabor
   return rule === undefined ? admin('invalid', m.invalidRequest) : admin(rule.code, rule.message);
 }
 
-/** 平台的 HTTP 入口先判的：阶段 C 的命令入口直接调引擎、不经这里。 */
+/** 平台的 HTTP 入口先判的。 */
 const entryRule = (code: string, message: string) =>
   fixed(
     'reachable',
@@ -895,7 +894,7 @@ function placedRecord(place: AdminPlace, model: SchemaModel, facts: TeamReplyFac
   return { entity, row: records[place.entityId] };
 }
 
-/** 一键合并里一处冲突或检查的位置（`governance.ts` 的 `locate()` 的写法）：显示名取标题字段的文本，没有时写 null。 */
+/** 一键合并里一处冲突或检查的位置：显示名取标题字段的文本，没有时写 null。 */
 function issueOf({ entityId, field, entity }: AdminPlace, record: PlacedRecord) {
   const title = record.entity.title === undefined ? undefined : record.row?.fields[record.entity.title];
   return { recordId: entityId, field, entity, title: typeof title === 'string' ? title : null };

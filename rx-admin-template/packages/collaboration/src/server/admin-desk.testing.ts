@@ -1,7 +1,7 @@
 /**
  * @fileoverview 装了 Admin 存储的平台内存命令入口（ADMIN-US-290 阶段 E2）：在 `team-server.testing.ts` 的 {@link TeamDesk} 上建一个初始化好的
- * Admin 工作台，单测据此在同一段历史上比对两条路径——平台的钩子读到的（{@link AdminCommandStore} 与 `TeamHookReads`），与阶段 C 的命令入口
- * 照引擎的写法算的（{@link commitStoreOf} 把同一批版本与主干内容装进引擎的存储，{@link loadedState} 读出引擎的局部状态）。
+ * Admin 工作台，单测据此在一段真的历史上核对平台的钩子读到的（{@link AdminCommandStore} 与 `TeamHookReads`）：{@link loadedState} 读出守卫
+ * 读的局部状态，{@link commitStoreOf} 把同一批版本与主干内容装进 Admin 引擎的存储。
  */
 import type { TeamMergePolicy, TeamPull, TeamSubmitResult } from '@aiao/rx-plugin-team';
 import type {
@@ -13,8 +13,7 @@ import type {
 import { MemoryTeamDatabase } from '@aiao/rx-plugin-team/testing';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { Commit, Member, SchemaManifest, Workspace } from '../model.js';
-import { recordKeys } from '../schema.js';
-import { assetSchema } from '../schema.testing.js';
+import { assetSchema, recordKeys } from '../schema.testing.js';
 import { MemoryCommitStore } from './memory.testing.js';
 import type { HookWorkspaceLoader } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
@@ -270,7 +269,7 @@ export function headOf(desk: AdminDesk, ref: string): string {
 }
 
 /**
- * 按 `load` 读出引擎的局部状态（工作台先读好）：阶段 C 的命令入口在调平台之前读到的那一份。
+ * 按 `load` 读出引擎的局部状态（工作台先读好）。
  *
  * @param desk - 驾驶
  * @param load - 另读哪些行；只读的存储不给锁，取锁的读法要换成不加锁的（`team-guards.ts` 的 `rulesOf()`）
@@ -289,7 +288,7 @@ export function loadedState(
 }
 
 /**
- * 引擎的提交存储，装着内存库里同一批版本与主干内容：在它上面照引擎的写法预读与生成预览，读到的就是平台的那段历史。
+ * 引擎的提交存储，装着内存库里同一批版本与主干内容：在它上面读到的就是平台的那段历史。
  *
  * @param desk - 驾驶，或别的装了同一种内存库的夹具
  * @param schema - 此刻的数据模式清单（键索引按它算），缺省是资产清单

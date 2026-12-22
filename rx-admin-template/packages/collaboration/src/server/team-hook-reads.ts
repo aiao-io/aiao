@@ -14,7 +14,7 @@ import { taskRef } from '../team-commands/request.js';
 import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
 import { adminMessages, refusalOf } from './team-errors.js';
 
-/** 上传的规则读得到的平台内容：钩子的读法去掉重算候选的那一种（上传用不到，阶段 C 的守卫预检也就不必在平台存储上补它）。 */
+/** 上传的规则读得到的平台内容：钩子的读法去掉重算候选的那一种（上传用不到）。 */
 export type UploadRuleReads = Omit<TeamHookReads, 'readCandidateDelta'>;
 
 /**

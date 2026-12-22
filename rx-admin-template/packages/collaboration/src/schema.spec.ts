@@ -1,16 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeSet, Records, SchemaManifest } from './model.js';
 import { planningSchema, uniqueFormsSchema } from './planning.testing.js';
-import {
-  assertChangesFit,
-  assertRecordsFit,
-  namespaceOf,
-  parseSchemaManifest,
-  recordKeys,
-  schemaModel,
-  systemFieldOf
-} from './schema.js';
-import { assetSchema } from './schema.testing.js';
+import { assertChangesFit, namespaceOf, parseSchemaManifest, schemaModel, systemFieldOf } from './schema.js';
+import { assertRecordsFit, assetSchema, recordKeys } from './schema.testing.js';
 
 /** 改写清单的副本：用来构造各种不合法的清单。 */
 const edited = (change: (manifest: Record<string, unknown> & { entities: Record<string, unknown>[] }) => void) => {

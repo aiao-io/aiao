@@ -79,7 +79,7 @@ const branchStateResult: AuditPick = [
   ['before', ['name', 'archived']],
   ['after', ['name', 'archived', 'deleted']]
 ];
-/** 合并进主干的结果（变更请求的合并与一键合并共用 `landPreview()`）：新的主干头、变更请求、来源分支与来源头、合并预览与当时的主干保护。 */
+/** 合并进主干的结果（变更请求的合并与一键合并相同）：新的主干头、变更请求、来源分支与来源头、合并预览与当时的主干保护。 */
 const landedResult: AuditPick = ['head', 'prId', 'taskId', 'candidateId', 'source', ['policy', policyPick]];
 const commitCount = (command: { commits: readonly unknown[] }) => ({ commitCount: command.commits.length });
 /** 自动合并失效或被清掉（ADMIN-US-263）：变更请求、开启者与原因码。 */

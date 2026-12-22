@@ -1,7 +1,7 @@
 /**
  * @fileoverview 平台存下的 Admin 结果补全成命令入口交回的那一份（ADMIN-US-290 阶段 E2，T21）：平台的结果与回执里主干保护没有阶段，只有
- * 修订号与要不要保留批准（`team-finish.ts` 的 `storedResult()`），全文在同一条命令的审计里。与上移命令的金样比对结果时先补上，另外补不
- * 出来的就是差异；存下的几项先与审计里的核对，不同就报错，不会被补上的全文盖过去。
+ * 修订号与要不要保留批准（`team-finish.ts` 的 `storedResult()`），全文在同一条命令的审计里。与走平台的命令的金样比对结果时先补上，另外
+ * 补不出来的就是差异；存下的几项先与审计里的核对，不同就报错，不会被补上的全文盖过去。
  */
 import { isDeepStrictEqual } from 'node:util';
 import type { Audit, Policy } from '../model.js';

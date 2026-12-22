@@ -64,7 +64,7 @@ export function personName(
   return fallback?.id === userId ? fallback.email : shortId(userId);
 }
 
-/** 服务端写合并版本的说明时加的固定英文前缀（`server/governance.ts` 的 `mergeMessage()`；服务端不改，界面去掉）。 */
+/** 服务端写合并版本的说明时加的固定英文前缀（`server/team-rules.ts` 的 `mergeMessage()`；服务端不改，界面去掉）。 */
 const mergePrefix = 'Merge ';
 
 /** 版本说明在界面上的呈现（ADMIN-US-230）。 */

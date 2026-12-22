@@ -1,6 +1,6 @@
 /**
  * Admin 的守卫一处规则两处用（ADMIN-US-290 阶段 C，构建计划 C2、C4、T8）：从平台的形状加 Admin 附表翻出来的 `RuleState` 与引擎的
- * `Workspace` 在同一批场景上给出同样的守卫结果；守卫只读不写；守卫预检的第一个错误就是现行引擎的第一个错误。场景在内存里的整套服务端
+ * `Workspace` 在同一批场景上给出同样的守卫结果；守卫只读不写；守卫的第一个错误就是命令入口答的第一个错误。场景在内存里的整套服务端
  * （`AdminTestStack`）上建出来，被拒的情形逐条经平台的命令入口与常设扩展再跑一遍。
  */
 import type { TeamCandidate, TeamPull, TeamReview } from '@aiao/rx-plugin-team';
@@ -340,7 +340,7 @@ function outcome(work: () => unknown) {
   }
 }
 
-/** 每种上移命令通过与被拒的几种情形。 */
+/** 每种走平台的命令通过与被拒的几种情形。 */
 function cases(state: Workspace): [Identity, TeamCommand][] {
   const head = (taskId: string) => state.tasks[taskId].head;
   const pa = state.prs['pa'];

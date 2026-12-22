@@ -1000,7 +1000,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
   it('lets readable members read the materialized shared records, nobody else, and nobody write them', async () => {
     const mine = await mergedWorkspace('records-rls');
     const other = { id: randomUUID(), email: 'other-admin@example.test', verified: true };
-    // 平台按认证服务的邮箱验证判定有效成员（ADMIN-US-290 阶段 C：上移命令经平台引擎），初始管理员也要先登记账号
+    // 平台按认证服务的邮箱验证判定有效成员（ADMIN-US-290：13 种命令经平台引擎），初始管理员也要先登记账号
     await registerUsers(db, [other]);
     const theirs = await mergedWorkspace('records-rls-other', other);
     const client = await pool.connect();

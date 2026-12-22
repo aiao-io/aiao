@@ -30,7 +30,7 @@ export interface ChangedRecord {
  */
 export type RecordCheck = (input: { schema: SchemaManifest; changed: readonly ChangedRecord[] }) => Check[];
 /**
- * 跑一次部署注入的特殊业务检查（内存引擎与平台的扩展共用）：交给它的清单与记录都是副本，它改不到命令的状态。
+ * 跑一次部署注入的特殊业务检查：交给它的清单与记录都是副本，它改不到命令的状态。
  *
  * @param hook - 注入的检查
  * @param schema - 当前清单
