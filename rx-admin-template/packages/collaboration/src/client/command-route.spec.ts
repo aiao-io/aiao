@@ -15,10 +15,12 @@ import { teamExtensionError, type TeamServerExtension } from '@aiao/rx-plugin-te
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CandidateSummary, Command, Commit, PullRequest, Resolution } from '../model.js';
+import { readFailure } from '../read-source.js';
 import { deskMembers, priceUnit, TeamDesk } from '../server/team-server.testing.js';
 import { adminCommandTypes, teamCommandTypes } from '../team-commands/families.js';
 import { requestFingerprint, type TeamCommandRequest } from '../team-commands/request.js';
 import { CommandRoute, type CommandRouteOptions, type TeamPullTransitionRequest } from './command-route.js';
+import { sessionToken } from './session-token.js';
 
 const { owner, reviewer, merger, admin } = deskMembers;
 const base = '/collaboration-api';
@@ -224,6 +226,10 @@ const failureOf = (work: Promise<unknown>): Promise<unknown> =>
 const lost = () => {
   throw new TypeError('Failed to fetch');
 };
+/** 平台没料到的错误：两个入口都答这一份。 */
+const broken: Answer = async () => Response.json({ error: 'internal', message: 'x', details: {} }, { status: 500 });
+/** 读取失败的说法（`read-source.ts`）：命令没有发出，或只是没有查到。 */
+const unread = { code: 'unavailable', message: '读取工作台数据失败，请稍后重试' };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -514,6 +520,47 @@ describe('翻译之前先读的', () => {
     await expect(route.send(workspace, command)).rejects.toMatchObject({ code: 'cancelled', message: '上下文已切换' });
     expect(posts()).toEqual([]);
   });
+
+  it('分两步发也一样：翻译期间换了账号或工作台，不交出请求，免得以新账号发出旧账号的命令', async () => {
+    const { route, submitted, keyed, answerWith, posts, switchContext } = await scene({ userId: merger });
+    await submitted('a');
+    answerWith(deliver => {
+      switchContext();
+      return deliver();
+    });
+    const command = keyed({ type: 'auto_merge', prId: 'pr-a', enabled: true, expectedRevision: 1 });
+    await expect(route.prepare(workspace, command)).rejects.toMatchObject({
+      code: 'cancelled',
+      message: '上下文已切换'
+    });
+    expect(posts()).toEqual([]);
+  });
+
+  it.each([
+    ['读到了', async () => null],
+    ['新账号读不了', async () => Promise.reject(readFailure(401, undefined))]
+  ])('首次推送读云端的引用时换了账号，%s：都只报已切换', async (_name, answer) => {
+    const { route, desk, root, reads, keyed, sent, switchContext } = await scene();
+    reads.refHead.mockImplementation(async () => {
+      switchContext();
+      return answer();
+    });
+    const first = desk.draft(owner, 'a', root, [priceUnit('insert', 'p', { name: 'a' })]);
+    const commits = [serializeCommitExchangeRecord(first)];
+    const register = { name: '调价', base: root };
+    const command = keyed({ type: 'upload', taskId: 'a', expectedHead: root, commits, register });
+    await expect(route.prepare(workspace, command)).rejects.toMatchObject({ code: 'cancelled' });
+    expect(sent).toEqual([]);
+  });
+
+  it('读的时候平台内部错误（500）：也是读不到，不按结果不确定的命令报', async () => {
+    const { route, submitted, keyed, answerWith, posts } = await scene({ userId: merger });
+    await submitted('a');
+    answerWith(broken);
+    const command = keyed({ type: 'auto_merge', prId: 'pr-a', enabled: true, expectedRevision: 1 });
+    await expect(route.prepare(workspace, command)).rejects.toMatchObject(unread);
+    expect(posts()).toEqual([]);
+  });
 });
 
 describe('平台的拒绝换成 Admin 的', () => {
@@ -582,6 +629,58 @@ describe('平台的拒绝换成 Admin 的', () => {
       message: '不能审核自己的变更请求'
     });
     expect(reads.reviewBranch).toHaveBeenCalledExactlyOnceWith(workspace, 'a');
+  });
+
+  it('修订号不符、重读现值时读不到：仍是确定的「版本已变化」，只是没有现值', async () => {
+    const { route, desk, submitted, keyed, reads } = await scene({ userId: merger });
+    const { pull } = await submitted('a');
+    const command = keyed({ type: 'auto_merge', prId: 'pr-a', enabled: true, expectedRevision: 8 });
+    const request = await route.prepare(workspace, command);
+    await desk.post(owner, 'pulls/pr-a/edit', { title: '改过', expectedRevision: pull.revision });
+    reads.pullRequest.mockRejectedValue(readFailure(0, undefined));
+    const refused = await failureOf(route.send(workspace, command, request));
+    expect(refused).toMatchObject({ code: 'stale', message: '版本已变化，请刷新后重试' });
+    expect(refused).toHaveProperty('details', {});
+  });
+
+  /** 批准一条自己送审的变更请求：平台以回避拒绝，是哪一类要读 Admin 的变更请求才知道。 */
+  const ownApproval = async ({ desk, keyed }: Scene) => {
+    const head = await desk.commit(merger, 'a', [priceUnit('insert', 'p', { name: 'a' })]);
+    const raised = { pullId: 'pr-a', sourceRef: 'tasks/a', title: 'a', expectedSourceHead: head };
+    const { candidateId, source } = (await desk.post<TeamSubmitResult>(merger, 'pulls/submit', raised)).candidate;
+    const decided = { decision: 'approve', reason: '', expectedRevision: 0 };
+    return keyed({ type: 'review', prId: 'pr-a', candidateId, expectedSource: source, ...decided });
+  };
+  /** 批准一份有冲突的预览：平台只说不能批准，是冲突还是检查要读 Admin 的预览才知道。 */
+  const conflictedApproval = async ({ conflicted, keyed }: Scene) => {
+    const { candidateId, source } = (await conflicted()).candidate;
+    const decided = { decision: 'approve', reason: '', expectedRevision: 0 };
+    return keyed({ type: 'review', prId: 'pr-mine', candidateId, expectedSource: source, ...decided });
+  };
+  it.each([
+    { name: '回避是哪一类', userId: merger, commandOf: ownApproval },
+    { name: '是冲突还是检查', userId: reviewer, commandOf: conflictedApproval }
+  ])('已经拒绝，$name 读不到：说明被拒绝、请刷新，不报成结果不确定', async ({ userId, commandOf }) => {
+    const at = await scene({ userId });
+    const command = await commandOf(at);
+    for (const read of [at.reads.pullRequest, at.reads.candidateSummary])
+      read.mockRejectedValue(readFailure(0, undefined));
+    await expect(at.route.send(workspace, command)).rejects.toMatchObject({
+      code: 'refused',
+      message: '操作被拒绝，但没有读到原因，请刷新后重试'
+    });
+    expect(at.posts()).toHaveLength(1);
+    expect(at.executed).toEqual([]);
+  });
+
+  it('已经拒绝、写详情时会话已失效：照会话失效报，由调用方退出登录', async () => {
+    const at = await scene({ userId: merger });
+    const command = await ownApproval(at);
+    at.reads.pullRequest.mockRejectedValue(readFailure(401, undefined));
+    await expect(at.route.send(workspace, command)).rejects.toMatchObject({
+      code: 'unauthenticated',
+      message: '会话已失效，请重新登录'
+    });
   });
 
   it('推送时云端已有别的版本：分叉，带云端此刻的头', async () => {
@@ -801,6 +900,26 @@ describe('按幂等键查回执：到执行它的那一边查', () => {
       return new Response(null, { status: 503 });
     });
     await expect(route.receipt(workspace, request)).rejects.toMatchObject({ code: 'cancelled' });
+  });
+
+  it('查的时候平台内部错误（500）：也是读取失败，不按命令的内部错误报', async () => {
+    const { route, answerWith } = await scene();
+    answerWith(broken);
+    await expect(route.receipt(workspace, { type: 'merge', operationId: 'op' })).rejects.toMatchObject(unread);
+  });
+
+  it('令牌已过期、连不上 Auth 换不了新的：按读取失败报，不当作会话失效（那会退出登录）；命令按暂时不可用报', async () => {
+    const { route, token, keyed, sent } = await scene();
+    const unreachable = Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError', status: 0 });
+    const auth = { getSession: async () => ({ data: { session: null }, error: unreachable }) };
+    token.mockImplementation(() => sessionToken({ auth } as never, owner));
+    await expect(route.receipt(workspace, { type: 'merge', operationId: 'op' })).rejects.toMatchObject(unread);
+    const command = keyed({ type: 'merge', prId: 'pr', candidateId: 'c', expectedSource: 's', expectedTarget: 't' });
+    await expect(route.send(workspace, command)).rejects.toMatchObject({
+      code: 'unavailable',
+      message: '服务暂时不可用，请稍后按原请求重试'
+    });
+    expect(sent).toEqual([]);
   });
 
   it('回执里没有 Admin 那一份：按内部错误报出', async () => {

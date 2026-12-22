@@ -119,6 +119,8 @@ export const collaborationEnglish: Record<string, string> = {
   没有此审批阶段的权限: 'You cannot approve this stage',
   没有管理此变更请求的权限: 'You cannot manage this change request',
   '版本已变化，请刷新后重试': 'The version has changed. Refresh and retry',
+  '操作被拒绝，但没有读到原因，请刷新后重试':
+    'The action was refused, but the reason could not be loaded. Refresh and retry',
   '相同版本 ID 不能修改内容或作者': 'A version ID cannot be reused with different content or authorship',
   离线页面缓存失败: 'The offline page cache failed',
   离线页面缓存尚未激活: 'The offline page cache is not active yet',

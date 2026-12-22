@@ -22,7 +22,7 @@ import {
 import { parseCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { reviewExclusion } from '../approval.js';
-import { demand, type CollaborationError, type Command, type Commit, type PullRequest } from '../model.js';
+import { CollaborationError, demand, type Command, type Commit, type PullRequest } from '../model.js';
 import { readFailure } from '../read-source.js';
 import type { CollaborationReader, WorkspaceEntry } from '../reader.js';
 import {
@@ -98,7 +98,10 @@ export interface CommandRouteOptions {
   >;
   /** 当前上下文的标识：账号或工作台切换之后不再发出 */
   readonly context: () => unknown;
-  /** 当前会话的访问令牌；会话失效时抛出 */
+  /**
+   * 当前会话的访问令牌（`sessionToken()`）：会话失效时抛出 `unauthenticated`；令牌过期而连不上 Auth 时抛出 `unavailable`，不能也报成
+   * `unauthenticated`——控制器见到它会退出登录
+   */
   readonly token: () => Promise<string>;
   /** 当前用户 */
   readonly userId: () => string;
@@ -205,12 +208,31 @@ const replyReads: Readonly<Record<TeamReplyFact, (refused: Refused) => Promise<O
   exclusion: readExclusion
 };
 
+/** 平台已经拒绝、原因要另读才知道却读不到时的说法。 */
+const refusedUnread = '操作被拒绝，但没有读到原因，请刷新后重试';
+
+/** 是不是暂时读不到（{@link readFailure}，或令牌过期而连不上 Auth）：说明不了会话与命令怎么样，其余的错误各有所指。 */
+const isUnavailable = (error: unknown): boolean => error instanceof CollaborationError && error.code === 'unavailable';
+
 /**
- * 读平台的状态或回执时的失败：读不到不是「命令的结果不确定」，说法与其余读取相同（{@link readFailure}）；平台明确拒绝的照 Admin 的说法。
+ * 平台已经拒绝、写详情要读的却读不到：拒绝是确定的，不能报成读取失败——`unavailable` 是结果不确定的错误码，调用方会把一条没有执行的命令
+ * 记成待确认。修订号不符照样是「版本已变化」，只是没有现值；其余几种原因要读了才知道，只说明被拒绝、请刷新。会话失效等其余的错误原样交回。
  */
-function readErrorOf(error: TeamCommitError, outcome: TransportOutcome, command: TeamCommandType): CollaborationError {
-  if (outcome === 'answered' || outcome === 'cancelled') return adminErrorOf(error, outcome, { command });
-  return readFailure(0, undefined);
+function unreadRefusal(needed: readonly TeamReplyFact[], error: unknown): unknown {
+  if (!isUnavailable(error)) return error;
+  if (needed.includes('current')) return new CollaborationError('stale', adminMessages.stale);
+  return new CollaborationError('refused', refusedUnread);
+}
+
+/**
+ * 读平台的状态或回执时的失败：读不到（没有回应、暂时不可用、平台内部错误、令牌过期而连不上 Auth）不是「命令的结果不确定」，说法与其余读取
+ * 相同（{@link readFailure}）；平台明确拒绝的照 Admin 的说法。
+ */
+function readErrorOf(error: unknown, outcome: TransportOutcome, command: TeamCommandType): unknown {
+  if (isUnavailable(error)) return readFailure(0, undefined);
+  if (!(error instanceof TeamCommitError)) return error;
+  const refused = outcome === 'answered' && error.code !== 'internal';
+  return refused || outcome === 'cancelled' ? adminErrorOf(error, outcome, { command }) : readFailure(0, undefined);
 }
 
 // ———————————————————————————————————————————— 去向 ————————————————————————————————————————————
@@ -218,11 +240,17 @@ function readErrorOf(error: TeamCommitError, outcome: TransportOutcome, command:
 /**
  * 命令的去向：发一条命令、按幂等键查它的结果，都到执行它的那一边。
  *
+ * 每个方法各自保证期间换了账号或工作台时不再发出（`cancelled`），以自己被调用的那一刻为准。所以分几步发的调用方要在两步之间自己核对：
+ * 上一步交回之后才换的，{@link CommandRoute.send} 看不出来，会以新账号的令牌发出旧账号的命令。
+ *
  * @example
  * ```ts
+ * const started = context();
  * const receipt = await route.receipt(workspace, command);
+ * demand(started === context(), 'cancelled', '上下文已切换');
  * if (receipt.status === 'accepted') return receipt.value;
  * const request = pending?.team ?? (await route.prepare(workspace, command)); // 到这里失败：没有发出，不留待确认记录
+ * demand(started === context(), 'cancelled', '上下文已切换'); // 与 send() 之间不能再有 await
  * return await route.send(workspace, command, request); // 结果不确定（network、unavailable、uncertain……）：存下 request
  * ```
  */
@@ -236,34 +264,35 @@ export class CommandRoute {
    * @param workspace - 工作台
    * @param command - 命令，带幂等键
    * @returns 平台请求，交给 {@link CommandRoute.send}，结果不确定时原样存下；Admin 自己的命令没有平台请求，为 null
-   * @throws CollaborationError 读不到（`unavailable`）、平台明确拒绝、冲突位置已变化（`stale`）、会话里登记数据模式（`forbidden`）
+   * @throws CollaborationError 读不到（`unavailable`）、平台明确拒绝、冲突位置已变化（`stale`）、会话里登记数据模式（`forbidden`）、期间换了
+   *   账号或工作台（`cancelled`）
    */
   async prepare(workspace: WorkspaceEntry, command: Command): Promise<TeamCommandRequest | null> {
-    if (!isTeamCommand(command)) return null;
-    return teamRequestOf(command, await this.factsOf(workspace, command));
+    return isTeamCommand(command) ? this.translate(workspace, command) : null;
   }
 
   /**
    * 发一条命令并交回 Admin 的结果。没有收到回应、暂时不可用时自动重发（同一个请求，共四次），用尽之后的错误码说明结果不确定
-   * （`network`、`unavailable`、`uncertain`、`cancelled`、`internal`），调用方记成待确认请求。
+   * （`network`、`unavailable`、`uncertain`、`cancelled`、`internal`），调用方记成待确认请求。令牌过期而连不上 Auth 时也是 `unavailable`：
+   * 其实没有发出，照样记下，之后查不到回执、按原请求重试。
    *
    * @param workspace - 工作台
    * @param command - 命令，带幂等键
-   * @param request - {@link CommandRoute.prepare} 交回的，或待确认记录里存下的那一份，原样发出；不给时先翻译
+   * @param request - {@link CommandRoute.prepare} 交回的，或待确认记录里存下的那一份，原样发出；不给时先翻译。给的时候调用方先核对账号与
+   *   工作台没有换过（见类说明）
    * @returns Admin 的结果，与命令入口交回的同形
-   * @throws CollaborationError Admin 的拒绝，或上面的结果不确定。平台已拒绝、但写详情要读的读不到时是读取的错误（`unavailable`）
+   * @throws CollaborationError Admin 的拒绝，或上面的结果不确定。平台已拒绝、但写详情要读的读不到时仍是确定的拒绝：`stale`（没有现值）或
+   *   `refused`（没有读到原因）
    */
   async send(
     workspace: WorkspaceEntry,
     command: Command,
     request?: TeamCommandRequest | null
   ): Promise<Record<string, unknown>> {
-    const { api, context } = this.options;
-    if (!isTeamCommand(command)) return api.command(workspace, command);
-    const started = context();
-    const { call, path, body } = request ?? (await teamRequestOf(command, await this.factsOf(workspace, command)));
-    demand(started === context(), 'cancelled', adminMessages.cancelled);
+    if (!isTeamCommand(command)) return this.options.api.command(workspace, command);
+    // 传输先建：上下文的标识在此刻记下，翻译期间换了账号或工作台就不再发出
     const transport = this.transport();
+    const { call, path, body } = request ?? (await this.translate(workspace, command));
     const partition = partitionOf(workspace);
     const delivery = { ...this.clients(transport), partition, pullId: pullIdOf(path), body: body as never };
     try {
@@ -298,6 +327,16 @@ export class CommandRoute {
     return found === null ? { status: 'unknown' } : { status: 'accepted', value: adminResultOf(type, found) };
   }
 
+  /** 翻译一条命令。期间换了账号或工作台时不交出请求；那时读取的失败属于旧的上下文，也只报已切换。 */
+  private async translate(workspace: WorkspaceEntry, command: TeamCommand): Promise<TeamCommandRequest> {
+    const { context } = this.options;
+    const started = context();
+    try {
+      return await teamRequestOf(command, await this.factsOf(workspace, command));
+    } finally {
+      demand(started === context(), 'cancelled', adminMessages.cancelled);
+    }
+  }
   /** 翻译一条命令之前要读的（§4.3）：只读这种命令用到的。 */
   private async factsOf(workspace: WorkspaceEntry, command: TeamCommand): Promise<TeamRequestFacts> {
     const { reads } = this.options;
@@ -336,7 +375,6 @@ export class CommandRoute {
     try {
       return await run(this.clients(transport));
     } catch (error) {
-      if (!(error instanceof TeamCommitError)) throw error;
       throw readErrorOf(error, transport.outcome(), type);
     }
   }
@@ -351,7 +389,7 @@ export class CommandRoute {
     const options = { url: api.base, accessToken: token, fetch };
     return { commits: new TeamCommitClient({ ...options, supabase: supabase() }), pulls: pulls(options) };
   }
-  /** 平台客户端抛出的错误换成 Admin 的：平台的回应里没有的详情先读（{@link replyFactsNeeded}）。 */
+  /** 平台客户端抛出的错误换成 Admin 的：平台的回应里没有的详情先读（{@link replyFactsNeeded}），读不到时见 {@link unreadRefusal}。 */
   private async refusalOf(
     workspace: WorkspaceEntry,
     command: TeamCommand,
@@ -361,7 +399,10 @@ export class CommandRoute {
     const { reads, userId } = this.options;
     const needed = outcome === 'answered' ? replyFactsNeeded(error, command.type) : [];
     const refused: Refused = { reads, userId, workspace, command };
-    const found = await Promise.all([...new Set(needed.map(fact => replyReads[fact]))].map(read => read(refused)));
+    const reading = [...new Set(needed.map(fact => replyReads[fact]))].map(read => read(refused));
+    const found = await Promise.all(reading).catch((unread: unknown) => {
+      throw unreadRefusal(needed, unread);
+    });
     return adminErrorOf(error, outcome, Object.assign({ command: command.type }, ...found) as TeamReplyFacts);
   }
 }
