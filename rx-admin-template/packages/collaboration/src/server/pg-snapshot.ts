@@ -23,7 +23,7 @@ import type {
 import { taskOf, threadOf, type TaskRow, type ThreadRow } from '../rows.js';
 import { parseSchemaManifest } from '../schema.js';
 import { taskRef } from '../team-commands/request.js';
-import { lineageChain } from './pg-lineage.js';
+import { lineageChain, rowByKey } from './pg-lineage.js';
 import type { HookWorkspaceLoader } from './pg-workspace.js';
 import type { RefLock } from './store.js';
 import {
@@ -141,6 +141,14 @@ const rowsOf = (table: string, fields: string, where: string) =>
 const listOf = (name: string, column: string, where = '') =>
   `ARRAY(SELECT ${column} FROM ${name}${where === '' ? '' : ` WHERE ${where}`})`;
 const anyOf = (column: string, list: string) => `${column} = ANY (${list})`;
+/**
+ * 同 {@link rowsOf}，只读 `list` 里的标识各自那一行，按主键一行一行去找（{@link rowByKey}）：写成 `= ANY` 时，还没有统计信息的规划器会走团队与
+ * 应用打头的别的索引，读遍工作台的全部分支。
+ */
+const rowsByKey = (table: string, key: string, fields: string, list: string, partial?: string) =>
+  `(SELECT coalesce(json_agg(json_build_object(${fields})), '[]'::json)
+    FROM (SELECT DISTINCT unnest(${list}) AS key) wanted
+    CROSS JOIN LATERAL ${rowByKey(table, key, 'wanted.key', partial)} x)`;
 /** 字段与列同名时 `json_build_object()` 的参数。 */
 const same = (...columns: readonly string[]) => columns.map(column => `'${column}', x.${column}`).join(', ');
 
@@ -182,20 +190,29 @@ const workbenchColumns = (known: KnownFacts | undefined): Record<string, string>
 
 /** 分支的登记与状态、被谁接替与分支头。 */
 const taskColumns = (ids: string, refs: string): Record<string, string> => ({
-  tasks: rowsOf(
+  tasks: rowsByKey(
     'admin_private.tasks',
+    'id',
     same('id', 'base', 'origin_task_id', 'succeeded_from', 'origin_base'),
-    anyOf('x.id', ids)
+    ids
   ),
-  states: rowsOf(
+  states: rowsByKey(
     'admin_private.task_states',
+    'task_id',
     `'id', x.task_id, 'state_revision', x.revision, 'state_changed_at', x.changed_at, 'state_changed_by', x.changed_by,
       ${same('name', 'owner_id', 'archived_at', 'deleted_at', 'past_owners', 'version_authors')},
       ${same('transfer_to', 'transfer_by', 'transfer_at')}`,
-    anyOf('x.task_id', ids)
+    ids
   ),
-  successors: rowsOf('admin_private.tasks', `'id', x.id, 'of', x.succeeded_from`, anyOf('x.succeeded_from', ids)),
-  heads: rowsOf('rx_team.refs', same('ref', 'head'), anyOf('x.ref', refs))
+  // 每条分支至多被接替一次（唯一索引 `tasks_succeeded_once`）
+  successors: rowsByKey(
+    'admin_private.tasks',
+    'succeeded_from',
+    `'id', x.id, 'of', x.succeeded_from`,
+    ids,
+    'x.succeeded_from IS NOT NULL'
+  ),
+  heads: rowsByKey('rx_team.refs', 'ref', same('ref', 'head'), refs)
 });
 
 /** 从公共表达式 `prs` 与 `meta` 聚出的变更请求与它们的附表。 */

@@ -13,15 +13,16 @@ import type { Task } from '../model.js';
  * 这时每次查找可能直接读完整张表：统计信息与现状相符时只在几十行、几页以内（实测至多 40 行、5 页）；表里只有几行时收集、之后还没有更新的，
  * 到几百行也会（实测至多 600 行）。
  *
- * @param table - 表名，主键是团队、应用与 `key` 三列
- * @param key - 主键的第三列
+ * @param table - 表名，主键（或给了 `partial` 时的那条唯一索引）是团队、应用与 `key` 三列
+ * @param key - 第三列
  * @param value - 标识的 SQL 表达式；引用链上的行时，调用处写 `LATERAL`
+ * @param partial - 唯一索引带条件时（`WHERE`）写它的条件，列名前缀 `x.`；主键不写
  * @returns 带括号的子查询，至多一行
  */
-export const rowByKey = (table: string, key: string, value: string) => `(
+export const rowByKey = (table: string, key: string, value: string, partial?: string) => `(
     SELECT x.* FROM ${table} x
     WHERE (x.team_id, x.app_id, x.${key})
-      BETWEEN ((SELECT $1), (SELECT $2), ${value}) AND ((SELECT $1), (SELECT $2), ${value})
+      BETWEEN ((SELECT $1), (SELECT $2), ${value}) AND ((SELECT $1), (SELECT $2), ${value})${partial === undefined ? '' : ` AND ${partial}`}
     ORDER BY x.team_id, x.app_id, x.${key} LIMIT 1
   )`;
 

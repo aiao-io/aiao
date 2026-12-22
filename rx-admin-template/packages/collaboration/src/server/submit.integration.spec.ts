@@ -791,6 +791,61 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
   const rowsRead = (scan: PlanNode) =>
     (scan['Actual Rows'] + (scan['Rows Removed by Filter'] ?? 0) + (scan['Rows Removed by Index Recheck'] ?? 0)) *
     scan['Actual Loops'];
+  /** 记下经它发出的每条语句的执行器。 */
+  const recordingOn = (client: pg.PoolClient) => {
+    const statements: { text: string; params: unknown[] }[] = [];
+    const recording = {
+      query: (text: string, params: unknown[]) => {
+        statements.push({ text, params });
+        return client.query(text, params);
+      }
+    } as unknown as Queryable;
+    return { recording, statements };
+  };
+  /** 一条语句的实际执行计划里，`lineageTables` 中用到的各张表的扫描与读出的行数。 */
+  const scansOf = async (
+    client: pg.PoolClient,
+    { text, params }: { readonly text: string; readonly params: unknown[] }
+  ) => {
+    const explained = await client.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(
+      `EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) ${text}`,
+      params
+    );
+    const nodes = flatten(explained.rows[0]['QUERY PLAN'][0].Plan);
+    return lineageTables
+      .filter(name => text.includes(name))
+      .map(table => {
+        const scans = nodes.filter(node => `${node.Schema}.${node['Relation Name']}` === table);
+        return { table, scans, total: scans.reduce((sum, scan) => sum + rowsRead(scan), 0) };
+      });
+  };
+  /** 这几张表有几列收集过统计信息。 */
+  const statisticsOf = async (client: pg.PoolClient) =>
+    (
+      await client.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM pg_stats WHERE schemaname || '.' || tablename = ANY ($1::text[])",
+        [lineageTables]
+      )
+    ).rows[0].count;
+  type Workspace = Awaited<ReturnType<typeof freshWorkspace>>;
+  /** 每个工作台 300 条分支：`own` 里 b-2、b-3 另存自上一条，b-4 接替 b-3，其余没有来源；`other` 里同样的标识都没有来源。 */
+  const seedBranches = async (client: pg.PoolClient, own: Workspace, other: Workspace) => {
+    for (const { seed, root } of [own, other]) {
+      const linked = seed === own.seed;
+      await client.query(
+        `INSERT INTO admin_private.tasks (team_id, app_id, id, name, owner_id, base, origin_task_id, succeeded_from)
+         SELECT $1, $2, 'b-' || i, '第 ' || i || ' 条', $3, $4, CASE WHEN $5 AND i IN (2, 3) THEN 'b-' || (i - 1) END,
+           CASE WHEN $5 AND i = 4 THEN 'b-3' END
+         FROM generate_series(1, 300) AS i ORDER BY i`,
+        [seed.teamId, seed.appId, admin.id, root, linked]
+      );
+      await client.query(
+        `INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by)
+         SELECT $1, $2, 'tasks/b-' || i, $3, 1, $4 FROM generate_series(1, 300) AS i`,
+        [seed.teamId, seed.appId, root, admin.id]
+      );
+    }
+  };
 
   it('来源链的两条语句从链上的分支出发，按主键找分支登记、状态与引用：工作台里有 300 条分支、还没有统计信息时，读的行数也只随来源链的长度走，收集统计信息之后同样；已删除的来源分支照样在链上，别的团队里同一标识的分支不混进来，成环时每条只走一次', async () => {
     const own = await freshWorkspace('lineage-plan');
@@ -799,13 +854,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const statements: { text: string; params: unknown[] }[] = [];
-      const recording = {
-        query: (text: string, params: unknown[]) => {
-          statements.push({ text, params });
-          return client.query(text, params);
-        }
-      } as unknown as Queryable;
+      const { recording, statements } = recordingOn(client);
       /** 经加载器与 Admin 存储各读一次 `taskId` 的来源链（各一条语句），核对两边读到的都是 `expected`。 */
       const read = async (taskId: string, expected: readonly string[]) => {
         statements.length = 0;
@@ -819,15 +868,8 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       };
       /** 这两条语句的实际执行计划里，用到的表都只经主键读，每张表读的行数在来源链长度的一倍到两倍之间（沿链走一遍，再按链读一遍）。 */
       const expectBounded = async (when: string) => {
-        for (const { text, params } of (await read('b-4', chain)).statements) {
-          const explained = await client.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(
-            `EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) ${text}`,
-            params
-          );
-          const nodes = flatten(explained.rows[0]['QUERY PLAN'][0].Plan);
-          for (const table of lineageTables.filter(name => text.includes(name))) {
-            const scans = nodes.filter(node => `${node.Schema}.${node['Relation Name']}` === table);
-            const total = scans.reduce((sum, scan) => sum + rowsRead(scan), 0);
+        for (const statement of (await read('b-4', chain)).statements) {
+          for (const { table, scans, total } of await scansOf(client, statement)) {
             expect(total, `${when}：${table} 读的行数`).toBeLessThanOrEqual(2 * chain.length);
             expect(total, `${when}：${table} 读的行数`).toBeGreaterThanOrEqual(chain.length);
             for (const scan of scans)
@@ -835,38 +877,16 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
           }
         }
       };
-      const statistics = async () =>
-        (
-          await client.query<{ count: number }>(
-            "SELECT count(*)::int AS count FROM pg_stats WHERE schemaname || '.' || tablename = ANY ($1::text[])",
-            [lineageTables]
-          )
-        ).rows[0].count;
-      // 300 条分支：b-2、b-3 另存自上一条，b-4 接替 b-3，其余没有来源；另一个团队里同样的标识都没有来源
-      for (const { seed, root } of [own, other]) {
-        const linked = seed === own.seed;
-        await client.query(
-          `INSERT INTO admin_private.tasks (team_id, app_id, id, name, owner_id, base, origin_task_id, succeeded_from)
-           SELECT $1, $2, 'b-' || i, '第 ' || i || ' 条', $3, $4, CASE WHEN $5 AND i IN (2, 3) THEN 'b-' || (i - 1) END,
-             CASE WHEN $5 AND i = 4 THEN 'b-3' END
-           FROM generate_series(1, 300) AS i ORDER BY i`,
-          [seed.teamId, seed.appId, admin.id, root, linked]
-        );
-        await client.query(
-          `INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by)
-           SELECT $1, $2, 'tasks/b-' || i, $3, 1, $4 FROM generate_series(1, 300) AS i`,
-          [seed.teamId, seed.appId, root, admin.id]
-        );
-      }
+      await seedBranches(client, own, other);
       await client.query(
         `UPDATE admin_private.task_states SET deleted_at = 5, changed_at = 5, changed_by = $3
          WHERE team_id = $1 AND app_id = $2 AND task_id = 'b-2'`,
         [own.seed.teamId, own.seed.appId, admin.id]
       );
-      expect(await statistics()).toBe(0);
+      expect(await statisticsOf(client)).toBe(0);
       await expectBounded('没有统计信息');
       await client.query(`ANALYZE ${lineageTables.join(', ')}`);
-      expect(await statistics()).toBeGreaterThan(0);
+      expect(await statisticsOf(client)).toBeGreaterThan(0);
       await expectBounded('有统计信息');
 
       const { tasks } = await read('b-4', chain);
@@ -879,6 +899,67 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       );
       await read('b-4', chain);
       await read('b-1', ['b-1', 'b-4', 'b-3', 'b-2']);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  }, 60000);
+
+  it('命令的守卫读状态的那条语句同样：连来源链一起读、只读一条分支、推送读自己的那条分支，分支登记、状态与引用读的行数都只随要读的分支数走，不随工作台里的 300 条分支走，还没有统计信息时也是', async () => {
+    const own = await freshWorkspace('snapshot-plan');
+    const other = await freshWorkspace('snapshot-plan');
+    const partition = { teamId: own.seed.teamId, appId: own.seed.appId };
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { recording, statements } = recordingOn(client);
+      const store = pgAdminAppStore(recording);
+      /** 三种读法：各要读几条分支，读完之后局部状态里有哪几条。 */
+      const reads: readonly (readonly [string, number, () => Promise<Record<string, unknown> | undefined>])[] = [
+        [
+          '连来源链一起读',
+          4,
+          async () => {
+            const loader = store.loader(partition, { taskId: 'b-4', lineage: true, reviews: true, previews: true });
+            await loader.workbench();
+            expect(await loader.taskLineage('b-4')).toEqual(['b-4', 'b-3', 'b-2', 'b-1']);
+            return loader.state.tasks;
+          }
+        ],
+        [
+          '只读一条分支',
+          1,
+          async () => {
+            const loader = store.loader(partition, { taskId: 'b-4' });
+            await loader.workbench();
+            await loader.task('b-4', 'none');
+            return loader.state.tasks;
+          }
+        ],
+        [
+          '推送读自己的那条分支',
+          1,
+          async () => (await store.branchState(partition, 'b-4', { start: own.root, commitIds: [] }))?.state.tasks
+        ]
+      ];
+      const expectBounded = async (when: string) => {
+        for (const [name, count, read] of reads) {
+          statements.length = 0;
+          expect(Object.keys((await read()) ?? {})).toHaveLength(count);
+          expect(statements).toHaveLength(1);
+          for (const { table, total } of await scansOf(client, statements[0])) {
+            // 分支登记沿链走一遍、按链读一遍，再找被谁接替；引用另有主干的头
+            expect(total, `${name}，${when}：${table} 读的行数`).toBeLessThanOrEqual(2 * count + 1);
+            expect(total, `${name}，${when}：${table} 读的行数`).toBeGreaterThanOrEqual(count);
+          }
+        }
+      };
+      await seedBranches(client, own, other);
+      expect(await statisticsOf(client)).toBe(0);
+      await expectBounded('没有统计信息');
+      await client.query(`ANALYZE ${lineageTables.join(', ')}`);
+      expect(await statisticsOf(client)).toBeGreaterThan(0);
+      await expectBounded('有统计信息');
     } finally {
       await client.query('ROLLBACK');
       client.release();
