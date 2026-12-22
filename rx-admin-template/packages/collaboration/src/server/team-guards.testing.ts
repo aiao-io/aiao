@@ -12,9 +12,17 @@ import {
   parseTeamPullCreateCommand,
   parseTeamReviewCommand,
   parseTeamSubmitCommand,
+  TeamCommitError,
   type TeamJsonObject
 } from '@aiao/rx-plugin-team/server';
-import { teamRequestOf, type TeamCommandCall, type TeamRequestFacts } from '../team-commands/request.js';
+import { CollaborationError } from '../model.js';
+import {
+  teamRequestOf,
+  type TeamCommandCall,
+  type TeamCommandRequest,
+  type TeamRequestFacts
+} from '../team-commands/request.js';
+import { adminErrorOf } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
 import type { PullCommandCheck } from './team-guards.js';
 
@@ -28,8 +36,6 @@ export const afterGuards: readonly string[] = [
   'merge_branch/invalid/公开商品的售价超出范围：最多 10 位整数、2 位小数',
   'merge_branch/invalid/商品的记录标识必须是规范的小写 UUID'
 ];
-/** 没有阶段却保留批准：翻译总把它写成关，平台的请求里不会同时出现（写法同 {@link afterGuards}）。 */
-export const translatedAway: readonly string[] = ['policy/invalid/需要审核时才能开启保留批准'];
 
 /** 平台客户端的每个方法对应的平台命令名与请求体的解析；一步转换是平台后续 P-E5，这里还没有它的解析。 */
 const platformCalls: Readonly<
@@ -62,12 +68,45 @@ export const targetOf = (sent: FinishedPullCommand): string | null =>
   : null;
 
 /**
+ * 到钩子之前就被拒绝的请求，用户看到的 Admin 错误：翻译的拒绝就是它，平台解析的拒绝按共用的封闭表换。
+ *
+ * @param error - {@link checkOf} 抛出的
+ * @param type - 哪一种命令
+ * @returns Admin 错误
+ * @throws 不是拒绝的原样抛出（含没有拒绝的 `null`）
+ */
+export function refusedBeforeHook(error: unknown, type: FinishedPullCommand['type']): CollaborationError {
+  if (error instanceof CollaborationError) return error;
+  if (error instanceof TeamCommitError) return adminErrorOf(error, { command: type });
+  throw error;
+}
+
+type RequestParts = Pick<TeamCommandRequest, 'call' | 'body'>;
+
+/**
+ * 不经翻译的拒绝翻出一条请求：翻译自己先拒绝的两种（阶段的规则、批准没有带预览）先翻一条发得出去的，再把原来的几项放回去。只有不经
+ * Admin 的客户端、直接调平台入口才写得出这样的请求。
+ */
+async function forcedRequestOf(sent: FinishedPullCommand, facts: TeamRequestFacts): Promise<RequestParts> {
+  if (sent.type === 'policy') {
+    const { stages, keepApprovals = false } = sent;
+    const { call, body } = await teamRequestOf({ ...sent, stages: [], keepApprovals: false }, facts);
+    return { call, body: { ...body, policy: { ...(body['policy'] as object), stages, keepApprovals } } };
+  }
+  if (sent.type === 'review') {
+    const { call, body } = await teamRequestOf({ ...sent, decision: 'request_changes' }, facts);
+    return { call, body: { ...body, verdict: sent.decision } };
+  }
+  return teamRequestOf(sent, facts);
+}
+
+/**
  * 一条 Admin 命令在平台的钩子眼里的样子。
  *
  * @param sent - Admin 命令
  * @param facts - 翻译之前先读的平台状态
  * @param pull - 目标变更请求此刻的行；不在为 `null`
- * @param raw - 不经平台的解析：平台的解析先拒绝它，只看钩子怎么判
+ * @param raw - 不经翻译的拒绝与平台的解析：它们先拒绝它，只看钩子怎么判
  * @returns 平台交给钩子的命令
  * @throws CollaborationError 翻译时就拒绝了，请求没有发出去
  * @throws TeamCommitError 平台的解析拒绝
@@ -78,7 +117,7 @@ export async function checkOf(
   pull: TeamPull | null,
   raw = false
 ): Promise<PullCommandCheck> {
-  const { call, body } = await teamRequestOf(sent, facts);
+  const { call, body } = await (raw ? forcedRequestOf(sent, facts) : teamRequestOf(sent, facts));
   if (call === 'upload') throw new Error('an upload is not a pull command');
   const [name, parse] = platformCalls[call];
   // 平台后续 P-E2 起每种命令的解析都收 meta，原样留着；在那之前有几种不收，解析之后再放回去

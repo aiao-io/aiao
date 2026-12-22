@@ -1,28 +1,30 @@
 /**
  * 平台命令在写之前的 Admin 守卫在 PostgreSQL 上（ADMIN-US-290 阶段 E2，T19）：上移命令金样的每个场景照走一遍，每一步在经阶段 C 的命令
- * 入口执行之前，先在一个会回滚的事务里照平台的钩子那样跑一次 `guardPullCommand()`——Admin 存储是平台只读的那一种，写入或加锁的语句
- * 根本发不出去。守卫拒绝时，命令入口随后的回答必须是同一个错误码、说明与详情；守卫放行时，命令入口只能成功，或以守卫之外的那几种原因
- * 拒绝（`team-guards.testing.ts` 的 `afterGuards`）。
+ * 入口执行之前，先在平台命令用的那种事务（`adminTeamDatabase()`）里照平台的钩子那样跑一次 `guardPullCommand()`——Admin 存储是平台只读
+ * 的那一种，写入或加锁的语句根本发不出去。守卫拒绝、或请求在到钩子之前就被翻译与平台的解析拒绝时，命令入口随后的回答必须是同一个错误码、
+ * 说明与详情；守卫放行时，它读到的状态经暂存交到可写的存储上，命令入口只能成功，或以守卫之外的那几种原因拒绝（`team-guards.testing.ts` 的
+ * `afterGuards`）。
  */
 import type { TeamPull, TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
 import {
-  pgTeamBoundDatabase,
   TeamCommitError,
+  type TeamAppBinding,
   type TeamCommitPartition,
   type TeamPullStore
 } from '@aiao/rx-plugin-team/server';
-import type { PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CollaborationError } from '../model.js';
+import type { CollaborationError } from '../model.js';
 import type { TeamRequestFacts } from '../team-commands/request.js';
 import { goldenContext, of, Session, workbench, type Answer, type GoldenContext } from './command-golden.testing.js';
 import { scenarios } from './command-scenarios.testing.js';
 import { CollaborationRepository } from './repository.js';
-import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
+import type { AdminCommandStore } from './team-app-store.js';
+import { adminTeamDatabase } from './team-database.js';
 import { adminErrorOf } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
-import { guardPullCommand } from './team-guards.js';
-import { afterGuards, checkOf, targetOf, translatedAway } from './team-guards.testing.js';
+import { guardPullCommand, rulesOf } from './team-guards.js';
+import { afterGuards, checkOf, refusedBeforeHook, targetOf } from './team-guards.testing.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 let db: TestDatabase;
@@ -51,24 +53,22 @@ const guardedTypes: readonly string[] = [
   'policy'
 ] satisfies FinishedPullCommand['type'][];
 
-/**
- * 到不了钩子的几种拒绝（命令入口现在的说法）：冲突选择由翻译拒绝，其余由平台的解析拒绝。走平台之后说法由那边给，守卫自己对它们的判断在
- * `team-guards.spec.ts` 里不经解析核对。
- */
+/** 到不了钩子的几种拒绝：阶段的规则、批准没有带预览与冲突选择由翻译拒绝，其余由平台的解析拒绝；说法都与命令入口的相同，逐步比过。 */
 const beforeHook = [
   'candidate/stale/冲突位置已变化，请刷新预览',
   'dismiss/invalid/请求字段不合法',
   'policy/invalid/审批前置阶段必须位于当前阶段之前',
   'policy/invalid/审批阶段或人数无效',
   'policy/invalid/请求字段不合法',
+  'policy/invalid/需要审核时才能开启保留批准',
   'review/candidate/尚未生成最终合并预览，检查未通过'
 ].toSorted();
 
-/** 守卫对一步的回答：放行、拒绝（换回 Admin 的正文），或请求在到钩子之前就被翻译、平台的解析拒绝。 */
+/** 对一步的回答：守卫放行、守卫拒绝，或请求在到钩子之前就被翻译、平台的解析拒绝；拒绝都换回 Admin 的正文。 */
 type Verdict =
   | { readonly kind: 'passed' }
-  | { readonly kind: 'refused'; readonly body: Readonly<Record<string, unknown>> }
-  | { readonly kind: 'earlier' };
+  | { readonly kind: 'refused' | 'earlier'; readonly body: Readonly<Record<string, unknown>> };
+const bodyOf = ({ code, message, details }: CollaborationError) => ({ error: code, message, details });
 
 /** 翻译之前先读的平台状态，经平台自己的存储；变更请求不在时照一条刚删掉的读。 */
 async function factsOf(
@@ -89,45 +89,53 @@ async function factsOf(
   };
 }
 
-/** 在一个会回滚的事务里做一段工作；工作之后事务号仍没有分配：没有写过一行，也没有锁过一行。 */
-async function readOnly<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+type Binding = TeamAppBinding<AdminCommandStore>;
+
+/** 在平台命令用的那种事务里做一段工作；工作之后事务号仍没有分配：没有写过一行，也没有锁过一行。 */
+async function readOnly<T>(work: (store: TeamPullStore, binding: Binding) => Promise<T>): Promise<T> {
   const client = await db.pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
+  const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
+  return adminTeamDatabase(pool, { attempts: 1 }).transaction(async (store, binding) => {
+    const result = await work(store, binding);
     const { rows } = await client.query<{ xid: string | null }>('SELECT pg_current_xact_id_if_assigned()::text AS xid');
     expect(rows).toEqual([{ xid: null }]);
     return result;
-  } finally {
-    await client.query('ROLLBACK');
-    client.release();
-  }
+  });
+}
+
+/** 守卫放行之后：`afterCommand` 拿到的可写存储，暂存里就是守卫判过的那份状态。 */
+async function expectHandedOver(
+  binding: Binding,
+  partition: TeamCommitPartition,
+  userId: string,
+  sent: FinishedPullCommand
+): Promise<void> {
+  const { before, rules } = binding.write().scratch();
+  const loader = binding.read().loader(partition);
+  await loader.workbench();
+  expect(before).toEqual(await rulesOf(loader, sent, { id: userId }));
+  expect(rules).toBe(before);
 }
 
 /** 一步命令在平台的钩子里会得到什么。 */
 const verdictOf = (session: Session, userId: string, sent: FinishedPullCommand): Promise<Verdict> =>
-  readOnly(client =>
-    pgTeamBoundDatabase<AdminAppStore>(client, sql => pgAdminAppStore(sql)).transaction(async (store, binding) => {
-      const { teamId, appId } = session.bench;
-      const partition = { teamId, appId };
-      const pullId = targetOf(sent);
-      const pull = pullId === null ? null : await store.readPull(partition, pullId, false);
-      const facts = await factsOf(session, store, partition, sent, pull);
-      const check = await checkOf(sent, facts, pull).catch((error: unknown) => {
-        if (error instanceof TeamCommitError || error instanceof CollaborationError) return null;
-        throw error;
-      });
-      if (check === null) return { kind: 'earlier' };
-      try {
-        await guardPullCommand({ app: binding.read(), partition, userId }, check);
-        return { kind: 'passed' };
-      } catch (error) {
-        if (!(error instanceof TeamCommitError)) throw error;
-        const { code, message, details } = adminErrorOf(error, { command: sent.type });
-        return { kind: 'refused', body: { error: code, message, details } };
-      }
-    })
-  );
+  readOnly(async (store, binding) => {
+    const { teamId, appId } = session.bench;
+    const partition = { teamId, appId };
+    const pullId = targetOf(sent);
+    const pull = pullId === null ? null : await store.readPull(partition, pullId, false);
+    const facts = await factsOf(session, store, partition, sent, pull);
+    const check = await checkOf(sent, facts, pull).catch((error: unknown) => refusedBeforeHook(error, sent.type));
+    if (check instanceof Error) return { kind: 'earlier', body: bodyOf(check) };
+    try {
+      await guardPullCommand({ app: binding.read(), partition, userId }, check);
+    } catch (error) {
+      if (!(error instanceof TeamCommitError)) throw error;
+      return { kind: 'refused', body: bodyOf(adminErrorOf(error, { command: sent.type })) };
+    }
+    await expectHandedOver(binding, partition, userId, sent);
+    return { kind: 'passed' };
+  });
 
 /** 命令入口的一次拒绝，写成 `<命令>/<错误码>/<说明>`。 */
 const refusalKey = (type: string, { body }: Answer) => `${type}/${String(body['error'])}/${String(body['message'])}`;
@@ -152,19 +160,14 @@ class GuardedSession extends Session {
 
   private compare(where: string, type: string, verdict: Verdict, answer: Answer): void {
     this.compared.push(`${type}:${verdict.kind}`);
-    if (verdict.kind === 'earlier') {
-      expect(answer.status, where).not.toBe(200);
-      this.earlier.push(refusalKey(type, answer));
-      return;
-    }
-    if (verdict.kind === 'refused') {
+    if (verdict.kind !== 'passed') {
       expect(answer.status, where).not.toBe(200);
       expect(answer.body, where).toEqual(verdict.body);
+      if (verdict.kind === 'earlier') this.earlier.push(refusalKey(type, answer));
       return;
     }
-    const allowed = [...afterGuards, ...translatedAway];
     expect(
-      answer.status === 200 || allowed.includes(refusalKey(type, answer)),
+      answer.status === 200 || afterGuards.includes(refusalKey(type, answer)),
       `${where}: ${JSON.stringify(answer)}`
     ).toBe(true);
   }

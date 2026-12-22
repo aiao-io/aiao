@@ -61,7 +61,7 @@ import {
 } from '../model.js';
 import type { OverrideMark } from '../overrides.js';
 import { previewCurrent } from '../preview.js';
-import { protectionOf } from '../protection.js';
+import { assertStage, protectionOf } from '../protection.js';
 import { assertChangesFit, parseSchemaManifest, schemaModel } from '../schema.js';
 import { mainActionOf } from '../submission.js';
 import { carriesMergedMessage } from '../team-commands/errors.js';
@@ -847,20 +847,11 @@ export function autoMergeGuards(state: RuleState, user: Identity, command: Comma
 /** 成员此刻是否以有效身份持有某项权限：停用成员存储的权限不算。 */
 const holds = (member: Pick<Member, 'active' | 'permissions'>, permission: Member['permissions'][number]) =>
   member.active && member.permissions.includes(permission);
-/** 阶段配置的服务端校验：标识不重复、人数是 1～100 的整数、前置阶段排在前面、指定审核人是有效且持有审核权的成员。 */
+/** 阶段配置的服务端校验：逐个阶段先判自身的规则（{@link assertStage}），再判指定审核人是有效且持有审核权的成员。 */
 function assertStages(state: Pick<RuleState, 'members'>, stages: readonly Stage[]): void {
   const seen = new Set<string>();
   for (const stage of stages) {
-    demand(
-      !seen.has(stage.id) && stage.minimum > 0 && Number.isInteger(stage.minimum) && stage.minimum <= 100,
-      'invalid',
-      '审批阶段或人数无效'
-    );
-    demand(
-      stage.after.every(id => seen.has(id)),
-      'invalid',
-      '审批前置阶段必须位于当前阶段之前'
-    );
+    assertStage(stage, seen);
     demand(
       stage.reviewers.every(id => Object.hasOwn(state.members, id) && holds(state.members[id], 'review')),
       'invalid',

@@ -33,7 +33,7 @@ import { adminKey, type AdminAppState, type AdminCommandStore, type TxScratch } 
 import { adminErrorOf, adminMessages } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
 import { adminMetaOf, gatherLifted, guardPullCommand, type PullCommandCheck } from './team-guards.js';
-import { afterGuards, checkOf, targetOf, translatedAway } from './team-guards.testing.js';
+import { afterGuards, checkOf, refusedBeforeHook, targetOf } from './team-guards.testing.js';
 import { liftedGuards } from './team-rules.js';
 import { deskMembers, deskPartition, type TeamUnit } from './team-server.testing.js';
 
@@ -307,7 +307,7 @@ interface Row {
   readonly prepare: (at: Scene) => Promise<readonly [userId: string, command: FinishedPullCommand]>;
   /** 第一个拒绝；`null` 是放行 */
   readonly refusal: readonly [error: string, message: string, details?: (at: Scene) => Record<string, unknown>] | null;
-  /** 平台自己的解析先拒绝这个请求（同一件事，平台的说法）：钩子照样判，这里不经解析直接交给它 */
+  /** 发送之前的翻译或平台自己的解析先拒绝这个请求，说法相同：钩子照样判，这里不经它们直接交给它 */
   readonly raw?: boolean;
 }
 
@@ -1448,6 +1448,12 @@ const policyRows: Row[] = [
     raw: true
   },
   {
+    name: '没有阶段却保留批准（平台的解析先拒绝）',
+    prepare: async at => [admin, policy(at, { stages: [], keepApprovals: true })],
+    refusal: ['invalid', adminMessages.keepApprovals],
+    raw: true
+  },
+  {
     name: '审核人没有审核权',
     prepare: async at => [admin, policy(at, { stages: [stage('one', [owner])] })],
     refusal: ['invalid', adminMessages.stageReviewers]
@@ -1492,6 +1498,8 @@ describe.each(Object.entries(tables))('%s 的守卫：第一个拒绝与阶段 C
       row.refusal === null ?
         null
       : { error: row.refusal[0], message: row.refusal[1], details: row.refusal[2]?.(at) ?? {} };
+    // 到不了钩子的请求：翻译或平台的解析给出的拒绝，用户看到的也是同一句
+    if (row.raw) expect(refusalOf(refusedBeforeHook(await caught(() => checkIn(at, sent)), sent.type))).toEqual(wanted);
     expect(await wrapperRefusal(at, userId, sent)).toEqual(wanted);
     expect(await hookRefusal(at, userId, check, sent.type)).toEqual(wanted);
   });
@@ -1512,7 +1520,7 @@ describe('金样', () => {
       rows.flatMap(({ refusal }) => (refusal === null ? [] : [`${type}/${refusal[0]}/${refusal[1]}`]))
     );
     const missing = [...new Set(refused)].filter(item => !covered.includes(item));
-    expect(missing.toSorted()).toEqual([...afterGuards, ...translatedAway].toSorted());
+    expect(missing.toSorted()).toEqual(afterGuards.toSorted());
   });
 });
 

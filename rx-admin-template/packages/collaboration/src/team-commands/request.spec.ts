@@ -4,6 +4,7 @@
  */
 import type { TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
 import {
+  TeamCommitError,
   parseTeamApproveMergeCommand,
   parseTeamAutoMergeCommand,
   parseTeamCandidateCommand,
@@ -18,6 +19,7 @@ import { memoryTeamServer, teamTestCommit } from '@aiao/rx-plugin-team/testing';
 import { describe, expect, it } from 'vitest';
 import { withFingerprint } from '../commit.js';
 import type { Command, Commit, Stage } from '../model.js';
+import { refusalErrorOf } from './errors.js';
 import { platformMetaTypes, teamCommandTypes, type TeamCommand, type TeamCommandType } from './families.js';
 import {
   commandPrint,
@@ -71,6 +73,16 @@ async function translated(command: TeamCommand, facts: TeamRequestFacts = {}) {
   const { fingerprint, ...extras } = admin;
   expect(fingerprint).toBe(await requestFingerprint(command));
   return { client: request.client, call: request.call, path: request.path, body, admin: extras, register };
+}
+
+/** 一段工作抛出的错误；没有抛为 `null`。 */
+function thrownBy(work: () => unknown): unknown {
+  try {
+    work();
+    return null;
+  } catch (error) {
+    return error;
+  }
 }
 
 describe('推送', () => {
@@ -252,6 +264,13 @@ describe('变更请求上的命令', () => {
     });
   });
 
+  it('批准没有带预览：与命令入口同一句「尚未生成最终合并预览，检查未通过」，不产生请求', async () => {
+    const review = { type: 'review', operationId, ...revised, expectedSource: 'c2', reason: '' } as const;
+    await expect(teamRequestOf({ ...review, decision: 'approve', candidateId: null }, {})).rejects.toEqual(
+      expect.objectContaining({ code: 'candidate', message: '尚未生成最终合并预览，检查未通过', details: {} })
+    );
+  });
+
   it('撤销阻塞意见', async () => {
     expect(await translated({ type: 'dismiss', operationId, ...revised, reviewerId: 'u2', reason: '已处理' })).toEqual({
       ...pulls('review', 'pulls/pr-1/reviews'),
@@ -351,12 +370,33 @@ describe('主干保护与数据模式', () => {
     await expect(teamRequestOf(policy({}), {})).rejects.toThrow(/workbench/);
   });
 
-  it('没有阶段却写明要保留批准：原样交给平台，由平台拒绝，不悄悄改成关', async () => {
-    const command = policy({ stages: [], keepApprovals: true });
-    expect(await kept(command)).toBe(true);
-    const { body } = await translated(command);
-    expect(() => parseTeamPolicyCommand(body)).toThrow(
-      expect.objectContaining({ details: { problem: 'keep_approvals_without_stages' } })
+  it('写明的保留批准原样发，没有阶段时也一样：平台的解析拒绝，换回来是命令入口的「需要审核时才能开启保留批准」', async () => {
+    const { body } = await translated(policy({ stages: [], keepApprovals: true }));
+    expect(body['policy']).toEqual({ stages: [], keepApprovals: true, mergeMethod: 'squash' });
+    const refused = thrownBy(() => parseTeamPolicyCommand(body));
+    expect(refused).toBeInstanceOf(TeamCommitError);
+    expect(refusalErrorOf(refused as TeamCommitError, { command: 'policy' })).toMatchObject({
+      code: 'invalid',
+      message: '需要审核时才能开启保留批准',
+      details: {}
+    });
+  });
+
+  it.each<[string, Stage[], string]>([
+    ['标识重复', [stages[0], stages[0]], '审批阶段或人数无效'],
+    ['人数为 0', [{ ...stages[0], minimum: 0 }], '审批阶段或人数无效'],
+    ['人数超过 100', [{ ...stages[0], minimum: 101 }], '审批阶段或人数无效'],
+    [
+      '前置排在后面',
+      [
+        { ...stages[0], after: ['s2'] },
+        { ...stages[0], id: 's2' }
+      ],
+      '审批前置阶段必须位于当前阶段之前'
+    ]
+  ])('阶段%s：与命令入口同一句 invalid，不产生请求', async (_name, wrong, message) => {
+    await expect(teamRequestOf(policy({ stages: wrong, keepApprovals: false }), {})).rejects.toEqual(
+      expect.objectContaining({ code: 'invalid', message, details: {} })
     );
   });
 

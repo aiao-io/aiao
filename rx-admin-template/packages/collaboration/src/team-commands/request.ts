@@ -6,7 +6,8 @@
  * 核对；审核命令的预期修订号是审核者自己的，两边同一个编号，原样。要先读的平台状态由调用方交进来（{@link TeamRequestFacts}），缺了就报错。
  */
 import type { TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
-import { CollaborationError, type Command, type Stage } from '../model.js';
+import { CollaborationError, demand, type Command, type Stage } from '../model.js';
+import { assertStage } from '../protection.js';
 import { canonical } from '../records.js';
 import type { TeamCommand, TeamCommandType } from './families.js';
 import { platformResolutionOf, recordIndexOf } from './resolutions.js';
@@ -210,13 +211,17 @@ function candidate(command: Of<'candidate'>, facts: TeamRequestFacts): Draft {
   };
 }
 
-/** 批准或退回修改。 */
-const review = ({ prId, decision, candidateId, reason, expectedRevision, expectedSource }: Of<'review'>): Draft => ({
-  call: 'review',
-  path: pullPath(prId, 'reviews'),
-  body: { verdict: decision, candidateId, reason, expectedRevision },
-  admin: { expectedSource }
-});
+/** 批准或退回修改；批准没有带预览时在这里就拒绝：平台的解析只说得出字段不合法。 */
+function review(command: Of<'review'>): Draft {
+  const { prId, decision, candidateId, reason, expectedRevision, expectedSource } = command;
+  demand(decision !== 'approve' || candidateId !== null, 'candidate', '尚未生成最终合并预览，检查未通过');
+  return {
+    call: 'review',
+    path: pullPath(prId, 'reviews'),
+    body: { verdict: decision, candidateId, reason, expectedRevision },
+    admin: { expectedSource }
+  };
+}
 
 /** 撤销阻塞意见：平台上是审核的一种。 */
 const dismiss = ({ prId, reviewerId, reason, expectedRevision }: Of<'dismiss'>): Draft => ({
@@ -258,11 +263,12 @@ const autoMerge = (command: Of<'auto_merge'>, facts: TeamRequestFacts): Draft =>
 const stageOf = ({ id, name, minimum, reviewers, after }: Stage) => ({ id, name, minimum, reviewers, after });
 
 /**
- * 修改主干保护：命令写明了要不要保留批准就原样（没有阶段却要保留由平台拒绝），没写时沿用现值、没有阶段时一定是关；合并方式固定是压缩
- * 合并。
+ * 修改主干保护：写明要不要保留批准时原样（没有阶段却要保留由平台的解析拒绝），没写时沿用现值，没有阶段时是关；合并方式固定是压缩合并。
+ * 阶段自身的规则在这里就判：平台的解析只说得出字段不合法。
  */
 function policy(command: Of<'policy'>, facts: TeamRequestFacts): Draft {
   const { stages, expectedVersion } = command;
+  stages.forEach((stage, index) => assertStage(stage, new Set(stages.slice(0, index).map(({ id }) => id))));
   const keepApprovals =
     command.keepApprovals ?? (stages.length > 0 && need(facts, 'workbench', 'policy').policy.keepApprovals);
   return {
@@ -305,7 +311,7 @@ const translations: { readonly [T in TeamCommandType]: (command: Of<T>, facts: T
  * @param facts - 先读好的平台状态
  * @returns 平台请求
  * @throws CollaborationError `forbidden`（会话里登记数据模式）、`stale`（冲突选择指向的位置不在当前预览里）、`invalid`（整条记录的取值实体
- * 对不上）：都没有产生请求
+ * 对不上，审批阶段自身不合格）、`candidate`（批准没有带预览）：都没有产生请求
  * @throws Error 缺了这种命令要先读的一项
  *
  * @example
