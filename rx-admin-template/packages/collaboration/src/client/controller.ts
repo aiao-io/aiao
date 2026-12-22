@@ -1,6 +1,6 @@
 import { isNetworkError } from '@aiao/rx';
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
-import { TeamCommitClient, TeamMembersClient, type TeamInvitationIssued } from '@aiao/rx-plugin-team';
+import { TeamMembersClient, type TeamInvitationIssued } from '@aiao/rx-plugin-team';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { lineageOf } from '../approval.js';
 import type { SharedBranch, VersionDiff } from '../derive.js';
@@ -57,7 +57,7 @@ import {
 } from './audit-timeline.js';
 import type { BranchUpdateResult, UpdatePlan, UpdateProblem } from './branch-update.js';
 import { carryBlocker, type CarryProblem } from './carry.js';
-import { CommitDownloads } from './commit-download.js';
+import { CommitDownloads, downloadClient } from './commit-download.js';
 import { CommitHistory, type HistoryBranch, type HistoryView, type RemoteHistoryBranch } from './commit-history.js';
 import { clearConflictDrafts } from './conflict-plan.js';
 import { ContentCache } from './content-cache.js';
@@ -761,7 +761,7 @@ export class CollaborationController extends EventTarget {
     });
     this.downloads = new CommitDownloads(() => {
       demand(this.auth, 'configuration', '认证未配置');
-      return new TeamCommitClient({ supabase: this.auth, url: base });
+      return downloadClient(this.auth, base);
     });
     this.members = new TeamMembers({
       api: () => {

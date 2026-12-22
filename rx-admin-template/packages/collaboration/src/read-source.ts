@@ -47,7 +47,15 @@ export const sessionExpiredMessage = '会话已失效，请重新登录';
 export function sessionExpired(status: number, code: string | undefined): boolean {
   return status === 401 || (code !== undefined && jwtErrors.includes(code));
 }
-function readFailure(status: number, code: string | undefined): CollaborationError {
+/**
+ * 一次 PostgREST 读取的失败换成协作错误：会话失效（{@link sessionExpired}）是 `unauthenticated`，其余一律 `unavailable`、可以稍后重试。
+ * 读取来源与经平台的提交下载（`client/commit-download.ts`）共用，两处的说法因此相同。
+ *
+ * @param status - HTTP 状态；没有收到响应时为 0
+ * @param code - PostgREST 错误体的 `code`；响应体不是 PostgREST 的错误（网关的 HTML 页、它自己的 JSON）时没有，为 undefined
+ * @returns 协作错误
+ */
+export function readFailure(status: number, code: string | undefined): CollaborationError {
   return sessionExpired(status, code) ?
       new CollaborationError('unauthenticated', sessionExpiredMessage)
     : new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试');

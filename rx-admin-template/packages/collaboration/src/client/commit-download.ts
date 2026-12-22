@@ -7,14 +7,15 @@
  * 它不在链上说明本机副本与云端对不上（云端恢复过备份、主干是重建的），按需要重新载入报出（ADMIN-US-236），不改从头再下载一遍。
  */
 import {
+  TeamCommitClient,
   TeamCommitError,
-  type TeamCommitClient,
   type TeamCommitPartition,
   type TeamSquashMerge
 } from '@aiao/rx-plugin-team';
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { CollaborationError, demand } from '../model.js';
-import { sessionExpired, sessionExpiredMessage } from '../read-source.js';
+import { readFailure } from '../read-source.js';
 import { localCopyError } from './local-copy-repair.js';
 
 /** 下载要读的分支：共享分支（主干），或某个任务分支。 */
@@ -35,8 +36,8 @@ export interface ExchangePage {
   readonly squashes?: readonly TeamSquashMerge[];
 }
 
-/** 没有执行权限（SQLSTATE）：下载函数只授给登录用户，令牌没了之后 supabase-js 退回匿名密钥，PostgREST 以 401 回绝。 */
-const anonymousRefused = '42501';
+/** 下载函数拒绝已知提交时报的错误说明：平台客户端按它抛 `ancestry`。 */
+const ancestryRefused = 'ancestry';
 
 /** 平台下载的错误换成 Admin 的说法；协议不符（记录解析不了）与不是平台给出的失败原样交回。 */
 function failureOf(error: unknown, after: string | null): unknown {
@@ -44,16 +45,30 @@ function failureOf(error: unknown, after: string | null): unknown {
   if (error.code === 'forbidden') return new CollaborationError('forbidden', '当前用户没有操作权限');
   if (error.code === 'ancestry')
     return localCopyError({ subkind: 'reload', cause: error.code, branchId: null, commitId: after, entryCount: null });
-  const code = error.details['code'];
-  if (typeof code !== 'string') return error;
-  return code === anonymousRefused || sessionExpired(0, code) ?
-      new CollaborationError('unauthenticated', sessionExpiredMessage)
-    : new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试');
+  return error;
+}
+
+/**
+ * 当前会话的平台下载客户端，读取失败与其余读取同一口径（`readFailure()`）：平台客户端抛出的错误不带 HTTP 状态，网关的回答（HTML 页、
+ * 它自己的 JSON）又没有错误码，只凭平台的错误分不出会话失效与暂不可用，所以在 `rpc()` 交回结果时就换成协作错误。
+ *
+ * @param auth - 当前会话的 supabase-js 客户端
+ * @param url - 命令入口的地址（平台客户端的必填项，下载不用它）
+ * @returns 只能下载的平台客户端
+ */
+export function downloadClient(auth: SupabaseClient, url: string): Pick<TeamCommitClient, 'download'> {
+  const rpc = async (fn: string, args: Readonly<Record<string, unknown>>) => {
+    const answer = await auth.rpc(fn, args);
+    if (answer.error && answer.error.message !== ancestryRefused) throw readFailure(answer.status, answer.error.code);
+    return answer;
+  };
+  // 下载只用到 supabase-js 的 rpc()
+  return new TeamCommitClient({ supabase: { rpc } as unknown as SupabaseClient, url });
 }
 
 /** 提交的下载：绑定平台客户端，一次读一条分支的一页。 */
 export class CommitDownloads {
-  /** @param client - 平台的提交客户端，每次下载时取（认证接入之前没有） */
+  /** @param client - 平台的下载客户端（{@link downloadClient}），每次下载时取（认证接入之前没有） */
   constructor(private readonly client: () => Pick<TeamCommitClient, 'download'>) {}
 
   /**

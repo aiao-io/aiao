@@ -2011,6 +2011,33 @@ describe('进入空间即开库（ADMIN-US-237）', () => {
     expect(controller.spaceLoadFailed).toBe(false);
     expect(controller.teamDatabase()?.scope).toMatchObject({ teamId: 'other', appId: 'assets' });
   });
+  /** 换回控制器自己的下载（不经内存服务端的替身），平台的下载函数一律以这个响应回答。 */
+  function answering(exchange: { mockRestore(): void }, answer: { status: number; error: { message: string } }) {
+    exchange.mockRestore();
+    const client = vi.mocked(createClient).mock.results.at(-1)!.value as { rpc?: unknown };
+    client.rpc = vi.fn(async () => ({ data: null, ...answer }));
+  }
+  it('首次载入时网关回 502 的 HTML 页：载入页与提示写「读取工作台数据失败，请稍后重试」，不写网关的原文（ADMIN-US-290 阶段 E2）', async () => {
+    const { controller, exchange } = await initialized();
+    answering(exchange, { status: 502, error: { message: '<html>502 Bad Gateway</html>' } });
+    vi.mocked(controller.reader.team).mockResolvedValue({
+      ...teamPageOf(controller.snapshot!),
+      teamId: 'other',
+      name: 'Other'
+    });
+    await controller.selectWorkspace({ teamId: 'other', appId: 'assets', name: 'Other' });
+    expect(controller.spaceLoad).toMatchObject({ state: 'failed', reason: '读取工作台数据失败，请稍后重试' });
+    expect(controller.message).toBe('读取工作台数据失败，请稍后重试');
+  });
+  it('拉取时网关回 401、没有错误码：退出登录并提示重新登录（ADMIN-US-290 阶段 E2）', async () => {
+    const { controller, exchange } = await initialized();
+    await controller.selectWorkspace(controller.workbench()!);
+    answering(exchange, { status: 401, error: { message: 'Unauthorized' } });
+    const error: unknown = await controller.pullMain().catch((failure: unknown) => failure);
+    await controller.failure(error);
+    expect(controller.user).toBeNull();
+    expect(controller.message).toBe('会话已失效，请重新登录');
+  });
 });
 
 describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', () => {
