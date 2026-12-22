@@ -6,31 +6,47 @@ import type { ChangeSet, Command, Commit, DataRow, Identity, Records, SchemaMani
 import { manifestOf, Milestone, planningSchema, Project, Tag, uniqueFormsSchema } from '../planning.testing.js';
 import { namespaceOf, recordKeys } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import type { EngineOptions } from './engine.js';
 import { MemoryWorkspace, seedMember } from './memory.testing.js';
+import { readsOf, storeCalls } from './store-calls.testing.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 const editor: Identity = { id: 'editor', email: 'editor@example.test', verified: true };
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
 
+/** 用例跑在哪种工作台上：都走平台的命令入口与常设扩展，只有等着修的那一种拒绝只跑引擎。 */
+type Bench = AdminTestStack | MemoryWorkspace;
+/** 初始化一个工作台的参数。 */
+const input = (schema: SchemaManifest) => ({
+  teamId: 'team',
+  appId: 'app',
+  name: 'Team',
+  bootstrapKey: 'seed',
+  admin,
+  schema
+});
 /** 一个免审批策略的工作区，数据模式为 `schema`。 */
 async function open(schema: SchemaManifest = planningSchema, options: EngineOptions = {}) {
-  const workspace = MemoryWorkspace.create(
-    { teamId: 'team', appId: 'app', name: 'Team', bootstrapKey: 'seed', admin, schema },
-    env(),
-    options
-  );
+  return unprotected(AdminTestStack.create(input(schema), env(), options));
+}
+/** 把刚建好的工作区改成免审批。 */
+async function unprotected<T extends Bench>(workspace: T): Promise<T> {
   await act(workspace, { type: 'policy', stages: [], expectedVersion: 1 });
   return workspace;
 }
 /** 部署身份（ADMIN-US-246 步骤三）：数据模式只由部署登记，成员的会话都不能登记。 */
 const deploy = { id: 'deploy:release-1', email: '', verified: true, deploy: 'release-1' };
-const act = (
-  workspace: MemoryWorkspace,
-  command: Omit<Command, 'operationId'> | Record<string, unknown>,
-  actor = admin
-) => workspace.run(actor, { ...command, operationId: `operation-${++serial}` } as Command, env());
+const act = (workspace: Bench, command: Omit<Command, 'operationId'> | Record<string, unknown>, actor = admin) =>
+  workspace.run(actor, { ...command, operationId: `operation-${++serial}` } as Command, env());
+/** 部署登记一份清单：平台上只有部署连接写得了，成员的会话经 {@link act} 发的一律被拒。 */
+const register = (workspace: AdminTestStack, schema: unknown, expectedVersion: number) =>
+  workspace.deploySchema(
+    deploy,
+    { type: 'schema', schema: schema as SchemaManifest, expectedVersion, operationId: `operation-${++serial}` },
+    env()
+  );
 const codeOf = async (work: Promise<unknown>) => {
   try {
     await work;
@@ -40,7 +56,7 @@ const codeOf = async (work: Promise<unknown>) => {
   }
 };
 /** 提交内容 `after` 相对 `before` 的整单提交。 */
-const sealed = (workspace: MemoryWorkspace, id: string, parent: string, before: Records, after: Records) =>
+const sealed = (workspace: Bench, id: string, parent: string, before: Records, after: Records) =>
   taskCommit({
     id,
     parent,
@@ -49,7 +65,7 @@ const sealed = (workspace: MemoryWorkspace, id: string, parent: string, before: 
     changes: diffRecords(before, after, namespaceOf(workspace.state.schema))
   });
 /** 从当前共享头建任务并依次上传每份内容（每份一个提交）。返回各提交。 */
-async function started(workspace: MemoryWorkspace, task: string, contents: Records[]) {
+async function started(workspace: Bench, task: string, contents: Records[]) {
   const base = workspace.state.head;
   await act(workspace, { type: 'task', id: task, name: task, expectedHead: base });
   let before = (await workspace.commit(admin, base)).records;
@@ -64,7 +80,7 @@ async function started(workspace: MemoryWorkspace, task: string, contents: Recor
   return commits;
 }
 /** 为任务建 PR、请求审核并生成候选；返回候选。 */
-async function candidateOf(workspace: MemoryWorkspace, task: string, resolutions: unknown[] = []) {
+async function candidateOf(workspace: Bench, task: string, resolutions: unknown[] = []) {
   const pr = `pr-${task}`;
   if (!workspace.state.prs[pr]) {
     await act(workspace, { type: 'pr', id: pr, taskId: task, title: task, description: '', target: 'shared' });
@@ -74,7 +90,7 @@ async function candidateOf(workspace: MemoryWorkspace, task: string, resolutions
   const result = await act(workspace, { type: 'candidate', prId: pr, expectedRevision: revision, resolutions });
   return workspace.candidate(admin, String(result['candidateId']));
 }
-async function merge(workspace: MemoryWorkspace, task: string) {
+async function merge(workspace: Bench, task: string) {
   const candidate = await candidateOf(workspace, task);
   expect(candidate.checks).toEqual([]);
   return act(workspace, {
@@ -103,10 +119,7 @@ const issues = (checks: { recordId: string; field: string; message: string }[]) 
 
 describe('非资产清单走完整流程（AC#7）', () => {
   it('任务提交 → 候选检出违规 → 修正 → 审批 → 合并，规则全部来自清单', async () => {
-    const workspace = MemoryWorkspace.create(
-      { teamId: 'team', appId: 'app', name: 'Team', bootstrapKey: 'seed', admin, schema: planningSchema },
-      env()
-    );
+    const workspace = AdminTestStack.create(input(planningSchema), env());
     seedMember(workspace.state, editor, ['read', 'review', 'comment']);
     const broken: Records = {
       p1: project('Apollo', { code: 'AP', budget: 100, stage: 'plan' }),
@@ -227,8 +240,8 @@ describe('非资产清单走完整流程（AC#7）', () => {
 
 describe('上传时校验变更能应用到父内容', () => {
   /** 共享分支有 p1、t1，任务从共享头起步并已上传一个提交（改了 t1）。 */
-  async function seeded() {
-    const workspace = await open();
+  async function seeded(bench?: Bench) {
+    const workspace = bench ?? (await open());
     const shared: Records = { p1: project('Apollo', { budget: 10 }), t1: tag('urgent') };
     await started(workspace, 'seed', [shared]);
     await merge(workspace, 'seed');
@@ -245,7 +258,7 @@ describe('上传时校验变更能应用到父内容', () => {
     inversePatch: { budget: 10 },
     ...patch
   });
-  const upload = async (workspace: MemoryWorkspace, changes: ChangeSet[][]) => {
+  const upload = async (workspace: Bench, changes: ChangeSet[][]) => {
     const commits: Commit[] = [];
     let parent = 'task-c1';
     for (const [index, list] of changes.entries()) {
@@ -276,8 +289,11 @@ describe('上传时校验变更能应用到父内容', () => {
       '删除用的是共享分支上的旧值（任务已改过它）',
       [change({ entity: 'Tag', entityId: 't1', operation: 'delete', patch: null, inversePatch: { label: 'urgent' } })]
     ]
-  ])('不吻合时整批 invalid、零写入：%s', async (_name, changes) => {
-    const { workspace } = await seeded();
+  ])('不吻合时整批 invalid、零写入：%s', async (name, changes) => {
+    // 这一种在平台的命令入口上以 internal 拒绝（`admin-stack.spec.ts` 已知缺口的最后一条），修好之前只跑引擎；修好之后去掉这个分支
+    const waiting = name === '修改的记录是另一种实体';
+    const engineOnly = () => unprotected(MemoryWorkspace.create(input(planningSchema), env()));
+    const { workspace } = await seeded(waiting ? await engineOnly() : undefined);
     const before = structuredClone(workspace.state);
     const fine = [change({})];
     expect(await codeOf(upload(workspace, [fine, changes]))).toBe('invalid');
@@ -414,9 +430,9 @@ describe('读取量只与改动有关', () => {
       target: 'shared'
     });
     await act(workspace, { type: 'pr_state', prId: 'pr-edit', status: 'review', expectedRevision: 0 });
-    workspace.store.resetStats();
+    const calls = storeCalls(workspace);
     const result = await act(workspace, { type: 'candidate', prId: 'pr-edit', expectedRevision: 1, resolutions: [] });
-    const candidate = { ...workspace.store.stats, calls: [...workspace.store.stats.calls] };
+    const candidate = readsOf(calls);
     const stored = await workspace.candidate(admin, String(result['candidateId']));
     expect(stored.checks.map(check => `${check.recordId}.${check.field}`)).toEqual(['m3a.projectId', 'm3b.projectId']);
     // 与在完整的合并结果上检查相同
@@ -434,7 +450,7 @@ describe('读取量只与改动有关', () => {
       const { workspace, records } = await populated(count);
       await started(workspace, 'edit', [{ ...records, p0: project('Changed', { code: 'C0' }) }]);
       const candidate = await candidateOf(workspace, 'edit');
-      workspace.store.resetStats();
+      const calls = storeCalls(workspace);
       await act(workspace, {
         type: 'merge',
         prId: 'pr-edit',
@@ -442,7 +458,7 @@ describe('读取量只与改动有关', () => {
         expectedSource: candidate.source,
         expectedTarget: candidate.target
       });
-      return { ...workspace.store.stats, calls: [...workspace.store.stats.calls] };
+      return readsOf(calls);
     };
     const small = await reads(100);
     expect(await reads(1000)).toEqual(small);
@@ -462,7 +478,7 @@ describe('读取量只与改动有关', () => {
           p5: project('Five', { code: 'C5', budget: 7 })
         }
       );
-      workspace.store.resetStats();
+      const calls = storeCalls(workspace);
       await act(workspace, {
         type: 'upload',
         register: null,
@@ -470,7 +486,7 @@ describe('读取量只与改动有关', () => {
         expectedHead: first.commitId,
         commits: [next]
       });
-      return { ...workspace.store.stats, calls: [...workspace.store.stats.calls] };
+      return readsOf(calls);
     };
     const few = await reads(2);
     expect(await reads(40)).toEqual(few);
@@ -494,13 +510,9 @@ describe('登记新的数据模式版本', () => {
       code: 'forbidden',
       message: '数据模式只由部署登记'
     });
-    expect(await codeOf(act(workspace, { type: 'schema', schema: version(1), expectedVersion: 1 }, deploy))).toBe(
-      'invalid'
-    );
-    expect(await codeOf(act(workspace, { type: 'schema', schema: version(3), expectedVersion: 2 }, deploy))).toBe(
-      'stale'
-    );
-    expect(await act(workspace, { type: 'schema', schema: version(3), expectedVersion: 1 }, deploy)).toEqual({
+    expect(await codeOf(register(workspace, version(1), 1))).toBe('invalid');
+    expect(await codeOf(register(workspace, version(3), 2))).toBe('stale');
+    expect(await register(workspace, version(3), 1)).toEqual({
       schemaVersion: 3
     });
     expect(workspace.state.schemaVersion).toBe(3);
@@ -532,9 +544,7 @@ describe('登记新的数据模式版本', () => {
     withoutTags.entities = withoutTags.entities
       .filter(entity => entity.entity !== 'Tag')
       .map(entity => ({ ...entity, fields: entity.fields.filter(field => field.field !== 'tag') }));
-    await expect(
-      act(workspace, { type: 'schema', schema: withoutTags, expectedVersion: 1 }, deploy)
-    ).rejects.toMatchObject({
+    await expect(register(workspace, withoutTags, 1)).rejects.toMatchObject({
       code: 'checks',
       message: '主干数据不符合新的数据模式',
       details: { checks: [{ recordId: 't1', field: '$record', message: '实体不受支持' }], total: 1 }
@@ -543,9 +553,7 @@ describe('登记新的数据模式版本', () => {
     const required = structuredClone(version(2));
     const code = required.entities[0].fields.find(field => field.field === 'code')!;
     Object.assign(code, { required: true });
-    await expect(
-      act(workspace, { type: 'schema', schema: required, expectedVersion: 1 }, deploy)
-    ).rejects.toMatchObject({
+    await expect(register(workspace, required, 1)).rejects.toMatchObject({
       details: {
         checks: [
           { recordId: 'p1', field: 'code', message: '必填文本不能为空' },
@@ -561,7 +569,7 @@ describe('登记新的数据模式版本', () => {
       unique.entities[2].fields.find(field => field.field === 'color')!,
       { unique: true }
     );
-    await act(workspace, { type: 'schema', schema: unique, expectedVersion: 1 }, deploy);
+    await register(workspace, unique, 1);
     expect(workspace.store.indexRows().map(key => `${key.recordId}:${key.kind}:${key.field}`)).toEqual([
       'p1:unique:title',
       'p2:unique:title',
@@ -596,10 +604,8 @@ describe('登记新的数据模式版本', () => {
   });
   it('清单的格式严格解析，资产清单与非资产清单都能登记', async () => {
     const workspace = await open();
-    expect(
-      await codeOf(act(workspace, { type: 'schema', schema: { schemaVersion: 2 }, expectedVersion: 1 }, deploy))
-    ).toBe('invalid');
-    await act(workspace, { type: 'schema', schema: { ...assetSchema, schemaVersion: 2 }, expectedVersion: 1 }, deploy);
+    expect(await codeOf(register(workspace, { schemaVersion: 2 }, 1))).toBe('invalid');
+    await register(workspace, { ...assetSchema, schemaVersion: 2 }, 1);
     expect(workspace.state.schema.entities.map(entity => entity.entity)).toEqual([
       'AssetCategory',
       'Asset',
