@@ -126,6 +126,48 @@ async function suspend(name: string, condition: string) {
   };
 }
 
+/** 一段工作在数据库上做了多少，见 {@link meteredPool}。 */
+interface Metered {
+  /** 发出的语句数，含事务的开始与提交 */
+  statements: number;
+  /** 各条语句交回的行数之和 */
+  rows: number;
+  /** 一条语句最多按包含关系（`fields @> ANY`）找几个取值：取值一多，规划器不走索引，每个取值都要和这个实体的每条记录比一遍 */
+  contained: number;
+}
+/** 包一层连接池，数借出的连接发出的语句；`measure` 交出一段工作期间的数。 */
+function meteredPool(target: pg.Pool) {
+  let metered: Metered = { statements: 0, rows: 0, contained: 0 };
+  const record = async (client: pg.PoolClient, query: string | pg.QueryConfig, values?: unknown[]) => {
+    const text = typeof query === 'string' ? query : query.text;
+    const result = await client.query<Record<string, unknown>>(query, values);
+    metered.statements += 1;
+    // 一次发几条语句（开始事务并设时限）时，驱动交回的是一组结果
+    for (const { rows } of [result].flat()) metered.rows += rows.length;
+    const probes = (values ?? []).filter(value => Array.isArray(value)).map(value => value.length);
+    if (text.includes('fields @> ANY')) metered.contained = Math.max(metered.contained, ...probes);
+    return result;
+  };
+  const connect = async () => {
+    const client = await target.connect();
+    return new Proxy(client, {
+      get: (_, name) => {
+        if (name === 'query')
+          return (query: string | pg.QueryConfig, values?: unknown[]) => record(client, query, values);
+        const value: unknown = Reflect.get(client, name, client);
+        return typeof value === 'function' ? (value.bind(client) as unknown) : value;
+      }
+    });
+  };
+  const measure = async <T>(work: () => Promise<T>): Promise<{ result: T; metered: Metered }> => {
+    metered = { statements: 0, rows: 0, contained: 0 };
+    const result = await work();
+    // 之后发出的语句还记在同一份上：交出此刻的一份
+    return { result, metered: { ...metered } };
+  };
+  return { pool: { connect } as unknown as pg.Pool, measure };
+}
+
 describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一）', () => {
   beforeAll(async () => {
     db = await startTestDatabase({ name: 'admin-collaboration-submit' });
@@ -1056,4 +1098,75 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     );
     await expect(mergeCurrent('cr-a')).resolves.toBeDefined();
   }, 90000);
+
+  it('Edge 预算的服务端部分：一次改很多条记录时，生成合并预览、合并、一键合并与审核中推送的语句数不变，读回的行数每条改动只有固定几行，按取值找记录不逐个取值扫整个实体', async () => {
+    const { seed, op, root } = await freshWorkspace('bulk-commands');
+    await op({ type: 'policy', stages: [], expectedVersion: 1 });
+    // 每条分类各有一件资产引用它：改分类的说明不该连带读出这些资产
+    const shared: Records = {};
+    for (let index = 0; index < 160; index++) {
+      const id = String(index).padStart(3, '0');
+      shared[`c${id}`] = { entity: 'AssetCategory', fields: { name: `分类 ${id}`, description: '' } };
+      shared[`a${id}`] = { entity: 'Asset', fields: { name: `资产 ${id}`, categoryId: `c${id}` } };
+    }
+    const { pool: counted, measure } = meteredPool(pool);
+    const bench = new RaceBench(counted, { teamId: seed.teamId, appId: seed.appId });
+    /** 把前 `count` 条分类的说明改成 `description`。 */
+    const edited = (count: number, description: string): Records =>
+      Object.fromEntries(
+        Object.entries(shared).map(([id, row]) => [
+          id,
+          id.startsWith('c') && Number(id.slice(1)) < count ? { ...row, fields: { ...row.fields, description } } : row
+        ])
+      );
+    const push = (taskId: string, id: string, parent: string, before: Records, after: Records) => {
+      const changes = diffAssets(before, after);
+      const commit = taskCommit({ id, parent, authorId: admin.id, message: id, changes });
+      const register = id === `${taskId}-1` ? { name: taskId, base: parent } : null;
+      return bench.platform(admin, { type: 'upload', taskId, expectedHead: parent, commits: [commit], register });
+    };
+    const described = { title: '批量', description: '' };
+    await push('seed', 'seed-1', root, {}, shared);
+    let head = String(
+      (await bench.platform(admin, { type: 'merge_branch', taskId: 'seed', expectedSource: 'seed-1', ...described }))[
+        'head'
+      ]
+    );
+    let trunk = shared;
+    const measured = async (count: number) => {
+      const [first, second, third] = [`甲 ${count}`, `乙 ${count}`, `丙 ${count}`].map(text => edited(count, text));
+      const task = `bulk-${count}`;
+      await push(task, `${task}-1`, head, trunk, first);
+      const submit = { type: 'submit', id: `pr-${count}`, taskId: task, expectedSource: `${task}-1` } as const;
+      const submitted = await measure(() => bench.platform(admin, { ...submit, ...described }));
+      const pushed = await measure(() => push(task, `${task}-2`, `${task}-1`, first, second));
+      const { candidate } = await bench.view(admin, submit.id);
+      const merge = { type: 'merge', prId: submit.id, candidateId: candidate!.candidateId } as const;
+      const merged = await measure(() =>
+        bench.platform(admin, { ...merge, expectedSource: `${task}-2`, expectedTarget: head })
+      );
+      head = String(merged.result['head']);
+      await push(`one-${count}`, `one-${count}-1`, head, second, third);
+      const branch = { type: 'merge_branch', taskId: `one-${count}`, expectedSource: `one-${count}-1` } as const;
+      const direct = await measure(() => bench.platform(admin, { ...branch, ...described }));
+      head = String(direct.result['head']);
+      trunk = third;
+      return { submit: submitted.metered, upload: pushed.metered, merge: merged.metered, merge_branch: direct.metered };
+    };
+    const small = await measured(40);
+    const large = await measured(160);
+    /** 从改 40 条到改 160 条，每多改一条多读几行。 */
+    const perRecord = (type: keyof typeof large) => (large[type].rows - small[type].rows) / 120;
+    // 主干上的这一条，平台与 Admin 的唯一检查各找一次它的名称；推送另在取锁之前按主干核对一遍新版本，合并不再查 Admin 的检查
+    expect({
+      submit: perRecord('submit'),
+      upload: perRecord('upload'),
+      merge: perRecord('merge'),
+      merge_branch: perRecord('merge_branch')
+    }).toEqual({ submit: 3, upload: 4, merge: 2, merge_branch: 3 });
+    for (const [type, { statements, contained }] of Object.entries(large)) {
+      expect(statements, type).toBe(small[type as keyof typeof small].statements);
+      expect(contained, type).toBeLessThanOrEqual(32);
+    }
+  }, 60000);
 });
