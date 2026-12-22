@@ -598,8 +598,8 @@ export interface FinishInput {
 }
 
 /**
- * `afterCommand` 交回的 `output`：Admin 的结果（主干保护只留修订号，见 {@link storedResult}）与请求指纹，平台随结果与回执一起存
- * （`team-commands/result.ts` 从里面取）。
+ * `afterCommand` 交回的 `output`：Admin 的结果（主干保护只留修订号，随历史增长的列表至多 {@link storedListLimit} 项，见
+ * {@link storedResult}）与请求指纹，平台随结果与回执一起存（`team-commands/result.ts` 从里面取）。
  */
 export type AdminOutput = { readonly admin: TeamJsonObject; readonly fingerprint: string };
 
@@ -608,14 +608,43 @@ const without = (record: object, key: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 
 /**
- * 交给平台存的那一份结果：主干保护的阶段不带，只留修订号与要不要保留批准；改主干保护的结果不带之前的阶段。平台随回执存的 `output` 至多
- * 64 KiB（`teamExtensionOutputLimit`），超过即整笔失败；阶段名每个至多 10000 个字符（D-44），20 个阶段就有几百 KB。全文在同一条命令的
- * 审计里，由收尾照完整的结果写。
+ * 平台存的结果与合并的拦截项里，一个随历史增长的列表至多带多少项：两处平台都只收 64 KiB，超过即内部错误，而一条变更请求上的审核与讨论没有
+ * 条数上限。标识至多 128 个字符，一项至多三个标识，这么多项放得下。
+ */
+export const storedListLimit = 100;
+
+/** 一份结果里随历史增长的列表：合并时这条变更请求上的审核与计入的批准，新预览重新打开的讨论。 */
+const growingLists: readonly string[] = ['approvals', 'approvalPreviews', 'reopenedThreads'];
+
+/** 列表超过 {@link storedListLimit} 项时只留前面的，`omitted` 按列表名写明没带上的还有几项；都没超过时原样，没有 `omitted`。 */
+function withBoundedLists(result: Record<string, unknown>): Record<string, unknown> {
+  const long = growingLists.flatMap(name => {
+    const list = result[name];
+    return Array.isArray(list) && list.length > storedListLimit ? [{ name, list: list as unknown[] }] : [];
+  });
+  if (long.length === 0) return result;
+  return {
+    ...result,
+    ...Object.fromEntries(long.map(({ name, list }) => [name, list.slice(0, storedListLimit)])),
+    omitted: Object.fromEntries(long.map(({ name, list }) => [name, list.length - storedListLimit]))
+  };
+}
+
+/**
+ * 交给平台存的那一份结果，体积有上限。平台随回执存的 `output` 至多 64 KiB（`teamExtensionOutputLimit`），超过即整笔失败，因此：
+ * - 主干保护的阶段不带，只留修订号与要不要保留批准；改主干保护的结果不带之前的阶段——阶段名每个至多 10000 个字符（D-44），20 个阶段就有
+ *   几百 KB；
+ * - 随历史增长的列表只留前面的，并写明没带上的还有几项（{@link withBoundedLists}）；
+ * - 推送重算的预览与批准触发的自动合并各是一份结果，照同样的写法。
+ *
+ * 全文在同一条命令的审计里，由收尾照完整的结果写。
  */
 function storedResult(result: Record<string, unknown>): Record<string, unknown> {
-  const stored = without(result, 'previousStages');
+  const stored = withBoundedLists(without(result, 'previousStages'));
   if ('policy' in stored) stored['policy'] = without(stored['policy'] as Workspace['policy'], 'stages');
-  if ('autoMerged' in stored) stored['autoMerged'] = storedResult(stored['autoMerged'] as Record<string, unknown>);
+  for (const part of ['preview', 'autoMerged'])
+    if (typeof stored[part] === 'object' && stored[part] !== null)
+      stored[part] = storedResult(stored[part] as Record<string, unknown>);
   return stored;
 }
 

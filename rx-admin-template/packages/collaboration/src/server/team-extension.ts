@@ -20,6 +20,8 @@ import type {
   TeamCommandHookContext,
   TeamCommitPartition,
   TeamHookReads,
+  TeamJsonObject,
+  TeamJsonValue,
   TeamMemberState,
   TeamPullHookContext,
   TeamPullStatusView,
@@ -47,7 +49,7 @@ import { RetryCommand } from './store.js';
 import type { AdminAppStore, AdminCommandStore, GuardedRequest, TeamTaskRow } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminRefusal, guarded } from './team-errors.js';
-import { addAccrued, finishCommand } from './team-finish.js';
+import { addAccrued, finishCommand, storedListLimit } from './team-finish.js';
 import { guardPullCommand, rulesOf, uploadFingerprintOf } from './team-guards.js';
 import { touchedKeys, trunkSeqOf } from './team-history.js';
 import {
@@ -362,6 +364,12 @@ async function lineageBlocking(
   return lineageBlockers(members, branches, reviews, threads);
 }
 
+/** 一种阻塞的列表：平台的阻塞合计至多 64 KiB，超过 {@link storedListLimit} 项时只带前面的，`omitted` 写明没带上的还有几项。 */
+const listed = (name: string, items: readonly TeamJsonValue[]): TeamJsonObject => ({
+  [name]: items.slice(0, storedListLimit),
+  ...(items.length > storedListLimit ? { omitted: items.length - storedListLimit } : {})
+});
+
 /** 合并阻塞（见文件说明）：只交回阻塞，不抛 Admin 的拒绝。 */
 async function mergeBlockers(
   options: AdminExtensionOptions,
@@ -375,14 +383,11 @@ async function mergeBlockers(
   const found: TeamExtensionBlocker[] = [];
   const tasks = Object.fromEntries(rows.map(row => [row.id, row]));
   if (lineageTooLong(lineageOf(tasks, taskId))) found.push({ reason: 'ext:lineage', details: { limit: lineageLimit } });
-  const blocking = await lineageBlocking(context, rows, taskId);
-  if (blocking.reviews.length > 0)
-    found.push({
-      reason: 'ext:sent_back',
-      details: { reviews: blocking.reviews.map(review => ({ prId: review.prId, reviewerId: review.reviewerId })) }
-    });
-  if (blocking.threads.length > 0)
-    found.push({ reason: 'ext:required_thread', details: { threads: blocking.threads.map(thread => thread.id) } });
+  const { reviews, threads } = await lineageBlocking(context, rows, taskId);
+  const sentBack = reviews.map(({ prId, reviewerId }) => ({ prId, reviewerId }));
+  if (reviews.length > 0) found.push({ reason: 'ext:sent_back', details: listed('reviews', sentBack) });
+  const threadIds = threads.map(thread => thread.id);
+  if (threads.length > 0) found.push({ reason: 'ext:required_thread', details: listed('threads', threadIds) });
   const candidate = status.candidate;
   if (candidate !== null && status.current && candidate.findings.length === 0) {
     const checks = await adminChecksCount(options, context, candidate);

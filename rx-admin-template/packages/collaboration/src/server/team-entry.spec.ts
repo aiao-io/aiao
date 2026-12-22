@@ -5,7 +5,12 @@
  * 请求。
  */
 import type { TeamPull, TeamPullView, TeamSubmitResult, TeamWithExtension } from '@aiao/rx-plugin-team';
-import { deployTeamSchema, type TeamCommitPartition, type TeamServerExtension } from '@aiao/rx-plugin-team/server';
+import {
+  deployTeamSchema,
+  teamExtensionOutputLimit,
+  type TeamCommitPartition,
+  type TeamServerExtension
+} from '@aiao/rx-plugin-team/server';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it } from 'vitest';
 import type { RecordCheck } from '../checks.js';
@@ -17,7 +22,7 @@ import { commitBytes } from './quota.js';
 import { RetryCommand } from './store.js';
 import { adminKey, type AdminCommandStore } from './team-app-store.js';
 import { adminEntry, type AdminEntryOptions } from './team-entry.testing.js';
-import type { FinishedCommand } from './team-finish.js';
+import { storedListLimit, type FinishedCommand } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
 
@@ -780,5 +785,140 @@ describe('部署注入的特殊业务检查（X11）', () => {
     expect(error.code).toBe('blocked');
     expect(error.details['extension']).toEqual([{ reason: 'ext:checks', details: { count: 1 } }]);
     expect(at.desk.database.state).toEqual(before);
+  });
+});
+
+// ———————————————————————————————————————— 体积 ————————————————————————————————————————
+
+describe('随历史增长的列表：平台随回执存的结果与合并的拦截项都至多 64 KiB', () => {
+  /** 讨论与审核没有条数上限；标识取命令入口收的最长的 128 个字符。 */
+  const many = 5000;
+  const longId = (prefix: string, index: number) => `${prefix}-${index}-`.padEnd(128, 'x');
+  const threadIds = Array.from({ length: many }, (_, index) => longId('th', index));
+  /** 在 `pr-a` 当前预览的 `cat` 上各留一条必须处理的讨论。 */
+  const discuss = (at: Stage_, resolved: boolean) => {
+    const { candidateId } = at.pullMeta();
+    const thread = { prId: 'pr-a', candidateId, recordId: 'cat', field: 'name', required: true, resolved };
+    for (const id of threadIds)
+      at.state().threads[key(id)] = { id, ...thread, resolvedCandidateId: null, revision: 0, comments: [] };
+  };
+  const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+  const kept = { reopenedThreads: threadIds.slice(0, 100), omitted: { reopenedThreads: many - 100 } };
+
+  it('推送与重新生成预览让五千条讨论重新打开：结果只带前一百条，写明还有几条；全部都重新打开，全文在审计里', async () => {
+    const at = await stage();
+    await at.submitted(owner, 'a', [office]);
+    discuss(at, true);
+    const pushed = await at.run(owner, at.upload(owner, 'a', [rename('办公二', '办公')]));
+    expect(pushed.result['preview']).toEqual({
+      prId: 'pr-a',
+      candidateId: at.pullMeta().candidateId,
+      conflictCount: 0,
+      checkCount: 0,
+      ...kept
+    });
+    expect(pushed.details[0]['result']).toMatchObject({ preview: { reopenedThreads: threadIds } });
+    expect(Object.values(at.state().threads).filter(thread => !thread.resolved)).toHaveLength(many);
+
+    const { candidateId } = at.pullMeta();
+    for (const thread of Object.values(at.state().threads)) Object.assign(thread, { resolved: true, candidateId });
+    // 预览换了、锚定的取值没变：这一次一条都不重新打开，结果照旧是完整的
+    const again = await at.run(owner, command('candidate', { prId: 'pr-a', expectedRevision: 1, resolutions: [] }));
+    expect(again.result).toMatchObject({ revision: 2, reopenedThreads: [] });
+    expect(again.result).not.toHaveProperty('omitted');
+  });
+
+  /** 主干保护收得下的最多批准：二十个阶段，各要一百人。 */
+  const stages = Array.from({ length: 20 }, (_, index) => ({
+    ...reviewPolicy.stages[0],
+    id: `s${index}`,
+    minimum: 100
+  }));
+  /** `pr-a` 上已有五千条审核：`crowd` 轮流对当前预览给出同一个结论，每人只有最后一次计入。 */
+  const reviewed = async (at: Stage_, crowd: readonly string[], verdict: 'approve' | 'request_changes') => {
+    const { database } = at.desk;
+    const member = database.state.members[`${deskPartition.teamId}|${reviewer}`];
+    for (const userId of crowd) {
+      database.state.members[`${deskPartition.teamId}|${userId}`] = { ...member, userId };
+      at.state().members[key(userId)] = { ...at.state().members[key(reviewer)], id: userId };
+    }
+    const { candidateId, expectedSource } = await at.previewOf();
+    const reviews = Array.from({ length: many }, (_, index) => ({
+      seq: index + 1,
+      reviewerId: crowd[index % crowd.length],
+      verdict,
+      candidateId,
+      generation: member.generation,
+      dismissedReviewerId: null,
+      reason: '',
+      createdAt: new Date(index).toISOString()
+    }));
+    database.state.reviews[key('pr-a')] = reviews;
+    database.state.sequence = many;
+    const metas = reviews.map(({ seq }) => ({ id: longId('review', seq), source: expectedSource, stageId: '' }));
+    for (const [index, meta] of metas.entries())
+      at.state().reviewMeta[key('pr-a', index + 1)] = { ...meta, revision: Math.floor(index / crowd.length) + 1 };
+    return metas.map(({ id }) => id);
+  };
+
+  it('合并一条有五千条审核、两千人批准的变更请求，手动合并与最后一个批准触发的都一样：只带前一百条，全文在审计里', async () => {
+    const crowd = Array.from({ length: 2000 }, (_, index) => `reviewer-${index}`);
+    const ready = async () => {
+      const at = await stage({ policy: { ...reviewPolicy, stages, keepApprovals: true } });
+      await at.submitted(owner, 'a', [office]);
+      return at;
+    };
+    const check = (merged: unknown, audited: unknown, ids: readonly string[], approvals: number) => {
+      const short = merged as Record<string, unknown[]>;
+      const full = audited as Record<string, unknown[]>;
+      expect(short['approvals']).toEqual(ids.slice(0, 100));
+      expect(short['omitted']).toEqual({ approvals: approvals - 100, approvalPreviews: 1900 });
+      expect(full['approvals']).toHaveLength(approvals);
+      expect(full['approvalPreviews']).toHaveLength(2000);
+      expect(full['approvalPreviews'].slice(0, 100)).toEqual(short['approvalPreviews']);
+      expect(sizeOf(full)).toBeGreaterThan(teamExtensionOutputLimit);
+    };
+    const manual = await ready();
+    const ids = await reviewed(manual, crowd, 'approve');
+    const merge = command('merge', { prId: 'pr-a', ...(await manual.previewOf()) });
+    const merged = await manual.run(merger, merge);
+    check(merged.result, merged.details[0]['result'], ids, many);
+
+    const automatic = await ready();
+    await automatic.run(merger, command('auto_merge', { prId: 'pr-a', enabled: true, expectedRevision: 0 }));
+    await reviewed(automatic, crowd.slice(1), 'approve');
+    const last = await automatic.run(reviewer, await automatic.review('approve'));
+    check(last.result['autoMerged'], last.details[1]['result'], ids, many + 1);
+  });
+
+  it('五千条必须处理的讨论没解决、五千人要求修改：变更请求照常读得到，拦截项各带前一百条并写明还有几条；合并照样拒绝', async () => {
+    const at = await stage();
+    await at.submitted(owner, 'a', [office]);
+    discuss(at, false);
+    const crowd = Array.from({ length: many }, (_, index) => longId('reviewer', index));
+    await reviewed(at, crowd, 'request_changes');
+    const { extensionBlockers } = await at.desk.get<TeamPullView>(merger, 'pulls/pr-a');
+    const detailsOf = (name: string) => extensionBlockers.find(({ reason }) => reason === name)?.details;
+    expect(detailsOf('ext:required_thread')).toEqual({ threads: threadIds.slice(0, 100), omitted: many - 100 });
+    const sentBack = detailsOf('ext:sent_back') as { reviews: unknown[]; omitted: number };
+    expect(sentBack.reviews).toHaveLength(100);
+    expect(sentBack.omitted).toBe(many - 100);
+    const preview = await at.previewOf();
+    await teamRejection(at.run(merger, command('merge', { prId: 'pr-a', ...preview })));
+    expect(at.desk.database.state.pulls[key('pr-a')].state).toBe('open');
+  });
+
+  it('一百条的上限按最长的标识算过：合并的结果最大的那一种放得进 64 KiB', () => {
+    const id = longId('id', 0);
+    const lists = {
+      approvals: Array.from({ length: storedListLimit }, () => id),
+      approvalPreviews: Array.from({ length: storedListLimit }, () => ({
+        reviewId: id,
+        originalCandidateId: id,
+        mergedCandidateId: id
+      }))
+    };
+    // 其余各项是个数固定的标识、数字与开关，4 KiB 绰绰有余
+    expect(sizeOf(lists) + 4096).toBeLessThan(teamExtensionOutputLimit);
   });
 });

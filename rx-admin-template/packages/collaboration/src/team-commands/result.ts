@@ -11,8 +11,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * 从平台的结果或回执里取出 Admin 的结果，形状同 Admin 命令入口交回的那一份，只有主干保护的阶段不在里面：合并的结果（含批准触发的自动合并）
- * 里 `policy` 只有修订号与要不要保留批准，改主干保护的结果没有 `previousStages`，全文在这条命令的审计里（平台随回执存的至多 64 KiB）。
+ * 从平台的结果或回执里取出 Admin 的结果，形状同 Admin 命令入口交回的那一份，只有两处不同（平台随回执存的至多 64 KiB），全文都在这条命令的
+ * 审计里：
+ * - 主干保护的阶段不在里面：合并的结果（含批准触发的自动合并）里 `policy` 只有修订号与要不要保留批准，改主干保护的结果没有
+ *   `previousStages`；
+ * - `approvals`、`approvalPreviews` 与 `reopenedThreads` 超过 100 项时只有前 100 项，同一层多一项 `omitted`，按列表名写明没带上的还有几项。
+ *
  * 经 Admin 的命令入口执行过的命令一定带着它；没有说明这份回执不是 Admin 的扩展写的，按内部错误报出，不拿平台自己的结果凑。
  *
  * @param type - 哪一种命令（报错时写进详情）
