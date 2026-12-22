@@ -73,6 +73,8 @@
 
 归属：[210 检查](stories/collaboration/ADMIN-US-210-diff-checks.md)、[211 冲突预览](stories/collaboration/ADMIN-US-211-three-way-conflict-preview.md)、[209 审核](stories/collaboration/ADMIN-US-209-review-approval.md)。
 
+执行在平台（[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）：候选的生成、失效与绑定见根 [US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md)、[US-336 压缩合并](../../requirements/stories/collaboration/US-336-team-squash-merge-trunk-paging.md)、[US-339 预览生命周期](../../requirements/stories/collaboration/US-339-team-pull-preview-lifecycle.md)，数据模式的检查见 [US-340](../../requirements/stories/collaboration/US-340-team-schema-deploy-registration-checks.md)；Admin 自己的检查经 [US-334 扩展点](../../requirements/stories/collaboration/US-334-team-server-extension-seam.md)在同一事务里加入。条文仍是 Admin 的验收依据。
+
 最终预览由服务端产生不可变的 `candidateId`，关联团队/应用/PR、共同起点 B、来源任务头 S、目标共享头 T、显式冲突选择、最终新增/修改/删除结果摘要、schema 版本和检查/审批策略版本。可读预览、检查结果、批准和最终写入都指向同一候选；客户端提交的候选内容或摘要不具有权威性。
 
 PR 可以在检查未完成时请求审核和讨论，但仅对已解决全部冲突、检查通过且仍为当前版本的候选接受“批准”。冲突选择只有任务编辑者或团队内有合并权的成员可提交；仅有审核权的人不能修改候选内容。候选创建/替换使用预期 PR 修订号，拒绝并发覆盖，记录操作者与选择；离线选择只是本机草稿，恢复后必须经服务端验证。
@@ -84,6 +86,8 @@ B、S、T、冲突选择、最终结果或相关规则版本任一变化都使�
 ## C05：审核结果聚合
 
 归属：[209 审核](stories/collaboration/ADMIN-US-209-review-approval.md)、[208 讨论](stories/collaboration/ADMIN-US-208-data-pr-discussion-comments.md)。
+
+执行在平台（[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）：审核历史、有效结论与撤销见根 [US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md)，审批阶段见 [US-337](../../requirements/stories/collaboration/US-337-team-policy-stage-prerequisites.md)，批准并合并与自动合并见 [US-338](../../requirements/stories/collaboration/US-338-team-composite-commands-auto-merge.md)；讨论线程、分支所有者的回避，以及同一分支上更早的变更请求留下的阻塞是 Admin 的规则，经 [US-334 扩展点](../../requirements/stories/collaboration/US-334-team-server-extension-seam.md)在同一事务里生效。
 
 每名审核者在一个 PR 中有服务端排序的审核历史和当前有效结论；操作带幂等键及该审核者的预期结论修订号。并发旧请求被拒绝，重复请求返回同一记录，不靠客户端时间或最后到达的覆盖决定结论。
 
@@ -101,6 +105,8 @@ B、S、T、冲突选择、最终结果或相关规则版本任一变化都使�
 ## C06：共享数据唯一写入入口
 
 归属：[203 权限](stories/collaboration/ADMIN-US-203-permission-server-isolation.md)、[212 合并](stories/collaboration/ADMIN-US-212-authorized-atomic-merge.md)、[213 审计](stories/collaboration/ADMIN-US-213-history-audit-restore.md)。
+
+执行在平台（[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）：共享数据、版本、分支头与变更请求存在 `rx_team`，只有平台的命令入口写它们，客户端的直接写入由平台的 SQL 拒绝，见根 [US-321](../../requirements/stories/collaboration/US-321-supabase-commit-exchange.md)、[US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md)、[US-336](../../requirements/stories/collaboration/US-336-team-squash-merge-trunk-paging.md)；Admin 的审计、通知与附表由 [US-334 扩展点](../../requirements/stories/collaboration/US-334-team-server-extension-seam.md)在同一事务里写下，一起提交或回滚。
 
 业务客户端对共享业务表、共享头和合并审计的直接插入、更新、删除一律拒绝，管理员或有合并权的普通会话也不例外。任务同步、导入、恢复不能写共享分支；没有暴露给前端的“有权限直写”替代通道。
 
@@ -643,6 +649,7 @@ ADMIN-US-260 已按 [D-38](decisions.md#d-38撤回受阻的五条故事并归档
 - 拉取与这条分支的下一条云端命令（推送、送审、请求合并、合并到主干、更新分支等）发出之前，先按原幂等键核对上一条，以云端状态为准，相当于 git 的 fetch 与推送前的协商：已生效的按成功处理，条目消失，本机按该命令的成功路径只落地一次（合并之后的落地按 235）；服务端没有收到的，条目消失并写明这一点，修改与已存成的版本留在原分支，可以再做一次。同一状态重复拉取不重复落地。核对因网络失败做不成时，这次拉取或命令按网络失败处理，本机什么都不改。
 - 不重复由服务端保证：重发沿用原版本标识与幂等键，已被接受的返回原回执；已合并的分支再推送、对已被接替的分支再更新等由服务端按状态拒绝并写明原因。核对得知上一条已生效之后，这条新命令按新的状态重新判定。
 - 两条核对路径的差别：联网恢复后的自动核对照 C07，服务端没有收到的条目保留并写明，由用户决定是否重发；发出前的核对里，服务端没有收到的条目随这条新命令消失，因为新命令已经代替了它。超过回执保留期、按原幂等键已查不到结果的条目不参与发出前的核对，出路照 C07 是「重新发送」与「放弃」，同样不停用命令。
+- 核对向执行这条命令的一方问（ADMIN-US-290）：推送、变更请求与主干保护的命令由平台执行，回执查平台的只读查询（根 [US-342](../../requirements/stories/collaboration/US-342-team-read-receipts-pull-pages-audit.md)），待确认的变更请求与主干保护命令连同发给平台的请求原样存下，重发时逐字节相同；其余命令由 Admin 的命令入口执行，回执查 Admin 的投影。同一条命令只在一处有回执，幂等键与保留期两处相同。
 - 不在此列：C01 修订第 ④ 项退出之前核对待确认请求的规定不变（退出之后回执再也查不到，272）；离线时照旧不发出云端请求，也不产生待确认请求。
 
 #### 本机工作台库下线与恢复
