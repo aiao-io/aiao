@@ -76,6 +76,7 @@ import {
 } from '../model.js';
 import type { OverrideMark } from '../overrides.js';
 import { quotaLimits } from '../quota-limits.js';
+import { taskRef } from '../team-commands/request.js';
 import { authorize, prFor, taskFor } from './access.js';
 import { preload } from './content.js';
 import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussion.js';
@@ -84,7 +85,7 @@ import { replayReceipt, settle, type EngineOptions } from './engine.js';
 import { approvalPreviews, generatePreview, mergeIntoMain, previewInputs, previewSummary } from './governance.js';
 import { announcePolicy } from './membership.js';
 import { PgCommitStore } from './pg-store.js';
-import { PgWorkspaceLoader, PgWorkspaceWriter, taskRef } from './pg-workspace.js';
+import { PgWorkspaceLoader, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { adminTrunk } from './repository.js';

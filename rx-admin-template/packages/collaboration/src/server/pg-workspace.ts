@@ -34,6 +34,7 @@ import {
   type TaskRow,
   type ThreadRow as ThreadRecord
 } from '../rows.js';
+import { taskRef } from '../team-commands/request.js';
 import { stepOperationId } from './encoding.js';
 import type { Effects } from './plan.js';
 import { broadcastOf } from './signal.js';
@@ -49,8 +50,6 @@ export type Queryable = Pick<PoolClient, 'query'>;
 export const receiptSweepLimit = 20;
 
 const sharedRef = 'shared';
-/** 任务引用的名字：`tasks/<任务 ID>`（任务 ID 不含斜杠）。 */
-export const taskRef = (taskId: string) => `tasks/${taskId}`;
 /**
  * 平台引用锁的键（与平台 `pg-commit-store.ts` 的 `lockKey('ref', …)` 同一写法）：共享锁（`share`）在同一个键上取
  * `pg_advisory_xact_lock_shared`，与平台的上传、合并取的排他锁互斥。集成用例核对两边确实是同一把锁（`admin-commands.integration.spec.ts`）。

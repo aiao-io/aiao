@@ -13,9 +13,9 @@ import {
 } from '../model.js';
 import { stagesFor, type ProtectionLevel } from '../protection.js';
 import { quotaLimits } from '../quota-limits.js';
-import { canonical } from '../records.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
+import { commandPrint } from '../team-commands/request.js';
 import { authorize, editTask, forkTask, taskFor } from './access.js';
 import { auditDetails, bootstrapDetails, isAudited, type AuditedCommand } from './audit-details.js';
 import { discussionCommand, discussionPlan, notify, notifyOutcome } from './discussion.js';
@@ -224,7 +224,7 @@ export function settle(input: Settlement): void {
   next.receipts[command.operationId] = {
     operationId: command.operationId,
     actorId: user.id,
-    fingerprint: requestFingerprint(command),
+    fingerprint: commandPrint(command),
     value: structuredClone(result),
     at: env.now
   };
@@ -304,30 +304,13 @@ function receipt(state: Workspace, user: Identity, command: Command, previous: W
   // 回执只给仍有查看权的成员（部署身份登记数据模式除外）
   if (!byDeployment(user, command)) authorize(state, user, 'read');
   demand(
-    previous.actorId === user.id && previous.fingerprint === requestFingerprint(command),
+    previous.actorId === user.id && previous.fingerprint === commandPrint(command),
     'idempotency',
     '幂等键已绑定其他请求或参数'
   );
   if (command.type === 'fork') forkTask(state, user, taskFor(state, command.taskId));
   if (command.type === 'upload' || command.type === 'succeed') editTask(state, user, taskFor(state, command.taskId));
   return structuredClone(previous.value);
-}
-/**
- * 请求指纹：回执用它拒绝「换参数复用同一幂等键」。上传、分叉与接替登记的提交内容可能很大，且每个提交已带核验过的内容指纹，
- * 所以只取提交 ID 与内容指纹，回执体积不随提交内容增长；其余命令用规范化后的整个命令。上传的登记信息没有声明原起点时
- * （null 或不带，ADMIN-US-256）指纹里不含这一项：两种写法是同一个请求，与声明原起点之前写下的回执也相同。
- */
-function requestFingerprint(command: Command): string {
-  if (command.type !== 'upload' && command.type !== 'fork' && command.type !== 'succeed') return canonical(command);
-  const commits = command.commits.map(({ commitId, contentFingerprint }) => ({ commitId, contentFingerprint }));
-  if (command.type !== 'upload') return canonical({ ...command, commits });
-  return canonical({ ...command, commits, register: registrationPrint(command.register) });
-}
-/** 登记信息的指纹形态：没有声明原起点（null 或不带）时去掉这一项。 */
-function registrationPrint(register: Extract<Command, { type: 'upload' }>['register']) {
-  if (register === null) return null;
-  const { originBase, ...rest } = register;
-  return originBase === null || originBase === undefined ? rest : register;
 }
 const threadActions = ['thread', 'reply', 'resolve_thread', 'edit_comment'];
 const text = (value: unknown) => (typeof value === 'string' ? value : null);
