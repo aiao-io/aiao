@@ -55,8 +55,27 @@ function needsOf(model: SchemaModel, rows: readonly DataRow[]): RowNeeds {
 }
 
 /**
+ * 改动过、但唯一字段的取值没变的记录：主干的内容总是通过检查，取这个值的只有它自己，不必再到主干去找。
+ *
+ * @returns 唯一键（{@link uniqueKey}）到它在主干里的持有者
+ */
+function keptHolders(model: SchemaModel, { updates }: TeamRecordDelta): Record<string, string[]> {
+  const holders: Record<string, string[]> = {};
+  for (const { before, after } of updates) {
+    const fields = model.entity(after.entity)?.fields ?? [];
+    for (const field of fields.filter(item => item.descriptor.unique)) {
+      const [was, is] = [before, after].map(record => record.fields[field.name] as Value | undefined);
+      if (isMissing(was) || isMissing(is)) continue;
+      const key = uniqueKey(after.entity, field, is!);
+      if (was === is || uniqueKey(after.entity, field, was!) === key) holders[key] = [after.entityId];
+    }
+  }
+  return holders;
+}
+
+/**
  * 清单规则的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干：
- * 1. 改动过的记录取值涉及的唯一键（持有者读整行，都是受牵连的记录）与关联目标，引用了新增或删掉的记录的记录（也是受牵连的记录；
+ * 1. 改动过的记录取了新值的唯一键（持有者读整行，都是受牵连的记录；没变的见 {@link keptHolders}）与关联目标，引用了新增或删掉的记录的记录（也是受牵连的记录；
  *    只改了字段的记录还在，引用它的不受牵连）；
  * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
  *
@@ -75,7 +94,7 @@ async function manifestChecks(
   const related: Records = {};
   const known = new Set(touched);
   const suspects = new Set<string>();
-  const holders: Record<string, string[]> = {};
+  const holders = keptHolders(model, delta);
   const relate = (records: readonly TeamRecord[], suspect: boolean) => {
     for (const record of records.filter(item => !touched.has(item.entityId))) {
       Object.assign(related, adminRecordsOf([record]));

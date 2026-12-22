@@ -1157,13 +1157,14 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const large = await measured(160);
     /** 从改 40 条到改 160 条，每多改一条多读几行。 */
     const perRecord = (type: keyof typeof large) => (large[type].rows - small[type].rows) / 120;
-    // 主干上的这一条，平台与 Admin 的唯一检查各找一次它的名称；推送另在取锁之前按主干核对一遍新版本，合并不再查 Admin 的检查
+    // 主干上的这一条，平台的唯一检查找一次它的名称；推送另在取锁之前按主干核对一遍新版本。Admin 的检查一行都不另读：
+    // 名称没改，引用它的资产也不受牵连
     expect({
       submit: perRecord('submit'),
       upload: perRecord('upload'),
       merge: perRecord('merge'),
       merge_branch: perRecord('merge_branch')
-    }).toEqual({ submit: 3, upload: 4, merge: 2, merge_branch: 3 });
+    }).toEqual({ submit: 2, upload: 3, merge: 2, merge_branch: 2 });
     for (const [type, { statements, contained }] of Object.entries(large)) {
       expect(statements, type).toBe(small[type as keyof typeof small].statements);
       expect(contained, type).toBeLessThanOrEqual(32);

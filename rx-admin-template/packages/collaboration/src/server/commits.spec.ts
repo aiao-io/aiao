@@ -1,6 +1,7 @@
 import type { TeamRecordKey } from '@aiao/rx-plugin-team';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it } from 'vitest';
+import { checkRecords } from '../checks.js';
 import { uuidv7, verifyFingerprints } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
 import { type ChangeSet, type Command, type Commit, type DataRow, type Identity, type Records } from '../model.js';
@@ -442,11 +443,11 @@ describe('candidates and merges are stored as changes relative to the target', (
       return { chains, commits, rows };
     };
     const submit = { type: 'submit', id: 'pr-edit' } as const;
-    // 每条改动读三行：主干上的这一条，平台与 Admin 的唯一检查各找一次它的名称
-    expect(await reads(submit, 10)).toEqual({ chains: [1], commits: 0, rows: 30 });
-    expect(await reads(submit, 100)).toEqual({ chains: [1], commits: 0, rows: 300 });
-    expect(await reads({ type: 'merge_branch' }, 10)).toEqual({ chains: [1], commits: 0, rows: 30 });
-    expect(await reads({ type: 'merge_branch' }, 100)).toEqual({ chains: [1], commits: 0, rows: 300 });
+    // 每条改动读两行：主干上的这一条，平台的唯一检查找一次它的名称；名称没改，主干里取它的只有这一条，Admin 的检查不再找
+    expect(await reads(submit, 10)).toEqual({ chains: [1], commits: 0, rows: 20 });
+    expect(await reads(submit, 100)).toEqual({ chains: [1], commits: 0, rows: 200 });
+    expect(await reads({ type: 'merge_branch' }, 10)).toEqual({ chains: [1], commits: 0, rows: 20 });
+    expect(await reads({ type: 'merge_branch' }, 100)).toEqual({ chains: [1], commits: 0, rows: 200 });
   });
   it('changing records reads none of the records that refer to them; deleting them does, and reports every one left without its target', async () => {
     const preview = async (referring: number, drop: boolean) => {
@@ -468,10 +469,34 @@ describe('candidates and merges are stored as changes relative to the target', (
       const { records: rows } = readsOf(workspace.database.lastCalls);
       return { rows, checks: workspace.state.candidates[String(candidateId)].checks.map(check => check.recordId) };
     };
-    expect(await preview(20, false)).toEqual({ rows: 30, checks: [] });
-    expect(await preview(200, false)).toEqual({ rows: 30, checks: [] });
+    expect(await preview(20, false)).toEqual({ rows: 20, checks: [] });
+    expect(await preview(200, false)).toEqual({ rows: 20, checks: [] });
     const dropped = await preview(20, true);
     expect(dropped.checks).toEqual(Array.from({ length: 20 }, (_, index) => `a${String(index).padStart(3, '0')}`));
+  });
+  it('a record that keeps its unique value still holds it: whoever takes the value is reported, as checking the whole result does', async () => {
+    const { workspace, records } = await populated(10);
+    const edited: Records = {
+      ...records,
+      // 名称没改的几条：别的记录改成了或新增了同样的名称
+      c0: category('Category 0', 'edited'),
+      c2: category('Category 2', 'edited'),
+      c5: category('Category 5', 'edited'),
+      c1: category('Category 2'),
+      twin: category('Category 0'),
+      // 互换名称：都不重复
+      c6: category('Category 7'),
+      c7: category('Category 6'),
+      // 没改动过的记录的名称被占
+      c8: category('Category 9')
+    };
+    await started(workspace, 'edit', [edited]);
+    const expectedSource = workspace.state.tasks['edit'].head;
+    const submit = { type: 'submit', id: 'pr-edit', taskId: 'edit', title: 'edit', description: '', expectedSource };
+    const { candidateId } = await act(workspace, submit);
+    const { checks } = workspace.state.candidates[String(candidateId)];
+    expect(checks.map(check => check.recordId)).toEqual(['c2', 'c9', 'twin']);
+    expect(checks).toEqual(checkRecords(workspace.state.schema, edited));
   });
   it('keeps only the changed records in a candidate, in the merge commit and in the shared rows', async () => {
     const { workspace, records } = await populated(1000);
