@@ -129,7 +129,6 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 4. working-tree 的分支清理：`removeBranch` 不能删除当前分支与有子分支的分支，另存、快进之后的旧任务分支会一直留在库里。待出现长期使用的真实团队库后评估。`listCommits` / `exportCommits` 的读取成本随历史增长，见「working-tree 交换与重放路径评审顺延的项」。
 5. **核对 epic-006 能不能关**：它已经没有在办故事（US-327、US-331 已撤回归档），但 [发布门禁](epics/epic-006-working-tree-commits.md#发布门禁)的十二条还没逐条对照证据核过。owner 已定（2026-12-21）稍后做：逐条核完，全部有证据就把 epic 标 Done，有缺的写进本页「下一步」。
 6. Admin 的合并预览命令有过一次原因不明的内部错误：只在 PR #12 评审的并发测试里出现过一次，十五万多次回答里没有再现，当时没有留下错误内容。错误报告现在带操作 ID 与原错误，再出现时按报告查。
-7. 部署验收 `retention-check` 的新判法还没有在 GitHub 的 runner 上跑过，慢在磁盘上也还是推断；首次在那里补量时看结果文件里的 `groups`，对不上就改 [Admin 的验证记录](../rx-admin-template/requirements/plans/us290-verification.md#超出是怎么来的)。
 
 ## 排期约束
 
