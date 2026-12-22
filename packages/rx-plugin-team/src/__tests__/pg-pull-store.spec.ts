@@ -420,6 +420,62 @@ describe('一起读的几个引用头', () => {
   });
 });
 
+describe('一起按字段取值查的几次主干记录', () => {
+  const row = (n: number, entity: string, id: string, fields: object) => ({
+    n,
+    namespace: 'public',
+    entity,
+    entity_id: id,
+    fields
+  });
+
+  it('同时发出的几次一条语句查完，各按自己的字段与取值类型筛；没有取值的不在其中', async () => {
+    const pool = new FakePool().answer('UNION ALL', [
+      row(0, 'Price', 'p-1', { sku: 'A' }),
+      row(1, 'Price', 'p-2', { launch: '2026-12-18T00:00:00Z' }),
+      row(1, 'Price', 'p-3', { launch: '2026-12-19' }),
+      row(2, 'Order', 'o-1', { price: 'p-1' })
+    ]);
+    const [price, order] = ['Price', 'Order'].map(entity => ({ namespace: 'public', entity }));
+    const found = await within(pool, store =>
+      Promise.all([
+        store.findRecords(prices, price, 'sku', ['A'], 'string'),
+        store.findRecords(prices, price, 'launch', ['2026-12-18'], 'date'),
+        store.findRecords(prices, order, 'price', ['p-1', 'p-9']),
+        store.findRecords(prices, order, 'price', [])
+      ])
+    );
+    expect(found.map(records => records.map(record => record.entityId))).toEqual([['p-1'], ['p-2'], ['o-1'], []]);
+    const [sent, ...rest] = pool.sent.slice(3, -1);
+    expect(rest).toEqual([]);
+    expect(sent.text.match(/team_id = \$1 AND app_id = \$2 AND namespace = \$\d+/g)).toHaveLength(3);
+    expect(sent.values.slice(0, 5)).toEqual(['acme', 'prices', 'public', 'Price', ['{"sku":"A"}']]);
+    expect(sent.values.slice(-3)).toEqual(['public', 'Order', ['{"price":"p-1"}', '{"price":"p-9"}']]);
+  });
+
+  it('同时发出的几次各看自己的取值多不多：多到走不成索引的那一支按相等查，别的照旧按包含查', async () => {
+    const skus = Array.from({ length: 33 }, (_, index) => `S-${index}`);
+    const pool = new FakePool().answer('UNION ALL', [
+      row(0, 'Price', 'p-1', { sku: 'S-3' }),
+      row(1, 'Order', 'o-1', { price: 'p-1' })
+    ]);
+    const [price, order] = ['Price', 'Order'].map(entity => ({ namespace: 'public', entity }));
+    const found = await within(pool, store =>
+      Promise.all([
+        store.findRecords(prices, price, 'sku', skus, 'string'),
+        store.findRecords(prices, order, 'price', ['p-1'])
+      ])
+    );
+    expect(found.map(records => records.map(record => record.entityId))).toEqual([['p-1'], ['o-1']]);
+    const [sent] = pool.statements('FROM rx_team.records');
+    const [many, few] = sent.text.split('UNION ALL');
+    expect(many).toContain('fields -> $6::text = ANY ($5::jsonb[])');
+    expect(few).toContain('fields @> ANY ($9::jsonb[])');
+    expect(sent.values.slice(2, 6)).toEqual(['public', 'Price', skus.map(sku => JSON.stringify(sku)), 'sku']);
+    expect(sent.values.slice(6)).toEqual(['public', 'Order', ['{"price":"p-1"}']]);
+  });
+});
+
 describe('US-334 应用存储：pgTeamDatabase、pgTeamStore 与只读执行器', () => {
   it('写模式拿到事务的同一条连接；读模式的执行器只放行 SELECT / WITH，写入与加锁不发给数据库', async () => {
     const pool = new FakePool().answer('SELECT 1', [{ one: 1 }]);

@@ -214,59 +214,126 @@ class HeldPulls {
   }
 }
 
-/** 同一拍里要读的几个引用头，合成一条语句。 */
-interface HeadBatch {
+/** 一批同一拍里发出的读：各次要读的，与按同样的先后交回的结果。 */
+interface TickBatch<Wanted, Found> {
   readonly partition: TeamCommitPartition;
-  readonly refs: Set<string>;
-  readonly heads: Promise<ReadonlyMap<string, string>>;
+  readonly wanted: Wanted[];
+  readonly found: Promise<readonly Found[]>;
 }
 
-/** 读引用的头：同一拍里发出的几次（来源头与主干头一起读）合成一条语句。 */
-class HeadReads {
-  readonly #client: TeamSqlExecutor;
-  #open: HeadBatch | null = null;
+/** 同一拍里对同一个分区发出的几次读合成一次：`read` 收到各次要读的，按同样的先后交回各次的结果。失败时每一次都得到那个错误。 */
+class SameTick<Wanted, Found> {
+  readonly #read: (partition: TeamCommitPartition, wanted: readonly Wanted[]) => Promise<readonly Found[]>;
+  #open: TickBatch<Wanted, Found> | null = null;
 
-  constructor(client: TeamSqlExecutor) {
-    this.#client = client;
+  constructor(read: (partition: TeamCommitPartition, wanted: readonly Wanted[]) => Promise<readonly Found[]>) {
+    this.#read = read;
   }
 
-  async read(partition: TeamCommitPartition, ref: string): Promise<string | null> {
+  async read(partition: TeamCommitPartition, wanted: Wanted): Promise<Found> {
     const batch = this.#batchOf(partition);
-    batch.refs.add(ref);
-    return (await batch.heads).get(ref) ?? null;
+    const index = batch.wanted.push(wanted) - 1;
+    return (await batch.found)[index];
   }
 
   /** 这一拍里同一个分区的那一批；没有就新开一批，到下一个微任务发出。 */
-  #batchOf(partition: TeamCommitPartition): HeadBatch {
+  #batchOf(partition: TeamCommitPartition): TickBatch<Wanted, Found> {
     const open = this.#open;
     if (open?.partition.teamId === partition.teamId && open.partition.appId === partition.appId) return open;
-    const refs = new Set<string>();
-    const batch: HeadBatch = {
+    const wanted: Wanted[] = [];
+    const batch: TickBatch<Wanted, Found> = {
       partition,
-      refs,
-      heads: Promise.resolve().then(() => {
+      wanted,
+      found: Promise.resolve().then(() => {
         if (this.#open === batch) this.#open = null;
-        return this.#query(partition, [...refs]);
+        return this.#read(partition, wanted);
       })
     };
     this.#open = batch;
     return batch;
   }
+}
 
-  async #query({ teamId, appId }: TeamCommitPartition, refs: readonly string[]): Promise<ReadonlyMap<string, string>> {
-    if (refs.length === 1) {
-      const { rows } = await this.#client.query(
-        'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
-        [teamId, appId, refs[0]]
-      );
-      return new Map(rows.map(row => [refs[0], String(row['head'])]));
-    }
-    const { rows } = await this.#client.query(
-      'SELECT ref, head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = ANY ($3::text[])',
-      [teamId, appId, refs]
+/** 几个引用各自的头，没有的是 `null`；一条语句，因此出自同一个快照。 */
+async function headsOf(
+  client: TeamSqlExecutor,
+  { teamId, appId }: TeamCommitPartition,
+  wanted: readonly string[]
+): Promise<readonly (string | null)[]> {
+  const refs = [...new Set(wanted)];
+  if (refs.length === 1) {
+    const { rows } = await client.query(
+      'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+      [teamId, appId, refs[0]]
     );
-    return new Map(rows.map(row => [String(row['ref']), String(row['head'])]));
+    const head = rows.length === 0 ? null : String(rows[0]['head']);
+    return wanted.map(() => head);
   }
+  const { rows } = await client.query(
+    'SELECT ref, head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = ANY ($3::text[])',
+    [teamId, appId, refs]
+  );
+  const heads = new Map(rows.map(row => [String(row['ref']), String(row['head'])]));
+  return wanted.map(ref => heads.get(ref) ?? null);
+}
+
+/** 一次按字段取值的查询（{@link TeamPullStore.findRecords}）。 */
+interface RecordLookup {
+  readonly entity: Pick<TeamRecordKey, 'namespace' | 'entity'>;
+  readonly field: string;
+  readonly values: readonly unknown[];
+  readonly type: TeamSchemaField['type'] | undefined;
+}
+
+/**
+ * 按字段取值查主干记录的条件，参数接在 `params` 后面。取值至多 {@link indexedValueLimit} 个时按包含查，再多就按相等查。给了取值类型（US-340）：
+ * 布尔连同 0 / 1 一起查；有确定时刻的日期文本另按前后一天的日期前缀取候选（时区写法千变万化，按取值查不全）。前缀这一支走不到 fields 的索引，
+ * 只扫这个实体的行，只有声明唯一的日期字段才走到。
+ */
+function lookupWhere(params: unknown[], { entity, field, values, type }: RecordLookup): string {
+  const param = (value: unknown) => `$${params.push(value)}`;
+  const { values: raw, days } = teamUniqueProbesOf(type, values);
+  const contained = new Set(raw.map(value => JSON.stringify({ [field]: value })));
+  const indexed = contained.size <= indexedValueLimit;
+  const probes = indexed ? [...contained] : [...new Set(raw.map(value => JSON.stringify(value)))];
+  const where = `team_id = $1 AND app_id = $2 AND namespace = ${param(entity.namespace)} AND entity = ${param(entity.entity)}`;
+  const wanted = `ANY (${param(probes)}::jsonb[])`;
+  if (indexed && days.length === 0) return `${where} AND fields @> ${wanted}`;
+  const name = `${param(field)}::text`;
+  const match = indexed ? `fields @> ${wanted}` : `fields -> ${name} = ${wanted}`;
+  if (days.length === 0) return `${where} AND ${match}`;
+  return `${where}
+         AND (${match} OR left(fields ->> ${name}, 10) = ANY (${param(days)}::text[]))`;
+}
+
+/** 包含（@>）对数组与对象是部分匹配：按规范化（给了类型时先按类型归一）的 JSON 再筛一遍，只留取值相等的。 */
+function matching(records: readonly TeamRecord[], { field, values, type }: RecordLookup): TeamRecord[] {
+  const keyOf = (value: unknown) => canonicalJson(teamUniqueValueOf(type, value));
+  const wanted = new Set(values.map(keyOf));
+  return records.filter(record => wanted.has(keyOf(record.fields[field])));
+}
+
+/** 几次按字段取值的查询，一条语句：单独一次照原样，几次各是 `UNION ALL` 的一支，`n` 是第几次。 */
+async function lookupsOf(
+  client: TeamSqlExecutor,
+  { teamId, appId }: TeamCommitPartition,
+  lookups: readonly RecordLookup[]
+): Promise<readonly TeamRecord[][]> {
+  const params: unknown[] = [teamId, appId];
+  const columns = 'namespace, entity, entity_id, fields';
+  const wheres = lookups.map(lookup => lookupWhere(params, lookup));
+  if (wheres.length === 1) {
+    const { rows } = await client.query(`SELECT ${columns} FROM rx_team.records WHERE ${wheres[0]}`, params);
+    return [matching(rows.map(recordOf), lookups[0])];
+  }
+  const { rows } = await client.query(
+    wheres
+      .map((where, n) => `SELECT ${n} AS n, ${columns} FROM rx_team.records WHERE ${where}`)
+      .join('\n       UNION ALL '),
+    params
+  );
+  const found = Map.groupBy(rows, row => Number(row['n']));
+  return lookups.map((lookup, n) => matching((found.get(n) ?? []).map(recordOf), lookup));
 }
 
 /**
@@ -275,12 +342,16 @@ class HeadReads {
  */
 class PgTeamStore extends PgCommitStore implements TeamPullStore {
   readonly #held: HeldPulls | null;
-  readonly #heads: HeadReads;
+  /** 来源头与主干头这样一起读的，合成一条语句 */
+  readonly #heads: SameTick<string, string | null>;
+  /** 几个字段一起查的，合成一条语句 */
+  readonly #lookups: SameTick<RecordLookup, TeamRecord[]>;
 
   constructor(client: TeamSqlExecutor, held: HeldPulls | null) {
     super(client);
     this.#held = held;
-    this.#heads = new HeadReads(client);
+    this.#heads = new SameTick((partition, refs) => headsOf(client, partition, refs));
+    this.#lookups = new SameTick((partition, lookups) => lookupsOf(client, partition, lookups));
   }
 
   async lockTeam(teamId: string): Promise<boolean> {
@@ -434,31 +505,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     type?: TeamSchemaField['type']
   ): Promise<TeamRecord[]> {
     if (values.length === 0) return [];
-    // 给了取值类型（US-340）：布尔连同 0 / 1 一起查；有确定时刻的日期文本另按前后一天的日期前缀取候选（时区写法千变万化，
-    // 按取值查不全）。前缀这一支走不到 fields 的索引，只扫这个实体的行，只有声明唯一的日期字段才走到
-    const { values: raw, days } = teamUniqueProbesOf(type, values);
-    const contained = new Set(raw.map(value => JSON.stringify({ [field]: value })));
-    const indexed = contained.size <= indexedValueLimit;
-    const probes = indexed ? [...contained] : [...new Set(raw.map(value => JSON.stringify(value)))];
-    const match = indexed ? 'fields @> ANY ($5::jsonb[])' : 'fields -> $6::text = ANY ($5::jsonb[])';
-    const { rows } = await this.client.query(
-      `SELECT namespace, entity, entity_id, fields FROM rx_team.records
-       WHERE team_id = $1 AND app_id = $2 AND namespace = $3 AND entity = $4
-         AND ${days.length === 0 ? match : `(${match} OR left(fields ->> $6::text, 10) = ANY ($7::text[]))`}`,
-      [
-        partition.teamId,
-        partition.appId,
-        entity.namespace,
-        entity.entity,
-        probes,
-        ...(indexed && days.length === 0 ? [] : [field]),
-        ...(days.length === 0 ? [] : [days])
-      ]
-    );
-    // 包含（@>）对数组与对象是部分匹配：按规范化（给了类型时先按类型归一）的 JSON 再筛一遍，只留取值相等的
-    const keyOf = (value: unknown) => canonicalJson(teamUniqueValueOf(type, value));
-    const wanted = new Set(values.map(keyOf));
-    return rows.map(recordOf).filter(record => wanted.has(keyOf(record.fields[field])));
+    return this.#lookups.read(partition, { entity, field, values, type });
   }
 
   async allRecords(partition: TeamCommitPartition): Promise<TeamRecord[]> {
