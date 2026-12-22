@@ -431,6 +431,23 @@ describe('candidates and merges are stored as changes relative to the target', (
     expect(many.checks).toHaveLength(12);
     expect(many.calls).toEqual(one.calls);
   });
+  it('merging a branch in one step computes the preview and its checks once: it reads no more rows per changed record than submitting it', async () => {
+    const reads = async (command: { type: 'submit'; id: string } | { type: 'merge_branch' }, count: number) => {
+      const { workspace, records } = await populated(count);
+      const edited = Object.entries(records).map(([id, row]) => [id, category(String(row.fields['name']), 'edited')]);
+      await started(workspace, 'edit', [Object.fromEntries(edited)]);
+      const expectedSource = workspace.state.tasks['edit'].head;
+      await act(workspace, { ...command, taskId: 'edit', title: 'edit', description: '', expectedSource });
+      const { chains, commits, records: rows } = readsOf(workspace.database.lastCalls);
+      return { chains, commits, rows };
+    };
+    const submit = { type: 'submit', id: 'pr-edit' } as const;
+    // 每条改动读三行：主干上的这一条，平台与 Admin 的唯一检查各找一次它的名称
+    expect(await reads(submit, 10)).toEqual({ chains: [1], commits: 0, rows: 30 });
+    expect(await reads(submit, 100)).toEqual({ chains: [1], commits: 0, rows: 300 });
+    expect(await reads({ type: 'merge_branch' }, 10)).toEqual({ chains: [1], commits: 0, rows: 30 });
+    expect(await reads({ type: 'merge_branch' }, 100)).toEqual({ chains: [1], commits: 0, rows: 300 });
+  });
   it('keeps only the changed records in a candidate, in the merge commit and in the shared rows', async () => {
     const { workspace, records } = await populated(1000);
     const edited: Records = { ...records };

@@ -15,7 +15,7 @@ import { commitBytes, quotaGuard } from './quota.js';
 import type { AdminAppStore, AdminCommandStore } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminMessages, adminRefusal, guarded, refusalOf } from './team-errors.js';
-import { candidatesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
+import { candidatesOf, mergesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
 import { noUsage, type AccruedUsage } from './team-finish.js';
 import { previewHistoryOf } from './team-history.js';
 import { adminUploadOf, branchOf, schemaOf, taskOf, workbenchOf } from './team-hook-reads.js';
@@ -188,12 +188,16 @@ export async function revisePulls(
 /**
  * 新候选的 `candidate_meta`：Admin 形状的选择、冲突、变更与检查，接替过的分支另带「覆盖了主干的更新」的标注。
  *
+ * 同一条命令里已经合并了的预览（`landed`，一键合并）没有检查，不再算一遍：合并之前扩展的 `mergeBlockers` 按同一份增量、同一份主干内容算过，
+ * 有一条就整笔拒绝，走不到这里。
+ *
  * @returns 新预览让重新打开的讨论（还没写）
  */
 async function candidateMetaOf(
   options: SideDataOptions,
   { app, reads, partition }: TeamCommandHookContext<AdminAppStore>,
-  made: TeamCandidateMade
+  made: TeamCandidateMade,
+  landed: boolean
 ): Promise<readonly string[]> {
   const pull = await reads.readPull(partition, made.pullId);
   if (pull === null) throw new Error(`pull ${made.pullId} vanished`);
@@ -204,7 +208,7 @@ async function candidateMetaOf(
   await app.putCandidateMeta(partition, made.candidate.candidateId, {
     resolutions: made.candidate.resolutions.map(adminResolutionOf),
     conflicts: made.candidate.conflicts.map(adminConflictOf),
-    checks: await adminChecksOf(reads, partition, schema, made.delta, options.checks),
+    checks: landed ? [] : await adminChecksOf(reads, partition, schema, made.delta, options.checks),
     changes: adminChangesOf(made.delta),
     overrides: [...overrides]
   });
@@ -318,6 +322,8 @@ export async function writeSideData(
     if (step.command === 'review') await reviewed(context, step);
   }
   const reopened = new Map<string, readonly string[]>();
-  for (const made of candidatesOf(event)) reopened.set(made.pullId, await candidateMetaOf(options, context, made));
+  const landed = new Set(mergesOf(event).map(merge => merge.candidate.candidateId));
+  for (const made of candidatesOf(event))
+    reopened.set(made.pullId, await candidateMetaOf(options, context, made, landed.has(made.candidate.candidateId)));
   return { accrued, reopened };
 }
