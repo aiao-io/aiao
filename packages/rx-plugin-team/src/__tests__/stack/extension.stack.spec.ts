@@ -448,6 +448,30 @@ describe.skipIf(!url || !container).each(entries)('US-334 事务内扩展点（�
     expect(await rowsOf(desk.partition)).toBe(after);
   });
 
+  it('ADMIN-US-290 P-E3 readCandidateDelta：生成候选与合并的 afterCommand 读到的增量与事件带的逐项相同', async () => {
+    const desk = await opened('pe3');
+    await task(desk, author, 'a');
+    const first = await approved(desk, author, 'a');
+    expect((await desk.post(merger.id, `/pulls/${first.pullId}/merge`, mergeBody(first.candidate))).status).toBe(200);
+    // 分支从 a 合并之后开：改一条、插一条；主干随后又插一条，候选的起点与主干头不同
+    const edited = taskCommit('b-1', await trunkHead(desk.partition), author.id, [
+      priceUnit('update', 'a', { amount: 5 }, { amount: 1 }),
+      ...units('b')
+    ]);
+    expect((await desk.upload(author.id, 'tasks/b', null, [edited])).status).toBe(200);
+    await task(desk, author, 'c');
+    const ahead = await approved(desk, author, 'c');
+    expect((await desk.post(merger.id, `/pulls/${ahead.pullId}/merge`, mergeBody(ahead.candidate))).status).toBe(200);
+    await flag(desk.partition, 'candidate_delta');
+    const second = await approved(desk, author, 'b');
+    const merged = await desk.post(merger.id, `/pulls/${second.pullId}/merge`, mergeBody(second.candidate));
+    await unflag(desk.partition);
+    expect(merged.status).toBe(200);
+    const audited = await sql(`SELECT string_agg(detail, ',' ORDER BY id) FROM rx_team_ext_test.audit
+      WHERE ${where(desk.partition)} AND command = 'candidate_delta'`);
+    expect(audited.split(',')).toEqual(['same:1/1/0', 'same:1/1/0']);
+  });
+
   it('AC#7 回避名单含前任所有者、掌舵人是现任所有者：前任回 excluded_reviewer 且批准不再计入；现任能掌舵但不能批准；作者回 needs_steer', async () => {
     const desk = await opened('ac7');
     await task(desk, author, 's');

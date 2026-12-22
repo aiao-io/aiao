@@ -1,15 +1,21 @@
 /**
  * US-339 × US-342 集成：预览生命周期的命令（改指来源、草稿、审核者刷新、审核中推送）与只读查询（审计页、PR 列表、审核收件箱、
  * 候选的结果增量、回执）合在一起时的行为。服务端是真的引擎，存储在内存里（`MemoryTeamDatabase`），与命令入口同一组函数。
+ * 扩展钩子的 `readCandidateDelta`（US-334、US-342，Admin ADMIN-US-290 E2 的平台后续 P-E3）与只读查询是同一个重算，也在这里对账。
  */
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it } from 'vitest';
+import { TeamCommitError } from '../commit-protocol.js';
 import type { TeamResolution } from '../pull-protocol.js';
+import { teamRecordKeyText, type TeamRecordDelta } from '../pull-records.js';
+import { teamCandidateChangePageLimit, type TeamCandidateChange } from '../read-protocol.js';
 import { parseTeamCommitUpload, uploadTeamCommits } from '../server/commit-engine.js';
+import { TeamExtensionFault, type TeamHookReads, type TeamServerExtension } from '../server/extension.js';
 import {
   createTeamPull,
   editTeamPull,
   generateTeamCandidate,
+  mergeTeamBranch,
   retargetTeamPull,
   setTeamPullDraft
 } from '../server/pull-engine.js';
@@ -18,7 +24,8 @@ import {
   parseTeamPullCreateCommand,
   parseTeamPullDraftCommand,
   parseTeamPullEditCommand,
-  parseTeamPullRetargetCommand
+  parseTeamPullRetargetCommand,
+  parseTeamSubmitCommand
 } from '../server/pull-parse.js';
 import {
   pageTeamAudit,
@@ -30,7 +37,20 @@ import {
   readTeamReviewInbox
 } from '../server/read-engine.js';
 import { uploadBody } from './commit-fixtures.js';
-import { admin, author, finance, now, PriceDesk, priceUnit, reader, reviewer, taskCommit } from './pull-fixtures.js';
+import {
+  admin,
+  author,
+  finance,
+  merger,
+  now,
+  PriceDesk,
+  prices,
+  priceSchema,
+  priceUnit,
+  reader,
+  reviewer,
+  taskCommit
+} from './pull-fixtures.js';
 
 let operations = 0;
 const operation = () => `preview-reads-${++operations}`;
@@ -180,5 +200,161 @@ describe('US-339 × US-342 草稿、刷新、审核中推送与审核收件箱',
     expect(candidate).toMatchObject({ source: 't-2' });
     const regenerated = await readTeamCandidate(desk.as(reader), pull.pullId, candidate?.candidateId ?? '');
     expect(regenerated.changes).toMatchObject([{ entityId: 't-p', operation: 'insert', after: { amount: 2 } }]);
+  });
+});
+
+/** 只读查询的改动列表还原成增量（两边都按记录位置排序）。 */
+function deltaOf(changes: readonly TeamCandidateChange[]): TeamRecordDelta {
+  const at = ({ namespace, entity, entityId }: TeamCandidateChange, fields: TeamCandidateChange['after']) => ({
+    namespace,
+    entity,
+    entityId,
+    fields: { ...fields }
+  });
+  const of = (operation: TeamCandidateChange['operation']) => changes.filter(change => change.operation === operation);
+  return {
+    inserts: of('insert').map(change => at(change, change.after)),
+    updates: of('update').map(change => ({ before: at(change, change.before), after: at(change, change.after) })),
+    deletes: of('delete').map(change => at(change, change.before))
+  };
+}
+
+/** 装了扩展的价目表：每次读 PR，`mergeBlockers` 都在它的事务里跑一次 `read`，交出读到的（或抛出的）。 */
+async function readingDesk() {
+  let read: ((reads: TeamHookReads) => Promise<unknown>) | null = null;
+  const extension: TeamServerExtension = {
+    mergeBlockers: async ({ reads }) => {
+      await read?.(reads);
+      return [];
+    }
+  };
+  const desk = await new PriceDesk(prices, undefined, extension).open();
+  /** 在读 `pullId` 的事务里跑 `work`；`work` 抛的错照扩展的规矩归类。 */
+  const within = async <T>(pullId: string, work: (reads: TeamHookReads) => Promise<T>): Promise<T> => {
+    const results: T[] = [];
+    read = async reads => void results.push(await work(reads));
+    try {
+      await desk.view(admin, pullId);
+    } finally {
+      read = null;
+    }
+    return results[0];
+  };
+  return { desk, within };
+}
+
+describe('ADMIN-US-290 P-E3：钩子的 readCandidateDelta', () => {
+  it('一键合并：mergeBlockers 与 afterCommand 都读得到同一个事务里刚生成的候选，结果与事件的 delta 逐项相同', async () => {
+    const seen: [string, TeamRecordDelta][] = [];
+    const deltas: TeamRecordDelta[] = [];
+    const extension: TeamServerExtension = {
+      mergeBlockers: async ({ reads, partition }, pull, { candidate }) => {
+        seen.push([
+          'mergeBlockers',
+          await reads.readCandidateDelta(partition, pull.pullId, candidate?.candidateId ?? '')
+        ]);
+        return [];
+      },
+      afterCommand: async ({ reads, partition }, event) => {
+        if (event.command !== 'merge_branch') return;
+        const { pullId, candidateId } = event.result.candidate;
+        seen.push(['afterCommand', await reads.readCandidateDelta(partition, pullId, candidateId)]);
+        deltas.push(...event.steps.flatMap(step => ('delta' in step ? [step.delta] : [])));
+      }
+    };
+    const desk = await new PriceDesk(prices, undefined, extension).open({ stages: [], keepApprovals: false });
+    const mergeBranch = (name: string, head: string) => {
+      const body = { operationId: operation(), sourceRef: `tasks/${name}`, title: name, expectedSourceHead: head };
+      return mergeTeamBranch(desk.as(merger), parseTeamSubmitCommand(body));
+    };
+    await mergeBranch('seed', await desk.task(merger, 'seed', [insert('a'), insert('b')]));
+    // 任务分支从旧的主干头开：主干先往前走一步，三方内容各不相同
+    const head = await desk.task(merger, 'mixed', [
+      priceUnit('update', 'a', { amount: 5 }, { amount: 1 }),
+      priceUnit('delete', 'b', null, { id: 'b', sku: 'b', amount: 1 }),
+      insert('c')
+    ]);
+    await mergeBranch('ahead', await desk.task(merger, 'ahead', [insert('d')]));
+    seen.length = 0;
+    deltas.length = 0;
+    await mergeBranch('mixed', head);
+    const [candidate, merge] = deltas;
+    expect(candidate).toMatchObject({
+      inserts: [{ entityId: 'c' }],
+      updates: [{ before: { fields: { amount: 1 } }, after: { entityId: 'a', fields: { amount: 5 } } }],
+      deletes: [{ entityId: 'b' }]
+    });
+    expect(merge).toEqual(candidate);
+    expect(seen).toEqual([
+      ['mergeBlockers', candidate],
+      ['afterCommand', candidate]
+    ]);
+  });
+
+  it('旧候选：清单换了版本、主干又改了同一条记录、PR 有了新候选之后，仍与只读查询的改动相同；读法不加锁、什么都不写', async () => {
+    const { desk, within } = await readingDesk();
+    await desk.land(author, 'seed', [insert('a')]);
+    await desk.task(author, 't', [priceUnit('update', 'a', { sku: 'A2' }, { sku: 'a' }), insert('b')]);
+    const { pullId } = await desk.create(author, 'tasks/t');
+    const old = await desk.candidate(author, pullId);
+    await desk.land(author, 'later', [priceUnit('update', 'a', { amount: 9 }, { amount: 1 })]);
+    await desk.register(admin, { ...priceSchema, version: 2 });
+    const fresh = await desk.candidate(author, pullId);
+    await desk.view(admin, pullId);
+    const viewing = desk.database.lockLog.at(-1);
+    for (const { candidateId } of [old, fresh]) {
+      const { changes } = await readTeamCandidate(desk.as(reader), pullId, candidateId);
+      const before = structuredClone(desk.database.state);
+      expect(await within(pullId, reads => reads.readCandidateDelta(prices, pullId, candidateId))).toEqual(
+        deltaOf(changes)
+      );
+      expect(changes).toHaveLength(2);
+      expect(desk.database.lockLog.at(-1)).toEqual(viewing);
+      expect(desk.database.state).toEqual(before);
+    }
+  });
+
+  it('不分页：改动超过只读查询一页的条数时照样一次交回全部', async () => {
+    const { desk, within } = await readingDesk();
+    const count = teamCandidateChangePageLimit + 1;
+    await desk.task(
+      author,
+      'big',
+      Array.from({ length: count }, (_item, index) => insert(`r-${index}`))
+    );
+    const { pullId } = await desk.create(author, 'tasks/big');
+    const { candidateId } = await desk.candidate(author, pullId);
+    const page = await readTeamCandidate(desk.as(reader), pullId, candidateId);
+    expect([page.changes.length, page.total]).toEqual([teamCandidateChangePageLimit, count]);
+    const delta = await within(pullId, reads => reads.readCandidateDelta(prices, pullId, candidateId));
+    expect(delta.inserts).toHaveLength(count);
+    expect(new Set(delta.inserts.map(teamRecordKeyText)).size).toBe(count);
+  });
+
+  it('PR 不存在、候选不存在或属于别的 PR：not_found；钩子不接住即 TeamExtensionFault', async () => {
+    const { desk, within } = await readingDesk();
+    const raised = async (name: string) => {
+      await desk.task(author, name, [insert(name)]);
+      const { pullId } = await desk.create(author, `tasks/${name}`);
+      return desk.candidate(author, pullId);
+    };
+    const [mine, other] = [await raised('m'), await raised('o')];
+    const cases = [
+      ['missing', mine.candidateId, { pullId: 'missing' }],
+      [mine.pullId, 'missing', { candidateId: 'missing' }],
+      [mine.pullId, other.candidateId, { candidateId: other.candidateId }]
+    ] as const;
+    for (const [pullId, candidateId, details] of cases) {
+      const caught = await within(mine.pullId, reads =>
+        reads.readCandidateDelta(prices, pullId, candidateId).catch((error: unknown) => error)
+      );
+      expect(caught).toBeInstanceOf(TeamCommitError);
+      expect(caught).toMatchObject({ code: 'not_found', details });
+      const thrown = await within(mine.pullId, reads => reads.readCandidateDelta(prices, pullId, candidateId)).catch(
+        (error: unknown) => error
+      );
+      expect(thrown).toBeInstanceOf(TeamExtensionFault);
+      expect((thrown as TeamExtensionFault).cause).toMatchObject({ code: 'not_found', details });
+    }
   });
 });

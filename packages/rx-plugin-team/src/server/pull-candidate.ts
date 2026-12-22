@@ -314,3 +314,33 @@ export async function teamCandidateDeltaOf(
   if ((await teamDigestOf(delta)) !== candidate.digest) throw inconsistent(candidate, 'digest');
   return delta;
 }
+
+/**
+ * 按标识读一个 PR 的候选并重算它的结果增量：只读查询（`readTeamCandidate()`，US-342）与扩展钩子的 `readCandidateDelta`
+ * （US-334，Admin ADMIN-US-290 E2 的平台后续 P-E3）共用。当前候选、旧候选与同一个事务里刚写下的候选都可以；不加锁、不写。
+ *
+ * @param store - 事务里的存储
+ * @param partition - 分区
+ * @param pullId - PR
+ * @param candidateId - 候选（属于这个 PR）
+ * @returns 候选与它的结果相对目标头的增量（至多 {@link teamCandidateRecordLimit} 条：超过的在生成候选时就被拒了）
+ * @throws {@link TeamCommitError} `not_found`（PR 不存在，或候选不存在、不属于这个 PR）、`ancestry`（`candidate_inconsistent`，见
+ *   {@link teamCandidateDeltaOf}；生成时的 schema 版本不在登记历史里时 `details.reason` 为 `schema`）
+ */
+export async function teamCandidateWithDelta(
+  store: TeamPullStore,
+  partition: TeamCommitPartition,
+  pullId: string,
+  candidateId: string
+): Promise<{ readonly candidate: TeamCandidate; readonly delta: TeamRecordDelta }> {
+  demandCommit(await store.readPull(partition, pullId, false), 'not_found', '数据 PR 不存在', { pullId });
+  const [candidate] = await store.readCandidates(partition, [candidateId]);
+  demandCommit(candidate?.pullId === pullId, 'not_found', '候选不存在', { candidateId });
+  const schema = await store.readSchemaVersion(partition, candidate.schemaVersion);
+  demandCommit(schema, 'ancestry', '候选生成时的 schema 版本不在登记历史里', {
+    problem: 'candidate_inconsistent',
+    candidateId,
+    reason: 'schema'
+  });
+  return { candidate, delta: await teamCandidateDeltaOf(store, partition, schema, candidate) };
+}

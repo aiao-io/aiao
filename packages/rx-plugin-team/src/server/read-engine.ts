@@ -36,7 +36,7 @@ import {
   type TeamPullPageQuery
 } from '../read-protocol.js';
 import { runExtended } from './extension.js';
-import { teamCandidateDeltaOf } from './pull-candidate.js';
+import { teamCandidateWithDelta } from './pull-candidate.js';
 import { callerOf, PullHooks, type TeamPullContext } from './pull-engine.js';
 import type { TeamAppBinding, TeamAuditFilter, TeamPullCursor, TeamPullFilter, TeamPullStore } from './pull-store.js';
 import { resolvedPolicy, teamPullEntries, teamPullStatus } from './pull-view.js';
@@ -343,16 +343,8 @@ export async function readTeamCandidate<X = void>(
   return context.database.transaction(async store => {
     const { partition } = context;
     await callerOf(store, context);
-    demandCommit(await store.readPull(partition, pullId, false), 'not_found', '数据 PR 不存在', { pullId });
-    const [candidate] = await store.readCandidates(partition, [candidateId]);
-    demandCommit(candidate?.pullId === pullId, 'not_found', '候选不存在', { candidateId });
-    const schema = await store.readSchemaVersion(partition, candidate.schemaVersion);
-    demandCommit(schema, 'ancestry', '候选生成时的 schema 版本不在登记历史里', {
-      problem: 'candidate_inconsistent',
-      candidateId,
-      reason: 'schema'
-    });
-    const changes = changesOf(await teamCandidateDeltaOf(store, partition, schema, candidate));
+    const { candidate, delta } = await teamCandidateWithDelta(store, partition, pullId, candidateId);
+    const changes = changesOf(delta);
     demandField(offset === 0 || offset < changes.length, 'cursor');
     const next = offset + limit;
     return {

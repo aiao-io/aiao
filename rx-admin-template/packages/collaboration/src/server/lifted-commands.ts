@@ -48,7 +48,6 @@ import {
   uploadTeamCommits,
   type TeamCommandEvent,
   type TeamCommitPartition,
-  type TeamHookReads,
   type TeamPullContext,
   type TeamPullStore,
   type TeamServerExtension
@@ -94,7 +93,13 @@ import type { RefLock, WorkspaceLoader } from './store.js';
 import { adminKey, pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminErrorOf, adminRefusal, type TeamRefusalFacts } from './team-errors.js';
 import { candidatesOf, reviewsOf, stepsOf } from './team-events.js';
-import { adminTeamExtension, needsHistory, registrationFactsOf, uploadChainRules } from './team-extension.js';
+import {
+  adminTeamExtension,
+  needsHistory,
+  registrationFactsOf,
+  uploadChainRules,
+  type UploadRuleReads
+} from './team-extension.js';
 import { platformResolutionOf, recordIndexOf } from './team-keys.js';
 import {
   approveMergeSteps,
@@ -666,7 +671,7 @@ async function platformResolutions(step: Step, task: Task, resolutions: readonly
 // ———————————————————————————————————————— 各命令 ————————————————————————————————————————
 
 /** 平台存储上扩展钩子读的那几样（不加锁地读 PR）：守卫预检照扩展的写法读版本链与主干。 */
-function readsOf(store: TeamPullStore): TeamHookReads {
+function readsOf(store: TeamPullStore): UploadRuleReads {
   return {
     readTrunk: partition => store.readTrunk(partition),
     readWorkbench: partition => store.readWorkbench(partition),

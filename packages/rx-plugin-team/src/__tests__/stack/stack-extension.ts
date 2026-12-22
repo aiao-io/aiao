@@ -10,7 +10,8 @@
  * `/ext` 的钩子只对应用标识以 `ext-` 开头的分区生效。
  */
 import { demandCommit, TeamCommitError, type TeamCommitPartition } from '../../commit-protocol.js';
-import type { TeamPull } from '../../pull-protocol.js';
+import type { TeamCandidate, TeamPull } from '../../pull-protocol.js';
+import { canonicalJson, type TeamRecordDelta } from '../../pull-records.js';
 import {
   parseTeamCommitUpload,
   pgCommitDatabase,
@@ -171,6 +172,19 @@ const mergeFailures: readonly [string, (app: ExtTx, partition: TeamCommitPartiti
   ]
 ];
 
+/**
+ * 开关 `candidate_delta`：钩子读到的候选增量（`readCandidateDelta`，ADMIN-US-290 E2 的平台后续 P-E3）与事件带的那一份逐项对账，结论
+ * （`same` / `differs`，带改动的条数）记一行审计。
+ */
+async function auditDelta(context: CommandContext, candidate: TeamCandidate, delta: TeamRecordDelta): Promise<void> {
+  const { app, partition, userId, operationId, reads } = context;
+  if (!(await app.flagged(partition, 'candidate_delta'))) return;
+  const read = await reads.readCandidateDelta(partition, candidate.pullId, candidate.candidateId);
+  const verdict = canonicalJson(read) === canonicalJson(delta) ? 'same' : 'differs';
+  const sizes = [read.inserts, read.updates, read.deletes].map(records => records.length);
+  await app.audit(partition, 'candidate_delta', operationId, userId, `${verdict}:${sizes.join('/')}`);
+}
+
 /** 合并之后：记下本事务里平台刚推进的主干头（同一个事务、同一条连接），再按开关出错。 */
 async function afterMerge(
   context: CommandContext,
@@ -178,6 +192,7 @@ async function afterMerge(
 ): Promise<void> {
   const { app, partition, userId, operationId, reads } = context;
   await app.audit(partition, 'merge', operationId, userId, await reads.readHead(partition, event.result.trunk));
+  await auditDelta(context, event.candidate, event.delta);
   for (const [flag, failure] of mergeFailures) if (await app.flagged(partition, flag)) await failure(app, partition);
 }
 
@@ -187,6 +202,7 @@ async function afterCommand(context: CommandContext, event: TeamCommandEvent): P
   if (event.command === 'upload') return afterUpload(context, event);
   if (event.command === 'merge') return afterMerge(context, event);
   await app.audit(partition, event.command, operationId, userId, null);
+  if (event.command === 'candidate') await auditDelta(context, event.result, event.delta);
   if (event.command !== 'create') return undefined;
   const { pullId } = event.result;
   await app.notice(partition, pullId, null, 'create', operationId);

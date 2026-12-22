@@ -34,6 +34,7 @@ import type { TeamMemberState, TeamReviewAggregate } from '../pull-rules.js';
 import type { TeamCommitUploadCommand } from './commit-engine.js';
 import type { TeamCommitRefState } from './commit-store.js';
 import { isPlatformTransient, sqlstateOf, TeamReadOnlyViolation, unavailableOf } from './pg-commit-store.js';
+import { teamCandidateWithDelta } from './pull-candidate.js';
 import type {
   TeamApproveMergeCommand,
   TeamAutoMergeCommand,
@@ -75,6 +76,19 @@ export type TeamHookReads = Pick<
 > & {
   /** 读 PR（不加锁）；没有为 `null` */
   readPull(partition: TeamCommitPartition, pullId: string): Promise<TeamPull | null>;
+  /**
+   * 一个候选的结果相对它绑定的主干头的增量（Admin ADMIN-US-290 E2 的平台后续 P-E3）：与只读查询 `readTeamCandidate()` 同一个重算
+   * （US-342），不分页，至多 `teamCandidateRecordLimit` 条。当前候选、旧候选与这个事务里刚生成的候选都可以；一键合并的
+   * `mergeBlockers` 与 `afterCommand` 由此读到事件里 `delta` 的那一份。每次调用都重算一遍，成本与两侧的改动有关。
+   *
+   * @param partition - 分区
+   * @param pullId - PR
+   * @param candidateId - 候选（属于这个 PR）
+   * @returns 增量，按记录位置排序
+   * @throws {@link TeamCommitError} `not_found`（PR 不存在，或候选不存在、不属于这个 PR）、`ancestry`（`candidate_inconsistent`）；
+   *   钩子不接住它们即 {@link TeamExtensionFault}
+   */
+  readCandidateDelta(partition: TeamCommitPartition, pullId: string, candidateId: string): Promise<TeamRecordDelta>;
 };
 
 /**
@@ -809,7 +823,9 @@ export function hookReadsOf(store: TeamPullStore): TeamHookReads {
     listPulls: (partition, limit) => copy(store.listPulls(partition, limit)),
     readCandidates: (partition, ids) => copy(store.readCandidates(partition, ids)),
     readReviews: (partition, pullId) => copy(store.readReviews(partition, pullId)),
-    readPull: (partition, pullId) => copy(store.readPull(partition, pullId, false))
+    readPull: (partition, pullId) => copy(store.readPull(partition, pullId, false)),
+    readCandidateDelta: async (partition, pullId, candidateId) =>
+      structuredClone((await teamCandidateWithDelta(store, partition, pullId, candidateId)).delta)
   };
 }
 

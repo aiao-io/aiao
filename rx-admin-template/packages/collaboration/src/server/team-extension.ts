@@ -236,7 +236,7 @@ function touchedKeys(units: readonly TeamRecordKey[]): TeamRecordKey[] {
  * 其中碰到已经压缩合并进主干的版本（从已合并的分支另存而来）另记 `carriesMerged`。
  */
 async function chainFacts(
-  reads: TeamHookReads,
+  reads: UploadRuleReads,
   partition: TeamCommitPartition,
   start: string,
   commits: readonly Commit[]
@@ -340,7 +340,7 @@ async function workbenchOf(app: AdminAppStore, partition: TeamCommitPartition) {
 /** 工作台当前版本的 Admin 清单；`schema_meta` 缺了即内部错误。 */
 async function schemaOf(
   app: AdminAppStore,
-  reads: TeamHookReads,
+  reads: UploadRuleReads,
   partition: TeamCommitPartition
 ): Promise<SchemaManifest> {
   const workbench = await reads.readWorkbench(partition);
@@ -383,10 +383,13 @@ async function beforeUpload(
   await uploadChainRules(options, { app, reads, partition, userId }, upload);
 }
 
+/** 上传的规则读得到的平台内容：钩子的读法去掉重算候选的那一种（上传用不到，阶段 C 的守卫预检也就不必在平台存储上补它）。 */
+export type UploadRuleReads = Omit<TeamHookReads, 'readCandidateDelta'>;
+
 /** {@link uploadChainRules} 读写的范围：Admin 存储、平台的读取、分区与上传者。 */
 export interface UploadRuleScope {
   readonly app: AdminAppStore;
-  readonly reads: TeamHookReads;
+  readonly reads: UploadRuleReads;
   readonly partition: TeamCommitPartition;
   readonly userId: string;
 }
