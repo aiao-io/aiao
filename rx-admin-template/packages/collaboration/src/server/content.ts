@@ -2,7 +2,7 @@ import { applyChanges } from '../changes.js';
 import { candidateRecords, sharedRecordsAt, taskRecordsAt } from '../derive.js';
 import { demand, type Records } from '../model.js';
 import { rowAt } from '../records.js';
-import { mergeInputs, traceOf } from './merge-inputs.js';
+import { mergeInputs } from './merge-inputs.js';
 import {
   noFacts,
   type Facts,
@@ -12,6 +12,7 @@ import {
   type SucceedTrace
 } from './plan.js';
 import type { CommitStore } from './store.js';
+import { traceOf } from './team-history.js';
 
 /** 三方输入与重新打开线程要比较的历史预览行（生成合并预览与合并用）。 */
 async function mergeFacts(store: CommitStore, plan: MergeDeclaration): Promise<Pick<Facts, 'inputs' | 'previous'>> {

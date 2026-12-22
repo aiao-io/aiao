@@ -93,13 +93,8 @@ import type { RefLock, WorkspaceLoader } from './store.js';
 import { adminKey, pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminErrorOf, adminRefusal, type TeamRefusalFacts } from './team-errors.js';
 import { candidatesOf, reviewsOf, stepsOf } from './team-events.js';
-import {
-  adminTeamExtension,
-  needsHistory,
-  registrationFactsOf,
-  uploadChainRules,
-  type UploadRuleReads
-} from './team-extension.js';
+import { adminTeamExtension, registrationFactsOf, uploadChainRules, type UploadRuleReads } from './team-extension.js';
+import { needsHistory } from './team-history.js';
 import { platformResolutionOf, recordIndexOf } from './team-keys.js';
 import {
   approveMergeSteps,

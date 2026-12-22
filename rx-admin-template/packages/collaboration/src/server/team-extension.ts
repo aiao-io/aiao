@@ -46,7 +46,6 @@ import {
   type QuotaSettings,
   type Records,
   type SchemaManifest,
-  type Thread,
   type Value
 } from '../model.js';
 import type { OverrideMark } from '../overrides.js';
@@ -56,6 +55,7 @@ import { commitBytes, quotaGuard } from './quota.js';
 import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
 import { adminRefusal, extensionAdminCodes, type ExtensionAdminCode } from './team-errors.js';
 import { candidatesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
+import { needsHistory, touchedKeys, trunkSeqOf } from './team-history.js';
 import { adminChangesOf, adminConflictOf, adminRecordsOf, adminResolutionOf } from './team-keys.js';
 import {
   acceptedChain,
@@ -195,13 +195,9 @@ export async function registrationFactsOf(
   register: { readonly base: string; readonly originBase?: string | null } | null
 ): Promise<RegistrationFacts> {
   if (register === null) return {};
-  const seqOf = async (commitId: string) => {
-    const chain = await reads.readTaskChain(partition, commitId, 0);
-    return chain.kind === 'mainline' && chain.base === commitId ? chain.seq : null;
-  };
-  const base = await seqOf(register.base);
+  const base = await trunkSeqOf(reads, partition, register.base);
   const originBase = register.originBase ?? null;
-  const origin = originBase === null ? null : await seqOf(originBase);
+  const origin = originBase === null ? null : await trunkSeqOf(reads, partition, originBase);
   return { onMain: base !== null, originOnMain: base !== null && origin !== null && origin <= base };
 }
 
@@ -223,12 +219,6 @@ const metaOf = (record: CommitExchangeRecord): CommitMeta => ({
   createdAt: record.createdAt.toISOString(),
   contentFingerprint: record.contentFingerprint
 });
-
-/** 一批变更单元改到的记录位置（去重）。 */
-function touchedKeys(units: readonly TeamRecordKey[]): TeamRecordKey[] {
-  const keys = new Map(units.map(unit => [JSON.stringify([unit.namespace, unit.entity, unit.entityId]), unit]));
-  return [...keys.values()].map(({ namespace, entity, entityId }) => ({ namespace, entity, entityId }));
-}
 
 /**
  * 版本链核对要的已有数据（`acceptedChain()` 的 `ChainFacts`）：命令里已存在的版本；起点沿第一父链到共同起点（主干上的版本）的路径；
@@ -595,24 +585,6 @@ async function touchPull(
     candidateId: change.candidateId === undefined ? meta.candidateId : change.candidateId,
     subscribers: meta.subscribers
   });
-}
-
-/**
- * 新预览要不要读历史预览（见 {@link CandidateHistory}）：来源分支接替过（原起点不是起点），或这条 PR 有已解决、锚定到记录的必须处理讨论。
- * 阶段 C 的命令入口用同一份判断决定要不要先算。
- *
- * @param task - 来源分支
- * @param threads - 这条 PR 的讨论线程
- * @returns 要不要读历史预览
- */
-export function needsHistory(
-  task: Pick<TeamTaskRow, 'base' | 'originBase'>,
-  threads: readonly Pick<Thread, 'required' | 'resolved' | 'candidateId' | 'recordId'>[]
-): boolean {
-  if (task.originBase !== null && task.originBase !== task.base) return true;
-  return threads.some(
-    thread => thread.required && thread.resolved && thread.candidateId !== null && thread.recordId !== null
-  );
 }
 
 /** 新候选的 `candidate_meta`：Admin 形状的选择、冲突、变更与检查，接替过的分支另带覆盖标注（见 {@link CandidateHistory}）。 */
