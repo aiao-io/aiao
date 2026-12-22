@@ -17,13 +17,15 @@ import {
   spaceFeatureState,
   type SpaceFeature
 } from '../space-features.js';
-import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
+import { seedMember, setMember } from './memory.testing.js';
 import { reviewRevision } from './team-rules.js';
 
 /**
  * 功能权限表与引擎授权的契约矩阵（ADMIN-US-242 AC#7，契约 C08「入口所需的权限与命令相同，不得更宽」）：对含查看权的全部 32 种
  * 权限组合，逐功能、逐命令比对「判定纯函数判为可用」与「命令不以 forbidden 拒绝」。做法同 ADMIN-US-224 AC#7 的
- * `caller-grants.integration.spec.ts`，在内存引擎上跑完整的命令流程（加载、规划、预读、执行）。
+ * `caller-grants.integration.spec.ts`，在内存里的整套服务端（`AdminTestStack`）上跑完整的命令流程：走平台的命令由平台的命令入口与常设扩展判，
+ * 其余由 Admin 引擎判。
  *
  * 对象级条件用夹具满足（{@link SpaceFeature.objects}）：受测成员（`actor`）先以管理员预设建好自己的分支、变更请求与讨论，再由管理员把他
  * 调成受测的权限组合；需要别人作者身份的命令（审核、合并、撤销阻塞意见）针对作者（`author`）的变更请求，阻塞意见来自审核者（`critic`）。
@@ -50,9 +52,9 @@ const combinations: readonly Permission[][] = Array.from({ length: 2 ** others.l
   ...others.filter((_, bit) => mask & (1 << bit))
 ]);
 
-/** 一个探针的夹具世界：内存工作区与受测成员的固定对象（分支、变更请求、讨论、待接受的邀请）。 */
+/** 一个探针的夹具世界：内存里的整套服务端与受测成员的固定对象（分支、变更请求、讨论、待接受的邀请）。 */
 interface World {
-  readonly space: MemoryWorkspace;
+  readonly space: AdminTestStack;
   readonly act: (who: Identity, command: Record<string, unknown>) => Promise<Record<string, unknown>>;
 }
 
@@ -148,7 +150,7 @@ function engineRows(features: readonly SpaceFeature[]): SpaceFeature[] {
  * 分支在 `actor-pr` 送审之前合并进了主干（「选择冲突取值」的探针选的就是它）。最后管理员把受测成员调成 `granted`。
  */
 async function world(granted: readonly Permission[]): Promise<World> {
-  const space = MemoryWorkspace.create(
+  const space = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
