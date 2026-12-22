@@ -1,15 +1,17 @@
 /**
  * 接替留痕的服务端部分（ADMIN-US-257 步骤三，AC#2～AC#5 的服务端断言）：生成合并预览时按来源分支的原起点算出「覆盖了主干的更新」并随预览
  * 保存；接替登记在同一事务里算出覆盖处数与「与更新前相比」的三类不一致，写一行只追加的比对，处数进审计；客户端带上自己的原起点或比对结果
- * 被 `parseCommand()` 按多余属性拒绝。在内存引擎上跑完整的命令流程（加载、规划、预读、执行与写回）。
+ * 被 `parseCommand()` 按多余属性拒绝。在内存里的整套服务端（`AdminTestStack`）上跑完整的命令流程：
+ * 推送、送审、合并与预览走平台的命令入口，接替登记由 Admin 引擎执行、经平台改指来源。
  */
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type Records, type Workspace } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace, seedMember } from './memory.testing.js';
+import { seedMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 const admin = person('admin');
@@ -19,7 +21,7 @@ const fresh = (prefix: string) => `${prefix}-${++serial}`;
 const env = () => ({ now: 1000, id: () => fresh('generated') });
 
 async function create() {
-  const workspace = MemoryWorkspace.create(
+  const workspace = AdminTestStack.create(
     {
       teamId: 'team',
       appId: 'assets',
