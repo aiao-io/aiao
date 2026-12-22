@@ -7,7 +7,7 @@ import { CollaborationError, type Command } from '../../src/model.js';
 import { supabaseReadSource } from '../../src/read-source.js';
 import { CollaborationReader, type WorkspaceEntry } from '../../src/reader.js';
 import { parseCommand } from '../../src/server/input.js';
-import { teamCodeTable, type TransportOutcome } from '../../src/team-commands/errors.js';
+import { adminMessages, teamCodeTable, type TransportOutcome } from '../../src/team-commands/errors.js';
 import { isTeamCommandType } from '../../src/team-commands/families.js';
 import { requestFingerprint, type TeamCommandRequest } from '../../src/team-commands/request.js';
 import { adminFailure, parsed } from './commands.js';
@@ -171,16 +171,32 @@ const isUnplaced = (command: Command, error: unknown): command is Extract<Comman
 /** 平台上不会有的实体：选择落在它上面时，平台按「冲突位置已变化」拒绝。 */
 const nowhere = { namespace: 'public', entity: 'Unplaced', field: null, choice: 'source' } as const;
 
+/** 没有带预览的批准：平台的解析不收，翻译在本机就拒绝了。 */
+const isBlindApproval = (command: Command): command is Extract<Command, { type: 'review' }> =>
+  command.type === 'review' && command.decision === 'approve' && command.candidateId === null;
 /**
- * 翻译一条命令。应用见到指向不明的冲突选择就不发了，绕过界面的用例要的却是服务端的裁决：没有权限、不能改状态、修订号不符都先于冲突位置
- * （角色越权的用例就靠它）。这样的选择换成平台上不会有的位置照样发出去，由平台按它的先后拒绝。
+ * 没有带预览的批准换成一条没写原因、也不带预览的退回修改：权限、状态、来源版本、修订号与审核资格的核对是同一串、先后相同，只有最后一步不同，
+ * 批准缺的是预览，它缺的是原因（`team-rules.ts` 的 `reviewGuards()`）。两条都一定被拒，不会写下审核。
+ */
+const unreasoned = { decision: 'request_changes', reason: '' } as const;
+/** 换过的那一条只差原因：写回批准的说法，缺的是预览。 */
+function missingPreview(error: unknown): never {
+  const last = error instanceof CollaborationError && error.code === 'invalid';
+  throw last ? new CollaborationError('candidate', adminMessages.noPreview) : error;
+}
+
+/**
+ * 翻译一条命令。应用见到指向不明的冲突选择、没有带预览的批准就不发了，绕过界面的用例要的却是服务端的裁决：没有权限、不能改状态、修订号
+ * 不符都先于它们（角色越权与审核资格的用例就靠它）。这样的选择换成平台上不会有的位置、这样的批准换成 {@link unreasoned}，照样发出去，
+ * 由平台按它的先后拒绝。
  */
 async function translate(
   route: CommandRoute,
   workspace: WorkspaceEntry,
   command: Command
 ): Promise<TeamCommandRequest> {
-  const request = await route.prepare(workspace, command).catch(async (error: unknown) => {
+  const sent = isBlindApproval(command) ? { ...command, ...unreasoned } : command;
+  const request = await route.prepare(workspace, sent).catch(async (error: unknown) => {
     if (!isUnplaced(command, error)) throw error;
     const unresolved = await route.prepare(workspace, { ...command, resolutions: [] });
     const entityId = command.resolutions[0].key.split('/')[0];
@@ -223,7 +239,8 @@ export async function teamCall(
     // 服务端收到的是 JSON：没有取值的键不在里面
     const received = parseCommand(JSON.parse(JSON.stringify(command)));
     const request = await requestFor(caller, workspace, received, () => translate(route, at, received));
-    return { status: 200, body: await route.send(at, received, request) };
+    const answer = route.send(at, received, request);
+    return { status: 200, body: await (isBlindApproval(received) ? answer.catch(missingPreview) : answer) };
   } catch (error) {
     const raw = foreign();
     if (raw !== null) return raw();

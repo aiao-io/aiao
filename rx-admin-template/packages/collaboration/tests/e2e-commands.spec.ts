@@ -20,7 +20,7 @@ import {
 import { teamCall, tokenCaller, type TeamCaller } from '../e2e/support/team-commands.js';
 import { taskCommit } from '../src/commit.testing.js';
 import { candidateSummary, locatedIssues } from '../src/derive.js';
-import { type Identity, type Records, type Stage } from '../src/model.js';
+import { type Identity, type QuotaSettings, type Records, type Stage } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { assetSchema, diffAssets } from '../src/schema.testing.js';
 import { commitStoreOf, directPolicy, headOf, loadedState, reviewPolicy } from '../src/server/admin-desk.testing.js';
@@ -324,11 +324,11 @@ function placeholders(root: string) {
 }
 
 /** 旧的命令入口：同一个处理函数，后面是内存工作台的引擎。 */
-function oldEntry(policy: TeamMergePolicy): { side: Side; engine: MemoryWorkspace } {
+function oldEntry(policy: TeamMergePolicy, quota: QuotaSettings): { side: Side; engine: MemoryWorkspace } {
   const env = () => ({ now: Date.now(), id: () => randomUUID() });
   const { teamId, appId } = deskPartition;
   const seed = { teamId, appId, name: '资产', bootstrapKey: 'seed', admin: person(admin), schema: assetSchema };
-  const engine = MemoryWorkspace.create(seed, env());
+  const engine = MemoryWorkspace.create(seed, env(), { quota });
   engine.state.policy = { version: 1, stages: structuredClone(policy.stages) as Stage[] };
   for (const id of [owner, colleague]) seedMember(engine.state, person(id), rolePresets.editor);
   for (const id of [reviewer, second]) seedMember(engine.state, person(id), rolePresets.reviewer);
@@ -370,8 +370,8 @@ interface Posted {
   readonly body: string | null;
 }
 /** 平台的命令入口，经 {@link teamCall} 发；只读投影的几样从内存里照同样的规则读出来。 */
-async function platformEntry(policy: TeamMergePolicy) {
-  const entry = await adminEntry({ policy });
+async function platformEntry(policy: TeamMergePolicy, quota: QuotaSettings = defaultQuota) {
+  const entry = await adminEntry({ policy, quota });
   const { desk, root, state } = entry;
   desk.database.member(deskPartition.teamId, viewer, rolePresets.viewer);
   const { email } = person(viewer);
@@ -456,9 +456,9 @@ async function platformEntry(policy: TeamMergePolicy) {
 /** 一条命令：各边的版本标识不同，按那一边此刻的状态写。 */
 type Written = (side: Side) => Sent | Promise<Sent>;
 /** 两边同一段历史：同样的人发同样的命令，状态与正文都要相同。 */
-async function twins(policy: TeamMergePolicy = reviewPolicy) {
-  const old = oldEntry(policy);
-  const now = await platformEntry(policy);
+async function twins(policy: TeamMergePolicy = reviewPolicy, quota: QuotaSettings = defaultQuota) {
+  const old = oldEntry(policy, quota);
+  const now = await platformEntry(policy, quota);
   /** 两边各发一次并比对；`operationId` 不给时每次新的。 */
   const both = async (userId: string, written: Written, operationId = randomUUID()): Promise<Reply> => {
     const expected = await old.side.send(userId, await written(old.side), operationId);
@@ -492,6 +492,31 @@ function push(userId: string, branch: string, before: Records, after: Records): 
     };
   };
 }
+/** 写明版本标识、作者、父版本与登记信息的上传：绕过界面的用例这样发，内容是一条新的分类。 */
+const uploading =
+  (
+    taskId: string,
+    from: (side: Side) => string,
+    {
+      id = `${taskId}-v${++versions}`,
+      author = owner,
+      register = false
+    }: { id?: string; author?: string; register?: boolean }
+  ): Written =>
+  side => {
+    const parent = from(side);
+    const changes = diffAssets({}, { z1: category('别处') });
+    const commits = [taskCommit({ id, parent, authorId: author, message: '别处', changes })];
+    return {
+      type: 'upload',
+      taskId,
+      expectedHead: parent,
+      commits,
+      register: register ? { name: taskId, base: parent } : null
+    };
+  };
+const trunkHead = (side: Side): string => side.head(trunkRef)!;
+const headA = (side: Side): string => side.head(taskRef('a'))!;
 const described = (branch: string) => ({ taskId: branch, title: branch, description: '说明' });
 const submit =
   (branch: string): Written =>
@@ -510,6 +535,10 @@ const review =
     const { candidateId, expectedSource } = await side.preview('pr-a');
     return { type: 'review', prId: 'pr-a', candidateId, expectedSource, decision, reason: '看过了', expectedRevision };
   };
+/** 没有带预览的批准：应用不会发，绕过界面的用例会。 */
+const blindApproval =
+  (changed: Sent = {}): Written =>
+  async side => ({ ...(await review('approve')(side)), candidateId: null, ...changed });
 const merge: Written = async side => ({ type: 'merge', prId: 'pr-a', ...(await side.preview('pr-a')) });
 const approveMerge =
   (branch: string): Written =>
@@ -531,6 +560,14 @@ const candidate =
   () => ({ type: 'candidate', prId: 'pr-a', expectedRevision, resolutions });
 
 const category = (name: string, description = '说明') => ({ entity: 'AssetCategory', fields: { name, description } });
+/** 两个有先后的审批阶段，各指定一人。 */
+const stagedPolicy: TeamMergePolicy = {
+  ...reviewPolicy,
+  stages: [
+    { id: 'first', name: '初审', minimum: 1, reviewers: [reviewer], after: [] },
+    { id: 'second', name: '复核', minimum: 1, reviewers: [second], after: ['first'] }
+  ]
+};
 const start: Records = { c1: category('电脑'), c2: category('配件') };
 
 /** 送审一条干净的变更请求 `pr-a`。 */
@@ -548,6 +585,17 @@ async function conflicted({ done }: Twins) {
   await done(owner, submit('trunk'));
   await done(merger, approveMerge('trunk'));
   await done(owner, submit('a'));
+}
+
+/** `pr-a` 与主干没有冲突，但有一条分类的名称是空白：合并后的检查不通过。 */
+async function unchecked({ done }: Twins) {
+  await done(owner, push(owner, 'a', {}, { ...start, d1: category('  ') }));
+  await done(owner, submit('a'));
+}
+/** `a` 已合并进主干。 */
+async function mergedAlready(at: Twins) {
+  await submitted(at);
+  await at.done(merger, approveMerge('a'));
 }
 
 afterEach(() => {
@@ -710,6 +758,7 @@ describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与
     candidate: candidate([]),
     'candidate（指向不明的位置）': candidate([{ key: 'bypass/$record', choice: 'source' }]),
     review: review('approve'),
+    'review（批准却没有带预览）': blindApproval(),
     dismiss: () => ({ type: 'dismiss', prId: 'pr-a', reviewerId: second, reason: '已核对', expectedRevision: 0 }),
     merge,
     approve_merge: approveMerge('a'),
@@ -733,7 +782,7 @@ describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与
   });
 
   /** 审核者能做的：审核，与刷新已过期的预览（还没过期时另有一句，见下面的表）。 */
-  const reviewing = ['review', 'candidate'];
+  const reviewing = ['review', 'review（批准却没有带预览）', 'candidate'];
   it.each(wellFormedNames.filter(name => !reviewing.includes(name)))(
     '%s：只有审核权限的成员越权，一样拒绝',
     async name => {
@@ -744,21 +793,28 @@ describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与
     }
   );
 
-  it.each(['merge_branch', 'review', 'dismiss', 'merge', 'approve_merge', 'auto_merge', 'policy'])(
-    '%s：编辑者对自己的分支越权，一样拒绝',
-    async name => {
-      const at = await twins();
-      await submitted(at);
-      const reply = await at.both(owner, wellFormed[name]);
-      expect(reply).toMatchObject({ status: 403, body: { error: 'forbidden' } });
-    }
-  );
+  it.each([
+    'merge_branch',
+    'review',
+    'review（批准却没有带预览）',
+    'dismiss',
+    'merge',
+    'approve_merge',
+    'auto_merge',
+    'policy'
+  ])('%s：编辑者对自己的分支越权，一样拒绝', async name => {
+    const at = await twins();
+    await submitted(at);
+    const reply = await at.both(owner, wellFormed[name]);
+    expect(reply).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+  });
 
   const gone = { prId: 'gone', candidateId: 'gone', expectedSource: 'gone' };
   /** 其余的拒绝：谁在什么状态上发了哪条。 */
   const refusals: readonly {
     readonly name: string;
     readonly policy?: TeamMergePolicy;
+    readonly quota?: QuotaSettings;
     readonly setup?: (at: Twins) => Promise<unknown>;
     readonly userId: string;
     readonly command: Written;
@@ -810,6 +866,34 @@ describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与
       userId: merger,
       command: review('approve'),
       reply: { status: 403, body: { error: 'forbidden', message: '不能审核自己的变更请求' } }
+    },
+    {
+      name: '没有带预览的批准：不是审核人选的先以没有资格拒绝',
+      setup: async ({ done }) => {
+        await done(merger, push(merger, 'a', {}, start));
+        await done(merger, submit('a'));
+      },
+      userId: merger,
+      command: blindApproval(),
+      reply: { status: 403, body: { error: 'forbidden', message: '不能审核自己的变更请求' } }
+    },
+    {
+      name: '没有带预览的批准：来源版本过期',
+      userId: reviewer,
+      command: blindApproval({ expectedSource: 'gone' }),
+      reply: { status: 409, body: { error: 'stale' } }
+    },
+    {
+      name: '没有带预览的批准：审核的修订号过期',
+      userId: reviewer,
+      command: blindApproval({ expectedRevision: 3 }),
+      reply: { status: 409, body: { error: 'stale', details: { current: 0 } } }
+    },
+    {
+      name: '没有带预览的批准：别的都对，缺的是预览',
+      userId: reviewer,
+      command: blindApproval(),
+      reply: { status: 409, body: { error: 'candidate', message: '尚未生成最终合并预览，检查未通过' } }
     },
     {
       name: '主干保护的版本过期',
@@ -872,6 +956,128 @@ describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与
       userId: reviewer,
       command: review('approve'),
       reply: { status: 409, body: { error: 'conflict' } }
+    },
+    {
+      name: '批准一份检查不通过的预览',
+      setup: unchecked,
+      userId: reviewer,
+      command: review('approve'),
+      reply: { status: 409, body: { error: 'checks' } }
+    },
+    {
+      name: '合并一份有冲突的预览',
+      setup: conflicted,
+      userId: merger,
+      command: merge,
+      reply: { status: 409, body: { error: 'conflict' } }
+    },
+    {
+      name: '合并一份检查不通过的预览',
+      setup: unchecked,
+      userId: merger,
+      command: merge,
+      reply: { status: 409, body: { error: 'checks' } }
+    },
+    {
+      name: '后一个阶段的审核人抢在前一个阶段之前批准',
+      policy: stagedPolicy,
+      userId: second,
+      command: review('approve'),
+      reply: { status: 409, body: { error: 'stage', message: '前置审批阶段尚未完成' } }
+    },
+    {
+      name: '不在任何阶段名单里的人批准',
+      policy: stagedPolicy,
+      userId: merger,
+      command: review('approve'),
+      reply: { status: 403, body: { error: 'forbidden', message: '你不在任何审批阶段的审核人名单里' } }
+    },
+    {
+      name: '推送到别人的分支',
+      userId: colleague,
+      command: uploading('a', headA, { author: colleague }),
+      reply: { status: 403, body: { error: 'forbidden' } }
+    },
+    {
+      name: '推送到别人的分支，还带着登记信息',
+      userId: colleague,
+      command: async side => ({
+        ...(await uploading('a', headA, { author: colleague })(side)),
+        register: { name: 'a', base: trunkHead(side) }
+      }),
+      reply: { status: 403, body: { error: 'forbidden' } }
+    },
+    {
+      name: '以不在主干历史上的版本为起点登记分支',
+      userId: colleague,
+      command: uploading('off', headA, { author: colleague, register: true }),
+      reply: { status: 409, body: { error: 'ancestry', message: '分支的起点不在主干的历史上' } }
+    },
+    {
+      name: '版本的作者写成别人',
+      userId: colleague,
+      command: uploading('forged', trunkHead, { author: owner, register: true }),
+      reply: { status: 403, body: { error: 'forbidden' } }
+    },
+    {
+      name: '已上传过的版本标识配上不同的内容',
+      setup: ({ done }) => done(owner, uploading('b', trunkHead, { id: 'taken', register: true })),
+      userId: owner,
+      command: async side => {
+        const changes = diffAssets({}, { z2: category('不同的内容') });
+        const parent = trunkHead(side);
+        const commits = [taskCommit({ id: 'taken', parent, authorId: owner, message: '不同的内容', changes })];
+        return { type: 'upload', taskId: 'c', expectedHead: parent, commits, register: { name: 'c', base: parent } };
+      },
+      reply: { status: 409, body: { error: 'idempotency' } }
+    },
+    {
+      name: '一个版本都不带的推送',
+      userId: owner,
+      command: side => ({ type: 'upload', register: null, taskId: 'a', expectedHead: headA(side), commits: [] }),
+      reply: { status: 409, body: { error: 'invalid' } }
+    },
+    {
+      name: '推送到不存在的分支',
+      userId: owner,
+      command: uploading('gone', trunkHead, {}),
+      reply: { status: 409, body: { error: 'not_found' } }
+    },
+    {
+      name: '推送到已合并的分支',
+      setup: mergedAlready,
+      userId: owner,
+      command: uploading('a', headA, {}),
+      reply: { status: 409, body: { error: 'state', message: '此分支已合并，请新建分支' } }
+    },
+    {
+      name: '以已合并的分支为起点登记',
+      setup: mergedAlready,
+      userId: owner,
+      command: uploading('b', headA, { register: true }),
+      reply: { status: 409, body: { error: 'ancestry', message: '分支的起点不在主干的历史上' } }
+    },
+    {
+      name: '重开已合并的变更请求',
+      setup: mergedAlready,
+      userId: owner,
+      command: prState('review', 1),
+      reply: { status: 409, body: { error: 'state', message: '已合并的变更请求不能重开' } }
+    },
+    {
+      name: '推送超出本人的份额',
+      quota: { ...defaultQuota, versions: 5, share: 20 },
+      userId: owner,
+      command: uploading('b', trunkHead, { register: true }),
+      reply: { status: 409, body: { error: 'limit', details: { item: 'member-versions', used: 1, quota: 1 } } }
+    },
+    {
+      name: '主干版本数已达配额时推送',
+      quota: { ...defaultQuota, versions: 1, share: 100 },
+      setup: mergedAlready,
+      userId: colleague,
+      command: uploading('b', trunkHead, { author: colleague, register: true }),
+      reply: { status: 409, body: { error: 'limit', details: { item: 'versions', used: 1, quota: 1 } } }
     },
     {
       name: '审核者刷新一份还没过期的预览',
@@ -942,11 +1148,18 @@ describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与
     }
   ];
 
-  it.each(refusals)('$name', async ({ policy, setup = submitted, userId, command, reply }) => {
-    const at = await twins(policy);
+  it.each(refusals)('$name', async ({ policy, quota, setup = submitted, userId, command, reply }) => {
+    const at = await twins(policy, quota);
     await setup(at);
     const received = await at.both(userId, command);
     expect(received).toMatchObject(reply);
+  });
+
+  it('没有带预览的批准被拒：审核没有被记下，之后按原来的修订号照样能批准', async () => {
+    const at = await twins();
+    await submitted(at);
+    expect(await at.both(reviewer, blindApproval())).toMatchObject({ status: 409, body: { error: 'candidate' } });
+    await at.done(reviewer, review('approve', 0));
   });
 
   it('修订号过期：用例给的原样到了服务端，只发一次', async () => {
