@@ -431,7 +431,7 @@ pnpm nx run admin-collaboration:test-deno
 | `backup-drill`                       | `us270-ac11-backup-drill.json`                       | 待填：表数、序列数与结果                               |
 | `e2e:guard`                          | 制品里没有，另外跑（另起一次性栈）                   | 待填：运行编号与结果                                   |
 | `sql-templates-parity`               | 制品里没有，另外跑                                   | 待填：运行编号与结果                                   |
-| `test-deno`                          | 制品里没有，另外跑                                   | 待填：运行编号与结果                                   |
+| `test-deno`                          | 制品里没有，另外跑（runner 上没有装 Deno，在本机跑） | 待填：对应哪个 commit、日期与结果                      |
 | `benchmark-growth`、`benchmark-edge` | `us270-growth.json`、`us270-ac7-edge-resource.json`  | 待填：各档是否在预算之内                               |
 
 ## 9. 与真实 Supabase 云的差异
