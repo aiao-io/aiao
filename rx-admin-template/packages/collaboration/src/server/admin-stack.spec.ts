@@ -490,6 +490,29 @@ describe('上传的版本按记录此刻所属的实体核对', () => {
     expect(state.tasks['b'].head).toBe(expectedHead);
   });
 
+  it('新增的记录与主干上另一种实体的一条是同一个标识，而那一条没人改过：同样以 invalid 拒绝，什么都没写', async () => {
+    const { stack, state, act } = await withCategory();
+    const expectedHead = state.head;
+    await act({ type: 'task', id: 'b', name: 'b', expectedHead });
+    const [namespace, entity, entityId] = ['assets', 'Asset', 'one'];
+    const patch = { name: 'laptop' };
+    const changes = [{ namespace, entity, entityId, operation: 'insert' as const, patch, inversePatch: null }];
+    const commits = [taskCommit({ id: 'b-1', parent: expectedHead, authorId: admin.id, message: 'b-1', changes })];
+    const upload = act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
+    await expect(upload).rejects.toMatchObject(mismatch);
+    expect(state.tasks['b'].head).toBe(expectedHead);
+    expect(stack.store.record('b-1')).toBeUndefined();
+  });
+
+  it('同一次推送里先删掉那一条、再以它的标识新增另一种实体：照常收下', async () => {
+    const { state, act, version } = await withCategory();
+    const expectedHead = state.head;
+    await act({ type: 'task', id: 'b', name: 'b', expectedHead });
+    const commits = [await version('b-1', expectedHead, { one: { entity: 'Asset', fields: { name: 'laptop' } } })];
+    await act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
+    expect(state.tasks['b'].head).toBe('b-1');
+  });
+
   it('父链也断了的，照引擎的先后先报父链', async () => {
     const { act, branch } = await withCategory();
     const expectedHead = await branch('b', category('one', 'renamed'));
@@ -509,26 +532,6 @@ describe('上传的版本按记录此刻所属的实体核对', () => {
 });
 
 describe('已知缺口', () => {
-  // 记录以标识为键，引擎因此不收「新增的记录原来已存在」的上传，不管原来那条属于哪种实体（`changes.ts` 的 `applyVerified()`）。平台以命名空间、
-  // 实体与主键为键，扩展的 `chainFacts()` 只按上传与历史里写到的实体读主干，读不到一条没人改过的、同一个标识的别种实体的记录。产品里的标识是
-  // 各自生成的 UUID，自己拼请求才会遇到；收下之后这条分支能送审、批准，合并时以内部错误失败，主干不受影响。读法改成覆盖清单里的全部实体
-  // （或平台能按标识读）之后这条会变红：改成断言以 invalid 拒绝
-  it('上传新增的记录与主干上另一种实体的记录是同一个标识：照收了，没有以 invalid 拒绝', async () => {
-    const { state, act, branch, submit, approval, merge } = scene();
-    await branch('a', category('one'));
-    await submit('a');
-    await act(approval('pr-a'), reviewer);
-    await act(merge('pr-a'));
-    const expectedHead = state.head;
-    await act({ type: 'task', id: 'b', name: 'b', expectedHead });
-    const [namespace, entity, entityId] = ['assets', 'Asset', 'one'];
-    const patch = { name: 'laptop' };
-    const changes = [{ namespace, entity, entityId, operation: 'insert' as const, patch, inversePatch: null }];
-    const commits = [taskCommit({ id: 'b-1', parent: expectedHead, authorId: admin.id, message: 'b-1', changes })];
-    await act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
-    expect(state.tasks['b'].head).toBe('b-1');
-  });
-
   // 来源链与它名下的变更请求、审核记录、讨论要按标识一次读完，往返次数与深度无关（ADMIN-US-262 的技术笔记，
   // RV-01a239c809df74599b501219fa5b274d）。守卫是这么读的；放行之后，扩展的合并阻塞（`team-extension.ts` 的 `lineageRows()` 与
   // `lineageBlocking()`）又逐条分支、逐条变更请求各读一遍，都在持有团队行锁的事务里。改成一次读完之后这条会变红：删掉它，在

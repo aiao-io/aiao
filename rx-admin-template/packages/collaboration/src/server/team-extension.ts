@@ -40,6 +40,7 @@ import {
   type Member,
   type PullRequest,
   type Records,
+  type SchemaManifest,
   type Workspace
 } from '../model.js';
 import { taskRef } from '../team-commands/request.js';
@@ -164,6 +165,15 @@ const metaOf = (record: CommitExchangeRecord): CommitMeta => ({
 });
 
 /**
+ * 新增的记录在清单的每种实体里的位置：Admin 的记录以标识为键，这个标识不论在哪种实体里已经有一条，都不能再新增；平台以命名空间、实体与
+ * 主键为键，要逐种实体去读。
+ */
+const insertedKeys = ({ entities }: SchemaManifest, units: readonly ChangeSet[]): TeamRecordKey[] =>
+  units
+    .filter(unit => unit.operation === 'insert')
+    .flatMap(({ entityId }) => entities.map(({ namespace, entity }) => ({ namespace, entity, entityId })));
+
+/**
  * 版本链核对要的已有数据（`acceptedChain()` 的 `ChainFacts`）：命令里已存在的版本；起点沿第一父链到共同起点（主干上的版本）的路径；
  * 新版本改到的记录在起点时的内容——主干头的内容按共同起点之后的合并倒回去，再接上任务分支自己的版本。找不到可信共同起点时内容为 null，
  * 其中碰到已经压缩合并进主干的版本（从已合并的分支另存而来）另记 `carriesMerged`。
@@ -171,6 +181,7 @@ const metaOf = (record: CommitExchangeRecord): CommitMeta => ({
 async function chainFacts(
   reads: UploadRuleReads,
   partition: TeamCommitPartition,
+  schema: SchemaManifest,
   start: string,
   commits: readonly Commit[]
 ) {
@@ -192,7 +203,7 @@ async function chainFacts(
   // 记录以标识为键，实体可以换过（删掉再以同一个标识新增）：历史里的单元把它写成别的实体时，主干上的也按那种实体读，
   // 它在起点时属于哪种实体才还原得对，写错实体的上传由版本链的核对拒绝。通常第一遍就读全。
   // 还原失败不是上传的错，不换成拒绝：推送没有锁主干，两次读取之间恰好有合并提交时也会对不上，按内部错误回答，重试即可
-  let keys = touchedKeys([...units, ...own]);
+  let keys = touchedKeys([...units, ...own, ...insertedKeys(schema, units)]);
   for (;;) {
     const content: Records = adminRecordsOf(await reads.readRecords(partition, keys));
     const merged = relevant(await reads.readMainlineAfter(partition, chain.seq));
@@ -280,7 +291,8 @@ export async function uploadChainRules(
 ): Promise<void> {
   const { app, reads, partition, userId } = scope;
   const user = { id: userId, email: '', verified: true };
-  const chain = await chainFacts(reads, partition, upload.expectedHead, upload.commits);
+  const schema = await schemaOf(app, reads, partition);
+  const chain = await chainFacts(reads, partition, schema, upload.expectedHead, upload.commits);
   const fresh = upload.commits.filter(commit => !chain.existing.has(commit.commitId));
   const workbench = await workbenchOf(app, partition);
   const usage = {
@@ -289,7 +301,6 @@ export async function uploadChainRules(
     memberUsage: { [userId]: await app.memberUsage(partition, userId) }
   };
   guarded(() => quotaGuard(usage, userId, fresh, options.quota));
-  const schema = await schemaOf(app, reads, partition);
   guarded(() => acceptedChain({ schema }, user, upload.expectedHead, upload.commits, chain));
 }
 
