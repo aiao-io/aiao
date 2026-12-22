@@ -7,6 +7,8 @@ import type { Records } from '../../src/model.js';
 import { fixtures, roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
 import { exchangeCommit } from '../support/api.js';
 import { bearerFetch, memberCall } from '../support/members.js';
+import { isTeamCommand, teamCall, tokenCaller } from '../support/team-commands.js';
+import type { StackKeys } from '../support/types.js';
 
 /**
  * 混合写入（ADMIN-EPIC-011）各故事里「绕过界面」的验收：在全栈用例的一次性栈上，以真实账号经网关直接请求 PostgREST
@@ -139,17 +141,35 @@ async function memberCommand(
   return result.body;
 }
 
-/** 经命令入口提交一条协作命令（与浏览器同一条写路径），期望成功。 */
+/**
+ * 发一条协作命令：走平台的十三种（ADMIN-US-290 阶段 E2）经支持层的 {@link teamCall} 发到平台的团队路由，其余发到命令入口；交回状态与正文
+ * 的读法相同。
+ */
+async function sendCommand(
+  request: APIRequestContext,
+  actor: Session,
+  workspace: RoleSpace & StackKeys,
+  body: Record<string, unknown>
+): Promise<{ status(): number; text(): Promise<string> }> {
+  const data = { ...body, operationId: randomUUID() };
+  if (isTeamCommand(body)) {
+    const reply = await teamCall(tokenCaller(request, actor.token, workspace), workspace, data);
+    return { status: () => reply.status, text: async () => JSON.stringify(reply.body) };
+  }
+  return request.post(
+    `/collaboration-api/workspaces/${encodeURIComponent(workspace.teamId)}/${encodeURIComponent(workspace.appId)}/commands`,
+    { headers: { authorization: `Bearer ${actor.token}` }, data }
+  );
+}
+
+/** 提交一条协作命令（与浏览器同一条写路径），期望成功。 */
 async function command(
   request: APIRequestContext,
   actor: Session,
-  workspace: RoleSpace,
+  workspace: RoleSpace & StackKeys,
   body: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  const response = await request.post(
-    `/collaboration-api/workspaces/${encodeURIComponent(workspace.teamId)}/${encodeURIComponent(workspace.appId)}/commands`,
-    { headers: { authorization: `Bearer ${actor.token}` }, data: { ...body, operationId: randomUUID() } }
-  );
+  const response = await sendCommand(request, actor, workspace, body);
   const text = await response.text();
   expect(response.status(), `${String(body['type'])}: ${text}`).toBe(200);
   return JSON.parse(text) as Record<string, unknown>;
@@ -164,7 +184,8 @@ async function mergeCatalog(
   before: Records,
   after: Records
 ) {
-  const workbench = fixture.workbench;
+  const { supabaseUrl, supabaseKey } = fixture;
+  const workbench = { ...fixture.workbench, supabaseUrl, supabaseKey };
   const [{ head }] = await gateway.rows<{ head: string }>(
     admin,
     `admin_workspaces?team_id=eq.${workbench.teamId}&app_id=eq.${workbench.appId}&select=head`

@@ -4,6 +4,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { diffRecords } from '../src/changes.js';
 import { fixtures } from './fixtures.js';
 import { bearerFetch, isMemberCommand, memberCall } from './support/members.js';
+import { isTeamCommand, teamCall, tokenCaller } from './support/team-commands.js';
 
 /**
  * 已部署目标上 PostgREST 层的 RLS 验收（ADMIN-US-217 AC#5，对应 `read-projections.integration.spec.ts` 的数据库矩阵）：
@@ -74,7 +75,8 @@ async function signIn(fixture: Fixture, account: Account): Promise<{ client: Sup
 }
 /**
  * 提交命令（与浏览器同一条写路径）：成员与邀请的六种命令经部署栈的 PostgREST 调平台的 `rx_team_*` RPC（ADMIN-US-290 阶段 M，支持层的
- * `memberCall`），其余经部署出的静态站点的 `/collaboration-api/*` 改写发往命令入口。
+ * `memberCall`），走平台的十三种（阶段 E2，支持层的 `teamCall`）与其余的经部署出的静态站点的 `/collaboration-api/*` 改写发往平台的团队路由
+ * 与命令入口。
  */
 function commandsOf(stack: { supabaseUrl: string; supabaseKey: string }) {
   return async (
@@ -83,8 +85,12 @@ function commandsOf(stack: { supabaseUrl: string; supabaseKey: string }) {
     workspace: { teamId: string; appId: string },
     command: Record<string, unknown>
   ) => {
-    if (isMemberCommand(command)) {
-      const result = await memberCall(bearerFetch(token), stack, workspace.teamId, command);
+    if (isMemberCommand(command) || isTeamCommand(command)) {
+      const operationId = crypto.randomUUID();
+      const result =
+        isMemberCommand(command) ?
+          await memberCall(bearerFetch(token), stack, workspace.teamId, command)
+        : await teamCall(tokenCaller(request, token, stack), workspace, { ...command, operationId });
       expect(result.status, JSON.stringify(result.body)).toBe(200);
       return result.body;
     }
