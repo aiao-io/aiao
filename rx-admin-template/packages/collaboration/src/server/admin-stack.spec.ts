@@ -247,12 +247,14 @@ describe('命令的去向（AdminTestStack.run）', () => {
     await branch('a', category('one'));
     await submit('a');
     const { lastCalls } = stack;
+    const recorded = stack.database.lastCalls;
     expect(lastCalls[0]).toBe('lockTeam');
     expect(lastCalls.at(-1)).toBe('writePullReceipt');
     // 平台的写法、Admin 附表的写法与由 Admin 存储建出的加载器的读法都在里面
     expect(lastCalls).toEqual(expect.arrayContaining(['insertCandidate', 'putCandidateMeta', 'loader', 'taskPrIds']));
     await act({ type: 'rename_task', taskId: 'a', name: 'B', expectedRevision: 0 });
-    expect(stack.lastCalls).toBe(lastCalls);
+    expect(stack.database.lastCalls).toBe(recorded);
+    expect(stack.lastCalls).toEqual(lastCalls);
   });
 
   it('同时发出的命令依次执行，各自看到前一条写下的', async () => {

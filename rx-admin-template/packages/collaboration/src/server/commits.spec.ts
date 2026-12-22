@@ -17,7 +17,7 @@ import { AdminTestStack } from './admin-stack.testing.js';
 import { execute, plan } from './engine.js';
 import { parseCommand } from './input.js';
 import { MemoryWorkspace } from './memory.testing.js';
-import { readsOf, storeCalls } from './store-calls.testing.js';
+import { readsOf } from './store-calls.testing.js';
 import { acceptedChain } from './team-rules.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
@@ -200,7 +200,6 @@ describe('retransmitted commits', () => {
       b: category('B'),
       c: category('C')
     });
-    const calls = storeCalls(workspace);
     const { versions } = workspace.state.memberUsage[admin.id];
     await act(workspace, {
       type: 'fork',
@@ -211,6 +210,7 @@ describe('retransmitted commits', () => {
       commits: [first, second, extra]
     });
     expect(workspace.state.tasks['f'].head).toBe('x3');
+    const calls = workspace.database.lastAdminCalls;
     const written = calls.filter(call => call.name === 'insertCommits').map(call => call.args[1] as Commit[]);
     expect(written.map(records => records.map(record => record.commitId))).toEqual([['x3']]);
     expect(workspace.state.memberUsage[admin.id].versions).toBe(versions + 1);
@@ -404,9 +404,8 @@ describe('upload cost', () => {
       message: 'one more',
       changes: diffAssets(content, { ...content, extra: category('Extra') })
     });
-    const calls = storeCalls(workspace);
     await act(workspace, { type: 'upload', register: null, taskId: 't', expectedHead: head, commits: [last] });
-    return readsOf(calls);
+    return readsOf(workspace.database.lastCalls);
   }
   it('uploading one more commit does a constant number of queries; rows grow only with the task chain since its base', async () => {
     const short = await readsForOneMoreCommit(3);
@@ -451,12 +450,11 @@ describe('candidates and merges are stored as changes relative to the target', (
         ...many('twin', index => category(`Kept ${index}`))
       };
       await started(workspace, 'edit', [changed]);
-      const calls = storeCalls(workspace);
       const expectedSource = workspace.state.tasks['edit'].head;
       const submit = { type: 'submit', id: 'pr-edit', taskId: 'edit', title: 'edit', description: '', expectedSource };
       const { candidateId } = await act(workspace, submit);
       const { checks } = workspace.state.candidates[String(candidateId)];
-      return { calls: readsOf(calls).calls, checks };
+      return { calls: workspace.lastCalls, checks };
     };
     const one = await reads(1);
     const many = await reads(12);
@@ -471,7 +469,6 @@ describe('candidates and merges are stored as changes relative to the target', (
     delete edited['c4'];
     edited['fresh'] = category('Fresh');
     await started(workspace, 'edit', [edited]);
-    const calls = storeCalls(workspace);
     const stateBefore = JSON.stringify(workspace.state).length;
     const merged = await merge(workspace, 'edit');
     const stored = workspace.state.candidates[workspace.state.prs['pr-edit'].candidateId!];
@@ -489,7 +486,7 @@ describe('candidates and merges are stored as changes relative to the target', (
     expect(workspace.state).not.toHaveProperty('records');
     // 状态只多出这次合并涉及的几条记录（PR、候选的变更、审计），与共享分支里的 1000 条记录无关
     expect(JSON.stringify(workspace.state).length - stateBefore).toBeLessThan(20_000);
-    const applied = calls.filter(call => call.name === 'writeRecords');
+    const applied = workspace.database.lastCalls.filter(call => call.name === 'writeRecords');
     expect(applied).toHaveLength(1);
     const [, upserts, deletes] = applied[0].args as [unknown, TeamRecordKey[], TeamRecordKey[]];
     expect(upserts.map(record => record.entityId).sort()).toEqual(['c1', 'c2', 'c3', 'fresh']);

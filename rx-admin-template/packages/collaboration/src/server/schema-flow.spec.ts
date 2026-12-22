@@ -9,7 +9,7 @@ import { assetSchema } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
 import type { EngineOptions } from './engine.js';
 import { seedMember } from './memory.testing.js';
-import { readsOf, storeCalls } from './store-calls.testing.js';
+import { readsOf } from './store-calls.testing.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 const editor: Identity = { id: 'editor', email: 'editor@example.test', verified: true };
@@ -425,9 +425,8 @@ describe('读取量只与改动有关', () => {
       target: 'shared'
     });
     await act(workspace, { type: 'pr_state', prId: 'pr-edit', status: 'review', expectedRevision: 0 });
-    const calls = storeCalls(workspace);
     const result = await act(workspace, { type: 'candidate', prId: 'pr-edit', expectedRevision: 1, resolutions: [] });
-    const candidate = readsOf(calls);
+    const candidate = readsOf(workspace.database.lastCalls);
     const stored = await workspace.candidate(admin, String(result['candidateId']));
     expect(stored.checks.map(check => `${check.recordId}.${check.field}`)).toEqual(['m3a.projectId', 'm3b.projectId']);
     // 与在完整的合并结果上检查相同
@@ -445,7 +444,6 @@ describe('读取量只与改动有关', () => {
       const { workspace, records } = await populated(count);
       await started(workspace, 'edit', [{ ...records, p0: project('Changed', { code: 'C0' }) }]);
       const candidate = await candidateOf(workspace, 'edit');
-      const calls = storeCalls(workspace);
       await act(workspace, {
         type: 'merge',
         prId: 'pr-edit',
@@ -453,7 +451,7 @@ describe('读取量只与改动有关', () => {
         expectedSource: candidate.source,
         expectedTarget: candidate.target
       });
-      return readsOf(calls);
+      return readsOf(workspace.database.lastCalls);
     };
     const small = await reads(100);
     expect(await reads(1000)).toEqual(small);
@@ -473,7 +471,6 @@ describe('读取量只与改动有关', () => {
           p5: project('Five', { code: 'C5', budget: 7 })
         }
       );
-      const calls = storeCalls(workspace);
       await act(workspace, {
         type: 'upload',
         register: null,
@@ -481,7 +478,7 @@ describe('读取量只与改动有关', () => {
         expectedHead: first.commitId,
         commits: [next]
       });
-      return readsOf(calls);
+      return readsOf(workspace.database.lastCalls);
     };
     const few = await reads(2);
     expect(await reads(40)).toEqual(few);

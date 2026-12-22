@@ -1,11 +1,8 @@
 /**
- * @fileoverview 记下整套服务端（`AdminTestStack`）上的命令对存储的每次调用（测试用，ADMIN-US-290 阶段 E2，T46）：平台与 Admin 两边存储的方法各对应
+ * @fileoverview 记下整套服务端（`AdminTestStack`）上的命令对存储的每次调用（测试用，由它的内存库接上，ADMIN-US-290 阶段 E2，T46）：平台与 Admin 两边存储的方法各对应
  * PostgreSQL 上的一次往返（或固定的几次），用来断言读取成本不随历史、主干记录与别的分支增长，以及写了哪些行。
  */
-import type { TeamAppBinding, TeamTaskChain } from '@aiao/rx-plugin-team/server';
-import { vi } from 'vitest';
-import type { AdminTestStack } from './admin-stack.testing.js';
-import type { AdminCommandStore } from './team-app-store.js';
+import type { TeamTaskChain } from '@aiao/rx-plugin-team/server';
 
 /** 对存储的一次调用。 */
 export interface StoreCall {
@@ -18,52 +15,31 @@ export interface StoreCall {
 }
 
 /**
- * 从现在起记下命令在事务里对平台与 Admin 两边存储的每次调用；由 Admin 的存储建出的加载器也记。
+ * 每次调用都记进 `calls` 的存储，其余照常；由它建出的加载器同样记着。
  *
- * @param stack - 整套服务端
- * @returns 各次调用，按发出的先后；之后的命令接着往里加，每条命令之前清空用 `length = 0`
- *
- * @example
- * ```ts
- * const calls = storeCalls(stack);
- * await stack.run(admin, command, env());
- * readsOf(calls).records; // 读到的主干记录数
- * ```
+ * @param store - 平台或 Admin 的存储
+ * @param calls - 记到这里，按发出的先后
+ * @returns 同样的存储
  */
-export function storeCalls({ database }: AdminTestStack): StoreCall[] {
-  const calls: StoreCall[] = [];
-  const recorded = <T extends object>(store: T): T =>
-    new Proxy(store, {
-      get(target, name) {
-        const value: unknown = Reflect.get(target, name, target);
-        if (typeof value !== 'function') return value;
-        return (...args: readonly unknown[]) => {
-          const result: unknown = Reflect.apply(value, target, args);
-          if (name === 'loader') return recorded(result as object);
-          const call = { name: String(name), args, result };
-          calls.push(call);
-          if (!(result instanceof Promise)) return result;
-          return result.then((answer: unknown) => {
-            call.result = answer;
-            return answer;
-          });
-        };
-      }
-    });
-  const bound = (app: TeamAppBinding<AdminCommandStore>) => ({
-    read: () => recorded(app.read()),
-    write: () => recorded(app.write())
+export function recordedStore<T extends object>(store: T, calls: StoreCall[]): T {
+  return new Proxy(store, {
+    get(target, name) {
+      const value: unknown = Reflect.get(target, name, target);
+      if (typeof value !== 'function') return value;
+      return (...args: readonly unknown[]) => {
+        const call = { name: String(name), args, result: undefined as unknown };
+        calls.push(call);
+        const result: unknown = Reflect.apply(value, target, args);
+        call.result = result;
+        if (name === 'loader') return recordedStore(result as object, calls);
+        if (!(result instanceof Promise)) return result;
+        return result.then((answer: unknown) => {
+          call.result = answer;
+          return answer;
+        });
+      };
+    }
   });
-  // 走平台的命令开自己的事务，Admin 自己的命令绑在 Admin 持有的事务上
-  const transaction = database.transaction.bind(database);
-  vi.spyOn(database, 'transaction').mockImplementation(work =>
-    transaction((store, app) => work(recorded(store), bound(app)))
-  );
-  const boundTransaction = database.boundTransaction.bind(database);
-  vi.spyOn(database, 'boundTransaction').mockImplementation(work =>
-    boundTransaction((inner, store, app) => work(inner, recorded(store), bound(app)))
-  );
-  return calls;
 }
 
 /** 一段调用读了多少（{@link readsOf}）。 */
@@ -81,8 +57,14 @@ export interface StoreReads {
 /**
  * 一段调用读了多少版本与主干记录。
  *
- * @param calls - {@link storeCalls} 记下的调用
+ * @param calls - 记下的调用（`AdminTestStack.database` 的 `lastCalls`）
  * @returns 方法名与读到的行数
+ *
+ * @example
+ * ```ts
+ * await stack.run(admin, command, env());
+ * readsOf(stack.database.lastCalls).records; // 这条命令读到的主干记录数
+ * ```
  */
 export function readsOf(calls: readonly StoreCall[]): StoreReads {
   const rows = (...names: string[]) =>
