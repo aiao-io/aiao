@@ -16,4 +16,5 @@ export * from './multi-tab.js';
 export * from './realtime.js';
 export * from './scripts.js';
 export * from './session.js';
+export * from './team-commands.js';
 export * from './types.js';

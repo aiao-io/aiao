@@ -9,6 +9,21 @@ import { errorStatus } from '../../src/model.js';
  * 只管传输：地址、请求体里的命令类型与上传内容、注入失败时服务端那一侧的响应形状。断言留在用例里。
  */
 
+/**
+ * 把请求拿回的状态码与正文解析为 JSON。正文不是 JSON（如网关返回的 HTML 错误页）时带上请求、状态码与正文开头报错，
+ * 而不是抛出无从定位的 SyntaxError。
+ */
+export function parsed<T>(
+  label: string,
+  { status, text }: { status: number; text: string }
+): { status: number; body: T } {
+  try {
+    return { status, body: JSON.parse(text) as T };
+  } catch {
+    throw new Error(`${label} 返回 ${status}，正文不是 JSON：${text.slice(0, 200)}`);
+  }
+}
+
 /** 读请求用到的部分（用例的假请求也只给这些）。 */
 type SentRequest = Pick<Request, 'url' | 'method' | 'postDataJSON'>;
 /** 命令请求体里用到的字段：旧入口的 `type`；平台路由的 `meta.admin.type`；上传两边都带幂等键与版本。 */
@@ -106,8 +121,12 @@ function platformFailure({ error, message, details = {} }: CommandError) {
   const [code, status] = extensionErrors[error];
   return { status, body: { error: code, message, details: { ...details, problem: `ext:${error}` } } };
 }
-/** 协作命令入口答出这个错误时的状态与正文：内部错误是 500（不经 `errorStatus`），其余按 Admin 的状态表。 */
-function adminFailure({ error, message, details = {} }: CommandError) {
+/**
+ * 协作命令入口答出这个错误时的状态与正文：内部错误是 500（不经 `errorStatus`），其余按 Admin 的状态表。
+ *
+ * @param failure - Admin 的错误码、说明与详情
+ */
+export function adminFailure({ error, message, details = {} }: Omit<CommandError, 'error'> & { error: string }) {
   return { status: error === 'internal' ? 500 : errorStatus(error), body: { error, message, details } };
 }
 /**

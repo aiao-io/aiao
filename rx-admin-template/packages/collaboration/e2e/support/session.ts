@@ -190,15 +190,6 @@ export async function whileOffline<T>(page: Page, during: () => Promise<T>): Pro
     await page.context().setOffline(false);
   }
 }
-/** 页面里当前登录的账号：读全局会话（Supabase 会话存在 localStorage），没有会话时报错。 */
-export async function currentAccount(page: Page): Promise<{ id: string; email: string }> {
-  return page.evaluate(() => {
-    const key = Object.keys(localStorage).find(item => item.startsWith('admin-collaboration-auth:'));
-    if (!key) throw new Error('Missing authenticated test session');
-    const session = JSON.parse(localStorage.getItem(key)!) as { user: { id: string; email: string } };
-    return { id: session.user.id, email: session.user.email };
-  });
-}
 /** 把本机记录里有未推送修改的分支的「最早未推送时间」挪到 `days` 天前（模拟修改已停留多日）。 */
 export async function ageUnpushed(page: Page, days: number) {
   await page.evaluate(days => {

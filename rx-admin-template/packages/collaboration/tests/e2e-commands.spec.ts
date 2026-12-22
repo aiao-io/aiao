@@ -1,6 +1,8 @@
-import type { Page, Request, Route } from '@playwright/test';
-import { describe, expect, it } from 'vitest';
-import { exchangeRows } from '../e2e/support/api.js';
+import type { TeamMergePolicy, TeamPullView } from '@aiao/rx-plugin-team';
+import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, exchangeRows } from '../e2e/support/api.js';
 import {
   commandRoutes,
   commandTypeIn,
@@ -15,7 +17,24 @@ import {
   uploadBodyOf,
   type CommandErrorCode
 } from '../e2e/support/commands.js';
+import { teamCall, tokenCaller, type TeamCaller } from '../e2e/support/team-commands.js';
+import { taskCommit } from '../src/commit.testing.js';
+import { candidateSummary, locatedIssues } from '../src/derive.js';
+import { type Identity, type Records, type Stage } from '../src/model.js';
+import { rolePresets } from '../src/roles.js';
+import { assetSchema, diffAssets } from '../src/schema.testing.js';
+import { commitStoreOf, directPolicy, headOf, loadedState, reviewPolicy } from '../src/server/admin-desk.testing.js';
+import { Labels, relabel } from '../src/server/command-golden.testing.js';
+import { commandHandler } from '../src/server/handler.js';
+import { MemoryWorkspace, seedMember } from '../src/server/memory.testing.js';
+import { defaultQuota } from '../src/server/quota.js';
+import { adminKey } from '../src/server/team-app-store.js';
+import { adminEntry } from '../src/server/team-entry.testing.js';
 import { adminRefusal, extensionAdminCodes } from '../src/server/team-errors.js';
+import { completeResult } from '../src/server/team-finish.testing.js';
+import { deskMembers, deskPartition, trunkRef } from '../src/server/team-server.testing.js';
+import { teamCommandTypes } from '../src/team-commands/families.js';
+import { taskRef } from '../src/team-commands/request.js';
 
 /**
  * 全栈用例的命令支持层（`e2e/support/commands.ts`，ADMIN-US-290 阶段 E2，D-49 第 3 项，待产品负责人确认）：客户端改发平台的团队路由
@@ -265,5 +284,926 @@ describe('回执与版本下载（e2e 支持层）', () => {
         args: { p_team_id: 'team-1', p_app_id: 'app-1', p_ref: 'shared', p_after: 'root', p_limit: 100 }
       }
     ]);
+  });
+});
+
+// ———————————————————————————————————— 走平台的命令（teamCall） ————————————————————————————————————
+
+const { owner, colleague, reviewer, second, merger, admin } = deskMembers;
+/** 不是成员的账号。 */
+const stranger = 'u-stranger';
+/** 只读成员。 */
+const viewer = 'u-viewer';
+const base = '/collaboration-api';
+const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
+
+type Reply = Awaited<ReturnType<typeof teamCall>>;
+type Sent = Record<string, unknown>;
+/** 同一段历史的一边：旧的命令入口，或平台的命令入口。 */
+interface Side {
+  /** 发一条命令，交回状态与正文，服务端生成的标识与时刻换成占位 */
+  send(userId: string, command: Sent, operationId: string): Promise<Reply>;
+  /** 主干或一条分支此刻的头；还没有这条分支为 null */
+  head(ref: string): string | null;
+  /** 一条变更请求当前的合并预览与它的两个版本 */
+  preview(prId: string): Promise<{ candidateId: string; expectedSource: string; expectedTarget: string }>;
+}
+/** 换成占位：各边服务端生成的标识按出现的先后编号，两边因此同名。 */
+function placeholders(root: string) {
+  const labels = new Labels();
+  labels.set(root, '<root>');
+  const generated = (value: unknown): void => {
+    if (typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(value)) labels.next('id', value);
+    if (value === null || typeof value !== 'object') return;
+    for (const [, item] of Object.entries(value).sort(([a], [b]) => (a < b ? -1 : Number(a > b)))) generated(item);
+  };
+  return ({ status, body }: Reply): Reply => {
+    generated(body);
+    return { status, body: relabel(body, labels, new Set()) as Sent };
+  };
+}
+
+/** 旧的命令入口：同一个处理函数，后面是内存工作台的引擎。 */
+function oldEntry(policy: TeamMergePolicy): { side: Side; engine: MemoryWorkspace } {
+  const env = () => ({ now: Date.now(), id: () => randomUUID() });
+  const { teamId, appId } = deskPartition;
+  const seed = { teamId, appId, name: '资产', bootstrapKey: 'seed', admin: person(admin), schema: assetSchema };
+  const engine = MemoryWorkspace.create(seed, env());
+  engine.state.policy = { version: 1, stages: structuredClone(policy.stages) as Stage[] };
+  for (const id of [owner, colleague]) seedMember(engine.state, person(id), rolePresets.editor);
+  for (const id of [reviewer, second]) seedMember(engine.state, person(id), rolePresets.reviewer);
+  seedMember(engine.state, person(merger), rolePresets.merger);
+  seedMember(engine.state, person(viewer), rolePresets.viewer);
+  const handler = commandHandler({
+    repository: { operation: (user, _team, _app, command) => engine.run(user, command, env()) },
+    identities: { verify: async token => person(token) },
+    origins: [],
+    publicConfig: { supabaseUrl: 'http://localhost', supabaseKey: 'anon', quota: defaultQuota },
+    onError: error => void console.error(error)
+  });
+  const named = placeholders(engine.state.root);
+  const side: Side = {
+    send: async (userId, command, operationId) => {
+      const response = await handler(
+        new Request(`http://localhost${base}/workspaces/${teamId}/${appId}/commands`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${userId}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ ...command, operationId })
+        })
+      );
+      return named({ status: response.status, body: (await response.json()) as Sent });
+    },
+    head: ref =>
+      ref === trunkRef ? engine.state.head : (engine.state.tasks[ref.slice('tasks/'.length)]?.head ?? null),
+    preview: async prId => {
+      const { id, source, target } = engine.state.candidates[engine.state.prs[prId].candidateId!];
+      return { candidateId: id, expectedSource: source, expectedTarget: target };
+    }
+  };
+  return { side, engine };
+}
+
+/** 发到平台的一次请求。 */
+interface Posted {
+  readonly method: string;
+  readonly path: string;
+  readonly body: string | null;
+}
+/** 平台的命令入口，经 {@link teamCall} 发；只读投影的几样从内存里照同样的规则读出来。 */
+async function platformEntry(policy: TeamMergePolicy) {
+  const entry = await adminEntry({ policy });
+  const { desk, root, state } = entry;
+  desk.database.member(deskPartition.teamId, viewer, rolePresets.viewer);
+  const { email } = person(viewer);
+  const permissions = [...rolePresets.viewer];
+  state().members[adminKey(deskPartition, viewer)] = { id: viewer, email, permissions, generation: 1, active: true };
+  const posted: Posted[] = [];
+  /** 换掉下一次请求的回答。 */
+  const answers: ((deliver: () => Promise<Response>) => Promise<Response>)[] = [];
+  const prefix = `${base}/teams/${deskPartition.teamId}/apps/${deskPartition.appId}/`;
+  /** 只读投影只给成员看。 */
+  const visible = <T>(userId: string, value: T): T | null =>
+    Object.hasOwn(state().members, adminKey(deskPartition, userId)) ? value : null;
+  const callerOf = (userId: string): TeamCaller => ({
+    userId,
+    base,
+    fetcher: async (input, init) => {
+      const url = String(input);
+      expect(url.startsWith(prefix), url).toBe(true);
+      posted.push({ method: init!.method!, path: url.slice(prefix.length), body: (init!.body as string) ?? null });
+      const headers = new Headers(init!.headers);
+      headers.set('authorization', `Bearer ${desk.server.tokenOf(userId)}`);
+      const deliver = () => desk.server.fetch(url.replace(base, desk.server.url), { ...init, headers });
+      const answer = init!.method === 'POST' ? answers.shift() : undefined;
+      return answer === undefined ? deliver() : answer(deliver);
+    },
+    reads: {
+      receipt: async () => {
+        throw new Error('teamCall does not look up receipts');
+      },
+      refHead: async (_workspace, ref) => visible(userId, desk.head(ref)),
+      pullRequest: async (_workspace, prId) => {
+        const { prs } = await loadedState(desk, loader => loader.prs([prId]));
+        return visible(userId, prs[prId] ?? null);
+      },
+      candidateSummary: async (_workspace, id) =>
+        candidateSummary((await loadedState(desk, loader => loader.candidates([id]))).candidates[id]),
+      reviewBranch: async (_workspace, taskId) => {
+        const { tasks } = await loadedState(desk, loader => loader.task(taskId, 'none'));
+        const { ownerId, pastOwners, versionAuthors } = tasks[taskId];
+        return { ownerId, pastOwners, versionAuthors };
+      },
+      issueRecords: async (_workspace, source, ids, unique = []) => {
+        const shared = { head: headOf(desk, trunkRef), root };
+        const query = { schema: assetSchema, ids, unique };
+        return { schema: assetSchema, ...(await locatedIssues(await commitStoreOf(desk), shared, source, query)) };
+      }
+    }
+  });
+  const audit = () => state().audit[adminKey(deskPartition)] ?? [];
+  const named = placeholders(root);
+  const side: Side = {
+    send: async (userId, command, operationId) => {
+      const before = audit().length;
+      const { status, body } = await teamCall(callerOf(userId), deskPartition, { ...command, operationId });
+      // 平台的结果里主干保护只留修订号，全文在这条命令的审计里：补上再比，另外的差异都看得见
+      const written = audit().slice(before);
+      const complete = status === 200 && written.length > 0;
+      return named({
+        status,
+        body:
+          complete ?
+            completeResult(
+              body,
+              written.map(({ event }) => event)
+            )
+          : body
+      });
+    },
+    head: ref => desk.head(ref),
+    preview: async prId => {
+      const { candidate } = await desk.get<TeamPullView>(admin, `pulls/${prId}`);
+      return {
+        candidateId: candidate!.candidateId,
+        expectedSource: candidate!.source,
+        expectedTarget: candidate!.target
+      };
+    }
+  };
+  return { ...entry, side, callerOf, posted, answers, posts: () => posted.filter(({ method }) => method === 'POST') };
+}
+
+/** 一条命令：各边的版本标识不同，按那一边此刻的状态写。 */
+type Written = (side: Side) => Sent | Promise<Sent>;
+/** 两边同一段历史：同样的人发同样的命令，状态与正文都要相同。 */
+async function twins(policy: TeamMergePolicy = reviewPolicy) {
+  const old = oldEntry(policy);
+  const now = await platformEntry(policy);
+  /** 两边各发一次并比对；`operationId` 不给时每次新的。 */
+  const both = async (userId: string, written: Written, operationId = randomUUID()): Promise<Reply> => {
+    const expected = await old.side.send(userId, await written(old.side), operationId);
+    const received = await now.side.send(userId, await written(now.side), operationId);
+    expect(received).toEqual(expected);
+    return received;
+  };
+  /** 铺垫：两边都要成功。 */
+  const done = async (userId: string, written: Written): Promise<Sent> => {
+    const { status, body } = await both(userId, written);
+    expect(status, JSON.stringify(body)).toBe(200);
+    return body;
+  };
+  return { old, now, both, done };
+}
+type Twins = Awaited<ReturnType<typeof twins>>;
+
+let versions = 0;
+/** 推送：分支还没有时登记它，起点是主干头；`before` 与 `after` 是分支头与新版本的内容。两边的版本标识相同。 */
+function push(userId: string, branch: string, before: Records, after: Records): Written {
+  const id = `${branch}-v${++versions}`;
+  return side => {
+    const head = side.head(taskRef(branch));
+    const parent = head ?? side.head(trunkRef)!;
+    return {
+      type: 'upload',
+      taskId: branch,
+      expectedHead: parent,
+      commits: [taskCommit({ id, parent, authorId: userId, message: branch, changes: diffAssets(before, after) })],
+      register: head === null ? { name: branch, base: parent } : null
+    };
+  };
+}
+const described = (branch: string) => ({ taskId: branch, title: branch, description: '说明' });
+const submit =
+  (branch: string): Written =>
+  side => ({
+    type: 'submit',
+    id: `pr-${branch}`,
+    ...described(branch),
+    expectedSource: side.head(taskRef(branch))
+  });
+const mergeBranch =
+  (branch: string): Written =>
+  side => ({ type: 'merge_branch', ...described(branch), expectedSource: side.head(taskRef(branch)) });
+const review =
+  (decision: 'approve' | 'request_changes', expectedRevision = 0): Written =>
+  async side => {
+    const { candidateId, expectedSource } = await side.preview('pr-a');
+    return { type: 'review', prId: 'pr-a', candidateId, expectedSource, decision, reason: '看过了', expectedRevision };
+  };
+const merge: Written = async side => ({ type: 'merge', prId: 'pr-a', ...(await side.preview('pr-a')) });
+const approveMerge =
+  (branch: string): Written =>
+  async side => ({
+    type: 'approve_merge',
+    prId: `pr-${branch}`,
+    ...(await side.preview(`pr-${branch}`)),
+    reason: '',
+    expectedRevision: 0
+  });
+const prState =
+  (status: 'draft' | 'review' | 'closed', expectedRevision: number): Written =>
+  () => ({ type: 'pr_state', prId: 'pr-a', status, expectedRevision });
+const autoMerge =
+  (enabled: boolean, expectedRevision: number): Written =>
+  () => ({ type: 'auto_merge', prId: 'pr-a', enabled, expectedRevision });
+const candidate =
+  (resolutions: readonly Sent[], expectedRevision = 0): Written =>
+  () => ({ type: 'candidate', prId: 'pr-a', expectedRevision, resolutions });
+
+const category = (name: string, description = '说明') => ({ entity: 'AssetCategory', fields: { name, description } });
+const start: Records = { c1: category('电脑'), c2: category('配件') };
+
+/** 送审一条干净的变更请求 `pr-a`。 */
+async function submitted({ done }: Twins) {
+  await done(owner, push(owner, 'a', {}, start));
+  await done(owner, submit('a'));
+}
+/** 主干上有 {@link start}，`pr-a` 与主干在 `c1` 的说明上冲突；提交它的人有合并权，能批准别人的。 */
+async function conflicted({ done }: Twins) {
+  await done(owner, push(owner, 'seed', {}, start));
+  await done(owner, submit('seed'));
+  await done(merger, approveMerge('seed'));
+  await done(owner, push(owner, 'a', start, { ...start, c1: category('电脑', '甲') }));
+  await done(owner, push(owner, 'trunk', start, { ...start, c1: category('电脑', '乙') }));
+  await done(owner, submit('trunk'));
+  await done(merger, approveMerge('trunk'));
+  await done(owner, submit('a'));
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同', () => {
+  /** 每种命令成功的一遍：铺垫，再是谁发的哪几条。 */
+  const accepted: readonly {
+    readonly type: string;
+    readonly policy?: TeamMergePolicy;
+    readonly run: (at: Twins) => Promise<void>;
+  }[] = [
+    {
+      type: 'upload',
+      run: async ({ done }) => {
+        await submitted({ done } as Twins);
+        const body = await done(owner, push(owner, 'a', start, { ...start, c1: category('电脑', '改过') }));
+        expect(body).toMatchObject({ taskId: 'a', preview: { prId: 'pr-a', conflictCount: 0 } });
+      }
+    },
+    {
+      type: 'pr',
+      run: async ({ done }) => {
+        await done(owner, push(owner, 'a', {}, start));
+        await done(owner, () => ({ type: 'pr', id: 'pr-a', ...described('a'), target: 'shared' }));
+      }
+    },
+    {
+      type: 'submit',
+      run: async at => {
+        await submitted(at);
+        await at.done(owner, push(owner, 'b', {}, { b1: category('显示器') }));
+        await at.done(owner, () => ({ type: 'pr', id: 'pr-b', ...described('b'), target: 'shared' }));
+        // 送审一条草稿：原地转为待审核
+        expect(await at.done(owner, submit('b'))).toMatchObject({ prId: 'pr-b', revision: 1 });
+      }
+    },
+    {
+      type: 'merge_branch',
+      policy: directPolicy,
+      run: async ({ done }) => {
+        await done(merger, push(merger, 'a', {}, start));
+        await done(merger, mergeBranch('a'));
+      }
+    },
+    {
+      type: 'pr_state',
+      run: async at => {
+        await submitted(at);
+        await at.done(owner, prState('draft', 0));
+        await at.done(owner, prState('closed', 1));
+        await at.done(owner, prState('review', 2));
+      }
+    },
+    {
+      type: 'candidate',
+      run: async at => {
+        await conflicted(at);
+        await at.done(owner, candidate([{ key: 'c1/description', choice: 'source' }]));
+        await at.done(owner, candidate([{ key: 'c1/description', choice: 'custom', value: '丙' }], 1));
+      }
+    },
+    {
+      type: 'review',
+      run: async at => {
+        await submitted(at);
+        await at.done(reviewer, review('request_changes'));
+        await at.done(reviewer, review('approve', 1));
+      }
+    },
+    {
+      type: 'dismiss',
+      run: async at => {
+        await submitted(at);
+        await at.done(reviewer, review('request_changes'));
+        const dismiss = { type: 'dismiss', prId: 'pr-a', reviewerId: reviewer, reason: '已核对', expectedRevision: 1 };
+        await at.done(admin, () => dismiss);
+      }
+    },
+    {
+      type: 'merge',
+      run: async at => {
+        await submitted(at);
+        await at.done(reviewer, review('approve'));
+        await at.done(merger, merge);
+      }
+    },
+    {
+      type: 'approve_merge',
+      run: async at => {
+        await submitted(at);
+        await at.done(merger, approveMerge('a'));
+      }
+    },
+    {
+      type: 'auto_merge',
+      run: async at => {
+        await submitted(at);
+        await at.done(merger, autoMerge(true, 0));
+        await at.done(merger, autoMerge(false, 1));
+        await at.done(merger, autoMerge(true, 2));
+        // 满足条件的批准触发自动合并
+        expect(await at.done(reviewer, review('approve'))).toHaveProperty('autoMerged');
+      }
+    },
+    {
+      type: 'policy',
+      run: async ({ now, done }) => {
+        await done(admin, () => ({ type: 'policy', stages: [], expectedVersion: 1 }));
+        await done(admin, () => ({ type: 'policy', stages: reviewPolicy.stages, expectedVersion: 2 }));
+        // 有审批阶段、没写要不要保留批准：先读一次工作台
+        expect(now.posted.map(({ method, path }) => `${method} ${path}`)).toEqual([
+          'POST workbench/policy',
+          'GET workbench',
+          'POST workbench/policy'
+        ]);
+      }
+    }
+  ];
+
+  it.each(accepted)('$type：成功的结果相同，都发到平台的路由', async ({ type, policy, run }) => {
+    const at = await twins(policy);
+    await run(at);
+    const types = at.now.posts().map(({ path, body }) => commandTypeIn(platform(path), JSON.parse(body!)));
+    expect(types).toContain(type);
+  });
+
+  it('不开页面的用例的那一串：建草稿、转为待审核、改主干保护、重新生成预览再合并，各步的结果相同', async () => {
+    const { done } = await twins();
+    await done(admin, push(admin, 'a', {}, start));
+    await done(admin, () => ({ type: 'pr', id: 'pr-a', ...described('a'), target: 'shared' }));
+    await done(admin, prState('review', 0));
+    await done(admin, () => ({ type: 'policy', stages: [], expectedVersion: 1 }));
+    await done(admin, candidate([], 1));
+    await done(admin, merge);
+  });
+
+  it('上面的表加上数据模式正好是走平台的十三种；数据模式只由部署登记，两边同样拒绝', async () => {
+    expect([...accepted.map(({ type }) => type), 'schema']).toEqual([...teamCommandTypes]);
+    const { both, now } = await twins();
+    const reply = await both(admin, () => ({ type: 'schema', schema: assetSchema, expectedVersion: 1 }));
+    expect(reply).toEqual({
+      status: 403,
+      body: { error: 'forbidden', message: '数据模式只由部署登记', details: {} }
+    });
+    expect(now.posted).toEqual([]);
+  });
+});
+
+describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同', () => {
+  /** 送审了 `pr-a` 之后每种命令的一条合格的写法，换谁发都是同一条。 */
+  const wellFormed: Readonly<Record<string, Written>> = {
+    'upload（登记新分支）': push(owner, 'n', {}, { n1: category('新') }),
+    'upload（已有的分支）': push(owner, 'a', start, { ...start, c1: category('改过') }),
+    pr: () => ({ type: 'pr', id: 'pr-n', ...described('a'), target: 'shared' }),
+    submit: side => ({ type: 'submit', id: 'pr-n', ...described('a'), expectedSource: side.head('tasks/a') }),
+    merge_branch: mergeBranch('a'),
+    pr_state: prState('closed', 0),
+    candidate: candidate([]),
+    'candidate（指向不明的位置）': candidate([{ key: 'bypass/$record', choice: 'source' }]),
+    review: review('approve'),
+    dismiss: () => ({ type: 'dismiss', prId: 'pr-a', reviewerId: second, reason: '已核对', expectedRevision: 0 }),
+    merge,
+    approve_merge: approveMerge('a'),
+    auto_merge: autoMerge(true, 0),
+    policy: () => ({ type: 'policy', stages: reviewPolicy.stages, expectedVersion: 1 })
+  };
+  const wellFormedNames = Object.keys(wellFormed);
+
+  it.each(wellFormedNames)('%s：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是', async name => {
+    const at = await twins();
+    await submitted(at);
+    const reply = await at.both(stranger, wellFormed[name]);
+    expect(reply).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+  });
+
+  it.each(wellFormedNames)('%s：只读成员越权，一样拒绝', async name => {
+    const at = await twins();
+    await submitted(at);
+    const reply = await at.both(viewer, wellFormed[name]);
+    expect(reply).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+  });
+
+  /** 审核者能做的：审核，与刷新已过期的预览（还没过期时另有一句，见下面的表）。 */
+  const reviewing = ['review', 'candidate'];
+  it.each(wellFormedNames.filter(name => !reviewing.includes(name)))(
+    '%s：只有审核权限的成员越权，一样拒绝',
+    async name => {
+      const at = await twins();
+      await submitted(at);
+      const reply = await at.both(reviewer, wellFormed[name]);
+      expect(reply).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+    }
+  );
+
+  it.each(['merge_branch', 'review', 'dismiss', 'merge', 'approve_merge', 'auto_merge', 'policy'])(
+    '%s：编辑者对自己的分支越权，一样拒绝',
+    async name => {
+      const at = await twins();
+      await submitted(at);
+      const reply = await at.both(owner, wellFormed[name]);
+      expect(reply).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+    }
+  );
+
+  const gone = { prId: 'gone', candidateId: 'gone', expectedSource: 'gone' };
+  /** 其余的拒绝：谁在什么状态上发了哪条。 */
+  const refusals: readonly {
+    readonly name: string;
+    readonly policy?: TeamMergePolicy;
+    readonly setup?: (at: Twins) => Promise<unknown>;
+    readonly userId: string;
+    readonly command: Written;
+    readonly reply: { readonly status: number; readonly body: Sent };
+  }[] = [
+    {
+      name: '改状态的修订号过期：现值是 Admin 的修订号',
+      userId: owner,
+      command: prState('closed', 7),
+      reply: { status: 409, body: { error: 'stale', details: { current: 0 } } }
+    },
+    {
+      name: '生成预览的修订号过期：先于冲突位置',
+      setup: conflicted,
+      userId: owner,
+      command: candidate([{ key: 'c1/description', choice: 'source' }], 7),
+      reply: { status: 409, body: { error: 'stale', details: { current: 0 } } }
+    },
+    {
+      name: '生成预览的修订号过期，冲突选择又指向不明的位置：照样先报修订号',
+      userId: owner,
+      command: candidate([{ key: 'gone/name', choice: 'source' }], 7),
+      reply: { status: 409, body: { error: 'stale', details: { current: 0 } } }
+    },
+    {
+      name: '冲突选择指向不明的位置',
+      userId: owner,
+      command: candidate([{ key: 'gone/name', choice: 'source' }]),
+      reply: { status: 409, body: { error: 'stale', message: '冲突位置已变化，请刷新预览' } }
+    },
+    {
+      name: '自动合并的修订号过期',
+      userId: merger,
+      command: autoMerge(true, 7),
+      reply: { status: 409, body: { error: 'stale', details: { current: 0 } } }
+    },
+    {
+      name: '审核的修订号过期',
+      userId: reviewer,
+      command: review('approve', 3),
+      reply: { status: 409, body: { error: 'stale' } }
+    },
+    {
+      name: '有审核权的人批准自己发起的变更请求',
+      setup: async ({ done }) => {
+        await done(merger, push(merger, 'a', {}, start));
+        await done(merger, submit('a'));
+      },
+      userId: merger,
+      command: review('approve'),
+      reply: { status: 403, body: { error: 'forbidden', message: '不能审核自己的变更请求' } }
+    },
+    {
+      name: '主干保护的版本过期',
+      userId: admin,
+      command: () => ({ type: 'policy', stages: [], expectedVersion: 9 }),
+      reply: { status: 409, body: { error: 'stale' } }
+    },
+    {
+      name: '送审的来源版本不是分支头',
+      setup: ({ done }) => done(owner, push(owner, 'a', {}, start)),
+      userId: owner,
+      command: () => ({ type: 'submit', id: 'pr-a', ...described('a'), expectedSource: 'gone' }),
+      reply: { status: 409, body: { error: 'stale' } }
+    },
+    {
+      name: '主干前进之后合并：预览已过期',
+      setup: async at => {
+        await submitted(at);
+        await at.done(reviewer, review('approve'));
+        await at.done(owner, push(owner, 'b', {}, { b1: category('显示器') }));
+        await at.done(owner, submit('b'));
+        await at.done(merger, approveMerge('b'));
+      },
+      userId: merger,
+      command: merge,
+      reply: { status: 409, body: { error: 'stale' } }
+    },
+    {
+      name: '推送时云端已有别的版本：分叉，带云端此刻的头',
+      userId: owner,
+      command: side => {
+        const parent = side.head(trunkRef)!;
+        const changes = diffAssets({}, { z1: category('别处') });
+        const commits = [taskCommit({ id: 'fork-1', parent, authorId: owner, message: '别处', changes })];
+        return { type: 'upload', taskId: 'a', expectedHead: parent, commits, register: null };
+      },
+      reply: { status: 409, body: { error: 'diverged' } }
+    },
+    {
+      name: '登记的分支已经在云端：分叉',
+      userId: owner,
+      command: side => {
+        const parent = side.head(trunkRef)!;
+        const changes = diffAssets({}, { z1: category('别处') });
+        const commits = [taskCommit({ id: 'fork-2', parent, authorId: owner, message: '别处', changes })];
+        const register = { name: 'a', base: parent };
+        return { type: 'upload', taskId: 'a', expectedHead: parent, commits, register };
+      },
+      reply: { status: 409, body: { error: 'diverged' } }
+    },
+    {
+      name: '还没有人批准就合并',
+      userId: merger,
+      command: merge,
+      reply: { status: 409, body: { error: 'approval' } }
+    },
+    {
+      name: '批准一份有冲突的预览',
+      setup: conflicted,
+      userId: reviewer,
+      command: review('approve'),
+      reply: { status: 409, body: { error: 'conflict' } }
+    },
+    {
+      name: '审核者刷新一份还没过期的预览',
+      userId: reviewer,
+      command: candidate([]),
+      reply: { status: 409, body: { error: 'state', message: '合并预览仍是当前的，不需要刷新' } }
+    },
+    {
+      name: '需要审核时一键合并自己的分支',
+      setup: ({ done }) => done(merger, push(merger, 'a', {}, start)),
+      userId: merger,
+      command: mergeBranch('a'),
+      reply: { status: 409, body: { error: 'state', message: '主干保护需要审核，请先送审' } }
+    },
+    ...(
+      [
+        ['pr_state', owner, prState('closed', 0)],
+        ['candidate', owner, candidate([])],
+        ['candidate（带冲突选择）', owner, candidate([{ key: 'c1/name', choice: 'source' }])],
+        ['auto_merge', merger, autoMerge(true, 0)],
+        ['review', reviewer, () => ({ type: 'review', ...gone, decision: 'approve', reason: '', expectedRevision: 0 })],
+        [
+          'dismiss',
+          admin,
+          () => ({ type: 'dismiss', prId: 'gone', reviewerId: reviewer, reason: '好', expectedRevision: 1 })
+        ],
+        ['merge', merger, () => ({ type: 'merge', ...gone, expectedTarget: 'gone' })]
+      ] as const
+    ).map(([type, userId, command]) => ({
+      name: `${type}：没有这条变更请求`,
+      userId,
+      command: async (side: Side) => ({ ...(await command(side)), prId: 'gone' }),
+      reply: { status: 409, body: { error: 'not_found' } }
+    })),
+    {
+      name: '多带一个字段：审核不收阶段标识',
+      userId: reviewer,
+      command: async side => ({ ...(await review('approve')(side)), stageId: 'review' }),
+      reply: { status: 409, body: { error: 'invalid', message: '请求字段不合法' } }
+    },
+    {
+      name: '审批阶段的人数是 0',
+      userId: admin,
+      command: () => ({ type: 'policy', stages: [{ ...reviewPolicy.stages[0], minimum: 0 }], expectedVersion: 1 }),
+      reply: { status: 409, body: { error: 'invalid' } }
+    },
+    {
+      name: '审批阶段的人数是 101',
+      userId: admin,
+      command: () => ({ type: 'policy', stages: [{ ...reviewPolicy.stages[0], minimum: 101 }], expectedVersion: 1 }),
+      reply: { status: 409, body: { error: 'invalid' } }
+    },
+    {
+      name: '阶段的审核人没有审核权限',
+      userId: admin,
+      command: () => ({
+        type: 'policy',
+        stages: [{ ...reviewPolicy.stages[0], reviewers: [owner] }],
+        expectedVersion: 1
+      }),
+      reply: { status: 409, body: { error: 'invalid' } }
+    },
+    {
+      name: '取值没有的键照 JSON 去掉，不算多带',
+      userId: owner,
+      command: () => ({ type: 'pr_state', prId: 'pr-a', status: 'closed', expectedRevision: 7, note: undefined }),
+      reply: { status: 409, body: { error: 'stale' } }
+    }
+  ];
+
+  it.each(refusals)('$name', async ({ policy, setup = submitted, userId, command, reply }) => {
+    const at = await twins(policy);
+    await setup(at);
+    const received = await at.both(userId, command);
+    expect(received).toMatchObject(reply);
+  });
+
+  it('修订号过期：用例给的原样到了服务端，只发一次', async () => {
+    const at = await twins();
+    await submitted(at);
+    at.now.posted.length = 0;
+    await at.both(owner, prState('closed', 7));
+    const [sent, ...rest] = at.now.posts();
+    expect(rest).toEqual([]);
+    expect(JSON.parse(sent.body!)).toMatchObject({ meta: { admin: { type: 'pr_state', revision: 7 } } });
+  });
+
+  it('一键合并因冲突被拒：总数与逐处的位置', async () => {
+    const { both, done } = await twins(directPolicy);
+    const land = async (branch: string, before: Records, after: Records) => {
+      await done(admin, push(admin, branch, before, after));
+      await done(admin, mergeBranch(branch));
+    };
+    await land('seed', {}, start);
+    const mine = { ...start, c1: category('电脑 丙', '丙'), c2: category('配件', '丙') };
+    await done(merger, push(merger, 'a', start, mine));
+    await land('trunk', start, { ...start, c1: category('电脑 甲', '甲') });
+    expect(await both(merger, mergeBranch('a'))).toEqual({
+      status: 409,
+      body: {
+        error: 'conflict',
+        message: '与主干有同字段冲突：先更新分支，再合并到主干',
+        details: {
+          conflictCount: 2,
+          conflicts: [
+            { recordId: 'c1', field: 'description', entity: 'AssetCategory', title: '电脑 丙' },
+            { recordId: 'c1', field: 'name', entity: 'AssetCategory', title: '电脑 丙' }
+          ]
+        }
+      }
+    });
+  });
+
+  it('一键合并因检查被拒：总数、逐处的位置与说明，含取值重复', async () => {
+    const { both, done } = await twins(directPolicy);
+    await done(admin, push(admin, 'seed', {}, start));
+    await done(admin, mergeBranch('seed'));
+    await done(merger, push(merger, 'a', start, { ...start, d1: category('  '), d2: category('电脑') }));
+    const reply = await both(merger, mergeBranch('a'));
+    expect(reply).toMatchObject({ status: 409, body: { error: 'checks', details: { checkCount: 2 } } });
+  });
+
+  it('同一个幂等键再发一次：请求逐字节相同，不再读平台的状态，交回原来的结果；中间状态变过、平台的修订号早已前进也一样', async () => {
+    const at = await twins();
+    await submitted(at);
+    at.now.posted.length = 0;
+    const again = randomUUID();
+    const first = await at.both(owner, prState('draft', 0), again);
+    expect(first.status).toBe(200);
+    await at.done(owner, prState('review', 1));
+    await at.done(owner, prState('closed', 2));
+    expect(await at.both(owner, prState('draft', 0), again)).toEqual(first);
+    expect(at.now.posted.map(({ method }) => method)).toEqual(['GET', 'POST', 'GET', 'POST', 'GET', 'POST', 'POST']);
+    expect(at.now.posted.at(-1)).toEqual(at.now.posts()[0]);
+  });
+
+  it('首次推送登记分支再发一次：不因分支已经在云端而换了请求，交回原来的结果', async () => {
+    const at = await twins();
+    const again = randomUUID();
+    const command = push(owner, 'a', {}, start);
+    const frozen = new Map<Side, Sent>();
+    for (const side of [at.old.side, at.now.side]) frozen.set(side, await command(side));
+    const first = await at.both(owner, side => frozen.get(side)!, again);
+    expect(first.status).toBe(200);
+    expect(await at.both(owner, side => frozen.get(side)!, again)).toEqual(first);
+    const [sent, replayed] = at.now.posts();
+    expect(replayed).toEqual(sent);
+  });
+
+  it('被拒的命令再发一次：还是同一个请求，还是那句拒绝', async () => {
+    const at = await twins();
+    await submitted(at);
+    at.now.posted.length = 0;
+    const again = randomUUID();
+    const first = await at.both(owner, prState('closed', 7), again);
+    expect(await at.both(owner, prState('closed', 7), again)).toEqual(first);
+    const [sent, replayed] = at.now.posts();
+    expect(replayed).toEqual(sent);
+  });
+
+  it('同一个幂等键换了参数：重新翻译，由服务端按幂等键拒绝', async () => {
+    const at = await twins();
+    await submitted(at);
+    const again = randomUUID();
+    await at.both(owner, prState('draft', 0), again);
+    const reply = await at.both(owner, prState('closed', 1), again);
+    expect(reply).toMatchObject({ status: 409, body: { error: 'idempotency' } });
+  });
+
+  it('两条同时发：各拿各的结果与拒绝；同一条同时发两次只翻译一次、只执行一次', async () => {
+    const { side, callerOf, posted, posts } = await platformEntry(reviewPolicy);
+    const one = (userId: string, command: Sent) =>
+      teamCall(callerOf(userId), deskPartition, { operationId: randomUUID(), ...command });
+    await one(owner, await push(owner, 'a', {}, start)(side));
+    await one(owner, await submit('a')(side));
+    posted.length = 0;
+    const [stale, forbidden, enabled] = await Promise.all([
+      one(owner, await prState('closed', 7)(side)),
+      one(reviewer, await autoMerge(true, 0)(side)),
+      one(merger, await autoMerge(true, 0)(side))
+    ]);
+    expect(stale).toMatchObject({ status: 409, body: { error: 'stale' } });
+    expect(forbidden).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+    expect(enabled.status).toBe(200);
+
+    posted.length = 0;
+    const twice = { ...(await autoMerge(false, 1)(side)), operationId: randomUUID() };
+    const [left, right] = await Promise.all([one(merger, twice), one(merger, twice)]);
+    expect(left).toEqual(right);
+    expect(left.status).toBe(200);
+    expect(posted.map(({ method }) => method)).toEqual(['GET', 'POST', 'POST']);
+    expect(posts()[1]).toEqual(posts()[0]);
+  });
+});
+
+describe('走平台的命令没有得到服务端的裁决（e2e 支持层的 teamCall）', () => {
+  /** 送审了 `pr-a` 的平台，与关闭它的那条命令。 */
+  async function closing() {
+    const now = await platformEntry(reviewPolicy);
+    const caller = now.callerOf(owner);
+    const call = (command: Sent) => teamCall(caller, deskPartition, { operationId: randomUUID(), ...command });
+    await call(await push(owner, 'a', {}, start)(now.side));
+    await call(await submit('a')(now.side));
+    now.posted.length = 0;
+    return { ...now, close: async () => call(await prState('closed', 0)(now.side)) };
+  }
+
+  it.each([
+    [503, 'unavailable'],
+    [500, 'internal']
+  ] as const)('用例注入的 %i：命令只发一次，交回命令入口同一份错误', async (status, error) => {
+    const { answers, close, posts } = await closing();
+    const injected = { error, message: '服务暂时不可用，请稍后按原请求重试', details: {} };
+    answers.push(async () => Response.json(injected, { status, headers: { 'Retry-After': '1' } }));
+    expect(await close()).toEqual({ status, body: injected });
+    expect(posts()).toHaveLength(1);
+    // 注入用完，下一条照常
+    expect(await close()).toMatchObject({ status: 200 });
+  });
+
+  it.each([502, 503])('网关自己的 %i（不是平台的错误形状）：状态与正文原样，不重发', async status => {
+    const { answers, close, posts } = await closing();
+    answers.push(async () => Response.json({ message: 'An invalid response was received' }, { status }));
+    expect(await close()).toEqual({ status, body: { message: 'An invalid response was received' } });
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('正文不是 JSON：带上命令、状态码与正文开头报错', async () => {
+    const { answers, close } = await closing();
+    answers.push(async () => new Response('<html>Bad Gateway</html>', { status: 502 }));
+    await expect(close()).rejects.toThrow('命令 pr_state 返回 502，正文不是 JSON：<html>Bad Gateway</html>');
+  });
+
+  it('没有收到响应：抛出原来的错误，命令不重发', async () => {
+    const { answers, close, posts } = await closing();
+    const failure = new TypeError('Failed to fetch');
+    answers.push(() => Promise.reject(failure));
+    await expect(close()).rejects.toBe(failure);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('会话失效：登录已失效', async () => {
+    const now = await platformEntry(reviewPolicy);
+    now.answers.push(async () =>
+      Response.json({ error: 'unauthenticated', message: '请登录', details: {} }, { status: 401 })
+    );
+    const command = { ...(await push(owner, 'a', {}, start)(now.side)), operationId: randomUUID() };
+    const reply = await teamCall(now.callerOf(owner), deskPartition, command);
+    expect(reply).toMatchObject({ status: 401, body: { error: 'unauthenticated' } });
+  });
+});
+
+describe('api() 与已部署目标的请求上下文各把命令发到哪里（e2e 支持层）', () => {
+  const stack = { supabaseUrl: 'http://127.0.0.1:54321', supabaseKey: 'anon' };
+  /** 令牌里只有用户标识的假 JWT。 */
+  const tokenOf = (sub: string) => `h.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.s`;
+
+  /** 平台的命令入口，加上收 Admin 命令、成员 RPC 与只读投影的替身；记下每个请求。 */
+  async function network(userId: string) {
+    const { desk, side } = await platformEntry(reviewPolicy);
+    const requests: string[] = [];
+    const answer = async (url: string, init: { method?: string; headers: Headers; body?: BodyInit | null }) => {
+      const path = url.replace(stack.supabaseUrl, '');
+      requests.push(`${init.method ?? 'GET'} ${path.split('?')[0]}`);
+      expect(init.headers.get('authorization')).toBe(`Bearer ${tokenOf(userId)}`);
+      // 分支与变更请求都还没有：首次推送、一步送审
+      if (/^\/rest\/v1\/(?:rx_team_refs|admin_prs)\?/.test(path)) return Response.json([]);
+      if (path === '/rest/v1/rpc/rx_team_leave') return Response.json({ left: true });
+      if (path.endsWith('/commands')) return Response.json({ received: JSON.parse(init.body as string) as Sent });
+      init.headers.set('authorization', `Bearer ${desk.server.tokenOf(userId)}`);
+      return desk.server.fetch(url.replace(base, desk.server.url), init);
+    };
+    return { requests, answer, side };
+  }
+
+  it('api()：走平台的发到团队路由、读取经页面的会话，Admin 自己的照旧发到命令入口、原样，成员与邀请发 RPC', async () => {
+    const { requests, answer, side } = await network(owner);
+    const stored = {
+      'admin-collaboration-auth:x': JSON.stringify({ access_token: tokenOf(owner), user: person(owner) }),
+      'admin-collaboration-config:x': JSON.stringify(stack)
+    };
+    vi.stubGlobal(
+      'localStorage',
+      Object.defineProperty({ ...stored }, 'getItem', { value: (key: keyof typeof stored) => stored[key] })
+    );
+    vi.stubGlobal('fetch', (input: string, init: RequestInit = {}) =>
+      answer(input, { method: init.method, headers: new Headers(init.headers), body: init.body })
+    );
+    // 页面里执行的函数就在本进程里执行：地址相对于页面，会话在 localStorage 里
+    const page = { evaluate: async (run: (args: unknown) => unknown, args: unknown) => run(args) } as unknown as Page;
+
+    expect(await api(page, deskPartition, await push(owner, 'a', {}, start)(side))).toMatchObject({ status: 200 });
+    expect(await api(page, deskPartition, await submit('a')(side))).toMatchObject({
+      status: 200,
+      body: { prId: 'pr-a', revision: 0 }
+    });
+    const subscribe = { type: 'subscribe', prId: 'pr-a', subscribed: true };
+    expect(await api(page, deskPartition, subscribe, 'given')).toEqual({
+      status: 200,
+      body: { received: { ...subscribe, operationId: 'given' } }
+    });
+    expect(await api(page, deskPartition, { type: 'leave' })).toMatchObject({ status: 200 });
+    expect(requests).toEqual([
+      'GET /rest/v1/rx_team_refs',
+      `POST ${base}/teams/acme/apps/admin/commits`,
+      'GET /rest/v1/admin_prs',
+      `POST ${base}/teams/acme/apps/admin/pulls/submit`,
+      `POST ${base}/workspaces/acme/admin/commands`,
+      'POST /rest/v1/rpc/rx_team_leave'
+    ]);
+  });
+
+  it('tokenCaller()：命令与读取都经请求上下文、带账号的令牌，用户标识取自令牌', async () => {
+    const { requests, answer, side } = await network(owner);
+    const sent: Buffer[] = [];
+    const context = {
+      fetch: async (url: string, { method, headers, data }: { method: string; headers: Sent; data?: Buffer }) => {
+        if (data !== undefined) sent.push(data);
+        const written = new Headers(headers as Record<string, string>);
+        const response = await answer(url, { method, headers: written, body: data?.toString('utf8') });
+        const text = await response.text();
+        return { status: () => response.status, headers: () => ({}), text: async () => text };
+      }
+    } as unknown as APIRequestContext;
+    const caller = tokenCaller(context, tokenOf(owner), stack);
+    expect(caller.userId).toBe(owner);
+    const call = (command: Sent) => teamCall(caller, deskPartition, { ...command, operationId: randomUUID() });
+    expect(await call(await push(owner, 'a', {}, start)(side))).toMatchObject({ status: 200 });
+    expect(await call(await submit('a')(side))).toMatchObject({ status: 200 });
+    expect(await call(await merge(side))).toMatchObject({ status: 403, body: { error: 'forbidden' } });
+    expect(requests.at(-1)).toBe(`POST ${base}/teams/acme/apps/admin/pulls/pr-a/merge`);
+    // 请求体按字节给，不由请求上下文重新编排
+    expect(sent.every(data => Buffer.isBuffer(data))).toBe(true);
   });
 });

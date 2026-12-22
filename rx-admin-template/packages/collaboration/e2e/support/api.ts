@@ -2,27 +2,15 @@ import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-
 import { expect, type BrowserContext, type CDPSession, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import type { Audit, ChangeSet, Commit } from '../../src/model.js';
-import { commandRoutes } from './commands.js';
+import { commandRoutes, parsed } from './commands.js';
 import { isMemberCommand, memberCall, memberRpcRoute, pageFetch, pageStack } from './members.js';
+import { isTeamCommand, pageCaller, teamCall } from './team-commands.js';
 import type { StackKeys, WorkspaceKey } from './types.js';
 
 /**
- * 把页面里请求拿回的状态码与正文解析为 JSON。正文不是 JSON（如网关返回的 HTML 错误页）时带上请求、状态码与正文开头报错，
- * 而不是抛出无从定位的 SyntaxError。
- */
-export function parsed<T>(
-  label: string,
-  { status, text }: { status: number; text: string }
-): { status: number; body: T } {
-  try {
-    return { status, body: JSON.parse(text) as T };
-  } catch {
-    throw new Error(`${label} 返回 ${status}，正文不是 JSON：${text.slice(0, 200)}`);
-  }
-}
-/**
- * 以页面里的会话提交一条命令。成员与邀请的六种命令（ADMIN-US-290 阶段 M）换成平台的 `rx_team_*` RPC，结果写成命令入口的形状
- * （见 `members.ts`）；其余命令发往协作命令入口。
+ * 以页面里的会话提交一条命令，结果都是命令入口的状态与正文。成员与邀请的六种命令（ADMIN-US-290 阶段 M）换成平台的 `rx_team_*` RPC
+ * （见 `members.ts`），推送、变更请求、审核、合并与主干保护的十三种（阶段 E2）发到平台的团队路由（见 `team-commands.ts`），其余命令发往
+ * 协作命令入口。
  * `operationId` 是幂等键，默认每次新的一个；同一条命令按同一幂等键重发时由用例给（成员与邀请的 RPC 没有幂等键，不用它）。
  */
 export async function api(
@@ -32,6 +20,7 @@ export async function api(
   operationId: string = randomUUID()
 ) {
   if (isMemberCommand(command)) return memberCall(pageFetch(page), await pageStack(page), workspace.teamId, command);
+  if (isTeamCommand(command)) return teamCall(await pageCaller(page), workspace, { ...command, operationId });
   const response = await page.evaluate(
     async ({ workspace, command, operationId }) => {
       const key = Object.keys(localStorage).find(key => key.startsWith('admin-collaboration-auth:'));
