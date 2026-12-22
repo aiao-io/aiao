@@ -67,7 +67,7 @@ import {
   uploadTaskGuards,
   type RegistrationFacts
 } from './team-rules.js';
-import { revisePulls, writeSideData, type SideDataOptions } from './team-side-data.js';
+import { writeSideData, type SideDataOptions } from './team-side-data.js';
 
 /** {@link adminTeamExtension} 的选项：部署级的配额设置与部署注入的特殊业务检查。 */
 export type AdminExtensionOptions = SideDataOptions;
@@ -444,7 +444,7 @@ const isTrunkUpload = async (
 ): Promise<boolean> => event.command === 'upload' && event.input.ref === (await reads.readTrunk(partition));
 
 /**
- * 新建变更请求的命令在写附表之前共享锁住来源分支的引用，写附表时核对分支头还是守卫读到的那个（{@link revisePulls}），不同即整笔重来。平台读
+ * 新建变更请求的命令在写附表之前共享锁住来源分支的引用，写附表时核对分支头还是守卫读到的那个（{@link writeSideData}），不同即整笔重来。平台读
  * 来源头时不锁引用，而新的那一行提交之前别人看不到、也没有 `pull_meta` 可等：同一条分支上的推送既等不到它，也不会给它重算预览，留下的就是
  * 一条按旧的分支头送审的变更请求。取锁的先后照旧（X28）：变更请求行 → 引用 → `pull_meta`。
  *
@@ -493,9 +493,7 @@ async function finishOnPlatform(
   const created = await holdSources(context, before, event);
   const facts = guardedFacts(context, context.app.scratch());
   if (event.command === 'upload') demandRegenerated(before, event);
-  const { accrued, reopened } = await writeSideData({ options, context, facts }, event, touches =>
-    revisePulls(context, touches, { revision, created })
-  );
+  const { accrued, reopened } = await writeSideData({ options, context, facts }, event, { revision, created });
   const { quota } = options;
   const input = { before, command, fingerprint, events: [event], reopened, accrued, quota };
   return { output: await finishCommand(context, input) };

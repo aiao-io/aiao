@@ -10,7 +10,7 @@ import { stepsOf } from './team-events.js';
 import { adminTeamRules } from './team-extension.js';
 import { accrue } from './team-finish-writes.js';
 import { storedFacts } from './team-hook-facts.js';
-import { revisePulls, writeSideData, type SideDataOptions } from './team-side-data.js';
+import { writeSideData, type SideDataOptions } from './team-side-data.js';
 
 /** 这条命令新建的变更请求的来源分支：没有守卫先读过头，以锁住之后读到的为准。 */
 async function createdSources(
@@ -42,9 +42,8 @@ export function sideDataExtension(options: SideDataOptions): TeamServerExtension
       const { app, reads, partition } = context;
       if (event.command === 'upload' && event.input.ref === (await reads.readTrunk(partition))) return;
       const created = await createdSources(context, event);
-      const { accrued } = await writeSideData({ options, context, facts: storedFacts(context) }, event, touches =>
-        revisePulls(context, touches, { revision: null, created })
-      );
+      const scope = { options, context, facts: storedFacts(context) };
+      const { accrued } = await writeSideData(scope, event, { revision: null, created });
       const missed = await accrue(app, partition, accrued);
       if (missed !== null) throw adminRefusal('limit', '超过工作台的配额', { ...missed });
     }

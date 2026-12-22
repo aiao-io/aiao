@@ -9,7 +9,7 @@ import { stateChanges } from './state-changes.js';
 /**
  * 命令路径的读写在 SQL 一层的约定（ADMIN-US-290 阶段 C 起读写平台的 `rx_team` 与 Admin 的附表；真实读写见
  * `admin-commands.integration.spec.ts`）：初始化随工作区写入的行缺失时按带标识的内部错误失败，不让 null 流进引擎；分支在取引用锁之后另发
- * 一条语句读登记行与状态行；上移命令的写回明确拒绝。这里用按 SQL 片段应答的连接模拟，没有登记的语句按「没有行」应答。
+ * 一条语句读登记行与状态行；走平台的命令才写的那几类明确拒绝。这里用按 SQL 片段应答的连接模拟，没有登记的语句按「没有行」应答。
  */
 type Answer = { rows: unknown[]; rowCount: number };
 const one = (row: unknown = {}): Answer => ({ rows: [row], rowCount: 1 });

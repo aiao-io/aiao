@@ -24,7 +24,7 @@ const valueTypes: Readonly<Record<string, NonNullable<TeamSchemaField['type']>>>
 };
 
 /**
- * 记录字段在平台上的取值类型（唯一值按它规范化，平台的 `findRecords()` 按它比较）；关联字段没有类型。扩展的检查与阶段 C 命令入口的预读共用。
+ * 记录字段在平台上的取值类型（唯一值按它规范化，平台的 `findRecords()` 按它比较）；关联字段没有类型。扩展的检查用它。
  *
  * @param field - Admin 清单里的字段
  * @returns 平台的取值类型；关联字段为 undefined

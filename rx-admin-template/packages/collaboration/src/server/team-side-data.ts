@@ -33,7 +33,7 @@ export interface SideDataOptions {
 }
 
 /** 一条命令对一条变更请求的 `pull_meta` 的改动：平台的几步合成一次。 */
-export interface PullTouch {
+interface PullTouch {
   readonly pullId: string;
   /** 这条命令建出来的变更请求的作者（建出时唯一的订阅者）；原来就有的为 `null` */
   readonly author: string | null;
@@ -147,7 +147,7 @@ function runsOf(touches: readonly PullTouch[]): PullTouch[][] {
 /** 改当前预览的写法：不动时不给。 */
 const patchOf = ({ candidateId }: PullTouch) => (candidateId === undefined ? {} : { candidateId });
 
-/** {@link revisePulls} 按什么核对。 */
+/** 写 `pull_meta` 时按什么核对。 */
 export interface PullExpectations {
   /** 请求写明的 Admin 修订号；这种命令不按它核对时为 `null` */
   readonly revision: number | null;
@@ -165,7 +165,7 @@ export interface PullExpectations {
  * @throws RetryCommand 新建的变更请求的来源分支在守卫读过之后又推送过：整笔重来
  * @throws TeamCommitError `ext:stale`
  */
-export async function revisePulls(
+async function revisePulls(
   { app, partition }: Pick<TeamCommandHookContext<AdminAppStore>, 'app' | 'partition'>,
   touches: readonly PullTouch[],
   { revision, created }: PullExpectations
@@ -322,19 +322,20 @@ async function refreshGuard({ context: { caller }, facts }: SideDataScope, event
  *
  * @param scope - 见 {@link SideDataScope}
  * @param event - 平台交出的事件
- * @param writePulls - `pull_meta` 怎么写：{@link revisePulls}
+ * @param expectations - 写 `pull_meta` 时按什么核对，见 {@link PullExpectations}
  * @returns 累下的用量与要重新打开的讨论
- * @throws TeamCommitError 配额（`ext:limit`）、只能刷新的人刷新出冲突（`ext:conflict`），以及 `writePulls` 的拒绝
+ * @throws RetryCommand 新建的变更请求的来源分支在守卫读过之后又推送过：整笔重来
+ * @throws TeamCommitError 配额（`ext:limit`）、只能刷新的人刷新出冲突（`ext:conflict`）、修订号已过期（`ext:stale`）
  * @throws Error 按设计必在的行缺了（内部错误）
  */
 export async function writeSideData(
   scope: SideDataScope,
   event: TeamCommandEvent,
-  writePulls: (touches: readonly PullTouch[]) => Promise<void>
+  expectations: PullExpectations
 ): Promise<SideData> {
   const { context, facts } = scope;
   await refreshGuard(scope, event);
-  await writePulls(await touchesOf(facts, event));
+  await revisePulls(context, await touchesOf(facts, event), expectations);
   const accrued = noUsage();
   for (const step of stepsOf(event)) {
     if (step.command === 'upload') await uploaded(scope, accrued, step);
