@@ -12,7 +12,7 @@ import { unavailable, unavailableReason } from './availability.js';
 import { attempts, commandTransaction, retried, type CommandTransactionOptions } from './repository.js';
 import { RetryCommand } from './scope.js';
 import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
-import { adminRefusal } from './team-errors.js';
+import { adminRefusal, teamUnavailableReason } from './team-errors.js';
 
 /** {@link adminTeamDatabase} 的选项：事务的时限、连接断开时的上报与尝试次数，都默认同 Admin 的命令入口。 */
 export interface AdminTeamDatabaseOptions extends CommandTransactionOptions {
@@ -28,12 +28,20 @@ const isCatalogClash = ({ code, schema, table }: ErrorFields) =>
   code === '23505' && schema === 'admin_private' && table === 'catalog_item_ids';
 
 /**
- * 重试用尽或不能重试的失败换成平台认得的错误：平台的错误原样；商品标识冲突（对方一直没有提交完）按已被占用拒绝；提交、开事务与取连接
- * 时的连接池、连接、超时与并发类失败，以及钩子要求重来的 {@link RetryCommand}，换成平台的 `unavailable`（入口回 503 加 Retry-After）；其余原样，由平台交给扩展的 `mapError`，认不得
- * 即 500。
+ * 平台一步里的 `unavailable` 只带 SQLSTATE：补上 Admin 的原因，与开事务、取连接、提交时的失败同一个形状。SQLSTATE 认不得的按内部错误抛出
+ * （{@link teamUnavailableReason}）。
+ */
+const withReason = ({ message, details }: TeamCommitError) =>
+  new TeamCommitError('unavailable', message, { ...details, reason: teamUnavailableReason(details['sqlstate']) });
+
+/**
+ * 重试用尽或不能重试的失败换成平台认得的错误：平台的拒绝原样，平台的 `unavailable` 补上原因（{@link withReason}）；商品标识冲突（对方
+ * 一直没有提交完）按已被占用拒绝；提交、开事务与取连接时的连接池、连接、超时与并发类失败，以及钩子要求重来的 {@link RetryCommand}，
+ * 换成平台的 `unavailable`（入口回 503 加 Retry-After）；其余原样，由平台交给扩展的 `mapError`，认不得即 500。
  */
 function platformError(error: unknown): unknown {
-  if (error instanceof TeamCommitError || !(error instanceof Error)) return error;
+  if (error instanceof TeamCommitError) return error.code === 'unavailable' ? withReason(error) : error;
+  if (!(error instanceof Error)) return error;
   const fields = error as Error & ErrorFields;
   if (isCatalogClash(fields))
     return adminRefusal('invalid', '商品的记录标识已被别的工作台占用', { reason: 'id-taken' });
@@ -49,6 +57,9 @@ function platformError(error: unknown): unknown {
  * @remarks
  * 事务体（平台的一条命令连同扩展的钩子）可能执行几次：每次都是新的连接、新的平台存储与 Admin 存储，钩子不得把一次尝试里的东西留到
  * 下一次，也不得在事务之外产生副作用。
+ *
+ * 交出的 `unavailable` 详情都是 `{ reason, sqlstate }`：`reason` 是 Admin 的暂时不可用原因（`availability.ts`），`sqlstate` 是数据库或
+ * 套接字给的错误码，没有为 `null`。只有 `reason` 每次都认得，转成 Admin 错误时用它，不从 `sqlstate` 反推。
  *
  * @param pool - 连接池，连接以协作专用角色登录
  * @param options - 见 {@link AdminTeamDatabaseOptions}

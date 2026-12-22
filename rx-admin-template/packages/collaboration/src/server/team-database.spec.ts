@@ -167,7 +167,7 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
     expect(new Set(seen).size).toBe(6);
   });
 
-  it('平台一步里的死锁用尽四次：平台的 unavailable 原样交出（带 40P01）', async () => {
+  it('平台一步里的死锁用尽四次：平台的 unavailable 补上原因（带 40P01）', async () => {
     const { pool, connections } = fakePool(sql => {
       if (isTrunkRead(sql)) throw pgError('40P01');
       return undefined;
@@ -175,7 +175,27 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
     const error = await failureOf(readTrunk(adminTeamDatabase(pool)));
     expect(connections).toHaveLength(4);
     expect(error).toBeInstanceOf(TeamCommitError);
-    expect(error).toMatchObject({ code: 'unavailable', details: { sqlstate: '40P01' } });
+    expect(error).toMatchObject({ code: 'unavailable', message: '服务暂时不可用，请稍后按原请求重试' });
+    expect((error as TeamCommitError).details).toEqual({ reason: 'conflict', sqlstate: '40P01' });
+  });
+
+  it.each([
+    ['57014', 'timeout'],
+    ['55P03', 'timeout'],
+    ['53300', 'pool'],
+    ['57P01', 'connection'],
+    ['08006', 'connection'],
+    ['40001', 'conflict'],
+    ['23505', 'conflict']
+  ])('平台一步里的 %s：详情与取连接、提交时的失败同一个形状，原因是 %s', async (sqlstate, reason) => {
+    const { pool } = fakePool(sql => {
+      if (isTrunkRead(sql)) throw pgError(sqlstate, { schema: 'rx_team' });
+      return undefined;
+    });
+    const error = await failureOf(readTrunk(adminTeamDatabase(pool)));
+    expect(error).toBeInstanceOf(TeamCommitError);
+    expect((error as TeamCommitError).code).toBe('unavailable');
+    expect((error as TeamCommitError).details).toEqual({ reason, sqlstate });
   });
 
   it('钩子发现要锁的行集合变了（RetryCommand）：同样整体重试，用尽时是平台的 unavailable（conflict）', async () => {
@@ -235,10 +255,9 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
       if (isTrunkRead(sql)) throw pgError('55P03');
       return undefined;
     });
-    expect(await failureOf(readTrunk(adminTeamDatabase(locked.pool)))).toMatchObject({
-      code: 'unavailable',
-      details: { sqlstate: '55P03' }
-    });
+    const timedOut = await failureOf(readTrunk(adminTeamDatabase(locked.pool)));
+    expect(timedOut).toMatchObject({ code: 'unavailable' });
+    expect((timedOut as TeamCommitError).details).toEqual({ reason: 'timeout', sqlstate: '55P03' });
     expect(locked.connections).toHaveLength(1);
   });
 
