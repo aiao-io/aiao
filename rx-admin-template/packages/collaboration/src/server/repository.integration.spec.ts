@@ -1356,9 +1356,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       records: () => projected.readRecords(historyAdmin, seed.teamId, seed.appId),
       commit: id => projected.readCommit(historyAdmin, seed.teamId, seed.appId, id),
       candidate: id => projected.readCandidate(historyAdmin, seed.teamId, seed.appId, id),
-      history: query => projected.readHistory(historyAdmin, seed.teamId, seed.appId, query),
-      // 合并经平台（ADMIN-US-290 阶段 C）：平台 US-336 AC#4 拒绝带着已经压缩合并过的提交的分支
-      mergesCarriedSquashed: false
+      history: query => projected.readHistory(historyAdmin, seed.teamId, seed.appId, query)
     };
   }
   it.each([3, 11, 27])(

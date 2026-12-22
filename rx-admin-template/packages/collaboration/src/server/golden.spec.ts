@@ -19,8 +19,7 @@ function stackDriver(workspace: AdminTestStack): HistoryDriver {
     records: () => workspace.records(historyAdmin),
     commit: id => workspace.commit(historyAdmin, id),
     candidate: id => workspace.candidate(historyAdmin, id),
-    history: query => workspace.history(historyAdmin, query),
-    mergesCarriedSquashed: false
+    history: query => workspace.history(historyAdmin, query)
   };
 }
 

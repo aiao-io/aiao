@@ -30,12 +30,6 @@ export interface HistoryDriver {
   commit(id: string): Promise<CommitContent>;
   candidate(id: string): Promise<Candidate>;
   history(query: HistoryQuery): Promise<CommitPage>;
-  /**
-   * 一条分支压缩合并之后，与它共有提交的其他分支还能不能接着推送与合并：只跑 Admin 引擎时可以（缺省）；ADMIN-US-290 阶段 C 起合并经平台，
-   * 平台 US-336 AC#4 拒绝（带着已经压缩合并过的提交，找不到可信的共同起点），回放到这里就不再动这些分支。原分支先合并、另存出的分支被拒
-   * 照 D-45 第 1 项；另存出的分支先合并、原分支被拒照 D-56（待产品负责人确认），用例在 `admin-stack.spec.ts`。
-   */
-  readonly mergesCarriedSquashed?: false;
 }
 /** 一次回放的统计，供用例确认场景确实覆盖了合并、冲突与长链。 */
 export interface HistoryStats {
@@ -286,7 +280,10 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
     });
     return candidate;
   };
-  /** 与刚压缩合并的分支共有提交的其他分支，不再推送与合并（见 {@link HistoryDriver.mergesCarriedSquashed}）。 */
+  /**
+   * 与刚压缩合并的分支共有提交的其他分支，不再推送与合并：平台 US-336 AC#4 拒绝它们（带着已经压缩合并过的提交，找不到可信的共同起点）。
+   * 原分支先合并、另存出的分支被拒照 D-45 第 1 项；另存出的分支先合并、原分支被拒照 D-56（待产品负责人确认），用例在 `admin-stack.spec.ts`。
+   */
   const dropCarriers = (merged: Task) => {
     const squashed = new Set(sealedChain(merged));
     for (const task of tasks.filter(item => sealedChain(item).some(id => squashed.has(id))))
@@ -335,7 +332,7 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
     snapshots.set(head, structuredClone(shared));
     tasks.splice(tasks.indexOf(task), 1);
     stats.merges++;
-    if (driver.mergesCarriedSquashed === false) dropCarriers(task);
+    dropCarriers(task);
   };
   /** 共享分支的提交历史（逐页读取，每页 3 个），从新到旧。 */
   const sharedHistory = async () => {
