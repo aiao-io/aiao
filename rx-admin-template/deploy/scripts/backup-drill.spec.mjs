@@ -153,7 +153,7 @@ describe('摘要输出的解析与比对', () => {
     '{"part" : "mark", "name" : "dumpStarted", "at" : 1765630800.25}',
     '{"part" : "mark", "name" : "dumpFinished", "at" : 1765630803.5}',
     '{"part" : "table", "name" : "admin_private.teams", "rows" : 2, "md5" : "aaa"}',
-    '{"part" : "table", "name" : "public.shared_records", "rows" : 0, "md5" : null}',
+    '{"part" : "table", "name" : "public.admin_changes", "rows" : 0, "md5" : null}',
     '{"part" : "table", "name" : "auth.users", "rows" : 3, "md5" : "bbb"}',
     '{"part" : "sequence", "name" : "public.rx_change_id_seq", "lastValue" : "9007199254740993"}',
     '{"part" : "sequence", "name" : "public.unused_seq", "lastValue" : null}',
@@ -163,8 +163,8 @@ describe('摘要输出的解析与比对', () => {
     const parsed = parseDigestOutput(output);
     assert.equal(parsed.snapshot, '00000003-0000001B-1');
     assert.deepEqual(parsed.marks, { dumpStarted: 1765630800.25, dumpFinished: 1765630803.5 });
-    assert.deepEqual(parsed.tables['public.shared_records'], { rows: 0, md5: null });
-    assert.deepEqual(Object.keys(parsed.tables), ['admin_private.teams', 'public.shared_records', 'auth.users']);
+    assert.deepEqual(parsed.tables['public.admin_changes'], { rows: 0, md5: null });
+    assert.deepEqual(Object.keys(parsed.tables), ['admin_private.teams', 'public.admin_changes', 'auth.users']);
     assert.deepEqual(parsed.sequences, { 'public.rx_change_id_seq': '9007199254740993', 'public.unused_seq': null });
   });
   it('认不出的行与未知的部分都报错：少解析一行就可能漏比一张表', () => {
