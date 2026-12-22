@@ -38,11 +38,15 @@ import type {
   TeamApproveMergeCommand,
   TeamAutoMergeCommand,
   TeamCandidateCommand,
+  TeamMergeCommand,
+  TeamPolicyCommand,
   TeamPullCreateCommand,
   TeamPullDraftCommand,
   TeamPullEditCommand,
   TeamPullRetargetCommand,
+  TeamPullStateCommand,
   TeamReviewCommand,
+  TeamSchemaCommand,
   TeamSubmitCommand
 } from './pull-parse.js';
 import type { TeamAppBinding, TeamPullDatabase, TeamPullStore, TeamStoredWorkbench } from './pull-store.js';
@@ -125,7 +129,7 @@ export interface TeamPullHookContext<X> extends TeamHookContext<X> {
 }
 
 /**
- * `afterCommand` 的上下文：应用存储可写。
+ * `beforePullCommand` 与 `afterCommand` 的上下文：应用存储在前者里只读，在后者里可写。
  *
  * @public
  */
@@ -199,6 +203,30 @@ export type TeamCommandName =
   | 'retarget';
 
 /**
+ * PR 与工作台的写命令：除上传之外的全部，都经同一个有回执的入口（团队行之下执行、`meta` 计入请求指纹）。
+ *
+ * @public
+ */
+export type TeamPullCommandName = Exclude<TeamCommandName, 'upload'>;
+
+/**
+ * 交给 `beforePullCommand` 的命令（Admin ADMIN-US-290 E2 的平台后续 P-E2）：都是副本，改了不影响这条命令。
+ *
+ * @public
+ */
+export interface TeamPullCommandCheck {
+  /** 命令名：组合命令（一步送审、一键合并、批准并合并）是外层的那一个 */
+  readonly name: TeamPullCommandName;
+  /** 解析过的请求（带 `operationId` 与请求里的 `meta`），与 `afterCommand` 事件的 `input` 相同 */
+  readonly input: TeamJsonObject;
+  /**
+   * 目标 PR 此刻的行（已在 PR 行锁之下读到）：改工作台与建 PR 的命令（`schema`、`policy`、`create`、`submit`、`merge_branch`）为
+   * `null`；目标 PR 不存在时也为 `null`，钩子放行之后平台以 `not_found` 拒绝
+   */
+  readonly pull: TeamPull | null;
+}
+
+/**
  * 审核中推送（US-339）：打开了「审核中推送当场重算」的命令入口上，上传推进了一个打开着、不是草稿的 PR 的来源引用，在上传的同一个
  * 事务里不带冲突选择重算了候选（有冲突也生成）。上传事件的 `regenerated` 带着它，扩展据它写「有新版本」之类的通知。
  *
@@ -230,6 +258,9 @@ export interface TeamPushRegeneration {
  * 交给 `afterCommand` 的事件：命令的输入、写之前的状态与结果。开放的联合，之后的平台故事会加成员。组合命令（US-338：一步送审、
  * 一键合并、批准并合并）是一条命令、一次 `afterCommand`，`steps` 依次带着它执行的单步的事件。US-339 加了改标题与描述、转草稿或
  * 待审核与改指来源三条命令，上传事件在审核中推送重算了候选时多带 `regenerated`。
+ *
+ * `input` 是解析过的请求，带着请求里的 `meta`（ADMIN-US-290 P-E2 起每条命令都有）。组合命令的单步与自动合并的合并由平台发起，它们的
+ * `input` 不带 `meta`（建 PR 这一步除外）：要读外层事件的。
  *
  * @public
  */
@@ -276,6 +307,7 @@ export type TeamCommandEvent =
   | {
       readonly command: 'merge';
       readonly before: TeamPull;
+      readonly input: TeamMergeCommand;
       readonly candidate: TeamCandidate;
       readonly delta: TeamRecordDelta;
       readonly sideCommitIds: readonly string[];
@@ -283,7 +315,12 @@ export type TeamCommandEvent =
       readonly records: { readonly upserts: readonly TeamRecord[]; readonly deletes: readonly TeamRecordKey[] };
       readonly result: TeamMergeReceipt;
     }
-  | { readonly command: 'close' | 'reopen'; readonly before: TeamPull; readonly result: TeamPull }
+  | {
+      readonly command: 'close' | 'reopen';
+      readonly before: TeamPull;
+      readonly input: TeamPullStateCommand;
+      readonly result: TeamPull;
+    }
   | {
       readonly command: 'submit';
       readonly input: TeamSubmitCommand;
@@ -330,8 +367,18 @@ export type TeamCommandEvent =
       /** 改指之后的 PR：新的来源、没有当前候选、自动合并已关闭 */
       readonly result: TeamPull;
     }
-  | { readonly command: 'policy'; readonly before: TeamStoredWorkbench; readonly result: TeamWorkbench }
-  | { readonly command: 'schema'; readonly before: TeamStoredWorkbench | null; readonly result: TeamWorkbench };
+  | {
+      readonly command: 'policy';
+      readonly before: TeamStoredWorkbench;
+      readonly input: TeamPolicyCommand;
+      readonly result: TeamWorkbench;
+    }
+  | {
+      readonly command: 'schema';
+      readonly before: TeamStoredWorkbench | null;
+      readonly input: TeamSchemaCommand;
+      readonly result: TeamWorkbench;
+    };
 
 /**
  * 团队频道通知的类别与标识。
@@ -369,7 +416,7 @@ export type TeamReplayEvent =
       readonly stored: TeamWithExtension<TeamCommitReceipt>;
     }
   | {
-      readonly command: Exclude<TeamCommandName, 'upload'>;
+      readonly command: TeamPullCommandName;
       /** PR 标识；工作台与建 PR 为空串 */
       readonly target: string;
       readonly input: object;
@@ -394,6 +441,7 @@ export type TeamExtensionErrorCode = Exclude<
  */
 export type TeamHookName =
   | 'beforeUpload'
+  | 'beforePullCommand'
   | 'beforeOpenPull'
   | 'pullSteward'
   | 'excludedReviewers'
@@ -421,6 +469,13 @@ export interface TeamServerExtension<X = void> {
    * 压缩合并收走时，扩展的拒绝先于 `source_merged`（Admin ADMIN-US-290 E2 的平台后续 P-E4）
    */
   readonly beforeUpload?: (context: TeamUploadHookContext<X>) => Promise<void>;
+  /**
+   * 拒绝一条 PR 或工作台的命令（Admin ADMIN-US-290 E2 的平台后续 P-E2）。只读。每条命令调一次，组合命令以外层的命令名、不为它的单步
+   * 再调，审核触发的自动合并也不另外调；在平台的锁（团队行 → 调用者的成员行 → 目标 PR 的行）与回执查找之后、平台的任何校验
+   * （权限、PR 状态、修订号、候选与合并条件）与写入之前运行，重放时不运行：扩展的拒绝先于平台的 `forbidden`、`not_found`、`state`、
+   * `stale`、`conflict` 与 `blocked`。应用据请求里的 `meta` 核对自己的前置条件（比如页面读到的修订号）
+   */
+  readonly beforePullCommand?: (context: TeamCommandHookContext<X>, command: TeamPullCommandCheck) => Promise<void>;
   /** 拒绝开 PR（新建与重开）。只读。在 `pull_exists` 之前运行 */
   readonly beforeOpenPull?: (context: TeamPullHookContext<X>, opening: TeamPullOpening) => Promise<void>;
   /** 谁掌舵（生成候选、关闭、重开），代替 PR 作者；仍要 edit。掌舵人也不能审核。只读 */

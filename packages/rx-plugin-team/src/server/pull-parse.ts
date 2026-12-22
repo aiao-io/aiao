@@ -1,5 +1,6 @@
 /**
  * @fileoverview 数据 PR 命令的请求体解析（US-322）：字段多一个、少一个、类型不对都以 `invalid` 拒绝，不碰存储。
+ * 每条命令都可带交给扩展的 `meta`（US-334，Admin ADMIN-US-290 E2 的平台后续 P-E2），规则见 `parseTeamExtensionMeta`。
  */
 import {
   demandCommit,
@@ -67,6 +68,11 @@ function fieldsOf(body: unknown, required: readonly string[], optional: readonly
 const isRevision = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
+/** 请求体里带了的 `meta`（US-334）：不带时什么都不加，请求指纹与之前相同。 */
+function metaOf(fields: Record<string, unknown>): { readonly meta?: TeamJsonObject } {
+  return Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
+}
+
 /**
  * 登记 schema 版本的请求：清单与（第一次登记时可选的）主干名。
  *
@@ -77,6 +83,8 @@ export interface TeamSchemaCommand {
   readonly schema: TeamSchemaManifest;
   /** 主干名；不给时第一次登记取 `main`，之后沿用 */
   readonly trunk: string | null;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -89,11 +97,11 @@ export interface TeamSchemaCommand {
  * @public
  */
 export function parseTeamSchemaCommand(body: unknown): TeamSchemaCommand {
-  const fields = fieldsOf(body, ['operationId', 'schema'], ['trunk']);
+  const fields = fieldsOf(body, ['operationId', 'schema'], ['trunk', 'meta']);
   assertTeamSchema(fields['schema']);
   const trunk = fields['trunk'] ?? null;
   demandField(trunk === null || (typeof trunk === 'string' && isTeamCommitRef(trunk)), 'trunk');
-  return { operationId: fields.operationId, schema: fields['schema'], trunk };
+  return { operationId: fields.operationId, schema: fields['schema'], trunk, ...metaOf(fields) };
 }
 
 /** 标识列表。 */
@@ -199,6 +207,8 @@ export interface TeamPolicyCommand {
   /** 预期的规则版本 */
   readonly expectedRevision: number;
   readonly policy: TeamMergePolicy;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -211,12 +221,13 @@ export interface TeamPolicyCommand {
  * @public
  */
 export function parseTeamPolicyCommand(body: unknown): TeamPolicyCommand {
-  const fields = fieldsOf(body, ['operationId', 'expectedRevision', 'policy']);
+  const fields = fieldsOf(body, ['operationId', 'expectedRevision', 'policy'], ['meta']);
   demandField(isRevision(fields['expectedRevision']), 'expectedRevision');
   return {
     operationId: fields.operationId,
     expectedRevision: fields['expectedRevision'],
-    policy: parseTeamMergePolicy(fields['policy'])
+    policy: parseTeamMergePolicy(fields['policy']),
+    ...metaOf(fields)
   };
 }
 
@@ -280,9 +291,16 @@ export function parseTeamPullCreateCommand(body: unknown): TeamPullCreateCommand
   const { sourceRef, title } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
   demandField(isLabel(title), 'title');
-  const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
   const { operationId } = fields;
-  return { operationId, sourceRef, title, ...descriptionOf(fields), ...draftOf(fields), ...meta, ...pullIdOf(fields) };
+  return {
+    operationId,
+    sourceRef,
+    title,
+    ...descriptionOf(fields),
+    ...draftOf(fields),
+    ...metaOf(fields),
+    ...pullIdOf(fields)
+  };
 }
 
 const choices = ['source', 'target', 'custom'];
@@ -313,6 +331,8 @@ export interface TeamCandidateCommand {
   readonly operationId: string;
   readonly expectedRevision: number;
   readonly resolutions: readonly TeamResolution[];
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -325,7 +345,7 @@ export interface TeamCandidateCommand {
  * @public
  */
 export function parseTeamCandidateCommand(body: unknown): TeamCandidateCommand {
-  const fields = fieldsOf(body, ['operationId', 'expectedRevision', 'resolutions']);
+  const fields = fieldsOf(body, ['operationId', 'expectedRevision', 'resolutions'], ['meta']);
   const { expectedRevision, resolutions } = fields;
   demandField(isRevision(expectedRevision), 'expectedRevision');
   demandField(Array.isArray(resolutions), 'resolutions');
@@ -333,7 +353,8 @@ export function parseTeamCandidateCommand(body: unknown): TeamCandidateCommand {
     problem: 'resolution_limit',
     limit: resolutionLimit
   });
-  return { operationId: fields.operationId, expectedRevision, resolutions: resolutions.map(parseResolution) };
+  const { operationId } = fields;
+  return { operationId, expectedRevision, resolutions: resolutions.map(parseResolution), ...metaOf(fields) };
 }
 
 /**
@@ -351,6 +372,8 @@ export interface TeamReviewCommand {
   readonly reason: string;
   /** 预期的审核修订号：自己的（批准、要求修改），或被撤销者的（撤销） */
   readonly expectedRevision: number;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -366,7 +389,7 @@ export function parseTeamReviewCommand(body: unknown): TeamReviewCommand {
   const fields = fieldsOf(
     body,
     ['operationId', 'verdict', 'expectedRevision'],
-    ['candidateId', 'reviewerId', 'reason']
+    ['candidateId', 'reviewerId', 'reason', 'meta']
   );
   const { verdict, expectedRevision } = fields;
   const candidateId = fields['candidateId'] ?? null;
@@ -380,7 +403,8 @@ export function parseTeamReviewCommand(body: unknown): TeamReviewCommand {
   demandField(verdict !== 'approve' || candidateId !== null, 'candidateId');
   demandField((verdict === 'dismiss') === (reviewerId !== null), 'reviewerId');
   demandField(verdict !== 'dismiss' || reason.trim().length > 0, 'reason');
-  return { operationId: fields.operationId, verdict, candidateId, reviewerId, reason, expectedRevision };
+  const { operationId } = fields;
+  return { operationId, verdict, candidateId, reviewerId, reason, expectedRevision, ...metaOf(fields) };
 }
 
 /**
@@ -393,6 +417,8 @@ export interface TeamMergeCommand {
   readonly candidateId: string;
   readonly expectedSourceHead: string;
   readonly expectedTargetHead: string;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -405,12 +431,13 @@ export interface TeamMergeCommand {
  * @public
  */
 export function parseTeamMergeCommand(body: unknown): TeamMergeCommand {
-  const fields = fieldsOf(body, ['operationId', 'candidateId', 'expectedSourceHead', 'expectedTargetHead']);
+  const fields = fieldsOf(body, ['operationId', 'candidateId', 'expectedSourceHead', 'expectedTargetHead'], ['meta']);
   const { candidateId, expectedSourceHead, expectedTargetHead } = fields;
   demandField(isToken(candidateId), 'candidateId');
   demandField(isToken(expectedSourceHead), 'expectedSourceHead');
   demandField(isToken(expectedTargetHead), 'expectedTargetHead');
-  return { operationId: fields.operationId, candidateId, expectedSourceHead, expectedTargetHead };
+  const { operationId } = fields;
+  return { operationId, candidateId, expectedSourceHead, expectedTargetHead, ...metaOf(fields) };
 }
 
 /**
@@ -421,6 +448,8 @@ export function parseTeamMergeCommand(body: unknown): TeamMergeCommand {
 export interface TeamPullStateCommand {
   readonly operationId: string;
   readonly expectedRevision: number;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -433,9 +462,9 @@ export interface TeamPullStateCommand {
  * @public
  */
 export function parseTeamPullStateCommand(body: unknown): TeamPullStateCommand {
-  const fields = fieldsOf(body, ['operationId', 'expectedRevision']);
+  const fields = fieldsOf(body, ['operationId', 'expectedRevision'], ['meta']);
   demandField(isRevision(fields['expectedRevision']), 'expectedRevision');
-  return { operationId: fields.operationId, expectedRevision: fields['expectedRevision'] };
+  return { operationId: fields.operationId, expectedRevision: fields['expectedRevision'], ...metaOf(fields) };
 }
 
 /**
@@ -477,9 +506,8 @@ export function parseTeamSubmitCommand(body: unknown): TeamSubmitCommand {
   demandField(isLabel(title), 'title');
   demandField(isToken(expectedSourceHead), 'expectedSourceHead');
   const description = descriptionOf(fields);
-  const meta = Object.hasOwn(fields, 'meta') ? { meta: parseTeamExtensionMeta(fields['meta']) } : {};
   const { operationId } = fields;
-  return { operationId, sourceRef, title, ...description, expectedSourceHead, ...meta, ...pullIdOf(fields) };
+  return { operationId, sourceRef, title, ...description, expectedSourceHead, ...metaOf(fields), ...pullIdOf(fields) };
 }
 
 /**
@@ -495,6 +523,8 @@ export interface TeamApproveMergeCommand {
   readonly reason: string;
   readonly expectedSourceHead: string;
   readonly expectedTargetHead: string;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -510,7 +540,7 @@ export function parseTeamApproveMergeCommand(body: unknown): TeamApproveMergeCom
   const fields = fieldsOf(
     body,
     ['operationId', 'candidateId', 'expectedRevision', 'expectedSourceHead', 'expectedTargetHead'],
-    ['reason']
+    ['reason', 'meta']
   );
   const { candidateId, expectedRevision, expectedSourceHead, expectedTargetHead } = fields;
   const reason = fields['reason'] ?? '';
@@ -525,7 +555,8 @@ export function parseTeamApproveMergeCommand(body: unknown): TeamApproveMergeCom
     expectedRevision,
     reason,
     expectedSourceHead,
-    expectedTargetHead
+    expectedTargetHead,
+    ...metaOf(fields)
   };
 }
 
@@ -538,6 +569,8 @@ export interface TeamAutoMergeCommand {
   readonly operationId: string;
   readonly enabled: boolean;
   readonly expectedRevision: number;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -550,11 +583,11 @@ export interface TeamAutoMergeCommand {
  * @public
  */
 export function parseTeamAutoMergeCommand(body: unknown): TeamAutoMergeCommand {
-  const fields = fieldsOf(body, ['operationId', 'enabled', 'expectedRevision']);
+  const fields = fieldsOf(body, ['operationId', 'enabled', 'expectedRevision'], ['meta']);
   const { enabled, expectedRevision } = fields;
   demandField(typeof enabled === 'boolean', 'enabled');
   demandField(isRevision(expectedRevision), 'expectedRevision');
-  return { operationId: fields.operationId, enabled, expectedRevision };
+  return { operationId: fields.operationId, enabled, expectedRevision, ...metaOf(fields) };
 }
 
 /**
@@ -569,6 +602,8 @@ export interface TeamPullEditCommand {
   readonly title?: string;
   /** 新描述（空串即去掉描述）；不改时不出现 */
   readonly description?: string;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -581,14 +616,15 @@ export interface TeamPullEditCommand {
  * @public
  */
 export function parseTeamPullEditCommand(body: unknown): TeamPullEditCommand {
-  const fields = fieldsOf(body, ['operationId', 'expectedRevision'], ['title', 'description']);
+  const fields = fieldsOf(body, ['operationId', 'expectedRevision'], ['title', 'description', 'meta']);
   const { expectedRevision } = fields;
   demandField(isRevision(expectedRevision), 'expectedRevision');
   const hasTitle = Object.hasOwn(fields, 'title');
   demandField(hasTitle || Object.hasOwn(fields, 'description'), 'title');
   demandField(!hasTitle || isLabel(fields['title']), 'title');
   const title = hasTitle ? { title: fields['title'] as string } : {};
-  return { operationId: fields.operationId, expectedRevision, ...title, ...descriptionOf(fields) };
+  const { operationId } = fields;
+  return { operationId, expectedRevision, ...title, ...descriptionOf(fields), ...metaOf(fields) };
 }
 
 /**
@@ -601,6 +637,8 @@ export interface TeamPullDraftCommand {
   /** `true` 转为草稿，`false` 转为待审核 */
   readonly draft: boolean;
   readonly expectedRevision: number;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -613,11 +651,11 @@ export interface TeamPullDraftCommand {
  * @public
  */
 export function parseTeamPullDraftCommand(body: unknown): TeamPullDraftCommand {
-  const fields = fieldsOf(body, ['operationId', 'draft', 'expectedRevision']);
+  const fields = fieldsOf(body, ['operationId', 'draft', 'expectedRevision'], ['meta']);
   const { draft, expectedRevision } = fields;
   demandField(typeof draft === 'boolean', 'draft');
   demandField(isRevision(expectedRevision), 'expectedRevision');
-  return { operationId: fields.operationId, draft, expectedRevision };
+  return { operationId: fields.operationId, draft, expectedRevision, ...metaOf(fields) };
 }
 
 /**
@@ -629,6 +667,8 @@ export interface TeamPullRetargetCommand {
   readonly operationId: string;
   readonly sourceRef: string;
   readonly expectedRevision: number;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
@@ -641,9 +681,9 @@ export interface TeamPullRetargetCommand {
  * @public
  */
 export function parseTeamPullRetargetCommand(body: unknown): TeamPullRetargetCommand {
-  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'expectedRevision']);
+  const fields = fieldsOf(body, ['operationId', 'sourceRef', 'expectedRevision'], ['meta']);
   const { sourceRef, expectedRevision } = fields;
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
   demandField(isRevision(expectedRevision), 'expectedRevision');
-  return { operationId: fields.operationId, sourceRef, expectedRevision };
+  return { operationId: fields.operationId, sourceRef, expectedRevision, ...metaOf(fields) };
 }

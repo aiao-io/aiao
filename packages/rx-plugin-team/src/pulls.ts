@@ -52,12 +52,18 @@ export interface TeamPullClientOptions {
 }
 
 /**
- * 命令的幂等键：不给时客户端随机生成；超时重试要传同一个。
+ * 每条命令都可带的选项：幂等键与交给扩展的 `meta`。
  *
  * @public
  */
 export interface TeamPullCommandOptions {
+  /** 幂等键：不给时客户端随机生成；超时重试要传同一个 */
   readonly operationId?: string;
+  /**
+   * 交给服务端扩展的不透明字段（US-334）：JSON 对象，规范化之后至多 16 KiB，计入请求指纹（键序不影响）——用同一个 `operationId`
+   * 重试时要带同一个，否则 `idempotency`；服务端没装扩展时带它回 `invalid`（`field: meta`）。不带时请求体里没有这一项
+   */
+  readonly meta?: TeamJsonObject;
 }
 
 const isErrorCode = (value: unknown): value is TeamCommitErrorCode => teamCommitErrorCodes.some(code => code === value);

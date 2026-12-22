@@ -179,6 +179,41 @@ describe('P2 pgTeamBoundDatabase：PostgreSQL 上每一步一个保存点', () =
   });
 });
 
+describe('ADMIN-US-290 P-E2：beforePullCommand 在 PostgreSQL 上只读', () => {
+  it('在应用存储上写入即 TeamExtensionFault：语句不发给数据库，这一步回到保存点', async () => {
+    const pool = new FakePool()
+      .answer('pull_lock', [{ ok: true }])
+      .answer('pull_members', [{ user_id: author, permissions: ['read', 'edit'], generation: '1' }]);
+    const modes: TeamAppMode[] = [];
+    const sneaky: TeamServerExtension<ReturnType<typeof appOf>> = {
+      beforePullCommand: async ({ app }) => {
+        modes.push(app.mode);
+        await app.sql.query('UPDATE app.notes SET read = true');
+      }
+    };
+    const fault = await pgTeamTransaction(pool, {}, async client => {
+      const context = {
+        database: pgTeamBoundDatabase(client, appOf),
+        userId: author,
+        partition: prices,
+        extension: sneaky
+      };
+      const command = parseTeamPullCreateCommand({ operationId: 'op-pg', sourceRef: 'tasks/t', title: 't' });
+      return failureOf(createTeamPull(context, command));
+    });
+    expect(fault).toBeInstanceOf(TeamExtensionFault);
+    expect((fault as TeamExtensionFault).hook).toBe('beforePullCommand');
+    expect((fault as TeamExtensionFault).cause).toBeInstanceOf(TeamReadOnlyViolation);
+    expect(modes).toEqual(['read']);
+    expect(pool.statements('UPDATE app.notes')).toHaveLength(0);
+    expect(pool.lines().slice(-3)).toEqual([
+      'ROLLBACK TO SAVEPOINT rx_team_step_1',
+      'RELEASE SAVEPOINT rx_team_step_1',
+      'COMMIT'
+    ]);
+  });
+});
+
 /** 一个装了测试应用的价目表工作台：主干已建，作者推了一条任务分支。 */
 async function deskWithTask(): Promise<PriceDesk<DeskTx, DeskState>> {
   const desk = new PriceDesk<DeskTx, DeskState>(

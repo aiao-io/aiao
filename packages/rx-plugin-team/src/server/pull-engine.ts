@@ -75,7 +75,7 @@ import {
   type TeamAnnounce,
   type TeamCommandEffects,
   type TeamCommandEvent,
-  type TeamCommandName,
+  type TeamPullCommandName,
   type TeamPullHookContext,
   type TeamPullOpening,
   type TeamPullStatusView,
@@ -125,7 +125,7 @@ import {
  */
 export interface TeamPullContext<X = void> {
   readonly database: TeamPullDatabase<X>;
-  /** 事务内扩展（US-334）；不给时行为与之前相同 */
+  /** 事务内扩展（US-334）；不给时行为与之前相同，带 `meta` 的命令以 `invalid`（`field: meta`）拒绝 */
   readonly extension?: TeamServerExtension<X>;
   /** 调用者（本地验签得到的 `sub`） */
   readonly userId: string;
@@ -253,6 +253,29 @@ export class PullHooks<X> {
     };
   }
 
+  /**
+   * 平台的锁与回执查找之后、平台的任何校验与写入之前（ADMIN-US-290 P-E2）。目标 PR 按命令自己读它的写法先锁住再交给钩子，
+   * 不存在时是 `null`（钩子放行之后平台以 `not_found` 拒绝）。
+   *
+   * @param name - 外层的命令名
+   * @param target - 目标 PR；工作台与建 PR 的命令为空串
+   * @param command - 解析过的请求
+   */
+  async beforeCommand(
+    name: TeamPullCommandName,
+    target: string,
+    command: { readonly operationId: string }
+  ): Promise<void> {
+    const hook = this.#context.extension?.beforePullCommand;
+    if (hook === undefined) return;
+    const pull = target === '' ? null : await this.#store.readPull(this.#context.partition, target, true);
+    // 请求都由 JSON.parse 的结果解析而来，类型上只是没有索引签名
+    const input = structuredClone(command) as unknown as TeamJsonObject;
+    const { operationId } = command;
+    const context = { ...this.#base(), app: this.#app.read(), operationId, caller: this.#identity.caller };
+    await callHook('beforePullCommand', () => hook(context, { name, input, pull: structuredClone(pull) }));
+  }
+
   /** 重放之前：平台的调用者与指纹核对已通过。 */
   async replay(operationId: string, replay: TeamReplayEvent): Promise<void> {
     const hook = this.#context.extension?.beforeReplay;
@@ -321,19 +344,29 @@ interface CommandOutcome<T> {
   readonly announce: TeamAnnounce;
 }
 
+/** 交给扩展的 `meta` 只在装了扩展时接受（每条命令相同）。 */
+function demandMetaAllowed<X>(context: TeamPullContext<X>, meta: TeamJsonObject | undefined): void {
+  demandCommit(context.extension !== undefined || meta === undefined, 'invalid', '请求字段不合法', {
+    problem: 'invalid_request',
+    field: 'meta'
+  });
+}
+
 /**
  * 一条有回执的命令：锁团队行、确认调用者是有效成员；同一调用者以同一操作 ID 发同一请求时原样返回回执
- * （先确认他此刻仍能读，Admin 协作契约 C06；装了扩展时再经 `beforeReplay`），换了请求即 `idempotency`；否则执行 `work`，
- * 调 `afterCommand`，发这条命令唯一的一次团队频道通知，记下回执。
+ * （先确认他此刻仍能读，Admin 协作契约 C06；装了扩展时再经 `beforeReplay`），换了请求即 `idempotency`；否则先问
+ * `beforePullCommand`（ADMIN-US-290 P-E2），再执行 `work`，调 `afterCommand`，发这条命令唯一的一次团队频道通知，记下回执。
+ * 不装扩展时带 `meta` 即 `invalid`，不开事务。
  * 回执按调用者区分：别人用过同一个操作 ID 不算数（合并的操作 ID 团队里谁都推得出，不能让别人抢先占住）。
  */
 async function withReceipt<X, T extends object>(
   context: TeamPullContext<X>,
-  command: Exclude<TeamCommandName, 'upload'>,
+  command: TeamPullCommandName,
   target: string,
   body: { readonly operationId: string; readonly meta?: TeamJsonObject },
   work: (scope: CommandScope<X>) => Promise<CommandOutcome<T>>
 ): Promise<TeamWithExtension<T>> {
+  demandMetaAllowed(context, body.meta);
   const now = context.now ?? Date.now();
   const expired = new Date(now - teamCommitReceiptRetentionMs);
   const fingerprint = await fingerprintOf(command, target, body);
@@ -352,6 +385,7 @@ async function withReceipt<X, T extends object>(
       await hooks.replay(body.operationId, { command, target, input: body, stored: previous.receipt });
       return previous.receipt as TeamWithExtension<T>;
     }
+    await hooks.beforeCommand(command, target, body);
     const outcome = await work({ store, caller, now, hooks });
     const effects = await hooks.afterCommand(body.operationId, outcome.event);
     const announce = mergeAnnounce(outcome.announce, effects.announce);
@@ -437,7 +471,7 @@ export function registerTeamSchema<X = void>(
     const result = workbenchOf(workbench);
     return {
       result,
-      event: { command: 'schema', before: current, result },
+      event: { command: 'schema', before: current, input: command, result },
       announce: { kinds: ['workbench'], ids: [partition.appId] }
     };
   });
@@ -704,7 +738,7 @@ export function setTeamMergePolicy<X = void>(
     const result = workbenchOf(workbench);
     return {
       result,
-      event: { command: 'policy', before: current, result },
+      event: { command: 'policy', before: current, input: command, result },
       announce: { kinds: ['workbench'], ids: [partition.appId] }
     };
   });
@@ -735,14 +769,6 @@ interface StepOutcome<T, E extends TeamCommandEvent = TeamCommandEvent> extends 
 
 type ReviewEvent = Extract<TeamCommandEvent, { readonly command: 'review' }>;
 type MergeEvent = Extract<TeamCommandEvent, { readonly command: 'merge' }>;
-
-/** 交给扩展的 `meta` 只在装了扩展时接受（建 PR、一步送审与一键合并共用）。 */
-function demandMetaAllowed<X>(context: TeamPullContext<X>, meta: TeamJsonObject | undefined): void {
-  demandCommit(context.extension !== undefined || meta === undefined, 'invalid', '请求字段不合法', {
-    problem: 'invalid_request',
-    field: 'meta'
-  });
-}
 
 /** 预期的来源头（US-338，一步送审与一键合并）：给了就必须与事务里读到的相同，否则 `stale`。 */
 function demandSourceHead(actual: string, expected: string | null): void {
@@ -859,11 +885,10 @@ async function sourceHeadOf(
  *
  * @public
  */
-export async function createTeamPull<X = void>(
+export function createTeamPull<X = void>(
   context: TeamPullContext<X>,
   command: TeamPullCreateCommand
 ): Promise<TeamWithExtension<TeamPull>> {
-  demandMetaAllowed(context, command.meta);
   return withReceipt(context, 'create', '', command, scope => createStep(context, scope, command, null));
 }
 
@@ -1406,7 +1431,7 @@ async function mergeStep<X>(
   return {
     result,
     pull: next,
-    event: { command: 'merge', before: pull, candidate, delta, sideCommitIds, records, result },
+    event: { command: 'merge', before: pull, input: command, candidate, delta, sideCommitIds, records, result },
     announce: { kinds: ['refs', 'pulls'], ids: [workbench.trunk, pullId] }
   };
 }
@@ -1470,11 +1495,10 @@ const candidateOf = (command: TeamSubmitCommand, pull: TeamPull): TeamCandidateC
  *
  * @public
  */
-export async function submitTeamPull<X = void>(
+export function submitTeamPull<X = void>(
   context: TeamPullContext<X>,
   command: TeamSubmitCommand
 ): Promise<TeamWithExtension<TeamSubmitResult>> {
-  demandMetaAllowed(context, command.meta);
   return withReceipt(context, 'submit', '', command, async scope => {
     const created = await createStep(context, scope, createOf(command), command.expectedSourceHead);
     const { pullId } = created.pull;
@@ -1527,7 +1551,6 @@ export async function mergeTeamBranch<X = void>(
   context: TeamPullContext<X>,
   command: TeamSubmitCommand
 ): Promise<TeamWithExtension<TeamMergeBranchResult>> {
-  demandMetaAllowed(context, command.meta);
   demandCommit(command.pullId === undefined, 'invalid', '请求字段不合法', {
     problem: 'invalid_request',
     field: 'pullId'
@@ -1728,7 +1751,7 @@ export function setTeamPullState<X = void>(
     await store.updatePull(partition, next);
     return {
       result: next,
-      event: { command: name, before: pull, result: next },
+      event: { command: name, before: pull, input: command, result: next },
       announce: { kinds: ['pulls'], ids: [pullId] }
     };
   });

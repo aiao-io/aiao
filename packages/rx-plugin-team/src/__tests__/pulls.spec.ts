@@ -16,7 +16,7 @@ import {
 import { TeamCommitError } from '../commit-protocol.js';
 import { TeamCommitSync } from '../commit-sync.js';
 import { AiaoRxPluginTeam } from '../plugin.js';
-import { TeamPullClient, TeamPullSession, teamSchemaOf } from '../pulls.js';
+import { TeamPullClient, TeamPullSession, teamSchemaOf, type TeamPullCommandOptions } from '../pulls.js';
 import { memoryTeamServer } from '../testing/index.js';
 import { rootCommit, uploadBody } from './commit-fixtures.js';
 import { FakeSupabase } from './fake-supabase.js';
@@ -118,6 +118,49 @@ describe('TeamPullClient', () => {
     });
     expect((await rejection(unknown.list(prices))).code).toBe('internal');
     expect((await rejection(clientOf(author).reopen(prices, pull.pullId, { expectedRevision: 1 }))).code).toBe('state');
+  });
+
+  it('ADMIN-US-290 P-E2：每条命令都可带 meta，原样进请求体；不带时请求体里没有这一项', async () => {
+    const sent: Record<string, unknown>[] = [];
+    const client = new TeamPullClient({
+      url: 'https://commands.example.test',
+      accessToken: async () => 'memory:x',
+      fetch: async (_input, init) => {
+        sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response('{}');
+      }
+    });
+    const heads = { candidateId: 'c', expectedSourceHead: 's', expectedTargetHead: 't' };
+    const raise = { sourceRef: 'tasks/t', title: 't', expectedSourceHead: 's' };
+    const revision = { expectedRevision: 1 };
+    const policy = { stages: [], keepApprovals: false };
+    const commands: ((options: TeamPullCommandOptions) => Promise<unknown>)[] = [
+      options => client.registerSchema(prices, { schema: priceSchema, ...options }),
+      options => client.setPolicy(prices, { ...revision, policy, ...options }),
+      options => client.create(prices, { sourceRef: 'tasks/t', title: 't', ...options }),
+      options => client.generateCandidate(prices, 'p', { ...revision, resolutions: [], ...options }),
+      options => client.review(prices, 'p', { ...revision, verdict: 'request_changes', ...options }),
+      options => client.merge(prices, 'p', { ...heads, ...options }),
+      options => client.close(prices, 'p', { ...revision, ...options }),
+      options => client.reopen(prices, 'p', { ...revision, ...options }),
+      options => client.submit(prices, { ...raise, ...options }),
+      options => client.mergeBranch(prices, { ...raise, ...options }),
+      options => client.approveAndMerge(prices, 'p', { ...heads, ...revision, ...options }),
+      options => client.autoMerge(prices, 'p', { ...revision, enabled: true, ...options }),
+      options => client.edit(prices, 'p', { ...revision, title: 't', ...options }),
+      options => client.setDraft(prices, 'p', { ...revision, draft: true, ...options }),
+      options => client.retarget(prices, 'p', { ...revision, sourceRef: 'tasks/u', ...options })
+    ];
+    const meta = { admin: { type: 'pr', fingerprint: 'f' } };
+    for (const command of commands) {
+      sent.length = 0;
+      await command({ operationId: 'op-1', meta });
+      await command({ operationId: 'op-1' });
+      const [withMeta, without] = sent;
+      expect(without).toMatchObject({ operationId: 'op-1' });
+      expect(Object.hasOwn(without, 'meta')).toBe(false);
+      expect(withMeta).toEqual({ ...without, meta });
+    }
   });
 });
 

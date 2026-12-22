@@ -178,6 +178,48 @@ describe('memoryTeamServer({ extension })：钩子经同一个命令入口', () 
   });
 });
 
+describe('ADMIN-US-290 P-E2 beforePullCommand：经同一个命令入口', () => {
+  it('每条命令的 meta 交到钩子；拒绝回扩展的状态码与细节，先于平台自己的检查；什么都不写', async () => {
+    const seen: unknown[] = [];
+    const { call, database } = await opened({
+      beforePullCommand: async (_context, { name, input, pull }) => {
+        const { revision } = (input['meta'] ?? {}) as { revision?: number };
+        seen.push([name, revision ?? null, pull?.revision ?? null]);
+        if (revision !== undefined && revision !== pull?.revision)
+          throw teamExtensionError('conflict', 'ext:admin_revision', '页面已经过期', {
+            revision: pull?.revision ?? null
+          });
+      }
+    });
+    await call(author, 'POST', '/commits', uploadBody('tasks/t', null, [taskCommit('t-1', 'root', author, p1())]));
+    const pull = (await call(author, 'POST', '/pulls', { sourceRef: 'tasks/t', title: 't' })).body;
+    const path = `/pulls/${String(pull['pullId'])}`;
+    const before = JSON.stringify(database.state);
+    const refused = await call(merger, 'POST', `${path}/merge`, {
+      candidateId: 'none',
+      expectedSourceHead: 'x',
+      expectedTargetHead: 'y',
+      meta: { revision: 7 }
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toEqual({
+      error: 'conflict',
+      message: '页面已经过期',
+      details: { revision: 1, problem: 'ext:admin_revision' }
+    });
+    expect(JSON.stringify(database.state)).toBe(before);
+    const closed = await call(author, 'POST', `${path}/close`, { expectedRevision: 1, meta: { revision: 1 } });
+    expect(closed.status).toBe(200);
+    expect(closed.body).toMatchObject({ state: 'closed', revision: 2 });
+    expect(seen).toEqual([
+      ['schema', null, null],
+      ['create', null, null],
+      ['merge', 7, 1],
+      ['close', 1, 1]
+    ]);
+  });
+});
+
 const secret = 'handler-secret-with-at-least-32-characters!';
 
 /** 建 PR 之后按标题抛不同的错误：应用的 SQLSTATE、应用表上的唯一约束、没登记的 SQLSTATE、平台保留的错误码。 */
@@ -198,14 +240,14 @@ const failing: TeamServerExtension<DeskTx> = {
   }
 };
 
-/** 装了 `failing` 的 teamCommitHandler，记下 onError 收到的错误。 */
-async function reporting() {
+/** 装了扩展（默认 `failing`）的 teamCommitHandler，记下 onError 收到的错误。 */
+async function reporting(extension: TeamServerExtension<DeskTx> = failing) {
   const database = new MemoryTeamDatabase<DeskTx, DeskState>({ extension: deskMemory });
   for (const [userId, permissions] of Object.entries(matrix)) database.member('acme', userId, permissions);
   const errors: unknown[] = [];
   const handler = teamCommitHandler({
     database,
-    extension: failing,
+    extension,
     verifier: createSupabaseJwtVerifier({ rules: { keys: { kind: 'secret', secret }, issuer: undefined } }),
     origins: [],
     onError: error => {
@@ -273,6 +315,29 @@ describe('teamCommitHandler：mapError 与 onError', () => {
     expect(errors[0]).toBeInstanceOf(TeamExtensionFault);
     expect((errors[0] as TeamExtensionFault).hook).toBe('afterCommand');
     expect((errors[0] as TeamExtensionFault).cause).toBeInstanceOf(TeamCommitError);
+  });
+
+  it('ADMIN-US-290 P-E2 beforePullCommand：抛的应用错误经 mapError；在只读的应用存储上写入回 500，什么都不写', async () => {
+    const { call, errors, database } = await reporting({
+      ...failing,
+      beforePullCommand: async ({ app }, { name, input }) => {
+        if (name !== 'create') return;
+        if (input['title'] === 'write') app.register('tasks/sneaky', author);
+        throw Object.assign(new Error('catalog'), { code: 'ZA999' });
+      }
+    });
+    const before = JSON.stringify(database.state);
+    const mapped = await call(author, '/pulls', { sourceRef: 'tasks/t', title: 'mapped' });
+    expect(mapped.status).toBe(409);
+    expect(mapped.body).toMatchObject({ error: 'conflict', details: { problem: 'ext:catalog_conflict' } });
+    expect(errors).toHaveLength(0);
+    const written = await call(author, '/pulls', { sourceRef: 'tasks/t', title: 'write' });
+    expect(written.status).toBe(500);
+    expect(written.body).toMatchObject({ error: 'internal', details: {} });
+    // 内存库的只读存储是冻结的副本（写入即 TypeError）；PostgreSQL 上是 TeamExtensionFault，见 bound-database.spec.ts
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(TypeError);
+    expect(JSON.stringify(database.state)).toBe(before);
   });
 
   it('不装扩展：带 meta 的上传与建 PR 回 400（field: meta），平台什么都不做', async () => {

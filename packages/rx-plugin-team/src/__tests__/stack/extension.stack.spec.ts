@@ -413,6 +413,41 @@ describe.skipIf(!url || !container).each(entries)('US-334 事务内扩展点（�
     ).toBe('Merge t');
   });
 
+  it('ADMIN-US-290 P-E2 beforePullCommand：每条命令可带 meta；拒绝先于平台的检查，重放不再问，换 meta 回 idempotency；写入回 500', async () => {
+    const desk = await opened('pe2');
+    await task(desk, author, 't');
+    const { pullId, candidate } = await approved(desk, author, 't');
+    const path = `/pulls/${pullId}/merge`;
+    const before = await rowsOf(desk.partition);
+    // 候选与预期的头都是错的：平台会回 stale，扩展的拒绝在先
+    const heads = { candidateId: 'none', expectedSourceHead: 'x', expectedTargetHead: 'y' };
+    expect(await desk.post(merger.id, path, { ...heads, meta: { pullRevision: 1 } })).toMatchObject({
+      status: 409,
+      body: { error: 'conflict', details: { problem: 'ext:pull_revision', revision: 2 } }
+    });
+    expect(await desk.post(merger.id, path, { ...heads, meta: { pullRevision: 2 } })).toMatchObject({
+      status: 409,
+      body: { error: 'stale' }
+    });
+    await flag(desk.partition, 'command_write');
+    const written = await desk.post(merger.id, path, mergeBody(candidate));
+    await unflag(desk.partition);
+    expect(written).toMatchObject({ status: 500, body: { error: 'internal' } });
+    expect(await rowsOf(desk.partition)).toBe(before);
+    const merge = { operationId: `op-pe2-${randomUUID()}`, ...mergeBody(candidate), meta: { pullRevision: 2, a: [1] } };
+    const merged = await desk.post(merger.id, path, merge);
+    expect(merged.status).toBe(200);
+    const after = await rowsOf(desk.partition);
+    // 合并之后 PR 的修订号已是 3：重放再问钩子就会被拒
+    const replayed = await desk.post(merger.id, path, { ...merge, meta: { a: [1], pullRevision: 2 } });
+    expect(replayed).toMatchObject({ status: 200, body: merged.body });
+    expect(await desk.post(merger.id, path, { ...merge, meta: { pullRevision: 3, a: [1] } })).toMatchObject({
+      status: 409,
+      body: { error: 'idempotency' }
+    });
+    expect(await rowsOf(desk.partition)).toBe(after);
+  });
+
   it('AC#7 回避名单含前任所有者、掌舵人是现任所有者：前任回 excluded_reviewer 且批准不再计入；现任能掌舵但不能批准；作者回 needs_steer', async () => {
     const desk = await opened('ac7');
     await task(desk, author, 's');

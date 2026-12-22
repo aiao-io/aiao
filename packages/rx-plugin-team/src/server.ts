@@ -101,6 +101,8 @@ export {
   type TeamHookContext,
   type TeamHookName,
   type TeamHookReads,
+  type TeamPullCommandCheck,
+  type TeamPullCommandName,
   type TeamPullHookContext,
   type TeamPullOpening,
   type TeamPullStatusView,

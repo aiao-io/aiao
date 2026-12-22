@@ -928,6 +928,14 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullCommandCheck",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullCommandName",
+        "kind": "type"
+      },
+      {
         "name": "TeamPullContext",
         "kind": "type"
       },
