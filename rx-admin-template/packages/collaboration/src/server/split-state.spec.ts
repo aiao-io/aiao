@@ -10,6 +10,7 @@ import {
   type Records
 } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { MemoryWorkspace, memoryReceiptSweep } from './memory.testing.js';
 import { broadcastOf } from './signal.js';
 import { stateChanges } from './state-changes.js';
@@ -18,13 +19,12 @@ const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: tr
 let serial = 0;
 const env = (now = 1000) => ({ now, id: () => `generated-${++serial}` });
 const category = (name: string): DataRow => ({ entity: 'AssetCategory', fields: { name } });
-const create = () =>
-  MemoryWorkspace.create(
-    { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
-    env()
-  );
+/** 用例跑在哪种工作台上：都走平台的命令入口与常设扩展，只有核对引擎加载了哪些行的两条只跑引擎。 */
+type Bench = AdminTestStack | MemoryWorkspace;
+const input = { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema };
+const create = () => AdminTestStack.create(input, env());
 const act = (
-  workspace: MemoryWorkspace,
+  workspace: Bench,
   command: Record<string, unknown>,
   options: { now?: number; operationId?: string } = {}
 ) =>
@@ -43,7 +43,7 @@ const codeOf = async (work: () => Promise<unknown>) => {
   return 'none';
 };
 /** 从共享头起步的任务，带一个把记录改成 `records` 的提交。 */
-async function started(workspace: MemoryWorkspace, id: string, records: Records) {
+async function started(workspace: Bench, id: string, records: Records) {
   const base = workspace.state.head;
   await act(workspace, { type: 'task', id, name: id, expectedHead: base });
   const before = (await workspace.commit(admin, base)).records;
@@ -58,7 +58,7 @@ async function started(workspace: MemoryWorkspace, id: string, records: Records)
   return commit.commitId;
 }
 /** 给任务开一个进入审核、已生成候选的 PR。 */
-async function reviewed(workspace: MemoryWorkspace, taskId: string) {
+async function reviewed(workspace: Bench, taskId: string) {
   const prId = `pr-${taskId}`;
   await act(workspace, { type: 'pr', id: prId, taskId, title: taskId, description: '', target: 'shared' });
   await act(workspace, { type: 'pr_state', prId, status: 'review', expectedRevision: 0 });
@@ -66,7 +66,7 @@ async function reviewed(workspace: MemoryWorkspace, taskId: string) {
   return workspace.state.candidates[workspace.state.prs[prId].candidateId!];
 }
 /** 免审批策略下把任务合并进共享分支，返回合并提交。 */
-async function merged(workspace: MemoryWorkspace, taskId: string, records: Records) {
+async function merged(workspace: Bench, taskId: string, records: Records) {
   await started(workspace, taskId, records);
   const candidate = await reviewed(workspace, taskId);
   const result = await act(workspace, {
@@ -79,7 +79,9 @@ async function merged(workspace: MemoryWorkspace, taskId: string, records: Recor
   return String(result['head']);
 }
 
+// 加载了哪些行是引擎的内部：整套服务端上看不到（平台的命令由平台的存储与扩展的加载器按各自的语句读），这两条只跑引擎
 describe('commands load only the rows they touch', () => {
+  const engineOnly = () => MemoryWorkspace.create(input, env());
   /** 最近一条命令加载（并在执行中新增）的行。 */
   const loaded = (workspace: MemoryWorkspace) => {
     const state = workspace.lastLoaded!;
@@ -92,7 +94,7 @@ describe('commands load only the rows they touch', () => {
     };
   };
   it('a reply loads its thread and PR, a merge its own PR bundle, an upload the PRs of its task', async () => {
-    const workspace = create();
+    const workspace = engineOnly();
     await act(workspace, { type: 'policy', stages: [], expectedVersion: 1 });
     for (const id of ['a', 'b', 'c']) {
       await started(workspace, id, { [id]: category(id) });
@@ -157,7 +159,7 @@ describe('commands load only the rows they touch', () => {
     expect(workspace.state.prs['pr-a'].candidateId).not.toBeNull();
   });
   it('a retried command with a receipt loads no PR or task rows', async () => {
-    const workspace = create();
+    const workspace = engineOnly();
     await started(workspace, 'task', { a: category('A') });
     await act(workspace, { type: 'pr', id: 'pr', taskId: 'task', title: 'PR', description: '', target: 'shared' });
     const state = { type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 };
