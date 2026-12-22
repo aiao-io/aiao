@@ -26,8 +26,8 @@ GRANT SELECT (team_id, app_id, name, initial_admin_id) ON admin_private.workspac
 -- 讨论、评论与通知：命令读取、新增并按差异改写
 GRANT SELECT, INSERT, UPDATE ON admin_private.threads, admin_private.comments, admin_private.notifications
   TO admin_collaboration;
--- 成员（ADMIN-US-290 阶段 M）：成员与邀请只经平台的 rx_team_* RPC 写，命令只读成员的兼容视图（引擎锁成员行经定义者函数
--- admin_private.lock_members()，202612190290）；成员的分支用量按条件累加，读取、新增与改写用量两列，不删除
+-- 成员（ADMIN-US-290 阶段 M）：成员与邀请只经平台的 rx_team_* RPC 写，命令只读成员的兼容视图（锁成员行经平台的
+-- rx_team.pull_members()）；成员的分支用量按条件累加，读取、新增与改写用量两列，不删除
 GRANT SELECT ON admin_private.memberships TO admin_collaboration;
 GRANT SELECT, INSERT, UPDATE ON admin_private.member_usage TO admin_collaboration;
 -- 只追加的表：任务元数据，不能改写也不能删除

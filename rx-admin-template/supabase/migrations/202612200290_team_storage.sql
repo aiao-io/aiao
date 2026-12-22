@@ -560,9 +560,9 @@ GRANT EXECUTE ON FUNCTION public.admin_shared_records(text, text, text[]),
 SELECT admin_private.guard_projection(v)
 FROM pg_catalog.unnest(ARRAY['public.admin_workspaces', 'public.admin_schemas', 'public.admin_prs',
   'public.admin_candidates', 'public.admin_reviews', 'public.admin_tasks', 'public.admin_commits']::regclass[]) AS v;
--- 平台的分支头投影 public.rx_team_refs（团队 SQL 06）Admin 的客户端不读（主干头取自 admin_workspaces），但浏览器够得着：平台只靠表权限挡住
--- 写入，一次误授权之后登录账号就能经它改动主干头，这里同样挂上拒写触发器。名字不以 admin_ 开头，单独挂；团队 SQL 以
--- CREATE OR REPLACE VIEW 重跑，触发器不丢
+-- 平台的分支头投影 public.rx_team_refs（团队 SQL 06）Admin 的客户端只在推送登记一条分支之前读一次它的头（主干头取自 admin_workspaces）。
+-- 平台只靠表权限挡住写入，一次误授权之后登录账号就能经它改动主干头，这里同样挂上拒写触发器。名字不以 admin_ 开头，单独挂；团队 SQL
+-- 以 CREATE OR REPLACE VIEW 重跑，触发器不丢
 CREATE OR REPLACE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.rx_team_refs
   FOR EACH ROW EXECUTE FUNCTION admin_private.reject_projection_write();
 
