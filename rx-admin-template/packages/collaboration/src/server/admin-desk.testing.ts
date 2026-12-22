@@ -133,6 +133,7 @@ export async function adminDesk(
     database,
     extension,
     regenerateOnPush: true,
+    onlyActiveReviewersBlock: true,
     schema: teamSchemaOf(assetSchema),
     now
   });

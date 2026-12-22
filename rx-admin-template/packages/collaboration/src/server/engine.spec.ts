@@ -15,7 +15,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
+import { seedMember, setMember } from './memory.testing.js';
 import { auditPage } from './reference.testing.js';
 import { blockers, progress, reviewRevision } from './team-rules.js';
 
@@ -24,11 +24,11 @@ const reviewer: Identity = { id: 'reviewer', email: 'reviewer@example.test', ver
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
 /** 每份状态所在的工作台：状态不含提交与共享记录，它们存在平台里。 */
-const spaces = new WeakMap<Workspace, AdminTestStack | MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack>();
 const space = (state: Workspace) => spaces.get(state)!;
-/** 建一个空工作台：缺省走平台的命令入口与常设扩展，`Kind` 是只跑引擎的那一种时不经平台。 */
-const create = (Kind: typeof AdminTestStack | typeof MemoryWorkspace = AdminTestStack) => {
-  const workspace = Kind.create(
+/** 建一个空工作台：走平台的命令经平台的命令入口与常设扩展。 */
+const create = () => {
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
@@ -1321,9 +1321,7 @@ describe('评审修复：成员、审批、审计与历史的边界', () => {
 
   it('要求修改的审核人被移除或失去审核权后，阻塞意见随之失效，与批准的失效规则对称', async () => {
     for (const change of [['read'], []] as Permission[][]) {
-      // 平台自己另计退回修改，不看审核人此刻还能不能审核，合并因此仍被拦住（`admin-stack.spec.ts` 的「已知缺口」）：
-      // 两边的规则定成一份之前，这一条只跑引擎
-      const state = create(MemoryWorkspace);
+      const state = create();
       invite(state);
       const merge = await blocked(state);
       await expect(act(state, merge)).rejects.toThrow(/退回修改/);

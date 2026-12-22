@@ -86,6 +86,8 @@ export interface TeamDeskOptions<X, S> {
   readonly extension?: TeamServerExtension<X>;
   /** 审核中推送当场重算（US-339） */
   readonly regenerateOnPush?: boolean;
+  /** 只有此刻还能审核的人的要求修改阻塞合并（US-322）；挂着 Admin 扩展的都打开，同部署 */
+  readonly onlyActiveReviewersBlock?: boolean;
   /** 部署的清单；不给时是 {@link deskSchema} */
   readonly schema?: TeamSchemaManifest;
   /** 命令入口的当前时刻（毫秒）；不给时是机器的时钟 */
@@ -119,6 +121,7 @@ export class TeamDesk<X = void, S = undefined> {
       database,
       extension: options.extension,
       regenerateOnPush: options.regenerateOnPush,
+      onlyActiveReviewersBlock: options.onlyActiveReviewersBlock,
       deployOnlySchema: true,
       now: options.now
     });

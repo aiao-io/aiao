@@ -151,6 +151,7 @@ async function adminDesk(now?: () => number) {
     extension: adminTeamExtension({ quota: { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 } })
       .sideData,
     regenerateOnPush: true,
+    onlyActiveReviewersBlock: true,
     schema: teamSchemaOf(assetSchema),
     now
   });

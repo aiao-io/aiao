@@ -155,7 +155,13 @@ export class TeamBench {
   }
 
   #context(database: TeamPullDatabase<AdminAppStore>, userId: string) {
-    return { database, extension: this.extension, userId, partition: this.partition };
+    return {
+      database,
+      extension: this.extension,
+      userId,
+      partition: this.partition,
+      onlyActiveReviewersBlock: true
+    };
   }
 
   #chain(userId: string, parent: string, groups: readonly (readonly BenchUnit[])[]): CommitExchangeRecord[] {

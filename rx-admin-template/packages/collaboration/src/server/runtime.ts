@@ -154,7 +154,9 @@ export function collaborationRuntime(
     bodyLimit,
     onError,
     deployOnlySchema: true,
-    regenerateOnPush: true
+    regenerateOnPush: true,
+    // 失去审核权的审核者的退回修改随之失效（契约 C12，D-55 待产品负责人确认），与 `approval.ts` 的 `branchBlockers()` 同一口径
+    onlyActiveReviewersBlock: true
   });
   return { handler: compositeHandler({ admin, team, basePath: entry.basePath }), pool, rules };
 }

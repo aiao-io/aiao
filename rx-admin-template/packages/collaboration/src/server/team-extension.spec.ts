@@ -73,6 +73,7 @@ async function adminDesk(policy: TeamMergePolicy = oneStage, quota: QuotaSetting
     database,
     extension,
     regenerateOnPush: true,
+    onlyActiveReviewersBlock: true,
     schema: teamSchemaOf(assetSchema)
   });
   const root = await desk.open(policy);

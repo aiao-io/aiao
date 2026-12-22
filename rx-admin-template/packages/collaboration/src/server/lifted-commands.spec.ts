@@ -32,6 +32,7 @@ describe('包装：记事件，委托给常设扩展', () => {
       database,
       extension: liftedExtension(permanent, { events, lastAttempt: false }),
       regenerateOnPush: true,
+      onlyActiveReviewersBlock: true,
       schema: teamSchemaOf(assetSchema)
     });
     const root = await desk.open();

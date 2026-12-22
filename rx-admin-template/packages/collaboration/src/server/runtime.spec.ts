@@ -1,4 +1,6 @@
 import type { ErrorReport } from '@aiao/error-reporting';
+import type * as teamServer from '@aiao/rx-plugin-team/server';
+import { teamCommitHandler } from '@aiao/rx-plugin-team/server';
 import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +21,11 @@ import { adminTeamExtension } from './team-extension.js';
 vi.mock(import('./team-extension.js'), async original => {
   const actual = await original();
   return { ...actual, adminTeamExtension: vi.fn(actual.adminTeamExtension) };
+});
+// 平台的命令入口同样照常建、记下装配交给它的选项；按名字写，写成动态导入会让 Nx 把整个平台包当成懒加载的
+vi.mock('@aiao/rx-plugin-team/server', async original => {
+  const actual = await original<typeof teamServer>();
+  return { ...actual, teamCommitHandler: vi.fn(actual.teamCommitHandler) };
 });
 
 /** 公开 anon key 的形状（载荷 role 为 anon），签名与测试无关。 */
@@ -413,6 +420,15 @@ describe('平台的命令入口与 Admin 的命令入口共用一份装配（ADM
     const checks: RecordCheck = () => [];
     build(edgeEnvironment, edgeEntry, { engine: { checks } });
     expect(extension.mock.calls).toStrictEqual([[{ quota: defaultQuota, checks }]]);
+  });
+
+  it('平台一侧打开的选项：数据模式只由部署登记，审核中推送当场重算，失去审核权的审核者的退回修改随之失效（D-55 待确认）', () => {
+    build(edgeEnvironment, edgeEntry);
+    expect(vi.mocked(teamCommitHandler).mock.lastCall?.[0]).toMatchObject({
+      deployOnlySchema: true,
+      regenerateOnPush: true,
+      onlyActiveReviewersBlock: true
+    });
   });
 
   it('身份校验配置不全或矛盾时两个入口都启动即失败，按 Admin 的配置错误报出', () => {

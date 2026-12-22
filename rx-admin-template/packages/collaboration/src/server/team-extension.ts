@@ -528,7 +528,9 @@ function mapError(error: unknown): ReturnType<NonNullable<TeamServerExtension<Ad
  * @example
  * ```ts
  * const extension = adminTeamExtension({ quota: quotaSettings(env), checks });
- * const handler = teamCommitHandler({ database: adminTeamDatabase(pool), extension, verifier, regenerateOnPush: true });
+ * const database = adminTeamDatabase(pool);
+ * const options = { deployOnlySchema: true, regenerateOnPush: true, onlyActiveReviewersBlock: true };
+ * const handler = teamCommitHandler({ database, extension, verifier, origins, ...options });
  * ```
  */
 export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExtension {

@@ -139,7 +139,8 @@ export function compositeGoldenContext(db: TestDatabase, service: pg.Pool): Gold
     bodyLimit: requestBodyLimit,
     onError,
     deployOnlySchema: true,
-    regenerateOnPush: true
+    regenerateOnPush: true,
+    onlyActiveReviewersBlock: true
   });
   return {
     db,

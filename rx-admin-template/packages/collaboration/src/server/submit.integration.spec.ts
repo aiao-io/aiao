@@ -11,7 +11,7 @@ import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
-import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
+import { asMember, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
 import { RaceBench, type PlatformOrder } from './team-race.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -545,6 +545,8 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
         const merge = { type: 'merge', prId, candidateId: candidate!.candidateId } as const;
         return bench[entry](admin, { ...merge, expectedSource: source, expectedTarget: root });
       },
+      /** 平台经成员 RPC 改审核者的权限，空数组即移出 */
+      permit: (permissions: readonly Permission[]) => setTeamMember(pool, seed.teamId, admin, reviewer.id, permissions),
       rows,
       dismissA: () =>
         repository.operation(
@@ -883,6 +885,27 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     );
     expect(detail.governance).toMatchObject({ lineageTooLong: true, blockers: [], requests: [] });
   }, 90000);
+
+  it.each(['platform', 'admin'] as const)(
+    '退回修改的审核者失去审核权之后不再拦着合并，恢复审核权重新拦着（契约 C12，D-55 待确认；命令入口：%s）',
+    async entry => {
+      const { sendBackB, mergeThrough, permit, decisions } = await sentBackThenWithdrawn(`lost-reviewer-${entry}`);
+      await sendBackB();
+      const refused = () => expect(mergeThrough(entry, 'cr-b')).rejects.toThrow('存在未解除的退回修改');
+      await refused();
+      await permit(['read']);
+      await permit(rolePresets.reviewer);
+      await refused();
+      await permit(['read']);
+      await expect(mergeThrough(entry, 'cr-b')).resolves.toBeDefined();
+      // 审核记录一条没动：不再拦着是按此刻的成员行算的
+      expect(await decisions()).toEqual([
+        { pr_id: 'cr-a', decision: 'request_changes' },
+        { pr_id: 'cr-b', decision: 'request_changes' }
+      ]);
+    },
+    90000
+  );
 
   it.each(['platform', 'admin'] as const)(
     '同一名审核者在一条分支两条变更请求上的意见按写入的先后算，不按建变更请求的先后与记下的时刻（ADMIN-US-262 AC#13；命令入口：%s）',

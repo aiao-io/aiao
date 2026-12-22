@@ -91,7 +91,8 @@ export class RaceBench {
       verifier: { verify: async token => ({ sub: token }) },
       origins: [],
       deployOnlySchema: true,
-      regenerateOnPush: true
+      regenerateOnPush: true,
+      onlyActiveReviewersBlock: true
     });
   }
 

@@ -336,7 +336,15 @@ function stepOf(
     run,
     partition,
     before,
-    pulls: { database, extension: liftedExtension(permanent, scope), userId: run.user.id, partition, now: run.env.now },
+    pulls: {
+      database,
+      extension: liftedExtension(permanent, scope),
+      userId: run.user.id,
+      partition,
+      now: run.env.now,
+      // 同命令入口的运行时（`runtime.ts`）：失去审核权的审核者的退回修改随之失效
+      onlyActiveReviewersBlock: true
+    },
     store,
     reopened: new Map(),
     local: false,

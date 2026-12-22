@@ -182,7 +182,8 @@ const contextOf = (database: TeamPullDatabase<AdminAppStore>, partition: TeamCom
   database,
   extension,
   userId,
-  partition
+  partition,
+  onlyActiveReviewersBlock: true
 });
 
 beforeAll(async () => {

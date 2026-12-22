@@ -338,6 +338,63 @@ describe('拒绝（adminErrorOf）', () => {
   });
 });
 
+describe('退回修改的审核者失去审核权（契约 C12，D-55 待确认）', () => {
+  const losses: [string, (state: Workspace) => unknown][] = [
+    ['收回审核权', state => setMember(state, reviewer.id, ['read'])],
+    ['移除', state => delete state.members[reviewer.id]]
+  ];
+  /** `a` 送审后由 `reviewer` 退回修改；`approved` 时另一名管理员 `boss` 已批准，只差那条退回修改。 */
+  async function sentBack(approved = true) {
+    const all = scene();
+    const { state, act, branch, submit, approval } = all;
+    const boss = person('boss');
+    seedMember(state, boss, rolePresets.admin);
+    await branch('a', category('one'));
+    await submit('a');
+    await act({ ...approval('pr-a'), decision: 'request_changes', reason: '名称再核对' }, reviewer);
+    if (approved) await act(approval('pr-a'), boss);
+    return { ...all, boss };
+  }
+
+  it.each(losses)('%s之后他的退回修改不再拦着：摘要没有阻塞意见，也没有可撤销的，合并照常', async (_name, lose) => {
+    const { stack, state, act, merge, boss } = await sentBack();
+    await expect(act(merge('pr-a'))).rejects.toMatchObject({ code: 'review', message: '存在未解除的退回修改' });
+    lose(state);
+    expect((await stack.summary(boss)).governance[0].blockers).toEqual([]);
+    const dismissal = { type: 'dismiss', prId: 'pr-a', reviewerId: reviewer.id, reason: '已离开', expectedRevision: 1 };
+    await expect(act(dismissal, boss)).rejects.toMatchObject({ code: 'state', message: '没有可撤销的阻塞意见' });
+    await act(merge('pr-a'));
+    expect(state.prs['pr-a'].status).toBe('merged');
+  });
+
+  it('失去之后又恢复审核权：退回修改重新拦着，撤销之后才能合并', async () => {
+    const { stack, state, act, merge, boss } = await sentBack();
+    setMember(state, reviewer.id, ['read']);
+    setMember(state, reviewer.id, ['read', 'review']);
+    expect((await stack.summary(boss)).governance[0].blockers).toMatchObject([{ reviewerId: 'reviewer' }]);
+    await expect(act(merge('pr-a'))).rejects.toMatchObject({ code: 'review', message: '存在未解除的退回修改' });
+    await act({ type: 'dismiss', prId: 'pr-a', reviewerId: reviewer.id, reason: '已核对', expectedRevision: 1 }, boss);
+    await act(merge('pr-a'));
+    expect(state.prs['pr-a'].status).toBe('merged');
+  });
+
+  it('批准并合并：失去审核权的人的退回修改不再拦着', async () => {
+    const { state, act, merge, boss } = await sentBack(false);
+    setMember(state, reviewer.id, ['read']);
+    await act({ ...merge('pr-a'), type: 'approve_merge', reason: '', expectedRevision: 0 }, boss);
+    expect(state.prs['pr-a'].status).toBe('merged');
+  });
+
+  it('自动合并：批准写入时失去审核权的人的退回修改不再拦着，当场合并', async () => {
+    const { state, act, approval, boss } = await sentBack(false);
+    const { revision: expectedRevision } = state.prs['pr-a'];
+    await act({ type: 'auto_merge', prId: 'pr-a', enabled: true, expectedRevision });
+    delete state.members[reviewer.id];
+    await act(approval('pr-a'), boss);
+    expect(state.prs['pr-a'].status).toBe('merged');
+  });
+});
+
 describe('按写入的先后判定退回修改（契约 C12，ADMIN-US-262 AC#13）', () => {
   /** 送审、合并、关闭与重开都由管理员做，`reviewer` 退回修改之后又批准；时钟是停住的，两条审核记录的时刻相同。 */
   function reviewing() {
@@ -452,36 +509,6 @@ describe('上传的版本按记录此刻所属的实体核对', () => {
 });
 
 describe('已知缺口', () => {
-  // 平台照契约 C05 正文「遗留的要求修改仍待显式解除」，一直计着它；Admin 照 C12「失去审核权的审核者的退回修改照旧失效」，不再计它，也就
-  // 不收撤销。两边的规则定成一份之后这条会变红：删掉它，把 `engine.spec.ts`「要求修改的审核人被移除或失去审核权后……」改到这套服务端上
-  it('退回修改的审核人失去审核权之后，变更请求没有出路：平台仍拦着合并，Admin 又说没有可撤销的阻塞意见', async () => {
-    const losses: ((state: Workspace) => unknown)[] = [
-      state => setMember(state, reviewer.id, ['read']),
-      state => delete state.members[reviewer.id]
-    ];
-    for (const lose of losses) {
-      const { stack, state, act, branch, submit, approval, merge } = scene();
-      const boss = person('boss');
-      seedMember(state, boss, rolePresets.admin);
-      await branch('a', category('one'));
-      await submit('a');
-      await act({ ...approval('pr-a'), decision: 'request_changes', reason: '名称再核对' }, reviewer);
-      await act(approval('pr-a'), boss);
-      lose(state);
-      expect((await stack.summary(boss)).governance[0].blockers).toEqual([]);
-      const dismissal = {
-        type: 'dismiss',
-        prId: 'pr-a',
-        reviewerId: reviewer.id,
-        reason: '已离开',
-        expectedRevision: 1
-      };
-      await expect(act(dismissal, boss)).rejects.toMatchObject({ code: 'state' });
-      await expect(act(merge('pr-a'))).rejects.toMatchObject({ code: 'review', message: '存在未解除的退回修改' });
-      expect(state.prs['pr-a'].status).toBe('review');
-    }
-  });
-
   // 记录以标识为键，引擎因此不收「新增的记录原来已存在」的上传，不管原来那条属于哪种实体（`changes.ts` 的 `applyVerified()`）。平台以命名空间、
   // 实体与主键为键，扩展的 `chainFacts()` 只按上传与历史里写到的实体读主干，读不到一条没人改过的、同一个标识的别种实体的记录。产品里的标识是
   // 各自生成的 UUID，自己拼请求才会遇到；收下之后这条分支能送审、批准，合并时以内部错误失败，主干不受影响。读法改成覆盖清单里的全部实体

@@ -216,6 +216,7 @@ export class AdminTestStack extends WorkspaceReads {
       database: this.database,
       extension: this.#extension,
       regenerateOnPush: true,
+      onlyActiveReviewersBlock: true,
       deployOnlySchema: true,
       now: () => this.#now
     });
