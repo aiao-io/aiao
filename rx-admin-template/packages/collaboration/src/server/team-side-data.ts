@@ -121,7 +121,7 @@ async function touchesOf(facts: HookFacts, event: TeamCommandEvent): Promise<Pul
   if (event.command === 'upload') return uploadTouches(await facts.pulls(event.input.ref), event).sort(byId);
   const touches = new Map<string, PullTouch>();
   const touch = (step: PullStep) => touches.set(step.pullId, joined(touches.get(step.pullId), step));
-  // 转到它已经在的状态：平台一步都没有，Admin 照样加一、清掉预览（与命令入口现行的相同）
+  // 转到它已经在的状态：平台一步都没有，Admin 照样加一、清掉预览
   if (event.command === 'transition') touch({ pullId: event.before.pullId, bump: 'step', candidateId: null });
   for (const step of stepsOf(event).map(pullStepOf)) if (step !== null) touch(step);
   return [...touches.values()].sort(byId);
