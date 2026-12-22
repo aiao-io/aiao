@@ -105,8 +105,8 @@ const takenChecks = (displaced: readonly TeamRecord[]): Check[] =>
  *    那几条——删掉的，与被新增的记录顶掉的（{@link displacedBy}）；引用它们的也是受牵连的记录。只改了字段的记录还在，引用它的不受牵连；
  * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
  *
- * 每一轮按实体与字段一次读完：读取次数只与清单里的字段数有关，与改动了多少条记录无关（一次改一万条也是这几次）。新增的标识被占用的
- * （{@link takenChecks}）排在前面。
+ * 每一轮按实体与字段一次读完、互不相干的同时发出：读取次数至多与清单里的字段数有关，与改动了多少条记录无关（一次改一万条也是这几次）。新增的
+ * 标识被占用的（{@link takenChecks}）排在前面。
  */
 async function manifestChecks(
   reads: CheckReads,
@@ -129,49 +129,71 @@ async function manifestChecks(
       if (suspect) suspects.add(record.entityId);
     }
   };
-  /** 唯一键在主干里的持有者，读过的键不再读；`suspect` 时持有者整行读进来、算受牵连的记录。 */
-  const loadHolders = async ({ entity, field, values }: UniqueLookup, suspect: boolean) => {
-    const wanted = [...values].filter(([key]) => !Object.hasOwn(holders, key));
-    if (!wanted.length) return;
-    const found = await reads.findRecords(
-      partition,
-      entity,
-      field.name,
-      wanted.map(([, value]) => value),
-      teamValueTypeOf(field)
+  /** 几个唯一字段在主干里的持有者，读过的键不再读；`suspect` 时持有者整行读进来、算受牵连的记录。 */
+  const loadHolders = async (lookups: readonly UniqueLookup[], suspect: boolean) => {
+    const asked = lookups
+      .map(lookup => ({ ...lookup, wanted: [...lookup.values].filter(([key]) => !Object.hasOwn(holders, key)) }))
+      .filter(({ wanted }) => wanted.length > 0);
+    const answers = await Promise.all(
+      asked.map(({ entity, field, wanted }) => {
+        const values = wanted.map(([, value]) => value);
+        return reads.findRecords(partition, entity, field.name, values, teamValueTypeOf(field));
+      })
     );
-    // 平台与清单归一取值的规则相同：读回来的每一条都落在要找的某个键上
-    const byKey = Map.groupBy(found, record => uniqueKey(entity.entity, field, record.fields[field.name] as Value));
-    for (const key of byKey.keys())
-      if (!values.has(key)) throw new Error(`the trunk answered a unique key nobody asked for: ${key}`);
-    for (const [key] of wanted) holders[key] = (byKey.get(key) ?? []).map(record => record.entityId).sort();
-    if (suspect) relate(found, true);
+    for (const [index, { entity, field, values, wanted }] of asked.entries()) {
+      const found = answers[index];
+      // 平台与清单归一取值的规则相同：读回来的每一条都落在要找的某个键上
+      const byKey = Map.groupBy(found, record => uniqueKey(entity.entity, field, record.fields[field.name] as Value));
+      for (const key of byKey.keys())
+        if (!values.has(key)) throw new Error(`the trunk answered a unique key nobody asked for: ${key}`);
+      for (const [key] of wanted) holders[key] = (byKey.get(key) ?? []).map(record => record.entityId).sort();
+      if (suspect) relate(found, true);
+    }
   };
-  /** 几行要的跨记录数据：唯一键的持有者与关联目标（读过的、改动过的不再读）。 */
-  const preload = async (rows: readonly DataRow[], suspect: boolean) => {
-    const { unique, targets } = needsOf(model, rows);
-    for (const lookup of unique) await loadHolders(lookup, suspect);
+  /** 关联目标，读过的、改动过的不再读。 */
+  const loadTargets = async (targets: readonly TeamRecordKey[]) => {
     const missing = targets.filter(({ entityId }) => !known.has(entityId));
     if (!missing.length) return;
     for (const { entityId } of missing) known.add(entityId);
     relate(await reads.readRecords(partition, missing), false);
   };
-  await preload(Object.values(merged), true);
-  // 主干的内容总是通过检查：没改动的记录引用的那一条只要还在、还是同一种实体，这处引用就不会出错，不必读它；空着的标识没有谁引用
-  const displaced = await displacedBy(reads, partition, model, delta);
-  const gone = Map.groupBy([...delta.deletes, ...displaced], record => record.entity);
-  for (const entity of model.entities)
-    for (const field of entity.fields) {
-      const targets = field.target === undefined ? undefined : gone.get(field.target);
-      if (targets === undefined) continue;
-      const ids = targets.map(record => record.entityId);
-      relate(await reads.findRecords(partition, entity, field.name, ids), true);
-    }
+  /** 主干上引用了不再在的那几条（`gone`）的记录，每个指得到它们的关联字段一份；都是受牵连的记录。 */
+  const referrersOf = (gone: readonly TeamRecord[]) => {
+    const lost = Map.groupBy(gone, record => record.entity);
+    const pointing = model.entities.flatMap(entity =>
+      entity.fields.map(field => ({
+        entity,
+        field,
+        targets: field.target === undefined ? [] : (lost.get(field.target) ?? [])
+      }))
+    );
+    return Promise.all(
+      pointing
+        .filter(({ targets }) => targets.length > 0)
+        .map(({ entity, field, targets }) => {
+          const ids = targets.map(record => record.entityId);
+          return reads.findRecords(partition, entity, field.name, ids);
+        })
+    );
+  };
+  const own = needsOf(model, Object.values(merged));
+  // 主干的内容总是通过检查：没改动的记录引用的那一条只要还在、还是同一种实体，这处引用就不会出错，不必读它；空着的标识没有谁引用。
+  // 三样互不相干，同时发出：平台合成一条语句
+  const [displaced, referring] = await Promise.all([
+    displacedBy(reads, partition, model, delta),
+    referrersOf(delta.deletes),
+    loadHolders(own.unique, true)
+  ]);
+  await loadTargets(own.targets);
+  // 标识极少被占用，占用了才另读谁引用了被顶掉的
+  for (const records of [...referring, ...(await referrersOf(displaced))]) relate(records, true);
   // 第二轮：受牵连的记录自己的唯一键与关联目标
-  await preload(
-    [...suspects].map(id => related[id]),
-    false
+  const others = needsOf(
+    model,
+    [...suspects].map(id => related[id])
   );
+  await loadHolders(others.unique, false);
+  await loadTargets(others.targets);
   const found = checkMerged(schema, {
     touched: [...touched].sort(),
     merged,
