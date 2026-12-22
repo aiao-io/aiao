@@ -36,7 +36,7 @@ import {
   type FinishedCommand
 } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
-import { gatherLifted } from './team-guards.js';
+import { rulesOf } from './team-guards.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
 
 const { owner, colleague, reviewer, second, merger, admin } = deskMembers;
@@ -182,7 +182,7 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
 
   /** 按翻译层把一条命令发给平台并收尾；交回结果与收尾写下的东西。 */
   const run = async (userId: string, command: FinishedCommand) => {
-    const before = await loadedState(desk, loader => gatherLifted(loader, command, { id: userId }));
+    const before = await loadedState(desk, loader => rulesOf(loader, command, { id: userId }));
     const facts = await factsOf(userId, command);
     const request = await teamRequestOf(command, facts);
     const { meta, ...input } = request.body;

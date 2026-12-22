@@ -32,7 +32,7 @@ import { parseCommand } from './input.js';
 import { adminKey, type AdminAppState, type AdminCommandStore, type TxScratch } from './team-app-store.js';
 import { adminErrorOf, adminMessages } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
-import { adminMetaOf, gatherLifted, guardPullCommand, type PullCommandCheck } from './team-guards.js';
+import { adminMetaOf, guardPullCommand, rulesOf, type PullCommandCheck } from './team-guards.js';
 import { afterGuards, checkOf, refusedBeforeHook, targetOf } from './team-guards.testing.js';
 import { liftedGuards } from './team-rules.js';
 import { deskMembers, deskPartition, type TeamUnit } from './team-server.testing.js';
@@ -287,7 +287,7 @@ async function wrapperRefusal(at: Scene, userId: string, sent: FinishedPullComma
   const user = identity(userId);
   const error = await caught(async () => {
     const parsed = parseCommand(structuredClone(sent)) as FinishedPullCommand;
-    const state = await loadedState(at.desk, loader => gatherLifted(loader, parsed, user));
+    const state = await loadedState(at.desk, loader => rulesOf(loader, parsed, user));
     authorize(state, user, 'read');
     liftedGuards(state, user, parsed, {});
   });
@@ -1775,7 +1775,7 @@ describe('Admin 的修订号、读取与暂存', () => {
     expect(loads).toBe(1);
     expect(scratch.before).not.toBeNull();
     expect(scratch.rules).toBe(scratch.before);
-    expect(scratch.before).toEqual(await loadedState(at.desk, loader => gatherLifted(loader, sent, identity(merger))));
+    expect(scratch.before).toEqual(await loadedState(at.desk, loader => rulesOf(loader, sent, identity(merger))));
     const next = await guarded(at, merger, metaCheck('close', { admin: metas.merge }));
     expect(next.scratch).toEqual({ before: null, rules: null });
   });

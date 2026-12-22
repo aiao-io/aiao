@@ -86,8 +86,12 @@ type RequestParts = Pick<TeamCommandRequest, 'call' | 'body'>;
 /**
  * 不经翻译的拒绝翻出一条请求：翻译自己先拒绝的两种（阶段的规则、批准没有带预览）先翻一条发得出去的，再把原来的几项放回去。只有不经
  * Admin 的客户端、直接调平台入口才写得出这样的请求。
+ *
+ * @param sent - Admin 命令
+ * @param facts - 翻译之前先读的平台状态
+ * @returns 平台的哪个方法与请求体（`meta` 在内）
  */
-async function forcedRequestOf(sent: FinishedPullCommand, facts: TeamRequestFacts): Promise<RequestParts> {
+export async function forcedRequestOf(sent: FinishedPullCommand, facts: TeamRequestFacts): Promise<RequestParts> {
   if (sent.type === 'policy') {
     const { stages, keepApprovals = false } = sent;
     const { call, body } = await teamRequestOf({ ...sent, stages: [], keepApprovals: false }, facts);

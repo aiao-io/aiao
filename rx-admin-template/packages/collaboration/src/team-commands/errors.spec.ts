@@ -13,6 +13,8 @@ import { CollaborationError, type DataRow, type Stage, type Value } from '../mod
 import { planningSchema } from '../planning.testing.js';
 import { assetSchema } from '../schema.testing.js';
 import { parseCommand } from '../server/input.js';
+import type { FinishedPullCommand } from '../server/team-finish.js';
+import { forcedRequestOf } from '../server/team-guards.testing.js';
 import { teamSchemaOf } from '../server/team-schema.js';
 import { deskMembers, TeamDesk, teamRejection, trunkRef, type TeamUnit } from '../server/team-server.testing.js';
 import {
@@ -28,7 +30,7 @@ import {
   type TransportOutcome
 } from './errors.js';
 import { teamCommandTypes, type TeamCommand, type TeamCommandType } from './families.js';
-import { teamRequestOf, type TeamRequestFacts } from './request.js';
+import { teamRequestOf, type TeamCommandRequest } from './request.js';
 
 const platform = (code: TeamCommitError['code'], details: Record<string, unknown> = {}, message = '平台的说明') =>
   new TeamCommitError(code, message, details);
@@ -289,22 +291,29 @@ describe('平台的请求体解析先于 Admin 的守卫拒绝的几步：与金
     expectedRevision: 0
   } satisfies TeamCommand;
 
-  /** 命令经 Admin 的解析与翻译，交给平台的解析：它的拒绝换成 Admin 的。 */
-  async function refusedByParser(command: TeamCommand, facts: TeamRequestFacts = {}) {
-    const { body } = await teamRequestOf(parseCommand(JSON.parse(JSON.stringify(command))) as TeamCommand, facts);
-    // 这个分支上的平台还不收这两条命令的 `meta`
-    const { meta, ...fields } = body;
-    expect(meta).toMatchObject({ admin: { type: command.type } });
+  /** 平台的解析对一个请求体的拒绝，换成 Admin 的。 */
+  function refusedByParser(type: 'policy' | 'review', body: TeamCommandRequest['body']) {
+    expect(body['meta']).toMatchObject({ admin: { type } });
     try {
-      (command.type === 'policy' ? parseTeamPolicyCommand : parseTeamReviewCommand)(fields);
+      (type === 'policy' ? parseTeamPolicyCommand : parseTeamReviewCommand)(body);
     } catch (error) {
-      if (error instanceof TeamCommitError) return replied(error, command.type);
+      if (error instanceof TeamCommitError) return replied(error, type);
       throw error;
     }
     throw new Error('the platform parser accepted the command');
   }
+  /** 用户看到的那一句：命令经 Admin 的解析与翻译，翻译自己先拒绝的就是它，发得出去的由平台的解析拒绝。 */
+  async function refusalOf(command: Extract<FinishedPullCommand, { type: 'policy' | 'review' }>) {
+    try {
+      const { body } = await teamRequestOf(command, {});
+      return refusedByParser(command.type, body);
+    } catch (error) {
+      if (error instanceof CollaborationError) return shown(error);
+      throw error;
+    }
+  }
 
-  it.each<[string, TeamCommand]>([
+  it.each<[string, Extract<FinishedPullCommand, { type: 'policy' | 'review' }>]>([
     ['kept approvals with no stages', policy([], true)],
     ['duplicate stage ids', policy([stage('a', 1), stage('a', 1)])],
     ['a stage with minimum 0', policy([stage('a', 0)])],
@@ -312,7 +321,11 @@ describe('平台的请求体解析先于 Admin 的守卫拒绝的几步：与金
     ['a prerequisite listed after its stage', policy([stage('a', 1, ['b']), stage('b', 1)])],
     ['approval without a preview id', review]
   ])('%s', async (step, command) => {
-    expect(await refusedByParser(command)).toEqual(goldenRefusal(step));
+    const parsed = parseCommand(JSON.parse(JSON.stringify(command))) as typeof command;
+    expect(await refusalOf(parsed)).toEqual(goldenRefusal(step));
+    // 不经翻译、直接调平台入口的客户端：平台的解析拒绝同一个请求，换出来的也是这一句
+    const forced = await forcedRequestOf(parsed, {});
+    expect(refusedByParser(command.type, forced.body)).toEqual(goldenRefusal(step));
   });
 
   it('其余字段与其余命令仍是「请求字段不合法」', () => {

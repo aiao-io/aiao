@@ -287,10 +287,13 @@ export function headOf(desk: AdminDesk, ref: string): string {
  * 按 `load` 读出引擎的局部状态（工作台先读好）：阶段 C 的命令入口在调平台之前读到的那一份。
  *
  * @param desk - 驾驶
- * @param load - 另读哪些行
+ * @param load - 另读哪些行；只读的存储不给锁，取锁的读法要换成不加锁的（`team-guards.ts` 的 `rulesOf()`）
  * @returns 局部状态
  */
-export function loadedState(desk: AdminDesk, load: (loader: HookWorkspaceLoader) => Promise<void>): Promise<Workspace> {
+export function loadedState(
+  desk: AdminDesk,
+  load: (loader: HookWorkspaceLoader) => Promise<unknown>
+): Promise<Workspace> {
   return desk.database.transaction(async (_store, app) => {
     const loader = app.read().loader(deskPartition);
     await loader.workbench();
