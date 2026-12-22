@@ -247,7 +247,7 @@ interface TickBatch {
 
 /**
  * 同一拍里发出的只读查询合成一条语句（{@link queryTogether}）：只往返一次，也出自同一个快照；失败时每一次都得到那个错误。取锁的读与写入不经过
- * 这里，照旧各发各的。
+ * 这里，照旧各发各的；例外是成员行：锁在定义者函数里取，函数自己的语句另取快照。与它同时读的，只能是等成员行时不会变的。
  */
 class SameTickReads {
   readonly #client: TeamSqlExecutor;
@@ -331,7 +331,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
 
   async members(teamId: string, userIds: readonly string[]): Promise<TeamMemberState[]> {
     if (userIds.length === 0) return [];
-    const { rows } = await this.client.query(
+    const rows = await this.#reads.query(
       'SELECT user_id, permissions, generation FROM rx_team.pull_members($1, $2::text[])',
       [teamId, [...userIds]]
     );
@@ -857,12 +857,11 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     operationId: string,
     notBefore: Date
   ): Promise<TeamPullStoredReceipt | null> {
-    const { rows } = await this.client.query(
+    const [row] = await this.#reads.query(
       `SELECT actor_id, request_fingerprint, receipt FROM rx_team.pull_operations
        WHERE team_id = $1 AND app_id = $2 AND actor_id = $3 AND operation_id = $4 AND created_at >= $5`,
       [partition.teamId, partition.appId, actorId, operationId, notBefore]
     );
-    const [row] = rows;
     if (!row) return null;
     return {
       actorId: String(row['actor_id']),

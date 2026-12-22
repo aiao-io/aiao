@@ -695,7 +695,11 @@ class PullPool extends FakePool {
     if (write === 'UPDATE pulls') this.#update(values);
     const parts = [...text.matchAll(/FROM \((SELECT[^]*?)\) q\) AS (r\d+)/g)];
     if (parts.length > 0) {
-      const columns = parts.map(([, sql, name]) => [name, this.#query({ rows: [], rowCount: 0 }, sql, values).rows]);
+      const known = (sql: string) => this.answers.find(([keyword]) => sql.includes(keyword))?.[1];
+      const columns = parts.map(([, sql, name]) => [
+        name,
+        this.#query(known(sql) ?? { rows: [], rowCount: 0 }, sql, values).rows
+      ]);
       return { rows: [Object.fromEntries(columns)], rowCount: 1 };
     }
     if (text.includes('SELECT head FROM rx_team.refs')) {
@@ -757,6 +761,14 @@ describe('ADMIN-US-290 P-E5：一步转到目标状态在 PostgreSQL 上是一�
       expect(boundaries(pool)).toEqual(['BEGIN', 'ROLLBACK']);
     }
   );
+
+  it('先单独锁团队行，成员行与回执随后一条语句读：回执只在团队行之下写，等成员行时不会变', async () => {
+    const pool = new PullPool(closedDraft);
+    await transition(pool, { to: 'closed' });
+    const mentioned = ['pull_lock', 'pull_members', 'pull_operations', 'rx_team.pulls'];
+    const opening = pool.sent.slice(3, 6).map(({ text }) => mentioned.filter(name => text.includes(name)));
+    expect(opening).toEqual([['pull_lock'], ['pull_members', 'pull_operations'], ['rx_team.pulls']]);
+  });
 
   it('同状态：只写回执，PR 行、候选与团队行（通知的修订号）都不动', async () => {
     const pool = new PullPool(closedDraft);

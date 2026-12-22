@@ -390,9 +390,12 @@ async function withReceipt<X, T extends object>(
   return runExtended(context.database, context.extension, async (store, app) => {
     const { partition, userId } = context;
     demandCommit(await store.lockTeam(partition.teamId), 'forbidden', '不是这个团队的有效成员');
-    const caller = await callerOf(store, context);
+    // 回执只在团队行之下写，这里已经锁住：与成员行同时读，等成员行时它不会变
+    const [caller, previous] = await Promise.all([
+      callerOf(store, context),
+      store.readPullReceipt(partition, userId, body.operationId, expired)
+    ]);
     const hooks = new PullHooks(context, store, app, { caller, now, operationId: body.operationId });
-    const previous = await store.readPullReceipt(partition, userId, body.operationId, expired);
     if (previous) {
       demandCommit(
         previous.actorId === userId && previous.requestFingerprint === fingerprint,
