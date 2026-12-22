@@ -11,6 +11,7 @@ import { AdminTestStack } from './admin-stack.testing.js';
 import { bootstrap, type EngineOptions } from './engine.js';
 import { seedMember, setMember } from './memory.testing.js';
 import { defaultQuota } from './quota.js';
+import { carriesMergedMessage } from './team-rules.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 const admin = person('admin');
@@ -463,5 +464,43 @@ describe('读取', () => {
     });
     for (const read of [stack.summary(person('stranger')), stack.records(person('stranger'))])
       await expect(read).rejects.toMatchObject({ code: 'forbidden' });
+  });
+});
+
+describe('已知缺口：另存出的分支先合并', () => {
+  // 原分支先合并、另存出的分支被拒，照 D-45 第 1 项。反过来的一种那一项没有写到：另存出的分支带着原分支的版本先合并，那些版本同样算压缩合并进了
+  // 主干，原分支也就不能再推送与合并，说明写的却是「从已合并的分支另存而来」。阶段 C 之前的引擎两种都放行。待产品负责人定；`golden.spec.ts` 的随机历史
+  // 回放到这里就不再动原分支（`history.testing.ts` 的 `mergesCarriedSquashed`）
+  it('原分支不能再推送与合并，什么都没写；更新分支之后照常合并', async () => {
+    const { stack, state, act, version, branch } = scene({ protection: 'none' });
+    const root = state.head;
+    const shared = await branch('a', category('one'));
+    const copied = await version('copy-1', shared, { ...category('one'), ...category('copy') });
+    const fork = { type: 'fork', id: 'copy', name: 'copy', taskId: 'a', expectedHead: shared, commits: [copied] };
+    await act(fork);
+    const mergeBranch = (taskId: string) =>
+      act({
+        type: 'merge_branch',
+        taskId,
+        title: taskId,
+        description: '',
+        expectedSource: state.tasks[taskId].head
+      });
+    await mergeBranch('copy');
+    const trunk = state.head;
+    const refused = { code: 'ancestry', message: carriesMergedMessage };
+    const mine = { ...category('one'), ...category('mine') };
+    const commits = [await version('a-2', shared, mine)];
+    const upload = { type: 'upload', register: null, taskId: 'a', expectedHead: shared, commits };
+    await expect(act(upload)).rejects.toMatchObject(refused);
+    await expect(mergeBranch('a')).rejects.toMatchObject(refused);
+    expect(state).toMatchObject({ head: trunk, tasks: { a: { base: root, head: shared } } });
+    expect(stack.store.record('a-2')).toBeUndefined();
+    // 出路与另一种相同：更新分支把自己的修改重放到主干头上
+    const { records } = await stack.commit(admin, trunk);
+    const replayed = [await version('next-1', trunk, { ...records, ...mine })];
+    await act({ type: 'succeed', id: 'next', taskId: 'a', expectedHead: shared, base: trunk, commits: replayed });
+    await mergeBranch('next');
+    expect(Object.keys((await stack.records(admin)).records).sort()).toEqual(['copy', 'mine', 'one']);
   });
 });
