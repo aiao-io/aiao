@@ -85,8 +85,8 @@ export type AdminExtensionOptions = SideDataOptions;
 export interface AdminTeamExtension extends TeamServerExtension<AdminCommandStore> {
   /**
    * 同一份规则与附表，没有守卫、不核对 `meta.admin`、不收尾：给自己做守卫与收尾、不写明 Admin 操作的平台调用——阶段 C 的命令入口
-   * （`lifted-commands.ts`）与接替登记里的改指来源（`pg-workspace.ts`）。只要阶段 C 的附表存储。不能挂在平台的命令入口上：谁都能直接调它，
-   * 守卫不能省。
+   * （`lifted-commands.ts`）与接替登记里的改指来源（`pg-workspace.ts`，它只取规则，附表自己写）。只要阶段 C 的附表存储。不能挂在平台的命令
+   * 入口上：谁都能直接调它，守卫不能省。
    */
   readonly sideData: TeamServerExtension<AdminAppStore>;
 }

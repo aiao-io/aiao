@@ -110,6 +110,15 @@ describe('内存：pull_meta 的原子写法（X20）', () => {
     expect(state.pullMeta[key('pr-a')]).toEqual({ revision: 3, candidateId: 'c-1', subscribers: [owner, reviewer] });
     await expect(store.addSubscriber(deskPartition, 'gone', reviewer)).rejects.toThrow('gone has no pull_meta');
   });
+
+  it('removeSubscriber 只移走这一个人，没订阅的不变，不动修订号与当前预览；没有附表按内部错误失败', async () => {
+    const { state, store } = memory();
+    await store.addSubscriber(deskPartition, 'pr-a', reviewer);
+    await store.removeSubscriber(deskPartition, 'pr-a', owner);
+    await store.removeSubscriber(deskPartition, 'pr-a', owner);
+    expect(state.pullMeta[key('pr-a')]).toEqual({ revision: 3, candidateId: 'c-1', subscribers: [reviewer] });
+    await expect(store.removeSubscriber(deskPartition, 'gone', reviewer)).rejects.toThrow('gone has no pull_meta');
+  });
 });
 
 describe('内存：通知、审计、讨论与版本行（X27）', () => {
@@ -425,6 +434,31 @@ describe('内存：钩子里用的加载器与写回', () => {
     ]);
   });
 
+  it('writer 对 pull_meta 只写命令自己改了的：读过之后别人先提交的订阅者、取消与修订号都在', async () => {
+    const { desk, root, admin: state } = await adminDesk();
+    await reviewed(desk, root);
+    const opened = state().pullMeta[key('pr-a')];
+    await desk.database.transaction(async (_store, app) => {
+      const store = app.write();
+      const loader = store.loader(deskPartition);
+      await loader.workbench();
+      await loader.prs(['pr-a']);
+      const next = structuredClone(loader.state);
+      next.prs['pr-a'].subscribers.push(admin);
+      next.revision += 1;
+      await store.addSubscriber(deskPartition, 'pr-a', reviewer);
+      await store.removeSubscriber(deskPartition, 'pr-a', owner);
+      await store.bumpPullMeta(deskPartition, ['pr-a'], { candidateId: 'c-other' });
+      await store.writer(deskPartition, context).save(stateChanges(loader.state, next), noEffects(), 1000);
+    });
+    expect(opened.subscribers).toEqual([owner]);
+    expect(state().pullMeta[key('pr-a')]).toEqual({
+      revision: opened.revision + 1,
+      candidateId: 'c-other',
+      subscribers: [reviewer, admin]
+    });
+  });
+
   it('writer 的比较交换与配额同 PostgreSQL：状态修订号对不上以 stale 拒绝；越过上限以 limit 拒绝；越过 80% 给管理员写「用量接近上限」', async () => {
     const { desk, root, admin: state } = await adminDesk();
     await reviewed(desk, root);
@@ -569,6 +603,17 @@ describe('PostgreSQL：语句的形状与落空时的错误（X20、X27）', () 
     await pgAdminAppStore(hit.sql).addSubscriber(deskPartition, 'a', 'u');
     expect(hit.statements[0].sql).toMatch(/= ANY \(subscribers\)[\s\S]*array_append\(subscribers, \$4\)/);
     await expect(pgAdminAppStore(recording().sql).addSubscriber(deskPartition, 'a', 'u')).rejects.toThrow(
+      'a has no pull_meta'
+    );
+  });
+
+  it('removeSubscriber 一条 array_remove；没有附表按内部错误失败', async () => {
+    const hit = recording([['UPDATE admin_private.pull_meta', [{}]]]);
+    await pgAdminAppStore(hit.sql).removeSubscriber(deskPartition, 'a', 'u');
+    expect(hit.statements).toHaveLength(1);
+    expect(hit.statements[0].sql).toContain('SET subscribers = array_remove(subscribers, $4)');
+    expect(hit.statements[0].params).toEqual(['acme', 'admin', 'a', 'u']);
+    await expect(pgAdminAppStore(recording().sql).removeSubscriber(deskPartition, 'a', 'u')).rejects.toThrow(
       'a has no pull_meta'
     );
   });

@@ -338,6 +338,7 @@ describe('命令路径写回（Admin 专属命令）', () => {
     const subscribed = { ...loaded, revision: 5, prs: { p: { ...pr, subscribers: ['u', 'v'] } } };
     const { client, statements } = recording([
       ...present,
+      ['UPDATE admin_private.pull_meta', one()],
       // 加载之后别人关闭了这个 PR：平台的行已是 closed
       [
         'FROM rx_team.pulls',
@@ -346,8 +347,83 @@ describe('命令路径写回（Admin 专属命令）', () => {
     ]);
     await writer(client).save(stateChanges(loaded, subscribed), noEffects(), 1000);
     expect(statements.some(statement => statement.sql.includes('FROM rx_team.pulls'))).toBe(false);
-    const meta = statements.find(statement => statement.sql.includes('INSERT INTO admin_private.pull_meta'));
-    expect(meta?.params).toEqual(['team', 'app', 'p', 2, null, ['u', 'v']]);
+    const meta = statements.filter(statement => statement.sql.includes('admin_private.pull_meta'));
+    expect(meta.map(statement => statement.params)).toEqual([['team', 'app', 'p', 'v']]);
+    expect(meta[0].sql).toContain('array_append(subscribers, $4)');
+  });
+
+  describe('pull_meta 只写这条命令自己改了的，不把加载时读到的写回去', () => {
+    const pr = {
+      id: 'p',
+      taskId: 't',
+      authorId: 'u',
+      title: '调价',
+      description: '',
+      target: 'shared' as const,
+      status: 'review' as const,
+      revision: 2,
+      candidateId: 'c' as string | null,
+      subscribers: ['u', 'v'],
+      autoMerge: null
+    };
+    const loaded = { ...before, prs: { p: pr } };
+    const answers: [string, Answer][] = [
+      ...present,
+      ['UPDATE admin_private.pull_meta', one()],
+      ['UPDATE admin_private.task_states', one()]
+    ];
+    const saved = async (patch: Partial<typeof pr>, tasks = before.tasks) => {
+      const { client, statements } = recording(answers);
+      const changes = stateChanges(loaded, { ...loaded, revision: 5, tasks, prs: { p: { ...pr, ...patch } } });
+      await writer(client).save(changes, noEffects(), 1000);
+      return statements;
+    };
+    const metaOf = (statements: Awaited<ReturnType<typeof saved>>) =>
+      statements.filter(statement => statement.sql.includes('admin_private.pull_meta'));
+
+    it('取消订阅只移走这一个人；加一个人、移走另一个人各是一条语句', async () => {
+      const [left] = metaOf(await saved({ subscribers: ['u'] }));
+      expect(left.sql).toContain('array_remove(subscribers, $4)');
+      expect(left.params).toEqual(['team', 'app', 'p', 'v']);
+      const swapped = metaOf(await saved({ subscribers: ['u', 'w'] }));
+      expect(swapped.map(({ sql, params }) => [/array_(append|remove)/.exec(sql)?.[1], params[3]])).toEqual([
+        ['append', 'w'],
+        ['remove', 'v']
+      ]);
+    });
+
+    it('订阅者只换了先后不算改动，不发语句', async () => {
+      expect(metaOf(await saved({ subscribers: ['v', 'u'] }))).toEqual([]);
+    });
+
+    it('修订号按库里此刻的加一，不写加载时算出的数；同时清掉预览，订阅者不动', async () => {
+      const [bumped, ...rest] = metaOf(await saved({ revision: 3, candidateId: null }));
+      expect(rest).toEqual([]);
+      expect(bumped.sql).toContain('SET revision = m.revision + 1');
+      expect(bumped.params).toEqual(['team', 'app', ['p'], true, null]);
+      const [kept] = metaOf(await saved({ revision: 3 }));
+      expect(kept.params).toEqual(['team', 'app', ['p'], false, null]);
+    });
+
+    it('修订号一次加了不止一、往回退，或换了预览却没有加修订号：引擎与存储约定不一致，按内部错误处理，不写 pull_meta', async () => {
+      for (const patch of [{ revision: 4 }, { revision: 1 }, { candidateId: null }]) {
+        const { client, statements } = recording(answers);
+        const changes = stateChanges(loaded, { ...loaded, revision: 5, prs: { p: { ...pr, ...patch } } });
+        await expect(writer(client).save(changes, noEffects(), 1000)).rejects.toThrow(
+          'Admin-only commands revise pull p by one'
+        );
+        expect(statements.some(({ sql }) => sql.includes('admin_private.pull_meta'))).toBe(false);
+      }
+    });
+
+    it('取锁的先后（X28）：pull_meta 在分支状态行之前', async () => {
+      const accepted = { t: { ...task, ownerId: 'w', pastOwners: ['u', 'w'], stateRevision: 4, stateChangedAt: 1000 } };
+      const statements = await saved({ subscribers: ['u', 'v', 'w'] }, accepted);
+      const written = statements.flatMap(
+        ({ sql }) => /UPDATE admin_private\.(pull_meta|task_states)/.exec(sql)?.[1] ?? []
+      );
+      expect(written).toEqual(['pull_meta', 'task_states', 'task_states']);
+    });
   });
 
   it('Admin 专属命令改了平台持有的 PR 字段（来源分支之外）：按内部错误处理，什么都不写', async () => {

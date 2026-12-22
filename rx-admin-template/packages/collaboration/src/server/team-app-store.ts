@@ -51,6 +51,7 @@ import {
   receiptSweepLimit,
   sideRow,
   withoutNearLimit,
+  writePullMeta,
   type HookWorkspaceLoader,
   type HookWorkspaceWriter,
   type WriterContext
@@ -241,6 +242,15 @@ export interface AdminCommandStore extends AdminAppStore {
    * @throws Error PR 没有附表（内部错误）
    */
   addSubscriber(partition: TeamCommitPartition, pullId: string, userId: string): Promise<void>;
+  /**
+   * 移走一个订阅者（没订阅则不变），不动修订号与当前预览。同时别人的追加与移走都留下。
+   *
+   * @param partition - 分区
+   * @param pullId - PR 标识
+   * @param userId - 订阅者
+   * @throws Error PR 没有附表（内部错误）
+   */
+  removeSubscriber(partition: TeamCommitPartition, pullId: string, userId: string): Promise<void>;
   /**
    * 写通知（只新增）。
    *
@@ -658,10 +668,10 @@ class MemoryWorkspaceWriter implements HookWorkspaceWriter {
     const changes = withoutNearLimit(written, effects);
     assertAdminOnly(changes, effects);
     this.#refusePlatformRows(changes);
+    for (const pr of changes.prs.updated)
+      await writePullMeta(this.#admin, this.#partition, sideRow(changes.prsBefore, pr.id, 'pull'), pr);
     this.#taskStates(changes.states);
     this.#taskLists(changes.lists);
-    for (const { id, revision, candidateId, subscribers } of changes.prs.updated)
-      await this.#admin.putPullMeta(this.#partition, id, { revision, candidateId, subscribers });
     this.#threads(changes);
     await this.#admin.insertNotifications(this.#partition, changes.notifications.created);
     const read = new Set(changes.notifications.read.map(notice => notice.id));
@@ -879,6 +889,11 @@ class MemoryAdminStore implements AdminCommandStore {
     const meta = this.#pullMetaOf(partition, pullId);
     if (meta.subscribers.includes(userId)) return;
     await this.putPullMeta(partition, pullId, { ...meta, subscribers: [...meta.subscribers, userId] });
+  }
+
+  async removeSubscriber(partition: TeamCommitPartition, pullId: string, userId: string) {
+    const meta = this.#pullMetaOf(partition, pullId);
+    await this.putPullMeta(partition, pullId, { ...meta, subscribers: meta.subscribers.filter(id => id !== userId) });
   }
 
   async insertNotifications(partition: TeamCommitPartition, notices: readonly Notice[]) {
@@ -1280,6 +1295,15 @@ class PgAdminStore implements AdminCommandStore {
     const { rowCount } = await this.#sql.query(
       `UPDATE admin_private.pull_meta
        SET subscribers = CASE WHEN $4 = ANY (subscribers) THEN subscribers ELSE array_append(subscribers, $4) END
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
+      [partition.teamId, partition.appId, pullId, userId]
+    );
+    if (rowCount !== 1) throw new Error(`pull ${pullId} has no pull_meta`);
+  }
+
+  async removeSubscriber(partition: TeamCommitPartition, pullId: string, userId: string) {
+    const { rowCount } = await this.#sql.query(
+      `UPDATE admin_private.pull_meta SET subscribers = array_remove(subscribers, $4)
        WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
       [partition.teamId, partition.appId, pullId, userId]
     );

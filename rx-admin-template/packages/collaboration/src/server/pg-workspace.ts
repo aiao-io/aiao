@@ -42,9 +42,9 @@ import type { Effects } from './plan.js';
 import { broadcastOf } from './signal.js';
 import type { AuditEntry, RowChanges, ThreadComment, ThreadRow, WorkspaceChanges } from './state-changes.js';
 import type { RefLock, WorkspaceLoader } from './store.js';
-import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
+import { pgAdminAppStore, type AdminAppStore, type AdminCommandStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
-import { policyOf, pullRequestOf, reviewOf, storedCandidateOf, type PullMeta } from './team-rules.js';
+import { policyOf, pullRequestOf, reviewOf, storedCandidateOf } from './team-rules.js';
 
 /** 只需要 `query` 的数据库连接：命令与只读查询都在调用方开好的事务里执行。 */
 export type Queryable = Pick<PoolClient, 'query'>;
@@ -703,6 +703,37 @@ export const platformFields = (pr: PullRequest) =>
     autoMerge: pr.autoMerge
   });
 
+/**
+ * 把一条 Admin 专属命令对一条变更请求的 `pull_meta` 的改动写下去：命令自己改了什么就写什么，每样一条原子语句。命令读到这一行时没有锁它（锁的是
+ * 变更请求行与引用），读过之后订阅与推送照样能先提交；把读到的整行写回去会盖掉它们加的订阅者与修订号。修订号因此按库里此刻的加一，订阅者按
+ * 人增减（名单只当集合用），只换了先后不算改动。
+ *
+ * 引擎一条命令至多让修订号加一，换预览一定同时加修订号；对不上说明引擎与存储约定不一致，按内部错误处理。
+ *
+ * @param admin - Admin 存储
+ * @param partition - 分区
+ * @param before - 命令开始时读到的变更请求
+ * @param after - 引擎的结果
+ * @throws Error 修订号不是不动或加一、换了预览却没有加修订号，或没有附表
+ */
+export async function writePullMeta(
+  admin: Pick<AdminCommandStore, 'bumpPullMeta' | 'addSubscriber' | 'removeSubscriber'>,
+  partition: TeamCommitPartition,
+  before: PullRequest,
+  after: PullRequest
+): Promise<void> {
+  const { id, candidateId } = after;
+  const bumped = after.revision !== before.revision;
+  const replaced = candidateId !== before.candidateId;
+  if ((bumped && after.revision !== before.revision + 1) || (replaced && !bumped))
+    throw new Error(`Admin-only commands revise pull ${id} by one: ${before.revision} → ${after.revision}`);
+  if (bumped) await admin.bumpPullMeta(partition, [id], replaced ? { candidateId } : {});
+  for (const userId of after.subscribers)
+    if (!before.subscribers.includes(userId)) await admin.addSubscriber(partition, id, userId);
+  for (const userId of before.subscribers)
+    if (!after.subscribers.includes(userId)) await admin.removeSubscriber(partition, id, userId);
+}
+
 /** 写回需要的命令上下文：操作者、Admin 操作 ID（平台那一步的操作 ID 由它派生）与部署级的配额设置（交给平台改指时的 Admin 扩展）。 */
 export interface WriterContext {
   readonly actorId: string;
@@ -712,9 +743,10 @@ export interface WriterContext {
 
 /**
  * 把一条 Admin 专属命令的结果写回 PostgreSQL（ADMIN-US-290 阶段 C 起平台的行只经平台的存储接口与命令写）：只写局部状态差异列出的行与
- * 命令效果，顺序固定——新分支的登记行与引用（平台的 `writeRef()`，另存与接替的版本已由 `PgCommitStore` 经 `insertCommits()` 写下）→ 分支
- * 状态行 → 变更请求（接替时经平台的 `retargetTeamPull()` 改指，`pull_meta` 写 Admin 的修订号、当前预览与订阅者）→ 接替比对 → 讨论与
- * 通知 → 审计 → 回执 → 份额 → 有界清理过期回执 → 版本行与广播。版本行是最后一条语句：所有写事务只在这一步排队，持锁时间只覆盖提交本身。
+ * 命令效果，顺序固定——新分支的登记行与引用（平台的 `writeRef()`，另存与接替的版本已由 `PgCommitStore` 经 `insertCommits()` 写下）→ 变更
+ * 请求（接替时经平台的 `retargetTeamPull()` 改指，再按 {@link writePullMeta} 写 `pull_meta`）→ 分支状态行 → 接替比对 → 讨论与通知 → 审计 →
+ * 回执 → 份额 → 有界清理过期回执 → 版本行与广播。会等别人的几张表与走平台的命令先后相同（X28）：引用之后先是 `pull_meta`，再是其余的
+ * Admin 行。版本行是最后一条语句：所有写事务只在这一步排队，持锁时间只覆盖提交本身。
  * 同一条语句经 `admin_private.broadcast()`（定义者函数，内部调用平台的 `rx_team_broadcast()`）向团队私有频道 `rx:team:<团队>` 写入失效通知
  * （ADMIN-US-290 阶段 E1，编码见 `team-signal.ts`）：通知是事务的一部分，提交后 Realtime 才从 WAL 读到并广播，回滚则不发；载荷只含修订号、
  * 类别与标识（见 `signal.ts`）。
@@ -723,7 +755,7 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
   private readonly scope: [string, string];
   private readonly partition: TeamCommitPartition;
   private readonly team: TeamPullStore;
-  private readonly admin: AdminAppStore;
+  private readonly admin: AdminCommandStore;
   constructor(
     private readonly client: TeamSqlExecutor,
     teamId: string,
@@ -748,9 +780,9 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
     const changes = withoutNearLimit(written, effects);
     assertAdminOnly(changes, effects);
     await this.tasks(changes.tasks);
+    await this.prs(changes.prs.updated, changes.prsBefore);
     await this.taskStates(changes.states);
     await this.taskLists(changes.lists);
-    await this.prs(changes.prs.updated, changes.prsBefore);
     await this.comparisons(changes.comparisons);
     await this.threads(changes.threads, changes.comments);
     await this.notifications(changes.notifications);
@@ -998,53 +1030,48 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
   }
   /**
    * 改过的变更请求：按命令开始时的副本（`prsBefore`）判断引擎改了什么。来源分支变了（接替，ADMIN-US-257；接替已锁住这条 PR）经平台的
-   * `retargetTeamPull()` 改指——平台清掉当前候选与自动合并、自己的修订号加一并记一条 `retarget` 审计，Admin 的常设扩展把 `pull_meta`
-   * 加一——之后重读平台的行，必须与引擎的结果一致；别的平台持有的字段 Admin 专属命令不改，改了即内部错误。不重读平台的行：订阅只锁
-   * `pull_meta`，平台的 PR 行此间可能被并发的命令改过，与 Admin 写的那几列无关。最后按引擎的结果写 `pull_meta` 的修订号、当前预览与订阅者
-   * （Admin 的编号）。
+   * `retargetTeamPull()` 改指——平台清掉当前候选与自动合并、自己的修订号加一并记一条 `retarget` 审计——之后平台持有的字段必须与引擎的结果
+   * 一致；别的平台持有的字段 Admin 专属命令不改，改了即内部错误。不重读平台的行：订阅只锁 `pull_meta`，平台的 PR 行此间可能被并发的命令
+   * 改过，与 Admin 写的那几列无关。`pull_meta`（Admin 的修订号、当前预览与订阅者）都由 {@link writePullMeta} 写，按标识的先后取锁。
    */
   private async prs(updated: readonly PullRequest[], before: Readonly<Record<string, PullRequest>>): Promise<void> {
-    for (const pr of updated) {
+    for (const pr of updated.toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
       const previous = sideRow(before, pr.id, 'pull');
-      const retargeted = previous.taskId !== pr.taskId;
-      const changed = retargeted ? platformFields(await this.retarget(pr)) : platformFields(previous);
-      if (changed !== platformFields(pr))
+      const moved = previous.taskId === pr.taskId ? previous : await this.retarget(previous, pr.taskId);
+      if (platformFields(moved) !== platformFields(pr))
         throw new Error(`Admin-only commands changed platform-owned fields of pull ${pr.id}`);
-      const meta: PullMeta = { revision: pr.revision, candidateId: pr.candidateId, subscribers: pr.subscribers };
-      await this.admin.putPullMeta(this.partition, pr.id, meta);
+      await writePullMeta(this.admin, this.partition, previous, pr);
     }
   }
-  /** 平台的 PR 连同 `pull_meta` 翻成 Admin 的变更请求；不在说明加载与写回之间被删了，按内部错误处理。 */
-  private async pullRequest(pullId: string): Promise<PullRequest> {
-    const pull = await this.team.readPull(this.partition, pullId, false);
-    if (pull === null) throw new Error(`pull ${pullId} vanished during the command`);
-    return pullRequestOf(pull, sideRow(await this.admin.pullMeta(this.partition, [pullId]), pullId, 'pull'));
-  }
   /**
-   * 经平台改指来源（构建计划 §4.3 最后一行）：绑在这个事务上的平台存储与 Admin 常设扩展只写附表的那一份（接替登记自己做守卫与收尾，平台
-   * 的命令里不写明 Admin 操作），操作 ID 由 Admin 操作 ID 派生（C7），预期的
+   * 经平台改指来源（构建计划 §4.3 最后一行）：绑在这个事务上的平台存储与 Admin 常设扩展的规则（接替登记自己做守卫与收尾，平台的命令里不写明
+   * Admin 操作）；扩展的附表这里不写，改指只动 `pull_meta`，由 {@link writePullMeta} 一次写完。操作 ID 由 Admin 操作 ID 派生（C7），预期的
    * PR 修订号读平台的；团队行、成员行、PR 行与两条分支的引用都已由加载器锁住，平台再锁一遍不多等。平台在这里拒绝说明加载之后有人绕过了
    * 这些锁，原样抛出（内部错误）。
+   *
+   * @param pr - 命令开始时的变更请求
+   * @param taskId - 新的来源分支
+   * @returns 平台改指之后的变更请求；Admin 的编号还是改指之前的
    */
-  private async retarget(pr: PullRequest): Promise<PullRequest> {
+  private async retarget(pr: PullRequest, taskId: string): Promise<PullRequest> {
     const pull = await this.team.readPull(this.partition, pr.id, false);
     if (pull === null) throw new Error(`pull ${pr.id} vanished during the command`);
     const command = parseTeamPullRetargetCommand({
       operationId: await stepOperationId('retarget', this.context.operationId),
-      sourceRef: taskRef(pr.taskId),
+      sourceRef: taskRef(taskId),
       expectedRevision: pull.revision
     });
-    await retargetTeamPull(
+    const moved = await retargetTeamPull(
       {
         database: pgTeamBoundDatabase(this.client, sql => pgAdminAppStore(sql)),
-        extension: adminTeamExtension({ quota: this.context.quota }).sideData,
+        extension: { ...adminTeamExtension({ quota: this.context.quota }).sideData, afterCommand: undefined },
         userId: this.context.actorId,
         partition: this.partition
       },
       pr.id,
       command
     );
-    return this.pullRequest(pr.id);
+    return pullRequestOf(moved, pr);
   }
   /** 接替比对（ADMIN-US-257 步骤三）：只追加，每次接替一行。 */
   private comparisons(comparisons: TaskComparison[]): Promise<void> {

@@ -6,8 +6,8 @@
  * {@link writeSideData} 只认平台的事件与钩子的上下文，两条路径共用；路径之间不同的只有 `pull_meta` 怎么写：
  * - 平台的命令入口由扩展承担整条命令，用 {@link revisePulls}：按请求写明的 Admin 修订号比较交换，其余加一，都是一条语句，与并发的订阅
  *   互不写丢；
- * - 阶段 C 的命令入口（`lifted-commands.ts`）与改指来源（`pg-workspace.ts`）只写附表，用 {@link replacePulls}：它们自己锁着这些行，再读出
- *   来整行写回，`lifted-commands.ts` 据此把一条命令里的几步算作一次修订。
+ * - 阶段 C 的命令入口（`lifted-commands.ts`）只写附表，用 {@link replacePulls}：它自己锁着这些行，再读出来整行写回，据此把一条命令里的几步
+ *   算作一次修订。没有锁住这些行的调用方不能用它：读过之后别的命令提交的订阅者与修订号会被盖掉。
  *
  * 取锁的先后（X28）：这条命令要改的 `pull_meta` 一次取齐，在别的 Admin 行之前；用量（写入者的份额、版本行）只累着，由调用方在最后写。
  */
@@ -140,7 +140,7 @@ const createdMeta = ({ bump, candidateId }: PullTouch, author: string) => ({
 });
 
 /**
- * 读出来再整行写回（阶段 C 的命令入口与改指来源）：这些行由调用方锁着。
+ * 读出来再整行写回（阶段 C 的命令入口）：这些行由调用方锁着。
  *
  * @param context - `afterCommand` 的上下文
  * @param touches - 这条命令对 `pull_meta` 的改动
