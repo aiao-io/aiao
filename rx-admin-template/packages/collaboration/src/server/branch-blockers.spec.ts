@@ -4,7 +4,6 @@ import { CollaborationError, type Command, type DataRow, type Identity, type Rec
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
-import { MemoryWorkspace } from './memory.testing.js';
 import { auditPage } from './reference.testing.js';
 import { blockers, reviewRevision } from './team-rules.js';
 
@@ -32,9 +31,7 @@ const env = () => ({
   now: Date.UTC(2026, 11, 3),
   id: () => `0193c4e0-0000-7000-8000-${String(++serial).padStart(12, '0')}`
 });
-/** 用例所在的工作台：整套服务端；等扩展修好的两条（见 {@link withdrawnOnEngine}）在只跑引擎的那一种上。 */
-type Space = AdminTestStack | MemoryWorkspace;
-const act = (space: Space, command: Record<string, unknown>, actor: Identity) =>
+const act = (space: AdminTestStack, command: Record<string, unknown>, actor: Identity) =>
   space.run(actor, { operationId: `operation-${++serial}`, ...command } as Command, env());
 /** 拒绝时的错误（码、消息与详情）；没有拒绝时报错。 */
 async function refusal(work: () => unknown): Promise<CollaborationError> {
@@ -49,7 +46,8 @@ async function refusal(work: () => unknown): Promise<CollaborationError> {
 
 const team = { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema };
 /** 加上成员与保护级别：甲是合并者，乙、庚是审核者，丁是编辑者；`protection` 为无需审核时零个审批阶段（直接写进策略，免得多出通知与审计）。 */
-function seeded<T extends Space>(space: T, protection: 'none' | 'review'): T {
+function create(protection: 'none' | 'review'): AdminTestStack {
+  const space = AdminTestStack.create(team, env());
   const roles: [Identity, RoleId][] = [
     [jia, 'merger'],
     [yi, 'reviewer'],
@@ -61,11 +59,9 @@ function seeded<T extends Space>(space: T, protection: 'none' | 'review'): T {
   if (protection === 'none') space.state.policy = { version: space.state.policy.version + 1, stages: [] };
   return space;
 }
-/** 新工作台，成员与保护级别见 {@link seeded}。 */
-const create = (protection: 'none' | 'review') => seeded(AdminTestStack.create(team, env()), protection);
 const category = (name: string): DataRow => ({ entity: 'AssetCategory', fields: { name } });
 /** 甲在一条分支（缺省「调价」）上再推送一个版本，`records` 是这个版本之后的整份记录。 */
-async function push(space: Space, records: Records, taskId = 'tiaojia') {
+async function push(space: AdminTestStack, records: Records, taskId = 'tiaojia') {
   const head = space.state.tasks[taskId].head;
   const commit = taskCommit({
     id: `${taskId}-${++serial}`,
@@ -77,12 +73,12 @@ async function push(space: Space, records: Records, taskId = 'tiaojia') {
   return act(space, { type: 'upload', register: null, taskId, expectedHead: head, commits: [commit] }, jia);
 }
 /** 甲在此刻的主干头上建一条分支（缺省「调价」）并推送一个版本，`records` 是这个版本之后的整份记录。 */
-async function branch(space: Space, records: Records, id = 'tiaojia', name = '调价') {
+async function branch(space: AdminTestStack, records: Records, id = 'tiaojia', name = '调价') {
   await act(space, { type: 'task', id, name, expectedHead: space.state.head }, jia);
   await push(space, records, id);
 }
 /** 甲送审一条分支（缺省「调价」）：变更请求标识与标题由调用方给。 */
-const submit = (space: Space, id: string, title: string, taskId = 'tiaojia') =>
+const submit = (space: AdminTestStack, id: string, title: string, taskId = 'tiaojia') =>
   act(
     space,
     {
@@ -96,7 +92,7 @@ const submit = (space: Space, id: string, title: string, taskId = 'tiaojia') =>
     jia
   );
 /** 审核结论：针对当前的合并预览批准或退回修改。 */
-const review = (space: Space, prId: string, reviewer: Identity, decision: 'approve' | 'request_changes') =>
+const review = (space: AdminTestStack, prId: string, reviewer: Identity, decision: 'approve' | 'request_changes') =>
   act(
     space,
     {
@@ -111,7 +107,7 @@ const review = (space: Space, prId: string, reviewer: Identity, decision: 'appro
     reviewer
   );
 /** 合并变更请求（按它当前的合并预览）。 */
-function merge(space: Space, prId: string, merger: Identity) {
+function merge(space: AdminTestStack, prId: string, merger: Identity) {
   const candidate = space.state.candidates[space.state.prs[prId].candidateId!];
   return act(
     space,
@@ -126,7 +122,7 @@ function merge(space: Space, prId: string, merger: Identity) {
   );
 }
 /** 甲一键合并一条分支（缺省「调价」）到主干。 */
-const mergeBranch = (space: Space, taskId = 'tiaojia') =>
+const mergeBranch = (space: AdminTestStack, taskId = 'tiaojia') =>
   act(
     space,
     {
@@ -155,17 +151,17 @@ async function forkBranch(space: AdminTestStack, from: string, id: string, name:
   return act(space, { type: 'fork', id, name, taskId: from, expectedHead: head, commits: [commit] }, jia);
 }
 /** 撤回（作者）或关闭变更请求。 */
-const withdraw = (space: Space, prId: string) =>
+const withdraw = (space: AdminTestStack, prId: string) =>
   act(space, { type: 'pr_state', prId, status: 'closed', expectedRevision: space.state.prs[prId].revision }, jia);
 /** 处理讨论：标记已解决或重新打开。 */
-const resolve = (space: Space, threadId: string, who: Identity, resolved = true) =>
+const resolve = (space: AdminTestStack, threadId: string, who: Identity, resolved = true) =>
   act(
     space,
     { type: 'resolve_thread', threadId, resolved, expectedRevision: space.state.threads[threadId].revision },
     who
   );
 /** 撤销阻塞意见：记在变更请求 `prId` 上、针对乙。 */
-const dismiss = (space: Space, prId: string, who: Identity, reason = '乙已转岗，由管理员代为处理') =>
+const dismiss = (space: AdminTestStack, prId: string, who: Identity, reason = '乙已转岗，由管理员代为处理') =>
   act(
     space,
     { type: 'dismiss', prId, reviewerId: yi.id, reason, expectedRevision: reviewRevision(space.state, prId, yi.id) },
@@ -184,7 +180,7 @@ const lockedPulls = (space: AdminTestStack) => [
   ...new Set(space.database.lockLog.at(-1)!.flatMap(({ lock, key }) => (lock === 'pull' ? [key] : [])))
 ];
 /** 被拒之后要原样的全部状态：变更请求、合并预览、分支、主干头、审核记录、讨论、修订号与审计。 */
-const untouched = (space: Space) =>
+const untouched = (space: AdminTestStack) =>
   structuredClone({
     prs: space.state.prs,
     candidates: space.state.candidates,
@@ -197,7 +193,8 @@ const untouched = (space: Space) =>
   });
 
 /** AC#14 的前置：甲的分支「调价」上，变更请求 A 审核中，有审核者乙的退回修改与乙标为必须处理、未解决的讨论 t-a。 */
-async function sendBackA<T extends Space>(space: T): Promise<T> {
+async function blockedA(protection: 'none' | 'review' = 'none'): Promise<AdminTestStack> {
+  const space = create(protection);
   await branch(space, { d: category('显示器') });
   await submit(space, 'cr-a', '调价 A');
   await review(space, 'cr-a', yi, 'request_changes');
@@ -218,19 +215,9 @@ async function sendBackA<T extends Space>(space: T): Promise<T> {
   );
   return space;
 }
-const blockedA = (protection: 'none' | 'review' = 'none') => sendBackA(create(protection));
 /** AC#13 的前置：同 {@link blockedA}，随后甲撤回 A。 */
 async function withdrawnA(protection: 'none' | 'review' = 'none') {
   const space = await blockedA(protection);
-  await withdraw(space, 'cr-a');
-  return space;
-}
-/**
- * 同 {@link withdrawnA}，只跑引擎。乙先在 A 上退回修改、之后在同一条分支的 B 上批准时，常设扩展的合并阻塞还没有按审核写入的先后判定，B 仍被
- * 拦下（`admin-stack.spec.ts` 的已知缺口）；修好之后用到它的两条改用 {@link withdrawnA}，删掉这一份。
- */
-async function withdrawnOnEngine(protection: 'none' | 'review' = 'none') {
-  const space = await sendBackA(seeded(MemoryWorkspace.create(team, env()), protection));
   await withdraw(space, 'cr-a');
   return space;
 }
@@ -256,7 +243,7 @@ describe('撤回不清除：退回修改与必须处理的讨论按分支拦下�
   });
 
   it('AC#13 送审 B 照常成功、再次推送照常；丙合并 B 被拒（review，拦在 A 上）；乙在 B 上批准之后只剩讨论（thread）；甲在已关闭的 A 上解决讨论之后丙合并成功', async () => {
-    const space = await withdrawnOnEngine();
+    const space = await withdrawnA();
     await expect(submit(space, 'cr-b', '调价 B')).resolves.toMatchObject({ prId: 'cr-b' });
     expect(space.state.prs['cr-b'].status).toBe('review');
     await expect(push(space, { d: category('显示器'), e: category('键盘') })).resolves.toMatchObject({
@@ -300,7 +287,7 @@ describe('撤回不清除：退回修改与必须处理的讨论按分支拦下�
   });
 
   it('需要审核档同样按分支判定：A 上乙的退回修改在撤回之后仍拦着 B，庚的批准不能抵消；乙在 B 上批准之后才能合并', async () => {
-    const space = await withdrawnOnEngine('review');
+    const space = await withdrawnA('review');
     await resolve(space, 't-a', yi);
     await submit(space, 'cr-b', '调价 B');
     await review(space, 'cr-b', geng, 'approve');
