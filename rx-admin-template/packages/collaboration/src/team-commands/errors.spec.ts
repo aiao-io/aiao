@@ -213,6 +213,21 @@ describe('平台自己的拒绝（§4.2）', () => {
       expect(replied(error, command)).toEqual({ code, message, details });
   });
 
+  it('一步转换（P-E5）的两种拒绝：已合并的改不了状态；送审草稿时它已经在审核中，同送审一条有打开的变更请求的分支', () => {
+    const merged = platform('state', { problem: 'not_open', state: 'merged' });
+    const settled = platform('state', { problem: 'invalid_transition' });
+    for (const command of ['pr_state', 'submit'] as const) {
+      expect(replyFactsNeeded(merged, command)).toEqual([]);
+      expect(replied(merged, command), command).toEqual({
+        code: 'state',
+        message: '变更请求已关闭或合并',
+        details: {}
+      });
+    }
+    expect(replyFactsNeeded(settled, 'submit')).toEqual([]);
+    expect(replied(settled, 'submit')).toEqual({ code: 'exists', message: '分支已有打开的变更请求', details: {} });
+  });
+
   it('合并的 stale：预览已不是当前的', () => {
     const expired = { code: 'stale', message: '合并预览已过期，请重新预览、检查和审核', details: {} };
     for (const command of ['merge', 'approve_merge', 'review'] as const)
@@ -390,7 +405,8 @@ describe('合并条件没满足（blocked）', () => {
     const conflicts = Array.from({ length: 101 }, (_, index) => ({
       namespace: 'planning',
       entity: 'Project',
-      entityId: `p${index}`,
+      // 平台按标识的次序列出
+      entityId: `p${String(index).padStart(3, '0')}`,
       field: index === 0 ? null : 'budget',
       source: 1
     }));
@@ -401,16 +417,17 @@ describe('合并条件没满足（blocked）', () => {
     const named: Record<string, DataRow | null> = Object.fromEntries(
       ids.map(id => [id, { entity: 'Project', fields: { title: `项目 ${id}` } }])
     );
-    const read = { schema: planningSchema, records: { ...named, p1: null, p2: { entity: 'Project', fields: {} } } };
+    const records = { ...named, p001: null, p002: { entity: 'Project', fields: {} } };
+    const read = { schema: planningSchema, records };
     const refused = replied(conflicted, 'merge_branch', read);
     expect(refused).toMatchObject({ code: 'conflict', message: '与主干有同字段冲突：先更新分支，再合并到主干' });
     expect(refused.details['conflictCount']).toBe(101);
     expect(refused.details['conflicts']).toHaveLength(100);
     expect((refused.details['conflicts'] as unknown[]).slice(0, 4)).toEqual([
-      { recordId: 'p0', field: null, entity: 'Project', title: '项目 p0' },
-      { recordId: 'p1', field: 'budget', entity: 'Project', title: null },
-      { recordId: 'p2', field: 'budget', entity: 'Project', title: null },
-      { recordId: 'p3', field: 'budget', entity: 'Project', title: '项目 p3' }
+      { recordId: 'p000', field: null, entity: 'Project', title: '项目 p000' },
+      { recordId: 'p001', field: 'budget', entity: 'Project', title: null },
+      { recordId: 'p002', field: 'budget', entity: 'Project', title: null },
+      { recordId: 'p003', field: 'budget', entity: 'Project', title: '项目 p003' }
     ]);
 
     const failed = (field: string, problem: string) =>
@@ -446,6 +463,47 @@ describe('合并条件没满足（blocked）', () => {
     });
     expect(replyFactsNeeded(counted, 'merge_branch')).toEqual([]);
     expect(replied(counted, 'merge_branch').details).toEqual({ checkCount: 2, checks: [] });
+  });
+
+  it('一键合并的几处按 Admin 的次序列出，排好再取前 100 处：平台先按实体分，Admin 只按记录标识；同一条记录先必填、再唯一、关联、取值', () => {
+    const at = (entity: string, prefix: string, count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        namespace: 'planning',
+        entity,
+        entityId: `${prefix}${String(index).padStart(2, '0')}`
+      }));
+    const refused = (details: Record<string, unknown>, rowOf: (id: string) => DataRow | null) => {
+      const error = platform('blocked', { conflicts: [], findings: [], ...details });
+      const records = Object.fromEntries(reportedRecords(error, 'merge_branch').map(id => [id, rowOf(id)]));
+      return replied(error, 'merge_branch', { schema: planningSchema, records }).details;
+    };
+
+    const places = [...at('Milestone', 'm', 60), ...at('Project', 'a', 60)];
+    const conflicts = places.map(place => ({ ...place, field: null }));
+    const conflicted = refused({ reasons: ['conflicts'], conflicts }, () => null);
+    expect(conflicted['conflictCount']).toBe(120);
+    expect((conflicted['conflicts'] as { recordId: string }[]).map(({ recordId }) => recordId)).toEqual(
+      [...at('Project', 'a', 60), ...at('Milestone', 'm', 40)].map(({ entityId }) => entityId)
+    );
+
+    // 排在最后的一条记录有三处检查，只排得下两处
+    const [last] = at('Project', 'z', 1);
+    const findings = [
+      { ...last, field: 'budget', problem: 'range' },
+      { ...last, field: 'code', problem: 'unique' },
+      { ...last, field: 'title', problem: 'required' },
+      ...at('Tag', 'a', 98).map(place => ({ ...place, field: 'label', problem: 'required' }))
+    ];
+    const project: DataRow = { entity: 'Project', fields: { code: 'X', budget: -1 } };
+    const tag: DataRow = { entity: 'Tag', fields: { color: '红' } };
+    const failed = refused({ reasons: ['checks_failed'], findings }, id => (id === last.entityId ? project : tag));
+    expect(failed['checkCount']).toBe(101);
+    expect(failed['checks']).toHaveLength(100);
+    expect((failed['checks'] as unknown[]).slice(-3)).toEqual([
+      { recordId: 'a97', field: 'label', entity: 'Tag', title: null, message: '必填文本不能为空' },
+      { recordId: 'z00', field: 'title', entity: 'Project', title: null, message: '必填文本不能为空' },
+      { recordId: 'z00', field: 'code', entity: 'Project', title: null, message: '取值必须唯一' }
+    ]);
   });
 
   it('一键合并的冲突与检查没有先读清单或记录：报错，不写没有名字的位置；别的命令不用读', () => {

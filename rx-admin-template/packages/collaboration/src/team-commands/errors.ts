@@ -436,11 +436,12 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
   // 状态与转换
   not_open: guardedFirst("Admin's guards refuse by change request status first", 'state', m.closedOrMerged),
   draft: guardedFirst("Admin's review and merge guards require review status first", 'state', m.submitFirst),
-  invalid_transition: guardedFirst(
-    "Admin's composite steps only transition when needed; closing a closed change request bumps Admin's revision without a platform call",
-    'state',
-    m.closedOrMerged
-  ),
+  invalid_transition: raced({
+    reach: 'parity-defect',
+    why: "Admin's guards refuse by change request status first; a transition to the status it already has only refuses when it carries more, which is submit on a draft someone else submitted",
+    admin: (_error, { command }) =>
+      command === 'submit' ? admin('exists', m.openRequest) : admin('state', m.closedOrMerged)
+  }),
   needs_steer: guardedFirst(
     "Admin's guards refuse callers who cannot manage the change request first",
     'forbidden',
@@ -792,13 +793,21 @@ const unfitMessage = (error: TeamCommitError): string | undefined =>
     .map(({ problem }) => unfitMessages[problem])
     .find(message => message !== undefined);
 
-/** 一键合并没满足时要逐处写明的冲突或检查，至多 {@link reportedIssues} 处；不是一键合并的这种拒绝为空。 */
+/** 按记录标识排（同 Admin 的三方合并与检查，按编码单元比较），同一条记录里保持原来的先后；平台先按实体分，再按标识。 */
+const byRecord = <T extends TeamConflictLocation>(places: readonly T[]): readonly T[] =>
+  [...places].sort((a, b) =>
+    a.entityId < b.entityId ? -1
+    : a.entityId > b.entityId ? 1
+    : 0
+  );
+
+/** 一键合并没满足时要逐处写明的冲突或检查，排好序再取前 {@link reportedIssues} 处；不是一键合并的这种拒绝为空。 */
 function reportedPlaces(error: TeamCommitError, command: TeamCommandType): readonly TeamConflictLocation[] {
   const { code, details } = error;
   if (command !== 'merge_branch' || code !== 'blocked' || unfitMessage(error) !== undefined) return [];
   const conflicts = listed<TeamConflictLocation>(details['conflicts']);
   const places = conflicts.length > 0 ? conflicts : listed<TeamConflictLocation>(details['findings']);
-  return places.slice(0, reportedIssues);
+  return byRecord(places).slice(0, reportedIssues);
 }
 
 /**
@@ -866,13 +875,27 @@ function checkRuleOf({ problem, entityId }: TeamCheckFinding, field: RecordField
   return rule;
 }
 
-/** 平台的一处发现换成 Admin 的一处检查：位置与说明。 */
-function checkOf(finding: TeamCheckFinding, record: PlacedRecord) {
-  const field = finding.field === null ? undefined : record.entity.field(finding.field);
-  if (field === undefined) throw new Error(`the schema has no field ${finding.entity}.${String(finding.field)}`);
-  const rule = checkRuleOf(finding, field, record.row);
-  const message = checkMessage(rule, field, record.entity, record.row?.fields[field.name] ?? null);
-  return { ...issueOf(finding, record), message };
+/** 一条记录的检查分几步做，先后同 `checks.ts` 的 `recordChecks()`：必填、唯一、关联，最后是取值。 */
+const checkSteps: readonly CheckRule[] = ['required', 'unique', 'relation'];
+/** 一条规则在第几步。 */
+const checkStep = (rule: CheckRule) => (checkSteps.includes(rule) ? checkSteps.indexOf(rule) : checkSteps.length);
+
+/** 平台在一条记录上的几处发现换成 Admin 的几处检查：位置与说明，先后同 Admin——按检查的步骤，同一步里按清单的字段顺序。 */
+function checksOf(findings: readonly TeamCheckFinding[], record: PlacedRecord) {
+  const { entity, row } = record;
+  return findings
+    .map(finding => {
+      const field = finding.field === null ? undefined : entity.field(finding.field);
+      if (field === undefined) throw new Error(`the schema has no field ${finding.entity}.${String(finding.field)}`);
+      return { finding, field, rule: checkRuleOf(finding, field, row) };
+    })
+    .sort(
+      (a, b) => checkStep(a.rule) - checkStep(b.rule) || entity.fields.indexOf(a.field) - entity.fields.indexOf(b.field)
+    )
+    .map(({ finding, field, rule }) => ({
+      ...issueOf(finding, record),
+      message: checkMessage(rule, field, entity, row?.fields[field.name] ?? null)
+    }));
 }
 
 /** 一键合并的冲突详情：总数与逐处的位置。 */
@@ -890,8 +913,11 @@ function checkReportOf(error: TeamCommitError, facts: TeamReplyFacts): Record<st
   const findings = listed<TeamCheckFinding>(error.details['findings']);
   if (findings.length === 0) return { checkCount: extensionBlocker(error, 'ext:checks')?.['count'], checks: [] };
   const model = schemaModel(need(facts, 'schema'));
-  const checks = findings.slice(0, reportedIssues).map(place => checkOf(place, placedRecord(place, model, facts)));
-  return { checkCount: findings.length, checks };
+  const checks = reportedRecords(error, facts.command).flatMap(id => {
+    const found = findings.filter(({ entityId }) => entityId === id);
+    return checksOf(found, placedRecord(found[0], model, facts));
+  });
+  return { checkCount: findings.length, checks: checks.slice(0, reportedIssues) };
 }
 
 /** 拦着合并的退回修改与讨论：扩展按分支给出的，或平台按这条变更请求给出的审核者。 */
