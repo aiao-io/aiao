@@ -184,7 +184,7 @@ const page: SpaceDenial = { kind: 'page' };
 
 /**
  * 功能权限表（阶段 3 交付时的行）。权限口径逐条取自服务端代码：`server/access.ts` 的 `authorize()`、`editTask()`、`managePr()`，
- * 以及 `tasks.ts`、`governance.ts`、`discussion.ts`、`membership.ts` 里各命令的校验；按 C08 的功能权限表与 C12「一个工作台」的改名。
+ * 以及 `team-rules.ts`、`tasks.ts`、`discussion.ts`、`membership.ts` 里各命令的校验；按 C08 的功能权限表与 C12「一个工作台」的改名。
  */
 export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
   {

@@ -209,7 +209,7 @@ export interface PullRequest {
 }
 /**
  * 变更请求上开启的「通过后自动合并」（ADMIN-US-263）：开启者、开启时他的授权代次与开启时的来源分支头。最后一个批准到位时服务端先复核
- * 开启者仍是有效成员、持有合并权、授权代次未变，来源分支头未变，才以开启者的身份合并（`server/governance.ts`）。
+ * 开启者仍是有效成员、持有合并权、授权代次未变，来源分支头未变，才以开启者的身份合并（复核在平台的 `@aiao/rx-plugin-team/server`）。
  */
 export interface AutoMerge {
   by: string;

@@ -32,7 +32,7 @@ const resolutionValue: Rule = value =>
 /** 命令文本：能存进 jsonb（{@link storableText}），且不超过 {@link maxText} 个字符。 */
 const text: Rule = value => storableText(value) && (value as string).length <= maxText;
 const label: Rule = value => text(value) && (value as string).trim().length > 0;
-/** PR 标题：合并提交的消息由它生成（见 `governance.ts` 的 {@link mergeMessage}），生成的消息也不能超过上限。 */
+/** PR 标题：合并提交的消息由它生成（见 `team-rules.ts` 的 {@link mergeMessage}），生成的消息也不能超过上限。 */
 const title: Rule = value => label(value) && mergeMessage(value as string).length <= maxText;
 const id: Rule = value =>
   typeof value === 'string' &&
