@@ -4,7 +4,7 @@
  *
  * 两条路径共用重读（{@link reloadedState}）与拼结果（{@link finishedResult}）：
  * - 平台的 `afterCommand` 里由 {@link finishCommand} 收尾，用 `AdminCommandStore` 的原子写法。回执由平台留，`output` 就是它交回的
- *   {@link AdminOutput}；不写 Admin 的回执；
+ *   {@link AdminOutput}（主干保护只留修订号，见 {@link storedResult}）；不写 Admin 的回执；
  * - 阶段 C 的命令入口（`lifted-commands.ts`）留着自己的收尾先后与 Admin 回执（X5），只调上面两个函数。
  *
  * 平台的请求翻回 Admin 命令（{@link adminCommandOf}）是 `team-commands/request.ts` 的反向，审计的白名单与拼结果都按 Admin 命令取字段。
@@ -604,8 +604,27 @@ export interface FinishInput {
   readonly quota: QuotaSettings;
 }
 
-/** `afterCommand` 交回的 `output`：Admin 的结果与请求指纹，平台随结果与回执一起存（`team-commands/result.ts` 从里面取）。 */
+/**
+ * `afterCommand` 交回的 `output`：Admin 的结果（主干保护只留修订号，见 {@link storedResult}）与请求指纹，平台随结果与回执一起存
+ * （`team-commands/result.ts` 从里面取）。
+ */
 export type AdminOutput = { readonly admin: TeamJsonObject; readonly fingerprint: string };
+
+/** 去掉一项之后的一份新的（浅拷贝）。 */
+const without = (record: object, key: string): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+
+/**
+ * 交给平台存的那一份结果：主干保护的阶段不带，只留修订号与要不要保留批准；改主干保护的结果不带之前的阶段。平台随回执存的 `output` 至多
+ * 64 KiB（`teamExtensionOutputLimit`），超过即整笔失败；阶段名每个至多 10000 个字符（D-44），20 个阶段就有几百 KB。全文在同一条命令的
+ * 审计里，由收尾照完整的结果写。
+ */
+function storedResult(result: Record<string, unknown>): Record<string, unknown> {
+  const stored = without(result, 'previousStages');
+  if ('policy' in stored) stored['policy'] = without(stored['policy'] as Workspace['policy'], 'stages');
+  if ('autoMerged' in stored) stored['autoMerged'] = storedResult(stored['autoMerged'] as Record<string, unknown>);
+  return stored;
+}
 
 /** 按上限条件累加没有命中：并发的写入先提交、累加之后越线，整笔拒绝。 */
 function refuseMissed(missed: QuotaMiss | null): void {
@@ -695,5 +714,5 @@ export async function finishCommand(context: FinishContext, input: FinishInput):
   settleNotices(settlement);
   settleAudit(settlement);
   await saveFinish(context, input, after, next, env);
-  return { admin: structuredClone(result) as TeamJsonObject, fingerprint: input.fingerprint };
+  return { admin: structuredClone(storedResult(result)) as TeamJsonObject, fingerprint: input.fingerprint };
 }

@@ -35,6 +35,7 @@ import {
   type AdminPullMeta,
   type FinishedCommand
 } from './team-finish.js';
+import { completeResult } from './team-finish.testing.js';
 import { gatherLifted } from './team-guards.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
 
@@ -215,12 +216,13 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
       () => (running = null)
     );
     expect(answered.extension?.['fingerprint']).toBe(declared.fingerprint);
-    const result = adminResultOf(command.type, answered);
-    expect(goldenKeys.result(command.type)).toContain(keysOf(result));
+    const stored = adminResultOf(command.type, answered);
     const notices = (state().notifications[key()] ?? []).slice(marks.notices);
     for (const { kind, details } of notices) expect(goldenKeys.notice(kind)).toContain(keysOf(details));
     const audit = (state().audit[key()] ?? []).slice(marks.audit).map(entry => entry.event);
     for (const { action, details } of audit) expect(goldenKeys.audit(action)).toContain(keysOf(details));
+    const result = completeResult(stored, audit);
+    expect(goldenKeys.result(command.type)).toContain(keysOf(result));
     expect(writes).toSatisfy(inOrder);
     expect(writes.filter(name => name === 'bumpVersion')).toHaveLength(1);
     expect(writes.at(-1)).toBe('bumpVersion');
@@ -230,7 +232,7 @@ async function bench(policy = reviewPolicy, quota: QuotaSettings = defaultQuota)
     expect(state().receipts).toEqual({});
     const { revision, ...signal } = state().broadcasts[key()].at(-1) ?? { revision: 0 };
     expect(revision).toBe(version.revision);
-    return { result, notices: notices.map(({ kind, userId: to }) => [kind, to]), rows: notices, audit, signal };
+    return { stored, result, notices: notices.map(({ kind, userId: to }) => [kind, to]), rows: notices, audit, signal };
   };
 
   /** 发出请求；同状态的改状态平台上什么都没有，`pull_meta` 照常加一、清掉预览（附表那一步的事），再直接收尾。 */
@@ -768,5 +770,67 @@ describe('输出的大小（平台随回执保存，上限 64 KiB）', () => {
       return new TextEncoder().encode(output).byteLength;
     });
     expect(Math.max(...sizes)).toBeLessThanOrEqual(16 * 1024);
+  });
+
+  /** 阶段数与阶段名都写到上限的主干保护：20 个阶段，每个阶段名 10000 个字符（D-44），约 600 KB。 */
+  const largest: Stage[] = Array.from({ length: 20 }, (_, index) => ({
+    id: `s${index}`,
+    name: '审'.repeat(10_000),
+    minimum: 1,
+    reviewers: [],
+    after: []
+  }));
+  const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+
+  /** 主干保护改成写到上限的那一份，每个阶段要一个人批准；送审之后还差最后一个人，交回那个人。 */
+  async function almostApproved({ desk, state, run }: Awaited<ReturnType<typeof bench>>) {
+    await run(admin, command('policy', { stages: largest, expectedVersion: 1 }));
+    await registerBranch(desk, owner, 'a', [office]);
+    await submitBranch(desk, owner, 'a');
+    const [last, ...others] = largest.map((_, index) => `u-listed-${index}`);
+    for (const id of [last, ...others]) {
+      desk.database.member(deskPartition.teamId, id, ['read', 'comment', 'review']);
+      const { generation } = desk.database.state.members[`${deskPartition.teamId}|${id}`];
+      state().members[key(id)] = { ...state().members[key(reviewer)], id, generation };
+    }
+    for (const id of others) await approve(desk, id, 'pr-a');
+    return last;
+  }
+
+  /** 三种写进主干的命令：铺好最后一步，交回谁发哪条命令。 */
+  type Landing = (desk: AdminDesk, last: string) => Promise<readonly [userId: string, command: FinishedCommand]>;
+  const merging: Landing = async (desk, last) => {
+    await approve(desk, last, 'pr-a');
+    return [merger, command('merge', { prId: 'pr-a', ...(await previewOf(desk, 'pr-a')) })];
+  };
+  const approving: Landing = async desk => {
+    const preview = await previewOf(desk, 'pr-a');
+    return [merger, command('approve_merge', { prId: 'pr-a', ...preview, reason: '', expectedRevision: 0 })];
+  };
+  const triggering: Landing = async (desk, last) => {
+    await enableAutoMerge(desk, merger, 'pr-a');
+    const { candidateId, expectedSource } = await previewOf(desk, 'pr-a');
+    const decision = { decision: 'approve', reason: '', expectedRevision: 0 } as const;
+    return [last, command('review', { prId: 'pr-a', candidateId, expectedSource, ...decision })];
+  };
+
+  it.each<[string, Landing]>([
+    ['合并', merging],
+    ['批准并合并', approving],
+    ['批准触发自动合并', triggering]
+  ])('主干保护写到最大时照样能%s，之后也改得短：平台只存它的修订号，全文在审计里', async (_name, prepare) => {
+    const at = await bench();
+    const landing = await at.run(...(await prepare(at.desk, await almostApproved(at))));
+    const mergeOf = (value: Record<string, unknown>) => (value['autoMerged'] ?? value) as Record<string, unknown>;
+    expect(mergeOf(landing.stored)['policy']).toEqual({ version: 2 });
+    expect(mergeOf(landing.result)).toMatchObject({
+      head: headOf(at.desk, trunkRef),
+      policy: { version: 2, stages: largest }
+    });
+    const shortened = await at.run(admin, command('policy', { stages: [], expectedVersion: 2 }, 'op-short'));
+    const versions = { policyVersion: 3, previousVersion: 2, from: 'staged', to: 'none' };
+    expect(shortened.stored).toEqual(versions);
+    expect(shortened.result).toEqual({ ...versions, previousStages: largest });
+    for (const { stored } of [landing, shortened]) expect(bytesOf(stored)).toBeLessThan(4 * 1024);
   });
 });
