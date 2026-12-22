@@ -1,10 +1,18 @@
 import {
   checkCommitExchangeBatch,
   computeCommitExchangeRecordFingerprint,
-  parseCommitExchangeRecord
+  parseCommitExchangeRecord,
+  serializeCommitExchangeRecord
 } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it } from 'vitest';
-import { parseCommits, uuidv7, verifyFingerprints, withFingerprint } from './commit.js';
+import {
+  commitJsonOf,
+  demandParsedCommits,
+  parseCommits,
+  uuidv7,
+  verifyFingerprints,
+  withFingerprint
+} from './commit.js';
 import { taskCommit, testCreatedAt } from './commit.testing.js';
 import { CollaborationError, type Commit } from './model.js';
 import { diffAssets } from './schema.testing.js';
@@ -111,6 +119,48 @@ describe('线上格式：上传的一批交换记录（严格解析与批次形�
       message: '一次推送需要 1～100 个版本'
     });
     expect(rejected({ commits: [] })).toMatchObject({ code: 'invalid', message: '请求字段不合法' });
+  });
+});
+
+describe('平台已经严格解析过的一批（平台的推送入口）', () => {
+  const unit = first.units[0];
+  it('不再解析第二遍，其余同 parseCommits：批次形状与协作自己的规则逐条给出同一个拒绝', () => {
+    const batches: Commit[][] = [
+      [first, second],
+      [],
+      [second, first],
+      [first, first],
+      [{ ...first, message: '  ' }],
+      [{ ...first, units: [] }],
+      [{ ...first, units: [{ ...unit, transactionId: 'not-a-uuid' }] }],
+      [{ ...first, commitId: 'commit 1' }],
+      [{ ...first, contentFingerprint: 'not-a-digest' }],
+      [{ ...first, createdAt: '+010000-01-01T00:00:00.000Z' }],
+      [{ ...first, units: [{ ...unit, entity: 'Asset Category' }] }],
+      [{ ...first, units: [{ ...unit, patch: { name: ['a'] as never } }] }],
+      [{ ...first, units: [{ ...unit, patch: { name: 'x'.repeat(10001) } }] }],
+      Array.from({ length: 101 }, () => first)
+    ];
+    const outcome = (run: () => unknown) => {
+      try {
+        run();
+      } catch (error) {
+        const { code, message, details } = error as CollaborationError;
+        return { code, message, details };
+      }
+      return 'accepted';
+    };
+    const outcomes = batches.map(batch => outcome(() => parseCommits(wire(batch))));
+    expect(outcomes.filter(item => item === 'accepted')).toHaveLength(1);
+    const parsed = batches.map(batch => (wire(batch) as unknown[]).map(parseCommitExchangeRecord));
+    expect(parsed.map(records => outcome(() => demandParsedCommits(records)))).toEqual(outcomes);
+  });
+  it('换回线上形态时与平台的序列化逐字相同，变更照用解析出来的那一份，不逐条抄', () => {
+    const record = parseCommitExchangeRecord(wire(second));
+    const json = commitJsonOf(record);
+    expect(JSON.stringify(json)).toBe(JSON.stringify(serializeCommitExchangeRecord(record)));
+    expect(json).toEqual(second);
+    expect(json.units).toBe(record.units);
   });
 });
 

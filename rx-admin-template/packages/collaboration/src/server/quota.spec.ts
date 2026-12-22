@@ -230,6 +230,18 @@ describe('配额与份额的判定（ADMIN-US-248 AC#5、AC#6、AC#7）', () => 
     });
     expect(commitBytes({ units: [] })).toBe(2);
   });
+
+  it('一份变更的字节数只量一次：配额、写附表与用量各要一次，换成别的形态也还是那一份', () => {
+    let measured = 0;
+    const units = [{ toJSON: () => ({ name: '名称', measured: ++measured }) }];
+    const bytes = new TextEncoder().encode(JSON.stringify([{ name: '名称', measured: 1 }])).length;
+    expect(commitBytes({ units })).toBe(bytes);
+    expect(commitBytes({ units })).toBe(bytes);
+    expect(measured).toBe(1);
+    // 内容相同的另一份另量
+    expect(commitBytes({ units: [...units] })).toBe(bytes);
+    expect(measured).toBe(2);
+  });
 });
 
 describe('部署配置（ADMIN-US-248 AC#8）', () => {

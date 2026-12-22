@@ -8,8 +8,8 @@ import type {
   TeamHookReads,
   TeamJsonObject
 } from '@aiao/rx-plugin-team/server';
-import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
-import { CollaborationError, type Commit, type SchemaManifest } from '../model.js';
+import { commitJsonOf } from '../commit.js';
+import { CollaborationError, type SchemaManifest } from '../model.js';
 import { taskRef } from '../team-commands/request.js';
 import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
 import { adminMessages, refusalOf } from './team-errors.js';
@@ -82,7 +82,7 @@ export function uploadTargetOf(command: TeamCommitUploadCommand) {
  * @throws TeamCommitError `ext:invalid`（不是推送到分支，或登记信息的形状不对）
  */
 export function adminUploadOf(command: TeamCommitUploadCommand) {
-  return { ...uploadTargetOf(command), commits: command.commits.map(serializeCommitExchangeRecord) as Commit[] };
+  return { ...uploadTargetOf(command), commits: command.commits.map(commitJsonOf) };
 }
 /** Admin 的上传命令，见 {@link adminUploadOf}。 */
 export type AdminUpload = ReturnType<typeof adminUploadOf>;

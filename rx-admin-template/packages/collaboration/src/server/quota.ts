@@ -31,14 +31,19 @@ export const defaultQuota: QuotaSettings = Object.freeze({
 });
 
 const encoder = new TextEncoder();
+/** 量过的变更：版本写下就不变，一次上传里配额、写附表与用量各要一次，上万条变更不各拼一遍文本。 */
+const measured = new WeakMap<readonly unknown[], number>();
 /**
- * 版本的存储字节数：修改单元按 JSON 序列化后的 UTF-8 字节数（不含索引、审计与回执）。
+ * 版本的存储字节数：修改单元按 JSON 序列化后的 UTF-8 字节数（不含索引、审计与回执）。同一份变更只量一次。
  *
  * @param commit - 版本（平台交换记录）
  * @returns 字节数
  */
-export const commitBytes = (commit: { readonly units: readonly unknown[] }): number =>
-  encoder.encode(JSON.stringify(commit.units)).length;
+export function commitBytes({ units }: { readonly units: readonly unknown[] }): number {
+  const bytes = measured.get(units) ?? encoder.encode(JSON.stringify(units)).length;
+  measured.set(units, bytes);
+  return bytes;
+}
 
 /**
  * 写入新版本之前的配额判定（三项依次，见文件说明），只判不写：平台扩展的 `beforeUpload` 在引用锁之下用它（ADMIN-US-290，

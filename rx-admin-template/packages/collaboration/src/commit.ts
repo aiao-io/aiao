@@ -3,6 +3,7 @@ import {
   CommitExchangeJsonError,
   computeCommitExchangeRecordFingerprint,
   parseCommitExchangeRecord,
+  type CommitExchangeRecord,
   type CommitImportBatchProblem
 } from '@aiao/rx-plugin-working-tree/exchange';
 import { CollaborationError, demand, type Commit } from './model.js';
@@ -75,6 +76,20 @@ function assertProductRules(commit: Commit): void {
   assertUnits(commit.units);
 }
 
+/** 一批版本的个数上限，先于逐条解析判。 */
+const demandBatchLimit = (batch: readonly unknown[]) =>
+  demand(batch.length <= commitBatchLimit, 'invalid', '一次推送需要 1～100 个版本');
+/** 解析过的一批版本的后两步（{@link parseCommits} 的第 2、3 步）；`commits` 是同一批的线上形态。 */
+function demandBatch(records: readonly CommitExchangeRecord[], commits: readonly Commit[]): void {
+  const finding = checkCommitExchangeBatch(records);
+  if (finding)
+    throw new CollaborationError('invalid', batchMessages[finding.problem], {
+      problem: finding.problem,
+      commitId: finding.commitId
+    });
+  commits.forEach(assertProductRules);
+}
+
 /**
  * 严格解析上传（或另存分叉）携带的一批交换记录，先后三步：
  * 1. 逐条按平台的 `parseCommitExchangeRecord()` 严格解析：多字段、缺字段、类型不对、`createdAt` 不是 `toISOString()` 的写法、
@@ -87,17 +102,33 @@ function assertProductRules(commit: Commit): void {
  */
 export function parseCommits(input: unknown): Commit[] {
   demand(Array.isArray(input), 'invalid', '请求字段不合法');
-  demand(input.length <= commitBatchLimit, 'invalid', '一次推送需要 1～100 个版本');
+  demandBatchLimit(input);
   const records = input.map(parseRecord);
-  const finding = checkCommitExchangeBatch(records);
-  if (finding)
-    throw new CollaborationError('invalid', batchMessages[finding.problem], {
-      problem: finding.problem,
-      commitId: finding.commitId
-    });
   const commits = input as Commit[];
-  commits.forEach(assertProductRules);
+  demandBatch(records, commits);
   return commits;
+}
+
+/**
+ * 平台解析出来的一条交换记录换回线上形态：只有 `createdAt` 要换成 ISO 串，变更照用解析出来的那一份（写下就不变）。平台的
+ * `serializeCommitExchangeRecord()` 另把每条变更抄一遍、再按解析的规则过一遍，刚解析出来的不必。
+ *
+ * @param record - `parseCommitExchangeRecord()` 交回的记录
+ * @returns 线上形态，与平台的序列化逐字相同
+ */
+export const commitJsonOf = (record: CommitExchangeRecord): Commit =>
+  ({ ...record, createdAt: record.createdAt.toISOString() }) as Commit;
+
+/**
+ * 平台的推送入口已经严格解析过的一批版本，按 {@link parseCommits} 的后两步核对：批次形状与协作自己的规则，拒绝与它相同；上万条变更不再解析
+ * 第二遍。
+ *
+ * @param records - `parseCommitExchangeRecord()` 交回的一批
+ * @throws CollaborationError 同 {@link parseCommits}
+ */
+export function demandParsedCommits(records: readonly CommitExchangeRecord[]): void {
+  demandBatchLimit(records);
+  demandBatch(records, records.map(commitJsonOf));
 }
 
 /** 给还没有指纹的记录补上内容指纹：平台的 `computeCommitExchangeRecordFingerprint()`，提交 ID 与时间不进指纹。 */

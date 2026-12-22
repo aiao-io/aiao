@@ -1,4 +1,5 @@
-import { parseCommits } from '../commit.js';
+import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
+import { demandParsedCommits, parseCommits } from '../commit.js';
 import { demand, type AuditQuery, type HistoryQuery } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
 import type { AdminCommand, AdminCommandType, TeamCommand, TeamCommandType } from '../team-commands/families.js';
@@ -82,15 +83,23 @@ const registration: Rule = value =>
   value === null ||
   object({ name: label, base: id, originBase: item => item === undefined || nullableId(item) })(value);
 /**
- * 平台的推送按 `upload` 的字段规则核对，与 {@link parseTeamCommand} 是同一份：操作 ID、分支标识、版本链与登记信息。平台的解析只管交换记录的格式、批次
- * 形状与存不存得下；标识的字符集、说明与取值的长度、取值只能是标量、一个版本的变更项数是 Admin 的规则，谁都能直接调平台的入口，要在这里判。
- * 预期的分支头不在其中：平台允许它为 `null`，对不对由上传的守卫判。
+ * 平台的推送按 `upload` 的字段规则核对，与 {@link parseTeamCommand} 是同一份：操作 ID、分支标识、版本链与登记信息。版本链平台已经解析过，只核对
+ * 其余的（{@link demandParsedCommits}）。平台的解析只管交换记录的格式、批次形状与存不存得下；标识的字符集、说明与取值的长度、取值只能是标量、一个
+ * 版本的变更项数是 Admin 的规则，谁都能直接调平台的入口，要在这里判。预期的分支头不在其中：平台允许它为 `null`，对不对由上传的守卫判。
  *
- * @param fields - 操作 ID、分支标识、版本链（交换记录的 JSON 形态），与登记信息（不登记为 `null`）
+ * @param fields - 操作 ID、分支标识，与登记信息（不登记为 `null`）
+ * @param records - 平台解析过的版本链
  * @throws CollaborationError `invalid`，或版本里的内容超过上限时的 `limit`
  */
-export function demandUploadFields(fields: Record<'operationId' | 'taskId' | 'commits' | 'register', unknown>): void {
-  const { taskId, commits, register } = teamShapes.upload;
+export function demandUploadFields(
+  fields: Record<'operationId' | 'taskId' | 'register', unknown>,
+  records: readonly CommitExchangeRecord[]
+): void {
+  const { taskId, register } = teamShapes.upload;
+  const commits: Rule = () => {
+    demandParsedCommits(records);
+    return true;
+  };
   demand(object({ operationId: id, taskId, commits, register })(fields), 'invalid', '请求字段不合法');
 }
 const resolution: Rule = value => {

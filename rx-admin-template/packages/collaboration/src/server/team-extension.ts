@@ -237,10 +237,10 @@ async function guardUpload(options: AdminExtensionOptions, context: UploadContex
   if (command.ref === trunk) return;
   const fingerprint = uploadFingerprintOf(command);
   const upload = adminUploadOf(command);
-  const { operationId, taskId, commits } = upload;
+  const { operationId, taskId } = upload;
   // 登记信息按请求里写的核对：翻好的那一份已经丢掉了多余的字段
   const register = command.meta?.['register'] ?? null;
-  guarded(() => demandUploadFields({ operationId, taskId, commits, register }));
+  guarded(() => demandUploadFields({ operationId, taskId, register }, command.commits));
   await uploadRules(options, context, upload);
   // 平台紧接着以 source_merged 拒绝，不会走到收尾
   if (current?.squashedBy !== undefined) return;
