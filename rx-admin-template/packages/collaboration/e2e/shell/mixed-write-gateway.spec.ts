@@ -1036,9 +1036,9 @@ test(
 );
 
 /**
- * 以 p_team_id、p_app_id 开头、登录角色可执行的读取函数，与它们其余的参数（与 `src/server/read-policy.integration.spec.ts` 在数据库层逐个
- * 调用的同一组：其余参数取空值，翻页的取 50 条）。版本下载是平台的 `rx_team_commit_page()`。迁移新增
- * 这类函数时补进这里。
+ * 以 p_team_id、p_app_id 开头、登录角色可执行的读取函数，与它们其余的参数：`admin_*` 是 `src/server/read-policy.integration.spec.ts` 在
+ * 数据库层逐个调用的同一组，另加平台的版本下载 `rx_team_commit_page()`。其余参数取空值，翻页的取 50 条。迁移新增这类函数时补进这里，
+ * 删掉函数的那次改动同时删掉对应的一行（`admin_commit_exchange()` 仍是客户端下载版本的函数，按 D-49 第 2 项在阶段 E2 末尾删，待确认）。
  */
 const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   [
@@ -1048,6 +1048,7 @@ const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   ['admin_branch_overview', { p_task_ids: null }],
   ['admin_commit_change_counts', { p_commit_ids: null }],
   ['admin_commit_changes', { p_commit_ids: null, p_record_ids: null }],
+  ['admin_commit_exchange', { p_ref: null, p_known: null, p_limit: 50 }],
   ['admin_commit_history', { p_from: null, p_until: null, p_limit: 50 }],
   ['admin_commit_lineage', { p_id: null }],
   ['admin_commit_path_page', { p_from: null, p_until: null, p_limit: 50 }],

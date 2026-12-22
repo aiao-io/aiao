@@ -2,7 +2,7 @@ import { expect, type BrowserContext, type Page, type Route } from '@playwright/
 import { randomUUID } from 'node:crypto';
 import { rolePresets, type RoleId } from '../../src/roles.js';
 import { act } from './api.js';
-import { commandRoutes, commandTypeIn, isCollaborationWrite } from './commands.js';
+import { commandRoutes, isCollaborationWrite } from './commands.js';
 import { t } from './i18n.js';
 import { memberCommandOf, memberRpcRoute } from './members.js';
 import { firstOpenOnNewDevice } from './session.js';
@@ -123,6 +123,11 @@ export function watchTraffic(context: BrowserContext): Traffic {
   return traffic;
 }
 /**
+ * 协作命令入口的请求地址，只给下面的断言用。不用 `commandRoutes`：带令牌的命令都走成员与邀请的平台 RPC，改发平台团队路由的命令
+ * 没有一条带令牌，令牌出现在那些请求体里就是泄漏。
+ */
+const commandUrl = /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/;
+/**
  * 断言明文令牌没有出现在任何请求的地址里；请求体里只允许出现在这些命令里（加入、拒绝，或创建与重发）：协作命令入口按请求体的 `type`，
  * 成员与邀请的平台 RPC 按函数对应的命令（ADMIN-US-290 阶段 M）。
  */
@@ -131,8 +136,8 @@ export function expectTokenOnlyInCommands(traffic: Traffic, secret: string, comm
   const carriers = traffic.bodies.filter(({ body }) => body.includes(secret));
   for (const { url, body } of carriers) {
     const member = memberCommandOf(url);
-    if (!member) expect(url, '令牌只出现在命令的请求体里').toMatch(commandRoutes);
-    expect(commands).toContain(member ?? commandTypeIn(url, JSON.parse(body)));
+    if (!member) expect(url, '令牌只出现在命令的请求体里').toMatch(commandUrl);
+    expect(commands).toContain(member ?? (JSON.parse(body) as { type: string }).type);
   }
 }
 
