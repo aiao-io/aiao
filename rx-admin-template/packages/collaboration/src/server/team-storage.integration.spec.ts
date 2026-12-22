@@ -1723,17 +1723,17 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    * 已有的语句，要么说明为什么非多不可再改这里。同一种命令在这段生命周期里有几种走法，按最多的那一次写。
    */
   const statementLimits: Readonly<Record<string, number>> = {
-    upload: 45,
+    upload: 43,
     pr: 20,
-    submit: 33,
-    merge_branch: 67,
-    pr_state: 32,
-    candidate: 30,
-    review: 23,
-    dismiss: 24,
-    merge: 43,
-    approve_merge: 49,
-    auto_merge: 19,
+    submit: 30,
+    merge_branch: 60,
+    pr_state: 27,
+    candidate: 27,
+    review: 21,
+    dismiss: 22,
+    merge: 40,
+    approve_merge: 44,
+    auto_merge: 18,
     policy: 16
   };
 

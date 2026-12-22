@@ -214,16 +214,73 @@ class HeldPulls {
   }
 }
 
+/** 同一拍里要读的几个引用头，合成一条语句。 */
+interface HeadBatch {
+  readonly partition: TeamCommitPartition;
+  readonly refs: Set<string>;
+  readonly heads: Promise<ReadonlyMap<string, string>>;
+}
+
+/** 读引用的头：同一拍里发出的几次（来源头与主干头一起读）合成一条语句。 */
+class HeadReads {
+  readonly #client: TeamSqlExecutor;
+  #open: HeadBatch | null = null;
+
+  constructor(client: TeamSqlExecutor) {
+    this.#client = client;
+  }
+
+  async read(partition: TeamCommitPartition, ref: string): Promise<string | null> {
+    const batch = this.#batchOf(partition);
+    batch.refs.add(ref);
+    return (await batch.heads).get(ref) ?? null;
+  }
+
+  /** 这一拍里同一个分区的那一批；没有就新开一批，到下一个微任务发出。 */
+  #batchOf(partition: TeamCommitPartition): HeadBatch {
+    const open = this.#open;
+    if (open?.partition.teamId === partition.teamId && open.partition.appId === partition.appId) return open;
+    const refs = new Set<string>();
+    const batch: HeadBatch = {
+      partition,
+      refs,
+      heads: Promise.resolve().then(() => {
+        if (this.#open === batch) this.#open = null;
+        return this.#query(partition, [...refs]);
+      })
+    };
+    this.#open = batch;
+    return batch;
+  }
+
+  async #query({ teamId, appId }: TeamCommitPartition, refs: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    if (refs.length === 1) {
+      const { rows } = await this.#client.query(
+        'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+        [teamId, appId, refs[0]]
+      );
+      return new Map(rows.map(row => [refs[0], String(row['head'])]));
+    }
+    const { rows } = await this.#client.query(
+      'SELECT ref, head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = ANY ($3::text[])',
+      [teamId, appId, refs]
+    );
+    return new Map(rows.map(row => [String(row['ref']), String(row['head'])]));
+  }
+}
+
 /**
  * 一条连接上的团队存储：提交交换（父类）加数据 PR。平台自己的一步给 `held`：锁住过的 PR 行不再重读；应用自己拿的
  * （{@link pgTeamStore}）不给，它的事务里可能夹着应用自己的保存点，每次都发语句。
  */
 class PgTeamStore extends PgCommitStore implements TeamPullStore {
   readonly #held: HeldPulls | null;
+  readonly #heads: HeadReads;
 
   constructor(client: TeamSqlExecutor, held: HeldPulls | null) {
     super(client);
     this.#held = held;
+    this.#heads = new HeadReads(client);
   }
 
   async lockTeam(teamId: string): Promise<boolean> {
@@ -289,12 +346,8 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     );
   }
 
-  async readHead(partition: TeamCommitPartition, ref: string): Promise<string | null> {
-    const { rows } = await this.client.query(
-      'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
-      [partition.teamId, partition.appId, ref]
-    );
-    return textOrNull(rows[0]?.['head']);
+  readHead(partition: TeamCommitPartition, ref: string): Promise<string | null> {
+    return this.#heads.read(partition, ref);
   }
 
   async readCommitRecords(

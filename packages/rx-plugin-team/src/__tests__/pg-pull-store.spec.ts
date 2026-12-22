@@ -383,6 +383,43 @@ describe('平台的一步里锁住的 PR 行只读一次', () => {
   });
 });
 
+describe('一起读的几个引用头', () => {
+  const heads = [
+    { ref: 'main', head: 'root' },
+    { ref: 'tasks/t', head: 't-1' }
+  ];
+
+  it('同时发出的几次一条语句读完，各得其所，没有的是 null；单独的一次照旧', async () => {
+    const pool = new FakePool()
+      .answer('SELECT ref, head FROM rx_team.refs', heads)
+      .answer('SELECT head FROM rx_team.refs', [{ head: 'root' }]);
+    const read = await within(pool, async store => [
+      await Promise.all(['tasks/t', 'main', 'gone', 'main'].map(ref => store.readHead(prices, ref))),
+      await store.readHead(prices, 'main')
+    ]);
+    expect(read).toEqual([['t-1', 'root', null, 'root'], 'root']);
+    expect(pool.sent.slice(3, -1).map(({ values }) => values)).toEqual([
+      ['acme', 'prices', ['tasks/t', 'main', 'gone']],
+      ['acme', 'prices', 'main']
+    ]);
+  });
+
+  it('不同分区的不合成一条；失败时每一次都得到那个错误', async () => {
+    const pool = new FakePool();
+    await within(pool, store =>
+      Promise.all([store.readHead(prices, 'main'), store.readHead({ ...prices, appId: 'notes' }, 'main')])
+    );
+    expect(pool.sent.slice(3, -1).map(({ values }) => values)).toEqual([
+      ['acme', 'prices', 'main'],
+      ['acme', 'notes', 'main']
+    ]);
+    const failure = new Error('broken');
+    const store = pgTeamStore({ query: () => Promise.reject(failure) });
+    const settled = await Promise.allSettled(['a', 'b'].map(ref => store.readHead(prices, ref)));
+    expect(settled).toEqual(Array.from({ length: 2 }, () => ({ status: 'rejected', reason: failure })));
+  });
+});
+
 describe('US-334 应用存储：pgTeamDatabase、pgTeamStore 与只读执行器', () => {
   it('写模式拿到事务的同一条连接；读模式的执行器只放行 SELECT / WITH，写入与加锁不发给数据库', async () => {
     const pool = new FakePool().answer('SELECT 1', [{ one: 1 }]);
@@ -504,8 +541,15 @@ class PullPool extends FakePool {
     if (write !== undefined && this.writes.push(write) === this.#breakAt)
       throw new Error(`injected failure in ${write}`);
     if (write === 'UPDATE pulls') this.#update(values);
-    if (text.includes('SELECT head FROM rx_team.refs'))
-      return { rows: [{ head: values[2] === 'main' ? 'root' : 't-1' }], rowCount: 1 };
+    if (text.includes('SELECT head FROM rx_team.refs')) return { rows: [{ head: 't-1' }], rowCount: 1 };
+    if (text.includes('SELECT ref, head FROM rx_team.refs'))
+      return {
+        rows: [
+          { ref: 'main', head: 'root' },
+          { ref: 'tasks/t', head: 't-1' }
+        ],
+        rowCount: 2
+      };
     if (!text.includes('FROM rx_team.pulls')) return answered;
     const hit = !text.includes("state = 'open'") || this.#row['state'] === 'open';
     return { rows: hit ? [{ ...this.#row }] : [], rowCount: hit ? 1 : 0 };
