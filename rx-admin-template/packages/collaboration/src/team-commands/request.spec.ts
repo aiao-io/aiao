@@ -19,6 +19,7 @@ import { memoryTeamServer, teamTestCommit } from '@aiao/rx-plugin-team/testing';
 import { describe, expect, it } from 'vitest';
 import { withFingerprint } from '../commit.js';
 import type { Command, Commit, Stage } from '../model.js';
+import { assetSchema } from '../schema.testing.js';
 import { refusalErrorOf } from './errors.js';
 import { platformMetaTypes, teamCommandTypes, type TeamCommand, type TeamCommandType } from './families.js';
 import {
@@ -413,10 +414,19 @@ describe('主干保护与数据模式', () => {
   });
 
   it('会话里登记数据模式：forbidden「数据模式只由部署登记」，不产生请求', async () => {
-    const schema = { type: 'schema', operationId, schema: { schemaVersion: 2, entities: [] }, expectedVersion: 1 };
-    await expect(teamRequestOf(schema as unknown as TeamCommand, {})).rejects.toEqual(
+    const schema = { ...assetSchema, schemaVersion: 2 };
+    await expect(teamRequestOf({ type: 'schema', operationId, schema, expectedVersion: 1 }, {})).rejects.toEqual(
       expect.objectContaining({ code: 'forbidden', message: '数据模式只由部署登记' })
     );
+  });
+
+  it('清单格式不对：先于「只由部署登记」以 invalid 拒绝，与命令入口的解析同一句', async () => {
+    for (const manifest of [{ schemaVersion: 2 }, { schemaVersion: 0, entities: assetSchema.entities }, {}]) {
+      const schema = { type: 'schema', operationId, schema: manifest, expectedVersion: 1 };
+      await expect(teamRequestOf(schema as unknown as TeamCommand, {}), JSON.stringify(manifest)).rejects.toEqual(
+        expect.objectContaining({ code: 'invalid', message: '数据模式清单格式错误' })
+      );
+    }
   });
 });
 

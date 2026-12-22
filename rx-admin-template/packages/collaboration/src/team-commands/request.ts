@@ -9,6 +9,7 @@ import type { TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
 import { CollaborationError, demand, type Command, type Stage } from '../model.js';
 import { assertStage } from '../protection.js';
 import { canonical } from '../records.js';
+import { parseSchemaManifest } from '../schema.js';
 import type { TeamCommand, TeamCommandType } from './families.js';
 import { platformResolutionOf, recordIndexOf } from './resolutions.js';
 
@@ -284,8 +285,9 @@ function policy(command: Of<'policy'>, facts: TeamRequestFacts): Draft {
   };
 }
 
-/** 会话里不能登记数据模式：不产生请求。 */
-function schema(): never {
+/** 会话里不能登记数据模式：不产生请求。清单先按格式解析，格式不对的与命令入口一样以 `invalid` 拒绝。 */
+function schema(command: Of<'schema'>): never {
+  parseSchemaManifest(command.schema);
   throw new CollaborationError('forbidden', '数据模式只由部署登记');
 }
 

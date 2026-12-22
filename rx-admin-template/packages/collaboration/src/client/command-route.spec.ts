@@ -382,7 +382,7 @@ describe('发到哪一边', () => {
   it('上面的表加上数据模式正好是走平台的十三种；数据模式只由部署登记，一个请求都不发', async () => {
     expect([...rows.map(row => row.type), 'schema'].sort()).toEqual([...teamCommandTypes].sort());
     const { route, sent, keyed, api } = await scene({ userId: admin });
-    const command = keyed({ type: 'schema', schema: { version: 2 }, expectedVersion: 1 });
+    const command = keyed({ type: 'schema', schema: { ...assetSchema, schemaVersion: 2 }, expectedVersion: 1 });
     await expect(route.send(workspace, command)).rejects.toMatchObject({
       code: 'forbidden',
       message: '数据模式只由部署登记'
