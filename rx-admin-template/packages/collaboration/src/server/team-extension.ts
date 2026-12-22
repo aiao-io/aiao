@@ -182,16 +182,24 @@ async function chainFacts(
   if (chain.kind !== 'mainline')
     return { existing, path: new Set<string>(), content: null, carriesMerged: chain.kind === 'merged' };
   const path = new Set([chain.base, ...chain.commits.map(commit => commit.commitId)]);
-  const keys = touchedKeys(commits.flatMap(commit => commit.units));
-  const trunk: Records = adminRecordsOf(await reads.readRecords(partition, keys));
-  const merges = await reads.readMainlineAfter(partition, chain.seq);
-  const ids = new Set(keys.map(key => key.entityId));
+  const units = commits.flatMap(commit => commit.units);
+  const ids = new Set(units.map(unit => unit.entityId));
   // 平台存下的单元都经过 Admin 的解析与核对，取值只有 JSON 标量
-  const relevant = (units: readonly TeamRecordKey[]) =>
-    units.filter(unit => ids.has(unit.entityId)) as unknown as readonly ChangeSet[];
-  for (const merge of [...merges].reverse()) revertChanges(trunk, relevant(merge.units));
-  for (const commit of chain.commits) applyChanges(trunk, relevant(commit.units));
-  return { existing, path, content: trunk, carriesMerged: false };
+  const relevant = (history: readonly { readonly units: readonly TeamRecordKey[] }[]) =>
+    history.flatMap(version => version.units.filter(unit => ids.has(unit.entityId))) as unknown as ChangeSet[];
+  const own = relevant(chain.commits);
+  // 记录以标识为键，实体可以换过（删掉再以同一个标识新增）：历史里的单元把它写成别的实体时，主干上的也按那种实体读，
+  // 它在起点时属于哪种实体才还原得对，写错实体的上传由版本链的核对拒绝。通常第一遍就读全。
+  // 还原失败不是上传的错，不换成拒绝：推送没有锁主干，两次读取之间恰好有合并提交时也会对不上，按内部错误回答，重试即可
+  let keys = touchedKeys([...units, ...own]);
+  for (;;) {
+    const content: Records = adminRecordsOf(await reads.readRecords(partition, keys));
+    const merged = relevant(await reads.readMainlineAfter(partition, chain.seq));
+    const wider = touchedKeys([...keys, ...merged]);
+    if (wider.length === keys.length)
+      return { existing, path, content: applyChanges(revertChanges(content, merged), own), carriesMerged: false };
+    keys = wider;
+  }
 }
 
 /** 上传的守卫、配额与版本链，按 F5 的先后（见文件说明）；`upload` 是翻好的命令，字段规则已核对过。 */

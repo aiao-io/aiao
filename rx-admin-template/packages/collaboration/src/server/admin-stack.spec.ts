@@ -338,6 +338,67 @@ describe('拒绝（adminErrorOf）', () => {
   });
 });
 
+describe('上传的版本按记录此刻所属的实体核对', () => {
+  /** 主干上有一条分类 `one`；`reviewer` 批准，管理员合并。 */
+  async function withCategory() {
+    const all = scene();
+    const { act, branch, submit, approval, merge } = all;
+    const land = async (id: string, after: Records) => {
+      await branch(id, after);
+      await submit(id);
+      await act(approval(`pr-${id}`), reviewer);
+      await act(merge(`pr-${id}`));
+    };
+    await land('a', category('one'));
+    return { ...all, land };
+  }
+  /** 把 `one` 当成资产改名的一个版本。 */
+  const asAsset = (id: string, parent: string) => {
+    const [namespace, entity, entityId] = ['assets', 'Asset', 'one'];
+    const names = { patch: { name: 'again' }, inversePatch: { name: 'renamed' } };
+    const changes = [{ namespace, entity, entityId, operation: 'update' as const, ...names }];
+    return taskCommit({ id, parent, authorId: admin.id, message: id, changes });
+  };
+  const mismatch = { code: 'invalid', message: '版本内容与其父版本不一致' };
+
+  it('把主干上的一条记录写成另一种实体、而这条分支改过它：以 invalid 拒绝，什么都没写', async () => {
+    const { state, act, branch } = await withCategory();
+    const expectedHead = await branch('b', category('one', 'renamed'));
+    const commits = [asAsset('b-2', expectedHead)];
+    const upload = act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
+    await expect(upload).rejects.toMatchObject(mismatch);
+    expect(state.tasks['b'].head).toBe(expectedHead);
+  });
+
+  it('分支没改过它、主干在分支的起点之后改过：同样以 invalid 拒绝，什么都没写', async () => {
+    const { state, act, land } = await withCategory();
+    const expectedHead = state.head;
+    await act({ type: 'task', id: 'b', name: 'b', expectedHead });
+    await land('c', category('one', 'renamed'));
+    const commits = [asAsset('b-1', expectedHead)];
+    const upload = act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
+    await expect(upload).rejects.toMatchObject(mismatch);
+    expect(state.tasks['b'].head).toBe(expectedHead);
+  });
+
+  it('父链也断了的，照引擎的先后先报父链', async () => {
+    const { act, branch } = await withCategory();
+    const expectedHead = await branch('b', category('one', 'renamed'));
+    const commits = [asAsset('b-2', 'a-1')];
+    const upload = act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
+    await expect(upload).rejects.toMatchObject({ code: 'ancestry', message: '版本的父链不连续' });
+  });
+
+  it('分支的上一个版本把它换成了另一种实体：接着按新的实体改，照常收下', async () => {
+    const { state, act, branch, version } = await withCategory();
+    const asset = (name: string): Records => ({ one: { entity: 'Asset', fields: { name } } });
+    const expectedHead = await branch('b', asset('laptop'));
+    const commits = [await version('b-2', expectedHead, asset('desktop'))];
+    await act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
+    expect(state.tasks['b'].head).toBe('b-2');
+  });
+});
+
 describe('已知缺口', () => {
   // 平台照契约 C05 正文「遗留的要求修改仍待显式解除」，一直计着它；Admin 照 C12「失去审核权的审核者的退回修改照旧失效」，不再计它，也就
   // 不收撤销。两边的规则定成一份之后这条会变红：删掉它，把 `engine.spec.ts`「要求修改的审核人被移除或失去审核权后……」改到这套服务端上
@@ -390,25 +451,24 @@ describe('已知缺口', () => {
     expect(state.prs['pr-next'].status).toBe('review');
   });
 
-  // 版本与父版本对不上的上传，引擎以 `invalid` 拒绝。扩展核对版本链时按实体加主键读主干上的记录、却只按主键挑分支上已有的修改
-  // （`team-extension.ts` 的 `chainFacts()`），把后者应用上去时抛出的错误没有换成扩展的拒绝，请求以 500 回答、说成服务暂时不可用。换成
-  // 拒绝之后这条会变红：删掉它，`schema-flow.spec.ts`「不吻合时整批 invalid、零写入：修改的记录是另一种实体」改到这套服务端上就核对了
-  it('上传把主干上的一条记录写成另一种实体、而这条分支改过它：什么都没写，但拒绝的理由是 internal 而不是 invalid', async () => {
+  // 记录以标识为键，引擎因此不收「新增的记录原来已存在」的上传，不管原来那条属于哪种实体（`changes.ts` 的 `applyVerified()`）。平台以命名空间、
+  // 实体与主键为键，扩展的 `chainFacts()` 只按上传与历史里写到的实体读主干，读不到一条没人改过的、同一个标识的别种实体的记录。产品里的标识是
+  // 各自生成的 UUID，自己拼请求才会遇到；收下之后这条分支能送审、批准，合并时以内部错误失败，主干不受影响。读法改成覆盖清单里的全部实体
+  // （或平台能按标识读）之后这条会变红：改成断言以 invalid 拒绝
+  it('上传新增的记录与主干上另一种实体的记录是同一个标识：照收了，没有以 invalid 拒绝', async () => {
     const { state, act, branch, submit, approval, merge } = scene();
     await branch('a', category('one'));
     await submit('a');
     await act(approval('pr-a'), reviewer);
     await act(merge('pr-a'));
-    const expectedHead = await branch('b', category('one', 'renamed'));
+    const expectedHead = state.head;
+    await act({ type: 'task', id: 'b', name: 'b', expectedHead });
     const [namespace, entity, entityId] = ['assets', 'Asset', 'one'];
-    const patch = { name: 'again' };
-    const changes = [
-      { namespace, entity, entityId, operation: 'update' as const, patch, inversePatch: { name: 'renamed' } }
-    ];
-    const commits = [taskCommit({ id: 'b-2', parent: expectedHead, authorId: admin.id, message: 'b-2', changes })];
-    const upload = act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
-    await expect(upload).rejects.toMatchObject({ code: 'internal' });
-    expect(state.tasks['b'].head).toBe(expectedHead);
+    const patch = { name: 'laptop' };
+    const changes = [{ namespace, entity, entityId, operation: 'insert' as const, patch, inversePatch: null }];
+    const commits = [taskCommit({ id: 'b-1', parent: expectedHead, authorId: admin.id, message: 'b-1', changes })];
+    await act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
+    expect(state.tasks['b'].head).toBe('b-1');
   });
 
   // 来源链与它名下的变更请求、审核记录、讨论要按标识一次读完，往返次数与深度无关（ADMIN-US-262 的技术笔记，
