@@ -8,6 +8,7 @@
  */
 import { TeamCommitError } from '../commit-protocol.js';
 import type { TeamMergePolicy, TeamPull, TeamPullTransitionTarget, TeamResolution } from '../pull-protocol.js';
+import type { TeamRecordDelta } from '../pull-records.js';
 import { teamReviewRevision } from '../pull-rules.js';
 import {
   teamExtensionError,
@@ -30,7 +31,7 @@ import {
   parseTeamPullTransitionCommand,
   parseTeamSubmitCommand
 } from '../server/pull-parse.js';
-import type { TeamAppBinding, TeamPullStore } from '../server/pull-store.js';
+import type { TeamAppBinding, TeamPullDatabase, TeamPullStore } from '../server/pull-store.js';
 import { MemoryTeamDatabase, type TeamLockEvent } from '../testing/memory-team-database.js';
 import { deskMemory, deskRules, setDesk, type DeskState, type DeskTx } from './extension-fixtures.js';
 import {
@@ -166,6 +167,19 @@ async function raised<X, S>(desk: PriceDesk<X, S>, name = 't', owner = author) {
   return { pull, candidate };
 }
 
+/** 记下调了哪些存储方法。 */
+const recorded = (store: TeamPullStore, calls: string[]): TeamPullStore =>
+  new Proxy(store, {
+    get: (target, property) => {
+      const value: unknown = Reflect.get(target, property, target);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        calls.push(String(property));
+        return (value as (...args: unknown[]) => unknown).apply(target, args);
+      };
+    }
+  });
+
 /** 锁顺序：团队行只一次且最先，接着是调用者的成员行；引用都排在 PR 行之后、排在最后。 */
 function expectLockOrder(locks: readonly TeamLockEvent[], caller: string): void {
   expect(locks.slice(0, 2)).toEqual([
@@ -276,6 +290,40 @@ describe('AC#2、#3 一键合并', () => {
       ids: [landed.pull.pullId, 'main']
     });
     expectLockOrder(writesOf(desk).at(-1) ?? [], merger);
+  });
+
+  it('一键合并只算一次候选：合并与钩子的 readCandidateDelta 用同一个事务里刚算出的，不各读一遍历史、内容与唯一键（ADMIN-US-262 的 Edge 预算）', async () => {
+    const seen: TeamRecordDelta[] = [];
+    const extension: TeamServerExtension = {
+      mergeBlockers: async ({ reads, partition }, { pullId }, { candidate }) => {
+        const read = () => reads.readCandidateDelta(partition, pullId, candidate?.candidateId ?? '');
+        // 每次交出的都是副本：钩子改了也碰不到要合并的内容
+        for (const { after } of (await read()).updates) Object.assign(after.fields, { amount: -1 });
+        seen.push(await read());
+        return [];
+      }
+    };
+    const desk = await new PriceDesk(prices, undefined, extension).open(direct);
+    const seed = await desk.task(merger, 'seed', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 100 })]);
+    await mergeBranch(desk, merger, 'tasks/seed', seed);
+    const head = await desk.task(merger, 'raise', [priceUnit('update', 'p1', { amount: 120 }, { amount: 100 })]);
+    const calls: string[] = [];
+    const database: TeamPullDatabase = {
+      transaction: work => desk.database.transaction((store, app) => work(recorded(store, calls), app))
+    };
+    const body = { operationId: operation(), sourceRef: 'tasks/raise', title: '涨价', expectedSourceHead: head };
+    await mergeTeamBranch({ ...desk.as(merger), database }, parseTeamSubmitCommand(body));
+    const computing = ['readTaskChain', 'readChainTo', 'readMainlineAfter', 'readRecords', 'findRecords'];
+    expect(calls.filter(method => computing.includes(method))).toEqual([
+      'readTaskChain',
+      'readMainlineAfter',
+      'readRecords',
+      'findRecords'
+    ]);
+    expect(seen.at(-1)?.updates).toMatchObject([
+      { before: { fields: { amount: 100 } }, after: { fields: { amount: 120 } } }
+    ]);
+    expect(desk.database.records(desk.partition)).toMatchObject([{ entityId: 'p1', fields: { amount: 120 } }]);
   });
 
   it('AC#3 有冲突、检查有发现：整笔回滚，不留打开的 PR 与候选，错误分别写明冲突与检查发现', async () => {

@@ -60,7 +60,13 @@ import {
   type TeamSubmitResult,
   type TeamWorkbench
 } from '../pull-protocol.js';
-import { applyTeamUnits, canonicalJson, teamRecordKeyText, teamUnitsOf } from '../pull-records.js';
+import {
+  applyTeamUnits,
+  canonicalJson,
+  teamRecordKeyText,
+  teamUnitsOf,
+  type TeamRecordDelta
+} from '../pull-records.js';
 import { teamListedInStages, teamReviewRevision, teamStageWaiting, type TeamMemberState } from '../pull-rules.js';
 import { demandSourceOpen } from './commit-engine.js';
 import {
@@ -77,6 +83,7 @@ import {
   type TeamAnnounce,
   type TeamCommandEffects,
   type TeamCommandEvent,
+  type TeamGeneratedDelta,
   type TeamPullCommandName,
   type TeamPullHookContext,
   type TeamPullOpening,
@@ -217,6 +224,7 @@ export class PullHooks<X> {
   readonly #app: TeamAppBinding<X>;
   readonly #identity: CommandIdentity;
   #workbench: Promise<TeamStoredWorkbench> | null = null;
+  #generated: TeamGeneratedDelta | null = null;
 
   constructor(context: TeamPullContext<X>, store: TeamPullStore, app: TeamAppBinding<X>, identity: CommandIdentity) {
     this.#context = context;
@@ -229,6 +237,12 @@ export class PullHooks<X> {
   workbench(): Promise<TeamStoredWorkbench> {
     this.#workbench ??= workbenchIn(this.#store, this.#context.partition);
     return this.#workbench;
+  }
+
+  /** 记下这个事务里刚生成的候选：钩子的 `readCandidateDelta` 直接用它的结果增量，不按历史重算。 */
+  generated(candidate: TeamCandidate, delta: TeamRecordDelta): void {
+    const { partition } = this.#context;
+    this.#generated = { partition, pullId: candidate.pullId, candidateId: candidate.candidateId, delta };
   }
 
   /** 掌舵人：扩展给的，或 PR 作者。 */
@@ -316,7 +330,7 @@ export class PullHooks<X> {
 
   #base() {
     const { partition, userId } = this.#context;
-    return { reads: hookReadsOf(this.#store), partition, userId, now: this.#identity.now };
+    return { reads: hookReadsOf(this.#store, this.#generated), partition, userId, now: this.#identity.now };
   }
 
   /** PR 钩子的上下文：在调钩子之前建好（读工作台出的平台错误不算扩展的错误）。 */
@@ -962,6 +976,11 @@ async function staleCandidate(
   return candidate;
 }
 
+/** 生成候选这一步的结果：另带这次计算，同一个事务里接着合并时用它。 */
+interface CandidateOutcome extends StepOutcome<TeamCandidate> {
+  readonly computed: TeamCandidateComputation;
+}
+
 /**
  * 生成候选这一步（生成候选、一步送审与一键合并共用）。`expectedSourceHead` 给了时，候选绑定的来源头与它不同即 `stale`。
  */
@@ -971,7 +990,7 @@ async function candidateStep<X>(
   pullId: string,
   command: TeamCandidateCommand,
   expectedSourceHead: string | null
-): Promise<StepOutcome<TeamCandidate>> {
+): Promise<CandidateOutcome> {
   const { partition } = context;
   const pull = await pullIn(store, partition, pullId);
   demandCommit(pull.state === 'open', 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
@@ -990,6 +1009,7 @@ async function candidateStep<X>(
   const createdBy = caller.userId;
   const candidate = teamCandidateOf({ pullId, workbench, heads, resolutions, computed, createdBy, now, previous });
   await store.insertCandidate(partition, candidate);
+  hooks.generated(candidate, computed.delta);
   const next: TeamPull = {
     ...pull,
     candidateId: candidate.candidateId,
@@ -1000,6 +1020,7 @@ async function candidateStep<X>(
   const { delta, sideCommitIds } = computed;
   return {
     result: candidate,
+    computed,
     pull: next,
     event: {
       command: 'candidate',
@@ -1365,6 +1386,9 @@ const squashOf = (pull: TeamPull, candidate: TeamCandidate, commitId: string): T
 /**
  * 合并这一步（合并、一键合并、批准并合并与自动合并共用）：合并人是 `merger`（合并命令是调用者，自动合并是开启者）；`trigger`
  * 并进合并审计的细节（组合命令写明是哪一个，US-338；合并命令不带）。合并清掉开启着的自动合并。
+ *
+ * `made` 是同一个事务里刚为这个候选做的计算（一键合并）：给了就用它，不再重算一遍。团队行从那时起一直锁着，主干的内容只有合并改得动、合并
+ * 都要先取这把锁，两个头取得引用锁之后仍要与候选绑定的相同，重算出来的只会是同一份。别的合并用的候选是以前的事务生成的，照旧重算核对。
  */
 async function mergeStep<X>(
   context: TeamPullContext<X>,
@@ -1372,7 +1396,8 @@ async function mergeStep<X>(
   pullId: string,
   command: TeamMergeCommand,
   merger: TeamMemberState,
-  trigger: Readonly<Record<string, string>>
+  trigger: Readonly<Record<string, string>>,
+  made?: TeamCandidateComputation
 ): Promise<StepOutcome<TeamMergeReceipt, MergeEvent>> {
   const { partition } = context;
   demandPermission(merger, 'merge', '只有带 merge 的成员能合并');
@@ -1394,7 +1419,7 @@ async function mergeStep<X>(
   );
   const trunk = await lockHeads(store, partition, pull, workbench, { candidate, command });
   const heads = { source: candidate.source, target: candidate.target };
-  const computed = await computeTeamCandidate(store, partition, workbench, heads, candidate.resolutions);
+  const computed = made ?? (await computeTeamCandidate(store, partition, workbench, heads, candidate.resolutions));
   assertRecomputed(candidate, computed, status);
   // 候选绑定规则版本（上面已核对），合并的形状就是生成候选时的那一种
   const squash = teamMergeMethodOf(workbench.policy) === 'squash';
@@ -1593,7 +1618,8 @@ export async function mergeTeamBranch<X = void>(
       expectedSourceHead: candidate.source,
       expectedTargetHead: candidate.target
     };
-    const merged = await mergeStep(context, scope, pullId, merge, caller, { trigger: 'merge_branch' });
+    const trigger = { trigger: 'merge_branch' };
+    const merged = await mergeStep(context, scope, pullId, merge, caller, trigger, generated.computed);
     const result = { pull: merged.pull, candidate, merge: merged.result };
     const steps = [created.event, generated.event, merged.event];
     return {

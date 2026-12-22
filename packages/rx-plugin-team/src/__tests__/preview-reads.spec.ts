@@ -314,6 +314,25 @@ describe('ADMIN-US-290 P-E3：钩子的 readCandidateDelta', () => {
     }
   });
 
+  it('钩子的读法交出的每一层都是副本：改了提交的单元、时间与记录的字段，平台的状态不变', async () => {
+    const { desk, within } = await readingDesk();
+    await desk.land(author, 'seed', [insert('a')]);
+    await desk.task(author, 't', [insert('b')]);
+    const { pullId } = await desk.create(author, 'tasks/t');
+    const before = structuredClone(desk.database.state);
+    const commits = await within(pullId, async reads => {
+      const [commit] = await reads.readCommitRecords(prices, ['t-1']);
+      const [record] = await reads.readRecords(prices, [{ namespace: 'public', entity: 'Price', entityId: 'a' }]);
+      Object.assign(commit.units[0].patch ?? {}, { sku: '改掉' });
+      commit.createdAt.setTime(0);
+      Object.assign(record.fields, { sku: '改掉' });
+      return reads.readCommitRecords(prices, ['t-1']);
+    });
+    expect(commits).toEqual([desk.database.commit(prices, 't-1').record]);
+    expect(commits[0].createdAt).toBeInstanceOf(Date);
+    expect(desk.database.state).toEqual(before);
+  });
+
   it('不分页：改动超过只读查询一页的条数时照样一次交回全部', async () => {
     const { desk, within } = await readingDesk();
     const count = teamCandidateChangePageLimit + 1;

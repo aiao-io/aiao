@@ -816,14 +816,47 @@ export const mergeAnnounce = (platform: TeamAnnounce, extension: TeamAnnounce | 
   ids: [...new Set([...platform.ids, ...(extension?.ids ?? [])])]
 });
 
+/** 同一个事务里刚生成的候选与它的结果增量。 */
+export interface TeamGeneratedDelta {
+  readonly partition: TeamCommitPartition;
+  readonly pullId: string;
+  readonly candidateId: string;
+  readonly delta: TeamRecordDelta;
+}
+
+/**
+ * 读到的结果的副本：平台的读法交出的只有普通对象、数组、标量与 `Date`。一次读上万行记录时 `structuredClone` 的序列化比读这些行还贵，逐层
+ * 复制便宜得多；不是普通对象的（`Date`）仍交给它。
+ */
+function copyOf<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value;
+  if (Array.isArray(value)) return value.map(item => copyOf<unknown>(item)) as T;
+  if (Object.getPrototypeOf(value) !== Object.prototype) return structuredClone(value);
+  // 先整个铺开再换掉嵌套的：名叫 __proto__ 的键照样是自己的属性
+  const copy: Record<string, unknown> = { ...value };
+  for (const key of Object.keys(copy)) copy[key] = copyOf(copy[key]);
+  return copy as T;
+}
+
 /**
  * 钩子拿到的平台读法：每个结果都是副本，钩子改了也碰不到平台的状态。
  *
  * @param store - 事务里的平台存储
+ * @param generated - 这个事务里刚生成的候选；没有为 `null`。`readCandidateDelta` 读的正是它时直接交回它的结果增量：候选不可变，按历史重算
+ *   出来的就是这一份
  * @returns 只读的读法
  */
-export function hookReadsOf(store: TeamPullStore): TeamHookReads {
-  const copy = <T>(value: Promise<T>): Promise<T> => value.then(result => structuredClone(result));
+export function hookReadsOf(store: TeamPullStore, generated: TeamGeneratedDelta | null = null): TeamHookReads {
+  const copy = <T>(value: Promise<T>): Promise<T> => value.then(copyOf);
+  const deltaOf = async (partition: TeamCommitPartition, pullId: string, candidateId: string) => {
+    const known =
+      generated !== null &&
+      generated.candidateId === candidateId &&
+      generated.pullId === pullId &&
+      generated.partition.teamId === partition.teamId &&
+      generated.partition.appId === partition.appId;
+    return known ? generated.delta : (await teamCandidateWithDelta(store, partition, pullId, candidateId)).delta;
+  };
   return {
     readTrunk: partition => copy(store.readTrunk(partition)),
     readWorkbench: partition => copy(store.readWorkbench(partition)),
@@ -840,8 +873,7 @@ export function hookReadsOf(store: TeamPullStore): TeamHookReads {
     readCandidates: (partition, ids) => copy(store.readCandidates(partition, ids)),
     readReviews: (partition, pullId) => copy(store.readReviews(partition, pullId)),
     readPull: (partition, pullId) => copy(store.readPull(partition, pullId, false)),
-    readCandidateDelta: async (partition, pullId, candidateId) =>
-      structuredClone((await teamCandidateWithDelta(store, partition, pullId, candidateId)).delta)
+    readCandidateDelta: (partition, pullId, candidateId) => copy(deltaOf(partition, pullId, candidateId))
   };
 }
 
