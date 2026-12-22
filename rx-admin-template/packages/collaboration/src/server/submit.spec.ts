@@ -3,10 +3,8 @@ import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Commit, type DataRow, type Identity, type Records } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { plan } from './engine.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace } from './memory.testing.js';
-import type { Plan } from './plan.js';
 import { auditPage } from './reference.testing.js';
 import { blockers, progress, reviewRevision } from './team-rules.js';
 
@@ -35,7 +33,7 @@ const env = () => ({
   now: Date.UTC(2026, 11, 2),
   id: () => `0193c4e0-0000-7000-8000-${String(++serial).padStart(12, '0')}`
 });
-const act = (space: MemoryWorkspace, command: Record<string, unknown>, actor = admin) =>
+const act = (space: AdminTestStack, command: Record<string, unknown>, actor = admin) =>
   space.run(actor, { operationId: `operation-${++serial}`, ...command } as Command, env());
 /** 执行并返回错误码；没有抛错时返回 `none`。 */
 async function codeOf(work: () => unknown): Promise<string> {
@@ -48,8 +46,8 @@ async function codeOf(work: () => unknown): Promise<string> {
 }
 
 /** 新工作台：甲、丁是编辑者，乙、庚是审核者，丙是合并者，另有一名只读成员；主干保护默认需要审核。 */
-function create(): MemoryWorkspace {
-  const space = MemoryWorkspace.create(
+function create(): AdminTestStack {
+  const space = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
@@ -69,10 +67,10 @@ const category = (name: string, description?: string): DataRow => ({
   entity: 'AssetCategory',
   fields: description === undefined ? { name } : { name, description }
 });
-const content = async (space: MemoryWorkspace, id: string) => (await space.commit(admin, id)).records;
+const content = async (space: AdminTestStack, id: string) => (await space.commit(admin, id)).records;
 
 /** 分支：作者在此刻的主干头上建分支，依次推送若干版本，`edits` 是每个版本之后的整份记录。 */
-async function branch(space: MemoryWorkspace, author: Identity, id: string, edits: Records[]) {
+async function branch(space: AdminTestStack, author: Identity, id: string, edits: Records[]) {
   const base = space.state.head;
   await act(space, { type: 'task', id, name: id, expectedHead: base }, author);
   let before = await content(space, base);
@@ -95,7 +93,7 @@ async function branch(space: MemoryWorkspace, author: Identity, id: string, edit
   return parent;
 }
 /** 在分支上再推送一个版本，`after` 是这个版本之后的整份记录；返回上传命令的结果。 */
-async function push(space: MemoryWorkspace, author: Identity, taskId: string, after: Records) {
+async function push(space: AdminTestStack, author: Identity, taskId: string, after: Records) {
   const head = space.state.tasks[taskId].head;
   const commit = taskCommit({
     id: `${taskId}-${++serial}`,
@@ -107,7 +105,7 @@ async function push(space: MemoryWorkspace, author: Identity, taskId: string, af
   return act(space, { type: 'upload', register: null, taskId, expectedHead: head, commits: [commit] }, author);
 }
 /** 送审：变更请求标识取 `<分支>-cr`，分支头取此刻的云端分支头，`overrides` 覆盖其中的字段。 */
-function submit(space: MemoryWorkspace, author: Identity, taskId: string, overrides: Record<string, unknown> = {}) {
+function submit(space: AdminTestStack, author: Identity, taskId: string, overrides: Record<string, unknown> = {}) {
   return act(
     space,
     {
@@ -124,7 +122,7 @@ function submit(space: MemoryWorkspace, author: Identity, taskId: string, overri
 }
 /** 审核结论：针对 `candidateId`（缺省为当前的合并预览）批准或退回修改。 */
 function review(
-  space: MemoryWorkspace,
+  space: AdminTestStack,
   prId: string,
   reviewer: Identity,
   decision: 'approve' | 'request_changes' = 'approve',
@@ -145,7 +143,7 @@ function review(
   );
 }
 /** 合并命令（缺省按当前的合并预览），不等结果。 */
-function merge(space: MemoryWorkspace, prId: string, merger: Identity, candidateId?: string) {
+function merge(space: AdminTestStack, prId: string, merger: Identity, candidateId?: string) {
   const candidate = space.state.candidates[candidateId ?? space.state.prs[prId].candidateId!];
   return act(
     space,
@@ -161,7 +159,7 @@ function merge(space: MemoryWorkspace, prId: string, merger: Identity, candidate
 }
 /** 生成合并预览的命令（`candidate`），预期修订号缺省取此刻的修订号。 */
 function regenerate(
-  space: MemoryWorkspace,
+  space: AdminTestStack,
   prId: string,
   actor: Identity,
   resolutions: unknown[] = [],
@@ -170,14 +168,14 @@ function regenerate(
   return act(space, { type: 'candidate', prId, expectedRevision, resolutions }, actor);
 }
 /** 一条分支从建出到合并进主干：送审、乙批准、丙合并；返回新的主干头。 */
-async function land(space: MemoryWorkspace, author: Identity, id: string, edits: Records[]) {
+async function land(space: AdminTestStack, author: Identity, id: string, edits: Records[]) {
   await branch(space, author, id, edits);
   await submit(space, author, id);
   await review(space, `${id}-cr`, yi);
   return String((await merge(space, `${id}-cr`, bing))['head']);
 }
 /** 主干起步：一次合并写下分类 c（带说明），返回这一刻的记录。 */
-async function started(space: MemoryWorkspace): Promise<Records> {
+async function started(space: AdminTestStack): Promise<Records> {
   const start: Records = { c: category('电脑', '原说明') };
   await land(space, admin, 'early', [start]);
   return start;
@@ -198,7 +196,7 @@ async function advancedAfterApproval(clash: boolean) {
   return { space, prId: 'jia-cr', approved, head };
 }
 /** 变更请求在服务端的全部状态（行、预览与审核），用来断言被拒的命令什么都没改。 */
-const snapshot = (space: MemoryWorkspace) =>
+const snapshot = (space: AdminTestStack) =>
   structuredClone({
     prs: space.state.prs,
     candidates: space.state.candidates,
@@ -525,8 +523,6 @@ describe('审核期间再次推送：同一事务里重新生成合并预览（A
     });
     const upload = (commits: Commit[], expectedHead = head) =>
       ({ type: 'upload', operationId: 'probe', register: null, taskId: 'jia', expectedHead, commits }) as Command;
-    const declared = plan(space.state, jia, upload([next])) as Extract<Plan, { type: 'upload' }>;
-    expect(declared.inputs).toMatchObject({ base, source: head, pending: next.units, resolutions: [], reopen: [] });
     // 一条在别处起步、单元在分支头上也应用不了的版本（改一条不存在的记录）
     const ghost = [
       {
@@ -545,13 +541,27 @@ describe('审核期间再次推送：同一事务里重新生成合并预览（A
       [upload([stray('elsewhere', jia)]), 'ancestry'],
       [upload([stray(head, ding)]), 'forbidden']
     ];
+    const before = snapshot(space);
     for (const [command, code] of rejected) {
-      expect((plan(space.state, jia, command) as Extract<Plan, { type: 'upload' }>).inputs, code).toBeNull();
       expect(await codeOf(() => space.run(jia, command, env())), code).toBe(code);
+      // 名下审核中的变更请求、它的讨论与合并预览都没有读
+      expect(space.lastCalls, code).not.toContain('loader');
     }
     // 单元与分支头的内容不符：与上传核对同一口径，以 invalid 拒绝
     expect(await codeOf(() => space.run(jia, upload([stray(head, jia)]), env()))).toBe('invalid');
     expect(space.state.tasks['jia'].head).toBe(head);
+    expect(snapshot(space)).toEqual(before);
+    // 相符的那一条：新预览的三方输入是分支的起点、带上这个版本的分支头与此刻的主干头，不带冲突选择，也没有重新打开讨论
+    const result = await space.run(jia, upload([next]), env());
+    const { candidateId } = space.state.prs['jia-cr'];
+    expect(result['preview']).toMatchObject({ prId: 'jia-cr', candidateId, reopenedThreads: [] });
+    expect(space.state.candidates[candidateId!]).toMatchObject({
+      base,
+      source: 'next',
+      target: space.state.head,
+      resolutions: []
+    });
+    expect((await space.candidate(admin, candidateId!)).records['d']).toEqual(category('显示器', '27 寸'));
   });
 
   it('再次推送时同一分支上的草稿照旧让预览过期（置空、修订号加一），不生成新预览；没有变更请求的分支推送结果不带预览', async () => {
@@ -713,6 +723,9 @@ describe('主干前进后的惰性重算：审核者只能刷新待刷新的预�
 
   it('AC#6 审核者乙绕过界面的两条命令都被拒、当前预览不变：带冲突选择的（forbidden）与预览仍是当前时发出的（state）；待审核之外的变更请求审核者也不能刷新', async () => {
     const { space, prId } = await advancedAfterApproval(true);
+    // 冲突选择只能针对当前预览里列出的冲突：甲先生成带冲突的预览，主干随后又前进，它重新待刷新
+    await regenerate(space, prId, jia);
+    await land(space, ding, 'further', [{ ...(await content(space, space.state.head)), h: category('耳机') }]);
     const before = snapshot(space);
     expect(await codeOf(() => regenerate(space, prId, yi, [{ key: 'c/description', choice: 'source' }]))).toBe(
       'forbidden'
@@ -746,7 +759,7 @@ describe('主干前进后的惰性重算：审核者只能刷新待刷新的预�
 });
 
 /** 某次命令之后新写的通知：收件人 → 按写入顺序的类别。 */
-function written(space: MemoryWorkspace, before: number): Record<string, string[]> {
+function written(space: AdminTestStack, before: number): Record<string, string[]> {
   const byUser: Record<string, string[]> = {};
   for (const notice of space.state.notifications.slice(before)) (byUser[notice.userId] ??= []).push(notice.kind);
   return byUser;
@@ -872,12 +885,12 @@ describe('三类通知：被请求审核、被请求合并、有新版本（ADMI
 });
 
 /** 主干保护改为无需审核（零个审批阶段）：直接写进策略，不经 `policy` 命令，免得多出通知与审计。 */
-function noReview(space: MemoryWorkspace): void {
+function noReview(space: AdminTestStack): void {
   space.state.policy = { version: space.state.policy.version + 1, stages: [] };
 }
 /** 一键合并到主干（ADMIN-US-262 步骤四）：标题缺省「合并 〈分支〉」，分支头缺省取此刻的云端分支头，`overrides` 覆盖其中的字段。 */
 function mergeBranch(
-  space: MemoryWorkspace,
+  space: AdminTestStack,
   who: Identity,
   taskId: string,
   overrides: Record<string, unknown> = {},
@@ -898,7 +911,7 @@ function mergeBranch(
   );
 }
 /** 一键合并被拒之后要原样的全部状态：变更请求、合并预览、分支、主干头、修订号、通知与审计。 */
-const untouched = (space: MemoryWorkspace) =>
+const untouched = (space: AdminTestStack) =>
   structuredClone({
     prs: space.state.prs,
     candidates: space.state.candidates,
@@ -936,7 +949,7 @@ describe('一键合并到主干 merge_branch（ADMIN-US-262 步骤四，契约 C
       taskId: 'tiaojia',
       head: space.state.head,
       source: space.state.tasks['tiaojia'].head,
-      policy: { version: space.state.policy.version, stages: [] }
+      policy: { version: space.state.policy.version }
     });
     expect(await space.commit(admin, space.state.head)).toMatchObject({
       kind: 'normal',
@@ -959,7 +972,8 @@ describe('一键合并到主干 merge_branch（ADMIN-US-262 步骤四，契约 C
     expect(space.state.audit.at(-1)).toMatchObject({
       action: 'merge_branch',
       actorId: bing.id,
-      details: { result: { head: space.state.head, policy: { version: space.state.policy.version } } }
+      // 平台随回执存的结果里主干保护只有修订号，审批阶段的全文在审计里
+      details: { result: { head: space.state.head, policy: { version: space.state.policy.version, stages: [] } } }
     });
     expect(auditPage(space.state, admin, { prId }).events.map(event => event.action)).toEqual(['merge_branch']);
     expect(space.state.notifications).toHaveLength(notices);
@@ -1104,14 +1118,26 @@ describe('一键合并到主干 merge_branch（ADMIN-US-262 步骤四，契约 C
       expect(() => parseCommand({ ...valid, ...extra }), JSON.stringify(extra)).toThrow();
     const space = create();
     const start = await started(space);
-    await branch(space, jia, 'jia', [{ ...start, d: category('显示器') }]);
-    await branch(space, bing, 'bing', [{ ...start, e: category('键盘') }]);
-    const command = (taskId: string) =>
-      ({ ...valid, taskId, expectedSource: space.state.tasks[taskId].head }) as Command;
-    expect(await codeOf(() => plan(space.state, bing, command('bing')))).toBe('state');
+    // 甲、丙的分支都与主干有同字段冲突：读了三方输入才算得出 conflict，先报出别的错误就是在那之前拒绝的
+    await branch(space, jia, 'jia', [{ ...start, c: category('电脑', '甲的说明') }]);
+    await branch(space, bing, 'bing', [{ ...start, c: category('电脑', '丙的说明') }]);
+    await branch(space, bing, 'clean', [{ ...start, e: category('键盘') }]);
+    const target = await land(space, ding, 'ding', [{ ...start, c: category('电脑', '丁的说明') }]);
+    const before = untouched(space);
+    expect(await codeOf(() => mergeBranch(space, bing, 'bing'))).toBe('state');
+    expect(untouched(space)).toEqual(before);
     noReview(space);
-    expect(await codeOf(() => plan(space.state, jia, command('jia')))).toBe('forbidden');
-    const declared = plan(space.state, bing, command('bing')) as Extract<Plan, { type: 'inputs' }>;
-    expect(declared).toMatchObject({ type: 'inputs', source: space.state.tasks['bing'].head, reopen: [] });
+    expect(await codeOf(() => mergeBranch(space, jia, 'jia'))).toBe('forbidden');
+    expect(await codeOf(() => mergeBranch(space, bing, 'bing'))).toBe('conflict');
+    expect(untouched(space)).toEqual(before);
+    const { base, head: source } = space.state.tasks['clean'];
+    const result = await mergeBranch(space, bing, 'clean');
+    expect(space.state.candidates[String(result['candidateId'])]).toMatchObject({
+      base,
+      source,
+      target,
+      resolutions: [],
+      conflicts: []
+    });
   });
 });
