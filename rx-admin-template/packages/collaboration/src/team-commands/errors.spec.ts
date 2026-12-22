@@ -3,23 +3,31 @@
  * 同一张封闭的表；详情取平台回应里带的，回应里没有的由调用方先读。命令入口一侧的用例在 `server/team-errors.spec.ts`。
  */
 import { TeamCommitError } from '@aiao/rx-plugin-team';
+import { parseTeamPolicyCommand, parseTeamReviewCommand } from '@aiao/rx-plugin-team/server';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collaborationEnglish } from '../messages.js';
-import { CollaborationError } from '../model.js';
+import { CollaborationError, type DataRow, type Stage, type Value } from '../model.js';
+import { planningSchema } from '../planning.testing.js';
+import { assetSchema } from '../schema.testing.js';
+import { parseCommand } from '../server/input.js';
+import { teamSchemaOf } from '../server/team-schema.js';
+import { deskMembers, TeamDesk, teamRejection, trunkRef, type TeamUnit } from '../server/team-server.testing.js';
 import {
   adminErrorOf,
   adminMessages,
   extensionAdminCodes,
   replyFactsNeeded,
+  reportedRecords,
   teamCodeTable,
   teamProblemTable,
   type TeamReplyFacts,
   type TransportOutcome
 } from './errors.js';
-import { teamCommandTypes, type TeamCommandType } from './families.js';
+import { teamCommandTypes, type TeamCommand, type TeamCommandType } from './families.js';
+import { teamRequestOf, type TeamRequestFacts } from './request.js';
 
 const platform = (code: TeamCommitError['code'], details: Record<string, unknown> = {}, message = '平台的说明') =>
   new TeamCommitError(code, message, details);
@@ -27,6 +35,24 @@ const shown = ({ code, message, details }: CollaborationError) => ({ code, messa
 /** 平台回应了一次拒绝时换出的 Admin 错误。 */
 const replied = (error: TeamCommitError, command: TeamCommandType, extra: Omit<TeamReplyFacts, 'command'> = {}) =>
   shown(adminErrorOf(error, 'answered', { command, ...extra }));
+
+/** 金样的一步：阶段 C 之前的 Admin 引擎经命令入口的回应。 */
+interface GoldenStep {
+  readonly step: string;
+  readonly body: { readonly error: string; readonly message: string; readonly details: Record<string, unknown> };
+}
+const golden = JSON.parse(
+  readFileSync(new URL('../server/lifted-commands.golden.json', import.meta.url), 'utf8')
+) as Record<string, readonly GoldenStep[]>;
+/** 金样里一步拒绝的错误码、说明与详情；步名不唯一或没有时报错。 */
+function goldenRefusal(name: string) {
+  const [found, ...others] = Object.values(golden)
+    .flat()
+    .filter(({ step }) => step === name);
+  if (found === undefined || others.length > 0) throw new Error(`golden step ${name} is missing or not unique`);
+  const { error: code, message, details } = found.body;
+  return { code, message, details };
+}
 
 /** 平台源码（不含用例）里写出的 `problem: '…'` 字面量。 */
 function platformProblems(): string[] {
@@ -226,6 +252,65 @@ describe('平台自己的拒绝（§4.2）', () => {
   });
 });
 
+describe('平台的请求体解析先于 Admin 的守卫拒绝的几步：与金样同一个错误码、说法与详情', () => {
+  const stage = (id: string, minimum: number, after: string[] = []): Stage => ({
+    id,
+    name: id.toUpperCase(),
+    minimum,
+    reviewers: [],
+    after
+  });
+  const policy = (stages: Stage[], keepApprovals = false) =>
+    ({ type: 'policy', operationId: 'op-1', stages, keepApprovals, expectedVersion: 1 }) satisfies TeamCommand;
+  const review = {
+    type: 'review',
+    operationId: 'op-1',
+    prId: 'pr-1',
+    candidateId: null,
+    expectedSource: 'c2',
+    decision: 'approve',
+    reason: '',
+    expectedRevision: 0
+  } satisfies TeamCommand;
+
+  /** 命令经 Admin 的解析与翻译，交给平台的解析：它的拒绝换成 Admin 的。 */
+  async function refusedByParser(command: TeamCommand, facts: TeamRequestFacts = {}) {
+    const { body } = await teamRequestOf(parseCommand(JSON.parse(JSON.stringify(command))) as TeamCommand, facts);
+    // 这个分支上的平台还不收这两条命令的 `meta`
+    const { meta, ...fields } = body;
+    expect(meta).toMatchObject({ admin: { type: command.type } });
+    try {
+      (command.type === 'policy' ? parseTeamPolicyCommand : parseTeamReviewCommand)(fields);
+    } catch (error) {
+      if (error instanceof TeamCommitError) return replied(error, command.type);
+      throw error;
+    }
+    throw new Error('the platform parser accepted the command');
+  }
+
+  it.each<[string, TeamCommand]>([
+    ['kept approvals with no stages', policy([], true)],
+    ['duplicate stage ids', policy([stage('a', 1), stage('a', 1)])],
+    ['a stage with minimum 0', policy([stage('a', 0)])],
+    ['a stage with minimum 101', policy([stage('a', 101)])],
+    ['a prerequisite listed after its stage', policy([stage('a', 1, ['b']), stage('b', 1)])],
+    ['approval without a preview id', review]
+  ])('%s', async (step, command) => {
+    expect(await refusedByParser(command)).toEqual(goldenRefusal(step));
+  });
+
+  it('其余字段与其余命令仍是「请求字段不合法」', () => {
+    const generic = { code: 'invalid', message: '请求字段不合法', details: {} };
+    const refused = (field: string, command: TeamCommandType) =>
+      replied(platform('invalid', { problem: 'invalid_request', field }), command);
+    for (const field of ['policy.stages', 'policy.stages[0].name', 'policy.stages[0].after', 'expectedRevision'])
+      expect(refused(field, 'policy'), field).toEqual(generic);
+    expect(refused('expectedRevision', 'review')).toEqual(generic);
+    expect(refused('candidateId', 'approve_merge')).toEqual(generic);
+    expect(refused('policy.stages[0].id', 'pr')).toEqual(generic);
+  });
+});
+
 describe('合并条件没满足（blocked）', () => {
   it('取按 Admin 合并条件的顺序排第一的那一项，详情取平台回应里的', () => {
     const stages = [
@@ -301,45 +386,167 @@ describe('合并条件没满足（blocked）', () => {
     });
   });
 
-  it('一键合并：冲突与检查是一键合并的说法，总数与至多 100 处的位置；平台读不到记录显示名，写 null', () => {
+  it('一键合并：冲突与检查是一键合并的说法，总数与至多 100 处的位置；记录显示名与检查的说明按先读好的记录与清单写', () => {
     const conflicts = Array.from({ length: 101 }, (_, index) => ({
-      namespace: 'shop',
-      entity: 'Price',
+      namespace: 'planning',
+      entity: 'Project',
       entityId: `p${index}`,
-      field: index === 0 ? null : 'amount',
+      field: index === 0 ? null : 'budget',
       source: 1
     }));
-    const refused = replied(platform('blocked', { reasons: ['conflicts'], conflicts, findings: [] }), 'merge_branch');
-    expect(refused.message).toBe('与主干有同字段冲突：先更新分支，再合并到主干');
+    const conflicted = platform('blocked', { reasons: ['conflicts'], conflicts, findings: [] });
+    expect(replyFactsNeeded(conflicted, 'merge_branch')).toEqual(['schema', 'records']);
+    const ids = reportedRecords(conflicted, 'merge_branch');
+    expect(ids).toEqual(conflicts.slice(0, 100).map(({ entityId }) => entityId));
+    const named: Record<string, DataRow | null> = Object.fromEntries(
+      ids.map(id => [id, { entity: 'Project', fields: { title: `项目 ${id}` } }])
+    );
+    const read = { schema: planningSchema, records: { ...named, p1: null, p2: { entity: 'Project', fields: {} } } };
+    const refused = replied(conflicted, 'merge_branch', read);
+    expect(refused).toMatchObject({ code: 'conflict', message: '与主干有同字段冲突：先更新分支，再合并到主干' });
     expect(refused.details['conflictCount']).toBe(101);
     expect(refused.details['conflicts']).toHaveLength(100);
-    expect((refused.details['conflicts'] as unknown[])[0]).toEqual({
-      recordId: 'p0',
-      field: null,
-      entity: 'Price',
-      title: null
-    });
-    const findings = [{ namespace: 'shop', entity: 'Price', entityId: 'p1', field: 'name', problem: 'unique' }];
-    expect(
-      replied(platform('blocked', { reasons: ['checks_failed'], conflicts: [], findings }), 'merge_branch')
-    ).toEqual({
+    expect((refused.details['conflicts'] as unknown[]).slice(0, 4)).toEqual([
+      { recordId: 'p0', field: null, entity: 'Project', title: '项目 p0' },
+      { recordId: 'p1', field: 'budget', entity: 'Project', title: null },
+      { recordId: 'p2', field: 'budget', entity: 'Project', title: null },
+      { recordId: 'p3', field: 'budget', entity: 'Project', title: '项目 p3' }
+    ]);
+
+    const failed = (field: string, problem: string) =>
+      platform('blocked', {
+        reasons: ['checks_failed'],
+        conflicts: [],
+        findings: [{ namespace: 'planning', entity: 'Milestone', entityId: 'm1', field, problem }]
+      });
+    const checked = (field: string, problem: string, value: Value) => {
+      const records = { m1: { entity: 'Milestone', fields: { name: '发布', [field]: value } } };
+      return replied(failed(field, problem), 'merge_branch', { schema: planningSchema, records });
+    };
+    expect(replyFactsNeeded(failed('weight', 'range'), 'merge_branch')).toEqual(['schema', 'records']);
+    expect(reportedRecords(failed('weight', 'range'), 'merge_branch')).toEqual(['m1']);
+    expect(checked('weight', 'range', 11)).toEqual({
       code: 'checks',
       message: '合并之后有检查不通过：修改后再推送，或先更新分支',
-      details: { checkCount: 1, checks: [{ recordId: 'p1', field: 'name', entity: 'Price', title: null }] }
+      details: {
+        checkCount: 1,
+        checks: [
+          { recordId: 'm1', field: 'weight', entity: 'Milestone', title: '发布', message: '数值大于允许的最大值' }
+        ]
+      }
     });
+    // 取值本身过得了 Admin 的规则：读到的不是平台判的那一份，不猜
+    expect(() => checked('weight', 'range', 5)).toThrow(/weight/);
+
     const counted = platform('blocked', {
       reasons: ['extension'],
       changesRequestedBy: [],
       stages: [],
       extension: [{ reason: 'ext:checks', details: { count: 2 } }]
     });
+    expect(replyFactsNeeded(counted, 'merge_branch')).toEqual([]);
     expect(replied(counted, 'merge_branch').details).toEqual({ checkCount: 2, checks: [] });
+  });
+
+  it('一键合并的冲突与检查没有先读清单或记录：报错，不写没有名字的位置；别的命令不用读', () => {
+    const conflict = { namespace: 'planning', entity: 'Project', entityId: 'p1', field: 'budget' };
+    const error = platform('blocked', { reasons: ['conflicts'], conflicts: [conflict], findings: [] });
+    expect(() => replied(error, 'merge_branch')).toThrow(/schema/);
+    expect(() => replied(error, 'merge_branch', { schema: planningSchema })).toThrow(/records/);
+    expect(() => replied(error, 'merge_branch', { schema: planningSchema, records: {} })).toThrow(/p1/);
+    expect(replyFactsNeeded(error, 'merge')).toEqual([]);
+    expect(reportedRecords(error, 'merge')).toEqual([]);
+    expect(reportedRecords(platform('stale', { problem: 'source_moved' }), 'merge_branch')).toEqual([]);
+  });
+
+  it('一键合并的结果里有清单没有的实体或字段：同 Admin 的合并整笔以 invalid 拒绝，先于冲突，不用读', () => {
+    const at = { namespace: 'planning', entity: 'Project', entityId: 'p1' };
+    const refused = (problem: string, field: string | null) => {
+      const findings = [
+        { ...at, field: 'title', problem: 'required' },
+        { ...at, field, problem }
+      ];
+      const error = platform('blocked', {
+        reasons: ['conflicts', 'checks_failed'],
+        conflicts: [{ ...at, field: 'title' }],
+        findings
+      });
+      expect(replyFactsNeeded(error, 'merge_branch'), problem).toEqual([]);
+      return replied(error, 'merge_branch');
+    };
+    expect(refused('unknown_field', 'owner')).toEqual({ code: 'invalid', message: '字段不受支持', details: {} });
+    expect(refused('unknown_entity', null)).toEqual({ code: 'invalid', message: '实体不受支持', details: {} });
+  });
+});
+
+describe('一键合并在平台上真的被拒：与金样同一个错误码、说法与详情', () => {
+  const unit = (entityId: string, before: string | null, name: string): TeamUnit => ({
+    unitId: `${entityId}-${name}`,
+    transactionId: null,
+    namespace: 'assets',
+    entity: 'AssetCategory',
+    entityId,
+    operation: before === null ? 'insert' : 'update',
+    patch: { name },
+    inversePatch: before === null ? null : { name: before },
+    origin: 'local'
+  });
+  const row = (name: string): DataRow => ({ entity: 'AssetCategory', fields: { name } });
+
+  /** 资产清单、无需审核的工作台，主干上有「x」「y」两个分类。 */
+  async function openDesk() {
+    const desk = new TeamDesk({ schema: teamSchemaOf(assetSchema), extension: {} });
+    await desk.open({ stages: [], keepApprovals: false, mergeMethod: 'squash' });
+    const oneStep = async (userId: string, taskId: string) => {
+      const command = { type: 'merge_branch', operationId: desk.operation(), taskId, title: taskId, description: '' };
+      const expectedSource = desk.head(`tasks/${taskId}`) ?? '';
+      const { path, body } = await teamRequestOf({ ...command, expectedSource } as TeamCommand, {});
+      return desk.post(userId, path, body);
+    };
+    await desk.commit(deskMembers.admin, 'seed', [unit('<rec:x>', null, 'x'), unit('<rec:y>', null, 'y')]);
+    await oneStep(deskMembers.admin, 'seed');
+    return { desk, oneStep };
+  }
+  /** 按 {@link replyFactsNeeded} 与 {@link reportedRecords} 读好，再换成 Admin 的错误。 */
+  const answered = (error: TeamCommitError, branch: Record<string, DataRow>) => {
+    expect(replyFactsNeeded(error, 'merge_branch')).toEqual(['schema', 'records']);
+    const records = Object.fromEntries(reportedRecords(error, 'merge_branch').map(id => [id, branch[id] ?? null]));
+    return replied(error, 'merge_branch', { schema: assetSchema, records });
+  };
+
+  it('one-step merge that conflicts with the trunk', async () => {
+    const { desk, oneStep } = await openDesk();
+    await desk.commit(deskMembers.merger, 'k', [unit('<rec:x>', 'x', 'x-branch')]);
+    await desk.commit(deskMembers.admin, 'k-trunk', [unit('<rec:x>', 'x', 'x-trunk')]);
+    await oneStep(deskMembers.admin, 'k-trunk');
+    const trunk = desk.head(trunkRef);
+    const error = await teamRejection(oneStep(deskMembers.merger, 'k'));
+    expect(answered(error, { '<rec:x>': row('x-branch') })).toEqual(
+      goldenRefusal('one-step merge that conflicts with the trunk')
+    );
+    expect(desk.head(trunkRef)).toBe(trunk);
+  });
+
+  it('one-step merge whose result fails the checks', async () => {
+    const { desk, oneStep } = await openDesk();
+    await desk.commit(deskMembers.merger, 'dup', [unit('<rec:dup>', null, 'y')]);
+    const error = await teamRejection(oneStep(deskMembers.merger, 'dup'));
+    expect(answered(error, { '<rec:dup>': row('y') })).toEqual(
+      goldenRefusal('one-step merge whose result fails the checks')
+    );
   });
 });
 
 describe('表是封闭的（X13）', () => {
   /** 一个 problem 在平台上用哪个错误码与表无关：表只按 problem 取。 */
-  const facts = { current: 1, conflictCount: 1, checks: [], exclusion: 'author' } as const;
+  const facts = {
+    current: 1,
+    conflictCount: 1,
+    checks: [],
+    exclusion: 'author',
+    schema: planningSchema,
+    records: {}
+  } as const;
   /** 平台回应里随 problem 一起给的详情。 */
   const given = { commitId: 'c1', source: 'c2' };
 
@@ -391,7 +598,6 @@ describe('只在并发或规则有差异时才走到的几行（raceOnly）', ()
         'excluded_reviewer',
         'invalid_reviewers',
         'invalid_transition',
-        'keep_approvals_without_stages',
         'needs_comment',
         'needs_edit',
         'needs_manage',
@@ -417,8 +623,14 @@ describe('只在并发或规则有差异时才走到的几行（raceOnly）', ()
       ].sort()
     );
     const codes = Object.entries(teamCodeTable).filter(([, rule]) => rule.raceOnly === true);
-    expect(codes.map(([code]) => code).sort()).toEqual(['ancestry', 'blocked', 'conflict', 'diverged', 'stale']);
-    expect(problems.length + codes.length).toBe(35);
+    expect(codes.map(([code]) => code).sort()).toEqual(['ancestry', 'conflict', 'diverged', 'stale']);
+    expect(problems.length + codes.length).toBe(33);
+  });
+
+  it('平时就会走到的几行不标并发：平台的解析先于 Admin 的守卫拒绝的，与一键合并生成预览之后才判得出的', () => {
+    for (const problem of ['invalid_request', 'keep_approvals_without_stages'])
+      expect(teamProblemTable[problem], problem).toMatchObject({ reach: 'reachable' });
+    expect(teamCodeTable.blocked).not.toHaveProperty('raceOnly');
   });
 
   it('走不到的一行不会标成并发', () => {

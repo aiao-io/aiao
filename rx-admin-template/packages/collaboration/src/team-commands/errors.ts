@@ -25,10 +25,19 @@ import type {
   TeamStageProgress
 } from '@aiao/rx-plugin-team';
 import { lineageLimit, type ExclusionCategory } from '../approval.js';
+import { checkMessage, valueRule, type CheckRule } from '../checks.js';
 import { batchMessages } from '../commit.js';
 import { conditionKeys, conditionRefusals, type ConditionKey } from '../merge-conditions.js';
-import { CollaborationError, permissions, type Check, type StageProgress } from '../model.js';
+import {
+  CollaborationError,
+  permissions,
+  type Check,
+  type DataRow,
+  type SchemaManifest,
+  type StageProgress
+} from '../model.js';
 import { sessionExpiredMessage } from '../read-source.js';
+import { schemaModel, type EntityModel, type RecordField, type SchemaModel } from '../schema.js';
 import type { TeamCommandType } from './families.js';
 
 /** 拒绝登记数据模式时最多返回的违规明细条数：全部共享记录都不合格时明细会很大，响应只带前面这些与总数。 */
@@ -124,6 +133,11 @@ export const adminMessages = {
   branchDismiss: '你持有过或写过这条分支，不能撤销阻塞意见',
   manualDismiss: '你在当前合并预览上手动填写过取值，不能撤销阻塞意见',
   invalidRequest: '请求字段不合法',
+  stageShape: '审批阶段或人数无效',
+  stageOrder: '审批前置阶段必须位于当前阶段之前',
+  noPreview: '尚未生成最终合并预览，检查未通过',
+  unknownEntity: '实体不受支持',
+  unknownField: '字段不受支持',
   stageReviewers: '阶段审核人没有审核权限',
   keepApprovals: '需要审核时才能开启保留批准',
   normalOnly: '分支上的版本必须是普通版本',
@@ -166,10 +180,10 @@ const admin = (code: string, message: string, details: Record<string, unknown> =
   new CollaborationError(code, message, details);
 
 /** 取调用方交进来的一项详情；缺了说明调用方没按这一行读，按内部错误抛出。 */
-function need<K extends keyof TeamRefusalFacts>(facts: TeamRefusalFacts, key: K): NonNullable<TeamRefusalFacts[K]> {
+function need<F extends { readonly command: TeamCommandType }, K extends keyof F>(facts: F, key: K): NonNullable<F[K]> {
   const value = facts[key];
   if (value === undefined || value === null) throw new Error(`refusal facts for ${facts.command} lack ${String(key)}`);
-  return value as NonNullable<TeamRefusalFacts[K]>;
+  return value;
 }
 
 /** 走不到的一项：真走到了按内部错误抛出（交给命令入口的错误上报），不猜成某个 Admin 错误。 */
@@ -281,6 +295,28 @@ const exchangeRules = Object.fromEntries([
   ...recordProblems.map(problem => [problem, exchangeRule(m.invalidRequest)] as const),
   ...Object.entries(batchMessages).map(([problem, message]) => [problem, exchangeRule(message)] as const)
 ]);
+
+/**
+ * 平台解析请求体时拒绝、而 Admin 的守卫另有说法的几个字段（`details.field`）：平台的 HTTP 入口先解析请求体，再运行带 Admin 守卫的钩子。
+ * 阶段标识按 Admin 的命令解析已是合法的写法，平台在这里拒绝的只有重复；人数同理只有不在 1～100 之间；前置阶段只有不在当前阶段之前。
+ */
+const parsedFields: readonly {
+  readonly command: TeamCommandType;
+  readonly field: RegExp;
+  readonly code: string;
+  readonly message: string;
+}[] = [
+  { command: 'policy', field: /^policy\.stages\[\d+\]\.(?:id|minimum)$/, code: 'invalid', message: m.stageShape },
+  { command: 'policy', field: /^policy\.stages\[\d+\]\.after\[\d+\]$/, code: 'invalid', message: m.stageOrder },
+  { command: 'review', field: /^candidateId$/, code: 'candidate', message: m.noPreview }
+];
+
+/** 平台的解析拒绝的字段：Admin 的守卫对它另有说法时照守卫的，其余是「请求字段不合法」。 */
+function invalidField(error: TeamCommitError, facts: TeamRefusalFacts): CollaborationError {
+  const refused = String(error.details['field']);
+  const rule = parsedFields.find(({ command, field }) => command === facts.command && field.test(refused));
+  return rule === undefined ? admin('invalid', m.invalidRequest) : admin(rule.code, rule.message);
+}
 
 /** 平台的 HTTP 入口先判的：阶段 C 的命令入口直接调引擎、不经这里。 */
 const entryRule = (code: string, message: string) =>
@@ -466,8 +502,9 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
   needs_review: unreachable(
     "only appears inside the per-reviewer details of invalid_reviewers, never as the error's problem"
   ),
-  keep_approvals_without_stages: guardedFirst(
-    "Admin's policy guard refuses keepApprovals without stages first",
+  keep_approvals_without_stages: fixed(
+    'reachable',
+    "the platform parses the policy before the hook runs Admin's guards, so it refuses first; stage C's guard says the same",
     'invalid',
     m.keepApprovals
   ),
@@ -494,12 +531,11 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
   // 缺权限
   ...Object.fromEntries(permissions.map(permission => [`needs_${permission}`, needsRule(permission)])),
   // 请求本身
-  invalid_request: fixed(
-    'parity-defect',
-    'the entry builds bodies from validated Admin commands; a platform refusal means the field rules differ',
-    'invalid',
-    m.invalidRequest
-  ),
+  invalid_request: {
+    reach: 'reachable',
+    why: "the platform parses the body before the hook runs Admin's guards: the stage rules and an approval without a preview are refused here first; any other field means the field rules differ",
+    admin: invalidField
+  },
   invalid_json: entryRule('invalid', m.jsonMalformed),
   invalid_path: entryRule('invalid', m.requestMalformed),
   content_type: entryRule('invalid', m.jsonRequired),
@@ -629,8 +665,8 @@ export const teamCodeTable: Readonly<Record<TeamCommitErrorCode, TeamCodeRule>> 
   },
   idempotency: { admin: () => admin('idempotency', m.idempotencyKey) },
   stale: { raceOnly: true, admin: (_error, facts) => staleMerge(facts) },
-  // 一键合并例外：扩展的守卫跑的时候还没有合并预览，冲突与检查由平台生成预览之后判，不是并发
-  blocked: { raceOnly: true, admin: blocked }
+  // 不只是并发：一键合并时扩展的守卫还没有合并预览，冲突与检查由平台生成预览之后判
+  blocked: { admin: blocked }
 };
 
 /** 扩展能用的 Admin 错误码（`ext:` 之后的名字）；`unauthenticated`、`unavailable` 与内部错误不由扩展给出。 */
@@ -704,13 +740,24 @@ export function refusalErrorOf(error: TeamCommitError, facts: TeamRefusalFacts):
  */
 export type TransportOutcome = 'answered' | 'network' | 'unavailable' | 'uncertain' | 'cancelled';
 
-/** 平台的回应里没有、要调用方先读的一项。 */
-export type TeamReplyFact = 'current' | 'conflictCount' | 'checks' | 'exclusion';
 /**
  * 浏览器换平台的拒绝时知道的：哪一条命令，以及 {@link replyFactsNeeded} 点到的几项。`current` 是重读到的 Admin 变更请求修订号（平台的
  * 修订号是另一个编号，不能给用户看）。
  */
-export type TeamReplyFacts = Pick<TeamRefusalFacts, 'command' | TeamReplyFact>;
+export interface TeamReplyFacts extends Pick<
+  TeamRefusalFacts,
+  'command' | 'current' | 'conflictCount' | 'checks' | 'exclusion'
+> {
+  /** 一键合并的冲突与检查：工作台此刻的数据模式清单 */
+  readonly schema?: SchemaManifest;
+  /**
+   * 一键合并的冲突与检查：{@link reportedRecords} 点到的每条记录的整行，记录显示名与检查的说明按它写。先取分支在命令预期来源头上的
+   * 内容，分支上没有（已删除）再依次取主干头、两者的共同起点；都没有时写 null，漏了一条会报错。
+   */
+  readonly records?: Readonly<Record<string, DataRow | null>>;
+}
+/** 平台的回应里没有、要调用方先读的一项。 */
+export type TeamReplyFact = Exclude<keyof TeamReplyFacts, 'command'>;
 
 /** 预期修订号是审核修订号的命令：两边同一个编号，现值在平台的回应里。 */
 const reviewerCommands: readonly TeamCommandType[] = ['review', 'dismiss', 'approve_merge'];
@@ -731,6 +778,40 @@ const problemFacts: Readonly<Record<string, readonly TeamReplyFact[]>> = {
   schema_violations: ['checks']
 };
 
+/** 平台回应里的一个数组；没有这一项即没有内容。 */
+const listed = <T>(value: unknown): readonly T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+/** 一键合并的结果里清单没有的实体或字段：Admin 的合并不当作一处检查，整笔以 `invalid` 拒绝。 */
+const unfitMessages: Partial<Record<TeamCheckFinding['problem'], string>> = {
+  unknown_entity: m.unknownEntity,
+  unknown_field: m.unknownField
+};
+/** 一键合并的结果不符合清单的说明；没有这样的发现为 undefined。 */
+const unfitMessage = (error: TeamCommitError): string | undefined =>
+  listed<TeamCheckFinding>(error.details['findings'])
+    .map(({ problem }) => unfitMessages[problem])
+    .find(message => message !== undefined);
+
+/** 一键合并没满足时要逐处写明的冲突或检查，至多 {@link reportedIssues} 处；不是一键合并的这种拒绝为空。 */
+function reportedPlaces(error: TeamCommitError, command: TeamCommandType): readonly TeamConflictLocation[] {
+  const { code, details } = error;
+  if (command !== 'merge_branch' || code !== 'blocked' || unfitMessage(error) !== undefined) return [];
+  const conflicts = listed<TeamConflictLocation>(details['conflicts']);
+  const places = conflicts.length > 0 ? conflicts : listed<TeamConflictLocation>(details['findings']);
+  return places.slice(0, reportedIssues);
+}
+
+/**
+ * 一键合并因冲突或检查被拒时，要先读哪些记录才写得出显示名与检查的说明（交进 {@link TeamReplyFacts.records}）。
+ *
+ * @param error - 平台回应的错误
+ * @param command - 哪一条命令
+ * @returns 记录标识，去重，按报出的顺序；别的拒绝为空
+ */
+export function reportedRecords(error: TeamCommitError, command: TeamCommandType): readonly string[] {
+  return [...new Set(reportedPlaces(error, command).map(({ entityId }) => entityId))];
+}
+
 /**
  * 换这次拒绝之前要先读哪几项：平台的回应里没有，缺了 {@link adminErrorOf} 会报错。多数拒绝不用读。
  *
@@ -741,30 +822,76 @@ const problemFacts: Readonly<Record<string, readonly TeamReplyFact[]>> = {
 export function replyFactsNeeded(error: TeamCommitError, command: TeamCommandType): readonly TeamReplyFact[] {
   const problem = error.details['problem'];
   if (typeof problem === 'string') return Object.hasOwn(problemFacts, problem) ? problemFacts[problem] : [];
+  if (reportedPlaces(error, command).length > 0) return ['schema', 'records'];
   const revision = error.code === 'conflict' && command !== 'upload';
   return revision && repliedCurrent(error, command) === undefined ? ['current'] : [];
 }
-
-/** 平台回应里的一个数组；没有这一项即没有内容。 */
-const listed = <T>(value: unknown): readonly T[] => (Array.isArray(value) ? (value as T[]) : []);
 
 /** 扩展给的一条阻塞的详情；没有这条阻塞为 undefined。 */
 const extensionBlocker = (error: TeamCommitError, reason: string) =>
   listed<TeamExtensionBlocker>(error.details['extension']).find(blocker => blocker.reason === reason)?.details;
 
-/** 一键合并里一处冲突或检查的位置；记录显示名平台不知道，写 null（界面改写记录标识）。 */
-const issueOf = ({ entityId, field, entity }: TeamConflictLocation) => ({
-  recordId: entityId,
-  field,
-  entity,
-  title: null
-});
+/** 一处冲突或检查落在的记录：它的实体模型与整行。 */
+interface PlacedRecord {
+  readonly entity: EntityModel;
+  readonly row: DataRow | null;
+}
+/** 取一处所在的记录；调用方漏读了这条，或清单里没有这个实体，按内部错误抛出。 */
+function placedRecord(place: TeamConflictLocation, model: SchemaModel, facts: TeamReplyFacts): PlacedRecord {
+  const records = need(facts, 'records');
+  if (!Object.hasOwn(records, place.entityId))
+    throw new Error(`refusal facts for ${facts.command} lack record ${place.entityId}`);
+  const entity = model.entity(place.entity);
+  if (entity === undefined) throw new Error(`the schema has no entity ${place.entity}`);
+  return { entity, row: records[place.entityId] };
+}
 
-/** 一键合并的检查详情：平台的检查逐处写明在哪；扩展补上的检查按它给的条数。 */
-function checkReportOf(error: TeamCommitError): Record<string, unknown> {
+/** 一键合并里一处冲突或检查的位置（`governance.ts` 的 `locate()` 的写法）：显示名取标题字段的文本，没有时写 null。 */
+function issueOf({ entityId, field, entity }: TeamConflictLocation, record: PlacedRecord) {
+  const title = record.entity.title === undefined ? undefined : record.row?.fields[record.entity.title];
+  return { recordId: entityId, field, entity, title: typeof title === 'string' ? title : null };
+}
+
+/**
+ * 平台的一处发现是 Admin 的哪条检查规则。缺失的单值关联在 Admin 是「关联记录不存在」；取值的几种（类型、取值集合、格式、范围）由 Admin
+ * 自己的规则对着这个取值判出是哪一条，判不出说明读到的不是平台判的那一份，按内部错误抛出。
+ */
+function checkRuleOf({ problem, entityId }: TeamCheckFinding, field: RecordField, row: DataRow | null): CheckRule {
+  if (problem === 'unique') return 'unique';
+  if (problem === 'reference') return 'relation';
+  if (problem === 'required') return field.target === undefined ? 'required' : 'relation';
+  const value = row?.fields[field.name];
+  const rule = value === undefined ? null : valueRule(field, value);
+  if (rule === null) throw new Error(`Admin accepts ${entityId}.${field.name}, which the platform refused: ${problem}`);
+  return rule;
+}
+
+/** 平台的一处发现换成 Admin 的一处检查：位置与说明。 */
+function checkOf(finding: TeamCheckFinding, record: PlacedRecord) {
+  const field = finding.field === null ? undefined : record.entity.field(finding.field);
+  if (field === undefined) throw new Error(`the schema has no field ${finding.entity}.${String(finding.field)}`);
+  const rule = checkRuleOf(finding, field, record.row);
+  const message = checkMessage(rule, field, record.entity, record.row?.fields[field.name] ?? null);
+  return { ...issueOf(finding, record), message };
+}
+
+/** 一键合并的冲突详情：总数与逐处的位置。 */
+function conflictReportOf(error: TeamCommitError, facts: TeamReplyFacts): Record<string, unknown> {
+  const model = schemaModel(need(facts, 'schema'));
+  const places = reportedPlaces(error, facts.command);
+  return {
+    conflictCount: listed<TeamConflict>(error.details['conflicts']).length,
+    conflicts: places.map(place => issueOf(place, placedRecord(place, model, facts)))
+  };
+}
+
+/** 一键合并的检查详情：平台的检查逐处写明在哪与说明；只有扩展补上的检查时按它给的条数。 */
+function checkReportOf(error: TeamCommitError, facts: TeamReplyFacts): Record<string, unknown> {
   const findings = listed<TeamCheckFinding>(error.details['findings']);
-  const checkCount = findings.length > 0 ? findings.length : extensionBlocker(error, 'ext:checks')?.['count'];
-  return { checkCount, checks: findings.slice(0, reportedIssues).map(issueOf) };
+  if (findings.length === 0) return { checkCount: extensionBlocker(error, 'ext:checks')?.['count'], checks: [] };
+  const model = schemaModel(need(facts, 'schema'));
+  const checks = findings.slice(0, reportedIssues).map(place => checkOf(place, placedRecord(place, model, facts)));
+  return { checkCount: findings.length, checks };
 }
 
 /** 拦着合并的退回修改与讨论：扩展按分支给出的，或平台按这条变更请求给出的审核者。 */
@@ -788,15 +915,12 @@ const stageOf = ({ id, name, minimum, approverIds, complete }: TeamStageProgress
 });
 
 /** 一项没满足的详情，取平台回应里带的（命令入口按状态写的那一份见 {@link blockedDetails}）。 */
-function repliedDetails(key: BlockedKey, error: TeamCommitError, command: TeamCommandType): Record<string, unknown> {
+function repliedDetails(key: BlockedKey, error: TeamCommitError, facts: TeamReplyFacts): Record<string, unknown> {
   const { details } = error;
-  const branch = command === 'merge_branch';
+  const branch = facts.command === 'merge_branch';
   if (key === 'waiting') return { waiting: listed<string>(details['waiting']).map(id => ({ id })) };
-  if (key === 'conflicts' && branch) {
-    const conflicts = listed<TeamConflict>(details['conflicts']);
-    return { conflictCount: conflicts.length, conflicts: conflicts.slice(0, reportedIssues).map(issueOf) };
-  }
-  if (key === 'checks') return branch ? checkReportOf(error) : { ...extensionBlocker(error, 'ext:checks') };
+  if (key === 'conflicts' && branch) return conflictReportOf(error, facts);
+  if (key === 'checks') return branch ? checkReportOf(error, facts) : { ...extensionBlocker(error, 'ext:checks') };
   if (key === 'lineage') return { limit: lineageLimit };
   if (key === 'blockers' || key === 'threads') return blockingOf(error);
   return key === 'stages' ? { stages: listed<TeamStageProgress>(details['stages']).map(stageOf) } : {};
@@ -813,9 +937,11 @@ function repliedErrorOf(error: TeamCommitError, facts: TeamReplyFacts): Collabor
   const plain = plainReplies[error.code];
   if (plain !== undefined) return admin(error.code, plain);
   if (error.code === 'blocked' && error.details['problem'] === undefined) {
+    const unfit = facts.command === 'merge_branch' ? unfitMessage(error) : undefined;
+    if (unfit !== undefined) return admin('invalid', unfit);
     const key = blockedKey(error);
     const { code, message } = blockedText(key, facts.command);
-    return admin(code, message, repliedDetails(key, error, facts.command));
+    return admin(code, message, repliedDetails(key, error, facts));
   }
   const current = repliedCurrent(error, facts.command);
   // 预览与请求里的两个版本对不上由 Admin 的守卫先拒（`ext:stale` 带现值）；平台自己报的 stale 都是预览已不是当前的
