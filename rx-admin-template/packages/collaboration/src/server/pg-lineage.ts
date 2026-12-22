@@ -6,18 +6,37 @@ import type { TeamPull, TeamReview } from '@aiao/rx-plugin-team';
 import type { Task } from '../model.js';
 
 /**
+ * 按主键（团队 `$1`、应用 `$2` 与标识）取一行的子查询，来源链的每一步与最后的读取都经它从链上的分支出发。条件是主键三列整体的范围比较，两端
+ * 是同一个键（即相等），再按主键排序、只取一行。不写成三列各自相等：还没有统计信息，或团队是统计信息收集之后才来的，规划器估「团队与应用都
+ * 相等」的只有一行，就会走团队与应用打头的别的索引（`tasks_owner`、`task_states_owner`），读遍工作台的全部分支再筛标识。现成的主键顺序只有
+ * 主键索引给得出；团队与应用写成标量子查询，规划器估行数时不看它们的值，有没有统计信息都是同一个计划。只有整张表就一页时，规划器仍可能直接
+ * 读完那一页。
+ *
+ * @param table - 表名，主键是团队、应用与 `key` 三列
+ * @param key - 主键的第三列
+ * @param value - 标识的 SQL 表达式；引用链上的行时，调用处写 `LATERAL`
+ * @returns 带括号的子查询，至多一行
+ */
+export const rowByKey = (table: string, key: string, value: string) => `(
+    SELECT x.* FROM ${table} x
+    WHERE (x.team_id, x.app_id, x.${key})
+      BETWEEN ((SELECT $1), (SELECT $2), ${value}) AND ((SELECT $1), (SELECT $2), ${value})
+    ORDER BY x.team_id, x.app_id, x.${key} LIMIT 1
+  )`;
+
+/**
  * 分支（`$3`）的来源链（`WITH RECURSIVE` 里的一项 `chain`），一条递归查询一次读出（RV-01a239c809df74599b501219fa5b274d）：沿另存所依据的分支
  * （`origin_task_id`）或被它接替的分支（`succeeded_from`，ADMIN-US-256，与 `approval.ts` 的 `originOf()` 同一口径）走，`depth` 是第几条来源
- * 分支（这条分支本身为 0），最多走到第 `$4` 条；`seen` 是走过的分支，成环时每条只走一次。每一步按主键找来源分支，读的行数只与上限有关。
+ * 分支（这条分支本身为 0），最多走到第 `$4` 条；`seen` 是走过的分支，成环时每条只走一次。每一步按主键找一条来源分支，读的行数只随来源链的
+ * 长度走，与工作台里有多少条分支无关（怎么保证与仅有的例外见 {@link rowByKey}）。
  */
 export const lineageChain = `chain AS (
     SELECT t.id, coalesce(t.origin_task_id, t.succeeded_from) AS origin, 0 AS depth, ARRAY[t.id] AS seen
-    FROM admin_private.tasks t
-    WHERE t.team_id = $1 AND t.app_id = $2 AND t.id = $3
+    FROM ${rowByKey('admin_private.tasks', 'id', '$3')} t
     UNION ALL
     SELECT t.id, coalesce(t.origin_task_id, t.succeeded_from), chain.depth + 1, chain.seen || t.id FROM chain
-    JOIN admin_private.tasks t ON t.team_id = $1 AND t.app_id = $2 AND t.id = chain.origin
-    WHERE chain.depth < $4 AND t.id <> ALL (chain.seen)
+    CROSS JOIN LATERAL ${rowByKey('admin_private.tasks', 'id', 'chain.origin')} t
+    WHERE chain.depth < $4 AND chain.origin <> ALL (chain.seen)
   )`;
 
 /** {@link lineageFactsSelect} 读回的一行。 */
@@ -33,7 +52,8 @@ export interface LineageRows {
 
 /**
  * Admin 存储的 `lineage()` 的一条语句：来源链（{@link lineageChain}）、链上各条分支名下的变更请求、它们的审核记录与未解决的必须处理讨论，
- * 各聚成一个 JSON 数组。
+ * 各聚成一个 JSON 数组。分支登记从链上的分支出发按主键找；变更请求、审核记录与讨论怎么连由规划器定，读的行数仍可能随工作台里变更请求的条数
+ * 增长。
  */
 export const lineageFactsSelect = `WITH RECURSIVE ${lineageChain},
   prs AS (
@@ -43,7 +63,7 @@ export const lineageFactsSelect = `WITH RECURSIVE ${lineageChain},
   SELECT
     (SELECT coalesce(json_agg(json_build_object('id', t.id, 'originTaskId', t.origin_task_id,
         'succeededFrom', t.succeeded_from) ORDER BY chain.depth), '[]'::json)
-      FROM chain JOIN admin_private.tasks t ON t.team_id = $1 AND t.app_id = $2 AND t.id = chain.id) AS tasks,
+      FROM chain CROSS JOIN LATERAL ${rowByKey('admin_private.tasks', 'id', 'chain.id')} t) AS tasks,
     (SELECT coalesce(json_agg(json_build_object('id', prs.pull_id, 'taskId', prs.task_id, 'state', prs.state,
         'draft', prs.draft) ORDER BY prs.depth, prs.seq), '[]'::json) FROM prs) AS prs,
     (SELECT coalesce(json_agg(json_build_object('prId', r.pull_id, 'reviewerId', r.reviewer_id, 'verdict', r.verdict,

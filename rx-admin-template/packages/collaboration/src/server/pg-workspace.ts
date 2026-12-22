@@ -38,7 +38,7 @@ import {
 } from '../rows.js';
 import { taskRef } from '../team-commands/request.js';
 import { stepOperationId } from './encoding.js';
-import { lineageChain } from './pg-lineage.js';
+import { lineageChain, rowByKey } from './pg-lineage.js';
 import type { Effects } from './plan.js';
 import { broadcastOf } from './signal.js';
 import type { AuditEntry, RowChanges, ThreadComment, ThreadRow, WorkspaceChanges } from './state-changes.js';
@@ -112,17 +112,16 @@ interface ReceiptRow {
 
 /**
  * 来源链（{@link lineageChain}）上各条分支的登记与状态，按 `depth` 从近到远排好；分支头读平台的引用 `tasks/<分支>`。来源链不加锁，状态行在
- * 同一条语句里连着读（已删除的来源分支照样在链上，ADMIN-US-253）。
+ * 同一条语句里连着读（已删除的来源分支照样在链上，ADMIN-US-253）。登记、状态与引用都从链上的分支出发，按主键各取一行（{@link rowByKey}）。
  */
 const lineageSelect = `WITH RECURSIVE ${lineageChain}
   SELECT t.id, t.base, t.origin_task_id, t.succeeded_from, t.origin_base, r.head, s.name, s.owner_id, s.archived_at,
     s.deleted_at, s.revision AS state_revision, s.changed_at AS state_changed_at, s.changed_by AS state_changed_by,
     s.past_owners, s.version_authors, s.transfer_to, s.transfer_by, s.transfer_at
-  FROM admin_private.tasks t
-  JOIN rx_team.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
-  JOIN admin_private.task_states s ON s.team_id = t.team_id AND s.app_id = t.app_id AND s.task_id = t.id
-  JOIN chain ON chain.id = t.id
-  WHERE t.team_id = $1 AND t.app_id = $2
+  FROM chain
+  CROSS JOIN LATERAL ${rowByKey('admin_private.tasks', 'id', 'chain.id')} t
+  CROSS JOIN LATERAL ${rowByKey('rx_team.refs', 'ref', "'tasks/' || chain.id")} r
+  CROSS JOIN LATERAL ${rowByKey('admin_private.task_states', 'task_id', 'chain.id')} s
   ORDER BY chain.depth`;
 const threadSelect = `SELECT th.id, th.pr_id, th.candidate_id, th.record_id, th.field, th.required, th.resolved,
     th.resolved_candidate_id, th.revision,

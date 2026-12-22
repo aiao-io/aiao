@@ -10,6 +10,7 @@ import { pgReadSource } from './pg-read.js';
 import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
+import { pgAdminAppStore } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
 import { RaceBench, type PlatformOrder } from './team-race.testing.js';
@@ -127,6 +128,8 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
   beforeAll(async () => {
     db = await startTestDatabase({ name: 'admin-collaboration-submit' });
     pool = db.pool;
+    // 读来源链的执行计划要在没有统计信息时核对：不让 autovacuum 中途给这几张表收集
+    for (const table of lineageTables) await pool.query(`ALTER TABLE ${table} SET (autovacuum_enabled = off)`);
     // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
     await registerUsers(db, [admin]);
     repository = new CollaborationRepository(pool);
@@ -724,6 +727,117 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const merged = await mergeCopy();
     expect(await prs('copy')).toEqual([expect.objectContaining({ id: merged['prId'], status: 'merged' })]);
     expect(await prs('task')).toEqual([expect.objectContaining({ id: 'cr-a', status: 'review' })]);
+  }, 60000);
+
+  /** 读来源链时按主键查的三张表：分支登记、分支状态与引用。 */
+  const lineageTables = ['admin_private.tasks', 'admin_private.task_states', 'rx_team.refs'] as const;
+  interface PlanNode {
+    Schema?: string;
+    'Relation Name'?: string;
+    'Index Name'?: string;
+    'Actual Rows': number;
+    'Actual Loops': number;
+    'Rows Removed by Filter'?: number;
+    'Rows Removed by Index Recheck'?: number;
+    Plans?: PlanNode[];
+  }
+  const flatten = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(flatten)];
+  /** 一个扫描节点读出的行数：交出的加上被过滤条件或索引复查丢掉的，乘以循环次数。 */
+  const rowsRead = (scan: PlanNode) =>
+    (scan['Actual Rows'] + (scan['Rows Removed by Filter'] ?? 0) + (scan['Rows Removed by Index Recheck'] ?? 0)) *
+    scan['Actual Loops'];
+
+  it('来源链的两条语句从链上的分支出发，按主键找分支登记、状态与引用：工作台里有 300 条分支、还没有统计信息时，读的行数也只随来源链的长度走，收集统计信息之后同样；已删除的来源分支照样在链上，别的团队里同一标识的分支不混进来，成环时每条只走一次', async () => {
+    const own = await freshWorkspace('lineage-plan');
+    const other = await freshWorkspace('lineage-plan');
+    const chain = ['b-4', 'b-3', 'b-2', 'b-1'];
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const statements: { text: string; params: unknown[] }[] = [];
+      const recording = {
+        query: (text: string, params: unknown[]) => {
+          statements.push({ text, params });
+          return client.query(text, params);
+        }
+      } as unknown as Queryable;
+      /** 经加载器与 Admin 存储各读一次 `taskId` 的来源链（各一条语句），核对两边读到的都是 `expected`。 */
+      const read = async (taskId: string, expected: readonly string[]) => {
+        statements.length = 0;
+        const { teamId, appId } = own.seed;
+        const loader = new PgWorkspaceLoader(recording, teamId, appId);
+        expect(await loader.taskLineage(taskId)).toEqual(expected);
+        const facts = await pgAdminAppStore(recording).lineage({ teamId, appId }, taskId);
+        expect(facts.tasks.map(task => task.id)).toEqual(expected);
+        expect(statements).toHaveLength(2);
+        return { tasks: loader.state.tasks, statements: [...statements] };
+      };
+      /** 这两条语句的实际执行计划里，用到的表都只经主键读，每张表读的行数在来源链长度的一倍到两倍之间（沿链走一遍，再按链读一遍）。 */
+      const expectBounded = async (when: string) => {
+        for (const { text, params } of (await read('b-4', chain)).statements) {
+          const explained = await client.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(
+            `EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) ${text}`,
+            params
+          );
+          const nodes = flatten(explained.rows[0]['QUERY PLAN'][0].Plan);
+          for (const table of lineageTables.filter(name => text.includes(name))) {
+            const scans = nodes.filter(node => `${node.Schema}.${node['Relation Name']}` === table);
+            const total = scans.reduce((sum, scan) => sum + rowsRead(scan), 0);
+            expect(total, `${when}：${table} 读的行数`).toBeLessThanOrEqual(2 * chain.length);
+            expect(total, `${when}：${table} 读的行数`).toBeGreaterThanOrEqual(chain.length);
+            for (const scan of scans)
+              expect(scan['Index Name'], `${when}：${table}`).toBe(`${table.split('.')[1]}_pkey`);
+          }
+        }
+      };
+      const statistics = async () =>
+        (
+          await client.query<{ count: number }>(
+            "SELECT count(*)::int AS count FROM pg_stats WHERE schemaname || '.' || tablename = ANY ($1::text[])",
+            [lineageTables]
+          )
+        ).rows[0].count;
+      // 300 条分支：b-2、b-3 另存自上一条，b-4 接替 b-3，其余没有来源；另一个团队里同样的标识都没有来源
+      for (const { seed, root } of [own, other]) {
+        const linked = seed === own.seed;
+        await client.query(
+          `INSERT INTO admin_private.tasks (team_id, app_id, id, name, owner_id, base, origin_task_id, succeeded_from)
+           SELECT $1, $2, 'b-' || i, '第 ' || i || ' 条', $3, $4, CASE WHEN $5 AND i IN (2, 3) THEN 'b-' || (i - 1) END,
+             CASE WHEN $5 AND i = 4 THEN 'b-3' END
+           FROM generate_series(1, 300) AS i ORDER BY i`,
+          [seed.teamId, seed.appId, admin.id, root, linked]
+        );
+        await client.query(
+          `INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by)
+           SELECT $1, $2, 'tasks/b-' || i, $3, 1, $4 FROM generate_series(1, 300) AS i`,
+          [seed.teamId, seed.appId, root, admin.id]
+        );
+      }
+      await client.query(
+        `UPDATE admin_private.task_states SET deleted_at = 5, changed_at = 5, changed_by = $3
+         WHERE team_id = $1 AND app_id = $2 AND task_id = 'b-2'`,
+        [own.seed.teamId, own.seed.appId, admin.id]
+      );
+      expect(await statistics()).toBe(0);
+      await expectBounded('没有统计信息');
+      await client.query(`ANALYZE ${lineageTables.join(', ')}`);
+      expect(await statistics()).toBeGreaterThan(0);
+      await expectBounded('有统计信息');
+
+      const { tasks } = await read('b-4', chain);
+      expect(tasks['b-4']).toMatchObject({ succeededFrom: 'b-3', originTaskId: null, name: '第 4 条', head: own.root });
+      expect(tasks['b-2']).toMatchObject({ originTaskId: 'b-1', base: own.root, deletedAt: 5 });
+      // 成环（数据损坏）：从哪一条起都各走一次
+      await client.query(
+        "UPDATE admin_private.tasks SET origin_task_id = 'b-4' WHERE team_id = $1 AND app_id = $2 AND id = 'b-1'",
+        [own.seed.teamId, own.seed.appId]
+      );
+      await read('b-4', chain);
+      await read('b-1', ['b-1', 'b-4', 'b-3', 'b-2']);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   }, 60000);
 
   it('来源链在取锁之前一次读完、深度上限 100 层（RV-01a239c809df74599b501219fa5b274d）：递归查询一次往返读出分支与最多 100 条来源分支，从近到远；一键合并加载的查询条数与来源链深度无关，来源链在第一条行锁之前读完；超过 100 层时一键合并与合并以 limit 拒绝、什么都不变，读取写明来源链过长；正好 100 层照常判定', async () => {

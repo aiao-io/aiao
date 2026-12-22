@@ -165,7 +165,7 @@ describe('命令路径按平台的锁读分支（ADMIN-US-290 阶段 C，构建�
     expect(await loader.taskLineage('t')).toEqual(['t']);
     expect(statements).toHaveLength(1);
     expect(statements[0].sql).toContain('coalesce(t.origin_task_id, t.succeeded_from)');
-    expect(statements[0].sql).toContain('JOIN rx_team.refs r');
+    expect(statements[0].sql).toContain('FROM rx_team.refs x');
     expect(statements[0].sql).not.toMatch(/FOR (UPDATE|SHARE)/);
     expect(loader.state.tasks.t).toMatchObject({ name: '调价', head: 'h', originBase: 'o', stateRevision: 2 });
   });
