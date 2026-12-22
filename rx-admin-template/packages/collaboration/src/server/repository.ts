@@ -52,7 +52,7 @@ export const bootstrapDeployId = (teamId: string) => `deploy:bootstrap:${teamId}
 /** 服务端生成的标识（审计事件、候选、合并提交等）一律用 UUIDv7，按生成时间有序。 */
 const newId = () => uuidv7();
 /** 一条命令最多执行的次数：遇到需要重来的并发情形（见 {@link retryable}）时回滚并从头再试。 */
-const attempts = 4;
+export const attempts = 4;
 /** 数据库报告的并发冲突：死锁、序列化失败、并发插入同一主键。 */
 const conflictStates: readonly unknown[] = ['40P01', '40001', '23505'];
 /**
@@ -74,13 +74,82 @@ function retryable(error: unknown): boolean {
  * （例如入口进程在事务中途被平台终止）都会让数据库回滚这个事务，命令按「暂时不可用」返回，客户端稍后用原幂等键重发。
  */
 export const transactionLimits = { statementTimeoutMs: 30_000, lockTimeoutMs: 10_000, idleTimeoutMs: 15_000 };
+/** 一个事务的时限（毫秒），默认 {@link transactionLimits}。 */
+export type TransactionLimits = Readonly<typeof transactionLimits>;
 /** 开启命令事务并设置时限：一条简单查询，与单独的 BEGIN 同样只有一次往返。 */
-const begin = [
-  'BEGIN',
-  `SET LOCAL statement_timeout = ${transactionLimits.statementTimeoutMs}`,
-  `SET LOCAL lock_timeout = ${transactionLimits.lockTimeoutMs}`,
-  `SET LOCAL idle_in_transaction_session_timeout = ${transactionLimits.idleTimeoutMs}`
-].join('; ');
+const begin = (limits: TransactionLimits) =>
+  [
+    'BEGIN',
+    `SET LOCAL statement_timeout = ${limits.statementTimeoutMs}`,
+    `SET LOCAL lock_timeout = ${limits.lockTimeoutMs}`,
+    `SET LOCAL idle_in_transaction_session_timeout = ${limits.idleTimeoutMs}`
+  ].join('; ');
+/** {@link commandTransaction} 的选项。 */
+export interface CommandTransactionOptions {
+  /** 事务的时限，默认 {@link transactionLimits} */
+  readonly limits?: TransactionLimits;
+  /** 借出期间连接被对端断开时另外调一次（上报用）；不给时只销毁这条连接 */
+  readonly onClientError?: (error: Error) => void;
+}
+/**
+ * 在一个事务里执行 `work`：开启时设置时限（{@link transactionLimits}），失败时回滚。
+ * 连接在借出期间被对端断开（例如 Supavisor / PgBouncer 排队超时后关闭连接）时，pg 在这个连接上发出 error 事件；
+ * 借出期间连接池不替它监听，没有监听者的 error 事件会让 Node 进程或 Edge Function 的 worker 直接崩溃，所以这里接住它、
+ * 把连接记为已损坏，归还时从连接池里销毁（回滚失败时同样处理）。抛出的仍是原始错误，由 {@link retried} 的 `surface` 归类。
+ *
+ * @param pool - 连接池
+ * @param work - 事务体，拿到这条连接
+ * @param options - 见 {@link CommandTransactionOptions}
+ * @returns 事务体的结果
+ */
+export async function commandTransaction<T>(
+  pool: Pool,
+  work: (client: PoolClient) => Promise<T>,
+  options: CommandTransactionOptions = {}
+): Promise<T> {
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  const lost = (error: Error) => {
+    broken ??= error;
+    options.onClientError?.(error);
+  };
+  client.on('error', lost);
+  try {
+    await client.query(begin(options.limits ?? transactionLimits));
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch((failure: unknown) => {
+      broken = failure instanceof Error ? failure : new Error(String(failure));
+    });
+    throw error;
+  } finally {
+    client.off('error', lost);
+    client.release(broken);
+  }
+}
+/**
+ * 整体重试一段工作：可重试的冲突（{@link retryable}）再做一次；用尽或不能重试的失败经 `surface` 交出。
+ *
+ * @param work - 一次尝试，拿到这是第几次（从 1 起）；每次都从头执行，不得依赖上一次留下的东西
+ * @param limit - 最多执行的次数
+ * @param surface - 交给调用方之前把错误归类
+ * @returns 成功的那一次的结果
+ */
+export async function retried<T>(
+  work: (attempt: number) => Promise<T>,
+  limit: number,
+  surface: (error: unknown) => unknown
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work(attempt);
+    } catch (error) {
+      if (attempt >= limit || !retryable(error)) throw surface(error);
+    }
+  }
+}
 /**
  * 重试用尽或不能重试的失败交给调用方之前：连接池耗尽、连接中断、数据库超时与重试用尽的并发冲突转成可重试的 `unavailable`
  * （见 `availability.ts`，HTTP 层回 503 加 Retry-After），其余原样抛出。
@@ -282,13 +351,7 @@ export class CollaborationRepository {
    * 并发情形）再做一次；用尽或不能重试的失败经 surfaced() 交出。
    */
   private async retried<T>(work: (attempt: number) => Promise<T>): Promise<T> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await work(attempt);
-      } catch (error) {
-        if (attempt >= attempts || !retryable(error)) throw surfaced(error);
-      }
-    }
+    return retried(work, attempts, surfaced);
   }
   /** 部署登记数据模式的一次尝试（见 {@link registerSchema}）。 */
   private async registerSchemaOnce(input: {
@@ -449,33 +512,9 @@ export class CollaborationRepository {
         [...scope, event.id, event.actorId, event.action, event, event.at]
       );
   }
-  /**
-   * 在一个事务里执行 `work`：开启时设置时限（{@link transactionLimits}），失败时回滚。
-   * 连接在借出期间被对端断开（例如 Supavisor / PgBouncer 排队超时后关闭连接）时，pg 在这个连接上发出 error 事件；
-   * 借出期间连接池不替它监听，没有监听者的 error 事件会让 Node 进程或 Edge Function 的 worker 直接崩溃，所以这里接住它、
-   * 把连接记为已损坏，归还时从连接池里销毁（回滚失败时同样处理）。抛出的仍是原始错误，由 {@link surfaced} 归类。
-   */
+  /** 在一个事务里执行 `work`（{@link commandTransaction}），抛出的仍是原始错误，由 {@link surfaced} 归类。 */
   private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    let broken: Error | undefined;
-    const lost = (error: Error) => {
-      broken ??= error;
-    };
-    client.on('error', lost);
-    try {
-      await client.query(begin);
-      const result = await work(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK').catch((failure: unknown) => {
-        broken = failure instanceof Error ? failure : new Error(String(failure));
-      });
-      throw error;
-    } finally {
-      client.off('error', lost);
-      client.release(broken);
-    }
+    return commandTransaction(this.pool, work);
   }
 }
 
