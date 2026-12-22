@@ -367,7 +367,13 @@ const engineRows: readonly (readonly [string, Record<string, unknown>])[] = [
   ['SELECT commit_id, content_fingerprint', { commit_id: 'root', content_fingerprint: 'f'.repeat(64) }],
   ['UPDATE rx_team.refs', { revision: 5 }]
 ];
-const engineAnswer = (sql: string) => engineRows.filter(([start]) => sql.startsWith(start)).map(([, row]) => row);
+const rowsOf = (sql: string) => engineRows.filter(([start]) => sql.startsWith(start)).map(([, row]) => row);
+/** 同一拍里发出的几次读合成一条语句（一行，第 n 次读的行在 `r{n}` 列里）：逐条应答；单独的一条照原样。 */
+const engineAnswer = (sql: string): Record<string, unknown>[] => {
+  const together = [...sql.matchAll(/FROM \((SELECT[^]*?)\) q\) AS (r\d+)/g)];
+  if (together.length === 0) return rowsOf(sql);
+  return [Object.fromEntries(together.map(([, read, column]) => [column, rowsOf(read)]))];
+};
 
 /** 两种钩子都在的扩展：检查时读一次，写完之后写一行，把拿到的整个事件放进 `output`（随结果与回执比对）。 */
 const recording: TeamServerExtension<AdminAppStore> = {
