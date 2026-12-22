@@ -21,13 +21,11 @@ import {
 import { teamCall, tokenCaller, type TeamCaller } from '../e2e/support/team-commands.js';
 import { taskCommit } from '../src/commit.testing.js';
 import { candidateSummary, locatedIssues } from '../src/derive.js';
-import { type Command, type Identity, type QuotaSettings, type Records, type Stage } from '../src/model.js';
+import { type Command, type Identity, type QuotaSettings, type Records } from '../src/model.js';
 import { rolePresets } from '../src/roles.js';
 import { assetSchema, diffAssets } from '../src/schema.testing.js';
 import { commitStoreOf, directPolicy, headOf, loadedState, reviewPolicy } from '../src/server/admin-desk.testing.js';
 import { Labels, relabel } from '../src/server/command-golden.testing.js';
-import { commandHandler } from '../src/server/handler.js';
-import { MemoryWorkspace, seedMember } from '../src/server/memory.testing.js';
 import { defaultQuota } from '../src/server/quota.js';
 import { adminKey } from '../src/server/team-app-store.js';
 import { adminEntry } from '../src/server/team-entry.testing.js';
@@ -301,15 +299,15 @@ const person = (id: string): Identity => ({ id, email: `${id}@example.test`, ver
 type Reply = Awaited<ReturnType<typeof teamCall>>;
 type Sent = Record<string, unknown>;
 /**
- * 旧的命令入口（Admin 自己的引擎，ADMIN-US-290 阶段 E2 的 E2-10 起不再执行走平台的命令）对下面每个用例依次发出的命令的回答：用例的全名到状态与
- * 正文，标识与时刻换成占位（{@link placeholders}）。在 f3e76ca4 上经旧入口录下一次，此后不再重录：它是走平台的命令与旧入口回答相同的依据，
- * 有意的差异要在用例里写明。
+ * 旧的命令入口（Admin 自己的引擎，ADMIN-US-290 阶段 E2 的 E2-10 已删掉它执行走平台的命令的那条路径）对下面每个用例依次发出的命令的回答：用例
+ * 的全名到状态与正文，标识与时刻换成占位（{@link placeholders}）。在 f3e76ca4 上经旧入口录下一次，此后不再重录：它是走平台的命令与旧入口
+ * 回答相同的依据，有意的差异要在用例里写明。用例里说的「两边」就是录下的那一边与平台这一边。
  */
 const recorded = JSON.parse(readFileSync(new URL('./e2e-commands.recorded.json', import.meta.url), 'utf8')) as Record<
   string,
   Reply[]
 >;
-/** 同一段历史的一边：旧的命令入口，或平台的命令入口。 */
+/** 写命令要读的此刻状态，与发命令的一方。 */
 interface Side {
   /** 发一条命令，交回状态与正文，服务端生成的标识与时刻换成占位 */
   send(userId: string, command: Sent, operationId: string): Promise<Reply>;
@@ -318,7 +316,7 @@ interface Side {
   /** 一条变更请求当前的合并预览与它的两个版本 */
   preview(prId: string): Promise<{ candidateId: string; expectedSource: string; expectedTarget: string }>;
 }
-/** 换成占位：各边服务端生成的标识按出现的先后编号，两边因此同名。 */
+/** 换成占位：服务端生成的标识按出现的先后编号，与录下的因此同名。 */
 function placeholders(root: string) {
   const labels = new Labels();
   labels.set(root, '<root>');
@@ -331,46 +329,6 @@ function placeholders(root: string) {
     generated(body);
     return { status, body: relabel(body, labels, new Set()) as Sent };
   };
-}
-
-/** 旧的命令入口：同一个处理函数，后面是内存工作台的引擎。 */
-function oldEntry(policy: TeamMergePolicy, quota: QuotaSettings): { side: Side; engine: MemoryWorkspace } {
-  const env = () => ({ now: Date.now(), id: () => randomUUID() });
-  const { teamId, appId } = deskPartition;
-  const seed = { teamId, appId, name: '资产', bootstrapKey: 'seed', admin: person(admin), schema: assetSchema };
-  const engine = MemoryWorkspace.create(seed, env(), { quota });
-  engine.state.policy = { version: 1, stages: structuredClone(policy.stages) as Stage[] };
-  for (const id of [owner, colleague]) seedMember(engine.state, person(id), rolePresets.editor);
-  for (const id of [reviewer, second]) seedMember(engine.state, person(id), rolePresets.reviewer);
-  seedMember(engine.state, person(merger), rolePresets.merger);
-  seedMember(engine.state, person(viewer), rolePresets.viewer);
-  const handler = commandHandler({
-    repository: { operation: (user, _team, _app, command) => engine.run(user, command, env()) },
-    identities: { verify: async token => person(token) },
-    origins: [],
-    publicConfig: { supabaseUrl: 'http://localhost', supabaseKey: 'anon', quota: defaultQuota },
-    onError: error => void console.error(error)
-  });
-  const named = placeholders(engine.state.root);
-  const side: Side = {
-    send: async (userId, command, operationId) => {
-      const response = await handler(
-        new Request(`http://localhost${base}/workspaces/${teamId}/${appId}/commands`, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${userId}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ ...command, operationId })
-        })
-      );
-      return named({ status: response.status, body: (await response.json()) as Sent });
-    },
-    head: ref =>
-      ref === trunkRef ? engine.state.head : (engine.state.tasks[ref.slice('tasks/'.length)]?.head ?? null),
-    preview: async prId => {
-      const { id, source, target } = engine.state.candidates[engine.state.prs[prId].candidateId!];
-      return { candidateId: id, expectedSource: source, expectedTarget: target };
-    }
-  };
-  return { side, engine };
 }
 
 /** 发到平台的一次请求。 */
@@ -463,17 +421,15 @@ async function platformEntry(policy: TeamMergePolicy, quota: QuotaSettings = def
   return { ...entry, side, callerOf, posted, answers, posts: () => posted.filter(({ method }) => method === 'POST') };
 }
 
-/** 一条命令：各边的版本标识不同，按那一边此刻的状态写。 */
+/** 一条命令：版本标识是服务端给的，按此刻的状态写。 */
 type Written = (side: Side) => Sent | Promise<Sent>;
-/** 两边同一段历史：同样的人发同样的命令，状态与正文都要相同。 */
+/** 与录下的同一段历史：同样的人发同样的命令，状态与正文都要相同。 */
 async function twins(policy: TeamMergePolicy = reviewPolicy, quota: QuotaSettings = defaultQuota) {
-  const old = oldEntry(policy, quota);
   const now = await platformEntry(policy, quota);
   unread = [...(recorded[expect.getState().currentTestName!] ?? [])];
-  /** 发一次，与录下的那一份比对；`operationId` 不给时每次新的。 */
+  /** 发一次，与旧入口录下的回答比对；`operationId` 不给时每次新的。 */
   const both = async (userId: string, written: Written, operationId = randomUUID()): Promise<Reply> => {
     const expected = nextRecorded();
-    expect(await old.side.send(userId, await written(old.side), operationId)).toEqual(expected);
     const received = await now.side.send(userId, await written(now.side), operationId);
     expect(received).toEqual(expected);
     return received;
@@ -484,7 +440,7 @@ async function twins(policy: TeamMergePolicy = reviewPolicy, quota: QuotaSetting
     expect(status, JSON.stringify(body)).toBe(200);
     return body;
   };
-  return { old, now, both, done };
+  return { now, both, done };
 }
 type Twins = Awaited<ReturnType<typeof twins>>;
 
@@ -501,7 +457,7 @@ let versions = 0;
 beforeEach(() => {
   versions = 100;
 });
-/** 推送：分支还没有时登记它，起点是主干头；`before` 与 `after` 是分支头与新版本的内容。两边的版本标识相同。 */
+/** 推送：分支还没有时登记它，起点是主干头；`before` 与 `after` 是分支头与新版本的内容。版本标识与录下的相同。 */
 function push(userId: string, branch: string, before: Records, after: Records): Written {
   const id = `${branch}-v${++versions}`;
   return side => {
@@ -868,11 +824,10 @@ describe('走平台的命令（e2e 支持层的 teamCall）：与命令入口交
   it('交给用例的正文：合并的主干保护只有修订号与要不要保留批准，改主干保护没有之前的阶段；其余与命令入口相同', async () => {
     const at = await twins();
     await submitted(at);
-    /** 同一条命令：命令入口的正文，与 `teamCall()` 原样交回、没有补全的正文。 */
+    /** 同一条命令：旧入口录下的正文，与 `teamCall()` 原样交回、没有补全的正文。 */
     const bodies = async (userId: string, written: Written) => {
       const operationId = randomUUID();
       const entry = nextRecorded();
-      expect(await at.old.side.send(userId, await written(at.old.side), operationId)).toEqual(entry);
       const command = { ...(await written(at.now.side)), operationId };
       const given = await teamCall(at.now.callerOf(userId), deskPartition, command);
       expect([entry.status, given.status]).toEqual([200, 200]);
@@ -1417,11 +1372,10 @@ describe('走平台的命令被拒与重放（e2e 支持层的 teamCall）：与
     const at = await twins();
     const again = randomUUID();
     const command = push(owner, 'a', {}, start);
-    const frozen = new Map<Side, Sent>();
-    for (const side of [at.old.side, at.now.side]) frozen.set(side, await command(side));
-    const first = await at.both(owner, side => frozen.get(side)!, again);
+    const frozen = await command(at.now.side);
+    const first = await at.both(owner, () => frozen, again);
     expect(first.status).toBe(200);
-    expect(await at.both(owner, side => frozen.get(side)!, again)).toEqual(first);
+    expect(await at.both(owner, () => frozen, again)).toEqual(first);
     const [sent, replayed] = at.now.posts();
     expect(replayed).toEqual(sent);
   });

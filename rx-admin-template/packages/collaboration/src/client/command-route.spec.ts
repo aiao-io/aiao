@@ -15,7 +15,6 @@ import {
   type Command,
   type Commit,
   type DataRow,
-  type Identity,
   type PullRequest,
   type Records,
   type Resolution,
@@ -23,9 +22,8 @@ import {
   type Value
 } from '../model.js';
 import { readFailure } from '../read-source.js';
-import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { MemoryWorkspace, seedMember } from '../server/memory.testing.js';
+import { commitStoreOf } from '../server/admin-desk.testing.js';
 import { teamSchemaOf } from '../server/team-schema.js';
 import { deskMembers, priceUnit, TeamDesk, trunkRef } from '../server/team-server.testing.js';
 import type { TransportOutcome } from '../team-commands/errors.js';
@@ -862,7 +860,11 @@ describe('改变变更请求的状态：平台一步转换（P-E5）', () => {
   });
 });
 
-describe('一键合并因冲突或检查被拒：与命令入口的引擎（`governance.ts` 的 `mergeIntoMain()`）对同样的状态给出的拒绝相同', () => {
+/**
+ * 期望的拒绝都是原来执行一键合并的引擎对同样的状态给出的：两条路径并存时逐例跑过、与这里写的字面值相同，引擎随旧的执行路径删掉（E2-10）
+ * 之后不再重录。
+ */
+describe('一键合并因冲突或检查被拒：与原来的引擎对同样的状态给出的拒绝相同', () => {
   const row = (entity: string, fields: Record<string, Value>): DataRow => ({ entity, fields });
   const category = (name: string, description = '说明') => row('AssetCategory', { name, description });
   const asset = (name: string, fields: Record<string, Value> = {}) =>
@@ -872,26 +874,9 @@ describe('一键合并因冲突或检查被拒：与命令入口的引擎（`gov
   const without = (records: Records, id: string): Records =>
     Object.fromEntries(Object.entries(records).filter(([key]) => key !== id));
 
-  /** 两边各有一个内容相同的工作台：平台的内存命令入口，与命令入口的引擎（内存存储）；分支上的版本两边标识相同。 */
-  async function twins() {
+  /** 无需审核的工作台：合并者一键合并，换错误要读的几条记录从平台此刻的提交与主干推导。 */
+  async function bench() {
     const at = await scene({ policy: direct, userId: merger, schema: assetSchema });
-    const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
-    let serial = 0;
-    const env = () => ({ now: Date.UTC(2026, 11, 22), id: () => `engine-${++serial}` });
-    const engine = MemoryWorkspace.create(
-      {
-        teamId: 'acme',
-        appId: 'admin',
-        name: workspace.name,
-        bootstrapKey: 'seed',
-        admin: person(admin),
-        schema: assetSchema,
-        protection: 'none'
-      },
-      env()
-    );
-    seedMember(engine.state, person(merger), rolePresets.merger);
-    const run = (userId: string, command: object) => engine.run(person(userId), at.keyed(command), env());
     const oneStep = (branch: string) => ({
       type: 'merge_branch',
       taskId: branch,
@@ -899,45 +884,37 @@ describe('一键合并因冲突或检查被拒：与命令入口的引擎（`gov
       description: '',
       expectedSource: `${branch}-1`
     });
-    /** 两边各从主干头开一条同名分支，推送一个把 `before` 改成 `after` 的版本。 */
+    /** 从主干头开一条分支，推送一个把 `before` 改成 `after` 的版本。 */
     const push = async (userId: string, branch: string, before: Records, after: Records) => {
-      const changes = diffAssets(before, after);
-      const versionOn = (parent: string) =>
-        taskCommit({ id: `${branch}-1`, parent, authorId: userId, message: branch, changes });
-      const record = parseCommitExchangeRecord(versionOn(at.desk.head(trunkRef)!));
-      await at.desk.push(userId, `tasks/${branch}`, null, [record]);
-      const { head } = engine.state;
-      await run(userId, { type: 'task', id: branch, name: branch, expectedHead: head });
-      const commits = [versionOn(head)];
-      await run(userId, { type: 'upload', register: null, taskId: branch, expectedHead: head, commits });
+      const commit = taskCommit({
+        id: `${branch}-1`,
+        parent: at.desk.head(trunkRef)!,
+        authorId: userId,
+        message: branch,
+        changes: diffAssets(before, after)
+      });
+      await at.desk.push(userId, `tasks/${branch}`, null, [parseCommitExchangeRecord(commit)]);
     };
-    /** 两边各推送一条分支并合并进主干。 */
+    /** 推送一条分支并合并进主干。 */
     const land = async (branch: string, before: Records, after: Records) => {
       await push(admin, branch, before, after);
-      await run(admin, oneStep(branch));
       const { path, body } = await teamRequestOf(at.keyed(oneStep(branch)) as TeamCommand, {});
       await at.desk.post(admin, path, body);
     };
-    // 内容从引擎的存储推导：浏览器经只读投影读（`reader.ts` 的 `issueRecords()`），推导是同一份代码
+    // 浏览器经只读投影读（`reader.ts` 的 `issueRecords()`），推导是同一份代码
     at.reads.issueRecords.mockImplementation(async (_workspace, source, ids, unique = []) => {
-      const { head, root } = engine.state;
+      const trunk = { head: at.desk.head(trunkRef)!, root: at.root };
       const query = { schema: assetSchema, ids, unique };
-      return { schema: assetSchema, ...(await locatedIssues(engine.store, { head, root }, source, query)) };
+      return { schema: assetSchema, ...(await locatedIssues(await commitStoreOf(at.desk), trunk, source, query)) };
     });
-    /** 对同一条分支一键合并，两边各自的拒绝：先是去向交出的，再是引擎的。 */
-    const refusals = async (branch: string) => {
-      const command = at.keyed(oneStep(branch));
-      const failures = [
-        await failureOf(at.route.send(workspace, command)),
-        await failureOf(engine.run(person(merger), command, env()))
-      ];
-      return failures.map(failure => {
-        if (!(failure instanceof CollaborationError)) throw failure;
-        const { code, message, details } = failure;
-        return { code, message, details };
-      });
+    /** 一键合并一条分支，交出的拒绝。 */
+    const refusalOf = async (branch: string) => {
+      const failure = await failureOf(at.route.send(workspace, at.keyed(oneStep(branch))));
+      if (!(failure instanceof CollaborationError)) throw failure;
+      const { code, message, details } = failure;
+      return { code, message, details };
     };
-    return { at, push, land, refusals };
+    return { at, push, land, refusalOf };
   }
 
   const conflict = { code: 'conflict', message: '与主干有同字段冲突：先更新分支，再合并到主干' };
@@ -1034,14 +1011,12 @@ describe('一键合并因冲突或检查被拒：与命令入口的引擎（`gov
   ];
 
   it.each(rows.map(given => [given.name, given] as const))('%s', async (_name, { mine, theirs, read, refusal }) => {
-    const { at, push, land, refusals } = await twins();
+    const { at, push, land, refusalOf } = await bench();
     await land('seed', {}, start);
     await push(merger, 'mine', start, mine);
     await land('theirs', start, theirs);
     const trunk = at.desk.head(trunkRef);
-    const [routed, reference] = await refusals('mine');
-    expect(reference).toEqual(refusal);
-    expect(routed).toEqual(refusal);
+    expect(await refusalOf('mine')).toEqual(refusal);
     // 清单与记录在同一次读取里，只读平台点到的几条
     expect(at.reads.issueRecords).toHaveBeenCalledExactlyOnceWith(workspace, 'mine-1', read);
     expect(at.posts()).toHaveLength(1);
@@ -1146,43 +1121,37 @@ describe('一键合并因冲突或检查被拒：与命令入口的引擎（`gov
   ];
 
   it.each(repeated.map(given => [given.name, given] as const))('取值重复：%s', async (_name, given) => {
-    const { at, push, land, refusals } = await twins();
+    const { at, push, land, refusalOf } = await bench();
     await land('seed', {}, start);
     await push(merger, 'mine', start, given.mine);
     await land('theirs', start, given.theirs);
-    const [routed, reference] = await refusals('mine');
     const refusal = { ...checks, details: { checkCount: given.checks.length, checks: given.checks } };
-    expect(reference).toEqual(refusal);
-    expect(routed).toEqual(refusal);
+    expect(await refusalOf('mine')).toEqual(refusal);
     const asked = given.asked.map(entityId => ({ entity: given.entity ?? 'AssetCategory', entityId, field: 'name' }));
     expect(at.reads.issueRecords).toHaveBeenCalledExactlyOnceWith(workspace, 'mine-1', given.read ?? [], asked);
   });
 
   it('取值重复的超过 100 处：总数照样少算排在第一的那条，列出其后的 100 条', async () => {
-    const { push, land, refusals } = await twins();
+    const { push, land, refusalOf } = await bench();
     await land('seed', {}, start);
     const ids = Array.from({ length: 120 }, (_, index) => `n${String(index).padStart(3, '0')}`);
     await push(merger, 'mine', start, { ...start, ...Object.fromEntries(ids.map(id => [id, category('平板')])) });
-    const [routed, reference] = await refusals('mine');
-    expect(reference).toEqual({
+    expect(await refusalOf('mine')).toEqual({
       ...checks,
       details: { checkCount: 119, checks: ids.slice(1, 101).map(named('AssetCategory', '平板')) }
     });
-    expect(routed).toEqual(reference);
   });
 
   it('已知的差异（检查语料里的 first-holder）：取值重复时平台说的是分支改到的那条，引擎说的是标识排在后面的那条；两边都拦、说明相同', async () => {
-    const { push, land, refusals } = await twins();
+    const { push, land, refusalOf } = await bench();
     await land('seed', {}, start);
     await push(merger, 'mine', start, { ...start, a1: category('电脑') });
     const place = { field: 'name', entity: 'AssetCategory', title: '电脑', message: '名称必须唯一' };
-    const refusedAt = (recordId: string) => ({
+    // 引擎当时说的是 c1，其余相同
+    expect(await refusalOf('mine')).toEqual({
       ...checks,
-      details: { checkCount: 1, checks: [{ recordId, ...place }] }
+      details: { checkCount: 1, checks: [{ recordId: 'a1', ...place }] }
     });
-    const [routed, reference] = await refusals('mine');
-    expect(reference).toEqual(refusedAt('c1'));
-    expect(routed).toEqual(refusedAt('a1'));
   });
 });
 
