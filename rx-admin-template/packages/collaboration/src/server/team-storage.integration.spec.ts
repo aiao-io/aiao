@@ -1955,6 +1955,36 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     expect(Object.entries(most).filter(([type, count]) => count > statementLimits[type])).toEqual([]);
   });
 
+  /**
+   * 只走 Admin 命令入口的普通命令同样算条数（连同开始与提交）：部署验收要求它们经 Edge Function 的服务端 p95 不超过 50 毫秒
+   * （ADMIN-US-217 AC#6）。
+   */
+  const adminStatementLimits = { thread: 18, reply: 16, resolve_thread: 15, subscribe: 12, read_notice: 11 };
+
+  it('只走 Admin 命令入口的普通命令也一条语句读好工作台：一次尝试发出的语句不超过写明的条数，都没有重来', async () => {
+    const bench = await raceBench('admin-statements');
+    const { merge } = await submitted(bench, 'pr');
+    const counts: Record<string, number> = {};
+    const send = async (caller: Identity, order: AdminOrder) => {
+      const before = bench.attempts.length;
+      await bench.admin(caller, order);
+      expect(bench.attempts.length - before, order.type).toBe(1);
+      counts[order.type] = bench.attempts[before].length;
+    };
+    const anchor = { prId: 'pr', candidateId: merge.candidateId, recordId: null, field: null };
+    await send(reviewer, { type: 'thread', id: 'asked', ...anchor, body: '说清楚', required: true, mentions: [] });
+    await send(editor, { type: 'reply', threadId: 'asked', body: '好', mentions: [] });
+    await send(reviewer, { type: 'resolve_thread', threadId: 'asked', resolved: true, expectedRevision: 1 });
+    await send(viewer, { type: 'subscribe', prId: 'pr', subscribed: true });
+    const { rows } = await db.pool.query<{ id: string }>(
+      'SELECT id FROM admin_private.notifications WHERE team_id = $1 AND app_id = $2 AND user_id = $3 LIMIT 1',
+      [bench.partition.teamId, bench.partition.appId, editor.id]
+    );
+    await send(editor, { type: 'read_notice', id: rows[0].id });
+    const over = Object.entries(adminStatementLimits).filter(([type, limit]) => counts[type] > limit);
+    expect(over.map(([type, limit]) => `${type}: ${counts[type]} > ${limit}`)).toEqual([]);
+  });
+
   it('只走 Admin 命令入口的命令取锁的先后同走平台的命令：移交、接替与讨论也都先改 pull_meta，再写分支状态与讨论', async () => {
     const bench = await raceBench('admin-order');
     const { merge } = await submitted(bench, 'pr');

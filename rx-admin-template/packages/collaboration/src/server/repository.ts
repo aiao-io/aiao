@@ -19,12 +19,13 @@ import { unavailable, unavailableReason } from './availability.js';
 import { bootstrap, type EngineOptions } from './engine.js';
 import { setQuotaAction } from './input.js';
 import { PgCommitStore } from './pg-store.js';
-import { PgWorkspaceLoader, PgWorkspaceWriter, type Queryable } from './pg-workspace.js';
+import { PgWorkspaceWriter, type Queryable } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
 import { deploySchema } from './schema-deploy.js';
 import { RetryCommand } from './scope.js';
 import { runCommand } from './service.js';
 import type { CommandStore } from './store.js';
+import { pgAdminAppStore } from './team-app-store.js';
 import { teamUnavailableReason } from './team-errors.js';
 import { teamSchemaOf } from './team-schema.js';
 
@@ -429,7 +430,8 @@ export class CollaborationRepository {
     });
     const store: CommandStore = {
       commits: new PgCommitStore(client, teamId, appId, user.id),
-      loader: new PgWorkspaceLoader(client, teamId, appId),
+      // 空的范围：工作台一条语句读好，取锁的读与其余各行照旧逐条去读
+      loader: pgAdminAppStore(client).loader({ teamId, appId }, {}),
       save: (changes, effects, at) => writer.save(changes, effects, at)
     };
     return runCommand(store, user, command, { now: Date.now(), id: newId }, this.options);
