@@ -411,6 +411,33 @@ describe('建 PR、掌舵人、回避、合并阻塞与重放（T12）', () => {
     expect(error.details['problem']).toBe('excluded_reviewer');
   });
 
+  it('在当前预览上手动填写过取值的人不能批准它，照常可以退回修改（C05 修订第 ① 项：第四类只拦批准与撤销）', async () => {
+    const { desk } = await adminDesk();
+    await register(desk, owner, 'a', [[category('insert', 'shared-1', { name: 'mine' })]]);
+    await submit(desk, owner, 'a');
+    await register(desk, colleague, 'b', [[category('insert', 'shared-1', { name: 'theirs' })]]);
+    const other = await submit(desk, colleague, 'b');
+    await desk.post(admin, 'pulls/pr-b/approve-merge', {
+      candidateId: other.candidate.candidateId,
+      expectedRevision: 0,
+      expectedSourceHead: other.candidate.source,
+      expectedTargetHead: other.candidate.target
+    });
+    const revision = async () => (await desk.get<{ pull: TeamPull }>(merger, 'pulls/pr-a')).pull.revision;
+    const location = { namespace: 'assets', entity: 'AssetCategory', entityId: 'shared-1', field: null };
+    const { candidateId } = await desk.post<TeamCandidate>(merger, 'pulls/pr-a/candidates', {
+      expectedRevision: await revision(),
+      resolutions: [{ ...location, choice: 'custom', value: { name: 'ours' } }]
+    });
+    const review = { candidateId, expectedRevision: 0 };
+    const error = await teamRejection(desk.post(merger, 'pulls/pr-a/reviews', { ...review, verdict: 'approve' }));
+    expect(error.code).toBe('forbidden');
+    const sentBack = { ...review, verdict: 'request_changes', reason: '名称再核对' };
+    await desk.post(merger, 'pulls/pr-a/reviews', sentBack);
+    const reviews = await desk.database.transaction(store => store.readReviews(desk.partition, 'pr-a'));
+    expect(reviews).toEqual([expect.objectContaining({ reviewerId: merger, verdict: 'request_changes' })]);
+  });
+
   it('未解决的必须处理讨论拦着合并（ext:required_thread）；读 PR 时照样列出、不抛错', async () => {
     const { desk, admin: state } = await adminDesk(direct);
     await register(desk, owner, 'a');

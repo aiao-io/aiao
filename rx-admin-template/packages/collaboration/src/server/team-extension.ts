@@ -421,19 +421,16 @@ async function adminChecksCount(
   return (await adminChecksOf(reads, partition, schema, delta, options.checks)).length;
 }
 
-/** 回避名单：分支的当前与历任所有者、版本作者，以及当前候选里手动填写过取值的生成者。 */
+/**
+ * 回避名单：分支的当前与历任所有者、版本作者。名单上的人不能批准、退回修改与撤销阻塞意见。当前预览里手动填写过取值的生成者不列进来：平台
+ * 自己不让他批准与撤销，退回修改他照常可以（契约 C05 修订第 ① 项的第四类）。
+ */
 async function excludedReviewers(
-  context: TeamPullHookContext<AdminAppStore>,
-  pull: TeamPull,
-  candidate: TeamCandidate | null
+  { app, partition }: TeamPullHookContext<AdminAppStore>,
+  pull: TeamPull
 ): Promise<string[]> {
-  const { app, partition } = context;
-  const task = await taskOf(app, partition, branchOf(pull.sourceRef));
-  const manual =
-    candidate !== null && candidate.resolutions.some(resolution => resolution.choice === 'custom') ?
-      [candidate.createdBy]
-    : [];
-  return [...new Set([task.ownerId, ...task.pastOwners, ...task.versionAuthors, ...manual])];
+  const { ownerId, pastOwners, versionAuthors } = await taskOf(app, partition, branchOf(pull.sourceRef));
+  return [...new Set([ownerId, ...pastOwners, ...versionAuthors])];
 }
 
 // ———————————————————————————————————————— afterCommand ————————————————————————————————————————
