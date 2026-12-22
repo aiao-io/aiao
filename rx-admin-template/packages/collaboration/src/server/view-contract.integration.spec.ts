@@ -1,22 +1,22 @@
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Records } from '../model.js';
 import {
   assertCapturable,
   capturing,
   changesOf,
   golden,
-  goldenContext,
   of,
   readAs,
   recordId,
   Session,
   version,
   workbench,
-  type Bench
+  type Bench,
+  type GoldenContext
 } from './command-golden.testing.js';
-import { CollaborationRepository } from './repository.js';
+import { compositeGoldenContext, handlerFetch } from './team-golden-path.testing.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -150,7 +150,7 @@ function merge(a: Shape | null, b: Shape): Shape {
 }
 
 /** 有数据的工作台：两条分支、送审、批准、讨论与回复、提及管理员、合并一次，另一条还在审核中。 */
-async function seeded(context: ReturnType<typeof goldenContext>) {
+async function seeded(context: GoldenContext) {
   const bench = await workbench(context, {
     slug: 'contract',
     people: [
@@ -291,7 +291,7 @@ function mapShape(value: unknown): Shape {
 }
 
 /**
- * 阶段 C 与金样之间有意的差异（同 `lifted-commands.integration.spec.ts` 的差异项）：平台的合并单元多于一个时共用一个事务标识（构建计划
+ * 阶段 C 与金样之间有意的差异（同 `team-commands.integration.spec.ts` 的差异项）：平台的合并单元多于一个时共用一个事务标识（构建计划
  * F3、C13），读取函数交出的合并版本单元里 `transaction_id` / `transactionId` 由只有 null 变成 null 或文本。核对时先确认金样在那个位置确实
  * 是旧值，再换成新值整体比对。
  */
@@ -323,6 +323,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  vi.unstubAllGlobals();
   await db?.stop();
 });
 
@@ -358,7 +359,8 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
   });
 
   it('读取路径的目录、列、权限与读取函数的结构与金样相同', { timeout: 300_000 }, async () => {
-    const context = goldenContext(db, new CollaborationRepository(db.pool));
+    const context = compositeGoldenContext(db, db.pool);
+    vi.stubGlobal('fetch', handlerFetch(context.handler));
     const seed = await seeded(context);
     const listed = await catalog(db.pool);
     const reads = readsOf(seed);

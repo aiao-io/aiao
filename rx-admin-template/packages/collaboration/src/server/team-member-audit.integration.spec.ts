@@ -7,6 +7,8 @@ import type { Command, Identity, MemberAction, Permission } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { memberAuditFields } from './audit-details.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, inviteLifetime } from './team-members.testing.js';
@@ -15,7 +17,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 /**
  * 成员与邀请命令写下的审计、通知、修订号与广播的金样（ADMIN-US-290 阶段 M 的 AC#4 判据，构建计划 T1、T5）。
  *
- * 金样 `team-member-audit.golden.json` 在阶段 M 改动任何东西之前，经当时的命令入口（Admin 引擎，`repository.operation()`）录下：邀请、重发、
+ * 金样 `team-member-audit.golden.json` 在阶段 M 改动任何东西之前，经当时的命令入口（Admin 引擎，`commands.operation()`）录下：邀请、重发、
  * 撤销；邀请后接受；两名管理者时邀请后拒绝；另一名管理者改角色；同样的权限再提交一次；移出名下有分支与进行中变更请求的成员；移出已停用
  * 的成员；名下有遗留时自己退出；重复接受与重复拒绝；自己把权限清空。每一步记下它写进审计的事件、写进通知表的通知（类别、收件人、详情）、
  * 版本行的修订号与审计条数的增量、回执条数的增量，以及从 `realtime.messages` 读到的广播（当时在 `collab:<团队>:<应用>` 上）。标识、操作 ID、时刻与序号换成占位，
@@ -42,6 +44,7 @@ const goldenFile = new URL('./team-member-audit.golden.json', import.meta.url);
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 /** 用例里的一个人：角色名（金样里的占位）与登录身份。 */
 interface Person extends Identity {
@@ -205,7 +208,7 @@ async function pushedBranch(bench: Bench, who: Person, name: string): Promise<st
   const id = randomUUID();
   bench.labels.set(id, `<branch:${name}>`);
   const op = (data: Record<string, unknown>) =>
-    repository.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as Command);
+    commands.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as Command);
   const parent = await sharedHead(bench);
   await op({ type: 'task', id, name, expectedHead: parent });
   await op({
@@ -236,7 +239,7 @@ async function submittedRequest(bench: Bench, who: Person, taskId: string): Prom
     'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
     [...scope(bench), `tasks/${taskId}`]
   );
-  await repository.operation(who, bench.teamId, bench.appId, {
+  await commands.operation(who, bench.teamId, bench.appId, {
     operationId: randomUUID(),
     type: 'submit',
     id,
@@ -634,6 +637,7 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-member-golden' });
   pool = db.pool;
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
 }, 120_000);
 
 afterAll(async () => {

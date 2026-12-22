@@ -7,7 +7,6 @@
 import { TeamPullClient } from '@aiao/rx-plugin-team';
 import { teamCommitHandler, type TeamCommitVerifier } from '@aiao/rx-plugin-team/server';
 import { SupabaseJwtError } from '@aiao/supabase-jwt';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type pg from 'pg';
 import { CommandRoute } from '../client/command-route.js';
 import { requestBodyLimit } from '../commit.js';
@@ -27,6 +26,7 @@ import {
   type Sending
 } from './command-golden.testing.js';
 import { compositeHandler } from './composite-handler.js';
+import { noSupabase } from './entry-commands.testing.js';
 import { defaultQuota } from './quota.js';
 import { pgReads } from './reads.testing.js';
 import { CollaborationRepository } from './repository.js';
@@ -46,13 +46,6 @@ const verifierOf = (tokens: ReadonlyMap<string, Identity>): TeamCommitVerifier =
     return { sub: found.id };
   }
 });
-
-/** 推送与查回执都不经 supabase-js，平台的上传客户端却必填：用到了就报错。 */
-const noSupabase = {
-  rpc: () => {
-    throw new Error('commands never go through supabase-js');
-  }
-} as unknown as SupabaseClient;
 
 /** 一条命令写下的审计，按先后；重发时是第一次写下的。 */
 async function auditOf(pool: pg.Pool, bench: Bench, operationId: string): Promise<Audit[]> {

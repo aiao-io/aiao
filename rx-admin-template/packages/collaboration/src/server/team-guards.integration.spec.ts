@@ -1,9 +1,9 @@
 /**
- * 平台命令在写之前的 Admin 守卫在 PostgreSQL 上（ADMIN-US-290 阶段 E2，T19）：上移命令金样的每个场景照走一遍，每一步在经阶段 C 的命令
- * 入口执行之前，先在平台命令用的那种事务（`adminTeamDatabase()`）里照平台的钩子那样跑一次 `guardPullCommand()`——Admin 存储是平台只读
+ * 平台命令在写之前的 Admin 守卫在 PostgreSQL 上（ADMIN-US-290 阶段 E2，T19）：走平台的命令的金样每个场景照走一遍，每一步在经组合入口
+ * 执行之前，先在平台命令用的那种事务（`adminTeamDatabase()`）里照平台的钩子那样跑一次 `guardPullCommand()`——Admin 存储是平台只读
  * 的那一种，写入或加锁的语句根本发不出去。守卫拒绝、或请求在到钩子之前就被翻译与平台的解析拒绝时，命令入口随后的回答必须是同一个错误码、
  * 说明与详情；守卫放行时，它读到的状态经暂存交到可写的存储上，命令入口只能成功，或以守卫之外的那几种原因拒绝（`team-guards.testing.ts` 的
- * `afterGuards`）。
+ * `afterGuards`）。命令入口的回答本身由金样核对（`team-commands.integration.spec.ts`）。
  */
 import type { TeamPull, TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
 import {
@@ -13,16 +13,16 @@ import {
   type TeamPullStore
 } from '@aiao/rx-plugin-team/server';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CollaborationError } from '../model.js';
 import type { TeamRequestFacts } from '../team-commands/request.js';
-import { goldenContext, of, Session, workbench, type Answer, type GoldenContext } from './command-golden.testing.js';
+import { of, Session, workbench, type Answer, type GoldenContext } from './command-golden.testing.js';
 import { scenarios } from './command-scenarios.testing.js';
-import { CollaborationRepository } from './repository.js';
 import type { AdminCommandStore } from './team-app-store.js';
 import { adminTeamDatabase } from './team-database.js';
 import { adminErrorOf } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
+import { compositeGoldenContext, handlerFetch } from './team-golden-path.testing.js';
 import { guardPullCommand, rulesOf } from './team-guards.js';
 import { afterGuards, checkOf, refusedBeforeHook, targetOf } from './team-guards.testing.js';
 import { startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -32,10 +32,12 @@ let context: GoldenContext;
 
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-guards' });
-  context = goldenContext(db, new CollaborationRepository(db.pool));
+  context = compositeGoldenContext(db, db.pool);
+  vi.stubGlobal('fetch', handlerFetch(context.handler));
 }, 120_000);
 
 afterAll(async () => {
+  vi.unstubAllGlobals();
   await db?.stop();
 });
 
@@ -173,8 +175,8 @@ class GuardedSession extends Session {
   }
 }
 
-describe('平台命令的守卫在 PostgreSQL 上：只读，与阶段 C 的命令入口逐步相同', () => {
-  it('上移命令金样的每一步，守卫给出的拒绝就是命令入口的拒绝', { timeout: 900_000 }, async () => {
+describe('平台命令的守卫在 PostgreSQL 上：只读，与命令入口逐步相同', () => {
+  it('走平台的命令的金样每一步，守卫给出的拒绝就是命令入口的拒绝', { timeout: 900_000 }, async () => {
     const compared: string[] = [];
     const earlier: string[] = [];
     for (const scenario of scenarios) {

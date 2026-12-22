@@ -14,6 +14,8 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
 import { joinTeam } from './team-members.testing.js';
 import {
@@ -31,6 +33,7 @@ import {
  */
 let db: TestDatabase;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 let schema: SchemaManifest;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
@@ -52,7 +55,7 @@ const op = (
   data: Record<string, unknown>,
   workspace: Workspace = deployed,
   operationId: string = randomUUID()
-) => repository.operation(actor, workspace.teamId, workspace.appId, { operationId, ...data } as Command);
+) => commands.operation(actor, workspace.teamId, workspace.appId, { operationId, ...data } as Command);
 const failure = (work: Promise<unknown>) =>
   work.then(
     () => undefined,
@@ -189,6 +192,7 @@ beforeAll(async () => {
     JSON.parse(await readFile(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
   );
   repository = new CollaborationRepository(db.pool);
+  commands = entryCommands(db.pool);
   for (const workspace of [deployed, second])
     await repository.initialize({
       ...workspace,

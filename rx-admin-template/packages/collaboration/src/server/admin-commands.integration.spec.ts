@@ -18,16 +18,18 @@ import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
 import { rewriteAsLegacyMerge } from './legacy-shape-fixture.js';
+import type { CommandExecutor } from './local-commands.js';
 import { teamRefLockKey } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
 import { pgReads } from './reads.testing.js';
 import { adminTrunk, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
-import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
-import { adminTeamExtension } from './team-extension.js';
+import { pgAdminAppStore, type AdminCommandStore } from './team-app-store.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
 import { carriesMergedMessage } from './team-rules.js';
+import { sideDataExtension } from './team-side-data.testing.js';
 import { onPlatform, TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -37,15 +39,15 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * `insertCommits()`、接替时进行中的变更请求经 `retargetTeamPull()` 改指），按平台的锁顺序只锁用到的行：
  * - 分支登记、另存、改名、归档、恢复、删除、移交、讨论、订阅与通知照旧，搬走的表不在；
  * - 接替：进行中的变更请求改指接替分支，平台清掉候选与自动合并、记一条 `retarget` 审计，`pull_meta` 的修订号加一，Admin 记接替审计与比对；
- * - 上移命令经平台引擎执行（阶段 C 的 S5，`lifted-commands.ts`）：以协作专用角色送审，平台的行与附表、Admin 的审计与回执都写得进；
+ * - 走平台的命令经平台的命令入口：以协作专用角色送审，平台的行与附表、Admin 的审计都写得进；
  * - 锁（T19）：调整一名成员的权限不等别人的 Admin 专属命令（D-43 第 5 项：治理行与全部成员行的共享锁不在了），只等锁了这名成员的命令；
  *   归档等团队行；归档与同一分支的推送、讨论与同一变更请求的合并、接替与合并都串行、不成死锁（降级与审核、改主干保护与调整权限在
  *   `team-members.integration.spec.ts`）。
- * 变更请求、推送与合并多数经平台的引擎函数造（`team-storage.testing.ts`，不经命令入口的上移命令，只看 Admin 专属命令）。
+ * 变更请求、推送与合并多数经平台的引擎函数造（`team-storage.testing.ts`，不经命令入口，只看 Admin 专属命令）。
  */
 let db: TestDatabase;
 let service: pg.Pool;
-let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('admin-commands-admin');
@@ -54,7 +56,7 @@ const editor = person('admin-commands-editor');
 const reviewer = person('admin-commands-reviewer');
 const merger = person('admin-commands-merger');
 const people = [admin, owner, editor, reviewer, merger];
-const extension = adminTeamExtension({ quota: defaultQuota }).sideData;
+const extension = sideDataExtension({ quota: defaultQuota });
 
 const category = (entityId: string, name: string): BenchUnit => ({
   unitId: randomUUID(),
@@ -89,9 +91,9 @@ async function workbench(protection: 'none' | 'review' = 'review') {
 }
 type Workbench = Awaited<ReturnType<typeof workbench>>;
 
-/** 经 Admin 的命令入口执行一条命令。 */
+/** 执行一条命令：Admin 专属命令经 Admin 的命令入口，走平台的经平台的命令入口，都以协作专用角色连接。 */
 const op = (space: Workbench, who: Identity, data: Record<string, unknown>, operationId: string = randomUUID()) =>
-  repository.operation(who, space.partition.teamId, space.partition.appId, { operationId, ...data } as Command);
+  commands.operation(who, space.partition.teamId, space.partition.appId, { operationId, ...data } as Command);
 
 /** 以迁移所有者读。 */
 async function rows<T extends pg.QueryResultRow>(sql: string, values: unknown[]): Promise<T[]> {
@@ -122,7 +124,7 @@ async function pushedBranch(space: Workbench, who: Identity, taskId = randomUUID
  * 在一个开着的事务里执行一段平台命令（绑在这个事务上的平台存储，带 PostgreSQL Admin 存储），不提交：返回 `commit` 与 `rollback`。
  * 用来让平台的上传、合并或成员命令持着它的锁，看另一条命令是否等在后面。
  */
-async function holdPlatform(work: (database: TeamPullDatabase<AdminAppStore>) => Promise<unknown>) {
+async function holdPlatform(work: (database: TeamPullDatabase<AdminCommandStore>) => Promise<unknown>) {
   const client = await service.connect();
   await client.query('BEGIN');
   await client.query('SET LOCAL lock_timeout = 8000');
@@ -178,7 +180,7 @@ const outcomeWithin = (pending: Promise<unknown>, ms: number) =>
     new Promise<'pending'>(resolve => setTimeout(() => resolve('pending'), ms))
   ]);
 
-const contextOf = (database: TeamPullDatabase<AdminAppStore>, partition: TeamCommitPartition, userId: string) => ({
+const contextOf = (database: TeamPullDatabase<AdminCommandStore>, partition: TeamCommitPartition, userId: string) => ({
   database,
   extension,
   userId,
@@ -193,7 +195,7 @@ beforeAll(async () => {
   await db.pool.query(await servicePasswordStatement(password));
   service = new pg.Pool({ ...db.connection, user: serviceRole, password, max: 8 });
   service.on('error', () => undefined);
-  repository = new CollaborationRepository(service);
+  commands = entryCommands(service, { reads: db.pool });
 }, 180_000);
 afterAll(async () => {
   await service?.end().catch(() => undefined);
@@ -466,7 +468,7 @@ describe('Admin 专属命令读写 rx_team 与附表（构建计划 §4.5，T18�
     expect(await space.bench.head(`tasks/${nextId}`)).toBe(replay.commitId);
   });
 
-  it('上移命令经平台引擎执行（阶段 C 的 S5）：协作专用角色送审，平台建出客户端选定标识的 PR 与候选，pull_meta 按 Admin 的编号，审计与回执照旧', async () => {
+  it('走平台的命令经平台的命令入口执行：协作专用角色送审，平台建出客户端选定标识的 PR 与候选，pull_meta 按 Admin 的编号，审计照旧', async () => {
     const space = await workbench();
     const branch = await pushedBranch(space, owner);
     const [before] = await rows<{ revision: string }>(
@@ -607,11 +609,15 @@ describe('锁：平台的锁顺序，只锁用到的成员行（构建计划 §6
     await upload.commit();
     await expect(archive).resolves.toBeDefined();
     expect(await space.bench.head(`tasks/${branch.taskId}`)).toBe(commit.commitId);
-    await expect(space.bench.push(owner.id, branch.taskId, [category(randomUUID(), '归档之后')])).rejects.toMatchObject(
-      {
-        code: 'state'
-      }
-    );
+    const late = space.bench.draft(owner.id, commit.commitId, [category(randomUUID(), '归档之后')]);
+    const pushed = op(space, owner, {
+      type: 'upload',
+      register: null,
+      taskId: branch.taskId,
+      expectedHead: commit.commitId,
+      commits: [serializeCommitExchangeRecord(late)]
+    });
+    await expect(pushed).rejects.toMatchObject({ code: 'state' });
   });
 
   it('讨论等同一变更请求在途的合并（变更请求行），接替等在途的合并（团队行）；合并提交之后两条都以 state 拒绝，不成死锁', async () => {

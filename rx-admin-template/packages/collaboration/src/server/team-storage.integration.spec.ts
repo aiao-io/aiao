@@ -1485,28 +1485,6 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     expect(orders.slice(-2)).toEqual([all, all]);
   });
 
-  it('两个命令入口都开着时，同一条分支上的两次推送取锁的先后相反（平台先锁引用，阶段 C 的包装先锁 pull_meta）：死锁由数据库解开，输的一方重来，只有一次推送成功', async () => {
-    const bench = await raceBench('both');
-    await drafted(bench, 'pr');
-    const [direct, wrapped] = [await pushOf(bench, 'pr'), await pushOf(bench, 'pr')];
-    const before = bench.attempts.length;
-    // 平台的推送停在写版本的那一刻：引用已在手里，pull_meta 还没锁
-    const race = await raced(
-      { at: 'BEFORE INSERT ON rx_team.commits', when: `NEW.commit_id = '${direct.commits[0].commitId}'` },
-      () => bench.platform(editor, direct),
-      () => bench.admin(editor, wrapped)
-    );
-    expect(race.waitedFor).toBe('advisory');
-    // 哪一方被数据库选中撤销不一定：结局都是一方成功、另一方看到对方的头而分叉
-    const head = await headOf(bench, 'tasks/pr');
-    const settled = await Promise.allSettled([race.leading, race.trailing]);
-    expect([direct, wrapped].map(({ commits }) => commits[0].commitId)).toContain(head);
-    expect(settled.filter(({ status }) => status === 'fulfilled')).toMatchObject([{ value: { head } }]);
-    expect(settled.filter(({ status }) => status === 'rejected')).toMatchObject([{ reason: { code: 'diverged' } }]);
-    expect(bench.attempts.length - before).toBe(3);
-    expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 1, candidate_id: null });
-  });
-
   it('订阅与接收移交并发：两边加的订阅者都在', async () => {
     const bench = await raceBench('transfer-subscribe');
     await submitted(bench, 'pr');

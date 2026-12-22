@@ -5,6 +5,7 @@ import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type QuotaSettings } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
 import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
 import { joinTeam } from './team-members.testing.js';
@@ -28,6 +29,7 @@ const scoped = (space: { teamId: string; appId: string }) => [space.teamId, spac
 /** 一个新工作台，按给定的部署级配额：管理员加一名编辑者。 */
 async function workbench(quota: Partial<QuotaSettings>) {
   const repository = new CollaborationRepository(pool, { quota: { ...defaultQuota, ...quota } });
+  const commands = entryCommands(pool, { quota: { ...defaultQuota, ...quota } });
   const admin = person('quota-admin');
   const editor = person('quota-editor');
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，两名成员都登记为已验证
@@ -35,7 +37,7 @@ async function workbench(quota: Partial<QuotaSettings>) {
   const space = { teamId: randomUUID(), appId: 'assets' };
   await repository.initialize({ ...space, name: 'Quota', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
-    repository.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
+    commands.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
   // 成员经平台的成员与邀请命令加入（ADMIN-US-290 阶段 M）
   await joinTeam(pool, space.teamId, admin, editor, rolePresets.editor);
   return { repository, space, op, admin, editor };

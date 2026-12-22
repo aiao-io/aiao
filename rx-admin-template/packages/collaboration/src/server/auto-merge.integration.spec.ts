@@ -12,7 +12,9 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
 import { parseCommand } from './input.js';
+import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
 import { joinTeam, setTeamMember } from './team-members.testing.js';
 import { teamTables } from './team-tables.testing.js';
@@ -27,6 +29,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 /** 用例之间会复用同一个称呼：邮箱带上标识的前缀，在认证服务的用户表里唯一（auth.users.email 有唯一约束）。 */
 const person = (name: string): Identity => {
@@ -42,7 +45,7 @@ async function workbench(admin: Identity, others: readonly [Identity, readonly P
   await registerUsers(db, [admin, ...others.map(([who]) => who)]);
   await repository.initialize({ ...space, name: 'Auto merge', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
-    repository.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
+    commands.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
   // 成员与邀请动作经平台的 RPC（ADMIN-US-290 阶段 M）：管理员邀请、成员接受；调整权限同样经平台
   for (const [who, permissions] of others) await joinTeam(pool, space.teamId, admin, who, permissions);
   const member = (userId: string, permissions: readonly Permission[]) =>
@@ -216,6 +219,7 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-auto-merge' });
   pool = db.pool;
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
 }, 120_000);
 
 afterAll(async () => {
@@ -718,6 +722,8 @@ it('同字段改动、冲突选择变化和策略修订要求重新批准（ADMI
       [...scoped(bench.space), current.candidate_id]
     );
   };
+  // 选择指向预览里的冲突：先对着新主干重新生成，看到冲突再选
+  expect((await refresh([])).approval_base_id).toBeNull();
   expect((await refresh([{ key: `${id}/name`, choice: 'source' }])).approval_base_id).toBeNull();
   expect((await rejection(apply(pending.id, pending.taskId))).code).toBe('approval');
   await approve(pending.id, 1);
@@ -899,6 +905,8 @@ it('无冲突时沿用第一阶段批准，同字段冲突后两阶段都须重�
   await approve(bench, finalReviewer, pending.id);
 
   await consent('主干修改同一个字段', diffAssets(category('最初名称'), category('主干名称')));
+  // 选择指向预览里的冲突：先对着新主干重新生成，看到冲突再选
+  expect((await refreshPreview(bench, admin, pending.id)).approval_base_id).toBeNull();
   const refreshed = await refreshPreview(bench, admin, pending.id, [{ key: `${recordId}/name`, choice: 'source' }]);
   expect(refreshed.approval_base_id).toBeNull();
   expect((await rejection(approve(bench, finalReviewer, pending.id, 1))).code).toBe('stage');

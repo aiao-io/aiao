@@ -9,6 +9,8 @@ import { firstValueFrom } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Command, Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
+import { entryCommands } from '../server/entry-commands.testing.js';
+import type { CommandExecutor } from '../server/local-commands.js';
 import { pgReads } from '../server/reads.testing.js';
 import { CollaborationRepository } from '../server/repository.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
@@ -30,12 +32,13 @@ import { memoryStorage } from './team.testing.js';
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 const admin: Identity = { id: randomUUID(), email: 'team-exchange@example.test', verified: true };
 const teamId = randomUUID();
 const appId = 'assets';
 let root = '';
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
-const op = (data: Record<string, unknown>) => repository.operation(admin, teamId, appId, command(data));
+const op = (data: Record<string, unknown>) => commands.operation(admin, teamId, appId, command(data));
 const contextOf = (taskId: string): Context => ({ userId: admin.id, teamId, appId, taskId });
 /** 与浏览器同一条下载：每页至多 `limit` 个提交（给小页时也走一遍分页）。 */
 const download =
@@ -51,6 +54,7 @@ beforeAll(async () => {
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
   await registerUsers(db, [admin]);
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
   await repository.initialize({
     teamId,
     appId,
@@ -138,7 +142,7 @@ async function sharedRows() {
 async function upload(tasks: TeamTasks, context: Context) {
   const next = await tasks.nextUpload(context);
   if (!next) return undefined;
-  const result = await repository.operation(admin, teamId, appId, {
+  const result = await commands.operation(admin, teamId, appId, {
     type: 'upload',
     register: null,
     taskId: context.taskId,

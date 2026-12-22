@@ -16,7 +16,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Command, Identity } from '../model.js';
-import type { TeamCommand } from '../team-commands/families.js';
+import type { AdminCommandType, TeamCommand } from '../team-commands/families.js';
 import { teamRequestOf, type TeamCommandRequest, type TeamRequestFacts } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
 import { defaultQuota } from './quota.js';
@@ -66,8 +66,8 @@ export function tracedPool(pool: Pool): TracedPool {
 type WithoutOperation<C> = C extends unknown ? Omit<C, 'operationId'> : never;
 /** 走平台的一条命令，幂等键由驾驶补上。 */
 export type PlatformOrder = WithoutOperation<TeamCommand>;
-/** 走 Admin 命令入口的一条命令，幂等键由驾驶补上；十三种走平台的命令也能从这里发，走的是阶段 C 的包装。 */
-export type AdminOrder = WithoutOperation<Command>;
+/** 走 Admin 命令入口的一条命令，幂等键由驾驶补上。 */
+export type AdminOrder = WithoutOperation<Extract<Command, { type: AdminCommandType }>>;
 
 type Caller = Pick<Identity, 'id'>;
 

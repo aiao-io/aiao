@@ -5,6 +5,8 @@ import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Permission } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, rpcFailure, setTeamMember } from './team-members.testing.js';
@@ -21,6 +23,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 /** 工作台所在团队的频道（ADMIN-US-290 阶段 E1）。 */
@@ -33,7 +36,7 @@ async function workbench(admin: Identity, others: readonly [Identity, readonly P
   await registerUsers(db, [admin, ...others.map(([who]) => who)]);
   await repository.initialize({ ...space, name: 'Leave', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
-    repository.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
+    commands.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
   // 经平台的邀请与接受 RPC 加入；不是预设的组合先以查看者加入、再由管理员调整（`joinTeam()`）
   for (const [who, permissions] of others) await joinTeam(pool, space.teamId, admin, who, permissions);
   return { space, op };
@@ -135,6 +138,7 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-leave' });
   pool = db.pool;
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
 }, 120_000);
 
 afterAll(async () => {

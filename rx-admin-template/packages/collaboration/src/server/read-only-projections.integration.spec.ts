@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { permissions, type Command, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
 import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
 import { teamTables } from './team-tables.testing.js';
@@ -27,6 +29,7 @@ import {
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('guard-admin');
@@ -37,7 +40,7 @@ const own = { teamId, appId: 'assets' };
 
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 const op = (actor: Identity, data: Record<string, unknown>) =>
-  repository.operation(actor, own.teamId, own.appId, command(data));
+  commands.operation(actor, own.teamId, own.appId, command(data));
 
 /**
  * 三张开着行级安全、只有读策略的产品表：不是视图，不挂拒写触发器，由行级安全守住（AC#3）。ADMIN-US-290 阶段 C 起主干记录在平台的
@@ -163,6 +166,7 @@ beforeAll(async () => {
   // 授权函数按 GoTrue 维护的邮箱验证列判定：临时库没有 GoTrue，这里登记每个人（同 caller-grants 的集成用例）
   await registerUsers(db, [admin, reader, reviewer]);
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
   // AC#4 的数据库层部分：下面整条协作链路都经引擎以专用角色写私有表，跑在已加固的库上
   await repository.initialize({ ...own, name: 'Guard', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   await op(admin, { type: 'policy', stages: [], expectedVersion: 1 });

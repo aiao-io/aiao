@@ -12,6 +12,8 @@ import type { ChangeSet, Command, Commit, Identity, Records, Resolution } from '
 import { mergeRecords } from '../records.js';
 import { namespaceOf, systemFieldOf } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
+import { entryCommands } from '../server/entry-commands.testing.js';
+import type { CommandExecutor } from '../server/local-commands.js';
 import { pgReads } from '../server/reads.testing.js';
 import { CollaborationRepository } from '../server/repository.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
@@ -34,11 +36,12 @@ import { grantsSession, pgliteTeamFactory, teamIdentity } from './team-fixture.t
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 const admin: Identity = { id: randomUUID(), email: 'replay-parity@example.test', verified: true };
 const teamId = randomUUID();
 const appId = 'assets';
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
-const op = (data: Record<string, unknown>) => repository.operation(admin, teamId, appId, command(data));
+const op = (data: Record<string, unknown>) => commands.operation(admin, teamId, appId, command(data));
 const reads = () => pgReads(pool);
 const head = async () => (await reads().branch(admin, teamId, appId)).head;
 const system = systemFieldOf(assetSchema);
@@ -51,6 +54,7 @@ beforeAll(async () => {
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
   await registerUsers(db, [admin]);
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
   await repository.initialize({
     teamId,
     appId,

@@ -32,6 +32,8 @@ import {
 } from '../rows.js';
 import { namespaceOf } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { pgReadSource } from './pg-read.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
@@ -56,6 +58,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('matrix-admin');
@@ -72,7 +75,7 @@ const otherApp = { teamId: randomUUID(), appId: 'other-app' };
 const topic = (workspace: { teamId: string; appId: string }) => teamTopic(workspace.teamId);
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 const op = (actor: Identity, data: Record<string, unknown>, workspace = own) =>
-  repository.operation(actor, workspace.teamId, workspace.appId, command(data));
+  commands.operation(actor, workspace.teamId, workspace.appId, command(data));
 
 /**
  * 写下一个双父形状的合并版本（ADMIN-US-275 AC#6 的旧数据形状；ADMIN-US-290 阶段 C 起是平台 `mergeMethod: 'merge'` 写下的形状）：种类
@@ -219,6 +222,7 @@ beforeAll(async () => {
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的账号都登记为已验证
   await registerUsers(db, [admin, reviewer, revoked, outsider, sideApp]);
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
   const seed = (workspace: { teamId: string; appId: string }, owner: Identity, name: string) =>
     repository.initialize({ ...workspace, name, bootstrapKey: randomUUID(), admin: owner, schema: assetSchema });
   await seed(own, admin, 'Matrix');
@@ -914,10 +918,10 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
   it('sends nothing for a rejected command, a replayed receipt, or a transaction that rolls back', async () => {
     const before = await messages(own);
     const replay = command({ type: 'subscribe', prId: 'pr-2', subscribed: true });
-    await repository.operation(admin, teamId, 'assets', replay);
+    await commands.operation(admin, teamId, 'assets', replay);
     const once = await messages(own);
     expect(once).toHaveLength(before.length + 1);
-    await repository.operation(admin, teamId, 'assets', replay);
+    await commands.operation(admin, teamId, 'assets', replay);
     await expect(op(reviewer, { type: 'policy', stages: [], expectedVersion: 3 })).rejects.toMatchObject({
       code: 'forbidden'
     });
@@ -1577,7 +1581,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   ];
   const stage = { id: 'stage', name: '审核', minimum: 1, reviewers: [], after: [] };
   const act = (who: Identity, data: Record<string, unknown>) =>
-    repository.operation(who, inbox.teamId, inbox.appId, command(data));
+    commands.operation(who, inbox.teamId, inbox.appId, command(data));
   const scoped = [inbox.teamId, inbox.appId];
   const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
   const trunk = async () =>

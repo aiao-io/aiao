@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { adminTrunk, CollaborationRepository } from './repository.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -21,6 +23,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 const admin: Identity = { id: randomUUID(), email: 'mainline-admin@example.test', verified: true };
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
@@ -58,7 +61,7 @@ const exchange = (space: Workspace, ref: string, after: string | null, limit: nu
 async function workbench(): Promise<Workspace & { root: string }> {
   const space = { teamId: randomUUID(), appId: 'assets' };
   await repository.initialize({ ...space, name: 'Mainline', bootstrapKey: randomUUID(), admin, schema: assetSchema });
-  await repository.operation(
+  await commands.operation(
     admin,
     space.teamId,
     space.appId,
@@ -178,6 +181,7 @@ beforeAll(async () => {
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
   await registerUsers(db, [admin]);
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
 }, 120_000);
 
 afterAll(async () => {
@@ -231,7 +235,7 @@ describe('主干位置序号与按序号增量下发（ADMIN-US-248）', () => {
   it('AC#3：经命令入口以压缩合并写下的主干——主干每个版本有连续序号，压缩进去的分支版本记在合并的序号下、不随主干下发；首次载入（各种页大小）、停在旧主干头的成员拉取与读分支都与沿第一父链独立算出的结果相同', async () => {
     // 任务 a、b、c 依次一键合并（压缩合并，分支上 3、2、1 个版本），d 停在分支上未合并
     const space = await workbench();
-    const op = (data: Record<string, unknown>) => repository.operation(admin, space.teamId, space.appId, command(data));
+    const op = (data: Record<string, unknown>) => commands.operation(admin, space.teamId, space.appId, command(data));
     const trunkHead = async () =>
       (
         await pool.query<{ head: string }>(
