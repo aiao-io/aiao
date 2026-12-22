@@ -347,9 +347,9 @@ class SnapshotQuery {
     FROM rx_team.commits c
     LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
     WHERE c.team_id = $1 AND c.app_id = $2 AND c.commit_id = ${from})`,
-      // 接着推送的分支看它登记的起点。按标识找走索引 admin_records_id，不随主干的记录数增长
-      trunk_records: `(SELECT CASE WHEN r.head IN (${from}, (SELECT n.base FROM admin_private.tasks n
-      WHERE n.team_id = $1 AND n.app_id = $2 AND n.id = ${id})) THEN ${rowsOf(
+      // 接着推送的分支看它登记的起点。按标识找记录有索引 admin_records_id，主干大了也只读要的那几条
+      trunk_records: `(SELECT CASE WHEN r.head IN (${from}, (SELECT n.base
+      FROM ${rowByKey('admin_private.tasks', 'id', `${id}::text`)} n)) THEN ${rowsOf(
         'rx_team.records',
         `'entityId', x.entity_id, ${same('namespace', 'entity', 'fields')}`,
         anyOf('x.entity_id', this.#list(entityIds))
