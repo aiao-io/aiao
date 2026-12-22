@@ -44,7 +44,7 @@ import { broadcastOf } from './signal.js';
 import type { AuditEntry, RowChanges, ThreadComment, ThreadRow, WorkspaceChanges } from './state-changes.js';
 import type { RefLock, WorkspaceLoader } from './store.js';
 import { pgAdminAppStore, type AdminAppStore, type AdminCommandStore } from './team-app-store.js';
-import { adminTeamExtension } from './team-extension.js';
+import { adminTeamRules } from './team-extension.js';
 import { policyOf, pullRequestOf, reviewOf, storedCandidateOf } from './team-rules.js';
 
 /** 只需要 `query` 的数据库连接：命令与只读查询都在调用方开好的事务里执行。 */
@@ -1035,7 +1035,7 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
   }
   /**
    * 经平台改指来源（构建计划 §4.3 最后一行）：绑在这个事务上的平台存储与 Admin 常设扩展的规则（接替登记自己做守卫与收尾，平台的命令里不写明
-   * Admin 操作）；扩展的附表这里不写，改指只动 `pull_meta`，由 {@link writePullMeta} 一次写完。操作 ID 由 Admin 操作 ID 派生（C7），预期的
+   * Admin 操作）；附表不由扩展写，改指只动 `pull_meta`，由 {@link writePullMeta} 一次写完。操作 ID 由 Admin 操作 ID 派生（C7），预期的
    * PR 修订号读平台的；团队行、成员行、PR 行与两条分支的引用都已由加载器锁住，平台再锁一遍不多等。平台在这里拒绝说明加载之后有人绕过了
    * 这些锁，原样抛出（内部错误）。
    *
@@ -1054,7 +1054,7 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
     const moved = await retargetTeamPull(
       {
         database: pgTeamBoundDatabase(this.client, sql => pgAdminAppStore(sql)),
-        extension: { ...adminTeamExtension({ quota: this.context.quota }).sideData, afterCommand: undefined },
+        extension: adminTeamRules({ quota: this.context.quota }),
         userId: this.context.actorId,
         partition: this.partition
       },

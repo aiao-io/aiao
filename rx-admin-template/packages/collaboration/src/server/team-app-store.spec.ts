@@ -21,9 +21,9 @@ import {
   type AdminAppState,
   type AdminCommandStore
 } from './team-app-store.js';
-import { adminTeamExtension } from './team-extension.js';
 import { teamSchemaOf } from './team-schema.js';
 import { deskMembers, deskPartition, TeamDesk } from './team-server.testing.js';
+import { sideDataExtension } from './team-side-data.testing.js';
 
 const { owner, reviewer, admin } = deskMembers;
 const key = (...rest: readonly (string | number)[]) => adminKey(deskPartition, ...rest);
@@ -157,8 +157,7 @@ async function adminDesk(now?: () => number) {
   });
   const desk = new TeamDesk<AdminCommandStore, AdminAppState>({
     database,
-    extension: adminTeamExtension({ quota: { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 } })
-      .sideData,
+    extension: sideDataExtension({ quota: { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 } }),
     regenerateOnPush: true,
     onlyActiveReviewersBlock: true,
     schema: teamSchemaOf(assetSchema),

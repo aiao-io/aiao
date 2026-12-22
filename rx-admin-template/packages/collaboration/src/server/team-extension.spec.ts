@@ -17,11 +17,12 @@ import {
   emptyAdminState,
   memoryAdminExtension,
   type AdminAppState,
-  type AdminAppStore
+  type AdminCommandStore
 } from './team-app-store.js';
-import { adminTeamExtension } from './team-extension.js';
+import { adminTeamExtension, adminTeamRules } from './team-extension.js';
 import { teamSchemaOf } from './team-schema.js';
 import { deskMembers, TeamDesk, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
+import { sideDataExtension } from './team-side-data.testing.js';
 
 const { owner, colleague, reviewer, merger, admin } = deskMembers;
 const settings: QuotaSettings = { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 };
@@ -32,6 +33,9 @@ const oneStage: TeamMergePolicy = {
 };
 const direct: TeamMergePolicy = { stages: [], keepApprovals: false, mergeMethod: 'squash' };
 
+/** 已造的变更单元数，标识按它编。 */
+let units = 0;
+
 /** 资产清单里一个实体的变更单元。 */
 function unitOf(
   entity: string,
@@ -41,7 +45,7 @@ function unitOf(
   inversePatch: Record<string, unknown> | null = null
 ): TeamUnit {
   return {
-    unitId: `${entityId}-${operation}-${JSON.stringify(patch)}`,
+    unitId: `${entityId}-${operation}-${++units}`,
     transactionId: null,
     namespace: 'assets',
     entity,
@@ -63,13 +67,20 @@ function category(
   return unitOf('AssetCategory', operation, entityId, patch, inversePatch);
 }
 
-/** 一个装了 Admin 扩展与 Admin 存储的工作台：Admin 的行按初始化写好（根、配额、第一版 schema_meta）。 */
+/** 推送的 `meta.admin`：常设扩展的 `beforeUpload` 先核对它（X6）。 */
+const declared = { admin: { type: 'upload', fingerprint: '0'.repeat(64) } };
+
+/**
+ * 一个装了 Admin 扩展与 Admin 存储的工作台：Admin 的行按初始化写好（根、配额、第一版 schema_meta）。推送之前的核对是常设扩展的，变更请求的
+ * 命令直接发给平台、不写明 Admin 操作，其余钩子因此是铺垫用的那一份：同一份规则，写附表、不收尾。
+ */
 async function adminDesk(policy: TeamMergePolicy = oneStage, quota: QuotaSettings = settings) {
-  const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({
+  const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
   });
-  const extension = adminTeamExtension({ quota }).sideData;
-  const desk = new TeamDesk<AdminAppStore, AdminAppState>({
+  const { beforeUpload } = adminTeamExtension({ quota });
+  const extension: TeamServerExtension<AdminCommandStore> = { ...sideDataExtension({ quota }), beforeUpload };
+  const desk = new TeamDesk<AdminCommandStore, AdminAppState>({
     database,
     extension,
     regenerateOnPush: true,
@@ -103,7 +114,10 @@ async function register(
     parent = commit.commitId;
     return commit;
   });
-  await desk.push(userId, `tasks/${branch}`, null, commits, { register: { name: branch, base, originBase: null } });
+  await desk.push(userId, `tasks/${branch}`, null, commits, {
+    register: { name: branch, base, originBase: null },
+    ...declared
+  });
   return parent;
 }
 
@@ -111,7 +125,7 @@ async function register(
 async function push(desk: Desk, userId: string, branch: string, units: TeamUnit[]) {
   const head = desk.head(`tasks/${branch}`) ?? '';
   const commit = desk.draft(userId, branch, head, units);
-  await desk.push(userId, `tasks/${branch}`, head, [commit]);
+  await desk.push(userId, `tasks/${branch}`, head, [commit], declared);
   return commit.commitId;
 }
 
@@ -155,7 +169,7 @@ describe('beforeUpload：按 F5 的先后拒绝，什么都不写（T12）', () 
     const head = await register(desk, owner, 'a');
     const commit = desk.draft(owner, 'a', root, [category('insert', 'c-x', { name: 'x' })]);
     const before = snapshot(desk);
-    const error = await teamRejection(desk.push(owner, 'tasks/a', root, [commit]));
+    const error = await teamRejection(desk.push(owner, 'tasks/a', root, [commit], declared));
     expect(refusal(error)).toEqual({
       code: 'conflict',
       problem: 'ext:diverged',
@@ -180,7 +194,8 @@ describe('beforeUpload：按 F5 的先后拒绝，什么都不写（T12）', () 
         head,
         commits
           .slice(0, 1)
-          .concat(desk.draft(owner, 'a', commits[0].commitId, [category('insert', 'n-9', { name: 'n9' })]))
+          .concat(desk.draft(owner, 'a', commits[0].commitId, [category('insert', 'n-9', { name: 'n9' })])),
+        declared
       )
     );
     expect(refusal(error)).toEqual({ code: 'limit', problem: 'ext:limit', message: '超过工作台的配额' });
@@ -193,7 +208,7 @@ describe('beforeUpload：按 F5 的先后拒绝，什么都不写（T12）', () 
     await register(desk, owner, 'a');
     const head = desk.head('tasks/a') ?? '';
     const commit = desk.draft(owner, 'a', 'nowhere', [category('insert', 'n-1', { name: 'n1' })]);
-    const error = await teamRejection(desk.push(owner, 'tasks/a', head, [commit]));
+    const error = await teamRejection(desk.push(owner, 'tasks/a', head, [commit], declared));
     expect(refusal(error)).toEqual({ code: 'ancestry', problem: 'ext:ancestry', message: '版本的父链不连续' });
   });
 
@@ -205,7 +220,7 @@ describe('beforeUpload：按 F5 的先后拒绝，什么都不写（T12）', () 
     const twin = { ...forged, commitId: existing ?? '' };
     const before = snapshot(desk);
     const error = await teamRejection(
-      desk.push(owner, 'tasks/b', null, [twin], { register: { name: 'b', base: root, originBase: null } })
+      desk.push(owner, 'tasks/b', null, [twin], { register: { name: 'b', base: root, originBase: null }, ...declared })
     );
     expect(refusal(error)).toEqual({
       code: 'conflict',
@@ -239,7 +254,7 @@ describe('beforeUpload：按 F5 的先后拒绝，什么都不写（T12）', () 
     const second = desk.draft(owner, 'a', first.commitId, [category('insert', 'n-1', { name: 'n1' })]);
     const before = snapshot(desk);
     const late = (userId: string, expectedHead: string) =>
-      teamRejection(desk.push(userId, 'tasks/a', expectedHead, [first, second])).then(refusal);
+      teamRejection(desk.push(userId, 'tasks/a', expectedHead, [first, second], declared)).then(refusal);
     expect(await late(colleague, root)).toMatchObject({ code: 'forbidden', problem: 'ext:forbidden' });
     expect(await late(owner, root)).toMatchObject({ code: 'conflict', problem: 'ext:diverged' });
     expect(await late(owner, head)).toMatchObject({ code: 'state', problem: 'source_merged' });
@@ -249,7 +264,7 @@ describe('beforeUpload：按 F5 的先后拒绝，什么都不写（T12）', () 
   it('首次推送不带登记信息：not_found「分支不存在」', async () => {
     const { desk, root } = await adminDesk();
     const commit = desk.draft(owner, 'a', root, [category('insert', 'c-a', { name: 'a' })]);
-    const error = await teamRejection(desk.push(owner, 'tasks/a', null, [commit]));
+    const error = await teamRejection(desk.push(owner, 'tasks/a', root, [commit], declared));
     expect(refusal(error)).toEqual({ code: 'not_found', problem: 'ext:not_found', message: '分支不存在' });
   });
 });
@@ -478,7 +493,8 @@ describe('建 PR、掌舵人、回避、合并阻塞与重放（T12）', () => {
       operationId: 'op-replay',
       ref: 'tasks/a',
       expectedHead: head,
-      commits: [serializeCommitExchangeRecord(commit)]
+      commits: [serializeCommitExchangeRecord(commit)],
+      meta: declared
     };
     const first = await desk.post<{ head: string }>(owner, 'commits', body);
     expect(await desk.post<{ head: string }>(owner, 'commits', body)).toEqual(first);
@@ -532,7 +548,7 @@ describe('候选的定向检查：受牵连的记录（checkMerged 的预读）'
 });
 
 describe('mapError 与 mergeMessage（T12）', () => {
-  const extension: TeamServerExtension<AdminAppStore> = adminTeamExtension({ quota: settings }).sideData;
+  const extension = adminTeamRules({ quota: settings });
   const pgError = (fields: Record<string, unknown>) => Object.assign(new Error('pg'), fields);
 
   it('公开商品的发布触发器（ZA282）：ext:invalid，说明与原因同现行', () => {

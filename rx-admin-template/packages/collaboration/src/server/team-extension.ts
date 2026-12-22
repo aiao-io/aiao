@@ -531,21 +531,15 @@ function mapError(error: unknown): ReturnType<NonNullable<TeamServerExtension<Ad
 }
 
 /**
- * 平台扩展点上常设的 Admin 扩展（见文件说明）。
+ * 平台在自己的锁之下按 Admin 的规则判的那几项：建 PR 与重开、掌舵人、回避名单、合并阻塞、重放再确认、数据库错误与合并说明。常设扩展在它
+ * 之上加守卫与收尾；接替登记里的改指来源（`pg-workspace.ts`）不带 `meta.admin`、附表自己写，只用这几项。不能挂在平台的命令入口上：谁都能
+ * 直接调它，守卫不能省。
  *
  * @param options - 部署级的配额设置与部署注入的特殊业务检查
- * @returns 交给平台命令入口的扩展；阶段 C 的命令入口与改指来源取它的 `sideData`
- *
- * @example
- * ```ts
- * const extension = adminTeamExtension({ quota: quotaSettings(env), checks });
- * const database = adminTeamDatabase(pool);
- * const options = { deployOnlySchema: true, regenerateOnPush: true, onlyActiveReviewersBlock: true };
- * const handler = teamCommitHandler({ database, extension, verifier, origins, ...options });
- * ```
+ * @returns 没有守卫、不写附表、不收尾的扩展
  */
-export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExtension {
-  const rules: TeamServerExtension<AdminAppStore> = {
+export function adminTeamRules(options: AdminExtensionOptions): TeamServerExtension<AdminAppStore> {
+  return {
     beforeOpenPull,
     pullSteward: async (context, pull) =>
       (await taskOf(context.app, context.partition, branchOf(pull.sourceRef))).ownerId,
@@ -561,6 +555,24 @@ export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExt
     mapError,
     mergeMessage: pull => mergeMessage(pull.title)
   };
+}
+
+/**
+ * 平台扩展点上常设的 Admin 扩展（见文件说明）。
+ *
+ * @param options - 部署级的配额设置与部署注入的特殊业务检查
+ * @returns 交给平台命令入口的扩展；阶段 C 的命令入口取它的 `sideData`
+ *
+ * @example
+ * ```ts
+ * const extension = adminTeamExtension({ quota: quotaSettings(env), checks });
+ * const database = adminTeamDatabase(pool);
+ * const options = { deployOnlySchema: true, regenerateOnPush: true, onlyActiveReviewersBlock: true };
+ * const handler = teamCommitHandler({ database, extension, verifier, origins, ...options });
+ * ```
+ */
+export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExtension {
+  const rules = adminTeamRules(options);
   return {
     ...rules,
     beforePullCommand: guardPullCommand,

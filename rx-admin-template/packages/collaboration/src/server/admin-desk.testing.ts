@@ -26,11 +26,11 @@ import {
   type AdminCommandStore
 } from './team-app-store.js';
 import { candidatesOf } from './team-events.js';
-import { adminTeamExtension } from './team-extension.js';
 import { previewHistoryOf, type PreviewHistory } from './team-history.js';
 import { adminRecordsOf } from './team-keys.js';
 import { teamSchemaOf } from './team-schema.js';
 import { deskMembers, deskPartition, TeamDesk, trunkRef, type TeamUnit } from './team-server.testing.js';
+import { sideDataExtension } from './team-side-data.testing.js';
 
 /** 主干保护为无需审核：预览一通过检查就能合并。 */
 export const directPolicy: TeamMergePolicy = { stages: [], keepApprovals: false, mergeMethod: 'squash' };
@@ -44,7 +44,7 @@ export const reviewPolicy: TeamMergePolicy = {
 /** 装了 Admin 存储的驾驶。 */
 export type AdminDesk = TeamDesk<AdminCommandStore, AdminAppState>;
 
-/** 只写附表的那一份扩展（`adminTeamExtension().sideData`）写完附表之后还做什么（{@link historyExtension}）。 */
+/** 铺垫用的扩展（`sideDataExtension()`）写完附表之后还做什么（{@link historyExtension}）。 */
 export interface HistorySteps {
   /**
    * 附表写完之后：这条事件里各份新预览的历史部分已算好。
@@ -61,7 +61,8 @@ export interface HistorySteps {
 }
 
 /**
- * 只写附表的那一份常设扩展，外加记下各份新预览的历史部分（`team-history.ts`）：铺垫用的平台命令不带 `meta.admin`，用例再照各自的写法接着做。
+ * 铺垫用的扩展（`sideDataExtension()`），外加记下各份新预览的历史部分（`team-history.ts`）：铺垫用的平台命令不带 `meta.admin`，用例再照各自的
+ * 写法接着做。
  *
  * @param steps - 附表写完之后还做什么
  * @returns 扩展，与已经算过的历史部分（按候选标识）
@@ -73,7 +74,7 @@ export function historyExtension(steps: HistorySteps) {
     if (history === undefined) throw new Error(`no history of ${candidateId}`);
     return history;
   };
-  const { sideData } = adminTeamExtension({ quota: defaultQuota });
+  const sideData = sideDataExtension({ quota: defaultQuota });
   /** 一条事件里各份新预览的历史部分，按 PR 标识。 */
   const compute = async (
     { app, partition, reads }: TeamCommandHookContext<AdminCommandStore>,
@@ -295,7 +296,9 @@ export function loadedState(
  * @returns 内存的提交存储
  */
 export async function commitStoreOf(
-  desk: Pick<AdminDesk, 'database'>,
+  desk: {
+    readonly database: { readonly state: Pick<AdminDesk['database']['state'], 'commits' | 'trunk' | 'records'> };
+  },
   schema: SchemaManifest = assetSchema
 ): Promise<MemoryCommitStore> {
   const { commits, trunk, records } = desk.database.state;

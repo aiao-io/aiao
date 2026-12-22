@@ -21,14 +21,16 @@ import { taskRef, teamRequestOf, type TeamCommandRequest } from '../team-command
 import { adminResultOf } from '../team-commands/result.js';
 import { category, directPolicy, headOf, registerBranch, reviewPolicy, submitBranch } from './admin-desk.testing.js';
 import { parseCommand } from './input.js';
-import { commitBytes } from './quota.js';
+import { commitBytes, defaultQuota } from './quota.js';
 import { RetryCommand } from './store.js';
 import { adminKey, type AdminCommandStore } from './team-app-store.js';
 import { adminEntry, type AdminEntryOptions } from './team-entry.testing.js';
 import { adminErrorOf, teamProblemTable } from './team-errors.js';
+import { adminTeamRules } from './team-extension.js';
 import { storedListLimit, type FinishedCommand } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
+import { sideDataExtension } from './team-side-data.testing.js';
 
 const { owner, reviewer, second, merger, admin } = deskMembers;
 const key = (...rest: readonly (string | number)[]) => adminKey(deskPartition, ...rest);
@@ -765,10 +767,10 @@ describe('没有写明 Admin 操作的请求（X6）：谁都能直接调平台�
 // ———————————————————————————————————————— 不写明 Admin 操作的平台调用 ————————————————————————————————————————
 
 describe('只写附表的那一份（X5）：自己做守卫与收尾的平台调用用它', () => {
-  /** 挂着 `sideData` 的命令入口。 */
+  /** 挂着铺垫用的扩展（`sideDataExtension()`）的命令入口。 */
   const sideDesk = async () => {
     const watched = quiet();
-    const entry = await adminEntry({ mount: ({ sideData }) => watching(watched)(sideData) });
+    const entry = await adminEntry({ mount: () => watching(watched)(sideDataExtension({ quota: defaultQuota })) });
     return { ...entry, watched };
   };
   /** 收尾写的几张表此刻都是空的。 */
@@ -842,7 +844,10 @@ describe('只写附表的那一份（X5）：自己做守卫与收尾的平台�
 
   it('命令绕过了守卫却走到收尾：按内部错误整笔回滚，不猜它是哪一种命令', async () => {
     const at = await adminEntry({
-      mount: ({ sideData, afterCommand }) => ({ ...sideData, ...(afterCommand === undefined ? {} : { afterCommand }) })
+      mount: ({ afterCommand }) => ({
+        ...adminTeamRules({ quota: defaultQuota }),
+        ...(afterCommand === undefined ? {} : { afterCommand })
+      })
     });
     const before = structuredClone(at.desk.database.state);
     expect((await teamRejection(registerBranch(at.desk, owner, 'a', [office]))).code).toBe('internal');

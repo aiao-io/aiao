@@ -16,7 +16,6 @@ import { maskEmail } from './audit-details.js';
 import { pgReadSource } from './pg-read.js';
 import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
-import { adminTeamExtension } from './team-extension.js';
 import {
   asMember,
   inviteLifetime,
@@ -26,6 +25,7 @@ import {
   rpcFailure,
   setTeamMember
 } from './team-members.testing.js';
+import { sideDataExtension } from './team-side-data.testing.js';
 import { onPlatform, TeamBench } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -55,8 +55,8 @@ const person = (name: string, domain = 'example.test'): Identity => ({
   verified: true
 });
 const full = rolePresets.admin;
-/** 平台命令带的 Admin 常设扩展（与命令入口同一个）。 */
-const platformExtension = adminTeamExtension({ quota: defaultQuota }).sideData;
+/** 直接调平台的引擎函数时带的扩展：规则与命令入口同一份，不要 `meta.admin`。 */
+const platformExtension = sideDataExtension({ quota: defaultQuota });
 
 /** 一个新工作台：初始管理员与它的团队（初始档缺省为需要审核）。 */
 async function workbench(name = 'team', protection: 'none' | 'review' = 'review') {

@@ -19,7 +19,7 @@ const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: tr
 let serial = 0;
 const env = (now = 1000) => ({ now, id: () => `generated-${++serial}` });
 const category = (name: string): DataRow => ({ entity: 'AssetCategory', fields: { name } });
-/** 用例跑在哪种工作台上：都走平台的命令入口与常设扩展，只有核对引擎加载了哪些行的两条只跑引擎。 */
+/** 用例跑在哪种工作台上：都走平台的命令入口与常设扩展，只有核对引擎为一条 Admin 自己的命令加载了哪些行时只跑引擎。 */
 type Bench = AdminTestStack | MemoryWorkspace;
 const input = { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema };
 const create = () => AdminTestStack.create(input, env());
@@ -79,12 +79,10 @@ async function merged(workspace: Bench, taskId: string, records: Records) {
   return String(result['head']);
 }
 
-// 加载了哪些行是引擎的内部：整套服务端上看不到（平台的命令由平台的存储与扩展的加载器按各自的语句读），这两条只跑引擎
 describe('commands load only the rows they touch', () => {
-  const engineOnly = () => MemoryWorkspace.create(input, env());
-  /** 最近一条命令加载（并在执行中新增）的行。 */
-  const loaded = (workspace: MemoryWorkspace) => {
-    const state = workspace.lastLoaded!;
+  /** 最近一条命令加载的行：走平台的是守卫读过的（没有跑守卫的一行都没有），Admin 自己的是引擎加载并在执行中新增的。 */
+  const loaded = (workspace: Bench) => {
+    const state = workspace.lastLoaded ?? { prs: {}, threads: {}, tasks: {}, candidates: {}, reviews: [] };
     return {
       prs: Object.keys(state.prs),
       threads: Object.keys(state.threads),
@@ -94,7 +92,7 @@ describe('commands load only the rows they touch', () => {
     };
   };
   it('a reply loads its thread and PR, a merge its own PR bundle, an upload the PRs of its task', async () => {
-    const workspace = engineOnly();
+    const workspace = create();
     await act(workspace, { type: 'policy', stages: [], expectedVersion: 1 });
     for (const id of ['a', 'b', 'c']) {
       await started(workspace, id, { [id]: category(id) });
@@ -112,8 +110,10 @@ describe('commands load only the rows they touch', () => {
           mentions: []
         });
     }
-    await act(workspace, { type: 'reply', threadId: 't-a-1', body: 'Reply', mentions: [] });
-    expect(loaded(workspace)).toEqual({
+    // 回复是 Admin 自己的命令：它加载了哪些行由引擎的加载器记着，把此刻的状态与历史交给只跑引擎的工作区
+    const engine = new MemoryWorkspace(structuredClone(workspace.state), {}, workspace.store);
+    await act(engine, { type: 'reply', threadId: 't-a-1', body: 'Reply', mentions: [] });
+    expect(loaded(engine)).toEqual({
       prs: ['pr-a'],
       threads: ['t-a-1'],
       tasks: [],
@@ -144,13 +144,13 @@ describe('commands load only the rows they touch', () => {
       changes: diffAssets(content, { ...content, extra: category('Extra') })
     });
     await act(workspace, { type: 'upload', register: null, taskId: 'c', expectedHead: 'c-c1', commits: [next] });
-    // pr-c 在审核中：上传在同一事务里为它重新生成合并预览（ADMIN-US-262），另读它的讨论；新预览是这次执行里新增的那一行
+    // pr-c 在审核中：上传在同一事务里为它重新生成合并预览（ADMIN-US-262），另读它的讨论；新预览由平台随后写下，守卫没有读旧的那一份
     const regenerated = workspace.state.prs['pr-c'].candidateId!;
     expect(loaded(workspace)).toEqual({
       prs: ['pr-c'],
       threads: ['t-c-0', 't-c-1', 't-c-2'],
       tasks: ['c'],
-      candidates: [regenerated],
+      candidates: [],
       reviews: 0
     });
     // 只加载了 pr-c，结果与加载全部状态时一样：修订号前进，预览按新的任务头与此刻的共享头重新生成
@@ -159,13 +159,15 @@ describe('commands load only the rows they touch', () => {
     expect(workspace.state.prs['pr-a'].candidateId).not.toBeNull();
   });
   it('a retried command with a receipt loads no PR or task rows', async () => {
-    const workspace = engineOnly();
+    const workspace = create();
+    await act(workspace, { type: 'policy', stages: [], expectedVersion: 1 });
     await started(workspace, 'task', { a: category('A') });
-    await act(workspace, { type: 'pr', id: 'pr', taskId: 'task', title: 'PR', description: '', target: 'shared' });
-    const state = { type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 };
-    const first = await act(workspace, state, { operationId: 'retried' });
-    expect(loaded(workspace).prs).toEqual(['pr']);
-    expect(await act(workspace, state, { operationId: 'retried' })).toEqual(first);
+    const { id, source, target } = await reviewed(workspace, 'task');
+    // 合并的请求只由命令写成：再发一次还是同一个请求，按平台的回执重放
+    const merge = { type: 'merge', prId: 'pr-task', candidateId: id, expectedSource: source, expectedTarget: target };
+    const first = await act(workspace, merge, { operationId: 'retried' });
+    expect(loaded(workspace)).toMatchObject({ prs: ['pr-task'], tasks: ['task'] });
+    expect(await act(workspace, merge, { operationId: 'retried' })).toEqual(first);
     expect(loaded(workspace)).toMatchObject({ prs: [], tasks: [] });
   });
 });

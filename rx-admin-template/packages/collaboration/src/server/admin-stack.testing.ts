@@ -68,13 +68,16 @@ import type { CommandStore, CommitStore } from './store.js';
 import {
   adminKey,
   emptyAdminState,
+  freshScratch,
   memoryAdminExtension,
   type AdminAppState,
-  type AdminCommandStore
+  type AdminCommandStore,
+  type TxScratch
 } from './team-app-store.js';
 import { adminTeamExtension, type AdminTeamExtension } from './team-extension.js';
 import { pullRequestOf, ruleStateOf, schemaGuards } from './team-rules.js';
 import { teamSchemaOf } from './team-schema.js';
+import { sideDataExtension } from './team-side-data.testing.js';
 import { WorkspaceReads } from './workspace-reads.testing.js';
 
 /** 登记数据模式的命令。 */
@@ -114,13 +117,18 @@ class RecordedDatabase extends MemoryTeamDatabase<AdminCommandStore, AdminAppSta
   lastCalls: readonly StoreCall[] = [];
   /** 最近一条 Admin 自己的命令的各次调用 */
   lastAdminCalls: readonly StoreCall[] = [];
+  /** 最近一次事务里钩子共用的暂存 */
+  scratch: TxScratch = freshScratch();
 
   override transaction<T>(
     work: (store: TeamPullStore, app: TeamAppBinding<AdminCommandStore>) => Promise<T>
   ): Promise<T> {
     const calls: StoreCall[] = [];
     this.lastCalls = calls;
-    return super.transaction((store, app) => work(recordedStore(store, calls), recordedBinding(app, calls)));
+    return super.transaction((store, app) => {
+      this.scratch = app.read().scratch();
+      return work(recordedStore(store, calls), recordedBinding(app, calls));
+    });
   }
 
   override boundTransaction<T>(
@@ -132,9 +140,10 @@ class RecordedDatabase extends MemoryTeamDatabase<AdminCommandStore, AdminAppSta
   ): Promise<T> {
     const calls: StoreCall[] = [];
     this.lastAdminCalls = calls;
-    return super.boundTransaction((database, store, app) =>
-      work(database, recordedStore(store, calls), recordedBinding(app, calls))
-    );
+    return super.boundTransaction((database, store, app) => {
+      this.scratch = app.read().scratch();
+      return work(database, recordedStore(store, calls), recordedBinding(app, calls));
+    });
   }
 }
 
@@ -201,6 +210,14 @@ export class AdminTestStack extends WorkspaceReads {
    */
   get lastCalls(): readonly string[] {
     return this.database.lastCalls.map(call => call.name);
+  }
+
+  /**
+   * 最近一条走平台的命令的守卫加载的局部状态（平台写之前的样子），用来断言命令只读了它涉及的行；守卫没有跑（按回执重放、在它之前就被拒）时为
+   * `null`。Admin 自己的命令同样换掉它，它们没有守卫，也是 `null`。
+   */
+  get lastLoaded(): Workspace | null {
+    return this.database.scratch.before;
   }
 
   private constructor(state: Workspace, root: Commit, now: number, options: EngineOptions) {
@@ -586,7 +603,7 @@ export class AdminTestStack extends WorkspaceReads {
       sourceRef: taskRef(pr.taskId),
       expectedRevision: (await read()).revision
     });
-    const extension = this.#extension.sideData;
+    const extension = sideDataExtension({ ...this.#options, quota: this.#options.quota ?? defaultQuota });
     await retargetTeamPull({ database, extension, userId: context.actorId, partition: this.partition }, pr.id, command);
     const { [pr.id]: meta } = await admin.pullMeta(this.partition, [pr.id]);
     return pullRequestOf(await read(), meta);

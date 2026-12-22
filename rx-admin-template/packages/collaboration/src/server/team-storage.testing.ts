@@ -1,8 +1,8 @@
 /**
  * @fileoverview 存储切到 `rx_team` 之后的集成用例驾驶（ADMIN-US-290 阶段 C，构建计划 S3 的 T13～T15）：在一次性库上经平台的引擎函数
- * （`uploadTeamCommits()`、`submitTeamPull()`、`reviewTeamPull()`、`mergeTeamPull()`）写平台存储，Admin 的常设扩展（`team-extension.ts`）
+ * （`uploadTeamCommits()`、`submitTeamPull()`、`reviewTeamPull()`、`mergeTeamPull()`）写平台存储，铺垫用的扩展（`sideDataExtension()`）
  * 与 PostgreSQL Admin 存储（`pgAdminAppStore()`）挂在同一个绑定在事务上的库（`pgTeamBoundDatabase()`）上：钩子按 Admin 的规则把关，
- * `afterCommand` 写附表与 Admin 的行。不经现行的命令入口（阶段 C 的 S5 才把它接到平台上），也不往平台的表里写裸 SQL。
+ * `afterCommand` 写附表。不经命令入口，也不往平台的表里写裸 SQL。
  */
 import type { TeamMergeReceipt, TeamReviewResult, TeamSubmitResult } from '@aiao/rx-plugin-team';
 import {
@@ -24,8 +24,8 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { defaultQuota } from './quota.js';
 import { adminTrunk } from './repository.js';
-import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
-import { adminTeamExtension } from './team-extension.js';
+import { pgAdminAppStore, type AdminCommandStore } from './team-app-store.js';
+import { sideDataExtension } from './team-side-data.testing.js';
 
 /** 平台的变更单元。 */
 export type BenchUnit = CommitExchangeRecord['units'][number];
@@ -39,7 +39,7 @@ export type BenchUnit = CommitExchangeRecord['units'][number];
  */
 export async function onPlatform<T>(
   pool: pg.Pool,
-  work: (database: TeamPullDatabase<AdminAppStore>) => Promise<T>
+  work: (database: TeamPullDatabase<AdminCommandStore>) => Promise<T>
 ): Promise<T> {
   const client = await pool.connect();
   let failed = true;
@@ -60,7 +60,7 @@ export class TeamBench {
   readonly #pool: pg.Pool;
   #commits = 0;
   readonly partition: TeamCommitPartition;
-  readonly extension = adminTeamExtension({ quota: defaultQuota }).sideData;
+  readonly extension = sideDataExtension({ quota: defaultQuota });
 
   constructor(pool: pg.Pool, partition: TeamCommitPartition) {
     this.#pool = pool;
@@ -154,7 +154,7 @@ export class TeamBench {
     return onPlatform(this.#pool, database => mergeTeamPull(this.#context(database, userId), pullId, command));
   }
 
-  #context(database: TeamPullDatabase<AdminAppStore>, userId: string) {
+  #context(database: TeamPullDatabase<AdminCommandStore>, userId: string) {
     return {
       database,
       extension: this.extension,
