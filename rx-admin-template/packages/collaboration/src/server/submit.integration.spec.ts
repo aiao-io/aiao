@@ -130,11 +130,19 @@ async function suspend(name: string, condition: string) {
 interface Metered {
   /** 发出的语句数，含事务的开始与提交 */
   statements: number;
-  /** 各条语句交回的行数之和 */
+  /** 各条语句交回的行数之和，见 {@link rowsReadBack} */
   rows: number;
   /** 一条语句最多按包含关系（`fields @> ANY`）找几个取值：取值一多，规划器不走索引，每个取值都要和这个实体的每条记录比一遍 */
   contained: number;
 }
+/**
+ * 一条语句交回了几行。同时发出的几次只读查询合成一条时只有一行，各次读到的行各在一列 JSON 数组里（`r0`、`r1`…）；推送改到的记录也这样随守卫的
+ * 那条语句读回（`trunk_records`）：数组里的每一项另算一行。
+ */
+const rowsReadBack = (rows: readonly Record<string, unknown>[]) =>
+  rows
+    .flatMap(row => Object.entries(row).filter(([name]) => /^(r\d+|trunk_records)$/.test(name)))
+    .reduce((sum, [, found]) => sum + ((found as unknown[] | null)?.length ?? 0), rows.length);
 /** 包一层连接池，数借出的连接发出的语句；`measure` 交出一段工作期间的数。 */
 function meteredPool(target: pg.Pool) {
   let metered: Metered = { statements: 0, rows: 0, contained: 0 };
@@ -143,9 +151,10 @@ function meteredPool(target: pg.Pool) {
     const result = await client.query<Record<string, unknown>>(query, values);
     metered.statements += 1;
     // 一次发几条语句（开始事务并设时限）时，驱动交回的是一组结果
-    for (const { rows } of [result].flat()) metered.rows += rows.length;
-    const probes = (values ?? []).filter(value => Array.isArray(value)).map(value => value.length);
-    if (text.includes('fields @> ANY')) metered.contained = Math.max(metered.contained, ...probes);
+    for (const { rows } of [result].flat()) metered.rows += rowsReadBack(rows);
+    // 合成一条的语句里另有别的数组参数：只看包含关系用的那几个
+    const probes = [...text.matchAll(/fields @> ANY \(\$(\d+)/g)].map(([, at]) => values![Number(at) - 1] as unknown[]);
+    metered.contained = Math.max(metered.contained, ...probes.map(probe => probe.length));
     return result;
   };
   const connect = async () => {
