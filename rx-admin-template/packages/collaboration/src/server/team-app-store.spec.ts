@@ -223,7 +223,7 @@ describe('内存：钩子里用的加载器与写回', () => {
       at: receiptRetentionMs
     };
     const loaded = await desk.database.transaction(async (_store, app) => {
-      const loader = app.read().loader(deskPartition);
+      const loader = app.write().loader(deskPartition);
       expect(await loader.workbench()).toBe(true);
       await loader.lockTeam();
       await loader.lockMembers([owner]);
@@ -284,6 +284,52 @@ describe('内存：钩子里用的加载器与写回', () => {
       expect(await loader.taskLineage('gone')).toEqual([]);
       expect(await app.read().loader({ teamId: 'acme', appId: 'other' }).workbench()).toBe(false);
     });
+  });
+
+  it('只读模式的 loader 照 PostgreSQL 拒绝取锁的读法：锁变更请求、锁 pull_meta、带锁读引用与分支；不取锁的读法照常', async () => {
+    const { desk, root } = await adminDesk();
+    const { head } = await reviewed(desk, root);
+    await desk.database.transaction(async (_store, app) => {
+      const loader = app.read().loader(deskPartition);
+      await loader.workbench();
+      const before = structuredClone(loader.state);
+      const locking: readonly (() => Promise<unknown>)[] = [
+        () => loader.lockPrs(['pr-a']),
+        () => loader.lockTaskPrs('a'),
+        () => loader.lockPullMeta('pr-a'),
+        () => loader.sharedRef('share'),
+        () => loader.sharedRef('update'),
+        () => loader.task('a', 'share'),
+        () => loader.task('a', 'update')
+      ];
+      for (const read of locking) await expect(read()).rejects.toThrow(TypeError);
+      expect(loader.state).toEqual(before);
+      await loader.lockTeam();
+      await loader.lockMembers([owner]);
+      await loader.sharedRef('none');
+      await loader.task('a', 'none');
+      await loader.prs(['pr-a']);
+      expect(loader.state).toMatchObject({ head: root, tasks: { a: { head } }, prs: { 'pr-a': { taskId: 'a' } } });
+    });
+  });
+
+  it('loader 读分支：登记行与引用只有一样在说明数据已损坏，按内部错误失败，同 PostgreSQL；两样都没有才是分支不存在', async () => {
+    const { desk, root, admin: state } = await adminDesk();
+    await reviewed(desk, root);
+    const read = (id: string) =>
+      desk.database.transaction(async (_store, app) => {
+        const loader = app.write().loader(deskPartition);
+        await loader.task(id, 'update');
+        return Object.keys(loader.state.tasks);
+      });
+    expect(await read('a')).toEqual(['a']);
+    expect(await read('gone')).toEqual([]);
+    // 有引用没有登记行（钩子忘了 registerTask），再是有登记行没有引用
+    const { [key('a')]: row } = state().tasks;
+    delete state().tasks[key('a')];
+    await expect(read('a')).rejects.toThrow('Task a in acme/admin lacks its registration or its ref');
+    state().tasks[key('b')] = { ...row, id: 'b' };
+    await expect(read('b')).rejects.toThrow('Task b in acme/admin lacks its registration or its ref');
   });
 
   it('writer 写回 Admin 自己的行：分支状态、订阅者、讨论与评论、通知已读、审计、回执、用量，最后版本行与广播；重读与引擎的结果一致', async () => {
@@ -525,16 +571,24 @@ describe('PostgreSQL：语句的形状与落空时的错误（X20、X27）', () 
       expect(loader).toBeInstanceOf(PgWorkspaceLoader);
       expect(await loader.workbench()).toBe(false);
       await expect(loader.sharedRef('share')).rejects.toMatchObject({ name: 'TeamReadOnlyViolation' });
+      await expect(loader.task('a', 'update')).rejects.toMatchObject({ name: 'TeamReadOnlyViolation' });
+      await expect(loader.lockPrs(['pr-a'])).rejects.toMatchObject({ name: 'TeamReadOnlyViolation' });
       await expect(app.read().addSubscriber(deskPartition, 'a', 'u')).rejects.toMatchObject({
         name: 'TeamReadOnlyViolation'
       });
-      // 一次尝试里读与写两种存储共用交进来的暂存；没有交进来时各自新的一份
+      // 一次尝试里读与写两种存储共用交进来的暂存
       expect(app.read().scratch()).toBe(scratch);
       expect(app.write().scratch()).toBe(scratch);
     });
     expect(statements.some(statement => statement.sql.includes('FROM admin_private.workspaces w'))).toBe(true);
-    const alone = pgAdminAppStore(sql);
-    expect(alone.scratch()).toBe(alone.scratch());
-    expect(alone.scratch()).not.toBe(pgAdminAppStore(sql).scratch());
+  });
+
+  it('没有交进暂存的存储照常读写，取暂存按内部错误失败：不悄悄各建一份，前一个钩子存下的不会到后一个钩子手里变成空的', async () => {
+    const { sql } = recording([['UPDATE admin_private.pull_meta', [{}]]]);
+    await pgTeamBoundDatabase(sql, executor => pgAdminAppStore(executor)).transaction(async (_store, app) => {
+      await app.write().addSubscriber(deskPartition, 'a', 'u');
+      expect(() => app.read().scratch()).toThrow('one scratch per attempt');
+      expect(() => app.write().scratch()).toThrow('one scratch per attempt');
+    });
   });
 });

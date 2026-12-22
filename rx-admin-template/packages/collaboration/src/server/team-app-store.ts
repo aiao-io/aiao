@@ -4,13 +4,13 @@
  * `candidate_meta`、`review_meta` 与合并的变更日志。
  *
  * 平台按模式给出两种：检查与推导钩子拿只读的（PostgreSQL 上是平台的只读执行器，写或加锁即 `TeamExtensionFault`；内存里是冻结的副本，
- * 写即抛 TypeError），`afterCommand` 拿可写的。这里定义接口、内存实现（`MemoryTeamDatabase` 的应用存储）与 PostgreSQL 实现
+ * 写或取锁即抛 TypeError），`afterCommand` 拿可写的。这里定义接口、内存实现（`MemoryTeamDatabase` 的应用存储）与 PostgreSQL 实现
  * （{@link pgAdminAppStore}，读写迁移 `202612200290_team_storage.sql` 的附表与 Admin 自己的表，S3）。
  *
  * 阶段 E2（构建计划 §3.3、X20、X27）起另有 {@link AdminCommandStore}：钩子承担整条命令时用的写法——`pull_meta` 的原子写法、通知与审计、
  * 版本行与广播，以及引擎用的加载器与写回（PostgreSQL 的在 `pg-workspace.ts`，内存的在这里）。
  */
-import type { TeamCommitPartition, TeamHookReads, TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
+import type { TeamAppMode, TeamCommitPartition, TeamHookReads, TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
 import type { MemoryTeamExtension } from '@aiao/rx-plugin-team/testing';
 import { lineageLimit, originOf } from '../approval.js';
 import { uuidv7 } from '../commit.js';
@@ -59,6 +59,7 @@ import type { Effects } from './plan.js';
 import { notifyNearLimit } from './quota.js';
 import { broadcastOf, type Broadcast } from './signal.js';
 import type { AuditEntry, ThreadComment, WorkspaceChanges } from './state-changes.js';
+import type { RefLock } from './store.js';
 import {
   policyOf,
   pullRequestOf,
@@ -175,7 +176,8 @@ const freshScratch = (): TxScratch => ({ before: null, rules: null });
  */
 export interface AdminCommandStore extends AdminAppStore {
   /**
-   * 引擎用的加载器，读这个事务里的行。取锁的读法要用可写的存储：引用锁与 `pull_meta` 的行锁在只读的执行器上被拒。
+   * 引擎用的加载器，读这个事务里的行。取锁的读法要用可写的存储：变更请求与 `pull_meta` 的行锁、引用锁在只读的存储上被拒（PostgreSQL 上
+   * 是平台的只读执行器拒绝，内存里抛 TypeError）。
    *
    * @param partition - 分区
    * @returns 局部状态为空的新加载器
@@ -260,6 +262,7 @@ export interface AdminCommandStore extends AdminAppStore {
    * 这次尝试共用的暂存：同一个事务里只读与可写的存储交回同一个对象，下一次尝试是新的。
    *
    * @returns 暂存
+   * @throws Error PostgreSQL 的存储建出来时没有交进暂存（内部错误，见 {@link pgAdminAppStore}）
    */
   scratch(): TxScratch;
 }
@@ -356,7 +359,8 @@ const rowsOf = <T>(table: Record<string, T>, partition: TeamCommitPartition): T[
     .map(([, row]) => row);
 
 /**
- * 内存里的加载器：与 `PgWorkspaceLoader` 同一份翻译、同样的缺行即内部错误，锁在内存里没有意义（事务依次执行），取锁的读法只读。
+ * 内存里的加载器：与 `PgWorkspaceLoader` 同一份翻译、同样的缺行即内部错误。锁在内存里没有意义（事务依次执行），可写的存储上取锁的读法
+ * 只读；只读的存储上照 PostgreSQL 拒绝它们，而且不看有没有行（PostgreSQL 上没有行可锁时不发取锁的语句，碰巧能过）。
  * 工作台的名称与初始管理员不在内存状态里，留空。
  */
 class MemoryWorkspaceLoader implements HookWorkspaceLoader {
@@ -364,13 +368,21 @@ class MemoryWorkspaceLoader implements HookWorkspaceLoader {
   readonly #app: AdminAppState;
   readonly #reads: TeamHookReads;
   readonly #admin: AdminAppStore;
+  readonly #mode: TeamAppMode;
   state: Workspace;
 
-  constructor(partition: TeamCommitPartition, app: AdminAppState, reads: TeamHookReads, admin: AdminAppStore) {
+  constructor(
+    partition: TeamCommitPartition,
+    app: AdminAppState,
+    reads: TeamHookReads,
+    admin: AdminAppStore,
+    mode: TeamAppMode
+  ) {
     this.#partition = partition;
     this.#app = app;
     this.#reads = reads;
     this.#admin = admin;
+    this.#mode = mode;
     this.state = emptyState(partition.teamId, partition.appId);
   }
 
@@ -425,16 +437,19 @@ class MemoryWorkspaceLoader implements HookWorkspaceLoader {
   }
 
   async lockPrs(ids: readonly string[]) {
+    this.#lock('update', 'lockPrs');
     await this.prs([...ids].sort());
   }
 
   async lockTaskPrs(taskId: string) {
+    this.#lock('update', 'lockTaskPrs');
     const ids = await this.taskPrIds(taskId);
     await this.prs(ids);
     return ids;
   }
 
   async lockPullMeta(prId: string) {
+    this.#lock('update', 'lockPullMeta');
     await this.prs([prId]);
   }
 
@@ -454,16 +469,25 @@ class MemoryWorkspaceLoader implements HookWorkspaceLoader {
     await this.prs(await this.#pullIdsOf(taskIds));
   }
 
-  async sharedRef() {
+  async sharedRef(lock: RefLock) {
+    this.#lock(lock, 'sharedRef');
     const workbench = await this.#reads.readWorkbench(this.#partition);
     if (workbench === null)
       throw new Error(`The platform workbench of ${this.#partition.teamId}/${this.#partition.appId} is missing`);
     this.state.head = await this.#head(workbench.trunk);
   }
 
-  async task(id: string) {
+  async task(id: string, lock: RefLock) {
+    this.#lock(lock, 'task');
+    const head = await this.#reads.readHead(this.#partition, taskRef(id));
     const [row] = await this.#admin.tasks(this.#partition, [id]);
-    if (row !== undefined) this.state.tasks[id] = { ...row, head: await this.#head(taskRef(id)) };
+    if (row === undefined && head === null) return;
+    // 登记行与引用一同写下，缺了哪一样都说明数据已损坏（钩子忘了登记分支也落在这里），同 PostgreSQL 按内部错误处理
+    if (row === undefined || head === null)
+      throw new Error(
+        `Task ${id} in ${this.#partition.teamId}/${this.#partition.appId} lacks its registration or its ref`
+      );
+    this.state.tasks[id] = { ...row, head };
   }
 
   async taskLineage(taskId: string) {
@@ -549,6 +573,12 @@ class MemoryWorkspaceLoader implements HookWorkspaceLoader {
   async prTask(prId: string) {
     const pull = await this.#reads.readPull(this.#partition, prId);
     return pull === null ? undefined : pull.sourceRef.slice(taskRef('').length);
+  }
+
+  /** 取锁的读法只给可写的存储；`none` 不取锁，两种都行。 */
+  #lock(lock: RefLock, method: string): void {
+    if (lock !== 'none' && this.#mode === 'read')
+      throw new TypeError(`${method}() takes a lock, which the read-only Admin store refuses`);
   }
 
   #members(): Member[] {
@@ -719,20 +749,24 @@ class MemoryWorkspaceWriter implements HookWorkspaceWriter {
   }
 }
 
-/** 一个事务里的内存 Admin 存储：直接读写状态副本（只读模式下是冻结的副本）；暂存由同一个事务的两种模式共用。 */
+/**
+ * 一个事务里的内存 Admin 存储：直接读写状态副本（只读模式下是冻结的副本，加载器也拒绝取锁）；暂存由同一个事务的两种模式共用。
+ */
 class MemoryAdminStore implements AdminCommandStore {
   readonly #state: AdminAppState;
   readonly #reads: TeamHookReads;
   readonly #scratch: TxScratch;
+  readonly #mode: TeamAppMode;
 
-  constructor(state: AdminAppState, reads: TeamHookReads, scratch: TxScratch) {
+  constructor(state: AdminAppState, reads: TeamHookReads, scratch: TxScratch, mode: TeamAppMode) {
     this.#state = state;
     this.#reads = reads;
     this.#scratch = scratch;
+    this.#mode = mode;
   }
 
   loader(partition: TeamCommitPartition): HookWorkspaceLoader {
-    return new MemoryWorkspaceLoader(partition, this.#state, this.#reads, this);
+    return new MemoryWorkspaceLoader(partition, this.#state, this.#reads, this, this.#mode);
   }
 
   writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {
@@ -933,7 +967,7 @@ export function memoryAdminExtension(state: AdminAppState): MemoryTeamExtension<
   };
   return {
     state,
-    attach: (draft: AdminAppState, reads: TeamHookReads) => new MemoryAdminStore(draft, reads, scratchOf(reads))
+    attach: (draft, reads, mode) => new MemoryAdminStore(draft, reads, scratchOf(reads), mode)
   };
 }
 
@@ -981,9 +1015,9 @@ function taskRowOf(row: Omit<TaskRow, 'head'> & { succeeded_by: string | null })
  */
 class PgAdminStore implements AdminCommandStore {
   readonly #sql: TeamSqlExecutor;
-  readonly #scratch: TxScratch;
+  readonly #scratch: TxScratch | undefined;
 
-  constructor(sql: TeamSqlExecutor, scratch: TxScratch) {
+  constructor(sql: TeamSqlExecutor, scratch: TxScratch | undefined) {
     this.#sql = sql;
     this.#scratch = scratch;
   }
@@ -997,6 +1031,9 @@ class PgAdminStore implements AdminCommandStore {
   }
 
   scratch(): TxScratch {
+    // 平台给每个钩子各建一次存储：在这里现建一份，前一个钩子存下的到后一个钩子手里就是空的，而且没有报错
+    if (this.#scratch === undefined)
+      throw new Error('This Admin store has no scratch: pass one scratch per attempt to pgAdminAppStore()');
     return this.#scratch;
   }
 
@@ -1381,15 +1418,18 @@ class PgAdminStore implements AdminCommandStore {
  * `pgTeamDatabase()` 的 `app` 参数。平台按模式给出执行器：读模式是只读的执行器，这里的写语句在那里被拒（`TeamExtensionFault`）。
  *
  * @param sql - 这个事务的执行器（连接以协作专用角色或迁移所有者登录）
- * @param scratch - 这次尝试的暂存：平台对只读与可写各建一次存储，要共用就由调用方每次尝试建一份、两次都交进来；不给时各用各的
+ * @param scratch - 这次尝试的暂存：平台给每个钩子各建一次存储，由调用方每次尝试建一份、每次都交进来。不用
+ *   {@link AdminCommandStore.scratch} 的调用方（阶段 C 的命令入口）可以不给，这时取暂存按内部错误失败
  * @returns Admin 存储
  *
  * @example
  * ```ts
- * const database = pgTeamBoundDatabase(client, sql => pgAdminAppStore(sql));
+ * // `client` 上已开好这次尝试的事务
+ * const scratch: TxScratch = { before: null, rules: null };
+ * const database = pgTeamBoundDatabase(client, sql => pgAdminAppStore(sql, scratch));
  * await uploadTeamCommits(database, userId, command, { extension: adminTeamExtension({ quota }) });
  * ```
  */
-export function pgAdminAppStore(sql: TeamSqlExecutor, scratch: TxScratch = freshScratch()): AdminCommandStore {
+export function pgAdminAppStore(sql: TeamSqlExecutor, scratch?: TxScratch): AdminCommandStore {
   return new PgAdminStore(sql, scratch);
 }
