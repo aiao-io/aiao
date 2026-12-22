@@ -311,6 +311,33 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
     expect(await dataDigest()).toEqual(before);
   });
 
+  it("the platform's trunk head projection rejects writes too: nobody moves the trunk to another commit through it", async () => {
+    const refs = async () =>
+      (await pool.query('SELECT * FROM rx_team.refs WHERE team_id = $1 ORDER BY app_id, ref', [own.teamId])).rows;
+    const stored = await refs();
+    const shared = `team_id = '${own.teamId}' AND app_id = '${own.appId}' AND ref = 'shared'`;
+    const row = await sampleRow('rx_team_refs');
+    expect(await sharedHead()).not.toBe('commit-1');
+    for (const who of [reader, 'anon'] as const) {
+      const inserted = await write(who, insertCopy('rx_team_refs'), [row]);
+      expect(inserted, 'INSERT').toMatchObject({ code: '42501', message: expect.stringMatching(readOnly) });
+    }
+    for (const sql of [
+      // 合并进主干之前的提交，引用的外键收得下：放行就真的把主干头改回去
+      `UPDATE public.rx_team_refs SET head = 'commit-1' WHERE ${shared}`,
+      `DELETE FROM public.rx_team_refs WHERE ${shared}`
+    ]) {
+      const outcome = await write(reader, sql);
+      expect(outcome, sql).toMatchObject({ code: '42501', message: expect.stringMatching(readOnly) });
+      // 投影的可见范围要调授权函数，访客没有它的执行权：还没命中行就被拒
+      expect(await write('anon', sql), `${sql} as anon`).toMatchObject({
+        code: '42501',
+        message: expect.stringContaining('permission denied for function rx_caller_grants')
+      });
+    }
+    expect(await refs()).toEqual(stored);
+  });
+
   it('AC#3: the three product tables reject inserts by row-level security and match no row on update or delete', async () => {
     for (const relation of productTables) {
       const row = await sampleRow(relation);

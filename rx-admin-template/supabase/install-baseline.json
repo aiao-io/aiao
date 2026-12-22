@@ -1397,6 +1397,11 @@
       "type": 29,
       "enabled": true
     },
+    "rx_team_refs.reject_write": {
+      "function": "admin_private.reject_projection_write()",
+      "type": 93,
+      "enabled": true
+    },
     "storefront_cart_items.check_cart_quantity": {
       "function": "admin_private.check_cart_quantity()",
       "type": 23,

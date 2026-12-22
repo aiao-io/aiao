@@ -877,12 +877,18 @@ describe('误跑系统表脚本之后按手册恢复（AC#6）', () => {
       [reader.id]
     );
     expect(selfPromote.error).toBeDefined();
+    // 主干经 public 只有平台的主干头投影这一条写路径（主干记录在 rx_team，登录账号连模式都进不去，误授权也放不开）：表权限已经放开，
+    // 挡住写入的只剩拒写触发器。头原样写回：外键不会先报错，被拒只能是因为投影只读
+    const granted = await main.pool.query(
+      "SELECT has_table_privilege('authenticated', 'public.rx_team_refs', 'UPDATE') AS allowed"
+    );
+    expect(granted.rows).toEqual([{ allowed: true }]);
     const sharedWrite = await attempt(
       reader,
-      "INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields) VALUES ($1, $2, 'assets', 'Asset', 'x', '{}')",
+      "UPDATE public.rx_team_refs SET head = head WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
       [workspace.teamId, workspace.appId]
     );
-    expect(sharedWrite.error).toBeDefined();
+    expect(sharedWrite).toEqual({ error: 'admin projections are read-only' });
     const deviations = await verify();
     for (const table of ['rx_change', 'rx_branch', 'rx_backend'])
       expect(deviations).toContain(`row level security disabled on ${table}`);

@@ -22,7 +22,7 @@
 -- 锁：附表的外键对平台的行取 KEY SHARE，与平台命令的 FOR NO KEY UPDATE 不冲突；附表只由命令入口的事务按平台的锁顺序写（构建计划 §6）。
 -- 授权（最小权限，构建计划 §3.6）：附表开着行级安全，只授专用角色 admin_collaboration 并只对它建 admin_collaboration_service 策略
 -- （202611180001 重跑时在同一个事务里授回）；catalog_item_ids 只由定义者权限的触发器写，谁都不授。投影由迁移所有者拥有、security_barrier，
--- 只授登录账号 SELECT；读取函数是定义者权限、search_path 为空，只授登录账号执行。新建的投影在这里挂上拒写触发器（202612120279），
+-- 只授登录账号 SELECT；读取函数是定义者权限、search_path 为空，只授登录账号执行。新建的投影与平台的 rx_team_refs 在这里挂上拒写触发器（202612120279），
 -- 末尾再跑一次读取路径的邮箱验证核对（202612130280：读 rx_team 的客户端读取路径都要经 can_read() 或核对邮箱验证）。
 -- 全部语句幂等，可重复执行。
 BEGIN;
@@ -560,6 +560,10 @@ GRANT EXECUTE ON FUNCTION public.admin_shared_records(text, text, text[]),
 SELECT admin_private.guard_projection(v)
 FROM pg_catalog.unnest(ARRAY['public.admin_workspaces', 'public.admin_schemas', 'public.admin_prs',
   'public.admin_candidates', 'public.admin_reviews', 'public.admin_tasks', 'public.admin_commits']::regclass[]) AS v;
+-- 主干头只从平台的投影 public.rx_team_refs 读（团队 SQL 06）：平台只靠表权限挡住写入，一次误授权之后登录账号就能经它改动主干头，这里同样
+-- 挂上拒写触发器。名字不以 admin_ 开头，单独挂；团队 SQL 以 CREATE OR REPLACE VIEW 重跑，触发器不丢
+CREATE OR REPLACE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.rx_team_refs
+  FOR EACH ROW EXECUTE FUNCTION admin_private.reject_projection_write();
 
 DO $$
 DECLARE
