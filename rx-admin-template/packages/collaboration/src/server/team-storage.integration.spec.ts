@@ -1119,7 +1119,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 1, candidate_id: null });
     expect((await bench.view(editor, 'pr')).pull).toMatchObject({ draft: true });
 
-    // 改状态先到：两边都成功，修订号各加一；对推送之前那份预览的批准被拒，不会落在旧的内容上
+    // 改状态先到：两边都成功，修订号各加一；对推送之前那份预览的批准被拒，不会落在旧的内容上（推送这时没有当场重算预览，见下面已知的缺陷）
     const second = await pushOf(bench, 'pr');
     const reviewing = await raced(
       atAudit(bench, 'pr_state'),
@@ -1439,5 +1439,75 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     expect(settled.filter(({ status }) => status === 'rejected')).toMatchObject([{ reason: { code: 'diverged' } }]);
     expect(bench.attempts.length - before).toBe(3);
     expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 1, candidate_id: null });
+  });
+
+  /**
+   * 已知的缺陷，还没修：断言写的是应有的结果，修好之后去掉 `fails`。
+   * - 接收移交与接替登记把变更请求的 `pull_meta` 整行写回（`PgWorkspaceWriter` 的 `prs()`），读那一行时却没有锁它（`scope.ts` 的
+   *   `branchState()` 与 `succeed()` 只锁变更请求行与引用）：此间别的命令提交的订阅者与修订号被盖掉。订阅的两条阶段 C 起就有，推送的那条是
+   *   平台的推送不锁草稿那一行才有的；
+   * - 平台的推送在取锁之前读「哪些变更请求在审核中」：同时进入审核中的草稿不重算预览（阶段 C 的命令入口锁着那一行，会重算）。
+   */
+  describe('已知的缺陷', () => {
+    const subscribing = (bench: RaceBench) => () =>
+      bench.admin(viewer, { type: 'subscribe', prId: 'pr', subscribed: true });
+    /** 所有者（编辑者）把分支移交给合并者，等他答复；交回接收的命令（不发）。 */
+    async function offered(bench: RaceBench) {
+      await bench.admin(editor, { type: 'transfer_task', taskId: 'pr', toId: merger.id, expectedRevision: 0 });
+      return { type: 'answer_transfer', taskId: 'pr', accept: true, expectedRevision: 1 } as const;
+    }
+
+    it.fails('订阅与接收移交并发：两边加的订阅者都在', async () => {
+      const bench = await raceBench('transfer-subscribe');
+      await submitted(bench, 'pr');
+      const accept = await offered(bench);
+      const race = await raced(afterSubscribing(bench), subscribing(bench), () => bench.admin(merger, accept));
+      await Promise.all([race.leading, race.trailing]);
+      expect((await metaOf(bench, 'pr')).subscribers).toEqual([editor.id, viewer.id, merger.id]);
+    });
+
+    it.fails('订阅与接替登记并发：订阅者还在', async () => {
+      const bench = await raceBench('succeed-subscribe');
+      const { merge } = await submitted(bench, 'pr');
+      const succeed: AdminOrder = {
+        type: 'succeed',
+        id: 'next',
+        taskId: 'pr',
+        expectedHead: merge.expectedSource,
+        base: merge.expectedTarget,
+        commits: []
+      };
+      const race = await raced(afterSubscribing(bench), subscribing(bench), () => bench.admin(editor, succeed));
+      await Promise.all([race.leading, race.trailing]);
+      expect((await metaOf(bench, 'pr')).subscribers).toEqual([editor.id, viewer.id]);
+    });
+
+    it.fails('草稿的分支上推送与接收移交并发：推送给变更请求加的修订号还在', async () => {
+      const bench = await raceBench('transfer-push');
+      await drafted(bench, 'pr');
+      const accept = await offered(bench);
+      const push = await pushOf(bench, 'pr');
+      // 推送已锁住引用、还没改 pull_meta；接收移交读过 pull_meta 之后等在引用上
+      const race = await raced(
+        { at: 'BEFORE INSERT ON rx_team.commits', when: `NEW.commit_id = '${push.commits[0].commitId}'` },
+        () => bench.platform(editor, push),
+        () => bench.admin(merger, accept)
+      );
+      await Promise.all([race.leading, race.trailing]);
+      expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 1 });
+    });
+
+    it.fails('草稿改为审核中与推送并发，改状态先提交：推送当场重算预览', async () => {
+      const bench = await raceBench('ready-push');
+      await drafted(bench, 'pr');
+      const push = await pushOf(bench, 'pr');
+      const race = await raced(
+        atAudit(bench, 'pr_state'),
+        () => bench.platform(editor, { type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 }),
+        () => bench.platform(editor, push)
+      );
+      await Promise.all([race.leading, race.trailing]);
+      expect(await bench.view(editor, 'pr')).toMatchObject({ current: true });
+    });
   });
 });
