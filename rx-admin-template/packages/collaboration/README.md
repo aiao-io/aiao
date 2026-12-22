@@ -9,9 +9,9 @@
 命令入口是一个 fetch 风格的处理函数（`server/composite-handler.ts`，装配在 `server/runtime.ts`），按路径分给两侧（ADMIN-US-290 阶段 E2）：
 
 - `/teams` 之下是平台的命令入口（`@aiao/rx-plugin-team/server` 的 `teamCommitHandler()`），挂着 Admin 的常设扩展（`server/team-extension.ts`）与 Admin 的事务（`server/team-database.ts`）。推送、送审、变更请求的状态、合并预览、审核、合并、自动合并与主干保护都发到这里；
-- 其余是 Admin 的命令入口（`server/handler.ts`）。浏览器发给它的是 16 种 Admin 专属命令：分支的登记、另存、接替、改名、归档、恢复、删除、移交与答复，讨论，订阅与通知。
+- 其余是 Admin 的命令入口（`server/handler.ts`）。它只收 16 种 Admin 专属命令：分支的登记、另存、接替、改名、归档、恢复、删除、移交与答复，讨论，订阅与通知。推送、变更请求与主干保护的命令发到这里，与不认识的命令一样以 `invalid`「操作不受支持」拒绝。
 
-两侧共用连接池、令牌校验规则、来源白名单、请求体上限、配额设置、特殊业务检查与错误上报。同一份处理函数有两个部署入口（ADMIN-US-220）：
+两侧共用连接池、令牌校验规则、来源白名单、请求体上限、配额设置与错误上报；特殊业务检查只影响合并预览，交给平台那一侧。同一份处理函数有两个部署入口（ADMIN-US-220）：
 
 - **Supabase Edge Function**（`rx-admin-template/supabase/functions/admin-collaboration`，推荐）：只部署 Supabase 即可上线，不另外托管服务，步骤见下文「只部署 Supabase」；
 - **Node 服务**（`server/main.ts`，`nx run admin-collaboration:serve-api`）：等价的部署选项，与 Edge Function 跑同一套命令契约测试。
@@ -237,7 +237,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
   | email / phone / url / urlScheme / uuid | 「邮箱格式无效」「电话号码格式无效」「链接格式无效」「链接协议不受支持」「标识格式无效」                  |
 
 - **定向检查**：主干 T 总是通过检查（合并只接受检查通过的合并预览，登记新清单也要求全部通过），所以只有改动过的记录与受它们牵连的未改动记录可能出错：与改动记录共用唯一键的记录，以及引用了可能消失或换了实体的记录的记录。阶段 C 起这些经平台读出：平台的唯一与引用检查按 `rx_team.records` 的 `fields` 索引查合并结果的视图（声明了类型的唯一值按规范化之后比较，根 US-340），常设扩展的 Admin 检查按同样的键经平台读出共用唯一键的记录、关联指向的记录与引用了改动记录的记录，不扫全表。
-- **扩展检查**：特殊业务检查由部署入口注入：`collaborationService(process.env, { engine: { checks } })`（`server/main.ts` 里标出了位置），两侧用同一份，`checks` 是 `RecordCheck`（`checks.ts`）——拿到这次合并改动过的记录（相对 T 的前后整行）与当前清单，返回追加的检查；生成合并预览与合并重新核对时都会执行，结果进合并预览，任一条都让这份合并预览不能批准与合并。默认没有。它不参与登记新清单时的全量校验。
+- **扩展检查**：特殊业务检查由部署入口注入：`collaborationService(process.env, { engine: { checks } })`（`server/main.ts` 里标出了位置），经常设扩展参与平台事务里的检查，`checks` 是 `RecordCheck`（`checks.ts`）——拿到这次合并改动过的记录（相对 T 的前后整行）与当前清单，返回追加的检查；生成合并预览与合并重新核对时都会执行，结果进合并预览，任一条都让这份合并预览不能批准与合并。默认没有。它不参与登记新清单时的全量校验。
 - **界面**：团队分支的编辑界面由应用渲染（`mountCollaboration` 的 `renderEditor`）：三端用各自的模型驱动组件（rx-model 的 `EntityList` 与表单）渲染工作台库的实体列表，实体与字段的标签来自实体元数据，协作包不认识任何具体实体（ADMIN-US-221 AC#4）。只读面板（主干数据、版本与合并预览的内容）按清单渲染，标签由宿主应用经 `labels` 提供（中文原文，经协作词条表翻译），不提供时实体显示实体名、字段显示清单里声明的显示名。
 
 ## 读取：public 下的只读投影

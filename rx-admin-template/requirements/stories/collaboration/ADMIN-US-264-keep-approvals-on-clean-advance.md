@@ -76,7 +76,7 @@ capabilities: []
 - `e2e/shell/protection.spec.ts` 的保留批准开关和批准沿用用例在三端中英文项目共 12 项通过。覆盖键盘操作开关、受影响的请求数、关闭后切回需要审核、批准提示、基准标注与合并审计。
 - `src/server/auto-merge.integration.spec.ts` 在从零初始化的 PostgreSQL 上验收。AC#1 覆盖默认关闭、切换开关导致重审、审计和成员通知。AC#2 核对主干两次无冲突前进后保留原批准。AC#3 验证来源前进、接替、相同修改已在主干、同字段冲突、冲突选择及策略变化时不沿用。AC#4 验证退回修改、讨论重新打开、唯一约束检查、授权撤回与恢复、移交后的合并拒绝。另有关闭开关与合并并发的事务用例。
 - 最终三端串行浏览器回归 27 项通过，包含 `protection.spec.ts`、`review-checklist.spec.ts` 和 `review-stages.spec.ts`。覆盖开关与批准沿用的中英文场景、非管理员直达保护页的拒绝、默认关闭时的合并条件和多级审批。
-- `src/server/approval-retention.spec.ts` 覆盖新旧预览等价判定的各类输入。`src/approval.spec.ts` 核对两级审批只计入一次、无关主干前进保留第一阶段、独立基准使两级重新等待批准。
+- `packages/rx-plugin-team/src/__tests__/kept-approvals.spec.ts` 覆盖新旧预览等价判定的各类输入（判定随 ADMIN-US-290 移到平台，阶段 E2 之前在 `src/server/approval-retention.spec.ts`）。`src/approval.spec.ts` 核对两级审批只计入一次、无关主干前进保留第一阶段、独立基准使两级重新等待批准。
 - 独立安全复核以 `f1671e04f` 对照 `c4037c35e`，并以树 `7780fad0b0149ce54b3d92fdcfac0c3c41888805` 复核两项修复。按技术笔记的范围逐项核对。
   - 服务端生成批准基准。保留条件同时核对起点、来源头、策略与模式修订、冲突选择、检查和净变更。历史基准按工作台与变更请求读取。`candidate` 与 `review` 的输入白名单拒绝附带基准。
   - 合并在锁定治理、变更请求与引用后重算并核对预览。人工合并、批准并合并与自动合并使用相同的批准归入和检查。变更请求接替、推送新版本、成员授权变化与转交后重新裁决。关闭开关与合并并发按事务顺序生效。

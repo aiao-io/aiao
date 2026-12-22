@@ -40,7 +40,7 @@
 
 ## 删除
 
-`server/lifted-commands.ts`、`governance.ts`、`approval-retention.ts`、`merge-inputs.ts` 与 `lifted-entry.integration.spec.ts`；`tasks.ts`、`schemas.ts`、`engine.ts`、`scope.ts`、`content.ts`、`repository.ts` 里上移的部分；`input.ts` 只剩 16 种；迁移里的 `admin_shared`、`shared_records` 与 `admin_commit_exchange()` 连同授权与触发器。金样改名留下，仍是等价的判据。`pg-store.ts` 留下。
+`server/lifted-commands.ts`、`governance.ts`、`approval-retention.ts`、`merge-inputs.ts` 与 `lifted-entry.integration.spec.ts`；`tasks.ts`、`schemas.ts`、`engine.ts`、`scope.ts`、`content.ts`、`repository.ts` 里上移的部分；命令入口（`input.ts` 的 `parseCommand()`）只认 16 种，13 种的字段规则留给守卫；迁移里的 `admin_shared`、`shared_records` 与 `admin_commit_exchange()` 连同授权与触发器。金样改名留下，仍是等价的判据。`pg-store.ts` 留下。
 
 ## 全栈用例文件（D-49 第 3 项）
 
@@ -52,7 +52,7 @@
 
 ## 切片
 
-「现状」一栏按 `6636cc63`（2026-12-22）的 git 历史写，只列代码合到了哪里；CI 运行与验收证据在故事里登记。
+「现状」一栏按 `3acc8758`（2026-12-22）的 git 历史写，只列代码合到了哪里；CI 运行与验收证据在故事里登记。
 
 | 切片  | 内容                                                                 | 推送 | 现状                                                                                                                                                                   |
 | ----- | -------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,8 +66,8 @@
 | E2-7a | 客户端上传改走平台                                                   | 5    | 已合入（`56fe7127`、`a63b7164`，与 E2-7b 同一次切换）                                                                                                                  |
 | E2-7b | 变更请求与主干保护改走平台                                           |      | 已合入（`a63b7164`、`4e513e0f`、`5ed3b6a2`）                                                                                                                           |
 | E2-8  | 下载改走平台                                                         | 6    | 已合入（`a44f207b`、`77044bb2`、`6b478920`）                                                                                                                           |
-| E2-9  | 内存驾驶换成平台 `./testing` 的内存库（与上面并行）                  |      | 进行中：整套服务端 `AdminTestStack`（`35f7195e`）、`engine.spec`（`ec0963a5`）与控制器、团队任务的用例（`706b7ad6`）已换，其余用例文件还在换                           |
-| E2-10 | 删上移的入口与 SQL 对象，演练与基准改走平台（没有临时转发要删）      | 7    | 进行中：三个 SQL 对象已删（`d21aa4c5`），基准、演练与脚本已改走平台（`ae05511f`、`15e4d678`）；`lifted-commands.ts` 等模块与 `input.ts` 的 13 种还没有删               |
+| E2-9  | 内存驾驶换成平台 `./testing` 的内存库（与上面并行）                  |      | 已合入（整套服务端 `AdminTestStack` 在 `35f7195e`，最后一批用例在 `d496bef4`）                                                                                         |
+| E2-10 | 删上移的入口与 SQL 对象，演练与基准改走平台（没有临时转发要删）      | 7    | 已合入（三个 SQL 对象 `d21aa4c5`，基准、演练与脚本 `ae05511f`、`15e4d678`；上移的模块与命令入口的 13 种 `3acc8758`）                                                   |
 | E2-11 | 按 C24 复测（D-46），AC#14 核对                                      |      | 未做                                                                                                                                                                   |
 | F-1   | 预演栈从零重建，全部演练                                             |      | 未做                                                                                                                                                                   |
 | F-2   | 文档、契约、路线图、`rg`                                             | 8    | 进行中：说明现状的文字先合入，状态与证据等 E2-10、E2-11 与 F-1 完成之后再合入                                                                                          |
@@ -80,17 +80,17 @@ E2-6 原计划让旧入口收到 13 种命令时翻译一遍、转给平台的�
 - **金样经组合入口重放**：`server/team-entry.integration.spec.ts` 在 PostgreSQL 上重放阶段 C 录下的全部场景（28 个、214 步），命令由客户端真正用的 `CommandRoute` 翻译、经 `compositeHandler` 发到平台的路由，结果、错误与各投影同金样逐项比对，有意的差异逐条写明原因。
 - **全栈用例**：客户端切到平台之后，三端的全部分片（含 `-en`）都要通过，断言行与用例标题不改（D-49 第 3 项、D-50、D-51、D-53 列出的除外）。
 
-旧入口的 13 种命令因此到 E2-10 之前仍能由 `lifted-commands.ts` 执行，浏览器、脚本与用例的支持层都不再发给它；E2-10 直接删掉它，不必先拆转发。
+旧入口的 13 种命令因此到 E2-10 才停下：在那之前仍能由 `lifted-commands.ts` 执行，浏览器、脚本与用例的支持层都不再发给它；E2-10 直接删掉它，没有转发要拆。
 
 ## 阶段 F 的 rg
 
 ```bash
 rg -n -g '!**/node_modules/**' -g '!**/dist/**' \
-  -e 'lifted-commands|lifted-entry|liftedCommand|LiftedCommand|isLifted|gatherLifted|governance\.ts|governancePlan|governanceCommand|approval-retention|merge-inputs|team-relay|admin_commit_exchange|\bshared_records\b|\badmin_shared\b' \
+  -e 'lifted-commands|lifted-entry|liftedCommand|LiftedCommand|isLifted|gatherLifted|governance\.ts|governancePlan|governanceCommand|approval-retention\.|merge-inputs|team-relay|admin_commit_exchange|\bshared_records\b|\badmin_shared\b' \
   rx-admin-template/packages/collaboration/{src,e2e,scripts,bench,tests,public} \
   rx-admin-template/{supabase,deploy/scripts,apps,scripts} \
   rx-admin-template/deploy/README.md rx-admin-template/packages/collaboration/README.md \
   .github/workflows packages/rx-plugin-team
 ```
 
-只允许命中白名单：安装起点判定与它的用例里的旧表标记，以及「对象已不存在」的断言。
+只允许命中白名单：安装起点判定与它的用例里的旧表标记、「对象已不存在」的断言，以及金样（`team-commands.golden.json`）里 `shared_records` 这个标签与录下它的 `command-golden.testing.ts`——录下的内容不改。
