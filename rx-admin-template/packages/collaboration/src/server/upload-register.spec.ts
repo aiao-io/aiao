@@ -15,18 +15,19 @@ import {
   type Workspace
 } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace, seedMember } from './memory.testing.js';
+import { seedMember } from './memory.testing.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 const editor: Identity = { id: 'editor', email: 'editor@example.test', verified: true };
 const viewer: Identity = { id: 'viewer', email: 'viewer@example.test', verified: true };
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack>();
 
 function create(): Workspace {
-  const workspace = MemoryWorkspace.create(
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
@@ -57,7 +58,10 @@ const codeOf = async (work: () => Promise<unknown>) => {
   }
   return 'none';
 };
-const category = (name: string): Records => ({ [`category-${name}`]: { entity: 'AssetCategory', fields: { name } } });
+/** 一条新的分类：标识按命令入口的规则只用字母、数字、`_` 与 `-`，中文只写在名称里。 */
+const category = (name: string): Records => ({
+  [`category-${++serial}`]: { entity: 'AssetCategory', fields: { name } }
+});
 
 /** 成员加入（成员与邀请动作 ADMIN-US-290 阶段 M 起由平台执行，用例直接写成员行）。 */
 function invite(state: Workspace, member: Identity, permissions: Permission[]) {
