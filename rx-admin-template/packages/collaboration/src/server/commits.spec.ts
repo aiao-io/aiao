@@ -3,19 +3,10 @@ import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-
 import { describe, expect, it } from 'vitest';
 import { uuidv7, verifyFingerprints } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
-import {
-  CollaborationError,
-  type ChangeSet,
-  type Command,
-  type Commit,
-  type DataRow,
-  type Identity,
-  type Records
-} from '../model.js';
+import { type ChangeSet, type Command, type Commit, type DataRow, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
 import { execute, plan } from './engine.js';
-import { parseCommand } from './input.js';
 import { MemoryWorkspace } from './memory.testing.js';
 import { readsOf } from './store-calls.testing.js';
 import { acceptedChain } from './team-rules.js';
@@ -23,7 +14,7 @@ import { acceptedChain } from './team-rules.js';
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
-/** 用例跑在哪种工作台上：都走平台的命令入口与常设扩展，只有核对引擎自己的分工的两条只跑引擎。 */
+/** 用例跑在哪种工作台上：都走平台的命令入口与常设扩展，只有核对引擎自己的分工的两条另在只跑引擎的工作区上发 Admin 自己的命令。 */
 type Bench = AdminTestStack | MemoryWorkspace;
 const input = { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema };
 const act = (workspace: Bench, command: Omit<Command, 'operationId'> | Record<string, unknown>) =>
@@ -80,16 +71,8 @@ async function open() {
   await act(workspace, { type: 'policy', stages: [], expectedVersion: 1 });
   return workspace;
 }
-/** 阶段 C 的命令入口（`parseCommand()`）解析这条命令时的拒绝：批次的形状在授权与复算指纹之前就判。 */
-function entryRefusal(command: Record<string, unknown>): Pick<CollaborationError, 'code' | 'message' | 'details'> {
-  try {
-    parseCommand({ ...command, operationId: 'parsed' });
-  } catch (error) {
-    if (!(error instanceof CollaborationError)) throw error;
-    return { code: error.code, message: error.message, details: error.details };
-  }
-  throw new Error('the command parses');
-}
+/** 批次的形状在授权与复算指纹之前就判，这是它的拒绝（命令入口原来由 `parseCommand()` 给出的那一份）。 */
+const misshapenBatch = { code: 'invalid', message: '版本的父链不连续', details: {} };
 
 describe('content fingerprint verification', () => {
   it('rejects an upload whose fingerprint does not match its content and stores nothing', async () => {
@@ -142,14 +125,10 @@ describe('content fingerprint verification', () => {
     const mismatch = { code: 'invalid', message: '版本指纹与内容不一致' };
     for (const forged of forgeries)
       expect(() => verifyFingerprints([first, forged])).toThrow(expect.objectContaining(mismatch));
-    // 改了父或种类的两份在批次里先不合形状：平台与阶段 C 的命令入口都在复算指纹之前判形状，拒绝相同
+    // 改了父或种类的两份在批次里先不合形状：平台在复算指纹之前判形状
     const misshapen = [forgeries[2], forgeries[3]];
-    for (const forged of misshapen) {
-      const command = upload([first, forged]);
-      const refusal = entryRefusal(command);
-      expect(refusal).toMatchObject({ code: 'invalid', message: '版本的父链不连续' });
-      await expect(act(workspace, command)).rejects.toMatchObject(refusal);
-    }
+    for (const forged of misshapen)
+      await expect(act(workspace, upload([first, forged]))).rejects.toMatchObject(misshapenBatch);
     for (const forged of forgeries.filter(item => !misshapen.includes(item)))
       await expect(act(workspace, upload([first, forged]))).rejects.toMatchObject(mismatch);
     // 改了父、批次的形状仍然合格的一份走到复算指纹
@@ -296,12 +275,9 @@ describe('retransmitted commits', () => {
       expectedHead,
       commits
     });
-    // 以自己为父的版本不合批次的形状，到不了接链的规则：平台与阶段 C 的命令入口的拒绝相同
-    for (const [name, commits] of chains.slice(0, 2)) {
-      const refusal = entryRefusal(upload(commits));
-      expect(refusal, name).toMatchObject({ code: 'invalid', message: '版本的父链不连续' });
-      await expect(act(workspace, upload(commits)), name).rejects.toMatchObject(refusal);
-    }
+    // 以自己为父的版本不合批次的形状，到不了接链的规则
+    for (const [name, commits] of chains.slice(0, 2))
+      await expect(act(workspace, upload(commits)), name).rejects.toMatchObject(misshapenBatch);
     await expect(act(workspace, upload([orphan])), 'orphan').rejects.toMatchObject(chains[2][2]);
     expect((await workspace.store.commits(['c1', 'c2', 'c3'])).size).toBe(0);
     // 版本标识已经在云端时，接在它后面、内容不同的同一个标识由接链的规则拒绝
@@ -320,50 +296,42 @@ describe('retransmitted commits', () => {
   });
 });
 
-// `plan()` 与 `execute()` 的分工是引擎的内部，整套服务端上看不到，这两条只跑引擎
+// `plan()` 与 `execute()` 的分工是引擎的内部，整套服务端上看不到：工作台先在整套服务端上建好，再把那一刻的状态与历史交给只跑引擎的工作区
 describe('the engine decides only on data the repository preloaded', () => {
-  const engineOnly = () => MemoryWorkspace.create(input, env());
-  it('declares what a command needs after its own checks, and nothing for a retried operation', async () => {
-    const workspace = engineOnly();
-    await act(workspace, { type: 'task', id: 't', name: 't', expectedHead: workspace.state.root });
-    const first = await commit(workspace, 'c1', workspace.state.root, { a: category('A') });
-    const upload = {
-      type: 'upload',
-      register: null,
+  /** 一条带一个版本的分支 `t`，与接在它后面另存一个版本的命令。 */
+  async function engineOnly() {
+    const stack = await open();
+    await started(stack, 't', [{ a: category('A') }]);
+    const workspace = new MemoryWorkspace(structuredClone(stack.state), {}, stack.store);
+    const fork = {
+      type: 'fork',
       operationId: 'op',
-      taskId: 't',
-      expectedHead: workspace.state.root,
-      commits: [first]
-    } as Command;
-    const root = workspace.state.root;
-    expect(plan(workspace.state, admin, upload)).toEqual({
-      type: 'upload',
-      register: null,
-      ids: ['c1'],
-      content: { shared: { head: root, root }, base: root, head: root, touched: ['a'] },
-      // 分支上没有审核中的变更请求：不为重新生成合并预览预读三方输入（ADMIN-US-262）
-      inputs: null,
-      // 已登记的分支不再声明原起点（ADMIN-US-256）：不为核对它预读主干历史
-      origin: null
-    });
-    expect(() => plan(workspace.state, { ...admin, id: 'stranger' }, upload)).toThrow(/权限/);
-    expect(() => plan(workspace.state, admin, { ...upload, taskId: 'missing' } as Command)).toThrow(/分支不存在/);
-    await workspace.run(admin, upload, env());
-    expect(plan(workspace.state, admin, upload)).toEqual({ type: 'none' });
-  });
-  it('treats missing preloaded data as an internal error rather than as an empty answer', async () => {
-    const workspace = engineOnly();
-    await started(workspace, 't', [{ a: category('A') }]);
-    const upload = {
-      type: 'upload',
-      register: null,
-      operationId: 'op',
+      id: 'copy',
+      name: 'copy',
       taskId: 't',
       expectedHead: 't-c1',
-      commits: [await commit(workspace, 't-c2', 't-c1', { a: category('B') })]
+      commits: [await commit(workspace, 'copy-c2', 't-c1', { a: category('B') })]
     } as Command;
+    return { workspace, fork };
+  }
+  it('declares what a command needs after its own checks, and nothing for a retried operation', async () => {
+    const { workspace, fork } = await engineOnly();
+    const { root } = workspace.state;
+    expect(plan(workspace.state, admin, fork)).toEqual({
+      type: 'fork',
+      ids: ['copy-c2'],
+      chain: [{ id: 'copy-c2', parent: 't-c1' }],
+      content: { shared: { head: root, root }, base: root, head: 't-c1', touched: ['a'] }
+    });
+    expect(() => plan(workspace.state, { ...admin, id: 'stranger' }, fork)).toThrow(/权限/);
+    expect(() => plan(workspace.state, admin, { ...fork, taskId: 'missing' } as Command)).toThrow(/分支不存在/);
+    await workspace.run(admin, fork, env());
+    expect(plan(workspace.state, admin, fork)).toEqual({ type: 'none' });
+  });
+  it('treats missing preloaded data as an internal error rather than as an empty answer', async () => {
+    const { workspace, fork } = await engineOnly();
     const before = structuredClone(workspace.state);
-    expect(() => execute(workspace.state, admin, upload, env())).toThrow(/not preloaded/);
+    expect(() => execute(workspace.state, admin, fork, env())).toThrow(/not preloaded/);
     expect(workspace.state).toEqual(before);
   });
 });

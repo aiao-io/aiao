@@ -11,7 +11,6 @@ import { CollaborationError, type Identity, type Resolution, type SchemaManifest
 import { assetSchema } from '../schema.testing.js';
 import { AdminTestStack } from '../server/admin-stack.testing.js';
 import { legacyMerge } from '../server/legacy-merge.testing.js';
-import { MemoryWorkspace } from '../server/memory.testing.js';
 import type { WorkspaceReads } from '../server/workspace-reads.testing.js';
 import type { UpdatePlan } from './branch-update.js';
 import { CommitDownloads } from './commit-download.js';
@@ -48,16 +47,9 @@ afterEach(async () => {
   for (const tasks of opened.splice(0)) await tasks.logout();
 });
 
-/**
- * 云端的一个空工作台，合并不用审批。命令走内存里的整套服务端；`server` 只给写升级前形状的那一条用例换成只跑引擎的工作区：双父合并版本没有命令
- * 写得出来，之后又还要接着发命令。
- */
-async function workspace(
-  schema: SchemaManifest = assetSchema,
-  appId = 'assets',
-  server: typeof AdminTestStack | typeof MemoryWorkspace = AdminTestStack
-) {
-  const space = server.create(
+/** 云端的一个空工作台，合并不用审批。命令走内存里的整套服务端。 */
+async function workspace(schema: SchemaManifest = assetSchema, appId = 'assets') {
+  const space = AdminTestStack.create(
     { teamId: 'team', appId, name: 'Team', bootstrapKey: 'seed', admin, schema },
     { now: Date.now(), id: () => crypto.randomUUID() }
   );
@@ -1593,7 +1585,7 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
   });
 
   it('升级前的双父合并版本与压缩合并版本同在主干上：停在更早主干头的设备照常拉取导入，本机的父与服务端一致；跨两种版本恢复成立，旧合并带进来的侧枝照旧按侧枝拒绝（ADMIN-US-275 AC#6）', async () => {
-    const { space, act, download } = await workspace(assetSchema, 'assets', MemoryWorkspace);
+    const { space, act, download } = await workspace();
     const tasks = await device();
     await tasks.enterSpace(scope, download);
     const trunk = await tasks.locate(scope);
@@ -1607,7 +1599,7 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
     await act(admin, { type: 'pr', id: 'old-pr', taskId: 'old', title: 'old', description: '', target: 'shared' });
     await act(admin, { type: 'pr_state', prId: 'old-pr', status: 'review', expectedRevision: 0 });
     await act(admin, { type: 'candidate', prId: 'old-pr', expectedRevision: 1, resolutions: [] });
-    const legacy = await legacyMerge(space, 'old-pr', admin, crypto.randomUUID());
+    const legacy = await legacyMerge(space, 'old-pr', admin, { now: Date.now(), id: () => crypto.randomUUID() });
     // 升级后：压缩合并
     await other.prepare(contextOf('new'), await task(space, act, 'new'), download);
     await create(other, 'AssetCategory', { name: '压缩合并带来的' });

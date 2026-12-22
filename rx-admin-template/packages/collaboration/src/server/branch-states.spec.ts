@@ -28,14 +28,11 @@ const spaces = new WeakMap<Workspace, AdminTestStack | MemoryWorkspace>();
 const space = (state: Workspace) => spaces.get(state)!;
 
 /**
- * 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核。缺省走平台的命令入口与常设扩展，
- * `Kind` 是只跑引擎的那一种时不经平台。
+ * 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核。走平台的命令经平台的
+ * 命令入口与常设扩展，其余由引擎执行。
  */
-async function create(
-  protection: 'none' | 'review' = 'none',
-  Kind: typeof AdminTestStack | typeof MemoryWorkspace = AdminTestStack
-): Promise<Workspace> {
-  const workspace = Kind.create(
+async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace> {
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema, protection },
     env()
   );
@@ -48,6 +45,12 @@ async function create(
   ] as const;
   for (const [member, role] of roles) seedMember(workspace.state, member, rolePresets[role]);
   return workspace.state;
+}
+/** 把一个工作台此刻的状态与历史交给只跑引擎的工作区：引擎的加载器读了什么、锁了什么只有它记。 */
+function engineOf(state: Workspace): MemoryWorkspace {
+  const workspace = new MemoryWorkspace(structuredClone(state), {}, space(state).store);
+  spaces.set(workspace.state, workspace);
+  return workspace;
 }
 const act = (
   state: Workspace,
@@ -350,10 +353,11 @@ describe('已登记分支的改名、归档、恢复与删除（ADMIN-US-253 步
 
   it('四条命令只加载这条分支与它名下的变更请求，按平台的锁顺序取锁（ADMIN-US-290 阶段 C，构建计划 §6）：改名锁调用者与分支引用、再读名下的变更请求；归档、恢复与删除先锁团队行（与建变更请求、送审串行），再锁调用者、名下的变更请求与分支引用', async () => {
     // 核对的是引擎的加载器：四条命令是 Admin 自己的，不走平台的命令入口，整套服务端也不记它们读了什么、锁了什么
-    const state = await create('none', MemoryWorkspace);
-    const workspace = space(state) as MemoryWorkspace;
-    await pushed(state, 'b', '乙');
-    await pushed(state, 'other', '别的分支');
+    const prepared = await create();
+    await pushed(prepared, 'b', '乙');
+    await pushed(prepared, 'other', '别的分支');
+    const workspace = engineOf(prepared);
+    const { state } = workspace;
     // 按 C09 的转换表依次走一遍：改名 → 归档 → 恢复 → 删除，四条命令各断言一次加载顺序
     const builds = [
       () => rename(state, 'b', '新名称'),

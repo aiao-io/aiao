@@ -35,14 +35,11 @@ const spaces = new WeakMap<Workspace, AdminTestStack | MemoryWorkspace>();
 const space = (state: Workspace) => spaces.get(state)!;
 
 /**
- * 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核（主干可以一键合并前进）。缺省走平台的
- * 命令入口与常设扩展，`Kind` 是只跑引擎的那一种时不经平台。
+ * 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核（主干可以一键合并前进）。走平台的命令经平台的
+ * 命令入口与常设扩展，其余由引擎执行。
  */
-async function create(
-  protection: 'none' | 'review' = 'none',
-  Kind: typeof AdminTestStack | typeof MemoryWorkspace = AdminTestStack
-): Promise<Workspace> {
-  const workspace = Kind.create(
+async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace> {
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema, protection },
     env()
   );
@@ -55,6 +52,12 @@ async function create(
   ] as const;
   for (const [member, role] of roles) seedMember(workspace.state, member, rolePresets[role]);
   return workspace.state;
+}
+/** 把一个工作台此刻的状态与历史交给只跑引擎的工作区：引擎的加载器读了什么、锁了什么只有它记。 */
+function engineOf(state: Workspace): MemoryWorkspace {
+  const workspace = new MemoryWorkspace(structuredClone(state), {}, space(state).store);
+  spaces.set(workspace.state, workspace);
+  return workspace;
 }
 const act = (
   state: Workspace,
@@ -712,9 +715,10 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     expect(await contentOf(state, state.head)).toMatchObject(category('tiaojia'));
     // 来源链在取锁之前一次读完、分支不存在时不取锁（回执在取锁之后读）：核对的是引擎的加载器，接替是 Admin 自己的命令、不走平台的命令入口，
     // 整套服务端不记它读了什么、锁了什么
-    const engine = await create('none', MemoryWorkspace);
-    const workspace = space(engine) as MemoryWorkspace;
-    await pushed(engine, 'level-0', '调价');
+    const prepared = await create();
+    await pushed(prepared, 'level-0', '调价');
+    const workspace = engineOf(prepared);
+    const engine = workspace.state;
     await act(engine, succeed(engine, { id: 'level-1', taskId: 'level-0' }));
     expect(workspace.lastCalls?.slice(0, 4)).toEqual(['workbench', 'taskLineage', 'lockTeam', 'lockMembers']);
     expect((await refusal(act(engine, ghost(engine)))).code).toBe('not_found');

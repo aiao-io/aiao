@@ -10,9 +10,8 @@ import type { Command, Commit, DataRow, Identity, Records } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
-import type { MemoryWorkspace } from './memory.testing.js';
+import { legacyMerge } from './legacy-merge.testing.js';
 import { reviewRevision } from './team-rules.js';
-import type { WorkspaceReads } from './workspace-reads.testing.js';
 
 /**
  * 压缩合并（ADMIN-US-275，契约 C12「压缩合并」）：每次合并在主干上只写一个版本——种类 `normal`、唯一的父是事务内读到的主干头、
@@ -136,22 +135,6 @@ function mergeCommand(space: AdminTestStack, prId: string, merger: Identity, can
 async function merge(space: AdminTestStack, prId: string, merger: Identity) {
   return String((await mergeCommand(space, prId, merger))['head']);
 }
-/**
- * 合并并写下一个升级前形状的版本（AC#6 的旧数据），返回新的主干头：种类 `merge`，第一父是主干头、第二父是来源分支的头，版本行带合并预览标识。
- * 平台的合并规则没有写明压缩合并时写的就是这种版本，只是版本行不带合并预览标识。Admin 的命令写不出这条规则，直接改平台里的行。
- */
-async function legacyMerge(space: AdminTestStack, prId: string, merger: Identity) {
-  const { candidateId } = space.state.prs[prId];
-  const rows = () => space.database.state;
-  const { policy } = rows().workbenches['team|assets'];
-  Object.assign(rows().workbenches['team|assets'], { policy: { ...policy, mergeMethod: 'merge' } });
-  const head = await merge(space, prId, merger);
-  Object.assign(rows().workbenches['team|assets'], { policy });
-  Object.assign(rows().trunk[`team|assets|${head}`], { candidateId });
-  return head;
-}
-/** 另一台设备的下载；替身只读状态与提交，参数的类型还写着只跑引擎的那一种。 */
-const downloadOf = (space: WorkspaceReads) => memoryDownload(space as MemoryWorkspace);
 /** 从版本出发沿全部父（不只第一父）能走到的版本，含它自己。 */
 function ancestors(space: AdminTestStack, id: string): Set<string> {
   const seen = new Set<string>();
@@ -317,14 +300,14 @@ describe('压缩合并：每次合并在主干上只写一个单父版本（ADMI
   it('另一台设备从合并前的主干头拉取：只下发这一个单父版本，过得了平台导入的批次规则，父是前一个主干版本（AC#5 的下发部分）', async () => {
     const { space, first, prId } = await approvedThreeVersions();
     const head = await merge(space, prId, yi);
-    const page = await downloadOf(space)({ branch: 'shared' }, first);
+    const page = await memoryDownload(space)({ branch: 'shared' }, first);
     expect(page).toMatchObject({ head, more: false });
     expect(page.commits.map(commit => [commit.commitId, commit.kind, commit.parentIds])).toEqual([
       [head, 'normal', [first]]
     ]);
     expect(checkCommitExchangeBatch(page.commits)).toBeUndefined();
     // 从零下发：只有主干上的版本，分支上的版本不再随合并带下来
-    const all = await downloadOf(space)({ branch: 'shared' }, null);
+    const all = await memoryDownload(space)({ branch: 'shared' }, null);
     expect(all.commits.map(commit => commit.commitId)).toEqual([space.state.root, first, head]);
     expect(checkCommitExchangeBatch(all.commits)).toBeUndefined();
   });
@@ -336,7 +319,7 @@ describe('压缩合并：每次合并在主干上只写一个单父版本（ADMI
     const afterA: Records = { c: category('电脑') };
     const a = await branch(space, admin, 'a', [afterA]);
     const aPr = await request(space, admin, 'a', '旧合并');
-    const legacy = await legacyMerge(space, aPr, admin);
+    const legacy = await legacyMerge(space, aPr, admin, env());
     const legacyRecord = space.store.record(legacy)!;
     expect(legacyRecord).toMatchObject({ kind: 'merge', parentIds: [root, a.head] });
     // 升级后：B 分支以旧合并版本为起点，经压缩合并
@@ -368,7 +351,7 @@ describe('压缩合并：每次合并在主干上只写一个单父版本（ADMI
     // 对比跨越新旧两种版本：差异就是 B 分支带来的改动
     expect(diffAssets(atLegacy, await content(space, squash))).toEqual(diffAssets(afterA, afterB2));
     // 另一台设备从更早的主干头拉取：旧版本连同它带进来的侧枝、压缩合并版本，一页过得了平台导入的批次规则
-    const download = downloadOf(space);
+    const download = memoryDownload(space);
     const fromRoot = await download({ branch: 'shared' }, root);
     expect(fromRoot.commits.map(commit => commit.commitId)).toEqual([a.head, legacy, squash]);
     expect(checkCommitExchangeBatch(fromRoot.commits)).toBeUndefined();

@@ -2314,7 +2314,7 @@ async function mergedShared(space: AdminTestStack, shape: 'squash' | 'legacy' = 
   await run({ type: 'pr', id: 'merged-pr', taskId: 'merged', title: 'merged', description: '', target: 'shared' });
   await run({ type: 'pr_state', prId: 'merged-pr', status: 'review', expectedRevision: 0 });
   const candidate = await run({ type: 'candidate', prId: 'merged-pr', expectedRevision: 1, resolutions: [] });
-  if (shape === 'legacy') return legacyMerge(space, 'merged-pr', alice, `server-${++serial}`);
+  if (shape === 'legacy') return legacyMerge(space, 'merged-pr', alice, env());
   await run({
     type: 'merge',
     prId: 'merged-pr',

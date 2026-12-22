@@ -1,52 +1,35 @@
-import { applyChanges } from '../changes.js';
-import { withFingerprint } from '../commit.js';
-import { unitsOf } from '../commit.testing.js';
-import { demand, type DataRow, type Identity } from '../model.js';
-import { rowAt } from '../records.js';
-import { recordKeys } from '../schema.js';
-import { mergeMessage } from './team-rules.js';
-import type { WorkspaceReads } from './workspace-reads.testing.js';
+import type { Command, Environment, Identity } from '../model.js';
+import type { AdminTestStack } from './admin-stack.testing.js';
+import { adminKey } from './team-app-store.js';
 
 /**
- * 在内存工作区里写下一个升级前形状的合并版本（ADMIN-US-275 AC#6 的旧数据）：种类 `merge`，第一父是此刻的主干头、
- * 第二父是来源分支的头，作者是合并人，单元是合并预览相对主干头的增量，版本行带合并预览标识——与压缩合并之前的服务端
- * 写下的版本逐字段同形。共享记录、键索引、主干头与变更请求的状态随之推进，与当时的合并命令一致；审计与回执不写（用例不读）。
- * 要求变更请求的合并预览是当前的（目标就是此刻的主干头）。
+ * 合并并写下一个升级前形状的版本（ADMIN-US-275 AC#6 的旧数据）：种类 `merge`，第一父是主干头、第二父是来源分支的头，版本行带合并预览标识。
+ * 平台的合并规则没有写明压缩合并时写的就是这种版本，只是版本行不带合并预览标识。Admin 的命令写不出这条规则，直接改平台里的行；写完改回来，
+ * 之后的合并照常是压缩合并。
  *
- * @param space - 内存工作区，或内存里的整套服务端（写完之后不能再对它发命令）
- * @param prId - 要合并的变更请求
+ * @param stack - 内存里的整套服务端
+ * @param prId - 要合并的变更请求，按它当前的合并预览
  * @param merger - 合并人
- * @param id - 合并版本的标识
- * @returns 合并版本的标识
+ * @param env - 合并的时刻与标识
+ * @returns 新的主干头，即这个合并版本的标识
  */
-export async function legacyMerge(space: WorkspaceReads, prId: string, merger: Identity, id: string): Promise<string> {
-  const state = space.state;
-  const pr = state.prs[prId];
-  const candidate = state.candidates[pr.candidateId!];
-  demand(candidate.target === state.head, 'stale', '合并预览已过期，请重新预览、检查和审核');
-  const record = withFingerprint({
-    commitId: id,
-    parentIds: [state.head, candidate.source],
-    kind: 'merge',
-    message: mergeMessage(pr.title),
-    authorId: merger.id,
-    createdAt: new Date(Date.UTC(2026, 10, 30)).toISOString(),
-    units: unitsOf(candidate.changes, id)
-  });
-  const ids = [...new Set(candidate.changes.map(change => change.entityId))];
-  const final = applyChanges(await space.store.shared(ids), candidate.changes);
-  const written = ids.flatMap(recordId => {
-    const row = rowAt(final, recordId);
-    return row ? [[recordId, row] as [string, DataRow]] : [];
-  });
-  space.store.add({ record, candidateId: candidate.id });
-  await space.store.apply({
-    upsert: Object.fromEntries(written),
-    remove: ids.filter(recordId => !rowAt(final, recordId)),
-    keys: written.flatMap(([recordId, row]) => recordKeys(state.schema, row).map(key => ({ ...key, recordId })))
-  });
-  state.head = id;
-  pr.status = 'merged';
-  pr.revision++;
-  return id;
+export async function legacyMerge(
+  stack: AdminTestStack,
+  prId: string,
+  merger: Identity,
+  env: Environment
+): Promise<string> {
+  const workbench = adminKey(stack.partition);
+  /** 每条命令换一份新的内存状态：改之前都重新取 */
+  const rows = () => stack.database.state;
+  const { candidateId } = stack.state.prs[prId];
+  const { id, source, target } = stack.state.candidates[candidateId!];
+  const merge = { type: 'merge', prId, candidateId: id, expectedSource: source, expectedTarget: target };
+  const { policy } = rows().workbenches[workbench];
+  Object.assign(rows().workbenches[workbench], { policy: { ...policy, mergeMethod: 'merge' } });
+  const result = await stack.run(merger, { ...merge, operationId: env.id() } as Command, env);
+  const head = String(result['head']);
+  Object.assign(rows().workbenches[workbench], { policy });
+  Object.assign(rows().trunk[adminKey(stack.partition, head)], { candidateId: id });
+  return head;
 }
