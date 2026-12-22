@@ -174,15 +174,7 @@ const shapes: Record<Command['type'], Record<string, Rule>> = {
  * 成员表与邀请表上的触发器写审计，ADMIN-US-290 阶段 M）取全集，新增命令而不登记文案即失败。
  */
 export const commandTypes: readonly Command['type'][] = Object.freeze(Object.keys(shapes) as Command['type'][]);
-/**
- * 不写审计的命令（ADMIN-US-259）：订阅与标记通知已读是个人行为，没有追责价值；引擎照常写回执、推进修订号与写通知，只是不追加审计。
- */
-export const unauditedCommands: readonly Command['type'][] = Object.freeze(['subscribe', 'read_notice'] as const);
-/**
- * 不经命令产生的审计动作（ADMIN-US-259）：可信初始化（`engine.ts` 的 `bootstrap()`）。之后不经命令产生的新动作由产生它的故事追加
- * （ADMIN-US-248 的设置配额）。
- */
-export const systemAuditActions: readonly string[] = Object.freeze(['bootstrap', 'set_quota']);
+export { systemAuditActions, unauditedCommands } from '../team-commands/families.js';
 /** 部署命令设置工作台配额的审计动作（ADMIN-US-248，不经命令产生，执行者是部署身份）。 */
 export const setQuotaAction = 'set_quota';
 /**
