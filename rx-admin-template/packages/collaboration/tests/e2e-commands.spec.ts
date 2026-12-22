@@ -1,7 +1,8 @@
 import type { TeamMergePolicy, TeamPullView } from '@aiao/rx-plugin-team';
 import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, exchangeRows } from '../e2e/support/api.js';
 import {
   commandRoutes,
@@ -299,6 +300,15 @@ const person = (id: string): Identity => ({ id, email: `${id}@example.test`, ver
 
 type Reply = Awaited<ReturnType<typeof teamCall>>;
 type Sent = Record<string, unknown>;
+/**
+ * 旧的命令入口（Admin 自己的引擎，ADMIN-US-290 阶段 E2 的 E2-10 起不再执行走平台的命令）对下面每个用例依次发出的命令的回答：用例的全名到状态与
+ * 正文，标识与时刻换成占位（{@link placeholders}）。在 f3e76ca4 上经旧入口录下一次，此后不再重录：它是走平台的命令与旧入口回答相同的依据，
+ * 有意的差异要在用例里写明。
+ */
+const recorded = JSON.parse(readFileSync(new URL('./e2e-commands.recorded.json', import.meta.url), 'utf8')) as Record<
+  string,
+  Reply[]
+>;
 /** 同一段历史的一边：旧的命令入口，或平台的命令入口。 */
 interface Side {
   /** 发一条命令，交回状态与正文，服务端生成的标识与时刻换成占位 */
@@ -459,9 +469,11 @@ type Written = (side: Side) => Sent | Promise<Sent>;
 async function twins(policy: TeamMergePolicy = reviewPolicy, quota: QuotaSettings = defaultQuota) {
   const old = oldEntry(policy, quota);
   const now = await platformEntry(policy, quota);
-  /** 两边各发一次并比对；`operationId` 不给时每次新的。 */
+  unread = [...(recorded[expect.getState().currentTestName!] ?? [])];
+  /** 发一次，与录下的那一份比对；`operationId` 不给时每次新的。 */
   const both = async (userId: string, written: Written, operationId = randomUUID()): Promise<Reply> => {
-    const expected = await old.side.send(userId, await written(old.side), operationId);
+    const expected = nextRecorded();
+    expect(await old.side.send(userId, await written(old.side), operationId)).toEqual(expected);
     const received = await now.side.send(userId, await written(now.side), operationId);
     expect(received).toEqual(expected);
     return received;
@@ -476,7 +488,19 @@ async function twins(policy: TeamMergePolicy = reviewPolicy, quota: QuotaSetting
 }
 type Twins = Awaited<ReturnType<typeof twins>>;
 
+/** 当前用例里还没用到的录下的回答；用例结束时要正好用完。 */
+let unread: Reply[] = [];
+function nextRecorded(): Reply {
+  const reply = unread.shift();
+  if (reply === undefined) throw new Error('no recorded reply of the old command entry is left for this test');
+  return reply;
+}
+
 let versions = 0;
+/** 用例里推送的版本从 101 起编号，与单独跑哪几条、先后无关；收集用例时写下的（下面的表）在这之前。 */
+beforeEach(() => {
+  versions = 100;
+});
 /** 推送：分支还没有时登记它，起点是主干头；`before` 与 `after` 是分支头与新版本的内容。两边的版本标识相同。 */
 function push(userId: string, branch: string, before: Records, after: Records): Written {
   const id = `${branch}-v${++versions}`;
@@ -616,6 +640,7 @@ async function mergedAlready(at: Twins) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  expect(unread.splice(0)).toEqual([]);
 });
 
 /**
@@ -846,7 +871,8 @@ describe('走平台的命令（e2e 支持层的 teamCall）：与命令入口交
     /** 同一条命令：命令入口的正文，与 `teamCall()` 原样交回、没有补全的正文。 */
     const bodies = async (userId: string, written: Written) => {
       const operationId = randomUUID();
-      const entry = await at.old.side.send(userId, await written(at.old.side), operationId);
+      const entry = nextRecorded();
+      expect(await at.old.side.send(userId, await written(at.old.side), operationId)).toEqual(entry);
       const command = { ...(await written(at.now.side)), operationId };
       const given = await teamCall(at.now.callerOf(userId), deskPartition, command);
       expect([entry.status, given.status]).toEqual([200, 200]);

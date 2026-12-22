@@ -1,0 +1,6275 @@
+{
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'auto_merge：没有这条变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "not_found",
+        "message": "变更请求不存在"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'candidate（带冲突选择）：没有这条变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "not_found",
+        "message": "变更请求不存在"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'candidate：没有这条变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "not_found",
+        "message": "变更请求不存在"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'dismiss：没有这条变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "not_found",
+        "message": "变更请求不存在"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'merge：没有这条变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "not_found",
+        "message": "变更请求不存在"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'pr_state：没有这条变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "not_found",
+        "message": "变更请求不存在"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'review：没有这条变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "not_found",
+        "message": "变更请求不存在"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '一个版本都不带的推送'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "commitId": null,
+          "problem": "empty_batch"
+        },
+        "error": "invalid",
+        "message": "一次推送需要 1～100 个版本"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '不在任何阶段名单里的人批准'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "你不在任何审批阶段的审核人名单里"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '主干保护的版本过期'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 1
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '主干前进之后合并：预览已过期'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:2>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "b-v102",
+        "preview": null,
+        "taskId": "b"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:3>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "b-v102",
+        "prId": "pr-b",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:4>"],
+        "candidateId": "<id:3>",
+        "head": "<id:5>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-b",
+        "reviewId": "<id:4>",
+        "revision": 1,
+        "source": "b-v102",
+        "taskId": "b",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "stale",
+        "message": "合并预览已过期，请重新预览、检查和审核"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '主干版本数已达配额时推送'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-a",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "a-v101",
+        "taskId": "a",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "item": "versions",
+          "quota": 1,
+          "used": 1
+        },
+        "error": "limit",
+        "message": "超过工作台的配额"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '以不在主干历史上的版本为起点登记分支'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "ancestry",
+        "message": "分支的起点不在主干的历史上"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '以已合并的分支为起点登记'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-a",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "a-v101",
+        "taskId": "a",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "ancestry",
+        "message": "分支的起点不在主干的历史上"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '冲突选择指向不明的位置'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "stale",
+        "message": "冲突位置已变化，请刷新预览"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '取值没有的键照 JSON 去掉，不算多带'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '合并一份有冲突的预览'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:5>"],
+        "candidateId": "<id:4>",
+        "head": "<id:6>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:5>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:7>",
+        "checkCount": 0,
+        "conflictCount": 1,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "conflict",
+        "message": "还有未解决的冲突"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '合并一份检查不通过的预览'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 1,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "checks": [
+            {
+              "field": "name",
+              "message": "必填文本不能为空",
+              "recordId": "d1"
+            }
+          ]
+        },
+        "error": "checks",
+        "message": "最终结果检查未通过"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '后一个阶段的审核人抢在前一个阶段之前批准'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "waiting": [
+            {
+              "id": "first",
+              "name": "初审"
+            }
+          ]
+        },
+        "error": "stage",
+        "message": "前置审批阶段尚未完成"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '多带一个字段：审核不收阶段标识'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "invalid",
+        "message": "请求字段不合法"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '审批阶段的人数是 0'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "invalid",
+        "message": "审批阶段或人数无效"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '审批阶段的人数是 101'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "invalid",
+        "message": "审批阶段或人数无效"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '审核的修订号过期'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '审核者刷新一份还没过期的预览'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "state",
+        "message": "合并预览仍是当前的，不需要刷新"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '已上传过的版本标识配上不同的内容'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "taken",
+        "preview": null,
+        "taskId": "b"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "idempotency",
+        "message": "相同版本 ID 不能修改内容或作者"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '批准一份有冲突的预览'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:5>"],
+        "candidateId": "<id:4>",
+        "head": "<id:6>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:5>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:7>",
+        "checkCount": 0,
+        "conflictCount": 1,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "conflict",
+        "message": "还有未解决的冲突"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '批准一份检查不通过的预览'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 1,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "checks": [
+            {
+              "field": "name",
+              "message": "必填文本不能为空",
+              "recordId": "d1"
+            }
+          ]
+        },
+        "error": "checks",
+        "message": "最终结果检查未通过"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '推送到不存在的分支'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "not_found",
+        "message": "分支不存在"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '推送到别人的分支'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "只有分支所有者可以编辑这条分支"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '推送到别人的分支，还带着登记信息'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "只有分支所有者可以编辑这条分支"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '推送到已合并的分支'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-a",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "a-v101",
+        "taskId": "a",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "state",
+        "message": "此分支已合并，请新建分支"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '推送时云端已有别的版本：分叉，带云端此刻的头'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "remoteHead": "a-v101"
+        },
+        "error": "diverged",
+        "message": "此分支已分叉，请另存为新分支"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '推送超出本人的份额'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "item": "member-versions",
+          "quota": 1,
+          "used": 1
+        },
+        "error": "limit",
+        "message": "超过工作台的配额"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '改状态的修订号过期：现值是 Admin 的修订号'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '有审核权的人批准自己发起的变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "不能审核自己的变更请求"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '没有带预览的批准：不是审核人选的先以没有资格拒绝'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "不能审核自己的变更请求"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '没有带预览的批准：别的都对，缺的是预览'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "candidate",
+        "message": "尚未生成最终合并预览，检查未通过"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '没有带预览的批准：审核的修订号过期'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '没有带预览的批准：来源版本过期'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": "a-v101"
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '版本的作者写成别人'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "新版本的作者必须是当前用户"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '生成预览的修订号过期，冲突选择又指向不明的位置：照样先报修订号'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '生成预览的修订号过期：先于冲突位置'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:5>"],
+        "candidateId": "<id:4>",
+        "head": "<id:6>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:5>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:7>",
+        "checkCount": 0,
+        "conflictCount": 1,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '登记的分支已经在云端：分叉'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "remoteHead": "a-v101"
+        },
+        "error": "diverged",
+        "message": "此分支已分叉，请另存为新分支"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '自动合并的修订号过期'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '记录在两边都有，选的那个字段没有冲突'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:6>"],
+        "candidateId": "<id:5>",
+        "head": "<id:7>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:6>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "stale",
+        "message": "冲突位置已变化，请刷新预览"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '记录在，选的不是平台认的字段名'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:6>"],
+        "candidateId": "<id:5>",
+        "head": "<id:7>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:6>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "stale",
+        "message": "冲突位置已变化，请刷新预览"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '还没有人批准就合并'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "stages": [
+            {
+              "approved": 0,
+              "approverIds": [],
+              "complete": false,
+              "id": "review",
+              "minimum": 1,
+              "name": "审核"
+            }
+          ]
+        },
+        "error": "approval",
+        "message": "缺少当前合并预览的有效批准"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '送审的来源版本不是分支头'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": "a-v101"
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '重开已合并的变更请求'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-a",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "a-v101",
+        "taskId": "a",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "state",
+        "message": "已合并的变更请求不能重开"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '阶段的审核人没有审核权限'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "invalid",
+        "message": "阶段审核人没有审核权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '需要审核时一键合并自己的分支'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "state",
+        "message": "主干保护需要审核，请先送审"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '预览里还没有的冲突，与一条不存在的记录一起选'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:6>"],
+        "candidateId": "<id:5>",
+        "head": "<id:7>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:6>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "stale",
+        "message": "冲突位置已变化，请刷新预览"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '预览里还没有的冲突：修订号过期先于它'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:6>"],
+        "candidateId": "<id:5>",
+        "head": "<id:7>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:6>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > '预览里还没有的冲突：审核者不能带着选择刷新'": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:6>"],
+        "candidateId": "<id:5>",
+        "head": "<id:7>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:6>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "没有管理此变更请求的权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > approve_merge：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > approve_merge：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > approve_merge：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > approve_merge：编辑者对自己的分支越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > auto_merge：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > auto_merge：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > auto_merge：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > auto_merge：编辑者对自己的分支越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > candidate（指向不明的位置）：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > candidate（指向不明的位置）：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "没有管理此变更请求的权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > candidate（指向不明的位置）：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "没有管理此变更请求的权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > candidate：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > candidate：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "没有管理此变更请求的权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > dismiss：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > dismiss：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > dismiss：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > dismiss：编辑者对自己的分支越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > merge_branch：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > merge_branch：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > merge_branch：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > merge_branch：编辑者对自己的分支越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "没有合并权，不能直接合并到主干：请求合并，由有合并权的成员合并"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > merge：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > merge：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > merge：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > merge：编辑者对自己的分支越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > policy：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > policy：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > policy：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > policy：编辑者对自己的分支越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > pr_state：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > pr_state：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "没有管理此变更请求的权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > pr_state：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "没有管理此变更请求的权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > pr：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > pr：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > pr：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > review（批准却没有带预览）：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > review（批准却没有带预览）：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > review（批准却没有带预览）：编辑者对自己的分支越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > review：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > review：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > review：编辑者对自己的分支越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > submit：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > submit：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > submit：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > upload（已有的分支）：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > upload（已有的分支）：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > upload（已有的分支）：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > upload（登记新分支）：不是成员的账号，一样以没有权限拒绝；先要读平台状态的几种也是": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > upload（登记新分支）：只有审核权限的成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > upload（登记新分支）：只读成员越权，一样拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "当前用户没有操作权限"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 一键合并因冲突被拒：总数与逐处的位置": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "head": "<id:2>",
+        "policy": {
+          "stages": [],
+          "version": 1
+        },
+        "prId": "<id:3>",
+        "source": "seed-v101",
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "head": "<id:5>",
+        "policy": {
+          "stages": [],
+          "version": 1
+        },
+        "prId": "<id:6>",
+        "source": "trunk-v103",
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "conflictCount": 2,
+          "conflicts": [
+            {
+              "entity": "AssetCategory",
+              "field": "description",
+              "recordId": "c1",
+              "title": "电脑 丙"
+            },
+            {
+              "entity": "AssetCategory",
+              "field": "name",
+              "recordId": "c1",
+              "title": "电脑 丙"
+            }
+          ]
+        },
+        "error": "conflict",
+        "message": "与主干有同字段冲突：先更新分支，再合并到主干"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 一键合并因检查被拒：总数、逐处的位置与说明，含取值重复": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "head": "<id:2>",
+        "policy": {
+          "stages": [],
+          "version": 1
+        },
+        "prId": "<id:3>",
+        "source": "seed-v101",
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "checkCount": 2,
+          "checks": [
+            {
+              "entity": "AssetCategory",
+              "field": "name",
+              "message": "必填文本不能为空",
+              "recordId": "d1",
+              "title": "  "
+            },
+            {
+              "entity": "AssetCategory",
+              "field": "name",
+              "message": "名称必须唯一",
+              "recordId": "d2",
+              "title": "电脑"
+            }
+          ]
+        },
+        "error": "checks",
+        "message": "合并之后有检查不通过：修改后再推送，或先更新分支"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 修订号过期：用例给的原样到了服务端，只发一次": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 同一个幂等键再发一次：请求逐字节相同，不再读平台的状态，交回原来的结果；中间状态变过、平台的修订号早已前进也一样": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "prId": "pr-a",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:2>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "prId": "pr-a",
+        "revision": 3
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "prId": "pr-a",
+        "revision": 1
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 同一个幂等键换了参数：重新翻译，由服务端按幂等键拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "prId": "pr-a",
+        "revision": 1
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "idempotency",
+        "message": "幂等键已绑定其他请求或参数"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 没有带预览的批准被拒：审核没有被记下，之后按原来的修订号照样能批准": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {},
+        "error": "candidate",
+        "message": "尚未生成最终合并预览，检查未通过"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:2>",
+        "revision": 1
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 被拒的命令再发一次：还是同一个请求，还是那句拒绝": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    },
+    {
+      "status": 409,
+      "body": {
+        "details": {
+          "current": 0
+        },
+        "error": "stale",
+        "message": "版本已变化，请刷新后重试"
+      }
+    }
+  ],
+  "走平台的命令被拒与重放（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 首次推送登记分支再发一次：不因分支已经在云端而换了请求，交回原来的结果": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'approve_merge'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-a",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "a-v101",
+        "taskId": "a",
+        "trigger": "approve_merge"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'auto_merge'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "by": "u-merger",
+        "enabled": true,
+        "prId": "pr-a",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "by": "u-merger",
+        "enabled": false,
+        "prId": "pr-a",
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "by": "u-merger",
+        "enabled": true,
+        "prId": "pr-a",
+        "revision": 3
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "autoMerged": {
+          "approvals": ["<id:2>"],
+          "candidateId": "<id:1>",
+          "head": "<id:3>",
+          "mergedBy": "u-merger",
+          "policy": {
+            "stages": [
+              {
+                "after": [],
+                "id": "review",
+                "minimum": 1,
+                "name": "审核",
+                "reviewers": []
+              }
+            ],
+            "version": 1
+          },
+          "prId": "pr-a",
+          "source": "a-v101",
+          "taskId": "a",
+          "trigger": "auto_merge"
+        },
+        "reviewId": "<id:2>",
+        "revision": 1
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'candidate'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:5>"],
+        "candidateId": "<id:4>",
+        "head": "<id:6>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:5>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:7>",
+        "checkCount": 0,
+        "conflictCount": 1,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:8>",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:9>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'dismiss'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:2>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:3>"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'merge'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:2>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-a",
+        "source": "a-v101",
+        "taskId": "a"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'merge_branch'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "head": "<id:2>",
+        "policy": {
+          "stages": [],
+          "version": 1
+        },
+        "prId": "<id:3>",
+        "source": "a-v101",
+        "taskId": "a"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'policy'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "from": "review",
+        "policyVersion": 2,
+        "previousStages": [
+          {
+            "after": [],
+            "id": "review",
+            "minimum": 1,
+            "name": "审核",
+            "reviewers": []
+          }
+        ],
+        "previousVersion": 1,
+        "to": "none"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "from": "none",
+        "policyVersion": 3,
+        "previousStages": [],
+        "previousVersion": 2,
+        "to": "review"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'pr'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "prId": "pr-a"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'pr_state'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "prId": "pr-a",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "prId": "pr-a",
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:2>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 3
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'review'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:2>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:3>",
+        "revision": 2
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'submit'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "b-v102",
+        "preview": null,
+        "taskId": "b"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "b-v102",
+        "prId": "pr-b"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:2>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "b-v102",
+        "prId": "pr-b",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 'upload'：成功的结果相同，都发到平台的路由": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": {
+          "candidateId": "<id:2>",
+          "checkCount": 0,
+          "conflictCount": 0,
+          "prId": "pr-a",
+          "reopenedThreads": []
+        },
+        "taskId": "a"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 上面的表加上数据模式正好是走平台的十三种；数据模式只由部署登记，两边同样拒绝": [
+    {
+      "status": 403,
+      "body": {
+        "details": {},
+        "error": "forbidden",
+        "message": "数据模式只由部署登记"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 不开页面的用例的那一串：建草稿、转为待审核、改主干保护、重新生成预览再合并，各步的结果相同": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "prId": "pr-a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "from": "review",
+        "policyVersion": 2,
+        "previousStages": [
+          {
+            "after": [],
+            "id": "review",
+            "minimum": 1,
+            "name": "审核",
+            "reviewers": []
+          }
+        ],
+        "previousVersion": 1,
+        "to": "none"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:2>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": [],
+        "candidateId": "<id:2>",
+        "head": "<id:3>",
+        "mergedBy": "u-admin",
+        "policy": {
+          "stages": [],
+          "version": 2
+        },
+        "prId": "pr-a",
+        "source": "a-v101",
+        "taskId": "a"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 交给用例的正文：合并的主干保护只有修订号与要不要保留批准，改主干保护没有之前的阶段；其余与命令入口相同": [
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v101",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v101",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-a",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "a-v101",
+        "taskId": "a",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "from": "review",
+        "policyVersion": 2,
+        "previousStages": [
+          {
+            "after": [],
+            "id": "review",
+            "minimum": 1,
+            "name": "审核",
+            "reviewers": []
+          }
+        ],
+        "previousVersion": 1,
+        "to": "none"
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 冲突基线（e2e/support/conflict.ts）的那一串之后，合并者带着选择 'custom' 生成预览：结果相同": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "prId": "pr-seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:2>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:3>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:3>"],
+        "candidateId": "<id:2>",
+        "head": "<id:4>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "source": "seed-v101",
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "prId": "pr-a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "counted-v103",
+        "preview": null,
+        "taskId": "counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "counted-v103",
+        "prId": "pr-counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:6>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-counted",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:7>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:8>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:8>"],
+        "candidateId": "<id:7>",
+        "head": "<id:9>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-counted",
+        "source": "counted-v103",
+        "taskId": "counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:10>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 冲突基线（e2e/support/conflict.ts）的那一串之后，合并者带着选择 'source' 生成预览：结果相同": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "prId": "pr-seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:2>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:3>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:3>"],
+        "candidateId": "<id:2>",
+        "head": "<id:4>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "source": "seed-v101",
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "prId": "pr-a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "counted-v103",
+        "preview": null,
+        "taskId": "counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "counted-v103",
+        "prId": "pr-counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:6>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-counted",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:7>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:8>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:8>"],
+        "candidateId": "<id:7>",
+        "head": "<id:9>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-counted",
+        "source": "counted-v103",
+        "taskId": "counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:10>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 冲突基线（e2e/support/conflict.ts）的那一串之后，合并者带着选择 'target' 生成预览：结果相同": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "prId": "pr-seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:2>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:3>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:3>"],
+        "candidateId": "<id:2>",
+        "head": "<id:4>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "source": "seed-v101",
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "prId": "pr-a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "counted-v103",
+        "preview": null,
+        "taskId": "counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "counted-v103",
+        "prId": "pr-counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "at": "<at>",
+        "candidateId": "<id:6>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "prId": "pr-counted",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:7>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "reviewId": "<id:8>",
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:8>"],
+        "candidateId": "<id:7>",
+        "head": "<id:9>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-counted",
+        "source": "counted-v103",
+        "taskId": "counted"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:10>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 预览生成之后主干才改了同一处：冲突还不在预览里，带着选择重新生成照样成功，选择写着记录真正的位置；再发一次是同一个请求": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:6>"],
+        "candidateId": "<id:5>",
+        "head": "<id:7>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:6>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:8>",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:8>",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 预览里已经列着的一处与主干随后又改出来的一处一起选：结果相同": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:5>"],
+        "candidateId": "<id:4>",
+        "head": "<id:6>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:5>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:7>",
+        "checkCount": 0,
+        "conflictCount": 1,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "again-v104",
+        "preview": null,
+        "taskId": "again"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:8>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "again-v104",
+        "prId": "pr-again",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:9>"],
+        "candidateId": "<id:8>",
+        "head": "<id:10>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-again",
+        "reviewId": "<id:9>",
+        "revision": 1,
+        "source": "again-v104",
+        "taskId": "again",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:11>",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 预览里还没有的整条记录的冲突，'分支删掉、主干改了的那条'：按哪一边、手动给出整条、删掉，结果都相同": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:6>"],
+        "candidateId": "<id:5>",
+        "head": "<id:7>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:6>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:8>",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:9>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:10>",
+        "reopenedThreads": [],
+        "revision": 3
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:11>",
+        "reopenedThreads": [],
+        "revision": 4
+      }
+    }
+  ],
+  "走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同 > 预览里还没有的整条记录的冲突，'分支改了、主干删掉的那条'：按哪一边、手动给出整条、删掉，结果都相同": [
+    {
+      "status": 200,
+      "body": {
+        "head": "seed-v101",
+        "preview": null,
+        "taskId": "seed"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:1>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "seed-v101",
+        "prId": "pr-seed",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:2>"],
+        "candidateId": "<id:1>",
+        "head": "<id:3>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-seed",
+        "reviewId": "<id:2>",
+        "revision": 1,
+        "source": "seed-v101",
+        "taskId": "seed",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "a-v102",
+        "preview": null,
+        "taskId": "a"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:4>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "a-v102",
+        "prId": "pr-a",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "head": "trunk-v103",
+        "preview": null,
+        "taskId": "trunk"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:5>",
+        "checkCount": 0,
+        "conflictCount": 0,
+        "head": "trunk-v103",
+        "prId": "pr-trunk",
+        "reopenedThreads": [],
+        "revision": 0
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "approvals": ["<id:6>"],
+        "candidateId": "<id:5>",
+        "head": "<id:7>",
+        "mergedBy": "u-merger",
+        "policy": {
+          "stages": [
+            {
+              "after": [],
+              "id": "review",
+              "minimum": 1,
+              "name": "审核",
+              "reviewers": []
+            }
+          ],
+          "version": 1
+        },
+        "prId": "pr-trunk",
+        "reviewId": "<id:6>",
+        "revision": 1,
+        "source": "trunk-v103",
+        "taskId": "trunk",
+        "trigger": "approve_merge"
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:8>",
+        "reopenedThreads": [],
+        "revision": 1
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:9>",
+        "reopenedThreads": [],
+        "revision": 2
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:10>",
+        "reopenedThreads": [],
+        "revision": 3
+      }
+    },
+    {
+      "status": 200,
+      "body": {
+        "candidateId": "<id:11>",
+        "reopenedThreads": [],
+        "revision": 4
+      }
+    }
+  ]
+}

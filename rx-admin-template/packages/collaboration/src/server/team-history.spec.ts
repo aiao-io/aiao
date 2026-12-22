@@ -1,8 +1,8 @@
 /**
  * 新预览的历史部分在平台的钩子里算（ADMIN-US-290 阶段 E2，构建计划 X9、T20）：接替过的分支「覆盖了主干的更新」的标注，与锚定的记录在新
  * 结果里变了而重新打开的讨论。阶段 C 的命令入口在调平台之前、照引擎的写法算这两样（`lifted-commands.ts` 的 `prepareHistory()` 与
- * `oneStepPreview()`：`previewInputs()` → `preload()` → `generatePreview()`）；这里每个场景都在同一段历史上两边各算一遍、逐项比对，
- * 另写明期望的内容，免得两边都空也算相同。
+ * `oneStepPreview()`：`previewInputs()` → `preload()` → `generatePreview()`）；这里每个场景的期望（`expected`）都是逐字写出的，在 f3e76ca4 上
+ * 与命令入口在同一段历史上算出的逐项核对过一次，那条路径删掉之后不再重录。
  */
 import { describe, expect, it } from 'vitest';
 import type { PullRequest, Thread } from '../model.js';
@@ -129,6 +129,30 @@ const succeeded: readonly TeamUnit[] = [
   category('insert', 'fresh', { name: '新的' })
 ];
 
+/** {@link succeeded} 的三处覆盖：主干在版本 `renamed`（`Merge rename`）里改过、分支又改了的。 */
+const overridden = (renamed: string): PreviewHistory['overrides'] => {
+  const version = { id: renamed, message: 'Merge rename', authorId: merger };
+  return [
+    { recordId: 'cat', entity: 'AssetCategory', field: 'name', origin: '办公', main: '主干的', version },
+    {
+      recordId: 'gone',
+      entity: 'AssetCategory',
+      field: null,
+      origin: { entity: 'AssetCategory', fields: { name: '家具' } },
+      main: { entity: 'AssetCategory', fields: { name: '家具二' } },
+      version
+    },
+    {
+      recordId: 'lost',
+      entity: 'AssetCategory',
+      field: null,
+      origin: { entity: 'AssetCategory', fields: { name: '耗材' } },
+      main: null,
+      version
+    }
+  ];
+};
+
 describe('覆盖了主干的更新（原起点 → 起点之间主干改过、分支又改了的）', () => {
   it('送审：字段、整条删除与重新建出各一处，与命令入口今天算的逐项相同；起点之后主干再前进不影响', async () => {
     const { extension, historyOf } = observed();
@@ -138,40 +162,10 @@ describe('覆盖了主干的更新（原起点 → 起点之间主干改过、�
     await landOnTrunk(desk, 'later', [
       category('update', 'cat', { description: '起点之后的' }, { description: '主干的说明' })
     ]);
-    const expected = await wrapperHistory(desk, 'a');
+    const expected = { overrides: overridden(renamed), reopenedThreads: [] };
+    expect(await wrapperHistory(desk, 'a')).toEqual(expected);
     const { candidate } = await submitBranch(desk, owner, 'a');
-    const history = historyOf(candidate.candidateId);
-    expect(history).toEqual(expected);
-    const version = { id: renamed, message: 'Merge rename', authorId: merger };
-    expect(history).toEqual({
-      overrides: [
-        {
-          recordId: 'cat',
-          entity: 'AssetCategory',
-          field: 'name',
-          origin: '办公',
-          main: '主干的',
-          version
-        },
-        {
-          recordId: 'gone',
-          entity: 'AssetCategory',
-          field: null,
-          origin: { entity: 'AssetCategory', fields: { name: '家具' } },
-          main: { entity: 'AssetCategory', fields: { name: '家具二' } },
-          version
-        },
-        {
-          recordId: 'lost',
-          entity: 'AssetCategory',
-          field: null,
-          origin: { entity: 'AssetCategory', fields: { name: '耗材' } },
-          main: null,
-          version
-        }
-      ],
-      reopenedThreads: []
-    });
+    expect(historyOf(candidate.candidateId)).toEqual(expected);
   });
 
   it('审核中推送：新版本带来的覆盖也算上（命令入口按还没入库的单元算，钩子里它们已在分支上）', async () => {
@@ -182,35 +176,38 @@ describe('覆盖了主干的更新（原起点 → 起点之间主干改过、�
     const first = await submitBranch(desk, owner, 'a');
     expect(historyOf(first.candidate.candidateId).overrides).toEqual([]);
     const units = [category('update', 'cat', { description: '我的说明' }, { description: '主干的说明' })];
-    const expected = await wrapperHistory(desk, 'a', units);
+    const expected = {
+      overrides: [
+        {
+          recordId: 'cat',
+          entity: 'AssetCategory',
+          field: 'description',
+          origin: '旧',
+          main: '主干的说明',
+          version: { id: described, message: 'Merge describe', authorId: merger }
+        }
+      ],
+      reopenedThreads: []
+    };
+    expect(await wrapperHistory(desk, 'a', units)).toEqual(expected);
     await pushBranch(desk, owner, 'a', units);
     const { candidateId } = desk.database.state.pulls[`${deskPartition.teamId}|${deskPartition.appId}|pr-a`];
-    const history = historyOf(candidateId ?? '');
-    expect(history).toEqual(expected);
-    expect(history.overrides).toEqual([
-      expect.objectContaining({
-        recordId: 'cat',
-        field: 'description',
-        origin: '旧',
-        main: '主干的说明',
-        version: { id: described, message: 'Merge describe', authorId: merger }
-      })
-    ]);
+    expect(historyOf(candidateId ?? '')).toEqual(expected);
   });
 
   it('一键合并：平台那一步已把主干推进、来源分支已压缩进主干，标注仍按预览的起点算', async () => {
     const { extension, historyOf } = observed();
     const { desk, admin } = await adminDesk(extension, directPolicy);
-    const { origin } = await moved(desk);
+    const { origin, renamed } = await moved(desk);
     const expectedSourceHead = await registerBranch(desk, merger, 'a', succeeded, origin);
-    const expected = await wrapperHistory(desk, 'a');
+    const expected = { overrides: overridden(renamed), reopenedThreads: [] };
+    expect(await wrapperHistory(desk, 'a')).toEqual(expected);
     const { candidate } = await desk.post<{ candidate: { candidateId: string } }>(merger, 'pulls/merge-branch', {
       sourceRef: 'tasks/a',
       title: 'a',
       expectedSourceHead
     });
     expect(historyOf(candidate.candidateId)).toEqual(expected);
-    expect(expected.overrides).toHaveLength(3);
     const stored = admin().candidateMeta[adminKey(deskPartition, candidate.candidateId)];
     expect(stored.overrides).toEqual(expected.overrides);
   });
@@ -223,13 +220,13 @@ describe('覆盖了主干的更新（原起点 → 起点之间主干改过、�
     const later = await landOnTrunk(desk, 'later', [category('insert', 'n', { name: '晚于起点' })]);
     for (const originBase of [head, later]) {
       admin().tasks[adminKey(deskPartition, 'a')].originBase = originBase;
-      const expected = await wrapperHistory(desk, 'a');
+      const expected = { overrides: [], reopenedThreads: [] };
+      expect(await wrapperHistory(desk, 'a')).toEqual(expected);
       const candidateId =
         originBase === head ?
           (await submitBranch(desk, owner, 'a')).candidate.candidateId
         : await regenerate(desk, owner, 'pr-a');
       expect(historyOf(candidateId)).toEqual(expected);
-      expect(historyOf(candidateId)).toEqual({ overrides: [], reopenedThreads: [] });
     }
   });
 });
@@ -264,11 +261,11 @@ describe('重新打开已解决的必须处理讨论（锚定的记录在新结�
       anchored('loose', first, 'cat', { recordId: null, field: null })
     );
     const units = [category('update', 'cat', { name: '我的二' }, { name: '我的' })];
-    const expected = await wrapperHistory(desk, 'a', units);
+    const expected = { overrides: [], reopenedThreads: ['field', 'row'] };
+    expect(await wrapperHistory(desk, 'a', units)).toEqual(expected);
     await pushBranch(desk, owner, 'a', units);
     const { candidateId } = admin().pullMeta[adminKey(deskPartition, 'pr-a')];
     expect(historyOf(candidateId ?? '')).toEqual(expected);
-    expect(expected).toEqual({ overrides: [], reopenedThreads: ['field', 'row'] });
   });
 
   it('主干前进之后重新生成：只有主干改过的、分支没碰的记录同样比；与解决时的那份预览比，不是锚定时的', async () => {
@@ -286,10 +283,10 @@ describe('重新打开已解决的必须处理讨论（锚定的记录在新结�
       category('update', 'other', { description: '新' }, { description: '旧' }),
       category('update', 'cat', { description: '新' }, { description: '旧' })
     ]);
-    const expected = await wrapperHistory(desk, 'a');
+    const expected = { overrides: [], reopenedThreads: ['trunk-only', 'resolved-early', 'trunk-row'] };
+    expect(await wrapperHistory(desk, 'a')).toEqual(expected);
     const third = await regenerate(desk, owner, 'pr-a');
     expect(historyOf(third)).toEqual(expected);
-    expect(expected.reopenedThreads).toEqual(['trunk-only', 'resolved-early', 'trunk-row']);
   });
 
   it('锚定的记录在新结果里删掉了、或原来没有现在有了：打开', async () => {
@@ -304,11 +301,11 @@ describe('重新打开已解决的必须处理讨论（锚定的记录在新结�
       category('delete', 'other', null, { name: '车辆', description: '旧' }),
       category('insert', 'late', { name: '晚到' })
     ];
-    const expected = await wrapperHistory(desk, 'a', units);
+    const expected = { overrides: [], reopenedThreads: ['deleted', 'deleted-field', 'added'] };
+    expect(await wrapperHistory(desk, 'a', units)).toEqual(expected);
     await pushBranch(desk, owner, 'a', units);
     const { candidateId } = admin().pullMeta[adminKey(deskPartition, 'pr-a')];
     expect(historyOf(candidateId ?? '')).toEqual(expected);
-    expect(expected.reopenedThreads).toEqual(['deleted', 'deleted-field', 'added']);
   });
 
   it('锚定的预览读不到：按内部错误失败，不当成没有变化', async () => {
@@ -326,10 +323,10 @@ describe('不用读历史的预览', () => {
     const { desk, admin } = await adminDesk(extension, directPolicy);
     await moved(desk);
     await registerBranch(desk, owner, 'a', succeeded);
-    const expected = await wrapperHistory(desk, 'a');
+    const expected = { overrides: [], reopenedThreads: [] };
+    expect(await wrapperHistory(desk, 'a')).toEqual(expected);
     const { candidate } = await submitBranch(desk, owner, 'a');
     expect(historyOf(candidate.candidateId)).toEqual(expected);
-    expect(expected).toEqual({ overrides: [], reopenedThreads: [] });
     const task = admin().tasks[adminKey(deskPartition, 'a')];
     expect(needsHistory(task, [])).toBe(false);
     expect(needsHistory({ ...task, originBase: task.base }, [])).toBe(false);
