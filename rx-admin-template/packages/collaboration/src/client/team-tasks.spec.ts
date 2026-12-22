@@ -9,8 +9,10 @@ import { commitBatchLimit, uuidv7 } from '../commit.js';
 import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Identity, type Resolution, type SchemaManifest } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
+import { AdminTestStack } from '../server/admin-stack.testing.js';
 import { legacyMerge } from '../server/legacy-merge.testing.js';
 import { MemoryWorkspace } from '../server/memory.testing.js';
+import type { WorkspaceReads } from '../server/workspace-reads.testing.js';
 import type { UpdatePlan } from './branch-update.js';
 import { CommitDownloads } from './commit-download.js';
 import { versionLabel } from './format.js';
@@ -36,8 +38,8 @@ import { testPointsKey } from './test-points.js';
 import { writeOrder } from './write-order.js';
 
 /**
- * 团队任务在真实平台 working-tree 上的本机动作（Node + PGlite 内存库 + history + working-tree），服务端是内存实现
- * （与 PostgreSQL 实现同一个引擎与校验：父链、作者、指纹与前像）。PGlite 与浏览器里 sqlite-wasm 的落库形态不同，
+ * 团队任务在真实平台 working-tree 上的本机动作（Node + PGlite 内存库 + history + working-tree），服务端是内存里的整套服务端
+ * （平台的命令入口加 Admin 的引擎，校验与部署的相同：父链、作者、指纹与前像）。PGlite 与浏览器里 sqlite-wasm 的落库形态不同，
  * 这里的结论只证明协议与提交身份；取值形态以 e2e（真实浏览器 + sqlite-wasm）为准。
  */
 const admin: Identity = { id: crypto.randomUUID(), email: 'admin@example.test', verified: true };
@@ -46,8 +48,16 @@ afterEach(async () => {
   for (const tasks of opened.splice(0)) await tasks.logout();
 });
 
-async function workspace(schema: SchemaManifest = assetSchema, appId = 'assets') {
-  const space = MemoryWorkspace.create(
+/**
+ * 云端的一个空工作台，合并不用审批。命令走内存里的整套服务端；`server` 只给写升级前形状的那一条用例换成只跑引擎的工作区：双父合并版本没有命令
+ * 写得出来，之后又还要接着发命令。
+ */
+async function workspace(
+  schema: SchemaManifest = assetSchema,
+  appId = 'assets',
+  server: typeof AdminTestStack | typeof MemoryWorkspace = AdminTestStack
+) {
+  const space = server.create(
     { teamId: 'team', appId, name: 'Team', bootstrapKey: 'seed', admin, schema },
     { now: Date.now(), id: () => crypto.randomUUID() }
   );
@@ -121,7 +131,7 @@ async function sync(tasks: TeamTasks, context: Context, act: ReturnType<typeof m
   return upload(tasks, context, act);
 }
 /** 服务端合并一个任务（免审批策略：生成候选即可合并），返回合并提交。 */
-async function merge(space: MemoryWorkspace, act: ReturnType<typeof memoryCommand>, taskId: string) {
+async function merge(space: WorkspaceReads, act: ReturnType<typeof memoryCommand>, taskId: string) {
   const prId = `${taskId}-pr`;
   await act(admin, { type: 'pr', id: prId, taskId, title: taskId, description: '', target: 'shared' });
   await act(admin, { type: 'pr_state', prId, status: 'review', expectedRevision: 0 });
@@ -136,7 +146,7 @@ async function merge(space: MemoryWorkspace, act: ReturnType<typeof memoryComman
   return String(merged['head']);
 }
 /** 服务端新建一个从当前共享头起步的任务，返回打开它要用的任务行。 */
-async function task(space: MemoryWorkspace, act: ReturnType<typeof memoryCommand>, id: string) {
+async function task(space: WorkspaceReads, act: ReturnType<typeof memoryCommand>, id: string) {
   await act(admin, { type: 'task', id, name: id, expectedHead: space.state.head });
   return space.state.tasks[id];
 }
@@ -1055,7 +1065,7 @@ describe('首次载入的进度与续传（ADMIN-US-239 步骤一）', () => {
 describe('下载从哪里接着读（ADMIN-US-290 阶段 E2：平台的提交交换只收一个已知提交）', { timeout: 120_000 }, () => {
   const scope = { userId: admin.id, teamId: 'team', appId: 'assets' };
   /** 记下每次下载送出的分支与已知提交，照常交回内存服务端的页。 */
-  function watched(space: MemoryWorkspace, pageSize?: number) {
+  function watched(space: WorkspaceReads, pageSize?: number) {
     const asked: unknown[] = [];
     const inner = memoryDownload(space, pageSize);
     const download: ExchangeDownload = (branch, after) => {
@@ -1065,7 +1075,7 @@ describe('下载从哪里接着读（ADMIN-US-290 阶段 E2：平台的提交交
     return { asked, download };
   }
   /** 同事新建一条分支、存一个版本并推送，`landed` 时再合并进主干；返回分支头与主干头。 */
-  async function colleague(space: MemoryWorkspace, act: ReturnType<typeof memoryCommand>, id: string, landed = true) {
+  async function colleague(space: WorkspaceReads, act: ReturnType<typeof memoryCommand>, id: string, landed = true) {
     const author = await device();
     await author.prepare(contextOf(id), await task(space, act, id), memoryDownload(space));
     await create(author, 'AssetCategory', { name: id });
@@ -1583,7 +1593,7 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
   });
 
   it('升级前的双父合并版本与压缩合并版本同在主干上：停在更早主干头的设备照常拉取导入，本机的父与服务端一致；跨两种版本恢复成立，旧合并带进来的侧枝照旧按侧枝拒绝（ADMIN-US-275 AC#6）', async () => {
-    const { space, act, download } = await workspace();
+    const { space, act, download } = await workspace(assetSchema, 'assets', MemoryWorkspace);
     const tasks = await device();
     await tasks.enterSpace(scope, download);
     const trunk = await tasks.locate(scope);
@@ -4173,7 +4183,7 @@ describe('已合并分支上搬不动的修改：逐项选择后搬到新分支�
     };
   }
   /** 云端的分支、主干头、变更请求与修订号（不发任何命令：都不变）。 */
-  const cloud = (space: MemoryWorkspace) =>
+  const cloud = (space: WorkspaceReads) =>
     structuredClone({
       tasks: space.state.tasks,
       head: space.state.head,

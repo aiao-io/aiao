@@ -4,8 +4,8 @@ import { unitsOf } from '../commit.testing.js';
 import { demand, type DataRow, type Identity } from '../model.js';
 import { rowAt } from '../records.js';
 import { recordKeys } from '../schema.js';
-import type { MemoryWorkspace } from './memory.testing.js';
 import { mergeMessage } from './team-rules.js';
+import type { WorkspaceReads } from './workspace-reads.testing.js';
 
 /**
  * 在内存工作区里写下一个升级前形状的合并版本（ADMIN-US-275 AC#6 的旧数据）：种类 `merge`，第一父是此刻的主干头、
@@ -13,13 +13,13 @@ import { mergeMessage } from './team-rules.js';
  * 写下的版本逐字段同形。共享记录、键索引、主干头与变更请求的状态随之推进，与当时的合并命令一致；审计与回执不写（用例不读）。
  * 要求变更请求的合并预览是当前的（目标就是此刻的主干头）。
  *
- * @param space - 内存工作区
+ * @param space - 内存工作区，或内存里的整套服务端（写完之后不能再对它发命令）
  * @param prId - 要合并的变更请求
  * @param merger - 合并人
  * @param id - 合并版本的标识
  * @returns 合并版本的标识
  */
-export async function legacyMerge(space: MemoryWorkspace, prId: string, merger: Identity, id: string): Promise<string> {
+export async function legacyMerge(space: WorkspaceReads, prId: string, merger: Identity, id: string): Promise<string> {
   const state = space.state;
   const pr = state.prs[prId];
   const candidate = state.candidates[pr.candidateId!];

@@ -1,6 +1,6 @@
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
-import { createClient, type Session } from '@supabase/supabase-js';
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import {
@@ -21,9 +21,8 @@ import {
 import { CollaborationReader, type WorkspaceEntry } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from '../server/admin-stack.testing.js';
 import { legacyMerge } from '../server/legacy-merge.testing.js';
-import { MemoryWorkspace } from '../server/memory.testing.js';
-import { taskRef } from '../team-commands/request.js';
 import { teamSignalPayload } from '../team-signal.js';
 import { answerTabs } from './account-channel.js';
 import type { UpdatePlan } from './branch-update.js';
@@ -40,7 +39,7 @@ import { MemoryChannelHub, MemoryLocks } from './space-lock.testing.js';
 import type { SuccessorMovePlan } from './succeeded-branch.js';
 import { autoRetryWindowMs, pendingPrefix, TaskLedger, type Context } from './task-ledger.js';
 import type { TeamScope } from './team-database.js';
-import { memoryDownload } from './team-server.testing.js';
+import { browserServer, memoryDownload, stackReads } from './team-server.testing.js';
 import { sharedBranchId, type SpaceCoordinator } from './team-tasks.js';
 import { accountHub, memoryStorage, MemoryTeamDatabase, seedTaskBranch } from './team.testing.js';
 import { testPointsKey } from './test-points.js';
@@ -79,7 +78,7 @@ function teamDatabases() {
   return { open, of, drop };
 }
 /**
- * 已登录、选中团队并打开了自己的任务 `task` 的控制器。服务端是内存工作区（与 PostgreSQL 同一个引擎），下发接口经
+ * 已登录、选中团队并打开了自己的任务 `task` 的控制器。服务端是内存里的整套服务端（平台的命令入口加 Admin 的引擎），下发接口经
  * {@link memoryDownload}；团队页、回执与数据模式的读取各有替身；团队库是内存桩，任务分支从共享分支根建出。
  */
 async function setup(coordinate?: SpaceCoordinator, opts: { readonly noDocument?: boolean } = {}) {
@@ -121,7 +120,7 @@ async function setup(coordinate?: SpaceCoordinator, opts: { readonly noDocument?
   );
   controllers.push(controller);
   // 标识生成器恒给 'id'：共享分支根（也是共享头）就是 'id'
-  const space = MemoryWorkspace.create(
+  const space = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin: alice, schema: assetSchema },
     { now: 1, id: () => 'id' }
   );
@@ -150,11 +149,7 @@ async function setup(coordinate?: SpaceCoordinator, opts: { readonly noDocument?
   vi.spyOn(controller.reader, 'team').mockResolvedValue(teamPageOf(controller.snapshot));
   vi.spyOn(controller.reader, 'receipt').mockResolvedValue({ status: 'unknown' });
   receiptsFromReader(controller);
-  // 登记分支的推送发出之前先读这条分支在平台上的头
-  vi.spyOn(controller.reader, 'refHead').mockImplementation(async (_workspace, ref) => {
-    const task = Object.values(space.state.tasks).find(({ id }) => taskRef(id) === ref);
-    return task?.head ?? null;
-  });
+  readsFrom(controller, space);
   vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
   const download = memoryDownload(space);
   const exchange = vi
@@ -182,22 +177,33 @@ function receiptsFromReader(controller: CollaborationController): void {
     controller.reader.receipt(workspace, operationId)
   );
 }
+/** 翻译命令、写明拒绝的原因要按标识读的几项：取自服务端此刻的状态。 */
+function readsFrom(controller: CollaborationController, space: AdminTestStack): void {
+  const reads = stackReads(space);
+  vi.spyOn(controller.reader, 'refHead').mockImplementation(reads.refHead);
+  vi.spyOn(controller.reader, 'pullRequest').mockImplementation(reads.pullRequest);
+  vi.spyOn(controller.reader, 'candidateSummary').mockImplementation(reads.candidateSummary);
+  vi.spyOn(controller.reader, 'reviewBranch').mockImplementation(reads.reviewBranch);
+  vi.spyOn(controller.reader, 'issueRecords').mockImplementation(reads.issueRecords);
+}
 let serial = 0;
 /**
- * 让命令与团队页都走内存服务端：命令由引擎执行（建任务、上传、另存、合并都按真实规则裁决），团队页每次从服务端状态重新算出，
- * 用于新建任务、恢复、导入与分叉这类要服务端配合的流程。
+ * 让命令与团队页都走内存服务端：命令照浏览器的写法经 HTTP 发到组合入口（{@link browserServer}），走平台的由平台的命令入口与常设扩展裁决，
+ * Admin 自己的由引擎裁决，回执到执行它的那一边查；团队页每次从服务端状态重新算出。用于新建任务、恢复、导入与分叉这类要服务端配合的流程。
+ * 交回只作记录的 `commands.send`。
  */
-function live(controller: CollaborationController, space: MemoryWorkspace) {
-  const send = vi
-    .spyOn(controller.commands, 'send')
-    .mockImplementation(async (_workspace, command) =>
-      space.run(alice, command, { now: Date.now(), id: () => `server-${++serial}` })
-    );
+function live(controller: CollaborationController, space: AdminTestStack) {
+  vi.stubGlobal('fetch', browserServer(space, '/test').fetch);
+  const session = { access_token: space.server.tokenOf(alice.id), user: { id: alice.id } };
+  const auth = { getSession: async () => ({ data: { session }, error: null }) };
+  vi.spyOn(controller.session, 'auth', 'get').mockReturnValue({ auth } as unknown as SupabaseClient);
+  vi.mocked(controller.commands.receipt).mockRestore();
+  vi.mocked(controller.reader.receipt).mockImplementation(stackReads(space).receipt);
   vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
-  return send;
+  return vi.spyOn(controller.commands, 'send');
 }
 /** 以另一台设备的身份直接向服务端上传任务 `task` 的一个提交（改分类名），返回提交 ID。 */
-async function uploadFromAnotherDevice(space: MemoryWorkspace, taskId = 'task', name = '另一台设备') {
+async function uploadFromAnotherDevice(space: AdminTestStack, taskId = 'task', name = '另一台设备') {
   const parent = space.state.tasks[taskId].head;
   const commit = taskCommit({
     id: `remote-${++serial}`,
@@ -286,7 +292,7 @@ async function initialized(userId = 'alice', opts: { readonly noDocument?: boole
  */
 async function reload(
   previous: CollaborationController,
-  space: MemoryWorkspace,
+  space: AdminTestStack,
   open: (scope: TeamScope) => Promise<MemoryTeamDatabase>,
   ledger: TaskLedger
 ) {
@@ -2290,7 +2296,7 @@ describe('编辑界面里有未保存的输入时，会卸载编辑界面或改�
  * 服务端合并一个任务（免审批）：任务从当前共享头起步、上传一个新增分类的提交、建 PR、生成候选并合并；返回新的共享头。
  * `legacy` 写升级前形状的双父合并版本（ADMIN-US-275 AC#6），默认是压缩合并。
  */
-async function mergedShared(space: MemoryWorkspace, shape: 'squash' | 'legacy' = 'squash') {
+async function mergedShared(space: AdminTestStack, shape: 'squash' | 'legacy' = 'squash') {
   const env = () => ({ now: Date.now(), id: () => `server-${++serial}` });
   const run = (command: Record<string, unknown>) =>
     space.run(alice, { operationId: `op-${++serial}`, ...command } as Command, env());
