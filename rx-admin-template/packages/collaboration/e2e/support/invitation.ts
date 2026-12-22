@@ -2,6 +2,7 @@ import { expect, type BrowserContext, type Page, type Route } from '@playwright/
 import { randomUUID } from 'node:crypto';
 import { rolePresets, type RoleId } from '../../src/roles.js';
 import { act } from './api.js';
+import { commandRoutes, commandTypeIn, isCollaborationWrite } from './commands.js';
 import { t } from './i18n.js';
 import { memberCommandOf, memberRpcRoute } from './members.js';
 import { firstOpenOnNewDevice } from './session.js';
@@ -121,8 +122,6 @@ export function watchTraffic(context: BrowserContext): Traffic {
   });
   return traffic;
 }
-/** 协作命令入口的请求地址。 */
-const commandUrl = /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/;
 /**
  * 断言明文令牌没有出现在任何请求的地址里；请求体里只允许出现在这些命令里（加入、拒绝，或创建与重发）：协作命令入口按请求体的 `type`，
  * 成员与邀请的平台 RPC 按函数对应的命令（ADMIN-US-290 阶段 M）。
@@ -132,8 +131,8 @@ export function expectTokenOnlyInCommands(traffic: Traffic, secret: string, comm
   const carriers = traffic.bodies.filter(({ body }) => body.includes(secret));
   for (const { url, body } of carriers) {
     const member = memberCommandOf(url);
-    if (!member) expect(url, '令牌只出现在命令的请求体里').toMatch(commandUrl);
-    expect(commands).toContain(member ?? (JSON.parse(body) as { type: string }).type);
+    if (!member) expect(url, '令牌只出现在命令的请求体里').toMatch(commandRoutes);
+    expect(commands).toContain(member ?? commandTypeIn(url, JSON.parse(body)));
   }
 }
 
@@ -187,8 +186,6 @@ export async function storageLeaks(page: Page, secret: string): Promise<string[]
   }, secret);
 }
 
-/** 发往协作命令入口的请求（拦截用）。 */
-const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 /**
  * 让接下来的 `count` 条命令「请求已到服务端、回执丢了」：请求照常转发并在服务端生效，浏览器却收不到响应（连接被重置）。
  * 浏览器会自动重发（最多四次；协作命令带同一个幂等键，成员与邀请的平台 RPC 带同样的参数，由版本、代次或状态守着不重复生效），默认让
@@ -197,7 +194,7 @@ const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 export async function loseReceipts(context: BrowserContext, count = 4) {
   let remaining = count;
   const unroute = async () => {
-    await Promise.all([context.unroute(commandRoute, handler), context.unroute(memberRpcRoute, handler)]);
+    await Promise.all([context.unroute(commandRoutes, handler), context.unroute(memberRpcRoute, handler)]);
   };
   async function handler(route: Route) {
     if (route.request().method() !== 'POST' || remaining <= 0) return route.fallback();
@@ -206,14 +203,14 @@ export async function loseReceipts(context: BrowserContext, count = 4) {
     await route.abort('connectionreset');
     if (remaining === 0) await unroute();
   }
-  await context.route(commandRoute, handler);
+  await context.route(commandRoutes, handler);
   await context.route(memberRpcRoute, handler);
 }
 /** 数发出的命令（不拦截、不改动）：协作命令入口与成员与邀请的六个平台 RPC 都算；证明某个操作没有发请求。 */
 export function countCommands(context: BrowserContext): () => number {
   let count = 0;
   context.on('request', request => {
-    if (request.method() === 'POST' && (commandUrl.test(request.url()) || memberCommandOf(request.url()))) count += 1;
+    if (isCollaborationWrite(request) || (request.method() === 'POST' && memberCommandOf(request.url()))) count += 1;
   });
   return () => count;
 }

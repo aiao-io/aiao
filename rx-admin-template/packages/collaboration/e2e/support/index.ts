@@ -5,6 +5,7 @@
 export * from './api.js';
 export * from './branch-update.js';
 export * from './collaboration.js';
+export * from './commands.js';
 export * from './conflict.js';
 export * from './editor.js';
 export * from './elsewhere.js';

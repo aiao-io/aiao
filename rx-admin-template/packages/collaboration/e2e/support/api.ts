@@ -1,6 +1,7 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, type BrowserContext, type CDPSession, type Page, type Route } from '@playwright/test';
 import type { Audit, ChangeSet, Commit } from '../../src/model.js';
+import { commandRoutes } from './commands.js';
 import { isMemberCommand, memberCall, memberRpcRoute, pageFetch, pageStack } from './members.js';
 import type { StackKeys, WorkspaceKey } from './types.js';
 
@@ -107,6 +108,24 @@ export async function rpc(page: Page, fixture: StackKeys, fn: string, args: Reco
   return parsed<unknown>(`POST /rest/v1/rpc/${fn}`, response);
 }
 /**
+ * 以页面里的会话读一个分支（`shared` 是主干）在 `after` 之后的一页版本：平台的 `rx_team_commit_page()`，`after` 为 null 即从根读起。
+ * 正文是 `{ head, more, remaining, commits }`，交换记录父先于子；读不到这个团队的账号得到 NULL（200，正文 `null`）。
+ */
+export function exchangeRows(
+  page: Page,
+  stack: StackKeys,
+  workspace: WorkspaceKey,
+  { ref, after, limit }: { ref: string; after: string | null; limit: number }
+) {
+  return rpc(page, stack, 'rx_team_commit_page', {
+    p_team_id: workspace.teamId,
+    p_app_id: workspace.appId,
+    p_ref: ref,
+    p_after: after,
+    p_limit: limit
+  });
+}
+/**
  * 手工形成一个任务提交（平台 working-tree 的交换记录）：普通提交，唯一的父是 `parent`，全部单元共用提交 ID、
  * 不属于任何事务、来源 local，内容指纹由平台的 `computeCommitExchangeRecordFingerprint()` 计算——与客户端形成提交的做法相同。
  */
@@ -197,8 +216,6 @@ export async function commitOf(page: Page, fixture: StackKeys & WorkspaceKey, id
   return { parentIds: row.parent_ids, kind: row.kind, authorId: row.author_id };
 }
 
-/** 发往协作命令入口的请求（拦截用）：`/collaboration-api/workspaces/:团队/:应用/commands`。 */
-const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 /**
  * 让命令入口对接下来的 `count` 条命令返回 `status`（默认 503，与命令入口的 `unavailable` 同形：错误码、消息与 `Retry-After`）。
  * 在浏览器上下文里拦截、不转发到命令入口，所以空间状态不变；次数用完自动撤销，也可以提前调用返回的函数撤销。
@@ -212,7 +229,7 @@ export async function failNextCommands(
   const context = 'context' in target ? target.context() : target;
   let remaining = count;
   const unroute = async () => {
-    await Promise.all([context.unroute(commandRoute, handler), context.unroute(memberRpcRoute, handler)]);
+    await Promise.all([context.unroute(commandRoutes, handler), context.unroute(memberRpcRoute, handler)]);
   };
   async function handler(route: Route) {
     if (route.request().method() !== 'POST' || remaining <= 0) return route.fallback();
@@ -230,7 +247,7 @@ export async function failNextCommands(
     });
     if (remaining === 0) await unroute();
   }
-  await context.route(commandRoute, handler);
+  await context.route(commandRoutes, handler);
   await context.route(memberRpcRoute, handler);
   return unroute;
 }
