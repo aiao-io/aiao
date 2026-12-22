@@ -1,7 +1,6 @@
 import type { TeamRecordKey } from '@aiao/rx-plugin-team';
-import type { TeamAppBinding, TeamTaskChain } from '@aiao/rx-plugin-team/server';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { uuidv7, verifyFingerprints } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
 import {
@@ -18,7 +17,7 @@ import { AdminTestStack } from './admin-stack.testing.js';
 import { execute, plan } from './engine.js';
 import { parseCommand } from './input.js';
 import { MemoryWorkspace } from './memory.testing.js';
-import type { AdminCommandStore } from './team-app-store.js';
+import { readsOf, storeCalls } from './store-calls.testing.js';
 import { acceptedChain } from './team-rules.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
@@ -90,47 +89,6 @@ function entryRefusal(command: Record<string, unknown>): Pick<CollaborationError
     return { code: error.code, message: error.message, details: error.details };
   }
   throw new Error('the command parses');
-}
-/** 对存储的一次调用。 */
-interface StoreCall {
-  readonly name: string;
-  readonly args: readonly unknown[];
-  readonly result: unknown;
-}
-/** 从现在起，命令在事务里对平台与 Admin 两边存储的每次调用，按先后。 */
-function storeCalls({ database }: AdminTestStack): StoreCall[] {
-  const calls: StoreCall[] = [];
-  const recorded = <T extends object>(store: T): T =>
-    new Proxy(store, {
-      get(target, name) {
-        const value: unknown = Reflect.get(target, name, target);
-        if (typeof value !== 'function') return value;
-        return (...args: readonly unknown[]) => {
-          const result: unknown = Reflect.apply(value, target, args);
-          if (name === 'loader') return recorded(result as object);
-          const index = calls.push({ name: String(name), args, result }) - 1;
-          if (!(result instanceof Promise)) return result;
-          return result.then(answer => {
-            calls[index] = { name: String(name), args, result: answer };
-            return answer as unknown;
-          });
-        };
-      }
-    });
-  const bound = (app: TeamAppBinding<AdminCommandStore>) => ({
-    read: () => recorded(app.read()),
-    write: () => recorded(app.write())
-  });
-  // 走平台的命令开自己的事务，Admin 自己的命令绑在 Admin 持有的事务上
-  const transaction = database.transaction.bind(database);
-  vi.spyOn(database, 'transaction').mockImplementation(work =>
-    transaction((store, app) => work(recorded(store), bound(app)))
-  );
-  const boundTransaction = database.boundTransaction.bind(database);
-  vi.spyOn(database, 'boundTransaction').mockImplementation(work =>
-    boundTransaction((inner, store, app) => work(inner, recorded(store), bound(app)))
-  );
-  return calls;
 }
 
 describe('content fingerprint verification', () => {
@@ -448,14 +406,7 @@ describe('upload cost', () => {
     });
     const calls = storeCalls(workspace);
     await act(workspace, { type: 'upload', register: null, taskId: 't', expectedHead: head, commits: [last] });
-    const chains = calls.flatMap(call => (call.name === 'readTaskChain' ? [call.result as TeamTaskChain] : []));
-    const read = (name: string) => calls.filter(call => call.name === name).flatMap(call => call.result as unknown[]);
-    return {
-      calls: calls.map(call => call.name),
-      chains: chains.map(chain => (chain.kind === 'mainline' ? chain.commits.length : chain.kind)),
-      commits: [...read('readCommits'), ...read('readCommitRecords'), ...read('readMainlineAfter')].length,
-      records: [...read('readRecords'), ...read('findRecords'), ...read('allRecords')].length
-    };
+    return readsOf(calls);
   }
   it('uploading one more commit does a constant number of queries; rows grow only with the task chain since its base', async () => {
     const short = await readsForOneMoreCommit(3);

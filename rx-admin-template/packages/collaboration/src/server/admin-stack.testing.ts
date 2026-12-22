@@ -26,12 +26,14 @@ import { parseCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange
 import { reviewExclusion } from '../approval.js';
 import { locatedIssues } from '../derive.js';
 import {
+  demand,
   type Command,
   type Commit,
   type Environment,
   type Identity,
   type Member,
   type PullRequest,
+  type SchemaManifest,
   type Task,
   type TaskComparison,
   type Workspace
@@ -48,16 +50,19 @@ import {
 import { isTeamCommandType, type TeamCommand } from '../team-commands/families.js';
 import { taskRef, teamRequestOf, type TeamCommandRequest, type TeamRequestFacts } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
+import { authorize } from './access.js';
 import { commitStoreOf } from './admin-desk.testing.js';
 import { stepOperationId } from './encoding.js';
-import { bootstrap, type EngineOptions } from './engine.js';
+import { bootstrap, settle, type EngineOptions } from './engine.js';
 import { MemoryCommitStore } from './memory.testing.js';
 import type { WriterContext } from './pg-workspace.js';
-import type { Effects, NewCommit } from './plan.js';
+import { noEffects, type Effects, type NewCommit } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { adminTrunk, bootstrapDeployId } from './repository.js';
+import { signalOf } from './schema-deploy.js';
+import { reportedViolations, schemaViolations } from './schemas.js';
 import { runCommand } from './service.js';
-import type { WorkspaceChanges } from './state-changes.js';
+import { stateChanges, type WorkspaceChanges } from './state-changes.js';
 import type { CommandStore, CommitStore } from './store.js';
 import {
   adminKey,
@@ -67,10 +72,12 @@ import {
   type AdminCommandStore
 } from './team-app-store.js';
 import { adminTeamExtension, type AdminTeamExtension } from './team-extension.js';
-import { pullRequestOf, ruleStateOf } from './team-rules.js';
+import { pullRequestOf, ruleStateOf, schemaGuards } from './team-rules.js';
 import { teamSchemaOf } from './team-schema.js';
 import { WorkspaceReads } from './workspace-reads.testing.js';
 
+/** 登记数据模式的命令。 */
+type SchemaCommand = Extract<Command, { type: 'schema' }>;
 /** 走平台的命令。 */
 const isTeamCommand = (command: Command): command is TeamCommand => isTeamCommandType(command.type);
 /** 两份内容不同（键的先后不算）。 */
@@ -256,6 +263,36 @@ export class AdminTestStack extends WorkspaceReads {
    */
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     return this.#turn(Date.now(), () => this.server.fetch(input, init));
+  }
+
+  /**
+   * 部署登记新版本的数据模式：守卫、对主干全部记录的检查、经平台升版本与收尾，先后同 `schema-deploy.ts` 的 `deploySchema()`（它写在 PostgreSQL
+   * 的连接上）；不核对回执，同一发布不能重跑。成员的会话登记不了，仍经 {@link AdminTestStack.run} 发。
+   *
+   * @param user - 部署身份（`deploy` 字段是发布标识）
+   * @param command - 数据模式命令
+   * @param env - 登记的时刻与标识
+   * @returns `{ schemaVersion }`
+   * @throws CollaborationError 不是部署身份、预期版本不符、清单格式不合法、版本没有递增，或主干有记录不满足新清单
+   */
+  deploySchema(user: Identity, command: SchemaCommand, env: Environment): Promise<Record<string, unknown>> {
+    return this.#turn(env.now, () => this.#deploy(user, command, env));
+  }
+
+  /**
+   * 登记过的某个版本的数据模式清单。
+   *
+   * @param user - 读取的人，需要 read 权限
+   * @param version - 版本
+   * @returns 清单
+   * @throws CollaborationError `not_found`：没有登记过这个版本
+   */
+  async schema(user: Identity, version: number): Promise<SchemaManifest> {
+    authorize(this.state, user, 'read');
+    const { schemas } = this.database.state.extension;
+    const key = adminKey(this.partition, version);
+    demand(Object.hasOwn(schemas, key), 'not_found', '数据模式不存在');
+    return structuredClone(schemas[key]);
   }
 
   /** 排到队尾执行一步：之前接手用例直接改的状态，之后更新状态。 */
@@ -549,6 +586,35 @@ export class AdminTestStack extends WorkspaceReads {
     await retargetTeamPull({ database, extension, userId: context.actorId, partition: this.partition }, pr.id, command);
     const { [pr.id]: meta } = await admin.pullMeta(this.partition, [pr.id]);
     return pullRequestOf(await read(), meta);
+  }
+
+  // ———————————————————————————————————————— 部署 ————————————————————————————————————————
+
+  async #deploy(user: Identity, command: SchemaCommand, env: Environment): Promise<Record<string, unknown>> {
+    const before = structuredClone(this.state);
+    const schema = schemaGuards(before, user, command);
+    const { schemaVersion } = schema;
+    const found = schemaViolations(schema, await this.store.shared());
+    demand(!found.length, 'checks', '主干数据不符合新的数据模式', {
+      checks: found.slice(0, reportedViolations),
+      total: found.length
+    });
+    const { partition } = this;
+    const quota = this.#options.quota ?? defaultQuota;
+    const after = { ...before, schema, schemaVersion };
+    const next = structuredClone(after);
+    const result = { schemaVersion };
+    settle({ next, written: next.notifications.length, usage: before.usage, user, command, result, env, quota });
+    const changes = stateChanges(after, next);
+    await this.database.boundTransaction(async (database, _platform, app) => {
+      const deployed = { database, partition, deployId: user.id, schema: teamSchemaOf(schema), trunk: adminTrunk };
+      await deployTeamSchema(deployed);
+      const writer = app.write().writer(partition, { actorId: user.id, operationId: command.operationId, quota });
+      await writer.save(changes, noEffects(), env.now, signalOf(before, after, changes));
+    });
+    // Admin 的存储接口不写清单（PostgreSQL 上只有部署连接写得了），与 #seed() 一样直接写
+    this.database.state.extension.schemas[adminKey(partition, schemaVersion)] = structuredClone(schema);
+    return result;
   }
 
   // ———————————————————————————————————————— 状态 ————————————————————————————————————————
