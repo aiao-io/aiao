@@ -53,7 +53,7 @@ import { isMissing, schemaModel, uniqueKey, type EntityModel, type RecordField }
 import { editTask } from './access.js';
 import { commitBytes, quotaGuard } from './quota.js';
 import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
-import { adminRefusal, extensionAdminCodes, type ExtensionAdminCode } from './team-errors.js';
+import { adminRefusal, guarded, refusalOf } from './team-errors.js';
 import { candidatesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
 import { needsHistory, touchedKeys, trunkSeqOf } from './team-history.js';
 import { adminChangesOf, adminConflictOf, adminRecordsOf, adminResolutionOf } from './team-keys.js';
@@ -96,26 +96,6 @@ export interface AdminExtensionOptions {
 const branchPrefix = 'tasks/';
 /** 沿来源分支往回走、读主干合并记录时至多的步数（平台读任务链的同一个上限）。 */
 const chainLimit = 10_000;
-
-const isAdminCode = (code: string): code is ExtensionAdminCode =>
-  (extensionAdminCodes as readonly string[]).includes(code);
-
-/** Admin 规则的拒绝换成扩展的拒绝（`ext:<Admin 错误码>`，说明与详情原样）；别的错误原样抛出。 */
-function refusalOf(error: unknown): never {
-  if (!(error instanceof CollaborationError)) throw error;
-  if (!isAdminCode(error.code))
-    throw new Error(`Admin rule refused with ${error.code}, which an extension cannot carry`);
-  throw adminRefusal(error.code, error.message, error.details as TeamJsonObject);
-}
-
-/** 跑一段 Admin 规则，拒绝换成扩展的拒绝。 */
-function guarded<T>(rule: () => T): T {
-  try {
-    return rule();
-  } catch (error) {
-    return refusalOf(error);
-  }
-}
 
 /** 引用对应的分支标识；不是 Admin 的分支即「请求字段不合法」。 */
 function branchOf(ref: string): string {

@@ -6,7 +6,7 @@
  * 1. 平台的头几把锁：变更请求类先锁团队行、再共享锁调用者的成员行；推送只共享锁调用者的成员行（{@link firstLocks}）；
  * 2. Admin 的回执（`admin_private.operations`）：有则按 Admin 的规则重放，什么都不写；
  * 3. 其余的行锁：目标变更请求（推送锁分支名下的全部变更请求，构建计划 F14），改修订号的命令再锁 `pull_meta`（C6）；
- * 4. 守卫预检（C2）：照内存引擎同一组读取读状态（`scope.ts` 的 `gatherLifted()`，取锁的调用换成不加锁的读），按 Admin 的先后跑
+ * 4. 守卫预检（C2）：照内存引擎同一组读取读状态（`team-guards.ts` 的 `rulesOf()`，取锁的调用换成不加锁的读），按 Admin 的先后跑
  *    `team-rules.ts` 的守卫，第一个错误因此与现行一致；
  * 5. 翻译之后经平台的解析与引擎函数执行（{@link handlers}），绑在这个事务上（`pgTeamBoundDatabase()`，每一步一个保存点），扩展是常设扩展
  *    外包一层（{@link liftedExtension}）；组合命令的每一步用由 Admin 操作 ID 派生的平台操作 ID（C7）；
@@ -82,9 +82,8 @@ import { PgWorkspaceLoader, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { deploySchema, signalOf } from './schema-deploy.js';
-import { gatherLifted, RetryCommand } from './scope.js';
 import { stateChanges } from './state-changes.js';
-import type { RefLock, WorkspaceLoader } from './store.js';
+import { RetryCommand } from './store.js';
 import { adminKey, pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminErrorOf, adminRefusal, type TeamRefusalFacts } from './team-errors.js';
 import { adminTeamExtension, registrationFactsOf, uploadChainRules, type UploadRuleReads } from './team-extension.js';
@@ -97,6 +96,7 @@ import {
   type AccruedUsage,
   type FinishedCommand
 } from './team-finish.js';
+import { rulesOf } from './team-guards.js';
 import { needsHistory } from './team-history.js';
 import { platformResolutionOf, recordIndexOf } from './team-keys.js';
 import {
@@ -306,8 +306,7 @@ export async function runLiftedCommand(run: LiftedRun, command: LiftedCommand): 
   authorize(loader.state, user, 'read');
   if (await loader.receipt(command.operationId, env.now)) return replayed(loader, user, command);
   await rowLocks(loader, command);
-  await gatherLifted(new UnlockedLoader(loader), command, user);
-  const before = structuredClone(loader.state);
+  const before = structuredClone(await rulesOf(loader, command, user));
   const store = pgTeamStore(client);
   if (command.type === 'upload') {
     // 现行的先后：所有者与分支状态 → 版本指纹 → 首次登记与分支头（引擎在 plan() 之后、执行之前复算指纹）
@@ -425,92 +424,6 @@ async function rowLocks(loader: PgWorkspaceLoader, command: LiftedCommand): Prom
   else await loader.lockPrs([prId]);
   if (revisesPull(command)) await loader.lockPullMeta(prId);
   else if (taskId === undefined) await loader.lockPullMetaRows([prId]);
-}
-
-/**
- * 内存引擎同一组读取在命令入口这里的样子（{@link gatherLifted}）：锁已按平台的顺序取好，取锁的调用换成不加锁的读，其余原样委托。
- */
-class UnlockedLoader implements WorkspaceLoader {
-  readonly #inner: PgWorkspaceLoader;
-  get state() {
-    return this.#inner.state;
-  }
-  constructor(inner: PgWorkspaceLoader) {
-    this.#inner = inner;
-  }
-  workbench() {
-    return this.#inner.workbench();
-  }
-  lockTeam() {
-    return Promise.resolve();
-  }
-  lockMembers() {
-    return Promise.resolve();
-  }
-  receipt(operationId: string, now: number) {
-    return this.#inner.receipt(operationId, now);
-  }
-  lockPrs(ids: readonly string[]) {
-    return this.#inner.prs(ids);
-  }
-  async lockTaskPrs(taskId: string) {
-    const ids = await this.#inner.taskPrIds(taskId);
-    await this.#inner.prs(ids);
-    return ids;
-  }
-  lockPullMeta(prId: string) {
-    return this.#inner.prs([prId]);
-  }
-  taskPrIds(taskId: string) {
-    return this.#inner.taskPrIds(taskId);
-  }
-  prs(ids: readonly string[]) {
-    return this.#inner.prs(ids);
-  }
-  taskPrs(taskIds: readonly string[]) {
-    return this.#inner.taskPrs(taskIds);
-  }
-  sharedRef(lock: RefLock) {
-    void lock;
-    return this.#inner.sharedRef('none');
-  }
-  task(id: string, lock: RefLock) {
-    void lock;
-    return this.#inner.task(id, 'none');
-  }
-  taskLineage(taskId: string) {
-    return this.#inner.taskLineage(taskId);
-  }
-  threads(ids: readonly string[]) {
-    return this.#inner.threads(ids);
-  }
-  prThreads(prId: string) {
-    return this.#inner.prThreads(prId);
-  }
-  prReviews(prId: string) {
-    return this.#inner.prReviews(prId);
-  }
-  taskReviews(taskIds: readonly string[]) {
-    return this.#inner.taskReviews(taskIds);
-  }
-  requiredThreads(taskIds: readonly string[]) {
-    return this.#inner.requiredThreads(taskIds);
-  }
-  candidates(ids: readonly string[]) {
-    return this.#inner.candidates(ids);
-  }
-  approvalBases(prId: string, ids: readonly string[]) {
-    return this.#inner.approvalBases(prId, ids);
-  }
-  notification(id: string, userId: string) {
-    return this.#inner.notification(id, userId);
-  }
-  threadPr(threadId: string) {
-    return this.#inner.threadPr(threadId);
-  }
-  prTask(prId: string) {
-    return this.#inner.prTask(prId);
-  }
 }
 
 /** 按 Admin 的回执重放（C14）：推送另读分支，核对此刻仍可编辑。 */

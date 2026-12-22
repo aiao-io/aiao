@@ -41,6 +41,17 @@ export interface CommitStore extends ContentSource {
 }
 
 /**
+ * 锁定之后发现需要的行集合变了（例如上传锁定任务名下的 PR 之后、取得任务引用之前，又有人在这个任务上建了 PR），
+ * 已取得的锁不够覆盖新行，又不能逆着锁顺序补锁。仓储收到它就回滚整个事务并从头重试。
+ */
+export class RetryCommand extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'RetryCommand';
+  }
+}
+
+/**
  * 引用的锁（ADMIN-US-290 阶段 C 起是平台的事务级咨询锁，键同平台的 `lockKey('ref', …)`）：推进或新建前排他（`update`，就是平台的
  * `lockRef()`，与平台的上传、合并同一把）、读取期间不许别人推进（`share`，同一个键上的共享锁：与平台的排他锁互斥、彼此相容），或不加锁。
  */

@@ -26,7 +26,6 @@ import {
 } from './admin-desk.testing.js';
 import { deferredUsage } from './lifted-commands.js';
 import { commitBytes, defaultQuota } from './quota.js';
-import { gatherLifted } from './scope.js';
 import { adminKey, type AdminCommandStore } from './team-app-store.js';
 import {
   adminCommandOf,
@@ -36,6 +35,7 @@ import {
   type AdminPullMeta,
   type FinishedCommand
 } from './team-finish.js';
+import { gatherLifted } from './team-guards.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
 
 const { owner, colleague, reviewer, second, merger, admin } = deskMembers;

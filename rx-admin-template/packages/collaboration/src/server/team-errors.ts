@@ -8,8 +8,13 @@ import {
   type TeamExtensionErrorCode,
   type TeamJsonObject
 } from '@aiao/rx-plugin-team/server';
-import type { CollaborationError } from '../model.js';
-import { refusalErrorOf, type ExtensionAdminCode, type TeamRefusalFacts } from '../team-commands/errors.js';
+import { CollaborationError } from '../model.js';
+import {
+  extensionAdminCodes,
+  refusalErrorOf,
+  type ExtensionAdminCode,
+  type TeamRefusalFacts
+} from '../team-commands/errors.js';
 import { unavailable, type UnavailableReason } from './availability.js';
 
 export {
@@ -77,6 +82,37 @@ const platformCodes: Readonly<Record<ExtensionAdminCode, TeamExtensionErrorCode>
  */
 export function adminRefusal(code: ExtensionAdminCode, message: string, details: TeamJsonObject = {}): TeamCommitError {
   return teamExtensionError(platformCodes[code], `ext:${code}`, message, details);
+}
+
+const isAdminCode = (code: string): code is ExtensionAdminCode =>
+  (extensionAdminCodes as readonly string[]).includes(code);
+
+/**
+ * Admin 规则的拒绝换成扩展的拒绝（`ext:<Admin 错误码>`，说明与详情原样）；别的错误原样抛出。
+ *
+ * @param error - 规则抛出的错误
+ * @throws TeamCommitError 换好的拒绝，见 {@link adminRefusal}
+ * @throws Error 规则用了扩展不能带的错误码
+ */
+export function refusalOf(error: unknown): never {
+  if (!(error instanceof CollaborationError)) throw error;
+  if (!isAdminCode(error.code))
+    throw new Error(`Admin rule refused with ${error.code}, which an extension cannot carry`);
+  throw adminRefusal(error.code, error.message, error.details as TeamJsonObject);
+}
+
+/**
+ * 在平台的钩子里跑一段 Admin 规则，拒绝换成扩展的拒绝（{@link refusalOf}）。
+ *
+ * @param rule - 同步的规则
+ * @returns 规则的结果
+ */
+export function guarded<T>(rule: () => T): T {
+  try {
+    return rule();
+  } catch (error) {
+    return refusalOf(error);
+  }
 }
 
 /**

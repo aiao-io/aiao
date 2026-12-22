@@ -98,6 +98,8 @@ interface PlatformInputs {
   auto_merge: TeamAutoMergeCommand;
   policy: TeamPolicyCommand;
 }
+/** 平台解析过的变更请求或工作台命令，{@link adminCommandOf} 收的任一种。 */
+export type PullCommandInput = PlatformInputs[FinishedPullCommand['type']];
 
 /** 翻回命令另要的两样，都是命令执行之前的。 */
 export interface RequestTarget {
@@ -256,12 +258,12 @@ function verdictOf({ verdict }: TeamReviewCommand): 'approve' | 'request_changes
  */
 export function adminCommandOf(
   meta: AdminPullMeta,
-  input: PlatformInputs[FinishedPullCommand['type']],
+  input: PullCommandInput,
   target: RequestTarget
 ): FinishedPullCommand {
   const build = commandBuilders[meta.type] as (
     meta: AdminPullMeta,
-    input: PlatformInputs[FinishedPullCommand['type']],
+    input: PullCommandInput,
     target: RequestTarget
   ) => FinishedPullCommand;
   return build(meta, input, target);
