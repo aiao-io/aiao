@@ -1,0 +1,36 @@
+/**
+ * @fileoverview 上移命令经组合入口执行时与金样之间有意的差异（ADMIN-US-290 阶段 E2 的 T22，构建计划 §6.2）：只有这里写明的几项。
+ * 差异项怎么换进金样、写错或用不上怎么判见 `command-scenarios.testing.ts` 的 `withGoldenDeltas()`。
+ *
+ * 构建计划 §6.2 准许的另外几项不用写在这里：走平台的命令不写 Admin 的回执、每条命令正好一份平台的回执、重发由平台的回执作答，由
+ * `team-golden-path.testing.ts` 的回执条数与 {@link adminReceiptTypes} 核对；平台存的结果里没有的主干保护全文由 `completeResult()` 从审计
+ * 补上。
+ */
+import type pg from 'pg';
+import { mergeStorageDeltas, type GoldenDelta } from './command-scenarios.testing.js';
+
+/** 会话里登记数据模式：翻译层不看成员资格就拒绝，不产生请求。 */
+const sessionSchema: GoldenDelta = {
+  scenario: 'schema',
+  step: 'a non-member registers a schema',
+  path: ['body', 'message'],
+  golden: '当前用户没有操作权限',
+  now: '数据模式只由部署登记',
+  why: 'plan 6.2: a session schema command is refused by the shared translation before any request, so a non-member gets the same answer as a member'
+};
+
+/** 经组合入口重放与金样之间的全部差异项：平台的合并版本多出的存储字节，与非成员在会话里登记数据模式。 */
+export const teamEntryDeltas: readonly GoldenDelta[] = [...mergeStorageDeltas, sessionSchema];
+
+/**
+ * Admin 的回执里都有哪几种命令（回执的指纹是请求的规范化文本，含命令名）。
+ *
+ * @param pool - 刚重放过全部场景的那个库，迁移所有者的连接池
+ * @returns 命令名，按字母排序
+ */
+export async function adminReceiptTypes(pool: pg.Pool): Promise<string[]> {
+  const { rows } = await pool.query<{ type: string }>(
+    `SELECT DISTINCT fingerprint::jsonb ->> 'type' AS type FROM admin_private.operations ORDER BY type`
+  );
+  return rows.map(row => row.type);
+}
