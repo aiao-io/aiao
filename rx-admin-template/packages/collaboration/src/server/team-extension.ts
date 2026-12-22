@@ -50,6 +50,7 @@ import { RetryCommand } from './store.js';
 import type { AdminAppStore, AdminCommandStore, GuardedRequest, TeamTaskRow } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminRefusal, guarded } from './team-errors.js';
+import { stepsOf } from './team-events.js';
 import { addAccrued, finishCommand, storedListLimit } from './team-finish.js';
 import { guardPullCommand, rulesOf, uploadFingerprintOf } from './team-guards.js';
 import { touchedKeys, trunkSeqOf } from './team-history.js';
@@ -452,8 +453,24 @@ const isTrunkUpload = async (
 ): Promise<boolean> => event.command === 'upload' && event.input.ref === (await reads.readTrunk(partition));
 
 /**
- * 推送要改的变更请求与推送之前读到的对得上。推送不锁名下没在审核的那几条：读过之后又多了一条、或审核中的换了一条时整笔重来（同阶段 C 的命令
- * 入口），不按过时的状态拼结果与通知。
+ * 新建变更请求的命令在写附表之前共享锁住来源分支的引用，分支头与守卫读到的不同即整笔重来。平台读来源头时不锁引用，而新的那一行提交之前别人
+ * 看不到、也没有 `pull_meta` 可等：同一条分支上的推送既等不到它，也不会给它重算预览，留下的就是一条按旧的分支头送审的变更请求。取锁的先后
+ * 照旧（X28）：变更请求行 → 引用 → `pull_meta`。
+ */
+async function holdSource(
+  { app, partition }: Pick<TeamCommandHookContext<AdminCommandStore>, 'app' | 'partition'>,
+  before: Workspace,
+  taskId: string
+): Promise<void> {
+  const loader = app.loader(partition);
+  await loader.task(taskId, 'share');
+  if (loader.state.tasks[taskId].head !== before.tasks[taskId].head)
+    throw new RetryCommand('the source of the new PR moved');
+}
+
+/**
+ * 推送要改的变更请求与推送之前读到的对得上：读过之后又多了一条、或审核中的换了一条时整笔重来（同阶段 C 的命令入口），不按过时的状态拼结果
+ * 与通知。
  */
 function demandSamePulls(
   before: Workspace,
@@ -465,6 +482,23 @@ function demandSamePulls(
   const reviewing = known.find(pr => pr.status === 'review')?.id;
   const same = touches.length === known.length && touches.every(({ pullId }) => known.some(pr => pr.id === pullId));
   if (!same || event.regenerated?.pull.pullId !== reviewing) throw new RetryCommand('PRs of the task changed');
+}
+
+/**
+ * 推送拿到这些变更请求的 `pull_meta` 之后，状态与推送之前读到的相同。推送只锁名下审核中的那一条变更请求行：读过之后草稿进入了审核中时，推送
+ * 等在 `pull_meta` 上、等到了才看得见，整笔重来，下一次平台锁住它、当场重算预览。拿到之后，没在审核的那几条也改不了状态：改状态的命令都要按
+ * 修订号比较交换这一行。
+ */
+async function demandSameStatus(
+  { reads, partition }: Pick<TeamCommandHookContext<AdminCommandStore>, 'reads' | 'partition'>,
+  before: Workspace,
+  touches: readonly PullTouch[]
+): Promise<void> {
+  for (const { pullId } of touches) {
+    const pull = await reads.readPull(partition, pullId);
+    if (pull === null) throw new Error(`pull ${pullId} vanished`);
+    if (statusOf(pull) !== before.prs[pullId].status) throw new RetryCommand('PRs of the task changed');
+  }
 }
 
 /**
@@ -481,9 +515,12 @@ async function finishOnPlatform(
   if (before === null || request === undefined)
     throw new Error(`the platform command ${event.command} reached afterCommand without its Admin guard`);
   const { command, fingerprint, revision } = request;
+  for (const step of stepsOf(event))
+    if (step.command === 'create') await holdSource(context, before, branchOf(step.result.sourceRef));
   const { accrued, reopened } = await writeSideData(options, context, event, async touches => {
     if (event.command === 'upload') demandSamePulls(before, event, touches);
     await revisePulls(context, touches, revision);
+    if (event.command === 'upload') await demandSameStatus(context, before, touches);
   });
   const { quota } = options;
   const input = { before, command, fingerprint, events: [event], reopened, accrued, quota };

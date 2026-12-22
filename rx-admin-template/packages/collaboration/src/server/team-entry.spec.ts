@@ -9,6 +9,7 @@ import {
   deployTeamSchema,
   teamExtensionOutputLimit,
   type TeamCommitPartition,
+  type TeamHookReads,
   type TeamServerExtension
 } from '@aiao/rx-plugin-team/server';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
@@ -36,10 +37,12 @@ const key = (...rest: readonly (string | number)[]) => adminKey(deskPartition, .
 
 /** 会等别人的行锁的写，按取锁的先后（X28）排；只新增的行没有人等，不在其中。 */
 const lockRanks: Readonly<Record<string, number>> = {
+  'task(share)': 0,
   putPullMeta: 1,
   bumpPullMeta: 1,
   casPullRevision: 1,
   addSubscriber: 1,
+  removeSubscriber: 1,
   addVersionAuthor: 2,
   reopenThreads: 3,
   'addUsage(member)': 4,
@@ -65,7 +68,40 @@ interface Watched {
   race: ((app: AdminCommandStore) => Promise<void>) | null;
   /** 分支名下先多出来的变更请求 */
   late: readonly string[];
+  /** 等到 `pull_meta` 之后才看得到已进入审核中的草稿 */
+  promoted: readonly string[];
+  /** 共享锁住来源分支之后读到的头；不变为 `null` */
+  moved: string | null;
 }
+/** 什么都还没发生。 */
+const quiet = (): Watched => ({ writes: [], failure: null, race: null, late: [], promoted: [], moved: null });
+/** 等到 `pull_meta` 之后，`promoted` 里的草稿读出来已在审核中。 */
+const promotedReads = (reads: TeamHookReads, watched: Watched): TeamHookReads =>
+  new Proxy(reads, {
+    get: (target, name) => {
+      if (name !== 'readPull') {
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+      }
+      return async (partition: TeamCommitPartition, pullId: string) => {
+        const pull = await target.readPull(partition, pullId);
+        const visible = watched.promoted.includes(pullId) && watched.writes.includes('bumpPullMeta');
+        return pull !== null && visible ? { ...pull, draft: false } : pull;
+      };
+    }
+  });
+/** 共享锁住来源分支之后读到的头换成 `moved`；取过这把锁记进 `writes`。 */
+const movedLoader = (app: AdminCommandStore, watched: Watched) => (partition: TeamCommitPartition) => {
+  const loader = app.loader(partition);
+  const task = loader.task.bind(loader);
+  loader.task = async (id, lock) => {
+    await task(id, lock);
+    if (lock !== 'share') return;
+    watched.writes.push('task(share)');
+    if (watched.moved !== null) loader.state.tasks[id].head = watched.moved;
+  };
+  return loader;
+};
 /** 扩展原样，另把 `afterCommand` 里的写按先后记下来。 */
 const watching =
   (watched: Watched) =>
@@ -80,6 +116,7 @@ const watching =
               ...(await target.pullIdsOf(partition, ref)),
               ...watched.late
             ];
+          if (name === 'loader') return movedLoader(target, watched);
           const value: unknown = Reflect.get(target, name, target);
           if (typeof value !== 'function') return value;
           return (...args: unknown[]) => {
@@ -88,7 +125,8 @@ const watching =
           };
         }
       });
-      const done = Promise.resolve(extension.afterCommand?.({ ...context, app }, event));
+      const reads = promotedReads(context.reads, watched);
+      const done = Promise.resolve(extension.afterCommand?.({ ...context, app, reads }, event));
       done.catch((error: unknown) => (watched.failure = error));
       return done;
     }
@@ -105,7 +143,7 @@ type Ran = Awaited<ReturnType<Awaited<ReturnType<typeof stage>>['run']>>;
 
 /** 装了常设扩展的命令入口，与核对每条命令都成立的几样的 `run`。 */
 async function stage(options: Omit<AdminEntryOptions, 'mount'> = {}) {
-  const watched: Watched = { writes: [], failure: null, race: null, late: [] };
+  const watched = quiet();
   const entry = await adminEntry({ ...options, mount: watching(watched) });
   const { desk, state, translate, deliver, receipt } = entry;
 
@@ -729,7 +767,7 @@ describe('没有写明 Admin 操作的请求（X6）：谁都能直接调平台�
 describe('只写附表的那一份（X5）：自己做守卫与收尾的平台调用用它', () => {
   /** 挂着 `sideData` 的命令入口。 */
   const sideDesk = async () => {
-    const watched: Watched = { writes: [], failure: null, race: null, late: [] };
+    const watched = quiet();
     const entry = await adminEntry({ mount: ({ sideData }) => watching(watched)(sideData) });
     return { ...entry, watched };
   };
@@ -851,6 +889,37 @@ describe('守卫判过之后、写之前另一条命令先提交', () => {
     await expect(at.run(owner, at.upload(owner, 'a', [rename('办公二', '办公')]))).rejects.toBeInstanceOf(Error);
     expect(at.watched.failure).toBeInstanceOf(RetryCommand);
     expect(at.desk.database.state).toEqual(before);
+  });
+
+  it('推送期间草稿进入了审核中：等到 pull_meta 之后才看得到，整笔重来，不留下一条没有当前预览的审核', async () => {
+    const at = await stage();
+    await at.run(owner, at.upload(owner, 'a', [office]));
+    await at.run(owner, command('pr', { id: 'pr-a', taskId: 'a', title: 'a', description: '', target: 'shared' }));
+    const before = structuredClone(at.desk.database.state);
+    at.watched.promoted = ['pr-a'];
+    await expect(at.run(owner, at.upload(owner, 'a', [rename('办公二', '办公')]))).rejects.toBeInstanceOf(Error);
+    expect(at.watched.failure).toBeInstanceOf(RetryCommand);
+    expect(at.desk.database.state).toEqual(before);
+  });
+
+  it('新建变更请求的命令写附表之前共享锁住来源分支：其间推送先提交，整笔重来，不留下按旧的分支头生成的预览', async () => {
+    const at = await stage();
+    await at.run(owner, at.upload(owner, 'a', [office]));
+    const before = structuredClone(at.desk.database.state);
+    const expectedSource = headOf(at.desk, 'tasks/a');
+    const named = { id: 'pr-a', taskId: 'a', title: 'a', description: '' } as const;
+    const orders = [command('submit', { ...named, expectedSource }), command('pr', { ...named, target: 'shared' })];
+    at.watched.moved = 'moved';
+    for (const sent of orders) {
+      at.watched.failure = null;
+      await expect(at.run(owner, sent)).rejects.toBeInstanceOf(Error);
+      expect(at.watched.failure).toBeInstanceOf(RetryCommand);
+      expect(at.desk.database.state).toEqual(before);
+    }
+    at.watched.moved = null;
+    await at.run(owner, orders[0]);
+    const { writes } = at.watched;
+    expect(writes.indexOf('task(share)')).toBe(writes.findIndex(name => Object.hasOwn(lockRanks, name)));
   });
 });
 

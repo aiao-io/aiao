@@ -36,7 +36,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * - 阶段 E2 的 Admin 存储写法（X20、X27，T17）：`pull_meta` 的原子写法在并发下不丢订阅者、比较交换只有一方成功，通知、审计、讨论与版本行
  *   连同广播在一个事务里一起提交、一起回滚；
  * - 删工作区时一并删这个分区的平台存储；
- * - 阶段 E2 的常设扩展并发执行（构建计划 §3.6、§6.2，T23）：订阅、讨论、移交、接替、推送与变更请求的命令两两并发，先到的停在事务
+ * - 阶段 E2 的常设扩展并发执行（构建计划 §3.6、§6.2，T23）：订阅、讨论、移交、接替、推送、送审与变更请求的命令两两并发，先到的停在事务
  *   中途、后到的真的等在它手里的锁上（查 `pg_locks`），结局按提交的先后，谁写下的都不被另一方盖掉；取锁的先后与「版本行最后」按每种命令
  *   真正发出的语句核对。
  */
@@ -1129,7 +1129,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 1, candidate_id: null });
     expect((await bench.view(editor, 'pr')).pull).toMatchObject({ draft: true });
 
-    // 改状态先到：两边都成功，修订号各加一；对推送之前那份预览的批准被拒，不会落在旧的内容上（推送这时没有当场重算预览，见下面已知的缺陷）
+    // 改状态先到：两边都成功，修订号各加一；推送等到了才看见它已在审核中，重来一次、当场重算预览；对推送之前那份预览的批准被拒，不会落在旧的内容上
     const second = await pushOf(bench, 'pr');
     const reviewing = await raced(
       atAudit(bench, 'pr_state'),
@@ -1542,22 +1542,51 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 1 });
   });
 
-  /**
-   * 已知的缺陷，还没修：断言写的是应有的结果，修好之后去掉 `fails`。平台的推送在取锁之前读「哪些变更请求在审核中」：同时进入审核中的草稿
-   * 不重算预览（阶段 C 的命令入口锁着那一行，会重算）。
-   */
-  describe('已知的缺陷', () => {
-    it.fails('草稿改为审核中与推送并发，改状态先提交：推送当场重算预览', async () => {
-      const bench = await raceBench('ready-push');
-      await drafted(bench, 'pr');
-      const push = await pushOf(bench, 'pr');
-      const race = await raced(
-        atAudit(bench, 'pr_state'),
-        () => bench.platform(editor, { type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 }),
-        () => bench.platform(editor, push)
-      );
-      await Promise.all([race.leading, race.trailing]);
-      expect(await bench.view(editor, 'pr')).toMatchObject({ current: true });
+  it('草稿改为审核中与推送并发，改状态先提交：推送当场重算预览', async () => {
+    const bench = await raceBench('ready-push');
+    await drafted(bench, 'pr');
+    const push = await pushOf(bench, 'pr');
+    const race = await raced(
+      atAudit(bench, 'pr_state'),
+      () => bench.platform(editor, { type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 }),
+      () => bench.platform(editor, push)
+    );
+    await Promise.all([race.leading, race.trailing]);
+    expect(await bench.view(editor, 'pr')).toMatchObject({ current: true });
+  });
+
+  it('送审新的变更请求与推送并发：都等在来源分支的引用上；送审先到时推送当场重算预览，推送先到时送审以 stale 被拒、什么都不留下', async () => {
+    const bench = await raceBench('submit-push');
+    const submit = async (id: string) => {
+      const expectedSource = await registered(bench, id);
+      return { type: 'submit', id, taskId: id, title: id, description: '', expectedSource } as const;
+    };
+    const first = await submit('first');
+    const late = await pushOf(bench, 'first');
+    const submitting = await raced(
+      atAudit(bench, 'submit'),
+      () => bench.platform(editor, first),
+      () => bench.platform(editor, late)
+    );
+    expect(submitting.waitedFor).toBe('advisory');
+    await expect(submitting.leading).resolves.toMatchObject({ prId: 'first' });
+    await expect(submitting.trailing).resolves.toMatchObject({ preview: { prId: 'first' } });
+    expect(await bench.view(editor, 'first')).toMatchObject({
+      current: true,
+      candidate: { source: late.commits[0].commitId }
     });
+
+    const second = await submit('second');
+    const early = await pushOf(bench, 'second');
+    const request = await bench.prepare(editor, second);
+    const pushing = await raced(
+      atAudit(bench, 'upload'),
+      () => bench.platform(editor, early),
+      () => bench.send(editor, request)
+    );
+    expect(pushing.waitedFor).toBe('advisory');
+    await expect(pushing.leading).resolves.toMatchObject({ head: early.commits[0].commitId, preview: null });
+    await expect(pushing.trailing).rejects.toMatchObject({ code: 'stale' });
+    expect(await metaOf(bench, 'second')).toBeUndefined();
   });
 });
