@@ -124,7 +124,9 @@ export function collaborationRuntime(
   const pool = new pg.Pool({ connectionString: connection, ...entry.pool });
   // 空闲连接被对端断开（数据库重启、连接池回收空闲连接）只上报：下一次取连接时自动新建，不让进程或 worker 崩溃
   pool.on('error', error => void report(error, 'pool', null));
-  const onError = (error: unknown, request: RequestContext) => report(error, 'request', request);
+  // 两个处理函数拿到的是去掉前缀的请求（compositeHandler），报告里补回来：按函数名找得到是哪一个入口的错误
+  const onError = (error: unknown, request: RequestContext) =>
+    report(error, 'request', { ...request, path: `${entry.basePath}${request.path}` });
   const admin = commandHandler({
     repository: new CollaborationRepository(pool, { quota }),
     identities: createIdentities({ rules, fetch: options.fetch }),

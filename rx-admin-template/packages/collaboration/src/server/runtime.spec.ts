@@ -11,6 +11,7 @@ import { defaultQuota } from './quota.js';
 import {
   collaborationRuntime,
   edgeEntry,
+  edgeFunctionName,
   nodeEntry,
   type CollaborationRuntime,
   type EntrySettings
@@ -408,6 +409,27 @@ describe('平台的命令入口与 Admin 的命令入口共用一份装配（ADM
       { entry: 'node', source: 'pool', request: null, error: { message: 'connection lost for [email]' } }
     ]);
     expect(client.release).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+  });
+
+  it('错误报告里的路径带着入口的前缀：组合入口转交之前去掉的那一段补得回来，两侧的命令都一样', async () => {
+    const { handler, reports, pool } = secretRuntime(edgeEntry);
+    vi.spyOn(pool, 'connect').mockImplementation(() => Promise.reject(new Error('boom')));
+    const post = (path: string, command: Record<string, unknown>) =>
+      handler(
+        request(`/${edgeFunctionName}${path}`, sessionToken(secret), { method: 'POST', body: JSON.stringify(command) })
+      );
+    const operationId = '0190a0b0-0000-7000-8000-000000000001';
+    const task = { type: 'task', id: 'task', name: 'task', expectedHead: 'head', operationId };
+    expect(await answerOf(await post('/workspaces/team/app/commands', task))).toMatchObject([
+      500,
+      { error: 'internal' }
+    ]);
+    const read = request(`/${edgeFunctionName}${teamPath}/pulls`, sessionToken(secret));
+    expect(await answerOf(await handler(read))).toMatchObject([500, { error: 'internal' }]);
+    expect(reports.map(report => report.request)).toEqual([
+      { method: 'POST', path: '/admin-collaboration/workspaces/team/app/commands' },
+      { method: 'GET', path: `/admin-collaboration${teamPath}/pulls` }
+    ]);
   });
 
   it('常设扩展拿到部署级的配额设置；部署注入的特殊业务检查交给平台一侧的常设扩展，没有时不给', () => {
