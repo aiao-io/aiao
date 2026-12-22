@@ -10,7 +10,7 @@ import { approveMergeSteps } from './team-rules.js';
 
 /** 收尾的输入（{@link settleNotices}、{@link settleAudit} 与 `engine.ts` 的 `settle()`）。 */
 export interface Settlement {
-  /** 命令执行之后的局部状态（引擎的副本，或阶段 C 的命令入口在平台执行之后重读的状态） */
+  /** 命令执行之后的局部状态（引擎的副本，或平台扩展在平台执行之后重读的状态） */
   readonly next: Workspace;
   /** 命令执行之前 `next.notifications` 的条数：之后的是这条命令按类别写的通知 */
   readonly written: number;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { memberActions } from '../model.js';
+import { teamCommandTypes } from '../team-commands/families.js';
 import {
   auditFields,
   auditNeverCollected,
@@ -44,7 +45,7 @@ describe('审计详情的白名单（ADMIN-US-259）', () => {
   it('每一种写审计的命令都有白名单：键恰好是命令类型减不写审计的命令，不写审计的命令与 input.ts 的清单相同', () => {
     expect([...unauditedCommandTypes]).toEqual([...unauditedCommands]);
     expect(Object.keys(auditFields).sort()).toEqual(
-      commandTypes.filter(type => !unauditedCommands.includes(type)).sort()
+      [...commandTypes.filter(type => !unauditedCommands.includes(type)), ...teamCommandTypes].sort()
     );
   });
 

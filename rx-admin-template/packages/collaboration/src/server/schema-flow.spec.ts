@@ -7,9 +7,9 @@ import { manifestOf, Milestone, planningSchema, Project, Tag, uniqueFormsSchema 
 import { namespaceOf, recordKeys } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
-import type { EngineOptions } from './engine.js';
 import { seedMember } from './memory.testing.js';
 import { readsOf } from './store-calls.testing.js';
+import type { AdminExtensionOptions } from './team-extension.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 const editor: Identity = { id: 'editor', email: 'editor@example.test', verified: true };
@@ -26,7 +26,7 @@ const input = (schema: SchemaManifest) => ({
   schema
 });
 /** 一个免审批策略的工作区，数据模式为 `schema`。 */
-async function open(schema: SchemaManifest = planningSchema, options: EngineOptions = {}) {
+async function open(schema: SchemaManifest = planningSchema, options: Partial<AdminExtensionOptions> = {}) {
   const workspace = AdminTestStack.create(input(schema), env(), options);
   await act(workspace, { type: 'policy', stages: [], expectedVersion: 1 });
   return workspace;

@@ -1,30 +1,13 @@
 import { applyChanges } from '../changes.js';
-import { candidateRecords, sharedRecordsAt, taskRecordsAt } from '../derive.js';
+import { sharedRecordsAt, taskRecordsAt } from '../derive.js';
 import { demand, type Records } from '../model.js';
 import { rowAt } from '../records.js';
-import { mergeInputs } from './merge-inputs.js';
-import {
-  noFacts,
-  type Facts,
-  type MergeDeclaration,
-  type ParentContent,
-  type Plan,
-  type SucceedTrace
-} from './plan.js';
+import { noFacts, type Facts, type ParentContent, type Plan, type SucceedTrace } from './plan.js';
 import type { CommitStore } from './store.js';
 import { traceOf } from './team-history.js';
 
-/** 三方输入与重新打开线程要比较的历史预览行（生成合并预览与合并用）。 */
-async function mergeFacts(store: CommitStore, plan: MergeDeclaration): Promise<Pick<Facts, 'inputs' | 'previous'>> {
-  const inputs = await mergeInputs(store, plan);
-  const previous: Record<string, Records> = {};
-  for (const { candidate, recordIds } of plan.reopen)
-    previous[candidate.id] = await candidateRecords(store, plan.shared, candidate, recordIds);
-  return { inputs, previous };
-}
-
 /**
- * 上传起点的内容：任务在提交 `from` 时，被新提交改动到的那几条记录（共同起点时的共享记录加上任务在起点之后的变更）。
+ * 版本链起点的内容：分支在提交 `from` 时，被新提交改动到的那几条记录（共同起点时的共享记录加上任务在起点之后的变更）。
  * 只按这些记录推导，成本与任务分叉以来的改动有关，与历史长度无关；找不到可信共同起点时为 null。
  */
 async function parentContent(store: CommitStore, content: ParentContent, from: string): Promise<Records | null> {
@@ -47,8 +30,8 @@ async function forkContent(
 }
 
 /**
- * 首次推送声明的起点是否在主干的第一父链上（等于主干头或主干根时直接成立）：沿主干头的第一父回走到它。
- * 父内容推导在起点不在链上时本来就得不到结果，但版本没有改动任何记录时那一步直接返回空内容，所以单独核对（ADMIN-US-229）。
+ * 接替登记的新起点是否在主干的第一父链上（等于主干头或主干根时直接成立）：沿主干头的第一父回走到它。
+ * 父内容推导在起点不在链上时本来就得不到结果，但版本没有改动任何记录时那一步直接返回空内容，所以单独核对。
  */
 async function onMain(store: CommitStore, shared: ParentContent['shared'], base: string): Promise<boolean> {
   if (base === shared.head || base === shared.root) return true;
@@ -56,28 +39,13 @@ async function onMain(store: CommitStore, shared: ParentContent['shared'], base:
 }
 /**
  * 沿第一父链从 `later` 走得到 `earlier`（含两者相同）：`later` 在主干第一父链上时，这就是「`earlier` 也在链上、且不晚于 `later`」
- * （ADMIN-US-256：首次登记声明的原起点不晚于起点、接替登记的新起点不早于被接替分支的起点）。只走两者之间的那一段。
+ * （ADMIN-US-256：接替登记的新起点不早于被接替分支的起点）。只走两者之间的那一段。
  */
 async function descends(store: CommitStore, later: string, earlier: string): Promise<boolean> {
   return later === earlier || (await store.path(later, earlier)).reached;
 }
 /** 按 {@link Plan} 读取命令需要的数据；每种命令只做它声明过的读取。 */
 export async function preload(store: CommitStore, plan: Plan): Promise<Facts> {
-  if (plan.type === 'upload') {
-    const existing = await store.commits(plan.ids);
-    return {
-      ...noFacts,
-      existing,
-      onMain: plan.register === null ? undefined : await onMain(store, plan.content.shared, plan.register),
-      // 原起点只在首次登记时声明（ADMIN-US-256），起点在主干上由 onMain 核对
-      originOnMain:
-        plan.register === null || plan.origin === null ? undefined : await descends(store, plan.register, plan.origin),
-      path: new Set(),
-      content: await parentContent(store, plan.content, plan.content.head),
-      // 审核中的变更请求随这次上传重新生成预览（ADMIN-US-262）
-      ...(plan.inputs === null ? {} : await mergeFacts(store, plan.inputs))
-    };
-  }
   if (plan.type === 'fork') {
     const existing = await store.commits(plan.ids);
     const path = await store.path(plan.content.head, plan.content.base);
@@ -87,7 +55,7 @@ export async function preload(store: CommitStore, plan: Plan): Promise<Facts> {
     return { ...noFacts, existing, path: set, content: await forkContent(store, plan, existing, set) };
   }
   if (plan.type === 'succeed') {
-    // 接替登记（ADMIN-US-256）：版本链接在新起点上，已存在的版本都不属于新链（同上传）
+    // 接替登记（ADMIN-US-256）：版本链接在新起点上，已存在的版本都不属于新链
     return {
       ...noFacts,
       existing: await store.commits(plan.ids),
@@ -98,8 +66,6 @@ export async function preload(store: CommitStore, plan: Plan): Promise<Facts> {
       comparison: await succeedTrace(store, plan)
     };
   }
-  if (plan.type === 'inputs') return { ...noFacts, ...(await mergeFacts(store, plan)) };
-  if (plan.type === 'records') return { ...noFacts, records: await store.shared() };
   if (plan.type === 'anchor') return { ...noFacts, anchor: await anchorRows(store, plan) };
   return noFacts;
 }

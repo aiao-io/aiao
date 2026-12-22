@@ -20,7 +20,7 @@ import { CollaborationError, type Commit, type Resolution, type Stage, type Thre
 import { taskRef, teamRequestOf, type TeamCommandRequest } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
 import { category, directPolicy, headOf, registerBranch, reviewPolicy, submitBranch } from './admin-desk.testing.js';
-import { parseCommand } from './input.js';
+import { parseTeamCommand } from './input.js';
 import { commitBytes, defaultQuota } from './quota.js';
 import { RetryCommand } from './store.js';
 import { adminKey, type AdminCommandStore } from './team-app-store.js';
@@ -684,7 +684,11 @@ describe('没有写明 Admin 操作的请求（X6）：谁都能直接调平台�
     const before = structuredClone(at.desk.database.state);
     const error = await teamRejection(at.deliver(owner, request));
     expect(at.desk.database.state).toEqual(before);
-    return { error, answered: adminErrorOf(error, { command: 'upload' }), entry: thrownBy(() => parseCommand(bad)) };
+    return {
+      error,
+      answered: adminErrorOf(error, { command: 'upload' }),
+      entry: thrownBy(() => parseTeamCommand(bad))
+    };
   };
   const said = ({ code, message, details }: CollaborationError) => ({ code, message, details });
   /** 只改唯一那个单元的几列。 */

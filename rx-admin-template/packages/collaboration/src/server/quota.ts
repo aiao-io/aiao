@@ -41,7 +41,7 @@ export const commitBytes = (commit: { readonly units: readonly unknown[] }): num
   encoder.encode(JSON.stringify(commit.units)).length;
 
 /**
- * 写入新版本之前的配额判定（三项依次，见文件说明），只判不写：阶段 C 起平台扩展的 `beforeUpload` 在引用锁之下用它（ADMIN-US-290，
+ * 写入新版本之前的配额判定（三项依次，见文件说明），只判不写：平台扩展的 `beforeUpload` 在引用锁之下用它（ADMIN-US-290，
  * `team-rules.ts`），引擎的 {@link assertQuota} 也用它。只计这次真正新增的版本（重发已接受的版本不重复计）。
  *
  * @param state - 带配额覆盖值、用量与写入者分支用量的状态

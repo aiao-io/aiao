@@ -40,6 +40,7 @@ import {
 } from '../model.js';
 import { commentOf, threadOf, type CommentRow, type TaskRow, type ThreadRow } from '../rows.js';
 import { parseSchemaManifest } from '../schema.js';
+import type { TeamCommand } from '../team-commands/families.js';
 import { taskRef } from '../team-commands/request.js';
 import { lineageFactsSelect, type LineageRows } from './pg-lineage.js';
 import {
@@ -70,7 +71,6 @@ import {
   reviewOf,
   storedCandidateOf,
   type CandidateMeta,
-  type LiftedCommand,
   type PullMeta,
   type ReviewMeta,
   type RuleState
@@ -173,7 +173,7 @@ export interface PullMetaPatch {
 
 /** 守卫判过的一条命令（阶段 E2）：请求翻回的 Admin 命令，与 `meta.admin` 里写附表、收尾还要用的两项。 */
 export interface GuardedRequest {
-  readonly command: Exclude<LiftedCommand, { type: 'schema' }>;
+  readonly command: Exclude<TeamCommand, { type: 'schema' }>;
   /** Admin 请求的指纹，随结果存进平台的回执 */
   readonly fingerprint: string;
   /** 请求写明的 Admin 修订号，写 `pull_meta` 时按它比较交换；这种命令不按它核对时为 `null` */
@@ -189,7 +189,7 @@ export interface TxScratch {
   before: Workspace | null;
   /** 守卫读过的状态，同一个事务里不重读；还没读过为 `null` */
   rules: RuleState | null;
-  /** 守卫判过的命令；守卫没有跑（只写附表的路径，或推送主干的根）时没有 */
+  /** 守卫判过的命令；守卫没有跑（推送主干的根）时没有 */
   request?: GuardedRequest;
 }
 
@@ -205,8 +205,7 @@ export const freshScratch = (): TxScratch => ({ before: null, rules: null });
  * 写回、`pull_meta` 的原子写法（不先读再整行写，并发的订阅不会被写丢）、通知与审计、版本行与广播。
  *
  * @remarks
- * 单列一个接口而不并进 {@link AdminAppStore}：阶段 C 的命令入口（`lifted-commands.ts`）给 `AdminAppStore` 套了一层，把一条命令里的几次
- * 平台步骤算作一次修订；这里的写法直接落库、不经那一层，两条路径在切换之前不能混用。阶段 C 的入口删掉之后两个接口合成一个。
+ * 只写附表的调用方（接替登记里的改指来源）只要 {@link AdminAppStore}，收尾才用到这里多出来的几项。
  *
  * 写的先后（X28）：`pull_meta` → 其余 Admin 行 → {@link AdminCommandStore.bumpVersion} 最后。
  */
@@ -704,7 +703,7 @@ class MemoryWorkspaceWriter implements HookWorkspaceWriter {
 
   async save(written: WorkspaceChanges, effects: Effects, now: number, signal?: WorkspaceChanges) {
     const changes = withoutNearLimit(written, effects);
-    assertAdminOnly(changes, effects);
+    assertAdminOnly(changes);
     this.#refusePlatformRows(changes);
     for (const pr of changes.prs.updated)
       await writePullMeta(this.#admin, this.#partition, sideRow(changes.prsBefore, pr.id, 'pull'), pr);
@@ -1470,7 +1469,7 @@ class PgAdminStore implements AdminCommandStore {
     cap: QuotaLimits | null = null
   ) {
     const scope = [partition.teamId, partition.appId];
-    // 工作台的两项为零时不碰版本行（阶段 C 的命令入口把它们留到事务最后一条语句累加，版本行锁只覆盖提交本身）
+    // 工作台的两项为零时不碰版本行：版本行的锁只覆盖提交本身
     if (usage.versions !== 0 || usage.storage !== 0) {
       // 存储按这次的上限做条件累加：并发写入先提交、累加之后超过配额时不命中
       const { rowCount } = await this.#sql.query(
@@ -1550,7 +1549,7 @@ class PgAdminStore implements AdminCommandStore {
  *
  * @param sql - 这个事务的执行器（连接以协作专用角色或迁移所有者登录）
  * @param scratch - 这次尝试的暂存：平台给每个钩子各建一次存储，由调用方每次尝试建一份、每次都交进来。不用
- *   {@link AdminCommandStore.scratch} 的调用方（阶段 C 的命令入口）可以不给，这时取暂存按内部错误失败
+ *   {@link AdminCommandStore.scratch} 的调用方可以不给，这时取暂存按内部错误失败
  * @returns Admin 存储
  *
  * @example

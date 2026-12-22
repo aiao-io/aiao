@@ -1,43 +1,20 @@
 import type { ContentSource } from '../derive.js';
-import type { CommitMeta, Records, Workspace } from '../model.js';
-import type { RecordKey } from '../schema.js';
+import type { CommitMeta, Workspace } from '../model.js';
 import type { Effects, NewCommit } from './plan.js';
 import type { WorkspaceChanges } from './state-changes.js';
 
 export type { Lineage, Link, Path } from '../derive.js';
-/** 键索引里的一行：哪条共享记录持有这个键。 */
-export type IndexedKey = RecordKey & { recordId: string };
-/**
- * 合并对共享记录的改动：要写入（新增或覆盖）的整行、要删除的记录标识，以及写入的记录按清单算出的全部键。
- * 存储先删掉这些记录（写入与删除的）原有的键，再写入 `keys`，键索引因此总与共享记录一致。
- */
-export interface SharedChange {
-  upsert: Records;
-  remove: string[];
-  keys: IndexedKey[];
-}
 
 /**
- * 提交与共享记录的存储接口：引擎本身不碰存储，仓储按命令类型经它预加载所需数据，再把命令的效果写回。
+ * 提交与共享记录的存储接口：引擎本身不碰存储，仓储按命令类型经它预加载所需数据，再把新版本追加进去；共享记录只由平台的合并写，这里只读。
  * 一个实例对应一个团队下的一个应用；PostgreSQL 实现与内存实现（测试用）遵守同一份行为约定。
  * 读取部分就是推导内容用的 {@link ContentSource}（另带内容指纹），读取的成本只取决于所问的内容，不取决于工作区里一共有多少提交。
  */
 export interface CommitStore extends ContentSource {
   /** 按标识读取已存在提交的元数据（含指纹，不含变更）；不存在的标识不出现在结果里。 */
   commits(ids: readonly string[]): Promise<Map<string, CommitMeta>>;
-  /**
-   * 键索引里这些唯一键的持有者：键文本（`recordKeyText`）到持有它的共享记录标识，每个问到的键都在结果里（没有持有者时为空列表）。
-   * 走索引，成本只与问到的键数及命中数有关。
-   */
-  holders(keys: readonly RecordKey[]): Promise<Map<string, string[]>>;
-  /** 有单值关联指向这些记录的共享记录（整行），走键索引，不扫全表。 */
-  referencing(ids: readonly string[]): Promise<Records>;
-  /** 追加提交：交换记录原样存下（父、种类、作者、时间、指纹与全部单元），另记合并提交依据的候选；只追加、不可修改。 */
+  /** 追加提交：交换记录原样存下（父、种类、作者、时间、指纹与全部单元）；只追加、不可修改。 */
   append(commits: readonly NewCommit[]): Promise<void>;
-  /** 应用合并对共享记录的改动，同时更新这些记录在键索引里的键。 */
-  apply(change: SharedChange): Promise<void>;
-  /** 按新清单重建整份键索引：先清空，再写入 `keys`（登记新的数据模式版本时用）。 */
-  reindex(keys: readonly IndexedKey[]): Promise<void>;
 }
 
 /**

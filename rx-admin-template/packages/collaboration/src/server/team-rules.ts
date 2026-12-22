@@ -1,13 +1,9 @@
 /**
- * @fileoverview Admin 的守卫，一处规则两处用（ADMIN-US-290 阶段 C，构建计划 C2、C4、T8）。
+ * @fileoverview Admin 的守卫，一处规则两处用（ADMIN-US-290 阶段 C、E2，构建计划 C2、C4、T8）。
  *
- * 守卫都是纯函数：只读一份 {@link RuleState}、按 Admin 现行的先后拒绝第一项不满足的，什么都不写。三个调用方用同一份：
- * - Admin 引擎（阶段 C 之前的全部命令、阶段 C 起的 16 种 Admin 专属命令）：引擎的局部状态 `Workspace` 就满足 `RuleState`；
- * - 阶段 C 的命令入口在调平台引擎之前的守卫预检（C2，`lifted-commands.ts`）：`RuleState` 由 {@link ruleStateOf} 从平台的形状
- *   （`rx_team` 的工作台、引用、PR、候选、审核与成员）加 Admin 的附表翻出来，第一个错误因此与现行一致；
- * - 平台扩展点上常设的钩子（C3，`team-extension.ts`）：在平台的锁之下再判一次，规则在平台的事务里成立。
- *
- * 守卫从 `tasks.ts`、`governance.ts`、`membership.ts`、`schemas.ts` 原样搬来，说明一并搬来；引擎改为调用这里。
+ * 守卫都是纯函数：只读一份 {@link RuleState}、按 Admin 现行的先后拒绝第一项不满足的，什么都不写。两个调用方用同一份：
+ * - Admin 引擎（16 种 Admin 专属命令）与数据模式的部署登记（`schema-deploy.ts`）：引擎的局部状态 `Workspace` 就满足 `RuleState`；
+ * - 平台扩展点上常设的钩子（C3，`team-guards.ts` 与 `team-extension.ts`）：走平台的命令在平台的锁之下判，规则在平台的事务里成立。
  */
 import type { TeamCandidate, TeamMergePolicy, TeamPull, TeamReview } from '@aiao/rx-plugin-team';
 import type { TeamMemberState, TeamStoredWorkbench } from '@aiao/rx-plugin-team/server';
@@ -65,6 +61,7 @@ import { assertStage, protectionOf } from '../protection.js';
 import { assertChangesFit, parseSchemaManifest, schemaModel } from '../schema.js';
 import { mainActionOf } from '../submission.js';
 import { carriesMergedMessage } from '../team-commands/errors.js';
+import type { TeamCommand } from '../team-commands/families.js';
 import {
   authorize,
   branchMerged,
@@ -77,7 +74,6 @@ import {
   taskFor,
   unmergedPr
 } from './access.js';
-import type { LiftedCommandType } from './team-errors.js';
 
 /**
  * 守卫读的状态：引擎局部状态 `Workspace` 的一部分。成员只含有效成员（启用、邮箱已验证、持有 read）；不在里面的人与停用成员一样
@@ -886,13 +882,10 @@ export function schemaGuards(state: Pick<RuleState, 'schemaVersion'>, user: Iden
   return schema;
 }
 
-// ———————————————————————————————————————— 守卫预检（C2） ————————————————————————————————————————
-
-/** 经平台引擎执行的命令。 */
-export type LiftedCommand = Extract<Command, { type: LiftedCommandType }>;
+// ———————————————————————————————————————— 按命令跑守卫 ————————————————————————————————————————
 
 /**
- * 阶段 C 命令入口的守卫预检（C2）：按命令跑 Admin 现行的守卫，第一个错误因此与现行一致；只读、什么都不写。上传只判 F5 第 1～7 步，
+ * 按命令跑走平台的命令的守卫，在第一项不满足的规则上拒绝；只读、什么都不写。上传只判 F5 第 1～7 步，
  * 配额与版本链由平台扩展的 `beforeUpload` 在引用锁之下判（它们要读已有的版本与父内容）；合并条件、预览与阶段按这份状态判。
  *
  * @param state - 状态（`Workspace`，或 {@link ruleStateOf} 从平台的形状翻出来的）
@@ -900,7 +893,7 @@ export type LiftedCommand = Extract<Command, { type: LiftedCommandType }>;
  * @param command - 经平台引擎执行的命令
  * @param facts - 上传首次登记要核对的两项
  */
-export function liftedGuards(state: RuleState, user: Identity, command: LiftedCommand, facts: RegistrationFacts): void {
+export function teamGuards(state: RuleState, user: Identity, command: TeamCommand, facts: RegistrationFacts): void {
   switch (command.type) {
     case 'upload':
       return uploadGuards(state, user, command, facts);
@@ -944,9 +937,9 @@ export function liftedGuards(state: RuleState, user: Identity, command: LiftedCo
   }
 }
 
-/** 新的上移命令：编译期报出来。 */
+/** 新的走平台的命令：编译期报出来。 */
 function unknownCommand(command: never): never {
-  throw new Error(`unknown lifted command ${JSON.stringify(command)}`);
+  throw new Error(`unknown team command ${JSON.stringify(command)}`);
 }
 
 // ———————————————————————————————————————— 从平台的形状翻出 RuleState ————————————————————————————————————————

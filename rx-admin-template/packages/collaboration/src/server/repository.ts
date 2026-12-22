@@ -14,10 +14,10 @@ import {
 } from '../model.js';
 import { nearLimitRatio, quotaLimits } from '../quota-limits.js';
 import { roleIds, rolePresets } from '../roles.js';
+import type { AdminCommand } from '../team-commands/families.js';
 import { unavailable, unavailableReason } from './availability.js';
 import { bootstrap, type EngineOptions } from './engine.js';
 import { setQuotaAction } from './input.js';
-import { runLiftedCommand } from './lifted-commands.js';
 import { PgCommitStore } from './pg-store.js';
 import { PgWorkspaceLoader, PgWorkspaceWriter, type Queryable } from './pg-workspace.js';
 import { defaultQuota } from './quota.js';
@@ -25,8 +25,7 @@ import { deploySchema } from './schema-deploy.js';
 import { RetryCommand } from './scope.js';
 import { runCommand } from './service.js';
 import type { CommandStore } from './store.js';
-import { liftedCommandTypes, teamUnavailableReason } from './team-errors.js';
-import type { LiftedCommand } from './team-rules.js';
+import { teamUnavailableReason } from './team-errors.js';
 import { teamSchemaOf } from './team-schema.js';
 
 /**
@@ -133,19 +132,19 @@ export async function commandTransaction<T>(
 /**
  * 整体重试一段工作：可重试的冲突（{@link retryable}）再做一次；用尽或不能重试的失败经 `surface` 交出。
  *
- * @param work - 一次尝试，拿到这是第几次（从 1 起）；每次都从头执行，不得依赖上一次留下的东西
+ * @param work - 一次尝试；每次都从头执行，不得依赖上一次留下的东西
  * @param limit - 最多执行的次数
  * @param surface - 交给调用方之前把错误归类
  * @returns 成功的那一次的结果
  */
 export async function retried<T>(
-  work: (attempt: number) => Promise<T>,
+  work: () => Promise<T>,
   limit: number,
   surface: (error: unknown) => unknown
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await work(attempt);
+      return await work();
     } catch (error) {
       if (attempt >= limit || !retryable(error)) throw surface(error);
     }
@@ -159,25 +158,8 @@ function surfaced(error: unknown): unknown {
   if (error instanceof RetryCommand) return unavailable('conflict');
   if (error instanceof TeamCommitError && error.code === 'unavailable')
     return unavailable(teamUnavailableReason(error.details['sqlstate']));
-  const rejected = publishRejection(error);
-  if (rejected) return rejected;
   const reason = unavailableReason(error);
   return reason ? unavailable(reason) : error;
-}
-/**
- * 公开商品的发布触发器拒绝写主干（ADMIN-US-282，迁移 202612130282，SQLSTATE `ZA282`）：商品的记录标识不是规范的小写 UUID，
- * 已被别的工作台占用，或公开商品的售价放不进公开投影（`price-range`）。合并整体回滚，转成可读的失败（不是并发冲突，不重试）。并发的两个合并撞上同一个标识时，后到的一方先以
- * 唯一冲突（23505）重试，重试时对方已提交，触发器的核对随之给出「已被占用」。
- */
-function publishRejection(error: unknown): CollaborationError | undefined {
-  if (!(error instanceof Error)) return undefined;
-  const { code, detail: reason } = error as Error & { code?: unknown; detail?: unknown };
-  if (code !== 'ZA282') return undefined;
-  if (reason === 'price-range')
-    return new CollaborationError('invalid', '公开商品的售价超出范围：最多 10 位整数、2 位小数', { reason });
-  return reason === 'id-taken' ?
-      new CollaborationError('invalid', '商品的记录标识已被别的工作台占用', { reason })
-    : new CollaborationError('invalid', '商品的记录标识必须是规范的小写 UUID', { reason });
 }
 
 /**
@@ -185,7 +167,7 @@ function publishRejection(error: unknown): CollaborationError | undefined {
  * `rx_team`，Admin 只留分支登记与状态、讨论、通知、回执、审计、用量与附表；命令只加载并锁定它涉及的行（平台的锁顺序，见 `scope.ts`），
  * 写回只改动差异，成本因此与工作区的历史长度无关；每条改变状态的命令在同一事务里经 Realtime 广播失效通知（见 `pg-workspace.ts`）。
  * 读取不经这里：浏览器经 Supabase 的只读投影读取，可见范围由投影的成员资格条件裁决（迁移 `202611170004_supabase_native.sql`）。
- * `options` 是部署入口注入引擎的扩展：`checks` 为特殊业务检查（见 `checks.ts` 的 `RecordCheck`），默认没有。
+ * 走平台的 13 种命令也不经这里：平台的命令入口在自己的事务里执行（`composite-handler.ts`）。`options` 是部署级的设置（配额）。
  */
 export class CollaborationRepository {
   constructor(
@@ -319,35 +301,18 @@ export class CollaborationRepository {
     });
   }
   /**
-   * 执行一条命令：命令只锁它涉及的行；遇到需要重来的并发情形时整体回滚并重试（最多 {@link attempts} 次）。
+   * 执行一条 Admin 专属命令：命令只锁它涉及的行；遇到需要重来的并发情形时整体回滚并重试（最多 {@link attempts} 次）。
    * 连接池耗尽、连接中断、数据库超时以及重试用尽的并发冲突以 `unavailable` 抛出（可重试的明确错误），事务已整体回滚，
    * 客户端用同一个操作 ID 重发时按回执裁决，不会重复执行。
    */
-  async operation(user: Identity, teamId: string, appId: string, command: Command) {
-    return this.retried(attempt =>
-      this.transaction(client =>
-        isLifted(command) ?
-          runLiftedCommand(
-            {
-              client,
-              user,
-              teamId,
-              appId,
-              env: { now: Date.now(), id: newId },
-              options: this.options,
-              lastAttempt: attempt >= attempts
-            },
-            command
-          )
-        : this.execute(client, user, teamId, appId, command)
-      )
-    );
+  async operation(user: Identity, teamId: string, appId: string, command: AdminCommand) {
+    return this.retried(() => this.transaction(client => this.execute(client, user, teamId, appId, command)));
   }
   /**
    * 整体重试一段工作（最多 {@link attempts} 次）：可重试的冲突（死锁、序列化失败、并发插入同一主键、平台的 `unavailable`、需要重来的
    * 并发情形）再做一次；用尽或不能重试的失败经 surfaced() 交出。
    */
-  private async retried<T>(work: (attempt: number) => Promise<T>): Promise<T> {
+  private async retried<T>(work: () => Promise<T>): Promise<T> {
     return retried(work, attempts, surfaced);
   }
   /** 部署登记数据模式的一次尝试（见 {@link registerSchema}）。 */
@@ -456,7 +421,7 @@ export class CollaborationRepository {
    * 在调用方开好的事务里执行一条 Admin 专属命令（ADMIN-US-290 阶段 C，构建计划 §4.5）：加载器读平台的 `rx_team` 与 Admin 的附表并按平台的
    * 锁顺序取锁，写回只经平台的存储接口与命令写平台的行（分支引用、另存与接替的版本、接替时改指变更请求）。
    */
-  private async execute(client: PoolClient, user: Identity, teamId: string, appId: string, command: Command) {
+  private async execute(client: PoolClient, user: Identity, teamId: string, appId: string, command: AdminCommand) {
     const writer = new PgWorkspaceWriter(client, teamId, appId, {
       actorId: user.id,
       operationId: command.operationId,
@@ -514,13 +479,6 @@ export class CollaborationRepository {
     return commandTransaction(this.pool, work);
   }
 }
-
-/**
- * 13 种上移命令经平台引擎执行（ADMIN-US-290 阶段 C，`lifted-commands.ts`），其余 16 种由 Admin 引擎执行（构建计划 §4.5）：Admin 引擎从不
- * 写平台持有的行（`pg-workspace.ts` 的写回守着）。
- */
-const isLifted = (command: Command): command is LiftedCommand =>
-  (liftedCommandTypes as readonly string[]).includes(command.type);
 
 /** 键按字典序排好的 JSON 文本：jsonb 读回来的对象不保留键的先后，比较清单内容时用它。 */
 function canonical(value: unknown): string {

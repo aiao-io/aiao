@@ -12,7 +12,7 @@ import type { Pool } from 'pg';
 import { CommandRoute } from '../client/command-route.js';
 import { requestBodyLimit } from '../commit.js';
 import type { QuotaSettings } from '../model.js';
-import { isTeamCommandType } from '../team-commands/families.js';
+import { isTeamCommand } from './command-driver.js';
 import type { CommandExecutor } from './local-commands.js';
 import { defaultQuota } from './quota.js';
 import { pgReads } from './reads.testing.js';
@@ -60,7 +60,7 @@ export function entryCommands(
   const extension = adminTeamExtension({ quota });
   return {
     operation: async (user, teamId, appId, command) => {
-      if (!isTeamCommandType(command.type)) return repository.operation(user, teamId, appId, command);
+      if (!isTeamCommand(command)) return repository.operation(user, teamId, appId, command);
       const unexpected: unknown[] = [];
       // 令牌就是用户标识，验签不在这里核对
       const handler = teamCommitHandler({

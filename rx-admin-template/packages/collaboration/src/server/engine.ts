@@ -1,4 +1,3 @@
-import type { RecordCheck } from '../checks.js';
 import { withFingerprint } from '../commit.js';
 import {
   demand,
@@ -15,15 +14,13 @@ import { stagesFor, type ProtectionLevel } from '../protection.js';
 import { quotaLimits } from '../quota-limits.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
+import type { AdminCommand } from '../team-commands/families.js';
 import { commandPrint } from '../team-commands/request.js';
 import { authorize, editTask, forkTask, taskFor } from './access.js';
 import { bootstrapDetails } from './audit-details.js';
 import { discussionCommand, discussionPlan } from './discussion.js';
-import { governanceCommand, governancePlan } from './governance.js';
-import { policyCommand } from './membership.js';
 import { noEffects, noFacts, type Effects, type Facts, type Plan } from './plan.js';
 import { defaultQuota } from './quota.js';
-import { schemaCommand, schemaPlan } from './schemas.js';
 import { settleAudit, settleNotices, type Settlement } from './settle.js';
 import { taskCommand, taskPlan } from './tasks.js';
 
@@ -113,17 +110,16 @@ export function bootstrap(
   return { state, root };
 }
 
-/** 命令的执行结果：返回给调用方的 `result`，以及除工作区状态变化之外要落到存储的 `effects`（新提交、共享记录改动、合并变更日志）。 */
+/** 命令的执行结果：返回给调用方的 `result`，以及除工作区状态变化之外要落到存储的 `effects`（新提交与配额的上限）。 */
 export interface Outcome {
   result: Record<string, unknown>;
   effects: Effects;
 }
 /**
- * 部署入口注入引擎的扩展：`checks` 是特殊业务检查（见 `checks.ts` 的 {@link RecordCheck}），默认没有；`quota` 是部署级的配额设置
- * （ADMIN-US-248，命令入口启动时从环境读取，`config.ts` 的 `quotaSettings()`），缺省为部署手册的默认值。
+ * 部署入口给引擎的设置：`quota` 是部署级的配额设置（ADMIN-US-248，命令入口启动时从环境读取，`config.ts` 的 `quotaSettings()`），缺省为
+ * 部署手册的默认值。
  */
 export interface EngineOptions {
-  checks?: RecordCheck;
   quota?: QuotaSettings;
 }
 
@@ -131,45 +127,35 @@ export interface EngineOptions {
  * 命令需要预加载哪些提交与记录数据：先做与 {@link execute} 相同的授权与状态校验，通过后按命令类型声明所需数据。
  * 已有回执的重试不需要任何数据；校验不通过时抛出与 {@link execute} 相同的错误，不会白白读取数据。
  */
-export function plan(state: Workspace, user: Identity, command: Command): Plan {
+export function plan(state: Workspace, user: Identity, command: AdminCommand): Plan {
   demand(user.verified, 'forbidden', '需要已验证的用户身份');
-  if (!byDeployment(user, command)) authorize(state, user, 'read');
+  authorize(state, user, 'read');
   if (state.receipts[command.operationId]) return { type: 'none' };
-  return (
-    taskPlan(state, user, command) ??
-    governancePlan(state, user, command) ??
-    schemaPlan(state, user, command) ??
-    discussionPlan(state, user, command) ?? { type: 'none' }
-  );
+  return taskPlan(state, user, command) ?? discussionPlan(state, user, command) ?? { type: 'none' };
 }
 
 /**
  * 在副本上执行；任一步拒绝均保持输入状态原样。持久化层负责事务锁与原子提交，并把返回的 `effects` 写入存储。
  * `facts` 是仓储按 {@link plan} 预加载的数据，引擎只读它；不需要数据的命令可以省略。
- * `options` 是部署入口注入的扩展（特殊业务检查），默认没有。
+ * `options` 是部署级的设置（配额）。
  */
 export function execute(
   state: Workspace,
   user: Identity,
-  command: Command,
+  command: AdminCommand,
   env: Environment,
   facts: Facts = noFacts,
   options: EngineOptions = {}
 ): Outcome {
   demand(user.verified, 'forbidden', '需要已验证的用户身份');
   const effects = noEffects();
-  const run = { facts, effects, checks: options.checks, quota: options.quota ?? defaultQuota };
-  if (!byDeployment(user, command)) authorize(state, user, 'read');
+  const run = { facts, effects, quota: options.quota ?? defaultQuota };
   const previous = state.receipts[command.operationId];
-  if (previous) return { result: receipt(state, user, command, previous), effects };
+  if (previous) return { result: replayReceipt(state, user, command, previous), effects };
+  authorize(state, user, 'read');
   const next = structuredClone(state);
   const written = next.notifications.length;
-  const result =
-    policyCommand(next, user, command, env) ??
-    taskCommand(next, user, command, env, run) ??
-    governanceCommand(next, user, command, env, run) ??
-    schemaCommand(next, user, command, run) ??
-    discussionCommand(next, user, command, env, run);
+  const result = taskCommand(next, user, command, env, run) ?? discussionCommand(next, user, command, env, run);
   demand(result, 'invalid', '不支持的操作');
   settle({ next, written, usage: state.usage, user, command, result, env, quota: run.quota });
   effects.limits = quotaLimits(next, run.quota);
@@ -177,7 +163,7 @@ export function execute(
   return { result: structuredClone(result), effects };
 }
 /**
- * 一条改变状态的命令执行之后的收尾（引擎与阶段 C 的命令入口共用一份，ADMIN-US-290 构建计划 §4.1 第 9 步）：在 `next` 上依次写审核结论与
+ * 一条改变状态的命令执行之后的收尾（引擎与数据模式的部署登记共用）：在 `next` 上依次写审核结论与
  * 合并的类别通知（审核者加进订阅者），订阅者的通用通知（已按类别收到通知的人不再收），用量越过 80% 的「用量接近上限」，按白名单写审计
  * （这些在 `settle.ts`，平台扩展的收尾也用），记下回执，修订号加一。
  *
@@ -203,10 +189,10 @@ function byDeployment(user: Identity, command: Command): boolean {
   return !!user.deploy && command.type === 'schema';
 }
 /**
- * 按回执重放（引擎与阶段 C 的命令入口共用）：回执只给仍有查看权的成员（部署身份登记数据模式除外），同一操作者、同一请求指纹才原样交回，
- * 否则 `idempotency`；推送与接替登记另核对此刻仍可编辑这条分支，另存核对此刻仍可另存。
+ * 按回执重放（引擎与数据模式的部署登记共用）：回执只给仍有查看权的成员（部署身份登记数据模式除外），同一操作者、同一请求指纹才原样交回，
+ * 否则 `idempotency`；接替登记另核对此刻仍可编辑被接替的分支，另存核对此刻仍可另存。
  *
- * @param state - 局部状态（推送、另存与接替登记要读到分支）
+ * @param state - 局部状态（另存与接替登记要读到分支）
  * @param user - 调用者
  * @param command - 命令
  * @param previous - 这个操作 ID 的回执
@@ -218,10 +204,6 @@ export function replayReceipt(
   command: Command,
   previous: Workspace['receipts'][string]
 ) {
-  return receipt(state, user, command, previous);
-}
-function receipt(state: Workspace, user: Identity, command: Command, previous: Workspace['receipts'][string]) {
-  // 回执只给仍有查看权的成员（部署身份登记数据模式除外）
   if (!byDeployment(user, command)) authorize(state, user, 'read');
   demand(
     previous.actorId === user.id && previous.fingerprint === commandPrint(command),
@@ -229,7 +211,7 @@ function receipt(state: Workspace, user: Identity, command: Command, previous: W
     '幂等键已绑定其他请求或参数'
   );
   if (command.type === 'fork') forkTask(state, user, taskFor(state, command.taskId));
-  if (command.type === 'upload' || command.type === 'succeed') editTask(state, user, taskFor(state, command.taskId));
+  if (command.type === 'succeed') editTask(state, user, taskFor(state, command.taskId));
   return structuredClone(previous.value);
 }
 const threadActions = ['thread', 'reply', 'resolve_thread', 'edit_comment'];

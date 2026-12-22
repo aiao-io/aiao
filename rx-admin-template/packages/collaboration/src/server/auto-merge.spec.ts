@@ -5,7 +5,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
 import { auditPr } from './engine.js';
-import { parseCommand } from './input.js';
+import { parseTeamCommand } from './input.js';
 import { setMember } from './memory.testing.js';
 import { reviewRevision } from './team-rules.js';
 
@@ -246,11 +246,11 @@ describe('批准并合并（ADMIN-US-263 AC#5、AC#7，C05 修订第 ④ 项）'
       reason: '',
       expectedRevision: 0
     };
-    expect(parseCommand(base)).toMatchObject({ type: 'approve_merge' });
-    expect(() => parseCommand({ ...base, stageId: 'review' })).toThrow();
+    expect(parseTeamCommand(base)).toMatchObject({ type: 'approve_merge' });
+    expect(() => parseTeamCommand({ ...base, stageId: 'review' })).toThrow();
     const missing: Record<string, unknown> = { ...base };
     delete missing['expectedTarget'];
-    expect(() => parseCommand(missing)).toThrow();
+    expect(() => parseTeamCommand(missing)).toThrow();
   });
 });
 

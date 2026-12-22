@@ -302,20 +302,6 @@ export class PgWorkspaceLoader implements HookWorkspaceLoader {
     await this.readPulls(ids, true);
     return ids;
   }
-  /**
-   * 排他锁住这些 PR 的 `pull_meta` 行（按标识升序，锁顺序在 PR 行之后）。上移命令的扩展在平台那一步里整行写回 `pull_meta`（修订号、
-   * 当前预览与订阅者），订阅只锁这一行：不锁就会把同时提交的订阅者写丢。只取锁，状态由之后的读取装进来。
-   *
-   * @param prIds - PR 标识
-   */
-  async lockPullMetaRows(prIds: readonly string[]): Promise<void> {
-    if (!prIds.length) return;
-    await this.query(
-      `SELECT 1 FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY($3::text[])
-       ORDER BY pull_id FOR UPDATE`,
-      [[...prIds].sort()]
-    );
-  }
   async taskPrIds(taskId: string): Promise<string[]> {
     return (await this.admin.pullIdsOf(this.partition, taskRef(taskId))).sort();
   }
@@ -380,8 +366,8 @@ export class PgWorkspaceLoader implements HookWorkspaceLoader {
     this.state.reviews = await this.reviewsOf([prId]);
   }
   /**
-   * 读取（不加锁）这些变更请求的审核记录（替换局部状态里的审核记录，同 {@link PgWorkspaceLoader.prReviews}）：阶段 C 的命令入口在平台
-   * 执行之后按执行之前读过的那几条重读（ADMIN-US-290 构建计划 §4.1 第 9 步）。
+   * 读取（不加锁）这些变更请求的审核记录（替换局部状态里的审核记录，同 {@link PgWorkspaceLoader.prReviews}）：平台扩展的
+   * `afterCommand` 在平台执行之后按执行之前读过的那几条重读（ADMIN-US-290 构建计划 §4.1 第 9 步）。
    *
    * @param prIds - 变更请求标识
    */
@@ -655,25 +641,23 @@ export function withoutNearLimit(changes: WorkspaceChanges, effects: Effects): W
 }
 
 /**
- * 只有上移命令（阶段 C 起经平台引擎执行，见 `repository.ts`）才会写的那几类：策略、数据模式、已有分支头的推进、主干、新的变更请求、
- * 候选、审核与合并的变更日志。16 种 Admin 专属命令从不写它们；写回里出现说明有上移命令绕过了命令入口的拒绝，按内部错误处理。
+ * 只有走平台的命令才会写的那几类，都由平台引擎写：策略、数据模式、已有分支头的推进、主干、新的变更请求、候选与审核。16 种 Admin 专属命令
+ * 从不写它们；写回里出现说明引擎与存储约定不一致，按内部错误处理。
  *
  * @param changes - 局部状态的差异
- * @param effects - 命令效果
  */
-export function assertAdminOnly(changes: WorkspaceChanges, effects: Effects): void {
-  const lifted = [
+export function assertAdminOnly(changes: WorkspaceChanges): void {
+  const platform = [
     changes.policy !== null && 'policy',
     changes.schema !== null && 'schema',
     Object.keys(changes.heads).length > 0 && 'branch heads',
     changes.shared !== null && 'trunk',
     changes.prs.created.length > 0 && 'new pulls',
     changes.candidates.length > 0 && 'candidates',
-    changes.reviews.length > 0 && 'reviews',
-    (effects.log !== null || effects.shared !== null || effects.reindex !== null) && 'merged records'
+    changes.reviews.length > 0 && 'reviews'
   ].filter(item => item !== false);
-  if (lifted.length)
-    throw new Error(`Admin-only commands never write ${lifted.join(', ')}: they belong to the platform engine`);
+  if (platform.length)
+    throw new Error(`Admin-only commands never write ${platform.join(', ')}: they belong to the platform engine`);
 }
 
 /**
@@ -763,12 +747,12 @@ export class PgWorkspaceWriter implements HookWorkspaceWriter {
    * @param written - 局部状态的差异（只含 Admin 自己的行）
    * @param effects - 命令效果
    * @param now - 当前时刻
-   * @param signal - 广播按哪份差异算类别与标识：缺省就是 `written`；阶段 C 的命令入口另交上平台那一步改到的行（变更请求、候选、审核、
+   * @param signal - 广播按哪份差异算类别与标识：缺省就是 `written`；平台扩展的 `afterCommand` 另交上平台那一步改到的行（变更请求、候选、审核、
    *   分支头与主干），广播与现行相同（ADMIN-US-290 构建计划 C19）
    */
   async save(written: WorkspaceChanges, effects: Effects, now: number, signal?: WorkspaceChanges): Promise<void> {
     const changes = withoutNearLimit(written, effects);
-    assertAdminOnly(changes, effects);
+    assertAdminOnly(changes);
     await this.tasks(changes.tasks);
     await this.prs(changes.prs.updated, changes.prsBefore);
     await this.taskStates(changes.states);

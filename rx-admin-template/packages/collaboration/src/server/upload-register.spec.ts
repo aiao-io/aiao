@@ -16,7 +16,7 @@ import {
 } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
-import { parseCommand } from './input.js';
+import { parseTeamCommand } from './input.js';
 import { seedMember } from './memory.testing.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
@@ -268,11 +268,11 @@ describe('首次推送在上传里登记分支（ADMIN-US-229 步骤一）', () 
     // 线上格式：日期是字符串（与浏览器经 HTTP 发来的一样）
     const wire = JSON.parse(JSON.stringify(await commitOn(state, state.head))) as unknown;
     const base = { type: 'upload', taskId: 'b', expectedHead: state.head, commits: [wire], operationId: 'op' };
-    expect(() => parseCommand({ ...base })).toThrow();
-    expect(() => parseCommand({ ...base, register: { name: '名', base: state.head, extra: 1 } })).toThrow();
-    expect(() => parseCommand({ ...base, register: { name: ' ', base: state.head } })).toThrow();
-    expect(parseCommand({ ...base, register: null })).toMatchObject({ register: null });
-    expect(parseCommand({ ...base, register: { name: '名', base: state.head } })).toMatchObject({
+    expect(() => parseTeamCommand({ ...base })).toThrow();
+    expect(() => parseTeamCommand({ ...base, register: { name: '名', base: state.head, extra: 1 } })).toThrow();
+    expect(() => parseTeamCommand({ ...base, register: { name: ' ', base: state.head } })).toThrow();
+    expect(parseTeamCommand({ ...base, register: null })).toMatchObject({ register: null });
+    expect(parseTeamCommand({ ...base, register: { name: '名', base: state.head } })).toMatchObject({
       register: { name: '名', base: state.head }
     });
   });

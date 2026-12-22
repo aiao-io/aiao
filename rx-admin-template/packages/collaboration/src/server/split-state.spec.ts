@@ -111,7 +111,7 @@ describe('commands load only the rows they touch', () => {
         });
     }
     // 回复是 Admin 自己的命令：它加载了哪些行由引擎的加载器记着，把此刻的状态与历史交给只跑引擎的工作区
-    const engine = new MemoryWorkspace(structuredClone(workspace.state), {}, workspace.store);
+    const engine = new MemoryWorkspace(structuredClone(workspace.state), workspace.store);
     await act(engine, { type: 'reply', threadId: 't-a-1', body: 'Reply', mentions: [] });
     expect(loaded(engine)).toEqual({
       prs: ['pr-a'],

@@ -5,6 +5,7 @@ import { uuidv7, verifyFingerprints } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
 import { type ChangeSet, type Command, type Commit, type DataRow, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import type { AdminCommand } from '../team-commands/families.js';
 import { AdminTestStack } from './admin-stack.testing.js';
 import { execute, plan } from './engine.js';
 import { MemoryWorkspace } from './memory.testing.js';
@@ -302,7 +303,7 @@ describe('the engine decides only on data the repository preloaded', () => {
   async function engineOnly() {
     const stack = await open();
     await started(stack, 't', [{ a: category('A') }]);
-    const workspace = new MemoryWorkspace(structuredClone(stack.state), {}, stack.store);
+    const workspace = new MemoryWorkspace(structuredClone(stack.state), stack.store);
     const fork = {
       type: 'fork',
       operationId: 'op',
@@ -311,7 +312,7 @@ describe('the engine decides only on data the repository preloaded', () => {
       taskId: 't',
       expectedHead: 't-c1',
       commits: [await commit(workspace, 'copy-c2', 't-c1', { a: category('B') })]
-    } as Command;
+    } as AdminCommand;
     return { workspace, fork };
   }
   it('declares what a command needs after its own checks, and nothing for a retried operation', async () => {
@@ -324,7 +325,7 @@ describe('the engine decides only on data the repository preloaded', () => {
       content: { shared: { head: root, root }, base: root, head: 't-c1', touched: ['a'] }
     });
     expect(() => plan(workspace.state, { ...admin, id: 'stranger' }, fork)).toThrow(/权限/);
-    expect(() => plan(workspace.state, admin, { ...fork, taskId: 'missing' } as Command)).toThrow(/分支不存在/);
+    expect(() => plan(workspace.state, admin, { ...fork, taskId: 'missing' } as AdminCommand)).toThrow(/分支不存在/);
     await workspace.run(admin, fork, env());
     expect(plan(workspace.state, admin, fork)).toEqual({ type: 'none' });
   });

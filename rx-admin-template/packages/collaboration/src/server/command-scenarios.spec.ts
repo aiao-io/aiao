@@ -14,7 +14,7 @@ import { withGoldenDeltas, type GoldenDelta, type Recording } from './command-sc
 
 /**
  * 金样的重放与比对自己的核对（ADMIN-US-290 阶段 E2，构建计划 T22）：同一张场景表要经两条执行路径重放、与同一份金样比对，差异项写错、没发生
- * 或没写原因都要判失败，不能悄悄放过一处不同。场景本身经数据库重放，在 `lifted-commands.integration.spec.ts`。
+ * 或没写原因都要判失败，不能悄悄放过一处不同。场景本身经数据库重放，在 `team-commands.integration.spec.ts`。
  */
 
 /** 一份很小的金样：一步写下东西，一步被拒。 */

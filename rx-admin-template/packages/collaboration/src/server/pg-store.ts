@@ -10,12 +10,9 @@ import {
   type CommitRow,
   type LinkRow
 } from '../derive.js';
-import type { ChangeUnit, CommitMeta, CommitSummary, DataRow, Records, SchemaManifest } from '../model.js';
-import { recordKeyText, schemaModel, type RecordKey } from '../schema.js';
+import type { ChangeUnit, CommitMeta, CommitSummary, DataRow, Records } from '../model.js';
 import type { NewCommit } from './plan.js';
-import type { CommitStore, Lineage, Path, SharedChange } from './store.js';
-import { adminRecordsOf } from './team-keys.js';
-import { teamValueTypeOf } from './team-schema.js';
+import type { CommitStore, Lineage, Path } from './store.js';
 
 interface SharedRow {
   record_id: string;
@@ -39,14 +36,6 @@ const commitJoin = `rx_team.commits c
   LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id`;
 
 /**
- * 写共享记录与键索引的那几步由平台引擎做（ADMIN-US-290 阶段 C：合并与登记数据模式经平台），Admin 引擎只剩 16 种不写主干的命令，走到这里
- * 说明有上移命令绕过了命令入口的拒绝，按内部错误处理。
- */
-function liftedOnly(what: string): never {
-  throw new Error(`${what} belongs to the platform engine (ADMIN-US-290 phase C): Admin-only commands never reach it`);
-}
-
-/**
  * 提交与共享记录的 PostgreSQL 存储（ADMIN-US-290 阶段 C 起读写平台的 `rx_team`），绑定一个团队下的一个应用、一个数据库连接与这条命令的
  * 操作者，随该连接所在的事务读写：交换记录的元数据在 `rx_team.commits`（主干上的压缩合并版本的候选引用在 `rx_team.trunk_commits`），
  * 单元在 `rx_team.commit_changes`，主干记录在 `rx_team.records`（Admin 的记录标识就是平台的 `entity_id`，在工作台里跨实体唯一）。
@@ -60,8 +49,7 @@ export class PgCommitStore implements CommitStore {
     private readonly client: Pick<PoolClient, 'query'>,
     teamId: string,
     appId: string,
-    private readonly uploadedBy: string | null = null,
-    private readonly schema?: SchemaManifest
+    private readonly uploadedBy: string | null = null
   ) {
     this.partition = { teamId, appId };
     this.scope = [teamId, appId];
@@ -168,41 +156,6 @@ export class PgCommitStore implements CommitStore {
     return rows;
   }
   /**
-   * 唯一键的持有者：经平台的 `findRecords()` 按字段在平台上的取值类型比较（与平台的唯一检查同一口径）。只有阶段 C 的命令入口在调平台之前
-   * 照现行算预览时用（构造时给了清单）；Admin 专属命令不读。
-   */
-  async holders(keys: readonly RecordKey[]): Promise<Map<string, string[]>> {
-    const model = schemaModel(this.lifted('Unique-key lookups during merge checks'));
-    const found = new Map<string, string[]>();
-    for (const key of keys) {
-      const entity = model.entity(key.entity);
-      const field = entity?.field(key.field);
-      const rows =
-        entity === undefined || field === undefined ?
-          []
-        : await pgTeamStore(this.client).findRecords(
-            this.partition,
-            entity,
-            key.field,
-            [JSON.parse(key.value)],
-            teamValueTypeOf(field)
-          );
-      found.set(recordKeyText(key), rows.map(row => row.entityId).sort());
-    }
-    return found;
-  }
-  /** 有单值关联指向这些记录的主干记录（整行），经平台的 `findRecords()` 按清单里的关联字段读；只有阶段 C 的命令入口用（同 {@link holders}）。 */
-  async referencing(ids: readonly string[]): Promise<Records> {
-    const model = schemaModel(this.lifted('Reference lookups during merge checks'));
-    const rows: Records = {};
-    for (const entity of model.entities)
-      for (const field of entity.fields.filter(item => item.target !== undefined)) {
-        const found = await pgTeamStore(this.client).findRecords(this.partition, entity, field.name, [...ids]);
-        Object.assign(rows, adminRecordsOf(found));
-      }
-    return rows;
-  }
-  /**
    * 追加另存与接替的版本链：经平台的存储接口 `insertCommits()` 写进 `rx_team.commits` 与 `rx_team.commit_changes`（父先于子，上传者是这条
    * 命令的操作者）。合并版本（带候选）只由平台的合并写。
    */
@@ -210,22 +163,11 @@ export class PgCommitStore implements CommitStore {
     if (!commits.length) return;
     if (this.uploadedBy === null) throw new Error('PgCommitStore was built without the command actor');
     const merged = commits.find(commit => commit.candidateId !== null);
-    if (merged) liftedOnly(`The merge version ${merged.record.commitId}`);
+    if (merged) throw new Error(`The merge version ${merged.record.commitId} is written by the platform's merge only`);
     await pgTeamStore(this.client).insertCommits(
       this.partition,
       commits.map(commit => parseCommitExchangeRecord(commit.record)),
       this.uploadedBy
     );
-  }
-  apply(change: SharedChange): Promise<void> {
-    const records = Object.keys(change.upsert).length + change.remove.length;
-    return Promise.reject(liftedOnly(`Writing ${records} trunk records`));
-  }
-  reindex(): Promise<void> {
-    return Promise.reject(liftedOnly('Rebuilding the key index'));
-  } /** 构造时给的清单；没给说明是 Admin 专属命令走到了只有上移命令的预读才用的读取，按内部错误处理。 */
-  private lifted(what: string): SchemaManifest {
-    if (this.schema === undefined) liftedOnly(what);
-    return this.schema;
   }
 }

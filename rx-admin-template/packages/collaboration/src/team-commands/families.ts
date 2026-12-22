@@ -29,6 +29,8 @@ export type TeamCommand = Extract<Command, { type: TeamCommandType }>;
 
 /** 只在 Admin 命令入口执行的命令类型。 */
 export type AdminCommandType = Exclude<Command['type'], TeamCommandType>;
+/** 只在 Admin 命令入口执行的命令。 */
+export type AdminCommand = Extract<Command, { type: AdminCommandType }>;
 /** 只在 Admin 命令入口执行的十六种命令，按命令入口的顺序。 */
 export const adminCommandTypes: readonly AdminCommandType[] = Object.freeze([
   'task',

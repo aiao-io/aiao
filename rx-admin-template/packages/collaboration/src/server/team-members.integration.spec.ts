@@ -7,11 +7,12 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { memberActions, type Command, type Identity, type Permission } from '../model.js';
+import { memberActions, type Identity, type Permission } from '../model.js';
 import { CollaborationReader } from '../reader.js';
 import { canGrant, roleIds, roleOf, rolePresets, type RoleId } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
 import { spaceFeatures, spaceFeatureState } from '../space-features.js';
+import type { AdminCommand } from '../team-commands/families.js';
 import { maskEmail } from './audit-details.js';
 import { pgReadSource } from './pg-read.js';
 import { defaultQuota } from './quota.js';
@@ -893,7 +894,7 @@ async function pushedTask(bench: Bench, who: Identity): Promise<string> {
 
 /** 经 Admin 的命令入口执行一条 Admin 专属命令（分支登记与状态、移交、讨论、通知：阶段 C 起仍由 Admin 引擎执行）。 */
 function engineOp(bench: Bench, who: Identity, data: Record<string, unknown>) {
-  return repository.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as Command);
+  return repository.operation(who, bench.teamId, bench.appId, { operationId: randomUUID(), ...data } as AdminCommand);
 }
 
 /** 建一条已推送一个版本的分支并经平台一步送审，返回变更请求、预览与来源头。 */

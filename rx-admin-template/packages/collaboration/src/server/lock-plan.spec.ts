@@ -65,7 +65,7 @@ async function prepared() {
     required: false,
     mentions: [reviewer.id]
   });
-  const space = new MemoryWorkspace(structuredClone(stack.state), {}, stack.store);
+  const space = new MemoryWorkspace(structuredClone(stack.state), stack.store);
   /** 接在 `parent` 上、新增一条分类的版本（另存的版本链）。 */
   const next = async (id: string, parent: string) => {
     const records = (await space.commit(admin, parent)).records;

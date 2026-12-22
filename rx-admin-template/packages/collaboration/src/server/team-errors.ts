@@ -26,10 +26,6 @@ export {
   type TeamProblemRule,
   type TeamRefusalFacts
 } from '../team-commands/errors.js';
-export {
-  teamCommandTypes as liftedCommandTypes,
-  type TeamCommandType as LiftedCommandType
-} from '../team-commands/families.js';
 
 /**
  * 平台 `unavailable` 带的 SQLSTATE 换成 Admin 的暂时不可用原因（与 `availability.ts` 同口径）；认不得的按内部错误抛出。

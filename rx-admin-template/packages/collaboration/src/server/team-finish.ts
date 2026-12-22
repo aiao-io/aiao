@@ -2,10 +2,9 @@
  * @fileoverview 经平台引擎执行的命令的收尾（ADMIN-US-290 阶段 E2，构建计划 X4、X27、X28、T21）：平台那一步写完之后重读状态，按命令拼出
  * Admin 的结果、写类别通知，再写结论与订阅者的通知、审计，最后是版本行与广播。
  *
- * 两条路径共用重读（{@link reloadedState}）与拼结果（{@link finishedResult}）：
- * - 平台的 `afterCommand` 里由 {@link finishCommand} 收尾，用 `AdminCommandStore` 的原子写法。回执由平台留，`output` 就是它交回的
- *   {@link AdminOutput}（主干保护只留修订号，见 {@link storedResult}）；不写 Admin 的回执；
- * - 阶段 C 的命令入口（`lifted-commands.ts`）留着自己的收尾先后与 Admin 回执（X5），只调上面两个函数。
+ * 平台的 `afterCommand` 里由 {@link finishCommand} 收尾：重读（{@link reloadedState}）、拼结果（{@link finishedResult}），用
+ * `AdminCommandStore` 的原子写法。回执由平台留，`output` 就是它交回的 {@link AdminOutput}（主干保护只留修订号，见 {@link storedResult}）；
+ * 不写 Admin 的回执。
  *
  * 平台的请求翻回 Admin 命令（{@link adminCommandOf}）是 `team-commands/request.ts` 的反向，审计的白名单与拼结果都按 Admin 命令取字段。
  */
@@ -25,6 +24,7 @@ import type {
   TeamReviewCommand,
   TeamSubmitCommand
 } from '@aiao/rx-plugin-team/server';
+import { reviewExclusion, stageAssignment } from '../approval.js';
 import type {
   AutoMergeLapse,
   Environment,
@@ -33,13 +33,14 @@ import type {
   PullRequest,
   QuotaLimits,
   QuotaSettings,
+  Review,
   StoredCandidate,
   Workspace
 } from '../model.js';
+import type { TeamCommand } from '../team-commands/families.js';
 import { taskRef } from '../team-commands/request.js';
 import { prFor, taskFor } from './access.js';
 import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussion.js';
-import { approvalPreviews, previewSummary } from './governance.js';
 import { announcePolicy } from './membership.js';
 import type { HookWorkspaceLoader } from './pg-workspace.js';
 import { notifyNearLimit } from './quota.js';
@@ -51,10 +52,10 @@ import type { AdminAppStore, AdminCommandStore, QuotaMiss } from './team-app-sto
 import { adminRefusal } from './team-errors.js';
 import { candidatesOf, mergesOf, reviewsOf, stepsOf } from './team-events.js';
 import { adminResolutionOf } from './team-keys.js';
-import { approveMergeSteps, autoMergeGuards, reviewGuards, stagesOf, type LiftedCommand } from './team-rules.js';
+import { approveMergeSteps, autoMergeGuards, reviewGuards, stagesOf } from './team-rules.js';
 
 /** 有收尾的命令：经平台引擎执行的十三种里去掉数据模式的登记（会话里一律拒绝，部署走 `schema-deploy.ts`）。 */
-export type FinishedCommand = Exclude<LiftedCommand, { type: 'schema' }>;
+export type FinishedCommand = Exclude<TeamCommand, { type: 'schema' }>;
 type Of<T extends FinishedCommand['type']> = Extract<FinishedCommand, { type: T }>;
 
 // ———————————————————————————————————————— 平台的请求翻回 Admin 命令 ————————————————————————————————————————
@@ -289,7 +290,7 @@ function createdBy(events: readonly TeamCommandEvent[]) {
 export async function reloadedState(
   loader: HookWorkspaceLoader,
   before: Workspace,
-  command: LiftedCommand,
+  command: TeamCommand,
   events: readonly TeamCommandEvent[],
   threadIds: readonly string[]
 ): Promise<Workspace> {
@@ -321,7 +322,7 @@ export interface Done {
 }
 
 /**
- * 在重读之后的状态上重新打开讨论：未解决、修订号加一，解决时的预览标识留着（同引擎的 `reopenThreads()`）。
+ * 在重读之后的状态上重新打开讨论：未解决、修订号加一，解决时的预览标识留着。
  *
  * @param next - 重读之后的状态，就地改
  * @param reopened - 要重新打开的讨论，按 PR 标识
@@ -351,7 +352,20 @@ export function currentPreview(next: Workspace, pr: PullRequest): StoredCandidat
   return next.candidates[pr.candidateId];
 }
 
-/** 推送与改状态清掉开着的自动合并时结果里的一项（ADMIN-US-263，同现行的 `clearAutoMerge()`）。 */
+/**
+ * 命令结果里的合并预览摘要：标识、冲突数与检查数（界面据此即时提示，不必先读预览）、重新打开的讨论。
+ *
+ * @param candidate - 刚生成的合并预览
+ * @param reopenedThreads - 因锚定记录在新结果里变了而重新打开的必须处理讨论
+ */
+const previewSummary = (candidate: StoredCandidate, reopenedThreads: readonly string[]) => ({
+  candidateId: candidate.id,
+  conflictCount: candidate.conflicts.length,
+  checkCount: candidate.checks.length,
+  reopenedThreads
+});
+
+/** 推送与改状态清掉开着的自动合并时结果里的一项（ADMIN-US-263）。 */
 function clearedAutoMerge(pr: PullRequest, reason: Extract<AutoMergeLapse, 'source-updated' | 'withdrawn' | 'closed'>) {
   return pr.autoMerge === null ? {} : { autoMergeCleared: { prId: pr.id, by: pr.autoMerge.by, reason } };
 }
@@ -367,7 +381,7 @@ function landedMerge(events: readonly TeamCommandEvent[]) {
   return merge;
 }
 
-/** 合并写进主干之后的结果（现行 `landPreview()` 的形状）：新的主干头、变更请求、来源分支、合并时的来源头、合并预览与此刻的策略。 */
+/** 合并写进主干之后的结果：新的主干头、变更请求、来源分支、合并时的来源头、合并预览与此刻的策略。 */
 function landed({ next, before }: Done, prId: string, head: string, candidateId: string) {
   const pr = prFor(next, prId);
   const candidate = next.candidates[candidateId] ?? before.candidates[candidateId];
@@ -382,7 +396,34 @@ function landed({ next, before }: Done, prId: string, head: string, candidateId:
   };
 }
 
-/** 合并之后的结果（现行 `mergeCandidate()` 的形状）：`landed` 加这条变更请求上的审核记录、保留批准时的批准归属与合并人。 */
+/**
+ * 写明计入的批准最初针对哪份预览，以及合并时采用的预览。
+ *
+ * @param state - 合并时的局部状态（审核记录与历史预览基准已读进来）
+ * @param pr - 变更请求
+ * @param candidate - 合并采用的预览
+ * @returns 每条计入的批准：审核标识、它最初针对的预览与合并采用的预览
+ */
+function approvalPreviews(state: Workspace, pr: PullRequest, candidate: StoredCandidate) {
+  const assignment = stageAssignment(
+    state.policy,
+    state.members,
+    state.reviews,
+    pr,
+    candidate,
+    reviewExclusion(pr, candidate, taskFor(state, pr.taskId)),
+    state.approvalBases ?? state.candidates
+  );
+  const latest = new Map<string, Review>();
+  for (const review of state.reviews)
+    if (review.prId === pr.id && review.decision !== 'dismiss') latest.set(review.reviewerId, review);
+  return [...assignment.assigned.keys()].map(id => {
+    const review = latest.get(id)!;
+    return { reviewId: review.id, originalCandidateId: review.candidateId, mergedCandidateId: candidate.id };
+  });
+}
+
+/** 合并之后的结果：`landed` 加这条变更请求上的审核记录、保留批准时的批准归属与合并人。 */
 function mergedOutcome(done: Done, prId: string, head: string, candidateId: string, mergedBy: string) {
   const { next, before } = done;
   const view = { ...next, approvalBases: before.approvalBases };
@@ -429,7 +470,7 @@ function finishUpload(done: Done, command: Of<'upload'>) {
   return {
     taskId,
     head,
-    preview: { prId: pr.id, ...previewSummary({ candidate, reopenedThreads: reopenedOn(done, pr.id) }) },
+    preview: { prId: pr.id, ...previewSummary(candidate, reopenedOn(done, pr.id)) },
     ...clearedAutoMerge(reviewing, 'source-updated')
   };
 }
@@ -440,7 +481,7 @@ function requested(done: Done, prId: string) {
   const pr = prFor(next, prId);
   const candidate = currentPreview(next, pr);
   notifyRequested(next, user.id, pr, candidate, env);
-  return { pr, summary: previewSummary({ candidate, reopenedThreads: reopenedOn(done, prId) }) };
+  return { pr, summary: previewSummary(candidate, reopenedOn(done, prId)) };
 }
 
 function finishSubmit(done: Done, command: Of<'submit'>) {
@@ -545,7 +586,7 @@ const finishers: {
 };
 
 /**
- * 一条命令在平台执行之后的 Admin 结果，形状与现行引擎相同；类别通知（有新版本、请求审核、后续阶段可以审核、主干保护改了）写在 `done.next` 上。
+ * 一条命令在平台执行之后的 Admin 结果；类别通知（有新版本、请求审核、后续阶段可以审核、主干保护改了）写在 `done.next` 上。
  *
  * @param done - 执行前后的状态与平台的事件
  * @param command - 命令

@@ -308,10 +308,10 @@ export async function commitStoreOf(
       record: serializeCommitExchangeRecord(record) as Commit,
       candidateId: trunk[key]?.candidateId ?? null
     });
-  const upsert = adminRecordsOf(Object.values(records));
-  const keys = Object.entries(upsert).flatMap(([recordId, row]) =>
+  const rows = adminRecordsOf(Object.values(records));
+  const keys = Object.entries(rows).flatMap(([recordId, row]) =>
     recordKeys(schema, row).map(key => ({ ...key, recordId }))
   );
-  await store.apply({ upsert, remove: [], keys });
+  store.seed(rows, keys);
   return store;
 }

@@ -14,7 +14,7 @@ import {
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
-import { parseCommand } from './input.js';
+import { parseTeamCommand } from './input.js';
 import { seedMember, setMember } from './memory.testing.js';
 import { auditPage } from './reference.testing.js';
 import { blockers, progress, reviewRevision } from './team-rules.js';
@@ -1664,7 +1664,7 @@ describe('批准由服务端归入阶段、后续阶段可以审核了与排除�
     const { state, candidate } = value;
     /** 同命令入口：先按请求格式解析，再交给引擎。 */
     const send = async (command: Record<string, unknown>) =>
-      space(state).run(who('jia'), parseCommand({ ...command, operationId: `operation-${++serial}` }), env());
+      space(state).run(who('jia'), parseTeamCommand({ ...command, operationId: `operation-${++serial}` }), env());
     const approval = {
       type: 'review',
       prId: 'pr1',

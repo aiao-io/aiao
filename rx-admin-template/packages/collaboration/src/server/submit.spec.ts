@@ -4,7 +4,7 @@ import { CollaborationError, type Command, type Commit, type DataRow, type Ident
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
-import { parseCommand } from './input.js';
+import { parseTeamCommand } from './input.js';
 import { auditPage } from './reference.testing.js';
 import { blockers, progress, reviewRevision } from './team-rules.js';
 
@@ -408,7 +408,7 @@ describe('送审命令：一条命令建出待审核的变更请求并生成合�
       description: '',
       expectedSource: 'head'
     };
-    expect(parseCommand(command)).toEqual(command);
+    expect(parseTeamCommand(command)).toEqual(command);
     const missing = Object.fromEntries(Object.entries(command).filter(([key]) => key !== 'expectedSource'));
     for (const value of [
       { ...command, target: 'shared' },
@@ -416,7 +416,7 @@ describe('送审命令：一条命令建出待审核的变更请求并生成合�
       { ...command, description: 'x'.repeat(10001) },
       missing
     ])
-      expect(await codeOf(() => parseCommand(value)), JSON.stringify(value).slice(0, 80)).toBe('invalid');
+      expect(await codeOf(() => parseTeamCommand(value)), JSON.stringify(value).slice(0, 80)).toBe('invalid');
   });
 });
 
@@ -1113,9 +1113,9 @@ describe('一键合并到主干 merge_branch（ADMIN-US-262 步骤四，契约 C
       description: '',
       expectedSource: 'h'
     };
-    expect(parseCommand(valid)).toEqual(valid);
+    expect(parseTeamCommand(valid)).toEqual(valid);
     for (const extra of [{ id: 'pr' }, { target: 'shared' }, { title: '  ' }, { expectedSource: undefined }])
-      expect(() => parseCommand({ ...valid, ...extra }), JSON.stringify(extra)).toThrow();
+      expect(() => parseTeamCommand({ ...valid, ...extra }), JSON.stringify(extra)).toThrow();
     const space = create();
     const start = await started(space);
     // 甲、丙的分支都与主干有同字段冲突：读了三方输入才算得出 conflict，先报出别的错误就是在那之前拒绝的

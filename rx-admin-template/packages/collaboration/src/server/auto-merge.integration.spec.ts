@@ -13,7 +13,7 @@ import {
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { entryCommands } from './entry-commands.testing.js';
-import { parseCommand } from './input.js';
+import { parseTeamCommand } from './input.js';
 import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
 import { joinTeam, setTeamMember } from './team-members.testing.js';
@@ -581,7 +581,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       }
     });
     expect(() =>
-      parseCommand({
+      parseTeamCommand({
         type: 'candidate',
         prId: change.id,
         expectedRevision: 0,
@@ -591,7 +591,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       })
     ).toThrow();
     expect(() =>
-      parseCommand({
+      parseTeamCommand({
         type: 'review',
         prId: change.id,
         candidateId: current.candidate_id,

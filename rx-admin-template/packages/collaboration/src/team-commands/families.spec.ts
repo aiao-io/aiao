@@ -16,8 +16,11 @@ import {
   teamCommandTypes
 } from './families.js';
 
+/** 两族合起来的 29 种命令。 */
+const allTypes = [...teamCommandTypes, ...adminCommandTypes];
+
 describe('两族命令（T11）', () => {
-  it('13 种走平台、16 种留在 Admin 命令入口，合起来恰好是命令入口认得的全部', () => {
+  it('13 种走平台、16 种留在 Admin 命令入口：后者恰好是命令入口认得的全部，两族不重', () => {
     expect(teamCommandTypes).toEqual([
       'upload',
       'pr',
@@ -34,7 +37,8 @@ describe('两族命令（T11）', () => {
       'schema'
     ]);
     expect(adminCommandTypes).toHaveLength(16);
-    expect([...teamCommandTypes, ...adminCommandTypes].sort()).toEqual([...commandTypes].sort());
+    expect([...adminCommandTypes].sort()).toEqual([...commandTypes].sort());
+    expect(new Set([...teamCommandTypes, ...adminCommandTypes]).size).toBe(29);
     expect(Object.isFrozen(teamCommandTypes)).toBe(true);
     expect(Object.isFrozen(adminCommandTypes)).toBe(true);
   });
@@ -49,11 +53,7 @@ describe('两族命令（T11）', () => {
 describe('写审计的动作（X26）', () => {
   it('恰好是现行完备性测试的全集：全部命令减去不写审计的两种，加上成员与邀请动作和不经命令产生的动作', () => {
     expect([...auditedActions].sort()).toEqual(
-      [
-        ...commandTypes.filter(type => !unauditedCommands.includes(type)),
-        ...memberActions,
-        ...systemAuditActions
-      ].sort()
+      [...allTypes.filter(type => !unauditedCommands.includes(type)), ...memberActions, ...systemAuditActions].sort()
     );
     expect(new Set(auditedActions).size).toBe(auditedActions.length);
     expect(Object.isFrozen(auditedActions)).toBe(true);
@@ -62,8 +62,8 @@ describe('写审计的动作（X26）', () => {
 
 describe('回执在哪一边（X16）', () => {
   it('推送读平台的上传回执，十一种读平台的 PR 回执，十四种留在 Admin 的回执表，订阅、标记已读与登记数据模式没有', () => {
-    const homes = Object.fromEntries(commandTypes.map(type => [type, receiptHomeOf(type)]));
-    const typesAt = (home: string | null) => commandTypes.filter(type => homes[type] === home).sort();
+    const homes = Object.fromEntries(allTypes.map(type => [type, receiptHomeOf(type)]));
+    const typesAt = (home: string | null) => allTypes.filter(type => homes[type] === home).sort();
     expect(typesAt('commits')).toEqual(['upload']);
     expect(typesAt('pulls')).toEqual(teamCommandTypes.filter(type => type !== 'upload' && type !== 'schema').sort());
     expect(typesAt('pulls')).toHaveLength(11);

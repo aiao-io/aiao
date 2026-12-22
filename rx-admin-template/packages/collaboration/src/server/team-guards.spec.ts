@@ -2,8 +2,8 @@
  * 平台命令在写之前的 Admin 守卫（ADMIN-US-290 阶段 E2，构建计划 X6、X7、X21、T19）：每种走平台的变更请求与工作台命令按翻译层
  * （`team-commands/request.ts`）翻成平台的请求、照平台的解析核对过，再以平台交给 `beforePullCommand` 的样子交给 `guardPullCommand()`。
  *
- * 守卫表的每一行都写明第一个拒绝的错误码、说明与详情，并与阶段 C 的命令入口调平台之前的那几步（解析、读状态、`liftedGuards()`）在同一个
- * 现场给出的逐项相同，几条规则同时不满足时先报哪一条也一样。上移命令的金样里由守卫给出的拒绝，这张表一条不少。
+ * 守卫表的每一行都写明第一个拒绝的错误码、说明与详情，并与同一份规则直接用在 Admin 命令上（解析、读状态、`teamGuards()`，不经平台的请求）在同一个
+ * 现场给出的逐项相同，几条规则同时不满足时先报哪一条也一样。金样里由守卫给出的拒绝，这张表一条不少。
  */
 import type { TeamMergePolicy, TeamPull, TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
 import { TeamCommitError, type TeamJsonObject, type TeamPullCommandCheck } from '@aiao/rx-plugin-team/server';
@@ -28,13 +28,13 @@ import {
   submitBranch,
   type AdminDesk
 } from './admin-desk.testing.js';
-import { parseCommand } from './input.js';
+import { parseTeamCommand } from './input.js';
 import { adminKey, type AdminAppState, type AdminCommandStore, type TxScratch } from './team-app-store.js';
 import { adminErrorOf, adminMessages } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
 import { adminMetaOf, guardPullCommand, rulesOf } from './team-guards.js';
 import { afterGuards, checkOf, refusedBeforeHook, targetOf } from './team-guards.testing.js';
-import { liftedGuards } from './team-rules.js';
+import { teamGuards } from './team-rules.js';
 import { deskMembers, deskPartition, type TeamUnit } from './team-server.testing.js';
 
 const { owner, colleague, reviewer, second, merger, admin } = deskMembers;
@@ -282,14 +282,14 @@ async function hookRefusal(at: Scene, userId: string, check: TeamPullCommandChec
   expect(error.details['problem']).toMatch(/^ext:/);
   return refusalOf(adminErrorOf(error, { command: type }));
 }
-/** 阶段 C 的命令入口在调平台之前给出的拒绝：解析 → 查看权 → 读状态 → 守卫。 */
-async function wrapperRefusal(at: Scene, userId: string, sent: FinishedPullCommand): Promise<Refusal | null> {
+/** 同一份规则直接用在 Admin 命令上给出的拒绝，不经平台的请求：解析 → 读状态 → 查看权 → 守卫。 */
+async function ruleRefusal(at: Scene, userId: string, sent: FinishedPullCommand): Promise<Refusal | null> {
   const user = identity(userId);
   const error = await caught(async () => {
-    const parsed = parseCommand(structuredClone(sent)) as FinishedPullCommand;
+    const parsed = parseTeamCommand(structuredClone(sent)) as FinishedPullCommand;
     const state = await loadedState(at.desk, loader => rulesOf(loader, parsed, user));
     authorize(state, user, 'read');
-    liftedGuards(state, user, parsed, {});
+    teamGuards(state, user, parsed, {});
   });
   if (error === null) return null;
   if (!(error instanceof CollaborationError)) throw error;
@@ -1500,7 +1500,7 @@ describe.each(Object.entries(tables))('%s 的守卫：第一个拒绝与阶段 C
       : { error: row.refusal[0], message: row.refusal[1], details: row.refusal[2]?.(at) ?? {} };
     // 到不了钩子的请求：翻译或平台的解析给出的拒绝，用户看到的也是同一句
     if (row.raw) expect(refusalOf(refusedBeforeHook(await caught(() => checkIn(at, sent)), sent.type))).toEqual(wanted);
-    expect(await wrapperRefusal(at, userId, sent)).toEqual(wanted);
+    expect(await ruleRefusal(at, userId, sent)).toEqual(wanted);
     expect(await hookRefusal(at, userId, check, sent.type)).toEqual(wanted);
   });
 });
@@ -1509,9 +1509,10 @@ describe.each(Object.entries(tables))('%s 的守卫：第一个拒绝与阶段 C
 
 describe('金样', () => {
   it('上移命令的金样里由守卫给出的拒绝，守卫表一条不少；表外的几条各有去处', () => {
-    const golden = JSON.parse(
-      readFileSync(new URL('./lifted-commands.golden.json', import.meta.url), 'utf8')
-    ) as Record<string, { command?: string; status?: number; body?: { error?: string; message?: string } }[]>;
+    const golden = JSON.parse(readFileSync(new URL('./team-commands.golden.json', import.meta.url), 'utf8')) as Record<
+      string,
+      { command?: string; status?: number; body?: { error?: string; message?: string } }[]
+    >;
     const refused = Object.values(golden)
       .flat()
       .filter(step => step.status !== 200 && step.command !== undefined && Object.hasOwn(tables, step.command))
@@ -1727,7 +1728,7 @@ describe('请求体不是翻译出来的样子：以 invalid「请求字段不�
     const sent = altered(check, { policy: { ...rules, keepApprovals: true } });
     const wanted = { error: 'invalid', message: '需要审核时才能开启保留批准', details: {} };
     expect(await hookRefusal(at, admin, sent, 'policy')).toEqual(wanted);
-    expect(await wrapperRefusal(at, admin, policy(at, { stages: [], keepApprovals: true }))).toEqual(wanted);
+    expect(await ruleRefusal(at, admin, policy(at, { stages: [], keepApprovals: true }))).toEqual(wanted);
   });
 });
 
@@ -1761,7 +1762,7 @@ describe('Admin 的修订号、读取与暂存', () => {
     });
     await stepOf(at, owner, 'pr-a', 'draft', { draft: false });
     const wanted = { error: 'exists', message: adminMessages.openRequest, details: {} };
-    expect(await wrapperRefusal(at, owner, submit(at, 'a', 'pr-a'))).toEqual(wanted);
+    expect(await ruleRefusal(at, owner, submit(at, 'a', 'pr-a'))).toEqual(wanted);
     expect(await hookRefusal(at, owner, { ...check, pull: pullOf(at, 'pr-a') }, 'submit')).toEqual(wanted);
   });
 

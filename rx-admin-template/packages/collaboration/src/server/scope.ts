@@ -1,20 +1,16 @@
-import type { Command, Workspace } from '../model.js';
+import type { Workspace } from '../model.js';
+import type { AdminCommand } from '../team-commands/families.js';
 import type { WorkspaceLoader } from './store.js';
-import { liftedCommandTypes, type LiftedCommandType } from './team-errors.js';
-import { gatherLifted } from './team-guards.js';
 
 export { RetryCommand } from './store.js';
 
-/** 经平台引擎执行的命令（阶段 C 的 S5 起由命令入口交给平台，这里的取锁只剩内存引擎的单元测试用）。 */
-type LiftedType = LiftedCommandType;
-/** 阶段 C 起仍由 Admin 引擎执行的 16 种命令（构建计划 §4.5）。 */
-type AdminOnlyType = Exclude<Command['type'], LiftedType>;
-type Gatherer<K extends Command['type']> = (
+type AdminOnlyType = AdminCommand['type'];
+type Gatherer<K extends AdminOnlyType> = (
   loader: WorkspaceLoader,
-  command: Extract<Command, { type: K }>,
+  command: Extract<AdminCommand, { type: K }>,
   user: { id: string }
 ) => Promise<void>;
-type Gatherers<T extends Command['type']> = { [K in T]: Gatherer<K> };
+type Gatherers = { [K in AdminOnlyType]: Gatherer<K> };
 
 const nothing = () => Promise.resolve();
 
@@ -36,7 +32,11 @@ async function lockBranches(loader: WorkspaceLoader, taskIds: readonly string[])
  * 再次接替串行；加载器在取锁之后另发一条语句读「被谁接替」与状态行）。进行中的那一条另读审核记录：给过结论的审核者收到通知。
  * 分支不存在时不取锁，引擎以 not_found 拒绝。
  */
-async function succeed(loader: WorkspaceLoader, command: Extract<Command, { type: 'succeed' }>, user: { id: string }) {
+async function succeed(
+  loader: WorkspaceLoader,
+  command: Extract<AdminCommand, { type: 'succeed' }>,
+  user: { id: string }
+) {
   if (!(await loader.taskLineage(command.taskId)).length) return;
   await loader.lockTeam();
   await members(loader, user.id);
@@ -76,7 +76,11 @@ async function branchState(
  * 发起讨论：调用者与被提及的人 → 变更请求行（与平台的合并、审核同一把；合并读必须处理的讨论时它已提交或还没开始）→ 同 ID 的线程（判重）
  * 与锚定的候选；锚定到记录时再共享锁主干，推导锚点期间主干内容不变。
  */
-async function thread(loader: WorkspaceLoader, command: Extract<Command, { type: 'thread' }>, user: { id: string }) {
+async function thread(
+  loader: WorkspaceLoader,
+  command: Extract<AdminCommand, { type: 'thread' }>,
+  user: { id: string }
+) {
   await members(loader, user.id, ...command.mentions);
   await loader.lockPrs([command.prId]);
   await loader.threads([command.id]);
@@ -102,7 +106,7 @@ async function threadAction(
  */
 async function resolveThread(
   loader: WorkspaceLoader,
-  command: Extract<Command, { type: 'resolve_thread' }>,
+  command: Extract<AdminCommand, { type: 'resolve_thread' }>,
   user: { id: string }
 ) {
   const prId = await threadAction(loader, command, user);
@@ -111,7 +115,7 @@ async function resolveThread(
 }
 
 /** 每种 Admin 专属命令要加载与加锁的行，调用顺序就是加锁顺序（构建计划 §6）。 */
-const adminGatherers: Gatherers<AdminOnlyType> = {
+const gatherers: Gatherers = {
   task: async (loader, command, user) => {
     await members(loader, user.id);
     await loader.task(command.id, 'update');
@@ -146,32 +150,20 @@ const adminGatherers: Gatherers<AdminOnlyType> = {
   }
 };
 
-const isLifted = (command: Command): command is Extract<Command, { type: LiftedType }> =>
-  (liftedCommandTypes as readonly string[]).includes(command.type);
-
 /**
  * 按命令加载并锁定它涉及的行，返回只含这些行的局部状态；工作区不存在时返回 undefined。
  * 先不加锁地读工作台与全部成员，再按平台的锁顺序（构建计划 §6）取这条命令要的锁，取锁之后才读回执：并发的同一请求排在同一把锁后面，
  * 读得到先到的那一条已提交的回执，原样返回而不是按「已存在」拒绝。所有裁决都读取锁之后的行，撤权一旦提交，后续命令必然按撤权后的
  * 成员关系裁决；撤权（平台的成员命令）本身要等在途的、锁了那名成员的命令提交。
- * 上移命令在内存引擎里照旧先读回执、再按原来的集合取锁（阶段 C 的 S5 起 PostgreSQL 上经平台引擎执行，见 `repository.ts`）。
  */
 export async function gather(
   loader: WorkspaceLoader,
   user: { id: string },
-  command: Command,
+  command: AdminCommand,
   now: number
 ): Promise<Workspace | undefined> {
   if (!(await loader.workbench())) return undefined;
-  if (isLifted(command)) {
-    if (await loader.receipt(command.operationId, now)) {
-      if (command.type === 'upload') await loader.task(command.taskId, 'none');
-      return loader.state;
-    }
-    await gatherLifted(loader, command, user);
-    return loader.state;
-  }
-  await (adminGatherers[command.type] as Gatherer<AdminOnlyType>)(loader, command, user);
+  await (gatherers[command.type] as Gatherer<AdminOnlyType>)(loader, command, user);
   await loader.receipt(command.operationId, now);
   return loader.state;
 }

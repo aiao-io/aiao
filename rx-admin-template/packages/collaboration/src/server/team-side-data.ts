@@ -3,11 +3,8 @@
  * 订阅者（`pull_meta`）、预览的 Admin 形状（`candidate_meta`）、审核的附表（`review_meta`）、分支登记与版本作者、合并的变更日志，并累下
  * 这条命令的用量。
  *
- * {@link writeSideData} 只认平台的事件与钩子的上下文，两条路径共用；路径之间不同的只有 `pull_meta` 怎么写：
- * - 平台的命令入口由扩展承担整条命令，用 {@link revisePulls}：按请求写明的 Admin 修订号比较交换，其余加一，都是一条语句，与并发的订阅
- *   互不写丢；
- * - 阶段 C 的命令入口（`lifted-commands.ts`）只写附表，用 {@link replacePulls}：它自己锁着这些行，再读出来整行写回，据此把一条命令里的几步
- *   算作一次修订。没有锁住这些行的调用方不能用它：读过之后别的命令提交的订阅者与修订号会被盖掉。
+ * {@link writeSideData} 只认平台的事件与钩子的上下文。`pull_meta` 由 {@link revisePulls} 写：按请求写明的 Admin 修订号比较交换，其余加一，都是
+ * 一条语句，与并发的订阅互不写丢。
  *
  * 取锁的先后（X28）：这条命令要改的 `pull_meta` 一次取齐，在别的 Admin 行之前；用量（写入者的份额、版本行）只累着，由调用方在最后写。
  */
@@ -139,32 +136,6 @@ const createdMeta = ({ bump, candidateId }: PullTouch, author: string) => ({
   subscribers: [author]
 });
 
-/**
- * 读出来再整行写回（阶段 C 的命令入口）：这些行由调用方锁着。
- *
- * @param context - `afterCommand` 的上下文
- * @param touches - 这条命令对 `pull_meta` 的改动
- */
-export async function replacePulls(
-  { app, partition }: Pick<TeamCommandHookContext<AdminAppStore>, 'app' | 'partition'>,
-  touches: readonly PullTouch[]
-): Promise<void> {
-  for (const touch of touches) {
-    const { pullId, author, bump, candidateId } = touch;
-    if (author !== null) {
-      await app.putPullMeta(partition, pullId, createdMeta(touch, author));
-      continue;
-    }
-    const meta = (await app.pullMeta(partition, [pullId]))[pullId];
-    if (meta === undefined) throw new Error(`pull ${pullId} has no pull_meta`);
-    await app.putPullMeta(partition, pullId, {
-      revision: meta.revision + (bump ? 1 : 0),
-      candidateId: candidateId === undefined ? meta.candidateId : candidateId,
-      subscribers: meta.subscribers
-    });
-  }
-}
-
 /** 挨着的几条改成同一份预览的并成一段：每段一条语句，取锁的先后仍是标识的先后。 */
 function runsOf(touches: readonly PullTouch[]): PullTouch[][] {
   const runs: PullTouch[][] = [];
@@ -179,7 +150,7 @@ function runsOf(touches: readonly PullTouch[]): PullTouch[][] {
 const patchOf = ({ candidateId }: PullTouch) => (candidateId === undefined ? {} : { candidateId });
 
 /**
- * 原子地写（平台的命令入口）：请求写明了 Admin 修订号的按它比较交换，其余加一。守卫判过修订号之后、写之前推送可能又加了一次，对不上时
+ * 原子地写 `pull_meta`：请求写明了 Admin 修订号的按它比较交换，其余加一。守卫判过修订号之后、写之前推送可能又加了一次，对不上时
  * 整笔拒绝，带此刻的修订号。
  *
  * @param context - `afterCommand` 的上下文
@@ -327,7 +298,7 @@ async function refreshGuard(
  * @param options - 部署的配额设置与特殊业务检查
  * @param context - `afterCommand` 的上下文
  * @param event - 平台交出的事件
- * @param writePulls - `pull_meta` 怎么写：{@link revisePulls} 或 {@link replacePulls}
+ * @param writePulls - `pull_meta` 怎么写：{@link revisePulls}
  * @returns 累下的用量与要重新打开的讨论
  * @throws TeamCommitError 配额（`ext:limit`）、只能刷新的人刷新出冲突（`ext:conflict`），以及 `writePulls` 的拒绝
  * @throws Error 按设计必在的行缺了（内部错误）

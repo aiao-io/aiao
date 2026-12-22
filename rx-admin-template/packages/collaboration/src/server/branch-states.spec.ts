@@ -48,7 +48,7 @@ async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace
 }
 /** 把一个工作台此刻的状态与历史交给只跑引擎的工作区：引擎的加载器读了什么、锁了什么只有它记。 */
 function engineOf(state: Workspace): MemoryWorkspace {
-  const workspace = new MemoryWorkspace(structuredClone(state), {}, space(state).store);
+  const workspace = new MemoryWorkspace(structuredClone(state), space(state).store);
   spaces.set(workspace.state, workspace);
   return workspace;
 }

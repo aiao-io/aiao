@@ -1,14 +1,15 @@
-import type { TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
+import { TeamPullClient, type TeamPullView, type TeamWorkbench } from '@aiao/rx-plugin-team';
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CollaborationApi } from '../client/api.js';
+import { CommandRoute } from '../client/command-route.js';
 import { taskCommit } from '../commit.testing.js';
-import type { Command, Permission, Records } from '../model.js';
+import { CollaborationError, type Command, type Permission, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { teamCommandTypes, type TeamCommand } from '../team-commands/families.js';
+import { isTeamCommandType, teamCommandTypes, type TeamCommand } from '../team-commands/families.js';
 import { taskRef, teamRequestOf, type TeamCommandRequest, type TeamRequestFacts } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
 import {
@@ -21,6 +22,8 @@ import {
   type Person
 } from './contract-stack.testing.js';
 import { startEdgeFunction } from './edge-fixture.js';
+import { noSupabase } from './entry-commands.testing.js';
+import { pgReads } from './reads.testing.js';
 import { transactionLimits } from './repository.js';
 import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
 import { teamTables } from './team-tables.testing.js';
@@ -32,8 +35,9 @@ import { teamTables } from './team-tables.testing.js';
  * 覆盖：幂等重放、同任务并发上传一胜一负、撤权与批准交错、权限拒绝、事务失败回滚、等锁超时与连接池耗尽（可重试的 503，
  * 重试只执行一次）、浏览器端客户端按 Retry-After 自动重发（AC#5），以及 24 种命令都能由专用角色执行（AC#4，ADMIN-US-262 加上送审与
  * 一键合并到主干，ADMIN-US-256 加上接替登记，ADMIN-US-253 加上分支的改名、归档、恢复与删除）；另有 Edge Function 冷启动失败（平台 503
- * BOOT_ERROR）与 transaction 模式约束的用例。ADMIN-US-290 阶段 E2 起同一个地址的 `/teams` 之下是平台的命令入口（挂着 Admin 的常设扩展）：
- * 走平台的命令逐种执行、回执、重发、拒绝、跨源头、连接池耗尽，以及与原命令入口混用，两个入口同样逐项比对。成员与邀请动作 ADMIN-US-290 阶段 M 起经平台的 `rx_team_*` RPC（夹具以登录用户身份直连库
+ * BOOT_ERROR）与 transaction 模式约束的用例。ADMIN-US-290 阶段 E2 起同一个地址的 `/teams` 之下是平台的命令入口（挂着 Admin 的常设扩展），
+ * 走平台的命令只在那里执行、原来的命令入口以 `invalid` 拒绝它们：用例照浏览器的做法发（{@link send}）。另外逐种核对平台的请求与回应、回执、
+ * 重发、拒绝、跨源头、连接池耗尽，以及与原来的命令入口混用，两个入口同样逐项比对。成员与邀请动作 ADMIN-US-290 阶段 M 起经平台的 `rx_team_*` RPC（夹具以登录用户身份直连库
  * 调用，与入口无关），入口收到它们时以 `invalid` 拒绝。
  */
 const entries = ['node', 'edge'] as const;
@@ -81,8 +85,8 @@ async function workspace(): Promise<Workspace> {
   return { ...seed, root: root.rows[0].id };
 }
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data });
-/** 向一个入口提交命令；`who` 为 null 时不带令牌，为字符串时原样作为令牌。 */
-async function send(
+/** 向原来的命令入口提交命令；`who` 为 null 时不带令牌，为字符串时原样作为令牌。 */
+async function post(
   entry: Entry,
   space: Workspace,
   body: Record<string, unknown>,
@@ -112,6 +116,48 @@ async function send(
   }
   return { status: response.status, body: parsed, retryAfter: response.headers.get('retry-after') };
 }
+/**
+ * 照浏览器的做法发一条走平台的命令：同一个 `CommandRoute` 先读平台的状态、翻成请求、发到同一个地址的 `/teams`，结果与错误换回 Admin 的；
+ * 状态码与 Retry-After 取平台最后一次回应的。
+ */
+async function sendTeam(entry: Entry, space: Workspace, sent: TeamCommand, who: Person): Promise<Reply> {
+  let last: Pick<Reply, 'status' | 'retryAfter'> = { status: 0, retryAfter: null };
+  const route = new CommandRoute({
+    api: { base: stack.bases[entry], command: () => Promise.reject(new Error(`${sent.type} is not an Admin command`)) },
+    reads: pgReads(stack.owner).reader(who),
+    context: () => who.id,
+    token: async () => stack.token(who),
+    userId: () => who.id,
+    supabase: () => noSupabase,
+    pulls: options => new TeamPullClient(options),
+    transport: () => ({
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        last = { status: response.status, retryAfter: response.headers.get('retry-after') };
+        return response;
+      },
+      outcome: () => 'answered'
+    })
+  });
+  const body = await route.send({ ...space, name: '契约测试' }, sent).catch((error: unknown) => {
+    if (!(error instanceof CollaborationError)) throw error;
+    return { error: error.code, message: error.message, details: error.details };
+  });
+  return { ...last, body };
+}
+/** 提交一条命令：走平台的见 {@link sendTeam}，其余交给原来的命令入口（{@link post}）；`who` 不是人时只能是后者。 */
+const send = (
+  entry: Entry,
+  space: Workspace,
+  body: Record<string, unknown>,
+  who: Person | string | null,
+  headers?: Record<string, string>
+): Promise<Reply> => {
+  const sent = body as unknown as Command;
+  return isTeamCommandType(sent.type) && who !== null && typeof who !== 'string' ?
+      sendTeam(entry, space, sent as TeamCommand, who)
+    : post(entry, space, body, who, headers);
+};
 /** 命令必须成功，否则带上响应内容报错。 */
 async function ok(entry: Entry, space: Workspace, data: Record<string, unknown>, who: Person = admin) {
   const reply = await send(entry, space, command(data), who);
@@ -135,14 +181,16 @@ const within = (pending: Promise<unknown>, ms: number) =>
   ]);
 const value = async (sql: string, params: unknown[]) =>
   (await stack.owner.query(sql, params)).rows[0] as Record<string, unknown>;
-/** 工作区的规范化计数：行数、修订号与广播条数（与入口无关）。 */
+/** 工作区的规范化计数：行数、修订号与广播条数（与入口无关）；回执是平台的与 Admin 的合计，一条命令只有一份。 */
 async function facts(space: Workspace) {
   const scope = [space.teamId, space.appId];
   const row = await value(
     `SELECT
        (SELECT count(*)::int FROM admin_private.tasks WHERE team_id = $1 AND app_id = $2) AS tasks,
        (SELECT count(*)::int FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2) AS commits,
-       (SELECT count(*)::int FROM admin_private.operations WHERE team_id = $1 AND app_id = $2) AS receipts,
+       (SELECT count(*)::int FROM admin_private.operations WHERE team_id = $1 AND app_id = $2)
+         + (SELECT count(*)::int FROM rx_team.commit_operations WHERE team_id = $1 AND app_id = $2)
+         + (SELECT count(*)::int FROM rx_team.pull_operations WHERE team_id = $1 AND app_id = $2) AS receipts,
        (SELECT count(*)::int FROM public.admin_audit WHERE team_id = $1 AND app_id = $2) AS audit,
        (SELECT revision::int FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2) AS revision,
        (SELECT count(*)::int FROM ${teamTables.shared} WHERE team_id = $1 AND app_id = $2) AS shared,
@@ -412,7 +460,9 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       [
         'memberActionAtEntry',
         send(entry, space, command({ type: 'accept_invite', id: 'invite-someone', tokenHash: issued.token }), impostor)
-      ]
+      ],
+      // 走平台的命令同样：原来的命令入口不再执行它们（ADMIN-US-290 阶段 E2）
+      ['teamCommandAtEntry', post(entry, space, command({ type: 'policy', stages: [], expectedVersion: 1 }), admin)]
     ];
     const results = Object.fromEntries(
       await Promise.all(
@@ -428,7 +478,8 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       readOnlyMember: [403, 'forbidden'],
       otherTeam: [403, 'forbidden'],
       foreignOrigin: [403, 'forbidden'],
-      memberActionAtEntry: [409, 'invalid']
+      memberActionAtEntry: [409, 'invalid'],
+      teamCommandAtEntry: [409, 'invalid']
     });
     // 被拒的请求什么都不写：只有前面经平台的邀请、接受与第二份邀请生效（成员与邀请动作没有回执）
     expect(await facts(space)).toMatchObject({ tasks: 0, receipts: 0, revision: 3 });
@@ -639,8 +690,8 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       stages: [{ id: 'review', name: '复核', minimum: 1, reviewers: [], after: [] }],
       expectedVersion: 1
     });
-    // 数据模式只由部署登记（ADMIN-US-246 AC#5）：命令入口上即便是管理员也被拒，工作台不变
-    const refused = await send(
+    // 数据模式只由部署登记（ADMIN-US-246 AC#5）：原来的命令入口不认这条命令，平台的一律 403（见下一组）；即便是管理员也被拒，工作台不变
+    const refused = await post(
       entry,
       space,
       command({
@@ -650,9 +701,8 @@ describe.each(entries)('命令契约：%s 入口', entry => {
       }),
       admin
     );
-    expect(refused.status).toBe(403);
-    expect(refused.body['message']).toBe('数据模式只由部署登记');
-    steps.push(['schema', 403]);
+    expect(refused).toMatchObject({ status: 409, body: { error: 'invalid', message: '操作不受支持' } });
+    steps.push(['schema', refused.status]);
     await step({ type: 'task', id: 'task', name: '任务', expectedHead: space.root });
     const source = commit('c1', space.root, {}, records('一'));
     await step({ type: 'upload', register: null, taskId: 'task', expectedHead: space.root, commits: [source] });
@@ -948,7 +998,7 @@ describe.each(entries)('平台的命令经同一个地址的 /teams（ADMIN-US-2
     expect([await facts(space), await receiptsOf(space)]).toEqual(written);
     // 每条命令推进一次修订号、广播一次；回执只在平台一侧
     expect(written).toMatchObject([
-      { tasks: 2, revision: 6, broadcasts: 6, receipts: 0 },
+      { tasks: 2, revision: 6, broadcasts: 6, receipts: 6 },
       { commits: 3, pulls: 3, admin: 0 }
     ]);
     teamOutcomes[entry]['receipts'] = {
@@ -1022,15 +1072,15 @@ describe.each(entries)('平台的命令经同一个地址的 /teams（ADMIN-US-2
       { type: 'dismiss', prId: 'pr-a', reviewerId: reviewer.id, reason: '已核对', expectedRevision: 1 },
       reviewer
     );
-    await ok(entry, space, await review('pr-a', 'approve', 2), reviewer);
+    await team(await review('pr-a', 'approve', 2), reviewer);
     const merged = await team({ type: 'merge', prId: 'pr-a', ...(await previewOf(entry, space, 'pr-a')) });
     expect(merged).toMatchObject({ prId: 'pr-a', mergedBy: admin.id, head: await headOf(space, 'shared') });
 
-    // 平台上开启自动合并，由原来的命令入口上的批准触发
+    // 开启自动合并，由之后的批准触发
     await team(await firstPush(space, 'b', '二'));
     await submit('b');
     await team({ type: 'auto_merge', prId: 'pr-b', enabled: true, expectedRevision: 0 });
-    const landed = await ok(entry, space, await review('pr-b', 'approve', 0), reviewer);
+    const landed = await team(await review('pr-b', 'approve', 0), reviewer);
     expect(landed).toMatchObject({ autoMerged: { prId: 'pr-b', mergedBy: admin.id } });
 
     await team(await firstPush(space, 'c', '三'));
@@ -1063,8 +1113,8 @@ describe.each(entries)('平台的命令经同一个地址的 /teams（ADMIN-US-2
     expect(counted).toMatchObject({ shared: 4, tasks: 4 });
     expect(counted['broadcasts']).toBe(counted['revision']);
     const receipts = await receiptsOf(space);
-    // 原来的命令入口上执行的四条：登记分支、讨论与两次批准
-    expect(receipts).toMatchObject({ admin: 4 });
+    // 原来的命令入口上执行的两条：登记分支与讨论
+    expect(receipts).toMatchObject({ admin: 2 });
     teamOutcomes[entry]['everyCommand'] = { done, facts: counted, receipts };
   }, 60_000);
 
@@ -1202,84 +1252,101 @@ describe.each(entries)('平台的命令经同一个地址的 /teams（ADMIN-US-2
         'SELECT revision::int, candidate_id FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
         [space.teamId, space.appId, 'pr-a']
       );
+    /** 变更请求此刻的来源分支与它的内容：接替登记把变更请求改指新分支。 */
+    let branch = 'a';
     let content = records('起点');
     let round = 0;
-    /** 让 `side` 的推送先到：它已经锁住分支头、停在写版本的那一步，另一边再发 `other`，等满 `hold` 毫秒才放行。 */
-    const interleave = async (side: 'team' | 'admin', other: 'upload' | 'pr_state', hold: number) => {
+    type Side = 'push' | 'withdraw' | 'succeed';
+    /** 翻好一条走平台的命令，等着发。 */
+    const overTeam = async (data: Record<string, unknown>) => {
+      const request = await translated(entry, space, command(data) as unknown as TeamCommand, admin);
+      return (): Promise<Reply> => ask(entry, space, request.path, admin, { body: request.body });
+    };
+    /** `first` 先到：它已经锁住分支头、停在写版本的那一步，再发 `second`，确认它等着才放行。推送与撤回走平台，接替登记走原来的命令入口。 */
+    const interleave = async (first: 'push' | 'succeed', second: Side) => {
       round++;
-      const head = String(await headOf(space, taskRef('a')));
+      const [taskId, successor] = [branch, `s${round}`];
+      const head = String(await headOf(space, taskRef(taskId)));
       const next = { ...content, ...records(`第${round}轮`) };
-      const push = (name: string) =>
-        command({
-          type: 'upload',
-          register: null,
-          taskId: 'a',
-          expectedHead: head,
-          commits: [commit(`a-${round}-${name}`, head, content, next)]
-        });
-      const withdraw = {
-        type: 'pr_state',
-        prId: 'pr-a',
-        status: 'draft',
-        expectedRevision: (await metaOf())['revision']
+      const prepare: Record<Side, () => Promise<() => Promise<Reply>>> = {
+        push: () =>
+          overTeam({
+            type: 'upload',
+            register: null,
+            taskId,
+            expectedHead: head,
+            commits: [commit(`push-${round}`, head, content, next)]
+          }),
+        withdraw: async () =>
+          overTeam({
+            type: 'pr_state',
+            prId: 'pr-a',
+            status: 'draft',
+            expectedRevision: (await metaOf())['revision']
+          }),
+        succeed: async () => {
+          const commits = [commit(`succeed-${round}`, space.root, {}, next)];
+          const sent = command({
+            type: 'succeed',
+            id: successor,
+            taskId,
+            expectedHead: head,
+            base: space.root,
+            commits
+          });
+          return () => post(entry, space, sent, admin);
+        }
       };
-      const second = other === 'upload' ? push('second') : command(withdraw);
-      const [platform, admins] = side === 'team' ? [push('first'), second] : [second, push('first')];
-      const request = await translated(entry, space, platform as unknown as TeamCommand, admin);
-      const throughTeam = () => ask(entry, space, request.path, admin, { body: request.body });
-      const throughAdmin = () => send(entry, space, admins, admin);
+      const [sendFirst, sendSecond] = [await prepare[first](), await prepare[second]()];
       const paused = await suspendOn(
         `pause_push_${entry}_${round}`,
         'rx_team.commits',
-        `NEW.team_id = '${space.teamId}' AND NEW.commit_id = 'a-${round}-first'`
+        `NEW.team_id = '${space.teamId}' AND NEW.commit_id = '${first}-${round}'`
       );
       let replies: Reply[];
       let waited: string[];
       try {
-        const early = side === 'team' ? throughTeam() : throughAdmin();
+        const early = sendFirst();
         const earlyWaited = await within(early, 500);
-        const late = side === 'team' ? throughAdmin() : throughTeam();
-        waited = [earlyWaited, await within(late, hold)];
+        const late = sendSecond();
+        waited = [earlyWaited, await within(late, 300)];
         await paused.release();
         replies = await Promise.all([early, late]);
       } finally {
         await paused.drop();
       }
       content = next;
+      if (first === 'succeed') branch = successor;
       const { pull, candidate } = await pullView(entry, space, 'pr-a');
-      expect((await metaOf())['candidate_id']).toBe(pull.draft === true ? null : candidate?.candidateId);
+      expect(pull.sourceRef).toBe(taskRef(branch));
+      const current = first === 'succeed' || pull.draft === true ? null : candidate?.candidateId;
+      expect((await metaOf())['candidate_id']).toBe(current);
       const { revision, broadcasts } = await facts(space);
       expect(broadcasts).toBe(revision);
       return { waited, replies: replies.map(adminCodeOf) };
     };
-    const both = ['pending', 'pending'];
-    // 草稿不在推送锁的变更请求里，两边取锁的先后又相反（原来的命令入口先锁附表再锁分支头，平台反过来）：数据库报死锁，受害的一方整笔重试，
-    // 仍是一胜一负。两次等的长短分别落在 deadlock_timeout（1 秒）的两侧，两边各当一次受害者
-    const drafts = [await interleave('team', 'upload', 300), await interleave('team', 'upload', 1500)];
-    for (const { waited, replies } of drafts) {
-      expect(waited).toEqual(both);
-      expect(replies.toSorted()).toEqual(['diverged', 'ok']);
-    }
+    const waited = ['pending', 'pending'];
+    // 草稿不在推送锁的变更请求里，两边在分支头上排队；审核中的两边先在变更请求行上排队。先到的一定先完成
+    const draft = await interleave('push', 'succeed');
     await viaTeam(entry, space, {
       type: 'pr_state',
       prId: 'pr-a',
       status: 'review',
       expectedRevision: (await metaOf())['revision']
     });
-    // 审核中的两边都锁变更请求，先到的一定先完成
-    const reviewing = {
-      teamThenPush: await interleave('team', 'upload', 300),
-      teamThenWithdraw: await interleave('team', 'pr_state', 300),
-      adminThenPush: await interleave('admin', 'upload', 300),
-      adminThenWithdraw: await interleave('admin', 'pr_state', 300)
+    const raced = {
+      draft,
+      pushThenSucceed: await interleave('push', 'succeed'),
+      succeedThenPush: await interleave('succeed', 'push'),
+      succeedThenWithdraw: await interleave('succeed', 'withdraw')
     };
-    expect(reviewing).toEqual({
-      teamThenPush: { waited: both, replies: ['ok', 'diverged'] },
-      teamThenWithdraw: { waited: both, replies: ['ok', 'stale'] },
-      adminThenPush: { waited: both, replies: ['ok', 'diverged'] },
-      adminThenWithdraw: { waited: both, replies: ['ok', 'stale'] }
+    expect(raced).toEqual({
+      draft: { waited, replies: ['ok', 'diverged'] },
+      pushThenSucceed: { waited, replies: ['ok', 'diverged'] },
+      succeedThenPush: { waited, replies: ['ok', 'state'] },
+      succeedThenWithdraw: { waited, replies: ['ok', 'stale'] }
     });
-    teamOutcomes[entry]['mixedCommands'] = { drafts: drafts.map(({ replies }) => replies.toSorted()), reviewing };
+    teamOutcomes[entry]['mixedCommands'] = raced;
   }, 60_000);
 
   it('连接池耗尽：平台一侧同样是可重试的 503 加 Retry-After，带 Admin 的原因；连接释放后原样重发只执行一次', async () => {

@@ -15,8 +15,8 @@ import {
 } from '@aiao/rx-plugin-team/server';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import type { Command, Identity } from '../model.js';
-import type { AdminCommandType, TeamCommand } from '../team-commands/families.js';
+import type { Identity } from '../model.js';
+import type { AdminCommand, TeamCommand } from '../team-commands/families.js';
 import { teamRequestOf, type TeamCommandRequest, type TeamRequestFacts } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
 import { defaultQuota } from './quota.js';
@@ -67,7 +67,7 @@ type WithoutOperation<C> = C extends unknown ? Omit<C, 'operationId'> : never;
 /** 走平台的一条命令，幂等键由驾驶补上。 */
 export type PlatformOrder = WithoutOperation<TeamCommand>;
 /** 走 Admin 命令入口的一条命令，幂等键由驾驶补上。 */
-export type AdminOrder = WithoutOperation<Extract<Command, { type: AdminCommandType }>>;
+export type AdminOrder = WithoutOperation<AdminCommand>;
 
 type Caller = Pick<Identity, 'id'>;
 
@@ -130,7 +130,7 @@ export class RaceBench {
 
   /** 经 Admin 的命令入口执行一条命令。 */
   async admin(caller: Identity, order: AdminOrder): Promise<Record<string, unknown>> {
-    const command = { ...order, operationId: randomUUID() } as Command;
+    const command = { ...order, operationId: randomUUID() } as AdminCommand;
     const { teamId, appId } = this.partition;
     return (await this.#repository.operation(caller, teamId, appId, command)) as Record<string, unknown>;
   }

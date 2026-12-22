@@ -17,15 +17,15 @@ import {
 } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import type { TeamCommand } from '../team-commands/families.js';
 import { AdminTestStack } from './admin-stack.testing.js';
 import { seedMember } from './memory.testing.js';
 import { quotaGuard } from './quota.js';
 import {
   acceptedChain,
   carriesMergedMessage,
-  liftedGuards,
   ruleStateOf,
-  type LiftedCommand,
+  teamGuards,
   type RuleSources,
   type RuleState
 } from './team-rules.js';
@@ -341,7 +341,7 @@ function outcome(work: () => unknown) {
 }
 
 /** 每种上移命令通过与被拒的几种情形。 */
-function cases(state: Workspace): [Identity, LiftedCommand][] {
+function cases(state: Workspace): [Identity, TeamCommand][] {
   const head = (taskId: string) => state.tasks[taskId].head;
   const pa = state.prs['pa'];
   const candidate = state.candidates[pa.candidateId!];
@@ -661,8 +661,8 @@ describe('守卫：一处规则，两条路径（T8）', () => {
     const space = await scenario();
     const fromPlatform = ruleStateOf(sourcesOf(space.state));
     const results = cases(space.state).map(([user, command]) => {
-      const engine = outcome(() => liftedGuards(space.state, user, command, registered));
-      const platform = outcome(() => liftedGuards(fromPlatform, user, command, registered));
+      const engine = outcome(() => teamGuards(space.state, user, command, registered));
+      const platform = outcome(() => teamGuards(fromPlatform, user, command, registered));
       expect(platform, `${user.id} ${command.type}`).toEqual(engine);
       return engine;
     });
@@ -692,8 +692,8 @@ describe('守卫：一处规则，两条路径（T8）', () => {
     };
     deepFreeze(frozen);
     for (const [user, command] of cases(space.state))
-      expect(outcome(() => liftedGuards(frozen, user, command, registered))).toEqual(
-        outcome(() => liftedGuards(state, user, command, registered))
+      expect(outcome(() => teamGuards(frozen, user, command, registered))).toEqual(
+        outcome(() => teamGuards(state, user, command, registered))
       );
     expect(frozen).toEqual(state);
   });
@@ -701,7 +701,7 @@ describe('守卫：一处规则，两条路径（T8）', () => {
   it('守卫预检的第一个错误就是现行引擎的第一个错误（被拒的情形逐条经引擎再跑一遍）', async () => {
     const space = await scenario();
     for (const [user, command] of cases(space.state)) {
-      const guard = outcome(() => liftedGuards(space.state, user, command, registered));
+      const guard = outcome(() => teamGuards(space.state, user, command, registered));
       if (guard === 'pass' || command.type === 'upload') continue;
       const engine = await run(space, user, command).then(
         () => 'pass',
@@ -717,7 +717,7 @@ describe('守卫：一处规则，两条路径（T8）', () => {
   it('首次登记：起点或原起点不在主干上是 ancestry，预期头不是起点是 diverged', async () => {
     const space = await scenario();
     const register = { name: 'n', base: space.state.head, originBase: 'x' };
-    const command: LiftedCommand = {
+    const command: TeamCommand = {
       operationId: 'op',
       type: 'upload',
       taskId: 'new',
@@ -725,12 +725,12 @@ describe('守卫：一处规则，两条路径（T8）', () => {
       commits: [],
       register
     };
-    expect(outcome(() => liftedGuards(space.state, jia, command, { onMain: false }))).toEqual({
+    expect(outcome(() => teamGuards(space.state, jia, command, { onMain: false }))).toEqual({
       code: 'ancestry',
       message: '分支的起点不在主干的历史上',
       details: {}
     });
-    expect(outcome(() => liftedGuards(space.state, jia, command, { onMain: true, originOnMain: false }))).toEqual({
+    expect(outcome(() => teamGuards(space.state, jia, command, { onMain: true, originOnMain: false }))).toEqual({
       code: 'ancestry',
       message: '分支的原起点不在主干的历史上或晚于起点',
       details: {}

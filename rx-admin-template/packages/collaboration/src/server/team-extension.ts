@@ -4,15 +4,15 @@
  * 只认钩子的上下文与平台的事件，不依赖哪一次请求，挂到平台的命令入口上（`teamCommitHandler` 的 `extension`）就承担整条命令。Admin 的规则在
  * 平台的同一个事务、同一把锁之下成立：
  * - `beforePullCommand`：变更请求与主干保护的守卫（`team-guards.ts`），在任何校验与写入之前；
- * - `beforeUpload`：推送先核对 `meta.admin` 与命令入口的字段规则（版本链在内），再按 F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，
+ * - `beforeUpload`：推送先核对 `meta.admin` 与 Admin 的字段规则（版本链在内），再按 F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，
  *   再版本链）；
  * - `beforeOpenPull`、`pullSteward`、`excludedReviewers`、`mergeBlockers`、`beforeReplay`：建 PR 与重开、掌舵人是分支的当前所有者、
  *   历任所有者与版本作者回避、按分支与来源链延续的退回修改与必须处理的讨论、来源链过长、平台查不出而 Admin 查得出的检查；
  * - `afterCommand`：写 Admin 的附表（`team-side-data.ts`），再收尾（`team-finish.ts`：通知、审计、用量、版本行与广播），交回 Admin 的结果；
  * - `mapError`：公开商品的发布触发器（`ZA282`）与跨工作台的商品标识冲突；`mergeMessage`：`Merge <标题>`。
  *
- * 不带 `meta.admin` 的平台调用不能走守卫与收尾，它们用 {@link AdminTeamExtension.sideData}（X5）。规则都调 `team-rules.ts`（引擎与阶段 C 的
- * 守卫预检用的同一份）。拒绝经 `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与详情交出。
+ * 不带 `meta.admin` 的平台调用不能走守卫与收尾，接替登记里的改指来源用 {@link adminTeamRules}。规则都调 `team-rules.ts`。拒绝经
+ * `team-errors.ts` 的 `adminRefusal()` 带 Admin 的错误码、说明与详情交出。
  */
 import type { TeamCandidate, TeamExtensionBlocker, TeamPull, TeamRecordKey } from '@aiao/rx-plugin-team';
 import type {
@@ -50,7 +50,7 @@ import type { AdminAppStore, AdminCommandStore, GuardedRequest, LineageFacts } f
 import { adminChecksOf } from './team-checks.js';
 import { adminRefusal, guarded } from './team-errors.js';
 import { stepsOf } from './team-events.js';
-import { addAccrued, finishCommand, storedListLimit } from './team-finish.js';
+import { finishCommand, storedListLimit } from './team-finish.js';
 import { guardPullCommand, rulesOf, uploadFingerprintOf } from './team-guards.js';
 import { touchedKeys, trunkSeqOf } from './team-history.js';
 import {
@@ -75,22 +75,13 @@ import {
   uploadTaskGuards,
   type RegistrationFacts
 } from './team-rules.js';
-import { replacePulls, revisePulls, writeSideData, type PullTouch, type SideDataOptions } from './team-side-data.js';
+import { revisePulls, writeSideData, type PullTouch, type SideDataOptions } from './team-side-data.js';
 
 /** {@link adminTeamExtension} 的选项：部署级的配额设置与部署注入的特殊业务检查。 */
 export type AdminExtensionOptions = SideDataOptions;
 
-/**
- * 常设扩展，另带只写附表的一份（X5）。挂在平台命令入口上的是它自己：每条命令都要写明 Admin 操作，收尾也由它做。
- */
-export interface AdminTeamExtension extends TeamServerExtension<AdminCommandStore> {
-  /**
-   * 同一份规则与附表，没有守卫、不核对 `meta.admin`、不收尾：给自己做守卫与收尾、不写明 Admin 操作的平台调用——阶段 C 的命令入口
-   * （`lifted-commands.ts`）与接替登记里的改指来源（`pg-workspace.ts`，它只取规则，附表自己写）。只要阶段 C 的附表存储。不能挂在平台的命令
-   * 入口上：谁都能直接调它，守卫不能省。
-   */
-  readonly sideData: TeamServerExtension<AdminAppStore>;
-}
+/** 常设扩展：每条命令都要写明 Admin 操作，收尾也由它做。 */
+export type AdminTeamExtension = TeamServerExtension<AdminCommandStore>;
 
 /** 沿来源分支往回走、读主干合并记录时至多的步数（平台读任务链的同一个上限）。 */
 const chainLimit = 10_000;
@@ -124,7 +115,7 @@ const writerOf = (userId: string): Member => ({
 });
 
 /**
- * 首次登记的两项（扩展的 `beforeUpload` 与阶段 C 命令入口的守卫预检共用）：起点在主干第一父链上（读得到它所在的主干序号），原起点（有时）
+ * 首次登记的两项：起点在主干第一父链上（读得到它所在的主干序号），原起点（有时）
  * 也在且不晚于起点。不登记时为空。
  *
  * @param reads - 平台的读取（只用 `readTaskChain`）
@@ -132,7 +123,7 @@ const writerOf = (userId: string): Member => ({
  * @param register - 上传里的登记信息；不登记为 `null`
  * @returns 守卫要的两项
  */
-export async function registrationFactsOf(
+async function registrationFactsOf(
   reads: Pick<TeamHookReads, 'readTaskChain'>,
   partition: TeamCommitPartition,
   register: { readonly base: string; readonly originBase?: string | null } | null
@@ -238,7 +229,7 @@ async function uploadRules(
 }
 
 /**
- * 平台的命令入口上推送之前：核对 `meta.admin`（X6）与命令入口的字段规则（{@link demandUploadFields}），按规则判（{@link uploadRules}），再把
+ * 平台的命令入口上推送之前：核对 `meta.admin`（X6）与 Admin 的字段规则（{@link demandUploadFields}），按规则判（{@link uploadRules}），再把
  * 推送之前的状态与翻好的命令留在这次尝试的暂存里，收尾据此算命令前后的差异。推送主干的根不是 Admin 的命令，都不做。
  */
 async function guardUpload(options: AdminExtensionOptions, context: UploadContext<AdminCommandStore>): Promise<void> {
@@ -260,14 +251,8 @@ async function guardUpload(options: AdminExtensionOptions, context: UploadContex
   Object.assign(app.scratch(), { before: state, rules: state, request });
 }
 
-/** 只写附表的路径上推送之前：只按规则判，字段规则由调用方的命令入口核对过。推送主干的根不判（平台的 `protected_ref` 已判过）。 */
-async function sideUploadRules(options: AdminExtensionOptions, context: UploadContext<AdminAppStore>): Promise<void> {
-  const { command, trunk } = context;
-  if (command.ref !== trunk) await uploadRules(options, context, adminUploadOf(command));
-}
-
 /** {@link uploadChainRules} 读写的范围：Admin 存储、平台的读取、分区与上传者。 */
-export interface UploadRuleScope {
+interface UploadRuleScope {
   readonly app: AdminAppStore;
   readonly reads: UploadRuleReads;
   readonly partition: TeamCommitPartition;
@@ -275,7 +260,7 @@ export interface UploadRuleScope {
 }
 
 /**
- * 上传的配额与版本链（F5 第 8、9 步，扩展的 `beforeUpload` 与阶段 C 命令入口的守卫预检共用一份）：先按命令里还不存在的版本判配额，再核对
+ * 上传的配额与版本链（F5 第 8、9 步）：先按命令里还不存在的版本判配额，再核对
  * 版本链（普通版本、父链、同一 ID 换内容、作者、只能接管本分支路径上的版本、清单与前像）。只读、什么都不写；拒绝是扩展的拒绝
  * （`ext:<Admin 错误码>`）。
  *
@@ -283,7 +268,7 @@ export interface UploadRuleScope {
  * @param scope - 见 {@link UploadRuleScope}
  * @param upload - 预期的分支头（首次推送是声明的起点）与版本链
  */
-export async function uploadChainRules(
+async function uploadChainRules(
   options: Pick<AdminExtensionOptions, 'quota'>,
   scope: UploadRuleScope,
   upload: { readonly expectedHead: string; readonly commits: Commit[] }
@@ -392,7 +377,7 @@ async function mergeBlockers(
  * 当前预览的 Admin 检查有几条：清单规则的结果由预览绑定的主干头与数据模式版本定，读 `candidate_meta` 里存下的。两种情形照写附表的同一份算法
  * 当场算：
  * - 同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并，X9）；
- * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算（同阶段 C 的合并）。
+ * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算。
  */
 async function adminChecksCount(
   options: AdminExtensionOptions,
@@ -443,7 +428,7 @@ async function holdSource(
 }
 
 /**
- * 推送要改的变更请求与推送之前读到的对得上：读过之后又多了一条、或审核中的换了一条时整笔重来（同阶段 C 的命令入口），不按过时的状态拼结果
+ * 推送要改的变更请求与推送之前读到的对得上：读过之后又多了一条、或审核中的换了一条时整笔重来，不按过时的状态拼结果
  * 与通知。
  */
 function demandSamePulls(
@@ -501,17 +486,6 @@ async function finishOnPlatform(
   return { output: await finishCommand(context, input) };
 }
 
-/** 只写附表的路径上命令写完之后：附表，最后是用量；重新打开讨论与收尾由调用方做。 */
-async function sideDataOnly(
-  options: AdminExtensionOptions,
-  context: TeamCommandHookContext<AdminAppStore>,
-  event: TeamCommandEvent
-): Promise<void> {
-  if (await isTrunkUpload(context, event)) return;
-  const { accrued } = await writeSideData(options, context, event, touches => replacePulls(context, touches));
-  await addAccrued(context, accrued);
-}
-
 // ———————————————————————————————————————— mapError ————————————————————————————————————————
 
 /** 公开商品的发布触发器（`ZA282`）给出的原因，与现行的说明。 */
@@ -561,7 +535,7 @@ export function adminTeamRules(options: AdminExtensionOptions): TeamServerExtens
  * 平台扩展点上常设的 Admin 扩展（见文件说明）。
  *
  * @param options - 部署级的配额设置与部署注入的特殊业务检查
- * @returns 交给平台命令入口的扩展；阶段 C 的命令入口取它的 `sideData`
+ * @returns 交给平台命令入口的扩展
  *
  * @example
  * ```ts
@@ -572,16 +546,10 @@ export function adminTeamRules(options: AdminExtensionOptions): TeamServerExtens
  * ```
  */
 export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExtension {
-  const rules = adminTeamRules(options);
   return {
-    ...rules,
+    ...adminTeamRules(options),
     beforePullCommand: guardPullCommand,
     beforeUpload: context => guardUpload(options, context),
-    afterCommand: (context, event) => finishOnPlatform(options, context, event),
-    sideData: {
-      ...rules,
-      beforeUpload: context => sideUploadRules(options, context),
-      afterCommand: (context, event) => sideDataOnly(options, context, event)
-    }
+    afterCommand: (context, event) => finishOnPlatform(options, context, event)
   };
 }

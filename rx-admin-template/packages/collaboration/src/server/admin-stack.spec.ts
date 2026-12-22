@@ -8,9 +8,10 @@ import type { Command, Commit, Environment, Identity, Records, Workspace } from 
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
-import { bootstrap, type EngineOptions } from './engine.js';
+import { bootstrap } from './engine.js';
 import { seedMember, setMember } from './memory.testing.js';
 import { defaultQuota } from './quota.js';
+import type { AdminExtensionOptions } from './team-extension.js';
 import { carriesMergedMessage } from './team-rules.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
@@ -27,7 +28,7 @@ const stage = (id: string) => ({ id, name: id, minimum: 1, reviewers: [], after:
 const category = (id: string, name = id): Records => ({ [id]: { entity: 'AssetCategory', fields: { name } } });
 
 /** 一套服务端与发命令的几个动作：管理员是作者，另有一名合并者 `reviewer`。 */
-function scene(options: EngineOptions & { protection?: 'none' | 'review' } = {}) {
+function scene(options: Partial<AdminExtensionOptions> & { protection?: 'none' | 'review' } = {}) {
   const { protection = 'review', ...engine } = options;
   const env = counted();
   const stack = AdminTestStack.create({ ...input, protection }, env, engine);

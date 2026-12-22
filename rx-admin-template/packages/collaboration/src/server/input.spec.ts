@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { CollaborationError } from '../model.js';
 import { diffAssets } from '../schema.testing.js';
-import { commandTypes, parseCommand, systemAuditActions, unauditedCommands } from './input.js';
+import { adminCommandTypes, isTeamCommandType, teamCommandTypes } from '../team-commands/families.js';
+import { commandTypes, parseCommand, parseTeamCommand, systemAuditActions, unauditedCommands } from './input.js';
 
-/** 解析并返回错误码；解析通过时返回 `none`。 */
-function codeOf(value: unknown): string {
+/** 解析并返回错误码；解析通过时返回 `none`。走平台的命令按平台入口的字段规则，其余按 Admin 的命令入口。 */
+function codeOf(value: object): string {
   try {
-    parseCommand(value);
+    if ('type' in value && isTeamCommandType(String(value.type))) parseTeamCommand(value);
+    else parseCommand(value);
   } catch (error) {
     return error instanceof CollaborationError ? error.code : 'unexpected';
   }
@@ -82,9 +84,27 @@ describe('成员与邀请动作不经命令入口（ADMIN-US-290 阶段 M）', (
       expect(() => parseCommand({ type, operationId: 'op', ...fields }), type).toThrow('操作不受支持');
     }
   });
-  it('命令清单里没有这六种，只剩引擎执行的 29 种', () => {
+  it('命令清单里没有这六种，只剩引擎执行的 16 种', () => {
     for (const type of Object.keys(actions)) expect(commandTypes as readonly string[], type).not.toContain(type);
-    expect(commandTypes).toHaveLength(29);
+    expect(commandTypes).toHaveLength(16);
+  });
+});
+
+describe('走平台的命令不经 Admin 的命令入口（ADMIN-US-290 阶段 E2）', () => {
+  const change = { type: 'pr_state', operationId: 'op', prId: 'pr', status: 'review', expectedRevision: 0 };
+  it('命令入口只认 16 种 Admin 自己的命令；走平台的 13 种字段齐全也按不受支持的操作以 invalid 拒绝', () => {
+    expect([...commandTypes].sort()).toEqual([...adminCommandTypes].sort());
+    for (const command of [pr, change, ...teamCommandTypes.map(type => ({ type, operationId: 'op' }))])
+      expect(() => parseCommand(command), command.type).toThrow(
+        expect.objectContaining({ code: 'invalid', message: '操作不受支持', details: {} })
+      );
+  });
+  it('平台的命令入口上由扩展按同一份字段规则核对这 13 种，不认 Admin 自己的命令', () => {
+    expect(parseTeamCommand(change)).toEqual(change);
+    for (const type of teamCommandTypes)
+      expect(() => parseTeamCommand({ type, operationId: 'op', unexpected: true }), type).toThrow('请求字段不合法');
+    for (const type of [...adminCommandTypes, 'bootstrap'])
+      expect(() => parseTeamCommand({ type, operationId: 'op' }), type).toThrow('操作不受支持');
   });
 });
 
@@ -190,13 +210,13 @@ describe('接替登记与首次登记声明原起点的字段（ADMIN-US-256）'
   });
 
   it('首次登记可声明原起点：标识或 null；不声明时补成 null，两种写法解析结果相同；其余多出的字段照旧拒绝', () => {
-    const declared = parseCommand(upload({ name: '调价', base: 'main', originBase: 'older' }));
+    const declared = parseTeamCommand(upload({ name: '调价', base: 'main', originBase: 'older' }));
     expect(declared).toMatchObject({ register: { name: '调价', base: 'main', originBase: 'older' } });
-    const absent = parseCommand(upload({ name: '调价', base: 'main' }));
-    const explicit = parseCommand(upload({ name: '调价', base: 'main', originBase: null }));
+    const absent = parseTeamCommand(upload({ name: '调价', base: 'main' }));
+    const explicit = parseTeamCommand(upload({ name: '调价', base: 'main', originBase: null }));
     expect(absent).toEqual(explicit);
     expect(absent).toMatchObject({ register: { name: '调价', base: 'main', originBase: null } });
-    expect(parseCommand(upload(null))).toMatchObject({ register: null });
+    expect(parseTeamCommand(upload(null))).toMatchObject({ register: null });
     for (const bad of ['', 'a/b', 1, {}])
       expect(codeOf(upload({ name: '调价', base: 'main', originBase: bad })), JSON.stringify(bad)).toBe('invalid');
     expect(codeOf(upload({ name: '调价', base: 'main', originBase: null, extra: 1 }))).toBe('invalid');
@@ -216,7 +236,7 @@ describe('审核命令不带阶段标识（ADMIN-US-263 AC#4，C05 修订第 ②
   };
 
   it('批准与退回修改只收变更请求、合并预览、来源版本、结论、理由与修订号；带阶段标识的请求按多余字段以 invalid 拒绝', () => {
-    expect(parseCommand(review)).toEqual(review);
+    expect(parseTeamCommand(review)).toEqual(review);
     expect(codeOf({ ...review, decision: 'request_changes', candidateId: null, reason: '再核对' })).toBe('none');
     for (const stageId of ['review', 'second', '']) expect(codeOf({ ...review, stageId }), stageId).toBe('invalid');
     expect(codeOf({ ...review, decision: 'request_changes', stageId: 'review' })).toBe('invalid');
@@ -268,17 +288,13 @@ describe('审计事件的全集清单（ADMIN-US-259 步骤一）', () => {
     expect(new Set(commandTypes).size).toBe(commandTypes.length);
     expect(commandTypes).toEqual(
       expect.arrayContaining([
-        'policy',
         'succeed',
         'rename_task',
         'archive_task',
         'restore_task',
         'delete_task',
-        'submit',
-        'merge_branch',
         'subscribe',
-        'read_notice',
-        'merge'
+        'read_notice'
       ])
     );
     // 每一种都过得了「操作受支持」这一关：缺字段时以「请求字段不合法」拒绝，而不是「操作不受支持」
@@ -290,7 +306,7 @@ describe('审计事件的全集清单（ADMIN-US-259 步骤一）', () => {
   it('不写审计的命令只有订阅与标记通知已读，都在命令清单里；不经命令产生的审计动作只有初始化，不在命令清单里', () => {
     expect(unauditedCommands).toEqual(['subscribe', 'read_notice']);
     expect(Object.isFrozen(unauditedCommands)).toBe(true);
-    expect(unauditedCommands.every(type => commandTypes.includes(type))).toBe(true);
+    expect(unauditedCommands.every(type => (commandTypes as readonly string[]).includes(type))).toBe(true);
     expect(systemAuditActions).toEqual(['bootstrap', 'set_quota']);
     expect(Object.isFrozen(systemAuditActions)).toBe(true);
     expect(systemAuditActions.some(action => (commandTypes as readonly string[]).includes(action))).toBe(false);

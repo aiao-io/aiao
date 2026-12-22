@@ -4,9 +4,9 @@ import { conditionRefusals, detailConditions, firstUnmet, type ConditionKey } fr
 import { CollaborationError, type Command, type DataRow, type Identity, type Records } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import type { TeamCommand } from '../team-commands/families.js';
 import { AdminTestStack } from './admin-stack.testing.js';
-import { plan } from './engine.js';
-import { reviewRevision } from './team-rules.js';
+import { reviewRevision, teamGuards } from './team-rules.js';
 
 /**
  * 合并条件清单与服务端拒绝码的矩阵（ADMIN-US-263 AC#2，步骤一）：用读到的团队页与变更请求详情算出合并条件，第一项未满足的条件
@@ -347,13 +347,15 @@ describe('合并条件清单与服务端拒绝码一一对应（ADMIN-US-263 步
     expect(space.state.prs['clash-cr'].candidateId).not.toBe(older);
     expect(firstUnmet(await browserConditions(space, 'clash-cr'))?.key).toBe('conflicts');
     expect(await refusedWith(space, 'clash-cr', { candidateId: older })).toEqual(refused('preview'));
-    // 合并的加载只读命令指明的那份预览，经命令时当前预览不在手里、按没有预览拒绝；整份状态上的预读前校验（`plan()`）里当前预览
+    // 合并的加载只读命令指明的那份预览，经命令时当前预览不在手里、按没有预览拒绝；守卫在整份状态上判（`teamGuards()`）时当前预览
     // 在手里，核对命令指的就是它仍排在冲突之前
     const planned = await refusal(() =>
-      plan(space.state, bing, {
-        operationId: 'pre-check',
-        ...mergeCommand(space, 'clash-cr', { candidateId: older })
-      } as Command)
+      teamGuards(
+        space.state,
+        bing,
+        { operationId: 'pre-check', ...mergeCommand(space, 'clash-cr', { candidateId: older }) } as TeamCommand,
+        {}
+      )
     );
     expect({ code: planned.code, message: planned.message, details: planned.details }).toEqual(refused('preview'));
 

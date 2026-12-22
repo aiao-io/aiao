@@ -2,12 +2,10 @@
  * @fileoverview 新预览要读历史的部分（ADMIN-US-290 阶段 E2，构建计划 X9、T20）：接替过的分支「覆盖了主干的更新」的标注（ADMIN-US-257），与
  * 锚定的记录在新结果里变了而重新打开的必须处理讨论。
  *
- * {@link previewHistoryOf} 在平台的 `afterCommand` 里算：版本、主干内容与候选的增量都从 `TeamHookReads` 读，在命令的同一个事务里，不必像
- * 阶段 C 的命令入口那样在调平台之前另算一遍（`lifted-commands.ts` 的 `prepareHistory()` 与 `oneStepPreview()`）。两边的规则相同，
- * `team-history.spec.ts` 在同一段历史上逐项比对。只读分支改到的记录与锚定的记录，成本与原起点（或讨论解决时的预览）以来的主干版本数和
+ * {@link previewHistoryOf} 在平台的 `afterCommand` 里算：版本、主干内容与候选的增量都从 `TeamHookReads` 读，在命令的同一个事务里。只读分支改到的记录与锚定的记录，成本与原起点（或讨论解决时的预览）以来的主干版本数和
  * 改动量有关，与共享记录总数无关。
  *
- * {@link traceOf} 是引擎那一侧的读法（生成合并预览与接替登记共用），从 `merge-inputs.ts` 移来。
+ * {@link traceOf} 是接替登记那一侧的读法：从引擎的提交存储读同一段主干历史。
  */
 import type { TeamCandidate, TeamRecordKey } from '@aiao/rx-plugin-team';
 import type { TeamCommitPartition, TeamHookReads, TeamRecord, TeamRecordDelta } from '@aiao/rx-plugin-team/server';
@@ -16,7 +14,7 @@ import type { ChangeSet, CommitMeta, Records, SchemaManifest, Thread } from '../
 import { overridesOf, type MainStep, type OverrideMark } from '../overrides.js';
 import { canonical, rowAt } from '../records.js';
 import { systemFieldOf } from '../schema.js';
-import type { MergeInputs } from './plan.js';
+import type { OverrideTrace } from './plan.js';
 import type { CommitStore } from './store.js';
 import type { TeamTaskRow } from './team-app-store.js';
 import type { TeamCandidateMade } from './team-events.js';
@@ -53,7 +51,7 @@ function mainSteps(
 }
 
 /**
- * 覆盖标注的输入（ADMIN-US-257 步骤三，生成合并预览与接替登记共用）：沿主干第一父链从起点走到原起点，取这一段各版本对改动过记录的变更，由新到旧反向应用到起点时的
+ * 接替登记的覆盖标注的输入（ADMIN-US-257 步骤三）：沿主干第一父链从起点走到原起点，取这一段各版本对改动过记录的变更，由新到旧反向应用到起点时的
  * 内容上得出原起点时的内容。只读这一段与这些记录，成本与两个起点之间的版本数和改动量有关。原起点不在这条链上时为 null（不标注）。
  *
  * @param store - 提交的存储
@@ -69,7 +67,7 @@ export async function traceOf(
   origin: string,
   atBase: Records,
   touched: readonly string[]
-): Promise<MergeInputs['trace']> {
+): Promise<OverrideTrace | null> {
   const segment = await store.path(base, origin);
   if (!segment.reached) return null;
   const ids = segment.links.map(link => link.id);
@@ -117,7 +115,6 @@ const isAnchored = <T extends Pick<Thread, 'required' | 'resolved' | 'candidateI
 
 /**
  * 新预览要不要读历史（见 {@link previewHistoryOf}）：来源分支接替过（原起点不是起点），或这条变更请求有已解决、锚定到记录的必须处理讨论。
- * 扩展与阶段 C 的命令入口用同一份判断决定要不要先算。
  *
  * @param task - 来源分支
  * @param threads - 这条变更请求上的讨论

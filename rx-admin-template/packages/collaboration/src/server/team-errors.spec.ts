@@ -16,7 +16,6 @@ import {
   adminMessages,
   adminRefusal,
   extensionAdminCodes,
-  liftedCommandTypes,
   teamProblemTable,
   type TeamRefusalFacts
 } from './team-errors.js';
@@ -353,25 +352,5 @@ describe('扩展的拒绝（ext:）', () => {
     expect(adminRefusal('diverged', '此分支已分叉，请另存为新分支', { remoteHead: 'h' }).code).toBe('conflict');
     expect(adminRefusal('idempotency', '相同版本 ID 不能修改内容或作者').code).toBe('conflict');
     expect(adminRefusal('forbidden', '当前用户没有操作权限').code).toBe('forbidden');
-  });
-});
-
-describe('命令清单', () => {
-  it('十三种上移命令', () => {
-    expect(liftedCommandTypes).toEqual([
-      'upload',
-      'pr',
-      'submit',
-      'merge_branch',
-      'pr_state',
-      'candidate',
-      'review',
-      'dismiss',
-      'merge',
-      'approve_merge',
-      'auto_merge',
-      'policy',
-      'schema'
-    ]);
   });
 });

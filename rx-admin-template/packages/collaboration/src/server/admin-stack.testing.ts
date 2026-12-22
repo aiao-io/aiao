@@ -47,13 +47,14 @@ import {
   reportedRecords,
   type TeamReplyFact
 } from '../team-commands/errors.js';
-import { isTeamCommandType, type TeamCommand } from '../team-commands/families.js';
+import type { AdminCommand, TeamCommand } from '../team-commands/families.js';
 import { taskRef, teamRequestOf, type TeamCommandRequest, type TeamRequestFacts } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
 import { authorize } from './access.js';
 import { commitStoreOf } from './admin-desk.testing.js';
+import { isTeamCommand } from './command-driver.js';
 import { stepOperationId } from './encoding.js';
-import { bootstrap, settle, type EngineOptions } from './engine.js';
+import { bootstrap, settle } from './engine.js';
 import { MemoryCommitStore } from './memory.testing.js';
 import type { WriterContext } from './pg-workspace.js';
 import { noEffects, type Effects, type NewCommit } from './plan.js';
@@ -74,7 +75,7 @@ import {
   type AdminCommandStore,
   type TxScratch
 } from './team-app-store.js';
-import { adminTeamExtension, type AdminTeamExtension } from './team-extension.js';
+import { adminTeamExtension, type AdminExtensionOptions, type AdminTeamExtension } from './team-extension.js';
 import { pullRequestOf, ruleStateOf, schemaGuards } from './team-rules.js';
 import { teamSchemaOf } from './team-schema.js';
 import { sideDataExtension } from './team-side-data.testing.js';
@@ -83,7 +84,6 @@ import { WorkspaceReads } from './workspace-reads.testing.js';
 /** 登记数据模式的命令。 */
 type SchemaCommand = Extract<Command, { type: 'schema' }>;
 /** 走平台的命令。 */
-const isTeamCommand = (command: Command): command is TeamCommand => isTeamCommandType(command.type);
 /** 两份内容不同（键的先后不算）。 */
 const differs = (a: unknown, b: unknown) => canonical(a) !== canonical(b);
 
@@ -179,7 +179,7 @@ interface AdminTurn {
  * ```
  */
 export class AdminTestStack extends WorkspaceReads {
-  readonly #options: EngineOptions;
+  readonly #options: Partial<AdminExtensionOptions>;
   readonly #extension: AdminTeamExtension;
   /** 主干的根与数据模式写进平台；第一条命令等它 */
   readonly #opened: Promise<void>;
@@ -220,7 +220,7 @@ export class AdminTestStack extends WorkspaceReads {
     return this.database.scratch.before;
   }
 
-  private constructor(state: Workspace, root: Commit, now: number, options: EngineOptions) {
+  private constructor(state: Workspace, root: Commit, now: number, options: Partial<AdminExtensionOptions>) {
     super();
     const quota = options.quota ?? defaultQuota;
     this.state = state;
@@ -249,10 +249,14 @@ export class AdminTestStack extends WorkspaceReads {
    *
    * @param input - 初始化的参数，同 `bootstrap()`
    * @param env - 初始化的时刻与标识
-   * @param options - 部署注入的特殊业务检查与配额设置，对两种命令都生效
+   * @param options - 部署注入的特殊业务检查（只有平台的合并预览用）与配额设置（两种命令都用）
    * @returns 工作台
    */
-  static create(input: Parameters<typeof bootstrap>[0], env: Environment, options: EngineOptions = {}): AdminTestStack {
+  static create(
+    input: Parameters<typeof bootstrap>[0],
+    env: Environment,
+    options: Partial<AdminExtensionOptions> = {}
+  ): AdminTestStack {
     const { state, root } = bootstrap(input, env);
     return new AdminTestStack(state, root, env.now, options);
   }
@@ -539,7 +543,7 @@ export class AdminTestStack extends WorkspaceReads {
   // ———————————————————————————————————————— Admin 自己的命令 ————————————————————————————————————————
 
   /** 在平台的一个事务里由 Admin 引擎执行，同 `repository.ts` 的 `execute()`。 */
-  async #decide(user: Identity, command: Command, env: Environment): Promise<Record<string, unknown>> {
+  async #decide(user: Identity, command: AdminCommand, env: Environment): Promise<Record<string, unknown>> {
     const written: TaskComparison[] = [];
     const context = {
       actorId: user.id,
@@ -556,7 +560,7 @@ export class AdminTestStack extends WorkspaceReads {
           return this.#save(turn, changes, effects, now);
         }
       };
-      return runCommand(store, user, command, env, this.#options);
+      return runCommand(store, user, command, env, { quota: this.#options.quota ?? defaultQuota });
     });
     // 接替比对不在 Admin 的内存表里（平台的钩子用不到），事务提交之后由这里留着
     for (const item of written)

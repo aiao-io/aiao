@@ -5,7 +5,6 @@ import pg from 'pg';
 import { demand } from '../model.js';
 import { compositeHandler } from './composite-handler.js';
 import { assertPublicKey, assertServiceConnection, quotaSettings } from './config.js';
-import type { EngineOptions } from './engine.js';
 import { bodyLimit, commandHandler, type CommandHandler } from './handler.js';
 import { authProbe, databaseProbe, healthCheck } from './health.js';
 import {
@@ -18,7 +17,7 @@ import {
 } from './identity.js';
 import { CollaborationRepository } from './repository.js';
 import { adminTeamDatabase } from './team-database.js';
-import { adminTeamExtension } from './team-extension.js';
+import { adminTeamExtension, type AdminExtensionOptions } from './team-extension.js';
 
 /**
  * 连接池设置：连接数上限、取连接的最长等待（超时即按「连接池耗尽」返回可重试的 503，见 `repository.ts`）与空闲连接的回收时间。
@@ -66,12 +65,12 @@ export interface CollaborationRuntime {
   rules: TokenRules;
 }
 /**
- * 装配时的扩展：引擎扩展（特殊业务检查，Admin 与平台两侧用同一份）、取 JWKS、探测 Auth、读公开目录与投递错误报告用的 fetch（测试注入），
+ * 装配时的扩展：引擎扩展（特殊业务检查，交给平台事务里的 Admin 扩展）、取 JWKS、探测 Auth、读公开目录与投递错误报告用的 fetch（测试注入），
  * 以及错误上报器。
  * 不给 `reporter` 时按环境建（`@aiao/error-reporting` 的 `createErrorReporter`：控制台日志汇，配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器）。
  */
 export interface RuntimeOptions {
-  engine?: EngineOptions;
+  engine?: Pick<AdminExtensionOptions, 'checks'>;
   fetch?: typeof globalThis.fetch;
   reporter?: ErrorReporter;
 }
@@ -91,7 +90,7 @@ export interface RuntimeOptions {
  * （`GET /catalog/manifest`、`GET /catalog/snapshot`，以公开 key 读，见 `catalog-snapshot.ts`）；未处理错误与连接池错误经上报器脱敏后上报（`@aiao/error-reporting`）。
  *
  * 处理函数是组合入口（`composite-handler.ts`，ADMIN-US-290 阶段 E2）：`/teams` 之下是平台的命令入口，挂着 Admin 的常设扩展
- * （`team-extension.ts`），其余是 Admin 的命令入口。两侧共用连接池、令牌校验规则、来源白名单、请求体上限、配额设置、特殊业务检查与上报器；
+ * （`team-extension.ts`），其余是 Admin 的命令入口。两侧共用连接池、令牌校验规则、来源白名单、请求体上限、配额设置与上报器；
  * 入口的路径前缀只由组合入口去掉。
  */
 export function collaborationRuntime(
@@ -127,7 +126,7 @@ export function collaborationRuntime(
   pool.on('error', error => void report(error, 'pool', null));
   const onError = (error: unknown, request: RequestContext) => report(error, 'request', request);
   const admin = commandHandler({
-    repository: new CollaborationRepository(pool, { ...options.engine, quota }),
+    repository: new CollaborationRepository(pool, { quota }),
     identities: createIdentities({ rules, fetch: options.fetch }),
     origins,
     publicConfig: { supabaseUrl: publicUrl, supabaseKey, quota },
@@ -144,11 +143,10 @@ export function collaborationRuntime(
       }
     })
   });
-  const checks = options.engine?.checks;
   // 不给默认的合并规则：工作台与它的主干保护由部署的初始化写下，平台不替成员登记
   const team = teamCommitHandler({
     database: adminTeamDatabase(pool, { onClientError: error => void report(error, 'pool', null) }),
-    extension: adminTeamExtension({ quota, ...(checks === undefined ? {} : { checks }) }),
+    extension: adminTeamExtension({ ...options.engine, quota }),
     verifier: createSupabaseJwtVerifier({ rules, fetch: options.fetch }),
     origins,
     bodyLimit,

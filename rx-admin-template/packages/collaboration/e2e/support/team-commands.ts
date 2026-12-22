@@ -7,7 +7,7 @@ import { CollaborationError, type Command } from '../../src/model.js';
 import { supabaseReadSource } from '../../src/read-source.js';
 import { CollaborationReader, type WorkspaceEntry } from '../../src/reader.js';
 import { namespaceOf } from '../../src/schema.js';
-import { parseCommand } from '../../src/server/input.js';
+import { parseTeamCommand } from '../../src/server/input.js';
 import { adminMessages, teamCodeTable, type TransportOutcome } from '../../src/team-commands/errors.js';
 import { isTeamCommandType } from '../../src/team-commands/families.js';
 import { requestFingerprint, taskRef, type TeamCommandRequest } from '../../src/team-commands/request.js';
@@ -299,7 +299,7 @@ export async function teamCall(
   const at = { ...workspace, name: workspace.appId };
   try {
     // 服务端收到的是 JSON：没有取值的键不在里面
-    const received = parseCommand(JSON.parse(JSON.stringify(command)));
+    const received = parseTeamCommand(JSON.parse(JSON.stringify(command)));
     const request = await requestFor(caller, workspace, received, () => translate(caller, route, at, received));
     const answer = route.send(at, received, request);
     return { status: 200, body: await (isBlindApproval(received) ? answer.catch(missingPreview) : answer) };

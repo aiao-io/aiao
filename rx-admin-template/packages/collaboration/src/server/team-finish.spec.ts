@@ -45,7 +45,7 @@ interface GoldenStep {
   readonly notifications?: readonly { readonly kind: string; readonly details: object }[];
   readonly audit?: readonly { readonly action: string; readonly event: { readonly details: object } }[];
 }
-const golden = JSON.parse(readFileSync(new URL('./lifted-commands.golden.json', import.meta.url), 'utf8')) as Record<
+const golden = JSON.parse(readFileSync(new URL('./team-commands.golden.json', import.meta.url), 'utf8')) as Record<
   string,
   GoldenStep[]
 >;

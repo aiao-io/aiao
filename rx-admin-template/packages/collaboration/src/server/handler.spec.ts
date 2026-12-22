@@ -177,9 +177,10 @@ describe('fetch 风格的命令处理函数', () => {
       changes: diffAssets({}, records)
     });
     const body = JSON.stringify({
-      type: 'upload',
-      register: null,
+      type: 'fork',
       operationId: 'op',
+      id: 'copy',
+      name: 'Copy',
       taskId: 'task',
       expectedHead: 'root',
       commits: [big]
@@ -193,8 +194,8 @@ describe('fetch 风格的命令处理函数', () => {
       'team',
       'assets',
       expect.objectContaining({
-        type: 'upload',
-        register: null,
+        type: 'fork',
+        id: 'copy',
         commits: [expect.objectContaining({ commitId: 'big' })]
       })
     );

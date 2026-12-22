@@ -12,7 +12,7 @@ import { collaborationEnglish } from '../messages.js';
 import { CollaborationError, type DataRow, type Stage, type Value } from '../model.js';
 import { planningSchema } from '../planning.testing.js';
 import { assetSchema } from '../schema.testing.js';
-import { parseCommand } from '../server/input.js';
+import { parseTeamCommand } from '../server/input.js';
 import type { FinishedPullCommand } from '../server/team-finish.js';
 import { forcedRequestOf } from '../server/team-guards.testing.js';
 import { teamSchemaOf } from '../server/team-schema.js';
@@ -45,7 +45,7 @@ interface GoldenStep {
   readonly body: { readonly error: string; readonly message: string; readonly details: Record<string, unknown> };
 }
 const golden = JSON.parse(
-  readFileSync(new URL('../server/lifted-commands.golden.json', import.meta.url), 'utf8')
+  readFileSync(new URL('../server/team-commands.golden.json', import.meta.url), 'utf8')
 ) as Record<string, readonly GoldenStep[]>;
 /** 金样里一步拒绝的错误码、说明与详情；步名不唯一或没有时报错。 */
 function goldenRefusal(name: string) {
@@ -321,7 +321,7 @@ describe('平台的请求体解析先于 Admin 的守卫拒绝的几步：与金
     ['a prerequisite listed after its stage', policy([stage('a', 1, ['b']), stage('b', 1)])],
     ['approval without a preview id', review]
   ])('%s', async (step, command) => {
-    const parsed = parseCommand(JSON.parse(JSON.stringify(command))) as typeof command;
+    const parsed = parseTeamCommand(JSON.parse(JSON.stringify(command))) as typeof command;
     expect(await refusalOf(parsed)).toEqual(goldenRefusal(step));
     // 不经翻译、直接调平台入口的客户端：平台的解析拒绝同一个请求，换出来的也是这一句
     const forced = await forcedRequestOf(parsed, {});

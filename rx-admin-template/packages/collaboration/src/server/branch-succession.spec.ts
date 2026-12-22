@@ -18,7 +18,7 @@ import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
 import { auditPr } from './engine.js';
-import { parseCommand } from './input.js';
+import { parseTeamCommand } from './input.js';
 import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
@@ -55,7 +55,7 @@ async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace
 }
 /** 把一个工作台此刻的状态与历史交给只跑引擎的工作区：引擎的加载器读了什么、锁了什么只有它记。 */
 function engineOf(state: Workspace): MemoryWorkspace {
-  const workspace = new MemoryWorkspace(structuredClone(state), {}, space(state).store);
+  const workspace = new MemoryWorkspace(structuredClone(state), space(state).store);
   spaces.set(workspace.state, workspace);
   return workspace;
 }
@@ -624,7 +624,7 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     };
     const accepted = await act(state, legacyCommand, owner, 'legacy-operation');
     expect(state.tasks.legacy.originBase).toBeNull();
-    const normalized = parseCommand({
+    const normalized = parseTeamCommand({
       ...legacyCommand,
       operationId: 'legacy-operation',
       commits: [JSON.parse(JSON.stringify(legacyCommit)) as unknown]
