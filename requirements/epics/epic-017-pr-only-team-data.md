@@ -27,7 +27,7 @@ owner: jimmy
 - **日志同步不替代提交图。** 日志同步按行传最终状态，不保留提交 ID、父链与原作者，也表达不了「只有合并能改共享数据」；同一个实体不同时走日志同步与提交交换（epic-015 非目标）。仅经 PR 的实体与直写实体可以在同一个部署里并存，各走各的通道（[Admin D-36](../../rx-admin-template/requirements/decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读)）；把主干上公开的记录写进只读投影、再经日志同步下行，是合并的只读下游，不算第二条写通道。
 - **服务端权威。** 共享数据、共享头与合并审计只在服务端事务里写；本地判定只是快速失败。
 - **规则以 Admin 协作契约的现行版本与下一版规则为准。** 现行版本 C01～C06 是 Admin 已交付的行为；[下一版规则](../../rx-admin-template/requirements/collaboration-contract.md#下一版规则)修订 C01～C06（C02、C03、C05 按 Admin D-15、D-16、D-19、D-20）并新增 C07～C11，随 Admin 对应故事交付生效。平台故事按验收时契约的生效版本取规则；审核绑定合并预览、审核聚合与共享数据唯一写入口（C04～C06）不被便捷入口放宽（Admin D-19）。[ADMIN-US-264](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-264-keep-approvals-on-clean-advance.md) 的「保留已有批准」是按空间显式开启、默认关闭的选项（D-19），平台化时同样只作选项、不作默认。
-- **Admin 不等平台。** Admin 仅经 PR 的实体只走提交交换 + 服务端权威合并（[Admin 决策](../../rx-admin-template/requirements/decisions.md#d-14单一数据通道) D-14；D-36 把它修订为按实体定写入模式，直写实体另走日志同步），协作私有包按同步工作台重做蓝图继续演进；本 Epic 的故事不是 Admin 的前置。owner 2026-12-18 已决定迁移：平台交付之后由 Admin 改用平台包（[ADMIN-US-290](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)），在那之前协作包照常演进。
+- **Admin 不等平台。** Admin 仅经 PR 的实体只走提交交换 + 服务端权威合并（[Admin 决策](../../rx-admin-template/requirements/decisions.md#d-14单一数据通道) D-14；D-36 把它修订为按实体定写入模式，直写实体另走日志同步），协作私有包按同步工作台重做蓝图继续演进；本 Epic 的故事不是 Admin 的前置。owner 2026-12-18 已决定迁移：平台交付之后由 Admin 改用平台包（[ADMIN-US-290](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)，已交付）。
 - **迁移成本随 Admin 下一版规则增长。** 平台化今天要承接的是 C01～C06；Admin 下一版规则落地后，迁移面还包括 C07～C11（同步词汇与计量、空间与角色、分支生命周期与可见性、主干保护与直接推送、工作树），以及接替（D-20）、合并预览惰性重算与批准的阶段归入（D-19）、自助建空间的定义者函数（D-21）与个人空间。这些先落在 Admin 私有协作包里，每多交付一条，迁到平台的工作量只增不减；协作包提交通道的字段类型限制也随之带入（Admin 由 ADMIN-US-246 在启动期报出）。三条平台故事（US-321、US-322、US-239）不因此改变范围，迁移面在每条开工时按契约的生效版本重新评审。
 - **迁移面的平台缺口单列十条故事。** 迁移评审（Admin [D-42](../../rx-admin-template/requirements/decisions.md#d-42协作服务端迁到平台的做法)）核对：Admin 协作包的 35 种命令里 19 种归平台、16 种是产品功能，两部分共用一次加载、一套锁与一种合并形状，平台只交付 C01～C06 时 Admin 删不掉引擎。owner 2026-12-19 定：必须在平台事务里成立的规则归平台（压缩合并、审批阶段前置、组合命令、预览生命周期、schema 部署登记与检查、只读查询、实时），平台另给事务内扩展点，Admin 的分支登记、转交、接替记录、讨论、通知、配额、完整审计、目录与订单作为扩展挂上去；授权函数归应用，平台拆开授权快照。这些登记为 US-334～US-343。决策 3「平台给默认、应用可配」与 C04～C06 不放宽照旧适用：新增的选项（压缩合并、阶段前置、成员规则、关掉成员会话登记）不设时保持今天的行为。
 
@@ -77,7 +77,7 @@ owner: jimmy
 
 2026-12-18 owner 决定把 Admin 协作包的服务端迁到平台（US-321、US-322 解锁条件的第二条），三条一并解锁，同日冻结下一节的三项决策。顺序是 US-239 → US-321 → US-322；平台交付之后由 Admin 另立故事迁移。
 
-三条故事都已交付（US-239、US-321、US-322）。Admin 改用平台包由 Admin 的 [ADMIN-US-290](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 承接；迁移评审列出的平台缺口按 owner 2026-12-19 的决定（Admin [D-42](../../rx-admin-template/requirements/decisions.md#d-42协作服务端迁到平台的做法)）登记为 US-334～US-343，十条也已全部交付，本 Epic 关闭。交付顺序：US-334、US-335、US-341 先做（解锁 Admin 阶段 A 与 M），再做 US-336～US-340（解锁阶段 C），最后 US-342、US-343（解锁阶段 E1、E2）。Admin 一侧剩余的阶段见 [roadmap](../roadmap.md#在做)。
+三条故事都已交付（US-239、US-321、US-322）。Admin 改用平台包由 Admin 的 [ADMIN-US-290](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 承接；迁移评审列出的平台缺口按 owner 2026-12-19 的决定（Admin [D-42](../../rx-admin-template/requirements/decisions.md#d-42协作服务端迁到平台的做法)）登记为 US-334～US-343，十条也已全部交付，本 Epic 关闭。交付顺序：US-334、US-335、US-341 先做（解锁 Admin 阶段 A 与 M），再做 US-336～US-340（解锁阶段 C），最后 US-342、US-343（解锁阶段 E1、E2）。Admin 一侧的六个阶段随 ADMIN-US-290 全部交付。
 
 ## 已冻结的决策
 

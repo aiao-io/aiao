@@ -2,12 +2,12 @@
 
 当前在本仓库孵化 Angular / React / Vue 三端模板，未来独立导出暂不进入实施批次。状态见 [status-overview](status-overview.md)，不在本页维护第二份状态。
 
-## 当前状态：首批 30 条与混合写入 10 条已交付；下一批 51 条交付 46 条，5 条按 D-38 撤回并归档；迁到平台 1 条进行中
+## 当前状态：首批 30 条与混合写入 10 条已交付；下一批 51 条交付 46 条，5 条按 D-38 撤回并归档；迁到平台 1 条已交付
 
 首批 30 条 `ADMIN-*` 故事都已 `Done`；下一批见[同步、空间与分支体验重做](#同步空间与分支体验重做)。部署与真实邮件相关的验收按 [D-12](decisions.md#d-12验收环境用本地自托管-supabase) 在本地自托管 Supabase 预演栈上完成，示例实体替换按 [D-13](decisions.md#d-13示例实体替换用-planning-夹具验收) 用 planning 夹具验收。之后要做的不是故事的关闭条件：
 
 - **上云**：产品尚未部署到托管 Supabase。上线复验按 [D-39](decisions.md#d-39上线复验改为在本地预演栈上验证admin-us-270) 已在本地预演栈上完成（[ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md)）；真正部署时只剩托管环境才有的事项，按[部署手册](../deploy/README.md)「上线前在真实环境要做的事」逐项做（托管 SMTP 与发件域名、静态托管、监控告警、备份与 PITR 等），不重开已交付的故事。
-- **协作服务端迁到平台**：平台 epic-017 的 US-239 / US-321 / US-322 已交付（[D-41](decisions.md#d-41协作服务端迁到平台)）；迁移由 [ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 承接，做法按 [D-42](decisions.md#d-42协作服务端迁到平台的做法)：平台先补十处缺口（根 US-334～US-343），协作包按阶段 A（安装集与授权来源）→ M（成员与邀请）→ C（存储与引擎）→ E1（实时）→ E2（客户端）→ F（收尾）改用平台包（根 [roadmap](../../requirements/roadmap.md#在做)），详见下文[协作后端收敛与上线](#协作后端收敛与上线)。验签、错误上报、SQL 模板与开发配套已先抽成公共包（根 epic-018），协作包同 PR 改用。
+- **协作服务端迁到平台**：平台 epic-017 的 US-239 / US-321 / US-322 已交付（[D-41](decisions.md#d-41协作服务端迁到平台)）；迁移由 [ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 承接，已交付，做法按 [D-42](decisions.md#d-42协作服务端迁到平台的做法)：平台先补十处缺口（根 US-334～US-343），协作包按阶段 A（安装集与授权来源）→ M（成员与邀请）→ C（存储与引擎）→ E1（实时）→ E2（客户端）→ F（收尾）改用平台包，详见下文[协作后端收敛与上线](#协作后端收敛与上线)。验签、错误上报、SQL 模板与开发配套已先抽成公共包（根 epic-018），协作包同 PR 改用。
 - **三端放行**：改协作包、三端宿主或全栈用例的 PR，以 CI 上 Angular、React、Vue 三端分片（含 `-en`）与三端比对一起放行（[D-40](decisions.md#d-40恢复三端放行) 第 2 项）。D-30 期间 `Done` 的故事已在 Angular 与 Vue 上补跑全栈用例、三端通过（根 roadmap 批次 23 主线第 1 步），逐条见[验收台账](verification-report.md#三端补验d-40)。
 - **混合写入与访客读取**：[D-36](decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 立项的 9 条故事与之后追加的用户端同步优化（ADMIN-US-288）都已交付（其中用户端的 3 条与管理端订单管理的 1 条来自 D-36 在 2026-12-12 的修订），顺序与后续的基准见[混合写入与访客读取](#混合写入与访客读取)。
 - **公开商品发布闭环与用户端更新时效**：核心链路已经由 ADMIN-US-282、ADMIN-US-283 与 ADMIN-US-288 交付。后续作为交付后收口候选，先确认工作台数据主干与 Git `main` 的边界、默认 60 秒时效、部署环境绑定、公开字段安全和同步失败监控，不因这项候选重开已交付故事。详见[后续方向](future-requirements.md#公开商品发布闭环与用户端更新时效)。
@@ -191,7 +191,7 @@ ADMIN-US-267 在 ADMIN-US-246、ADMIN-US-247 交付与 ADMIN-US-268 收窄后的
 
 ### 协作服务端迁到平台
 
-[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 把成员与邀请、提交交换、数据 PR 与工作台交给 `@aiao/rx-plugin-team`，协作包只留分支登记、转交、接替记录、讨论、通知、配额、审计、目录与订单这些扩展（[D-42](decisions.md#d-42协作服务端迁到平台的做法)）。平台前置在根 epic-017 下，平台前置已全部交付，阶段如下：
+[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 把成员与邀请、提交交换、数据 PR 与工作台交给 `@aiao/rx-plugin-team`，协作包只留分支登记、转交、接替记录、讨论、通知、配额、审计、目录与订单这些扩展（[D-42](decisions.md#d-42协作服务端迁到平台的做法)）。平台前置在根 epic-017 下，已全部交付；六个阶段都已交付：
 
 | 阶段 | 范围                                                     | 平台前置                | 关闭条件                                           |
 | ---- | -------------------------------------------------------- | ----------------------- | -------------------------------------------------- |
