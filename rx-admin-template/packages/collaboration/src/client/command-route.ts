@@ -14,9 +14,7 @@ import {
   type TeamCommitUploadRequest,
   type TeamPullClient,
   type TeamPullClientOptions,
-  type TeamPullCommandOptions,
   type TeamPullView,
-  type TeamResolution,
   type TeamWorkbench
 } from '@aiao/rx-plugin-team';
 import { parseCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
@@ -29,6 +27,7 @@ import {
   adminErrorOf,
   adminMessages,
   replyFactsNeeded,
+  reportedRecords,
   type TeamReplyFact,
   type TeamReplyFacts,
   type TransportOutcome
@@ -45,28 +44,13 @@ import { adminResultOf } from '../team-commands/result.js';
 import type { CollaborationApi } from './api.js';
 import { adminTeamFetch, type AdminTeamFetch } from './team-transport.js';
 
-/** 变更请求的原子转换要带的（平台后续 P-E5，形状照构建计划 §2）：合入之后换成平台自己的类型。 */
-export interface TeamPullTransitionRequest extends TeamPullCommandOptions {
-  /** 转成哪个状态：待审核、草稿或关闭 */
-  readonly to: 'review' | 'draft' | 'closed';
-  /** 预期的平台修订号 */
-  readonly expectedRevision: number;
-  readonly title?: string;
-  readonly description?: string;
-  readonly resolutions?: readonly TeamResolution[];
-  /** 转为待审核时预期的来源头 */
-  readonly expectedSourceHead?: string;
-}
-
-/**
- * 走平台的命令用到的变更请求客户端：`TeamPullClient` 上的这几个方法，加上平台后续 P-E5 的 `transition()`。P-E5 合入之前
- * `TeamPullClient` 不满足它，接不上线；合入之后就是 `TeamPullClient` 自己。
- */
-export interface TeamPullCommands extends Pick<
+/** 走平台的命令用到的变更请求客户端：`TeamPullClient` 上的这几个方法。 */
+export type TeamPullCommands = Pick<
   TeamPullClient,
   | 'create'
   | 'submit'
   | 'mergeBranch'
+  | 'transition'
   | 'generateCandidate'
   | 'review'
   | 'merge'
@@ -76,16 +60,7 @@ export interface TeamPullCommands extends Pick<
   | 'read'
   | 'workbench'
   | 'receipt'
-> {
-  /**
-   * 一步把变更请求转成某个状态（重开、改标题与说明、转草稿或待审核、生成预览、关闭）。
-   *
-   * @param partition - 工作台
-   * @param pullId - 变更请求标识
-   * @param request - 见 {@link TeamPullTransitionRequest}
-   */
-  transition(partition: TeamCommitPartition, pullId: string, request: TeamPullTransitionRequest): Promise<object>;
-}
+>;
 
 /** {@link CommandRoute} 的装配项。 */
 export interface CommandRouteOptions {
@@ -94,7 +69,7 @@ export interface CommandRouteOptions {
   /** 只读投影：Admin 自己的回执，以及翻译请求、换错误时要按标识读的几项 */
   readonly reads: Pick<
     CollaborationReader,
-    'receipt' | 'refHead' | 'pullRequest' | 'candidateSummary' | 'reviewBranch'
+    'receipt' | 'refHead' | 'pullRequest' | 'candidateSummary' | 'reviewBranch' | 'issueRecords'
   >;
   /** 当前上下文的标识：账号或工作台切换之后不再发出 */
   readonly context: () => unknown;
@@ -166,10 +141,11 @@ const pullIdOf = (path: string) => decodeURIComponent(path.split('/').at(1) ?? '
 
 // ———————————————————————————————————————— 换错误要读的 ————————————————————————————————————————
 
-/** 平台拒绝了哪条命令，以及从哪里读详情。 */
+/** 平台拒绝了哪条命令、回应了什么，以及从哪里读详情。 */
 interface Refused extends Pick<CommandRouteOptions, 'reads' | 'userId'> {
   readonly workspace: WorkspaceEntry;
   readonly command: TeamCommand;
+  readonly error: TeamCommitError;
 }
 
 /** 被拒的命令针对的变更请求，读此刻的。 */
@@ -200,12 +176,20 @@ async function readExclusion(refused: Refused) {
   return { exclusion: reviewExclusion(found, preview, branch)(userId()) };
 }
 
+/** 一键合并的冲突与检查在哪：工作台此刻的数据模式清单，与平台点到的每条记录的整行（{@link reportedRecords}）。 */
+async function readIssues({ reads, workspace, command, error }: Refused) {
+  if (command.type !== 'merge_branch') throw new Error(`${command.type} does not merge a branch`);
+  return reads.issueRecords(workspace, command.expectedSource, reportedRecords(error, command.type));
+}
+
 /** 平台的回应里没有、要先读的几项各怎么读；几项在同一次读取里的写同一个函数，只读一次。 */
 const replyReads: Readonly<Record<TeamReplyFact, (refused: Refused) => Promise<Omit<TeamReplyFacts, 'command'>>>> = {
   current: readRevision,
   conflictCount: readPreview,
   checks: readPreview,
-  exclusion: readExclusion
+  exclusion: readExclusion,
+  schema: readIssues,
+  records: readIssues
 };
 
 /** 平台已经拒绝、原因要另读才知道却读不到时的说法。 */
@@ -398,7 +382,7 @@ export class CommandRoute {
   ): Promise<CollaborationError> {
     const { reads, userId } = this.options;
     const needed = outcome === 'answered' ? replyFactsNeeded(error, command.type) : [];
-    const refused: Refused = { reads, userId, workspace, command };
+    const refused: Refused = { reads, userId, workspace, command, error };
     const reading = [...new Set(needed.map(fact => replyReads[fact]))].map(read => read(refused));
     const found = await Promise.all(reading).catch((unread: unknown) => {
       throw unreadRefusal(needed, unread);

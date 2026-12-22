@@ -60,7 +60,7 @@ export async function requestFingerprint(command: Command): Promise<string> {
  */
 export const taskRef = (taskId: string) => `tasks/${taskId}`;
 
-/** 平台客户端上的方法：`upload` 在 `TeamCommitClient`，其余在 `TeamPullClient`（`transition` 由平台后续 P-E3 加上）。 */
+/** 平台客户端上的方法：`upload` 在 `TeamCommitClient`，其余在 `TeamPullClient`。 */
 export type TeamCommandCall =
   | 'upload'
   | 'create'
