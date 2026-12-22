@@ -1,6 +1,6 @@
 import { reviewExclusion, stageAssignment } from '../approval.js';
 import { applyChanges, diffRecords } from '../changes.js';
-import { checkMerged, type RecordCheck } from '../checks.js';
+import { checkMerged, extensionChecksOf, type RecordCheck } from '../checks.js';
 import { withFingerprint } from '../commit.js';
 import {
   demand,
@@ -116,15 +116,12 @@ function autoMergePlan(state: Workspace, command: Extract<Command, { type: 'revi
   if (!Object.hasOwn(state.candidates, command.candidateId)) return undefined;
   return mergePlan(state, state.candidates[command.candidateId]);
 }
-/** 扩展检查返回的必须是可存进候选的检查（记录、字段与文案都是文本）；不是说明部署注入的扩展有误，按内部错误处理。 */
+/** 部署注入的特殊业务检查（`checks.ts` 的 {@link extensionChecksOf}）：只看合并结果里与目标版本不同的记录。 */
 function extensionChecks(hook: RecordCheck, schema: SchemaManifest, inputs: MergeInputs, merged: Records): Check[] {
   const changed = inputs.touched
     .filter(id => canonical(rowAt(merged, id)) !== canonical(rowAt(inputs.target, id)))
-    .map(id => ({ id, before: structuredClone(rowAt(inputs.target, id)), after: structuredClone(rowAt(merged, id)) }));
-  const checks = hook({ schema: structuredClone(schema), changed });
-  if (!checks.every(check => [check.recordId, check.field, check.message].every(text => typeof text === 'string')))
-    throw new Error('The record check extension returned malformed checks');
-  return checks.map(({ recordId, field, message }) => ({ recordId, field, message }));
+    .map(id => ({ id, before: rowAt(inputs.target, id), after: rowAt(merged, id) }));
+  return extensionChecksOf(hook, schema, changed);
 }
 /**
  * 合并结果的检查：结构必须符合清单（自定义的整条记录也一样），再按清单定向检查改动过的与受牵连的记录，

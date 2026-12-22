@@ -5,6 +5,7 @@ import {
   checkMessage,
   checkRecords,
   duplicatePlaces,
+  extensionChecksOf,
   type CheckRule,
   type FieldPlace,
   type MergeView
@@ -374,5 +375,29 @@ describe('定向检查与整份检查一致', () => {
     const project: Records = { p2: { entity: 'Project', fields: { title: 'Alpha' } } };
     expect(() => checkMerged(planningSchema, { ...base, touched: ['p2'], merged: project })).toThrow(/not preloaded/);
     expect(isMissing('  ')).toBe(true);
+  });
+});
+
+describe('部署注入的特殊业务检查', () => {
+  const changed = [{ id: 'c', before: undefined, after: category.c }];
+
+  it('拿到的清单与记录是副本，它改不到命令的状态；交回的检查只留记录、字段与说明', () => {
+    const checks = extensionChecksOf(
+      input => {
+        input.changed[0].after = undefined;
+        input.schema.entities.length = 0;
+        return [{ recordId: 'c', field: 'name', message: '不行', extra: 1 } as never];
+      },
+      assetSchema,
+      changed
+    );
+    expect(checks).toEqual([{ recordId: 'c', field: 'name', message: '不行' }]);
+    expect(changed[0].after).toBe(category.c);
+    expect(assetSchema.entities.length).toBeGreaterThan(0);
+  });
+
+  it('交回的检查三项不都是文本：按内部错误处理', () => {
+    const broken = () => [{ recordId: 'c', field: null, message: '不行' } as never];
+    expect(() => extensionChecksOf(broken, assetSchema, changed)).toThrow(/malformed checks/);
   });
 });

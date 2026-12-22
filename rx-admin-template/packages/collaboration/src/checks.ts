@@ -29,6 +29,25 @@ export interface ChangedRecord {
  * 应使用 `messages.ts` 里登记过的中文词条，否则界面直接显示原文。
  */
 export type RecordCheck = (input: { schema: SchemaManifest; changed: readonly ChangedRecord[] }) => Check[];
+/**
+ * 跑一次部署注入的特殊业务检查（内存引擎与平台的扩展共用）：交给它的清单与记录都是副本，它改不到命令的状态。
+ *
+ * @param hook - 注入的检查
+ * @param schema - 当前清单
+ * @param changed - 这次合并改动过的记录，按记录标识排序
+ * @returns 它的检查，只留记录、字段与说明三项
+ * @throws Error 交回的检查不能存进预览（三项不都是文本）：部署注入的扩展有误，按内部错误处理
+ */
+export function extensionChecksOf(
+  hook: RecordCheck,
+  schema: SchemaManifest,
+  changed: readonly ChangedRecord[]
+): Check[] {
+  const checks = hook({ schema: structuredClone(schema), changed: structuredClone([...changed]) });
+  if (!checks.every(check => [check.recordId, check.field, check.message].every(text => typeof text === 'string')))
+    throw new Error('The record check extension returned malformed checks');
+  return checks.map(({ recordId, field, message }) => ({ recordId, field, message }));
+}
 
 /** 带值域约束的数值格式：只有它们会产生 `range` 规则。 */
 type NumericFormat = Extract<FieldFormat, { kind: 'currency' | 'duration' | 'number' | 'percentage' | 'rating' }>;

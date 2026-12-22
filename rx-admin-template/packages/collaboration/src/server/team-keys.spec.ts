@@ -11,6 +11,7 @@ import {
   adminKeyOf,
   adminRecordsOf,
   adminResolutionOf,
+  changedRecordsOf,
   platformResolutionOf,
   recordIndexOf,
   teamRecordsOf
@@ -150,6 +151,30 @@ describe('冲突、记录与增量（T9）', () => {
       },
       { ...price('p2'), operation: 'delete', patch: null, inversePatch: { amount: 9 } },
       { ...price('p3'), operation: 'insert', patch: { amount: 3, name: 'c' }, inversePatch: null }
+    ]);
+  });
+
+  it('增量改到的记录换成前后的整行：按记录标识排序，同一标识换了实体（先删后增）是一条', () => {
+    const shop = { namespace: 'public', entity: 'Shop', entityId: 'p2' };
+    const changed = changedRecordsOf({
+      inserts: [
+        { ...price('p3'), fields: { amount: 3 } },
+        { ...shop, fields: { name: '店' } }
+      ],
+      updates: [
+        { before: { ...price('p1'), fields: { amount: 1 } }, after: { ...price('p1'), fields: { amount: 2 } } }
+      ],
+      deletes: [
+        { ...price('p4'), fields: {} },
+        { ...price('p2'), fields: { amount: 9 } }
+      ]
+    });
+    const row = (amount: number) => ({ entity: 'Price', fields: { amount } });
+    expect(changed).toEqual([
+      { id: 'p1', before: row(1), after: row(2) },
+      { id: 'p2', before: row(9), after: { entity: 'Shop', fields: { name: '店' } } },
+      { id: 'p3', before: undefined, after: row(3) },
+      { id: 'p4', before: { entity: 'Price', fields: {} }, after: undefined }
     ]);
   });
 });

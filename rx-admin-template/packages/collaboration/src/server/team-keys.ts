@@ -4,7 +4,9 @@
  */
 import type { TeamRecordKey } from '@aiao/rx-plugin-team';
 import type { TeamRecord, TeamRecordDelta } from '@aiao/rx-plugin-team/server';
+import type { ChangedRecord } from '../checks.js';
 import type { ChangeSet, Records, Value } from '../model.js';
+import { rowAt } from '../records.js';
 
 export {
   adminConflictOf,
@@ -47,6 +49,19 @@ export function adminRecordsOf(records: readonly TeamRecord[]): Records {
     result[record.entityId] = { entity: record.entity, fields: { ...(record.fields as Record<string, Value>) } };
   }
   return result;
+}
+
+/**
+ * 增量改到的记录，前后都是 Admin 的整行（特殊业务检查与合并的变更日志读它）：按记录标识排，新增的没有之前，删除的没有之后。
+ *
+ * @param delta - 平台的增量
+ * @returns 每条记录一项
+ */
+export function changedRecordsOf({ inserts, updates, deletes }: TeamRecordDelta): ChangedRecord[] {
+  const before = adminRecordsOf([...deletes, ...updates.map(update => update.before)]);
+  const after = adminRecordsOf([...inserts, ...updates.map(update => update.after)]);
+  const ids = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
+  return ids.map(id => ({ id, before: rowAt(before, id), after: rowAt(after, id) }));
 }
 
 type Fields = Record<string, Value>;
