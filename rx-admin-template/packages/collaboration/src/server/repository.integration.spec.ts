@@ -1391,6 +1391,8 @@ describe('PostgreSQL transaction and RLS boundary', () => {
   /**
    * 挂起点：在 admin_audit 插入满足 `condition` 的事件时，让写入它的事务等在一把咨询锁上，直到测试释放。
    * 审计写在命令事务的末尾（业务行与引用已写、版本行未动），所以一条真实命令会停在事务中途、持有它已取得的全部行锁。
+   * 发出要停下的那条命令之后先等 `parked()` 再发后到的：过了一会儿仍没有结果，不说明它已经走到挂起点——机器忙时它可能还没取锁，
+   * 后到的命令会抢在它前面提交。
    */
   async function suspend(name: string, condition: string) {
     const key = Math.floor(Math.random() * 2 ** 31);
@@ -1410,8 +1412,27 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       released = true;
       await holder.query('SELECT pg_advisory_unlock($1)', [key]);
     };
+    /** 有没有事务正等在这把咨询锁上（一个参数的 bigint 键：高 32 位在 classid、低 32 位在 objid，objsubid 为 1）。 */
+    const waiting = async () =>
+      (
+        await holder.query<{ waiting: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+             WHERE d.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted
+               AND l.classid = 0 AND l.objid = $1 AND l.objsubid = 1) AS waiting`,
+          [key]
+        )
+      ).rows[0].waiting;
     return {
       release,
+      /** 等到 `command` 真的停在挂起点上；它没停下就有了结果时，抛出它的错误，或指明它没有经过挂起点。 */
+      parked: async (command: Promise<unknown>) => {
+        while (!(await waiting())) {
+          if ((await outcomeWithin(command, 10)) === 'pending') continue;
+          await command;
+          throw new Error(`the command finished without stopping at ${name}`);
+        }
+      },
       drop: async () => {
         await release();
         holder.release();
@@ -1473,6 +1494,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         });
       const slow = upload('slow');
       // 上传 slow 停在事务中途，已持有治理行共享锁与 slow 的任务引用排他锁
+      await uploads.parked(slow);
       await expect(outcomeWithin(slow, 300)).resolves.toBe('pending');
       // 另一个任务的上传不排在它后面：只共享治理行，各锁各的任务引用
       await expect(outcomeWithin(upload('fast'), 3000)).resolves.toBe('resolved');
@@ -1492,6 +1514,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     );
     try {
       const slow = op(comment('pr-slow', 'slow', slowCommentId));
+      await comments.parked(slow);
       await expect(outcomeWithin(slow, 300)).resolves.toBe('pending');
       // 别的 PR 上的评论立即完成；同一个 PR 上的评论排在 PR 行锁后面
       await expect(outcomeWithin(op(comment('pr-fast', 'fast')), 3000)).resolves.toBe('resolved');
@@ -1543,6 +1566,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const reviews = await suspend('pause_review', `NEW.action = 'review'`);
       try {
         const approval = approve(0);
+        await reviews.parked(approval);
         await expect(outcomeWithin(approval, 300)).resolves.toBe('pending');
         const revoke = grant(['read'], 1);
         await expect(outcomeWithin(revoke, 500)).resolves.toBe('pending');
@@ -1565,6 +1589,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const members = await suspend('pause_member', `NEW.action = 'member'`);
       try {
         const revoked = grant(['read'], 3);
+        await members.parked(revoked);
         await expect(outcomeWithin(revoked, 300)).resolves.toBe('pending');
         const late = approve(1);
         const remark = op(comment('pr', 'after revocation'), reviewer);
@@ -1610,6 +1635,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const paused = await suspend('pause_admin_race', `NEW.action = 'member'`);
       try {
         const first = demote(admin, second, secondGeneration);
+        await paused.parked(first);
         await expect(outcomeWithin(first, 300)).resolves.toBe('pending');
         const late = demote(second, admin, adminGeneration);
         await expect(outcomeWithin(late, 300)).resolves.toBe('pending');
@@ -1685,6 +1711,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const pausedPolicy = await suspend('pause_policy_race', `NEW.action = 'policy'`);
       try {
         const changing = changePolicy();
+        await pausedPolicy.parked(changing);
         await expect(outcomeWithin(changing, 300)).resolves.toBe('pending');
         const merging = merge('first', first.candidateId, first.source);
         await expect(outcomeWithin(merging, 300)).resolves.toBe('pending');
@@ -1708,6 +1735,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const pausedMerge = await suspend('pause_merge_race', `NEW.action = 'merge'`);
       try {
         const merging = merge('second', second.candidateId, second.source);
+        await pausedMerge.parked(merging);
         await expect(outcomeWithin(merging, 300)).resolves.toBe('pending');
         const changing = changePolicy();
         await expect(outcomeWithin(changing, 300)).resolves.toBe('pending');
@@ -1731,6 +1759,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const pausedPolicyAgain = await suspend('pause_policy_review', `NEW.action = 'policy'`);
       try {
         const changing = changePolicy();
+        await pausedPolicyAgain.parked(changing);
         await expect(outcomeWithin(changing, 300)).resolves.toBe('pending');
         const approving = third.approve();
         await expect(outcomeWithin(approving, 300)).resolves.toBe('pending');
@@ -1752,6 +1781,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const pausedReview = await suspend('pause_review_policy', `NEW.action = 'review'`);
       try {
         const approving = fourth.approve();
+        await pausedReview.parked(approving);
         await expect(outcomeWithin(approving, 300)).resolves.toBe('pending');
         const changing = changePolicy();
         await expect(outcomeWithin(changing, 300)).resolves.toBe('pending');
@@ -1865,6 +1895,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const successions = await suspend('pause_succeed', `NEW.action = 'succeed'`);
       try {
         const succeeding = op(await succession(seed, 'next', 'task', head));
+        await successions.parked(succeeding);
         await expect(outcomeWithin(succeeding, 300)).resolves.toBe('pending');
         const upload = op({
           type: 'upload',
@@ -1908,6 +1939,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
             )
           ]
         });
+        await uploads.parked(upload);
         await expect(outcomeWithin(upload, 300)).resolves.toBe('pending');
         const succeeding = op(await succession(seed, 'other-next', 'other', other));
         await expect(outcomeWithin(succeeding, 500)).resolves.toBe('pending');
@@ -1934,6 +1966,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const submits = await suspend('pause_submit', `NEW.action = 'submit'`);
       try {
         const submitting = submit('pr-first', 'first', first);
+        await submits.parked(submitting);
         await expect(outcomeWithin(submitting, 300)).resolves.toBe('pending');
         const succeeding = op(await succession(seed, 'first-next', 'first', first));
         await expect(outcomeWithin(succeeding, 500)).resolves.toBe('pending');
@@ -1955,6 +1988,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const successions = await suspend('pause_succeed_second', `NEW.action = 'succeed'`);
       try {
         const succeeding = op(await succession(seed, 'second-next', 'second', second));
+        await successions.parked(succeeding);
         await expect(outcomeWithin(succeeding, 300)).resolves.toBe('pending');
         const submitting = submit('pr-second', 'second', second);
         await expect(outcomeWithin(submitting, 500)).resolves.toBe('pending');
@@ -1986,6 +2020,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       );
       try {
         const first = op(await succession(seed, 'first', 'task', head));
+        await successions.parked(first);
         await expect(outcomeWithin(first, 300)).resolves.toBe('pending');
         const second = op(await succession(seed, 'second', 'task', head));
         await expect(outcomeWithin(second, 500)).resolves.toBe('pending');
@@ -2099,6 +2134,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       );
       try {
         const first = op({ type: 'rename_task', taskId: 'task', name: '甲', expectedRevision: 0 });
+        await renames.parked(first);
         await expect(outcomeWithin(first, 300)).resolves.toBe('pending');
         const second = op({ type: 'rename_task', taskId: 'task', name: '乙', expectedRevision: 0 });
         await expect(outcomeWithin(second, 500)).resolves.toBe('pending');
@@ -2156,6 +2192,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         const pause = await suspend(`pause_${type}`, `NEW.action = '${type}'`);
         try {
           const closing = op({ type, taskId, expectedRevision: 0 });
+          await pause.parked(closing);
           await expect(outcomeWithin(closing, 300)).resolves.toBe('pending');
           const upload = op({
             type: 'upload',
@@ -2188,6 +2225,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           expectedHead: open,
           commits: [next('open', 'open-2', open)]
         });
+        await uploads.parked(upload);
         await expect(outcomeWithin(upload, 300)).resolves.toBe('pending');
         const archiving = op({ type: 'archive_task', taskId: 'open', expectedRevision: 0 });
         await expect(outcomeWithin(archiving, 500)).resolves.toBe('pending');
@@ -2247,6 +2285,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const pause = await suspend('pause_answer_transfer', `NEW.action = 'answer_transfer'`);
       try {
         const accept = op({ type: 'answer_transfer', taskId: 'first', accept: true, expectedRevision: 1 }, yi);
+        await pause.parked(accept);
         await expect(outcomeWithin(accept, 300)).resolves.toBe('pending');
         const upload = op({
           type: 'upload',
@@ -2286,6 +2325,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           expectedHead: second,
           commits: [next('second', 'second-2', second)]
         });
+        await uploads.parked(upload);
         await expect(outcomeWithin(upload, 300)).resolves.toBe('pending');
         const accept = op({ type: 'answer_transfer', taskId: 'second', accept: true, expectedRevision: 1 }, yi);
         await expect(outcomeWithin(accept, 500)).resolves.toBe('pending');
@@ -2312,6 +2352,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const submits = await suspend('pause_submit_archive', `NEW.action = 'submit'`);
       try {
         const submitting = submit('pr-first', 'first', first);
+        await submits.parked(submitting);
         await expect(outcomeWithin(submitting, 300)).resolves.toBe('pending');
         const archiving = op({ type: 'archive_task', taskId: 'first', expectedRevision: 0 });
         await expect(outcomeWithin(archiving, 500)).resolves.toBe('pending');
@@ -2331,6 +2372,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       const archives = await suspend('pause_archive_submit', `NEW.action = 'archive_task'`);
       try {
         const archiving = op({ type: 'archive_task', taskId: 'second', expectedRevision: 0 });
+        await archives.parked(archiving);
         await expect(outcomeWithin(archiving, 300)).resolves.toBe('pending');
         const submitting = submit('pr-second', 'second', second);
         await expect(outcomeWithin(submitting, 500)).resolves.toBe('pending');
@@ -2372,6 +2414,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
           expectedSource: prepared['first'],
           expectedTarget: root
         });
+        await merges.parked(merge);
         await expect(outcomeWithin(merge, 300)).resolves.toBe('pending');
         // 另一个 PR 生成候选要读共享内容：对共享引用加共享锁，等合并提交，不会读到合并到一半的共享分支
         const candidate = op({ type: 'candidate', prId: 'second', expectedRevision: 1, resolutions: [] });
