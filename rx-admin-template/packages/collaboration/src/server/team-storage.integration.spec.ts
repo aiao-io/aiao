@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Identity } from '../model.js';
+import { taskCommit } from '../commit.testing.js';
+import type { ChangeSet, Identity } from '../model.js';
 import { stagesFor } from '../protection.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
+import { teamCommandTypes } from '../team-commands/families.js';
 import { clientTeamFunctions, retiredAdminTables, verifyInstallSet } from './install-check.js';
 import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
@@ -17,6 +19,7 @@ import { stateChanges } from './state-changes.js';
 import { pgAdminAppStore, type AdminCommandStore, type TxScratch } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
 import { joinTeam } from './team-members.testing.js';
+import { RaceBench, withPause, type AdminOrder, type PausePoint, type PlatformOrder } from './team-race.testing.js';
 import { teamSchemaOf } from './team-schema.js';
 import { TeamBench, type BenchUnit } from './team-storage.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
@@ -32,7 +35,9 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * - 平台的两个客户端读取路径（C23）与读取路径核对的扩展；
  * - 阶段 E2 的 Admin 存储写法（X20、X27，T17）：`pull_meta` 的原子写法在并发下不丢订阅者、比较交换只有一方成功，通知、审计、讨论与版本行
  *   连同广播在一个事务里一起提交、一起回滚；
- * - 删工作区时一并删这个分区的平台存储。
+ * - 删工作区时一并删这个分区的平台存储；
+ * - 阶段 E2 的常设扩展并发执行（构建计划 §3.6、§6.2，T23）：订阅、讨论、接替、推送与变更请求的命令两两并发，先到的停在事务中途、后到的
+ *   真的等在它手里的锁上（查 `pg_locks`），结局按提交的先后；取锁的先后与「版本行最后」按每种命令真正发出的语句核对。
  */
 let db: TestDatabase;
 let service: pg.Pool;
@@ -114,7 +119,7 @@ beforeAll(async () => {
   );
   const password = randomUUID();
   await db.pool.query(await servicePasswordStatement(password));
-  service = new pg.Pool({ ...db.connection, user: serviceRole, password, max: 3 });
+  service = new pg.Pool({ ...db.connection, user: serviceRole, password, max: 6 });
   service.on('error', () => undefined);
   await new CollaborationRepository(db.pool).initialize(ownBootstrap);
   await joinTeam(db.pool, own.teamId, admin, editor, rolePresets.editor);
@@ -914,5 +919,525 @@ describe('删工作区：一并删这个分区的平台存储（team_cleanup）'
       members: 0,
       teams: 0
     });
+  });
+});
+
+describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真正的 PostgreSQL 上（阶段 E2 构建计划 §3.6、§6.2，T23）', () => {
+  /** 新工作台：编辑者、审核者、合并者与只读成员都在。每条用例各用自己的，别处的断言不受影响。 */
+  async function raceBench(name: string): Promise<RaceBench> {
+    const partition = { teamId: `race-${name}-${randomUUID()}`, appId: 'assets' };
+    const bootstrap = { ...partition, name, bootstrapKey: randomUUID(), admin, schema: catalogSchema };
+    await new CollaborationRepository(db.pool).initialize(bootstrap);
+    await joinTeam(db.pool, partition.teamId, admin, editor, rolePresets.editor);
+    await joinTeam(db.pool, partition.teamId, admin, reviewer, rolePresets.reviewer);
+    await joinTeam(db.pool, partition.teamId, admin, merger, rolePresets.merger);
+    await joinTeam(db.pool, partition.teamId, admin, viewer, rolePresets.viewer);
+    return new RaceBench(service, partition);
+  }
+
+  /** 引用此刻的头。 */
+  async function headOf({ partition }: RaceBench, ref: string): Promise<string> {
+    const { rows } = await db.pool.query<{ head: string }>(
+      'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+      [partition.teamId, partition.appId, ref]
+    );
+    return rows[0].head;
+  }
+  /** 变更请求在 `pull_meta` 里的那一行。 */
+  async function metaOf({ partition }: RaceBench, prId: string) {
+    const { rows } = await db.pool.query<{ revision: number; candidate_id: string | null; subscribers: string[] }>(
+      `SELECT revision, candidate_id, subscribers FROM admin_private.pull_meta
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
+      [partition.teamId, partition.appId, prId]
+    );
+    return rows[0];
+  }
+  /** 工作台此刻的修订号。 */
+  async function revisionOf({ partition }: RaceBench): Promise<number> {
+    const { rows } = await db.pool.query<{ revision: string }>(
+      'SELECT revision FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2',
+      [partition.teamId, partition.appId]
+    );
+    return Number(rows[0].revision);
+  }
+
+  const newCategory = (id = randomUUID()) => category(id, id);
+  /** 接在 `parent` 之后、改一条记录的一个版本；单元的标识、事务与来源由 `taskCommit()` 补。 */
+  const version = (parent: string, item: BenchUnit, author = editor) =>
+    taskCommit({ id: randomUUID(), parent, authorId: author.id, message: '改动', changes: [item as ChangeSet] });
+
+  /** 编辑者登记一条带一个版本的分支；交回它的头。 */
+  async function registered(bench: RaceBench, taskId: string, item = newCategory()): Promise<string> {
+    const base = await headOf(bench, adminTrunk);
+    const commit = version(base, item);
+    const register = { name: taskId, base, originBase: null };
+    await bench.platform(editor, { type: 'upload', taskId, expectedHead: base, commits: [commit], register });
+    return commit.commitId;
+  }
+  /** 编辑者在已登记的分支上接着推送一个版本的命令（不发）。 */
+  async function pushOf(bench: RaceBench, taskId: string) {
+    const expectedHead = await headOf(bench, `tasks/${taskId}`);
+    const commits = [version(expectedHead, newCategory())];
+    return { type: 'upload', taskId, expectedHead, commits, register: null } as const;
+  }
+  /** 一条分支与它的草稿，标识同名。 */
+  async function drafted(bench: RaceBench, id: string): Promise<void> {
+    await registered(bench, id);
+    await bench.platform(editor, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
+  }
+  /** 一条分支与它送审了的变更请求，标识同名；交回对当前预览的批准与合并两条命令（不发）。 */
+  async function submitted(bench: RaceBench, id: string, item = newCategory()) {
+    const expectedSource = await registered(bench, id, item);
+    await bench.platform(editor, { type: 'submit', id, taskId: id, title: id, description: '', expectedSource });
+    const candidateId = String((await metaOf(bench, id)).candidate_id);
+    const seen = { prId: id, candidateId, expectedSource } as const;
+    return {
+      approve: { type: 'review', ...seen, decision: 'approve', reason: '', expectedRevision: 0 },
+      merge: { type: 'merge', ...seen, expectedTarget: await headOf(bench, adminTrunk) }
+    } as const;
+  }
+  /** 同 {@link submitted}，审核者已经批准；交回合并的命令（不发）。 */
+  async function approved(bench: RaceBench, id: string, item = newCategory()) {
+    const { approve, merge } = await submitted(bench, id, item);
+    await bench.platform(reviewer, approve);
+    return merge;
+  }
+
+  /** 停在写审计的那一刻：这时除了版本行，命令要取的锁都在手里。 */
+  const atAudit = ({ partition }: RaceBench, action: string): PausePoint => ({
+    at: 'BEFORE INSERT ON public.admin_audit',
+    when: `NEW.team_id = '${partition.teamId}' AND NEW.action = '${action}'`
+  });
+  /** 订阅不写审计：停在它写完 `pull_meta` 之后。 */
+  const afterSubscribing = ({ partition }: RaceBench): PausePoint => ({
+    at: 'AFTER UPDATE ON admin_private.pull_meta',
+    when: `NEW.team_id = '${partition.teamId}' AND NEW.subscribers IS DISTINCT FROM OLD.subscribers`
+  });
+
+  /**
+   * 两条命令真正并发：`first` 停在它的事务中途，`second` 真的等在它手里的锁上，再放行。
+   *
+   * @returns `second` 等的是什么，与两条命令各自的结局（还没断言的承诺）
+   */
+  async function raced(point: PausePoint, first: () => Promise<unknown>, second: () => Promise<unknown>) {
+    return withPause(db.pool, point, async pause => {
+      const leading = first();
+      const holder = await pause.parked(leading);
+      const trailing = second();
+      const waitedFor = await pause.waiting(trailing, holder);
+      await pause.release();
+      await Promise.allSettled([leading, trailing]);
+      return { waitedFor, leading, trailing };
+    });
+  }
+
+  it('订阅与变更请求的命令并发：不论谁先，后到的都等在 pull_meta 那一行上，加的订阅者都在、取消的不会回来，修订号与预览只按那条命令变', async () => {
+    const bench = await raceBench('subscribe');
+    const { approve } = await submitted(bench, 'pr');
+    const subscribe = (subscribed: boolean) => ({ type: 'subscribe', prId: 'pr', subscribed }) as const;
+    const opened = await metaOf(bench, 'pr');
+    expect(opened).toMatchObject({ revision: 0, subscribers: [editor.id] });
+
+    // 批准先到：它把审核者加进订阅者，订阅等它提交，再加在后面
+    const approval = await raced(
+      atAudit(bench, 'review'),
+      () => bench.platform(reviewer, approve),
+      () => bench.admin(viewer, subscribe(true))
+    );
+    expect(approval.waitedFor).toBe('admin_private.pull_meta');
+    await expect(approval.leading).resolves.toMatchObject({ revision: 1 });
+    await expect(approval.trailing).resolves.toEqual({ subscribed: true });
+    expect(await metaOf(bench, 'pr')).toEqual({ ...opened, subscribers: [editor.id, reviewer.id, viewer.id] });
+
+    // 订阅先到，后到的批准把另一位审核者加在后面
+    const seconded = await raced(
+      afterSubscribing(bench),
+      () => bench.admin(admin, subscribe(true)),
+      () => bench.platform(merger, approve)
+    );
+    expect(seconded.waitedFor).toBe('admin_private.pull_meta');
+    await expect(seconded.leading).resolves.toEqual({ subscribed: true });
+    await expect(seconded.trailing).resolves.toMatchObject({ revision: 1 });
+    const everyone = [editor.id, reviewer.id, viewer.id, admin.id, merger.id];
+    expect(await metaOf(bench, 'pr')).toEqual({ ...opened, subscribers: everyone });
+
+    // 取消订阅先到：审核中的推送等它提交，再加一、换上重算的预览，取消了的人不会回来
+    const push = await pushOf(bench, 'pr');
+    const pushing = await raced(
+      afterSubscribing(bench),
+      () => bench.admin(viewer, subscribe(false)),
+      () => bench.platform(editor, push)
+    );
+    expect(pushing.waitedFor).toBe('admin_private.pull_meta');
+    await expect(pushing.leading).resolves.toEqual({ subscribed: false });
+    const { preview } = (await pushing.trailing) as { preview: { candidateId: string } };
+    const remaining = everyone.filter(id => id !== viewer.id);
+    expect(await metaOf(bench, 'pr')).toEqual({
+      revision: 1,
+      candidate_id: preview.candidateId,
+      subscribers: remaining
+    });
+
+    // 订阅先到：带着预期修订号的改状态等它提交，修订号没被订阅改过，比较交换照样成功
+    const drafting = await raced(
+      afterSubscribing(bench),
+      () => bench.admin(viewer, subscribe(true)),
+      () => bench.platform(editor, { type: 'pr_state', prId: 'pr', status: 'draft', expectedRevision: 1 })
+    );
+    expect(drafting.waitedFor).toBe('admin_private.pull_meta');
+    await expect(drafting.leading).resolves.toEqual({ subscribed: true });
+    await expect(drafting.trailing).resolves.toMatchObject({ revision: 2 });
+    expect(await metaOf(bench, 'pr')).toEqual({
+      revision: 2,
+      candidate_id: null,
+      subscribers: [...remaining, viewer.id]
+    });
+  });
+
+  it('推送与草稿的改状态并发：推送先到时改状态的比较交换落空，以 stale 拒绝、带此刻的修订号，只执行一次（没有死锁）；改状态先到时推送等它提交', async () => {
+    const bench = await raceBench('draft');
+    await drafted(bench, 'pr');
+    const ready = { type: 'pr_state', prId: 'pr', status: 'review', expectedRevision: 0 } as const;
+    const first = await pushOf(bench, 'pr');
+    // 改状态的请求在推送开始之前就翻好：两边都以为自己看到的是最新的
+    const request = await bench.prepare(editor, ready);
+    const before = bench.attempts.length;
+    const stale = await raced(
+      atAudit(bench, 'upload'),
+      () => bench.platform(editor, first),
+      () => bench.send(editor, request)
+    );
+    expect(stale.waitedFor).toBe('admin_private.pull_meta');
+    await expect(stale.leading).resolves.toMatchObject({ head: first.commits[0].commitId, preview: null });
+    await expect(stale.trailing).rejects.toMatchObject({
+      code: 'stale',
+      message: '版本已变化，请刷新后重试',
+      details: { current: 1 }
+    });
+    // 每条命令各借了一次连接：谁都没有因为死锁或冲突重来
+    expect(bench.attempts.length - before).toBe(2);
+    expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 1, candidate_id: null });
+    expect((await bench.view(editor, 'pr')).pull).toMatchObject({ draft: true });
+
+    // 改状态先到：两边都成功，修订号各加一；对推送之前那份预览的批准被拒，不会落在旧的内容上
+    const second = await pushOf(bench, 'pr');
+    const reviewing = await raced(
+      atAudit(bench, 'pr_state'),
+      () => bench.platform(editor, { ...ready, expectedRevision: 1 }),
+      () => bench.platform(editor, second)
+    );
+    expect(reviewing.waitedFor).toBe('admin_private.pull_meta');
+    const { candidateId } = (await reviewing.leading) as { candidateId: string };
+    await expect(reviewing.trailing).resolves.toMatchObject({ head: second.commits[0].commitId });
+    expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 3 });
+    const outdated = { prId: 'pr', candidateId, expectedSource: first.commits[0].commitId } as const;
+    await expect(
+      bench.platform(reviewer, {
+        type: 'review',
+        ...outdated,
+        decision: 'approve',
+        reason: '',
+        expectedRevision: 0
+      })
+    ).rejects.toMatchObject({ code: 'stale' });
+    const regenerate: PlatformOrder = { type: 'candidate', prId: 'pr', expectedRevision: 3, resolutions: [] };
+    const fresh = await bench.platform(editor, regenerate);
+    expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 4, candidate_id: fresh['candidateId'] });
+    expect(await bench.view(editor, 'pr')).toMatchObject({
+      current: true,
+      candidate: { candidateId: fresh['candidateId'], source: second.commits[0].commitId }
+    });
+  });
+
+  it('推送与合并并发：都等在变更请求那一行上；推送先到时合并以 stale 被拒，合并先到时推送以 state 被拒、分支头不动', async () => {
+    const bench = await raceBench('push');
+    const outdated = await approved(bench, 'first');
+    const push = await pushOf(bench, 'first');
+    const pushed = await raced(
+      atAudit(bench, 'upload'),
+      () => bench.platform(editor, push),
+      () => bench.platform(merger, outdated)
+    );
+    expect(pushed.waitedFor).toBe('rx_team.pulls');
+    await expect(pushed.leading).resolves.toMatchObject({ preview: { prId: 'first' } });
+    await expect(pushed.trailing).rejects.toMatchObject({ code: 'stale' });
+    expect(await headOf(bench, adminTrunk)).toBe(outdated.expectedTarget);
+
+    const merge = await approved(bench, 'second');
+    const late = await pushOf(bench, 'second');
+    const merged = await raced(
+      atAudit(bench, 'merge'),
+      () => bench.platform(merger, merge),
+      () => bench.platform(editor, late)
+    );
+    expect(merged.waitedFor).toBe('rx_team.pulls');
+    const { head } = (await merged.leading) as { head: string };
+    await expect(merged.trailing).rejects.toMatchObject({ code: 'state', details: { problem: 'source_merged' } });
+    expect(await headOf(bench, adminTrunk)).toBe(head);
+    expect(await headOf(bench, 'tasks/second')).toBe(merge.expectedSource);
+  });
+
+  it('发起必须处理的讨论（只走 Admin 的命令入口）与合并并发：都等在变更请求那一行上；讨论先到时合并被它拦住，合并先到时讨论被拒、什么都不留下', async () => {
+    const bench = await raceBench('thread');
+    const merge = await approved(bench, 'pr');
+    const thread = (id: string): AdminOrder => ({
+      type: 'thread',
+      id,
+      prId: 'pr',
+      candidateId: merge.candidateId,
+      recordId: null,
+      field: null,
+      body: '先说清楚',
+      required: true,
+      mentions: []
+    });
+    const asked = await raced(
+      atAudit(bench, 'thread'),
+      () => bench.admin(reviewer, thread('before')),
+      () => bench.platform(merger, merge)
+    );
+    expect(asked.waitedFor).toBe('rx_team.pulls');
+    await expect(asked.leading).resolves.toEqual({ threadId: 'before' });
+    await expect(asked.trailing).rejects.toMatchObject({
+      code: 'blocked',
+      message: '必须处理的讨论尚未解决',
+      details: { problem: 'ext:thread', threads: [{ prId: 'pr', threadId: 'before' }] }
+    });
+    expect(await headOf(bench, adminTrunk)).toBe(merge.expectedTarget);
+
+    const resolve = { type: 'resolve_thread', threadId: 'before', resolved: true, expectedRevision: 0 } as const;
+    await bench.admin(reviewer, resolve);
+    const merged = await raced(
+      atAudit(bench, 'merge'),
+      () => bench.platform(merger, merge),
+      () => bench.admin(reviewer, thread('after'))
+    );
+    expect(merged.waitedFor).toBe('rx_team.pulls');
+    await expect(merged.leading).resolves.toMatchObject({ prId: 'pr' });
+    await expect(merged.trailing).rejects.toMatchObject({ code: 'state', message: '变更请求已关闭或合并' });
+    const { rows } = await db.pool.query('SELECT id FROM admin_private.threads WHERE team_id = $1', [
+      bench.partition.teamId
+    ]);
+    expect(rows).toEqual([{ id: 'before' }]);
+  });
+
+  it('接替登记（只走 Admin 的命令入口）与合并并发：都等在团队行上；接替先到时变更请求已改指接替分支，合并以 stale 被拒，合并先到时接替以 state 被拒', async () => {
+    const bench = await raceBench('succeed');
+    const [moved, kept] = [await approved(bench, 'moved'), await approved(bench, 'kept')];
+    const succeed = ({ prId, expectedSource, expectedTarget }: typeof moved): AdminOrder => ({
+      type: 'succeed',
+      id: `${prId}-next`,
+      taskId: prId,
+      expectedHead: expectedSource,
+      base: expectedTarget,
+      commits: []
+    });
+    const succeeded = await raced(
+      atAudit(bench, 'succeed'),
+      () => bench.admin(editor, succeed(moved)),
+      () => bench.platform(merger, moved)
+    );
+    expect(succeeded.waitedFor).toBe('rx_team.teams');
+    await expect(succeeded.leading).resolves.toMatchObject({ taskId: 'moved-next', prId: 'moved' });
+    await expect(succeeded.trailing).rejects.toMatchObject({
+      code: 'stale',
+      message: '合并预览已过期，请重新预览、检查和审核'
+    });
+    expect((await bench.view(editor, 'moved')).pull).toMatchObject({ state: 'open', sourceRef: 'tasks/moved-next' });
+    expect(await headOf(bench, adminTrunk)).toBe(moved.expectedTarget);
+
+    const merged = await raced(
+      atAudit(bench, 'merge'),
+      () => bench.platform(merger, kept),
+      () => bench.admin(editor, succeed(kept))
+    );
+    expect(merged.waitedFor).toBe('rx_team.teams');
+    await expect(merged.leading).resolves.toMatchObject({ prId: 'kept' });
+    await expect(merged.trailing).rejects.toMatchObject({ code: 'state', message: '此分支已合并，请新建分支' });
+    expect((await bench.view(editor, 'kept')).pull).toMatchObject({ state: 'merged', sourceRef: 'tasks/kept' });
+  });
+
+  it('两个工作台同时合并同一个商品标识：后到的等在标识的唯一索引上，撞上之后整笔重来一次，以 invalid、id-taken 被拒，主干不动', async () => {
+    const [leading, trailing] = [await raceBench('catalog-leading'), await raceBench('catalog-trailing')];
+    const id = randomUUID();
+    const claim = await approved(leading, 'pr', catalogItem(id, '先到的扳手'));
+    const late = await approved(trailing, 'pr', catalogItem(id, '后到的扳手'));
+    const request = await trailing.prepare(merger, late);
+    const before = trailing.attempts.length;
+    const race = await raced(
+      atAudit(leading, 'merge'),
+      () => leading.platform(merger, claim),
+      () => trailing.send(merger, request)
+    );
+    // 等的是还没提交的那个事务：唯一索引上没有可以锁的行
+    expect(race.waitedFor).toBe('transactionid');
+    await expect(race.leading).resolves.toMatchObject({ prId: 'pr' });
+    await expect(race.trailing).rejects.toMatchObject({
+      code: 'invalid',
+      message: '商品的记录标识已被别的工作台占用',
+      details: { reason: 'id-taken' }
+    });
+    expect(trailing.attempts.length - before).toBe(2);
+    expect(await headOf(trailing, adminTrunk)).toBe(late.expectedTarget);
+    const { rows } = await db.pool.query('SELECT team_id FROM admin_private.catalog_item_ids WHERE entity_id = $1', [
+      id
+    ]);
+    expect(rows).toEqual([{ team_id: leading.partition.teamId }]);
+  });
+
+  it('版本行最后才锁：合并停在写审计时，团队行、变更请求与 pull_meta 都在它手里，版本行还没有人拿着，别的分支上的推送照样提交，修订号按提交的先后接着编', async () => {
+    const bench = await raceBench('version');
+    const merge = await approved(bench, 'pr');
+    await registered(bench, 'other');
+    const push = await pushOf(bench, 'other');
+    /** 此刻能不能马上锁住工作台在这张表里的行。 */
+    const free = async (table: string) => {
+      const probe = db.pool.query(`SELECT 1 FROM ${table} WHERE team_id = $1 FOR UPDATE NOWAIT`, [
+        bench.partition.teamId
+      ]);
+      const code = await probe.then(
+        () => null,
+        (error: { code?: string }) => error.code
+      );
+      if (code !== null) expect(code).toBe('55P03');
+      return code === null;
+    };
+    const tables = ['rx_team.teams', 'rx_team.pulls', 'admin_private.pull_meta', 'public.admin_workspace_versions'];
+    const before = await revisionOf(bench);
+    await withPause(db.pool, atAudit(bench, 'merge'), async pause => {
+      const merging = bench.platform(merger, merge);
+      await pause.parked(merging);
+      const found: Record<string, boolean> = {};
+      for (const table of tables) found[table] = await free(table);
+      expect(found).toEqual({
+        'rx_team.teams': false,
+        'rx_team.pulls': false,
+        'admin_private.pull_meta': false,
+        'public.admin_workspace_versions': true
+      });
+      await expect(bench.platform(editor, push)).resolves.toMatchObject({ taskId: 'other' });
+      expect(await revisionOf(bench)).toBe(before + 1);
+      await pause.release();
+      await expect(merging).resolves.toMatchObject({ prId: 'pr' });
+    });
+    expect(await revisionOf(bench)).toBe(before + 2);
+  });
+
+  it('每种走平台的命令取锁的先后都是团队行 → 成员行 → 变更请求 → 引用 → pull_meta → 其余附表 → 版本行；拿到版本行之后只剩平台的回执与广播', async () => {
+    /** 会等别人的写的语句，按取锁的先后排（X28）；只新增自己的行的语句没有人等，不在其中。 */
+    const locks: readonly (readonly [name: string, statement: RegExp])[] = [
+      ['团队行', /rx_team\.pull_lock\(/],
+      ['成员行', /rx_team\.(pull_members|commit_writer)\(/],
+      ['变更请求', /FROM rx_team\.pulls [^;]*FOR NO KEY UPDATE/],
+      ['引用', /pg_advisory_xact_lock\(/],
+      ['pull_meta', /(UPDATE|INSERT INTO) admin_private\.pull_meta/],
+      ['其余附表', /UPDATE admin_private\.(task_states|threads)|INSERT INTO admin_private\.member_usage/],
+      ['版本行', /UPDATE public\.admin_workspace_versions/]
+    ];
+    const lastLock = /UPDATE public\.admin_workspace_versions/;
+    /** 拿到版本行之后还能发的：版本行自己、只读的上限、平台的广播与回执、提交。 */
+    const afterVersion =
+      /UPDATE public\.admin_workspace_versions|^SELECT [^;]*w\.quota_versions|rx_team\.(pull|commit)_(event|operations)|^RELEASE SAVEPOINT|^COMMIT$/;
+    const bench = await raceBench('order');
+    const pr = { prId: 'a' } as const;
+    const seen = async (prId: string) => ({
+      prId,
+      candidateId: String((await metaOf(bench, prId)).candidate_id),
+      expectedSource: await headOf(bench, `tasks/${prId}`)
+    });
+    const target = async () => ({ expectedTarget: await headOf(bench, adminTrunk) });
+    const review = { type: 'review', reason: '再看看' } as const;
+
+    // 走一遍变更请求的生命周期：草稿、送审、审核中的推送、重新生成预览、退回修改与撤销、自动合并的开关、批准、合并
+    await drafted(bench, 'a');
+    await bench.platform(editor, await pushOf(bench, 'a'));
+    await bench.platform(editor, { type: 'pr_state', ...pr, status: 'review', expectedRevision: 1 });
+    await bench.platform(editor, await pushOf(bench, 'a'));
+    await bench.platform(editor, { type: 'candidate', ...pr, expectedRevision: 3, resolutions: [] });
+    await bench.platform(reviewer, {
+      ...review,
+      ...(await seen('a')),
+      decision: 'request_changes',
+      expectedRevision: 0
+    });
+    await bench.platform(admin, {
+      type: 'dismiss',
+      ...pr,
+      reviewerId: reviewer.id,
+      reason: '已处理',
+      expectedRevision: 1
+    });
+    await bench.platform(merger, { type: 'auto_merge', ...pr, enabled: true, expectedRevision: 4 });
+    await bench.platform(merger, { type: 'auto_merge', ...pr, enabled: false, expectedRevision: 5 });
+    await bench.platform(reviewer, { ...review, ...(await seen('a')), decision: 'approve', expectedRevision: 2 });
+    await bench.platform(merger, { type: 'merge', ...(await seen('a')), ...(await target()) });
+    // 一步送审之后批准并合并；不设审批阶段之后一键合并
+    await submitted(bench, 'b');
+    await bench.platform(merger, {
+      type: 'approve_merge',
+      ...(await seen('b')),
+      ...(await target()),
+      reason: '',
+      expectedRevision: 0
+    });
+    await bench.platform(admin, { type: 'policy', stages: stagesFor('none'), expectedVersion: 1 });
+    const { expectedTarget: base } = await target();
+    const commit = version(base, newCategory(), merger);
+    await bench.platform(merger, {
+      type: 'upload',
+      taskId: 'c',
+      expectedHead: base,
+      commits: [commit],
+      register: { name: 'c', base, originBase: null }
+    });
+    await bench.platform(merger, {
+      type: 'merge_branch',
+      taskId: 'c',
+      title: 'c',
+      description: '',
+      expectedSource: commit.commitId
+    });
+
+    // 每种命令都执行过。会话里不能登记数据模式；批准并合并的审计是一条审核、一条合并
+    const { rows } = await db.pool.query<{ action: string }>(
+      'SELECT DISTINCT action FROM public.admin_audit WHERE team_id = $1 AND action = ANY ($2::text[])',
+      [bench.partition.teamId, [...teamCommandTypes]]
+    );
+    const audited = teamCommandTypes.filter(type => type !== 'schema' && type !== 'approve_merge');
+    expect(rows.map(row => row.action).toSorted()).toEqual(audited.toSorted());
+    const commands = bench.attempts.filter(statements => statements.some(sql => lastLock.test(sql)));
+    expect(commands.length).toBeGreaterThan(audited.length);
+    for (const statements of commands) {
+      // 同一把锁再取一次不等人，只看第一次。审核与合并在变更请求之后还锁别的成员的行：改成员的命令都先锁团队行，不会与它们互等
+      const taken = statements.flatMap(sql =>
+        locks.filter(([, statement]) => statement.test(sql)).map(([name]) => name)
+      );
+      const order = locks.map(([name]) => name).filter(name => taken.includes(name));
+      expect([...new Set(taken)]).toEqual(order);
+      const rest = statements.slice(statements.findIndex(sql => lastLock.test(sql)));
+      expect(rest.filter(sql => !afterVersion.test(sql.trim()))).toEqual([]);
+    }
+  });
+
+  it('两个命令入口都开着时，同一条分支上的两次推送取锁的先后相反（平台先锁引用，阶段 C 的包装先锁 pull_meta）：死锁由数据库解开，输的一方重来，只有一次推送成功', async () => {
+    const bench = await raceBench('both');
+    await drafted(bench, 'pr');
+    const [direct, wrapped] = [await pushOf(bench, 'pr'), await pushOf(bench, 'pr')];
+    const before = bench.attempts.length;
+    // 平台的推送停在写版本的那一刻：引用已在手里，pull_meta 还没锁
+    const race = await raced(
+      { at: 'BEFORE INSERT ON rx_team.commits', when: `NEW.commit_id = '${direct.commits[0].commitId}'` },
+      () => bench.platform(editor, direct),
+      () => bench.admin(editor, wrapped)
+    );
+    expect(race.waitedFor).toBe('advisory');
+    // 哪一方被数据库选中撤销不一定：结局都是一方成功、另一方看到对方的头而分叉
+    const head = await headOf(bench, 'tasks/pr');
+    const settled = await Promise.allSettled([race.leading, race.trailing]);
+    expect([direct, wrapped].map(({ commits }) => commits[0].commitId)).toContain(head);
+    expect(settled.filter(({ status }) => status === 'fulfilled')).toMatchObject([{ value: { head } }]);
+    expect(settled.filter(({ status }) => status === 'rejected')).toMatchObject([{ reason: { code: 'diverged' } }]);
+    expect(bench.attempts.length - before).toBe(3);
+    expect(await metaOf(bench, 'pr')).toMatchObject({ revision: 1, candidate_id: null });
   });
 });
