@@ -1128,7 +1128,8 @@ class PgAdminStore implements AdminCommandStore {
 
   loader(partition: TeamCommitPartition, scope?: SnapshotScope): HookWorkspaceLoader {
     const loader = new PgWorkspaceLoader(this.#sql, partition.teamId, partition.appId);
-    return scope === undefined ? loader : new SnapshotLoader(this.#sql, partition, scope, loader);
+    if (scope === undefined) return loader;
+    return new SnapshotLoader(this.#sql, partition, scope, loader, version => this.schema(partition, version));
   }
 
   writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {

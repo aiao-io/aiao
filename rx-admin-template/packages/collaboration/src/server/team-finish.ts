@@ -287,7 +287,7 @@ function reloadedIds(before: Workspace, events: readonly TeamCommandEvent[], thr
   };
 }
 
-/** {@link reloadedState} 要读的范围，PostgreSQL 上随工作台一条语句读好；清单的版本没变就不再读一遍。 */
+/** {@link reloadedState} 要读的范围，PostgreSQL 上随工作台一条语句读好；读过而不会变的几项不再读。 */
 function reloadScope(
   before: Workspace,
   command: TeamCommand,
@@ -296,8 +296,10 @@ function reloadScope(
   return {
     ...ids,
     ...(reviewPrIds.length > 0 ? { reviews: true } : {}),
-    ...(command.type === 'upload' ? { taskId: command.taskId } : {}),
-    schema: before.schema
+    // 变更请求的命令持有团队行，成员改不了；推送不持有，成员照旧重读
+    ...(command.type === 'upload' ?
+      { taskId: command.taskId, known: { root: before.root, schema: before.schema } }
+    : { known: before })
   };
 }
 
