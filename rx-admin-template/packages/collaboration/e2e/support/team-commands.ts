@@ -20,7 +20,7 @@ import type { StackKeys, WorkspaceKey } from './types.js';
  * 走平台的十三种命令的支持层（ADMIN-US-290 阶段 E2，构建计划 §6.3、T53；D-49 第 3 项，待产品负责人确认）。
  *
  * 推送、变更请求、审核、合并与主干保护改发平台的团队路由之后，全栈用例照旧以命令的形状（`{ type: 'submit', … }`）调用 `api()` / `act()`，
- * 拿到的仍是协作命令入口的状态与正文，用例的断言不改。这里不另写翻译：
+ * 拿到的仍是协作命令入口的状态与正文，用例的断言不改；少数不同之处见 {@link teamCall}。这里不另写翻译：
  * - 请求、结果与错误都经应用自己的去向（`client/command-route.ts` 的 `CommandRoute`），只把传输换成给定的 fetch（页面的会话见
  *   {@link pageCaller}），翻译之前要读的、写错误详情要读的也以同一个会话读；
  * - 命令先按命令入口的规则核对字段（`server/input.ts`），多带或写错字段照样是 `invalid`；
@@ -261,10 +261,20 @@ async function translate(
 /**
  * 发一条走平台的命令，写成命令入口的回答。
  *
+ * 成功时的正文比命令入口少下面几项（平台随回执存的结果体积有上限，见 `team-commands/result.ts` 的 `adminResultOf()`），读它们得到
+ * undefined，不会报错。要断言它们的用例读这条命令的审计，全文在那里：
+ * - 合并的结果（`merge`、`approve_merge`、`merge_branch`，以及批准触发自动合并时的 `autoMerged`）里，`policy` 只有修订号 `version` 与
+ *   要不要保留批准 `keepApprovals`，没有 `stages`；
+ * - 改主干保护（`policy`）的结果没有 `previousStages`；
+ * - `approvals`、`approvalPreviews` 与 `reopenedThreads` 超过 100 项时只有前 100 项，另有 `omitted` 写明各少了几项。
+ *
+ * 被拒时有两处与命令入口不同：合并因审核或讨论被拦下时，详情里的列表同样至多 100 项；参数自身就不合格的（审批阶段、没有阶段却保留批准、手动
+ * 填写的冲突取值）先于没有权限与修订号过期报 `invalid`，说明可能是「请求字段不合法」。
+ *
  * @param caller - 以谁的身份、经哪条路发
  * @param workspace - 工作台
  * @param command - 命令入口形状的命令，带幂等键 `operationId`
- * @returns 成功时状态 200、正文是 Admin 的结果；被拒时是命令入口的状态码与 `{ error, message, details }`；网关的回应原样
+ * @returns 成功时状态 200、正文是 Admin 的结果（少上面几项）；被拒时是命令入口的状态码与 `{ error, message, details }`；网关的回应原样
  * @throws Error 没有收到响应、页面没有会话，或回应的正文不是 JSON
  */
 export async function teamCall(

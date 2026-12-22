@@ -10,7 +10,8 @@ import type { StackKeys, WorkspaceKey } from './types.js';
 /**
  * 以页面里的会话提交一条命令，结果都是命令入口的状态与正文。成员与邀请的六种命令（ADMIN-US-290 阶段 M）换成平台的 `rx_team_*` RPC
  * （见 `members.ts`），推送、变更请求、审核、合并与主干保护的十三种（阶段 E2）发到平台的团队路由（见 `team-commands.ts`），其余命令发往
- * 协作命令入口。
+ * 协作命令入口。走平台的十三种里，合并与改主干保护成功时的正文比命令入口少几项（没有 `policy.stages` 与 `previousStages`，超过 100 项的
+ * 列表只有前 100 项），全文在审计里，见 `teamCall()` 的说明。
  * `operationId` 是幂等键，默认每次新的一个；同一条命令按同一幂等键重发时由用例给（成员与邀请的 RPC 没有幂等键，不用它）。
  */
 export async function api(

@@ -618,6 +618,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/**
+ * 这里比的正文，平台一边已经从审计里补上了主干保护的全文（{@link platformEntry} 的 `send`）：`teamCall()` 交给用例的比命令入口少这几项，
+ * 少的是哪几项由「交给用例的正文」一条钉住。
+ */
 describe('走平台的命令（e2e 支持层的 teamCall）：与命令入口交回的状态、正文相同', () => {
   /** 每种命令成功的一遍：铺垫，再是谁发的哪几条。 */
   const accepted: readonly {
@@ -834,6 +838,28 @@ describe('走平台的命令（e2e 支持层的 teamCall）：与命令入口交
       { key: 'c2/description', choice: 'target' }
     ];
     await at.done(owner, candidate(choices));
+  });
+
+  it('交给用例的正文：合并的主干保护只有修订号与要不要保留批准，改主干保护没有之前的阶段；其余与命令入口相同', async () => {
+    const at = await twins();
+    await submitted(at);
+    /** 同一条命令：命令入口的正文，与 `teamCall()` 原样交回、没有补全的正文。 */
+    const bodies = async (userId: string, written: Written) => {
+      const operationId = randomUUID();
+      const entry = await at.old.side.send(userId, await written(at.old.side), operationId);
+      const command = { ...(await written(at.now.side)), operationId };
+      const given = await teamCall(at.now.callerOf(userId), deskPartition, command);
+      expect([entry.status, given.status]).toEqual([200, 200]);
+      return { entry: entry.body, given: given.body };
+    };
+    const merged = await bodies(merger, approveMerge('a'));
+    expect(merged.entry['policy']).toEqual({ version: 1, stages: reviewPolicy.stages });
+    expect(merged.given['policy']).toEqual({ version: 1 });
+    expect(Object.keys(merged.given).sort()).toEqual(Object.keys(merged.entry).sort());
+    const { entry, given } = await bodies(admin, () => ({ type: 'policy', stages: [], expectedVersion: 1 }));
+    const { previousStages, ...rest } = entry;
+    expect(previousStages).toEqual(reviewPolicy.stages);
+    expect(given).toEqual(rest);
   });
 
   it('上面的表加上数据模式正好是走平台的十三种；数据模式只由部署登记，两边同样拒绝', async () => {
