@@ -892,6 +892,24 @@ describe('部署注入的特殊业务检查（X11）', () => {
     expect(error.details['extension']).toEqual([{ reason: 'ext:checks', details: { count: 1 } }]);
     expect(at.desk.database.state).toEqual(before);
   });
+
+  it('预览生成之后部署换了检查：合并之前重算，存进预览的通过不作数；换回来照常合并', async () => {
+    let strict = false;
+    const at = await stage({ policy: directPolicy, checks: input => (strict ? described(input) : []) });
+    await at.submitted(owner, 'a', [office]);
+    const preview = await at.previewOf();
+    expect(at.state().candidateMeta[key(preview.candidateId)].checks).toEqual([]);
+    const before = structuredClone(at.desk.database.state);
+    strict = true;
+    const error = await teamRejection(at.run(merger, command('merge', { prId: 'pr-a', ...preview })));
+    expect(error.code).toBe('blocked');
+    expect(error.details['extension']).toEqual([{ reason: 'ext:checks', details: { count: 1 } }]);
+    expect(at.desk.database.state).toEqual(before);
+    strict = false;
+    expect((await at.run(merger, command('merge', { prId: 'pr-a', ...preview }))).result).toMatchObject({
+      candidateId: preview.candidateId
+    });
+  });
 });
 
 // ———————————————————————————————————————— 体积 ————————————————————————————————————————

@@ -406,8 +406,10 @@ async function mergeBlockers(
 }
 
 /**
- * 当前预览的 Admin 检查有几条：读 `candidate_meta`；同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并）照写附表
- * 的同一份算法当场算（X9）。
+ * 当前预览的 Admin 检查有几条：清单规则的结果由预览绑定的主干头与数据模式版本定，读 `candidate_meta` 里存下的。两种情形照写附表的同一份算法
+ * 当场算：
+ * - 同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并，X9）；
+ * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算（同阶段 C 的合并）。
  */
 async function adminChecksCount(
   options: AdminExtensionOptions,
@@ -415,7 +417,7 @@ async function adminChecksCount(
   { pullId, candidateId }: TeamCandidate
 ): Promise<number> {
   const meta = (await app.candidateMeta(partition, [candidateId]))[candidateId];
-  if (meta !== undefined) return meta.checks.length;
+  if (meta !== undefined && options.checks === undefined) return meta.checks.length;
   const schema = await schemaOf(app, reads, partition);
   const delta = await reads.readCandidateDelta(partition, pullId, candidateId);
   return (await adminChecksOf(reads, partition, schema, delta, options.checks)).length;

@@ -1,7 +1,8 @@
 /**
  * @fileoverview 一份合并预览的 Admin 检查（ADMIN-US-290 阶段 C、E2，构建计划 X9、X11）：平台只查得出它认得的规则，这里按 Admin 的清单把候选的
- * 结果再查一遍，部署注入了特殊业务检查时追加在后面。结果只取决于候选相对主干头的增量与主干上受牵连的记录：写进 `candidate_meta` 的、与合并
- * 之前判定拦截项的（{@link adminChecksOf} 的两个调用方，`team-side-data.ts` 与 `team-extension.ts`）因此是同一份。
+ * 结果再查一遍，部署注入了特殊业务检查时追加在后面。写进 `candidate_meta` 的、与合并之前判定拦截项的（{@link adminChecksOf} 的两个
+ * 调用方，`team-side-data.ts` 与 `team-extension.ts`）是同一份算法。清单规则的结果只取决于候选相对主干头的增量与主干上受牵连的记录，存下的就是
+ * 此刻的；注入的检查随部署的代码变，合并之前重算。
  */
 import type { TeamCommitPartition, TeamHookReads, TeamRecord, TeamRecordDelta } from '@aiao/rx-plugin-team/server';
 import { checkMerged, extensionChecksOf, type RecordCheck } from '../checks.js';
