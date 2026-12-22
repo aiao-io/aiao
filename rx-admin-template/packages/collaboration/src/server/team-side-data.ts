@@ -12,7 +12,8 @@ import type { TeamCommandEvent, TeamCommandHookContext } from '@aiao/rx-plugin-t
 import type { RecordCheck } from '../checks.js';
 import { CollaborationError, type QuotaSettings } from '../model.js';
 import { commitBytes, quotaGuard } from './quota.js';
-import type { AdminAppStore, AdminCommandStore } from './team-app-store.js';
+import { RetryCommand } from './store.js';
+import type { AdminAppStore, AdminCommandStore, PullSource } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminMessages, adminRefusal, guarded, refusalOf } from './team-errors.js';
 import { candidatesOf, mergesOf, stepsOf, type TeamCandidateMade, type TeamStepEvent } from './team-events.js';
@@ -146,22 +147,36 @@ function runsOf(touches: readonly PullTouch[]): PullTouch[][] {
 /** 改当前预览的写法：不动时不给。 */
 const patchOf = ({ candidateId }: PullTouch) => (candidateId === undefined ? {} : { candidateId });
 
+/** {@link revisePulls} 按什么核对。 */
+export interface PullExpectations {
+  /** 请求写明的 Admin 修订号；这种命令不按它核对时为 `null` */
+  readonly revision: number | null;
+  /** 这条命令新建的变更请求各自的来源分支，已共享锁住 */
+  readonly created: ReadonlyMap<string, PullSource>;
+}
+
 /**
- * 原子地写 `pull_meta`：请求写明了 Admin 修订号的按它比较交换，其余加一。守卫判过修订号之后、写之前推送可能又加了一次，对不上时
- * 整笔拒绝，带此刻的修订号。
+ * 原子地写 `pull_meta`：新建的只在来源分支的头没有移动时写；请求写明了 Admin 修订号的按它比较交换，其余加一。守卫判过修订号之后、写之前推送
+ * 可能又加了一次，对不上时整笔拒绝，带此刻的修订号。
  *
  * @param context - `afterCommand` 的上下文
  * @param touches - 这条命令对 `pull_meta` 的改动
- * @param revision - 请求写明的 Admin 修订号；这种命令不按它核对时为 `null`
+ * @param expectations - 见 {@link PullExpectations}
+ * @throws RetryCommand 新建的变更请求的来源分支在守卫读过之后又推送过：整笔重来
  * @throws TeamCommitError `ext:stale`
  */
 export async function revisePulls(
   { app, partition }: Pick<TeamCommandHookContext<AdminCommandStore>, 'app' | 'partition'>,
   touches: readonly PullTouch[],
-  revision: number | null
+  { revision, created }: PullExpectations
 ): Promise<void> {
-  for (const touch of touches)
-    if (touch.author !== null) await app.putPullMeta(partition, touch.pullId, createdMeta(touch, touch.author));
+  for (const touch of touches) {
+    if (touch.author === null) continue;
+    const source = created.get(touch.pullId);
+    if (source === undefined) throw new Error(`the source of the new pull ${touch.pullId} is not held`);
+    if (!(await app.createPullMeta(partition, touch.pullId, createdMeta(touch, touch.author), source)))
+      throw new RetryCommand('the source of the new PR moved');
+  }
   const existing = touches.filter(touch => touch.author === null);
   if (revision === null) {
     for (const run of runsOf(existing))

@@ -41,6 +41,7 @@ const key = (...rest: readonly (string | number)[]) => adminKey(deskPartition, .
 const lockRanks: Readonly<Record<string, number>> = {
   'task(share)': 0,
   putPullMeta: 1,
+  createPullMeta: 1,
   bumpPullMeta: 1,
   casPullRevision: 1,
   addSubscriber: 1,
@@ -72,13 +73,14 @@ interface Watched {
   late: readonly string[];
   /** 等到 `pull_meta` 之后才看得到已进入审核中的草稿 */
   promoted: readonly string[];
-  /** 共享锁住来源分支之后读到的头；不变为 `null` */
+  /** 共享锁住来源分支之后，守卫读到的头换成这个，与存着的对不上；不变为 `null` */
   moved: string | null;
 }
 /** 什么都还没发生。 */
 const quiet = (): Watched => ({ writes: [], failure: null, race: null, late: [], promoted: [], moved: null });
 /** 等到 `pull_meta` 之后重读这条分支：名下多出 `late`，`promoted` 里的草稿已在审核中。 */
-const lateReads = (loader: ReturnType<AdminCommandStore['loader']>, watched: Watched) => {
+const lateLoader = (app: AdminCommandStore, watched: Watched) => (partition: TeamCommitPartition) => {
+  const loader = app.loader(partition);
   const taskPrs = loader.taskPrs.bind(loader);
   loader.taskPrs = async taskIds => {
     await taskPrs(taskIds);
@@ -87,20 +89,20 @@ const lateReads = (loader: ReturnType<AdminCommandStore['loader']>, watched: Wat
     for (const id of watched.late) prs[id] = { ...Object.values(prs)[0], id };
     for (const id of watched.promoted) prs[id].status = 'review';
   };
-};
-/** 共享锁住来源分支之后读到的头换成 `moved`；取过这把锁记进 `writes`。另见 {@link lateReads}。 */
-const movedLoader = (app: AdminCommandStore, watched: Watched) => (partition: TeamCommitPartition) => {
-  const loader = app.loader(partition);
-  const task = loader.task.bind(loader);
-  loader.task = async (id, lock) => {
-    await task(id, lock);
-    if (lock !== 'share') return;
-    watched.writes.push('task(share)');
-    if (watched.moved !== null) loader.state.tasks[id].head = watched.moved;
-  };
-  lateReads(loader, watched);
   return loader;
 };
+/** 写新建变更请求的附表时，来源分支的头已经不是守卫读到的那个：预期的换成 `moved`。 */
+const movedSource =
+  (app: AdminCommandStore, watched: Watched): AdminCommandStore['createPullMeta'] =>
+  (partition, pullId, meta, source) => {
+    watched.writes.push('createPullMeta');
+    return app.createPullMeta(partition, pullId, meta, { ...source, head: watched.moved ?? source.head });
+  };
+/** 一次调用在 `writes` 里的名字：共享锁住分支、用量写的是哪一行各另有说法。 */
+const nameOf = (name: string, args: readonly unknown[]) =>
+  name === 'holdBranch' ? 'task(share)'
+  : name === 'addUsage' ? usageLock(args)
+  : name;
 /** 扩展原样，另把 `afterCommand` 里的写按先后记下来；收尾的 `writeFinish()` 拆成它的定义 {@link writeInSteps}，里面的每一样照样记着。 */
 const watching =
   (watched: Watched) =>
@@ -112,11 +114,12 @@ const watching =
         get: (target, name, recording: AdminCommandStore) => {
           if (name === 'writeFinish')
             return (...args: Parameters<AdminCommandStore['writeFinish']>) => writeInSteps(recording, ...args);
-          if (name === 'loader') return movedLoader(target, watched);
+          if (name === 'loader') return lateLoader(target, watched);
+          if (name === 'createPullMeta') return movedSource(target, watched);
           const value: unknown = Reflect.get(target, name, target);
           if (typeof value !== 'function') return value;
           return (...args: unknown[]) => {
-            watched.writes.push(name === 'addUsage' ? usageLock(args) : String(name));
+            watched.writes.push(nameOf(String(name), args));
             return Reflect.apply(value, target, args) as unknown;
           };
         }

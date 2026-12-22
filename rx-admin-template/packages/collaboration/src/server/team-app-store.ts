@@ -55,6 +55,7 @@ import {
   platformFields,
   receiptSweepLimit,
   sideRow,
+  teamRefLockKey,
   withoutNearLimit,
   writePullMeta,
   type HookWorkspaceLoader,
@@ -205,6 +206,12 @@ export interface TxScratch {
  */
 export const freshScratch = (): TxScratch => ({ before: null, rules: null });
 
+/** 新建变更请求的来源分支：引用，与守卫读到的头。 */
+export interface PullSource {
+  readonly ref: string;
+  readonly head: string;
+}
+
 /** 一条分支与它所在的工作台，见 {@link AdminCommandStore.branchState}。 */
 export interface BranchState {
   readonly state: Workspace;
@@ -256,6 +263,24 @@ export interface AdminCommandStore extends AdminAppStore {
    * @returns 见 {@link LineageFacts}
    */
   lineage(partition: TeamCommitPartition, taskId: string): Promise<LineageFacts>;
+  /**
+   * 共享锁住一条分支的引用：到提交为止，推送这条分支的命令等在它上面，合并与它不互斥的读照常。
+   *
+   * @param partition - 分区
+   * @param sourceRef - 分支的引用
+   */
+  holdBranch(partition: TeamCommitPartition, sourceRef: string): Promise<void>;
+  /**
+   * 写新建变更请求的附表，只在来源分支的头仍是 `source.head` 时。先以 {@link AdminCommandStore.holdBranch} 锁住它：核对在另一条语句里，等到锁
+   * 之后才取快照，锁释放前刚提交的推送看得到。
+   *
+   * @param partition - 分区
+   * @param pullId - PR 标识
+   * @param meta - 附表的一行
+   * @param source - 来源分支的引用与预期的头
+   * @returns 写下了没有；头已经移动时交回 `false`、什么都不写
+   */
+  createPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta, source: PullSource): Promise<boolean>;
   /**
    * 这些 PR 的修订号各加一，按需换当前预览；订阅者不动。一条语句，按标识的顺序取锁。
    *
@@ -949,6 +974,18 @@ class MemoryAdminStore implements AdminCommandStore {
     this.#state.pullMeta[adminKey(partition, pullId)] = structuredClone(meta);
   }
 
+  async holdBranch() {
+    // 命令一条一条执行，没有别人可等；只核对存储可写，同 PostgreSQL 上锁只能用可写的执行器
+    if (this.#mode === 'read')
+      throw new TypeError('holdBranch() takes a lock, which the read-only Admin store refuses');
+  }
+
+  async createPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta, { ref, head }: PullSource) {
+    if ((await this.#reads.readHead(partition, ref)) !== head) return false;
+    await this.putPullMeta(partition, pullId, meta);
+    return true;
+  }
+
   async lineage(partition: TeamCommitPartition, taskId: string) {
     const tasks: TeamTaskRow[] = [];
     let id: string | null = taskId;
@@ -1406,6 +1443,22 @@ class PgAdminStore implements AdminCommandStore {
       reviews: reviews.map(({ prId, ...review }) => blockingReviewOf(prId, review)),
       threads: threads.map(({ id, prId }) => ({ id, prId, required: true, resolved: false }))
     };
+  }
+
+  async holdBranch(partition: TeamCommitPartition, sourceRef: string) {
+    await this.#sql.query('SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))', [
+      teamRefLockKey(partition, sourceRef)
+    ]);
+  }
+
+  async createPullMeta(partition: TeamCommitPartition, pullId: string, meta: PullMeta, { ref, head }: PullSource) {
+    const { rowCount } = await this.#sql.query(
+      `INSERT INTO admin_private.pull_meta (team_id, app_id, pull_id, revision, candidate_id, subscribers)
+       SELECT $1, $2, $3, $4, $5, $6 FROM rx_team.refs r
+       WHERE r.team_id = $1 AND r.app_id = $2 AND r.ref = $7 AND r.head = $8`,
+      [partition.teamId, partition.appId, pullId, meta.revision, meta.candidateId, [...meta.subscribers], ref, head]
+    );
+    return rowCount === 1;
   }
 
   async bumpPullMeta(partition: TeamCommitPartition, pullIds: readonly string[], { candidateId }: PullMetaPatch) {

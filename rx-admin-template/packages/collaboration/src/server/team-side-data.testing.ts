@@ -3,12 +3,30 @@
  * （`meta.admin`），常设扩展会按 X6 拒绝它们。这里照常按 Admin 的规则判（{@link adminTeamRules}）、写 Admin 的附表与用量，但没有守卫、
  * 不核对 `meta.admin`、不收尾：不写审计与通知，也不交回 Admin 的结果。只给用例铺垫，不能挂在部署的命令入口上。
  */
-import type { TeamServerExtension } from '@aiao/rx-plugin-team/server';
-import type { AdminCommandStore } from './team-app-store.js';
+import type { TeamCommandEvent, TeamCommandHookContext, TeamServerExtension } from '@aiao/rx-plugin-team/server';
+import type { AdminCommandStore, PullSource } from './team-app-store.js';
+import { stepsOf } from './team-events.js';
 import { adminTeamRules } from './team-extension.js';
 import { addAccrued } from './team-finish.js';
 import { storedFacts } from './team-hook-facts.js';
 import { revisePulls, writeSideData, type SideDataOptions } from './team-side-data.js';
+
+/** 这条命令新建的变更请求的来源分支：没有守卫先读过头，以锁住之后读到的为准。 */
+async function createdSources(
+  { app, reads, partition }: TeamCommandHookContext<AdminCommandStore>,
+  event: TeamCommandEvent
+): Promise<ReadonlyMap<string, PullSource>> {
+  const created = new Map<string, PullSource>();
+  for (const step of stepsOf(event)) {
+    if (step.command !== 'create') continue;
+    const { pullId, sourceRef } = step.result;
+    await app.holdBranch(partition, sourceRef);
+    const head = await reads.readHead(partition, sourceRef);
+    if (head === null) throw new Error(`${sourceRef} has no head`);
+    created.set(pullId, { ref: sourceRef, head });
+  }
+  return created;
+}
 
 /**
  * 铺垫用的扩展（见文件说明）。推送主干的根不是 Admin 的命令，不写附表。
@@ -22,8 +40,10 @@ export function sideDataExtension(options: SideDataOptions): TeamServerExtension
     afterCommand: async (context, event) => {
       const { reads, partition } = context;
       if (event.command === 'upload' && event.input.ref === (await reads.readTrunk(partition))) return;
-      const scope = { options, context, facts: storedFacts(context) };
-      const { accrued } = await writeSideData(scope, event, touches => revisePulls(context, touches, null));
+      const created = await createdSources(context, event);
+      const { accrued } = await writeSideData({ options, context, facts: storedFacts(context) }, event, touches =>
+        revisePulls(context, touches, { revision: null, created })
+      );
       await addAccrued(context, accrued);
     }
   };

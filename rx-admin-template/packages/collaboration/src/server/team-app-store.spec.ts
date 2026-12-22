@@ -151,6 +151,25 @@ describe('内存：通知、审计、讨论与版本行（X27）', () => {
   });
 });
 
+describe('内存：新建变更请求的附表', () => {
+  it('来源分支的头相符才写；移动了交回 false、什么都不写。只读的存储不能锁分支', async () => {
+    const state = emptyAdminState();
+    const heads: Record<string, string> = { 'tasks/a': 'v-1' };
+    const reads = {
+      readHead: async (_partition: unknown, ref: string) => heads[ref] ?? null
+    } as unknown as TeamHookReads;
+    const store = memoryAdminExtension(state).attach(state, reads, 'write');
+    const meta = { revision: 0, candidateId: null, subscribers: [owner] };
+    await store.holdBranch(deskPartition, 'tasks/a');
+    expect(await store.createPullMeta(deskPartition, 'pr', meta, { ref: 'tasks/a', head: 'v-0' })).toBe(false);
+    expect(state.pullMeta).toEqual({});
+    expect(await store.createPullMeta(deskPartition, 'pr', meta, { ref: 'tasks/a', head: 'v-1' })).toBe(true);
+    expect(state.pullMeta[key('pr')]).toEqual(meta);
+    const readOnly = memoryAdminExtension(state).attach(state, reads, 'read');
+    await expect(readOnly.holdBranch(deskPartition, 'tasks/a')).rejects.toThrow('holdBranch() takes a lock');
+  });
+});
+
 /** 一个装了 Admin 扩展与 Admin 存储的工作台，成员行照平台的成员表写进 Admin 的成员视图。 */
 async function adminDesk(now?: () => number) {
   const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({
@@ -588,6 +607,21 @@ describe('PostgreSQL：语句的形状与落空时的错误（X20、X27）', () 
       ['acme', 'admin', ['b', 'a'], true, null]
     ]);
     await expect(store.bumpPullMeta(deskPartition, ['a'], {})).rejects.toThrow('has no pull_meta');
+  });
+
+  it('新建变更请求的附表：先一条语句共享锁住来源分支，再一条核对它的头并写；头移动了交回 false，不与锁合成一条', async () => {
+    const source = { ref: 'tasks/a', head: 'v-1' };
+    const meta = { revision: 0, candidateId: 'c-1', subscribers: [owner] };
+    const hit = recording([['INSERT INTO admin_private.pull_meta', [{}]]]);
+    const store = pgAdminAppStore(hit.sql);
+    await store.holdBranch(deskPartition, 'tasks/a');
+    expect(await store.createPullMeta(deskPartition, 'pr', meta, source)).toBe(true);
+    expect(hit.statements.map(statement => statement.sql)).toEqual([
+      expect.stringContaining('pg_advisory_xact_lock_shared'),
+      expect.stringMatching(/FROM rx_team\.refs r[\s\S]*r\.ref = \$7 AND r\.head = \$8/)
+    ]);
+    expect(hit.statements[1].params).toEqual(['acme', 'admin', 'pr', 0, 'c-1', [owner], 'tasks/a', 'v-1']);
+    expect(await pgAdminAppStore(recording().sql).createPullMeta(deskPartition, 'pr', meta, source)).toBe(false);
   });
 
   it('casPullRevision 按预期的修订号更新，没有命中交回 false', async () => {

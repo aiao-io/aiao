@@ -1724,9 +1724,9 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    */
   const statementLimits: Readonly<Record<string, number>> = {
     upload: 45,
-    pr: 22,
-    submit: 35,
-    merge_branch: 69,
+    pr: 20,
+    submit: 33,
+    merge_branch: 67,
     pr_state: 32,
     candidate: 30,
     review: 23,
