@@ -9,13 +9,29 @@ import type {
   TeamJsonObject
 } from '@aiao/rx-plugin-team/server';
 import { commitJsonOf } from '../commit.js';
-import { CollaborationError, type SchemaManifest } from '../model.js';
+import { CollaborationError, type CommitMeta, type SchemaManifest } from '../model.js';
 import { taskRef } from '../team-commands/request.js';
 import type { AdminAppStore, TeamTaskRow } from './team-app-store.js';
 import { adminMessages, refusalOf } from './team-errors.js';
 
 /** 上传的规则读得到的平台内容：钩子的读法去掉重算候选的那一种（上传用不到）。 */
 export type UploadRuleReads = Omit<TeamHookReads, 'readCandidateDelta'>;
+
+/**
+ * 平台存下的提交翻成 Admin 的元数据（版本链核对读它）。
+ *
+ * @param record - 平台交回的提交记录
+ * @returns 元数据，不含变更单元
+ */
+export const commitMetaOf = (record: Awaited<ReturnType<TeamHookReads['readCommitRecords']>>[number]): CommitMeta => ({
+  id: record.commitId,
+  parentIds: [...record.parentIds],
+  kind: record.kind,
+  authorId: record.authorId,
+  message: record.message,
+  createdAt: record.createdAt.toISOString(),
+  contentFingerprint: record.contentFingerprint
+});
 
 /**
  * 引用对应的分支标识；不是 Admin 的分支即「请求字段不合法」。

@@ -1,10 +1,10 @@
-import { pgTeamBoundDatabase, TeamCommitError, type TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
+import { pgTeamBoundDatabase, pgTeamStore, TeamCommitError, type TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import type { ChangeSet, Identity, Notice } from '../model.js';
+import type { ChangeSet, CommitMeta, Identity, Notice } from '../model.js';
 import { stagesFor } from '../protection.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
@@ -20,6 +20,7 @@ import { pgAdminAppStore, type AdminCommandStore, type TxScratch } from './team-
 import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
 import { writeInSteps, type AccruedUsage, type FinishWrites } from './team-finish-writes.js';
 import { noUsage } from './team-finish.js';
+import { commitMetaOf } from './team-hook-reads.js';
 import { joinTeam } from './team-members.testing.js';
 import { RaceBench, withPause, type AdminOrder, type PausePoint, type PlatformOrder } from './team-race.testing.js';
 import { teamSchemaOf } from './team-schema.js';
@@ -1401,6 +1402,41 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     });
   });
 
+  it('推送的守卫一条语句读好的已有版本与起点在主干上的位置，与平台逐条读的相同；起点在主干上时来源链不另读', async () => {
+    const bench = await raceBench('pushed');
+    const { partition } = bench;
+    const root = await headOf(bench, adminTrunk);
+    const earlier = await registered(bench, 'own');
+    const merge = await approved(bench, 'pr');
+    await bench.platform(merger, merge);
+    const mainline = await headOf(bench, adminTrunk);
+    const branch = await pushOf(bench, 'own');
+    await bench.platform(editor, branch);
+    const own = branch.commits[0].commitId;
+    // 随变更请求压缩进主干的版本：在主干上，但不在第一父链上
+    const squashed = merge.expectedSource;
+    const commitIds = [own, squashed, 'nobody'];
+    const [store, team] = [pgAdminAppStore(service), pgTeamStore(service)];
+    const inOrder = (commits: readonly CommitMeta[] = []) => commits.toSorted((a, b) => a.id.localeCompare(b.id));
+    const records = inOrder((await team.readCommitRecords(partition, commitIds)).map(commitMetaOf));
+    expect(records).toHaveLength(2);
+    for (const start of [root, mainline, squashed, earlier, own, 'nobody']) {
+      const chain = await team.readTaskChain(partition, start, 0);
+      const seq = chain.kind === 'mainline' && chain.base === start ? chain.seq : null;
+      const found = await store.branchState(partition, 'own', { start, commitIds });
+      expect([start, found?.startSeq, inOrder(found?.stored)]).toEqual([start, seq, records]);
+    }
+    // 首次推送的起点在主干上：来源链、起点的位置与已有的版本都不另发语句；接着推送的起点是分支自己的版本，来源链读一次
+    const chainReads = (statements: readonly string[]) =>
+      statements.filter(sql => sql.includes('WITH RECURSIVE chain') || sql.includes('c.content_fingerprint,')).length;
+    const before = bench.attempts.length;
+    await registered(bench, 'first');
+    await bench.platform(editor, await pushOf(bench, 'first'));
+    const [registering, pushing] = bench.attempts.slice(before);
+    expect([chainReads(registering), chainReads(pushing)]).toEqual([0, 1]);
+    expect(registering.length).toBeLessThanOrEqual(23);
+  });
+
   it('推送判过配额之后、收尾之前配额改小了并先提交：按重读的配额判，以 limit 被拒，什么都不留下', async () => {
     const bench = await raceBench('quota');
     await registered(bench, 'full');
@@ -1723,7 +1759,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    * 已有的语句，要么说明为什么非多不可再改这里。同一种命令在这段生命周期里有几种走法，按最多的那一次写。
    */
   const statementLimits: Readonly<Record<string, number>> = {
-    upload: 43,
+    upload: 42,
     pr: 20,
     submit: 30,
     merge_branch: 60,

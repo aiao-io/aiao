@@ -44,7 +44,7 @@ import type { TeamCommand } from '../team-commands/families.js';
 import { taskRef } from '../team-commands/request.js';
 import { finishStatement, type FinishStatement, type WrittenRow } from './pg-finish-writes.js';
 import { lineageFactsSelect, type LineageRows } from './pg-lineage.js';
-import { SnapshotLoader, type SnapshotScope } from './pg-snapshot.js';
+import { SnapshotLoader, type PushedChain, type PushedFacts, type SnapshotScope } from './pg-snapshot.js';
 import {
   assertAdminOnly,
   emptyState,
@@ -68,6 +68,8 @@ import { broadcastOf, type Broadcast } from './signal.js';
 import type { AuditEntry, ThreadComment, WorkspaceChanges } from './state-changes.js';
 import type { RefLock } from './store.js';
 import { writeInSteps, type FinishWrites } from './team-finish-writes.js';
+import { trunkSeqOf } from './team-history.js';
+import { commitMetaOf } from './team-hook-reads.js';
 import {
   policyOf,
   pullRequestOf,
@@ -212,9 +214,11 @@ export interface PullSource {
   readonly head: string;
 }
 
-/** 一条分支与它所在的工作台，见 {@link AdminCommandStore.branchState}。 */
-export interface BranchState {
+/** 一条分支与它所在的工作台，连同要推送的版本链要的已有数据，见 {@link AdminCommandStore.branchState}。 */
+export interface BranchState extends PushedFacts {
+  /** 局部状态，不含变更请求 */
   readonly state: Workspace;
+  /** 名下全部变更请求的标识 */
   readonly pullIds: readonly string[];
 }
 
@@ -239,13 +243,15 @@ export interface AdminCommandStore extends AdminAppStore {
    */
   loader(partition: TeamCommitPartition, scope?: SnapshotScope): HookWorkspaceLoader;
   /**
-   * 工作台、成员与用量，连同一条分支的登记行、头与名下变更请求的标识：推送先按它判，判过了、名下又有变更请求时才去读它们。PostgreSQL 上一条语句。
+   * 工作台、成员与用量，连同一条分支的登记行、头与名下变更请求的标识，以及要推送的版本链里已经存下的版本与起点在主干上的位置：推送先按它判，
+   * 判过了、名下又有变更请求时才去读它们。PostgreSQL 上一条语句。
    *
    * @param partition - 分区
    * @param taskId - 分支；没有登记时局部状态里没有它
-   * @returns 局部状态（不含变更请求）与名下全部变更请求的标识；工作台没有初始化为 `null`
+   * @param pushed - 要推送的版本链
+   * @returns 见 {@link BranchState}；工作台没有初始化为 `null`
    */
-  branchState(partition: TeamCommitPartition, taskId: string): Promise<BranchState | null>;
+  branchState(partition: TeamCommitPartition, taskId: string, pushed: PushedChain): Promise<BranchState | null>;
   /**
    * Admin 专属命令的写回（自带版本行与广播，不再另调 {@link AdminCommandStore.bumpVersion}）。
    *
@@ -896,8 +902,16 @@ class MemoryAdminStore implements AdminCommandStore {
     return new MemoryWorkspaceLoader(partition, this.#state, this.#reads, this, this.#mode);
   }
 
-  branchState(partition: TeamCommitPartition, taskId: string) {
-    return branchStateOf(this.loader(partition), taskId);
+  async branchState(partition: TeamCommitPartition, taskId: string, { start, commitIds }: PushedChain) {
+    const loader = this.loader(partition);
+    if (!(await loader.workbench())) return null;
+    await loader.task(taskId, 'none');
+    return {
+      state: loader.state,
+      pullIds: await loader.taskPrIds(taskId),
+      stored: (await this.#reads.readCommitRecords(partition, commitIds)).map(commitMetaOf),
+      startSeq: await trunkSeqOf(this.#reads, partition, start)
+    };
   }
 
   writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {
@@ -1191,12 +1205,16 @@ function taskRowOf(row: Omit<TaskRow, 'head'> & { succeeded_by: string | null })
   };
 }
 
-/** 读工作台与一条分支（{@link AdminCommandStore.branchState}）。 */
-async function branchStateOf(loader: HookWorkspaceLoader, taskId: string): Promise<BranchState | null> {
-  if (!(await loader.workbench())) return null;
-  await loader.task(taskId, 'none');
-  return { state: loader.state, pullIds: await loader.taskPrIds(taskId) };
-}
+/** 按范围一次读好的加载器；范围之外的照旧逐条去读。 */
+const snapshotLoader = (
+  sql: TeamSqlExecutor,
+  partition: TeamCommitPartition,
+  scope: SnapshotScope,
+  manifests: Pick<AdminAppStore, 'schema'>
+) =>
+  new SnapshotLoader(sql, partition, scope, new PgWorkspaceLoader(sql, partition.teamId, partition.appId), version =>
+    manifests.schema(partition, version)
+  );
 
 /**
  * 一个事务里的 PostgreSQL Admin 存储：每个方法一两条语句，读写 Admin 自己的表（分支登记与状态、成员份额、讨论、版本行与变更日志）与
@@ -1213,13 +1231,15 @@ class PgAdminStore implements AdminCommandStore {
   }
 
   loader(partition: TeamCommitPartition, scope?: SnapshotScope): HookWorkspaceLoader {
-    const loader = new PgWorkspaceLoader(this.#sql, partition.teamId, partition.appId);
-    if (scope === undefined) return loader;
-    return new SnapshotLoader(this.#sql, partition, scope, loader, version => this.schema(partition, version));
+    if (scope !== undefined) return snapshotLoader(this.#sql, partition, scope, this);
+    return new PgWorkspaceLoader(this.#sql, partition.teamId, partition.appId);
   }
 
-  branchState(partition: TeamCommitPartition, taskId: string) {
-    return branchStateOf(this.loader(partition, { branch: taskId }), taskId);
+  async branchState(partition: TeamCommitPartition, taskId: string, pushed: PushedChain) {
+    const loader = snapshotLoader(this.#sql, partition, { branch: { taskId, ...pushed } }, this);
+    if (!(await loader.workbench())) return null;
+    await loader.task(taskId, 'none');
+    return { state: loader.state, pullIds: await loader.taskPrIds(taskId), ...loader.pushed() };
   }
 
   writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {

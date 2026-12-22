@@ -10,6 +10,7 @@ import type { TeamCommitPartition, TeamSqlExecutor, TeamStoredWorkbench } from '
 import { lineageLimit } from '../approval.js';
 import type {
   Comment,
+  CommitMeta,
   Member,
   PullRequest,
   Review,
@@ -41,8 +42,8 @@ import {
 export interface SnapshotScope {
   /** 命令写明的分支，或它写明的变更请求的来源分支：读它的登记、状态与头，连同名下的全部变更请求 */
   readonly taskId?: string;
-  /** 另一种读法，不与 `taskId` 同时给：只读这条分支的登记、状态与头，名下的变更请求只读标识 */
-  readonly branch?: string;
+  /** 另一种读法，不与 `taskId` 同时给：只读这条分支的登记、状态与头，名下的变更请求只读标识；要推送的版本链见 {@link PushedFacts} */
+  readonly branch?: { readonly taskId: string } & PushedChain;
   /** 连来源链上的各条分支一起读，至多到来源链的深度上限 */
   readonly lineage?: boolean;
   /** 另按标识读的变更请求；不存在的也算读过 */
@@ -63,6 +64,20 @@ export interface SnapshotScope {
 
 /** 已经读过、不再读的几项：主干的根与清单写下之后不变（清单的版本变了照旧去读）；成员只有持有团队行的命令可以照搬。 */
 export type KnownFacts = Pick<Workspace, 'root' | 'schema'> & Partial<Pick<Workspace, 'members'>>;
+
+/** 要推送的版本链：预期的分支头（首次推送是声明的起点）与命令里各版本的标识。 */
+export interface PushedChain {
+  readonly start: string;
+  readonly commitIds: readonly string[];
+}
+
+/** 核对要推送的版本链要的、已经存下的两样。 */
+export interface PushedFacts {
+  /** 命令里已经存在的版本 */
+  readonly stored: readonly CommitMeta[];
+  /** 起点在主干第一父链上的序号（分区的根为 0）；不在上面为 `null` */
+  readonly startSeq: number | null;
+}
 
 type TaskEntry = Omit<TaskRow, 'head' | StateColumn>;
 type StateColumn = Exclude<keyof TaskRow, 'id' | 'base' | 'origin_task_id' | 'succeeded_from' | 'origin_base' | 'head'>;
@@ -104,6 +119,9 @@ interface SnapshotRow {
   readonly successors?: readonly { readonly id: string; readonly of: string }[];
   readonly heads?: readonly { readonly ref: string; readonly head: string }[];
   readonly pull_ids?: readonly string[];
+  readonly stored?: readonly CommitMeta[];
+  /** `bigint` 列，驱动交回字符串 */
+  readonly start_seq?: string | null;
   readonly pulls?: readonly PullEntry[];
   readonly pull_meta?: readonly PullMetaEntry[];
   readonly reviews?: readonly ReviewEntry[];
@@ -287,11 +305,22 @@ class SnapshotQuery {
   }
 
   /** 只有这条分支，与名下变更请求的标识。 */
-  #branchOnly(taskId: string): void {
+  #branchOnly({ taskId, start, commitIds }: { readonly taskId: string } & PushedChain): void {
     const id = this.#add(taskId);
     Object.assign(this.#columns, taskColumns(`ARRAY[${id}::text]`, `ARRAY['tasks/' || ${id}::text]`), {
       pull_ids: `(SELECT coalesce(json_agg(p.pull_id), '[]'::json) FROM rx_team.pulls p
-    WHERE p.team_id = $1 AND p.app_id = $2 AND p.source_ref = 'tasks/' || ${id}::text)`
+    WHERE p.team_id = $1 AND p.app_id = $2 AND p.source_ref = 'tasks/' || ${id}::text)`,
+      stored: rowsOf(
+        'rx_team.commits',
+        `'id', x.commit_id, 'parentIds', x.parent_ids, 'authorId', x.author_id, 'createdAt', x.created_at,
+      'contentFingerprint', x.content_fingerprint, ${same('kind', 'message')}`,
+        anyOf('x.commit_id', this.#list(commitIds))
+      ),
+      // 根不在 trunk_commits 里，序号是 0；随分支压缩进主干的版本没有自己的序号
+      start_seq: `(SELECT CASE WHEN cardinality(c.parent_ids) = 0 THEN 0 ELSE t.mainline_seq END
+    FROM rx_team.commits c
+    LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
+    WHERE c.team_id = $1 AND c.app_id = $2 AND c.commit_id = ${this.#add(start)})`
     });
   }
 
@@ -426,7 +455,7 @@ class Snapshot {
   }
   /** 这条分支的登记、状态与头读过了。 */
   hasTask(taskId: string): boolean {
-    return taskId === this.#scope.branch || this.hasBranch(taskId);
+    return taskId === this.#scope.branch?.taskId || this.hasBranch(taskId);
   }
   /** 分支的一行，不带被谁接替；没有引用（或没有登记）为 `null`。 */
   taskRow(taskId: string): TaskRow | null {
@@ -459,7 +488,15 @@ class Snapshot {
   }
   /** 只读标识的那条分支名下各条变更请求的标识，升序；没有这样读过为 `null`。 */
   pullIdsOf(taskId: string): string[] | null {
-    return taskId === this.#scope.branch ? [...(this.#row.pull_ids ?? [])].sort() : null;
+    return taskId === this.#scope.branch?.taskId ? [...(this.#row.pull_ids ?? [])].sort() : null;
+  }
+  /** 要推送的版本链要的两样；时刻按 ISO 写法。 */
+  pushed(): PushedFacts {
+    const { stored = [], start_seq: seq = null } = this.#row;
+    return {
+      stored: stored.map(commit => ({ ...commit, createdAt: new Date(commit.createdAt).toISOString() })),
+      startSeq: seq === null ? null : Number(seq)
+    };
   }
   /** 几条分支名下各条变更请求的标识，升序。 */
   pullsOf(taskIds: readonly string[]): string[] {
@@ -598,6 +635,16 @@ export class SnapshotLoader implements HookWorkspaceLoader {
       memberUsage: Object.fromEntries(row.shares.map(({ id, versions, bytes }) => [id, { versions, bytes }]))
     });
     return true;
+  }
+
+  /**
+   * 要推送的版本链要的两样；只在范围写了 `branch`、`workbench()` 读过之后有。
+   *
+   * @returns 见 {@link PushedFacts}
+   */
+  pushed(): PushedFacts {
+    if (this.#found === null || this.#scope.branch === undefined) throw new Error('the pushed chain was not read');
+    return this.#found.pushed();
   }
 
   lockTeam(): Promise<void> {
