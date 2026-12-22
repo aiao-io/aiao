@@ -6,24 +6,69 @@
  * 平台按模式给出两种：检查与推导钩子拿只读的（PostgreSQL 上是平台的只读执行器，写或加锁即 `TeamExtensionFault`；内存里是冻结的副本，
  * 写即抛 TypeError），`afterCommand` 拿可写的。这里定义接口、内存实现（`MemoryTeamDatabase` 的应用存储）与 PostgreSQL 实现
  * （{@link pgAdminAppStore}，读写迁移 `202612200290_team_storage.sql` 的附表与 Admin 自己的表，S3）。
+ *
+ * 阶段 E2（构建计划 §3.3、X20、X27）起另有 {@link AdminCommandStore}：钩子承担整条命令时用的写法——`pull_meta` 的原子写法、通知与审计、
+ * 版本行与广播，以及引擎用的加载器与写回（PostgreSQL 的在 `pg-workspace.ts`，内存的在这里）。
  */
 import type { TeamCommitPartition, TeamHookReads, TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
 import type { MemoryTeamExtension } from '@aiao/rx-plugin-team/testing';
+import { lineageLimit, originOf } from '../approval.js';
 import { uuidv7 } from '../commit.js';
-import type {
-  DataRow,
-  MemberUsage,
-  QuotaItem,
-  QuotaLimits,
-  QuotaOverride,
-  SchemaManifest,
-  Task,
-  Thread,
-  WorkspaceUsage
+import {
+  CollaborationError,
+  demand,
+  receiptRetentionMs,
+  signalKinds,
+  type Comment,
+  type DataRow,
+  type Member,
+  type MemberUsage,
+  type Notice,
+  type PullRequest,
+  type QuotaItem,
+  type QuotaLimits,
+  type QuotaOverride,
+  type Receipt,
+  type Review,
+  type SchemaManifest,
+  type Task,
+  type Thread,
+  type Workspace,
+  type WorkspaceSignal,
+  type WorkspaceUsage
 } from '../model.js';
 import { commentOf, threadOf, type CommentRow, type TaskRow, type ThreadRow } from '../rows.js';
 import { parseSchemaManifest } from '../schema.js';
-import type { CandidateMeta, PullMeta, ReviewMeta } from './team-rules.js';
+import {
+  assertAdminOnly,
+  emptyState,
+  insertAuditEntries,
+  insertNotices,
+  PgWorkspaceLoader,
+  PgWorkspaceWriter,
+  platformFields,
+  receiptSweepLimit,
+  sideRow,
+  taskRef,
+  withoutNearLimit,
+  type HookWorkspaceLoader,
+  type HookWorkspaceWriter,
+  type WriterContext
+} from './pg-workspace.js';
+import type { Effects } from './plan.js';
+import { notifyNearLimit } from './quota.js';
+import { broadcastOf, type Broadcast } from './signal.js';
+import type { AuditEntry, ThreadComment, WorkspaceChanges } from './state-changes.js';
+import {
+  policyOf,
+  pullRequestOf,
+  reviewOf,
+  storedCandidateOf,
+  type CandidateMeta,
+  type PullMeta,
+  type ReviewMeta,
+  type RuleState
+} from './team-rules.js';
 
 /** Admin 的分支登记与状态行（头取自平台的引用）。 */
 export type TeamTaskRow = Omit<Task, 'head'>;
@@ -100,6 +145,125 @@ export interface AdminAppStore {
   newId(): string;
 }
 
+/** `pull_meta` 的原子写法除了修订号加一还改什么：不给 `candidateId` 时当前预览不动，给 `null` 清掉，给标识换成它。 */
+export interface PullMetaPatch {
+  readonly candidateId?: string | null;
+}
+
+/**
+ * 一次尝试（一个事务）里钩子之间共用的暂存：平台在同一个事务里先后调用几个钩子，前面读到的由后面接着用。只活在内存里，不随事务写回，
+ * 因此读模式下也能写。
+ */
+export interface TxScratch {
+  /** 平台写之前的局部状态（算命令前后的差异用）；还没读过为 `null` */
+  before: Workspace | null;
+  /** 守卫读过的状态，同一个事务里不重读；还没读过为 `null` */
+  rules: RuleState | null;
+}
+
+const freshScratch = (): TxScratch => ({ before: null, rules: null });
+
+/**
+ * 钩子承担整条命令时用的 Admin 存储（ADMIN-US-290 阶段 E2，构建计划 §3.3、X20、X27）：在 {@link AdminAppStore} 之上加引擎用的加载器与
+ * 写回、`pull_meta` 的原子写法（不先读再整行写，并发的订阅不会被写丢）、通知与审计、版本行与广播。
+ *
+ * @remarks
+ * 单列一个接口而不并进 {@link AdminAppStore}：阶段 C 的命令入口（`lifted-commands.ts`）给 `AdminAppStore` 套了一层，把一条命令里的几次
+ * 平台步骤算作一次修订；这里的写法直接落库、不经那一层，两条路径在切换之前不能混用。阶段 C 的入口删掉之后两个接口合成一个。
+ *
+ * 写的先后（X28）：`pull_meta` → 其余 Admin 行 → {@link AdminCommandStore.bumpVersion} 最后。
+ */
+export interface AdminCommandStore extends AdminAppStore {
+  /**
+   * 引擎用的加载器，读这个事务里的行。取锁的读法要用可写的存储：引用锁与 `pull_meta` 的行锁在只读的执行器上被拒。
+   *
+   * @param partition - 分区
+   * @returns 局部状态为空的新加载器
+   */
+  loader(partition: TeamCommitPartition): HookWorkspaceLoader;
+  /**
+   * Admin 专属命令的写回（自带版本行与广播，不再另调 {@link AdminCommandStore.bumpVersion}）。
+   *
+   * @param partition - 分区
+   * @param context - 操作者、操作 ID 与配额设置
+   * @returns 写回
+   */
+  writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter;
+  /**
+   * 这些 PR 的修订号各加一，按需换当前预览；订阅者不动。一条语句，按标识的顺序取锁。
+   *
+   * @param partition - 分区
+   * @param pullIds - PR 标识，重复的只算一次；空列表什么都不做
+   * @param patch - 当前预览怎么改
+   * @throws Error 有 PR 没有附表（内部错误）
+   */
+  bumpPullMeta(partition: TeamCommitPartition, pullIds: readonly string[], patch: PullMetaPatch): Promise<void>;
+  /**
+   * 修订号等于 `expected` 时加一，按需换当前预览（比较交换）。
+   *
+   * @param partition - 分区
+   * @param pullId - PR 标识
+   * @param expected - 预期的修订号
+   * @param patch - 当前预览怎么改
+   * @returns 写下了没有；对不上（或没有附表）交回 `false`、什么都不写
+   */
+  casPullRevision(
+    partition: TeamCommitPartition,
+    pullId: string,
+    expected: number,
+    patch: PullMetaPatch
+  ): Promise<boolean>;
+  /**
+   * 追加一个订阅者（已订阅则不变），不动修订号与当前预览。并发的两次追加都留下。
+   *
+   * @param partition - 分区
+   * @param pullId - PR 标识
+   * @param userId - 订阅者
+   * @throws Error PR 没有附表（内部错误）
+   */
+  addSubscriber(partition: TeamCommitPartition, pullId: string, userId: string): Promise<void>;
+  /**
+   * 写通知（只新增）。
+   *
+   * @param partition - 分区
+   * @param notices - 新通知
+   */
+  insertNotifications(partition: TeamCommitPartition, notices: readonly Notice[]): Promise<void>;
+  /**
+   * 写审计（只新增），按发生顺序。条数要另交给 {@link AdminCommandStore.bumpVersion} 计入版本行。
+   *
+   * @param partition - 分区
+   * @param entries - 新审计事件
+   */
+  insertAudit(partition: TeamCommitPartition, entries: readonly AuditEntry[]): Promise<void>;
+  /**
+   * 重新打开讨论并把修订号加一；解决时的预览标识留着，同引擎的 `reopenThreads()`。
+   *
+   * @param partition - 分区
+   * @param threadIds - 讨论标识；空列表什么都不做
+   * @throws Error 有讨论不在（内部错误）
+   */
+  reopenThreads(partition: TeamCommitPartition, threadIds: readonly string[]): Promise<void>;
+  /**
+   * 版本行加一、累加审计条数，并在同一条语句里向团队频道广播失效通知。必须是事务的最后一次写：所有写事务只在版本行上排队。
+   *
+   * @param partition - 分区
+   * @param change - 新审计的条数与广播的内容（修订号由这里补上）
+   * @returns 新的修订号
+   * @throws Error 版本行不在（内部错误）
+   */
+  bumpVersion(
+    partition: TeamCommitPartition,
+    change: { readonly auditCount: number; readonly signal: Broadcast['changed'] }
+  ): Promise<number>;
+  /**
+   * 这次尝试共用的暂存：同一个事务里只读与可写的存储交回同一个对象，下一次尝试是新的。
+   *
+   * @returns 暂存
+   */
+  scratch(): TxScratch;
+}
+
 /**
  * 内存里的 Admin 状态（键是 `团队|应用|…`）：与平台的状态放在同一份事务副本里，一起提交、一起丢弃。
  */
@@ -113,6 +277,18 @@ export interface AdminAppState {
   reviewMeta: Record<string, ReviewMeta>;
   threads: Record<string, Thread>;
   changes: Record<string, AdminChangeLog[]>;
+  /** 成员的兼容视图（PostgreSQL 上是平台成员表上的 `admin_private.memberships`），键的末段是用户标识 */
+  members: Record<string, Member>;
+  /** 各分区的通知，按写入顺序 */
+  notifications: Record<string, Notice[]>;
+  /** 各分区的审计，按写入顺序 */
+  audit: Record<string, AuditEntry[]>;
+  /** Admin 专属命令的回执，键的末段是操作 ID */
+  receipts: Record<string, Receipt>;
+  /** 各分区的版本行；还没动过的分区不出现 */
+  version: Record<string, { revision: number; auditCount: number }>;
+  /** 各分区广播过的失效通知，按先后（PostgreSQL 上写进 `realtime.messages`） */
+  broadcasts: Record<string, WorkspaceSignal[]>;
 }
 
 /**
@@ -129,7 +305,13 @@ export const emptyAdminState = (): AdminAppState => ({
   candidateMeta: {},
   reviewMeta: {},
   threads: {},
-  changes: {}
+  changes: {},
+  members: {},
+  notifications: {},
+  audit: {},
+  receipts: {},
+  version: {},
+  broadcasts: {}
 });
 
 /**
@@ -167,14 +349,398 @@ const pick = <T>(table: Record<string, T>, keys: readonly string[], partition: T
     )
   ) as Record<string, T>;
 
-/** 一个事务里的内存 Admin 存储：直接读写状态副本（只读模式下是冻结的副本）。 */
-class MemoryAdminStore implements AdminAppStore {
+/** 这个分区的行（键带后缀的表），按写入顺序。 */
+const rowsOf = <T>(table: Record<string, T>, partition: TeamCommitPartition): T[] =>
+  Object.entries(table)
+    .filter(([key]) => key.startsWith(adminKey(partition, '')))
+    .map(([, row]) => row);
+
+/**
+ * 内存里的加载器：与 `PgWorkspaceLoader` 同一份翻译、同样的缺行即内部错误，锁在内存里没有意义（事务依次执行），取锁的读法只读。
+ * 工作台的名称与初始管理员不在内存状态里，留空。
+ */
+class MemoryWorkspaceLoader implements HookWorkspaceLoader {
+  readonly #partition: TeamCommitPartition;
+  readonly #app: AdminAppState;
+  readonly #reads: TeamHookReads;
+  readonly #admin: AdminAppStore;
+  state: Workspace;
+
+  constructor(partition: TeamCommitPartition, app: AdminAppState, reads: TeamHookReads, admin: AdminAppStore) {
+    this.#partition = partition;
+    this.#app = app;
+    this.#reads = reads;
+    this.#admin = admin;
+    this.state = emptyState(partition.teamId, partition.appId);
+  }
+
+  async workbench() {
+    const admin = await this.#admin.workbench(this.#partition);
+    if (admin === null) return false;
+    const where = `${this.#partition.teamId}/${this.#partition.appId}`;
+    const workbench = await this.#reads.readWorkbench(this.#partition);
+    if (workbench === null) throw new Error(`The platform workbench of ${where} is missing`);
+    const schema = await this.#admin.schema(this.#partition, workbench.schema.version);
+    if (schema === null) throw new Error(`The schema ${workbench.schema.version} of ${where} is missing`);
+    const usage = Object.entries(this.#app.memberUsage).flatMap(([key, value]) => {
+      const prefix = adminKey(this.#partition, '');
+      return key.startsWith(prefix) && (value.versions > 0 || value.bytes > 0) ?
+          [[key.slice(prefix.length), value]]
+        : [];
+    });
+    Object.assign(this.state, {
+      schemaVersion: schema.schemaVersion,
+      schema,
+      policy: policyOf(workbench),
+      head: await this.#head(workbench.trunk),
+      root: admin.root,
+      members: Object.fromEntries(this.#members().map(member => [member.id, member])),
+      quota: admin.quota,
+      usage: admin.usage,
+      memberUsage: structuredClone(Object.fromEntries(usage) as Workspace['memberUsage'])
+    });
+    return true;
+  }
+
+  async lockTeam() {
+    // 内存里的事务依次执行，团队行没有可等的锁
+  }
+
+  async lockMembers(userIds: readonly string[]) {
+    const fresh = new Map(this.#members().map(member => [member.id, member]));
+    for (const id of userIds) {
+      const member = fresh.get(id);
+      if (member) this.state.members[id] = member;
+      else delete this.state.members[id];
+    }
+  }
+
+  async receipt(operationId: string, now: number) {
+    const key = adminKey(this.#partition, operationId);
+    if (!Object.hasOwn(this.#app.receipts, key)) return false;
+    const receipt = this.#app.receipts[key];
+    if (receipt.at < now - receiptRetentionMs) return false;
+    this.state.receipts[operationId] = structuredClone(receipt);
+    return true;
+  }
+
+  async lockPrs(ids: readonly string[]) {
+    await this.prs([...ids].sort());
+  }
+
+  async lockTaskPrs(taskId: string) {
+    const ids = await this.taskPrIds(taskId);
+    await this.prs(ids);
+    return ids;
+  }
+
+  async lockPullMeta(prId: string) {
+    await this.prs([prId]);
+  }
+
+  async taskPrIds(taskId: string) {
+    return this.#pullIdsOf([taskId]);
+  }
+
+  async prs(ids: readonly string[]) {
+    const meta = await this.#admin.pullMeta(this.#partition, ids);
+    for (const id of new Set(ids)) {
+      const pull = await this.#reads.readPull(this.#partition, id);
+      if (pull !== null) this.state.prs[id] = pullRequestOf(pull, sideRow(meta, id, 'pull'));
+    }
+  }
+
+  async taskPrs(taskIds: readonly string[]) {
+    await this.prs(await this.#pullIdsOf(taskIds));
+  }
+
+  async sharedRef() {
+    const workbench = await this.#reads.readWorkbench(this.#partition);
+    if (workbench === null)
+      throw new Error(`The platform workbench of ${this.#partition.teamId}/${this.#partition.appId} is missing`);
+    this.state.head = await this.#head(workbench.trunk);
+  }
+
+  async task(id: string) {
+    const [row] = await this.#admin.tasks(this.#partition, [id]);
+    if (row !== undefined) this.state.tasks[id] = { ...row, head: await this.#head(taskRef(id)) };
+  }
+
+  async taskLineage(taskId: string) {
+    const chain: string[] = [];
+    let id: string | null = taskId;
+    // 同 PostgreSQL 的递归查询：这条分支与最多 lineageLimit 条来源分支，每条只走一次；不读「被谁接替」
+    while (id !== null && !chain.includes(id) && chain.length <= lineageLimit) {
+      const [row] = await this.#admin.tasks(this.#partition, [id]);
+      if (row === undefined) break;
+      chain.push(id);
+      const task: Task = { ...row, head: await this.#head(taskRef(id)) };
+      delete task.succeededBy;
+      this.state.tasks[id] = task;
+      id = originOf(row);
+    }
+    return chain;
+  }
+
+  async threads(ids: readonly string[]) {
+    this.#readThreads(thread => ids.includes(thread.id));
+  }
+
+  async prThreads(prId: string) {
+    this.#readThreads(thread => thread.prId === prId);
+  }
+
+  async requiredThreads(taskIds: readonly string[]) {
+    const pulls = await this.#pullIdsOf(taskIds);
+    this.#readThreads(thread => thread.required && pulls.includes(thread.prId));
+  }
+
+  async prReviews(prId: string) {
+    await this.reviewsFor([prId]);
+  }
+
+  async taskReviews(taskIds: readonly string[]) {
+    await this.reviewsFor(await this.#pullIdsOf(taskIds));
+  }
+
+  async reviewsFor(prIds: readonly string[]) {
+    const reviews: Review[] = [];
+    for (const id of new Set(prIds)) {
+      const meta = await this.#admin.reviewMeta(this.#partition, id);
+      for (const review of await this.#reads.readReviews(this.#partition, id))
+        reviews.push(reviewOf(id, review, sideRow(meta, String(review.seq), 'review')));
+    }
+    this.state.reviews = reviews.sort((a, b) => a.at - b.at);
+  }
+
+  async candidates(ids: readonly string[]) {
+    const meta = await this.#admin.candidateMeta(this.#partition, ids);
+    for (const candidate of await this.#reads.readCandidates(this.#partition, [...new Set(ids)]))
+      this.state.candidates[candidate.candidateId] = storedCandidateOf(
+        candidate,
+        sideRow(meta, candidate.candidateId, 'candidate')
+      );
+  }
+
+  async approvalBases(prId: string, ids: readonly string[]) {
+    if (!ids.length) return;
+    const found = await this.#reads.readCandidates(this.#partition, [...new Set(ids)]);
+    this.state.approvalBases = Object.fromEntries(
+      found
+        .filter(candidate => candidate.pullId === prId)
+        .map(candidate => [
+          candidate.candidateId,
+          candidate.approvalBase === candidate.candidateId ? {} : { approvalBaseId: candidate.approvalBase }
+        ])
+    );
+  }
+
+  async notification(id: string, userId: string) {
+    const notices = this.#app.notifications[adminKey(this.#partition)] ?? [];
+    const found = notices.filter(notice => notice.id === id && notice.userId === userId);
+    this.state.notifications.push(...structuredClone(found));
+  }
+
+  async threadPr(threadId: string) {
+    const key = adminKey(this.#partition, threadId);
+    return Object.hasOwn(this.#app.threads, key) ? this.#app.threads[key].prId : undefined;
+  }
+
+  async prTask(prId: string) {
+    const pull = await this.#reads.readPull(this.#partition, prId);
+    return pull === null ? undefined : pull.sourceRef.slice(taskRef('').length);
+  }
+
+  #members(): Member[] {
+    return structuredClone(rowsOf(this.#app.members, this.#partition));
+  }
+
+  /** 引用的头；主干与登记过的分支一定有头，没有说明数据已损坏。 */
+  async #head(ref: string): Promise<string> {
+    const head = await this.#reads.readHead(this.#partition, ref);
+    if (head === null)
+      throw new Error(`The ref ${ref} of ${this.#partition.teamId}/${this.#partition.appId} is missing`);
+    return head;
+  }
+
+  /** 这些分支名下全部 PR 的标识，升序。 */
+  async #pullIdsOf(taskIds: readonly string[]): Promise<string[]> {
+    const refs = new Set(taskIds.map(taskRef));
+    const pulls = await this.#reads.listPulls(this.#partition, Number.MAX_SAFE_INTEGER);
+    return pulls
+      .filter(pull => refs.has(pull.sourceRef))
+      .map(pull => pull.pullId)
+      .sort();
+  }
+
+  #readThreads(wanted: (thread: Thread) => boolean): void {
+    for (const thread of rowsOf(this.#app.threads, this.#partition).filter(wanted))
+      this.state.threads[thread.id] = structuredClone(thread);
+  }
+}
+
+/** 差异里的评论去掉它所属的线程与 PR，就是线程里存的那一条。 */
+const bareComment = ({ id, authorId, body, deleted, revision, at }: ThreadComment): Comment => ({
+  id,
+  authorId,
+  body,
+  deleted,
+  revision,
+  at
+});
+
+/**
+ * 内存里的写回：只写 Admin 自己的行，写的先后、比较交换与配额的硬上限同 `PgWorkspaceWriter`。平台的行不写（钩子手里没有平台的写法）：
+ * 新分支要写引用、接替要经平台改指来源，差异里出现它们按内部错误处理；这两种命令由 PostgreSQL 的用例覆盖。
+ */
+class MemoryWorkspaceWriter implements HookWorkspaceWriter {
+  readonly #partition: TeamCommitPartition;
+  readonly #app: AdminAppState;
+  readonly #admin: AdminCommandStore;
+  readonly #context: WriterContext;
+
+  constructor(partition: TeamCommitPartition, app: AdminAppState, admin: AdminCommandStore, context: WriterContext) {
+    this.#partition = partition;
+    this.#app = app;
+    this.#admin = admin;
+    this.#context = context;
+  }
+
+  async save(written: WorkspaceChanges, effects: Effects, now: number, signal?: WorkspaceChanges) {
+    const changes = withoutNearLimit(written, effects);
+    assertAdminOnly(changes, effects);
+    this.#refusePlatformRows(changes);
+    this.#taskStates(changes.states);
+    this.#taskLists(changes.lists);
+    for (const { id, revision, candidateId, subscribers } of changes.prs.updated)
+      await this.#admin.putPullMeta(this.#partition, id, { revision, candidateId, subscribers });
+    this.#threads(changes);
+    await this.#admin.insertNotifications(this.#partition, changes.notifications.created);
+    const read = new Set(changes.notifications.read.map(notice => notice.id));
+    for (const notice of this.#app.notifications[adminKey(this.#partition)] ?? [])
+      if (read.has(notice.id)) notice.read = true;
+    await this.#admin.insertAudit(this.#partition, changes.audit);
+    for (const receipt of changes.receipts)
+      this.#app.receipts[adminKey(this.#partition, receipt.operationId)] = structuredClone(receipt);
+    this.#memberUsage(changes.memberUsage, effects.quota);
+    if (!changes.revised) return;
+    this.#sweep(now);
+    await this.#publish(changes, effects, now, signal ?? changes);
+  }
+
+  #refusePlatformRows(changes: WorkspaceChanges): void {
+    const moved = (pr: PullRequest) => platformFields(sideRow(changes.prsBefore, pr.id, 'pull')) !== platformFields(pr);
+    const rows = [
+      ...changes.tasks.map(task => `task ${task.id}`),
+      ...changes.comparisons.map(item => `comparison ${item.taskId}`),
+      ...changes.prs.updated.filter(moved).map(pr => `pull ${pr.id}`)
+    ];
+    if (rows.length) throw new Error(`The memory writer does not write platform rows: ${rows.join(', ')}`);
+  }
+
+  #taskStates(states: WorkspaceChanges['states']): void {
+    for (const [taskId, move] of Object.entries(states)) {
+      const key = adminKey(this.#partition, taskId);
+      const task = Object.hasOwn(this.#app.tasks, key) ? this.#app.tasks[key] : undefined;
+      demand(task?.stateRevision === move.from, 'stale', '版本已变化，请刷新后重试');
+      Object.assign(task, structuredClone(move.to));
+    }
+  }
+
+  #taskLists(lists: WorkspaceChanges['lists']): void {
+    for (const [taskId, value] of Object.entries(lists)) {
+      const task = sideRow(this.#app.tasks, adminKey(this.#partition, taskId), 'task');
+      task.pastOwners = [...new Set([...task.pastOwners, ...value.pastOwners])];
+      task.versionAuthors = [...new Set([...task.versionAuthors, ...value.versionAuthors])].sort();
+    }
+  }
+
+  #threads({ threads, comments }: Pick<WorkspaceChanges, 'threads' | 'comments'>): void {
+    const table = this.#app.threads;
+    const keyOf = (id: string) => adminKey(this.#partition, id);
+    for (const row of threads.created) table[keyOf(row.id)] = { ...structuredClone(row), comments: [] };
+    for (const row of threads.updated) Object.assign(sideRow(table, keyOf(row.id), 'thread'), structuredClone(row));
+    for (const row of comments.created) sideRow(table, keyOf(row.threadId), 'thread').comments.push(bareComment(row));
+    for (const row of comments.updated) {
+      const thread = sideRow(table, keyOf(row.threadId), 'thread');
+      thread.comments = thread.comments.map(item => (item.id === row.id ? bareComment(row) : item));
+    }
+  }
+
+  #memberUsage(deltas: WorkspaceChanges['memberUsage'], limits: Effects['quota']): void {
+    const nothing = { versions: 0, storage: 0 };
+    for (const [userId, delta] of Object.entries(deltas)) {
+      const key = adminKey(this.#partition, userId);
+      const mine = this.#app.memberUsage[key] ?? { versions: 0, bytes: 0 };
+      const missed = limits === null ? null : memoryMiss(nothing, nothing, mine, delta, limits);
+      if (missed !== null) throw new CollaborationError('limit', '超过工作台的配额', { ...missed });
+      this.#app.memberUsage[key] = { versions: mine.versions + delta.versions, bytes: mine.bytes + delta.bytes };
+    }
+  }
+
+  /** 有界清理过期回执，最旧的先删。 */
+  #sweep(now: number): void {
+    const prefix = adminKey(this.#partition, '');
+    const expired = Object.entries(this.#app.receipts)
+      .filter(([key, receipt]) => key.startsWith(prefix) && receipt.at < now - receiptRetentionMs)
+      .sort(([, a], [, b]) => a.at - b.at);
+    for (const [key] of expired.slice(0, receiptSweepLimit)) delete this.#app.receipts[key];
+  }
+
+  /** 最后动版本行：累加用量（存储带硬上限）、越过 80% 时给管理员写「用量接近上限」，再加修订号并广播。 */
+  async #publish(changes: WorkspaceChanges, effects: Effects, now: number, signal: WorkspaceChanges): Promise<void> {
+    const before = sideRow(this.#app.workbenches, adminKey(this.#partition), 'workspace').usage;
+    const missed = await this.#admin.addUsage(this.#partition, changes.usage, null, effects.quota);
+    if (missed !== null) throw new CollaborationError('limit', '超过工作台的配额', { ...missed });
+    const crossed = this.#nearLimit(before, effects.limits, now);
+    await this.#admin.insertNotifications(this.#partition, crossed);
+    const { changed } = broadcastOf(signal);
+    await this.#admin.bumpVersion(this.#partition, {
+      auditCount: changes.audit.length,
+      signal: {
+        ...changed,
+        kinds: signalKinds.filter(kind => changed.kinds.includes(kind) || (kind === 'notices' && crossed.length > 0)),
+        noticeUserIds: [...new Set([...changed.noticeUserIds, ...crossed.map(notice => notice.userId)])].sort()
+      }
+    });
+  }
+
+  /** 这次累加让哪一项越过 80%，各给持有 manage 的有效成员写什么；没有给出生效的配额时不判定。 */
+  #nearLimit(before: WorkspaceUsage, limits: Effects['limits'], now: number): Notice[] {
+    if (limits === null) return [];
+    const state: Workspace = {
+      ...emptyState(this.#partition.teamId, this.#partition.appId),
+      members: Object.fromEntries(rowsOf(this.#app.members, this.#partition).map(member => [member.id, member])),
+      usage: this.#app.workbenches[adminKey(this.#partition)].usage,
+      quota: limits
+    };
+    notifyNearLimit(state, before, this.#context.quota, { id: () => this.#admin.newId(), now });
+    return state.notifications;
+  }
+}
+
+/** 一个事务里的内存 Admin 存储：直接读写状态副本（只读模式下是冻结的副本）；暂存由同一个事务的两种模式共用。 */
+class MemoryAdminStore implements AdminCommandStore {
   readonly #state: AdminAppState;
   readonly #reads: TeamHookReads;
+  readonly #scratch: TxScratch;
 
-  constructor(state: AdminAppState, reads: TeamHookReads) {
+  constructor(state: AdminAppState, reads: TeamHookReads, scratch: TxScratch) {
     this.#state = state;
     this.#reads = reads;
+    this.#scratch = scratch;
+  }
+
+  loader(partition: TeamCommitPartition): HookWorkspaceLoader {
+    return new MemoryWorkspaceLoader(partition, this.#state, this.#reads, this);
+  }
+
+  writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {
+    return new MemoryWorkspaceWriter(partition, this.#state, this, context);
+  }
+
+  scratch(): TxScratch {
+    return this.#scratch;
   }
 
   async workbench(partition: TeamCommitPartition) {
@@ -243,6 +809,55 @@ class MemoryAdminStore implements AdminAppStore {
     this.#state.pullMeta[adminKey(partition, pullId)] = structuredClone(meta);
   }
 
+  async bumpPullMeta(partition: TeamCommitPartition, pullIds: readonly string[], patch: PullMetaPatch) {
+    for (const pullId of new Set(pullIds)) {
+      const meta = this.#pullMetaOf(partition, pullId);
+      await this.putPullMeta(partition, pullId, this.#bumped(meta, patch));
+    }
+  }
+
+  async casPullRevision(partition: TeamCommitPartition, pullId: string, expected: number, patch: PullMetaPatch) {
+    const { [pullId]: meta } = await this.pullMeta(partition, [pullId]);
+    if (meta?.revision !== expected) return false;
+    await this.putPullMeta(partition, pullId, this.#bumped(meta, patch));
+    return true;
+  }
+
+  async addSubscriber(partition: TeamCommitPartition, pullId: string, userId: string) {
+    const meta = this.#pullMetaOf(partition, pullId);
+    if (meta.subscribers.includes(userId)) return;
+    await this.putPullMeta(partition, pullId, { ...meta, subscribers: [...meta.subscribers, userId] });
+  }
+
+  async insertNotifications(partition: TeamCommitPartition, notices: readonly Notice[]) {
+    if (notices.length) (this.#state.notifications[adminKey(partition)] ??= []).push(...structuredClone([...notices]));
+  }
+
+  async insertAudit(partition: TeamCommitPartition, entries: readonly AuditEntry[]) {
+    if (entries.length) (this.#state.audit[adminKey(partition)] ??= []).push(...structuredClone([...entries]));
+  }
+
+  async reopenThreads(partition: TeamCommitPartition, threadIds: readonly string[]) {
+    for (const id of new Set(threadIds)) {
+      const thread = sideRow(this.#state.threads, adminKey(partition, id), 'thread');
+      Object.assign(thread, { resolved: false, revision: thread.revision + 1 });
+    }
+  }
+
+  async bumpVersion(
+    partition: TeamCommitPartition,
+    { auditCount, signal }: { readonly auditCount: number; readonly signal: Broadcast['changed'] }
+  ) {
+    const key = adminKey(partition);
+    // 版本行随工作台一起初始化：有工作台而没动过的版本行是零
+    if (!Object.hasOwn(this.#state.workbenches, key))
+      throw new Error(`The workspace version of ${partition.teamId}/${partition.appId} is missing`);
+    const { revision, auditCount: audited } = this.#state.version[key] ?? { revision: 0, auditCount: 0 };
+    this.#state.version[key] = { revision: revision + 1, auditCount: audited + auditCount };
+    (this.#state.broadcasts[key] ??= []).push({ revision: revision + 1, ...structuredClone(signal) });
+    return revision + 1;
+  }
+
   async putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta) {
     this.#state.candidateMeta[adminKey(partition, candidateId)] = structuredClone(meta);
   }
@@ -285,6 +900,16 @@ class MemoryAdminStore implements AdminAppStore {
   newId(): string {
     return uuidv7();
   }
+
+  #pullMetaOf(partition: TeamCommitPartition, pullId: string): PullMeta {
+    const key = adminKey(partition, pullId);
+    if (!Object.hasOwn(this.#state.pullMeta, key)) throw new Error(`pull ${pullId} has no pull_meta`);
+    return this.#state.pullMeta[key];
+  }
+
+  #bumped(meta: PullMeta, { candidateId }: PullMetaPatch): PullMeta {
+    return { ...meta, revision: meta.revision + 1, ...(candidateId === undefined ? {} : { candidateId }) };
+  }
 }
 
 /**
@@ -295,13 +920,20 @@ class MemoryAdminStore implements AdminAppStore {
  *
  * @example
  * ```ts
- * const database = new MemoryTeamDatabase<AdminAppStore, AdminAppState>({ extension: memoryAdminExtension(emptyAdminState()) });
+ * const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({ extension: memoryAdminExtension(emptyAdminState()) });
  * ```
  */
-export function memoryAdminExtension(state: AdminAppState): MemoryTeamExtension<AdminAppStore, AdminAppState> {
+export function memoryAdminExtension(state: AdminAppState): MemoryTeamExtension<AdminCommandStore, AdminAppState> {
+  // 平台给一个事务的只读与可写存储交同一份读法：暂存以它为键，两种模式因此共用一份，下一个事务另起一份
+  const scratches = new WeakMap<TeamHookReads, TxScratch>();
+  const scratchOf = (reads: TeamHookReads) => {
+    const scratch = scratches.get(reads) ?? freshScratch();
+    scratches.set(reads, scratch);
+    return scratch;
+  };
   return {
     state,
-    attach: (draft: AdminAppState, reads: TeamHookReads) => new MemoryAdminStore(draft, reads)
+    attach: (draft: AdminAppState, reads: TeamHookReads) => new MemoryAdminStore(draft, reads, scratchOf(reads))
   };
 }
 
@@ -347,11 +979,25 @@ function taskRowOf(row: Omit<TaskRow, 'head'> & { succeeded_by: string | null })
  * 阶段 C 的附表（`pull_meta`、`candidate_meta`、`review_meta`、`schema_meta`）。缺了按设计必在的行（工作区没有版本行、主干没有根、给
  * 没登记的分支加版本作者）按内部错误抛出，不补默认值。
  */
-class PgAdminStore implements AdminAppStore {
+class PgAdminStore implements AdminCommandStore {
   readonly #sql: TeamSqlExecutor;
+  readonly #scratch: TxScratch;
 
-  constructor(sql: TeamSqlExecutor) {
+  constructor(sql: TeamSqlExecutor, scratch: TxScratch) {
     this.#sql = sql;
+    this.#scratch = scratch;
+  }
+
+  loader(partition: TeamCommitPartition): HookWorkspaceLoader {
+    return new PgWorkspaceLoader(this.#sql, partition.teamId, partition.appId);
+  }
+
+  writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {
+    return new PgWorkspaceWriter(this.#sql, partition.teamId, partition.appId, context);
+  }
+
+  scratch(): TxScratch {
+    return this.#scratch;
   }
 
   async workbench(partition: TeamCommitPartition) {
@@ -543,6 +1189,87 @@ class PgAdminStore implements AdminAppStore {
     );
   }
 
+  async bumpPullMeta(partition: TeamCommitPartition, pullIds: readonly string[], { candidateId }: PullMetaPatch) {
+    const ids = [...new Set(pullIds)];
+    if (!ids.length) return;
+    // 先按标识的顺序锁行再改：两条命令各改几条 PR 时不会互相等成死锁；等到锁之后按最新的行加一
+    const { rowCount } = await this.#sql.query(
+      `WITH locked AS (
+         SELECT pull_id FROM admin_private.pull_meta
+         WHERE team_id = $1 AND app_id = $2 AND pull_id = ANY ($3::text[]) ORDER BY pull_id FOR UPDATE
+       )
+       UPDATE admin_private.pull_meta AS m SET revision = m.revision + 1,
+         candidate_id = CASE WHEN $4::boolean THEN $5::text ELSE m.candidate_id END
+       FROM locked WHERE m.team_id = $1 AND m.app_id = $2 AND m.pull_id = locked.pull_id`,
+      [partition.teamId, partition.appId, ids, candidateId !== undefined, candidateId ?? null]
+    );
+    if (rowCount !== ids.length) throw new Error(`one of the pulls ${ids.join(', ')} has no pull_meta`);
+  }
+
+  async casPullRevision(
+    partition: TeamCommitPartition,
+    pullId: string,
+    expected: number,
+    { candidateId }: PullMetaPatch
+  ) {
+    const { rowCount } = await this.#sql.query(
+      `UPDATE admin_private.pull_meta SET revision = revision + 1,
+         candidate_id = CASE WHEN $5::boolean THEN $6::text ELSE candidate_id END
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3 AND revision = $4`,
+      [partition.teamId, partition.appId, pullId, expected, candidateId !== undefined, candidateId ?? null]
+    );
+    return rowCount === 1;
+  }
+
+  async addSubscriber(partition: TeamCommitPartition, pullId: string, userId: string) {
+    const { rowCount } = await this.#sql.query(
+      `UPDATE admin_private.pull_meta
+       SET subscribers = CASE WHEN $4 = ANY (subscribers) THEN subscribers ELSE array_append(subscribers, $4) END
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
+      [partition.teamId, partition.appId, pullId, userId]
+    );
+    if (rowCount !== 1) throw new Error(`pull ${pullId} has no pull_meta`);
+  }
+
+  async insertNotifications(partition: TeamCommitPartition, notices: readonly Notice[]) {
+    await insertNotices(this.#sql, [partition.teamId, partition.appId], notices);
+  }
+
+  async insertAudit(partition: TeamCommitPartition, entries: readonly AuditEntry[]) {
+    await insertAuditEntries(this.#sql, [partition.teamId, partition.appId], entries);
+  }
+
+  async reopenThreads(partition: TeamCommitPartition, threadIds: readonly string[]) {
+    const ids = [...new Set(threadIds)];
+    if (!ids.length) return;
+    const { rowCount } = await this.#sql.query(
+      `UPDATE admin_private.threads SET resolved = false, revision = revision + 1
+       WHERE team_id = $1 AND app_id = $2 AND id = ANY ($3::text[])`,
+      [partition.teamId, partition.appId, ids]
+    );
+    if (rowCount !== ids.length) throw new Error(`one of the threads ${ids.join(', ')} is missing`);
+  }
+
+  async bumpVersion(
+    partition: TeamCommitPartition,
+    { auditCount, signal }: { readonly auditCount: number; readonly signal: Broadcast['changed'] }
+  ) {
+    const { rows } = await this.#sql.query(
+      `WITH version AS (
+         UPDATE public.admin_workspace_versions SET revision = revision + 1, audit_count = audit_count + $3
+         WHERE team_id = $1 AND app_id = $2 RETURNING revision
+       )
+       SELECT version.revision,
+         admin_private.broadcast($1, $2, jsonb_build_object('revision', version.revision) || $4::jsonb)
+       FROM version`,
+      [partition.teamId, partition.appId, auditCount, JSON.stringify(signal)]
+    );
+    const row = rows.at(0);
+    if (row === undefined)
+      throw new Error(`The workspace version of ${partition.teamId}/${partition.appId} is missing`);
+    return Number(row['revision']);
+  }
+
   async putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta) {
     await this.#sql.query(
       `INSERT INTO admin_private.candidate_meta (team_id, app_id, candidate_id, resolutions, conflicts, checks, changes, overrides)
@@ -654,6 +1381,7 @@ class PgAdminStore implements AdminAppStore {
  * `pgTeamDatabase()` 的 `app` 参数。平台按模式给出执行器：读模式是只读的执行器，这里的写语句在那里被拒（`TeamExtensionFault`）。
  *
  * @param sql - 这个事务的执行器（连接以协作专用角色或迁移所有者登录）
+ * @param scratch - 这次尝试的暂存：平台对只读与可写各建一次存储，要共用就由调用方每次尝试建一份、两次都交进来；不给时各用各的
  * @returns Admin 存储
  *
  * @example
@@ -662,6 +1390,6 @@ class PgAdminStore implements AdminAppStore {
  * await uploadTeamCommits(database, userId, command, { extension: adminTeamExtension({ quota }) });
  * ```
  */
-export function pgAdminAppStore(sql: TeamSqlExecutor): AdminAppStore {
-  return new PgAdminStore(sql);
+export function pgAdminAppStore(sql: TeamSqlExecutor, scratch: TxScratch = freshScratch()): AdminCommandStore {
+  return new PgAdminStore(sql, scratch);
 }

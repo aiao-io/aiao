@@ -1,4 +1,4 @@
-import { TeamCommitError } from '@aiao/rx-plugin-team/server';
+import { pgTeamBoundDatabase, TeamCommitError } from '@aiao/rx-plugin-team/server';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -9,8 +9,13 @@ import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import { clientTeamFunctions, retiredAdminTables, verifyInstallSet } from './install-check.js';
+import { noEffects } from './plan.js';
+import { defaultQuota } from './quota.js';
 import { adminTrunk, bootstrapDeployId, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
+import { stateChanges } from './state-changes.js';
+import { pgAdminAppStore, type AdminCommandStore, type TxScratch } from './team-app-store.js';
+import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
 import { joinTeam } from './team-members.testing.js';
 import { teamSchemaOf } from './team-schema.js';
 import { TeamBench, type BenchUnit } from './team-storage.testing.js';
@@ -25,6 +30,8 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * - 目录触发器挂在 `rx_team.records` 上（T15）：在合并的事务里发布；标识不规范以 ZA282 拒绝；跨工作台的标识冲突撞上
  *   `admin_private.catalog_item_ids` 的 23505（模式是 admin_private，平台不当成自己的可重试冲突）；
  * - 平台的两个客户端读取路径（C23）与读取路径核对的扩展；
+ * - 阶段 E2 的 Admin 存储写法（X20、X27，T17）：`pull_meta` 的原子写法在并发下不丢订阅者、比较交换只有一方成功，通知、审计、讨论与版本行
+ *   连同广播在一个事务里一起提交、一起回滚；
  * - 删工作区时一并删这个分区的平台存储。
  */
 let db: TestDatabase;
@@ -629,6 +636,238 @@ describe('平台的两个客户端读取路径（构建计划 C23）与读取路
       await client.query('ROLLBACK');
       client.release();
     }
+  });
+});
+
+describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、X20、X27，T17）', () => {
+  /** 上面登记的第二条分支上审核中的变更请求：修订号 0，订阅者只有作者。 */
+  const pullId = 'draft-storage-open';
+
+  const metaOf = async () =>
+    (
+      await db.pool.query(
+        `SELECT revision, candidate_id, subscribers FROM admin_private.pull_meta
+         WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
+        [own.teamId, own.appId, pullId]
+      )
+    ).rows[0] as { revision: number; candidate_id: string | null; subscribers: string[] };
+  const versionOf = async () => {
+    const { rows } = await db.pool.query<{ revision: string; audit_count: string }>(
+      'SELECT revision, audit_count FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2',
+      [own.teamId, own.appId]
+    );
+    return { revision: Number(rows[0].revision), auditCount: Number(rows[0].audit_count) };
+  };
+  const broadcasts = async () =>
+    (
+      await db.pool.query<BroadcastRow & { id: string }>(
+        `SELECT id::text, event, payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'
+         ORDER BY inserted_at, id`,
+        [teamTopic(own.teamId)]
+      )
+    ).rows;
+
+  /** 以协作专用角色开一个事务，成功即提交、失败即回滚。 */
+  async function inTransaction<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    const client = await service.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(client);
+      await client.query('COMMIT');
+      return result;
+    } finally {
+      // 提交之后回滚什么都不做；失败时撤销
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+  }
+
+  /** 两个事务真正并发：第一个写了还没提交时第二个开始写、等在同一行上，再提交第一个；交回第二个的结果。 */
+  async function overlapped<T>(
+    first: (store: AdminCommandStore) => Promise<unknown>,
+    second: (store: AdminCommandStore) => Promise<T>
+  ): Promise<T> {
+    const waiting = Promise.withResolvers<number>();
+    const release = Promise.withResolvers<void>();
+    const leading = inTransaction(async client => {
+      await first(pgAdminAppStore(client));
+      release.resolve();
+      const pid = await waiting.promise;
+      for (let blocked = false; !blocked;) {
+        const { rows } = await db.pool.query<{ blocked: boolean }>(
+          "SELECT wait_event_type = 'Lock' AS blocked FROM pg_stat_activity WHERE pid = $1",
+          [pid]
+        );
+        blocked = rows[0]?.blocked === true;
+      }
+    });
+    await Promise.race([release.promise, leading]);
+    const trailing = inTransaction(async client => {
+      const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      waiting.resolve(rows[0].pid);
+      return second(pgAdminAppStore(client));
+    });
+    await leading;
+    return trailing;
+  }
+
+  it('并发订阅：两个人同时订阅同一条变更请求，都留下；重复订阅不变', async () => {
+    const before = await metaOf();
+    await overlapped(
+      store => store.addSubscriber(own, pullId, viewer.id),
+      store => store.addSubscriber(own, pullId, merger.id)
+    );
+    await inTransaction(client => pgAdminAppStore(client).addSubscriber(own, pullId, viewer.id));
+    expect(await metaOf()).toEqual({ ...before, subscribers: [editor.id, viewer.id, merger.id] });
+  });
+
+  it('订阅与推进修订号并发：订阅者不被写丢，修订号按最新的行加一；换预览与清掉预览各写一次', async () => {
+    const before = await metaOf();
+    await overlapped(
+      store => store.addSubscriber(own, pullId, admin.id),
+      store => store.bumpPullMeta(own, [pullId], {})
+    );
+    await overlapped(
+      store => store.bumpPullMeta(own, [pullId], {}),
+      store => store.bumpPullMeta(own, [pullId], { candidateId: null })
+    );
+    const subscribers = [...before.subscribers, admin.id];
+    expect(await metaOf()).toEqual({ revision: before.revision + 3, candidate_id: null, subscribers });
+    await inTransaction(client =>
+      pgAdminAppStore(client).bumpPullMeta(own, [pullId], { candidateId: before.candidate_id })
+    );
+    expect(await metaOf()).toEqual({ ...before, revision: before.revision + 4, subscribers });
+    await expect(
+      inTransaction(client => pgAdminAppStore(client).bumpPullMeta(own, [pullId, 'gone'], {}))
+    ).rejects.toThrow('has no pull_meta');
+    expect((await metaOf()).revision).toBe(before.revision + 4);
+  });
+
+  it('修订号的比较交换：预期不对交回 false、什么都不写；两方按同一个修订号并发，只有先提交的成功', async () => {
+    const before = await metaOf();
+    const cas = (expected: number, candidateId?: string | null) => (store: AdminCommandStore) =>
+      store.casPullRevision(own, pullId, expected, { candidateId });
+    expect(await inTransaction(client => cas(before.revision + 1, null)(pgAdminAppStore(client)))).toBe(false);
+    expect(await metaOf()).toEqual(before);
+    expect(await overlapped(cas(before.revision), cas(before.revision, null))).toBe(false);
+    expect(await metaOf()).toEqual({ ...before, revision: before.revision + 1 });
+  });
+
+  it('一个事务里：写回新讨论，再写通知与审计、重新打开讨论，最后版本行加一并广播；只读与可写的存储共用暂存；中途失败全部回滚', async () => {
+    const threadId = randomUUID();
+    const context = { actorId: editor.id, operationId: randomUUID(), quota: defaultQuota };
+    const { candidate_id: candidateId } = await metaOf();
+    // 引擎形状的加载器与写回：经同一个存储写下一条已解决的讨论
+    await inTransaction(async client => {
+      const store = pgAdminAppStore(client);
+      const loader = store.loader(own);
+      expect(await loader.workbench()).toBe(true);
+      await loader.prs([pullId]);
+      const next = structuredClone(loader.state);
+      next.threads[threadId] = {
+        id: threadId,
+        prId: pullId,
+        candidateId,
+        recordId: null,
+        field: null,
+        required: true,
+        resolved: true,
+        resolvedCandidateId: candidateId,
+        revision: 1,
+        comments: [{ id: randomUUID(), authorId: editor.id, body: '为什么', deleted: false, revision: 0, at: 1 }]
+      };
+      next.revision += 1;
+      await store.writer(own, context).save(stateChanges(loader.state, next), noEffects(), Date.now());
+    });
+    const before = { version: await versionOf(), sent: new Set((await broadcasts()).map(row => row.id)) };
+    const noticeId = randomUUID();
+    const auditId = randomUUID();
+    const signal = { kinds: ['details', 'notices', 'audit'], prIds: [pullId], noticeUserIds: [reviewer.id] } as const;
+    const write = async (client: pg.PoolClient) => {
+      const scratch: TxScratch = { before: null, rules: null };
+      return pgTeamBoundDatabase(client, sql => pgAdminAppStore(sql, scratch)).transaction(async (_store, app) => {
+        const loader = app.read().loader(own);
+        await loader.workbench();
+        await loader.prThreads(pullId);
+        app.read().scratch().before = loader.state;
+        const store = app.write();
+        expect(Object.keys(store.scratch().before?.threads ?? {})).toEqual([threadId]);
+        await store.insertNotifications(own, [
+          {
+            id: noticeId,
+            userId: reviewer.id,
+            prId: pullId,
+            threadId,
+            candidateId,
+            read: false,
+            at: 5,
+            kind: 'change-request',
+            details: {}
+          }
+        ]);
+        await store.insertAudit(own, [
+          {
+            event: {
+              id: auditId,
+              actorId: editor.id,
+              action: 'review',
+              operationId: context.operationId,
+              at: 5,
+              details: { prId: pullId }
+            },
+            prId: pullId,
+            threadId: null
+          }
+        ]);
+        await store.reopenThreads(own, [threadId]);
+        return store.bumpVersion(own, {
+          auditCount: 1,
+          signal: { ...signal, kinds: [...signal.kinds], prIds: [...signal.prIds], noticeUserIds: [reviewer.id] }
+        });
+      });
+    };
+    const read = async () => {
+      const state = await inTransaction(async client => {
+        const loader = pgAdminAppStore(client).loader(own);
+        await loader.workbench();
+        await loader.prThreads(pullId);
+        await loader.notification(noticeId, reviewer.id);
+        return loader.state;
+      });
+      const { rows } = await db.pool.query('SELECT actor_id, action, pr_id FROM public.admin_audit WHERE id = $1', [
+        auditId
+      ]);
+      const sent = (await broadcasts()).filter(row => !before.sent.has(row.id));
+      return {
+        thread: state.threads[threadId],
+        notices: state.notifications.map(notice => [notice.id, notice.kind, notice.threadId]),
+        audit: rows,
+        version: await versionOf(),
+        signals: adminBroadcastsOf(sent, own.appId)
+      };
+    };
+    await expect(
+      inTransaction(async client => {
+        await write(client);
+        throw new Error('later step failed');
+      })
+    ).rejects.toThrow('later step failed');
+    expect(await read()).toMatchObject({
+      thread: { resolved: true, revision: 1 },
+      notices: [],
+      audit: [],
+      version: before.version,
+      signals: []
+    });
+    const revision = before.version.revision + 1;
+    expect(await inTransaction(write)).toBe(revision);
+    expect(await read()).toMatchObject({
+      thread: { resolved: false, revision: 2, resolvedCandidateId: candidateId, comments: [{ body: '为什么' }] },
+      notices: [[noticeId, 'change-request', threadId]],
+      audit: [{ actor_id: editor.id, action: 'review', pr_id: pullId }],
+      version: { revision, auditCount: before.version.auditCount + 1 },
+      signals: [{ event: 'changed', payload: { revision, ...signal } }]
+    });
   });
 });
 

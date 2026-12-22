@@ -5,7 +5,8 @@ import {
   pgTeamStore,
   retargetTeamPull,
   type TeamCommitPartition,
-  type TeamPullStore
+  type TeamPullStore,
+  type TeamSqlExecutor
 } from '@aiao/rx-plugin-team/server';
 import type { PoolClient } from 'pg';
 import { lineageLimit } from '../approval.js';
@@ -16,6 +17,7 @@ import {
   signalKinds,
   type Comment,
   type Member,
+  type Notice,
   type PullRequest,
   type QuotaSettings,
   type Receipt,
@@ -38,7 +40,7 @@ import { taskRef } from '../team-commands/request.js';
 import { stepOperationId } from './encoding.js';
 import type { Effects } from './plan.js';
 import { broadcastOf } from './signal.js';
-import type { RowChanges, ThreadComment, ThreadRow, WorkspaceChanges } from './state-changes.js';
+import type { AuditEntry, RowChanges, ThreadComment, ThreadRow, WorkspaceChanges } from './state-changes.js';
 import type { RefLock, WorkspaceLoader } from './store.js';
 import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
@@ -158,10 +160,52 @@ const memberOf = (row: MemberRow): Member => ({
   active: row.active
 });
 
-/** 取一行附表；缺了说明附表不完整（安装核对的 pullMetaComplete 守着），按内部错误抛出，不补默认值。 */
-function sideRow<T>(table: Readonly<Record<string, T>>, key: string, what: string): T {
+/**
+ * 在执行器上跑一条语句，行按调用方声明的列类型读：命令入口给的是 `pg` 的连接，平台的钩子给的是平台的执行器（{@link TeamSqlExecutor}，
+ * 读模式下只读），两者都只用 `query`，交回的行不带列的类型。
+ */
+async function runSql<R extends object>(client: TeamSqlExecutor, sql: string, params: readonly unknown[]) {
+  const { rows } = await client.query(sql, params);
+  return { rows: rows as unknown as readonly R[] };
+}
+
+/**
+ * 取一行附表；缺了说明附表不完整（安装核对的 pullMetaComplete 守着），按内部错误抛出，不补默认值。
+ *
+ * @param table - 附表的行，以标识为键
+ * @param key - 标识
+ * @param what - 这一行说的是什么（报错用）
+ * @returns 那一行
+ */
+export function sideRow<T>(table: Readonly<Record<string, T>>, key: string, what: string): T {
   if (!Object.hasOwn(table, key)) throw new Error(`${what} ${key} has no Admin side row`);
   return table[key];
+}
+
+/**
+ * 平台的钩子里用的加载器（ADMIN-US-290 阶段 E2，`team-app-store.ts` 的 `AdminCommandStore.loader()`）：命令事务的 {@link WorkspaceLoader}，
+ * 另加平台写过之后按变更请求重读审核记录。PostgreSQL 与内存各有一份实现。
+ */
+export interface HookWorkspaceLoader extends WorkspaceLoader {
+  /**
+   * 读取（不加锁）这些变更请求的审核记录，替换局部状态里的审核记录。
+   *
+   * @param prIds - 变更请求标识
+   */
+  reviewsFor(prIds: readonly string[]): Promise<void>;
+}
+
+/** 平台的钩子里用的写回（ADMIN-US-290 阶段 E2，`AdminCommandStore.writer()`）：只写 Admin 自己的行，最后动版本行并广播。 */
+export interface HookWorkspaceWriter {
+  /**
+   * 写回一条命令的差异。
+   *
+   * @param written - 局部状态的差异（只含 Admin 自己的行）
+   * @param effects - 命令效果
+   * @param now - 当前时刻
+   * @param signal - 广播按哪份差异算类别与标识，缺省就是 `written`
+   */
+  save(written: WorkspaceChanges, effects: Effects, now: number, signal?: WorkspaceChanges): Promise<void>;
 }
 
 /**
@@ -170,13 +214,13 @@ function sideRow<T>(table: Readonly<Record<string, T>>, key: string, what: strin
  * 这里的几条查询读，再用 `team-rules.ts` 的翻译换成引擎读的形状（与守卫预检、扩展钩子同一份翻译）。按调用顺序加锁（构建计划 §6），引擎在
  * 局部状态上裁决，之后由 {@link PgWorkspaceWriter} 只写回差异。浏览器的只读查询不经这里，走 public 下的只读投影。
  */
-export class PgWorkspaceLoader implements WorkspaceLoader {
+export class PgWorkspaceLoader implements HookWorkspaceLoader {
   private readonly partition: TeamCommitPartition;
   private readonly team: TeamPullStore;
   private readonly admin: AdminAppStore;
   state: Workspace;
   constructor(
-    private readonly client: Queryable,
+    private readonly client: TeamSqlExecutor,
     teamId: string,
     appId: string
   ) {
@@ -404,7 +448,7 @@ export class PgWorkspaceLoader implements WorkspaceLoader {
   }
   /** 带团队与应用参数（`$1`、`$2`）的查询，其余参数从 `$3` 起。 */
   private query<R extends object>(sql: string, params: unknown[] = []) {
-    return this.client.query<R>(sql, [this.partition.teamId, this.partition.appId, ...params]);
+    return runSql<R>(this.client, sql, [this.partition.teamId, this.partition.appId, ...params]);
   }
   /**
    * 按 `lock` 锁引用再读它的头：排他锁就是平台的 `lockRef()`（与平台的上传、合并同一把），共享锁取同一个键上的
@@ -453,7 +497,7 @@ export class PgWorkspaceLoader implements WorkspaceLoader {
 
 /** 按列名把对象数组批量写入一张表：一条 `INSERT ... SELECT FROM jsonb_to_recordset`，`suffix` 是冲突处理等附加子句。 */
 async function insertRows(
-  client: Queryable,
+  client: TeamSqlExecutor,
   scope: [teamId: string, appId: string],
   table: string,
   columns: [name: string, type: string][],
@@ -471,7 +515,7 @@ async function insertRows(
 }
 /** 按主键批量更新一张表的若干列：一条 `UPDATE ... FROM jsonb_to_recordset`。 */
 async function updateRows(
-  client: Queryable,
+  client: TeamSqlExecutor,
   scope: [teamId: string, appId: string],
   table: string,
   key: string,
@@ -484,6 +528,84 @@ async function updateRows(
      FROM jsonb_to_recordset($3::jsonb) AS x(${key} text, ${columns.map(([name, type]) => `${name} ${type}`).join(', ')})
      WHERE t.team_id = $1 AND t.app_id = $2 AND t.${key} = x.${key}`,
     [...scope, JSON.stringify(rows)]
+  );
+}
+
+/**
+ * 写通知（只新增），命令的写回与钩子的 `insertNotifications()` 共用。
+ *
+ * @param client - 事务里的执行器
+ * @param scope - 团队与应用
+ * @param notices - 新通知
+ */
+export async function insertNotices(
+  client: TeamSqlExecutor,
+  scope: [teamId: string, appId: string],
+  notices: readonly Notice[]
+): Promise<void> {
+  await insertRows(
+    client,
+    scope,
+    'admin_private.notifications',
+    [
+      ['id', 'text'],
+      ['user_id', 'text'],
+      ['pr_id', 'text'],
+      ['thread_id', 'text'],
+      ['candidate_id', 'text'],
+      ['read', 'boolean'],
+      ['at', 'bigint'],
+      ['kind', 'text'],
+      ['details', 'jsonb']
+    ],
+    notices.map(notice => ({
+      id: notice.id,
+      user_id: notice.userId,
+      pr_id: notice.prId,
+      thread_id: notice.threadId,
+      candidate_id: notice.candidateId,
+      read: notice.read,
+      at: notice.at,
+      kind: notice.kind,
+      details: notice.details
+    }))
+  );
+}
+/**
+ * 写审计，命令的写回与钩子的 `insertAudit()` 共用。审计只追加：整条事件存进 details，另登记所属 PR 与线程供分页筛选；seq 由数据库按
+ * 写入顺序生成。
+ *
+ * @param client - 事务里的执行器
+ * @param scope - 团队与应用
+ * @param entries - 新审计事件，按发生顺序
+ */
+export async function insertAuditEntries(
+  client: TeamSqlExecutor,
+  scope: [teamId: string, appId: string],
+  entries: readonly AuditEntry[]
+): Promise<void> {
+  if (!entries.length) return;
+  await client.query(
+    `INSERT INTO public.admin_audit(team_id, app_id, id, actor_id, action, details, created_at, pr_id, thread_id)
+     SELECT $1, $2, x.id, x.actor_id, x.action, x.event, to_timestamp(x.at / 1000.0), x.pr_id, x.thread_id
+     FROM jsonb_to_recordset($3::jsonb)
+       AS x(ord int, id text, actor_id text, action text, event jsonb, at double precision, pr_id text, thread_id text)
+     ORDER BY x.ord`,
+    [
+      ...scope,
+      JSON.stringify(
+        entries.map((entry, ord) => ({
+          ord,
+          id: entry.event.id,
+          actor_id: entry.event.actorId,
+          action: entry.event.action,
+          event: entry.event,
+          at: entry.event.at,
+          pr_id: entry.prId,
+          thread_id: entry.threadId
+        }))
+      )
+    ]
   );
 }
 
@@ -527,8 +649,12 @@ const commentRow = (comment: ThreadComment) => ({
 /**
  * 写回之前去掉引擎按事务内读到的用量算出的「用量接近上限」（ADMIN-US-248 AC#4）：PostgreSQL 写回按版本行累加语句带回的前后值重新判定
  * （{@link PgWorkspaceWriter} 的 `publish()`）。引擎没有给出生效的配额时（直接调用写回的测试）原样保留。
+ *
+ * @param changes - 局部状态的差异
+ * @param effects - 命令效果
+ * @returns 去掉那类通知之后的差异
  */
-function withoutNearLimit(changes: WorkspaceChanges, effects: Effects): WorkspaceChanges {
+export function withoutNearLimit(changes: WorkspaceChanges, effects: Effects): WorkspaceChanges {
   if (effects.limits === null) return changes;
   const created = changes.notifications.created.filter(notice => notice.kind !== 'quota-near-limit');
   if (created.length === changes.notifications.created.length) return changes;
@@ -538,8 +664,11 @@ function withoutNearLimit(changes: WorkspaceChanges, effects: Effects): Workspac
 /**
  * 只有上移命令（阶段 C 起经平台引擎执行，见 `repository.ts`）才会写的那几类：策略、数据模式、已有分支头的推进、主干、新的变更请求、
  * 候选、审核与合并的变更日志。16 种 Admin 专属命令从不写它们；写回里出现说明有上移命令绕过了命令入口的拒绝，按内部错误处理。
+ *
+ * @param changes - 局部状态的差异
+ * @param effects - 命令效果
  */
-function assertAdminOnly(changes: WorkspaceChanges, effects: Effects): void {
+export function assertAdminOnly(changes: WorkspaceChanges, effects: Effects): void {
   const lifted = [
     changes.policy !== null && 'policy',
     changes.schema !== null && 'schema',
@@ -554,8 +683,13 @@ function assertAdminOnly(changes: WorkspaceChanges, effects: Effects): void {
     throw new Error(`Admin-only commands never write ${lifted.join(', ')}: they belong to the platform engine`);
 }
 
-/** 平台持有的 PR 字段（状态、标题、说明、作者、来源分支、自动合并）：Admin 专属命令只经平台的命令改它们（改指来源）。 */
-const platformFields = (pr: PullRequest) =>
+/**
+ * 平台持有的 PR 字段（状态、标题、说明、作者、来源分支、自动合并）：Admin 专属命令只经平台的命令改它们（改指来源）。
+ *
+ * @param pr - Admin 的变更请求
+ * @returns 这几个字段的规范文本，供比较
+ */
+export const platformFields = (pr: PullRequest) =>
   canonical({
     taskId: pr.taskId,
     authorId: pr.authorId,
@@ -582,13 +716,13 @@ export interface WriterContext {
  * （ADMIN-US-290 阶段 E1，编码见 `team-signal.ts`）：通知是事务的一部分，提交后 Realtime 才从 WAL 读到并广播，回滚则不发；载荷只含修订号、
  * 类别与标识（见 `signal.ts`）。
  */
-export class PgWorkspaceWriter {
+export class PgWorkspaceWriter implements HookWorkspaceWriter {
   private readonly scope: [string, string];
   private readonly partition: TeamCommitPartition;
   private readonly team: TeamPullStore;
   private readonly admin: AdminAppStore;
   constructor(
-    private readonly client: Queryable,
+    private readonly client: TeamSqlExecutor,
     teamId: string,
     appId: string,
     private readonly context: WriterContext
@@ -617,7 +751,7 @@ export class PgWorkspaceWriter {
     await this.comparisons(changes.comparisons);
     await this.threads(changes.threads, changes.comments);
     await this.notifications(changes.notifications);
-    await this.audit(changes);
+    await insertAuditEntries(this.client, this.scope, changes.audit);
     await this.receipts(changes.receipts);
     await this.memberUsage(changes, effects);
     if (!changes.revised) return;
@@ -700,7 +834,8 @@ export class PgWorkspaceWriter {
    */
   private async refuseStorage(cap: number | null): Promise<never> {
     const [teamId, appId] = this.scope;
-    const found = await this.client.query<{ storage_bytes: string }>(
+    const found = await runSql<{ storage_bytes: string }>(
+      this.client,
       'SELECT storage_bytes FROM public.admin_workspace_versions WHERE team_id = $1 AND app_id = $2',
       [teamId, appId]
     );
@@ -753,7 +888,8 @@ export class PgWorkspaceWriter {
     limits: Effects['quota']
   ): Promise<never> {
     if (!limits) throw new Error(`The member usage of ${userId} in ${this.scope.join('/')} missed without a limit`);
-    const found = await this.client.query<{ branch_versions: string; branch_bytes: string }>(
+    const found = await runSql<{ branch_versions: string; branch_bytes: string }>(
+      this.client,
       'SELECT branch_versions, branch_bytes FROM admin_private.member_usage WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
       [...this.scope, userId]
     );
@@ -971,64 +1107,12 @@ export class PgWorkspaceWriter {
     );
   }
   private async notifications(notifications: WorkspaceChanges['notifications']): Promise<void> {
-    await insertRows(
-      this.client,
-      this.scope,
-      'admin_private.notifications',
-      [
-        ['id', 'text'],
-        ['user_id', 'text'],
-        ['pr_id', 'text'],
-        ['thread_id', 'text'],
-        ['candidate_id', 'text'],
-        ['read', 'boolean'],
-        ['at', 'bigint'],
-        ['kind', 'text'],
-        ['details', 'jsonb']
-      ],
-      notifications.created.map(notice => ({
-        id: notice.id,
-        user_id: notice.userId,
-        pr_id: notice.prId,
-        thread_id: notice.threadId,
-        candidate_id: notice.candidateId,
-        read: notice.read,
-        at: notice.at,
-        kind: notice.kind,
-        details: notice.details
-      }))
-    );
+    await insertNotices(this.client, this.scope, notifications.created);
     if (notifications.read.length)
       await this.client.query(
         'UPDATE admin_private.notifications SET read = true WHERE team_id = $1 AND app_id = $2 AND id = ANY($3::text[])',
         [...this.scope, notifications.read.map(notice => notice.id)]
       );
-  }
-  /** 审计只追加：整条事件存进 details，另登记所属 PR 与线程供分页筛选；seq 由数据库按写入顺序生成。 */
-  private async audit(changes: WorkspaceChanges): Promise<void> {
-    if (!changes.audit.length) return;
-    await this.client.query(
-      `INSERT INTO public.admin_audit(team_id, app_id, id, actor_id, action, details, created_at, pr_id, thread_id)
-       SELECT $1, $2, x.id, x.actor_id, x.action, x.event, to_timestamp(x.at / 1000.0), x.pr_id, x.thread_id
-       FROM jsonb_to_recordset($3::jsonb)
-         AS x(ord int, id text, actor_id text, action text, event jsonb, at double precision, pr_id text, thread_id text)
-       ORDER BY x.ord`,
-      [
-        ...this.scope,
-        JSON.stringify(
-          changes.audit.map((entry, ord) => ({
-            ord,
-            id: entry.event.id,
-            actor_id: entry.event.actorId,
-            action: entry.event.action,
-            event: entry.event,
-            at: entry.event.at,
-            pr_id: entry.prId,
-            thread_id: entry.threadId
-          }))
-        )
-      ]
-    );
   }
   private receipts(receipts: Receipt[]): Promise<void> {
     return insertRows(
