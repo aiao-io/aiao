@@ -2,9 +2,9 @@
 -- 存储切到 rx_team：Admin 的附表与读平台存储的只读投影（ADMIN-US-290 阶段 C，AC#5、AC#11、AC#12；构建计划 §3、§9、§10.1）
 -- ============================================
 -- 阶段 C 起共享数据、提交、引用、数据 PR、候选、审核与工作台的规则和 schema 都存在平台的 rx_team（团队 SQL 06、07）：
---   - admin_private 的 commits、commit_changes、refs、prs、candidates、reviews、policies、schemas、record_keys 与 public.shared_records
---     这几张表不再建（建它们的迁移已删或改写，安装集核对的 teamStorageOnly 守着；public.shared_records 换成同名、同列的只读视图，客户端
---     读取契约不变）；阶段 C 之前装的库安装步骤以起点 pre-team-storage 拒绝，从空库重建（D-31、D-42 第 4 项，构建计划 C16）；
+--   - admin_private 的 commits、commit_changes、refs、prs、candidates、reviews、policies、schemas、record_keys 与 public 的主干记录表
+--     都不再建（建它们的迁移已删或改写，安装集核对的 teamStorageOnly 守着）；阶段 C 之前装的库安装步骤以起点 pre-team-storage 拒绝，
+--     从空库重建（D-31、D-42 第 4 项，构建计划 C16）；
 --   - Admin 在平台上缺的那几列放在这里的五张附表里（只放平台没有的数据，构建计划 C9）：
 --       pull_meta       PR 的 Admin 修订号（Admin 的编号：建 PR 与新送审为 0，每次送审、改状态、生成预览、开关自动合并、合并、接替改指
 --                       与推送各加一）、Admin 的当前预览与订阅者；每个 rx_team.pulls 行恰好一行（安装集核对的 pullMetaComplete）
@@ -15,7 +15,9 @@
 --                       成可重试，Admin 的扩展交给命令入口重试，最后一次重试换成「已被别的工作台占用」（构建计划 C15）
 --   - 读平台存储的只读投影与读取函数改读 rx_team 与附表，每个只在这个文件里定义一次（构建计划 §9；之前的定义随它们的迁移一起删掉）。
 --     列的名字、类型与先后不变（admin_prs 的 revision 仍是 integer、各处的 at 仍是毫秒 bigint），可见范围仍是 can_read() 的成员资格，
---     与客户端读取契约的金样逐项相同（协作包 view-contract.integration.spec.ts）。public.admin_shared 从表换成共享引用上的视图，不再写第二份头。
+--     与客户端读取契约的金样逐项相同（协作包 view-contract.integration.spec.ts）。阶段 E2 起客户端的下载走平台的 rx_team_commit_page()，
+--     主干头读平台的 rx_team_refs：阶段 C 为旧客户端留的下发函数与主干头、主干记录两个兼容视图不再建；阶段 C、E1 装的库里它们还在，
+--     安装集核对会报出来，同样从空库重建（这里不写删除语句）。
 --   - 平台存储上 Admin 读取路径要走的四个索引（名字以 admin_ 开头）：PR 按写入顺序、按作者、按来源分支翻页，主干记录按记录标识查。
 -- 锁：附表的外键对平台的行取 KEY SHARE，与平台命令的 FOR NO KEY UPDATE 不冲突；附表只由命令入口的事务按平台的锁顺序写（构建计划 §6）。
 -- 授权（最小权限，构建计划 §3.6）：附表开着行级安全，只授专用角色 admin_collaboration 并只对它建 admin_collaboration_service 策略
@@ -125,13 +127,6 @@ CREATE INDEX IF NOT EXISTS admin_records_id ON rx_team.records (team_id, app_id,
 
 -- 3. 只读投影（以所有者身份读，可见范围写在条件里，security_barrier 防止调用方的筛选先于条件求值）
 
--- 共享头：主干引用 shared 的头，只给这个工作台的可读成员
-CREATE OR REPLACE VIEW public.admin_shared WITH (security_barrier = true) AS
-  SELECT r.team_id, r.app_id, r.head
-  FROM rx_team.refs r
-  JOIN admin_private.workspaces w ON w.team_id = r.team_id AND w.app_id = r.app_id
-  WHERE r.ref = 'shared' AND admin_private.can_read(r.team_id, r.app_id);
-
 -- 工作区行：治理行 × 平台的工作台（数据模式版本、规则版本、审批阶段与保留批准）× 主干头 × 根 × 版本行与配额。只列调用者自己是可读成员的
 -- 工作区（直接读成员行，核对邮箱验证）
 CREATE OR REPLACE VIEW public.admin_workspaces WITH (security_barrier = true) AS
@@ -211,19 +206,10 @@ CREATE OR REPLACE VIEW public.admin_commits WITH (security_barrier = true) AS
   LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
   WHERE admin_private.can_read(c.team_id, c.app_id);
 
--- 主干记录：客户端读取契约里的 public.shared_records（原来是开着行级安全、只有读策略的表）改成平台主干记录上的只读视图，列与写法
--- 不变（Admin 的记录标识就是平台的 entity_id），只列调用者可读的工作台；阶段 E2 客户端改读平台之后删掉。名字不以 admin_ 开头，
--- 拒写触发器在下面单独挂。
-CREATE OR REPLACE VIEW public.shared_records WITH (security_barrier = true) AS
-  SELECT r.team_id, r.app_id, r.entity_id AS record_id, r.entity, r.fields
-  FROM rx_team.records r
-  JOIN admin_private.workspaces w ON w.team_id = r.team_id AND w.app_id = r.app_id
-  WHERE admin_private.can_read(r.team_id, r.app_id);
-
-REVOKE ALL ON public.admin_shared, public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
-  public.admin_reviews, public.admin_tasks, public.admin_commits, public.shared_records FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.admin_shared, public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
-  public.admin_reviews, public.admin_tasks, public.admin_commits, public.shared_records TO authenticated;
+REVOKE ALL ON public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
+  public.admin_reviews, public.admin_tasks, public.admin_commits FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
+  public.admin_reviews, public.admin_tasks, public.admin_commits TO authenticated;
 
 -- 4. 读取函数（一条语句、一份快照，返回 JSON 以免受 PostgREST 行数上限截断）：不可读的工作区返回 NULL；只读、不加锁。
 -- 版本在主干上的位置：根是 0，主干第一父链上的合并版本是平台的主干序号（rx_team.trunk_commits.mainline_seq）；双父合并带进主干的侧枝
@@ -323,128 +309,6 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       GROUP BY x.commit_id
     ) counted
   )
-  WHERE admin_private.can_read(p_team_id, p_app_id)
-$$;
-
--- 下发接口（ADMIN-US-221、ADMIN-US-248 的按主干位置增量下发）：客户端已知的提交（p_known，连同它们的祖先）之后、到分支 p_ref
--- （'shared' 或 'tasks/<任务 ID>'）的头为止的交换记录，形状就是平台 importCommits() 收的批次（与平台的 rx_team.commit_records() 同一份）：
--- 父先于子，最后一个是这一页的头。已知集合只沿不在主干上的版本往回展开、遇到主干上的版本即停，它以下的主干由已知的最大位置代表；读主干时
--- 按「位置大于已知的最大位置」取一页，侧枝随它的合并版本一起下发；读分支时从分支头沿第一父链走到主干上的版本（分支起点）为止，再接上
--- 起点以下、已知位置以上的主干版本。每页至多 p_limit 个提交（1～100），只在主干版本处断开。结果 { head, more, remaining, commits }：
--- head 是分支此刻的头（分支不存在时为 null），more 表示这一页之后还有，remaining 是从已知之后到头还要下发的提交数（含本页）。
-CREATE OR REPLACE FUNCTION public.admin_commit_exchange(
-  p_team_id text, p_app_id text, p_ref text, p_known text[], p_limit integer
-)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  WITH RECURSIVE
-  branch AS (
-    SELECT r.head FROM rx_team.refs r
-    WHERE r.team_id = p_team_id AND r.app_id = p_app_id AND r.ref = p_ref
-  ),
-  known AS (
-    SELECT c.commit_id AS id, c.parent_ids,
-      CASE WHEN cardinality(c.parent_ids) = 0 THEN 0 ELSE t.mainline_seq END AS mainline_seq
-    FROM rx_team.commits c
-    LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
-    WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = ANY (coalesce(p_known, '{}'::text[]))
-    UNION
-    SELECT c.commit_id, c.parent_ids, CASE WHEN cardinality(c.parent_ids) = 0 THEN 0 ELSE t.mainline_seq END
-    FROM known k
-    CROSS JOIN LATERAL unnest(k.parent_ids) AS parent(id)
-    JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = parent.id
-    LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
-    WHERE k.mainline_seq IS NULL
-  ),
-  frontier AS (
-    SELECT coalesce(max(mainline_seq), -1) AS seq FROM known
-  ),
-  -- 分支部分：从分支头沿第一父链走到主干上的版本、已知版本或已随已知主干下发过的侧枝版本为止（读主干时分支头本身在主干上，这部分为空）
-  walk AS (
-    SELECT c.commit_id AS id, c.first_parent,
-      CASE WHEN cardinality(c.parent_ids) = 0 THEN 0 ELSE t.mainline_seq END AS mainline_seq,
-      CASE WHEN t.mainline_seq IS NULL AND NOT t.squashed THEN t.merge_seq END AS merged_seq,
-      0 AS depth
-    FROM rx_team.commits c
-    JOIN branch ON c.commit_id = branch.head
-    LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
-    WHERE c.team_id = p_team_id AND c.app_id = p_app_id
-    UNION ALL
-    SELECT c.commit_id, c.first_parent,
-      CASE WHEN cardinality(c.parent_ids) = 0 THEN 0 ELSE t.mainline_seq END,
-      CASE WHEN t.mainline_seq IS NULL AND NOT t.squashed THEN t.merge_seq END,
-      w.depth + 1
-    FROM walk w
-    JOIN rx_team.commits c ON c.team_id = p_team_id AND c.app_id = p_app_id AND c.commit_id = w.first_parent
-    LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
-    CROSS JOIN frontier
-    WHERE w.mainline_seq IS NULL AND (w.merged_seq IS NULL OR w.merged_seq > frontier.seq)
-      AND NOT EXISTS (SELECT 1 FROM known WHERE known.id = w.id)
-  ),
-  tip AS (
-    SELECT w.id, w.depth FROM walk w CROSS JOIN frontier
-    WHERE w.mainline_seq IS NULL AND (w.merged_seq IS NULL OR w.merged_seq > frontier.seq)
-      AND NOT EXISTS (SELECT 1 FROM known WHERE known.id = w.id)
-  ),
-  -- 主干部分的上界：读主干时是分支头的位置，读分支时是分支起点的位置；分支部分停在已知版本上时没有主干部分
-  top AS (
-    SELECT coalesce(max(mainline_seq), -1) AS seq FROM walk
-  ),
-  page_size AS (
-    SELECT greatest(1, least(p_limit, 100)) AS n
-  ),
-  -- 主干部分的一页：根（位置 0）与位置在区间里的合并版本，按位置取；合并版本按主干序号的区间走 trunk_commits_mainline，只读这一页
-  main_page AS (
-    SELECT x.id, x.grp FROM (
-      SELECT c.commit_id AS id, 0::bigint AS grp FROM rx_team.commits c
-      WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND cardinality(c.parent_ids) = 0
-        AND (SELECT seq FROM frontier) < 0 AND (SELECT seq FROM top) >= 0
-      UNION ALL
-      (SELECT t.commit_id, t.mainline_seq FROM rx_team.trunk_commits t
-        WHERE t.team_id = p_team_id AND t.app_id = p_app_id
-          AND t.mainline_seq > (SELECT seq FROM frontier) AND t.mainline_seq <= (SELECT seq FROM top)
-        ORDER BY t.mainline_seq
-        LIMIT (SELECT n FROM page_size))
-    ) x
-    ORDER BY x.grp
-    LIMIT (SELECT n FROM page_size)
-  ),
-  -- 一页的候选：主干版本各成一组（侧枝按写入顺序排在它的合并版本前面），分支部分排在全部主干版本之后、由旧到新
-  grouped AS (
-    SELECT t.commit_id AS id, t.merge_seq AS grp, 1 AS rank, c.seq AS tie
-    FROM rx_team.trunk_commits t
-    JOIN rx_team.commits c ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.commit_id = t.commit_id
-    WHERE t.team_id = p_team_id AND t.app_id = p_app_id AND t.mainline_seq IS NULL AND NOT t.squashed
-      AND t.merge_seq IN (SELECT grp FROM main_page)
-      AND NOT EXISTS (SELECT 1 FROM known WHERE known.id = t.commit_id)
-    UNION ALL
-    SELECT id, grp, 0, 0 FROM main_page
-    UNION ALL
-    SELECT tip.id, top.seq + 1 + (SELECT max(depth) FROM tip) - tip.depth, 0, 0 FROM tip, top
-  ),
-  numbered AS (
-    SELECT id, row_number() OVER (ORDER BY grp, rank DESC, tie) AS position,
-      count(*) OVER (ORDER BY grp) AS through_group
-    FROM grouped
-  ),
-  page AS (
-    SELECT id, position FROM numbered
-    WHERE through_group <= greatest((SELECT n FROM page_size), (SELECT min(through_group) FROM numbered))
-  ),
-  -- 从已知版本之后到分支头还要下发的版本数（含本页）：主干部分的位置差、随它们下发的侧枝与分支部分
-  pending AS (
-    SELECT greatest(top.seq - frontier.seq, 0)
-      + (SELECT count(*) FROM rx_team.trunk_commits t
-         WHERE t.team_id = p_team_id AND t.app_id = p_app_id AND t.mainline_seq IS NULL AND NOT t.squashed
-           AND t.merge_seq > (SELECT seq FROM frontier) AND t.merge_seq <= (SELECT seq FROM top)
-           AND NOT EXISTS (SELECT 1 FROM known WHERE known.id = t.commit_id))
-      + (SELECT count(*) FROM tip) AS total
-    FROM frontier, top
-  )
-  SELECT jsonb_build_object(
-    'head', (SELECT head FROM branch),
-    'more', (SELECT total FROM pending) > (SELECT count(*) FROM page),
-    'remaining', (SELECT total FROM pending),
-    'commits', rx_team.commit_records(p_team_id, p_app_id, ARRAY(SELECT page.id FROM page ORDER BY page.position)))
   WHERE admin_private.can_read(p_team_id, p_app_id)
 $$;
 
@@ -672,7 +536,6 @@ REVOKE ALL ON FUNCTION public.admin_shared_records(text, text, text[]),
   public.admin_commit_history(text, text, text, text, integer),
   public.admin_commit_changes(text, text, text[], text[]),
   public.admin_commit_change_counts(text, text, text[]),
-  public.admin_commit_exchange(text, text, text, text[], integer),
   public.admin_commit_path_page(text, text, text, text, integer),
   public.admin_branch_overview(text, text, text[]),
   public.admin_review_inbox(text, text),
@@ -684,7 +547,6 @@ GRANT EXECUTE ON FUNCTION public.admin_shared_records(text, text, text[]),
   public.admin_commit_history(text, text, text, text, integer),
   public.admin_commit_changes(text, text, text[], text[]),
   public.admin_commit_change_counts(text, text, text[]),
-  public.admin_commit_exchange(text, text, text, text[], integer),
   public.admin_commit_path_page(text, text, text, text, integer),
   public.admin_branch_overview(text, text, text[]),
   public.admin_review_inbox(text, text),
@@ -696,10 +558,8 @@ GRANT EXECUTE ON FUNCTION public.admin_shared_records(text, text, text[]),
 -- 客户端读取路径的邮箱验证（读 rx_team 的都要经 can_read() 或核对邮箱验证），有遗漏时整个文件回滚
 
 SELECT admin_private.guard_projection(v)
-FROM pg_catalog.unnest(ARRAY['public.admin_shared', 'public.admin_workspaces', 'public.admin_schemas', 'public.admin_prs',
+FROM pg_catalog.unnest(ARRAY['public.admin_workspaces', 'public.admin_schemas', 'public.admin_prs',
   'public.admin_candidates', 'public.admin_reviews', 'public.admin_tasks', 'public.admin_commits']::regclass[]) AS v;
-CREATE OR REPLACE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.shared_records
-  FOR EACH ROW EXECUTE FUNCTION admin_private.reject_projection_write();
 
 DO $$
 DECLARE

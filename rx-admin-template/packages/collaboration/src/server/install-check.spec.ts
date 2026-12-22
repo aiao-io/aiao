@@ -502,18 +502,13 @@ describe('安装集核对：存储在 rx_team（ADMIN-US-290 阶段 C，AC#12）
     ]);
   });
 
-  it('登记的基线：admin_shared 与 shared_records 都是只读视图（shared_records 不再是表，只给登录账号读）；目录的两个触发器在 rx_team.records 上', async () => {
+  it('登记的基线：兼容视图 admin_shared、shared_records 与下发函数 admin_commit_exchange() 随阶段 E2 都不在了，连同它们的拒写触发器；目录的两个触发器在 rx_team.records 上', async () => {
     const baseline = await readInstallBaseline();
-    expect(baseline.relations['admin_shared']?.kind).toBe('v');
-    expect(baseline.relations['shared_records']).toEqual(
-      expect.objectContaining({
-        kind: 'v',
-        privileges: expect.objectContaining({ authenticated: ['SELECT'], anon: [] })
-      })
-    );
-    expect(baseline.triggers['shared_records.reject_write']).toEqual(
-      expect.objectContaining({ function: 'admin_private.reject_projection_write()', enabled: true })
-    );
+    for (const view of ['admin_shared', 'shared_records']) {
+      expect(baseline.relations[view], view).toBeUndefined();
+      expect(baseline.triggers[`${view}.reject_write`], view).toBeUndefined();
+    }
+    expect(Object.keys(baseline.functions).filter(name => name.startsWith('admin_commit_exchange('))).toEqual([]);
     for (const trigger of teamStorageTriggers)
       expect(baseline.triggers[trigger.key], trigger.key).toEqual(
         expect.objectContaining({ function: trigger.function, enabled: true })

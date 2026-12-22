@@ -41,7 +41,7 @@ const op = (actor: Identity, data: Record<string, unknown>) =>
 
 /**
  * 三张开着行级安全、只有读策略的产品表：不是视图，不挂拒写触发器，由行级安全守住（AC#3）。ADMIN-US-290 阶段 C 起主干记录在平台的
- * `rx_team.records`（`public.shared_records` 不在了），`admin_shared` 成了读平台引用的视图，与别的投影一样挂拒写触发器。
+ * `rx_team.records`、主干头在 `rx_team.refs`，阶段 E2 起 `public` 里不再有它们的 Admin 表或视图。
  */
 const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 /** 拒写触发器给出的原因。 */

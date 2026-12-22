@@ -23,13 +23,14 @@ import { startTestDatabase, type TestDatabase } from './test-database.testing.js
  * ADMIN-US-290 阶段 C 的判据（构建计划 S0 的 T2）：客户端读取契约的金样，阶段 C 改动任何东西之前录下。
  *
  * 阶段 C 把共享数据、提交、引用、变更请求、预览、审核与工作台存进 `rx_team`，`public` 的只读投影与读取函数改指新表（构建计划 §9），浏览器
- * 读的形状不变（AC#5「命令入口与读取视图形状不变」）。这份金样记下三件事，阶段 C 之后必须逐项相同：
+ * 读的形状不变（AC#5「命令入口与读取视图形状不变」）。这份金样记下两件事，阶段 C 之后必须逐项相同：
  * - 客户端读取路径的目录：`public` 里以 `admin_` 开头的表、视图与函数（订单一组除外，它们不归这个故事）加上平台的 `rx_team_refs` 与
  *   `rx_team_commit_page()`——对象的集合、每个视图与表的列（名字、类型、先后）、`security_barrier`、所有者、访客与登录账号的权限，每个
  *   函数的参数（含缺省值）、返回类型、定义者权限、易变性、`search_path` 与执行权；
- * - `public.admin_shared` 只录客户端看得到的契约（列、类型、先后与权限）：阶段 C 把它从表换成 `rx_team` 上的视图（构建计划 §3.1）；
  * - 阶段 C 改写的读取函数（返回 jsonb）在一个有数据的工作台上读出来的结构：键与取值的类型，数组按元素合并。平台的两个读取路径阶段 C
  *   起才有 Admin 的数据（构建计划 F18），只录签名；成员与邀请的两个读取路径阶段 M 已经定型，同样只录签名。
+ *
+ * 阶段 E2 删掉的兼容读取对象（{@link retiredReadPaths}）：金样里只删它们的条目，其余逐字节不变。
  *
  * 重录：`ADMIN_CAPTURE_GOLDEN=1 pnpm nx run admin-collaboration:test-integration -- src/server/view-contract.integration.spec.ts`，只在
  * 阶段 C 之前的存储上允许。
@@ -42,8 +43,11 @@ let db: TestDatabase;
 const orderDomain = /^admin_order/;
 /** 平台的读取路径：客户端可达、阶段 C 起读到 Admin 的数据（构建计划 C23）。 */
 const platformReadPaths = ['rx_team_refs', 'rx_team_commit_page'];
-/** 阶段 C 从表换成视图的对象：只录客户端看得到的契约。 */
-const becomesView = 'admin_shared';
+/**
+ * 阶段 E2 删掉的兼容读取对象（D-49 第 2 项，待产品负责人确认）：下载走平台的 `rx_team_commit_page()`，主干头读平台的 `rx_team_refs`，
+ * 主干记录的兼容视图没有人读。
+ */
+const retiredReadPaths = ['admin_shared', 'shared_records', 'admin_commit_exchange'];
 
 /** 客户端的两个角色。 */
 const clientRoles = ['anon', 'authenticated'] as const;
@@ -102,11 +106,7 @@ async function catalog(pool: pg.Pool) {
   return {
     relations: relations.rows
       .filter(row => !orderDomain.test(row.name))
-      .map(row =>
-        row.name === becomesView ?
-          { name: row.name, columns: row.columns, privileges: row.privileges }
-        : { ...row, securityBarrier: (row.options ?? []).includes('security_barrier=true') }
-      ),
+      .map(row => ({ ...row, securityBarrier: (row.options ?? []).includes('security_barrier=true') })),
     functions: functions.rows.filter(row => !orderDomain.test(row.name))
   };
 }
@@ -242,10 +242,6 @@ function readsOf(seed: Awaited<ReturnType<typeof seeded>>): Reads {
     admin_branch_overview: [{ p_task_ids: [seed.merged.taskId, seed.open.taskId] }],
     admin_commit_change_counts: [{ p_commit_ids: commits }],
     admin_commit_changes: [{ p_commit_ids: commits, p_record_ids: null }],
-    admin_commit_exchange: [
-      { p_ref: 'shared', p_known: [], p_limit: 100 },
-      { p_ref: `tasks/${seed.open.taskId}`, p_known: [], p_limit: 100 }
-    ],
     admin_commit_history: [{ p_from: seed.head, p_until: null, p_limit: 100 }],
     admin_commit_lineage: [{ p_id: seed.head }, { p_id: seed.open.commits[1] }],
     admin_commit_path_page: [{ p_from: seed.open.commits[1], p_until: null, p_limit: 100 }],
@@ -304,22 +300,6 @@ const shapeDeltas: readonly { readonly path: readonly string[]; readonly golden:
     path: ['shapes', 'admin_commit_changes', 'array', 'object', 'transaction_id'],
     golden: 'null',
     now: { anyOf: ['null', 'string'] }
-  },
-  {
-    path: [
-      'shapes',
-      'admin_commit_exchange',
-      'object',
-      'commits',
-      'array',
-      'object',
-      'units',
-      'array',
-      'object',
-      'transactionId'
-    ],
-    golden: 'null',
-    now: { anyOf: ['null', 'string'] }
   }
 ];
 
@@ -357,6 +337,24 @@ describe('客户端读取契约（ADMIN-US-290 阶段 C，构建计划 S0 的 T2
     const recorded = JSON.parse(await readFile(goldenFile, 'utf8')) as Awaited<ReturnType<typeof catalog>>;
     const listed = await catalog(db.pool);
     expect(listed).toEqual({ relations: recorded.relations, functions: recorded.functions });
+  });
+
+  it('阶段 E2 删掉的兼容读取对象不在了：public 里没有 admin_shared、shared_records 与 admin_commit_exchange()，金样里也没有它们的条目', async () => {
+    const { rows } = await db.pool.query<{ name: string }>(
+      `SELECT c.relname::text AS name FROM pg_class c
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY ($1::text[])
+       UNION ALL
+       SELECT p.proname::text FROM pg_proc p
+       WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY ($1::text[])
+       ORDER BY 1`,
+      [retiredReadPaths]
+    );
+    expect(rows.map(row => row.name)).toEqual([]);
+    const recorded = JSON.parse(await readFile(goldenFile, 'utf8')) as Awaited<ReturnType<typeof catalog>> & {
+      shapes: Record<string, Shape>;
+    };
+    const names = [...recorded.relations, ...recorded.functions].map(row => row.name);
+    expect([...names, ...Object.keys(recorded.shapes)].filter(name => retiredReadPaths.includes(name))).toEqual([]);
   });
 
   it('读取路径的目录、列、权限与读取函数的结构与金样相同', { timeout: 300_000 }, async () => {

@@ -212,12 +212,15 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     try {
       await client.query('SET ROLE authenticated');
       await client.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [admin.id]);
-      expect((await client.query('SELECT * FROM public.admin_shared')).rows).toHaveLength(1);
+      // 主干头的投影是平台的 rx_team_refs（阶段 E2 删掉 Admin 的兼容视图）：只读得到自己团队的主干引用
+      const trunkHeads = async () =>
+        (await client.query("SELECT * FROM public.rx_team_refs WHERE ref = 'shared'")).rows;
+      expect(await trunkHeads()).toHaveLength(1);
       expect((await client.query('SELECT * FROM public.admin_workspace_versions')).rows).toHaveLength(1);
       await expect(client.query('UPDATE public.admin_workspace_versions SET revision = 999')).rejects.toThrow(
         /permission denied/
       );
-      await expect(client.query("UPDATE public.admin_shared SET head = 'forged'")).rejects.toThrow(/permission denied/);
+      await expect(client.query("UPDATE public.rx_team_refs SET head = 'forged'")).rejects.toThrow(/permission denied/);
       // 主干记录在平台的 rx_team.records（ADMIN-US-290 阶段 C）：登录账号连读都不行
       await expect(client.query("UPDATE rx_team.records SET fields = '{}'::jsonb")).rejects.toThrow(
         /permission denied/
@@ -228,7 +231,11 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       // 用不带 ON CONFLICT 的纯 INSERT：只要 INSERT 授权被放开，错误就不再是 permission denied（RLS 拒绝或主键冲突），用例随即变红。
       const own = [input.teamId, input.appId];
       const forgedInserts: [table: string, sql: string, params: string[]][] = [
-        ['admin_shared', `INSERT INTO public.admin_shared(team_id, app_id, head) VALUES ($1, $2, 'forged')`, own],
+        [
+          'rx_team_refs',
+          `INSERT INTO public.rx_team_refs(team_id, app_id, ref, head) VALUES ($1, $2, 'shared', 'forged')`,
+          own
+        ],
         [
           'rx_team.records',
           `INSERT INTO rx_team.records(team_id, app_id, namespace, entity, entity_id, fields)
@@ -266,7 +273,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         'operations'
       ).rejects.toThrow(/permission denied/);
       await client.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [randomUUID()]);
-      expect((await client.query('SELECT * FROM public.admin_shared')).rows).toHaveLength(0);
+      expect(await trunkHeads()).toHaveLength(0);
       expect((await client.query('SELECT * FROM public.admin_workspace_versions')).rows).toHaveLength(0);
     } finally {
       await client.query('RESET ROLE');
@@ -780,7 +787,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
            ('admin_private','task_comparisons'),('admin_private','pull_meta'),('admin_private','candidate_meta'),
            ('admin_private','review_meta'),('admin_private','schema_meta'),('admin_private','catalog_item_ids'),
            ('public','admin_task_comparisons'),
-           ('public','admin_shared'),('public','admin_audit'),
+           ('public','rx_team_refs'),('public','admin_audit'),
            ('public','admin_changes'),('public','admin_workspace_versions'),('public','admin_workspaces'),
            ('public','admin_members'),('public','admin_invitations'),('public','admin_tasks'),('public','admin_prs'),
            ('public','admin_candidates'),('public','admin_reviews'),('public','admin_threads'),('public','admin_comments'),
@@ -826,8 +833,12 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       expect(names, retired).not.toContain(retired);
     const before = await schemaSignature();
     expect(
-      before.filter(row => row.kind === 'column' && row.name.startsWith('public.admin_shared.')).map(row => row.name)
-    ).toEqual(['public.admin_shared.app_id', 'public.admin_shared.head', 'public.admin_shared.team_id']);
+      before.filter(row => row.kind === 'column' && row.name.startsWith('public.rx_team_refs.')).map(row => row.name)
+    ).toEqual(
+      ['app_id', 'head', 'ref', 'revision', 'team_id', 'updated_at', 'updated_by'].map(
+        column => `public.rx_team_refs.${column}`
+      )
+    );
     const columns = (table: string) =>
       before
         .filter(row => row.kind === 'column' && row.name.startsWith(`${table}.`))

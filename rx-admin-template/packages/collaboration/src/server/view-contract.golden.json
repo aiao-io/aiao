@@ -57,20 +57,6 @@
       }
     },
     {
-      "name": "admin_commit_exchange",
-      "identity": "p_team_id text, p_app_id text, p_ref text, p_known text[], p_limit integer",
-      "arguments": "p_team_id text, p_app_id text, p_ref text, p_known text[], p_limit integer",
-      "result": "jsonb",
-      "definer": true,
-      "volatility": "stable",
-      "config": ["search_path=\"\""],
-      "owner": "postgres",
-      "execute": {
-        "anon": false,
-        "authenticated": true
-      }
-    },
-    {
       "name": "admin_commit_history",
       "identity": "p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer",
       "arguments": "p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer",
@@ -922,27 +908,6 @@
       "securityBarrier": true
     },
     {
-      "name": "admin_shared",
-      "columns": [
-        {
-          "name": "team_id",
-          "type": "text"
-        },
-        {
-          "name": "app_id",
-          "type": "text"
-        },
-        {
-          "name": "head",
-          "type": "text"
-        }
-      ],
-      "privileges": {
-        "anon": [],
-        "authenticated": ["SELECT"]
-      }
-    },
-    {
       "name": "admin_task_comparisons",
       "kind": "view",
       "options": ["security_barrier=true"],
@@ -1614,49 +1579,6 @@
           "transaction_id": "null",
           "unit_id": "string"
         }
-      }
-    },
-    "admin_commit_exchange": {
-      "object": {
-        "commits": {
-          "array": {
-            "object": {
-              "authorId": {
-                "anyOf": ["null", "string"]
-              },
-              "commitId": "string",
-              "contentFingerprint": "string",
-              "createdAt": "string",
-              "kind": "string",
-              "message": "string",
-              "parentIds": {
-                "array": "string"
-              },
-              "units": {
-                "array": {
-                  "object": {
-                    "entity": "string",
-                    "entityId": "string",
-                    "inversePatch": "null",
-                    "namespace": "string",
-                    "operation": "string",
-                    "origin": "string",
-                    "patch": {
-                      "object": {
-                        "name": "string"
-                      }
-                    },
-                    "transactionId": "null",
-                    "unitId": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "head": "string",
-        "more": "boolean",
-        "remaining": "number"
       }
     },
     "admin_commit_history": {

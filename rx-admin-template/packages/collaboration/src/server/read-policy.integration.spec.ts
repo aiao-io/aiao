@@ -313,7 +313,7 @@ describe('全量重跑不回退（AC#10）', () => {
   it('在每个定义读取判定的文件提交之后暂停：另一条连接上邮箱未验证的成员读不到、频道判定拒绝，只读成员读到的不变；中途中止之后同样', async () => {
     const watcher = new pg.Pool({ ...db.connection, user: 'postgres', max: 2 });
     try {
-      // 重跑途中旧文件会暂时换回读取函数的旧形状（例如 admin_commit_exchange 在 202612030239 之前没有 remaining）：只读成员一侧比对
+      // 重跑途中旧文件会暂时换回读取函数的旧形状：只读成员一侧比对
       // 读得到的内容（投影的行数与频道判定），邮箱未验证的成员一侧与同一时刻的非成员逐项比对整个读面
       const stable = (surface: Record<string, string>) =>
         Object.fromEntries(

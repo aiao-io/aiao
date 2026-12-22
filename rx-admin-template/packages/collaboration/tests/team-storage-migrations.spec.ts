@@ -35,7 +35,6 @@ const retired = [
 const baseline = '202612200290_team_storage.sql';
 /** 改读 rx_team 的只读投影与读取函数（构建计划 §9）。 */
 const teamReadPaths = [
-  'VIEW public.admin_shared',
   'VIEW public.admin_workspaces',
   'VIEW public.admin_schemas',
   'VIEW public.admin_prs',
@@ -43,19 +42,19 @@ const teamReadPaths = [
   'VIEW public.admin_reviews',
   'VIEW public.admin_tasks',
   'VIEW public.admin_commits',
-  'VIEW public.shared_records',
   'FUNCTION public.admin_shared_records',
   'FUNCTION public.admin_commit_lineage',
   'FUNCTION public.admin_commit_history',
   'FUNCTION public.admin_commit_changes',
   'FUNCTION public.admin_commit_change_counts',
-  'FUNCTION public.admin_commit_exchange',
   'FUNCTION public.admin_commit_path_page',
   'FUNCTION public.admin_branch_overview',
   'FUNCTION public.admin_review_inbox',
   'FUNCTION public.admin_pr_page',
   'FUNCTION public.admin_task_page'
 ];
+/** 阶段 E2 删掉的兼容读取对象（D-49 第 2 项，待产品负责人确认）：下载走平台的 `rx_team_commit_page()`，头读平台的 `rx_team_refs`。 */
+const retiredReadPaths = ['public.admin_shared', 'public.shared_records', 'public.admin_commit_exchange'];
 
 describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，AC#12）', () => {
   it('没有哪个文件再建或读搬进 rx_team 的 Admin 表', () => {
@@ -67,13 +66,13 @@ describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，A
     expect(found).toEqual([]);
   });
 
-  it('public.shared_records 不再是表：只在新的基线里定义成平台主干记录上的只读视图（客户端读取契约不变），别的文件不再建也不再读它', () => {
-    expect(migrations.filter(({ sql }) => /public\.shared_records\b/.test(code(sql))).map(({ name }) => name)).toEqual([
-      baseline
-    ]);
-    expect(code(migrations.find(({ name }) => name === baseline)?.sql ?? '')).not.toMatch(
-      /TABLE[^;]*public\.shared_records/
+  it('兼容视图 public.admin_shared、public.shared_records 与下发函数 admin_commit_exchange() 随阶段 E2 删掉：没有文件再建、授权、挂触发器或读它们，也不写删除语句（从空库重建）', () => {
+    const found = migrations.flatMap(({ name, sql }) =>
+      retiredReadPaths
+        .filter(path => new RegExp(`${path.replace('.', '\\.')}\\b`).test(code(sql)))
+        .map(path => `${name}：${path}`)
     );
+    expect(found).toEqual([]);
   });
 
   it('阶段 M 的成员行锁 lock_members() 随之删掉（Admin 专属命令改按平台的锁顺序只锁用到的成员行，构建计划 C10）', () => {

@@ -17,10 +17,6 @@
       "executableBy": ["authenticated"],
       "securityDefiner": true
     },
-    "admin_commit_exchange(p_team_id text, p_app_id text, p_ref text, p_known text[], p_limit integer)": {
-      "executableBy": ["authenticated"],
-      "securityDefiner": true
-    },
     "admin_commit_history(p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer)": {
       "executableBy": ["authenticated"],
       "securityDefiner": true
@@ -795,16 +791,6 @@
         "admin_collaboration": []
       }
     },
-    "admin_shared": {
-      "kind": "v",
-      "rls": false,
-      "privileges": {
-        "authenticated": ["SELECT"],
-        "anon": [],
-        "rx_team_commands": [],
-        "admin_collaboration": []
-      }
-    },
     "admin_task_comparisons": {
       "kind": "v",
       "rls": false,
@@ -1175,16 +1161,6 @@
         "admin_collaboration": []
       }
     },
-    "shared_records": {
-      "kind": "v",
-      "rls": false,
-      "privileges": {
-        "authenticated": ["SELECT"],
-        "anon": [],
-        "rx_team_commands": [],
-        "admin_collaboration": []
-      }
-    },
     "storefront_cart_items": {
       "kind": "r",
       "rls": true,
@@ -1306,11 +1282,6 @@
       "type": 93,
       "enabled": true
     },
-    "admin_shared.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
-      "enabled": true
-    },
     "admin_task_comparisons.reject_write": {
       "function": "admin_private.reject_projection_write()",
       "type": 93,
@@ -1424,11 +1395,6 @@
     "rx_team.records.publish_catalog_item": {
       "function": "admin_private.publish_catalog_item()",
       "type": 29,
-      "enabled": true
-    },
-    "shared_records.reject_write": {
-      "function": "admin_private.reject_projection_write()",
-      "type": 93,
       "enabled": true
     },
     "storefront_cart_items.check_cart_quantity": {

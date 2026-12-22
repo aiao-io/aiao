@@ -879,7 +879,7 @@ describe('误跑系统表脚本之后按手册恢复（AC#6）', () => {
     expect(selfPromote.error).toBeDefined();
     const sharedWrite = await attempt(
       reader,
-      "INSERT INTO public.shared_records (team_id, app_id, entity, record_id, fields) VALUES ($1, $2, 'Asset', 'x', '{}')",
+      "INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields) VALUES ($1, $2, 'assets', 'Asset', 'x', '{}')",
       [workspace.teamId, workspace.appId]
     );
     expect(sharedWrite.error).toBeDefined();

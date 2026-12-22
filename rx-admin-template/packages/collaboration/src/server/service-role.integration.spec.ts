@@ -174,7 +174,7 @@ describe('协作专用数据库角色只拥有协作所需的权限（ADMIN-US-2
       'SELECT * FROM public.admin_audit_events',
       "SELECT admin_private.archive_audit(interval '1 day', NULL, 10)",
       "SELECT public.admin_shared_records('t', 'a')",
-      "SELECT public.admin_commit_exchange('t', 'a', 'shared', NULL, 10)",
+      "SELECT public.rx_team_commit_page('t', 'a', 'shared', NULL, 10)",
       'SELECT * FROM public.app_private_data'
     ])
       expect(await asService(sql), sql).toMatch(/permission denied/);

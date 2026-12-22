@@ -176,7 +176,8 @@ const projections = [
   'admin_schemas',
   // 审计事件（热表与归档表合在一起，ADMIN-US-217 AC#6）：审计分页与最近一窗读它
   'admin_audit_events',
-  'admin_shared',
+  // 主干头读平台的引用投影（阶段 E2 删掉 Admin 的兼容视图）
+  'rx_team_refs',
   'admin_audit',
   'admin_changes',
   'admin_workspace_versions'
@@ -189,7 +190,8 @@ const functions: [name: string, args: (head: string) => string][] = [
   ['admin_commit_lineage', () => `'commit-2'`],
   ['admin_commit_history', head => `'${head}', NULL, 10`],
   ['admin_commit_changes', () => `ARRAY['commit-1', 'commit-2']`],
-  ['admin_commit_exchange', () => `'shared', NULL, 10`],
+  // 下载走平台的分页（阶段 E2 删掉 Admin 的下发函数）
+  ['rx_team_commit_page', () => `'shared', NULL, 10`],
   // 每个版本改了几条记录（迁移 202612030258，ADMIN-US-258）
   ['admin_commit_change_counts', head => `ARRAY['commit-1', '${head}']`],
   // 分支页每行的概览（迁移 202612040253，ADMIN-US-253）
@@ -437,7 +439,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       ])
     ).rows)
       expect(text).not.toContain(fingerprint.fingerprint);
-    // 提交的内容指纹不在投影里：它只随下发接口（admin_commit_exchange）交出，供导入方复算核对
+    // 提交的内容指纹不在投影里：它只随平台的下载（rx_team_commit_page）交出，供导入方复算核对
     for (const commit of Object.values(uploaded)) expect(text).not.toContain(commit.contentFingerprint);
   });
 
