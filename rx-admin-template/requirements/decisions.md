@@ -589,3 +589,13 @@ D-37 修订（2026-12-12，本地优先）：订单改为服务端优先。第 1
 
 - 理由：旧函数删掉之后这四处的调用必然失败；用例守的是「读不到这个团队的账号拿到空结果」，平台的函数对非成员同样返回 NULL。
 - 范围：只批准这四处；其余全栈用例的断言行与标题照旧不改，D-49 的第 1～3 项仍待确认。
+
+## D-51：两个用例文件里的旧视图名 `shared_records`
+
+2026-12-22 产品负责人拍板（按推荐）。[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 阶段 E2 删掉只读视图 `shared_records` 与 `admin_shared`，有两个用例文件还在读旧名字，不在 [D-50](#d-50四个全栈用例断言语句里的旧下载函数名) 批准的四处之内，单独报批：
+
+1. **`shell/catalog.spec.ts` 的一处断言语句只换读取的地址，期望结果不变。** 非成员读主干记录的 `shared_records?select=record_id` 换成平台的分支头投影 `rx_team_refs?select=ref,head`，仍是空列表。
+2. **`projection-guard.spec.ts` 选视图的两条 SQL 把 `shared_records` 换成 `rx_team_refs`，断言不改。** 误授权之后主干头照样改不了，仍由这个用例守着。
+
+- 理由：旧视图删掉之后第 1 处的读取必然失败；主干头从阶段 E2 起只经 `rx_team_refs` 对外可读，它与 `admin_*` 投影挂着同一个拒写触发器。
+- 范围：只批准这两处；其余全栈用例的断言行与标题照旧不改，D-49 的第 1～3 项仍待确认。

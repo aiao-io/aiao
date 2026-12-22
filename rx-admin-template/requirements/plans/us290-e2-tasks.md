@@ -2,7 +2,7 @@
 
 对应 [ADMIN-US-290](../stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 的 AC#14～AC#16。方向见 [D-42](../decisions.md#d-42协作服务端迁到平台的做法)；平台后续、视图口径与全栈用例的传输层改动按推荐写在 [D-49](../decisions.md#d-49阶段-e2-与-f-的做法按推荐写成待产品负责人确认)，待产品负责人确认。现在的状态以故事为准。
 
-原则：每个推送上去的提交 CI 都要绿；用户看到的行为不倒退；全栈断言行与用例标题不改（[D-50](../decisions.md#d-50四个全栈用例断言语句里的旧下载函数名) 批准的四处除外）；搬代码、不重写。
+原则：每个推送上去的提交 CI 都要绿；用户看到的行为不倒退；全栈断言行与用例标题不改（[D-50](../decisions.md#d-50四个全栈用例断言语句里的旧下载函数名) 批准的四处与 [D-51](../decisions.md#d-51两个用例文件里的旧视图名-shared_records) 批准的一处除外）；搬代码、不重写。
 
 路径缩写：`C/` 是 `rx-admin-template/packages/collaboration/`，`P/` 是 `packages/rx-plugin-team/`。
 
