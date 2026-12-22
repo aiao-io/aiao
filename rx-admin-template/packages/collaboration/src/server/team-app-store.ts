@@ -43,6 +43,7 @@ import { parseSchemaManifest } from '../schema.js';
 import type { TeamCommand } from '../team-commands/families.js';
 import { taskRef } from '../team-commands/request.js';
 import { lineageFactsSelect, type LineageRows } from './pg-lineage.js';
+import { SnapshotLoader, type SnapshotScope } from './pg-snapshot.js';
 import {
   assertAdminOnly,
   emptyState,
@@ -215,9 +216,11 @@ export interface AdminCommandStore extends AdminAppStore {
    * 是平台的只读执行器拒绝，内存里抛 TypeError）。
    *
    * @param partition - 分区
+   * @param scope - 接下来要读的范围：PostgreSQL 上随 `workbench()` 一条语句读好，范围之外的照旧逐条读；不给就都逐条读。只影响往返的次数，
+   *   读到的相同
    * @returns 局部状态为空的新加载器
    */
-  loader(partition: TeamCommitPartition): HookWorkspaceLoader;
+  loader(partition: TeamCommitPartition, scope?: SnapshotScope): HookWorkspaceLoader;
   /**
    * Admin 专属命令的写回（自带版本行与广播，不再另调 {@link AdminCommandStore.bumpVersion}）。
    *
@@ -1123,8 +1126,9 @@ class PgAdminStore implements AdminCommandStore {
     this.#scratch = scratch;
   }
 
-  loader(partition: TeamCommitPartition): HookWorkspaceLoader {
-    return new PgWorkspaceLoader(this.#sql, partition.teamId, partition.appId);
+  loader(partition: TeamCommitPartition, scope?: SnapshotScope): HookWorkspaceLoader {
+    const loader = new PgWorkspaceLoader(this.#sql, partition.teamId, partition.appId);
+    return scope === undefined ? loader : new SnapshotLoader(this.#sql, partition, scope, loader);
   }
 
   writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {

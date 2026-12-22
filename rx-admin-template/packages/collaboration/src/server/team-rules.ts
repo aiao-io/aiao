@@ -1021,6 +1021,28 @@ export const pullStatusOf = ({ state, draft }: Pick<TeamPull, 'state' | 'draft'>
   : draft === true ? 'draft'
   : 'review';
 
+/** 翻成 Admin 的变更请求要用的几项平台 PR（{@link pullRequestOf}）。 */
+export type PullFacts = Pick<
+  TeamPull,
+  'pullId' | 'sourceRef' | 'authorId' | 'title' | 'description' | 'state' | 'draft'
+> & {
+  readonly autoMerge: Pick<NonNullable<TeamPull['autoMerge']>, 'enabledBy' | 'generation' | 'sourceHead'> | null;
+};
+/** 翻成 Admin 存储的预览要用的几项平台候选（{@link storedCandidateOf}）。 */
+export type CandidateFacts = Pick<
+  TeamCandidate,
+  | 'candidateId'
+  | 'pullId'
+  | 'base'
+  | 'source'
+  | 'target'
+  | 'schemaVersion'
+  | 'policyRevision'
+  | 'approvalBase'
+  | 'createdBy'
+  | 'createdAt'
+>;
+
 /**
  * 平台的 PR 加 `pull_meta` 翻成 Admin 的变更请求：状态由平台的状态与草稿推导，修订号、当前预览与订阅者取附表，自动合并取平台的。
  *
@@ -1028,7 +1050,7 @@ export const pullStatusOf = ({ state, draft }: Pick<TeamPull, 'state' | 'draft'>
  * @param meta - 附表的一行
  * @returns Admin 的变更请求
  */
-export function pullRequestOf(pull: TeamPull, meta: PullMeta): PullRequest {
+export function pullRequestOf(pull: PullFacts, meta: PullMeta): PullRequest {
   return {
     id: pull.pullId,
     taskId: taskIdOf(pull.sourceRef),
@@ -1054,7 +1076,7 @@ export function pullRequestOf(pull: TeamPull, meta: PullMeta): PullRequest {
  * @param meta - 附表的一行
  * @returns Admin 存储的预览
  */
-export function storedCandidateOf(candidate: TeamCandidate, meta: CandidateMeta): StoredCandidate {
+export function storedCandidateOf(candidate: CandidateFacts, meta: CandidateMeta): StoredCandidate {
   return {
     id: candidate.candidateId,
     prId: candidate.pullId,
@@ -1125,7 +1147,7 @@ export function stagesOf(policy: Pick<TeamMergePolicy, 'stages'>): Stage[] {
  * @param workbench - 平台的工作台行
  * @returns Admin 的策略（版本号是平台的规则修订号）
  */
-export function policyOf(workbench: TeamStoredWorkbench): Policy {
+export function policyOf(workbench: Pick<TeamStoredWorkbench, 'policy' | 'policyRevision'>): Policy {
   return {
     version: workbench.policyRevision,
     stages: stagesOf(workbench.policy),

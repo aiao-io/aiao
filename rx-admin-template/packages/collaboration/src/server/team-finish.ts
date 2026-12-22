@@ -42,6 +42,7 @@ import { taskRef } from '../team-commands/request.js';
 import { prFor, taskFor } from './access.js';
 import { notifyNewVersion, notifyRequested, notifyStageReady } from './discussion.js';
 import { announcePolicy } from './membership.js';
+import type { SnapshotScope } from './pg-snapshot.js';
 import type { HookWorkspaceLoader } from './pg-workspace.js';
 import { notifyNearLimit } from './quota.js';
 import { signalOf } from './schema-deploy.js';
@@ -275,10 +276,35 @@ function createdBy(events: readonly TeamCommandEvent[]) {
   };
 }
 
+/** 重读哪些行：执行之前读过的，加上平台那一步新建的。预览写下之后不再改，读过的不重读。 */
+function reloadedIds(before: Workspace, events: readonly TeamCommandEvent[], threadIds: readonly string[]) {
+  const created = createdBy(events);
+  return {
+    prIds: [...Object.keys(before.prs), ...created.prIds],
+    candidateIds: created.candidateIds,
+    reviewPrIds: [...before.reviews.map(item => item.prId), ...created.reviewPrIds],
+    threadIds: [...new Set([...Object.keys(before.threads), ...threadIds])]
+  };
+}
+
+/** {@link reloadedState} 要读的范围，PostgreSQL 上随工作台一条语句读好；清单的版本没变就不再读一遍。 */
+function reloadScope(
+  before: Workspace,
+  command: TeamCommand,
+  { reviewPrIds, ...ids }: ReturnType<typeof reloadedIds>
+): SnapshotScope {
+  return {
+    ...ids,
+    ...(reviewPrIds.length > 0 ? { reviews: true } : {}),
+    ...(command.type === 'upload' ? { taskId: command.taskId } : {}),
+    schema: before.schema
+  };
+}
+
 /**
- * 平台那一步执行之后重读状态：执行之前读过的 PR、候选、审核与讨论按标识重读，加上平台新建的 PR、候选与有新审核的 PR。分支只有推送改得动
- * （头与版本作者，首次推送连登记）：重读推送的那一条，其余照搬执行之前读到的，读取次数因此与来源链的深度无关。历史预览基准不变（批准不改
- * 它们），照搬。
+ * 平台那一步执行之后重读状态：执行之前读过的 PR、审核与讨论按标识重读，加上平台新建的 PR、候选与有新审核的 PR。分支只有推送改得动
+ * （头与版本作者，首次推送连登记）：重读推送的那一条，其余照搬执行之前读到的，读取次数因此与来源链的深度无关。预览与历史预览基准写下之后
+ * 不变，照搬。
  *
  * @param loader - 同一个事务里局部状态为空的加载器
  * @param before - 执行之前的状态
@@ -296,13 +322,15 @@ async function reloadedState(
 ): Promise<Workspace> {
   if (!(await loader.workbench()))
     throw new Error(`workbench ${before.teamId}/${before.appId} vanished during the command`);
-  const created = createdBy(events);
+  const ids = reloadedIds(before, events, threadIds);
   Object.assign(loader.state.tasks, structuredClone(before.tasks));
-  await loader.prs([...Object.keys(before.prs), ...created.prIds]);
+  // 写下之后不变，上万条变更不必为重读再抄一遍（同 settlingCopyOf）
+  Object.assign(loader.state.candidates, before.candidates);
+  await loader.prs(ids.prIds);
   if (command.type === 'upload') await loader.task(command.taskId, 'none');
-  await loader.candidates([...Object.keys(before.candidates), ...created.candidateIds]);
-  await loader.reviewsFor([...before.reviews.map(item => item.prId), ...created.reviewPrIds]);
-  await loader.threads([...new Set([...Object.keys(before.threads), ...threadIds])]);
+  await loader.candidates(ids.candidateIds);
+  await loader.reviewsFor(ids.reviewPrIds);
+  await loader.threads(ids.threadIds);
   const state = loader.state;
   if (before.approvalBases !== undefined) state.approvalBases = structuredClone(before.approvalBases);
   return state;
@@ -793,7 +821,9 @@ export async function finishCommand(context: FinishContext, input: FinishInput):
   // 收尾只用标识：操作者的邮箱取自成员行，不取会话令牌
   const user: Identity = { id: userId, email: '', verified: true };
   const env: Environment = { now, id: () => app.newId() };
-  const after = await reloadedState(app.loader(partition), before, command, events, [...reopened.values()].flat());
+  const threadIds = [...reopened.values()].flat();
+  const loader = app.loader(partition, reloadScope(before, command, reloadedIds(before, events, threadIds)));
+  const after = await reloadedState(loader, before, command, events, threadIds);
   const next = settlingCopyOf(after);
   reopenThreadsIn(next, reopened);
   const written = next.notifications.length;

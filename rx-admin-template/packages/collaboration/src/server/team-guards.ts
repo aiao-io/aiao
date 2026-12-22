@@ -11,6 +11,7 @@
  *
  * 只读：读状态不取锁，什么都不写。一键合并的冲突、检查与没有改动要等平台在同一步里生成预览之后才知道，不在这里。
  */
+import type { TeamPull } from '@aiao/rx-plugin-team';
 import {
   teamExtensionError,
   type TeamCommandHookContext,
@@ -23,10 +24,12 @@ import { platformMetaTypes, type TeamCommand, type TeamCommandType } from '../te
 import { taskRef } from '../team-commands/request.js';
 import { authorize, expected, mayManagePr, prFor } from './access.js';
 import { parseTeamCommand } from './input.js';
+import type { SnapshotScope } from './pg-snapshot.js';
 import { RetryCommand, type WorkspaceLoader } from './store.js';
 import type { AdminCommandStore, GuardedRequest } from './team-app-store.js';
 import { adminMessages, guarded } from './team-errors.js';
 import { adminCommandOf, type AdminPullMeta, type FinishedPullCommand, type PullCommandInput } from './team-finish.js';
+import { branchOf } from './team-hook-reads.js';
 import { teamGuards } from './team-rules.js';
 
 // ———————————————————————————————————————— 守卫要读的行 ————————————————————————————————————————
@@ -417,6 +420,52 @@ const absentPull = (app: Pick<AdminCommandStore, 'newId'>) => ({
   sourceRef: taskRef(app.newId())
 });
 
+// ———————————————————————————————————————— 守卫要读的范围 ————————————————————————————————————————
+
+/** 合并的几种命令：来源链上各条分支名下的变更请求、审核记录与必须处理的讨论都要读（{@link mergeRows}）。 */
+const mergeScope = { lineage: true, reviews: 'with-bases', threads: 'open-and-required' } as const;
+/** 重新生成预览：讨论与它们锚定的预览（{@link discussion}），连同审核记录。 */
+const previewScope = { reviews: true, threads: 'open' } as const;
+
+/**
+ * 每种命令的守卫读哪些行（{@link gatherers}），在来源分支与命令写明的变更请求之外还有什么：PostgreSQL 上随工作台一条语句读好。只为少几次
+ * 往返，写少了照旧逐条去读，写多了多读几行，都不改判定。
+ */
+const guardScopes: {
+  readonly [K in AdminType]: (input: TeamJsonObject, pull: TeamPull | null) => Omit<SnapshotScope, 'taskId' | 'prIds'>;
+} = {
+  pr: () => ({}),
+  // 送审一条草稿时另读它的讨论与审核记录；新建的还没有
+  submit: (_input, pull) => (pull === null ? {} : previewScope),
+  merge_branch: () => mergeScope,
+  pr_state: input => (input['to'] === 'review' ? previewScope : {}),
+  candidate: () => ({ threads: 'open', previews: true }),
+  review: (input, pull) => ({
+    ...(pull?.autoMerge != null && input['verdict'] === 'approve' ? mergeScope : { reviews: 'with-bases' as const }),
+    ...previewsIn(input)
+  }),
+  dismiss: () => ({ reviews: true, previews: true }),
+  merge: input => ({ ...mergeScope, ...previewsIn(input) }),
+  approve_merge: input => ({ ...mergeScope, ...previewsIn(input) }),
+  auto_merge: () => ({}),
+  policy: () => ({})
+};
+
+/** 请求写明的预览。 */
+const previewsIn = ({ candidateId }: TeamJsonObject): Pick<SnapshotScope, 'candidateIds'> =>
+  typeof candidateId === 'string' ? { candidateIds: [candidateId] } : {};
+
+/** 一条命令的守卫要读的范围：来源分支取自平台锁住的变更请求，新建时取自请求。 */
+function guardScopeOf({ type }: AdminPullMeta, { pull, input }: TeamPullCommandCheck): SnapshotScope {
+  const sourceRef = pull?.sourceRef ?? input['sourceRef'];
+  const prId = pull?.pullId ?? input['pullId'];
+  return {
+    ...(typeof sourceRef === 'string' && fromBranch({ sourceRef }) ? { taskId: branchOf(sourceRef) } : {}),
+    ...(typeof prId === 'string' ? { prIds: [prId] } : {}),
+    ...guardScopes[type](input, pull)
+  };
+}
+
 // ———————————————————————————————————————— 守卫 ————————————————————————————————————————
 
 /** 钩子的上下文里守卫要用的：这次尝试的 Admin 存储（只读的即可）、分区与调用者。 */
@@ -452,7 +501,7 @@ export async function guardPullCommand(context: GuardContext, check: TeamPullCom
   const meta = adminMetaOf(check);
   guarded(() => demand(translated[meta.type]?.(input) ?? true, 'invalid', adminMessages.invalidRequest));
   const user: Identity = { id: userId, email: '', verified: true };
-  const loader = app.loader(partition);
+  const loader = app.loader(partition, guardScopeOf(meta, check));
   const initialised = await loader.workbench();
   const command = guarded(() => {
     demand(initialised, 'forbidden', adminMessages.noPermission);

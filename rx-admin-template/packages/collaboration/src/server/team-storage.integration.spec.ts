@@ -967,12 +967,20 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
   const version = (parent: string, item: BenchUnit, author = editor) =>
     taskCommit({ id: randomUUID(), parent, authorId: author.id, message: '改动', changes: [item as ChangeSet] });
 
+  /** 发一条命令的办法，缺省就是 {@link RaceBench.platform}。 */
+  type Run = (caller: Identity, order: PlatformOrder) => Promise<unknown>;
+
   /** 编辑者登记一条带一个版本的分支；交回它的头。 */
-  async function registered(bench: RaceBench, taskId: string, item = newCategory()): Promise<string> {
+  async function registered(
+    bench: RaceBench,
+    taskId: string,
+    item = newCategory(),
+    run: Run = (caller, order) => bench.platform(caller, order)
+  ): Promise<string> {
     const base = await headOf(bench, adminTrunk);
     const commit = version(base, item);
     const register = { name: taskId, base, originBase: null };
-    await bench.platform(editor, { type: 'upload', taskId, expectedHead: base, commits: [commit], register });
+    await run(editor, { type: 'upload', taskId, expectedHead: base, commits: [commit], register });
     return commit.commitId;
   }
   /** 编辑者在已登记的分支上接着推送一个版本的命令（不发）。 */
@@ -982,14 +990,23 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     return { type: 'upload', taskId, expectedHead, commits, register: null } as const;
   }
   /** 一条分支与它的草稿，标识同名。 */
-  async function drafted(bench: RaceBench, id: string): Promise<void> {
-    await registered(bench, id);
-    await bench.platform(editor, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
+  async function drafted(
+    bench: RaceBench,
+    id: string,
+    run: Run = (caller, order) => bench.platform(caller, order)
+  ): Promise<void> {
+    await registered(bench, id, newCategory(), run);
+    await run(editor, { type: 'pr', id, taskId: id, title: id, description: '', target: 'shared' });
   }
   /** 一条分支与它送审了的变更请求，标识同名；交回对当前预览的批准与合并两条命令（不发）。 */
-  async function submitted(bench: RaceBench, id: string, item = newCategory()) {
-    const expectedSource = await registered(bench, id, item);
-    await bench.platform(editor, { type: 'submit', id, taskId: id, title: id, description: '', expectedSource });
+  async function submitted(
+    bench: RaceBench,
+    id: string,
+    item = newCategory(),
+    run: Run = (caller, order) => bench.platform(caller, order)
+  ) {
+    const expectedSource = await registered(bench, id, item, run);
+    await run(editor, { type: 'submit', id, taskId: id, title: id, description: '', expectedSource });
     const candidateId = String((await metaOf(bench, id)).candidate_id);
     const seen = { prId: id, candidateId, expectedSource } as const;
     return {
@@ -1358,11 +1375,11 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     return order;
   }
 
-  it('每种走平台的命令取锁的先后都是团队行 → 成员行 → 变更请求 → 引用 → pull_meta → 其余附表 → 版本行；拿到版本行之后只剩平台的回执与广播', async () => {
-    /** 拿到版本行之后还能发的：版本行自己、只读的上限、平台的广播与回执、提交。 */
-    const afterVersion =
-      /UPDATE public\.admin_workspace_versions|^SELECT [^;]*w\.quota_versions|rx_team\.(pull|commit)_(event|operations)|^RELEASE SAVEPOINT|^COMMIT$/;
-    const bench = await raceBench('order');
+  /** 走平台的命令各至少执行一次：草稿、送审、审核中的推送、重算预览、退回修改与撤销、自动合并的开关、批准、三种合并与主干保护。 */
+  async function lifecycle(
+    bench: RaceBench,
+    run: Run = (caller, order) => bench.platform(caller, order)
+  ): Promise<void> {
     const pr = { prId: 'a' } as const;
     const seen = async (prId: string) => ({
       prId,
@@ -1373,54 +1390,65 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     const review = { type: 'review', reason: '再看看' } as const;
 
     // 走一遍变更请求的生命周期：草稿、送审、审核中的推送、重新生成预览、退回修改与撤销、自动合并的开关、批准、合并
-    await drafted(bench, 'a');
-    await bench.platform(editor, await pushOf(bench, 'a'));
-    await bench.platform(editor, { type: 'pr_state', ...pr, status: 'review', expectedRevision: 1 });
-    await bench.platform(editor, await pushOf(bench, 'a'));
-    await bench.platform(editor, { type: 'candidate', ...pr, expectedRevision: 3, resolutions: [] });
-    await bench.platform(reviewer, {
+    await drafted(bench, 'a', run);
+    await run(editor, await pushOf(bench, 'a'));
+    await run(editor, { type: 'pr_state', ...pr, status: 'review', expectedRevision: 1 });
+    await run(editor, await pushOf(bench, 'a'));
+    await run(editor, { type: 'candidate', ...pr, expectedRevision: 3, resolutions: [] });
+    await run(reviewer, {
       ...review,
       ...(await seen('a')),
       decision: 'request_changes',
       expectedRevision: 0
     });
-    await bench.platform(admin, {
+    await run(admin, {
       type: 'dismiss',
       ...pr,
       reviewerId: reviewer.id,
       reason: '已处理',
       expectedRevision: 1
     });
-    await bench.platform(merger, { type: 'auto_merge', ...pr, enabled: true, expectedRevision: 4 });
-    await bench.platform(merger, { type: 'auto_merge', ...pr, enabled: false, expectedRevision: 5 });
-    await bench.platform(reviewer, { ...review, ...(await seen('a')), decision: 'approve', expectedRevision: 2 });
-    await bench.platform(merger, { type: 'merge', ...(await seen('a')), ...(await target()) });
-    const merging = commandsOf(bench).at(-1)!;
+    await run(merger, { type: 'auto_merge', ...pr, enabled: true, expectedRevision: 4 });
+    await run(merger, { type: 'auto_merge', ...pr, enabled: false, expectedRevision: 5 });
+    await run(reviewer, { ...review, ...(await seen('a')), decision: 'approve', expectedRevision: 2 });
+    await run(merger, { type: 'merge', ...(await seen('a')), ...(await target()) });
     // 一步送审之后批准并合并；不设审批阶段之后一键合并
-    await submitted(bench, 'b');
-    await bench.platform(merger, {
+    await submitted(bench, 'b', newCategory(), run);
+    await run(merger, {
       type: 'approve_merge',
       ...(await seen('b')),
       ...(await target()),
       reason: '',
       expectedRevision: 0
     });
-    await bench.platform(admin, { type: 'policy', stages: stagesFor('none'), expectedVersion: 1 });
+    await run(admin, { type: 'policy', stages: stagesFor('none'), expectedVersion: 1 });
     const { expectedTarget: base } = await target();
     const commit = version(base, newCategory(), merger);
-    await bench.platform(merger, {
+    await run(merger, {
       type: 'upload',
       taskId: 'c',
       expectedHead: base,
       commits: [commit],
       register: { name: 'c', base, originBase: null }
     });
-    await bench.platform(merger, {
+    await run(merger, {
       type: 'merge_branch',
       taskId: 'c',
       title: 'c',
       description: '',
       expectedSource: commit.commitId
+    });
+  }
+
+  it('每种走平台的命令取锁的先后都是团队行 → 成员行 → 变更请求 → 引用 → pull_meta → 其余附表 → 版本行；拿到版本行之后只剩平台的回执与广播', async () => {
+    /** 拿到版本行之后还能发的：版本行自己、只读的上限、平台的广播与回执、提交。 */
+    const afterVersion =
+      /UPDATE public\.admin_workspace_versions|^SELECT [^;]*w\.quota_versions|rx_team\.(pull|commit)_(event|operations)|^RELEASE SAVEPOINT|^COMMIT$/;
+    const bench = await raceBench('order');
+    let merging: readonly string[] = [];
+    await lifecycle(bench, async (caller, order) => {
+      await bench.platform(caller, order);
+      if (order.type === 'merge') merging = commandsOf(bench).at(-1)!;
     });
 
     // 每种命令都执行过。会话里不能登记数据模式；批准并合并的审计是一条审核、一条合并
@@ -1441,6 +1469,39 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
       const rest = statements.slice(statements.findIndex(sql => lastLock.test(sql)));
       expect(rest.filter(sql => !afterVersion.test(sql.trim()))).toEqual([]);
     }
+  });
+
+  /**
+   * 每种走平台的命令一次尝试至多发几条语句（连同开始与提交，判据 C24）：耗时九成是与数据库的往返，条数就是预算。改了读写之后变多，要么并进
+   * 已有的语句，要么说明为什么非多不可再改这里。同一种命令在这段生命周期里有几种走法，按最多的那一次写。
+   */
+  const statementLimits: Readonly<Record<string, number>> = {
+    upload: 80,
+    pr: 24,
+    submit: 45,
+    merge_branch: 86,
+    pr_state: 43,
+    candidate: 38,
+    review: 28,
+    dismiss: 27,
+    merge: 51,
+    approve_merge: 62,
+    auto_merge: 21,
+    policy: 18
+  };
+
+  it('每种走平台的命令一次尝试发出的语句不超过写明的条数，都没有重来', async () => {
+    const bench = await raceBench('statements');
+    const most: Record<string, number> = {};
+    await lifecycle(bench, async (caller, order) => {
+      const request = await bench.prepare(caller, order);
+      const before = bench.attempts.length;
+      await bench.send(caller, request);
+      expect(bench.attempts.length - before, order.type).toBe(1);
+      most[order.type] = Math.max(most[order.type] ?? 0, bench.attempts[before].length);
+    });
+    expect(Object.keys(most).toSorted()).toEqual(Object.keys(statementLimits).toSorted());
+    expect(Object.entries(most).filter(([type, count]) => count > statementLimits[type])).toEqual([]);
   });
 
   it('只走 Admin 命令入口的命令取锁的先后同走平台的命令：移交、接替与讨论也都先改 pull_meta，再写分支状态与讨论', async () => {

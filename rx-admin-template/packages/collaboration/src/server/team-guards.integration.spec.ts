@@ -93,12 +93,26 @@ async function factsOf(
 
 type Binding = TeamAppBinding<AdminCommandStore>;
 
+/** 守卫放行的各步发出的语句条数，按命令分。 */
+const statementsOf = new Map<string, Set<number>>();
+
 /** 在平台命令用的那种事务里做一段工作；工作之后事务号仍没有分配：没有写过一行，也没有锁过一行。 */
-async function readOnly<T>(work: (store: TeamPullStore, binding: Binding) => Promise<T>): Promise<T> {
+async function readOnly<T>(
+  work: (store: TeamPullStore, binding: Binding, sent: () => number) => Promise<T>
+): Promise<T> {
   const client = await db.pool.connect();
-  const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
+  let sent = 0;
+  const counted = new Proxy(client, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== 'function') return value;
+      if (key === 'query') sent++;
+      return value.bind(target) as unknown;
+    }
+  });
+  const pool = { connect: () => Promise.resolve(counted) } as unknown as Pool;
   return adminTeamDatabase(pool, { attempts: 1 }).transaction(async (store, binding) => {
-    const result = await work(store, binding);
+    const result = await work(store, binding, () => sent);
     const { rows } = await client.query<{ xid: string | null }>('SELECT pg_current_xact_id_if_assigned()::text AS xid');
     expect(rows).toEqual([{ xid: null }]);
     return result;
@@ -121,7 +135,7 @@ async function expectHandedOver(
 
 /** 一步命令在平台的钩子里会得到什么。 */
 const verdictOf = (session: Session, userId: string, sent: FinishedPullCommand): Promise<Verdict> =>
-  readOnly(async (store, binding) => {
+  readOnly(async (store, binding, statements) => {
     const { teamId, appId } = session.bench;
     const partition = { teamId, appId };
     const pullId = targetOf(sent);
@@ -129,12 +143,14 @@ const verdictOf = (session: Session, userId: string, sent: FinishedPullCommand):
     const facts = await factsOf(session, store, partition, sent, pull);
     const check = await checkOf(sent, facts, pull).catch((error: unknown) => refusedBeforeHook(error, sent.type));
     if (check instanceof Error) return { kind: 'earlier', body: bodyOf(check) };
+    const before = statements();
     try {
       await guardPullCommand({ app: binding.read(), partition, userId }, check);
     } catch (error) {
       if (!(error instanceof TeamCommitError)) throw error;
       return { kind: 'refused', body: bodyOf(adminErrorOf(error, { command: sent.type })) };
     }
+    statementsOf.set(sent.type, (statementsOf.get(sent.type) ?? new Set()).add(statements() - before));
     await expectHandedOver(binding, partition, userId, sent);
     return { kind: 'passed' };
   });
@@ -190,5 +206,10 @@ describe('平台命令的守卫在 PostgreSQL 上：只读，与命令入口逐�
     const kinds = new Set(compared);
     expect(guardedTypes.filter(type => !kinds.has(`${type}:passed`) || !kinds.has(`${type}:refused`))).toEqual([]);
     expect([...new Set(earlier)].toSorted()).toEqual(beforeHook);
+    // 守卫要的状态随工作台一条语句读好（C24）：放行的每一步都只发一条，不随变更请求、审核记录与讨论的多少变
+    const once = guardedTypes.map(type => [type, [1]]);
+    expect(Object.fromEntries([...statementsOf].map(([type, counts]) => [type, [...counts]]))).toEqual(
+      Object.fromEntries(once)
+    );
   });
 });
