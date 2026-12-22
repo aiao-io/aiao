@@ -453,23 +453,28 @@ export function adminMetaOf(check: TeamPullCommandCheck): AdminPullMeta {
   return declared;
 }
 
+type UploadMeta = Pick<TeamCommitUploadCommand, 'expectedHead' | 'meta'>;
+
+/** 推送的 `meta.admin`：命令名与指纹；只有登记分支、请求体的预期头是 null 时可以另写命令自己的预期头。 */
+function isUploadMeta({ expectedHead, meta }: UploadMeta, value: unknown): value is { readonly fingerprint: string } {
+  if (!isObject(value) || value['type'] !== 'upload' || !metaRules.fingerprint(value['fingerprint'])) return false;
+  if (!Object.hasOwn(value, 'expectedHead')) return Object.keys(value).length === 2;
+  const registering = expectedHead === null && isObject(meta?.['register']);
+  return registering && typeof value['expectedHead'] === 'string' && Object.keys(value).length === 3;
+}
+
 /**
- * 取出推送里 `meta.admin` 的请求指纹（X6）：推送的平台命令只有一种，`meta.admin` 恰好写明命令名与指纹。
+ * 取出推送里 `meta.admin` 的请求指纹（X6）：推送的平台命令只有一种，`meta.admin` 恰好写明命令名与指纹。登记分支时请求体的预期头是 null，
+ * 命令的预期头不是声明的起点就另写在这里（翻译层的 `upload`），`adminUploadOf()` 据它核对；别的时候写了它即拒绝。
  *
  * @param command - 平台解析过的推送
  * @returns Admin 请求的指纹
  * @throws TeamCommitError `invalid`（`ext:admin_meta`）
  */
-export function uploadFingerprintOf({ meta }: Pick<TeamCommitUploadCommand, 'meta'>): string {
-  const declared = meta?.['admin'];
-  if (
-    !isObject(declared) ||
-    declared['type'] !== 'upload' ||
-    Object.keys(declared).length !== 2 ||
-    !metaRules.fingerprint(declared['fingerprint'])
-  )
-    throw teamExtensionError('invalid', 'ext:admin_meta', adminMessages.adminMeta);
-  return declared['fingerprint'] as string;
+export function uploadFingerprintOf(command: UploadMeta): string {
+  const declared = command.meta?.['admin'];
+  if (!isUploadMeta(command, declared)) throw teamExtensionError('invalid', 'ext:admin_meta', adminMessages.adminMeta);
+  return declared.fingerprint;
 }
 
 // ———————————————————————————————————————— 请求体翻回 Admin 命令 ————————————————————————————————————————

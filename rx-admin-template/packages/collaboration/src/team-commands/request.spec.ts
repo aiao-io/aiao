@@ -147,6 +147,18 @@ describe('推送', () => {
     });
   });
 
+  it('命令的预期头不是登记的起点：请求体照旧是 null，预期头写进 meta.admin；与起点相同时不带这一项', async () => {
+    const elsewhere = { ...registering, expectedHead: 'c9' } satisfies TeamCommand;
+    for (const refHead of [null, 'c2'])
+      expect(await translated(elsewhere, { refHead }), String(refHead)).toMatchObject({
+        body: { expectedHead: null },
+        admin: { type: 'upload', expectedHead: 'c9' }
+      });
+    const stopped = await translated(elsewhere, { refHead: 'c9' });
+    expect(stopped.body['expectedHead']).toBe('c9');
+    expect(stopped.admin).toEqual({ type: 'upload' });
+  });
+
   it('声明了原起点就带上它', async () => {
     const register = { name: '调价', base: 'c0', originBase: 'b0' };
     expect((await translated({ ...upload, register }, { refHead: null })).register).toEqual({ register });

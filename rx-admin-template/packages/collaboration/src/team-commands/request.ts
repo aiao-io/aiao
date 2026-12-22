@@ -137,15 +137,18 @@ const describedSource = ({ taskId, title, description }: Of<'pr' | 'submit' | 'm
  *
  * 引用停在别处多半是上一次的回应丢了、这一批已经写进去：仍发 null，与第一次的请求体逐字节相同，平台按幂等键交回原来的回执（它的请求
  * 指纹含预期头，换成命令的就答「幂等键已绑定其他请求」）。不是同一个操作时，null 对着已有的引用是 `diverged`，不会覆盖别人的版本。
+ *
+ * 发 null 时命令的预期头不在请求体里了：它不是登记的起点时写进 `meta.admin.expectedHead`，由扩展照命令的核对（`diverged`）；相同时不带。
  */
 function upload(command: Of<'upload'>, facts: TeamRequestFacts): Draft {
   const { taskId, commits, register } = command;
   const creating = register !== null && need(facts, 'refHead', 'upload') !== command.expectedHead;
-  const expectedHead = creating ? null : command.expectedHead;
+  const elsewhere = creating && command.expectedHead !== register.base;
   return {
     call: 'upload',
     path: 'commits',
-    body: { ref: taskRef(taskId), expectedHead, commits },
+    body: { ref: taskRef(taskId), expectedHead: creating ? null : command.expectedHead, commits },
+    admin: elsewhere ? { expectedHead: command.expectedHead } : {},
     register: registrationOf(register)
   };
 }

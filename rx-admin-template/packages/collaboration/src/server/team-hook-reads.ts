@@ -50,9 +50,15 @@ function registrationOf(meta: TeamJsonObject | undefined) {
   };
 }
 
+/** 登记分支时命令自己的预期头（`meta.admin.expectedHead`，形状由 `uploadFingerprintOf()` 核对）；没写就是声明的起点。 */
+function declaredHeadOf(meta: TeamJsonObject | undefined): string | undefined {
+  const admin = meta?.['admin'] as { readonly expectedHead?: string } | undefined;
+  return admin?.expectedHead;
+}
+
 /**
- * 平台的上传翻成 Admin 的上传命令（守卫、附表与收尾都读它）。没有预期头也没有登记信息时，空的预期头不等于任何分支头，守卫按预期头不对
- * 回答。
+ * 平台的上传翻成 Admin 的上传命令（守卫、附表与收尾都读它）。请求体的预期头是 null 时照命令写明的那一个，没写明的是登记的起点；没有预期头
+ * 也没有登记信息时，空的预期头不等于任何分支头，守卫按预期头不对回答。
  *
  * @param command - 平台解析过的上传
  * @returns Admin 的上传命令
@@ -64,7 +70,7 @@ export function adminUploadOf(command: TeamCommitUploadCommand) {
     type: 'upload' as const,
     operationId: command.operationId,
     taskId: branchOf(command.ref),
-    expectedHead: command.expectedHead ?? register?.base ?? '',
+    expectedHead: command.expectedHead ?? declaredHeadOf(command.meta) ?? register?.base ?? '',
     commits: command.commits.map(serializeCommitExchangeRecord) as Commit[],
     register
   };

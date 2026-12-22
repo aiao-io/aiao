@@ -226,6 +226,22 @@ describe('推送', () => {
     expect(ran.signal).toEqual({ kinds: ['tasks', 'audit'], prIds: [], noticeUserIds: [] });
   });
 
+  it('登记分支时命令的预期头不是声明的起点：先于版本链以 diverged 拒绝，带回起点，什么都不写', async () => {
+    const at = await stage();
+    await at.run(owner, at.upload(owner, 'a', [office]));
+    const head = headOf(at.desk, 'tasks/a');
+    const commit = serializeCommitExchangeRecord(at.desk.draft(owner, 'b', head, [office])) as Commit;
+    const register = { name: 'b', base: at.root, originBase: null };
+    const sent = command('upload', { taskId: 'b', expectedHead: head, commits: [commit], register });
+    const before = structuredClone(at.desk.database.state);
+    const refused = await teamRejection(at.deliver(owner, await at.translate(owner, sent)));
+    expect({ message: refused.message, details: refused.details }).toEqual({
+      message: '此分支已分叉，请另存为新分支',
+      details: { problem: 'ext:diverged', remoteHead: at.root }
+    });
+    expect(at.desk.database.state).toEqual(before);
+  });
+
   it('审核中推送：修订号加一、换成重算的预览，锚定的讨论重新打开；关掉的那一条也清掉预览；清掉自动合并并通知两位', async () => {
     const at = await stage({ policy: { ...reviewPolicy, stages: [{ ...reviewPolicy.stages[0], minimum: 2 }] } });
     await at.run(owner, at.upload(owner, 'a', [office]));
@@ -569,11 +585,19 @@ describe('没有写明 Admin 操作的请求（X6）：谁都能直接调平台�
       { ...declared, type: 'pr' },
       { ...declared, fingerprint: 'short' },
       { ...declared, revision: 1 },
+      { ...declared, expectedHead: null },
       { type: 'upload' }
     ]) {
       const meta = { register, ...(wrong === undefined ? {} : { admin: wrong }) };
       expect(await refused(at, owner, upload.path, { ...upload.body, meta })).toEqual(invalid);
     }
+    // 命令的预期头只在登记分支、请求体的预期头是 null 时另写
+    const meta = { register, admin: { ...declared, expectedHead: 'elsewhere' } };
+    for (const twice of [
+      { ...upload.body, meta: { admin: meta.admin } },
+      { ...upload.body, expectedHead: at.root, meta }
+    ])
+      expect(await refused(at, owner, upload.path, twice)).toEqual(invalid);
     await at.deliver(owner, upload);
     const submit = await at.translate(owner, at.submit('a'));
     expect(await refused(at, owner, submit.path, bare(submit))).toEqual(invalid);
