@@ -1928,17 +1928,17 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    */
   const statementLimits: Readonly<Record<string, number>> = {
     upload: 37,
-    pr: 18,
-    submit: 25,
-    merge_branch: 51,
-    pr_state: 23,
-    candidate: 22,
-    review: 18,
-    dismiss: 19,
-    merge: 36,
-    approve_merge: 37,
-    auto_merge: 17,
-    policy: 15
+    pr: 17,
+    submit: 24,
+    merge_branch: 50,
+    pr_state: 22,
+    candidate: 21,
+    review: 17,
+    dismiss: 18,
+    merge: 35,
+    approve_merge: 36,
+    auto_merge: 16,
+    policy: 14
   };
 
   it('每种走平台的命令一次尝试发出的语句不超过写明的条数，都没有重来', async () => {
