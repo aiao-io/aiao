@@ -145,8 +145,9 @@ export async function adminDesk(
   return { desk, root, admin: () => desk.database.state.extension };
 }
 
+let unitCount = 0;
 /**
- * 一条分类（`AssetCategory`）的变更单元。
+ * 一条分类（`AssetCategory`）的变更单元，单元标识每次是新的（真的客户端用 UUID），字符集合乎 Admin 的规则。
  *
  * @param operation - 操作
  * @param entityId - 记录标识
@@ -160,7 +161,7 @@ export const category = (
   patch: Record<string, unknown> | null,
   inversePatch: Record<string, unknown> | null = null
 ): TeamUnit => ({
-  unitId: `${entityId}-${operation}-${JSON.stringify(patch)}`,
+  unitId: `unit-${++unitCount}`,
   transactionId: null,
   namespace: 'assets',
   entity: 'AssetCategory',

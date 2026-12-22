@@ -81,14 +81,16 @@ const registration: Rule = value =>
   value === null ||
   object({ name: label, base: id, originBase: item => item === undefined || nullableId(item) })(value);
 /**
- * 平台的推送里由 Admin 自己解释的几项——操作 ID、分支标识与登记信息——按 `upload` 的字段规则核对；版本链由平台的解析核对。
+ * 平台的推送按 `upload` 的字段规则核对，与命令入口的解析是同一份：操作 ID、分支标识、版本链与登记信息。平台的解析只管交换记录的格式、批次
+ * 形状与存不存得下；标识的字符集、说明与取值的长度、取值只能是标量、一个版本的变更项数是 Admin 的规则，谁都能直接调平台的入口，要在这里判。
+ * 预期的分支头不在其中：平台允许它为 `null`，对不对由上传的守卫判。
  *
- * @param fields - 操作 ID、分支标识，与登记信息（不登记为 `null`）
- * @throws CollaborationError `invalid`「请求字段不合法」
+ * @param fields - 操作 ID、分支标识、版本链（交换记录的 JSON 形态），与登记信息（不登记为 `null`）
+ * @throws CollaborationError `invalid`，或版本里的内容超过上限时的 `limit`，说明同命令入口
  */
-export function demandUploadFields(fields: Record<'operationId' | 'taskId' | 'register', unknown>): void {
-  const { taskId, register } = shapes.upload;
-  demand(object({ operationId: id, taskId, register })(fields), 'invalid', '请求字段不合法');
+export function demandUploadFields(fields: Record<'operationId' | 'taskId' | 'commits' | 'register', unknown>): void {
+  const { taskId, commits, register } = shapes.upload;
+  demand(object({ operationId: id, taskId, commits, register })(fields), 'invalid', '请求字段不合法');
 }
 const resolution: Rule = value => {
   if (!value || typeof value !== 'object') return false;

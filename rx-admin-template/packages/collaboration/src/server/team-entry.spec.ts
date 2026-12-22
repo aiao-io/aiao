@@ -14,14 +14,17 @@ import {
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it } from 'vitest';
 import type { RecordCheck } from '../checks.js';
+import { withFingerprint } from '../commit.js';
 import { CollaborationError, type Commit, type Resolution, type Stage, type Thread } from '../model.js';
 import { taskRef, teamRequestOf, type TeamCommandRequest } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
 import { category, directPolicy, headOf, registerBranch, reviewPolicy, submitBranch } from './admin-desk.testing.js';
+import { parseCommand } from './input.js';
 import { commitBytes } from './quota.js';
 import { RetryCommand } from './store.js';
 import { adminKey, type AdminCommandStore } from './team-app-store.js';
 import { adminEntry, type AdminEntryOptions } from './team-entry.testing.js';
+import { adminErrorOf, teamProblemTable } from './team-errors.js';
 import { storedListLimit, type FinishedCommand } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
@@ -621,6 +624,85 @@ describe('没有写明 Admin 操作的请求（X6）：谁都能直接调平台�
       ]);
     for (const ref of ['heads/a', 'tasks/constructor'])
       expect(await refused(at, owner, path, { ...body, ref }), ref).toEqual(['invalid', 'ext:invalid']);
+  });
+
+  const thrownBy = (run: () => unknown): CollaborationError => {
+    try {
+      run();
+    } catch (error) {
+      if (error instanceof CollaborationError) return error;
+      throw error;
+    }
+    throw new Error('expected a refusal');
+  };
+  /** 只有一个版本的首次推送，版本改过之后重算内容指纹再发；交回平台的拒绝与 Admin 命令入口对同一条命令的拒绝，拒绝了什么都不写。 */
+  const altered = async (change: (commit: Commit) => Commit) => {
+    const at = await stage();
+    const sent = at.upload(owner, 'a', [office]) as Extract<FinishedCommand, { type: 'upload' }>;
+    const bad = { ...sent, commits: [withFingerprint(change(sent.commits[0]))] };
+    const request = await at.translate(owner, bad);
+    const before = structuredClone(at.desk.database.state);
+    const error = await teamRejection(at.deliver(owner, request));
+    expect(at.desk.database.state).toEqual(before);
+    return { error, answered: adminErrorOf(error, { command: 'upload' }), entry: thrownBy(() => parseCommand(bad)) };
+  };
+  const said = ({ code, message, details }: CollaborationError) => ({ code, message, details });
+  /** 只改唯一那个单元的几列。 */
+  const unitWith = (fields: Partial<Commit['units'][number]>) => (commit: Commit) => ({
+    ...commit,
+    units: [{ ...commit.units[0], ...fields }]
+  });
+
+  it.each<[string, (commit: Commit) => Commit, code: string, message: string]>([
+    ['一万零一个字符的取值', unitWith({ patch: { name: 'x'.repeat(10_001) } }), 'limit', '字段内容过长'],
+    ['对象取值', unitWith({ patch: { name: { a: 1 } } as never }), 'invalid', '字段值格式错误'],
+    ['数组取值', unitWith({ patch: { name: ['a'] } as never }), 'invalid', '字段值格式错误'],
+    ['字段名的字符集', unitWith({ patch: { 'bad field': 1 } }), 'invalid', '字段不受支持'],
+    ['记录标识带斜杠', unitWith({ entityId: 'a/b' }), 'invalid', '记录标识格式错误'],
+    ['记录标识是保留的键 __proto__', unitWith({ entityId: '__proto__' }), 'invalid', '记录标识格式错误'],
+    ['记录标识是保留的键 constructor', unitWith({ entityId: 'constructor' }), 'invalid', '记录标识格式错误'],
+    ['记录标识超过 128 个字符', unitWith({ entityId: 'r'.repeat(129) }), 'invalid', '记录标识格式错误'],
+    ['单元标识的字符集', unitWith({ unitId: 'u 1' }), 'invalid', '变更格式错误'],
+    ['说明超过一万个字符', commit => ({ ...commit, message: 'm'.repeat(10_001) }), 'invalid', '请求字段不合法'],
+    ['版本标识的字符集', commit => ({ ...commit, commitId: 'x:y' }), 'invalid', '请求字段不合法'],
+    [
+      '一个版本一万零一项变更',
+      commit => ({
+        ...commit,
+        units: Array.from({ length: 10_001 }, (_, index) => ({
+          ...commit.units[0],
+          unitId: `u${index}`,
+          entityId: `r${index}`
+        }))
+      }),
+      'limit',
+      '单个版本最多包含 10000 项变更'
+    ]
+  ])('推送的版本照命令入口的同一份规则核对：%s', async (_name, change, code, message) => {
+    const { error, answered, entry } = await altered(change);
+    expect(error.details['problem']).toBe(`ext:${code}`);
+    expect(answered).toMatchObject({ code, message });
+    expect(said(answered)).toEqual(said(entry));
+  });
+
+  it('正好一万个字符的取值与说明照收', async () => {
+    const at = await stage();
+    const sent = at.upload(owner, 'a', [category('insert', 'cat', { name: 'x'.repeat(10_000) })]);
+    const [commit] = (sent as Extract<FinishedCommand, { type: 'upload' }>).commits;
+    const commits = [withFingerprint({ ...commit, message: 'm'.repeat(10_000) })];
+    const ran = await at.run(owner, { ...sent, commits } as FinishedCommand);
+    expect(ran.result).toMatchObject({ head: commit.commitId });
+  });
+
+  it.each<[string, (commit: Commit) => Commit, problem: string]>([
+    ['存不下的 U+0000', unitWith({ patch: { name: 'a\u0000b' } }), 'unstorable_value'],
+    ['超过 128 个字符的版本标识', commit => ({ ...commit, commitId: 'c'.repeat(129) }), 'unstorable_value'],
+    ['不是四位的年份', commit => ({ ...commit, createdAt: '+010000-01-01T00:00:00.000Z' }), 'unstorable_created_at']
+  ])('平台的解析先于扩展拒绝的几种：%s', async (_name, change, problem) => {
+    const { error, answered, entry } = await altered(change);
+    expect(error.details['problem']).toBe(problem);
+    expect(teamProblemTable[problem].reach).toBe('reachable');
+    expect(answered).toMatchObject({ code: entry.code, message: '请求字段不合法' });
   });
 
   it('改标题、转草稿、关闭、重开与改指来源：Admin 从不直接发，一律拒绝', async () => {

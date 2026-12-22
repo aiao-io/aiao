@@ -326,6 +326,13 @@ const entryRule = (code: string, message: string) =>
     code,
     message
   );
+/** 平台解析推送时拒绝的存不下的内容：先于任何钩子判，说不出是哪一处。 */
+const unstorableRule = fixed(
+  'reachable',
+  'the platform parses the upload before any extension hook; the browser refuses the same ids, record values and timestamps in parseCommits() before it sends',
+  'invalid',
+  m.invalidRequest
+);
 const clientOnly = unreachable(
   "thrown only by the platform's sync, download and session classes, which Admin commands never go through"
 );
@@ -345,18 +352,8 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
     'invalid',
     m.normalOnly
   ),
-  unstorable_value: fixed(
-    'parity-defect',
-    "Admin's command parser refuses the id charset and record values first",
-    'invalid',
-    m.invalidRequest
-  ),
-  unstorable_created_at: fixed(
-    'parity-defect',
-    "Admin's command parser refuses timestamps that do not round-trip first",
-    'invalid',
-    m.invalidRequest
-  ),
+  unstorable_value: unstorableRule,
+  unstorable_created_at: unstorableRule,
   fingerprint_mismatch: {
     reach: 'reachable',
     why: "stage C's entry recomputes the fingerprints with the platform function first",

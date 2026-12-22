@@ -4,7 +4,8 @@
  * 只认钩子的上下文与平台的事件，不依赖哪一次请求，挂到平台的命令入口上（`teamCommitHandler` 的 `extension`）就承担整条命令。Admin 的规则在
  * 平台的同一个事务、同一把锁之下成立：
  * - `beforePullCommand`：变更请求与主干保护的守卫（`team-guards.ts`），在任何校验与写入之前；
- * - `beforeUpload`：推送先核对 `meta.admin` 与 Admin 自己解释的字段，再按 F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，再版本链）；
+ * - `beforeUpload`：推送先核对 `meta.admin` 与命令入口的字段规则（版本链在内），再按 F5 第 1～9 步依次（所有者、终态、登记、分支头，再配额，
+ *   再版本链）；
  * - `beforeOpenPull`、`pullSteward`、`excludedReviewers`、`mergeBlockers`、`beforeReplay`：建 PR 与重开、掌舵人是分支的当前所有者、
  *   历任所有者与版本作者回避、按分支与来源链延续的退回修改与必须处理的讨论、来源链过长、平台查不出而 Admin 查得出的检查；
  * - `afterCommand`：写 Admin 的附表（`team-side-data.ts`），再收尾（`team-finish.ts`：通知、审计、用量、版本行与广播），交回 Admin 的结果；
@@ -193,12 +194,13 @@ async function chainFacts(
   return { existing, path, content: trunk, carriesMerged: false };
 }
 
-/** 上传的守卫、配额与版本链，按 F5 的先后（见文件说明）。 */
-async function uploadRules(options: AdminExtensionOptions, context: UploadContext<AdminAppStore>): Promise<void> {
-  const { app, reads, partition, userId, command, current, trunk } = context;
-  // 主干只收空的根（平台的 protected_ref 已判过），Admin 的初始化另写它；这里不再拦
-  if (command.ref === trunk) return;
-  const upload = adminUploadOf(command);
+/** 上传的守卫、配额与版本链，按 F5 的先后（见文件说明）；`upload` 是翻好的命令，字段规则已核对过。 */
+async function uploadRules(
+  options: AdminExtensionOptions,
+  context: UploadContext<AdminAppStore>,
+  upload: AdminUpload
+): Promise<void> {
+  const { app, reads, partition, userId, current } = context;
   const [row] = await app.tasks(partition, [upload.taskId]);
   if (row !== undefined && current === null) throw new Error(`branch ${upload.taskId} is registered without a ref`);
   const tasks = row === undefined || current === null ? {} : { [row.id]: { ...row, head: current.head } };
@@ -217,25 +219,32 @@ async function uploadRules(options: AdminExtensionOptions, context: UploadContex
 }
 
 /**
- * 平台的命令入口上推送之前：核对 `meta.admin`（X6）与 Admin 自己解释的字段，按规则判（{@link uploadRules}），再把推送之前的状态与翻好的命令
- * 留在这次尝试的暂存里，收尾据此算命令前后的差异。推送主干的根不是 Admin 的命令，都不做。
+ * 平台的命令入口上推送之前：核对 `meta.admin`（X6）与命令入口的字段规则（{@link demandUploadFields}），按规则判（{@link uploadRules}），再把
+ * 推送之前的状态与翻好的命令留在这次尝试的暂存里，收尾据此算命令前后的差异。推送主干的根不是 Admin 的命令，都不做。
  */
 async function guardUpload(options: AdminExtensionOptions, context: UploadContext<AdminCommandStore>): Promise<void> {
   const { app, partition, userId, command, current, trunk } = context;
   if (command.ref === trunk) return;
   const fingerprint = uploadFingerprintOf(command);
-  const { operationId, meta } = command;
-  const register = meta?.['register'] ?? null;
-  guarded(() => demandUploadFields({ operationId, taskId: branchOf(command.ref), register }));
-  await uploadRules(options, context);
+  const upload = adminUploadOf(command);
+  const { operationId, taskId, commits } = upload;
+  // 登记信息按请求里写的核对：翻好的那一份已经丢掉了多余的字段
+  const register = command.meta?.['register'] ?? null;
+  guarded(() => demandUploadFields({ operationId, taskId, commits, register }));
+  await uploadRules(options, context, upload);
   // 平台紧接着以 source_merged 拒绝，不会走到收尾
   if (current?.squashedBy !== undefined) return;
-  const upload = adminUploadOf(command);
   const loader = app.loader(partition);
   if (!(await loader.workbench())) throw new Error(`workbench ${partition.teamId}/${partition.appId} has no Admin row`);
   const state = await rulesOf(loader, upload, { id: userId });
   const request: GuardedRequest = { command: upload, fingerprint, revision: null };
   Object.assign(app.scratch(), { before: state, rules: state, request });
+}
+
+/** 只写附表的路径上推送之前：只按规则判，字段规则由调用方的命令入口核对过。推送主干的根不判（平台的 `protected_ref` 已判过）。 */
+async function sideUploadRules(options: AdminExtensionOptions, context: UploadContext<AdminAppStore>): Promise<void> {
+  const { command, trunk } = context;
+  if (command.ref !== trunk) await uploadRules(options, context, adminUploadOf(command));
 }
 
 /** {@link uploadChainRules} 读写的范围：Admin 存储、平台的读取、分区与上传者。 */
@@ -539,7 +548,7 @@ export function adminTeamExtension(options: AdminExtensionOptions): AdminTeamExt
     afterCommand: (context, event) => finishOnPlatform(options, context, event),
     sideData: {
       ...rules,
-      beforeUpload: context => uploadRules(options, context),
+      beforeUpload: context => sideUploadRules(options, context),
       afterCommand: (context, event) => sideDataOnly(options, context, event)
     }
   };
