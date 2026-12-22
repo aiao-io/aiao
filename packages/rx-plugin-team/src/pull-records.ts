@@ -75,7 +75,36 @@ export function canonicalJson(value: unknown): string {
   return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
 }
 
-const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
+/**
+ * 两个 JSON 值是否相同：与比较两边的 {@link canonicalJson} 同义，但逐项比、不拼文本，同一个对象与相同的标量当场就有结果。三方合并每条
+ * 记录要把整条记录比好几回，而两侧没改的取值多半就是同一份：候选改动一万条时，拼文本比要多用几百毫秒的 CPU。
+ *
+ * @param a - 任意 JSON 值；`undefined` 是「不存在」
+ * @param b - 另一个
+ * @returns 是否相同
+ *
+ * @internal
+ */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  if (Array.isArray(a) && Array.isArray(b))
+    return a.length === b.length && a.every((item, index) => sameJson(item, b[index]));
+  if (isPlainObject(a) && isPlainObject(b)) return sameFields(a, b, () => false);
+  return canonicalJson(a) === canonicalJson(b);
+}
+
+/** 两个对象的各个键是否都相同；`ignored` 的键取值不同也算相同，只在不同时才问它。 */
+function sameFields(
+  a: Readonly<Record<string, unknown>>,
+  b: Readonly<Record<string, unknown>>,
+  ignored: (key: string) => boolean
+): boolean {
+  return (
+    Object.keys(a).every(key => sameJson(a[key], Object.hasOwn(b, key) ? b[key] : undefined) || ignored(key)) &&
+    Object.keys(b).every(key => Object.hasOwn(a, key) || b[key] === undefined || ignored(key))
+  );
+}
 
 /** 单元的记录位置。 */
 const keyOfUnit = (unit: TeamChangeUnit): TeamRecordKey => ({
@@ -204,9 +233,7 @@ interface Sides<T> {
 /** 两条记录（或都不存在）在业务字段上是否相同：系统字段不参与。 */
 function sameTracked(a: TeamRecord | undefined, b: TeamRecord | undefined, system: TeamSystemField): boolean {
   if (!a || !b) return a === b;
-  const tracked = (record: TeamRecord) =>
-    Object.fromEntries(Object.entries(record.fields).filter(([field]) => !system(record, field)));
-  return same(tracked(a), tracked(b));
+  return sameFields(a.fields, b.fields, field => system(a, field));
 }
 
 /** 冲突的三处取值：不存在的一侧不出现在对象上。 */
@@ -245,8 +272,8 @@ function customRecord(key: TeamRecordKey, value: unknown): TeamRecord | undefine
 
 function mergeField(key: TeamRecordKey, field: string, sides: Sides<unknown>, context: MergeContext): unknown {
   const { base, source, target } = sides;
-  if (same(source, target) || same(base, target)) return source;
-  if (same(base, source)) return target;
+  if (sameJson(source, target) || sameJson(base, target)) return source;
+  if (sameJson(base, source)) return target;
   return resolve({ ...key, field }, sides, context);
 }
 
@@ -260,7 +287,7 @@ function mergeFields(key: TeamRecordKey, sides: Sides<TeamRecord>, context: Merg
     const values = { base: base[field], source: source[field], target: target[field] };
     const value =
       context.system(key, field) ?
-        same(values.base, values.source) ? values.target
+        sameJson(values.base, values.source) ? values.target
         : values.source
       : mergeField(key, field, values, context);
     if (value !== undefined) fields[field] = value;
@@ -271,7 +298,7 @@ function mergeFields(key: TeamRecordKey, sides: Sides<TeamRecord>, context: Merg
 function mergeRow(key: TeamRecordKey, sides: Sides<TeamRecord>, context: MergeContext): TeamRecord | undefined {
   const { base, source, target } = sides;
   // 来源完全没动这条记录（含系统字段）：取目标，不让来源一侧的旧簿记盖掉主干上的
-  if (same(base?.fields, source?.fields)) return target;
+  if (sameJson(base?.fields, source?.fields)) return target;
   if (sameTracked(source, target, context.system) || sameTracked(base, target, context.system)) return source;
   if (sameTracked(base, source, context.system)) return target;
   if (base && source && target) return mergeFields(key, sides, context);
@@ -361,7 +388,7 @@ export function teamDeltaOf(
     const after = result.get(text);
     if (!before && after) inserts.push(after);
     if (before && !after) deletes.push(before);
-    if (before && after && !same(before.fields, after.fields)) updates.push({ before, after });
+    if (before && after && !sameJson(before.fields, after.fields)) updates.push({ before, after });
   }
   return { inserts, updates, deletes };
 }
@@ -385,7 +412,7 @@ function patchesOf(before: TeamRecord, after: TeamRecord) {
   const patch: Record<string, unknown> = {};
   const inversePatch: Record<string, unknown> = {};
   const names = [...new Set([...Object.keys(before.fields), ...Object.keys(after.fields)])].sort();
-  for (const field of names.filter(name => !same(before.fields[name], after.fields[name]))) {
+  for (const field of names.filter(name => !sameJson(before.fields[name], after.fields[name]))) {
     patch[field] = after.fields[field] ?? null;
     inversePatch[field] = before.fields[field] ?? null;
   }

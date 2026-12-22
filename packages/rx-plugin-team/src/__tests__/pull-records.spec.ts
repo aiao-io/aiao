@@ -8,6 +8,7 @@ import {
   canonicalJson,
   mergeTeamRecords,
   revertTeamUnits,
+  sameJson,
   teamDeltaOf,
   teamDigestOf,
   teamRecordKeyText,
@@ -222,6 +223,47 @@ describe('结果增量、合并提交的单元与摘要指纹', () => {
     expect(same).toBe(await teamDigestOf(delta));
     const other = mapOf(price('p1', { amount: 120, sku: 'A' }), price('p2', { amount: 5 }));
     expect(await teamDigestOf(teamDeltaOf(target, other, keys))).not.toBe(await teamDigestOf(delta));
+  });
+
+  it('比较两个取值与比较规范化的 JSON 文本同义：键序不算、值为 undefined 的键等于不存在、null 与不存在不同', () => {
+    const own = (text: string): unknown => JSON.parse(text);
+    const values: unknown[] = [
+      undefined,
+      null,
+      true,
+      false,
+      0,
+      -0,
+      1,
+      1.5,
+      '',
+      '0',
+      'null',
+      'undefined',
+      [],
+      [undefined],
+      [null],
+      [1, 2],
+      [2, 1],
+      [[1], { a: 1 }],
+      [[1], { a: 1, b: undefined }],
+      {},
+      { a: undefined },
+      { a: null },
+      { a: 1 },
+      { a: 1, b: undefined },
+      { a: 1, b: 2 },
+      { b: 2, a: 1 },
+      { b: 1, a: 2 },
+      { a: { b: { c: [1, { d: null }] } } },
+      { a: { b: { c: [1, { d: undefined }] } } },
+      { constructor: 1 },
+      { a: 1, constructor: undefined },
+      own('{"__proto__":{}}'),
+      own('{"a":1,"__proto__":null}')
+    ];
+    for (const a of values)
+      for (const b of values) expect([a, b, sameJson(a, b)]).toEqual([a, b, canonicalJson(a) === canonicalJson(b)]);
   });
 
   it('规范化的 JSON：键序与值为 undefined 的键不算', () => {
