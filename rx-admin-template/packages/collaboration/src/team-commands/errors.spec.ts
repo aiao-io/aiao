@@ -1,0 +1,411 @@
+/**
+ * 平台的拒绝换成 Admin 错误，浏览器一侧（ADMIN-US-290 阶段 E2，构建计划 T13、§4.2、X13）：传输没有得到回应的几种先换，其余按与命令入口
+ * 同一张封闭的表；详情取平台回应里带的，回应里没有的由调用方先读。命令入口一侧的用例在 `server/team-errors.spec.ts`。
+ */
+import { TeamCommitError } from '@aiao/rx-plugin-team';
+import { readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { collaborationEnglish } from '../messages.js';
+import { CollaborationError } from '../model.js';
+import {
+  adminErrorOf,
+  adminMessages,
+  extensionAdminCodes,
+  replyFactsNeeded,
+  teamCodeTable,
+  teamProblemTable,
+  type TeamReplyFacts,
+  type TransportOutcome
+} from './errors.js';
+import { teamCommandTypes, type TeamCommandType } from './families.js';
+
+const platform = (code: TeamCommitError['code'], details: Record<string, unknown> = {}, message = '平台的说明') =>
+  new TeamCommitError(code, message, details);
+const shown = ({ code, message, details }: CollaborationError) => ({ code, message, details });
+/** 平台回应了一次拒绝时换出的 Admin 错误。 */
+const replied = (error: TeamCommitError, command: TeamCommandType, extra: Omit<TeamReplyFacts, 'command'> = {}) =>
+  shown(adminErrorOf(error, 'answered', { command, ...extra }));
+
+/** 平台源码（不含用例）里写出的 `problem: '…'` 字面量。 */
+function platformProblems(): string[] {
+  const root = path.join(
+    path.dirname(createRequire(import.meta.url).resolve('@aiao/rx-plugin-team/package.json')),
+    'src'
+  );
+  const files = ['', 'server', 'testing'].flatMap(dir =>
+    readdirSync(path.join(root, dir))
+      .filter(name => name.endsWith('.ts') && !name.endsWith('.spec.ts'))
+      .map(name => path.join(root, dir, name))
+  );
+  const literals = files.flatMap(file =>
+    [...readFileSync(file, 'utf8').matchAll(/problem: '([a-z_]+)'/g)].map(match => match[1])
+  );
+  return [...new Set(literals)].sort();
+}
+
+describe('没有得到平台的回应', () => {
+  const lost = (outcome: TransportOutcome) =>
+    shown(adminErrorOf(platform('unavailable', { status: 502 }), outcome, { command: 'merge' }));
+
+  it('网络中断、暂时不可用、结果不确定与上下文已切换各用现行的错误码与说法，不带详情', () => {
+    expect(lost('network')).toEqual({
+      code: 'network',
+      message: '网络中断：没有收到服务端的回应，可以按原请求重试',
+      details: {}
+    });
+    expect(lost('unavailable')).toEqual({
+      code: 'unavailable',
+      message: '服务暂时不可用，请稍后按原请求重试',
+      details: {}
+    });
+    expect(lost('uncertain')).toEqual({
+      code: 'uncertain',
+      message: '请求结果不确定，请确认或重试原请求',
+      details: {}
+    });
+    expect(lost('cancelled')).toEqual({ code: 'cancelled', message: '上下文已切换', details: {} });
+  });
+});
+
+describe('平台回应了、与规则无关的几种', () => {
+  it('会话失效、内部错误与暂时不可用', () => {
+    expect(replied(platform('unauthenticated'), 'merge')).toEqual({
+      code: 'unauthenticated',
+      message: '会话已失效，请重新登录',
+      details: {}
+    });
+    expect(replied(platform('internal'), 'merge')).toEqual({
+      code: 'internal',
+      message: '服务暂时不可用，请稍后按原请求重试',
+      details: {}
+    });
+    expect(replied(platform('unavailable', { sqlstate: '40001' }), 'merge')).toEqual({
+      code: 'unavailable',
+      message: '服务暂时不可用，请稍后按原请求重试',
+      details: {}
+    });
+  });
+});
+
+describe('扩展的拒绝（ext:）', () => {
+  it('Admin 自己的错误码、说明与详情原样', () => {
+    for (const code of extensionAdminCodes)
+      expect(
+        replied(platform('state', { problem: `ext:${code}`, current: 1 }, '版本已变化，请刷新后重试'), 'merge')
+      ).toEqual({ code, message: '版本已变化，请刷新后重试', details: { current: 1 } });
+  });
+
+  it('按规则起名的几种换成对应的错误码', () => {
+    const codes = { lineage: 'limit', sent_back: 'review', required_thread: 'thread', admin_meta: 'invalid' };
+    for (const [name, code] of Object.entries({ ...codes, admin_path: 'forbidden', catalog_id_taken: 'invalid' }))
+      expect(replied(platform('state', { problem: `ext:${name}` }, '请求字段不合法'), 'merge'), name).toEqual({
+        code,
+        message: '请求字段不合法',
+        details: {}
+      });
+  });
+
+  it('不认得的名字直接报错，不猜', () => {
+    expect(() => replied(platform('state', { problem: 'ext:made_up' }), 'merge')).toThrow(/made_up/);
+    expect(() => replied(platform('state', { problem: 'ext:toString' }), 'merge')).toThrow(/toString/);
+  });
+});
+
+describe('平台自己的拒绝（§4.2）', () => {
+  it('修订号不符：stale，现值按命令取——变更请求的由调用方重读，审核与主干保护的在平台的回应里', () => {
+    const stale = (current: number) => ({ code: 'stale', message: '版本已变化，请刷新后重试', details: { current } });
+    for (const command of ['pr_state', 'candidate', 'auto_merge', 'submit'] as const) {
+      const error = platform('conflict', { revision: 3 });
+      expect(replyFactsNeeded(error, command), command).toEqual(['current']);
+      expect(replied(error, command, { current: 7 }), command).toEqual(stale(7));
+      expect(() => replied(error, command), command).toThrow(/current/);
+    }
+    for (const command of ['review', 'dismiss', 'approve_merge'] as const) {
+      const error = platform('conflict', { revision: 3 });
+      expect(replyFactsNeeded(error, command), command).toEqual([]);
+      expect(replied(error, command), command).toEqual(stale(3));
+    }
+    const policy = platform('conflict', { policyRevision: 5 });
+    expect(replyFactsNeeded(policy, 'policy')).toEqual([]);
+    expect(replied(policy, 'policy')).toEqual(stale(5));
+  });
+
+  it('来源分支又有新版本：stale，现值是平台回应里的分支头', () => {
+    const error = platform('stale', { problem: 'source_moved', source: 'c9' });
+    expect(replyFactsNeeded(error, 'submit')).toEqual([]);
+    expect(replied(error, 'submit')).toEqual({
+      code: 'stale',
+      message: '版本已变化，请刷新后重试',
+      details: { current: 'c9' }
+    });
+  });
+
+  it('幂等键、分叉、已合并、已有打开的、分支不存在与一键合并的档位', () => {
+    const rows: [TeamCommitError, TeamCommandType, string, string, Record<string, unknown>][] = [
+      [platform('idempotency'), 'merge', 'idempotency', '幂等键已绑定其他请求或参数', {}],
+      [
+        platform('diverged', { head: 'c2' }),
+        'upload',
+        'diverged',
+        '此分支已分叉，请另存为新分支',
+        { remoteHead: 'c2' }
+      ],
+      [platform('state', { problem: 'source_merged' }), 'upload', 'state', '此分支已合并，请新建分支', {}],
+      [platform('state', { problem: 'pull_exists' }), 'submit', 'exists', '分支已有打开的变更请求', {}],
+      [platform('state', { problem: 'pull_id_taken' }), 'pr', 'exists', '变更请求标识已存在', {}],
+      [platform('state', { problem: 'no_source' }), 'pr', 'not_found', '分支不存在', {}],
+      [
+        platform('forbidden', { problem: 'review_required' }),
+        'merge_branch',
+        'state',
+        '主干保护需要审核，请先送审',
+        {}
+      ],
+      [platform('forbidden', { problem: 'schema_deploy_only' }), 'schema', 'forbidden', '数据模式只由部署登记', {}],
+      [platform('ancestry', { problem: 'already_merged' }), 'submit', 'ancestry', adminMessages.carriesMerged, {}]
+    ];
+    for (const [error, command, code, message, details] of rows)
+      expect(replied(error, command)).toEqual({ code, message, details });
+  });
+
+  it('合并的 stale：预览已不是当前的', () => {
+    const expired = { code: 'stale', message: '合并预览已过期，请重新预览、检查和审核', details: {} };
+    for (const command of ['merge', 'approve_merge', 'review'] as const)
+      expect(replied(platform('stale', { candidateId: 'k2' }), command), command).toEqual(expired);
+    expect(replied(platform('stale', { source: 'c1', target: 'c2' }), 'merge')).toEqual(expired);
+  });
+
+  it('平台的 HTTP 入口先判的几种：用命令入口现行的说法', () => {
+    const rows: [TeamCommitError, string, string, Record<string, unknown>][] = [
+      [platform('limit', { problem: 'body_limit', limit: 4 }), 'limit', '请求不能超过 4 MiB', {}],
+      [platform('invalid', { problem: 'invalid_json' }), 'invalid', 'JSON 格式错误', {}],
+      [platform('invalid', { problem: 'content_type' }), 'invalid', '需要 JSON 请求', {}],
+      [platform('invalid', { problem: 'invalid_path' }), 'invalid', '请求格式错误', {}],
+      [platform('limit', { problem: 'batch_limit', limit: 100 }), 'invalid', '一次推送需要 1～100 个版本', {}],
+      [platform('limit', { problem: 'resolution_limit' }), 'invalid', '请求字段不合法', {}],
+      [
+        platform('invalid', { problem: 'fingerprint_mismatch', commitId: 'c1' }),
+        'invalid',
+        '版本指纹与内容不一致',
+        { commitId: 'c1' }
+      ],
+      [
+        platform('invalid', { problem: 'not_topological', commitId: 'c1' }),
+        'invalid',
+        '版本的父链不连续',
+        { problem: 'not_topological', commitId: 'c1' }
+      ],
+      [
+        platform('invalid', { problem: 'unknown_field', path: 'extra', commitId: 'c1' }),
+        'invalid',
+        '请求字段不合法',
+        { problem: 'unknown_field', path: 'extra', commitId: 'c1' }
+      ]
+    ];
+    for (const [error, code, message, details] of rows)
+      expect(replied(error, 'upload')).toEqual({ code, message, details });
+  });
+});
+
+describe('合并条件没满足（blocked）', () => {
+  it('取按 Admin 合并条件的顺序排第一的那一项，详情取平台回应里的', () => {
+    const stages = [
+      { id: 's1', name: '初审', minimum: 2, after: [], approverIds: ['u1'], complete: false, waiting: [] },
+      { id: 's2', name: '终审', minimum: 1, after: ['s1'], approverIds: [], complete: false, waiting: ['s1'] }
+    ];
+    const details = { changesRequestedBy: ['u2'], stages };
+    const blocked = (...reasons: string[]) => platform('blocked', { ...details, reasons });
+    expect(replied(blocked('approvals_missing', 'changes_requested'), 'merge')).toEqual({
+      code: 'review',
+      message: '存在未解除的退回修改',
+      details: { reviews: [{ reviewerId: 'u2' }], threads: [] }
+    });
+    expect(replied(blocked('approvals_missing'), 'merge')).toEqual({
+      code: 'approval',
+      message: '缺少当前合并预览的有效批准',
+      details: {
+        stages: [
+          { id: 's1', name: '初审', minimum: 2, approved: 1, approverIds: ['u1'], complete: false },
+          { id: 's2', name: '终审', minimum: 1, approved: 0, approverIds: [], complete: false }
+        ]
+      }
+    });
+    expect(replied(blocked('checks_failed', 'conflicts'), 'merge')).toEqual({
+      code: 'conflict',
+      message: '还有未解决的冲突',
+      details: {}
+    });
+    expect(replied(blocked('checks_failed'), 'merge')).toEqual({
+      code: 'checks',
+      message: '最终结果检查未通过',
+      details: {}
+    });
+  });
+
+  it('扩展给的阻塞：详情是扩展写下的', () => {
+    const extended = (reason: string, details: Record<string, unknown>) =>
+      platform('blocked', {
+        reasons: ['extension'],
+        changesRequestedBy: [],
+        stages: [],
+        extension: [{ reason, details }]
+      });
+    expect(replied(extended('ext:lineage', { limit: 100 }), 'merge')).toEqual({
+      code: 'limit',
+      message: '来源链过长（超过 100 层），无法合并',
+      details: { limit: 100 }
+    });
+    const reviews = [{ prId: 'pr-1', reviewerId: 'u2' }];
+    expect(replied(extended('ext:sent_back', { reviews }), 'merge')).toEqual({
+      code: 'review',
+      message: '存在未解除的退回修改',
+      details: { reviews, threads: [] }
+    });
+    expect(replied(extended('ext:required_thread', { threads: ['t1'] }), 'merge')).toEqual({
+      code: 'thread',
+      message: '必须处理的讨论尚未解决',
+      details: { reviews: [], threads: ['t1'] }
+    });
+    expect(replied(extended('ext:checks', { count: 2 }), 'merge')).toEqual({
+      code: 'checks',
+      message: '最终结果检查未通过',
+      details: { count: 2 }
+    });
+    expect(() => replied(extended('ext:made_up', {}), 'merge')).toThrow(/made_up/);
+  });
+
+  it('前置阶段没完成：stage，详情是平台给的阶段标识', () => {
+    expect(replied(platform('blocked', { reasons: ['stage_waiting'], waiting: ['s1'] }), 'review')).toEqual({
+      code: 'stage',
+      message: '前置审批阶段尚未完成',
+      details: { waiting: [{ id: 's1' }] }
+    });
+  });
+
+  it('一键合并：冲突与检查是一键合并的说法，总数与至多 100 处的位置；平台读不到记录显示名，写 null', () => {
+    const conflicts = Array.from({ length: 101 }, (_, index) => ({
+      namespace: 'shop',
+      entity: 'Price',
+      entityId: `p${index}`,
+      field: index === 0 ? null : 'amount',
+      source: 1
+    }));
+    const refused = replied(platform('blocked', { reasons: ['conflicts'], conflicts, findings: [] }), 'merge_branch');
+    expect(refused.message).toBe('与主干有同字段冲突：先更新分支，再合并到主干');
+    expect(refused.details['conflictCount']).toBe(101);
+    expect(refused.details['conflicts']).toHaveLength(100);
+    expect((refused.details['conflicts'] as unknown[])[0]).toEqual({
+      recordId: 'p0',
+      field: null,
+      entity: 'Price',
+      title: null
+    });
+    const findings = [{ namespace: 'shop', entity: 'Price', entityId: 'p1', field: 'name', problem: 'unique' }];
+    expect(
+      replied(platform('blocked', { reasons: ['checks_failed'], conflicts: [], findings }), 'merge_branch')
+    ).toEqual({
+      code: 'checks',
+      message: '合并之后有检查不通过：修改后再推送，或先更新分支',
+      details: { checkCount: 1, checks: [{ recordId: 'p1', field: 'name', entity: 'Price', title: null }] }
+    });
+    const counted = platform('blocked', {
+      reasons: ['extension'],
+      changesRequestedBy: [],
+      stages: [],
+      extension: [{ reason: 'ext:checks', details: { count: 2 } }]
+    });
+    expect(replied(counted, 'merge_branch').details).toEqual({ checkCount: 2, checks: [] });
+  });
+});
+
+describe('表是封闭的（X13）', () => {
+  /** 一个 problem 在平台上用哪个错误码与表无关：表只按 problem 取。 */
+  const facts = { current: 1, conflictCount: 1, checks: [], exclusion: 'author' } as const;
+  /** 平台回应里随 problem 一起给的详情。 */
+  const given = { commitId: 'c1', source: 'c2' };
+
+  it('平台源码里写出的每个 problem 都能换成 Admin 的错误，或写明到不了；换出来的说明都在英文目录里', () => {
+    const literals = platformProblems();
+    expect(literals.length).toBeGreaterThan(55);
+    for (const problem of new Set([...literals, ...Object.keys(teamProblemTable)])) {
+      expect(teamProblemTable, problem).toHaveProperty([problem]);
+      if (teamProblemTable[problem].reach === 'unreachable') {
+        expect(() => replied(platform('state', { ...given, problem }), 'merge'), problem).toThrow(/unreachable/);
+        continue;
+      }
+      const results = teamCommandTypes.flatMap(command => {
+        const error = platform('state', { ...given, problem });
+        const needed = Object.fromEntries(replyFactsNeeded(error, command).map(key => [key, facts[key]]));
+        try {
+          return [replied(error, command, needed)];
+        } catch (thrown) {
+          // 只有「这条命令上不会有这种拒绝」可以报错；缺了要先读的一项说明 replyFactsNeeded 漏了它
+          expect(String(thrown), `${problem} on ${command}`).toMatch(/is not expected on/);
+          return [];
+        }
+      });
+      expect(results.length, problem).toBeGreaterThan(0);
+      for (const { message } of results) expect(collaborationEnglish, problem).toHaveProperty([message]);
+    }
+  });
+
+  it('不在表里的 problem 直接报错，不猜', () => {
+    expect(() => replied(platform('state', { problem: 'made_up' }), 'merge')).toThrow(/made_up/);
+    expect(() => replied(platform('state', { problem: 'toString' }), 'merge')).toThrow(/toString/);
+    expect(() => replied(platform('state'), 'merge')).toThrow(/without a problem/);
+  });
+
+  it('表里用到的每句说明都在英文目录里', () => {
+    for (const message of Object.values(adminMessages)) expect(collaborationEnglish).toHaveProperty([message]);
+  });
+});
+
+describe('只在并发或规则有差异时才走到的几行（raceOnly）', () => {
+  it('Admin 的守卫在同样的锁之下先拒，平台自己的拒绝因此是并发；逐行登记、逐行计数', () => {
+    const problems = Object.keys(teamProblemTable).filter(problem => teamProblemTable[problem].raceOnly === true);
+    expect(problems.sort()).toEqual(
+      [
+        'auto_merge_disabled',
+        'auto_merge_enabled',
+        'candidate_current',
+        'draft',
+        'excluded_reviewer',
+        'invalid_reviewers',
+        'invalid_transition',
+        'keep_approvals_without_stages',
+        'needs_comment',
+        'needs_edit',
+        'needs_manage',
+        'needs_merge',
+        'needs_read',
+        'needs_review',
+        'needs_steer',
+        'no_source',
+        'no_stages',
+        'not_a_stage_reviewer',
+        'not_approvable',
+        'not_open',
+        'not_source_author',
+        'nothing_to_dismiss',
+        'pull_exists',
+        'pull_id_taken',
+        'refresh_only',
+        'review_required',
+        'rules_changed',
+        'self_review',
+        'source_merged',
+        'source_moved'
+      ].sort()
+    );
+    const codes = Object.entries(teamCodeTable).filter(([, rule]) => rule.raceOnly === true);
+    expect(codes.map(([code]) => code).sort()).toEqual(['ancestry', 'blocked', 'conflict', 'diverged', 'stale']);
+    expect(problems.length + codes.length).toBe(35);
+  });
+
+  it('走不到的一行不会标成并发', () => {
+    for (const [problem, rule] of Object.entries(teamProblemTable))
+      if (rule.raceOnly === true) expect(rule.reach, problem).not.toBe('unreachable');
+  });
+});

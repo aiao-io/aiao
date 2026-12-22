@@ -64,6 +64,7 @@ import { previewCurrent } from '../preview.js';
 import { protectionOf } from '../protection.js';
 import { assertChangesFit, parseSchemaManifest, schemaModel } from '../schema.js';
 import { mainActionOf } from '../submission.js';
+import { carriesMergedMessage } from '../team-commands/errors.js';
 import {
   authorize,
   branchMerged,
@@ -221,11 +222,7 @@ export function uploadGuards(state: RuleState, user: Identity, command: Upload, 
   registrationGuards(command, facts);
 }
 
-/**
- * 分支带着已经压缩合并进主干的版本（从已合并的分支另存而来）时推送、送审与合并的拒绝说明（D-45 第 1 项：照平台拒绝，写明出路）。
- */
-export const carriesMergedMessage =
-  '这条分支带着已经合并进主干的版本（从已合并的分支另存而来），不能再推送或合并。请用「更新分支」把它接到主干上，或把修改搬到从主干开的新分支';
+export { carriesMergedMessage };
 
 /** 接受一条版本链要的已有数据：命令里已存在的版本、分支头到共同起点路径上的版本，与新版本改到的记录在起点时的内容。 */
 export interface ChainFacts {

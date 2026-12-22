@@ -95,7 +95,7 @@ describe('平台命令认的 meta.admin.type（X6）', () => {
   });
 
   it('除推送（走 commits）与数据模式（只由部署登记）之外，每种走平台的命令都有平台命令认它', () => {
-    const accepted = new Set(Object.values(platformMetaTypes).flat());
+    const accepted = new Set<string>(Object.values(platformMetaTypes).flat());
     expect(teamCommandTypes.filter(type => !accepted.has(type))).toEqual(['upload', 'schema']);
   });
 });

@@ -25,7 +25,7 @@ export const requestBodyLimit = 4 * 1024 * 1024;
  * 平台批次形状问题（`checkCommitExchangeBatch()` 的 `problem`）到协作词条的映射：父链相关的毛病说「提交父链不连续」，
  * 单元的毛病说「变更格式错误」，空批次沿用「一次同步需要 1～100 个提交」，其余都是请求字段不合法。枚举原样放进 `details`。
  */
-const batchMessages: Readonly<Record<CommitImportBatchProblem, string>> = {
+export const batchMessages: Readonly<Record<CommitImportBatchProblem, string>> = {
   empty_batch: '一次推送需要 1～100 个版本',
   invalid_commit_id: '请求字段不合法',
   duplicate_commit: '请求字段不合法',

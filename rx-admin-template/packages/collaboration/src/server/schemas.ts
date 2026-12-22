@@ -1,11 +1,11 @@
 import { checkRecords } from '../checks.js';
 import { demand, type Check, type Command, type Identity, type Records, type Workspace } from '../model.js';
 import { recordKeys, schemaModel } from '../schema.js';
+import { reportedViolations } from '../team-commands/errors.js';
 import { preloaded, type Plan, type Run } from './plan.js';
 import { schemaGuards } from './team-rules.js';
 
-/** 拒绝登记时最多返回的违规明细条数：全部共享记录都不合格时明细会很大，响应只带前面这些与总数。 */
-export const reportedViolations = 100;
+export { reportedViolations };
 
 /**
  * 共享记录在新清单下的违规明细：先看结构，实体不在清单里报在 `$record` 上、字段不在清单里逐个报出；

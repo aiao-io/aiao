@@ -1298,6 +1298,7 @@ export const collaborationEnglish: Record<string, string> = {
     'Push not finished: {v0} batches pushed, {v1} remaining ({v2}). Your changes are safe on this device; push again once online to continue with the remaining batches',
   '第 {v0} 批，共 {v1} 批': 'Batch {v0} of {v1}',
   数据模式只由部署登记: 'The data schema is registered only by the deployment',
+  '回执缺少 Admin 结果': 'The receipt is missing the Admin result',
   工作台不存在: 'Workbench not found',
   '工作台已登记这个编号的数据模式，内容与这份清单不同':
     'The workbench already has this data schema version registered with different content',
