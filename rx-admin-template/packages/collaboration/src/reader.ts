@@ -1,4 +1,4 @@
-import { lineageBlockers, lineageLimit, stageProgress } from './approval.js';
+import { lineageBlockers, lineageLimit, stageProgress, type ReviewBranch } from './approval.js';
 import {
   candidateContent,
   candidateSummary,
@@ -350,6 +350,12 @@ type LineageRow = {
   version_authors: string[];
 };
 const lineageColumns = ['id', 'name', 'origin_task_id', 'succeeded_from', 'owner_id', 'past_owners', 'version_authors'];
+/** 分支行里审核资格要用的三项（ADMIN-US-254）。 */
+const reviewBranchOf = (row: LineageRow): ReviewBranch => ({
+  ownerId: row.owner_id,
+  pastOwners: row.past_owners,
+  versionAuthors: row.version_authors
+});
 /** 来源链上的上一条：另存所依据的分支，或被它接替的分支。 */
 const lineageOrigin = (row: LineageRow): string | null => row.origin_task_id ?? row.succeeded_from;
 const bySeq = (a: Sequenced, b: Sequenced) => Number(a.seq) - Number(b.seq);
@@ -627,7 +633,7 @@ export class CollaborationReader {
     for (const row of candidates) summaries[row.id] = candidateSummary(candidateOf({ ...row, changes: [] }));
     const list = reviews.map(reviewOf);
     const members = Object.fromEntries(team.members.map(member => [member.id, member]));
-    const reviewBranch = { ownerId: own.owner_id, pastOwners: own.past_owners, versionAuthors: own.version_authors };
+    const reviewBranch = reviewBranchOf(own);
     const current = pr.candidateId === null ? undefined : summaries[pr.candidateId];
     return {
       prId: pr.id,
@@ -786,6 +792,60 @@ export class CollaborationReader {
       where: { ...this.scope(workspace), operation_id: { eq: operationId } }
     });
     return row ? { status: 'accepted', value: row.result } : { status: 'unknown' };
+  }
+  /**
+   * 一条引用此刻的头（ADMIN-US-290 阶段 E2）：读平台的只读投影 `rx_team_refs`。不用平台客户端的 `head()`：它抛出的错误不带 HTTP 状态，
+   * 分不出会话失效与暂时读不到；经读取来源读，与其余读取同一口径。
+   *
+   * @param workspace - 工作台
+   * @param ref - 引用（主干 `shared`，或分支的 `tasks/<标识>`）
+   * @returns 头；还没有这条引用为 null
+   */
+  async refHead(workspace: WorkspaceEntry, ref: string): Promise<string | null> {
+    const [row] = await this.source().rows<{ head: string }>('rx_team_refs', {
+      columns: ['head'],
+      where: { ...this.scope(workspace), ref: { eq: ref } }
+    });
+    return row?.head ?? null;
+  }
+  /**
+   * 按标识读一条变更请求（ADMIN-US-290 阶段 E2）：命令要用的是此刻的修订号与状态，不是团队页上次读到的，窗口之外的也要读得到。
+   *
+   * @param workspace - 工作台
+   * @param prId - 变更请求标识
+   * @returns 变更请求；没有这条或读不到为 null
+   */
+  async pullRequest(workspace: WorkspaceEntry, prId: string): Promise<PullRequest | null> {
+    const [row] = await this.source().rows<PrRow>('admin_prs', {
+      columns: prColumns,
+      where: { ...this.scope(workspace), id: { eq: prId } }
+    });
+    return row ? prOf(row) : null;
+  }
+  /**
+   * 按标识读一份合并预览的摘要（ADMIN-US-290 阶段 E2）：冲突、检查、冲突选择与生成者，不读变更内容。
+   *
+   * @param workspace - 工作台
+   * @param id - 合并预览标识
+   * @returns 摘要；没有这份抛 `not_found`
+   */
+  async candidateSummary(workspace: WorkspaceEntry, id: string): Promise<CandidateSummary> {
+    const [row] = await this.source().rows<CandidateRow>('admin_candidates', {
+      columns: candidateSummaryColumns,
+      where: { ...this.scope(workspace), id: { eq: id } }
+    });
+    demand(row, 'not_found', '合并预览不存在');
+    return candidateSummary(candidateOf({ ...row, changes: [] }));
+  }
+  /**
+   * 来源分支此刻的审核资格三项（ADMIN-US-290 阶段 E2，{@link ReviewBranch}）：当前所有者、历任所有者与版本作者。
+   *
+   * @param workspace - 工作台
+   * @param taskId - 分支标识
+   * @returns 三项；没有这条分支抛 `not_found`
+   */
+  async reviewBranch(workspace: WorkspaceEntry, taskId: string): Promise<ReviewBranch> {
+    return reviewBranchOf(await this.branchRow(workspace, taskId));
   }
   /** 按版本读取登记过的数据模式清单并严格解析；未登记的版本返回 `not_found`。清单只追加、不可修改，可按版本长期缓存。 */
   async schema(workspace: WorkspaceEntry, version: number): Promise<SchemaManifest> {

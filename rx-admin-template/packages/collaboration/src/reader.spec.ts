@@ -1352,6 +1352,74 @@ describe('审计、回执与数据模式', () => {
   });
 });
 
+describe('命令走平台时要按标识读的几项（ADMIN-US-290 阶段 E2）', () => {
+  const candidate = {
+    ...scope,
+    id: 'c1',
+    pr_id: 'pr',
+    base: 'b',
+    source: 's',
+    target: 't',
+    schema_version: 1,
+    policy_version: 2,
+    resolutions: [{ key: 'r/name', choice: 'custom', value: '甲' }],
+    conflicts: [],
+    checks: [],
+    actor_id: 'bob',
+    at: '5',
+    overrides: [],
+    approval_base_id: null,
+    changes: '不读'
+  };
+  const other = { team_id: 'team', app_id: 'other' };
+  const tables = {
+    rx_team_refs: [
+      { ...other, ref: 'tasks/a', head: 'elsewhere', revision: 1 },
+      { ...scope, ref: 'tasks/a', head: 'a1', revision: 3 }
+    ],
+    admin_prs: [{ ...pr('pr', 1, 'a'), ...other, revision: 9 }, pr('pr', 1, 'a')],
+    admin_candidates: [candidate],
+    admin_tasks: [{ ...task('a', 1), past_owners: ['carol', 'alice'], version_authors: ['dave'] }]
+  };
+
+  it('引用此刻的头：读平台的只读投影 rx_team_refs，云端还没有这条引用为 null', async () => {
+    const { source, queries } = memorySource(tables);
+    const reader = new CollaborationReader(() => source);
+    await expect(reader.refHead(workspace, 'tasks/a')).resolves.toBe('a1');
+    await expect(reader.refHead(workspace, 'tasks/b')).resolves.toBeNull();
+    expect(queries[0]).toEqual({
+      view: 'rx_team_refs',
+      query: { columns: ['head'], where: { ...scopeFilter, ref: { eq: 'tasks/a' } } }
+    });
+  });
+
+  it('一条变更请求：团队页窗口之外的也读得到，没有这条或读不到为 null', async () => {
+    const reader = new CollaborationReader(() => memorySource(tables).source);
+    await expect(reader.pullRequest(workspace, 'pr')).resolves.toEqual(prOf(pr('pr', 1, 'a') as unknown as PrRow));
+    await expect(reader.pullRequest(workspace, 'missing')).resolves.toBeNull();
+  });
+
+  it('一份合并预览的摘要：不读变更内容；没有这份是 not_found', async () => {
+    const { source, queries } = memorySource(tables);
+    const reader = new CollaborationReader(() => source);
+    const summary = await reader.candidateSummary(workspace, 'c1');
+    expect(summary).toMatchObject({ id: 'c1', prId: 'pr', actorId: 'bob', at: 5, resolutions: candidate.resolutions });
+    expect(summary).not.toHaveProperty('changes');
+    expect((queries[0].query as RowQuery).columns).not.toContain('changes');
+    await expect(reader.candidateSummary(workspace, 'c2')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('来源分支的审核资格三项：当前所有者、历任所有者与版本作者；没有这条分支是 not_found', async () => {
+    const reader = new CollaborationReader(() => memorySource(tables).source);
+    await expect(reader.reviewBranch(workspace, 'a')).resolves.toEqual({
+      ownerId: 'alice',
+      pastOwners: ['carol', 'alice'],
+      versionAuthors: ['dave']
+    });
+    await expect(reader.reviewBranch(workspace, 'b')).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
 describe('PostgREST 读取来源', () => {
   /** 真的 supabase-js 客户端，拦下它发出的请求：断言查询怎样落到 PostgREST 的 URL 上。 */
   function postgrest(response: (request: Request) => Response) {
