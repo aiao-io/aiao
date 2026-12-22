@@ -171,12 +171,8 @@ function surfaced(error: unknown): unknown {
  */
 function publishRejection(error: unknown): CollaborationError | undefined {
   if (!(error instanceof Error)) return undefined;
-  const { code, constraint } = error as Error & { code?: unknown; constraint?: unknown };
-  // 重试用尽仍撞上商品标识的唯一索引：对方一直没有提交完，按已被占用报出
-  if (code === '23505' && constraint === 'shared_records_catalog_item_id')
-    return new CollaborationError('invalid', '商品的记录标识已被别的工作台占用', { reason: 'id-taken' });
+  const { code, detail: reason } = error as Error & { code?: unknown; detail?: unknown };
   if (code !== 'ZA282') return undefined;
-  const reason = (error as Error & { detail?: unknown }).detail;
   if (reason === 'price-range')
     return new CollaborationError('invalid', '公开商品的售价超出范围：最多 10 位整数、2 位小数', { reason });
   return reason === 'id-taken' ?
