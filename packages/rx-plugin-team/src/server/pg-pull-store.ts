@@ -192,8 +192,40 @@ const columnsOf = (keys: readonly TeamRecordKey[]) => [
   keys.map(key => key.entityId)
 ];
 
-/** 一条连接上的团队存储：提交交换（父类）加数据 PR。 */
+const heldKey = ({ teamId, appId }: TeamCommitPartition, pullId: string) => JSON.stringify([teamId, appId, pullId]);
+
+/** 平台的一步里已经锁住的 PR 行：锁持有到事务结束，别人改不了，自己改过的由写入的语句交回。 */
+class HeldPulls {
+  readonly #rows = new Map<string, Row>();
+
+  get(partition: TeamCommitPartition, pullId: string): Row | undefined {
+    return this.#rows.get(heldKey(partition, pullId));
+  }
+
+  /** 记下锁住的一行；写入没有命中（`row` 为 `undefined`）时忘掉原来的。 */
+  set(partition: TeamCommitPartition, pullId: string, row: Row | undefined): void {
+    const key = heldKey(partition, pullId);
+    if (row === undefined) this.#rows.delete(key);
+    else this.#rows.set(key, row);
+  }
+
+  clear(): void {
+    this.#rows.clear();
+  }
+}
+
+/**
+ * 一条连接上的团队存储：提交交换（父类）加数据 PR。平台自己的一步给 `held`：锁住过的 PR 行不再重读；应用自己拿的
+ * （{@link pgTeamStore}）不给，它的事务里可能夹着应用自己的保存点，每次都发语句。
+ */
 class PgTeamStore extends PgCommitStore implements TeamPullStore {
+  readonly #held: HeldPulls | null;
+
+  constructor(client: TeamSqlExecutor, held: HeldPulls | null) {
+    super(client);
+    this.#held = held;
+  }
+
   async lockTeam(teamId: string): Promise<boolean> {
     const { rows } = await this.client.query('SELECT rx_team.pull_lock($1) AS ok', [teamId]);
     return rows[0]?.['ok'] === true;
@@ -451,9 +483,10 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
   }
 
   async insertPull(partition: TeamCommitPartition, pull: TeamPull): Promise<void> {
-    await this.client.query(
+    const { rows } = await this.client.query(
       `INSERT INTO rx_team.pulls (team_id, app_id, ${pullColumns})
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+       RETURNING ${pullColumns}`,
       [
         partition.teamId,
         partition.appId,
@@ -473,14 +506,18 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
         pull.draft === true
       ]
     );
+    this.#held?.set(partition, pull.pullId, rows[0]);
   }
 
   async readPull(partition: TeamCommitPartition, pullId: string, lock: boolean): Promise<TeamPull | null> {
+    const held = this.#held?.get(partition, pullId);
+    if (held !== undefined) return pullOf(held);
     const { rows } = await this.client.query(
       `SELECT ${pullColumns} FROM rx_team.pulls WHERE team_id = $1 AND app_id = $2 AND pull_id = $3${lock ? ' FOR NO KEY UPDATE' : ''}`,
       [partition.teamId, partition.appId, pullId]
     );
     const [row] = rows;
+    if (lock) this.#held?.set(partition, pullId, row);
     return row ? pullOf(row) : null;
   }
 
@@ -536,11 +573,12 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
   }
 
   async updatePull(partition: TeamCommitPartition, pull: TeamPull): Promise<void> {
-    await this.client.query(
+    const { rows } = await this.client.query(
       `UPDATE rx_team.pulls SET state = $4, revision = $5, candidate_id = $6, merge_commit_id = $7, merged_by = $8,
          updated_at = $9, auto_merge_by = $10, auto_merge_generation = $11, auto_merge_source = $12, auto_merge_at = $13,
          source_ref = $14, title = $15, description = $16, draft = $17
-       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3`,
+       WHERE team_id = $1 AND app_id = $2 AND pull_id = $3
+       RETURNING ${pullColumns}`,
       [
         partition.teamId,
         partition.appId,
@@ -558,6 +596,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
         pull.draft === true
       ]
     );
+    this.#held?.set(partition, pull.pullId, rows[0]);
   }
 
   async insertCandidate(partition: TeamCommitPartition, candidate: TeamCandidate): Promise<void> {
@@ -803,7 +842,7 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
  * @public
  */
 export function pgTeamStore(client: TeamSqlExecutor): TeamPullStore {
-  return new PgTeamStore(client);
+  return new PgTeamStore(client, null);
 }
 
 /**
@@ -831,7 +870,7 @@ export function pgTeamDatabase<X>(
   return {
     transaction: work =>
       pgTeamTransaction(pool, options, client =>
-        work(new PgTeamStore(client), {
+        work(new PgTeamStore(client, new HeldPulls()), {
           read: () => app(readOnlySql(client), 'read'),
           write: () => app(client, 'write')
         })
@@ -876,12 +915,15 @@ export function pgTeamBoundDatabase<X>(
   app: (sql: TeamSqlExecutor, mode: TeamAppMode) => X
 ): TeamPullDatabase<X> {
   let steps = 0;
+  const held = new HeldPulls();
   return {
     transaction: async work => {
       const savepoint = `rx_team_step_${++steps}`;
+      // 步与步之间夹着应用自己的语句，嵌套的一步可能改过、也可能撤销了外层锁住的行：进出一步都从头读
+      held.clear();
       await client.query(`SAVEPOINT ${savepoint}`);
       try {
-        const result = await work(new PgTeamStore(client), {
+        const result = await work(new PgTeamStore(client, held), {
           read: () => app(readOnlySql(client), 'read'),
           write: () => app(client, 'write')
         });
@@ -894,6 +936,8 @@ export function pgTeamBoundDatabase<X>(
           .then(() => client.query(`RELEASE SAVEPOINT ${savepoint}`))
           .catch(() => undefined);
         throw translated(error);
+      } finally {
+        held.clear();
       }
     }
   };

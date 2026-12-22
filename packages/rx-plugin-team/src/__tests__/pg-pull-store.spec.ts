@@ -2,6 +2,7 @@
  * 数据 PR 在 PostgreSQL 上的存储（US-322）：用一个按语句关键字作答的桩连接钉住行与参数的对应、锁的写法与来源链的判定。
  * SQL 本身在一次性 Supabase 栈上跑（`stack/pulls.stack.spec.ts`）。
  */
+import type { TeamPull } from '../pull-protocol.js';
 import {
   pgTeamTransaction,
   TeamReadOnlyViolation,
@@ -10,7 +11,7 @@ import {
   type TeamSqlPoolClient,
   type TeamSqlResult
 } from '../server/pg-commit-store.js';
-import { pgCommitDatabase, pgTeamDatabase, pgTeamStore } from '../server/pg-pull-store.js';
+import { pgCommitDatabase, pgTeamBoundDatabase, pgTeamDatabase, pgTeamStore } from '../server/pg-pull-store.js';
 import { transitionTeamPull } from '../server/pull-engine.js';
 import { parseTeamPullTransitionCommand } from '../server/pull-parse.js';
 import type { TeamAppMode, TeamPullStore } from '../server/pull-store.js';
@@ -50,6 +51,21 @@ class FakePool implements TeamSqlPool {
 }
 
 const prices = { teamId: 'acme', appId: 'prices' };
+/** 一个打开着的 PR。 */
+const pullShape: TeamPull = {
+  pullId: 'p',
+  sourceRef: 'tasks/t',
+  title: 't',
+  authorId: 'u1',
+  state: 'open',
+  revision: 2,
+  candidateId: null,
+  mergeCommitId: null,
+  mergedBy: null,
+  autoMerge: null,
+  createdAt: '2026-12-18T00:00:00.000Z',
+  updatedAt: '2026-12-18T00:00:00.000Z'
+};
 const within = <T>(pool: FakePool, work: (store: TeamPullStore) => Promise<T>) =>
   pgCommitDatabase(pool).transaction(work);
 /** 来源链上的一行；没到终点的提交带作者与变更单元（这里都没有单元），终点的单元不读。 */
@@ -280,6 +296,90 @@ describe('pgCommitDatabase：数据 PR 的读写', () => {
     const [swept] = pool.statements('DELETE FROM rx_team.pull_operations');
     expect(swept.text).toContain('ctid = ANY (ARRAY(');
     expect(swept.text).not.toContain('operation_id = ANY');
+  });
+});
+
+describe('平台的一步里锁住的 PR 行只读一次', () => {
+  const row = (fields: Record<string, unknown> = {}) => ({
+    pull_id: 'p',
+    source_ref: 'tasks/t',
+    title: 't',
+    author_id: 'u1',
+    state: 'open',
+    revision: '2',
+    candidate_id: null,
+    merge_commit_id: null,
+    merged_by: null,
+    created_at: '2026-12-18T00:00:00.000Z',
+    updated_at: '2026-12-18T00:00:00.000Z',
+    ...fields
+  });
+  const locks = (pool: FakePool) => pool.statements('FROM rx_team.pulls');
+  /** 锁住读一次；这里的 PR 都在。 */
+  const locked = async (store: TeamPullStore, pullId = 'p') => {
+    const pull = await store.readPull(prices, pullId, true);
+    if (pull === null) throw new Error(`pull ${pullId} is missing`);
+    return pull;
+  };
+
+  it('再读用第一次锁住的那一行，每次交出新的一份；没锁过的照常发语句，不存在的不记', async () => {
+    const pool = new FakePool().answer('FROM rx_team.pulls', [row()]);
+    await within(pool, async store => {
+      await store.readPull(prices, 'p', false);
+      const first = await locked(store);
+      Object.assign(first, { title: '改了这一份' });
+      expect(await locked(store)).toMatchObject({ title: 't', revision: 2 });
+    });
+    expect(locks(pool).map(({ text }) => text.endsWith('FOR NO KEY UPDATE'))).toEqual([false, true]);
+    const empty = new FakePool();
+    await within(empty, async store => {
+      expect(await store.readPull(prices, 'p', true)).toBeNull();
+      expect(await store.readPull(prices, 'p', true)).toBeNull();
+    });
+    expect(locks(empty)).toHaveLength(2);
+  });
+
+  it('自己新建与改过的行由写入的那条语句交回：之后锁住读到的就是写下的样子', async () => {
+    const pool = new FakePool()
+      .answer('INSERT INTO rx_team.pulls', [row({ revision: '1' })])
+      .answer('UPDATE rx_team.pulls', [row({ revision: '2', candidate_id: 'c-1' })]);
+    await within(pool, async store => {
+      const pull = await locked(store).catch(() => null);
+      expect(pull).toBeNull();
+      const created = { ...pullShape, revision: 1 };
+      await store.insertPull(prices, created);
+      expect(await locked(store)).toMatchObject({ revision: 1, candidateId: null });
+      await store.updatePull(prices, { ...created, revision: 2, candidateId: 'c-1' });
+      expect(await locked(store)).toMatchObject({ revision: 2, candidateId: 'c-1' });
+    });
+    expect(locks(pool)).toHaveLength(1);
+    for (const keyword of ['INSERT INTO rx_team.pulls', 'UPDATE rx_team.pulls'])
+      expect(pool.statements(keyword)[0].text).toMatch(/RETURNING pull_id/);
+  });
+
+  it('不跨事务、不跨步，嵌套的一步执行过之后重读；应用自己拿的 pgTeamStore 每次都发语句', async () => {
+    const pool = new FakePool().answer('FROM rx_team.pulls', [row()]);
+    const database = pgCommitDatabase(pool);
+    await database.transaction(store => locked(store));
+    await database.transaction(store => locked(store));
+    expect(locks(pool)).toHaveLength(2);
+    const held = new FakePool().answer('FROM rx_team.pulls', [row()]);
+    await pgTeamTransaction(held, {}, async client => {
+      const bound = pgTeamBoundDatabase(client, () => undefined);
+      await bound.transaction(store => locked(store));
+      await bound.transaction(store => locked(store));
+      expect(locks(held)).toHaveLength(2);
+      await bound.transaction(async store => {
+        await locked(store);
+        await bound.transaction(inner => locked(inner));
+        await locked(store);
+      });
+      expect(locks(held)).toHaveLength(5);
+      const own = pgTeamStore(client);
+      await locked(own);
+      await locked(own);
+      expect(locks(held)).toHaveLength(7);
+    });
   });
 });
 
