@@ -4,7 +4,7 @@ import { errorStatus } from '../../src/model.js';
 /**
  * 全栈用例拦截、记录命令与版本下载的共同写法（ADMIN-US-290 阶段 E2，D-49 第 3 项，待产品负责人确认）。上移的命令从协作命令入口
  * （`/collaboration-api/workspaces/:团队/:应用/commands`，请求体带 `type`）改发平台的团队路由（`/collaboration-api/teams/:团队/apps/:应用/…`），
- * 版本下载从 `admin_commit_exchange()` 改走 `rx_team_commit_page()`；这里两边都认，用例换客户端前后不用再改。
+ * 这里两边都认，用例换客户端前后不用再改。版本下载只走平台的 `rx_team_commit_page()`。
  *
  * 只管传输：地址、请求体里的命令类型与上传内容、注入失败时服务端那一侧的响应形状。断言留在用例里。
  */
@@ -34,7 +34,7 @@ const platformRoute = /\/collaboration-api\/teams\//;
 export const receiptRoutes =
   /\/rest\/v1\/admin_receipts\?|\/collaboration-api\/teams\/[^/?#]+\/apps\/[^/?#]+\/receipts\//;
 /** 按页下载版本的读取函数（拦截用）：首次载入、拉取与取回分支都走它。 */
-export const downloadRoutes = /\/rest\/v1\/rpc\/(?:admin_commit_exchange|rx_team_commit_page)$/;
+export const downloadRoutes = /\/rest\/v1\/rpc\/rx_team_commit_page$/;
 
 /** 是不是发出的命令：POST 到命令入口或平台的写路由。 */
 export const isCollaborationWrite = (request: SentRequest) =>
@@ -128,9 +128,8 @@ export async function rewriteDownloadLimit(route: Route, limit: number) {
   const body = route.request().postDataJSON() as Record<string, unknown>;
   await route.continue({ postData: JSON.stringify({ ...body, p_limit: limit }) });
 }
-/** 这次下载从哪些已知版本接着读：旧函数是一组（`p_known`），平台的是一个（`p_after`），从头读即空数组。 */
+/** 这次下载从哪个已知版本（`p_after`）接着读，写成一组：从头读即空数组。 */
 export function downloadKnown(request: SentRequest): unknown[] {
-  const body = request.postDataJSON() as { p_known: unknown[] } | { p_after: string | null };
-  if ('p_known' in body) return body.p_known;
-  return body.p_after === null ? [] : [body.p_after];
+  const { p_after: after } = request.postDataJSON() as { p_after: string | null };
+  return after === null ? [] : [after];
 }

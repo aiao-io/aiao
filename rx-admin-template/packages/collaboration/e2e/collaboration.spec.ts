@@ -713,7 +713,7 @@ test('留在工作台（本机数据已下线，ADMIN-US-267）：账号菜单�
   // 绕过界面的读取在同一浏览器上下文的新页面里发出（会话在本机存储里）
   const reader = await context.newPage();
   await reader.goto('/');
-  for (const view of ['admin_workspaces', 'admin_tasks', 'admin_prs', 'admin_audit', 'shared_records']) {
+  for (const view of ['admin_workspaces', 'admin_tasks', 'admin_prs', 'admin_audit', 'rx_team_refs']) {
     const denied = await rest(reader, fixture, `${view}?${scope(fixture.secondary)}&select=*`);
     expect(denied, view).toEqual({ status: 200, body: [] });
   }

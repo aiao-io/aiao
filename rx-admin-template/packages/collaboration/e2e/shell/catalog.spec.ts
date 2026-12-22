@@ -182,7 +182,7 @@ test('访客与登录的非成员经网关写不进公开投影，取不到成�
     }
     const cost = await gateway(page.request, fixture, 'published_catalog_items?select=cost', { token: who });
     expect(cost.status).toBe(400);
-    const shared = await gateway(page.request, fixture, 'shared_records?select=record_id', { token: who });
+    const shared = await gateway(page.request, fixture, 'rx_team_refs?select=ref,head', { token: who });
     expect(shared.status === 200 ? shared.body : []).toEqual([]);
   }
   expect(await rows(page, fixture, 'shared_records?select=record_id')).toEqual([]);

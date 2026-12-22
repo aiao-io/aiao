@@ -222,9 +222,9 @@ describe('回执与版本下载（e2e 支持层）', () => {
     url => expect(receiptRoutes.test(url)).toBe(false)
   );
 
-  it.each(['admin_commit_exchange', 'rx_team_commit_page'])('%s：是版本下载', fn => {
-    expect(downloadRoutes.test(rpcUrl(fn))).toBe(true);
-    expect(isDownload(request(rpcUrl(fn)))).toBe(true);
+  it('rx_team_commit_page：是版本下载', () => {
+    expect(downloadRoutes.test(rpcUrl('rx_team_commit_page'))).toBe(true);
+    expect(isDownload(request(rpcUrl('rx_team_commit_page')))).toBe(true);
   });
 
   it.each([rpcUrl('admin_commit_history'), rpcUrl('rx_team_commit_page_of'), platform('commits'), adminCommands])(
@@ -236,17 +236,12 @@ describe('回执与版本下载（e2e 支持层）', () => {
   );
 
   it('改写每页的版本数：只换 p_limit，其余参数原样', async () => {
-    const old = route(rpcUrl('admin_commit_exchange'), { p_ref: 'shared', p_known: ['a'], p_limit: 200 });
-    await rewriteDownloadLimit(old.route, 1);
-    expect(old.continued()).toEqual({ p_ref: 'shared', p_known: ['a'], p_limit: 1 });
-    const current = route(rpcUrl('rx_team_commit_page'), { p_ref: 'shared', p_after: 'a', p_limit: 100 });
-    await rewriteDownloadLimit(current.route, 1);
-    expect(current.continued()).toEqual({ p_ref: 'shared', p_after: 'a', p_limit: 1 });
+    const page = route(rpcUrl('rx_team_commit_page'), { p_ref: 'shared', p_after: 'a', p_limit: 100 });
+    await rewriteDownloadLimit(page.route, 1);
+    expect(page.continued()).toEqual({ p_ref: 'shared', p_after: 'a', p_limit: 1 });
   });
 
-  it('下载从哪些已知版本接着读：p_known 原样，p_after 是一个版本或没有', () => {
-    expect(downloadKnown(request(rpcUrl('admin_commit_exchange'), { p_known: [] }))).toEqual([]);
-    expect(downloadKnown(request(rpcUrl('admin_commit_exchange'), { p_known: ['a', 'b'] }))).toEqual(['a', 'b']);
+  it('下载从哪个已知版本接着读：p_after 是一个版本，或没有', () => {
     expect(downloadKnown(request(rpcUrl('rx_team_commit_page'), { p_after: null }))).toEqual([]);
     expect(downloadKnown(request(rpcUrl('rx_team_commit_page'), { p_after: 'a' }))).toEqual(['a']);
   });

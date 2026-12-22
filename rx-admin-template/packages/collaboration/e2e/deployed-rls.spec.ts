@@ -31,7 +31,7 @@ interface Fixture {
   supabaseUrl: string;
   supabaseKey: string;
 }
-/** 客户端读取的全部 public 关系（与数据库矩阵同一份清单，含审计归档的合并投影）。 */
+/** 客户端读取的全部 public 关系（与数据库矩阵同一份清单，含审计归档的合并投影与平台的分支头投影）。 */
 const projections = [
   'admin_workspaces',
   'admin_members',
@@ -46,8 +46,7 @@ const projections = [
   'admin_receipts',
   'admin_commits',
   'admin_schemas',
-  'shared_records',
-  'admin_shared',
+  'rx_team_refs',
   'admin_audit',
   'admin_audit_events',
   'admin_changes',
@@ -272,9 +271,10 @@ test('PostgREST 与 Realtime 上的 RLS：只读投影、读取函数、写入�
     ['admin_commit_changes', { p_team_id: own.teamId, p_app_id: own.appId, p_commit_ids: ['rls-commit'] }],
     // 历史行的记录数（ADMIN-US-258）
     ['admin_commit_change_counts', { p_team_id: own.teamId, p_app_id: own.appId, p_commit_ids: ['rls-commit'] }],
+    // 版本下载走平台的分页
     [
-      'admin_commit_exchange',
-      { p_team_id: own.teamId, p_app_id: own.appId, p_ref: 'shared', p_known: null, p_limit: 10 }
+      'rx_team_commit_page',
+      { p_team_id: own.teamId, p_app_id: own.appId, p_ref: 'shared', p_after: null, p_limit: 10 }
     ],
     ['admin_audit_page', { p_team_id: own.teamId, p_app_id: own.appId, p_before: null, p_limit: 10 }],
     // 团队页三个窗口（ADMIN-US-248 AC#1）：成员读到数组（可以为空），其余身份得到 null

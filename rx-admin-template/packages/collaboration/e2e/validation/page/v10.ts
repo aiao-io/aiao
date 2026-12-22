@@ -80,11 +80,11 @@ export async function v10Open(options: {
   // 一次性栈刚起来时 PostgREST 可能还在重载结构缓存（PGRST002）：短暂重试
   let data: unknown;
   for (let attempt = 1; ; attempt++) {
-    const answer = await client.rpc('admin_commit_exchange', {
+    const answer = await client.rpc('rx_team_commit_page', {
       p_team_id: options.teamId,
       p_app_id: options.appId,
       p_ref: 'shared',
-      p_known: [],
+      p_after: null,
       p_limit: 100
     });
     if (!answer.error) {

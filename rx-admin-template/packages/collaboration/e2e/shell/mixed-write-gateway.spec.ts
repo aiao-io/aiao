@@ -352,7 +352,7 @@ async function logTypes(gateway: Gateway, who: Caller, entity: string, bucket: s
     .map(row => row.type);
 }
 
-/** 工作台的只读投影与主干记录表（含成员与邀请），访客与非成员都读不到任何一行。 */
+/** 工作台的只读投影与平台的分支头投影（含成员与邀请），访客与非成员都读不到任何一行。 */
 const workbenchRelations = [
   'admin_workspaces',
   'admin_members',
@@ -369,8 +369,7 @@ const workbenchRelations = [
   'admin_schemas',
   'admin_task_comparisons',
   'admin_audit_events',
-  'shared_records',
-  'admin_shared',
+  'rx_team_refs',
   'admin_audit',
   'admin_changes',
   'admin_workspace_versions'
@@ -476,7 +475,7 @@ test(
     ])
       expectNone(await gateway.rest(visitor, `${relation}?select=*&limit=20`), visitor, `访客读 ${relation}`);
     for (const path of [
-      `shared_records?record_id=in.(${shop.lamp.id},${shop.sample.id})`,
+      `rpc/rx_team_commit_page?p_team_id=${workbench.teamId}&p_app_id=${workbench.appId}&p_ref=shared`,
       `admin_orders?id=in.(${member.id},${customerOrder})`,
       `admin_order_items?orderId=eq.${member.id}`,
       `storefront_cart_items?userId=eq.${alice.id}`,
@@ -1038,7 +1037,7 @@ test(
 /**
  * 以 p_team_id、p_app_id 开头、登录角色可执行的读取函数，与它们其余的参数：`admin_*` 是 `src/server/read-policy.integration.spec.ts` 在
  * 数据库层逐个调用的同一组，另加平台的版本下载 `rx_team_commit_page()`。其余参数取空值，翻页的取 50 条。迁移新增这类函数时补进这里，
- * 删掉函数的那次改动同时删掉对应的一行（`admin_commit_exchange()` 仍是客户端下载版本的函数，按 D-49 第 2 项在阶段 E2 末尾删，待确认）。
+ * 删掉函数的那次改动同时删掉对应的一行。
  */
 const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   [
@@ -1048,7 +1047,6 @@ const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   ['admin_branch_overview', { p_task_ids: null }],
   ['admin_commit_change_counts', { p_commit_ids: null }],
   ['admin_commit_changes', { p_commit_ids: null, p_record_ids: null }],
-  ['admin_commit_exchange', { p_ref: null, p_known: null, p_limit: 50 }],
   ['admin_commit_history', { p_from: null, p_until: null, p_limit: 50 }],
   ['admin_commit_lineage', { p_id: null }],
   ['admin_commit_path_page', { p_from: null, p_until: null, p_limit: 50 }],
@@ -1072,6 +1070,18 @@ async function readSurface(gateway: Gateway, who: Session, workbench: RoleSpace)
       ...args
     });
   return surface;
+}
+/** 成员经平台的版本下载读到的主干记录：主干各版本的变更单元改到的记录标识。 */
+async function trunkRecords(gateway: Gateway, member: Session, workbench: RoleSpace): Promise<{ record_id: string }[]> {
+  const reply = await gateway.rpc(member, 'rx_team_commit_page', {
+    p_team_id: workbench.teamId,
+    p_app_id: workbench.appId,
+    p_ref: 'shared',
+    p_after: null,
+    p_limit: 50
+  });
+  const { commits } = reply.body as { commits: { units: { entityId: string }[] }[] };
+  return commits.flatMap(({ units }) => units).map(({ entityId }) => ({ record_id: entityId }));
 }
 const outcomes = (surface: Record<string, Reply>) =>
   Object.fromEntries(
@@ -1214,7 +1224,7 @@ test(
       ['编辑者', editor],
       ['只读成员', viewer]
     ] as const) {
-      const shared = await gateway.rows<{ record_id: string }>(member, `shared_records?${where}&select=record_id`);
+      const shared = await trunkRecords(gateway, member, workbench);
       expect(
         shared.map(row => row.record_id),
         label
