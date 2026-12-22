@@ -179,6 +179,7 @@ export const collaborationEnglish: Record<string, string> = {
   '公开商品的售价超出范围：最多 10 位整数、2 位小数':
     'The price of a public product is out of range: at most 10 integer digits and 2 decimals',
   关联记录不存在: 'The referenced record does not exist',
+  记录标识已被主干上另一种实体的记录占用: 'A record of another entity on main already uses this record ID',
   日期不能为空: 'The date is required',
   必须为文本: 'A text value is required',
   日期无效: 'Invalid date',

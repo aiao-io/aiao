@@ -474,6 +474,28 @@ describe('candidates and merges are stored as changes relative to the target', (
     const dropped = await preview(20, true);
     expect(dropped.checks).toEqual(Array.from({ length: 20 }, (_, index) => `a${String(index).padStart(3, '0')}`));
   });
+  it('inserting records asks once whether their ids are taken by another entity, and reads no record while they are free', async () => {
+    const preview = async (count: number) => {
+      const { workspace, records } = await populated(10);
+      const added = Array.from({ length: count }, (_, index): [string, DataRow] => [
+        `a${index}`,
+        { entity: 'Asset', fields: { name: `Desk ${index}`, categoryId: `new${index}` } }
+      ]);
+      const owners = Array.from({ length: count }, (_, index): [string, DataRow] => [
+        `new${index}`,
+        category(`New ${index}`)
+      ]);
+      await started(workspace, 'add', [{ ...records, ...Object.fromEntries([...added, ...owners]) }]);
+      const expectedSource = workspace.state.tasks['add'].head;
+      const submit = { type: 'submit', id: 'pr-add', taskId: 'add', title: 'add', description: '', expectedSource };
+      const { candidateId } = await act(workspace, submit);
+      expect(workspace.state.candidates[String(candidateId)].checks).toEqual([]);
+      return { calls: workspace.lastCalls, rows: readsOf(workspace.database.lastCalls).records };
+    };
+    const few = await preview(5);
+    expect(few.rows).toBe(0);
+    expect(await preview(50)).toEqual(few);
+  });
   it('a record that keeps its unique value still holds it: whoever takes the value is reported, as checking the whole result does', async () => {
     const { workspace, records } = await populated(10);
     const edited: Records = {

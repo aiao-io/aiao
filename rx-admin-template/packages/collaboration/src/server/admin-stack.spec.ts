@@ -534,6 +534,107 @@ describe('上传的版本按记录此刻所属的实体核对', () => {
   });
 });
 
+describe('两条分支以同一个标识新增了不同实体的记录，都在第一条合并之前推送', () => {
+  const asset = (id: string, categoryId: string): Records => ({
+    [id]: { entity: 'Asset', fields: { name: id, categoryId } }
+  });
+  const trunk = { ...category('c1'), ...category('c2') };
+  const taken = { recordId: 'x', field: '$record', message: '记录标识已被主干上另一种实体的记录占用' };
+  const dangling = { recordId: 'a1', field: 'categoryId', message: '关联记录不存在' };
+
+  /** 主干上有分类 `c1`、`c2`；甲新增 `mine`，乙新增 `theirs`，两条都推送了，还没有一条合并。 */
+  async function bothPushed(mine: Records, theirs: Records) {
+    const all = scene({ protection: 'none' });
+    const { stack, state, act, branch } = all;
+    const mergeBranch = (taskId: string) =>
+      act({
+        type: 'merge_branch',
+        taskId,
+        title: taskId,
+        description: '',
+        expectedSource: state.tasks[taskId].head
+      });
+    await branch('seed', trunk);
+    await mergeBranch('seed');
+    await branch('a', { ...trunk, ...mine });
+    await branch('b', { ...trunk, ...theirs });
+    /** 乙被拒之后：主干停在甲合并之后的那一刻。 */
+    const demandUntouched = async (head: string) => {
+      expect(state.head).toBe(head);
+      expect(await stack.records(admin)).toEqual({ head, records: { ...trunk, ...mine } });
+    };
+    return { ...all, mergeBranch, demandUntouched };
+  }
+  const checksOf = (state: Workspace, prId: string) => state.candidates[state.prs[prId].candidateId!].checks;
+
+  it.each([
+    ['甲的分类有资产引用', asset('a1', 'x'), {}, [taken, dangling]],
+    [
+      '甲的分类有资产引用，乙另改了一条分类',
+      asset('a1', 'x'),
+      { c2: { entity: 'AssetCategory', fields: { name: 'c2', description: 'edited' } } },
+      [taken, dangling]
+    ],
+    ['甲的分类没有谁引用', {}, {}, [taken]]
+  ])('后合并的一条送审之后预览逐处报出来，合并以 checks 拒绝，主干不变：%s', async (_, referring, also, checks) => {
+    const scenario = await bothPushed({ ...category('x'), ...referring }, { ...asset('x', 'c1'), ...also });
+    const { state, act, submit, merge, mergeBranch, demandUntouched } = scenario;
+    await mergeBranch('a');
+    const { head } = state;
+    await submit('b');
+    expect(checksOf(state, 'pr-b')).toEqual(checks);
+    await expect(act(merge('pr-b'))).rejects.toMatchObject({ code: 'checks' });
+    expect(state.prs['pr-b'].status).toBe('review');
+    await demandUntouched(head);
+  });
+
+  it('一键合并同样以 checks 拒绝，不留下变更请求；反过来资产先合并的，分类那一条也一样', async () => {
+    const pairs = [
+      [category('x'), asset('x', 'c1')],
+      [asset('x', 'c1'), category('x')]
+    ];
+    for (const [mine, theirs] of pairs) {
+      const { state, mergeBranch, demandUntouched } = await bothPushed(mine, theirs);
+      await mergeBranch('a');
+      const { head } = state;
+      const known = Object.keys(state.prs);
+      await expect(mergeBranch('b')).rejects.toMatchObject({ code: 'checks', details: { checkCount: 1 } });
+      expect(Object.keys(state.prs)).toEqual(known);
+      await demandUntouched(head);
+    }
+  });
+
+  it('送审在前、另一条合并在后：原来的预览过期，重新生成的那一份报出来', async () => {
+    const scenario = await bothPushed(category('x'), asset('x', 'c1'));
+    const { state, act, submit, merge, mergeBranch, demandUntouched } = scenario;
+    await submit('b');
+    expect(checksOf(state, 'pr-b')).toEqual([]);
+    await mergeBranch('a');
+    const { head } = state;
+    await expect(act(merge('pr-b'))).rejects.toMatchObject({ code: 'stale' });
+    const { revision } = state.prs['pr-b'];
+    await act({ type: 'candidate', prId: 'pr-b', resolutions: [], expectedRevision: revision });
+    expect(checksOf(state, 'pr-b')).toEqual([taken]);
+    await expect(act(merge('pr-b'))).rejects.toMatchObject({ code: 'checks' });
+    await demandUntouched(head);
+  });
+
+  it('同一条分支删掉那一条、再以它的标识新增另一种实体：标识空出来了，不报占用，只报还引用着它的记录', async () => {
+    const scenario = await bothPushed({ ...category('x'), ...asset('a1', 'x') }, category('c3'));
+    const { stack, state, act, branch, submit, mergeBranch } = scenario;
+    await mergeBranch('a');
+    const swapped = { ...trunk, ...asset('x', 'c1') };
+    await branch('swap', { ...swapped, ...asset('a1', 'x') });
+    await submit('swap');
+    expect(checksOf(state, 'pr-swap')).toEqual([dangling]);
+    const { revision } = state.prs['pr-swap'];
+    await act({ type: 'pr_state', prId: 'pr-swap', status: 'closed', expectedRevision: revision });
+    await branch('moved', { ...swapped, ...asset('a1', 'c1') });
+    await mergeBranch('moved');
+    expect(await stack.records(admin)).toEqual({ head: state.head, records: { ...swapped, ...asset('a1', 'c1') } });
+  });
+});
+
 describe('读取', () => {
   it('摘要、主干内容、版本内容、合并预览与提交历史读的都是平台此刻的内容', async () => {
     const { stack, state, act, branch, submit, approval, merge } = scene();

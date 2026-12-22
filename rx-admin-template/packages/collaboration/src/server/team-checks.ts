@@ -74,12 +74,39 @@ function keptHolders(model: SchemaModel, { updates }: TeamRecordDelta): Record<s
 }
 
 /**
+ * 会被新增的记录顶掉的主干记录：Admin 的记录以标识为键，新增的标识在主干上属于另一种实体、那一条又没在这次合并里删掉时，合并之后一个标识就有
+ * 两条。推送时按那一刻的主干拦过一次（`team-extension.ts` 的 `insertedKeys()`），两条分支都在第一条合并之前推送时拦不到。平台以命名空间、
+ * 实体与主键为键，要逐种实体去读；标识都空着时一条也读不到。
+ */
+async function displacedBy(
+  reads: CheckReads,
+  partition: TeamCommitPartition,
+  { entities }: SchemaModel,
+  { inserts, deletes }: TeamRecordDelta
+): Promise<TeamRecord[]> {
+  const dropped = new Map(deletes.map(record => [record.entityId, record.entity]));
+  const keys = inserts.flatMap(({ entity, entityId }) =>
+    entities
+      .filter(other => other.entity !== entity && other.entity !== dropped.get(entityId))
+      .map((other): TeamRecordKey => ({ namespace: other.namespace, entity: other.entity, entityId }))
+  );
+  return keys.length ? reads.readRecords(partition, keys) : [];
+}
+
+/** 标识被占用的那几条新增，按记录标识排序：整条记录的检查，字段处写 `$record`（同登记数据模式时的「实体不受支持」）。 */
+const takenChecks = (displaced: readonly TeamRecord[]): Check[] =>
+  [...new Set(displaced.map(record => record.entityId))]
+    .sort()
+    .map(recordId => ({ recordId, field: '$record', message: '记录标识已被主干上另一种实体的记录占用' }));
+
+/**
  * 清单规则的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干：
- * 1. 改动过的记录取了新值的唯一键（持有者读整行，都是受牵连的记录；没变的见 {@link keptHolders}）与关联目标，引用了新增或删掉的记录的记录（也是受牵连的记录；
- *    只改了字段的记录还在，引用它的不受牵连）；
+ * 1. 改动过的记录取了新值的唯一键（持有者读整行，都是受牵连的记录；没变的见 {@link keptHolders}）与关联目标，再读谁引用了主干上不再在的
+ *    那几条——删掉的，与被新增的记录顶掉的（{@link displacedBy}）；引用它们的也是受牵连的记录。只改了字段的记录还在，引用它的不受牵连；
  * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
  *
- * 每一轮按实体与字段一次读完：读取次数只与清单里的字段数有关，与改动了多少条记录无关（一次改一万条也是这几次）。
+ * 每一轮按实体与字段一次读完：读取次数只与清单里的字段数有关，与改动了多少条记录无关（一次改一万条也是这几次）。新增的标识被占用的
+ * （{@link takenChecks}）排在前面。
  */
 async function manifestChecks(
   reads: CheckReads,
@@ -130,11 +157,12 @@ async function manifestChecks(
     relate(await reads.readRecords(partition, missing), false);
   };
   await preload(Object.values(merged), true);
-  // 主干的内容总是通过检查：没改动的记录引用的那一条只要还在、还是同一种实体，这处引用就不会出错，不必读它
-  const moved = Map.groupBy([...delta.inserts, ...delta.deletes], record => record.entity);
+  // 主干的内容总是通过检查：没改动的记录引用的那一条只要还在、还是同一种实体，这处引用就不会出错，不必读它；空着的标识没有谁引用
+  const displaced = await displacedBy(reads, partition, model, delta);
+  const gone = Map.groupBy([...delta.deletes, ...displaced], record => record.entity);
   for (const entity of model.entities)
     for (const field of entity.fields) {
-      const targets = field.target === undefined ? undefined : moved.get(field.target);
+      const targets = field.target === undefined ? undefined : gone.get(field.target);
       if (targets === undefined) continue;
       const ids = targets.map(record => record.entityId);
       relate(await reads.findRecords(partition, entity, field.name, ids), true);
@@ -144,7 +172,7 @@ async function manifestChecks(
     [...suspects].map(id => related[id]),
     false
   );
-  return checkMerged(schema, {
+  const found = checkMerged(schema, {
     touched: [...touched].sort(),
     merged,
     related,
@@ -152,6 +180,7 @@ async function manifestChecks(
     suspects: [...suspects],
     holders
   });
+  return [...takenChecks(displaced), ...found];
 }
 
 /**
