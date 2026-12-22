@@ -93,8 +93,8 @@ export interface TeamRequestFacts {
   readonly refHead?: string | null;
   /** 送审：这个标识是调用者打开着的草稿时，草稿的 Admin 修订号；不是（要新建）为 null */
   readonly draft?: { readonly revision: number } | null;
-  /** 改状态、生成合并预览、自动合并的开关与送审一条草稿：刚从平台读到的变更请求 */
-  readonly view?: TeamPullView;
+  /** 改状态、生成合并预览、自动合并的开关与送审一条草稿：刚从平台读到的变更请求（或上一条命令的结果里带的） */
+  readonly view?: Pick<TeamPullView, 'pull' | 'candidate'>;
   /** 修改主干保护且有审批阶段、命令又没写要不要保留批准：刚从平台读到的工作台 */
   readonly workbench?: TeamWorkbench;
 }

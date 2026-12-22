@@ -28,14 +28,15 @@ import pg from 'pg';
 import { workspaceTables } from '../../packages/collaboration/scripts/e2e-fixtures.mjs';
 import {
   CollaborationReader,
-  command,
+  commandSender,
   countingFetch,
   createClient,
   readerFor,
   signIn,
   stats,
   supabaseReadSource,
-  taskCommit
+  taskCommit,
+  teamCommand
 } from './lib/clients.mjs';
 import { loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
 import { ownerEmail, schemaFile, siteRoot, stackFile, stateRoot } from './lib/paths.mjs';
@@ -246,7 +247,7 @@ async function localCheck(keep) {
     await initialize(owner, workspace, { id: stack.ownerId, email: ownerEmail, verified: true });
     initialized = true;
     const { token, userId } = await signIn(secrets, ownerEmail);
-    const sendCommand = body => command(token, workspace, body);
+    const sendCommand = body => teamCommand(token, workspace, body);
     const createReader = fetcher => readerFor(secrets, token, fetcher);
     const reader = createReader();
     const { root, seedMs } = await prepare(owner, sendCommand, reader, workspace, userId, scale);
@@ -390,24 +391,12 @@ function hostedClients(target, workspace) {
     const supabase = client(fetcher);
     return new CollaborationReader(() => supabaseReadSource(supabase));
   };
-  const endpoint = `${target.origin}/functions/v1/admin-collaboration/workspaces/${workspace.teamId}/${workspace.appId}/commands`;
-  const sendCommand = async cmd => {
-    const started = performance.now();
-    const response = await request(fetch, endpoint, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${target.token}`,
-        apikey: target.key,
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify(cmd)
-    });
-    const body = await response.json();
-    const duration = /(?:^|,)\s*app;dur=(\d+(?:\.\d+)?)(?=\s*(?:[,;]|$))/.exec(
-      response.headers.get('server-timing') ?? ''
-    );
-    return { status: response.status, body, ms: performance.now() - started, serverMs: Number(duration?.[1]) };
-  };
+  const send = commandSender({
+    base: `${target.origin}/functions/v1/admin-collaboration`,
+    headers: { authorization: `Bearer ${target.token}`, apikey: target.key },
+    fetcher: (input, init) => request(fetch, input, init)
+  });
+  const sendCommand = cmd => send(workspace, cmd);
   return { client: client(), createReader, sendCommand };
 }
 

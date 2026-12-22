@@ -1,5 +1,5 @@
 /**
- * 验收脚本访问部署栈的客户端（ADMIN-US-217）：supabase-js、协作包的只读访问（`CollaborationReader`）与命令入口。
+ * 验收脚本访问部署栈的客户端（ADMIN-US-217）：supabase-js、协作包的只读访问（`CollaborationReader`）与入口（命令入口与平台的团队路由）。
  * supabase-js 与平台交换格式按协作包的依赖解析，协作包的读取与领域函数取它的服务端构建产物（`admin-collaboration:build-server`）。
  */
 import { createRequire } from 'node:module';
@@ -16,6 +16,7 @@ export const { computeCommitExchangeRecordFingerprint } = await load('@aiao/rx-p
 export const { CollaborationReader } = await dist('reader.js');
 export const { supabaseReadSource } = await dist('read-source.js');
 export const { diffRecords } = await dist('changes.js');
+const { adminReplyOf, entryReads, entryRequestOf } = await dist('server/command-driver.js');
 
 const quiet = { auth: { persistSession: false, autoRefreshToken: false } };
 /** service key 的客户端：只用 Auth 管理接口（建账号、签验证码），只在验收脚本里。 */
@@ -36,19 +37,12 @@ export async function signIn(secrets, email) {
 }
 
 /**
- * 向部署出的命令入口（经网关的函数地址）提交一条命令，返回状态、响应体、端到端耗时与命令入口自报的服务端耗时（毫秒，
- * 取自 `Server-Timing: app;dur=…`，不含网关、Edge Function 冷启动与网络）。
- * @param {string} token
- * @param {{ teamId: string, appId: string }} workspace
- * @param {Record<string, unknown>} command 须带 operationId
+ * 向入口发一个请求，返回状态、响应体、端到端耗时与入口自报的服务端耗时（毫秒，取自 `Server-Timing: app;dur=…`，不含网关、Edge Function
+ * 冷启动与网络；没有自报时为 null）。
  */
-export async function command(token, workspace, command) {
+async function exchange(fetcher, url, init) {
   const started = performance.now();
-  const response = await fetch(`${local.functionUrl}/workspaces/${workspace.teamId}/${workspace.appId}/commands`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(command)
-  });
+  const response = await fetcher(url, init);
   const body = await response.json();
   const server = /(?:^|,)\s*app;dur=([\d.]+)/.exec(response.headers.get('server-timing') ?? '')?.[1];
   return {
@@ -58,6 +52,50 @@ export async function command(token, workspace, command) {
     serverMs: server === undefined ? null : Number(server)
   };
 }
+/** 带 JSON 请求体的 `POST`。 */
+const posted = (headers, body) => ({
+  method: 'POST',
+  headers: { ...headers, 'content-type': 'application/json' },
+  body: JSON.stringify(body)
+});
+
+/**
+ * 向部署出的命令入口（经网关的函数地址）提交一条 Admin 自己的命令，原样发出；走平台的命令用 {@link teamCommand}。
+ * @param {string} token
+ * @param {{ teamId: string, appId: string }} workspace
+ * @param {Record<string, unknown>} command 须带 operationId
+ * @returns 见 {@link exchange}
+ */
+export const command = (token, workspace, command) =>
+  exchange(
+    fetch,
+    `${local.functionUrl}/workspaces/${workspace.teamId}/${workspace.appId}/commands`,
+    posted({ authorization: `Bearer ${token}` }, command)
+  );
+
+/**
+ * 向一个入口发命令（ADMIN-US-290 阶段 E2，T55）：走平台的十三种经与浏览器同一份翻译发到平台的团队路由，其余照旧发到命令入口；回应一律是命令
+ * 入口的写法。翻译要用平台的修订号时先以同一身份读一次平台的状态，不算在返回的耗时里。
+ * @param {{ base: string, headers: Record<string, string>, fetcher?: typeof fetch }} entry 函数地址、每个请求都带的请求头与发请求的函数
+ * @returns 发一条命令：`(workspace, command) => { status, body, ms, serverMs }`，命令须带 operationId。没有请求可发时（会话里登记数据模式、
+ *   读平台的状态被拒）抛出 `CollaborationError`
+ */
+export function commandSender({ base, headers, fetcher = fetch }) {
+  const get = path => exchange(fetcher, `${base}${path}`, { headers });
+  return async (workspace, command) => {
+    const { path, body } = await entryRequestOf(workspace, command, entryReads(workspace, get));
+    return adminReplyOf(command, await exchange(fetcher, `${base}${path}`, posted(headers, body)));
+  };
+}
+
+/**
+ * 向部署出的入口提交一条命令，十六种 Admin 自己的与十三种走平台的都行，见 {@link commandSender}。
+ * @param {string} token
+ * @param {{ teamId: string, appId: string }} workspace
+ * @param {Record<string, unknown>} command 须带 operationId
+ */
+export const teamCommand = (token, workspace, command) =>
+  commandSender({ base: local.functionUrl, headers: { authorization: `Bearer ${token}` } })(workspace, command);
 
 /** 一个计数响应字节的 fetch：团队页经 PostgREST 读取时，统计浏览器实际收到的字节数。 */
 export function countingFetch() {
