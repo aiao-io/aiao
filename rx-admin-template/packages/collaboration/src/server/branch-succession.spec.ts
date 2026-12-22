@@ -1,7 +1,8 @@
 /**
  * 接替登记（ADMIN-US-256 步骤一，AC#8 的全部服务端断言，AC#3、AC#5、AC#6 的服务端部分，契约 C09「接替」）：更新已推送、没有进行中变更请求的
  * 分支时，服务端在一条命令里登记接替关系并接受重放出的版本链——新分支以最新主干为起点，继承名称与所有者，原分支变为「已被接替」、只读留档。
- * 这里在内存引擎上跑完整的命令流程（加载、规划、预读、执行与写回）；并发裁决与唯一索引在 `repository.integration.spec.ts` 的真实 PostgreSQL 上。
+ * 这里在内存里的整套服务端上跑完整的命令流程：接替由引擎执行、经平台改指变更请求，推送、送审与合并等走平台的命令入口与常设扩展；并发裁决与
+ * 唯一索引在 `repository.integration.spec.ts` 的真实 PostgreSQL 上。
  */
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
@@ -15,6 +16,7 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { auditPr } from './engine.js';
 import { parseCommand } from './input.js';
 import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
@@ -29,12 +31,18 @@ const viewer = person('viewer');
 let serial = 0;
 const fresh = (prefix: string) => `${prefix}-${++serial}`;
 const env = () => ({ now: 1000, id: () => fresh('generated') });
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack | MemoryWorkspace>();
 const space = (state: Workspace) => spaces.get(state)!;
 
-/** 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核（主干可以一键合并前进）。 */
-async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace> {
-  const workspace = MemoryWorkspace.create(
+/**
+ * 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核（主干可以一键合并前进）。缺省走平台的
+ * 命令入口与常设扩展，`Kind` 是只跑引擎的那一种时不经平台。
+ */
+async function create(
+  protection: 'none' | 'review' = 'none',
+  Kind: typeof AdminTestStack | typeof MemoryWorkspace = AdminTestStack
+): Promise<Workspace> {
+  const workspace = Kind.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema, protection },
     env()
   );
@@ -670,7 +678,6 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
       await act(state, succeed(state, { id: `level-${level}`, taskId: `level-${level - 1}` }));
     const replay = await version(state, 'replay', state.head, category('tiaojia'));
     await act(state, succeed(state, { id: 'level-100', taskId: 'level-99', commits: [replay] }));
-    expect(space(state).lastCalls?.slice(0, 4)).toEqual(['workbench', 'taskLineage', 'lockTeam', 'lockMembers']);
     const audits = audited(state, 'succeed').length;
     const late = await version(state, 'too-deep', state.head, category('too-deep'));
     const error = await refusal(act(state, succeed(state, { id: 'level-101', taskId: 'level-100', commits: [late] })));
@@ -682,19 +689,16 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     expect(state.tasks['level-101']).toBeUndefined();
     expect(space(state).store.record('too-deep')).toBeUndefined();
     expect(audited(state, 'succeed')).toHaveLength(audits);
-    // 被接替分支不存在：只读了来源链、不取锁（回执在取锁之后读），以 not_found 拒绝
-    const ghost = {
+    // 被接替分支不存在：以 not_found 拒绝
+    const ghost = (at: Workspace) => ({
       type: 'succeed',
       id: 'ghost-next',
       taskId: 'ghost',
       expectedHead: 'x',
-      base: state.head,
+      base: at.head,
       commits: []
-    };
-    expect((await refusal(act(state, ghost))).code).toBe('not_found');
-    expect(space(state).lastCalls).toEqual(['workbench', 'taskLineage', 'receipt']);
-    expect(space(state).lastLocked).toEqual([]);
-    expect(space(state).lastLockLog).toEqual([]);
+    });
+    expect((await refusal(act(state, ghost(state)))).code).toBe('not_found');
     // 更新到第 100 次的分支（100 条来源分支）没有超过上限：一键合并照常，主干前进并带上重放的改动
     const main = state.head;
     await act(state, {
@@ -706,6 +710,17 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     });
     expect(state.head).not.toBe(main);
     expect(await contentOf(state, state.head)).toMatchObject(category('tiaojia'));
+    // 来源链在取锁之前一次读完、分支不存在时不取锁（回执在取锁之后读）：核对的是引擎的加载器，接替是 Admin 自己的命令、不走平台的命令入口，
+    // 整套服务端不记它读了什么、锁了什么
+    const engine = await create('none', MemoryWorkspace);
+    const workspace = space(engine) as MemoryWorkspace;
+    await pushed(engine, 'level-0', '调价');
+    await act(engine, succeed(engine, { id: 'level-1', taskId: 'level-0' }));
+    expect(workspace.lastCalls?.slice(0, 4)).toEqual(['workbench', 'taskLineage', 'lockTeam', 'lockMembers']);
+    expect((await refusal(act(engine, ghost(engine)))).code).toBe('not_found');
+    expect(workspace.lastCalls).toEqual(['workbench', 'taskLineage', 'receipt']);
+    expect(workspace.lastLocked).toEqual([]);
+    expect(workspace.lastLockLog).toEqual([]);
   });
 
   it('退回修改沿接替关系延续（默认做法，待产品确认）：撤回 → 更新分支 → 在接替分支上一键合并，仍被原分支上未解除的退回修改拦下', async () => {
