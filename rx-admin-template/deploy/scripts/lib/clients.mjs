@@ -77,25 +77,30 @@ export const command = (token, workspace, command) =>
  * 向一个入口发命令（ADMIN-US-290 阶段 E2，T55）：走平台的十三种经与浏览器同一份翻译发到平台的团队路由，其余照旧发到命令入口；回应一律是命令
  * 入口的写法。翻译要用平台的修订号时先以同一身份读一次平台的状态，不算在返回的耗时里。
  * @param {{ base: string, headers: Record<string, string>, fetcher?: typeof fetch }} entry 函数地址、每个请求都带的请求头与发请求的函数
- * @returns 发一条命令：`(workspace, command) => { status, body, ms, serverMs }`，命令须带 operationId。没有请求可发时（会话里登记数据模式、
- *   读平台的状态被拒）抛出 `CollaborationError`
+ * @returns 发一条命令：`(workspace, command, known) => { status, body, ms, serverMs }`，命令须带 operationId。`known` 只在两种写法里要给，
+ *   见 {@link teamCommand}。没有请求可发时（会话里登记数据模式、读平台的状态被拒）抛出 `CollaborationError`
  */
 export function commandSender({ base, headers, fetcher = fetch }) {
   const get = path => exchange(fetcher, `${base}${path}`, { headers });
-  return async (workspace, command) => {
-    const { path, body } = await entryRequestOf(workspace, command, entryReads(workspace, get));
+  return async (workspace, command, known) => {
+    const { path, body } = await entryRequestOf(workspace, command, entryReads(workspace, get), known);
     return adminReplyOf(command, await exchange(fetcher, `${base}${path}`, posted(headers, body)));
   };
 }
 
 /**
  * 向部署出的入口提交一条命令，十六种 Admin 自己的与十三种走平台的都行，见 {@link commandSender}。
+ *
+ * 有两种写法要的平台状态从平台的接口读不到，由调用方在 `known` 里给出：
+ * - `submit` 送审一条已有的草稿：`draft: { revision }`，草稿的 Admin 修订号。不给就当作新建，标识已被占用由平台拒绝；
+ * - `upload` 带登记信息：`refHead`，分支在平台上的头，还没有这条分支为 null。不给就报错，不猜。
  * @param {string} token
  * @param {{ teamId: string, appId: string }} workspace
  * @param {Record<string, unknown>} command 须带 operationId
+ * @param {{ draft?: { revision: number }, refHead?: string | null }} [known] 上面两种写法之外不必给
  */
-export const teamCommand = (token, workspace, command) =>
-  commandSender({ base: local.functionUrl, headers: { authorization: `Bearer ${token}` } })(workspace, command);
+export const teamCommand = (token, workspace, command, known) =>
+  commandSender({ base: local.functionUrl, headers: { authorization: `Bearer ${token}` } })(workspace, command, known);
 
 /** 一个计数响应字节的 fetch：团队页经 PostgREST 读取时，统计浏览器实际收到的字节数。 */
 export function countingFetch() {

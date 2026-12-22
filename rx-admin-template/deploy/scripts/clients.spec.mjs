@@ -29,11 +29,11 @@ function stack(
   };
   return { sent, fetcher };
 }
-/** 以替身应答部署栈，发一条命令。 */
-async function deployed(command, answer) {
+/** 以替身应答部署栈，发一条命令；`known` 是调用方已经知道的平台状态。 */
+async function deployed(command, answer, known) {
   const { sent, fetcher } = stack(answer);
   mock.method(globalThis, 'fetch', fetcher);
-  return { sent, reply: await teamCommand('token-1', workspace, { operationId: 'op-1', ...command }) };
+  return { sent, reply: await teamCommand('token-1', workspace, { operationId: 'op-1', ...command }, known) };
 }
 afterEach(() => mock.restoreAll());
 
@@ -129,6 +129,51 @@ describe('teamCommand：命令发到执行它的那一边', () => {
         : [];
       assert.deepEqual(before, reads);
     });
+
+  it('submit 送审已有的草稿：给出草稿的 Admin 修订号，发到平台的 transition，平台的修订号照样先读', async () => {
+    const submit = { type: 'submit', id: 'p1', ...titled, expectedSource: 'c1' };
+    const { sent } = await deployed(submit, undefined, { draft: { revision: 3 } });
+    assert.deepEqual(
+      sent.map(({ method, url }) => [method, url]),
+      [
+        ['GET', `${local.functionUrl}${scope}/pulls/p1`],
+        ['POST', `${local.functionUrl}${scope}/pulls/p1/transition`]
+      ]
+    );
+    const { meta, ...rest } = sent[1].body;
+    assert.deepEqual(rest, {
+      operationId: 'op-1',
+      to: 'review',
+      title: '标题',
+      description: '',
+      expectedRevision: 7,
+      expectedSourceHead: 'c1'
+    });
+    assert.equal(meta.admin.revision, 3);
+  });
+
+  const registering = {
+    type: 'upload',
+    register: { name: '分支', base: 'm1' },
+    taskId: 't1',
+    expectedHead: 'm1',
+    commits: []
+  };
+  it('upload 带登记信息：给出分支在平台上的头（还没有为 null），登记信息放进 meta', async () => {
+    const { sent } = await deployed(registering, undefined, { refHead: null });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, `${local.functionUrl}${scope}/commits`);
+    const { meta, ...rest } = sent[0].body;
+    assert.deepEqual(rest, { operationId: 'op-1', ref: 'tasks/t1', expectedHead: null, commits: [] });
+    assert.deepEqual(meta.register, registering.register);
+  });
+
+  it('upload 带登记信息却没有给出分支在平台上的头：不猜，报错，没有请求', async () => {
+    const { sent, fetcher } = stack();
+    mock.method(globalThis, 'fetch', fetcher);
+    await assert.rejects(teamCommand('token-1', workspace, { operationId: 'op-1', ...registering }), /refHead/);
+    assert.deepEqual(sent, []);
+  });
 
   it('schema：会话里登记不了数据模式，没有请求', async () => {
     const { sent, fetcher } = stack();
