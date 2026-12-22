@@ -46,7 +46,7 @@ export interface FinishWrites extends FreshRows {
   /** 新审计，按发生顺序 */
   readonly audit: readonly AuditEntry[];
   readonly accrued: AccruedUsage;
-  /** 工作台此刻的配额，与「接近上限」的两条线 */
+  /** 读过的配额与按它算的「接近上限」的两条线；写的时候配额又变了的，按那时的另判 */
   readonly quota: QuotaOverride;
   readonly nearAt: WorkspaceUsage;
   /** 这次累加越过了「接近上限」的线时要写的通知；没有越过为空 */

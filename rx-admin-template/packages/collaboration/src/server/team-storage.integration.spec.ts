@@ -969,11 +969,15 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
     }
     type Written = Awaited<ReturnType<typeof rowsOf>>;
     /** 在一个最后回滚的事务里写（审计只有迁移所有者读得到，不用协作专用角色）：交回的结果、写下的各行与发了几条语句。 */
-    async function tried(write: (store: AdminAppStore) => Promise<unknown>) {
+    async function tried(
+      write: (store: AdminAppStore) => Promise<unknown>,
+      earlier?: (client: pg.PoolClient) => Promise<unknown>
+    ) {
       const client = await db.pool.connect();
       try {
         await client.query('BEGIN');
         await onPlatform(client);
+        await earlier?.(client);
         const statements: string[] = [];
         const sql: TeamSqlExecutor = {
           query: (text, params) => {
@@ -1068,6 +1072,31 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
         expect(combined, name).toEqual({ ...stepwise, statements });
       }
       expect(await rowsOf(db.pool)).toEqual(before);
+    });
+
+    it('守卫读过之后部署改了配额：越没越过「接近上限」的线按此刻的配额判定，与一样一样写的相同', async () => {
+      const { version } = await rowsOf(db.pool);
+      const storage = Number((version[0] as Record<string, string>)['storage_bytes']);
+      const near: FinishWrites['nearLimit'] = ({ quota, before, after }) => {
+        const line = (quota.storage ?? Infinity) * 0.8;
+        return before.storage < line && after.storage >= line ? [noticeTo(admin, 'quota-near-limit')] : [];
+      };
+      for (const [name, quota, notices, statements] of [
+        ['改小了，累加越过新的线', Math.round((storage + 50) / 0.8), 3, 3],
+        ['改了，没有越过', storage * 100, 2, 2]
+      ] as const) {
+        const writes = finish({ nearLimit: near });
+        const lowered = (client: pg.PoolClient) =>
+          client.query('UPDATE admin_private.workspaces SET quota_storage = $3 WHERE team_id = $1 AND app_id = $2', [
+            own.teamId,
+            own.appId,
+            quota
+          ]);
+        const stepwise = await tried(store => writeInSteps(store, own, writes), lowered);
+        const combined = await tried(store => store.writeFinish(own, writes), lowered);
+        expect(stepwise.rows?.notices, name).toHaveLength(notices);
+        expect(combined, name).toEqual({ ...stepwise, statements });
+      }
     });
 
     it('累加之后越过配额：交回越过的那一项，与一样一样写的相同', async () => {

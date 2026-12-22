@@ -1574,7 +1574,9 @@ class PgAdminStore implements AdminAppStore {
     const row = rows[0] as unknown as WrittenRow;
     const missed = await this.finishMiss(partition, writes, statement, row);
     if (missed !== null || !row.crossed) return missed;
-    const { quota, accrued } = writes;
+    if (row.quota === null) throw new Error('the finish crossed a line without adding any usage');
+    const { quota } = row;
+    const { accrued } = writes;
     const after = { versions: Number(row.versions), storage: Number(row.storage) };
     const before = { versions: after.versions - accrued.versions, storage: after.storage - accrued.storage };
     const notices = writes.nearLimit({ quota, before, after });

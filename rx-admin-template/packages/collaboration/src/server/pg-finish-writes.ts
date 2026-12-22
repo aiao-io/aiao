@@ -5,10 +5,11 @@
  * 取锁的先后不变（X28）：每一段写在一个公共表达式里，段与段接成一串——后一段的条件要数前一段写下了几行，前一段因此先执行完；版本行在最后，前面
  * 各段都写下了应有的行数才去锁它。行锁等到之后按最新的行计算（订阅者、讨论的修订号、份额与版本行都写成对这一行的运算），与分开写时相同。
  *
- * 「用量接近上限」由版本行累加之后的值判定：没有越过那两条线（绝大多数命令）就在同一条语句里广播；越过时先不广播，由 {@link WrittenRow} 的用量写出
- * 通知，再广播一次。
+ * 「用量接近上限」由版本行累加之后的值判定：没有越过那两条线（绝大多数命令）就在同一条语句里广播；越过了，或配额在读过之后被部署改了（两条线
+ * 已经不作数），先不广播，由收尾按 {@link WrittenRow} 的用量与配额判定要不要写通知，再广播一次。
  */
 import type { TeamCommitPartition } from '@aiao/rx-plugin-team/server';
+import type { QuotaOverride } from '../model.js';
 import { auditInsert, auditRows, noticeInsert, noticeRows } from './pg-workspace.js';
 import type { FinishWrites } from './team-finish-writes.js';
 
@@ -19,8 +20,10 @@ export interface WrittenRow {
   readonly revision: string | null;
   readonly versions: string | null;
   readonly storage: string | null;
-  /** 越过了「接近上限」的线：还没有广播 */
+  /** 要另判越没越过「接近上限」的线（见文件说明）：还没有广播 */
   readonly crossed: boolean;
+  /** 工作台此刻的配额；没有累加用量时不读，为 `null` */
+  readonly quota: QuotaOverride | null;
 }
 
 /** 拼好的语句：文本、参数与各段应当写下的行数。 */
@@ -142,8 +145,8 @@ function partsOf(param: Param, writes: FinishWrites): Part[] {
   return parts;
 }
 
-/** 累加越过「接近上限」的线：由低于变为不低于，两项各看各的。 */
-function crossing(param: Param, { accrued, nearAt }: FinishWrites): string {
+/** 累加越过「接近上限」的线：由低于变为不低于，两项各看各的；配额同读过的不一样时也要另判。没有累加用量为 `null`。 */
+function crossing(param: Param, { accrued, nearAt, quota }: FinishWrites): string | null {
   const over = (column: string, added: number, line: number) => {
     if (added === 0) return [];
     const at = `${param(line)}::double precision`;
@@ -153,7 +156,9 @@ function crossing(param: Param, { accrued, nearAt }: FinishWrites): string {
     ...over('mainline_versions', accrued.versions, nearAt.versions),
     ...over('storage_bytes', accrued.storage, nearAt.storage)
   ];
-  return lines.length === 0 ? 'false' : lines.join(' OR ');
+  if (lines.length === 0) return null;
+  const known = [quota.versions, quota.storage].map(value => `${param(value)}::bigint`);
+  return [...lines, `(quota.versions, quota.storage) IS DISTINCT FROM (${known.join(', ')})`].join(' OR ');
 }
 
 /**
@@ -178,15 +183,20 @@ export function finishStatement({ teamId, appId }: TeamCommitPartition, writes: 
       storage_bytes = storage_bytes + ${added}
     WHERE team_id = $1 AND app_id = $2 AND (${most} IS NULL OR storage_bytes + ${added} <= ${most})${waits.at(-1) ?? ''}
     RETURNING revision, mainline_versions, storage_bytes)`);
+  const crossed = crossing(param, writes);
+  if (crossed !== null)
+    tables.push(`quota AS (SELECT quota_versions AS versions, quota_storage AS storage
+    FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2)`);
   const written = parts.map(({ name }) => `'${name}', (SELECT count(*) FROM ${name})`);
   const signal = `${param(JSON.stringify(writes.signal([])))}::jsonb`;
   return {
     params,
     expected: Object.fromEntries(parts.map(({ name, expected }) => [name, expected])),
     sql: `WITH ${tables.join(',\n  ')},
-  settled AS (SELECT version.*, ${crossing(param, writes)} AS crossed FROM version)
+  settled AS (SELECT version.*, ${crossed ?? 'false'} AS crossed FROM version${crossed === null ? '' : ', quota'})
 SELECT json_build_object(${written.join(', ')}) AS written, settled.revision, settled.mainline_versions AS versions,
   settled.storage_bytes AS storage, coalesce(settled.crossed, false) AS crossed,
+  ${crossed === null ? 'NULL::json' : '(SELECT row_to_json(quota) FROM quota)'} AS quota,
   (SELECT admin_private.broadcast($1, $2, jsonb_build_object('revision', s.revision) || ${signal})::text
     FROM settled s WHERE NOT s.crossed) AS sent
 FROM (SELECT 1) AS one LEFT JOIN settled ON true`
