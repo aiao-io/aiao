@@ -6,6 +6,7 @@
  * 文件末尾是 US-338、US-339 的后续（Admin ADMIN-US-290 E2 的平台后续 P-E5）：一步转到目标状态 `transition`。每一对起止状态、同状态、
  * 拒绝与每一次写入失败的整笔回滚都在这里；PostgreSQL 的语句与回滚见 `pg-pull-store.spec.ts`，真库见 `stack/composite.stack.spec.ts`。
  */
+import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { TeamCommitError } from '../commit-protocol.js';
 import type { TeamMergePolicy, TeamPull, TeamPullTransitionTarget, TeamResolution } from '../pull-protocol.js';
 import type { TeamRecordDelta } from '../pull-records.js';
@@ -292,8 +293,9 @@ describe('AC#2、#3 一键合并', () => {
     expectLockOrder(writesOf(desk).at(-1) ?? [], merger);
   });
 
-  it('一键合并只算一次候选：合并与钩子的 readCandidateDelta 用同一个事务里刚算出的，不各读一遍历史、内容与唯一键（ADMIN-US-262 的 Edge 预算）', async () => {
+  it('一键合并只算一次候选：合并与钩子的 readCandidateDelta 用同一个事务里刚算出的，不各读一遍历史、内容与唯一键；刚写下的合并提交也不读回来（ADMIN-US-262 的 Edge 预算）', async () => {
     const seen: TeamRecordDelta[] = [];
+    const merges: CommitExchangeRecord[] = [];
     const extension: TeamServerExtension = {
       mergeBlockers: async ({ reads, partition }, { pullId }, { candidate }) => {
         const read = () => reads.readCandidateDelta(partition, pullId, candidate?.candidateId ?? '');
@@ -301,6 +303,12 @@ describe('AC#2、#3 一键合并', () => {
         for (const { after } of (await read()).updates) Object.assign(after.fields, { amount: -1 });
         seen.push(await read());
         return [];
+      },
+      afterCommand: async ({ reads, partition }, event) => {
+        if (event.command !== 'merge_branch') return;
+        const read = () => reads.readCommitRecords(partition, [event.result.merge.mergeCommitId]);
+        for (const { units } of await read()) Object.assign(units[0].patch ?? {}, { amount: -1 });
+        merges.push(...(await read()));
       }
     };
     const desk = await new PriceDesk(prices, undefined, extension).open(direct);
@@ -312,9 +320,16 @@ describe('AC#2、#3 一键合并', () => {
       transaction: work => desk.database.transaction((store, app) => work(recorded(store, calls), app))
     };
     const body = { operationId: operation(), sourceRef: 'tasks/raise', title: '涨价', expectedSourceHead: head };
-    await mergeTeamBranch({ ...desk.as(merger), database }, parseTeamSubmitCommand(body));
-    const computing = ['readTaskChain', 'readChainTo', 'readMainlineAfter', 'readRecords', 'findRecords'];
-    expect(calls.filter(method => computing.includes(method))).toEqual([
+    const { merge } = await mergeTeamBranch({ ...desk.as(merger), database }, parseTeamSubmitCommand(body));
+    const heavy = [
+      'readTaskChain',
+      'readChainTo',
+      'readMainlineAfter',
+      'readCommitRecords',
+      'readRecords',
+      'findRecords'
+    ];
+    expect(calls.filter(method => heavy.includes(method))).toEqual([
       'readTaskChain',
       'readMainlineAfter',
       'readRecords',
@@ -323,6 +338,8 @@ describe('AC#2、#3 一键合并', () => {
     expect(seen.at(-1)?.updates).toMatchObject([
       { before: { fields: { amount: 100 } }, after: { fields: { amount: 120 } } }
     ]);
+    expect(merges.at(-1)).toEqual(desk.database.commit(desk.partition, merge.mergeCommitId).record);
+    expect(merges.at(-1)?.units).toMatchObject([{ patch: { amount: 120 }, inversePatch: { amount: 100 } }]);
     expect(desk.database.records(desk.partition)).toMatchObject([{ entityId: 'p1', fields: { amount: 120 } }]);
   });
 

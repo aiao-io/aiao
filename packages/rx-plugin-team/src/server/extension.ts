@@ -816,12 +816,13 @@ export const mergeAnnounce = (platform: TeamAnnounce, extension: TeamAnnounce | 
   ids: [...new Set([...platform.ids, ...(extension?.ids ?? [])])]
 });
 
-/** 同一个事务里刚生成的候选与它的结果增量。 */
-export interface TeamGeneratedDelta {
+/** 平台在这个事务里自己刚写下的：钩子读的正是它们时直接交回手上的这一份，不回存储去读。 */
+export interface TeamWrittenHere {
   readonly partition: TeamCommitPartition;
-  readonly pullId: string;
-  readonly candidateId: string;
-  readonly delta: TeamRecordDelta;
+  /** 刚生成的候选与它的结果增量；没有为 `null` */
+  readonly generated: { readonly candidate: TeamCandidate; readonly delta: TeamRecordDelta } | null;
+  /** 刚写下的合并提交；没有为 `null` */
+  readonly merge: CommitExchangeRecord | null;
 }
 
 /**
@@ -833,7 +834,7 @@ function copyOf<T>(value: T): T {
   if (Array.isArray(value)) return value.map(item => copyOf<unknown>(item)) as T;
   if (Object.getPrototypeOf(value) !== Object.prototype) return structuredClone(value);
   // 先整个铺开再换掉嵌套的：名叫 __proto__ 的键照样是自己的属性
-  const copy: Record<string, unknown> = { ...value };
+  const copy = { ...value } as Record<string, unknown>;
   for (const key of Object.keys(copy)) copy[key] = copyOf(copy[key]);
   return copy as T;
 }
@@ -842,19 +843,22 @@ function copyOf<T>(value: T): T {
  * 钩子拿到的平台读法：每个结果都是副本，钩子改了也碰不到平台的状态。
  *
  * @param store - 事务里的平台存储
- * @param generated - 这个事务里刚生成的候选；没有为 `null`。`readCandidateDelta` 读的正是它时直接交回它的结果增量：候选不可变，按历史重算
- *   出来的就是这一份
+ * @param written - 平台在这个事务里刚写下的；不给时总是读存储。提交与候选都不可变，读回来（增量是按历史重算）的就是手上的这一份
  * @returns 只读的读法
  */
-export function hookReadsOf(store: TeamPullStore, generated: TeamGeneratedDelta | null = null): TeamHookReads {
+export function hookReadsOf(store: TeamPullStore, written?: TeamWrittenHere): TeamHookReads {
   const copy = <T>(value: Promise<T>): Promise<T> => value.then(copyOf);
+  const here = ({ teamId, appId }: TeamCommitPartition) =>
+    written?.partition.teamId === teamId && written.partition.appId === appId ? written : null;
+  const commitsOf = async (partition: TeamCommitPartition, ids: readonly string[]) => {
+    const merge = here(partition)?.merge ?? null;
+    return merge !== null && ids.length === 1 && ids[0] === merge.commitId ?
+        [merge]
+      : store.readCommitRecords(partition, ids);
+  };
   const deltaOf = async (partition: TeamCommitPartition, pullId: string, candidateId: string) => {
-    const known =
-      generated !== null &&
-      generated.candidateId === candidateId &&
-      generated.pullId === pullId &&
-      generated.partition.teamId === partition.teamId &&
-      generated.partition.appId === partition.appId;
+    const generated = here(partition)?.generated ?? null;
+    const known = generated?.candidate.candidateId === candidateId && generated.candidate.pullId === pullId;
     return known ? generated.delta : (await teamCandidateWithDelta(store, partition, pullId, candidateId)).delta;
   };
   return {
@@ -862,7 +866,7 @@ export function hookReadsOf(store: TeamPullStore, generated: TeamGeneratedDelta 
     readWorkbench: partition => copy(store.readWorkbench(partition)),
     readHead: (partition, ref) => copy(store.readHead(partition, ref)),
     readCommits: (partition, ids) => copy(store.readCommits(partition, ids)),
-    readCommitRecords: (partition, ids) => copy(store.readCommitRecords(partition, ids)),
+    readCommitRecords: (partition, ids) => copy(commitsOf(partition, ids)),
     readTaskChain: (partition, head, limit) => copy(store.readTaskChain(partition, head, limit)),
     readMainlineAfter: (partition, seq) => copy(store.readMainlineAfter(partition, seq)),
     readRecords: (partition, keys) => copy(store.readRecords(partition, keys)),

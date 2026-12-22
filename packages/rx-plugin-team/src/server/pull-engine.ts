@@ -60,13 +60,7 @@ import {
   type TeamSubmitResult,
   type TeamWorkbench
 } from '../pull-protocol.js';
-import {
-  applyTeamUnits,
-  canonicalJson,
-  teamRecordKeyText,
-  teamUnitsOf,
-  type TeamRecordDelta
-} from '../pull-records.js';
+import { applyTeamUnits, canonicalJson, teamRecordKeyText, teamUnitsOf } from '../pull-records.js';
 import { teamListedInStages, teamReviewRevision, teamStageWaiting, type TeamMemberState } from '../pull-rules.js';
 import { demandSourceOpen } from './commit-engine.js';
 import {
@@ -83,13 +77,13 @@ import {
   type TeamAnnounce,
   type TeamCommandEffects,
   type TeamCommandEvent,
-  type TeamGeneratedDelta,
   type TeamPullCommandName,
   type TeamPullHookContext,
   type TeamPullOpening,
   type TeamPullStatusView,
   type TeamReplayEvent,
-  type TeamServerExtension
+  type TeamServerExtension,
+  type TeamWrittenHere
 } from './extension.js';
 import {
   computeTeamCandidate,
@@ -224,13 +218,14 @@ export class PullHooks<X> {
   readonly #app: TeamAppBinding<X>;
   readonly #identity: CommandIdentity;
   #workbench: Promise<TeamStoredWorkbench> | null = null;
-  #generated: TeamGeneratedDelta | null = null;
+  #written: TeamWrittenHere;
 
   constructor(context: TeamPullContext<X>, store: TeamPullStore, app: TeamAppBinding<X>, identity: CommandIdentity) {
     this.#context = context;
     this.#store = store;
     this.#app = app;
     this.#identity = identity;
+    this.#written = { partition: context.partition, generated: null, merge: null };
   }
 
   /** 工作台；没登记即 `state`（`no_workbench`）。 */
@@ -239,10 +234,9 @@ export class PullHooks<X> {
     return this.#workbench;
   }
 
-  /** 记下这个事务里刚生成的候选：钩子的 `readCandidateDelta` 直接用它的结果增量，不按历史重算。 */
-  generated(candidate: TeamCandidate, delta: TeamRecordDelta): void {
-    const { partition } = this.#context;
-    this.#generated = { partition, pullId: candidate.pullId, candidateId: candidate.candidateId, delta };
+  /** 记下平台在这个事务里刚写下的：刚生成的候选与它的结果增量，或刚写下的合并提交（见 {@link TeamWrittenHere}）。 */
+  wrote(written: Partial<Omit<TeamWrittenHere, 'partition'>>): void {
+    this.#written = { ...this.#written, ...written };
   }
 
   /** 掌舵人：扩展给的，或 PR 作者。 */
@@ -330,7 +324,7 @@ export class PullHooks<X> {
 
   #base() {
     const { partition, userId } = this.#context;
-    return { reads: hookReadsOf(this.#store, this.#generated), partition, userId, now: this.#identity.now };
+    return { reads: hookReadsOf(this.#store, this.#written), partition, userId, now: this.#identity.now };
   }
 
   /** PR 钩子的上下文：在调钩子之前建好（读工作台出的平台错误不算扩展的错误）。 */
@@ -1009,7 +1003,7 @@ async function candidateStep<X>(
   const createdBy = caller.userId;
   const candidate = teamCandidateOf({ pullId, workbench, heads, resolutions, computed, createdBy, now, previous });
   await store.insertCandidate(partition, candidate);
-  hooks.generated(candidate, computed.delta);
+  hooks.wrote({ generated: { candidate, delta: computed.delta } });
   const next: TeamPull = {
     ...pull,
     candidateId: candidate.candidateId,
@@ -1371,7 +1365,7 @@ async function writeMergeCommit(
   const { candidateId } = candidate;
   const squashed = squash ? { candidateId, pullId: pull.pullId, sourceRef: pull.sourceRef } : undefined;
   await store.recordMerge(partition, record.commitId, computed.sideCommitIds, squashed);
-  return { commitId: record.commitId, upserts, deletes: computed.delta.deletes };
+  return { record, upserts, deletes: computed.delta.deletes };
 }
 
 /** 压缩合并的回执里带的候选引用（US-336）。 */
@@ -1426,7 +1420,8 @@ async function mergeStep<X>(
   const message = mergeMessageOf(context.extension?.mergeMessage, pull);
   const merging = { pull, candidate, squash, message };
   const written = await writeMergeCommit(store, partition, merger.userId, merging, computed, now);
-  const mergeCommitId = written.commitId;
+  const mergeCommitId = written.record.commitId;
+  hooks.wrote({ merge: written.record });
   const revision = await store.writeRef(partition, workbench.trunk, mergeCommitId, trunk, merger.userId);
   const next: TeamPull = {
     ...pull,
