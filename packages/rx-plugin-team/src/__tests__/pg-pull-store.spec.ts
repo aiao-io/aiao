@@ -182,6 +182,33 @@ describe('pgCommitDatabase：数据 PR 的读写', () => {
     expect(plain.statements('fields @> ANY')[0].values).toEqual(['acme', 'prices', 'public', 'Price', ['{"sku":"A"}']]);
   });
 
+  it('要找的取值多到走不成索引时按相等查：每行只查一次哈希表，不再拿整组取值逐个做包含（ADMIN-US-262 的 Edge 预算）', async () => {
+    const entity = { namespace: 'public', entity: 'Price' };
+    const skus = Array.from({ length: 33 }, (_, index) => `S-${index}`);
+    const stored = (entityId: string, sku: unknown) => ({ ...entity, entity_id: entityId, fields: { sku } });
+    const many = new FakePool().answer('fields -> $6::text = ANY', [stored('p1', 'S-3'), stored('p2', 'S-4')]);
+    const found = await within(many, store => store.findRecords(prices, entity, 'sku', skus));
+    expect(found.map(record => record.entityId)).toEqual(['p1', 'p2']);
+    expect(many.statements('fields @>')).toEqual([]);
+    const [asked] = many.statements('FROM rx_team.records');
+    expect(asked.values).toEqual(['acme', 'prices', 'public', 'Price', skus.map(sku => JSON.stringify(sku)), 'sku']);
+
+    // 日期另按前缀取候选，也只查哈希表；取回来的照样按规范化的取值筛
+    const days = Array.from({ length: 33 }, (_, index) => new Date(Date.UTC(2026, 0, index + 1)).toISOString());
+    const dates = new FakePool().answer('left(fields ->> $6::text, 10) = ANY ($7::text[])', [
+      { ...entity, entity_id: 'p3', fields: { launch: '2026-01-01T08:00:00+08:00' } },
+      { ...entity, entity_id: 'p4', fields: { launch: '2026-01-01T08:00:00' } }
+    ]);
+    const launched = await within(dates, store => store.findRecords(prices, entity, 'launch', days, 'date'));
+    expect(launched.map(record => record.entityId)).toEqual(['p3']);
+    expect(dates.statements('fields @>')).toEqual([]);
+
+    // 三十二个以内照旧按包含走 `records_fields` 索引：只改了几条的分支不扫整个实体；重复的取值只算一个
+    const few = new FakePool();
+    await within(few, store => store.findRecords(prices, entity, 'sku', [...skus.slice(0, 32), ...skus.slice(0, 32)]));
+    expect(few.statements('fields @> ANY')[0].values[4]).toHaveLength(32);
+  });
+
   it('改主干内容、记合并、读 PR（锁行）与发通知的语句', async () => {
     const pool = new FakePool().answer('FROM rx_team.pulls', [
       {

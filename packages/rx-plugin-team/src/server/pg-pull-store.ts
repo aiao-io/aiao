@@ -52,6 +52,16 @@ import type {
 /** 一次清理至多删多少条过期回执。 */
 const sweepLimit = 100;
 
+/**
+ * 按字段的取值找记录时，至多几个取值按包含（`@>`）走 `records_fields` 索引，再多就按相等扫这个实体的行。
+ *
+ * @remarks
+ * 命令入口的角色受行级安全约束，`@>` 又不防泄漏，规划器因此看不到 `fields` 的统计，每个取值都按命中百分之一的行估：取值到几十个它就
+ * 认定整个实体都会命中，放弃索引改扫，并拿整组取值逐个对每一行做包含——耗时是改动数乘以实体的行数。按相等查时 PostgreSQL 把整组取值
+ * 建成一张哈希表，每行只查一次，耗时与取值的个数几乎无关。
+ */
+const indexedValueLimit = 32;
+
 type Row = Readonly<Record<string, unknown>>;
 
 const isoOf = (value: unknown): string => new Date(value as string | Date).toISOString();
@@ -337,24 +347,27 @@ class PgTeamStore extends PgCommitStore implements TeamPullStore {
     type?: TeamSchemaField['type']
   ): Promise<TeamRecord[]> {
     if (values.length === 0) return [];
-    // 给了取值类型（US-340）：布尔连同 0 / 1 一起按包含查；有确定时刻的日期文本另按前后一天的日期前缀取候选（时区写法千变万化，
-    // 包含查不全）。前缀这一支走不到 fields 的索引，只扫这个实体的行，只有声明唯一的日期字段才走到
-    const probe = teamUniqueProbesOf(type, values);
-    const probes = probe.values.map(value => JSON.stringify({ [field]: value }));
-    const scope = [partition.teamId, partition.appId, entity.namespace, entity.entity, probes];
-    const { rows } =
-      probe.days.length === 0 ?
-        await this.client.query(
-          `SELECT namespace, entity, entity_id, fields FROM rx_team.records
-       WHERE team_id = $1 AND app_id = $2 AND namespace = $3 AND entity = $4 AND fields @> ANY ($5::jsonb[])`,
-          scope
-        )
-      : await this.client.query(
-          `SELECT namespace, entity, entity_id, fields FROM rx_team.records
+    // 给了取值类型（US-340）：布尔连同 0 / 1 一起查；有确定时刻的日期文本另按前后一天的日期前缀取候选（时区写法千变万化，
+    // 按取值查不全）。前缀这一支走不到 fields 的索引，只扫这个实体的行，只有声明唯一的日期字段才走到
+    const { values: raw, days } = teamUniqueProbesOf(type, values);
+    const contained = new Set(raw.map(value => JSON.stringify({ [field]: value })));
+    const indexed = contained.size <= indexedValueLimit;
+    const probes = indexed ? [...contained] : [...new Set(raw.map(value => JSON.stringify(value)))];
+    const match = indexed ? 'fields @> ANY ($5::jsonb[])' : 'fields -> $6::text = ANY ($5::jsonb[])';
+    const { rows } = await this.client.query(
+      `SELECT namespace, entity, entity_id, fields FROM rx_team.records
        WHERE team_id = $1 AND app_id = $2 AND namespace = $3 AND entity = $4
-         AND (fields @> ANY ($5::jsonb[]) OR left(fields ->> $6::text, 10) = ANY ($7::text[]))`,
-          [...scope, field, probe.days]
-        );
+         AND ${days.length === 0 ? match : `(${match} OR left(fields ->> $6::text, 10) = ANY ($7::text[]))`}`,
+      [
+        partition.teamId,
+        partition.appId,
+        entity.namespace,
+        entity.entity,
+        probes,
+        ...(indexed && days.length === 0 ? [] : [field]),
+        ...(days.length === 0 ? [] : [days])
+      ]
+    );
     // 包含（@>）对数组与对象是部分匹配：按规范化（给了类型时先按类型归一）的 JSON 再筛一遍，只留取值相等的
     const keyOf = (value: unknown) => canonicalJson(teamUniqueValueOf(type, value));
     const wanted = new Set(values.map(keyOf));
