@@ -1,6 +1,7 @@
 /**
  * Admin 的守卫一处规则两处用（ADMIN-US-290 阶段 C，构建计划 C2、C4、T8）：从平台的形状加 Admin 附表翻出来的 `RuleState` 与引擎的
- * `Workspace` 在同一批场景上给出同样的守卫结果；守卫只读不写；守卫预检的第一个错误就是现行引擎的第一个错误。
+ * `Workspace` 在同一批场景上给出同样的守卫结果；守卫只读不写；守卫预检的第一个错误就是现行引擎的第一个错误。场景在内存里的整套服务端
+ * （`AdminTestStack`）上建出来，被拒的情形逐条经平台的命令入口与常设扩展再跑一遍。
  */
 import type { TeamCandidate, TeamPull, TeamReview } from '@aiao/rx-plugin-team';
 import { describe, expect, it } from 'vitest';
@@ -16,7 +17,8 @@ import {
 } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { MemoryWorkspace, seedMember } from './memory.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
+import { seedMember } from './memory.testing.js';
 import { quotaGuard } from './quota.js';
 import {
   acceptedChain,
@@ -44,11 +46,11 @@ const env = () => ({
   now: Date.UTC(2026, 11, 20),
   id: () => `0193c4e0-0000-7000-8000-${String(++serial).padStart(12, '0')}`
 });
-const run = (space: MemoryWorkspace, actor: Identity, command: object) =>
+const run = (space: AdminTestStack, actor: Identity, command: object) =>
   space.run(actor, { operationId: `op-${++serial}`, ...command } as Command, env());
 
 /** 在分支上接着提交一个版本：新增或改一条分类。 */
-async function push(space: MemoryWorkspace, actor: Identity, taskId: string, records: Records) {
+async function push(space: AdminTestStack, actor: Identity, taskId: string, records: Records) {
   const task = space.state.tasks[taskId];
   const before = (await space.records(actor)).records;
   const content = { ...before, ...records };
@@ -63,7 +65,7 @@ async function push(space: MemoryWorkspace, actor: Identity, taskId: string, rec
 }
 
 /** 一条有版本的分支。 */
-async function branch(space: MemoryWorkspace, actor: Identity, taskId: string, recordId: string) {
+async function branch(space: AdminTestStack, actor: Identity, taskId: string, recordId: string) {
   await run(space, actor, { type: 'task', id: taskId, name: taskId, expectedHead: space.state.head });
   await push(space, actor, taskId, { [recordId]: { entity: 'AssetCategory', fields: { name: `分类 ${recordId}` } } });
 }
@@ -71,8 +73,8 @@ async function branch(space: MemoryWorkspace, actor: Identity, taskId: string, r
 /**
  * 场景：甲的 ta 在审核中（带一条必须处理的讨论），丁的 tb 是草稿，甲的 tc 被乙退回修改后撤回，甲的 td 已合并；另有一名停用的成员。
  */
-async function scenario(): Promise<MemoryWorkspace> {
-  const space = MemoryWorkspace.create(
+async function scenario(): Promise<AdminTestStack> {
+  const space = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
@@ -166,7 +168,7 @@ async function scenario(): Promise<MemoryWorkspace> {
   return space;
 }
 
-/** 引擎的工作区翻成平台的形状加 Admin 的附表（{@link ruleStateOf} 的逆）。 */
+/** 工作台的状态翻成平台的形状加 Admin 的附表（{@link ruleStateOf} 的逆）。 */
 function sourcesOf(state: Workspace): RuleSources {
   const iso = (at: number) => new Date(at).toISOString();
   const valid = Object.values(state.members).filter(member => member.active && member.permissions.includes('read'));
@@ -287,7 +289,7 @@ function sourcesOf(state: Workspace): RuleSources {
   };
 }
 
-/** 引擎的工作区里守卫读的那一部分（成员只留有效的）。 */
+/** 工作台的状态里守卫读的那一部分（成员只留有效的）。 */
 function projection(state: Workspace): RuleState {
   const members = Object.fromEntries(
     Object.values(state.members)
@@ -552,8 +554,89 @@ const registered = { onMain: true, originOnMain: true };
 
 describe('RuleState 从平台的形状翻出来（T8）', () => {
   it('平台的工作台、引用、PR、候选、审核与成员加 Admin 的附表，翻出来就是引擎状态里守卫读的那一部分', async () => {
-    const space = await scenario();
-    expect(ruleStateOf(sourcesOf(space.state))).toEqual(projection(space.state));
+    const { state } = await scenario();
+    expect(ruleStateOf(sourcesOf(state))).toEqual(projection(state));
+    // 整套服务端的状态本身就由 `ruleStateOf()` 翻出来，不能只拿它核对自己：再按场景里的命令逐项写明它该是什么
+    const { root, head, tasks } = state;
+    const at = env().now;
+    const previews = Object.fromEntries(Object.values(state.candidates).map(({ id, prId }) => [prId, id]));
+    const request = { description: '', target: 'shared', revision: 0, candidateId: null, autoMerge: null };
+    const [d, a] = [previews['pd'], previews['pa']];
+    expect(state.prs).toEqual({
+      pd: {
+        ...request,
+        id: 'pd',
+        taskId: 'td',
+        authorId: 'jia',
+        title: 'd',
+        status: 'merged',
+        revision: 1,
+        candidateId: d,
+        subscribers: ['jia', 'yi']
+      },
+      pa: {
+        ...request,
+        id: 'pa',
+        taskId: 'ta',
+        authorId: 'jia',
+        title: 'a',
+        description: 'x',
+        status: 'review',
+        candidateId: a,
+        subscribers: ['jia']
+      },
+      pb: { ...request, id: 'pb', taskId: 'tb', authorId: 'ding', title: 'b', status: 'draft', subscribers: ['ding'] },
+      pc: {
+        ...request,
+        id: 'pc',
+        taskId: 'tc',
+        authorId: 'jia',
+        title: 'c',
+        status: 'closed',
+        revision: 1,
+        subscribers: ['jia', 'yi']
+      }
+    });
+    const preview = (prId: string, taskId: string, recordId: string, target: string) => ({
+      id: previews[prId],
+      prId,
+      base: root,
+      source: tasks[taskId].head,
+      target,
+      schemaVersion: 1,
+      policyVersion: 1,
+      resolutions: [],
+      conflicts: [],
+      checks: [],
+      actorId: 'jia',
+      at,
+      overrides: [],
+      changes: diffAssets({}, { [recordId]: { entity: 'AssetCategory', fields: { name: `分类 ${recordId}` } } })
+    });
+    expect(Object.values(state.candidates)).toEqual([
+      preview('pd', 'td', 'c-d', root),
+      preview('pa', 'ta', 'c-a', head),
+      preview('pc', 'tc', 'c-c', head)
+    ]);
+    const review = { id: expect.any(String), reviewerId: 'yi', stageId: '', generation: 1, revision: 1, at };
+    expect(state.reviews).toEqual([
+      { ...review, prId: 'pd', source: tasks['td'].head, candidateId: d, decision: 'approve', reason: '' },
+      {
+        ...review,
+        prId: 'pc',
+        source: tasks['tc'].head,
+        candidateId: null,
+        decision: 'request_changes',
+        reason: '改一下'
+      }
+    ]);
+    expect(state.policy).toEqual({
+      version: 1,
+      stages: [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }]
+    });
+    expect(Object.keys(state.threads)).toEqual(['th-1']);
+    expect(state.usage.versions).toBe(1);
+    expect(state.memberUsage).toMatchObject({ jia: { versions: 3 }, ding: { versions: 1 } });
   });
 
   it('附表缺行、分支没有头、阶段没有标识、清单版本对不上：直接报错，不补默认值', async () => {
