@@ -107,6 +107,23 @@ describe('扩展的拒绝（ext:）', () => {
       });
   });
 
+  it('不经 Admin 的客户端直接调用平台入口的两种拒绝：说明是词条，有英文（T15）', () => {
+    expect(replied(platform('invalid', { problem: 'ext:admin_meta' }, adminMessages.adminMeta), 'merge')).toEqual({
+      code: 'invalid',
+      message: '请求没有写明是哪一种 Admin 操作，或写的与它不符',
+      details: {}
+    });
+    expect(replied(platform('forbidden', { problem: 'ext:admin_path' }, adminMessages.adminPath), 'merge')).toEqual({
+      code: 'forbidden',
+      message: '这个操作不能直接向平台发送，请在工作台里进行',
+      details: {}
+    });
+    expect(collaborationEnglish).toMatchObject({
+      [adminMessages.adminMeta]: "The request doesn't say which Admin operation it is, or names one that doesn't match",
+      [adminMessages.adminPath]: "This operation can't be sent to the platform directly. Do it in the workbench"
+    });
+  });
+
   it('不认得的名字直接报错，不猜', () => {
     expect(() => replied(platform('state', { problem: 'ext:made_up' }), 'merge')).toThrow(/made_up/);
     expect(() => replied(platform('state', { problem: 'ext:toString' }), 'merge')).toThrow(/toString/);

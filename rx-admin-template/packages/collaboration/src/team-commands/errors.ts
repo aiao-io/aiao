@@ -149,6 +149,9 @@ export const adminMessages = {
   jsonMalformed: 'JSON 格式错误',
   jsonRequired: '需要 JSON 请求',
   requestMalformed: '请求格式错误',
+  // 扩展的 `ext:admin_meta` 与 `ext:admin_path`：只有不经 Admin 的客户端、直接调用平台入口的请求才遇到（构建计划 X6）
+  adminMeta: '请求没有写明是哪一种 Admin 操作，或写的与它不符',
+  adminPath: '这个操作不能直接向平台发送，请在工作台里进行',
   sessionExpired: sessionExpiredMessage,
   network: '网络中断：没有收到服务端的回应，可以按原请求重试',
   unavailable: '服务暂时不可用，请稍后按原请求重试',

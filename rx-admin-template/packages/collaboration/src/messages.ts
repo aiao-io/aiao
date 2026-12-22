@@ -1299,6 +1299,10 @@ export const collaborationEnglish: Record<string, string> = {
   '第 {v0} 批，共 {v1} 批': 'Batch {v0} of {v1}',
   数据模式只由部署登记: 'The data schema is registered only by the deployment',
   '回执缺少 Admin 结果': 'The receipt is missing the Admin result',
+  '请求没有写明是哪一种 Admin 操作，或写的与它不符':
+    "The request doesn't say which Admin operation it is, or names one that doesn't match",
+  '这个操作不能直接向平台发送，请在工作台里进行':
+    "This operation can't be sent to the platform directly. Do it in the workbench",
   工作台不存在: 'Workbench not found',
   '工作台已登记这个编号的数据模式，内容与这份清单不同':
     'The workbench already has this data schema version registered with different content',
