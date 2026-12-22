@@ -49,6 +49,7 @@ import { signalOf } from './schema-deploy.js';
 import { settleAudit, settleNotices } from './settle.js';
 import { broadcastOf } from './signal.js';
 import { stateChanges } from './state-changes.js';
+import { RetryCommand } from './store.js';
 import type { AdminAppStore, AdminCommandStore, QuotaMiss } from './team-app-store.js';
 import { adminRefusal, guarded } from './team-errors.js';
 import { candidatesOf, mergesOf, reviewsOf, stepsOf } from './team-events.js';
@@ -332,7 +333,10 @@ async function reloadedState(
   // 写下之后不变，上万条变更不必为重读再抄一遍（同 settlingCopyOf）
   Object.assign(loader.state.candidates, before.candidates);
   await loader.prs(ids.prIds);
-  if (command.type === 'upload') await loader.task(command.taskId, 'none');
+  if (command.type === 'upload') {
+    await loader.task(command.taskId, 'none');
+    await loader.taskPrs([command.taskId]);
+  }
   await loader.candidates(ids.candidateIds);
   await loader.reviewsFor(ids.reviewPrIds);
   await loader.threads(ids.threadIds);
@@ -779,6 +783,21 @@ export function settlingCopyOf(after: Workspace): Workspace {
 }
 
 /**
+ * 推送写完 `pull_meta` 之后重读到的变更请求，条数与状态都同推送之前读到的，否则整笔重来，不按过时的状态拼结果与通知。推送只锁名下审核中的那
+ * 一条变更请求行：读过之后草稿进入了审核中时，推送等在 `pull_meta` 上、等到了才看得见，下一次平台锁住它、当场重算预览。写过 `pull_meta` 之后，
+ * 没在审核的那几条也改不了状态：改状态的命令都要按修订号比较交换这一行。
+ */
+function demandSamePulls(before: Workspace, after: Workspace, command: FinishedCommand): void {
+  if (command.type !== 'upload') return;
+  const statusOf = ({ prs }: Workspace) =>
+    Object.values(prs)
+      .filter(pr => pr.taskId === command.taskId)
+      .map(pr => `${pr.id}|${pr.status}`)
+      .sort();
+  if (statusOf(before).join() !== statusOf(after).join()) throw new RetryCommand('PRs of the task changed');
+}
+
+/**
  * 推送的配额按重读的状态再判一次，上限取这一次的：守卫读过之后配额改小了、或别人先推送过的，以重读的为准。推送不持有团队行，守卫读到的可能
  * 已经过时；其后到版本行锁住之前再变的，由按上限条件的累加兜住。
  */
@@ -812,6 +831,7 @@ export async function finishCommand(context: FinishContext, input: FinishInput):
   const threadIds = [...reopened.values()].flat();
   const loader = app.loader(partition, reloadScope(before, command, reloadedIds(before, events, threadIds)));
   const after = await reloadedState(loader, before, command, events, threadIds);
+  demandSamePulls(before, after, command);
   judgeQuota(input, after, userId);
   const next = settlingCopyOf(after);
   reopenThreadsIn(next, reopened);

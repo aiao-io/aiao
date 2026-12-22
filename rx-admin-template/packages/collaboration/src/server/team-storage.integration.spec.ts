@@ -1401,6 +1401,28 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     });
   });
 
+  it('推送判过配额之后、收尾之前配额改小了并先提交：按重读的配额判，以 limit 被拒，什么都不留下', async () => {
+    const bench = await raceBench('quota');
+    await registered(bench, 'full');
+    const push = await pushOf(bench, 'full');
+    const before = [await headOf(bench, 'tasks/full'), await revisionOf(bench)];
+    const point: PausePoint = {
+      at: 'BEFORE INSERT ON rx_team.commits',
+      when: `NEW.team_id = '${bench.partition.teamId}' AND NEW.commit_id = '${push.commits[0].commitId}'`
+    };
+    await withPause(db.pool, point, async pause => {
+      const pushing = bench.platform(editor, push);
+      await pause.parked(pushing);
+      await db.pool.query('UPDATE admin_private.workspaces SET quota_versions = 1 WHERE team_id = $1 AND app_id = $2', [
+        bench.partition.teamId,
+        bench.partition.appId
+      ]);
+      await pause.release();
+      await expect(pushing).rejects.toMatchObject({ code: 'limit', details: { item: 'member-versions', used: 1 } });
+    });
+    expect([await headOf(bench, 'tasks/full'), await revisionOf(bench)]).toEqual(before);
+  });
+
   it('推送与合并并发：都等在变更请求那一行上；推送先到时合并以 stale 被拒，合并先到时推送以 state 被拒、分支头不动', async () => {
     const bench = await raceBench('push');
     const outdated = await approved(bench, 'first');
@@ -1701,7 +1723,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    * 已有的语句，要么说明为什么非多不可再改这里。同一种命令在这段生命周期里有几种走法，按最多的那一次写。
    */
   const statementLimits: Readonly<Record<string, number>> = {
-    upload: 67,
+    upload: 45,
     pr: 22,
     submit: 35,
     merge_branch: 69,

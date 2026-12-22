@@ -41,6 +41,8 @@ import {
 export interface SnapshotScope {
   /** 命令写明的分支，或它写明的变更请求的来源分支：读它的登记、状态与头，连同名下的全部变更请求 */
   readonly taskId?: string;
+  /** 另一种读法，不与 `taskId` 同时给：只读这条分支的登记、状态与头，名下的变更请求只读标识 */
+  readonly branch?: string;
   /** 连来源链上的各条分支一起读，至多到来源链的深度上限 */
   readonly lineage?: boolean;
   /** 另按标识读的变更请求；不存在的也算读过 */
@@ -101,6 +103,7 @@ interface SnapshotRow {
   readonly states?: readonly StateEntry[];
   readonly successors?: readonly { readonly id: string; readonly of: string }[];
   readonly heads?: readonly { readonly ref: string; readonly head: string }[];
+  readonly pull_ids?: readonly string[];
   readonly pulls?: readonly PullEntry[];
   readonly pull_meta?: readonly PullMetaEntry[];
   readonly reviews?: readonly ReviewEntry[];
@@ -259,7 +262,8 @@ class SnapshotQuery {
   constructor({ teamId, appId }: TeamCommitPartition, scope: SnapshotScope) {
     this.#params = [teamId, appId];
     this.#columns = workbenchColumns(scope.known);
-    const { taskId } = scope;
+    const { taskId, branch } = scope;
+    if (branch !== undefined) this.#branchOnly(branch);
     // 来源链的写法固定用 $3、$4：分支最先
     const refs = taskId === undefined ? null : this.#branches(taskId, scope.lineage === true);
     const pulls = this.#pulls(refs, scope);
@@ -280,6 +284,15 @@ class SnapshotQuery {
   }
   #list(ids: readonly string[]): string {
     return `${this.#add([...ids])}::text[]`;
+  }
+
+  /** 只有这条分支，与名下变更请求的标识。 */
+  #branchOnly(taskId: string): void {
+    const id = this.#add(taskId);
+    Object.assign(this.#columns, taskColumns(`ARRAY[${id}::text]`, `ARRAY['tasks/' || ${id}::text]`), {
+      pull_ids: `(SELECT coalesce(json_agg(p.pull_id), '[]'::json) FROM rx_team.pulls p
+    WHERE p.team_id = $1 AND p.app_id = $2 AND p.source_ref = 'tasks/' || ${id}::text)`
+    });
   }
 
   /** 这条分支，或连同来源链上的各条；交回它们的引用。 */
@@ -409,7 +422,11 @@ class Snapshot {
   }
   /** 这条分支连同名下的变更请求读过了：命令写明的那条，或它来源链上的。 */
   hasBranch(taskId: string): boolean {
-    return taskId === this.#scope.taskId || this.#tasks.has(taskId);
+    return taskId === this.#scope.taskId || (this.#scope.branch === undefined && this.#tasks.has(taskId));
+  }
+  /** 这条分支的登记、状态与头读过了。 */
+  hasTask(taskId: string): boolean {
+    return taskId === this.#scope.branch || this.hasBranch(taskId);
   }
   /** 分支的一行，不带被谁接替；没有引用（或没有登记）为 `null`。 */
   taskRow(taskId: string): TaskRow | null {
@@ -439,6 +456,10 @@ class Snapshot {
   pull(prId: string): PullRequest | undefined {
     const pull = this.#pulls.get(prId);
     return pull && pullRequestOf(pull, side(this.#pullMeta, prId, 'pull'));
+  }
+  /** 只读标识的那条分支名下各条变更请求的标识，升序；没有这样读过为 `null`。 */
+  pullIdsOf(taskId: string): string[] | null {
+    return taskId === this.#scope.branch ? [...(this.#row.pull_ids ?? [])].sort() : null;
   }
   /** 几条分支名下各条变更请求的标识，升序。 */
   pullsOf(taskIds: readonly string[]): string[] {
@@ -605,6 +626,8 @@ export class SnapshotLoader implements HookWorkspaceLoader {
   }
 
   async taskPrIds(taskId: string): Promise<string[]> {
+    const listed = this.#found?.pullIdsOf(taskId) ?? null;
+    if (listed !== null) return listed;
     return this.#found?.hasBranch(taskId) === true ? this.#found.pullsOf([taskId]) : this.#inner.taskPrIds(taskId);
   }
   async prs(ids: readonly string[]): Promise<void> {
@@ -630,7 +653,7 @@ export class SnapshotLoader implements HookWorkspaceLoader {
   }
   async task(id: string, lock: RefLock): Promise<void> {
     const found = this.#found;
-    if (found === null || lock !== 'none' || !found.hasBranch(id)) return this.#inner.task(id, lock);
+    if (found === null || lock !== 'none' || !found.hasTask(id)) return this.#inner.task(id, lock);
     const task = found.task(id);
     if (task !== null) this.state.tasks[id] = task;
   }

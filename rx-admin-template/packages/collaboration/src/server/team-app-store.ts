@@ -205,6 +205,12 @@ export interface TxScratch {
  */
 export const freshScratch = (): TxScratch => ({ before: null, rules: null });
 
+/** 一条分支与它所在的工作台，见 {@link AdminCommandStore.branchState}。 */
+export interface BranchState {
+  readonly state: Workspace;
+  readonly pullIds: readonly string[];
+}
+
 /**
  * 钩子承担整条命令时用的 Admin 存储（ADMIN-US-290 阶段 E2，构建计划 §3.3、X20、X27）：在 {@link AdminAppStore} 之上加引擎用的加载器与
  * 写回、`pull_meta` 的原子写法（不先读再整行写，并发的订阅不会被写丢）、通知与审计、版本行与广播。
@@ -225,6 +231,14 @@ export interface AdminCommandStore extends AdminAppStore {
    * @returns 局部状态为空的新加载器
    */
   loader(partition: TeamCommitPartition, scope?: SnapshotScope): HookWorkspaceLoader;
+  /**
+   * 工作台、成员与用量，连同一条分支的登记行、头与名下变更请求的标识：推送先按它判，判过了、名下又有变更请求时才去读它们。PostgreSQL 上一条语句。
+   *
+   * @param partition - 分区
+   * @param taskId - 分支；没有登记时局部状态里没有它
+   * @returns 局部状态（不含变更请求）与名下全部变更请求的标识；工作台没有初始化为 `null`
+   */
+  branchState(partition: TeamCommitPartition, taskId: string): Promise<BranchState | null>;
   /**
    * Admin 专属命令的写回（自带版本行与广播，不再另调 {@link AdminCommandStore.bumpVersion}）。
    *
@@ -857,6 +871,10 @@ class MemoryAdminStore implements AdminCommandStore {
     return new MemoryWorkspaceLoader(partition, this.#state, this.#reads, this, this.#mode);
   }
 
+  branchState(partition: TeamCommitPartition, taskId: string) {
+    return branchStateOf(this.loader(partition), taskId);
+  }
+
   writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {
     return new MemoryWorkspaceWriter(partition, this.#state, this, context);
   }
@@ -1136,6 +1154,13 @@ function taskRowOf(row: Omit<TaskRow, 'head'> & { succeeded_by: string | null })
   };
 }
 
+/** 读工作台与一条分支（{@link AdminCommandStore.branchState}）。 */
+async function branchStateOf(loader: HookWorkspaceLoader, taskId: string): Promise<BranchState | null> {
+  if (!(await loader.workbench())) return null;
+  await loader.task(taskId, 'none');
+  return { state: loader.state, pullIds: await loader.taskPrIds(taskId) };
+}
+
 /**
  * 一个事务里的 PostgreSQL Admin 存储：每个方法一两条语句，读写 Admin 自己的表（分支登记与状态、成员份额、讨论、版本行与变更日志）与
  * 阶段 C 的附表（`pull_meta`、`candidate_meta`、`review_meta`、`schema_meta`）。缺了按设计必在的行（工作区没有版本行、主干没有根、给
@@ -1154,6 +1179,10 @@ class PgAdminStore implements AdminCommandStore {
     const loader = new PgWorkspaceLoader(this.#sql, partition.teamId, partition.appId);
     if (scope === undefined) return loader;
     return new SnapshotLoader(this.#sql, partition, scope, loader, version => this.schema(partition, version));
+  }
+
+  branchState(partition: TeamCommitPartition, taskId: string) {
+    return branchStateOf(this.loader(partition, { branch: taskId }), taskId);
   }
 
   writer(partition: TeamCommitPartition, context: WriterContext): HookWorkspaceWriter {
@@ -1306,22 +1335,25 @@ class PgAdminStore implements AdminCommandStore {
   }
 
   async registerTask(partition: TeamCommitPartition, task: TeamTaskRow) {
-    const scope = [partition.teamId, partition.appId, task.id];
-    // 分支表的插入后触发器写下初始状态行（名称与所有者），这里再按登记时的整行写可变状态
+    // 登记行与登记时的整行可变状态一条语句写下：外键在语句结束时才核对，分支表的插入后触发器看到状态行已经在，不再写初始的那一行
     await this.#sql.query(
-      `INSERT INTO admin_private.tasks (team_id, app_id, id, name, owner_id, base, origin_task_id, succeeded_from, origin_base)
+      `WITH state AS (
+         INSERT INTO admin_private.task_states (team_id, app_id, task_id, name, owner_id, archived_at, deleted_at, revision,
+           changed_at, changed_by, past_owners, version_authors, transfer_to, transfer_by, transfer_at)
+         VALUES ($1, $2, $3, $4, $5, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+       )
+       INSERT INTO admin_private.tasks (team_id, app_id, id, name, owner_id, base, origin_task_id, succeeded_from, origin_base)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [...scope, task.name, task.ownerId, task.base, task.originTaskId, task.succeededFrom, task.originBase]
-    );
-    await this.#sql.query(
-      `UPDATE admin_private.task_states SET name = $4, owner_id = $5, archived_at = $6, deleted_at = $7, revision = $8,
-         changed_at = $9, changed_by = $10, past_owners = $11, version_authors = $12, transfer_to = $13, transfer_by = $14,
-         transfer_at = $15
-       WHERE team_id = $1 AND app_id = $2 AND task_id = $3`,
       [
-        ...scope,
+        partition.teamId,
+        partition.appId,
+        task.id,
         task.name,
         task.ownerId,
+        task.base,
+        task.originTaskId,
+        task.succeededFrom,
+        task.originBase,
         task.archivedAt,
         task.deletedAt,
         task.stateRevision,

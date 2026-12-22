@@ -9,7 +9,6 @@ import {
   deployTeamSchema,
   teamExtensionOutputLimit,
   type TeamCommitPartition,
-  type TeamHookReads,
   type TeamServerExtension
 } from '@aiao/rx-plugin-team/server';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
@@ -78,22 +77,18 @@ interface Watched {
 }
 /** 什么都还没发生。 */
 const quiet = (): Watched => ({ writes: [], failure: null, race: null, late: [], promoted: [], moved: null });
-/** 等到 `pull_meta` 之后，`promoted` 里的草稿读出来已在审核中。 */
-const promotedReads = (reads: TeamHookReads, watched: Watched): TeamHookReads =>
-  new Proxy(reads, {
-    get: (target, name) => {
-      if (name !== 'readPull') {
-        const value: unknown = Reflect.get(target, name, target);
-        return typeof value === 'function' ? (value.bind(target) as unknown) : value;
-      }
-      return async (partition: TeamCommitPartition, pullId: string) => {
-        const pull = await target.readPull(partition, pullId);
-        const visible = watched.promoted.includes(pullId) && watched.writes.includes('bumpPullMeta');
-        return pull !== null && visible ? { ...pull, draft: false } : pull;
-      };
-    }
-  });
-/** 共享锁住来源分支之后读到的头换成 `moved`；取过这把锁记进 `writes`。 */
+/** 等到 `pull_meta` 之后重读这条分支：名下多出 `late`，`promoted` 里的草稿已在审核中。 */
+const lateReads = (loader: ReturnType<AdminCommandStore['loader']>, watched: Watched) => {
+  const taskPrs = loader.taskPrs.bind(loader);
+  loader.taskPrs = async taskIds => {
+    await taskPrs(taskIds);
+    if (!watched.writes.includes('bumpPullMeta')) return;
+    const { prs } = loader.state;
+    for (const id of watched.late) prs[id] = { ...Object.values(prs)[0], id };
+    for (const id of watched.promoted) prs[id].status = 'review';
+  };
+};
+/** 共享锁住来源分支之后读到的头换成 `moved`；取过这把锁记进 `writes`。另见 {@link lateReads}。 */
 const movedLoader = (app: AdminCommandStore, watched: Watched) => (partition: TeamCommitPartition) => {
   const loader = app.loader(partition);
   const task = loader.task.bind(loader);
@@ -103,6 +98,7 @@ const movedLoader = (app: AdminCommandStore, watched: Watched) => (partition: Te
     watched.writes.push('task(share)');
     if (watched.moved !== null) loader.state.tasks[id].head = watched.moved;
   };
+  lateReads(loader, watched);
   return loader;
 };
 /** 扩展原样，另把 `afterCommand` 里的写按先后记下来；收尾的 `writeFinish()` 拆成它的定义 {@link writeInSteps}，里面的每一样照样记着。 */
@@ -116,11 +112,6 @@ const watching =
         get: (target, name, recording: AdminCommandStore) => {
           if (name === 'writeFinish')
             return (...args: Parameters<AdminCommandStore['writeFinish']>) => writeInSteps(recording, ...args);
-          if (name === 'pullIdsOf')
-            return async (partition: TeamCommitPartition, ref: string) => [
-              ...(await target.pullIdsOf(partition, ref)),
-              ...watched.late
-            ];
           if (name === 'loader') return movedLoader(target, watched);
           const value: unknown = Reflect.get(target, name, target);
           if (typeof value !== 'function') return value;
@@ -130,8 +121,7 @@ const watching =
           };
         }
       });
-      const reads = promotedReads(context.reads, watched);
-      const done = Promise.resolve(extension.afterCommand?.({ ...context, app, reads }, event));
+      const done = Promise.resolve(extension.afterCommand?.({ ...context, app }, event));
       done.catch((error: unknown) => (watched.failure = error));
       return done;
     }

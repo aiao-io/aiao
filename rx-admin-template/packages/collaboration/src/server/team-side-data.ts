@@ -115,13 +115,9 @@ const uploadTouches = (
   }));
 
 /** 一条命令对 `pull_meta` 的全部改动，按变更请求标识的先后（取锁的先后）。 */
-async function touchesOf(
-  { app, partition }: TeamCommandHookContext<AdminAppStore>,
-  event: TeamCommandEvent
-): Promise<PullTouch[]> {
+async function touchesOf(facts: HookFacts, event: TeamCommandEvent): Promise<PullTouch[]> {
   const byId = (a: PullTouch, b: PullTouch) => (a.pullId < b.pullId ? -1 : 1);
-  if (event.command === 'upload')
-    return uploadTouches(await app.pullIdsOf(partition, event.input.ref), event).sort(byId);
+  if (event.command === 'upload') return uploadTouches(await facts.pulls(event.input.ref), event).sort(byId);
   const touches = new Map<string, PullTouch>();
   const touch = (step: PullStep) => touches.set(step.pullId, joined(touches.get(step.pullId), step));
   // 转到它已经在的状态：平台一步都没有，Admin 照样加一、清掉预览（与命令入口现行的相同）
@@ -254,10 +250,12 @@ async function uploaded(
       stateChangedAt: null,
       stateChangedBy: null,
       pastOwners: [userId],
-      versionAuthors: [],
+      versionAuthors: [userId],
       transfer: null
     });
-  await app.addVersionAuthor(partition, upload.taskId, userId);
+  // 版本作者只增不减，推送又持有分支的引用：读到时已经是的不用再写
+  else if (!(await facts.task(upload.taskId)).versionAuthors.includes(userId))
+    await app.addVersionAuthor(partition, upload.taskId, userId);
   const usage = await facts.usage(userId);
   // 权威的一次在最后：按这时的上限条件累加，并发的写入先提交、越线时整笔拒绝（同 Admin 专属命令的写回）
   accrued.cap = guarded(() => quotaGuard(usage, userId, step.fresh, quota));
@@ -319,9 +317,9 @@ export async function writeSideData(
   event: TeamCommandEvent,
   writePulls: (touches: readonly PullTouch[]) => Promise<void>
 ): Promise<SideData> {
-  const { context } = scope;
+  const { context, facts } = scope;
   await refreshGuard(scope, event);
-  await writePulls(await touchesOf(context, event));
+  await writePulls(await touchesOf(facts, event));
   const accrued = noUsage();
   for (const step of stepsOf(event)) {
     if (step.command === 'upload') await uploaded(scope, accrued, step);

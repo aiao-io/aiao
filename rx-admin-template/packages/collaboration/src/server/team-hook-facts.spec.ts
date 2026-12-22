@@ -57,6 +57,12 @@ vi.mock(import('./team-hook-facts.js'), async original => {
           task => ({ ...task, head: undefined })
         ),
       head: ref => same('head', facts => facts.head(ref)),
+      pulls: ref =>
+        same(
+          'pulls',
+          facts => facts.pulls(ref),
+          ids => ids.toSorted()
+        ),
       threads: id => same('threads', facts => facts.threads(id)),
       schema: version => same('schema', facts => facts.schema(version)),
       usage: userId =>
@@ -192,7 +198,7 @@ describe('从守卫读过的状态里取的事实，与另去读一遍的相同'
     await thread('t-1', 'pr-a', 'x');
     await resolve('t-1');
     await push('a', { x: category('显示屏') });
-    expect(taken()).toEqual(['schema', 'task', 'threads', 'usage']);
+    expect(taken()).toEqual(['pulls', 'schema', 'task', 'threads', 'usage']);
     expect(space.state.threads['t-1'].resolved).toBe(false);
     await send(owner, { type: 'candidate', ...revised('pr-a'), resolutions: [] });
     expect(taken()).toEqual(['schema', 'task', 'threads']);

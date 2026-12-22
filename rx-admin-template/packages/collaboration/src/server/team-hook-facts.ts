@@ -28,6 +28,8 @@ export interface HookFacts {
   task(taskId: string): Promise<TeamTaskRow>;
   /** 分支此刻的头；没有引用为 `null` */
   head(sourceRef: string): Promise<string | null>;
+  /** 分支名下全部变更请求（任何状态）的标识 */
+  pulls(sourceRef: string): Promise<readonly string[]>;
   /** 一条变更请求上的全部讨论，按创建的先后 */
   threads(pullId: string): Promise<readonly Thread[]>;
   /** 工作台当前的数据模式清单；`version` 是刚生成或正要合并的预览绑定的那一版，就是当前的 */
@@ -67,6 +69,7 @@ export function storedFacts({ app, reads, partition }: FactsContext): HookFacts 
   return {
     task: taskId => taskOf(app, partition, taskId),
     head: sourceRef => reads.readHead(partition, sourceRef),
+    pulls: sourceRef => app.pullIdsOf(partition, sourceRef),
     threads: pullId => app.threads(partition, [pullId]),
     schema: () => schemaOf(app, reads, partition),
     usage: async userId => {
@@ -103,6 +106,11 @@ export function guardedFacts(context: FactsContext, { before, lineage }: TxScrat
   return {
     task: async taskId => taskIn(taskId) ?? stored.task(taskId),
     head: async sourceRef => taskIn(branchOf(sourceRef))?.head ?? stored.head(sourceRef),
+    // 只有推送问自己的那条分支：名下的都读过，其间多出来的由收尾重读之后核对
+    pulls: async sourceRef =>
+      Object.values(before.prs)
+        .filter(pr => pr.taskId === branchOf(sourceRef))
+        .map(pr => pr.id),
     // 守卫读过要重算预览的那条变更请求的全部讨论；这条命令新建的还没有讨论
     threads: async pullId => Object.values(before.threads).filter(thread => thread.prId === pullId),
     schema: async version => (version === before.schemaVersion ? before.schema : stored.schema(version)),

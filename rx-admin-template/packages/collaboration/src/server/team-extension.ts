@@ -26,7 +26,8 @@ import type {
   TeamMemberState,
   TeamPullHookContext,
   TeamPullStatusView,
-  TeamServerExtension
+  TeamServerExtension,
+  TeamTaskChain
 } from '@aiao/rx-plugin-team/server';
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { lineageBlockers, lineageLimit, lineageOf, lineageTooLong } from '../approval.js';
@@ -46,7 +47,7 @@ import { editTask } from './access.js';
 import { demandUploadFields } from './input.js';
 import { quotaGuard } from './quota.js';
 import { RetryCommand } from './store.js';
-import type { AdminAppStore, AdminCommandStore, GuardedRequest, LineageFacts } from './team-app-store.js';
+import type { AdminAppStore, AdminCommandStore, BranchState, GuardedRequest, LineageFacts } from './team-app-store.js';
 import { adminChecksOf } from './team-checks.js';
 import { adminRefusal, guarded } from './team-errors.js';
 import { stepsOf } from './team-events.js';
@@ -54,15 +55,7 @@ import { finishCommand, storedListLimit } from './team-finish.js';
 import { guardPullCommand, rulesOf, uploadFingerprintOf } from './team-guards.js';
 import { touchedKeys, trunkSeqOf } from './team-history.js';
 import { fullStore, guardedFacts, storedFacts, type HookFacts } from './team-hook-facts.js';
-import {
-  adminUploadOf,
-  branchOf,
-  schemaOf,
-  taskOf,
-  workbenchOf,
-  type AdminUpload,
-  type UploadRuleReads
-} from './team-hook-reads.js';
+import { adminUploadOf, branchOf, taskOf, type AdminUpload, type UploadRuleReads } from './team-hook-reads.js';
 import { adminRecordsOf } from './team-keys.js';
 import {
   acceptedChain,
@@ -70,13 +63,12 @@ import {
   assertOpen,
   declaredOrigin,
   mergeMessage,
-  pullStatusOf,
   registrationGuards,
   uploadHeadGuards,
   uploadTaskGuards,
   type RegistrationFacts
 } from './team-rules.js';
-import { revisePulls, writeSideData, type PullTouch, type SideDataOptions } from './team-side-data.js';
+import { revisePulls, writeSideData, type SideDataOptions } from './team-side-data.js';
 
 /** {@link adminTeamExtension} 的选项：部署级的配额设置与部署注入的特殊业务检查。 */
 export type AdminExtensionOptions = SideDataOptions;
@@ -137,7 +129,7 @@ async function registrationFactsOf(
 }
 
 /** 平台上传里的首次登记两项，见 {@link registrationFactsOf}。 */
-const registrationFacts = (reads: TeamHookReads, partition: TeamCommitPartition, upload: AdminUpload) =>
+const registrationFacts = (reads: UploadRuleReads, partition: TeamCommitPartition, upload: AdminUpload) =>
   registrationFactsOf(
     reads,
     partition,
@@ -205,19 +197,42 @@ async function chainFacts(
   }
 }
 
-/** 上传的守卫、配额与版本链，按 F5 的先后（见文件说明）；`upload` 是翻好的命令，字段规则已核对过。 */
+/**
+ * 版本自己就在主干上时，从它往回走一步也不用走，读几步交回的都一样：首次推送核对起点时读过，核对版本链时不再读一次。
+ *
+ * @param reads - 平台的读取
+ * @returns 同样的读取，只在一次核对里用
+ */
+function rememberTrunk(reads: UploadRuleReads): UploadRuleReads {
+  const known = new Map<string, TeamTaskChain>();
+  return {
+    ...reads,
+    readTaskChain: async (partition, commitId, limit) => {
+      const chain = known.get(commitId) ?? (await reads.readTaskChain(partition, commitId, limit));
+      if (chain.kind === 'mainline' && chain.base === commitId) known.set(commitId, chain);
+      return chain;
+    }
+  };
+}
+
+/**
+ * 上传的守卫、配额与版本链，按 F5 的先后（见文件说明）；`upload` 是翻好的命令，字段规则已核对过；`before` 是推送之前读到的工作台、用量与这条
+ * 分支。
+ */
 async function uploadRules(
   options: AdminExtensionOptions,
   context: UploadContext<AdminAppStore>,
-  upload: AdminUpload
+  upload: AdminUpload,
+  before: Workspace
 ): Promise<void> {
-  const { app, reads, partition, userId, current } = context;
-  const [row] = await app.tasks(partition, [upload.taskId]);
-  if (row !== undefined && current === null) throw new Error(`branch ${upload.taskId} is registered without a ref`);
-  const tasks = row === undefined || current === null ? {} : { [row.id]: { ...row, head: current.head } };
+  const { partition, userId, current } = context;
+  const row = Object.hasOwn(before.tasks, upload.taskId) ? before.tasks[upload.taskId] : null;
+  const reads = rememberTrunk(context.reads);
+  if (row !== null && current === null) throw new Error(`branch ${upload.taskId} is registered without a ref`);
+  const tasks = row === null || current === null ? {} : { [row.id]: { ...row, head: current.head } };
   const state = { members: { [userId]: writerOf(userId) }, tasks, prs: {} };
   const user = { id: userId, email: '', verified: true };
-  const facts = row === undefined ? await registrationFacts(reads, partition, upload) : {};
+  const facts = row === null ? await registrationFacts(reads, partition, upload) : {};
   guarded(() => {
     const task = uploadTaskGuards(state, user, upload);
     if (task === undefined) registrationGuards(upload, facts);
@@ -226,15 +241,31 @@ async function uploadRules(
   });
   // 已合并（压缩合并过）的分支（F5 第 7 步）先于配额与版本链判：放行，平台紧接着以 source_merged 拒（平台后续 P-E4）
   if (current?.squashedBy !== undefined) return;
-  await uploadChainRules(options, { app, reads, partition, userId }, upload);
+  await uploadChainRules(options, { reads, partition, userId }, upload, before);
 }
 
 /**
- * 平台的命令入口上推送之前：核对 `meta.admin`（X6）与 Admin 的字段规则（{@link demandUploadFields}），按规则判（{@link uploadRules}），再把
- * 推送之前的状态与翻好的命令留在这次尝试的暂存里，收尾据此算命令前后的差异。推送主干的根不是 Admin 的命令，都不做。
+ * 推送之前的状态：名下有变更请求时连同它们一起读，审核中的那条另有审核记录、讨论与讨论锚定的预览（当场重算预览要）。
+ */
+async function pushedState(
+  { app, partition, userId }: UploadContext<AdminCommandStore>,
+  upload: AdminUpload,
+  { state, pullIds }: BranchState
+): Promise<Workspace> {
+  if (pullIds.length === 0) return state;
+  const known = { root: state.root, schema: state.schema };
+  const loader = app.loader(partition, { taskId: upload.taskId, reviews: true, threads: 'open', known });
+  await loader.workbench();
+  return rulesOf(loader, upload, { id: userId });
+}
+
+/**
+ * 平台的命令入口上推送之前：核对 `meta.admin`（X6）与 Admin 的字段规则（{@link demandUploadFields}），读工作台与这条分支，按规则判
+ * （{@link uploadRules}），再把推送之前的状态（{@link pushedState}）与翻好的命令留在这次尝试的暂存里，写附表与收尾接着用。推送主干的根不是
+ * Admin 的命令，都不做。
  */
 async function guardUpload(options: AdminExtensionOptions, context: UploadContext<AdminCommandStore>): Promise<void> {
-  const { app, partition, userId, command, current, trunk } = context;
+  const { app, partition, command, current, trunk } = context;
   if (command.ref === trunk) return;
   const fingerprint = uploadFingerprintOf(command);
   const upload = adminUploadOf(command);
@@ -242,19 +273,18 @@ async function guardUpload(options: AdminExtensionOptions, context: UploadContex
   // 登记信息按请求里写的核对：翻好的那一份已经丢掉了多余的字段
   const register = command.meta?.['register'] ?? null;
   guarded(() => demandUploadFields({ operationId, taskId, register }, command.commits));
-  await uploadRules(options, context, upload);
+  const branch = await app.branchState(partition, taskId);
+  if (branch === null) throw new Error(`workbench ${partition.teamId}/${partition.appId} has no Admin row`);
+  await uploadRules(options, context, upload, branch.state);
   // 平台紧接着以 source_merged 拒绝，不会走到收尾
   if (current?.squashedBy !== undefined) return;
-  const loader = app.loader(partition);
-  if (!(await loader.workbench())) throw new Error(`workbench ${partition.teamId}/${partition.appId} has no Admin row`);
-  const state = await rulesOf(loader, upload, { id: userId });
+  const before = await pushedState(context, upload, branch);
   const request: GuardedRequest = { command: upload, fingerprint, revision: null };
-  Object.assign(app.scratch(), { before: state, rules: state, request });
+  Object.assign(app.scratch(), { before, rules: before, request });
 }
 
-/** {@link uploadChainRules} 读写的范围：Admin 存储、平台的读取、分区与上传者。 */
+/** {@link uploadChainRules} 读的范围：平台的读取、分区与上传者。 */
 interface UploadRuleScope {
-  readonly app: AdminAppStore;
   readonly reads: UploadRuleReads;
   readonly partition: TeamCommitPartition;
   readonly userId: string;
@@ -268,24 +298,19 @@ interface UploadRuleScope {
  * @param options - 部署级的配额设置
  * @param scope - 见 {@link UploadRuleScope}
  * @param upload - 预期的分支头（首次推送是声明的起点）与版本链
+ * @param before - 推送之前读到的工作台：清单、配额与用量
  */
 async function uploadChainRules(
   options: Pick<AdminExtensionOptions, 'quota'>,
-  scope: UploadRuleScope,
-  upload: { readonly expectedHead: string; readonly commits: Commit[] }
+  { reads, partition, userId }: UploadRuleScope,
+  upload: { readonly expectedHead: string; readonly commits: Commit[] },
+  before: Workspace
 ): Promise<void> {
-  const { app, reads, partition, userId } = scope;
   const user = { id: userId, email: '', verified: true };
-  const schema = await schemaOf(app, reads, partition);
+  const { schema } = before;
   const chain = await chainFacts(reads, partition, schema, upload.expectedHead, upload.commits);
   const fresh = upload.commits.filter(commit => !chain.existing.has(commit.commitId));
-  const workbench = await workbenchOf(app, partition);
-  const usage = {
-    quota: workbench.quota,
-    usage: workbench.usage,
-    memberUsage: { [userId]: await app.memberUsage(partition, userId) }
-  };
-  guarded(() => quotaGuard(usage, userId, fresh, options.quota));
+  guarded(() => quotaGuard(before, userId, fresh, options.quota));
   guarded(() => acceptedChain({ schema }, user, upload.expectedHead, upload.commits, chain));
 }
 
@@ -433,36 +458,13 @@ async function holdSource(
 }
 
 /**
- * 推送要改的变更请求与推送之前读到的对得上：读过之后又多了一条、或审核中的换了一条时整笔重来，不按过时的状态拼结果
- * 与通知。
+ * 平台当场重算了预览的就是推送之前读到的审核中的那一条：平台在取分支的锁之前先找它，其间换了一条时整笔重来。读过之后别的变更请求有没有变，
+ * 由收尾重读之后核对（`team-finish.ts`）。
  */
-function demandSamePulls(
-  before: Workspace,
-  event: Extract<TeamCommandEvent, { readonly command: 'upload' }>,
-  touches: readonly PullTouch[]
-): void {
+function demandRegenerated(before: Workspace, event: Extract<TeamCommandEvent, { readonly command: 'upload' }>): void {
   const taskId = branchOf(event.input.ref);
-  const known = Object.values(before.prs).filter(pr => pr.taskId === taskId);
-  const reviewing = known.find(pr => pr.status === 'review')?.id;
-  const same = touches.length === known.length && touches.every(({ pullId }) => known.some(pr => pr.id === pullId));
-  if (!same || event.regenerated?.pull.pullId !== reviewing) throw new RetryCommand('PRs of the task changed');
-}
-
-/**
- * 推送拿到这些变更请求的 `pull_meta` 之后，状态与推送之前读到的相同。推送只锁名下审核中的那一条变更请求行：读过之后草稿进入了审核中时，推送
- * 等在 `pull_meta` 上、等到了才看得见，整笔重来，下一次平台锁住它、当场重算预览。拿到之后，没在审核的那几条也改不了状态：改状态的命令都要按
- * 修订号比较交换这一行。
- */
-async function demandSameStatus(
-  { reads, partition }: Pick<TeamCommandHookContext<AdminCommandStore>, 'reads' | 'partition'>,
-  before: Workspace,
-  touches: readonly PullTouch[]
-): Promise<void> {
-  for (const { pullId } of touches) {
-    const pull = await reads.readPull(partition, pullId);
-    if (pull === null) throw new Error(`pull ${pullId} vanished`);
-    if (pullStatusOf(pull) !== before.prs[pullId].status) throw new RetryCommand('PRs of the task changed');
-  }
+  const reviewing = Object.values(before.prs).find(pr => pr.taskId === taskId && pr.status === 'review');
+  if (event.regenerated?.pull.pullId !== reviewing?.id) throw new RetryCommand('PRs of the task changed');
 }
 
 /**
@@ -483,11 +485,10 @@ async function finishOnPlatform(
   for (const step of stepsOf(event))
     if (step.command === 'create') await holdSource(context, before, branchOf(step.result.sourceRef));
   const facts = guardedFacts(context, context.app.scratch());
-  const { accrued, reopened } = await writeSideData({ options, context, facts }, event, async touches => {
-    if (event.command === 'upload') demandSamePulls(before, event, touches);
-    await revisePulls(context, touches, revision);
-    if (event.command === 'upload') await demandSameStatus(context, before, touches);
-  });
+  if (event.command === 'upload') demandRegenerated(before, event);
+  const { accrued, reopened } = await writeSideData({ options, context, facts }, event, touches =>
+    revisePulls(context, touches, revision)
+  );
   const { quota } = options;
   const input = { before, command, fingerprint, events: [event], reopened, accrued, quota };
   return { output: await finishCommand(context, input) };
