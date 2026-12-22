@@ -4,16 +4,14 @@ import { CollaborationError, type Command, type DataRow, type Identity, type Not
 import { protectionOf, stagesFor } from '../protection.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { initialProtection } from './bootstrap-task.js';
-import { execute } from './engine.js';
-import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
-import { broadcastOf } from './signal.js';
-import { stateChanges } from './state-changes.js';
+import { seedMember, setMember } from './memory.testing.js';
 
 /**
  * 主干保护的修改（ADMIN-US-243，契约 C10「修改保护级别」、C12「主干保护与一键合并」）：`policy` 命令的结果与审计带新旧两份配置，
  * 通知除操作者外的全体有效成员；修订变化后旧合并预览上的批准与合并被拒，改档与合并、批准按提交先后裁决；可信初始化的初始档。
- * 内存工作区里命令逐条执行，执行顺序就是提交顺序。
+ * 改档、送审、批准与合并都经内存里的整套服务端（`AdminTestStack`）的平台命令入口；命令逐条执行，执行顺序就是提交顺序。
  */
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
@@ -25,8 +23,8 @@ const viewer = person('viewer');
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
 
-function create(protection?: 'none' | 'review'): MemoryWorkspace {
-  return MemoryWorkspace.create(
+function create(protection?: 'none' | 'review'): AdminTestStack {
+  return AdminTestStack.create(
     {
       teamId: 'team',
       appId: 'assets',
@@ -39,7 +37,7 @@ function create(protection?: 'none' | 'review'): MemoryWorkspace {
     env()
   );
 }
-const act = (workspace: MemoryWorkspace, command: Record<string, unknown>, actor = admin) =>
+const act = (workspace: AdminTestStack, command: Record<string, unknown>, actor = admin) =>
   workspace.run(actor, { ...command, operationId: `operation-${++serial}` } as Command, env());
 /** 执行并返回错误码；没有抛错时返回 `none`。 */
 async function codeOf(work: () => Promise<unknown>): Promise<string> {
@@ -51,11 +49,11 @@ async function codeOf(work: () => Promise<unknown>): Promise<string> {
   return 'none';
 }
 /** 以某个角色预设加入（成员与邀请动作 ADMIN-US-290 阶段 M 起由平台执行，用例直接写成员行）。 */
-function join(workspace: MemoryWorkspace, member: Identity, role: RoleId): void {
+function join(workspace: AdminTestStack, member: Identity, role: RoleId): void {
   seedMember(workspace.state, member, rolePresets[role]);
 }
 /** 五个角色都在的工作台：管理员（初始管理员）、合并者、编辑者、审核者、只读成员。 */
-async function team(protection?: 'none' | 'review'): Promise<MemoryWorkspace> {
+async function team(protection?: 'none' | 'review'): Promise<AdminTestStack> {
   const workspace = create(protection);
   join(workspace, merger, 'merger');
   join(workspace, editor, 'editor');
@@ -65,7 +63,7 @@ async function team(protection?: 'none' | 'review'): Promise<MemoryWorkspace> {
 }
 const category = (name: string): DataRow => ({ entity: 'AssetCategory', fields: { name } });
 /** 编辑者在当前主干上建分支、推送一个版本、建变更请求、送审并生成合并预览；返回合并预览标识。 */
-async function request(workspace: MemoryWorkspace, id: string): Promise<string> {
+async function request(workspace: AdminTestStack, id: string): Promise<string> {
   const head = workspace.state.head;
   const before = (await workspace.records(admin)).records;
   await act(workspace, { type: 'task', id, name: id, expectedHead: head }, editor);
@@ -82,7 +80,7 @@ async function request(workspace: MemoryWorkspace, id: string): Promise<string> 
   return regenerate(workspace, id);
 }
 /** 分支所有者（作者，持有编辑权）重新生成合并预览；返回新的合并预览标识。 */
-async function regenerate(workspace: MemoryWorkspace, prId: string): Promise<string> {
+async function regenerate(workspace: AdminTestStack, prId: string): Promise<string> {
   const pr = workspace.state.prs[prId];
   const result = await act(
     workspace,
@@ -91,7 +89,7 @@ async function regenerate(workspace: MemoryWorkspace, prId: string): Promise<str
   );
   return String(result['candidateId']);
 }
-const review = (workspace: MemoryWorkspace, prId: string, candidateId: string, decision = 'approve') =>
+const review = (workspace: AdminTestStack, prId: string, candidateId: string, decision = 'approve') =>
   act(
     workspace,
     {
@@ -105,7 +103,7 @@ const review = (workspace: MemoryWorkspace, prId: string, candidateId: string, d
     },
     reviewer
   );
-const merge = (workspace: MemoryWorkspace, prId: string, candidateId: string) => {
+const merge = (workspace: AdminTestStack, prId: string, candidateId: string) => {
   const candidate = workspace.state.candidates[candidateId];
   return act(
     workspace,
@@ -113,13 +111,13 @@ const merge = (workspace: MemoryWorkspace, prId: string, candidateId: string) =>
     merger
   );
 };
-const policy = (workspace: MemoryWorkspace, stages: Stage[], actor = admin) =>
+const policy = (workspace: AdminTestStack, stages: Stage[], actor = admin) =>
   act(workspace, { type: 'policy', stages, expectedVersion: workspace.state.policy.version }, actor);
 const twoStages: Stage[] = [
   { id: 'first', name: '初审', minimum: 1, reviewers: [], after: [] },
   { id: 'second', name: '复核', minimum: 1, reviewers: [], after: ['first'] }
 ];
-const protectionNotices = (workspace: MemoryWorkspace) =>
+const protectionNotices = (workspace: AdminTestStack) =>
   workspace.state.notifications.filter((notice): notice is Extract<Notice, { kind: 'protection' }> => {
     return notice.kind === 'protection';
   });
@@ -128,15 +126,12 @@ describe('修改主干保护：结果、审计与通知（ADMIN-US-243）', () =
   it('结果带上变更前的修订号与阶段配置、原档与新档；审计同时有新旧两份配置；内容相同也产生新修订（AC#2）', async () => {
     const workspace = await team();
     const result = await policy(workspace, []);
-    expect(result).toEqual({
-      policyVersion: 2,
-      previousVersion: 1,
-      previousStages: stagesFor('review'),
-      from: 'review',
-      to: 'none'
-    });
+    const changed = { policyVersion: 2, previousVersion: 1, from: 'review', to: 'none' };
+    // 平台随回执存的结果体积有上限，不带之前的阶段配置（`team-finish.ts` 的 `storedResult()`）；全文在同一条命令的审计里
+    expect(result).toEqual(changed);
     const event = workspace.state.audit.at(-1)!;
     expect(event).toMatchObject({ actorId: admin.id, action: 'policy' });
+    expect(event.details['result']).toEqual({ ...changed, previousStages: stagesFor('review') });
     expect(event.details).toMatchObject({
       stages: [],
       expectedVersion: 1,
@@ -185,10 +180,11 @@ describe('修改主干保护：结果、审计与通知（ADMIN-US-243）', () =
 
   it('一次改档广播策略与通知两类失效：通知只点名收件人，不带任何阶段内容（AC#2、AC#9 的不刷新显示）', async () => {
     const workspace = await team();
-    const before = structuredClone(workspace.state);
-    const after = structuredClone(workspace.state);
-    execute(after, admin, { type: 'policy', stages: [], expectedVersion: 1, operationId: 'broadcast' }, env());
-    const { changed } = broadcastOf(stateChanges(before, after));
+    const broadcasts = () => workspace.database.state.extension.broadcasts['team|assets'] ?? [];
+    const sent = broadcasts().length;
+    await policy(workspace, []);
+    expect(broadcasts()).toHaveLength(sent + 1);
+    const changed = broadcasts().at(-1)!;
     expect(changed.kinds).toEqual(expect.arrayContaining(['policy', 'notices', 'audit']));
     expect(changed.noticeUserIds).toEqual([editor.id, merger.id, reviewer.id, viewer.id].sort());
     expect(JSON.stringify(changed)).not.toContain('审核');
@@ -339,8 +335,11 @@ describe('改档与合并、批准按提交先后裁决（ADMIN-US-243 AC#12）'
     const { workspace, candidate } = await approvedRequest();
     await policy(workspace, twoStages);
     const before = structuredClone(workspace.state);
+    // 走平台的命令的回执在平台里，不在 `state` 里：两边的内容整份比
+    const stored = structuredClone(workspace.database.state);
     expect(await codeOf(() => merge(workspace, 'cr', candidate))).toBe('stale');
     expect(workspace.state).toEqual(before);
+    expect(workspace.database.state).toEqual(stored);
   });
 });
 
