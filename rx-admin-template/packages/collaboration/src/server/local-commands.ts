@@ -38,7 +38,7 @@ import { adminResultOf } from '../team-commands/result.js';
 import { factsOf, isTeamCommand, refusing, registered, type TeamStateReads } from './command-driver.js';
 import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
-import type { AdminAppStore } from './team-app-store.js';
+import type { AdminCommandStore } from './team-app-store.js';
 import { adminTeamDatabase } from './team-database.js';
 import { adminTeamExtension } from './team-extension.js';
 
@@ -168,7 +168,7 @@ export class LocalCommands<X> implements CommandExecutor {
  * @param pool - 连接池；基准以迁移所有者连接
  * @returns 在本进程里执行命令
  */
-export function localCommands(pool: Pool): LocalCommands<AdminAppStore> {
+export function localCommands(pool: Pool): LocalCommands<AdminCommandStore> {
   return new LocalCommands({
     repository: new CollaborationRepository(pool, { quota: defaultQuota }),
     database: adminTeamDatabase(pool),
