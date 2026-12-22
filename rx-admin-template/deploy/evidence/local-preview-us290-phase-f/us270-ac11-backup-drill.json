@@ -1,25 +1,4 @@
 {
-  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据；逻辑备份恢复到同一服务器上的新库，不是平台的每日物理备份与按时间点恢复",
-  "kind": "backup-drill",
-  "at": "2026-12-22T13:07:58.871Z",
-  "release": "r20261222-123859-fd269ac",
-  "source": {
-    "database": "postgres",
-    "user": "supabase_admin",
-    "format": "pg_dump --format=custom（同一快照上算摘要）"
-  },
-  "restoreDatabase": "admin_restore_drill",
-  "scope": {
-    "schemas": [
-      "public",
-      "admin_private",
-      "rx_team"
-    ],
-    "tables": [
-      "auth.users",
-      "auth.identities"
-    ]
-  },
   "allowedRestoreFailures": [
     {
       "extension": "pg_cron",
@@ -32,6 +11,137 @@
       "reason": "pg_net 的后台进程只服务 pg_net.database_name 指定的库（postgres）；恢复库里没建成时，net 下的请求队列与响应表随之不恢复"
     }
   ],
+  "at": "2026-12-22T13:07:58.871Z",
+  "backup": {
+    "snapshot": "0000004B-00000096-1",
+    "digestSeconds": 0.028
+  },
+  "backupSeconds": 0.131,
+  "checks": {
+    "drillCompleted": true,
+    "backupHasData": true,
+    "digestCoversScope": true,
+    "dumpReadable": true,
+    "restoreErrorsAllowed": true,
+    "restoredMatchesBackup": true,
+    "sequencesMatch": true,
+    "restoreDatabaseDropped": true,
+    "dumpFileRemoved": true
+  },
+  "cleanup": {
+    "restoreDatabaseDropped": true,
+    "dumpFileRemoved": true,
+    "keptDump": null,
+    "errors": []
+  },
+  "dumpBytes": 841343,
+  "kind": "backup-drill",
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据；逻辑备份恢复到同一服务器上的新库，不是平台的每日物理备份与按时间点恢复",
+  "release": "r20261222-123859-fd269ac",
+  "restore": {
+    "exitCode": 0,
+    "ignoredReported": 0,
+    "allowedErrors": [],
+    "unexpectedErrors": [],
+    "notices": [],
+    "warnings": [],
+    "unparsed": []
+  },
+  "restoreDatabase": "admin_restore_drill",
+  "restoreSeconds": 0.793,
+  "rowCount": 41,
+  "scope": {
+    "schemas": ["public", "admin_private", "rx_team"],
+    "tables": ["auth.users", "auth.identities"]
+  },
+  "sequenceCount": 16,
+  "sequences": {
+    "admin_private.candidate_meta_seq_seq": {
+      "backup": "62",
+      "restored": "62",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.comments_seq_seq": {
+      "backup": "221",
+      "restored": "221",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.customer_order_number": {
+      "backup": null,
+      "restored": null,
+      "restoredMatchesBackup": true
+    },
+    "admin_private.notifications_seq_seq": {
+      "backup": "10127",
+      "restored": "10127",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.task_comparisons_seq_seq": {
+      "backup": null,
+      "restored": null,
+      "restoredMatchesBackup": true
+    },
+    "admin_private.tasks_seq_seq": {
+      "backup": "61",
+      "restored": "61",
+      "restoredMatchesBackup": true
+    },
+    "admin_private.threads_seq_seq": {
+      "backup": "215",
+      "restored": "215",
+      "restoredMatchesBackup": true
+    },
+    "public.admin_audit_seq_seq": {
+      "backup": "50716",
+      "restored": "50716",
+      "restoredMatchesBackup": true
+    },
+    "public.rx_change_history_id_seq": {
+      "backup": "2",
+      "restored": "2",
+      "restoredMatchesBackup": true
+    },
+    "public.rx_change_id_seq": {
+      "backup": "2",
+      "restored": "2",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.audit_seq_seq": {
+      "backup": "159",
+      "restored": "159",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.commits_seq_seq": {
+      "backup": "201",
+      "restored": "201",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.invitations_seq_seq": {
+      "backup": "69",
+      "restored": "69",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.members_seq_seq": {
+      "backup": "156",
+      "restored": "156",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.pulls_seq_seq": {
+      "backup": "47",
+      "restored": "47",
+      "restoredMatchesBackup": true
+    },
+    "rx_team.reviews_seq_seq": {
+      "backup": "33",
+      "restored": "33",
+      "restoredMatchesBackup": true
+    }
+  },
+  "source": {
+    "database": "postgres",
+    "user": "supabase_admin",
+    "format": "pg_dump --format=custom（同一快照上算摘要）"
+  },
   "steps": [
     {
       "name": "备份：导出快照、pg_dump 整库、同一快照上算摘要",
@@ -54,26 +164,7 @@
       "seconds": 0.288
     }
   ],
-  "backupSeconds": 0.131,
-  "backup": {
-    "snapshot": "0000004B-00000096-1",
-    "digestSeconds": 0.028
-  },
-  "dumpBytes": 841343,
-  "tocEntries": 1320,
   "tableCount": 54,
-  "rowCount": 41,
-  "sequenceCount": 16,
-  "restoreSeconds": 0.793,
-  "restore": {
-    "exitCode": 0,
-    "ignoredReported": 0,
-    "allowedErrors": [],
-    "unexpectedErrors": [],
-    "notices": [],
-    "warnings": [],
-    "unparsed": []
-  },
   "tables": {
     "admin_private.audit_archive": {
       "backup": {
@@ -670,103 +761,5 @@
       "restoredMatchesBackup": true
     }
   },
-  "sequences": {
-    "admin_private.candidate_meta_seq_seq": {
-      "backup": "62",
-      "restored": "62",
-      "restoredMatchesBackup": true
-    },
-    "admin_private.comments_seq_seq": {
-      "backup": "221",
-      "restored": "221",
-      "restoredMatchesBackup": true
-    },
-    "admin_private.customer_order_number": {
-      "backup": null,
-      "restored": null,
-      "restoredMatchesBackup": true
-    },
-    "admin_private.notifications_seq_seq": {
-      "backup": "10127",
-      "restored": "10127",
-      "restoredMatchesBackup": true
-    },
-    "admin_private.task_comparisons_seq_seq": {
-      "backup": null,
-      "restored": null,
-      "restoredMatchesBackup": true
-    },
-    "admin_private.tasks_seq_seq": {
-      "backup": "61",
-      "restored": "61",
-      "restoredMatchesBackup": true
-    },
-    "admin_private.threads_seq_seq": {
-      "backup": "215",
-      "restored": "215",
-      "restoredMatchesBackup": true
-    },
-    "public.admin_audit_seq_seq": {
-      "backup": "50716",
-      "restored": "50716",
-      "restoredMatchesBackup": true
-    },
-    "public.rx_change_history_id_seq": {
-      "backup": "2",
-      "restored": "2",
-      "restoredMatchesBackup": true
-    },
-    "public.rx_change_id_seq": {
-      "backup": "2",
-      "restored": "2",
-      "restoredMatchesBackup": true
-    },
-    "rx_team.audit_seq_seq": {
-      "backup": "159",
-      "restored": "159",
-      "restoredMatchesBackup": true
-    },
-    "rx_team.commits_seq_seq": {
-      "backup": "201",
-      "restored": "201",
-      "restoredMatchesBackup": true
-    },
-    "rx_team.invitations_seq_seq": {
-      "backup": "69",
-      "restored": "69",
-      "restoredMatchesBackup": true
-    },
-    "rx_team.members_seq_seq": {
-      "backup": "156",
-      "restored": "156",
-      "restoredMatchesBackup": true
-    },
-    "rx_team.pulls_seq_seq": {
-      "backup": "47",
-      "restored": "47",
-      "restoredMatchesBackup": true
-    },
-    "rx_team.reviews_seq_seq": {
-      "backup": "33",
-      "restored": "33",
-      "restoredMatchesBackup": true
-    }
-  },
-  "cleanup": {
-    "restoreDatabaseDropped": true,
-    "dumpFileRemoved": true,
-    "keptDump": null,
-    "errors": []
-  },
-  "checks": {
-    "drillCompleted": true,
-    "backupHasData": true,
-    "digestCoversScope": true,
-    "dumpReadable": true,
-    "restoreErrorsAllowed": true,
-    "restoredMatchesBackup": true,
-    "sequencesMatch": true,
-    "restoreDatabaseDropped": true,
-    "dumpFileRemoved": true
-  }
+  "tocEntries": 1320
 }

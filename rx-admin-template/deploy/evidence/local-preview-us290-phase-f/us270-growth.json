@@ -1,19 +1,4 @@
 {
-  "note": "基准自己起的临时 PostgreSQL 与 edge-runtime 容器（与预演栈同一镜像）上的结果，⚠️ 不能替代真实部署环境的证据",
-  "generatedAt": "2026-12-22T13:06:23.549Z",
-  "environment": {
-    "node": "v26.15.0",
-    "postgresImage": "supabase/postgres:17.6.1.136",
-    "records": 1000,
-    "sharedRecords": 0,
-    "changedRecordsPerCommit": 5,
-    "bulkChangedRecords": 100,
-    "commands": [
-      "thread"
-    ],
-    "samples": 7
-  },
-  "label": "admin-deploy-acceptance",
   "checkpoints": [
     {
       "commits": 10,
@@ -281,5 +266,18 @@
     "idleCommandMs": 10,
     "readers": 4,
     "contendedCommandMs": 24
-  }
+  },
+  "environment": {
+    "node": "v26.15.0",
+    "postgresImage": "supabase/postgres:17.6.1.136",
+    "records": 1000,
+    "sharedRecords": 0,
+    "changedRecordsPerCommit": 5,
+    "bulkChangedRecords": 100,
+    "commands": ["thread"],
+    "samples": 7
+  },
+  "generatedAt": "2026-12-22T13:06:23.549Z",
+  "label": "admin-deploy-acceptance",
+  "note": "基准自己起的临时 PostgreSQL 与 edge-runtime 容器（与预演栈同一镜像）上的结果，⚠️ 不能替代真实部署环境的证据"
 }

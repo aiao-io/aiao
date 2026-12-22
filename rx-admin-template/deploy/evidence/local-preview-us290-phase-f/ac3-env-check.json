@@ -1,28 +1,55 @@
 {
-  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
-  "kind": "env-check",
-  "at": "2026-12-22T12:45:34.554Z",
-  "release": "r20261222-123859-fd269ac",
-  "scanned": {
-    "artifactFiles": 108,
-    "committableFiles": 1468,
-    "secretValues": [
-      "POSTGRES_PASSWORD",
-      "JWT_SECRET",
-      "SERVICE_ROLE_KEY",
-      "JWT_KEYS",
-      "JWT_JWKS",
-      "REALTIME_DB_ENC_KEY",
-      "SECRET_KEY_BASE",
-      "PG_META_CRYPTO_KEY",
-      "ADMIN_SERVICE_PASSWORD",
-      "ADMIN_BOOTSTRAP_KEY",
-      "JWT_KEYS#d",
-      "JWT_SECRET#jwk"
-    ]
-  },
-  "artifactFindings": 0,
   "anonKeyInArtifacts": 0,
+  "artifactFindings": 0,
+  "at": "2026-12-22T12:45:34.554Z",
+  "configuration": {
+    "checks": {
+      "jwksPublicOnly": true,
+      "accessToken": true,
+      "commandEntryRejectsHs256": true,
+      "postgrestMaxRows": true,
+      "mail": true
+    },
+    "jwks": {
+      "status": 200,
+      "keys": [
+        {
+          "kid": "07249382-8084-4b24-a705-467befbe68cc",
+          "kty": "EC",
+          "alg": "ES256",
+          "crv": "P-256",
+          "use": "sig",
+          "members": ["alg", "crv", "key_ops", "kid", "kty", "use", "x", "y"]
+        }
+      ]
+    },
+    "accessToken": {
+      "alg": "ES256",
+      "kid": "07249382-8084-4b24-a705-467befbe68cc",
+      "kidInJwks": true,
+      "iss": "http://127.0.0.1:4500/auth/v1",
+      "ttlSeconds": 900
+    },
+    "commandEntry": {
+      "hs256": {
+        "status": 401,
+        "error": "unauthenticated"
+      },
+      "es256": {
+        "status": 409,
+        "error": "invalid"
+      }
+    },
+    "postgrest": {
+      "PGRST_DB_MAX_ROWS": "1000"
+    },
+    "mail": {
+      "GOTRUE_SMTP_HOST": "mail",
+      "GOTRUE_MAILER_TEMPLATES_MAGIC_LINK": "http://web:8080/magic-link.html",
+      "GOTRUE_MAILER_TEMPLATES_CONFIRMATION": "http://web:8080/confirmation.html",
+      "GOTRUE_MAILER_AUTOCONFIRM": "false"
+    }
+  },
   "containers": {
     "functions": {
       "variables": [
@@ -39,11 +66,7 @@
         "SUPABASE_SERVICE_ROLE_KEY",
         "SUPABASE_URL"
       ],
-      "secrets": [
-        "ADMIN_SERVICE_PASSWORD",
-        "POSTGRES_PASSWORD",
-        "SERVICE_ROLE_KEY"
-      ]
+      "secrets": ["ADMIN_SERVICE_PASSWORD", "POSTGRES_PASSWORD", "SERVICE_ROLE_KEY"]
     },
     "db": {
       "variables": [
@@ -66,10 +89,7 @@
         "POSTGRES_PORT",
         "POSTGRES_USER"
       ],
-      "secrets": [
-        "JWT_SECRET",
-        "POSTGRES_PASSWORD"
-      ]
+      "secrets": ["JWT_SECRET", "POSTGRES_PASSWORD"]
     },
     "auth": {
       "variables": [
@@ -113,13 +133,7 @@
         "GOTRUE_URI_ALLOW_LIST",
         "PATH"
       ],
-      "secrets": [
-        "JWT_KEYS",
-        "JWT_KEYS#d",
-        "JWT_SECRET",
-        "JWT_SECRET#jwk",
-        "POSTGRES_PASSWORD"
-      ]
+      "secrets": ["JWT_KEYS", "JWT_KEYS#d", "JWT_SECRET", "JWT_SECRET#jwk", "POSTGRES_PASSWORD"]
     },
     "rest": {
       "variables": [
@@ -132,11 +146,7 @@
         "PGRST_DB_USE_LEGACY_GUCS",
         "PGRST_JWT_SECRET"
       ],
-      "secrets": [
-        "JWT_JWKS",
-        "JWT_SECRET#jwk",
-        "POSTGRES_PASSWORD"
-      ]
+      "secrets": ["JWT_JWKS", "JWT_SECRET#jwk", "POSTGRES_PASSWORD"]
     },
     "realtime": {
       "variables": [
@@ -180,9 +190,7 @@
       ]
     },
     "pooler": {
-      "variables": [
-        "PATH"
-      ],
+      "variables": ["PATH"],
       "secrets": []
     },
     "kong": {
@@ -233,11 +241,14 @@
       "secrets": []
     },
     "collector": {
-      "variables": [
-        "PATH"
-      ],
+      "variables": ["PATH"],
       "secrets": []
     }
+  },
+  "envFile": {
+    "mode": "600",
+    "ignored": true,
+    "tracked": false
   },
   "functionEnvironment": {
     "ADMIN_DATABASE_URL": true,
@@ -246,96 +257,43 @@
     "ADMIN_JWT_ISSUER": true,
     "noSharedSecret": true
   },
-  "configuration": {
-    "checks": {
-      "jwksPublicOnly": true,
-      "accessToken": true,
-      "commandEntryRejectsHs256": true,
-      "postgrestMaxRows": true,
-      "mail": true
-    },
-    "jwks": {
-      "status": 200,
-      "keys": [
-        {
-          "kid": "07249382-8084-4b24-a705-467befbe68cc",
-          "kty": "EC",
-          "alg": "ES256",
-          "crv": "P-256",
-          "use": "sig",
-          "members": [
-            "alg",
-            "crv",
-            "key_ops",
-            "kid",
-            "kty",
-            "use",
-            "x",
-            "y"
-          ]
-        }
-      ]
-    },
-    "accessToken": {
-      "alg": "ES256",
-      "kid": "07249382-8084-4b24-a705-467befbe68cc",
-      "kidInJwks": true,
-      "iss": "http://127.0.0.1:4500/auth/v1",
-      "ttlSeconds": 900
-    },
-    "commandEntry": {
-      "hs256": {
-        "status": 401,
-        "error": "unauthenticated"
-      },
-      "es256": {
-        "status": 409,
-        "error": "invalid"
-      }
-    },
-    "postgrest": {
-      "PGRST_DB_MAX_ROWS": "1000"
-    },
-    "mail": {
-      "GOTRUE_SMTP_HOST": "mail",
-      "GOTRUE_MAILER_TEMPLATES_MAGIC_LINK": "http://web:8080/magic-link.html",
-      "GOTRUE_MAILER_TEMPLATES_CONFIRMATION": "http://web:8080/confirmation.html",
-      "GOTRUE_MAILER_AUTOCONFIRM": "false"
-    }
-  },
+  "kind": "env-check",
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "problems": [],
   "publicConfig": {
     "react": {
-      "keys": [
-        "quota",
-        "supabaseKey",
-        "supabaseUrl"
-      ],
+      "keys": ["quota", "supabaseKey", "supabaseUrl"],
       "role": "anon",
       "supabaseUrl": "http://127.0.0.1:4500"
     },
     "angular": {
-      "keys": [
-        "quota",
-        "supabaseKey",
-        "supabaseUrl"
-      ],
+      "keys": ["quota", "supabaseKey", "supabaseUrl"],
       "role": "anon",
       "supabaseUrl": "http://127.0.0.1:4500"
     },
     "vue": {
-      "keys": [
-        "quota",
-        "supabaseKey",
-        "supabaseUrl"
-      ],
+      "keys": ["quota", "supabaseKey", "supabaseUrl"],
       "role": "anon",
       "supabaseUrl": "http://127.0.0.1:4500"
     }
   },
-  "envFile": {
-    "mode": "600",
-    "ignored": true,
-    "tracked": false
-  },
-  "problems": []
+  "release": "r20261222-123859-fd269ac",
+  "scanned": {
+    "artifactFiles": 108,
+    "committableFiles": 1468,
+    "secretValues": [
+      "POSTGRES_PASSWORD",
+      "JWT_SECRET",
+      "SERVICE_ROLE_KEY",
+      "JWT_KEYS",
+      "JWT_JWKS",
+      "REALTIME_DB_ENC_KEY",
+      "SECRET_KEY_BASE",
+      "PG_META_CRYPTO_KEY",
+      "ADMIN_SERVICE_PASSWORD",
+      "ADMIN_BOOTSTRAP_KEY",
+      "JWT_KEYS#d",
+      "JWT_SECRET#jwk"
+    ]
+  }
 }

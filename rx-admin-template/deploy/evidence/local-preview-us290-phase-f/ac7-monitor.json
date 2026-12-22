@@ -1,9 +1,5 @@
 {
-  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
-  "kind": "monitor",
   "at": "2026-12-22T13:04:41.411Z",
-  "release": "r20261222-123859-fd269ac",
-  "functions": "r20261222-123859-fd269ac",
   "checks": {
     "returns500Internal": true,
     "responseHasNoDetails": true,
@@ -21,7 +17,16 @@
     "authOutageReported": true,
     "recovered": true
   },
-  "leaked": [],
+  "collector": {
+    "entry": "edge",
+    "source": "request",
+    "code": "P0001"
+  },
+  "fault": {
+    "status": 500,
+    "error": "internal"
+  },
+  "functions": "r20261222-123859-fd269ac",
   "health": {
     "direct": {
       "status": 200,
@@ -51,6 +56,26 @@
     },
     "leaked": []
   },
+  "kind": "monitor",
+  "leaked": [],
+  "logs": {
+    "lines": 1
+  },
+  "memberFaults": {
+    "invite": {
+      "status": 400,
+      "code": "P0001"
+    },
+    "decline": {
+      "status": 400,
+      "code": "P0001"
+    }
+  },
+  "memberLogs": {
+    "databaseFaults": 2,
+    "restLines": 1
+  },
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
   "outages": {
     "database": {
       "state": "unavailable",
@@ -68,30 +93,5 @@
       "auth": "ok"
     }
   },
-  "fault": {
-    "status": 500,
-    "error": "internal"
-  },
-  "collector": {
-    "entry": "edge",
-    "source": "request",
-    "code": "P0001"
-  },
-  "logs": {
-    "lines": 1
-  },
-  "memberFaults": {
-    "invite": {
-      "status": 400,
-      "code": "P0001"
-    },
-    "decline": {
-      "status": 400,
-      "code": "P0001"
-    }
-  },
-  "memberLogs": {
-    "databaseFaults": 2,
-    "restLines": 1
-  }
+  "release": "r20261222-123859-fd269ac"
 }

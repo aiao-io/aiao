@@ -411,7 +411,7 @@ pnpm nx run admin-collaboration:test-deno
 
 ### 切换后从零重建的证据（ADMIN-US-290 阶段 F）
 
-这一次在**本地预演栈**上做，不是真实环境的部署，与真实 Supabase 的差别见第 9 节。演练由仓库自己的工作流「Admin deploy acceptance」（`.github/workflows/admin-deploy-acceptance.yml`）在 GitHub 的 runner 上、全新的预演栈里跑：代码在 `fd269aca`，运行 [51058689009](https://github.com/aiao-io/aiao/actions/runs/51058689009)，日期 2026-12-22。发布：A `r20261222-123859-fd269ac`、回滚演练里的 B `r20261222-130505-fd269ac`。工作流的制品 `admin-deploy-evidence` 原样归档在 [`evidence/local-preview-us290-phase-f/`](evidence/local-preview-us290-phase-f/)；制品里没有的几项另外跑，单列一行。
+这一次在**本地预演栈**上做，不是真实环境的部署，与真实 Supabase 的差别见第 9 节。演练由仓库自己的工作流「Admin deploy acceptance」（`.github/workflows/admin-deploy-acceptance.yml`）在 GitHub 的 runner 上、全新的预演栈里跑：代码在 `fd269aca`，运行 [51058689009](https://github.com/aiao-io/aiao/actions/runs/51058689009)，日期 2026-12-22。发布：A `r20261222-123859-fd269ac`、回滚演练里的 B `r20261222-130505-fd269ac`。工作流的制品 `admin-deploy-evidence` 归档在 [`evidence/local-preview-us290-phase-f/`](evidence/local-preview-us290-phase-f/)；制品里没有的几项另外跑，单列一行。
 
 次序与上文[切换后从零重建](#admin-us-290-切换后从零重建)相同；两个基准在工作流里排在备份演练之前。
 
