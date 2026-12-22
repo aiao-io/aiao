@@ -66,59 +66,29 @@ export interface LocalCommandOptions<X> {
   readonly extension: TeamServerExtension<X>;
 }
 
-/** 平台引擎的一步：先照处理函数读完请求体之后那样解析，交回真正的执行。 */
-type EngineStep = <X>(context: TeamPullContext<X>, pullId: string, body: unknown) => () => Promise<object>;
+/** 平台引擎的一步：解析请求体再执行，同处理函数读完请求体之后做的；解析的拒绝与执行的一样是这个 Promise 的拒绝。 */
+type EngineStep = <X>(context: TeamPullContext<X>, pullId: string, body: unknown) => Promise<object>;
 
 /** 推送；审核中的推送当场重算预览，同命令入口。 */
-const upload: EngineStep = (context, _pullId, body) => {
-  const { database, userId, extension } = context;
-  const command = parseTeamCommitUpload(context.partition, body);
-  return () => uploadTeamCommits(database, userId, command, { extension, regenerateOnPush: true });
-};
+const upload: EngineStep = async ({ database, userId, partition, extension }, _pullId, body) =>
+  uploadTeamCommits(database, userId, parseTeamCommitUpload(partition, body), { extension, regenerateOnPush: true });
 
 /** 每种平台请求由引擎的哪个函数执行：只分发，不改请求。 */
 const engine: Readonly<Record<TeamCommandCall, EngineStep>> = {
   upload,
-  create: (context, _pullId, body) => {
-    const command = parseTeamPullCreateCommand(body);
-    return () => createTeamPull(context, command);
-  },
-  submit: (context, _pullId, body) => {
-    const command = parseTeamSubmitCommand(body);
-    return () => submitTeamPull(context, command);
-  },
-  mergeBranch: (context, _pullId, body) => {
-    const command = parseTeamSubmitCommand(body);
-    return () => mergeTeamBranch(context, command);
-  },
-  transition: (context, pullId, body) => {
-    const command = parseTeamPullTransitionCommand(body);
-    return () => transitionTeamPull(context, pullId, command);
-  },
-  generateCandidate: (context, pullId, body) => {
-    const command = parseTeamCandidateCommand(body);
-    return () => generateTeamCandidate(context, pullId, command);
-  },
-  review: (context, pullId, body) => {
-    const command = parseTeamReviewCommand(body);
-    return () => reviewTeamPull(context, pullId, command);
-  },
-  merge: (context, pullId, body) => {
-    const command = parseTeamMergeCommand(body);
-    return () => mergeTeamPull(context, pullId, command);
-  },
-  approveAndMerge: (context, pullId, body) => {
-    const command = parseTeamApproveMergeCommand(body);
-    return () => approveAndMergeTeamPull(context, pullId, command);
-  },
-  autoMerge: (context, pullId, body) => {
-    const command = parseTeamAutoMergeCommand(body);
-    return () => setTeamAutoMerge(context, pullId, command);
-  },
-  setPolicy: (context, _pullId, body) => {
-    const command = parseTeamPolicyCommand(body);
-    return () => setTeamMergePolicy(context, command);
-  }
+  create: async (context, _pullId, body) => createTeamPull(context, parseTeamPullCreateCommand(body)),
+  submit: async (context, _pullId, body) => submitTeamPull(context, parseTeamSubmitCommand(body)),
+  mergeBranch: async (context, _pullId, body) => mergeTeamBranch(context, parseTeamSubmitCommand(body)),
+  transition: async (context, pullId, body) =>
+    transitionTeamPull(context, pullId, parseTeamPullTransitionCommand(body)),
+  generateCandidate: async (context, pullId, body) =>
+    generateTeamCandidate(context, pullId, parseTeamCandidateCommand(body)),
+  review: async (context, pullId, body) => reviewTeamPull(context, pullId, parseTeamReviewCommand(body)),
+  merge: async (context, pullId, body) => mergeTeamPull(context, pullId, parseTeamMergeCommand(body)),
+  approveAndMerge: async (context, pullId, body) =>
+    approveAndMergeTeamPull(context, pullId, parseTeamApproveMergeCommand(body)),
+  autoMerge: async (context, pullId, body) => setTeamAutoMerge(context, pullId, parseTeamAutoMergeCommand(body)),
+  setPolicy: async (context, _pullId, body) => setTeamMergePolicy(context, parseTeamPolicyCommand(body))
 };
 
 /** 路径 `pulls/<标识>/<动作>` 里的标识；路径里没有标识的几种用不到。 */
@@ -127,8 +97,8 @@ const pullIdOf = (path: string) => decodeURIComponent(path.split('/').at(1) ?? '
 /**
  * 在本进程里执行命令：Admin 自己的命令交给仓储，走平台的翻成平台请求交给平台的引擎，结果与错误都是 Admin 的写法。
  *
- * 分两步：{@link LocalCommands.prepare} 读平台的状态、翻译并解析请求，交回的函数只执行引擎的那一笔事务。命令入口的解析与浏览器的翻译本来就
- * 不在「服务端耗时（含事务，不含 HTTP）」里，要计时的调用方只计第二步。
+ * 分两步：{@link LocalCommands.prepare} 读平台的状态并翻译，交回的函数由平台解析请求、执行引擎的那一笔事务。翻译是浏览器做的，不在「服务端
+ * 耗时（含事务，不含 HTTP）」里；平台的解析（推送要逐个复算内容指纹）是服务端做的，在里面。要计时的调用方只计第二步。
  *
  * @example
  * ```ts
@@ -157,13 +127,13 @@ export class LocalCommands<X> implements CommandExecutor {
   }
 
   /**
-   * 准备一条命令：翻译与解析都做完，什么都还没写。
+   * 准备一条命令：读平台的状态、翻译成平台请求，什么都还没写，平台也还没有解析它。
    *
    * @param user - 调用者
    * @param teamId - 团队
    * @param appId - 应用
    * @param command - 命令，带幂等键
-   * @returns 执行它：交回 Admin 的结果，被拒时抛出 `CollaborationError`
+   * @returns 执行它：交回 Admin 的结果，被拒时（含平台的解析拒绝）抛出 `CollaborationError`
    * @throws CollaborationError 没有请求可发，见 `entryRequestOf()`
    */
   async prepare(
@@ -179,9 +149,10 @@ export class LocalCommands<X> implements CommandExecutor {
     const facts = await factsOf(command, this.reads(user, partition), {}).catch(refused);
     const { call, path, body } = await teamRequestOf(command, facts);
     const context: TeamPullContext<X> = { database, extension, userId: user.id, partition };
-    // 引擎解析的是命令入口读到的 JSON：没有取值的键不在里面
-    const execute = engine[call](context, pullIdOf(path), JSON.parse(JSON.stringify(body)));
-    return async () => adminResultOf(command.type, await execute().catch(refused));
+    // 平台解析的是入口读到的 JSON：没有取值的键不在里面
+    const received: unknown = JSON.parse(JSON.stringify(body));
+    return async () =>
+      adminResultOf(command.type, await engine[call](context, pullIdOf(path), received).catch(refused));
   }
 
   /** {@inheritDoc CommandExecutor.operation} */

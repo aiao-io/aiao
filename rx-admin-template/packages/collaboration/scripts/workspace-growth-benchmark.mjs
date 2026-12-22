@@ -26,7 +26,8 @@
 // 候选加合并（`candidateAndMergeMs`）的服务端耗时中位数（含仓储事务，不含 HTTP）；`upload100Ms` 与 `candidateMerge100Ms`
 // 是其中的上传与候选加合并两项。上传要核对变更能应用到父内容，主任务的 `uploadMsPerCommit` 因此包含按改动记录推导父内容的读取。
 // ADMIN-US-290 阶段 E2 起推送、变更请求、审核、合并与主干保护在本进程里交给平台的引擎（`server/local-commands.ts`，与入口装配的那一份相同），
-// 其余命令仍经仓储。翻译、读平台的修订号与解析请求在部署上分属浏览器与 HTTP 层，都在计时与 WAL 之前做完：计的仍是执行的那一笔事务。
+// 其余命令仍经仓储。翻译与翻译要读的平台修订号在部署上是浏览器做的，在计时与 WAL 之前做完；平台对请求的解析（推送要逐个复算内容指纹）与执行
+// 的那一笔事务都在计时之内，与此前经仓储执行时一样。
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';

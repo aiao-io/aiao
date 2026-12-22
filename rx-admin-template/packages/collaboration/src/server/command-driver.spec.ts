@@ -10,7 +10,7 @@ import type { Command, Commit } from '../model.js';
 import { adminCommandTypes } from '../team-commands/families.js';
 import { requestFingerprint } from '../team-commands/request.js';
 import { adminReplyOf, entryReads, entryRequestOf, type EntryRequest, type TeamStateReads } from './command-driver.js';
-import { LocalCommands } from './local-commands.js';
+import { LocalCommands, type CommandExecutor } from './local-commands.js';
 import { deskMembers, deskPartition, priceUnit, TeamDesk } from './team-server.testing.js';
 
 const workspace = { teamId: 'acme', appId: 'admin' };
@@ -340,9 +340,8 @@ describe('同一串命令经平台的处理函数与进程内的引擎', () => {
     let next = 0;
     return (data: Record<string, unknown>) => ({ ...command(data), operationId: `op-j${++next}` }) as Command;
   };
-
-  it('经 HTTP：请求合乎平台的解析，结果与拒绝都是 Admin 的写法', async () => {
-    const desk = await open();
+  /** 经平台真的 HTTP 处理函数执行；被拒时抛出命令入口写法的应答体。 */
+  const overHttp = (desk: TeamDesk): Run => {
     const named = operationIds();
     const headers = {
       authorization: `Bearer ${desk.server.tokenOf(user.id)}`,
@@ -353,14 +352,21 @@ describe('同一串命令经平台的处理函数与进程内的引擎', () => {
       return { status: response.status, body: (await response.json()) as unknown };
     };
     const reads = entryReads(deskPartition, path => answered(path, {}));
-    const run: Run = async data => {
+    return async data => {
       const sent = named(data);
       const { path, body } = await entryRequestOf(deskPartition, sent, reads);
       const reply = adminReplyOf(sent, await answered(path, { method: 'POST', body: JSON.stringify(body) }));
       if (reply.status !== 200) throw reply.body;
       return reply.body as Record<string, unknown>;
     };
-    const { seen, rejected, trunk, root } = await journey(desk, run);
+  };
+  /** 在进程内执行，Admin 自己的命令交给 `operation`。 */
+  const inProcess = (desk: TeamDesk, operation: CommandExecutor['operation'] = vi.fn()) =>
+    new LocalCommands({ repository: { operation }, database: desk.database, extension: echo });
+
+  it('经 HTTP：请求合乎平台的解析，结果与拒绝都是 Admin 的写法', async () => {
+    const desk = await open();
+    const { seen, rejected, trunk, root } = await journey(desk, overHttp(desk));
     expect(seen).toEqual(steps);
     expect(rejected).toMatchObject({ error: 'review', message: '不能审核自己的改动', details: { by: 'guard' } });
     expect(trunk).not.toBe(root);
@@ -370,7 +376,7 @@ describe('同一串命令经平台的处理函数与进程内的引擎', () => {
     const desk = await open();
     const named = operationIds();
     const operation = vi.fn(async () => ({ id: 't1' }));
-    const local = new LocalCommands({ repository: { operation }, database: desk.database, extension: echo });
+    const local = inProcess(desk, operation);
     const run: Run = data => local.operation(user, teamId, appId, named(data));
     const { seen, rejected, trunk, root } = await journey(desk, run);
     expect(seen).toEqual(steps);
@@ -387,9 +393,9 @@ describe('同一串命令经平台的处理函数与进程内的引擎', () => {
     expect(operation).toHaveBeenCalledExactlyOnceWith(user, teamId, appId, task);
   });
 
-  it('在进程内先准备再执行：翻译、读平台与解析都在准备里，执行之前什么都没写', async () => {
+  it('在进程内先准备再执行：翻译与读平台都在准备里，执行之前什么都没写', async () => {
     const desk = await open();
-    const local = new LocalCommands({ repository: { operation: vi.fn() }, database: desk.database, extension: echo });
+    const local = inProcess(desk);
     const { head, commit } = await branched(desk);
     const commits = [serializeCommitExchangeRecord(commit)];
     const upload = operationIds()({ type: 'upload', register: null, taskId: 't1', expectedHead: head, commits });
@@ -397,5 +403,46 @@ describe('同一串命令经平台的处理函数与进程内的引擎', () => {
     expect(desk.head('tasks/t1')).toBe(head);
     await execute();
     expect(desk.head('tasks/t1')).toBe(commit.commitId);
+  });
+
+  /** 平台的解析就拒绝的命令：引擎的事务还没开始。 */
+  const unparsable: readonly { readonly data: Record<string, unknown>; readonly message: string }[] = [
+    {
+      data: { type: 'policy', stages: [], keepApprovals: true, expectedVersion: 1 },
+      message: '需要审核时才能开启保留批准'
+    },
+    {
+      data: { type: 'dismiss', prId: 'p1', reviewerId: 'u2', reason: '', expectedRevision: 0 },
+      message: '请求字段不合法'
+    }
+  ];
+  /** 推送一个内容指纹与内容不符的版本。 */
+  const tampered = async (desk: TeamDesk) => {
+    const { head, commit } = await branched(desk);
+    const commits = [{ ...serializeCommitExchangeRecord(commit), contentFingerprint: '0'.repeat(64) }];
+    return { type: 'upload', register: null, taskId: 't1', expectedHead: head, commits };
+  };
+  /** 同一条命令两条路各被拒一次：进程内抛出的与 HTTP 交回的是同一个 Admin 错误。 */
+  const refusedAlike = async (desk: TeamDesk, data: Record<string, unknown>, message: string) => {
+    const answer = await overHttp(desk)(data).catch((error: unknown) => error);
+    expect(answer).toMatchObject({ error: 'invalid', message });
+    const { error: code, details } = answer as { error: string; details: Record<string, unknown> };
+    const refused = inProcess(desk).operation(user, teamId, appId, command(data));
+    await expect(refused).rejects.toMatchObject({ name: 'CollaborationError', code, message, details });
+  };
+
+  it.each(unparsable)('平台的解析拒绝 $data.type：进程内的错误与经 HTTP 的相同', async ({ data, message }) => {
+    await refusedAlike(await open(), data, message);
+  });
+
+  it('平台的解析拒绝 upload（内容指纹不符）：进程内的错误与经 HTTP 的相同', async () => {
+    const desk = await open();
+    await refusedAlike(desk, await tampered(desk), '版本指纹与内容不一致');
+  });
+
+  it('平台的解析留在执行里：基准的计时包含逐个复算内容指纹', async () => {
+    const desk = await open();
+    const execute = await inProcess(desk).prepare(user, teamId, appId, command(await tampered(desk)));
+    await expect(execute()).rejects.toMatchObject({ code: 'invalid', message: '版本指纹与内容不一致' });
   });
 });

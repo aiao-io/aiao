@@ -379,7 +379,7 @@ export function publisherSlot(stack: Stack, name: string): PublisherSlot {
   return slot;
 }
 
-/** 合并一次（翻译与解析在计时之前）；测量窗里开始且成功的，记下语句条数与写主干记录那一句的位置。 */
+/** 合并一次（翻译在计时之前，平台的解析在计时之内）；测量窗里开始且成功的，记下语句条数与写主干记录那一句的位置。 */
 async function publish(stack: Stack, merge: PublisherSlot, window: Window, prepared: Prepared): Promise<void> {
   const { teamId, appId } = stack.workspace;
   const execute = await merge.commands.prepare(stack.admin, teamId, appId, commandOf({ type: 'merge', ...prepared }));
