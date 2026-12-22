@@ -8,7 +8,7 @@ import { namespaceOf, recordKeys } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import { AdminTestStack } from './admin-stack.testing.js';
 import type { EngineOptions } from './engine.js';
-import { MemoryWorkspace, seedMember } from './memory.testing.js';
+import { seedMember } from './memory.testing.js';
 import { readsOf, storeCalls } from './store-calls.testing.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
@@ -16,8 +16,6 @@ const editor: Identity = { id: 'editor', email: 'editor@example.test', verified:
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
 
-/** 用例跑在哪种工作台上：都走平台的命令入口与常设扩展，只有等着修的那一种拒绝只跑引擎。 */
-type Bench = AdminTestStack | MemoryWorkspace;
 /** 初始化一个工作台的参数。 */
 const input = (schema: SchemaManifest) => ({
   teamId: 'team',
@@ -29,17 +27,17 @@ const input = (schema: SchemaManifest) => ({
 });
 /** 一个免审批策略的工作区，数据模式为 `schema`。 */
 async function open(schema: SchemaManifest = planningSchema, options: EngineOptions = {}) {
-  return unprotected(AdminTestStack.create(input(schema), env(), options));
-}
-/** 把刚建好的工作区改成免审批。 */
-async function unprotected<T extends Bench>(workspace: T): Promise<T> {
+  const workspace = AdminTestStack.create(input(schema), env(), options);
   await act(workspace, { type: 'policy', stages: [], expectedVersion: 1 });
   return workspace;
 }
 /** 部署身份（ADMIN-US-246 步骤三）：数据模式只由部署登记，成员的会话都不能登记。 */
 const deploy = { id: 'deploy:release-1', email: '', verified: true, deploy: 'release-1' };
-const act = (workspace: Bench, command: Omit<Command, 'operationId'> | Record<string, unknown>, actor = admin) =>
-  workspace.run(actor, { ...command, operationId: `operation-${++serial}` } as Command, env());
+const act = (
+  workspace: AdminTestStack,
+  command: Omit<Command, 'operationId'> | Record<string, unknown>,
+  actor = admin
+) => workspace.run(actor, { ...command, operationId: `operation-${++serial}` } as Command, env());
 /** 部署登记一份清单：平台上只有部署连接写得了，成员的会话经 {@link act} 发的一律被拒。 */
 const register = (workspace: AdminTestStack, schema: unknown, expectedVersion: number) =>
   workspace.deploySchema(
@@ -56,7 +54,7 @@ const codeOf = async (work: Promise<unknown>) => {
   }
 };
 /** 提交内容 `after` 相对 `before` 的整单提交。 */
-const sealed = (workspace: Bench, id: string, parent: string, before: Records, after: Records) =>
+const sealed = (workspace: AdminTestStack, id: string, parent: string, before: Records, after: Records) =>
   taskCommit({
     id,
     parent,
@@ -65,7 +63,7 @@ const sealed = (workspace: Bench, id: string, parent: string, before: Records, a
     changes: diffRecords(before, after, namespaceOf(workspace.state.schema))
   });
 /** 从当前共享头建任务并依次上传每份内容（每份一个提交）。返回各提交。 */
-async function started(workspace: Bench, task: string, contents: Records[]) {
+async function started(workspace: AdminTestStack, task: string, contents: Records[]) {
   const base = workspace.state.head;
   await act(workspace, { type: 'task', id: task, name: task, expectedHead: base });
   let before = (await workspace.commit(admin, base)).records;
@@ -80,7 +78,7 @@ async function started(workspace: Bench, task: string, contents: Records[]) {
   return commits;
 }
 /** 为任务建 PR、请求审核并生成候选；返回候选。 */
-async function candidateOf(workspace: Bench, task: string, resolutions: unknown[] = []) {
+async function candidateOf(workspace: AdminTestStack, task: string, resolutions: unknown[] = []) {
   const pr = `pr-${task}`;
   if (!workspace.state.prs[pr]) {
     await act(workspace, { type: 'pr', id: pr, taskId: task, title: task, description: '', target: 'shared' });
@@ -90,7 +88,7 @@ async function candidateOf(workspace: Bench, task: string, resolutions: unknown[
   const result = await act(workspace, { type: 'candidate', prId: pr, expectedRevision: revision, resolutions });
   return workspace.candidate(admin, String(result['candidateId']));
 }
-async function merge(workspace: Bench, task: string) {
+async function merge(workspace: AdminTestStack, task: string) {
   const candidate = await candidateOf(workspace, task);
   expect(candidate.checks).toEqual([]);
   return act(workspace, {
@@ -240,8 +238,8 @@ describe('非资产清单走完整流程（AC#7）', () => {
 
 describe('上传时校验变更能应用到父内容', () => {
   /** 共享分支有 p1、t1，任务从共享头起步并已上传一个提交（改了 t1）。 */
-  async function seeded(bench?: Bench) {
-    const workspace = bench ?? (await open());
+  async function seeded() {
+    const workspace = await open();
     const shared: Records = { p1: project('Apollo', { budget: 10 }), t1: tag('urgent') };
     await started(workspace, 'seed', [shared]);
     await merge(workspace, 'seed');
@@ -258,7 +256,7 @@ describe('上传时校验变更能应用到父内容', () => {
     inversePatch: { budget: 10 },
     ...patch
   });
-  const upload = async (workspace: Bench, changes: ChangeSet[][]) => {
+  const upload = async (workspace: AdminTestStack, changes: ChangeSet[][]) => {
     const commits: Commit[] = [];
     let parent = 'task-c1';
     for (const [index, list] of changes.entries()) {
@@ -289,11 +287,8 @@ describe('上传时校验变更能应用到父内容', () => {
       '删除用的是共享分支上的旧值（任务已改过它）',
       [change({ entity: 'Tag', entityId: 't1', operation: 'delete', patch: null, inversePatch: { label: 'urgent' } })]
     ]
-  ])('不吻合时整批 invalid、零写入：%s', async (name, changes) => {
-    // 这一种在平台的命令入口上以 internal 拒绝（`admin-stack.spec.ts` 已知缺口的最后一条），修好之前只跑引擎；修好之后去掉这个分支
-    const waiting = name === '修改的记录是另一种实体';
-    const engineOnly = () => unprotected(MemoryWorkspace.create(input(planningSchema), env()));
-    const { workspace } = await seeded(waiting ? await engineOnly() : undefined);
+  ])('不吻合时整批 invalid、零写入：%s', async (_name, changes) => {
+    const { workspace } = await seeded();
     const before = structuredClone(workspace.state);
     const fine = [change({})];
     expect(await codeOf(upload(workspace, [fine, changes]))).toBe('invalid');
