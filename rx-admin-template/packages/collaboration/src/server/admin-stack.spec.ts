@@ -241,6 +241,19 @@ describe('命令的去向（AdminTestStack.run）', () => {
     expect(state.prs['pr-a']).toMatchObject({ status: 'draft', revision: 0 });
   });
 
+  it('走平台的命令依次调用了两边存储的哪些方法记在 lastCalls：从锁团队行到写回执；Admin 自己的命令不记', async () => {
+    const { stack, act, branch, submit } = scene();
+    await branch('a', category('one'));
+    await submit('a');
+    const { lastCalls } = stack;
+    expect(lastCalls[0]).toBe('lockTeam');
+    expect(lastCalls.at(-1)).toBe('writePullReceipt');
+    // 平台的写法、Admin 附表的写法与由 Admin 存储建出的加载器的读法都在里面
+    expect(lastCalls).toEqual(expect.arrayContaining(['insertCandidate', 'putCandidateMeta', 'loader', 'taskPrIds']));
+    await act({ type: 'rename_task', taskId: 'a', name: 'B', expectedRevision: 0 });
+    expect(stack.lastCalls).toBe(lastCalls);
+  });
+
   it('同时发出的命令依次执行，各自看到前一条写下的', async () => {
     const { state, act } = scene();
     const named = (name: string) => act({ type: 'task', id: 'same', name, expectedHead: state.root });
@@ -395,6 +408,31 @@ describe('已知缺口', () => {
     const upload = act({ type: 'upload', register: null, taskId: 'b', expectedHead, commits });
     await expect(upload).rejects.toMatchObject({ code: 'internal' });
     expect(state.tasks['b'].head).toBe(expectedHead);
+  });
+
+  // 来源链与它名下的变更请求、审核记录、讨论要按标识一次读完，往返次数与深度无关（ADMIN-US-262 的技术笔记，
+  // RV-01a239c809df74599b501219fa5b274d）。守卫是这么读的；放行之后，扩展的合并阻塞（`team-extension.ts` 的 `lineageRows()` 与
+  // `lineageBlocking()`）又逐条分支、逐条变更请求各读一遍，都在持有团队行锁的事务里。改成一次读完之后这条会变红：删掉它，在
+  // `branch-blockers.spec.ts`「一键合并与合并在取锁之前一次读完来源链……」里接着核对合并成功的往返次数
+  it('合并放行时，来源链每深一层就多读几次', async () => {
+    const reads: number[] = [];
+    for (const depth of [1, 5]) {
+      const { stack, state, act, branch, version } = scene({ protection: 'none' });
+      await branch('level-0', category('zero'));
+      for (let level = 1; level <= depth; level++) {
+        const { head } = state.tasks[`level-${level - 1}`];
+        const { records } = await stack.commit(admin, head);
+        const commits = [await version(`fork-${level}`, head, { ...records, ...category(`c${level}`) })];
+        const taskId = `level-${level - 1}`;
+        await act({ type: 'fork', id: `level-${level}`, name: 'copy', taskId, expectedHead: head, commits });
+      }
+      const [taskId, expectedSource] = [`level-${depth}`, `fork-${depth}`];
+      await act({ type: 'merge_branch', taskId, title: 'copy', description: '', expectedSource });
+      expect(Object.values(state.prs)).toMatchObject([{ taskId, status: 'merged' }]);
+      reads.push(stack.lastCalls.filter(name => name === 'tasks' || name === 'pullIdsOf').length);
+    }
+    // 深了四层，多读四条分支登记与四次名下的变更请求
+    expect(reads[1] - reads[0]).toBe(8);
   });
 });
 

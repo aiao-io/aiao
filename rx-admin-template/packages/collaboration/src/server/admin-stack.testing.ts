@@ -16,6 +16,7 @@ import {
   deployTeamSchema,
   parseTeamPullRetargetCommand,
   retargetTeamPull,
+  type TeamAppBinding,
   type TeamCommitPartition,
   type TeamPullDatabase,
   type TeamPullStore
@@ -99,6 +100,40 @@ function replaceRows(target: object, source: object): void {
   for (const [key, row] of Object.entries(source)) if (differs(rows[key], row)) rows[key] = row;
 }
 
+/** 每次调用都把方法名记进 `calls` 的存储，其余照常；由它建出的加载器同样记着。 */
+function recorded<T extends object>(store: T, calls: string[]): T {
+  return new Proxy(store, {
+    get(target, name) {
+      const value: unknown = Reflect.get(target, name, target);
+      if (typeof value !== 'function') return value;
+      return (...args: readonly unknown[]) => {
+        calls.push(String(name));
+        const result: unknown = Reflect.apply(value, target, args);
+        return name === 'loader' ? recorded(result as object, calls) : result;
+      };
+    }
+  });
+}
+
+/** 记下平台的每条命令按什么先后调用存储的内存库。 */
+class RecordedDatabase extends MemoryTeamDatabase<AdminCommandStore, AdminAppState> {
+  /** 见 {@link AdminTestStack.lastCalls} */
+  lastCalls: readonly string[] = [];
+
+  override transaction<T>(
+    work: (store: TeamPullStore, app: TeamAppBinding<AdminCommandStore>) => Promise<T>
+  ): Promise<T> {
+    const calls: string[] = [];
+    this.lastCalls = calls;
+    return super.transaction((store, app) =>
+      work(recorded(store, calls), {
+        read: () => recorded(app.read(), calls),
+        write: () => recorded(app.write(), calls)
+      })
+    );
+  }
+}
+
 /** Admin 自己的一条命令所在的事务：绑在它上面的平台存储与命令、Admin 的存储，以及命令的上下文。 */
 interface AdminTurn {
   readonly database: TeamPullDatabase<AdminCommandStore>;
@@ -138,7 +173,7 @@ export class AdminTestStack extends WorkspaceReads {
   #last: Promise<unknown> = Promise.resolve();
 
   /** 平台的内存库，Admin 的表在它的 `state.extension` */
-  readonly database: MemoryTeamDatabase<AdminCommandStore, AdminAppState>;
+  readonly database: RecordedDatabase;
   /** 平台的命令入口，挂着常设扩展；自己发请求的用例把平台客户端接在 {@link AdminTestStack.fetch} 上 */
   readonly server: MemoryTeamServer<AdminCommandStore, AdminAppState>;
   readonly state: Workspace;
@@ -148,6 +183,14 @@ export class AdminTestStack extends WorkspaceReads {
   /** 平台此刻的提交与主干内容，装在引擎的提交存储里：只供读取，写进去的不会到平台 */
   get store(): MemoryCommitStore {
     return this.#store;
+  }
+
+  /**
+   * 最近一条走平台的命令在事务里依次调用了两边存储的哪些方法：读、锁与写都在内。加载器的一个方法在 PostgreSQL 上是一次往返，这里也只算
+   * 一次，它内部怎么读不另记。Admin 自己的命令不记在这里。
+   */
+  get lastCalls(): readonly string[] {
+    return this.database.lastCalls;
   }
 
   private constructor(state: Workspace, root: Commit, now: number, options: EngineOptions) {
@@ -161,7 +204,7 @@ export class AdminTestStack extends WorkspaceReads {
     this.#store = new MemoryCommitStore();
     this.#store.add({ record: root, candidateId: null });
     this.#now = now;
-    this.database = new MemoryTeamDatabase({ extension: memoryAdminExtension(emptyAdminState()) });
+    this.database = new RecordedDatabase({ extension: memoryAdminExtension(emptyAdminState()) });
     this.server = memoryTeamServer({
       database: this.database,
       extension: this.#extension,
