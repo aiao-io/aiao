@@ -50,6 +50,8 @@ import {
   type TeamMergePolicy,
   type TeamMergeReceipt,
   type TeamPull,
+  type TeamPullTransitionResult,
+  type TeamPullTransitionTarget,
   type TeamPullView,
   type TeamReview,
   type TeamReviewResult,
@@ -101,6 +103,7 @@ import {
   type TeamPullEditCommand,
   type TeamPullRetargetCommand,
   type TeamPullStateCommand,
+  type TeamPullTransitionCommand,
   type TeamReviewCommand,
   type TeamSchemaCommand,
   type TeamSubmitCommand
@@ -356,6 +359,7 @@ function demandMetaAllowed<X>(context: TeamPullContext<X>, meta: TeamJsonObject 
  * 一条有回执的命令：锁团队行、确认调用者是有效成员；同一调用者以同一操作 ID 发同一请求时原样返回回执
  * （先确认他此刻仍能读，Admin 协作契约 C06；装了扩展时再经 `beforeReplay`），换了请求即 `idempotency`；否则先问
  * `beforePullCommand`（ADMIN-US-290 P-E2），再执行 `work`，调 `afterCommand`，发这条命令唯一的一次团队频道通知，记下回执。
+ * 平台没有改动、扩展也没有要通知的（同状态的 `transition`，P-E5）时不发：通知要加团队行的修订号。
  * 不装扩展时带 `meta` 即 `invalid`，不开事务。
  * 回执按调用者区分：别人用过同一个操作 ID 不算数（合并的操作 ID 团队里谁都推得出，不能让别人抢先占住）。
  */
@@ -389,7 +393,8 @@ async function withReceipt<X, T extends object>(
     const outcome = await work({ store, caller, now, hooks });
     const effects = await hooks.afterCommand(body.operationId, outcome.event);
     const announce = mergeAnnounce(outcome.announce, effects.announce);
-    await store.announce(partition.teamId, announce.kinds, announce.ids);
+    if (announce.kinds.length > 0 || announce.ids.length > 0)
+      await store.announce(partition.teamId, announce.kinds, announce.ids);
     const result = effects.output === undefined ? outcome.result : { ...outcome.result, extension: effects.output };
     const stored = { actorId: userId, requestFingerprint: fingerprint, receipt: result };
     await store.writePullReceipt(partition, body.operationId, stored, new Date(now), expired);
@@ -1701,6 +1706,48 @@ export function setTeamAutoMerge<X = void>(
   });
 }
 
+/** 关闭或重开这一步（关闭、重开与一步转到目标状态共用）。 */
+async function stateStep<X>(
+  context: TeamPullContext<X>,
+  { store, caller, now, hooks }: CommandScope<X>,
+  pullId: string,
+  state: 'open' | 'closed',
+  command: TeamPullStateCommand
+): Promise<StepOutcome<TeamPull>> {
+  const { partition } = context;
+  const pull = await pullIn(store, partition, pullId);
+  demandCommit(
+    steers(caller, await hooks.steward(pull)),
+    'forbidden',
+    '只有 PR 作者（带 edit）或带 merge 的成员能关闭或重开',
+    {
+      problem: 'needs_steer'
+    }
+  );
+  demandCommit(pull.revision === command.expectedRevision, 'conflict', '数据 PR 已经被别人改过', {
+    revision: pull.revision
+  });
+  const from = state === 'open' ? 'closed' : 'open';
+  demandCommit(pull.state === from, 'state', '数据 PR 的状态不允许这个操作', { problem: 'invalid_transition' });
+  if (state === 'open') await hooks.opening({ kind: 'reopen', pull });
+  const other = state === 'open' ? await store.openPullOf(partition, pull.sourceRef) : null;
+  demandCommit(other === null, 'state', '这条来源已经有打开着的数据 PR', { problem: 'pull_exists' });
+  const next: TeamPull = {
+    ...pull,
+    state,
+    autoMerge: null,
+    revision: pull.revision + 1,
+    updatedAt: new Date(now).toISOString()
+  };
+  await store.updatePull(partition, next);
+  return {
+    result: next,
+    pull: next,
+    event: { command: state === 'open' ? 'reopen' : 'close', before: pull, input: command, result: next },
+    announce: { kinds: ['pulls'], ids: [pullId] }
+  };
+}
+
 /**
  * 关闭或重开 PR：掌舵人（PR 作者，或扩展给的；带 edit）或带 merge 的成员，带预期的 PR 修订号。关闭与重开保留审核历史；
  * 重开之后按当前候选与权限重新判定，不直接恢复成可合并（C05）。重开时同一条来源上不能另有打开着的 PR；装了扩展时
@@ -1722,39 +1769,7 @@ export function setTeamPullState<X = void>(
   command: TeamPullStateCommand
 ): Promise<TeamWithExtension<TeamPull>> {
   const name = state === 'open' ? 'reopen' : 'close';
-  return withReceipt(context, name, pullId, command, async ({ store, caller, now, hooks }) => {
-    const { partition } = context;
-    const pull = await pullIn(store, partition, pullId);
-    demandCommit(
-      steers(caller, await hooks.steward(pull)),
-      'forbidden',
-      '只有 PR 作者（带 edit）或带 merge 的成员能关闭或重开',
-      {
-        problem: 'needs_steer'
-      }
-    );
-    demandCommit(pull.revision === command.expectedRevision, 'conflict', '数据 PR 已经被别人改过', {
-      revision: pull.revision
-    });
-    const from = state === 'open' ? 'closed' : 'open';
-    demandCommit(pull.state === from, 'state', '数据 PR 的状态不允许这个操作', { problem: 'invalid_transition' });
-    if (state === 'open') await hooks.opening({ kind: 'reopen', pull });
-    const other = state === 'open' ? await store.openPullOf(partition, pull.sourceRef) : null;
-    demandCommit(other === null, 'state', '这条来源已经有打开着的数据 PR', { problem: 'pull_exists' });
-    const next: TeamPull = {
-      ...pull,
-      state,
-      autoMerge: null,
-      revision: pull.revision + 1,
-      updatedAt: new Date(now).toISOString()
-    };
-    await store.updatePull(partition, next);
-    return {
-      result: next,
-      event: { command: name, before: pull, input: command, result: next },
-      announce: { kinds: ['pulls'], ids: [pullId] }
-    };
-  });
+  return withReceipt(context, name, pullId, command, scope => stateStep(context, scope, pullId, state, command));
 }
 
 /** 一条改 PR 的命令（改标题与描述、转草稿或待审核）在事务里的现场：打开着的 PR、掌舵人、预期的 PR 修订号都已核对。 */
@@ -1800,6 +1815,30 @@ function reshaped(pull: TeamPull, description: string | undefined, draft: boolea
   };
 }
 
+/** 改标题与描述这一步（改标题与描述与一步转到目标状态共用）：请求里带了的才改，描述改成空串即去掉。 */
+async function editStep<X>(
+  context: TeamPullContext<X>,
+  scope: CommandScope<X>,
+  pullId: string,
+  command: TeamPullEditCommand
+): Promise<StepOutcome<TeamPull>> {
+  const pull = await steeredPull(context, scope, pullId, command.expectedRevision);
+  const description = command.description ?? pull.description;
+  const next: TeamPull = {
+    ...reshaped(pull, description, pull.draft === true),
+    title: command.title ?? pull.title,
+    revision: pull.revision + 1,
+    updatedAt: new Date(scope.now).toISOString()
+  };
+  await scope.store.updatePull(context.partition, next);
+  return {
+    result: next,
+    pull: next,
+    event: { command: 'edit', before: pull, input: command, result: next },
+    announce: { kinds: ['pulls'], ids: [pullId] }
+  };
+}
+
 /**
  * 改标题与描述（US-339）：打开着的 PR，掌舵人（PR 作者，或扩展给的；带 edit）或带 merge 的成员，带预期的 PR 修订号。请求里带了的
  * 才改，描述改成空串即去掉；PR 修订号加一。不碰候选与审核。
@@ -1817,23 +1856,33 @@ export function editTeamPull<X = void>(
   pullId: string,
   command: TeamPullEditCommand
 ): Promise<TeamWithExtension<TeamPull>> {
-  return withReceipt(context, 'edit', pullId, command, async scope => {
-    const pull = await steeredPull(context, scope, pullId, command.expectedRevision);
-    // 请求里带了的才改，描述改成空串即去掉
-    const description = command.description ?? pull.description;
-    const next: TeamPull = {
-      ...reshaped(pull, description, pull.draft === true),
-      title: command.title ?? pull.title,
-      revision: pull.revision + 1,
-      updatedAt: new Date(scope.now).toISOString()
-    };
-    await scope.store.updatePull(context.partition, next);
-    return {
-      result: next,
-      event: { command: 'edit', before: pull, input: command, result: next },
-      announce: { kinds: ['pulls'], ids: [pullId] }
-    };
+  return withReceipt(context, 'edit', pullId, command, scope => editStep(context, scope, pullId, command));
+}
+
+/** 转草稿或待审核这一步（转草稿或待审核与一步转到目标状态共用）。 */
+async function draftStep<X>(
+  context: TeamPullContext<X>,
+  scope: CommandScope<X>,
+  pullId: string,
+  command: TeamPullDraftCommand
+): Promise<StepOutcome<TeamPull>> {
+  const pull = await steeredPull(context, scope, pullId, command.expectedRevision);
+  demandCommit((pull.draft === true) !== command.draft, 'state', '数据 PR 已经是这个状态', {
+    problem: 'invalid_transition'
   });
+  const next: TeamPull = {
+    ...reshaped(pull, pull.description, command.draft),
+    autoMerge: command.draft ? null : pull.autoMerge,
+    revision: pull.revision + 1,
+    updatedAt: new Date(scope.now).toISOString()
+  };
+  await scope.store.updatePull(context.partition, next);
+  return {
+    result: next,
+    pull: next,
+    event: { command: 'draft', before: pull, input: command, result: next },
+    announce: { kinds: ['pulls'], ids: [pullId] }
+  };
 }
 
 /**
@@ -1855,22 +1904,103 @@ export function setTeamPullDraft<X = void>(
   pullId: string,
   command: TeamPullDraftCommand
 ): Promise<TeamWithExtension<TeamPull>> {
-  return withReceipt(context, 'draft', pullId, command, async scope => {
-    const pull = await steeredPull(context, scope, pullId, command.expectedRevision);
-    demandCommit((pull.draft === true) !== command.draft, 'state', '数据 PR 已经是这个状态', {
+  return withReceipt(context, 'draft', pullId, command, scope => draftStep(context, scope, pullId, command));
+}
+
+/** 还没合并的 PR 此刻处在哪个目标状态。 */
+function stageOf(pull: TeamPull): TeamPullTransitionTarget {
+  if (pull.state === 'closed') return 'closed';
+  return pull.draft === true ? 'draft' : 'review';
+}
+
+/** 目标状态之外还带着要改的（标题、描述）或要核对的（冲突选择、来源头）。 */
+const carriesMore = (command: TeamPullTransitionCommand): boolean =>
+  [command.title, command.description, command.resolutions, command.expectedSourceHead].some(
+    value => value !== undefined
+  );
+
+/** 一步转到目标状态里的一个单步：拿到操作 ID 与前一步之后的 PR 修订号。 */
+type TransitionStep = (at: TeamPullStateCommand) => Promise<StepOutcome<unknown>>;
+
+/** 从此刻的 PR 到目标状态要依次执行的单步：重开 → 改标题与描述 → 转草稿或待审核 → 生成候选；关闭时是改标题与描述 → 关闭。 */
+function transitionPlan<X>(
+  context: TeamPullContext<X>,
+  scope: CommandScope<X>,
+  before: TeamPull,
+  command: TeamPullTransitionCommand
+): TransitionStep[] {
+  const { pullId } = before;
+  const { to, title, description, resolutions = [], expectedSourceHead = null } = command;
+  const plan: TransitionStep[] = [];
+  if (before.state === 'closed') plan.push(at => stateStep(context, scope, pullId, 'open', at));
+  if (title !== undefined || description !== undefined) {
+    const changes = {
+      ...(title === undefined ? {} : { title }),
+      ...(description === undefined ? {} : { description })
+    };
+    plan.push(at => editStep(context, scope, pullId, { ...at, ...changes }));
+  }
+  if (to === 'closed') return [...plan, at => stateStep(context, scope, pullId, 'closed', at)];
+  const draft = to === 'draft';
+  if ((before.draft === true) !== draft) plan.push(at => draftStep(context, scope, pullId, { ...at, draft }));
+  if (draft) return plan;
+  return [...plan, at => candidateStep(context, scope, pullId, { ...at, resolutions }, expectedSourceHead)];
+}
+
+/**
+ * 一步转到目标状态（US-338、US-339 的后续，Admin ADMIN-US-290 E2 的平台后续 P-E5）：打开着或已关闭的 PR 转为待审核（`review`）、草稿
+ * （`draft`）或关闭（`closed`），一个事务、一条回执、一次 `beforePullCommand` 与 `afterCommand`（命令名都是 `transition`）。依次执行
+ * 用得上的单步，规则与分开的命令相同：重开（已关闭的）→ 改标题与描述（带了的才改）→ 转草稿或待审核（与此刻不同时）→ 生成候选（转为
+ * 待审核时，带冲突选择与预期的来源头）；转为关闭时是改标题与描述 → 关闭。PR 修订号按单步逐次加一，任何一步不成整笔回滚。
+ *
+ * 目标就是此刻的状态时平台什么都不改：PR、候选与团队行都不写，交回没改过的 PR，仍留一条回执、仍调 `afterCommand`（`steps` 为空），
+ * 扩展据此记自己的审计；此时还带着标题、描述、冲突选择或来源头即 `state`（`invalid_transition`），不悄悄丢掉它们。
+ *
+ * @param context - 见 {@link TeamPullContext}
+ * @param pullId - PR
+ * @param command - 解析过的请求（{@link parseTeamPullTransitionCommand}）；不装扩展时不能带 `meta`
+ * @returns 转完之后的 PR 与生成的候选（没有生成为 `null`；装了扩展时带 `extension`）
+ * @throws {@link TeamCommitError} `forbidden`（`needs_steer`）、`not_found`、`conflict`（PR 修订号已变）、`state`（已合并为 `not_open`；
+ *   `invalid_transition`；重开的 `pull_exists`）、`stale`（`source_moved`，`details.source` 是事务里读到的来源头），以及生成候选的错误
+ *
+ * @public
+ */
+export function transitionTeamPull<X = void>(
+  context: TeamPullContext<X>,
+  pullId: string,
+  command: TeamPullTransitionCommand
+): Promise<TeamWithExtension<TeamPullTransitionResult>> {
+  return withReceipt(context, 'transition', pullId, command, async scope => {
+    const { store, caller, hooks } = scope;
+    const before = await pullIn(store, context.partition, pullId);
+    demandCommit(before.state !== 'merged', 'state', '数据 PR 已经合并', { problem: 'not_open', state: before.state });
+    demandCommit(
+      steers(caller, await hooks.steward(before)),
+      'forbidden',
+      '只有 PR 作者（带 edit）或带 merge 的成员能改它的状态',
+      { problem: 'needs_steer' }
+    );
+    demandCommit(before.revision === command.expectedRevision, 'conflict', '数据 PR 已经被别人改过', {
+      revision: before.revision
+    });
+    const settled = stageOf(before) === command.to;
+    demandCommit(!settled || !carriesMore(command), 'state', '数据 PR 已经是这个状态', {
       problem: 'invalid_transition'
     });
-    const next: TeamPull = {
-      ...reshaped(pull, pull.description, command.draft),
-      autoMerge: command.draft ? null : pull.autoMerge,
-      revision: pull.revision + 1,
-      updatedAt: new Date(scope.now).toISOString()
-    };
-    await scope.store.updatePull(context.partition, next);
+    let pull = before;
+    const steps: StepOutcome<unknown>[] = [];
+    for (const step of settled ? [] : transitionPlan(context, scope, before, command)) {
+      const outcome = await step({ operationId: command.operationId, expectedRevision: pull.revision });
+      steps.push(outcome);
+      pull = outcome.pull;
+    }
+    const events = steps.map(step => step.event);
+    const last = events.at(-1);
+    const result = { pull, candidate: last?.command === 'candidate' ? last.result : null };
     return {
-      result: next,
-      event: { command: 'draft', before: pull, input: command, result: next },
-      announce: { kinds: ['pulls'], ids: [pullId] }
+      result,
+      event: { command: 'transition', before, input: command, steps: events, result },
+      announce: steps.reduce<TeamAnnounce>((sum, step) => mergeAnnounce(sum, step.announce), { kinds: [], ids: [] })
     };
   });
 }

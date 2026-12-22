@@ -1,9 +1,9 @@
 /**
- * 平台命令事件的归一（ADMIN-US-290 阶段 C，构建计划 §4.4、T11）：组合命令（一步送审、一键合并、批准并合并）是一条事件、`steps` 里依次
- * 是单步；自动合并嵌在批准的 `autoMerge` 里；审核中推送重算的候选挂在上传事件的 `regenerated` 上。事件由内存命令入口真正交出
+ * 平台命令事件的归一（ADMIN-US-290 阶段 C，构建计划 §4.4、T11）：组合命令（一步送审、一键合并、批准并合并、一步转到目标状态）是一条
+ * 事件、`steps` 里依次是单步；自动合并嵌在批准的 `autoMerge` 里；审核中推送重算的候选挂在上传事件的 `regenerated` 上。事件由内存命令入口真正交出
  * （`memoryTeamServer()`，与 Node、Edge 两个入口同一个处理函数），归一之后合并、候选与审核各自是一张平的列表。
  */
-import type { TeamCandidate, TeamPull, TeamSubmitResult } from '@aiao/rx-plugin-team';
+import type { TeamCandidate, TeamPull, TeamPullTransitionResult, TeamSubmitResult } from '@aiao/rx-plugin-team';
 import type { TeamCommandEvent } from '@aiao/rx-plugin-team/server';
 import { describe, expect, it } from 'vitest';
 import { candidatesOf, lapsesOf, mergesOf, reviewsOf, stepsOf } from './team-events.js';
@@ -96,6 +96,33 @@ describe('组合命令拆成单步（T11）', () => {
     expect(stepsOf(event).map(step => step.command)).toEqual(['review', 'merge']);
     expect(reviewsOf(event).map(review => review.result.reviewerId)).toEqual([merger]);
     expect(mergesOf(event).map(merge => merge.result.pullId)).toEqual([pull.pullId]);
+  });
+
+  it('一步转到目标状态（阶段 E2 平台后续 P-E5）：依次执行的单步，候选一条；已经是目标状态时一步都没有', async () => {
+    const { desk, last } = await recordingDesk(oneStage);
+    const { pull, candidate } = await submitted(desk, 'p');
+    const closed = await desk.post<TeamPullTransitionResult>(owner, `pulls/${pull.pullId}/transition`, {
+      to: 'closed',
+      expectedRevision: pull.revision
+    });
+    expect(last().command).toBe('transition');
+    expect(stepsOf(last()).map(step => step.command)).toEqual(['close']);
+    const same = { to: 'closed', expectedRevision: closed.pull.revision };
+    await desk.post(owner, `pulls/${pull.pullId}/transition`, same);
+    expect(last().command).toBe('transition');
+    expect(stepsOf(last())).toEqual([]);
+    const sent = await desk.post<TeamPullTransitionResult>(owner, `pulls/${pull.pullId}/transition`, {
+      to: 'review',
+      title: 'p2',
+      expectedRevision: closed.pull.revision
+    });
+    const event = last();
+    expect(stepsOf(event).map(step => step.command)).toEqual(['reopen', 'edit', 'candidate']);
+    expect(candidatesOf(event)).toEqual([
+      expect.objectContaining({ pullId: pull.pullId, previous: candidate, candidate: sent.candidate })
+    ]);
+    expect(mergesOf(event)).toEqual([]);
+    expect(reviewsOf(event)).toEqual([]);
   });
 });
 

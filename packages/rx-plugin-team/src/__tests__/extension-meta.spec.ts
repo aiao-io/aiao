@@ -114,7 +114,8 @@ describe('meta：每条 PR 与工作台命令', () => {
       'retarget',
       'review',
       'schema',
-      'submit'
+      'submit',
+      'transition'
     ]);
   });
 

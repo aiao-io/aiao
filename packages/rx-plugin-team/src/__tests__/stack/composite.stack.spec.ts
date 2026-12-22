@@ -2,7 +2,8 @@
  * US-338 AC#1～#9 的真栈用例（AC#11）：一次性 Supabase 栈上装了本包的参考 SQL，命令入口以 Node 与 Edge Function 两种形态部署
  * （`scripts/stack.mjs`），两个入口跑同一组用例（`describe.each`），各用自己的分区。请求直接发 HTTP，行数、主干头与 PR 行的自动合并
  * 列以迁移所有者在库里读到的为准。AC#7 的「检查发现」是扩展的合并阻塞：走两个入口 `/ext` 之下装了测试应用的命令入口
- * （`stack-extension.ts`，未解决的必需线程阻塞合并），分区以 `ext-` 开头。
+ * （`stack-extension.ts`，未解决的必需线程阻塞合并），分区以 `ext-` 开头。P-E5（Admin ADMIN-US-290 E2 的平台后续）的一步转到目标状态也走
+ * `/ext`：扩展每条命令记一行审计，每一步写入的失败由临时挂在表上的触发器注入。
  */
 import { randomUUID } from 'node:crypto';
 import type { TeamCommitPartition } from '../../commit-protocol.js';
@@ -75,6 +76,16 @@ const counts = (partition: TeamCommitPartition) =>
 /** 库里的主干头。 */
 const trunkOf = (partition: TeamCommitPartition) =>
   sql(`SELECT head FROM rx_team.refs WHERE ${where(partition)} AND ref = 'main'`);
+/** 一个 PR 的整行。 */
+const pullRow = (partition: TeamCommitPartition, pullId: string) =>
+  sql(`SELECT row_to_json(p) FROM rx_team.pulls p WHERE ${where(partition)} AND pull_id = ${literal(pullId)}`);
+/** 团队行的修订号：每次团队频道通知加一。 */
+const teamRevision = () => sql(`SELECT revision FROM rx_team.teams WHERE team_id = ${literal(teamId)}`).then(Number);
+/** 测试应用在分区里的审计：命令与条数。 */
+const appAudit = (partition: TeamCommitPartition, command: string) =>
+  sql(`SELECT count(*) FROM rx_team_ext_test.audit WHERE ${where(partition)} AND command = ${literal(command)}`).then(
+    Number
+  );
 /** 某个调用者在分区里记下的回执条数。 */
 const receiptsOf = (partition: TeamCommitPartition, who: Account) =>
   sql(`SELECT count(*) FROM rx_team.pull_operations WHERE ${where(partition)} AND actor_id = ${literal(who.id)}`);
@@ -528,6 +539,104 @@ describe.skipIf(!url || !container).each(entries)('US-338 组合命令（命令�
     const quick = await mergeBranch(desk, merger, 'a', a, { pullId: 'quick-a' });
     expect(quick.status).toBe(400);
     expect(quick.body).toMatchObject({ error: 'invalid', details: { field: 'pullId' } });
+  });
+
+  /** 装了扩展的分区上，作者的一个草稿 PR 与它的来源头。 */
+  async function drafted(name: string) {
+    const desk = await opened(deskOf(`${base}/ext`, { teamId, appId: `ext-cmp-${suffix}-${name}` }));
+    const head = await push(desk, author, 't', 'root', [insert('p1', { sku: 'A', amount: 1 })]);
+    const pullId = 'pull-t';
+    const request = { sourceRef: 'tasks/t', title: 't', draft: true, pullId, meta: { ticket: 'T-1' } };
+    expect((await desk.post(author.id, '/pulls', request)).status).toBe(200);
+    return { desk, head, pullId };
+  }
+
+  it('ADMIN-US-290 P-E5 一步转到目标状态：每一次一条回执、一行扩展审计、一次通知；同状态不动 PR 与团队行；来源头对不上什么都没写', async () => {
+    const { desk, head, pullId } = await drafted('pe5');
+    const { partition } = desk;
+    /** 转一次，交回响应，以及 PR 修订号、团队行修订号、候选、回执与扩展审计各加了多少。 */
+    const move = async (body: object) => {
+      const read = async () => {
+        const revision = Number(record(JSON.parse(await pullRow(partition, pullId)))['revision']);
+        const [, candidates, , , receipts] = (await counts(partition)).split(',').map(Number);
+        return [revision, await teamRevision(), candidates, receipts, await appAudit(partition, 'transition')];
+      };
+      const before = await read();
+      const reply = await desk.post(author.id, `/pulls/${pullId}/transition`, { expectedRevision: before[0], ...body });
+      const after = await read();
+      return { reply, added: after.map((value, index) => value - before[index]) };
+    };
+    const stale = await move({ to: 'review', title: '改', expectedSourceHead: 'elsewhere' });
+    expect(stale.reply.status).toBe(409);
+    expect(stale.reply.body).toMatchObject({ error: 'stale', details: { problem: 'source_moved', source: head } });
+    expect(stale.added).toEqual([0, 0, 0, 0, 0]);
+
+    const sent = await move({ to: 'review', title: '改', description: '说明', expectedSourceHead: head });
+    expect(sent.reply.status).toBe(200);
+    expect(sent.reply.body).toMatchObject({
+      pull: { title: '改', description: '说明', state: 'open' },
+      candidate: { source: head, target: 'root' }
+    });
+    expect(record(sent.reply.body['pull'])).not.toHaveProperty('draft');
+    expect(sent.added).toEqual([3, 1, 1, 1, 1]);
+
+    const walk: [string, number, number, object][] = [
+      ['review', 0, 0, { state: 'open' }],
+      ['draft', 1, 0, { state: 'open', draft: true }],
+      ['draft', 0, 0, { state: 'open', draft: true }],
+      ['closed', 1, 0, { state: 'closed', draft: true }],
+      ['closed', 0, 0, { state: 'closed', draft: true }],
+      ['draft', 1, 0, { state: 'open', draft: true }],
+      ['closed', 1, 0, { state: 'closed', draft: true }],
+      ['review', 3, 1, { state: 'open' }],
+      ['closed', 1, 0, { state: 'closed' }],
+      ['review', 2, 1, { state: 'open' }]
+    ];
+    for (const [to, steps, candidates, pull] of walk) {
+      const { reply, added } = await move({ to });
+      expect(reply.status).toBe(200);
+      expect(reply.body['pull']).toMatchObject(pull);
+      expect(reply.body['candidate'] === null).toBe(candidates === 0);
+      expect(added).toEqual([steps, steps === 0 ? 0 : 1, candidates, 1, 1]);
+    }
+  });
+
+  it('ADMIN-US-290 P-E5 重开、改标题、转待审核、生成候选里任何一步写入失败：PR、候选、扩展的行、通知与回执都回滚，同一个操作 ID 重试即成', async () => {
+    const { desk, pullId } = await drafted('pe5-break');
+    const { partition } = desk;
+    const close = { to: 'closed', expectedRevision: 1 };
+    expect((await desk.post(author.id, `/pulls/${pullId}/transition`, close)).status).toBe(200);
+    const scope = `NEW.team_id = ${literal(teamId)} AND NEW.app_id = ${literal(partition.appId)}`;
+    const updated = (revision: number) => ['rx_team.pulls', 'UPDATE', `${scope} AND NEW.revision = ${revision}`];
+    const breaks = [
+      ...[3, 4, 5].map(updated),
+      ['rx_team.candidates', 'INSERT', scope],
+      updated(6),
+      ['rx_team_ext_test.audit', 'INSERT', scope],
+      ['rx_team.teams', 'UPDATE', `NEW.team_id = ${literal(teamId)}`],
+      ['rx_team.pull_operations', 'INSERT', scope]
+    ];
+    const snapshot = async () => [
+      await pullRow(partition, pullId),
+      await counts(partition),
+      await teamRevision(),
+      await appAudit(partition, 'transition')
+    ];
+    const request = { operationId: `op-${randomUUID()}`, to: 'review', title: '改', expectedRevision: 2 };
+    const before = await snapshot();
+    for (const [table, event, when] of breaks) {
+      await sql(`CREATE TRIGGER ext_test_fail_step BEFORE ${event} ON ${table}
+        FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION rx_team_ext_test.fail_step()`);
+      const failed = await desk
+        .post(author.id, `/pulls/${pullId}/transition`, request)
+        .finally(() => sql(`DROP TRIGGER ext_test_fail_step ON ${table}`));
+      expect([table, when, failed.status]).toEqual([table, when, 500]);
+      expect(failed.body['error']).toBe('internal');
+      expect(await snapshot()).toEqual(before);
+    }
+    const sent = await desk.post(author.id, `/pulls/${pullId}/transition`, request);
+    expect(sent.status).toBe(200);
+    expect(sent.body).toMatchObject({ pull: { title: '改', state: 'open', revision: 6 }, candidate: { pullId } });
   });
 
   it('只读成员一步送审被拒（forbidden）', async () => {

@@ -18,6 +18,8 @@ import type {
   TeamMergeReceipt,
   TeamPull,
   TeamPullEntries,
+  TeamPullTransitionResult,
+  TeamPullTransitionTarget,
   TeamPullView,
   TeamResolution,
   TeamReviewResult,
@@ -372,6 +374,19 @@ export class TeamPullClient {
     return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/retarget`, request);
   }
 
+  /**
+   * 一步转到目标状态（Admin ADMIN-US-290 E2 的平台后续 P-E5）：PR 作者（带 edit）或带 merge 的成员把打开着或已关闭的 PR 转为待审核、草稿
+   * 或关闭，带预期的 PR 修订号，一个事务——按需重开、改标题与描述、转草稿或待审核，转为待审核时生成候选。已经是目标状态时交回没改过的
+   * PR（`candidate` 为 `null`）；已合并的 PR 不能转（`state`，`not_open`）。
+   */
+  transition(
+    partition: TeamCommitPartition,
+    pullId: string,
+    request: TeamPullTransitionRequest & { readonly expectedRevision: number } & TeamPullCommandOptions
+  ): Promise<TeamPullTransitionResult> {
+    return this.#send(partition, 'POST', `pulls/${encodeURIComponent(pullId)}/transition`, request);
+  }
+
   async #send<T>(partition: TeamCommitPartition, method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
     const token = await this.#options.accessToken();
     if (!token) throw new TeamCommitError('unauthenticated', '请登录');
@@ -459,6 +474,7 @@ export interface TeamPullSessionOptions {
     | 'edit'
     | 'setDraft'
     | 'retarget'
+    | 'transition'
   >;
   readonly partition: TeamCommitPartition;
   /** 会话的 PR；`null` 表示还没有，由 {@link TeamPullSession.submit} 或 {@link TeamPullSession.mergeBranch} 建出（US-338） */
@@ -486,6 +502,24 @@ export interface TeamPullRaiseRequest {
 export interface TeamPullEditRequest {
   readonly title?: string;
   readonly description?: string;
+}
+
+/**
+ * 一步转到目标状态的请求（Admin ADMIN-US-290 E2 的平台后续 P-E5）。
+ *
+ * @public
+ */
+export interface TeamPullTransitionRequest {
+  /** 目标状态：`review` 待审核，`draft` 草稿，`closed` 关闭 */
+  readonly to: TeamPullTransitionTarget;
+  /** 顺带改标题 */
+  readonly title?: string;
+  /** 顺带改描述；空串即去掉 */
+  readonly description?: string;
+  /** 冲突选择，交给生成候选；只能在转到待审核时带 */
+  readonly resolutions?: readonly TeamResolution[];
+  /** 预期的来源头，对不上即 `stale`、什么都不改；只能在转到待审核时带 */
+  readonly expectedSourceHead?: string;
 }
 
 /**
@@ -673,6 +707,13 @@ export class TeamPullSession {
   retarget(sourceRef: string): Promise<TeamPullView> {
     return this.#run('working', async (view, { client, partition, pullId }) => {
       await client.retarget(partition, pullId, { sourceRef, expectedRevision: view.pull.revision });
+    });
+  }
+
+  /** 一步转到目标状态（P-E5）：待审核、草稿或关闭，可顺带改标题与描述；转到待审核时生成候选。 */
+  transition(request: TeamPullTransitionRequest): Promise<TeamPullView> {
+    return this.#run('working', async (view, { client, partition, pullId }) => {
+      await client.transition(partition, pullId, { ...request, expectedRevision: view.pull.revision });
     });
   }
 

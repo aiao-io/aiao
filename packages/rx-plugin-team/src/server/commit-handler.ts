@@ -15,6 +15,8 @@
  * - 预览生命周期（US-339）：`POST pulls/:pullId/edit` 改标题与描述、`POST pulls/:pullId/draft` 转草稿或待审核、
  *   `POST pulls/:pullId/retarget` 改指来源（审核者刷新过期的候选走 `candidates`，`regenerateOnPush` 打开时上传当场重算正在审核的
  *   PR 的候选）；
+ * - 一步转到目标状态（Admin ADMIN-US-290 E2 的平台后续 P-E5）：`POST pulls/:pullId/transition` 在一个事务里把 PR 转为待审核（改标题、
+ *   重开、转待审核、生成候选）、草稿或关闭；
  * - 只读查询（US-342，`read-engine.ts`）：`GET receipts/commits/:operationId` 与 `GET receipts/pulls/:operationId` 按操作 ID 查
  *   调用者自己的回执（不执行任何东西），`GET pull-page` 分页筛选的 PR 列表，`GET inbox` 审核收件箱，
  *   `GET pulls/:pullId/candidates/:candidateId` 按标识读候选与结果增量，`GET audit` 给 manage 成员的审计页。
@@ -60,6 +62,7 @@ import {
   setTeamPullDraft,
   setTeamPullState,
   submitTeamPull,
+  transitionTeamPull,
   type TeamPullContext
 } from './pull-engine.js';
 import {
@@ -74,6 +77,7 @@ import {
   parseTeamPullEditCommand,
   parseTeamPullRetargetCommand,
   parseTeamPullStateCommand,
+  parseTeamPullTransitionCommand,
   parseTeamReviewCommand,
   parseTeamSchemaCommand,
   parseTeamSubmitCommand
@@ -266,7 +270,7 @@ function pullEndpoint<X>(
   return lifecycleEndpoint(options, pullId, action);
 }
 
-/** 预览生命周期的接口（US-339）：`pulls/:pullId/edit`、`draft` 与 `retarget`。 */
+/** 预览生命周期的接口（US-339）：`pulls/:pullId/edit`、`draft` 与 `retarget`，以及一步转到目标状态的 `transition`（P-E5）。 */
 function lifecycleEndpoint<X>(
   options: TeamCommitHandlerOptions<X>,
   pullId: string,
@@ -278,6 +282,10 @@ function lifecycleEndpoint<X>(
     return withBody(options, (context, body) => setTeamPullDraft(context, pullId, parseTeamPullDraftCommand(body)));
   if (action === 'retarget')
     return withBody(options, (context, body) => retargetTeamPull(context, pullId, parseTeamPullRetargetCommand(body)));
+  if (action === 'transition')
+    return withBody(options, (context, body) =>
+      transitionTeamPull(context, pullId, parseTeamPullTransitionCommand(body))
+    );
   return null;
 }
 

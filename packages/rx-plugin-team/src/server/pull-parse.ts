@@ -15,6 +15,7 @@ import {
   type TeamApprovalStage,
   type TeamMergeMethod,
   type TeamMergePolicy,
+  type TeamPullTransitionTarget,
   type TeamResolution,
   type TeamReviewVerdict,
   type TeamSchemaManifest
@@ -261,6 +262,14 @@ function pullIdOf(fields: Record<string, unknown>): { readonly pullId?: string }
   return { pullId };
 }
 
+/** 请求体里带了的标题（可选时）：不带时什么都不加。 */
+function titleOf(fields: Record<string, unknown>): { readonly title?: string } {
+  if (!Object.hasOwn(fields, 'title')) return {};
+  const { title } = fields;
+  demandField(isLabel(title), 'title');
+  return { title };
+}
+
 /** 请求体里带了的描述（US-339）：不带时什么都不加，请求指纹与之前相同。 */
 function descriptionOf(fields: Record<string, unknown>): { readonly description?: string } {
   if (!Object.hasOwn(fields, 'description')) return {};
@@ -335,6 +344,16 @@ export interface TeamCandidateCommand {
   readonly meta?: TeamJsonObject;
 }
 
+/** 冲突选择的列表：至多 {@link resolutionLimit} 个。 */
+function parseResolutions(value: unknown): TeamResolution[] {
+  demandField(Array.isArray(value), 'resolutions');
+  demandCommit(value.length <= resolutionLimit, 'limit', '冲突选择太多', {
+    problem: 'resolution_limit',
+    limit: resolutionLimit
+  });
+  return value.map(parseResolution);
+}
+
 /**
  * 解析生成候选的请求体。
  *
@@ -346,15 +365,9 @@ export interface TeamCandidateCommand {
  */
 export function parseTeamCandidateCommand(body: unknown): TeamCandidateCommand {
   const fields = fieldsOf(body, ['operationId', 'expectedRevision', 'resolutions'], ['meta']);
-  const { expectedRevision, resolutions } = fields;
+  const { operationId, expectedRevision } = fields;
   demandField(isRevision(expectedRevision), 'expectedRevision');
-  demandField(Array.isArray(resolutions), 'resolutions');
-  demandCommit(resolutions.length <= resolutionLimit, 'limit', '冲突选择太多', {
-    problem: 'resolution_limit',
-    limit: resolutionLimit
-  });
-  const { operationId } = fields;
-  return { operationId, expectedRevision, resolutions: resolutions.map(parseResolution), ...metaOf(fields) };
+  return { operationId, expectedRevision, resolutions: parseResolutions(fields['resolutions']), ...metaOf(fields) };
 }
 
 /**
@@ -617,14 +630,10 @@ export interface TeamPullEditCommand {
  */
 export function parseTeamPullEditCommand(body: unknown): TeamPullEditCommand {
   const fields = fieldsOf(body, ['operationId', 'expectedRevision'], ['title', 'description', 'meta']);
-  const { expectedRevision } = fields;
+  const { operationId, expectedRevision } = fields;
   demandField(isRevision(expectedRevision), 'expectedRevision');
-  const hasTitle = Object.hasOwn(fields, 'title');
-  demandField(hasTitle || Object.hasOwn(fields, 'description'), 'title');
-  demandField(!hasTitle || isLabel(fields['title']), 'title');
-  const title = hasTitle ? { title: fields['title'] as string } : {};
-  const { operationId } = fields;
-  return { operationId, expectedRevision, ...title, ...descriptionOf(fields), ...metaOf(fields) };
+  demandField(Object.hasOwn(fields, 'title') || Object.hasOwn(fields, 'description'), 'title');
+  return { operationId, expectedRevision, ...titleOf(fields), ...descriptionOf(fields), ...metaOf(fields) };
 }
 
 /**
@@ -686,4 +695,77 @@ export function parseTeamPullRetargetCommand(body: unknown): TeamPullRetargetCom
   demandField(typeof sourceRef === 'string' && isTeamCommitRef(sourceRef), 'sourceRef');
   demandField(isRevision(expectedRevision), 'expectedRevision');
   return { operationId: fields.operationId, sourceRef, expectedRevision, ...metaOf(fields) };
+}
+
+/**
+ * 一步转到目标状态的请求（US-338、US-339 的后续，Admin ADMIN-US-290 E2 的平台后续 P-E5）：目标状态与预期的 PR 修订号，可以顺带改标题与
+ * 描述；转到待审核时另可带冲突选择与预期的来源头，都交给生成候选。
+ *
+ * @public
+ */
+export interface TeamPullTransitionCommand {
+  readonly operationId: string;
+  readonly expectedRevision: number;
+  /** 目标状态 */
+  readonly to: TeamPullTransitionTarget;
+  /** 新标题；不改时不出现 */
+  readonly title?: string;
+  /** 新描述（空串即去掉描述）；不改时不出现 */
+  readonly description?: string;
+  /** 冲突选择；请求体里不带时不出现，按没有处理。只有转到待审核时收 */
+  readonly resolutions?: readonly TeamResolution[];
+  /** 预期的来源头：与候选绑定的来源头不同即 `stale`；请求体里不带时不出现、不核对。只有转到待审核时收 */
+  readonly expectedSourceHead?: string;
+  /** 交给扩展的不透明字段（US-334）；请求体里不带时不出现 */
+  readonly meta?: TeamJsonObject;
+}
+
+const isTransitionTarget = (value: unknown): value is TeamPullTransitionTarget =>
+  value === 'review' || value === 'draft' || value === 'closed';
+
+/** 只有转到待审核（要生成候选）时收的两项：冲突选择与预期的来源头；不带时什么都不加。 */
+function candidateFieldsOf(
+  fields: Record<string, unknown>,
+  to: TeamPullTransitionTarget
+): Pick<TeamPullTransitionCommand, 'resolutions' | 'expectedSourceHead'> {
+  const hasResolutions = Object.hasOwn(fields, 'resolutions');
+  const hasHead = Object.hasOwn(fields, 'expectedSourceHead');
+  demandField(to === 'review' || !hasResolutions, 'resolutions');
+  demandField(to === 'review' || !hasHead, 'expectedSourceHead');
+  const head = fields['expectedSourceHead'];
+  demandField(!hasHead || isToken(head), 'expectedSourceHead');
+  return {
+    ...(hasResolutions ? { resolutions: parseResolutions(fields['resolutions']) } : {}),
+    ...(hasHead ? { expectedSourceHead: head as string } : {})
+  };
+}
+
+/**
+ * 解析一步转到目标状态的请求体（P-E5）。
+ *
+ * @param body - `JSON.parse` 之后的请求体
+ * @returns 解析过的请求（没带的可选项不出现）
+ * @throws {@link TeamCommitError} `invalid`（`details.field` 指明哪个字段；转为草稿或关闭时带了冲突选择或来源头也是）、
+ *   `limit`（冲突选择太多，`resolution_limit`）
+ *
+ * @public
+ */
+export function parseTeamPullTransitionCommand(body: unknown): TeamPullTransitionCommand {
+  const fields = fieldsOf(
+    body,
+    ['operationId', 'expectedRevision', 'to'],
+    ['title', 'description', 'resolutions', 'expectedSourceHead', 'meta']
+  );
+  const { operationId, expectedRevision, to } = fields;
+  demandField(isRevision(expectedRevision), 'expectedRevision');
+  demandField(isTransitionTarget(to), 'to');
+  return {
+    operationId,
+    expectedRevision,
+    to,
+    ...titleOf(fields),
+    ...descriptionOf(fields),
+    ...candidateFieldsOf(fields, to),
+    ...metaOf(fields)
+  };
 }

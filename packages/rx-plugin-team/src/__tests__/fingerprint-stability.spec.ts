@@ -79,7 +79,10 @@ describe('请求指纹的金值', () => {
         submit: '21c16f32fea65de6e25df38aa873f37f5639717a189eba5f5c55801dc9a2b038',
         auto_merge: 'f8c0ef50898be093cafafc72b4bb232225ba8904594a12759708de3442936a83',
         approve_merge: 'ab84c4f34610635f40d3ad0f871b08721cac5ebbb008f2e04303bcf1602fbd1c',
-        merge_branch: '95e5fc8d74e4d89581ff3d574050ba44f5ef3884d9c5f11125dfa3d9c9cf8f98'
+        merge_branch: '95e5fc8d74e4d89581ff3d574050ba44f5ef3884d9c5f11125dfa3d9c9cf8f98',
+        // P-E5 新加的命令：从落地起就钉住
+        to_draft: '1ffac7a345b79214cf6b524a7d534e82ed3726fa219943df1cea779de3d1a847',
+        to_review: '5ce51dc4e6be176bd26170d3f515b7d90073b945683d87ea4fa520a052a6f2bf'
       });
     } finally {
       uuids.mockRestore();

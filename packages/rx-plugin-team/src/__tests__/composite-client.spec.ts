@@ -1,6 +1,7 @@
 /**
  * US-338 的命令入口、客户端与会话：四个组合命令经 fetch 风格的命令入口（内存存储，真的引擎与处理函数）走 HTTP，`TeamPullClient`
- * 与 `TeamPullSession` 的新方法、读 PR 的新入口（`can.approveAndMerge`、`enableAutoMerge`、`disableAutoMerge`）与请求体的解析。
+ * 与 `TeamPullSession` 的新方法、读 PR 的新入口（`can.approveAndMerge`、`enableAutoMerge`、`disableAutoMerge`）与请求体的解析；
+ * 以及一步转到目标状态（Admin ADMIN-US-290 E2 的平台后续 P-E5）的客户端与会话。
  */
 import { TeamCommitError, type TeamCommitPartition } from '../commit-protocol.js';
 import type { TeamMergePolicy } from '../pull-protocol.js';
@@ -307,6 +308,63 @@ describe('TeamPullSession 的组合命令', () => {
     expect(view.pull).toMatchObject({ state: 'merged', mergedBy: merger });
     expect(approving.snapshot.lastMerge?.pullId).toBe(second.pull.pullId);
     expect(view.reviews.at(-1)).toMatchObject({ reviewerId: merger, reason: '看过了' });
+  });
+});
+
+describe('P-E5 一步转到目标状态：客户端与会话', () => {
+  /** 作者的一个草稿 PR 与它的来源头。 */
+  async function drafted() {
+    const { clientOf, sessionOf, task } = await desk();
+    const head = await task(author, 't');
+    const pull = await clientOf(author).create(prices, { sourceRef: 'tasks/t', title: 't', draft: true });
+    return { clientOf, sessionOf, head, pull };
+  }
+
+  it('客户端：草稿改标题并送审，交回带候选的 PR；同状态交回没改过的 PR、候选为 null；旧的来源头 409 stale', async () => {
+    const { clientOf, head, pull } = await drafted();
+    const client = clientOf(author);
+    const stale = await rejection(
+      client.transition(prices, pull.pullId, { to: 'review', expectedRevision: 1, expectedSourceHead: 'elsewhere' })
+    );
+    expect(stale).toMatchObject({ code: 'stale', details: { problem: 'source_moved', source: head } });
+    const sent = await client.transition(prices, pull.pullId, {
+      to: 'review',
+      expectedRevision: 1,
+      title: '新标题',
+      description: '说明',
+      resolutions: [],
+      expectedSourceHead: head
+    });
+    expect(sent.pull).toMatchObject({ title: '新标题', description: '说明', state: 'open', revision: 4 });
+    expect(sent.candidate).toMatchObject({ candidateId: sent.pull.candidateId, source: head });
+    const same = await client.transition(prices, pull.pullId, { to: 'review', expectedRevision: 4 });
+    expect(same).toEqual({ pull: sent.pull, candidate: null });
+    const closed = await client.transition(prices, pull.pullId, { to: 'closed', expectedRevision: 4 });
+    expect(closed).toMatchObject({ pull: { state: 'closed', revision: 5 }, candidate: null });
+    const denied = await rejection(
+      clientOf(reader).transition(prices, pull.pullId, { to: 'draft', expectedRevision: 5 })
+    );
+    expect(denied).toMatchObject({ code: 'forbidden', details: { problem: 'needs_steer' } });
+  });
+
+  it('会话：带读到的修订号，之后重新读、入口跟着变；别人先改过即 conflict，错误进状态', async () => {
+    const { sessionOf, head, pull } = await drafted();
+    const session = sessionOf(author, pull.pullId);
+    const view = await session.transition({ to: 'review', title: '新标题', expectedSourceHead: head });
+    expect(view.pull).toMatchObject({ title: '新标题', state: 'open', revision: 4 });
+    expect(view.candidate?.source).toBe(head);
+    expect(session.snapshot.can).toMatchObject({ convertToDraft: true, markReady: false });
+    const other = sessionOf(merger, pull.pullId);
+    await other.transition({ to: 'closed' });
+    expect((await rejection(session.transition({ to: 'draft' }))).code).toBe('conflict');
+    expect(session.snapshot.error?.code).toBe('conflict');
+    await session.refresh();
+    await session.transition({ to: 'draft' });
+    expect(session.snapshot).toMatchObject({
+      error: null,
+      view: { pull: { state: 'open', draft: true, revision: 7 } }
+    });
+    expect((await rejection(sessionOf(author).transition({ to: 'closed' }))).details).toEqual({ problem: 'no_pull' });
   });
 });
 

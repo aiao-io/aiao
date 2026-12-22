@@ -24,6 +24,7 @@ import type {
   TeamMergeBranchResult,
   TeamMergeReceipt,
   TeamPull,
+  TeamPullTransitionResult,
   TeamRecordKey,
   TeamReview,
   TeamSubmitResult,
@@ -46,6 +47,7 @@ import type {
   TeamPullEditCommand,
   TeamPullRetargetCommand,
   TeamPullStateCommand,
+  TeamPullTransitionCommand,
   TeamReviewCommand,
   TeamSchemaCommand,
   TeamSubmitCommand
@@ -214,7 +216,8 @@ export type TeamCommandName =
   | 'auto_merge'
   | 'edit'
   | 'draft'
-  | 'retarget';
+  | 'retarget'
+  | 'transition';
 
 /**
  * PR 与工作台的写命令：除上传之外的全部，都经同一个有回执的入口（团队行之下执行、`meta` 计入请求指纹）。
@@ -229,7 +232,7 @@ export type TeamPullCommandName = Exclude<TeamCommandName, 'upload'>;
  * @public
  */
 export interface TeamPullCommandCheck {
-  /** 命令名：组合命令（一步送审、一键合并、批准并合并）是外层的那一个 */
+  /** 命令名：组合命令（一步送审、一键合并、批准并合并、一步转到目标状态）是外层的那一个 */
   readonly name: TeamPullCommandName;
   /** 解析过的请求（带 `operationId` 与请求里的 `meta`），与 `afterCommand` 事件的 `input` 相同 */
   readonly input: TeamJsonObject;
@@ -271,7 +274,8 @@ export interface TeamPushRegeneration {
 /**
  * 交给 `afterCommand` 的事件：命令的输入、写之前的状态与结果。开放的联合，之后的平台故事会加成员。组合命令（US-338：一步送审、
  * 一键合并、批准并合并）是一条命令、一次 `afterCommand`，`steps` 依次带着它执行的单步的事件。US-339 加了改标题与描述、转草稿或
- * 待审核与改指来源三条命令，上传事件在审核中推送重算了候选时多带 `regenerated`。
+ * 待审核与改指来源三条命令，上传事件在审核中推送重算了候选时多带 `regenerated`。一步转到目标状态（`transition`，Admin ADMIN-US-290
+ * E2 的平台后续 P-E5）也是组合命令：PR 已经是目标状态时一步都没执行，`steps` 是空的，`afterCommand` 照样调一次。
  *
  * `input` 是解析过的请求，带着请求里的 `meta`（ADMIN-US-290 P-E2 起每条命令都有）。组合命令的单步与自动合并的合并由平台发起，它们的
  * `input` 不带 `meta`（建 PR 这一步除外）：要读外层事件的。
@@ -355,6 +359,18 @@ export type TeamCommandEvent =
       /** 依次执行的单步：批准、合并（US-338） */
       readonly steps: readonly TeamCommandEvent[];
       readonly result: TeamApproveMergeResult;
+    }
+  | {
+      readonly command: 'transition';
+      /** 转之前的 PR */
+      readonly before: TeamPull;
+      readonly input: TeamPullTransitionCommand;
+      /**
+       * 依次执行的单步：重开、改标题与描述、转草稿或待审核、生成候选，或（改标题与描述之后）关闭，用不上的不在其中；PR 已经是目标状态时
+       * 为空，平台什么都没改（P-E5）
+       */
+      readonly steps: readonly TeamCommandEvent[];
+      readonly result: TeamPullTransitionResult;
     }
   | {
       readonly command: 'auto_merge';

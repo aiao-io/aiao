@@ -697,6 +697,26 @@ export interface TeamApproveMergeResult {
 }
 
 /**
+ * 一步转到的目标状态（US-338、US-339 的后续，Admin ADMIN-US-290 E2 的平台后续 P-E5）：`review` 打开着、待审核，`draft` 打开着、是草稿，
+ * `closed` 已关闭。已合并是终态，不在其中。
+ *
+ * @public
+ */
+export type TeamPullTransitionTarget = 'review' | 'draft' | 'closed';
+
+/**
+ * 一步转到目标状态的结果（P-E5）：转完之后的 PR，以及这条命令生成的候选。
+ *
+ * @public
+ */
+export interface TeamPullTransitionResult {
+  /** 转完之后的 PR；目标就是此刻的状态时原样是没改过的 PR */
+  readonly pull: TeamPull;
+  /** 转到待审核时生成的候选（可以带冲突）；没有生成候选（转为草稿、关闭，或已经是目标状态）时为 `null` */
+  readonly candidate: TeamCandidate | null;
+}
+
+/**
  * PR 标识：字母、数字、下划线与连字符，至多 128 位（服务端生成 UUID；建 PR 与一步送审也可以由客户端选定，Admin ADMIN-US-290 阶段 C
  * 的平台后续 P1）。命令入口的 PR 路径、列表的游标与审计的筛选都按它。
  */

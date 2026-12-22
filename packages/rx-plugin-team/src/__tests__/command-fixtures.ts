@@ -19,6 +19,7 @@ import {
   setTeamPullDraft,
   setTeamPullState,
   submitTeamPull,
+  transitionTeamPull,
   type TeamPullContext
 } from '../server/pull-engine.js';
 import {
@@ -32,6 +33,7 @@ import {
   parseTeamPullEditCommand,
   parseTeamPullRetargetCommand,
   parseTeamPullStateCommand,
+  parseTeamPullTransitionCommand,
   parseTeamReviewCommand,
   parseTeamSchemaCommand,
   parseTeamSubmitCommand
@@ -41,11 +43,11 @@ import {
   admin,
   author,
   merger,
-  type PriceDesk,
   priceSchema,
   priceUnit,
   reviewer,
-  taskCommit
+  taskCommit,
+  type PriceDesk
 } from './pull-fixtures.js';
 
 /** 走到的一条命令。 */
@@ -264,4 +266,28 @@ export async function commandTour<X, S>(
     { sourceRef: 'tasks/e', title: 'e', expectedSourceHead: 't-e' },
     { name: 'merge_branch', parse: parseTeamSubmitCommand, run: mergeTeamBranch }
   );
+
+  // 排在最后：这一步生成的候选标识不挪动前面各步的
+  const transition = async (label: string, fields: object) => {
+    const { expectedRevision } = await view(c);
+    await go(
+      author,
+      label,
+      { expectedRevision, ...fields },
+      {
+        name: 'transition',
+        pullId: c,
+        parse: parseTeamPullTransitionCommand,
+        run: (context, command) => transitionTeamPull(context, c, command)
+      }
+    );
+  };
+  await transition('to_draft', { to: 'draft' });
+  await transition('to_review', {
+    to: 'review',
+    title: '改',
+    description: '说明',
+    resolutions: [],
+    expectedSourceHead: 't-d'
+  });
 }

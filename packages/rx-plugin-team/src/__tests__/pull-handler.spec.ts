@@ -228,6 +228,44 @@ describe('teamCommitHandler：数据 PR 的接口', () => {
     expect(quick.body).toMatchObject({ error: 'invalid', details: { problem: 'invalid_request', field: 'pullId' } });
   });
 
+  it('ADMIN-US-290 P-E5：POST pulls/:pullId/transition 一步转到目标状态；请求不合法 400、来源头对不上 409、不能掌舵 403、没有这个 PR 404', async () => {
+    const { call } = setup();
+    await call(admin, 'POST', '/workbench/schema', { schema: priceSchema });
+    await call(author, 'POST', '/commits', uploadBody('main', null, [rootCommit('root')], 'op-root'));
+    const task = taskCommit('t-1', 'root', author, [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 1 })]);
+    await call(author, 'POST', '/commits', uploadBody('tasks/t', null, [task], 'op-task'));
+    await call(author, 'POST', '/pulls', { sourceRef: 'tasks/t', title: 't', draft: true, pullId: 'p' });
+    const path = '/pulls/p/transition';
+    const invalid = await call(author, 'POST', path, { expectedRevision: 1, to: 'open' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body).toMatchObject({ error: 'invalid', details: { problem: 'invalid_request', field: 'to' } });
+    const stale = await call(author, 'POST', path, { expectedRevision: 1, to: 'review', expectedSourceHead: 'old' });
+    expect(stale.status).toBe(409);
+    expect(stale.body).toMatchObject({ error: 'stale', details: { problem: 'source_moved', source: 't-1' } });
+    expect((await call(reader, 'POST', path, { expectedRevision: 1, to: 'closed' })).status).toBe(403);
+    expect((await call(author, 'POST', '/pulls/q/transition', { expectedRevision: 1, to: 'closed' })).status).toBe(404);
+    expect((await call(author, 'GET', path)).status).toBe(404);
+
+    const request = {
+      operationId: 'op-review',
+      expectedRevision: 1,
+      to: 'review',
+      title: '新价目',
+      expectedSourceHead: 't-1'
+    };
+    const sent = await call(author, 'POST', path, request);
+    expect(sent.status).toBe(200);
+    expect(sent.body).toMatchObject({
+      pull: { title: '新价目', state: 'open', revision: 4 },
+      candidate: { source: 't-1' }
+    });
+    expect((await call(author, 'POST', path, request)).body).toEqual(sent.body);
+    const same = await call(author, 'POST', path, { expectedRevision: 4, to: 'review' });
+    expect(same.body).toEqual({ pull: sent.body['pull'], candidate: null });
+    const closed = await call(merger, 'POST', path, { expectedRevision: 4, to: 'closed' });
+    expect(closed.body).toMatchObject({ pull: { state: 'closed', revision: 5 }, candidate: null });
+  });
+
   it('不是团队成员：403；没有工作台时读 PR 报 404', async () => {
     const { call } = setup();
     const stranger = await call('bbbbbbbb-0000-4000-8000-000000000009', 'GET', '/pulls');

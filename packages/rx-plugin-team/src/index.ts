@@ -109,6 +109,8 @@ export {
   type TeamPull,
   type TeamPullEntries,
   type TeamPullState,
+  type TeamPullTransitionResult,
+  type TeamPullTransitionTarget,
   type TeamPullView,
   type TeamRecordKey,
   type TeamResolution,
@@ -134,7 +136,8 @@ export {
   type TeamPullRaiseRequest,
   type TeamPullSessionOptions,
   type TeamPullSessionState,
-  type TeamPullSessionStatus
+  type TeamPullSessionStatus,
+  type TeamPullTransitionRequest
 } from './pulls.js';
 export {
   teamAuditKinds,

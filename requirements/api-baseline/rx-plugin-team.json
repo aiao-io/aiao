@@ -418,6 +418,18 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullTransitionRequest",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullTransitionResult",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullTransitionTarget",
+        "kind": "type"
+      },
+      {
         "name": "TeamPullView",
         "kind": "type"
       },
@@ -657,6 +669,10 @@
       },
       {
         "name": "parseTeamPullStateCommand",
+        "kind": "value"
+      },
+      {
+        "name": "parseTeamPullTransitionCommand",
         "kind": "value"
       },
       {
@@ -972,6 +988,10 @@
         "kind": "type"
       },
       {
+        "name": "TeamPullTransitionCommand",
+        "kind": "type"
+      },
+      {
         "name": "TeamPullStore",
         "kind": "type"
       },
@@ -1058,6 +1078,10 @@
       {
         "name": "TeamTaskChain",
         "kind": "type"
+      },
+      {
+        "name": "transitionTeamPull",
+        "kind": "value"
       },
       {
         "name": "uploadTeamCommits",

@@ -11,7 +11,10 @@ import {
   type TeamSqlResult
 } from '../server/pg-commit-store.js';
 import { pgCommitDatabase, pgTeamDatabase, pgTeamStore } from '../server/pg-pull-store.js';
+import { transitionTeamPull } from '../server/pull-engine.js';
+import { parseTeamPullTransitionCommand } from '../server/pull-parse.js';
 import type { TeamAppMode, TeamPullStore } from '../server/pull-store.js';
+import { priceSchema } from './pull-fixtures.js';
 
 interface Sent {
   readonly text: string;
@@ -315,5 +318,128 @@ describe('US-334 应用存储：pgTeamDatabase、pgTeamStore 与只读执行器'
     const apps = await pgCommitDatabase(plain).transaction(async (_store, app) => [app.read(), app.write()]);
     expect(apps).toEqual([undefined, undefined]);
     expect(plain.sent.map(statement => statement.text.split(/\s/)[0])).toEqual(['BEGIN', 'SET', 'SET', 'COMMIT']);
+  });
+});
+
+/** 发给数据库的写语句（含团队频道通知的定义者函数），交出它的动作与表名。 */
+const writeOf = (text: string) =>
+  /^\s*(?:(INSERT INTO|UPDATE|DELETE FROM) rx_team\.(\w+)|SELECT rx_team\.(pull_event))/
+    .exec(text)
+    ?.slice(1)
+    .join(' ')
+    .trim();
+
+/**
+ * 记得住 PR 行的桩连接池：`UPDATE rx_team.pulls` 之后读到的是改过的行，像一个事务里那样；第 `breakAt` 条写语句抛错，像注入的
+ * 触发器那样。来源 `tasks/t` 在 `t-1`，主干在它的父提交 `root`。
+ */
+class PullPool extends FakePool {
+  readonly #breakAt: number | null;
+  readonly #row: Record<string, unknown>;
+  readonly writes: string[] = [];
+
+  constructor(row: Record<string, unknown>, breakAt: number | null = null) {
+    super();
+    this.#breakAt = breakAt;
+    this.#row = {
+      pull_id: 'p',
+      source_ref: 'tasks/t',
+      title: 't',
+      author_id: 'u1',
+      state: 'open',
+      revision: 2,
+      candidate_id: null,
+      merge_commit_id: null,
+      merged_by: null,
+      created_at: '2026-12-18T00:00:00.000Z',
+      updated_at: '2026-12-18T00:00:00.000Z',
+      ...row
+    };
+    const policy = { stages: [], keepApprovals: false };
+    const at = { kind: 'normal', message: 'a', author_id: 'u1', created_at: '2026-12-18T00:00:00.000Z', units: [] };
+    this.answer('pull_lock', [{ ok: true }])
+      .answer('pull_members', [{ user_id: 'u1', permissions: ['read', 'edit'], generation: 1 }])
+      .answer('rx_team.workbenches', [{ trunk: 'main', schema: priceSchema, policy, policy_revision: 1 }])
+      .answer('WITH RECURSIVE chain', [chainRow('t-1', ['root'], false, null), chainRow('root', [], false, null)])
+      .answer('c.content_fingerprint', [{ ...at, commit_id: 't-1', parent_ids: ['root'], content_fingerprint: 'f' }]);
+  }
+
+  override async connect(): Promise<TeamSqlPoolClient> {
+    const client = await super.connect();
+    return {
+      ...client,
+      query: async (text, values = []) => this.#query(await client.query(text, values), text, values)
+    };
+  }
+
+  #query(answered: TeamSqlResult, text: string, values: readonly unknown[]): TeamSqlResult {
+    const write = writeOf(text);
+    if (write !== undefined && this.writes.push(write) === this.#breakAt)
+      throw new Error(`injected failure in ${write}`);
+    if (write === 'UPDATE pulls') this.#update(values);
+    if (text.includes('SELECT head FROM rx_team.refs'))
+      return { rows: [{ head: values[2] === 'main' ? 'root' : 't-1' }], rowCount: 1 };
+    if (!text.includes('FROM rx_team.pulls')) return answered;
+    const hit = !text.includes("state = 'open'") || this.#row['state'] === 'open';
+    return { rows: hit ? [{ ...this.#row }] : [], rowCount: hit ? 1 : 0 };
+  }
+
+  #update(values: readonly unknown[]): void {
+    const [state, revision, candidateId] = values.slice(3);
+    const [title, description, draft] = values.slice(14);
+    Object.assign(this.#row, { state, revision, candidate_id: candidateId, title, description, draft });
+  }
+}
+
+describe('ADMIN-US-290 P-E5：一步转到目标状态在 PostgreSQL 上是一个事务', () => {
+  const transition = (pool: PullPool, fields: object) =>
+    transitionTeamPull(
+      {
+        database: pgCommitDatabase(pool),
+        userId: 'u1',
+        partition: prices,
+        now: Date.parse('2026-12-18T12:00:00.000Z')
+      },
+      'p',
+      parseTeamPullTransitionCommand({ operationId: 'op-1', expectedRevision: 2, ...fields })
+    );
+  const boundaries = (pool: PullPool) =>
+    pool.sent.map(({ text }) => text).filter(text => ['BEGIN', 'COMMIT', 'ROLLBACK'].includes(text));
+  const closedDraft = { state: 'closed', draft: true };
+  const receipt = ['DELETE FROM pull_operations', 'INSERT INTO pull_operations'];
+  const writes = [
+    'UPDATE pulls',
+    'UPDATE pulls',
+    'UPDATE pulls',
+    'INSERT INTO candidates',
+    'UPDATE pulls',
+    'pull_event',
+    ...receipt
+  ];
+
+  it('重开、改标题、转待审核、生成候选：语句依次在一个事务里，通知一次、回执一条', async () => {
+    const pool = new PullPool(closedDraft);
+    const { pull, candidate } = await transition(pool, { to: 'review', title: '改', expectedSourceHead: 't-1' });
+    expect(pull).toMatchObject({ title: '改', state: 'open', revision: 6, candidateId: candidate?.candidateId });
+    expect(pool.writes).toEqual(writes);
+    expect(boundaries(pool)).toEqual(['BEGIN', 'COMMIT']);
+  });
+
+  it.each(writes.map((write, index) => [index + 1, write] as const))(
+    '第 %d 条写语句（%s）失败：回滚、不提交，之后不再写',
+    async (breakAt, write) => {
+      const pool = new PullPool(closedDraft, breakAt);
+      await expect(transition(pool, { to: 'review', title: '改' })).rejects.toThrow(`injected failure in ${write}`);
+      expect(pool.writes).toEqual(writes.slice(0, breakAt));
+      expect(boundaries(pool)).toEqual(['BEGIN', 'ROLLBACK']);
+    }
+  );
+
+  it('同状态：只写回执，PR 行、候选与团队行（通知的修订号）都不动', async () => {
+    const pool = new PullPool(closedDraft);
+    const { pull, candidate } = await transition(pool, { to: 'closed' });
+    expect([pull.revision, candidate]).toEqual([2, null]);
+    expect(pool.writes).toEqual(receipt);
+    expect(boundaries(pool)).toEqual(['BEGIN', 'COMMIT']);
   });
 });

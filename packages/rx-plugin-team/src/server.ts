@@ -24,6 +24,8 @@
  *   {@link setTeamPullDraft}、改指来源 {@link retargetTeamPull}、关闭而未合并的 PR 上撤销要求修改（{@link reviewTeamPull}），
  *   命令入口的 `regenerateOnPush` 让上传当场重算正在审核的 PR 的候选；候选改动超过 {@link teamCandidateRecordLimit} 条记录以
  *   `limit` 拒绝，没有改动的合并以 `empty` 拒绝；
+ * - 一步转到目标状态（Admin ADMIN-US-290 E2 的平台后续 P-E5）：{@link transitionTeamPull} 在一个事务里把 PR 转为待审核、草稿或关闭，
+ *   依次执行用得上的重开、改标题与描述、转草稿或待审核、生成候选；已经是目标状态时不写平台的行，仍留回执、仍调 `afterCommand`；
  * - 只读查询（US-342）：按操作 ID 查调用者自己的回执 {@link readTeamCommitReceipt} / {@link readTeamPullReceipt}（不执行任何东西）、
  *   分页筛选的 PR 列表 {@link pageTeamPulls}、审核收件箱 {@link readTeamReviewInbox}、按标识读候选与结果增量
  *   {@link readTeamCandidate}、给 manage 成员的审计页 {@link pageTeamAudit}，以及命令入口解析查询串用的
@@ -148,6 +150,7 @@ export {
   setTeamPullDraft,
   setTeamPullState,
   submitTeamPull,
+  transitionTeamPull,
   type TeamPullContext,
   type TeamSchemaDeployResult,
   type TeamSchemaDeployment,
@@ -165,6 +168,7 @@ export {
   parseTeamPullEditCommand,
   parseTeamPullRetargetCommand,
   parseTeamPullStateCommand,
+  parseTeamPullTransitionCommand,
   parseTeamReviewCommand,
   parseTeamSchemaCommand,
   parseTeamSubmitCommand,
@@ -178,6 +182,7 @@ export {
   type TeamPullEditCommand,
   type TeamPullRetargetCommand,
   type TeamPullStateCommand,
+  type TeamPullTransitionCommand,
   type TeamReviewCommand,
   type TeamSchemaCommand,
   type TeamSubmitCommand

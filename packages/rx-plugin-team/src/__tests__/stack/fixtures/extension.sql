@@ -104,6 +104,14 @@ BEGIN
 END
 $$;
 
+-- 注入某一步写入失败：用例按需在平台的表上临时挂 `WHEN (...)` 触发器，用完就删（ADMIN-US-290 E2 的平台后续 P-E5）
+CREATE OR REPLACE FUNCTION rx_team_ext_test.fail_step()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'injected failure on %', TG_TABLE_NAME USING ERRCODE = 'ZA996';
+END
+$$;
+
 DROP TRIGGER IF EXISTS ext_test_fail_receipt ON rx_team.pull_operations;
 CREATE TRIGGER ext_test_fail_receipt BEFORE INSERT ON rx_team.pull_operations
   FOR EACH ROW EXECUTE FUNCTION rx_team_ext_test.fail_receipt();

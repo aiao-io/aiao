@@ -149,7 +149,8 @@ describe('TeamPullClient', () => {
       options => client.autoMerge(prices, 'p', { ...revision, enabled: true, ...options }),
       options => client.edit(prices, 'p', { ...revision, title: 't', ...options }),
       options => client.setDraft(prices, 'p', { ...revision, draft: true, ...options }),
-      options => client.retarget(prices, 'p', { ...revision, sourceRef: 'tasks/u', ...options })
+      options => client.retarget(prices, 'p', { ...revision, sourceRef: 'tasks/u', ...options }),
+      options => client.transition(prices, 'p', { ...revision, to: 'closed', ...options })
     ];
     const meta = { admin: { type: 'pr', fingerprint: 'f' } };
     for (const command of commands) {

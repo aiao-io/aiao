@@ -2,17 +2,35 @@
  * US-338：数据 PR 的组合命令——一步送审、一键合并、批准并合并与自动合并，各在一个事务里全有或全无。经内存存储走解析与领域引擎
  * （与命令入口同一组函数），逐条对 AC#1～#9，另核对锁顺序、`afterCommand` 拿到的事件与关闭时清掉自动合并。命令入口、客户端与会话见
  * `composite-client.spec.ts`，三端绑定的 AC#10 见各绑定包的 `use-team-pull.spec.ts`，真栈的 AC#11 见 `stack/composite.stack.spec.ts`。
+ *
+ * 文件末尾是 US-338、US-339 的后续（Admin ADMIN-US-290 E2 的平台后续 P-E5）：一步转到目标状态 `transition`。每一对起止状态、同状态、
+ * 拒绝与每一次写入失败的整笔回滚都在这里；PostgreSQL 的语句与回滚见 `pg-pull-store.spec.ts`，真库见 `stack/composite.stack.spec.ts`。
  */
 import { TeamCommitError } from '../commit-protocol.js';
-import type { TeamMergePolicy, TeamResolution } from '../pull-protocol.js';
+import type { TeamMergePolicy, TeamPull, TeamPullTransitionTarget, TeamResolution } from '../pull-protocol.js';
 import { teamReviewRevision } from '../pull-rules.js';
-import type { TeamCommandEvent, TeamServerExtension } from '../server/extension.js';
-import { approveAndMergeTeamPull, mergeTeamBranch, setTeamAutoMerge, submitTeamPull } from '../server/pull-engine.js';
+import {
+  teamExtensionError,
+  type TeamCommandEvent,
+  type TeamPullCommandCheck,
+  type TeamServerExtension
+} from '../server/extension.js';
+import {
+  approveAndMergeTeamPull,
+  mergeTeamBranch,
+  setTeamAutoMerge,
+  setTeamPullDraft,
+  submitTeamPull,
+  transitionTeamPull
+} from '../server/pull-engine.js';
 import {
   parseTeamApproveMergeCommand,
   parseTeamAutoMergeCommand,
+  parseTeamPullDraftCommand,
+  parseTeamPullTransitionCommand,
   parseTeamSubmitCommand
 } from '../server/pull-parse.js';
+import type { TeamAppBinding, TeamPullStore } from '../server/pull-store.js';
 import { MemoryTeamDatabase, type TeamLockEvent } from '../testing/memory-team-database.js';
 import { deskMemory, deskRules, setDesk, type DeskState, type DeskTx } from './extension-fixtures.js';
 import {
@@ -667,5 +685,469 @@ describe('afterCommand 拿到的事件：组合命令一次，带依次执行的
       command: 'review',
       autoMerge: { outcome: 'lapsed', lapse: { enabledBy: merger, reason: 'permission' } }
     });
+  });
+});
+
+/** 出发的状态：打开着的草稿与待审核、关着的待审核与草稿、已合并。 */
+type Stage = 'draft' | 'review' | 'closed' | 'closed_draft' | 'merged';
+
+/** 作者把打开着的 PR 转为草稿或待审核。 */
+async function setDraft<X, S>(desk: PriceDesk<X, S>, pullId: string, draft: boolean) {
+  const { pull } = await desk.view(admin, pullId);
+  const body = { operationId: operation(), expectedRevision: pull.revision, draft };
+  return setTeamPullDraft(desk.as(author), pullId, parseTeamPullDraftCommand(body));
+}
+
+/** 作者的一个处在某个状态的 PR，都已经带着候选。 */
+async function pullAt<X, S>(desk: PriceDesk<X, S>, stage: Stage, name = 't'): Promise<TeamPull> {
+  const { pullId } = (await raised(desk, name)).pull;
+  if (stage === 'draft' || stage === 'closed_draft') await setDraft(desk, pullId, true);
+  if (stage === 'closed' || stage === 'closed_draft') await desk.setState(author, pullId, 'closed');
+  if (stage === 'merged') {
+    await desk.approve(reviewer, pullId);
+    await desk.merge(merger, pullId);
+  }
+  return (await desk.view(admin, pullId)).pull;
+}
+
+/** 一步转到目标状态；`fields` 里不给操作 ID 与修订号时取新的与读到的。 */
+async function transition<X, S>(
+  desk: PriceDesk<X, S>,
+  userId: string,
+  pullId: string,
+  fields: { readonly to: TeamPullTransitionTarget } & Readonly<Record<string, unknown>>
+) {
+  const { pull } = await desk.view(admin, pullId);
+  const body = { operationId: operation(), expectedRevision: pull.revision, ...fields };
+  return transitionTeamPull(desk.as(userId), pullId, parseTeamPullTransitionCommand(body));
+}
+
+/** 每一对起止状态依次执行的单步。 */
+const transitions: readonly (readonly [Stage, TeamPullTransitionTarget, readonly TeamCommandEvent['command'][]])[] = [
+  ['draft', 'review', ['draft', 'candidate']],
+  ['draft', 'draft', []],
+  ['draft', 'closed', ['close']],
+  ['review', 'review', []],
+  ['review', 'draft', ['draft']],
+  ['review', 'closed', ['close']],
+  ['closed', 'review', ['reopen', 'candidate']],
+  ['closed', 'draft', ['reopen', 'draft']],
+  ['closed', 'closed', []],
+  ['closed_draft', 'review', ['reopen', 'draft', 'candidate']],
+  ['closed_draft', 'draft', ['reopen']],
+  ['closed_draft', 'closed', []]
+];
+const moves = transitions.filter(([, , steps]) => steps.length > 0);
+const stays = transitions.filter(([, , steps]) => steps.length === 0);
+
+/** 装了记事扩展的价目表：记下 `beforePullCommand` 与 `afterCommand`。 */
+async function watchedDesk(extension: TeamServerExtension<DeskTx> = {}) {
+  const checks: TeamPullCommandCheck[] = [];
+  const events: TeamCommandEvent[] = [];
+  const database = new MemoryTeamDatabase<DeskTx, DeskState>({ extension: deskMemory });
+  const desk = new PriceDesk(prices, database, {
+    ...extension,
+    beforePullCommand: async (_context, check) => void checks.push(check),
+    afterCommand: async (context, event) => {
+      events.push(event);
+      return extension.afterCommand?.(context, event);
+    }
+  });
+  return { desk: await desk.open(), checks, events };
+}
+
+const stepNames = (event: TeamCommandEvent | undefined) =>
+  event !== undefined && 'steps' in event ? event.steps.map(step => step.command) : null;
+
+describe('P-E5 一步转到目标状态', () => {
+  it.each(moves)('%s → %s：一个事务里依次 %j，一条回执、一次通知、两个钩子各一次', async (from, to, steps) => {
+    const { desk, checks, events } = await watchedDesk();
+    const before = await pullAt(desk, from);
+    const [writes, receipts, notices] = [
+      writesOf(desk).length,
+      receiptsOf(desk, author),
+      desk.database.state.events.length
+    ];
+    checks.length = 0;
+    events.length = 0;
+    const result = await transition(desk, author, before.pullId, { to, meta: { admin: { type: 'pr' } } });
+
+    const { pull } = await desk.view(admin, before.pullId);
+    expect(result.pull).toEqual(pull);
+    expect(pull).toMatchObject({
+      state: to === 'closed' ? 'closed' : 'open',
+      revision: before.revision + steps.length
+    });
+    expect(pull.draft === true).toBe(to === 'closed' ? from === 'draft' : to === 'draft');
+    if (to === 'review') {
+      expect(result.candidate).toMatchObject({ pullId: pull.pullId, candidateId: pull.candidateId, createdBy: author });
+      expect(pull.candidateId).not.toBe(before.candidateId);
+    } else {
+      expect(result.candidate).toBeNull();
+      expect(pull.candidateId).toBe(before.candidateId);
+    }
+
+    expect(writesOf(desk)).toHaveLength(writes + 1);
+    expectLockOrder(writesOf(desk).at(-1) ?? [], author);
+    expect(receiptsOf(desk, author)).toBe(receipts + 1);
+    expect(desk.database.state.events.slice(notices)).toMatchObject([{ kinds: ['pulls'], ids: [pull.pullId] }]);
+
+    expect(checks).toMatchObject([{ name: 'transition', input: { to }, pull: before }]);
+    expect(events).toMatchObject([
+      { command: 'transition', before, input: { to, meta: { admin: { type: 'pr' } } }, result }
+    ]);
+    const [event] = events;
+    expect(stepNames(event)).toEqual(steps);
+    const inner = event.command === 'transition' ? event.steps : [];
+    inner.forEach((step, index) => {
+      expect(step).toMatchObject({
+        before: { revision: before.revision + index },
+        input: { operationId: event.input.operationId, expectedRevision: before.revision + index }
+      });
+      expect(Object.hasOwn(step.input, 'meta')).toBe(false);
+    });
+  });
+
+  it.each(stays)(
+    '%s → %s 同状态：不写平台的行，只留一条回执，两个钩子照样各一次、steps 为空；重放交回原回执',
+    async (from, to) => {
+      const { desk, checks, events } = await watchedDesk({
+        afterCommand: async ({ app }, event) => {
+          app.log(event.command);
+          return { output: { kept: true } };
+        }
+      });
+      const before = await pullAt(desk, from);
+      const state = structuredClone(desk.database.state);
+      checks.length = 0;
+      events.length = 0;
+      const request = { to, operationId: 'op-same' };
+      const result = await transition(desk, author, before.pullId, request);
+      expect(result).toEqual({ pull: before, candidate: null, extension: { kept: true } });
+
+      const { pullReceipts, extension, ...rows } = desk.database.state;
+      const { pullReceipts: receipts, extension: app, ...untouched } = state;
+      expect(rows).toEqual(untouched);
+      expect(Object.keys(pullReceipts)).toHaveLength(Object.keys(receipts).length + 1);
+      expect(extension.log).toEqual([...app.log, 'transition']);
+      expect(checks).toMatchObject([{ name: 'transition', pull: before }]);
+      expect(events).toEqual([
+        {
+          command: 'transition',
+          before,
+          input: expect.anything(),
+          steps: [],
+          result: { pull: before, candidate: null }
+        }
+      ]);
+
+      const settled = structuredClone(desk.database.state);
+      expect(await transition(desk, author, before.pullId, request)).toEqual(result);
+      expect(desk.database.state).toEqual(settled);
+      expect([checks.length, events.length]).toEqual([1, 1]);
+    }
+  );
+
+  it('同状态时扩展要发的通知照发：只有它的类别与标识', async () => {
+    const { desk } = await watchedDesk({
+      afterCommand: async (_context, { command }) =>
+        command === 'transition' ? { announce: { kinds: ['notices'], ids: ['n'] } } : undefined
+    });
+    const { pullId } = await pullAt(desk, 'closed');
+    const notices = desk.database.state.events.length;
+    await transition(desk, author, pullId, { to: 'closed' });
+    expect(desk.database.state.events.slice(notices)).toMatchObject([{ kinds: ['notices'], ids: ['n'] }]);
+  });
+
+  it.each(moves)('%s → %s：PR 与分开发 %j 的结果相同', async (from, to, steps) => {
+    const [whole, split] = await Promise.all([new PriceDesk().open(), new PriceDesk().open()]);
+    const [one, two] = [await pullAt(whole, from), await pullAt(split, from)];
+    const { pull } = await transition(whole, author, one.pullId, { to });
+    const { pullId } = two;
+    const single: Record<string, () => Promise<unknown>> = {
+      reopen: () => split.setState(author, pullId, 'open'),
+      close: () => split.setState(author, pullId, 'closed'),
+      draft: () => setDraft(split, pullId, to === 'draft'),
+      candidate: () => split.candidate(author, pullId)
+    };
+    for (const step of steps) await single[step]();
+    const anonymous = { pullId: null, candidateId: null };
+    expect({ ...pull, ...anonymous }).toEqual({ ...(await split.view(admin, pullId)).pull, ...anonymous });
+  });
+
+  it.each(['review', 'draft', 'closed'] as const)('已合并 → %s：state（not_open），什么都没写', async to => {
+    const { desk, events } = await watchedDesk();
+    const { pullId } = await pullAt(desk, 'merged');
+    const before = structuredClone(desk.database.state);
+    events.length = 0;
+    expect(await rejection(transition(desk, author, pullId, { to }))).toMatchObject({
+      code: 'state',
+      details: { problem: 'not_open', state: 'merged' }
+    });
+    expect(desk.database.state).toEqual(before);
+    expect(events).toEqual([]);
+  });
+
+  it('带标题与描述：重开之后、改草稿之前先改它们；冲突选择与来源头交给生成候选；描述改成空串即去掉', async () => {
+    const { desk, events } = await watchedDesk();
+    await desk.land(author, 'seed', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 100 })]);
+    const head = await desk.task(author, 'raise', [priceUnit('update', 'p1', { amount: 120 }, { amount: 100 })]);
+    const { pullId } = await desk.create(author, 'tasks/raise');
+    await setDraft(desk, pullId, true);
+    await desk.setState(author, pullId, 'closed');
+    await desk.land(admin, 'cut', [priceUnit('update', 'p1', { amount: 110 }, { amount: 100 })]);
+    events.length = 0;
+    const shown = { title: '涨价', description: '说明' };
+    const sent = await transition(desk, author, pullId, {
+      to: 'review',
+      ...shown,
+      resolutions: [pick('source')],
+      expectedSourceHead: head
+    });
+    expect(stepNames(events[0])).toEqual(['reopen', 'edit', 'draft', 'candidate']);
+    expect(sent.pull).toMatchObject({ ...shown, state: 'open', revision: 7 });
+    expect(sent.pull.draft).toBeUndefined();
+    expect(sent.candidate).toMatchObject({ source: head, conflicts: [], resolutions: [pick('source')] });
+
+    events.length = 0;
+    const closed = await transition(desk, author, pullId, { to: 'closed', description: '' });
+    expect(stepNames(events[0])).toEqual(['edit', 'close']);
+    expect(closed.pull).toMatchObject({ title: '涨价', state: 'closed', revision: 9 });
+    expect(Object.hasOwn(closed.pull, 'description')).toBe(false);
+  });
+
+  it('转草稿与关闭清掉开启着的自动合并；送审不带冲突选择时有冲突也成功', async () => {
+    const desk = await new PriceDesk().open();
+    for (const to of ['draft', 'closed'] as const) {
+      const { pullId } = await pullAt(desk, 'review', to);
+      await autoMerge(desk, merger, pullId, true);
+      expect((await transition(desk, merger, pullId, { to })).pull.autoMerge).toBeNull();
+    }
+    await desk.land(author, 'seed', [priceUnit('insert', 'p1', { id: 'p1', sku: 'A', amount: 100 })]);
+    await desk.task(author, 'raise', [priceUnit('update', 'p1', { amount: 120 }, { amount: 100 })]);
+    const { pullId } = await desk.create(author, 'tasks/raise');
+    await setDraft(desk, pullId, true);
+    await desk.land(admin, 'cut', [priceUnit('update', 'p1', { amount: 110 }, { amount: 100 })]);
+    const { candidate } = await transition(desk, author, pullId, { to: 'review' });
+    expect(candidate?.conflicts).toEqual([{ ...amountAt, base: 100, source: 120, target: 110 }]);
+  });
+
+  it('幂等：同一个操作 ID 换了目标或标题即 idempotency；重放交回原回执', async () => {
+    const desk = await new PriceDesk().open();
+    const { pullId, revision } = await pullAt(desk, 'draft');
+    const request = { to: 'review' as const, operationId: 'op-transition', expectedRevision: revision };
+    const first = await transition(desk, author, pullId, request);
+    const settled = structuredClone(desk.database.state);
+    expect(await transition(desk, author, pullId, request)).toEqual(first);
+    for (const other of [
+      { ...request, to: 'closed' as const },
+      { ...request, title: '换了' }
+    ])
+      expect((await rejection(transition(desk, author, pullId, other))).code).toBe('idempotency');
+    expect(desk.database.state).toEqual(settled);
+  });
+});
+
+describe('P-E5 一步转到目标状态：拒绝都不留下任何行', () => {
+  /** 发一条会被拒绝的请求，确认什么都没写，交出错误。 */
+  async function refused<X, S>(desk: PriceDesk<X, S>, work: () => Promise<unknown>) {
+    const before = structuredClone(desk.database.state);
+    const { code, details } = await rejection(work());
+    expect(desk.database.state).toEqual(before);
+    return { code, details };
+  }
+
+  it('不能掌舵、修订号不对（同状态也核对）、PR 不存在', async () => {
+    const desk = await new PriceDesk().open();
+    const { pullId, revision } = await pullAt(desk, 'draft');
+    for (const to of ['review', 'draft', 'closed'] as const) {
+      expect(await refused(desk, () => transition(desk, reviewer, pullId, { to }))).toEqual({
+        code: 'forbidden',
+        details: { problem: 'needs_steer' }
+      });
+      expect(await refused(desk, () => transition(desk, author, pullId, { to, expectedRevision: 1 }))).toEqual({
+        code: 'conflict',
+        details: { revision }
+      });
+    }
+    const command = parseTeamPullTransitionCommand({ operationId: operation(), expectedRevision: 1, to: 'closed' });
+    expect((await refused(desk, () => transitionTeamPull(desk.as(author), 'missing', command))).code).toBe('not_found');
+  });
+
+  it('同状态还带着标题、描述、冲突选择或来源头：state（invalid_transition），不悄悄丢掉', async () => {
+    const desk = await new PriceDesk().open();
+    const { pullId } = await pullAt(desk, 'review');
+    for (const extra of [{ title: '改' }, { description: '改' }, { resolutions: [] }, { expectedSourceHead: 't-1' }])
+      expect(await refused(desk, () => transition(desk, author, pullId, { to: 'review', ...extra }))).toEqual({
+        code: 'state',
+        details: { problem: 'invalid_transition' }
+      });
+  });
+
+  it('来源头对不上：stale（source_moved），已经执行的重开、改标题与转待审核一起回滚', async () => {
+    const desk = await new PriceDesk().open();
+    const { pullId } = await pullAt(desk, 'closed_draft');
+    const request = { to: 'review' as const, title: '改', expectedSourceHead: 'elsewhere' };
+    expect(await refused(desk, () => transition(desk, author, pullId, request))).toEqual({
+      code: 'stale',
+      details: { problem: 'source_moved', source: 't-1' }
+    });
+  });
+
+  it('重开的规则照旧：同一来源另有打开着的 PR 即 pull_exists；扩展的 beforeOpenPull 拿到重开，拒绝即不成', async () => {
+    const openings: unknown[] = [];
+    const { desk } = await watchedDesk({
+      beforeOpenPull: async (_context, opening) => {
+        openings.push(opening.kind);
+        if (opening.kind === 'reopen' && opening.pull.title === '不许重开')
+          throw teamExtensionError('state', 'ext:frozen', '不许重开');
+      }
+    });
+    const { pullId } = await pullAt(desk, 'closed');
+    openings.length = 0;
+    const other = await desk.create(author, 'tasks/t', { title: '不许重开' });
+    for (const to of ['review', 'draft'] as const)
+      expect(await refused(desk, () => transition(desk, author, pullId, { to }))).toEqual({
+        code: 'state',
+        details: { problem: 'pull_exists' }
+      });
+    await desk.setState(author, other.pullId, 'closed');
+    expect((await refused(desk, () => transition(desk, author, other.pullId, { to: 'review' }))).details).toEqual({
+      problem: 'ext:frozen'
+    });
+    expect(openings).toEqual(['create', 'reopen', 'reopen', 'reopen']);
+  });
+});
+
+/** 平台的写入（含通知与回执）。 */
+const platformWrites = new Set(['updatePull', 'insertCandidate', 'announce', 'writePullReceipt']);
+
+/** 记下每个事务依次的平台写入；让第 `breakAt` 次写入失败（`null` 只记不失败）。内存库的 `failOn` 只拦第一次，这里要拦每一次。 */
+class BreakingDesk extends MemoryTeamDatabase<DeskTx, DeskState> {
+  breakAt: number | null = null;
+  writes: string[] = [];
+
+  constructor() {
+    super({ extension: deskMemory });
+  }
+
+  override transaction<T>(work: (store: TeamPullStore, app: TeamAppBinding<DeskTx>) => Promise<T>): Promise<T> {
+    const writes: string[] = [];
+    this.writes = writes;
+    return super.transaction((store, app) => work(this.#breaking(store, writes), app));
+  }
+
+  #breaking(store: TeamPullStore, writes: string[]): TeamPullStore {
+    return new Proxy(store, {
+      get: (target, property, receiver) => {
+        const value: unknown = Reflect.get(target, property, receiver);
+        if (typeof value !== 'function') return value;
+        const method = (value as (...args: unknown[]) => unknown).bind(target);
+        const name = String(property);
+        if (!platformWrites.has(name)) return method;
+        return (...args: unknown[]) => {
+          if (writes.push(name) === this.breakAt) return Promise.reject(new Error(`injected failure in ${name}`));
+          return method(...args);
+        };
+      }
+    });
+  }
+}
+
+describe('P-E5 一步转到目标状态：任何一步失败整笔回滚', () => {
+  const steps = [
+    'updatePull',
+    'updatePull',
+    'updatePull',
+    'insertCandidate',
+    'updatePull',
+    'announce',
+    'writePullReceipt'
+  ];
+  const request = { to: 'review' as const, title: '改', operationId: 'op-break' };
+  const logging: TeamServerExtension<DeskTx> = { afterCommand: async ({ app }, event) => void app.log(event.command) };
+
+  it.each(steps.map((method, index) => [index + 1, method] as const))(
+    '重开、改标题、转待审核与生成候选的第 %d 次写入（%s）失败：平台与应用的行都不变，用同一个操作 ID 重试即成',
+    async (breakAt, method) => {
+      const database = new BreakingDesk();
+      const desk = await new PriceDesk(prices, database, logging).open();
+      const { pullId, revision } = await pullAt(desk, 'closed_draft');
+      const before = structuredClone(database.state);
+      database.breakAt = breakAt;
+      const command = parseTeamPullTransitionCommand({ ...request, expectedRevision: revision });
+      await expect(transitionTeamPull(desk.as(author), pullId, command)).rejects.toThrow(
+        `injected failure in ${method}`
+      );
+      expect(database.state).toEqual(before);
+      database.breakAt = null;
+      const { pull } = await transitionTeamPull(desk.as(author), pullId, command);
+      expect(database.writes).toEqual(steps);
+      expect(pull).toMatchObject({ title: '改', state: 'open', revision: revision + 4 });
+    }
+  );
+
+  it('afterCommand 抛错：它写下的行与平台的一起回滚；同状态也一样', async () => {
+    const { desk } = await watchedDesk({
+      afterCommand: async ({ app }, event) => {
+        app.log(event.command);
+        if (event.command === 'transition') throw teamExtensionError('limit', 'ext:quota', '超过配额');
+        return undefined;
+      }
+    });
+    const { pullId } = await pullAt(desk, 'closed_draft');
+    const before = structuredClone(desk.database.state);
+    for (const to of ['review', 'closed'] as const)
+      expect((await rejection(transition(desk, author, pullId, { to }))).details).toEqual({ problem: 'ext:quota' });
+    expect(desk.database.state).toEqual(before);
+  });
+});
+
+describe('P-E5 一步转到目标状态的请求体', () => {
+  const body = { operationId: 'op-1', expectedRevision: 3, to: 'review' };
+  const field = (extra: object) => {
+    try {
+      parseTeamPullTransitionCommand({ ...body, ...extra });
+    } catch (error) {
+      expect(error).toBeInstanceOf(TeamCommitError);
+      return (error as TeamCommitError).details['field'];
+    }
+    throw new Error('应当被拒绝');
+  };
+
+  it('带了的才出现；meta 原样带上', () => {
+    expect(parseTeamPullTransitionCommand(body)).toEqual(body);
+    const full = {
+      ...body,
+      title: '改',
+      description: '',
+      resolutions: [pick('target')],
+      expectedSourceHead: 't-1',
+      meta: { ticket: 'T-1' }
+    };
+    expect(parseTeamPullTransitionCommand(full)).toEqual(full);
+  });
+
+  it('缺字段、多字段、类型不对都以 invalid 指明字段；冲突选择与来源头只在转到待审核时收', () => {
+    expect(field({ to: 'open' })).toBe('to');
+    expect(field({ to: undefined })).toBe('to');
+    expect(field({ expectedRevision: -1 })).toBe('expectedRevision');
+    expect(field({ title: ' ' })).toBe('title');
+    expect(field({ description: 1 })).toBe('description');
+    expect(field({ resolutions: {} })).toBe('resolutions');
+    expect(field({ expectedSourceHead: '' })).toBe('expectedSourceHead');
+    expect(field({ meta: [] })).toBe('meta');
+    expect(field({ draft: true })).toBe('draft');
+    for (const to of ['draft', 'closed']) {
+      expect(field({ to, resolutions: [] })).toBe('resolutions');
+      expect(field({ to, expectedSourceHead: 't-1' })).toBe('expectedSourceHead');
+    }
+  });
+
+  it('冲突选择太多：limit（resolution_limit），与生成候选相同', () => {
+    const resolutions = Array.from({ length: 10_001 }, () => pick('source'));
+    expect(() => parseTeamPullTransitionCommand({ ...body, resolutions })).toThrow(
+      expect.objectContaining({ code: 'limit', details: { problem: 'resolution_limit', limit: 10_000 } })
+    );
   });
 });
