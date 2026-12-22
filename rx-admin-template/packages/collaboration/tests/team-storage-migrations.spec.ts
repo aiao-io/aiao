@@ -53,7 +53,10 @@ const teamReadPaths = [
   'FUNCTION public.admin_pr_page',
   'FUNCTION public.admin_task_page'
 ];
-/** 阶段 E2 删掉的兼容读取对象（D-49 第 2 项，待产品负责人确认）：下载走平台的 `rx_team_commit_page()`，头读平台的 `rx_team_refs`。 */
+/**
+ * 阶段 E2 删掉的兼容读取对象（D-49 第 2 项，待产品负责人确认）：下载走平台的 `rx_team_commit_page()`；两个兼容视图客户端没有读，
+ * 主干头取自 `admin_workspaces`，主干记录经 `admin_shared_records()`。
+ */
 const retiredReadPaths = ['public.admin_shared', 'public.shared_records', 'public.admin_commit_exchange'];
 
 describe('存储切到 rx_team 之后的迁移目录（ADMIN-US-290 阶段 C，AC#12）', () => {

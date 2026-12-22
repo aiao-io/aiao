@@ -16,7 +16,7 @@
 --   - 读平台存储的只读投影与读取函数改读 rx_team 与附表，每个只在这个文件里定义一次（构建计划 §9；之前的定义随它们的迁移一起删掉）。
 --     列的名字、类型与先后不变（admin_prs 的 revision 仍是 integer、各处的 at 仍是毫秒 bigint），可见范围仍是 can_read() 的成员资格，
 --     与客户端读取契约的金样逐项相同（协作包 view-contract.integration.spec.ts）。阶段 E2 起客户端的下载走平台的 rx_team_commit_page()，
---     主干头读平台的 rx_team_refs：阶段 C 为旧客户端留的下发函数与主干头、主干记录两个兼容视图不再建；阶段 C、E1 装的库里它们还在，
+--     主干头仍取自 admin_workspaces：阶段 C 为旧客户端留的下发函数与主干头、主干记录两个兼容视图不再建；阶段 C、E1 装的库里它们还在，
 --     安装集核对会报出来，同样从空库重建（这里不写删除语句）。
 --   - 平台存储上 Admin 读取路径要走的四个索引（名字以 admin_ 开头）：PR 按写入顺序、按作者、按来源分支翻页，主干记录按记录标识查。
 -- 锁：附表的外键对平台的行取 KEY SHARE，与平台命令的 FOR NO KEY UPDATE 不冲突；附表只由命令入口的事务按平台的锁顺序写（构建计划 §6）。
@@ -560,8 +560,9 @@ GRANT EXECUTE ON FUNCTION public.admin_shared_records(text, text, text[]),
 SELECT admin_private.guard_projection(v)
 FROM pg_catalog.unnest(ARRAY['public.admin_workspaces', 'public.admin_schemas', 'public.admin_prs',
   'public.admin_candidates', 'public.admin_reviews', 'public.admin_tasks', 'public.admin_commits']::regclass[]) AS v;
--- 主干头只从平台的投影 public.rx_team_refs 读（团队 SQL 06）：平台只靠表权限挡住写入，一次误授权之后登录账号就能经它改动主干头，这里同样
--- 挂上拒写触发器。名字不以 admin_ 开头，单独挂；团队 SQL 以 CREATE OR REPLACE VIEW 重跑，触发器不丢
+-- 平台的分支头投影 public.rx_team_refs（团队 SQL 06）Admin 的客户端不读（主干头取自 admin_workspaces），但浏览器够得着：平台只靠表权限挡住
+-- 写入，一次误授权之后登录账号就能经它改动主干头，这里同样挂上拒写触发器。名字不以 admin_ 开头，单独挂；团队 SQL 以
+-- CREATE OR REPLACE VIEW 重跑，触发器不丢
 CREATE OR REPLACE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.rx_team_refs
   FOR EACH ROW EXECUTE FUNCTION admin_private.reject_projection_write();
 
