@@ -23,7 +23,7 @@ import {
 import { MemoryTeamDatabase, memoryTeamServer, type MemoryTeamServer } from '@aiao/rx-plugin-team/testing';
 import { parseCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { reviewExclusion } from '../approval.js';
-import { locatedRecords } from '../derive.js';
+import { locatedIssues } from '../derive.js';
 import {
   type Command,
   type Commit,
@@ -39,6 +39,7 @@ import { canonical } from '../records.js';
 import {
   adminErrorOf,
   adminMessages,
+  contestedPlaces,
   replyFactsNeeded,
   reportedRecords,
   type TeamReplyFact
@@ -138,7 +139,7 @@ export class AdminTestStack extends WorkspaceReads {
 
   /** 平台的内存库，Admin 的表在它的 `state.extension` */
   readonly database: MemoryTeamDatabase<AdminCommandStore, AdminAppState>;
-  /** 平台的命令入口，挂着常设扩展；自己发请求的用例把平台客户端接在它的 `fetch` 上 */
+  /** 平台的命令入口，挂着常设扩展；自己发请求的用例把平台客户端接在 {@link AdminTestStack.fetch} 上 */
   readonly server: MemoryTeamServer<AdminCommandStore, AdminAppState>;
   readonly state: Workspace;
   /** 工作台在平台上的分区 */
@@ -196,20 +197,38 @@ export class AdminTestStack extends WorkspaceReads {
    * @throws Error 用例直接改了没有命令写得出来的状态
    */
   run(user: Identity, command: Command, env: Environment): Promise<Record<string, unknown>> {
-    const turn = this.#last.then(() => this.#execute(user, command, env));
-    this.#last = turn.catch(() => undefined);
-    return turn;
+    return this.#turn(env.now, () =>
+      isTeamCommand(command) ? this.#deliver(user, command) : this.#decide(user, command, env)
+    );
   }
 
-  async #execute(user: Identity, command: Command, env: Environment): Promise<Record<string, unknown>> {
-    await this.#opened;
-    this.#adopt();
-    this.#now = env.now;
-    try {
-      return await (isTeamCommand(command) ? this.#deliver(user, command) : this.#decide(user, command, env));
-    } finally {
-      await this.#refresh();
-    }
+  /**
+   * 平台命令入口的 `fetch`，给自己发请求的一方（浏览器的 `CommandRoute`）用：与 {@link AdminTestStack.run} 排在同一个队里，之前同样接手直接改的
+   * 状态，之后同样更新 {@link AdminTestStack.state}。直接调 `server.fetch` 没有这两步。
+   *
+   * @param input - 请求，或 `server.url` 之下的地址
+   * @param init - 请求的方法、头与请求体；`input` 已是请求时不给
+   * @returns 平台的回应，时刻取自 `Date.now()`
+   * @throws Error 用例直接改了没有命令写得出来的状态
+   */
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    return this.#turn(Date.now(), () => this.server.fetch(input, init));
+  }
+
+  /** 排到队尾执行一步：之前接手用例直接改的状态，之后更新状态。 */
+  #turn<T>(now: number, execute: () => Promise<T>): Promise<T> {
+    const turn = this.#last.then(async () => {
+      await this.#opened;
+      this.#adopt();
+      this.#now = now;
+      try {
+        return await execute();
+      } finally {
+        await this.#refresh();
+      }
+    });
+    this.#last = turn.catch(() => undefined);
+    return turn;
   }
 
   // ———————————————————————————————————————— 初始化 ————————————————————————————————————————
@@ -382,7 +401,7 @@ export class AdminTestStack extends WorkspaceReads {
       ...(wants('current') && { current: this.#refused(command).revision }),
       ...(wants('conflictCount', 'checks') && this.#preview(command)),
       ...(wants('exclusion') && { exclusion: this.#exclusion(command, id) }),
-      ...(wants('schema', 'records') && (await this.#issues(command, error)))
+      ...(wants('schema', 'records', 'duplicates') && (await this.#issues(command, error)))
     });
   }
 
@@ -411,9 +430,9 @@ export class AdminTestStack extends WorkspaceReads {
 
   async #issues(command: TeamCommand, error: TeamCommitError) {
     if (command.type !== 'merge_branch') throw new Error(`${command.type} does not merge a branch`);
-    const ids = reportedRecords(error, command.type);
-    const records = await locatedRecords(this.store, this.branch(), command.expectedSource, ids);
-    return { schema: this.state.schema, records };
+    const { schema } = this.state;
+    const query = { schema, ids: reportedRecords(error, command.type), unique: contestedPlaces(error, command.type) };
+    return { schema, ...(await locatedIssues(this.store, this.branch(), command.expectedSource, query)) };
   }
 
   // ———————————————————————————————————————— Admin 自己的命令 ————————————————————————————————————————
