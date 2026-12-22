@@ -88,13 +88,21 @@ function stripPrefix(pathname: string, prefix: string): string {
   if (pathname === prefix) return '/';
   return pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : pathname;
 }
+/**
+ * 去掉入口的前缀，得到接口的路径（仍是编码的）：先去掉入口自身的 `basePath`，再去掉开发代理带来的 `/collaboration-api`，两段都可有可无。
+ * 命令入口与组合入口（`composite-handler.ts`）用同一份，分发与路由因此看到同一个路径。
+ *
+ * @param pathname - 请求地址的路径（编码原样）
+ * @param basePath - 入口自身的路径前缀，见 {@link HandlerOptions.basePath}；没有时传空串
+ * @returns 去掉前缀的路径，以 `/` 开头
+ */
+export function entryPath(pathname: string, basePath: string): string {
+  return stripPrefix(stripPrefix(pathname, basePath), '/collaboration-api');
+}
 /** 把路径拆成已解码的路径段；残缺的百分号编码是客户端错误，不是服务端故障。 */
 function pathSegments(pathname: string, basePath: string): string[] {
   try {
-    return stripPrefix(stripPrefix(pathname, basePath), '/collaboration-api')
-      .split('/')
-      .filter(Boolean)
-      .map(decodeURIComponent);
+    return entryPath(pathname, basePath).split('/').filter(Boolean).map(decodeURIComponent);
   } catch {
     throw new CollaborationError('invalid', '请求格式错误');
   }
