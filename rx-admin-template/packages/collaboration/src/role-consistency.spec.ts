@@ -16,7 +16,7 @@ import {
 } from './model.js';
 import { canGrant, roleIds, rolePresets } from './roles.js';
 import { assetSchema } from './schema.testing.js';
-import { MemoryWorkspace } from './server/memory.testing.js';
+import { AdminTestStack } from './server/admin-stack.testing.js';
 
 /**
  * 角色常量的一致性（ADMIN-US-241 AC#8，契约 C08）：成员页的角色下拉与可否授予的判断、服务端的初始管理员、开发种子、E2E 角色夹具都取自
@@ -46,8 +46,8 @@ const actors = subsets(['edit', 'comment', 'review', 'merge']).map(rest =>
   permissions.filter(permission => permission === 'read' || permission === 'manage' || rest.includes(permission))
 );
 /** 只有初始管理员的工作台。 */
-function workspaceOf(): MemoryWorkspace {
-  return MemoryWorkspace.create(
+function workspaceOf(): AdminTestStack {
+  return AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
