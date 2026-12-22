@@ -1013,6 +1013,21 @@ export class TeamTasks {
     });
   }
   /**
+   * 收回一批自身不合格、原样重发也不会被接受的上传：云端什么都没有写，版本留在本机，下一次推送按此刻的名称重新形成。留着它，还没登记的分支
+   * 就改不了名（{@link TeamTasks.rename} 要求没有带登记信息的待确认上传）。
+   */
+  withdraw(context: Context, operationId: string, epoch: number): Promise<TaskView> {
+    this.assert(context, epoch);
+    return this.exclusive(async () => {
+      this.assert(context, epoch);
+      this.ledger.write(context, current => ({
+        ...current!,
+        uploads: current!.uploads.filter(upload => upload.operationId !== operationId)
+      }));
+      return this.read(this.databaseOf(context), context);
+    });
+  }
+  /**
    * 把本机任务快进到服务端的任务头：工作树必须干净、没有未确认或未同步的本机提交，除非这些提交已另存为新任务——
    * 那时从远端头另起一条分支再导入（working-tree 不改写历史，原分支留作新任务的来源）；导入失败时切回原分支并删掉新分支，
    * 账本与库的当前分支保持一致。

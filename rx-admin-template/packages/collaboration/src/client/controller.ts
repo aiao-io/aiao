@@ -4546,7 +4546,16 @@ export class CollaborationController extends EventTarget {
       this.tasks.assert(context, epoch);
       const next = await this.current(this.tasks.nextUpload(context), viewEpoch);
       if (!next) break;
-      const result = await this.sendTracked(workspace, context, next, confirmExpired, viewEpoch);
+      const result = await this.sendTracked(workspace, context, next, confirmExpired, viewEpoch).catch(
+        async (error: unknown) => {
+          // 登记分支的这一批自身不合格（名称装不进平台的 meta，D-54）：收回它，改名之后才能重新推送；别的拒绝照旧留着这一批
+          if (next.upload.register && readableError(error).code === 'invalid') {
+            this.tasks.ledger.removePending(scope, next.upload.operationId);
+            this.task = await this.current(this.tasks.withdraw(context, next.upload.operationId, epoch), viewEpoch);
+          }
+          throw error;
+        }
+      );
       this.uploadProgress = {
         done: this.uploadProgress.done + next.commits.length,
         total: Math.max(this.uploadProgress.total, this.uploadProgress.done + next.commits.length)

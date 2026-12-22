@@ -703,6 +703,21 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
     expect(controller.task).toMatchObject({ registered: true, unpushed: 0, uploads: [] });
   });
 
+  it('登记的分支名装不进平台的 meta：推送被拒，不留待确认记录，这一批也不占着；改短之后照常推送', async () => {
+    const { controller, save, state } = await scene();
+    // Admin 准许一万字，平台的 meta 至多 16 KiB
+    await controller.createBranch('盘'.repeat(6000), 'stay', 0);
+    await save('first');
+    expect(await settled(controller.uploadVersions())).toMatchObject({ code: 'invalid' });
+    expect(controller.pendingRequests()).toEqual([]);
+    expect(controller.task).toMatchObject({ registered: false, unpushed: 1, uploads: [] });
+    await controller.renameBranch('盘点');
+    await controller.uploadVersions();
+    expect(controller.task).toMatchObject({ registered: true, unpushed: 0, uploads: [] });
+    const { taskId } = controller.task!.context;
+    expect(state.tasks[taskId]).toMatchObject({ name: '盘点', head: controller.task!.localHead });
+  });
+
   it('平台已经拒绝、写详情要读的却读不到：拒绝是确定的，不留待确认记录；重试的记录也清掉', async () => {
     const world = await scene();
     const { controller, server, posts, reads, state, dropped } = world;
