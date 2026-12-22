@@ -1,30 +1,36 @@
+import type { TeamRecordKey } from '@aiao/rx-plugin-team';
+import type { TeamAppBinding, TeamTaskChain } from '@aiao/rx-plugin-team/server';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it, vi } from 'vitest';
-import { uuidv7 } from '../commit.js';
+import { uuidv7, verifyFingerprints } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
-import type { ChangeSet, Command, Commit, DataRow, Identity, Records } from '../model.js';
+import {
+  CollaborationError,
+  type ChangeSet,
+  type Command,
+  type Commit,
+  type DataRow,
+  type Identity,
+  type Records
+} from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { execute, plan } from './engine.js';
+import { parseCommand } from './input.js';
 import { MemoryWorkspace } from './memory.testing.js';
+import type { AdminCommandStore } from './team-app-store.js';
+import { acceptedChain } from './team-rules.js';
 
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
-const create = () =>
-  MemoryWorkspace.create(
-    { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
-    env()
-  );
-const act = (workspace: MemoryWorkspace, command: Omit<Command, 'operationId'> | Record<string, unknown>) =>
+/** 用例跑在哪种工作台上：都走平台的命令入口与常设扩展，只有核对引擎自己的分工的两条只跑引擎。 */
+type Bench = AdminTestStack | MemoryWorkspace;
+const input = { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema };
+const act = (workspace: Bench, command: Omit<Command, 'operationId'> | Record<string, unknown>) =>
   workspace.run(admin, { ...command, operationId: `operation-${++serial}` } as Command, env());
 /** 相对 `parent` 的提交内容换算成单元并封上指纹；`parent` 的内容由服务端推导，所以它必须已经上传（根是空记录）。 */
-async function commit(
-  workspace: MemoryWorkspace,
-  id: string,
-  parent: string,
-  after: Records,
-  message = id
-): Promise<Commit> {
+async function commit(workspace: Bench, id: string, parent: string, after: Records, message = id): Promise<Commit> {
   const before = (await workspace.commit(admin, parent)).records;
   return taskCommit({ id, parent, authorId: admin.id, message, changes: diffAssets(before, after) });
 }
@@ -33,7 +39,7 @@ const category = (name: string, description?: string): DataRow => ({
   fields: description === undefined ? { name } : { name, description }
 });
 /** 一个任务加上它的第一个提交。 */
-async function started(workspace: MemoryWorkspace, task: string, commits: Records[]) {
+async function started(workspace: Bench, task: string, commits: Records[]) {
   const base = workspace.state.head;
   await act(workspace, { type: 'task', id: task, name: task, expectedHead: base });
   const sealed: Commit[] = [];
@@ -55,7 +61,7 @@ async function started(workspace: MemoryWorkspace, task: string, commits: Record
   return sealed;
 }
 /** 把任务合并进共享分支（免审批策略）。 */
-async function merge(workspace: MemoryWorkspace, task: string) {
+async function merge(workspace: AdminTestStack, task: string) {
   const pr = `pr-${task}`;
   await act(workspace, { type: 'pr', id: pr, taskId: task, title: task, description: '', target: 'shared' });
   await act(workspace, { type: 'pr_state', prId: pr, status: 'review', expectedRevision: 0 });
@@ -71,9 +77,60 @@ async function merge(workspace: MemoryWorkspace, task: string) {
   });
 }
 async function open() {
-  const workspace = create();
+  const workspace = AdminTestStack.create(input, env());
   await act(workspace, { type: 'policy', stages: [], expectedVersion: 1 });
   return workspace;
+}
+/** 阶段 C 的命令入口（`parseCommand()`）解析这条命令时的拒绝：批次的形状在授权与复算指纹之前就判。 */
+function entryRefusal(command: Record<string, unknown>): Pick<CollaborationError, 'code' | 'message' | 'details'> {
+  try {
+    parseCommand({ ...command, operationId: 'parsed' });
+  } catch (error) {
+    if (!(error instanceof CollaborationError)) throw error;
+    return { code: error.code, message: error.message, details: error.details };
+  }
+  throw new Error('the command parses');
+}
+/** 对存储的一次调用。 */
+interface StoreCall {
+  readonly name: string;
+  readonly args: readonly unknown[];
+  readonly result: unknown;
+}
+/** 从现在起，命令在事务里对平台与 Admin 两边存储的每次调用，按先后。 */
+function storeCalls({ database }: AdminTestStack): StoreCall[] {
+  const calls: StoreCall[] = [];
+  const recorded = <T extends object>(store: T): T =>
+    new Proxy(store, {
+      get(target, name) {
+        const value: unknown = Reflect.get(target, name, target);
+        if (typeof value !== 'function') return value;
+        return (...args: readonly unknown[]) => {
+          const result: unknown = Reflect.apply(value, target, args);
+          if (name === 'loader') return recorded(result as object);
+          const index = calls.push({ name: String(name), args, result }) - 1;
+          if (!(result instanceof Promise)) return result;
+          return result.then(answer => {
+            calls[index] = { name: String(name), args, result: answer };
+            return answer as unknown;
+          });
+        };
+      }
+    });
+  const bound = (app: TeamAppBinding<AdminCommandStore>) => ({
+    read: () => recorded(app.read()),
+    write: () => recorded(app.write())
+  });
+  // 走平台的命令开自己的事务，Admin 自己的命令绑在 Admin 持有的事务上
+  const transaction = database.transaction.bind(database);
+  vi.spyOn(database, 'transaction').mockImplementation(work =>
+    transaction((store, app) => work(recorded(store), bound(app)))
+  );
+  const boundTransaction = database.boundTransaction.bind(database);
+  vi.spyOn(database, 'boundTransaction').mockImplementation(work =>
+    boundTransaction((inner, store, app) => work(inner, recorded(store), bound(app)))
+  );
+  return calls;
 }
 
 describe('content fingerprint verification', () => {
@@ -117,16 +174,28 @@ describe('content fingerprint verification', () => {
       },
       { ...second, contentFingerprint: 'f'.repeat(64) }
     ];
+    const upload = (commits: Commit[]) => ({
+      type: 'upload',
+      register: null,
+      taskId: 't',
+      expectedHead: workspace.state.root,
+      commits
+    });
+    const mismatch = { code: 'invalid', message: '版本指纹与内容不一致' };
     for (const forged of forgeries)
-      await expect(
-        act(workspace, {
-          type: 'upload',
-          register: null,
-          taskId: 't',
-          expectedHead: workspace.state.root,
-          commits: [first, forged]
-        })
-      ).rejects.toMatchObject({ code: 'invalid', message: '版本指纹与内容不一致' });
+      expect(() => verifyFingerprints([first, forged])).toThrow(expect.objectContaining(mismatch));
+    // 改了父或种类的两份在批次里先不合形状：平台与阶段 C 的命令入口都在复算指纹之前判形状，拒绝相同
+    const misshapen = [forgeries[2], forgeries[3]];
+    for (const forged of misshapen) {
+      const command = upload([first, forged]);
+      const refusal = entryRefusal(command);
+      expect(refusal).toMatchObject({ code: 'invalid', message: '版本的父链不连续' });
+      await expect(act(workspace, command)).rejects.toMatchObject(refusal);
+    }
+    for (const forged of forgeries.filter(item => !misshapen.includes(item)))
+      await expect(act(workspace, upload([first, forged]))).rejects.toMatchObject(mismatch);
+    // 改了父、批次的形状仍然合格的一份走到复算指纹
+    await expect(act(workspace, upload([{ ...first, parentIds: ['elsewhere'] }]))).rejects.toMatchObject(mismatch);
     expect((await workspace.store.commits(['c1', 'c2'])).size).toBe(0);
     expect(workspace.state.tasks['t'].head).toBe(workspace.state.root);
   });
@@ -173,7 +242,8 @@ describe('retransmitted commits', () => {
       b: category('B'),
       c: category('C')
     });
-    const append = vi.spyOn(workspace.store, 'append');
+    const calls = storeCalls(workspace);
+    const { versions } = workspace.state.memberUsage[admin.id];
     await act(workspace, {
       type: 'fork',
       id: 'f',
@@ -183,8 +253,9 @@ describe('retransmitted commits', () => {
       commits: [first, second, extra]
     });
     expect(workspace.state.tasks['f'].head).toBe('x3');
-    expect(append).toHaveBeenCalledTimes(1);
-    expect(append.mock.calls[0][0].map(item => item.record.commitId)).toEqual(['x3']);
+    const written = calls.filter(call => call.name === 'insertCommits').map(call => call.args[1] as Commit[]);
+    expect(written.map(records => records.map(record => record.commitId))).toEqual([['x3']]);
+    expect(workspace.state.memberUsage[admin.id].versions).toBe(versions + 1);
     expect((await workspace.store.commits([first.commitId])).get(first.commitId)).toEqual(stored);
     expect((await workspace.commit(admin, 'x3')).records).toEqual({
       a: category('A'),
@@ -240,26 +311,62 @@ describe('retransmitted commits', () => {
     const workspace = await open();
     await act(workspace, { type: 'task', id: 't', name: 't', expectedHead: workspace.state.root });
     const first = await commit(workspace, 'c1', workspace.state.root, { a: category('A') });
-    const again = taskCommit({ id: 'c1', parent: 'c1', authorId: admin.id, message: 'c1', changes: [] });
-    const loop = taskCommit({ id: 'c2', parent: 'c2', authorId: admin.id, message: 'c2', changes: [] });
-    const orphan = taskCommit({ id: 'c3', parent: 'nowhere', authorId: admin.id, message: 'c3', changes: [] });
+    const again = taskCommit({
+      id: 'c1',
+      parent: 'c1',
+      authorId: admin.id,
+      message: 'c1',
+      changes: diffAssets({ a: category('A') }, { a: category('B') })
+    });
+    const added = diffAssets({}, { c: category('C') });
+    const loop = taskCommit({ id: 'c2', parent: 'c2', authorId: admin.id, message: 'c2', changes: added });
+    const orphan = taskCommit({ id: 'c3', parent: 'nowhere', authorId: admin.id, message: 'c3', changes: added });
     const chains: [string, Commit[], { code: string; message: string }][] = [
       ['repeat', [first, again], { code: 'idempotency', message: '相同版本 ID 不能修改内容或作者' }],
       ['loop', [loop], { code: 'ancestry', message: '版本的父链不连续' }],
       ['orphan', [orphan], { code: 'ancestry', message: '版本的父链不连续' }]
     ];
+    const facts = { existing: new Map(), path: new Set<string>(), content: {}, carriesMerged: false };
     for (const [name, commits, rejection] of chains)
-      await expect(
-        act(workspace, { type: 'upload', register: null, taskId: 't', expectedHead: workspace.state.root, commits }),
-        name
-      ).rejects.toMatchObject(rejection);
+      expect(() => acceptedChain(workspace.state, admin, workspace.state.root, commits, facts), name).toThrow(
+        expect.objectContaining(rejection)
+      );
+    const upload = (commits: Commit[], expectedHead = workspace.state.root) => ({
+      type: 'upload',
+      register: null,
+      taskId: 't',
+      expectedHead,
+      commits
+    });
+    // 以自己为父的版本不合批次的形状，到不了接链的规则：平台与阶段 C 的命令入口的拒绝相同
+    for (const [name, commits] of chains.slice(0, 2)) {
+      const refusal = entryRefusal(upload(commits));
+      expect(refusal, name).toMatchObject({ code: 'invalid', message: '版本的父链不连续' });
+      await expect(act(workspace, upload(commits)), name).rejects.toMatchObject(refusal);
+    }
+    await expect(act(workspace, upload([orphan])), 'orphan').rejects.toMatchObject(chains[2][2]);
     expect((await workspace.store.commits(['c1', 'c2', 'c3'])).size).toBe(0);
+    // 版本标识已经在云端时，接在它后面、内容不同的同一个标识由接链的规则拒绝
+    const next = taskCommit({ id: 'c2', parent: 'c1', authorId: admin.id, message: 'c2', changes: added });
+    await act(workspace, upload([first, next]));
+    const reused = taskCommit({
+      id: 'c1',
+      parent: 'c2',
+      authorId: admin.id,
+      message: 'c1',
+      changes: diffAssets({ a: category('A') }, { a: category('B') })
+    });
+    await expect(act(workspace, upload([reused], 'c2')), 'reused').rejects.toMatchObject(chains[0][2]);
+    expect(workspace.store.record('c1')).toEqual(first);
+    expect(workspace.state.tasks['t'].head).toBe('c2');
   });
 });
 
+// `plan()` 与 `execute()` 的分工是引擎的内部，整套服务端上看不到，这两条只跑引擎
 describe('the engine decides only on data the repository preloaded', () => {
+  const engineOnly = () => MemoryWorkspace.create(input, env());
   it('declares what a command needs after its own checks, and nothing for a retried operation', async () => {
-    const workspace = await open();
+    const workspace = engineOnly();
     await act(workspace, { type: 'task', id: 't', name: 't', expectedHead: workspace.state.root });
     const first = await commit(workspace, 'c1', workspace.state.root, { a: category('A') });
     const upload = {
@@ -287,7 +394,7 @@ describe('the engine decides only on data the repository preloaded', () => {
     expect(plan(workspace.state, admin, upload)).toEqual({ type: 'none' });
   });
   it('treats missing preloaded data as an internal error rather than as an empty answer', async () => {
-    const workspace = await open();
+    const workspace = engineOnly();
     await started(workspace, 't', [{ a: category('A') }]);
     const upload = {
       type: 'upload',
@@ -305,7 +412,7 @@ describe('the engine decides only on data the repository preloaded', () => {
 
 describe('upload cost', () => {
   /**
-   * 建一条 `length` 个提交的任务链，再统计上传一个新提交时对提交存储的读取。
+   * 建一条 `length` 个提交的任务链，再统计上传一个新提交时对两边存储的调用，与读到的提交数、主干记录数。
    * 新提交要能应用到任务头的内容上，父内容只按它改动的记录推导：沿任务自己在共同起点之后的提交读这几条记录的变更。
    */
   async function readsForOneMoreCommit(length: number) {
@@ -339,20 +446,25 @@ describe('upload cost', () => {
       message: 'one more',
       changes: diffAssets(content, { ...content, extra: category('Extra') })
     });
-    workspace.store.resetStats();
+    const calls = storeCalls(workspace);
     await act(workspace, { type: 'upload', register: null, taskId: 't', expectedHead: head, commits: [last] });
-    const { calls, rows, records } = workspace.store.stats;
-    return { calls: [...calls], rows, records };
+    const chains = calls.flatMap(call => (call.name === 'readTaskChain' ? [call.result as TeamTaskChain] : []));
+    const read = (name: string) => calls.filter(call => call.name === name).flatMap(call => call.result as unknown[]);
+    return {
+      calls: calls.map(call => call.name),
+      chains: chains.map(chain => (chain.kind === 'mainline' ? chain.commits.length : chain.kind)),
+      commits: [...read('readCommits'), ...read('readCommitRecords'), ...read('readMainlineAfter')].length,
+      records: [...read('readRecords'), ...read('findRecords'), ...read('allRecords')].length
+    };
   }
   it('uploading one more commit does a constant number of queries; rows grow only with the task chain since its base', async () => {
     const short = await readsForOneMoreCommit(3);
     const long = await readsForOneMoreCommit(500);
-    // 已存在提交一次，任务自己的路径一次、路径上被改动记录的变更一次；任务从共享分支根起步，根是空记录，不回退也不读共享记录
-    expect(short).toEqual({ calls: ['commits', 'path', 'changes'], rows: 6, records: 0 });
+    // 任务自己的链一次读完，另读分支头那一个提交；任务从共享分支根起步，根是空记录，不回退主干上的合并，也不读共享记录
+    expect(short).toMatchObject({ chains: [3], commits: 1, records: 0 });
     expect(long.calls).toEqual(short.calls);
-    expect(long.records).toBe(0);
-    // 行数只来自任务自己的链（路径 500 行，加上读变更时逐个提交过一遍）
-    expect(long.rows).toBe(1000);
+    // 行数只来自任务自己的链
+    expect(long).toMatchObject({ chains: [500], commits: 1, records: 0 });
   });
 });
 
@@ -374,7 +486,7 @@ describe('candidates and merges are stored as changes relative to the target', (
     delete edited['c4'];
     edited['fresh'] = category('Fresh');
     await started(workspace, 'edit', [edited]);
-    const apply = vi.spyOn(workspace.store, 'apply');
+    const calls = storeCalls(workspace);
     const stateBefore = JSON.stringify(workspace.state).length;
     const merged = await merge(workspace, 'edit');
     const stored = workspace.state.candidates[workspace.state.prs['pr-edit'].candidateId!];
@@ -392,18 +504,25 @@ describe('candidates and merges are stored as changes relative to the target', (
     expect(workspace.state).not.toHaveProperty('records');
     // 状态只多出这次合并涉及的几条记录（PR、候选的变更、审计），与共享分支里的 1000 条记录无关
     expect(JSON.stringify(workspace.state).length - stateBefore).toBeLessThan(20_000);
-    expect(apply).toHaveBeenCalledTimes(1);
-    expect(Object.keys(apply.mock.calls[0][0].upsert).sort()).toEqual(['c1', 'c2', 'c3', 'fresh']);
-    expect(apply.mock.calls[0][0].remove).toEqual(['c4']);
+    const applied = calls.filter(call => call.name === 'writeRecords');
+    expect(applied).toHaveLength(1);
+    const [, upserts, deletes] = applied[0].args as [unknown, TeamRecordKey[], TeamRecordKey[]];
+    expect(upserts.map(record => record.entityId).sort()).toEqual(['c1', 'c2', 'c3', 'fresh']);
+    expect(deletes.map(record => record.entityId)).toEqual(['c4']);
     const head = String(merged['head']);
     const [changes] = (await workspace.store.changes([head])).values();
-    // 合并提交的单元就是候选的变更（相对共享头），整次合并是一笔原子写，单元共用合并提交的 ID
-    expect(changes).toEqual(unitsOf(stored.changes, head));
+    // 合并提交的单元就是候选的变更（相对共享头）；单元标识由平台逐个生成，整次合并是一笔原子写，单元共用一个事务标识
+    const { transactionId } = changes[0];
+    expect(transactionId).toEqual(expect.any(String));
+    expect(changes).toEqual(
+      unitsOf(stored.changes, '').map(unit => ({ ...unit, unitId: expect.any(String), transactionId }))
+    );
+    expect(new Set(changes.map(unit => unit.unitId)).size).toBe(changes.length);
     expect((await workspace.records(admin)).records).toEqual(edited);
     expect((await workspace.candidate(admin, stored.id)).records).toEqual(edited);
     // 改动记录的前后值只进变更日志，不进命令结果（也就不进回执与审计详情）
     expect(merged).not.toHaveProperty('changes');
-    const log = workspace.changeLog.at(-1)!;
+    const log = workspace.database.state.extension.changes['team|assets'].at(-1)!;
     expect(log.head).toBe(head);
     expect(log.records.map(change => change.id)).toEqual(['c1', 'c2', 'c3', 'c4', 'fresh']);
     expect(log.records[0]).toEqual({
