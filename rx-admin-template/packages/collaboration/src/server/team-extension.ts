@@ -316,8 +316,7 @@ async function beforeOpenPull(
 }
 
 /**
- * 只读的钩子拿到的 Admin 存储总带着 {@link AdminCommandStore} 的读法：阶段 C 的命令入口只给可写的那一份套了一层（`lifted-commands.ts`）。两个
- * 接口合成一个之后删掉。
+ * 只读的钩子拿到的 Admin 存储总带着 {@link AdminCommandStore} 的读法，钩子的类型里却只写着 {@link AdminAppStore}。两个接口合成一个之后删掉。
  */
 function fullStore(app: AdminAppStore): AdminCommandStore {
   if (!('lineage' in app)) throw new Error('a read hook got an Admin store without the reads of a whole command');

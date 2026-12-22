@@ -205,7 +205,7 @@ export const freshScratch = (): TxScratch => ({ before: null, rules: null });
  * 写回、`pull_meta` 的原子写法（不先读再整行写，并发的订阅不会被写丢）、通知与审计、版本行与广播。
  *
  * @remarks
- * 只写附表的调用方（接替登记里的改指来源）只要 {@link AdminAppStore}，收尾才用到这里多出来的几项。
+ * 只写附表的调用方（接替登记里的改指来源）只要 {@link AdminAppStore}，合并的拦截项与收尾才用到这里多出来的几项。
  *
  * 写的先后（X28）：`pull_meta` → 其余 Admin 行 → {@link AdminCommandStore.bumpVersion} 最后。
  */
