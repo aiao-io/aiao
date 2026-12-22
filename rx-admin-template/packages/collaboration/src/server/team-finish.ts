@@ -20,6 +20,7 @@ import type {
   TeamMergeCommand,
   TeamPolicyCommand,
   TeamPullCreateCommand,
+  TeamPullTransitionCommand,
   TeamReviewCommand,
   TeamSubmitCommand
 } from '@aiao/rx-plugin-team/server';
@@ -75,21 +76,12 @@ export interface AdminPullMeta {
   readonly target?: 'shared';
 }
 
-/** 平台一步转换变更请求状态的请求（平台后续 P-E5 的 `transition`）里翻回命令要用的几项。 */
-export interface TransitionInput {
-  readonly operationId: string;
-  readonly to: 'review' | 'draft' | 'closed';
-  /** 送审一条草稿时改成的标题与说明；改状态不带 */
-  readonly title?: string;
-  readonly description?: string;
-}
-
 /** 每种命令在平台上的请求（解析过的，`afterCommand` 事件的 `input`）。 */
 interface PlatformInputs {
   pr: TeamPullCreateCommand;
-  submit: TeamSubmitCommand | TransitionInput;
+  submit: TeamSubmitCommand | TeamPullTransitionCommand;
   merge_branch: TeamSubmitCommand;
-  pr_state: TransitionInput;
+  pr_state: TeamPullTransitionCommand;
   candidate: TeamCandidateCommand;
   review: TeamReviewCommand;
   dismiss: TeamReviewCommand;

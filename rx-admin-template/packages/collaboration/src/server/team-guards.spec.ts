@@ -6,7 +6,7 @@
  * 现场给出的逐项相同，几条规则同时不满足时先报哪一条也一样。上移命令的金样里由守卫给出的拒绝，这张表一条不少。
  */
 import type { TeamMergePolicy, TeamPull, TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
-import { TeamCommitError, type TeamJsonObject } from '@aiao/rx-plugin-team/server';
+import { TeamCommitError, type TeamJsonObject, type TeamPullCommandCheck } from '@aiao/rx-plugin-team/server';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CollaborationError, type Identity, type Member, type Stage, type Thread } from '../model.js';
@@ -32,7 +32,7 @@ import { parseCommand } from './input.js';
 import { adminKey, type AdminAppState, type AdminCommandStore, type TxScratch } from './team-app-store.js';
 import { adminErrorOf, adminMessages } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
-import { adminMetaOf, guardPullCommand, rulesOf, type PullCommandCheck } from './team-guards.js';
+import { adminMetaOf, guardPullCommand, rulesOf } from './team-guards.js';
 import { afterGuards, checkOf, refusedBeforeHook, targetOf } from './team-guards.testing.js';
 import { liftedGuards } from './team-rules.js';
 import { deskMembers, deskPartition, type TeamUnit } from './team-server.testing.js';
@@ -227,7 +227,7 @@ const checkIn = (
   at: Scene,
   sent: FinishedPullCommand,
   { raw = false, facts = {} }: { readonly raw?: boolean; readonly facts?: TeamRequestFacts } = {}
-): Promise<PullCommandCheck> => {
+): Promise<TeamPullCommandCheck> => {
   const pullId = targetOf(sent);
   return checkOf(sent, { ...factsOf(at, sent), ...facts }, pullId === null ? null : pullOf(at, pullId), raw);
 };
@@ -253,7 +253,7 @@ const caught = async (work: () => Promise<unknown>): Promise<unknown> => {
 };
 
 /** 钩子只读：平台与 Admin 的状态前后相同，一把锁也没有取。交回拒绝与暂存。 */
-async function guarded(at: Scene, userId: string, check: PullCommandCheck) {
+async function guarded(at: Scene, userId: string, check: TeamPullCommandCheck) {
   const before = structuredClone(at.desk.database.state);
   let scratch: TxScratch = { before: null, rules: null };
   let loads = 0;
@@ -275,7 +275,7 @@ async function guarded(at: Scene, userId: string, check: PullCommandCheck) {
   return { error, scratch, loads };
 }
 /** 钩子的拒绝换回 Admin 的（浏览器也是这样换）；没有拒绝为 `null`。 */
-async function hookRefusal(at: Scene, userId: string, check: PullCommandCheck, type: FinishedPullCommand['type']) {
+async function hookRefusal(at: Scene, userId: string, check: TeamPullCommandCheck, type: FinishedPullCommand['type']) {
   const { error } = await guarded(at, userId, check);
   if (error === null) return null;
   if (!(error instanceof TeamCommitError)) throw error;
@@ -1526,7 +1526,7 @@ describe('金样', () => {
 
 // ———————————————————————————————————————— meta.admin ————————————————————————————————————————
 
-type PlatformName = PullCommandCheck['name'];
+type PlatformName = TeamPullCommandCheck['name'];
 const fingerprint = 'f'.repeat(64);
 /** 每种 Admin 命令的一份合法 `meta.admin`（送审一条草稿另带修订号）。 */
 const metas: Readonly<Record<FinishedPullCommand['type'], TeamJsonObject>> = {
@@ -1550,12 +1550,12 @@ const bodies: Readonly<Partial<Record<FinishedPullCommand['type'], TeamJsonObjec
   review: { verdict: 'approve' },
   dismiss: { verdict: 'dismiss' }
 };
-const metaCheck = (name: PlatformName, meta: unknown, body: TeamJsonObject = {}): PullCommandCheck => ({
+const metaCheck = (name: PlatformName, meta: unknown, body: TeamJsonObject = {}): TeamPullCommandCheck => ({
   name,
   input: { operationId: 'op', ...body, ...(meta === undefined ? {} : { meta }) } as TeamJsonObject,
   pull: null
 });
-const metaRefusal = (check: PullCommandCheck) => {
+const metaRefusal = (check: TeamPullCommandCheck) => {
   try {
     return adminMetaOf(check).type;
   } catch (error) {
@@ -1645,7 +1645,7 @@ describe('meta.admin：写明是哪一种 Admin 操作（X6）', () => {
 describe('请求体不是翻译出来的样子：以 invalid「请求字段不合法」拒绝', () => {
   const refusedFields = { error: 'invalid', message: adminMessages.invalidRequest, details: {} };
   /** 在翻译好的请求上改几项；`undefined` 是去掉这一项。 */
-  const altered = (check: PullCommandCheck, change: Record<string, unknown>): PullCommandCheck => ({
+  const altered = (check: TeamPullCommandCheck, change: Record<string, unknown>): TeamPullCommandCheck => ({
     ...check,
     input: JSON.parse(JSON.stringify({ ...check.input, ...change })) as TeamJsonObject
   });

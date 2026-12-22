@@ -11,8 +11,12 @@
  * 只读：读状态不取锁，什么都不写。读哪些行与内存引擎、阶段 C 的命令入口是同一份（{@link gatherLifted}，从 `scope.ts` 搬来）。一键合并的
  * 冲突、检查与没有改动要等平台在同一步里生成预览之后才知道，不在这里。
  */
-import type { TeamPull } from '@aiao/rx-plugin-team';
-import { teamExtensionError, type TeamCommandHookContext, type TeamJsonObject } from '@aiao/rx-plugin-team/server';
+import {
+  teamExtensionError,
+  type TeamCommandHookContext,
+  type TeamJsonObject,
+  type TeamPullCommandCheck
+} from '@aiao/rx-plugin-team/server';
 import { demand, type Command, type Identity, type Workspace } from '../model.js';
 import { platformMetaTypes } from '../team-commands/families.js';
 import { taskRef } from '../team-commands/request.js';
@@ -379,18 +383,6 @@ export async function rulesOf(
 
 // ———————————————————————————————————————— 请求写明的 Admin 操作（X6） ————————————————————————————————————————
 
-/**
- * 平台交给 `beforePullCommand` 的命令：形状同平台后续 P-E2 的 `TeamPullCommandCheck`，那一条合进来之后换成它。
- */
-export interface PullCommandCheck {
-  /** 平台的命令名；组合命令是外层的那一个 */
-  readonly name: keyof typeof platformMetaTypes;
-  /** 平台解析过的请求，带着 `operationId` 与 `meta` */
-  readonly input: TeamJsonObject;
-  /** 目标变更请求此刻的行；没有目标、或目标不存在时为 `null` */
-  readonly pull: TeamPull | null;
-}
-
 type AdminType = FinishedPullCommand['type'];
 type MetaKey = Exclude<keyof AdminPullMeta, 'type'>;
 
@@ -430,7 +422,7 @@ const isObject = (value: unknown): value is TeamJsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** `meta.admin` 是不是这种平台命令收的、形状与请求体都对得上的一份。 */
-function isLegalMeta({ name, input }: PullCommandCheck, value: unknown): value is AdminPullMeta {
+function isLegalMeta({ name, input }: TeamPullCommandCheck, value: unknown): value is AdminPullMeta {
   const legal: readonly unknown[] = platformMetaTypes[name];
   if (!isObject(value) || !legal.includes(value['type'])) return false;
   const meta = value as unknown as AdminPullMeta;
@@ -451,7 +443,7 @@ function isLegalMeta({ name, input }: PullCommandCheck, value: unknown): value i
  * @returns 形状已核对过的 `meta.admin`
  * @throws TeamCommitError `forbidden`（`ext:admin_path`）、`invalid`（`ext:admin_meta`）
  */
-export function adminMetaOf(check: PullCommandCheck): AdminPullMeta {
+export function adminMetaOf(check: TeamPullCommandCheck): AdminPullMeta {
   if (platformMetaTypes[check.name].length === 0)
     throw teamExtensionError('forbidden', 'ext:admin_path', adminMessages.adminPath);
   const { meta } = check.input;
@@ -528,7 +520,7 @@ function runGuards(state: Workspace, user: Identity, command: FinishedPullComman
  * const extension: TeamServerExtension<AdminCommandStore> = { beforePullCommand: guardPullCommand };
  * ```
  */
-export async function guardPullCommand(context: GuardContext, check: PullCommandCheck): Promise<void> {
+export async function guardPullCommand(context: GuardContext, check: TeamPullCommandCheck): Promise<void> {
   const { app, partition, userId } = context;
   const { input } = check;
   const meta = adminMetaOf(check);

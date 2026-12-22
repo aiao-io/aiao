@@ -1,6 +1,6 @@
 /**
  * @fileoverview 一条 Admin 命令在平台的钩子 `beforePullCommand` 眼里的样子（ADMIN-US-290 阶段 E2，T19）：按翻译层翻成平台的请求、经平台的
- * 解析，再配上目标变更请求此刻的行。平台后续 P-E2、P-E5 合进来之前由测试拼出，内存与 PostgreSQL 两处的用例共用。
+ * 解析，再配上目标变更请求此刻的行。直接调 `guardPullCommand()` 的用例用它，内存与 PostgreSQL 两处共用。
  */
 import type { TeamPull } from '@aiao/rx-plugin-team';
 import {
@@ -10,10 +10,12 @@ import {
   parseTeamMergeCommand,
   parseTeamPolicyCommand,
   parseTeamPullCreateCommand,
+  parseTeamPullTransitionCommand,
   parseTeamReviewCommand,
   parseTeamSubmitCommand,
   TeamCommitError,
-  type TeamJsonObject
+  type TeamJsonObject,
+  type TeamPullCommandCheck
 } from '@aiao/rx-plugin-team/server';
 import { CollaborationError } from '../model.js';
 import {
@@ -24,7 +26,6 @@ import {
 } from '../team-commands/request.js';
 import { adminErrorOf } from './team-errors.js';
 import type { FinishedPullCommand } from './team-finish.js';
-import type { PullCommandCheck } from './team-guards.js';
 
 /** 上移命令的金样里守卫之外给出的拒绝，写成 `<命令>/<错误码>/<说明>`：平台那一步（生成预览之后）、目录触发器，与发送之前的翻译。 */
 export const afterGuards: readonly string[] = [
@@ -37,17 +38,17 @@ export const afterGuards: readonly string[] = [
   'merge_branch/invalid/商品的记录标识必须是规范的小写 UUID'
 ];
 
-/** 平台客户端的每个方法对应的平台命令名与请求体的解析；一步转换是平台后续 P-E5，这里还没有它的解析。 */
+/** 平台客户端的每个方法对应的平台命令名与请求体的解析。 */
 const platformCalls: Readonly<
   Record<
     Exclude<TeamCommandCall, 'upload'>,
-    readonly [name: PullCommandCheck['name'], parse: ((body: unknown) => object) | null]
+    readonly [name: TeamPullCommandCheck['name'], parse: (body: unknown) => object]
   >
 > = {
   create: ['create', parseTeamPullCreateCommand],
   submit: ['submit', parseTeamSubmitCommand],
   mergeBranch: ['merge_branch', parseTeamSubmitCommand],
-  transition: ['transition', null],
+  transition: ['transition', parseTeamPullTransitionCommand],
   generateCandidate: ['candidate', parseTeamCandidateCommand],
   review: ['review', parseTeamReviewCommand],
   merge: ['merge', parseTeamMergeCommand],
@@ -120,16 +121,14 @@ export async function checkOf(
   facts: TeamRequestFacts,
   pull: TeamPull | null,
   raw = false
-): Promise<PullCommandCheck> {
+): Promise<TeamPullCommandCheck> {
   const { call, body } = await (raw ? forcedRequestOf(sent, facts) : teamRequestOf(sent, facts));
   if (call === 'upload') throw new Error('an upload is not a pull command');
   const [name, parse] = platformCalls[call];
-  // 平台后续 P-E2 起每种命令的解析都收 meta，原样留着；在那之前有几种不收，解析之后再放回去
-  const { meta, ...fields } = body;
-  const parsed = raw || parse === null ? fields : parse(fields);
+  const parsed = raw ? body : parse(body);
   return {
     name,
-    input: structuredClone({ ...parsed, meta }) as unknown as TeamJsonObject,
+    input: structuredClone(parsed) as unknown as TeamJsonObject,
     pull: call === 'submit' ? null : structuredClone(pull)
   };
 }

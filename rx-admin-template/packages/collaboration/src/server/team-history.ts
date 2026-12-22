@@ -80,16 +80,11 @@ export async function traceOf(
 
 // ———————————————————————————————————————— 平台的钩子里 ————————————————————————————————————————
 
-/**
- * 历史部分用到的钩子读法。`readCandidateDelta` 是平台的后续 P-E3（一个候选的结果相对它绑定的主干头的增量，确定的重算）；平台的
- * `TeamHookReads` 带上它之后，钩子的 `reads` 就满足这里要的。
- */
+/** 历史部分用到的钩子读法（`readCandidateDelta` 是一个候选的结果相对它绑定的主干头的增量，确定的重算）；钩子的 `reads` 就满足它。 */
 export type HistoryReads = Pick<
   TeamHookReads,
-  'readCandidates' | 'readCommitRecords' | 'readMainlineAfter' | 'readRecords' | 'readTaskChain'
-> & {
-  readCandidateDelta(partition: TeamCommitPartition, pullId: string, candidateId: string): Promise<TeamRecordDelta>;
-};
+  'readCandidateDelta' | 'readCandidates' | 'readCommitRecords' | 'readMainlineAfter' | 'readRecords' | 'readTaskChain'
+>;
 
 /** {@link previewHistoryOf} 读的范围：钩子的上下文就满足它。 */
 export interface HistoryScope {

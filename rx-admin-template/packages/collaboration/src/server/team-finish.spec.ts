@@ -752,7 +752,11 @@ describe('请求翻回命令', () => {
     expect(() => adminCommandOf({ ...meta, type: 'merge_branch' }, input, target)).toThrow('expectedSource');
     expect(() => adminCommandOf({ ...meta, type: 'submit', expectedSource: 'c' }, input, target)).toThrow('pullId');
     expect(() =>
-      adminCommandOf({ ...meta, type: 'pr_state', revision: 1 }, { operationId: 'op', to: 'closed' }, target)
+      adminCommandOf(
+        { ...meta, type: 'pr_state', revision: 1 },
+        { operationId: 'op', to: 'closed', expectedRevision: 1 },
+        target
+      )
     ).toThrow('the change request');
     expect(() =>
       adminCommandOf({ ...meta, type: 'merge_branch', expectedSource: 'c' }, { ...input, sourceRef: 'shared' }, target)
