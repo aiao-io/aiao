@@ -939,7 +939,10 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
         [
           '推送读自己的那条分支',
           1,
-          async () => (await store.branchState(partition, 'b-4', { start: own.root, commitIds: [] }))?.state.tasks
+          async () => {
+            const pushed = { start: own.root, commitIds: [], entityIds: [] };
+            return (await store.branchState(partition, 'b-4', pushed))?.state.tasks;
+          }
         ]
       ];
       const expectBounded = async (when: string) => {

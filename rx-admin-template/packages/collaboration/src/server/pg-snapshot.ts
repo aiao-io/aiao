@@ -6,7 +6,12 @@
  * 只给不取锁的读：平台在调用钩子之前已取好锁，语句的快照在取锁之后才开始，等锁期间别人提交的都看得到。取锁的读法原样交给里面的加载器。
  */
 import type { TeamReview } from '@aiao/rx-plugin-team';
-import type { TeamCommitPartition, TeamSqlExecutor, TeamStoredWorkbench } from '@aiao/rx-plugin-team/server';
+import type {
+  TeamCommitPartition,
+  TeamRecord,
+  TeamSqlExecutor,
+  TeamStoredWorkbench
+} from '@aiao/rx-plugin-team/server';
 import { lineageLimit } from '../approval.js';
 import type {
   Comment,
@@ -65,18 +70,24 @@ export interface SnapshotScope {
 /** 已经读过、不再读的几项：主干的根与清单写下之后不变（清单的版本变了照旧去读）；成员只有持有团队行的命令可以照搬。 */
 export type KnownFacts = Pick<Workspace, 'root' | 'schema'> & Partial<Pick<Workspace, 'members'>>;
 
-/** 要推送的版本链：预期的分支头（首次推送是声明的起点）与命令里各版本的标识。 */
+/** 要推送的版本链：预期的分支头（首次推送是声明的起点）、命令里各版本的标识与它们改到的记录的标识。 */
 export interface PushedChain {
   readonly start: string;
   readonly commitIds: readonly string[];
+  readonly entityIds: readonly string[];
 }
 
-/** 核对要推送的版本链要的、已经存下的两样。 */
+/** 核对要推送的版本链要的、已经存下的几样。 */
 export interface PushedFacts {
   /** 命令里已经存在的版本 */
   readonly stored: readonly CommitMeta[];
   /** 起点在主干第一父链上的序号（分区的根为 0）；不在上面为 `null` */
   readonly startSeq: number | null;
+  /**
+   * 改到的记录在主干头上的内容，不论在哪种实体里，与状态里的主干头出自同一个快照：分支的起点就是主干头时，它就是起点时的内容。没有一起读
+   * （起点不是主干头，或内存的存储）为 `null`
+   */
+  readonly trunkRecords: readonly TeamRecord[] | null;
 }
 
 type TaskEntry = Omit<TaskRow, 'head' | StateColumn>;
@@ -122,6 +133,7 @@ interface SnapshotRow {
   readonly stored?: readonly CommitMeta[];
   /** `bigint` 列，驱动交回字符串 */
   readonly start_seq?: string | null;
+  readonly trunk_records?: readonly TeamRecord[] | null;
   readonly pulls?: readonly PullEntry[];
   readonly pull_meta?: readonly PullMetaEntry[];
   readonly reviews?: readonly ReviewEntry[];
@@ -323,8 +335,8 @@ class SnapshotQuery {
   }
 
   /** 只有这条分支，与名下变更请求的标识。 */
-  #branchOnly({ taskId, start, commitIds }: { readonly taskId: string } & PushedChain): void {
-    const id = this.#add(taskId);
+  #branchOnly({ taskId, start, commitIds, entityIds }: { readonly taskId: string } & PushedChain): void {
+    const [id, from] = [this.#add(taskId), this.#add(start)];
     Object.assign(this.#columns, taskColumns(`ARRAY[${id}::text]`, `ARRAY['tasks/' || ${id}::text]`), {
       pull_ids: `(SELECT coalesce(json_agg(p.pull_id), '[]'::json) FROM rx_team.pulls p
     WHERE p.team_id = $1 AND p.app_id = $2 AND p.source_ref = 'tasks/' || ${id}::text)`,
@@ -338,7 +350,16 @@ class SnapshotQuery {
       start_seq: `(SELECT CASE WHEN cardinality(c.parent_ids) = 0 THEN 0 ELSE t.mainline_seq END
     FROM rx_team.commits c
     LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
-    WHERE c.team_id = $1 AND c.app_id = $2 AND c.commit_id = ${this.#add(start)})`
+    WHERE c.team_id = $1 AND c.app_id = $2 AND c.commit_id = ${from})`,
+      // 接着推送的分支看它登记的起点。按标识找走索引 admin_records_id，不随主干的记录数增长
+      trunk_records: `(SELECT CASE WHEN r.head IN (${from}, (SELECT n.base FROM admin_private.tasks n
+      WHERE n.team_id = $1 AND n.app_id = $2 AND n.id = ${id})) THEN ${rowsOf(
+        'rx_team.records',
+        `'entityId', x.entity_id, ${same('namespace', 'entity', 'fields')}`,
+        anyOf('x.entity_id', this.#list(entityIds))
+      )} END
+    FROM rx_team.workbenches b JOIN rx_team.refs r ON r.team_id = b.team_id AND r.app_id = b.app_id AND r.ref = b.trunk
+    WHERE b.team_id = $1 AND b.app_id = $2)`
     });
   }
 
@@ -508,12 +529,13 @@ class Snapshot {
   pullIdsOf(taskId: string): string[] | null {
     return taskId === this.#scope.branch?.taskId ? [...(this.#row.pull_ids ?? [])].sort() : null;
   }
-  /** 要推送的版本链要的两样；时刻按 ISO 写法。 */
+  /** 要推送的版本链要的几样；时刻按 ISO 写法。 */
   pushed(): PushedFacts {
-    const { stored = [], start_seq: seq = null } = this.#row;
+    const { stored = [], start_seq: seq = null, trunk_records: trunkRecords = null } = this.#row;
     return {
       stored: stored.map(commit => ({ ...commit, createdAt: new Date(commit.createdAt).toISOString() })),
-      startSeq: seq === null ? null : Number(seq)
+      startSeq: seq === null ? null : Number(seq),
+      trunkRecords
     };
   }
   /** 几条分支名下各条变更请求的标识，升序。 */
@@ -656,7 +678,7 @@ export class SnapshotLoader implements HookWorkspaceLoader {
   }
 
   /**
-   * 要推送的版本链要的两样；只在范围写了 `branch`、`workbench()` 读过之后有。
+   * 要推送的版本链要的几样；只在范围写了 `branch`、`workbench()` 读过之后有。
    *
    * @returns 见 {@link PushedFacts}
    */

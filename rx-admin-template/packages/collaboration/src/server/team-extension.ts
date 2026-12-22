@@ -26,6 +26,7 @@ import type {
   TeamMemberState,
   TeamPullHookContext,
   TeamPullStatusView,
+  TeamRecord,
   TeamServerExtension,
   TeamTaskChain
 } from '@aiao/rx-plugin-team/server';
@@ -144,17 +145,28 @@ const insertedKeys = ({ entities }: SchemaManifest, units: readonly ChangeSet[])
     .filter(unit => unit.operation === 'insert')
     .flatMap(({ entityId }) => entities.map(({ namespace, entity }) => ({ namespace, entity, entityId })));
 
+/** 主干头与几条记录在它上面的内容，出自同一个快照。 */
+interface TrunkContent {
+  readonly head: string;
+  /** 按标识读到的，不论在哪种实体里 */
+  readonly records: readonly TeamRecord[];
+}
+
+const placeOf = ({ namespace, entity, entityId }: TeamRecordKey) => JSON.stringify([namespace, entity, entityId]);
+
 /**
  * 版本链核对要的已有数据（`acceptedChain()` 的 `ChainFacts`）：命令里已存在的版本；起点沿第一父链到共同起点（主干上的版本）的路径；
  * 新版本改到的记录在起点时的内容——主干头的内容按共同起点之后的合并倒回去，再接上任务分支自己的版本。找不到可信共同起点时内容为 null，
- * 其中碰到已经压缩合并进主干的版本（与一条已合并的分支共用，见 `carriesMergedMessage`）另记 `carriesMerged`。
+ * 其中碰到已经压缩合并进主干的版本（与一条已合并的分支共用，见 `carriesMergedMessage`）另记 `carriesMerged`。共同起点就是 `trunk` 的主干头时，
+ * 内容从它里面取，没有之后的合并要倒回去。
  */
 async function chainFacts(
   reads: UploadRuleReads,
   partition: TeamCommitPartition,
   schema: SchemaManifest,
   { expectedHead: start, commits }: ChainUpload,
-  existing: ReadonlyMap<string, CommitMeta>
+  existing: ReadonlyMap<string, CommitMeta>,
+  trunk: TrunkContent | null
 ) {
   const chain = await reads.readTaskChain(partition, start, chainLimit);
   if (chain.kind !== 'mainline')
@@ -170,6 +182,11 @@ async function chainFacts(
   // 它在起点时属于哪种实体才还原得对，写错实体的上传由版本链的核对拒绝。通常第一遍就读全。
   // 还原失败不是上传的错，不换成拒绝：推送没有锁主干，两次读取之间恰好有合并提交时也会对不上，按内部错误回答，重试即可
   let keys = touchedKeys([...units, ...own, ...insertedKeys(schema, units)]);
+  if (trunk !== null && trunk.head === chain.base) {
+    const wanted = new Set(keys.map(placeOf));
+    const content = adminRecordsOf(trunk.records.filter(record => wanted.has(placeOf(record))));
+    return { existing, path, content: applyChanges(content, own), carriesMerged: false };
+  }
   for (;;) {
     const content: Records = adminRecordsOf(await reads.readRecords(partition, keys));
     const merged = relevant(await reads.readMainlineAfter(partition, chain.seq));
@@ -267,8 +284,12 @@ async function guardUpload(options: AdminExtensionOptions, context: UploadContex
   // 登记信息按请求里写的核对：翻好的那一份已经丢掉了多余的字段
   const register = command.meta?.['register'] ?? null;
   guarded(() => demandUploadFields({ operationId, taskId, register }, command.commits));
-  const commitIds = upload.commits.map(commit => commit.commitId);
-  const branch = await app.branchState(partition, taskId, { start: upload.expectedHead, commitIds });
+  const { expectedHead: start, commits } = upload;
+  const branch = await app.branchState(partition, taskId, {
+    start,
+    commitIds: commits.map(commit => commit.commitId),
+    entityIds: [...new Set(commits.flatMap(commit => commit.units.map(unit => unit.entityId)))]
+  });
   if (branch === null) throw new Error(`workbench ${partition.teamId}/${partition.appId} has no Admin row`);
   await uploadRules(options, context, upload, branch);
   // 平台紧接着以 source_merged 拒绝，不会走到收尾
@@ -299,7 +320,7 @@ interface UploadRuleScope {
  * @param options - 部署级的配额设置
  * @param scope - 见 {@link UploadRuleScope}
  * @param upload - 预期的分支头（首次推送是声明的起点）与版本链
- * @param branch - 推送之前读到的工作台（清单、配额与用量）与命令里已经存在的版本
+ * @param branch - 推送之前读到的工作台（清单、配额与用量）、命令里已经存在的版本，与一起读好的改到的记录
  */
 async function uploadChainRules(
   options: Pick<AdminExtensionOptions, 'quota'>,
@@ -308,11 +329,13 @@ async function uploadChainRules(
   branch: BranchState
 ): Promise<void> {
   const user = { id: userId, email: '', verified: true };
-  const { schema } = branch.state;
-  const existing = new Map(branch.stored.map(commit => [commit.id, commit]));
-  const chain = await chainFacts(reads, partition, schema, upload, existing);
+  const { state, stored, trunkRecords } = branch;
+  const { schema } = state;
+  const existing = new Map(stored.map(commit => [commit.id, commit]));
+  const trunk = trunkRecords === null ? null : { head: state.head, records: trunkRecords };
+  const chain = await chainFacts(reads, partition, schema, upload, existing, trunk);
   const fresh = upload.commits.filter(commit => !chain.existing.has(commit.commitId));
-  guarded(() => quotaGuard(branch.state, userId, fresh, options.quota));
+  guarded(() => quotaGuard(state, userId, fresh, options.quota));
   guarded(() => acceptedChain({ schema }, user, upload.expectedHead, upload.commits, chain));
 }
 

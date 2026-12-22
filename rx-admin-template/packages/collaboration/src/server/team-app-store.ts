@@ -234,8 +234,8 @@ export interface AdminAppStore {
    */
   loader(partition: TeamCommitPartition, scope?: SnapshotScope): HookWorkspaceLoader;
   /**
-   * 工作台、成员与用量，连同一条分支的登记行、头与名下变更请求的标识，以及要推送的版本链里已经存下的版本与起点在主干上的位置：推送先按它判，
-   * 判过了、名下又有变更请求时才去读它们。PostgreSQL 上一条语句。
+   * 工作台、成员与用量，连同一条分支的登记行、头与名下变更请求的标识，以及核对要推送的版本链要的（{@link PushedFacts}）：推送先按它判，判过了、
+   * 名下又有变更请求时才去读它们。PostgreSQL 上一条语句。
    *
    * @param partition - 分区
    * @param taskId - 分支；没有登记时局部状态里没有它
@@ -901,7 +901,8 @@ class MemoryAdminStore implements AdminAppStore {
       state: loader.state,
       pullIds: await loader.taskPrIds(taskId),
       stored: (await this.#reads.readCommitRecords(partition, commitIds)).map(commitMetaOf),
-      startSeq: await trunkSeqOf(this.#reads, partition, start)
+      startSeq: await trunkSeqOf(this.#reads, partition, start),
+      trunkRecords: null
     };
   }
 

@@ -1531,6 +1531,13 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     // 随变更请求压缩进主干的版本：在主干上，但不在第一父链上
     const squashed = merge.expectedSource;
     const commitIds = [own, squashed, 'nobody'];
+    const [merged] = (
+      await db.pool.query<{ entity_id: string }>(
+        'SELECT entity_id FROM rx_team.records WHERE team_id = $1 AND app_id = $2',
+        [partition.teamId, partition.appId]
+      )
+    ).rows;
+    const entityIds = [merged.entity_id, 'nobody'];
     const [store, team] = [pgAdminAppStore(service), pgTeamStore(service)];
     const inOrder = (commits: readonly CommitMeta[] = []) => commits.toSorted((a, b) => a.id.localeCompare(b.id));
     const records = inOrder((await team.readCommitRecords(partition, commitIds)).map(commitMetaOf));
@@ -1538,10 +1545,17 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     for (const start of [root, mainline, squashed, earlier, own, 'nobody']) {
       const chain = await team.readTaskChain(partition, start, 0);
       const seq = chain.kind === 'mainline' && chain.base === start ? chain.seq : null;
-      const found = await store.branchState(partition, 'own', { start, commitIds });
+      const found = await store.branchState(partition, 'own', { start, commitIds, entityIds });
       expect([start, found?.startSeq, inOrder(found?.stored)]).toEqual([start, seq, records]);
+      // 起点就是主干头时另有这些记录此刻的内容；`own` 的起点是根，主干已经往前走了
+      const content = await team.readRecords(partition, [
+        { namespace: 'assets', entity: 'AssetCategory', entityId: merged.entity_id }
+      ]);
+      expect(content).toHaveLength(1);
+      expect([start, found?.trunkRecords]).toEqual([start, start === mainline ? content : null]);
     }
-    // 首次推送的起点在主干上：来源链、起点的位置与已有的版本都不另发语句；接着推送的起点是分支自己的版本，来源链读一次
+    // 首次推送的起点在主干上：来源链、起点的位置与已有的版本都不另发语句；接着推送的起点是分支自己的版本，来源链读一次。
+    // 两次的共同起点都是主干头：起点时的内容随守卫的那一条读好，之后的版本也不用读
     const chainReads = (statements: readonly string[]) =>
       statements.filter(sql => sql.includes('WITH RECURSIVE chain') || sql.includes('c.content_fingerprint,')).length;
     const before = bench.attempts.length;
@@ -1549,7 +1563,42 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     await bench.platform(editor, await pushOf(bench, 'first'));
     const [registering, pushing] = bench.attempts.slice(before);
     expect([chainReads(registering), chainReads(pushing)]).toEqual([0, 1]);
-    expect(registering.length).toBeLessThanOrEqual(23);
+    for (const statements of [registering, pushing])
+      expect(statements.filter(sql => /mainline_seq > |JOIN unnest\(\$3::text\[\], \$4/.test(sql))).toEqual([]);
+    expect(registering.length).toBeLessThanOrEqual(21);
+  });
+
+  it('推送按起点时的内容核对：起点是主干头（随守卫读好）与主干已经往前走了（倒回去）时，放行与拒绝相同', async () => {
+    const bench = await raceBench('content');
+    const [kept, second] = [newCategory(), newCategory()];
+    await bench.platform(merger, await approved(bench, 'pr', kept));
+    const renamed = (from: string): BenchUnit => ({
+      ...kept,
+      unitId: randomUUID(),
+      operation: 'update',
+      patch: { name: '改名' },
+      inversePatch: { name: from }
+    });
+    const base = await headOf(bench, adminTrunk);
+    const push = (taskId: string, item: BenchUnit) => {
+      const register = { name: taskId, base, originBase: null };
+      const commits = [version(base, item)];
+      return bench.platform(editor, { type: 'upload', taskId, expectedHead: base, commits, register });
+    };
+    const judged = async (round: string) => {
+      const name = String(kept.patch?.['name']);
+      await expect(push(`good-${round}`, renamed(name))).resolves.toMatchObject({ taskId: `good-${round}` });
+      await expect(push(`stale-${round}`, renamed('别的名字'))).rejects.toMatchObject({ code: 'invalid' });
+      await expect(push(`twice-${round}`, { ...kept, unitId: randomUUID() })).rejects.toMatchObject({
+        code: 'invalid'
+      });
+      const elsewhere = { ...catalogItem(kept.entityId, '同标识'), unitId: randomUUID() };
+      await expect(push(`other-${round}`, elsewhere)).rejects.toMatchObject({ code: 'invalid' });
+    };
+    await judged('head');
+    await bench.platform(merger, await approved(bench, 'next', second));
+    expect(await headOf(bench, adminTrunk)).not.toBe(base);
+    await judged('behind');
   });
 
   it('推送判过配额之后、收尾之前配额改小了并先提交：按重读的配额判，以 limit 被拒，什么都不留下', async () => {
@@ -1874,7 +1923,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    * 已有的语句，要么说明为什么非多不可再改这里。同一种命令在这段生命周期里有几种走法，按最多的那一次写。
    */
   const statementLimits: Readonly<Record<string, number>> = {
-    upload: 40,
+    upload: 38,
     pr: 19,
     submit: 27,
     merge_branch: 56,
