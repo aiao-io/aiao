@@ -107,6 +107,7 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 - 下载每页从头沿第一父链走到已知提交，首次载入一条很长的历史时总成本随长度平方增长（1 万个提交、每页 100 个约 50 万次索引查找）；按主干序号取页（Admin 的 `mainline_seq`）在需要时再做。
 - 上传之后不在团队频道发通知（见上文「锁」），其他设备要自己拉取或由应用的服务端经 `teamEventStatement()` 发。
 - 演示应用 `dev-rx-supabase` 没有接提交交换：提交与引用按团队 × 应用分区（`rx_team`），演示的成员按租户分区、没有应用这一层；全栈 e2e 不涉及本故事。
+- **后续（ADMIN-US-290 阶段 E2 的平台后续 P-E1，Admin [D-49](../../../rx-admin-template/requirements/decisions.md#d-49阶段-e2-与-f-的做法按推荐写成待产品负责人确认) 第 1 项，待确认；纯增量）**：`TeamCommitClient.upload()` 的请求可带交给服务端扩展的 `meta`（JSON 对象，至多 16 KiB），计入请求指纹，同一操作 ID 重试时要带同一个；不带时请求体与之前逐字节相同。成功时的 `receipt` 类型是 `TeamWithExtension<TeamCommitReceipt>`：装了扩展的命令入口交回的 `extension` 原样在上面，重发拿到的原回执同样带着；不装扩展的入口收到 `meta` 照旧以 `invalid`（`field: meta`）拒绝（[US-334](US-334-team-server-extension-seam.md) AC#5）。`TeamCommitSync` 与三端绑定不变。用例：`commits.spec.ts`「TeamCommitClient.upload 的 meta」三例（不带即逐字节相同；带了的交到钩子、重发是原回执、换了 `meta` 回 `idempotency`；没装扩展的入口拒绝）。
 
 ## 实现文件
 
