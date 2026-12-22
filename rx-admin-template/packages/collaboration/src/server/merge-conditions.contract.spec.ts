@@ -4,8 +4,8 @@ import { conditionRefusals, detailConditions, firstUnmet, type ConditionKey } fr
 import { CollaborationError, type Command, type DataRow, type Identity, type Records } from '../model.js';
 import { rolePresets, type RoleId } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { plan } from './engine.js';
-import { MemoryWorkspace } from './memory.testing.js';
 import { reviewRevision } from './team-rules.js';
 
 /**
@@ -35,7 +35,7 @@ const env = () => ({
   now: Date.UTC(2026, 11, 3),
   id: () => `0193c4e0-0000-7000-8000-${String(++serial).padStart(12, '0')}`
 });
-const act = (space: MemoryWorkspace, command: Record<string, unknown>, actor: Identity) =>
+const act = (space: AdminTestStack, command: Record<string, unknown>, actor: Identity) =>
   space.run(actor, { operationId: `operation-${++serial}`, ...command } as Command, env());
 /** 拒绝时的错误；没有拒绝时报错。 */
 async function refusal(work: () => unknown): Promise<CollaborationError> {
@@ -49,8 +49,8 @@ async function refusal(work: () => unknown): Promise<CollaborationError> {
 }
 
 /** 新工作台（主干保护默认需要审核，1 人批准）：甲、丁是编辑者，乙是审核者，丙是合并者。 */
-function create(): MemoryWorkspace {
-  const space = MemoryWorkspace.create(
+function create(): AdminTestStack {
+  const space = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
@@ -68,10 +68,10 @@ const category = (name: string, description?: string): DataRow => ({
   entity: 'AssetCategory',
   fields: description === undefined ? { name } : { name, description }
 });
-const content = async (space: MemoryWorkspace, id: string) => (await space.commit(admin, id)).records;
+const content = async (space: AdminTestStack, id: string) => (await space.commit(admin, id)).records;
 
 /** 作者在此刻的主干头上建分支并推送一个版本，`after` 是这个版本之后的整份记录。 */
-async function branch(space: MemoryWorkspace, author: Identity, id: string, after: Records) {
+async function branch(space: AdminTestStack, author: Identity, id: string, after: Records) {
   const base = space.state.head;
   await act(space, { type: 'task', id, name: id, expectedHead: base }, author);
   const commit = taskCommit({
@@ -84,7 +84,7 @@ async function branch(space: MemoryWorkspace, author: Identity, id: string, afte
   await act(space, { type: 'upload', register: null, taskId: id, expectedHead: base, commits: [commit] }, author);
 }
 /** 作者送审分支：变更请求标识缺省取 `<分支>-cr`。 */
-const submit = (space: MemoryWorkspace, author: Identity, taskId: string, id = `${taskId}-cr`) =>
+const submit = (space: AdminTestStack, author: Identity, taskId: string, id = `${taskId}-cr`) =>
   act(
     space,
     {
@@ -98,7 +98,7 @@ const submit = (space: MemoryWorkspace, author: Identity, taskId: string, id = `
     author
   );
 /** 审核结论：针对当前的合并预览批准或退回修改。 */
-const review = (space: MemoryWorkspace, prId: string, decision: 'approve' | 'request_changes') =>
+const review = (space: AdminTestStack, prId: string, decision: 'approve' | 'request_changes') =>
   act(
     space,
     {
@@ -117,7 +117,7 @@ type MergeRequest = Partial<Record<'candidateId' | 'expectedSource' | 'expectedT
 /**
  * 按 `request` 合并的命令：合并预览缺省为当前的那份，来源与目标缺省取这份预览记下的——都缺省时被拒只因为合并条件。
  */
-function mergeCommand(space: MemoryWorkspace, prId: string, request: MergeRequest = {}) {
+function mergeCommand(space: AdminTestStack, prId: string, request: MergeRequest = {}) {
   const candidate = space.state.candidates[request.candidateId ?? space.state.prs[prId].candidateId!];
   return {
     type: 'merge',
@@ -129,17 +129,17 @@ function mergeCommand(space: MemoryWorkspace, prId: string, request: MergeReques
   };
 }
 /** 丙按 `request` 合并（见 {@link mergeCommand}）。 */
-const merge = (space: MemoryWorkspace, prId: string, request: MergeRequest = {}) =>
+const merge = (space: AdminTestStack, prId: string, request: MergeRequest = {}) =>
   act(space, mergeCommand(space, prId, request), bing);
 /** 一条分支从建出到合并进主干：送审、乙批准、丙合并。 */
-async function land(space: MemoryWorkspace, author: Identity, id: string, after: Records) {
+async function land(space: AdminTestStack, author: Identity, id: string, after: Records) {
   await branch(space, author, id, after);
   await submit(space, author, id);
   await review(space, `${id}-cr`, 'approve');
   await merge(space, `${id}-cr`);
 }
 /** 主干起步：一次合并写下分类 c（带说明），返回这一刻的记录。 */
-async function started(space: MemoryWorkspace): Promise<Records> {
+async function started(space: AdminTestStack): Promise<Records> {
   const start: Records = { c: category('电脑', '原说明') };
   await land(space, admin, 'early', start);
   return start;
@@ -150,7 +150,7 @@ async function started(space: MemoryWorkspace): Promise<Records> {
  * 治理状态（拦截项、所在的变更请求、来源链是否过长）。数据取读取的参照模型，它的治理状态由服务端的 `branchBlocking()` 推导（见文件头）。
  * 入参的拼装就是变更请求页清单用的那一份（`detailConditions()`，ADMIN-US-263 步骤三）；改动数取存下的合并预览（浏览器按读到的内容推导）。
  */
-async function browserConditions(space: MemoryWorkspace, prId: string) {
+async function browserConditions(space: AdminTestStack, prId: string) {
   const summary = await space.summary(admin);
   const pr = summary.prs.find(item => item.id === prId)!;
   const task = summary.tasks.find(item => item.id === pr.taskId)!;
@@ -170,10 +170,10 @@ async function browserConditions(space: MemoryWorkspace, prId: string) {
   });
 }
 /** 被拒之后要原样的状态：主干头、变更请求与审核记录。 */
-const untouched = (space: MemoryWorkspace) =>
+const untouched = (space: AdminTestStack) =>
   structuredClone({ head: space.state.head, prs: space.state.prs, reviews: space.state.reviews });
 /** 丙按 `request` 绕过界面直接合并被服务端拒绝：交回拒绝码、说法与详情，并核对主干、变更请求与审核记录不变。 */
-async function refusedWith(space: MemoryWorkspace, prId: string, request: MergeRequest = {}) {
+async function refusedWith(space: AdminTestStack, prId: string, request: MergeRequest = {}) {
   const before = untouched(space);
   const error = await refusal(() => merge(space, prId, request));
   expect(untouched(space)).toEqual(before);
@@ -183,7 +183,7 @@ async function refusedWith(space: MemoryWorkspace, prId: string, request: MergeR
  * 清单上第一项未满足的条件是 `key`，丙绕过界面直接合并（按 `request`，缺省为当前的合并预览）被服务端拒绝：拒绝码与说法就是这一项的，
  * 主干、变更请求与审核记录不变。
  */
-async function refusedAt(space: MemoryWorkspace, prId: string, key: ConditionKey, request: MergeRequest = {}) {
+async function refusedAt(space: AdminTestStack, prId: string, key: ConditionKey, request: MergeRequest = {}) {
   expect(firstUnmet(await browserConditions(space, prId))?.key).toBe(key);
   const { code, message } = await refusedWith(space, prId, request);
   expect({ code, message }).toEqual(conditionRefusals[key]);
@@ -193,7 +193,7 @@ const outdated = (current: string) => ({ code: 'stale', message: '版本已变�
 /** 某一项条件未满足时服务端的拒绝：码与说法取 `conditionRefusals`，详情另给。 */
 const refused = (key: ConditionKey, details: Record<string, unknown> = {}) => ({ ...conditionRefusals[key], details });
 /** 甲从分支 `from` 起逐层另存 `depth` 层（第 i 层是 `level-i`），交回最深的一层。 */
-async function forkChain(space: MemoryWorkspace, from: string, depth: number): Promise<string> {
+async function forkChain(space: AdminTestStack, from: string, depth: number): Promise<string> {
   let origin = from;
   for (let level = 1; level <= depth; level++) {
     const head = space.state.tasks[origin].head;
@@ -212,10 +212,10 @@ async function forkChain(space: MemoryWorkspace, from: string, depth: number): P
   return origin;
 }
 /** 甲撤回变更请求（撤回让合并预览过期）。 */
-const withdraw = (space: MemoryWorkspace, prId: string) =>
+const withdraw = (space: AdminTestStack, prId: string) =>
   act(space, { type: 'pr_state', prId, status: 'closed', expectedRevision: space.state.prs[prId].revision }, jia);
 /** 乙在变更请求的当前合并预览上发起一条必须处理的讨论 `threadId`。 */
-const requireThread = (space: MemoryWorkspace, prId: string, threadId: string) =>
+const requireThread = (space: AdminTestStack, prId: string, threadId: string) =>
   act(
     space,
     {
