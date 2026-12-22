@@ -183,7 +183,8 @@ describe('ADMIN-US-290 P-E2：beforePullCommand 在 PostgreSQL 上只读', () =>
   it('在应用存储上写入即 TeamExtensionFault：语句不发给数据库，这一步回到保存点', async () => {
     const pool = new FakePool()
       .answer('pull_lock', [{ ok: true }])
-      .answer('pull_members', [{ user_id: author, permissions: ['read', 'edit'], generation: '1' }]);
+      // 成员行与回执一条语句读完：第几列是第几次读的行
+      .answer('pull_members', [{ r0: [{ user_id: author, permissions: ['read', 'edit'], generation: '1' }], r1: [] }]);
     const modes: TeamAppMode[] = [];
     const sneaky: TeamServerExtension<ReturnType<typeof appOf>> = {
       beforePullCommand: async ({ app }) => {
