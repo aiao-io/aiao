@@ -391,6 +391,7 @@ END
 $$;
 
 -- 一批用户在团队里的有效成员状态：启用、带 read、邮箱已验证（与授权快照同口径），以 FOR SHARE 锁住成员行到事务结束。
+-- 账号按主键取（把成员的用户标识转成 uuid 再比），不随账号总数变慢；标识不是 uuid 的成员没有账号，照旧不算有效成员（auth.users.id 是 uuid）。
 CREATE OR REPLACE FUNCTION rx_team.pull_members(p_team_id text, p_user_ids text[])
 RETURNS TABLE (user_id text, permissions text[], generation integer)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
@@ -400,7 +401,11 @@ BEGIN
     SELECT m.user_id, m.permissions, m.generation
     FROM rx_team.members m
     WHERE m.team_id = p_team_id AND m.user_id = ANY (p_user_ids) AND m.can_read
-      AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id::text = m.user_id AND u.email_confirmed_at IS NOT NULL)
+      AND EXISTS (
+        SELECT 1 FROM auth.users u
+        WHERE u.id = CASE WHEN m.user_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN m.user_id::uuid END
+          AND u.email_confirmed_at IS NOT NULL
+      )
     ORDER BY m.user_id
     FOR SHARE OF m;
 END

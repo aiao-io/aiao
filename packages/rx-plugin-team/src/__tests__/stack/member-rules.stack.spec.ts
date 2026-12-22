@@ -381,4 +381,22 @@ describe.skipIf(!url || !container)('US-341 团队成员规则可配与邀请列
     expect(await rejected(setRules(teamId, all, null))).toMatch(/ERROR: {2}state/);
     expect(await rulesOf(teamId)).toBe('{manage} NULL');
   });
+
+  it('命令入口锁成员时按主键核对邮箱：不随账号总数扫描 auth.users；用户标识不是 uuid 的成员照旧不算有效成员，不报错', async () => {
+    const teamId = `rules-lookup-${runId}`;
+    await team(teamId, alice);
+    await member(teamId, { id: 'not-a-uuid', email: `odd-${runId}@team.test` }, ['read', 'edit']);
+    // 一个会回滚的事务：先添两千个账号并更新统计信息，再数锁成员这一次顺序扫描读了 auth.users 几行
+    const answer = await sql(`BEGIN;
+      INSERT INTO auth.users (id, email) SELECT gen_random_uuid(), 'crowd-' || i || '-${runId}@team.test' FROM generate_series(1, 2000) AS i;
+      ANALYZE auth.users;
+      CREATE TEMP TABLE seen ON COMMIT DROP AS
+        SELECT seq_tup_read AS before FROM pg_stat_xact_all_tables WHERE relid = 'auth.users'::regclass;
+      CREATE TEMP TABLE locked ON COMMIT DROP AS
+        SELECT user_id FROM rx_team.pull_members(${literal(teamId)}, ARRAY[${literal(alice.id)}, 'not-a-uuid']);
+      SELECT 'members=' || (SELECT string_agg(user_id, ',') FROM locked) || ' scanned=' || (seq_tup_read - before)
+        FROM pg_stat_xact_all_tables, seen WHERE relid = 'auth.users'::regclass;
+      ROLLBACK;`);
+    expect(answer).toContain(`members=${alice.id} scanned=0`);
+  });
 });
