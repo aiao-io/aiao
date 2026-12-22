@@ -1,18 +1,31 @@
 /**
  * Admin 持有的平台事务（ADMIN-US-290 阶段 E2，构建计划 X2）：连接池按脚本应答，核对开事务的那条语句、保存点、提交与回滚的先后、
- * 可重试冲突的整体重试、用尽之后交给平台的错误，以及坏了的连接被销毁。
+ * 可重试冲突的整体重试、用尽之后交给平台的错误，以及坏了的连接被销毁。最后一组拿平台引擎真的命令核对它的事务体可以从头再执行。
  */
-import { TeamCommitError, TeamExtensionFault, type TeamPullDatabase } from '@aiao/rx-plugin-team/server';
+import {
+  parseTeamCommitUpload,
+  parseTeamPolicyCommand,
+  setTeamMergePolicy,
+  TeamCommitError,
+  TeamExtensionFault,
+  uploadTeamCommits,
+  type TeamPullDatabase,
+  type TeamServerExtension
+} from '@aiao/rx-plugin-team/server';
+import { teamTestCommit } from '@aiao/rx-plugin-team/testing';
+import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { EventEmitter } from 'node:events';
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { RetryCommand } from './scope.js';
 import type { AdminAppStore } from './team-app-store.js';
 import { adminTeamDatabase } from './team-database.js';
+import { priceUnit } from './team-server.testing.js';
 
-/** 一条借出的连接：发过的语句，与归还时交给连接池的错误（未归还为 null，正常归还为 'pooled'）。 */
+/** 一条借出的连接：发过的语句与参数，与归还时交给连接池的错误（未归还为 null，正常归还为 'pooled'）。 */
 class Connection extends EventEmitter {
   readonly statements: string[] = [];
+  readonly parameters: unknown[] = [];
   released: Error | 'pooled' | null = null;
   constructor(
     readonly index: number,
@@ -20,8 +33,9 @@ class Connection extends EventEmitter {
   ) {
     super();
   }
-  async query(sql: string) {
+  async query(sql: string, values?: readonly unknown[]) {
     this.statements.push(sql);
+    this.parameters.push(values);
     return { rows: this.answer(sql, this) ?? [], rowCount: 1 };
   }
   release(error?: Error) {
@@ -306,4 +320,97 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
     expect(await failureOf(adminTeamDatabase(pool).transaction(() => Promise.reject(refusal)))).toBe(refusal);
     expect(connections[0].released).toBe(broken);
   });
+});
+
+/**
+ * 平台引擎读到的行（按语句的开头应答，写入没有行）：调用者与指定的审核人都是有效成员，主干是 `shared`，分支停在 `root`，没有回执。
+ */
+const engineRows: readonly (readonly [string, Record<string, unknown>])[] = [
+  ['SELECT rx_team.commit_writer', { ok: true }],
+  ['SELECT rx_team.pull_lock', { ok: true }],
+  [
+    'SELECT user_id, permissions, generation',
+    { user_id: 'u-1', permissions: ['read', 'manage', 'review'], generation: 1 }
+  ],
+  ['SELECT head, revision, squashed_by', { head: 'root', revision: 4, squashed_by: null }],
+  ['SELECT trunk FROM', { trunk: 'shared' }],
+  [
+    'SELECT trunk, schema',
+    {
+      trunk: 'shared',
+      schema: { version: 1, entities: [] },
+      policy: { stages: [], keepApprovals: false },
+      policy_revision: 7
+    }
+  ],
+  ['SELECT commit_id, content_fingerprint', { commit_id: 'root', content_fingerprint: 'f'.repeat(64) }],
+  ['UPDATE rx_team.refs', { revision: 5 }]
+];
+const engineAnswer = (sql: string) => engineRows.filter(([start]) => sql.startsWith(start)).map(([, row]) => row);
+
+/** 两种钩子都在的扩展：检查时读一次，写完之后写一行，把拿到的整个事件放进 `output`（随结果与回执比对）。 */
+const recording: TeamServerExtension<AdminAppStore> = {
+  beforeUpload: async ({ app, partition: at }) => void (await app.reviewMeta(at, 'p')),
+  afterCommand: async ({ app, partition: at, userId }, event) => {
+    await app.addVersionAuthor(at, 't', userId);
+    return { output: { event: JSON.stringify(event) } };
+  }
+};
+const now = Date.parse('2026-12-20T00:00:00.000Z');
+type EngineRun = (database: TeamPullDatabase<AdminAppStore>) => Promise<unknown>;
+/** 上传两个提交（请求每次重新解析：引擎改了它也只影响这一次执行）。 */
+const uploadTwo: EngineRun = database => {
+  const units = [priceUnit('insert', 'p1', { name: 'p1' })];
+  const chain = ['c1', 'c2'].map((commitId, index) =>
+    teamTestCommit({ commitId, parentId: index === 0 ? 'root' : 'c1', authorId: 'u-1', units })
+  );
+  const body = {
+    operationId: 'op-1',
+    ref: 'tasks/t',
+    expectedHead: 'root',
+    commits: chain.map(serializeCommitExchangeRecord)
+  };
+  return uploadTeamCommits(database, 'u-1', parseTeamCommitUpload(partition, body), { now, extension: recording });
+};
+/** 改合并规则：经 PR 命令共用的 `withReceipt()`。 */
+const setPolicy: EngineRun = database => {
+  const policy = { stages: [{ name: '复核', minimum: 1, reviewers: ['u-1'] }], keepApprovals: false };
+  const command = parseTeamPolicyCommand({ operationId: 'op-2', expectedRevision: 7, policy });
+  return setTeamMergePolicy({ database, extension: recording, userId: 'u-1', partition, now }, command);
+};
+/** 第一次执行在第 `failing` 条语句上死锁，第二次照常。 */
+const deadlockOnceAt = (failing: number) =>
+  fakePool((sql, connection) => {
+    if (connection.index === 1 && connection.statements.length === failing) throw pgError('40P01');
+    return engineAnswer(sql);
+  });
+
+describe('平台引擎的事务体可以从头再执行（ADMIN-US-290 E2，T16）', () => {
+  it.each([
+    [
+      '上传（uploadTeamCommits）',
+      uploadTwo,
+      'INSERT INTO rx_team.commit_operations',
+      { head: 'c2', revision: 5, created: 2 }
+    ],
+    ['带回执的 PR 命令（setTeamMergePolicy）', setPolicy, 'INSERT INTO rx_team.pull_operations', { policyRevision: 8 }]
+  ])(
+    '%s：在任何一条语句上死锁一次，第二次的语句、参数与结果都与没有出错时相同',
+    async (_name, run, receipt, outcome) => {
+      const smooth = fakePool(engineAnswer);
+      const expected = await run(adminTeamDatabase(smooth.pool));
+      const [{ statements, parameters }] = smooth.connections;
+      expect(expected).toMatchObject({ ...outcome, extension: { event: expect.any(String) } });
+      expect(statements.filter(sql => sql.startsWith(receipt))).toHaveLength(1);
+      expect(statements.at(-1)).toBe('COMMIT');
+      for (let failing = 1; failing <= statements.length; failing++) {
+        const { pool, connections } = deadlockOnceAt(failing);
+        expect(await run(adminTeamDatabase(pool))).toEqual(expected);
+        expect(connections).toHaveLength(2);
+        expect(connections[0].statements.at(-1)).toBe('ROLLBACK');
+        expect(connections[1].statements).toEqual(statements);
+        expect(connections[1].parameters).toEqual(parameters);
+      }
+    }
+  );
 });
