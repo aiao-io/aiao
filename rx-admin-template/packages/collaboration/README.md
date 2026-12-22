@@ -263,7 +263,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 - PostgREST 的 `max-rows` 不得小于 500（Supabase 默认 1000）：读取按 500 行一页，不足一页即认为读完。
 - 读取全部不加锁、不写库：投影与读取函数都是 STABLE 的只读查询。PostgREST 或 Realtime 暂不可用时，已解锁的分支照常本地编辑与排队，推送在读取失败时停止并提示，不伪报成功；恢复后按修订号补齐。
 
-协作服务只保留三个接口：`GET /config`（公开配置）、`GET /health`（健康检查，见下文「健康检查与错误监控」）与 `POST /workspaces/:teamId/:appId/commands`（命令）；此前的摘要、记录、版本、合并预览、历史、审计、数据模式与回执读接口都已删除。
+Admin 的命令入口只保留三个接口：`GET /config`（公开配置）、`GET /health`（健康检查，见下文「健康检查与错误监控」）与 `POST /workspaces/:teamId/:appId/commands`（命令）；此前的摘要、记录、版本、合并预览、历史、审计、数据模式与回执读接口都已删除。ADMIN-US-290 阶段 E2 起，同一个地址的 `/teams/:teamId/apps/:appId` 之下另有平台的命令入口（`@aiao/rx-plugin-team/server`，挂着 Admin 的常设扩展 `server/team-extension.ts`），由 `server/composite-handler.ts` 按路径分发；两侧共用连接池、令牌校验规则、来源白名单与请求体上限。浏览器的命令这时仍发到 `/workspaces` 之下。
 
 ### 健康检查与错误监控
 
