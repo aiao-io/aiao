@@ -11,7 +11,8 @@
  *   {@link pgCommitDatabase}。验签用 `@aiao/supabase-jwt`，错误上报用 `@aiao/error-reporting`；
  * - 数据 PR（US-322）：同一个命令入口上的工作台、PR、候选、审核与合并接口，领域引擎（{@link registerTeamSchema}、
  *   {@link generateTeamCandidate}、{@link reviewTeamPull}、{@link mergeTeamPull} 等）、三方字段级合并 {@link mergeTeamRecords}、
- *   schema 清单驱动的检查 {@link checkTeamRecords} 与审核聚合 {@link aggregateTeamReviews}；
+ *   schema 清单驱动的检查 {@link checkTeamRecords} 与审核聚合 {@link aggregateTeamReviews}；命令入口的 `onlyActiveReviewersBlock`
+ *   让失去审核权的审核者留下的要求修改不再阻塞；
  * - schema 由部署登记（US-340）：不经成员会话的 {@link deployTeamSchema}（操作者记为部署身份，同编号同内容重跑无变化）与不写库的
  *   预演 {@link previewTeamSchema}；命令入口的 `deployOnlySchema` 关掉成员会话登记；
  * - 事务内扩展点（US-334）：{@link TeamServerExtension} 的钩子在平台的同一个事务、同一把锁之下运行，应用的存储经

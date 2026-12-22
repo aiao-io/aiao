@@ -6,7 +6,9 @@
  *   应用的行），只在一次性栈的 docker 网络里，不验身份；`announce`（US-343）以命令入口的角色经平台的事件语句发应用类别 `notices`；
  *   `bound`（ADMIN-US-290 阶段 C 的平台后续 P2）在应用自己持有的事务里经 `pgTeamBoundDatabase` 一步步跑平台的上传；
  * - `<前缀>/push/...` 是打开了审核中推送当场重算（US-339 `regenerateOnPush`）的命令入口，装 {@link previewExtension}：上传重算了
- *   候选时记「有新版本」的通知与已批准的审核者，按分支延续的要求修改由它算成合并阻塞。
+ *   候选时记「有新版本」的通知与已批准的审核者，按分支延续的要求修改由它算成合并阻塞；
+ * - `<前缀>/active-reviewers/...` 是不装扩展、打开了 `onlyActiveReviewersBlock`（US-322 的后续）的命令入口：失去审核权的审核者留下的
+ *   要求修改不再阻塞。
  * `/ext` 的钩子只对应用标识以 `ext-` 开头的分区生效。
  */
 import { demandCommit, TeamCommitError, type TeamCommitPartition } from '../../commit-protocol.js';
@@ -445,7 +447,7 @@ async function appResponse(pool: TeamSqlPool, action: string, request: Request):
 
 /**
  * 两个入口共用的处理函数：前缀之下是不装扩展的命令入口，`<前缀>/ext` 之下是装了测试应用的命令入口与应用命令，`<前缀>/push` 之下是
- * 打开了审核中推送的命令入口（US-339）。
+ * 打开了审核中推送的命令入口（US-339），`<前缀>/active-reviewers` 之下是只让此刻还能审核的人的要求修改阻塞的命令入口（US-322 的后续）。
  *
  * @param env - 部署环境
  * @param pool - 连接池
@@ -472,11 +474,18 @@ export function stackHandler(
     basePath: `${basePath}/push`,
     regenerateOnPush: true
   });
+  const lapsing = teamCommitHandlerFromEnv(env, {
+    database: pgCommitDatabase(pool),
+    entry,
+    basePath: `${basePath}/active-reviewers`,
+    onlyActiveReviewersBlock: true
+  });
   return request => {
     const { pathname } = new URL(request.url);
     const action = pathname.startsWith(`${basePath}/ext/app/`) ? pathname.slice(`${basePath}/ext/app/`.length) : null;
     if (action !== null && request.method === 'POST') return appResponse(pool, action, request);
     if (pathname.startsWith(`${basePath}/push/`)) return pushed(request);
+    if (pathname.startsWith(`${basePath}/active-reviewers/`)) return lapsing(request);
     return pathname.startsWith(`${basePath}/ext/`) ? extended(request) : plain(request);
   };
 }

@@ -1,5 +1,5 @@
 /**
- * US-322 AC#1～#7、#9 的真栈用例：一次性 Supabase 栈上只装本包的参考 SQL（01～07），命令入口以 Node 与 Edge Function 两种形态
+ * US-322 AC#1～#7、#9 与后续 `onlyActiveReviewersBlock` 的真栈用例：一次性 Supabase 栈上只装本包的参考 SQL（01～07），命令入口以 Node 与 Edge Function 两种形态
  * 部署在栈的 docker 网络里（`scripts/stack.mjs`），两个入口跑同一组用例（`describe.each`），各用自己的分区。
  *
  * 设备是真实的 AiaoRx（PGlite 内存库 + 历史 + 工作树 + 团队插件，`prOnly` 声明价目表实体），任务分支经 `TeamCommitSync` 推送，
@@ -404,6 +404,53 @@ describe.skipIf(!url || !container).each(entries)('US-322 仅经 PR 写入（命
     expect(await rejection(merge())).toMatchObject({ code: 'blocked', details: { reasons: ['approvals_missing'] } });
     await desk.team.members.setPermissions(teamId, reviewer.id, ['read', 'review'], current.generation + 1);
     expect(await rejection(merge())).toMatchObject({ code: 'blocked', details: { reasons: ['approvals_missing'] } });
+  });
+
+  it('后续 onlyActiveReviewersBlock：审核者失去审核权之后，默认的命令入口照样拦着；打开选项的不拦，恢复审核权重新拦', async () => {
+    const { partition, a } = await workbench('active-reviewers');
+    await task(a, partition, 't', () => insertPrice(a, 'A', 1));
+    const pull = await a.pulls.create(partition, { sourceRef: 'tasks/t', title: 't' });
+    const candidate = await a.pulls.generateCandidate(partition, pull.pullId, { expectedRevision: 1, resolutions: [] });
+    const f = await device(finance, commandsUrl);
+    await f.pulls.review(partition, pull.pullId, { verdict: 'request_changes', reason: '缺币种', expectedRevision: 0 });
+    const r = await device(reviewer, commandsUrl);
+    await r.pulls.review(partition, pull.pullId, {
+      verdict: 'approve',
+      candidateId: candidate.candidateId,
+      expectedRevision: 0
+    });
+    const mergeThrough = async (commands: string) => {
+      const m = await device(merger, commands);
+      return m.pulls.merge(partition, pull.pullId, {
+        candidateId: candidate.candidateId,
+        expectedSourceHead: candidate.source,
+        expectedTargetHead: candidate.target
+      });
+    };
+    const blocked = {
+      code: 'blocked',
+      details: { reasons: ['changes_requested'], changesRequestedBy: [finance.id] }
+    };
+    const lapsing = `${commandsUrl}/active-reviewers`;
+    const desk = await device(admin, lapsing);
+    /** 改财务的权限；代次先读一遍，每次加一。 */
+    const permit = async (permissions: ('read' | 'review')[]) => {
+      const [current] = (await desk.team.members.list(teamId)).filter(item => item.userId === finance.id);
+      await desk.team.members.setPermissions(teamId, finance.id, permissions, current.generation);
+    };
+    try {
+      expect(await rejection(mergeThrough(lapsing))).toMatchObject(blocked);
+      await permit(['read']);
+      expect(await rejection(mergeThrough(commandsUrl))).toMatchObject(blocked);
+      expect(await desk.pulls.read(partition, pull.pullId)).toMatchObject({ blockers: [], changesRequestedBy: [] });
+      await permit(['read', 'review']);
+      expect(await rejection(mergeThrough(lapsing))).toMatchObject(blocked);
+      await permit(['read']);
+      expect(await mergeThrough(lapsing)).toMatchObject({ pullId: pull.pullId, trunk: 'main' });
+    } finally {
+      // 财务是这一组用例共用的成员
+      await permit(['read', 'review']);
+    }
   });
 
   it('AC#5 合并：共享数据、主干头、合并提交、审计与回执一起提交；任一步失败整笔回滚', async () => {

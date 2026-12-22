@@ -137,6 +137,11 @@ export interface TeamPullContext<X = void> {
   readonly now?: number;
   /** 第一次登记工作台时用的合并规则，默认 {@link teamDefaultMergePolicy} */
   readonly defaultPolicy?: TeamMergePolicy;
+  /**
+   * 只有此刻还能审核的人的要求修改阻塞合并，默认关：打开后，审核者不再是带 review 的有效成员期间，他的要求修改不再阻塞
+   * （见 `teamCommitHandler()` 的同名选项）
+   */
+  readonly onlyActiveReviewersBlock?: boolean;
 }
 
 /** 一次 PR 列表至多交回的条数。 */
@@ -1124,7 +1129,7 @@ async function reviewStep<X>(
   demandCommit(reviewable, 'state', '数据 PR 不是打开状态', { problem: 'not_open', state: pull.state });
   if (!dismissal) demandReady(pull, '草稿还没送审，不能审核');
   const workbench = await hooks.workbench();
-  const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(false));
+  const status = await teamPullStatus(store, context, workbench, pull, [], hooks.derive(false));
   if (command.verdict === 'approve') assertApproval(workbench, pull, status, caller, command);
   if (command.verdict === 'request_changes') assertChangeRequest(workbench, pull, status, caller);
   if (command.verdict === 'dismiss') assertDismissal(status, caller, command.reviewerId ?? '');
@@ -1201,7 +1206,7 @@ async function autoMergeAfter<X>(
   if ((await store.readHead(partition, pull.sourceRef)) !== flag.sourceHead)
     return autoMergeLapsed(context, scope, reviewed, { enabledBy, reason: 'source_updated' });
   const workbench = await hooks.workbench();
-  const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(true));
+  const status = await teamPullStatus(store, context, workbench, pull, [], hooks.derive(true));
   const { candidate } = status;
   if (candidate === null || status.blockers.length > 0) return reviewed;
   const command: TeamMergeCommand = {
@@ -1378,7 +1383,7 @@ async function mergeStep<X>(
     candidateId: pull.candidateId
   });
   const workbench = await hooks.workbench();
-  const status = await teamPullStatus(store, partition, workbench, pull, [], hooks.derive(true));
+  const status = await teamPullStatus(store, context, workbench, pull, [], hooks.derive(true));
   const { candidate } = status;
   demandCommit(candidate, 'stale', '候选不存在', { candidateId: pull.candidateId });
   demandCommit(
@@ -2096,7 +2101,7 @@ export function readTeamPull<X = void>(context: TeamPullContext<X>, pullId: stri
     demandCommit(pull, 'not_found', '数据 PR 不存在', { pullId });
     const hooks = new PullHooks(context, store, app, { caller, now: context.now ?? Date.now(), operationId: null });
     const workbench = await hooks.workbench();
-    const status = await teamPullStatus(store, partition, workbench, pull, [caller.userId], hooks.derive(true));
+    const status = await teamPullStatus(store, context, workbench, pull, [caller.userId], hooks.derive(true));
     return teamPullViewOf(workbench, pull, status, caller);
   });
 }

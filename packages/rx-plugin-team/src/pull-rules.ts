@@ -4,7 +4,8 @@
  * @remarks
  * - 每名审核者只有他在这个 PR 上最新的一条结论（批准或要求修改）参与；撤销别人的要求修改记在撤销者名下，不是他的结论。
  * - 要求修改阻塞合并，直到他本人批准（批准只在候选可批准时接受）或有 manage 与 review 的成员撤销；新候选不自动清除它，
- *   审核者失去审核权之后它照样阻塞（C05：遗留的要求修改仍待显式解除）。
+ *   审核者失去审核权之后它照样阻塞（C05：遗留的要求修改仍待显式解除）；命令入口打开 `onlyActiveReviewersBlock` 时，它在审核者
+ *   不再是带 review 的有效成员期间不阻塞，只是权限代次变了不算，恢复审核权之后重新阻塞。
  * - 批准只在这些条件都成立时计数：针对当前候选（开了「保留已有批准」时，也可以针对批准归属相同的旧候选）；审核者此刻仍是带
  *   review 的有效成员、权限代次与批准时相同；不在回避名单上（作者、来源提交的作者、当前候选上手动填写取值的人）。
  * - 有效批准按服务端接受的先后逐条归入阶段（US-337，与 Admin `approval.ts` 的 `seatFor` 同一顺序）：只能进前置都已凑齐的阶段，
@@ -50,6 +51,8 @@ export interface TeamReviewAggregateInput {
   readonly approvalBases: ReadonlyMap<string, string>;
   /** 回避名单 */
   readonly excluded: ReadonlySet<string>;
+  /** 只算此刻还能审核的人的要求修改（{@link teamCanReview}）；默认关，失去审核权的审核者留下的照样算 */
+  readonly onlyActiveReviewersBlock?: boolean;
 }
 
 /**
@@ -58,7 +61,7 @@ export interface TeamReviewAggregateInput {
  * @public
  */
 export interface TeamReviewAggregate {
-  /** 仍生效的要求修改的审核者，按他们成为阻塞者的先后 */
+  /** 仍生效的要求修改的审核者，按他们成为阻塞者的先后；打开 `onlyActiveReviewersBlock` 时不含此刻不能审核的人 */
   readonly changesRequestedBy: readonly string[];
   /** 各阶段的进度，按规则里的顺序 */
   readonly stages: readonly TeamStageProgress[];
@@ -110,14 +113,17 @@ export const teamReviewRevision = (reviews: readonly TeamReview[], userId: strin
     review.verdict === 'dismiss' ? review.dismissedReviewerId === userId : review.reviewerId === userId
   ).length;
 
-/** 仍生效的要求修改：按记录顺序，要求修改成为阻塞者，之后他本人的批准或针对他的撤销解除。 */
-function changesRequested(reviews: readonly TeamReview[]): string[] {
+/**
+ * 仍生效的要求修改：按记录顺序，要求修改成为阻塞者，之后他本人的批准或针对他的撤销解除。打开 `onlyActiveReviewersBlock` 时去掉此刻
+ * 不能审核的人；记录照旧在，他恢复审核权之后重新算。
+ */
+function changesRequested({ reviews, members, onlyActiveReviewersBlock }: TeamReviewAggregateInput): string[] {
   const active = new Set<string>();
   for (const review of reviews) {
     if (review.verdict === 'request_changes') active.add(review.reviewerId);
     else active.delete(review.dismissedReviewerId ?? review.reviewerId);
   }
-  return [...active];
+  return onlyActiveReviewersBlock === true ? [...active].filter(userId => teamCanReview(members, userId)) : [...active];
 }
 
 /** 一条批准此刻还算不算数。 */
@@ -235,7 +241,7 @@ export function aggregateTeamReviews(input: TeamReviewAggregateInput): TeamRevie
     return progressOf(input.policy.stages[index], stage, seated[index], waiting);
   });
   return {
-    changesRequestedBy: changesRequested(input.reviews),
+    changesRequestedBy: changesRequested(input),
     stages: progress,
     approved: progress.every(stage => stage.complete)
   };

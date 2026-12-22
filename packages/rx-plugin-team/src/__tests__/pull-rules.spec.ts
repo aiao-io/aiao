@@ -118,6 +118,38 @@ describe('aggregateTeamReviews：要求修改与批准', () => {
   });
 });
 
+describe('onlyActiveReviewersBlock：只有此刻还能审核的人的要求修改阻塞', () => {
+  const lapsing = (overrides: Partial<TeamReviewAggregateInput>) =>
+    aggregateTeamReviews(input({ onlyActiveReviewersBlock: true, ...overrides }));
+
+  it.each([
+    ['不再是有效成员', membersOf(reviewer('carol'))],
+    ['失去 review', membersOf(reviewer('carol'), reviewer('frank', 2, ['read', 'edit']))]
+  ])('%s：不再阻塞；同一份记录不打开时照样阻塞', (_name, members) => {
+    const reviews = [review('frank', 'request_changes')];
+    expect(lapsing({ reviews, members }).changesRequestedBy).toEqual([]);
+    expect(aggregateTeamReviews(input({ reviews, members })).changesRequestedBy).toEqual(['frank']);
+  });
+
+  it('只是权限代次变了照样阻塞；失去之后又能审核的人，他的要求修改重新阻塞', () => {
+    const reviews = [review('frank', 'request_changes')];
+    expect(lapsing({ reviews, members: membersOf(reviewer('frank', 3)) }).changesRequestedBy).toEqual(['frank']);
+  });
+
+  it('只去掉不能审核的人的，别人的照样阻塞、先后不变；批准的计数不受影响', () => {
+    const reviews = [
+      review('frank', 'request_changes'),
+      review('erin', 'request_changes'),
+      review('dave', 'request_changes'),
+      review('carol', 'approve')
+    ];
+    const members = membersOf(reviewer('carol'), reviewer('dave'), reviewer('frank', 1, ['read']), reviewer('erin'));
+    const result = lapsing({ reviews, members });
+    expect(result.changesRequestedBy).toEqual(['erin', 'dave']);
+    expect(result.approved).toBe(true);
+  });
+});
+
 describe('阶段归入', () => {
   it('两个阶段：前一阶段凑齐之后才进后一阶段，一人只计一个阶段，名单指定本人的阶段优先', () => {
     const erinFirst = aggregateTeamReviews(input({ policy: twoStages, reviews: [review('erin', 'approve')] }));

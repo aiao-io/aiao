@@ -40,6 +40,13 @@ export interface TeamPullDerivations {
   readonly blockers: ((pull: TeamPull, status: TeamPullStatusView) => Promise<readonly TeamExtensionBlocker[]>) | null;
 }
 
+/** 推导要看的那几项上下文：命令的上下文（`TeamPullContext`）整个交进来即可。 */
+export interface TeamPullStatusScope {
+  readonly partition: TeamCommitPartition;
+  /** 只算此刻还能审核的人的要求修改，默认关 */
+  readonly onlyActiveReviewersBlock?: boolean;
+}
+
 /**
  * 一个 PR 此刻的状态。
  *
@@ -61,6 +68,8 @@ export interface TeamPullStatus {
   readonly excluded: ReadonlySet<string>;
   /** 审核记录里出现的候选 → 批准归属（只在保留已有批准时读） */
   readonly approvalBases: ReadonlyMap<string, string>;
+  /** 聚合时是不是只算此刻还能审核的人的要求修改（{@link TeamPullStatusScope}） */
+  readonly onlyActiveReviewersBlock: boolean;
   readonly aggregate: TeamReviewAggregate;
   /** 阻塞原因；扩展给了阻塞时以 `extension` 结尾 */
   readonly blockers: readonly TeamMergeBlocker[];
@@ -156,7 +165,7 @@ function blockersOf(
  * 推导一个 PR 此刻的状态：读当前候选、审核记录与相关成员（成员行随之锁住），聚合审核、列出阻塞原因。
  *
  * @param store - 事务里的存储
- * @param partition - 分区
+ * @param scope - 分区，与只算此刻还能审核的人的要求修改的开关
  * @param workbench - 工作台
  * @param pull - PR
  * @param extraMembers - 另外要读的成员（调用者）
@@ -167,7 +176,7 @@ function blockersOf(
  */
 export async function teamPullStatus(
   store: TeamPullStore,
-  partition: TeamCommitPartition,
+  { partition, onlyActiveReviewersBlock = false }: TeamPullStatusScope,
   workbench: TeamStoredWorkbench,
   pull: TeamPull,
   extraMembers: readonly string[] = [],
@@ -193,7 +202,8 @@ export async function teamPullStatus(
     members,
     candidate,
     approvalBases,
-    excluded
+    excluded,
+    onlyActiveReviewersBlock
   });
   const platform = blockersOf(pull, candidate, current, aggregate);
   const derived = pull.state === 'open' ? derive?.blockers : null;
@@ -209,6 +219,7 @@ export async function teamPullStatus(
     authored,
     excluded,
     approvalBases,
+    onlyActiveReviewersBlock,
     aggregate,
     blockers: extensionBlockers.length > 0 ? [...platform, 'extension'] : platform,
     extensionBlockers
@@ -263,7 +274,8 @@ export function aggregateWith(
     members: new Map([...status.members, [caller.userId, caller]]),
     candidate: status.candidate,
     approvalBases: status.approvalBases,
-    excluded: status.excluded
+    excluded: status.excluded,
+    onlyActiveReviewersBlock: status.onlyActiveReviewersBlock
   });
 }
 

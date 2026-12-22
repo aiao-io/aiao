@@ -216,7 +216,7 @@ async function itemsOf<X>(
   const policy = resolvedPolicy(workbench.policy);
   const items: TeamPullListItem[] = [];
   for (const pull of pulls) {
-    const status = await teamPullStatus(store, context.partition, workbench, pull, [caller.userId], hooks.derive(true));
+    const status = await teamPullStatus(store, context, workbench, pull, [caller.userId], hooks.derive(true));
     const item = { pull, can: teamPullEntries(workbench, pull, status, caller) };
     const approved = teamApprovedBy({ ...status, policy }, caller.userId);
     if (keep(item, approved)) items.push(item);

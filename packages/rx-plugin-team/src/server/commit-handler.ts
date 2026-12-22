@@ -152,6 +152,13 @@ export interface TeamCommitHandlerOptions<X = void> {
    * 推送只让候选过期
    */
   readonly regenerateOnPush?: boolean;
+  /**
+   * 只有此刻还能审核的人的要求修改阻塞合并（US-322，默认关）：打开后，要求修改过的审核者不再是带 review 的有效成员（被移除或收回
+   * 了 review）期间，他的要求修改不再阻塞——读 PR、PR 列表与审核收件箱、批准、合并、批准并合并、自动合并与交给扩展的聚合同一口径，
+   * 这期间也没有可撤销的（`nothing_to_dismiss`）；他恢复审核权之后重新阻塞，只是权限代次变了照样阻塞。记录一条不改。不打开时与
+   * 之前相同：遗留的要求修改一直阻塞，直到有 manage 与 review 的成员撤销
+   */
+  readonly onlyActiveReviewersBlock?: boolean;
 }
 
 const statusOf: Readonly<Record<TeamCommitErrorCode, number>> = {
@@ -473,7 +480,8 @@ async function respond<X>(request: Request, options: TeamCommitHandlerOptions<X>
     userId,
     partition: route.partition,
     now: options.now?.(),
-    defaultPolicy: options.defaultPolicy
+    defaultPolicy: options.defaultPolicy,
+    onlyActiveReviewersBlock: options.onlyActiveReviewersBlock
   };
   return json(await endpoint(context, request), 200, headers);
 }
@@ -581,6 +589,8 @@ export interface TeamCommitEnvOptions<X = void> {
   readonly deployOnlySchema?: boolean;
   /** 见 {@link TeamCommitHandlerOptions.regenerateOnPush} */
   readonly regenerateOnPush?: boolean;
+  /** 见 {@link TeamCommitHandlerOptions.onlyActiveReviewersBlock} */
+  readonly onlyActiveReviewersBlock?: boolean;
 }
 
 /**
@@ -639,6 +649,7 @@ export function teamCommitHandlerFromEnv<X>(
     defaultPolicy: options.defaultPolicy,
     deployOnlySchema: options.deployOnlySchema,
     regenerateOnPush: options.regenerateOnPush,
+    onlyActiveReviewersBlock: options.onlyActiveReviewersBlock,
     onError: (error, request) =>
       reporter.report(errorReport(error, { entry: options.entry, release, source: 'request', request }))
   });

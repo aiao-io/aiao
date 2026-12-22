@@ -324,7 +324,7 @@ await pulls.setPolicy(partition, {
 1. **任务分支**：设备在本地任务分支上提交，经提交交换推到 `tasks/...` 之类的引用（推到主干在本机与服务端都被拒，`forbidden` / `protected_ref`；只有主干还不存在时能以一个空的根建出它）。
 2. **建 PR**（`create`，要 `edit`）：同一条来源引用同时至多一个打开着的 PR（草稿也算）；之后往来源引用追加提交即追加到 PR。可带描述、建为草稿（US-339，见下文「预览生命周期」）。PR 标识默认由服务端生成 UUID；`create` 与 `submit` 也可以带客户端选定的 `pullId`（1～128 位字母、数字、下划线与连字符，与 `pulls/:pullId` 路径、列表游标同一口径，Admin ADMIN-US-290 阶段 C 的平台后续 P1）：这个分区里已有同标识的 PR（打开、关闭或已合并）即 `state`（`pull_id_taken`，在团队行的锁下核对、排在 `pull_exists` 之后），`mergeBranch` 带它是 `invalid`（`field: pullId`）；不带时请求指纹与之前相同。
 3. **生成候选**（`generateCandidate`，PR 作者带 `edit` 或带 `merge` 的成员，带预期的 PR 修订号；只有 `review` 的成员只能刷新已过期的候选，US-339）：服务端从来源头往回找共同起点 B（主干第一父链上的提交）、推出三方内容、三方字段级合并（与 Admin `mergeRecords()` 同一规则，系统字段从不冲突），按冲突选择（`source` / `target` / `custom`）裁决，再按清单检查合并结果。结果相对主干头改动的记录超过 `teamCandidateRecordLimit`（10000）条时当场以 `limit`（`too_many_records`，`details.count` 与 `details.limit`）拒绝、不写候选（US-339）。候选不可变，记下 B / S / T、冲突选择、剩下的冲突、结果摘要与摘要指纹、检查发现、schema 版本与规则版本。在已经合并过的任务分支上继续提交找不到可信的共同起点（`ancestry` / `already_merged`），要从主干头开新分支。
-4. **审核**（`review`）：`approve` 只对当前、没有冲突、检查通过的候选接受；`request_changes` 阻塞合并，直到他本人批准或有 `manage` 与 `review` 的成员 `dismiss`（写理由、留审计；关闭而未合并的 PR 上同样可以撤销，US-339）。草稿上批准与要求修改都以 `state`（`draft`）拒绝。PR 作者、来源提交的作者与当前候选上手动填写取值的人不能批准（`self_review`）。批准按服务端接受的先后归入阶段（只能进前置都已凑齐的阶段，没有前置的阶段同时入座；一人只计一个阶段，名单指定本人的阶段优先），批准人的权限代次变了即不再计数。审核人合格的阶段里没有一个前置都已凑齐时，批准以 `blocked`（`stage_waiting`）拒绝，`details.waiting` 是他合格的第一个阶段直接或间接的前置里还没凑齐的阶段标识。读 PR 的 `stages` 每项带 `id`、`after` 与 `waiting`（这个阶段在等的阶段）。
+4. **审核**（`review`）：`approve` 只对当前、没有冲突、检查通过的候选接受；`request_changes` 阻塞合并，直到他本人批准或有 `manage` 与 `review` 的成员 `dismiss`（写理由、留审计；关闭而未合并的 PR 上同样可以撤销，US-339）。草稿上批准与要求修改都以 `state`（`draft`）拒绝。PR 作者、来源提交的作者与当前候选上手动填写取值的人不能批准（`self_review`）。批准按服务端接受的先后归入阶段（只能进前置都已凑齐的阶段，没有前置的阶段同时入座；一人只计一个阶段，名单指定本人的阶段优先），批准人的权限代次变了即不再计数。审核人合格的阶段里没有一个前置都已凑齐时，批准以 `blocked`（`stage_waiting`）拒绝，`details.waiting` 是他合格的第一个阶段直接或间接的前置里还没凑齐的阶段标识。读 PR 的 `stages` 每项带 `id`、`after` 与 `waiting`（这个阶段在等的阶段）。要求修改过的审核者失去审核权（被移除或收回了 `review`）之后，他的要求修改默认照样阻塞，等有 `manage` 与 `review` 的成员撤销；应用要让它随之失效时打开命令入口的 `onlyActiveReviewersBlock`，见下文「审核者失去审核权之后」。
 5. **合并**（`merge`，要 `merge`，带候选、预期的来源头与主干头和幂等键）：一个事务里锁团队行 → 成员行 → PR 行 → 引用（与成员命令、上传同一组锁），重算候选并与摘要指纹比对（结果相对主干没有改动时以 `empty` 拒绝、不写空版本，US-339；草稿以 `state`、`draft` 拒绝），聚合审核；然后写合并提交（第一父原主干头、第二父来源头、单元是相对原主干头的增量、作者是合并人）、改主干内容、推进主干、改 PR、写审计与回执、向团队频道发 `changed`（`refs`、`pulls`）。任何一步失败整笔回滚；同一幂等键重试返回原回执。幂等键按调用者区分：别的成员用过同一个键不影响你（会话合并的键由 PR 与候选决定，团队里谁都推得出），同一个人以同一个键换了请求才是 `idempotency`。
    - **压缩合并**（US-336，`mergeMethod: 'squash'`）：合并提交只有一个父（事务内读到的主干头），种类是 `normal`，作者是合并人，单元是候选结果相对主干头的增量；主干上的这个版本带候选引用，分支上的提交不进主干的祖先链、不随主干下发，PR 的候选与合并审计记下合并时的来源头，分支上的版本与作者经它追溯。回执多一项 `squash`（主干上的版本、PR、候选引用、来源引用与来源头），审计细节多一项 `mergeMethod: 'squash'`。候选相对主干没有改动时没有可写的内容，与双父合并一样以 `empty`（`empty_result`，US-339）拒绝。批准、候选绑定、原子性与回避名单（按分支上的版本计）都不变。
    - **来源分支终态**：压缩合并过的来源引用不再收上传、不能再作 PR 的来源，以 `state`（`source_merged`，`details.pullId` 是合并它的 PR）拒绝；继续改就从主干开新分支。从它的提交另开引用照样能上传，但生成候选时找不到可信的共同起点（`already_merged`）。
@@ -360,6 +360,19 @@ await drafted.transition({ to: 'review', title: '春季调价', expectedSourceHe
 ```
 
 读 PR 的 `viewer.can` 多了三个入口：`approveAndMerge`（能批准、有 `merge`，且记下这份批准之后没有任何阻塞）、`enableAutoMerge`、`disableAutoMerge`。装了扩展时，组合命令是一条命令、一次 `afterCommand`：事件的 `command` 是 `submit`、`merge_branch` 或 `approve_merge`，`steps` 依次带着单步的事件（`create`、`candidate`、`review`、`merge`，形状与单条命令相同）；一步转到目标状态是 `transition`，`steps` 里是 `reopen`、`edit`、`draft`、`candidate`、`close` 中执行了的几步，PR 已经是目标状态时为空，另带转之前的 PR `before`；开关是 `auto_merge`；触发了自动合并或复核不过的审核事件另带 `autoMerge`（`{ outcome: 'merged', merge }` 或 `{ outcome: 'lapsed', lapse }`）。
+
+### 审核者失去审核权之后
+
+US-322 的后续（Admin ADMIN-US-290 阶段 E2）：批准人失去审核权之后，他的批准随即不计数；他留下的要求修改默认不同——照样阻塞，仍待有 `manage` 与 `review` 的成员写理由撤销（Admin 协作契约 C05）。应用的规则是两者对称时，打开命令入口的 `onlyActiveReviewersBlock`（默认关；`teamCommitHandler`、`teamCommitHandlerFromEnv` 与内存命令入口 `memoryTeamServer` 都有，直接调领域引擎时写在 `TeamPullContext` 上）：
+
+- 审核者不再是带 `review` 的有效成员期间，他的要求修改不阻塞：读 PR（`blockers`、`changesRequestedBy`、`viewer.can`）、PR 列表与审核收件箱、批准、合并、批准并合并、最后一个批准触发的自动合并，以及交给扩展的 `mergeBlockers` 与审核事件的聚合，都是同一口径。
+- 只是权限代次变了（例如多给了一项权限）照样阻塞；他恢复审核权之后重新阻塞。审核记录一条不改，推导每次按此刻的成员行判定。
+- 不阻塞期间也没有可撤销的：撤销以 `state`（`nothing_to_dismiss`）拒绝，`can.dismiss` 是 `false`。
+- 收回审核权不会当场触发自动合并：它照旧只在批准写入时触发。
+
+```ts
+const handler = teamCommitHandler({ database, verifier, origins, onlyActiveReviewersBlock: true });
+```
 
 ### 预览生命周期
 

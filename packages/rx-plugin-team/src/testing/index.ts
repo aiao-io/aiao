@@ -119,6 +119,8 @@ export type MemoryTeamServerOptions<X = void, S = undefined> = ([X] extends [voi
   readonly deployOnlySchema?: boolean;
   /** 审核中推送当场重算（US-339），与 Node、Edge 两个入口的同名选项相同 */
   readonly regenerateOnPush?: boolean;
+  /** 只有此刻还能审核的人的要求修改阻塞合并（US-322），与 Node、Edge 两个入口的同名选项相同 */
+  readonly onlyActiveReviewersBlock?: boolean;
   /** 当前时刻（毫秒） */
   readonly now?: () => number;
 };
@@ -158,6 +160,7 @@ export function memoryTeamServer<X = void, S = undefined>(
     defaultPolicy: options?.defaultPolicy,
     deployOnlySchema: options?.deployOnlySchema,
     regenerateOnPush: options?.regenerateOnPush,
+    onlyActiveReviewersBlock: options?.onlyActiveReviewersBlock,
     verifier: {
       verify: async token => {
         if (!token.startsWith(prefix)) throw new SupabaseJwtError('invalid');

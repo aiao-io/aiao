@@ -11,7 +11,8 @@
  *      以两种形态部署进栈的 docker 网络（US-321、US-322）：src/__tests__/stack/entries/ 下的两个入口用 esbuild 打包，Node 入口跑在
  *      node:26-slim 容器里，Edge Function 入口跑在 supabase/edge-runtime（与线上同版本）里，都经 db:5432 连库；然后跑
  *      src/__tests__/stack/*.stack.spec.ts（US-239、US-321、US-322、US-337、US-341、US-343，US-335 AC#3 的「用例不改断言通过」；US-339 的
- *      preview.stack.spec.ts 走两个入口 `/push` 之下打开了 regenerateOnPush 的命令入口）。
+ *      preview.stack.spec.ts 走两个入口 `/push` 之下打开了 regenerateOnPush 的命令入口，US-322 后续的那一条用例走 `/active-reviewers`
+ *      之下打开了 onlyActiveReviewersBlock 的命令入口）。
  * 一组失败照样跑完后面的组；最后删掉两个入口容器、整栈 down -v。无论成败、收到 SIGINT / SIGTERM 都只清理自己起的容器与栈，不碰别的。
  * 退出码非 0 = 验收失败。命令行参数原样交给每一组的 vitest（按文件名过滤时，没有匹配用例的组不算失败）。
  */
