@@ -306,10 +306,11 @@ class SnapshotQuery {
     this.#candidates(pulls, threads, scope);
   }
 
-  /** 语句与参数。 */
+  /** 语句与参数；只有沿来源链走的那一种写成递归查询。 */
   build(): { readonly sql: string; readonly params: readonly unknown[] } {
     const listed = Object.entries(this.#columns).map(([name, column]) => `${column} AS ${name}`);
-    const using = this.#tables.length === 0 ? '' : `WITH RECURSIVE ${this.#tables.join(',\n  ')}\n`;
+    const keyword = Object.hasOwn(this.#columns, 'chain') ? 'WITH RECURSIVE' : 'WITH';
+    const using = this.#tables.length === 0 ? '' : `${keyword} ${this.#tables.join(',\n  ')}\n`;
     return { sql: `${using}SELECT ${listed.join(',\n  ')}`, params: this.#params };
   }
 
