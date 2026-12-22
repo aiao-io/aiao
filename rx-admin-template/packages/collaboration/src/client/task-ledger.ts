@@ -312,8 +312,10 @@ export function retryWindowPassed(createdAt: number | undefined, now = Date.now(
   return createdAt === undefined || !Number.isFinite(createdAt) || now - createdAt >= autoRetryWindowMs;
 }
 /**
- * 待确认的上传还原成上传命令：只取命令字段，本机记账用的 `createdAt` 与 `head` 不随请求发出（服务端拒绝多余字段）；
- * 登记信息原样带上（服务端按整条命令的指纹比对回执）。
+ * 待确认的上传还原成上传命令：只取命令字段，本机记账用的 `createdAt` 与 `head` 不随请求发出；登记信息原样带上（按整条命令的指纹比对回执）。
+ *
+ * 发出去的是 `CommandRoute.prepare()` 由它翻出的平台请求（ADMIN-US-290 阶段 E2）。请求体里有版本内容，不进待确认记录；同一条记录与同一批
+ * 版本每次翻出来逐字节相同，重试时再翻一遍就是原来那个请求。
  */
 export function uploadCommand(
   taskId: string,
@@ -612,15 +614,15 @@ export class TaskLedger {
   }
   /**
    * 这个工作台的待确认请求（ADMIN-US-232），按首次发出时间排列；每条单独成键（按幂等键），多个标签页交错写不互相覆盖。
-   * 存储里损坏的记录按没有处理并清掉；不再有的命令类型（{@link retiredCommands}，ADMIN-US-290 阶段 M）不列出，由
-   * {@link TaskLedger.dropRetiredPending} 清掉。
+   * 存储里损坏的记录按没有处理并清掉；不再有的命令类型（{@link retiredCommands}，ADMIN-US-290 阶段 M）与没有平台请求的
+   * （{@link untranslatedRecord}，阶段 E2）不列出，由 {@link TaskLedger.dropRetiredPending} 与 {@link TaskLedger.dropUntranslatedPending} 清掉。
    */
   pendingRequests(scope: SpaceScope): PendingRequest[] {
     const requests: PendingRequest[] = [];
     for (const key of pendingKeys(this.storage, scope)) {
       const request = parsePending(this.storage.getItem(key));
       if (!request) this.storage.removeItem(key);
-      else if (!retiredCommands.includes(request.type)) requests.push(request);
+      else if (!retiredCommands.includes(request.type) && !untranslatedRecord(request)) requests.push(request);
     }
     return requests.sort((a, b) => a.createdAt - b.createdAt || a.operationId.localeCompare(b.operationId));
   }
