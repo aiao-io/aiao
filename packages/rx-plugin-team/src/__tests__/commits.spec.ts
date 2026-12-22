@@ -1,6 +1,9 @@
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { TeamCommitError } from '../commit-protocol.js';
 import { TeamCommitClient } from '../commits.js';
+import type { TeamServerExtension } from '../server/extension.js';
+import { memoryTeamServer } from '../testing/index.js';
+import { MemoryTeamDatabase } from '../testing/memory-team-database.js';
 import { acme, alice, chainOf, rootCommit } from './commit-fixtures.js';
 import { FakeSupabase } from './fake-supabase.js';
 
@@ -98,6 +101,67 @@ describe('TeamCommitClient.upload：经命令入口上传', () => {
     supabase.session = { access_token: 'session-token' };
     await client.upload(acme, upload);
     expect(requests[0].headers.get('authorization')).toBe('Bearer session-token');
+  });
+});
+
+describe('TeamCommitClient.upload 的 meta（US-334，Admin ADMIN-US-290 E2 的平台后续 P-E1）', () => {
+  const receipt = { ref: 'tasks/x', head: 'c2', revision: 1, created: 3 };
+  const plain = {
+    operationId: 'op-1',
+    ref: 'tasks/x',
+    expectedHead: null,
+    commits: commits.map(serializeCommitExchangeRecord)
+  };
+
+  it('不带 meta（或给 undefined）时请求体与之前逐字节相同，带了就接在最后', async () => {
+    const { client, requests } = setup(...[1, 2, 3].map(() => jsonResponse(200, receipt)));
+    await client.upload(acme, upload);
+    await client.upload(acme, { ...upload, meta: undefined });
+    await client.upload(acme, { ...upload, meta: { admin: { type: 'upload' } } });
+    const bodies = await Promise.all(requests.map(request => request.text()));
+    expect(bodies).toEqual([
+      JSON.stringify(plain),
+      JSON.stringify(plain),
+      JSON.stringify({ ...plain, meta: { admin: { type: 'upload' } } })
+    ]);
+  });
+
+  /** 以 alice 连到内存里的命令入口（给了扩展就装上）。 */
+  function connected(extension?: TeamServerExtension) {
+    const database = new MemoryTeamDatabase().member('acme', alice, ['read', 'edit']);
+    const server = memoryTeamServer({ database, extension });
+    return new TeamCommitClient({
+      supabase: new FakeSupabase().client,
+      url: server.url,
+      fetch: server.fetch,
+      accessToken: async () => server.tokenOf(alice)
+    });
+  }
+  /** 把收到的 meta 原样交回的扩展。 */
+  const echo: TeamServerExtension = {
+    afterCommand: async (_context, event) =>
+      event.command === 'upload' ? { output: { meta: event.input.meta ?? null } } : undefined
+  };
+
+  it('装了扩展：meta 交到钩子，回执带 extension；同一操作 ID 重发是原回执（连同 extension），换了 meta 即 idempotency', async () => {
+    const client = connected(echo);
+    const request = { ...upload, meta: { admin: { type: 'upload' } } };
+    const first = await client.upload(acme, request);
+    expect(first).toEqual({ ok: true, receipt: { ...receipt, extension: { meta: request.meta } } });
+    expect(first.ok && first.receipt.extension).toEqual({ meta: request.meta });
+    expect(await client.upload(acme, request)).toEqual(first);
+    const changed = await rejection(client.upload(acme, { ...upload, meta: { admin: { type: 'other' } } }));
+    expect(changed.code).toBe('idempotency');
+    expect((await rejection(client.upload(acme, upload))).code).toBe('idempotency');
+  });
+
+  it('没装扩展的命令入口：带 meta 以 invalid（field: meta）拒绝，不带照常', async () => {
+    const client = connected();
+    expect(await rejection(client.upload(acme, { ...upload, meta: { a: 1 } }))).toMatchObject({
+      code: 'invalid',
+      details: { problem: 'invalid_request', field: 'meta' }
+    });
+    expect(await client.upload(acme, upload)).toEqual({ ok: true, receipt });
   });
 });
 

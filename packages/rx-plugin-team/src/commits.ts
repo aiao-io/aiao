@@ -16,6 +16,7 @@ import {
   type TeamCommitPartition,
   type TeamCommitReceipt,
   type TeamCommitUploadBody,
+  type TeamJsonObject,
   type TeamWithExtension
 } from './commit-protocol.js';
 import type { TeamSquashMerge } from './pull-protocol.js';
@@ -52,15 +53,21 @@ export interface TeamCommitUploadRequest {
   readonly expectedHead: string | null;
   /** `exportCommits()` 交出的那种记录 */
   readonly commits: readonly CommitExchangeRecord[];
+  /**
+   * 交给服务端扩展的不透明数据（US-334，如一次性的登记信息）；规范化 JSON 至多 16 KiB，计入请求指纹：用同一个操作 ID 重试时要带同一个
+   * `meta`。命令入口没装扩展时带它被拒（`invalid`，`field: meta`）；不带时请求体没有这一项
+   */
+  readonly meta?: TeamJsonObject;
 }
 
 /**
- * 上传的结果：成功带回执；预期头过期时带回当前头（之后可以另存为新分支再上传）。其余失败抛 {@link TeamCommitError}。
+ * 上传的结果：成功带回执（命令入口装了扩展、扩展有输出时回执带 `extension`，US-334；重放的原回执也带着）；预期头过期时带回当前头
+ * （之后可以另存为新分支再上传）。其余失败抛 {@link TeamCommitError}。
  *
  * @public
  */
 export type TeamCommitUploadResult =
-  | { readonly ok: true; readonly receipt: TeamCommitReceipt }
+  | { readonly ok: true; readonly receipt: TeamWithExtension<TeamCommitReceipt> }
   | { readonly ok: false; readonly reason: 'diverged'; readonly head: string | null };
 
 /**
@@ -204,7 +211,8 @@ export class TeamCommitClient {
       operationId: request.operationId,
       ref: request.ref,
       expectedHead: request.expectedHead,
-      commits: request.commits.map(serializeCommitExchangeRecord)
+      commits: request.commits.map(serializeCommitExchangeRecord),
+      ...(request.meta === undefined ? {} : { meta: request.meta })
     };
     const target = this.#endpoint(partition, 'commits');
     const send = this.#options.fetch ?? ((input, init) => fetch(input, init));
@@ -215,7 +223,7 @@ export class TeamCommitClient {
     }).catch(() => {
       throw new TeamCommitError('unavailable', '连不上命令入口，请稍后用同一个操作 ID 重试');
     });
-    if (response.ok) return { ok: true, receipt: (await response.json()) as TeamCommitReceipt };
+    if (response.ok) return { ok: true, receipt: (await response.json()) as TeamWithExtension<TeamCommitReceipt> };
     const failure = await failureOf(response);
     if (failure.code !== 'diverged') throw failure;
     const head = failure.details['head'];
