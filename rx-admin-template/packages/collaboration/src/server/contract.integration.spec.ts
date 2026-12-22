@@ -1,3 +1,4 @@
+import type { TeamPullView, TeamWorkbench } from '@aiao/rx-plugin-team';
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,6 +8,9 @@ import { CollaborationApi } from '../client/api.js';
 import { taskCommit } from '../commit.testing.js';
 import type { Command, Permission, Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { teamCommandTypes, type TeamCommand } from '../team-commands/families.js';
+import { taskRef, teamRequestOf, type TeamCommandRequest, type TeamRequestFacts } from '../team-commands/request.js';
+import { adminResultOf } from '../team-commands/result.js';
 import {
   contractOrigin,
   person,
@@ -28,7 +32,8 @@ import { teamTables } from './team-tables.testing.js';
  * 覆盖：幂等重放、同任务并发上传一胜一负、撤权与批准交错、权限拒绝、事务失败回滚、等锁超时与连接池耗尽（可重试的 503，
  * 重试只执行一次）、浏览器端客户端按 Retry-After 自动重发（AC#5），以及 24 种命令都能由专用角色执行（AC#4，ADMIN-US-262 加上送审与
  * 一键合并到主干，ADMIN-US-256 加上接替登记，ADMIN-US-253 加上分支的改名、归档、恢复与删除）；另有 Edge Function 冷启动失败（平台 503
- * BOOT_ERROR）与 transaction 模式约束的用例。成员与邀请动作 ADMIN-US-290 阶段 M 起经平台的 `rx_team_*` RPC（夹具以登录用户身份直连库
+ * BOOT_ERROR）与 transaction 模式约束的用例。ADMIN-US-290 阶段 E2 起同一个地址的 `/teams` 之下是平台的命令入口（挂着 Admin 的常设扩展）：
+ * 走平台的命令逐种执行、回执、重发、拒绝、跨源头、连接池耗尽，以及与原命令入口混用，两个入口同样逐项比对。成员与邀请动作 ADMIN-US-290 阶段 M 起经平台的 `rx_team_*` RPC（夹具以登录用户身份直连库
  * 调用，与入口无关），入口收到它们时以 `invalid` 拒绝。
  */
 const entries = ['node', 'edge'] as const;
@@ -148,10 +153,10 @@ async function facts(space: Workspace) {
   return row;
 }
 /**
- * 让命令事务停在写审计的那一步（触发器里等一个由测试持有的会话级咨询锁），用来确定性地制造交错；只作用于这个工作区。
+ * 让写 `table` 的事务停在满足 `when` 的那一行（触发器里等一个由测试持有的会话级咨询锁），用来确定性地制造交错。
  * 触发器函数以执行命令的专用角色身份运行：它只调用对 PUBLIC 开放的 pg_advisory_xact_lock。
  */
-async function suspend(space: Workspace, name: string, action: string) {
+async function suspendOn(name: string, table: string, when: string) {
   const key = Math.floor(Math.random() * 2 ** 31);
   const holder = await stack.owner.connect();
   await holder.query('SELECT pg_advisory_lock($1)', [key]);
@@ -160,8 +165,8 @@ async function suspend(space: Workspace, name: string, action: string) {
      BEGIN PERFORM pg_advisory_xact_lock(${key}); RETURN NEW; END $$`
   );
   await stack.owner.query(
-    `CREATE TRIGGER ${name} BEFORE INSERT ON public.admin_audit FOR EACH ROW
-     WHEN (NEW.team_id = '${space.teamId}' AND NEW.action = '${action}') EXECUTE FUNCTION admin_private.${name}()`
+    `CREATE TRIGGER ${name} BEFORE INSERT ON ${table} FOR EACH ROW
+     WHEN (${when}) EXECUTE FUNCTION admin_private.${name}()`
   );
   let released = false;
   const release = async () => {
@@ -174,11 +179,14 @@ async function suspend(space: Workspace, name: string, action: string) {
     drop: async () => {
       await release();
       holder.release();
-      await stack.owner.query(`DROP TRIGGER IF EXISTS ${name} ON public.admin_audit`);
+      await stack.owner.query(`DROP TRIGGER IF EXISTS ${name} ON ${table}`);
       await stack.owner.query(`DROP FUNCTION IF EXISTS admin_private.${name}()`);
     }
   };
 }
+/** 让命令事务停在写审计的那一步，见 {@link suspendOn}；只作用于这个工作区。 */
+const suspend = (space: Workspace, name: string, action: string) =>
+  suspendOn(name, 'public.admin_audit', `NEW.team_id = '${space.teamId}' AND NEW.action = '${action}'`);
 /** 经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M，与入口无关）：成员带给定权限。 */
 async function member(space: Workspace, who: Person, permissions: readonly Permission[]) {
   await stack.register(who);
@@ -771,6 +779,548 @@ describe.each(entries)('命令契约：%s 入口', entry => {
   }, 60_000);
 });
 
+/** 平台一侧的规范化结果，与 {@link outcomes} 一样逐项比对。 */
+const teamOutcomes: Record<Entry, Record<string, unknown>> = { node: {}, edge: {} };
+interface TeamReply extends Reply {
+  headers: Headers;
+}
+/** 向平台的接口发请求，带工作台的来源（同浏览器跨源）；给了请求体就是 POST。`who` 同 {@link send}。 */
+async function ask(
+  entry: Entry,
+  space: Workspace,
+  route: string,
+  who: Person | string | null,
+  init: { readonly method?: string; readonly body?: object; readonly origin?: string } = {}
+): Promise<TeamReply> {
+  const token = who === null || typeof who === 'string' ? who : stack.token(who);
+  const { body, origin = contractOrigin, method = body === undefined ? 'GET' : 'POST' } = init;
+  const response = await fetch(`${stack.bases[entry]}/teams/${space.teamId}/apps/${space.appId}/${route}`, {
+    method,
+    headers: {
+      origin,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(token === null ? {} : { authorization: `Bearer ${token}` })
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  const { status, headers } = response;
+  const text = await response.text();
+  const parsed = (text === '' ? null : JSON.parse(text)) as Record<string, unknown>;
+  return { status, body: parsed, retryAfter: headers.get('retry-after'), headers };
+}
+/** 读平台的状态，必须成功。 */
+async function readTeam<T>(entry: Entry, space: Workspace, route: string, who: Person): Promise<T> {
+  const reply = await ask(entry, space, route, who);
+  expect(reply.status, `${route}: ${JSON.stringify(reply.body)}`).toBe(200);
+  return reply.body as T;
+}
+const pullView = (entry: Entry, space: Workspace, pullId: string, who: Person = admin) =>
+  readTeam<TeamPullView>(entry, space, `pulls/${pullId}`, who);
+const headOf = async (space: Workspace, ref: string) => {
+  const row = await stack.owner.query<{ head: string }>(
+    'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+    [space.teamId, space.appId, ref]
+  );
+  return row.rows[0]?.head ?? null;
+};
+/** 照浏览器的做法把一条走平台的命令翻成请求：先读平台此刻的状态。送审一律当作没有草稿。 */
+async function translated(entry: Entry, space: Workspace, sent: TeamCommand, who: Person): Promise<TeamCommandRequest> {
+  const facts: TeamRequestFacts = {
+    draft: null,
+    ...(sent.type === 'upload' ? { refHead: await headOf(space, taskRef(sent.taskId)) } : {}),
+    ...('prId' in sent ? { view: await pullView(entry, space, sent.prId, who) } : {}),
+    ...(sent.type === 'policy' ? { workbench: await readTeam<TeamWorkbench>(entry, space, 'workbench', who) } : {})
+  };
+  return teamRequestOf(sent, facts);
+}
+/** 经平台的接口执行一条命令，必须成功；交回发出的请求、平台的回应与其中 Admin 的结果。 */
+async function viaTeam(entry: Entry, space: Workspace, data: Record<string, unknown>, who: Person = admin) {
+  const sent = command(data) as unknown as TeamCommand;
+  const request = await translated(entry, space, sent, who);
+  const reply = await ask(entry, space, request.path, who, { body: request.body });
+  expect(reply.status, `${sent.type}: ${JSON.stringify(reply.body)}`).toBe(200);
+  return { request, reply, result: adminResultOf(sent.type, reply.body) };
+}
+/** 首次推送：登记分支，起点是主干此刻的头。 */
+async function firstPush(space: Workspace, taskId: string, name: string) {
+  const base = String(await headOf(space, 'shared'));
+  const pushed = commit(`${taskId}-1`, base, {}, records(name));
+  return { type: 'upload', taskId, expectedHead: base, commits: [pushed], register: { name, base, originBase: null } };
+}
+/** 平台与 Admin 各存了几份回执。 */
+const receiptsOf = (space: Workspace) =>
+  value(
+    `SELECT (SELECT count(*)::int FROM rx_team.commit_operations WHERE team_id = $1 AND app_id = $2) AS commits,
+            (SELECT count(*)::int FROM rx_team.pull_operations WHERE team_id = $1 AND app_id = $2) AS pulls,
+            (SELECT count(*)::int FROM admin_private.operations WHERE team_id = $1 AND app_id = $2) AS admin`,
+    [space.teamId, space.appId]
+  );
+/** 两边的回应都写成 Admin 的错误码，成功为 `ok`：扩展的拒绝在平台的回应里是 `ext:<Admin 错误码>`。 */
+function adminCodeOf({ status, body }: Reply): string {
+  if (status === 200) return 'ok';
+  const { problem } = body['details'] as Record<string, unknown>;
+  return typeof problem === 'string' ? problem.replace(/^ext:/, '') : String(body['error']);
+}
+/** 当前预览，与审核、合并要写明的几个标识。 */
+async function previewOf(entry: Entry, space: Workspace, pullId: string) {
+  const { candidate } = await pullView(entry, space, pullId);
+  if (candidate === null) throw new Error(`${pullId} has no preview`);
+  return { candidateId: candidate.candidateId, expectedSource: candidate.source, expectedTarget: candidate.target };
+}
+
+describe.each(entries)('平台的命令经同一个地址的 /teams（ADMIN-US-290 E2）：%s 入口', entry => {
+  it('推送、建草稿、改状态与送审：Admin 的结果随平台的结果与回执交回；重发交回同一份、什么都不写；同一个操作 ID 换参数被拒', async () => {
+    const space = await workspace();
+    const first = await viaTeam(entry, space, await firstPush(space, 'a', '一'));
+    expect(first.request.path).toBe('commits');
+    expect(first.result).toEqual({ taskId: 'a', head: 'a-1', preview: null });
+    const draft = await viaTeam(entry, space, {
+      type: 'pr',
+      id: 'pr-a',
+      taskId: 'a',
+      title: '合并',
+      description: '',
+      target: 'shared'
+    });
+    expect([draft.request.path, draft.result]).toEqual(['pulls', { prId: 'pr-a', head: 'a-1' }]);
+    const opened = await viaTeam(entry, space, {
+      type: 'pr_state',
+      prId: 'pr-a',
+      status: 'review',
+      expectedRevision: 0
+    });
+    expect(opened.request.path).toBe('pulls/pr-a/transition');
+    const before = await previewOf(entry, space, 'pr-a');
+    expect(opened.result).toMatchObject({ prId: 'pr-a', revision: 1, candidateId: before.candidateId });
+
+    // 审核中推送：平台在同一步里重算预览，附表与结果跟着换
+    const pushed = await viaTeam(entry, space, {
+      type: 'upload',
+      register: null,
+      taskId: 'a',
+      expectedHead: 'a-1',
+      commits: [commit('a-2', 'a-1', records('一'), { ...records('一'), ...records('二') })]
+    });
+    const after = await previewOf(entry, space, 'pr-a');
+    expect(after).toMatchObject({ expectedSource: 'a-2' });
+    expect(after.candidateId).not.toBe(before.candidateId);
+    expect(pushed.result).toMatchObject({ head: 'a-2', preview: { prId: 'pr-a', candidateId: after.candidateId } });
+    expect(
+      await value(
+        'SELECT revision::int, candidate_id FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
+        [space.teamId, space.appId, 'pr-a']
+      )
+    ).toEqual({ revision: 2, candidate_id: after.candidateId });
+
+    await viaTeam(entry, space, await firstPush(space, 'b', '三'));
+    const submitted = await viaTeam(entry, space, {
+      type: 'submit',
+      id: 'pr-b',
+      taskId: 'b',
+      title: '送审',
+      description: '',
+      expectedSource: 'b-1'
+    });
+    expect(submitted.request.path).toBe('pulls/submit');
+    expect(submitted.result).toMatchObject({ prId: 'pr-b', revision: 0, head: 'b-1', conflictCount: 0, checkCount: 0 });
+
+    const written = [await facts(space), await receiptsOf(space)];
+    const reused: unknown[] = [];
+    for (const { request, reply } of [first, draft, opened, pushed, submitted]) {
+      const replayed = await ask(entry, space, request.path, admin, { body: request.body });
+      const stored = `receipts/${request.client}/${String(request.body['operationId'])}`;
+      const receipt = await ask(entry, space, stored, admin);
+      expect([replayed.status, receipt.status]).toEqual([200, 200]);
+      expect(replayed.body).toEqual(reply.body);
+      expect(receipt.body['extension']).toEqual(reply.body['extension']);
+      const changed = request.client === 'commits' ? { expectedHead: 'other' } : { title: '换了参数' };
+      const refused = await ask(entry, space, request.path, admin, { body: { ...request.body, ...changed } });
+      reused.push([refused.status, refused.body['error']]);
+    }
+    expect(reused).toEqual(Array.from({ length: 5 }, () => [409, 'idempotency']));
+    const none = await Promise.all(
+      ['commits', 'pulls'].map(kind => ask(entry, space, `receipts/${kind}/${randomUUID()}`, admin))
+    );
+    expect(none.map(({ status, body }) => [status, body])).toEqual([
+      [200, null],
+      [200, null]
+    ]);
+    expect([await facts(space), await receiptsOf(space)]).toEqual(written);
+    // 每条命令推进一次修订号、广播一次；回执只在平台一侧
+    expect(written).toMatchObject([
+      { tasks: 2, revision: 6, broadcasts: 6, receipts: 0 },
+      { commits: 3, pulls: 3, admin: 0 }
+    ]);
+    teamOutcomes[entry]['receipts'] = {
+      results: [first, draft, opened, pushed, submitted].map(({ result }) => Object.keys(result).sort()),
+      reused,
+      written
+    };
+  }, 60_000);
+
+  it('专用角色能执行走平台的每一种命令；与原来的命令入口在同一个工作台、同一条变更请求上混用；数据模式的登记一律 403', async () => {
+    const space = await workspace();
+    const reviewer = person('contract-team-reviewer');
+    await member(space, reviewer, ['read', 'review', 'comment']);
+    expect(await setPermissions(space, reviewer.id, ['read', 'review', 'comment', 'manage', 'merge'], 1)).toBe('ok');
+    const done: [string, string[]][] = [];
+    const team = async (data: Record<string, unknown>, who: Person = admin) => {
+      const { result } = await viaTeam(entry, space, data, who);
+      done.push([String(data['type']), Object.keys(result).sort()]);
+      return result;
+    };
+    const submit = (taskId: string) =>
+      team({
+        type: 'submit',
+        id: `pr-${taskId}`,
+        taskId,
+        title: taskId,
+        description: '',
+        expectedSource: `${taskId}-1`
+      });
+    const review = async (pullId: string, decision: string, expectedRevision: number) => {
+      const { candidateId, expectedSource } = await previewOf(entry, space, pullId);
+      const reason = decision === 'approve' ? '' : '再核对一次';
+      return { type: 'review', prId: pullId, candidateId, expectedSource, decision, reason, expectedRevision };
+    };
+    const schema = await ask(entry, space, 'workbench/schema', admin, { body: { operationId: randomUUID() } });
+    expect([schema.status, schema.body]).toMatchObject([
+      403,
+      { error: 'forbidden', details: { problem: 'schema_deploy_only' } }
+    ]);
+    done.push(['schema', []]);
+    await team({
+      type: 'policy',
+      stages: [{ id: 'review', name: '复核', minimum: 1, reviewers: [], after: [] }],
+      expectedVersion: 1
+    });
+
+    // 分支由原来的命令入口登记，推送经平台；讨论仍走原来的入口，修订号两边同一份
+    await ok(entry, space, { type: 'task', id: 'a', name: '混用', expectedHead: space.root });
+    await team({ ...(await firstPush(space, 'a', '一')), register: null });
+    await team({ type: 'pr', id: 'pr-a', taskId: 'a', title: '合并', description: '', target: 'shared' });
+    await team({ type: 'pr_state', prId: 'pr-a', status: 'review', expectedRevision: 0 });
+    await team({ type: 'candidate', prId: 'pr-a', expectedRevision: 1, resolutions: [] });
+    await ok(
+      entry,
+      space,
+      {
+        type: 'thread',
+        id: 'thread',
+        prId: 'pr-a',
+        candidateId: null,
+        recordId: null,
+        field: null,
+        body: '请确认',
+        required: false,
+        mentions: [admin.id]
+      },
+      reviewer
+    );
+    await team(await review('pr-a', 'request_changes', 0), reviewer);
+    await team(
+      { type: 'dismiss', prId: 'pr-a', reviewerId: reviewer.id, reason: '已核对', expectedRevision: 1 },
+      reviewer
+    );
+    await ok(entry, space, await review('pr-a', 'approve', 2), reviewer);
+    const merged = await team({ type: 'merge', prId: 'pr-a', ...(await previewOf(entry, space, 'pr-a')) });
+    expect(merged).toMatchObject({ prId: 'pr-a', mergedBy: admin.id, head: await headOf(space, 'shared') });
+
+    // 平台上开启自动合并，由原来的命令入口上的批准触发
+    await team(await firstPush(space, 'b', '二'));
+    await submit('b');
+    await team({ type: 'auto_merge', prId: 'pr-b', enabled: true, expectedRevision: 0 });
+    const landed = await ok(entry, space, await review('pr-b', 'approve', 0), reviewer);
+    expect(landed).toMatchObject({ autoMerged: { prId: 'pr-b', mergedBy: admin.id } });
+
+    await team(await firstPush(space, 'c', '三'));
+    await submit('c');
+    const approved = await team(
+      {
+        type: 'approve_merge',
+        prId: 'pr-c',
+        ...(await previewOf(entry, space, 'pr-c')),
+        reason: '',
+        expectedRevision: 0
+      },
+      reviewer
+    );
+    expect(approved).toMatchObject({ prId: 'pr-c', mergedBy: reviewer.id, trigger: 'approve_merge' });
+
+    await team({ type: 'policy', stages: [], expectedVersion: 2 });
+    await team(await firstPush(space, 'd', '四'));
+    const direct = await team({
+      type: 'merge_branch',
+      taskId: 'd',
+      title: '一键合并',
+      description: '',
+      expectedSource: 'd-1'
+    });
+    expect(direct).toMatchObject({ taskId: 'd', head: await headOf(space, 'shared') });
+
+    expect([...new Set(done.map(([type]) => type))].sort()).toEqual([...teamCommandTypes].sort());
+    const counted = await facts(space);
+    expect(counted).toMatchObject({ shared: 4, tasks: 4 });
+    expect(counted['broadcasts']).toBe(counted['revision']);
+    const receipts = await receiptsOf(space);
+    // 原来的命令入口上执行的四条：登记分支、讨论与两次批准
+    expect(receipts).toMatchObject({ admin: 4 });
+    teamOutcomes[entry]['everyCommand'] = { done, facts: counted, receipts };
+  }, 60_000);
+
+  it('拒绝：缺令牌、伪造、过期与服务端角色的令牌是 401 不是 500；非成员、只读成员、跨团队与白名单外的来源是 403；都不写', async () => {
+    const space = await workspace();
+    const other = await workspace();
+    const outsider = person('contract-team-outsider');
+    const reader = person('contract-team-reader');
+    await stack.register(outsider);
+    await member(space, reader, ['read']);
+    const before = await facts(space);
+    const { path: route, body } = await translated(
+      entry,
+      space,
+      command(await firstPush(space, 'denied', '越权')) as unknown as TeamCommand,
+      admin
+    );
+    const push = (who: Person | string | null, at: Workspace = space, origin = contractOrigin) =>
+      ask(entry, at, route, who, { body, origin });
+    const valid = stack.token(admin);
+    const forged = `${valid.slice(0, valid.lastIndexOf('.'))}.${Buffer.from('forged').toString('base64url')}`;
+    const cases: Record<string, Promise<TeamReply>> = {
+      missingToken: push(null),
+      malformedToken: push('not-a-token'),
+      forgedSignature: push(forged),
+      expired: push(stack.token(admin, { exp: Math.floor(Date.now() / 1000) - 60 })),
+      serviceRoleToken: push(stack.token(admin, { role: 'service_role' })),
+      outsider: push(outsider),
+      readOnlyMember: push(reader),
+      otherTeam: push(reader, other),
+      foreignOrigin: push(admin, space, 'https://evil.example'),
+      outsiderRead: ask(entry, space, 'pulls', outsider),
+      unknownRoute: ask(entry, space, 'nowhere', admin)
+    };
+    const replies = await Promise.all(Object.entries(cases).map(async ([name, reply]) => [name, await reply] as const));
+    const results = Object.fromEntries(replies.map(([name, reply]) => [name, [reply.status, reply.body['error']]]));
+    expect(results).toEqual({
+      missingToken: [401, 'unauthenticated'],
+      malformedToken: [401, 'unauthenticated'],
+      forgedSignature: [401, 'unauthenticated'],
+      expired: [401, 'unauthenticated'],
+      serviceRoleToken: [401, 'unauthenticated'],
+      outsider: [403, 'forbidden'],
+      readOnlyMember: [403, 'forbidden'],
+      otherTeam: [403, 'forbidden'],
+      foreignOrigin: [403, 'forbidden'],
+      outsiderRead: [403, 'forbidden'],
+      unknownRoute: [404, 'not_found']
+    });
+    expect(await facts(space)).toEqual(before);
+    expect(await receiptsOf(space)).toEqual({ commits: 0, pulls: 0, admin: 0 });
+    teamOutcomes[entry]['denials'] = results;
+  });
+
+  it('直接调平台的接口绕不过 Admin：没有写明 Admin 操作的推送、送审与改主干保护，以及 Admin 从不直接发的几个接口，连管理员也被拒，都不写', async () => {
+    const space = await workspace();
+    await viaTeam(entry, space, await firstPush(space, 'a', '一'));
+    const pr = { id: 'pr-a', taskId: 'a', title: '送审', description: '', expectedSource: 'a-1' };
+    await viaTeam(entry, space, { type: 'submit', ...pr });
+    const expectedRevision = (await pullView(entry, space, 'pr-a')).pull.revision;
+    const bare = async (data: Record<string, unknown>): Promise<[string, object]> => {
+      const { path: route, body } = await translated(entry, space, command(data) as unknown as TeamCommand, admin);
+      return [route, Object.fromEntries(Object.entries(body).filter(([name]) => name !== 'meta'))];
+    };
+    const direct = (action: string, fields: object = {}): [string, object] => [
+      `pulls/pr-a/${action}`,
+      { operationId: randomUUID(), expectedRevision, ...fields }
+    ];
+    const written = [await facts(space), await receiptsOf(space)];
+    const results: unknown[] = [];
+    for (const [route, body] of [
+      await bare(await firstPush(space, 'b', '二')),
+      await bare({ type: 'submit', ...pr, id: 'pr-again' }),
+      await bare({ type: 'policy', stages: [], expectedVersion: 1 }),
+      direct('edit', { title: '新标题' }),
+      direct('draft', { draft: true }),
+      direct('close'),
+      direct('reopen'),
+      direct('retarget', { sourceRef: 'tasks/b' })
+    ]) {
+      const reply = await ask(entry, space, route, admin, { body });
+      results.push([route, reply.status, (reply.body['details'] as Record<string, unknown>)['problem']]);
+    }
+    expect(results).toEqual([
+      ['commits', 400, 'ext:admin_meta'],
+      ['pulls/submit', 400, 'ext:admin_meta'],
+      ['workbench/policy', 400, 'ext:admin_meta'],
+      ['pulls/pr-a/edit', 403, 'ext:admin_path'],
+      ['pulls/pr-a/draft', 403, 'ext:admin_path'],
+      ['pulls/pr-a/close', 403, 'ext:admin_path'],
+      ['pulls/pr-a/reopen', 403, 'ext:admin_path'],
+      ['pulls/pr-a/retarget', 403, 'ext:admin_path']
+    ]);
+    expect([await facts(space), await receiptsOf(space)]).toEqual(written);
+    teamOutcomes[entry]['bypasses'] = results;
+  });
+
+  it('预检与跨源：放行的来源拿到平台的方法与头，每个响应都带 Server-Timing 并露出它与 Retry-After；白名单外的来源什么许可都没有', async () => {
+    const space = await workspace();
+    const crossOrigin = ({ status, headers }: TeamReply) => ({
+      status,
+      timing: /^app;dur=\d+(\.\d)?$/.test(headers.get('server-timing') ?? ''),
+      origin: headers.get('access-control-allow-origin'),
+      exposed: headers.get('access-control-expose-headers'),
+      methods: headers.get('access-control-allow-methods'),
+      headers: headers.get('access-control-allow-headers')
+    });
+    const foreign = 'https://evil.example';
+    const seen = {
+      preflight: crossOrigin(await ask(entry, space, 'commits', null, { method: 'OPTIONS' })),
+      read: crossOrigin(await ask(entry, space, 'pulls', admin)),
+      refused: crossOrigin(await ask(entry, space, 'pulls', null)),
+      foreignPreflight: crossOrigin(await ask(entry, space, 'commits', null, { method: 'OPTIONS', origin: foreign })),
+      foreignRead: crossOrigin(await ask(entry, space, 'pulls', admin, { origin: foreign }))
+    };
+    const allowed = { timing: true, origin: contractOrigin, exposed: 'Retry-After, Server-Timing' };
+    const none = { timing: true, origin: null, exposed: null, methods: null, headers: null };
+    expect(seen).toEqual({
+      preflight: { status: 204, ...allowed, methods: 'GET, POST, OPTIONS', headers: 'Authorization, Content-Type' },
+      read: { status: 200, ...allowed, methods: null, headers: null },
+      refused: { status: 401, ...allowed, methods: null, headers: null },
+      foreignPreflight: { status: 403, ...none },
+      foreignRead: { status: 403, ...none }
+    });
+    teamOutcomes[entry]['crossOrigin'] = seen;
+  });
+
+  it('并发混用：同一条分支上一边走平台、一边走原来的命令入口，先到的停在写版本的那一步，后到的等着；一胜一负，附表与平台的状态对得上', async () => {
+    const space = await workspace();
+    await viaTeam(entry, space, await firstPush(space, 'a', '起点'));
+    const pr = { id: 'pr-a', taskId: 'a', title: '合并', description: '', target: 'shared' };
+    await viaTeam(entry, space, { type: 'pr', ...pr });
+    const metaOf = () =>
+      value(
+        'SELECT revision::int, candidate_id FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = $3',
+        [space.teamId, space.appId, 'pr-a']
+      );
+    let content = records('起点');
+    let round = 0;
+    /** 让 `side` 的推送先到：它已经锁住分支头、停在写版本的那一步，另一边再发 `other`，等满 `hold` 毫秒才放行。 */
+    const interleave = async (side: 'team' | 'admin', other: 'upload' | 'pr_state', hold: number) => {
+      round++;
+      const head = String(await headOf(space, taskRef('a')));
+      const next = { ...content, ...records(`第${round}轮`) };
+      const push = (name: string) =>
+        command({
+          type: 'upload',
+          register: null,
+          taskId: 'a',
+          expectedHead: head,
+          commits: [commit(`a-${round}-${name}`, head, content, next)]
+        });
+      const withdraw = {
+        type: 'pr_state',
+        prId: 'pr-a',
+        status: 'draft',
+        expectedRevision: (await metaOf())['revision']
+      };
+      const second = other === 'upload' ? push('second') : command(withdraw);
+      const [platform, admins] = side === 'team' ? [push('first'), second] : [second, push('first')];
+      const request = await translated(entry, space, platform as unknown as TeamCommand, admin);
+      const throughTeam = () => ask(entry, space, request.path, admin, { body: request.body });
+      const throughAdmin = () => send(entry, space, admins, admin);
+      const paused = await suspendOn(
+        `pause_push_${entry}_${round}`,
+        'rx_team.commits',
+        `NEW.team_id = '${space.teamId}' AND NEW.commit_id = 'a-${round}-first'`
+      );
+      let replies: Reply[];
+      let waited: string[];
+      try {
+        const early = side === 'team' ? throughTeam() : throughAdmin();
+        const earlyWaited = await within(early, 500);
+        const late = side === 'team' ? throughAdmin() : throughTeam();
+        waited = [earlyWaited, await within(late, hold)];
+        await paused.release();
+        replies = await Promise.all([early, late]);
+      } finally {
+        await paused.drop();
+      }
+      content = next;
+      const { pull, candidate } = await pullView(entry, space, 'pr-a');
+      expect((await metaOf())['candidate_id']).toBe(pull.draft === true ? null : candidate?.candidateId);
+      const { revision, broadcasts } = await facts(space);
+      expect(broadcasts).toBe(revision);
+      return { waited, replies: replies.map(adminCodeOf) };
+    };
+    const both = ['pending', 'pending'];
+    // 草稿不在推送锁的变更请求里，两边取锁的先后又相反（原来的命令入口先锁附表再锁分支头，平台反过来）：数据库报死锁，受害的一方整笔重试，
+    // 仍是一胜一负。两次等的长短分别落在 deadlock_timeout（1 秒）的两侧，两边各当一次受害者
+    const drafts = [await interleave('team', 'upload', 300), await interleave('team', 'upload', 1500)];
+    for (const { waited, replies } of drafts) {
+      expect(waited).toEqual(both);
+      expect(replies.toSorted()).toEqual(['diverged', 'ok']);
+    }
+    await viaTeam(entry, space, {
+      type: 'pr_state',
+      prId: 'pr-a',
+      status: 'review',
+      expectedRevision: (await metaOf())['revision']
+    });
+    // 审核中的两边都锁变更请求，先到的一定先完成
+    const reviewing = {
+      teamThenPush: await interleave('team', 'upload', 300),
+      teamThenWithdraw: await interleave('team', 'pr_state', 300),
+      adminThenPush: await interleave('admin', 'upload', 300),
+      adminThenWithdraw: await interleave('admin', 'pr_state', 300)
+    };
+    expect(reviewing).toEqual({
+      teamThenPush: { waited: both, replies: ['ok', 'diverged'] },
+      teamThenWithdraw: { waited: both, replies: ['ok', 'stale'] },
+      adminThenPush: { waited: both, replies: ['ok', 'diverged'] },
+      adminThenWithdraw: { waited: both, replies: ['ok', 'stale'] }
+    });
+    teamOutcomes[entry]['mixedCommands'] = { drafts: drafts.map(({ replies }) => replies.toSorted()), reviewing };
+  }, 60_000);
+
+  it('连接池耗尽：平台一侧同样是可重试的 503 加 Retry-After，带 Admin 的原因；连接释放后原样重发只执行一次', async () => {
+    const space = await workspace();
+    const { path: route, body } = await translated(
+      entry,
+      space,
+      command(await firstPush(space, 'queued', '排队')) as unknown as TeamCommand,
+      admin
+    );
+    const holders = Array.from({ length: poolerSize }, () => stack.poolerClient());
+    for (const holder of holders) holder.on('error', () => undefined);
+    let exhausted: TeamReply;
+    try {
+      for (const holder of holders) {
+        await holder.connect();
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1');
+      }
+      exhausted = await ask(entry, space, route, admin, { body });
+    } finally {
+      for (const holder of holders) await holder.end().catch(() => undefined);
+    }
+    expect(exhausted).toMatchObject({
+      status: 503,
+      retryAfter: '1',
+      body: { error: 'unavailable', details: { reason: 'pool' } }
+    });
+    expect(await facts(space)).toMatchObject({ tasks: 0, revision: 0 });
+    const retried = await ask(entry, space, route, admin, { body });
+    const again = await ask(entry, space, route, admin, { body });
+    expect([retried.status, again.body]).toEqual([200, retried.body]);
+    const counted = await facts(space);
+    expect(counted).toMatchObject({ tasks: 1, commits: 2, revision: 1, broadcasts: 1 });
+    teamOutcomes[entry]['poolExhausted'] = {
+      exhausted: [exhausted.status, exhausted.retryAfter, exhausted.body],
+      facts: counted
+    };
+  }, 60_000);
+});
+
 describe('Edge Function 平台层的错误（冷启动失败）', () => {
   it('函数起不来（例如部署时漏了构建产物）时平台回 503 BOOT_ERROR；客户端当作可重试的不可用，有限次重发之后报 unavailable', async () => {
     const functions = await mkdtemp(path.join('/tmp', 'admin-broken-function-'));
@@ -879,5 +1429,17 @@ describe('两个入口逐项一致', () => {
     // 证据用：CONTRACT_OUTCOMES=<文件> 时把两个入口的规范化结果写到该文件
     if (process.env['CONTRACT_OUTCOMES'])
       await writeFile(process.env['CONTRACT_OUTCOMES'], `${JSON.stringify(outcomes, null, 2)}\n`);
+  });
+  it('平台的命令在两个入口的每一项结果都相同（ADMIN-US-290 E2）', () => {
+    expect(Object.keys(teamOutcomes.node)).toEqual([
+      'receipts',
+      'everyCommand',
+      'denials',
+      'bypasses',
+      'crossOrigin',
+      'mixedCommands',
+      'poolExhausted'
+    ]);
+    expect(teamOutcomes.edge).toEqual(teamOutcomes.node);
   });
 });
