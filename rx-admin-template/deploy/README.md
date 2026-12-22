@@ -415,24 +415,24 @@ pnpm nx run admin-collaboration:test-deno
 
 次序与上文[切换后从零重建](#admin-us-290-切换后从零重建)相同；两个基准在工作流里排在备份演练之前。
 
-| 步骤                                 | 证据文件                                             | 结果                                                   |
-| ------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------ |
-| `migration-check`                    | `ac1-migration-check.json`、`ac1-product-schema.sql` | 待填：检查项数与结果                                   |
-| `deploy-local`（发布 A）             | `ac2-deployments.json`                               | 待填：各步的结果                                       |
-| `failure-drill`                      | `ac2-failure-drill.json`                             | 待填：注入的步数与结果                                 |
-| `verify-install`                     | 制品里没有，另外跑                                   | 待填：结果（`deploy-local` 第 1 步装完做过同一份核对） |
-| `env-check`                          | `ac3-env-check.json`                                 | 待填：结果                                             |
-| `secrets-check`                      | 制品里没有，结果在工作流第 3 步的日志里              | 待填：结果                                             |
-| `e2e-local -- --otp 20`              | `ac4-otp.json`                                       | 待填：三端各自的结果，`runs` 不是空列表                |
-| `e2e-local` 三端与 `rls`             | `ac5-e2e.json`                                       | 待填：各项目的用例数与结果，`runs` 不是空列表          |
-| `retention-check`                    | `ac6-retention.json`                                 | 待填：各命令的 p95 与归档的结果                        |
-| `monitor-drill`                      | `ac7-monitor.json`                                   | 待填：检查项数与结果                                   |
-| `rollback-drill`（发布 B，再回到 A） | `ac8-rollback-drill.json`                            | 待填：断言与三端冒烟的结果                             |
-| `backup-drill`                       | `us270-ac11-backup-drill.json`                       | 待填：表数、序列数与结果                               |
-| `e2e:guard`                          | 制品里没有，另外跑（另起一次性栈）                   | 待填：运行编号与结果                                   |
-| `sql-templates-parity`               | 制品里没有，另外跑                                   | 待填：运行编号与结果                                   |
-| `test-deno`                          | 制品里没有，另外跑（runner 上没有装 Deno，在本机跑） | 待填：对应哪个 commit、日期与结果                      |
-| `benchmark-growth`、`benchmark-edge` | `us270-growth.json`、`us270-ac7-edge-resource.json`  | 待填：各档是否在预算之内                               |
+| 步骤                                 | 证据文件                                             | 结果                                                                 |
+| ------------------------------------ | ---------------------------------------------------- | -------------------------------------------------------------------- |
+| `migration-check`                    | `ac1-migration-check.json`、`ac1-product-schema.sql` | 待填：检查项数与结果                                                 |
+| `deploy-local`（发布 A）             | `ac2-deployments.json`                               | 待填：各步的结果                                                     |
+| `failure-drill`                      | `ac2-failure-drill.json`                             | 待填：注入的步数与结果                                               |
+| `verify-install`                     | 制品里没有，另外跑                                   | 待填：结果（`deploy-local` 第 1 步装完做过同一份核对）               |
+| `env-check`                          | `ac3-env-check.json`                                 | 待填：结果                                                           |
+| `secrets-check`                      | 制品里没有，结果在工作流第 3 步的日志里              | 待填：结果                                                           |
+| `e2e-local -- --otp 20`              | `ac4-otp.json`                                       | 待填：三端各自的结果，`runs` 不是空列表                              |
+| `e2e-local` 三端与 `rls`             | `ac5-e2e.json`                                       | 待填：各项目的用例数与结果，`runs` 不是空列表                        |
+| `retention-check`                    | `ac6-retention.json`                                 | 待填：各命令的 p95 与归档的结果                                      |
+| `monitor-drill`                      | `ac7-monitor.json`                                   | 待填：检查项数与结果                                                 |
+| `rollback-drill`（发布 B，再回到 A） | `ac8-rollback-drill.json`                            | 待填：断言与三端冒烟的结果                                           |
+| `backup-drill`                       | `us270-ac11-backup-drill.json`                       | 待填：表数、序列数与结果                                             |
+| `e2e:guard`                          | 制品里没有，另外跑（另起一次性栈）                   | 待填：运行编号与结果                                                 |
+| `sql-templates-parity`               | 制品里没有，另外跑                                   | 待填：运行编号与结果                                                 |
+| `test-deno`                          | 制品里没有，另外跑（runner 上没有装 Deno，在本机跑） | 代码在 `aa06f780`，2026-12-22，Deno 与 Edge Runtime 各 15 项全部通过 |
+| `benchmark-growth`、`benchmark-edge` | `us270-growth.json`、`us270-ac7-edge-resource.json`  | 待填：各档是否在预算之内                                             |
 
 ## 9. 与真实 Supabase 云的差异
 
