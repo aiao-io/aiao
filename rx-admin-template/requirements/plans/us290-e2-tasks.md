@@ -27,7 +27,7 @@
 - **扩展自足**：`beforePullCommand` 承接 Admin 的守卫（`team-guards.ts`）、修订号与 `meta.admin` 的核对；`afterCommand` 写附表、通知、审计与版本行并广播（`team-finish.ts`、`settle.ts`），输出 `{admin, fingerprint}`；覆盖标注与重新打开的讨论在钩子里算（`team-history.ts`）。
 - **`meta.admin` 必带**：没有它、或类型与平台命令对不上，拒绝；平台的 `edit`、`draft`、`close`、`reopen`、`retarget` 经 HTTP 一律拒绝，Admin 的客户端不发它们。
 - **锁的先后**：团队 → 成员 → 变更请求 → 引用 → `pull_meta` → Admin 其余行 → `admin_workspace_versions`。新建变更请求的三种命令（`pr`、`submit`、`merge_branch`）在平台那一步与写 `pull_meta` 之间另共享锁来源分支的引用，分支头在写 `pull_meta` 的同一条语句里核对。
-- **语句条数**（C24）：守卫用一条语句读好这条命令要的 Admin 状态（`server/pg-snapshot.ts`），规则与附表从守卫读过的里取（`server/team-hook-facts.ts`），收尾要写的行合成一条语句（`server/pg-finish-writes.ts`）；每种命令的上限写在 `server/team-storage.integration.spec.ts`。
+- **语句条数**（C24）：守卫用一条语句读好这条命令要的 Admin 状态（`server/pg-snapshot.ts`），规则与附表从守卫读过的里取（`server/team-hook-facts.ts`），收尾要写的行合成一条语句（`server/pg-finish-writes.ts`）；Admin 自己的命令也一条语句读好工作台；每种命令的上限写在 `server/team-storage.integration.spec.ts`。
 - **登记 schema** 的 `deploySchema` 挪到 `server/schema-deploy.ts`。
 
 ## 客户端
