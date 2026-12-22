@@ -3,19 +3,20 @@ import { taskCommit } from '../commit.testing.js';
 import type { Command, Commit, Identity, Permission, Records, Workspace } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { auditPr } from './engine.js';
 import { parseCommand } from './input.js';
-import { MemoryWorkspace, setMember } from './memory.testing.js';
+import { setMember } from './memory.testing.js';
 import { reviewRevision } from './team-rules.js';
 
 /**
- * 批准并合并与通过后自动合并（ADMIN-US-263 交付阶段第 3 步，契约 C05 修订第 ④、⑤ 项、C06 补充第 ② 项）：在内存引擎上走完整的命令流程
- * （加载、计划、执行、写回），断言整笔原子性、合并人、审计与通知。
+ * 批准并合并与通过后自动合并（ADMIN-US-263 交付阶段第 3 步，契约 C05 修订第 ④、⑤ 项、C06 补充第 ② 项）：在内存里的整套服务端上走完整的
+ * 命令流程（平台的命令入口与常设扩展），断言整笔原子性、合并人、审计与通知。
  */
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack>();
 const space = (state: Workspace) => spaces.get(state)!;
 const who = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 /** 直接写进成员表的成员。 */
@@ -24,7 +25,7 @@ const join = (state: Workspace, id: string, permissions: readonly Permission[]) 
   return who(id);
 };
 const create = () => {
-  const workspace = MemoryWorkspace.create(
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
@@ -72,18 +73,18 @@ async function ready(state: Workspace) {
   await act(state, { type: 'pr_state', prId: 'pr1', status: 'review', expectedRevision: 0 });
   return state.candidates[state.prs.pr1.candidateId!];
 }
-const preview = (state: Workspace) => state.candidates[state.prs.pr1.candidateId!];
-/** 批准并合并 pr1 当前预览的请求体，审核修订号取 `actor` 此刻的。 */
-const approveMergeBody = (state: Workspace, actor: Identity) => {
-  const candidate = preview(state);
+const preview = (state: Workspace, prId = 'pr1') => state.candidates[state.prs[prId].candidateId!];
+/** 批准并合并 `prId`（缺省 pr1）当前预览的请求体，审核修订号取 `actor` 此刻的。 */
+const approveMergeBody = (state: Workspace, actor: Identity, prId = 'pr1') => {
+  const candidate = preview(state, prId);
   return {
     type: 'approve_merge',
-    prId: 'pr1',
+    prId,
     candidateId: candidate.id,
     expectedSource: candidate.source,
     expectedTarget: candidate.target,
     reason: '',
-    expectedRevision: reviewRevision(state, 'pr1', actor.id)
+    expectedRevision: reviewRevision(state, prId, actor.id)
   };
 };
 const approveMerge = (state: Workspace, actor: Identity, operationId?: string) =>
@@ -104,6 +105,16 @@ const approve = (state: Workspace, actor: Identity) => {
     actor
   );
 };
+/** 管理员另开一条分支把价格改成 `price`，由 `merger` 批准并合并进主干。 */
+async function land(state: Workspace, id: string, price: number, merger: Identity) {
+  const base = state.head;
+  await act(state, { type: 'task', id, name: id, expectedHead: base });
+  const commits = [await commit(state, `${id}-1`, base, records(price))];
+  await act(state, { type: 'upload', register: null, taskId: id, expectedHead: base, commits });
+  const prId = `${id}-pr`;
+  await act(state, { type: 'submit', id: prId, taskId: id, title: id, description: '', expectedSource: `${id}-1` });
+  await act(state, approveMergeBody(state, merger, prId), merger);
+}
 const toggle = (state: Workspace, actor: Identity, enabled: boolean) =>
   act(state, { type: 'auto_merge', prId: 'pr1', enabled, expectedRevision: state.prs.pr1.revision }, actor);
 /** 第 `from` 条之后写下的通知，按收件人列出类别与详情。 */
@@ -131,7 +142,7 @@ describe('批准并合并（ADMIN-US-263 AC#5、AC#7，C05 修订第 ④ 项）'
     expect(events[1].details['result']).toMatchObject({ mergedBy: 'jia', trigger: 'approve_merge' });
     expect(events[1].details['approvedBy']).toEqual(['jia']);
     expect(written(state, from)).toContainEqual(['admin', 'merged', { mergedBy: 'jia' }]);
-    expect(Object.keys(state.receipts)).toContain('op-approve-merge');
+    expect(Object.keys(space(state).database.state.pullReceipts)).toContain('team|assets|jia|op-approve-merge');
   });
 
   it('同一幂等键重发返回原结果；另一个标签页再点一次被拒，不产生第二个主干版本', async () => {
@@ -205,11 +216,17 @@ describe('批准并合并（ADMIN-US-263 AC#5、AC#7，C05 修订第 ④ 项）'
   it('第四类：在当前合并预览上手动填写过取值的合并者调用批准并合并被拒（forbidden），审核记录与主干不变', async () => {
     const state = create();
     const bing = join(state, 'bing', rolePresets.merger);
+    const jia = join(state, 'jia', rolePresets.merger);
+    // pr1 与主干都改了价格；丙重新生成预览，看到冲突之后手动填写一个取值：第四类按当前预览判定
+    await land(state, 'base', 90, jia);
     await ready(state);
-    // 把当前预览的生成者改成丙，并带一项手动填写的取值：第四类按预览判定
-    const current = preview(state);
-    current.actorId = 'bing';
-    current.resolutions = [{ key: 'asset/purchasePrice', choice: 'custom', value: 100 }];
+    await land(state, 'other', 120, jia);
+    const regenerate = (resolutions: unknown[]) =>
+      act(state, { type: 'candidate', prId: 'pr1', expectedRevision: state.prs.pr1.revision, resolutions }, bing);
+    await regenerate([]);
+    const custom = { key: 'asset/purchasePrice', choice: 'custom', value: 110 };
+    await regenerate([custom]);
+    expect(preview(state)).toMatchObject({ actorId: 'bing', conflicts: [], checks: [], resolutions: [custom] });
     const before = durable(state);
     await expect(approveMerge(state, bing)).rejects.toMatchObject({
       code: 'forbidden',
