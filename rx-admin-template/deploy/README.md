@@ -284,7 +284,7 @@ pnpm nx run rx-admin-template:migration-check
 
 - 控制台上报器总是开着：每条一行 `AIAO_ERROR <JSON>`，写进函数日志 / Node 进程的标准错误，由平台的日志汇收集；
 - 配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器（JSON POST，2 秒超时；投递失败只记一行 `AIAO_ERROR_DELIVERY_FAILED <原因>`，不带收集器地址）。本地预演发给 `collector`（4505，`GET /events` 读回），生产换成真正的监控服务；
-- 报告只带时刻、入口、发布 ID、来源（请求或连接池）、请求的方法与路径（不含查询串、请求头与请求体）、错误名、消息、SQLSTATE、详情与堆栈，**全部先脱敏**：JWT（access token 与 API key）、`Bearer` / `Basic` 凭据、`sb_secret_` / `sb_publishable_` key、URL 里的口令、`token` / `password` / `secret` / `apikey` / `otp` 等键值、邮箱（含受邀邮箱）、32 位以上的十六进制串（令牌摘要）与 6～10 位数字（验证码）；保留 UUID 标识、SQLSTATE 与压缩产物里的堆栈行列号。SQL 文本与绑定参数从不进入报告。单测见 `packages/error-reporting/src/reporting.spec.ts`。
+- 报告只带时刻、入口、发布 ID、来源（请求或连接池）、请求的方法与路径（不含查询串、请求头与请求体）、命令的操作 ID（读到请求体之后才有，凭它与客户端看到的那次失败对上）、错误名、消息、SQLSTATE、详情与堆栈，包装过的错误另带原错误的前四项，**全部先脱敏**：JWT（access token 与 API key）、`Bearer` / `Basic` 凭据、`sb_secret_` / `sb_publishable_` key、URL 里的口令、`token` / `password` / `secret` / `apikey` / `otp` 等键值、邮箱（含受邀邮箱）、32 位以上的十六进制串（令牌摘要）与 6～10 位数字（验证码）；保留 UUID 标识、SQLSTATE 与压缩产物里的堆栈行列号。SQL 文本与绑定参数从不进入报告。单测见 `packages/error-reporting/src/reporting.spec.ts`。
 
 **演练**：`pnpm nx run rx-admin-template:monitor-drill`——健康检查（直连网关与经三端改写）、停连接池与停 Auth 时的 503 与恢复、以迁移所有者临时装一个让分支写入抛出「带分支名（一个邮箱）、6 位数字与令牌形状串」异常的触发器，再以真实会话发一条登记分支的命令：断言是 500 `internal`、收集器与函数日志有这次报告、发布 ID 与路径正确、任何地方都不含 access token、验证码、那个邮箱与密钥原值；成员与邀请命令（ADMIN-US-290 阶段 M 起经 PostgREST 调平台 RPC，不经命令入口）另装一个让平台邀请表写入抛出不带业务内容的异常的触发器，以真实会话经 PostgREST 发邀请、以受邀人的会话拒绝一份真实的待接受邀请（请求体带明文邀请令牌，ADMIN-US-245）：断言各是确定失败（400、SQLSTATE `P0001`），数据库与 PostgREST 这段时间的日志里有这两次错误、不含 access token、受邀邮箱、明文邀请令牌与它的摘要和密钥原值，最后删掉两个触发器。
 
@@ -304,6 +304,18 @@ pnpm nx run rx-admin-template:migration-check
   每批至多 `ADMIN_AUDIT_ARCHIVE_BATCH`（默认 5000）行、一个短事务，重复到一批不满为止，重跑幂等。生产可在 Supabase 上用 pg_cron 定期执行同一个函数：`SELECT cron.schedule('admin-audit-archive', '17 3 * * *', $$SELECT admin_private.archive_audit(interval '90 days', 20000, 5000)$$);`（一次调用一批；积压时按批多跑几次）。上一版前端只读热表，**归档要在读 `admin_audit_events` 的前端上线之后再启用**。
 
 `pnpm nx run rx-admin-template:retention-check`（AC#6）在一个工作台里写入预设规模（回执 2 万条在保留期内、5 千条已过期，审计 5 万条分布在 180 天，通知 1 万条；可用 `RETENTION_*` 环境变量调整），测普通命令（发评论、标记已读、订阅，各 100 次）经网关的 p95 耗时（预算 50 ms，另记中位数与最大值）与工作台页经 PostgREST 的体积（预算 50 KB），验证保留期内重试返回原结果、超期按新请求裁决、过期回执被清理，再按策略归档并断言归档前后全部审计分页、最近一窗与按变更请求筛选逐条相同，归档后再测一次。
+
+普通命令的耗时每种先测一组 100 次，服务端 p95 不超过 50 ms 就通过。超过时不马上判：机器的磁盘会不时停住几十到几百毫秒，正等着落盘的命令跟着慢，与代码无关（依据与没有证实的部分见[普通命令的耗时](../requirements/plans/us290-verification.md#普通命令的耗时)）。这时：
+
+- 每隔 5 秒再测一组，凑满 5 组，按各组 p95 的中位数判。停一次只影响一两组；代码变慢则组组都慢，照样不通过。
+- 补测的几组旁边有一条单独的数据库连接不停地做空事务，只等落盘，与产品的表和代码无关。一条命令超过 50 ms，扣掉空事务同时停住的时间又回到 50 ms 以内，这一条不算数，另做一条补上，每组最多补 50 条。停住时库里写下的 WAL 到了 1 MB，就可能是命令自己写停的，照样算数。
+
+补测过的命令在结果里多一项 `groups`：每组的统计、逐条的服务端耗时 `serverMs`、没算数的命令 `setAside`（服务端耗时与其间磁盘停住的毫秒数）与空事务的耗时 `emptyCommits`；`server` 与 `endToEnd` 是据以判定的那一组。补测了还不通过时先看这两项：
+
+- 某一组的 `setAside` 到了 50 条：磁盘一直停着，这台机器量不出来，换一台再跑。
+- `setAside` 是空的、空事务也一直很快：要么代码变慢了，要么停在磁盘以外的地方（函数运行时、连接池、整台机器）。在同一台机器上用 `main` 跑一遍，两边都超出就不是代码的事。
+
+对托管 staging 的复验（`--staging`）隔着公网，看不出磁盘，只补测、不做空事务。
 
 ## 8. 验收脚本一览
 
