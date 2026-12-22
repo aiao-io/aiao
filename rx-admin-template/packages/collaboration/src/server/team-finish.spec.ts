@@ -9,7 +9,7 @@ import type { TeamServerExtension } from '@aiao/rx-plugin-team/server';
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { Commit, QuotaSettings, Stage, Thread } from '../model.js';
+import type { Audit, Commit, QuotaSettings, Stage, Thread } from '../model.js';
 import { taskRef, teamRequestOf, type TeamRequestFacts } from '../team-commands/request.js';
 import { adminResultOf } from '../team-commands/result.js';
 import {
@@ -529,7 +529,12 @@ describe('合并', () => {
     await approve(desk, reviewer, 'pr-a');
     await desk.database.transaction(async (_store, app) => app.write().addSubscriber(deskPartition, 'pr-a', reviewer));
     const preview = await previewOf(desk, 'pr-a');
-    const { result, notices, audit, signal } = await run(merger, command('merge', { prId: 'pr-a', ...preview }));
+    const { stored, result, notices, audit, signal } = await run(
+      merger,
+      command('merge', { prId: 'pr-a', ...preview })
+    );
+    // 平台存的那一份：没有阶段，修订号与要不要保留批准都在
+    expect(stored['policy']).toEqual({ version: 1, keepApprovals: true });
     const [entry] = Object.values(state().reviewMeta);
     expect(result).toEqual({
       head: headOf(desk, trunkRef),
@@ -687,6 +692,30 @@ describe('请求翻回命令', () => {
     expect(() =>
       adminCommandOf({ ...meta, type: 'merge_branch', expectedSource: 'c' }, { ...input, sourceRef: 'shared' }, target)
     ).toThrow('is not a branch');
+  });
+});
+
+describe('从审计补全平台存下的结果（`completeResult()`，与金样比对时用）', () => {
+  const policy = { version: 3, stages: reviewPolicy.stages, keepApprovals: true };
+  const audit = [{ details: { result: { policy } } }] as unknown as Audit[];
+  /** 合并自己的结果，与批准触发的自动合并嵌在审核结果里的那一份。 */
+  const shapes = (stored: object) => [
+    { head: 'c1', policy: stored },
+    { reviewId: 'r1', autoMerged: { head: 'c1', policy: stored } }
+  ];
+
+  it('存下的主干保护除了阶段与审计里的相同：补上阶段，自动合并的那一份同样', () => {
+    const completed = shapes({ version: 3, keepApprovals: true }).map(stored => completeResult(stored, audit));
+    expect(completed).toEqual(shapes(policy));
+  });
+
+  it.each([
+    ['修订号不同', { version: 99, keepApprovals: true }],
+    ['要不要保留批准不同', { version: 3, keepApprovals: false }],
+    ['少了要不要保留批准', { version: 3 }],
+    ['带着阶段', policy]
+  ])('存下的主干保护%s：报错，不拿审计里的盖过去', (_name, wrong) => {
+    for (const stored of shapes(wrong)) expect(() => completeResult(stored, audit)).toThrow('stored merge policy');
   });
 });
 
