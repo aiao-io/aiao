@@ -87,6 +87,11 @@ export interface CommandRouteOptions {
   readonly pulls: (options: TeamPullClientOptions) => TeamPullCommands;
   /** 自动重发之前的等待，默认按毫秒计时；测试可注入 */
   readonly wait?: (ms: number) => Promise<void>;
+  /**
+   * 建一次平台调用（读取或发送）用的传输，默认 {@link adminTeamFetch}。全栈用例的支持层换成从页面里发、只发一次的那一份；给了它时
+   * `context` 只管翻译期间的核对，`wait` 用不到
+   */
+  readonly transport?: () => AdminTeamFetch;
 }
 
 /** 按幂等键查到的：已被接受（带当时的结果），或查询那一刻服务端没有。 */
@@ -371,8 +376,8 @@ export class CommandRoute {
   }
   /** 一次平台调用的传输：每次新建，怎么结束的只说这一次。 */
   private transport(): AdminTeamFetch {
-    const { context, token, wait } = this.options;
-    return adminTeamFetch({ context, token, wait });
+    const { context, token, wait, transport } = this.options;
+    return transport === undefined ? adminTeamFetch({ context, token, wait }) : transport();
   }
   /** 接在这份传输上的平台客户端。 */
   private clients({ fetch }: AdminTeamFetch): TeamClients {

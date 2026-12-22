@@ -28,6 +28,7 @@ import { assetSchema, diffAssets } from '../schema.testing.js';
 import { MemoryWorkspace, seedMember } from '../server/memory.testing.js';
 import { teamSchemaOf } from '../server/team-schema.js';
 import { deskMembers, priceUnit, TeamDesk, trunkRef } from '../server/team-server.testing.js';
+import type { TransportOutcome } from '../team-commands/errors.js';
 import { adminCommandTypes, teamCommandTypes, type TeamCommand } from '../team-commands/families.js';
 import { requestFingerprint, teamRequestOf, type TeamCommandRequest } from '../team-commands/request.js';
 import { CommandRoute, type CommandRouteOptions } from './command-route.js';
@@ -1283,6 +1284,46 @@ describe('没有收到结果：四次之后按结果不确定交给调用方', (
     expect(at.calls()).toEqual([`GET receipts/commits/${upload.operationId}`, 'POST commits']);
     expect(bodies).toContain(at.posts()[0].body);
     expect(at.executed).toEqual(['upload']);
+  });
+});
+
+describe('换一份传输（全栈用例的支持层从页面里发、只发一次）', () => {
+  it('翻译前的读取与命令都经它发，每次调用各建一份；怎么结束的由它说，这里不再重发', async () => {
+    const { desk, api, reads, token, submitted, pull, keyed, sent, fresh } = await scene({ userId: merger });
+    await submitted('a');
+    fresh();
+    const calls: string[] = [];
+    let outcome: TransportOutcome = 'answered';
+    const transport = vi.fn(() => ({
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push(init!.method!);
+        if (outcome === 'network') return lost();
+        return desk.server.fetch(String(input).replace(base, desk.server.url), init);
+      },
+      outcome: () => outcome
+    }));
+    const route = new CommandRoute({
+      api,
+      reads,
+      token,
+      transport,
+      context: () => 'same',
+      userId: () => merger,
+      supabase: () => ({}) as never,
+      pulls: client => new TeamPullClient(client)
+    });
+    const opened = keyed({ type: 'auto_merge', prId: 'pr-a', enabled: true, expectedRevision: 1 });
+    await expect(route.send(workspace, opened)).resolves.toMatchObject({ done: 'auto_merge' });
+    expect((await pull('pr-a')).pull).toMatchObject({ autoMerge: { enabledBy: merger } });
+    expect(calls).toEqual(['GET', 'POST']);
+    expect(transport).toHaveBeenCalledTimes(2);
+
+    const closed = keyed({ type: 'pr_state', prId: 'pr-a', status: 'closed', expectedRevision: 2 });
+    const request = await route.prepare(workspace, closed);
+    outcome = 'network';
+    await expect(route.send(workspace, closed, request)).rejects.toMatchObject({ code: 'network' });
+    expect(calls).toEqual(['GET', 'POST', 'GET', 'POST']);
+    expect(sent).toEqual([]);
   });
 });
 
