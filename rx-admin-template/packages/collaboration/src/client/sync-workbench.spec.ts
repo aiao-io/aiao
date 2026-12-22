@@ -1,5 +1,6 @@
 import type { CommitChangeUnitContent } from '@aiao/rx-plugin-working-tree';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { taskCommit } from '../commit.testing.js';
 import {
   CollaborationError,
   type Notice,
@@ -28,7 +29,7 @@ import { localCopyItem } from './local-copy-item.js';
 import type { LocalCopyReport } from './local-copy-repair.js';
 import type { MergedBranch, MergedMovePlan } from './merged-branch.js';
 import type { PendingRequest } from './pending-requests.js';
-import type { PulledVersion, PullSummary } from './pull-summary.js';
+import { summarizePull, type PulledVersion, type PullSummary } from './pull-summary.js';
 import type { SchemaDirection, SchemaTabChannel } from './schema-gate.js';
 import type { AuthSession } from './session.js';
 import { ShellLocationSignal } from './shell-location.js';
@@ -50,7 +51,7 @@ import {
 import type { MergedMove, TaskEntry } from './task-ledger.js';
 import { TaskLedger } from './task-ledger.js';
 import type { TeamOpener } from './team-tasks.js';
-import { accountHub, memoryStorage, MemoryTeamDatabase } from './team.testing.js';
+import { accountHub, exchangeRecordOf, memoryStorage, MemoryTeamDatabase } from './team.testing.js';
 
 const unit = (entityId: string): CommitChangeUnitContent => ({
   unitId: crypto.randomUUID(),
@@ -85,7 +86,7 @@ class FakeSession extends EventTarget {
 
 /**
  * 拉取摘要的替身：n 个合并版本（新的在前），作者是当前账号；`kind` 默认是升级前的双父合并版本，
- * `normal` 是压缩合并写下的单父版本（ADMIN-US-275）。
+ * `normal` 是压缩合并写下的单父版本，合并预览标识由下载的页带上（ADMIN-US-275）。
  */
 function pulled(count: number, kind: PulledVersion['kind'] = 'merge'): PullSummary {
   const versions = Array.from({ length: count }, (_, index) => ({
@@ -94,7 +95,8 @@ function pulled(count: number, kind: PulledVersion['kind'] = 'merge'): PullSumma
     kind,
     message: `Merge 标题 v${index}`,
     authorId: 'u1',
-    createdAt: Date.UTC(2026, 11, 1, 10, index)
+    createdAt: Date.UTC(2026, 11, 1, 10, index),
+    ...(kind === 'normal' && { candidateId: `c${index}` })
   })).reverse();
   return { versions, added: count ? 2 : 0, modified: count ? 1 : 0, removed: 0, updated: new Map() };
 }
@@ -1164,6 +1166,32 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     const pull = workbench.state.lastResult?.pull;
     expect(pull?.versions.map(version => version.label.text)).toEqual(['合并：标题 v1', '合并：标题 v0']);
     expect(pull?.versions[0].label).toMatchObject({ merged: true, role: '合并人', person: 'u1@example.com' });
+  });
+
+  it('拉取结果里压缩合并版本的说明取自下载的页带的合并预览标识：带着标识的写「合并：〈标题〉」与合并人，不按位置一律当成合并版本（ADMIN-US-275，ADMIN-US-290 阶段 E2）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    await enterWithEdits(controllers[0], []);
+    const commits = ['调价', '补货'].map((title, index) =>
+      exchangeRecordOf(
+        taskCommit({
+          id: `v${index + 1}`,
+          parent: `v${index}`,
+          authorId: 'u1',
+          message: `Merge ${title}`,
+          changes: diffAssets({}, { [title]: category(title, '') })
+        })
+      )
+    );
+    // 真实的主干上每个压缩合并都有标识；这里少给一个，证明说法来自标识
+    const squash = { commitId: 'v2', pullId: 'pr', candidateId: 'c2', sourceRef: 'tasks/t', sourceHead: 's1' };
+    controllers[0].pullMain.mockResolvedValueOnce(summarizePull(commits, 'v2', 'v0', [squash]));
+    await workbench.state.pull();
+    const labels = workbench.state.lastResult?.pull?.versions.map(version => version.label);
+    expect(labels).toEqual([
+      { merged: true, title: '补货', text: '合并：补货', role: '合并人', person: 'u1@example.com' },
+      { merged: false, title: 'Merge 调价', text: 'Merge 调价', role: '作者', person: 'u1@example.com' }
+    ]);
   });
 
   it('一次拉取超过 20 个版本时逐条列最近 20 个并写明其余数量；记录条数按全部版本统计（ADMIN-US-230 AC#11）', async () => {

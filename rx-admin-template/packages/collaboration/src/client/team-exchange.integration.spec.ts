@@ -12,6 +12,7 @@ import { assetSchema } from '../schema.testing.js';
 import { pgReads } from '../server/reads.testing.js';
 import { CollaborationRepository } from '../server/repository.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
+import { versionLabel } from './format.js';
 import { TaskLedger, type Context } from './task-ledger.js';
 import { openTeamDatabase } from './team-database.js';
 import { assetEntities } from './team-entities.testing.js';
@@ -237,6 +238,30 @@ describe('团队库与服务端交换提交（ADMIN-US-221，真实 PostgreSQL �
     expect(await sharedRows()).toEqual(shared);
     const history = await pgReads(pool).readHistory(admin, teamId, appId, { branch: 'shared' });
     expect(history.commits.map(commit => commit.id)).toContain(head);
+  });
+
+  it('拉取落地的压缩合并版本带着下载的页给出的合并预览标识，与历史读到的同一个，说明写「合并：〈标题〉」与合并人（ADMIN-US-275，ADMIN-US-290 阶段 E2）', async () => {
+    const { head } = await pgReads(pool).branch(admin, teamId, appId);
+    await op({ type: 'task', id: 'watching', name: 'Watching', expectedHead: head });
+    await op({ type: 'task', id: 'labelled', name: 'Labelled', expectedHead: head });
+    const tasks = await device();
+    await tasks.prepare(contextOf('watching'), await remoteTask('watching'), download());
+    const other = await device();
+    await other.prepare(contextOf('labelled'), await remoteTask('labelled'), download());
+    await create(other, 'AssetCategory', { name: '显示器' });
+    await other.commit(contextOf('labelled'), '加显示器');
+    await upload(other, contextOf('labelled'));
+    const merged = await merge('labelled');
+    const { summary } = await tasks.pullMain(contextOf('watching'), download());
+    const { candidateId } = await pgReads(pool).readCommit(admin, teamId, appId, merged);
+    expect(candidateId).toEqual(expect.any(String));
+    expect(summary.versions).toEqual([expect.objectContaining({ id: merged, kind: 'normal', candidateId })]);
+    expect(versionLabel(summary.versions[0], [admin])).toMatchObject({
+      merged: true,
+      text: '合并：labelled',
+      role: '合并人',
+      person: admin.email
+    });
   });
 });
 

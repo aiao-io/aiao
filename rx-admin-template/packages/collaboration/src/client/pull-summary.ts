@@ -10,18 +10,18 @@ import { isWorkbenchPath, workbenchPath } from './space-directory.js';
 
 /**
  * 一个拉取到的主干版本：都是合并进主干的版本——升级前的双父 `merge` 版本，或压缩合并写下的单父 `normal` 版本（ADMIN-US-275）；
- * 交换记录不带合并预览标识，压缩合并版本的由下载的那一页带上（`candidateId`），`versionLabel()` 与 `trunkVersionLabel()` 因此同一说法。
+ * 交换记录不带合并预览标识，压缩合并版本的由下载的那一页带上（`candidateId`），界面经 `versionLabel()` 呈现。
  */
 export interface PulledVersion {
   readonly id: string;
   /** 第一父 */
   readonly parentId: string | null;
   readonly kind: CommitExchangeRecord['kind'];
-  /** 服务端写下的说明，原样（合并版本带服务端固定的英文前缀，界面经 `trunkVersionLabel()` 呈现） */
+  /** 服务端写下的说明，原样（合并版本带服务端固定的英文前缀，界面经 `versionLabel()` 呈现） */
   readonly message: string;
   readonly authorId: string | null;
   readonly createdAt: number;
-  /** 依据的合并预览（ADMIN-US-275）；下载的页没给出时缺省 */
+  /** 依据的合并预览（ADMIN-US-275），下载的页给出时才有：压缩合并版本据它认出，升级前的双父合并版本按种类认、不靠它 */
   readonly candidateId?: string;
 }
 

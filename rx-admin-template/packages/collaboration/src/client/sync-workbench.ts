@@ -49,7 +49,7 @@ import { draftKey } from './conflict-plan.js';
 import { openConflictDialog } from './conflict-view.js';
 import { CollaborationController, updateFeature, type MergeLanding } from './controller.js';
 import { readableError } from './error-text.js';
-import { personName, trunkVersionLabel, type VersionLabel } from './format.js';
+import { personName, versionLabel, type VersionLabel } from './format.js';
 import {
   dismissedHints,
   dismissHint,
@@ -232,7 +232,7 @@ export interface SyncPullDetail {
   readonly updated: ReadonlyMap<string, readonly string[]>;
 }
 
-/** 摘要里的一个主干版本：说明与人物已格式化（`trunkVersionLabel()`）。 */
+/** 摘要里的一个主干版本：说明与人物已格式化（`versionLabel()`）。 */
 export interface SyncPulledVersion {
   readonly id: string;
   /** 第一父 */
@@ -3235,8 +3235,8 @@ function syncLanding(landing: MergeLanding, controller: CollaborationController)
 }
 
 /**
- * 拉取摘要交给结果提示：逐条列最近的 {@link pullListLimit} 个版本，说明与人物经 `trunkVersionLabel()` 格式化——摘要里都是
- * 主干上的版本，升级前的双父合并版本与压缩合并写下的单父版本（ADMIN-US-275）一样写「合并：〈标题〉」与合并人。
+ * 拉取摘要交给结果提示：逐条列最近的 {@link pullListLimit} 个版本，说明与人物经 `versionLabel()` 格式化，与历史同一判定——
+ * 升级前的双父合并版本按种类，压缩合并写下的单父版本按下载的页带来的合并预览标识（ADMIN-US-275），一样写「合并：〈标题〉」与合并人。
  */
 function pullDetail(summary: PullSummary, controller: CollaborationController): SyncPullDetail {
   const members = controller.snapshot?.members ?? [];
@@ -3244,7 +3244,7 @@ function pullDetail(summary: PullSummary, controller: CollaborationController): 
     id: version.id,
     parentId: version.parentId,
     authorId: version.authorId,
-    label: trunkVersionLabel(version, members, controller.user),
+    label: versionLabel(version, members, controller.user),
     createdAt: version.createdAt
   }));
   return {
