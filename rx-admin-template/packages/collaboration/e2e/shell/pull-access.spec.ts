@@ -62,7 +62,7 @@ test('只读成员拉取成功、不产生修改；被移出的成员与不属�
   for (const side of [reviewerSide.page, outsider.page]) {
     // 读不到的账号两个只读函数都返回 NULL（与 deployed-rls 的断言相同）：没有版本、计数或分支头
     expect(
-      await rpc(side, fixture, 'admin_commit_exchange', { ...scope, p_ref: 'shared', p_known: [], p_limit: 100 })
+      await rpc(side, fixture, 'rx_team_commit_page', { ...scope, p_ref: 'shared', p_after: null, p_limit: 100 })
     ).toEqual({ status: 200, body: null });
     expect(
       await rpc(side, fixture, 'admin_commit_history', { ...scope, p_from: head, p_until: null, p_limit: 100 })

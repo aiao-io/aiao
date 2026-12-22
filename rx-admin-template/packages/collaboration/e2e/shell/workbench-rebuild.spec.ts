@@ -320,11 +320,11 @@ test(
     const outsider = await accountContext(browser, baseURL, fixture.extra[0]!);
     const space = fixture.workbench;
     expect(
-      await rpc(outsider.page, fixture, 'admin_commit_exchange', {
+      await rpc(outsider.page, fixture, 'rx_team_commit_page', {
         p_team_id: space.teamId,
         p_app_id: space.appId,
         p_ref: 'shared',
-        p_known: [],
+        p_after: null,
         p_limit: 100
       })
     ).toEqual({ status: 200, body: null });

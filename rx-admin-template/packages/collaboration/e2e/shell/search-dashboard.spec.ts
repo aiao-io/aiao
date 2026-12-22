@@ -399,10 +399,10 @@ test(
     const space = fixture.workbench;
     const args = { p_team_id: space.teamId, p_app_id: space.appId };
     expect(
-      await rpc(outsider.page, fixture, 'admin_commit_exchange', {
+      await rpc(outsider.page, fixture, 'rx_team_commit_page', {
         ...args,
         p_ref: 'shared',
-        p_known: [],
+        p_after: null,
         p_limit: 100
       })
     ).toEqual({ status: 200, body: null });

@@ -668,7 +668,7 @@ test('降为只读后绕过界面：推送、合并与改角色命令逐一被�
   await setEditorPermissions(browser, baseURL, fixture, ['read'], false);
   const where = { p_team_id: space.teamId, p_app_id: space.appId };
   expect(
-    await rpc(page, stack, 'admin_commit_exchange', { ...where, p_ref: 'shared', p_known: [], p_limit: 100 })
+    await rpc(page, stack, 'rx_team_commit_page', { ...where, p_ref: 'shared', p_after: null, p_limit: 100 })
   ).toEqual({ status: 200, body: null });
   expect(
     await rpc(page, stack, 'admin_commit_history', { ...where, p_from: task.head, p_until: null, p_limit: 100 })

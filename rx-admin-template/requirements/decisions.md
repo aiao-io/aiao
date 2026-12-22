@@ -580,3 +580,12 @@ D-37 修订（2026-12-12，本地优先）：订单改为服务端优先。第 1
 随附的实施选择（不改用户可见行为，不单独报批）：平台命令入口挂在现有函数的 `/collaboration-api/teams/…` 之下，环境变量、代理、Service Worker 与部署都不变；事务仍用 Admin 的超时与重试；Admin 修订号照旧由服务端核对，经 `meta.admin.revision` 传；待确认请求存平台请求的原样字节，重试发同样的字节，存储 key 仍是 `-pending-v2`；阶段 C 的开发者浏览器里没有平台请求的旧记录照阶段 M 的做法提示一次后退役；迁移直接删对象、不写 `DROP … IF EXISTS`，阶段 C 的本地栈从零重建（D-42 第 4 项）。
 
 - 复测：[D-46](#d-46阶段-c-的单客户端耗时超出预算接受到阶段-e2-再量) 在删掉包装之后按 C24 再判；优化之后仍超出时另立一条交产品负责人定。
+
+## D-50：四个全栈用例断言语句里的旧下载函数名
+
+2026-12-22 产品负责人拍板（按推荐）。[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 阶段 E2 删掉 `admin_commit_exchange()`，下载改走平台的 `rx_team_commit_page()`；有四处把旧函数的名字与参数直接写在 `expect(…)` 语句里，超出「断言行一律不改」（[D-49](#d-49阶段-e2-与-f-的做法按推荐写成待产品负责人确认) 第 3 项），单独报批：
+
+1. **只换函数名与参数，期望结果不变。** `shell/workbench-rebuild.spec.ts`、`shell/permission-change.spec.ts`、`shell/pull-access.spec.ts`、`shell/search-dashboard.spec.ts` 各一处：`admin_commit_exchange` 换成 `rx_team_commit_page`，`p_known: []` 换成 `p_after: null`（同样是从根读起），其余参数与期望的 `{ status: 200, body: null }` 不动。
+
+- 理由：旧函数删掉之后这四处的调用必然失败；用例守的是「读不到这个团队的账号拿到空结果」，平台的函数对非成员同样返回 NULL。
+- 范围：只批准这四处；其余全栈用例的断言行与标题照旧不改，D-49 的第 1～3 项仍待确认。
