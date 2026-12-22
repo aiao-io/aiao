@@ -503,7 +503,7 @@ async function main() {
     });
     const space = (
       await owner.query(
-        'SELECT schema_version, policy_version FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2',
+        'SELECT schema_version, policy_revision FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
         [seed.teamId, seed.appId]
       )
     ).rows[0];
@@ -519,7 +519,7 @@ async function main() {
     ]);
     const context = {
       schemaVersion: space.schema_version,
-      policyVersion: space.policy_version,
+      policyVersion: space.policy_revision,
       versionBytes: commitBytes(sample5)
     };
 
@@ -662,8 +662,11 @@ async function main() {
     await owner.query('VACUUM ANALYZE');
     // 4. 普通命令：评论、审核（退回修改）、已读、成员变更，各 samples 次。审核要有审批阶段：临时换成默认的一个审核阶段，测完换回
     const policy = (
-      await owner.query('SELECT policy_version FROM admin_private.workspaces WHERE team_id = $1', [seed.teamId])
-    ).rows[0].policy_version;
+      await owner.query('SELECT policy_revision FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2', [
+        seed.teamId,
+        seed.appId
+      ])
+    ).rows[0].policy_revision;
     await as(admin, {
       type: 'policy',
       stages: [{ id: 'review', name: '审核', after: [], minimum: 1, reviewers: [] }],
