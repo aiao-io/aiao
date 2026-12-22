@@ -2448,9 +2448,10 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       let head = await seededTask(seed, op, 'task');
       let content: Records = { task: { entity: 'AssetCategory', fields: { name: 'task' } } };
       await op({ type: 'pr', id: 'pr', taskId: 'task', title: 'PR', description: '', target: 'shared' });
+      // 量的是整个实例的 WAL 位置之差：个别一次会多出约 4 KB（不是历史变长带来的，变长之前也有）。多量几次，中位数才不受它们左右
       const sample = async () => {
         const values: number[] = [];
-        for (let index = 0; index < 7; index++) values.push(await walOf(() => op(comment('pr', 'measured'))));
+        for (let index = 0; index < 21; index++) values.push(await walOf(() => op(comment('pr', 'measured'))));
         return median(values);
       };
       const governance = async () =>
