@@ -106,7 +106,7 @@ export interface TeamJsonObject {
 }
 
 /**
- * 上传与建 PR 的请求体里 `meta` 的上限：规范化 JSON（键排序）至多 16 KiB（US-334）。
+ * 上传与每条 PR、工作台命令的请求体里 `meta` 的上限：规范化 JSON（键排序）至多 16 KiB（US-334，ADMIN-US-290 P-E2）。
  *
  * @public
  */
