@@ -39,6 +39,7 @@ import {
 } from '../model.js';
 import { commentOf, threadOf, type CommentRow, type TaskRow, type ThreadRow } from '../rows.js';
 import { parseSchemaManifest } from '../schema.js';
+import { taskRef } from '../team-commands/request.js';
 import {
   assertAdminOnly,
   emptyState,
@@ -49,7 +50,6 @@ import {
   platformFields,
   receiptSweepLimit,
   sideRow,
-  taskRef,
   withoutNearLimit,
   type HookWorkspaceLoader,
   type HookWorkspaceWriter,
