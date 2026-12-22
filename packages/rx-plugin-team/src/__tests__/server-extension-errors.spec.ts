@@ -105,13 +105,21 @@ describe('classifiedError：事务回滚之后的错误', () => {
     expect(classifiedError(fault, mapError)).toBe(fault);
   });
 
-  it.each(['40001', '40P01', '57014', '55P03', '53300', '57P01', '08006'])(
-    '平台可重试的 SQLSTATE %s：unavailable，mapError 改不了',
+  it.each([
+    ...['40001', '40P01', '57014', '55P03', '25P03', '25P04'],
+    ...['53300', '57P01', '57P02', '57P03', '57P05', '08006']
+  ])('平台可重试的 SQLSTATE %s：unavailable，mapError 改不了', code => {
+    expect(classifiedError(sqlError(code), () => conflict)).toMatchObject({
+      code: 'unavailable',
+      details: { sqlstate: code }
+    });
+  });
+
+  it.each(['53100', '53200', '58030', 'XX000', '42501', '42P01', '57P04', '23503'])(
+    '重试也不会好的 SQLSTATE %s（磁盘、内存、读写、权限、表结构、库已删除、引用完整性）：原样交出，按 500 上报',
     code => {
-      expect(classifiedError(sqlError(code), () => conflict)).toMatchObject({
-        code: 'unavailable',
-        details: { sqlstate: code }
-      });
+      const raw = sqlError(code);
+      expect(classifiedError(raw, () => null)).toBe(raw);
     }
   );
 

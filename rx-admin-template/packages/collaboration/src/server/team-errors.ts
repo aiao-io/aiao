@@ -28,15 +28,16 @@ export {
 } from '../team-commands/errors.js';
 
 /**
- * 平台 `unavailable` 带的 SQLSTATE 换成 Admin 的暂时不可用原因（与 `availability.ts` 同口径）；认不得的按内部错误抛出。
+ * 平台 `unavailable` 带的 SQLSTATE 换成 Admin 的暂时不可用原因（与 `availability.ts` 同口径）；认不得的按内部错误抛出。平台只把连接池
+ * 自己的错误里的 `XX000` 当成可重试，消息不随它交出，一律算连接池。
  *
  * @param sqlstate - 平台错误详情里的 `sqlstate`
  * @returns Admin 的暂时不可用原因（HTTP 层据此回 503 加 Retry-After）
  */
 export function teamUnavailableReason(sqlstate: unknown): UnavailableReason {
   if (sqlstate === '40001' || sqlstate === '40P01' || sqlstate === '23505') return 'conflict';
-  if (sqlstate === '57014' || sqlstate === '55P03' || sqlstate === '25P03') return 'timeout';
-  if (sqlstate === '53300') return 'pool';
+  if (sqlstate === '57014' || sqlstate === '55P03' || sqlstate === '25P03' || sqlstate === '25P04') return 'timeout';
+  if (sqlstate === '53300' || sqlstate === 'XX000') return 'pool';
   if (typeof sqlstate === 'string' && (sqlstate.startsWith('08') || sqlstate.startsWith('57P'))) return 'connection';
   throw new Error(`unavailable without a known SQLSTATE: ${String(sqlstate)}`);
 }

@@ -22,7 +22,7 @@ const url = 'https://commands.example.test/teams/acme/apps/notes/commits';
 /** 一个处理函数，连同它的内存库与记下的内部错误。 */
 function setup(overrides: Partial<TeamCommitHandlerOptions> = {}) {
   const database = new MemoryCommitDatabase().allow('acme', alice);
-  const errors: { error: unknown; request: { method: string; path: string } }[] = [];
+  const errors: { error: unknown; request: { method: string; path: string; operationId?: string } }[] = [];
   const handler = teamCommitHandler({
     database,
     verifier: createSupabaseJwtVerifier({ rules: { keys: { kind: 'secret', secret }, issuer: undefined } }),
@@ -203,7 +203,31 @@ describe('teamCommitHandler：POST /teams/:teamId/apps/:appId/commits', () => {
       message: '服务暂时不可用，请稍后按原请求重试',
       details: {}
     });
-    expect(errors).toEqual([{ error: failing, request: { method: 'POST', path: '/teams/acme/apps/notes/commits' } }]);
+    expect(errors).toEqual([
+      {
+        error: failing,
+        request: { method: 'POST', path: '/teams/acme/apps/notes/commits', operationId: 'op-first' }
+      }
+    ]);
+  });
+
+  it('意外错误发生在读请求体之前：钩子只拿到方法与路径', async () => {
+    const path = '/teams/acme/apps/notes/commits';
+    const early = setup({ verifier: { verify: () => Promise.reject(new Error('verifier broke')) } });
+    await post(early.handler, firstUpload(), { headers: { authorization: 'Bearer x' } });
+    expect(early.errors.map(({ request }) => Object.entries(request))).toEqual([
+      [
+        ['method', 'POST'],
+        ['path', path]
+      ]
+    ]);
+  });
+
+  it('操作 ID 不合规：回 400，走不到意外错误，不进报告', async () => {
+    const { handler, errors } = setup({ database: { transaction: () => Promise.reject(new Error('boom')) } });
+    const refused = await post(handler, { ...firstUpload(), operationId: 'a b' }, { userId: alice });
+    expect(refused.status).toBe(400);
+    expect(errors).toEqual([]);
   });
 });
 
@@ -255,8 +279,49 @@ describe('teamCommitHandlerFromEnv：两个入口按部署环境装配同一个�
       entry: 'edge',
       release: 'r1',
       source: 'request',
-      request: { method: 'POST', path: '/rx-team-commits/teams/acme/apps/notes/commits' },
+      request: {
+        method: 'POST',
+        path: '/rx-team-commits/teams/acme/apps/notes/commits',
+        operationId: 'op-first'
+      },
       error: { message: 'boom' }
     });
+  });
+
+  it('500 之后只凭报告就查得出原因：SQLSTATE、消息与操作 ID 都在，记录内容与邮箱不在；客户端什么细节都看不到', async () => {
+    const reports: { request: unknown; error: { code: unknown; message: unknown; detail: unknown } }[] = [];
+    const failure = Object.assign(new Error('could not extend file "base/5/1": No space left on device'), {
+      code: '53100',
+      severity: 'ERROR',
+      detail: 'Key (email)=(invitee@example.com) already exists',
+      parameters: ['secret title'],
+      query: "INSERT INTO rx_team.commits VALUES ('secret title')"
+    });
+    const handler = teamCommitHandlerFromEnv(env, {
+      database: { transaction: () => Promise.reject(failure) },
+      entry: 'node',
+      reporter: { report: async report => void reports.push(report) }
+    });
+    const response = await post(handler, firstUpload(), { userId: alice });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: 'internal',
+      message: '服务暂时不可用，请稍后按原请求重试',
+      details: {}
+    });
+    expect(reports).toHaveLength(1);
+    expect(reports[0].request).toEqual({
+      method: 'POST',
+      path: '/teams/acme/apps/notes/commits',
+      operationId: 'op-first'
+    });
+    expect(reports[0].error).toMatchObject({
+      code: '53100',
+      message: 'could not extend file "base/5/1": No space left on device',
+      detail: 'Key (email)=([email]) already exists'
+    });
+    const written = JSON.stringify(reports);
+    expect(written.includes('secret title')).toBe(false);
+    expect(written.includes('invitee@example.com')).toBe(false);
   });
 });

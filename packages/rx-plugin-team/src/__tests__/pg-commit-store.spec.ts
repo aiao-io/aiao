@@ -52,7 +52,7 @@ class FakePool implements TeamSqlPool {
 const sqlError = (code: string) => Object.assign(new Error(`sqlstate ${code}`), { code });
 
 /** 在一个事务里跑一件事，交出存储的结果。 */
-const within = <T>(pool: FakePool, work: (store: TeamCommitStore) => Promise<T>) =>
+const within = <T>(pool: TeamSqlPool, work: (store: TeamCommitStore) => Promise<T>) =>
   pgCommitDatabase(pool).transaction(work);
 
 describe('pgCommitDatabase：事务与连接', () => {
@@ -86,17 +86,44 @@ describe('pgCommitDatabase：事务与连接', () => {
     expect(pool.released).toEqual([true]);
   });
 
-  it.each(['40001', '40P01', '57014', '55P03', '23505', '53300', '57P01', '08006'])(
-    '可重试的数据库错误 %s：换成 unavailable',
-    async code => {
-      const pool = new FakePool().answer('commit_writer', sqlError(code));
-      const error: unknown = await within(pool, store => store.canWrite(acme, alice)).catch(
-        (caught: unknown) => caught
-      );
-      expect(error).toBeInstanceOf(TeamCommitError);
-      expect(error).toMatchObject({ code: 'unavailable', details: { sqlstate: code } });
-    }
-  );
+  it.each([
+    ...['40001', '40P01', '57014', '55P03', '25P03', '25P04'],
+    ...['23505', '53300', '57P01', '57P02', '57P03', '57P05', '08006']
+  ])('可重试的数据库错误 %s：换成 unavailable', async code => {
+    const pool = new FakePool().answer('commit_writer', sqlError(code));
+    const error: unknown = await within(pool, store => store.canWrite(acme, alice)).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(TeamCommitError);
+    expect(error).toMatchObject({ code: 'unavailable', details: { sqlstate: code } });
+  });
+
+  /** Supavisor 自己回的错误：FATAL、笼统的 XX000，码在消息开头的括号里。 */
+  const poolerError = (message: string) => Object.assign(new Error(message), { code: 'XX000', severity: 'FATAL' });
+
+  it.each([
+    '(ECHECKOUTTIMEOUT) unable to check out connection from the pool after 5000ms in Transaction mode',
+    '(ECHECKOUTRETRIES) failed to check out a connection after multiple retries',
+    '(EMAXCONN) max client connections reached, limit: 200',
+    '(EMAXCONNSESSION) max clients reached in session mode - max clients are limited to pool_size: 15',
+    '(EDBHANDLEREXITED) DbHandler exited. Check logs for more information',
+    '(ESUBSCRIBERETRIES) failed to subscribe to tenant after multiple retries. Terminating',
+    '(EWORKERNOTFOUND) worker processes (manager/pool) not found for tenant "x"'
+  ])('连接池自己的暂时性错误 %s：换成 unavailable', async message => {
+    const pool = new FakePool().answer('BEGIN', poolerError(message));
+    await expect(within(pool, store => store.canWrite(acme, alice))).rejects.toMatchObject({
+      code: 'unavailable',
+      details: { sqlstate: 'XX000' }
+    });
+  });
+
+  it.each([
+    'cache lookup failed for relation 12345',
+    'trigger said (EMAXCONN) in passing',
+    '(ESESSIONLEAK) SET is not allowed in transaction mode'
+  ])('别的 XX000 %s：重试也不会好，原样抛出', async message => {
+    const raw = poolerError(message);
+    const pool = new FakePool().answer('commit_writer', raw);
+    await expect(within(pool, store => store.canWrite(acme, alice))).rejects.toBe(raw);
+  });
 
   it('US-334 唯一约束：平台的表（没带 schema 或 rx_team）可重试；应用的表上的原样抛出，交给扩展的 mapError', async () => {
     const unique = (schema?: string) =>
@@ -124,6 +151,88 @@ describe('pgCommitDatabase：事务与连接', () => {
     pool.connectError = new Error('timeout exceeded when trying to connect');
     const error: unknown = await within(pool, store => store.canWrite(acme, alice)).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ code: 'unavailable' });
+  });
+});
+
+/**
+ * 会断开的连接池，断开时与 `pg` 的做法相同：正在执行的语句以这个错误失败，同一个错误另发 `error` 事件（没有监听者就抛出，Node 进程随之
+ * 结束），此后的语句都以「is not queryable」失败。含 `keyword` 的语句执行时断开。
+ */
+class DroppingPool implements TeamSqlPool {
+  #dropped = false;
+  readonly listeners = new Set<(error: Error) => void>();
+  readonly released: (Error | boolean | undefined)[] = [];
+
+  constructor(
+    readonly keyword: string,
+    readonly lost: Error = new Error('Connection terminated unexpectedly')
+  ) {}
+
+  drop(): void {
+    this.#dropped = true;
+    if (this.listeners.size === 0) throw new Error(`Unhandled 'error' event: ${this.lost.message}`);
+    for (const listener of this.listeners) listener(this.lost);
+  }
+
+  async connect(): Promise<TeamSqlPoolClient> {
+    return {
+      query: async text => {
+        if (this.#dropped) throw new Error('Client has encountered a connection error and is not queryable');
+        if (!text.includes(this.keyword)) return { rows: [], rowCount: 0 };
+        this.drop();
+        throw this.lost;
+      },
+      release: error => void this.released.push(error),
+      on: (_event, listener) => this.listeners.add(listener),
+      off: (_event, listener) => this.listeners.delete(listener)
+    };
+  }
+}
+
+describe('pgCommitDatabase：事务途中连接断开', () => {
+  it.each(['BEGIN', 'commit_writer', 'COMMIT'])('执行 %s 时断开：unavailable，销毁这条连接', async keyword => {
+    const pool = new DroppingPool(keyword);
+    const error: unknown = await within(pool, store => store.canWrite(acme, alice)).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(TeamCommitError);
+    expect(error).toMatchObject({ code: 'unavailable', details: { sqlstate: null } });
+    expect(pool.released).toEqual([true]);
+    expect(pool.listeners.size).toBe(0);
+  });
+
+  it('两条语句之间断开：下一条语句失败，同样是 unavailable', async () => {
+    const pool = new DroppingPool('nothing');
+    const work = within(pool, store => {
+      pool.drop();
+      return store.canWrite(acme, alice);
+    });
+    await expect(work).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('数据库在两条语句之间断开会话：缘由只在 error 事件里，详情照样带上它的 SQLSTATE', async () => {
+    const pool = new DroppingPool('nothing', sqlError('25P03'));
+    const work = within(pool, store => {
+      pool.drop();
+      return store.canWrite(acme, alice);
+    });
+    await expect(work).rejects.toMatchObject({ code: 'unavailable', details: { sqlstate: '25P03' } });
+  });
+
+  it('断开的同时事务体自己出了错：原错误照旧交出，不盖成 unavailable', async () => {
+    const pool = new DroppingPool('nothing');
+    const failure = new TypeError('Cannot read properties of undefined');
+    const work = within(pool, () => {
+      pool.drop();
+      return Promise.reject(failure);
+    });
+    await expect(work).rejects.toBe(failure);
+    expect(pool.released).toEqual([true]);
+  });
+
+  it('正常结束：不再听这条连接，放回连接池', async () => {
+    const pool = new DroppingPool('nothing');
+    await within(pool, store => store.canWrite(acme, alice));
+    expect(pool.listeners.size).toBe(0);
+    expect(pool.released).toEqual([undefined]);
   });
 });
 

@@ -216,7 +216,12 @@ describe('主要的几行（构建计划 §8）', () => {
       reason: 'timeout',
       retryAfter: 2
     });
-    expect(() => adminErrorOf(platform('unavailable', { sqlstate: 'XX000' }), facts('merge'))).toThrow(/XX000/);
+    // 平台只把连接池自己的 XX000 当成可重试
+    expect(mapped(platform('unavailable', { sqlstate: 'XX000' }), facts('merge')).details).toEqual({
+      reason: 'pool',
+      retryAfter: 1
+    });
+    expect(() => adminErrorOf(platform('unavailable', { sqlstate: '58030' }), facts('merge'))).toThrow(/58030/);
   });
 
   it('回避：按 Admin 的排除类别与命令给各自的说法', () => {

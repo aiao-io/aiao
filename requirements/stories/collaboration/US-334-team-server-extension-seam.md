@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-017-pr-only-team-data
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-22
 tags: [collaboration, supabase, team, server, extension, admin]
 ---
 
@@ -101,6 +101,7 @@ Admin 今天只有两条路：保留第二套引擎（两套锁模型写同一�
 - **后续（ADMIN-US-290 阶段 E2 的平台后续 P-E3，Admin [D-49](../../../rx-admin-template/requirements/decisions.md#d-49阶段-e2-与-f-的做法按推荐写成待产品负责人确认) 第 1 项，待确认；纯增量）**：钩子的读法 `TeamHookReads` 多了 `readCandidateDelta(partition, pullId, candidateId)`：交回一个候选的结果增量，与只读查询读候选（[US-342](US-342-team-read-receipts-pull-pages-audit.md)）是同一个重算，不分页、不加锁、交回副本。一键合并的 `mergeBlockers` 与 `afterCommand` 由此读到同一个事务里刚生成的候选；PR 或候选不存在、候选属于别的 PR 都是 `not_found`，钩子不接住即 `TeamExtensionFault`。用例：`preview-reads.spec.ts`「ADMIN-US-290 P-E3」四例（与事件的 `delta`、与只读查询逐项相同，超过一页照样一次交回，什么都不写）；真栈 `extension.stack.spec.ts`「ADMIN-US-290 P-E3」两个入口。
 - **后续（ADMIN-US-290 阶段 E2 的平台后续 P-E4，Admin [D-49](../../../rx-admin-template/requirements/decisions.md#d-49阶段-e2-与-f-的做法按推荐写成待产品负责人确认) 第 1 项，待确认；只改装了扩展时的次序）**：上传到已被压缩合并收走的来源引用时，`beforeUpload` 先于平台的 `source_merged` 运行，从引用的 `squashedBy` 看得到它的终态，扩展的拒绝先报；放行了平台照样以 `source_merged` 拒绝，仍先于 `diverged`。不装扩展、或扩展不给这个钩子时次序与之前相同。用例：`extension-placement.contract.spec.ts` C 部分三例；Admin `team-extension.spec.ts`「已合并的分支（平台后续 P-E4）」（先报所有者与分支头，再以平台的 `source_merged` 拒，不报配额与父链）。
 - **后续（ADMIN-US-290 阶段 E2 的平台后续 P-E5，Admin [D-49](../../../rx-admin-template/requirements/decisions.md#d-49阶段-e2-与-f-的做法按推荐写成待产品负责人确认) 第 1 项，待确认；纯增量）**：组合命令多了一步转到目标状态，记在 [US-338](US-338-team-composite-commands-auto-merge.md) 的后续里。对扩展来说它是一条命令：`beforePullCommand` 与 `afterCommand` 各一次，命令名是 `transition`；事件带 `before`、`input`、`steps`、`result`，`steps` 依次是执行了的单步，PR 已经是目标状态时是空的、`afterCommand` 照样调。`TeamCommandEvent` 因此多一个成员，穷尽分支的扩展要补上才编译得过（Admin 的 `team-events.ts` 已补）。
+- **后续（可重试错误的范围补全）**：事务空闲超时 `25P03`、事务总时限 `25P04`、数据库崩溃恢复与启动中 `57P02`、`57P03`、会话空闲超时 `57P05`，以及 Supavisor 自己的暂时性错误（`XX000`，消息以括号码开头，按它公开的源码列出，没有在运行中的 Supavisor 上复现过）也换成 `unavailable`；`pgTeamTransaction` 借出连接期间自己听 `error` 事件，途中断开同样是 `unavailable`，之前是 500，而且没有监听者时 Node 进程会结束。意外错误的记录钩子另拿到命令的操作 ID。用例：`pg-commit-store.spec.ts`「事务途中连接断开」与两组可重试错误、`commit-handler.spec.ts`、`server-extension-errors.spec.ts`。
 
 ## 技术笔记
 

@@ -4,6 +4,7 @@
  * （vitest）与打包后的 Supabase Edge Runtime（Deno）里各跑一遍（`test-runtimes`），因此只用 WebCrypto 与标准库，匹配器只用
  * `scripts/runtimes/vitest-shim.mjs` 实现了的那些。
  */
+import { errorReport } from '@aiao/error-reporting';
 import { createSupabaseJwtVerifier } from '@aiao/supabase-jwt';
 import { describe, expect, it } from 'vitest';
 import { TeamCommitError } from '../commit-protocol.js';
@@ -315,6 +316,16 @@ describe('teamCommitHandler：mapError 与 onError', () => {
     expect(errors[0]).toBeInstanceOf(TeamExtensionFault);
     expect((errors[0] as TeamExtensionFault).hook).toBe('afterCommand');
     expect((errors[0] as TeamExtensionFault).cause).toBeInstanceOf(TeamCommitError);
+  });
+
+  it('扩展的编程错误包着数据库错误：错误报告里仍有原错误的 SQLSTATE 与消息，回应里没有', async () => {
+    const { call, errors } = await reporting({ ...failing, mapError: () => 'transient' });
+    const failed = await call(author, '/pulls', { sourceRef: 'tasks/t', title: 'za999' });
+    expect(failed.status).toBe(500);
+    expect(failed.body).toEqual({ error: 'internal', message: '服务暂时不可用，请稍后按原请求重试', details: {} });
+    const { error } = errorReport(errors[0], { entry: 'node', release: null, source: 'request' });
+    expect(error.name).toBe('TeamExtensionFault');
+    expect(error.cause).toEqual({ name: 'Error', message: 'catalog', code: 'ZA999', detail: 'id-taken' });
   });
 
   it('ADMIN-US-290 P-E2 beforePullCommand：抛的应用错误经 mapError；在只读的应用存储上写入回 500，什么都不写', async () => {

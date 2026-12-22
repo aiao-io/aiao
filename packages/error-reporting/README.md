@@ -12,12 +12,24 @@
   "entry": "edge", // 调用方给出
   "release": "r-20261118-1", // 没有时为 null
   "source": "request", // 调用方给出，如 request / pool
-  "request": { "method": "POST", "path": "/workspaces/team/commands" }, // 查询串已去掉
-  "error": { "name": "Error", "message": "…", "code": "23505", "detail": "…", "stack": "…" }
+  "request": {
+    "method": "POST",
+    "path": "/workspaces/team/commands", // 查询串已去掉
+    "operationId": "0190a0b0-…" // 命令的操作 ID，调用方给出；没有时不出现
+  },
+  "error": {
+    "name": "Error",
+    "message": "…",
+    "code": "23505",
+    "detail": "…",
+    "stack": "…",
+    "cause": { "name": "Error", "message": "…", "code": "53100", "detail": null } // 只有包装过的错误才有
+  }
 }
 ```
 
-- **只取五项**：错误名、消息、SQLSTATE（或 `ECONNREFUSED` 这类系统错误码）、数据库错误的 DETAIL 与堆栈；消息与详情截断到 1000 字符，堆栈 4000 字符。
+- **只取五项**：错误名、消息、SQLSTATE（或 `ECONNREFUSED` 这类系统错误码）、数据库错误的 DETAIL 与堆栈；消息与详情截断到 1000 字符，堆栈 4000 字符。包装过的错误另带原错误（`Error.cause`）的前四项，`cause` 不是 Error 时可能是业务数据，不带。
+- **操作 ID**：调用方从请求里取出来交给 `request.operationId`，凭它把一条报告与客户端看到的那次失败对上；只接受至多 128 位的字母、数字与 `_ . : -`，其余不带。
 - **从不读取**：查询串、请求头、请求体、SQL 文本与绑定参数——即使它们挂在错误对象上。
 - **脱敏**：消息、详情、堆栈与路径里的 access / refresh token（JWT 与键值形式）、`Authorization` 头（Bearer / Basic）、API key（`sb_secret_…` / `sb_publishable_…` 与 `apikey=` 键值）、连接串口令、`password` / `secret` / `otp` / `token_hash` 等敏感键值、邮箱、32 位以上的十六进制摘要与 6～10 位数字验证码，一律替换成 `[jwt]`、`[token]`、`[api-key]`、`[password]`、`[redacted]`、`[email]`、`[hex]`、`[digits]`。UUID、SQLSTATE、短数字与堆栈行列号保留。
 

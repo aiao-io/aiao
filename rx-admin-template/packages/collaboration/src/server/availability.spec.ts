@@ -18,9 +18,30 @@ describe('暂时不可用的识别（ADMIN-US-220 AC#5）', () => {
       'pool'
     ],
     ['Supavisor 客户端连接数用尽', database('XX000', '(EMAXCONNSESSION) max clients reached in session mode'), 'pool'],
+    [
+      'Supavisor 取连接时后端屡次退出',
+      database('XX000', '(ECHECKOUTRETRIES) failed to check out a connection after multiple retries'),
+      'connection'
+    ],
+    [
+      'Supavisor 手里的后端退出',
+      database('XX000', '(EDBHANDLEREXITED) DbHandler exited. Check logs for more information'),
+      'connection'
+    ],
+    [
+      'Supavisor 订阅租户屡次失败',
+      database('XX000', '(ESUBSCRIBERETRIES) failed to subscribe to tenant after multiple retries. Terminating'),
+      'connection'
+    ],
+    [
+      'Supavisor 租户的进程还没就绪',
+      database('XX000', '(EWORKERNOTFOUND) worker processes (manager/pool) not found for tenant "x"'),
+      'connection'
+    ],
     ['语句超时', database('57014', 'canceling statement due to statement timeout'), 'timeout'],
     ['等锁超时', database('55P03', 'canceling statement due to lock timeout'), 'timeout'],
     ['事务空闲超时', database('25P03', 'terminating connection due to idle-in-transaction timeout'), 'timeout'],
+    ['事务总时限', database('25P04', 'terminating connection due to transaction timeout'), 'timeout'],
     ['连接异常', database('08006'), 'connection'],
     ['数据库正在关闭', database('57P01', 'terminating connection due to administrator command'), 'connection'],
     [
@@ -29,6 +50,7 @@ describe('暂时不可用的识别（ADMIN-US-220 AC#5）', () => {
       'connection'
     ],
     ['数据库正在启动', database('57P03', 'the database system is starting up'), 'connection'],
+    ['会话空闲超时', database('57P05', 'terminating connection due to idle-session timeout'), 'connection'],
     ['连接被拒', socket('ECONNREFUSED'), 'connection'],
     ['连接被重置', socket('ECONNRESET'), 'connection'],
     ['连接被中止', socket('ECONNABORTED'), 'connection'],

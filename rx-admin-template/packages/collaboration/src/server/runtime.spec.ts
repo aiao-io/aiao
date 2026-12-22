@@ -411,7 +411,7 @@ describe('平台的命令入口与 Admin 的命令入口共用一份装配（ADM
     expect(client.release).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
   });
 
-  it('错误报告里的路径带着入口的前缀：组合入口转交之前去掉的那一段补得回来，两侧的命令都一样', async () => {
+  it('错误报告里的路径带着入口的前缀：组合入口转交之前去掉的那一段补得回来；两侧的命令都带着操作 ID', async () => {
     const { handler, reports, pool } = secretRuntime(edgeEntry);
     vi.spyOn(pool, 'connect').mockImplementation(() => Promise.reject(new Error('boom')));
     const post = (path: string, command: Record<string, unknown>) =>
@@ -426,9 +426,20 @@ describe('平台的命令入口与 Admin 的命令入口共用一份装配（ADM
     ]);
     const read = request(`/${edgeFunctionName}${teamPath}/pulls`, sessionToken(secret));
     expect(await answerOf(await handler(read))).toMatchObject([500, { error: 'internal' }]);
+    // 重新生成合并预览：评审时有过一次原因不明的 500，当时没有留下错误，也对不上是哪一条命令
+    const candidate = await post(`${teamPath}/pulls/pr/candidates`, {
+      operationId,
+      expectedRevision: 1,
+      resolutions: []
+    });
+    expect(await answerOf(candidate)).toEqual([
+      500,
+      { error: 'internal', message: '服务暂时不可用，请稍后按原请求重试', details: {} }
+    ]);
     expect(reports.map(report => report.request)).toEqual([
-      { method: 'POST', path: '/admin-collaboration/workspaces/team/app/commands' },
-      { method: 'GET', path: `/admin-collaboration${teamPath}/pulls` }
+      { method: 'POST', path: '/admin-collaboration/workspaces/team/app/commands', operationId },
+      { method: 'GET', path: `/admin-collaboration${teamPath}/pulls` },
+      { method: 'POST', path: `/admin-collaboration${teamPath}/pulls/pr/candidates`, operationId }
     ]);
   });
 

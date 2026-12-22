@@ -137,8 +137,12 @@ describe('fetch 风格的命令处理函数', () => {
       message: '服务暂时不可用，请稍后按原请求重试',
       details: {}
     });
-    // 记录钩子拿到错误与请求的方法、路径（不含查询串、请求头与请求体），由上报器脱敏后写运维日志
-    expect(onError).toHaveBeenCalledWith(failure, { method: 'POST', path: '/workspaces/team/broken/commands' });
+    // 记录钩子拿到错误与请求的方法、路径和命令的操作 ID（不含查询串、请求头与请求体的其余部分），由上报器脱敏后写运维日志
+    expect(onError).toHaveBeenCalledWith(failure, {
+      method: 'POST',
+      path: '/workspaces/team/broken/commands',
+      operationId: 'op'
+    });
     const denied = await handle(command('http://edge.test/workspaces/team/assets/commands', task));
     expect(denied.status).toBe(403);
     expect(onError).toHaveBeenCalledTimes(1);
