@@ -106,7 +106,7 @@ B、S、T、冲突选择、最终结果或相关规则版本任一变化都使�
 
 归属：[203 权限](stories/collaboration/ADMIN-US-203-permission-server-isolation.md)、[212 合并](stories/collaboration/ADMIN-US-212-authorized-atomic-merge.md)、[213 审计](stories/collaboration/ADMIN-US-213-history-audit-restore.md)。
 
-执行在平台（[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）：共享数据、版本、分支头与变更请求存在 `rx_team`，只有平台的命令入口写它们，客户端的直接写入由平台的 SQL 拒绝，见根 [US-321](../../requirements/stories/collaboration/US-321-supabase-commit-exchange.md)、[US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md)、[US-336](../../requirements/stories/collaboration/US-336-team-squash-merge-trunk-paging.md)；Admin 的审计、通知与附表由 [US-334 扩展点](../../requirements/stories/collaboration/US-334-team-server-extension-seam.md)在同一事务里写下，一起提交或回滚。
+执行在平台（[ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）：共享数据、版本、分支头与变更请求存在 `rx_team`，只由服务端写，客户端的直接写入由平台的 SQL 拒绝。共享数据与共享头只由平台的合并推进，空的共享分支由部署时的初始化建立；上传的版本、分支头的推进与变更请求由平台的命令写；Admin 的命令入口另在自己的事务里经平台的接口写新分支的引用、另存与接替的版本，以及接替时改指来源的变更请求。见根 [US-321](../../requirements/stories/collaboration/US-321-supabase-commit-exchange.md)、[US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md)、[US-336](../../requirements/stories/collaboration/US-336-team-squash-merge-trunk-paging.md)；Admin 的审计、通知与附表由 [US-334 扩展点](../../requirements/stories/collaboration/US-334-team-server-extension-seam.md)在同一事务里写下，一起提交或回滚。
 
 业务客户端对共享业务表、共享头和合并审计的直接插入、更新、删除一律拒绝，管理员或有合并权的普通会话也不例外。任务同步、导入、恢复不能写共享分支；没有暴露给前端的“有权限直写”替代通道。
 
