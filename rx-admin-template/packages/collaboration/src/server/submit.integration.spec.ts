@@ -1180,6 +1180,58 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     await expect(mergeCurrent('cr-a')).resolves.toBeDefined();
   }, 90000);
 
+  it('两条分支以同一个标识新增了不同实体的记录、都在第一条合并之前推送：后合并的一条预览报出标识被占用与引用了它的记录，合并以检查不通过拒绝，主干不变（命令入口：platform）', async () => {
+    const { seed, rows, root } = await freshWorkspace('same-id');
+    const bench = new RaceBench(pool, { teamId: seed.teamId, appId: seed.appId });
+    await bench.platform(admin, { type: 'policy', stages: [], expectedVersion: 1 });
+    const described = { title: '同一个标识', description: '' };
+    const push = (taskId: string, base: string, before: Records, after: Records) => {
+      const id = `${taskId}-1`;
+      const commit = taskCommit({
+        id,
+        parent: base,
+        authorId: admin.id,
+        message: id,
+        changes: diffAssets(before, after)
+      });
+      const register = { name: taskId, base };
+      return bench.platform(admin, { type: 'upload', taskId, expectedHead: base, commits: [commit], register });
+    };
+    const land = async (taskId: string) =>
+      String(
+        (await bench.platform(admin, { type: 'merge_branch', taskId, expectedSource: `${taskId}-1`, ...described }))[
+          'head'
+        ]
+      );
+    const asset = (name: string, categoryId: string) => ({ entity: 'Asset', fields: { name, categoryId } });
+    const shared = { c1: category('一'), c2: category('二') };
+    await push('seed', root, {}, shared);
+    const base = await land('seed');
+    await push('first', base, shared, { ...shared, x: category('甲'), a1: asset('桌子', 'x') });
+    await push('second', base, shared, { ...shared, x: asset('台灯', 'c1') });
+    const head = await land('first');
+    const submit = { type: 'submit', id: 'pr-second', taskId: 'second', expectedSource: 'second-1' } as const;
+    await bench.platform(admin, { ...submit, ...described });
+    const [{ id: candidateId, checks }] = await rows<{ id: string; checks: unknown }>(
+      `SELECT id, checks FROM ${teamTables.candidates} WHERE team_id = $1 AND app_id = $2 AND pr_id = $3`,
+      [submit.id]
+    );
+    expect(checks).toEqual([
+      { recordId: 'x', field: '$record', message: '记录标识已被主干上另一种实体的记录占用' },
+      { recordId: 'a1', field: 'categoryId', message: '关联记录不存在' }
+    ]);
+    const merge = { type: 'merge', prId: submit.id, candidateId } as const;
+    await expect(
+      bench.platform(admin, { ...merge, expectedSource: 'second-1', expectedTarget: head })
+    ).rejects.toMatchObject({ message: '最终结果检查未通过', details: { checks } });
+    expect(
+      await rows(`SELECT entity FROM ${teamTables.shared} WHERE team_id = $1 AND app_id = $2 AND record_id = $3`, ['x'])
+    ).toEqual([{ entity: 'AssetCategory' }]);
+    expect(
+      await rows(`SELECT head FROM ${teamTables.refs} WHERE team_id = $1 AND app_id = $2 AND ref = $3`, ['shared'])
+    ).toEqual([{ head }]);
+  }, 60000);
+
   it('Edge 预算的服务端部分：一次改很多条记录时，生成合并预览、合并、一键合并与审核中推送的语句数不变，读回的行数每条改动只有固定几行，按取值找记录不逐个取值扫整个实体', async () => {
     const { seed, op, root } = await freshWorkspace('bulk-commands');
     await op({ type: 'policy', stages: [], expectedVersion: 1 });
