@@ -252,7 +252,8 @@ beforeAll(async () => {
   await member(teamId, merger, ['read', 'edit', 'review', 'merge']);
   await member(teamId, reader, ['read']);
 });
-afterAll(async () => {
+// 每个用例只用自己开的设备，用例结束就关：攒到文件末尾一起关时，PGlite 内存库会让测试进程占到 14 GB
+afterEach(async () => {
   for (const rx of opened.splice(0)) await rx.disconnectAll();
 });
 
