@@ -4,12 +4,16 @@
  * `tasks/…` 前面）。内存工作区记下每条命令在 PostgreSQL 上会取的锁（`lastLockLog`），这里逐条命令核对等于构建计划 §6 的那一行，并核对
  * 每条命令的锁都是全局顺序的子序列（两条命令按同一顺序取锁就不会互相等待成环）。回执在取锁之后读：并发的同一请求排在锁后面，读到先到的
  * 那一条已提交的回执原样返回。
+ *
+ * 取了哪些锁是引擎的加载器自己记的，只有只跑引擎的 `MemoryWorkspace` 有；工作台先在整套服务端（`AdminTestStack`）上建好——推送与送审经平台的
+ * 命令入口——再把那一刻的状态与历史交给它。
  */
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import type { Command, Identity, Records } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { MemoryWorkspace, seedMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
@@ -25,18 +29,22 @@ const category = (name: string): Records => ({ [`category-${name}`]: { entity: '
 
 /** 一个工作台：所有者推送了分支 b 并送审（变更请求 pr-b），另有一条讨论线程与给审核者的通知。 */
 async function prepared() {
-  const space = MemoryWorkspace.create(
+  const stack = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
-  seedMember(space.state, owner, rolePresets.merger);
-  seedMember(space.state, editor, rolePresets.editor);
-  seedMember(space.state, reviewer, rolePresets.reviewer);
-  const act = (command: Record<string, unknown>, actor: Identity = owner) =>
-    space.run(actor, { operationId: fresh('operation'), ...command } as Command, env());
-  const base = space.state.head;
-  await act({ type: 'task', id: 'b', name: '乙', expectedHead: base });
-  const before = (await space.commit(admin, base)).records;
+  seedMember(stack.state, owner, rolePresets.merger);
+  seedMember(stack.state, editor, rolePresets.editor);
+  seedMember(stack.state, reviewer, rolePresets.reviewer);
+  /** 在 `bench` 上发一条命令 */
+  const on =
+    (bench: AdminTestStack | MemoryWorkspace) =>
+    (command: Record<string, unknown>, actor: Identity = owner) =>
+      bench.run(actor, { operationId: fresh('operation'), ...command } as Command, env());
+  const prepare = on(stack);
+  const base = stack.state.head;
+  await prepare({ type: 'task', id: 'b', name: '乙', expectedHead: base });
+  const before = (await stack.commit(admin, base)).records;
   const commit = taskCommit({
     id: 'b-1',
     parent: base,
@@ -44,9 +52,9 @@ async function prepared() {
     message: 'b-1',
     changes: diffAssets(before, { ...before, ...category('b') })
   });
-  await act({ type: 'upload', register: null, taskId: 'b', expectedHead: base, commits: [commit] });
-  await act({ type: 'submit', id: 'pr-b', taskId: 'b', title: '乙', description: '', expectedSource: 'b-1' });
-  await act({
+  await prepare({ type: 'upload', register: null, taskId: 'b', expectedHead: base, commits: [commit] });
+  await prepare({ type: 'submit', id: 'pr-b', taskId: 'b', title: '乙', description: '', expectedSource: 'b-1' });
+  await prepare({
     type: 'thread',
     id: 'thread-b',
     prId: 'pr-b',
@@ -57,6 +65,7 @@ async function prepared() {
     required: false,
     mentions: [reviewer.id]
   });
+  const space = new MemoryWorkspace(structuredClone(stack.state), {}, stack.store);
   /** 接在 `parent` 上、新增一条分类的版本（另存的版本链）。 */
   const next = async (id: string, parent: string) => {
     const records = (await space.commit(admin, parent)).records;
@@ -68,7 +77,7 @@ async function prepared() {
       changes: diffAssets(records, { ...records, ...category(id) })
     });
   };
-  return { space, act, base, next };
+  return { space, act: on(space), base, next };
 }
 
 /** 锁在全局顺序里的位次：团队行、成员行、变更请求行、`pull_meta`、引用。 */

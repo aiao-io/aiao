@@ -481,7 +481,6 @@ class MemoryLoader implements WorkspaceLoader {
  * 区别只在不经过数据库事务；供引擎、HTTP 路由与随机历史测试使用。`state` 是完整的逻辑状态，测试可以直接读改。
  */
 export class MemoryWorkspace extends WorkspaceReads {
-  readonly store = new MemoryCommitStore();
   /** 每次合并写进变更日志的内容，按合并顺序。 */
   readonly changeLog: MergeLog[] = [];
   /** 登记过的全部数据模式版本（只追加）。 */
@@ -494,9 +493,15 @@ export class MemoryWorkspace extends WorkspaceReads {
   lastCalls: readonly string[] | undefined;
   /** 最近一条命令在 PostgreSQL 上会取的锁，按取锁顺序（见 {@link MemoryLoader.locks}）。 */
   lastLockLog: readonly string[] | undefined;
+  /**
+   * @param state - 完整的逻辑状态，命令直接写在它上面
+   * @param options - 注入引擎的扩展
+   * @param store - 状态所在的提交与主干内容；缺省是空的。接着跑整套服务端建好的工作台时交它此刻的那一份（`AdminTestStack.store`）
+   */
   constructor(
     readonly state: Workspace,
-    private readonly options: EngineOptions = {}
+    private readonly options: EngineOptions = {},
+    readonly store = new MemoryCommitStore()
   ) {
     super();
     this.schemas.set(state.schemaVersion, structuredClone(state.schema));
