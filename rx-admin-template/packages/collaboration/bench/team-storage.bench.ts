@@ -23,16 +23,14 @@ import { setTeamMember } from '../src/server/team-members.testing.js';
 import { startTestDatabase, type TestDatabase } from '../src/server/test-database.testing.js';
 import { percentile, round } from './append-lock-stats.js';
 import {
-  ratioOf,
   statementShares,
   statementSummary,
   StatementTracer,
-  type LatencyRatio,
   type StatementShare,
   type StatementSummary,
   type WorkTrace
 } from './statement-trace.js';
-import { commandEntry, type CommandEntry, type EntryName } from './team-storage-entries.js';
+import { commandEntry, type CommandEntry } from './team-storage-entries.js';
 
 /**
  * 变更请求生命周期的基准（ADMIN-US-290 构建计划 §8，判据 C24，D-46）。阶段 C 之前（S0 的 T3）与阶段 C（T32）各量过一次，阶段 E2 照同样的
@@ -51,15 +49,12 @@ import { commandEntry, type CommandEntry, type EntryName } from './team-storage-
  * 毫秒数要与 C24 的预算比，机器要安静，工作台也要一样大。每轮生命周期留下一条分支，而新建的库要等 PostgreSQL 第一次自动收集统计信息
  * （autoanalyze，每分钟检查一次）才知道各表有多少行：在那之前，合并里读来源链的语句读的行数随分支数的平方增长（阶段 E2 量到 180 条分支时一次
  * 12 ms，300 条时 25 ms，收集之后 0.2 ms）。B1 跑得久，合并的 p95 就由这条语句定，看不出命令本身的快慢；路径越快、第一次收集之前留下的分支
- * 越多，反而越高。所以只有参数全用默认值、只量常设路径时才判定（{@link comparable}，否则结果的 `judged` 为 null）：定下预算的那次用的就是这组
- * 参数，B1 留下 179 条分支。结果带每段前后的系统负载与工作台的大小（`load`、`workbench`），B1 另带每条命令的耗时，按先后（`latencies`）。
- *
- * 机器忙时把 `BENCH_TEAM_STAGE_C` 设为 1，同一个进程、同一个工作台里阶段 C 的包装与常设路径交替着量，只看比值（结果的 `comparison`），不拿
- * 毫秒数与预算比。这个开关、`stage-c` 执行路径与 {@link recordedStageC} 只为这次比较，随旧入口一起在 E2-10 删掉。
+ * 越多，反而越高。所以只有参数全用默认值时才判定（{@link comparable}，否则结果的 `judged` 为 null）：定下预算的那次用的就是这组参数，B1 留下
+ * 179 条分支。结果带每段前后的系统负载与工作台的大小（`load`、`workbench`），B1 另带每条命令的耗时，按先后（`latencies`）。
  *
  * 环境变量：BENCH_TEAM_SINGLE_MS（B1 的时长，默认 15000）、BENCH_TEAM_LEVELS（B2 的客户端数，默认 4,16；空串不量 B2、B3）、
- * BENCH_TEAM_DURATION_MS（B2、B3 每段时长，默认 10000）、BENCH_TEAM_TARGETS（B3 轮流改权限的成员数，默认 5）、BENCH_TEAM_STAGE_C（1 为连
- * 阶段 C 的包装一起量，默认不量）、BENCH_TEAM_OUT（结果 JSON 的路径，默认 `test-output/team-storage/` 下按时间命名）。
+ * BENCH_TEAM_DURATION_MS（B2、B3 每段时长，默认 10000）、BENCH_TEAM_TARGETS（B3 轮流改权限的成员数，默认 5）、
+ * BENCH_TEAM_OUT（结果 JSON 的路径，默认 `test-output/team-storage/` 下按时间命名）。
  */
 
 /** 定下 C24 预算的那次（S0 的 T3）用的参数，也是各环境变量的默认值。 */
@@ -87,18 +82,11 @@ const size: typeof recordedSize = {
 };
 const config = {
   ...size,
-  stageC: process.env['BENCH_TEAM_STAGE_C'] === '1',
   out: process.env['BENCH_TEAM_OUT'] ?? ''
 };
-/** B1 的毫秒数能不能与 C24 的预算比：参数与 {@link recordedSize} 相同，而且只量常设路径（两条路径都量时，留下的分支多一倍）。 */
-const comparable = !config.stageC && isDeepStrictEqual(size, recordedSize);
+/** B1 的毫秒数能不能与 C24 的预算比：参数要与 {@link recordedSize} 相同。 */
+const comparable = isDeepStrictEqual(size, recordedSize);
 const clients = Math.max(1, ...config.levels);
-
-/**
- * 执行路径轮流的先后：B1 每轮生命周期换一次，B2、B3 每段换一次。两条路径都量时按「新旧旧新」排，机器快慢的缓慢变化与工作台的增长对两边
- * 相同。
- */
-const turns: readonly EntryName[] = config.stageC ? ['permanent', 'stage-c', 'stage-c', 'permanent'] : ['permanent'];
 
 /** C24 的预算：B1 各命令 p95（毫秒）不超过阶段 C 之前的 1.5 倍。只与安静的机器上、{@link comparable} 时量出来的比。 */
 const budgetP95: Readonly<Record<string, number>> = {
@@ -107,14 +95,6 @@ const budgetP95: Readonly<Record<string, number>> = {
   candidate: 26.9,
   review: 26.6,
   merge: 55.1
-};
-/** 阶段 C 的复测（T32）在安静的机器上记下的 B1 各命令 p95（毫秒）：乘上比值估计常设路径在那台机器上的 p95。 */
-const recordedStageC: Readonly<Record<string, number>> = {
-  upload: 56.1,
-  submit: 59.4,
-  candidate: 57.3,
-  review: 49.9,
-  merge: 86.1
 };
 
 /** 一类命令在一段测量里的结果：次数、吞吐（次/秒）、耗时分位（毫秒）、争用（预期的重试）与失败的错误码计数。 */
@@ -133,12 +113,12 @@ interface Sample extends WorkTrace {
   readonly leadMs: number;
 }
 
-/** 一条执行路径的各类命令的耗时、语句、争用与失败。 */
+/** 一段测量里各类命令的耗时、语句、争用与失败。 */
 class Tally {
   private readonly samples = new Map<string, Sample[]>();
   private readonly contention = new Map<string, number>();
   private readonly errors = new Map<string, Record<string, number>>();
-  /** 量了多久（毫秒）：吞吐的分母，几段的和 */
+  /** 量了多久（毫秒）：吞吐的分母 */
   elapsedMs = 0;
 
   constructor(private readonly tracer: StatementTracer) {}
@@ -212,13 +192,11 @@ class Tally {
   }
 }
 
-/** 一条执行路径在一段测量里：怎么发命令，记到哪里。 */
+/** 一段测量：怎么发命令，记到哪里。 */
 interface Lane {
   readonly entry: CommandEntry;
   readonly tally: Tally;
 }
-/** 一段测量里各条执行路径（只有要量的）。 */
-type Lanes = ReadonlyMap<EntryName, Lane>;
 
 /** 被测的一方：上下文、经投影读状态的会话与记语句的连接池。 */
 interface Rig {
@@ -227,22 +205,13 @@ interface Rig {
   readonly tracer: StatementTracer;
 }
 
-/** 新的一段测量的各条执行路径。 */
-const lanesOf = ({ context, session, tracer }: Rig): Lanes =>
-  new Map(
-    [...new Set(turns)].map(name => {
-      const tally = new Tally(tracer);
-      const read = (work: () => Promise<Answer>) => tally.time('pull-view', work);
-      return [name, { entry: commandEntry(name, context, session.bench, read), tally }];
-    })
-  );
-const laneOf = (lanes: Lanes, name: EntryName): Lane => {
-  const lane = lanes.get(name);
-  if (lane === undefined) throw new Error(`${name} 不在这一段测量里`);
-  return lane;
-};
+/** 新的一段测量。 */
+function laneOf({ context, session, tracer }: Rig): Lane {
+  const tally = new Tally(tracer);
+  return { entry: commandEntry(context, session.bench, work => tally.time('pull-view', work)), tally };
+}
 
-/** 经一条执行路径发一条命令，按命令的种类记；翻译在计时之外，`leadMs` 是算在它名下的读预览。 */
+/** 发一条命令，按命令的种类记；翻译在计时之外，`leadMs` 是算在它名下的读预览。 */
 async function issue({ entry, tally }: Lane, actor: Person, command: Command, leadMs = 0): Promise<Answer> {
   return tally.time(command.type, await entry.prepare(actor, command), leadMs);
 }
@@ -255,7 +224,7 @@ interface Client {
   serial: number;
 }
 
-/** 一轮生命周期里用到的：会话、执行路径、客户端与操作 ID。 */
+/** 一轮生命周期里用到的：会话、所在的测量、客户端与操作 ID。 */
 interface Round {
   readonly session: Session;
   readonly lane: Lane;
@@ -425,38 +394,28 @@ const spanOf = (before: Conditions, after: Conditions) => ({
   workbench: { before: before.workbench, after: after.workbench }
 });
 
-/** B1：一个客户端闭环跑生命周期，执行路径每轮按 {@link turns} 换一次。 */
-async function measureSingle(rig: Rig, client: Client) {
-  const lanes = lanesOf(rig);
+/**
+ * 一段测量：`roster` 同时闭环跑 `durationMs` 毫秒的生命周期，`mix` 为真时带讨论与回复（{@link lifecycle}），`adjust` 为真时另有改权限的客户端。
+ */
+async function measure(
+  rig: Rig,
+  roster: readonly Client[],
+  { mix, adjust, durationMs }: { readonly mix: boolean; readonly adjust: boolean; readonly durationMs: number }
+) {
+  const lane = laneOf(rig);
+  const { tally } = lane;
   const before = await conditions(rig);
-  const deadline = performance.now() + config.singleMs * lanes.size;
-  for (let round = 0; performance.now() < deadline; round++) {
-    const lane = laneOf(lanes, turns[round % turns.length]);
-    const started = performance.now();
-    await lifecycle(rig.session, lane, client, false);
-    lane.tally.elapsedMs += performance.now() - started;
-  }
-  return { lanes, span: spanOf(before, await conditions(rig)) };
-}
-
-/** B2 与 B3 的一档：`roster` 同时闭环跑生命周期，`adjust` 为真时另有改权限的客户端；每条执行路径按 {@link turns} 各跑一段。 */
-async function measureLevel(rig: Rig, roster: readonly Client[], adjust: boolean) {
-  const lanes = lanesOf(rig);
-  const before = await conditions(rig);
-  for (const name of turns) await segment(rig, laneOf(lanes, name), roster, adjust);
-  return { lanes, span: spanOf(before, await conditions(rig)) };
-}
-async function segment(rig: Rig, lane: Lane, roster: readonly Client[], adjust: boolean): Promise<void> {
   const started = performance.now();
-  const deadline = started + config.durationMs;
+  const deadline = started + durationMs;
   const loop = async (client: Client) => {
-    while (performance.now() < deadline) await lifecycle(rig.session, lane, client, true);
+    while (performance.now() < deadline) await lifecycle(rig.session, lane, client, mix);
   };
   await Promise.all([
     ...roster.map(loop),
-    ...(adjust ? [adjustLoop(rig.context.db, rig.session.bench, lane.tally, deadline)] : [])
+    ...(adjust ? [adjustLoop(rig.context.db, rig.session.bench, tally, deadline)] : [])
   ]);
-  lane.tally.elapsedMs += performance.now() - started;
+  tally.elapsedMs = performance.now() - started;
+  return { tally, span: spanOf(before, await conditions(rig)) };
 }
 
 /**
@@ -468,28 +427,6 @@ const judged = (tally: Tally) =>
     return { kind, p95, budgetMs, within: p95 <= budgetMs };
   });
 
-/**
- * 常设路径与阶段 C 的包装之比，连同据此估计的 p95（{@link recordedStageC} × 一对对之比的中位数）与预算。随工作台变慢的语句给两边加上同样多的
- * 毫秒，把比值拉向 1，所以这时 B1 的时长也用默认的。
- */
-interface Compared extends LatencyRatio {
-  readonly kind: string;
-  readonly estimatedP95: number;
-  readonly budgetMs: number;
-}
-const compared = (lanes: Lanes): Compared[] =>
-  Object.entries(budgetP95).map(([kind, budgetMs]) => {
-    const latencies = (name: EntryName) => laneOf(lanes, name).tally.latencies(kind);
-    const ratio = ratioOf(latencies('permanent'), latencies('stage-c'));
-    return { kind, ...ratio, estimatedP95: round(recordedStageC[kind] * ratio.paired.p50, 1), budgetMs };
-  });
-
-/** 各条执行路径的汇总。 */
-const summaries = (lanes: Lanes) =>
-  Object.fromEntries([...lanes].map(([name, { tally }]) => [name, tally.summary()])) as Partial<
-    Record<EntryName, Record<string, Measured>>
-  >;
-
 async function writeResult(result: Record<string, unknown>): Promise<string> {
   const file =
     config.out ?
@@ -500,9 +437,8 @@ async function writeResult(result: Record<string, unknown>): Promise<string> {
   return file;
 }
 
-/** 预算：建工作台，B1 每条执行路径一段，B2 每档两组（不改权限、改权限）、组里按 {@link turns} 各一段，加上余量。 */
-const budgetMs =
-  300_000 + config.singleMs * turns.length + config.levels.length * 2 * turns.length * (config.durationMs + 60_000);
+/** 预算：建工作台，B1 一段，B2 每档两段（不改权限、改权限），加上余量。 */
+const budgetMs = 300_000 + config.singleMs + config.levels.length * 2 * (config.durationMs + 60_000);
 
 describe('变更请求生命周期的基准（ADMIN-US-290，判据 C24）', () => {
   let db: TestDatabase | null = null;
@@ -538,7 +474,7 @@ describe('变更请求生命周期的基准（ADMIN-US-290，判据 C24）', () 
       expectedVersion: 1,
       keepApprovals: true
     };
-    const { status, body } = await issue(laneOf(lanesOf(rig), 'permanent'), of(bench, 'admin'), policy);
+    const { status, body } = await issue(laneOf(rig), of(bench, 'admin'), policy);
     if (status !== 200) throw new Error(`the protection policy was refused: ${JSON.stringify(body)}`);
   }, 600_000);
   afterAll(async () => {
@@ -548,44 +484,45 @@ describe('变更请求生命周期的基准（ADMIN-US-290，判据 C24）', () 
   it(
     'B1 单客户端各命令的耗时分位；B2 4 与 16 个客户端的吞吐与耗时分位；B3 同时调整权限的次数与耗时',
     async () => {
-      const single = await measureSingle(rig, roster[0]);
+      const single = await measure(rig, roster.slice(0, 1), {
+        mix: false,
+        adjust: false,
+        durationMs: config.singleMs
+      });
       const b1 = {
         ...single.span,
-        entries: summaries(single.lanes),
-        judged: comparable ? judged(laneOf(single.lanes, 'permanent').tally) : null,
-        ...(config.stageC ? { comparison: compared(single.lanes) } : {})
+        commands: single.tally.summary(),
+        judged: comparable ? judged(single.tally) : null
       };
       console.log(`[team-storage] B1 ${JSON.stringify(b1)}`);
       if (!comparable) console.log('[team-storage] 参数与定下 C24 预算的那次不同，B1 的毫秒数不与预算比');
       const levels = [];
       for (const count of config.levels)
         for (const adjust of [false, true]) {
-          const { lanes, span } = await measureLevel(rig, roster.slice(0, count), adjust);
-          const level = { clients: count, adjust, ...span, entries: summaries(lanes) };
+          const { tally, span } = await measure(rig, roster.slice(0, count), {
+            mix: true,
+            adjust,
+            durationMs: config.durationMs
+          });
+          const level = { clients: count, adjust, ...span, commands: tally.summary() };
           console.log(`[team-storage] ${adjust ? 'B3' : 'B2'} ${JSON.stringify(level)}`);
           levels.push(level);
         }
-      const perLane = <T>(read: (tally: Tally) => T) =>
-        Object.fromEntries([...single.lanes].map(([name, { tally }]) => [name, read(tally)]));
-      const shares = perLane(tally => tally.shares());
-      const latencies = perLane(tally => tally.series());
+      const shares = single.tally.shares();
+      const latencies = single.tally.series();
       const generatedAt = new Date().toISOString();
       const file = await writeResult({ generatedAt, config, single: { ...b1, shares, latencies }, levels });
       console.log(`[team-storage] 结果写在 ${file}`);
-      const failures = [b1, ...levels].flatMap(({ entries }) =>
-        Object.entries(entries).flatMap(([name, kinds]) =>
-          Object.entries(kinds)
-            .filter(([, measured]) => Object.keys(measured.errors).length)
-            .map(([kind, measured]) => [name, kind, measured.errors])
-        )
+      const failures = [b1, ...levels].flatMap(({ commands }) =>
+        Object.entries(commands)
+          .filter(([, measured]) => Object.keys(measured.errors).length)
+          .map(([kind, measured]) => [kind, measured.errors])
       );
       expect(failures).toEqual([]);
-      for (const name of new Set(turns)) {
-        for (const kind of Object.keys(budgetP95)) expect(b1.entries[name]?.[kind]?.count, kind).toBeGreaterThan(0);
-        for (const { adjust, entries } of levels) {
-          expect(entries[name]?.['merge']?.count).toBeGreaterThan(0);
-          if (adjust) expect(entries[name]?.['set_permissions']?.count).toBeGreaterThan(0);
-        }
+      for (const kind of Object.keys(budgetP95)) expect(b1.commands[kind]?.count, kind).toBeGreaterThan(0);
+      for (const { adjust, commands } of levels) {
+        expect(commands['merge']?.count).toBeGreaterThan(0);
+        if (adjust) expect(commands['set_permissions']?.count).toBeGreaterThan(0);
       }
     },
     budgetMs

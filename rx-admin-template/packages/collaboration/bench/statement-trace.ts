@@ -1,6 +1,6 @@
 /**
- * 按命令记下发出的语句（ADMIN-US-290 构建计划 §8）：几条、各等了多久，以及两条执行路径的耗时之比。语句条数与机器忙不忙无关，毫秒数只在
- * 安静的机器上作数；机器忙时看交替着量出来的比值（{@link ratioOf}）。用在 `team-storage.bench.ts`。
+ * 按命令记下发出的语句（ADMIN-US-290 构建计划 §8）：几条、各等了多久。语句条数与机器忙不忙无关，毫秒数只在安静的机器上作数。用在
+ * `team-storage.bench.ts`。
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { performance } from 'node:perf_hooks';
@@ -145,33 +145,4 @@ export function statementShares(traces: readonly WorkTrace[]): StatementShare[] 
       meanMs: round(ms / count, 3),
       share: round(ms / total, 3)
     }));
-}
-
-/** 两条执行路径的耗时之比（新 ÷ 旧）：各自中位数与 p95 之比，以及挨着量的一对对之比的分布。 */
-export interface LatencyRatio {
-  readonly p50: number;
-  readonly p95: number;
-  readonly pairs: number;
-  /** 一对对之比的四分位数：机器的快慢对挨着的两次影响相近，中位数比整段的分位之比稳 */
-  readonly paired: { readonly p25: number; readonly p50: number; readonly p75: number };
-}
-
-/**
- * 两组交替着量出来的耗时之比：第 n 次对第 n 次，多出来的不成对。
- *
- * @param current - 新路径的耗时，按先后；不能为空
- * @param previous - 旧路径的耗时，按先后；不能为空
- * @returns 见 {@link LatencyRatio}
- */
-export function ratioOf(current: readonly number[], previous: readonly number[]): LatencyRatio {
-  const pairs = Math.min(current.length, previous.length);
-  const ratios = Array.from({ length: pairs }, (_, index) => current[index] / previous[index]);
-  const between = (p: number) => round(percentile(current, p) / percentile(previous, p), 3);
-  const paired = (p: number) => round(percentile(ratios, p), 3);
-  return {
-    p50: between(0.5),
-    p95: between(0.95),
-    pairs,
-    paired: { p25: paired(0.25), p50: paired(0.5), p75: paired(0.75) }
-  };
 }

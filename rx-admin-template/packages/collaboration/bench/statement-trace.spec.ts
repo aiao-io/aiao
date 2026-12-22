@@ -1,7 +1,6 @@
 import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
-  ratioOf,
   statementShares,
   statementSummary,
   StatementTracer,
@@ -87,16 +86,5 @@ describe('汇总', () => {
       { text: 'SELECT 2', perCommand: 1.5, meanMs: 3, share: 0.9 },
       { text: 'SELECT 1', perCommand: 0.5, meanMs: 1, share: 0.1 }
     ]);
-  });
-
-  it('两条路径之比：分位之比，与挨着量的一对对之比', () => {
-    // 第二对时机器慢了十倍：一对对之比不受影响
-    expect(ratioOf([1, 10, 2], [2, 20, 4, 4])).toEqual({
-      p50: 0.5,
-      p95: 0.5,
-      pairs: 3,
-      paired: { p25: 0.5, p50: 0.5, p75: 0.5 }
-    });
-    expect(ratioOf([1, 2, 3, 4], [4, 4, 4, 4]).paired).toEqual({ p25: 0.25, p50: 0.5, p75: 0.75 });
   });
 });
