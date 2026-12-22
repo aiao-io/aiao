@@ -338,6 +338,58 @@ describe('拒绝（adminErrorOf）', () => {
   });
 });
 
+describe('按写入的先后判定退回修改（契约 C12，ADMIN-US-262 AC#13）', () => {
+  /** 送审、合并、关闭与重开都由管理员做，`reviewer` 退回修改之后又批准；时钟是停住的，两条审核记录的时刻相同。 */
+  function reviewing() {
+    const all = scene();
+    const { state, act, approval } = all;
+    return {
+      ...all,
+      sendBack: (prId: string) => act({ ...approval(prId), decision: 'request_changes', reason: '再核对' }, reviewer),
+      turn: (prId: string, status: 'closed' | 'review') =>
+        act({ type: 'pr_state', prId, status, expectedRevision: state.prs[prId].revision }),
+      raise: (id: string) =>
+        act({ type: 'submit', id, taskId: 'a', title: id, description: '', expectedSource: state.tasks['a'].head })
+    };
+  }
+
+  it('退回修改的变更请求关闭之后，同一名审核者批准了这条分支的下一条：退回修改随之撤回，合并照常', async () => {
+    const { stack, state, act, branch, submit, approval, merge, sendBack, turn, raise } = reviewing();
+    await branch('a', category('one'));
+    await submit('a');
+    await sendBack('pr-a');
+    await turn('pr-a', 'closed');
+    await raise('pr-next');
+    await act(approval('pr-next'), reviewer);
+    const { governance } = await stack.summary(reviewer);
+    expect(governance.find(item => item.prId === 'pr-next')).toMatchObject({
+      blockers: [],
+      stages: [{ approverIds: ['reviewer'], complete: true }]
+    });
+    await act(merge('pr-next'));
+    expect(state.prs['pr-next'].status).toBe('merged');
+  });
+
+  it('反过来也一样：先建的一条重开之后批准，后建的一条上的退回修改随之撤回；批准在前、退回修改在后的照样拦着', async () => {
+    const { state, act, branch, submit, approval, merge, sendBack, turn, raise } = reviewing();
+    await branch('a', category('one'));
+    await submit('a');
+    await act(approval('pr-a'), reviewer);
+    await turn('pr-a', 'closed');
+    await raise('pr-next');
+    await sendBack('pr-next');
+    await turn('pr-next', 'closed');
+    await turn('pr-a', 'review');
+    const boss = person('boss');
+    seedMember(state, boss, rolePresets.admin);
+    await act(approval('pr-a'), boss);
+    await expect(act(merge('pr-a'))).rejects.toMatchObject({ code: 'review', message: '存在未解除的退回修改' });
+    await act({ ...approval('pr-a'), expectedRevision: 1 }, reviewer);
+    await act(merge('pr-a'));
+    expect(state.prs['pr-a'].status).toBe('merged');
+  });
+});
+
 describe('上传的版本按记录此刻所属的实体核对', () => {
   /** 主干上有一条分类 `one`；`reviewer` 批准，管理员合并。 */
   async function withCategory() {
@@ -428,27 +480,6 @@ describe('已知缺口', () => {
       await expect(act(merge('pr-a'))).rejects.toMatchObject({ code: 'review', message: '存在未解除的退回修改' });
       expect(state.prs['pr-a'].status).toBe('review');
     }
-  });
-
-  // 审核者之后在同一条分支的另一条变更请求上批准，就撤回了他的退回修改（契约 C12，ADMIN-US-262 AC#13）：摘要也这么算。扩展的合并阻塞
-  // 逐条变更请求地拼审核记录，没有按写入的先后排（`team-extension.ts` 的 `lineageBlocking()`），较早的那条退回修改排到了批准后面。按平台的
-  // 审核序号排过之后这条会变红：删掉它，`branch-blockers.spec.ts` 的两条 AC#13 改到这套服务端上就核对了
-  it('退回修改的变更请求关闭之后，同一名审核者批准了这条分支的下一条：摘要里已没有阻塞意见，合并仍被拦下', async () => {
-    const { stack, state, act, branch, submit, approval, merge } = scene();
-    await branch('a', category('one'));
-    await submit('a');
-    await act({ ...approval('pr-a'), decision: 'request_changes', reason: '名称再核对' }, reviewer);
-    await act({ type: 'pr_state', prId: 'pr-a', status: 'closed', expectedRevision: state.prs['pr-a'].revision });
-    const { head: expectedSource } = state.tasks['a'];
-    await act({ type: 'submit', id: 'pr-next', taskId: 'a', title: 'next', description: '', expectedSource });
-    await act(approval('pr-next'), reviewer);
-    const { governance } = await stack.summary(reviewer);
-    expect(governance.find(item => item.prId === 'pr-next')).toMatchObject({
-      blockers: [],
-      stages: [{ approverIds: ['reviewer'], complete: true }]
-    });
-    await expect(act(merge('pr-next'))).rejects.toMatchObject({ code: 'review', message: '存在未解除的退回修改' });
-    expect(state.prs['pr-next'].status).toBe('review');
   });
 
   // 记录以标识为键，引擎因此不收「新增的记录原来已存在」的上传，不管原来那条属于哪种实体（`changes.ts` 的 `applyVerified()`）。平台以命名空间、

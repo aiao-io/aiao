@@ -545,13 +545,14 @@ class MemoryWorkspaceLoader implements HookWorkspaceLoader {
   }
 
   async reviewsFor(prIds: readonly string[]) {
-    const reviews: Review[] = [];
+    const written: { readonly seq: number; readonly review: Review }[] = [];
     for (const id of new Set(prIds)) {
       const meta = await this.#admin.reviewMeta(this.#partition, id);
       for (const review of await this.#reads.readReviews(this.#partition, id))
-        reviews.push(reviewOf(id, review, sideRow(meta, String(review.seq), 'review')));
+        written.push({ seq: review.seq, review: reviewOf(id, review, sideRow(meta, String(review.seq), 'review')) });
     }
-    this.state.reviews = reviews.sort((a, b) => a.at - b.at);
+    // 规则要按写入的先后读；时刻在取锁之前记下，先后可以与写入的不同
+    this.state.reviews = written.sort((a, b) => a.seq - b.seq).map(({ review }) => review);
   }
 
   async candidates(ids: readonly string[]) {

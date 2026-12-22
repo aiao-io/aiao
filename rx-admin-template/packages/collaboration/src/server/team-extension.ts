@@ -353,23 +353,23 @@ async function lineageBlocking(
   const tasks = Object.fromEntries(rows.map(row => [row.id, row]));
   const chain = lineageOf(tasks, taskId).slice(0, lineageLimit + 1);
   const branches: Pick<PullRequest, 'id' | 'status'>[][] = [];
-  const reviews: BlockingReview[] = [];
+  const written: { readonly seq: number; readonly review: BlockingReview }[] = [];
   for (const id of chain) {
     const prs: Pick<PullRequest, 'id' | 'status'>[] = [];
     for (const pullId of await app.pullIdsOf(partition, taskRef(id))) {
       const pull = await reads.readPull(partition, pullId);
       if (pull === null) throw new Error(`pull ${pullId} vanished`);
       prs.push({ id: pull.pullId, status: statusOf(pull) });
-      for (const review of await reads.readReviews(partition, pullId))
-        reviews.push({
-          prId: pullId,
-          reviewerId: review.reviewerId,
-          decision: review.verdict,
-          ...(review.dismissedReviewerId === null ? {} : { dismissedReviewerId: review.dismissedReviewerId })
-        });
+      const found = await reads.readReviews(partition, pullId);
+      for (const { seq, reviewerId, verdict: decision, dismissedReviewerId } of found) {
+        const dismissed = dismissedReviewerId === null ? {} : { dismissedReviewerId };
+        written.push({ seq, review: { prId: pullId, reviewerId, decision, ...dismissed } });
+      }
     }
     branches.push(prs);
   }
+  // 同一名审核者在几条变更请求上的结论以最后写下的为准：按平台的审核序号跨变更请求排好，才能交给规则
+  const reviews = written.sort((a, b) => a.seq - b.seq).map(({ review }) => review);
   const reviewers = [...new Set(reviews.map(review => review.reviewerId))].sort();
   const members = Object.fromEntries(
     [...(await context.members(reviewers)).values()].map(member => [member.userId, memberOf(member)])

@@ -476,15 +476,18 @@ export class PgWorkspaceLoader implements HookWorkspaceLoader {
     );
     for (const pull of pulls) this.state.prs[pull.pullId] = pullRequestOf(pull, sideRow(meta, pull.pullId, 'pull'));
   }
-  /** 这些 PR 的审核记录连同 `review_meta`，按平台的接受时间（同一 PR 里按序号）排好。 */
+  /** 这些 PR 的审核记录连同 `review_meta`，按写入的先后（平台的审核序号）排好：时刻在取锁之前记下，先后可以与写入的不同。 */
   private async reviewsOf(pullIds: readonly string[]) {
-    const reviews = [];
+    const written = [];
     for (const pullId of pullIds) {
       const meta = await this.admin.reviewMeta(this.partition, pullId);
       for (const review of await this.team.readReviews(this.partition, pullId))
-        reviews.push(reviewOf(pullId, review, sideRow(meta, String(review.seq), 'review')));
+        written.push({
+          seq: review.seq,
+          review: reviewOf(pullId, review, sideRow(meta, String(review.seq), 'review'))
+        });
     }
-    return reviews.sort((a, b) => a.at - b.at);
+    return written.sort((a, b) => a.seq - b.seq).map(({ review }) => review);
   }
   private async readThreads(where: string, params: unknown[]): Promise<void> {
     const found = await this.query<ThreadRowData>(

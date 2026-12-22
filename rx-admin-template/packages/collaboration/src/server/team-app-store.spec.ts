@@ -142,7 +142,7 @@ describe('内存：通知、审计、讨论与版本行（X27）', () => {
 });
 
 /** 一个装了 Admin 扩展与 Admin 存储的工作台，成员行照平台的成员表写进 Admin 的成员视图。 */
-async function adminDesk() {
+async function adminDesk(now?: () => number) {
   const database = new MemoryTeamDatabase<AdminCommandStore, AdminAppState>({
     extension: memoryAdminExtension(emptyAdminState())
   });
@@ -151,7 +151,8 @@ async function adminDesk() {
     extension: adminTeamExtension({ quota: { versions: 1000, storage: 10_000_000, share: 50, historyHint: 1000 } })
       .sideData,
     regenerateOnPush: true,
-    schema: teamSchemaOf(assetSchema)
+    schema: teamSchemaOf(assetSchema),
+    now
   });
   const root = await desk.open({
     stages: [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }],
@@ -284,6 +285,43 @@ describe('内存：钩子里用的加载器与写回', () => {
       expect(await loader.taskLineage('a')).toEqual(['a']);
       expect(await loader.taskLineage('gone')).toEqual([]);
       expect(await app.read().loader({ teamId: 'acme', appId: 'other' }).workbench()).toBe(false);
+    });
+  });
+
+  it('loader 读一条分支几条变更请求上的审核记录，按写入的先后排：建变更请求的先后、记下的时刻都不作数', async () => {
+    // 命令入口在取锁之前记下时刻，等锁的两条审核因此可以后写的记着更早的时刻；几台服务端的时钟也不会完全一致
+    let time = 9000;
+    const { desk, root } = await adminDesk(() => time);
+    const { head } = await reviewed(desk, root);
+    const { pull } = await desk.get<{ pull: { revision: number } }>(owner, 'pulls/pr-a');
+    await desk.post(owner, 'pulls/pr-a/close', { expectedRevision: pull.revision });
+    time = 1000;
+    const next = await desk.post<TeamSubmitResult>(owner, 'pulls/submit', {
+      pullId: 'pr-b',
+      sourceRef: 'tasks/a',
+      title: 'b',
+      expectedSourceHead: head
+    });
+    await desk.post<TeamReviewResult>(reviewer, 'pulls/pr-b/reviews', {
+      verdict: 'approve',
+      candidateId: next.candidate.candidateId,
+      expectedRevision: 0,
+      reason: ''
+    });
+    await desk.database.transaction(async (_store, app) => {
+      const loader = app.read().loader(deskPartition);
+      const read = [
+        () => loader.taskReviews(['a']),
+        () => loader.reviewsFor(['pr-a', 'pr-b']),
+        () => loader.reviewsFor(['pr-b', 'pr-a'])
+      ];
+      for (const reviews of read) {
+        await reviews();
+        expect(loader.state.reviews.map(review => [review.prId, review.decision, review.at])).toEqual([
+          ['pr-a', 'request_changes', 9000],
+          ['pr-b', 'approve', 1000]
+        ]);
+      }
     });
   });
 

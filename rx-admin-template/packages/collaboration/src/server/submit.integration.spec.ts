@@ -12,6 +12,7 @@ import { CollaborationRepository } from './repository.js';
 import { gather } from './scope.js';
 import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
 import { asMember, joinTeam, memberGeneration } from './team-members.testing.js';
+import { RaceBench, type PlatformOrder } from './team-race.testing.js';
 import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
@@ -532,8 +533,19 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     await sendBack('cr-a', await submit('cr-a'));
     await op({ type: 'pr_state', prId: 'cr-a', status: 'closed', expectedRevision: 0 });
     const candidateB = await submit('cr-b');
+    const bench = new RaceBench(pool, { teamId: seed.teamId, appId: seed.appId });
     return {
       reviewer,
+      source,
+      /** 平台的命令入口（挂着常设扩展）与 Admin 的命令入口 */
+      bench,
+      /** 经两个命令入口之一合并一条变更请求的当前合并预览 */
+      mergeThrough: async (entry: 'platform' | 'admin', prId: string) => {
+        const { candidate } = await bench.view(admin, prId);
+        const merge = { type: 'merge', prId, candidateId: candidate!.candidateId } as const;
+        return bench[entry](admin, { ...merge, expectedSource: source, expectedTarget: root });
+      },
+      rows,
       dismissA: () =>
         repository.operation(
           manager,
@@ -871,4 +883,41 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     );
     expect(detail.governance).toMatchObject({ lineageTooLong: true, blockers: [], requests: [] });
   }, 90000);
+
+  it.each(['platform', 'admin'] as const)(
+    '同一名审核者在一条分支两条变更请求上的意见按写入的先后算，不按建变更请求的先后与记下的时刻（ADMIN-US-262 AC#13；命令入口：%s）',
+    async entry => {
+      const { reviewer, source, bench, sendBackB, mergeThrough, rows } = await sentBackThenWithdrawn(`order-${entry}`);
+      await sendBackB();
+      const turn = async (prId: string, status: 'closed' | 'review') => {
+        const [{ revision }] = await rows<{ revision: number }>(
+          `SELECT revision FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
+          [prId]
+        );
+        await bench.admin(admin, { type: 'pr_state', prId, status, expectedRevision: revision });
+      };
+      await turn('cr-b', 'closed');
+      await turn('cr-a', 'review');
+      await expect(mergeThrough(entry, 'cr-a')).rejects.toThrow('存在未解除的退回修改');
+      const { candidate } = await bench.view(reviewer, 'cr-a');
+      const approval: PlatformOrder = {
+        type: 'review',
+        prId: 'cr-a',
+        candidateId: candidate!.candidateId,
+        expectedSource: source,
+        decision: 'approve',
+        reason: '',
+        expectedRevision: 1
+      };
+      await bench.platform(reviewer, approval);
+      // 命令入口在取锁之前记下时刻，几台服务端的时钟也不会完全一致：让最后写下的批准记着更早的时刻
+      await pool.query(
+        `UPDATE rx_team.reviews SET created_at = created_at - interval '1 hour'
+         WHERE team_id = $1 AND app_id = $2 AND verdict = 'approve'`,
+        [bench.partition.teamId, bench.partition.appId]
+      );
+      await expect(mergeThrough(entry, 'cr-a')).resolves.toBeDefined();
+    },
+    90000
+  );
 });
