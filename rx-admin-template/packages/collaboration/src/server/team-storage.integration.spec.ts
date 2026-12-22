@@ -1,10 +1,10 @@
-import { pgTeamBoundDatabase, TeamCommitError } from '@aiao/rx-plugin-team/server';
+import { pgTeamBoundDatabase, TeamCommitError, type TeamSqlExecutor } from '@aiao/rx-plugin-team/server';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import type { ChangeSet, Identity } from '../model.js';
+import type { ChangeSet, Identity, Notice } from '../model.js';
 import { stagesFor } from '../protection.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
@@ -15,9 +15,11 @@ import { noEffects } from './plan.js';
 import { defaultQuota } from './quota.js';
 import { adminTrunk, bootstrapDeployId, CollaborationRepository } from './repository.js';
 import { servicePasswordStatement, serviceRole } from './service-role.js';
-import { stateChanges } from './state-changes.js';
+import { stateChanges, type AuditEntry } from './state-changes.js';
 import { pgAdminAppStore, type AdminCommandStore, type TxScratch } from './team-app-store.js';
 import { adminBroadcastsOf, teamTopic, type BroadcastRow } from './team-broadcast.testing.js';
+import { writeInSteps, type AccruedUsage, type FinishWrites } from './team-finish-writes.js';
+import { noUsage } from './team-finish.js';
 import { joinTeam } from './team-members.testing.js';
 import { RaceBench, withPause, type AdminOrder, type PausePoint, type PlatformOrder } from './team-race.testing.js';
 import { teamSchemaOf } from './team-schema.js';
@@ -877,6 +879,229 @@ describe('钩子承担整条命令时用的 Admin 存储（构建计划 §3.3、
       signals: [{ event: 'changed', payload: { revision, ...signal } }]
     });
   });
+
+  describe('收尾的写合成一条语句（判据 C24）', () => {
+    const threadId = randomUUID();
+    /** 一条命令收尾要写的：加两个订阅者（一个已经订阅）、重新打开一条讨论、两条通知、两条审计、编辑者的份额与工作台的用量。 */
+    const finish = (patch: Partial<FinishWrites> = {}, accrued: Partial<AccruedUsage> = {}): FinishWrites => {
+      const audit = (action: string): AuditEntry => ({
+        event: {
+          id: randomUUID(),
+          actorId: editor.id,
+          action,
+          operationId: 'finish',
+          at: 7,
+          details: { prId: pullId }
+        },
+        prId: pullId,
+        threadId: null
+      });
+      return {
+        subscribers: [{ pullId, userIds: [reviewer.id, editor.id, noRead.id] }],
+        reopened: [threadId],
+        notices: [noticeTo(reviewer, 'change-request'), noticeTo(editor, 'change-request')],
+        audit: [audit('review'), audit('merge')],
+        accrued: {
+          versions: 1,
+          storage: 100,
+          members: { [editor.id]: { versions: 2, bytes: 30 } },
+          cap: null,
+          ...accrued
+        },
+        quota: { versions: null, storage: null },
+        nearAt: { versions: 1e9, storage: 1e12 },
+        nearLimit: usage => (usage.after.storage >= 0 ? [noticeTo(admin, 'quota-near-limit')] : []),
+        signal: nearLimit => ({
+          kinds: ['prs', 'notices', 'audit'],
+          prIds: [pullId],
+          noticeUserIds: [reviewer.id, ...nearLimit.map(notice => notice.userId)]
+        }),
+        ...patch
+      };
+    };
+    const noticeTo = ({ id }: Identity, kind: 'change-request' | 'quota-near-limit') =>
+      ({
+        id: randomUUID(),
+        userId: id,
+        prId: kind === 'change-request' ? pullId : null,
+        threadId: null,
+        candidateId: null,
+        read: false,
+        at: 7,
+        kind,
+        details: {}
+      }) as Notice;
+
+    /** 这个工作台此刻收尾写得到的各行（标识是随机的，不列）。 */
+    async function rowsOf(client: pg.PoolClient | pg.Pool) {
+      const read = async (sql: string) =>
+        (await client.query<Record<string, unknown>>(sql, [own.teamId, own.appId])).rows;
+      const scope = 'team_id = $1 AND app_id = $2';
+      return {
+        meta: await read(
+          `SELECT pull_id, revision, candidate_id, subscribers FROM admin_private.pull_meta WHERE ${scope} ORDER BY pull_id`
+        ),
+        threads: await read(`SELECT id, resolved, revision FROM admin_private.threads WHERE ${scope} ORDER BY id`),
+        notices: await read(
+          `SELECT user_id, pr_id, kind, at, details FROM admin_private.notifications WHERE ${scope} AND at = 7 ORDER BY seq`
+        ),
+        audit: await read(
+          `SELECT actor_id, action, pr_id, details - 'id' AS details, created_at FROM public.admin_audit
+           WHERE ${scope} AND details ->> 'operationId' = 'finish' ORDER BY seq`
+        ),
+        shares: await read(
+          `SELECT user_id, branch_versions, branch_bytes FROM admin_private.member_usage WHERE ${scope} ORDER BY user_id`
+        ),
+        version: await read(
+          `SELECT revision, audit_count, mainline_versions, storage_bytes FROM public.admin_workspace_versions WHERE ${scope}`
+        )
+      };
+    }
+    type Written = Awaited<ReturnType<typeof rowsOf>>;
+    /** 在一个最后回滚的事务里写（审计只有迁移所有者读得到，不用协作专用角色）：交回的结果、写下的各行与发了几条语句。 */
+    async function tried(write: (store: AdminCommandStore) => Promise<unknown>) {
+      const client = await db.pool.connect();
+      try {
+        await client.query('BEGIN');
+        const statements: string[] = [];
+        const sql: TeamSqlExecutor = {
+          query: (text, params) => {
+            statements.push(text);
+            return client.query(text, params as unknown[]);
+          }
+        };
+        const outcome = await write(pgAdminAppStore(sql)).catch((error: unknown) => (error as Error).message);
+        if (typeof outcome === 'string') return { outcome, rows: null, statements: statements.length };
+        return { outcome, rows: await rowsOf(client), statements: statements.length };
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    }
+
+    beforeAll(async () => {
+      await db.pool.query(
+        `INSERT INTO admin_private.threads (team_id, app_id, id, pr_id, candidate_id, required, resolved, resolved_candidate_id, revision)
+         SELECT team_id, app_id, $3, pull_id, candidate_id, true, true, candidate_id, 1
+         FROM admin_private.pull_meta WHERE team_id = $1 AND app_id = $2 AND pull_id = $4`,
+        [own.teamId, own.appId, threadId, pullId]
+      );
+    });
+
+    it('写下的与一样一样写的相同，只发一条；越过「接近上限」的线时另写通知再广播', async () => {
+      const before = await rowsOf(db.pool);
+      const { mainline_versions, storage_bytes } = before.version[0] as Record<string, string>;
+      const [versions, storage] = [Number(mainline_versions), Number(storage_bytes)];
+      const far = { versions: 1e9, storage: 1e12 };
+      const cases: readonly (readonly [name: string, writes: FinishWrites, statements: number])[] = [
+        ['全都有', finish(), 1],
+        ['只有版本行', finish({ subscribers: [], reopened: [], notices: [], audit: [] }, noUsage()), 1],
+        ['写入者还没有份额', finish({}, { members: { [viewer.id]: { versions: 1, bytes: 5 } } }), 1],
+        [
+          '恰好到上限',
+          finish({}, { cap: { ...far, storage: storage + 100, memberVersions: 1e6, memberBytes: 1e9 } }),
+          1
+        ],
+        ['存储越线', finish({ nearAt: { ...far, storage: storage + 100 } }), 3],
+        ['版本数越线', finish({ nearAt: { ...far, versions: versions + 0.5 } }), 3],
+        ['早已越线', finish({ nearAt: { ...far, storage } }), 1]
+      ];
+      for (const [name, writes, statements] of cases) {
+        // 一样一样写时由收尾按累加前后的用量判断要不要通知，这里换成与语句里同样的两条线
+        const near: FinishWrites['nearLimit'] = usage => {
+          const crossed = (['versions', 'storage'] as const).some(
+            item => usage.before[item] < writes.nearAt[item] && usage.after[item] >= writes.nearAt[item]
+          );
+          return crossed ? writes.nearLimit(usage) : [];
+        };
+        const stepwise = await tried(store => writeInSteps(store, own, { ...writes, nearLimit: near }));
+        const combined = await tried(store => store.writeFinish(own, writes));
+        expect(stepwise.outcome, name).toBeNull();
+        expect(combined, name).toEqual({ ...stepwise, statements });
+      }
+      expect(await rowsOf(db.pool)).toEqual(before);
+    });
+
+    it('累加之后越过配额：交回越过的那一项，与一样一样写的相同', async () => {
+      const { version, shares } = await rowsOf(db.pool);
+      const { storage_bytes } = version[0] as Record<string, string>;
+      const mine = shares.find(row => row['user_id'] === editor.id) as Record<string, string>;
+      const cap = { versions: 1e9, storage: 1e12, memberVersions: 1e6, memberBytes: 1e9 };
+      for (const [item, limits] of [
+        ['storage', { storage: Number(storage_bytes) + 99 }],
+        ['member-versions', { memberVersions: Number(mine['branch_versions']) + 1 }],
+        ['member-bytes', { memberBytes: Number(mine['branch_bytes']) + 29 }]
+      ] as const) {
+        const writes = finish({}, { cap: { ...cap, ...limits } });
+        const { outcome } = await tried(store => writeInSteps(store, own, writes));
+        expect(outcome).toMatchObject({ item });
+        expect((await tried(store => store.writeFinish(own, writes))).outcome).toEqual(outcome);
+      }
+    });
+
+    it('要改的行不在：按内部错误失败，不当成越过配额', async () => {
+      const gone = finish({ subscribers: [{ pullId: 'gone', userIds: [editor.id] }] });
+      expect((await tried(store => store.writeFinish(own, gone))).outcome).toBe(
+        'the finish wrote 0 of 1 rows: subscribed'
+      );
+      const lost = finish({ reopened: [threadId, 'gone'] });
+      expect((await tried(store => store.writeFinish(own, lost))).outcome).toBe(
+        'the finish wrote 1 of 2 rows: reopened'
+      );
+    });
+
+    it('两条收尾并发：后到的等在先到的手里，订阅者、份额、存储与修订号都按先到的提交之后的行计算，各广播一次', async () => {
+      const before = await rowsOf(db.pool);
+      const sent = new Set((await broadcasts()).map(row => row.id));
+      const alone = { reopened: [], notices: [], audit: [] };
+      const shares = { subscribers: [], ...alone };
+      // 先等在 pull_meta 上，再等在份额上，最后等在版本行上
+      const pairs: readonly (readonly [FinishWrites, FinishWrites])[] = [
+        [
+          finish({ ...alone, subscribers: [{ pullId, userIds: [reviewer.id] }] }),
+          finish({ ...alone, subscribers: [{ pullId, userIds: [reviewer.id, noRead.id] }] })
+        ],
+        [finish(shares), finish(shares)],
+        [finish(shares, { members: {} }), finish(shares, { members: {} })]
+      ];
+      for (const [first, second] of pairs)
+        expect(
+          await overlapped(
+            store => store.writeFinish(own, first),
+            store => store.writeFinish(own, second)
+          )
+        ).toBeNull();
+      const after = await rowsOf(db.pool);
+      const metaRow = ({ meta }: Written) => meta.find(row => row['pull_id'] === pullId) as { subscribers: string[] };
+      const known = metaRow(before).subscribers;
+      const joined = [reviewer.id, noRead.id].filter(id => !known.includes(id));
+      expect(metaRow(after)).toEqual({ ...metaRow(before), subscribers: [...known, ...joined] });
+      const mine = ({ shares: rows }: Written) => {
+        const row = rows.find(({ user_id }) => user_id === editor.id) as Record<string, string>;
+        return [Number(row['branch_versions']), Number(row['branch_bytes'])];
+      };
+      expect(mine(after)).toEqual([mine(before)[0] + 8, mine(before)[1] + 120]);
+      const counts = ({ version: [row] }: Written) => Object.values(row).map(Number);
+      const [revision, audited, versions, storage] = counts(before);
+      expect(counts(after)).toEqual([revision + 6, audited, versions + 6, storage + 600]);
+      const revisions = (await broadcasts()).filter(row => !sent.has(row.id)).map(row => row.payload['revision']);
+      expect(revisions.toSorted()).toEqual([1, 2, 3, 4, 5, 6].map(step => revision + step));
+    });
+
+    it('并发的收尾先提交、累加之后越过存储配额：后到的交回越过的那一项，什么都不写', async () => {
+      const { version } = await rowsOf(db.pool);
+      const { storage_bytes } = version[0] as Record<string, string>;
+      const shared = { subscribers: [], reopened: [], notices: [], audit: [] };
+      const cap = { versions: 1e9, storage: Number(storage_bytes) + 150, memberVersions: 1e6, memberBytes: 1e9 };
+      const missed = await overlapped(
+        store => store.writeFinish(own, finish(shared, { cap, members: {} })),
+        store => store.writeFinish(own, finish(shared, { cap, members: {} }))
+      );
+      expect(missed).toEqual({ item: 'storage', used: Number(storage_bytes) + 100, quota: cap.storage });
+      const after = await rowsOf(db.pool);
+      expect((after.version[0] as Record<string, string>)['storage_bytes']).toBe(String(Number(storage_bytes) + 100));
+    });
+  });
 });
 
 describe('删工作区：一并删这个分区的平台存储（team_cleanup）', () => {
@@ -1476,18 +1701,18 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
    * 已有的语句，要么说明为什么非多不可再改这里。同一种命令在这段生命周期里有几种走法，按最多的那一次写。
    */
   const statementLimits: Readonly<Record<string, number>> = {
-    upload: 71,
-    pr: 23,
-    submit: 37,
-    merge_branch: 72,
-    pr_state: 34,
-    candidate: 31,
-    review: 25,
-    dismiss: 25,
-    merge: 47,
-    approve_merge: 54,
-    auto_merge: 21,
-    policy: 18
+    upload: 67,
+    pr: 22,
+    submit: 35,
+    merge_branch: 69,
+    pr_state: 32,
+    candidate: 30,
+    review: 23,
+    dismiss: 24,
+    merge: 43,
+    approve_merge: 49,
+    auto_merge: 19,
+    policy: 16
   };
 
   it('每种走平台的命令一次尝试发出的语句不超过写明的条数，都没有重来', async () => {

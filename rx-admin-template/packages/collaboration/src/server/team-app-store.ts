@@ -42,6 +42,7 @@ import { commentOf, threadOf, type CommentRow, type TaskRow, type ThreadRow } fr
 import { parseSchemaManifest } from '../schema.js';
 import type { TeamCommand } from '../team-commands/families.js';
 import { taskRef } from '../team-commands/request.js';
+import { finishStatement, type FinishStatement, type WrittenRow } from './pg-finish-writes.js';
 import { lineageFactsSelect, type LineageRows } from './pg-lineage.js';
 import { SnapshotLoader, type SnapshotScope } from './pg-snapshot.js';
 import {
@@ -65,6 +66,7 @@ import { notifyNearLimit } from './quota.js';
 import { broadcastOf, type Broadcast } from './signal.js';
 import type { AuditEntry, ThreadComment, WorkspaceChanges } from './state-changes.js';
 import type { RefLock } from './store.js';
+import { writeInSteps, type FinishWrites } from './team-finish-writes.js';
 import {
   policyOf,
   pullRequestOf,
@@ -316,6 +318,16 @@ export interface AdminCommandStore extends AdminAppStore {
     partition: TeamCommitPartition,
     change: { readonly auditCount: number; readonly signal: Broadcast['changed'] }
   ): Promise<number>;
+  /**
+   * 收尾要写的 Admin 行（`team-finish.ts`）：与 {@link writeInSteps} 一样一样写的相同，PostgreSQL 上是一条语句；越过「接近上限」的线时另有
+   * 通知与广播各一条。必须是命令对 Admin 的最后一次写。
+   *
+   * @param partition - 分区
+   * @param writes - 要写的行
+   * @returns 写完为 `null`；并发的写入先提交、累加之后越过配额时是越过的那一项，这时整笔要回滚
+   * @throws Error 要改的行不在（内部错误）
+   */
+  writeFinish(partition: TeamCommitPartition, writes: FinishWrites): Promise<QuotaMiss | null>;
   /**
    * 这次尝试共用的暂存：同一个事务里只读与可写的存储交回同一个对象，下一次尝试是新的。
    *
@@ -1004,6 +1016,10 @@ class MemoryAdminStore implements AdminCommandStore {
     return revision + 1;
   }
 
+  writeFinish(partition: TeamCommitPartition, writes: FinishWrites) {
+    return writeInSteps(this, partition, writes);
+  }
+
   async putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta) {
     this.#state.candidateMeta[adminKey(partition, candidateId)] = structuredClone(meta);
   }
@@ -1450,6 +1466,25 @@ class PgAdminStore implements AdminCommandStore {
     return Number(row['revision']);
   }
 
+  async writeFinish(partition: TeamCommitPartition, writes: FinishWrites) {
+    const statement = finishStatement(partition, writes);
+    const { rows } = await this.#sql.query(statement.sql, statement.params);
+    const row = rows[0] as unknown as WrittenRow;
+    const missed = await this.finishMiss(partition, writes, statement, row);
+    if (missed !== null || !row.crossed) return missed;
+    const { quota, accrued } = writes;
+    const after = { versions: Number(row.versions), storage: Number(row.storage) };
+    const before = { versions: after.versions - accrued.versions, storage: after.storage - accrued.storage };
+    const notices = writes.nearLimit({ quota, before, after });
+    await this.insertNotifications(partition, notices);
+    await this.#sql.query('SELECT admin_private.broadcast($1, $2, $3::jsonb)', [
+      partition.teamId,
+      partition.appId,
+      JSON.stringify({ revision: Number(row.revision), ...writes.signal(notices) })
+    ]);
+    return null;
+  }
+
   async putCandidateMeta(partition: TeamCommitPartition, candidateId: string, meta: CandidateMeta) {
     await this.#sql.query(
       `INSERT INTO admin_private.candidate_meta (team_id, app_id, candidate_id, resolutions, conflicts, checks, changes, overrides)
@@ -1520,6 +1555,21 @@ class PgAdminStore implements AdminCommandStore {
 
   newId(): string {
     return uuidv7();
+  }
+
+  /** 收尾的一条语句没有写够：写入者的份额与存储越过配额时交回越过的那一项，别的行不在是内部错误；写够了为 `null`。 */
+  private async finishMiss(
+    partition: TeamCommitPartition,
+    { accrued: { members, cap } }: FinishWrites,
+    { expected }: FinishStatement,
+    { written, revision }: WrittenRow
+  ): Promise<QuotaMiss | null> {
+    const short = Object.keys(expected).find(name => written[name] !== expected[name]);
+    if (short === undefined) return revision === null ? this.storageMiss(partition, cap) : null;
+    if (!short.startsWith('shared_'))
+      throw new Error(`the finish wrote ${written[short]} of ${expected[short]} rows: ${short}`);
+    const [userId, mine] = Object.entries(members)[Number(short.slice('shared_'.length))];
+    return this.shareMiss(partition, { userId, versions: mine.versions }, cap);
   }
 
   /** 存储的条件累加没有命中：提交之后的存储与配额；没有上限时不会落空，版本行根本不在说明工作台没有初始化。 */

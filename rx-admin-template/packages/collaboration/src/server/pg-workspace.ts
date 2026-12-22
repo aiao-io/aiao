@@ -474,6 +474,18 @@ export class PgWorkspaceLoader implements HookWorkspaceLoader {
   }
 }
 
+/** 按列名把对象数组批量写入一张表的语句；`rows` 是那份 JSON 数组的参数，`suffix` 是条件与冲突处理等附加子句。 */
+function insertText(
+  table: string,
+  columns: readonly [name: string, type: string][],
+  rows: string,
+  suffix = ''
+): string {
+  const names = columns.map(([name]) => name);
+  return `INSERT INTO ${table}(team_id, app_id, ${names.join(', ')})
+     SELECT $1, $2, ${names.map(name => `x.${name}`).join(', ')}
+     FROM jsonb_to_recordset(${rows}::jsonb) AS x(${columns.map(([name, type]) => `${name} ${type}`).join(', ')})${suffix}`;
+}
 /** 按列名把对象数组批量写入一张表：一条 `INSERT ... SELECT FROM jsonb_to_recordset`，`suffix` 是冲突处理等附加子句。 */
 async function insertRows(
   client: TeamSqlExecutor,
@@ -484,13 +496,7 @@ async function insertRows(
   suffix = ''
 ): Promise<void> {
   if (!rows.length) return;
-  const names = columns.map(([name]) => name);
-  await client.query(
-    `INSERT INTO ${table}(team_id, app_id, ${names.join(', ')})
-     SELECT $1, $2, ${names.map(name => `x.${name}`).join(', ')}
-     FROM jsonb_to_recordset($3::jsonb) AS x(${columns.map(([name, type]) => `${name} ${type}`).join(', ')})${suffix}`,
-    [...scope, JSON.stringify(rows)]
-  );
+  await client.query(insertText(table, columns, '$3', suffix), [...scope, JSON.stringify(rows)]);
 }
 /** 按主键批量更新一张表的若干列：一条 `UPDATE ... FROM jsonb_to_recordset`。 */
 async function updateRows(
@@ -510,6 +516,44 @@ async function updateRows(
   );
 }
 
+const noticeRowColumns: [name: string, type: string][] = [
+  ['id', 'text'],
+  ['user_id', 'text'],
+  ['pr_id', 'text'],
+  ['thread_id', 'text'],
+  ['candidate_id', 'text'],
+  ['read', 'boolean'],
+  ['at', 'bigint'],
+  ['kind', 'text'],
+  ['details', 'jsonb']
+];
+/**
+ * 写通知的语句（`$1`、`$2` 是团队与应用），{@link insertNotices} 与收尾合成的一条（`pg-finish-writes.ts`）共用。
+ *
+ * @param rows - {@link noticeRows} 那份 JSON 数组的参数
+ * @param suffix - 接在后面的条件；没有时不给
+ * @returns 语句
+ */
+export const noticeInsert = (rows: string, suffix = ''): string =>
+  insertText('admin_private.notifications', noticeRowColumns, rows, suffix);
+/**
+ * 通知写成 {@link noticeInsert} 收的行。
+ *
+ * @param notices - 新通知
+ * @returns 各行
+ */
+export const noticeRows = (notices: readonly Notice[]) =>
+  notices.map(notice => ({
+    id: notice.id,
+    user_id: notice.userId,
+    pr_id: notice.prId,
+    thread_id: notice.threadId,
+    candidate_id: notice.candidateId,
+    read: notice.read,
+    at: notice.at,
+    kind: notice.kind,
+    details: notice.details
+  }));
 /**
  * 写通知（只新增），命令的写回与钩子的 `insertNotifications()` 共用。
  *
@@ -522,34 +566,39 @@ export async function insertNotices(
   scope: [teamId: string, appId: string],
   notices: readonly Notice[]
 ): Promise<void> {
-  await insertRows(
-    client,
-    scope,
-    'admin_private.notifications',
-    [
-      ['id', 'text'],
-      ['user_id', 'text'],
-      ['pr_id', 'text'],
-      ['thread_id', 'text'],
-      ['candidate_id', 'text'],
-      ['read', 'boolean'],
-      ['at', 'bigint'],
-      ['kind', 'text'],
-      ['details', 'jsonb']
-    ],
-    notices.map(notice => ({
-      id: notice.id,
-      user_id: notice.userId,
-      pr_id: notice.prId,
-      thread_id: notice.threadId,
-      candidate_id: notice.candidateId,
-      read: notice.read,
-      at: notice.at,
-      kind: notice.kind,
-      details: notice.details
-    }))
-  );
+  if (notices.length) await client.query(noticeInsert('$3'), [...scope, JSON.stringify(noticeRows(notices))]);
 }
+/**
+ * 写审计的语句（`$1`、`$2` 是团队与应用），{@link insertAuditEntries} 与收尾合成的一条（`pg-finish-writes.ts`）共用。
+ *
+ * @param rows - {@link auditRows} 那份 JSON 数组的参数
+ * @param after - 另加的条件（`AND …`）；没有时不给
+ * @returns 语句
+ */
+export const auditInsert = (rows: string, after = ''): string =>
+  `INSERT INTO public.admin_audit(team_id, app_id, id, actor_id, action, details, created_at, pr_id, thread_id)
+     SELECT $1, $2, x.id, x.actor_id, x.action, x.event, to_timestamp(x.at / 1000.0), x.pr_id, x.thread_id
+     FROM jsonb_to_recordset(${rows}::jsonb)
+       AS x(ord int, id text, actor_id text, action text, event jsonb, at double precision, pr_id text, thread_id text)
+     WHERE true${after}
+     ORDER BY x.ord`;
+/**
+ * 审计写成 {@link auditInsert} 收的行。
+ *
+ * @param entries - 新审计事件，按发生顺序
+ * @returns 各行
+ */
+export const auditRows = (entries: readonly AuditEntry[]) =>
+  entries.map((entry, ord) => ({
+    ord,
+    id: entry.event.id,
+    actor_id: entry.event.actorId,
+    action: entry.event.action,
+    event: entry.event,
+    at: entry.event.at,
+    pr_id: entry.prId,
+    thread_id: entry.threadId
+  }));
 /**
  * 写审计，命令的写回与钩子的 `insertAudit()` 共用。审计只追加：整条事件存进 details，另登记所属 PR 与线程供分页筛选；seq 由数据库按
  * 写入顺序生成。
@@ -563,29 +612,7 @@ export async function insertAuditEntries(
   scope: [teamId: string, appId: string],
   entries: readonly AuditEntry[]
 ): Promise<void> {
-  if (!entries.length) return;
-  await client.query(
-    `INSERT INTO public.admin_audit(team_id, app_id, id, actor_id, action, details, created_at, pr_id, thread_id)
-     SELECT $1, $2, x.id, x.actor_id, x.action, x.event, to_timestamp(x.at / 1000.0), x.pr_id, x.thread_id
-     FROM jsonb_to_recordset($3::jsonb)
-       AS x(ord int, id text, actor_id text, action text, event jsonb, at double precision, pr_id text, thread_id text)
-     ORDER BY x.ord`,
-    [
-      ...scope,
-      JSON.stringify(
-        entries.map((entry, ord) => ({
-          ord,
-          id: entry.event.id,
-          actor_id: entry.event.actorId,
-          action: entry.event.action,
-          event: entry.event,
-          at: entry.event.at,
-          pr_id: entry.prId,
-          thread_id: entry.threadId
-        }))
-      )
-    ]
-  );
+  if (entries.length) await client.query(auditInsert('$3'), [...scope, JSON.stringify(auditRows(entries))]);
 }
 
 const threadWrite: [string, string][] = [

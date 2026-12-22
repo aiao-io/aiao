@@ -21,6 +21,7 @@ import {
   type AdminAppState,
   type AdminCommandStore
 } from './team-app-store.js';
+import { noUsage } from './team-finish.js';
 import { teamSchemaOf } from './team-schema.js';
 import { deskMembers, deskPartition, TeamDesk } from './team-server.testing.js';
 import { sideDataExtension } from './team-side-data.testing.js';
@@ -643,6 +644,35 @@ describe('PostgreSQL：语句的形状与落空时的错误（X20、X27）', () 
     await expect(
       pgAdminAppStore(recording().sql).bumpVersion(deskPartition, { auditCount: 0, signal })
     ).rejects.toThrow('The workspace version of acme/admin is missing');
+  });
+
+  it('writeFinish 只发一条语句：没有的段不写进去，版本行排在最后、要等前面各段写够了才改；没有写够按内部错误失败', async () => {
+    const writes = {
+      subscribers: [{ pullId: 'a', userIds: ['u', 'v'] }],
+      reopened: [],
+      notices: [notice('n-1', owner)],
+      audit: [],
+      accrued: noUsage(),
+      quota: { versions: null, storage: null },
+      nearAt: { versions: 1, storage: 1 },
+      nearLimit: () => [],
+      signal: () => signal
+    };
+    const row = { written: { subscribed: 1, noticed: 1 }, revision: '8', versions: '0', storage: '0', crossed: false };
+    const hit = recording([['UPDATE public.admin_workspace_versions', [row]]]);
+    expect(await pgAdminAppStore(hit.sql).writeFinish(deskPartition, writes)).toBeNull();
+    expect(hit.statements).toHaveLength(1);
+    const { sql } = hit.statements[0];
+    expect(sql).toMatch(
+      /admin_private\.pull_meta[\s\S]*admin_private\.notifications[\s\S]*FROM subscribed\) = 1[\s\S]*admin_workspace_versions[\s\S]*FROM noticed\) = 1/
+    );
+    expect(sql).not.toMatch(/admin_private\.(threads|member_usage)|public\.admin_audit/);
+    const short = recording([
+      ['UPDATE public.admin_workspace_versions', [{ ...row, written: { subscribed: 1, noticed: 0 }, revision: null }]]
+    ]);
+    await expect(pgAdminAppStore(short.sql).writeFinish(deskPartition, writes)).rejects.toThrow(
+      'the finish wrote 0 of 1 rows: noticed'
+    );
   });
 
   it('loader 与 writer 绑在同一个执行器上：平台交给钩子的执行器就够用，只读的那一个读得到、引用锁与写都被拒', async () => {

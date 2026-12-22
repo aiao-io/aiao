@@ -31,12 +31,12 @@ import type {
   Identity,
   Notice,
   PullRequest,
-  QuotaLimits,
   QuotaSettings,
   Review,
   StoredCandidate,
   Workspace
 } from '../model.js';
+import { nearLimitRatio, quotaLimits } from '../quota-limits.js';
 import type { TeamCommand } from '../team-commands/families.js';
 import { taskRef } from '../team-commands/request.js';
 import { prFor, taskFor } from './access.js';
@@ -52,8 +52,11 @@ import { stateChanges } from './state-changes.js';
 import type { AdminAppStore, AdminCommandStore, QuotaMiss } from './team-app-store.js';
 import { adminRefusal, guarded } from './team-errors.js';
 import { candidatesOf, mergesOf, reviewsOf, stepsOf } from './team-events.js';
+import { accrue, type AccruedUsage, type FinishWrites } from './team-finish-writes.js';
 import { adminResolutionOf } from './team-keys.js';
 import { approveMergeSteps, autoMergeGuards, reviewGuards, stagesOf } from './team-rules.js';
+
+export type { AccruedUsage } from './team-finish-writes.js';
 
 /** 有收尾的命令：经平台引擎执行的十三种里去掉数据模式的登记（会话里一律拒绝，部署走 `schema-deploy.ts`）。 */
 export type FinishedCommand = Exclude<TeamCommand, { type: 'schema' }>;
@@ -630,17 +633,6 @@ function finishedResult(done: Done, command: FinishedCommand): Record<string, un
 // ———————————————————————————————————————— 平台的 afterCommand 里收尾 ————————————————————————————————————————
 
 /**
- * 一条命令里累下的用量：主干版本数、存储、各写入者的分支用量与推送通过配额判定时的上限。写附表时只记着，由收尾在最后按上限条件累加：
- * 版本行的锁因此只覆盖提交本身，取锁的先后也与 Admin 专属命令的写回相同（`pull_meta` → 写入者的份额 → 版本行）。
- */
-export interface AccruedUsage {
-  versions: number;
-  storage: number;
-  readonly members: Record<string, { versions: number; bytes: number }>;
-  cap: QuotaLimits | null;
-}
-
-/**
  * 还没累下用量的一份。
  *
  * @returns 新的一份，每条命令各用各的
@@ -734,60 +726,45 @@ function refuseMissed(missed: QuotaMiss | null): void {
  */
 export async function addAccrued(
   { app, partition }: { readonly app: Pick<AdminAppStore, 'addUsage'>; readonly partition: TeamCommitPartition },
-  { versions, storage, members, cap }: AccruedUsage
+  accrued: AccruedUsage
 ): Promise<void> {
-  for (const [userId, mine] of Object.entries(members))
-    refuseMissed(await app.addUsage(partition, { versions: 0, storage: 0 }, { userId, ...mine }, cap));
-  if (versions > 0 || storage > 0) refuseMissed(await app.addUsage(partition, { versions, storage }, null, cap));
+  refuseMissed(await accrue(app, partition, accrued));
 }
 
 /**
- * 累加这条命令的用量（{@link addAccrued}）。工作台的用量由这次累加越过 80% 时写「用量接近上限」，按版本行锁住之后读到的值与这次的增量判定，
- * 并发越线时只有越过的那一条写。
- *
- * @returns 写下的通知
+ * 收尾改了的 Admin 行：订阅者、讨论、通知与审计、用量，最后是版本行与广播（取锁的先后见 `team-finish-writes.ts`）。工作台的用量由这次累加越过 80%
+ * 时另写「用量接近上限」，按版本行锁住之后的值与这次的增量判定，并发越线时只有越过的那一条写。
  */
-async function accrueUsage(
-  { app, partition }: FinishContext,
-  { accrued, quota }: FinishInput,
-  next: Workspace,
-  env: Environment
-): Promise<Notice[]> {
-  const { versions, storage } = accrued;
-  await addAccrued({ app, partition }, accrued);
-  if (versions === 0 && storage === 0) return [];
-  const row = await app.workbench(partition);
-  if (row === null) throw new Error(`workbench ${partition.teamId}/${partition.appId} vanished during the command`);
-  const state = { ...next, usage: row.usage, quota: row.quota, notifications: [] as Notice[] };
-  const usage = { versions: row.usage.versions - versions, storage: row.usage.storage - storage };
-  notifyNearLimit(state, usage, quota, env);
-  await app.insertNotifications(partition, state.notifications);
-  return state.notifications;
-}
-
-/** 写回收尾改了的 Admin 行，按取锁的先后（X28）：订阅者（`pull_meta`）→ 讨论、通知与审计 → 用量 → 版本行与广播最后。 */
-async function saveFinish(
-  context: FinishContext,
-  input: FinishInput,
+function finishWritesOf(
+  { before, accrued, quota }: FinishInput,
   after: Workspace,
   next: Workspace,
   env: Environment
-): Promise<void> {
-  const { app, partition } = context;
+): FinishWrites {
   const changes = stateChanges(after, next);
-  for (const { id, subscribers } of changes.prs.updated)
-    for (const userId of subscribers.filter(item => !after.prs[id].subscribers.includes(item)))
-      await app.addSubscriber(partition, id, userId);
-  await app.reopenThreads(
-    partition,
-    changes.threads.updated.map(thread => thread.id)
-  );
-  await app.insertNotifications(partition, changes.notifications.created);
-  await app.insertAudit(partition, changes.audit);
-  const nearLimit = await accrueUsage(context, input, next, env);
-  const notifications = { ...changes.notifications, created: [...changes.notifications.created, ...nearLimit] };
-  const { changed } = broadcastOf(signalOf(input.before, after, { ...changes, notifications }));
-  await app.bumpVersion(partition, { auditCount: changes.audit.length, signal: changed });
+  const limits = quotaLimits(after, quota);
+  const added = ({ id, subscribers }: PullRequest) =>
+    subscribers.filter(userId => !after.prs[id].subscribers.includes(userId));
+  return {
+    subscribers: changes.prs.updated
+      .map(pr => ({ pullId: pr.id, userIds: added(pr) }))
+      .filter(({ userIds }) => userIds.length > 0),
+    reopened: changes.threads.updated.map(thread => thread.id),
+    notices: changes.notifications.created,
+    audit: changes.audit,
+    accrued,
+    quota: after.quota,
+    nearAt: { versions: limits.versions * nearLimitRatio, storage: limits.storage * nearLimitRatio },
+    nearLimit: usage => {
+      const state = { ...next, usage: usage.after, quota: usage.quota, notifications: [] as Notice[] };
+      notifyNearLimit(state, usage.before, quota, env);
+      return state.notifications;
+    },
+    signal: nearLimit => {
+      const notifications = { ...changes.notifications, created: [...changes.notifications.created, ...nearLimit] };
+      return broadcastOf(signalOf(before, after, { ...changes, notifications })).changed;
+    }
+  };
 }
 
 /**
@@ -844,6 +821,6 @@ export async function finishCommand(context: FinishContext, input: FinishInput):
   const settlement = { next, written, usage: after.usage, user, command, result, env, quota };
   settleNotices(settlement);
   settleAudit(settlement);
-  await saveFinish(context, input, after, next, env);
+  refuseMissed(await app.writeFinish(partition, finishWritesOf(input, after, next, env)));
   return { admin: structuredClone(storedResult(result)) as TeamJsonObject, fingerprint: input.fingerprint };
 }

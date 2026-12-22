@@ -27,6 +27,7 @@ import {
 import { commitBytes, defaultQuota } from './quota.js';
 import { adminKey, type AdminCommandStore } from './team-app-store.js';
 import { adminTeamExtension } from './team-extension.js';
+import { writeInSteps } from './team-finish-writes.js';
 import { adminCommandOf, settlingCopyOf, type AdminPullMeta, type FinishedCommand } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
 import { rulesOf } from './team-guards.js';
@@ -79,10 +80,15 @@ const writeOrder = [
   'insertNotifications',
   'bumpVersion'
 ];
-/** 把存储上的写按先后记进 `writes`，写审计（用量之前最后一项）时先放进 `racing`；存储的私有字段要绑在它自己身上。 */
+/**
+ * 把存储上的写按先后记进 `writes`，写审计（用量之前最后一项）时先放进 `racing`；存储的私有字段要绑在它自己身上。收尾的 `writeFinish()` 拆成它的
+ * 定义 {@link writeInSteps} 在这份存储上写，里面的每一样照样记着。
+ */
 const recorded = (app: AdminCommandStore, writes: string[], racing: () => Promise<unknown>): AdminCommandStore =>
   new Proxy(app, {
-    get: (target, name) => {
+    get: (target, name, recording: AdminCommandStore) => {
+      if (name === 'writeFinish')
+        return (...args: Parameters<AdminCommandStore['writeFinish']>) => writeInSteps(recording, ...args);
       const value: unknown = Reflect.get(target, name, target);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {

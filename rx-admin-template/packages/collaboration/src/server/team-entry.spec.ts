@@ -27,6 +27,7 @@ import { adminKey, type AdminCommandStore } from './team-app-store.js';
 import { adminEntry, type AdminEntryOptions } from './team-entry.testing.js';
 import { adminErrorOf, teamProblemTable } from './team-errors.js';
 import { adminTeamRules } from './team-extension.js';
+import { writeInSteps } from './team-finish-writes.js';
 import { storedListLimit, type FinishedCommand } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
@@ -104,7 +105,7 @@ const movedLoader = (app: AdminCommandStore, watched: Watched) => (partition: Te
   };
   return loader;
 };
-/** 扩展原样，另把 `afterCommand` 里的写按先后记下来。 */
+/** 扩展原样，另把 `afterCommand` 里的写按先后记下来；收尾的 `writeFinish()` 拆成它的定义 {@link writeInSteps}，里面的每一样照样记着。 */
 const watching =
   (watched: Watched) =>
   (extension: TeamServerExtension<AdminCommandStore>): TeamServerExtension<AdminCommandStore> => ({
@@ -112,7 +113,9 @@ const watching =
     afterCommand: async (context, event) => {
       await watched.race?.(context.app);
       const app = new Proxy(context.app, {
-        get: (target, name) => {
+        get: (target, name, recording: AdminCommandStore) => {
+          if (name === 'writeFinish')
+            return (...args: Parameters<AdminCommandStore['writeFinish']>) => writeInSteps(recording, ...args);
           if (name === 'pullIdsOf')
             return async (partition: TeamCommitPartition, ref: string) => [
               ...(await target.pullIdsOf(partition, ref)),
