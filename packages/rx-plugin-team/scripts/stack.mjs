@@ -206,7 +206,8 @@ async function runGroup(group, variables) {
     ],
     { cwd: packageRoot, stdio: 'inherit', env: { ...process.env, ...variables, TEAM_STACK_GROUP: group } }
   );
-  return new Promise(resolve => vitest.on('close', resolve));
+  // 被信号杀掉（内存不足、手工停掉）时退出码是 null：这一组没有跑完，按失败算
+  return new Promise(resolve => vitest.on('close', code => resolve(code ?? 1)));
 }
 
 let exitCode = 1;
