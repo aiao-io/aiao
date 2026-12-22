@@ -1395,6 +1395,7 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     await bench.platform(merger, { type: 'auto_merge', ...pr, enabled: false, expectedRevision: 5 });
     await bench.platform(reviewer, { ...review, ...(await seen('a')), decision: 'approve', expectedRevision: 2 });
     await bench.platform(merger, { type: 'merge', ...(await seen('a')), ...(await target()) });
+    const merging = commandsOf(bench).at(-1)!;
     // 一步送审之后批准并合并；不设审批阶段之后一键合并
     await submitted(bench, 'b');
     await bench.platform(merger, {
@@ -1431,8 +1432,12 @@ describe('并发与锁顺序：平台的命令入口挂着常设扩展，在真�
     expect(rows.map(row => row.action).toSorted()).toEqual(audited.toSorted());
     const commands = commandsOf(bench);
     expect(commands.length).toBeGreaterThan(audited.length);
+    const orders = commands.map(lockedInOrder);
+    // 每一把锁都有命令取过：平台的哪条语句换了写法，上面认不出来，只会从先后里悄悄少掉一项
+    const names = locks.map(([name]) => name);
+    expect(names.filter(name => orders.some(order => order.includes(name)))).toEqual(names);
+    expect(lockedInOrder(merging)).toEqual(['团队行', '成员行', '变更请求', '引用', 'pull_meta', '版本行']);
     for (const statements of commands) {
-      lockedInOrder(statements);
       const rest = statements.slice(statements.findIndex(sql => lastLock.test(sql)));
       expect(rest.filter(sql => !afterVersion.test(sql.trim()))).toEqual([]);
     }
