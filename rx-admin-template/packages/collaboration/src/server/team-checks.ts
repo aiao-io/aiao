@@ -4,21 +4,63 @@
  * 调用方，`team-side-data.ts` 与 `team-extension.ts`）是同一份算法。清单规则的结果只取决于候选相对主干头的增量与主干上受牵连的记录，存下的就是
  * 此刻的；注入的检查随部署的代码变，合并之前重算。
  */
+import type { TeamRecordKey } from '@aiao/rx-plugin-team';
 import type { TeamCommitPartition, TeamHookReads, TeamRecord, TeamRecordDelta } from '@aiao/rx-plugin-team/server';
 import { checkMerged, extensionChecksOf, type RecordCheck } from '../checks.js';
 import type { Check, DataRow, Records, SchemaManifest, Value } from '../model.js';
-import { isMissing, schemaModel, uniqueKey, type EntityModel, type RecordField } from '../schema.js';
+import { isMissing, schemaModel, uniqueKey, type EntityModel, type RecordField, type SchemaModel } from '../schema.js';
 import { adminRecordsOf, changedRecordsOf } from './team-keys.js';
 import { teamValueTypeOf } from './team-schema.js';
 
 /** 检查读得到的主干内容。 */
 type CheckReads = Pick<TeamHookReads, 'findRecords' | 'readRecords'>;
 
+/** 几行记录在一个唯一字段上的取值，以唯一键（{@link uniqueKey}）为键。 */
+interface UniqueLookup {
+  readonly entity: EntityModel;
+  readonly field: RecordField;
+  readonly values: Map<string, Value>;
+}
+
+/** 几行记录要的跨记录数据（{@link needsOf}）。 */
+interface RowNeeds {
+  /** 每个实体的每个唯一字段一项 */
+  readonly unique: readonly UniqueLookup[];
+  /** 关联的目标记录，同一条只出现一次 */
+  readonly targets: readonly TeamRecordKey[];
+}
+
+/** 几行记录各有取值的唯一字段与单值关联：按实体与字段并在一起，一次读完。 */
+function needsOf(model: SchemaModel, rows: readonly DataRow[]): RowNeeds {
+  const unique = new Map<string, UniqueLookup>();
+  const targets = new Map<string, TeamRecordKey>();
+  const collect = (entity: EntityModel, field: RecordField, value: Value) => {
+    if (field.descriptor.unique) {
+      const where = JSON.stringify([entity.entity, field.name]);
+      const lookup = unique.get(where) ?? { entity, field, values: new Map<string, Value>() };
+      unique.set(where, lookup);
+      lookup.values.set(uniqueKey(entity.entity, field, value), value);
+    }
+    const target = field.target === undefined ? undefined : model.entity(field.target);
+    if (target === undefined || typeof value !== 'string' || targets.has(value)) return;
+    targets.set(value, { namespace: target.namespace, entity: target.entity, entityId: value });
+  };
+  for (const row of rows) {
+    const entity = model.entity(row.entity);
+    if (entity === undefined) continue;
+    for (const field of entity.fields.filter(item => !isMissing(row.fields[item.name])))
+      collect(entity, field, row.fields[field.name]);
+  }
+  return { unique: [...unique.values()], targets: [...targets.values()] };
+}
+
 /**
  * 清单规则的检查（`checks.ts` 的 `checkMerged()`）：改动过的记录取候选结果，跨记录的检查经平台分两轮读主干（同阶段 C 之前的
  * `merge-inputs.ts`）：
  * 1. 改动过的记录取值涉及的唯一键（持有者读整行，都是受牵连的记录）与关联目标，引用了改动记录的记录（也是受牵连的记录）；
  * 2. 受牵连的记录自己的唯一键（只要持有者）与关联目标——`checkMerged()` 连同它们一起检查，缺了哪个都是内部错误。
+ *
+ * 每一轮按实体与字段一次读完：读取次数只与清单里的字段数有关，与改动了多少条记录无关（一次改一万条也是这几次）。
  */
 async function manifestChecks(
   reads: CheckReads,
@@ -41,37 +83,43 @@ async function manifestChecks(
       if (suspect) suspects.add(record.entityId);
     }
   };
-  /** 唯一键在主干里的持有者；`suspect` 时持有者整行读进来、算受牵连的记录。读过的键不再读。 */
-  const loadHolders = async (entity: EntityModel, field: RecordField, value: Value, suspect: boolean) => {
-    const key = uniqueKey(entity.entity, field, value);
-    if (Object.hasOwn(holders, key)) return;
-    const found = await reads.findRecords(partition, entity, field.name, [value], teamValueTypeOf(field));
-    holders[key] = found.map(record => record.entityId).sort();
+  /** 唯一键在主干里的持有者，读过的键不再读；`suspect` 时持有者整行读进来、算受牵连的记录。 */
+  const loadHolders = async ({ entity, field, values }: UniqueLookup, suspect: boolean) => {
+    const wanted = [...values].filter(([key]) => !Object.hasOwn(holders, key));
+    if (!wanted.length) return;
+    const found = await reads.findRecords(
+      partition,
+      entity,
+      field.name,
+      wanted.map(([, value]) => value),
+      teamValueTypeOf(field)
+    );
+    // 平台与清单归一取值的规则相同：读回来的每一条都落在要找的某个键上
+    const byKey = Map.groupBy(found, record => uniqueKey(entity.entity, field, record.fields[field.name] as Value));
+    for (const key of byKey.keys())
+      if (!values.has(key)) throw new Error(`the trunk answered a unique key nobody asked for: ${key}`);
+    for (const [key] of wanted) holders[key] = (byKey.get(key) ?? []).map(record => record.entityId).sort();
     if (suspect) relate(found, true);
   };
-  /** 一行要的跨记录数据：唯一键的持有者与关联目标（读过的、改动过的不再读）。 */
-  const preload = async (row: DataRow, suspect: boolean) => {
-    const entity = model.entity(row.entity);
-    for (const field of entity?.fields ?? []) {
-      const value = row.fields[field.name];
-      if (entity === undefined || isMissing(value)) continue;
-      if (field.descriptor.unique) await loadHolders(entity, field, value, suspect);
-      const target = field.target === undefined ? undefined : model.entity(field.target);
-      if (target === undefined || typeof value !== 'string' || known.has(value)) continue;
-      known.add(value);
-      relate(
-        await reads.readRecords(partition, [{ namespace: target.namespace, entity: target.entity, entityId: value }]),
-        false
-      );
-    }
+  /** 几行要的跨记录数据：唯一键的持有者与关联目标（读过的、改动过的不再读）。 */
+  const preload = async (rows: readonly DataRow[], suspect: boolean) => {
+    const { unique, targets } = needsOf(model, rows);
+    for (const lookup of unique) await loadHolders(lookup, suspect);
+    const missing = targets.filter(({ entityId }) => !known.has(entityId));
+    if (!missing.length) return;
+    for (const { entityId } of missing) known.add(entityId);
+    relate(await reads.readRecords(partition, missing), false);
   };
-  for (const row of Object.values(merged)) await preload(row, true);
+  await preload(Object.values(merged), true);
   const changedEntities = new Set([...after, ...delta.deletes].map(record => record.entity));
   for (const entity of model.entities)
     for (const field of entity.fields.filter(item => item.target !== undefined && changedEntities.has(item.target)))
       relate(await reads.findRecords(partition, entity, field.name, [...touched]), true);
   // 第二轮：受牵连的记录自己的唯一键与关联目标
-  for (const id of [...suspects]) await preload(related[id], false);
+  await preload(
+    [...suspects].map(id => related[id]),
+    false
+  );
   return checkMerged(schema, {
     touched: [...touched].sort(),
     merged,

@@ -430,6 +430,40 @@ describe('candidates and merges are stored as changes relative to the target', (
     await merge(workspace, 'seed');
     return { workspace, records };
   }
+  it('checking a preview reads the unique keys and the related records of each entity at once, however many records changed', async () => {
+    const reads = async (count: number) => {
+      const many = (name: string, row: (index: number) => DataRow): Records =>
+        Object.fromEntries(Array.from({ length: count }, (_, index) => [`${name}${index}`, row(index)]));
+      const asset = (name: string, categoryId: string): DataRow => ({ entity: 'Asset', fields: { name, categoryId } });
+      const workspace = await open();
+      const shared: Records = {
+        ...many('renamed', index => category(`Renamed ${index}`)),
+        ...many('kept', index => category(`Kept ${index}`)),
+        ...many('owned', index => asset(`Desk ${index}`, `renamed${index}`))
+      };
+      await started(workspace, 'seed', [shared]);
+      await merge(workspace, 'seed');
+      // 改名的分类各查一个唯一键、引用它们的资产都受牵连；新的资产各引用一个没改过的分类；同名的新分类让没改过的那一个受牵连
+      const changed: Records = {
+        ...shared,
+        ...many('renamed', index => category(`Again ${index}`)),
+        ...many('added', index => asset(`Chair ${index}`, `kept${index}`)),
+        ...many('twin', index => category(`Kept ${index}`))
+      };
+      await started(workspace, 'edit', [changed]);
+      const calls = storeCalls(workspace);
+      const expectedSource = workspace.state.tasks['edit'].head;
+      const submit = { type: 'submit', id: 'pr-edit', taskId: 'edit', title: 'edit', description: '', expectedSource };
+      const { candidateId } = await act(workspace, submit);
+      const { checks } = workspace.state.candidates[String(candidateId)];
+      return { calls: readsOf(calls).calls, checks };
+    };
+    const one = await reads(1);
+    const many = await reads(12);
+    expect(one.checks).toMatchObject([{ recordId: 'twin0', field: 'name', message: '名称必须唯一' }]);
+    expect(many.checks).toHaveLength(12);
+    expect(many.calls).toEqual(one.calls);
+  });
   it('keeps only the changed records in a candidate, in the merge commit and in the shared rows', async () => {
     const { workspace, records } = await populated(1000);
     const edited: Records = { ...records };
