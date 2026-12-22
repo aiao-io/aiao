@@ -11,7 +11,7 @@ import type { Pool } from 'pg';
 import { unavailable, unavailableReason } from './availability.js';
 import { attempts, commandTransaction, retried, type CommandTransactionOptions } from './repository.js';
 import { RetryCommand } from './scope.js';
-import { pgAdminAppStore, type AdminAppStore } from './team-app-store.js';
+import { freshScratch, pgAdminAppStore, type AdminCommandStore } from './team-app-store.js';
 import { adminRefusal, teamUnavailableReason } from './team-errors.js';
 
 /** {@link adminTeamDatabase} 的选项：事务的时限、连接断开时的上报与尝试次数，都默认同 Admin 的命令入口。 */
@@ -56,7 +56,8 @@ function platformError(error: unknown): unknown {
  *
  * @remarks
  * 事务体（平台的一条命令连同扩展的钩子）可能执行几次：每次都是新的连接、新的平台存储与 Admin 存储，钩子不得把一次尝试里的东西留到
- * 下一次，也不得在事务之外产生副作用。
+ * 下一次，也不得在事务之外产生副作用。平台每次要只读或可写的 Admin 存储都新建一个；一次尝试里它们共用一份暂存（`scratch()`），
+ * `beforePullCommand` 的守卫读到的状态 `afterCommand` 因此接着用。
  *
  * 交出的 `unavailable` 详情都是 `{ reason, sqlstate }`：`reason` 是 Admin 的暂时不可用原因（`availability.ts`），`sqlstate` 是数据库或
  * 套接字给的错误码，没有为 `null`。只有 `reason` 每次都认得，转成 Admin 错误时用它，不从 `sqlstate` 反推。
@@ -75,14 +76,20 @@ function platformError(error: unknown): unknown {
  * });
  * ```
  */
-export function adminTeamDatabase(pool: Pool, options: AdminTeamDatabaseOptions = {}): TeamPullDatabase<AdminAppStore> {
+export function adminTeamDatabase(
+  pool: Pool,
+  options: AdminTeamDatabaseOptions = {}
+): TeamPullDatabase<AdminCommandStore> {
   return {
     transaction: work =>
       retried(
         () =>
           commandTransaction(
             pool,
-            client => pgTeamBoundDatabase(client, sql => pgAdminAppStore(sql)).transaction(work),
+            client => {
+              const scratch = freshScratch();
+              return pgTeamBoundDatabase(client, sql => pgAdminAppStore(sql, scratch)).transaction(work);
+            },
             options
           ),
         options.attempts ?? attempts,

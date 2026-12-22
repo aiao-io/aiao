@@ -162,7 +162,12 @@ export interface TxScratch {
   rules: RuleState | null;
 }
 
-const freshScratch = (): TxScratch => ({ before: null, rules: null });
+/**
+ * 一份空的暂存：每次尝试建一份，只读与可写的存储都交进它（`team-database.ts`）。
+ *
+ * @returns 新的暂存
+ */
+export const freshScratch = (): TxScratch => ({ before: null, rules: null });
 
 /**
  * 钩子承担整条命令时用的 Admin 存储（ADMIN-US-290 阶段 E2，构建计划 §3.3、X20、X27）：在 {@link AdminAppStore} 之上加引擎用的加载器与

@@ -17,8 +17,9 @@ import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exch
 import { EventEmitter } from 'node:events';
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
+import type { Workspace } from '../model.js';
 import { RetryCommand } from './scope.js';
-import type { AdminAppStore } from './team-app-store.js';
+import type { AdminAppStore, TxScratch } from './team-app-store.js';
 import { adminTeamDatabase } from './team-database.js';
 import { priceUnit } from './team-server.testing.js';
 
@@ -179,6 +180,26 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
     });
     expect(result).toEqual({ trunk: 'trunk-3' });
     expect(new Set(seen).size).toBe(6);
+  });
+
+  it('一次尝试一份暂存：只读与可写的存储交回同一个（守卫读到的状态，收尾接着用）；重试另起一份，看不到上一次留下的', async () => {
+    const { pool } = fakePool((sql, connection) => {
+      if (!isTrunkRead(sql)) return undefined;
+      if (connection.index < 2) throw pgError('40P01');
+      return [{ trunk: 'shared' }];
+    });
+    const seen: TxScratch[] = [];
+    await adminTeamDatabase(pool).transaction(async (store, app) => {
+      const scratch = app.read().scratch();
+      expect(scratch).toEqual({ before: null, rules: null });
+      scratch.before = { teamId: 'team' } as Workspace;
+      expect(app.write().scratch()).toBe(scratch);
+      expect(app.read().scratch()).toBe(scratch);
+      seen.push(scratch);
+      await store.readTrunk(partition);
+    });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).not.toBe(seen[0]);
   });
 
   it('平台一步里的死锁用尽四次：平台的 unavailable 补上原因（带 40P01）', async () => {
