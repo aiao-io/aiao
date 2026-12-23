@@ -77,7 +77,21 @@ The standard toolbar, query builder, grouping, keyboard navigation and table wor
 Add `remote` when the server filters and pages the records. `records` then holds the rows fetched so far, and the list shows them as they are.
 
 ```typescript
-const source: EntityListDataSource = {
+import type { EntityListDataSource, FilterQuery } from '@aiao/rx-model';
+
+/** What the application knows about the pages fetched so far. */
+interface UserPages {
+  records: EntityListDataSource['records'];
+  loading: boolean;
+  error?: string;
+  hasMore: boolean;
+  loadingMore: boolean;
+  fetchFirstPage(query: FilterQuery): void;
+  fetchNextPage(): void;
+}
+
+/** Call it again after each change and publish the result as the new snapshot. */
+export const userListSource = (pages: UserPages): EntityListDataSource => ({
   displayName: 'Users',
   fields: [
     { name: 'email', displayName: 'Email', type: 'string' },
@@ -94,11 +108,16 @@ const source: EntityListDataSource = {
     { name: 'status', displayName: 'Status', type: 'enum', enum: ['active', 'disabled'], operators: ['='] }
   ],
   flatFilter: true,
-  records,
-  loading,
-  error,
-  remote: { hasMore, loadingMore, load: query => fetchFirstPage(query), loadMore: () => fetchNextPage() }
-};
+  records: pages.records,
+  loading: pages.loading,
+  error: pages.error,
+  remote: {
+    hasMore: pages.hasMore,
+    loadingMore: pages.loadingMore,
+    load: query => pages.fetchFirstPage(query),
+    loadMore: () => pages.fetchNextPage()
+  }
+});
 ```
 
 - `load(query)` runs once with the initial filter when the list appears, then again when the filter changes or the user refreshes. Responses can arrive out of order, so keep only the latest one. Publishing a new snapshot never triggers a fetch.

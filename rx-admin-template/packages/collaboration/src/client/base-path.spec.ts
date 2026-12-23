@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { routerPath, setBasePath, siteHref } from './base-path.js';
+import { routerPath, setBasePath, siteHref, trimTrailingSlashes } from './base-path.js';
 
 afterEach(() => setBasePath('/'));
 
@@ -49,5 +49,25 @@ describe('应用所在的子路径', () => {
           .map(line => `${name}: ${line}`)
       );
     expect(missed).toEqual([]);
+  });
+});
+
+describe('去末尾斜杠不回溯（CodeQL js/polynomial-redos）', () => {
+  // 回溯式正则（`/\/+$/`）在三万个斜杠后跟一个别的字符上要一秒多；循环是线性的，几毫秒
+  const slashes = '/'.repeat(30_000);
+
+  it('trimTrailingSlashes 去掉全部末尾斜杠，中间与开头的不动', () => {
+    expect(trimTrailingSlashes('/pulls///')).toBe('/pulls');
+    expect(trimTrailingSlashes('/a//b/')).toBe('/a//b');
+    expect(trimTrailingSlashes('/')).toBe('');
+    expect(trimTrailingSlashes('')).toBe('');
+    expect(trimTrailingSlashes(`${slashes}x`)).toBe(`${slashes}x`);
+    expect(trimTrailingSlashes(`x${slashes}`)).toBe('x');
+  });
+
+  it('登记子路径时在长串斜杠上线性返回', () => {
+    const started = performance.now();
+    setBasePath(`/a${slashes}x`);
+    expect(performance.now() - started).toBeLessThan(300);
   });
 });

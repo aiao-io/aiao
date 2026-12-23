@@ -31,7 +31,7 @@ import { roleLabel } from '../roles.js';
 import { systemFieldOf } from '../schema.js';
 import { attentionCard } from './attention-card.js';
 import type { AttentionAction, AttentionItem } from './attention.js';
-import { routerPath, siteHref } from './base-path.js';
+import { routerPath, siteHref, trimTrailingSlashes } from './base-path.js';
 import { changeRequestPath, changeRequestsPath } from './change-request-path.js';
 import type { CollaborationController } from './controller.js';
 import {
@@ -102,7 +102,7 @@ import { pushSummary } from './push-records.js';
 import { recordListSearch } from './record-filter.js';
 import { mirrorMoveConfirm, mirrorMoveName, openReloadDialog } from './repair-dialog.js';
 import { takeGotoPush } from './sign-out-confirm.js';
-import { trimTrailingSlashes, workbenchPath } from './space-directory.js';
+import { workbenchPath } from './space-directory.js';
 import { focusOpenForm } from './space-leave.js';
 import { staleReminder } from './stale-reminder.js';
 import { syncActionName, type MobileSignal } from './sync-group.js';
