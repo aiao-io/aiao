@@ -131,7 +131,7 @@ pnpm nx run admin-collaboration:pack
 | `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                           |
 | `./messages`      | 界面词条                                                                                                                                                                  |
 | `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                          |
-| `./server`        | 命令服务的装配、安装与核对。命令 `rx-admin-collaboration`（安装等一次性任务）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
+| `./server`        | 命令服务的装配、安装与核对。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
 | `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                       |
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
@@ -147,8 +147,8 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 
 程序里对应 `installAdmin(connection, { mode: 'host' })` 与 `verifyInstallSet(connection, { mode: 'host' })`。与默认方式的不同：
 
-- 平台的日志同步 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级，没装齐就停止；安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。
-- 只装团队 SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本。
+- 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级，没装齐就停止；安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。
+- 只装 `rx_team` SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本。
 - 核对按 `supabase/install-baseline-host.json`，只看协作包自己的对象。宿主可以在 `rx_team` 的表上挂自己的触发器，名字不要以 `admin_` 开头。
 - 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
 
@@ -239,7 +239,7 @@ setInvitationsEnabled(false);
 ADMIN_OWNER_DATABASE_URL=… ADMIN_TEAM_ID=… ADMIN_MEMBER_USER_ID=… ADMIN_MEMBER_ROLE=editor pnpm exec rx-admin-collaboration --add-member
 ```
 
-`ADMIN_MEMBER_ROLE` 是 `admin`、`merger`、`editor`、`reviewer`、`viewer` 之一。已经是这个角色时什么都不做，是别的角色时拒绝，到成员页改。审计里执行者显示为「部署方」，可选的 `ADMIN_RELEASE_ID` 写明是哪次发布。宿主自己的 SQL 也可以直接调用 `admin_private.add_member(团队, 账号, 权限, 运行标识)`。
+`ADMIN_MEMBER_ROLE` 是 `admin`、`merger`、`editor`、`reviewer`、`viewer` 之一。已经是这个角色时什么都不做，是别的角色时拒绝，到成员页改。审计里执行者显示为「部署方」，可选的 `ADMIN_RELEASE_ID` 写明是哪次发布。宿主自己的 SQL 也可以直接调用 `admin_private.add_member(p_team_id, p_user_id, p_permissions, p_run_id)`。
 
 ## 状态与事务
 
