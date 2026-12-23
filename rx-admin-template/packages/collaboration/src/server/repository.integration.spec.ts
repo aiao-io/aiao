@@ -3200,7 +3200,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         status: 'upgraded',
         schemaVersion
       });
-      const edited = { ...computers('每年盘点', '2026-12-24T00:00:00.000Z', admin.id), p1: project('Apollo') };
+      const edited: Records = { ...computers('每年盘点', '2026-12-24T00:00:00.000Z', admin.id), p1: project('Apollo') };
       await land('edit', imported, edited);
       const { rows } = await pool.query(
         'SELECT entity_id, fields FROM rx_team.records WHERE team_id = $1 AND app_id = $2 ORDER BY entity_id',
