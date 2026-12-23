@@ -139,6 +139,7 @@ export class OperatorRegistry {
    * @returns 适用的操作符数组
    */
   getForField(field: FieldMetadata): OperatorDefinition[] {
+    if (field.operators) return field.operators.flatMap(key => this.operators.get(key) ?? []);
     const operators = this.getForType(field.type);
 
     // 如果字段可空，添加 null/notNull 操作符

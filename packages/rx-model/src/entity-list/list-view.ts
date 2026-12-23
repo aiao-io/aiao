@@ -56,7 +56,7 @@ export function getListViewFields(columns: readonly ColumnDefine[]): ListViewFie
       return {
         field,
         title: typeof column.title === 'string' ? column.title : field,
-        sortable: SYSTEM_FIELDS.has(field) || SCALAR_TYPES.has(propertyType ?? '')
+        sortable: column.sort !== false && (SYSTEM_FIELDS.has(field) || SCALAR_TYPES.has(propertyType ?? ''))
       };
     });
 }
@@ -99,18 +99,25 @@ export function buildListViewRecords(records: EntityTableRecord[], state: ListVi
   return field ? records.map(record => ({ ...record, [field]: record[field] ?? null })) : records;
 }
 
-/** 构造可折叠分组及已加载记录计数，不将当前页计数冒充全量统计。 */
+/**
+ * 构造冻结列与可折叠分组；分组标题是已加载记录计数，不将当前页计数冒充全量统计。
+ *
+ * @remarks 不分组时不给 `groupBy`：VTable 把空数组也当成在分组，行序号会全部变成 0。
+ * 右侧只冻结操作列；没有操作列时不冻结，否则最后一列数据会盖住前面的列。
+ */
 export function buildListViewTableOptions(
   state: ListViewState,
   columns: readonly ColumnDefine[],
   i18n?: ModelI18n
 ): Partial<ListTableConstructorOptions> {
   const field = state.groupBy;
-  if (!field) return { groupBy: [] };
+  const rightFrozenColCount = columns.some(item => item.field === 'actions') ? 1 : 0;
+  if (!field) return { rightFrozenColCount };
   const column = columns.find(item => item.field === field);
   const title = typeof column?.title === 'string' ? column.title : field;
   const formatter = column?.fieldFormat as ((record: EntityTableRecord) => unknown) | undefined;
   return {
+    rightFrozenColCount,
     groupBy: [field],
     hierarchyExpandLevel: 2,
     groupTitleFieldFormat: (group: Record<string, unknown>): string => {

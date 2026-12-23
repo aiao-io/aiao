@@ -10,6 +10,7 @@ import {
   buildListViewRecords,
   buildListViewTableOptions,
   commitRowMove,
+  countInvalidRules,
   createEntityDirtyTracker,
   createListViewState,
   createRepositoryListController,
@@ -25,6 +26,7 @@ import {
   parsePropertyColumnValue,
   projectEntityList,
   readOnlyEntityListSource,
+  sameSourceColumns,
   sourceListColumns,
   structuralEqual,
   updateSourceRows,
@@ -77,6 +79,7 @@ import {
   LucideFunnel as Funnel,
   LucideDynamicIcon,
   LucideRedo2 as Redo2,
+  LucideRefreshCw as Refresh,
   LucideUndo2 as Undo2,
   LucideX as X
 } from '@lucide/angular';
@@ -249,6 +252,8 @@ export class EntityListComponent implements OnDestroy {
     const source = this.dataSource();
     return source && this.readOnly() ? readOnlyEntityListSource(source) : source;
   });
+  /** 列只随列用到的部分变：取下一页时宿主会发布新快照，列定义沿用原来的（US-551）。 */
+  readonly #columnSource = computed(() => this.#source(), { equal: sameSourceColumns });
   readonly #injector = inject(Injector);
   readonly #dialog = inject(Dialog);
   readonly #errorHandler = inject(ErrorHandler);
@@ -404,6 +409,7 @@ export class EntityListComponent implements OnDestroy {
   protected readonly Redo2 = Redo2;
   protected readonly Funnel = Funnel;
   protected readonly X = X;
+  protected readonly Refresh = Refresh;
   protected readonly viewState = linkedSignal(() => {
     this.#entityKey();
     return createListViewState();
@@ -435,7 +441,7 @@ export class EntityListComponent implements OnDestroy {
     return records;
   });
   protected readonly baseTableColumns = computed<ColumnsDefine>(() => {
-    const source = this.#source();
+    const source = this.#columnSource();
     if (source) return sourceListColumns(source, this.modelI18n);
     // 未注册实体无元数据可派生，不给删除
     const base = this.#columnsCache().get(this.#entityKey()) ?? [
@@ -457,6 +463,7 @@ export class EntityListComponent implements OnDestroy {
   );
 
   protected readonly loadMore = computed(() => {
+    if (this.isRemote()) return () => this.#loadMoreRemote();
     const list = this.#list();
     return this.#entityCls() ? () => list.loadMore() : undefined;
   });
@@ -548,6 +555,22 @@ export class EntityListComponent implements OnDestroy {
   /** 渲染新建表单中可编辑关联字段的扩展操作。 */
   readonly relationFieldAction = input<TemplateRef<RelationFieldActionContext>>();
 
+  // ── Remote source (US-551) ────────────────────────────────────────────
+  /** 由服务端查询和分页的数据源 */
+  readonly remote = computed(() => this.#source()?.remote);
+  readonly isRemote = computed(() => this.remote() !== undefined);
+  /** 能不能刷新：服务端查询按当前条件重取，完整投影由宿主重取。 */
+  readonly canRefresh = computed(() => this.isRemote() || !!this.#source()?.refresh);
+  /** 最近一次取数失败的说明 */
+  readonly sourceError = computed(() => this.#source()?.error);
+  /** 已加载或总数；首次加载中、一行都没取到就失败时没有数可报。 */
+  readonly remoteCount = computed(() => {
+    const remote = this.remote();
+    const count = this.filteredCount();
+    if (!remote || this.isInitialLoading() || (this.sourceError() && count === 0)) return '';
+    return this.t(remote.hasMore ? 'list.remote.loaded' : 'list.remote.total', { count });
+  });
+
   // ── Reactive state ────────────────────────────────────────────────────
   readonly filterQuery: WritableSignal<FilterQuery> = linkedSignal(() => {
     this.namespace();
@@ -614,8 +637,8 @@ export class EntityListComponent implements OnDestroy {
     return this.#listSnapshot().loading && this.#instances().length === 0;
   });
 
-  readonly isLoadingMore = computed(
-    () => !this.#source() && this.#listSnapshot().loading && this.#instances().length > 0
+  readonly isLoadingMore = computed(() =>
+    this.#source() ? !!this.remote()?.loadingMore : this.#listSnapshot().loading && this.#instances().length > 0
   );
 
   readonly undoCount = computed(() =>
@@ -641,13 +664,15 @@ export class EntityListComponent implements OnDestroy {
 
   readonly queryBuilderFields = computed<FieldMetadata[]>(() => {
     const source = this.#source();
-    if (source) return [...source.fields];
+    if (source) return [...(source.filterFields ?? source.fields)];
     const cls = this.#entityCls();
     if (!cls) return [];
     return organizeFields(
       extractFieldsFromMetadata(localizeEntityMetadata(getEntityMetadata(cls), this.modelI18n), this.#modelInfoMap())
     );
   });
+
+  readonly isFilterFlat = computed(() => !!this.#source()?.flatFilter);
 
   readonly createFormFieldConfigs = computed<FormFieldConfig[]>(() => {
     const cls = this.#entityCls();
@@ -729,6 +754,12 @@ export class EntityListComponent implements OnDestroy {
       if (!parsed) return;
       this.pendingQuery.set(parsed);
       this.filterQuery.set(parsed);
+    });
+
+    // 条件交给服务端：只随条件与是否服务端查询重取，宿主发布新快照不触发（US-551）
+    effect(() => {
+      this.filterQuery();
+      if (this.isRemote()) untracked(() => this.refreshSource());
     });
 
     let previousEntityKey: string | undefined;
@@ -815,7 +846,7 @@ export class EntityListComponent implements OnDestroy {
 
   onValidationChange(result: ValidationResult): void {
     this.pendingQueryValid.set(result.valid);
-    this.pendingErrorCount.set(result.valid ? 0 : Math.max(1, result.errors?.length ?? 0));
+    this.pendingErrorCount.set(countInvalidRules(result));
   }
 
   onCellChanged(event: CellChangeEvent): void {
@@ -853,8 +884,11 @@ export class EntityListComponent implements OnDestroy {
     if (event.name === 'view-action') {
       this.viewEntity.emit(event.record);
       const source = this.#source();
-      if (source) return source.view(String(event.record['id']));
-      this.#openViewDialog(event.record);
+      if (!source) return this.#openViewDialog(event.record);
+      const closed = source.view?.(String(event.record['id']));
+      if (!closed) return;
+      await closed;
+      this.queryTable()?.restoreRowFocus();
       return;
     }
     if (event.name !== 'delete-action') return;
@@ -1037,6 +1071,19 @@ export class EntityListComponent implements OnDestroy {
     });
   }
 
+  /** 从头取：服务端查询带上当前条件，完整投影由宿主重取。 */
+  refreshSource(): void {
+    const remote = this.remote();
+    if (remote) remote.load(this.filterQuery());
+    else this.#source()?.refresh?.();
+  }
+
+  /** 失败后重试：服务端查询已有行就接着取下一页，其余从头取。 */
+  retrySource(): void {
+    if (this.isRemote() && this.filteredCount() > 0) this.#loadMoreRemote();
+    else this.refreshSource();
+  }
+
   /** 应用列表视图配置；排序与分组随之同步给列表控制器。 */
   onViewSettingsChange(value: ListViewState): void {
     this.viewState.set(value);
@@ -1078,6 +1125,11 @@ export class EntityListComponent implements OnDestroy {
   /** 关联候选：当前实体（自关联）读列表控制器的记录，其余读各自的活查询 */
   #candidateRecords(key: string, list: InfiniteScrollingList<EntityType>): readonly unknown[] {
     return key === this.#entityKey() && !this.#source() ? this.#instances() : list.value();
+  }
+
+  #loadMoreRemote(): void {
+    const remote = this.remote();
+    if (remote?.hasMore && !remote.loadingMore) remote.loadMore();
   }
 
   #showSaveToast(): void {

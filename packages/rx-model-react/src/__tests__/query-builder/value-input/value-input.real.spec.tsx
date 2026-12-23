@@ -51,6 +51,16 @@ describe('ValueInput（真实组件）', () => {
     return 'unknown';
   }
 
+  it('枚举值按显示名列出，没有显示名的照原样（US-551）', () => {
+    const labels = { on: '正常' };
+    const multiple = render(
+      <ValueInput operator='in' enumLabels={labels} enumOptions={['on', 'off']} value={['on', 'off']} />
+    );
+    expect(multiple.container.textContent).toContain('正常, off');
+    const single = render(<ValueInput enumLabels={labels} enumOptions={['on']} value='on' />);
+    expect(single.container.textContent).toContain('正常');
+  });
+
   it('按 fieldType + operator 推导输入形态', () => {
     expect(inputKind(renderInput({ fieldType: 'string' }))).toBe('text');
     expect(inputKind(renderInput({ fieldType: 'number' }))).toBe('number');

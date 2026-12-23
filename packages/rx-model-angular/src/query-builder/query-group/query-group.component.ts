@@ -123,28 +123,30 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
         [class]="depth() === 0 ? 'bg-base-100 sticky top-0 z-10 py-1' : ''"
         data-rx-group-toolbar
       >
-        <div class="join">
-          <button
-            class="btn btn-xs join-item"
-            [class.btn-ghost]="group().combinator !== 'and'"
-            [class.btn-primary]="group().combinator === 'and'"
-            (action)="toggleCombinator('and')"
-            type="button"
-            uiButton
-          >
-            AND
-          </button>
-          <button
-            class="btn btn-xs join-item"
-            [class.btn-ghost]="group().combinator !== 'or'"
-            [class.btn-primary]="group().combinator === 'or'"
-            (action)="toggleCombinator('or')"
-            type="button"
-            uiButton
-          >
-            OR
-          </button>
-        </div>
+        @if (!flat()) {
+          <div class="join">
+            <button
+              class="btn btn-xs join-item"
+              [class.btn-ghost]="group().combinator !== 'and'"
+              [class.btn-primary]="group().combinator === 'and'"
+              (action)="toggleCombinator('and')"
+              type="button"
+              uiButton
+            >
+              AND
+            </button>
+            <button
+              class="btn btn-xs join-item"
+              [class.btn-ghost]="group().combinator !== 'or'"
+              [class.btn-primary]="group().combinator === 'or'"
+              (action)="toggleCombinator('or')"
+              type="button"
+              uiButton
+            >
+              OR
+            </button>
+          </div>
+        }
 
         @if (allowCollapse()) {
           <button
@@ -182,18 +184,20 @@ export function calculateDropMode(clientY: number, rect: DOMRect, isGroup: boole
             此前用条件渲染，按钮到达上限就直接消失、页面上零解释文案，
             用户不知道是「不支持」还是「用错了」（US-210 AC#3 要求「可达上限；超过提示」）。
           -->
-          <button
-            class="btn btn-ghost btn-xs"
-            [disabled]="!canAddGroup()"
-            [title]="canAddGroup() ? null : nestingLimitHint()"
-            (action)="onAddGroup()"
-            type="button"
-            uiButton
-          >
-            {{ t('text.4431aae209') }}
-          </button>
-          @if (!canAddGroup()) {
-            <span class="text-base-content/50 text-xs" role="status">{{ nestingLimitHint() }}</span>
+          @if (!flat()) {
+            <button
+              class="btn btn-ghost btn-xs"
+              [disabled]="!canAddGroup()"
+              [title]="canAddGroup() ? null : nestingLimitHint()"
+              (action)="onAddGroup()"
+              type="button"
+              uiButton
+            >
+              {{ t('text.4431aae209') }}
+            </button>
+            @if (!canAddGroup()) {
+              <span class="text-base-content/50 text-xs" role="status">{{ nestingLimitHint() }}</span>
+            }
           }
 
           @if (depth() > 0) {
@@ -380,6 +384,8 @@ export class QueryGroupComponent {
   readonly dragDropHandler = input<QueryDragDropHandler>();
   /** 是否允许展开/收起组（默认开启） */
   readonly allowCollapse = input<boolean>(true);
+  /** 平铺条件：只用「且」连接、不分组，不显示且 / 或切换与添加分组 */
+  readonly flat = input<boolean>(false);
 
   readonly addRule = output<{ parentId: string; rule: Omit<UIRule, 'id'> }>();
   readonly addGroup = output<string>();

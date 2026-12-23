@@ -6,15 +6,49 @@ import type { FieldMetadata } from '../query-builder/models/query-builder-state.
 import { buildListViewOrderBy, type ListViewState } from './list-view.js';
 import type { FilterQuery } from './types.js';
 
+/**
+ * 由服务端查询和分页的数据源（US-551）。
+ *
+ * @remarks
+ * 给出时 `records` 是按当前条件已经取到的行，列表原样显示：筛选条件交给 `load`，不在内存里再筛；
+ * 也不提供排序与分组，只排已取到的行会让人误以为排的是全部。
+ */
+export interface EntityListRemote {
+  /** 还有没取到的行。为真时计数写「已加载」，触底继续取；为假时计数是总数。 */
+  readonly hasMore: boolean;
+  /** 正在取下一页。首次加载与换条件重取用数据源的 `loading`。 */
+  readonly loadingMore: boolean;
+  /**
+   * 按条件从头取。列表显示时以初始条件调用一次，之后条件变化、点刷新或重试首页时再调用。
+   * 先后两次的结果可能乱序到达，宿主只采用最后一次的。
+   */
+  readonly load: (query: FilterQuery) => void;
+  /** 触底或重试时取下一页；`hasMore` 为假或正在取时不会调用。 */
+  readonly loadMore: () => void;
+}
+
 /** 独立实体列表数据源。宿主以新快照发布投影和权限，命令始终由宿主执行。 */
 export interface EntityListDataSource {
   /** 实体标题。 */
   readonly displayName: string;
-  /** 按默认顺序公开的字段，查询构造器与表格共用。 */
+  /** 按默认顺序公开的字段；没有 `filterFields` 时查询构造器也用它。 */
   readonly fields: readonly FieldMetadata[];
+  /** 查询构造器的字段，用于能查的与显示的不是同一组时（US-551）。 */
+  readonly filterFields?: readonly FieldMetadata[];
+  /**
+   * 筛选条件平铺（US-551）：只用「且」连接、不分组，同一字段的同一操作符只能出现一次。
+   * 服务端以具名参数接收条件时用，保证界面给出的条件都表达得出来。
+   */
+  readonly flatFilter?: boolean;
+  /** 服务端查询与分页；不给时 `records` 是完整的本机投影。 */
+  readonly remote?: EntityListRemote;
+  /** 重新取一次完整的投影，给出时工具栏有刷新（US-551）；有 `remote` 时列表自己按当前条件重取，不用给。 */
+  readonly refresh?: () => void;
+  /** 最近一次取数失败的说明，连同「重试」显示在列表顶部（US-551）；成功或重取后由宿主清掉。 */
+  readonly error?: string;
   /** 首次加载中，显示表头和加载提示，暂不显示空态。 */
   readonly loading?: boolean;
-  /** 完整的本机投影，按默认顺序排列。 */
+  /** 完整的本机投影，按默认顺序排列；有 `remote` 时是已经取到的行。 */
   readonly records: readonly (EntityTableRecord & { readonly id: string })[];
   /** 仅改变单元格展示，查询和排序仍使用原始值。 */
   readonly formatters?: Readonly<Record<string, (value: unknown) => string>>;
@@ -24,8 +58,11 @@ export interface EntityListDataSource {
   readonly canEdit?: (id: string) => boolean;
   /** 按行决定能否删除。 */
   readonly canDelete?: (id: string) => boolean;
-  /** 打开业务详情。 */
-  readonly view: (id: string) => void;
+  /**
+   * 打开业务详情；不给时行内没有查看入口。
+   * 返回 Promise 时，它在详情关闭后完成，列表随即把焦点放回这一行。
+   */
+  readonly view?: (id: string) => void | Promise<void>;
   /** 打开新增表单。 */
   readonly create?: () => void;
   /** 写入一行的字段补丁。 */
@@ -42,6 +79,9 @@ export interface EntityListDataSource {
 }
 
 const writable = (source: EntityListDataSource, id: string) => !!source.update && !!source.canEdit?.(id);
+
+const fieldOptions = (labels: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(labels).map(([value, label]) => [value, { label }]));
 
 /**
  * 外部只读（US-542）下的数据源：去掉新增、写入与删除，其余原样保留。
@@ -62,7 +102,9 @@ export function sourceListColumns(source: EntityListDataSource, i18n?: ModelI18n
       type: field.type,
       enumValues: field.enum?.map(String),
       nullable: field.nullable,
-      readonly: !source.update || !source.editable?.includes(field.name)
+      options: field.enumLabels && fieldOptions(field.enumLabels),
+      readonly: !source.update || !source.editable?.includes(field.name),
+      sort: !source.remote
     });
     const format = source.formatters?.[field.name];
     if (format)
@@ -70,28 +112,47 @@ export function sourceListColumns(source: EntityListDataSource, i18n?: ModelI18n
         record[field.name] == null ? '' : format(record[field.name]);
     return column;
   });
+  if (!source.view && !source.remove) return columns;
   columns.push(
     actionsColumn(
       modelText('common.actions', undefined, i18n),
       modelText('common.delete', undefined, i18n),
       row => !!source.remove && !!source.canDelete?.(String(row['id'])),
-      modelText('common.view', undefined, i18n)
+      source.view && modelText('common.view', undefined, i18n)
     )
   );
   return columns;
 }
 
-/** 在完整投影上分别应用固定条件和用户条件，保留各自的组合逻辑。 */
+/** 列定义用到的数据源成员；其余的（行、加载状态、筛选）变化时列不变。 */
+const COLUMN_KEYS = ['fields', 'formatters', 'editable', 'update', 'remove', 'canDelete', 'view'] as const;
+
+/**
+ * 两份快照生成的表格列是否相同。
+ *
+ * @remarks 每取一页宿主都会发布新快照；列没变就沿用原来的列定义，表格不用重建列，手动调过的列宽和滚动位置都保留。
+ */
+export function sameSourceColumns(
+  previous: EntityListDataSource | undefined,
+  next: EntityListDataSource | undefined
+): boolean {
+  if (!previous || !next) return previous === next;
+  return !previous.remote === !next.remote && COLUMN_KEYS.every(key => previous[key] === next[key]);
+}
+
+/** 在完整投影上分别应用固定条件和用户条件，保留各自的组合逻辑；服务端查询的行原样返回。 */
 export function projectEntityList(
   source: EntityListDataSource,
   view: ListViewState,
   query?: FilterQuery,
   fixed?: FilterQuery
 ): EntityTableRecord[] {
+  const project = (row: EntityListDataSource['records'][number]) => ({ ...row, _readonly: !writable(source, row.id) });
+  if (source.remote) return source.records.map(project);
   const filters = [fixed, query].filter(filter => filter?.rules.length);
   const rows = source.records
     .filter(row => filters.every(filter => isEntityMatchWhere(row, filter as RuleGroup<Record<string, unknown>>)))
-    .map(row => ({ ...row, _readonly: !writable(source, row.id) }));
+    .map(project);
   return view.groupBy || view.sorts.length ? calculateOrderBy(rows, buildListViewOrderBy(view, undefined)) : rows;
 }
 

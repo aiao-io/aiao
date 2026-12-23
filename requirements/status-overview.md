@@ -10,10 +10,10 @@
 | :------------- | :--- |
 | ✅ Done        | 181  |
 | 🚧 In Progress | 1    |
-| 👀 In Review   | 2    |
+| 👀 In Review   | 3    |
 | 📝 Backlog     | 16   |
 | 🚫 Blocked     | 0    |
-| **合计**       | 200  |
+| **合计**       | 201  |
 
 统计只包含带 story frontmatter 的文件。辅助证据和无故事文件的候选不计数；同编号的辅助文件不算另一条故事。
 Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关闭而自动通过。当前可开工条件见 roadmap 与各故事的阶段表。
@@ -22,9 +22,10 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 
-## 待评审（2 条）
+## 待评审（3 条）
 
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
+- [US-551 三端 EntityList 的数据源支持服务端查询与分页](stories/domain/US-551-entity-list-remote-source.md)：未通过 AC#8（1/8）
 - [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#7（1/7）
 
 ## 阻塞（0 条）
@@ -187,6 +188,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-548 实体表单、查询构造器与表格编辑器的输入控件换成 ui-sdk：日期、时间、数字、颜色](stories/domain/US-548-model-inputs-ui-sdk.md)
 - ✅ [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](stories/domain/US-549-admin-shell-ui-sdk.md)
 - ✅ [US-550 三端 EntityList 接入独立数据库的模型数据源](stories/domain/US-550-entity-list-data-source.md)
+- 👀 [US-551 三端 EntityList 的数据源支持服务端查询与分页](stories/domain/US-551-entity-list-remote-source.md)
 
 ### [任务看板领域模型](epics/epic-011-task-board-domain-model.md)
 

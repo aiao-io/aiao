@@ -256,6 +256,24 @@ export class ValidationService {
   }
 
   /**
+   * 校验平铺条件：同一字段的同一操作符只能出现一次，重复的那几条各报一处错误（US-551）
+   */
+  validateFlat(group: ValidationGroupInput, fields: Map<string, FieldMetadata>): ValidationResult {
+    const seen = new Set<string>();
+    const errors = group.rules.filter(isValidationRule).flatMap((rule): ValidationError[] => {
+      const condition = `${rule.field as string} ${rule.operator}`;
+      if (!seen.has(condition)) {
+        seen.add(condition);
+        return [];
+      }
+      const name = fields.get(rule.field as string)?.displayName ?? (rule.field as string);
+      const message = modelText('filter.duplicate', { p0: name }, this.i18n);
+      return [{ field: rule.field as string, rule: 'duplicate', message, ruleId: rule.id }];
+    });
+    return { valid: errors.length === 0, errors: errors.length > 0 ? errors : undefined };
+  }
+
+  /**
    * 注册自定义校验规则
    */
   registerRule(rule: ValidationRule): void {

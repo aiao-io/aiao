@@ -29,7 +29,8 @@ describe('列表视图配置', () => {
     const state: ListViewState = createListViewState();
     expect(applyListViewColumns(columns, state)).toEqual(columns);
     expect(buildListViewOrderBy(state, undefined)).toEqual([{ field: 'id', sort: 'desc' }]);
-    expect(buildListViewTableOptions(state, columns).groupBy).toEqual([]);
+    // 空数组也会被 VTable 当成在分组，行序号全部变成 0，所以不分组时连键都不给
+    expect(buildListViewTableOptions(state, columns)).not.toHaveProperty('groupBy');
   });
 
   it('配置字段显隐与顺序，选择列保持最前、操作列保持最后', () => {
@@ -144,5 +145,14 @@ describe('列表视图配置', () => {
     expect(moveListViewItem(items, 0, -1)).toEqual(items);
     expect(moveListViewItem(items, 2, 1)).toEqual(items);
     expect(items).toEqual(['a', 'b', 'c']);
+  });
+
+  it('右侧只冻结操作列，没有操作列时不冻结（US-551）', () => {
+    const data = [{ field: 'title', title: '标题' }] as ColumnDefine[];
+    const withActions = [...data, { field: 'actions', title: '操作' }] as ColumnDefine[];
+    const grouped = { ...createListViewState(), groupBy: 'title' };
+    expect(buildListViewTableOptions(createListViewState(), data).rightFrozenColCount).toBe(0);
+    expect(buildListViewTableOptions(createListViewState(), withActions).rightFrozenColCount).toBe(1);
+    expect(buildListViewTableOptions(grouped, withActions).rightFrozenColCount).toBe(1);
   });
 });
