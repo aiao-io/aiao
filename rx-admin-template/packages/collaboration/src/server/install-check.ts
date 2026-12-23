@@ -1,8 +1,8 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { roleIds, rolePresets } from '../roles.js';
 import type { InstallConnection } from './install.js';
+import { packageFiles } from './package-files.js';
 
 /**
  * 安装集核对（ADMIN-US-281 AC#2、AC#5、AC#6、AC#9，ADMIN-US-290 AC#1），取代原来「public 里 AiaoRX 的对象只有授权函数」的核对。
@@ -1002,19 +1002,9 @@ export async function captureTeamStorage(connection: InstallConnection): Promise
   };
 }
 
-/** 基线文件 `supabase/install-baseline.json`：从本模块所在目录向上逐级查找（源码与编译产物都能找到）。 */
-export async function installBaselineFile(
-  from: string = path.dirname(fileURLToPath(import.meta.url))
-): Promise<string> {
-  for (let current = from; ; current = path.dirname(current)) {
-    const candidate = path.join(current, 'supabase', 'install-baseline.json');
-    try {
-      if ((await stat(candidate)).isFile()) return candidate;
-    } catch {
-      // 继续向上找
-    }
-    if (path.dirname(current) === current) throw new Error(`Cannot find supabase/install-baseline.json above ${from}`);
-  }
+/** 基线文件 `supabase/install-baseline.json`，只在协作包自己的文件里找（{@link packageFiles}）。 */
+export async function installBaselineFile(from?: string): Promise<string> {
+  return path.join((await packageFiles(from)).supabase, 'install-baseline.json');
 }
 
 /** 读取登记的基线。 */

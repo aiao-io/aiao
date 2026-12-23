@@ -25,17 +25,6 @@ afterEach(async () => {
 });
 
 describe('迁移目录', () => {
-  it('从起点逐级向上找 supabase/migrations：源码与编译产物的位置都能找到同一个目录', async () => {
-    const { root, directory } = await migrations({});
-    const nested = path.join(root, 'packages', 'collaboration', 'dist', 'server', 'server');
-    await mkdir(nested, { recursive: true });
-    expect(await migrationsDirectory(nested)).toBe(directory);
-    expect(await migrationsDirectory(root)).toBe(directory);
-  });
-  it('一直找到文件系统根也没有时抛错，错误里带着起点，便于部署排障', async () => {
-    const lonely = await scratch();
-    await expect(migrationsDirectory(lonely)).rejects.toThrow(`Cannot find supabase/migrations above ${lonely}`);
-  });
   it('不带参数时找到产品自己的迁移目录', async () => {
     const product = fileURLToPath(new URL('../../../../supabase/migrations', import.meta.url));
     expect(await migrationsDirectory()).toBe(path.normalize(product));

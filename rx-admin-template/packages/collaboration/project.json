@@ -68,6 +68,18 @@
         "command": "node scripts/build-edge.mjs"
       }
     },
+    "pack": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": false,
+      "options": {
+        "cwd": "rx-admin-template/packages/collaboration",
+        "command": "node scripts/pack.mjs"
+      },
+      "metadata": {
+        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口与安装数据库用的 SQL），不发布 npm；用法见 README「装进别的仓库」"
+      }
+    },
     "build-validation-page": {
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],

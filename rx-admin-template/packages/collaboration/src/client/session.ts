@@ -1,5 +1,11 @@
 import type { AiaoRxIdentity } from '@aiao/rx';
-import { SupabaseSession, SupabaseSessionError, type SupabaseSessionSnapshot } from '@aiao/rx-adapter-supabase/session';
+import {
+  SupabaseSession,
+  SupabaseSessionError,
+  type SupabaseSessionOptions,
+  type SupabaseSessionSnapshot,
+  type SupabaseSignInAction
+} from '@aiao/rx-adapter-supabase/session';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Subscription } from 'rxjs';
 import { CollaborationError, demand, type Identity } from '../model.js';
@@ -69,6 +75,22 @@ function verifyFailure(error: unknown): CollaborationError {
   return new CollaborationError('unavailable', '登录失败，请稍后重试', { sessionCode: error.code });
 }
 
+/** {@link AuthSession} 的选项，都可以不给。 */
+export interface AuthSessionOptions {
+  /** 读取公开配置；默认经协作命令入口的 `${base}/config` 读取。 */
+  readonly loadConfig?: () => Promise<AuthConfig>;
+  /**
+   * 建 Supabase 客户端；默认由会话层建。登录由宿主的 SDK 统一管理（例如平台统一登录）时传入它建的客户端，页面里因此始终只有一个。
+   * 收到的第三个参数是会话层要求的选项（本机会话的存储键等），应原样采用。
+   */
+  readonly createClient?: SupabaseSessionOptions['createClient'];
+  /**
+   * 锁定一个账号在此设备上的工作台副本（{@link TaskLedger.lock}）：冷启动没有确认出本机记下的账号时调用；默认锁 `localStorage` 里的
+   * 本机分支记录。
+   */
+  readonly lockCopies?: (userId: string) => void;
+}
+
 /**
  * 应用的全局登录会话（ADMIN-US-201）：邮箱验证码登录、会话恢复与退出，整个应用共用一个。
  *
@@ -93,6 +115,9 @@ export class AuthSession extends EventTarget {
   private identityState = 'none';
   /** 退出前的检查（编辑界面还有没保存的输入等），任一抛错即拒绝退出；由平台会话层在退出前执行。 */
   private readonly guards = new Set<() => void>();
+  private readonly loadConfig: () => Promise<AuthConfig>;
+  private readonly lockCopies: (userId: string) => void;
+  private readonly createClient: AuthSessionOptions['createClient'];
   /** 登录相关的最近一条提示（验证码已发送、验证码错误等），登录页显示它。 */
   message = '';
   messageTone: MessageTone = 'info';
@@ -126,21 +151,23 @@ export class AuthSession extends EventTarget {
 
   /**
    * @param base 协作 HTTP 接口的路径前缀（公开配置从 `${base}/config` 读取）。
-   * @param loadConfig 读取公开配置；默认经协作命令入口读取。
-   * @param lockCopies 锁定一个账号在此设备上的工作台副本（{@link TaskLedger.lock}）：冷启动没有确认出本机记下的账号时调用；默认锁
-   *   `localStorage` 里的本机分支记录。
+   * @param options 公开配置的来源、客户端的建法与本机副本的锁定方式，见 {@link AuthSessionOptions}。
    */
   constructor(
     readonly base: string,
-    private readonly loadConfig: () => Promise<AuthConfig> = () =>
-      new CollaborationApi(
-        base,
-        async () => '',
-        () => 0
-      ).config(),
-    private readonly lockCopies: (userId: string) => void = userId => new TaskLedger(localStorage).lock(userId)
+    options: AuthSessionOptions = {}
   ) {
     super();
+    this.loadConfig =
+      options.loadConfig ??
+      (() =>
+        new CollaborationApi(
+          base,
+          async () => '',
+          () => 0
+        ).config());
+    this.lockCopies = options.lockCopies ?? (userId => new TaskLedger(localStorage).lock(userId));
+    this.createClient = options.createClient;
     this.adoptCached();
   }
 
@@ -221,16 +248,27 @@ export class AuthSession extends EventTarget {
     this.changed();
   }
 
+  /**
+   * 用任意登录方式建立会话（邮箱密码、平台统一登录等）：等身份经 Auth 确认之后才返回，成功后清掉登录提示。
+   *
+   * @param action - 执行登录并交回 supabase-js 的结果，例如 `auth => auth.signInWithPassword({ email, password })`
+   * @throws 登录方式交回的错误原样抛出，由宿主的登录页给出说明；确认身份失败时抛出平台会话层的 `SupabaseSessionError`；
+   *   还没有初始化时抛出 `configuration`
+   */
+  async signIn(action: SupabaseSignInAction): Promise<void> {
+    await this.readyPlatform().signIn(action);
+    this.notify('');
+    this.changed();
+  }
+
   /** 校验邮箱验证码并建立会话；成功后清掉登录提示。 */
   async verify(email: string, token: string): Promise<void> {
-    const platform = this.readyPlatform();
+    this.readyPlatform();
     try {
-      await platform.signIn(auth => auth.verifyOtp({ email, token, type: 'email' }));
+      await this.signIn(auth => auth.verifyOtp({ email, token, type: 'email' }));
     } catch (error) {
       throw verifyFailure(error);
     }
-    this.notify('');
-    this.changed();
   }
 
   /**
@@ -367,6 +405,7 @@ export class AuthSession extends EventTarget {
       key: config.supabaseKey,
       requireConfirmedEmail: true,
       storageKey: `admin-collaboration-session:${this.base}`,
+      createClient: this.createClient,
       clientOptions: {
         auth: {
           storageKey: `admin-collaboration-auth:${config.supabaseUrl}`,
@@ -417,4 +456,15 @@ export function authSession(base = '/collaboration-api'): AuthSession {
     sessions.set(base, session);
   }
   return session;
+}
+
+/**
+ * 登记应用自己建的会话（带自己的登录客户端等选项），之后 {@link authSession} 都取到它；要在第一次取会话之前调用。
+ *
+ * @param session - 应用建的会话，按它的 `base` 登记
+ * @throws Error 这个接口前缀已经有会话：再登记一个会让页面里出现两个认证客户端
+ */
+export function registerAuthSession(session: AuthSession): void {
+  if (sessions.has(session.base)) throw new Error(`An auth session for ${session.base} already exists`);
+  sessions.set(session.base, session);
 }

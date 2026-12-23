@@ -4,6 +4,7 @@
  */
 export { followSessionAccount, type AccountFollowHandlers, type FollowedSession } from './client/account-follow.js';
 export { mountAccount, type AccountMenuOptions } from './client/account-menu.js';
+export { routerPath, setBasePath, siteHref } from './client/base-path.js';
 export { carriesInvitation } from './client/invitation-link.js';
 export { mountLogin, type LoginPageOptions } from './client/login-page.js';
 // 订单页的登记（ADMIN-US-284）：三端 `space-pages.ts` 在首屏就读它
@@ -22,7 +23,14 @@ export {
   type RecordIdsFilter,
   type RecordListState
 } from './client/record-filter.js';
-export { AuthSession, authSession, type AuthConfig, type MessageTone } from './client/session.js';
+export {
+  AuthSession,
+  authSession,
+  registerAuthSession,
+  type AuthConfig,
+  type AuthSessionOptions,
+  type MessageTone
+} from './client/session.js';
 export {
   ShellLocationSignal,
   locationGrants,

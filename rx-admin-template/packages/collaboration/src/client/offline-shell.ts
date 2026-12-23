@@ -1,8 +1,16 @@
+/** 离线外壳的脚本地址与注册范围。 */
+export interface OfflineShellLocation {
+  /** Service Worker 脚本的地址；浏览器要求它在 `scope` 之上或同一级，除非服务器另发 `Service-Worker-Allowed` */
+  readonly script: string;
+  /** 注册范围：只有这个路径之下的页面由它应答 */
+  readonly scope: string;
+}
+
 /**
  * 站点根范围（ADMIN-US-237）：Service Worker 只应答空间地址与本机数据的路由（见 `collaboration-sw.js`），
  * 其余地址照常走网络。旧版注册在 `/collaboration` 范围，升级后注销。
  */
-const scope = '/';
+const bundledShell: OfflineShellLocation = { script: '/collaboration-sw.js', scope: '/' };
 /** 旧版的注册范围。 */
 const retiredScope = '/collaboration';
 
@@ -90,15 +98,16 @@ export function markOfflineReady(version: string, storage: OfflineReadyStorage =
  * （ADMIN-US-239 AC#12）。
  *
  * @param version - 应用版本（默认取当前页面的）
+ * @param location - 脚本地址与范围；默认是包自带的脚本、占用站点根。自带的脚本只认站点根下的工作台地址，应用在子路径下时要换成自己的脚本
  * @returns 是否交给离线外壳缓存了：离线或浏览器不支持 Service Worker 时不注册、交回 false
  */
-export async function prepareOfflineShell(version: string = appVersion()): Promise<boolean> {
+export async function prepareOfflineShell(
+  version: string = appVersion(),
+  location: OfflineShellLocation = bundledShell
+): Promise<boolean> {
   if (!navigator.onLine || !('serviceWorker' in navigator)) return false;
-  const registrations = await navigator.serviceWorker.getRegistrations();
-  await Promise.all(
-    registrations.filter(item => new URL(item.scope).pathname === retiredScope).map(item => item.unregister())
-  );
-  const registration = await navigator.serviceWorker.register('/collaboration-sw.js', { scope });
+  if (location === bundledShell) await unregisterRetired();
+  const registration = await navigator.serviceWorker.register(location.script, { scope: location.scope });
   const worker = await activeWorker(registration);
   const resources = () => new Set(performance.getEntriesByType('resource').map(entry => entry.name));
   const initial = resources();
@@ -107,6 +116,14 @@ export async function prepareOfflineShell(version: string = appVersion()): Promi
   const lateScripts = [...resources()].filter(url => url.endsWith('.js') && !initial.has(url));
   if (lateScripts.length) await cacheShell(worker, version, lateScripts);
   return true;
+}
+
+/** 注销旧版在 `/collaboration` 范围的注册；只在使用自带的脚本时做，宿主自己指定范围时那可能是别的应用的注册。 */
+async function unregisterRetired(): Promise<void> {
+  const registrations = await navigator.serviceWorker.getRegistrations();
+  await Promise.all(
+    registrations.filter(item => new URL(item.scope).pathname === retiredScope).map(item => item.unregister())
+  );
 }
 
 function cacheShell(worker: ServiceWorker, version: string, urls: string[]): Promise<void> {

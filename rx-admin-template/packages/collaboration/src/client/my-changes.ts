@@ -31,6 +31,7 @@ import { roleLabel } from '../roles.js';
 import { systemFieldOf } from '../schema.js';
 import { attentionCard } from './attention-card.js';
 import type { AttentionAction, AttentionItem } from './attention.js';
+import { routerPath, siteHref } from './base-path.js';
 import { changeRequestPath, changeRequestsPath } from './change-request-path.js';
 import type { CollaborationController } from './controller.js';
 import {
@@ -281,7 +282,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   if (!embedded) followGotoPush(controller);
   const id = `my-changes-${++pageSequence}`;
   const view: PageView = {
-    tab: embedded ? 'changes' : (options.tab ?? myChangesTabOf(window.location.pathname)),
+    tab: embedded ? 'changes' : (options.tab ?? myChangesTabOf(routerPath(window.location.pathname))),
     changes: null,
     changesRead: false,
     incoming: null,
@@ -1132,7 +1133,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     }
     const path = recordPath(row);
     const link = userElement('a', name, 'link link-primary break-all');
-    link.href = path;
+    link.href = siteHref(path);
     link.title = tx('打开这条记录所在的实体页，只看这一条');
     link.dataset['testid'] = 'my-changes-open';
     link.dataset['focusKey'] = 'open';
@@ -1541,7 +1542,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     if (now?.section === 'my-changes' || now?.section === 'history')
       followAddress(now.section === 'history' ? 'history' : 'changes', now.search);
   };
-  const followHistory = () => followAddress(myChangesTabOf(window.location.pathname), window.location.search);
+  const followHistory = () =>
+    followAddress(myChangesTabOf(routerPath(window.location.pathname)), window.location.search);
   const unsubscribeAddress = address?.subscribe(followRoute);
   if (!address && !embedded) window.addEventListener('popstate', followHistory);
 

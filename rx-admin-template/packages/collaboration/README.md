@@ -1,6 +1,6 @@
 # 产品协作包
 
-`@rx-admin-template/collaboration` 是三个应用复用的产品私有包，不发布到 npm。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
+`@rx-admin-template/collaboration` 是三个应用复用的产品私有包，不发布到 npm；别的仓库以文件安装，见「装进别的仓库」。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
 
 ## 运行方式
 
@@ -107,6 +107,64 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 | 10000（全部主干记录，请求 1.44 MiB） | 453 ms |       859 ms | 1423 ms |                  48 MB |
 
 上表在版本改成交换格式（ADMIN-US-221）之前测得。交换格式的单元多了 `unitId`、`transactionId` 与 `origin` 三列，同样改动全部 10000 条记录的上传请求从 1.44 MiB 涨到 2.26 MiB；请求上限因此由 2 MiB 放宽到 4 MiB，让「单个版本最多 10000 项变更」在资产这种体量的记录上先生效（工作树一次把整棵工作树形成一个版本，客户端无法拆分）。交换格式下的复测（2026-11-18，[结果](../../requirements/plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动一万条的上传 2.26 MiB、CPU 318 ms，生成合并预览 572 ms，合并 1068 ms（2 秒硬限的 53%，余量 1.87 倍）；内存限额收紧到 64 MB 时一万条的合并不通过，与改造前相同。普通命令（建分支、建变更请求、改状态等）41～68 ms，带 100 个版本（单次上限）的上传 116 ms。最坏情形是一次合并改动全部 10000 条主干记录：CPU 最大 1423 ms，是 2 秒上限的 71%（余量 1.41 倍）；把限额收紧重跑，CPU 1.5 秒仍通过、1 秒不通过，内存 96 MB 仍通过、64 MB 不通过，即峰值内存在 64～96 MB 之间（余量至少 2.7 倍）。改动 5000 条以内的变更请求，CPU 不超过 650 ms（余量 3 倍以上）、内存 13 MB；改动 100 条（预算的度量口径）不超过 76 ms（余量 26 倍）。取舍：单个变更请求一次改动接近全部 10000 条记录时余量最薄；如果业务的特殊检查（`checks`）或更宽的记录让这类整库批改超出 2 秒，就改用 Node 入口部署（同一套代码与契约测试），或把整库批改拆成几个变更请求。协作服务端迁到平台之后（ADMIN-US-290 阶段 E2）同一档的复测，与迁移之前的比较，见 [ADMIN-US-262](../../requirements/stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
+
+## 装进别的仓库
+
+协作包不发布到 npm。别的仓库以文件安装：
+
+```bash
+pnpm nx run admin-collaboration:pack
+```
+
+产物在 `dist/tarball/`，文件名带版本 `<平台版本>-file.h<内容摘要>`：内容不变重打得到同一个文件，内容一变就是新版本，以前打出的不删。使用方把它复制进自己的仓库（例如 `vendor/`）再引用，升级时换成新文件，不要用同名文件覆盖——锁文件记着文件的完整性：
+
+```json
+{ "dependencies": { "@rx-admin-template/collaboration": "file:vendor/rx-admin-template-collaboration-<版本>.tgz" } }
+```
+
+`@aiao/*`、`@supabase/supabase-js`、`rxjs`、`@visactor/vtable` 与 `@visactor/vtable-editors` 是 peer，由使用方安装，每个只能有一份；`@aiao/*` 要与打包时的平台版本相同。
+
+| 入口              | 内容                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`               | 协作界面 `mountCollaboration()`、工作台与分支等客户端能力                                                                                                                 |
+| `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、子路径                                                                                                    |
+| `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                           |
+| `./messages`      | 界面词条                                                                                                                                                                  |
+| `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                          |
+| `./server`        | 命令服务的装配、安装与核对。命令 `rx-admin-collaboration`（安装等一次性任务）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
+| `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                       |
+
+安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
+
+### 同一来源下还有别的应用
+
+应用不占站点根（例如用户端在 `/`、管理端在 `/admin/`）时，在挂载任何界面之前登记子路径。协作包交给 `navigate` 的、从 `route` 读的都是不带子路径的路由路径，只有写进链接与读浏览器地址时换算：
+
+```ts
+import { setBasePath } from '@rx-admin-template/collaboration/auth';
+
+setBasePath('/admin/');
+```
+
+自带的离线外壳占用站点根，会顶掉别的应用注册在那里的脚本。`mountCollaboration()` 的 `offlineShell` 给 `false` 时不注册，给 `{ script, scope }` 时注册使用方自己的脚本。
+
+### 换登录方式
+
+默认是邮箱验证码。用邮箱密码或平台统一登录时，建自己的会话并在第一次取会话之前登记，登录页由使用方提供：
+
+```ts
+import { AuthSession, registerAuthSession } from '@rx-admin-template/collaboration/auth';
+
+const session = new AuthSession('/collaboration-api', {
+  createClient: (url, key, options) => sdk.createClient(url, key, options)
+});
+registerAuthSession(session);
+
+await session.initialize();
+await session.signIn(auth => auth.signInWithPassword({ email, password }));
+```
+
+`signIn()` 等 Auth 确认身份之后才返回；登录方式交回的错误原样抛出。
 
 ## 状态与事务
 

@@ -1008,6 +1008,24 @@ describe('进入唯一的工作台与地址驱动的分区（ADMIN-US-237，D-25
     expect(skipped.host.querySelector('[data-testid="offline-status"]')).toBeNull();
     skipped.dispose();
   });
+  it('offlineShell：给 false 时不注册离线外壳、不预取、不报失败；给了脚本与范围时照用', async () => {
+    const { prepareOfflineShell } = await import('./offline-shell.js');
+    const prepare = vi.mocked(prepareOfflineShell);
+    prepare.mockClear();
+    offline.result = 'failed';
+    const prefetch = vi.fn(async () => undefined);
+    const off = setup(member, '/my-changes', { prefetch, offlineShell: false });
+    await settle();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(prefetch).not.toHaveBeenCalled();
+    expect(off.host.querySelector('[data-testid="offline-status"]')).toBeNull();
+    off.dispose();
+    offline.result = 'cached';
+    const location = { script: '/admin/sw.js', scope: '/admin/' };
+    const own = setup(member, '/my-changes', { offlineShell: location });
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledWith('v1', location));
+    own.dispose();
+  });
   it('实体页有未保存的输入时，去本机数据、工作台里的另一个菜单与后退都被拦下并提示；只换查询参数放行；输入保存或取消后放行；卸载后不再拦（ADMIN-US-237 AC#8、ADMIN-US-238 AC#4）', async () => {
     const entity = '/entities/assets/Asset';
     const { controller, dispose } = setup(member, entity);

@@ -16,6 +16,7 @@ import { stagesFor } from '../protection.js';
 import { assetSchema } from '../schema.testing.js';
 import { spaceFeatureState, type SpaceFeatureKey } from '../space-features.js';
 import { auditActor, describeAudit, type AuditContext } from './audit-text.js';
+import { setBasePath } from './base-path.js';
 import type { CollaborationController } from './controller.js';
 import type { Perform, SelectControl } from './elements.js';
 import { FormDrafts } from './form-drafts.js';
@@ -949,6 +950,10 @@ describe('PR 列表、创建与审核区', () => {
     const items = [...draw().querySelectorAll<HTMLAnchorElement>('[data-testid="pull-row-title"]')];
     expect(items.map(node => node.textContent)).toEqual(['Later · 未送审', 'Rename · 待审核']);
     expect(items.map(node => node.getAttribute('href'))).toEqual(['/pull/later', '/pull/pr']);
+    setBasePath('/admin/');
+    const nested = draw().querySelector('[data-testid="pull-row-title"]')!.getAttribute('href');
+    setBasePath('/');
+    expect(nested).toBe('/admin/pull/later');
   });
   it('没有选中时是列表页（不是一侧列表一侧详情）', () => {
     const { draw, view } = setup();

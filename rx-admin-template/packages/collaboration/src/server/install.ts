@@ -1,5 +1,5 @@
 import { teamDefaultGrantsFile, teamMigrationFiles } from '@aiao/rx-plugin-team/server';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,7 @@ import {
   type MemberGuardEntry
 } from './install-check.js';
 import { applyMigrations } from './migrate.js';
+import { packageFiles } from './package-files.js';
 import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlStatement } from './sql-statements.js';
 
 /**
@@ -447,27 +448,9 @@ const platformMarkers = Object.freeze([
 /** 生产权限脚本开着行级安全的平台表（01 末尾只给测试环境的那一段会把它们关掉）。 */
 const guardedPlatformTables = Object.freeze(['rx_change', 'rx_branch', 'rx_backend']);
 
-const isFile = async (file: string) => {
-  try {
-    return (await stat(file)).isFile();
-  } catch {
-    return false;
-  }
-};
-
-/**
- * 平台 SQL 的目录（仓库根 `docker/sql`）：从本模块所在目录向上逐级查找，直接运行源码与运行编译产物都能找到同一个目录；
- * 找到文件系统根仍没有时抛错（模板脱离仓库单独分发时要先解决平台 SQL 的来源）。
- */
-export async function platformSqlDirectory(
-  from: string = path.dirname(fileURLToPath(import.meta.url))
-): Promise<string> {
-  for (let current = from; ; current = path.dirname(current)) {
-    const candidate = path.join(current, 'docker', 'sql');
-    if (await isFile(path.join(candidate, platformScripts.first[0]))) return candidate;
-    if (path.dirname(current) === current)
-      throw new Error(`Cannot find docker/sql/${platformScripts.first[0]} above ${from}`);
-  }
+/** 平台 SQL 的目录：仓库根的 `docker/sql`，打包后是包里自带的那一份（{@link packageFiles}）。 */
+export async function platformSqlDirectory(from?: string): Promise<string> {
+  return (await packageFiles(from)).platform;
 }
 
 /**

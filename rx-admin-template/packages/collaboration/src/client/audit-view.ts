@@ -30,6 +30,7 @@ import {
   type AuditTone
 } from './audit-text.js';
 import type { AuditFeedFilter, AuditFeedView } from './audit-timeline.js';
+import { siteHref } from './base-path.js';
 import { changeRequestPath } from './change-request-path.js';
 import type { CollaborationController } from './controller.js';
 import { lazyDetails, type Disclosures } from './disclosure.js';
@@ -418,7 +419,7 @@ function categoryTab(
       'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-sm font-semibold text-base-content'
     : 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-sm text-base-content/70 hover:bg-base-300/40 hover:text-base-content'
   );
-  tab.setAttribute('href', path);
+  tab.setAttribute('href', siteHref(path));
   tab.dataset['testid'] = 'audit-category-tab';
   tab.dataset['category'] = choice.value ?? '';
   // 取值只来自地址，与两个下拉一样：重绘换掉了点击的链接之后，焦点由挂载方接回同一个切换项
@@ -451,7 +452,7 @@ function unknownNote(unknown: readonly AuditUnknownFilter[], options: AuditViewO
   );
   const reset = element('a', '清除筛选，查看全部事件', 'link link-primary text-sm');
   const all = auditPath({ category: null, actor: null });
-  reset.href = all;
+  reset.href = siteHref(all);
   reset.dataset['testid'] = 'audit-filter-reset';
   reset.addEventListener('click', event => {
     event.preventDefault();
@@ -861,7 +862,7 @@ const userKeys = (people: Readonly<Record<string, AuditPerson>>) =>
 /** 站内链接：点击经路由跳转。 */
 function link(content: Node | string, path: string, view: EntryView): HTMLAnchorElement {
   const anchor = element('a', '', 'link link-primary', true);
-  anchor.setAttribute('href', path);
+  anchor.setAttribute('href', siteHref(path));
   anchor.append(content);
   anchor.addEventListener('click', event => {
     event.preventDefault();

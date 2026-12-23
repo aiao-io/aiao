@@ -44,7 +44,13 @@ import { useLabels, type CollaborationLabels } from './labels.js';
 import { mountMainAction } from './main-action.js';
 import { membersView } from './members-view.js';
 import { mountMyChanges, myChangesPath } from './my-changes.js';
-import { appVersion, markOfflineReady, offlineReadyFor, prepareOfflineShell } from './offline-shell.js';
+import {
+  appVersion,
+  markOfflineReady,
+  offlineReadyFor,
+  prepareOfflineShell,
+  type OfflineShellLocation
+} from './offline-shell.js';
 import { PullRequestView } from './pr-view.js';
 import { protectionView } from './protection-view.js';
 import { openPushDialog } from './push-dialog.js';
@@ -67,10 +73,10 @@ import { UnsavedInput } from './unsaved-input.js';
 import { usagePage, type UsageInput } from './usage-view.js';
 import type { WorkbenchEntityVisibility } from './workbench-overview.js';
 import { workbenchPages, type WorkbenchPageSettings } from './workbench-pages.js';
-/** 挂载协作界面时的选项；三端应用传入的内容对称。 */
 /** 本页自己的独占段：遮罩立即挡住，过这么久才显出来（ADMIN-US-250）。 */
 const ownGateRevealMs = 400;
 
+/** 挂载协作界面时的选项；三端应用传入的内容对称。 */
 export interface CollaborationOptions {
   /** 协作 HTTP 接口的路径前缀，默认 `/collaboration-api`（开发与预览服务器把它代理到真实服务端）。 */
   apiBase?: string;
@@ -106,6 +112,11 @@ export interface CollaborationOptions {
    * 联网时没打开过的页面离线也打得开。三端各自列出自己的懒加载路由；不给时只缓存已加载的资源。
    */
   prefetch?: () => Promise<unknown>;
+  /**
+   * 离线外壳：不给时注册包自带的脚本 `/collaboration-sw.js`，它占用站点根。同一来源下还有别的应用（例如用户端占着站点根、管理端在
+   * `/admin/`）时，给出自己的脚本地址与范围，或给 `false` 完全不注册——管理端因此不能离线冷启动，其余离线能力不受影响。
+   */
+  offlineShell?: OfflineShellLocation | false;
   /**
    * 概览、搜索与命令面板里实体的可见范围（ADMIN-US-247）：侧栏列出的命名空间与所需权限的声明，与侧栏同一口径。不给时工作台副本注册的
    * 实体都出现。
@@ -1494,13 +1505,15 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
    * 宿主的 `data-offline-ready` 表示本版应用已完成预取和缓存。
    */
   function refreshOfflineShell(full: boolean) {
+    const shell = options.offlineShell;
+    if (shell === false) return;
     const version = appVersion();
     host.dataset['offlineReady'] = String(offlineReadyFor(version));
     void (async () => {
       // 首次载入尚未完成时也要缓存账号菜单的设备数据对话框。先等这次导入完成，资源清单才能包含它。
       if (navigator.onLine) await import('./device-data.js');
       if (full) await options.prefetch?.();
-      const cached = await prepareOfflineShell(version);
+      const cached = await prepareOfflineShell(version, shell);
       if (full && cached) markOfflineReady(version);
     })()
       .then(() => (offlineFailed = false))

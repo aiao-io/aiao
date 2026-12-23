@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { closeServer, listenPort } from './http.js';
 import { collaborationService } from './start.js';
 

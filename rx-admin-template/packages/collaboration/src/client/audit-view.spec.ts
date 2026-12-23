@@ -14,6 +14,7 @@ import { rolePresets } from '../roles.js';
 import { assetLabels, assetSchema } from '../schema.testing.js';
 import type { AuditFeedFilter, AuditFeedView } from './audit-timeline.js';
 import { auditFilterOf, auditPath, auditQueryKeys, auditView, type AuditViewSource } from './audit-view.js';
+import { setBasePath } from './base-path.js';
 import type { Disclosures } from './disclosure.js';
 import type { Perform, SelectControl } from './elements.js';
 import { historyPath } from './history-view.js';
@@ -739,6 +740,13 @@ describe('审计页的筛选（ADMIN-US-259 AC#4、AC#6）', () => {
     expect(reset.textContent).toBe('清除筛选，查看全部事件');
     expect(reset.getAttribute('href')).toBe('/audit');
     reset.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event);
+    expect(navigate).toHaveBeenLastCalledWith('/audit');
+    // 应用在子路径下：链接带上子路径（新标签页打开也到得了），交给路由的仍是路由路径
+    setBasePath('/admin/');
+    const nested = part(draw(), 'audit-filter-reset') as HTMLAnchorElement;
+    setBasePath('/');
+    expect(nested.getAttribute('href')).toBe('/admin/audit');
+    nested.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event);
     expect(navigate).toHaveBeenLastCalledWith('/audit');
     // 认得出的部分留在筛选条上；重新选择即换成干净的地址
     const actor = part(root, 'audit-filter-actor') as SelectControl;

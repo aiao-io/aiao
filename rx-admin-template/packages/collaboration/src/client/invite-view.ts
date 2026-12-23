@@ -13,6 +13,7 @@
 import { CollaborationError, type Permission } from '../model.js';
 import { protectionOf, type ProtectionLevel } from '../protection.js';
 import { canGrant, inviteRoleChoice, roleDescription, roleIds, roleLabel, rolePresets, type RoleId } from '../roles.js';
+import { siteHref } from './base-path.js';
 import type { CollaborationController } from './controller.js';
 import {
   alert,
@@ -121,7 +122,7 @@ export function createInvitation(controller: CollaborationController, target: In
       return reconcile();
     }
     // 受邀人还不是成员：链接是站点根加邀请片段，地址里没有工作台标识；登录后由守卫带到「还不是成员」页并带出这条邀请（ADMIN-US-237）
-    const link = createInvitationLink(new URL('/', location.origin).href, {
+    const link = createInvitationLink(new URL(siteHref('/'), location.origin).href, {
       teamId: data.teamId,
       appId: data.appId,
       id,

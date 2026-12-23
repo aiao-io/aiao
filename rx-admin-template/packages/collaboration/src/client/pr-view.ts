@@ -45,6 +45,7 @@ import { mergeRecords, rowAt } from '../records.js';
 import { schemaModel, systemFieldOf } from '../schema.js';
 import type { SpaceFeatureKey } from '../space-features.js';
 import { auditBadgeOf, auditSentence, describeAudit } from './audit-text.js';
+import { siteHref } from './base-path.js';
 import { priorHistoryDialog } from './branch-update-view.js';
 import {
   changeRequestGroups,
@@ -176,7 +177,7 @@ function branchPill(name: string): HTMLElement {
 /** 分支名胶囊的链接版（GitHub 详情页的分支链接）：点它去分支页，按着修饰键时照浏览器的做法（新标签页打开）。 */
 function branchLink(name: string, navigate: (path: string) => void): HTMLElement {
   const link = userElement('a', name, `${branchPillClass} hover:underline`);
-  link.href = workbenchPath('branches');
+  link.href = siteHref(workbenchPath('branches'));
   link.title = name;
   link.addEventListener('click', event => {
     if (plainClick(event)) navigate(workbenchPath('branches'));
@@ -235,9 +236,10 @@ function browserClipboardWriter(text: string): void {
   document.execCommand('copy');
   box.remove();
 }
-/** 站内地址补成绝对地址（复制进剪贴板用）；环境里没有 `location`（测试）时原样返回相对地址。 */
+/** 路由路径补成绝对地址（复制进剪贴板用）；环境里没有 `location`（测试）时返回相对地址。 */
 function absoluteUrl(path: string): string {
-  return typeof location !== 'undefined' && location.origin ? location.origin + path : path;
+  const href = siteHref(path);
+  return typeof location !== 'undefined' && location.origin ? location.origin + href : href;
 }
 let clipboardWriter: (text: string) => void = browserClipboardWriter;
 /** 把文本复制进剪贴板。 */
@@ -779,7 +781,7 @@ export class PullRequestView {
     const body = element('div', '', 'min-w-0 flex-1 space-y-1');
     const titleLine = element('div', '', 'flex flex-wrap items-center gap-x-2 gap-y-1');
     const link = element('a', '', 'min-w-0 break-words font-semibold text-base-content hover:text-primary');
-    link.href = changeRequestPath(pr.id);
+    link.href = siteHref(changeRequestPath(pr.id));
     link.dataset['testid'] = 'pull-row-title';
     link.append(userElement('span', pr.title), element('span', ` · ${tx(status.label)}`, 'sr-only', true));
     link.addEventListener('click', event => {
@@ -1069,7 +1071,7 @@ export class PullRequestView {
       element('span', '主干', branchPillClass)
     );
     const link = element('a', '在分支页查看', 'link link-primary text-xs');
-    link.href = workbenchPath('branches');
+    link.href = siteHref(workbenchPath('branches'));
     link.addEventListener('click', event => {
       if (plainClick(event)) this.navigate(workbenchPath('branches'));
     });

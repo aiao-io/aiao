@@ -2,7 +2,7 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CollaborationError } from '../model.js';
 import { workbenchCopy } from './device-copy.js';
-import { AuthSession, authSession } from './session.js';
+import { AuthSession, authSession, registerAuthSession } from './session.js';
 import { TaskLedger, type TaskEntry } from './task-ledger.js';
 import { memoryStorage } from './team.testing.js';
 
@@ -49,7 +49,7 @@ function create(
   base = '/test',
   config = vi.fn(async () => ({ supabaseUrl: 'http://auth.test', supabaseKey: 'public' }))
 ) {
-  const session = new AuthSession(base, config);
+  const session = new AuthSession(base, { loadConfig: config });
   sessions.push(session);
   const events: string[] = [];
   session.addEventListener('identity', () => events.push(session.user?.id ?? 'none'));
@@ -129,6 +129,51 @@ describe('全局登录会话', () => {
       code: 'invalid',
       message: '验证码已过期或无效，请重新获取'
     });
+  });
+  it('任意登录方式：signIn() 等平台会话层确认身份之后才返回，成功后清掉提示', async () => {
+    const { auth, session: supabaseSession } = authClient();
+    auth.getSession.mockResolvedValueOnce({ data: { session: null as unknown as Session }, error: null });
+    const { session } = create();
+    await session.initialize();
+    expect(session.user).toBeNull();
+    session.notify('上一次的提示', 'error');
+    const signInWithPassword = vi.fn(async () => ({ data: { session: supabaseSession }, error: null }));
+    await session.signIn(signInWithPassword);
+    expect(signInWithPassword).toHaveBeenCalledWith(auth);
+    expect(session.user?.id).toBe('alice');
+    expect(session.message).toBe('');
+  });
+  it('signIn() 失败时原样抛出登录方式的错误，不建立身份；初始化之前调用按未配置拒绝', async () => {
+    const { auth } = authClient();
+    auth.getSession.mockResolvedValueOnce({ data: { session: null as unknown as Session }, error: null });
+    const { session } = create();
+    await expect(session.signIn(vi.fn())).rejects.toMatchObject({ code: 'configuration' });
+    await session.initialize();
+    const refused = Object.assign(new Error('Invalid login credentials'), { code: 'invalid_credentials' });
+    await expect(session.signIn(async () => ({ data: { session: null }, error: refused }))).rejects.toThrow(
+      'Invalid login credentials'
+    );
+    expect(session.user).toBeNull();
+  });
+  it('可以传入建客户端的函数：平台统一登录的 SDK 建的客户端由会话层持有，不再另建一个', async () => {
+    const { auth } = authClient();
+    const createClientOf = vi.fn(() => ({ auth }) as unknown as ReturnType<typeof createClient>);
+    const session = new AuthSession('/test', {
+      loadConfig: async () => ({ supabaseUrl: 'http://auth.test', supabaseKey: 'public' }),
+      createClient: createClientOf
+    });
+    sessions.push(session);
+    await session.initialize();
+    expect(createClientOf).toHaveBeenCalledWith('http://auth.test', 'public', expect.anything());
+    expect(createClient).not.toHaveBeenCalled();
+    expect(session.user?.id).toBe('alice');
+  });
+  it('应用启动时登记自己建的会话，authSession() 之后都取到它；已经有了再登记就报错，不会出现两个会话', () => {
+    const session = new AuthSession('/registered');
+    sessions.push(session);
+    registerAuthSession(session);
+    expect(authSession('/registered')).toBe(session);
+    expect(() => registerAuthSession(new AuthSession('/registered'))).toThrow(/already/);
   });
   it('清理设备数据前可先运行退出检查，拒绝时不触碰数据', async () => {
     authClient();

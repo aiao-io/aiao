@@ -1,6 +1,6 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { packageFiles } from './package-files.js';
 
 /** 一个迁移文件：文件名（决定执行顺序）与全部 SQL，每个文件自带事务且可重复执行。 */
 export interface Migration {
@@ -8,26 +8,9 @@ export interface Migration {
   sql: string;
 }
 
-const isDirectory = async (directory: string) => {
-  try {
-    return (await stat(directory)).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-/**
- * 迁移目录 `supabase/migrations`：从本模块所在目录向上逐级查找，直接运行源码（测试）与运行编译产物
- * （`dist/server/server`）都能找到同一个目录；一直找到文件系统根仍没有时抛错。
- */
-export async function migrationsDirectory(
-  from: string = path.dirname(fileURLToPath(import.meta.url))
-): Promise<string> {
-  for (let current = from; ; current = path.dirname(current)) {
-    const candidate = path.join(current, 'supabase', 'migrations');
-    if (await isDirectory(candidate)) return candidate;
-    if (path.dirname(current) === current) throw new Error(`Cannot find supabase/migrations above ${from}`);
-  }
+/** 迁移目录 `supabase/migrations`，只在协作包自己的文件里找（{@link packageFiles}）。 */
+export async function migrationsDirectory(from?: string): Promise<string> {
+  return path.join((await packageFiles(from)).supabase, 'migrations');
 }
 
 /** 按文件名顺序读取迁移目录下的全部 `.sql` 文件；新增迁移只要文件名排在已有文件之后，所有调用方自动执行。 */

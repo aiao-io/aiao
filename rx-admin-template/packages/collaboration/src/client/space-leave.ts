@@ -3,6 +3,7 @@
  * `canActivateChild`、Vue 的 `beforeEach`）只问这里，不导入协作界面；协作界面挂在工作台子树里时登记判定函数。
  * 实体页还有未保存的输入时，工作台里的另一个菜单与后退都被拦下（ADMIN-US-238 AC#4）。
  */
+import { routerPath } from './base-path.js';
 
 /** 判定函数：去这个站内地址是否放行。 */
 export type SpaceLeaveGuard = (pathname: string) => boolean;
@@ -58,7 +59,7 @@ export function registerSpaceUnsavedSink(next: SpaceUnsavedSink): () => void {
  * @param dirty - 有没有未保存的输入
  */
 export function reportSpaceUnsaved(dirty: boolean): void {
-  unsavedAt = dirty ? location.pathname : null;
+  unsavedAt = dirty ? routerPath(location.pathname) : null;
   sink?.(dirty);
 }
 
