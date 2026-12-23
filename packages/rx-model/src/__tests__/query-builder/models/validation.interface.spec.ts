@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_VALIDATION_RULES,
+  countInvalidRules,
   type ValidationContext
 } from '../../../query-builder/models/validation.interface.js';
 
@@ -137,5 +138,14 @@ describe('patternType rule', () => {
   it('treats an invalid regex as a pass', () => {
     const validate = rule('patternType').validate;
     expect(validate(ctx({ value: 'x', pattern: '[' }))).toBe(true);
+  });
+});
+
+describe('countInvalidRules', () => {
+  it('一条规则报几个错误也只算一处，没有规则标识的各算一处', () => {
+    const error = (ruleId?: string) => ({ field: 'status', rule: 'valueType', message: '', ruleId });
+    expect(countInvalidRules({ valid: true })).toBe(0);
+    expect(countInvalidRules({ valid: false, errors: [error('a'), error('a'), error('b')] })).toBe(2);
+    expect(countInvalidRules({ valid: false, errors: [error(), error()] })).toBe(2);
   });
 });

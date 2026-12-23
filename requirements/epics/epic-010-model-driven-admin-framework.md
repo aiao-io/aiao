@@ -55,6 +55,7 @@ epic-001~006 按产品能力分组。本 Epic 是
 - [US-548 实体表单、查询构造器与表格编辑器的输入控件换成 ui-sdk：日期、时间、数字、颜色](../stories/domain/US-548-model-inputs-ui-sdk.md) (Medium)
 - [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](../stories/domain/US-549-admin-shell-ui-sdk.md) (Medium)
 - [US-550 三端 EntityList 接入独立数据库的模型数据源](../stories/domain/US-550-entity-list-data-source.md) (High)
+- [US-551 三端 EntityList 的数据源支持服务端查询与分页](../stories/domain/US-551-entity-list-remote-source.md) (High)
 
 ## 列表视图扩展
 

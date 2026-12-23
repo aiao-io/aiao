@@ -22,7 +22,7 @@ let currentSource: EntityListDataSource | null;
 const source = () => currentSource!;
 const rowOf = (id: string) => source().records.find(record => record.id === id)!;
 const open = async (id: string) => {
-  source().view(id);
+  source().view?.(id);
   await settle();
 };
 const onSource = (value: EntityListDataSource | null) => {

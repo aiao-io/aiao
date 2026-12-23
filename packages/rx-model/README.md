@@ -72,6 +72,45 @@ Angular, React and Vue `EntityList` accept an optional `dataSource` of type `Ent
 
 The standard toolbar, query builder, grouping, keyboard navigation and table work with both sources. `fields` defines the visible schema. `editable`, `canEdit` and `update` must all allow an edit. `canDelete` and `remove` control deletion. `view` and `create` open the host's business workflows. Enforce permissions again when handling a command. A source without `history` has no undo or redo actions.
 
+### Server-side queries and paging
+
+Add `remote` when the server filters and pages the records. `records` then holds the rows fetched so far, and the list shows them as they are.
+
+```typescript
+const source: EntityListDataSource = {
+  displayName: 'Users',
+  fields: [
+    { name: 'email', displayName: 'Email', type: 'string' },
+    {
+      name: 'status',
+      displayName: 'Status',
+      type: 'enum',
+      enum: ['active', 'disabled'],
+      enumLabels: { active: 'Active', disabled: 'Disabled' }
+    }
+  ],
+  filterFields: [
+    { name: 'q', displayName: 'Email or name', type: 'string', operators: ['contains'] },
+    { name: 'status', displayName: 'Status', type: 'enum', enum: ['active', 'disabled'], operators: ['='] }
+  ],
+  flatFilter: true,
+  records,
+  loading,
+  error,
+  remote: { hasMore, loadingMore, load: query => fetchFirstPage(query), loadMore: () => fetchNextPage() }
+};
+```
+
+- `load(query)` runs once with the initial filter when the list appears, then again when the filter changes or the user refreshes. Responses can arrive out of order, so keep only the latest one. Publishing a new snapshot never triggers a fetch.
+- `loadMore()` runs at the end of the list while `hasMore` is true. The toolbar shows a loaded count until `hasMore` is false, then the total.
+- Sorting and grouping are hidden, because ordering only the fetched rows would look like ordering all of them.
+
+These options also work without `remote`. `error` appears above the table with a retry button, and `refresh` adds a refresh button for a complete projection. With `remote`, refresh repeats `load` with the current filter, and retry fetches the next page when rows are present. `filterFields` lists what can be filtered when that differs from the visible columns. `flatFilter` limits the query builder to conditions joined by AND, each field and operator used once, for servers that take named parameters. `operators` on a field limits its operators and sets the first one as the default.
+
+Omit `view` when rows have no details. Return a promise from `view` that resolves when the details close, and the list moves focus back to that row.
+
+The host still provides an AiaoRX instance. An instance with no entities and no connection is enough when every list uses a data source.
+
 See the [order projection](../../rx-admin-template/packages/collaboration/src/client/order-list.ts) for a local command queue with an independent history.
 
 ## EntityList toolbar slots

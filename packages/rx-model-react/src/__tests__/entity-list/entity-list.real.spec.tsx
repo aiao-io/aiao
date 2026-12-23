@@ -232,7 +232,7 @@ describe('EntityList（真实组件）', () => {
     await waitFor(() => expect(tableOf().records).toHaveLength(2));
     expect(isRowDragEnabled(tableOf() as never)).toBe(false);
     pick('分组字段', '不分组');
-    await waitFor(() => expect(tableOf().options['groupBy']).toEqual([]));
+    await waitFor(() => expect(tableOf().options['groupBy']).toBeUndefined());
     open(/^排序(?: \d+)?$/);
     fireEvent.click(ui.getByText('清除排序', { exact: true }));
     await waitFor(() => expect(tableOf().records.map(record => record['id'])).toEqual(defaultIds));
@@ -250,7 +250,7 @@ describe('EntityList（真实组件）', () => {
         <EntityList namespace='public' name='Task' />
       </AiaoRxProvider>
     );
-    await waitFor(() => expect(tableOf().options['groupBy']).toEqual([]));
+    await waitFor(() => expect(tableOf().options['groupBy']).toBeUndefined());
     ui.rerender(
       <AiaoRxProvider db={rx}>
         <EntityList namespace='public' name='Todo' />

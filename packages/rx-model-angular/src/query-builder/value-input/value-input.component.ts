@@ -138,7 +138,7 @@ import type { SubqueryBuilderComponent } from '../subquery-builder/subquery-buil
                 uiSelectTrigger
               >
                 <span class="truncate">{{
-                  selectedEnumValues().length ? selectedEnumValues().join(', ') : t('text.aff46a5acc')
+                  selectedEnumValues().length ? selectedEnumText() : t('text.aff46a5acc')
                 }}</span>
               </button>
               <div
@@ -146,14 +146,14 @@ import type { SubqueryBuilderComponent } from '../subquery-builder/subquery-buil
                 *uiSelectContent="{ alignItemWithTrigger: false }"
               >
                 <div class="max-h-60 overflow-y-auto p-1" uiSelectList>
-                  @for (opt of enumOptions(); track opt) {
+                  @for (opt of enumSelectOptions(); track opt.value) {
                     <div
                       class="data-[highlighted]:bg-base-200 data-[selected]:bg-primary/10 cursor-pointer rounded px-3 py-1 text-sm data-[selected]:font-semibold"
-                      [label]="'' + opt"
-                      [value]="'' + opt"
+                      [label]="opt.label"
+                      [value]="opt.value"
                       uiSelectItem
                     >
-                      {{ opt }}
+                      {{ opt.label }}
                     </div>
                   }
                 </div>
@@ -331,6 +331,8 @@ export class ValueInputComponent implements OnInit, OnDestroy {
   readonly operator = input<string>('=');
   readonly value = input<unknown>('');
   readonly enumOptions = input<unknown[]>([]);
+  /** 枚举值的显示名，键是 `String(值)` */
+  readonly enumLabels = input<Readonly<Record<string, string>>>({});
   readonly relationFields = input<FieldMetadata[]>([]);
   readonly where = input<QueryBuilderRuleGroup<Record<string, unknown>>>();
 
@@ -367,7 +369,12 @@ export class ValueInputComponent implements OnInit, OnDestroy {
 
   readonly inputType = computed(() => coreGetInputType(this.fieldType(), this.operator(), this.enumOptions()));
   readonly enumSelectOptions = computed(() =>
-    this.enumOptions().map(opt => ({ value: String(opt), label: String(opt) }))
+    this.enumOptions().map(opt => ({ value: String(opt), label: this.#enumLabel(String(opt)) }))
+  );
+  readonly selectedEnumText = computed(() =>
+    this.selectedEnumValues()
+      .map(value => this.#enumLabel(value))
+      .join(', ')
   );
 
   get t() {
@@ -577,5 +584,9 @@ export class ValueInputComponent implements OnInit, OnDestroy {
       this.subqueryComponentRef.destroy();
       this.subqueryComponentRef = undefined;
     }
+  }
+
+  #enumLabel(value: string): string {
+    return this.enumLabels()[value] ?? value;
   }
 }

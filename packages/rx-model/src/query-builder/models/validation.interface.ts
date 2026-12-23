@@ -198,3 +198,8 @@ export const BUILTIN_VALIDATION_RULES: ValidationRule[] = [
     }
   }
 ];
+
+/** 没填对的条件数：一条规则可能同时报几个错误，按规则算一处。 */
+export function countInvalidRules(result: ValidationResult): number {
+  return new Set(result.errors?.map(error => error.ruleId ?? error)).size;
+}

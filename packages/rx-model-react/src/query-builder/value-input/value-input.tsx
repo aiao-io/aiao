@@ -33,6 +33,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type JSX } fr
 import { PopoverSelect } from '../popover-select/popover-select';
 import { SubqueryBuilder } from '../subquery-builder/subquery-builder';
 
+const NO_LABELS: Readonly<Record<string, string>> = {};
+
 /** {@link ValueInput} 的 props。 */
 export interface ValueInputProps {
   /** 字段类型，缺省 `'string'`。 */
@@ -43,6 +45,8 @@ export interface ValueInputProps {
   value?: unknown;
   /** 枚举选项列表。 */
   enumOptions?: unknown[];
+  /** 枚举值的显示名，键是 `String(值)`。 */
+  enumLabels?: Readonly<Record<string, string>>;
   /** 关系字段的目标字段列表（exists 子查询用）。 */
   relationFields?: FieldMetadata[];
   /** exists 规则的 where 子查询。 */
@@ -177,6 +181,7 @@ export function ValueInput({
   operator = '=',
   value = '',
   enumOptions = [],
+  enumLabels = NO_LABELS,
   relationFields = [],
   where,
   errorMessage = '',
@@ -228,8 +233,8 @@ export function ValueInput({
     );
 
   const enumSelectOptions = useMemo(
-    () => enumOptions.map(option => ({ value: String(option), label: String(option) })),
-    [enumOptions]
+    () => enumOptions.map(option => ({ value: String(option), label: enumLabels[String(option)] ?? String(option) })),
+    [enumOptions, enumLabels]
   );
 
   /** 通用值变更（string / boolean…）。 */
@@ -358,7 +363,9 @@ export function ValueInput({
               className={cn('select select-sm w-auto max-w-full min-w-48 text-start', hasError && 'select-error')}
             >
               <span className='truncate'>
-                {selectedEnumValues.length ? selectedEnumValues.join(', ') : t('text.aff46a5acc')}
+                {selectedEnumValues.length ?
+                  selectedEnumValues.map(selected => enumLabels[selected] ?? selected).join(', ')
+                : t('text.aff46a5acc')}
               </span>
             </SelectTrigger>
             <SelectContent
@@ -366,19 +373,16 @@ export function ValueInput({
               className='bg-base-100 rounded-box border-base-300 z-50 border shadow-xl'
             >
               <SelectList className='max-h-60 overflow-y-auto p-1'>
-                {enumOptions.map(option => {
-                  const str = String(option);
-                  return (
-                    <SelectItem
-                      key={str}
-                      value={str}
-                      label={str}
-                      className='data-[highlighted]:bg-base-200 data-[selected]:bg-primary/10 cursor-pointer rounded px-3 py-1 text-sm data-[selected]:font-semibold'
-                    >
-                      {str}
-                    </SelectItem>
-                  );
-                })}
+                {enumSelectOptions.map(option => (
+                  <SelectItem
+                    key={option.value}
+                    value={option.value}
+                    label={option.label}
+                    className='data-[highlighted]:bg-base-200 data-[selected]:bg-primary/10 cursor-pointer rounded px-3 py-1 text-sm data-[selected]:font-semibold'
+                  >
+                    {option.label}
+                  </SelectItem>
+                ))}
               </SelectList>
             </SelectContent>
           </Select>

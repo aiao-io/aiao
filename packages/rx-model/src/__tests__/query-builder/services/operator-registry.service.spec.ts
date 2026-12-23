@@ -254,5 +254,19 @@ describe('OperatorRegistry', () => {
       expect(registry.isOperatorSupportedForField('null', nonNullableField)).toBe(false);
       expect(registry.isOperatorSupportedForField('notNull', nonNullableField)).toBe(false);
     });
+
+    it('字段限定了操作符时只给这些，顺序照字段声明，未注册的忽略（US-551）', () => {
+      const field = {
+        name: 'email',
+        displayName: '邮箱',
+        type: 'string' as const,
+        nullable: true,
+        operators: ['contains', '=', 'unknown' as never] as const
+      };
+      expect(registry.getForField(field).map(op => op.key)).toEqual(['contains', '=']);
+      expect(registry.isOperatorSupportedForField('contains', field)).toBe(true);
+      expect(registry.isOperatorSupportedForField('startsWith', field)).toBe(false);
+      expect(registry.isOperatorSupportedForField('null', field)).toBe(false);
+    });
   });
 });

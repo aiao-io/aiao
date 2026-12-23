@@ -3,11 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   projectEntityList,
   readOnlyEntityListSource,
+  sameSourceColumns,
   sourceListColumns,
   updateSourceRows,
-  type EntityListDataSource
+  type EntityListDataSource,
+  type EntityListRemote
 } from '../../entity-list/data-source.js';
-import { createListViewState } from '../../entity-list/list-view.js';
+import { createListViewState, getListViewFields } from '../../entity-list/list-view.js';
 import { getRowActions } from '../../entity-table/columns/column-utils.js';
 
 const example = (): EntityListDataSource => ({
@@ -65,6 +67,64 @@ describe('独立模型数据源 US-550', () => {
     expect(display({ amount: 0 })).toBe('0');
     expect(format).toHaveBeenCalledExactlyOnceWith(0);
     expect(label).toMatchObject({ _readonly: true });
+  });
+});
+
+describe('服务端查询与分页（US-551）', () => {
+  const remote: EntityListRemote = { hasMore: true, loadingMore: false, load: vi.fn(), loadMore: vi.fn() };
+
+  it('已取到的行原样显示：不在内存里再筛、再排', () => {
+    const view = createListViewState();
+    view.sorts = [{ field: 'amount', sort: 'desc' }];
+    const query = { combinator: 'and' as const, rules: [{ field: 'label', operator: '=', value: 'A' }] };
+    const rows = projectEntityList({ ...example(), remote }, view, query, query);
+    expect(rows.map(row => row['id'])).toEqual(['a', 'b', 'c']);
+    expect(rows.map(row => row['_readonly'])).toEqual([false, true, false]);
+  });
+
+  it('列头不能排序，字段也不能用来排序和分组', () => {
+    const columns = sourceListColumns({ ...example(), remote });
+    expect(columns.slice(0, 2).map(column => column.sort)).toEqual([false, false]);
+    expect(getListViewFields(columns).map(field => field.sortable)).toEqual([false, false]);
+    expect(getListViewFields(sourceListColumns(example())).map(field => field.sortable)).toEqual([true, true]);
+  });
+
+  it('只续取新的行时列定义不变，字段或入口变了才变', () => {
+    const source = { ...example(), remote };
+    const next = { ...source, records: [], remote: { ...remote, loadingMore: true } };
+    expect(sameSourceColumns(source, next)).toBe(true);
+    expect(sameSourceColumns(undefined, undefined)).toBe(true);
+    expect(sameSourceColumns(source, undefined)).toBe(false);
+    expect(sameSourceColumns(source, { ...next, fields: [...source.fields] })).toBe(false);
+    expect(sameSourceColumns(source, { ...next, view: undefined })).toBe(false);
+    expect(sameSourceColumns(source, { ...next, remote: undefined })).toBe(false);
+  });
+});
+
+describe('数据源的可选部分（US-551）', () => {
+  it('没有详情也不能删除时不出操作列；只有删除时操作列不出查看', () => {
+    const bare = { ...example(), view: undefined };
+    expect(sourceListColumns(bare).map(column => column.field)).toEqual(['amount', 'label']);
+    const removable = sourceListColumns({ ...bare, remove: vi.fn(), canDelete: () => true });
+    expect(getRowActions(removable as never, { id: 'a' })).toEqual(['delete']);
+  });
+
+  it('枚举列按显示名渲染，没有显示名的值照原样', () => {
+    const [status] = sourceListColumns({
+      ...example(),
+      fields: [
+        {
+          name: 'status',
+          displayName: '状态',
+          type: PropertyType.enum,
+          enum: ['on', 'off'],
+          enumLabels: { on: '正常' }
+        }
+      ]
+    });
+    const display = status.fieldFormat as (record: Record<string, unknown>) => string;
+    expect(display({ status: 'on' })).toBe('正常');
+    expect(display({ status: 'off' })).toBe('off');
   });
 });
 

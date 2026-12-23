@@ -191,4 +191,21 @@ describe('QueryBuilderController 字段联动、子查询与校验（US-403 AC#8
     drop(c, a, 'before');
     expect(shape(controller.snapshot.state.rootGroup)).toEqual([root, c, a, [group, b]]);
   });
+
+  it('平铺条件：同一字段的同一操作符重复时不通过，关掉后恢复（US-551）', () => {
+    const controller = createQueryBuilderController({ fields });
+    const rule = { ...defaultQueryRule(fields[0]!), value: 'x' };
+    controller.addRule(undefined, rule);
+    const second = controller.addRule(undefined, rule);
+    controller.addRule(undefined, { ...rule, operator: '!=' });
+    expect(controller.validate().valid).toBe(true);
+    const events: boolean[] = [];
+    controller.subscribe((snapshot, event) => event.type === 'validationChanged' && events.push(snapshot.valid));
+
+    controller.setFlat(true);
+    expect(controller.validate().errors).toEqual([expect.objectContaining({ ruleId: second, rule: 'duplicate' })]);
+    controller.setFlat(false);
+    expect(controller.validate().valid).toBe(true);
+    expect(events).toEqual([false, true]);
+  });
 });

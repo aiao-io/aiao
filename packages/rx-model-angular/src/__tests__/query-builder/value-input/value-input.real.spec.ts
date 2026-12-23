@@ -142,6 +142,23 @@ describe('ValueInputComponent（真实组件）', () => {
     expect(host.component.selectedEnumValues()).toEqual(['published']);
   });
 
+  it('枚举值按显示名列出，没有显示名的照原样；交出去的仍是原值（US-551）', () => {
+    const { fixture, component, emitted } = render({
+      operator: 'in',
+      enumOptions: ['on', 'off'],
+      value: ['on', 'off']
+    });
+    fixture.componentRef.setInput('enumLabels', { on: '正常' });
+    fixture.detectChanges();
+    expect(component.enumSelectOptions()).toEqual([
+      { value: 'on', label: '正常' },
+      { value: 'off', label: 'off' }
+    ]);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('正常, off');
+    component.onEnumArrayChange(['on']);
+    expect(emitted).toEqual([['on']]);
+  });
+
   it('enumSelectOptions 把原始枚举值转成 {value,label}', () => {
     const host = render({ enumOptions: ['a', 1, true] });
 

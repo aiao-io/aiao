@@ -336,7 +336,7 @@ describe('EntityList（真实组件）', () => {
     expect(isRowDragEnabled(tableOf(child) as never)).toBe(false);
     await pick('分组字段', '不分组');
     await FLUSH();
-    expect(tableOf(child).options['groupBy']).toEqual([]);
+    expect(tableOf(child).options['groupBy']).toBeUndefined();
     await open('排序');
     await click(button('清除排序'));
     await FLUSH();
@@ -354,7 +354,7 @@ describe('EntityList（真实组件）', () => {
     await pick('分组字段', completedTitle);
     await wrapper.setProps({ name: 'Task' });
     await FLUSH();
-    expect(tableOf(child).options['groupBy']).toEqual([]);
+    expect(tableOf(child).options['groupBy']).toBeUndefined();
     await wrapper.setProps({ name: 'Todo' });
     await FLUSH();
     expect(tableOf(child).columns.map(column => column['field'])).toEqual(originalFields);
