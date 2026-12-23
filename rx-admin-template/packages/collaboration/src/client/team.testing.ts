@@ -145,6 +145,8 @@ export class MemoryTeamDatabase implements TeamDatabase {
   remoteGrants: Permission[] = ['read', 'edit'];
   /** 授权快照里调用者的权限；`null` 是授权未知（从没在线取到过）。 */
   grants: Permission[] | null = ['read', 'edit'];
+  /** 依次交给接下来几次 `refreshGrants()` 的失败：快照不动，照样记一笔（`grants:failed`）。 */
+  readonly grantsFailures: Error[] = [];
   readonly tree: TeamWorkingTree = {
     status: async () => this.status(),
     diff: async () => ({ entries: this.branch().entries }),
@@ -292,6 +294,11 @@ export class MemoryTeamDatabase implements TeamDatabase {
   }
   /** 像真实库一样把授权来源那边的权限读进快照，并记一笔供断言顺序。 */
   async refreshGrants() {
+    const failure = this.grantsFailures.shift();
+    if (failure) {
+      this.log.push('grants:failed');
+      throw failure;
+    }
     this.log.push(`grants:${this.remoteGrants.join(',')}`);
     this.grants = [...this.remoteGrants];
   }

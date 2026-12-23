@@ -203,7 +203,25 @@ const memberUncertain = '结果未确认：重新读取之后仍看不出这次�
  */
 const mergeCommands = ['merge', 'merge_branch', 'approve_merge'];
 const realtimeUnavailable = '实时连接暂不可用，可点「拉取」查看最新状态';
-const teamReadRetryPolicy = { attempts: 4, baseDelayMs: 500, maxDelayMs: 10_000 };
+const readRetryPolicy = { attempts: 4, baseDelayMs: 500, maxDelayMs: 10_000 };
+/**
+ * 读取暂时不可用（`unavailable`，如网关回 502）时按退避有限重试：团队页与授权快照共用。别的错误与次数用完时的那一次原样抛出。
+ *
+ * @param read - 发出一次读取
+ * @returns 读到的结果
+ */
+async function retryUnavailable<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!(error instanceof CollaborationError) || error.code !== 'unavailable' || attempt >= readRetryPolicy.attempts)
+        throw error;
+      const delay = Math.min(readRetryPolicy.baseDelayMs * 2 ** (attempt - 1), readRetryPolicy.maxDelayMs);
+      await new Promise<void>(resolve => setTimeout(resolve, delay));
+    }
+  }
+}
 /** 一组在线会话的比较键：与顺序无关，会话、成员或查看位置任一变化都会改变它。 */
 const presenceKey = (sessions: readonly Presence[]) =>
   sessions
@@ -2858,21 +2876,9 @@ export class CollaborationController extends EventTarget {
     };
   }
   private async loadTeam(workspace: WorkspaceEntry, window = this.teamWindow()): Promise<WorkspaceSummary> {
-    demand(this.user, 'locked', '先登录并进入工作台');
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return this.compose(await this.reader.team(workspace, this.user.id, window));
-      } catch (error) {
-        if (
-          !(error instanceof CollaborationError) ||
-          error.code !== 'unavailable' ||
-          attempt >= teamReadRetryPolicy.attempts
-        )
-          throw error;
-        const delay = Math.min(teamReadRetryPolicy.baseDelayMs * 2 ** (attempt - 1), teamReadRetryPolicy.maxDelayMs);
-        await new Promise<void>(resolve => setTimeout(resolve, delay));
-      }
-    }
+    const user = this.user;
+    demand(user, 'locked', '先登录并进入工作台');
+    return this.compose(await retryUnavailable(() => this.reader.team(workspace, user.id, window)));
   }
   /** 团队页的读取结果转成界面用的视图；在线状态由频道另行提供。 */
   private compose(team: TeamPage): WorkspaceSummary {
@@ -2986,10 +2992,16 @@ export class CollaborationController extends EventTarget {
   /**
    * 团队库已打开时重读它的授权快照（ADMIN-US-224）：成员有变化的通知到达、整页重读之后调用，排在编辑权限的检查之前——
    * 降权时三端实体列表先随快照变成只读，任务随后按现有规则锁定（D-10 第 3 条）。会话离线时团队库什么都不做。
+   * 授权来源这次没有答上来（网关回 502 等）时按团队页的同一组退避重读（{@link retryUnavailable}）：偶发一次不推翻已被接受的命令。
    */
   private async refreshGrants(epoch: number): Promise<void> {
     const database = this.tasks.database;
-    if (database) await this.current(database.refreshGrants(), epoch);
+    if (!database) return;
+    await retryUnavailable(async () => {
+      // 退避期间可能已换了账号或工作台：原来的团队库不再读
+      demand(epoch === this.generation, 'cancelled', '上下文已切换');
+      await this.current(database.refreshGrants(), epoch);
+    });
   }
   /**
    * 命令或读取被拒（`forbidden`、`locked`）之后核对访问（ADMIN-US-233）：重读团队页与授权快照，仍能读到工作台、快照里仍有查看权

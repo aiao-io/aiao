@@ -33,6 +33,8 @@ export const readPageSize = 500;
 
 /** PostgREST 的 JWT 错误（过期、签名无效、缺少声明）与 401：会话失效，按需重新登录。 */
 const jwtErrors = ['PGRST301', 'PGRST302', 'PGRST303'];
+/** 读取暂时不可用时的说法：工作台数据与授权快照（`client/team-database.ts`）同一句。 */
+export const readUnavailableMessage = '读取工作台数据失败，请稍后重试';
 /** 会话失效时的说法：读取与成员命令（`client/member-errors.ts`）同一句。 */
 export const sessionExpiredMessage = '会话已失效，请重新登录';
 
@@ -58,7 +60,7 @@ export function sessionExpired(status: number, code: string | undefined): boolea
 export function readFailure(status: number, code: string | undefined): CollaborationError {
   return sessionExpired(status, code) ?
       new CollaborationError('unauthenticated', sessionExpiredMessage)
-    : new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试');
+    : new CollaborationError('unavailable', readUnavailableMessage);
 }
 
 /** 浏览器的读取来源：经 supabase-js 访问 PostgREST，会话令牌由 supabase-js 自动带上，RLS 按当前用户裁决。 */

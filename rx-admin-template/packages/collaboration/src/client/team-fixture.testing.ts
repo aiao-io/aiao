@@ -49,6 +49,12 @@ interface GrantsServer {
   readonly subject?: string;
 }
 
+/** 授权读取的失败响应：网关自己回的没有 `code`，PostgREST 的带 `PGRST*` 或 SQLSTATE */
+interface GrantsFailure {
+  readonly error: { readonly message: string; readonly code?: string };
+  readonly status: number;
+}
+
 /**
  * 团队库连授权来源用的桩会话（ADMIN-US-224）：客户端只像团队项目那样有 `rx_caller_grants()`（产品迁移），
  * 别的 RPC 一律按「服务端没部署」应答，表访问与频道直接报错；每一次请求都记在 `requests`。
@@ -68,9 +74,9 @@ export function grantsSession(
   let granted = [...permissions];
   let online = true;
   let reachable = true;
-  let unavailable = false;
+  let failure: GrantsFailure | null = null;
   const grantsRpc = () =>
-    unavailable ? { data: null, error: { message: 'Service Unavailable' }, status: 503 }
+    failure ? { data: null, ...failure }
     : server.deployed === false ?
       {
         data: null,
@@ -136,7 +142,11 @@ export function grantsSession(
     },
     /** 授权函数暂时答不上来（服务端回 503）；`true` 恢复之前一直如此 */
     grantsUnavailable(value = true) {
-      unavailable = value;
+      failure = value ? { error: { message: 'Service Unavailable' }, status: 503 } : null;
+    },
+    /** 读取授权以给定的响应失败，直到换成 `null` */
+    failGrants(next: GrantsFailure | null) {
+      failure = next;
     }
   };
 }
