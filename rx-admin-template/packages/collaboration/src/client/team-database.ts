@@ -45,7 +45,8 @@ import {
   type WorkingTreeStatus
 } from '@aiao/rx-plugin-working-tree';
 import { firstValueFrom } from 'rxjs';
-import { demand, teamAccessScope, type Permission, type Records, type Value } from '../model.js';
+import { CollaborationError, demand, teamAccessScope, type Permission, type Records, type Value } from '../model.js';
+import { readUnavailableMessage } from '../read-source.js';
 import type { AuthSession } from './session.js';
 import { hasTestPoint, offerSaveBoundary, reachTestPoint, type CommitGraphTestDetail } from './test-points.js';
 
@@ -443,6 +444,9 @@ export interface TeamDatabase {
   /**
    * 重读授权快照：身份经过联网确认时问一次授权来源（打开时离线、还没连上时先连上它），快照变了三端实体列表随之重算；
    * 会话离线时什么都不做，连不上授权来源时沿用上次的快照。成员权限变化的通知到达、联网补齐时由控制器调用。
+   *
+   * @throws `unavailable` 授权来源这次没有答上来（{@link grantsUnanswered}）：快照不动，由控制器按团队页的同一组退避重读；明确的拒绝与
+   *   其余错误原样抛出
    */
   refreshGrants(): Promise<void>;
   /** 关闭团队库：断开连接、释放实例。之后不能再用。 */
@@ -577,6 +581,18 @@ async function connectGrants(rx: AiaoRx): Promise<boolean> {
 }
 
 /**
+ * 授权来源这次没有答上来：网关自己回的错误（如 502）没有 PostgREST 错误码，PostgREST 连不上数据库是 `PGRST0xx`。
+ * 带别的错误码的是服务端的明确答复（会话失效 `PGRST3xx`、没有执行权 `42501` 等），不算。
+ *
+ * @remarks
+ * 平台的 `SupabaseDataError` 不带 HTTP 状态：网关自己回的 401 / 403（公开密钥配错）、交回的形状不对也没有错误码，与 502 分不开，
+ * 同样算没有答上来——重读几次仍然如此就照样抛出，不会当成读到了。
+ */
+function grantsUnanswered(error: unknown): error is SupabaseDataError {
+  return error instanceof SupabaseDataError && /^(?:DATA_ERROR|PGRST0\d\d)$/.test(error.code ?? '');
+}
+
+/**
  * 工厂交回的库合不合约定（见 {@link TeamDatabaseFactory}），不合约定抛出 `configuration`。
  * @returns 本地适配器名。
  */
@@ -683,7 +699,10 @@ function rxTeamDatabase(
     try {
       await rx.grants.refresh();
     } catch (error) {
-      if (!isNetworkError(error)) throw error;
+      if (isNetworkError(error)) return;
+      if (grantsUnanswered(error))
+        throw new CollaborationError('unavailable', readUnavailableMessage, { detail: error.message });
+      throw error;
     }
   };
   return {

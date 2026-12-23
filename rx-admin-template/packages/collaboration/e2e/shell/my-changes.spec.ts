@@ -535,8 +535,9 @@ test('离线：修改与字段的改前→改后照常显示、「放弃修改�
   await tabOf(page, 'history').click();
   await expect(page$(page).getByTestId('my-changes-incoming-row')).toHaveCount(2, { timeout: 30_000 });
   await tabOf(page, 'changes').click();
-  const sent = cloudRequests(page);
   await page.context().setOffline(true);
+  // 断网生效之后才开始记：每 10 秒一次的修订号核对可能正好赶在断网前一刻发出，那一条不是离线期间发的
+  const sent = cloudRequests(page);
   await expect(rowsOf(page)).toHaveCount(2);
   await rowsOf(page).first().click();
   // 新增的记录列出全部字段（含空的说明）：只看名称这一项；分类名的显示名由应用的协作标签给成「名称」

@@ -666,6 +666,44 @@ describe('团队库的授权快照：标准 Supabase 适配器只接身份与授
     expect(database.permits('edit')).toBe(true);
     await insertRecords(database, category(), ['AssetCategory']);
   });
+  it.each([
+    ['网关回 502，没有 PostgREST 错误码', { error: { message: 'An invalid response was received' }, status: 502 }],
+    ['PostgREST 连不上数据库', { error: { code: 'PGRST003', message: 'Timed out acquiring connection' }, status: 504 }]
+  ])(
+    '连上之后授权读取这次没有答上来（%s）：以 unavailable 交给调用方，快照不动；恢复之后照常读到新的',
+    async (_, failure) => {
+      const grants = grantsSession(scope);
+      const database = await open(undefined, scope, grants);
+      opened.push(database);
+      grants.set(['read']);
+      grants.failGrants(failure);
+      await expect(database.refreshGrants()).rejects.toMatchObject({
+        name: 'CollaborationError',
+        code: 'unavailable',
+        message: '读取工作台数据失败，请稍后重试'
+      });
+      expect(database.permits('edit')).toBe(true);
+      grants.failGrants(null);
+      await database.refreshGrants();
+      expect(database.permits('edit')).toBe(false);
+    }
+  );
+  it.each([
+    ['令牌过期', { error: { code: 'PGRST303', message: 'JWT expired' }, status: 401 }],
+    [
+      '没有执行权',
+      { error: { code: '42501', message: 'permission denied for function rx_caller_grants' }, status: 403 }
+    ]
+  ])('连上之后授权读取被明确拒绝（%s）：原样抛出，不当成暂时不可用', async (_, failure) => {
+    const grants = grantsSession(scope);
+    const database = await open(undefined, scope, grants);
+    opened.push(database);
+    grants.failGrants(failure);
+    await expect(database.refreshGrants()).rejects.toMatchObject({
+      name: 'SupabaseDataError',
+      code: failure.error.code
+    });
+  });
   it('团队项目没部署授权函数：打开失败（配置错误）并关闭已建立的连接', async () => {
     const destroy = vi.spyOn(AiaoRx.prototype, 'destroy');
     await expect(

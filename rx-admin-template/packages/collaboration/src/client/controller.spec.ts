@@ -2911,6 +2911,77 @@ describe('合并之后的本机落地（ADMIN-US-235 步骤一）', () => {
     expect(controller.landing).toBeNull();
     expect(controller.pendingRequests()).toEqual([]);
   });
+  /** 等 `work` 结束，读取的退避等待用假时钟跳过。 */
+  async function skipBackoff<T>(work: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let done = false;
+    try {
+      const outcome = work().finally(() => (done = true));
+      outcome.catch(() => undefined);
+      while (!done) {
+        await vi.advanceTimersByTimeAsync(250);
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      return await outcome;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+  const grantReads = (log: readonly string[]) => log.filter(entry => entry.startsWith('grants:'));
+  const unanswered = () => new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试');
+  it('合并已被接受、紧接着读授权时网关回了一次 502：重读一次就读到，合并照常成功并落地，不留待确认记录、不提示失败', async () => {
+    const { controller, ledger, database } = await setup();
+    ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, 'main-1');
+    const send = vi.spyOn(controller.commands, 'send').mockResolvedValue({ head: 'merged', taskId: 'other' });
+    landing(controller);
+    database.remoteGrants = ['read'];
+    database.grantsFailures.push(unanswered());
+    database.log.length = 0;
+    await expect(skipBackoff(() => controller.run(merge, 'op-merge'))).resolves.toMatchObject({ head: 'merged' });
+    expect(grantReads(database.log)).toEqual(['grants:failed', 'grants:read']);
+    expect(database.permits('edit')).toBe(false);
+    expect(send).toHaveBeenCalledOnce();
+    expect(controller.landing).toMatchObject({ head: 'merged' });
+    expect(controller.pendingRequests()).toEqual([]);
+    expect(controller.message).toBe('');
+  });
+  it('合并已被接受、授权一直读不到：与团队页读不到同一组有限重试，用完之后照旧记成待确认，不当成读到了', async () => {
+    const { controller, ledger, database } = await setup();
+    ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, 'main-1');
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({ head: 'merged', taskId: 'other' });
+    const land = landing(controller);
+    database.grantsFailures.push(...Array.from({ length: 4 }, unanswered));
+    database.log.length = 0;
+    await expect(skipBackoff(() => controller.run(merge, 'op-merge'))).rejects.toMatchObject({ code: 'unavailable' });
+    expect(grantReads(database.log)).toHaveLength(4);
+    expect(land).not.toHaveBeenCalled();
+    expect(controller.pendingRequests()).toEqual([
+      expect.objectContaining({ operationId: 'op-merge', code: 'unavailable' })
+    ]);
+  });
+  it('授权读取被明确拒绝（不是暂时不可用）：不重试，原样抛出', async () => {
+    const { controller, database } = await setup();
+    const refused = new Error('permission denied for function rx_caller_grants');
+    database.grantsFailures.push(refused);
+    database.log.length = 0;
+    await expect(controller.refresh()).rejects.toBe(refused);
+    expect(database.log).toEqual(['grants:failed']);
+  });
+  it('等待重读授权期间换了上下文：不再向原来的团队库发读取，按已切换静默结束', async () => {
+    const { controller, database } = await setup();
+    database.grantsFailures.push(unanswered());
+    database.log.length = 0;
+    await expect(
+      skipBackoff(async () => {
+        const reading = controller.refresh();
+        reading.catch(() => undefined);
+        while (!grantReads(database.log).length) await new Promise(resolve => setImmediate(resolve));
+        await controller.lockTeam();
+        return reading;
+      })
+    ).rejects.toMatchObject({ code: 'cancelled' });
+    expect(grantReads(database.log)).toEqual(['grants:failed']);
+  });
   it('不落地时记下原因并在控制台留一行（诊断）：有未保存的输入、另一个标签页占着独占段、本机主干头已变、落地失败；落地成功时清掉', async () => {
     const { controller, ledger } = await setup();
     ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, 'main-1');
