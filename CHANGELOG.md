@@ -1,4 +1,4 @@
-## 0.0.31 (未发布)
+## 0.0.31 (2026-12-23)
 
 首次发布团队协作插件（`@aiao/rx-plugin-team` 与三端绑定）和四个 Supabase 服务端公共包，补齐工作树的分支、浅导入与状态流，并加上按身份移除本机数据的入口。系统 schema 仍为 10、change codec 仍为 1，不迁移本地库。各包之间按同一个补丁版本声明依赖，`@aiao/*` 须一起升级到 0.0.31。
 
@@ -34,6 +34,10 @@
 - **rx-admin（三端）:** 在偏好抽屉里拖动顶栏部件、容器自动滚动之后放手，顺序照常保存。
 - **rx-model:** 宿主没有调用 `dispose()` 时，查询构建器的控制器也能被回收。
 - **rx-client-generator / rx-plugin-working-tree:** 发布包不再带没有用到的测试夹具声明。
+
+### 🚧 Known Issues
+
+- **rx-adapter-pglite:** 用 IndexedDB 存储（`store: 'idb'`）时，`save()` 与事务返回时数据还没写进 IndexedDB。一般约 0.1 秒内写入（开发机实测）；关掉变更日志的实体（`log: false`）要等到这个库的下一次读写或断开连接。在那之前刷新或关掉页面，刚保存的内容会丢失；另一个标签页此时调用 `inspectStorage()` 也看不到它。需要确保写入时，离开前先等 `disconnect()` 完成。0.0.30 同样如此，后续版本修复。→ [写入何时落盘](https://docs.aiao.io/docs/adapters/pglite#写入何时落盘)
 
 ### 📖 Documentation
 

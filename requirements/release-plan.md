@@ -96,7 +96,7 @@ CHANGELOG 从 0.0.30 重新起头，0.0.30 一节由 owner 手写定稿（改名
 ### 前置
 
 1. 待发布内容已合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
-2. CHANGELOG 的 0.0.31 一节由 owner 定稿，并把标题里的「未发布」换成发布日期；草稿已写好，起点见[发布说明的起点](#发布说明的起点)。
+2. CHANGELOG 的 0.0.31 一节已定稿，发布日期为 2026-12-23；实际发布日期不同时，先改标题再打 tag。依据见[发布说明的起点](#发布说明的起点)。
 3. `migration-release.json` 已按上表改写；按[执行顺序](#执行顺序)走完，含 `pnpm run release:preflight`。
 4. registry 可读后逐包核对 73 个包的版本，再把 `package-graph.json` 的 `release` 切到 `v0.0.31`，两份根 README 写的已发布基线同步改。
 
@@ -105,9 +105,11 @@ CHANGELOG 从 0.0.30 重新起头，0.0.30 一节由 owner 手写定稿（改名
 `requirements/api-baseline/` 相对 `v0.0.30` 没有移除任何导出，只有新增：逐入口比对两端基线里的导出名，`v0.0.30` 有的 HEAD 都有。
 `git diff --numstat v0.0.30 HEAD -- requirements/api-baseline` 在 `rx-model-{angular,react,vue}.json` 上各报 4 行删除，那是同一条导出在文件里换了位置，不是移除；按行数判断会误报破坏性变更。
 
-基线只记录导出名的增删，看不出签名与行为变化。按区间内的改动逐包复核之后，有几处类型与事件的变化要声明（`pulledRecords` 必填、几个原因联合类型变宽、关系候选刷新改发 `relatedItemsChanged` 等），列在 CHANGELOG 0.0.31 一节的「Breaking Changes」，改法见[迁移指南](../website/docs/migration/v1.md)；由 owner 定稿时确认。
+基线只记录导出名的增删，看不出签名与行为变化。按区间内的改动逐包复核之后，有几处类型与事件的变化要声明（`pulledRecords` 必填、几个原因联合类型变宽、关系候选刷新改发 `relatedItemsChanged` 等），列在 CHANGELOG 0.0.31 一节的「Breaking Changes」，改法见[迁移指南](../website/docs/migration/v1.md)。
 
 **浅导入与旧客户端**：用过浅导入（US-329，可选）的库，0.0.30 的客户端打开后做提交、丢弃、恢复或切分支时，会把「父提交没有下载」判成损坏，并把那条分支持久标成只读。工作树的能力版本没有因此抬升，发布说明里写明同一个库的客户端要一起升级。
+
+**PGlite 的已知限制**：IndexedDB 存储上 `save()` 返回得比落盘早，0.0.30 同样如此；owner 已定不挡这一版，列在 CHANGELOG 的「Known Issues」，修复见[路线图的零散收尾项](roadmap.md#零散收尾项不成故事随手可带)第 8 条。
 
 ## 包组合知识随发布更新（US-602）
 

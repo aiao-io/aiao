@@ -9,7 +9,7 @@
 import { AiaoRx, cloneEntityClasses, SyncType, type EntityType } from '@aiao/rx';
 import { Todo } from '@aiao/rx-test/entities';
 import { firstValueFrom } from 'rxjs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import type { PGliteClientOptions } from '../pglite.interface.js';
 
@@ -78,8 +78,12 @@ describe('AiaoRxAdapterPGlite.inspectStorage（US-243）', () => {
     await otherTab.rx.connect('pglite');
     await save(otherTab, 'before');
 
-    const probe = open(name);
-    expect(await (await probe.adapter()).inspectStorage()).toBe('populated');
+    // 判断读的是 IndexedDB；PGlite 提交事务时不落盘，`save()` 返回之后数据才写进去，所以等它写完
+    const probe = await open(name).adapter();
+    await vi.waitFor(async () => expect(await probe.inspectStorage()).toBe('populated'), {
+      timeout: 15_000,
+      interval: 100
+    });
 
     await save(otherTab, 'after');
     expect(await titlesOf(otherTab)).toEqual(['after', 'before']);

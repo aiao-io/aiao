@@ -29,6 +29,23 @@ PGlite 支持多种存储方式：
 - **Memory**: 内存存储，仅用于临时数据或测试
 - **OPFS**: Origin Private File System，更好的性能（实验性）
 
+### 写入何时落盘
+
+使用 IndexedDB 时，`save()` 与事务返回时数据还没写进 IndexedDB：
+
+- 一般的实体约 0.1 秒内写入（开发机实测）。
+- 关掉变更日志的实体（`log: false`）要等到这个库的下一次读写或断开连接。
+
+在那之前刷新或关掉页面，刚保存的内容会丢失；另一个标签页此时调用 `inspectStorage()` 也看不到它。
+
+需要确保写入时（例如保存后立刻跳转到别的页面），先等断开连接完成：
+
+```typescript
+await todo.save();
+await rx.disconnect('pglite'); // 断开时会把数据写完
+location.assign('/done');
+```
+
 ## 基础使用
 
 ```typescript

@@ -29,6 +29,23 @@ PGlite supports several storage options:
 - **Memory**: in-memory storage, for temporary data or tests only
 - **OPFS**: Origin Private File System, better performance (experimental)
 
+### When writes reach storage
+
+With IndexedDB, the data is not in IndexedDB yet when `save()` or a transaction returns:
+
+- Most entities are written within about 0.1 seconds (measured on a development machine).
+- Entities with the change log turned off (`log: false`) are written at the next read or write on the same database, or when it disconnects.
+
+If the page is reloaded or closed before that, the last write is lost. A call to `inspectStorage()` from another tab does not see it yet either.
+
+When a write must be stored before you leave the page (for example, when you navigate away right after saving), wait for the disconnect to finish:
+
+```typescript
+await todo.save();
+await rx.disconnect('pglite'); // disconnecting finishes writing the data
+location.assign('/done');
+```
+
 ## Basic usage
 
 ```typescript

@@ -25,7 +25,7 @@
 
 不是本目录的故事，却是现在占着人手的一件事：
 
-1. **发布 0.0.31。** 8 个新包首发（团队协作插件与三端绑定、四个服务端公共包），由 owner 执行，范围与前置见[发布计划](release-plan.md#下一次发布0031-新包首发)。前置 PR #12 已合入 `main`：Admin 协作服务端迁到平台（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）在那个 PR 里交付。版本号、迁移清单与 CHANGELOG 草稿已备好，等 CHANGELOG 定稿与最终提交上的校验。
+1. **发布 0.0.31。** 8 个新包首发（团队协作插件与三端绑定、四个服务端公共包），由 owner 执行，范围与前置见[发布计划](release-plan.md#下一次发布0031-新包首发)。前置 PR #12 已合入 `main`：Admin 协作服务端迁到平台（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）在那个 PR 里交付。版本号、迁移清单与 CHANGELOG 已定稿，等合入 `main` 与最终提交上的校验。
 
 ### 下一步（已准入，按顺序）
 
@@ -106,6 +106,7 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 5. **核对 epic-006 能不能关**：它已经没有在办故事（US-327、US-331 已撤回归档），但 [发布门禁](epics/epic-006-working-tree-commits.md#发布门禁)的十二条还没逐条对照证据核过。owner 已定（2026-12-21）稍后做：逐条核完，全部有证据就把 epic 标 Done，有缺的写进本页「下一步」。
 6. Admin 的合并预览命令有过一次原因不明的内部错误：只在 PR #12 评审的并发测试里出现过一次，十五万多次回答里没有再现，当时没有留下错误内容。错误报告现在带操作 ID 与原错误，再出现时按报告查。
 7. 本机库（`rx-adapter-sqlite-wasm` 的 `idb`）开库时锁真被占着，与写事务同一组退避重试：另一个标签页提交到一半卡住超过 250 毫秒时，本页打不开库，报 `database is locked`，刷新后恢复。owner 已定（2026-12-23）做，排在 0.0.31 发布之后；改的是 `rx-adapter-sqlite-core`，四个 SQLite 适配器都要跑。来由见 [US-249](stories/adapter/US-249-idb-lock-late-grant.md#后续没人占的锁也会等到超时)。
+8. PGlite 的 IndexedDB 存储：`save()` 与事务返回时数据还没写进 IndexedDB，页面在那之前刷新或关掉会丢掉最后一次写入。PGlite 的 `transaction()` 执行 `COMMIT` 时跳过落盘，要等下一条普通查询才写：一般实体由变更通知触发，约 0.1 秒内；`log: false` 的实体没有变更通知，要等这个库的下一次读写或断开，中间没有上限（工作树的提交、文件元数据等内置表也是 `log: false`，没有逐个测）。0.0.30 同样如此。owner 已定（2026-12-23）不挡 0.0.31，写进 CHANGELOG 的已知限制，发布之后修。先定保存耗时能不能接受：事务结束后等一次落盘，开发机上单次 `save()` 的中位数从约 12 毫秒升到 53 毫秒。0.5.12 的 `syncToFs()` 在已有落盘排队时会提前返回，不能直接拿来等。上游的修复 [electric-sql/pglite#1205](https://github.com/electric-sql/pglite/pull/1205) 还没合入，而 0.5.15 起的版本要先适配新的文件系统生命周期（见 `pnpm-workspace.yaml` 的注释）。
 
 ## 排期约束
 
