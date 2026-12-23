@@ -1,0 +1,77 @@
+---
+id: ADMIN-US-291
+title: 协作包以文件装进别的仓库，与已有业务共用一个数据库
+status: Done
+priority: High
+epic: ADMIN-EPIC-004
+created: 2026-12-23
+updated: 2026-12-23
+tags: [admin, collaboration, packaging, install]
+dependsOn: [ADMIN-US-290]
+capabilities: []
+---
+
+# 用户故事：协作包以文件装进别的仓库，与已有业务共用一个数据库
+
+## 作为/我想要/以便
+
+**作为** 已有自己的用户端、登录方式与数据库的产品的开发者
+**我想要** 把协作包装进自己的仓库，管理端挂在子路径下，协作数据与业务数据放在同一个库里
+**以便** 后台直接用模板的工作台、分支与审核，不复制也不改写协作包的源码。
+
+## 范围边界
+
+### In Scope
+
+- 不发布 npm，以 `file:` 安装的 tgz 交付：编译产物、类型声明、安装数据库用的 SQL 与基线
+- 应用在子路径下；登录方式、令牌校验可换；离线外壳可关或换成宿主的脚本；不用邀请的部署
+- 装进已有业务的库：宿主模式的安装与核对、准入函数、合并事务里宿主检查的报错、把已有账号直接加为成员
+- 首个使用方是 aiao-media 的管理端
+
+### Out of Scope
+
+- 发布到 npm（协作包保持 `private: true`）
+- 使用方自己的模型、发布触发器与数据迁移
+- 给已登记的实体加字段、中英文词条拆成两个模块、订单页拆出主入口：有使用方需要时另立故事
+
+## 验收标准
+
+| #   | 前置条件                                   | 操作                                       | 预期结果                                                                                   | 状态 |
+| --- | ------------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------ | ---- |
+| 1   | 仓库外的空项目，npm 上的 `@aiao/*`         | 以 `file:` 安装 tgz，导入各入口并打包      | 安装没有 peer 冲突，Node 能导入服务端入口，协作包与 `@aiao/*` 的声明没有类型错误           | ✅   |
+| 2   | 内容不变或有变                             | 重新打包                                   | 内容不变文件名不变，有变时是新版本，旧文件保留；缺文件或混进测试时打包失败                 | ✅   |
+| 3   | 应用在 `/admin/`，站点根是别的应用         | 打开链接、刷新、复制链接、注册离线外壳     | 地址都带子路径；离线外壳可以不注册，也可以注册使用方自己的脚本                             | ✅   |
+| 4   | 使用方有自己的登录方式                     | 登记自己的会话再登录                       | 身份确认之后才进入，登录失败的原因原样交回                                                 | ✅   |
+| 5   | 服务不持有签名密钥                         | 用宿主的令牌校验起服务                     | 不读签名密钥的变量；令牌无效、账号不可用、暂时无法判定分别是 401、403、503，其他错误是 500 | ✅   |
+| 6   | 库里已有业务的表、同步登记与改过的平台函数 | 以宿主模式安装、重复安装、核对             | 宿主的数据、权限与函数不变，示例业务一样都不装，只核对协作包自己的对象，被动过的照样报出   | ✅   |
+| 7   | 平台 SQL 没装齐，或库是用另一种方式装的    | 安装                                       | 停止并写明怎么办，库里没有任何变化                                                         | ✅   |
+| 8   | 宿主换掉准入函数，某个成员不被放行         | 读工作台、改成员、发邀请                   | 读不到工作台，成员与邀请命令以 forbidden 拒绝，个人分区不受影响；重装保留宿主的版本        | ✅   |
+| 9   | 宿主的触发器在合并事务里拒绝               | 合并                                       | 整笔回滚，宿主写的说明与原因到界面                                                         | ✅   |
+| 10  | 部署不用邀请                               | 打开侧栏、缺审核者的页面、还不是成员的页面 | 没有邀请的入口与文案，直接打开邀请页的地址回到第一段                                       | ✅   |
+| 11  | 认证服务里已有账号                         | 以部署身份加为成员                         | 写审计，重复执行什么都不做，已是别的角色、没有账号或邮箱未确认时拒绝                       | ✅   |
+
+验收证据（[PR #26](https://github.com/aiao-io/aiao/pull/26)）：
+
+- AC#1：仓库外空目录里的试装（npm 上的 `@aiao/*` 0.0.31、Node 26、TypeScript 6、vite 8），记录在 [PR #26](https://github.com/aiao-io/aiao/pull/26) 的描述里。没有在浏览器里接着后端运行，也没有在 Linux、Windows 上试装。
+- AC#2：`packages/collaboration/tests/package-manifest.spec.ts`。
+- AC#3：`base-path.spec.ts`、`offline-shell.spec.ts`。
+- AC#4：`session.spec.ts`。
+- AC#5：`runtime.spec.ts`。
+- AC#6～9、AC#11：`install-host.integration.spec.ts`（真实 PostgreSQL），起点判定另有 `install.spec.ts`，报错的转换另有 `team-extension.spec.ts`。
+- AC#10：`invitations-switch.spec.ts`、`space-unavailable.spec.ts`、`leave-workbench.spec.ts`、`protection-view.spec.ts`、`mount.spec.ts`。
+
+## 技术笔记
+
+用法见[协作包 README「装进别的仓库」](../../../packages/collaboration/README.md#装进别的仓库)。
+
+宿主模式不执行任何平台脚本：重放会把宿主改过的授权函数、分区函数换回平台默认。安装方式记在 `admin_private` 模式的注释里，忘了带 `ADMIN_INSTALL_MODE=host` 时安装会停止，而不是走另一条路径。宿主模式的核对基线是协作包装上之后多出来或改掉的对象，由安装前后两份快照相减得到，与独占一个库时的基线逐项相同。
+
+准入只管读取、授权与平台的成员命令。命令服务以专用角色连库、没有 `auth.uid()`，同一个判断要由宿主的令牌校验再做一次。
+
+## 实现文件
+
+- `packages/collaboration/scripts/pack.mjs`、`package-manifest.mjs`
+- `packages/collaboration/src/server/install.ts`、`install-check.ts`、`identity.ts`、`runtime.ts`、`team-extension.ts`、`repository.ts`
+- `packages/collaboration/src/invitations-switch.ts`、`src/client/base-path.ts`、`src/client/session.ts`、`src/client/offline-shell.ts`
+- `supabase/migrations/202611160001_collaboration.sql`、`202611290001_team_grants.sql`、`202612190290_team_member_events.sql`
+- `supabase/install-baseline-host.json`

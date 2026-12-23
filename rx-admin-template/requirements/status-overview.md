@@ -8,12 +8,12 @@
 
 | 状态           | 数量 |
 | -------------- | ---: |
-| ✅ Done        |   89 |
+| ✅ Done        |   90 |
 | 🚧 In Progress |    0 |
 | 👀 In Review   |    0 |
 | 📝 Backlog     |    0 |
 | 🚫 Blocked     |    0 |
-| **合计**       |   89 |
+| **合计**       |   90 |
 
 ## 进行中（0 条）
 
@@ -63,6 +63,7 @@
 - ✅ [ADMIN-US-279 只读投影结构上只读：误授权之后登录账号也改不了成员与审核数据](stories/collaboration/ADMIN-US-279-read-only-projection-views.md)
 - ✅ [ADMIN-US-280 读策略与授权函数同口径：邮箱未验证的成员读不到工作台数据](stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md)
 - ✅ [ADMIN-US-290 协作包改用平台的团队协作能力：删掉上移的引擎、命令入口与迁移](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)
+- ✅ [ADMIN-US-291 协作包以文件装进别的仓库，与已有业务共用一个数据库](stories/collaboration/ADMIN-US-291-collaboration-in-other-repositories.md)
 
 ### ADMIN-EPIC-005 Supabase 接入标准化
 
