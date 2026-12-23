@@ -282,7 +282,7 @@ export async function replayHistory(seed: number, driver: HistoryDriver, rounds 
   };
   /**
    * 与刚压缩合并的分支共有提交的其他分支，不再推送与合并：平台 US-336 AC#4 拒绝它们（带着已经压缩合并过的提交，找不到可信的共同起点）。
-   * 原分支先合并、另存出的分支被拒照 D-45 第 1 项；另存出的分支先合并、原分支被拒照 D-56（待产品负责人确认），用例在 `admin-stack.spec.ts`。
+   * 原分支先合并、另存出的分支被拒照 D-45 第 1 项；另存出的分支先合并、原分支被拒照 D-56，用例在 `admin-stack.spec.ts`。
    */
   const dropCarriers = (merged: Task) => {
     const squashed = new Set(sealedChain(merged));

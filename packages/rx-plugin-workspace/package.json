@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-plugin-workspace",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Staging, commit, and restore workflows for AiaoRX.",
-  "homepage": "https://rx.aiao.io/docs/collaboration",
+  "homepage": "https://docs.aiao.io/docs/collaboration",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

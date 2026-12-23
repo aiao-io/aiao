@@ -104,7 +104,7 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
   5. 客户端落地：`TeamCommitSync.pull` 带 `landing`（本机主干分支与本机分支 → 远端引用、远端头）；本机分支操作（`importCommitsToBranch`、`branchSummary`、`switchBranch`）由 `team.commitSync()` 在装了历史插件时给出。「未推送修改」= 分支上有未提交条目，或分支头不是应用记下的远端头。
 - **后续（ADMIN-US-290 阶段 C 构建计划 P3，纯增量）**：合并提交的说明可由扩展钩子 `mergeMessage(pull)` 决定，压缩合并与双父合并都经它；不装钩子时仍是 `合并数据 PR：<标题>`。Admin 返回 `Merge <标题>`，全栈用例从服务端读这条说明。钩子的约束与用例记在 [US-334](US-334-team-server-extension-seam.md) 的同名后续里。
 - **后续（ADMIN-US-290 阶段 C 的平台后续 P5，只改合并单元的先后）**：合并提交的单元按任务分支上第一次写下的先后排（候选计算记下改到的记录第一次写下的先后），原来按记录键排；摘要指纹照旧按记录键规范化，与先后无关。设备逐个单元落库与撤回合并提交时，被引用的记录先写、倒着撤，不撞外键（Admin 的团队库交换用例里恢复到起点原先撞上外键）。用例 `src/__tests__/merge-unit-order.spec.ts`（同一个提交里先写的在前、跨提交按提交的先后、同一条记录只出一个单元且排在第一次写下的位置）。
-- **后续（ADMIN-US-290 阶段 E2 的平台后续 P-E4，Admin [D-49](../../../rx-admin-template/requirements/decisions.md#d-49阶段-e2-与-f-的做法按推荐写成待产品负责人确认) 第 1 项，待确认；只改装了扩展时的次序）**：上传到已被压缩合并收走的来源引用时，扩展的 `beforeUpload` 先于 `source_merged` 运行，扩展的拒绝（如不是分支所有者）先报，放行了照样以 `source_merged` 拒绝；不装扩展时与之前相同，终态的判定仍在引用锁里。记在 [US-334](US-334-team-server-extension-seam.md) 的同名后续里。用例：`extension-placement.contract.spec.ts` C 部分；`commit-engine.spec.ts` 与本故事的用例不改断言通过。
+- **后续（ADMIN-US-290 阶段 E2 的平台后续 P-E4，Admin [D-49](../../../rx-admin-template/requirements/decisions.md#d-49阶段-e2-与-f-的做法) 第 1 项，已确认；只改装了扩展时的次序）**：上传到已被压缩合并收走的来源引用时，扩展的 `beforeUpload` 先于 `source_merged` 运行，扩展的拒绝（如不是分支所有者）先报，放行了照样以 `source_merged` 拒绝；不装扩展时与之前相同，终态的判定仍在引用锁里。记在 [US-334](US-334-team-server-extension-seam.md) 的同名后续里。用例：`extension-placement.contract.spec.ts` C 部分；`commit-engine.spec.ts` 与本故事的用例不改断言通过。
 
 ## References
 

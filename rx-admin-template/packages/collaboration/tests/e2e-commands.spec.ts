@@ -36,7 +36,7 @@ import { teamCommandTypes } from '../src/team-commands/families.js';
 import { requestFingerprint, taskRef } from '../src/team-commands/request.js';
 
 /**
- * 全栈用例的命令支持层（`e2e/support/commands.ts`，ADMIN-US-290 阶段 E2，D-49 第 3 项，待产品负责人确认）：客户端改发平台的团队路由
+ * 全栈用例的命令支持层（`e2e/support/commands.ts`，ADMIN-US-290 阶段 E2，D-49 第 3 项）：客户端改发平台的团队路由
  * （`/collaboration-api/teams/…`）前后，用例拦截、记录与注入失败的写法是同一套。这里核对两种地址都认得、读取不算命令、两种请求体读出同样的
  * 命令类型与上传内容、注入的失败在两种地址上各是那一侧服务端的形状。
  */

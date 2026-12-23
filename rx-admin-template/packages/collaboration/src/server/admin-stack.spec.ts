@@ -341,7 +341,7 @@ describe('拒绝（adminErrorOf）', () => {
   });
 });
 
-describe('退回修改的审核者失去审核权（契约 C12，D-55 待确认）', () => {
+describe('退回修改的审核者失去审核权（契约 C12，D-55）', () => {
   const losses: [string, (state: Workspace) => unknown][] = [
     ['收回审核权', state => setMember(state, reviewer.id, ['read'])],
     ['移除', state => delete state.members[reviewer.id]]
@@ -665,7 +665,7 @@ describe('读取', () => {
   });
 });
 
-describe('另存出的分支先合并（D-56，待产品负责人确认）', () => {
+describe('另存出的分支先合并（D-56）', () => {
   // 原分支先合并、另存出的分支被拒，照 D-45 第 1 项。反过来也一样：另存出的分支带着原分支的版本先合并，那些版本已经压缩合并进主干，
   // 原分支与从它另存出的其他分支都不能再推送与合并。说明因此不说是谁另存自谁
   it('原分支与从它另存出的另一条都不能再推送与合并，说明对它们同样成立，什么都没写；更新分支之后照常合并', async () => {

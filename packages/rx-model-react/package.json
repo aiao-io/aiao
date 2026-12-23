@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-model-react",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "React UI components for AiaoRX Model: metadata-driven entity list, detail, form, dialog, editable table and query builder.",
-  "homepage": "https://rx.aiao.io/docs",
+  "homepage": "https://docs.aiao.io/docs",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

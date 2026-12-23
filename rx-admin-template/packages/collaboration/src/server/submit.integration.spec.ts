@@ -1142,7 +1142,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     expect(detail.governance).toMatchObject({ lineageTooLong: true, blockers: [], requests: [] });
   }, 90000);
 
-  it('退回修改的审核者失去审核权之后不再拦着合并，恢复审核权重新拦着（契约 C12，D-55 待确认；命令入口：platform）', async () => {
+  it('退回修改的审核者失去审核权之后不再拦着合并，恢复审核权重新拦着（契约 C12，D-55；命令入口：platform）', async () => {
     const { sendBackB, mergeCurrent, permit, decisions } = await sentBackThenWithdrawn('lost-reviewer');
     await sendBackB();
     const refused = () => expect(mergeCurrent('cr-b')).rejects.toThrow('存在未解除的退回修改');

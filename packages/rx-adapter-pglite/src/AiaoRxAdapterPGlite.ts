@@ -399,6 +399,8 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
    * 内存库断开即无。`idb://` 先看 IndexedDB 库 `/pglite/<库名>` 里有没有文件记录，没有就不再往下（不建库）；
    * 有的话起一个只读探查的 PGlite（{@link ProbeIdbFs}）：从 IndexedDB 读入数据目录，查完关掉，一个字节都不写回——
    * 别的标签页正开着这份存储时，它们的提交不会被盖掉。业务表是 `rx.config.entities` 在主表集上的表。
+   *
+   * 看到的是已经写进 IndexedDB 的内容：PGlite 提交事务时不落盘，别的标签页刚返回的写入可能还看不到。
    */
   override async inspectStorage(): Promise<AiaoRxStorageState> {
     if (this.#client_promise) throw new AiaoRxAdapterPGliteError('inspectStorage: 适配器还连着，先断开再判断');

@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-adapter-pglite",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "PGlite adapter for running PostgreSQL locally in the browser.",
-  "homepage": "https://rx.aiao.io/docs/adapters/pglite",
+  "homepage": "https://docs.aiao.io/docs/adapters/pglite",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

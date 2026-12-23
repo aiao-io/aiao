@@ -44,7 +44,7 @@ const orderDomain = /^admin_order/;
 /** 平台的读取路径：客户端可达、阶段 C 起读到 Admin 的数据（构建计划 C23）。 */
 const platformReadPaths = ['rx_team_refs', 'rx_team_commit_page'];
 /**
- * 阶段 E2 删掉的兼容读取对象（D-49 第 2 项，待产品负责人确认）：下载走平台的 `rx_team_commit_page()`；两个兼容视图客户端没有读，
+ * 阶段 E2 删掉的兼容读取对象（D-49 第 2 项）：下载走平台的 `rx_team_commit_page()`；两个兼容视图客户端没有读，
  * 主干头取自 `admin_workspaces`，主干记录经 `admin_shared_records()`。
  */
 const retiredReadPaths = ['admin_shared', 'shared_records', 'admin_commit_exchange'];

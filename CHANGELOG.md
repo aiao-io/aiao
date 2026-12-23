@@ -1,3 +1,48 @@
+## 0.0.31 (2026-12-23)
+
+首次发布团队协作插件（`@aiao/rx-plugin-team` 与三端绑定）和四个 Supabase 服务端公共包，补齐工作树的分支、浅导入与状态流，并加上按身份移除本机数据的入口。系统 schema 仍为 10、change codec 仍为 1，不迁移本地库。各包之间按同一个补丁版本声明依赖，`@aiao/*` 须一起升级到 0.0.31。
+
+### ⚠️ Breaking Changes
+
+没有移除任何导出。下面几处是类型变宽、多了必填项或事件改名，改法见[迁移指南的 0.0.31 一节](https://docs.aiao.io/docs/migration/v1)。
+
+- **rx / rx-plugin-sync / rx-plugin-history:** `PullResult` 与 `PullRepositoryResult` 多了必填的 `pulledRecords`（同一事务的变更算一条）。自己构造这两个对象的代码（测试替身、自定义同步编排）要补上。`SyncHistoryBridge.incrementPullableCount(count)` 换成 `incrementPullableRecords(changes)`。待拉数（`pullableCount$`）改按记录计，连到没升级的 Supabase 服务端时照旧按行计。→ [Supabase 待拉数按记录计](https://docs.aiao.io/docs/migration/supabase-pull-record-count)
+- **rx-plugin-working-tree / rx-plugin-replay:** `restore()`、`checkBranchFromCommit()`、`createBranchFromCommit()` 与 `restoreToCommit()` 的拒绝原因多了 `beyond_shallow_boundary`，`CommitImportResult` 多了 `branch_checked_out`；穷举这些原因的代码要补分支。`CommitLogPage` 多了必填的 `shallow`，`WorkingTreeAsyncStates` 与三端 `useWorkingTree()` 的返回值多了六格状态，自己构造它们的测试替身要补上。
+- **rx-model（三端）:** `CapabilityDeniedReason` 与 `EntityWriteBlockedReason` 多了 `read-only-host`。`EntityFormController.setRelatedEntityProvider()` 刷新候选时改发 `relatedItemsChanged`，不再发 `reset`；`EntityFormFieldSnapshot` 多了必填的 `hidden`。
+
+**浅导入与旧客户端：** 用过浅导入（下文，可选）的库不要再用 0.0.30 的客户端做提交、丢弃、恢复或切分支：它会把「父提交没有下载」判成提交图损坏，并把那条分支持久标成只读。启用之前先让同一个库的所有客户端（包括还开着的旧标签页）升级。
+
+### 🚀 Features
+
+- **rx-plugin-team（新包）:** Supabase 上的团队协作：成员与六项权限、邀请、团队私有频道与在线状态、提交图的远端交换（按预期头上传、分页下载），以及仅经变更请求写入主干（不可变的合并候选、三方字段合并、按清单检查、审核聚合、原子合并并写审计）。参考 SQL 随包在 `sql/`，服务端入口是 `./server`，测试用的内存实现在 `./testing`。三端绑定 `@aiao/rx-plugin-team-angular`、`-react`、`-vue` 提供 `useTeamChannel`、`useTeamPull` 等同名入口。
+- **supabase-jwt（新包）:** 用 WebCrypto 在本地校验 Supabase access token，JWKS（ES256 / RS256）与 HS256 显式二选一；Node、Deno 与 Workers 跑同一份代码。
+- **error-reporting（新包）:** 服务端错误先脱敏再上报，自带控制台与 HTTP 收集器两种上报器。
+- **supabase-sql（新包）:** 按参数生成迁移 SQL 的模板：授权快照、成员命令、审计归档、邀请与配额。
+- **supabase-dev（新包）:** 本地 Supabase 的开发配套：幂等初始化、用完即删的隔离栈、只监听本机的开发导航页。
+- **rx:** `removeAiaoRxIdentityData()` 从此设备移除一个身份的全部本机库：先核对待推送内容，再请其他标签页放开连接，最后逐库删除，任何一步拦下都一个库也不删。其他标签页默认随即断开，应用可用新选项 `onStorageReleaseRequest` 拒绝。
+- **rx / 本地适配器:** `storageUsage()` 按库读占用的字节数，`inspectStorage()` 不连接、不建库就能判断库在不在、有没有数据；支持范围随后端与 VFS 不同，不支持时明确抛错。`@aiao/rx-adapter-tauri` 支持 `dropStorage()`。
+- **rx-plugin-working-tree（三端）:** `useWorkingTree()` 新增建、删、列出、对比分支，全部分支的汇总，以及把远端提交导入非激活分支；`useWorkingTreeStatus()` 随每次写入（含其他标签页）推送状态。`importCommits()` 与 `importCommitsToBranch()` 支持浅导入，首次载入只取最近一段历史。`createBranchFromCommit()` 可用 `sourceBranchId` 指定源分支。
+- **rx-model（三端）:** `EntityList` 新增 `readOnly`、`readOnlyReason`、`undoEnabled` 与 `rowDecoration`；默认列表与详情改用公开的控制器，`createRepositoryListController()`、`saveEntityDetail()` 等可直接用来搭自定义界面。
+
+### 🩹 Fixes
+
+- **rx-adapter-sqlite-wasm:** 页面自己卡过 250 毫秒时，没人占的锁不再被误判为被占而报 `database is locked`。浏览器存储配额用尽时报 `SQLITE_FULL`，不再是笼统的 IO 错误。
+- **rx-adapter-sqlite-core:** `COMMIT` 撞上写锁时退避后只重发 `COMMIT`，不再让整笔事务失败。
+- **rx:** 授权快照落库后读回的是真正的取得时间，先开始、后写完的刷新不再盖掉更新的授权。
+- **rx-plugin-working-tree:** 推送常见的线性增量导出只读新增的那一段提交，不再走完整条历史。
+- **rx-plugin-board（三端）:** 记下的看板晚于首个快照出现时也会恢复；恢复备份时空间不足、上次恢复中断都有明确提示。
+- **rx-admin（三端）:** 在偏好抽屉里拖动顶栏部件、容器自动滚动之后放手，顺序照常保存。
+- **rx-model:** 宿主没有调用 `dispose()` 时，查询构建器的控制器也能被回收。
+- **rx-client-generator / rx-plugin-working-tree:** 发布包不再带没有用到的测试夹具声明。
+
+### 🚧 Known Issues
+
+- **rx-adapter-pglite:** 用 IndexedDB 存储（`store: 'idb'`）时，`save()` 与事务返回时数据还没写进 IndexedDB。一般约 0.1 秒内写入（开发机实测）；关掉变更日志的实体（`log: false`）要等到这个库的下一次读写或断开连接。在那之前刷新或关掉页面，刚保存的内容会丢失；另一个标签页此时调用 `inspectStorage()` 也看不到它。需要确保写入时，离开前先等 `disconnect()` 完成。0.0.30 同样如此，后续版本修复。→ [写入何时落盘](https://docs.aiao.io/docs/adapters/pglite#写入何时落盘)
+
+### 📖 Documentation
+
+- 各包的主页与 README 链接改为 [docs.aiao.io](https://docs.aiao.io)。
+
 ## 0.0.30 (2026-12-18)
 
 改名发布：包名、公开 API 与落盘 / 跨进程标识符一起从 `rxdb` 改为 `rx`，系统 schema 从 9 升到 10。这也是仓库迁到 [aiao-io/aiao](https://github.com/aiao-io/aiao) 后的第一个版本，提交历史从这里重新开始。上一版是以旧包名 `@aiao/rxdb*` 发布的 `0.0.29`，也是这次迁移的桥接版本；0.0.29 及更早的发布记录见旧仓库 [aiao-io/rxdb 的 CHANGELOG](https://github.com/aiao-io/rxdb/blob/main/CHANGELOG.md)。

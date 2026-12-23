@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-adapter-sqlite-wasm",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "SQLite WASM adapter with browser persistence for AiaoRX.",
-  "homepage": "https://rx.aiao.io/docs/adapters/sqlite-wasm",
+  "homepage": "https://docs.aiao.io/docs/adapters/sqlite-wasm",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

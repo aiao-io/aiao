@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-taro",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Experimental Taro plugin and runtime entry that wire @aiao/rx-adapter-miniprogram into WeChat and Douyin mini program builds.",
-  "homepage": "https://rx.aiao.io/docs/adapters",
+  "homepage": "https://docs.aiao.io/docs/adapters",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

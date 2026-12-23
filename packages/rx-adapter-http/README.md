@@ -283,8 +283,8 @@ new AiaoRxAdapterHttp(db, { baseUrl, handlers, conditionalRequests: true });
 
 ## 文档
 
-- [HTTP 适配器完整文档](https://rx.aiao.io/docs/adapters/http)
-- [适配器总览](https://rx.aiao.io/docs/adapters)
+- [HTTP 适配器完整文档](https://docs.aiao.io/docs/adapters/http)
+- [适配器总览](https://docs.aiao.io/docs/adapters)
 
 ## License
 

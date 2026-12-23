@@ -1,8 +1,8 @@
 {
   "name": "@aiao/supabase-dev",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Local Supabase development kit: idempotent stable-key bootstrap and SCRAM role passwords, one-shot isolated stack runner that always tears down, and a loopback-only dev dashboard (service status, test accounts and OTP codes).",
-  "homepage": "https://rx.aiao.io/docs/",
+  "homepage": "https://docs.aiao.io/docs/",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

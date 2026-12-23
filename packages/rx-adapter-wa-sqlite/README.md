@@ -37,6 +37,6 @@ await rx.connect('wa-sqlite');
 
 `MemoryVFS` and `MemoryAsyncVFS` are for tests. OPFS-backed VFS options are experimental and have individual worker requirements. Pass `worker` with `workerInstance` or `sharedWorker` with `sharedWorkerInstance`. The caller owns the worker lifecycle. Inspect the exported `WA_SQLITE_VFS_LIST` for the supported configurations.
 
-The adapter pins its upstream `wa-sqlite` archive to an immutable commit and verifies its integrity in the workspace. Backup and restore use the shared SQLite adapter contracts. [Browser setup](https://rx.aiao.io/en/docs/getting-started/install) · [SQLite core](../rx-adapter-sqlite-core/README.md)
+The adapter pins its upstream `wa-sqlite` archive to an immutable commit and verifies its integrity in the workspace. Backup and restore use the shared SQLite adapter contracts. [Browser setup](https://docs.aiao.io/en/docs/getting-started/install) · [SQLite core](../rx-adapter-sqlite-core/README.md)
 
 [简体中文](https://github.com/aiao-io/aiao/blob/main/packages/rx-adapter-wa-sqlite/README.zh-CN.md)

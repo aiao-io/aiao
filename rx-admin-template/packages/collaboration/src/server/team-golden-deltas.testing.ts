@@ -24,7 +24,7 @@ const sessionSchema: GoldenDelta = {
   why: 'plan 6.2: a session schema command is refused by the shared translation before any request, so a non-member gets the same answer as a member'
 };
 
-/** 邮箱未验证的成员推送（Admin D-54 第 1 项，待产品负责人确认）：平台在扩展之前就按没有权限拒绝，错误码、状态与写下的行相同。 */
+/** 邮箱未验证的成员推送（Admin D-54 第 1 项）：平台在扩展之前就按没有权限拒绝，错误码、状态与写下的行相同。 */
 const unverifiedPush: GoldenDelta = {
   scenario: 'up-refuse',
   step: 'a member with an unverified email pushes',

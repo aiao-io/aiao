@@ -1,8 +1,8 @@
 {
   "name": "@aiao/utils",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Shared TypeScript utilities for Aiao packages.",
-  "homepage": "https://rx.aiao.io/docs/",
+  "homepage": "https://docs.aiao.io/docs/",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

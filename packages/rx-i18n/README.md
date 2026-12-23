@@ -64,4 +64,4 @@ All bindings consume the same `I18n` instance and catalog contract. Run core tes
 pnpm  nx test rx-i18n --run
 ```
 
-Read the [English i18n guide](https://rx.aiao.io/en/docs/i18n/) and the [Chinese mirror](https://github.com/aiao-io/aiao/blob/main/packages/rx-i18n/README.zh-CN.md) for remote catalogs and diagnostics.
+Read the [English i18n guide](https://docs.aiao.io/en/docs/i18n/) and the [Chinese mirror](https://github.com/aiao-io/aiao/blob/main/packages/rx-i18n/README.zh-CN.md) for remote catalogs and diagnostics.

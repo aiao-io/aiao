@@ -88,7 +88,7 @@ Admin [D-42](../../../rx-admin-template/requirements/decisions.md#d-42协作服�
 - **审计的时刻**：PostgreSQL 上是事务开始的时刻（`created_at DEFAULT now()`），内存库是记下时的时钟。
 - **存储接口**：`TeamPullStore` 多了要实现的 `pagePulls`、`pageAudit`、`readChainTo` 与 `readSchemaVersion`；`TeamAuditEntry.kind` 改为同一个联合的命名类型 `TeamAuditKind`。自己实现存储的调用方要跟着加。
 - **参考 SQL 的结构变了**：`07` 多了四个索引（`pulls_updated`、`pulls_state_updated`、`audit_kind_seq`、`audit_time`），没有新函数、没有授权变化；Admin 预演栈的结构基线（`migration-check` 的产品结构导出含 `rx_team`）下次重建时会看到这四个索引。
-- **后续（ADMIN-US-290 阶段 E2 的平台后续 P-E3，Admin [D-49](../../../rx-admin-template/requirements/decisions.md#d-49阶段-e2-与-f-的做法按推荐写成待产品负责人确认) 第 1 项，待确认；只读查询不变）**：读候选与它的结果增量抽成 `teamCandidateWithDelta`，只读查询 `readTeamCandidate` 与扩展钩子的 `readCandidateDelta` 共用同一个重算，后者不分页。只读查询的接口、分页与错误不变。用例：`preview-reads.spec.ts` 原有各例不改断言通过，另有「ADMIN-US-290 P-E3」把两者逐项对账。记在 [US-334](US-334-team-server-extension-seam.md) 的后续里。
+- **后续（ADMIN-US-290 阶段 E2 的平台后续 P-E3，Admin [D-49](../../../rx-admin-template/requirements/decisions.md#d-49阶段-e2-与-f-的做法) 第 1 项，已确认；只读查询不变）**：读候选与它的结果增量抽成 `teamCandidateWithDelta`，只读查询 `readTeamCandidate` 与扩展钩子的 `readCandidateDelta` 共用同一个重算，后者不分页。只读查询的接口、分页与错误不变。用例：`preview-reads.spec.ts` 原有各例不改断言通过，另有「ADMIN-US-290 P-E3」把两者逐项对账。记在 [US-334](US-334-team-server-extension-seam.md) 的后续里。
 
 ## 技术笔记
 
