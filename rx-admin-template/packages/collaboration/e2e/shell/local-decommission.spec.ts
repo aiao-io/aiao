@@ -7,6 +7,7 @@ import {
   createRecord,
   enterWorkbench,
   freshOtp,
+  isCollaborationWrite,
   login,
   logout,
   offlineShellCached,
@@ -165,7 +166,7 @@ test(
     // 推送只带走新增的那一条
     const commandBodies: string[] = [];
     page.on('request', item => {
-      if (item.method() === 'POST' && item.url().includes('/commands')) commandBodies.push(item.postData() ?? '');
+      if (isCollaborationWrite(item)) commandBodies.push(item.postData() ?? '');
     });
     await pushBranch(page);
     expect(commandBodies.join('\n')).not.toContain(legacyRecord.id);

@@ -23,6 +23,9 @@
       "path": "../../packages/rx-plugin-history/tsconfig.lib.json"
     },
     {
+      "path": "../../packages/rx-plugin-storage/tsconfig.lib.json"
+    },
+    {
       "path": "../../packages/rx-adapter-supabase/tsconfig.lib.json"
     },
     {

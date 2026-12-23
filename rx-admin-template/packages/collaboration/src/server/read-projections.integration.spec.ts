@@ -1,6 +1,8 @@
+import { pgTeamStore } from '@aiao/rx-plugin-team/server';
 import {
   checkCommitExchangeBatch,
   computeCommitExchangeRecordFingerprint,
+  parseCommitExchangeRecord,
   serializeCommitExchangeRecord,
   type CommitExchangeRecord
 } from '@aiao/rx-plugin-working-tree/exchange';
@@ -8,10 +10,11 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listedInStages, reviewExclusion } from '../approval.js';
+import type { ExchangeBranch } from '../client/commit-download.js';
 import { withFingerprint } from '../commit.js';
 import { taskCommit, unitsOf } from '../commit.testing.js';
 import type { Command, Commit, Identity, Permission, Records, Resolution, Stage } from '../model.js';
-import { CollaborationReader, type ExchangeBranch } from '../reader.js';
+import { CollaborationReader } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import {
   noticeOf,
@@ -27,26 +30,35 @@ import {
   type SucceededTaskRow,
   type TaskPageRow
 } from '../rows.js';
-import { recordKeys } from '../schema.js';
+import { namespaceOf } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { mergeMessage } from './governance.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { pgReadSource } from './pg-read.js';
-import { PgCommitStore } from './pg-store.js';
 import { emptyState, PgWorkspaceWriter } from './pg-workspace.js';
 import { noEffects } from './plan.js';
+import { defaultQuota } from './quota.js';
+import { pgReads } from './reads.testing.js';
 import { CollaborationRepository } from './repository.js';
 import { stateChanges } from './state-changes.js';
+import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
+import { teamRecordsOf } from './team-keys.js';
+import { asMember, inviteLifetime, joinTeam, setTeamMember } from './team-members.testing.js';
+import { mergeMessage } from './team-rules.js';
+import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
  * ADMIN-US-219 的数据库边界：public 下的只读投影与读取函数按成员资格裁决可见范围（跨团队、跨应用、被撤成员、匿名一律读不到，
- * 通知与回执只读本人的，邀请只对管理者可见），任何写入都被拒绝，敏感列不出现在投影里；私有频道的 realtime.messages 策略
- * 只让可读成员接收广播与在线状态、只能上报在线状态；命令事务提交后才有广播，回滚则没有，载荷只含修订号、类别与标识。
+ * 通知与回执只读本人的，邀请只对管理者可见），任何写入都被拒绝，敏感列不出现在投影里；团队私有频道（平台的 realtime.messages
+ * 策略，ADMIN-US-290 阶段 E1 起 Admin 不再另设频道）只让可读成员接收广播与在线状态、只能上报在线状态；命令事务提交后才有广播，
+ * 回滚则没有，载荷只含修订号、类别与标识。
  * 身份按 PostgREST 与 Realtime 的做法注入：`SET LOCAL ROLE` 加 `request.jwt.claims`。
  */
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('matrix-admin');
@@ -57,20 +69,22 @@ const sideApp = person('matrix-side-app');
 const teamId = randomUUID();
 const own = { teamId, appId: 'assets' };
 const otherTeam = { teamId: randomUUID(), appId: 'assets' };
-const otherApp = { teamId, appId: 'other-app' };
-const topic = (workspace: { teamId: string; appId: string }) => `collab:${workspace.teamId}:${workspace.appId}`;
+// 成员资格按团队算（ADMIN-US-290 阶段 M）：另一个应用的工作台放在另一个团队里，两边的成员才互不相同
+const otherApp = { teamId: randomUUID(), appId: 'other-app' };
+// 失效通知与撤权事件在平台的团队私有频道上（ADMIN-US-290 阶段 E1）：频道按团队，三个工作台各在自己的团队里
+const topic = (workspace: { teamId: string; appId: string }) => teamTopic(workspace.teamId);
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 const op = (actor: Identity, data: Record<string, unknown>, workspace = own) =>
-  repository.operation(actor, workspace.teamId, workspace.appId, command(data));
+  commands.operation(actor, workspace.teamId, workspace.appId, command(data));
 
 /**
- * 写下一个升级前形状的合并版本（ADMIN-US-275 AC#6 的旧数据）：与压缩合并之前的合并命令写下的一样——种类 merge，第一父是主干头、
- * 第二父是分支头，带合并预览，单元是合并结果相对主干头的增量；共享记录、键索引与共享头随之推进。现行的合并命令只写压缩合并版本，
- * 所以经提交存储直接写入；主干位置序号由共享头前进的触发器编上，侧枝版本经迁移的回填函数归组（与升级时的存量回填同一个函数）。
+ * 写下一个双父形状的合并版本（ADMIN-US-275 AC#6 的旧数据形状；ADMIN-US-290 阶段 C 起是平台 `mergeMethod: 'merge'` 写下的形状）：种类
+ * merge，第一父是主干头、第二父是分支头，单元是合并结果相对主干头的增量；经平台的存储接口写下（同平台双父合并的写法：提交、主干内容、
+ * 主干序号与侧枝归组、共享引用推进）。Admin 的合并命令只写压缩合并版本，所以直接经存储接口写入。
  */
 async function legacyMerge(
   workspace: { teamId: string; appId: string },
-  input: { head: string; source: string; candidateId: string; title: string; before: Records; after: Records }
+  input: { head: string; source: string; side: readonly string[]; title: string; before: Records; after: Records }
 ): Promise<string> {
   const id = randomUUID();
   const changes = diffAssets(input.before, input.after);
@@ -85,26 +99,16 @@ async function legacyMerge(
   });
   const touched = new Set(changes.map(change => change.entityId));
   const upsert = Object.fromEntries(Object.entries(input.after).filter(([recordId]) => touched.has(recordId)));
-  const scope = [workspace.teamId, workspace.appId, id];
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const store = new PgCommitStore(client, workspace.teamId, workspace.appId);
-    await store.append([{ record, candidateId: input.candidateId }]);
-    await store.apply({
-      upsert,
-      remove: [],
-      keys: Object.entries(upsert).flatMap(([recordId, row]) =>
-        recordKeys(assetSchema, row).map(key => ({ ...key, recordId }))
-      )
-    });
-    await client.query(
-      "UPDATE admin_private.refs SET head = $3, revision = revision + 1 WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
-      scope
-    );
-    await client.query('UPDATE public.admin_shared SET head = $3 WHERE team_id = $1 AND app_id = $2', scope);
-    // 升级前的数据由迁移 202612070249 回填主干位置序号并为侧枝版本归组（ADMIN-US-248）：这里写下的旧数据同样经那个回填函数归组
-    await client.query('SELECT admin_private.backfill_mainline($1, $2)', [workspace.teamId, workspace.appId]);
+    const store = pgTeamStore(client);
+    await store.insertCommits(workspace, [parseCommitExchangeRecord(record)], admin.id);
+    await store.writeRecords(workspace, teamRecordsOf(upsert, namespaceOf(assetSchema)), []);
+    await store.recordMerge(workspace, id, input.side);
+    const trunk = await store.lockRef(workspace, 'shared');
+    if (trunk?.head !== input.head) throw new Error('the trunk moved while writing the two-parent merge');
+    await store.writeRef(workspace, 'shared', id, trunk, admin.id);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -175,8 +179,8 @@ const projections = [
   'admin_schemas',
   // 审计事件（热表与归档表合在一起，ADMIN-US-217 AC#6）：审计分页与最近一窗读它
   'admin_audit_events',
-  'shared_records',
-  'admin_shared',
+  // 主干头读平台的引用投影（阶段 E2 删掉 Admin 的兼容视图）
+  'rx_team_refs',
   'admin_audit',
   'admin_changes',
   'admin_workspace_versions'
@@ -189,7 +193,8 @@ const functions: [name: string, args: (head: string) => string][] = [
   ['admin_commit_lineage', () => `'commit-2'`],
   ['admin_commit_history', head => `'${head}', NULL, 10`],
   ['admin_commit_changes', () => `ARRAY['commit-1', 'commit-2']`],
-  ['admin_commit_exchange', () => `'shared', NULL, 10`],
+  // 下载走平台的分页（阶段 E2 删掉 Admin 的下发函数）
+  ['rx_team_commit_page', () => `'shared', NULL, 10`],
   // 每个版本改了几条记录（迁移 202612030258，ADMIN-US-258）
   ['admin_commit_change_counts', head => `ARRAY['commit-1', '${head}']`],
   // 分支页每行的概览（迁移 202612040253，ADMIN-US-253）
@@ -217,31 +222,28 @@ beforeAll(async () => {
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的账号都登记为已验证
   await registerUsers(db, [admin, reviewer, revoked, outsider, sideApp]);
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
   const seed = (workspace: { teamId: string; appId: string }, owner: Identity, name: string) =>
     repository.initialize({ ...workspace, name, bootstrapKey: randomUUID(), admin: owner, schema: assetSchema });
   await seed(own, admin, 'Matrix');
   await seed(otherTeam, outsider, 'Other team');
   await seed(otherApp, sideApp, 'Other app');
   await op(admin, { type: 'policy', stages: [], expectedVersion: 1 });
-  const invite = (id: string, who: Identity, permissions: string[]) =>
-    op(admin, {
-      type: 'invite',
-      id,
-      email: who.email,
-      permissions,
-      tokenHash: `token-hash-${id}`,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-  await invite('reviewer', reviewer, ['read', 'comment', 'review']);
-  await op(reviewer, { type: 'accept_invite', id: 'reviewer', tokenHash: 'token-hash-reviewer' });
-  await invite('revoked', revoked, ['read']);
-  await op(revoked, { type: 'accept_invite', id: 'revoked', tokenHash: 'token-hash-revoked' });
-  await invite('pending', person('matrix-pending'), ['read']);
+  // 成员与邀请经平台的成员与邀请命令（ADMIN-US-290 阶段 M）
+  await joinTeam(pool, teamId, admin, reviewer, ['read', 'comment', 'review']);
+  await joinTeam(pool, teamId, admin, revoked, ['read']);
+  await asMember(pool, admin, 'rx_team_invite', {
+    p_team_id: teamId,
+    p_invitation_id: 'pending',
+    p_email: person('matrix-pending').email,
+    p_permissions: ['read'],
+    p_expires_at: Date.now() + inviteLifetime,
+    p_expected_version: 0
+  });
   const category: Records = { category: { entity: 'AssetCategory', fields: { name: 'Computers' } } };
   root = (
     await pool.query<{ id: string }>(
-      "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+      `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
       [own.teamId, own.appId]
     )
   ).rows[0].id;
@@ -311,7 +313,7 @@ beforeAll(async () => {
     mentions: [reviewer.id]
   });
   await op(reviewer, { type: 'reply', threadId: 'thread', body: 'Matrix reply', mentions: [] });
-  await op(admin, { type: 'member', userId: revoked.id, permissions: [], active: false, expectedGeneration: 1 });
+  await setTeamMember(pool, teamId, admin, revoked.id, []);
 }, 120_000);
 afterAll(async () => {
   await db?.stop();
@@ -441,7 +443,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       ])
     ).rows)
       expect(text).not.toContain(fingerprint.fingerprint);
-    // 提交的内容指纹不在投影里：它只随下发接口（admin_commit_exchange）交出，供导入方复算核对
+    // 提交的内容指纹不在投影里：它只随平台的下载（rx_team_commit_page）交出，供导入方复算核对
     for (const commit of Object.values(uploaded)) expect(text).not.toContain(commit.contentFingerprint);
   });
 
@@ -597,9 +599,8 @@ describe('ADMIN-US-219 public read projections and private channel authorization
   });
 
   it('downloads exchange records that pass the platform batch rules and fingerprints, in bounded pages, for members only', async () => {
-    const entry = { ...own, name: 'Matrix' };
-    const download = (who: Identity, branch: ExchangeBranch, known: readonly string[], limit?: number) =>
-      new CollaborationReader(() => pgReadSource(pool, who.id)).exchange(entry, branch, known, limit);
+    const download = (who: Identity, branch: ExchangeBranch, after: string | null, limit?: number) =>
+      pgReads(pool).download(who, own.teamId, own.appId, branch, after, limit);
     /** 一页能原样交给平台导入：批次形状合格（父先于子、最后一个是头、都是头的祖先），每个提交的内容指纹复算一致。 */
     const importable = (commits: readonly CommitExchangeRecord[]) => {
       expect(checkCommitExchangeBatch(commits)).toBeUndefined();
@@ -608,47 +609,47 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       return commits.map(commit => commit.commitId);
     };
     // 共享分支从零下发：根与压缩合并版本（ADMIN-US-275：合并版本单父，分支上的版本不进主干的祖先链，不再随它下发）
-    const shared = await download(admin, { branch: 'shared' }, []);
+    const shared = await download(admin, { branch: 'shared' }, null);
     // 还要下发的版本数（ADMIN-US-239）：含本页
     expect(shared).toMatchObject({ head: sharedHead, more: false, remaining: 2 });
     expect(importable(shared.commits)).toEqual([root, sharedHead]);
     expect(shared.commits.map(commit => commit.kind)).toEqual(['baseline', 'normal']);
     expect(shared.commits[1].parentIds).toEqual([root]);
     // 上传的任务提交按它所在的分支原样交回：时间、作者、单元九列与指纹都是上传时的那一份
-    const merged = await download(admin, { taskId: 'task' }, []);
+    const merged = await download(admin, { taskId: 'task' }, null);
     expect(importable(merged.commits)).toEqual([root, 'commit-1']);
     expect(serializeCommitExchangeRecord(merged.commits[1])).toEqual(uploaded['commit-1']);
-    // 已知的提交连同祖先都不再下发；不认识的已知提交忽略（只可能是客户端还没上传的）
-    expect(importable((await download(admin, { branch: 'shared' }, [root])).commits)).toEqual([sharedHead]);
-    expect((await download(admin, { branch: 'shared' }, [sharedHead])).commits).toEqual([]);
-    expect(importable((await download(admin, { branch: 'shared' }, ['unknown'])).commits)).toEqual(
-      importable(shared.commits)
-    );
+    // 已知的提交连同祖先都不再下发；不认识的、不在这条分支第一父链上的已知提交拒绝（本机副本与云端对不上），不从头下发
+    expect(importable((await download(admin, { branch: 'shared' }, root)).commits)).toEqual([sharedHead]);
+    expect((await download(admin, { branch: 'shared' }, sharedHead)).commits).toEqual([]);
+    for (const after of ['unknown', 'commit-1'])
+      await expect(download(admin, { branch: 'shared' }, after), after).rejects.toMatchObject({
+        code: 'local-copy',
+        details: { subkind: 'reload', cause: 'ancestry', commitId: after }
+      });
     // 任务分支：从共享头之后到任务头；从零下发时带上整条共享历史
-    const task = await download(admin, { taskId: 'task-2' }, [sharedHead]);
+    const task = await download(admin, { taskId: 'task-2' }, sharedHead);
     expect(task).toMatchObject({ head: 'commit-2', more: false });
     expect(importable(task.commits)).toEqual(['commit-2']);
     expect(serializeCommitExchangeRecord(task.commits[0])).toEqual(uploaded['commit-2']);
-    expect(importable((await download(admin, { taskId: 'task-2' }, [])).commits)).toEqual([
+    expect(importable((await download(admin, { taskId: 'task-2' }, null)).commits)).toEqual([
       root,
       sharedHead,
       'commit-2'
     ]);
     // 分页：只在第一父链上的版本处断开；压缩合并版本自成一组（升级前合并版本连同侧枝成组，见下一条用例）
-    const first = await download(admin, { branch: 'shared' }, [], 1);
+    const first = await download(admin, { branch: 'shared' }, null, 1);
     expect(first.more).toBe(true);
     expect(importable(first.commits)).toEqual([root]);
-    const rest = await download(admin, { branch: 'shared' }, importable(first.commits), 1);
+    const rest = await download(admin, { branch: 'shared' }, root, 1);
     expect(rest.more).toBe(false);
     expect(importable(rest.commits)).toEqual([sharedHead]);
-    // 页大小越界、不存在的任务、非成员与被撤成员
-    for (const limit of [0, 101, 1.5])
-      await expect(download(admin, { branch: 'shared' }, [], limit), String(limit)).rejects.toMatchObject({
-        code: 'invalid'
-      });
-    await expect(download(admin, { taskId: 'missing' }, [])).rejects.toMatchObject({ code: 'not_found' });
+    // 页大小越界时收进 1～100；不存在的任务、非成员与被撤成员拒绝
+    expect(importable((await download(admin, { branch: 'shared' }, null, 0)).commits)).toEqual([root]);
+    expect(importable((await download(admin, { branch: 'shared' }, null, 101)).commits)).toEqual([root, sharedHead]);
+    await expect(download(admin, { taskId: 'missing' }, null)).rejects.toMatchObject({ code: 'not_found' });
     for (const who of [outsider, sideApp, revoked])
-      await expect(download(who, { branch: 'shared' }, []), who.email).rejects.toMatchObject({ code: 'forbidden' });
+      await expect(download(who, { branch: 'shared' }, null), who.email).rejects.toMatchObject({ code: 'forbidden' });
   });
 
   it('pages exchange records by whole merge groups on a chain mixing upgrade-era merges and squash merges: every limit downloads each commit once, parents first', async () => {
@@ -660,7 +661,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
     await op(admin, { type: 'policy', stages: [], expectedVersion: 1 }, chain);
     const start = (
       await pool.query<{ id: string }>(
-        "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+        `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
         [chain.teamId, chain.appId]
       )
     ).rows[0].id;
@@ -703,7 +704,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
           await legacyMerge(chain, {
             head,
             source: parent,
-            candidateId: String(candidate['candidateId']),
+            side: group,
             title: task,
             before,
             after: records
@@ -715,15 +716,15 @@ describe('ADMIN-US-219 public read projections and private channel authorization
     expect(
       (
         await pool.query<{ parent_ids: string[] }>(
-          'SELECT parent_ids FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+          `SELECT parent_ids FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
           [chain.teamId, chain.appId, head]
         )
       ).rows[0].parent_ids
     ).toEqual([groups[2].at(-1)]);
-    const entry = { ...chain, name: 'Chain' };
-    const reader = new CollaborationReader(() => pgReadSource(pool, admin.id));
+    const download = (after: string | null, limit: number) =>
+      pgReads(pool).download(admin, chain.teamId, chain.appId, { branch: 'shared' }, after, limit);
     const everything = groups.flat();
-    const whole = await reader.exchange(entry, { branch: 'shared' }, [], 100);
+    const whole = await download(null, 100);
     expect(whole.more).toBe(false);
     expect(whole.commits.map(commit => commit.commitId)).toEqual(everything);
     expect(checkCommitExchangeBatch(whole.commits)).toBeUndefined();
@@ -741,7 +742,7 @@ describe('ADMIN-US-219 public read projections and private channel authorization
       const pages: string[][] = [];
       const known: string[] = [];
       for (let more = true; more;) {
-        const page = await reader.exchange(entry, { branch: 'shared' }, known, limit);
+        const page = await download(known.at(-1) ?? null, limit);
         expect(checkCommitExchangeBatch(page.commits), `limit ${limit}`).toBeUndefined();
         // 还要下发的版本数（ADMIN-US-239）：含本页、含旧合并版本带进来的侧枝，与之后各页实际下发的版本数之和一致
         expect(page.remaining, `limit ${limit}`).toBe(everything.length - known.length);
@@ -806,8 +807,10 @@ describe('ADMIN-US-219 public read projections and private channel authorization
 });
 
 describe('ADMIN-US-219 broadcast invalidation in the command transaction', () => {
-  /** 某个频道上全部广播的事件名与载荷，按写入顺序。 */
-  /** 工作区频道上的广播（按写入顺序）。每一条都必须是私有消息：公开频道不经 RLS 鉴权，任何人都能订阅同名频道。 */
+  /**
+   * 工作台所在团队频道上的全部广播（按写入顺序，含平台自己的成员事件）。每一条都必须是私有消息：公开频道不经 RLS 鉴权，
+   * 任何人都能订阅同名频道。
+   */
   const messages = async (workspace: { teamId: string; appId: string }) => {
     const { rows } = await pool.query<{ event: string; payload: Record<string, unknown>; private: boolean }>(
       `SELECT event, payload, private FROM realtime.messages
@@ -826,18 +829,28 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
         )
       ).rows[0].revision
     );
-  const allowedKinds = ['members', 'policy', 'schema', 'tasks', 'prs', 'details', 'shared', 'notices', 'audit'];
-  /** 失效通知的白名单：Realtime 自动加的消息 ID，加上修订号、类别与标识，别的什么都没有。 */
+  /** Admin 的失效通知（团队频道上带 `admin:` 类别的 `changed`，见 `team-signal.ts`），原样载荷。 */
+  const adminMessages = async (workspace: { teamId: string; appId: string }) =>
+    (await messages(workspace)).filter(
+      message => message.event === 'changed' && adminBroadcastsOf([message], workspace.appId).length > 0
+    );
+  /** 解码回失效通知的形状（修订号、类别、变更请求与通知收件人）。 */
+  const decoded = (payload: Record<string, unknown>) =>
+    adminBroadcastsOf([{ event: 'changed', payload }], 'assets')[0].payload;
+  const allowedKinds = ['members', 'policy', 'schema', 'tasks', 'prs', 'details', 'shared', 'notices', 'audit'].map(
+    kind => `admin:${kind}`
+  );
+  /** 失效通知的白名单：Realtime 自动加的消息 ID，加上修订号、类别与标识（平台的载荷形状），别的什么都没有。 */
   const assertSignal = (payload: Record<string, unknown>) => {
-    expect(Object.keys(payload).sort()).toEqual(['id', 'kinds', 'noticeUserIds', 'prIds', 'revision']);
+    expect(Object.keys(payload).sort()).toEqual(['id', 'ids', 'kinds', 'revision']);
     expect(Number.isSafeInteger(payload['revision'])).toBe(true);
     expect((payload['kinds'] as string[]).every(kind => allowedKinds.includes(kind))).toBe(true);
-    for (const key of ['prIds', 'noticeUserIds'])
-      expect((payload[key] as unknown[]).every(value => typeof value === 'string')).toBe(true);
+    expect((payload['ids'] as unknown[]).every(value => typeof value === 'string')).toBe(true);
   };
 
   it('sends one invalidation per committed command carrying the new revision, the kinds and the ids only', async () => {
     const before = (await messages(own)).length;
+    const elsewhere = await messages(otherTeam);
     await op(admin, {
       type: 'reply',
       threadId: 'thread',
@@ -848,26 +861,26 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
     expect(sent.map(message => message.event)).toEqual(['changed']);
     const [{ payload }] = sent;
     assertSignal(payload);
-    expect(payload).toMatchObject({
+    expect(decoded(payload)).toEqual({
       revision: await revision(),
       kinds: ['details', 'notices', 'audit'],
       prIds: ['pr-2'],
       noticeUserIds: [reviewer.id]
     });
     expect(JSON.stringify(sent)).not.toContain('A body that must not travel');
-    // 其他工作区的频道上没有任何东西
-    expect(await messages(otherTeam)).toEqual([]);
+    // 其他团队的频道上没有多出任何东西（那里只有它自己初始化时平台发的事件）
+    expect(await messages(otherTeam)).toEqual(elsewhere);
   });
 
   it('marks shared, task and member changes with their kinds', async () => {
-    const before = (await messages(own)).length;
+    const before = (await adminMessages(own)).length;
     await op(admin, { type: 'task', id: 'task-3', name: 'Third', expectedHead: sharedHead });
     await op(admin, { type: 'subscribe', prId: 'pr-2', subscribed: false });
     await op(admin, { type: 'policy', stages: [], expectedVersion: 2 });
-    const sent = (await messages(own)).slice(before).map(message => message.payload);
+    const sent = (await adminMessages(own)).slice(before).map(message => message.payload);
     sent.forEach(assertSignal);
     // 修改主干保护会通知其他成员（ADMIN-US-243 AC#9），这一条带上 notices；订阅不再写审计（ADMIN-US-259），它的广播没有 audit
-    expect(sent.map(payload => payload['kinds'])).toEqual([
+    expect(sent.map(payload => decoded(payload)['kinds'])).toEqual([
       ['tasks', 'audit'],
       ['prs'],
       ['policy', 'notices', 'audit']
@@ -879,38 +892,36 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
   it('broadcasts a revocation event in the same transaction that removes the read permission', async () => {
     const member = person('matrix-short-lived');
     await registerUsers(db, [member]);
-    await op(admin, {
-      type: 'invite',
-      id: 'short-lived',
-      email: member.email,
-      permissions: ['read'],
-      tokenHash: 'token-hash-short-lived',
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-    await op(member, { type: 'accept_invite', id: 'short-lived', tokenHash: 'token-hash-short-lived' });
+    await joinTeam(pool, teamId, admin, member, ['read']);
     const before = (await messages(own)).length;
-    await op(admin, { type: 'member', userId: member.id, permissions: [], active: false, expectedGeneration: 1 });
-    // 两条消息由同一条语句写入、属于同一个事务（插入时间相同），Realtime 提交后按写入顺序一并广播
+    // 移出经平台的成员命令（ADMIN-US-290 阶段 M）：平台成员表上的触发器在同一个事务里发撤权与成员变更（带平台的团队修订号），
+    // Admin 挂在成员表上的触发器发 Admin 的失效通知（阶段 E1 起 Admin 不再另发撤权）；Realtime 提交后按写入顺序一并广播
+    await setTeamMember(pool, teamId, admin, member.id, []);
     const sent = (await messages(own)).slice(before);
-    expect(sent.map(message => message.event).sort()).toEqual(['changed', 'revoked']);
-    const changed = sent.find(message => message.event === 'changed')!.payload;
-    assertSignal(changed);
-    expect(changed).toMatchObject({ revision: await revision(), kinds: ['members', 'audit'] });
+    expect(sent.map(message => message.event).sort()).toEqual(['changed', 'changed', 'revoked']);
+    const changed = sent.filter(message => message.event === 'changed').map(message => message.payload);
+    const adminChanged = changed.filter(payload => adminBroadcastsOf([{ event: 'changed', payload }], 'assets').length);
+    expect(adminChanged).toHaveLength(1);
+    assertSignal(adminChanged[0]);
+    expect(decoded(adminChanged[0])).toMatchObject({ revision: await revision(), kinds: ['members', 'audit'] });
+    const { rows } = await pool.query<{ revision: string }>('SELECT revision FROM rx_team.teams WHERE team_id = $1', [
+      teamId
+    ]);
     expect(sent.find(message => message.event === 'revoked')!.payload).toEqual({
       id: expect.any(String),
-      revision: await revision(),
-      userIds: [member.id]
+      revision: Number(rows[0].revision),
+      userIds: [member.id],
+      keepsRead: []
     });
   });
 
   it('sends nothing for a rejected command, a replayed receipt, or a transaction that rolls back', async () => {
     const before = await messages(own);
     const replay = command({ type: 'subscribe', prId: 'pr-2', subscribed: true });
-    await repository.operation(admin, teamId, 'assets', replay);
+    await commands.operation(admin, teamId, 'assets', replay);
     const once = await messages(own);
     expect(once).toHaveLength(before.length + 1);
-    await repository.operation(admin, teamId, 'assets', replay);
+    await commands.operation(admin, teamId, 'assets', replay);
     await expect(op(reviewer, { type: 'policy', stages: [], expectedVersion: 3 })).rejects.toMatchObject({
       code: 'forbidden'
     });
@@ -930,11 +941,13 @@ describe('ADMIN-US-219 broadcast invalidation in the command transaction', () =>
         at: 1,
         details: {}
       });
-      await new PgWorkspaceWriter(client, teamId, 'assets').save(stateChanges(state, after), noEffects(), Date.now());
-      const pending = await pool.query(`SELECT 1 FROM realtime.messages WHERE topic = $1 AND payload ? 'revision'`, [
-        topic(own)
-      ]);
-      expect(pending.rows.length).toBe(once.length);
+      await new PgWorkspaceWriter(client, teamId, 'assets', {
+        actorId: admin.id,
+        operationId: 'probe',
+        quota: defaultQuota
+      }).save(stateChanges(state, after), noEffects(), Date.now());
+      // 另一个连接读不到事务里还没提交的广播
+      expect(await messages(own)).toHaveLength(once.length);
       await client.query('ROLLBACK');
     } finally {
       client.release();
@@ -976,7 +989,7 @@ describe('ADMIN-US-218 AC#6 / ADMIN-US-219 AC#1: the team page does not grow wit
           reason: `Round ${index}`,
           expectedRevision: (
             await pool.query<{ revision: number }>(
-              `SELECT coalesce(max(revision), 0)::int AS revision FROM admin_private.reviews
+              `SELECT coalesce(max(revision), 0)::int AS revision FROM ${teamTables.reviews}
                WHERE team_id = $1 AND app_id = $2 AND pr_id = 'pr-2' AND reviewer_id = $3`,
               [teamId, 'assets', reviewer.id]
             )
@@ -1074,7 +1087,7 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
   it('traces a trunk version to its change request and source branch, and lists every branch whoever owns it', async () => {
     const candidate = (
       await pool.query<{ candidate_id: string }>(
-        'SELECT candidate_id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT candidate_id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [teamId, 'assets', sharedHead]
       )
     ).rows[0].candidate_id;
@@ -1180,6 +1193,65 @@ describe('ADMIN-US-258 version history reads: records per version, origin branch
       reader(outsider).branchChanges(entry, { head: sharedHead, root }, { base, head })
     ).rejects.toMatchObject({ code: 'forbidden' });
   });
+
+  it('ADMIN-US-290：一键合并的冲突与检查落在哪几条记录上，按标识经真实投影读：分支上有的取分支的，分支删掉的取主干的，都没有为 null；非成员读不到', async () => {
+    const base = sharedHead;
+    const start: Records = (await reader(admin).records(entry, sharedHead)).records;
+    const placed = { entity: 'AssetCategory', fields: { name: 'Placed' } };
+    const after: Records = { ...start, placed };
+    delete after['category'];
+    await op(admin, { type: 'task', id: 'issue-branch', name: 'Issue', expectedHead: base });
+    const version = taskCommit({
+      id: 'issue-1',
+      parent: base,
+      authorId: admin.id,
+      message: 'Issue',
+      changes: diffAssets(start, after)
+    });
+    await op(admin, {
+      type: 'upload',
+      register: null,
+      taskId: 'issue-branch',
+      expectedHead: base,
+      commits: [version]
+    });
+    const ids = ['category', 'placed', 'gone'];
+    await expect(reader(reviewer).issueRecords(entry, version.commitId, ids)).resolves.toEqual({
+      schema: assetSchema,
+      records: { category: start['category'], placed, gone: null }
+    });
+    await expect(reader(outsider).issueRecords(entry, version.commitId, ids)).rejects.toMatchObject({
+      code: 'forbidden'
+    });
+  });
+
+  it('ADMIN-US-290：点到的几处唯一真有取值重复时，经真实投影读全部主干记录，找得到没有改动过的那个持有者', async () => {
+    const base = sharedHead;
+    const start: Records = (await reader(admin).records(entry, sharedHead)).records;
+    const twin = structuredClone(start['category']);
+    await op(admin, { type: 'task', id: 'twin-branch', name: 'Twin', expectedHead: base });
+    const version = taskCommit({
+      id: 'twin-1',
+      parent: base,
+      authorId: admin.id,
+      message: 'Twin',
+      changes: diffAssets(start, { ...start, 'a-twin': twin, 'b-twin': twin })
+    });
+    await op(admin, {
+      type: 'upload',
+      register: null,
+      taskId: 'twin-branch',
+      expectedHead: base,
+      commits: [version]
+    });
+    const nameOf = (entityId: string) => ({ entity: 'AssetCategory', entityId, field: 'name' });
+    const reported = ['a-twin', 'b-twin'].map(nameOf);
+    await expect(reader(reviewer).issueRecords(entry, version.commitId, [], reported)).resolves.toEqual({
+      schema: assetSchema,
+      records: { 'a-twin': twin, 'b-twin': twin, category: start['category'] },
+      duplicates: ['b-twin', 'category'].map(nameOf)
+    });
+  });
 });
 
 describe('ADMIN-US-256 branch succession on the branch projection', () => {
@@ -1212,7 +1284,7 @@ describe('ADMIN-US-256 branch succession on the branch projection', () => {
     // 同一团队的另一个应用里有同名分支也被接替了：「被谁接替」按工作区反查，不会串到这边
     const sideRoot = (
       await pool.query<{ id: string }>(
-        "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+        `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
         [otherApp.teamId, otherApp.appId]
       )
     ).rows[0].id;
@@ -1323,7 +1395,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
   const trunk = async () =>
     (
       await pool.query<{ head: string }>(
-        "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+        "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
         [teamId, 'assets']
       )
     ).rows[0].head;
@@ -1331,7 +1403,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
   const createdAt = async (id: string) =>
     (
       await pool.query<{ created_at: Date }>(
-        'SELECT created_at FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT created_at FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [teamId, 'assets', id]
       )
     ).rows[0].created_at.toISOString();
@@ -1340,7 +1412,7 @@ describe('ADMIN-US-253 branch management reads: the per-branch overview and the 
     let count = 0;
     for (let at: string | null = head; at !== null && at !== base; count++) {
       const found: pg.QueryResult<{ first_parent: string | null }> = await pool.query(
-        'SELECT first_parent FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT first_parent FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [teamId, 'assets', at]
       );
       at = found.rows[0].first_parent;
@@ -1509,27 +1581,27 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   ];
   const stage = { id: 'stage', name: '审核', minimum: 1, reviewers: [], after: [] };
   const act = (who: Identity, data: Record<string, unknown>) =>
-    repository.operation(who, inbox.teamId, inbox.appId, command(data));
+    commands.operation(who, inbox.teamId, inbox.appId, command(data));
   const scoped = [inbox.teamId, inbox.appId];
   const reader = (who: Identity) => new CollaborationReader(() => pgReadSource(pool, who.id));
   const trunk = async () =>
     (
       await pool.query<{ head: string }>(
-        "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+        "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
         scoped
       )
     ).rows[0].head;
   const prRow = async (id: string) =>
     (
       await pool.query<{ candidate_id: string; task_id: string }>(
-        'SELECT candidate_id, task_id FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT candidate_id, task_id FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [...scoped, id]
       )
     ).rows[0];
   const branchHead = async (taskId: string) =>
     (
       await pool.query<{ head: string }>(
-        'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
+        'SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
         [...scoped, `tasks/${taskId}`]
       )
     ).rows[0].head;
@@ -1591,10 +1663,15 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
   /** 当前预览改写成某人生成、带某种冲突选择（读模型的输入：读取函数只读这几列）。 */
   async function previewBy(id: string, actor: Identity, choice: 'custom' | 'source') {
     const { candidate_id: candidateId } = await prRow(id);
+    // 生成者在平台的候选上，Admin 形状的冲突选择在 candidate_meta 上（ADMIN-US-290 阶段 C）
     await pool.query(
-      `UPDATE admin_private.candidates SET actor_id = $4, resolutions = $5::jsonb
-       WHERE team_id = $1 AND app_id = $2 AND id = $3`,
-      [...scoped, candidateId, actor.id, JSON.stringify([{ key: 'AssetCategory/x/name', choice, value: 'x' }])]
+      'UPDATE rx_team.candidates SET created_by = $4 WHERE team_id = $1 AND app_id = $2 AND candidate_id = $3',
+      [...scoped, candidateId, actor.id]
+    );
+    await pool.query(
+      `UPDATE admin_private.candidate_meta SET resolutions = $4::jsonb
+       WHERE team_id = $1 AND app_id = $2 AND candidate_id = $3`,
+      [...scoped, candidateId, JSON.stringify([{ key: 'AssetCategory/x/name', choice, value: 'x' }])]
     );
   }
   /** 来源分支状态行上的两份名单里加一名成员（读模型的输入）。 */
@@ -1687,18 +1764,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
       admin: people.admin,
       schema: assetSchema
     });
-    for (const [who, permissions] of roles) {
-      await act(people.admin, {
-        type: 'invite',
-        id: `invite-${who.id}`,
-        email: who.email,
-        permissions,
-        tokenHash: `hash-${who.id}`,
-        expiresAt: Date.now() + 3_600_000,
-        expectedVersion: 0
-      });
-      await act(who, { type: 'accept_invite', id: `invite-${who.id}`, tokenHash: `hash-${who.id}` });
-    }
+    for (const [who, permissions] of roles) await joinTeam(pool, inbox.teamId, people.admin, who, permissions);
     // 需要审核：一个阶段，不指定审核人
     await act(people.admin, { type: 'policy', stages: [stage], expectedVersion: 1 });
     // 没有结论
@@ -1798,7 +1864,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     const ordered = async (author: Identity | null) =>
       (
         await pool.query<{ id: string }>(
-          `SELECT id FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND ($3::text IS NULL OR author_id = $3)
+          `SELECT id FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND ($3::text IS NULL OR author_id = $3)
            ORDER BY seq DESC`,
           [...scoped, author?.id ?? null]
         )
@@ -1839,13 +1905,7 @@ describe('ADMIN-US-265 待我审核的读取函数（admin_review_inbox）与 ap
     expect(await value(people.stranger)).toBeNull();
     expect(await value(outsider)).toBeNull();
     expect(await attempt('anon', call, scoped)).toMatch(/permission denied/);
-    await act(people.admin, {
-      type: 'member',
-      userId: people.viewer.id,
-      permissions: [],
-      active: false,
-      expectedGeneration: 1
-    });
+    await setTeamMember(pool, inbox.teamId, people.admin, people.viewer.id, []);
     expect(await value(people.viewer)).toBeNull();
     expect(await reader(people.viewer).reviewInbox(entry)).toEqual([]);
   }, 60000);

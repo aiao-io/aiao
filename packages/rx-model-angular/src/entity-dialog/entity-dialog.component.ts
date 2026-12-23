@@ -37,6 +37,8 @@ export class EntityDialogComponent implements AfterViewInit {
   #pane: HTMLElement | null = null;
   #resizing = false;
   #savedPaneState: Pick<CSSStyleDeclaration, 'left' | 'top' | 'width' | 'height' | 'maxHeight'> | null = null;
+  /** 全屏前 CdkDrag 的位移：全屏把位移清零，还原时放回，面板回到拖动后的位置（与 React / Vue 还原 left / top 一致）。 */
+  #savedDragPosition: { x: number; y: number } | null = null;
 
   protected readonly titleId = this.#dialogRef ? entityDialogTitleId(this.#dialogRef.id) : null;
 
@@ -95,6 +97,7 @@ export class EntityDialogComponent implements AfterViewInit {
       pane.style.height = '100vh';
       pane.style.maxHeight = 'none';
       if (this.#cdkDrag) {
+        this.#savedDragPosition = this.#cdkDrag.getFreeDragPosition();
         this.#cdkDrag.disabled = true;
         this.#cdkDrag.setFreeDragPosition({ x: 0, y: 0 });
       }
@@ -103,7 +106,11 @@ export class EntityDialogComponent implements AfterViewInit {
         Object.assign(pane.style, this.#savedPaneState);
         this.#savedPaneState = null;
       }
-      if (this.#cdkDrag) this.#cdkDrag.disabled = false;
+      if (this.#cdkDrag) {
+        if (this.#savedDragPosition) this.#cdkDrag.setFreeDragPosition(this.#savedDragPosition);
+        this.#savedDragPosition = null;
+        this.#cdkDrag.disabled = false;
+      }
     }
   }
 

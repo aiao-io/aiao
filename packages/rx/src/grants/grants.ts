@@ -287,6 +287,9 @@ export class AiaoRxGrants {
    *
    * @remarks
    * 比较放在事务里：共享同一个本地库的另一个实例可能刚写下更新的一行，事务之前比内存挡不住它。
+   *
+   * 改写是同一事务里的删掉再新建（US-041）：适配器在 UPDATE 时把 `updatedAt` 重写成写入时刻，新建才保留显式给的值，
+   * 存下的才是取得时间。这一行不写变更日志，删了重建不进历史、不推送。
    */
   async #persist(
     executor: TransactionExecutor,
@@ -295,17 +298,16 @@ export class AiaoRxGrants {
   ): Promise<AiaoRxGrantSnapshot> {
     const repository = executor.getRepository(AiaoRxGrantState);
     const [existing] = await repository.find(STATE_BY_ID);
-    if (existing === undefined) {
-      const row = Object.assign(this.#rx.entityManager.instantiate(AiaoRxGrantState), {
-        id: RX_GRANT_STATE_ID,
-        ...fields
-      });
-      await repository.create(row);
-      return snapshot;
+    if (existing !== undefined) {
+      const stored = snapshotOfRow(existing);
+      if (isOlder(snapshot, stored)) return stored;
+      await repository.remove(existing);
     }
-    const stored = snapshotOfRow(existing);
-    if (isOlder(snapshot, stored)) return stored;
-    await repository.update(existing, fields);
+    const row = Object.assign(this.#rx.entityManager.instantiate(AiaoRxGrantState), {
+      id: RX_GRANT_STATE_ID,
+      ...fields
+    });
+    await repository.create(row);
     return snapshot;
   }
 }

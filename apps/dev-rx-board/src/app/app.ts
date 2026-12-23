@@ -1,8 +1,9 @@
 import type { BoardShellOptions } from '@aiao/rx-plugin-board';
 import { BoardShellComponent } from '@aiao/rx-plugin-board-angular';
 import { seedReleaseBoardDataset } from '@aiao/rx-plugin-board/testing';
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 
+import { prepareBoardInitialState } from './board-initial-state';
 import { connectBoardDevTools, createBoardAiaoRx } from './board-rx';
 
 /**
@@ -14,13 +15,30 @@ import { connectBoardDevTools, createBoardAiaoRx } from './board-rx';
   selector: 'app-root',
   standalone: true,
   imports: [BoardShellComponent],
-  template: `<board-shell [options]="options" />`
+  template: `
+    @if (ready()) {
+      <board-shell [options]="options" />
+    } @else if (failure()) {
+      <p data-testid="initial-state-error" role="alert">{{ failure() }}</p>
+    }
+  `
 })
 export class App {
+  /** 初态准备好之后才挂外壳（正式构建立即就绪，见 `board-initial-state.ts`） */
+  protected readonly ready = signal(false);
+  protected readonly failure = signal<string | null>(null);
+
   protected readonly options: BoardShellOptions = {
     createAiaoRx: createBoardAiaoRx,
     adapterName: 'sqlite-wasm',
     seed: seedReleaseBoardDataset,
     onAiaoRxActivated: connectBoardDevTools
   };
+
+  constructor() {
+    prepareBoardInitialState().then(
+      () => this.ready.set(true),
+      (error: unknown) => this.failure.set(error instanceof Error ? error.message : String(error))
+    );
+  }
 }

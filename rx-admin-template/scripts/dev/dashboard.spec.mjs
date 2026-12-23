@@ -1,19 +1,8 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
-import { createServer, request as httpRequest } from 'node:http';
-import { createServer as createTcpServer } from 'node:net';
 import { describe, it } from 'node:test';
 import { deployedWorkspace } from '../../deploy/scripts/lib/paths.mjs';
 import { developmentAccounts } from './accounts.mjs';
-import {
-  accountCodes,
-  createDashboardServer,
-  dashboardValues,
-  probeHttp,
-  probeTcp,
-  renderDashboard,
-  serviceStatus
-} from './dashboard.mjs';
+import { accountCodes, dashboardValues, renderDashboard, serviceStatus } from './dashboard.mjs';
 import { apiUrl, apps, stack } from './services.mjs';
 
 const secrets = {
@@ -27,41 +16,7 @@ const secrets = {
 };
 const values = dashboardValues({ secrets, workspaceRoot: '/work/rx product', branch: 'admin-template' });
 
-/** 在随机端口启动服务；测试结束时连同保活连接一起关掉。 */
-async function listen(t, server) {
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => {
-    server.closeAllConnections?.();
-    return new Promise(resolve => server.close(resolve));
-  });
-  return server.address().port;
-}
-
-/** 取一个当前没有人监听的端口。 */
-async function freePort() {
-  const server = createTcpServer();
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address();
-  await new Promise(resolve => server.close(resolve));
-  return port;
-}
-
-/** 用指定的 Host 请求导航服务；fetch 不允许改 Host，这里直接用 http 模块。 */
-function request(port, target, { method = 'GET', host = `127.0.0.1:${port}`, origin } = {}) {
-  return new Promise((resolve, reject) => {
-    const headers = origin === undefined ? { host } : { host, origin };
-    const req = httpRequest({ host: '127.0.0.1', port, path: target, method, headers }, response => {
-      let body = '';
-      response.setEncoding('utf8');
-      response.on('data', chunk => (body += chunk));
-      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body }));
-    });
-    req.on('error', reject);
-    req.end();
-  });
-}
+// 导航服务本身（回环监听与 Host 校验、安全响应头、同源重置）与 HTTP / TCP 探测的用例在 @aiao/supabase-dev（packages/supabase-dev/src/tools.spec.ts）。
 
 describe('开发导航页', () => {
   it('列出三端工作台入口、后端服务与常用命令，不留占位符', async () => {
@@ -142,151 +97,7 @@ describe('开发导航页', () => {
   });
 });
 
-describe('开发导航服务', () => {
-  const page = async () => '<p>导航</p>';
-  const status = async () => ({ react: { state: 'up' } });
-  const codes = async () => ({ 'owner@admin-template.local': { code: '123456', receivedAt: 'now' } });
-  const dashboard = { render: page, status, codes, reset: async () => undefined };
-
-  it('返回页面、服务状态与验证码，不缓存、不带来源、限制脚本与嵌入', async t => {
-    const port = await listen(t, createDashboardServer(dashboard));
-    const home = await request(port, '/');
-    assert.equal(home.status, 200);
-    assert.equal(home.body, '<p>导航</p>');
-    assert.match(home.headers['content-type'], /^text\/html; charset=utf-8/);
-    assert.equal(home.headers['cache-control'], 'no-store');
-    assert.equal(home.headers['referrer-policy'], 'no-referrer');
-    assert.equal(home.headers['x-content-type-options'], 'nosniff');
-    assert.match(home.headers['content-security-policy'], /default-src 'none'/);
-    assert.match(home.headers['content-security-policy'], /frame-ancestors 'none'/);
-    assert.deepEqual(JSON.parse((await request(port, '/status.json')).body), await status());
-    assert.deepEqual(JSON.parse((await request(port, '/codes.json')).body), await codes());
-  });
-
-  it('每次请求重新渲染，渲染出错时返回 500 并写明原因', async t => {
-    let calls = 0;
-    const render = async () => {
-      calls += 1;
-      if (calls === 2) throw new Error('缺少 deploy/local/.env.local');
-      return `<p>第 ${calls} 次</p>`;
-    };
-    const port = await listen(t, createDashboardServer({ ...dashboard, render }));
-    assert.equal((await request(port, '/')).body, '<p>第 1 次</p>');
-    const failed = await request(port, '/');
-    assert.equal(failed.status, 500);
-    assert.match(failed.body, /缺少 deploy\/local\/\.env\.local/);
-    assert.equal((await request(port, '/')).body, '<p>第 3 次</p>');
-  });
-
-  it('收件服务不可用时验证码接口返回 502 与原因', async t => {
-    const failing = async () => {
-      throw new Error('收件服务返回 500');
-    };
-    const port = await listen(t, createDashboardServer({ ...dashboard, codes: failing }));
-    const response = await request(port, '/codes.json');
-    assert.equal(response.status, 502);
-    assert.deepEqual(JSON.parse(response.body), { error: '收件服务返回 500' });
-  });
-
-  it('只接受指向本机回环地址的 Host、GET 与 HEAD，未知路径 404', async t => {
-    const port = await listen(t, createDashboardServer(dashboard));
-    assert.equal((await request(port, '/', { host: 'evil.example' })).status, 403);
-    assert.equal((await request(port, '/', { host: `localhost:${port}` })).status, 200);
-    assert.equal((await request(port, '/', { method: 'HEAD' })).status, 200);
-    const post = await request(port, '/', { method: 'POST' });
-    assert.equal(post.status, 405);
-    assert.equal(post.headers.allow, 'GET, HEAD');
-    assert.equal((await request(port, '/README.md')).status, 404);
-  });
-
-  it('重置只接受同源 POST，请求被拒绝时不会执行重置', async t => {
-    const reset = t.mock.fn(async () => undefined);
-    const port = await listen(t, createDashboardServer({ ...dashboard, reset }));
-    for (const method of ['GET', 'HEAD', 'OPTIONS']) {
-      const response = await request(port, '/reset-data', { method, origin: `http://127.0.0.1:${port}` });
-      assert.equal(response.status, 405);
-      assert.equal(response.headers.allow, 'POST');
-    }
-    for (const origin of [undefined, 'null', `http://localhost:${port}`, 'http://127.0.0.1:4206']) {
-      assert.equal((await request(port, '/reset-data', { method: 'POST', origin })).status, 403);
-    }
-    assert.equal(
-      (await request(port, '/reset-data', { method: 'POST', host: 'other.example', origin: 'http://other.example' }))
-        .status,
-      403
-    );
-    assert.equal(reset.mock.callCount(), 0);
-  });
-
-  it('等待后台重置和初始化结束，并拒绝并发重置', async t => {
-    const started = Promise.withResolvers();
-    const done = Promise.withResolvers();
-    const reset = t.mock.fn(() => {
-      started.resolve();
-      return done.promise;
-    });
-    const port = await listen(t, createDashboardServer({ ...dashboard, reset }));
-    const host = `localhost:${port}`;
-    const post = () => request(port, '/reset-data', { method: 'POST', host, origin: `http://${host}` });
-    const pending = post();
-    try {
-      assert.equal(await Promise.race([started.promise, pending]), undefined);
-      assert.equal((await post()).status, 409);
-      assert.equal((await request(port, '/status.json')).status, 200);
-    } finally {
-      done.resolve();
-    }
-    const response = await pending;
-    assert.equal(response.status, 200);
-    assert.deepEqual(JSON.parse(response.body), { ok: true });
-    assert.equal(reset.mock.callCount(), 1);
-  });
-
-  it('重置失败时在终端记录原因，页面可重试', async t => {
-    const log = t.mock.method(console, 'error', () => undefined);
-    const reset = t.mock.fn(async () => undefined);
-    reset.mock.mockImplementationOnce(async () => {
-      throw new Error('数据库启动失败');
-    });
-    const port = await listen(t, createDashboardServer({ ...dashboard, reset }));
-    const post = () => request(port, '/reset-data', { method: 'POST', origin: `http://127.0.0.1:${port}` });
-    const failed = await post();
-    assert.equal(failed.status, 500);
-    assert.match(JSON.parse(failed.body).error, /终端日志/);
-    assert.doesNotMatch(failed.body, /数据库启动失败/);
-    assert.match(log.mock.calls[0].arguments[0], /数据库启动失败/);
-    assert.equal((await post()).status, 200);
-    assert.equal(reset.mock.callCount(), 2);
-  });
-});
-
 describe('服务状态探测', () => {
-  it('HTTP：有应答即运行中，5xx 算异常，连不上或超时算未响应；重定向不跟随', async t => {
-    const reply = status => createServer((_, response) => response.writeHead(status, { location: '/x' }).end());
-    const ok = await listen(t, reply(200));
-    const failing = await listen(t, reply(503));
-    const redirect = await listen(t, reply(307));
-    const slow = await listen(
-      t,
-      createServer(() => undefined)
-    );
-    const closed = await freePort();
-    assert.deepEqual(await probeHttp(`http://127.0.0.1:${ok}/`), { state: 'up', status: 200 });
-    assert.deepEqual(await probeHttp(`http://127.0.0.1:${failing}/`), { state: 'degraded', status: 503 });
-    assert.deepEqual(await probeHttp(`http://127.0.0.1:${redirect}/`), { state: 'up', status: 307 });
-    assert.deepEqual(await probeHttp(`http://127.0.0.1:${closed}/`), { state: 'down' });
-    assert.deepEqual(await probeHttp(`http://127.0.0.1:${slow}/`, { timeout: 200 }), { state: 'down' });
-  });
-
-  it('TCP：能连上即运行中', async t => {
-    const open = await listen(
-      t,
-      createTcpServer(socket => socket.end())
-    );
-    assert.deepEqual(await probeTcp(open), { state: 'up' });
-    assert.deepEqual(await probeTcp(await freePort()), { state: 'down' });
-  });
-
   it('汇总三端、用户端、协作命令服务、网关、Studio、收件服务、收集器、数据库与连接池', async () => {
     const seen = [];
     const http = async (url, options = {}) => {

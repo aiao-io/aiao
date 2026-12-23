@@ -307,6 +307,14 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     ['已下线的备份页', `${origin}/backup`, { mode: 'navigate' }],
     ['非 GET 请求', shell, { method: 'POST', mode: 'navigate' }],
     ['协作接口', `${origin}/collaboration-api/assets.js`, {}],
+    ['平台的命令', `${origin}/collaboration-api/teams/team/apps/admin/commits`, { method: 'POST' }],
+    ['平台的读取', `${origin}/collaboration-api/teams/team/apps/admin/pulls/pr-1`, {}],
+    ['平台的读取，标识形似静态资源', `${origin}/collaboration-api/teams/team/apps/admin/pulls/main.js`, {}],
+    [
+      '平台的回执，直接在地址栏打开',
+      `${origin}/collaboration-api/teams/team/apps/a/receipts/commits/op`,
+      { mode: 'navigate' }
+    ],
     ['带查询串的资源', `${origin}/assets/app.js?v=1`, {}],
     ['跨源资源', 'https://cdn.example/lib.js', {}],
     ['非静态资源类型', `${origin}/data.json`, {}]

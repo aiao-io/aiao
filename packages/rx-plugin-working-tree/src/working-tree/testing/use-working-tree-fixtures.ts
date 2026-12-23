@@ -17,22 +17,32 @@
  * 合并它们只会把差异藏起来。
  */
 import type { AiaoRx } from '@aiao/rx';
-import { NEVER, type Observable } from 'rxjs';
+import type { BranchComparison } from '@aiao/rx-plugin-history';
+import { NEVER, Subject, type Observable } from 'rxjs';
 import type { Mock } from 'vitest';
 import { vi } from 'vitest';
 import type { CommitCapabilityInfo } from '../../commit/commit-capability.js';
 import type { CommitChangeSetPage } from '../../commit/commit-changes.js';
 import type { CommitExchangeRecord, CommitExportOptions, CommitExportPage } from '../../commit/commit-exchange.js';
 import type { CommitLogPage } from '../../commit/commit-log.js';
+import type {
+  WorkingTreeBranchFromCommitCheck,
+  WorkingTreeBranchFromCommitOptions,
+  WorkingTreeCreateBranchFromCommitResult
+} from '../branch-from-commit.js';
+import type { WorkingTreeBranchSummary } from '../branch-summary.js';
 import type { CommitResult } from '../commit-command.js';
 import type { WorkingTreeCredentials } from '../commit-conflict.js';
 import type { WorkingTreeDiff } from '../diff.js';
 import type { WorkingTreeDiscardResult } from '../discard-command.js';
 import type { CommitImportOptions, CommitImportResult } from '../import-command.js';
+import type { CommitBranchImportOptions } from '../import-to-branch-command.js';
+import type { WorkingTreeLiveStatus } from '../live-status.js';
 import type { WorkingTreeRestoreResult, WorkingTreeRestoreSessionInfo } from '../restore-command.js';
 import type { WorkingTreeRestoreTarget } from '../restore-precheck.js';
 import type { WorkingTreeStatus } from '../status.js';
 import type { WorkingTreeSwitchBranchOptions } from '../switch-branch-options.js';
+import type { WorkingTreeBranch } from '../working-tree-branches.js';
 import type { WorkingTreeCommitEvent } from '../working-tree-commit-event.js';
 import type { WorkingTreeManager } from '../working-tree-facade.js';
 
@@ -85,6 +95,42 @@ export const statusWith = (entryCount: number): WorkingTreeStatus => ({
 });
 
 /**
+ * 状态流推送的一份（US-330）：`status()` 的摘要加按实体的分布。
+ *
+ * @param entryCount - 未提交条目数
+ * @returns 对应条目数的 {@link WorkingTreeLiveStatus}
+ */
+export const liveStatusWith = (entryCount: number): WorkingTreeLiveStatus => ({
+  ...statusWith(entryCount),
+  byEntity: entryCount === 0 ? [] : [{ namespace: 'app', entity: 'Note', count: entryCount }]
+});
+
+/** 一份两条分支的汇总（US-330）：feature 相对 main 领先 2、落后 1，有 3 条未提交。 */
+export const BRANCH_SUMMARY = {
+  baseBranchId: 'main',
+  branches: [
+    {
+      branchId: 'main',
+      activated: true,
+      headCommitId: 'commit-2',
+      headRevision: 2,
+      entryCount: 0,
+      ahead: 0,
+      behind: 0
+    },
+    {
+      branchId: 'feature',
+      activated: false,
+      headCommitId: 'commit-f',
+      headRevision: 4,
+      entryCount: 3,
+      ahead: 2,
+      behind: 1
+    }
+  ]
+} as const satisfies WorkingTreeBranchSummary;
+
+/**
  * 一份实体粒度的工作树差异。
  *
  * @param entryCount - 差异条目数。
@@ -128,7 +174,8 @@ export const logWith = (entryCount: number): CommitLogPage => ({
     authorId: 'alice',
     createdAt: new Date(0),
     changeSetCount: 1
-  }))
+  })),
+  shallow: false
 });
 
 /**
@@ -326,6 +373,18 @@ export interface WorkingTreeManagerStub {
   readonly restore: Mock<() => Promise<WorkingTreeRestoreResult>>;
   /** 读当前未结束的恢复会话。 */
   readonly restoreSession: Mock<() => Promise<WorkingTreeRestoreSessionInfo | null>>;
+  /** 判一个提交能不能拿来建分支（US-314；`options` 的源分支来自 US-332）。 */
+  readonly checkBranchFromCommit: Mock<
+    (commitId: string, options?: WorkingTreeBranchFromCommitOptions) => Promise<WorkingTreeBranchFromCommitCheck>
+  >;
+  /** 从提交建分支（US-314；`options` 的源分支来自 US-332）。 */
+  readonly createBranchFromCommit: Mock<
+    (
+      branchId: string,
+      commitId: string,
+      options?: WorkingTreeBranchFromCommitOptions
+    ) => Promise<WorkingTreeCreateBranchFromCommitResult>
+  >;
   /** 导入一段远端提交（US-319）。 */
   readonly importCommits: Mock<
     (commits: readonly CommitExchangeRecord[], options: CommitImportOptions) => Promise<CommitImportResult>
@@ -334,6 +393,18 @@ export interface WorkingTreeManagerStub {
   readonly exportCommits: Mock<(options?: CommitExportOptions) => Promise<CommitExportPage>>;
   /** 提交后事件流；桩上永不发值——三端入口目前都不订阅它。 */
   readonly commits$: Observable<WorkingTreeCommitEvent>;
+  /** 工作树状态流（US-330）；由 spec 手动 `next` / `error` */
+  readonly status$: Subject<WorkingTreeLiveStatus>;
+  /** 分支汇总（US-330）。 */
+  readonly branchSummary: Mock<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>;
+  /** 导入到非激活分支（US-332）。 */
+  readonly importCommitsToBranch: Mock<
+    (
+      branchId: string,
+      commits: readonly CommitExchangeRecord[],
+      options: CommitBranchImportOptions
+    ) => Promise<CommitImportResult>
+  >;
 }
 
 /**
@@ -347,7 +418,31 @@ export interface WorkingTreeManagerStub {
 export interface VersionManagerStub {
   /** 切换分支；`options` 由调用方原样带下去。 */
   readonly switchBranch: Mock<(branchId: string, options?: WorkingTreeSwitchBranchOptions) => Promise<void>>;
+  /** 建分支（US-106）。 */
+  readonly createBranch: Mock<(branchId: string, fromChangeId?: number) => Promise<WorkingTreeBranch>>;
+  /** 删分支（US-106）。 */
+  readonly removeBranch: Mock<(branchId: string) => Promise<void>>;
+  /** 对比分支（US-106）。 */
+  readonly compareBranches: Mock<(fromBranchId: string, toBranchId: string) => Promise<BranchComparison>>;
+  /** 列出分支（US-106）；预置为只有 `main`。 */
+  readonly listBranches: Mock<() => Promise<WorkingTreeBranch[]>>;
 }
+
+/**
+ * 一条分支表的行；三端 spec 只看 `id`。
+ *
+ * @param id - 分支 id
+ * @returns 只带 `id` 与 `activated` 的分支
+ */
+export const branchWith = (id: string): WorkingTreeBranch =>
+  ({ id, activated: id === 'main' }) as unknown as WorkingTreeBranch;
+
+/** 一份 main 与 feature 的对比结果（US-106）；三端只验它原样交回，不看内容。 */
+export const BRANCH_COMPARISON = {
+  fromBranchId: 'main',
+  toBranchId: 'feature',
+  entries: []
+} as unknown as BranchComparison;
 
 /**
  * 一套 `useWorkingTree` 入口所需的桩，外加把它们装好的 `AiaoRx`。
@@ -386,17 +481,44 @@ export const createWorkingTreeHookStubs = (): WorkingTreeHookStubs => {
     discard: vi.fn<() => Promise<WorkingTreeDiscardResult>>(),
     restore: vi.fn<() => Promise<WorkingTreeRestoreResult>>(),
     restoreSession: vi.fn<() => Promise<WorkingTreeRestoreSessionInfo | null>>(),
+    checkBranchFromCommit:
+      vi.fn<
+        (commitId: string, options?: WorkingTreeBranchFromCommitOptions) => Promise<WorkingTreeBranchFromCommitCheck>
+      >(),
+    createBranchFromCommit:
+      vi.fn<
+        (
+          branchId: string,
+          commitId: string,
+          options?: WorkingTreeBranchFromCommitOptions
+        ) => Promise<WorkingTreeCreateBranchFromCommitResult>
+      >(),
     importCommits:
       vi.fn<(commits: readonly CommitExchangeRecord[], options: CommitImportOptions) => Promise<CommitImportResult>>(),
     exportCommits: vi.fn<(options?: CommitExportOptions) => Promise<CommitExportPage>>(),
-    commits$: NEVER
+    commits$: NEVER,
+    status$: new Subject<WorkingTreeLiveStatus>(),
+    branchSummary: vi.fn<(baseBranchId: string) => Promise<WorkingTreeBranchSummary>>(),
+    importCommitsToBranch:
+      vi.fn<
+        (
+          branchId: string,
+          commits: readonly CommitExchangeRecord[],
+          options: CommitBranchImportOptions
+        ) => Promise<CommitImportResult>
+      >()
   };
   workingTree.status.mockResolvedValue(statusWith(0));
 
   const versionManager: VersionManagerStub = {
-    switchBranch: vi.fn<(branchId: string, options?: WorkingTreeSwitchBranchOptions) => Promise<void>>()
+    switchBranch: vi.fn<(branchId: string, options?: WorkingTreeSwitchBranchOptions) => Promise<void>>(),
+    createBranch: vi.fn<(branchId: string, fromChangeId?: number) => Promise<WorkingTreeBranch>>(),
+    removeBranch: vi.fn<(branchId: string) => Promise<void>>(),
+    compareBranches: vi.fn<(fromBranchId: string, toBranchId: string) => Promise<BranchComparison>>(),
+    listBranches: vi.fn<() => Promise<WorkingTreeBranch[]>>()
   };
   versionManager.switchBranch.mockResolvedValue(undefined);
+  versionManager.listBranches.mockResolvedValue([branchWith('main')]);
 
   const rx = {
     workingTree: workingTree as unknown as WorkingTreeManager,

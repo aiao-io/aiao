@@ -9,17 +9,22 @@ import {
   checkAcStatusCells,
   checkAcSymbols,
   checkAnchorEvidence,
+  checkArchived,
   checkBigStoryList,
+  checkEpicGoals,
   checkEpics,
   checkEvidenceBaseline,
+  checkFrontmatter,
   checkGeneratedViews,
   checkInheritedAcs,
   checkLinks,
   checkPackageCounts,
   checkReadme,
+  checkReadmeInProgress,
   checkRoadmap,
   checkStatusOverview,
   checkTables,
+  collectArchived,
   collectEpics,
   collectRequirementRoots,
   collectStories,
@@ -970,6 +975,19 @@ test('AC 表的状态格必须以 ✅ / ⚠️ / ⬜ 开头：空着或写别的
   assert.deepEqual(checkAcStatusCells([evidenceOnly]), []);
 });
 
+test('AC 表的行与表头格数不一致时被抓出：多出的格在 GitHub 上会把状态挤出状态列', () => {
+  const header = '## 验收标准\n\n| #   | 前置条件 | 操作 | 预期结果 | 状态 |\n| --- | --- | --- | --- | --- |\n';
+  const story = rows => ({ rel: 'US-003.md', fm: { status: 'Done' }, text: `${header}${rows}` });
+  assert.deepEqual(checkAcStatusCells([story('| 1   | 有 | 做 | 成 | ✅   |\n')]), []);
+  const offenders = checkAcStatusCells([
+    story('| 1   | 有 | 做 | 成 | ✅   |\n| 2   | 有 | 做 | 成 |      | ✅  |\n| 3   | 有 | 做 | ✅ |\n')
+  ]);
+  assert.deepEqual(offenders, [
+    'US-003.md: AC#2 这一行有 6 格，表头是 5 格（多出或缺少的格会让状态不在状态列里）',
+    'US-003.md: AC#3 这一行有 4 格，表头是 5 格（多出或缺少的格会让状态不在状态列里）'
+  ]);
+});
+
 test('--update 重新生成进行中 / 待评审 / 阻塞三段与按 Epic 索引，手写的说明文字原样保留', async t => {
   const repo = await freshRepo(t);
   const put = (name, text) => writeFile(path.join(repo, 'requirements/stories/core', name), text);
@@ -1299,4 +1317,134 @@ test('故事归属认不出来时 --update 不动基线：编号丢了的故事�
   // 改回来之后照旧通过，不需要重新登记。
   await writeFile(storyPath, text);
   assert.deepEqual((await run({ root: repo })).offenders, []);
+});
+
+const epicWithGoals = goals =>
+  `---\nid: epic-001-x\nstatus: In Progress\n---\n\n# X\n\n## 目标\n\n${goals}\n\n## 故事\n\n- [US-001](../stories/core/US-001-x.md)\n- [US-002](../stories/core/US-002-x.md)\n- [US-003](../stories/core/US-003-x.md)\n`;
+
+test('epic 未勾选的目标所链接的故事全部 Done 时被抓出；还有没关的、没链接故事的、已勾选的都不判', async () => {
+  await scaffold(dir);
+  await writeFile(
+    path.join(dir, 'requirements/epics/epic-001-x.md'),
+    epicWithGoals(
+      [
+        '- [ ] 甲（[US-001](../stories/core/US-001-x.md)，',
+        '      续行 [US-002](../stories/core/US-002-x.md)）',
+        '- [ ] 乙（[US-001](../stories/core/US-001-x.md)、[US-003](../stories/core/US-003-x.md)）',
+        '- [ ] 丙，没有故事认领',
+        '- [x] 丁（[US-001](../stories/core/US-001-x.md)）'
+      ].join('\n')
+    )
+  );
+  const offenders = checkEpicGoals(await collectEpics(dir), await collectStories(dir));
+  assert.equal(offenders.length, 1, JSON.stringify(offenders));
+  assert.match(offenders[0], /epic-001-x\.md: 目标「甲.*未勾选，但它链接的 US-001 \/ US-002 都已 Done/);
+});
+
+test('roadmap 全景表不得列已 Done 的故事：派生视图只回答现在', async () => {
+  await scaffold(dir);
+  const stories = await collectStories(dir);
+  const table = `\n## 未完成需求全景\n\n| Story | 状态 | 剩什么 | 排期位置 |\n| --- | --- | --- | --- |\n| [US-001](stories/core/US-001-x.md) | ✅ Done | 已交付 | 批次 1 |\n| [US-003](stories/core/US-003-x.md) | 📝 Backlog | 待办 | 批次 1 |\n`;
+  const offenders = checkRoadmap(roadmap(1, 0, 0, 1) + table, stories);
+  assert.equal(offenders.length, 1, JSON.stringify(offenders));
+  assert.match(offenders[0], /未完成需求全景列了已 Done 的 US-001/);
+});
+
+test('README「实现与验收中的范围」不得列全部 Done 的故事；编号段展开核对，还有没关的、没写编号的行不判', async () => {
+  await scaffold(dir);
+  const stories = await collectStories(dir);
+  const text = [
+    '## 当前进展',
+    '',
+    '### 实现与验收中的范围',
+    '',
+    '| 范围 | 当前状态 |',
+    '| --- | --- |',
+    '| [甲（US-001）](requirements/stories/core/US-001-x.md) | 待评审 |',
+    '| [乙（US-001～002）](requirements/epics/epic-001-x.md) | 待评审 |',
+    '| [丙（US-002～003）](requirements/epics/epic-001-x.md) | 推进中 |',
+    '| [丁](requirements/epics/epic-001-x.md) | 推进中 |',
+    '',
+    '## 路线图',
+    '',
+    '| [US-001](requirements/stories/core/US-001-x.md) | 别的章节不参与 |',
+    ''
+  ].join('\n');
+  const offenders = checkReadmeInProgress(text, stories, 'README.zh-CN.md');
+  assert.equal(offenders.length, 2, JSON.stringify(offenders));
+  assert.match(offenders[0], /README\.zh-CN\.md: 「实现与验收中的范围」列了已全部 Done 的 US-001/);
+  assert.match(offenders[1], /US-001 \/ US-002/);
+  assert.deepEqual(checkReadmeInProgress('# x\n\n没有这一节。\n', stories, 'README.md'), []);
+});
+
+const poolRoadmap = ids =>
+  `${roadmap(1, 0, 0, 1)}\n## 未完成需求全景\n\n### 立项池（待 owner 决策，未进任何批次）\n\n| Story | 状态 | 解锁条件 |\n| --- | --- | --- |\n${ids.map(id => `| [${id}](stories/core/${id}-x.md) | 📝 Backlog | 待定 |`).join('\n')}\n\n### 批次 9\n\n| [US-009](stories/core/US-009-x.md) | 📝 Backlog | 不在立项池 |\n`;
+
+test('立项池由 frontmatter 的 admission: pending 决定：只能是 Backlog，与 roadmap「立项池」一节逐条对应', async () => {
+  await scaffold(dir);
+  const file = path.join(dir, 'requirements/stories/core/US-003-x.md');
+  assert.match(
+    checkRoadmap(poolRoadmap(['US-003']), await collectStories(dir)).join('\n'),
+    /US-003 列在「立项池」，但 frontmatter 没有 admission: pending/
+  );
+
+  await writeFile(file, story('US-003', 'Backlog', 'admission: pending\n'));
+  const stories = await collectStories(dir);
+  assert.deepEqual(checkRoadmap(poolRoadmap(['US-003']), stories), []);
+  assert.match(
+    checkRoadmap(poolRoadmap([]), stories).join('\n'),
+    /US-003 标了 admission: pending，却不在「立项池」一节/
+  );
+  assert.deepEqual(checkFrontmatter(stories, new Set(['epic-001-x'])), []);
+
+  await writeFile(file, story('US-003', 'In Progress', 'admission: pending\n'));
+  assert.match(
+    checkFrontmatter(await collectStories(dir), new Set(['epic-001-x'])).join('\n'),
+    /US-003-x\.md: admission: pending 只能用于 Backlog/
+  );
+  await writeFile(file, story('US-003', 'Backlog', 'admission: maybe\n'));
+  assert.match(
+    checkFrontmatter(await collectStories(dir), new Set(['epic-001-x'])).join('\n'),
+    /US-003-x\.md: admission 只认 pending/
+  );
+});
+
+test('Done 的 epic 可以持有立项池里的 Backlog 故事：未获准的候选不把 epic 钉在 In Progress', async () => {
+  await scaffold(dir, { epicStatus: 'Done' });
+  await writeFile(
+    path.join(dir, 'requirements/stories/core/US-003-x.md'),
+    story('US-003', 'Backlog', 'admission: pending\n')
+  );
+  assert.deepEqual(checkEpics(await collectEpics(dir), await collectStories(dir)), []);
+});
+
+test('归档故事不计入统计；编号不得仍在册，归档说明要链接所属 epic，epic 的正文要点名它', async t => {
+  const isolated = await mkdtemp(path.join(os.tmpdir(), 'req-archive-'));
+  t.after(() => rm(isolated, { recursive: true, force: true }));
+  await scaffold(isolated);
+  assert.deepEqual(await collectArchived(isolated), []);
+
+  const archiveDir = path.join(isolated, 'requirements/archive/core');
+  await mkdir(archiveDir, { recursive: true });
+  const epicPath = path.join(isolated, 'requirements/epics/epic-001-x.md');
+  const note = '\n> 已撤回并归档，依据见 [epic-001](../../epics/epic-001-x.md#撤回的故事)。\n';
+  const check = async () =>
+    checkArchived(await collectArchived(isolated), await collectStories(isolated), await collectEpics(isolated));
+
+  await writeFile(path.join(archiveDir, 'US-004-x.md'), story('US-004', 'Backlog') + note);
+  assert.match((await check()).join('\n'), /epic-001-x\.md: 没有写到 US-004/);
+
+  await writeFile(epicPath, `${await readFile(epicPath, 'utf8')}\n## 撤回的故事\n\nUS-004 已撤回。\n`);
+  assert.deepEqual(await check(), []);
+  assert.equal(countStatuses(await collectStories(isolated)).total, 3);
+  assert.deepEqual((await run({ root: isolated })).offenders, []);
+
+  await writeFile(path.join(archiveDir, 'US-004-x.md'), story('US-004', 'Backlog'));
+  assert.match((await check()).join('\n'), /US-004-x\.md: 缺少归档说明/);
+
+  await writeFile(path.join(archiveDir, 'US-004-x.md'), `${story('US-004', 'Backlog')}\n> 已归档。\n`);
+  assert.match((await check()).join('\n'), /US-004-x\.md: 归档说明没有链接所属 epic epic-001-x/);
+
+  await writeFile(path.join(archiveDir, 'US-003-x.md'), story('US-003', 'Backlog') + note);
+  assert.match((await check()).join('\n'), /US-003 在 stories\/ 里仍有在册故事/);
 });

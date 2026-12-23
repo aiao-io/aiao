@@ -18,6 +18,7 @@ import { readMigrations } from '../dist/server/server/migrate.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/server/service-role.js';
 import { collaborationService } from '../dist/server/server/start.js';
+import { composeFixtures } from './compose-fixtures.mjs';
 import { fixtureService } from './e2e-fixtures.mjs';
 
 /**
@@ -26,9 +27,10 @@ import { fixtureService } from './e2e-fixtures.mjs';
  * - 命令入口有两种运行模式，由 `ADMIN_E2E_COMMANDS` 显式选择（ADMIN-US-220）：
  *   - `node`（默认）：本进程里的 Node 协作服务；
  *   - `edge`：本机 `supabase/edge-runtime` 容器里的 Edge Function（esbuild 产物，限额同线上），加入隔离栈的 docker 网络直连数据库，
- *     经隔离栈的网关向 Auth 确认邮箱；这时没有任何 Node 协作服务在运行，本进程只托管三端静态页面与测试夹具。
+ *     经隔离栈的网关探测 Auth、读公开目录；这时没有任何 Node 协作服务在运行，本进程只托管三端静态页面与测试夹具。
  *   两种模式下入口都以协作专用数据库角色连库（口令每轮随机，由迁移所有者在迁移之后设置），身份按隔离栈的 HS256 共享密钥本地验签。
- * - 迁移、初始化工作区（部署期的初始化步骤）与结束时的清理以迁移所有者（postgres）执行；夹具里的邀请也经命令入口发出。
+ * - 迁移、初始化工作区（部署期的初始化步骤）与结束时的清理以迁移所有者（postgres）执行；夹具里的邀请与接受经隔离栈的 PostgREST 调平台的
+ *   成员与邀请 RPC（ADMIN-US-290 阶段 M），与页面同一条写路径。
  * - 隔离栈的数据库端口没有发布到宿主机（docker/docker-compose.ci.yml 共用，不改），这里在本机开一个 TCP 端口，
  *   每个连接经 `docker exec -i <db> nc 127.0.0.1 5432` 原样转发字节：只是传输，不改写任何 SQL。
  * - 每个用例的团队 ID 都是随机 UUID，数据按团队隔离；结束时删除本轮建的全部团队的行与测试账号（夹具见 `e2e-fixtures.mjs`，
@@ -54,20 +56,13 @@ function localSupabaseUrl(raw) {
     throw new Error(`Supabase CI URL 必须是 localhost 的 HTTP 地址，实际为 ${raw}`);
   return url.origin;
 }
-const compose = await readFile(path.join(root, 'docker/docker-compose.ci.yml'), 'utf8');
-const key = name => {
-  const value = compose
-    .match(new RegExp(`${name}:\\s*([^\\n]+)`))?.[1]
-    .trim()
-    .replace(/^['"]|['"]$/g, '');
-  if (!value) throw new Error(`Missing fixture ${name}`);
-  return value;
-};
+/** 隔离栈 compose 文件里的四个夹具取值：只认白名单里的变量，逐个按形状校验（见 `compose-fixtures.mjs`）。 */
+const fixtureValues = composeFixtures(await readFile(path.join(root, 'docker/docker-compose.ci.yml'), 'utf8'));
 const supabaseUrl = localSupabaseUrl(
   (await exec('bash', [path.join(root, 'docker/supabase-ci-url.sh')])).stdout.trim()
 );
-const supabaseKey = key('SUPABASE_ANON_KEY');
-const auth = createClient(supabaseUrl, key('SUPABASE_SERVICE_KEY'), {
+const supabaseKey = fixtureValues.anonKey;
+const auth = createClient(supabaseUrl, fixtureValues.serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 const stackId =
@@ -160,7 +155,7 @@ function databaseUrl(host, port, user, password) {
   url.password = password;
   return url.href;
 }
-/** 以隔离栈的 HS256 共享密钥签一个已登录用户的 access token：夹具经命令入口发邀请时用（与 GoTrue 签发的令牌同形）。 */
+/** 以隔离栈的 HS256 共享密钥签一个已登录用户的 access token：夹具调成员与邀请 RPC 时用（与 GoTrue 签发的令牌同形）。 */
 function accessToken(account) {
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   const input = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({
@@ -170,14 +165,13 @@ function accessToken(account) {
     email: account.email,
     exp: Math.floor(Date.now() / 1000) + 600
   })}`;
-  return `${input}.${createHmac('sha256', key('JWT_SECRET')).update(input).digest('base64url')}`;
+  return `${input}.${createHmac('sha256', fixtureValues.jwtSecret).update(input).digest('base64url')}`;
 }
 /** 迁移会通知 PostgREST 重新加载结构缓存；等新的只读投影出现在缓存里再开始用例。 */
 async function waitForProjections() {
   const deadline = Date.now() + 30000;
   for (;;) {
-    // CI 状态文件只提供本机动态端口，已限制为 localhost 的 HTTP URL。
-    // codeql[js/file-access-to-http]
+    // 地址已限制为 localhost 的 HTTP URL；带的 key 是校验过的公开 anon key
     const response = await fetch(new URL('/rest/v1/admin_workspaces?select=team_id&limit=1', supabaseUrl), {
       headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` }
     });
@@ -225,7 +219,7 @@ try {
   relay = await databaseRelay();
   const relayPort = relay.address().port;
   owner = new pg.Pool({
-    connectionString: databaseUrl('127.0.0.1', relayPort, 'postgres', key('POSTGRES_PASSWORD')),
+    connectionString: databaseUrl('127.0.0.1', relayPort, 'postgres', fixtureValues.postgresPassword),
     max: 4
   });
   // 连接池里空闲连接的断开（例如停服务时）只记一行，不让进程在清理之前崩溃
@@ -248,11 +242,11 @@ try {
     edge = await startEdgeFunction({
       network: await containerNetwork(stackDatabase),
       env: {
-        // 函数经隔离栈的网关（docker 网络内）向 Auth 确认邮箱；浏览器拿到的公开地址仍是宿主机上的网关端口
+        // 函数经隔离栈的网关（docker 网络内）探测 Auth、读公开目录；浏览器拿到的公开地址仍是宿主机上的网关端口
         SUPABASE_URL: `http://${stackGateway}:8000`,
         ADMIN_PUBLIC_SUPABASE_URL: supabaseUrl,
         SUPABASE_ANON_KEY: supabaseKey,
-        ADMIN_JWT_SECRET: key('JWT_SECRET'),
+        ADMIN_JWT_SECRET: fixtureValues.jwtSecret,
         ADMIN_DATABASE_URL: databaseUrl(stackDatabase, 5432, serviceRole, servicePassword),
         ADMIN_ALLOWED_ORIGINS: origins
       }
@@ -263,11 +257,11 @@ try {
       {
         SUPABASE_URL: supabaseUrl,
         SUPABASE_ANON_KEY: supabaseKey,
-        SUPABASE_JWT_SECRET: key('JWT_SECRET'),
+        SUPABASE_JWT_SECRET: fixtureValues.jwtSecret,
         ADMIN_DATABASE_URL: databaseUrl('127.0.0.1', relayPort, serviceRole, servicePassword),
         ADMIN_ALLOWED_ORIGINS: origins
       }
-      // 内部错误由默认的上报器脱敏后写标准错误（ADMIN_ERROR <JSON>），进测试日志
+      // 内部错误由默认的上报器脱敏后写标准错误（AIAO_ERROR <JSON>），进测试日志
     );
     servers.push(service.server);
     await listen(service.server, ports.commands);
@@ -276,7 +270,6 @@ try {
   fixtures = fixtureService({
     auth,
     repository: new CollaborationRepository(owner),
-    commandBase,
     schema,
     supabaseUrl,
     supabaseKey,
@@ -334,7 +327,7 @@ try {
   process.exitCode = 1;
 }
 /**
- * 用户端用例的数据夹具（迁移所有者连接）：主干上的商品（等同于一次合并的结果，发布触发器随之更新公开投影）、购物车与下单的上限、
+ * 用户端用例的数据夹具（迁移所有者连接）：主干上的商品（平台的 `rx_team.records`，等同于一次合并的结果，发布触发器随之更新公开投影）、购物车与下单的上限、
  * 某个账号在服务端的购物车行与订单副本。调用方（`e2e-fixtures.mjs`）只让它动本轮建的工作台与账号。
  * @param {pg.Pool} pool 迁移所有者的连接池
  */
@@ -343,14 +336,15 @@ function storefrontFixtures(pool) {
     product: async (workspace, id, fields) => {
       if (fields === null) {
         await pool.query(
-          "DELETE FROM public.shared_records WHERE team_id = $1 AND app_id = $2 AND record_id = $3 AND entity = 'CatalogItem'",
+          "DELETE FROM rx_team.records WHERE team_id = $1 AND app_id = $2 AND entity = 'CatalogItem' AND entity_id = $3",
           [workspace.teamId, workspace.appId, id]
         );
         return;
       }
       await pool.query(
-        `INSERT INTO public.shared_records (team_id, app_id, record_id, entity, fields) VALUES ($1, $2, $3, 'CatalogItem', $4)
-         ON CONFLICT (team_id, app_id, record_id) DO UPDATE SET fields = EXCLUDED.fields`,
+        `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
+         VALUES ($1, $2, 'catalog', 'CatalogItem', $3, $4)
+         ON CONFLICT (team_id, app_id, namespace, entity, entity_id) DO UPDATE SET fields = EXCLUDED.fields`,
         [workspace.teamId, workspace.appId, id, JSON.stringify(fields)]
       );
     },

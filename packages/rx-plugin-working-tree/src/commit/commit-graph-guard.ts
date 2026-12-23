@@ -35,6 +35,7 @@ import { computeCommitContentFingerprint } from './change-unit.js';
 import { CommitBranchRef } from './commit-branch-ref.entity.js';
 import { CommitErrorCode } from './commit-error-codes.js';
 import { readCommitIntegrityRows, type CommitIntegrityRow } from './commit-integrity-rows.js';
+import { readShallowCommitIds } from './commit-shallow.js';
 import type { Commit } from './commit.entity.js';
 import { loadCommitsByIds, nextFrontier, readCommitBranchRef } from './list-commits.js';
 
@@ -214,6 +215,8 @@ export const assertCommitGraphIntact = async (executor: TransactionExecutor, bra
   if (ref.headCommitId === null) return;
 
   const seen = new Set<string>([ref.headCommitId]);
+  // 浅边界上的提交不往父那边走：父没有下载是已知状态，不是损坏（US-329）
+  const shallow = await readShallowCommitIds(executor);
   let frontier: string[] = [ref.headCommitId];
   let pending: Commit[] = [];
   while (frontier.length > 0) {
@@ -229,7 +232,7 @@ export const assertCommitGraphIntact = async (executor: TransactionExecutor, bra
       await assertChangeSetsIntact(executor, branchId, pending);
       pending = [];
     }
-    frontier = nextFrontier(level, seen);
+    frontier = nextFrontier(level, seen, shallow);
   }
   await assertChangeSetsIntact(executor, branchId, pending);
 };

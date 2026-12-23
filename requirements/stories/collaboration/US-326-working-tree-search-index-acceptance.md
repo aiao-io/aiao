@@ -5,8 +5,9 @@ status: Backlog
 priority: Low
 epic: epic-006-working-tree-commits
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-21
 tags: [collaboration, working-tree, search, admin]
+admission: pending
 ---
 
 # 用户故事：启用提交能力的库与全文搜索、派生索引插件的组合验收
@@ -23,13 +24,21 @@ tags: [collaboration, working-tree, search, admin]
 
 ## 价值待证
 
-Admin 今天踩不到失败：V8 通过，ADMIN-US-247 不因它阻塞。唯一的使用方 [ADMIN-US-247](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md)（团队空间搜索与概览）在 Admin 侧本身仍是价值待证。按 [CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)留在立项池。
+Admin 已经在用这个组合：[ADMIN-US-247](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-247-team-space-search-dashboard.md)（工作台的搜索、概览与命令面板）已交付，三端的工作台库在启用提交能力的同时装着 `aiaoRxPluginSearch`（`rx-admin-template/apps/*/src/app/rx/team-database.ts`），它的 AC#2 由浏览器用例 `rx-admin-template/packages/collaboration/e2e/shell/search-dashboard.spec.ts` 守着保存、放弃、拉取、更新分支与切分支之后的搜索结果。
 
-**解锁条件**：ADMIN-US-247 解锁排期，或出现第二个在启用提交能力的库上装搜索的使用方。
+没有记录在案的失败，所以仍留在立项池（[CONVENTIONS「价值待证」](../../CONVENTIONS.md#价值待证)）。本故事要补的是平台自己的回归：今天这个组合只有 Admin 的用例在守，覆盖 sqlite-wasm 主线程 + IndexedDB 一种后端；`rx-plugin-search` 或 `rx-plugin-working-tree` 的改动在平台的套件里看不出对它的影响，PGlite 一侧没有任何证据。
+
+**解锁条件**（任一）：
+
+- 这个组合出现一次回归：搜索结果与当前分支的数据不一致，而平台套件是绿的。
+- 出现第二个在启用提交能力的库上装搜索的使用方，或有使用方在 PGlite 上用这个组合。
+- owner 决定平台不再依赖产品用例守这个组合。
+
+派生索引的事件契约（AC#2）没有使用方：Admin 的工作台库不装活动索引，那个插件只在 V8 的验证夹具里。准入时把 AC#2 登记为候选（`candidate_acs`），除非届时已有应用要按分支维护派生索引。
 
 ## Admin 的实测（V8）
 
-sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `aiaoRxPluginSearch` 与 Admin 三端相同的活动索引插件（应用自带，`apps/*/src/app/rx/workbench-activity-index.ts`）：
+sqlite-wasm 主线程 + IndexedDB，1 万条记录的空间库装 `aiaoRxPluginSearch` 与验证夹具自带的活动索引插件（`rx-admin-template/packages/collaboration/e2e/validation/page/v8.ts`）：
 
 - 切分支、导入、放弃修改、恢复历史版本之后共 12 次搜索，都与当前分支的数据逐条一致。
 - 活动索引建得上，按分支查询的最近活动都只属于当前分支（ADMIN-US-226 把这一半记为另记结论，不计入判定）。

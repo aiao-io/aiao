@@ -27,7 +27,7 @@ vi.mock('@aiao/rx-model-vue', async () => {
   const { defineComponent: define, h: render } = await import('vue');
   return {
     EntityList: define({
-      props: ['namespace', 'name', 'initialFilter', 'fixedQuery'],
+      props: ['namespace', 'name', 'initialFilter', 'fixedQuery', 'readOnly', 'readOnlyReason'],
       emits: ['dirty-change'],
       setup:
         (props, { emit }) =>
@@ -37,7 +37,11 @@ vi.mock('@aiao/rx-model-vue', async () => {
             { 'data-testid': 'entity-list-probe' },
             JSON.stringify({ initialFilter: props['initialFilter'] ?? null, fixedQuery: props['fixedQuery'] ?? null })
           ),
-          render('button', { 'data-testid': 'entity-list-dirty', onClick: () => emit('dirty-change', true) })
+          render('button', { 'data-testid': 'entity-list-dirty', onClick: () => emit('dirty-change', true) }),
+          // 平台列表的外部只读（根 US-542）：只读时在列表顶部显示宿主传入的原因
+          props['readOnly'] ?
+            render('p', { 'data-testid': 'entity-write-blocked' }, String(props['readOnlyReason']))
+          : null
         ]
     })
   };
@@ -133,14 +137,14 @@ describe('实体页的记录清单与筛选入参（ADMIN-US-238 AC#5、AC#10）
     it('工作台路由里：授权已知且没有编辑权时常驻只读说明，有编辑权时没有', async () => {
       enterWorkbench('viewer', ['read']);
       await page('/entities/assets/Asset');
-      expect(container.querySelector('[data-testid="space-entity-readonly"]')?.textContent).toBe(
+      expect(container.querySelector('[data-testid="entity-write-blocked"]')?.textContent).toBe(
         'space.entityReadonly:{"role":"collaboration.只读成员"}'
       );
 
       unmountPage();
       enterWorkbench('editor', ['read', 'edit', 'comment']);
       await page('/entities/assets/Asset');
-      expect(container.querySelector('[data-testid="space-entity-readonly"]')).toBeNull();
+      expect(container.querySelector('[data-testid="entity-write-blocked"]')).toBeNull();
     });
 
     it('工作台路由里：未保存状态报给协作界面，根元素带 data-unsaved-input；离开页面时报一次 false', async () => {

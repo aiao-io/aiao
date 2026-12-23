@@ -7,7 +7,7 @@
     "types": [],
     "rootDir": "."
   },
-  "exclude": ["src/**/*.spec.ts", "src/**/*.test.ts"],
+  "exclude": ["src/**/*.spec.ts", "src/**/*.test.ts", "src/**/__tests__/**/*"],
   "extends": "./tsconfig.json",
   "include": ["src/**/*.ts"],
   "references": [

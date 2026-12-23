@@ -8,28 +8,31 @@ import { roleFixture, type RoleFixture } from './fixtures.js';
  * ADMIN-US-279 AC#1～AC#3 在带 PostgREST 的一次性栈上以真实账号验证：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
  *
  * 只在项目 `guard` 里运行（`ADMIN_E2E_GUARD=1`，入口 `rx-admin-template-fullstack-e2e:e2e:guard`）：用例会对整个栈做一次误授权，
- * 不能与三端的浏览器用例同栈并行。栈由 `scripts/e2e-own-stack.sh` 新起、按安装清单装好（平台的日志同步 SQL 与产品迁移，ADMIN-US-281），
+ * 不能与三端的浏览器用例同栈并行。栈由 `scripts/e2e-own-stack.mjs` 新起、按安装清单装好（平台的日志同步 SQL 与产品迁移，ADMIN-US-281），
  * 跑完做安装集核对、整栈 `down -v`。
  *
  * 1. 角色夹具给出一个工作台与五个角色账号；管理员与只读成员以真实验证码会话登录（GoTrue 签发的令牌）。
- * 2. 以迁移所有者经 `docker exec … psql` 记下 `admin_private` 全部表与五张产品表的内容摘要，再模拟误授权：与平台系统表脚本
+ * 2. 以迁移所有者经 `docker exec … psql` 记下 `admin_private`、`rx_team` 全部表与三张产品表的内容摘要，再模拟误授权：与平台系统表脚本
  *    `docker/sql/01-rx-system-tables.sql` 末尾相同的整库 `GRANT ALL`（只发这几条授权，不执行平台脚本本身）。
- * 3. 经网关的 PostgREST 以只读成员与访客写：AC#1 成员行提权与降权，AC#2 每个 `admin_*` 视图，AC#3 五张产品表。
- * 4. 内容摘要前后相同；最后按部署手册的恢复顺序先重跑平台的生产权限脚本、再重跑全部产品迁移，`anon` 与 `authenticated` 对投影与
- *    产品表不再有写权限（整库授权同样落在平台的日志表上，由生产权限脚本收回，跑完的安装集核对把关）。
+ * 3. 经网关的 PostgREST 以只读成员与访客写：AC#1 成员行提权与降权，AC#2 每个 `admin_*` 视图与平台的分支头投影 `rx_team_refs`
+ *    （ADMIN-US-290 阶段 E2 删掉 `shared_records` 与 `admin_shared` 之后主干头只经它对外可读，挂着同一个拒写触发器；Admin D-47 第 1 项、
+ *    D-51 第 2 项），AC#3 三张产品表。
+ * 4. 内容摘要前后相同；最后按部署手册的恢复顺序先重跑平台的生产权限脚本、再重跑 `rx_team` SQL 与全部产品迁移，`anon` 与
+ *    `authenticated` 对投影与产品表不再有写权限（整库授权同样落在平台的日志表上，由生产权限脚本收回，跑完的安装集核对把关）。
  */
 test.skip(process.env['ADMIN_E2E_GUARD'] !== '1', '只在 guard 项目里运行：用例会对整个一次性栈做误授权');
 
 const permissions = ['read', 'edit', 'comment', 'review', 'merge', 'manage'];
-const productTables = ['shared_records', 'admin_shared', 'admin_changes', 'admin_audit', 'admin_workspace_versions'];
+const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 const readOnly = /admin projections are read-only/;
 const migrations = new URL('../../../supabase/migrations/', import.meta.url);
 const productionGrants = new URL('../../../../docker/sql/production/rx-change-grants.sql', import.meta.url);
+const teamSql = new URL('../../../../packages/rx-plugin-team/sql/', import.meta.url);
 
 /** 以迁移所有者在一次性栈的数据库容器里执行 SQL（标准输入传入），返回无格式输出。 */
 function psql(sql: string): Promise<string> {
   const id = process.env['SUPABASE_CI_ID'];
-  if (!id) throw new Error('SUPABASE_CI_ID is not set: run through scripts/e2e-own-stack.sh');
+  if (!id) throw new Error('SUPABASE_CI_ID is not set: run through scripts/e2e-own-stack.mjs');
   return new Promise((resolve, reject) => {
     const child = spawn('docker', [
       'exec',
@@ -50,12 +53,12 @@ function psql(sql: string): Promise<string> {
   });
 }
 
-/** `admin_private` 全部表与五张产品表的行数与内容摘要（同迁移核对的数据摘要）。 */
+/** `admin_private`、`rx_team` 全部表与三张产品表的行数与内容摘要（同迁移核对的数据摘要）。 */
 async function dataDigest(): Promise<string> {
   const tables = (
     await psql(`SELECT string_agg(n.nspname || '.' || c.relname, ',' ORDER BY n.nspname, c.relname)
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE c.relkind IN ('r', 'p') AND (n.nspname = 'admin_private'
+      WHERE c.relkind IN ('r', 'p') AND (n.nspname IN ('admin_private', 'rx_team')
         OR (n.nspname = 'public' AND c.relname IN (${productTables.map(name => `'${name}'`).join(', ')})))`)
   ).split(',');
   return psql(
@@ -75,16 +78,22 @@ const writeGrants = () =>
     FROM pg_class c, (VALUES ('anon'), ('authenticated')) AS g(grantee),
       (VALUES ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) AS p(privilege)
     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'p')
-      AND (c.relname LIKE 'admin\\_%' OR c.relname = 'shared_records') AND has_table_privilege(g.grantee, c.oid, p.privilege);`);
+      AND (c.relname LIKE 'admin\\_%' OR c.relname = 'rx_team_refs') AND has_table_privilege(g.grantee, c.oid, p.privilege);`);
 
 /**
  * 部署手册的恢复顺序（ADMIN-US-281）：先在一个事务里重跑平台的生产权限脚本（收回整库授权对平台日志表、分支表与远端身份表的放宽），
- * 再按文件名重跑全部产品迁移（每个文件自带事务且幂等）。
+ * 再像安装的升级一样按文件名重跑 `rx_team` SQL 01～07（收回对 `rx_team_refs` 的放宽；不装平台默认的授权函数 08）与全部产品迁移，每个
+ * 文件自带事务且幂等。
  */
 async function rerunMigrations(): Promise<void> {
   await psql(`BEGIN;\n${await readFile(productionGrants, 'utf8')}\nCOMMIT;`);
-  const names = (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort();
-  for (const name of names) await psql(await readFile(new URL(name, migrations), 'utf8'));
+  for (const [directory, included] of [
+    [teamSql, /^0[1-7]-.*\.sql$/],
+    [migrations, /\.sql$/]
+  ] as const) {
+    const names = (await readdir(directory)).filter(name => included.test(name)).sort();
+    for (const name of names) await psql(await readFile(new URL(name, directory), 'utf8'));
+  }
 }
 
 interface Response {
@@ -132,7 +141,7 @@ test('ADMIN-US-279 AC#1～AC#3：误授权之后，只读成员与访客经 Post
 
   const views = (
     await psql(`SELECT string_agg(relname, ',' ORDER BY relname) FROM pg_class
-      WHERE relnamespace = 'public'::regnamespace AND relkind = 'v' AND relname LIKE 'admin\\_%'`)
+      WHERE relnamespace = 'public'::regnamespace AND relkind = 'v' AND (relname LIKE 'admin\\_%' OR relname = 'rx_team_refs')`)
   ).split(',');
   expect(views.length).toBeGreaterThanOrEqual(15);
   expect(await psql('SELECT count(*) FROM admin_private.unguarded_projections()')).toBe('0');
@@ -173,7 +182,11 @@ test('ADMIN-US-279 AC#1～AC#3：误授权之后，只读成员与访客经 Post
     expect(await members()).toEqual(membersBefore);
     expect(await memberAudits()).toEqual(auditsBefore);
     const grants = await rest(viewer.token, 'rpc/rx_caller_grants');
-    expect(grants.body).toEqual([{ scope: `team:${teamId}:app:${appId}`, permissions: ['read'] }]);
+    expect(grants.body).toEqual([
+      { scope: `team:${teamId}`, permissions: ['read'] },
+      { scope: `team:${teamId}:app:${appId}`, permissions: ['read'] },
+      { scope: `user:${viewer.id}`, permissions: ['read', 'edit'] }
+    ]);
 
     // AC#2：每个 admin_* 视图，只读成员与访客各发插入、更新、删除
     const visibleToViewer: string[] = [];
@@ -209,7 +222,7 @@ test('ADMIN-US-279 AC#1～AC#3：误授权之后，只读成员与访客经 Post
       }
     }
     expect(visibleToViewer).toEqual(
-      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_commits', 'admin_receipts'])
+      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_commits', 'rx_team_refs'])
     );
 
     // AC#3：五张产品表：插入被行级安全拒绝，更新与删除命中 0 行

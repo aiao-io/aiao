@@ -87,6 +87,12 @@ const busyMessages: Readonly<Record<SpaceOperation | 'push', string>> = {
   push: '另一个标签页正在推送'
 };
 
+/**
+ * 本页自己的推送段还没结束时本页又要进推送段或独占段（例如「需要处理」里重试上传期间又点了推送）：锁是本页自己占着的，写明本页
+ * 正在推送，不写成另一个标签页。
+ */
+const ownPushMessage = '本页正在推送';
+
 /** 一个空间的锁与通道。 */
 export class SpaceLock {
   readonly #channel: SpaceChannel;
@@ -97,6 +103,8 @@ export class SpaceLock {
   #turn: SpaceTurn | undefined;
   /** 连续排队的独占段可能都先于本页拿到锁；同一轮跟随共享最终位置，不能互相取走回执。 */
   #waitingTurn: Promise<SpaceTurn | undefined> | undefined;
+  /** 本页正在自己的推送段里（推送锁与共享主锁都已拿到，到推送段结束为止）：这期间本页拿不到锁是本页自己占着，据此写明原因。 */
+  #pushing = false;
   /** 通道已关（换空间、退出）：之后不再发消息，进行中的推送或独占段照常走完并放锁。 */
   #closed = false;
   readonly #onMessage: (event: { data: SpaceMessage }) => void;
@@ -174,7 +182,8 @@ export class SpaceLock {
   }
 
   /**
-   * 推送段：共享主锁（其他标签页照常保存），另加一把只管「谁在推送」的独占锁；结束时发 `end`，写明撤销边界推进了没有。
+   * 推送段：共享主锁（其他标签页照常保存），另加一把只管「谁在推送」的独占锁；结束时发 `end`，写明撤销边界推进了没有。本页自己的
+   * 推送段还没结束时，本页的下一次推送与独占段按 `running` 拒绝，写明本页正在推送。
    * @param work - 推送段里的动作
    * @param advanced - 按 `work` 的结果判断边界推进了没有（例如捕获位过期、什么都没存没传时为 false）；不给时按推进了。`work` 失败时
    * 不判断，按推进了：失败之前可能已存成版本
@@ -182,6 +191,7 @@ export class SpaceLock {
   async push<T>(work: () => Promise<T>, advanced: (result: T) => boolean = () => true): Promise<T> {
     return this.#hold(pushLockName(this.name), 'exclusive', 'push', () =>
       this.#hold(lockName(this.name), 'shared', 'push', async () => {
+        this.#pushing = true;
         this.#post({ type: 'begin', operation: 'push', from: this.id, startedAt: Date.now() });
         let moved = true;
         try {
@@ -189,6 +199,7 @@ export class SpaceLock {
           moved = advanced(result);
           return result;
         } finally {
+          this.#pushing = false;
           this.#post({ type: 'end', from: this.id, push: true, branchId: null, advanced: moved });
         }
       })
@@ -275,6 +286,8 @@ export class SpaceLock {
       return work();
     });
     if (!held) {
+      // 是本页自己的推送段占着锁：不按「另一个标签页正在推送」报出
+      if (this.#pushing) throw new CollaborationError('running', ownPushMessage, { operation: 'push' });
       const busy = this.#remote ?? operation;
       throw new CollaborationError('running', busyMessages[busy], { operation: busy });
     }

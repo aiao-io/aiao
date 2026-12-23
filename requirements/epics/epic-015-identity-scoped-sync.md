@@ -56,18 +56,33 @@ owner 明确了目标：不同用户同步到自己有权限的数据是关键�
 
 ## 目标
 
-- [ ] 两用户、两租户的公共包契约测试：同一远端、一个直写实体，覆盖首次同步、成员关系变化而业务行未写、换号时在途的拉取与推送、离线待推与重连，以服务端按该身份的查询结果作对照（只读部分由 [US-033](../stories/core/US-033-identity-scoped-read-sync.md) 认领，写入待后续故事）
-- [ ] 实体声明隔离范围：元数据声明租户键或作用域；声明了隔离而后端不具备按身份读取时，连接即报错，不降级为普通 `Filter`（写入作用域的声明，以及远端缺授权函数时连接即报错，由 [US-029](../stories/core/US-029-rbac-owner-role-permission.md) 认领；读取隔离的声明**尚无故事认领**）
-- [ ] 失权移除：授权代次变化时锁住旧投影，按当前身份重建后原子替换，中途再次变权就废弃本轮；待推变更与可读投影分开保留，重新授权前不重放（**尚无故事认领**）
-- [ ] 本机数据按账号隔离：库名使用不含 PII 的不透明键，打开后校验库内记录的作用域与当前会话一致；切换账号时多标签页广播锁定代次，迟到的回调按会话代次丢弃；提供「从此设备移除此账户数据」（库名、打开时与同步前的身份校验、换身份时在途响应的丢弃由 [US-035](../stories/core/US-035-identity-bound-local-database.md) 认领；多标签页的身份变化广播与按代次丢弃迟到回调由 [US-237](../stories/adapter/US-237-supabase-session-layer.md) 认领；「从此设备移除此账户数据」（含 Admin 本机工作台库的移除）由 [US-042](../stories/core/US-042-remove-account-data-from-device.md) 认领，按库读取占用与不建库判断存在由 [US-242](../stories/adapter/US-242-per-database-storage-usage.md)、[US-243](../stories/adapter/US-243-local-database-exists-without-creating.md) 认领；恢复归档时按身份核对、别的身份的备份恢复不进来由 [US-040](../stories/core/US-040-restore-identity-binding.md) 认领；Admin 本机工作台库的按账号隔离由 ADMIN-US-222 承接）
-- [ ] 区内细分的权限：同一个区里成员可读的列不同时，正文按当前身份从业务表读（由 [US-033](../stories/core/US-033-identity-scoped-read-sync.md) 认领）；同一个区里可读的行不同时，分区日志会让成员看到自己读不到的行的 id 与变更时间，要先评估这层元数据（**尚无故事认领**）
-- [ ] 规则之外的公开数据：立项目标是没登录的用户能看到全部公开数据，而分区同步只落地规则选中的行；同一个实体的同步类型互斥，不能同时走 QueryCache 在线浏览其余公开行（另声明一个只读浏览实体的做法由 [US-036](../stories/core/US-036-browse-public-data-outside-sync-rule.md) 认领；一个实体既同步又在线浏览**尚无故事认领**）
-- [ ] 写入模式：实体声明只读、直写或仅经 PR；直接 REST、AiaoRX 推送、离线重放与服务端命令执行同一模式（直写模式下分区实体的本地写入、撤销/重做与推送由 [US-034](../stories/core/US-034-bucketed-entity-local-writes.md) 认领；按成员权限的只读即员工，服务端与演示由 [US-234](../stories/adapter/US-234-supabase-tenant-member-permissions.md) 认领，本地判定与界面由 [US-029](../stories/core/US-029-rbac-owner-role-permission.md) 认领，整库属于一个作用域时的判定与界面由 [US-039](../stories/core/US-039-instance-access-scope.md) 认领；仅经 PR 由 [epic-017](epic-017-pr-only-team-data.md) 承接，2026-12-18 解锁）
-- [ ] 远端变更历史：每次业务写入在独立于同步日志的历史表里记完整前后快照、操作者与来源，只对当前能编辑该行的成员经受控 RPC 按列权限开放（由 [US-229](../stories/adapter/US-229-supabase-change-history.md) 认领）
-- [ ] 存在性信号：读授权落地后，推送对不可见的行按「不存在」处理，取代 [US-218](../stories/adapter/US-218-supabase-rls-push-integrity.md) AC#2 对「被拒绝」与「已不存在」的区分（**尚无故事认领**）
-- [ ] 租户内成员权限：同一租户里管理员能改、员工只能看；越权的写在服务端被拒、在本机对齐，本地写入口当场拒绝，三端按行显隐（服务端与 `dev-rx-supabase` 演示由 [US-234](../stories/adapter/US-234-supabase-tenant-member-permissions.md) 认领，本地判定与三端界面由 [US-029](../stories/core/US-029-rbac-owner-role-permission.md) 认领）
-- [ ] 三端验收：Angular / React / Vue 对同一权限矩阵运行同一组用户流程（实体列表与详情的权限矩阵由 [US-029](../stories/core/US-029-rbac-owner-role-permission.md) 阶段 D 认领；身份切换的平台能力由 [US-237](../stories/adapter/US-237-supabase-session-layer.md) 认领，三端业务验收由 Admin 的 ADMIN-US-222～224 承接；同步流程**尚无故事认领**）
-- [ ] 只接身份与授权：自带数据协议、不走日志同步的库也能用平台的身份核对与授权快照，服务端只需授权函数（由 [US-238](../stories/adapter/US-238-supabase-adapter-identity-grants-only.md) 认领）
+勾选的条目已由所列故事交付。未勾选的条目还剩什么、归谁，见[未认领的缺口](#未认领的缺口)；没有故事认领的部分不计入任何统计，也不按 Epic 惯性排期。
+
+- [x] 读隔离：两用户、两租户各自只同步到获准的分区；首次同步、成员关系变化而业务行未写、行换区、规则放宽与收窄之后，本机集合等于服务端按该身份查询的结果（[US-033](../stories/core/US-033-identity-scoped-read-sync.md)）
+- [x] 直写：分区实体的本地增删改、撤销与重做、离线待推与重连推送；失去权限后的待推变更被服务端拒绝、本机对齐（[US-034](../stories/core/US-034-bucketed-entity-local-writes.md)）
+- [x] 失权移除：退出分区或收窄规则后，下一轮同步整块清掉本机该区的行，有待推变更的行与仍被本地引用的行保留（[US-033](../stories/core/US-033-identity-scoped-read-sync.md)）
+- [x] 本机数据按账号隔离：库名用不含 PII 的不透明键，打开时与同步前核对身份，换身份时丢弃在途响应（[US-035](../stories/core/US-035-identity-bound-local-database.md)）；多标签页广播身份变化、按会话代次丢弃迟到回调（[US-237](../stories/adapter/US-237-supabase-session-layer.md)）；按身份移除本机全部库（[US-042](../stories/core/US-042-remove-account-data-from-device.md)，读占用与不建库判断存在见 [US-242](../stories/adapter/US-242-per-database-storage-usage.md)、[US-243](../stories/adapter/US-243-local-database-exists-without-creating.md)）；别的身份的备份恢复不进来（[US-040](../stories/core/US-040-restore-identity-binding.md)）
+- [x] 区内列权限：同一个区里成员可读的列不同时，正文按当前身份从业务表读（[US-033](../stories/core/US-033-identity-scoped-read-sync.md)）
+- [x] 规则之外的公开数据：另声明一个只读浏览实体在线浏览，不进同步子集（[US-036](../stories/core/US-036-browse-public-data-outside-sync-rule.md)）
+- [x] 写入模式：直写（[US-034](../stories/core/US-034-bucketed-entity-local-writes.md)）；按成员权限只读（服务端 [US-234](../stories/adapter/US-234-supabase-tenant-member-permissions.md)，本地判定与界面 [US-029](../stories/core/US-029-rbac-owner-role-permission.md)，整库一个作用域 [US-039](../stories/core/US-039-instance-access-scope.md)）；仅经 PR 由 [epic-017](epic-017-pr-only-team-data.md) 交付
+- [x] 远端变更历史：每次业务写入在独立于同步日志的历史表里记完整前后快照、操作者与来源，只对当前能编辑该行的成员经受控 RPC 按列权限开放（[US-229](../stories/adapter/US-229-supabase-change-history.md)）
+- [x] 租户内成员权限：管理员能改、员工只能看；越权的写在服务端被拒、在本机对齐，本地写入口当场拒绝，三端按行显隐（服务端与演示 [US-234](../stories/adapter/US-234-supabase-tenant-member-permissions.md)，本地判定与三端界面 [US-029](../stories/core/US-029-rbac-owner-role-permission.md)）
+- [x] 三端验收：实体列表与详情的权限矩阵（[US-029](../stories/core/US-029-rbac-owner-role-permission.md) 阶段 D）；身份切换的平台能力（[US-237](../stories/adapter/US-237-supabase-session-layer.md)），三端业务验收由 Admin 的 ADMIN-US-222～224 承接。同步流程的三端验收同样由 Admin 承接：三端应用各自的 `rx/order-database.ts` 都装 `aiaoRxPluginSync`，由 Admin 的三端全栈 e2e 覆盖；平台自己没有三端的同步流程用例
+- [x] 只接身份与授权：自带数据协议、不走日志同步的库也能用平台的身份核对与授权快照，服务端只需授权函数（[US-238](../stories/adapter/US-238-supabase-adapter-identity-grants-only.md)）
+- [ ] 区内按行细分：同一个区里成员可读的行不同时，分区日志不向成员暴露他读不到的行的 id 与变更时间（尚无故事认领）
+- [ ] 存在性信号：推送对调用方不可见的行按「不存在」回执，不再区分「被拒绝」与「已不存在」（尚无故事认领）
+
+## 未认领的缺口
+
+对照实现核对的结论。前两条对应上面未勾选的目标，是读授权边界上的信息泄露；后三条是立项时设想、实现没有照做的部分，现有做法暂时够用。owner 已定（2026-12-21）：五条都先记录在这里，留待以后解决，现在不立故事、不排期；写明的条件出现时优先立故事。
+
+| 缺口                       | 今天的行为（证据）                                                                                                                                                                                      | 谁会踩到                                                                                     | 去向                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 区内按行细分               | 分区日志按 `rx_caller_buckets()` 整区放行，不经业务表的行级策略：区里每个成员都拿得到该区每一行的 id 与变更时间，正文才按身份从业务表读                                                                 | 在同一个分区里再用 RLS 按行限制可读的应用。仓库里没有这样的用法：演示与 Admin 都是区即读边界 | 立项前先定口径：要么在文档写明「分区就是读边界，区内不要再按行限制可读」，要么立故事让日志读取叠加行级策略                                        |
+| 存在性信号                 | 推送回执用 `denied` 与 `gone` 区分「被行级权限拒绝」与「行已不存在」；判据 `rx_existing_ids` 是 `SECURITY DEFINER`、关掉行级安全、对 `authenticated` 开放，任何登录用户都能探测同步表里某个 id 是否存在 | id 可猜或会外泄的部署。uuid 主键下要先拿到 id 才能探测                                       | 它取代 [US-218](../stories/adapter/US-218-supabase-rls-push-integrity.md) AC#2 的区分，是对已发布回执的行为变更，立故事时连同旧客户端的兼容一起定 |
+| 读取隔离由实体声明         | 实体是否分区由远端登记决定（`rx_entity_sync_info` 的 `bucketed`），客户端元数据没有对应声明；客户端以为分区、远端没登记时，这个实体按未分区日志同步，不报错                                             | 部署漏了分区列的运维。漏了之后读到的是该表全部可读日志，范围由未分区日志的授权决定           | 留待以后解决。出现一次漏配导致的越权读取，或有应用要求连接期校验时优先立故事                                                                      |
+| 失权移除按授权代次原子替换 | 没有授权代次：每轮同步取一次能读的区、与本地比较后清理（`removeBucketScope`），清理与拉取不是一次原子替换；失权到下一轮同步之间，本机仍留着旧分区的行                                                   | 要求撤权立即在本机生效的应用。团队协作一侧的撤权即时生效已由 epic-017 的实时频道交付         | 留待以后解决。日志同步的实体出现这个要求时优先立故事，授权代次的来源届时一并决定                                                                  |
+| 一个实体既同步又在线浏览   | 同一个实体的同步类型互斥；规则之外的行由另声明的只读浏览实体承担（[US-036](../stories/core/US-036-browse-public-data-outside-sync-rule.md)）                                                            | 没有：两个实体的做法已覆盖「没登录的用户能看到全部公开数据」                                 | 留待以后解决。出现第一个要求同一实体既同步又在线浏览的应用时再立故事                                                                              |
 
 ## 故事
 
@@ -84,13 +99,13 @@ owner 明确了目标：不同用户同步到自己有权限的数据是关键�
 - [US-039 整库一个作用域：库里每一行都属于同一个团队时，实体不带作用域列也能按授权快照判定写入、三端按权限显隐](../stories/core/US-039-instance-access-scope.md) (Medium)
 - [US-238 Supabase 适配器只接身份与授权：不走日志同步的库不订阅变更频道、不探日志表，服务端只需授权函数](../stories/adapter/US-238-supabase-adapter-identity-grants-only.md) (Medium)
 - [US-040 恢复归档时核对身份绑定：别的身份的备份恢复不进当前身份的库，没有绑定的旧备份照常恢复](../stories/core/US-040-restore-identity-binding.md) (High)
-- [US-041 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负](../stories/core/US-041-grant-snapshot-taken-time.md) (High) — 批次 23 副线；做法已定：改写走同一事务里的删后新建
-- [US-240 换号不整页刷新：三端绑定支持把注入的 AiaoRX 实例换成另一个身份的库](../stories/framework/US-240-swap-rx-instance-on-identity-change.md) (Low) — 立项池，价值待证
-- [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](../stories/core/US-042-remove-account-data-from-device.md) (High) — 批次 23 副线；待冻结决策 2 的前三项已冻结
-- [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](../stories/adapter/US-242-per-database-storage-usage.md) (High) — 批次 23 副线，随 US-042
-- [US-243 不建库判断本机库是否存在、有无内容](../stories/adapter/US-243-local-database-exists-without-creating.md) (High) — 批次 23 副线，随 US-042
-- [US-043 按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区](../stories/core/US-043-entity-scoped-bucket-pull.md) (Low) — 立项池，价值待证；购物车这条路径上的空查已由单分区批读消掉，剩下不走批读的多分区拉取
-- [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](../stories/adapter/US-244-supabase-sync-metadata-round-trips.md) (Low) — 立项池，价值待证，剩下不走批读的多分区拉取；A 客户端去冗余 → B 不经批读的分区拉取带回远端标识（候选，写入一侧由 US-245 承接）
+- [US-041 授权快照的取得时间不借用 updatedAt：刷新改写那一行之后读回的仍是取得时间，交错的刷新按开始的先后定胜负](../stories/core/US-041-grant-snapshot-taken-time.md) (High) — 改写走同一事务里的删后新建
+- [US-240 换号不整页刷新：三端绑定支持把注入的 AiaoRX 实例换成另一个身份的库](../stories/framework/US-240-swap-rx-instance-on-identity-change.md) (Low) — 立项池
+- [US-042 从此设备移除此账户数据：dropStorage 登记为受支持的移除入口，按身份移除本机的全部库](../stories/core/US-042-remove-account-data-from-device.md) (High) — 按待冻结决策 2 已冻结的三项实现
+- [US-242 按库读取本机存储占用：「此设备上的数据」能列出每个库各占多少](../stories/adapter/US-242-per-database-storage-usage.md) (High) — 随 US-042
+- [US-243 不建库判断本机库是否存在、有无内容](../stories/adapter/US-243-local-database-exists-without-creating.md) (High) — 随 US-042
+- [US-043 按实体限定拉取的分区：购物车、个人订单只拉本人分区，公开商品只拉公开分区](../stories/core/US-043-entity-scoped-bucket-pull.md) (Low) — 立项池；购物车这条路径上的空查已由单分区批读消掉，剩下不走批读的多分区拉取
+- [US-244 合并 Supabase 日志同步重复的元数据往返：先在客户端去掉多余的问询，再让拉取与写入带回远端标识](../stories/adapter/US-244-supabase-sync-metadata-round-trips.md) (Low) — 立项池，剩下不走批读的多分区拉取；A 客户端去冗余 → B 不经批读的分区拉取带回远端标识（候选，写入一侧由 US-245 承接）
 - [US-044 推送请求带回对账读取：写入与推后那次读取在同一个事务里，推后拉取不再单独请求，撤权清理照样清干净](../stories/core/US-044-skip-reconcile-pull-after-push.md) (Medium) — Storefront 计划 P6
 - [US-245 Supabase 日志同步的远端身份核对并进请求：批读与写入在请求里核对，入口与回执落库前不再单独问 rx_backend_id](../stories/adapter/US-245-supabase-backend-check-in-request.md) (Medium) — 承接 US-244 阶段 B 的写入一侧
 - [US-246 订阅之后的待拉校验由订阅之后的整库批读结清：批读等实时订阅有了结局再发，覆盖了就不再统计](../stories/adapter/US-246-subscription-check-settled-by-exchange.md) (Medium) — Storefront 计划 §3.3
@@ -134,10 +149,10 @@ US-043 / US-244 / US-044 是 Supabase 日志同步的请求优化，改公共包
 
 ## 待冻结的决策
 
-1. 首批纳入的实体，以及每个实体的 `sync.type` 与写入模式；不默认所有表都适合双向同步或整行缓存。不阻塞 US-033，它用专门的测试夹具实体验收；**阻塞第一个产品实体的接入与三端验收**。
-2. 锁定后保留的本机数据保留多久、无待发送内容时的自动清理条件、共享设备是否退出即清理、备份导出规则。前三项已冻结（owner 2026-12-18 定，照 Admin [ADMIN-US-234](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-234-device-only-content-protection.md) 的做法，由 [US-042](../stories/core/US-042-remove-account-data-from-device.md) 实现）：平台不自动清理，锁定后的本机数据一直保留到用户手动移除；没有待发送内容也不自动清理；共享设备退出即清理不作平台默认，由应用决定是否调用按身份移除。备份导出规则仍待定，随 US-217 / US-040 一线定。
-3. 重新对账的代价上限：加入一个区或实体规则被改写时，要按「区 × 实体」重拉快照并对账；数据量到多少时改为分批或后台进行。用试点实体的首次同步字节数、重连耗时与每轮扫描行数来定。**阻塞 US-033 阶段 B 的关闭**；起点数据见 [US-033 的试验记录](../stories/core/US-033-bucket-log-spike.md)的量级表。
-4. 授权代次从哪里来：成员关系表的版本号、令牌声明，还是服务端接口。US-033 用不到它，每轮同步取一次能读的区、与本地比较即可；**阻塞「失权移除」与写入故事**。
+1. 首批纳入的实体，以及每个实体的 `sync.type` 与写入模式：由接入的产品按实体决定，平台不预设所有表都适合双向同步或整行缓存。Admin 的取舍见范围边界「Admin 按实体定写入模式」。
+2. 锁定后的本机数据：平台不自动清理，一直保留到用户手动移除；没有待发送内容也不自动清理；共享设备退出即清理不作平台默认，由应用决定是否调用按身份移除（owner 2026-12-18 定，由 [US-042](../stories/core/US-042-remove-account-data-from-device.md) 实现）。**备份导出规则仍待定**：没有故事承接，定之前导出的归档按 [US-040](../stories/core/US-040-restore-identity-binding.md) 带身份绑定、恢复时核对。
+3. 重新对账的代价上限：加入一个区或实体规则被改写时，要按「区 × 实体」重拉快照并对账；数据量到多少时改为分批或后台进行还没有定。[US-033](../stories/core/US-033-identity-scoped-read-sync.md) 已按现有做法关闭，这一项不再阻塞它；起点数据见 [US-033 的试验记录](../stories/core/US-033-bucket-log-spike.md)的量级表，第一个踩到首次同步耗时的产品实体出现时再定。
+4. 授权代次从哪里来（成员关系表的版本号、令牌声明，还是服务端接口）：已交付的故事都用不到它，每轮同步取一次能读的区、与本地比较即可。只在[未认领的缺口](#未认领的缺口)里「失权移除按授权代次原子替换」立项时才需要决定。
 
 ## 非目标
 

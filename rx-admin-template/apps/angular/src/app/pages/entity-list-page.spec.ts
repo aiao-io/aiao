@@ -45,7 +45,10 @@ vi.mock('../entities/entity-registry', () => ({ findWorkbenchEntity: () => ({}) 
   // 替身替换页面模板里的平台组件，必须与它同一个选择器
   // eslint-disable-next-line @angular-eslint/component-selector
   selector: 'rx-entity-list',
-  template: `<pre data-testid="entity-list-probe">{{ state() }}</pre>`
+  template: `<pre data-testid="entity-list-probe">{{ state() }}</pre>
+    @if (readOnly()) {
+      <p data-testid="entity-write-blocked">{{ readOnlyReason() }}</p>
+    }`
 })
 class EntityListProbe {
   readonly name = input('');
@@ -53,6 +56,9 @@ class EntityListProbe {
   readonly fixedQuery = input<unknown>(undefined);
   readonly initialFilter = input<string | undefined>(undefined);
   readonly relationFieldAction = input<TemplateRef<RelationFieldActionContext>>();
+  /** 平台列表的外部只读（根 US-542）：只读时在列表顶部显示宿主传入的原因 */
+  readonly readOnly = input(false);
+  readonly readOnlyReason = input<string>();
   readonly dirtyChange = output<boolean>();
   readonly state = computed(() =>
     JSON.stringify({ initialFilter: this.initialFilter() ?? null, fixedQuery: this.fixedQuery() ?? null })
@@ -152,7 +158,7 @@ describe('工作台路由里的实体页（ADMIN-US-237、ADMIN-US-238 AC#4）',
     });
     try {
       const { harness, root } = await page('/entities/assets/Asset');
-      expect(root.querySelector('[data-testid="space-entity-readonly"]')).not.toBeNull();
+      expect(root.querySelector('[data-testid="entity-write-blocked"]')).not.toBeNull();
       expect(root.querySelector('.page-host')?.hasAttribute('data-unsaved-input')).toBe(false);
       reportDirty(harness, true);
       await harness.fixture.whenStable();

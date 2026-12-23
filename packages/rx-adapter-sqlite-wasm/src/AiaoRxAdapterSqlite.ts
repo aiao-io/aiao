@@ -1,8 +1,16 @@
-import { AiaoRxBackupError, hasAiaoRxBackupWebLocks, tryAcquireAiaoRxBackupLock, type AiaoRx } from '@aiao/rx';
+import {
+  AiaoRxBackupError,
+  hasAiaoRxBackupWebLocks,
+  tryAcquireAiaoRxBackupLock,
+  type AiaoRx,
+  type AiaoRxStorageState
+} from '@aiao/rx';
 import {
   AiaoRxAdapterSqliteBase,
   AiaoRxAdapterSqliteError,
   deleteIndexedDatabase,
+  indexedDatabaseExists,
+  opfsFileExists,
   removeOpfsFiles,
   sqliteStorageLockName,
   type SqliteBackupStorage,
@@ -37,16 +45,30 @@ export class AiaoRxAdapterSqlite extends AiaoRxAdapterSqliteBase {
   }
 
   /**
-   * 按当前 VFS，`dropStorage()` 删不删得掉本库（只读检出位建快照库之前问一次，US-313）。
+   * 按当前 VFS，`dropStorage()` 删不删得掉本库（US-042；只读检出位建快照库之前也问一次，US-313）。
    *
    * @returns `fs-handle` 为 `false`，其余 VFS 为 `true`
    */
   override canDropStorage(): boolean {
-    return this.#storageDrop() !== undefined;
+    return this.#storage() !== undefined;
   }
 
   /**
-   * 删掉本库的持久存储（只读检出位回收快照库，US-313）。
+   * 不连接、不建库，报告本库在本机的状态（US-243）。
+   *
+   * @returns 不存在、存在但业务表为空、业务表里有数据
+   * @throws {@link AiaoRxAdapterSqliteError} 还连着；`fs-handle`（根目录由调用方给，不知道看哪里）
+   *
+   * @remarks
+   * `idb` / `idb-memory` 看 IndexedDB 库 `<库名>.sqlite.db` 在不在，`opfs` 看根目录下的库文件，`memory` 断开即无。
+   * 在的话临时开一条连接读业务表，见 `AiaoRxAdapterSqliteBase.inspectSqliteStorage()`。
+   */
+  override inspectStorage(): Promise<AiaoRxStorageState> {
+    return this.inspectSqliteStorage();
+  }
+
+  /**
+   * 删掉本库的持久存储（受支持的移除入口，US-042；只读检出位回收快照库也用它，US-313）。
    *
    * @throws {@link AiaoRxAdapterSqliteError} 还连着；IndexedDB 库被别处挡住、OPFS 文件仍被占用；VFS 不支持删除
    *
@@ -58,7 +80,7 @@ export class AiaoRxAdapterSqlite extends AiaoRxAdapterSqliteBase {
    */
   override async dropStorage(): Promise<void> {
     this.assertDisconnectedForDrop();
-    const drop = this.#storageDrop();
+    const drop = this.#storage()?.drop;
     if (!drop) throw new AiaoRxAdapterSqliteError(`dropStorage: vfs ${this.options.vfs} 不支持删除存储`);
     const storage = this.backupStorage();
     if (storage.kind !== 'persistent' || !hasAiaoRxBackupWebLocks()) return drop();
@@ -70,6 +92,20 @@ export class AiaoRxAdapterSqlite extends AiaoRxAdapterSqliteBase {
     } finally {
       await lock.release();
     }
+  }
+
+  /**
+   * 本库的存储在不在（US-242 / US-243），判断本身不建库。
+   *
+   * @returns 存储在时为 `true`
+   * @throws {@link AiaoRxAdapterSqliteError} `fs-handle`：根目录由调用方给，不知道看哪里
+   */
+  protected override storageExists(): Promise<boolean> {
+    const storage = this.#storage();
+    if (!storage) {
+      return Promise.reject(new AiaoRxAdapterSqliteError(`inspectStorage: vfs ${this.options.vfs} 不支持判断存储`));
+    }
+    return storage.exists();
   }
 
   /**
@@ -122,7 +158,7 @@ export class AiaoRxAdapterSqlite extends AiaoRxAdapterSqliteBase {
     return this.#transport.sharedWorker ? `rx-sqlite-shared-client:${ADAPTER_NAME}:${this.#dbName}` : undefined;
   }
 
-  /** 主线程 IndexedDB 的写事务耗尽序幕退避时，交回可以重试的类型化超时。 */
+  /** 主线程 IndexedDB 的写事务耗尽序幕或 `COMMIT` 的退避时，交回可以重试的类型化超时。 */
   protected override transactionBusyError(error: unknown): unknown {
     if (!this.#mainThreadIdb()) return error;
     return new AiaoRxAdapterSqliteError('等待 SQLite 跨连接写锁超时', { cause: error, code: 'lock_timeout' });
@@ -132,19 +168,25 @@ export class AiaoRxAdapterSqlite extends AiaoRxAdapterSqliteBase {
     return !this.#transport.worker && !this.#transport.sharedWorker && (this.options.vfs ?? 'idb') === 'idb';
   }
 
-  /** 本库存储的删法；`canDropStorage()` 与 `dropStorage()` 共用这一份，删不掉的 VFS 交回 `undefined`。 */
-  #storageDrop(): (() => Promise<void>) | undefined {
+  /**
+   * 本库存储的删法与判断在不在的办法；`canDropStorage()`、`dropStorage()` 与 `inspectStorage()` 共用这一份，
+   * 不知道库落在哪的 VFS 交回 `undefined`。
+   */
+  #storage(): { drop: () => Promise<void>; exists: () => Promise<boolean> } | undefined {
     const vfs = this.options.vfs ?? 'idb';
     const file = `${this.#dbName}.sqlite`;
     switch (vfs) {
       case 'memory':
-        return async () => undefined;
+        return { drop: async () => undefined, exists: async () => false };
       case 'idb':
       case 'idb-memory':
-        return () => deleteIndexedDatabase(`${file}.db`);
+        return { drop: () => deleteIndexedDatabase(`${file}.db`), exists: () => indexedDatabaseExists(`${file}.db`) };
       case 'opfs': {
         const path = new URL(file, 'file://').pathname.slice(1);
-        return () => removeOpfsFiles([path, `${path}-journal`, `${path}-wal`]);
+        return {
+          drop: () => removeOpfsFiles([path, `${path}-journal`, `${path}-wal`]),
+          exists: () => opfsFileExists(path)
+        };
       }
       case 'fs-handle':
         return undefined;

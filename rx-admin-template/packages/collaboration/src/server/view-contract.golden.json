@@ -1,0 +1,1708 @@
+{
+  "functions": [
+    {
+      "name": "admin_audit_page",
+      "identity": "p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_pr_id text, p_thread_id text, p_actions text[], p_actor_id text",
+      "arguments": "p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_pr_id text DEFAULT NULL::text, p_thread_id text DEFAULT NULL::text, p_actions text[] DEFAULT NULL::text[], p_actor_id text DEFAULT NULL::text",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_branch_overview",
+      "identity": "p_team_id text, p_app_id text, p_task_ids text[]",
+      "arguments": "p_team_id text, p_app_id text, p_task_ids text[]",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_commit_change_counts",
+      "identity": "p_team_id text, p_app_id text, p_commit_ids text[]",
+      "arguments": "p_team_id text, p_app_id text, p_commit_ids text[]",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_commit_changes",
+      "identity": "p_team_id text, p_app_id text, p_commit_ids text[], p_record_ids text[]",
+      "arguments": "p_team_id text, p_app_id text, p_commit_ids text[], p_record_ids text[] DEFAULT NULL::text[]",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_commit_history",
+      "identity": "p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer",
+      "arguments": "p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_commit_lineage",
+      "identity": "p_team_id text, p_app_id text, p_id text",
+      "arguments": "p_team_id text, p_app_id text, p_id text",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_commit_path_page",
+      "identity": "p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer",
+      "arguments": "p_team_id text, p_app_id text, p_from text, p_until text, p_limit integer",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_invitation_preview",
+      "identity": "p_team_id text, p_invitation_id text, p_token_hash text",
+      "arguments": "p_team_id text, p_invitation_id text, p_token_hash text",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_notice_page",
+      "identity": "p_team_id text, p_app_id text, p_before bigint, p_limit integer",
+      "arguments": "p_team_id text, p_app_id text, p_before bigint, p_limit integer",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_pr_page",
+      "identity": "p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_author_id text",
+      "arguments": "p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_author_id text DEFAULT NULL::text",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_review_inbox",
+      "identity": "p_team_id text, p_app_id text",
+      "arguments": "p_team_id text, p_app_id text",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_shared_records",
+      "identity": "p_team_id text, p_app_id text, p_record_ids text[]",
+      "arguments": "p_team_id text, p_app_id text, p_record_ids text[] DEFAULT NULL::text[]",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "admin_task_page",
+      "identity": "p_team_id text, p_app_id text, p_owner_id text, p_before bigint, p_limit integer",
+      "arguments": "p_team_id text, p_app_id text, p_owner_id text, p_before bigint, p_limit integer",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    },
+    {
+      "name": "rx_team_commit_page",
+      "identity": "p_team_id text, p_app_id text, p_ref text, p_after text, p_limit integer",
+      "arguments": "p_team_id text, p_app_id text, p_ref text, p_after text DEFAULT NULL::text, p_limit integer DEFAULT 100",
+      "result": "jsonb",
+      "definer": true,
+      "volatility": "stable",
+      "config": ["search_path=\"\""],
+      "owner": "postgres",
+      "execute": {
+        "anon": false,
+        "authenticated": true
+      }
+    }
+  ],
+  "relations": [
+    {
+      "name": "admin_audit",
+      "kind": "table",
+      "options": null,
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "actor_id",
+          "type": "text"
+        },
+        {
+          "name": "action",
+          "type": "text"
+        },
+        {
+          "name": "details",
+          "type": "jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        },
+        {
+          "name": "pr_id",
+          "type": "text"
+        },
+        {
+          "name": "thread_id",
+          "type": "text"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": false
+    },
+    {
+      "name": "admin_audit_events",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "actor_id",
+          "type": "text"
+        },
+        {
+          "name": "action",
+          "type": "text"
+        },
+        {
+          "name": "details",
+          "type": "jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        },
+        {
+          "name": "pr_id",
+          "type": "text"
+        },
+        {
+          "name": "thread_id",
+          "type": "text"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_candidates",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "pr_id",
+          "type": "text"
+        },
+        {
+          "name": "base",
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "target",
+          "type": "text"
+        },
+        {
+          "name": "schema_version",
+          "type": "integer"
+        },
+        {
+          "name": "policy_version",
+          "type": "integer"
+        },
+        {
+          "name": "resolutions",
+          "type": "jsonb"
+        },
+        {
+          "name": "conflicts",
+          "type": "jsonb"
+        },
+        {
+          "name": "checks",
+          "type": "jsonb"
+        },
+        {
+          "name": "actor_id",
+          "type": "text"
+        },
+        {
+          "name": "at",
+          "type": "bigint"
+        },
+        {
+          "name": "changes",
+          "type": "jsonb"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        },
+        {
+          "name": "overrides",
+          "type": "jsonb"
+        },
+        {
+          "name": "approval_base_id",
+          "type": "text"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_changes",
+      "kind": "table",
+      "options": null,
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "merge_id",
+          "type": "text"
+        },
+        {
+          "name": "record_id",
+          "type": "text"
+        },
+        {
+          "name": "before_data",
+          "type": "jsonb"
+        },
+        {
+          "name": "after_data",
+          "type": "jsonb"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": false
+    },
+    {
+      "name": "admin_comments",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "thread_id",
+          "type": "text"
+        },
+        {
+          "name": "pr_id",
+          "type": "text"
+        },
+        {
+          "name": "author_id",
+          "type": "text"
+        },
+        {
+          "name": "body",
+          "type": "text"
+        },
+        {
+          "name": "deleted",
+          "type": "boolean"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        },
+        {
+          "name": "at",
+          "type": "bigint"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_commits",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "parent_ids",
+          "type": "text[]"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "author_id",
+          "type": "text"
+        },
+        {
+          "name": "message",
+          "type": "text"
+        },
+        {
+          "name": "candidate_id",
+          "type": "text"
+        },
+        {
+          "name": "created_at",
+          "type": "text"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_invitations",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "email",
+          "type": "text"
+        },
+        {
+          "name": "permissions",
+          "type": "text[]"
+        },
+        {
+          "name": "inviter_id",
+          "type": "text"
+        },
+        {
+          "name": "version",
+          "type": "integer"
+        },
+        {
+          "name": "expires_at",
+          "type": "bigint"
+        },
+        {
+          "name": "state",
+          "type": "text"
+        },
+        {
+          "name": "accepted_by",
+          "type": "text"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_members",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "type": "text"
+        },
+        {
+          "name": "email",
+          "type": "text"
+        },
+        {
+          "name": "permissions",
+          "type": "text[]"
+        },
+        {
+          "name": "generation",
+          "type": "integer"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_notifications",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "type": "text"
+        },
+        {
+          "name": "pr_id",
+          "type": "text"
+        },
+        {
+          "name": "thread_id",
+          "type": "text"
+        },
+        {
+          "name": "candidate_id",
+          "type": "text"
+        },
+        {
+          "name": "read",
+          "type": "boolean"
+        },
+        {
+          "name": "at",
+          "type": "bigint"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "details",
+          "type": "jsonb"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_prs",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "task_id",
+          "type": "text"
+        },
+        {
+          "name": "author_id",
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "target",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        },
+        {
+          "name": "candidate_id",
+          "type": "text"
+        },
+        {
+          "name": "subscribers",
+          "type": "text[]"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        },
+        {
+          "name": "auto_merge_by",
+          "type": "text"
+        },
+        {
+          "name": "auto_merge_generation",
+          "type": "integer"
+        },
+        {
+          "name": "auto_merge_source",
+          "type": "text"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_receipts",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "operation_id",
+          "type": "text"
+        },
+        {
+          "name": "result",
+          "type": "jsonb"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_reviews",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "pr_id",
+          "type": "text"
+        },
+        {
+          "name": "reviewer_id",
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "candidate_id",
+          "type": "text"
+        },
+        {
+          "name": "stage_id",
+          "type": "text"
+        },
+        {
+          "name": "decision",
+          "type": "text"
+        },
+        {
+          "name": "generation",
+          "type": "integer"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        },
+        {
+          "name": "reason",
+          "type": "text"
+        },
+        {
+          "name": "at",
+          "type": "bigint"
+        },
+        {
+          "name": "dismissed_reviewer_id",
+          "type": "text"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_schemas",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "version",
+          "type": "integer"
+        },
+        {
+          "name": "manifest",
+          "type": "jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_task_comparisons",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "task_id",
+          "type": "text"
+        },
+        {
+          "name": "from_id",
+          "type": "text"
+        },
+        {
+          "name": "pr_id",
+          "type": "text"
+        },
+        {
+          "name": "previous_base",
+          "type": "text"
+        },
+        {
+          "name": "base",
+          "type": "text"
+        },
+        {
+          "name": "overrides",
+          "type": "integer"
+        },
+        {
+          "name": "counts",
+          "type": "jsonb"
+        },
+        {
+          "name": "marks",
+          "type": "jsonb"
+        },
+        {
+          "name": "actor_id",
+          "type": "text"
+        },
+        {
+          "name": "at",
+          "type": "bigint"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_tasks",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "owner_id",
+          "type": "text"
+        },
+        {
+          "name": "base",
+          "type": "text"
+        },
+        {
+          "name": "origin_task_id",
+          "type": "text"
+        },
+        {
+          "name": "head",
+          "type": "text"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        },
+        {
+          "name": "succeeded_from",
+          "type": "text"
+        },
+        {
+          "name": "origin_base",
+          "type": "text"
+        },
+        {
+          "name": "succeeded_by",
+          "type": "text"
+        },
+        {
+          "name": "archived_at",
+          "type": "bigint"
+        },
+        {
+          "name": "deleted_at",
+          "type": "bigint"
+        },
+        {
+          "name": "state_revision",
+          "type": "integer"
+        },
+        {
+          "name": "state_changed_at",
+          "type": "bigint"
+        },
+        {
+          "name": "state_changed_by",
+          "type": "text"
+        },
+        {
+          "name": "deleted",
+          "type": "boolean"
+        },
+        {
+          "name": "in_archive",
+          "type": "boolean"
+        },
+        {
+          "name": "past_owners",
+          "type": "text[]"
+        },
+        {
+          "name": "version_authors",
+          "type": "text[]"
+        },
+        {
+          "name": "transfer_to",
+          "type": "text"
+        },
+        {
+          "name": "transfer_by",
+          "type": "text"
+        },
+        {
+          "name": "transfer_at",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_threads",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "pr_id",
+          "type": "text"
+        },
+        {
+          "name": "candidate_id",
+          "type": "text"
+        },
+        {
+          "name": "record_id",
+          "type": "text"
+        },
+        {
+          "name": "field",
+          "type": "text"
+        },
+        {
+          "name": "required",
+          "type": "boolean"
+        },
+        {
+          "name": "resolved",
+          "type": "boolean"
+        },
+        {
+          "name": "resolved_candidate_id",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "integer"
+        },
+        {
+          "name": "seq",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "admin_workspace_versions",
+      "kind": "table",
+      "options": null,
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "bigint"
+        },
+        {
+          "name": "audit_count",
+          "type": "bigint"
+        },
+        {
+          "name": "mainline_versions",
+          "type": "bigint"
+        },
+        {
+          "name": "storage_bytes",
+          "type": "bigint"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": false
+    },
+    {
+      "name": "admin_workspaces",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "schema_version",
+          "type": "integer"
+        },
+        {
+          "name": "policy_version",
+          "type": "integer"
+        },
+        {
+          "name": "policy_stages",
+          "type": "jsonb"
+        },
+        {
+          "name": "head",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "bigint"
+        },
+        {
+          "name": "audit_count",
+          "type": "bigint"
+        },
+        {
+          "name": "root",
+          "type": "text"
+        },
+        {
+          "name": "mainline_versions",
+          "type": "bigint"
+        },
+        {
+          "name": "storage_bytes",
+          "type": "bigint"
+        },
+        {
+          "name": "quota_versions",
+          "type": "bigint"
+        },
+        {
+          "name": "quota_storage",
+          "type": "bigint"
+        },
+        {
+          "name": "policy_keep_approvals",
+          "type": "boolean"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    },
+    {
+      "name": "rx_team_refs",
+      "kind": "view",
+      "options": ["security_barrier=true"],
+      "owner": "postgres",
+      "columns": [
+        {
+          "name": "team_id",
+          "type": "text"
+        },
+        {
+          "name": "app_id",
+          "type": "text"
+        },
+        {
+          "name": "ref",
+          "type": "text"
+        },
+        {
+          "name": "head",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "bigint"
+        },
+        {
+          "name": "updated_by",
+          "type": "text"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone"
+        }
+      ],
+      "privileges": {
+        "anon": [],
+        "authenticated": ["SELECT"]
+      },
+      "securityBarrier": true
+    }
+  ],
+  "shapes": {
+    "admin_audit_page": {
+      "array": {
+        "object": {
+          "details": {
+            "object": {
+              "action": "string",
+              "actorId": "string",
+              "at": "number",
+              "details": {
+                "object": {
+                  "approvedBy": {
+                    "anyOf": [
+                      "absent",
+                      {
+                        "array": "string"
+                      }
+                    ]
+                  },
+                  "candidateId": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "commitCount": {
+                    "anyOf": ["absent", "number"]
+                  },
+                  "decision": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "expectedHead": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "expectedRevision": {
+                    "anyOf": ["absent", "number"]
+                  },
+                  "expectedSource": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "expectedTarget": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "expectedVersion": {
+                    "anyOf": ["absent", "number"]
+                  },
+                  "expiresAt": {
+                    "anyOf": ["absent", "number"]
+                  },
+                  "id": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "initialAdminId": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "mentions": {
+                    "anyOf": [
+                      "absent",
+                      {
+                        "array": "string"
+                      },
+                      {
+                        "array": null
+                      }
+                    ]
+                  },
+                  "name": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "operationId": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "permissions": {
+                    "anyOf": [
+                      "absent",
+                      {
+                        "array": "string"
+                      }
+                    ]
+                  },
+                  "prId": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "protection": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "reason": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "register": {
+                    "anyOf": ["absent", "null"]
+                  },
+                  "required": {
+                    "anyOf": ["absent", "boolean"]
+                  },
+                  "result": {
+                    "anyOf": [
+                      "absent",
+                      {
+                        "object": {
+                          "approvals": {
+                            "anyOf": [
+                              "absent",
+                              {
+                                "array": "string"
+                              }
+                            ]
+                          },
+                          "candidateId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "checkCount": {
+                            "anyOf": ["absent", "number"]
+                          },
+                          "commentId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "conflictCount": {
+                            "anyOf": ["absent", "number"]
+                          },
+                          "head": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "invitationId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "mergedBy": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "policy": {
+                            "anyOf": [
+                              "absent",
+                              {
+                                "object": {
+                                  "stages": {
+                                    "array": {
+                                      "object": {
+                                        "after": {
+                                          "array": null
+                                        },
+                                        "id": "string",
+                                        "minimum": "number",
+                                        "name": "string",
+                                        "reviewers": {
+                                          "array": null
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "version": "number"
+                                }
+                              }
+                            ]
+                          },
+                          "prId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "preview": {
+                            "anyOf": ["absent", "null"]
+                          },
+                          "reopenedThreads": {
+                            "anyOf": [
+                              "absent",
+                              {
+                                "array": null
+                              }
+                            ]
+                          },
+                          "reviewId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "revision": {
+                            "anyOf": ["absent", "number"]
+                          },
+                          "source": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "taskId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "teamId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "threadId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "userId": {
+                            "anyOf": ["absent", "string"]
+                          },
+                          "version": {
+                            "anyOf": ["absent", "number"]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "snapshot": {
+                    "object": {
+                      "actor": "string",
+                      "branch": {
+                        "anyOf": ["absent", "string"]
+                      },
+                      "invitee": {
+                        "anyOf": ["absent", "string"]
+                      },
+                      "people": {
+                        "anyOf": [
+                          "absent",
+                          {
+                            "object": {
+                              "<id>": "string"
+                            }
+                          }
+                        ]
+                      },
+                      "request": {
+                        "anyOf": ["absent", "string"]
+                      },
+                      "role": {
+                        "anyOf": ["absent", "string"]
+                      }
+                    }
+                  },
+                  "taskId": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "threadId": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "title": {
+                    "anyOf": ["absent", "string"]
+                  },
+                  "type": {
+                    "anyOf": ["absent", "string"]
+                  }
+                }
+              },
+              "id": "string",
+              "operationId": "string"
+            }
+          },
+          "id": "string",
+          "seq": "number"
+        }
+      }
+    },
+    "admin_branch_overview": {
+      "object": {
+        "<id>": {
+          "object": {
+            "ahead": "number",
+            "behind": "number",
+            "pushedAt": "string",
+            "request": {
+              "object": {
+                "id": "string",
+                "status": "string",
+                "title": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "admin_commit_change_counts": {
+      "object": {
+        "<id>": "number"
+      }
+    },
+    "admin_commit_changes": {
+      "array": {
+        "object": {
+          "commit_id": "string",
+          "entity": "string",
+          "entity_id": "string",
+          "inverse_patch": "null",
+          "namespace": "string",
+          "operation": "string",
+          "origin": "string",
+          "patch": {
+            "object": {
+              "name": "string"
+            }
+          },
+          "sequence": "number",
+          "transaction_id": "null",
+          "unit_id": "string"
+        }
+      }
+    },
+    "admin_commit_history": {
+      "array": {
+        "object": {
+          "author_id": {
+            "anyOf": ["null", "string"]
+          },
+          "candidate_id": {
+            "anyOf": ["null", "string"]
+          },
+          "created_at": "string",
+          "id": "string",
+          "kind": "string",
+          "message": "string",
+          "parent_ids": {
+            "array": "string"
+          }
+        }
+      }
+    },
+    "admin_commit_lineage": {
+      "array": {
+        "object": {
+          "candidate_id": {
+            "anyOf": ["null", "string"]
+          },
+          "id": "string",
+          "kind": "string",
+          "parent_id": "string"
+        }
+      }
+    },
+    "admin_commit_path_page": {
+      "array": {
+        "object": {
+          "candidate_id": {
+            "anyOf": ["null", "string"]
+          },
+          "id": "string",
+          "kind": "string",
+          "parent_id": {
+            "anyOf": ["null", "string"]
+          }
+        }
+      }
+    },
+    "admin_notice_page": {
+      "array": {
+        "object": {
+          "at": "number",
+          "candidate_id": "string",
+          "details": {
+            "object": {
+              "actorId": {
+                "anyOf": ["absent", "string"]
+              }
+            }
+          },
+          "id": "string",
+          "kind": "string",
+          "pr_id": "string",
+          "read": "boolean",
+          "seq": "number",
+          "thread_id": {
+            "anyOf": ["absent", "string"]
+          }
+        }
+      }
+    },
+    "admin_pr_page": {
+      "array": {
+        "object": {
+          "author_id": "string",
+          "candidate_id": "string",
+          "id": "string",
+          "revision": "number",
+          "seq": "number",
+          "status": "string",
+          "subscribers": {
+            "anyOf": [
+              "absent",
+              {
+                "array": "string"
+              }
+            ]
+          },
+          "task_id": "string",
+          "title": "string"
+        }
+      }
+    },
+    "admin_review_inbox": {
+      "array": "string"
+    },
+    "admin_shared_records": {
+      "object": {
+        "head": "string",
+        "records": {
+          "array": {
+            "object": {
+              "entity": "string",
+              "fields": {
+                "object": {
+                  "name": "string"
+                }
+              },
+              "record_id": "string"
+            }
+          }
+        }
+      }
+    },
+    "admin_task_page": {
+      "array": {
+        "object": {
+          "base": "string",
+          "head": "string",
+          "id": "string",
+          "name": "string",
+          "seq": "number",
+          "state_revision": "number"
+        }
+      }
+    }
+  }
+}

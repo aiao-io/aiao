@@ -9,9 +9,21 @@
  * 请求随 D-29 不停用按钮，也不给这个入口。
  * 恢复联网之后的联网提示 `sync-reconnect`（ADMIN-US-252）与结果提示在同一区域、排在它之后：不是一轮，不带轮次。
  * 更新分支的结果提示 `branch-update-result`（ADMIN-US-256）同样不是一轮：比上一轮的结果新，显示时遮住它。
+ * 同步按钮与组内的入口常驻、随每次发布就地更新，不重建；提示的内容没变时也不重建：发布落在按下与松开之间时不吞掉这次点击。
  */
 import { branchUpdateResult, type BranchUpdateResult, type UpdateProblem } from './branch-update.js';
-import { button, element, withUserContent, workbenchToasts } from './elements.js';
+import {
+  adopt,
+  button,
+  element,
+  faceOnly,
+  keepChildren,
+  replaceChanged,
+  sameChildren,
+  steadyButton,
+  withUserContent,
+  workbenchToasts
+} from './elements.js';
 import { timeElement, versionTitle } from './format.js';
 import type { IconName } from './icons.js';
 import { updatesPath } from './pull-summary.js';
@@ -139,6 +151,22 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
   const toast = options.toast ?? localToasts!.toast;
   if (localToasts) host.ownerDocument.body.append(localToasts.region);
 
+  // 常驻的部件：只建一次、不离开文档，之后每次重绘就地更新（`adopt`）。内核随变化频繁发布，发布落在按下与松开之间时，换掉的按钮
+  // 收不到这次点击（usage.spec.ts react-en：点拉取时另一个标签页的进入片段刚好发布，没有开始一轮）。
+  // 外层容器：结果提示贴在同步组下方，放进一个参与布局的相对定位容器（宿主多是 `display: contents`，定位会落到整页，
+  // 提示就跑到外壳之外、把页面撑高，底部状态栏随之离开窗口底边）
+  const box = element('div', '', 'relative flex items-center');
+  const group = element('div');
+  const action = steadyButton(() => run());
+  const reason = element('span');
+  const attention = steadyButton(() => options.navigate?.(workbenchPath('my-changes')));
+  // 窄屏（max-sm）改贴视口：同步组在顶栏中间时，向左展开的 w-80 会越出视口左缘
+  const stack = element(
+    'div',
+    '',
+    'absolute right-0 top-full z-40 mt-1 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-1 max-sm:fixed max-sm:inset-x-2 max-sm:top-[var(--admin-header-height)] max-sm:mt-0 max-sm:w-auto'
+  );
+
   const render = () => {
     if (disposed) return;
     const state = workbench.state;
@@ -150,34 +178,20 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
       show(result.message, { duration: result.kind === 'failure' ? 5_000 : 3_000 });
     }
     const keepFocus = focusedTestId(host);
-    const group = element('div', '', 'relative flex items-center gap-1.5');
-    group.dataset['testid'] = 'workbench-sync-group';
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', tx('推送与拉取'));
-    group.dataset['syncRound'] = String(state.round);
-    if (!state.running && state.lastResult) {
-      group.dataset['kind'] = state.lastResult.kind;
-      if (state.lastResult.branchHead) group.dataset['branchHead'] = state.lastResult.branchHead;
-    }
-    group.append(actionButton(state), ...reasons(state), ...attentionLink(state));
+    adopt(group, groupFace(state), false);
+    adopt(action, actionButton(state));
+    const reasonFace = reasons(state);
+    if (reasonFace) adopt(reason, reasonFace);
+    const link = attentionLink(state);
+    if (link) adopt(attention, link);
+    keepChildren(group, [action, ...(reasonFace ? [reason] : []), ...(link ? [attention] : [])]);
     const notices = [updateNotice(state) ?? landingNotice(state) ?? resultNotice(state), reconnectNotice(state)].filter(
       (node): node is HTMLElement => !!node
     );
-    // 结果提示贴在同步组下方：放进一个参与布局的相对定位容器（宿主多是 `display: contents`，定位会落到整页，
-    // 提示就跑到外壳之外、把页面撑高，底部状态栏随之离开窗口底边）
-    const box = element('div', '', 'relative flex items-center');
-    box.append(group);
-    if (notices.length) {
-      // 窄屏（max-sm）改贴视口：同步组在顶栏中间时，向左展开的 w-80 会越出视口左缘
-      const stack = element(
-        'div',
-        '',
-        'absolute right-0 top-full z-40 mt-1 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-1 max-sm:fixed max-sm:inset-x-2 max-sm:top-[var(--admin-header-height)] max-sm:mt-0 max-sm:w-auto'
-      );
-      stack.append(...notices);
-      box.append(stack);
-    }
-    host.replaceChildren(box);
+    // 提示的内容没变时不重建：其中的动作与关闭按钮同样不在按下与松开之间被换掉
+    replaceChanged(stack, notices);
+    keepChildren(box, notices.length ? [group, stack] : [group]);
+    if (!sameChildren(host, [box])) host.replaceChildren(box);
     if (keepFocus) host.querySelector<HTMLElement>(`[data-testid="${keepFocus}"]`)?.focus();
   };
 
@@ -192,15 +206,18 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     void state[state.action]();
   };
 
-  /** 唯一的同步按钮：文字（紧凑形态下只有图标）、↓M 与 ↑N 徽标、进行中标记与停用原因。 */
+  /**
+   * 唯一的同步按钮此刻的样子：文字（紧凑形态下只有图标）、↓M 与 ↑N 徽标、进行中标记与停用原因。里面的图标、徽标与进度不接指针事件，
+   * 按下与松开都落在按钮本身。
+   */
   const actionButton = (state: SyncWorkbenchState): HTMLButtonElement => {
     const compact = !!mobile?.value;
     const face = actionFaces[state.action];
-    const node = button(face.label, run, false, {
+    const node = button(face.label, faceOnly, false, {
       tone: 'ghost',
       icon: face.icon,
       iconOnly: compact,
-      className: '[&>.loading-xs]:hidden'
+      className: '[&>.loading-xs]:hidden [&>*]:pointer-events-none'
     });
     node.dataset['testid'] = 'sync-action';
     node.dataset['action'] = state.action;
@@ -236,29 +253,29 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
   };
 
   /**
-   * 停用原因指向需要处理时（此分支已分叉，ADMIN-US-232）：前往「我的修改」页需要处理的入口。没有导航时不给。
+   * 停用原因指向需要处理时（此分支已分叉，ADMIN-US-232）：前往「我的修改」页需要处理的入口此刻的样子。没有导航时不给。
    */
-  const attentionLink = (state: SyncWorkbenchState): HTMLElement[] => {
+  const attentionLink = (state: SyncWorkbenchState): HTMLButtonElement | undefined => {
     const code = syncActionReason(state)?.code;
-    const navigate = options.navigate;
-    if (!navigate || code !== 'diverged') return [];
-    const node = button('前往需要处理', () => navigate(workbenchPath('my-changes')), false, {
+    if (!options.navigate || code !== 'diverged') return undefined;
+    const node = button('前往需要处理', faceOnly, false, {
       tone: 'ghost',
       size: 'xs',
-      icon: 'triangle-alert'
+      icon: 'triangle-alert',
+      className: '[&>*]:pointer-events-none'
     });
     node.dataset['testid'] = 'sync-attention-link';
     node.dataset['code'] = code;
-    return [node];
+    return node;
   };
 
-  /** 原因文本：读屏经 `aria-describedby` 读出，视觉上隐藏。 */
-  const reasons = (state: SyncWorkbenchState): HTMLElement[] => {
+  /** 原因文本此刻的样子：读屏经 `aria-describedby` 读出，视觉上隐藏。 */
+  const reasons = (state: SyncWorkbenchState): HTMLElement | undefined => {
     const reason = syncActionReason(state);
-    if (!reason) return [];
+    if (!reason) return undefined;
     const node = element('span', reasonText(reason), 'sr-only', true);
     node.id = `${id}-reason`;
-    return [node];
+    return node;
   };
 
   /** 本轮的结果提示：保留到下一轮开始或被关闭。 */
@@ -298,9 +315,11 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     const landing = state.landing;
     if (!landing || landing === dismissedLanding) return undefined;
     const body = [element('p', landing.message, '', true), ...pullDetail(landing.pull, options.navigate)];
+    // 关闭时读那一刻的现场：内容没变的提示不重建，建它时的快照可能已旧
     const node = floatingNotice('success', body, () => {
-      dismissedLanding = landing;
-      dismissedRound = state.round;
+      const current = workbench.state;
+      dismissedLanding = current.landing;
+      dismissedRound = current.round;
       render();
     });
     node.dataset['testid'] = 'merge-landing-result';
@@ -330,13 +349,15 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     const navigate = options.navigate;
     const gotoRecord = navigate && ((problem: UpdateProblem) => goToRecord(problem, navigate));
     const priorHistory = options.workbench.priorHistory?.bind(options.workbench);
+    // 关闭时读那一刻的现场：内容没变的提示不重建，建它时的快照可能已旧
     return floatingNotice(
       result.outcome === 'done' ? 'success' : 'failure',
       [branchUpdateResult(result, { gotoRecord, priorHistory })],
       () => {
-        dismissedUpdate = result;
-        dismissedLanding = state.landing;
-        dismissedRound = state.round;
+        const current = workbench.state;
+        dismissedUpdate = current.branchUpdate;
+        dismissedLanding = current.landing;
+        dismissedRound = current.round;
         render();
       }
     );
@@ -421,6 +442,20 @@ export function mountSyncGroup(host: HTMLElement, options: SyncGroupOptions): ()
     unsubscribeLanguage?.();
     host.replaceChildren();
   };
+}
+
+/** 同步组容器此刻的样子（子元素由挂载处按槽位放）：标识、读屏名称、轮次与上一轮的成败。 */
+function groupFace(state: SyncWorkbenchState): HTMLElement {
+  const face = element('div', '', 'relative flex items-center gap-1.5');
+  face.dataset['testid'] = 'workbench-sync-group';
+  face.setAttribute('role', 'group');
+  face.setAttribute('aria-label', tx('推送与拉取'));
+  face.dataset['syncRound'] = String(state.round);
+  if (!state.running && state.lastResult) {
+    face.dataset['kind'] = state.lastResult.kind;
+    if (state.lastResult.branchHead) face.dataset['branchHead'] = state.lastResult.branchHead;
+  }
+  return face;
 }
 
 /** 浮动提示的语气到样式：成功、失败与说明（联网提示）。 */

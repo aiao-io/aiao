@@ -8,7 +8,13 @@ import type { CollaborationController } from './controller.js';
 import type { CheckControl, ModalDialog, Perform, SelectControl } from './elements.js';
 import { membersView } from './members-view.js';
 import { useTranslation } from './translate.js';
-import { disposeUiSdkDom, installUiSdkDom, selectOptions, setSelectValue } from './ui-sdk-dom.testing.js';
+import {
+  disposeUiSdkDom,
+  installUiSdkDom,
+  queryRequired,
+  selectOptions,
+  setSelectValue
+} from './ui-sdk-dom.testing.js';
 
 beforeEach(async () => {
   const window = new Window({ url: 'https://app.example/members' });
@@ -80,7 +86,10 @@ function setup(options: Options = {}) {
     workspace: { teamId: 'team', appId: 'assets', name: '工作台甲' },
     online: options.online ?? true,
     snapshot: options.noSnapshot ? null : snapshot,
-    run: vi.fn<(command: Record<string, unknown>) => Promise<Record<string, unknown>>>(async () => ({})),
+    // 调整与移出经平台的 RPC（ADMIN-US-290 阶段 M）：移出即空的权限集合
+    setMember: vi.fn<(userId: string, permissions: readonly Permission[], expectedGeneration: number) => Promise<void>>(
+      async () => undefined
+    ),
     refresh: vi.fn<(force?: boolean) => Promise<void>>(async () => undefined),
     reader: { ownedWork: vi.fn(async () => options.work ?? { branches: 2, requests: 1 }) }
   };
@@ -182,7 +191,7 @@ describe('成员与权限：成员表', () => {
 });
 
 describe('成员与权限：改角色', () => {
-  it('保存先确认：确认框写明后果，取消什么都不做；确认后按所选角色的权限发 member 命令并带上授权代次（AC#3）', async () => {
+  it('保存先确认：确认框写明后果，取消什么都不做；确认后按所选角色的权限经平台调整成员并带上授权代次（AC#3）', async () => {
     const { view, controller } = setup();
     const row = rowOf(view, 'eve');
     choose(row, 'viewer');
@@ -195,18 +204,10 @@ describe('成员与权限：改角色', () => {
     ]);
     pick<HTMLButtonElement>(dialog()!, 'member-confirm-cancel').click();
     await vi.waitFor(() => expect(dialog()).toBeNull());
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.setMember).not.toHaveBeenCalled();
     await openConfirm(row);
     confirm();
-    await vi.waitFor(() =>
-      expect(controller.run).toHaveBeenCalledWith({
-        type: 'member',
-        userId: 'eve',
-        permissions: ['read'],
-        active: true,
-        expectedGeneration: 1
-      })
-    );
+    await vi.waitFor(() => expect(controller.setMember).toHaveBeenCalledWith('eve', ['read'], 1));
     expect(dialog()).toBeNull();
   });
 
@@ -219,8 +220,28 @@ describe('成员与权限：改角色', () => {
     expect(rowOf(again, 'eve').dataset['role']).toBe('editor');
     await openConfirm(rowOf(again, 'eve'));
     confirm();
-    await vi.waitFor(() => expect(controller.run).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(controller.setMember).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(roleSelect(rowOf(render(), 'eve')).value).toBe('editor'));
+  });
+
+  it('用键盘选了角色（change 发出那一刻焦点在触发按钮或展开的列表里的一项上），这一行重绘之后焦点回到新画出的角色触发按钮上，不掉到页面开头；按触发按钮上以成员标识为键的焦点键找，不随语言变（ADMIN-US-278）', () => {
+    const { view } = setup();
+    const parts = [
+      ['trigger', 'reviewer'],
+      ['option', 'viewer']
+    ] as const;
+    for (const [part, role] of parts) {
+      const row = rowOf(view, 'vic');
+      const before = roleTrigger(row);
+      const focused = part === 'trigger' ? before : queryRequired(roleSelect(row), 'ui-select-item');
+      focused.focus();
+      expect(document.activeElement, part).toBe(focused);
+      choose(row, role);
+      const after = roleTrigger(rowOf(view, 'vic'));
+      expect(after, part).not.toBe(before);
+      expect(after.dataset['focusKey'], part).toBe('member-role:vic');
+      expect(document.activeElement, part).toBe(after);
+    }
   });
 
   it('合并者改为编辑者：写明已有批准会失效，他是阶段「复核」的指定审核人、改后还剩 1 名合格审核者（AC#4）', async () => {
@@ -316,6 +337,31 @@ describe('成员与权限：自定义', () => {
     expect(box(row, 'read').disabled).toBe(true);
   });
 
+  it('点开折叠区之后紧跟着一次重绘（toggle 事件还没派发）：重绘出来的折叠区仍是展开的', async () => {
+    const { render, view } = custom();
+    // 浏览器按规范把 toggle 排成异步任务；happy-dom 同步派发。点击期间在窗口的捕获阶段拦下 toggle，模拟它晚于重绘到达
+    const held: Event[] = [];
+    const hold = (event: Event) => {
+      event.stopImmediatePropagation();
+      held.push(event);
+    };
+    const clickHeld = (summary: HTMLElement) => {
+      window.addEventListener('toggle', hold, true);
+      summary.click();
+      window.removeEventListener('toggle', hold, true);
+    };
+    const summaryOf = (root: ParentNode) =>
+      pick<HTMLDetailsElement>(rowOf(root, 'cam'), 'member-custom').querySelector('summary')!;
+    clickHeld(summaryOf(view));
+    // 与数据无关的重绘排在 toggle 之前：重绘取到的展开状态要已经是展开
+    const next = render();
+    expect(pick<HTMLDetailsElement>(rowOf(next, 'cam'), 'member-custom').open).toBe(true);
+    clickHeld(summaryOf(next));
+    const closed = render();
+    expect(pick<HTMLDetailsElement>(rowOf(closed, 'cam'), 'member-custom').open).toBe(false);
+    expect(held.length).toBeGreaterThan(0);
+  });
+
   it('补勾编辑与审核后保存：发出的权限按六项的顺序排列，确认框写明角色从「自定义」改为「合并者」（AC#2）', async () => {
     const { view, controller } = custom();
     await tick(view, 'cam', 'edit');
@@ -326,13 +372,7 @@ describe('成员与权限：自定义', () => {
     expect(dialog()!.textContent).toContain('合并者');
     confirm();
     await vi.waitFor(() =>
-      expect(controller.run).toHaveBeenCalledWith({
-        type: 'member',
-        userId: 'cam',
-        permissions: ['read', 'edit', 'comment', 'review', 'merge'],
-        active: true,
-        expectedGeneration: 3
-      })
+      expect(controller.setMember).toHaveBeenCalledWith('cam', ['read', 'edit', 'comment', 'review', 'merge'], 3)
     );
   });
 
@@ -385,26 +425,18 @@ describe('成员与权限：移除成员', () => {
     ]);
   });
 
-  it('确认移除发 member 命令：停用且不带权限；取消什么都不做（AC#6）', async () => {
+  it('确认移除经平台调整成员：权限集合为空即移出；取消什么都不做（AC#6）', async () => {
     const { view, controller } = setup();
     const remove = () => pick<HTMLButtonElement>(rowOf(view, 'vic'), 'member-remove');
     remove().click();
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
     pick<HTMLButtonElement>(dialog()!, 'member-confirm-cancel').click();
     await vi.waitFor(() => expect(dialog()).toBeNull());
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.setMember).not.toHaveBeenCalled();
     remove().click();
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
     confirm();
-    await vi.waitFor(() =>
-      expect(controller.run).toHaveBeenCalledWith({
-        type: 'member',
-        userId: 'vic',
-        permissions: [],
-        active: false,
-        expectedGeneration: 1
-      })
-    );
+    await vi.waitFor(() => expect(controller.setMember).toHaveBeenCalledWith('vic', [], 1));
   });
 
   it('名下没有进行中的分支与变更请求时照实写明；没有审核权的成员没有批准与阶段两行', async () => {
@@ -426,7 +458,7 @@ describe('成员与权限：移除成员', () => {
     pick<HTMLButtonElement>(rowOf(view, 'vic'), 'member-remove').click();
     await vi.waitFor(() => expect(failures).toHaveLength(1));
     expect(dialog()).toBeNull();
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.setMember).not.toHaveBeenCalled();
   });
 });
 
@@ -479,7 +511,7 @@ describe('成员与权限：做不了的操作保留入口并写明原因', () =
     expect(save(rowOf(view, 'mia')).disabled).toBe(true);
     expect(dialog()).toBeNull();
     expect(controller.reader.ownedWork).not.toHaveBeenCalled();
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.setMember).not.toHaveBeenCalled();
   });
 
   it('唯一一名六项俱全的管理员：自己那行的角色下拉停用并写明要保留管理员，持有成员管理的自定义成员也不算（AC#5 第一场景）', () => {
@@ -547,7 +579,7 @@ describe('成员与权限：离线', () => {
     choose(row, 'viewer');
     await settle();
     expect(dialog()).toBeNull();
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.setMember).not.toHaveBeenCalled();
     expect(controller.reader.ownedWork).not.toHaveBeenCalled();
   });
 
@@ -562,7 +594,7 @@ describe('成员与权限：离线', () => {
     save(row).click();
     await settle();
     expect(dialog()).toBeNull();
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.setMember).not.toHaveBeenCalled();
   });
 
   it('离线冷启动没有名单：只写明成员与权限需要联网，不显示任何成员（AC#1）', () => {
@@ -579,7 +611,7 @@ describe('成员与权限：并发', () => {
     const { view, controller, snapshot, render } = setup();
     choose(rowOf(view, 'eve'), 'viewer');
     await openConfirm(rowOf(view, 'eve'));
-    controller.run.mockRejectedValueOnce(new CollaborationError('stale', '版本已变化，请刷新后重试'));
+    controller.setMember.mockRejectedValueOnce(new CollaborationError('stale', '版本已变化，请刷新后重试'));
     // 重读成员表：别的管理员已把他改成审核者
     controller.refresh.mockImplementationOnce(async () => {
       snapshot.members = snapshot.members.map(member =>
@@ -599,17 +631,13 @@ describe('成员与权限：并发', () => {
     await openConfirm(row);
     expect(dialog()!.textContent).toContain('审核者');
     confirm();
-    await vi.waitFor(() => expect(controller.run).toHaveBeenCalledTimes(2));
-    expect(controller.run.mock.calls[1][0]).toMatchObject({
-      userId: 'eve',
-      permissions: ['read'],
-      expectedGeneration: 2
-    });
+    await vi.waitFor(() => expect(controller.setMember).toHaveBeenCalledTimes(2));
+    expect(controller.setMember.mock.calls[1]).toEqual(['eve', ['read'], 2]);
   });
 
   it('移除时遇到 stale：同样不覆盖，成员表重读后提示操作没有生效（AC#5）', async () => {
     const { view, controller, render } = setup();
-    controller.run.mockRejectedValueOnce(new CollaborationError('stale', '版本已变化，请刷新后重试'));
+    controller.setMember.mockRejectedValueOnce(new CollaborationError('stale', '版本已变化，请刷新后重试'));
     pick<HTMLButtonElement>(rowOf(view, 'vic'), 'member-remove').click();
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
     confirm();
@@ -627,7 +655,7 @@ describe('成员与权限：并发', () => {
     const { view, controller, render } = setup({ perform });
     choose(rowOf(view, 'eve'), 'viewer');
     await openConfirm(rowOf(view, 'eve'));
-    controller.run.mockRejectedValueOnce(new CollaborationError('forbidden', '不能授予自己没有的权限'));
+    controller.setMember.mockRejectedValueOnce(new CollaborationError('forbidden', '不能授予自己没有的权限'));
     confirm();
     await vi.waitFor(() => expect(failures).toHaveLength(1));
     expect(controller.refresh).not.toHaveBeenCalled();
@@ -712,7 +740,7 @@ describe('成员与权限：术语（ADMIN-US-228 的停用说法门禁，AC#9�
     visit(setup({ online: false }).view);
     visit(setup({ online: false, noSnapshot: true }).view);
     const conflict = setup();
-    conflict.controller.run.mockRejectedValueOnce(new CollaborationError('stale', '版本已变化，请刷新后重试'));
+    conflict.controller.setMember.mockRejectedValueOnce(new CollaborationError('stale', '版本已变化，请刷新后重试'));
     choose(rowOf(conflict.view, 'eve'), 'viewer');
     await openConfirm(rowOf(conflict.view, 'eve'));
     confirm();

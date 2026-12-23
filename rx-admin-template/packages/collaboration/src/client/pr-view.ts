@@ -296,6 +296,19 @@ function mentionContext(value: string, caret: number): MentionContext | null {
   return { start: caret - match[0].length + prefix, query: match[1] };
 }
 
+/** 提及后面紧跟、不算邮箱一部分的结尾标点（都是单个 UTF-16 码元）。 */
+const mentionTrailingPunctuation = new Set('.,!?;:，。！？；：)]}');
+
+/**
+ * 去掉提及结尾的标点。逐个码元从尾部往前看，线性时间：原先的 `[…]+$` 正则在一长串标点后跟别的字符时按平方回溯
+ * （CodeQL js/polynomial-redos），评论正文是成员随手输入的。
+ */
+function trimMentionPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0 && mentionTrailingPunctuation.has(text.charAt(end - 1))) end--;
+  return text.slice(0, end);
+}
+
 /** 评论正文里真实写出的邮箱提及，按成员邮箱解析为通知收件人。 */
 function mentionedMemberIds(value: string, members: readonly MentionMember[]): string[] {
   const byEmail = new Map(members.map(member => [member.email.toLowerCase(), member.id]));
@@ -303,7 +316,7 @@ function mentionedMemberIds(value: string, members: readonly MentionMember[]): s
   const seen = new Set<string>();
   const token = /(?:^|[\s([{,，、:：;；!?！？])@([^\s]+)/gu;
   for (const match of value.matchAll(token)) {
-    const email = match[1].replace(/[.,!?;:，。！？；：)\]}]+$/u, '').toLowerCase();
+    const email = trimMentionPunctuation(match[1]).toLowerCase();
     const id = byEmail.get(email);
     if (id && !seen.has(id)) {
       seen.add(id);

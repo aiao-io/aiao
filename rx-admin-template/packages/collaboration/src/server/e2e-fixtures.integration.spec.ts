@@ -12,7 +12,8 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
  * 临时库上：栈上原来部署的工作台有一件公开商品，两轮用例先后接管，再清理。
  * - 后一轮接管时，前一轮测试团队的公开商品撤下；同一个栈上另一轮用例（另一个夹具服务）接管被拒。
  * - 清理之后测试团队的行与公开商品都不在，公开投影回到原来部署的那个工作台的商品，接管锁释放，别的用例又能接管。
- * 夹具发邀请与接受邀请的命令入口在这里不存在（fetch 换成成功的空回执）：只看工作台与公开投影。
+ * 夹具经 PostgREST 调的成员与邀请 RPC 在这里不存在（ADMIN-US-290 阶段 M；fetch 换成成功的回执，邀请的回执带一个服务端令牌）：只看工作台与
+ * 公开投影。
  */
 let db: TestDatabase;
 let repository: CollaborationRepository;
@@ -25,8 +26,9 @@ const realItem = randomUUID();
 /** 主干上的一件商品，等同于一次合并的结果（发布触发器随之更新公开投影）。 */
 async function put(workspace: { teamId: string; appId: string }, id: string, visibility: 'public' | 'internal') {
   await db.pool.query(
-    `INSERT INTO public.shared_records (team_id, app_id, record_id, entity, fields) VALUES ($1, $2, $3, 'CatalogItem', $4)
-     ON CONFLICT (team_id, app_id, record_id) DO UPDATE SET fields = EXCLUDED.fields`,
+    `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
+     VALUES ($1, $2, 'catalog', 'CatalogItem', $3, $4)
+     ON CONFLICT (team_id, app_id, namespace, entity, entity_id) DO UPDATE SET fields = EXCLUDED.fields`,
     [
       workspace.teamId,
       workspace.appId,
@@ -72,7 +74,6 @@ function service(): FixtureRun {
       }
     },
     repository,
-    commandBase: 'http://127.0.0.1:1',
     schema,
     supabaseUrl: 'http://127.0.0.1:2',
     supabaseKey: 'anon',
@@ -97,7 +98,11 @@ afterAll(async () => {
 beforeEach(() => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.fn(async (input: string) =>
+      input.endsWith('/rpc/rx_team_invite') ?
+        new Response(JSON.stringify({ invitationId: randomUUID(), version: 1, token: randomUUID() }), { status: 200 })
+      : new Response('{}', { status: 200 })
+    )
   );
 });
 afterEach(() => {

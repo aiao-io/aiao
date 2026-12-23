@@ -9,6 +9,8 @@ import {
   branchMenuNames,
   checkUpdates,
   clickDisabled,
+  commandRoutes,
+  commandTypeOf,
   createRecord,
   createTask,
   enterWorkbench,
@@ -49,13 +51,12 @@ const status = (page: Page) => page.getByTestId('admin-status-bar').getByTestId(
 /** 模板默认收起的顶栏部件（D-26）。 */
 const hiddenWidgets = ['language', 'timezone', 'theme', 'fullscreen', 'refresh', 'lock'];
 
-/** 记下页面发出的上传与下载版本命令（只看命令入口的 POST）。 */
+/** 记下页面发出的命令的类型（上传等），按发出顺序。 */
 function commandLog(page: Page) {
   const commands: string[] = [];
   const listen = (request: Request) => {
-    if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-    const body = request.postDataJSON() as { type?: string } | null;
-    if (body?.type) commands.push(body.type);
+    const type = commandTypeOf(request);
+    if (type) commands.push(type);
   };
   page.on('request', listen);
   return commands;
@@ -298,9 +299,8 @@ test(
       release = resolve;
     });
     let uploads = 0;
-    await page.route('**/commands', async route => {
-      const body = route.request().postDataJSON() as { type?: string } | null;
-      if (body?.type === 'upload') {
+    await page.route(commandRoutes, async route => {
+      if (commandTypeOf(route.request()) === 'upload') {
         uploads += 1;
         await held;
       }
@@ -326,7 +326,7 @@ test(
     release();
     await expect(group(page)).toHaveAttribute('data-sync-round', String(Number(round) + 1), { timeout: 30_000 });
     await expect(action(page)).not.toHaveAttribute('aria-busy', 'true');
-    await page.unroute('**/commands');
+    await page.unroute(commandRoutes);
   }
 );
 

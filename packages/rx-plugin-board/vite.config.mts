@@ -95,6 +95,9 @@ export default defineConfig(() => ({
     name: 'rx-plugin-board',
     watch: false,
     globals: true,
+    // 与其余包同一口径：看板用例多是真库集成，全量并行跑（发布前置的 test-packages）时 5 秒默认上限不够
+    testTimeout: process.env.CI ? 120000 : 30000,
+    hookTimeout: process.env.CI ? 120000 : 30000,
     fileParallelism: false,
     ...(isBrowserTest ?
       {

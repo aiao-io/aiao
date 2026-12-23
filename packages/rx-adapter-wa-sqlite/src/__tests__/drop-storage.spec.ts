@@ -144,4 +144,29 @@ describe('AiaoRxAdapterWaSqlite.dropStorage', () => {
     expect(pool.canDropStorage()).toBe(false);
     await expect(pool.dropStorage()).rejects.toThrow(/不支持删除存储/);
   });
+
+  // US-243：判断与删除用同一套位置推导，删不掉的 VFS 也判断不了
+  it('inspectStorage：IDBMirrorVFS 按路径看共用库里的记录；OPFS 看库文件；AccessHandlePoolVFS 报不支持', async () => {
+    const name = `inspect-mirror-${crypto.randomUUID().slice(0, 8)}`;
+    const mirror = await createDatabase('IDBMirrorVFS', name);
+    await mirror.database.disconnectAll();
+    expect(await mirror.adapter.inspectStorage()).toBe('empty');
+    await mirror.adapter.dropStorage();
+    expect(await mirror.adapter.inspectStorage()).toBe('missing');
+
+    const instance = new AiaoRx({
+      dbName: `inspect-opfs-${crypto.randomUUID().slice(0, 8)}`,
+      entities: [],
+      sync: { local: { adapter: 'wa-sqlite' }, type: SyncType.None }
+    });
+    const opfs = new AiaoRxAdapterWaSqlite(instance, { vfs: 'OPFSCoopSyncVFS' });
+    expect(await opfs.inspectStorage()).toBe('missing');
+    const root = await navigator.storage.getDirectory();
+    await expect(root.getFileHandle(`${instance.config.dbName}.sqlite`)).rejects.toMatchObject({
+      name: 'NotFoundError'
+    });
+
+    const pool = new AiaoRxAdapterWaSqlite(instance, { vfs: 'AccessHandlePoolVFS' });
+    await expect(pool.inspectStorage()).rejects.toThrow(/不支持判断存储/);
+  });
 });

@@ -103,6 +103,7 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('实时变更通知（US-225）'
       'entity',
       'entityId',
       'namespace',
+      'transactionId',
       'type'
     ]);
     expect(notice).toMatchObject({ entity: 'Todo', type: 'INSERT', branchId: 'main' });

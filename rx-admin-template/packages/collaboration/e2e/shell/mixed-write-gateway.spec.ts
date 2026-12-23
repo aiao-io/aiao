@@ -6,6 +6,9 @@ import { diffRecords } from '../../src/changes.js';
 import type { Records } from '../../src/model.js';
 import { fixtures, roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
 import { exchangeCommit } from '../support/api.js';
+import { bearerFetch, memberCall } from '../support/members.js';
+import { isTeamCommand, teamCall, tokenCaller } from '../support/team-commands.js';
+import type { StackKeys } from '../support/types.js';
 
 /**
  * 混合写入（ADMIN-EPIC-011）各故事里「绕过界面」的验收：在全栈用例的一次性栈上，以真实账号经网关直接请求 PostgREST
@@ -123,17 +126,50 @@ async function unverify(request: APIRequestContext, account: Account) {
   expect(response.ok(), await response.text()).toBe(true);
 }
 
-/** 经命令入口提交一条协作命令（与浏览器同一条写路径），期望成功。 */
-async function command(
-  request: APIRequestContext,
+/**
+ * 以成员的会话调平台的成员与邀请命令（ADMIN-US-290 阶段 M 起成员动作不经命令入口，见支持层 {@link memberCall}），期望成功。
+ * 用例文件里的这处传输助手改动按 D-43 第 7 项获批。
+ */
+async function memberCommand(
+  fixture: RoleFixture,
   actor: Session,
   workspace: RoleSpace,
   body: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  const response = await request.post(
+  const result = await memberCall(bearerFetch(actor.token), fixture, workspace.teamId, body);
+  expect(result.status, `${String(body['type'])}: ${JSON.stringify(result.body)}`).toBe(200);
+  return result.body;
+}
+
+/**
+ * 发一条协作命令：走平台的十三种（ADMIN-US-290 阶段 E2）经支持层的 {@link teamCall} 发到平台的团队路由，其余发到命令入口；交回状态与正文
+ * 的读法相同。
+ */
+async function sendCommand(
+  request: APIRequestContext,
+  actor: Session,
+  workspace: RoleSpace & StackKeys,
+  body: Record<string, unknown>
+): Promise<{ status(): number; text(): Promise<string> }> {
+  const data = { ...body, operationId: randomUUID() };
+  if (isTeamCommand(body)) {
+    const reply = await teamCall(tokenCaller(request, actor.token, workspace), workspace, data);
+    return { status: () => reply.status, text: async () => JSON.stringify(reply.body) };
+  }
+  return request.post(
     `/collaboration-api/workspaces/${encodeURIComponent(workspace.teamId)}/${encodeURIComponent(workspace.appId)}/commands`,
-    { headers: { authorization: `Bearer ${actor.token}` }, data: { ...body, operationId: randomUUID() } }
+    { headers: { authorization: `Bearer ${actor.token}` }, data }
   );
+}
+
+/** 提交一条协作命令（与浏览器同一条写路径），期望成功。 */
+async function command(
+  request: APIRequestContext,
+  actor: Session,
+  workspace: RoleSpace & StackKeys,
+  body: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const response = await sendCommand(request, actor, workspace, body);
   const text = await response.text();
   expect(response.status(), `${String(body['type'])}: ${text}`).toBe(200);
   return JSON.parse(text) as Record<string, unknown>;
@@ -148,7 +184,8 @@ async function mergeCatalog(
   before: Records,
   after: Records
 ) {
-  const workbench = fixture.workbench;
+  const { supabaseUrl, supabaseKey } = fixture;
+  const workbench = { ...fixture.workbench, supabaseUrl, supabaseKey };
   const [{ head }] = await gateway.rows<{ head: string }>(
     admin,
     `admin_workspaces?team_id=eq.${workbench.teamId}&app_id=eq.${workbench.appId}&select=head`
@@ -336,7 +373,7 @@ async function logTypes(gateway: Gateway, who: Caller, entity: string, bucket: s
     .map(row => row.type);
 }
 
-/** 工作台的只读投影与主干记录表（含成员与邀请），访客与非成员都读不到任何一行。 */
+/** 工作台的只读投影与平台的分支头投影（含成员与邀请），访客与非成员都读不到任何一行。 */
 const workbenchRelations = [
   'admin_workspaces',
   'admin_members',
@@ -353,8 +390,7 @@ const workbenchRelations = [
   'admin_schemas',
   'admin_task_comparisons',
   'admin_audit_events',
-  'shared_records',
-  'admin_shared',
+  'rx_team_refs',
   'admin_audit',
   'admin_changes',
   'admin_workspace_versions'
@@ -460,7 +496,7 @@ test(
     ])
       expectNone(await gateway.rest(visitor, `${relation}?select=*&limit=20`), visitor, `访客读 ${relation}`);
     for (const path of [
-      `shared_records?record_id=in.(${shop.lamp.id},${shop.sample.id})`,
+      `rpc/rx_team_commit_page?p_team_id=${workbench.teamId}&p_app_id=${workbench.appId}&p_ref=shared`,
       `admin_orders?id=in.(${member.id},${customerOrder})`,
       `admin_order_items?orderId=eq.${member.id}`,
       `storefront_cart_items?userId=eq.${alice.id}`,
@@ -578,7 +614,8 @@ test(
     ] as const)
       await expectBucketDenied(gateway, who, 'AdminOrder', workbench, label);
 
-    // 三名成员：另得到这个工作台的分区，授权函数交出工作台与自己的权限（角色预设），拉得到工作台分区
+    // 三名成员：另得到这个工作台的分区，授权函数交出工作台与自己的权限（角色预设），拉得到工作台分区。ADMIN-US-290 阶段 A 起授权函数
+    // 另交出团队的作用域 team:<团队>（读成员表的镜像，平台的团队读取认它，不是日志同步的分区），权限与工作台相同
     for (const [role, who] of [
       ['admin', admin],
       ['editor', editor],
@@ -586,6 +623,7 @@ test(
     ] as const) {
       expect(await bucketsOf(who), `${role} 的分区`).toEqual(['public', userBucket(who), workbench]);
       expect(await grantsOf(gateway, who), `${role} 的授权`).toEqual([
+        { scope: `team:${fixture.workbench.teamId}`, permissions: fixture.permissions[role] },
         { scope: workbench, permissions: fixture.permissions[role] },
         own(who)
       ]);
@@ -1018,8 +1056,9 @@ test(
 );
 
 /**
- * 以 p_team_id、p_app_id 开头、登录角色可执行的读取函数，与它们其余的参数（与 `src/server/read-policy.integration.spec.ts` 在数据库层逐个
- * 调用的同一组：其余参数取空值，翻页的取 50 条）。迁移新增这类函数时补进这里。
+ * 以 p_team_id、p_app_id 开头、登录角色可执行的读取函数，与它们其余的参数：`admin_*` 是 `src/server/read-policy.integration.spec.ts` 在
+ * 数据库层逐个调用的同一组，另加平台的版本下载 `rx_team_commit_page()`。其余参数取空值，翻页的取 50 条。迁移新增这类函数时补进这里，
+ * 删掉函数的那次改动同时删掉对应的一行。
  */
 const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   [
@@ -1029,7 +1068,6 @@ const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   ['admin_branch_overview', { p_task_ids: null }],
   ['admin_commit_change_counts', { p_commit_ids: null }],
   ['admin_commit_changes', { p_commit_ids: null, p_record_ids: null }],
-  ['admin_commit_exchange', { p_ref: null, p_known: null, p_limit: 50 }],
   ['admin_commit_history', { p_from: null, p_until: null, p_limit: 50 }],
   ['admin_commit_lineage', { p_id: null }],
   ['admin_commit_path_page', { p_from: null, p_until: null, p_limit: 50 }],
@@ -1038,7 +1076,8 @@ const readFunctions: readonly (readonly [string, Record<string, unknown>])[] = [
   ['admin_pr_page', { p_before: null, p_limit: 50, p_author_id: null }],
   ['admin_review_inbox', {}],
   ['admin_shared_records', { p_record_ids: null }],
-  ['admin_task_page', { p_owner_id: null, p_before: null, p_limit: 50 }]
+  ['admin_task_page', { p_owner_id: null, p_before: null, p_limit: 50 }],
+  ['rx_team_commit_page', { p_ref: null, p_after: null, p_limit: 50 }]
 ];
 /** 一个人对工作台的整套读面：主干记录、每个 admin_* 投影与每个读取函数，各取状态码与正文。 */
 async function readSurface(gateway: Gateway, who: Session, workbench: RoleSpace) {
@@ -1052,6 +1091,18 @@ async function readSurface(gateway: Gateway, who: Session, workbench: RoleSpace)
       ...args
     });
   return surface;
+}
+/** 成员经平台的版本下载读到的主干记录：主干各版本的变更单元改到的记录标识。 */
+async function trunkRecords(gateway: Gateway, member: Session, workbench: RoleSpace): Promise<{ record_id: string }[]> {
+  const reply = await gateway.rpc(member, 'rx_team_commit_page', {
+    p_team_id: workbench.teamId,
+    p_app_id: workbench.appId,
+    p_ref: 'shared',
+    p_after: null,
+    p_limit: 50
+  });
+  const { commits } = reply.body as { commits: { units: { entityId: string }[] }[] };
+  return commits.flatMap(({ units }) => units).map(({ entityId }) => ({ record_id: entityId }));
 }
 const outcomes = (surface: Record<string, Reply>) =>
   Object.fromEntries(
@@ -1157,7 +1208,7 @@ test(
       admin,
       `admin_members?${where}&user_id=eq.${holder.id}&select=generation`
     );
-    await command(request, admin, workbench, {
+    await memberCommand(fixture, admin, workbench, {
       type: 'member',
       userId: holder.id,
       permissions: ['read', 'edit', 'comment', 'review', 'merge', 'manage'],
@@ -1184,7 +1235,7 @@ test(
       expect([reply.status, reply.body], reply.text).toEqual([200, []]);
     }
     // 订阅工作台的私有频道：两人都被拒
-    const topic = `collab:${workbench.teamId}:${workbench.appId}`;
+    const topic = `rx:team:${workbench.teamId}`;
     expect(await joinChannel(fixture, holder.token, topic), '邮箱未验证的成员订阅').toBe('CHANNEL_ERROR');
     expect(await joinChannel(fixture, outsider.token, topic), '登录的非成员订阅').toBe('CHANNEL_ERROR');
 
@@ -1194,7 +1245,7 @@ test(
       ['编辑者', editor],
       ['只读成员', viewer]
     ] as const) {
-      const shared = await gateway.rows<{ record_id: string }>(member, `shared_records?${where}&select=record_id`);
+      const shared = await trunkRecords(gateway, member, workbench);
       expect(
         shared.map(row => row.record_id),
         label
@@ -1374,6 +1425,7 @@ test(
           'entity',
           'entityId',
           'namespace',
+          'transactionId',
           'type'
         ]);
         expect(notice).toMatchObject({ namespace: 'public', entity: 'PublishedCatalogItem', bucket: 'public' });

@@ -343,7 +343,8 @@ BEGIN
                 'branchId', numbered."branchId",
                 'clientId', numbered."clientId",
                 'createdAt', numbered."createdAt",
-                'bucket', numbered.bucket
+                'bucket', numbered.bucket,
+                'transactionId', numbered."transactionId"
             )
             ORDER BY numbered.id
         ),
@@ -507,7 +508,8 @@ AS $$
         ) AS ids
     ) AS excluded
     CROSS JOIN LATERAL (
-        SELECT pg_catalog.count(*)::integer AS count
+        -- 按记录数（US-226）：同一客户端事务的日志算一条，不在事务里的各算一条
+        SELECT pg_catalog.count(DISTINCT COALESCE(change."transactionId"::text, change.id::text))::integer AS count
         FROM public.rx_change AS change
         WHERE change.namespace = probe.item->>'namespace'
           AND change.entity = probe.item->>'entity'

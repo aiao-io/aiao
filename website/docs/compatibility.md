@@ -48,6 +48,9 @@
 | Angular | `@aiao/rx-plugin-tree-angular`         | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
 | React   | `@aiao/rx-plugin-tree-react`           | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
 | Vue     | `@aiao/rx-plugin-tree-vue`             | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
+| Angular | `@aiao/rx-plugin-team-angular`         | `@angular/core ^22.3.3`                                                                                                                   | `^7.8.2` |
+| React   | `@aiao/rx-plugin-team-react`           | `react ^19.3.0`                                                                                                                           | `^7.8.2` |
+| Vue     | `@aiao/rx-plugin-team-vue`             | `vue ^3.5.43`                                                                                                                             | `^7.8.2` |
 | Angular | `@aiao/code-editor-angular`            | `@angular/common ^22.3.3`、`@angular/core ^22.3.3`、`@angular/forms ^22.3.3`、`@angular/platform-browser ^22.3.3`                         | —        |
 | React   | `@aiao/code-editor-react`              | `react ^19.3.0`、`react-dom ^19.3.0`                                                                                                      | —        |
 | Vue     | `@aiao/code-editor-vue`                | `vue ^3.5.43`                                                                                                                             | —        |

@@ -12,6 +12,8 @@ import {
   crudIntegrationSuite,
   customPrimaryKeySuite,
   entityAccessRulesSuite,
+  grantTakenTimeSuite,
+  identityDataRemovalSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
@@ -20,6 +22,8 @@ import {
   sqliteClientBatchTimeoutSuite,
   sqliteClientSuite,
   sqliteRepositorySuite,
+  storageInspectionSuite,
+  storageUsageSuite,
   systemSchemaMigrationSuite,
   tableIndexSuite,
   transactionSqliteResultSuite,
@@ -53,9 +57,15 @@ relationIntegrationSuite(waSqliteFactory);
 menuIntegrationSuite(waSqliteFactory);
 cascadeMutationSuite(waSqliteFactory);
 entityAccessRulesSuite(waSqliteFactory);
+grantTakenTimeSuite(waSqliteFactory);
 treeIntegrationSuite(waSqliteFactory);
 
 // 版本管理套件。
 versionBranchSuite(waSqliteFactory);
 undoRedoSuite(waSqliteFactory);
 worktreeTableSetSuite(waSqliteFactory);
+
+// 本机存储套件（US-042 / US-242 / US-243）。
+storageUsageSuite(waSqliteFactory);
+storageInspectionSuite(waSqliteFactory);
+identityDataRemovalSuite(waSqliteFactory);

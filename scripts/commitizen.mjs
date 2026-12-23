@@ -14,6 +14,10 @@ const scopes = [
   { value: 'aiao',                        name: 'aiao:                           框架变更' },
   { value: 'website',                     name: 'website:                        website 变更' },
   { value: 'utils',                       name: 'utils:                          utils 变更' },
+  { value: 'error-reporting',             name: 'error-reporting:                error-reporting 变更' },
+  { value: 'supabase-dev',                name: 'supabase-dev:                   supabase-dev 变更' },
+  { value: 'supabase-jwt',                name: 'supabase-jwt:                   supabase-jwt 变更' },
+  { value: 'supabase-sql',                name: 'supabase-sql:                   supabase-sql 变更' },
   { value: 'code-editor',                 name: 'code-editor:                    code-editor 变更' },
   { value: 'i18n',                        name: 'i18n:                            i18n 变更' },
   { value: 'rx',                          name: 'rx:                             rx 变更' },
@@ -35,6 +39,7 @@ const scopes = [
   { value: 'rx-plugin-replay',          name: 'rx-plugin-replay:             rx-plugin-replay 变更' },
   { value: 'rx-plugin-search',          name: 'rx-plugin-search:             rx-plugin-search 变更' },
   { value: 'rx-plugin-storage',         name: 'rx-plugin-storage:            rx-plugin-storage 变更' },
+  { value: 'rx-plugin-team',            name: 'rx-plugin-team:               rx-plugin-team 变更' },
   { value: 'rx-plugin-workspace',       name: 'rx-plugin-workspace:          rx-plugin-workspace 变更' },
   { value: 'rx-taro',                   name: 'rx-taro:                      rx-taro 变更' },
 ];

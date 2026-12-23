@@ -83,6 +83,17 @@ describe('拉取结果摘要（ADMIN-US-230 AC#2、AC#11）', () => {
     expect(summarizePull(commits.slice(2), 's3', 'm1').versions.map(version => version.id)).toEqual(['s3', 's2']);
   });
 
+  it('下载的页带的压缩合并按版本标识对上：主干版本带着它依据的合并预览，页里没给出的不带', () => {
+    const commits = [
+      commit('m1', ['m0', 'b1'], [unit('AssetCategory', 'x', 'insert')]),
+      commit('s2', ['m1'], [unit('AssetCategory', 'y', 'insert')], { message: 'Merge 调价', authorId: 'user-merger' })
+    ];
+    const squash = { commitId: 's2', pullId: 'pr', candidateId: 'c2', sourceRef: 'tasks/t', sourceHead: 'b2' };
+    const { versions } = summarizePull(commits, 's2', 'm0', [squash]);
+    expect(versions[0].candidateId).toBe('c2');
+    expect(versions[1]).not.toHaveProperty('candidateId');
+  });
+
   it('先新增后删除的记录不计入；本机主干头就是云端头时什么都没有', () => {
     const commits = [
       commit('m1', ['m0', 'b1'], [unit('Asset', 'tmp', 'insert')]),

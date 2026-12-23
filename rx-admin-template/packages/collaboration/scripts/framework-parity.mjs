@@ -9,7 +9,7 @@
  * 完整拓扑下两组都必须有用例：各故事 AC 承诺「界面语言中文与英文各一遍」，三个 -en 项目一条都没跑（`@bilingual` 标签被批量误删、-en 项目的
  * grep 配置改坏）时，英文一遍的覆盖就静默消失了，比对必须因此失败，不能把「英文一组没有用例」当成常态放行。已部署
  * 目标（托管验收，见 `deploy/scripts/e2e-hosted.mjs`）的 Playwright 配置里没有 -en 项目，调用显式写明口径的
- * {@link compareFrameworks}。命令行入口（`e2e-own-stack.sh` 的完整入口与 CI 的三端比对）默认就要求英文一组；只跑了部分用例的本机调试
+ * {@link compareFrameworks}。命令行入口（`e2e-own-stack.mjs` 的完整入口与 CI 的三端比对）默认就要求英文一组；只跑了部分用例的本机调试
  * （`--grep`、某个不带 `@bilingual` 的新用例文件）英文项目本来就可能没有用例，用环境变量 `ADMIN_E2E_PARITY_ENGLISH=optional` 明示，
  * 取值只认 `required` / `optional`，写错直接报错。全流程一组同理：完整入口与 CI 都要求它有用例（已部署目标没有用户端，也就没有这一组），
  * 只跑了部分用例的本机调试用 `ADMIN_E2E_PARITY_FULLFLOW=optional` 明示。

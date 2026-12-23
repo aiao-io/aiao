@@ -9,9 +9,12 @@ import { firstValueFrom } from 'rxjs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Command, Identity } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
+import { entryCommands } from '../server/entry-commands.testing.js';
+import type { CommandExecutor } from '../server/local-commands.js';
 import { pgReads } from '../server/reads.testing.js';
 import { CollaborationRepository } from '../server/repository.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from '../server/test-database.testing.js';
+import { versionLabel } from './format.js';
 import { TaskLedger, type Context } from './task-ledger.js';
 import { openTeamDatabase } from './team-database.js';
 import { assetEntities } from './team-entities.testing.js';
@@ -21,26 +24,27 @@ import { memoryStorage } from './team.testing.js';
 
 /**
  * ADMIN-US-221 客户端与真实服务端之间的协议：团队库是 Node 里启用了 working-tree 的 PGlite（history + working-tree），
- * 服务端是临时 Docker PostgreSQL 上的协作仓储（经安装清单安装、专用的命令事务），下发经与浏览器同一个 `CollaborationReader`
- * 以 authenticated 角色读 `admin_commit_exchange()`。证明的是协议与提交身份：服务端接受本机提交（指纹、前像、作者都过），
+ * 服务端是临时 Docker PostgreSQL 上的协作仓储（经安装清单安装、专用的命令事务），下载经与浏览器同一个适配与平台客户端
+ * （`TeamCommitClient.download()`）以 authenticated 角色读 `rx_team_commit_page()`。证明的是协议与提交身份：服务端接受本机提交（指纹、前像、作者都过），
  * 下发的记录能原样导入，第二台设备的提交 ID、父链与作者与服务端一致。PGlite 与浏览器里 sqlite-wasm 的落库形态不同，
  * 取值形态以 e2e（真实浏览器 + sqlite-wasm）为准。
  */
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 const admin: Identity = { id: randomUUID(), email: 'team-exchange@example.test', verified: true };
 const teamId = randomUUID();
 const appId = 'assets';
 let root = '';
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
-const op = (data: Record<string, unknown>) => repository.operation(admin, teamId, appId, command(data));
+const op = (data: Record<string, unknown>) => commands.operation(admin, teamId, appId, command(data));
 const contextOf = (taskId: string): Context => ({ userId: admin.id, teamId, appId, taskId });
-/** 与浏览器同一个读取器：每页至多 `limit` 个提交（给小页时也走一遍分页）。 */
+/** 与浏览器同一条下载：每页至多 `limit` 个提交（给小页时也走一遍分页）。 */
 const download =
   (limit?: number): ExchangeDownload =>
-  (branch, known) =>
-    pgReads(pool).reader(admin).exchange({ teamId, appId, name: teamId }, branch, known, limit);
+  (branch, after) =>
+    pgReads(pool).download(admin, teamId, appId, branch, after, limit);
 const remoteTask = async (id: string) =>
   (await pgReads(pool).read(admin, teamId, appId)).tasks.find(task => task.id === id)!;
 
@@ -50,6 +54,7 @@ beforeAll(async () => {
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
   await registerUsers(db, [admin]);
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
   await repository.initialize({
     teamId,
     appId,
@@ -137,7 +142,7 @@ async function sharedRows() {
 async function upload(tasks: TeamTasks, context: Context) {
   const next = await tasks.nextUpload(context);
   if (!next) return undefined;
-  const result = await repository.operation(admin, teamId, appId, {
+  const result = await commands.operation(admin, teamId, appId, {
     type: 'upload',
     register: null,
     taskId: context.taskId,
@@ -238,6 +243,30 @@ describe('团队库与服务端交换提交（ADMIN-US-221，真实 PostgreSQL �
     const history = await pgReads(pool).readHistory(admin, teamId, appId, { branch: 'shared' });
     expect(history.commits.map(commit => commit.id)).toContain(head);
   });
+
+  it('拉取落地的压缩合并版本带着下载的页给出的合并预览标识，与历史读到的同一个，说明写「合并：〈标题〉」与合并人（ADMIN-US-275，ADMIN-US-290 阶段 E2）', async () => {
+    const { head } = await pgReads(pool).branch(admin, teamId, appId);
+    await op({ type: 'task', id: 'watching', name: 'Watching', expectedHead: head });
+    await op({ type: 'task', id: 'labelled', name: 'Labelled', expectedHead: head });
+    const tasks = await device();
+    await tasks.prepare(contextOf('watching'), await remoteTask('watching'), download());
+    const other = await device();
+    await other.prepare(contextOf('labelled'), await remoteTask('labelled'), download());
+    await create(other, 'AssetCategory', { name: '显示器' });
+    await other.commit(contextOf('labelled'), '加显示器');
+    await upload(other, contextOf('labelled'));
+    const merged = await merge('labelled');
+    const { summary } = await tasks.pullMain(contextOf('watching'), download());
+    const { candidateId } = await pgReads(pool).readCommit(admin, teamId, appId, merged);
+    expect(candidateId).toEqual(expect.any(String));
+    expect(summary.versions).toEqual([expect.objectContaining({ id: merged, kind: 'normal', candidateId })]);
+    expect(versionLabel(summary.versions[0], [admin])).toMatchObject({
+      merged: true,
+      text: '合并：labelled',
+      role: '合并人',
+      person: admin.email
+    });
+  });
 });
 
 describe('本机副本自检：真实库上的前像不符（ADMIN-US-236 AC#3）', () => {
@@ -276,8 +305,8 @@ describe('本机副本自检：真实库上的前像不符（ADMIN-US-236 AC#3�
     const before = await businessRows(tasks);
     const branchId = await tasks.database!.currentBranch();
     const merged = await merge('rename');
-    const tampered: ExchangeDownload = async (branch, known) => {
-      const page = await download()(branch, known);
+    const tampered: ExchangeDownload = async (branch, after) => {
+      const page = await download()(branch, after);
       return { ...page, commits: page.commits.map(otherBefore) };
     };
     const scope = { userId: admin.id, teamId, appId };

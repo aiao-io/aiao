@@ -1,5 +1,5 @@
 /**
- * 合并条件：一份规则，两处使用（ADMIN-US-263 步骤一，AC#2）。服务端的合并校验（`server/governance.ts` 的 `mergeGuards()`）按这份有序列表里
+ * 合并条件：一份规则，两处使用（ADMIN-US-263 步骤一，AC#2）。服务端的合并校验（`server/team-rules.ts` 的 `mergeGuards()`）按这份有序列表里
  * 第一项未满足的条件拒绝，浏览器的合并条件清单与「合并到主干」的停用原因用同一份列表画，两边报的永远是同一项。
  *
  * @remarks

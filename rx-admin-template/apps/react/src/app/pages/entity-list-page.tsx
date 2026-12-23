@@ -118,15 +118,6 @@ export default function EntityListPage() {
           {t('space.recordListExpired')}
         </p>
       )}
-      {readonly && (
-        <p
-          className='alert alert-info alert-soft text-base-content mx-4 mt-2 text-sm'
-          role='status'
-          data-testid='space-entity-readonly'
-        >
-          {t('space.entityReadonly', { role: t(`collaboration.${roleLabel(readonly)}`) })}
-        </p>
-      )}
       {space && readonly && <ReadonlyEmptyState entity={found} here={space} />}
       <EntityList
         key={`${namespace}/${name}?${initialFilter ?? ''}`}
@@ -135,6 +126,10 @@ export default function EntityListPage() {
         initialFilter={initialFilter}
         fixedQuery={records.kind === 'list' ? records.filter : undefined}
         onDirtyChange={setDirty}
+        readOnly={readonly !== null && readonly !== undefined}
+        readOnlyReason={
+          readonly ? t('space.entityReadonly', { role: t(`collaboration.${roleLabel(readonly)}`) }) : undefined
+        }
         relationFieldAction={namespace === 'assets' && name === 'Asset' ? renderAssetCategoryAction : undefined}
       />
     </div>

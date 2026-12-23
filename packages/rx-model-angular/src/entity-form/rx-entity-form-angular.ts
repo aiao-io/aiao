@@ -2,7 +2,9 @@ import {
   cloneStructured,
   dateFieldDisplay,
   structuralEqual,
+  type EntityFormController,
   type EntityFormData,
+  type EntityFormSnapshot,
   type FormFieldChangeEvent,
   type FormFieldConfig,
   type FormFieldValidationError,
@@ -12,7 +14,16 @@ import {
   type RelationFieldActionContext
 } from '@aiao/rx-model';
 import { JsonPipe, NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, input, output, type TemplateRef } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  input,
+  output,
+  signal,
+  type TemplateRef
+} from '@angular/core';
 import { LucideCheck } from '@lucide/angular';
 import { Button } from '@ui-sdk/angular/button';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/angular/checkbox';
@@ -316,6 +327,16 @@ let nextFormId = 0;
 export class EntityFormComponent {
   readonly #modelBinding = useModelI18n();
   #lastInputData: EntityFormData | undefined;
+  /** 宿主控制器每发布一次递增，带动快照重读。 */
+  readonly #hostedVersion = signal(0);
+  /** 实际使用的控制器：宿主传入的优先，否则用自建的。 */
+  readonly #active = computed(() => this.controller() ?? this.formBinding.controller);
+  readonly #snapshot = computed<EntityFormSnapshot>(() => {
+    const hosted = this.controller();
+    if (!hosted) return this.formBinding.snapshot();
+    this.#hostedVersion();
+    return hosted.snapshot;
+  });
   protected readonly formId = `rx-entity-form-${nextFormId++}`;
   /** 日期字段的显示方式（纯日期 / 纯时间 / 日期时间） */
   protected readonly dateFieldDisplay = dateFieldDisplay;
@@ -334,6 +355,14 @@ export class EntityFormComponent {
   readonly showActions = input(true);
   /** 保存按钮不可用（如写入冲突还有字段待选，US-547）；为真时回车也不提交 */
   readonly submitDisabled = input(false);
+  /**
+   * 宿主的表单控制器（如详情控制器的 `form`）：传入时表单的数据与草稿都在它里面，自建的控制器闲置。
+   *
+   * @remarks
+   * `data` 不再同步，由控制器的持有方经 `setData` / `setEntity` 维护；字段、模式与关系候选照常同步进它。
+   * 控制器归宿主所有，组件销毁时只退订、不释放。React / Vue 端同名输入。
+   */
+  readonly controller = input<EntityFormController>();
 
   readonly fieldChanged = output<FormFieldChangeEvent>();
   readonly formSubmitted = output<EntityFormData>();
@@ -342,19 +371,25 @@ export class EntityFormComponent {
 
   /** 输入 signal 在组件实例化后才可读取，因此先建立空控制器，再由 effect 同步真实输入。 */
   readonly formBinding = injectEntityForm({ fields: [], data: {}, mode: 'view', i18n: this.#modelBinding.runtime });
+  readonly hostedSubscription = effect(onCleanup => {
+    const hosted = this.controller();
+    if (!hosted) return;
+    onCleanup(hosted.subscribe(() => this.#hostedVersion.update(version => version + 1)));
+  });
   readonly formInputSync = effect(() => {
-    const controller = this.formBinding.controller;
+    const controller = this.#active();
     controller.setFields(this.fields());
     controller.setMode(this.mode());
     controller.setRelatedEntityProvider(this.relatedEntityProvider());
+    if (this.controller()) return;
     const data = this.data();
     if (!structuralEqual(data, this.#lastInputData)) {
       controller.setData(data);
       this.#lastInputData = cloneStructured(data);
     }
   });
-  readonly initialData = computed(() => this.formBinding.snapshot().initialData);
-  readonly formData = computed(() => this.formBinding.snapshot().data);
+  readonly initialData = computed(() => this.#snapshot().initialData);
+  readonly formData = computed(() => this.#snapshot().data);
 
   readonly editableFields = computed(() => {
     return this.fields().filter(f => !f.hidden);
@@ -366,19 +401,16 @@ export class EntityFormComponent {
   readonly relatedItemsMap = computed(
     () =>
       new Map(
-        this.formBinding
-          .snapshot()
-          .fieldStates.flatMap(({ config, relatedItems }) =>
-            relatedItems ? [[config.field, relatedItems] as const] : []
-          )
+        this.#snapshot().fieldStates.flatMap(({ config, relatedItems }) =>
+          relatedItems ? [[config.field, relatedItems] as const] : []
+        )
       )
   );
 
   readonly displayValueMap = computed(
     () =>
       new Map(
-        this.formBinding
-          .snapshot()
+        this.#snapshot()
           .fieldStates.filter(field => this.isReadonly() || field.readonly)
           .map(field => [field.config.field, field.displayValue])
       )
@@ -389,7 +421,7 @@ export class EntityFormComponent {
   }
   /** 解析失败的输入随即作废：错误只经 validationErrors 报告，提交仍按最近合法值校验（已发布语义）。 */
   onFieldChange(field: FormFieldConfig, rawValue: unknown): void {
-    const controller = this.formBinding.controller;
+    const controller = this.#active();
     const result = controller.setField(field.field, rawValue);
     if (result.ok) {
       this.fieldChanged.emit(result.event);
@@ -401,13 +433,13 @@ export class EntityFormComponent {
 
   onSubmit(): void {
     if (this.submitDisabled()) return;
-    const result = this.formBinding.controller.submit();
+    const result = this.#active().submit();
     if (!result.valid) this.validationErrors.emit(result.result);
     else this.formSubmitted.emit(result.data);
   }
 
   onCancel(): void {
-    this.formBinding.controller.cancel();
+    this.#active().cancel();
     this.formCancelled.emit();
   }
 

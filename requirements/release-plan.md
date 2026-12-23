@@ -7,7 +7,8 @@
 - 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
-- `migration-release.json` 是 0.0.30 的声明，下一次发布时整份改写（不抬系统常量即为 `normal`，`bridge` 置 `null`）。
+- `migration-release.json` 是 0.0.30 的声明，下一次发布时整份改写（不抬系统常量即为 `normal`，`bridge.tag` 与 `bridge.version` 置 `null`）。
+- 下一次发布是 `0.0.31`：8 个新包首发，不抬系统常量，范围与前置见[下一次发布](#下一次发布0031-新包首发)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
 - 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口；替身 registry 上已验收拒绝路径与重建，两条入口对替身的真实发包（US-603 AC#5）待跑。
 
@@ -46,7 +47,7 @@
 0.0.28 留下的进行中恢复会话必须在升级前用旧版本 `discard()` 掉：它们的条目不是相对 HEAD 的差异，新版本照着回写会退到别处。
 说明与迁移步骤见旧仓库 0.0.29 的 CHANGELOG 与 [working-tree-discard-restore](../website/docs/migration/working-tree-discard-restore.md)。
 
-## 本次发布：0.0.30 改名发布（schema 9→10）
+## 已发布：0.0.30 改名发布（schema 9→10）
 
 | 字段                                          | 取值                                                                                         |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -63,6 +64,48 @@
 `preVersionCommand` 会先构建；没有输出版本号时，不能把构建失败误判为没有可发布变更。
 
 CHANGELOG 从 0.0.30 重新起头，0.0.30 一节由 owner 手写定稿（改名与 schema 9→10 的破坏性变更）。之后自动生成的结果须人工复核：规范提交标题不保证所有破坏性 API 变化都已被正确分类。
+
+## 下一次发布：0.0.31 新包首发
+
+执行人是 owner，发布时点由 owner 决定。这一版不抬系统常量，是 `normal` 发布。
+
+| 字段                                                 | 取值                                                                    |
+| ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| `release.kind`                                       | `normal`                                                                |
+| `release.version`                                    | `0.0.31`，以 `pnpm nx release version --dry-run` 的实际输出为准         |
+| `release.systemSchemaUpgrade` / `changeCodecUpgrade` | `false` / `false`（schema 10、codec 1，与 `v0.0.30` 相同）              |
+| `bridge.tag` / `bridge.version`                      | `null` / `null`（门禁要求 `bridge` 仍是对象，两个字段置空）             |
+| `oldBundlePolicy`                                    | 沿用 0.0.30 的 `force-update` / `0.0.30` / `true`，这一版不新增隔离要求 |
+
+系统常量用 `git show v0.0.30:packages/rx/src/system/migration.ts` 与当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 比对；发布前抬过其中任何一个，这一版就改按 `migration` 声明，本节作废重写。
+
+### 范围
+
+首发 8 个包，npm 上还没有它们（`npm view <包名> version` 返回 404），其余 65 个包随版本号一起发：
+
+| 包                                                                 | 来源故事                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------ |
+| `@aiao/rx-plugin-team`、`@aiao/rx-plugin-team-{angular,react,vue}` | epic-017：US-239、US-321、US-322、US-334～US-343 |
+| `@aiao/supabase-jwt`                                               | US-913                                           |
+| `@aiao/error-reporting`                                            | US-914                                           |
+| `@aiao/supabase-sql`                                               | US-915                                           |
+| `@aiao/supabase-dev`                                               | US-916                                           |
+
+这些故事的 AC 验的是工作区源码与仓内消费，没有一条承诺发布动作；发布由本节承接，故事 Done 不代表包已上 npm。
+
+### 前置
+
+1. 待发布内容已合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
+2. CHANGELOG 的 0.0.31 一节已定稿，起点见[发布说明的起点](#发布说明的起点)。
+3. `migration-release.json` 按上表改写，按[执行顺序](#执行顺序)走完，含 `pnpm run release:preflight`。
+4. registry 可读后逐包核对 73 个包的版本，再把 `package-graph.json` 的 `release` 切到 `v0.0.31`。
+
+### 发布说明的起点
+
+`requirements/api-baseline/` 相对 `v0.0.30` 没有移除任何导出，只有新增：逐入口比对两端基线里的导出名，`v0.0.30` 有的 HEAD 都有。
+`git diff --numstat v0.0.30 HEAD -- requirements/api-baseline` 在 `rx-model-{angular,react,vue}.json` 上各报 4 行删除，那是同一条导出在文件里换了位置，不是移除；按行数判断会误报破坏性变更。
+
+基线只记录导出名的增删，看不出签名与行为变化。发布说明里有没有破坏性变更，由 owner 在定稿 CHANGELOG 的 0.0.31 一节时按区间内的提交复核。
 
 ## 包组合知识随发布更新（US-602）
 

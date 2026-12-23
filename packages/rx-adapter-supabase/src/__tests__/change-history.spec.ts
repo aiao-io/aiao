@@ -98,10 +98,10 @@ describe.skipIf(!SUPABASE_URL || !SUPABASE_KEY)('远端变更历史（US-229）'
     ]);
     expect(tenantError, 'demo_tenants 缺失：先用 nx run rx-adapter-supabase:test-env 初始化测试栈').toBeNull();
     const { error: memberError } = await service.from('demo_tenant_members').insert([
-      { user_id: alice, tenant_id: tenantA, permissions: EDITOR },
-      { user_id: bob, tenant_id: tenantB, permissions: EDITOR },
-      { user_id: dave, tenant_id: tenantA, permissions: EDITOR },
-      { user_id: dave, tenant_id: tenantB, permissions: EDITOR }
+      { user_id: alice, tenant_id: tenantA, permissions: EDITOR, generation: 1, active: true },
+      { user_id: bob, tenant_id: tenantB, permissions: EDITOR, generation: 1, active: true },
+      { user_id: dave, tenant_id: tenantA, permissions: EDITOR, generation: 1, active: true },
+      { user_id: dave, tenant_id: tenantB, permissions: EDITOR, generation: 1, active: true }
     ]);
     expect(memberError).toBeNull();
   });

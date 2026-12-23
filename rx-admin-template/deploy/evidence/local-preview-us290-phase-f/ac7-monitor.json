@@ -1,0 +1,97 @@
+{
+  "at": "2026-12-22T13:04:41.411Z",
+  "checks": {
+    "returns500Internal": true,
+    "responseHasNoDetails": true,
+    "collectorReceived": true,
+    "logSinkReceived": true,
+    "releaseAndPath": true,
+    "redactedPlaceholders": true,
+    "noSensitiveValues": true,
+    "memberFaultsRefusedDefinitely": true,
+    "memberFaultsLogged": true,
+    "memberLogsHaveNoSensitiveValues": true,
+    "healthHasNoSecrets": true,
+    "healthOk": true,
+    "databaseOutageReported": true,
+    "authOutageReported": true,
+    "recovered": true
+  },
+  "collector": {
+    "entry": "edge",
+    "source": "request",
+    "code": "P0001"
+  },
+  "fault": {
+    "status": 500,
+    "error": "internal"
+  },
+  "functions": "r20261222-123859-fd269ac",
+  "health": {
+    "direct": {
+      "status": 200,
+      "state": "ok",
+      "database": "ok",
+      "auth": "ok"
+    },
+    "viaSites": {
+      "react": {
+        "status": 200,
+        "state": "ok",
+        "database": "ok",
+        "auth": "ok"
+      },
+      "angular": {
+        "status": 200,
+        "state": "ok",
+        "database": "ok",
+        "auth": "ok"
+      },
+      "vue": {
+        "status": 200,
+        "state": "ok",
+        "database": "ok",
+        "auth": "ok"
+      }
+    },
+    "leaked": []
+  },
+  "kind": "monitor",
+  "leaked": [],
+  "logs": {
+    "lines": 1
+  },
+  "memberFaults": {
+    "invite": {
+      "status": 400,
+      "code": "P0001"
+    },
+    "decline": {
+      "status": 400,
+      "code": "P0001"
+    }
+  },
+  "memberLogs": {
+    "databaseFaults": 2,
+    "restLines": 1
+  },
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "outages": {
+    "database": {
+      "state": "unavailable",
+      "database": "unavailable",
+      "auth": "ok"
+    },
+    "auth": {
+      "state": "unavailable",
+      "database": "ok",
+      "auth": "unavailable"
+    },
+    "recovered": {
+      "state": "ok",
+      "database": "ok",
+      "auth": "ok"
+    }
+  },
+  "release": "r20261222-123859-fd269ac"
+}

@@ -4,16 +4,24 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { permissions, type Command, type Identity, type Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import { asMember, inviteLifetime, joinTeam } from './team-members.testing.js';
+import { teamTables } from './team-tables.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-279：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
  *
  * 投影以属主身份读 `admin_private` 的表，其中大半按 PostgreSQL 的规则可以直接更新；原先挡住写入的只有迁移里的 `REVOKE`。
  * 这里先模拟一次误授权（与平台系统表脚本末尾相同的整库 `GRANT ALL`），再以只读成员与访客的身份逐个视图写入：
- * 每一条都被拒写触发器以权限错误拒绝，`admin_private` 与五张产品表的内容前后相同。身份按 PostgREST 的做法注入
+ * 每一条都被拒写触发器以权限错误拒绝，`admin_private` 与三张产品表的内容前后相同。身份按 PostgREST 的做法注入
  * （同 `read-projections.integration.spec.ts`），写入在自己的事务里提交，被放行的写入会真的落库。
  *
  * 数据库层的验证是 AC#1～AC#3 的补充，不替代带 PostgREST 的一次性栈上以真实账号的复验（`e2e/projection-guard.spec.ts`，入口 `rx-admin-template-fullstack-e2e:e2e:guard`）。
@@ -21,6 +29,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
 const admin = person('guard-admin');
@@ -31,10 +40,13 @@ const own = { teamId, appId: 'assets' };
 
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 const op = (actor: Identity, data: Record<string, unknown>) =>
-  repository.operation(actor, own.teamId, own.appId, command(data));
+  commands.operation(actor, own.teamId, own.appId, command(data));
 
-/** 五张开着行级安全、只有读策略的产品表：不是视图，不挂拒写触发器，由行级安全守住（AC#3）。 */
-const productTables = ['shared_records', 'admin_shared', 'admin_changes', 'admin_audit', 'admin_workspace_versions'];
+/**
+ * 三张开着行级安全、只有读策略的产品表：不是视图，不挂拒写触发器，由行级安全守住（AC#3）。ADMIN-US-290 阶段 C 起主干记录在平台的
+ * `rx_team.records`、主干头在 `rx_team.refs`，阶段 E2 起 `public` 里不再有它们的 Admin 表或视图。
+ */
+const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 /** 拒写触发器给出的原因。 */
 const readOnly = /admin projections are read-only/;
 
@@ -96,7 +108,7 @@ async function projectionViews(): Promise<string[]> {
   return rows.map(row => row.name);
 }
 
-/** `admin_private` 的全部表与五张产品表：各自的行数与内容摘要（以属主身份读，同迁移核对的数据摘要）。 */
+/** `admin_private` 的全部表与三张产品表：各自的行数与内容摘要（以属主身份读，同迁移核对的数据摘要）。 */
 async function dataDigest(): Promise<Record<string, { rows: number; md5: string }>> {
   const { rows: tables } = await pool.query<{ schema: string; name: string }>(
     `SELECT n.nspname AS schema, c.relname AS name FROM pg_catalog.pg_class c
@@ -154,27 +166,24 @@ beforeAll(async () => {
   // 授权函数按 GoTrue 维护的邮箱验证列判定：临时库没有 GoTrue，这里登记每个人（同 caller-grants 的集成用例）
   await registerUsers(db, [admin, reader, reviewer]);
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
   // AC#4 的数据库层部分：下面整条协作链路都经引擎以专用角色写私有表，跑在已加固的库上
   await repository.initialize({ ...own, name: 'Guard', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   await op(admin, { type: 'policy', stages: [], expectedVersion: 1 });
-  const invite = (id: string, email: string, granted: string[]) =>
-    op(admin, {
-      type: 'invite',
-      id,
-      email,
-      permissions: granted,
-      tokenHash: `token-hash-${id}`,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-  await invite('reader', reader.email, ['read']);
-  await op(reader, { type: 'accept_invite', id: 'reader', tokenHash: 'token-hash-reader' });
-  await invite('reviewer', reviewer.email, ['read', 'comment', 'review']);
-  await op(reviewer, { type: 'accept_invite', id: 'reviewer', tokenHash: 'token-hash-reviewer' });
-  await invite('pending', 'guard-pending@example.test', ['read']);
+  // 成员与邀请经平台的成员与邀请命令（ADMIN-US-290 阶段 M）
+  await joinTeam(pool, own.teamId, admin, reader, ['read']);
+  await joinTeam(pool, own.teamId, admin, reviewer, ['read', 'comment', 'review']);
+  await asMember(pool, admin, 'rx_team_invite', {
+    p_team_id: own.teamId,
+    p_invitation_id: 'pending',
+    p_email: 'guard-pending@example.test',
+    p_permissions: ['read'],
+    p_expires_at: Date.now() + inviteLifetime,
+    p_expected_version: 0
+  });
   const root = (
     await pool.query<{ id: string }>(
-      "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+      `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`,
       [own.teamId, own.appId]
     )
   ).rows[0].id;
@@ -266,12 +275,13 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
       [own.teamId, own.appId]
     );
     expect(audit.rows[0].count).toBe(0);
-    // 工作台的授权仍只有 read（ADMIN-US-285 之后另有调用者自己的个人分区 user:<id>，不属于工作台）
+    // 工作台的授权仍只有 read（ADMIN-US-285 之后另有调用者自己的个人分区 user:<id>，不属于工作台）；ADMIN-US-290 阶段 A 起另有团队的
+    // 作用域 team:<团队>，读成员表的镜像，同样只有 read
     const grants = await read<{ permissions: string[] }>(
       reader,
       "SELECT permissions FROM public.rx_caller_grants() WHERE scope LIKE 'team:%'"
     );
-    expect(grants.map(row => row.permissions)).toEqual([['read']]);
+    expect(grants.map(row => row.permissions)).toEqual([['read'], ['read']]);
   });
 
   it('AC#2: every admin_* view rejects inserts, updates and deletes from a read-only member and a visitor', async () => {
@@ -297,14 +307,42 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
         }
       }
     }
-    // 只读成员看得到大半投影：拒写不是因为看不到
+    // 只读成员看得到大半投影：拒写不是因为看不到。他只经平台的邀请命令加入过（ADMIN-US-290 阶段 M），成员与邀请动作不留回执，
+    // 回执投影里没有他的行
     expect(visibleToReader).toEqual(
-      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_prs', 'admin_commits', 'admin_receipts'])
+      expect.arrayContaining(['admin_workspaces', 'admin_members', 'admin_prs', 'admin_commits'])
     );
     expect(await dataDigest()).toEqual(before);
   });
 
-  it('AC#3: the five product tables reject inserts by row-level security and match no row on update or delete', async () => {
+  it("the platform's trunk head projection rejects writes too: nobody moves the trunk to another commit through it", async () => {
+    const refs = async () =>
+      (await pool.query('SELECT * FROM rx_team.refs WHERE team_id = $1 ORDER BY app_id, ref', [own.teamId])).rows;
+    const stored = await refs();
+    const shared = `team_id = '${own.teamId}' AND app_id = '${own.appId}' AND ref = 'shared'`;
+    const row = await sampleRow('rx_team_refs');
+    expect(await sharedHead()).not.toBe('commit-1');
+    for (const who of [reader, 'anon'] as const) {
+      const inserted = await write(who, insertCopy('rx_team_refs'), [row]);
+      expect(inserted, 'INSERT').toMatchObject({ code: '42501', message: expect.stringMatching(readOnly) });
+    }
+    for (const sql of [
+      // 合并进主干之前的提交，引用的外键收得下：放行就真的把主干头改回去
+      `UPDATE public.rx_team_refs SET head = 'commit-1' WHERE ${shared}`,
+      `DELETE FROM public.rx_team_refs WHERE ${shared}`
+    ]) {
+      const outcome = await write(reader, sql);
+      expect(outcome, sql).toMatchObject({ code: '42501', message: expect.stringMatching(readOnly) });
+      // 投影的可见范围要调授权函数，访客没有它的执行权：还没命中行就被拒
+      expect(await write('anon', sql), `${sql} as anon`).toMatchObject({
+        code: '42501',
+        message: expect.stringContaining('permission denied for function rx_caller_grants')
+      });
+    }
+    expect(await refs()).toEqual(stored);
+  });
+
+  it('AC#3: the three product tables reject inserts by row-level security and match no row on update or delete', async () => {
     for (const relation of productTables) {
       const row = await sampleRow(relation);
       for (const who of [reader, 'anon'] as const) {
@@ -334,14 +372,14 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
   });
 
   it('re-running the product migrations takes the mistaken grants back', async () => {
-    await rerunProductMigrations(pool);
+    await rerunProductMigrationsOn(pool);
     const { rows } = await pool.query<{ relation: string; grantee: string; privilege: string }>(
       `SELECT c.relname AS relation, g.grantee, p.privilege
        FROM pg_catalog.pg_class c,
          (VALUES ('anon'), ('authenticated')) AS g(grantee),
          (VALUES ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) AS p(privilege)
        WHERE c.relnamespace = 'public'::regnamespace
-         AND (c.relname LIKE 'admin\\_%' OR c.relname = 'shared_records') AND c.relkind IN ('r', 'v', 'p')
+         AND c.relname LIKE 'admin\\_%' AND c.relkind IN ('r', 'v', 'p')
          AND has_table_privilege(g.grantee, c.oid, p.privilege)
        ORDER BY 1, 2, 3`
     );
@@ -351,7 +389,7 @@ describe('ADMIN-US-279 read-only projections after a mistaken bulk grant', () =>
 
 async function sharedHead(): Promise<string> {
   const { rows } = await pool.query<{ head: string }>(
-    'SELECT head FROM public.admin_shared WHERE team_id = $1 AND app_id = $2',
+    "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
     [own.teamId, own.appId]
   );
   return rows[0].head;
@@ -376,7 +414,7 @@ describe('ADMIN-US-279 AC#5: the guard is part of the migrated structure', () =>
 
   it('keeps the structure unchanged when the migrations run again', async () => {
     const before = await structure();
-    await rerunProductMigrations(pool);
+    await rerunProductMigrationsOn(pool);
     expect(await structure()).toEqual(before);
   });
 });
@@ -431,7 +469,7 @@ describe('ADMIN-US-279 AC#6: a new admin_* view without the guard is caught', ()
   });
 
   it('refuses to guard anything that is not a public admin_* view', async () => {
-    await expect(pool.query("SELECT admin_private.guard_projection('public.admin_shared')")).rejects.toMatchObject({
+    await expect(pool.query("SELECT admin_private.guard_projection('public.admin_changes')")).rejects.toMatchObject({
       code: '42809'
     });
   });

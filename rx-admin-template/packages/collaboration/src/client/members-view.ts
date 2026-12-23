@@ -41,6 +41,7 @@ import {
   modalActions,
   section,
   select,
+  selectFocusKey,
   userElement,
   withUserContent,
   type ModalDialog,
@@ -295,16 +296,25 @@ function memberRow(ctx: Context, member: Member): HTMLTableRowElement {
   /** 重绘这一行，焦点原来在行内的控件上时还给同一个控件。 */
   const redraw = (): void => {
     const active = document.activeElement;
-    const kept = active && row.contains(active) ? active : null;
-    const testid = kept?.getAttribute('data-testid');
-    const permission = kept?.getAttribute('data-permission');
+    const selector = active && row.contains(active) ? keptSelector(active) : null;
     draw();
-    if (!testid) return;
-    const selector = `[data-testid="${testid}"]${permission ? `[data-permission="${permission}"]` : ''}`;
-    row.querySelector<HTMLElement>(selector)?.focus();
+    if (selector) row.querySelector<HTMLElement>(selector)?.focus();
   };
   draw();
   return row;
+}
+
+/**
+ * 重绘一行之后找回焦点控件的选择器。角色下拉按触发按钮上的焦点键找（{@link selectFocusKey}）：键盘选定的那一刻焦点在触发按钮或展开的
+ * 列表里的一项上，两者都没有 `data-testid`（它在下拉根元素上），ui-sdk 的 id 每次新建都换。其余控件按 `data-testid`，权限复选框再加权限。
+ */
+function keptSelector(active: Element): string | null {
+  const key = selectFocusKey(active);
+  if (key) return `[data-focus-key="${CSS.escape(key)}"]`;
+  const testid = active.getAttribute('data-testid');
+  if (!testid) return null;
+  const permission = active.getAttribute('data-permission');
+  return `[data-testid="${testid}"]${permission ? `[data-permission="${permission}"]` : ''}`;
 }
 
 function identityCell(ctx: Context, member: Member): HTMLTableCellElement {
@@ -356,6 +366,8 @@ function roleCell(
   // 这一行的草稿由本页自己保存：不交给表单草稿（它按控件位置记值，重绘后会把别人改过的角色盖回去）
   delete control.dataset['formKey'];
   control.dataset['testid'] = 'member-role';
+  // 重绘（本行或整页）之后据它把焦点交给新下拉的触发按钮：ui-sdk 每次新建都换 id，标签随语言变，只认成员标识
+  trigger.dataset['focusKey'] = `member-role:${member.id}`;
   // 标签只作可访问名称（表格列头已说明这一列）
   caption.className = 'sr-only';
   // 锁定的下拉保留焦点、弹层打不开、取值改不了；原因经 aria-describedby 与悬停提示给出
@@ -422,7 +434,13 @@ function customArea(
     wrapper.append(check, element('span', permissionLabels[permission]));
     list.append(wrapper);
   }
-  details.append(element('summary', '自定义权限', 'cursor-pointer text-sm font-medium'), list);
+  const summary = element('summary', '自定义权限', 'cursor-pointer text-sm font-medium');
+  // 浏览器把 toggle 排成异步任务：点开之后、toggle 到达之前若有一次重绘，重绘会按旧状态把折叠区收起。
+  // 摘要的点击（鼠标与键盘激活都经过它）在默认动作切换之前同步记下切换后的状态；toggle 照旧同步程序化的开合
+  summary.addEventListener('click', () => {
+    state.open = !details.open;
+  });
+  details.append(summary, list);
   return details;
 }
 
@@ -637,19 +655,14 @@ async function startRemoval(ctx: Context, member: Member): Promise<void> {
 }
 
 /**
- * 发 `member` 命令。成功后草稿作废；另一名管理员先改了同一成员（`stale`）时不覆盖：重读成员表，保留用户刚才的选择作为草稿，
- * 这一行显示最新角色并提示。其余失败原样抛出，交给执行入口提示。
+ * 调整或移出一名成员（ADMIN-US-290 阶段 M 起经平台的 `rx_team_set_permissions`：移出即给空的权限集合），带读到的权限代次。成功后草稿作废；
+ * 另一名管理员先改了同一成员（`stale`）时不覆盖：重读成员表，保留用户刚才的选择作为草稿，这一行显示最新角色并提示。其余失败原样抛出，
+ * 交给执行入口提示。
  */
 async function saveMember(ctx: Context, member: Member, next: MemberOutcome): Promise<void> {
   const state = ctx.states.get(member.id);
   try {
-    await ctx.controller.run({
-      type: 'member',
-      userId: member.id,
-      permissions: [...next.permissions],
-      active: next.active,
-      expectedGeneration: member.generation
-    });
+    await ctx.controller.setMember(member.id, next.active ? [...next.permissions] : [], member.generation);
   } catch (error) {
     if (!(error instanceof CollaborationError) || error.code !== 'stale') throw error;
     if (state) state.conflict = true;

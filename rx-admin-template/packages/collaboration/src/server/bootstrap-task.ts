@@ -3,7 +3,8 @@ import type { SchemaRegistration } from './repository.js';
 
 /**
  * 部署命令行（`bootstrap.ts`）的任务：按安装清单安装（平台的日志同步 SQL 与产品迁移，ADMIN-US-281）、只做安装集核对、
- * 设置专用角色口令、归档审计、数据模式的演练与登记（ADMIN-US-246），或初始化一个团队工作区。
+ * 设置专用角色口令、归档审计、数据模式的演练与登记（ADMIN-US-246），或初始化一个团队工作区（连同平台团队上 Admin 的成员规则，
+ * ADMIN-US-290 阶段 M）。
  */
 export type BootstrapTask =
   | 'install'

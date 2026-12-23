@@ -2,26 +2,26 @@
 
 `@aiao/rx-plugin-working-tree` 为 `@aiao/rx` 提供**本地工作树与提交历史**：把「未提交的改动」与「提交历史」作为一等概念加进数据库——用户的编辑先落进工作树而不是直接改主数据，`status()` / `diff()` 查看摘要与逐条改动，`commit()` 一次性提交成快照，`discard()` 连同业务表一起整体退回 HEAD，`listCommits()` 读取当前分支的提交历史，`restore()` 把业务表恢复成历史版本的数据、差异记作未提交改动。
 
-未装本包的库**零成本**——十二张系统表、写捕获、提交图编解码全部随包走，核心侧只留下装卸口与两道转交门。
+未装本包的库**零成本**——十三张系统表、写捕获、提交图编解码全部随包走，核心侧只留下装卸口与两道转交门。
 
 ## 能力范围
 
-| 能力                       | 说明                                                                                                                                                 |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 写捕获                     | 用户编辑落进工作树而不是直接改主数据；库自己的簿记写入（`rx_change` 等）不被捕获                                                                     |
-| `status()`                 | 当前分支的未提交摘要：条目数、三个捕获位（revision）、来源分布                                                                                       |
-| `diff()`                   | 逐条未提交改动；`entity` / `transaction` 两种粒度，支持分页游标                                                                                      |
-| `commit()`                 | 把工作树里的**全部**未提交单元提交成一次快照；CAS 落败走返回值而非异常                                                                               |
-| `discard()`                | 把工作树整体退回 HEAD，业务表逐行一起退回（见[放弃与恢复回写业务表](#放弃与恢复回写业务表)）                                                         |
-| `listCommits()`            | 当前分支从 HEAD 沿父链可达的提交历史                                                                                                                 |
-| `restore()`                | 把业务表恢复成一个可达历史提交的数据，与 HEAD 的差异作为**新的未提交变更**写进工作树；不移动 HEAD、不删历史                                          |
-| `restoreSession()`         | 当前分支那个尚未结束的恢复会话                                                                                                                       |
-| `commits$`                 | 每次 `commit()` **确实写入了新 commit** 时发一次 `{ commitId, branchId }`，供录制回放等订阅方关联提交                                                |
-| `switchBranch()`           | 切分支时可以要求「当前分支必须干净」「激活代际必须对得上」；挂在 `@aiao/rx-plugin-history` 的 `db.versionManager` 上                                 |
-| `checkouts`                | 只读检出位：不切换分支、不动工作树，以只读方式打开另一条分支或当前分支上一个可达提交的完整数据（见[只读检出位](#只读检出位)）                        |
-| `createBranchFromCommit()` | 从当前分支历史里的一个提交建分支：HEAD 就是那个提交、工作树为空，不切换；`checkBranchFromCommit()` 先问建不建得了（见[从提交建分支](#从提交建分支)） |
-| `importCommits()`          | 把服务端下发的一段提交原样写进当前分支、分支头快进到最后一个；支持多父的合并提交（见[导入与导出远端提交](#导入与导出远端提交)）                      |
-| `exportCommits()`          | 列出当前分支某个提交之后的提交，交出与导入同一种交换记录，供上传                                                                                     |
+| 能力                       | 说明                                                                                                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 写捕获                     | 用户编辑落进工作树而不是直接改主数据；库自己的簿记写入（`rx_change` 等）不被捕获                                                                                                       |
+| `status()`                 | 当前分支的未提交摘要：条目数、三个捕获位（revision）、来源分布                                                                                                                         |
+| `diff()`                   | 逐条未提交改动；`entity` / `transaction` 两种粒度，支持分页游标                                                                                                                        |
+| `commit()`                 | 把工作树里的**全部**未提交单元提交成一次快照；CAS 落败走返回值而非异常                                                                                                                 |
+| `discard()`                | 把工作树整体退回 HEAD，业务表逐行一起退回（见[放弃与恢复回写业务表](#放弃与恢复回写业务表)）                                                                                           |
+| `listCommits()`            | 当前分支从 HEAD 沿父链可达的提交历史                                                                                                                                                   |
+| `restore()`                | 把业务表恢复成一个可达历史提交的数据，与 HEAD 的差异作为**新的未提交变更**写进工作树；不移动 HEAD、不删历史                                                                            |
+| `restoreSession()`         | 当前分支那个尚未结束的恢复会话                                                                                                                                                         |
+| `commits$`                 | 每次 `commit()` **确实写入了新 commit** 时发一次 `{ commitId, branchId }`，供录制回放等订阅方关联提交                                                                                  |
+| `switchBranch()`           | 切分支时可以要求「当前分支必须干净」「激活代际必须对得上」；挂在 `@aiao/rx-plugin-history` 的 `db.versionManager` 上                                                                   |
+| `checkouts`                | 只读检出位：不切换分支、不动工作树，以只读方式打开另一条分支或当前分支上一个可达提交的完整数据（见[只读检出位](#只读检出位)）                                                          |
+| `createBranchFromCommit()` | 从当前分支（或 `sourceBranchId` 指定的分支）历史里的一个提交建分支：HEAD 就是那个提交、工作树为空，不切换；`checkBranchFromCommit()` 先问建不建得了（见[从提交建分支](#从提交建分支)） |
+| `importCommits()`          | 把服务端下发的一段提交原样写进当前分支、分支头快进到最后一个；支持多父的合并提交（见[导入与导出远端提交](#导入与导出远端提交)）                                                        |
+| `exportCommits()`          | 列出当前分支某个提交之后的提交，交出与导入同一种交换记录，供上传                                                                                                                       |
 
 ## 用之前要知道的六件事
 
@@ -221,6 +221,36 @@ console.log(status.entryCount, status.clean, status.byOrigin);
 | `workingTreeRevision` | `number`                     | 捕获位之一：工作树 revision                    |
 
 三个 revision 字段缺一不可：它们恰好是 `commit()` / `discard()` 要求调用方捕获的那三个位。少给一个，调用方就永远构造不出一次不会撞 `CommitConflict` 的提交。
+
+### `status$`：随写入更新的状态流
+
+`status()` 是一次性读取；要让「未推送 N 条」跟着每次写入变，订阅 `status$`（US-330）：
+
+```typescript
+const subscription = db.workingTree.status$.subscribe(status => {
+  console.log(status.entryCount, status.byEntity); // byEntity：按实体的未提交条数
+});
+```
+
+- 订阅时推一次；之后本库的每次实体写入（保存、撤销、切分支、导入，以及网关从**同一个库的其他标签页**转发来的写入）与经本入口的 `commit()` / `discard()` / `restore()` / `importCommits()` / `enable()` 之后重读，内容变了才推。同一轮里的多次触发合成一次读。
+- 推送的是 `WorkingTreeLiveStatus`：`status()` 的全部字段加 `byEntity`，未提交条数与同一时刻 `status().entryCount` 相同。
+- 另一个标签页里的 `commit()` 不写变更日志、网关不转发，本标签页要等下一次写入或命令才跟上。
+- 未启用的库上以 `WorkingTreeCapabilityDisabledError` 结束；读失败同样结束这条流，重新订阅即重试。
+- 两条连接开同一个 IndexedDB 库时，一边保存到另一边推出新状态的时限用例按 2 秒断言（`packages/rx-adapter-wa-sqlite/src/__tests__/working-tree-status-cross-connection.spec.ts`）。
+
+### `branchSummary(baseBranchId)`：全部分支的汇总
+
+一次读出全部本地分支的头、未提交条数，以及相对 `baseBranchId` 的领先与落后提交数（US-330）：
+
+```typescript
+const { branches } = await db.workingTree.branchSummary('main');
+for (const branch of branches)
+  console.log(branch.branchId, branch.headCommitId, branch.entryCount, branch.ahead, branch.behind);
+```
+
+- 分支表没有另外的名称列，`branchId` 就是名称；`entryCount` 与切到那条分支后的 `status().entryCount` 相同。
+- 领先落后只比本地分支；与远端比由使用方的协议提供。
+- 成本：分支、分支头与工作树状态各一次整表读；领先落后按 git 的 `paint_down_to_common` 从两个头往下涂色，读到的提交数约等于各分支与基准分叉之后的提交数，不随公共历史长度增长。前提是父提交的创建时间不晚于子提交，时钟回拨时可能把公共提交算进领先或落后（与 git 没有提交图世代号时的局限相同）。
 
 ### `diff(options?)`
 
@@ -478,7 +508,7 @@ v1 **没有自动 stash，也不携带脏工作树跨分支**：工作树属于�
 
 ## 从提交建分支
 
-### `createBranchFromCommit(branchId, commitId)` 与 `checkBranchFromCommit(commitId)`
+### `createBranchFromCommit(branchId, commitId, options?)` 与 `checkBranchFromCommit(commitId, options?)`
 
 从当前分支历史里的一个提交建一条分支（US-314 阶段 A），与 git 的 `git branch <name> <commit>` 同义：新分支的 HEAD 就是那个提交，与原分支共享它之前的历史；工作树为空；切过去读到的是那次 `commit()` 刚完成时的业务表。当前分支一格都不动，它的未提交改动留在原地。
 
@@ -506,6 +536,13 @@ if (result.ok) {
 
 能力未启用、提交图损坏、分支 id 不可用或本地 / 远端已有同名分支，**抛错**，与 `createBranch()` 同文案。
 
+**从非激活分支的提交建分支**：`options.sourceBranchId` 指定判可达性的分支（缺省是当前激活分支），提交须在它的 HEAD 沿全部父链可达，损坏守卫与浅边界也在它上面判；源分支不存在时抛错。拉取把远端提交导入非激活的主干镜像（见[导入到非激活分支](#importcommitstobranchbranchid-commits-options导入到非激活分支)）之后，从它的新头建工作分支不必先切过去（US-332）：
+
+```typescript
+const created = await db.workingTree.createBranchFromCommit('work-2', landedHead, { sourceBranchId: 'main' });
+if (created.ok) await db.versionManager.switchBranch(created.branch.id);
+```
+
 分叉点在提交时与提交同一事务记下（`rx_commit_fork_point`）：新分支挂在提交所在的分支上，在那一刻它停下的变更处分叉，数据由变更日志沿谱系折叠出来。两点与切分支今天的行为一致，要心里有数：
 
 - **不进变更日志的写会被带上**：提交之后的拉取、过期清理关着触发器写业务表，切换不会撤掉它们，新分支也就带着它们。
@@ -513,7 +550,7 @@ if (result.ok) {
 
 ## 导入与导出远端提交
 
-把服务端下发的提交**原样**写进本地分支：提交 id、父链、种类、作者、消息、时间与内容指纹都不变，分支头快进到最后一个导入的提交；之后本地的 `commit()` 以它为父继续（US-319）。导出侧交出同一种记录，一台设备导出、服务端认可之后，原样交给另一台设备导入。推送协议、服务端与权威裁决由使用方负责；服务端要的校验与指纹复算不必自己写，见下文「服务端：`./exchange` 子路径」。
+把服务端下发的提交**原样**写进本地分支：提交 id、父链、种类、作者、消息、时间与内容指纹都不变，分支头快进到最后一个导入的提交；之后本地的 `commit()` 以它为父继续（US-319）。导出侧交出同一种记录，一台设备导出、服务端认可之后，原样交给另一台设备导入。推送协议、服务端与权威裁决不在本插件里：Supabase 上的平台实现是 [`@aiao/rx-plugin-team`](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md) 的「提交图的远端交换」（US-321：上传经命令入口按预期头比较交换、校验父链、作者与内容指纹，下载按页、父先于子，原样交给本节的 `importCommits()`）；自己写服务端时要的校验与指纹复算不必另写，见下文「服务端：`./exchange` 子路径」。
 
 ### `importCommits(commits, options)`
 
@@ -578,6 +615,52 @@ if (!result.ok) console.warn(result.reason);
 
 - **加密列**：信封绑在写下它的那个库的密钥环身份（kid）上，同一份密钥在两个库里也是两个 kid。另一台设备导入时解不开，叠业务表这一步抛错、整笔回滚。跨设备交换加密列要先有共享的密钥环，不在本插件的范围里；
 - **跨后端**：单元是写下它的那台设备的落库形态（布尔、日期在 JSON 里的写法随后端不同），叠业务表时由本机适配器按列类型转换。
+
+### 浅导入：首次载入只取最近一段历史
+
+历史很长的库第一次打开时，不必下载主干的全部提交（US-329）。导入时带上 `shallow`：
+
+```typescript
+const result = await db.workingTree.importCommits(recentCommits, {
+  ...credentials,
+  shallow: {
+    parentId: boundaryParentId, // 批次里最早那批提交缺的父，本机不下载它
+    rows: boundaryRows // 那个提交时的数据：受版本控制的每一行一个插入单元（落库形态）
+  }
+});
+```
+
+- **为什么要带 `rows`**：每个提交的 ChangeSet 是相对第一父的增量，只收最近一段历史时，业务表要有一个起点才能叠上去——边界之外那个提交时的数据由服务端随批次给出，只在快进链从浅边界开始（目标分支此刻为空）时先叠上去。
+- **`rows` 的形状与提交里的单元同一套规则**（插入只有 `patch`、修改两份补丁都有、删除只有 `inversePatch`，九列各合取值域）：不是数组或有一个单元不合，就是整批 `invalid_batch`（`problem` 为 `invalid_units` / `invalid_unit`，`commitId` 为 `null`），一行不写；加深时不叠 `rows`，形状照样判。
+- **浅边界**：批次里父是 `parentId` 的提交登记为浅边界（系统表 `rx_commit_shallow`，按提交 id 主键，本机状态、不同步）。提交图的遍历、损坏守卫、`listCommits()`、可达性判定都在边界提交上停下，不把「父读不回来」判成损坏，之后照常提交、切分支、导入新提交。
+- **除 `parentId` 之外的缺父照旧整批拒绝**（`missing_parent`）；不带 `shallow` 时与以前完全一样。
+- **`listCommits()` 的 `shallow` 位**：这一页含有边界提交时为 `true`，表示更早的历史没有下载。
+- **越过边界**：`restore()`、`checkBranchFromCommit()` / `createBranchFromCommit()` 的目标是本库没有的提交、而当前分支的历史截在浅边界上时，返回 `beyond_shallow_boundary`，一行不写。
+- **加深**：之后导入一批正好以某个边界提交的父为头的提交，是一次加深——只写提交节点，分支头、业务表与工作树都不动（`appliedCount: 0`），补齐了父的边界提交从边界上移除；这批里父仍没下载的提交带上 `shallow: { parentId, rows: [] }` 成为新的边界。加深到根之后 `listCommits()` 的 `shallow` 回到 `false`。
+- `importCommitsToBranch()` 收同一个 `shallow` 选项。
+- 下发侧怎么选边界的位置、怎么算边界时的数据，由使用方的协议决定。
+
+### `importCommitsToBranch(branchId, commits, options)`：导入到非激活分支
+
+拉取主干时不必「切到主干镜像 → 导入 → 切回」：把远端提交导入一条**不是当前激活**的分支，激活分支与业务表都不动（US-332）。
+
+```typescript
+const { branches } = await db.workingTree.branchSummary('main');
+const trunk = branches.find(branch => branch.branchId === 'main')!;
+const result = await db.workingTree.importCommitsToBranch('main', page.commits, {
+  expectedHeadRevision: trunk.headRevision
+});
+```
+
+- **只推进目标分支的头与变更日志**：提交节点照常入库；第一父链上新到的每个提交，它的单元写成目标分支名下的变更日志行。业务表一行不动，切到目标分支时由切换重放带上。
+- **拉取窗口里不切换**：经普通写入口的保存落在激活分支上，不会落到目标分支；活查询也看不到还没落到业务表上的导入内容。
+- **判定与 `importCommits()` 相同**（批次形状、内容指纹、快进、实体、前像），前像按「业务表叠上切到目标分支的增量」换算出目标分支上的那一行。
+- **入参只有一个捕获位** `expectedHeadRevision`（`branchSummary()` 的 `headRevision`，或上一次导入结果里的 `headRevision`）；目标分支的工作树必须干净。
+- **被拒走返回值**，多一种成因 `branch_checked_out`：目标是激活分支或被可写检出位持有，那条分支要用 `importCommits()`。目标分支不存在时抛错。
+- **撤销**：整次导入记在目标分支的撤销栈上，是一步；切到目标分支之后撤销，与 `importCommits()` 一样把业务表退回导入之前，退回的改动落成工作树条目。
+- **落地之后从新头建分支**：`createBranchFromCommit(newBranchId, headCommitId, { sourceBranchId })` 按目标分支判可达，不必先切过去；导入时每个提交都记下了分叉点，切到新分支读到的是导入之后的数据（见[从提交建分支](#从提交建分支)）。
+- 三端 `useWorkingTree()` 同名包装，结果进 `importCommitsToBranchState`；不重读当前分支的 `status()`，读过分支列表的话重读。
+- 对比：`benchmarks/node/working-tree/import-to-branch.bench.ts`（`pnpm nx run benchmarks:bench-import-to-branch`）在 1 万条记录、落后 100 个版本时比较两种做法的耗时，并核对拉取窗口里主干镜像的工作树一直为空。
 
 ### `exportCommits(options?)`
 
@@ -704,6 +787,45 @@ s6:normalp1:s2:p1s4:新建任务s5:aliceu1:f64:613a8d5cca23db9957f32007b498b1f86
 ```
 
 提交指纹 `b70f7d4cd7d8bf73ee6853947958f79dedf7501be7c6b152777239710bd4bf54`。
+
+## 多标签页共用主检出位
+
+同一个库在几个标签页里同时打开时，它们共用**主检出位**：激活分支是库级状态，一个标签页切了分支，别的标签页的下一次写就落在新分支上（US-325）。
+
+**平台保证的：**
+
+- 切换进行中发起的写入不静默丢失、不串分支（US-323）：返回成功的保存一定落在某条分支上。
+- 两条连接争写锁时等待而不是报错（US-241）：sqlite-wasm 主线程 + IndexedDB 上不报 `database is locked`。
+- 实体变更经跨标签页网关转发，另一个标签页的活查询与 `status$` 跟着重读。
+
+**平台不保证的：**
+
+- **不广播激活分支的变化**：另一个标签页不知道分支已经换了。它在切换之后的保存落在新分支上，而它的界面以为自己还在旧分支——不加协调时这是已知代价。
+- 另一个标签页在 `status()` 与 `commit()` 之间保存，会让这次 `commit()` 返回 `CommitConflict`（epic-006 非目标）。
+
+**推荐的协调做法：Web Locks 互斥加广播后重读。**
+
+```typescript
+const lockName = `branch-switch:${dbName}`;
+const channel = new BroadcastChannel(`branch-switch:${dbName}`);
+
+// 切分支的一方：握住互斥锁切换，切完广播
+await navigator.locks.request(lockName, async () => {
+  await db.versionManager.switchBranch(target);
+  channel.postMessage({ type: 'switched' });
+});
+
+// 保存的一方：握住同一把锁保存；收到广播就重读激活分支，不信消息内容
+channel.onmessage = () => void db.versionManager.getCurrentBranch().then(branch => render(branch?.id));
+await navigator.locks.request(lockName, () => entity.save());
+```
+
+浏览器级用例（`apps/dev-rx-angular-e2e/src/multi-tab-main-checkout.spec.ts`，承载页 `/multi-tab`）：同一浏览器上下文的两个标签页以 sqlite-wasm 主线程 + IndexedDB 开同一个库，甲在两条分支之间切 200 次，乙持续保存，每条保存按变更日志定位落在哪条分支上。
+
+- **加上协调**：零写错分支、零丢失、零拒绝，存储不报错；乙不刷新即读到甲最后切到的分支。
+- **不加协调**：用例记下写错分支、丢失、拒绝的条数（附件 `uncoordinated.json`）；断言没有返回成功却不在任何分支上的保存、存储不报 `database is locked`；写错分支只记数，那是上面写明的边界。
+
+复验：`pnpm nx e2e dev-rx-angular-e2e -- src/multi-tab-main-checkout.spec.ts`。
 
 ## 只读检出位
 
@@ -862,12 +984,13 @@ PGlite 与 SQLite 系（wa-sqlite、sqlite-wasm、sqlite、sqliteai、Electron�
 
 ## 系统表
 
-十二张，顺序即建表顺序：
+十三张，顺序即建表顺序：
 
 `CommitCapabilityState`、`WorkingTreeActivationState`、`Commit`、`CommitChangeSet`、`CommitBranchRef`、
 `WorkingTreeState`、`WorkingTreeEntry`、`WorkingTreeRestoreSession`、`WorkingTreeMaterializationStage`、
 `WorkingTreeMaterializationPage`、`Worktree`（只读检出位登记表，`rx_worktree`）、`CommitForkPoint`
-（提交的分叉点，`rx_commit_fork_point`）。都不记变更日志。
+（提交的分叉点，`rx_commit_fork_point`）、`CommitShallow`（已知的浅边界，`rx_commit_shallow`）。都不记变更日志。
+既有库连接时由核心补建缺的贡献表，不需要迁移。
 
 它们经 `registerSystemEntities()` 进入核心的系统表身份集，因此 `isSystemEntity()` 认得它们——`@aiao/rx-adapter-http` 等跨包消费者不会把它们当接入方数据推上远端。
 
@@ -918,7 +1041,7 @@ export class CommitBar {
 }
 ```
 
-`useWorkingTree()` **必须在 Angular 注入上下文中调用**——它经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。十六格状态各自装进 `Signal`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
+`useWorkingTree()` **必须在 Angular 注入上下文中调用**——它经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十二格状态各自装进 `Signal`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
 
 ### React
 
@@ -955,7 +1078,7 @@ export function CommitBar() {
 }
 ```
 
-`useWorkingTree()` 经 `useAiaoRx()` 取库，因此组件树里必须有 `AiaoRxProvider`。十六个状态字段是**普通只读值**（`Readonly<WorkingTreeAsyncStates>`），可以直接解构；十六个方法**引用稳定**，可以安全放进 `useEffect` / `useMemo` 的依赖数组。
+`useWorkingTree()` 经 `useAiaoRx()` 取库，因此组件树里必须有 `AiaoRxProvider`。二十二个状态字段是**普通只读值**（`Readonly<WorkingTreeAsyncStates>`），可以直接解构；二十二个方法**引用稳定**，可以安全放进 `useEffect` / `useMemo` 的依赖数组。
 
 ### Vue
 
@@ -990,9 +1113,9 @@ const save = async (): Promise<void> => {
 </template>
 ```
 
-`useWorkingTree()` 经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。十六格状态各自装进 `ComputedRef`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
+`useWorkingTree()` 经 `useAiaoRx()` 取库，因此上游要有 `provideAiaoRx()`。二十二格状态各自装进 `ComputedRef`：模板只读了 `statusState` 时，一次 `diff()` 的相位变化不会让它重新求值。
 
-### 十六格异步状态
+### 二十二格异步状态
 
 三端共享同一份状态契约（`WorkingTreeAsyncStates`，定义在插件包而不是三个框架包里）：
 
@@ -1014,6 +1137,12 @@ const save = async (): Promise<void> => {
 | `createBranchFromCommitState` | 命令态 `<WorkingTreeCreateBranchFromCommitResult>` | `createBranchFromCommit()` 的状态；**没有 empty** —— 建好了与三种被拒成因都是结果  |
 | `importCommitsState`          | 命令态 `<CommitImportResult>`                      | `importCommits()` 的状态；**没有 empty** —— 被拒的十种成因与 no-op 都是结果        |
 | `exportCommitsState`          | 查询态 `<CommitExportPage>`                        | `exportCommits()` 的状态；**空即那个提交之后没有新提交**，且带着那一页             |
+| `createBranchState`           | 命令态 `<WorkingTreeBranch>`                       | `createBranch()` 的状态；**没有 empty**                                            |
+| `removeBranchState`           | 命令态 `<void>`                                    | `removeBranch()` 的状态；**没有 empty**                                            |
+| `compareBranchesState`        | 命令态 `<WorkingTreeBranchComparison>`             | `compareBranches()` 的状态；没有差异也是结果，**没有 empty**                       |
+| `branchesState`               | 查询态 `<readonly WorkingTreeBranch[]>`            | `listBranches()` 的状态；读过一次之后随分支命令更新                                |
+| `importCommitsToBranchState`  | 命令态 `<CommitImportResult>`                      | `importCommitsToBranch()` 的状态；**没有 empty** —— 被拒与 no-op 都是结果          |
+| `branchSummaryState`          | 命令态 `<WorkingTreeBranchSummary>`                | `branchSummary()` 的状态；**没有 empty**                                           |
 
 查询态五相：`idle → loading → success / empty / error`；命令态四相（无 `empty`）。两条判别细节：
 
@@ -1025,13 +1154,15 @@ const save = async (): Promise<void> => {
 
 ### 行为约定（三端一致）
 
-- **创建入口本身一次 IO 都不发**：十六格状态初值全是 `idle`，只有真调了方法才去读库。
-- **没有变更流**：状态只在经本入口发出的命令之后更新。别的标签页写进来的改动、直接走 `entity.save()` 的写入，都不会推一份新的 status 过来——要最新值就再调一次 `status()`。
+- **创建入口本身一次 IO 都不发**：二十二格状态初值全是 `idle`，只有真调了方法才去读库。
+- **`statusState` 只在命令之后更新**：经本入口的命令之后重读。要随每次写入（含别的标签页、直接走 `entity.save()` 的写入）自动更新，用三端同名的 `useWorkingTreeStatus()`：订阅核心的 `status$`，返回一格查询状态（Angular `Signal`、React 渲染值、Vue `ComputedRef`），订阅即 `loading`，干净工作树是 `empty`，有未提交是 `success`，流以错误结束是 `error`；组件销毁时退订。
+- **分支汇总（US-330）**：`branchSummary(baseBranchId)` 与 `db.workingTree.branchSummary()` 同签名，结果进 `branchSummaryState`。
 - 拿不到数据库时**抛错**，而不是返回一份「一切干净」的默认值。
 - `commit()` / `discard()` / `restore()` / `checkBranchFromCommit()` / `createBranchFromCommit()` / `importCommits()` 的被拒走返回值（`result.ok === false`），不是异常；`switchBranch()` 的被拒**走异常**。
 - `createBranchFromCommit()` 不切换，也不重读 `status()`：当前分支的工作树一格都没动，切过去那一步的 `switchBranch()` 会重读。
 - `enable()` / `discard()` / `restore()` / `switchBranch()` 成功之后自动重读一次 `status()`——`switchBranch()` 重读回来的那份摘要属于**另一条**分支；`importCommits()` 无论成败都重读（HEAD 快进过，或面板上的凭据已经过期），`exportCommits()` 只读、不重读。
 - `switchBranch()` 挂在历史插件（`@aiao/rx-plugin-history`）的 `versionManager` 上而不是 `workingTree` 上，因此三端入口取的是整个 `AiaoRx`，不是只取 `db.workingTree`。
+- **分支命令（US-106）**：`createBranch(branchId, fromChangeId?)`、`removeBranch(branchId)`、`compareBranches(from, to)` 与 `VersionManager` 上的同名方法签名、结果一致；`listBranches()` 读本地全部分支，读过一次之后，经同一个入口建分支、删分支、切分支、导入、从提交建分支都会重读，`branchesState` 跟着更新。没读过就不重读，切分支不多发查询。
 - 类型与错误类一律从 `@aiao/rx-plugin-working-tree` 直接 import，绑定包**不重定义、也不再导出**。
 
 ### 检出位：`useWorktrees()`
@@ -1053,7 +1184,7 @@ const save = async (): Promise<void> => {
 
 - `mounted.isMain` 即挂在主检出位；可写检出位的登记行里 `tableSetSuffix === mounted.suffix` 的那一行就是挂着的（登记行有只读、可写两种，按 `mode` 区分）。
 - 当前分支是 `activeKey === mounted.holderKey` 的那一条。不要再拿 `activated` 认：它只说主检出位停在哪条分支上，挂在可写检出位上时持有分支的 `activated` 是假。
-- 换挂之后 `useWorkingTree()` 的十六格**不会自己重读**（它没有变更流，见上）。要跟着换的组件订阅 `mounted` 再重读：React `useEffect(() => …, [worktrees.mounted])`、Angular `effect()` 读 `worktrees.mounted()`、Vue `watch(worktrees.mounted, …)`，跳过第一次的初值。
+- 换挂之后 `useWorkingTree()` 的二十二格**不会自己重读**（它的状态只在命令之后更新，见上；`useWorkingTreeStatus()` 会跟着重读）。要跟着换的组件订阅 `mounted` 再重读：React `useEffect(() => …, [worktrees.mounted])`、Angular `effect()` 读 `worktrees.mounted()`、Vue `watch(worktrees.mounted, …)`，跳过第一次的初值。
 - `mounted` 从流取初值，订阅时流没交出当前那一套就抛；Angular 在注入器销毁、Vue 在作用域销毁、React 在卸载时退订。Vue 的 `useWorktrees()` 要在 `setup()` 或 `effectScope` 里调。
 
 打开只读检出位得到的视图把 `view.rx` 交给各端现成的 Provider，里面的查询 hook 与 rx-model 的实体列表照用（只读实例上列表不出写控件）：

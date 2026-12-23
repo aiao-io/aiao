@@ -1545,6 +1545,24 @@ describe('预览待刷新、打开即重算与刷新合并预览（ADMIN-US-262 
     ]);
   });
 
+  it('落在整条记录上的检查（标识被主干上另一种实体的记录占用）写「整条记录」，不写内部的写法 $record', () => {
+    const value = setup({ candidate: true, permissions: reviewer, author: 'u2' });
+    value.loadAll();
+    const message = '记录标识已被主干上另一种实体的记录占用';
+    value.store.detail!.candidates['cand'] = {
+      ...value.store.detail!.candidates['cand'],
+      checks: [{ recordId: 'c', field: '$record', message }]
+    };
+    const conditions = value.draw();
+    const issue = conditions.querySelector<HTMLElement>('[data-testid="preview-issue"]')!;
+    expect(issue.textContent).toContain(`检查不通过：Final · 整条记录：${message}`);
+    conditions.querySelector<HTMLButtonElement>('[data-testid="diff-check"]')!.click();
+    const changes = value.draw();
+    const marked = changes.querySelector<HTMLElement>('[data-record-id="c"] [data-testid="diff-check-issue"]')!;
+    expect(marked.textContent).toBe(`整条记录：${message}`);
+    for (const page of [conditions, changes]) expect(page.textContent).not.toContain('$record');
+  });
+
   it('检查不通过的定位（ADMIN-US-255 AC#7）：点一条检查定位到同屏改动里那一行，差异表高亮那条记录的那个字段；不出现记录标识与字段的内部名', () => {
     const value = setup({ candidate: true, permissions: reviewer, author: 'u2' });
     value.loadAll();
@@ -3118,6 +3136,36 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     root = value.draw();
     const row = root.querySelector<HTMLElement>('[data-record-id="c"] [data-testid="diff-field"][data-field="name"]')!;
     expect(row.dataset['highlighted']).toBe('true');
+  });
+
+  // 提及后面紧跟的标点不算邮箱的一部分；原先用 `[…]+$` 的正则去尾，正文里一长串 `!` 后跟别的字符时按平方回溯
+  // （CodeQL js/polynomial-redos），三万个 `!` 就要好几秒，发评论时界面卡住
+  it('提及后的结尾标点去掉再按邮箱解析；一长串标点后跟别的字符时发评论不卡', async () => {
+    const value = setup({ candidate: true, permissions: reviewer, author: 'u2' });
+    value.loadAll();
+    members(value).splice(
+      0,
+      1,
+      person('u1', reviewer),
+      person('u3', merger),
+      person('u4', ['read', 'edit', 'comment'])
+    );
+    value.view.tab = 'conversation';
+    const root = value.draw();
+    const general = testid(root, 'pr-comment-form');
+    const body = general?.querySelector<HTMLTextAreaElement>('textarea[aria-label="新评论"]');
+    const send = general ? testid(general, 'pr-comment') : null;
+    if (!body || !send) throw new Error('对话页签没有画出评论框与发送按钮');
+    const flood = `@${'!'.repeat(30_000)}x`;
+    body.value = `看过了 @u3@example.test！！， 另请 (@u4@example.test)。 ${flood}`;
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+    const started = performance.now();
+    send.click();
+    await flush();
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(value.run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'thread', recordId: null, field: null, mentions: ['u3', 'u4'] })
+    );
   });
 
   it('没有评论权的成员没有评论入口', () => {

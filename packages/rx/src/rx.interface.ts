@@ -128,6 +128,18 @@ export interface AiaoRxOptions {
   multiInstance?: boolean;
 
   /**
+   * 别的上下文要移除本库的存储时（US-042 `removeAiaoRxIdentityData()`），本实例放不放开连接。
+   *
+   * @returns `true`（或不给本回调）：本实例随即断开（`disconnectAll()`），移除方等所有上下文都断开后才删；
+   *   `false`：不放开，移除方整次拒绝并说明是哪个库，一个库都不删。回调抛错按 `false` 处理
+   *
+   * @remarks
+   * 只在连着的时候、且 {@link AiaoRxOptions.multiInstance} 不为 `false` 时应答。应用在这里拦下未保存的输入，
+   * 或在放开之前把页面切到「数据已从此设备移除」的说明。断开之后再连，连上的是一个新建的空库。
+   */
+  onStorageReleaseRequest?: () => boolean | Promise<boolean>;
+
+  /**
    * 只读实例
    *
    * @remarks

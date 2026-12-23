@@ -14,9 +14,8 @@
  * 计入的批准人（`approvedBy`）：与合并条件同一份归入，由执行之后的状态算出。
  */
 import { reviewExclusion, stageAssignment } from '../approval.js';
-import type { AuditSnapshot, Command, Identity, Workspace } from '../model.js';
+import type { AuditSnapshot, Command, Identity, MemberAction, Workspace } from '../model.js';
 import type { ProtectionLevel } from '../protection.js';
-import { roleOf } from '../roles.js';
 import { unauditedCommands } from './input.js';
 
 /** 不写审计的命令（与 `input.ts` 的 `unauditedCommands` 同一份，`audit-details.spec.ts` 核对两边一致）。 */
@@ -80,7 +79,7 @@ const branchStateResult: AuditPick = [
   ['before', ['name', 'archived']],
   ['after', ['name', 'archived', 'deleted']]
 ];
-/** 合并进主干的结果（变更请求的合并与一键合并共用 `landPreview()`）：新的主干头、变更请求、来源分支与来源头、合并预览与当时的主干保护。 */
+/** 合并进主干的结果（变更请求的合并与一键合并相同）：新的主干头、变更请求、来源分支与来源头、合并预览与当时的主干保护。 */
 const landedResult: AuditPick = ['head', 'prId', 'taskId', 'candidateId', 'source', ['policy', policyPick]];
 const commitCount = (command: { commits: readonly unknown[] }) => ({ commitCount: command.commits.length });
 /** 自动合并失效或被清掉（ADMIN-US-263）：变更请求、开启者与原因码。 */
@@ -126,15 +125,6 @@ export function mergeApprovers(state: Workspace, command: CommandOf<'merge'>): s
  * 的归属（`auditPr()`、`auditThread()`）、合并追溯，以及并发校验用的预期版本与修订号（只是标识与数字）。
  */
 export const auditFields: { readonly [T in AuditedCommand]: AuditFieldSpec<T> } = Object.freeze({
-  invite: { command: ['id', 'permissions', 'expiresAt', 'expectedVersion'], result: ['invitationId', 'version'] },
-  revoke_invite: { command: ['id', 'expectedVersion'], result: ['invitationId'] },
-  accept_invite: { command: ['id'], result: ['userId', 'teamId'] },
-  decline_invite: { command: ['id'], result: ['invitationId'] },
-  member: {
-    command: ['userId', 'permissions', 'active', 'expectedGeneration'],
-    result: ['userId', 'generation', 'previousPermissions', 'previousActive']
-  },
-  leave: { command: [], result: ['userId', 'generation', 'previousPermissions', 'branches', 'requests'] },
   policy: {
     command: [['stages', stagePick], 'expectedVersion', 'keepApprovals'],
     result: [
@@ -225,7 +215,7 @@ export const auditFields: { readonly [T in AuditedCommand]: AuditFieldSpec<T> } 
     ],
     derived: (state, command) => ({ approvedBy: mergeApprovers(state, command) })
   },
-  // 批准并合并（ADMIN-US-263 AC#5）：引擎按 `review` 与 `merge` 两条审计写下（`engine.ts` 的 `auditedSteps()`），这一项只在两步的白名单之外
+  // 批准并合并（ADMIN-US-263 AC#5）：按 `review` 与 `merge` 两条审计写下（`settle.ts` 的 `auditedSteps()`），这一项只在两步的白名单之外
   // 有人直接按它取详情时用，取法同两者的并集
   approve_merge: {
     command: ['prId', 'candidateId', 'expectedSource', 'expectedTarget', 'reason', 'expectedRevision'],
@@ -234,6 +224,31 @@ export const auditFields: { readonly [T in AuditedCommand]: AuditFieldSpec<T> } 
   // 通过后自动合并的开关（ADMIN-US-263 AC#6）：开启或关闭、开启者（关闭时是被关掉的那一位）与新的修订号
   auto_merge: { command: ['prId', 'enabled', 'expectedRevision'], result: ['prId', 'enabled', 'by', 'revision'] }
 } satisfies { readonly [T in AuditedCommand]: AuditFieldSpec<T> });
+
+/** 成员与邀请动作一种的白名单：动作的参数与结果里可以收录的键（都是原始值或原始值的数组）。 */
+export interface MemberAuditFieldSpec {
+  readonly command: readonly string[];
+  readonly result: readonly string[];
+}
+
+/**
+ * 成员与邀请动作的审计白名单（ADMIN-US-290 阶段 M）。这六种动作改由平台的 `rx_team_*` RPC 执行，审计由平台成员表与邀请表上的 Admin 触发器
+ * 写（迁移 `202612190290_team_member_events.sql`），详情的形态与阶段 M 之前命令入口写下的相同：类型、操作 ID、这里列出的参数字段、`result`
+ * 里这里列出的结果字段，以及快照（操作者，邀请类另有受邀人与角色，调整成员另有被调整的成员，都是脱敏邮箱）。这份常量是触发器的白名单的
+ * TypeScript 写法，金样用例（`team-member-audit.integration.spec.ts`）核对触发器写下的每条详情不多不少正是这些键；改触发器的白名单要
+ * 同时改这里。
+ */
+export const memberAuditFields: { readonly [A in MemberAction]: MemberAuditFieldSpec } = Object.freeze({
+  invite: { command: ['id', 'permissions', 'expiresAt', 'expectedVersion'], result: ['invitationId', 'version'] },
+  revoke_invite: { command: ['id', 'expectedVersion'], result: ['invitationId'] },
+  accept_invite: { command: ['id'], result: ['userId', 'teamId'] },
+  decline_invite: { command: ['id'], result: ['invitationId'] },
+  member: {
+    command: ['userId', 'permissions', 'active', 'expectedGeneration'],
+    result: ['userId', 'generation', 'previousPermissions', 'previousActive']
+  },
+  leave: { command: [], result: ['userId', 'generation', 'previousPermissions', 'branches', 'requests'] }
+});
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -312,21 +327,11 @@ function branchOf(state: Workspace, command: Audited, prId: string | null): stri
   if ('taskId' in command) return command.taskId;
   return own(state.prs, prId)?.taskId ?? null;
 }
-/** 事件涉及的人：受邀人与邀请的角色取自存下的邀请，被调整的成员与被撤销阻塞意见的审核者取自成员行。 */
+/**
+ * 事件涉及的人：合并追溯点名的人，被撤销阻塞意见的审核者取自成员行。受邀人、邀请的角色与被调整的成员由平台成员表与邀请表上的触发器
+ * 写进快照（ADMIN-US-290 阶段 M，{@link memberAuditFields}）。
+ */
 function peopleOf(state: Workspace, command: Audited): Partial<AuditSnapshot> {
-  if (
-    command.type === 'invite' ||
-    command.type === 'revoke_invite' ||
-    command.type === 'accept_invite' ||
-    command.type === 'decline_invite'
-  ) {
-    const invitation = own(state.invitations, command.id);
-    return invitation ? { invitee: maskEmail(invitation.email), role: roleOf(invitation.permissions) } : {};
-  }
-  if (command.type === 'member') {
-    const member = own(state.members, command.userId);
-    return member ? { member: maskEmail(member.email) } : {};
-  }
   if (command.type === 'merge') return { people: mergePeople(state, command) };
   if (command.type !== 'dismiss') return {};
   const reviewer = own(state.members, command.reviewerId);
@@ -351,12 +356,10 @@ function mergePeople(state: Workspace, command: CommandOf<'merge'>): Record<stri
   return people;
 }
 /**
- * 操作者的邮箱：取服务端存下的，不取会话令牌里的邮箱（令牌里的只是声明，没有时为空串；成员行里的是接受邀请时向认证服务确认过的）。
- * 拒绝邀请的人不是成员，取存下的邀请（拒绝前已核对与会话邮箱相同）；其余写审计的命令执行之后都有操作者的成员行（接受邀请刚建，退出只停用），
- * 没有说明状态已损坏，按内部错误处理。
+ * 操作者的邮箱：取服务端存下的成员行，不取会话令牌里的邮箱（令牌里的只是声明，没有时为空串；成员行里的是平台接受邀请时核对过的已验证
+ * 邮箱）。写审计的命令都要求操作者是可读成员，执行之后没有他的成员行说明状态已损坏，按内部错误处理。
  */
-function actorEmail(state: Workspace, user: Identity, command: Audited): string {
-  if (command.type === 'decline_invite') return loaded(state.invitations, command.id, 'invitation').email;
+function actorEmail(state: Workspace, user: Identity): string {
   return loaded(state.members, user.id, 'actor').email;
 }
 
@@ -380,7 +383,7 @@ export function auditSnapshot(
   const pr = own(state.prs, prId);
   return {
     // 部署身份登记数据模式（ADMIN-US-246）：不是成员、没有邮箱，快照里的执行者写部署身份与发布标识
-    actor: user.deploy && command.type === 'schema' ? user.id : maskEmail(actorEmail(state, user, command)),
+    actor: user.deploy && command.type === 'schema' ? user.id : maskEmail(actorEmail(state, user)),
     ...(task ? { branch: task.name } : {}),
     ...(pr ? { request: pr.title } : {}),
     ...peopleOf(state, command)

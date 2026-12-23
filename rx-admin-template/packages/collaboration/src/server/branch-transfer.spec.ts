@@ -1,15 +1,16 @@
 /**
  * 分支移交与审核资格（ADMIN-US-254 步骤二，AC#4～AC#8、AC#10～AC#13 的服务端断言，契约 C09「移交」、C05 修订第 ① 项）：三条移交命令的
  * 授权矩阵与待接收、作废；接收后所有者、历任所有者与名下变更请求的管理权随之改变；变更请求作者、分支的当前与历任所有者、来源版本的作者，
- * 以及在当前合并预览上手动填写过取值的人都不能批准。这里在内存引擎上跑完整的命令流程（加载、规划、执行与写回）；接收与上传并发的裁决在
- * `repository.integration.spec.ts` 的真实 PostgreSQL 上。
+ * 以及在当前合并预览上手动填写过取值的人都不能批准。这里在内存里的整套服务端上跑完整的命令流程：三条移交命令由引擎执行，推送、审核与合并等走平台的
+ * 命令入口与常设扩展；接收与上传并发的裁决在 `repository.integration.spec.ts` 的真实 PostgreSQL 上。
  */
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type Records, type Workspace } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
+import { seedMember, setMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 const admin = person('admin');
@@ -30,11 +31,11 @@ let serial = 0;
 const fresh = (prefix: string) => `${prefix}-${++serial}`;
 const now = 1000;
 const env = () => ({ now, id: () => fresh('generated') });
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack>();
 const space = (state: Workspace) => spaces.get(state)!;
 
 async function create(protection: 'none' | 'review' = 'review'): Promise<Workspace> {
-  const workspace = MemoryWorkspace.create(
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema, protection },
     env()
   );
@@ -48,23 +49,7 @@ async function create(protection: 'none' | 'review' = 'review'): Promise<Workspa
     [viewer, 'viewer'],
     [geng, 'merger']
   ] as const;
-  for (const [member, role] of roles) {
-    const id = `invite-${member.id}`;
-    await act(
-      workspace.state,
-      {
-        type: 'invite',
-        id,
-        email: member.email,
-        permissions: rolePresets[role],
-        tokenHash: id,
-        expiresAt: 5000,
-        expectedVersion: 0
-      },
-      admin
-    );
-    await act(workspace.state, { type: 'accept_invite', id, tokenHash: id }, member);
-  }
+  for (const [member, role] of roles) seedMember(workspace.state, member, rolePresets[role]);
   return workspace.state;
 }
 const act = (state: Workspace, command: Record<string, unknown>, actor: Identity, operationId = fresh('operation')) =>
@@ -118,18 +103,9 @@ const cancel = (state: Workspace, taskId: string) => ({
 });
 const kinds = (state: Workspace, user: Identity) =>
   state.notifications.filter(notice => notice.userId === user.id).map(notice => notice.kind);
+/** 管理员把成员调成另一个角色预设（成员动作由平台执行，用例直接写成员行）。 */
 const setRole = (state: Workspace, member: Identity, role: keyof typeof rolePresets) =>
-  act(
-    state,
-    {
-      type: 'member',
-      userId: member.id,
-      permissions: rolePresets[role],
-      active: true,
-      expectedGeneration: state.members[member.id].generation
-    },
-    admin
-  );
+  setMember(state, member.id, rolePresets[role]);
 /** 送审并生成合并预览，返回变更请求标识。 */
 async function submitted(state: Workspace, taskId: string, by: Identity): Promise<string> {
   const id = `${taskId}-pr`;
@@ -258,7 +234,7 @@ describe('分支移交（ADMIN-US-254 步骤二）', () => {
     const state = await create();
     await pushed(state, 'p', jia);
     await act(state, offer(state, 'p', ding), jia);
-    await setRole(state, ding, 'viewer');
+    setRole(state, ding, 'viewer');
     expect((await refusal(act(state, answer(state, 'p', true), ding))).code).toBe('forbidden');
     expect(state.tasks['p']).toMatchObject({ ownerId: jia.id, pastOwners: [jia.id] });
     // 作废的移交不挡新的发起
@@ -354,7 +330,8 @@ describe('移交之后的变更请求管理与审核资格（ADMIN-US-254 AC#10�
     await act(state, answer(state, 'p', true), jia);
     const commit = await version(state, 'p2-1', head, category('p2'), jia);
     await act(state, { type: 'fork', id: 'p2', name: 'p2', taskId: 'p', expectedHead: head, commits: [commit] }, jia);
-    expect(state.tasks['p2']).toMatchObject({ pastOwners: [jia.id], versionAuthors: [yi.id, jia.id] });
+    // 版本作者是不重复的一组人；引擎登记分支时按标识排好写下（同 PostgreSQL 存储），不保留先后
+    expect(state.tasks['p2']).toMatchObject({ pastOwners: [jia.id], versionAuthors: [jia.id, yi.id] });
     const prId = await submitted(state, 'p2', jia);
     expect((await refusal(approve(state, prId, yi))).code).toBe('forbidden');
     await approve(state, prId, geng);

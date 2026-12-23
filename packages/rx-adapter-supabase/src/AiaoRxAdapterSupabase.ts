@@ -230,6 +230,7 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
   #bucketExchange = false;
   #pushBackendCheck = false;
   #mutationsReconcile = false;
+  #pullRecordCount = false;
   #rlsCheckDone = false;
   #databaseVersion: string | null = null;
   #supabaseScope: string | null = null;
@@ -273,6 +274,18 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
    */
   override get supportsMergeReconcile(): boolean {
     return this.#mutationsReconcile;
+  }
+
+  /**
+   * 待拉数能否按记录计（US-226）
+   *
+   * @remarks
+   * 服务端 `rx_server_protocol()` 声明了 `pullRecordCount` 时为 `true`：日志记下客户端事务、实时通知带上它，
+   * 远端事件的实体因此带 `transactionId`，同一事务只算一条待拉记录；`rx_pending_change_counts` 也按记录数。
+   * 没声明（旧服务端）时通知里没有事务，待拉数照旧按行计。连接时随协议探针协商。
+   */
+  get pullRecordCount(): boolean {
+    return this.#pullRecordCount;
   }
 
   constructor(
@@ -1797,7 +1810,8 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
   }
 
   /**
-   * 按 `rx_server_protocol()` 的答复记下可选能力：批读（`bucketExchange`）与写入核对远端身份（`pushBackendCheck`，US-245）
+   * 按 `rx_server_protocol()` 的答复记下可选能力：批读（`bucketExchange`）、写入核对远端身份（`pushBackendCheck`，US-245）
+   * 与待拉数按记录计（`pullRecordCount`，US-226）
    *
    * @param info - 服务端的答复；协议版本不是 1 时一律不用
    */
@@ -1810,6 +1824,7 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
     this.#bucketExchange = declared('bucketExchange');
     this.#pushBackendCheck = declared('pushBackendCheck');
     this.#mutationsReconcile = declared('mutationsReconcile');
+    this.#pullRecordCount = declared('pullRecordCount');
   }
 
   async #verifyRlsConfiguration(): Promise<void> {

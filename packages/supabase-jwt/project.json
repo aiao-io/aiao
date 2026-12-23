@@ -1,0 +1,40 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "supabase-jwt",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/supabase-jwt",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test-runtimes": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "packages/supabase-jwt",
+        "command": "node ../../scripts/runtimes/run-specs.mjs --runtimes=node,edge-runtime,workerd src/verifier.spec.ts"
+      },
+      "metadata": {
+        "description": "US-913 AC#5: the same verifier.spec.ts bundled once and run on Node, Deno (Supabase Edge Runtime v1.74, Deno 2.1.4, via docker) and Workers (workerd via wrangler); add --runtimes=deno to also run the local Deno CLI"
+      }
+    },
+    "test-gotrue": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build"],
+      "options": {
+        "cwd": "packages/supabase-jwt",
+        "command": "node scripts/gotrue.mjs"
+      },
+      "metadata": {
+        "description": "US-913 AC#1/#2/#4/#6: verify access tokens issued by a real GoTrue (supabase/gotrue, one-shot docker network with supabase/postgres): ES256 via JWKS, key rotation, residual window after account deletion, and HS256; containers are removed afterwards"
+      }
+    }
+  }
+}

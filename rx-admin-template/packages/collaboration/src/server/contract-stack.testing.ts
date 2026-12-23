@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -9,7 +9,6 @@ import pg from 'pg';
 import type { Identity } from '../model.js';
 import { startEdgeFunction, type EdgeFunction } from './edge-fixture.js';
 import { nodeServer } from './http.js';
-import { createIdentities } from './identity.js';
 import { installRealtime } from './realtime-fixture.js';
 import { CollaborationRepository } from './repository.js';
 import { collaborationRuntime, nodeEntry, type CollaborationRuntime } from './runtime.js';
@@ -23,8 +22,8 @@ import { installOn } from './test-database.testing.js';
  * 不支持跨事务的预编译语句），两个命令入口都以专用角色经它连库：
  * - Node 入口：本进程里的 node:http 服务器；
  * - Edge 入口：`supabase/edge-runtime` 容器里的 Edge Function（esbuild 产物），按线上限额（2 秒 CPU / 256 MB）运行。
- * 接受邀请时的 Auth 确认由本进程里的一个 Auth 替身应答（按同一把 HS256 密钥验签后返回登记过的已验证邮箱）。
- * 全部容器与网络名带随机后缀，`stop()` 时删除。
+ * 命令入口不访问 Auth（ADMIN-US-290 阶段 M 起成员与邀请动作经平台的 RPC，入口不再向 Auth 确认邮箱）；平台的成员命令按 `auth.users`
+ * 的已验证邮箱认人，测试账号由 {@link ContractStack.register} 直接写进 `auth.users`。全部容器与网络名带随机后缀，`stop()` 时删除。
  */
 const run = promisify(execFile);
 const postgresImage = 'supabase/postgres:17.6.1.136';
@@ -59,8 +58,8 @@ export interface ContractStack {
   serviceConnection: string;
   /** 签一个已登录用户的 access token；`claims` 覆盖默认声明。 */
   token(who: Person, claims?: Record<string, unknown>): string;
-  /** 在 Auth 替身里登记账号，接受邀请时按它确认邮箱。 */
-  register(who: Person): void;
+  /** 在 `auth.users` 里登记账号（邮箱已验证）：平台的成员与邀请命令按它认人。 */
+  register(who: Person): Promise<void>;
   edge: EdgeFunction;
   stop(): Promise<void>;
 }
@@ -95,32 +94,6 @@ const connectionString = (host: string, port: number, user: string, password: st
   url.password = password;
   return url.href;
 };
-
-/** Auth 替身：`GET /auth/v1/user` 按 HS256 验签令牌，返回登记过的账号与已验证邮箱；其余一律 401。 */
-async function authDouble(secret: string, accounts: Map<string, Person>) {
-  const identities = createIdentities({
-    rules: { keys: { kind: 'secret', secret }, issuer: undefined },
-    auth: { getUser: () => Promise.reject(new Error('unused')) }
-  });
-  const server = createServer((request, response) => {
-    void (async () => {
-      const token = request.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] ?? '';
-      const verified = await identities.verify(token).catch(() => undefined);
-      const account = request.url === '/auth/v1/user' && verified ? accounts.get(verified.id) : undefined;
-      response.writeHead(account ? 200 : 401, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify(
-          account ?
-            { id: account.id, email: account.email, email_confirmed_at: '2026-11-18T00:00:00Z' }
-          : { msg: 'invalid JWT' }
-        )
-      );
-    })();
-  });
-  // 绑定所有网卡：Edge Function 容器经 host.docker.internal 访问它；端口随机，测试结束即关闭
-  const port = await listen(server, '0.0.0.0');
-  return { server, port };
-}
 
 /** transaction 模式的 PgBouncer：配置文件写在临时目录，口令随机，只读挂载进容器。 */
 async function startPooler(network: string, password: string) {
@@ -207,14 +180,18 @@ export async function startContractStack(): Promise<ContractStack> {
     });
     cleanups.push(() => owner.end());
     await waitFor(() => owner.query('SELECT 1'), 60_000);
-    const superuser = new pg.Client({
-      connectionString: connectionString('127.0.0.1', databasePort, 'supabase_admin', ownerPassword)
+    const superuser = new pg.Pool({
+      connectionString: connectionString('127.0.0.1', databasePort, 'supabase_admin', ownerPassword),
+      max: 1
     });
-    await superuser.connect();
+    cleanups.push(() => superuser.end());
+    const realtime = await superuser.connect();
     try {
-      await installRealtime(superuser);
+      await installRealtime(realtime);
+      // GoTrue 维护的邮箱验证列：裸镜像的 auth.users 没有它，平台的成员命令与授权函数按它认人
+      await realtime.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
     } finally {
-      await superuser.end();
+      realtime.release();
     }
     // 经安装清单安装（ADMIN-US-281 AC#13）：平台 SQL 在前、产品迁移在后，在连接池借出的单个连接上开事务
     await installOn(owner);
@@ -231,9 +208,6 @@ export async function startContractStack(): Promise<ContractStack> {
     }, 30_000);
 
     const secret = `contract-${randomUUID()}-${randomUUID()}`;
-    const accounts = new Map<string, Person>();
-    const auth = await authDouble(secret, accounts);
-    cleanups.push(() => close(auth.server));
     const anon = sign(secret, { role: 'anon', iss: 'contract' });
     const shared = {
       SUPABASE_ANON_KEY: anon,
@@ -243,7 +217,8 @@ export async function startContractStack(): Promise<ContractStack> {
     const node: CollaborationRuntime = collaborationRuntime(
       {
         ...shared,
-        SUPABASE_URL: `http://127.0.0.1:${auth.port}`,
+        // 入口只在健康检查与公开目录里访问 Supabase，契约用例都不用：给一个解析不到的地址
+        SUPABASE_URL: 'http://auth.invalid',
         SUPABASE_JWT_SECRET: secret,
         ADMIN_DATABASE_URL: serviceConnection
       },
@@ -257,7 +232,7 @@ export async function startContractStack(): Promise<ContractStack> {
       network,
       env: {
         ...shared,
-        SUPABASE_URL: `http://host.docker.internal:${auth.port}`,
+        SUPABASE_URL: 'http://auth.invalid',
         ADMIN_JWT_SECRET: secret,
         ADMIN_DATABASE_URL: connectionString('pooler', 6432, serviceRole, servicePassword)
       }
@@ -278,8 +253,12 @@ export async function startContractStack(): Promise<ContractStack> {
           exp: Math.floor(Date.now() / 1000) + 3600,
           ...claims
         }),
-      register: who => {
-        accounts.set(who.id, who);
+      register: async who => {
+        await superuser.query(
+          `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
+           ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
+          [who.id, who.email]
+        );
       },
       edge,
       stop

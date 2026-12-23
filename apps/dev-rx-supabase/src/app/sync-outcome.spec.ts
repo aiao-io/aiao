@@ -14,6 +14,7 @@ const pushResult = (overrides: Partial<PushResult>): PushResult => ({
 
 const pullResult = (overrides: Partial<PullResult>): PullResult => ({
   pulled: 4,
+  pulledRecords: 4,
   compacted: 0,
   applied: 4,
   hasMore: false,

@@ -175,7 +175,7 @@ INVEST 检查清单:
   页面静态 `require` 的 common / vendors）；代码包另有 wasm 的 base64 副本与随机数 Worker，`project.alipay.json` 用
   `transpile.script.ignore` 让工具别给 Worker 塞 core-js。Taro 的支付宝平台插件（4.3.0 仍如此）往产物里加 `.browserslistrc`，
   vite runner 的 `modifyBuildAssets` 代理只认 bundle 里已有的产物，读 `undefined.type` 抛错；
-  `patches/@tarojs__vite-runner@4.3.0.patch` 的 `mini/emit.js` 一段让新增产物改走 `emitFile`。
+  `patches/@tarojs__vite-runner@4.3.3.patch` 的 `mini/emit.js` 一段让新增产物改走 `emitFile`。
   `project.alipay.json` 的 `compileOptions.transpile` 不能删（空对象就够）：支付宝开发者工具（编译器 0.108.16）
   见到它才用 babel 7 编译 JS，没有它走 babel 6，Taro 运行时 `taro.js` 编译失败（CE1000.02）；
   构建 target 因此用 babel 7 档实测过的 es2018。
@@ -270,7 +270,7 @@ adapter、demo 与支付宝 wasm 指纹锁的也是 1.3.1：1.4.0 的 glue 读 w
 | C    | `packages/rx-adapter-miniprogram/src/__tests__/unsupported-platform.spec.ts`           | `?raw` 解析可行性矩阵，核对登记表 / 拒绝表 / 观察档 / 改判标准                                      |
 | C    | `packages/rx-adapter-miniprogram/src/__tests__/unsupported-platform-rejection.spec.ts` | 拒绝表换成演示条目，走一遍带原因的拒绝路径                                                          |
 | C    | `apps/dev-rx-miniprogram/`                                                             | `build-alipay` / `serve-alipay`（随聚合 `build` 进 CI）、`project.alipay.json`；demo 已接支付宝宿主 |
-| C    | `patches/@tarojs__vite-runner@4.3.0.patch`                                             | `mini/emit.js` 一段：支付宝平台插件新增的 `.browserslistrc` 改走 `emitFile`                         |
+| C    | `patches/@tarojs__vite-runner@4.3.3.patch`                                             | `mini/emit.js` 一段：支付宝平台插件新增的 `.browserslistrc` 改走 `emitFile`                         |
 
 ## References
 

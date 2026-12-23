@@ -22,8 +22,9 @@ export function useLabels(value: CollaborationLabels | undefined): void {
 export function entityText(entity: string): string {
   return labels ? labels.entity(entity) : entity;
 }
-/** 字段的标签原文（未翻译，规则同 {@link entityText}）；字段不在清单里时为字段名。 */
+/** 字段的标签原文（未翻译，规则同 {@link entityText}）；整条记录的检查（字段处是 `$record`）为「整条记录」，字段不在清单里时为字段名。 */
 export function fieldText(schema: SchemaManifest, entity: string, field: string): string {
+  if (field === '$record') return '整条记录';
   const declared = schemaModel(schema).entity(entity)?.field(field)?.descriptor.displayName ?? field;
   return labels ? labels.field(entity, field, declared) : declared;
 }

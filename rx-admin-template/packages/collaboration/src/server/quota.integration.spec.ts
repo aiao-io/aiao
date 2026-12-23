@@ -5,12 +5,14 @@ import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Command, type Identity, type QuotaSettings } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
 import { defaultQuota } from './quota.js';
 import { CollaborationRepository } from './repository.js';
+import { joinTeam } from './team-members.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
- * 工作台的配额与用量（ADMIN-US-248）在真实 PostgreSQL 上的证据：迁移加上的用量列由命令事务累加（版本行的存储、成员行的分支用量），命令路径
+ * 工作台的配额与用量（ADMIN-US-248）在真实 PostgreSQL 上的证据：迁移加上的用量列由命令事务累加（版本行的存储、成员份额表 member_usage 的分支用量），命令路径
  * 读得到它们并按配额拒绝（云端零残留）；同一成员两条并发上传同时越过本人份额时只有一条成功；部署命令设置配额覆盖值、以部署身份写审计并推进
  * 修订号，之后的判定按新值；投影 `admin_workspaces` 带出用量与覆盖值。
  */
@@ -27,6 +29,7 @@ const scoped = (space: { teamId: string; appId: string }) => [space.teamId, spac
 /** 一个新工作台，按给定的部署级配额：管理员加一名编辑者。 */
 async function workbench(quota: Partial<QuotaSettings>) {
   const repository = new CollaborationRepository(pool, { quota: { ...defaultQuota, ...quota } });
+  const commands = entryCommands(pool, { quota: { ...defaultQuota, ...quota } });
   const admin = person('quota-admin');
   const editor = person('quota-editor');
   // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，两名成员都登记为已验证
@@ -34,17 +37,9 @@ async function workbench(quota: Partial<QuotaSettings>) {
   const space = { teamId: randomUUID(), appId: 'assets' };
   await repository.initialize({ ...space, name: 'Quota', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
-    repository.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
-  await op(admin, {
-    type: 'invite',
-    id: 'invite',
-    email: editor.email,
-    permissions: rolePresets.editor,
-    tokenHash: 'hash',
-    expiresAt: Date.now() + 3_600_000,
-    expectedVersion: 0
-  });
-  await op(editor, { type: 'accept_invite', id: 'invite', tokenHash: 'hash' });
+    commands.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
+  // 成员经平台的成员与邀请命令加入（ADMIN-US-290 阶段 M）
+  await joinTeam(pool, space.teamId, admin, editor, rolePresets.editor);
   return { repository, space, op, admin, editor };
 }
 type Bench = Awaited<ReturnType<typeof workbench>>;
@@ -52,7 +47,7 @@ type Bench = Awaited<ReturnType<typeof workbench>>;
 const mainHead = async (space: Bench['space']) =>
   (
     await pool.query<{ head: string }>(
-      "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+      "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
       scoped(space)
     )
   ).rows[0].head;
@@ -63,10 +58,11 @@ const usage = async (space: Bench['space']) =>
       scoped(space)
     )
   ).rows[0];
+/** 成员的分支用量（ADMIN-US-290 阶段 M 起在 admin_private.member_usage；还没有推送过的成员没有这一行）。 */
 const memberUsage = async (space: Bench['space'], userId: string) =>
   (
     await pool.query<{ branch_versions: string; branch_bytes: string }>(
-      'SELECT branch_versions, branch_bytes FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
+      'SELECT branch_versions, branch_bytes FROM admin_private.member_usage WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
       [...scoped(space), userId]
     )
   ).rows[0];
@@ -128,6 +124,12 @@ describe('配额与用量在 PostgreSQL 上（ADMIN-US-248）', () => {
   it('推送累加存储与写入者的分支用量；超过本人份额时整笔被拒、云端零残留；同一成员两条并发上传同时越线时只有一条成功', async () => {
     // 主干版本数配额 10、份额 20%：每人至多 2 个分支版本
     const bench = await workbench({ versions: 10, share: 20 });
+    // 还没有推送过的成员没有份额行，按 0 计：一次推 3 个版本越过份额，以 limit 拒绝、不留下份额行
+    expect(await rejection(pushNew(bench, bench.admin, 3))).toMatchObject({
+      code: 'limit',
+      details: { item: 'member-versions', used: 0, quota: 2 }
+    });
+    expect(await memberUsage(bench.space, bench.admin.id)).toBeUndefined();
     await pushNew(bench, bench.editor);
     expect(Number((await memberUsage(bench.space, bench.editor.id)).branch_versions)).toBe(1);
     expect(Number((await usage(bench.space)).storage_bytes)).toBeGreaterThan(0);

@@ -127,6 +127,19 @@ export class AiaoRxAdapterElectronPGlite extends AiaoRxAdapterPGlite {
   }
 
   /**
+   * 不支持没连着时读存储（US-242 读占用、US-243 不建库判断存在）：数据目录在宿主上，
+   * 基类那份会去读渲染进程里根本不存在的 IndexedDB 库。连着时读占用照常经宿主执行。
+   *
+   * @throws {@link AiaoRxAdapterDesktopError} 恒抛 `unsupported_operation`
+   */
+  protected override async readDetachedStorage<T>(): Promise<T> {
+    throw new AiaoRxAdapterDesktopError(
+      'unsupported_operation',
+      'Electron PGlite 的数据目录在宿主上，宿主还没有不连接读存储的请求'
+    );
+  }
+
+  /**
    * 建出转发到主进程的客户端。
    *
    * @returns 尚未 `init()` 的桌面客户端；基类随后用 `rx.config.dbName` 初始化它

@@ -1,4 +1,5 @@
 import { applyChanges, diffRecords, revertChanges } from './changes.js';
+import { duplicatePlaces, holdersOf, type FieldPlace } from './checks.js';
 import {
   CollaborationError,
   demand,
@@ -10,10 +11,13 @@ import {
   type CommitKind,
   type CommitPage,
   type CommitSummary,
+  type DataRow,
   type Records,
+  type SchemaManifest,
   type StoredCandidate
 } from './model.js';
-import { maxChanges, sortRecords } from './records.js';
+import { maxChanges, mergeRecords, rowAt, sortRecords } from './records.js';
+import { schemaModel, systemFieldOf } from './schema.js';
 
 /**
  * 提交图里的一个节点：走图只需要的信息。`parent` 是第一父（根为 null）：每个提交的单元是相对第一父的增量，
@@ -337,6 +341,97 @@ export async function commitRecords(
   demand(start, 'ancestry', '找不到可信共同起点');
   const changes = await source.changes(lineage.links.map(link => link.id));
   return forward(start, lineage.links, changes);
+}
+/** 几条记录在三处的内容：分支上、主干头、两者的共同起点；一处没有即那里没有这条记录。 */
+interface RecordSides {
+  readonly branch: Records;
+  readonly trunk: Records;
+  readonly start: Records;
+}
+/** 几条记录在分支版本 `commit` 与主干头各是什么。共同起点是分支血缘接到的主干版本；共享记录只读一次，起点从同一份反推。 */
+async function sidesAt(
+  source: ContentSource,
+  shared: SharedBranch,
+  commit: string,
+  ids: readonly string[]
+): Promise<RecordSides> {
+  const [{ links, anchor }, trunk] = await Promise.all([source.lineage(commit), source.shared(ids)]);
+  const start =
+    anchor.id === shared.root ? {} : await revertShared(source, structuredClone(trunk), shared.head, anchor.id, ids);
+  demand(start, 'ancestry', '找不到可信共同起点');
+  const changes = await source.changes(
+    links.map(link => link.id),
+    ids
+  );
+  return { branch: forward(structuredClone(start), links, changes), trunk, start };
+}
+/** 每条记录的整行，依次取分支、主干头、共同起点里第一处有它的：哪一边删掉了它，都还认得出它是哪一条；三处都没有的为 null。 */
+const locatedRecords = ({ branch, trunk, start }: RecordSides, ids: readonly string[]) =>
+  Object.fromEntries(
+    ids.map(id => [id, [branch, trunk, start].map(rows => rowAt(rows, id)).find(row => row !== undefined) ?? null])
+  );
+/** 三处的内容合并的结果，没有冲突选择。 */
+const mergedRecords = ({ branch, trunk, start }: RecordSides, manifest: SchemaManifest): Records =>
+  mergeRecords(start, branch, trunk, [], systemFieldOf(manifest)).records;
+/**
+ * `merged` 里取值重复的，主干上还有哪条记录也是这个取值（主干自己没有重复，一个取值至多一条）。主干不能按取值查，要读全部记录，所以只在
+ * 真有重复时读。
+ */
+async function trunkHolders(source: ContentSource, manifest: SchemaManifest, merged: Records): Promise<string[]> {
+  const model = schemaModel(manifest);
+  const repeated = [...holdersOf(model, merged)].filter(([, { ids }]) => ids.length > 1);
+  if (repeated.length === 0) return [];
+  const trunk = holdersOf(model, await source.shared());
+  return repeated.flatMap(([key]) => trunk.get(key)?.ids ?? []).filter(id => !Object.hasOwn(merged, id));
+}
+
+/** 要写明在哪的冲突与检查（{@link locatedIssues}）。 */
+export interface IssueQuery {
+  /** 工作台此刻的数据模式清单 */
+  readonly schema: SchemaManifest;
+  /** 冲突与检查落在的记录 */
+  readonly ids: readonly string[];
+  /** 平台报了唯一、Admin 报不报要看合并结果的几处；没有为空 */
+  readonly unique: readonly FieldPlace[];
+}
+/** 冲突与检查落在的记录，与 Admin 报唯一的几处。 */
+export interface LocatedIssues {
+  /**
+   * 点到的与 `duplicates` 里的每条记录的整行，依次取分支、主干头、两者的共同起点里第一处有它的（同服务端写明冲突与检查在哪时的先后），
+   * 三处都没有的为 null
+   */
+  readonly records: Readonly<Record<string, DataRow | null>>;
+  /** Admin 报唯一的几处（{@link duplicatePlaces}）；没有点到唯一时不给 */
+  readonly duplicates?: readonly FieldPlace[];
+}
+/**
+ * 把分支并进主干头的冲突与检查落在哪几条记录上。只按标识读；点到的几处唯一里真有取值重复的，再读一次全部主干记录，找没有点到的持有者
+ * （按合并之后的取值比，分支把它改走或删掉了就不算）。
+ *
+ * @param source - 只读存储
+ * @param shared - 当前共享头与根
+ * @param commit - 分支上的版本
+ * @param query - 清单与点到的记录
+ * @returns 每条记录的整行，与 Admin 报唯一的几处
+ */
+export async function locatedIssues(
+  source: ContentSource,
+  shared: SharedBranch,
+  commit: string,
+  { schema, ids, unique }: IssueQuery
+): Promise<LocatedIssues> {
+  const wanted = [...new Set([...ids, ...unique.map(({ entityId }) => entityId)])];
+  const near = await sidesAt(source, shared, commit, wanted);
+  const records = locatedRecords(near, wanted);
+  if (unique.length === 0) return { records };
+  const merged = mergedRecords(near, schema);
+  const others = await trunkHolders(source, schema, merged);
+  if (others.length > 0) {
+    const far = await sidesAt(source, shared, commit, others);
+    Object.assign(records, locatedRecords(far, others));
+    Object.assign(merged, mergedRecords(far, schema));
+  }
+  return { records, duplicates: duplicatePlaces(schema, merged, unique) };
 }
 /** 候选最终结果的记录（可只取 `ids`）：它生成时的目标版本 T 的记录加上它存储的变更。 */
 export async function candidateRecords(

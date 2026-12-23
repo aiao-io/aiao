@@ -184,7 +184,7 @@ pnpm nx show project <project-name>
 
 ## Getting help
 
-- Read the [documentation](https://rx.aiao.io/en/).
+- Read the [documentation](https://docs.aiao.io/en/).
 - Search [existing issues](https://github.com/aiao-io/aiao/issues).
 - Use the [bug report](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml), [feature request](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml), or [question form](https://github.com/aiao-io/aiao/issues/new?template=question.yml).
 

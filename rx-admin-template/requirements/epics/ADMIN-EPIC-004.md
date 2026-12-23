@@ -26,6 +26,7 @@ owner: jimmy
 - [x] `public` 里的 `admin_*` 只读投影在结构上拒绝写入，不取决于表权限（[ADMIN-US-279](../stories/collaboration/ADMIN-US-279-read-only-projection-views.md)，[D-36](../decisions.md#d-36按实体定写入模式直写实体走日志同步公开商品对访客可读) 第 7 项）。
 - [x] 读策略与授权函数同口径：授权函数不认的成员经只读投影也读不到（[ADMIN-US-280](../stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md)）。
 - [x] 上线复验：部署手册里本地能验证的事项在 CI 的全新预演栈上逐项复验并留证据，只有托管环境才有的事项留作上线清单（[ADMIN-US-270](../stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md)，D-39）。
+- [x] 协作服务端迁到平台：成员与邀请、提交交换、数据 PR 与工作台改由 `@aiao/rx-plugin-team` 承担，协作包只留产品扩展，删掉上移的引擎、命令入口与迁移（[ADMIN-US-290](../stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)，[D-41](../decisions.md#d-41协作服务端迁到平台)、[D-42](../decisions.md#d-42协作服务端迁到平台的做法)）。
 
 ## 故事
 
@@ -39,8 +40,9 @@ owner: jimmy
 - [ADMIN-US-270 上线复验：在本地预演栈上核对配置、发布、邮件、监控、回滚与备份](../stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) (Medium)
 - [ADMIN-US-279 只读投影结构上只读：误授权之后登录账号也改不了成员与审核数据](../stories/collaboration/ADMIN-US-279-read-only-projection-views.md) (High)
 - [ADMIN-US-280 读策略与授权函数同口径：邮箱未验证的成员读不到工作台数据](../stories/collaboration/ADMIN-US-280-read-policy-matches-grants.md) (Medium)
+- [ADMIN-US-290 协作包改用平台的团队协作能力：删掉上移的引擎、命令入口与迁移](../stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) (High)
 
-实施顺序与平台缺口见 [协作后端收敛实施计划](../plans/collaboration-convergence-tasks.md)。
+实施顺序与平台缺口见 [协作后端收敛实施计划](../plans/collaboration-convergence-tasks.md)。迁到平台的阶段、平台前置（根 US-334～US-343）与顺序见 ADMIN-US-290 的「交付阶段」与 [D-42](../decisions.md#d-42协作服务端迁到平台的做法)；按 D-42 第 8 项，本 Epic 为它重开，随它交付再次关闭。
 
 ## 非目标
 

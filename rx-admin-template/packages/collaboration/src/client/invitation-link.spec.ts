@@ -30,6 +30,15 @@ describe('邀请链接', () => {
     expect(parseInvitationLink(createInvitationLink('https://admin.example/collaboration', ticket))).toEqual(ticket);
   });
 
+  it('平台生成的 64 位十六进制令牌（ADMIN-US-290 阶段 M）照样往返：链接带着它，三端登录页据此认出邀请链接', async () => {
+    const server = { ...ticket, token: 'a1b2c3d4'.repeat(8) };
+    const link = createInvitationLink('https://admin.example/', server);
+    expect(parseInvitationLink(link)).toEqual(server);
+    expect(carriesInvitation(link)).toBe(true);
+    expect(new URL(link).search).toBe('');
+    expect(await tokenDigest(server.token)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it('同时接受 encodeURIComponent 与表单风格的转义，只取四个已知字段', () => {
     const link = `https://admin.example/collaboration#join=${encoded({ ...ticket, extra: 'ignored' })}`;
     expect(parseInvitationLink(link)).toEqual(ticket);
@@ -67,8 +76,9 @@ describe('邀请链接', () => {
 });
 
 describe('令牌摘要与地址片段（ADMIN-US-245）', () => {
-  it('摘要是明文令牌的 SHA-256 十六进制小写，与服务端的 sha256Hex 逐字相同；明文不出现在摘要里', async () => {
-    const { sha256Hex } = await import('../server/encoding.js');
+  it('摘要是明文令牌 UTF-8 字节的 SHA-256 十六进制小写（平台的邀请表存的就是它，ADMIN-US-290 阶段 M）；明文不出现在摘要里', async () => {
+    const { createHash } = await import('node:crypto');
+    const sha256Hex = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
     for (const token of [
       'secret-token-0123456789',
       '',
@@ -77,7 +87,7 @@ describe('令牌摘要与地址片段（ADMIN-US-245）', () => {
     ]) {
       const digest = await tokenDigest(token);
       expect(digest).toMatch(/^[0-9a-f]{64}$/);
-      expect(digest).toBe(await sha256Hex(token));
+      expect(digest).toBe(sha256Hex(token));
       if (token) expect(digest).not.toContain(token);
     }
   });

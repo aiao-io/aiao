@@ -1,7 +1,7 @@
 ---
 id: US-325
 title: 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存
-status: Backlog
+status: Done
 priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-01
@@ -54,14 +54,20 @@ tags: [collaboration, working-tree, multi-tab, sqlite-wasm, admin]
 
 | #   | 前置条件                                                                           | 操作                                                | 预期结果                                                                                 | 状态 |
 | --- | ---------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---- |
-| 1   | sqlite-wasm 主线程 + IndexedDB；同一浏览器上下文的两个页面开同一个库，停在同一分支 | 甲连续切分支 200 轮，乙持续保存；两边按文档加上协调 | 零例写错分支、零丢失、零拒绝，存储不报错；乙不刷新即读到甲切换后的分支                   | ⬜   |
-| 2   | 同 AC#1，不加协调                                                                  | 同上                                                | 用例记下现象并断言文档写明的边界：平台不广播激活分支变化，写错分支属于不加协调的已知代价 | ⬜   |
-| 3   | US-323 与 US-241 已交付                                                            | 不加协调重跑 AC#2                                   | 没有返回成功却不在任何分支上的保存，存储不报 `database is locked`                        | ⬜   |
-| 4   | 文档站                                                                             | 读工作树插件文档的多标签页一节                      | 写明 AC#1～AC#3 的结论与推荐的协调做法，复验命令可直接运行                               | ⬜   |
+| 1   | sqlite-wasm 主线程 + IndexedDB；同一浏览器上下文的两个页面开同一个库，停在同一分支 | 甲连续切分支 200 轮，乙持续保存；两边按文档加上协调 | 零例写错分支、零丢失、零拒绝，存储不报错；乙不刷新即读到甲切换后的分支                   | ✅   |
+| 2   | 同 AC#1，不加协调                                                                  | 同上                                                | 用例记下现象并断言文档写明的边界：平台不广播激活分支变化，写错分支属于不加协调的已知代价 | ✅   |
+| 3   | US-323 与 US-241 已交付                                                            | 不加协调重跑 AC#2                                   | 没有返回成功却不在任何分支上的保存，存储不报 `database is locked`                        | ✅   |
+| 4   | 文档站                                                                             | 读工作树插件文档的多标签页一节                      | 写明 AC#1～AC#3 的结论与推荐的协调做法，复验命令可直接运行                               | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：待实现。
+验收证据：
+
+- 用例：[`multi-tab-main-checkout.spec.ts`](../../../apps/dev-rx-angular-e2e/src/multi-tab-main-checkout.spec.ts)（仓内 Angular 的 Playwright e2e 工程）。同一浏览器上下文开两个标签页，各自打开承载页 `/multi-tab?db=…`（[`multi-tab-harness.ts`](../../../apps/dev-rx-angular/src/app/rx/multi-tab-harness.ts)：只装历史与工作树插件的 AiaoRx，sqlite-wasm **主线程 + IndexedDB**，不用应用自己的库），两边是两条真实连接、两个 JS 堆。甲在两条分支之间切 200 次，乙同时持续保存 Todo；每条保存按变更日志里新建它的那一行定位落在哪条分支上，与乙保存时读到的分支比对。没有放在适配器包的 vitest 浏览器模式里：那里所有用例跑在同一个页面，测不到两个标签页。
+- AC#1（加上协调：Web Locks 互斥加广播后重读）：甲 200 次切换全部成功、零报错；乙保存 200 条，写错分支 0、丢失 0、拒绝 0；甲最后一次切换之后，乙不刷新、由广播后重读得到的分支等于甲最后切到的分支。
+- AC#2（不加协调）：用例记下现象并附在报告里（`uncoordinated.json`）——本机一次运行：乙保存 807 条，写错分支 192 条、丢失 0、拒绝 0，甲 200 次切换 0 次报错；断言文档写明的边界：乙收不到任何激活分支变化的通知（平台不广播），写错分支只记数。
+- AC#3（US-323、US-241 已交付后不加协调重跑 AC#2）：断言没有返回成功却不在任何分支上的保存（丢失 0），甲与乙都没有 `database is locked`。
+- AC#4：[工作树插件文档](../../../website/docs/plugins/rx-plugin-working-tree/README.md)「多标签页共用主检出位」一节写明平台保证与不保证的、推荐的协调做法（附代码）、用例的结论与复验命令 `pnpm nx e2e dev-rx-angular-e2e -- src/multi-tab-main-checkout.spec.ts`。
 
 ## 技术笔记
 
@@ -70,7 +76,8 @@ tags: [collaboration, working-tree, multi-tab, sqlite-wasm, admin]
 
 ## 实现文件
 
-- `packages/rx-adapter-sqlite-wasm/src/__tests__/` — 两个页面的浏览器级用例
+- `apps/dev-rx-angular-e2e/src/multi-tab-main-checkout.spec.ts` — 两个标签页的浏览器级用例
+- `apps/dev-rx-angular/src/app/rx/multi-tab-harness.ts`、`apps/dev-rx-angular/src/app/pages/multi-tab/multi-tab.page.ts` — 承载页与页内测试 API
 - `website/docs/plugins/rx-plugin-working-tree/README.md` — 多标签页的保证与协调做法
 
 ## References

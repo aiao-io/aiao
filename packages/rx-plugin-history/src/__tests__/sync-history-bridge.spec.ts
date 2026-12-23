@@ -25,13 +25,14 @@ function createManagerDouble() {
     beginPullableSettlement: vi.fn<() => number>(() => 11),
     settlePullableCount: vi.fn<(token: number, settlement: Settlement) => void>(),
     reconcilePullableCount: vi.fn<(token: number, count: number) => void>(),
-    incrementPullableCount: vi.fn<(count: number) => void>()
+    incrementPullableRecords: vi.fn<(changes: readonly { transactionId?: string }[]) => void>()
   };
 }
 
 function createPullResult(overrides: Partial<PullResult> = {}): PullResult {
   return {
     pulled: 3,
+    pulledRecords: 1,
     compacted: 0,
     applied: 3,
     hasMore: false,
@@ -73,8 +74,9 @@ describe('createSyncHistoryBridge', () => {
     bridge.reconcilePullableCount(11, 4);
     expect(manager.reconcilePullableCount).toHaveBeenCalledWith(11, 4);
 
-    bridge.incrementPullableCount(2);
-    expect(manager.incrementPullableCount).toHaveBeenCalledWith(2);
+    const changes = [{ transactionId: 't1' }, { transactionId: 't1' }, {}];
+    bridge.incrementPullableRecords(changes);
+    expect(manager.incrementPullableRecords).toHaveBeenCalledWith(changes);
   });
 
   // `VersionManager.init()` 会重建 HistoryManager（上一纪元 destroy 过）。桥若在构造时
@@ -120,7 +122,7 @@ describe('createSyncHistoryBridge', () => {
 
     bridge.settlePull(11, options, result);
 
-    expect(manager.settlePullableCount).toHaveBeenCalledWith(11, { complete: false, pulled: result.pulled });
+    expect(manager.settlePullableCount).toHaveBeenCalledWith(11, { complete: false, pulled: result.pulledRecords });
   });
 
   it.each<[string, PullOptions | undefined]>([
@@ -130,9 +132,10 @@ describe('createSyncHistoryBridge', () => {
   ])('把「%s」且无分页无失败的 pull 结算成完整', (_label, options) => {
     const { bridge, manager } = createBridge();
 
-    bridge.settlePull(11, options, createPullResult({ pulled: 5 }));
+    bridge.settlePull(11, options, createPullResult({ pulled: 5, pulledRecords: 2 }));
 
-    expect(manager.settlePullableCount).toHaveBeenCalledWith(11, { complete: true, pulled: 5 });
+    // 待拉数按记录计（US-226）：结算按记录数扣减，不是行数
+    expect(manager.settlePullableCount).toHaveBeenCalledWith(11, { complete: true, pulled: 2 });
   });
 
   // 抛错的 pull 一定不完整，但已落库的那部分得照实扣掉，令牌也必须收回

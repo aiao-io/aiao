@@ -13,9 +13,9 @@
 
 服务端：
 
-- 迁移里的 [`admin_invitation_preview`](../../supabase/migrations/202612020245_invitation_preview_decline.sql)：邀请状态约束、通知表的类别与详情两列、通知投影、预览函数及其授权；写法对照 [`rx_caller_grants`](../../supabase/migrations/202611290001_rx_caller_grants.sql)。
+- 迁移里的 [`admin_invitation_preview`](../../supabase/migrations/202612020245_invitation_preview_decline.sql)：邀请状态约束、通知表的类别与详情两列、通知投影、预览函数及其授权；写法对照 [`rx_caller_grants`](../../supabase/migrations/202611290001_team_grants.sql)。
 - [`decline()`](../../packages/collaboration/src/server/membership.ts) 所在的成员命令：`invite()`、`invitationOf()`、`demandUsable()`、`accept()`。
-- [`fromInvitee`](../../packages/collaboration/src/server/engine.ts)、`plan()`、`execute()`、`receipt()`、`auditExcluded`；[`route()`](../../packages/collaboration/src/server/handler.ts) 与 `respond()`；[`confirm()`](../../packages/collaboration/src/server/identity.ts)；[`parseCommand()`](../../packages/collaboration/src/server/input.ts)；[`exclusive`](../../packages/collaboration/src/server/scope.ts) 与 `gather()`；[`authorize()`](../../packages/collaboration/src/server/access.ts)；[`PgWorkspaceWriter`](../../packages/collaboration/src/server/pg-workspace.ts) 的加载与写回；[`errorReport()`](../../packages/collaboration/src/server/monitor.ts) 的脱敏。
+- [`fromInvitee`](../../packages/collaboration/src/server/engine.ts)、`plan()`、`execute()`、`receipt()`、`auditExcluded`；[`route()`](../../packages/collaboration/src/server/handler.ts) 与 `respond()`；[`confirm()`](../../packages/collaboration/src/server/identity.ts)；[`parseCommand()`](../../packages/collaboration/src/server/input.ts)；[`exclusive`](../../packages/collaboration/src/server/scope.ts) 与 `gather()`；[`authorize()`](../../packages/collaboration/src/server/access.ts)；[`PgWorkspaceWriter`](../../packages/collaboration/src/server/pg-workspace.ts) 的加载与写回；[`errorReport()`](../../../packages/error-reporting/src/report.ts) 的脱敏。
 
 客户端：
 
@@ -84,7 +84,7 @@
 - 授权：`REVOKE ALL … FROM PUBLIC, anon` 后只 `GRANT EXECUTE … TO authenticated`（迁移第 112～113 行），与 `rx_caller_grants()` 相同；`auth.uid()` 为空时另返回空值。`invitation-preview.spec.ts` 的「只授给登录用户：匿名角色与公共角色没有执行权」。
 - 日志：函数体没有 `RAISE`，没有动态 SQL，入参只作绑定值；浏览器经 supabase-js 的 `rpc()` 以 POST 调用，摘要在请求体里（`call()`，`read-source.ts:74`）。
 - 迁移其余部分：邀请状态约束只在不含已拒绝时替换，已有行都满足新约束；通知投影 `CREATE OR REPLACE VIEW` 保留原有授权，可见范围仍是本人且可读成员；变更请求类通知仍必须带变更请求（条件检查约束）；全部语句可重复执行（PGlite 上连跑两遍）。
-- 拒绝命令的未处理错误：处理函数只把方法与路径交给上报器（`handler.ts:197-198`），`errorReport()` 对消息、详情与堆栈脱敏（邮箱、32 位以上十六进制串、键值形式的令牌），不带请求体与绑定参数；`monitor.spec.ts` 的脱敏用例含拒绝命令的请求体样例。`deploy/scripts/monitor-drill.mjs` 加了一次拒绝命令的 500 演练（本次未运行）。
+- 拒绝命令的未处理错误：处理函数只把方法与路径交给上报器（`handler.ts:197-198`），`errorReport()` 对消息、详情与堆栈脱敏（邮箱、32 位以上十六进制串、键值形式的令牌），不带请求体与绑定参数；`monitor.spec.ts`（上报器抽成 `@aiao/error-reporting` 后为 `packages/error-reporting/src/reporting.spec.ts`）的脱敏用例含拒绝命令的请求体样例。`deploy/scripts/monitor-drill.mjs` 加了一次拒绝命令的 500 演练（本次未运行）。
 
 ### ⑥ 令牌是否落进本机存储、请求地址、审计与日志
 

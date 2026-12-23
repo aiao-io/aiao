@@ -157,7 +157,7 @@ describe('英文一组（各故事 AC 的「界面语言中文与英文各一遍
     ]);
   });
 
-  describe('命令行入口（e2e-own-stack.sh 与 CI 的三端比对都走它）', () => {
+  describe('命令行入口（e2e-own-stack.mjs 与 CI 的三端比对都走它）', () => {
     const script = fileURLToPath(new URL('../scripts/framework-parity.mjs', import.meta.url));
     const directory = mkdtempSync(join(tmpdir(), 'framework-parity-'));
     afterAll(() => rmSync(directory, { recursive: true, force: true }));

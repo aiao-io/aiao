@@ -107,7 +107,10 @@ vi.mock('@aiao/rx-react', () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  harness.tree.listCommitsState = { phase: 'empty', value: { branchId: 'main', headCommitId: null, entries: [] } };
+  harness.tree.listCommitsState = {
+    phase: 'empty',
+    value: { branchId: 'main', headCommitId: null, entries: [], shallow: false }
+  };
   harness.tree.status.mockResolvedValue(harness.tree.statusState.value);
   harness.compareBranches.mockResolvedValue(harness.comparison('dirty'));
 });
@@ -181,7 +184,12 @@ describe('WorkingTreePage 的历史菜单快照', () => {
   it('菜单打开后历史进入重读，仍从原提交打开新建分支对话框', async () => {
     harness.tree.listCommitsState = {
       phase: 'success',
-      value: { branchId: 'main', headCommitId: harness.commitEntry.commitId, entries: [harness.commitEntry] }
+      value: {
+        branchId: 'main',
+        headCommitId: harness.commitEntry.commitId,
+        entries: [harness.commitEntry],
+        shallow: false
+      }
     };
     const view = () => (
       <MemoryRouter>

@@ -162,7 +162,7 @@ export interface MergeBranchRequest {
 }
 
 /**
- * 被拒的一键合并里的一处冲突或检查：服务端 `details` 里的一项（`server/governance.ts` 的 `mergeIntoMain()`），记录标识与字段加上
+ * 被拒的一键合并里的一处冲突或检查：服务端 `details` 里的一项（由 `team-commands/errors.ts` 从平台的回答换成），记录标识与字段加上
  * 服务端读到的实体与记录显示名；检查另带说明。
  */
 interface MergeIssue {
@@ -293,7 +293,7 @@ function issuesText(error: CollaborationError, schema: SchemaManifest | undefine
 }
 
 /**
- * 被拒的一键合并拦在哪：服务端 `details` 里 `reviews`、`threads` 的一项（`server/governance.ts` 的 `assertBranchClear()`），拦截项所在的
+ * 被拒的一键合并拦在哪：服务端 `details` 里 `reviews`、`threads` 的一项（`server/team-rules.ts` 的 `blockingDetails()`），拦截项所在的
  * 变更请求的标识与标题、所在分支的标识与名称（另有审核者或线程，提示里不用）。
  */
 interface BlockingItem {

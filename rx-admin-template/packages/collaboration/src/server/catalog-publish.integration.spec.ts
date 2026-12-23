@@ -14,17 +14,26 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
-import { rerunProductMigrations } from './install.js';
-import { readMigrations } from './migrate.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
-import { installOn, registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import { joinTeam } from './team-members.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-282：商品仅经变更请求进主干，公开商品随合并发布到只读的公开投影（迁移 202612130282）。合并都经协作引擎以真实命令执行。
  * 部署的工作台是按团队标识与应用标识排序的第一个工作区（`deployed`，团队标识以 0 开头）；`second` 是第二个工作台（夹具，团队标识以 f 开头）。
+ * ADMIN-US-290 阶段 C 起主干记录在平台的 `rx_team.records`，目录的两个触发器挂在它上面；阶段 C 从空库重建（D-31、D-42 第 4 项），
+ * AC#16 的存量核对随之删掉（迁移不再核对阶段 C 之前的存量）。
  */
 let db: TestDatabase;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 let schema: SchemaManifest;
 
 const person = (name: string): Identity => ({ id: randomUUID(), email: `${name}@example.test`, verified: true });
@@ -46,7 +55,7 @@ const op = (
   data: Record<string, unknown>,
   workspace: Workspace = deployed,
   operationId: string = randomUUID()
-) => repository.operation(actor, workspace.teamId, workspace.appId, { operationId, ...data } as Command);
+) => commands.operation(actor, workspace.teamId, workspace.appId, { operationId, ...data } as Command);
 const failure = (work: Promise<unknown>) =>
   work.then(
     () => undefined,
@@ -56,11 +65,11 @@ const failure = (work: Promise<unknown>) =>
 /** 主干记录与主干头。 */
 async function mainline(workspace: Workspace): Promise<{ records: Records; head: string }> {
   const { rows } = await db.pool.query<{ record_id: string; entity: string; fields: Record<string, Value> }>(
-    'SELECT record_id, entity, fields FROM public.shared_records WHERE team_id = $1 AND app_id = $2',
+    'SELECT entity_id AS record_id, entity, fields FROM rx_team.records WHERE team_id = $1 AND app_id = $2',
     [workspace.teamId, workspace.appId]
   );
   const head = await db.pool.query<{ head: string }>(
-    "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+    "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
     [workspace.teamId, workspace.appId]
   );
   return {
@@ -183,6 +192,7 @@ beforeAll(async () => {
     JSON.parse(await readFile(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
   );
   repository = new CollaborationRepository(db.pool);
+  commands = entryCommands(db.pool);
   for (const workspace of [deployed, second])
     await repository.initialize({
       ...workspace,
@@ -194,19 +204,9 @@ beforeAll(async () => {
   // 部署的工作台起始为无需审核（AC#1），需要审核的场景（AC#3）在用例里切换
   for (const workspace of [deployed, second])
     await op(admin, { type: 'policy', stages: [], expectedVersion: 1 }, workspace);
-  const join = async (who: Identity, role: keyof typeof rolePresets) => {
-    const id = randomUUID();
-    await op(admin, {
-      type: 'invite',
-      id,
-      email: who.email,
-      permissions: rolePresets[role],
-      tokenHash: `token-hash-${id}`,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-    await op(who, { type: 'accept_invite', id, tokenHash: `token-hash-${id}` });
-  };
+  // 经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M）
+  const join = (who: Identity, role: keyof typeof rolePresets) =>
+    joinTeam(db.pool, deployed.teamId, admin, who, rolePresets[role]);
   await join(editor, 'editor');
   await join(reviewer, 'reviewer');
   await join(merger, 'merger');
@@ -258,7 +258,7 @@ describe('合并即发布（AC#1、AC#2）', () => {
 describe('需要审核（AC#3）', () => {
   it('未批准时合并、作者批准自己的变更请求都被拒，投影不变；审核者批准后由合并者合并，投影更新', async () => {
     const policy = await db.pool.query<{ policy_version: number }>(
-      'SELECT policy_version FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2',
+      'SELECT policy_revision AS policy_version FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
       [deployed.teamId, deployed.appId]
     );
     const stages = [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }];
@@ -297,7 +297,7 @@ describe('需要审核（AC#3）', () => {
       expect((await projection()).map(row => row.id)).toContain(id);
     } finally {
       const current = await db.pool.query<{ policy_version: number }>(
-        'SELECT policy_version FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2',
+        'SELECT policy_revision AS policy_version FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
         [deployed.teamId, deployed.appId]
       );
       await op(admin, { type: 'policy', stages: [], expectedVersion: current.rows[0].policy_version });
@@ -344,12 +344,18 @@ describe('改可见范围、删除与只改成本价（AC#4、AC#5、AC#9）', (
       [id]: item({ name: '换实体', category: '杂货', price: 5, visibility: 'public' })
     }));
     const logs = await publicLogs();
-    // 在一个事务里以迁移所有者改主干那一行的实体（合并把一条记录换成别的实体时落库就是这一种写法），看完回滚，主干不留夹具
+    // 在一个事务里以迁移所有者把主干那一行换成别的实体（平台的记录以命名空间、实体与标识为键，合并把一条记录换成别的实体时落库是
+    // 删掉商品那一行、写下新实体的一行），看完回滚，主干不留夹具
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query(
-        "UPDATE public.shared_records SET entity = 'Asset' WHERE team_id = $1 AND app_id = $2 AND record_id = $3",
+        `WITH gone AS (
+           DELETE FROM rx_team.records WHERE team_id = $1 AND app_id = $2 AND entity = 'CatalogItem' AND entity_id = $3
+           RETURNING team_id, app_id, namespace, entity_id, fields
+         )
+         INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
+         SELECT team_id, app_id, namespace, 'Asset', entity_id, fields FROM gone`,
         [deployed.teamId, deployed.appId, id]
       );
       const left = await client.query('SELECT 1 FROM public.published_catalog_items WHERE id = $1', [id]);
@@ -404,8 +410,8 @@ describe('原子性与幂等（AC#6）', () => {
         IF EXISTS (SELECT 1 FROM public.catalog_fail_once WHERE armed) THEN RAISE EXCEPTION 'injected failure before commit'; END IF;
         RETURN NULL;
       END $$;
-      DROP TRIGGER IF EXISTS catalog_fail_at_commit ON public.shared_records;
-      CREATE CONSTRAINT TRIGGER catalog_fail_at_commit AFTER INSERT OR UPDATE ON public.shared_records
+      DROP TRIGGER IF EXISTS catalog_fail_at_commit ON rx_team.records;
+      CREATE CONSTRAINT TRIGGER catalog_fail_at_commit AFTER INSERT OR UPDATE ON rx_team.records
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.catalog_fail_at_commit();
       INSERT INTO public.catalog_fail_once VALUES (true);`);
     try {
@@ -429,7 +435,7 @@ describe('原子性与幂等（AC#6）', () => {
       expect({ projection: await projection(), logs: await publicLogs() }).toEqual(afterFirst);
     } finally {
       await db.pool.query(
-        'DROP TRIGGER IF EXISTS catalog_fail_at_commit ON public.shared_records; DROP FUNCTION IF EXISTS public.catalog_fail_at_commit(); DROP TABLE IF EXISTS public.catalog_fail_once;'
+        'DROP TRIGGER IF EXISTS catalog_fail_at_commit ON rx_team.records; DROP FUNCTION IF EXISTS public.catalog_fail_at_commit(); DROP TABLE IF EXISTS public.catalog_fail_once;'
       );
     }
   });
@@ -540,21 +546,21 @@ describe('公开商品的售价放不进投影（评审）', () => {
 });
 
 describe('并发与发布范围（AC#15、AC#17）', () => {
-  /** 让下一次写 shared_records 的事务在提交之前停下，直到放开。 */
+  /** 让下一次写主干记录（`rx_team.records`）的事务在提交之前停下，直到放开。 */
   async function holdNextMerge() {
     const locker = await db.pool.connect();
     await locker.query('SELECT pg_advisory_lock(282)');
     await db.pool.query(`
       CREATE OR REPLACE FUNCTION public.catalog_hold() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN PERFORM pg_advisory_xact_lock_shared(282); RETURN NULL; END $$;
-      DROP TRIGGER IF EXISTS catalog_hold ON public.shared_records;
-      CREATE CONSTRAINT TRIGGER catalog_hold AFTER INSERT OR UPDATE ON public.shared_records
+      DROP TRIGGER IF EXISTS catalog_hold ON rx_team.records;
+      CREATE CONSTRAINT TRIGGER catalog_hold AFTER INSERT OR UPDATE ON rx_team.records
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.catalog_hold();`);
     return async () => {
       await locker.query('SELECT pg_advisory_unlock(282)');
       locker.release();
       await db.pool.query(
-        'DROP TRIGGER IF EXISTS catalog_hold ON public.shared_records; DROP FUNCTION IF EXISTS public.catalog_hold();'
+        'DROP TRIGGER IF EXISTS catalog_hold ON rx_team.records; DROP FUNCTION IF EXISTS public.catalog_hold();'
       );
     };
   }
@@ -629,7 +635,7 @@ describe('并发与发布范围（AC#15、AC#17）', () => {
       "INSERT INTO public.published_catalog_items (id, name, category, price) VALUES ($1, '遗留区', '杂货', 1)",
       [id]
     );
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect(await projection()).toEqual(others);
   });
 });
@@ -649,7 +655,7 @@ describe('安装即修复（AC#10）', () => {
       "INSERT INTO public.published_catalog_items (id, name, category, price) VALUES ($1, '修复乙', '杂货', 6)",
       [internal]
     );
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect((await projection()).map(({ id, name, category, price }) => ({ id, name, category, price }))).toEqual(
       expected
     );
@@ -663,77 +669,13 @@ describe('安装即修复（AC#10）', () => {
       logs: await allLogs(),
       notices: await notifications()
     };
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect({
       projection: await projection(),
       registration: await registration(),
       logs: await allLogs(),
       notices: await notifications()
     }).toEqual(steady);
-  });
-});
-
-describe('存量冲突（AC#16）', () => {
-  it('装上本故事的迁移之前已有跨工作台同标识的商品与不规范的标识：迁移失败并报告标识与工作台，不改写任何记录；清掉之后再执行通过', async () => {
-    const legacy = await startTestDatabase({ name: 'admin-catalog-legacy', install: false, poolSize: 2 });
-    try {
-      const before282 = (await readMigrations()).filter(migration => migration.name < '202612130282');
-      const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
-      const { tmpdir } = await import('node:os');
-      const path = await import('node:path');
-      const directory = await mkdtemp(path.join(tmpdir(), 'catalog-legacy-'));
-      try {
-        for (const migration of before282) await writeFile(path.join(directory, migration.name), migration.sql);
-        await installOn(legacy.pool, { migrations: directory });
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-      const repo = new CollaborationRepository(legacy.pool);
-      for (const workspace of [deployed, second])
-        await repo.initialize({
-          ...workspace,
-          name: workspace.teamId.slice(0, 1),
-          bootstrapKey: randomUUID(),
-          admin,
-          schema
-        });
-      const shared = randomUUID();
-      const bad = 'NOT-A-UUID';
-      for (const [workspace, id] of [
-        [deployed, shared],
-        [second, shared],
-        [deployed, bad]
-      ] as const)
-        await legacy.pool.query(
-          'INSERT INTO public.shared_records (team_id, app_id, record_id, entity, fields) VALUES ($1, $2, $3, \'CatalogItem\', \'{"name":"x","category":"y","price":1,"visibility":"public"}\')',
-          [workspace.teamId, workspace.appId, id]
-        );
-      const snapshot = async () =>
-        (await legacy.pool.query('SELECT t::text FROM public.shared_records t ORDER BY 1')).rows;
-      const before = await snapshot();
-      const failed = await failure(rerunProductMigrations(legacy.pool));
-      expect(failed?.message).toContain(shared);
-      expect(failed?.message).toContain(deployed.teamId);
-      expect(failed?.message).toContain(second.teamId);
-      expect(await snapshot()).toEqual(before);
-      expect(
-        (await legacy.pool.query("SELECT to_regclass('public.published_catalog_items') IS NULL AS absent")).rows[0]
-          .absent
-      ).toBe(true);
-      await legacy.pool.query('DELETE FROM public.shared_records WHERE team_id = $1 AND record_id = $2', [
-        second.teamId,
-        shared
-      ]);
-      const stillBad = await failure(rerunProductMigrations(legacy.pool));
-      expect(stillBad?.message).toContain(bad);
-      await legacy.pool.query('DELETE FROM public.shared_records WHERE record_id = $1', [bad]);
-      await rerunProductMigrations(legacy.pool);
-      expect((await legacy.pool.query('SELECT id::text FROM public.published_catalog_items')).rows).toEqual([
-        { id: shared }
-      ]);
-    } finally {
-      await legacy.stop();
-    }
   });
 });
 
@@ -892,7 +834,17 @@ describe('写不进与对外看不到（AC#11、AC#12 的数据库层）', () =>
     expect(JSON.stringify(received)).not.toContain(never);
     for (const notice of received)
       expect(Object.keys(notice).sort()).toEqual(
-        ['branchId', 'bucket', 'clientId', 'createdAt', 'entity', 'entityId', 'namespace', 'type'].sort()
+        [
+          'branchId',
+          'bucket',
+          'clientId',
+          'createdAt',
+          'entity',
+          'entityId',
+          'namespace',
+          'transactionId',
+          'type'
+        ].sort()
       );
     const probe = `SELECT public.rx_existing_ids('published_catalog_items', 'public', $1::text[]) AS ids`;
     expect((await as(outsider, probe, [three])).rows).toEqual([{ ids: [] }]);

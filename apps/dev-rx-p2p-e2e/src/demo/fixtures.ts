@@ -132,30 +132,125 @@ export const connectTo = async (device: Device, peer: Device): Promise<void> => 
   ).toBeVisible();
 };
 
-/** 本设备 OPFS 里某个文件的 SHA-256：直接读落盘的字节，不经应用代码。 */
-export const storedDigest = (device: Device, contentHash: string): Promise<string> =>
-  device.page.evaluate(async hash => {
-    const root = await navigator.storage.getDirectory();
-    const directory = await root.getDirectoryHandle('p2p-files');
-    const file = await (await directory.getFileHandle(hash)).getFile();
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
-    return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
-  }, contentHash);
-
 /**
- * 本设备 OPFS 里某个内容的文件有多少字节，没有这个文件时为 0：直接看盘，不经应用代码。
- *
- * @remarks
- * 下载开始时应用先建好目标文件再写交换文件，失败时 `abort()` 只丢弃交换文件，留下的是 0 字节的空文件，
- * 没有持有记录也就不算持有（见 dev-rx-p2p 的 `held-files.ts`）。「没有落盘」因此看字节数，而不是看文件在不在。
+ * 持有文件在 OPFS 里的位置：dev-rx-p2p 经 storage 插件落盘，插件根目录 `files` 下的 `held/<内容哈希>`
+ * （见 dev-rx-p2p 的 `held-files.ts`）。下面的读盘助手都直接看 OPFS，不经应用代码。
  */
-export const storedBytes = (device: Device, contentHash: string): Promise<number> =>
-  device.page.evaluate(async hash => {
-    const root = await navigator.storage.getDirectory();
+const HELD_PATH = ['files', 'held'] as const;
+/** 下载中的交换文件目录：传完交给 storage 插件后删掉，取消或失败时也删掉。 */
+const INCOMING_DIRECTORY = 'p2p-incoming';
+/** 旧版本直接存放持有文件的 OPFS 目录，升级后一次性迁进 storage 插件。 */
+export const LEGACY_DIRECTORY = 'p2p-files';
+
+/** 本设备 OPFS 里某个路径上的文件：字节数与 SHA-256；没有这个文件（或它所在的目录）时为 null。 */
+const readOpfsFile = (device: Device, path: readonly string[]): Promise<{ size: number; digest: string } | null> =>
+  device.page.evaluate(async segments => {
+    let directory = await navigator.storage.getDirectory();
     try {
-      return (await (await (await root.getDirectoryHandle('p2p-files')).getFileHandle(hash)).getFile()).size;
+      for (const name of segments.slice(0, -1)) directory = await directory.getDirectoryHandle(name);
+      const file = await (await directory.getFileHandle(segments[segments.length - 1] as string)).getFile();
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+      return { size: file.size, digest: Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('') };
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'NotFoundError') return 0;
+      if (error instanceof DOMException && error.name === 'NotFoundError') return null;
       throw error;
     }
-  }, contentHash);
+  }, path);
+
+/** 本设备经 storage 插件落盘的某个内容的 SHA-256；没有落盘时报错。 */
+export const storedDigest = async (device: Device, contentHash: string): Promise<string> => {
+  const file = await readOpfsFile(device, [...HELD_PATH, contentHash]);
+  if (!file) throw new Error(`${contentHash} is not stored on ${device.name}`);
+  return file.digest;
+};
+
+/** 本设备的 storage 插件目录里有没有这个内容的文件。 */
+export const isStored = async (device: Device, contentHash: string): Promise<boolean> =>
+  (await readOpfsFile(device, [...HELD_PATH, contentHash])) !== null;
+
+/** 旧版本目录里这个内容的 SHA-256；没有时为 null。 */
+export const legacyDigest = async (device: Device, contentHash: string): Promise<string | null> =>
+  (await readOpfsFile(device, [LEGACY_DIRECTORY, contentHash]))?.digest ?? null;
+
+/** 本设备 OPFS 根目录下有没有某个条目（文件或目录）。 */
+export const hasOpfsEntry = (device: Device, name: string): Promise<boolean> =>
+  device.page.evaluate(async entry => {
+    const root = await navigator.storage.getDirectory();
+    for await (const key of root.keys()) if (key === entry) return true;
+    return false;
+  }, name);
+
+/** 交换文件目录里还剩的文件名；目录不存在时为空。 */
+export const incomingFiles = (device: Device): Promise<string[]> =>
+  device.page.evaluate(async name => {
+    const root = await navigator.storage.getDirectory();
+    try {
+      const names: string[] = [];
+      for await (const key of (await root.getDirectoryHandle(name)).keys()) names.push(key);
+      return names;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return [];
+      throw error;
+    }
+  }, INCOMING_DIRECTORY);
+
+/** 只删本机落盘的字节，不动 storage 插件的记录，也不撤回持有声明。 */
+export const removeStoredBytes = (device: Device, contentHash: string): Promise<void> =>
+  device.page.evaluate(
+    async ([path, hash]) => {
+      let directory = await navigator.storage.getDirectory();
+      for (const name of path) directory = await directory.getDirectoryHandle(name);
+      await directory.removeEntry(hash);
+    },
+    [HELD_PATH, contentHash] as const
+  );
+
+/**
+ * 把这台设备退回旧版本留下的盘面：本机持有的字节只在 OPFS 的 `p2p-files/<内容哈希>`，没有 storage 插件的文件与记录。
+ *
+ * @remarks
+ * 先离开应用页，本地库所在的 Worker 随之结束、放开 OPFS 句柄；再把已落盘的字节抄进旧目录，清掉 OPFS 里其余的一切
+ * （本地库、storage 插件目录）。旧版本的本地库里有本机的持有记录：这里整库删掉，重开后由同步从远端拉回同一条记录，
+ * 迁移面对的盘面与真实升级相同。登录会话与设备身份在 localStorage，不受影响。
+ */
+export const downgradeToLegacyLayout = async (device: Device, contentHash: string): Promise<void> => {
+  await device.page.goto('/app-config.js');
+  await device.page.evaluate(
+    async ([heldPath, legacy, hash]) => {
+      const root = await navigator.storage.getDirectory();
+      let held = root;
+      for (const name of heldPath) held = await held.getDirectoryHandle(name);
+      const bytes = await (await held.getFileHandle(hash)).getFile();
+      const target = await (
+        await root.getDirectoryHandle(legacy, { create: true })
+      ).getFileHandle(hash, {
+        create: true
+      });
+      const writable = await target.createWritable();
+      await writable.write(bytes);
+      await writable.close();
+    },
+    [HELD_PATH, LEGACY_DIRECTORY, contentHash] as const
+  );
+  // Worker 结束到句柄放开之间可能还差一点：删不掉的下一轮再删
+  await expect
+    .poll(() =>
+      device.page.evaluate(async legacy => {
+        const root = await navigator.storage.getDirectory();
+        const others: string[] = [];
+        for await (const name of root.keys()) if (name !== legacy) others.push(name);
+        for (const name of others) await root.removeEntry(name, { recursive: true }).catch(() => undefined);
+        const left: string[] = [];
+        for await (const name of root.keys()) if (name !== legacy) left.push(name);
+        return left;
+      }, LEGACY_DIRECTORY)
+    )
+    .toEqual([]);
+};
+
+/** 重新打开应用（登录会话还在），等到信令在线。 */
+export const reopenDevice = async (device: Device): Promise<void> => {
+  await device.page.goto('/');
+  await expect(device.page.getByTestId('signaling-state')).toHaveAttribute('data-state', 'online');
+  await expect(device.page.getByTestId('current-device')).toHaveText(device.name);
+};

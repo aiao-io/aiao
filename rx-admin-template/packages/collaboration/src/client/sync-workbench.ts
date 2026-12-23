@@ -49,7 +49,7 @@ import { draftKey } from './conflict-plan.js';
 import { openConflictDialog } from './conflict-view.js';
 import { CollaborationController, updateFeature, type MergeLanding } from './controller.js';
 import { readableError } from './error-text.js';
-import { personName, trunkVersionLabel, type VersionLabel } from './format.js';
+import { personName, versionLabel, type VersionLabel } from './format.js';
 import {
   dismissedHints,
   dismissHint,
@@ -232,7 +232,7 @@ export interface SyncPullDetail {
   readonly updated: ReadonlyMap<string, readonly string[]>;
 }
 
-/** 摘要里的一个主干版本：说明与人物已格式化（`trunkVersionLabel()`）。 */
+/** 摘要里的一个主干版本：说明与人物已格式化（`versionLabel()`）。 */
 export interface SyncPulledVersion {
   readonly id: string;
   /** 第一父 */
@@ -1074,13 +1074,33 @@ export class SyncWorkbench {
     if (action === 'confirm') {
       const outcome = await controller.confirmRequest(operationId);
       if (outcome === 'missing') return tx('服务端没有收到这次{v0}：可以按原请求重试', { v0: name });
-    } else if (action === 'retry') await controller.retryRequest(operationId);
-    else if (action === 'resend') await controller.resendRequest(operationId);
+    } else if (action === 'retry') await this.#replay(request.type, () => controller.retryRequest(operationId));
+    else if (action === 'resend') await this.#replay(request.type, () => controller.resendRequest(operationId));
     else throw new CollaborationError('invalid', '不支持的操作');
     if (request.type !== 'fork' || !request.branchId) return tx('{v0}已完成', { v0: name });
     // 另存被确认或重试成功：原分支已跟上云端，它的分叉条目随之撤下；结果写明新分支名与下一步（AC#2）
     this.#attention?.store.remove(`diverged:${request.branchId}`);
     return forkedMessage(String(request.command?.['name'] ?? ''));
+  }
+
+  /**
+   * 重试或重新发送一条待确认请求（ADMIN-US-232）。上传是在推送段里重发：进行中占推送（`running` 为 `push`，推送按「正在推送」停用），
+   * 本页不会趁它还在推送段里再点一次推送；结束时（成败都）同一轮推送那样先读最终的 ↑N 再清，但不计一轮、不进最近活动——结果由条目
+   * 动作的提示说明。另一轮已占着「进行中」时不接管，由那一轮结束时清；其余命令不占推送。
+   * @param type - 待确认请求的命令类型
+   * @param send - 交给控制器的重试或重新发送
+   */
+  async #replay(type: string, send: () => Promise<void>): Promise<void> {
+    if (type !== 'upload' || this.#running) return send();
+    const generation = this.#generation;
+    this.#running = 'push';
+    this.#publish();
+    try {
+      await send();
+    } finally {
+      await this.#endRound('push', generation);
+      if (generation === this.#generation) this.#publish();
+    }
   }
 
   /**
@@ -1628,6 +1648,8 @@ export class SyncWorkbench {
     const generation = this.#generation;
     const branch = this.#state.branch;
     this.#running = command;
+    // 「上次没完成的上传」只在本页第一轮之前提示：本页自己的一轮开始了，它被拒时留下的上传由这一轮的结果说明，不再另计一轮
+    this.#announced = true;
     this.#landing = null;
     this.#branchUpdate = null;
     this.#publish();
@@ -2105,8 +2127,8 @@ export class SyncWorkbench {
     const generation = this.#generation;
     const controller = this.#controller;
     if (controller?.gate?.reason === 'busy' && controller.gate.remote) return;
-    // 库停在主干镜像上（拉取进行中，或误写被拦在镜像上、起了 mirror-dirty 遮罩）：读到的是镜像的工作树，不是这条分支的 ↑N，沿用上一次的值
-    // （ADMIN-US-236 AC#1）；拉取结束、搬走或遮罩撤掉之后会再算一次
+    // 拉取进行中（落地不切换，US-332；但停在「主干」位置时会换到新建的分支、本页记住的位置随后才改）或误写被拦在镜像上、起了 mirror-dirty
+    // 遮罩（库停在主干镜像上）：读到的不是这条分支的 ↑N，沿用上一次的值（ADMIN-US-236 AC#1）；拉取结束、搬走或遮罩撤掉之后会再算一次
     if (this.#running === 'pull' || controller?.gate?.reason === 'mirror-dirty') return;
     if (this.#running === 'push' && !settled) return;
     const kept: PushableCounts = {
@@ -3213,8 +3235,8 @@ function syncLanding(landing: MergeLanding, controller: CollaborationController)
 }
 
 /**
- * 拉取摘要交给结果提示：逐条列最近的 {@link pullListLimit} 个版本，说明与人物经 `trunkVersionLabel()` 格式化——摘要里都是
- * 主干上的版本，升级前的双父合并版本与压缩合并写下的单父版本（ADMIN-US-275）一样写「合并：〈标题〉」与合并人。
+ * 拉取摘要交给结果提示：逐条列最近的 {@link pullListLimit} 个版本，说明与人物经 `versionLabel()` 格式化，与历史同一判定——
+ * 升级前的双父合并版本按种类，压缩合并写下的单父版本按下载的页带来的合并预览标识（ADMIN-US-275），一样写「合并：〈标题〉」与合并人。
  */
 function pullDetail(summary: PullSummary, controller: CollaborationController): SyncPullDetail {
   const members = controller.snapshot?.members ?? [];
@@ -3222,7 +3244,7 @@ function pullDetail(summary: PullSummary, controller: CollaborationController): 
     id: version.id,
     parentId: version.parentId,
     authorId: version.authorId,
-    label: trunkVersionLabel(version, members, controller.user),
+    label: versionLabel(version, members, controller.user),
     createdAt: version.createdAt
   }));
   return {

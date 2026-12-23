@@ -191,6 +191,35 @@ describe('底部状态栏的同步状态（ADMIN-US-227；ADMIN-US-249 AC#26）'
       );
     });
 
+    it('状态随一轮开始与结束变化时「推拉记录」与「重新登录」仍是原来的元素：按下与松开之间的发布不吞掉点击', () => {
+      const host = document.createElement('div') as unknown as HTMLElement;
+      document.body.append(host);
+      const workbench = source({ session: 'expired' }, entries);
+      mountSyncStatus(host, { workbench });
+      const q = (testid: string) => host.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+      const open = q('sync-activity-open');
+      const relogin = q('sync-relogin');
+      const group = q('sync-status-group');
+      if (!open || !relogin) throw new Error('没有「推拉记录」或「重新登录」');
+      workbench.set({ running: 'check' });
+      workbench.set({ running: null, checkedAt: Date.now(), online: false });
+      expect(q('sync-activity-open')).toBe(open);
+      expect(q('sync-relogin')).toBe(relogin);
+      expect(q('sync-status-group')).toBe(group);
+      expect(relogin.getAttribute('aria-disabled')).toBe('true');
+      workbench.set({ online: true });
+      expect(relogin.hasAttribute('aria-disabled')).toBe(false);
+      expect(relogin.hasAttribute('aria-describedby')).toBe(false);
+      expect(relogin.title).toBe('');
+      // 按下之后一轮开始（状态文字变成「同步中」），松开时仍落在同一个按钮上
+      open.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }) as unknown as Event);
+      workbench.set({ running: 'pull' });
+      expect(q('sync-activity-open')).toBe(open);
+      open.click();
+      expect(document.querySelectorAll('[data-testid="sync-activity-dialog"]')).toHaveLength(1);
+      document.querySelector<HTMLElement & { close(): void }>('ui-dialog')?.close();
+    });
+
     it('内核没有记录能力时不显示入口', () => {
       const host = document.createElement('div') as unknown as HTMLElement;
       const workbench = source({});

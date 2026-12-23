@@ -34,7 +34,7 @@ import {
 const OWNER = 5;
 const SENTINEL = 'SENTINEL-plaintext-4b1d9e';
 
-beforeAll(preparePgliteTemplate, 60_000);
+beforeAll(preparePgliteTemplate, PGLITE_TEST_TIMEOUT);
 afterAll(removePgliteTemplate);
 
 const hosts: BackupHost[] = [];

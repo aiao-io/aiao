@@ -1,6 +1,5 @@
 import type {
   Comment,
-  Invitation,
   InvitationSummary,
   Notice,
   NoticeKind,
@@ -153,7 +152,7 @@ export interface InvitationRow {
   inviter_id: string;
   version: number;
   expires_at: string | number;
-  state: Invitation['state'];
+  state: InvitationSummary['state'];
   accepted_by: string | null;
 }
 

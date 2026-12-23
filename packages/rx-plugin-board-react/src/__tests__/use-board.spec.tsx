@@ -8,6 +8,7 @@ import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LAST_BOARD_KEY, useBoard, type UseBoardActions, type UseBoardReturn } from '../use-board.js';
+import { SETTLE_MS } from './settle.js';
 
 /**
  * useBoard 桥接（React）：真实 PGlite + 历史插件，与 Angular / Vue 同组验收语义。
@@ -16,7 +17,7 @@ describe('useBoard（React 桥接）', () => {
   let rx: AiaoRx;
   let rendered: RenderHookResult<UseBoardReturn, unknown>;
 
-  const waitFor = async (probe: () => boolean, label: string, timeoutMs = 5000): Promise<void> => {
+  const waitFor = async (probe: () => boolean, label: string, timeoutMs = SETTLE_MS): Promise<void> => {
     await waitForUpdate(() => expect(probe(), label).toBe(true), { timeout: timeoutMs });
   };
 
@@ -70,6 +71,29 @@ describe('useBoard（React 桥接）', () => {
     expect(board().currentBoardId).toBeNull();
     const next = await run(() => board().actions.createBoard({ title: '新板' }));
     await waitFor(() => board().currentBoardId === next.id, '选中新板');
+  });
+
+  it('记下的板在首个快照里还没有时先落到第一块，它出现后换过去；用户自己选过就不再换', async () => {
+    let last: string | null = 'not-yet-created';
+    const storage = { get: () => last, set: (_key: string, value: string) => void (last = value) };
+    const first = await run(() => board().actions.createBoard({ title: '第一块' }));
+    const bound = renderHook(() => useBoard(rx, { storage }));
+    try {
+      await waitFor(() => bound.result.current.currentBoardId === first.id, '先落到第一块');
+      const remembered = await run(() => board().actions.createBoard({ title: '记下的板' }));
+      last = remembered.id;
+      await run(() => board().actions.createBoard({ title: '再一块' }));
+      await waitFor(() => bound.result.current.currentBoardId === remembered.id, '记下的板出现后换过去');
+
+      act(() => bound.result.current.selectBoard(first.id));
+      const other = await run(() => board().actions.createBoard({ title: '别处记下的' }));
+      last = other.id;
+      await run(() => board().actions.createBoard({ title: '又一块' }));
+      await waitFor(() => bound.result.current.boards.length === 5, '五块板');
+      expect(bound.result.current.currentBoardId).toBe(first.id);
+    } finally {
+      bound.unmount();
+    }
   });
 
   it('自定义存储绕过被浏览器禁止访问的本地存储', async () => {

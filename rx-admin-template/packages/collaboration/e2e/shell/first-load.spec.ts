@@ -4,14 +4,18 @@ import { roleFixture } from '../fixtures.js';
 import {
   accountContext,
   bilingual,
+  downloadKnown,
+  downloadRoutes,
   editor,
   enterWorkbench,
   expectList,
   firstOpenOnNewDevice,
   insertCategory,
+  isDownload,
   login,
   mergedElsewhere,
   offlineShellCached,
+  rewriteDownloadLimit,
   syncGroup,
   t
 } from '../support/index.js';
@@ -26,12 +30,9 @@ import {
 const loading = (page: Page) => page.getByTestId('space-loading');
 const progressText = (page: Page) => loading(page).getByTestId('space-loading-progress');
 
-/** 首次载入每页一个版本：改写下发请求（`admin_commit_exchange`）的页大小，主干的 n 个版本分 n 页载入。 */
+/** 首次载入每页一个版本：改写下发请求（版本下载）的页大小，主干的 n 个版本分 n 页载入。 */
 async function onePerPage(context: BrowserContext) {
-  await context.route('**/rest/v1/rpc/admin_commit_exchange', async route => {
-    const body = route.request().postDataJSON() as Record<string, unknown>;
-    await route.continue({ postData: JSON.stringify({ ...body, p_limit: 1 }) });
-  });
+  await context.route(downloadRoutes, route => rewriteDownloadLimit(route, 1));
 }
 
 /**
@@ -92,11 +93,9 @@ async function expectNothingShown(page: Page) {
   await expect(page.getByTestId('branch-chip')).toHaveCount(0);
 }
 
-/** 下发请求里的已知版本（`p_known`），按发出顺序。 */
+/** 下发请求从哪些已知版本接着读，按发出顺序。 */
 function knownOf(requests: Request[]): unknown[] {
-  return requests
-    .filter(request => request.url().includes('/rpc/admin_commit_exchange'))
-    .map(request => (request.postDataJSON() as { p_known: unknown }).p_known);
+  return requests.filter(isDownload).map(downloadKnown);
 }
 
 /** 无需审核的工作台：管理员绕过界面把三条分类各合并成一个主干版本，主干共 4 个版本（根与 3 个合并版本）。 */

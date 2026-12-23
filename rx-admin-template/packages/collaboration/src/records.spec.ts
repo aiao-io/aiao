@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { checkRecords } from './checks.js';
 import { taskCommit } from './commit.testing.js';
 import type { Records, Resolution } from './model.js';
-import { assertRecords, canonical, mergeRecords as merge3, sortRecords } from './records.js';
-import { assertRecordsFit, systemFieldOf } from './schema.js';
-import { assetSchema, diffAssets } from './schema.testing.js';
-import { parseCommand } from './server/input.js';
+import { assertRecords, canonical, copyRecords, mergeRecords as merge3, sameContent, sortRecords } from './records.js';
+import { systemFieldOf } from './schema.js';
+import { assertRecordsFit, assetSchema, diffAssets } from './schema.testing.js';
+import { parseCommand, parseTeamCommand } from './server/input.js';
 /** 资产清单下的三方合并：系统字段按清单认出。 */
 const mergeRecords = (base: Records, source: Records, target: Records, resolutions: Resolution[]) =>
   merge3(base, source, target, resolutions, systemFieldOf(assetSchema));
@@ -126,7 +126,7 @@ describe('three-way data contract', () => {
       changes: diffAssets({}, { c: { entity: 'AssetCategory', fields: { name: 'Laptops' } } })
     });
     const upload = (value: unknown) =>
-      parseCommand({
+      parseTeamCommand({
         type: 'upload',
         register: null,
         operationId: 'op',
@@ -159,7 +159,7 @@ describe('three-way data contract', () => {
       parseCommand({ type: 'task', operationId: 'op', id: 'id', name: 'Task', expectedHead: null })
     ).toThrow();
     expect(() =>
-      parseCommand({
+      parseTeamCommand({
         type: 'upload',
         register: null,
         operationId: 'op',
@@ -194,5 +194,58 @@ describe('three-way data contract', () => {
     expect(parseCommand({ type: 'task', operationId: 'op', id: 'id', name: 'Task', expectedHead: 'root' }).type).toBe(
       'task'
     );
+  });
+});
+
+describe('comparing and copying content without writing it out', () => {
+  it('sameContent answers what comparing the canonical texts answers, for every pair', () => {
+    const values: unknown[] = [
+      undefined,
+      null,
+      0,
+      -0,
+      1,
+      Number.NaN,
+      '',
+      '{}',
+      'null',
+      false,
+      [],
+      [undefined],
+      [null],
+      [1, 2],
+      [2, 1],
+      [{ a: 1 }],
+      {},
+      { a: undefined },
+      { a: null },
+      { a: 1, b: [1] },
+      { b: [1], a: 1 },
+      { a: 1, b: [2] },
+      { a: 1, c: [1] },
+      { toString: 1 },
+      { a: { b: { c: 'x' } } },
+      { a: { b: { c: 'y' } } }
+    ];
+    for (const a of values)
+      for (const b of values)
+        expect(sameContent(a, b), `${canonical(a)} / ${canonical(b)}`).toBe(canonical(a) === canonical(b));
+  });
+  it('sameContent does not walk an object it is given twice', () => {
+    const unread = Object.defineProperty({}, 'rows', {
+      enumerable: true,
+      get: () => {
+        throw new Error('the content was read');
+      }
+    });
+    expect(sameContent({ preview: unread }, { preview: unread })).toBe(true);
+  });
+  it('copyRecords copies every row, so changing the copy leaves the original alone', () => {
+    const original: Records = { c: { entity: 'AssetCategory', fields: { name: 'Laptops' } } };
+    const copy = copyRecords(original);
+    expect(copy).toEqual(original);
+    copy['c'].fields['name'] = 'Desktops';
+    copy['d'] = { entity: 'AssetCategory', fields: {} };
+    expect(original).toEqual({ c: { entity: 'AssetCategory', fields: { name: 'Laptops' } } });
   });
 });

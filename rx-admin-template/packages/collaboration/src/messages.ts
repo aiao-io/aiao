@@ -93,6 +93,8 @@ export const collaborationEnglish: Record<string, string> = {
   必须处理的讨论尚未解决: 'Required discussions are unresolved',
   成员不存在: 'Member not found',
   找不到可信共同起点: 'A trusted common ancestor could not be found',
+  '这条分支带着已经合并进主干的版本（另存分支时共用的版本，已随另一条分支合并），不能再推送或合并。请用「更新分支」把它接到主干上，或把修改搬到从主干开的新分支':
+    'This branch carries versions that were already merged into main (it shares them with another branch that has been merged), so it can no longer be pushed or merged. Use “Update branch” to move it onto main, or move the changes to a new branch from main',
   接口不存在: 'Endpoint not found',
   版本图不能包含环: 'The version graph cannot contain cycles',
   版本的父链不连续: 'The version parent chain is not continuous',
@@ -117,6 +119,8 @@ export const collaborationEnglish: Record<string, string> = {
   没有此审批阶段的权限: 'You cannot approve this stage',
   没有管理此变更请求的权限: 'You cannot manage this change request',
   '版本已变化，请刷新后重试': 'The version has changed. Refresh and retry',
+  '操作被拒绝，但没有读到原因，请刷新后重试':
+    'The action was refused, but the reason could not be loaded. Refresh and retry',
   '相同版本 ID 不能修改内容或作者': 'A version ID cannot be reused with different content or authorship',
   离线页面缓存失败: 'The offline page cache failed',
   离线页面缓存尚未激活: 'The offline page cache is not active yet',
@@ -154,6 +158,8 @@ export const collaborationEnglish: Record<string, string> = {
   记录格式错误: 'Invalid record format',
   '单个分支最多包含 10000 条记录': 'A branch can contain at most 10000 records',
   '单个版本最多包含 10000 项变更': 'A version can contain at most 10000 changes',
+  '分支上的版本太多（超过 10000 个），无法生成合并预览':
+    'This branch has too many versions (more than 10000) to build a merge preview',
   变更格式错误: 'Invalid change format',
   版本指纹与内容不一致: 'The version fingerprint does not match its content',
   分支上的版本必须是普通版本: 'Branch versions must be normal versions',
@@ -173,6 +179,7 @@ export const collaborationEnglish: Record<string, string> = {
   '公开商品的售价超出范围：最多 10 位整数、2 位小数':
     'The price of a public product is out of range: at most 10 integer digits and 2 decimals',
   关联记录不存在: 'The referenced record does not exist',
+  记录标识已被主干上另一种实体的记录占用: 'A record of another entity on main already uses this record ID',
   日期不能为空: 'The date is required',
   必须为文本: 'A text value is required',
   日期无效: 'Invalid date',
@@ -516,6 +523,7 @@ export const collaborationEnglish: Record<string, string> = {
   空分支: 'Empty branch',
   分支名称: 'Branch name',
   名称不能为空: 'The name cannot be empty',
+  '分支名称太长，请改短后再推送': 'The branch name is too long. Shorten it, then push again',
   主干: 'Main',
   '修改来自历史版本的恢复，推送后形成新的版本':
     'These changes come from restoring a past version; pushing creates a new version',
@@ -620,6 +628,8 @@ export const collaborationEnglish: Record<string, string> = {
   另一个标签页正在切换分支: 'Another tab is switching branches',
   另一个标签页正在进入工作台: 'Another tab is entering the workbench',
   另一个标签页正在推送: 'Another tab is pushing',
+  // 本页自己的推送段还没结束时本页又要推送（ADMIN-US-250）：锁是本页占着的，不写成另一个标签页
+  本页正在推送: 'This tab is already pushing',
   // 本机副本修复占独占段（ADMIN-US-236）：拿不到锁时的说法与遮罩上的动作名
   另一个标签页正在修复本机副本: 'Another tab is repairing the local copy',
   本机副本修复: 'Repair the local copy',
@@ -881,6 +891,8 @@ export const collaborationEnglish: Record<string, string> = {
     'This version has not been pulled to this device yet: pull first, then restore',
   '只能恢复到主干上的版本：分支上的版本不能恢复':
     'You can only restore to a version on main: versions on a branch cannot be restored',
+  '这个版本尚未下载到此设备：先载入更早的历史再恢复':
+    'This version has not been downloaded to this device yet: load earlier history first, then restore',
   '这就是此设备主干的最新版本，没有需要恢复的改动':
     'This is already the latest main version on this device; there is nothing to restore',
   '没有编辑权限，不能恢复': 'Without edit permission you cannot restore',
@@ -1157,6 +1169,12 @@ export const collaborationEnglish: Record<string, string> = {
   接受工作台邀请: 'Accept a workbench invitation',
   '邀请链接由工作台管理员创建，只对受邀邮箱有效；接受后即进入工作台':
     'Invitation links are created by workbench administrators and work only for the invited email. Accepting opens the workbench',
+  // 成员与邀请改走平台的 RPC（ADMIN-US-290 阶段 M）：平台拒绝了这次请求、原因不在已知的说明里（函数没有执行权、平台改了说明）
+  '操作没有完成：服务端拒绝了这次请求，原因不明，请联系管理员':
+    'The action did not complete: the server refused the request for an unknown reason. Contact an administrator',
+  // 成员与邀请动作的结果不确定、重读之后仍核对不出（ADMIN-US-290 阶段 M）：没有待确认记录，用户按原参数重试
+  '结果未确认：重新读取之后仍看不出这次修改是否已生效，可以重试':
+    'Result not confirmed: reloading still does not show whether this change took effect. You can retry',
   // 邀请：按角色、落地卡片一键加入（ADMIN-US-245）
   '邀请已失效，请管理员重新邀请': 'This invitation is no longer valid. Ask an administrator to invite you again',
   '邀请已过期，请管理员重发邀请': 'This invitation has expired. Ask an administrator to resend it',
@@ -1284,6 +1302,11 @@ export const collaborationEnglish: Record<string, string> = {
     'Push not finished: {v0} batches pushed, {v1} remaining ({v2}). Your changes are safe on this device; push again once online to continue with the remaining batches',
   '第 {v0} 批，共 {v1} 批': 'Batch {v0} of {v1}',
   数据模式只由部署登记: 'The data schema is registered only by the deployment',
+  '回执缺少 Admin 结果': 'The receipt is missing the Admin result',
+  '请求没有写明是哪一种 Admin 操作，或写的与它不符':
+    "The request doesn't say which Admin operation it is, or names one that doesn't match",
+  '这个操作不能直接向平台发送，请在工作台里进行':
+    "This operation can't be sent to the platform directly. Do it in the workbench",
   工作台不存在: 'Workbench not found',
   '工作台已登记这个编号的数据模式，内容与这份清单不同':
     'The workbench already has this data schema version registered with different content',
@@ -1442,8 +1465,7 @@ export const collaborationEnglish: Record<string, string> = {
   移除失败: 'Removal failed',
   '只列出当前账号在此设备上的数据；其他账号的数据不在这里。':
     "Only the current account's data on this device is listed; other accounts' data isn't shown here.",
-  '本站点共占用约 {v0} MB（整个站点的估算，不是单个副本）':
-    'This site uses about {v0} MB (an estimate for the whole site, not one copy)',
+  '工作台副本在此设备上占用约 {v0} MB': 'The workbench copy uses about {v0} MB on this device',
   此设备上没有当前账号的数据: 'There is no data for the current account on this device',
   '工作台副本：{v0}': 'Workbench copy: {v0}',
   '未推送 {v0} 项': '{v0} unpushed',
@@ -1776,6 +1798,10 @@ export const collaborationEnglish: Record<string, string> = {
   '修改超过单个版本的上限：一个请求装得下的版本随更新发出，其余留在此设备、计入未推送，之后点推送续传':
     'Your changes exceed the limit of one version: the versions that fit in one request go out with the update, the rest stay on this device as unpushed until you push again',
   更新并推送: 'Update and push',
+  '此设备上有升级之前没确认结果的成员或邀请操作：成员与邀请改由平台处理之后已无法确认，记录已清除，请到「成员与权限」与「邀请记录」页核对现状':
+    'This device had member or invitation actions from before the upgrade whose results were never confirmed. Members and invitations are now handled by the platform, so they can no longer be confirmed and the records were cleared. Check the current state on the “Members and permissions” and “Invitations” pages',
+  '此设备上有升级之前没确认结果的变更请求或主干保护操作：升级之后已无法按原请求确认，记录已清除，请到「变更请求」与「主干保护」页核对现状':
+    'This device had change request or main protection actions from before the upgrade whose results were never confirmed. After the upgrade they can no longer be confirmed by their original request, so the records were cleared. Check the current state on the “Change requests” and “Main protection” pages',
   '上一次的更新分支已经生效：已停到更新后的分支上':
     'Your last branch update already took effect: you are now on the updated branch',
   上一次的更新分支已经生效: 'Your last branch update already took effect',

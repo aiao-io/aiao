@@ -10,7 +10,8 @@ export const testPointsKey = '__adminCollaborationTestPoints';
 /**
  * 内核里可注入的步骤：
  * - `carry-written`：把已推送分支上的修改带到新分支（ADMIN-US-273）时，新分支已写入、原分支尚未放弃这些修改。
- * - `pull-landing`：拉取已切到主干镜像、尚未导入任何版本（ADMIN-US-250 AC#3、AC#4：延长落地或在落地途中关页面）。
+ * - `pull-landing`：拉取开始落地、尚未导入任何版本（ADMIN-US-250 AC#3、AC#4：延长落地或在落地途中关页面）。落地导入非激活的主干镜像
+ *   （US-332），这一步库仍停在拉取前的位置上。
  * - `first-load-page`：首次载入读到一页版本之后、导入之前（ADMIN-US-239：停住以观察进度，或抛出存储空间不足以注入本机写入失败）。
  * - `push-commit`：页底推送确认之后存成版本（ADMIN-US-229 AC#6）之前：抛错以注入本机写入失败（不存版本、不发上传，修改原样保留）。
  * - `restore-switched`：恢复到主干上的某个版本（ADMIN-US-258）时，新分支已在本机主干头建好并切过去、尚未恢复也尚未登记进本机记录
@@ -185,12 +186,15 @@ export interface TestWriteExpectation {
 
 /**
  * 把「直接写入」交给用例：页面加载之前挂了 {@link testPointsKey} 的对象时，在它的 `write` 键上放一个函数，用例（`page.evaluate`）调它按实体名与
- * 字段值各写一条记录，不经界面、不经遮罩的任何拦截（ADMIN-US-250 AC#7、AC#9：模拟绕过界面的写入与停在主干镜像上的本机修改）。
+ * 字段值各写一条记录，不经界面、不经遮罩的任何拦截（ADMIN-US-250 AC#9：模拟绕过界面的写入）。
  * 第三个参数是写入时预期的分支（先在 `expected` 键上取得）：带上时写入在落库边界内核对它（根 US-333），对不上整笔拒绝、交回
- * `rejected`。生产页面没有挂那个对象，什么都不放。
+ * `rejected`。`write-mirror` 键上的函数把记录写到主干镜像上（第三个参数为 false 时库回到原位置，为 true 时留在镜像上），交回记录标识
+ * （ADMIN-US-236 AC#1、AC#2，ADMIN-US-250 AC#7：造出主干镜像上的本机修改；拉取落地不再切到镜像，US-332，用例在拉取停在 `pull-landing`
+ * 时调它）。生产页面没有挂那个对象，什么都不放。
  *
  * @param write - 按实体名与各条记录的字段值写入的函数
  * @param expected - 交回此刻本页记住的位置作为预期分支的函数
+ * @param writeMirror - 按实体名与各条记录的字段值写到主干镜像上的函数；第三个参数为 true 时库留在镜像上
  */
 export function offerTestWrite(
   write: (
@@ -198,10 +202,16 @@ export function offerTestWrite(
     records: readonly Readonly<Record<string, Value>>[],
     expected?: TestWriteExpectation
   ) => Promise<TestWriteResult>,
-  expected: () => Promise<TestWriteExpectation | null>
+  expected: () => Promise<TestWriteExpectation | null>,
+  writeMirror: (
+    entity: string,
+    records: readonly Readonly<Record<string, Value>>[],
+    stay: boolean
+  ) => Promise<readonly string[]>
 ): void {
   const points: unknown = Reflect.get(globalThis, testPointsKey);
   if (typeof points !== 'object' || points === null) return;
   Reflect.set(points, 'write', write);
   Reflect.set(points, 'expected', expected);
+  Reflect.set(points, 'write-mirror', writeMirror);
 }

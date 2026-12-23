@@ -7,10 +7,13 @@ import {
   bilingual,
   checkUpdates,
   closeBranchMenu,
+  commandRoutes,
+  commandTypeOf,
   createRecord,
   enterWorkbench,
   entityTab,
   firstOpenOnNewDevice,
+  fulfillCommandError,
   insertCategory,
   inviteCard,
   issueInvitation,
@@ -43,15 +46,10 @@ const resultHint = (page: Page) => result(page).getByTestId('hint-first-pull');
  */
 async function rejectNextUpload(page: Page) {
   let rejected = false;
-  await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-    const command = route.request().postDataJSON() as { type?: string } | null;
-    if (rejected || command?.type !== 'upload') return route.fallback();
+  await page.route(commandRoutes, async route => {
+    if (rejected || commandTypeOf(route.request()) !== 'upload') return route.fallback();
     rejected = true;
-    await route.fulfill({
-      status: 409,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'stale', message: '版本已变化，请刷新后重试', details: {} })
-    });
+    await fulfillCommandError(route, { error: 'stale', message: '版本已变化，请刷新后重试' });
   });
 }
 

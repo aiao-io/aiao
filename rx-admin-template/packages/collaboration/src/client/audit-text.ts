@@ -2,7 +2,7 @@
  * 审计事件文案登记表（ADMIN-US-259）：以审计的动作名为键，每项给出类别与一个渲染函数，把一条审计事件写成看得懂的一句话。
  *
  * @remarks
- * 登记表的键恰好是完备性的全集：服务端的命令类型（`server/input.ts` 的 `commandTypes`），减去不写审计的命令（订阅与标记通知已读），
+ * 登记表的键恰好是完备性的全集：走两种命令入口的全部命令类型（`team-commands/families.ts`），减去不写审计的命令（订阅与标记通知已读），
  * 加上不经命令产生的审计动作（初始化）。新增命令而不登记，类型检查与 `audit-text.spec.ts` 的完备性测试都失败。读到登记表里没有的
  * 动作（新服务端先于新前端上线时会出现）原样呈现为「未登记的事件」加动作名，不吞条目——这不是兜底：漏登记在合入之前就被完备性测试挡住。
  * 句子里的用户录入内容（分支名、变更请求标题、理由、邮箱）原样显示、带 `data-user-content`；评论正文不进句子（步骤三起审计详情里也没有）。
@@ -11,7 +11,17 @@
  * （操作者另标「已离开」），升级前没有记下的写「已离开的成员」加短标识；受邀人只有脱敏邮箱。
  */
 import { protectionLevelWords } from '../glossary.js';
-import type { Audit, Command, Member, OverridePlace, Permission, PullRequest, Stage, Task } from '../model.js';
+import type {
+  Audit,
+  EngineCommand,
+  Member,
+  MemberAction,
+  OverridePlace,
+  Permission,
+  PullRequest,
+  Stage,
+  Task
+} from '../model.js';
 import { permissions } from '../model.js';
 import { protectionOf, type ProtectionLevel } from '../protection.js';
 import { roleIds, roleLabel, roleOf, type Role } from '../roles.js';
@@ -44,8 +54,12 @@ export const auditCategoryLabels: Readonly<Record<AuditCategory, string>> = Obje
   discussion: '讨论'
 });
 
-/** 要登记文案的审计动作：写审计的命令（订阅与标记通知已读之外的全部命令）与初始化。 */
-export type AuditAction = Exclude<Command['type'], 'subscribe' | 'read_notice'> | 'bootstrap' | 'set_quota';
+/**
+ * 要登记文案的审计动作：写审计的引擎命令（订阅与标记通知已读之外的全部命令）、成员与邀请动作（ADMIN-US-290 阶段 M 起由平台成员表与
+ * 邀请表上的触发器写审计），以及初始化与设置配额。
+ */
+export type AuditAction =
+  Exclude<EngineCommand['type'], 'subscribe' | 'read_notice'> | MemberAction | 'bootstrap' | 'set_quota';
 
 /** 渲染所需的上下文：成员（解析人名）、当前用户，以及当前已读到的变更请求与分支（解析对象名称）。 */
 export interface AuditContext {

@@ -7,6 +7,7 @@ import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LAST_BOARD_KEY, useBoard, type UseBoardReturn } from '../use-board.js';
+import { SETTLE_MS } from './settle.js';
 
 /**
  * useBoard 桥接（US-539 阶段 A 的领域数据半边）：真实 PGlite + 历史插件。
@@ -17,7 +18,7 @@ describe('useBoard（Angular 桥接）', () => {
   let rx: AiaoRx;
   let board: UseBoardReturn;
 
-  const waitFor = async (probe: () => boolean, label: string, timeoutMs = 5000): Promise<void> => {
+  const waitFor = async (probe: () => boolean, label: string, timeoutMs = SETTLE_MS): Promise<void> => {
     const start = Date.now();
     while (!probe()) {
       if (Date.now() - start > timeoutMs) throw new Error(`等待超时：${label}`);
@@ -162,7 +163,7 @@ describe('useBoard（Angular 桥接）', () => {
     await waitFor(() => board.tasks().find(t => t.id === task.id)?.title === '任务', 'undo 回退');
   });
 
-  it('默认存储使用浏览器 Storage 方法，重建绑定保留选板', { timeout: 30000 }, async () => {
+  it('默认存储使用浏览器 Storage 方法，重建绑定保留选板', async () => {
     const values = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => values.get(key) ?? null,
@@ -171,13 +172,32 @@ describe('useBoard（Angular 桥接）', () => {
     const first = await board.actions.createBoard({ title: '第一块' });
     const second = await board.actions.createBoard({ title: '第二块' });
     const mounted = TestBed.runInInjectionContext(() => useBoard(rx));
-    // 两次各起一套新的活查询，coverage 并发下冷启动慢：等待预算与用例超时对齐
-    await waitFor(() => mounted.currentBoardId() === first.id, '首次选板', 12000);
+    // 两次各起一套新的活查询，coverage 并发下冷启动慢：等待预算用统一的收敛上限
+    await waitFor(() => mounted.currentBoardId() === first.id, '首次选板');
     mounted.selectBoard(second.id);
     expect(values.get(LAST_BOARD_KEY)).toBe(second.id);
     const reopened = TestBed.runInInjectionContext(() => useBoard(rx));
-    await waitFor(() => reopened.currentBoardId() === second.id, '重建绑定保留选板', 12000);
+    await waitFor(() => reopened.currentBoardId() === second.id, '重建绑定保留选板');
     expect(reopened.currentBoardId()).toBe(second.id);
+  });
+
+  it('记下的板在首个快照里还没有时先落到第一块，它出现后换过去；用户自己选过就不再换', async () => {
+    let last: string | null = 'not-yet-created';
+    const storage = { get: () => last, set: (_key: string, value: string) => void (last = value) };
+    const first = await board.actions.createBoard({ title: '第一块' });
+    const bound = TestBed.runInInjectionContext(() => useBoard(rx, { storage }));
+    await waitFor(() => bound.currentBoardId() === first.id, '先落到第一块');
+    const remembered = await board.actions.createBoard({ title: '记下的板' });
+    last = remembered.id;
+    await board.actions.createBoard({ title: '再一块' });
+    await waitFor(() => bound.currentBoardId() === remembered.id, '记下的板出现后换过去');
+
+    bound.selectBoard(first.id);
+    const other = await board.actions.createBoard({ title: '别处记下的' });
+    last = other.id;
+    await board.actions.createBoard({ title: '又一块' });
+    await waitFor(() => bound.boards().length === 5, '五块板');
+    expect(bound.currentBoardId()).toBe(first.id);
   });
 
   it('恢复中撤销重做均拒绝，退出恢复后历史仍完整', async () => {

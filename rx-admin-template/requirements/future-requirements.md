@@ -134,19 +134,19 @@ Admin 模板通用能力：
 
 ### 平台能力候选（来自 Supabase 接入标准化）
 
-2026-11-28 owner 定方向（[D-11](decisions.md#d-11supabase-接入走平台标准层)）：连 Supabase 走平台标准逻辑。连接层的平台缺口已立项，由 [ADMIN-EPIC-005](epics/ADMIN-EPIC-005.md) 消费（平台 US-237 会话层、US-039 整库一个作用域、US-238 只接身份与授权）。Admin 独有、日志同步给不了的部分在根 requirements 登记为 [epic-017](../../requirements/epics/epic-017-pr-only-team-data.md)，owner 2026-12-18 已解锁（[D-41](decisions.md#d-41协作服务端迁到平台)），排在根 [roadmap 批次 23](../../requirements/roadmap.md#批次-23supabase-适配器与-admin-协作包)：
+2026-11-28 owner 定方向（[D-11](decisions.md#d-11supabase-接入走平台标准层)）：连 Supabase 走平台标准逻辑。连接层的平台缺口已立项，由 [ADMIN-EPIC-005](epics/ADMIN-EPIC-005.md) 消费（平台 US-237 会话层、US-039 整库一个作用域、US-238 只接身份与授权）。Admin 独有、日志同步给不了的部分在根 requirements 登记为 [epic-017](../../requirements/epics/epic-017-pr-only-team-data.md)，owner 2026-12-18 已解锁（[D-41](decisions.md#d-41协作服务端迁到平台)），平台一侧已全部交付：
 
 - [US-321](../../requirements/stories/collaboration/US-321-supabase-commit-exchange.md) Supabase 上的提交图远端交换；
 - [US-322](../../requirements/stories/collaboration/US-322-pr-only-write-mode.md) 仅经 PR 写入；
 - [US-239](../../requirements/stories/adapter/US-239-supabase-team-membership-realtime.md) 团队成员、邀请与协作实时。
 
-平台交付之后，另立 Admin 故事把协作服务端迁上去；在那之前协作包按 [D-14](decisions.md#d-14单一数据通道) 的蓝图演进。
+三条都已交付；协作服务端已由 [ADMIN-US-290](stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 迁上去，迁移评审列出的平台缺口按 [D-42](decisions.md#d-42协作服务端迁到平台的做法) 在根 epic-017 下登记为 US-334～US-343。
 
 ### 平台能力候选（来自混合写入）
 
-2026-12-12 登记，验证与排期见[路线图](roadmap.md#后续验证与优化日志游标与全库锁)：
+验证与立项条件见[路线图](roadmap.md#后续验证与优化日志游标与全库锁)：
 
-- 日志写入不再全库排队。平台靠一把全库咨询锁让日志 id 顺序等于提交顺序，所有写日志的事务都排它。候选做法是按实体与分区缩小锁的范围（拉取游标本来就按实体与分区分开），或者让拉取只读到最老的未提交事务之前。先由 [ADMIN-EPIC-011](epics/ADMIN-EPIC-011.md) 交付之后的并发写入基准判断要不要做，要做时在根 requirements 立项；基准排在根 [roadmap 批次 23](../../requirements/roadmap.md#批次-23supabase-适配器与-admin-协作包) 副线。
+- 日志写入不再全库排队。平台靠一把全库咨询锁让日志 id 顺序等于提交顺序，所有写日志的事务都排它。候选做法是按实体与分区缩小锁的范围（拉取游标本来就按实体与分区分开），或者让拉取只读到最老的未提交事务之前。[并发基准](plans/append-lock-benchmark-verification.md)测得 3～4 个同时在途的写事务就饱和（本机 560～660 次写入/秒），Admin 模板面向的部署到不了，暂不立项；线上写日志的事务长期超过每秒一两百次、发布合并变得频繁或很大、或要承接集中下单时，在根 requirements 立项。
 
 ### 2026-11-17 代码评审登记的工程收敛
 
@@ -157,9 +157,9 @@ Admin 模板通用能力：
 
 以下问题经代码评审确认成立，但修法要先有产品或设计决定，或代价远超当前收益，现版本不修；均不参与当前故事关闭，立项时按 [CONVENTIONS](CONVENTIONS.md) 分配编号。每条写明现状、不修的原因、要先定的口径和必须处理的时机。协作包内的路径相对 `packages/collaboration/`。
 
-已有故事承接的三条在原处补充，不在这里重复：下发函数 `admin_commit_exchange()` 追平历史时扫描量随链长平方增长，见 [ADMIN-US-248](stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md)「今天有三处成本随历史增长」第 1 项；离线外壳的缓存不淘汰、按资源计时列表清理会误删，见 [ADMIN-US-239](stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md) 的离线资源一段；邀请令牌随待确认请求写进 `sessionStorage`，见 [ADMIN-US-245](stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)「令牌不进本机存储」。
+已有故事承接的两条在原处补充，不在这里重复：离线外壳的缓存不淘汰、按资源计时列表清理会误删，见 [ADMIN-US-239](stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md) 的离线资源一段；邀请令牌随待确认请求写进 `sessionStorage`，见 [ADMIN-US-245](stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)「令牌不进本机存储」。
 
-- **共享记录的整表读取**。现状：读取函数 `public.admin_shared_records()`（迁移 `202611170004_supabase_native.sql`）在 `p_record_ids` 为 NULL 时把该空间的 `shared_records` 整表聚合成一个 jsonb 返回，没有分页与上限；控制器的共享数据缓存按共享头失效，首次进入与每次共享头变化后都经 `CollaborationReader.records()` 走这条路。契约 C10 允许单次合并 10000 条记录，记录总量没有上限。不修的原因：分页要同时改函数签名、读取源与客户端的刷新方式，做法取决于首次载入的数据量预期，目前没有规模数据。先定：单个空间共享记录的预期规模；改为按记录标识分页读取（定每页条数），还是在契约 C10 写明记录规模上限、保留整表读取。必须处理：单个空间的共享记录到万条量级，或首次载入在移动端、弱网下超时。最早能给出数据的是 [ADMIN-US-248](stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md) 的规模复测。
+- **共享记录的整表读取**。现状：读取函数 `public.admin_shared_records()`（迁移 `202612200290_team_storage.sql`）在 `p_record_ids` 为 NULL 时把该空间的全部主干记录（平台的 `rx_team.records`）聚合成一个 jsonb 返回，没有分页与上限；控制器的共享数据缓存按共享头失效，首次进入与每次共享头变化后都经 `CollaborationReader.records()` 走这条路。契约 C10 允许单次合并 10000 条记录，记录总量没有上限。不修的原因：分页要同时改函数签名、读取源与客户端的刷新方式，做法取决于首次载入的数据量预期，目前没有规模数据。先定：单个空间共享记录的预期规模；改为按记录标识分页读取（定每页条数），还是在契约 C10 写明记录规模上限、保留整表读取。必须处理：单个空间的共享记录到万条量级，或首次载入在移动端、弱网下超时。最早能给出数据的是 [ADMIN-US-248](stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md) 的规模复测。
 - **错误收集器的日志不轮转**。现状：本地预演栈的收集器（`deploy/local/collector/index.ts`）把错误逐条追加到 `errors.jsonl`，不轮转、没有大小上限，`GET /events` 每次整份读入。不修的原因：演练脚本 `deploy/scripts/monitor-drill.mjs` 按演练前后的事件条数切片找新事件，直接限条数或截断会让演练找错事件。先定：轮转方式（按大小、按天，或只留最近 N 条）；演练改用什么定位新事件（事件标识、时间戳或游标）。必须处理：预演栈长期运行、文件大到 `/events` 明显变慢时。只影响本地预演栈，托管环境的监控告警由 [ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) 复验。
 - **讨论线程的全量加载**。现状：回复、编辑评论与解决线程三条命令经 `src/server/scope.ts` 的 `threadAction` 在线程行锁下加载该线程的全部评论，写回时 `src/server/state-changes.ts` 的 `threadChanges()` 对前后评论列表整体比较；单条命令的成本随线程长度线性增长，N 条评论的线程累计 N²。现有 180 条评论的集成用例在预算内。不修的原因：只比较命令涉及的评论或窗口化加载，都要同时改引擎的线程状态与 `PgWorkspaceLoader` 的加载方式，当前的线程长度用不到。先定：设单个线程的评论数上限（超过后拒绝或要求新开线程），还是窗口化加载（只载入命令涉及的评论与线程元数据）。必须处理：出现数百条以上评论的线程，或讨论命令的锁等待在监控里可见。
 - **回执指纹含整份冲突选择**。现状：`src/server/engine.ts` 的 `requestFingerprint()` 对候选命令取规范化后的整个命令，冲突选择 `resolutions`（至多一万条，受单个请求体 4 MiB 约束）原样进入回执的指纹列；审计详情已只记条数（`auditDetails()` 的 `resolutionCount`）。回执在私有表、保留 30 天（`receiptRetentionMs`），不随审计发给成员。不修的原因：改存摘要要在引擎里求哈希，协作包的 `sha256Hex()`（`src/server/encoding.ts`）是异步的，而引擎是同步纯函数。先定：在引擎外先算好摘要再传入（改引擎入参），改用 `@aiao/rx` 的同步 `sha256Hex`（协作包已依赖该包），还是保持现状；改口径时保留期内的旧回执怎么比较（按旧口径兼容或一次性迁移），否则部署后重放会被当成换参数复用幂等键。必须处理：回执表在保留期内明显膨胀（大冲突候选被反复提交），或回执需要导出、复制到别处。
@@ -169,6 +169,6 @@ Admin 模板通用能力：
 
 ## Angular 与 Vue 的三端补验（D-30）
 
-本轮收口按 [D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 只以 React 端验收。补验与恢复三端放行按 [D-40](decisions.md#d-40恢复三端放行) 排在根 roadmap 批次 23 主线第 1 步。之后恢复三端放行时：本轮标 `Done` 的故事里写「三端」的 AC，在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例并恢复三端比对（ADMIN-US-225 AC#7），失败的按缺陷处理，不重开故事状态以外的范围。
+[D-30](decisions.md#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 那一轮只以 React 端验收的 AC，已按 [D-40](decisions.md#d-40恢复三端放行) 第 1 项在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例，三端通过、三端比对（ADMIN-US-225 AC#7）通过，没有缺口，逐条见[验收台账](verification-report.md#三端补验d-40)。之后改协作包、三端宿主或全栈用例的 PR 按 D-40 第 2 项以 CI 三端分片与三端比对放行。ADMIN-US-242 AC#6 的夹具三端都有（`apps/<端>/src/e2e-fixture/` 加各端的 `build-e2e`），全栈入口托管三端的用例构建。
 
-- ADMIN-US-242 AC#6 的用例（`e2e/shell/space-access-declaration.spec.ts`）依赖 React 用例构建里的夹具（`apps/react/src/e2e-fixture/`，`build-e2e`）：补验前给 Angular 与 Vue 各加一份同样由 localStorage 开关打开的夹具与用例构建，全栈用例改为托管它们。
+剩下的只是文字：`e2e/shell/` 里部分用例的标题与注释仍写「按 D-30 只在 React 上验收」（如 `terms-walkthrough.spec.ts`、`team-branches.spec.ts`、`schema-rollout.spec.ts`、`space-access-declaration.spec.ts`），与现在的放行口径不符，随之后改这些文件的 PR 去掉；标题是三端比对的用例键，三端一起换，不影响比对。

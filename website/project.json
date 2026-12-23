@@ -71,7 +71,7 @@
       ],
       "options": {
         "cwd": "website",
-        "command": "pnpm exec tsc --build ../packages/rx-angular/tsconfig.lib.json ../packages/code-editor-angular/tsconfig.lib.json ../packages/rx-model-angular/tsconfig.lib.json ../packages/rx-admin-angular/tsconfig.lib.json ../packages/rx-i18n-angular/tsconfig.lib.json ../packages/rx-plugin-board-angular/tsconfig.lib.json ../packages/rx-plugin-search-angular/tsconfig.lib.json ../packages/rx-plugin-tree-angular/tsconfig.lib.json ../packages/rx-plugin-working-tree-angular/tsconfig.lib.json ../packages/rx-plugin-replay-angular/tsconfig.lib.json --emitDeclarationOnly && pnpm exec typedoc --options typedoc.config.cjs && node scripts/flatten-api-docs.mjs && node scripts/sync-en-api-tree.mjs"
+        "command": "pnpm exec tsc --build ../packages/rx-angular/tsconfig.lib.json ../packages/code-editor-angular/tsconfig.lib.json ../packages/rx-model-angular/tsconfig.lib.json ../packages/rx-admin-angular/tsconfig.lib.json ../packages/rx-i18n-angular/tsconfig.lib.json ../packages/rx-plugin-board-angular/tsconfig.lib.json ../packages/rx-plugin-search-angular/tsconfig.lib.json ../packages/rx-plugin-tree-angular/tsconfig.lib.json ../packages/rx-plugin-working-tree-angular/tsconfig.lib.json ../packages/rx-plugin-replay-angular/tsconfig.lib.json ../packages/rx-plugin-team-angular/tsconfig.lib.json --emitDeclarationOnly && pnpm exec typedoc --options typedoc.config.cjs && node scripts/flatten-api-docs.mjs && node scripts/sync-en-api-tree.mjs"
       }
     },
     "site-build": {

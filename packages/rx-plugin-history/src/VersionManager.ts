@@ -155,11 +155,11 @@ export class VersionManager {
   }
 
   /**
-   * 远程待 pull 的变更数量流
+   * 远程待 pull 的记录数流：一个事务一条，不在事务里的变更各一条（US-226）
    *
    * 通过监听远程事件（INSERT/UPDATE/DELETE）累计：
-   * - 收到远程变更事件时计数+1
-   * - pull 完成后计数重置为 0
+   * - 收到远程变更事件时按记录加：同一结算窗口里同一事务只计一次；远端不报告事务（旧服务端）时每条变更各计一条
+   * - pull 完整结束后计数重置为 0，没拉完时按拉到的记录数扣减
    *
    * 用于 UI 显示"有 N 条远程更新可拉取"
    */
@@ -328,6 +328,23 @@ export class VersionManager {
    */
   refreshChildForks(): void {
     this.historyManager.refreshChildForks();
+  }
+
+  /**
+   * 列出本地全部分支，按创建时间升序（US-106）。
+   *
+   * @returns 分支表的全部行
+   *
+   * @remarks
+   * 每次现读，不缓存：分支表不写变更日志，缓存没有可靠的失效信号。三端绑定的分支列表在经同一个入口建、删、切分支与导入之后重读它。
+   */
+  async listBranches(): Promise<InstanceType<typeof AiaoRxBranch>[]> {
+    const { branchRepository } = await this.getLocalRepositories();
+    return branchRepository.find({
+      where: { combinator: 'and', rules: [] },
+      orderBy: [{ field: 'createdAt', sort: 'asc' }],
+      limit: Number.MAX_SAFE_INTEGER
+    });
   }
 
   /**

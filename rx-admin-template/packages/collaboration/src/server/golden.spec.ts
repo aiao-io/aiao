@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { uuidv7 } from '../commit.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import {
   historyAdmin,
   historySchema,
@@ -7,10 +8,9 @@ import {
   type HistoryDriver,
   type HistoryStats
 } from './history.testing.js';
-import { MemoryWorkspace } from './memory.testing.js';
 
-/** 内存工作区上的驱动：与 PostgreSQL 集成用例共用同一套随机历史与全量快照对照。 */
-function memoryDriver(workspace: MemoryWorkspace): HistoryDriver {
+/** 内存里的整套服务端上的驱动：推送、预览与合并经平台的命令入口，与 PostgreSQL 集成用例共用同一套随机历史与全量快照对照。 */
+function stackDriver(workspace: AdminTestStack): HistoryDriver {
   let serial = 0;
   const env = () => ({ now: Date.now(), id: () => uuidv7() });
   return {
@@ -31,7 +31,7 @@ describe('candidates and commit content against the full-snapshot algorithm', ()
   it.each(seeds)(
     'random history, seed %i: candidates, shared records and every commit equal the snapshots',
     async seed => {
-      const workspace = MemoryWorkspace.create(
+      const workspace = AdminTestStack.create(
         {
           teamId: 'team',
           appId: 'assets',
@@ -42,7 +42,7 @@ describe('candidates and commit content against the full-snapshot algorithm', ()
         },
         { now: Date.now(), id: () => uuidv7() }
       );
-      const stats = await replayHistory(seed, memoryDriver(workspace));
+      const stats = await replayHistory(seed, stackDriver(workspace));
       for (const key of Object.keys(totals) as (keyof HistoryStats)[]) totals[key] += stats[key];
       completed.push(seed);
     }

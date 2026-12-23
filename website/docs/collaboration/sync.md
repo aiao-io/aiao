@@ -588,6 +588,33 @@ try {
 - **身份是会话的属性，不是授权**：它防的是本机数据误混。谁能读哪些行仍由服务端的 RLS 决定。
 - **备份恢复按身份核对**：恢复归档时，库里绑定的是别的身份就在提交之前拒绝，目标保持空库；没有绑定的旧备份照常恢复，第一次连接时绑给目标的身份。见[备份与恢复的身份绑定](../adapters/backup.md#身份绑定)。
 
+### 从此设备移除此账户数据
+
+`removeAiaoRxIdentityData()` 移除一个身份在此设备上的全部库（主库、按空间或用途另开的库）。按身份的库名由应用管理，
+每个库交一个**未连接**的实例进来（与本页开着的实例共用实体类时用 `cloneEntityClasses()` 建）：
+
+```ts
+import { removeAiaoRxIdentityData } from '@aiao/rx';
+
+const databases = ['todo', 'notes'].map(base =>
+  createDatabase(getAiaoRxIdentityDatabaseName(base, identity), identity)
+);
+let result = await removeAiaoRxIdentityData({ identity, databases });
+if (result.status === 'pending' && (await confirmDiscard(result.databases))) {
+  result = await removeAiaoRxIdentityData({ identity, databases, discardPending: true });
+}
+if (result.status === 'blocked') showBlocked(result.database); // 有标签页不肯放开，或被挂起没有应答
+```
+
+- **先核对、再释放、最后删**：实例没声明这个身份（别的身份的库）、还连着、本地适配器删不掉存储时，在删任何一个库之前抛错。
+  有待推送内容（变更日志里还没推上去的记录，各分支都算；协议特有的状态用 `countPending` 补充）且没带 `discardPending` 时返回 `pending`，一个都不删。
+- **各标签页先放开连接**：平台经广播请连着这些库的实例断开，等每个库都没有上下文开着（Web Locks 独占）才删；
+  有实例不肯放开（`AiaoRxOptions.onStorageReleaseRequest` 返回 `false`，例如还有未保存的输入）或到时还开着，返回 `blocked` 并说明是哪个库，一个都不删。
+- **平台不自动清理**：身份锁定、没有待推送内容都不触发移除；共享设备退出即清理由应用决定是否调用。
+- 单个库的存储用本地适配器的 `dropStorage()` / `canDropStorage()` 删，它们是受支持的移除入口。
+  「此设备上的数据」页面还可以按库读占用（`storageUsage()`，没连着时也能读、不建库）、不建库判断库在不在与有没有数据（`inspectStorage()`）；
+  方法缺席即后端不支持，不拿站点估算或「连接一次」顶替。
+
 ## 实例级覆盖（`syncOverrides`）
 
 同一个实体类在不同的 `AiaoRx` 实例里可以走不同的策略。典型场景是前后端共享领域模块：

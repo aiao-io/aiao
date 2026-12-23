@@ -1,5 +1,6 @@
 import { isNetworkError } from '@aiao/rx';
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
+import { TeamMembersClient, TeamPullClient, type TeamInvitationIssued } from '@aiao/rx-plugin-team';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { lineageOf } from '../approval.js';
 import type { SharedBranch, VersionDiff } from '../derive.js';
@@ -25,7 +26,6 @@ import {
   type QuotaSettings,
   type Records,
   type Resolution,
-  type RevocationSignal,
   type SchemaManifest,
   type SharedRecords,
   type SignalKind,
@@ -57,6 +57,8 @@ import {
 } from './audit-timeline.js';
 import type { BranchUpdateResult, UpdatePlan, UpdateProblem } from './branch-update.js';
 import { carryBlocker, type CarryProblem } from './carry.js';
+import { CommandRoute } from './command-route.js';
+import { CommitDownloads, downloadClient } from './commit-download.js';
 import { CommitHistory, type HistoryBranch, type HistoryView, type RemoteHistoryBranch } from './commit-history.js';
 import { clearConflictDrafts } from './conflict-plan.js';
 import { ContentCache } from './content-cache.js';
@@ -80,10 +82,11 @@ import {
 import type { MergedBranch, MergedMovePlan } from './merged-branch.js';
 import {
   commandName,
-  declareUnrecorded,
   pendingRecord,
   reconcilesBefore,
-  recordsPending,
+  retiredPendingNotice,
+  untranslatedPendingNotice,
+  untranslatedRecord,
   type PendingRequest
 } from './pending-requests.js';
 import type { PendingRow } from './pending-rows.js';
@@ -91,6 +94,7 @@ import type { PullSummary } from './pull-summary.js';
 import { mirrorMoveName } from './repair-dialog.js';
 import { indexedDbRepairStore, type RepairStore } from './repair-store.js';
 import { schemaDirection, type SchemaDirection } from './schema-gate.js';
+import { sessionToken } from './session-token.js';
 import { AuthSession, type MessageTone } from './session.js';
 import { pickWorkbench, sameSpace, type SpaceKey } from './space-directory.js';
 import { browserSpaceLock, spaceLocksSupported, type SpaceOperation } from './space-lock.js';
@@ -108,6 +112,7 @@ import {
   type TaskEntry
 } from './task-ledger.js';
 import type { LocalWrite, TeamDatabase, TreeStatus } from './team-database.js';
+import { TeamMembers } from './team-members.js';
 import {
   repairStoreMissing,
   sharedBranchId,
@@ -158,12 +163,6 @@ const detailKinds: readonly SignalKind[] = ['members', 'policy', 'schema', 'shar
 /** 只在上下文内生效、不入队列的命令：标记已读与订阅通知。 */
 const lightweight = ['read_notice', 'subscribe'];
 /**
- * 请求体里带明文令牌的命令（创建与重发、加入、拒绝邀请，ADMIN-US-245）：不写待确认记录，也不产生「需要处理」条目——记录会把明文令牌
- * 长期留在本机存储里。幂等键与令牌只留在发起它的对话框或卡片的内存里，结果不确定时由它们按成员投影、预览或邀请记录核对、重试。
- */
-const tokenCommands = ['invite', 'accept_invite', 'decline_invite'];
-declareUnrecorded(...tokenCommands);
-/**
  * 发出之后结果不确定的错误码（ADMIN-US-232）：响应不是 JSON、服务暂不可用（连同自动重发共 4 次）、服务端内部错误、发送途中换了
  * 上下文，以及网络异常（`network`）。这些留下待确认记录；明确的业务拒绝（含 `unauthenticated`、`diverged`）不留。
  */
@@ -196,8 +195,8 @@ const offlineBlocked = '当前离线：联网后再试，离线时不会发出�
  * 对象级条件天然满足；无权时入口不出现。入口标识 `branch-update` 与绕过界面的探针 `update-branch › succeed` 随这一行登记。
  */
 export const updateFeature: SpaceFeatureKey = 'update-branch';
-/** 受邀人发出的命令：发起人还不是成员，读不到回执，也没有工作台要刷新。 */
-const inviteeCommands = ['accept_invite', 'decline_invite'];
+/** 结果不确定的成员与邀请动作重读之后仍核对不出时的说法（ADMIN-US-290 阶段 M）：没有待确认记录，用户按原参数重试。 */
+const memberUncertain = '结果未确认：重新读取之后仍看不出这次修改是否已生效，可以重试';
 /**
  * 本人的合并（合并到主干、一键合并到主干、批准并合并）：成功后本机主干快进到这次合并（ADMIN-US-235，契约 C07 显式边界的例外；批准并合并
  * 见 ADMIN-US-263 AC#5）。批准时触发的自动合并不在此列：开启者与批准人的本机都不快进。
@@ -226,6 +225,7 @@ const restoreRejections: Readonly<Record<RestoreRejection, string>> = {
   incompatible_schema: '这个版本含有本应用不认识的数据：请改选其他版本，或在应用更新后再试',
   unreachable_target: '这个版本尚未拉取到此设备：先拉取再恢复',
   side_branch_target: '只能恢复到主干上的版本：分支上的版本不能恢复',
+  beyond_shallow_boundary: '这个版本尚未下载到此设备：先载入更早的历史再恢复',
   nothing: '这就是此设备主干的最新版本，没有需要恢复的改动'
 };
 
@@ -368,6 +368,8 @@ export class CollaborationController extends EventTarget {
   private readonly mergeOrigins = new Map<string, string | null>();
   /** 本页正在合并的来源分支（ADMIN-US-235 AC#10）：命令进行中不为它起已合并的遮罩，成功后记为已确认。 */
   private readonly mergingHere = new Set<string>();
+  /** 本页已清过不再有的待确认记录的工作台（用户 × 工作台的键，{@link CollaborationController.dropRetiredRequests}）。 */
+  private readonly retiredSwept = new Set<string>();
   private generation = 0;
   private disposed = false;
   private feed?: WorkspaceFeed;
@@ -557,10 +559,22 @@ export class CollaborationController extends EventTarget {
   contentGeneration = 0;
   /** 团队库里的任务：按「用户 × 团队 × 应用」一个团队库，任务是其中的分支；退出或会话失效时锁定并关库。 */
   readonly tasks: TeamTasks;
-  /** 公开配置与命令的 HTTP 客户端：命令携带当前会话令牌，由服务端本地验签。 */
+  /**
+   * 公开配置与 Admin 自己的命令的 HTTP 客户端：命令携带当前会话令牌，由服务端本地验签。命令一律经 {@link CollaborationController.commands}
+   * 发出，不直接用它。
+   */
   readonly api: CollaborationApi;
   /** 只读访问：经 Supabase 的只读投影读取，可见范围由 RLS 按当前会话裁决。 */
   readonly reader: CollaborationReader;
+  /** 命令的去向（ADMIN-US-290 阶段 E2）：Admin 自己的命令发给命令入口，走平台的发到平台的团队路由，回执到执行它的那一边查。 */
+  readonly commands: CommandRoute;
+  /** 主干与任务分支的提交下载（经平台的提交交换，ADMIN-US-290 阶段 E2） */
+  readonly downloads: CommitDownloads;
+  /**
+   * 成员与邀请动作（ADMIN-US-290 阶段 M）：经当前会话直接调用平台的 `rx_team_*` RPC，离线不发出、失败按平台的错误换成协作错误、没有收到
+   * 响应时按命令入口的重试策略重发（`team-members.ts`）。不进命令入口，也不写待确认记录。
+   */
+  readonly members: TeamMembers;
   /** 全局登录会话：身份、验证码登录与退出都在它那里，控制器跟随它的身份变化。 */
   readonly session: AuthSession;
   /** 当前已确认的身份；未登录或已锁定时为 null。 */
@@ -737,25 +751,39 @@ export class CollaborationController extends EventTarget {
     this.tasks.onSpace(event => void this.onSpaceEvent(event).catch(error => this.failure(error)));
     offerTestWrite(
       (entity, records, expected) => this.directWrite(entity, records, expected),
-      () => this.writeExpectation()
+      () => this.writeExpectation(),
+      (entity, records, stay) => this.mirrorWrite(entity, records, stay)
     );
-    this.api = new CollaborationApi(
-      base,
-      async () => {
-        demand(this.auth, 'configuration', '认证未配置');
-        const { data, error } = await this.auth.auth.getSession();
-        demand(!error && data.session && data.session.user.id === this.user?.id, 'unauthenticated', '请重新登录');
-        return data.session.access_token;
-      },
-      () => this.generation
-    );
+    const signedIn = () => {
+      demand(this.auth, 'configuration', '认证未配置');
+      return this.auth;
+    };
+    // 两个去向同一份令牌：令牌过期而连不上 Auth 时哪种命令都报成暂不可用，不当作会话失效退出登录（ADMIN-US-290 阶段 E2）
+    const token = async () => sessionToken(signedIn(), this.user?.id);
+    const context = () => this.generation;
+    this.api = new CollaborationApi(base, token, context);
     this.reader = new CollaborationReader(() => {
       demand(this.source, 'configuration', '认证未配置');
       return this.source;
     });
+    this.commands = new CommandRoute({
+      api: this.api,
+      reads: this.reader,
+      context,
+      token,
+      userId: () => {
+        demand(this.user, 'locked', '先登录并进入工作台');
+        return this.user.id;
+      },
+      supabase: signedIn,
+      pulls: options => new TeamPullClient(options)
+    });
+    this.downloads = new CommitDownloads(() => downloadClient(signedIn(), base));
+    this.members = new TeamMembers({ api: () => new TeamMembersClient(signedIn()), online: () => this.online });
   }
   /** 通知界面重绘（派发 `change` 事件）。 */
   changed() {
+    this.dropRetiredRequests();
     this.followMerged();
     this.followArchived();
     // 所在分支随切换与首次推送登记而变（ADMIN-US-254 AC#2）：与上次上报相同时频道不重发
@@ -862,7 +890,7 @@ export class CollaborationController extends EventTarget {
     this.source = supabaseReadSource(this.session.auth);
     this.feed = new WorkspaceFeed(this.session.auth, {
       changed: signal => this.onSignal(signal),
-      revoked: signal => this.onRevoked(signal),
+      revoked: userIds => this.onRevoked(userIds),
       presence: sessions => this.onPresence(sessions),
       status: status => this.onFeedStatus(status)
     });
@@ -981,20 +1009,19 @@ export class CollaborationController extends EventTarget {
     this.changed();
   }
   /**
-   * 退出工作台（ADMIN-US-272）：发出退出命令，不预读回执、不写待确认记录——退出之后调用者已不是成员，回执与重放都读不到。成功后按被撤权的
-   * 同一套处理（ADMIN-US-233）锁定本机副本、离开频道，界面显示无权访问页，账号保持登录。结果不确定（或同一幂等键重发得到 `forbidden`）
-   * 时重读成员投影：读不到这个工作台即已退出，同样锁定；仍是成员时以 `uncertain` 拒绝，调用方用原幂等键重试。编辑界面有未保存的输入时
-   * 拒绝（`unsaved`），离线时不发出（`offline`）。
-   * @param operationId 这一次退出的幂等键；重试同一次时传入原值。
+   * 退出工作台（ADMIN-US-272；ADMIN-US-290 阶段 M 起经平台的 `rx_team_leave`）：不写待确认记录——退出之后调用者已不是成员，读不到工作台。
+   * 成功后按被撤权的同一套处理（ADMIN-US-233）锁定本机副本、离开频道，界面显示无权访问页，账号保持登录。结果不确定（或重发时平台以
+   * `forbidden` 回答：上一次已经生效）时重读成员投影：读不到这个工作台即已退出，同样锁定；仍是成员时以 `uncertain` 拒绝，调用方重试
+   * （退出按状态幂等，重发不会多出一次）。编辑界面有未保存的输入时拒绝（`unsaved`），离线时不发出（`offline`）。
    */
-  async leaveWorkbench(operationId: string = crypto.randomUUID()): Promise<void> {
+  async leaveWorkbench(): Promise<void> {
     this.assertSaved();
     demand(this.workspace && this.user, 'locked', '先进入工作台');
     demand(this.online, 'offline', offlineBlocked);
     const workspace = this.workspace;
     this.leaving = true;
     try {
-      await this.api.command(workspace, { type: 'leave', operationId });
+      await this.members.leave(workspace.teamId);
     } catch (error) {
       const code = readableError(error).code;
       if (!uncertainCodes.includes(code) && code !== 'forbidden') throw error;
@@ -1008,6 +1035,65 @@ export class CollaborationController extends EventTarget {
     }
     this.leftWithUnsavedInput = false;
     await this.lockTeam(true);
+  }
+  /**
+   * 创建或重发邀请（ADMIN-US-245；ADMIN-US-290 阶段 M 起经平台的 `rx_team_invite`）：令牌由平台生成，只在返回值里出现一次，调用方拼进邀请
+   * 链接、不落盘。成功后刷新团队页（邀请记录随之更新）；刷新失败只提示，令牌照常交回。结果不确定时由调用方重读邀请记录核对
+   * （`invite-view.ts`），重试带同一个预期版本：上一次已经生效时平台以版本已变化（`stale`）拒绝，不会多出一份。
+   *
+   * @param target - 邀请标识、受邀邮箱、权限、到期时刻与读到的版本（新邀请为 0）
+   * @returns 邀请标识、新版本与一次性令牌
+   */
+  async inviteMember(target: {
+    id: string;
+    email: string;
+    permissions: readonly Permission[];
+    expiresAt: number;
+    expectedVersion: number;
+  }): Promise<TeamInvitationIssued> {
+    demand(this.workspace && this.user, 'locked', '先进入工作台');
+    const issued = await this.members.invite(this.workspace.teamId, {
+      ...target,
+      permissions: [...target.permissions]
+    });
+    await this.refreshAfterMember();
+    return issued;
+  }
+  /**
+   * 撤销邀请（ADMIN-US-290 阶段 M 起经平台的 `rx_team_invitation_revoke`），带读到的版本。结果不确定时重读邀请记录：已撤销且版本已前进即
+   * 已生效；否则以 `uncertain` 拒绝，用户按原版本重试（上一次其实已生效时平台以 `stale` 拒绝，邀请记录随之刷新）。
+   *
+   * @param id - 邀请标识
+   * @param expectedVersion - 读到的版本
+   */
+  async revokeInvitation(id: string, expectedVersion: number): Promise<void> {
+    demand(this.workspace && this.user, 'locked', '先进入工作台');
+    await this.memberAction(this.members.revokeInvitation(this.workspace.teamId, id, expectedVersion), snapshot =>
+      snapshot.invitations.some(item => item.id === id && item.state === 'revoked' && item.version > expectedVersion)
+    );
+  }
+  /**
+   * 调整一名成员的权限，给空数组即移出（ADMIN-US-241、ADMIN-US-254；ADMIN-US-290 阶段 M 起经平台的 `rx_team_set_permissions`），带读到的
+   * 权限代次。另一名管理员先改了他时平台以版本已变化拒绝（`stale`）。结果不确定时重读成员表：代次已前进且权限就是这次要的即已生效；代次
+   * 没变以 `uncertain` 拒绝，用户按原代次重试；代次变了、权限却不是这次要的按 `stale` 处理（别人先改了）。
+   *
+   * @param userId - 成员
+   * @param permissions - 新的权限；空数组即移出
+   * @param expectedGeneration - 读到的权限代次
+   */
+  async setMember(userId: string, permissions: readonly Permission[], expectedGeneration: number): Promise<void> {
+    demand(this.workspace && this.user, 'locked', '先进入工作台');
+    const wanted = [...permissions].sort().join();
+    await this.memberAction(
+      this.members.setPermissions(this.workspace.teamId, userId, [...permissions], expectedGeneration),
+      snapshot => {
+        const member = snapshot.members.find(item => item.id === userId);
+        if (!member) return wanted === '';
+        if (member.generation === expectedGeneration) return false;
+        if ([...member.permissions].sort().join() === wanted) return true;
+        throw new CollaborationError('stale', '版本已变化，请刷新后重试');
+      }
+    );
   }
   /**
    * 网络恢复后刷新会话（全局会话重新确认身份）与团队页（按修订号补齐离线期间的变化）；离线时只更新在线状态。在线以云端确认为准
@@ -1164,7 +1250,7 @@ export class CollaborationController extends EventTarget {
   async confirmRequest(operationId: string, reconciling = false): Promise<'accepted' | 'missing'> {
     const { scope, workspace, request } = this.pendingOf(operationId);
     demand(this.online, 'offline', offlineBlocked);
-    const receipt = await this.reader.receipt(workspace, operationId).catch((error: unknown) => {
+    const receipt = await this.commands.receipt(workspace, request).catch((error: unknown) => {
       throw reconciling && unreachable(error) ? new CollaborationError('unreachable', unreachableReconcile) : error;
     });
     if (receipt.status !== 'accepted' || !('value' in receipt) || !receipt.value) {
@@ -1230,55 +1316,44 @@ export class CollaborationController extends EventTarget {
     return this.enqueue(command, operationId, false);
   }
   /**
-   * 用邀请令牌加入工作台并进入它。令牌与幂等键不写本机存储（`tokenCommands`），由调用方（落地卡片）在内存里持有，
-   * 结果不确定时用同一个 `operationId` 重试，服务端按幂等返回原结果。
-   * @param operationId 这一次尝试的幂等键；重试同一次尝试时传入原值。
+   * 用邀请令牌加入工作台并进入它（ADMIN-US-290 阶段 M 起经平台的 `rx_team_invitation_accept`，令牌只进请求体、不落盘）。结果不确定时由调用方
+   * （落地卡片）重读成员投影核对（{@link CollaborationController.enterIfMember}），或再接受一次：同一人重复接受平台按状态返回原结果。
+   *
+   * @param teamId - 邀请所属的团队
+   * @param appId - 邀请所属的应用
+   * @param id - 邀请标识
+   * @param token - 邀请链接里的令牌
    */
-  async acceptInvitation(
-    teamId: string,
-    appId: string,
-    id: string,
-    token: string,
-    operationId: string = crypto.randomUUID()
-  ): Promise<void> {
+  async acceptInvitation(teamId: string, appId: string, id: string, token: string): Promise<void> {
     // 接受之后会切到新团队：先拦下，不能邀请已经消费了才发现切不过去
     this.assertSaved();
+    demand(this.user, 'locked', '先登录');
     const workspace = { teamId, appId, name: teamId };
     const epoch = this.generation;
-    await this.current(
-      this.executeCommand({ type: 'accept_invite', id, tokenHash: token }, operationId, workspace),
-      epoch
-    );
+    await this.current(this.members.acceptInvitation(teamId, id, token), epoch);
     await this.enterJoined(workspace, epoch);
   }
   /**
-   * 拒绝邀请：邀请作废，管理员收到通知，不建立成员关系。与加入一样不写待确认记录（令牌不落盘），结果不确定时由调用方
-   * 重读邀请预览核对，或用同一个 `operationId` 重试。
-   * @param operationId 这一次尝试的幂等键；重试同一次尝试时传入原值。
+   * 拒绝邀请（ADMIN-US-290 阶段 M 起经平台的 `rx_team_invitation_decline`）：邀请作废，管理员收到通知，不建立成员关系。令牌只进请求体、
+   * 不落盘；结果不确定时由调用方重读邀请预览核对，或再拒绝一次（同一人重复拒绝平台按状态返回原结果）。
+   *
+   * @param teamId - 邀请所属的团队
+   * @param id - 邀请标识
+   * @param token - 邀请链接里的令牌
    */
-  async declineInvitation(
-    teamId: string,
-    appId: string,
-    id: string,
-    token: string,
-    operationId: string = crypto.randomUUID()
-  ): Promise<void> {
-    const workspace = { teamId, appId, name: teamId };
+  async declineInvitation(teamId: string, id: string, token: string): Promise<void> {
+    demand(this.user, 'locked', '先登录');
     const epoch = this.generation;
-    await this.current(
-      this.executeCommand({ type: 'decline_invite', id, tokenHash: token }, operationId, workspace),
-      epoch
-    );
+    await this.current(this.members.declineInvitation(teamId, id, token), epoch);
   }
   /**
    * 读邀请预览（落地卡片）：只带令牌摘要，明文令牌不进请求地址；身份不满足（邀请或令牌不对、登录邮箱与受邀邮箱不同或未验证）
-   * 时为 null。预览是呈现用的读模型，不是授权，加入由命令裁决。
+   * 时为 null。预览按团队读（ADMIN-US-290 阶段 M），是呈现用的读模型，不是授权，加入由平台的接受命令裁决。
    * @param ticket 邀请链接里的四个字段。
    */
   async previewInvitation(ticket: InvitationTicket): Promise<InvitationPreview | null> {
     demand(this.user, 'locked', '先登录');
-    const workspace = { teamId: ticket.teamId, appId: ticket.appId, name: ticket.teamId };
-    return this.reader.invitationPreview(workspace, ticket.id, await tokenDigest(ticket.token));
+    return this.reader.invitationPreview(ticket.teamId, ticket.id, await tokenDigest(ticket.token));
   }
   /**
    * 重读成员投影核对加入是否已生效（加入的结果不确定时）：这个工作台已在可访问的清单里就是已是有效成员，随即进入它并返回 true；
@@ -2283,6 +2358,9 @@ export class CollaborationController extends EventTarget {
     }
     const { summary, view } = landed;
     if (this.task?.context.taskId === open.context.taskId) this.task = view;
+    // 拉取不切换（US-332）：落地期间有保存写进了「主干」位置（遮罩下不得名），内核保留修改、不重建，这里补上保存即得名（ADMIN-US-249，同 showTask）
+    if (this.task === view && view.nameSource === 'unnamed' && (view.saved > 0 || view.unpushed > 0))
+      void this.afterWrite().catch(error => this.failure(error));
     await this.followMergedPull(view);
     await this.followSucceeded(view, epoch);
     this.changed();
@@ -2326,14 +2404,16 @@ export class CollaborationController extends EventTarget {
    * 把本机已存成、云端尚未确认的版本逐批上传（ADMIN-US-229 推送的后半段）：先重试上次没传完的那一批，再取之后的版本。
    * 不再顺带存版本，也不在离线时排队——离线与没有修改由停用原因在入口拦下。
    * @param confirmExpired - 用户已在页面上看到过期上传的提示、仍要推送（见 {@link CollaborationController.uploadExpired}）：按原幂等键与原版本发送
+   * @param except - 正在重试的那次上传的幂等键（{@link CollaborationController.retryRequest}）：发出之前的核对不核对它自己——回执查不到
+   * 就按「服务端没有收到」清掉，正要重发的记录在回复到达之前就没了。重发本身先查回执再发送，记录留到收到回复
    */
-  async uploadVersions(confirmExpired = false): Promise<void> {
+  async uploadVersions(confirmExpired = false, except?: string): Promise<void> {
     this.assertSaved();
     demand(this.task && this.workspace && this.user, 'missing', '先打开分支');
     // 推送段（ADMIN-US-250）：另一个标签页在推送或在独占段里时按 running 拒绝；其他标签页的保存不挡
     const scope = { userId: this.user.id, ...pick(this.workspace) };
     // 进推送段之前先核对这条分支上结果不确定的请求（D-29）：核对里的落地（合并、另存）要自己的独占段
-    await this.current(this.reconcileBranch(this.task.context.taskId));
+    await this.current(this.reconcileBranch(this.task.context.taskId, except));
     await this.tasks.pushing(scope, () => this.upload(confirmExpired));
   }
   /**
@@ -3004,8 +3084,8 @@ export class CollaborationController extends EventTarget {
     this.changed();
   }
   /** 撤权事件：自己被撤权立即锁定（停止接收频道消息、锁定团队上下文）；他人被撤权立即从在线列表移除。 */
-  private onRevoked(signal: RevocationSignal): void {
-    if (this.user && signal.userIds.includes(this.user.id)) {
+  private onRevoked(userIds: string[]): void {
+    if (this.user && userIds.includes(this.user.id)) {
       // 本页正在退出（ADMIN-US-272）：由退出的结果锁定；同一浏览器的另一个标签页刚退出：照常锁定，不当作被移出、不报错
       if (this.leaving) return;
       if (this.tasks.ledger.leftWorkbench(this.user.id)) {
@@ -3017,7 +3097,8 @@ export class CollaborationController extends EventTarget {
       void this.failure(new CollaborationError('revoked', '你已不是工作台的成员，工作台里的修改已锁定'));
       return;
     }
-    for (const id of signal.userIds) this.revokedUsers.set(id, signal.revision);
+    // 撤权事件来自平台的成员触发器、带的是平台的修订号：按此刻读到的 Admin 修订号记下，团队页读到更新的修订号且他又有 read 时不再扣掉
+    for (const id of userIds) this.revokedUsers.set(id, this.snapshot?.revision ?? 0);
     if (this.snapshot) this.snapshot = { ...this.snapshot, presence: this.visibleSessions(this.snapshot) };
     this.changed();
   }
@@ -3110,10 +3191,7 @@ export class CollaborationController extends EventTarget {
     this.live = recovered;
     if (recovered && this.message === realtimeUnavailable) this.notify('');
     if (!recovered) this.notify(realtimeUnavailable, 'warning');
-    // 频道被服务端关闭后 realtime-js 不会自动重订阅已关闭的频道：重新加入一个（旧的被 start 里的 stop 撤销，迟到的回调一律丢弃）。
-    // 只在 CLOSED 时重启：订阅被拒是 CHANNEL_ERROR、加入超时是 TIMED_OUT，频道仍会随套接字重连自行重试，重启反而会空转
-    if (status === 'CLOSED' && this.workspace && this.user && this.feed)
-      this.feed.start(this.workspace, { userId: this.user.id, sessionId: this.sessionId });
+    // 频道被服务端关闭（CLOSED）时平台的 TeamChannel 自己换一个新频道重新加入（ADMIN-US-290 阶段 E1），这里只按状态提示与补齐
     if (recovered || lost) void this.catchUp().catch(error => this.failure(error));
     this.changed();
   }
@@ -3228,6 +3306,22 @@ export class CollaborationController extends EventTarget {
     this.notify(tx(unreceivedNotice, { v0: tx(commandName(request.type)) }));
     this.changed();
   }
+  /**
+   * 进入工作台之后清掉升级之前留在本机、已无法确认的记录（ADMIN-US-290），清到了就提示一次：阶段 M 之前的成员调整与撤回邀请
+   * （`retiredCommands`），以及阶段 C 的客户端写下的、没有平台请求的走平台的命令（{@link untranslatedRecord}，阶段 E2）。
+   * 每个工作台本页只清一次；此刻已有提示时先不清，等提示清掉之后的下一次重绘再清（不盖掉别的提示）。两种都有时同样各提示各的：先清一种，
+   * 它的提示清掉之后再清另一种。
+   */
+  private dropRetiredRequests(): void {
+    const scope = this.pendingScope();
+    if (!scope || this.message) return;
+    const key = JSON.stringify([scope.userId, scope.teamId, scope.appId]);
+    if (this.retiredSwept.has(key)) return;
+    const { ledger } = this.tasks;
+    if (ledger.dropRetiredPending(scope) > 0) return this.notify(retiredPendingNotice);
+    this.retiredSwept.add(key);
+    if (ledger.dropUntranslatedPending(scope) > 0) this.notify(untranslatedPendingNotice);
+  }
   /** 待确认记录的作用域（用户 × 工作台）；没登录或没进入工作台时为 undefined。 */
   private pendingScope(): { userId: string; teamId: string; appId: string } | undefined {
     const user = this.user;
@@ -3273,7 +3367,8 @@ export class CollaborationController extends EventTarget {
       this.changed();
       return;
     }
-    await this.uploadVersions(confirmed);
+    // 同其他命令的重试：核对不核对这次重发的请求自己（sendTracked 发出之前先查它的回执）
+    await this.uploadVersions(confirmed, operationId);
   }
   /** 重放另存：从本机库重新导出原分支云端头之后的版本，必须正是记录里的那一段，再按原幂等键发出、落地并跟上。 */
   private async replayFork(request: PendingRequest, confirmed: boolean): Promise<void> {
@@ -3528,6 +3623,31 @@ export class CollaborationController extends EventTarget {
     this.contentGeneration++;
     this.changed();
   }
+  /**
+   * 成员与邀请动作之后刷新团队页（成员表、邀请记录与授权随之更新）：动作已在平台生效，刷新失败只提示，不把动作当成失败。
+   */
+  private async refreshAfterMember(): Promise<void> {
+    await this.refresh(true).catch((error: unknown) => this.failure(error));
+  }
+  /**
+   * 发出一个成员与邀请动作（ADMIN-US-290 阶段 M）：成功后刷新团队页；结果不确定（`unavailable`，含适配层自动重发之后平台以版本或代次已变化
+   * 拒绝的那种：被拒的可能正是之前那次已生效的写入）时重读团队页，用 `applied` 按读到的成员表与邀请记录判断这次是否已生效（它可以抛
+   * `stale`）；核对不出以 `uncertain` 拒绝，用户按原参数重试。其余失败原样抛出。
+   */
+  private async memberAction(
+    pending: Promise<unknown>,
+    applied: (snapshot: WorkspaceSummary) => boolean
+  ): Promise<void> {
+    try {
+      await pending;
+    } catch (error) {
+      if (!(error instanceof CollaborationError) || error.code !== 'unavailable') throw error;
+      await this.refresh(true);
+      demand(this.snapshot && applied(this.snapshot), 'uncertain', memberUncertain);
+      return;
+    }
+    await this.refreshAfterMember();
+  }
   /** 后台加载内容失败：版本已变化会随下一次刷新自动恢复，不提示；其余按统一的失败路径处理。 */
   private contentFailed(error: unknown): void {
     if (error instanceof CollaborationError && error.code === 'stale') return;
@@ -3538,7 +3658,10 @@ export class CollaborationController extends EventTarget {
    * （D-29，{@link CollaborationController.reconcileBranch}），不再拦下。先查回执，已接受就用回执结果，否则发送；回执查不到、且这个请求已超过自动重试期限时，服务端可能已
    * 清理回执，重发可能让它生效两次（例如重复评论），所以不再自动发送、保留记录并抛出 `expired`，由用户核对后重新发送
    * （`confirmed` 为 true）或放弃。发出之后结果不确定（含已被接受、但之后的刷新或落地失败）时记下或保留待确认记录；得到明确结果时
-   * 清掉。带明文令牌的命令不写记录（{@link declareUnrecorded}）。
+   * 清掉。成员与邀请动作不经这里（ADMIN-US-290 阶段 M，{@link CollaborationController.members}）。
+   *
+   * 命令发到执行它的那一边、回执也到那一边查（阶段 E2，{@link CommandRoute}）：走平台的命令先翻成平台请求再发，那一份随待确认记录存下，
+   * 重试与重新发送时原样再发。
    */
   private async executeCommand(
     command: Omit<Command, 'operationId'> | Record<string, unknown>,
@@ -3553,12 +3676,9 @@ export class CollaborationController extends EventTarget {
     const epoch = this.generation;
     const request = { ...command, operationId } as Command;
     const durable = !lightweight.includes(request.type);
-    const recorded = durable && recordsPending(request.type);
-    // 回执只对成员可读；接受与拒绝邀请时用户还不是成员，只能直接重发，由服务端按 operationId 幂等返回原结果
-    const readsReceipt = durable && !inviteeCommands.includes(request.type);
     const branch = this.commandBranch(request);
     if (durable && !workspaceOverride) await this.current(this.reconcileBranch(branch.id, operationId), epoch);
-    const previous = recorded ? this.tasks.ledger.pendingRequest(scope, operationId) : undefined;
+    const previous = durable ? this.tasks.ledger.pendingRequest(scope, operationId) : undefined;
     if (mergeCommands.includes(request.type) && !this.mergeOrigins.has(operationId))
       this.mergeOrigins.set(operationId, this.localMainHead());
     const merging = mergeCommands.includes(request.type) ? branch.id : null;
@@ -3567,8 +3687,10 @@ export class CollaborationController extends EventTarget {
     const createdAt = previous?.createdAt ?? Date.now();
     let acknowledged = false;
     let sent = false;
+    // 发给平台的那一份请求：重试时原样再发上次存下的，不重新翻译（ADMIN-US-290 阶段 E2）；Admin 自己的命令没有
+    let team = previous?.team ?? null;
     try {
-      const receipt = readsReceipt ? await this.reader.receipt(workspace, operationId) : { status: 'unknown' };
+      const receipt = durable ? await this.commands.receipt(workspace, request) : { status: 'unknown' };
       demand(epoch === this.generation, 'cancelled', '上下文已切换');
       let result: Record<string, unknown>;
       if (receipt.status === 'accepted' && 'value' in receipt) {
@@ -3580,13 +3702,17 @@ export class CollaborationController extends EventTarget {
           'expired',
           '上次请求已超过回执保留期，无法确认是否已生效，请核对工作台状态后重新发送或放弃'
         );
+        // 翻译要先读平台此刻的状态：到这里失败时没有发出，不留、也不清待确认记录
+        team ??= await this.commands.prepare(workspace, request);
+        demand(epoch === this.generation, 'cancelled', '上下文已切换');
+        // 核对上下文之后立刻发出，中间不能再有 await：之后才换的账号，send() 看不出来
         sent = true;
-        result = await this.api.command(workspace, request);
+        result = await this.commands.send(workspace, request, team);
         acknowledged = true;
       }
       demand(epoch === this.generation, 'cancelled', '上下文已切换');
       if (merging) this.acknowledgeMerged(merging);
-      if (!inviteeCommands.includes(request.type)) await this.current(this.refresh(true), epoch);
+      await this.current(this.refresh(true), epoch);
       if (request.type === 'fork')
         await this.current(this.archiveFork(request, request.commits.at(-1)?.commitId), epoch);
       // 接替登记（ADMIN-US-256）的重放被接受时由它按接替标记改指之后再清记录：改指失败时记录留着，「确认结果」照常接手
@@ -3597,8 +3723,10 @@ export class CollaborationController extends EventTarget {
       if (merging) this.mergingHere.delete(merging);
       const code = readableError(error).code;
       // 发出之后结果不确定、或已被接受但之后没走完：记下（或保留）待确认记录；发出之后得到明确拒绝：清掉
-      if (recorded && (acknowledged || (sent && uncertainCodes.includes(code)))) {
-        this.tasks.ledger.writePending(scope, pendingRecord(request, branch, createdAt, code));
+      if (durable && (acknowledged || (sent && uncertainCodes.includes(code)))) {
+        const record = pendingRecord(request, branch, createdAt, code, team);
+        // 只查到了回执、手上没有平台请求的不记：结果已经知道，缺了请求的记录又重发不了（{@link untranslatedRecord}）
+        if (!untranslatedRecord(record)) this.tasks.ledger.writePending(scope, record);
         this.changed();
       } else if (previous && sent) this.tasks.ledger.removePending(scope, operationId);
       demand(epoch === this.generation, 'cancelled', '上下文已切换');
@@ -4418,7 +4546,16 @@ export class CollaborationController extends EventTarget {
       this.tasks.assert(context, epoch);
       const next = await this.current(this.tasks.nextUpload(context), viewEpoch);
       if (!next) break;
-      const result = await this.sendTracked(workspace, context, next, confirmExpired, viewEpoch);
+      const result = await this.sendTracked(workspace, context, next, confirmExpired, viewEpoch).catch(
+        async (error: unknown) => {
+          // 登记分支的这一批自身不合格（名称装不进平台的 meta，D-54）：收回它，改名之后才能重新推送；别的拒绝照旧留着这一批
+          if (next.upload.register && readableError(error).code === 'invalid') {
+            this.tasks.ledger.removePending(scope, next.upload.operationId);
+            this.task = await this.current(this.tasks.withdraw(context, next.upload.operationId, epoch), viewEpoch);
+          }
+          throw error;
+        }
+      );
       this.uploadProgress = {
         done: this.uploadProgress.done + next.commits.length,
         total: Math.max(this.uploadProgress.total, this.uploadProgress.done + next.commits.length)
@@ -4554,14 +4691,19 @@ export class CollaborationController extends EventTarget {
     confirmed: boolean,
     viewEpoch: number
   ): Promise<Record<string, unknown> | undefined> {
-    const { upload } = next;
+    const { upload, commits } = next;
     const scope = { userId: context.userId, teamId: context.teamId, appId: context.appId };
-    const receipt = await this.reader.receipt(workspace, upload.operationId);
+    const command = uploadCommand(context.taskId, upload, commits);
+    const receipt = await this.commands.receipt(workspace, command);
     demand(viewEpoch === this.generation, 'cancelled', '上下文已切换');
     if (receipt.status === 'accepted') return receipt.value;
+    if (!confirmed && retryWindowPassed(upload.createdAt)) return this.expiredUpload(context, upload);
+    // 登记分支的推送翻译之前要读分支此刻的头：读不到时没有发出，不记成结果不确定，这一批留在本机记录里、下次推送接着传
+    const request = await this.commands.prepare(workspace, command);
+    demand(viewEpoch === this.generation, 'cancelled', '上下文已切换');
     try {
       // 发送期间换了账号或上下文：结果与拒绝都按已取消处理，不提示给新上下文
-      return await this.current(this.sendUpload(workspace, context, next, confirmed), viewEpoch);
+      return await this.current(this.commands.send(workspace, command, request), viewEpoch);
     } catch (error) {
       const code = readableError(error).code;
       if (code === 'diverged' && (await this.landedBefore(workspace, upload, error)))
@@ -4578,8 +4720,7 @@ export class CollaborationController extends EventTarget {
           code,
           missing: false
         });
-      // 没有发出（超过自动重试期限、等用户确认）时记录原样保留
-      else if (code !== 'expired') this.tasks.ledger.removePending(scope, upload.operationId);
+      else this.tasks.ledger.removePending(scope, upload.operationId);
       this.changed();
       throw error;
     }
@@ -4593,26 +4734,17 @@ export class CollaborationController extends EventTarget {
     return page.commits.some(commit => commit.id === upload.head);
   }
   /**
-   * 发送待确认的上传（回执已查不到）。未超过自动重试期限、或用户已确认时，按原幂等键与同一批提交发送。
-   * 已超过期限且未确认时不再自动发送：刚刷新的摘要里任务头已是这次上传的最后一个提交，说明它早已被接受
-   * （提交按 ID 去重，不会重复建提交），直接按已接受处理；否则抛出 `expired` 交给用户确认。
+   * 已超过自动重试期限、用户还没确认的上传（回执已查不到）：不自动发送。刚刷新的摘要里任务头已是这次上传的最后一个提交，说明它早已被接受
+   * （提交按 ID 去重，不会重复建提交），直接按已接受处理；否则抛出 `expired` 交给用户确认，待确认记录原样保留。
    */
-  private async sendUpload(
-    workspace: WorkspaceEntry,
-    context: Context,
-    next: { upload: PendingUpload; commits: Commit[] },
-    confirmed: boolean
-  ): Promise<Record<string, unknown>> {
-    const { upload, commits } = next;
-    if (confirmed || !retryWindowPassed(upload.createdAt))
-      return this.api.command(workspace, uploadCommand(context.taskId, upload, commits));
+  private expiredUpload(context: Context, upload: PendingUpload): Record<string, unknown> {
     const remote = this.snapshot?.tasks.find(task => task.id === context.taskId)?.head;
     demand(remote === upload.head, 'expired', '待上传版本已超过回执保留期，请核对云端版本后确认推送');
     return { taskId: context.taskId, head: upload.head };
   }
-  /** 下发接口绑定到一个团队：读这个团队的共享分支或某个任务分支。 */
+  /** 下载绑定到一个团队：读这个团队的共享分支或某个任务分支。 */
   private download(workspace: WorkspaceEntry): ExchangeDownload {
-    return (branch, known) => this.reader.exchange(workspace, branch, known);
+    return (branch, after) => this.downloads.page(workspace, branch, after);
   }
   /** 编辑界面里还有未保存的输入时拒绝（见 {@link CollaborationController.unsavedInput}）。 */
   private assertSaved(): void {
@@ -4686,6 +4818,31 @@ export class CollaborationController extends EventTarget {
     if (first) this.ownWrite = { own: true, entity, id: first.id };
     await this.misplaced();
     return result;
+  }
+  /**
+   * 测试注入的主干镜像误写（{@link offerTestWrite} 的 `write-mirror`，ADMIN-US-236 AC#1、AC#2，ADMIN-US-250 AC#7）：库切到主干镜像、按实体名与
+   * 字段值各写一条，`stay` 为 false 时切回原位置，交回记录标识。拉取落地不再切到镜像（US-332），浏览器用例在拉取停在 `pull-landing` 注入点时
+   * 调它造出镜像上的误写：那时本页在独占段里，写入监听不核对落点、↑N 不重算，放行之后拉取的自检发现它；`stay` 为 true 时库留在镜像上，
+   * 关掉页面再进入由位置自检发现。
+   */
+  private async mirrorWrite(
+    entity: string,
+    records: readonly Readonly<Record<string, Value>>[],
+    stay: boolean
+  ): Promise<string[]> {
+    const database = this.tasks.database;
+    demand(database, 'missing', '先打开分支');
+    const origin = await database.currentBranch();
+    const changes = records.map(fields => ({
+      operation: 'insert' as const,
+      entity,
+      id: crypto.randomUUID(),
+      fields
+    }));
+    await database.switchBranch(sharedBranchId);
+    await database.writeChanges(changes, [entity]);
+    if (!stay) await database.switchBranch(origin);
+    return changes.map(change => change.id);
   }
   /**
    * 此刻本页记住的位置作为写入时的预期分支（测试注入点 `expected`，ADMIN-US-250 AC#9）：打开着的平台分支与库里它此刻的激活次数；库已不在

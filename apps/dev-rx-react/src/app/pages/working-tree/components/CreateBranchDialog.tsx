@@ -38,6 +38,7 @@ interface WorkingTreeCreateBranchDialogProps {
 /** 建不了的三种原因，写给用户看。 */
 const UNAVAILABLE_REASONS: Readonly<Record<WorkingTreeBranchFromCommitRejection, (activeBranch: string) => string>> = {
   unreachable_target: activeBranch => `This commit is no longer in the history of ${activeBranch}.`,
+  beyond_shallow_boundary: () => 'This commit is beyond the downloaded history; load earlier history first.',
   fork_point_unknown: () =>
     "This commit was made before branch points were recorded, so a branch can't be based on it.",
   history_rewritten: () =>

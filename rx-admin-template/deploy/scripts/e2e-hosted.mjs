@@ -165,8 +165,7 @@ async function main() {
             ADMIN_E2E_OUTPUT_DIR: path.join(temp, 'playwright-results'),
             ADMIN_E2E_REPORT: reportFile,
             ADMIN_E2E_SUPABASE_URL: target.supabase,
-            ADMIN_E2E_WEB_URLS: frameworks.map(name => target.sites[name]).join(','),
-            ADMIN_E2E_COMMANDS_URL: `${target.supabase}/functions/v1/admin-collaboration`
+            ADMIN_E2E_WEB_URLS: frameworks.map(name => target.sites[name]).join(',')
           }
         }
       )

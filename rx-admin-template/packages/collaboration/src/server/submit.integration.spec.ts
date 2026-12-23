@@ -2,14 +2,20 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import type { Command, Identity, Records } from '../model.js';
+import type { Command, Identity, Permission, Records } from '../model.js';
 import { CollaborationReader } from '../reader.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { entryCommands } from './entry-commands.testing.js';
+import type { CommandExecutor } from './local-commands.js';
 import { pgReadSource } from './pg-read.js';
 import { PgWorkspaceLoader, type Queryable } from './pg-workspace.js';
 import { CollaborationRepository } from './repository.js';
-import { gather } from './scope.js';
+import { pgAdminAppStore } from './team-app-store.js';
+import { adminBroadcastsOf, teamTopic } from './team-broadcast.testing.js';
+import { asMember, joinTeam, memberGeneration, setTeamMember } from './team-members.testing.js';
+import { RaceBench, type PlatformOrder } from './team-race.testing.js';
+import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -21,6 +27,7 @@ const admin: Identity = { id: randomUUID(), email: 'submit-admin@example.test', 
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 const command = (data: Record<string, unknown>) => ({ operationId: randomUUID(), ...data }) as Command;
 /** 时限内的结果：成功、失败或仍在等待；用于断言某个调用是否被行锁挡住。 */
@@ -35,6 +42,14 @@ const outcomeWithin = (pending: Promise<unknown>, ms: number) =>
 const category = (name: string): Records[string] => ({ entity: 'AssetCategory', fields: { name } });
 
 /** 一个只有初始管理员的新工作台，带便捷的命令入口与按表读取的查询（不经只读投影，直接读私有表）。 */
+/**
+ * 登记一个人（认证服务里邮箱已验证）并经平台的邀请与接受 RPC 让他以 `permissions` 加入工作台的团队（ADMIN-US-290 阶段 M：成员与邀请
+ * 动作不经命令入口）。
+ */
+async function enlist(seed: { teamId: string }, who: Identity, permissions: readonly Permission[]) {
+  await registerUsers(db, [who]);
+  await joinTeam(pool, seed.teamId, admin, who, permissions);
+}
 async function freshWorkspace(appId: string) {
   const seed = {
     teamId: randomUUID(),
@@ -46,33 +61,32 @@ async function freshWorkspace(appId: string) {
   };
   await repository.initialize(seed);
   const scope = [seed.teamId, seed.appId];
-  const op = (data: Record<string, unknown>) => repository.operation(admin, seed.teamId, seed.appId, command(data));
+  const op = (data: Record<string, unknown>) => commands.operation(admin, seed.teamId, seed.appId, command(data));
   const rows = async <T extends object>(sql: string, params: unknown[] = []) =>
     (await pool.query<T>(sql, [...scope, ...params])).rows;
   const root = (
     await rows<{ id: string }>(
-      "SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'"
+      `SELECT id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'`
     )
   )[0].id;
   /** 分支引用的头（已提交的值）。 */
   const head = async (taskId: string) =>
     (
-      await rows<{ head: string }>(
-        'SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3',
-        [`tasks/${taskId}`]
-      )
+      await rows<{ head: string }>('SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3', [
+        `tasks/${taskId}`
+      ])
     )[0].head;
   /** 分支名下的变更请求（已提交的值），按标识排序。 */
   const prs = (taskId: string) =>
     rows<{ id: string; status: string; revision: number; candidate_id: string | null }>(
-      `SELECT id, status, revision, candidate_id FROM admin_private.prs
+      `SELECT id, status, revision, candidate_id FROM ${teamTables.prs}
        WHERE team_id = $1 AND app_id = $2 AND task_id = $3 ORDER BY id`,
       [taskId]
     );
   /** 变更请求的全部合并预览（已提交的值），按生成顺序。 */
   const candidates = (prId: string) =>
     rows<{ id: string; source: string; actor_id: string }>(
-      `SELECT id, source, actor_id FROM admin_private.candidates
+      `SELECT id, source, actor_id FROM ${teamTables.candidates}
        WHERE team_id = $1 AND app_id = $2 AND pr_id = $3 ORDER BY seq`,
       [prId]
     );
@@ -112,13 +126,67 @@ async function suspend(name: string, condition: string) {
   };
 }
 
+/** 一段工作在数据库上做了多少，见 {@link meteredPool}。 */
+interface Metered {
+  /** 发出的语句数，含事务的开始与提交 */
+  statements: number;
+  /** 各条语句交回的行数之和，见 {@link rowsReadBack} */
+  rows: number;
+  /** 一条语句最多按包含关系（`fields @> ANY`）找几个取值：取值一多，规划器不走索引，每个取值都要和这个实体的每条记录比一遍 */
+  contained: number;
+}
+/**
+ * 一条语句交回了几行。同时发出的几次只读查询合成一条时只有一行，各次读到的行各在一列 JSON 数组里（`r0`、`r1`…）；推送改到的记录也这样随守卫的
+ * 那条语句读回（`trunk_records`）：数组里的每一项另算一行。
+ */
+const rowsReadBack = (rows: readonly Record<string, unknown>[]) =>
+  rows
+    .flatMap(row => Object.entries(row).filter(([name]) => /^(r\d+|trunk_records)$/.test(name)))
+    .reduce((sum, [, found]) => sum + ((found as unknown[] | null)?.length ?? 0), rows.length);
+/** 包一层连接池，数借出的连接发出的语句；`measure` 交出一段工作期间的数。 */
+function meteredPool(target: pg.Pool) {
+  let metered: Metered = { statements: 0, rows: 0, contained: 0 };
+  const record = async (client: pg.PoolClient, query: string | pg.QueryConfig, values?: unknown[]) => {
+    const text = typeof query === 'string' ? query : query.text;
+    const result = await client.query<Record<string, unknown>>(query, values);
+    metered.statements += 1;
+    // 一次发几条语句（开始事务并设时限）时，驱动交回的是一组结果
+    for (const { rows } of [result].flat()) metered.rows += rowsReadBack(rows);
+    // 合成一条的语句里另有别的数组参数：只看包含关系用的那几个
+    const probes = [...text.matchAll(/fields @> ANY \(\$(\d+)/g)].map(([, at]) => values![Number(at) - 1] as unknown[]);
+    metered.contained = Math.max(metered.contained, ...probes.map(probe => probe.length));
+    return result;
+  };
+  const connect = async () => {
+    const client = await target.connect();
+    return new Proxy(client, {
+      get: (_, name) => {
+        if (name === 'query')
+          return (query: string | pg.QueryConfig, values?: unknown[]) => record(client, query, values);
+        const value: unknown = Reflect.get(client, name, client);
+        return typeof value === 'function' ? (value.bind(client) as unknown) : value;
+      }
+    });
+  };
+  const measure = async <T>(work: () => Promise<T>): Promise<{ result: T; metered: Metered }> => {
+    metered = { statements: 0, rows: 0, contained: 0 };
+    const result = await work();
+    // 之后发出的语句还记在同一份上：交出此刻的一份
+    return { result, metered: { ...metered } };
+  };
+  return { pool: { connect } as unknown as pg.Pool, measure };
+}
+
 describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一）', () => {
   beforeAll(async () => {
     db = await startTestDatabase({ name: 'admin-collaboration-submit' });
     pool = db.pool;
+    // 读来源链的执行计划要在没有统计信息时核对：不让 autovacuum 中途给这几张表收集
+    for (const table of lineageTables) await pool.query(`ALTER TABLE ${table} SET (autovacuum_enabled = off)`);
     // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：临时库没有 GoTrue，以之读取的管理员登记为已验证
     await registerUsers(db, [admin]);
     repository = new CollaborationRepository(pool);
+    commands = entryCommands(pool);
   }, 120_000);
   afterAll(async () => {
     await db?.stop();
@@ -220,7 +288,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     await pool.query(
       `CREATE FUNCTION admin_private.fail_preview() RETURNS trigger LANGUAGE plpgsql AS $$
        BEGIN RAISE EXCEPTION 'injected preview failure'; END $$;
-       CREATE TRIGGER fail_preview BEFORE INSERT ON admin_private.candidates FOR EACH ROW
+       CREATE TRIGGER fail_preview BEFORE INSERT ON rx_team.candidates FOR EACH ROW
        EXECUTE FUNCTION admin_private.fail_preview();`
     );
     try {
@@ -235,17 +303,17 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
         op({ type: 'upload', register: null, taskId: 'task', expectedHead: 'v2', commits: [third] })
       ).rejects.toThrow(/injected preview failure/);
     } finally {
-      await pool.query('DROP TRIGGER IF EXISTS fail_preview ON admin_private.candidates');
+      await pool.query('DROP TRIGGER IF EXISTS fail_preview ON rx_team.candidates');
       await pool.query('DROP FUNCTION IF EXISTS admin_private.fail_preview()');
     }
     expect(await head('task')).toBe('v2');
     expect((await prs('task'))[0]).toMatchObject({ revision: before.revision + 1, candidate_id: regenerated });
     expect(await candidates('cr')).toHaveLength(2);
-    expect((await pool.query("SELECT 1 FROM admin_private.commits WHERE id = 'v3'")).rows).toEqual([]);
+    expect((await pool.query(`SELECT 1 FROM ${teamTables.commits} WHERE id = 'v3'`)).rows).toEqual([]);
     // 推送时生成的预览照常合并：合并按入库的版本重算，与预览一致，主干得到 v2 的内容
     await op({ type: 'merge', prId: 'cr', candidateId: regenerated, expectedSource: 'v2', expectedTarget: root });
     const shared = await rows<{ record_id: string; fields: Record<string, unknown> }>(
-      'SELECT record_id, fields FROM public.shared_records WHERE team_id = $1 AND app_id = $2 ORDER BY record_id'
+      `SELECT record_id, fields FROM ${teamTables.shared} WHERE team_id = $1 AND app_id = $2 ORDER BY record_id`
     );
     expect(shared.map(row => [row.record_id, row.fields['name']])).toEqual([
       ['c', '电脑'],
@@ -260,28 +328,13 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const editor: Identity = { id: randomUUID(), email: 'notice-editor@example.test', verified: true };
     // 两人都经只读投影读本人的通知：登记为已验证（ADMIN-US-280）
     await registerUsers(db, [reviewer, editor]);
-    for (const [id, who, permissions] of [
-      ['reviewer', reviewer, rolePresets.reviewer],
-      ['editor', editor, rolePresets.editor]
-    ] as const) {
-      await op({
-        type: 'invite',
-        id,
-        email: who.email,
-        permissions,
-        tokenHash: `token-${id}`,
-        expiresAt: Date.now() + 3_600_000,
-        expectedVersion: 0
-      });
-      await repository.operation(
-        who,
-        seed.teamId,
-        seed.appId,
-        command({ type: 'accept_invite', id, tokenHash: `token-${id}` })
-      );
-    }
+    for (const [who, permissions] of [
+      [reviewer, rolePresets.reviewer],
+      [editor, rolePresets.editor]
+    ] as const)
+      await enlist(seed, who, permissions);
     const asEditor = (data: Record<string, unknown>) =>
-      repository.operation(editor, seed.teamId, seed.appId, command(data));
+      commands.operation(editor, seed.teamId, seed.appId, command(data));
     const notices = async (who: Identity) =>
       (await new CollaborationReader(() => pgReadSource(pool, who.id)).notices(workspace, who.id, 50)).notices.map(
         notice => ({
@@ -292,12 +345,14 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       );
     /** 工作区频道上最近一条失效通知里点名的通知收件人。 */
     const lastNoticed = async () => {
-      const { rows } = await pool.query<{ payload: { noticeUserIds: string[] } }>(
-        `SELECT payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'
-         ORDER BY inserted_at DESC, id DESC LIMIT 1`,
-        [`collab:${seed.teamId}:${seed.appId}`]
+      // 团队频道上这个工作台的 Admin 失效通知（ADMIN-US-290 阶段 E1），解码回 noticeUserIds
+      const { rows } = await pool.query<{ event: string; payload: Record<string, unknown> }>(
+        `SELECT event, payload FROM realtime.messages WHERE topic = $1 AND extension = 'broadcast'
+           AND payload -> 'kinds' ?| ARRAY['admin:audit']
+         ORDER BY inserted_at DESC, (payload ->> 'revision')::int DESC LIMIT 1`,
+        [teamTopic(seed.teamId)]
       );
-      return rows[0].payload.noticeUserIds;
+      return (adminBroadcastsOf(rows, seed.appId)[0].payload as { noticeUserIds: string[] }).noticeUserIds;
     };
     // 编辑者送审：审核者收到被请求审核，送审人自己没有
     await asEditor({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
@@ -322,7 +377,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     expect(await notices(admin)).toEqual([{ kind: 'review-requested', prId: 'cr', userId: admin.id }]);
     expect(await notices(editor)).toEqual([]);
     // 审核者批准之后编辑者再次推送：审核者收到有新版本
-    await repository.operation(
+    await commands.operation(
       reviewer,
       seed.teamId,
       seed.appId,
@@ -374,18 +429,9 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const ready = await freshWorkspace(appId);
     const merger: Identity = { id: randomUUID(), email: `${appId}-merger@example.test`, verified: true };
     await ready.op({ type: 'policy', stages: [], expectedVersion: 1 });
-    await ready.op({
-      type: 'invite',
-      id: 'merger',
-      email: merger.email,
-      permissions: rolePresets.merger,
-      tokenHash: 'token-merger',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
+    await enlist(ready.seed, merger, rolePresets.merger);
     const as = (who: Identity, data: Record<string, unknown>, operationId: string = randomUUID()) =>
-      repository.operation(who, ready.seed.teamId, ready.seed.appId, { operationId, ...data } as Command);
-    await as(merger, { type: 'accept_invite', id: 'merger', tokenHash: 'token-merger' });
+      commands.operation(who, ready.seed.teamId, ready.seed.appId, { operationId, ...data } as Command);
     await as(merger, { type: 'task', id: 'tiaojia', name: '调价', expectedHead: ready.root });
     const source = taskCommit({
       id: `${appId}-v1`,
@@ -411,13 +457,13 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const facts = async () => ({
       head: (
         await ready.rows<{ head: string }>(
-          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+          "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
         )
       )[0].head,
       prs: await ready.prs('tiaojia'),
       commits: (
         await ready.rows<{ count: number }>(
-          'SELECT count(*)::int AS count FROM admin_private.commits WHERE team_id = $1 AND app_id = $2'
+          `SELECT count(*)::int AS count FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2`
         )
       )[0].count
     });
@@ -433,7 +479,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       { id: result['prId'], status: 'merged', revision: 1, candidate_id: result['candidateId'] }
     ]);
     const [version] = await rows<{ parent_ids: string[]; kind: string; author_id: string; message: string }>(
-      'SELECT parent_ids, kind, author_id, message FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+      `SELECT parent_ids, kind, author_id, message FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
       [after.head]
     );
     expect(version).toEqual({ parent_ids: [root], kind: 'normal', author_id: merger.id, message: 'Merge 调价' });
@@ -479,18 +525,12 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     before = await role.facts();
     const pausedRole = await suspend('pause_role_change', `NEW.action = 'member'`);
     try {
-      const generation = (
-        await role.rows<{ generation: number }>(
-          'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
-          [role.merger.id]
-        )
-      )[0].generation;
-      const demoting = role.op({
-        type: 'member',
-        userId: role.merger.id,
-        permissions: rolePresets.editor,
-        active: true,
-        expectedGeneration: generation
+      // 改角色经平台的 RPC（ADMIN-US-290 阶段 M）：它的审计由平台成员表上的触发器写，写到一半停住时持有成员行的锁
+      const demoting = asMember(pool, admin, 'rx_team_set_permissions', {
+        p_team_id: role.seed.teamId,
+        p_user_id: role.merger.id,
+        p_permissions: [...rolePresets.editor],
+        p_expected_generation: await memberGeneration(pool, role.seed.teamId, role.merger.id)
       });
       await expect(outcomeWithin(demoting, 300)).resolves.toBe('pending');
       const merging = role.merging();
@@ -512,38 +552,10 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const { seed, op, root, head, rows } = await freshWorkspace(appId);
     await op({ type: 'policy', stages: [], expectedVersion: 1 });
     const reviewer: Identity = { id: randomUUID(), email: `${appId}-reviewer@example.test`, verified: true };
-    await op({
-      type: 'invite',
-      id: 'reviewer',
-      email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'token-reviewer',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
-    await repository.operation(
-      reviewer,
-      seed.teamId,
-      seed.appId,
-      command({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' })
-    );
+    await enlist(seed, reviewer, rolePresets.reviewer);
     // 撤销阻塞意见的人不能是变更请求作者（ADMIN-US-263，C05 修订第 ⑥ 项）：变更请求由管理员发起，由第二名管理员撤销
     const manager: Identity = { id: randomUUID(), email: `${appId}-manager@example.test`, verified: true };
-    await op({
-      type: 'invite',
-      id: 'manager',
-      email: manager.email,
-      permissions: rolePresets.admin,
-      tokenHash: 'token-manager',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
-    await repository.operation(
-      manager,
-      seed.teamId,
-      seed.appId,
-      command({ type: 'accept_invite', id: 'manager', tokenHash: 'token-manager' })
-    );
+    await enlist(seed, manager, rolePresets.admin);
     await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
     const commit = taskCommit({
       id: 'task-1',
@@ -561,7 +573,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
         ]
       );
     const sendBack = (prId: string, candidateId: string) =>
-      repository.operation(
+      commands.operation(
         reviewer,
         seed.teamId,
         seed.appId,
@@ -578,10 +590,23 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     await sendBack('cr-a', await submit('cr-a'));
     await op({ type: 'pr_state', prId: 'cr-a', status: 'closed', expectedRevision: 0 });
     const candidateB = await submit('cr-b');
+    const bench = new RaceBench(pool, { teamId: seed.teamId, appId: seed.appId });
     return {
       reviewer,
+      source,
+      /** 平台的命令入口（挂着常设扩展） */
+      bench,
+      /** 合并一条变更请求的当前合并预览 */
+      mergeCurrent: async (prId: string) => {
+        const { candidate } = await bench.view(admin, prId);
+        const merge = { type: 'merge', prId, candidateId: candidate!.candidateId } as const;
+        return bench.platform(admin, { ...merge, expectedSource: source, expectedTarget: root });
+      },
+      /** 平台经成员 RPC 改审核者的权限，空数组即移出 */
+      permit: (permissions: readonly Permission[]) => setTeamMember(pool, seed.teamId, admin, reviewer.id, permissions),
+      rows,
       dismissA: () =>
-        repository.operation(
+        commands.operation(
           manager,
           seed.teamId,
           seed.appId,
@@ -592,7 +617,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
         op({ type: 'merge', prId: 'cr-b', candidateId: candidateB, expectedSource: source, expectedTarget: root }),
       decisions: () =>
         rows<{ pr_id: string; decision: string }>(
-          'SELECT pr_id, decision FROM admin_private.reviews WHERE team_id = $1 AND app_id = $2 ORDER BY seq'
+          `SELECT pr_id, decision FROM ${teamTables.reviews} WHERE team_id = $1 AND app_id = $2 ORDER BY seq`
         )
     };
   }
@@ -652,18 +677,9 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const { seed, op, root, head, prs, rows } = await freshWorkspace('fork-lineage');
     await op({ type: 'policy', stages: [], expectedVersion: 1 });
     const reviewer: Identity = { id: randomUUID(), email: 'fork-lineage-reviewer@example.test', verified: true };
-    await op({
-      type: 'invite',
-      id: 'reviewer',
-      email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'token-reviewer',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
+    await enlist(seed, reviewer, rolePresets.reviewer);
     const asReviewer = (data: Record<string, unknown>) =>
-      repository.operation(reviewer, seed.teamId, seed.appId, command(data));
-    await asReviewer({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' });
+      commands.operation(reviewer, seed.teamId, seed.appId, command(data));
     await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
     const first = { c: category('电脑') };
     await op({
@@ -746,7 +762,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const main = async () =>
       (
         await rows<{ head: string }>(
-          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+          "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
         )
       )[0].head;
     const where = { prId: 'cr-a', title: '调价 A', taskId: 'task', branch: 'Task' };
@@ -767,22 +783,208 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     expect(await prs('task')).toEqual([expect.objectContaining({ id: 'cr-a', status: 'review' })]);
   }, 60000);
 
+  /** 读来源链时按主键查的三张表：分支登记、分支状态与引用。 */
+  const lineageTables = ['admin_private.tasks', 'admin_private.task_states', 'rx_team.refs'] as const;
+  interface PlanNode {
+    Schema?: string;
+    'Relation Name'?: string;
+    'Index Name'?: string;
+    'Actual Rows': number;
+    'Actual Loops': number;
+    'Rows Removed by Filter'?: number;
+    'Rows Removed by Index Recheck'?: number;
+    Plans?: PlanNode[];
+  }
+  const flatten = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(flatten)];
+  /** 一个扫描节点读出的行数：交出的加上被过滤条件或索引复查丢掉的，乘以循环次数。 */
+  const rowsRead = (scan: PlanNode) =>
+    (scan['Actual Rows'] + (scan['Rows Removed by Filter'] ?? 0) + (scan['Rows Removed by Index Recheck'] ?? 0)) *
+    scan['Actual Loops'];
+  /** 记下经它发出的每条语句的执行器。 */
+  const recordingOn = (client: pg.PoolClient) => {
+    const statements: { text: string; params: unknown[] }[] = [];
+    const recording = {
+      query: (text: string, params: unknown[]) => {
+        statements.push({ text, params });
+        return client.query(text, params);
+      }
+    } as unknown as Queryable;
+    return { recording, statements };
+  };
+  /** 一条语句的实际执行计划里，`lineageTables` 中用到的各张表的扫描与读出的行数。 */
+  const scansOf = async (
+    client: pg.PoolClient,
+    { text, params }: { readonly text: string; readonly params: unknown[] }
+  ) => {
+    const explained = await client.query<{ 'QUERY PLAN': { Plan: PlanNode }[] }>(
+      `EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) ${text}`,
+      params
+    );
+    const nodes = flatten(explained.rows[0]['QUERY PLAN'][0].Plan);
+    return lineageTables
+      .filter(name => text.includes(name))
+      .map(table => {
+        const scans = nodes.filter(node => `${node.Schema}.${node['Relation Name']}` === table);
+        return { table, scans, total: scans.reduce((sum, scan) => sum + rowsRead(scan), 0) };
+      });
+  };
+  /** 这几张表有几列收集过统计信息。 */
+  const statisticsOf = async (client: pg.PoolClient) =>
+    (
+      await client.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM pg_stats WHERE schemaname || '.' || tablename = ANY ($1::text[])",
+        [lineageTables]
+      )
+    ).rows[0].count;
+  type Workspace = Awaited<ReturnType<typeof freshWorkspace>>;
+  /** 每个工作台 300 条分支：`own` 里 b-2、b-3 另存自上一条，b-4 接替 b-3，其余没有来源；`other` 里同样的标识都没有来源。 */
+  const seedBranches = async (client: pg.PoolClient, own: Workspace, other: Workspace) => {
+    for (const { seed, root } of [own, other]) {
+      const linked = seed === own.seed;
+      await client.query(
+        `INSERT INTO admin_private.tasks (team_id, app_id, id, name, owner_id, base, origin_task_id, succeeded_from)
+         SELECT $1, $2, 'b-' || i, '第 ' || i || ' 条', $3, $4, CASE WHEN $5 AND i IN (2, 3) THEN 'b-' || (i - 1) END,
+           CASE WHEN $5 AND i = 4 THEN 'b-3' END
+         FROM generate_series(1, 300) AS i ORDER BY i`,
+        [seed.teamId, seed.appId, admin.id, root, linked]
+      );
+      await client.query(
+        `INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by)
+         SELECT $1, $2, 'tasks/b-' || i, $3, 1, $4 FROM generate_series(1, 300) AS i`,
+        [seed.teamId, seed.appId, root, admin.id]
+      );
+    }
+  };
+
+  it('来源链的两条语句从链上的分支出发，按主键找分支登记、状态与引用：工作台里有 300 条分支、还没有统计信息时，读的行数也只随来源链的长度走，收集统计信息之后同样；已删除的来源分支照样在链上，别的团队里同一标识的分支不混进来，成环时每条只走一次', async () => {
+    const own = await freshWorkspace('lineage-plan');
+    const other = await freshWorkspace('lineage-plan');
+    const chain = ['b-4', 'b-3', 'b-2', 'b-1'];
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { recording, statements } = recordingOn(client);
+      /** 经加载器与 Admin 存储各读一次 `taskId` 的来源链（各一条语句），核对两边读到的都是 `expected`。 */
+      const read = async (taskId: string, expected: readonly string[]) => {
+        statements.length = 0;
+        const { teamId, appId } = own.seed;
+        const loader = new PgWorkspaceLoader(recording, teamId, appId);
+        expect(await loader.taskLineage(taskId)).toEqual(expected);
+        const facts = await pgAdminAppStore(recording).lineage({ teamId, appId }, taskId);
+        expect(facts.tasks.map(task => task.id)).toEqual(expected);
+        expect(statements).toHaveLength(2);
+        return { tasks: loader.state.tasks, statements: [...statements] };
+      };
+      /** 这两条语句的实际执行计划里，用到的表都只经主键读，每张表读的行数在来源链长度的一倍到两倍之间（沿链走一遍，再按链读一遍）。 */
+      const expectBounded = async (when: string) => {
+        for (const statement of (await read('b-4', chain)).statements) {
+          for (const { table, scans, total } of await scansOf(client, statement)) {
+            expect(total, `${when}：${table} 读的行数`).toBeLessThanOrEqual(2 * chain.length);
+            expect(total, `${when}：${table} 读的行数`).toBeGreaterThanOrEqual(chain.length);
+            for (const scan of scans)
+              expect(scan['Index Name'], `${when}：${table}`).toBe(`${table.split('.')[1]}_pkey`);
+          }
+        }
+      };
+      await seedBranches(client, own, other);
+      await client.query(
+        `UPDATE admin_private.task_states SET deleted_at = 5, changed_at = 5, changed_by = $3
+         WHERE team_id = $1 AND app_id = $2 AND task_id = 'b-2'`,
+        [own.seed.teamId, own.seed.appId, admin.id]
+      );
+      expect(await statisticsOf(client)).toBe(0);
+      await expectBounded('没有统计信息');
+      await client.query(`ANALYZE ${lineageTables.join(', ')}`);
+      expect(await statisticsOf(client)).toBeGreaterThan(0);
+      await expectBounded('有统计信息');
+
+      const { tasks } = await read('b-4', chain);
+      expect(tasks['b-4']).toMatchObject({ succeededFrom: 'b-3', originTaskId: null, name: '第 4 条', head: own.root });
+      expect(tasks['b-2']).toMatchObject({ originTaskId: 'b-1', base: own.root, deletedAt: 5 });
+      // 成环（数据损坏）：从哪一条起都各走一次
+      await client.query(
+        "UPDATE admin_private.tasks SET origin_task_id = 'b-4' WHERE team_id = $1 AND app_id = $2 AND id = 'b-1'",
+        [own.seed.teamId, own.seed.appId]
+      );
+      await read('b-4', chain);
+      await read('b-1', ['b-1', 'b-4', 'b-3', 'b-2']);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  }, 60000);
+
+  it('命令的守卫读状态的那条语句同样：连来源链一起读、只读一条分支、推送读自己的那条分支，分支登记、状态与引用读的行数都只随要读的分支数走，不随工作台里的 300 条分支走，还没有统计信息时也是', async () => {
+    const own = await freshWorkspace('snapshot-plan');
+    const other = await freshWorkspace('snapshot-plan');
+    const partition = { teamId: own.seed.teamId, appId: own.seed.appId };
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { recording, statements } = recordingOn(client);
+      const store = pgAdminAppStore(recording);
+      /** 三种读法：各要读几条分支，读完之后局部状态里有哪几条。 */
+      const reads: readonly (readonly [string, number, () => Promise<Record<string, unknown> | undefined>])[] = [
+        [
+          '连来源链一起读',
+          4,
+          async () => {
+            const loader = store.loader(partition, { taskId: 'b-4', lineage: true, reviews: true, previews: true });
+            await loader.workbench();
+            expect(await loader.taskLineage('b-4')).toEqual(['b-4', 'b-3', 'b-2', 'b-1']);
+            return loader.state.tasks;
+          }
+        ],
+        [
+          '只读一条分支',
+          1,
+          async () => {
+            const loader = store.loader(partition, { taskId: 'b-4' });
+            await loader.workbench();
+            await loader.task('b-4', 'none');
+            return loader.state.tasks;
+          }
+        ],
+        [
+          '推送读自己的那条分支',
+          1,
+          async () => {
+            const pushed = { start: own.root, commitIds: [], entityIds: [] };
+            return (await store.branchState(partition, 'b-4', pushed))?.state.tasks;
+          }
+        ]
+      ];
+      const expectBounded = async (when: string) => {
+        for (const [name, count, read] of reads) {
+          statements.length = 0;
+          expect(Object.keys((await read()) ?? {})).toHaveLength(count);
+          expect(statements).toHaveLength(1);
+          for (const { table, total } of await scansOf(client, statements[0])) {
+            // 分支登记沿链走一遍、按链读一遍，再找被谁接替；引用另有主干的头
+            expect(total, `${name}，${when}：${table} 读的行数`).toBeLessThanOrEqual(2 * count + 1);
+            expect(total, `${name}，${when}：${table} 读的行数`).toBeGreaterThanOrEqual(count);
+          }
+        }
+      };
+      await seedBranches(client, own, other);
+      expect(await statisticsOf(client)).toBe(0);
+      await expectBounded('没有统计信息');
+      await client.query(`ANALYZE ${lineageTables.join(', ')}`);
+      expect(await statisticsOf(client)).toBeGreaterThan(0);
+      await expectBounded('有统计信息');
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  }, 60000);
+
   it('来源链在取锁之前一次读完、深度上限 100 层（RV-01a239c809df74599b501219fa5b274d）：递归查询一次往返读出分支与最多 100 条来源分支，从近到远；一键合并加载的查询条数与来源链深度无关，来源链在第一条行锁之前读完；超过 100 层时一键合并与合并以 limit 拒绝、什么都不变，读取写明来源链过长；正好 100 层照常判定', async () => {
     const { seed, op, root, head, rows } = await freshWorkspace('deep-lineage');
     await op({ type: 'policy', stages: [], expectedVersion: 1 });
     const reviewer: Identity = { id: randomUUID(), email: 'deep-lineage-reviewer@example.test', verified: true };
-    await op({
-      type: 'invite',
-      id: 'reviewer',
-      email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'token-reviewer',
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
+    await enlist(seed, reviewer, rolePresets.reviewer);
     const asReviewer = (data: Record<string, unknown>) =>
-      repository.operation(reviewer, seed.teamId, seed.appId, command(data));
-    await asReviewer({ type: 'accept_invite', id: 'reviewer', tokenHash: 'token-reviewer' });
+      commands.operation(reviewer, seed.teamId, seed.appId, command(data));
     await op({ type: 'task', id: 'task', name: 'Task', expectedHead: root });
     await op({
       type: 'upload',
@@ -826,9 +1028,9 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       [admin.id, root]
     );
     await rows(
-      `INSERT INTO admin_private.refs (team_id, app_id, ref, head)
-       SELECT $1, $2, 'tasks/level-' || i, $3 FROM generate_series(1, 101) AS i`,
-      [source]
+      `INSERT INTO rx_team.refs (team_id, app_id, ref, head, revision, updated_by)
+       SELECT $1, $2, 'tasks/level-' || i, $3, 1, $4 FROM generate_series(1, 101) AS i`,
+      [source, admin.id]
     );
     const client = await pool.connect();
     try {
@@ -862,26 +1064,33 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
       expect(loader.state.tasks).not.toHaveProperty('task');
       loader = fresh();
       expect(await loader.taskLineage('missing')).toEqual([]);
-      // 一键合并的加载：查询条数与来源链深度无关，递归查询在第一条行锁之前
-      const gathered = async (taskId: string) => {
-        await gather(
-          fresh(),
-          admin,
-          command({ type: 'merge_branch', taskId, title: taskId, description: '', expectedSource: source }),
-          Date.now()
-        );
-        return [...statements];
-      };
-      const shallow = await gathered('level-1');
-      const deep = await gathered('level-100');
-      expect(deep).toHaveLength(shallow.length);
-      const recursive = deep.findIndex(sql => sql.includes('WITH RECURSIVE'));
-      expect(recursive).toBeGreaterThan(-1);
-      expect(recursive).toBeLessThan(deep.findIndex(sql => sql.includes('FOR UPDATE')));
     } finally {
       await client.query('ROLLBACK');
       client.release();
     }
+    // 一键合并的加载：查询条数与来源链深度无关，递归查询在第一条行锁之前
+    const bench = new RaceBench(pool, { teamId: seed.teamId, appId: seed.appId });
+    const loading = async (taskId: string) => {
+      const merging = bench.platform(admin, {
+        type: 'merge_branch',
+        taskId,
+        title: taskId,
+        description: '',
+        expectedSource: source
+      });
+      await expect(merging).rejects.toThrow('存在未解除的退回修改');
+      return bench.attempts.at(-1)!;
+    };
+    const shallow = await loading('level-1');
+    const deep = await loading('level-100');
+    expect(deep).toHaveLength(shallow.length);
+    const recursive = deep.findIndex(sql => sql.includes('WITH RECURSIVE'));
+    expect(recursive).toBeGreaterThan(-1);
+    // 团队行平台最先锁（`rx_team.pull_lock()`）；来源链读完之前，变更请求行、引用与附表的锁一把都没有取
+    expect(recursive).toBeGreaterThan(0);
+    expect(
+      deep.slice(0, recursive).filter(sql => /FOR (NO KEY )?UPDATE|FOR SHARE|pg_advisory_xact_lock/.test(sql))
+    ).toEqual([]);
     const mergeLevel = (taskId: string) =>
       op({ type: 'merge_branch', taskId, title: taskId, description: '', expectedSource: source });
     // 正好 100 层：第 100 条来源分支就是 Task，A 上乙的退回修改照样拦着
@@ -892,7 +1101,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     const main = async () =>
       (
         await rows<{ head: string }>(
-          "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
+          "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'"
         )
       )[0].head;
     const tooLong = { code: 'limit', message: '来源链过长（超过 100 层），无法合并' };
@@ -917,7 +1126,7 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     expect(await main()).toBe(root);
     expect(
       await rows<{ status: string }>(
-        'SELECT status FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT status FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         ['cr-d']
       )
     ).toEqual([{ status: 'review' }]);
@@ -932,4 +1141,178 @@ describe('一步送审：并发与同一事务内重算（ADMIN-US-262 步骤一
     );
     expect(detail.governance).toMatchObject({ lineageTooLong: true, blockers: [], requests: [] });
   }, 90000);
+
+  it('退回修改的审核者失去审核权之后不再拦着合并，恢复审核权重新拦着（契约 C12，D-55 待确认；命令入口：platform）', async () => {
+    const { sendBackB, mergeCurrent, permit, decisions } = await sentBackThenWithdrawn('lost-reviewer');
+    await sendBackB();
+    const refused = () => expect(mergeCurrent('cr-b')).rejects.toThrow('存在未解除的退回修改');
+    await refused();
+    await permit(['read']);
+    await permit(rolePresets.reviewer);
+    await refused();
+    await permit(['read']);
+    await expect(mergeCurrent('cr-b')).resolves.toBeDefined();
+    // 审核记录一条没动：不再拦着是按此刻的成员行算的
+    expect(await decisions()).toEqual([
+      { pr_id: 'cr-a', decision: 'request_changes' },
+      { pr_id: 'cr-b', decision: 'request_changes' }
+    ]);
+  }, 90000);
+
+  it('同一名审核者在一条分支两条变更请求上的意见按写入的先后算，不按建变更请求的先后与记下的时刻（ADMIN-US-262 AC#13；命令入口：platform）', async () => {
+    const { reviewer, source, bench, sendBackB, mergeCurrent, rows } = await sentBackThenWithdrawn('order');
+    await sendBackB();
+    const turn = async (prId: string, status: 'closed' | 'review') => {
+      const [{ revision }] = await rows<{ revision: number }>(
+        `SELECT revision FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
+        [prId]
+      );
+      await bench.platform(admin, { type: 'pr_state', prId, status, expectedRevision: revision });
+    };
+    await turn('cr-b', 'closed');
+    await turn('cr-a', 'review');
+    await expect(mergeCurrent('cr-a')).rejects.toThrow('存在未解除的退回修改');
+    const { candidate } = await bench.view(reviewer, 'cr-a');
+    const approval: PlatformOrder = {
+      type: 'review',
+      prId: 'cr-a',
+      candidateId: candidate!.candidateId,
+      expectedSource: source,
+      decision: 'approve',
+      reason: '',
+      expectedRevision: 1
+    };
+    await bench.platform(reviewer, approval);
+    // 命令入口在取锁之前记下时刻，几台服务端的时钟也不会完全一致：让最后写下的批准记着更早的时刻
+    await pool.query(
+      `UPDATE rx_team.reviews SET created_at = created_at - interval '1 hour'
+         WHERE team_id = $1 AND app_id = $2 AND verdict = 'approve'`,
+      [bench.partition.teamId, bench.partition.appId]
+    );
+    await expect(mergeCurrent('cr-a')).resolves.toBeDefined();
+  }, 90000);
+
+  it('两条分支以同一个标识新增了不同实体的记录、都在第一条合并之前推送：后合并的一条预览报出标识被占用与引用了它的记录，合并以检查不通过拒绝，主干不变（命令入口：platform）', async () => {
+    const { seed, rows, root } = await freshWorkspace('same-id');
+    const bench = new RaceBench(pool, { teamId: seed.teamId, appId: seed.appId });
+    await bench.platform(admin, { type: 'policy', stages: [], expectedVersion: 1 });
+    const described = { title: '同一个标识', description: '' };
+    const push = (taskId: string, base: string, before: Records, after: Records) => {
+      const id = `${taskId}-1`;
+      const commit = taskCommit({
+        id,
+        parent: base,
+        authorId: admin.id,
+        message: id,
+        changes: diffAssets(before, after)
+      });
+      const register = { name: taskId, base };
+      return bench.platform(admin, { type: 'upload', taskId, expectedHead: base, commits: [commit], register });
+    };
+    const land = async (taskId: string) =>
+      String(
+        (await bench.platform(admin, { type: 'merge_branch', taskId, expectedSource: `${taskId}-1`, ...described }))[
+          'head'
+        ]
+      );
+    const asset = (name: string, categoryId: string) => ({ entity: 'Asset', fields: { name, categoryId } });
+    const shared = { c1: category('一'), c2: category('二') };
+    await push('seed', root, {}, shared);
+    const base = await land('seed');
+    await push('first', base, shared, { ...shared, x: category('甲'), a1: asset('桌子', 'x') });
+    await push('second', base, shared, { ...shared, x: asset('台灯', 'c1') });
+    const head = await land('first');
+    const submit = { type: 'submit', id: 'pr-second', taskId: 'second', expectedSource: 'second-1' } as const;
+    await bench.platform(admin, { ...submit, ...described });
+    const [{ id: candidateId, checks }] = await rows<{ id: string; checks: unknown }>(
+      `SELECT id, checks FROM ${teamTables.candidates} WHERE team_id = $1 AND app_id = $2 AND pr_id = $3`,
+      [submit.id]
+    );
+    expect(checks).toEqual([
+      { recordId: 'x', field: '$record', message: '记录标识已被主干上另一种实体的记录占用' },
+      { recordId: 'a1', field: 'categoryId', message: '关联记录不存在' }
+    ]);
+    const merge = { type: 'merge', prId: submit.id, candidateId } as const;
+    await expect(
+      bench.platform(admin, { ...merge, expectedSource: 'second-1', expectedTarget: head })
+    ).rejects.toMatchObject({ message: '最终结果检查未通过', details: { checks } });
+    expect(
+      await rows(`SELECT entity FROM ${teamTables.shared} WHERE team_id = $1 AND app_id = $2 AND record_id = $3`, ['x'])
+    ).toEqual([{ entity: 'AssetCategory' }]);
+    expect(
+      await rows(`SELECT head FROM ${teamTables.refs} WHERE team_id = $1 AND app_id = $2 AND ref = $3`, ['shared'])
+    ).toEqual([{ head }]);
+  }, 60000);
+
+  it('Edge 预算的服务端部分：一次改很多条记录时，生成合并预览、合并、一键合并与审核中推送的语句数不变，读回的行数每条改动只有固定几行，按取值找记录不逐个取值扫整个实体', async () => {
+    const { seed, op, root } = await freshWorkspace('bulk-commands');
+    await op({ type: 'policy', stages: [], expectedVersion: 1 });
+    // 每条分类各有一件资产引用它：改分类的说明不该连带读出这些资产
+    const shared: Records = {};
+    for (let index = 0; index < 160; index++) {
+      const id = String(index).padStart(3, '0');
+      shared[`c${id}`] = { entity: 'AssetCategory', fields: { name: `分类 ${id}`, description: '' } };
+      shared[`a${id}`] = { entity: 'Asset', fields: { name: `资产 ${id}`, categoryId: `c${id}` } };
+    }
+    const { pool: counted, measure } = meteredPool(pool);
+    const bench = new RaceBench(counted, { teamId: seed.teamId, appId: seed.appId });
+    /** 把前 `count` 条分类的说明改成 `description`。 */
+    const edited = (count: number, description: string): Records =>
+      Object.fromEntries(
+        Object.entries(shared).map(([id, row]) => [
+          id,
+          id.startsWith('c') && Number(id.slice(1)) < count ? { ...row, fields: { ...row.fields, description } } : row
+        ])
+      );
+    const push = (taskId: string, id: string, parent: string, before: Records, after: Records) => {
+      const changes = diffAssets(before, after);
+      const commit = taskCommit({ id, parent, authorId: admin.id, message: id, changes });
+      const register = id === `${taskId}-1` ? { name: taskId, base: parent } : null;
+      return bench.platform(admin, { type: 'upload', taskId, expectedHead: parent, commits: [commit], register });
+    };
+    const described = { title: '批量', description: '' };
+    await push('seed', 'seed-1', root, {}, shared);
+    let head = String(
+      (await bench.platform(admin, { type: 'merge_branch', taskId: 'seed', expectedSource: 'seed-1', ...described }))[
+        'head'
+      ]
+    );
+    let trunk = shared;
+    const measured = async (count: number) => {
+      const [first, second, third] = [`甲 ${count}`, `乙 ${count}`, `丙 ${count}`].map(text => edited(count, text));
+      const task = `bulk-${count}`;
+      await push(task, `${task}-1`, head, trunk, first);
+      const submit = { type: 'submit', id: `pr-${count}`, taskId: task, expectedSource: `${task}-1` } as const;
+      const submitted = await measure(() => bench.platform(admin, { ...submit, ...described }));
+      const pushed = await measure(() => push(task, `${task}-2`, `${task}-1`, first, second));
+      const { candidate } = await bench.view(admin, submit.id);
+      const merge = { type: 'merge', prId: submit.id, candidateId: candidate!.candidateId } as const;
+      const merged = await measure(() =>
+        bench.platform(admin, { ...merge, expectedSource: `${task}-2`, expectedTarget: head })
+      );
+      head = String(merged.result['head']);
+      await push(`one-${count}`, `one-${count}-1`, head, second, third);
+      const branch = { type: 'merge_branch', taskId: `one-${count}`, expectedSource: `one-${count}-1` } as const;
+      const direct = await measure(() => bench.platform(admin, { ...branch, ...described }));
+      head = String(direct.result['head']);
+      trunk = third;
+      return { submit: submitted.metered, upload: pushed.metered, merge: merged.metered, merge_branch: direct.metered };
+    };
+    const small = await measured(40);
+    const large = await measured(160);
+    /** 从改 40 条到改 160 条，每多改一条多读几行。 */
+    const perRecord = (type: keyof typeof large) => (large[type].rows - small[type].rows) / 120;
+    // 主干上的这一条，平台的唯一检查找一次它的名称；推送另在取锁之前按主干核对一遍新版本。Admin 的检查一行都不另读：
+    // 名称没改，引用它的资产也不受牵连
+    expect({
+      submit: perRecord('submit'),
+      upload: perRecord('upload'),
+      merge: perRecord('merge'),
+      merge_branch: perRecord('merge_branch')
+    }).toEqual({ submit: 2, upload: 3, merge: 2, merge_branch: 2 });
+    for (const [type, { statements, contained }] of Object.entries(large)) {
+      expect(statements, type).toBe(small[type as keyof typeof small].statements);
+      expect(contained, type).toBeLessThanOrEqual(32);
+    }
+  }, 60000);
 });

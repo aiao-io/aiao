@@ -16,6 +16,7 @@ vi.mock('@aiao/rx-angular', () => ({
 }));
 
 import EntityDetailPage from './entity-detail.page';
+import { parseEntityListMode } from './entity-list-mode';
 import EntityListPage, { parseFixedQuery } from './entity-list.page';
 import EntityPage from './entity.page';
 
@@ -85,6 +86,22 @@ describe('entity demo page construction contracts', () => {
     const pinned = { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] };
     expect(parseFixedQuery(JSON.stringify(pinned))).toEqual(pinned);
     expect(parseFixedQuery(undefined)).toBeUndefined();
+  });
+
+  it('entity-list 页 mode=select 时列表进入选择模式，确认后列出所选实体的 id', () => {
+    configure(makeAiaoRx(), makeRouter(), makeRoute());
+
+    const page = TestBed.runInInjectionContext(() => new EntityListPage());
+    expect(page.selectionResult()).toBeNull();
+    page.showSelection([{ id: 'todo-a' }, { id: 'todo-b' }]);
+    expect(page.selectionResult()).toBe('todo-a, todo-b');
+  });
+
+  it('entity-list 页的 mode 查询参数只认 default / select，缺省为 default，其它值直接抛错', () => {
+    expect(parseEntityListMode(undefined)).toBe('default');
+    expect(parseEntityListMode('default')).toBe('default');
+    expect(parseEntityListMode('select')).toBe('select');
+    expect(() => parseEntityListMode('pick')).toThrow('pick');
   });
 
   it('entity-detail 页按 namespace/name/entityId 路由输入定位实体，保存/取消后相对导航回实体列表', () => {

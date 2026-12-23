@@ -31,6 +31,7 @@ type PendingHistory = { changes: { entityId: string; type: 'INSERT' | 'UPDATE' |
 
 const pulled: PullResult = {
   pulled: 2,
+  pulledRecords: 2,
   compacted: 0,
   applied: 2,
   hasMore: false,

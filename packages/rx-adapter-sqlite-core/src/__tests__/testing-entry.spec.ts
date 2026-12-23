@@ -21,6 +21,7 @@ import {
   customPrimaryKeySuite,
   entityAccessRulesSuite,
   hostKillingRestoreWorker,
+  identityDataRemovalSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
@@ -30,6 +31,8 @@ import {
   sqliteClientBatchTimeoutSuite,
   sqliteClientSuite,
   sqliteRepositorySuite,
+  storageInspectionSuite,
+  storageUsageSuite,
   systemSchemaMigrationSuite,
   tableIndexSuite,
   transactionSqliteResultSuite,
@@ -48,11 +51,14 @@ const suiteExports = [
   crudIntegrationSuite,
   customPrimaryKeySuite,
   entityAccessRulesSuite,
+  identityDataRemovalSuite,
   joinSqlSuite,
   menuIntegrationSuite,
   querySqlSuite,
   relationIntegrationSuite,
   sqliteRepositorySuite,
+  storageInspectionSuite,
+  storageUsageSuite,
   rxAdapterSuite,
   sqliteClientBatchTimeoutSuite,
   sqliteClientSuite,
@@ -107,7 +113,7 @@ describe('testing subpath', () => {
   });
 
   it('exports every shared suite as a function', () => {
-    expect(suiteExports).toHaveLength(23);
+    expect(suiteExports).toHaveLength(26);
     for (const suite of suiteExports) expect(suite).toBeTypeOf('function');
   });
 

@@ -83,4 +83,12 @@ describe('AiaoRxAdapterElectron.dropStorage', () => {
     expect(pglite.canDropStorage()).toBe(false);
     await expect(pglite.dropStorage()).rejects.toMatchObject({ code: 'unsupported_operation' });
   });
+
+  // US-242 / US-243：数据目录在宿主上，没连着时读不了，明确拒绝，不去读渲染进程里不存在的 IndexedDB
+  it('Electron PGlite：没连着时读占用与不建库判断都报 unsupported_operation', async () => {
+    const pglite = new AiaoRxAdapterElectronPGlite(instanceOf(`pglite-detached-${Date.now()}`));
+
+    await expect(pglite.storageUsage()).rejects.toMatchObject({ code: 'unsupported_operation' });
+    await expect(pglite.inspectStorage()).rejects.toMatchObject({ code: 'unsupported_operation' });
+  });
 });

@@ -31,6 +31,7 @@ import {
   scopedEntityKey,
   type BucketScope
 } from './bucketed-scope-cleanup.js';
+import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import {
   countActions,
   createConflictActionEntries,
@@ -62,6 +63,8 @@ interface ScopedChange extends RemoteChange {
  */
 interface BucketScopeTally {
   pulled: number;
+  /** 按记录计的条数：快照行各算一条，增量日志按事务去重（US-226）；一个仓库的各分区共用一份，事务跨区也只算一条 */
+  readonly records: AiaoRxChangeRecordTally;
   compacted: number;
   /** 提交了的本地业务行改写，含清理删掉的行 */
   applied: number;
@@ -81,8 +84,9 @@ interface ScopedBatchResult {
   blocked: AiaoRxBucketCleanupBlockedError | undefined;
 }
 
-const emptyTally = (): BucketScopeTally => ({
+const emptyTally = (records: AiaoRxChangeRecordTally): BucketScopeTally => ({
   pulled: 0,
+  records,
   compacted: 0,
   applied: 0,
   conflictsResolved: 0,
@@ -190,7 +194,7 @@ async function pullBucketedRepository(
   const existingProgress = await findRepositoryProgress(progressRepository, namespace, entity, branchId);
 
   const repository = { namespace, entity };
-  const totals = emptyTally();
+  const totals = emptyTally(new AiaoRxChangeRecordTally());
   const failures: PullFailure[] = [];
   const covered = new Set<string>();
   const conflictResolver = options.conflictResolver ?? new LWWConflictResolver();
@@ -214,7 +218,7 @@ async function pullBucketedRepository(
   // 一个分区失败不挡其他分区；失败之前已提交的那些照样计入
   for (const bucket of buckets) {
     const scope: BucketScope = { namespace, entity, branchId, bucket, filterFingerprint: fingerprint };
-    const tally = emptyTally();
+    const tally = emptyTally(totals.records);
     const failure = await pullBucketScope(
       tally,
       sm,
@@ -267,6 +271,7 @@ async function pullBucketedRepository(
   return {
     repository,
     pulled: totals.pulled,
+    pulledRecords: totals.records.count,
     compacted: totals.compacted,
     applied: totals.applied,
     hasMore: totals.hasMore,
@@ -413,6 +418,7 @@ async function pullBucketScope(
 
   if (snapshot) {
     tally.pulled += snapshot.rows.length;
+    tally.records.addStandalone(snapshot.rows.length);
     progress = recordBatch(
       tally,
       await applyScopedSnapshot(
@@ -446,6 +452,7 @@ async function pullBucketScope(
       );
       await sm.verifyRemoteBackend();
       tally.pulled += rows.length;
+      tally.records.addStandalone(rows.length);
       const snapshotComplete = rows.length < (options.limit ?? 1000);
       const result = await applyScopedSnapshot(
         sm,
@@ -478,6 +485,7 @@ async function pullBucketScope(
         prefetched?.rows ??
         (await pullScopedAncestorChanges(remoteAdapter, cursor, options.limit ?? 1000, scope, branchIds, filter));
       tally.pulled += changes.length;
+      tally.records.add(changes);
       tally.hasMore = prefetched?.hasMore ?? changes.length >= (options.limit ?? 1000);
       if (changes.length === 0) break;
 

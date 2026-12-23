@@ -391,6 +391,7 @@ describe('pullBatch 生产路径', () => {
 
     expect(result).toEqual({
       pulled: 0,
+      pulledRecords: 0,
       compacted: 0,
       applied: 0,
       hasMore: false,
@@ -494,6 +495,7 @@ describe('pullBatch 生产路径', () => {
     );
     expect(result).toEqual({
       pulled: 6,
+      pulledRecords: 6,
       compacted: 3,
       applied: 1,
       hasMore: true,
@@ -633,6 +635,7 @@ describe('pullBatch 生产路径', () => {
 
     expect(result).toEqual({
       pulled: 2,
+      pulledRecords: 2,
       compacted: 0,
       applied: 0,
       hasMore: false,
@@ -709,6 +712,7 @@ describe('pullBatch 生产路径', () => {
     expect(harness.branchRepository.find).toHaveBeenCalledTimes(2);
     expect(result).toEqual({
       pulled: 0,
+      pulledRecords: 0,
       compacted: 0,
       applied: 0,
       hasMore: false,

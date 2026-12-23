@@ -38,6 +38,10 @@ const member = (id: string, permissions: readonly Permission[]): Member => ({
   active: true
 });
 
+/** 平台生成的一次性令牌（64 位十六进制）。 */
+const serverToken = 'f'.repeat(64);
+/** 控制器的邀请入参。 */
+type InviteRequest = Parameters<CollaborationController['inviteMember']>[0];
 interface Setup {
   held?: readonly Permission[];
   stages?: Stage[];
@@ -61,8 +65,9 @@ function setup(options: Setup = {}, view: InviteViewOptions = {}, perform: Perfo
     user: { id: 'alice', email: 'alice@example.test', verified: true },
     online: options.online ?? true,
     snapshot,
-    run: vi.fn<(command: Record<string, unknown>, operationId?: string) => Promise<Record<string, unknown>>>(
-      async () => ({})
+    // 平台生成令牌（ADMIN-US-290 阶段 M）：只在邀请的应答里出现一次
+    inviteMember: vi.fn<(target: InviteRequest) => Promise<{ invitationId: string; version: number; token: string }>>(
+      async target => ({ invitationId: target.id, version: target.expectedVersion + 1, token: serverToken })
     ),
     refresh: vi.fn<(force?: boolean) => Promise<void>>(async () => undefined)
   };
@@ -83,29 +88,26 @@ function setup(options: Setup = {}, view: InviteViewOptions = {}, perform: Perfo
 }
 
 describe('创建邀请（AC#1）', () => {
-  it('选一个角色并填邮箱创建：命令带角色对应的权限集合、邮箱与一次性令牌；结果框给出带令牌片段的链接，提供复制链接与复制邀请文案', async () => {
+  it('选一个角色并填邮箱创建：经平台邀请（角色对应的权限集合、邮箱、到期时刻与预期版本 0），结果框给出带服务端令牌片段的链接，提供复制链接与复制邀请文案', async () => {
     const { controller, page, role, email, create, result, find } = setup();
     document.body.append(page);
     email().value = 'new@example.test';
     role().value = 'reviewer';
     create().click();
     await vi.waitFor(() => expect(result()).not.toBeNull());
-    expect(controller.run).toHaveBeenCalledTimes(1);
-    const [command, operationId] = controller.run.mock.calls[0];
-    expect(command).toMatchObject({
-      type: 'invite',
+    expect(controller.inviteMember).toHaveBeenCalledTimes(1);
+    const [target] = controller.inviteMember.mock.calls[0];
+    expect(target).toMatchObject({
       email: 'new@example.test',
       permissions: ['read', 'comment', 'review'],
       expectedVersion: 0
     });
-    expect(operationId).toMatch(/^[0-9a-f-]{36}$/);
-    const token = command['tokenHash'] as string;
-    expect(token).toHaveLength(72);
+    expect(Object.keys(target).sort()).toEqual(['email', 'expectedVersion', 'expiresAt', 'id', 'permissions']);
     const link = find('invite-link', result()!) as HTMLInputElement;
     expect(link.readOnly).toBe(true);
     expect(link.value).toContain('https://app.example/#join=');
-    expect(decodeURIComponent(link.value)).toContain(token);
-    expect(decodeURIComponent(link.value)).toContain(command['id'] as string);
+    expect(decodeURIComponent(link.value)).toContain(serverToken);
+    expect(decodeURIComponent(link.value)).toContain(target.id);
     expect(result()!.textContent).toContain('7 天内有效');
     expect(find('invite-copy-link', result()!)).not.toBeNull();
     expect(find('invite-copy-text', result()!)).not.toBeNull();
@@ -170,8 +172,8 @@ describe('创建邀请（AC#1）', () => {
     const { controller, email, create } = setup();
     email().value = 'new@example.test';
     create().click();
-    await vi.waitFor(() => expect(controller.run).toHaveBeenCalled());
-    const { expiresAt } = controller.run.mock.calls[0][0] as { expiresAt: number };
+    await vi.waitFor(() => expect(controller.inviteMember).toHaveBeenCalled());
+    const { expiresAt } = controller.inviteMember.mock.calls[0][0];
     // 与服务端邀请校验相同的窗口：晚于服务端此刻，且不超过服务端此刻 + 7 天
     expect(expiresAt).toBeGreaterThan(serverNow);
     expect(expiresAt).toBeLessThanOrEqual(serverNow + 7 * 86_400_000);
@@ -181,10 +183,10 @@ describe('创建邀请（AC#1）', () => {
     const { controller, email, create, result } = setup({}, {}, async work => {
       await work().catch(() => undefined);
     });
-    controller.run.mockRejectedValueOnce(new CollaborationError('forbidden', '邀请权限超出可授予范围'));
+    controller.inviteMember.mockRejectedValueOnce(new CollaborationError('forbidden', '邀请权限超出可授予范围'));
     email().value = 'new@example.test';
     create().click();
-    await vi.waitFor(() => expect(controller.run).toHaveBeenCalled());
+    await vi.waitFor(() => expect(controller.inviteMember).toHaveBeenCalled());
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(result()).toBeNull();
   });
@@ -272,7 +274,7 @@ describe('给已是成员的邮箱发邀请在表单内被拦下（AC#10）', ()
     expect(blocked).not.toBeNull();
     expect(blocked.textContent).toContain('对方已是工作台成员，要改角色请在「成员与权限」页调整');
     expect(page.textContent).toContain('成员与权限');
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.inviteMember).not.toHaveBeenCalled();
     expect(document.querySelector('ui-dialog')).toBeNull();
     find('invite-goto-member').click();
     expect(showMember).toHaveBeenCalledWith('bob');
@@ -295,7 +297,7 @@ describe('给已是成员的邮箱发邀请在表单内被拦下（AC#10）', ()
     input.value = 'other@example.test';
     input.dispatchEvent(new window.Event('input') as unknown as Event);
     expect(exists()).toBeNull();
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.inviteMember).not.toHaveBeenCalled();
   });
 
   it('对方已不是成员（被移出）时旧的说明不再显示', () => {
@@ -313,9 +315,9 @@ describe('结果不确定（AC#11）', () => {
   it('核对邀请记录：版本已变就是已生效，此时链接无法再显示，结果框写明请到邀请记录里重发', async () => {
     const { controller, email, create, result, page } = setup();
     document.body.append(page);
-    controller.run.mockRejectedValueOnce(lost());
+    controller.inviteMember.mockRejectedValueOnce(lost());
     controller.refresh.mockImplementation(async () => {
-      const id = (controller.run.mock.calls[0][0] as { id: string }).id;
+      const id = controller.inviteMember.mock.calls[0][0].id;
       (controller.snapshot as unknown as { invitations: unknown[] }).invitations = [{ id, version: 1 }];
     });
     email().value = 'new@example.test';
@@ -326,10 +328,10 @@ describe('结果不确定（AC#11）', () => {
     expect(result()!.querySelector('[data-testid="invite-retry"]')).toBeNull();
   });
 
-  it('核对不出：写明结果未确认并给出「重试」，重试用原幂等键、原令牌与原到期时间，成功后显示链接', async () => {
+  it('核对不出：写明结果未确认并给出「重试」，重试用原邀请标识、原到期时间与原预期版本，成功后显示服务端令牌的链接', async () => {
     const { controller, email, create, result, find, page } = setup();
     document.body.append(page);
-    controller.run.mockRejectedValueOnce(lost());
+    controller.inviteMember.mockRejectedValueOnce(lost());
     email().value = 'new@example.test';
     create().click();
     await vi.waitFor(() => expect(result()?.dataset['state']).toBe('uncertain'));
@@ -338,33 +340,50 @@ describe('结果不确定（AC#11）', () => {
     find('invite-retry', result()!).click();
     await vi.waitFor(() => expect(result()?.dataset['state']).toBe('created'));
     expect(document.querySelectorAll('[data-testid="invite-result"]')).toHaveLength(1);
-    expect(controller.run).toHaveBeenCalledTimes(2);
-    expect(controller.run.mock.calls[1]).toEqual(controller.run.mock.calls[0]);
-    expect(find('invite-link', result()!)).not.toBeNull();
+    expect(controller.inviteMember).toHaveBeenCalledTimes(2);
+    expect(controller.inviteMember.mock.calls[1]).toEqual(controller.inviteMember.mock.calls[0]);
+    expect(decodeURIComponent((find('invite-link', result()!) as HTMLInputElement).value)).toContain(serverToken);
+  });
+
+  it('重试时平台以版本已变化拒绝（上一次其实已生效）：按读回核对，版本已前进即已生效，链接拿不回来', async () => {
+    const { controller, email, create, result, find, page } = setup();
+    document.body.append(page);
+    controller.inviteMember
+      .mockRejectedValueOnce(lost())
+      .mockRejectedValueOnce(new CollaborationError('stale', '版本已变化，请刷新后重试'));
+    email().value = 'new@example.test';
+    create().click();
+    await vi.waitFor(() => expect(result()?.dataset['state']).toBe('uncertain'));
+    controller.refresh.mockImplementation(async () => {
+      const id = controller.inviteMember.mock.calls[0][0].id;
+      (controller.snapshot as unknown as { invitations: unknown[] }).invitations = [{ id, version: 1 }];
+    });
+    find('invite-retry', result()!).click();
+    await vi.waitFor(() => expect(result()?.dataset['state']).toBe('applied'));
+    expect(controller.inviteMember).toHaveBeenCalledTimes(2);
   });
 
   it('重读邀请记录本身失败也只是「结果未确认」', async () => {
     const { controller, email, create, result } = setup();
-    controller.run.mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用'));
+    controller.inviteMember.mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用'));
     controller.refresh.mockRejectedValueOnce(new Error('network'));
     email().value = 'new@example.test';
     create().click();
     await vi.waitFor(() => expect(result()?.dataset['state']).toBe('uncertain'));
   });
 
-  it('创建的命令不写本机存储：成功、不确定与重试的全程，localStorage 与 sessionStorage 里没有令牌', async () => {
+  it('创建不写本机存储：成功、不确定与重试的全程，localStorage 与 sessionStorage 里没有令牌', async () => {
     const { controller, email, create, result, find, page } = setup();
     document.body.append(page);
-    controller.run.mockRejectedValueOnce(lost());
+    controller.inviteMember.mockRejectedValueOnce(lost());
     email().value = 'new@example.test';
     create().click();
     await vi.waitFor(() => expect(result()?.dataset['state']).toBe('uncertain'));
     find('invite-retry', result()!).click();
     await vi.waitFor(() => expect(result()?.dataset['state']).toBe('created'));
-    const secret = (controller.run.mock.calls[0][0] as { tokenHash: string }).tokenHash;
     expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
-    expect(JSON.stringify(Object.entries(window.localStorage))).not.toContain(secret);
-    expect(JSON.stringify(Object.entries(window.sessionStorage))).not.toContain(secret);
+    expect(JSON.stringify(Object.entries(window.localStorage))).not.toContain(serverToken);
+    expect(JSON.stringify(Object.entries(window.sessionStorage))).not.toContain(serverToken);
   });
 });
 
@@ -378,7 +397,7 @@ describe('离线停用并写明原因（AC#15）', () => {
     expect(find('invite-offline-note').hidden).toBe(false);
     expect(find('invite-offline-note').textContent).toBe('离线时不能创建、重发与撤销邀请，联网后可用');
     create().click();
-    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.inviteMember).not.toHaveBeenCalled();
   });
 
   it('在线时没有停用也没有说明', () => {

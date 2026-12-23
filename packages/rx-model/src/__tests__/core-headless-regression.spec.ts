@@ -174,6 +174,26 @@ describe('headless 表单状态回归', () => {
     expect(Object.getPrototypeOf(submitted.data.payload)).toBe(Object.prototype);
   });
 
+  // 地址栏的 `filter` 参数原样 JSON.parse 后经 fromAiaoRxQuery 进入 cloneStructured（CodeQL js/remote-property-injection）：
+  // 键名由地址栏决定，克隆只能把它们落成副本的自有数据键，不能换原型、不能盖掉或污染 Object.prototype
+  it('地址栏筛选 JSON 里的 __proto__、constructor、hasOwnProperty 等键在克隆里只是自有数据键', () => {
+    const source =
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"hasOwnProperty":1,"toString":"x","rules":[]}';
+    const copy = cloneStructured(JSON.parse(source) as Record<string, unknown>);
+    expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+    expect(Object.keys(copy)).toEqual(['__proto__', 'constructor', 'hasOwnProperty', 'toString', 'rules']);
+    expect(Object.getOwnPropertyDescriptor(copy, '__proto__')).toEqual({
+      value: { polluted: true },
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+    expect(JSON.stringify(copy)).toBe(source);
+    expect(Reflect.get({}, 'polluted')).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted')).toBe(false);
+    expect(typeof Object.prototype.toString).toBe('function');
+  });
+
   // 宿主 data / setData 不经严格解析，原先只用 isNaN / isInteger 校验：±Infinity 与 2^53 被标成合法并允许提交（RV-01a1bb7b3a887ed3b58dd227d86954a9）
   it.each([
     ['amount', Infinity],

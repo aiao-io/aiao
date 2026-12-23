@@ -115,10 +115,17 @@ fn directory_error(error: std::io::Error) -> HostError {
 ///   stdio 测试二进制下是 `argv[1]` 指定的临时目录）
 /// - `database_name` —— renderer 传来的逻辑名
 pub fn resolve_database_path(app_data_dir: &Path, database_name: &str) -> HostResult<PathBuf> {
+    let file_path = database_path(app_data_dir, database_name)?;
+    fs::create_dir_all(app_data_dir.join(DATABASE_DIRECTORY)).map_err(directory_error)?;
+    Ok(file_path)
+}
+
+/// 数据库文件的物理路径，只算不建：删库（US-042）不该为一个本就不在的库建出 `rx-data/`。
+///
+/// 库名同样先过 [`validate_database_name`]，与 [`resolve_database_path`] 是同一道信任边界。
+pub fn database_path(app_data_dir: &Path, database_name: &str) -> HostResult<PathBuf> {
     validate_database_name(database_name)?;
-    let directory = app_data_dir.join(DATABASE_DIRECTORY);
-    fs::create_dir_all(&directory).map_err(directory_error)?;
-    Ok(directory.join(database_name))
+    Ok(app_data_dir.join(DATABASE_DIRECTORY).join(database_name))
 }
 
 /// 一个旧目录要做的事，参数是（旧名，现名）。

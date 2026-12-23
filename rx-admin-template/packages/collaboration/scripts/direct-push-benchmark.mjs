@@ -4,6 +4,8 @@
 // 入口（`scripts/direct-push/entry.ts`，只在这里打包）：一个请求里按契约 C06 补充第 1 条的顺序完成分支登记、上传、变更请求、
 // 请求审核、合并预览（含检查）与合并。改动 100、1000、5000、10000 条，每档两组：每条改一个字段；每条改全部可编辑字段（文本字段
 // 写满 200 字，名称加后缀保持唯一）。另测不含上传的「合并已推送的分支」10000 条一档。结果写到 BENCH_OUT（可选）。
+// 走平台的命令（ADMIN-US-290 阶段 E2）在这里先翻成平台的请求，与浏览器一样不计入 worker 的 CPU；请求审核、合并预览与合并要用前几步的结果
+// 才翻得出来，由测量入口翻译（都是几百字节的命令）。
 import { build } from 'esbuild';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +15,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { diffRecords } from '../dist/server/changes.js';
+import { adminReplyOf, entryRequestOf } from '../dist/server/server/command-driver.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
 import {
   channel,
@@ -98,25 +101,36 @@ function allFields(shared, count, round) {
   return records;
 }
 
-/** 一个复合请求：经测量专用入口在同一个请求里执行一组命令；返回测量样本与每一步的结果。 */
-async function composite(measure, label, steps) {
-  const payload = { teamId: seed.teamId, appId: seed.appId, steps: steps.map(command) };
-  const { sample, result } = await measure.send(label, payload, undefined, '/bench/direct-push');
-  const statuses = Array.isArray(result) ? result.map(step => step.status) : [sample.status];
-  return { sample: { ...sample, steps: statuses }, result: Array.isArray(result) ? result : [] };
+/** 要用前几步的结果（平台的修订号、合并预览的标识）才翻得出来的命令。 */
+const chained = ['pr_state', 'candidate', 'merge'];
+/** 这一组命令里没有别处的平台状态可读：要读就是把命令放错了位置。 */
+const noReads = {
+  pull: pullId => Promise.reject(new Error(`unexpected read of pull ${pullId}`)),
+  workbench: () => Promise.reject(new Error('unexpected read of the workbench'))
+};
+/** 测量入口的一步：先翻好的请求，或留给入口翻译的命令。 */
+const stepOf = async sent =>
+  chained.includes(sent.type) ?
+    { command: sent }
+  : { type: sent.type, request: await entryRequestOf(seed, sent, noReads) };
+
+/** 一个复合请求：经测量专用入口在同一个请求里执行一组命令；返回测量样本、发出的各步与每一步的结果（命令入口的写法）。 */
+async function composite(measure, label, commands) {
+  const sent = commands.map(command);
+  const steps = await Promise.all(sent.map(stepOf));
+  const payload = { teamId: seed.teamId, appId: seed.appId, steps };
+  const { sample, result } = await measure.post(label, '/bench/direct-push', payload);
+  const replies = Array.isArray(result) ? result.map((reply, index) => adminReplyOf(sent[index], reply)) : [];
+  const statuses = Array.isArray(result) ? replies.map(step => step.status) : [sample.status];
+  return { sample: { ...sample, steps: statuses }, steps, result: replies };
 }
 
 /** 直接推送一档：从主干头登记分支、上传一个改了 `count` 条的版本、建变更请求、请求审核、生成合并预览并合并。 */
 async function directPush(measure, state, count, mode, round) {
   const after = (mode === 'one-field' ? oneField : allFields)(state.shared, count, round);
   const commit = taskCommit(state.head, `直接推送 ${count} ${mode}`, diffRecords(state.shared, after, namespaces));
-  const uploadBytes = Buffer.byteLength(
-    JSON.stringify(
-      command({ type: 'upload', register: null, taskId: 'x', expectedHead: state.head, commits: [commit] })
-    )
-  );
   const taskId = `push-${count}-${mode}-${round}`;
-  const { sample, result } = await composite(measure, `direct-push(${count}, ${mode})`, [
+  const { sample, steps, result } = await composite(measure, `direct-push(${count}, ${mode})`, [
     { type: 'task', id: taskId, name: taskId, expectedHead: state.head },
     { type: 'upload', register: null, taskId, expectedHead: state.head, commits: [commit] },
     { type: 'pr', id: taskId, taskId, title: taskId, description: '', target: 'shared' },
@@ -130,6 +144,8 @@ async function directPush(measure, state, count, mode, round) {
       expectedTarget: state.head
     }
   ]);
+  // 单独推送这一批时的请求体大小：平台推送接口收到的那一份
+  const uploadBytes = Buffer.byteLength(JSON.stringify(steps[1].request.body));
   const merged = result.length === 6 && result.every(step => step.status === 200);
   if (merged) {
     state.head = result[5].body.head;
@@ -184,7 +200,7 @@ async function main() {
     const state = await seedWorkspace(repository, database.owner);
     console.info(`Seeded the workspace in ${Math.round(performance.now() - seeding)} ms`);
     await database.owner.query('VACUUM ANALYZE');
-    const measure = await channel(network, database.service, {}, functions);
+    const measure = await channel(network, database, {}, functions);
     cleanups.unshift(() => measure.edge.stop());
     const samples = [];
     let round = 1;

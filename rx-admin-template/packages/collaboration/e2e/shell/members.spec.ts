@@ -472,7 +472,9 @@ test(
     );
     // 去掉界面限制后直接调用：服务端都拒绝，成员与审计没有变化
     const before = await ledger(page, fixture);
-    await expectRefused(bing.page, fixture, memberCommand(admin.id, fixture.permissions.editor, 1), 403, 'forbidden');
+    // 平台的调整权限命令先查「最后一名持六项权限的成员」（US-341 AC#1），再查权限比自己多（ADMIN-US-290 阶段 M 的 M16(d)）：
+    // 丙降级唯一的管理员得到 409 state，不再是 403 forbidden；界面上这一行本来就停用（见上）
+    await expectRefused(bing.page, fixture, memberCommand(admin.id, fixture.permissions.editor, 1), 409, 'state');
     await expectRefused(bing.page, fixture, memberCommand(merger.id, fixture.permissions.editor, 1), 403, 'forbidden');
     await expectRefused(bing.page, fixture, memberCommand(merger.id, [], 1, false), 403, 'forbidden');
     await expectRefused(page, fixture, memberCommand(admin.id, fixture.permissions.editor, 1), 409, 'state');

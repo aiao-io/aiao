@@ -1,0 +1,88 @@
+{
+  "name": "@aiao/rx-plugin-team",
+  "version": "0.0.30",
+  "description": "Team collaboration for AiaoRX on Supabase: membership and invitations (six permissions, rx_caller_grants derived from the member table), a private per-team channel with change and revoke events and presence, commit-graph exchange (upload by expected head, paged download), and pr-only team data (workbench schema and merge rules, data pull requests, immutable merge candidates, three-way field merge, review aggregation and atomic merge through one command entry).",
+  "homepage": "https://rx.aiao.io/docs/plugins",
+  "bugs": {
+    "url": "https://github.com/aiao-io/aiao/issues"
+  },
+  "keywords": [
+    "aiao",
+    "rx",
+    "supabase",
+    "team",
+    "membership",
+    "invitations",
+    "realtime",
+    "presence",
+    "pull-request",
+    "review",
+    "merge"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aiao-io/aiao.git",
+    "directory": "packages/rx-plugin-team"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "@aiao/source": "./src/server.ts",
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js",
+      "default": "./dist/server.js"
+    },
+    "./testing": {
+      "@aiao/source": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "sql",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*",
+    "!src/**/__tests__/**",
+    "!**/*.tsbuildinfo"
+  ],
+  "dependencies": {
+    "@aiao/error-reporting": "workspace:^",
+    "@aiao/supabase-jwt": "workspace:^"
+  },
+  "peerDependencies": {
+    "@aiao/rx": "workspace:^",
+    "@aiao/rx-plugin-working-tree": "workspace:^",
+    "@aiao/utils": "workspace:^",
+    "@supabase/supabase-js": "^2.120.0",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@aiao/rx-adapter-pglite": "workspace:*",
+    "@aiao/rx-adapter-supabase": "workspace:*",
+    "@aiao/rx-plugin-history": "workspace:*",
+    "@aiao/supabase-sql": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "nx": {
+    "name": "rx-plugin-team",
+    "tags": [
+      "js-lib"
+    ]
+  }
+}

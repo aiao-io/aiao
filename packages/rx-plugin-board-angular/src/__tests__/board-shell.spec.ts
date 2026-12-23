@@ -17,6 +17,7 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BoardShellComponent } from '../board-shell.js';
+import { SETTLE_MS } from './settle.js';
 
 // 文案适配器换成固定 zh-Hans 运行时：断言逐字中文（e2e 以 zh-CN 验收）
 vi.mock('../board-i18n.js', async () => {
@@ -64,7 +65,7 @@ describe('BoardShellComponent（Angular 外壳）', () => {
     fixture: ComponentFixture<unknown>,
     probe: () => boolean,
     label: string,
-    timeoutMs = 8000
+    timeoutMs = SETTLE_MS
   ): Promise<void> => {
     const start = Date.now();
     while (!probe()) {
@@ -96,9 +97,9 @@ describe('BoardShellComponent（Angular 外壳）', () => {
     for (const db of opened.splice(0)) await db.disconnectAll().catch(() => undefined);
   });
 
-  it('启动选择：三个入口；新建空看板进入看板阶段，工具栏有重置与恢复', { timeout: 15000 }, async () => {
+  it('启动选择：三个入口；新建空看板进入看板阶段，工具栏有重置与恢复', async () => {
     const { fixture, $ } = mount();
-    await waitFor(fixture, () => $('startup-page') !== null, '启动选择', 15_000);
+    await waitFor(fixture, () => $('startup-page') !== null, '启动选择');
     expect($('start-empty')).not.toBeNull();
     expect($('start-seed')).not.toBeNull();
     expect($('start-restore')).not.toBeNull();
@@ -111,7 +112,7 @@ describe('BoardShellComponent（Angular 外壳）', () => {
     expect($('board-view')).not.toBeNull();
   });
 
-  it('装载演示数据后重置：确认框聚焦取消、Esc 取消、Tab 不离开对话框；确认后切到新库', { timeout: 15000 }, async () => {
+  it('装载演示数据后重置：确认框聚焦取消、Esc 取消、Tab 不离开对话框；确认后切到新库', async () => {
     const { fixture, $, $$ } = mount();
     await waitFor(fixture, () => $('start-seed') !== null, '启动选择');
     $('start-seed')!.click();
@@ -161,7 +162,7 @@ describe('BoardShellComponent（Angular 外壳）', () => {
     expect($('board-view')).not.toBeNull();
   });
 
-  it('启动页恢复失败：留在启动选择并显示原因；没有演示数据时不显示演示入口', { timeout: 15000 }, async () => {
+  it('启动页恢复失败：留在启动选择并显示原因；没有演示数据时不显示演示入口', async () => {
     const { fixture, $ } = mount({ seed: undefined });
     await waitFor(fixture, () => $('startup-page') !== null, '启动选择');
     expect($('start-seed')).toBeNull();
@@ -199,7 +200,7 @@ describe('BoardShellComponent（Angular 外壳）', () => {
     expect(switching.$('restoring-page')!.textContent).toContain('正在打开恢复的看板…');
   });
 
-  it('拆除：断开当前看板；断开失败只记录', { timeout: 15000 }, async () => {
+  it('拆除：断开当前看板；断开失败只记录', async () => {
     const { fixture, $ } = mount();
     await waitFor(fixture, () => $('start-empty') !== null, '启动选择');
     $('start-empty')!.click();

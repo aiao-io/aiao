@@ -1,7 +1,7 @@
 import { DialogRef } from '@angular/cdk/dialog';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntityDialogComponent } from '../../entity-dialog/entity-dialog.component';
 
 /**
@@ -218,5 +218,178 @@ describe('EntityDialogComponent（分支收尾）', () => {
 
     component.toggleFullscreen();
     expect(component.isFullscreen()).toBe(false);
+  });
+});
+
+/** 缩放方向 → 把面板往外拉的指针位移，与按起点 (100, 50)、尺寸 720 × 600 算出的期望内联样式。 */
+const RESIZE_CASES = [
+  { dir: 'n', dx: 0, dy: -30, style: { left: '100px', top: '20px', height: '630px' } },
+  { dir: 's', dx: 0, dy: 30, style: { left: '100px', top: '50px', height: '630px' } },
+  { dir: 'e', dx: 40, dy: 0, style: { left: '100px', top: '50px', width: '760px' } },
+  { dir: 'w', dx: -40, dy: 0, style: { left: '60px', top: '50px', width: '760px' } },
+  { dir: 'ne', dx: 40, dy: -30, style: { left: '100px', top: '20px', width: '760px', height: '630px' } },
+  { dir: 'nw', dx: -40, dy: -30, style: { left: '60px', top: '20px', width: '760px', height: '630px' } },
+  { dir: 'se', dx: 40, dy: 30, style: { left: '100px', top: '50px', width: '760px', height: '630px' } },
+  { dir: 'sw', dx: -40, dy: 30, style: { left: '60px', top: '50px', width: '760px', height: '630px' } }
+] as const;
+
+/**
+ * 拖动、八向缩放与全屏还原：标题栏经 CdkDrag（cdkDragHandle）移动面板，
+ * 四边与四角按真实尺寸缩放（happy-dom 不排版，面板尺寸与起点用桩值），全屏还原回到全屏前的位置。
+ */
+describe('EntityDialogComponent（拖动、八向缩放与全屏还原）', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0) as unknown as number
+    );
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), { provide: DialogRef, useValue: { close: vi.fn() } }]
+    });
+  });
+
+  // 本组往 body 挂面板与视口容器，用完摘掉，免得后面的用例按 closest() 找到上一个用例的节点
+  afterEach(() => {
+    document.body.querySelectorAll('.cdk-overlay-pane, .cdk-overlay-container').forEach(node => node.remove());
+  });
+
+  /** 宿主先挂进 .cdk-overlay-pane 再首次渲染：CdkDrag 在首次渲染后按 rootElementSelector 找到面板。 */
+  async function renderInPane() {
+    const pane = document.createElement('div');
+    pane.className = 'cdk-overlay-pane';
+    document.body.appendChild(pane);
+    const fixture = TestBed.createComponent(EntityDialogComponent);
+    fixture.componentRef.setInput('title', '标题');
+    pane.appendChild(fixture.nativeElement);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await FLUSH();
+    const handle = fixture.nativeElement.querySelector('.cdk-drag-handle') as HTMLElement;
+    return { fixture, component: fixture.componentInstance, pane, handle };
+  }
+
+  /** happy-dom 的 MouseEvent 不带 pageX / pageY，CDK 拖拽按页面坐标算位移；页面没有滚动，按 client 坐标补上。 */
+  function pointer(type: string, x: number, y: number): MouseEvent {
+    const event = new MouseEvent(type, {
+      clientX: x,
+      clientY: y,
+      buttons: 1,
+      detail: 1,
+      bubbles: true,
+      cancelable: true
+    });
+    Object.defineProperties(event, { pageX: { value: x }, pageY: { value: y } });
+    return event;
+  }
+
+  /** 按住标题栏从 (100, 100) 拖到 (100 + dx, 100 + dy) 后松开。 */
+  function dragTitle(handle: HTMLElement, dx: number, dy: number): void {
+    handle.dispatchEvent(pointer('mousedown', 100, 100));
+    document.dispatchEvent(pointer('mousemove', 110, 100));
+    document.dispatchEvent(pointer('mousemove', 100 + dx, 100 + dy));
+    document.dispatchEvent(pointer('mouseup', 100 + dx, 100 + dy));
+  }
+
+  /** 面板的布局桩：起点 (100, 50)，尺寸 720 × 600。 */
+  function stubPaneLayout(pane: HTMLElement): void {
+    vi.spyOn(pane, 'offsetLeft', 'get').mockReturnValue(100);
+    vi.spyOn(pane, 'offsetTop', 'get').mockReturnValue(50);
+    vi.spyOn(pane, 'offsetWidth', 'get').mockReturnValue(720);
+    vi.spyOn(pane, 'offsetHeight', 'get').mockReturnValue(600);
+  }
+
+  it('标题栏（cdkDragHandle）拖动整个面板，松开后不再跟随指针', async () => {
+    const { handle, pane } = await renderInPane();
+    expect(handle.textContent?.trim()).toBe('标题');
+
+    handle.dispatchEvent(pointer('mousedown', 100, 100));
+    document.dispatchEvent(pointer('mousemove', 110, 100));
+    document.dispatchEvent(pointer('mousemove', 140, 130));
+    expect(pane.style.transform).toMatch(/^translate3d\(40px, 30px, 0(px)?\)$/);
+
+    document.dispatchEvent(pointer('mouseup', 140, 130));
+    document.dispatchEvent(pointer('mousemove', 400, 400));
+    expect(pane.style.transform).toMatch(/^translate3d\(40px, 30px, 0(px)?\)$/);
+  });
+
+  it('标题栏拖动限制在视口（.cdk-overlay-container）内，避免底部操作按钮移出屏幕', async () => {
+    const container = document.createElement('div');
+    container.className = 'cdk-overlay-container';
+    document.body.appendChild(container);
+    const { handle, pane } = await renderInPane();
+    container.appendChild(pane);
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1024, 768));
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 50, 720, 600));
+
+    handle.dispatchEvent(pointer('mousedown', 150, 70));
+    document.dispatchEvent(pointer('mousemove', 160, 70));
+    document.dispatchEvent(pointer('mousemove', 10000, 10000));
+    // 面板右下角贴住视口：起点 (100, 50) + 位移 = (1024 - 720, 768 - 600)
+    expect(pane.style.transform).toMatch(/^translate3d\(204px, 118px, 0(px)?\)$/);
+    document.dispatchEvent(pointer('mousemove', -10000, -10000));
+    expect(pane.style.transform).toMatch(/^translate3d\(-100px, -50px, 0(px)?\)$/);
+    document.dispatchEvent(pointer('mouseup', -10000, -10000));
+  });
+
+  it.each(RESIZE_CASES)('$dir 手柄按指针位移改变面板尺寸与起点', async ({ dir, dx, dy, style }) => {
+    const { fixture, pane } = await renderInPane();
+    stubPaneLayout(pane);
+
+    const initial = { width: pane.style.width, height: pane.style.height };
+
+    const handle = fixture.nativeElement.querySelector(`.resize-${dir}`) as HTMLElement;
+    handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 500 + dx, clientY: 300 + dy }));
+    document.dispatchEvent(new MouseEvent('mouseup', {}));
+
+    // 纯纵向手柄不动宽度，纯横向手柄不动高度
+    const expected = { ...initial, ...style };
+    expect({
+      left: pane.style.left,
+      top: pane.style.top,
+      width: pane.style.width,
+      height: pane.style.height
+    }).toEqual(expected);
+  });
+
+  it('拖动、缩放后全屏再还原：面板回到全屏前的位置与尺寸', async () => {
+    const { fixture, component, handle, pane } = await renderInPane();
+    stubPaneLayout(pane);
+    dragTitle(handle, 40, 30);
+    const se = fixture.nativeElement.querySelector('.resize-se') as HTMLElement;
+    se.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 540, clientY: 330 }));
+    document.dispatchEvent(new MouseEvent('mouseup', {}));
+    const snapshot = () => ({
+      transform: pane.style.transform,
+      left: pane.style.left,
+      top: pane.style.top,
+      width: pane.style.width,
+      height: pane.style.height
+    });
+    const before = snapshot();
+    expect(before.transform).toMatch(/^translate3d\(40px, 30px, 0(px)?\)$/);
+
+    component.toggleFullscreen();
+    expect(pane.style.transform).toMatch(/^translate3d\(0px, 0px, 0(px)?\)$/);
+    expect(pane.style.width).toBe('100vw');
+
+    // 还原要同时回到拖动位移与缩放写下的起点与尺寸
+    component.toggleFullscreen();
+    expect(snapshot()).toEqual(before);
+  });
+
+  it('全屏时拖动与缩放不生效', async () => {
+    const { fixture, component, handle, pane } = await renderInPane();
+    component.toggleFullscreen();
+
+    dragTitle(handle, 40, 30);
+    expect(pane.style.transform).toMatch(/^translate3d\(0px, 0px, 0(px)?\)$/);
+
+    const e = fixture.nativeElement.querySelector('.resize-e') as HTMLElement;
+    e.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 560, clientY: 300 }));
+    document.dispatchEvent(new MouseEvent('mouseup', {}));
+    expect(pane.style.width).toBe('100vw');
   });
 });

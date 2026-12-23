@@ -7,6 +7,7 @@ epic: epic-011-task-board-domain-model
 created: 2026-10-19
 updated: 2026-10-19
 tags: [domain, board, supabase, sync, collaboration]
+admission: pending
 ---
 
 # 用户故事：团队版看板：Supabase 同步与身份

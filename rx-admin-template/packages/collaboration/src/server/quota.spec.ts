@@ -4,21 +4,21 @@ import type { Command, Identity, Permission, QuotaSettings, Records, Workspace }
 import { quotaLimits } from '../quota-limits.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { quotaSettings } from './config.js';
-import { MemoryWorkspace } from './memory.testing.js';
 import { commitBytes, defaultQuota } from './quota.js';
 
 /**
- * 工作台的配额、成员份额与用量（ADMIN-US-248 AC#5～AC#8 的服务端部分）：在内存引擎上走完整的命令流程，断言判定点、详情、零残留、合并不判定、
- * 越过 80% 的通知与部署配置的校验。
+ * 工作台的配额、成员份额与用量（ADMIN-US-248 AC#5～AC#8 的服务端部分）：在内存里的整套服务端（`AdminTestStack`）上走完整的命令流程，断言
+ * 判定点、详情、零残留、合并不判定、越过 80% 的通知与部署配置的校验。
  */
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 let serial = 0;
 const env = () => ({ now: 1000, id: () => `generated-${++serial}` });
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack>();
 const space = (state: Workspace) => spaces.get(state)!;
 const create = (quota: Partial<QuotaSettings>) => {
-  const workspace = MemoryWorkspace.create(
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env(),
     { quota: { ...defaultQuota, ...quota } }
@@ -229,6 +229,18 @@ describe('配额与份额的判定（ADMIN-US-248 AC#5、AC#6、AC#7）', () => 
       memberVersions: 3
     });
     expect(commitBytes({ units: [] })).toBe(2);
+  });
+
+  it('一份变更的字节数只量一次：配额、写附表与用量各要一次，换成别的形态也还是那一份', () => {
+    let measured = 0;
+    const units = [{ toJSON: () => ({ name: '名称', measured: ++measured }) }];
+    const bytes = new TextEncoder().encode(JSON.stringify([{ name: '名称', measured: 1 }])).length;
+    expect(commitBytes({ units })).toBe(bytes);
+    expect(commitBytes({ units })).toBe(bytes);
+    expect(measured).toBe(1);
+    // 内容相同的另一份另量
+    expect(commitBytes({ units: [...units] })).toBe(bytes);
+    expect(measured).toBe(2);
   });
 });
 

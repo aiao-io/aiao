@@ -68,10 +68,10 @@ const open = async ({ entities, migrations, workingTree }: OpenOptions, dbName: 
 
 const databases: AiaoRx[] = [];
 
-/** 工作树插件后加的两张系统表：只读检出位的登记表（US-313）与提交的分叉点（US-314） */
+/** 工作树插件后加的三张系统表：只读检出位的登记表（US-313）、提交的分叉点（US-314）与浅边界（US-329） */
 const laterWorkingTreeTables = (rx: AiaoRx) =>
   rx.systemEntities.filter(EntityClass =>
-    ['Worktree', 'CommitForkPoint'].includes(getEntityMetadata(EntityClass).name)
+    ['Worktree', 'CommitForkPoint', 'CommitShallow'].includes(getEntityMetadata(EntityClass).name)
   );
 
 /** 提交工作树里的全部改动，交回提交 id。 */

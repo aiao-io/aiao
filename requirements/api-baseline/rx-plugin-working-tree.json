@@ -122,6 +122,10 @@
         "kind": "value"
       },
       {
+        "name": "CommitBranchImportOptions",
+        "kind": "type"
+      },
+      {
         "name": "CommitCapabilityInfo",
         "kind": "type"
       },
@@ -231,6 +235,14 @@
       },
       {
         "name": "CommitResult",
+        "kind": "type"
+      },
+      {
+        "name": "CommitShallowBase",
+        "kind": "type"
+      },
+      {
+        "name": "CommitShallowImportOption",
         "kind": "type"
       },
       {
@@ -347,6 +359,10 @@
       },
       {
         "name": "isCommitLogPageEmpty",
+        "kind": "value"
+      },
+      {
+        "name": "isWorkingTreeBranchListEmpty",
         "kind": "value"
       },
       {
@@ -522,6 +538,10 @@
         "kind": "type"
       },
       {
+        "name": "watchWorkingTreeStatus",
+        "kind": "value"
+      },
+      {
         "name": "WORKING_TREE_CAPABILITY_VERSION",
         "kind": "value"
       },
@@ -546,11 +566,31 @@
         "kind": "type"
       },
       {
+        "name": "WorkingTreeBranch",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeBranchComparison",
+        "kind": "type"
+      },
+      {
         "name": "WorkingTreeBranchFromCommitCheck",
         "kind": "type"
       },
       {
+        "name": "WorkingTreeBranchFromCommitOptions",
+        "kind": "type"
+      },
+      {
         "name": "WorkingTreeBranchFromCommitRejection",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeBranchSummary",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeBranchSummaryEntry",
         "kind": "type"
       },
       {
@@ -654,6 +694,10 @@
         "kind": "type"
       },
       {
+        "name": "WorkingTreeEntityCount",
+        "kind": "type"
+      },
+      {
         "name": "WorkingTreeEntryCountMismatchError",
         "kind": "both"
       },
@@ -675,6 +719,10 @@
       },
       {
         "name": "WorkingTreeIdleState",
+        "kind": "type"
+      },
+      {
+        "name": "WorkingTreeLiveStatus",
         "kind": "type"
       },
       {
@@ -974,6 +1022,18 @@
     ],
     "./testing": [
       {
+        "name": "BRANCH_COMPARISON",
+        "kind": "value"
+      },
+      {
+        "name": "BRANCH_SUMMARY",
+        "kind": "value"
+      },
+      {
+        "name": "branchWith",
+        "kind": "value"
+      },
+      {
         "name": "ConformanceCache",
         "kind": "both"
       },
@@ -1015,6 +1075,10 @@
       },
       {
         "name": "IMPORT_RECORD",
+        "kind": "value"
+      },
+      {
+        "name": "liveStatusWith",
         "kind": "value"
       },
       {
@@ -1066,6 +1130,10 @@
         "kind": "value"
       },
       {
+        "name": "workingTreeBranchesConformanceSuite",
+        "kind": "value"
+      },
+      {
         "name": "workingTreeCaptureConformanceSuite",
         "kind": "value"
       },
@@ -1086,8 +1154,16 @@
         "kind": "type"
       },
       {
+        "name": "workingTreeImportToBranchConformanceSuite",
+        "kind": "value"
+      },
+      {
         "name": "WorkingTreeManagerStub",
         "kind": "type"
+      },
+      {
+        "name": "workingTreeShallowImportConformanceSuite",
+        "kind": "value"
       },
       {
         "name": "workingTreeSwitchWindowConformanceSuite",

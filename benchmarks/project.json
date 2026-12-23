@@ -75,6 +75,15 @@
         "command": "node --experimental-strip-types node/working-tree/working-tree.bench.ts"
       }
     },
+    "bench-import-to-branch": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["typecheck", "^build"],
+      "cache": false,
+      "options": {
+        "cwd": "benchmarks",
+        "command": "node --experimental-strip-types node/working-tree/import-to-branch.bench.ts"
+      }
+    },
     "bench-working-tree-ci": {
       "executor": "nx:run-commands",
       "dependsOn": ["typecheck", "^build"],

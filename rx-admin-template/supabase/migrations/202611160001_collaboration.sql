@@ -5,15 +5,34 @@ CREATE TABLE IF NOT EXISTS admin_private.workspaces (
   team_id text NOT NULL, app_id text NOT NULL, state jsonb NOT NULL,
   PRIMARY KEY (team_id, app_id), CHECK (jsonb_typeof(state) = 'object')
 );
-CREATE TABLE IF NOT EXISTS admin_private.memberships (
-  team_id text NOT NULL, app_id text NOT NULL, user_id text NOT NULL, can_read boolean NOT NULL,
-  PRIMARY KEY(team_id, app_id, user_id),
-  FOREIGN KEY(team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id)
-);
-CREATE TABLE IF NOT EXISTS public.admin_shared (
-  team_id text NOT NULL, app_id text NOT NULL, head text, records jsonb NOT NULL DEFAULT '{}',
-  PRIMARY KEY(team_id, app_id), FOREIGN KEY(team_id, app_id) REFERENCES admin_private.workspaces(team_id, app_id)
-);
+-- 工作区属于一个平台团队（ADMIN-US-290 阶段 M，M15）：团队行由初始化经 rx_team.ensure_team() 先建；删团队的最后一个工作区时
+-- 202611290001_team_grants.sql 的 team_cleanup() 删掉团队的邀请、成员与团队行。安装清单先装团队 SQL（rx_team.teams 已在），再装本文件。
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'admin_private.workspaces'::regclass AND conname = 'workspaces_team_fk') THEN
+    ALTER TABLE admin_private.workspaces
+      ADD CONSTRAINT workspaces_team_fk FOREIGN KEY (team_id) REFERENCES rx_team.teams(team_id);
+  END IF;
+END $$;
+-- 工作区是平台工作台的 Admin 一侧（ADMIN-US-290 阶段 C，构建计划 §3.2）：共享数据、提交、引用、PR、候选、审核与工作台的规则和 schema
+-- 存在 rx_team（团队 SQL 06、07），工作区行只留 Admin 自己的列（名称、初始化归属、配额覆盖值）。初始化在同一个事务里先经平台建出
+-- 工作台（rx_team.workbenches，主干 shared），再写工作区行；删工作区时 team_cleanup() 删掉这个分区的平台存储。
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'admin_private.workspaces'::regclass AND conname = 'workspaces_workbench_fk') THEN
+    ALTER TABLE admin_private.workspaces
+      ADD CONSTRAINT workspaces_workbench_fk FOREIGN KEY (team_id, app_id) REFERENCES rx_team.workbenches(team_id, app_id);
+  END IF;
+END $$;
+-- 成员表是兼容视图（ADMIN-US-290 阶段 M，D-42 第 3 项）：成员与邀请只经平台的 rx_team_* RPC 写进 rx_team.members，成员资格按团队
+-- 算——团队成员是这个团队每个工作区的成员（部署里一个团队只有一个工作区，D-25 第 1 项）。列与原来的成员表相同，读成员行的判定、
+-- 只读投影、授权函数与引擎照旧按它读，只读，不写。分支用量另在 admin_private.member_usage（202611170002）。
+-- 定义在读取判定 can_read() 之前：那是语言为 SQL 的函数，建出时就要解析它读的成员表。
+CREATE OR REPLACE VIEW admin_private.memberships WITH (security_barrier = true) AS
+  SELECT w.team_id, w.app_id, m.user_id, m.email, m.permissions, m.generation, m.active, m.can_read, m.seq
+  FROM rx_team.members m
+  JOIN admin_private.workspaces w ON w.team_id = m.team_id;
+-- 共享头自 ADMIN-US-290 阶段 C 起是平台的引用（rx_team.refs），这里不再建表。
 CREATE TABLE IF NOT EXISTS public.admin_audit (
   team_id text NOT NULL, app_id text NOT NULL, id text NOT NULL, actor_id text NOT NULL,
   action text NOT NULL, details jsonb NOT NULL, created_at timestamptz NOT NULL,
@@ -31,7 +50,7 @@ CREATE TABLE IF NOT EXISTS public.admin_workspace_versions (
 );
 -- 读取判定与授权函数 rx_caller_grants()、引擎的 authorize() 同口径（ADMIN-US-280）：成员启用、带 read、邮箱已验证。
 -- 邮箱验证读 GoTrue 维护的 auth.users.email_confirmed_at，用 plpgsql：函数体在调用时才解析，没有认证服务的临时库也能执行本迁移。
--- 读取判定的加固版本是每一处的唯一定义：本文件与之后定义或改写读取判定的迁移（202611170004 的 can_manage / can_read_topic、
+-- 读取判定的加固版本是每一处的唯一定义：本文件与之后定义或改写读取判定的迁移（202611170004 的 can_manage、
 -- admin_workspaces 的三处定义、202612080265 的审核收件箱）都直接写成加固后的版本，全量重跑到任何一个文件都不会换回只看成员行的版本；
 -- 202612130280 在末尾核对这一点。
 CREATE OR REPLACE FUNCTION admin_private.caller_verified()
@@ -54,16 +73,11 @@ GRANT EXECUTE ON FUNCTION admin_private.caller_verified() TO authenticated;
 GRANT EXECUTE ON FUNCTION admin_private.can_read(text, text) TO authenticated;
 REVOKE ALL ON ALL TABLES IN SCHEMA admin_private FROM PUBLIC, anon, authenticated;
 ALTER TABLE admin_private.workspaces ENABLE ROW LEVEL SECURITY;
-ALTER TABLE admin_private.memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_workspace_versions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.admin_shared ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_audit ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_changes ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.admin_shared, public.admin_audit, public.admin_changes, public.admin_workspace_versions FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.admin_shared, public.admin_audit, public.admin_changes, public.admin_workspace_versions TO authenticated;
-DROP POLICY IF EXISTS admin_shared_read ON public.admin_shared;
-CREATE POLICY admin_shared_read ON public.admin_shared FOR SELECT TO authenticated
-  USING (admin_private.can_read(team_id, app_id));
+REVOKE ALL ON public.admin_audit, public.admin_changes, public.admin_workspace_versions FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.admin_audit, public.admin_changes, public.admin_workspace_versions TO authenticated;
 -- 热表 admin_audit 的直读策略 admin_audit_read 自 ADMIN-US-259 起在 202612100259_audit_hot_read_policy.sql 里定义（成员资格之外排除订阅与标记通知已读）：
 -- 这里再建一遍只判成员资格的旧写法，整套重跑每次都会先回到它、倒序重跑则停在它。干净的库在那条迁移之前，表开着行级安全而没有策略，登录成员读不到任何行。
 DROP POLICY IF EXISTS admin_changes_read ON public.admin_changes;

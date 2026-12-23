@@ -64,7 +64,7 @@ export function personName(
   return fallback?.id === userId ? fallback.email : shortId(userId);
 }
 
-/** 服务端写合并版本的说明时加的固定英文前缀（`server/governance.ts` 的 `mergeMessage()`；服务端不改，界面去掉）。 */
+/** 服务端写合并版本的说明时加的固定英文前缀（`server/team-rules.ts` 的 `mergeMessage()`；服务端不改，界面去掉）。 */
 const mergePrefix = 'Merge ';
 
 /** 版本说明在界面上的呈现（ADMIN-US-230）。 */
@@ -109,9 +109,9 @@ export function versionLabel(
 }
 
 /**
- * 已知在主干上的版本的说明（ADMIN-US-275）：拉取摘要列的是本机主干镜像第一父链上的版本，它们都是合并进主干的版本
- * （C12：主干上的版本一律呈现为「合并：〈标题〉」，只标合并人）；交换记录不带合并预览标识，压缩合并版本的种类又是 `normal`，
- * 只能按位置认，不能按 {@link versionLabel} 的判定认。
+ * 已知在主干上的版本的说明（ADMIN-US-275）：审计里合并写下的版本与覆盖标注指向的主干版本，按出处就知道在主干上，不必再按
+ * {@link versionLabel} 的判定认（C12：主干上的版本一律呈现为「合并：〈标题〉」，只标合并人）。拉取摘要不用它：那里的版本带着下载的页
+ * 给出的合并预览标识，经 {@link versionLabel} 呈现。
  *
  * @param version - 版本的说明与作者
  * @param members - 成员列表（取显示名）

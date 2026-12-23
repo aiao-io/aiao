@@ -48,19 +48,17 @@ owner: jimmy
 - [x] 不切换 active 分支就能只读查看任一分支或可达提交的完整数据（[US-313](../stories/collaboration/US-313-read-only-checkout.md)，场景二）
 - [x] 多个标签页各自检出可写的分支（[US-314](../stories/collaboration/US-314-writable-worktrees.md)）；已交付不等于后台写入场景已立项
 
-Admin 同步工作台暴露的平台缺口（Admin [ADMIN-US-226](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 立项；标「价值待证」的留在立项池）：
+Admin 同步工作台暴露的平台缺口（Admin [ADMIN-US-226](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 立项；标「立项池」的尚未准入，撤回的见[撤回的故事](#撤回的故事)）：
 
-- [x] 切换分支进行中发起的写入不静默丢失、不串到别的分支（[US-323](../stories/collaboration/US-323-switch-branch-writes-never-lost.md)，本轮修复）
-- [ ] 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换（[US-332](../stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)，roadmap 批次 23）
-- [ ] 普通写入口带预期分支与记录基线，在落库的同一事务里核对，不符整笔拒绝、什么都不写（[US-333](../stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)；与 US-332 互不替代，是 Admin ADMIN-US-250 的发布前置）
+- [x] 切换分支进行中发起的写入不静默丢失、不串到别的分支（[US-323](../stories/collaboration/US-323-switch-branch-writes-never-lost.md)）
+- [x] 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换（[US-332](../stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md)）
+- [x] 普通写入口带预期分支与记录基线，在落库的同一事务里核对，不符整笔拒绝、什么都不写（[US-333](../stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md)；与 US-332 互不替代，是 Admin ADMIN-US-250 的发布前置）
 - [x] 工作树净变更超过单个提交的上限时整棵按序拆成几个提交，不引入选择性提交（[US-324](../stories/collaboration/US-324-oversized-working-tree-split-commits.md)）
-- [ ] 多标签页共用主检出位在 sqlite-wasm 主线程 + IndexedDB 上有浏览器级证据（[US-325](../stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md)）
-- [ ] 同一个库的多条连接在 sqlite-wasm 主线程 + IndexedDB 上争写锁时等待或串行（[US-241](../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md)）
-- [ ] 启用提交能力的库与全文搜索、派生索引的组合验收（[US-326](../stories/collaboration/US-326-working-tree-search-index-acceptance.md)，价值待证）
-- [ ] 启用提交能力的库的备份恢复组合验收（[US-327](../stories/collaboration/US-327-working-tree-backup-restore-acceptance.md)，价值待证）
-- [ ] 工作树状态随写入更新，一次读出全部分支的汇总（[US-330](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)）
-- [ ] 不挂上就能查检出位是否被别的标签页认领（[US-331](../stories/collaboration/US-331-checkout-claim-state-query.md)，价值待证）
-- [ ] 三端绑定包装建分支、删分支、对比分支与分支列表（[US-106](../stories/framework/US-106-tri-framework-branch-hooks.md)）
+- [x] 多标签页共用主检出位在 sqlite-wasm 主线程 + IndexedDB 上有浏览器级证据（[US-325](../stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md)）
+- [x] 同一个库的多条连接在 sqlite-wasm 主线程 + IndexedDB 上争写锁时等待或串行（[US-241](../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md)）
+- [ ] 启用提交能力的库与全文搜索、派生索引的组合验收（[US-326](../stories/collaboration/US-326-working-tree-search-index-acceptance.md)，立项池）
+- [x] 工作树状态随写入更新，一次读出全部分支的汇总（[US-330](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md)）
+- [x] 三端绑定包装建分支、删分支、对比分支与分支列表（[US-106](../stories/framework/US-106-tri-framework-branch-hooks.md)）
 
 ## 术语（与既有 Workspace 插件的命名冲突处置）
 
@@ -401,7 +399,7 @@ Repository 拿不到同事务的原子边界，也覆盖不了同步与撤销路
 | 14  | `bucketed-scope-cleanup.ts` | `removeBucketScopeInTransaction` | `executor.mergeChanges(…, true)`  | 87   | `remote_sync` | **必须产生**   |
 | 15  | `discard-command.ts`        | `rewriteProjectionToHead`        | `executor.mergeChanges(…, false)` | 139  | 工作树投影    | **不产生**     |
 | 16  | `restore-command.ts`        | `rewriteProjectionToTarget`      | `executor.mergeChanges(…, false)` | 415  | 工作树投影    | **不产生**     |
-| 17  | `import-command.ts`         | `applyImportedCommit`            | `executor.mergeChanges(…, false)` | 618  | 远端提交导入  | **不产生**     |
+| 17  | `import-command.ts`         | `applyImportedCommit`            | `executor.mergeChanges(…, false)` | 693  | 远端提交导入  | **不产生**     |
 
 同一文件里语义不同的两个策略分支（#5 / #6）各占一行，合并成一行会让其中一条策略失去登记；同理
 `pull-batch.ts`、`pull-repository.ts`、`bucketed-pull.ts` 与 `bucketed-scope-cleanup.ts` 是不同文件里的独立调用点，不得合并成一行。
@@ -720,17 +718,24 @@ raw 写路径，先补一条能证明身份的传递通道，判据见 `git show
 - [US-315 撤销子分支已继承的变更之后，切回父分支写错数据](../stories/collaboration/US-315-undo-inherited-change-switch-corruption.md) (High) — 撤销 / 重做停在子分支分叉点（修法 A）
 - [US-222 删分支之后按活查询列分支的地方不刷新：`log: false` 的实体删行派不出本地事件](../stories/adapter/US-222-unlogged-entity-delete-live-query.md) (Medium) — 关掉变更日志的实体删行之后直接派删除事件（修法 A）
 - [US-323 切换分支进行中发起的写入不静默丢失、不串到别的分支](../stories/collaboration/US-323-switch-branch-writes-never-lost.md) (High) — 增量在切换事务里核对、对不上按新增量重来；切换后的回填避让未保存修改。Admin ADMIN-US-226 缺口 1 阻塞的一半
-- [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](../stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md) (High) — 缺口 1 不阻塞的一半；批次 23 主线，做法已定：导入到非激活分支
+- [US-332 拉取不再切到主干镜像：远端提交导入到非激活分支，拉取全程不切换](../stories/collaboration/US-332-import-into-inactive-branch-or-branch-write-guard.md) (High) — 缺口 1 不阻塞的一半：导入到非激活分支
 - [US-333 写入前置条件：普通写入口带预期分支与记录基线，落库的同一事务里核对](../stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md) (High) — Admin ADMIN-US-226 缺口 24，ADMIN-US-250 的发布前置；表单一侧的冲突呈现是 US-547（归 epic-010），与 US-332 互不替代
 - [US-324 超限拆分：工作树的净变更超过单个提交的上限时，整棵工作树按序拆成几个提交](../stories/collaboration/US-324-oversized-working-tree-split-commits.md) (Medium)
-- [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](../stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md) (High) — 批次 23 主线；前置 US-323、US-241 均已交付
+- [US-325 多标签页共用主检出位的浏览器级证据：sqlite-wasm 主线程 + IndexedDB 上一方切分支、另一方持续保存](../stories/collaboration/US-325-multi-tab-main-checkout-browser-evidence.md) (High) — 前置 US-323、US-241
 - [US-241 sqlite-wasm 主线程 + IndexedDB 上同一个库的多条连接争写锁时等待或串行，不以 database is locked 失败](../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) (Medium) — US-314 的存储组合缺口
 - [US-249 sqlite-wasm 主线程 + IndexedDB 的锁等待超时之后，迟到的锁当场放掉，没拿到访问锁按忙处理](../stories/adapter/US-249-idb-lock-late-grant.md) (High) — US-241 之后的锁超时缺陷
-- [US-326 启用提交能力的库与全文搜索、派生索引插件的组合验收](../stories/collaboration/US-326-working-tree-search-index-acceptance.md) (Low) — 立项池，价值待证
-- [US-327 启用提交能力的库的备份与恢复组合验收](../stories/collaboration/US-327-working-tree-backup-restore-acceptance.md) (Low) — 立项池，价值待证
-- [US-330 工作树变更流与全部分支的汇总](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md) (High) — 批次 23 主线
-- [US-331 检出位认领状态的公开查询](../stories/collaboration/US-331-checkout-claim-state-query.md) (Low) — 立项池，价值待证
-- [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](../stories/framework/US-106-tri-framework-branch-hooks.md) (High) — 批次 23 主线
+- [US-326 启用提交能力的库与全文搜索、派生索引插件的组合验收](../stories/collaboration/US-326-working-tree-search-index-acceptance.md) (Low) — 立项池；Admin 已在用这个组合，平台套件未建
+- [US-330 工作树变更流与全部分支的汇总](../stories/collaboration/US-330-working-tree-change-stream-branch-summary.md) (High)
+- [US-106 三端绑定包装分支命令：建分支、删分支、对比分支与分支列表](../stories/framework/US-106-tri-framework-branch-hooks.md) (High)
+
+## 撤回的故事
+
+owner 2026-12-21 决定撤回两条并归档，编号不再复用，正文保留在 `requirements/archive/`：
+
+- [US-327 启用提交能力的库的备份与恢复组合验收](../archive/collaboration/US-327-working-tree-backup-restore-acceptance.md)：唯一的使用方 ADMIN-US-268 已收窄为导出与云端重建、不做文件恢复。重新立项的条件：出现要备份版本库的使用方。
+- [US-331 检出位认领状态的公开查询](../archive/collaboration/US-331-checkout-claim-state-query.md)：唯一的使用方 ADMIN-US-260 已撤回（Admin D-38）。重新立项的条件：有应用要列出工作树并标明「已在别的标签页打开」，且该场景通过本 Epic 的准入评审。
+
+重新立项时新开编号，不把归档文件移回 `stories/`。
 
 ## 性能预算的口径
 
@@ -1080,11 +1085,11 @@ Admin 的 [ADMIN-US-260](../../rx-admin-template/requirements/archive/collaborat
 Admin D-22 曾把它列为工作树的三项前置之一，另两项由 [ADMIN-US-226](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-226-tech-validation-platform-gap-stories.md) 的 V10 在浏览器里实测。
 ADMIN-US-260 已撤回并归档（[Admin D-38](../../rx-admin-template/requirements/decisions.md#d-38撤回受阻的五条故事并归档)），D-22 不再适用，这次评审不再发起；下表保留撤回时各项的结论。
 
-| 项                                      | 结论         | 依据                                                                                                                                                                                                  |
-| --------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 准入评审                                | **不再发起** | 没有进行；ADMIN-US-260 撤回后不再为 Admin 发起（Admin D-38）                                                                                                                                          |
-| sqlite-wasm 主线程 + IndexedDB 存储组合 | 场景复验通过 | V10 独立跑 6 次，两个页面各累计 120 轮且零次报锁。共用主检出位与超时回滚已通过 [US-241](../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 的验收。                                |
-| 可写检出位内导出并上传                  | 通过         | `exportCommits()` 导出的版本经 Admin 命令入口上传，服务端接受；可写检出位内导入（`not_main_checkout`）立为 [US-328](../stories/collaboration/US-328-import-commits-in-writable-checkout.md)，价值待证 |
+| 项                                      | 结论         | 依据                                                                                                                                                                                                    |
+| --------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 准入评审                                | **不再发起** | 没有进行；ADMIN-US-260 撤回后不再为 Admin 发起（Admin D-38）                                                                                                                                            |
+| sqlite-wasm 主线程 + IndexedDB 存储组合 | 场景复验通过 | V10 独立跑 6 次，两个页面各累计 120 轮且零次报锁。共用主检出位与超时回滚已通过 [US-241](../stories/adapter/US-241-sqlite-wasm-cross-connection-write-wait.md) 的验收。                                  |
+| 可写检出位内导出并上传                  | 通过         | `exportCommits()` 导出的版本经 Admin 命令入口上传，服务端接受；可写检出位内导入（`not_main_checkout`）不做，[US-328](../archive/collaboration/US-328-import-commits-in-writable-checkout.md) 已撤回归档 |
 
 Admin 不提供工作树，不出现任何工作树界面，分支管理（ADMIN-US-253、ADMIN-US-254）不受影响。US-241 已通过验收；可写检出位以后出现新的产品场景，按本 Epic 的准入条件另行评审。
 本节的评审只针对 Admin 这一个场景，不改变上表「明确不承诺」一列与「三类场景」里场景三的结论。

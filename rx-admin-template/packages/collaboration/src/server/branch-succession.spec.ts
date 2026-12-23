@@ -1,7 +1,8 @@
 /**
  * 接替登记（ADMIN-US-256 步骤一，AC#8 的全部服务端断言，AC#3、AC#5、AC#6 的服务端部分，契约 C09「接替」）：更新已推送、没有进行中变更请求的
  * 分支时，服务端在一条命令里登记接替关系并接受重放出的版本链——新分支以最新主干为起点，继承名称与所有者，原分支变为「已被接替」、只读留档。
- * 这里在内存引擎上跑完整的命令流程（加载、规划、预读、执行与写回）；并发裁决与唯一索引在 `repository.integration.spec.ts` 的真实 PostgreSQL 上。
+ * 这里在内存里的整套服务端上跑完整的命令流程：接替由引擎执行、经平台改指变更请求，推送、送审与合并等走平台的命令入口与常设扩展；并发裁决与
+ * 唯一索引在 `repository.integration.spec.ts` 的真实 PostgreSQL 上。
  */
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
@@ -15,9 +16,10 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 import { auditPr } from './engine.js';
-import { parseCommand } from './input.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { parseTeamCommand } from './input.js';
+import { MemoryWorkspace, seedMember, setMember } from './memory.testing.js';
 
 const person = (id: string): Identity => ({ id, email: `${id}@example.test`, verified: true });
 const admin = person('admin');
@@ -29,12 +31,15 @@ const viewer = person('viewer');
 let serial = 0;
 const fresh = (prefix: string) => `${prefix}-${++serial}`;
 const env = () => ({ now: 1000, id: () => fresh('generated') });
-const spaces = new WeakMap<Workspace, MemoryWorkspace>();
+const spaces = new WeakMap<Workspace, AdminTestStack | MemoryWorkspace>();
 const space = (state: Workspace) => spaces.get(state)!;
 
-/** 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核（主干可以一键合并前进）。 */
+/**
+ * 一个工作台：初始管理员之外，所有者、不是所有者的编辑者、审核者与只读成员各一名；主干保护缺省为无需审核（主干可以一键合并前进）。走平台的命令经平台的
+ * 命令入口与常设扩展，其余由引擎执行。
+ */
 async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace> {
-  const workspace = MemoryWorkspace.create(
+  const workspace = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema, protection },
     env()
   );
@@ -45,24 +50,14 @@ async function create(protection: 'none' | 'review' = 'none'): Promise<Workspace
     [reviewer, 'reviewer'],
     [viewer, 'viewer']
   ] as const;
-  for (const [member, role] of roles) {
-    const id = `invite-${member.id}`;
-    await act(
-      workspace.state,
-      {
-        type: 'invite',
-        id,
-        email: member.email,
-        permissions: rolePresets[role],
-        tokenHash: id,
-        expiresAt: 5000,
-        expectedVersion: 0
-      },
-      admin
-    );
-    await act(workspace.state, { type: 'accept_invite', id, tokenHash: id }, member);
-  }
+  for (const [member, role] of roles) seedMember(workspace.state, member, rolePresets[role]);
   return workspace.state;
+}
+/** 把一个工作台此刻的状态与历史交给只跑引擎的工作区：引擎的加载器读了什么、锁了什么只有它记。 */
+function engineOf(state: Workspace): MemoryWorkspace {
+  const workspace = new MemoryWorkspace(structuredClone(state), space(state).store);
+  spaces.set(workspace.state, workspace);
+  return workspace;
 }
 const act = (
   state: Workspace,
@@ -214,6 +209,22 @@ describe('接替已送审的分支（ADMIN-US-257 步骤一、步骤二的服务
     expect(state.reviews.filter(item => item.prId === 'pr')).toHaveLength(1);
     const [event] = audited(state, 'succeed');
     expect(auditPr(event, () => undefined)).toBe('pr');
+  });
+
+  it('改指的变更请求开着「通过后自动合并」时随接替清掉（同推送清掉自动合并；阶段 C 起改指经平台的 retargetTeamPull，它清掉自动合并，ADMIN-US-290 构建计划 §4.5）', async () => {
+    const state = await create('review');
+    await reviewed(state);
+    await act(state, { type: 'auto_merge', prId: 'pr', enabled: true, expectedRevision: state.prs.pr.revision });
+    expect(state.prs.pr.autoMerge).not.toBeNull();
+    await advanceReviewed(state, 'auto');
+    const revision = state.prs.pr.revision;
+    await act(state, succeed(state, { id: 'tiaojia-auto', taskId: 'tiaojia' }));
+    expect(state.prs.pr).toMatchObject({
+      taskId: 'tiaojia-auto',
+      revision: revision + 1,
+      candidateId: null,
+      autoMerge: null
+    });
   });
 
   it('AC#8：审核资格名单并入接替分支——移交来的分支更新之后，推送过版本的原所有者仍不能批准；作者在接替之后批准自己的变更请求被拒；被接替分支上已关闭的旧变更请求不能重新打开', async () => {
@@ -499,17 +510,7 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     );
     expect(successorsOf(state, 'tiaojia').map(task => task.id)).toEqual(['tiaojia-next']);
     expect(audited(state, 'succeed')).toHaveLength(1);
-    await act(
-      state,
-      {
-        type: 'member',
-        userId: owner.id,
-        permissions: ['read'],
-        active: true,
-        expectedGeneration: state.members[owner.id].generation
-      },
-      admin
-    );
+    setMember(state, owner.id, ['read']);
     expect((await refusal(act(state, command, owner, 'same-operation'))).code).toBe('forbidden');
   });
 
@@ -623,7 +624,7 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     };
     const accepted = await act(state, legacyCommand, owner, 'legacy-operation');
     expect(state.tasks.legacy.originBase).toBeNull();
-    const normalized = parseCommand({
+    const normalized = parseTeamCommand({
       ...legacyCommand,
       operationId: 'legacy-operation',
       commits: [JSON.parse(JSON.stringify(legacyCommit)) as unknown]
@@ -673,32 +674,6 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     expect(JSON.stringify(event.details)).not.toContain('category-tiaojia');
   });
 
-  it('退出时名下进行中的分支不计已被接替的分支（ADMIN-US-272 的口径）：更新过两次、没有合并只算接替到最后的一条；一键合并接替分支之后一条也不算，不写遗留通知', async () => {
-    const updated = await create();
-    await pushed(updated, 'tiaojia', '调价');
-    await advanceMain(updated, 'a');
-    await act(updated, succeed(updated, { id: 'tiaojia-2', taskId: 'tiaojia' }));
-    await advanceMain(updated, 'b');
-    await act(updated, succeed(updated, { id: 'tiaojia-3', taskId: 'tiaojia-2' }));
-    expect(await act(updated, { type: 'leave' })).toMatchObject({ branches: 1, requests: 0 });
-
-    const landed = await create();
-    await pushed(landed, 'tiaojia', '调价');
-    await advanceMain(landed, 'a');
-    const replay = await version(landed, 'replay', landed.head, category('tiaojia'));
-    await act(landed, succeed(landed, { id: 'tiaojia-next', taskId: 'tiaojia', commits: [replay] }));
-    await act(landed, {
-      type: 'merge_branch',
-      taskId: 'tiaojia-next',
-      title: '调价',
-      description: '',
-      expectedSource: 'replay'
-    });
-    const written = landed.notifications.length;
-    expect(await act(landed, { type: 'leave' })).toMatchObject({ branches: 0, requests: 0 });
-    expect(landed.notifications.slice(written).filter(notice => notice.kind === 'member-left')).toEqual([]);
-  });
-
   it('来源链深度上限对更新分支同样生效（默认做法，待产品确认）：更新 100 次的分支照常一键合并；第 101 次更新以 limit 拒绝、写明不能再更新，没有新分支、新版本与审计；来源链在取锁之前一次读完', async () => {
     const state = await create();
     await pushed(state, 'level-0', '调价');
@@ -706,7 +681,6 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
       await act(state, succeed(state, { id: `level-${level}`, taskId: `level-${level - 1}` }));
     const replay = await version(state, 'replay', state.head, category('tiaojia'));
     await act(state, succeed(state, { id: 'level-100', taskId: 'level-99', commits: [replay] }));
-    expect(space(state).lastCalls?.slice(0, 4)).toEqual(['governance', 'receipt', 'taskLineage', 'lockTaskPrs']);
     const audits = audited(state, 'succeed').length;
     const late = await version(state, 'too-deep', state.head, category('too-deep'));
     const error = await refusal(act(state, succeed(state, { id: 'level-101', taskId: 'level-100', commits: [late] })));
@@ -718,18 +692,16 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     expect(state.tasks['level-101']).toBeUndefined();
     expect(space(state).store.record('too-deep')).toBeUndefined();
     expect(audited(state, 'succeed')).toHaveLength(audits);
-    // 被接替分支不存在：只读了来源链、不取锁，以 not_found 拒绝
-    const ghost = {
+    // 被接替分支不存在：以 not_found 拒绝
+    const ghost = (at: Workspace) => ({
       type: 'succeed',
       id: 'ghost-next',
       taskId: 'ghost',
       expectedHead: 'x',
-      base: state.head,
+      base: at.head,
       commits: []
-    };
-    expect((await refusal(act(state, ghost))).code).toBe('not_found');
-    expect(space(state).lastCalls).toEqual(['governance', 'receipt', 'taskLineage']);
-    expect(space(state).lastLocked).toEqual([]);
+    });
+    expect((await refusal(act(state, ghost(state)))).code).toBe('not_found');
     // 更新到第 100 次的分支（100 条来源分支）没有超过上限：一键合并照常，主干前进并带上重放的改动
     const main = state.head;
     await act(state, {
@@ -741,6 +713,18 @@ describe('接替登记（ADMIN-US-256 步骤一）', () => {
     });
     expect(state.head).not.toBe(main);
     expect(await contentOf(state, state.head)).toMatchObject(category('tiaojia'));
+    // 来源链在取锁之前一次读完、分支不存在时不取锁（回执在取锁之后读）：核对的是引擎的加载器，接替是 Admin 自己的命令、不走平台的命令入口，
+    // 整套服务端不记它读了什么、锁了什么
+    const prepared = await create();
+    await pushed(prepared, 'level-0', '调价');
+    const workspace = engineOf(prepared);
+    const engine = workspace.state;
+    await act(engine, succeed(engine, { id: 'level-1', taskId: 'level-0' }));
+    expect(workspace.lastCalls?.slice(0, 4)).toEqual(['workbench', 'taskLineage', 'lockTeam', 'lockMembers']);
+    expect((await refusal(act(engine, ghost(engine)))).code).toBe('not_found');
+    expect(workspace.lastCalls).toEqual(['workbench', 'taskLineage', 'receipt']);
+    expect(workspace.lastLocked).toEqual([]);
+    expect(workspace.lastLockLog).toEqual([]);
   });
 
   it('退回修改沿接替关系延续（默认做法，待产品确认）：撤回 → 更新分支 → 在接替分支上一键合并，仍被原分支上未解除的退回修改拦下', async () => {

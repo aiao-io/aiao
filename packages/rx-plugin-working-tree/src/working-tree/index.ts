@@ -20,14 +20,20 @@ export * from './working-tree-patch-codec.js';
 // 而不是落在「大家都 import 同一个模块」上。判定本身仍要导出：一致性套件与后续插件侧的
 // 调用点都要叫得出 `judgeRawWrite` 的名字，而只能靠结论形状反推的判定等于没有契约。
 export * from './bulk-write-gate.js';
-// 从提交建分支（US-314 阶段 A）：只出结果类型。判定与查重是门面里那两笔受管事务的接缝，
+// 从提交建分支（US-314 阶段 A）：只出结果与选项类型。判定与查重是门面里那两笔受管事务的接缝，
 // 调用方拿到手也没有能安全使用它们的事务。
 export type {
   WorkingTreeBranchFromCommitCheck,
+  WorkingTreeBranchFromCommitOptions,
   WorkingTreeBranchFromCommitRejection,
   WorkingTreeCreateBranchFromCommitResult
 } from './branch-from-commit.js';
-export * from './capture-hook.js';
+// `writeUncapturedChangeRows` 是导入到非激活分支（US-332）与捕获运行时之间的包内接缝，不出公开面
+export {
+  WorkingTreeCaptureRuntime,
+  createWorkingTreeCaptureRuntime,
+  type WorkingTreeCaptureRuntimeOptions
+} from './capture-hook.js';
 export * from './capture-mount-points.js';
 export * from './capture-runtime.js';
 export * from './cold-replay.js';
@@ -52,8 +58,12 @@ export type {
   CommitImportBatchProblem,
   CommitImportEntityProblem,
   CommitImportOptions,
-  CommitImportResult
+  CommitImportResult,
+  CommitShallowBase,
+  CommitShallowImportOption
 } from './import-command.js';
+// 导入到非激活分支（US-332）：只出入参类型，命令体同 `importWorkingTreeCommits` 由门面调
+export type { CommitBranchImportOptions } from './import-to-branch-command.js';
 export * from './raw-write-judgment.js';
 // 恢复（US-307）：命令体与它的预检各占一个模块，两个都在公开面上。
 // 预检要导出，是因为 `RestoreIncompatibility` 是 `restore()` 失败出口的**载荷**——调用方不 import
@@ -88,8 +98,12 @@ export * from './switch-branch-options.js';
 // 一遍流水线。挑出来的两样是**契约载荷**：失败出口那个错误类与它的成因枚举——少一样，
 // 调用方就只能靠 `error.message` 认成因。
 export { BranchNotMaterializedError, type BranchNotMaterializedReason } from './branch-materialization.js';
+export type { WorkingTreeBranchSummary, WorkingTreeBranchSummaryEntry } from './branch-summary.js';
+export type { WorkingTreeEntityCount, WorkingTreeLiveStatus } from './live-status.js';
+export * from './status-feed.js';
 export * from './trusted-callsite-capture.js';
 export * from './versioned-domain.js';
+export * from './working-tree-branches.js';
 export * from './working-tree-commands.js';
 export * from './working-tree-commit-event.js';
 export * from './write-entry-matrix.js';

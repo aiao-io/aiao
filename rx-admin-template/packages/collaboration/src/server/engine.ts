@@ -1,4 +1,3 @@
-import type { RecordCheck } from '../checks.js';
 import { withFingerprint } from '../commit.js';
 import {
   demand,
@@ -13,17 +12,16 @@ import {
 } from '../model.js';
 import { stagesFor, type ProtectionLevel } from '../protection.js';
 import { quotaLimits } from '../quota-limits.js';
-import { canonical } from '../records.js';
 import { rolePresets } from '../roles.js';
 import { parseSchemaManifest } from '../schema.js';
+import type { AdminCommand } from '../team-commands/families.js';
+import { commandPrint } from '../team-commands/request.js';
 import { authorize, editTask, forkTask, taskFor } from './access.js';
-import { auditDetails, bootstrapDetails, isAudited, type AuditedCommand } from './audit-details.js';
-import { discussionCommand, discussionPlan, notify, notifyOutcome } from './discussion.js';
-import { approveMergeSteps, governanceCommand, governancePlan } from './governance.js';
-import { membershipCommand, stateReplay } from './membership.js';
+import { bootstrapDetails } from './audit-details.js';
+import { discussionCommand, discussionPlan } from './discussion.js';
 import { noEffects, noFacts, type Effects, type Facts, type Plan } from './plan.js';
-import { defaultQuota, notifyNearLimit } from './quota.js';
-import { schemaCommand, schemaPlan } from './schemas.js';
+import { defaultQuota } from './quota.js';
+import { settleAudit, settleNotices, type Settlement } from './settle.js';
 import { taskCommand, taskPlan } from './tasks.js';
 
 /** 共享分支根的提交消息：平台要求系统根节点的消息非空，界面不列出根。 */
@@ -48,7 +46,7 @@ export function rootCommit(env: Environment): Commit {
  * 新建工作区的初始状态与共享分支的根提交，仅由可信服务端部署命令调用，普通会话没有初始化入口。
  * 共享头的初值就是根（{@link rootCommit}）。同时登记 `schema` 作为第一个数据模式版本（清单重新解析一遍，只保留已知键），
  * 工作区的数据模式版本取清单的版本号。
- * 团队与应用标识不能含冒号：私有频道名 `collab:<团队>:<应用>` 以冒号分隔，含冒号会让两个工作区共用一个频道。
+ * 团队与应用标识不能含冒号：团队频道名 `rx:team:<团队>` 与失效通知里的 `app:<应用>` 标识以冒号分隔，含冒号会让两个工作台混在一起。
  * 第一版主干保护（修订 1）由初始档经 {@link stagesFor} 展开（ADMIN-US-243 AC#14，契约 C12「默认值」）：不指定时为需要审核，
  * 可以指定为无需审核；多级审批没有规范形态，初始化之后由管理员在「主干保护」页配置。它不经 `policy` 命令，所以不多出修订、
  * 审计与通知，审计里只有初始化一条（详情记下初始档）。
@@ -88,7 +86,6 @@ export function bootstrap(
     tasks: {},
     prs: {},
     candidates: {},
-    invitations: {},
     reviews: [],
     threads: {},
     notifications: [],
@@ -113,23 +110,16 @@ export function bootstrap(
   return { state, root };
 }
 
-/**
- * 受邀人发出的命令（接受与拒绝邀请）：发起人还不是成员，免去「先有查看权」的检查；身份、令牌与邮箱匹配由命令自己核对
- * （`membership.ts`），命令入口另在进入引擎之前向认证服务确认邮箱（`handler.ts`）。
- */
-const fromInvitee = (command: Command) => command.type === 'accept_invite' || command.type === 'decline_invite';
-
-/** 命令的执行结果：返回给调用方的 `result`，以及除工作区状态变化之外要落到存储的 `effects`（新提交、共享记录改动、合并变更日志）。 */
+/** 命令的执行结果：返回给调用方的 `result`，以及除工作区状态变化之外要落到存储的 `effects`（新提交与配额的上限）。 */
 export interface Outcome {
   result: Record<string, unknown>;
   effects: Effects;
 }
 /**
- * 部署入口注入引擎的扩展：`checks` 是特殊业务检查（见 `checks.ts` 的 {@link RecordCheck}），默认没有；`quota` 是部署级的配额设置
- * （ADMIN-US-248，命令入口启动时从环境读取，`config.ts` 的 `quotaSettings()`），缺省为部署手册的默认值。
+ * 部署入口给引擎的设置：`quota` 是部署级的配额设置（ADMIN-US-248，命令入口启动时从环境读取，`config.ts` 的 `quotaSettings()`），缺省为
+ * 部署手册的默认值。
  */
 export interface EngineOptions {
-  checks?: RecordCheck;
   quota?: QuotaSettings;
 }
 
@@ -137,88 +127,60 @@ export interface EngineOptions {
  * 命令需要预加载哪些提交与记录数据：先做与 {@link execute} 相同的授权与状态校验，通过后按命令类型声明所需数据。
  * 已有回执的重试不需要任何数据；校验不通过时抛出与 {@link execute} 相同的错误，不会白白读取数据。
  */
-export function plan(state: Workspace, user: Identity, command: Command): Plan {
+export function plan(state: Workspace, user: Identity, command: AdminCommand): Plan {
   demand(user.verified, 'forbidden', '需要已验证的用户身份');
-  if (!fromInvitee(command) && !byDeployment(user, command)) authorize(state, user, 'read');
+  authorize(state, user, 'read');
   if (state.receipts[command.operationId]) return { type: 'none' };
-  return (
-    taskPlan(state, user, command) ??
-    governancePlan(state, user, command) ??
-    schemaPlan(state, user, command) ??
-    discussionPlan(state, user, command) ?? { type: 'none' }
-  );
+  return taskPlan(state, user, command) ?? discussionPlan(state, user, command) ?? { type: 'none' };
 }
 
 /**
  * 在副本上执行；任一步拒绝均保持输入状态原样。持久化层负责事务锁与原子提交，并把返回的 `effects` 写入存储。
  * `facts` 是仓储按 {@link plan} 预加载的数据，引擎只读它；不需要数据的命令可以省略。
- * `options` 是部署入口注入的扩展（特殊业务检查），默认没有。
+ * `options` 是部署级的设置（配额）。
  */
 export function execute(
   state: Workspace,
   user: Identity,
-  command: Command,
+  command: AdminCommand,
   env: Environment,
   facts: Facts = noFacts,
   options: EngineOptions = {}
 ): Outcome {
   demand(user.verified, 'forbidden', '需要已验证的用户身份');
   const effects = noEffects();
-  const run = { facts, effects, checks: options.checks, quota: options.quota ?? defaultQuota };
-  if (!fromInvitee(command) && !byDeployment(user, command)) authorize(state, user, 'read');
+  const run = { facts, effects, quota: options.quota ?? defaultQuota };
   const previous = state.receipts[command.operationId];
-  if (previous) return { result: receipt(state, user, command, previous), effects };
+  if (previous) return { result: replayReceipt(state, user, command, previous), effects };
+  authorize(state, user, 'read');
   const next = structuredClone(state);
   const written = next.notifications.length;
-  const result =
-    membershipCommand(next, user, command, env) ??
-    taskCommand(next, user, command, env, run) ??
-    governanceCommand(next, user, command, env, run) ??
-    schemaCommand(next, user, command, run) ??
-    discussionCommand(next, user, command, env, run);
+  const result = taskCommand(next, user, command, env, run) ?? discussionCommand(next, user, command, env, run);
   demand(result, 'invalid', '不支持的操作');
-  // 状态重放是纯读：副本不提交，不追加审计与回执、不推进修订号（RV-01a23558153a7b788b7716c64697eb6b）
-  if (stateReplay(result)) return { result: structuredClone(result), effects };
-  const noticed = noticePr(command);
-  // 审核结论与合并的结果：审核者加进订阅者，退回修改与合并给作者与来源分支所有者写具体类别（ADMIN-US-263 AC#8），先于下面的去重
-  notifyOutcome(next, user.id, command, result, env);
-  // 同一事件对同一人只写一条（ADMIN-US-262）：命令里已按类别收到通知的成员不再收订阅者的通用通知
-  const specific = new Set(next.notifications.slice(written).map(notice => notice.userId));
-  if (noticed !== null) notify(next, user.id, noticed, null, env, specific);
-  // 用量越过 80% 时给持有 manage 的成员写「用量接近上限」（ADMIN-US-248 AC#4），含操作者本人；说的是工作台的状态，不参与上面的去重。
-  // PostgreSQL 写回不用这里按事务内读到的值算出的通知，按版本行累加语句带回的前后值重新判定（`pg-workspace.ts`），并发越线时只发一次
-  notifyNearLimit(next, state.usage, run.quota, env);
+  settle({ next, written, usage: state.usage, user, command, result, env, quota: run.quota });
   effects.limits = quotaLimits(next, run.quota);
-  // 订阅与标记通知已读不写审计（ADMIN-US-259）：回执、修订号与通知照常。详情按命令的白名单收录，快照从执行之后的局部状态算出
-  if (isAudited(command))
-    for (const [step, outcome] of auditedSteps(next, command, result))
-      next.audit.push({
-        id: env.id(),
-        actorId: user.id,
-        action: step.type,
-        operationId: command.operationId,
-        at: env.now,
-        details: auditDetails(next, user, step, outcome)
-      });
-  next.receipts[command.operationId] = {
-    operationId: command.operationId,
-    actorId: user.id,
-    fingerprint: requestFingerprint(command),
-    value: structuredClone(result),
-    at: env.now
-  };
-  next.revision++;
   Object.assign(state, next);
   return { result: structuredClone(result), effects };
 }
 /**
- * 给订阅者写通用通知的命令所属的变更请求：审核结论、合并、改状态与送审（送审即改为待审核，与 `pr_state` 同样通知；新建时只有作者
- * 订阅，作者本人不收）。其余命令不写，为 null。送审、重新打开与再次推送另按类别写被请求审核、被请求合并与有新版本
- * （ADMIN-US-262 步骤三，`discussion.ts`），收到了类别通知的人不再收这一条。
+ * 一条改变状态的命令执行之后的收尾（引擎与数据模式的部署登记共用）：在 `next` 上依次写审核结论与
+ * 合并的类别通知（审核者加进订阅者），订阅者的通用通知（已按类别收到通知的人不再收），用量越过 80% 的「用量接近上限」，按白名单写审计
+ * （这些在 `settle.ts`，平台扩展的收尾也用），记下回执，修订号加一。
+ *
+ * @param input - 见 {@link Settlement}
  */
-function noticePr(command: Command): string | null {
-  if (prNoticed.includes(command.type)) return (command as { prId: string }).prId;
-  return command.type === 'submit' ? command.id : null;
+export function settle(input: Settlement): void {
+  const { next, user, command, result, env } = input;
+  settleNotices(input);
+  settleAudit(input);
+  next.receipts[command.operationId] = {
+    operationId: command.operationId,
+    actorId: user.id,
+    fingerprint: commandPrint(command),
+    value: structuredClone(result),
+    at: env.now
+  };
+  next.revision++;
 }
 /**
  * 部署身份登记数据模式（ADMIN-US-246 步骤三）：部署身份不是成员，不按查看权核对；它只能发 `schema` 命令，别的命令照常要成员的查看权。
@@ -226,72 +188,31 @@ function noticePr(command: Command): string | null {
 function byDeployment(user: Identity, command: Command): boolean {
   return !!user.deploy && command.type === 'schema';
 }
-/** 给订阅者写通用通知、带 `prId` 的命令：审核结论、合并、改状态、批准并合并与自动合并的开关（ADMIN-US-263）。 */
-const prNoticed: readonly Command['type'][] = ['review', 'merge', 'pr_state', 'approve_merge', 'auto_merge'];
-type Audited = Extract<Command, { type: AuditedCommand }>;
 /**
- * 一条命令写下的审计事件：多数命令一条。批准并合并写两条——动作仍是 `review` 与 `merge`，带同一个幂等键，各按自己的白名单从同一份结果里取
- * 字段（ADMIN-US-263 AC#5）；批准时触发了自动合并的同样另写一条 `merge`，结果取 `autoMerged`（合并人是开启者，`trigger` 为 `auto_merge`，
- * AC#6）。操作者都是发出命令的人。
+ * 按回执重放（引擎与数据模式的部署登记共用）：回执只给仍有查看权的成员（部署身份登记数据模式除外），同一操作者、同一请求指纹才原样交回，
+ * 否则 `idempotency`；接替登记另核对此刻仍可编辑被接替的分支，另存核对此刻仍可另存。
+ *
+ * @param state - 局部状态（另存与接替登记要读到分支）
+ * @param user - 调用者
+ * @param command - 命令
+ * @param previous - 这个操作 ID 的回执
+ * @returns 回执里存下的结果（副本）
  */
-function auditedSteps(
+export function replayReceipt(
   state: Workspace,
-  command: Audited,
-  result: Record<string, unknown>
-): [Audited, Record<string, unknown>][] {
-  if (command.type === 'approve_merge') {
-    const { review, merge } = approveMergeSteps(command);
-    return [
-      [review, result],
-      [merge, result]
-    ];
-  }
-  const merged = command.type === 'review' ? result['autoMerged'] : undefined;
-  if (command.type !== 'review' || typeof merged !== 'object' || merged === null) return [[command, result]];
-  const outcome = merged as Record<string, unknown>;
-  const candidate = state.candidates[String(outcome['candidateId'])];
-  const merge: Audited = {
-    type: 'merge',
-    operationId: command.operationId,
-    prId: command.prId,
-    candidateId: candidate.id,
-    expectedSource: candidate.source,
-    expectedTarget: candidate.target
-  };
-  return [
-    [command, result],
-    [merge, outcome]
-  ];
-}
-function receipt(state: Workspace, user: Identity, command: Command, previous: Workspace['receipts'][string]) {
-  // 拒绝邀请的人不是成员：重放只核对操作者与请求指纹，不要求查看权；其余命令的回执只给仍有查看权的成员。退出工作台（ADMIN-US-272）
-  // 成功之后调用者已不是成员，同一幂等键重发在入口的查看权检查上就以 forbidden 拒绝：客户端对退出的结果不确定按成员投影判定，不读回执
-  if (command.type !== 'decline_invite' && !byDeployment(user, command)) authorize(state, user, 'read');
+  user: Identity,
+  command: Command,
+  previous: Workspace['receipts'][string]
+) {
+  if (!byDeployment(user, command)) authorize(state, user, 'read');
   demand(
-    previous.actorId === user.id && previous.fingerprint === requestFingerprint(command),
+    previous.actorId === user.id && previous.fingerprint === commandPrint(command),
     'idempotency',
     '幂等键已绑定其他请求或参数'
   );
   if (command.type === 'fork') forkTask(state, user, taskFor(state, command.taskId));
-  if (command.type === 'upload' || command.type === 'succeed') editTask(state, user, taskFor(state, command.taskId));
+  if (command.type === 'succeed') editTask(state, user, taskFor(state, command.taskId));
   return structuredClone(previous.value);
-}
-/**
- * 请求指纹：回执用它拒绝「换参数复用同一幂等键」。上传、分叉与接替登记的提交内容可能很大，且每个提交已带核验过的内容指纹，
- * 所以只取提交 ID 与内容指纹，回执体积不随提交内容增长；其余命令用规范化后的整个命令。上传的登记信息没有声明原起点时
- * （null 或不带，ADMIN-US-256）指纹里不含这一项：两种写法是同一个请求，与声明原起点之前写下的回执也相同。
- */
-function requestFingerprint(command: Command): string {
-  if (command.type !== 'upload' && command.type !== 'fork' && command.type !== 'succeed') return canonical(command);
-  const commits = command.commits.map(({ commitId, contentFingerprint }) => ({ commitId, contentFingerprint }));
-  if (command.type !== 'upload') return canonical({ ...command, commits });
-  return canonical({ ...command, commits, register: registrationPrint(command.register) });
-}
-/** 登记信息的指纹形态：没有声明原起点（null 或不带）时去掉这一项。 */
-function registrationPrint(register: Extract<Command, { type: 'upload' }>['register']) {
-  if (register === null) return null;
-  const { originBase, ...rest } = register;
-  return originBase === null || originBase === undefined ? rest : register;
 }
 const threadActions = ['thread', 'reply', 'resolve_thread', 'edit_comment'];
 const text = (value: unknown) => (typeof value === 'string' ? value : null);

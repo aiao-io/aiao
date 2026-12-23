@@ -272,6 +272,12 @@
     "deploy-test": {
       "executor": "nx:run-commands",
       "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["admin-collaboration"],
+          "target": "build-server"
+        }
+      ],
       "options": {
         "cwd": "rx-admin-template",
         "command": "node --test deploy/scripts/*.spec.mjs"
@@ -283,7 +289,13 @@
       "options": {
         "cwd": "rx-admin-template",
         "command": "node scripts/dev/check-ports.mjs"
-      }
+      },
+      "dependsOn": [
+        {
+          "projects": ["supabase-dev"],
+          "target": "build"
+        }
+      ]
     },
     "dev-stack": {
       "executor": "nx:run-commands",
@@ -376,6 +388,10 @@
         {
           "projects": ["admin-collaboration"],
           "target": "build-server"
+        },
+        {
+          "projects": ["supabase-dev"],
+          "target": "build"
         }
       ]
     },

@@ -190,6 +190,7 @@ function createHarness(entities: unknown[] = []): Harness {
 function createPullResult(pulled: number) {
   return {
     pulled,
+    pulledRecords: pulled,
     compacted: 0,
     applied: pulled,
     hasMore: false,

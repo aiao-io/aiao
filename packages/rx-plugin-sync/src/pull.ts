@@ -329,6 +329,7 @@ async function pullFilterRepositories(
 /** 把一个仓库的拉取进度就地累加进聚合结果（不含 failures）。 */
 function accumulatePullProgress(aggregated: PullResult, result: PullRepositoryResult): void {
   aggregated.pulled += result.pulled;
+  aggregated.pulledRecords += result.pulledRecords;
   aggregated.compacted += result.compacted;
   aggregated.applied += result.applied;
   aggregated.conflictsResolved += result.conflictsResolved;
@@ -358,6 +359,7 @@ async function pullWithBulkSync(sm: SyncManager, options: PullOptions): Promise<
 
   const aggregated: PullResult = {
     pulled: 0,
+    pulledRecords: 0,
     compacted: 0,
     applied: 0,
     hasMore: false,
@@ -374,6 +376,7 @@ async function pullWithBulkSync(sm: SyncManager, options: PullOptions): Promise<
     const pullResult = result.result?.pullResult;
     if (pullResult) {
       aggregated.pulled += pullResult.pulled;
+      aggregated.pulledRecords += pullResult.pulledRecords;
       aggregated.compacted += pullResult.compacted;
       aggregated.applied += pullResult.applied;
       aggregated.conflictsResolved += pullResult.conflictsResolved;

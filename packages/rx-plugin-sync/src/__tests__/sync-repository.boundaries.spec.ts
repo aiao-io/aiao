@@ -25,12 +25,10 @@ type PushRepository = (
   entity: string,
   options?: object
 ) => Promise<PushRepositoryResult>;
-type GetSyncType = () => RepositorySyncType;
 
 const mocks = vi.hoisted(() => ({
   pullRepository: vi.fn<PullRepository>(),
-  pushRepository: vi.fn<PushRepository>(),
-  getSyncType: vi.fn<GetSyncType>()
+  pushRepository: vi.fn<PushRepository>()
 }));
 
 vi.mock('../pull-repository.js', async importOriginal => ({
@@ -46,14 +44,6 @@ vi.mock('../push-repository.js', async importOriginal => ({
   pushRepository: mocks.pushRepository
 }));
 
-// `getSyncType` 随 `sync-contract/` 留在了核心（US-025 阶段 C），而 `sync-repository.ts`
-// 是从包根导入它的 —— 于是替身只能挂在包根上。铺开原模块再覆盖这一个符号，
-// 其余导出（事件类、`AiaoRxError`……）保持同一份引用，`instanceof` 断言不受影响。
-vi.mock('@aiao/rx', async importOriginal => ({
-  ...(await importOriginal<typeof import('@aiao/rx')>()),
-  getSyncType: mocks.getSyncType
-}));
-
 class SyncEntity {}
 
 Object.assign(SyncEntity, {
@@ -67,6 +57,7 @@ const repository = { namespace: 'public', entity: 'SyncEntity' };
 const createPullResult = (): PullRepositoryResult => ({
   repository,
   pulled: 2,
+  pulledRecords: 2,
   compacted: 1,
   applied: 1,
   hasMore: false,
@@ -86,12 +77,20 @@ const createPushResult = (): PushRepositoryResult => ({
   failures: []
 });
 
+/**
+ * 本用例要的同步类型：经实例的同步解析器交给真实的 `getSyncType`，不在模块层替换它。
+ * 浏览器模式下整模块替换 `@aiao/rx` 偶尔落空（CI 一例：替身没生效、真实判定得到 'none'），换成这条注入口。
+ */
+let currentSyncType: RepositorySyncType = 'full';
+
 const createSyncManager = (entities: EntityType[] = [SyncEntity]) => {
   const dispatchEvent =
     vi.fn<(event: RepositorySyncBeginEvent | RepositorySyncCompleteEvent | RepositorySyncErrorEvent) => void>();
+  const entitySync = { resolve: () => undefined, resolveType: () => currentSyncType };
   const vm = {
     rx: {
       config: { entities },
+      entitySync,
       dispatchEvent
     }
   } as unknown as SyncManager;
@@ -102,7 +101,7 @@ const createSyncManager = (entities: EntityType[] = [SyncEntity]) => {
 describe('syncRepository runtime boundaries', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getSyncType.mockReturnValue('full');
+    currentSyncType = 'full';
     mocks.pullRepository.mockResolvedValue(createPullResult());
     mocks.pushRepository.mockResolvedValue(createPushResult());
   });
@@ -126,7 +125,7 @@ describe('syncRepository runtime boundaries', () => {
   // 于是私有本地数据会进入推送队列，对外泄露。没有 remote adapter 时推送本就无意义。
   it('never pushes a local-only repository', async () => {
     const { vm } = createSyncManager();
-    mocks.getSyncType.mockReturnValue('local');
+    currentSyncType = 'local';
 
     const result = await syncRepository(vm, 'public', 'SyncEntity');
 
@@ -136,7 +135,7 @@ describe('syncRepository runtime boundaries', () => {
 
   it('never pushes a local-only repository even when direction is explicitly push', async () => {
     const { vm } = createSyncManager();
-    mocks.getSyncType.mockReturnValue('local');
+    currentSyncType = 'local';
 
     const result = await syncRepository(vm, 'public', 'SyncEntity', { direction: 'push' });
 
@@ -146,7 +145,7 @@ describe('syncRepository runtime boundaries', () => {
 
   it.each(['full', 'filter'] as const)('still pushes %s repositories', async syncType => {
     const { vm } = createSyncManager();
-    mocks.getSyncType.mockReturnValue(syncType);
+    currentSyncType = syncType;
 
     await syncRepository(vm, 'public', 'SyncEntity');
 
@@ -155,7 +154,7 @@ describe('syncRepository runtime boundaries', () => {
 
   it('rejects repositories whose effective sync type is none', async () => {
     const { dispatchEvent, vm } = createSyncManager();
-    mocks.getSyncType.mockReturnValue('none');
+    currentSyncType = 'none';
 
     await expect(syncRepository(vm, 'public', 'SyncEntity')).rejects.toThrow("syncType is 'none'");
 
@@ -204,7 +203,7 @@ describe('syncRepository runtime boundaries', () => {
 
   it('runs both directions for filter sync', async () => {
     const { vm } = createSyncManager();
-    mocks.getSyncType.mockReturnValue('filter');
+    currentSyncType = 'filter';
 
     await syncRepository(vm, 'public', 'SyncEntity', { direction: 'sync' });
 

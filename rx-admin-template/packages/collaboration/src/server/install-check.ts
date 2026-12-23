@@ -1,18 +1,30 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { roleIds, rolePresets } from '../roles.js';
 import type { InstallConnection } from './install.js';
 
 /**
- * 安装集核对（ADMIN-US-281 AC#2、AC#5、AC#6、AC#9），取代原来「public 里 AiaoRX 的对象只有授权函数」的核对。
+ * 安装集核对（ADMIN-US-281 AC#2、AC#5、AC#6、AC#9，ADMIN-US-290 AC#1），取代原来「public 里 AiaoRX 的对象只有授权函数」的核对。
  *
- * 把库里的 `public` 与登记的基线（`supabase/install-baseline.json`，由一次干净的安装生成）逐项比对：
+ * 把库里的 `public` 与团队 SQL 的 `rx_team` 模式同登记的基线（`supabase/install-baseline.json`，由一次干净的安装生成）逐项比对
+ * （`public` 的对象照旧不带模式名，`rx_team` 的对象带 `rx_team.` 前缀）：
  * - 平台对象齐全、没有多出来的表与函数（测试夹具、demo 的 SQL 都会多出对象）；
  * - 授权函数 `rx_caller_grants()`、分区函数 `rx_caller_buckets()` 与变更历史的编辑判定 `rx_caller_can_edit()` 是产品迁移的版本；
- * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；
+ * - 访客、登录账号与专用角色能执行的函数、对每张表与视图的权限与基线一致；客户端能执行的 `public.rx_team_*` 函数恰好是允许名单
+ *   （{@link clientTeamFunctions}，阶段 M 开放的六个成员与邀请命令加四个读取函数），多出来的、访客也能执行的、缺了的逐个报出；
+ * - 成员命令的守卫（ADMIN-US-290 阶段 M）：Admin 挂在平台成员表与邀请表上的五个触发器（{@link adminTeamTriggers}）与平台的邀请组合
+ *   触发器（{@link platformTeamTriggers}）对普通会话生效，定义（时机、事件、WHEN 条件）与调用的函数的定义摘要是基线 `memberGuards` 一节
+ *   的那一份（{@link compareTeamGuardTriggers}），访客与登录账号碰不到 `rx_team` 模式与它的表（{@link teamClientAccessSql}），
+ *   有工作区的团队在团队行上存着 Admin 的成员规则（最后一名管理员持有六项权限、邀请只能授予五个角色预设）；成员命令开着而守卫有偏差时
+ *   另报一条「成员命令开着却没有 Admin 的守卫」；
+ * - 存储在 `rx_team`（ADMIN-US-290 阶段 C 的 AC#12）：退役的 Admin 表一张都不在，Admin 的表引用平台存储的外键齐全，`rx_team.records` 上
+ *   目录的两个触发器对普通会话生效，Admin 工作台的每个 PR 都有 `pull_meta`（{@link compareTeamStorage}）；
  * - 每张表与视图上的触发器（含产品挂在平台日志表上的 `admin_reject_branch_log`、`admin_guard_pushed_log`）在、生效、调用的函数
  *   与触发时机不变；
  * - 每张表的行级安全开关与策略（含 Realtime 消息表上的频道策略）与基线一致；
+ * - 安装集建的两个角色（ADMIN-US-290）：协作专用角色与平台命令入口的角色在、继承与绕过行级安全的属性不变，专用角色经继承的
+ *   成员资格加入平台命令入口的角色（登录权由部署步骤设置，不核对）；
  * - 种子数据（AC#2）：平台登记表 `rx_sync_entity` 里的同步登记与基线一致，多出来的登记（测试夹具与 demo 的 SQL 登记的实体）
  *   逐个报出；没被安装集登记的实体在平台日志表与变更历史表里留下的行（demo 的种子数据经同步触发器写进去的）逐表、逐实体报出行数。
  *   夹具与 demo 的表删掉之后这些行仍在平台的系统表里，所以单独核对。这一类偏差以 `seed ` 开头。
@@ -22,14 +34,291 @@ import type { InstallConnection } from './install.js';
  * 带 `ADMIN_UPDATE_INSTALL_BASELINE=1` 运行），评审时逐行看差异。
  */
 
-/** 核对的角色：访客、登录账号与协作专用角色。 */
-export const checkedRoles = Object.freeze(['anon', 'authenticated', 'admin_collaboration']);
+/** 核对权限的角色：访客、登录账号、协作专用角色与平台命令入口的角色（ADMIN-US-290：团队 SQL 06 建的 `rx_team_commands`）。 */
+export const checkedRoles = Object.freeze(['anon', 'authenticated', 'admin_collaboration', 'rx_team_commands']);
+/** 安装集自己建的角色：核对它们在不在、属性与成员资格（访客与登录账号由 Supabase 建，成员关系随服务变化，不核对）。 */
+export const installRoles = Object.freeze(['admin_collaboration', 'rx_team_commands']);
+/** 核对的模式：`public` 与团队 SQL 的 `rx_team`。 */
+const checkedSchemas = Object.freeze(['public', 'rx_team']);
+/** 模式里对象的键：`public` 的照旧不带模式名，其余带 `<模式>.` 前缀（`n` 是 pg_namespace 的别名）。 */
+const schemaPrefix = "CASE WHEN n.nspname = 'public' THEN '' ELSE n.nspname || '.' END";
+const schemaList = checkedSchemas.map(schema => `'${schema}'`).join(', ');
 /** 产品迁移覆盖的平台函数：核对它们的定义是产品的版本（授权函数、分区函数与变更历史的编辑判定）。 */
 export const productOverrides = Object.freeze([
   'rx_caller_grants()',
   'rx_caller_buckets()',
   'rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)'
 ]);
+
+/**
+ * 阶段 M 开放的平台成员与邀请命令（ADMIN-US-290 阶段 M）：团队 SQL 03、04 把它们授给 authenticated，客户端直接调用（成员与邀请只经它们
+ * 写），Admin 的规则由团队行上的成员规则（初始化时经 `rx_team.set_member_rules()` 写下）与挂在平台成员表、邀请表上的触发器
+ * （{@link adminTeamTriggers}）在 RPC 自己的事务里成立。签名带参数名，平台改了参数名或类型时安装与核对都按「多出来、缺了」报出。
+ */
+export const openTeamCommands = Object.freeze([
+  'rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)',
+  'rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer)',
+  'rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text)',
+  'rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text)',
+  'rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)',
+  'rx_team_leave(p_team_id text)'
+]);
+/**
+ * 客户端（访客与登录账号）能执行的 `public.rx_team_*` 函数的允许名单（ADMIN-US-290 阶段 M，失败关闭）：{@link openTeamCommands} 加上阶段 A
+ * 起照旧开放的四个读取函数（邀请预览、成员列表、邀请列表与提交分页），都只给登录账号。团队 SQL 每个文件在自己的事务里提交之前，安装
+ * 步骤核对实际生效的执行权恰好是这一份（`install.ts` 的 `teamClientGuardSql`），安装集核对同样逐个报出（{@link compareTeamClientFunctions}）：
+ * 平台新加一个客户端能调的团队函数、给访客授了执行权、改了签名，Admin 都要先看过再加进来。
+ */
+export const clientTeamFunctions = Object.freeze([
+  ...openTeamCommands,
+  'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)',
+  'rx_team_members(p_team_id text)',
+  'rx_team_invitations(p_team_id text)',
+  'rx_team_commit_page(p_team_id text, p_app_id text, p_ref text, p_after text, p_limit integer)'
+]);
+
+/** 团队 SQL 在 `public` 里建出或改动、客户端能访问的一个对象：函数（带参数名的签名）或表、视图、序列（名称），与客户端应有的权限。 */
+export interface ClientPublicObject {
+  readonly kind: 'function' | 'relation';
+  readonly name: string;
+  /** 访客与登录账号实际生效的权限，写成 `anon [EXECUTE], authenticated [EXECUTE]`（谁都没有的角色不写）。 */
+  readonly clients: string;
+}
+/**
+ * 团队 SQL 在 `public` 里建出或改动、客户端（访客与登录账号）能执行或读写的对象的允许名单（ADMIN-US-290 阶段 M 复核，失败关闭）：名字以
+ * `rx_team_` 开头的函数由 {@link clientTeamFunctions} 管，此外只有 02 的作用域函数（授权函数之上按权限取作用域键，RLS 与读取函数都用它，
+ * 访客与登录账号都能执行）与 06 的只读投影 `rx_team_refs`（只给登录账号读）。安装在每个团队 SQL 文件的事务里、提交之前，把这个文件建出或
+ * 改动（与事务开头的快照比）的、客户端能访问的对象逐个对照这一份，不在名单里或客户端的权限与名单不同时这个文件回滚（`install.ts` 的
+ * `teamClientGuardSql`）；Supabase 的默认权限让 `public` 里新建的函数、表与视图访客与登录账号都能用，平台多建一个就是多开一个口子。之前就在、
+ * 这个文件没碰过的对象（Admin 自己的）不算；客户端碰不到的新对象由安装集核对照旧报成多出来的对象。
+ */
+export const clientTeamPublicObjects: readonly ClientPublicObject[] = Object.freeze([
+  {
+    kind: 'function',
+    name: 'rx_caller_scopes(p_permission text)',
+    clients: 'anon [EXECUTE], authenticated [EXECUTE]'
+  },
+  { kind: 'relation', name: 'rx_team_refs', clients: 'authenticated [SELECT]' }
+]);
+
+/** 守着成员命令的一个触发器（Admin 的，或平台的）：键（「模式.表.触发器」）与调用的函数。 */
+export interface AdminTeamTrigger {
+  readonly key: string;
+  readonly function: string;
+}
+/** 平台团队 SQL 建的一个守着成员命令的触发器：另记下建出它的团队 SQL 文件（安装从这个文件起要求它在）。 */
+export interface PlatformTeamTrigger extends AdminTeamTrigger {
+  readonly createdBy: string;
+}
+/**
+ * Admin 挂在平台成员表与邀请表上的五个触发器（ADMIN-US-290 阶段 M，迁移 `202612190290_team_member_events.sql`），按键排序：邀请权限按词表
+ * 顺序去重、邀请人失权之后不能拒绝、邮箱未验证的成员不能退出三条 BEFORE 规则，以及在 RPC 的事务里写审计、通知、修订号与广播的两个 AFTER
+ * 触发器。它们必须对普通会话生效（`tgenabled = 'O'`）：只在复制会话里触发（R）或停用（D）时，成员命令开着却没有守卫。
+ */
+export const adminTeamTriggers: readonly AdminTeamTrigger[] = Object.freeze([
+  {
+    key: 'rx_team.invitations.admin_invitations_decline_usable',
+    function: 'admin_private.invitation_decline_usable()'
+  },
+  { key: 'rx_team.invitations.admin_invitations_events', function: 'admin_private.invitation_events()' },
+  { key: 'rx_team.invitations.admin_invitations_order', function: 'admin_private.invitation_order()' },
+  { key: 'rx_team.members.admin_members_events', function: 'admin_private.member_events()' },
+  { key: 'rx_team.members.admin_members_leave_verified', function: 'admin_private.member_leave_verified()' }
+]);
+
+/**
+ * 平台团队 SQL 建的、守着 Admin 成员规则的触发器（ADMIN-US-290 阶段 M 评审）：Admin 的「邀请只能授予五个角色预设」只由平台 04 的
+ * `invitations_permission_sets`（按团队行上的成员规则核对邀请的权限组合）执行，Admin 自己的 `admin_invitations_order` 只去重排序、不核对
+ * 预设。它和 Admin 的五个触发器一样必须在、调用的函数不变、对普通会话生效。
+ */
+export const platformTeamTriggers: readonly PlatformTeamTrigger[] = Object.freeze([
+  {
+    key: 'rx_team.invitations.invitations_permission_sets',
+    function: 'rx_team.invitation_permissions_allowed()',
+    createdBy: 'sql/04-members.sql'
+  }
+]);
+/**
+ * 退役的 Admin 表（ADMIN-US-290 阶段 C 的 AC#12，构建计划 §3.1）：阶段 C 搬进 `rx_team` 的九张存储表与 `public.shared_records`，加上
+ * 阶段 M 退役的成员表（现在是兼容视图）与邀请表。装好的库里一张都不能是表（安装集核对的 teamStorageOnly）；阶段 C 之前装的库安装步骤以
+ * 起点 `pre-team-storage` 拒绝（`install.ts`）。
+ */
+export const retiredAdminTables = Object.freeze([
+  'admin_private.commits',
+  'admin_private.commit_changes',
+  'admin_private.refs',
+  'admin_private.prs',
+  'admin_private.candidates',
+  'admin_private.reviews',
+  'admin_private.policies',
+  'admin_private.schemas',
+  'admin_private.record_keys',
+  'public.shared_records',
+  'admin_private.memberships',
+  'admin_private.invitations'
+]);
+
+/** 一条外键：引用方的表（「模式.表」）、按顺序的列与被引用的表。 */
+export interface StorageForeignKey {
+  readonly table: string;
+  readonly columns: readonly string[];
+  readonly references: string;
+}
+/**
+ * Admin 的表引用平台存储的外键（ADMIN-US-290 阶段 C 的 AC#12，构建计划 §3.2～§3.4）：工作区指向平台的团队与工作台，四张附表指向它们补充的
+ * 平台行，分支的起点与原起点指向平台的提交，讨论与通知指向平台的 PR 与候选。少一条，Admin 的行就可能指着平台上不存在的东西（安装集核对的
+ * teamStorageForeignKeys）。
+ */
+export const teamStorageForeignKeys: readonly StorageForeignKey[] = Object.freeze([
+  { table: 'admin_private.workspaces', columns: ['team_id'], references: 'rx_team.teams' },
+  { table: 'admin_private.workspaces', columns: ['team_id', 'app_id'], references: 'rx_team.workbenches' },
+  { table: 'admin_private.pull_meta', columns: ['team_id', 'app_id', 'pull_id'], references: 'rx_team.pulls' },
+  {
+    table: 'admin_private.pull_meta',
+    columns: ['team_id', 'app_id', 'candidate_id'],
+    references: 'rx_team.candidates'
+  },
+  {
+    table: 'admin_private.candidate_meta',
+    columns: ['team_id', 'app_id', 'candidate_id'],
+    references: 'rx_team.candidates'
+  },
+  {
+    table: 'admin_private.review_meta',
+    columns: ['team_id', 'app_id', 'pull_id', 'seq'],
+    references: 'rx_team.reviews'
+  },
+  {
+    table: 'admin_private.schema_meta',
+    columns: ['team_id', 'app_id', 'version'],
+    references: 'rx_team.schema_versions'
+  },
+  { table: 'admin_private.tasks', columns: ['team_id', 'app_id', 'base'], references: 'rx_team.commits' },
+  { table: 'admin_private.tasks', columns: ['team_id', 'app_id', 'origin_base'], references: 'rx_team.commits' },
+  { table: 'admin_private.threads', columns: ['team_id', 'app_id', 'pr_id'], references: 'rx_team.pulls' },
+  { table: 'admin_private.threads', columns: ['team_id', 'app_id', 'candidate_id'], references: 'rx_team.candidates' },
+  {
+    table: 'admin_private.threads',
+    columns: ['team_id', 'app_id', 'resolved_candidate_id'],
+    references: 'rx_team.candidates'
+  },
+  { table: 'admin_private.notifications', columns: ['team_id', 'app_id', 'pr_id'], references: 'rx_team.pulls' },
+  {
+    table: 'admin_private.notifications',
+    columns: ['team_id', 'app_id', 'candidate_id'],
+    references: 'rx_team.candidates'
+  }
+]);
+/**
+ * Admin 挂在平台主干内容表 `rx_team.records` 上的目录触发器（ADMIN-US-290 阶段 C 的 AC#11，构建计划 C15，迁移
+ * `202612130282_public_catalog.sql`）：校验并认领商品的记录标识（BEFORE），公开商品随合并发布、删掉的商品释放标识（AFTER）。它们必须对普通
+ * 会话生效（`tgenabled = 'O'`）：只在复制会话里触发或停用时，合并照样写主干，公开目录却不跟着变、标识也不再跨工作台唯一。
+ */
+export const teamStorageTriggers: readonly AdminTeamTrigger[] = Object.freeze([
+  { key: 'rx_team.records.check_catalog_item', function: 'admin_private.check_catalog_item()' },
+  { key: 'rx_team.records.publish_catalog_item', function: 'admin_private.publish_catalog_item()' }
+]);
+/** 存储切到 `rx_team` 之后安装集核对读的事实（{@link captureTeamStorage}）。 */
+export interface TeamStorageFacts {
+  /** 还是表的退役表（{@link retiredAdminTables}） */
+  readonly retired: readonly string[];
+  /** `admin_private` 的表引用 `rx_team` 的外键 */
+  readonly foreignKeys: readonly StorageForeignKey[];
+  /** `rx_team.records` 上的目录触发器：键、调用的函数与 `tgenabled` */
+  readonly triggers: readonly (AdminTeamTrigger & { readonly enabled: string })[];
+  /** Admin 工作台里没有 `pull_meta` 的 PR（「团队/应用/PR」） */
+  readonly pullsWithoutMeta: readonly string[];
+}
+
+/**
+ * 存储切到 `rx_team` 之后的核对（ADMIN-US-290 阶段 C 的 AC#12，构建计划 §10.2）：teamStorageOnly（退役的表一张都不在）、
+ * teamStorageForeignKeys（{@link teamStorageForeignKeys} 都在，列与被引用的表一致）、目录的两个触发器（{@link teamStorageTriggers}）
+ * 在、调用的函数不变、对普通会话生效，以及 pullMetaComplete（Admin 工作台的每个 PR 都有 `pull_meta`）。
+ *
+ * @param facts - 库里读出的事实
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareTeamStorage(facts: TeamStorageFacts): string[] {
+  const out = facts.retired.map(
+    table => `retired table ${table} is still installed (ADMIN-US-290 phase C keeps this data in rx_team)`
+  );
+  for (const expected of teamStorageForeignKeys) {
+    const found = facts.foreignKeys.some(
+      key =>
+        key.table === expected.table &&
+        key.references === expected.references &&
+        key.columns.join(',') === expected.columns.join(',')
+    );
+    if (!found)
+      out.push(`missing foreign key ${expected.table} (${expected.columns.join(', ')}) -> ${expected.references}`);
+  }
+  for (const expected of teamStorageTriggers) {
+    const found = facts.triggers.find(trigger => trigger.key === expected.key);
+    if (found === undefined) {
+      out.push(`missing team storage trigger ${expected.key} (${expected.function})`);
+      continue;
+    }
+    if (found.function !== expected.function)
+      out.push(`team storage trigger ${expected.key} calls ${found.function} instead of ${expected.function}`);
+    if (found.enabled !== 'O')
+      out.push(
+        `team storage trigger ${expected.key} is not enabled for ordinary sessions (tgenabled ${found.enabled})`
+      );
+  }
+  for (const pull of facts.pullsWithoutMeta)
+    out.push(`pull ${pull} has no pull_meta (every rx_team.pulls row of an Admin workbench needs one)`);
+  return out;
+}
+
+/** 守着成员命令的全部触发器：Admin 的五个加平台的邀请组合触发器，按键排序。 */
+export const memberGuardTriggers: readonly AdminTeamTrigger[] = Object.freeze(
+  [...adminTeamTriggers, ...platformTeamTriggers.map(({ key, function: fn }) => ({ key, function: fn }))].sort(
+    (a, b) => (a.key < b.key ? -1 : 1)
+  )
+);
+/**
+ * 读守着成员命令的触发器（{@link memberGuardTriggers}：平台成员表与邀请表上名字以 `admin_` 开头的，加平台的邀请组合触发器）：键、调用的
+ * 函数、`tgenabled`、定义（`pg_get_triggerdef()`，非 pretty 的写法：表名总带模式名，函数在 `search_path` 里看不见时带模式名——Admin 与
+ * 平台的触发器函数在 `admin_private` 与 `rx_team`，会话默认的 `search_path` 里都看不见）与调用的函数的定义摘要（`pg_get_functiondef()` 的
+ * md5：函数体、`SET` 的配置、定义者权限、易变性与严格性）。
+ */
+export const memberGuardTriggersSql = `
+    SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function,
+      t.tgenabled::text AS enabled, pg_catalog.pg_get_triggerdef(t.oid) AS definition,
+      pg_catalog.md5(pg_catalog.pg_get_functiondef(t.tgfoid)) AS function_digest
+    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'rx_team' AND c.relname IN ('members', 'invitations') AND NOT t.tgisinternal
+      AND (pg_catalog.left(t.tgname, 6) = 'admin_'
+        OR t.tgname = ANY (ARRAY[${platformTeamTriggers.map(trigger => `'${trigger.key.slice(trigger.key.lastIndexOf('.') + 1)}'`).join(', ')}]::text[]))
+    ORDER BY 1`;
+/**
+ * 访客与登录账号对 `rx_team` 的访问（ADMIN-US-290 阶段 M 评审，失败关闭）：模式的 USAGE、模式里每张表、视图与序列上的任何权限（含只授给
+ * 某几列的列权限，`PUBLIC` 的授权两者都算有），一行一条偏差；没有偏差时没有行。平台的团队数据只经定义者函数读写，客户端碰到它的
+ * 表就绕过了 Admin 的成员规则与审计。安装在团队 SQL 每个文件的事务里核对同一条查询（`install.ts` 的 `teamClientGuardSql`）。
+ */
+export const teamClientAccessSql = `
+    SELECT d.deviation FROM (
+      SELECT pg_catalog.format('%s has USAGE on schema rx_team', r.role) AS deviation
+      FROM pg_catalog.unnest(ARRAY['anon', 'authenticated']) AS r(role)
+      WHERE pg_catalog.to_regnamespace('rx_team') IS NOT NULL AND pg_catalog.has_schema_privilege(r.role, 'rx_team', 'USAGE')
+      UNION ALL
+      SELECT pg_catalog.format('%s holds %s on rx_team.%s', r.role,
+          CASE WHEN p.held <> '' THEN p.held ELSE 'column privileges' END, c.relname)
+      FROM pg_catalog.pg_class c
+        CROSS JOIN pg_catalog.unnest(ARRAY['anon', 'authenticated']) AS r(role)
+        CROSS JOIN LATERAL (SELECT pg_catalog.array_to_string(ARRAY(
+          SELECT x.privilege
+          FROM pg_catalog.unnest(CASE WHEN c.relkind = 'S' THEN ARRAY['USAGE', 'SELECT', 'UPDATE']
+            ELSE ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] END) WITH ORDINALITY AS x(privilege, position)
+          WHERE CASE WHEN c.relkind = 'S' THEN pg_catalog.has_sequence_privilege(r.role, c.oid, x.privilege)
+            ELSE pg_catalog.has_table_privilege(r.role, c.oid, x.privilege) END
+          ORDER BY x.position), ', ') AS held) AS p
+      WHERE c.relnamespace = pg_catalog.to_regnamespace('rx_team') AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+        AND (p.held <> '' OR (c.relkind <> 'S'
+          AND pg_catalog.has_any_column_privilege(r.role, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')))
+    ) AS d
+    ORDER BY 1`;
 
 const tablePrivileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 const sequencePrivileges = ['USAGE', 'SELECT', 'UPDATE'];
@@ -44,6 +333,16 @@ export interface RelationEntry {
   kind: string;
   rls: boolean;
   privileges: Record<string, string[]>;
+}
+/**
+ * 安装集建的一个角色：是否继承成员资格、能否绕过行级安全、是否超级用户，与它直接加入的角色（`<角色>`，成员资格带继承时写成
+ * `<角色> (inherit)`，按名称排序）。登录权由部署步骤设置（`--service-password`），不在这里。
+ */
+export interface RoleEntry {
+  inherit: boolean;
+  bypassRls: boolean;
+  superuser: boolean;
+  memberOf: string[];
 }
 /** 一个触发器：调用的函数、触发时机（`pg_trigger.tgtype`）与是否生效。 */
 export interface TriggerEntry {
@@ -64,6 +363,16 @@ export interface RegistrationEntry {
   bucketColumn: string | null;
   bucketScope?: string;
 }
+/**
+ * 守着成员命令的一个触发器的含义（ADMIN-US-290 阶段 M 复核）：只核对在、函数名与 `tgenabled` 时，`CREATE OR REPLACE TRIGGER … WHEN (false)`
+ * 或把触发器函数换成直接放行都看不出来，所以基线另记下这两项。
+ */
+export interface MemberGuardEntry {
+  /** 触发器的定义（{@link memberGuardTriggersSql} 的 `definition`）：时机、事件、`UPDATE OF` 的列、FOR EACH、WHEN 条件与调用的函数。 */
+  definition: string;
+  /** 调用的函数的定义摘要（`pg_get_functiondef()` 的 md5）。 */
+  functionDigest: string;
+}
 /** 安装集的快照（基线与实际用同一个形状）。 */
 export interface InstallSnapshot {
   functions: Record<string, FunctionEntry>;
@@ -75,6 +384,10 @@ export interface InstallSnapshot {
   overrides: Record<string, string>;
   /** 平台登记表 `rx_sync_entity` 里的同步登记，键是「命名空间.实体」：安装集登记的就是产品迁移经辅助步骤登记的那几个实体。 */
   registrations: Record<string, RegistrationEntry>;
+  /** 安装集建的角色（{@link installRoles}），键是角色名；不存在的角色不出现。 */
+  roles: Record<string, RoleEntry>;
+  /** 守着成员命令的触发器（{@link memberGuardTriggers}）的含义，键是触发器的键；不存在的触发器不出现。 */
+  memberGuards: Record<string, MemberGuardEntry>;
 }
 /**
  * 种子行：一个没被安装集登记的实体在平台日志表或变更历史表里留下的行数（测试夹具、demo 的 SQL 或手工写进去的数据）。
@@ -105,7 +418,7 @@ async function platformTable(connection: InstallConnection, table: string): Prom
 /** 按实体记行的平台表：同步日志与远端变更历史。 */
 const entityRowTables = Object.freeze(['rx_change', 'rx_change_history']);
 
-/** 读取库里 `public` 的安装集快照（以迁移所有者连接执行，只读目录）。 */
+/** 读取库里 `public` 与 `rx_team` 的安装集快照（以迁移所有者连接执行，只读目录）。 */
 export async function captureInstallSet(connection: InstallConnection): Promise<InstallSnapshot> {
   const roles = (
     await connection.query(
@@ -114,11 +427,11 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
   ).rows.map(row => String(row['rolname']));
   const functions: Record<string, FunctionEntry> = {};
   const functionRows = await connection.query(`
-    SELECT p.oid, p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature,
+    SELECT p.oid, ${schemaPrefix} || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature,
       p.prosecdef AS definer,
       ${roles.map(role => `pg_catalog.has_function_privilege('${role}', p.oid, 'EXECUTE') AS "${role}"`).join(', ')}
-    FROM pg_catalog.pg_proc p
-    WHERE p.pronamespace = 'public'::regnamespace
+    FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname IN (${schemaList})
       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')`);
   for (const row of functionRows.rows)
     functions[String(row['signature'])] = {
@@ -127,9 +440,9 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
     };
   const relations: Record<string, RelationEntry> = {};
   const relationRows = await connection.query(`
-    SELECT c.oid, c.relname, c.relkind::text AS kind, c.relrowsecurity AS rls
-    FROM pg_catalog.pg_class c
-    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'p', 'm', 'S', 'f')
+    SELECT c.oid, ${schemaPrefix} || c.relname AS relname, c.relkind::text AS kind, c.relrowsecurity AS rls
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN (${schemaList}) AND c.relkind IN ('r', 'v', 'p', 'm', 'S', 'f')
       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`);
   for (const row of relationRows.rows) {
     const kind = String(row['kind']);
@@ -146,10 +459,11 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
   }
   const triggers: Record<string, TriggerEntry> = {};
   const triggerRows = await connection.query(`
-    SELECT c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function, t.tgtype AS type,
+    SELECT ${schemaPrefix} || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function, t.tgtype AS type,
       t.tgenabled <> 'D' AS enabled
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
-    WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal`);
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN (${schemaList}) AND NOT t.tgisinternal`);
   for (const row of triggerRows.rows)
     triggers[String(row['key'])] = {
       function: String(row['function']),
@@ -162,7 +476,7 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
       CASE WHEN qual IS NULL THEN NULL ELSE pg_catalog.md5(qual) END AS using,
       CASE WHEN with_check IS NULL THEN NULL ELSE pg_catalog.md5(with_check) END AS "check"
     FROM pg_catalog.pg_policies
-    WHERE schemaname = 'public' OR (schemaname = 'realtime' AND tablename = 'messages')`);
+    WHERE schemaname IN (${schemaList}) OR (schemaname = 'realtime' AND tablename = 'messages')`);
   for (const row of policyRows.rows)
     policies[String(row['key'])] = {
       command: String(row['cmd']),
@@ -197,8 +511,38 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
     triggers: sortKeys(triggers),
     policies: sortKeys(policies),
     overrides,
-    registrations: sortKeys(registrations)
+    registrations: sortKeys(registrations),
+    roles: await captureRoles(connection),
+    memberGuards: Object.fromEntries(
+      (await captureTeamGuardTriggers(connection)).map(row => [
+        row.key,
+        { definition: row.definition, functionDigest: row.functionDigest }
+      ])
+    )
   };
+}
+
+/** 读安装集建的角色（{@link installRoles}）：属性与直接加入的角色（成员资格的继承选项，PostgreSQL 16 起按成员资格记）。 */
+async function captureRoles(connection: InstallConnection): Promise<Record<string, RoleEntry>> {
+  const { rows } = await connection.query(`
+    SELECT r.rolname, r.rolinherit AS inherit, r.rolbypassrls AS bypass_rls, r.rolsuper AS superuser,
+      ARRAY(SELECT g.rolname::text || CASE WHEN a.inherit_option THEN ' (inherit)' ELSE '' END
+        FROM pg_catalog.pg_auth_members a JOIN pg_catalog.pg_roles g ON g.oid = a.roleid
+        WHERE a.member = r.oid ORDER BY 1) AS member_of
+    FROM pg_catalog.pg_roles r
+    WHERE r.rolname IN (${installRoles.map(role => literal(role)).join(', ')})
+    ORDER BY 1`);
+  return Object.fromEntries(
+    rows.map(row => [
+      String(row['rolname']),
+      {
+        inherit: row['inherit'] === true,
+        bypassRls: row['bypass_rls'] === true,
+        superuser: row['superuser'] === true,
+        memberOf: row['member_of'] as string[]
+      }
+    ])
+  );
 }
 
 /**
@@ -315,6 +659,29 @@ function comparePolicies(baseline: InstallSnapshot, actual: InstallSnapshot, out
   for (const key of Object.keys(actual.policies)) if (!baseline.policies[key]) out.push(`extra policy ${key}`);
 }
 
+/** 角色属性的名称（偏差消息里用 PostgreSQL 的写法）。 */
+const roleAttributes: readonly (readonly [keyof Omit<RoleEntry, 'memberOf'>, string])[] = [
+  ['inherit', 'inherit'],
+  ['bypassRls', 'bypassrls'],
+  ['superuser', 'superuser']
+];
+
+function compareRoles(baseline: InstallSnapshot, actual: InstallSnapshot, out: string[]): void {
+  for (const [name, expected] of Object.entries(baseline.roles)) {
+    const found = actual.roles[name];
+    if (!found) {
+      out.push(`missing role ${name}`);
+      continue;
+    }
+    for (const membership of missing(found.memberOf, expected.memberOf))
+      out.push(`role ${name} gained membership ${membership}`);
+    for (const membership of missing(expected.memberOf, found.memberOf))
+      out.push(`role ${name} lost membership ${membership}`);
+    for (const [key, attribute] of roleAttributes)
+      if (found[key] !== expected[key]) out.push(`role ${name} is now ${found[key] ? '' : 'no'}${attribute}`);
+  }
+}
+
 const describeRegistration = (entry: RegistrationEntry) =>
   `table ${entry.table}, bucket column ${entry.bucketColumn ?? 'none'}${entry.bucketScope ? `, scope ${entry.bucketScope}` : ''}`;
 
@@ -352,11 +719,287 @@ export function compareInstallSet(
   compareTriggers(baseline, actual, out);
   comparePolicies(baseline, actual, out);
   compareRegistrations(baseline, actual, out);
+  compareRoles(baseline, actual, out);
   for (const seed of seeds)
     out.push(
       `seed rows in ${seed.table} for ${seed.entity}: ${seed.rows} (entity not registered by the install set: test fixtures, demo SQL or made by hand)`
     );
   return out;
+}
+
+/** 访客与登录账号：核对客户端能执行的团队函数时看的两个角色（`PUBLIC` 的执行权两者都有）。 */
+const clientRoles = Object.freeze(['anon', 'authenticated']);
+
+/**
+ * 客户端能执行的团队函数与允许名单（{@link clientTeamFunctions}）比对（ADMIN-US-290 阶段 M，失败关闭）：允许的函数必须在、只给登录账号；
+ * 其余 `public.rx_team_*` 函数访客与登录账号都不能执行。执行权按实际生效的算（快照里的 `has_function_privilege`，`PUBLIC` 的授权
+ * 访客与登录账号都算有），与安装步骤的核对同一口径。
+ *
+ * @param actual - 库里的安装集快照
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareTeamClientFunctions(actual: InstallSnapshot): string[] {
+  const out: string[] = [];
+  for (const signature of clientTeamFunctions) {
+    const found = actual.functions[signature];
+    if (!found) {
+      out.push(`missing client team function ${signature}`);
+      continue;
+    }
+    if (found.executableBy.includes('anon')) out.push(`client team function ${signature} is executable by anon`);
+    if (!found.executableBy.includes('authenticated'))
+      out.push(`client team function ${signature} lost execute for authenticated`);
+  }
+  for (const [signature, entry] of Object.entries(actual.functions)) {
+    if (!signature.startsWith('rx_team_') || clientTeamFunctions.includes(signature)) continue;
+    const holders = entry.executableBy.filter(role => clientRoles.includes(role));
+    if (holders.length)
+      out.push(
+        `unexpected client-executable team function ${signature} (executable by ${holders.join(', ')}; not in clientTeamFunctions)`
+      );
+  }
+  return out;
+}
+
+/** 库里守着成员命令的一个触发器：键、调用的函数、`pg_trigger.tgenabled`（O、R、A、D）、定义与调用的函数的定义摘要。 */
+export interface AdminTeamTriggerRow extends Readonly<MemberGuardEntry> {
+  readonly key: string;
+  readonly function: string;
+  readonly enabled: string;
+}
+
+/**
+ * 守着成员命令的触发器（{@link memberGuardTriggers}：Admin 的五个与平台的邀请组合触发器）在不在、调用的函数对不对、是否对普通会话
+ * 生效（`O`），定义（时机、事件、WHEN 条件）与调用的函数的定义摘要是不是基线 `memberGuards` 一节的那一份（ADMIN-US-290 阶段 M 复核）。
+ * 偏差写明是 Admin 的还是平台的；基线里没有某个触发器时同样报出（要重新生成基线），不当作一致。
+ *
+ * @param rows - 库里的这些触发器（{@link captureTeamGuardTriggers}）
+ * @param pins - 基线记下的含义（{@link requireMemberGuards}）
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareTeamGuardTriggers(
+  rows: readonly AdminTeamTriggerRow[],
+  pins: Readonly<Record<string, MemberGuardEntry>>
+): string[] {
+  return memberGuardTriggers.flatMap(expected =>
+    guardTriggerDeviations(
+      expected,
+      rows.find(row => row.key === expected.key),
+      pins[expected.key]
+    )
+  );
+}
+
+/** {@link compareTeamGuardTriggers} 里的一个触发器。 */
+function guardTriggerDeviations(
+  expected: AdminTeamTrigger,
+  found: AdminTeamTriggerRow | undefined,
+  pin: MemberGuardEntry | undefined
+): string[] {
+  const owner = platformTeamTriggers.some(trigger => trigger.key === expected.key) ? 'platform' : 'Admin';
+  const name = `${owner} team trigger ${expected.key}`;
+  if (!found) return [`missing ${name}`];
+  const out: string[] = [];
+  if (found.function !== expected.function) out.push(`${name} calls ${found.function} instead of ${expected.function}`);
+  if (found.enabled !== 'O')
+    out.push(`${name} is not enabled for ordinary sessions (tgenabled ${found.enabled} instead of O)`);
+  if (!pin) return [...out, `${name} has no entry in the install baseline (memberGuards): regenerate the baseline`];
+  if (found.definition !== pin.definition)
+    out.push(`${name} is defined as ${found.definition} instead of ${pin.definition}`);
+  if (found.functionDigest !== pin.functionDigest)
+    out.push(
+      `${name} calls ${found.function}, whose definition differs from the install baseline (md5 ${found.functionDigest} instead of ${pin.functionDigest})`
+    );
+  return out;
+}
+
+/**
+ * 基线里守着成员命令的触发器的含义（`memberGuards` 一节）。没有这一节的旧基线直接报错、要求重新生成：缺了它时核对与安装都无从比对
+ * 触发器的定义，不能当作没有偏差。
+ *
+ * @param baseline - 登记的基线
+ * @returns `memberGuards` 一节
+ * @throws Error 基线没有 `memberGuards` 一节
+ */
+export function requireMemberGuards(baseline: InstallBaseline): Readonly<Record<string, MemberGuardEntry>> {
+  const guards = (baseline as Partial<InstallBaseline>).memberGuards;
+  if (guards) return guards;
+  throw new Error(
+    'supabase/install-baseline.json has no memberGuards section (the definitions of the triggers guarding the member commands, ADMIN-US-290 phase M): regenerate the baseline with ADMIN_UPDATE_INSTALL_BASELINE=1 (see deploy/README.md)'
+  );
+}
+
+/** 有工作区的一个团队在团队行上存的成员规则（`rx_team.teams` 的两列）。 */
+export interface TeamMemberRulesRow {
+  readonly teamId: string;
+  readonly lastAdmin: readonly string[];
+  readonly sets: readonly (readonly string[])[] | null;
+}
+
+/**
+ * 有工作区的团队在团队行上存的成员规则是不是 Admin 的版本（ADMIN-US-290 阶段 M，M2）：最后一名管理员要持有六项权限，邀请只能授予五个
+ * 角色预设（按 `roleIds` 的顺序、每组按词表顺序，与 `rx_team.set_member_rules()` 规整之后存下的一致）。
+ *
+ * @param rows - 有工作区的团队的成员规则
+ * @returns 逐条偏差；空数组表示通过
+ */
+export function compareTeamMemberRules(rows: readonly TeamMemberRulesRow[]): string[] {
+  const six = [...rolePresets.admin];
+  const presets = roleIds.map(id => [...rolePresets[id]]);
+  const out: string[] = [];
+  for (const row of rows) {
+    if (JSON.stringify(row.lastAdmin) !== JSON.stringify(six))
+      out.push(
+        `team ${row.teamId} member rules: last admin holds ${row.lastAdmin.join(', ')} instead of ${six.join(', ')}`
+      );
+    if (row.sets === null)
+      out.push(
+        `team ${row.teamId} member rules: invitations may grant any permission set instead of the five role presets`
+      );
+    else if (JSON.stringify(row.sets) !== JSON.stringify(presets))
+      out.push(`team ${row.teamId} member rules: invitation permission sets differ from the five role presets`);
+  }
+  return out;
+}
+
+/**
+ * 成员命令开着而守卫有偏差时另报的一条（ADMIN-US-290 阶段 M 的安装窗口，G8）：六个成员与邀请命令登录账号能执行，而守着它们的触发器、
+ * 客户端对 `rx_team` 的访问或团队行上的成员规则有偏差，就是「成员命令开着却没有 Admin 的守卫」。
+ *
+ * @param commandsOpen - 六个命令登录账号都能执行
+ * @param guards - 触发器与成员规则的偏差
+ * @returns 这一条偏差，或空数组
+ */
+export function memberGuardDeviations(commandsOpen: boolean, guards: readonly string[]): string[] {
+  return commandsOpen && guards.length ? [`member commands open without Admin guards: ${guards.join('; ')}`] : [];
+}
+
+/**
+ * 读守着成员命令的触发器（{@link memberGuardTriggersSql}）。安装在每个团队 SQL 文件的事务开头也读一次：之前就在、生效、定义与基线一致的
+ * 触发器，这个文件提交之前仍要这样（`install.ts` 的 `teamClientGuardSql`）。
+ *
+ * @param connection - 迁移所有者的连接
+ * @returns 库里这些触发器的键、调用的函数与 `tgenabled`
+ */
+export async function captureTeamGuardTriggers(connection: InstallConnection): Promise<AdminTeamTriggerRow[]> {
+  const { rows } = await connection.query(memberGuardTriggersSql);
+  return rows.map(row => ({
+    key: String(row['key']),
+    function: String(row['function']),
+    enabled: String(row['enabled']),
+    definition: String(row['definition']),
+    functionDigest: String(row['function_digest'])
+  }));
+}
+/** 读访客与登录账号对 `rx_team` 的访问偏差（{@link teamClientAccessSql}）。 */
+async function captureTeamClientAccess(connection: InstallConnection): Promise<string[]> {
+  const { rows } = await connection.query(teamClientAccessSql);
+  return rows.map(row => String(row['deviation']));
+}
+
+/** 读有工作区的团队在团队行上存的成员规则（平台的团队表还不在时没有）。 */
+async function captureTeamMemberRules(connection: InstallConnection): Promise<TeamMemberRulesRow[]> {
+  const { rows: present } = await connection.query(
+    `SELECT pg_catalog.to_regclass('rx_team.teams') IS NOT NULL AND pg_catalog.to_regclass('admin_private.workspaces') IS NOT NULL AS present`
+  );
+  if (present[0]?.['present'] !== true) return [];
+  const { rows } = await connection.query(`
+    SELECT t.team_id, t.last_admin_permissions AS last_admin, t.invitation_permission_sets AS sets
+    FROM rx_team.teams t
+    WHERE EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = t.team_id)
+    ORDER BY 1`);
+  return rows.map(row => ({
+    teamId: String(row['team_id']),
+    lastAdmin: row['last_admin'] as string[],
+    sets: (row['sets'] as string[][] | null) ?? null
+  }));
+}
+
+/**
+ * 成员命令的守卫（ADMIN-US-290 阶段 M）：客户端能执行的团队函数与允许名单、守着成员命令的触发器（Admin 的五个与平台的邀请组合触发器，
+ * 含定义与调用的函数是不是基线的那一份）、客户端对 `rx_team` 模式与它的表的访问、团队行上的成员规则，以及命令开着而守卫有偏差时的那一条。
+ *
+ * @param connection - 迁移所有者的连接
+ * @param actual - 库里的安装集快照
+ * @param pins - 基线记下的守卫触发器的含义（{@link requireMemberGuards}）
+ * @returns 逐条偏差；空数组表示通过
+ */
+export async function verifyTeamMemberGuards(
+  connection: InstallConnection,
+  actual: InstallSnapshot,
+  pins: Readonly<Record<string, MemberGuardEntry>>
+): Promise<string[]> {
+  const clients = compareTeamClientFunctions(actual);
+  const guards = [
+    ...compareTeamGuardTriggers(await captureTeamGuardTriggers(connection), pins),
+    ...(await captureTeamClientAccess(connection)),
+    ...compareTeamMemberRules(await captureTeamMemberRules(connection))
+  ];
+  const commandsOpen = openTeamCommands.every(signature =>
+    actual.functions[signature]?.executableBy.includes('authenticated')
+  );
+  return [...clients, ...guards, ...memberGuardDeviations(commandsOpen, guards)];
+}
+
+/**
+ * 读存储切到 `rx_team` 之后的事实（{@link compareTeamStorage}）：退役的表、`admin_private` 引用 `rx_team` 的外键、`rx_team.records` 上的
+ * 目录触发器，以及 Admin 工作台里没有 `pull_meta` 的 PR（至多 100 个；附表或平台的 PR 表还不在时没有）。只读目录与这两张表，不改库。
+ *
+ * @param connection - 迁移所有者的连接
+ * @returns 库里的事实
+ */
+export async function captureTeamStorage(connection: InstallConnection): Promise<TeamStorageFacts> {
+  const retired = await connection.query(`
+    SELECT l.t AS name FROM pg_catalog.unnest(ARRAY[${retiredAdminTables.map(literal).join(', ')}]) WITH ORDINALITY AS l(t, position)
+    WHERE EXISTS (SELECT 1 FROM pg_catalog.pg_class c WHERE c.oid = pg_catalog.to_regclass(l.t) AND c.relkind IN ('r', 'p'))
+    ORDER BY l.position`);
+  const keys = await connection.query(`
+    SELECT n.nspname || '.' || c.relname AS "table",
+      ARRAY(SELECT a.attname::text FROM pg_catalog.unnest(k.conkey) WITH ORDINALITY AS u(attnum, position)
+        JOIN pg_catalog.pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum ORDER BY u.position) AS columns,
+      rn.nspname || '.' || rc.relname AS "references"
+    FROM pg_catalog.pg_constraint k
+      JOIN pg_catalog.pg_class c ON c.oid = k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_catalog.pg_class rc ON rc.oid = k.confrelid JOIN pg_catalog.pg_namespace rn ON rn.oid = rc.relnamespace
+    WHERE k.contype = 'f' AND n.nspname = 'admin_private' AND rn.nspname = 'rx_team'
+    ORDER BY 1, 3, 2`);
+  const triggers = await connection.query(`
+    SELECT n.nspname || '.' || c.relname || '.' || t.tgname AS key, t.tgfoid::regprocedure::text AS function,
+      t.tgenabled::text AS enabled
+    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'rx_team' AND c.relname = 'records' AND NOT t.tgisinternal
+      AND t.tgname = ANY (ARRAY[${teamStorageTriggers.map(trigger => literal(trigger.key.slice(trigger.key.lastIndexOf('.') + 1))).join(', ')}]::text[])
+    ORDER BY 1`);
+  const { rows: present } = await connection.query(
+    `SELECT pg_catalog.to_regclass('admin_private.pull_meta') IS NOT NULL AND pg_catalog.to_regclass('rx_team.pulls') IS NOT NULL
+       AND pg_catalog.to_regclass('admin_private.workspaces') IS NOT NULL AS present`
+  );
+  const pulls =
+    present[0]?.['present'] === true ?
+      (
+        await connection.query(`
+          SELECT p.team_id || '/' || p.app_id || '/' || p.pull_id AS pull FROM rx_team.pulls p
+          JOIN admin_private.workspaces w ON w.team_id = p.team_id AND w.app_id = p.app_id
+          WHERE NOT EXISTS (SELECT 1 FROM admin_private.pull_meta m
+            WHERE m.team_id = p.team_id AND m.app_id = p.app_id AND m.pull_id = p.pull_id)
+          ORDER BY 1 LIMIT 100`)
+      ).rows
+    : [];
+  return {
+    retired: retired.rows.map(row => String(row['name'])),
+    foreignKeys: keys.rows.map(row => ({
+      table: String(row['table']),
+      columns: row['columns'] as string[],
+      references: String(row['references'])
+    })),
+    triggers: triggers.rows.map(row => ({
+      key: String(row['key']),
+      function: String(row['function']),
+      enabled: String(row['enabled'])
+    })),
+    pullsWithoutMeta: pulls.map(row => String(row['pull']))
+  };
 }
 
 /** 基线文件 `supabase/install-baseline.json`：从本模块所在目录向上逐级查找（源码与编译产物都能找到）。 */
@@ -379,9 +1022,17 @@ export async function readInstallBaseline(file?: string): Promise<InstallBaselin
   return JSON.parse(await readFile(file ?? (await installBaselineFile()), 'utf8')) as InstallBaseline;
 }
 
-/** 安装集核对：按登记的基线比对库里的安装集与种子数据，返回逐条偏差（空数组表示通过）。 */
+/**
+ * 安装集核对：按登记的基线比对库里的安装集与种子数据，再核对成员命令的守卫（{@link verifyTeamMemberGuards}）与存储在 `rx_team`
+ * （{@link compareTeamStorage}），返回逐条偏差（空数组表示通过）。
+ */
 export async function verifyInstallSet(connection: InstallConnection, baseline?: InstallBaseline): Promise<string[]> {
   const expected = baseline ?? (await readInstallBaseline());
+  const pins = requireMemberGuards(expected);
   const actual = await captureInstallSet(connection);
-  return compareInstallSet(expected, actual, await captureSeedRows(connection, Object.keys(expected.registrations)));
+  return [
+    ...compareInstallSet(expected, actual, await captureSeedRows(connection, Object.keys(expected.registrations))),
+    ...(await verifyTeamMemberGuards(connection, actual, pins)),
+    ...compareTeamStorage(await captureTeamStorage(connection))
+  ];
 }

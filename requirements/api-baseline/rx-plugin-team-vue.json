@@ -1,0 +1,54 @@
+{
+  "entries": {
+    ".": [
+      {
+        "name": "TeamChannelResource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamChannelSource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitSyncResource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamCommitSyncSource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullResource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamPullSource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewInboxResource",
+        "kind": "type"
+      },
+      {
+        "name": "TeamReviewInboxSource",
+        "kind": "type"
+      },
+      {
+        "name": "useTeamChannel",
+        "kind": "value"
+      },
+      {
+        "name": "useTeamCommitSync",
+        "kind": "value"
+      },
+      {
+        "name": "useTeamPull",
+        "kind": "value"
+      },
+      {
+        "name": "useTeamReviewInbox",
+        "kind": "value"
+      }
+    ]
+  }
+}

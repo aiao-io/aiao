@@ -75,7 +75,7 @@ Admin 与任务看板的 owner 解锁继续生效，不能因缺少新客户再�
 
 owner 已批准完整单人演示应用，范围与默认决策见 [epic-011](../epics/epic-011-task-board-domain-model.md#价值待证整个-epic)。
 共 8 条故事，US-534～US-540 共 7 条已授权；当前验收与状态以故事和 [status-overview](../status-overview.md) 为准，
-排期见 [roadmap 批次 6](../roadmap.md#批次-6看板首轮切片epic-011-已解锁)。
+单人版已全部交付；团队版（US-541）在 [roadmap 立项池](../roadmap.md#立项池待-owner-决策未进任何批次)。
 US-541 团队版仍价值待证，身份、成员权限、远端策略与冲突规则没有随单人范围解锁。
 
 ## 已孵化：模型驱动后台管理框架

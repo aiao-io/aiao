@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADMIN-EPIC-009
 created: 2026-11-29
-updated: 2026-12-06
+updated: 2026-12-19
 tags: [admin, notification, presence, shell, collaboration]
 dependsOn:
   [
@@ -181,7 +181,7 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/notification-bell.ts`（新增）—— `mountNotifications()`：铃铛、面板、三个筛选、去向与已读；去向按功能权限表判定，无权时展开详情；遗留通知的行内移交与关闭
+- `rx-admin-template/packages/collaboration/src/client/notification-bell.ts`（新增）—— `mountNotifications()`：铃铛、面板、三个筛选、去向与已读；去向按功能权限表判定，无权时展开详情；遗留通知的行内移交与关闭。铃铛与读屏区域常驻、随内核与控制器的每次发布就地更新，按下与松开之间的发布不吞掉点开铃铛的点击（`client/notification-bell.spec.ts` 的「内核与控制器的发布不重建铃铛……」）；面板仍随每次发布重建
 - `rx-admin-template/packages/collaboration/src/client/presence-menu.ts`（新增）—— `mountPresence()`：变更请求页页眉的在线成员（人数、头像与名单）
 - `rx-admin-template/packages/collaboration/src/client/presence-menu.spec.ts`（新增）—— 头像至多 5 个与「+N」、名单排序
 - `rx-admin-template/packages/collaboration/src/client/notifications-view.ts` —— 整页视图删除；各故事的类别文案、去向与 ADMIN-US-254 的遗留通知行内动作并入按类别登记的行渲染

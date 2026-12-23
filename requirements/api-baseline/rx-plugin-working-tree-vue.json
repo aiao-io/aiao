@@ -6,6 +6,10 @@
         "kind": "value"
       },
       {
+        "name": "useWorkingTreeStatus",
+        "kind": "value"
+      },
+      {
         "name": "useWorktrees",
         "kind": "value"
       },

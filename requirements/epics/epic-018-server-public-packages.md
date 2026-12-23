@@ -1,7 +1,7 @@
 ---
 id: epic-018-server-public-packages
-status: Backlog
-startDate: TBD
+status: Done
+startDate: 2026-12-18
 targetDate: TBD
 owner: jimmy
 ---
@@ -18,15 +18,15 @@ owner: jimmy
 
 ## 立项
 
-2026-12-18 owner 拍板 US-913～US-916：四个包开源发布到 npm `@aiao` 作用域，来源的 Admin 协作包与产品脚本在同一个 PR 里改用、删掉原实现，仓库里不留两份。四条的来源代码都已在 main，排在 [roadmap 批次 23](../roadmap.md#批次-23supabase-适配器与-admin-协作包) 主线第 2 步：US-913、US-914 先行（它们也是 [epic-017](epic-017-pr-only-team-data.md) 服务端形态的地基），US-916、US-915 随后。US-912（信令）不在这次决定之内，仍在立项池等开源化与发布的拍板。
+2026-12-18 owner 拍板 US-913～US-916：四个包开源发布到 npm `@aiao` 作用域，来源的 Admin 协作包与产品脚本在同一个 PR 里改用、删掉原实现，仓库里不留两份。四条已全部交付（US-913、US-914 也是 [epic-017](epic-017-pr-only-team-data.md) 服务端形态的地基），包尚未发布到 npm，见[发布计划](../release-plan.md#下一次发布0031-新包首发)。US-912（信令）不在这次决定之内，在立项池等开源化与发布的拍板；它未获准，不算本 Epic 的在办范围，准入时本 Epic 重新打开。
 
 ## 目标
 
-- [ ] 信令服务抽包（[US-912](../stories/future/US-912-rx-signaling-package.md)）
-- [ ] Supabase JWT 本地验签包（[US-913](../stories/future/US-913-supabase-jwt-package.md)）
-- [ ] 脱敏错误上报包（[US-914](../stories/future/US-914-error-reporting-package.md)）
-- [ ] Supabase SQL 模板包（[US-915](../stories/future/US-915-supabase-sql-templates-package.md)）
-- [ ] Supabase 开发配套包（[US-916](../stories/future/US-916-supabase-dev-package.md)）
+- [ ] 信令服务抽包（[US-912](../stories/future/US-912-rx-signaling-package.md)，立项池）
+- [x] Supabase JWT 本地验签包（[US-913](../stories/future/US-913-supabase-jwt-package.md)）
+- [x] 脱敏错误上报包（[US-914](../stories/future/US-914-error-reporting-package.md)）
+- [x] Supabase SQL 模板包（[US-915](../stories/future/US-915-supabase-sql-templates-package.md)）
+- [x] Supabase 开发配套包（[US-916](../stories/future/US-916-supabase-dev-package.md)）
 
 ## 故事
 
@@ -41,6 +41,6 @@ owner: jimmy
 ## 非目标
 
 - 池产品（aiao-pool）业务件 files / invites / reports / admin 的搬家——留在 `dev-rx-p2p`
-- Admin 协作领域引擎、命令入口与迁移的平台化：归 [epic-017](epic-017-pr-only-team-data.md)，在批次 23 里排在本 Epic 之后
+- Admin 协作领域引擎、命令入口与迁移的平台化：归 [epic-017](epic-017-pr-only-team-data.md)
 - `dev-rx-http-server` 的产品化（形态未定）
 - 闭源企业平台（aiao-enterprise）的接入验收——其 US-291 等故事在闭源仓库交付

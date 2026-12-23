@@ -2,6 +2,7 @@ import { isPromise, LifecycleScope } from '@aiao/utils';
 import { BehaviorSubject, defer, distinctUntilChanged, filter, map, Observable, shareReplay, switchMap } from 'rxjs';
 import { AiaoRxError, AiaoRxLocalAdapterCapabilityError } from './AiaoRxError.js';
 import type { WorkingTreeCaptureHook } from './capture/capture-interceptor.js';
+import { holdStoragePresence } from './device-data/storage-presence.js';
 import { EntityManager } from './entity/entity-manager.js';
 import { assertAiaoRxAccessOptions, assertSystemEntityPermissions } from './entity/entity-permissions.js';
 import { EntityType } from './entity/entity.interface.js';
@@ -828,7 +829,10 @@ export class AiaoRx {
       assertSystemEntityPermissions(this.systemEntities);
       this.schemaManager.init();
       this.entityManager.init();
-      if (this.#config.multiInstance !== false) this.#init_gateway();
+      if (this.#config.multiInstance !== false) {
+        this.#init_gateway();
+        this.#init_storage_presence();
+      }
       this.#init_event();
     } catch (error) {
       // 任一步骤抛错，本实例并未真正初始化完成——复位标记，让调用方修复问题
@@ -2107,6 +2111,31 @@ export class AiaoRx {
       );
       return undefined;
     }, 'rx:gateway:init');
+  }
+
+  /**
+   * 连接期间登记「库开着」，并应答移除方的释放请求（US-042）。
+   *
+   * @remarks
+   * 登记随连接纪元的作用域一起撤销：通道马上关，锁等适配器关掉之后才放。收到释放请求时先问应用
+   * （{@link AiaoRxOptions.onStorageReleaseRequest}），同意就整个断开；移除方拿到独占锁才删。
+   */
+  #init_storage_presence() {
+    const scope = this.#ensure_connection_scope();
+    scope.acquire(
+      () =>
+        holdStoragePresence(
+          this.#config.dbName,
+          async () => {
+            const released = (await this.#config.onStorageReleaseRequest?.()) ?? true;
+            if (released) await this.disconnectAll();
+            return released;
+          },
+          // 撤销登记发生在停机途中（连接纪元先拆、适配器后关）：等这时登记着的拆卸全部走完，库才算关掉
+          () => Promise.allSettled([...this.#teardown_map.values()].map(teardown => teardown.done))
+        ),
+      'rx:storage-presence'
+    );
   }
 
   /**

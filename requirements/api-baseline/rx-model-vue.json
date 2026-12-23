@@ -18,6 +18,10 @@
         "kind": "value"
       },
       {
+        "name": "applyEntityRowChanges",
+        "kind": "value"
+      },
+      {
         "name": "applyListViewColumns",
         "kind": "value"
       },
@@ -198,6 +202,10 @@
         "kind": "value"
       },
       {
+        "name": "createEntityListCursorWatch",
+        "kind": "value"
+      },
+      {
         "name": "createEntityListHeadless",
         "kind": "value"
       },
@@ -246,6 +254,10 @@
         "kind": "value"
       },
       {
+        "name": "createRepositoryListController",
+        "kind": "value"
+      },
+      {
         "name": "createSchemaFromEntities",
         "kind": "value"
       },
@@ -288,6 +300,10 @@
       {
         "name": "DateFieldParts",
         "kind": "type"
+      },
+      {
+        "name": "decorateEntityRows",
+        "kind": "value"
       },
       {
         "name": "DEFAULT_COLUMN_SIZES",
@@ -410,6 +426,14 @@
         "kind": "type"
       },
       {
+        "name": "EntityDetailSaveHandler",
+        "kind": "type"
+      },
+      {
+        "name": "EntityDetailSaveOutcome",
+        "kind": "type"
+      },
+      {
         "name": "EntityDetailSnapshot",
         "kind": "type"
       },
@@ -498,6 +522,18 @@
         "kind": "type"
       },
       {
+        "name": "EntityListCursorQuery",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListCursorRepository",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListCursorWatchOptions",
+        "kind": "type"
+      },
+      {
         "name": "EntityListDataSource",
         "kind": "type"
       },
@@ -538,7 +574,15 @@
         "kind": "type"
       },
       {
+        "name": "EntityListRowChanges",
+        "kind": "type"
+      },
+      {
         "name": "EntityListSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListWatchContext",
         "kind": "type"
       },
       {
@@ -547,6 +591,18 @@
       },
       {
         "name": "EntityRowActionIcon",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowDecoration",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowDecorationTone",
+        "kind": "type"
+      },
+      {
+        "name": "EntityRowDecorator",
         "kind": "type"
       },
       {
@@ -775,6 +831,10 @@
       },
       {
         "name": "getRowActions",
+        "kind": "value"
+      },
+      {
+        "name": "getRowDecoration",
         "kind": "value"
       },
       {
@@ -1202,6 +1262,10 @@
         "kind": "value"
       },
       {
+        "name": "readOnlyEntityListSource",
+        "kind": "value"
+      },
+      {
         "name": "readRowMove",
         "kind": "value"
       },
@@ -1250,6 +1314,14 @@
         "kind": "value"
       },
       {
+        "name": "RepositoryListController",
+        "kind": "both"
+      },
+      {
+        "name": "RepositoryListControllerOptions",
+        "kind": "type"
+      },
+      {
         "name": "resolveQueryDrop",
         "kind": "value"
       },
@@ -1263,6 +1335,10 @@
       },
       {
         "name": "revalidateFormField",
+        "kind": "value"
+      },
+      {
+        "name": "ROW_DECORATION_FIELD",
         "kind": "value"
       },
       {
@@ -1300,6 +1376,10 @@
       {
         "name": "SafeListEditor",
         "kind": "both"
+      },
+      {
+        "name": "saveEntityDetail",
+        "kind": "value"
       },
       {
         "name": "scheduleEditorSetup",
@@ -1523,6 +1603,10 @@
       },
       {
         "name": "ValueInput",
+        "kind": "value"
+      },
+      {
+        "name": "withRowDecorationColumn",
         "kind": "value"
       },
       {

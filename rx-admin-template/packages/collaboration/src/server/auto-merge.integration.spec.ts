@@ -12,8 +12,12 @@ import {
 } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { parseCommand } from './input.js';
+import { entryCommands } from './entry-commands.testing.js';
+import { parseTeamCommand } from './input.js';
+import type { CommandExecutor } from './local-commands.js';
 import { CollaborationRepository } from './repository.js';
+import { joinTeam, setTeamMember } from './team-members.testing.js';
+import { teamTables } from './team-tables.testing.js';
 import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
 
 /**
@@ -25,6 +29,7 @@ import { registerUsers, startTestDatabase, type TestDatabase } from './test-data
 let db: TestDatabase;
 let pool: pg.Pool;
 let repository: CollaborationRepository;
+let commands: CommandExecutor;
 
 /** 用例之间会复用同一个称呼：邮箱带上标识的前缀，在认证服务的用户表里唯一（auth.users.email 有唯一约束）。 */
 const person = (name: string): Identity => {
@@ -40,20 +45,12 @@ async function workbench(admin: Identity, others: readonly [Identity, readonly P
   await registerUsers(db, [admin, ...others.map(([who]) => who)]);
   await repository.initialize({ ...space, name: 'Auto merge', bootstrapKey: randomUUID(), admin, schema: assetSchema });
   const op = (who: Identity, data: Record<string, unknown>) =>
-    repository.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
-  for (const [who, permissions] of others) {
-    await op(admin, {
-      type: 'invite',
-      id: `invite-${who.id}`,
-      email: who.email,
-      permissions,
-      tokenHash: `hash-${who.id}`,
-      expiresAt: Date.now() + 3_600_000,
-      expectedVersion: 0
-    });
-    await op(who, { type: 'accept_invite', id: `invite-${who.id}`, tokenHash: `hash-${who.id}` });
-  }
-  return { space, op };
+    commands.operation(who, space.teamId, space.appId, { operationId: randomUUID(), ...data } as Command);
+  // 成员与邀请动作经平台的 RPC（ADMIN-US-290 阶段 M）：管理员邀请、成员接受；调整权限同样经平台
+  for (const [who, permissions] of others) await joinTeam(pool, space.teamId, admin, who, permissions);
+  const member = (userId: string, permissions: readonly Permission[]) =>
+    setTeamMember(pool, space.teamId, admin, userId, permissions);
+  return { space, op, member };
 }
 type Bench = Awaited<ReturnType<typeof workbench>>;
 
@@ -61,13 +58,13 @@ const one = async <T extends object>(sql: string, params: unknown[]) => (await p
 const mainHead = async (space: Bench['space']) =>
   (
     await one<{ head: string }>(
-      "SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
+      "SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'",
       scoped(space)
     )
   ).head;
 const branchHead = async (space: Bench['space'], taskId: string) =>
   (
-    await one<{ head: string }>('SELECT head FROM admin_private.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3', [
+    await one<{ head: string }>('SELECT head FROM rx_team.refs WHERE team_id = $1 AND app_id = $2 AND ref = $3', [
       ...scoped(space),
       `tasks/${taskId}`
     ])
@@ -82,13 +79,13 @@ const prRow = (space: Bench['space'], prId: string) =>
     auto_merge_source: string | null;
   }>(
     `SELECT status, revision, candidate_id, auto_merge_by, auto_merge_generation, auto_merge_source
-     FROM admin_private.prs WHERE team_id = $1 AND app_id = $2 AND id = $3`,
+     FROM ${teamTables.prs} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
     [...scoped(space), prId]
   );
 const reviews = async (space: Bench['space'], prId: string) =>
   (
     await pool.query<{ reviewer_id: string; decision: string }>(
-      'SELECT reviewer_id, decision FROM admin_private.reviews WHERE team_id = $1 AND app_id = $2 AND pr_id = $3 ORDER BY seq',
+      `SELECT reviewer_id, decision FROM ${teamTables.reviews} WHERE team_id = $1 AND app_id = $2 AND pr_id = $3 ORDER BY seq`,
       [...scoped(space), prId]
     )
   ).rows;
@@ -171,7 +168,7 @@ const version = (author: Identity, parent: string, title: string) =>
 async function conclusion(bench: Bench, who: Identity, prId: string, merge = false) {
   const pr = await prRow(bench.space, prId);
   const candidate = await one<{ source: string; target: string }>(
-    'SELECT source, target FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
+    `SELECT source, target FROM ${teamTables.candidates} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
     [...scoped(bench.space), pr.candidate_id]
   );
   const base = {
@@ -193,7 +190,7 @@ async function refreshPreview(bench: Bench, actor: Identity, prId: string, resol
   await bench.op(actor, { type: 'candidate', prId, expectedRevision: previous.revision, resolutions });
   const current = await prRow(bench.space, prId);
   return one<{ id: string; approval_base_id: string | null }>(
-    'SELECT id, approval_base_id FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
+    `SELECT id, approval_base_id FROM ${teamTables.candidates} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
     [...scoped(bench.space), current.candidate_id]
   );
 }
@@ -222,6 +219,7 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-auto-merge' });
   pool = db.pool;
   repository = new CollaborationRepository(pool);
+  commands = entryCommands(pool);
 }, 120_000);
 
 afterAll(async () => {
@@ -304,7 +302,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
     expect(merged['autoMerged']).toMatchObject({ mergedBy: merger.id });
     expect(await prRow(bench.space, first.id)).toMatchObject({ status: 'merged', auto_merge_by: null });
     const commit = await one<{ author_id: string }>(
-      'SELECT author_id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND id = $3',
+      `SELECT author_id FROM ${teamTables.commits} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
       [...scoped(bench.space), await mainHead(bench.space)]
     );
     expect(commit.author_id).toBe(merger.id);
@@ -315,13 +313,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
 
     const second = await submitted(bench, author, 'auto-second');
     await enable(second.id);
-    await bench.op(admin, {
-      type: 'member',
-      userId: merger.id,
-      permissions: [...rolePresets.editor],
-      active: true,
-      expectedGeneration: 1
-    });
+    await bench.member(merger.id, [...rolePresets.editor]);
     const head = await mainHead(bench.space);
     const kept = await bench.op(reviewer, await conclusion(bench, reviewer, second.id));
     expect(kept['autoMergeLapsed']).toMatchObject({ by: merger.id, reason: 'permission' });
@@ -336,13 +328,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
       [merger.id, author.id].sort()
     );
 
-    await bench.op(admin, {
-      type: 'member',
-      userId: merger.id,
-      permissions: [...rolePresets.merger],
-      active: true,
-      expectedGeneration: 2
-    });
+    await bench.member(merger.id, [...rolePresets.merger]);
     const third = await submitted(bench, author, 'auto-third');
     await enable(third.id);
     const source = await branchHead(bench.space, third.taskId);
@@ -377,13 +363,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
     const approveMerge = await conclusion(bench, merger, first.id, true);
     const [merged, revoked] = await Promise.allSettled([
       bench.op(merger, approveMerge),
-      bench.op(admin, {
-        type: 'member',
-        userId: merger.id,
-        permissions: [...rolePresets.reviewer],
-        active: true,
-        expectedGeneration: 1
-      })
+      bench.member(merger.id, [...rolePresets.reviewer])
     ]);
     expect(revoked.status).toBe('fulfilled');
     const status = (await prRow(bench.space, first.id)).status;
@@ -395,13 +375,7 @@ describe('批准并合并与通过后自动合并在 PostgreSQL 上（ADMIN-US-2
     }
 
     // 自动合并 × 推送：要么合并的是开启时的来源（批准在先，推送随后因分支已合并被拒），要么推送在先、标记清掉、批准只记下不合并
-    await bench.op(admin, {
-      type: 'member',
-      userId: merger.id,
-      permissions: [...rolePresets.merger],
-      active: true,
-      expectedGeneration: 2
-    });
+    await bench.member(merger.id, [...rolePresets.merger]);
     const second = await submitted(bench, author, 'race-second');
     await bench.op(merger, {
       type: 'auto_merge',
@@ -446,8 +420,8 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
     const stages = [{ id: 'review', name: '审核', minimum: 1, reviewers: [], after: [] }];
     const currentPolicy = () =>
       one<{ version: number; keep_approvals: boolean }>(
-        `SELECT version, keep_approvals FROM admin_private.policies WHERE team_id = $1 AND app_id = $2
-       ORDER BY version DESC LIMIT 1`,
+        `SELECT policy_revision AS version, coalesce((policy ->> 'keepApprovals')::boolean, false) AS keep_approvals
+         FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2`,
         scoped(bench.space)
       );
     expect(await currentPolicy()).toEqual({ version: 1, keep_approvals: false });
@@ -530,7 +504,8 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       [merger, rolePresets.merger]
     ]);
     const initial = await one<{ keep_approvals: boolean }>(
-      'SELECT keep_approvals FROM admin_private.policies WHERE team_id = $1 AND app_id = $2 AND version = 1',
+      `SELECT coalesce((policy ->> 'keepApprovals')::boolean, false) AS keep_approvals FROM rx_team.workbenches
+       WHERE team_id = $1 AND app_id = $2 AND policy_revision = 1`,
       scoped(bench.space)
     );
     expect(initial.keep_approvals).toBe(false);
@@ -550,7 +525,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       ).toBe('forbidden');
     }
     const revisions = await pool.query(
-      'SELECT version FROM admin_private.policies WHERE team_id = $1 AND app_id = $2 ORDER BY version',
+      'SELECT policy_revision AS version FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
       scoped(bench.space)
     );
     expect(revisions.rows).toEqual([{ version: 1 }]);
@@ -564,7 +539,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
     await bench.op(reviewer, await conclusion(bench, reviewer, change.id));
     const merge = async (prId: string, taskId: string, candidateId: string) => {
       const { source, target } = await one<{ source: string; target: string }>(
-        'SELECT source, target FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT source, target FROM ${teamTables.candidates} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [...scoped(bench.space), candidateId]
       );
       expect(await branchHead(bench.space, taskId)).toBe(source);
@@ -586,7 +561,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       expect(
         (
           await one<{ approval_base_id: string }>(
-            'SELECT approval_base_id FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
+            `SELECT approval_base_id FROM ${teamTables.candidates} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
             [...scoped(bench.space), current.candidate_id]
           )
         ).approval_base_id
@@ -606,7 +581,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       }
     });
     expect(() =>
-      parseCommand({
+      parseTeamCommand({
         type: 'candidate',
         prId: change.id,
         expectedRevision: 0,
@@ -616,7 +591,7 @@ describe('主干干净前进保留批准的持久化（ADMIN-US-264）', () => {
       })
     ).toThrow();
     expect(() =>
-      parseCommand({
+      parseTeamCommand({
         type: 'review',
         prId: change.id,
         candidateId: current.candidate_id,
@@ -662,7 +637,7 @@ it('沿用的批准不能跳过授权代次、必须处理讨论与退回修改�
   expect(
     (
       await one<{ approval_base_id: string }>(
-        'SELECT approval_base_id FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
+        `SELECT approval_base_id FROM ${teamTables.candidates} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
         [...scoped(bench.space), candidateId]
       )
     ).approval_base_id
@@ -675,28 +650,9 @@ it('沿用的批准不能跳过授权代次、必须处理讨论与退回修改�
     expectedSource: await branchHead(bench.space, change.taskId),
     expectedTarget: head
   };
-  const generation = async () =>
-    (
-      await one<{ generation: number }>(
-        'SELECT generation FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND user_id = $3',
-        [...scoped(bench.space), reviewer.id]
-      )
-    ).generation;
-  await bench.op(admin, {
-    type: 'member',
-    userId: reviewer.id,
-    permissions: ['read'],
-    active: true,
-    expectedGeneration: await generation()
-  });
+  await bench.member(reviewer.id, ['read']);
   expect((await rejection(bench.op(admin, merge))).code).toBe('approval');
-  await bench.op(admin, {
-    type: 'member',
-    userId: reviewer.id,
-    permissions: rolePresets.reviewer,
-    active: true,
-    expectedGeneration: await generation()
-  });
+  await bench.member(reviewer.id, rolePresets.reviewer);
   expect((await rejection(bench.op(admin, merge))).code).toBe('approval');
   await bench.op(reviewer, { ...(await conclusion(bench, reviewer, change.id)), expectedRevision: 1 });
 
@@ -762,10 +718,12 @@ it('同字段改动、冲突选择变化和策略修订要求重新批准（ADMI
     await bench.op(admin, { type: 'candidate', prId: pending.id, expectedRevision: previous.revision, resolutions });
     const current = await prRow(bench.space, pending.id);
     return one<{ id: string; approval_base_id: string | null }>(
-      'SELECT id, approval_base_id FROM admin_private.candidates WHERE team_id = $1 AND app_id = $2 AND id = $3',
+      `SELECT id, approval_base_id FROM ${teamTables.candidates} WHERE team_id = $1 AND app_id = $2 AND id = $3`,
       [...scoped(bench.space), current.candidate_id]
     );
   };
+  // 选择指向预览里的冲突：先对着新主干重新生成，看到冲突再选
+  expect((await refresh([])).approval_base_id).toBeNull();
   expect((await refresh([{ key: `${id}/name`, choice: 'source' }])).approval_base_id).toBeNull();
   expect((await rejection(apply(pending.id, pending.taskId))).code).toBe('approval');
   await approve(pending.id, 1);
@@ -947,6 +905,8 @@ it('无冲突时沿用第一阶段批准，同字段冲突后两阶段都须重�
   await approve(bench, finalReviewer, pending.id);
 
   await consent('主干修改同一个字段', diffAssets(category('最初名称'), category('主干名称')));
+  // 选择指向预览里的冲突：先对着新主干重新生成，看到冲突再选
+  expect((await refreshPreview(bench, admin, pending.id)).approval_base_id).toBeNull();
   const refreshed = await refreshPreview(bench, admin, pending.id, [{ key: `${recordId}/name`, choice: 'source' }]);
   expect(refreshed.approval_base_id).toBeNull();
   expect((await rejection(approve(bench, finalReviewer, pending.id, 1))).code).toBe('stage');

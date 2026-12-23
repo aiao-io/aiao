@@ -3,7 +3,8 @@
 -- ============================================
 -- 授权函数 rx_caller_grants() 与引擎的 authorize() 都要求成员启用、带 read、邮箱已验证；读取一侧原来只看成员行，邮箱未验证的
 -- 成员调用授权函数得到空，经 REST 却读得到主干记录。读取判定因此并进同一个口径，判定只有一个答案：
--- - admin_private.can_read()（主干记录、各只读投影与读取函数的判定）、can_manage()（邀请记录）、can_read_topic()（私有频道），
+-- - admin_private.can_read()（主干记录、各只读投影与读取函数的判定）、can_manage()（邀请记录；阶段 E1 之前另有私有频道的
+--   can_read_topic()，实时改用平台的团队频道之后删掉），
 --   都追加 admin_private.caller_verified()；
 -- - 直接读成员行来放行读取的 public.admin_workspaces 视图（三处定义）与审核收件箱 public.admin_review_inbox() 同样追加；
 -- - public.admin_members 等经 can_read() 判定，随之收紧；邀请预览 admin_invitation_preview() 与授权函数本来就核对邮箱验证。
@@ -12,6 +13,13 @@
 -- 202612070248、202612080265、202612090264），重跑到任何一个文件、或在任何一个文件之后中止，判定都是加固后的版本。
 -- 本迁移只做核对：admin_private.unverified_read_paths() 列出读成员行却没有核对邮箱验证的函数与视图，迁移在有遗漏时失败，
 -- 迁移核对也读它。新增直接读成员行来放行读取的函数或视图，要么经 can_read() / can_manage() 判定，要么调用 caller_verified()。
+-- 触发器函数不算读取路径：客户端调不到它们（只能由触发器调用），例如挂在平台成员表与邀请表上写审计与通知的触发器（ADMIN-US-290）。
+-- 阶段 M 起成员与邀请在平台的 rx_team.members / rx_team.invitations，阶段 C 起共享数据、提交、引用、变更请求、预览、审核与工作台也在
+-- rx_team（ADMIN-US-290，构建计划 §9）：Admin 建的、客户端（anon 或 authenticated）能执行或能读的函数与视图直接读 rx_team 的任何对象时
+-- 同样要核对邮箱验证；经授权快照的 rx_caller_scopes() 判定也算（快照只交给邮箱已验证的调用者）。读 rx_team 的读取路径大多建在本文件
+-- 之后（202612200290_team_storage.sql），那个文件末尾再跑一次同样的核对。
+-- 平台自己的 public.rx_team_* 函数不在核对之内（由平台的参考 SQL 负责），只给专用角色或迁移所有者的（成员的兼容视图、遮掩邮箱、
+-- 名下进行中的工作等内部函数）客户端调不到，同样不算。
 -- 可重复执行。
 BEGIN;
 
@@ -19,28 +27,42 @@ CREATE OR REPLACE FUNCTION admin_private.unverified_read_paths()
 RETURNS SETOF text
 LANGUAGE sql STABLE SET search_path = '' AS $$
   WITH definitions AS (
-    SELECT 'function ' || n.nspname || '.' || p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS body
+    SELECT 'function ' || n.nspname || '.' || p.proname AS name, pg_catalog.pg_get_functiondef(p.oid) AS body,
+      pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+        OR pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS reachable
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname IN ('public', 'admin_private') AND p.prokind = 'f'
+      AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype
       AND p.proname NOT IN ('caller_verified', 'unverified_read_paths')
     UNION ALL
-    SELECT 'view ' || n.nspname || '.' || c.relname, pg_catalog.pg_get_viewdef(c.oid)
+    SELECT 'view ' || n.nspname || '.' || c.relname, pg_catalog.pg_get_viewdef(c.oid),
+      pg_catalog.has_table_privilege('anon', c.oid, 'SELECT') OR pg_catalog.has_table_privilege('authenticated', c.oid, 'SELECT')
     FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('v', 'm') AND n.nspname IN ('public', 'admin_private')
   )
   SELECT d.name FROM definitions d
   WHERE (
-      -- 三个判定函数自己必须调用 caller_verified()
-      d.name IN ('function admin_private.can_read', 'function admin_private.can_manage', 'function admin_private.can_read_topic')
+      -- 两个判定函数自己必须调用 caller_verified()
+      d.name IN ('function admin_private.can_read', 'function admin_private.can_manage')
       AND d.body NOT LIKE '%caller_verified()%'
     ) OR (
       -- 其余直接读成员行的函数与视图：经判定函数、调用 caller_verified() 或自己核对邮箱验证
-      d.name NOT IN ('function admin_private.can_read', 'function admin_private.can_manage', 'function admin_private.can_read_topic')
+      d.name NOT IN ('function admin_private.can_read', 'function admin_private.can_manage')
       AND d.body LIKE '%admin_private.memberships%'
       AND d.body NOT LIKE '%caller_verified()%'
       AND d.body NOT LIKE '%can_read(%'
       AND d.body NOT LIKE '%can_manage(%'
       AND d.body NOT LIKE '%email_confirmed_at%'
+    ) OR (
+      -- 客户端调得到、直接读 rx_team 的 Admin 函数与视图（ADMIN-US-290 阶段 M 的成员表与邀请表，阶段 C 起的全部平台存储）：同样要核对
+      -- 邮箱验证，或经授权快照判定
+      d.reachable AND pg_catalog.left(d.name, 24) <> 'function public.rx_team_'
+      AND d.body LIKE '%rx_team.%'
+      AND d.body NOT LIKE '%caller_verified()%'
+      AND d.body NOT LIKE '%can_read(%'
+      AND d.body NOT LIKE '%can_manage(%'
+      AND d.body NOT LIKE '%email_confirmed_at%'
+      AND d.body NOT LIKE '%rx_caller_scopes(%'
     )
   ORDER BY 1
 $$;

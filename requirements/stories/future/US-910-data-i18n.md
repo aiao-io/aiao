@@ -7,6 +7,7 @@ epic: epic-004-future-features
 created: 2026-10-10
 updated: 2026-10-28
 tags: [i18n, plugin, sync, search]
+admission: pending
 ---
 
 # 用户故事：数据国际化 / 本地化（多语言实体翻译）

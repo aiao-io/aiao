@@ -31,8 +31,9 @@ function makePayload(changes: unknown[] = [makeChange()]): unknown {
   return { changes, id: 'realtime-generated-id' };
 }
 
-function makeAdapter(clientId?: string): AdapterMock {
+function makeAdapter(clientId?: string, pullRecordCount = false): AdapterMock {
   return {
+    pullRecordCount,
     rx: {
       context: { clientId },
       config: { entities: [Todo] },
@@ -170,6 +171,31 @@ describe('handleSupabaseChanges', () => {
         makePayload([makeChange({ clientId: 'my-client-id' }), makeChange({ entity: 'NotConfigured' })])
       );
       expect(adapter.rx.dispatchEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('事务（US-226）', () => {
+    it('服务端声明了按记录计数：通知里的 transactionId 带到远端事件的实体上', () => {
+      const adapter = makeAdapter(undefined, true);
+      handleSupabaseChanges(
+        adapter,
+        makePayload([
+          makeChange({ entityId: 'a', transactionId: 't1' }),
+          makeChange({ entityId: 'b', transactionId: 't1' }),
+          makeChange({ entityId: 'c', transactionId: null })
+        ])
+      );
+
+      const [event] = dispatched(adapter);
+      expect(event.entities.map(entity => entity.transactionId)).toEqual(['t1', 't1', undefined]);
+    });
+
+    it('旧服务端没声明：即使通知里有 transactionId 也不认，待拉数照旧按行计', () => {
+      const adapter = makeAdapter(undefined, false);
+      handleSupabaseChanges(adapter, makePayload([makeChange({ entityId: 'a', transactionId: 't1' })]));
+
+      const [event] = dispatched(adapter);
+      expect(event.entities[0].transactionId).toBeUndefined();
     });
   });
 });

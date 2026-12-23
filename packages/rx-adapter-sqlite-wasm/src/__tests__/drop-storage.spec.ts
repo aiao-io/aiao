@@ -134,4 +134,26 @@ describe('AiaoRxAdapterSqlite.dropStorage（sqlite-wasm）', () => {
     expect(handle.canDropStorage()).toBe(false);
     await expect(handle.dropStorage()).rejects.toThrow(/不支持删除存储/);
   });
+
+  // US-243：判断与删除用同一套位置推导，删不掉的 VFS 也判断不了
+  it('inspectStorage：OPFS 看库文件且不建文件；fs-handle 报不支持；memory 断开即无', async () => {
+    const instance = new AiaoRx({
+      dbName: `inspect-opfs-${crypto.randomUUID().slice(0, 8)}`,
+      entities: [],
+      sync: { local: { adapter: 'sqlite-wasm' }, type: SyncType.None }
+    });
+    const opfs = new AiaoRxAdapterSqlite(instance, { vfs: 'opfs' });
+    expect(await opfs.inspectStorage()).toBe('missing');
+    const root = await navigator.storage.getDirectory();
+    await expect(root.getFileHandle(`${instance.config.dbName}.sqlite`)).rejects.toMatchObject({
+      name: 'NotFoundError'
+    });
+
+    const handle = new AiaoRxAdapterSqlite(instance, { vfs: 'fs-handle' });
+    await expect(handle.inspectStorage()).rejects.toThrow(/不支持判断存储/);
+
+    const memory = await createDatabase('memory');
+    await memory.database.disconnectAll();
+    expect(await memory.adapter.inspectStorage()).toBe('missing');
+  });
 });

@@ -1,0 +1,437 @@
+-- ============================================
+-- @aiao/rx-plugin-team 参考 SQL 7/7：仅经 PR 写入——工作台、主干内容、数据 PR、候选、审核与审计（US-322）
+-- ============================================
+-- 一个分区（团队 × 应用）登记了工作台（schema 清单与合并规则）之后，清单里的实体就是「仅经 PR」：
+--   - 主干（工作台的 trunk 引用）只经合并命令推进：上传（06 的命令入口）推进主干一律拒绝，只在主干还不存在时收一个空的根；
+--   - 主干内容（rx_team.records，主干头上每条记录的字段）、主干上的提交（rx_team.trunk_commits）、PR、候选、审核与审计
+--     只由命令入口（@aiao/rx-plugin-team/server 的 TypeScript 引擎，角色 rx_team_commands）在合并等命令的事务里写；
+--   - 客户端（authenticated / anon）对本文件的表没有任何权限，也没有任何直写共享数据的函数：推送、直写 RPC 与离线重放都碰不到它们。
+--     PR 的读取经命令入口（它按成员资格裁决、在一个事务里推导审核聚合与入口），合并的共享提交经 06 的 rx_team_commit_page() 下载。
+--     只读查询（US-342：按操作 ID 查回执、PR 分页与审核收件箱、候选的结果增量、给 manage 成员的审计页）同样只经命令入口，本文件不为
+--     它们新增任何函数与授权，只加列表与审计的索引。
+-- 候选与审核只追加：命令入口的角色对它们只有 SELECT 与 INSERT，改不了已经生成的候选（Admin 协作契约 C04 的不可变）。
+-- 锁顺序（Admin D-09 第 2 条）：团队行 FOR NO KEY UPDATE（rx_team.pull_lock）→ 成员行 FOR SHARE（rx_team.pull_members）→ PR 行
+-- FOR NO KEY UPDATE → 引用（06 的事务级咨询锁）。成员与邀请命令（03、04）同样先锁团队行，与批准、合并按同一把锁裁决。团队行不用 FOR UPDATE：
+-- 上传写提交（以及本文件写工作台）时外键对团队行取 KEY SHARE，FOR UPDATE 与它冲突——上传持着来源引用的咨询锁去写提交、合并持着团队行
+-- 去锁来源引用，两边就互相等待成死锁；FOR NO KEY UPDATE 之间照样互斥，与 KEY SHARE 不冲突。PR 行同理（US-334）：应用的扩展在上传的
+-- 事务里插入外键指向 PR 的行（如「新版本」通知）时对 PR 行取 KEY SHARE，合并持着 PR 行去锁来源引用，用 FOR UPDATE 就会死锁。
+-- 部署：以迁移所有者在 01～06 之后执行。全部语句幂等，可重复执行。
+BEGIN;
+
+-- 工作台：一个分区一行。schema 是当前的清单（版本号在 schema_version），policy 是合并规则（审批阶段与保留已有批准的开关），
+-- policy_revision 是规则版本：每次修改加一，候选绑定它，变了候选与批准一起过期。
+CREATE TABLE IF NOT EXISTS rx_team.workbenches (
+  team_id text NOT NULL REFERENCES rx_team.teams (team_id),
+  app_id text NOT NULL,
+  trunk text NOT NULL,
+  schema jsonb NOT NULL,
+  schema_version integer GENERATED ALWAYS AS ((schema ->> 'version')::integer) STORED,
+  policy jsonb NOT NULL,
+  policy_revision integer NOT NULL,
+  updated_by text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (team_id, app_id),
+  CONSTRAINT workbenches_app_safe CHECK (app_id ~ '^[A-Za-z0-9_-]{1,64}$'),
+  CONSTRAINT workbenches_trunk_safe CHECK (trunk ~ '^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$'),
+  CONSTRAINT workbenches_policy_revision CHECK (policy_revision >= 1)
+);
+
+-- schema 版本的历史：每次登记一行，只追加。
+CREATE TABLE IF NOT EXISTS rx_team.schema_versions (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  version integer NOT NULL,
+  schema jsonb NOT NULL,
+  registered_by text NOT NULL,
+  registered_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (team_id, app_id, version),
+  FOREIGN KEY (team_id, app_id) REFERENCES rx_team.workbenches (team_id, app_id)
+);
+
+-- 主干内容：主干头上每条记录的字段（变更单元补丁的落库形态，原样存）。只由合并命令按合并提交的单元改写，
+-- 唯一与引用检查经 fields 上的索引查同字段同值的记录。
+CREATE TABLE IF NOT EXISTS rx_team.records (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  namespace text NOT NULL,
+  entity text NOT NULL,
+  entity_id text NOT NULL,
+  fields jsonb NOT NULL,
+  PRIMARY KEY (team_id, app_id, namespace, entity, entity_id),
+  FOREIGN KEY (team_id, app_id) REFERENCES rx_team.workbenches (team_id, app_id),
+  CONSTRAINT records_fields_object CHECK (jsonb_typeof(fields) = 'object')
+);
+CREATE INDEX IF NOT EXISTS records_fields ON rx_team.records USING gin (fields jsonb_path_ops);
+
+-- 主干上的提交：mainline_seq 不为空的是主干第一父链上的合并提交（分区的根不登记，序号记作 0），为空的是随合并带进主干的
+-- 任务提交（侧枝；压缩合并时是压进主干版本的分支提交，US-336）。候选从来源头往回走，碰到第一父链上的提交即共同起点；先碰到侧枝
+-- 说明来源分支在合并过的提交上继续提交，找不到可信的共同起点。
+CREATE TABLE IF NOT EXISTS rx_team.trunk_commits (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  commit_id text NOT NULL,
+  mainline_seq bigint,
+  PRIMARY KEY (team_id, app_id, commit_id),
+  FOREIGN KEY (team_id, app_id, commit_id) REFERENCES rx_team.commits (team_id, app_id, commit_id),
+  CONSTRAINT trunk_commits_seq_positive CHECK (mainline_seq IS NULL OR mainline_seq >= 1)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS trunk_commits_mainline ON rx_team.trunk_commits (team_id, app_id, mainline_seq)
+  WHERE mainline_seq IS NOT NULL;
+-- 合并的两种形状（US-336）：
+--   - 双父合并的侧枝记下把它带进主干的合并的主干序号（merge_seq），主干下载按它与那个合并提交成组下发，不展开祖先；
+--   - 压缩合并的单父版本带候选引用（candidate_id），主干下载据它带出 PR、来源引用与合并时的来源头；分支上的提交记作压缩进那个序号
+--     （squashed），不在主干的祖先链上、不随主干下发，候选从它们往回走时照样认出「已经合并过」。
+ALTER TABLE rx_team.trunk_commits ADD COLUMN IF NOT EXISTS merge_seq bigint;
+ALTER TABLE rx_team.trunk_commits ADD COLUMN IF NOT EXISTS squashed boolean NOT NULL DEFAULT false;
+ALTER TABLE rx_team.trunk_commits ADD COLUMN IF NOT EXISTS candidate_id text;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.trunk_commits'::regclass AND conname = 'trunk_commits_shape') THEN
+    ALTER TABLE rx_team.trunk_commits ADD CONSTRAINT trunk_commits_shape CHECK (
+      (mainline_seq IS NOT NULL AND merge_seq IS NULL AND NOT squashed)
+      OR (mainline_seq IS NULL AND candidate_id IS NULL AND (merge_seq IS NOT NULL OR NOT squashed)));
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS trunk_commits_side ON rx_team.trunk_commits (team_id, app_id, merge_seq)
+  WHERE mainline_seq IS NULL AND NOT squashed;
+-- 早先装的库里侧枝还没有 merge_seq：从每个双父合并的第二父沿第一父往回走，穿过的侧枝记下这个合并的序号（侧枝互不相交，
+-- 候选拒绝在合并过的提交上继续提交）。都记过之后什么都不做，重跑不改任何东西。
+WITH RECURSIVE walk AS (
+  SELECT m.team_id, m.app_id, m.mainline_seq AS merge_seq, c.parent_ids[2] AS commit_id
+  FROM rx_team.trunk_commits m
+  JOIN rx_team.commits c ON c.team_id = m.team_id AND c.app_id = m.app_id AND c.commit_id = m.commit_id
+  WHERE m.mainline_seq IS NOT NULL AND cardinality(c.parent_ids) >= 2
+    AND EXISTS (SELECT 1 FROM rx_team.trunk_commits s
+      WHERE s.team_id = m.team_id AND s.app_id = m.app_id AND s.mainline_seq IS NULL AND s.merge_seq IS NULL)
+  UNION
+  SELECT w.team_id, w.app_id, w.merge_seq, c.parent_ids[1]
+  FROM walk w
+  JOIN rx_team.trunk_commits s ON s.team_id = w.team_id AND s.app_id = w.app_id AND s.commit_id = w.commit_id
+    AND s.mainline_seq IS NULL
+  JOIN rx_team.commits c ON c.team_id = w.team_id AND c.app_id = w.app_id AND c.commit_id = w.commit_id
+  WHERE cardinality(c.parent_ids) > 0
+),
+owner AS (
+  SELECT w.team_id, w.app_id, w.commit_id, min(w.merge_seq) AS merge_seq FROM walk w
+  GROUP BY w.team_id, w.app_id, w.commit_id
+)
+UPDATE rx_team.trunk_commits s SET merge_seq = o.merge_seq
+FROM owner o
+WHERE s.team_id = o.team_id AND s.app_id = o.app_id AND s.commit_id = o.commit_id
+  AND s.mainline_seq IS NULL AND s.merge_seq IS NULL;
+
+-- 数据 PR：来源引用（任务分支）合进主干。revision 是 PR 修订号（生成候选、关闭、重开、合并、开关自动合并、改标题与描述、
+-- 转草稿或待审核、改指来源与审核中推送重算候选各加一）；同一条来源引用同时至多一个打开着的 PR（草稿也算）。
+CREATE TABLE IF NOT EXISTS rx_team.pulls (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  pull_id text NOT NULL,
+  source_ref text NOT NULL,
+  title text NOT NULL,
+  author_id text NOT NULL,
+  state text NOT NULL,
+  revision bigint NOT NULL,
+  candidate_id text,
+  merge_commit_id text,
+  merged_by text,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  seq bigint GENERATED ALWAYS AS IDENTITY,
+  PRIMARY KEY (team_id, app_id, pull_id),
+  FOREIGN KEY (team_id, app_id) REFERENCES rx_team.workbenches (team_id, app_id),
+  CONSTRAINT pulls_state CHECK (state IN ('open', 'closed', 'merged')),
+  CONSTRAINT pulls_merged CHECK ((state = 'merged') = (merge_commit_id IS NOT NULL AND merged_by IS NOT NULL)),
+  CONSTRAINT pulls_revision_positive CHECK (revision >= 1)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pulls_open_source ON rx_team.pulls (team_id, app_id, source_ref) WHERE state = 'open';
+-- 自动合并（US-338）：开启者、他开启时的权限代次、来源头与开启时间，四列同在同缺；只有打开着的 PR 带它（合并与关闭都清掉）。
+-- 之后某次批准写入时，命令入口在同一个审核事务里复核开启者与来源头，条件全部满足即以开启者的身份合并。早先装的表照样补上
+-- （ADD COLUMN IF NOT EXISTS 与约束检查都幂等，重跑不改任何东西）。
+ALTER TABLE rx_team.pulls
+  ADD COLUMN IF NOT EXISTS auto_merge_by text,
+  ADD COLUMN IF NOT EXISTS auto_merge_generation integer,
+  ADD COLUMN IF NOT EXISTS auto_merge_source text,
+  ADD COLUMN IF NOT EXISTS auto_merge_at timestamptz;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.pulls'::regclass AND conname = 'pulls_auto_merge') THEN
+    ALTER TABLE rx_team.pulls ADD CONSTRAINT pulls_auto_merge CHECK (
+      (auto_merge_by IS NULL) = (auto_merge_generation IS NULL)
+      AND (auto_merge_by IS NULL) = (auto_merge_source IS NULL)
+      AND (auto_merge_by IS NULL) = (auto_merge_at IS NULL)
+      AND (auto_merge_by IS NULL OR state = 'open'));
+  END IF;
+END $$;
+-- 描述与草稿（US-339）：description 为空串即没有描述；draft 是打开着的 PR 的草稿标记（草稿不能审核、不能合并，关闭之后保留、重开
+-- 仍是草稿），已合并的 PR 不是草稿。source_ref 可由改指来源的命令改写（PR 标识与审核历史保留）。早先装的表照样补上（幂等）。
+ALTER TABLE rx_team.pulls
+  ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS draft boolean NOT NULL DEFAULT false;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.pulls'::regclass AND conname = 'pulls_draft') THEN
+    ALTER TABLE rx_team.pulls ADD CONSTRAINT pulls_draft CHECK (NOT draft OR state <> 'merged');
+  END IF;
+END $$;
+
+-- PR 列表（US-342）：按更新时间新的在前、同一时刻按 PR 标识（字节序，COLLATE "C"）倒序的键集翻页，可按状态筛（审核收件箱取打开着的）。
+CREATE INDEX IF NOT EXISTS pulls_updated ON rx_team.pulls (team_id, app_id, updated_at DESC, pull_id COLLATE "C" DESC);
+CREATE INDEX IF NOT EXISTS pulls_state_updated
+  ON rx_team.pulls (team_id, app_id, state, updated_at DESC, pull_id COLLATE "C" DESC);
+
+-- 合并候选：服务端生成、不可变（命令入口的角色只有 SELECT 与 INSERT）。绑定共同起点 B、来源头 S、目标头 T、冲突选择、
+-- 结果摘要与摘要指纹、检查发现、schema 版本与规则版本；approval_base 是批准归属（保留已有批准时沿用旧候选的）。
+CREATE TABLE IF NOT EXISTS rx_team.candidates (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  candidate_id text NOT NULL,
+  pull_id text NOT NULL,
+  base text NOT NULL,
+  source text NOT NULL,
+  target text NOT NULL,
+  resolutions jsonb NOT NULL,
+  conflicts jsonb NOT NULL,
+  summary jsonb NOT NULL,
+  digest text NOT NULL,
+  findings jsonb NOT NULL,
+  schema_version integer NOT NULL,
+  policy_revision integer NOT NULL,
+  approval_base text NOT NULL,
+  source_authors text[] NOT NULL,
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL,
+  PRIMARY KEY (team_id, app_id, candidate_id),
+  FOREIGN KEY (team_id, app_id, pull_id) REFERENCES rx_team.pulls (team_id, app_id, pull_id),
+  CONSTRAINT candidates_digest CHECK (digest ~ '^[0-9a-f]{64}$')
+);
+
+-- 审核记录：服务端按接受顺序编号（seq），只追加。generation 是审核者当时的权限代次，代次变了批准就不再计数。
+CREATE TABLE IF NOT EXISTS rx_team.reviews (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  pull_id text NOT NULL,
+  seq bigint GENERATED ALWAYS AS IDENTITY,
+  reviewer_id text NOT NULL,
+  verdict text NOT NULL,
+  candidate_id text,
+  generation integer NOT NULL,
+  dismissed_reviewer_id text,
+  reason text NOT NULL,
+  created_at timestamptz NOT NULL,
+  PRIMARY KEY (team_id, app_id, pull_id, seq),
+  FOREIGN KEY (team_id, app_id, pull_id) REFERENCES rx_team.pulls (team_id, app_id, pull_id),
+  CONSTRAINT reviews_verdict CHECK (verdict IN ('approve', 'request_changes', 'dismiss')),
+  CONSTRAINT reviews_shape CHECK (
+    (verdict = 'approve' AND candidate_id IS NOT NULL AND dismissed_reviewer_id IS NULL)
+    OR (verdict = 'request_changes' AND dismissed_reviewer_id IS NULL)
+    OR (verdict = 'dismiss' AND candidate_id IS NULL AND dismissed_reviewer_id IS NOT NULL AND btrim(reason) <> '')
+  )
+);
+
+-- 审计：合并（规则快照、计入的批准与阶段、来源作者、真实合并人）、规则与 schema 的变更、撤销阻塞意见、改指来源（US-339：新旧来源与
+-- 新来源的头）。只追加。
+CREATE TABLE IF NOT EXISTS rx_team.audit (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  seq bigint GENERATED ALWAYS AS IDENTITY,
+  kind text NOT NULL,
+  pull_id text,
+  candidate_id text,
+  commit_id text,
+  actor_id text NOT NULL,
+  details jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (team_id, app_id, seq),
+  CONSTRAINT audit_kind CHECK (kind IN ('merge', 'policy', 'schema', 'dismiss', 'retarget'))
+);
+-- 早先装的表的类别约束不含改指来源（US-339）：换成含它的约束（已经换过时什么都不做，重跑不改任何东西）
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.audit'::regclass AND conname = 'audit_kind'
+        AND pg_get_constraintdef(oid) LIKE '%retarget%') THEN
+    ALTER TABLE rx_team.audit DROP CONSTRAINT IF EXISTS audit_kind;
+    ALTER TABLE rx_team.audit ADD CONSTRAINT audit_kind
+      CHECK (kind IN ('merge', 'policy', 'schema', 'dismiss', 'retarget'));
+  END IF;
+END $$;
+-- 审计页（US-342）：按序号倒序翻页（主键），可按类别、时间范围筛。
+CREATE INDEX IF NOT EXISTS audit_kind_seq ON rx_team.audit (team_id, app_id, kind, seq DESC);
+CREATE INDEX IF NOT EXISTS audit_time ON rx_team.audit (team_id, app_id, created_at);
+
+-- PR 命令的幂等回执：同一分区里同一调用者以同一操作 ID 在保留期（30 天）内重发时原样返回 receipt；request_fingerprint 拒绝他换参数
+-- 复用同一 ID。操作 ID 按调用者区分（主键带 actor_id）：合并的操作 ID 由 PR 与候选决定、团队里谁都推得出，别的成员先用它发了别的命令
+-- 也只是他自己的回执，挡不住合并人。
+CREATE TABLE IF NOT EXISTS rx_team.pull_operations (
+  team_id text NOT NULL,
+  app_id text NOT NULL,
+  operation_id text NOT NULL,
+  actor_id text NOT NULL,
+  request_fingerprint text NOT NULL,
+  receipt jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  PRIMARY KEY (team_id, app_id, actor_id, operation_id)
+);
+-- 早先装的表主键不带调用者：换成带调用者的主键（已经换过时什么都不做，重跑不改任何东西）
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'rx_team.pull_operations'::regclass AND contype = 'p'
+        AND pg_get_constraintdef(oid) = 'PRIMARY KEY (team_id, app_id, actor_id, operation_id)') THEN
+    ALTER TABLE rx_team.pull_operations DROP CONSTRAINT pull_operations_pkey;
+    ALTER TABLE rx_team.pull_operations ADD CONSTRAINT pull_operations_pkey
+      PRIMARY KEY (team_id, app_id, actor_id, operation_id);
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS pull_operations_age ON rx_team.pull_operations (team_id, app_id, created_at);
+
+-- 客户端没有任何权限；命令入口的角色只拿到最小权限：候选、审核、审计、schema 历史与主干提交只读只追加，
+-- 工作台与 PR 可改，主干内容与回执可写可删。
+REVOKE ALL ON rx_team.workbenches, rx_team.schema_versions, rx_team.records, rx_team.trunk_commits, rx_team.pulls,
+  rx_team.candidates, rx_team.reviews, rx_team.audit, rx_team.pull_operations FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON rx_team.schema_versions, rx_team.trunk_commits, rx_team.candidates, rx_team.reviews, rx_team.audit
+  TO rx_team_commands;
+GRANT SELECT, INSERT, UPDATE ON rx_team.workbenches, rx_team.pulls TO rx_team_commands;
+GRANT SELECT, INSERT, UPDATE, DELETE ON rx_team.records, rx_team.pull_operations TO rx_team_commands;
+DO $$
+DECLARE
+  v_table text;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['workbenches', 'schema_versions', 'records', 'trunk_commits', 'pulls', 'candidates',
+    'reviews', 'audit', 'pull_operations'] LOOP
+    EXECUTE pg_catalog.format('ALTER TABLE rx_team.%I ENABLE ROW LEVEL SECURITY', v_table);
+    EXECUTE pg_catalog.format('DROP POLICY IF EXISTS %I ON rx_team.%I', v_table || '_commands', v_table);
+    EXECUTE pg_catalog.format('CREATE POLICY %I ON rx_team.%I TO rx_team_commands USING (true) WITH CHECK (true)',
+      v_table || '_commands', v_table);
+  END LOOP;
+END $$;
+
+-- 主干的下载（US-336）：06 的 rx_team_commit_page() 在 p_ref 是工作台的主干时转到这里，形状与权限判定都在那边。主干只经合并推进，
+-- 它的第一父链就是分区的根加上一个个合并提交，所以按主干序号取：p_after 之后、到头为止序号更大的合并提交，双父合并另带它的侧枝
+-- （merge_seq 是它的序号，按写入顺序排在合并提交前面，父因此先于子）；压缩合并压进去的分支提交不下发。只走两个索引的区间，
+-- 不展开任何祖先，成本只与要下发的主干提交有关、与主干之外的历史无关；双父与单父的合并混存时照样成组下发。
+-- 分页与任务分支相同：只在合并提交处分页，一组不拆开，一组本身超过上限时这一页就是这一组。页里的压缩合并另列在 squashes
+-- （主干上的版本、PR、候选引用、来源引用与合并时的来源头，按页里的顺序），页里没有时不带这一项。
+-- p_after 为空时从根开始；不是根、也不是这个头之前的主干合并提交时报 ancestry；主干头不在主干序号上时报 trunk_inconsistent。
+CREATE OR REPLACE FUNCTION rx_team.trunk_page(
+  p_team_id text, p_app_id text, p_head text, p_after text, p_limit integer)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = '' AS $$
+DECLARE
+  v_root text;
+  v_head_seq bigint;
+  v_after_seq bigint;
+  v_page jsonb;
+  v_squashes jsonb;
+BEGIN
+  SELECT c.commit_id INTO v_root FROM rx_team.commits c
+  WHERE c.team_id = p_team_id AND c.app_id = p_app_id AND cardinality(c.parent_ids) = 0;
+  SELECT CASE WHEN p_head = v_root THEN 0 ELSE t.mainline_seq END INTO v_head_seq
+  FROM (SELECT 1) AS one
+  LEFT JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = p_head;
+  IF v_head_seq IS NULL THEN
+    RAISE EXCEPTION 'trunk_inconsistent' USING ERRCODE = 'P0001', DETAIL = 'the trunk head has no mainline sequence';
+  END IF;
+  SELECT CASE WHEN p_after IS NULL THEN -1 WHEN p_after = v_root THEN 0 ELSE t.mainline_seq END INTO v_after_seq
+  FROM (SELECT 1) AS one
+  LEFT JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = p_after;
+  IF v_after_seq IS NULL OR v_after_seq > v_head_seq THEN
+    RAISE EXCEPTION 'ancestry' USING ERRCODE = 'P0001', DETAIL = 'p_after is not on the first-parent chain of this branch';
+  END IF;
+  WITH
+  listed AS (
+    SELECT v_root AS commit_id, 0::bigint AS grp, 1 AS ord, 0::bigint AS seq WHERE v_after_seq < 0
+    UNION ALL
+    SELECT t.commit_id, t.mainline_seq, 1, 0 FROM rx_team.trunk_commits t
+    WHERE t.team_id = p_team_id AND t.app_id = p_app_id
+      AND t.mainline_seq > v_after_seq AND t.mainline_seq <= v_head_seq
+    UNION ALL
+    SELECT t.commit_id, t.merge_seq, 0, c.seq FROM rx_team.trunk_commits t
+    JOIN rx_team.commits c ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.commit_id = t.commit_id
+    WHERE t.team_id = p_team_id AND t.app_id = p_app_id AND t.mainline_seq IS NULL AND NOT t.squashed
+      AND t.merge_seq > v_after_seq AND t.merge_seq <= v_head_seq
+  ),
+  numbered AS (
+    SELECT l.commit_id, row_number() OVER (ORDER BY l.grp, l.ord, l.seq) AS position,
+      count(*) OVER (ORDER BY l.grp) AS through_group
+    FROM listed l
+  ),
+  page AS (
+    SELECT n.commit_id, n.position FROM numbered n
+    WHERE n.through_group <= greatest(greatest(1, least(p_limit, 100)), (SELECT min(x.through_group) FROM numbered x))
+  )
+  SELECT jsonb_build_object(
+      'head', p_head,
+      'more', (SELECT count(*) FROM numbered) > (SELECT count(*) FROM page),
+      'remaining', (SELECT count(*) FROM numbered),
+      'commits', rx_team.commit_records(p_team_id, p_app_id,
+        ARRAY(SELECT page.commit_id FROM page ORDER BY page.position))),
+    (SELECT jsonb_agg(jsonb_build_object('commitId', t.commit_id, 'pullId', d.pull_id, 'candidateId', d.candidate_id,
+        'sourceRef', p.source_ref, 'sourceHead', d.source) ORDER BY page.position)
+      FROM page
+      JOIN rx_team.trunk_commits t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.commit_id = page.commit_id
+      JOIN rx_team.candidates d ON d.team_id = t.team_id AND d.app_id = t.app_id AND d.candidate_id = t.candidate_id
+      JOIN rx_team.pulls p ON p.team_id = d.team_id AND p.app_id = d.app_id AND p.pull_id = d.pull_id)
+  INTO v_page, v_squashes;
+  IF v_squashes IS NULL THEN
+    RETURN v_page;
+  END IF;
+  RETURN v_page || jsonb_build_object('squashes', v_squashes);
+END
+$$;
+REVOKE ALL ON FUNCTION rx_team.trunk_page(text, text, text, text, integer) FROM PUBLIC, anon, authenticated;
+
+-- 锁住团队行到事务结束（锁顺序的第一把，FOR NO KEY UPDATE）：成员命令也先锁它，撤权与批准、合并因此按同一把锁串行；
+-- 不挡上传写提交时外键取的 KEY SHARE。团队不存在时为 false。
+CREATE OR REPLACE FUNCTION rx_team.pull_lock(p_team_id text)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = p_team_id FOR NO KEY UPDATE;
+  RETURN FOUND;
+END
+$$;
+
+-- 一批用户在团队里的有效成员状态：启用、带 read、邮箱已验证（与授权快照同口径），以 FOR SHARE 锁住成员行到事务结束。
+-- 账号按主键取（把成员的用户标识转成 uuid 再比），不随账号总数变慢；标识不是 uuid 的成员没有账号，照旧不算有效成员（auth.users.id 是 uuid）。
+CREATE OR REPLACE FUNCTION rx_team.pull_members(p_team_id text, p_user_ids text[])
+RETURNS TABLE (user_id text, permissions text[], generation integer)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+#variable_conflict use_column
+BEGIN
+  RETURN QUERY
+    SELECT m.user_id, m.permissions, m.generation
+    FROM rx_team.members m
+    WHERE m.team_id = p_team_id AND m.user_id = ANY (p_user_ids) AND m.can_read
+      AND EXISTS (
+        SELECT 1 FROM auth.users u
+        WHERE u.id = CASE WHEN m.user_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN m.user_id::uuid END
+          AND u.email_confirmed_at IS NOT NULL
+      )
+    ORDER BY m.user_id
+    FOR SHARE OF m;
+END
+$$;
+
+-- 命令提交时通知团队频道：团队修订号加一，在同一个事务里发 changed（kinds 如 pulls、refs、workbench，ids 是 PR 标识或引用名）。
+-- 回滚则不发。调用方已经锁住团队行（rx_team.pull_lock）。
+CREATE OR REPLACE FUNCTION rx_team.pull_event(p_team_id text, p_kinds text[], p_ids text[])
+RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_revision bigint;
+BEGIN
+  UPDATE rx_team.teams t SET revision = t.revision + 1 WHERE t.team_id = p_team_id RETURNING t.revision INTO v_revision;
+  IF v_revision IS NULL THEN
+    RAISE EXCEPTION 'unknown team' USING ERRCODE = '22023';
+  END IF;
+  PERFORM rx_team.send(p_team_id, 'changed',
+    jsonb_build_object('revision', v_revision, 'kinds', to_jsonb(p_kinds), 'ids', to_jsonb(p_ids)));
+END
+$$;
+
+REVOKE ALL ON FUNCTION rx_team.pull_lock(text), rx_team.pull_members(text, text[]),
+  rx_team.pull_event(text, text[], text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION rx_team.pull_lock(text), rx_team.pull_members(text, text[]),
+  rx_team.pull_event(text, text[], text[]) TO rx_team_commands;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;

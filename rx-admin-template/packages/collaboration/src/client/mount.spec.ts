@@ -13,7 +13,7 @@ import type { AuthSession } from './session.js';
 import { pickWorkbench, sameSpace, spaceRouteOf } from './space-directory.js';
 import { canLeaveSpace, reportSpaceUnsaved } from './space-leave.js';
 import { defaultSyncWorkbench, resetSyncWorkbenches } from './sync-workbench.js';
-import { disposeUiSdkDom, installUiSdkDom } from './ui-sdk-dom.testing.js';
+import { disposeUiSdkDom, installUiSdkDom, queryRequired } from './ui-sdk-dom.testing.js';
 
 /**
  * mount.ts 只做编排：控制器与各分区视图都换成替身，用例只看编排本身——进入唯一的工作台、重绘时机、界面上下文（分区与
@@ -38,6 +38,10 @@ const h = vi.hoisted(() => {
     mergeButtons: 1,
     /** 共享数据区里放一个面板上的输入框（编辑区之外），用来模拟用户在面板上打字。 */
     sharedInput: false,
+    /** 成员页里放一个 ui-sdk 结构的角色下拉（{@link roleSelect}），用来模拟焦点停在下拉上时的重绘（ADMIN-US-278 AC#8）。 */
+    roleSelect: false,
+    /** 角色下拉的标签文字：随界面语言变（切换语言之后的重绘里换成另一种语言）。 */
+    roleLabel: 'vic@example.test 的角色',
     /** 工作台本机库的授权快照（ADMIN-US-242：入口与门都经功能权限表读它）；缺省六项俱全。 */
     grants: { status: 'known', permissions: ['read', 'edit', 'comment', 'review', 'merge', 'manage'] } as {
       status: 'unknown' | 'known';
@@ -147,12 +151,10 @@ const h = vi.hoisted(() => {
       this.workspace = { teamId: space.teamId, appId: space.appId, name: space.teamId };
       this.changed();
     });
-    acceptInvitation = vi.fn<
-      (teamId: string, appId: string, id: string, token: string, operationId?: string) => Promise<void>
-    >(async (teamId, appId) => this.selectWorkspace({ teamId, appId, name: teamId }));
-    declineInvitation = vi.fn<
-      (teamId: string, appId: string, id: string, token: string, operationId?: string) => Promise<void>
-    >(async () => undefined);
+    acceptInvitation = vi.fn<(teamId: string, appId: string, id: string, token: string) => Promise<void>>(
+      async (teamId, appId) => this.selectWorkspace({ teamId, appId, name: teamId })
+    );
+    declineInvitation = vi.fn<(teamId: string, id: string, token: string) => Promise<void>>(async () => undefined);
     previewInvitation = vi.fn<(ticket: unknown) => Promise<InvitationPreview | null>>(async () => null);
     enterIfMember = vi.fn<(teamId: string, appId: string) => Promise<boolean>>(async () => false);
     logout = vi.fn(async () => undefined);
@@ -245,10 +247,37 @@ const h = vi.hoisted(() => {
       return node;
     }
   }
+  /** 画出过的角色下拉个数：ui-sdk 给每个新建的下拉自动编号，id 每次都不同。 */
+  let selects = 0;
+  /**
+   * 成员页里一名成员的角色下拉，结构同 ui-sdk 的 `ui-select`：标签、触发按钮与展开时的选项列表（列表留在下拉元素里）。每次画出都是新元素，
+   * id 照 ui-sdk 自动编号；触发按钮带不随语言变的焦点键（成员页按成员标识给）。
+   */
+  const roleSelect = () => {
+    const serial = ++selects;
+    const picker = document.createElement('ui-select');
+    const label = document.createElement('ui-select-label');
+    label.textContent = state.roleLabel;
+    const slot = document.createElement('ui-select-trigger');
+    const trigger = document.createElement('button');
+    trigger.setAttribute('role', 'combobox');
+    trigger.id = `ui-sdk-select-${serial}-trigger`;
+    trigger.dataset['focusKey'] = 'member-role:vic';
+    slot.append(trigger);
+    const content = document.createElement('ui-select-content');
+    const option = document.createElement('ui-select-item');
+    option.setAttribute('role', 'option');
+    option.id = `ui-sdk-select-${serial}-option-viewer`;
+    option.tabIndex = -1;
+    content.append(option);
+    picker.append(label, slot, content);
+    return picker;
+  };
   return {
     layers,
     FakeController,
     FakePrs,
+    roleSelect,
     judge,
     controllers,
     prs,
@@ -305,7 +334,15 @@ vi.mock('./audit-view.js', () => ({
     filter.dataset['testid'] = 'audit-filter-category';
     filter.dataset['routeControl'] = 'audit-filter-category';
     filter.append(document.createElement('option'));
-    node.append(filter);
+    // 页头右边的「操作者」筛选：ui-sdk 结构的下拉，取值只来自地址的标记挂在触发按钮上（同真实审计页）
+    const actor = document.createElement('ui-select');
+    const slot = document.createElement('ui-select-trigger');
+    const trigger = document.createElement('button');
+    trigger.setAttribute('role', 'combobox');
+    trigger.dataset['routeControl'] = 'audit-filter-actor';
+    slot.append(trigger);
+    actor.append(slot);
+    node.append(filter, actor);
     return node;
   }
 }));
@@ -314,6 +351,7 @@ vi.mock('./members-view.js', () => ({
     h.membersNavigate = options?.navigate;
     const node = document.createElement('div');
     node.dataset['view'] = 'members';
+    if (h.state.roleSelect) node.append(h.roleSelect());
     return node;
   }
 }));
@@ -427,6 +465,8 @@ beforeEach(() => {
   h.state.controls = false;
   h.state.mergeButtons = 1;
   h.state.sharedInput = false;
+  h.state.roleSelect = false;
+  h.state.roleLabel = 'vic@example.test 的角色';
   h.state.grants = { status: 'known', permissions: ['read', 'edit', 'comment', 'review', 'merge', 'manage'] };
   offline.ready.clear();
   offline.result = 'cached';
@@ -1054,7 +1094,25 @@ describe('邀请的落地卡片', () => {
     expect(controller.workspace).toBeNull();
   });
 
-  it('加入成功：令牌与幂等键交给控制器，清掉地址里的邀请、进入工作台并回到站点根，卡片随之收起', async () => {
+  it('平台确定失败的加入与拒绝（failed，ADMIN-US-290 阶段 M）照实提示，卡片随后重读预览换呈现；平台明确的拒绝只换呈现、不提示', async () => {
+    const { controller, host } = setup(outsider);
+    await settle();
+    h.openInvitation!(link);
+    await vi.waitFor(() => expect(card(host).dataset['state']).toBe('joinable'));
+    const failed = new CollaborationError('failed', '操作没有完成：服务端拒绝了这次请求，原因不明，请联系管理员');
+    controller.acceptInvitation.mockRejectedValueOnce(failed);
+    action(host, 'invite-join').click();
+    await vi.waitFor(() => expect(controller.failure).toHaveBeenCalledWith(failed));
+    await vi.waitFor(() => expect(card(host).dataset['state']).toBe('joinable'));
+    controller.failure.mockClear();
+    controller.previewInvitation.mockResolvedValue({ status: 'voided' });
+    controller.acceptInvitation.mockRejectedValueOnce(new CollaborationError('voided', '邀请已失效，请管理员重新邀请'));
+    action(host, 'invite-join').click();
+    await vi.waitFor(() => expect(card(host).dataset['state']).toBe('voided'));
+    expect(controller.failure).not.toHaveBeenCalled();
+  });
+
+  it('加入成功：令牌交给控制器（经平台接受，没有幂等键），清掉地址里的邀请、进入工作台并回到站点根，卡片随之收起', async () => {
     const { controller, host, route } = setup(outsider);
     await settle();
     h.openInvitation!(link);
@@ -1065,7 +1123,7 @@ describe('邀请的落地卡片', () => {
     });
     action(host, 'invite-join').click();
     await vi.waitFor(() => expect(route.navigate).toHaveBeenLastCalledWith('/'));
-    expect(controller.acceptInvitation).toHaveBeenCalledWith('b', 'app', 'i', 'secret-token', expect.any(String));
+    expect(controller.acceptInvitation.mock.calls).toEqual([['b', 'app', 'i', 'secret-token']]);
     // 接受期间清单还没重读：不能因此离开工作台（否则接受被静默取消）
     expect(controller.leaveWorkspace).not.toHaveBeenCalled();
     expect(location.hash).toBe('');
@@ -1088,7 +1146,7 @@ describe('邀请的落地卡片', () => {
     expect(route.navigate.mock.calls).toEqual([['/']]);
   });
 
-  it('拒绝：命令带令牌与幂等键，卡片显示已拒绝，仍停在「还不是成员」页，不选工作台', async () => {
+  it('拒绝：经平台拒绝（团队、邀请标识与令牌），卡片显示已拒绝，仍停在「还不是成员」页，不选工作台', async () => {
     const { controller, host } = setup(outsider);
     await settle();
     h.openInvitation!(link);
@@ -1097,7 +1155,7 @@ describe('邀请的落地卡片', () => {
     await vi.waitFor(() => expect(action(host, 'invite-decline-confirm')).not.toBeNull());
     action(host, 'invite-decline-confirm').click();
     await vi.waitFor(() => expect(card(host).dataset['state']).toBe('declined'));
-    expect(controller.declineInvitation).toHaveBeenCalledWith('b', 'app', 'i', 'secret-token', expect.any(String));
+    expect(controller.declineInvitation.mock.calls).toEqual([['b', 'i', 'secret-token']]);
     expect(controller.selectWorkspace).not.toHaveBeenCalled();
     expect(host.querySelector('[data-testid="space-unavailable"]')).not.toBeNull();
     expect(location.hash).toBe('');
@@ -1739,6 +1797,63 @@ describe('打字期间的重绘', () => {
     press.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true }) as unknown as Event);
     await vi.advanceTimersByTimeAsync(0);
     expect(host.textContent).toContain('团队访问已撤销');
+  });
+  it('焦点在 ui-sdk 下拉上（触发按钮，或展开的列表里的一项）时收到与数据无关的变化先不重绘，展开的列表不被换掉；焦点离开之后补上（同原生下拉，ADMIN-US-278 AC#8）', async () => {
+    vi.useFakeTimers();
+    h.state.roleSelect = true;
+    const { controller, host } = setup(member, '/members');
+    await vi.advanceTimersByTimeAsync(0);
+    const parts = [
+      ['button[role="combobox"]', '团队访问已撤销'],
+      ['ui-select-item', '成员名单已过期']
+    ] as const;
+    for (const [part, message] of parts) {
+      const focused = queryRequired(host, `ui-select ${part}`);
+      focused.focus();
+      controller.notify(message, 'error');
+      controller.changed();
+      expect(focused.isConnected, part).toBe(true);
+      expect(host.textContent, part).not.toContain(message);
+      focused.blur();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(host.textContent, part).toContain(message);
+    }
+  });
+  it('取值只来自地址的 ui-sdk 下拉（审计页的筛选，标记在触发按钮上）不算打字：焦点在它上面时收到变化照常重绘，焦点接回新的下拉', async () => {
+    const page = setup(member, '/audit');
+    await settle();
+    const audit = () => queryRequired(page.host, '[data-view="audit"]');
+    const actor = () => queryRequired(page.host, '[data-route-control="audit-filter-actor"]');
+    const before = actor();
+    before.focus();
+    const renders = Number(audit().dataset['renders']);
+    page.controller.changed();
+    expect(Number(audit().dataset['renders'])).toBeGreaterThan(renders);
+    expect(actor()).not.toBe(before);
+    expect(document.activeElement).toBe(actor());
+  });
+  it('焦点在 ui-sdk 下拉上（触发按钮，或展开的列表里的一项）时整页重绘换掉了它（切换语言的重绘不经打字判断）：焦点交给新下拉的触发按钮，按触发按钮上不随语言变的焦点键找，不认 ui-sdk 自动编的 id（ADMIN-US-278 AC#8）', async () => {
+    h.state.roleSelect = true;
+    const languageListeners = new Set<() => void>();
+    const page = setup(member, '/members', {
+      subscribeLanguage: listener => {
+        languageListeners.add(listener);
+        return () => languageListeners.delete(listener);
+      }
+    });
+    await settle();
+    const trigger = () => queryRequired(page.host, 'ui-select button[role="combobox"]');
+    const labels = ['Role of vic@example.test', 'vic@example.test 的角色'];
+    for (const [index, part] of ['button[role="combobox"]', 'ui-select-item'].entries()) {
+      const before = trigger();
+      queryRequired(page.host, `ui-select ${part}`).focus();
+      h.state.roleLabel = labels[index];
+      for (const listener of languageListeners) listener();
+      expect(trigger(), part).not.toBe(before);
+      expect(trigger().id, part).not.toBe(before.id);
+      expect(page.host.querySelector('ui-select-label')?.textContent, part).toBe(labels[index]);
+      expect(document.activeElement, part).toBe(trigger());
+    }
   });
 });
 

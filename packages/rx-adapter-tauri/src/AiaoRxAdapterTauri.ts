@@ -54,6 +54,30 @@ export class AiaoRxAdapterTauri extends AiaoRxAdapterSqliteBase {
     this.#storageKey = `${this.name}:file:${this.#databaseName}`;
   }
 
+  /**
+   * `dropStorage()` 删不删得掉本库（按身份移除本机的库之前核对一次，US-042；只读检出位建快照库之前也问，US-313）。
+   *
+   * @returns 恒为 `true`：库文件由 Rust 宿主删；还有会话开着同名库时，宿主在删的那一刻拒绝
+   */
+  override canDropStorage(): boolean {
+    return true;
+  }
+
+  /**
+   * 删掉本库在 Rust 宿主上的库文件及其日志旁文件（US-042）。
+   *
+   * @throws {@link AiaoRxAdapterSqliteError} 还连着
+   * @throws {@link AiaoRxAdapterDesktopError} 宿主上还有会话开着这个库时抛 `database_busy`；删除失败
+   *
+   * @remarks
+   * 删的动作在宿主上：WebView 拿不到文件系统，也不知道库文件的物理位置（AC#3）。
+   * 库文件本就不存在时什么都不做。与 Electron 的同名方法同一条线协议请求（`drop`）。
+   */
+  override async dropStorage(): Promise<void> {
+    this.assertDisconnectedForDrop();
+    await DesktopSqliteClient.drop(this.options.transport, { engine: 'sqlite', databaseName: this.#databaseName });
+  }
+
   protected override async createClient(): Promise<DesktopSqliteClient> {
     return DesktopSqliteClient.connect(
       this.options.transport,

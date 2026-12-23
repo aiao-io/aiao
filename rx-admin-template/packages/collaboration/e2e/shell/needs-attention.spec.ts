@@ -9,10 +9,13 @@ import {
   blocked,
   branchChip,
   checkUpdates,
+  commandRoutes,
+  commandTypeOf,
   countCommands,
   createPr,
   createRecord,
   createTask,
+  downloadRoutes,
   editor,
   enterWorkbench,
   entityTab,
@@ -20,8 +23,10 @@ import {
   expectList,
   failNextCommands,
   freshOtp,
+  fulfillCommandError,
   gate,
   holdRealtime,
+  isCollaborationWrite,
   login,
   loseReceipts,
   mainMerger,
@@ -33,6 +38,7 @@ import {
   pushBranch,
   pushDialog,
   pushRound,
+  receiptRoutes,
   rows,
   scope,
   secondTab,
@@ -40,7 +46,8 @@ import {
   syncAction,
   syncGroup,
   t,
-  unsavedForm
+  unsavedForm,
+  uploadBodyOf
 } from '../support/index.js';
 
 /**
@@ -51,8 +58,6 @@ import {
  */
 
 const keys = (fixture: RoleFixture) => ({ supabaseUrl: fixture.supabaseUrl, supabaseKey: fixture.supabaseKey });
-/** 命令入口（拦截用）。 */
-const commandsPattern = '**/collaboration-api/workspaces/*/*/commands';
 const myChanges = (page: Page) => page.getByTestId('my-changes');
 const attention = (page: Page) => myChanges(page).getByTestId('my-changes-attention');
 const items = (page: Page) => attention(page).getByTestId('attention-item');
@@ -98,19 +103,13 @@ async function pushFromAnotherDevice(browser: Browser, page: Page, baseURL: stri
  * 不产生待确认记录。
  */
 async function rejectNextUpload(page: Page) {
-  const pattern = '**/collaboration-api/workspaces/*/*/commands';
   let done = false;
-  await page.route(pattern, async route => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
-    if (done || body?.type !== 'upload') return route.fallback();
+  await page.route(commandRoutes, async route => {
+    if (done || commandTypeOf(route.request()) !== 'upload') return route.fallback();
     done = true;
-    await route.fulfill({
-      status: 409,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'stale', message: '版本已变化，请刷新后重试', details: {} })
-    });
+    await fulfillCommandError(route, { error: 'stale', message: '版本已变化，请刷新后重试' });
   });
-  return () => page.unroute(pattern);
+  return () => page.unroute(commandRoutes);
 }
 
 /** 经侧栏打开「我的修改」，等清单载入完。 */
@@ -335,13 +334,11 @@ test('结果不确定的推送与评论都不停用任何命令（D-29）：再�
   await createRecord(page, '资产分类', { 分类名: '甲二' });
   const sent: string[] = [];
   page.on('request', request => {
-    if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-    const body = request.postDataJSON() as { type?: string; operationId?: string } | null;
-    if (body?.type === 'upload') sent.push(body.operationId ?? '');
+    if (commandTypeOf(request) === 'upload') sent.push(uploadBodyOf(request).operationId);
   });
   await dropCommands(page);
   await pushRound(page);
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoutes);
   // 一条评论的回执丢失：结果不确定的评论，不带分支
   await openView(page, '变更请求');
   await openPrOf(page, '分支甲');
@@ -401,9 +398,9 @@ test('离线：需要处理的条目与计数照常，每个动作保留、可�
   // 再造一条服务端没收到的推送：先另存一个新分支的推送被拦在发出之前（连同自动重发共 4 次都断开）
   await createTask(page, '没送到');
   await createRecord(page, '资产分类', { 分类名: '没送到的' });
-  await page.route('**/collaboration-api/workspaces/*/*/commands', route => route.abort('internetdisconnected'));
+  await page.route(commandRoutes, route => route.abort('internetdisconnected'));
   await pushRound(page);
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoutes);
   await openMyChanges(page);
   await expect(items(page)).toHaveCount(2);
   const commands = countCommands(page.context());
@@ -463,12 +460,13 @@ test(
     await expect(details).toContainText(t('版本标识'));
     // 重试送达后再造一次网络中断：命令请求连同自动重发都在发出时断网
     await actionOf(page, 'uncertain', 'retry').click();
-    await expect(items(page)).toHaveCount(0);
+    // 重试的记录留到收到回复才清（重读、查回执、上传、确认整轮走完），整轮负载下会超过默认的 5 秒
+    await expect(items(page)).toHaveCount(0, { timeout: 30_000 });
     await openView(page, '分支');
     await createRecord(page, '资产分类', { 分类名: '断网' });
     await dropCommands(page);
     const interrupted = await pushRound(page);
-    await page.unroute(commandsPattern);
+    await page.unroute(commandRoutes);
     await expect(interrupted).toHaveAttribute('data-kind', 'failure');
     await expect(interrupted).toHaveText(
       t('推送结果未确认：{v0}。修改都在此设备；在「我的修改」页的需要处理里确认结果或重试', {
@@ -520,8 +518,7 @@ test('同步按钮先拉取：本机已检查到云端这条分支的新版本�
   await expect(syncGroup(page).getByTestId('sync-pushable-count')).toHaveText('2');
   const uploads: string[] = [];
   page.on('request', request => {
-    if (request.method() === 'POST' && request.url().includes('/commands'))
-      uploads.push(String((request.postDataJSON() as { type?: string } | null)?.type));
+    if (isCollaborationWrite(request)) uploads.push(String(commandTypeOf(request)));
   });
   await syncAction(page).click();
   await expect(syncAction(page)).toHaveAttribute('data-action', 'push');
@@ -564,7 +561,7 @@ async function ageUpload(page: Page, branchId: string, days: number) {
 
 /** 让接下来 `count` 次命令请求都在发出时断网（服务端收不到）。 */
 async function dropCommands(page: Page, count = 4) {
-  await page.route(commandsPattern, route => route.abort('internetdisconnected'), { times: count });
+  await page.route(commandRoutes, route => route.abort('internetdisconnected'), { times: count });
 }
 
 /** 这条分支在云端的版本数（起点之后，沿第一父链）。 */
@@ -605,7 +602,7 @@ test('三条结果不确定的推送（甲已被接受、乙没有送到、丙�
   await createRecord(page, '资产分类', { 分类名: '乙的修改' });
   await dropCommands(page);
   await expect(await pushRound(page)).toHaveAttribute('data-kind', 'failure');
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoutes);
   const bing = await cloudVersions(page, fixture, '丙');
   await ageUpload(page, bing.taskId, 29);
   // 关闭标签页后重新打开：三条都在；另一个标签页同样三条
@@ -748,9 +745,7 @@ test('离线期间会话到期、留在页面上保存了 1 条修改；联网�
 function uploadsSent(page: Page): string[] {
   const sent: string[] = [];
   page.on('request', request => {
-    if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-    const body = request.postDataJSON() as { type?: string; operationId?: string } | null;
-    if (body?.type === 'upload') sent.push(body.operationId ?? '');
+    if (commandTypeOf(request) === 'upload') sent.push(uploadBodyOf(request).operationId);
   });
   return sent;
 }
@@ -844,7 +839,7 @@ test('发出之前核对，第二种：服务端没有收到那次推送，主�
   const sent = uploadsSent(page);
   await dropCommands(page);
   await expect(await pushRound(page)).toHaveAttribute('data-kind', 'failure', { timeout: 30_000 });
-  await page.unroute(commandsPattern);
+  await page.unroute(commandRoutes);
   const first = sent[0];
   expect(first).toBeTruthy();
   await oneMainVersion(page, browser, baseURL, fixture);
@@ -868,11 +863,10 @@ test('发出之前核对，第三种：回执查询本身因网络失败（设�
   await uncertainCommentOnBranch(page);
   await dropCommands(page);
   await expect(await pushRound(page)).toHaveAttribute('data-kind', 'failure', { timeout: 30_000 });
-  await page.unroute(commandsPattern);
+  await page.unroute(commandRoutes);
   await openMyChanges(page);
   await expect(itemOf(page, 'uncertain')).toHaveCount(2);
-  const receipts = /\/rest\/v1\/admin_receipts\?/;
-  await page.route(receipts, route => route.abort('internetdisconnected'));
+  await page.route(receiptRoutes, route => route.abort('internetdisconnected'));
   await expect(syncStatus(page)).toHaveText(t('在线'));
   await notHeldByPending(page);
   const commands = countCommands(page.context());
@@ -884,7 +878,7 @@ test('发出之前核对，第三种：回执查询本身因网络失败（设�
     })
   );
   expect(commands()).toBe(0);
-  await page.unroute(receipts);
+  await page.unroute(receiptRoutes);
   await expect(syncGroup(page).getByTestId('sync-pushable-count')).toHaveText('1');
   await expect(itemOf(page, 'uncertain')).toHaveCount(2);
   await expect(
@@ -897,7 +891,7 @@ const undoButton = (page: Page) =>
   editor(page).getByRole('button', { name: t('撤销 (Ctrl+Z) {p0}').split('{p0}')[0]!.trim() });
 
 /**
- * 扣住本页接下来第一次取云端版本（`admin_commit_exchange`）：另存之后原分支跟上云端、放弃并跟上，都在独占段里取云端版本，扣住它
+ * 扣住本页接下来第一次取云端版本（版本下载）：另存之后原分支跟上云端、放弃并跟上，都在独占段里取云端版本，扣住它
  * 动作就停在独占段里，便于观察另一个标签页。`reached` 在请求到达时兑现，`release()` 放行。
  */
 async function holdExchange(page: Page) {
@@ -906,7 +900,7 @@ async function holdExchange(page: Page) {
   let reached: () => void = () => undefined;
   const arrived = new Promise<void>(resolve => (reached = resolve));
   let held = false;
-  await page.route('**/rest/v1/rpc/admin_commit_exchange', async route => {
+  await page.route(downloadRoutes, async route => {
     if (held) return route.fallback();
     held = true;
     reached();
@@ -1028,19 +1022,14 @@ test('推送请求发出后服务端以会话失效拒绝：推送停止，两�
   await entityTab(other, '资产分类');
   await unsavedForm(other, '乙页未保存的输入');
   const here = new URL(page.url());
-  await page.route(commandsPattern, async route => {
-    const body = route.request().postDataJSON() as { type?: string } | null;
-    if (body?.type !== 'upload') return route.fallback();
-    await route.fulfill({
-      status: 401,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'unauthenticated', message: '会话已失效，请重新登录', details: {} })
-    });
+  await page.route(commandRoutes, async route => {
+    if (commandTypeOf(route.request()) !== 'upload') return route.fallback();
+    await fulfillCommandError(route, { error: 'unauthenticated', message: '会话已失效，请重新登录' });
   });
   await openPushBox(page);
   const uploads: number[] = [];
   page.on('response', response => {
-    if (response.request().method() === 'POST' && response.url().includes('/commands')) uploads.push(response.status());
+    if (isCollaborationWrite(response.request())) uploads.push(response.status());
   });
   await pushBoxAction(page).click();
   // 回到登录页；没回去时读出停在了哪里（地址、轮次、结果提示、命令响应），便于定位
@@ -1060,7 +1049,7 @@ test('推送请求发出后服务端以会话失效拒绝：推送停止，两�
     )
     .toBe('login');
   await expect(other).toHaveURL(/\/login/, { timeout: 30_000 });
-  await page.unroute(commandsPattern);
+  await page.unroute(commandRoutes);
   await other.close();
   await login(page, await freshOtp(page.request, fixture.accounts.editor), `${here.pathname}${here.search}`);
   await enterWorkbench(page);

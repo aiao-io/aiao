@@ -7,35 +7,35 @@ import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import type { ChangeSet, Command, Commit, Identity, Records } from '../model.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
 
 /**
  * 协作提交协议切换为平台 working-tree 交换格式（ADMIN-US-221 第一部分）：共享分支从 baseline 根起步，
  * 任务提交是普通提交，合并是单父的压缩合并版本（ADMIN-US-275），服务端存的、下发的都是同一份交换记录，
- * 并且都过得了平台导入的批次规则。
+ * 并且都过得了平台导入的批次规则。推送与合并都经内存里的整套服务端（`AdminTestStack`）的平台命令入口。
  */
 const admin: Identity = { id: 'admin', email: 'admin@example.test', verified: true };
 const other: Identity = { id: 'other', email: 'other@example.test', verified: true };
 let serial = 0;
-/** 服务端标识生成器：与生产一样产出 UUID（合并提交与单元 ID 由它给出），用例里按序号可读。 */
+/** Admin 引擎的标识生成器：与生产一样产出 UUID，用例里按序号可读；合并提交与单元的标识由平台生成。 */
 const env = () => ({
   now: Date.UTC(2026, 10, 18),
   id: () => `0193c4e0-0000-7000-8000-${String(++serial).padStart(12, '0')}`
 });
-const act = (space: MemoryWorkspace, command: Record<string, unknown>, actor = admin) =>
+const act = (space: AdminTestStack, command: Record<string, unknown>, actor = admin) =>
   space.run(actor, { operationId: `operation-${++serial}`, ...command } as Command, env());
 /** 新工作区，审批策略改成免审批（合并只看检查与冲突）。 */
 async function create() {
-  const space = MemoryWorkspace.create(
+  const space = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
   await act(space, { type: 'policy', stages: [], expectedVersion: 1 });
   return space;
 }
-const content = async (space: MemoryWorkspace, id: string) => (await space.commit(admin, id)).records;
+const content = async (space: AdminTestStack, id: string) => (await space.commit(admin, id)).records;
 /** 把记录从提交 `parent` 的内容改成 `after` 的普通提交。 */
-async function commitOf(space: MemoryWorkspace, id: string, parent: string, after: Records, author = admin) {
+async function commitOf(space: AdminTestStack, id: string, parent: string, after: Records, author = admin) {
   return taskCommit({
     id,
     parent,
@@ -47,9 +47,10 @@ async function commitOf(space: MemoryWorkspace, id: string, parent: string, afte
 /** 线上往返之后交给平台的批次判定：createdAt 还原成 Date。 */
 const asRecords = (commits: readonly Commit[]) =>
   commits.map(commit => parseCommitExchangeRecord(JSON.parse(JSON.stringify(commit))));
+const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const category = (name: string): Records => ({ c: { entity: 'AssetCategory', fields: { name } } });
 
-async function mergedTask(space: MemoryWorkspace, task: string, after: Records) {
+async function mergedTask(space: AdminTestStack, task: string, after: Records) {
   const base = space.state.head;
   await act(space, { type: 'task', id: task, name: task, expectedHead: base });
   const commit = await commitOf(space, `${task}-1`, base, after);
@@ -202,7 +203,8 @@ describe('合并版本：压缩合并写单父的 normal 版本，单元相对�
     // 单元相对第一父：根是空记录，所以这次合并就是新增这条分类；整次合并是一笔原子写
     expect(record.units).toEqual([
       {
-        unitId: merge,
+        // 单元标识由平台生成；只有一个单元时没有事务标识
+        unitId: expect.stringMatching(uuid),
         transactionId: null,
         namespace: 'assets',
         entity: 'AssetCategory',

@@ -1178,7 +1178,7 @@ export class SyncManager {
       // 部分成功也以异常形式抛出（AiaoRxPartialSyncError），已落库的那部分照实扣掉；
       // 其余异常一条都没拉到，扣 0 —— 但令牌仍要收回，否则代次永远停在旧值。
       const partial = error instanceof AiaoRxPartialSyncError ? (error.result as PullResult) : undefined;
-      this.history.settleAbortedPull(token, partial ? partial.pulled : 0);
+      this.history.settleAbortedPull(token, partial ? partial.pulledRecords : 0);
       throw error;
     }
 

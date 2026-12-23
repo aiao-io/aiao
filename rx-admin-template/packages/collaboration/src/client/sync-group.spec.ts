@@ -560,6 +560,92 @@ describe('顶栏同步组：单按钮（ADMIN-US-227，D-26 改写）', () => {
   });
 });
 
+/**
+ * 照浏览器的规则按一下 `testid` 那个元素：按下（pointerdown、mousedown）之后、松开之前先执行 `between`（这期间到来的发布），松开落在
+ * 那时同一标识的元素上。click 只派给按下与松开的元素共同的祖先；按下的元素已被换掉、不在文档里时，按钮收不到 click。
+ */
+function press(q: (testid: string) => HTMLElement | null, testid: string, between: () => void): void {
+  const find = () => {
+    const node = q(testid);
+    if (!node) throw new Error(`没有 ${testid}`);
+    return node;
+  };
+  const pressed = find();
+  pressed.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }) as unknown as Event);
+  pressed.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }) as unknown as Event);
+  between();
+  const released = find();
+  released.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }) as unknown as Event);
+  if (!pressed.isConnected) return;
+  let common: HTMLElement | null = pressed;
+  while (common && !common.contains(released)) common = common.parentElement;
+  common?.click();
+}
+
+describe('发布落在按下与松开之间不吞掉点击（usage.spec.ts react-en：点拉取时另一个标签页的进入片段刚好发布）', () => {
+  it('同样的现场再发布一次：同步按钮、同步组与外层容器都是原来的元素，不重建', () => {
+    const { q, host, workbench } = mount({ pushable: 0 });
+    workbench.fake.set({}, { pullable: 1 });
+    const action = q('sync-action');
+    const group = q('workbench-sync-group');
+    const box = host.firstElementChild;
+    expect(action?.dataset['action']).toBe('pull');
+    workbench.fake.emit();
+    expect(q('sync-action')).toBe(action);
+    expect(q('workbench-sync-group')).toBe(group);
+    expect(host.firstElementChild).toBe(box);
+  });
+
+  it('现场变了也就地更新同一个按钮：动作、名称、徽标、进行中与停用原因随之增删，与新建的一样', () => {
+    const { q, workbench } = mount({ pushable: 0 });
+    workbench.fake.set({}, { pullable: 1 });
+    const action = q('sync-action');
+    workbench.fake.set({ pushable: 2 }, { pullable: 3 });
+    expect(q('sync-action')).toBe(action);
+    expect(action?.getAttribute('aria-label')).toBe('拉取：待推送 2 条记录，待拉取 3 个版本');
+    expect(q('sync-pullable-count')?.textContent).toBe('3');
+    expect(q('sync-pushable-count')?.textContent).toBe('2');
+    workbench.fake.set({ running: 'pull' });
+    expect(q('sync-action')).toBe(action);
+    expect(action?.getAttribute('aria-busy')).toBe('true');
+    expect(action?.getAttribute('aria-disabled')).toBe('true');
+    expect(action?.firstElementChild?.classList.contains('loading-spinner')).toBe(true);
+    workbench.fake.set({ running: null }, { pullable: 0 });
+    expect(q('sync-action')).toBe(action);
+    expect(action?.dataset['action']).toBe('push');
+    expect(action?.textContent).toContain('推送');
+    expect(q('sync-pullable-count')).toBeNull();
+    for (const name of ['aria-busy', 'aria-disabled', 'aria-describedby', 'title'])
+      expect(action?.hasAttribute(name)).toBe(false);
+    expect(action?.classList.contains('btn-disabled')).toBe(false);
+    expect(action?.querySelector('.loading-spinner')).toBeNull();
+  });
+
+  it('按下之后、松开之前来了一次发布：按钮收到这次点击，拉取只执行一次', () => {
+    const { q, workbench } = mount({ pushable: 0 });
+    workbench.fake.set({}, { pullable: 1 });
+    press(q, 'sync-action', () => workbench.fake.set({ pushable: 1 }));
+    expect(workbench.pull).toHaveBeenCalledOnce();
+  });
+
+  it('按钮里的图标、徽标与进度不接指针事件：按下与松开都落在按钮本身', () => {
+    const { q, workbench } = mount();
+    workbench.fake.set({}, { pullable: 1 });
+    expect(q('sync-action')?.classList.contains('[&>*]:pointer-events-none')).toBe(true);
+  });
+
+  it('分叉时「前往需要处理」同样常驻：再发布一次仍是原来的元素，按下与松开之间的发布不吞掉点击', () => {
+    const navigate = vi.fn();
+    const { q, workbench } = mount({ diverged: true }, { navigate });
+    const link = q('sync-attention-link');
+    workbench.fake.emit();
+    expect(q('sync-attention-link')).toBe(link);
+    press(q, 'sync-attention-link', () => workbench.fake.set({ pushable: 4 }));
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith('/my-changes');
+  });
+});
+
 describe('更新分支的结果提示（ADMIN-US-256）', () => {
   const done: BranchUpdateResult = {
     outcome: 'done',
@@ -829,6 +915,21 @@ describe('联网提示（ADMIN-US-252）', () => {
     }
     expect(workbench.push).not.toHaveBeenCalled();
     expect(workbench.pull).not.toHaveBeenCalled();
+  });
+
+  it('提示内容没变的发布不重建提示：动作仍是原来的元素，按下与松开之间的发布不吞掉点击', () => {
+    const { q, workbench } = mountWithNotice(
+      { pushable: 2 },
+      { branch: '盘点', local: true, pushable: 2, pullable: 1 }
+    );
+    const push = q('sync-reconnect-push');
+    const dismiss = q('sync-reconnect-dismiss');
+    expect(push).not.toBeNull();
+    workbench.fake.emit();
+    expect(q('sync-reconnect-push')).toBe(push);
+    expect(q('sync-reconnect-dismiss')).toBe(dismiss);
+    press(q, 'sync-reconnect-pull', () => workbench.fake.emit());
+    expect(workbench.pull).toHaveBeenCalledOnce();
   });
 
   it('关闭：交给内核记下，提示收起', () => {

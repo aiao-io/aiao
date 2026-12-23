@@ -8,6 +8,7 @@ import {
   accountContext,
   act,
   branchMenuNames,
+  commandRoutes,
   createRecord,
   createTask,
   editRecord,
@@ -16,6 +17,7 @@ import {
   expectList,
   expectUnpushed,
   fillSettled,
+  isCollaborationWrite,
   login,
   openBranch,
   pullBranch,
@@ -39,11 +41,11 @@ const confirmOf = (dialog: Locator) => dialog.getByRole('button', { name: t('新
 const branchText = (name: string, ...parts: string[]) => [t('分支：{v0}', { v0: name }), ...parts].join(' · ');
 const keys = (fixture: RoleFixture) => ({ supabaseUrl: fixture.supabaseUrl, supabaseKey: fixture.supabaseKey });
 
-/** 记下页面发往命令入口的请求（只看 POST）。 */
+/** 记下页面发出的命令。 */
 function commandLog(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
-    if (request.method() === 'POST' && request.url().includes('/commands')) sent.push(request.url());
+    if (isCollaborationWrite(request)) sent.push(request.url());
   });
   return sent;
 }
@@ -253,7 +255,7 @@ test('乙上有已存成、尚未确认上传结果的版本，另有 1 项未�
   // 再推一次，请求送到了服务端、回应在路上丢了：版本已存成，上传结果未确认
   await createRecord(page, '资产分类', { 分类名: '已存成的' });
   await page.route(
-    '**/collaboration-api/workspaces/*/*/commands',
+    commandRoutes,
     async route => {
       await route.fetch();
       await route.abort('connectionreset');
@@ -261,7 +263,7 @@ test('乙上有已存成、尚未确认上传结果的版本，另有 1 项未�
     { times: 4 }
   );
   await expect(await pushRound(page)).toHaveAttribute('data-kind', 'failure');
-  await page.unroute('**/collaboration-api/workspaces/*/*/commands');
+  await page.unroute(commandRoutes);
   await createRecord(page, '资产分类', { 分类名: '另一项' });
   const dialog = await newBranchDialog(page, '调价');
   const carry = dialog.getByTestId('branch-carry-carry');

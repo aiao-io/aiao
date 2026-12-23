@@ -1,6 +1,6 @@
 import { AiaoRx, SyncType, type EntityType, type Plugin } from '@aiao/rx';
 import type { TransactionFun } from '@aiao/rx-adapter-sqlite-core';
-import type { AdapterFactory } from '@aiao/rx-adapter-sqlite-core/testing';
+import type { AdapterFactory, DeviceStorageHarness } from '@aiao/rx-adapter-sqlite-core/testing';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { queryCountOf, registerQueryCount, type EncryptedAdapterFactory } from '@aiao/rx-test/encrypted';
 import sqliteWasmAsyncUrl from '@subframe7536/sqlite-wasm/wasm-async?url&inline';
@@ -42,8 +42,16 @@ const persistentAdapterOptions = (): SqliteOptions => ({ vfs: 'idb', batchTimeou
 export const createSqliteWasmWorktreeAdapter = (db: AiaoRx): AiaoRxAdapterSqlite =>
   new AiaoRxAdapterSqlite(db, persistentAdapterOptions());
 
+/** 本机存储共享套件的持久档（US-042 / US-243）：与快照库同一份连法，每个库一个 IndexedDB 库 `<库名>.sqlite.db` */
+const deviceStorage: DeviceStorageHarness = {
+  adapterName: 'sqlite-wasm',
+  createAdapter: createSqliteWasmWorktreeAdapter,
+  storagePresent: async db => (await indexedDB.databases()).some(info => info.name === `${db.config.dbName}.sqlite.db`)
+};
+
 export const sqliteWasmFactory: AdapterFactory = {
   name: 'sqlite-wasm',
+  deviceStorage,
 
   async createAdapter<T = unknown>(options?: Record<string, unknown>): Promise<T> {
     return (await createSqliteWasmAdapter(options)) as T;

@@ -25,92 +25,13 @@ BEGIN;
 --   3. 状态行上移交来的分支的部分索引 task_states_moved（工作区 + 当前所有者，只含历任所有者多于一人的行）：只有移交或接替过的分支
 --      在里面，行数与移交、接替的次数有关，与分支总数无关。
 -- 浏览器读团队页时只调这三个函数取窗口；投影照旧保留（按标识补读窗口之外的行、计数与其余读取都还经投影）。
+-- 自 ADMIN-US-290 阶段 C 起变更请求与分支头在平台的 rx_team.pulls / rx_team.refs：admin_pr_page() 与 admin_task_page() 改读它们与 Admin
+-- 的附表，只在 202612200290_team_storage.sql 里定义一次，变更请求的两个分页索引改建在 rx_team.pulls 上（同一个文件）；这里只剩读 Admin
+-- 自己的表的 admin_notice_page() 与状态行的部分索引。
 -- 全部语句幂等（CREATE OR REPLACE、IF NOT EXISTS），可整套重跑。
 
 CREATE INDEX IF NOT EXISTS task_states_moved ON admin_private.task_states (team_id, app_id, owner_id)
   WHERE cardinality(past_owners) > 1;
--- 按作者分页（ADMIN-US-265「我发起的」）
-CREATE INDEX IF NOT EXISTS prs_author ON admin_private.prs (team_id, app_id, author_id, seq);
-
--- admin_pr_page 只有一个签名（带缺省值的 p_author_id）：先删掉不带作者的旧签名，两个重载并存时 PostgREST 按参数名调用无法裁决（PGRST203）。
--- 团队页按参数名只传前四个，照常解析到这个签名。
-DROP FUNCTION IF EXISTS public.admin_pr_page(text, text, bigint, integer);
-CREATE OR REPLACE FUNCTION public.admin_pr_page(
-  p_team_id text, p_app_id text, p_before bigint, p_limit integer, p_author_id text DEFAULT NULL
-) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
-BEGIN
-  IF NOT admin_private.can_read(p_team_id, p_app_id) THEN
-    RETURN NULL;
-  END IF;
-  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 500 THEN
-    RAISE EXCEPTION 'admin_pr_page reads 1 to 500 change requests per page' USING ERRCODE = '22023';
-  END IF;
-  RETURN (
-    SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-      'id', p.id, 'task_id', p.task_id, 'author_id', p.author_id, 'title', p.title,
-      'description', nullif(p.description, ''), 'status', p.status, 'revision', p.revision,
-      'candidate_id', p.candidate_id,
-      'subscribers', CASE WHEN p.subscribers = ARRAY[p.author_id] THEN NULL ELSE to_jsonb(p.subscribers) END,
-      'auto_merge_by', p.auto_merge_by, 'auto_merge_generation', p.auto_merge_generation,
-      'auto_merge_source', p.auto_merge_source, 'seq', p.seq
-    )) ORDER BY p.seq DESC), '[]'::jsonb)
-    FROM (
-      (SELECT * FROM admin_private.prs x
-        WHERE p_author_id IS NULL AND x.team_id = p_team_id AND x.app_id = p_app_id
-          AND x.seq < coalesce(p_before, 9223372036854775807)
-        ORDER BY x.seq DESC LIMIT p_limit)
-      UNION ALL
-      (SELECT * FROM admin_private.prs x
-        WHERE x.team_id = p_team_id AND x.app_id = p_app_id AND x.author_id = p_author_id
-          AND x.seq < coalesce(p_before, 9223372036854775807)
-        ORDER BY x.seq DESC LIMIT p_limit)
-    ) p
-  );
-END $$;
-
-CREATE OR REPLACE FUNCTION public.admin_task_page(
-  p_team_id text, p_app_id text, p_owner_id text, p_before bigint, p_limit integer
-) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
-DECLARE
-  v_before bigint := coalesce(p_before, 9223372036854775807);
-BEGIN
-  IF NOT admin_private.can_read(p_team_id, p_app_id) THEN
-    RETURN NULL;
-  END IF;
-  IF p_owner_id IS NULL OR p_limit IS NULL OR p_limit < 1 OR p_limit > 500 THEN
-    RAISE EXCEPTION 'admin_task_page reads 1 to 500 branches of one owner per page' USING ERRCODE = '22023';
-  END IF;
-  RETURN (
-    SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-      'id', t.id, 'name', st.name, 'base', t.base, 'origin_task_id', t.origin_task_id, 'head', r.head, 'seq', t.seq,
-      'succeeded_from', t.succeeded_from, 'origin_base', t.origin_base, 'succeeded_by', n.id,
-      'archived_at', st.archived_at, 'deleted_at', st.deleted_at, 'state_revision', st.revision,
-      'state_changed_at', st.changed_at, 'state_changed_by', st.changed_by,
-      'past_owners', CASE WHEN st.past_owners = ARRAY[st.owner_id] THEN NULL ELSE to_jsonb(st.past_owners) END,
-      'version_authors', CASE WHEN st.version_authors = ARRAY[st.owner_id] THEN NULL ELSE to_jsonb(st.version_authors) END,
-      'transfer_to', st.transfer_to, 'transfer_by', st.transfer_by, 'transfer_at', st.transfer_at
-    )) ORDER BY t.seq DESC), '[]'::jsonb)
-    FROM (
-      SELECT u.id FROM (
-        (SELECT x.id, x.seq FROM admin_private.tasks x
-          JOIN admin_private.task_states s ON s.team_id = x.team_id AND s.app_id = x.app_id AND s.task_id = x.id
-          WHERE x.team_id = p_team_id AND x.app_id = p_app_id AND x.owner_id = p_owner_id AND s.owner_id = p_owner_id
-            AND x.seq < v_before
-          ORDER BY x.seq DESC LIMIT p_limit)
-        UNION ALL
-        (SELECT x.id, x.seq FROM admin_private.task_states s
-          JOIN admin_private.tasks x ON x.team_id = s.team_id AND x.app_id = s.app_id AND x.id = s.task_id
-          WHERE s.team_id = p_team_id AND s.app_id = p_app_id AND s.owner_id = p_owner_id
-            AND cardinality(s.past_owners) > 1 AND x.owner_id <> p_owner_id AND x.seq < v_before
-          ORDER BY x.seq DESC LIMIT p_limit)
-      ) u ORDER BY u.seq DESC LIMIT p_limit
-    ) w
-    JOIN admin_private.tasks t ON t.team_id = p_team_id AND t.app_id = p_app_id AND t.id = w.id
-    JOIN admin_private.task_states st ON st.team_id = t.team_id AND st.app_id = t.app_id AND st.task_id = t.id
-    JOIN admin_private.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
-    LEFT JOIN admin_private.tasks n ON n.team_id = t.team_id AND n.app_id = t.app_id AND n.succeeded_from = t.id
-  );
-END $$;
 
 CREATE OR REPLACE FUNCTION public.admin_notice_page(p_team_id text, p_app_id text, p_before bigint, p_limit integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -137,10 +58,6 @@ BEGIN
 END $$;
 
 -- 授权同其余读取函数：只给登录用户执行；匿名与 PUBLIC 不能调用
-REVOKE ALL ON FUNCTION public.admin_pr_page(text, text, bigint, integer, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_pr_page(text, text, bigint, integer, text) TO authenticated;
-REVOKE ALL ON FUNCTION public.admin_task_page(text, text, text, bigint, integer) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_task_page(text, text, text, bigint, integer) TO authenticated;
 REVOKE ALL ON FUNCTION public.admin_notice_page(text, text, bigint, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_notice_page(text, text, bigint, integer) TO authenticated;
 

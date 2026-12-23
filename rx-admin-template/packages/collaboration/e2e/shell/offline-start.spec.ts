@@ -18,6 +18,7 @@ import {
   closeBranchMenu,
   createRecord,
   createTask,
+  downloadRoutes,
   editor,
   enterWorkbench,
   exchangeCommit,
@@ -28,6 +29,7 @@ import {
   firstOpenOnNewDevice,
   freshOtp,
   insertCategory,
+  isCollaborationWrite,
   login,
   logout,
   mergedElsewhere,
@@ -108,7 +110,7 @@ async function reopenOffline(context: BrowserContext, path = '/entities/assets/A
   const commands: string[] = [];
   context.on('request', request => {
     if (cloudRequest.test(request.url())) cloud.push(`${request.method()} ${request.url()}`);
-    if (request.method() === 'POST' && request.url().includes('/commands')) commands.push(request.url());
+    if (isCollaborationWrite(request)) commands.push(request.url());
   });
   for (const open of context.pages()) await open.close();
   const page = await context.newPage();
@@ -431,8 +433,7 @@ test(
     // 干净的浏览器上下文。本机工作台库下线之后（ADMIN-US-267）登录后的页面都进入工作台：断掉主干版本的下载，首次载入完成不了；
     // 外壳挂载即缓存外壳文档，等离线外壳缓存好本页之后离线打开
     const context = await browser.newContext({ baseURL });
-    const download = '**/rest/v1/rpc/admin_commit_exchange';
-    await context.route(download, route => route.abort('internetdisconnected'));
+    await context.route(downloadRoutes, route => route.abort('internetdisconnected'));
     const fresh = await context.newPage();
     await login(fresh, fixture.accounts.editor);
     await offlineShellCached(fresh);
@@ -443,7 +444,7 @@ test(
     await expect(unavailable).toContainText(t('首次进入需要联网'));
     await expect(editor(fresh)).toHaveCount(0);
     await expect(syncGroup(fresh)).toHaveCount(0);
-    await context.unroute(download);
+    await context.unroute(downloadRoutes);
     await context.setOffline(false);
     await fresh.goto('/');
     await enterWorkbench(fresh);

@@ -1,6 +1,21 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// 平台的按身份移除（US-042）换成直接调本地适配器删库：这里只看对话框的顺序与失败处理，平台那一侧的释放、核对与独占由平台的用例覆盖
+vi.mock('@aiao/rx', async original => ({
+  ...(await original<typeof import('@aiao/rx')>()),
+  removeAiaoRxIdentityData: async ({ databases }: { databases: readonly LocalCopy[] }) => {
+    for (const rx of databases) await (await rx.getAdapter(rx.config.sync.local.adapter)).dropStorage();
+    return { status: 'removed', databases: [] };
+  }
+}));
+
+/** 本文件的假实例：只有删库用到的那几样 */
+interface LocalCopy {
+  readonly config: { readonly sync: { readonly local: { readonly adapter: string } } };
+  getAdapter(name: string): Promise<{ dropStorage(): Promise<void> }>;
+}
+
 import { answerTabs, type TabState } from './account-channel.js';
 import { openDeviceData, type DeviceDataOptions } from './device-data.js';
 import { orderCopies, recordOrderCopy } from './order-copy.js';
@@ -64,7 +79,7 @@ function scene(
   });
   const factory = vi.fn(() => ({
     config: { sync: { local: { adapter: 'sqlite-wasm' } } },
-    getAdapter: async () => ({ dropStorage })
+    getAdapter: async () => ({ dropStorage, storageUsage: async () => 12.5 * 1_048_576 })
   }));
   const logout = vi.fn(async () => {
     events.push('logout');
@@ -77,7 +92,6 @@ function scene(
     session,
     teamDatabase: async () => factory as unknown as TeamDatabaseFactory,
     channel: () => hub.open(),
-    estimate: async () => ({ usage: 12.5 * 1_048_576 }),
     online: () => true,
     assertCanLogout: () => events.push('preflight'),
     logout,
@@ -124,7 +138,7 @@ describe('「此设备上的数据」（ADMIN-US-234 AC#5）', () => {
     expect(rows[0].textContent).toContain('资产工作台');
     expect(rows[0].textContent).toContain('未推送 3 项');
     expect(rows[0].textContent).toContain('上次打开');
-    expect(q('device-data-usage')?.textContent).toBe('本站点共占用约 12.5 MB（整个站点的估算，不是单个副本）');
+    await vi.waitFor(() => expect(q('device-data-usage')?.textContent).toBe('工作台副本在此设备上占用约 12.5 MB'));
   });
 
   it('持久存储的结果写在顶部：获准写明不会被自动清理、主动清除仍会丢失（ADMIN-US-234 AC#10）', async () => {

@@ -12,6 +12,7 @@ import {
   branchMenuNames,
   createRecord,
   createTask,
+  downloadRoutes,
   editRecord,
   enterWorkbench,
   entityTab,
@@ -198,11 +199,11 @@ test('重新载入进行到一半时断网：写明原因、可继续；刷新�
   await injectReload(page, 5, ['甲', '乙']);
   await startReload(page);
   // 移除之后的首次载入被掐断：下发请求一律失败
-  await page.context().route('**/rest/v1/rpc/admin_commit_exchange', route => route.abort('internetdisconnected'));
+  await page.context().route(downloadRoutes, route => route.abort('internetdisconnected'));
   await repair(page).getByTestId('repair-start').click();
   await expect(repair(page).getByTestId('repair-failure')).toBeVisible({ timeout: 60_000 });
   await expect(repair(page).getByTestId('repair-resume')).toBeVisible();
-  await page.context().unroute('**/rest/v1/rpc/admin_commit_exchange');
+  await page.context().unroute(downloadRoutes);
   await page.reload();
   await expect(gate(page)).toHaveAttribute('data-reason', 'repairing', { timeout: 60_000 });
   await expect(gate(page)).toContainText(t('本机副本修复未完成'));
@@ -250,7 +251,10 @@ test(
     await other.getByRole('button', { name: t('保存'), exact: true }).click();
     await expect(other.getByRole('tab', { name: t('基本信息'), exact: true })).toHaveCount(0);
     await repair(page).getByTestId('repair-precheck-retry').click();
-    await expect(repair(page).getByTestId('repair-confirm-tabs')).toHaveAttribute('data-tabs', '1');
+    // 再试一次同样要走完一遍预检（读工作台列表、确认待确认请求、问其他标签页），与第一次预检一样等足 30 秒
+    await expect(repair(page).getByTestId('repair-confirm-tabs')).toHaveAttribute('data-tabs', '1', {
+      timeout: 30_000
+    });
     await repair(page).getByTestId('repair-start').click();
     await expect(gate(other)).toHaveAttribute('data-reason', 'busy', { timeout: 30_000 });
     await expect(repair(page).getByTestId('repair-done')).toBeVisible({ timeout: 60_000 });

@@ -6,8 +6,9 @@
  * 邀请只接受五个预设角色，默认角色随主干保护给出（无需审核为合并者，需要审核与多级审批为编辑者，可改）；超出邀请人自己权限的角色
  * 不可选并写明原因，判断用 `roles.ts` 的 {@link canGrant}，与服务端 `invite()` 是同一个函数；默认角色本身授不了时按
  * {@link inviteRoleChoice} 的退选规则预选并写明为什么改选。给已是有效成员的邮箱发邀请在表单内被拦下，指向「成员与权限」里那一行，
- * 不发请求。服务端只存令牌摘要，明文令牌只出现在发给对方的链接里（地址片段）与这个页面的内存里：创建的命令不写待确认记录，
- * 结果不确定时重读邀请记录核对，核对不出时给出「重试」，重试用内存里的原幂等键与令牌。
+ * 不发请求。ADMIN-US-290 阶段 M 起邀请经平台的 `rx_team_invite`：令牌由平台生成，只在这一次的应答里出现，平台只存它的摘要，明文令牌
+ * 只出现在发给对方的链接里（地址片段）与这个页面的内存里，不写待确认记录。结果不确定时重读邀请记录核对：版本已前进即已生效，链接拿不回来
+ * （令牌没有收到），只能重发；核对不出时给出「重试」，重试带同一个预期版本，上一次其实已生效时平台以版本已变化拒绝，不会多出一份。
  */
 import { CollaborationError, type Permission } from '../model.js';
 import { protectionOf, type ProtectionLevel } from '../protection.js';
@@ -70,23 +71,29 @@ export type InviteOutcome =
       readonly expiresAt: number;
     }
   | {
-      /** 已生效，但链接没能拿回来（回执丢了、之后核对出已生效）：令牌无法再显示，只能「重发」生成新链接 */
+      /** 已生效，但链接没能拿回来（应答丢了、之后核对出已生效）：令牌无法再显示，只能「重发」生成新链接 */
       readonly kind: 'applied';
     }
   | {
-      /** 没能确认结果：重试用内存里的原幂等键与令牌，服务端按幂等返回原结果 */
+      /** 没能确认结果：重试带同一个预期版本，上一次其实已生效时平台以版本已变化拒绝，不会多出一份 */
       readonly kind: 'uncertain';
       readonly retry: () => Promise<InviteOutcome>;
     };
 
-/** 结果不确定的错误码：回执可能丢了，命令可能已经生效。 */
+/** 结果不确定的错误码：应答可能丢了，命令可能已经生效。 */
 const isUncertain = (error: unknown): boolean =>
   error instanceof CollaborationError && ['uncertain', 'unavailable', 'internal', 'network'].includes(error.code);
+/**
+ * 用户点「重试」时上一次其实已生效：平台按预期版本拒绝（`stale`），这时同样按读回核对。适配层自己的自动重发遇到同样的拒绝时已经交回
+ * `unavailable`（`team-members.ts`），走 {@link isUncertain}。
+ */
+const isRetriedStale = (error: unknown, retried: boolean): boolean =>
+  retried && error instanceof CollaborationError && error.code === 'stale';
 
 /**
- * 创建（或重发）邀请：令牌、幂等键与到期时间只存在这次调用的内存里，不写本机存储（创建命令不写待确认记录）。
- * 结果不确定时重读邀请记录核对：版本已变即已生效，此时链接无法再显示（`applied`）；核对不出给出 `uncertain` 与重试函数。
- * 其余失败（权限、已是成员、格式）原样抛出，由调用方显示原因。
+ * 创建（或重发）邀请：令牌由平台生成、只在这一次的应答里，到期时间与邀请标识只存在这次调用的内存里，不写本机存储。
+ * 结果不确定时重读邀请记录核对：版本已变即已生效，此时链接无法再显示（`applied`）；核对不出给出 `uncertain` 与重试函数，重试带同一个
+ * 预期版本（重试被以版本已变化拒绝即上一次已生效，同样按读回核对）。其余失败（权限、已是成员、格式）原样抛出，由调用方显示原因。
  *
  * @param controller - 协作控制器
  * @param target - 受邀邮箱与授予的权限；重发时带上原邀请的标识与版本
@@ -95,26 +102,22 @@ const isUncertain = (error: unknown): boolean =>
 export function createInvitation(controller: CollaborationController, target: InviteTarget): Promise<InviteOutcome> {
   const data = controller.snapshot!;
   const id = target.id ?? crypto.randomUUID();
-  const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
-  const operationId = crypto.randomUUID();
   const expectedVersion = target.expectedVersion ?? 0;
   const expiresAt = Date.now() + invitationLifetime;
+  let attempts = 0;
   const send = async (): Promise<InviteOutcome> => {
+    const retried = attempts++ > 0;
+    let token: string;
     try {
-      await controller.run(
-        {
-          type: 'invite',
-          id,
-          email: target.email,
-          permissions: [...target.permissions],
-          tokenHash: token,
-          expiresAt,
-          expectedVersion
-        },
-        operationId
-      );
+      ({ token } = await controller.inviteMember({
+        id,
+        email: target.email,
+        permissions: [...target.permissions],
+        expiresAt,
+        expectedVersion
+      }));
     } catch (error) {
-      if (!isUncertain(error)) throw error;
+      if (!isUncertain(error) && !isRetriedStale(error, retried)) throw error;
       return reconcile();
     }
     // 受邀人还不是成员：链接是站点根加邀请片段，地址里没有工作台标识；登录后由守卫带到「还不是成员」页并带出这条邀请（ADMIN-US-237）

@@ -29,6 +29,25 @@ export interface ChangedRecord {
  * 应使用 `messages.ts` 里登记过的中文词条，否则界面直接显示原文。
  */
 export type RecordCheck = (input: { schema: SchemaManifest; changed: readonly ChangedRecord[] }) => Check[];
+/**
+ * 跑一次部署注入的特殊业务检查：交给它的清单与记录都是副本，它改不到命令的状态。
+ *
+ * @param hook - 注入的检查
+ * @param schema - 当前清单
+ * @param changed - 这次合并改动过的记录，按记录标识排序
+ * @returns 它的检查，只留记录、字段与说明三项
+ * @throws Error 交回的检查不能存进预览（三项不都是文本）：部署注入的扩展有误，按内部错误处理
+ */
+export function extensionChecksOf(
+  hook: RecordCheck,
+  schema: SchemaManifest,
+  changed: readonly ChangedRecord[]
+): Check[] {
+  const checks = hook({ schema: structuredClone(schema), changed: structuredClone([...changed]) });
+  if (!checks.every(check => [check.recordId, check.field, check.message].every(text => typeof text === 'string')))
+    throw new Error('The record check extension returned malformed checks');
+  return checks.map(({ recordId, field, message }) => ({ recordId, field, message }));
+}
 
 /** 带值域约束的数值格式：只有它们会产生 `range` 规则。 */
 type NumericFormat = Extract<FieldFormat, { kind: 'currency' | 'duration' | 'number' | 'percentage' | 'rating' }>;
@@ -178,19 +197,59 @@ function recordChecks(model: SchemaModel, id: string, row: DataRow, lookup: Look
   return checks;
 }
 
-/** 记录表里每个唯一键的持有者，按记录标识排序。 */
-function holdersOf(model: SchemaModel, records: Records, ids: readonly string[]): Map<string, string[]> {
-  const holders = new Map<string, string[]>();
-  for (const id of ids) {
-    const entity = fitRow(model, records[id]);
-    for (const field of entity.fields) {
+/** 一个唯一键的持有者：哪个实体的哪个字段，与取这个值的全部记录（按记录标识排序）。 */
+export interface UniqueHolders {
+  readonly entity: string;
+  readonly field: string;
+  readonly ids: readonly string[];
+}
+/**
+ * 记录表里每个唯一键（{@link uniqueKey}）的持有者，按记录标识排序；取值本身不合格的不参与（见 `comparable`）。
+ *
+ * @param model - 数据模式清单的模型
+ * @param records - 记录表
+ * @returns 唯一键的文本到它的持有者
+ */
+export function holdersOf(model: SchemaModel, records: Records): Map<string, UniqueHolders> {
+  const holders = new Map<string, UniqueHolders>();
+  for (const id of Object.keys(records).sort()) {
+    const { entity, fields } = fitRow(model, records[id]);
+    for (const field of fields) {
       const value = records[id].fields[field.name];
       if (!field.descriptor.unique || !comparable(field, value)) continue;
-      const key = uniqueKey(entity.entity, field, value);
-      holders.set(key, [...(holders.get(key) ?? []), id]);
+      const key = uniqueKey(entity, field, value);
+      holders.set(key, { entity, field: field.name, ids: [...(holders.get(key)?.ids ?? []), id] });
     }
   }
   return holders;
+}
+
+/** 记录里的一处：哪个实体、哪条记录、哪个字段。 */
+export interface FieldPlace {
+  readonly entity: string;
+  readonly entityId: string;
+  readonly field: string;
+}
+/**
+ * 平台报了「唯一」的几处里，Admin 报哪几处。平台对取值相同的每条改动过的记录都报；Admin 按 `recordChecks` 的规则：取值本身不合格的不报，
+ * 按记录标识排在第一的持有者不报，其余的都报，没有改动过的也算在内。
+ *
+ * @param manifest - 数据模式清单
+ * @param records - 合并结果里的这几条记录，与取值相同的其余持有者
+ * @param reported - 平台报了唯一的几处
+ * @returns Admin 报的几处。`records` 里只见到一个持有者的取值照报那一处：平台说了另有一条，只是没有交进来
+ */
+export function duplicatePlaces(
+  manifest: SchemaManifest,
+  records: Records,
+  reported: readonly FieldPlace[]
+): readonly FieldPlace[] {
+  const asked = new Set(reported.map(({ entityId, field }) => `${entityId}/${field}`));
+  return [...holdersOf(schemaModel(manifest), records).values()]
+    .filter(({ field, ids }) => ids.some(id => asked.has(`${id}/${field}`)))
+    .flatMap(({ entity, field, ids }) =>
+      (ids.length > 1 ? ids.slice(1) : ids).map(entityId => ({ entity, entityId, field }))
+    );
 }
 
 /**
@@ -201,13 +260,13 @@ function holdersOf(model: SchemaModel, records: Records, ids: readonly string[])
 export function checkRecords(manifest: SchemaManifest, records: Records): Check[] {
   const model = schemaModel(manifest);
   const ids = Object.keys(records).sort();
-  const holders = holdersOf(model, records, ids);
+  const holders = holdersOf(model, records);
   const lookup: Lookup = {
     row: id => rowAt(records, id),
     holders(key) {
       const found = holders.get(key);
       if (!found) throw new Error(`The holders of ${key} were not collected`);
-      return found;
+      return found.ids;
     }
   };
   return ids.flatMap(id => recordChecks(model, id, records[id], lookup));
@@ -242,7 +301,7 @@ export function checkMerged(manifest: SchemaManifest, view: MergeView): Check[] 
   const touched = new Set(view.touched);
   const known = new Set(view.known);
   const mergedIds = Object.keys(view.merged).sort();
-  const mergedHolders = holdersOf(model, view.merged, mergedIds);
+  const mergedHolders = holdersOf(model, view.merged);
   const lookup: Lookup = {
     row(id) {
       if (touched.has(id)) return rowAt(view.merged, id);
@@ -252,7 +311,7 @@ export function checkMerged(manifest: SchemaManifest, view: MergeView): Check[] 
     holders(key) {
       if (!Object.hasOwn(view.holders, key)) throw new Error(`The holders of ${key} were not preloaded`);
       const shared = view.holders[key].filter(id => !touched.has(id));
-      return [...new Set([...shared, ...(mergedHolders.get(key) ?? [])])].sort();
+      return [...new Set([...shared, ...(mergedHolders.get(key)?.ids ?? [])])].sort();
     }
   };
   const ids = [...new Set([...mergedIds, ...view.suspects.filter(id => !touched.has(id))])].sort();

@@ -4611,7 +4611,7 @@ BEGIN
       AND (
         SELECT pg_catalog.array_agg(key ORDER BY key)
         FROM pg_catalog.jsonb_object_keys(payload->'changes'->0) AS key
-      ) = ARRAY['branchId', 'bucket', 'clientId', 'createdAt', 'entity', 'entityId', 'namespace', 'type']
+      ) = ARRAY['branchId', 'bucket', 'clientId', 'createdAt', 'entity', 'entityId', 'namespace', 'transactionId', 'type']
       AND payload->'changes'->0->>'type' = 'INSERT'
       AND payload->'changes'->0->>'branchId' = 'main'
       AND payload->'changes'->0->>'clientId' = 'sql-push-integrity-client',
@@ -4657,6 +4657,91 @@ BEGIN
           AND messages.payload->'changes' @> '[{"entityId":"realtime-bucket-user-b"}]'::jsonb
       ) = 0,
     'realtime-notifications: an authenticated user must only see public and caller bucket notifications'
+  );
+END;
+$$;
+
+-- US-226：日志记下客户端事务，实时通知带上它，待拉数按记录计；不是 uuid 的事务整批拒绝
+CREATE FUNCTION rx_sql_regression.test_pull_record_count()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  tx constant uuid := '22222222-2222-4222-8222-222222222226';
+  branch constant text := 'sql-pull-record-count';
+  client constant text := 'sql-pull-record-count-client';
+  since integer;
+  batch jsonb;
+  counts jsonb;
+  failed_state text;
+BEGIN
+  PERFORM rx_sql_regression.assert_true(
+    (public.rx_server_protocol()->>'pullRecordCount')::integer = 1,
+    pg_catalog.format('pull-record-count: rx_server_protocol() must declare pullRecordCount: %s', public.rx_server_protocol())
+  );
+  PERFORM rx_sql_regression.clear_change_log(ARRAY[client]);
+  SELECT COALESCE(pg_catalog.max(id), 0)::integer INTO since FROM public.rx_change;
+
+  -- AC#1：一个事务 10 条加 3 条不在事务里的，日志逐行记下事务
+  SELECT pg_catalog.jsonb_agg(
+    rx_sql_regression.push_log('pull-record-' || n, 'INSERT', 893000 + n, branch)
+      || pg_catalog.jsonb_build_object('clientId', client, 'transactionId', CASE WHEN n <= 10 THEN tx::text END)
+    ORDER BY n
+  )
+  INTO batch
+  FROM pg_catalog.generate_series(1, 13) AS n;
+  PERFORM public.rx_mutations(p_changes => batch, p_skip_sync => true);
+
+  PERFORM rx_sql_regression.assert_true(
+    (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "clientId" = client AND "transactionId" = tx) = 10
+      AND (SELECT pg_catalog.count(*) FROM public.rx_change WHERE "clientId" = client AND "transactionId" IS NULL) = 3,
+    'pull-record-count: the 10 changes of one transaction must be logged with its transactionId, the 3 standalone without'
+  );
+  PERFORM rx_sql_regression.assert_true(
+    (
+      SELECT pg_catalog.count(*) FROM rx_sql_regression.change_notifications() AS notification,
+        pg_catalog.jsonb_array_elements(notification->'changes') AS change
+      WHERE change->>'branchId' = branch AND change->>'transactionId' = tx::text
+    ) = 10,
+    'pull-record-count: notifications must carry the transactionId of every logged change'
+  );
+
+  -- 计数按记录：1 个事务 + 3 条单独的 = 4；排除自己推的 id 照常生效
+  counts := public.rx_pending_change_counts(
+    pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('namespace', 'rx_sql_regression', 'entity', 'PushOpen', 'bucket', NULL, 'afterId', since),
+      pg_catalog.jsonb_build_object(
+        'namespace', 'rx_sql_regression', 'entity', 'PushOpen', 'bucket', NULL, 'afterId', since,
+        'excludeIds', (
+          SELECT pg_catalog.jsonb_agg(id) FROM public.rx_change
+          WHERE "clientId" = client AND "transactionId" IS NULL
+        )
+      )
+    ),
+    ARRAY[branch]
+  );
+  PERFORM rx_sql_regression.assert_true(
+    counts = '[4, 1]'::jsonb,
+    pg_catalog.format('pull-record-count: pending counts must be records (one per transaction), got %s', counts)
+  );
+
+  -- AC#8：事务不是 uuid，整批拒绝（22P02），日志一行不写
+  BEGIN
+    PERFORM public.rx_mutations(
+      p_changes => pg_catalog.jsonb_build_array(
+        rx_sql_regression.push_log('pull-record-bad', 'INSERT', 893100, branch)
+          || pg_catalog.jsonb_build_object('clientId', client, 'transactionId', 'not-a-uuid')
+      ),
+      p_skip_sync => true
+    );
+  EXCEPTION WHEN OTHERS THEN
+    failed_state := SQLSTATE;
+  END;
+  PERFORM rx_sql_regression.assert_true(
+    failed_state = '22P02'
+      AND NOT EXISTS (SELECT 1 FROM public.rx_change WHERE "clientId" = client AND "localId" = 893100),
+    pg_catalog.format('pull-record-count: a non-uuid transactionId must reject the batch with 22P02, got %s', failed_state)
   );
 END;
 $$;
@@ -6433,6 +6518,8 @@ SELECT rx_sql_regression.test_receipts_idempotent()
 WHERE :'test_case' IN ('all', 'receipts-idempotent');
 SELECT rx_sql_regression.test_push_backend_check()
 WHERE :'test_case' IN ('all', 'push-backend-check');
+SELECT rx_sql_regression.test_pull_record_count()
+WHERE :'test_case' IN ('all', 'pull-record-count');
 SELECT rx_sql_regression.test_receipts_legacy()
 WHERE :'test_case' IN ('all', 'receipts-legacy');
 SELECT rx_sql_regression.test_receipts_many_groups()

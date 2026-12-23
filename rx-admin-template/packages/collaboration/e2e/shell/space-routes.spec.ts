@@ -6,6 +6,8 @@ import {
   act,
   bilingual,
   branchChip,
+  commandRoutes,
+  commandTypeOf,
   createPr,
   createRecord,
   createTask,
@@ -29,7 +31,8 @@ import {
   submitLogin,
   syncAction,
   syncGroup,
-  t
+  t,
+  uploadBodyOf
 } from '../support/index.js';
 
 /**
@@ -389,15 +392,12 @@ test(
     const commitsBefore = (await rows(page, stack, `admin_commits?${scope(space)}&select=id`)).length;
     const sent: string[] = [];
     page.on('request', request => {
-      if (request.method() !== 'POST' || !request.url().includes('/commands')) return;
-      const body = request.postDataJSON() as { type?: string; operationId?: string } | null;
-      if (body?.type === 'upload') sent.push(body.operationId ?? '');
+      if (commandTypeOf(request) === 'upload') sent.push(uploadBodyOf(request).operationId);
     });
     let release: () => void = () => undefined;
     const released = new Promise<void>(resolve => (release = resolve));
-    await page.route('**/collaboration-api/workspaces/*/*/commands', async route => {
-      const body = route.request().postDataJSON() as { type?: string } | null;
-      if (body?.type === 'upload') await released;
+    await page.route(commandRoutes, async route => {
+      if (commandTypeOf(route.request()) === 'upload') await released;
       await route.continue();
     });
     // 在推送弹窗里点推送：弹窗随即关闭，推送在途时接着在原页面上保存
@@ -412,12 +412,7 @@ test(
     await expect(page.getByTestId('account-local-data')).toHaveCount(0);
     await page.keyboard.press('Escape');
     // 期间：那条请求的回执到达，另一名成员在我的变更请求里留言，我收到通知
-    const landed = page.waitForResponse(
-      response =>
-        response.request().method() === 'POST' &&
-        response.url().includes('/commands') &&
-        (response.request().postDataJSON() as { type?: string }).type === 'upload'
-    );
+    const landed = page.waitForResponse(response => commandTypeOf(response.request()) === 'upload');
     const round = Number(await syncGroup(page).getAttribute('data-sync-round'));
     release();
     await landed;
@@ -450,9 +445,11 @@ test(
     // 不重复生效：只发出过一次上传（同一个幂等键），云端只多 1 个版本
     expect(new Set(sent).size).toBe(1);
     expect((await rows(page, stack, `admin_commits?${scope(space)}&select=id`)).length).toBe(commitsBefore + 1);
-    // 新通知可见
+    // 新通知可见：评论的通知经实时信号或每 10 秒一次的核对到达本页，与上面等同步轮次一样等足 30 秒
     await openView(page, '通知');
-    await expect(page.getByRole('heading', { name: t('通知（{v0} 条未读）', { v0: 1 }) })).toBeVisible();
+    await expect(page.getByRole('heading', { name: t('通知（{v0} 条未读）', { v0: 1 }) })).toBeVisible({
+      timeout: 30_000
+    });
     // 另一个标签页始终停在工作台
     await expect(other).toHaveURL(workbenchAddress);
     await expect(syncGroup(other)).toBeVisible();

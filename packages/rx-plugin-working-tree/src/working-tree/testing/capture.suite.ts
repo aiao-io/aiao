@@ -66,6 +66,7 @@ import { CommitCapabilityState } from '../../commit/commit-capability-state.enti
 import { CommitChangeSet } from '../../commit/commit-change-set.entity.js';
 import { CommitErrorCode } from '../../commit/commit-error-codes.js';
 import { CommitForkPoint } from '../../commit/commit-fork-point.entity.js';
+import { CommitShallow } from '../../commit/commit-shallow.entity.js';
 import { Commit } from '../../commit/commit.entity.js';
 import { WorkingTreeCaptureRuntime } from '../capture-hook.js';
 import { assertColdReplayInvariant, type ColdReplayRow, type ColdReplaySnapshot } from '../cold-replay.js';
@@ -679,7 +680,8 @@ const EPIC_006_SYSTEM_ENTITIES: readonly EntityType[] = [
   WorkingTreeMaterializationStage,
   WorkingTreeMaterializationPage,
   Worktree,
-  CommitForkPoint
+  CommitForkPoint,
+  CommitShallow
 ];
 
 /**

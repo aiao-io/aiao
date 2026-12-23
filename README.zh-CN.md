@@ -6,27 +6,27 @@
 [![npm](https://img.shields.io/npm/v/@aiao/rx)](https://www.npmjs.com/package/@aiao/rx)
 [![codecov](https://codecov.io/gh/aiao-io/aiao/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/aiao)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Docs](https://img.shields.io/badge/docs-rx.aiao.io-0ea5e9)](https://rx.aiao.io)
+[![Docs](https://img.shields.io/badge/docs-docs.aiao.io-0ea5e9)](https://docs.aiao.io)
 
 </div>
 
 [English](README.md)
 
-本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。当前登记的已发布基线为 `v0.0.28`，仍处于 0.x 演进阶段；发布范围与下一次迁移发布见[发布计划](requirements/release-plan.md)。
+本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。当前登记的已发布基线为 `v0.0.30`，仍处于 0.x 演进阶段；发布范围与下一次发布见[发布计划](requirements/release-plan.md)。
 
 - 使用装饰器定义的实体模型，自动生成类型安全的 Repository 和查询 API
 - 一份模型声明同时驱动数据库 schema、TypeScript 类型和响应式数据流
 - 浏览器里直接跑 SQLite，用接近原生 App 的体验构建离线优先应用
 
-> 本文能力说明对应当前 main。Admin、I18n、Board 与 P2P 包族尚未进入 npm 发布集合，请先在仓库工作区运行示例；发布包请按对应版本文档接入，兼容要求见[版本兼容矩阵](website/docs/compatibility.md)。
+> 本文能力说明对应当前 main。团队协作插件（`@aiao/rx-plugin-team` 及三端绑定）与服务端公共包（`@aiao/supabase-jwt`、`@aiao/supabase-dev`、`@aiao/supabase-sql`、`@aiao/error-reporting`）尚未发布到 npm，请先在仓库工作区运行示例；发布包请按对应版本文档接入，兼容要求见[版本兼容矩阵](website/docs/compatibility.md)。
 
 ## Demo
 
-| 框架    | 地址                                                       |
-| ------- | ---------------------------------------------------------- |
-| Angular | [rx.aiao.io/demo/angular](https://rx.aiao.io/demo/angular) |
-| React   | [rx.aiao.io/demo/react](https://rx.aiao.io/demo/react)     |
-| Vue     | [rx.aiao.io/demo/vue](https://rx.aiao.io/demo/vue)         |
+| 框架    | 地址                                                           |
+| ------- | -------------------------------------------------------------- |
+| Angular | [docs.aiao.io/demo/angular](https://docs.aiao.io/demo/angular) |
+| React   | [docs.aiao.io/demo/react](https://docs.aiao.io/demo/react)     |
+| Vue     | [docs.aiao.io/demo/vue](https://docs.aiao.io/demo/vue)         |
 
 ## 技术栈
 
@@ -41,7 +41,7 @@
 | 运行时 | 浏览器 (OPFS/IDB) + Node 26+ + Electron + Tauri               |
 
 > [!NOTE]
-> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://rx.aiao.io/docs/migration/)。当前交付状态 [145/192 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
+> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://docs.aiao.io/docs/migration/)。当前交付状态 [181/200 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
 
 支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/aiao/issues/new?template=question.yml)。
 
@@ -106,7 +106,7 @@ await rx.connect('wa-sqlite');
 await new Todo({ title: '读完 README' }).save();
 ```
 
-完整安装、三框架 `useFind` 响应式查询与 Worker / WASM 接线见[快速开始](https://rx.aiao.io/docs/getting-started/)。 wa-sqlite 默认使用 IndexedDB；OPFS VFS 仍为实验性，支持边界见[适配器说明](packages/rx-adapter-wa-sqlite/README.zh-CN.md)。
+完整安装、三框架 `useFind` 响应式查询与 Worker / WASM 接线见[快速开始](https://docs.aiao.io/docs/getting-started/)。 wa-sqlite 默认使用 IndexedDB；OPFS VFS 仍为实验性，支持边界见[适配器说明](packages/rx-adapter-wa-sqlite/README.zh-CN.md)。
 
 ## 现在有什么？
 
@@ -121,23 +121,23 @@ await new Todo({ title: '读完 README' }).save();
 - **P2P 会话与文件共享**：已认证会话、分块校验、断点续传与多源下载；应用负责发现、信令、认证与字节存储，桌面真实宿主仍有验收范围。
 - **开发工具**：CodeMirror 6 编辑器三端组件、DevTools 面板与浏览器扩展、Electron / Tauri 原生存储调试。
 
-对应文档（线上站：[rx.aiao.io](https://rx.aiao.io)）：
+对应文档（线上站：[docs.aiao.io](https://docs.aiao.io)）：
 
-- [快速开始](https://rx.aiao.io/docs/getting-started/)
-- [模型定义](https://rx.aiao.io/docs/model-definition/)
-- [客户端生成](https://rx.aiao.io/docs/client-generator)
-- [数据查询](https://rx.aiao.io/docs/model-query/)
-- [数据变更](https://rx.aiao.io/docs/model-mutation/)
-- [数据协作](https://rx.aiao.io/docs/collaboration/branch)
-- [框架集成](https://rx.aiao.io/docs/frameworks/)
+- [快速开始](https://docs.aiao.io/docs/getting-started/)
+- [模型定义](https://docs.aiao.io/docs/model-definition/)
+- [客户端生成](https://docs.aiao.io/docs/client-generator)
+- [数据查询](https://docs.aiao.io/docs/model-query/)
+- [数据变更](https://docs.aiao.io/docs/model-mutation/)
+- [数据协作](https://docs.aiao.io/docs/collaboration/branch)
+- [框架集成](https://docs.aiao.io/docs/frameworks/)
 - [实体模型 UI](website/docs/entity-model/README.md)与[Headless 实体能力](website/docs/entity-model/headless.md)
 - [后台外壳](website/docs/admin-shell/README.md)与[客户端国际化](website/docs/i18n/README.md)
 - [任务看板](website/docs/plugins/rx-plugin-board/README.md)与 [P2P 会话及文件共享](website/docs/plugins/rx-plugin-p2p/README.md)
-- [数据库适配器](https://rx.aiao.io/docs/adapters/)
-- [code-editor](https://rx.aiao.io/docs/code-editor/)
-- [迁移指南](https://rx.aiao.io/docs/migration/)
-- [版本兼容矩阵](https://rx.aiao.io/docs/compatibility)
-- [版本与 API 稳定性策略](https://rx.aiao.io/docs/versioning)
+- [数据库适配器](https://docs.aiao.io/docs/adapters/)
+- [code-editor](https://docs.aiao.io/docs/code-editor/)
+- [迁移指南](https://docs.aiao.io/docs/migration/)
+- [版本兼容矩阵](https://docs.aiao.io/docs/compatibility)
+- [版本与 API 稳定性策略](https://docs.aiao.io/docs/versioning)
 
 ## 架构一览
 
@@ -191,15 +191,10 @@ aiao/
 
 ### 实现与验收中的范围
 
-| 范围                                                                                                                                                                  | 当前状态                                                                       |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [Headless 实体 API（US-403）](requirements/stories/ui/US-403-entity-components-headless.md)                                                                           | 控制器与三框架绑定已接入；独立消费、依赖隔离、默认组件迁移及质量门禁仍待收口。 |
-| [后台外壳（US-530～533）](requirements/epics/epic-010-model-driven-admin-framework.md)                                                                                | 外壳实现与三端测试已接入；验收和代码评审待收口，仓外消费验证另行推进。         |
-| [客户端国际化（US-911）](requirements/stories/future/US-911-client-i18n.md)                                                                                           | A～D 已实现，三端 / 四运行时等验证已记录，等待代码评审。                       |
-| [任务看板](requirements/epics/epic-011-task-board-domain-model.md)                                                                                                    | 领域模型与三端视图待评审，恢复异常分支及 demo 验收仍有缺口。                   |
-| [P2P 文件共享](requirements/epics/epic-013-p2p-file-share.md)                                                                                                         | 浏览器协议与会话已接入；Electron / Tauri 宿主和剩余验收继续推进。              |
-| [多端小程序（US-211）](requirements/stories/adapter/US-211-multi-miniprogram-platforms.md)与[Taro 插件（US-219）](requirements/stories/adapter/US-219-taro-plugin.md) | 实验性支持，设备证据与当前 Taro 版本的外部安装验收仍待补齐。                   |
-| [声明式存储约束（US-030）](requirements/stories/core/US-030-declarative-storage-constraints.md)                                                                       | A～C 已实现并待评审，阶段 D 仍为候选。                                         |
+| 范围                                                                                                                                                                  | 当前状态                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [P2P 文件共享](requirements/epics/epic-013-p2p-file-share.md)                                                                                                         | 浏览器协议、会话与参考应用已验收；Electron / Tauri 宿主接入尚未开工。 |
+| [多端小程序（US-211）](requirements/stories/adapter/US-211-multi-miniprogram-platforms.md)与[Taro 插件（US-219）](requirements/stories/adapter/US-219-taro-plugin.md) | 实验性支持，设备证据与当前 Taro 版本的外部安装验收仍待补齐。          |
 
 ## 基于 AiaoRX 的应用
 
@@ -218,7 +213,7 @@ aiao/
 ### 阶段 1 → 1.0 发布
 
 - **API 与质量门禁**：对外类型冻结，核心包覆盖率 ≥ 90%、其余包 ≥ 80%，保持 Angular / React / Vue 的能力与 API 对称。
-- **迁移发布**：已发布 `v0.0.28` 的系统 schema 为 7，当前源码为 8；下一次发布必须承接 7→8 升级及旧客户端隔离策略，执行条件见[发布计划](requirements/release-plan.md)。
+- **发布**：已发布 `v0.0.30` 的系统 schema 为 10，当前源码同为 10；下一次发布不抬系统版本，承接团队协作插件与服务端公共包的首发，执行条件见[发布计划](requirements/release-plan.md)。
 - **文档与消费验证**：随发布更新 API 参考、迁移指南、兼容矩阵和包组合登记；工作区实现与发布产物分别验证。
 
 ### 1.0 之后

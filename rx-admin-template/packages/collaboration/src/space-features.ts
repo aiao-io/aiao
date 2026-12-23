@@ -16,7 +16,7 @@
  */
 import type { EntityType } from '@aiao/rx';
 import { validateChannelEntities } from './channel-entities.js';
-import { permissions, type Command, type Permission } from './model.js';
+import { permissions, type EngineCommand, type MemberAction, type Permission } from './model.js';
 import { roleIds, rolePresets, type Role, type RoleId } from './roles.js';
 
 /** 功能键：表里的每一行。 */
@@ -58,8 +58,11 @@ export type SpaceFeatureKey =
   | 'orders-customer-email'
   | 'orders-delete-cancelled';
 
-/** 对应的服务端命令类型。 */
-export type SpaceCommand = Command['type'];
+/**
+ * 对应的服务端动作：命令入口的命令类型，或成员与邀请动作（ADMIN-US-290 阶段 M 起由浏览器直接调用平台的 `rx_team_*` RPC，规则在平台的
+ * 事务里裁决）。
+ */
+export type SpaceCommand = EngineCommand['type'] | MemberAction;
 
 /** 入口所在的层：侧栏菜单、路由的门、顶栏同步按钮与分支菜单、页面内入口。 */
 export type SpaceLayer = 'menu' | 'route' | 'header' | 'page';
@@ -181,7 +184,7 @@ const page: SpaceDenial = { kind: 'page' };
 
 /**
  * 功能权限表（阶段 3 交付时的行）。权限口径逐条取自服务端代码：`server/access.ts` 的 `authorize()`、`editTask()`、`managePr()`，
- * 以及 `tasks.ts`、`governance.ts`、`discussion.ts`、`membership.ts` 里各命令的校验；按 C08 的功能权限表与 C12「一个工作台」的改名。
+ * 以及 `team-rules.ts`、`tasks.ts`、`discussion.ts`、`membership.ts` 里各命令的校验；按 C08 的功能权限表与 C12「一个工作台」的改名。
  */
 export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
   {
@@ -225,7 +228,8 @@ export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
     commands: ['upload'],
     reads: [],
     layers: ['page'],
-    entries: ['space-entity-readonly']
+    // 只读时实体列表顶部的说明由平台列表显示（根 US-542 外部只读，原因写明角色）
+    entries: ['entity-write-blocked']
   },
   {
     // 新建分支：分支菜单的「新建分支…」（平台状态栏插槽交付之前在顶栏的分支芯片上），与分支页页头右侧的「新建分支」（同一个对话框与判定）

@@ -1,0 +1,29 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "supabase-sql",
+  "tags": ["js-lib"],
+  "targets": {
+    "typecheck": {
+      "dependsOn": ["build", "^typecheck"]
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "packages/supabase-sql",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test-postgres": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build"],
+      "options": {
+        "cwd": "packages/supabase-sql",
+        "command": "node scripts/acceptance.mjs"
+      },
+      "metadata": {
+        "description": "US-915 AC#1-#5: on throwaway supabase/postgres containers (authenticated role, auth.uid(), pg_cron), install each of the four templates and run its acceptance cases, once with the default parameters and once with every table, function, scope and policy renamed"
+      }
+    }
+  }
+}

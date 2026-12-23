@@ -6,7 +6,16 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { frameworks, local, migrationsRoot, productRoot, releasesRoot, siteRoot, storefrontPath } from './paths.mjs';
+import {
+  frameworks,
+  local,
+  migrationsRoot,
+  productRoot,
+  releasesRoot,
+  siteRoot,
+  storefrontPath,
+  teamSqlRoot
+} from './paths.mjs';
 import { compose, request, run, waitFor } from './process.mjs';
 import { pointLink, pointToRelease } from './releases.mjs';
 
@@ -28,17 +37,40 @@ export async function gitState() {
   };
 }
 
-/** 迁移文件的清单：文件名与 sha256，记进发布清单，回滚时据此判断哪些迁移比目标发布新。 */
+/**
+ * 平台默认的授权函数（团队 SQL 的最后一个文件）：Admin 独占 `rx_caller_grants()`，安装清单不装它（D-42 第 3 项）。与
+ * `@aiao/rx-plugin-team/server` 的 `teamDefaultGrantsFile` 相同，协作包的 `install.spec.ts` 核对 {@link teamSqlFiles} 与安装清单一致。
+ */
+const teamDefaultGrants = 'sql/08-default-grants.sql';
+/** 迁移清单里团队 SQL 的名称前缀：`rx-plugin-team/sql/01-teams.sql`，与产品迁移的文件名分开。 */
+export const teamManifestPrefix = 'rx-plugin-team/';
+
+/** 安装清单装的团队 SQL（ADMIN-US-290 阶段 A）：包里 `sql/` 下的文件按名排序，去掉平台默认的授权函数；相对 {@link teamSqlRoot}。 */
+export async function teamSqlFiles() {
+  return (await readdir(path.join(teamSqlRoot, 'sql')))
+    .filter(name => name.endsWith('.sql'))
+    .sort()
+    .map(name => `sql/${name}`)
+    .filter(file => file !== teamDefaultGrants);
+}
+
+const sha256Of = async file =>
+  createHash('sha256')
+    .update(await readFile(file))
+    .digest('hex');
+
+/**
+ * 迁移的清单：名称与 sha256，按安装顺序先团队 SQL（ADMIN-US-290 阶段 A，名称带 {@link teamManifestPrefix}）、后产品迁移；
+ * 记进发布清单与迁移核对的摘要，回滚时据此判断哪些迁移比目标发布新，结构基线据此核对所用的安装集。
+ */
 export async function migrationManifest() {
+  const team = (await teamSqlFiles()).map(async file => ({
+    name: `${teamManifestPrefix}${file}`,
+    sha256: await sha256Of(path.join(teamSqlRoot, file))
+  }));
   const names = (await readdir(migrationsRoot)).filter(name => name.endsWith('.sql')).sort();
-  return Promise.all(
-    names.map(async name => ({
-      name,
-      sha256: createHash('sha256')
-        .update(await readFile(path.join(migrationsRoot, name)))
-        .digest('hex')
-    }))
-  );
+  const product = names.map(async name => ({ name, sha256: await sha256Of(path.join(migrationsRoot, name)) }));
+  return Promise.all([...team, ...product]);
 }
 
 /**

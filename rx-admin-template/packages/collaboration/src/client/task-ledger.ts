@@ -8,8 +8,9 @@ import {
   type Task
 } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
+import type { TeamCommandRequest } from '../team-commands/request.js';
 import type { CarryProblem } from './carry.js';
-import type { PendingRequest } from './pending-requests.js';
+import { retiredCommands, untranslatedRecord, type PendingRequest } from './pending-requests.js';
 
 /** 一个本机任务的身份：用户 × 团队 × 应用 × 任务。进账本键、团队库名与解锁集合，不只存在于框架内存里（ADMIN-US-204）。 */
 export interface Context {
@@ -311,8 +312,10 @@ export function retryWindowPassed(createdAt: number | undefined, now = Date.now(
   return createdAt === undefined || !Number.isFinite(createdAt) || now - createdAt >= autoRetryWindowMs;
 }
 /**
- * 待确认的上传还原成上传命令：只取命令字段，本机记账用的 `createdAt` 与 `head` 不随请求发出（服务端拒绝多余字段）；
- * 登记信息原样带上（服务端按整条命令的指纹比对回执）。
+ * 待确认的上传还原成上传命令：只取命令字段，本机记账用的 `createdAt` 与 `head` 不随请求发出；登记信息原样带上（按整条命令的指纹比对回执）。
+ *
+ * 发出去的是 `CommandRoute.prepare()` 由它翻出的平台请求（ADMIN-US-290 阶段 E2）。请求体里有版本内容，不进待确认记录；同一条记录与同一批
+ * 版本每次翻出来逐字节相同，重试时再翻一遍就是原来那个请求。
  */
 export function uploadCommand(
   taskId: string,
@@ -395,8 +398,9 @@ export class TaskLedger {
     else this.storage.setItem(loadOriginKey(scope), branchId);
   }
   /**
-   * 首次载入进行到哪里（ADMIN-US-239）：已载入的版本数与总数（总数未知时为 null），与「已载入完成」同一个键。续传不靠它（以本机主干头
-   * 为已知版本自然从断点继续），它只供进度页从已载入的数量接着显示，以及同一账号的其他标签页显示同一进度。
+   * 首次载入进行到哪里（ADMIN-US-239）：已载入的版本数与总数（总数未知时为 null），与「已载入完成」同一个键。续传从本机主干头接着下载
+   * （恰好只载入了一个版本时，主干头是云端主干的根，靠它与本机自己写下的根分辨），它供进度页从已载入的数量接着显示，以及同一账号的
+   * 其他标签页显示同一进度。
    * @returns 进度；没开始、已完成或读不懂时为 null
    */
   spaceLoadProgress(scope: SpaceScope): SpaceLoadProgress | null {
@@ -449,8 +453,9 @@ export class TaskLedger {
     this.storage.setItem(schemaVersionKey(scope), String(version));
   }
   /**
-   * 拉取进行中的标记（ADMIN-US-250 AC#4、AC#6）：拉取切到主干镜像之前记下发起时所在的平台分支，回到原位置之后清除。拉取在落地途中
-   * 被打断（标签页被关、下载停住超时）时库停在主干镜像上，下次进入据它回到拉取前的那条分支，而不是「主干」位置。
+   * 拉取进行中的标记（ADMIN-US-250 AC#4、AC#6）：要停到主干镜像上之前记下发起时所在的平台分支，回到原位置之后清除。拉取落地不切到
+   * 镜像（US-332），只有发现镜像上有误写时停过去（交给 mirror-dirty 遮罩，搬完回到这条分支）；更新分支的第一段读主干一侧时也停在镜像上。
+   * 期间被打断（标签页被关）时库停在主干镜像上，下次进入据它回到之前的那条分支，而不是「主干」位置。
    * @returns 拉取前所在的平台分支；没有进行中的拉取时为 null
    */
   pullOrigin(scope: SpaceScope): string | null {
@@ -609,22 +614,35 @@ export class TaskLedger {
   }
   /**
    * 这个工作台的待确认请求（ADMIN-US-232），按首次发出时间排列；每条单独成键（按幂等键），多个标签页交错写不互相覆盖。
-   * 存储里损坏的记录按没有处理并清掉。
+   * 存储里损坏的记录按没有处理并清掉；不再有的命令类型（{@link retiredCommands}，ADMIN-US-290 阶段 M）与没有平台请求的
+   * （{@link untranslatedRecord}，阶段 E2）不列出，由 {@link TaskLedger.dropRetiredPending} 与 {@link TaskLedger.dropUntranslatedPending} 清掉。
    */
   pendingRequests(scope: SpaceScope): PendingRequest[] {
-    const prefix = pendingPrefix(scope);
-    const keys: string[] = [];
-    for (let index = 0; index < this.storage.length; index++) {
-      const key = this.storage.key(index);
-      if (key?.startsWith(prefix)) keys.push(key);
-    }
     const requests: PendingRequest[] = [];
-    for (const key of keys) {
+    for (const key of pendingKeys(this.storage, scope)) {
       const request = parsePending(this.storage.getItem(key));
-      if (request) requests.push(request);
-      else this.storage.removeItem(key);
+      if (!request) this.storage.removeItem(key);
+      else if (!retiredCommands.includes(request.type) && !untranslatedRecord(request)) requests.push(request);
     }
     return requests.sort((a, b) => a.createdAt - b.createdAt || a.operationId.localeCompare(b.operationId));
+  }
+  /**
+   * 清掉这个工作台里不再有的命令类型留下的待确认记录（{@link retiredCommands}，ADMIN-US-290 阶段 M 之前的成员调整与撤回邀请）。
+   *
+   * @param scope - 用户 × 工作台
+   * @returns 清掉的条数（调用方据此提示一次）
+   */
+  dropRetiredPending(scope: SpaceScope): number {
+    return dropPending(this.storage, scope, request => retiredCommands.includes(request.type));
+  }
+  /**
+   * 清掉这个工作台里阶段 C 的客户端写下的、走平台的命令的待确认记录（{@link untranslatedRecord}，ADMIN-US-290 阶段 E2）。
+   *
+   * @param scope - 用户 × 工作台
+   * @returns 清掉的条数（调用方据此提示一次）
+   */
+  dropUntranslatedPending(scope: SpaceScope): number {
+    return dropPending(this.storage, scope, untranslatedRecord);
   }
   /** 读一条待确认请求；没有或损坏时为 undefined。 */
   pendingRequest(scope: SpaceScope, operationId: string): PendingRequest | undefined {
@@ -683,13 +701,47 @@ export class TaskLedger {
 /** 待确认请求的键前缀（格式版本加 用户 × 工作台）；其他标签页按它过滤 `storage` 事件。 */
 export const pendingPrefix = (scope: SpaceScope) =>
   `admin-collaboration-pending-v2:${JSON.stringify([scope.userId, scope.teamId, scope.appId])}:`;
+/** 一个工作台的待确认记录的键（先收齐再读，读的途中清掉键不影响遍历）。 */
+function pendingKeys(storage: LedgerStorage, scope: SpaceScope): string[] {
+  const prefix = pendingPrefix(scope);
+  const keys: string[] = [];
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index);
+    if (key?.startsWith(prefix)) keys.push(key);
+  }
+  return keys;
+}
+/** 清掉一个工作台里符合条件的待确认记录，交回条数；损坏的留给 {@link TaskLedger.pendingRequests} 清。 */
+function dropPending(storage: LedgerStorage, scope: SpaceScope, retired: (request: PendingRequest) => boolean): number {
+  let dropped = 0;
+  for (const key of pendingKeys(storage, scope)) {
+    const request = parsePending(storage.getItem(key));
+    if (!request || !retired(request)) continue;
+    storage.removeItem(key);
+    dropped++;
+  }
+  return dropped;
+}
+/** 存下的平台请求（ADMIN-US-290 阶段 E2）：形状完整，请求体里的幂等键就是这条记录的。 */
+function isTeamRequest(value: unknown, operationId: string): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { client, call, path, body } = value as Partial<Record<keyof TeamCommandRequest, unknown>>;
+  return (
+    (client === 'commits' || client === 'pulls') &&
+    typeof call === 'string' &&
+    typeof path === 'string' &&
+    typeof body === 'object' &&
+    body !== null &&
+    Reflect.get(body, 'operationId') === operationId
+  );
+}
 /** 存储里的一条待确认请求；形状不完整（存储里的值不可信）时为 undefined。 */
 function parsePending(value: string | null): PendingRequest | undefined {
   if (value === null) return undefined;
   try {
     const record: unknown = JSON.parse(value);
     if (!record || typeof record !== 'object') return undefined;
-    const { operationId, type, branchId, createdAt, code, missing } = record as Partial<
+    const { operationId, type, branchId, createdAt, code, missing, team } = record as Partial<
       Record<keyof PendingRequest, unknown>
     >;
     const valid =
@@ -699,7 +751,8 @@ function parsePending(value: string | null): PendingRequest | undefined {
       typeof createdAt === 'number' &&
       Number.isFinite(createdAt) &&
       typeof code === 'string' &&
-      typeof missing === 'boolean';
+      typeof missing === 'boolean' &&
+      (team === undefined || isTeamRequest(team, operationId));
     return valid ? (record as PendingRequest) : undefined;
   } catch {
     return undefined;

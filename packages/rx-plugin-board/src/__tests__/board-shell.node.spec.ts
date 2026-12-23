@@ -76,6 +76,8 @@ const createWorld = () => {
     listFailure: null as Error | null,
     /** 恢复写到一半失败：目标留下没做完的恢复，再抛出这个错误。 */
     restoreFailure: null as Error | null,
+    /** 库内抹掉半恢复内容失败（真实 idb 栈上配额用尽时，库内清理同样要写） */
+    wipeFailure: null as Error | null,
     backupMethods: true,
     reload: vi.fn(),
     download: vi.fn<(archive: Blob, fileName: string) => void>(),
@@ -138,6 +140,7 @@ const createAiaoRxIn =
       },
       // 与 sqlite 适配器一致：只抹掉半恢复的内容与标记，库本身还在，删库要另调 dropStorage
       cleanupIncompleteRestore: async () => {
+        if (world.wipeFailure) throw world.wipeFailure;
         const stored = world.dbs.get(dbName);
         if (!stored?.incomplete) return false;
         world.dbs.set(dbName, { boards: 0, incomplete: false });
@@ -504,6 +507,35 @@ describe('BoardShellController（US-537 宿主编排 / US-539 AC#4 / #5）', () 
       expect(world.storage.has(key)).toBe(false);
     }
     expect(world.reload).not.toHaveBeenCalled();
+  });
+
+  it('真实 idb 栈上配额用尽：库内清理也写不进去，仍提示释放空间并整库删除本次目标，活动库与其他库不动（US-537 AC#9）', async () => {
+    const world = createWorld();
+    world.storage.set(ACTIVE_DB_KEY, 'rx-board-restore-0');
+    world.dbs.set('rx-board-restore-0', { boards: 1, incomplete: false });
+    world.dbs.set('rx-board-restore-1', { boards: 2, incomplete: false });
+    const full = new AiaoRxBackupError('storage_full', 'database or disk is full');
+    world.restoreFailure = new AiaoRxBackupError(
+      'cleanup_pending',
+      'SQLite restore failed and its partial data could not be removed; call cleanupIncompleteRestore()',
+      { cause: new AggregateError([full, new AiaoRxBackupError('storage_full', 'database or disk is full')]) }
+    );
+    world.wipeFailure = new AiaoRxBackupError('cleanup_pending', 'Failed to clean up', { cause: full });
+    const shell = createShell(world);
+    await shell.start();
+    const restoring = shell.restoreFromFile(archiveOf('archive:3'));
+    await settled();
+    shell.settleConfirm(true);
+    await restoring;
+
+    const storageFull = '存储空间不足，恢复没有完成：请释放浏览器的存储空间后重试，当前看板未受影响';
+    expect(shell.state.error).toBe(storageFull);
+    expect(shell.state.restore.failure).toEqual({ kind: 'restore_failed', reason: storageFull });
+    expect(world.storage.get(ACTIVE_DB_KEY)).toBe('rx-board-restore-0');
+    expect([...world.dbs.keys()].sort()).toEqual(['rx-board-restore-0', 'rx-board-restore-1']);
+    for (const key of [PENDING_SWITCH_KEY, RESTORE_TARGET_KEY, RESTORING_MARKER_KEY]) {
+      expect(world.storage.has(key)).toBe(false);
+    }
   });
 
   it('清理失败：照常打开活动库并提示，目标记录留着、恢复中标记清除', async () => {

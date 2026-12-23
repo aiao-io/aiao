@@ -1,4 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test } from '@playwright/test';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { APP_BASE_URL } from './env';
 
 test('切到第二块板后刷新仍保留所选看板', async ({ page }) => {
@@ -64,6 +67,57 @@ test('AC#9：恢复写到一半时关掉页面，重开时清理半恢复库、�
   await reopened.getByTestId('add-task-input').fill('重开后的新任务');
   await reopened.getByTestId('add-task-input').press('Enter');
   await expect(reopened.getByTestId('task-card')).toHaveCount(13);
+});
+
+test('AC#9：真实 idb 栈上恢复撞到存储配额，提示释放空间，只清理本次目标、原看板照常可写', async () => {
+  // 磁盘上的持久化上下文：默认的无痕上下文把存储放在内存里，配额覆盖管不到它
+  const context = await chromium.launchPersistentContext(await mkdtemp(path.join(tmpdir(), 'board-quota-')), {
+    locale: 'zh-CN'
+  });
+  const page = context.pages()[0] ?? (await context.newPage());
+  const restoreTargetExists = (target: string | null) =>
+    indexedDB.databases().then(dbs => dbs.some(db => db.name?.split('@')[0] === target));
+  try {
+    // 真实配额：覆盖要在这个源第一次用存储之前下发才生效。演示数据加导出约占 0.78 MB，再恢复一份还要约 0.33 MB，
+    // 配额定在两者之间：播种与导出照常，恢复往新库里写到一半撞上 QuotaExceededError
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin: new URL(APP_BASE_URL).origin, quotaSize: 600_000 });
+    await page.goto(APP_BASE_URL);
+    await page.getByTestId('start-seed').click();
+    await expect(page.getByTestId('task-card')).toHaveCount(12);
+    const active = await page.evaluate(() => localStorage.getItem('rx-board-active-db'));
+    const downloading = page.waitForEvent('download');
+    await page.getByTestId('board-menu-trigger').click();
+    await page.getByTestId('export-backup').click();
+    const archive = await (await downloading).path();
+    // 记下这次恢复的目标库名：失败之后标记会被清掉，事后读不到
+    await page.evaluate(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+        if (key === 'rx-board-restore-target') Reflect.set(globalThis, '__restoreTarget', value);
+        return setItem.call(this, key, value);
+      };
+    });
+
+    await page.getByTestId('restore-file-menu').setInputFiles(archive!);
+    await page.getByTestId('host-confirm-yes').click();
+    await expect(page.getByTestId('app-error')).toContainText('存储空间不足', { timeout: 30_000 });
+
+    const target = await page.evaluate(() => Reflect.get(globalThis, '__restoreTarget') as string | undefined);
+    expect(target).toBeTruthy();
+    expect(target).not.toBe(active);
+    await expect.poll(() => page.evaluate(restoreTargetExists, target ?? null)).toBe(false);
+    expect(await page.evaluate(() => localStorage.getItem('rx-board-restore-target'))).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('rx-board-active-db'))).toBe(active);
+    expect(await page.evaluate(() => localStorage.getItem('rx-board-restoring'))).toBeNull();
+    await expect(page.getByTestId('task-card')).toHaveCount(12);
+    await page.getByTestId('add-task').first().click();
+    await page.getByTestId('add-task-input').fill('配额恢复后的新任务');
+    await page.getByTestId('add-task-input').press('Enter');
+    await expect(page.getByTestId('task-card')).toHaveCount(13);
+  } finally {
+    await context.close();
+  }
 });
 
 test('没有看板行的合法空库归档也能恢复', async ({ page }) => {

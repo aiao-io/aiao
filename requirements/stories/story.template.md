@@ -7,6 +7,8 @@ epic: epic-XXX # 填写 requirements/epics/*.md 中已存在的 id
 created: 2026-02-08
 updated: 2026-02-08
 tags: []
+# 还没获准、留在立项池的故事写这一行，并列进 roadmap 的立项池；准入时删掉：
+# admission: pending
 # 仅登记已明确移出当前承诺范围的候选数字 AC：
 # candidate_acs: [5]
 # 仅当本 story 承接来自其他 story 的延期 AC 时使用：

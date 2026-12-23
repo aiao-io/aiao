@@ -1,0 +1,758 @@
+{
+  "invite then accept": [
+    {
+      "step": "invite",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<admin>",
+          "action": "invite",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "invite",
+            "actorId": "<admin>",
+            "details": {
+              "id": "inv",
+              "type": "invite",
+              "result": {
+                "version": 1,
+                "invitationId": "inv"
+              },
+              "snapshot": {
+                "role": "reviewer",
+                "actor": "a***@example.test",
+                "invitee": "n***@example.test"
+              },
+              "expiresAt": "<expiresAt>",
+              "operationId": "<operation>",
+              "permissions": ["read", "comment", "review"],
+              "expectedVersion": 0
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "audit"],
+            "prIds": [],
+            "noticeUserIds": [],
+            "revision": 1
+          }
+        }
+      ]
+    },
+    {
+      "step": "accept",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<newcomer>",
+          "action": "accept_invite",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "accept_invite",
+            "actorId": "<newcomer>",
+            "details": {
+              "id": "inv",
+              "type": "accept_invite",
+              "result": {
+                "teamId": "<team>",
+                "userId": "<newcomer>"
+              },
+              "snapshot": {
+                "role": "reviewer",
+                "actor": "n***@example.test",
+                "invitee": "n***@example.test"
+              },
+              "operationId": "<operation>"
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "audit"],
+            "prIds": [],
+            "noticeUserIds": [],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ],
+  "invite then decline with two managers": [
+    {
+      "step": "decline",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<decliner>",
+          "action": "decline_invite",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "decline_invite",
+            "actorId": "<decliner>",
+            "details": {
+              "id": "inv",
+              "type": "decline_invite",
+              "result": {
+                "invitationId": "inv"
+              },
+              "snapshot": {
+                "role": "viewer",
+                "actor": "d***@example.test",
+                "invitee": "d***@example.test"
+              },
+              "operationId": "<operation>"
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [
+        {
+          "recipient": "<admin>",
+          "kind": "invite-declined",
+          "prId": null,
+          "threadId": null,
+          "candidateId": null,
+          "read": false,
+          "details": {
+            "invitationId": "inv"
+          }
+        },
+        {
+          "recipient": "<manager>",
+          "kind": "invite-declined",
+          "prId": null,
+          "threadId": null,
+          "candidateId": null,
+          "read": false,
+          "details": {
+            "invitationId": "inv"
+          }
+        }
+      ],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "notices", "audit"],
+            "prIds": [],
+            "noticeUserIds": ["<admin>", "<manager>"],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ],
+  "invite, resend, revoke": [
+    {
+      "step": "invite",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<admin>",
+          "action": "invite",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "invite",
+            "actorId": "<admin>",
+            "details": {
+              "id": "inv",
+              "type": "invite",
+              "result": {
+                "version": 1,
+                "invitationId": "inv"
+              },
+              "snapshot": {
+                "role": "editor",
+                "actor": "a***@example.test",
+                "invitee": "i***@example.test"
+              },
+              "expiresAt": "<expiresAt>",
+              "operationId": "<operation>",
+              "permissions": ["read", "edit", "comment"],
+              "expectedVersion": 0
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "audit"],
+            "prIds": [],
+            "noticeUserIds": [],
+            "revision": 1
+          }
+        }
+      ]
+    },
+    {
+      "step": "resend",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<admin>",
+          "action": "invite",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "invite",
+            "actorId": "<admin>",
+            "details": {
+              "id": "inv",
+              "type": "invite",
+              "result": {
+                "version": 2,
+                "invitationId": "inv"
+              },
+              "snapshot": {
+                "role": "editor",
+                "actor": "a***@example.test",
+                "invitee": "i***@example.test"
+              },
+              "expiresAt": "<expiresAt>",
+              "operationId": "<operation>",
+              "permissions": ["read", "edit", "comment"],
+              "expectedVersion": 1
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "audit"],
+            "prIds": [],
+            "noticeUserIds": [],
+            "revision": 1
+          }
+        }
+      ]
+    },
+    {
+      "step": "revoke",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<admin>",
+          "action": "revoke_invite",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "revoke_invite",
+            "actorId": "<admin>",
+            "details": {
+              "id": "inv",
+              "type": "revoke_invite",
+              "result": {
+                "invitationId": "inv"
+              },
+              "snapshot": {
+                "role": "editor",
+                "actor": "a***@example.test",
+                "invitee": "i***@example.test"
+              },
+              "operationId": "<operation>",
+              "expectedVersion": 2
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "audit"],
+            "prIds": [],
+            "noticeUserIds": [],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ],
+  "removal of a member who owns a branch and an open request": [
+    {
+      "step": "member",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<admin>",
+          "action": "member",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "member",
+            "actorId": "<admin>",
+            "details": {
+              "type": "member",
+              "active": false,
+              "result": {
+                "userId": "<editor>",
+                "generation": 2,
+                "previousActive": true,
+                "previousPermissions": ["read", "edit", "comment"]
+              },
+              "userId": "<editor>",
+              "snapshot": {
+                "actor": "a***@example.test",
+                "member": "e***@example.test"
+              },
+              "operationId": "<operation>",
+              "permissions": [],
+              "expectedGeneration": 1
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [
+        {
+          "recipient": "<admin>",
+          "kind": "member-left",
+          "prId": null,
+          "threadId": null,
+          "candidateId": null,
+          "read": false,
+          "details": {
+            "email": "<email:editor>",
+            "userId": "<editor>",
+            "branches": 2,
+            "requests": 1,
+            "removedBy": "<admin>"
+          }
+        },
+        {
+          "recipient": "<manager>",
+          "kind": "member-left",
+          "prId": null,
+          "threadId": null,
+          "candidateId": null,
+          "read": false,
+          "details": {
+            "email": "<email:editor>",
+            "userId": "<editor>",
+            "branches": 2,
+            "requests": 1,
+            "removedBy": "<admin>"
+          }
+        }
+      ],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "notices", "audit"],
+            "prIds": [],
+            "noticeUserIds": ["<admin>", "<manager>"],
+            "revision": 1
+          }
+        },
+        {
+          "event": "revoked",
+          "payload": {
+            "userIds": ["<editor>"],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ],
+  "removal of an already inactive member": [
+    {
+      "step": "member",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<admin>",
+          "action": "member",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "member",
+            "actorId": "<admin>",
+            "details": {
+              "type": "member",
+              "active": false,
+              "result": {
+                "userId": "<viewer>",
+                "generation": 3,
+                "previousActive": false,
+                "previousPermissions": []
+              },
+              "userId": "<viewer>",
+              "snapshot": {
+                "actor": "a***@example.test",
+                "member": "v***@example.test"
+              },
+              "operationId": "<operation>",
+              "permissions": [],
+              "expectedGeneration": 2
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "audit"],
+            "prIds": [],
+            "noticeUserIds": [],
+            "revision": 1
+          }
+        },
+        {
+          "event": "revoked",
+          "payload": {
+            "userIds": ["<viewer>"],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ],
+  "repeated accept and decline": [
+    {
+      "step": "accept again",
+      "revision": 0,
+      "auditCount": 0,
+      "receipts": 0,
+      "audit": [],
+      "notifications": [],
+      "broadcasts": []
+    },
+    {
+      "step": "decline again",
+      "revision": 0,
+      "auditCount": 0,
+      "receipts": 0,
+      "audit": [],
+      "notifications": [],
+      "broadcasts": []
+    }
+  ],
+  "role change by another manager": [
+    {
+      "step": "member",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<manager>",
+          "action": "member",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "member",
+            "actorId": "<manager>",
+            "details": {
+              "type": "member",
+              "active": true,
+              "result": {
+                "userId": "<editor>",
+                "generation": 2,
+                "previousActive": true,
+                "previousPermissions": ["read", "edit", "comment"]
+              },
+              "userId": "<editor>",
+              "snapshot": {
+                "actor": "m***@example.test",
+                "member": "e***@example.test"
+              },
+              "operationId": "<operation>",
+              "permissions": ["read", "comment", "review"],
+              "expectedGeneration": 1
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [
+        {
+          "recipient": "<editor>",
+          "kind": "role-changed",
+          "prId": null,
+          "threadId": null,
+          "candidateId": null,
+          "read": false,
+          "details": {
+            "to": "reviewer",
+            "from": "editor",
+            "actorId": "<manager>",
+            "permissions": ["read", "comment", "review"]
+          }
+        }
+      ],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "notices", "audit"],
+            "prIds": [],
+            "noticeUserIds": ["<editor>"],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ],
+  "same permissions resent": [
+    {
+      "step": "member",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<admin>",
+          "action": "member",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "member",
+            "actorId": "<admin>",
+            "details": {
+              "type": "member",
+              "active": true,
+              "result": {
+                "userId": "<editor>",
+                "generation": 2,
+                "previousActive": true,
+                "previousPermissions": ["read", "edit", "comment"]
+              },
+              "userId": "<editor>",
+              "snapshot": {
+                "actor": "a***@example.test",
+                "member": "e***@example.test"
+              },
+              "operationId": "<operation>",
+              "permissions": ["read", "edit", "comment"],
+              "expectedGeneration": 1
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "audit"],
+            "prIds": [],
+            "noticeUserIds": [],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ],
+  "self leave with leftovers": [
+    {
+      "step": "leave",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<leaver>",
+          "action": "leave",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "leave",
+            "actorId": "<leaver>",
+            "details": {
+              "type": "leave",
+              "result": {
+                "userId": "<leaver>",
+                "branches": 1,
+                "requests": 0,
+                "generation": 2,
+                "previousPermissions": ["read", "edit", "comment"]
+              },
+              "snapshot": {
+                "actor": "l***@example.test"
+              },
+              "operationId": "<operation>"
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [
+        {
+          "recipient": "<admin>",
+          "kind": "member-left",
+          "prId": null,
+          "threadId": null,
+          "candidateId": null,
+          "read": false,
+          "details": {
+            "email": "<email:leaver>",
+            "userId": "<leaver>",
+            "branches": 1,
+            "requests": 0
+          }
+        },
+        {
+          "recipient": "<manager>",
+          "kind": "member-left",
+          "prId": null,
+          "threadId": null,
+          "candidateId": null,
+          "read": false,
+          "details": {
+            "email": "<email:leaver>",
+            "userId": "<leaver>",
+            "branches": 1,
+            "requests": 0
+          }
+        }
+      ],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "notices", "audit"],
+            "prIds": [],
+            "noticeUserIds": ["<admin>", "<manager>"],
+            "revision": 1
+          }
+        },
+        {
+          "event": "revoked",
+          "payload": {
+            "userIds": ["<leaver>"],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ],
+  "self set_permissions([])": [
+    {
+      "step": "member",
+      "revision": 1,
+      "auditCount": 1,
+      "receipts": 1,
+      "audit": [
+        {
+          "actor": "<manager>",
+          "action": "member",
+          "prId": null,
+          "threadId": null,
+          "event": {
+            "at": "<at>",
+            "id": "<event>",
+            "action": "member",
+            "actorId": "<manager>",
+            "details": {
+              "type": "member",
+              "active": false,
+              "result": {
+                "userId": "<manager>",
+                "generation": 2,
+                "previousActive": true,
+                "previousPermissions": ["read", "edit", "comment", "review", "merge", "manage"]
+              },
+              "userId": "<manager>",
+              "snapshot": {
+                "actor": "m***@example.test",
+                "member": "m***@example.test"
+              },
+              "operationId": "<operation>",
+              "permissions": [],
+              "expectedGeneration": 1
+            },
+            "operationId": "<operation>"
+          }
+        }
+      ],
+      "notifications": [],
+      "broadcasts": [
+        {
+          "event": "changed",
+          "payload": {
+            "kinds": ["members", "audit"],
+            "prIds": [],
+            "noticeUserIds": [],
+            "revision": 1
+          }
+        },
+        {
+          "event": "revoked",
+          "payload": {
+            "userIds": ["<manager>"],
+            "revision": 1
+          }
+        }
+      ]
+    }
+  ]
+}

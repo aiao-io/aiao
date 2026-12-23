@@ -394,15 +394,15 @@ test(
     await option.click();
     await expect(page).toHaveURL(/\/entities\/assets\/AssetCategory$/);
     // 跳转后的实体页只读并写明原因（我的角色是只读成员）
-    await expect(page.getByTestId('space-entity-readonly')).toContainText(t('只读成员'));
+    await expect(page.getByTestId('entity-write-blocked')).toContainText(t('只读成员'));
     const outsider = await accountContext(browser, baseURL, fixture.extra[0]!);
     const space = fixture.workbench;
     const args = { p_team_id: space.teamId, p_app_id: space.appId };
     expect(
-      await rpc(outsider.page, fixture, 'admin_commit_exchange', {
+      await rpc(outsider.page, fixture, 'rx_team_commit_page', {
         ...args,
         p_ref: 'shared',
-        p_known: [],
+        p_after: null,
         p_limit: 100
       })
     ).toEqual({ status: 200, body: null });

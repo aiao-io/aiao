@@ -46,7 +46,7 @@ epic-001~006 按产品能力分组。本 Epic 是
 - [US-531 后台外壳布局：三种布局模式、侧栏图标轨、移动端抽屉与页签栏](../stories/domain/US-531-admin-shell-layout-tabbar.md) (Medium)
 - [US-532 后台外壳快捷键、命令面板与扩展偏好项](../stories/domain/US-532-admin-shell-shortcuts-palette-extensions.md) (Medium)
 - [US-533 后台外壳顶栏部件、锁屏与通用设置：语言、时区、水印、版权页脚](../stories/domain/US-533-admin-shell-widgets-lock-general.md) (Medium)
-- [US-542 EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记](../stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md) (High) — 批次 23 副线
+- [US-542 EntityList 外部只读入参、撤销开关与行装饰位：三端由宿主页面关掉写入口与撤销、给行加标记](../stories/domain/US-542-entity-list-external-readonly-undo-row-decoration.md) (High)
 - [US-543 AdminLayout 顶栏在弹性占位之前的扩展位：位置标识与面包屑同侧常驻](../stories/domain/US-543-admin-layout-header-leading-slot.md) (Low)
 - [US-544 外壳右侧面板插槽：宽屏是一栏，窄屏是带遮罩的抽屉](../stories/domain/US-544-admin-shell-right-panel-slot.md) (Low)
 - [US-545 AdminLayout 底部状态栏插槽：所有布局下常驻的位置与状态信息](../stories/domain/US-545-admin-layout-status-bar-slot.md) (Medium)
@@ -78,7 +78,7 @@ Admin 的同步、空间与分支体验重做（[ADMIN-US-226](../../rx-admin-te
 2026-12-06 的需求评审与 Admin 的 D-29 又提出两处：EntityList 行内操作的键盘入口（[US-546](../stories/domain/US-546-entity-list-row-actions-keyboard.md)，只读成员与审核者只用键盘打不开记录详情，Admin ADMIN-US-238 AC#3 的前置），
 以及实体表单的写入冲突（[US-547](../stories/domain/US-547-entity-form-write-conflict.md)，依赖 [US-333](../stories/collaboration/US-333-write-preconditions-expected-branch-record-baseline.md) 的写入前置条件，ADMIN-US-250 的发布前置）。
 这两条同样三端对称，但与前四条不同：Admin 没有替代做法，产品已定不做替代实现，它们是对应 Admin 故事转通过或发布的前置。
-它们不在 owner 已批准的首版与外壳扩展范围内，留在 Backlog，由 owner 决定排期；US-546、US-547 是 Admin 的前置，排期时一并考虑。US-542 由 owner 2026-12-18 排进 [roadmap 批次 23](../roadmap.md#批次-23supabase-适配器与-admin-协作包) 副线；US-543、US-544 仍在立项池。
+它们不在 owner 已批准的首版与外壳扩展范围内，留在 Backlog，由 owner 决定排期；US-546、US-547 是 Admin 的前置，排期时一并考虑。US-542 已交付；US-543、US-544 在[立项池](../roadmap.md#立项池待-owner-决策未进任何批次)。
 
 ## 应用模板孵化
 
@@ -98,7 +98,7 @@ Admin 的同步、空间与分支体验重做（[ADMIN-US-226](../../rx-admin-te
 
 首版故事 `priority` 保持 `Low`，US-529 与 US-530～533 为 `Medium`。US-528 的公开包消费与接入成本由 React Admin 模板承接，
 当前保留 Backlog；本轮在仓库内孵化，不实施独立复制。前置与顺序见
-[roadmap 批次 5](../roadmap.md#批次-5模型驱动后台首版epic-010-已解锁)，`targetDate` 为 `TBD`。
+[roadmap](../roadmap.md#下一步已准入按顺序)，`targetDate` 为 `TBD`。
 
 ## 非目标
 

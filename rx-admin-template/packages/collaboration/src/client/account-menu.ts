@@ -296,7 +296,6 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
         teamDatabase: removal.teamDatabase,
         orderDatabase: removal.orderDatabase,
         channel: () => (options.channel ?? browserAccountChannel)(user.id),
-        estimate: typeof navigator.storage?.estimate === 'function' ? () => navigator.storage.estimate() : undefined,
         online,
         assertCanLogout: () => session.assertCanLogout(),
         logout: () => session.logoutAfterCheck(),

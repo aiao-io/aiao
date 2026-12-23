@@ -104,20 +104,6 @@ export interface CommitContent extends CommitSummary {
   records: Records;
 }
 /**
- * 下发接口的一页（只读函数 `admin_commit_exchange`）：`head` 是读取时该分支的头，`commits` 是客户端已知提交之后、
- * 到 `head` 为止需要导入的交换记录（父先于子，最后一个是这一页的头），`more` 表示这一页之后还有。
- */
-export interface CommitExchangePage<T = Commit> {
-  head: string;
-  commits: T[];
-  more: boolean;
-  /**
-   * 从已知版本之后到分支头还要下发的版本数（含本页；第一父链上的版本加合并带进来的侧枝版本，ADMIN-US-239）：首次载入按它算总数。
-   * 上一版服务端不返回时缺省
-   */
-  remaining?: number;
-}
-/**
  * 提交历史分页的查询，即 `GET .../history` 的参数：共享分支（`branch: 'shared'`）、某个任务分支（`taskId`）
  * 或某个 PR 的来源任务（`prId`），三者恰好取一。任务分支从任务头走到它的共同起点（不含）。
  * `before` 是上一页的 `nextBefore`，从它的父提交接着往前读。
@@ -223,7 +209,7 @@ export interface PullRequest {
 }
 /**
  * 变更请求上开启的「通过后自动合并」（ADMIN-US-263）：开启者、开启时他的授权代次与开启时的来源分支头。最后一个批准到位时服务端先复核
- * 开启者仍是有效成员、持有合并权、授权代次未变，来源分支头未变，才以开启者的身份合并（`server/governance.ts`）。
+ * 开启者仍是有效成员、持有合并权、授权代次未变，来源分支头未变，才以开启者的身份合并（复核在平台的 `@aiao/rx-plugin-team/server`）。
  */
 export interface AutoMerge {
   by: string;
@@ -352,15 +338,14 @@ export interface Thread {
   comments: Comment[];
 }
 /**
- * 工作台邀请。令牌只以 SHA-256 摘要保存（`tokenHash`），明文不进入服务端状态，受邀邮箱以小写保存。
- * 状态：待接受、已撤销、已接受，以及受邀人点了「拒绝」的已拒绝（ADMIN-US-245；已拒绝的邀请可以由管理员重发）。
+ * 管理者可见的工作台邀请（投影 `admin_invitations`，ADMIN-US-290 阶段 M 起读平台的 `rx_team.invitations`）：不含令牌与令牌摘要，
+ * 受邀邮箱以小写保存。状态：待接受、已撤销、已接受，以及受邀人点了「拒绝」的已拒绝（ADMIN-US-245；已拒绝的邀请可以由管理员重发）。
  */
-export interface Invitation {
+export interface InvitationSummary {
   id: string;
   email: string;
   permissions: Permission[];
   inviterId: string;
-  tokenHash: string;
   version: number;
   expiresAt: number;
   state: 'pending' | 'revoked' | 'accepted' | 'declined';
@@ -676,6 +661,8 @@ export interface Receipt {
 /**
  * 幂等回执的保留期：30 天。期内用原操作 ID 重试返回原结果；过期后同一 ID 按新请求处理，
  * 提交仍按提交 ID 去重，不会重复建提交。客户端超过保留期仍未确认的请求不再自动重试，交给用户确认。
+ * 边界与平台的 `teamCommitReceiptRetentionMs` 相同（ADMIN-US-290 阶段 C，构建计划 §7）：写下之后整整 30 天那一刻仍有效、再晚 1 毫秒
+ * 过期，平台与 Admin 的回执在同一个事务里以同一个时刻写下，两边因此同时过期，不会只剩平台的回执让平台重放而 Admin 认不出。
  */
 export const receiptRetentionMs = 30 * 86_400_000;
 /**
@@ -714,7 +701,6 @@ export interface Workspace {
   candidates: Record<string, StoredCandidate>;
   /** 命令事务读取的历史审核预览基准。候选内容按原有计划读取。 */
   approvalBases?: Record<string, Pick<CandidateSummary, 'approvalBaseId'>>;
-  invitations: Record<string, Invitation>;
   reviews: Review[];
   threads: Record<string, Thread>;
   notifications: Notice[];
@@ -726,11 +712,6 @@ export interface Workspace {
   usage: WorkspaceUsage;
   /** 各成员的分支用量，以成员标识为键（ADMIN-US-248）；没有写入过分支版本的成员没有这一项，按零计 */
   memberUsage: Record<string, MemberUsage>;
-  /**
-   * 成员名下进行中的工作，以成员标识为键（ADMIN-US-272）：只在退出命令的局部状态里，由加载器按成员计数读出（`ownedWork()`，
-   * 不把整批分支与变更请求载入状态）；完整状态与其余命令的局部状态里没有。
-   */
-  owned?: Record<string, OwnedWork>;
   /**
    * 本次命令新写的接替比对（ADMIN-US-257 步骤三），以接替分支标识为键：只追加，不加载已有的行；只在接替登记的局部状态里出现
    */
@@ -828,8 +809,6 @@ export interface Governance {
    */
   branch: Pick<Task, 'ownerId' | 'pastOwners' | 'versionAuthors'>;
 }
-/** 管理者可见的邀请视图：不含令牌摘要，受邀邮箱以小写保存。 */
-export type InvitationSummary = Omit<Invitation, 'tokenHash'>;
 /**
  * 团队页：浏览器经 Supabase 的只读投影（PostgREST + RLS）组装的当前工作区视图，只含团队页需要的元数据——
  * 成员、审批策略、引用与 PR 列表元数据、本人的通知窗口与在线状态。体积不随讨论、审核、通知与提交的条数增长：
@@ -909,7 +888,7 @@ export const signalKinds = [
 /** 单个失效类别，见 {@link signalKinds}。 */
 export type SignalKind = (typeof signalKinds)[number];
 /**
- * 命令提交后经私有频道广播的失效通知（事件 `changed`）：只含修订号、类别与标识，不含任何业务内容。
+ * 命令提交后经平台的团队私有频道广播的失效通知（事件 `changed`，编码见 `team-signal.ts`）：只含修订号、类别与标识，不含任何业务内容。
  * `prIds` 是 PR 行或详情有变化的 PR，`noticeUserIds` 是通知有变化（新收到或标为已读）的成员。
  */
 export interface WorkspaceSignal {
@@ -917,15 +896,6 @@ export interface WorkspaceSignal {
   kinds: SignalKind[];
   prIds: string[];
   noticeUserIds: string[];
-}
-/** 撤权事件（事件 `revoked`）：失去读权限的成员。各端把他们移出在线列表，被撤成员锁定团队上下文。 */
-export interface RevocationSignal {
-  revision: number;
-  userIds: string[];
-}
-/** 一个工作区的私有 Realtime 频道：`collab:<团队>:<应用>`（团队与应用标识不含冒号，频道名因此一一对应）。 */
-export function channelTopic(workspace: { teamId: string; appId: string }): string {
-  return `collab:${workspace.teamId}:${workspace.appId}`;
 }
 /** 共享分支的全部记录及其版本：`head` 与摘要的 `head` 一致时内容才与摘要匹配。 */
 export interface SharedRecords {
@@ -964,31 +934,32 @@ interface Operation {
   operationId: string;
 }
 /**
- * 浏览器可提交的全部命令，按 `type` 区分，每条都带幂等键 `operationId`。
- * 涵盖邀请与成员管理、审批策略、数据模式登记、任务与提交同步、PR 与合并候选（含一步送审 `submit`）、审核、讨论与订阅通知；
- * 在线状态不经命令，由私有频道的 Realtime Presence 承载。
- * `invite`、`accept_invite` 与 `decline_invite` 的 `tokenHash` 由客户端提交明文令牌，HTTP 层在进入引擎前替换为 SHA-256 摘要。
+ * 成员与邀请动作（ADMIN-US-290 阶段 M）：邀请或重发、撤销邀请、接受、拒绝、调整权限或移出、退出工作台。它们不是命令入口的命令：
+ * 浏览器经 Supabase 直接调用平台的 `rx_team_*` RPC（`client/team-members.ts`），规则在平台的事务里裁决，Admin 的审计、通知、修订号与
+ * 广播由挂在平台成员表与邀请表上的触发器写（迁移 `202612190290_team_member_events.sql`）。名字仍是审计动作、功能权限表（契约 C08）与
+ * 文案的键。
  */
-export type Command = Operation &
+export type MemberAction = 'invite' | 'revoke_invite' | 'accept_invite' | 'decline_invite' | 'member' | 'leave';
+/** 六种成员与邀请动作，按 {@link MemberAction} 的顺序。 */
+export const memberActions: readonly MemberAction[] = Object.freeze([
+  'invite',
+  'revoke_invite',
+  'accept_invite',
+  'decline_invite',
+  'member',
+  'leave'
+] as const);
+/**
+ * Admin 形状的全部命令（29 种），按 `type` 区分，每条都带幂等键 `operationId`。
+ * 涵盖审批策略、数据模式登记、任务与提交同步、PR 与合并候选（含一步送审 `submit`）、审核、讨论与订阅通知；成员与邀请动作不在其中
+ * （{@link MemberAction}），在线状态不经命令，由私有频道的 Realtime Presence 承载。
+ *
+ * 谁执行按类型分成两族（`team-commands/families.ts`）：16 种由 Admin 的命令入口解析、由 Admin 引擎执行（`AdminCommand`）；另外 13 种
+ * （`TeamCommand`）发到 Admin 的命令入口即以 `invalid` 拒绝，翻译成平台的请求之后由平台的命令入口执行，其中 `schema` 只由部署登记，
+ * 会话里发不出去。
+ */
+export type EngineCommand = Operation &
   (
-    | {
-        type: 'invite';
-        id: string;
-        email: string;
-        permissions: Permission[];
-        tokenHash: string;
-        expiresAt: number;
-        expectedVersion: number;
-      }
-    | { type: 'revoke_invite'; id: string; expectedVersion: number }
-    | { type: 'accept_invite'; id: string; tokenHash: string }
-    | { type: 'decline_invite'; id: string; tokenHash: string }
-    | { type: 'member'; userId: string; permissions: Permission[]; active: boolean; expectedGeneration: number }
-    /**
-     * 退出工作台（ADMIN-US-272，契约 C01 修订第 ④ 项、C08「降权、撤权与退出」）：有效成员把自己的成员行置为停用。退出之后工作台里
-     * 不再有六项俱全的有效成员、或只剩本人一名成员时以 `state` 拒绝；接任不设新命令，先发一条 `member` 把接任者设为管理员。
-     */
-    | { type: 'leave' }
     | { type: 'policy'; stages: Stage[]; expectedVersion: number; keepApprovals?: boolean }
     | { type: 'schema'; schema: SchemaManifest; expectedVersion: number }
     | { type: 'task'; id: string; name: string; expectedHead: string }
@@ -1130,6 +1101,8 @@ export type Command = Operation &
         expectedRevision: number;
       }
   );
+/** Admin 形状的命令，两个命令入口执行的都在内：即 {@link EngineCommand}（ADMIN-US-290 阶段 M 起不含成员与邀请动作）。 */
+export type Command = EngineCommand;
 /** 命令执行环境：当前时间与标识生成器，由调用方注入以便测试与保证同一事务内时间一致。 */
 export interface Environment {
   now: number;
@@ -1145,6 +1118,18 @@ export class CollaborationError extends Error {
     super(message);
     this.name = 'CollaborationError';
   }
+}
+/**
+ * 协作错误码对应的 HTTP 状态：未登录 401、无权 403、暂时不可用 503，其余（状态冲突、参数不合规、版本已变化等）409。命令入口按它回响应
+ * （`server/handler.ts`），e2e 的支持层把平台成员命令的错误改写成命令入口的形状时用同一张表（`client/member-errors.ts`）。
+ *
+ * @param code - 协作错误码
+ * @returns HTTP 状态
+ */
+export function errorStatus(code: string): number {
+  if (code === 'unauthenticated') return 401;
+  if (code === 'forbidden') return 403;
+  return code === 'unavailable' ? 503 : 409;
 }
 /** 断言条件成立，否则抛出 {@link CollaborationError}；`message` 必须是 `collaborationEnglish` 里的词条。 */
 export function demand(

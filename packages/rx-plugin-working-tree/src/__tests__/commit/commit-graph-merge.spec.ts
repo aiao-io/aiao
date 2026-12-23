@@ -316,4 +316,29 @@ describe('导出：某个提交之后的提交，父先于子、落库形态（U
       readCommitExportPage(scene.probe.executor, SCENE_BRANCH_ID, { afterCommitId: 'nowhere' })
     ).rejects.toThrow(/Commit 'nowhere' does not exist/);
   });
+
+  it('afterCommitId 在 HEAD 的第一父链上、中间没有合并：只读这一段，读提交的查询数与历史长度无关（US-321 推送的形状）', async () => {
+    const { scene, ids } = longLinearScene();
+
+    const page = await readCommitExportPage(scene.probe.executor, SCENE_BRANCH_ID, { afterCommitId: ids[1197] });
+
+    expect(page.commits.map(record => record.commitId)).toEqual(ids.slice(1198));
+    expect(page.commits.every(record => record.units.length === 1)).toBe(true);
+    // 核对 afterCommitId 存在一次，加这一段的三个提交各一次
+    expect(scene.probe.finds.filter(call => call.entity === getEntityMetadata(Commit).name)).toHaveLength(4);
+  });
+
+  it('afterCommitId 不在 HEAD 的第一父链上（另一条线、或要穿过合并提交）：照完整遍历，结果不变', async () => {
+    const forked = createWorkingTreeScene({ headCommitId: 'B', headRevision: 3 });
+    seed(forked, 'ROOT', [], 0);
+    seed(forked, 'A', ['ROOT'], 1);
+    seed(forked, 'B', ['A'], 2);
+    seed(forked, 'X', ['ROOT'], 3);
+    const besides = await readCommitExportPage(forked.probe.executor, SCENE_BRANCH_ID, { afterCommitId: 'X' });
+    expect(besides.commits.map(record => record.commitId)).toEqual(['A', 'B']);
+
+    const merged = mergedScene();
+    const side = await readCommitExportPage(merged.probe.executor, SCENE_BRANCH_ID, { afterCommitId: 'S1' });
+    expect(side.commits.map(record => record.commitId)).toEqual(['A', 'B', 'C', 'M']);
+  });
 });

@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { testPointsKey } from '../../src/client/test-points.js';
 import { fillSettled, showMainMenu } from './editor.js';
 import { t } from './i18n.js';
+import { serverToken } from './members.js';
 import { firstOpenOnNewDevice } from './session.js';
 import type { Fixture } from './types.js';
 import { attachWebLocks } from './web-locks.js';
@@ -152,7 +153,8 @@ export async function openPushBox(page: Page) {
   const push = syncAction(page);
   await expect(push).toHaveAttribute('data-action', 'push');
   await expect(push).not.toHaveAttribute('aria-disabled', 'true');
-  await push.click();
+  // 打开推送弹窗要读出待推送的清单，整轮负载下页面主线程可能忙上十几秒，点击要等派发完成才返回：与本文件里其余等待一样给足 30 秒
+  await push.click({ timeout: 30_000 });
   await expect(pushDialog(page)).toBeVisible();
   await expect(pushDialog(page).getByTestId('my-changes-list')).toBeVisible();
   await expect(pushBox(page)).toBeFocused();
@@ -456,6 +458,7 @@ export const presenceOf = (page: Page, userId: string) => presence(page).locator
 /**
  * 邀请令牌只放在 URL fragment（`#join=<转义后的 JSON>`），不进查询参数，避免落入代理日志与 Referer。新邀请链接是站点根加
  * 邀请片段（ADMIN-US-237 AC#6）；`path` 可换成旧地址（`/collaboration`、`/s`），验证旧链接重定向时保留片段。
+ * 阶段 M 起令牌由服务端生成（ADMIN-US-290）：`token` 是用例邀请时起的令牌名时换成服务端令牌（{@link serverToken}），夹具的令牌原样用。
  */
 export function invitationLink(
   baseURL: string | undefined,
@@ -465,7 +468,7 @@ export function invitationLink(
   path = '/'
 ) {
   const link = new URL(path, baseURL);
-  const ticket = { teamId: fixture.teamId, appId: fixture.appId, id, token };
+  const ticket = { teamId: fixture.teamId, appId: fixture.appId, id, token: serverToken(token) };
   link.hash = `join=${encodeURIComponent(JSON.stringify(ticket))}`;
   return link.toString();
 }

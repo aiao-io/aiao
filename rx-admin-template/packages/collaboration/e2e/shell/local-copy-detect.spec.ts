@@ -12,7 +12,7 @@ import {
   clickDisabled,
   createRecord,
   createTask,
-  directWrite,
+  downloadRoutes,
   editRecord,
   editor,
   enterWorkbench,
@@ -20,9 +20,12 @@ import {
   firstOpenOnNewDevice,
   freshOtp,
   gate,
+  isCollaborationWrite,
+  isDownload,
   login,
   mainVersion,
   mergeToMain,
+  mirrorWrite,
   openBranch,
   openView,
   pullBranch,
@@ -40,7 +43,8 @@ import {
  * 本机副本自检（ADMIN-US-236 步骤一）的浏览器用例：拉取时发现主干镜像上有本机修改（误写）与「搬到新分支」（AC#1、AC#2），三种需要
  * 重新载入的情形的检测与停用原因（AC#3），以及读不出的分支停在导出一步（AC#7）。按 D-30 只在 React（`react`、`react-en`）上验收。
  *
- * 注入：误写经拉取落地的注入点（`pull-landing`）停在主干镜像上，再经直接写入注入点写进两条（同 ADMIN-US-250 AC#7）；导入时改前值
+ * 注入：误写在拉取停在落地注入点（`pull-landing`）时经 `write-mirror` 注入点写进主干镜像两条（拉取落地不切到镜像，US-332；同 ADMIN-US-250
+ * AC#7）；导入时改前值
  * 对不上经改写下发响应（把修改单元的改前值换成本机没有的值、按改过的内容重算指纹，平台据实以 `precondition_mismatch` 拒绝）；本机主干与
  * 云端主干对不上经把本机记下的主干头换成云端没有的版本；版本记录损坏经 `commit-graph` 注入点（切入、存版本、放弃与导出时抛平台的
  * `commit_graph_corrupted`，浏览器里没有别的办法弄坏版本图）。
@@ -115,17 +119,16 @@ const storedLocalCopy = (page: Page) =>
 function countDownloads(context: BrowserContext): () => number {
   let count = 0;
   context.on('request', request => {
-    if (request.url().includes('/rest/v1/rpc/admin_commit_exchange')) count += 1;
+    if (isDownload(request)) count += 1;
   });
   return () => count;
 }
 
-/** 发往命令入口的写请求（POST …/commands）。 */
+/** 页面发出的命令。 */
 function commandRequests(context: BrowserContext): string[] {
   const sent: string[] = [];
   context.on('request', request => {
-    if (request.method() === 'POST' && /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      sent.push(request.url());
+    if (isCollaborationWrite(request)) sent.push(request.url());
   });
   return sent;
 }
@@ -147,12 +150,12 @@ async function editorOnPricing(page: Page, edit: boolean) {
   return fixture;
 }
 
-/** 拉取停在主干镜像上时写进两条修改，再放行：拉取在下一页之前中止，登记误写。 */
+/** 拉取停在落地注入点时往主干镜像上写进两条修改（库回到「调价」），之后放行：拉取在导入之前发现误写，停到镜像上、登记误写。 */
 async function misplacedWrites(page: Page, browser: Browser, baseURL: string | undefined, fixture: RoleFixture) {
   await mainVersion(browser, baseURL, fixture, '主干的新分类');
   await holdNextPull(page);
   await startPull(page);
-  expect((await directWrite(page, ['误写甲', '误写乙'])).ids).toHaveLength(2);
+  expect(await mirrorWrite(page, ['误写甲', '误写乙'], false)).toHaveLength(2);
 }
 
 /** 遮罩列出的记录显示名（顺序不限）。 */
@@ -351,7 +354,7 @@ test('导入主干时本机的改前值与云端对不上（改写下发响应�
   await createRecord(page, '资产分类', { 分类名: '调价上的修改' });
   await renameOnMain(browser, baseURL, fixture, '主干上的新名称');
   // 下发的修改单元把改前的名称换成本机没有的值，内容指纹按改过的内容重算：平台据实以前像不符拒绝
-  await page.context().route('**/rest/v1/rpc/admin_commit_exchange', async route => {
+  await page.context().route(downloadRoutes, async route => {
     const response = await route.fetch();
     const body = (await response.json()) as { commits?: Record<string, unknown>[] };
     const commits = (body.commits ?? []).map(record => {
@@ -374,7 +377,7 @@ test('导入主干时本机的改前值与云端对不上（改写下发响应�
   await expect(syncAction(page)).toHaveAttribute('data-action', 'pull');
   await syncAction(page).click();
   await expect(page.getByTestId('sync-result')).toHaveAttribute('data-kind', 'failure', { timeout: 30_000 });
-  await page.context().unroute('**/rest/v1/rpc/admin_commit_exchange');
+  await page.context().unroute(downloadRoutes);
   expect(await storedLocalCopy(page)).toEqual(['reload']);
   await expectList(page, '资产分类', 'name', ['调价上的修改', '货架']);
   await expectReloadItem(page, 1);
@@ -415,8 +418,7 @@ test('当前分支的版本记录损坏（commit-graph 注入点）：点推送�
   await expect(pushableBadge(page)).toHaveText('1');
   let uploads = 0;
   page.context().on('request', request => {
-    if (request.method() === 'POST' && /\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      uploads += 1;
+    if (isCollaborationWrite(request)) uploads += 1;
   });
   await corruptBranch(page, '调价');
   // 经推送弹窗推送：存版本时版本记录损坏，这一轮失败（失败的提示在顶栏）

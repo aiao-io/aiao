@@ -4,12 +4,15 @@
 // 造数：初始记录经一键合并命令写进主干，其后的历史经迁移所有者连接批量写入（只造规模、不经命令，同 retention-check 的 seed()），
 // 版本行、变更行、分支、变更请求、合并预览与合并前后的记录对照逐条写全，共享记录随之更新，主干序号随写随编；测量之前 VACUUM ANALYZE。
 // 被测的命令全部经本机 supabase/edge-runtime 里的 Edge Function（限额与线上相同：CPU 软限 1 秒、硬限 2 秒，内存 256 MB）：
-// - 耗时口径是命令入口自报的 `Server-Timing: app;dur=`（处理函数自己的耗时，不含网关与冷启动），在 worker 复用的通道上测；
+// - 走平台的命令（ADMIN-US-290 阶段 E2：推送、送审、审核、一键合并与主干保护）发到同一个函数的团队路由，其余照旧发到命令入口；
+// - 耗时口径是入口自报的 `Server-Timing: app;dur=`（处理函数自己的耗时，不含网关与冷启动），在 worker 复用的通道上测；
 // - Edge 的 CPU 与内存在测量模式（EDGE_FRESH_WORKER=1，每个请求一个新 worker，关闭事件给出 cpu_time_used 与内存）的通道上测，
 //   含冷启动与建连，是单个请求的上界。
 // 下发、首次载入与团队页是浏览器经 PostgREST 读的只读函数：这里以登录成员的身份直连数据库调用（与 PostgREST 同一个事务形态，pg-read.ts）。
 // 测量项（每项 BENCH_SCALE_SAMPLES 个样本，默认 200，取 p95），门槛见故事技术笔记的预算表：
-//   ordinary.{thread,review,read_notice,member}  服务端 p95 ≤ 50 ms
+//   ordinary.{thread,review,read_notice,member}  服务端 p95 ≤ 50 ms（member 是 ADMIN-US-290 阶段 M 起平台的调整权限 RPC
+//                                                `rx_team_set_permissions`，浏览器经 PostgREST 调用、不经 Edge Function：这里以管理员的
+//                                                身份直连数据库调用，与 PostgREST 同一个事务形态，计整次调用的耗时）
 //   upload5 / upload100 / oneClick5 / oneClick100 服务端 p95 ≤ 300 ms
 //   pull1 / pull100                              单次调用 p95 ≤ 100 ms（另记读取块数）
 //   behind100（起点落后 100 个版本、改 100 条，生成合并预览并合并 = merge_branch）服务端 p95 ≤ 500 ms、Edge CPU p95 ≤ 1500 ms
@@ -22,9 +25,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
+import { sqlTeamMembers } from '../../../scripts/dev/accounts.mjs';
 import { diffRecords } from '../dist/server/changes.js';
 import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';
+import { localCommands } from '../dist/server/server/local-commands.js';
 import { pgReadSource } from '../dist/server/server/pg-read.js';
 import { commitBytes } from '../dist/server/server/quota.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
@@ -33,10 +38,10 @@ import {
   seed as edgeSeed,
   initialRecords,
   namespaces,
+  sendCommand,
   shutdownEvent,
   startDatabase,
-  taskCommit,
-  token
+  taskCommit
 } from './edge-resource-benchmark.mjs';
 import { budgets, checks } from './workbench-scale-report.mjs';
 
@@ -140,23 +145,24 @@ async function extendMainline(owner, context, from, count) {
   const at = `timestamptz '2026-01-01T00:00:00Z' + t * interval '10 minutes'`;
   try {
     await client.query('BEGIN');
+    // ADMIN-US-290 阶段 C 起版本、主干序号、引用、变更请求与候选都在平台的 rx_team，形状同平台压缩合并写下的：主干版本带主干序号与
+    // 候选引用，分支版本记作压进同一个序号（squashed），来源引用记下合并它的 PR；Admin 的修订号、预览形状在附表里
     await query(
-      `INSERT INTO admin_private.commits(team_id, app_id, id, parent_ids, kind, author_id, message, created_at,
-         content_fingerprint, candidate_id, mainline_seq)
+      `INSERT INTO rx_team.commits(team_id, app_id, commit_id, parent_ids, kind, author_id, message, created_at,
+         content_fingerprint, uploaded_by)
        SELECT ${p.team}::text, ${p.app}::text, md5('scale-m-' || t)::uuid::text, ARRAY[${parent}], 'normal', ${p.admin}::text,
-         'Merge 规模分支 ' || t, ${at} + interval '1 second', md5('m1-' || t) || md5('m2-' || t), md5('scale-c-' || t)::uuid::text,
-         ${p.firstSeq}::bigint + t - ${p.from}::int
+         'Merge 规模分支 ' || t, ${at} + interval '1 second', md5('m1-' || t) || md5('m2-' || t), ${p.admin}::text
        FROM ${series} ORDER BY t`
     );
     await query(
-      `INSERT INTO admin_private.commits(team_id, app_id, id, parent_ids, kind, author_id, message, created_at,
-         content_fingerprint)
+      `INSERT INTO rx_team.commits(team_id, app_id, commit_id, parent_ids, kind, author_id, message, created_at,
+         content_fingerprint, uploaded_by)
        SELECT ${p.team}::text, ${p.app}::text, md5('scale-b-' || t)::uuid::text, ARRAY[${parent}], 'normal', ${p.admin}::text,
-         '规模分支 ' || t, ${at}, md5('b1-' || t) || md5('b2-' || t)
+         '规模分支 ' || t, ${at}, md5('b1-' || t) || md5('b2-' || t), ${p.admin}::text
        FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.commit_changes(team_id, app_id, commit_id, sequence, unit_id, transaction_id, namespace,
+      `INSERT INTO rx_team.commit_changes(team_id, app_id, commit_id, sequence, unit_id, transaction_id, namespace,
          entity, entity_id, operation, patch, inverse_patch, origin)
        SELECT ${p.team}::text, ${p.app}::text, md5(side || t)::uuid::text, k, md5(side || t)::uuid::text, NULL, 'assets', 'Asset', 'a' || x.j, 'update',
          jsonb_build_object('purchasePrice', 1001 + x.j + x.m), jsonb_build_object('purchasePrice', 1000 + x.j + x.m), 'local'
@@ -168,21 +174,48 @@ async function extendMainline(owner, context, from, count) {
        SELECT ${p.team}::text, ${p.app}::text, md5('scale-t-' || t)::uuid::text, '规模分支 ' || t, ${p.admin}::text, ${parent} FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.refs(team_id, app_id, ref, head, revision)
-       SELECT ${p.team}::text, ${p.app}::text, 'tasks/' || md5('scale-t-' || t)::uuid::text, md5('scale-b-' || t)::uuid::text, 1 FROM ${series}`
+      `INSERT INTO rx_team.refs(team_id, app_id, ref, head, revision, updated_by, squashed_by)
+       SELECT ${p.team}::text, ${p.app}::text, 'tasks/' || md5('scale-t-' || t)::uuid::text, md5('scale-b-' || t)::uuid::text, 1,
+         ${p.admin}::text, md5('scale-p-' || t)::uuid::text FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.prs(team_id, app_id, id, task_id, author_id, title, description, target, status, revision,
-         candidate_id, subscribers)
-       SELECT ${p.team}::text, ${p.app}::text, md5('scale-p-' || t)::uuid::text, md5('scale-t-' || t)::uuid::text, ${p.admin}::text, '规模分支 ' || t, '',
-         'shared', 'merged', 1, md5('scale-c-' || t)::uuid::text, ARRAY[${p.admin}::text] FROM ${series}`
+      `INSERT INTO rx_team.pulls(team_id, app_id, pull_id, source_ref, title, author_id, state, revision, candidate_id,
+         merge_commit_id, merged_by, created_at, updated_at)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-p-' || t)::uuid::text, 'tasks/' || md5('scale-t-' || t)::uuid::text,
+         '规模分支 ' || t, ${p.admin}::text, 'merged', 1, NULL, md5('scale-m-' || t)::uuid::text, ${p.admin}::text, ${at}, ${at} + interval '1 second'
+       FROM ${series}`
     );
     await query(
-      `INSERT INTO admin_private.candidates(team_id, app_id, id, pr_id, base, source, target, schema_version, policy_version,
-         resolutions, conflicts, checks, actor_id, at, changes)
-       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, md5('scale-p-' || t)::uuid::text, ${parent}, md5('scale-b-' || t)::uuid::text, ${parent},
-         ${p.schemaVersion}::int, ${p.policyVersion}::int, '[]', '[]', '[]', ${p.admin}::text,
-         (extract(epoch FROM ${at}) * 1000)::bigint + 1000,
+      `INSERT INTO rx_team.candidates(team_id, app_id, candidate_id, pull_id, base, source, target, resolutions, conflicts,
+         summary, digest, findings, schema_version, policy_revision, approval_base, source_authors, created_by, created_at)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, md5('scale-p-' || t)::uuid::text, ${parent},
+         md5('scale-b-' || t)::uuid::text, ${parent}, '[]', '[]', '{}', encode(sha256(convert_to('scale-c-' || t, 'UTF8')), 'hex'),
+         '[]', ${p.schemaVersion}::int, ${p.policyVersion}::int, md5('scale-c-' || t)::uuid::text, ARRAY[${p.admin}::text],
+         ${p.admin}::text, ${at} + interval '1 second'
+       FROM ${series}`
+    );
+    await query(
+      `UPDATE rx_team.pulls SET candidate_id = md5('scale-c-' || t)::uuid::text
+       FROM ${series} WHERE team_id = ${p.team}::text AND app_id = ${p.app}::text AND pull_id = md5('scale-p-' || t)::uuid::text`
+    );
+    await query(
+      `INSERT INTO rx_team.trunk_commits(team_id, app_id, commit_id, mainline_seq, candidate_id)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-m-' || t)::uuid::text, ${p.firstSeq}::bigint + t - ${p.from}::int,
+         md5('scale-c-' || t)::uuid::text FROM ${series}`
+    );
+    await query(
+      `INSERT INTO rx_team.trunk_commits(team_id, app_id, commit_id, merge_seq, squashed)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-b-' || t)::uuid::text, ${p.firstSeq}::bigint + t - ${p.from}::int, true
+       FROM ${series}`
+    );
+    await query(
+      `INSERT INTO admin_private.pull_meta(team_id, app_id, pull_id, revision, candidate_id, subscribers)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-p-' || t)::uuid::text, 1, md5('scale-c-' || t)::uuid::text,
+         ARRAY[${p.admin}::text] FROM ${series}`
+    );
+    await query(
+      `INSERT INTO admin_private.candidate_meta(team_id, app_id, candidate_id, resolutions, conflicts, checks, changes)
+       SELECT ${p.team}::text, ${p.app}::text, md5('scale-c-' || t)::uuid::text, '[]', '[]', '[]',
          (SELECT jsonb_agg(jsonb_build_object('namespace', 'assets', 'entity', 'Asset', 'entityId', 'a' || x.j,
             'operation', 'update', 'patch', jsonb_build_object('purchasePrice', 1001 + x.j + x.m),
             'inversePatch', jsonb_build_object('purchasePrice', 1000 + x.j + x.m)) ORDER BY k)
@@ -198,31 +231,30 @@ async function extendMainline(owner, context, from, count) {
          jsonb_build_object('entity', 'Asset', 'fields', ${asset('1001 + x.j + x.m')})
        FROM ${units}`
     );
-    // 共享记录：被改过的资产的价格 = 1000 + j + 到第 until 个版本为止改过的次数
+    // 主干记录（平台的 rx_team.records）：被改过的资产的价格 = 1000 + j + 到第 until 个版本为止改过的次数
     await query(
-      `UPDATE public.shared_records s SET fields = jsonb_set(s.fields, '{purchasePrice}',
+      `UPDATE rx_team.records s SET fields = jsonb_set(s.fields, '{purchasePrice}',
          to_jsonb(1000 + j.j + ((${p.until}::bigint * ${changedPerCommit} - 1 - j.j) / ${p.assets}::int + 1)))
        FROM (SELECT DISTINCT x.j FROM ${units}) AS j
-       WHERE s.team_id = ${p.team}::text AND s.app_id = ${p.app}::text AND s.record_id = 'a' || j.j`
+       WHERE s.team_id = ${p.team}::text AND s.app_id = ${p.app}::text AND s.entity = 'Asset' AND s.entity_id = 'a' || j.j`
     );
     const head = mainId(from + count - 1);
     await client.query(
-      `UPDATE admin_private.refs SET head = $3, revision = revision + 1 WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'`,
-      [seed.teamId, seed.appId, head]
+      `UPDATE rx_team.refs SET head = $3, revision = revision + 1, updated_by = $4
+       WHERE team_id = $1 AND app_id = $2 AND ref = 'shared'`,
+      [seed.teamId, seed.appId, head, admin.id]
     );
-    await client.query('UPDATE public.admin_shared SET head = $3 WHERE team_id = $1 AND app_id = $2', [
-      seed.teamId,
-      seed.appId,
-      head
-    ]);
     await client.query(
       `UPDATE public.admin_workspace_versions SET mainline_versions = mainline_versions + $3,
          storage_bytes = storage_bytes + $3 * $4::bigint * 2 WHERE team_id = $1 AND app_id = $2`,
       [seed.teamId, seed.appId, count, context.versionBytes]
     );
+    // 成员的分支用量（ADMIN-US-290 阶段 M 起在 admin_private.member_usage，没有行时为 0）
     await client.query(
-      `UPDATE admin_private.memberships SET branch_versions = branch_versions + $4, branch_bytes = branch_bytes + $4 * $5::bigint
-       WHERE team_id = $1 AND app_id = $2 AND user_id = $3`,
+      `INSERT INTO admin_private.member_usage AS u (team_id, app_id, user_id, branch_versions, branch_bytes)
+       VALUES ($1, $2, $3, $4, $4 * $5::bigint)
+       ON CONFLICT (team_id, app_id, user_id) DO UPDATE SET branch_versions = u.branch_versions + EXCLUDED.branch_versions,
+         branch_bytes = u.branch_bytes + EXCLUDED.branch_bytes`,
       [seed.teamId, seed.appId, admin.id, count, context.versionBytes]
     );
     await client.query('COMMIT');
@@ -270,7 +302,7 @@ async function seedRetention(owner) {
 /** 当前共享记录里这些标识的行（不计时；各项测量都按库里的现值改，不在本进程里维护一份副本）。 */
 async function current(owner, ids) {
   const { rows } = await owner.query(
-    'SELECT record_id, entity, fields FROM public.shared_records WHERE team_id = $1 AND app_id = $2 AND record_id = ANY($3)',
+    'SELECT entity_id AS record_id, entity, fields FROM rx_team.records WHERE team_id = $1 AND app_id = $2 AND entity_id = ANY($3)',
     [seed.teamId, seed.appId, ids]
   );
   return Object.fromEntries(rows.map(row => [row.record_id, { entity: row.entity, fields: row.fields }]));
@@ -296,20 +328,8 @@ async function editCommit(owner, head, ids, kind, marker) {
 
 const window = (offset, size) => Array.from({ length: size }, (_, i) => allIds[(offset + i) % allIds.length]);
 
-/** 经 Edge Function 发命令：返回状态、结果、服务端耗时（Server-Timing）与端到端耗时。 */
-async function post(url, who, data) {
-  const started = performance.now();
-  const response = await fetch(`${url}/workspaces/${seed.teamId}/${seed.appId}/commands`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token(who)}`, 'content-type': 'application/json' },
-    body: JSON.stringify(command(data))
-  });
-  const body = await response.json().catch(() => ({}));
-  const wallMs = performance.now() - started;
-  const timing = /app;dur=([\d.]+)/.exec(response.headers.get('server-timing') ?? '');
-  return { status: response.status, body, wallMs, serverMs: timing ? Number(timing[1]) : null };
-}
-async function required(url, who, data) {
+/** 发一条命令，非 200 或入口没有自报耗时即报错；`post` 是经 Edge Function 发命令的函数（{@link sendCommand}）。 */
+async function required(post, url, who, data) {
   const sent = await post(url, who, data);
   if (sent.status !== 200 || sent.serverMs === null)
     throw new Error(`${data.type} failed: ${sent.status} ${JSON.stringify(sent.body)}`);
@@ -317,8 +337,8 @@ async function required(url, who, data) {
 }
 
 /** 测量模式的通道：每个请求一个新 worker，按顺序取关闭事件里的 CPU 与内存。 */
-async function freshChannel(network, service) {
-  const measure = await channel(network, service);
+async function freshChannel(network, database, post) {
+  const measure = await channel(network, database);
   let shutdowns = 0;
   return {
     stop: () => measure.edge.stop(),
@@ -337,8 +357,8 @@ async function freshChannel(network, service) {
 }
 
 /** worker 复用的通道（线上限额）：先热身几次，冷启动不计入样本。 */
-async function warmChannel(network, service) {
-  const edge = (await channel(network, service, { EDGE_FRESH_WORKER: '0' })).edge;
+async function warmChannel(network, database) {
+  const edge = (await channel(network, database, { EDGE_FRESH_WORKER: '0' })).edge;
   return edge;
 }
 
@@ -401,15 +421,15 @@ function countingSource(source) {
 
 async function mainlineAt(owner, seq) {
   const { rows } = await owner.query(
-    'SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND mainline_seq = $3',
+    'SELECT commit_id AS id FROM rx_team.trunk_commits WHERE team_id = $1 AND app_id = $2 AND mainline_seq = $3',
     [seed.teamId, seed.appId, seq]
   );
   return rows[0].id;
 }
 async function headSeq(owner) {
   const { rows } = await owner.query(
-    `SELECT c.id, c.mainline_seq::int AS seq FROM admin_private.refs r JOIN admin_private.commits c
-       ON c.team_id = r.team_id AND c.app_id = r.app_id AND c.id = r.head
+    `SELECT r.head AS id, coalesce(c.mainline_seq, 0)::int AS seq FROM rx_team.refs r LEFT JOIN rx_team.trunk_commits c
+       ON c.team_id = r.team_id AND c.app_id = r.app_id AND c.commit_id = r.head
      WHERE r.team_id = $1 AND r.app_id = $2 AND r.ref = 'shared'`,
     [seed.teamId, seed.appId]
   );
@@ -435,25 +455,27 @@ async function main() {
     }
   };
   try {
-    const database = await startDatabase(network, cleanups);
+    const database = await startDatabase(network, cleanups, [reviewer]);
     const owner = database.owner;
     const repository = new CollaborationRepository(owner);
-    const as = (who, data) => repository.operation(who, seed.teamId, seed.appId, command(data));
+    // 不计时的命令在本进程里执行；经函数的命令要用的平台状态也由它读，不向被测的函数多发请求
+    const local = localCommands(owner);
+    const as = (who, data) => local.operation(who, seed.teamId, seed.appId, command(data));
+    const post = (url, who, data) => sendCommand(url, local, who, data);
     const reader = new CollaborationReader(() => pgReadSource(owner, admin.id));
 
-    // 1. 工作台、审核人与初始记录（经命令）
+    // 1. 工作台、审核人与初始记录（经命令；审核人经平台的邀请与接受 RPC 加入，ADMIN-US-290 阶段 M）
     const seeding = performance.now();
     await repository.initialize(seed);
-    await as(admin, {
-      type: 'invite',
+    const members = sqlTeamMembers(owner);
+    const { token: reviewerToken } = await members.invite(admin, seed.teamId, {
       id: 'scale-reviewer',
       email: reviewer.email,
-      permissions: rolePresets.reviewer,
-      tokenHash: 'scale-token',
+      permissions: [...rolePresets.reviewer],
       expiresAt: Date.now() + 86_400_000,
       expectedVersion: 0
     });
-    await as(reviewer, { type: 'accept_invite', id: 'scale-reviewer', tokenHash: 'scale-token' });
+    await members.accept(reviewer, seed.teamId, 'scale-reviewer', reviewerToken);
     await as(admin, { type: 'policy', stages: [], expectedVersion: 1 });
     // 配额覆盖值调高（与部署命令 --set-quota 同一列）：默认的主干版本数配额就是 5 万，复测要在它之上继续合并
     await owner.query(
@@ -474,7 +496,7 @@ async function main() {
     });
     const space = (
       await owner.query(
-        'SELECT schema_version, policy_version FROM admin_private.workspaces WHERE team_id = $1 AND app_id = $2',
+        'SELECT schema_version, policy_revision FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2',
         [seed.teamId, seed.appId]
       )
     ).rows[0];
@@ -490,7 +512,7 @@ async function main() {
     ]);
     const context = {
       schemaVersion: space.schema_version,
-      policyVersion: space.policy_version,
+      policyVersion: space.policy_revision,
       versionBytes: commitBytes(sample5)
     };
 
@@ -507,12 +529,12 @@ async function main() {
     const start = await headSeq(owner);
     const counts = (
       await owner.query(
-        `SELECT (SELECT count(*)::int FROM admin_private.commits WHERE team_id = $1 AND mainline_seq IS NOT NULL) AS mainline,
-                (SELECT count(*)::int FROM admin_private.commits WHERE team_id = $1) AS commits,
-                (SELECT count(*)::int FROM admin_private.commit_changes WHERE team_id = $1) AS changes,
-                (SELECT count(*)::int FROM public.shared_records WHERE team_id = $1) AS records,
-                (SELECT count(*)::int FROM admin_private.prs WHERE team_id = $1 AND status = 'merged') AS merged_requests,
-                (SELECT count(*)::int FROM admin_private.candidates WHERE team_id = $1) AS previews,
+        `SELECT (SELECT count(*)::int FROM rx_team.trunk_commits WHERE team_id = $1 AND mainline_seq IS NOT NULL) AS mainline,
+                (SELECT count(*)::int FROM rx_team.commits WHERE team_id = $1) AS commits,
+                (SELECT count(*)::int FROM rx_team.commit_changes WHERE team_id = $1) AS changes,
+                (SELECT count(*)::int FROM rx_team.records WHERE team_id = $1) AS records,
+                (SELECT count(*)::int FROM rx_team.pulls WHERE team_id = $1 AND state = 'merged') AS merged_requests,
+                (SELECT count(*)::int FROM rx_team.candidates WHERE team_id = $1) AS previews,
                 (SELECT count(*)::int FROM admin_private.tasks WHERE team_id = $1) AS branches,
                 (SELECT count(*)::int FROM admin_private.operations WHERE team_id = $1) AS receipts,
                 (SELECT count(*)::int FROM public.admin_audit WHERE team_id = $1) AS audit,
@@ -527,13 +549,13 @@ async function main() {
 
     // 3. 读取（造数刚结束、历史版本都是改 5 条的规模种子时）：拉取下发，本机落后 1 个与 100 个版本，各 samples 次；读取块数另记（同 AC#2 的口径）
     const source = pgReadSource(owner, admin.id);
-    const exchange = (known, limit = 100) =>
-      source.call('admin_commit_exchange', {
+    const download = after =>
+      source.call('rx_team_commit_page', {
         p_team_id: seed.teamId,
         p_app_id: seed.appId,
         p_ref: 'shared',
-        p_known: known,
-        p_limit: limit
+        p_after: after,
+        p_limit: 100
       });
     const tip = await headSeq(owner);
     for (const lag of [1, 100]) {
@@ -542,17 +564,17 @@ async function main() {
       let page;
       for (let i = 0; i < samples + 3; i++) {
         const started = performance.now();
-        page = await exchange([known]);
+        page = await download(known);
         if (i >= 3) times.push(performance.now() - started);
       }
       if (page.commits.length !== lag) throw new Error(`pull ${lag} returned ${page.commits.length} versions`);
       report[`pull${lag}`] = {
         ms: stats(times),
-        blocks: await blocksOf(owner, 'SELECT public.admin_commit_exchange($1, $2, $3, $4, $5)', [
+        blocks: await blocksOf(owner, 'SELECT public.rx_team_commit_page($1, $2, $3, $4, $5)', [
           seed.teamId,
           seed.appId,
           'shared',
-          [known],
+          known,
           100
         ]),
         bytes: Buffer.byteLength(JSON.stringify(page))
@@ -563,20 +585,20 @@ async function main() {
     // 首次载入：本机什么都没有，按客户端的页大小（100）从头读到主干头。第一页含初始记录那个版本（一次导入全部记录），
     // 首末页的比较从第二页起取
     const pages = [];
-    let known = [];
+    let after = null;
     let bytes = 0;
     let loaded = 0;
     let remaining = null;
     const loadStarted = performance.now();
     for (;;) {
       const started = performance.now();
-      const page = await exchange(known);
+      const page = await download(after);
       pages.push(performance.now() - started);
       remaining ??= page.remaining;
       bytes += Buffer.byteLength(JSON.stringify(page));
       loaded += page.commits.length;
       if (!page.more) break;
-      known = [page.commits.at(-1).commitId];
+      after = page.commits.at(-1).commitId;
     }
     const rest = pages.length > 2 ? pages.slice(1) : pages;
     const edge = Math.min(10, Math.floor(rest.length / 2)) || 1;
@@ -622,9 +644,9 @@ async function main() {
     report.teamPage = await teamPage();
     log('teamPage', JSON.stringify(report.teamPage));
 
-    const warm = await warmChannel(network, database.service);
+    const warm = await warmChannel(network, database);
     cleanups.unshift(() => warm.stop());
-    const fresh = await freshChannel(network, database.service);
+    const fresh = await freshChannel(network, database, post);
     cleanups.unshift(() => fresh.stop());
     for (let i = 0; i < 3; i++)
       await post(warm.url, admin, { type: 'subscribe', prId: seedId('p', 0), subscribed: true });
@@ -633,8 +655,11 @@ async function main() {
     await owner.query('VACUUM ANALYZE');
     // 4. 普通命令：评论、审核（退回修改）、已读、成员变更，各 samples 次。审核要有审批阶段：临时换成默认的一个审核阶段，测完换回
     const policy = (
-      await owner.query('SELECT policy_version FROM admin_private.workspaces WHERE team_id = $1', [seed.teamId])
-    ).rows[0].policy_version;
+      await owner.query('SELECT policy_revision FROM rx_team.workbenches WHERE team_id = $1 AND app_id = $2', [
+        seed.teamId,
+        seed.appId
+      ])
+    ).rows[0].policy_revision;
     await as(admin, {
       type: 'policy',
       stages: [{ id: 'review', name: '审核', after: [], minimum: 1, reviewers: [] }],
@@ -662,7 +687,7 @@ async function main() {
     for (let i = 0; i < samples; i++)
       ordinary.thread.push(
         (
-          await required(warm.url, admin, {
+          await required(post, warm.url, admin, {
             type: 'thread',
             id: `scale-thread-${i}`,
             prId: 'scale-review',
@@ -678,7 +703,7 @@ async function main() {
     for (let i = 0; i < samples; i++)
       ordinary.review.push(
         (
-          await required(warm.url, reviewer, {
+          await required(post, warm.url, reviewer, {
             type: 'review',
             prId: 'scale-review',
             candidateId: null,
@@ -691,20 +716,19 @@ async function main() {
       );
     for (let i = 0; i < samples; i++)
       ordinary.read_notice.push(
-        (await required(warm.url, admin, { type: 'read_notice', id: seedId('n', 2 * i + 1) })).serverMs
+        (await required(post, warm.url, admin, { type: 'read_notice', id: seedId('n', 2 * i + 1) })).serverMs
       );
-    for (let i = 0; i < samples; i++)
-      ordinary.member.push(
-        (
-          await required(warm.url, admin, {
-            type: 'member',
-            userId: reviewer.id,
-            permissions: i % 2 === 0 ? [...rolePresets.reviewer, 'edit'] : rolePresets.reviewer,
-            active: true,
-            expectedGeneration: 1 + i
-          })
-        ).serverMs
+    for (let i = 0; i < samples; i++) {
+      const started = performance.now();
+      await members.setPermissions(
+        admin,
+        seed.teamId,
+        reviewer.id,
+        i % 2 === 0 ? [...rolePresets.reviewer, 'edit'] : [...rolePresets.reviewer],
+        1 + i
       );
+      ordinary.member.push(performance.now() - started);
+    }
     await as(admin, { type: 'policy', stages: [], expectedVersion: policy + 1 });
     report.ordinary = Object.fromEntries(Object.entries(ordinary).map(([type, values]) => [type, stats(values)]));
     log('ordinary', JSON.stringify(report.ordinary));
@@ -735,7 +759,7 @@ async function main() {
         await as(admin, { type: 'task', id: taskId, name: '复测分支', expectedHead: head });
         upload.push(
           (
-            await required(warm.url, admin, {
+            await required(post, warm.url, admin, {
               type: 'upload',
               register: null,
               taskId,
@@ -746,7 +770,7 @@ async function main() {
         );
         merge.push(
           (
-            await required(warm.url, admin, {
+            await required(post, warm.url, admin, {
               type: 'merge_branch',
               taskId,
               title: '复测分支',
@@ -827,8 +851,8 @@ async function main() {
       context.next += behind;
       const base = (
         await owner.query(
-          `SELECT c.mainline_seq::int AS seq FROM admin_private.tasks t JOIN admin_private.commits c
-             ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.id = t.base WHERE t.team_id = $1 AND t.id = $2`,
+          `SELECT coalesce(c.mainline_seq, 0)::int AS seq FROM admin_private.tasks t LEFT JOIN rx_team.trunk_commits c
+             ON c.team_id = t.team_id AND c.app_id = t.app_id AND c.commit_id = t.base WHERE t.team_id = $1 AND t.id = $2`,
           [seed.teamId, taskId]
         )
       ).rows[0].seq;
@@ -841,7 +865,7 @@ async function main() {
         description: '',
         expectedSource: commit.commitId
       };
-      if (k < samples) behindTiming.push((await required(warm.url, admin, data)).serverMs);
+      if (k < samples) behindTiming.push((await required(post, warm.url, admin, data)).serverMs);
       else {
         const sent = await fresh.send(admin, data);
         if (sent.status !== 200) throw new Error(`behind merge failed: ${sent.status} ${JSON.stringify(sent.body)}`);

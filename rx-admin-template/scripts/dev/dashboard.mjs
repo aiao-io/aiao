@@ -1,12 +1,21 @@
 /**
- * 开发导航（`127.0.0.1:4209`）：只监听本机回环地址，提供导航页、运行状态、测试验证码和后台数据重置。
+ * 开发导航（`127.0.0.1:4209`）：服务本身（只监听本机回环地址、只接受回环 Host、安全响应头、同源重置）来自 `@aiao/supabase-dev`，
+ * 这里只给出 Admin 的数据：导航页的取值、服务清单与测试账号。提供导航页、运行状态、测试验证码和后台数据重置。
  * 页面里有本地数据库口令（`.env.local` 随机生成，只在本机），所以只接受指向回环地址的 Host（挡住 DNS 重绑定），不缓存、不带来源、
  * 不允许被嵌入；service role key、JWT 密钥、协作专用角色口令与初始化密钥一概不放进页面。只在本地开发时运行，不进任何构建产物。
  */
+import {
+  createDashboardServer,
+  escapeHtml,
+  latestCode,
+  listenLoopback,
+  probeHttp,
+  probeTcp,
+  renderTemplate,
+  untilStopped
+} from '@aiao/supabase-dev';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { connect } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -14,12 +23,10 @@ import { databaseUrl, loadEnv } from '../../deploy/scripts/lib/env.mjs';
 import { deployedWorkspace, productRoot, workspaceRoot } from '../../deploy/scripts/lib/paths.mjs';
 import { run } from '../../deploy/scripts/lib/process.mjs';
 import { developmentAccounts } from './accounts.mjs';
-import { untilStopped } from './lifecycle.mjs';
-import { latestCode } from './mail.mjs';
 import { apiUrl, appUrl, apps, dashboard, dashboardUrl, host, stack, storefront } from './services.mjs';
 
-const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ENTITIES[char]);
+/** 验证码邮件的标题（`deploy/local/docker-compose.yml` 的 GOTRUE_MAILER_SUBJECTS_*）：开发导航只读这个标题的邮件。 */
+export const codeSubject = 'Admin 模板登录验证码';
 
 /** VS Code 的文件链接：逐段编码，路径里的空格、`#`、`?` 都不会截断链接。 */
 const editorRoot = root => `vscode://file${root.split('/').map(encodeURIComponent).join('/')}/`;
@@ -101,53 +108,13 @@ export function dashboardValues({ secrets, workspaceRoot: root, branch, accounts
 }
 
 /**
- * 把取值填进模板的 `{{ 名称 }}`：字符串一律转义，`{ html }` 是已经转义好的片段。模板引用了没有的取值时报错。
+ * 把取值填进导航模板（`@aiao/supabase-dev` 的 `renderTemplate`：字符串一律转义，`{ html }` 是已经转义好的片段，引用了没有的取值时报错）。
  *
  * @param {Record<string, string | number | { html: string }>} values
  * @param {string} [template] 默认读同目录的 dashboard.html（每次重新读，改模板刷新即见）
  */
 export async function renderDashboard(values, template) {
-  const source = template ?? (await readFile(new URL('./dashboard.html', import.meta.url), 'utf8'));
-  return source.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, name) => {
-    if (!Object.hasOwn(values, name)) throw new Error(`导航模板引用了未知的占位符：${name}`);
-    const value = values[name];
-    return typeof value === 'object' ? value.html : escapeHtml(value);
-  });
-}
-
-/**
- * HTTP 探测：拿到应答就算运行中（5xx 算异常），连不上或超时算未响应；不跟随重定向。
- *
- * @param {string} url
- * @param {{ headers?: Record<string, string>, timeout?: number }} [options]
- * @returns {Promise<{ state: 'up' | 'degraded' | 'down', status?: number, body?: unknown }>}
- */
-export async function probeHttp(url, { headers = {}, timeout = 1500 } = {}) {
-  try {
-    const response = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeout) });
-    const state = response.status < 500 ? 'up' : 'degraded';
-    if (!(response.headers.get('content-type') ?? '').includes('application/json')) {
-      await response.body?.cancel();
-      return { state, status: response.status };
-    }
-    return { state, status: response.status, body: await response.json() };
-  } catch {
-    return { state: 'down' };
-  }
-}
-
-/** TCP 探测（数据库与连接池）：能连上就算运行中。 */
-export function probeTcp(port, { timeout = 1500 } = {}) {
-  return new Promise(resolveProbe => {
-    const socket = connect({ host, port, timeout });
-    const settle = state => {
-      socket.destroy();
-      resolveProbe({ state });
-    };
-    socket.once('connect', () => settle('up'));
-    socket.once('timeout', () => settle('down'));
-    socket.once('error', () => settle('down'));
-  });
+  return renderTemplate(template ?? (await readFile(new URL('./dashboard.html', import.meta.url), 'utf8')), values);
 }
 
 /**
@@ -155,7 +122,7 @@ export function probeTcp(port, { timeout = 1500 } = {}) {
  *
  * @param {{ anonKey: string, http?: typeof probeHttp, tcp?: typeof probeTcp }} options
  */
-export async function serviceStatus({ anonKey, http = probeHttp, tcp = probeTcp }) {
+export async function serviceStatus({ anonKey, http = probeHttp, tcp = port => probeTcp(port, { host }) }) {
   const probes = {
     ...Object.fromEntries([...apps, storefront].map(app => [app.id, () => http(`${appUrl(app)}/`)])),
     api: () => http(`${apiUrl}/health`),
@@ -176,87 +143,11 @@ export async function serviceStatus({ anonKey, http = probeHttp, tcp = probeTcp 
  *
  * @param {{ read?: (email: string) => Promise<{ code: string, receivedAt: string } | null> }} [options]
  */
-export async function accountCodes({ read = email => latestCode(email, { mailUrl: stack.mail }) } = {}) {
+export async function accountCodes({
+  read = email => latestCode(email, { mailUrl: stack.mail, subject: codeSubject })
+} = {}) {
   const codes = await Promise.all(developmentAccounts.map(account => read(account.email)));
   return Object.fromEntries(developmentAccounts.map((account, index) => [account.email, codes[index]]));
-}
-
-const SECURITY_HEADERS = {
-  'Cache-Control': 'no-store',
-  'Referrer-Policy': 'no-referrer',
-  'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy':
-    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-};
-
-function respond(request, response, status, type, body, headers = {}) {
-  response.writeHead(status, { 'Content-Type': type, ...SECURITY_HEADERS, ...headers });
-  response.end(request.method === 'HEAD' ? undefined : body);
-}
-
-const json = (request, response, status, value) =>
-  respond(request, response, status, 'application/json; charset=utf-8', JSON.stringify(value));
-
-/** 重置请求限制为本页发起的 POST，并在初始化结束后返回结果。 */
-function resetRoute(reset) {
-  let resetting = false;
-  return async (request, response) => {
-    if (request.method !== 'POST')
-      return respond(request, response, 405, 'text/plain; charset=utf-8', 'Method Not Allowed', { Allow: 'POST' });
-    if (request.headers.origin !== `http://${request.headers.host}`)
-      return json(request, response, 403, { error: '请从开发导航发起重置。' });
-    if (resetting) return json(request, response, 409, { error: '后台数据正在重置，请等待当前操作完成。' });
-
-    resetting = true;
-    try {
-      await reset();
-      json(request, response, 200, { ok: true });
-    } catch (error) {
-      console.error(`后台数据重置失败：${error.message}`);
-      json(request, response, 500, { error: '后台数据重置失败，请查看开发终端日志后重试。' });
-    } finally {
-      resetting = false;
-    }
-  };
-}
-
-/**
- * 导航服务：`/` 返回导航页（每次请求重新渲染），`/status.json` 返回各服务的状态，`/codes.json` 返回测试账号的最新验证码。
- * 所有请求都校验回环 Host。读取使用 GET 或 HEAD，`/reset-data` 仅接受同源 POST。
- *
- * @param {{ render: () => Promise<string>, status: () => Promise<unknown>, codes: () => Promise<unknown>, reset: () => Promise<unknown> }} options
- */
-export function createDashboardServer({ render, status, codes, reset }) {
-  const resetData = resetRoute(reset);
-  const routes = {
-    '/': async (request, response) => respond(request, response, 200, 'text/html; charset=utf-8', await render()),
-    '/status.json': async (request, response) => json(request, response, 200, await status()),
-    '/codes.json': (request, response) =>
-      codes().then(
-        value => json(request, response, 200, value),
-        error => json(request, response, 502, { error: error.message })
-      )
-  };
-  const server = createServer(async (request, response) => {
-    const { port } = server.address();
-    if (request.headers.host !== `127.0.0.1:${port}` && request.headers.host !== `localhost:${port}`)
-      return respond(request, response, 403, 'text/plain; charset=utf-8', 'Forbidden');
-    const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
-    if (pathname === '/reset-data') return resetData(request, response);
-    if (request.method !== 'GET' && request.method !== 'HEAD')
-      return respond(request, response, 405, 'text/plain; charset=utf-8', 'Method Not Allowed', {
-        Allow: 'GET, HEAD'
-      });
-    const route = routes[pathname];
-    if (!route) return respond(request, response, 404, 'text/plain; charset=utf-8', 'Not Found');
-    try {
-      await route(request, response);
-    } catch (error) {
-      console.error(`开发导航出错：${error.message}`);
-      respond(request, response, 500, 'text/plain; charset=utf-8', `开发导航出错：${error.message}`);
-    }
-  });
-  return server;
 }
 
 async function currentBranch() {
@@ -276,9 +167,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     server.closeAllConnections();
     server.close();
   });
-  server.once('error', error => {
-    console.error(`开发导航无法监听 ${dashboardUrl}：${error.message}`);
-    process.exit(1);
-  });
-  server.listen(dashboard.port, host, () => console.info(`开发导航已就绪：${dashboardUrl}`));
+  // 只监听 127.0.0.1 的固定端口，被占用时报错不换号
+  await listenLoopback(server, dashboard.port).then(
+    () => console.info(`开发导航已就绪：${dashboardUrl}`),
+    error => {
+      console.error(`开发导航无法监听 ${dashboardUrl}：${error.message}`);
+      process.exit(1);
+    }
+  );
 }

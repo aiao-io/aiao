@@ -444,6 +444,44 @@
       }
     },
     {
+      "name": "@aiao/rx-plugin-team",
+      "description": "团队成员、邀请、协作实时与提交图的远端交换（Supabase）：参考 SQL（六项权限的授予与撤回、rx_caller_grants() 从成员表派生、邀请绑定已验证邮箱且只能消费一次、按团队 × 应用隔离的提交与引用）、按团队授权的私有频道（变更通知、撤权广播、在线成员）、提交交换的客户端（上传经命令入口按预期头比较交换，下载按页父先于子、与 working-tree 的导入导出直接对接）与框架无关的订阅接口。",
+      "role": "plugin",
+      "hosts": ["browser", "node"],
+      "slots": [],
+      "framework": null,
+      "plugin": {
+        "source": "src/plugin.ts",
+        "class": "AiaoRxPluginTeam",
+        "factory": "aiaoRxPluginTeam"
+      },
+      "notes": "./server 子路径是提交交换的领域引擎与 fetch 风格的命令入口（Edge Function 与 Node 共用，验签用 @aiao/supabase-jwt、错误上报用 @aiao/error-reporting），不导入 node: 模块与数据库驱动，前端产物不引入；参考 SQL 随包发布在 sql/，其中成员表、授权快照与邀请由 @aiao/supabase-sql 的模板生成。提交交换要本库装 @aiao/rx-plugin-working-tree。"
+    },
+    {
+      "name": "@aiao/rx-plugin-team-angular",
+      "description": "@aiao/rx-plugin-team 的 Angular 绑定：useTeamChannel 与 useTeamCommitSync 把团队私有频道与提交交换的状态接成 signal。",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "angular"
+    },
+    {
+      "name": "@aiao/rx-plugin-team-react",
+      "description": "@aiao/rx-plugin-team 的 React 绑定：useTeamChannel 与 useTeamCommitSync 把团队私有频道与提交交换的状态接到渲染快照。",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "react"
+    },
+    {
+      "name": "@aiao/rx-plugin-team-vue",
+      "description": "@aiao/rx-plugin-team 的 Vue 绑定：useTeamChannel 与 useTeamCommitSync 把团队私有频道与提交交换的状态接成 ComputedRef。",
+      "role": "binding",
+      "hosts": ["browser"],
+      "slots": [],
+      "framework": "vue"
+    },
+    {
       "name": "@aiao/rx-plugin-tree",
       "description": "> Implements: [US-025 核心插件化拆分](https://github.com/aiao-io/aiao/blob/main/requirements/stories/core/US-025-core-plugin-extraction.md)",
       "role": "plugin",
@@ -561,6 +599,42 @@
       "hosts": ["browser"],
       "slots": [],
       "framework": "vue"
+    },
+    {
+      "name": "@aiao/error-reporting",
+      "description": "服务端脱敏错误上报：先脱敏再交出，控制台（AIAO_ERROR 单行）与 HTTP 收集器两种上报器，零依赖。",
+      "role": "standalone",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "notes": "服务端包，不依赖任何 @aiao 包；只用 fetch 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。"
+    },
+    {
+      "name": "@aiao/supabase-dev",
+      "description": "Supabase 本地开发与验收配套：稳定键幂等初始化与 SCRAM 角色口令、跑完即删的一次性隔离栈、只监听 127.0.0.1 的开发导航与固定端口检查。",
+      "role": "tool",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "notes": "开发期工具，不进产品构建产物；子入口 ./sql 只用 WebCrypto 与标准库，Edge Function 里也能导入。"
+    },
+    {
+      "name": "@aiao/supabase-jwt",
+      "description": "Supabase access token 的服务端本地验签：WebCrypto 验 JWKS（ES256 / RS256）或 HS256，签名方式启动时显式二选一，稳态不访问 Auth。",
+      "role": "standalone",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "notes": "服务端包，不依赖任何 @aiao 包；只用 WebCrypto 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。"
+    },
+    {
+      "name": "@aiao/supabase-sql",
+      "description": "参数化的 Supabase SQL 模板：授权快照 rx_caller_grants()、审计归档（热表、分批 archive_audit()、合并只读投影、pg_cron 调度）、邀请（令牌只存摘要、原子一次性消费、邮箱已验证）与配额（用量 + 限额、原子计量），每套在干净库上验收。",
+      "role": "tool",
+      "hosts": ["node"],
+      "slots": [],
+      "framework": null,
+      "notes": "生成期工具：按参数渲染出迁移 SQL，由使用方提交进自己的迁移目录；不进产品构建产物。"
     },
     {
       "name": "@aiao/utils",

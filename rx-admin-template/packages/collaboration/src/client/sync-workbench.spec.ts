@@ -1,5 +1,6 @@
 import type { CommitChangeUnitContent } from '@aiao/rx-plugin-working-tree';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { taskCommit } from '../commit.testing.js';
 import {
   CollaborationError,
   type Notice,
@@ -28,7 +29,7 @@ import { localCopyItem } from './local-copy-item.js';
 import type { LocalCopyReport } from './local-copy-repair.js';
 import type { MergedBranch, MergedMovePlan } from './merged-branch.js';
 import type { PendingRequest } from './pending-requests.js';
-import type { PulledVersion, PullSummary } from './pull-summary.js';
+import { summarizePull, type PulledVersion, type PullSummary } from './pull-summary.js';
 import type { SchemaDirection, SchemaTabChannel } from './schema-gate.js';
 import type { AuthSession } from './session.js';
 import { ShellLocationSignal } from './shell-location.js';
@@ -50,7 +51,7 @@ import {
 import type { MergedMove, TaskEntry } from './task-ledger.js';
 import { TaskLedger } from './task-ledger.js';
 import type { TeamOpener } from './team-tasks.js';
-import { accountHub, memoryStorage, MemoryTeamDatabase } from './team.testing.js';
+import { accountHub, exchangeRecordOf, memoryStorage, MemoryTeamDatabase } from './team.testing.js';
 
 const unit = (entityId: string): CommitChangeUnitContent => ({
   unitId: crypto.randomUUID(),
@@ -85,7 +86,7 @@ class FakeSession extends EventTarget {
 
 /**
  * 拉取摘要的替身：n 个合并版本（新的在前），作者是当前账号；`kind` 默认是升级前的双父合并版本，
- * `normal` 是压缩合并写下的单父版本（ADMIN-US-275）。
+ * `normal` 是压缩合并写下的单父版本，合并预览标识由下载的页带上（ADMIN-US-275）。
  */
 function pulled(count: number, kind: PulledVersion['kind'] = 'merge'): PullSummary {
   const versions = Array.from({ length: count }, (_, index) => ({
@@ -94,7 +95,8 @@ function pulled(count: number, kind: PulledVersion['kind'] = 'merge'): PullSumma
     kind,
     message: `Merge 标题 v${index}`,
     authorId: 'u1',
-    createdAt: Date.UTC(2026, 11, 1, 10, index)
+    createdAt: Date.UTC(2026, 11, 1, 10, index),
+    ...(kind === 'normal' && { candidateId: `c${index}` })
   })).reverse();
   return { versions, added: count ? 2 : 0, modified: count ? 1 : 0, removed: 0, updated: new Map() };
 }
@@ -1164,6 +1166,32 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     const pull = workbench.state.lastResult?.pull;
     expect(pull?.versions.map(version => version.label.text)).toEqual(['合并：标题 v1', '合并：标题 v0']);
     expect(pull?.versions[0].label).toMatchObject({ merged: true, role: '合并人', person: 'u1@example.com' });
+  });
+
+  it('拉取结果里压缩合并版本的说明取自下载的页带的合并预览标识：带着标识的写「合并：〈标题〉」与合并人，不按位置一律当成合并版本（ADMIN-US-275，ADMIN-US-290 阶段 E2）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    await enterWithEdits(controllers[0], []);
+    const commits = ['调价', '补货'].map((title, index) =>
+      exchangeRecordOf(
+        taskCommit({
+          id: `v${index + 1}`,
+          parent: `v${index}`,
+          authorId: 'u1',
+          message: `Merge ${title}`,
+          changes: diffAssets({}, { [title]: category(title, '') })
+        })
+      )
+    );
+    // 真实的主干上每个压缩合并都有标识；这里少给一个，证明说法来自标识
+    const squash = { commitId: 'v2', pullId: 'pr', candidateId: 'c2', sourceRef: 'tasks/t', sourceHead: 's1' };
+    controllers[0].pullMain.mockResolvedValueOnce(summarizePull(commits, 'v2', 'v0', [squash]));
+    await workbench.state.pull();
+    const labels = workbench.state.lastResult?.pull?.versions.map(version => version.label);
+    expect(labels).toEqual([
+      { merged: true, title: '补货', text: '合并：补货', role: '合并人', person: 'u1@example.com' },
+      { merged: false, title: 'Merge 调价', text: 'Merge 调价', role: '作者', person: 'u1@example.com' }
+    ]);
   });
 
   it('一次拉取超过 20 个版本时逐条列最近 20 个并写明其余数量；记录条数按全部版本统计（ADMIN-US-230 AC#11）', async () => {
@@ -2649,6 +2677,49 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     expect(workbench.state.attention).toEqual([]);
   });
 
+  it('重试或重新发送结果不确定的上传：进行中占推送（running 为 push），推送按「正在推送」停用；结束后（成败都）恢复、不计一轮（AC#8）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    controller.requests = [request('up-op', 'upload', 'task-1')];
+    controller.changed();
+    const item = workbench.state.attention[0];
+    const round = workbench.state.round;
+    const reply = Promise.withResolvers<void>();
+    controller.retryRequest.mockReturnValueOnce(reply.promise);
+    const retrying = workbench.attend(item, 'retry');
+    await vi.waitFor(() => expect(controller.retryRequest).toHaveBeenCalledWith('up-op'));
+    expect(workbench.state.running).toBe('push');
+    expect(workbench.state.pushDisabledReason).toMatchObject({ code: 'running', reason: '正在推送' });
+    reply.resolve();
+    expect(await retrying).toMatchObject({ kind: 'success' });
+    expect(workbench.state.running).toBeNull();
+    expect(workbench.state.pushDisabledReason).toBeNull();
+    expect(workbench.state.round).toBe(round);
+    // 重新发送失败：同样占着推送，失败之后照样恢复
+    const failed = Promise.withResolvers<void>();
+    controller.resendRequest.mockReturnValueOnce(failed.promise);
+    const resending = workbench.attend(item, 'resend');
+    await vi.waitFor(() => expect(controller.resendRequest).toHaveBeenCalledWith('up-op'));
+    expect(workbench.state.pushDisabledReason).toMatchObject({ code: 'running' });
+    failed.reject(new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试'));
+    expect(await resending).toMatchObject({ kind: 'failure' });
+    expect(workbench.state.running).toBeNull();
+    expect(workbench.state.pushDisabledReason).toBeNull();
+    expect(workbench.state.round).toBe(round);
+    // 不是上传的请求（评论）不占推送
+    controller.requests = [request('comment-op', 'thread', null)];
+    controller.changed();
+    const comment = Promise.withResolvers<void>();
+    controller.retryRequest.mockReturnValueOnce(comment.promise);
+    const commenting = workbench.attend(workbench.state.attention[0], 'retry');
+    await vi.waitFor(() => expect(controller.retryRequest).toHaveBeenCalledWith('comment-op'));
+    expect(workbench.state.running).toBeNull();
+    comment.resolve();
+    await commenting;
+  });
+
   it('派生来源：登记后它现算的条目与落盘条目并列进快照，变化时重算；取消登记后消失', async () => {
     const { workbench, controllers } = setup();
     workbench.controller();
@@ -2757,6 +2828,26 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     third.task = { ...reopened.task };
     third.changed();
     expect(uncertain.workbench.state.lastResult).toBeNull();
+  });
+});
+
+describe('本页自己的推送被拒、上传留下（ADMIN-US-232 AC#6）', () => {
+  it('推送进行中控制器派发变化时上传已记下、请求已结束：不当作「上次没完成的上传」另计一轮，只有这一轮推送的结果', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    controller.uploadVersions.mockImplementationOnce(async () => {
+      const task = controller.task as NonNullable<typeof controller.task>;
+      controller.task = { ...task, uploads: [{ operationId: 'up-op' }] };
+      controller.changed();
+      throw new CollaborationError('forbidden', '你在工作台是只读成员，没有编辑权。需要修改时联系管理员');
+    });
+
+    await pushNow(workbench);
+
+    expect(workbench.state.round).toBe(1);
+    expect(workbench.state.lastResult?.message).not.toContain('上次推送没有完成');
   });
 });
 

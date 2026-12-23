@@ -129,7 +129,7 @@ describe('signInDemoAccount', () => {
   });
 
   it('注册成功、加入默认租户失败：错误原样抛出，不再把会话交给会话层确认', async () => {
-    const joinFailed = new Error('demo_tenant_members insert denied');
+    const joinFailed = new Error('demo_join_tenant denied');
     const confirm = vi.fn();
     const { session } = sessionWith(
       {

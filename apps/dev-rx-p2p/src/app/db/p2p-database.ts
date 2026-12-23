@@ -1,5 +1,6 @@
 /**
- * 每个登录用户一个本地库：wa-sqlite 存本地，Supabase 做远端，清单实体由 P2P 插件登记。
+ * 每个登录用户一个本地库：wa-sqlite 存本地，Supabase 做远端，清单实体由 P2P 插件登记，
+ * 本机持有的文件字节经 storage 插件落盘（metadata 是 `SyncType.None`，只在本地库，不进同步）。
  *
  * @remarks
  * 实体类是模块单例，只能绑定一个 AiaoRx 实例；换用户时整页重载，不在同一页里建第二个库。
@@ -9,6 +10,7 @@ import type { SupabaseAdapterOptions } from '@aiao/rx-adapter-supabase';
 import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginP2PFiles } from '@aiao/rx-plugin-p2p';
+import { aiaoRxPluginStorage } from '@aiao/rx-plugin-storage';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
 import { checkOPFSAvailable } from '@aiao/utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -37,6 +39,7 @@ export const createP2PDatabase = (userId: string, client: SupabaseClient): AiaoR
   rx.use(aiaoRxPluginHistory)
     .use(aiaoRxPluginSync)
     .use(aiaoRxPluginP2PFiles)
+    .use(aiaoRxPluginStorage)
     .adapter(REMOTE_ADAPTER, async db => {
       const { AiaoRxAdapterSupabase } = await import('@aiao/rx-adapter-supabase');
       // 同一个 supabase-js 类：tsc 给本应用解析到 index.d.mts、给适配器的声明解析到 index.d.cts，

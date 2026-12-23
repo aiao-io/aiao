@@ -2,7 +2,8 @@
  * 回滚演练（ADMIN-US-217 AC#8），Nx 目标 `rx-admin-template:rollback-drill`：在本地预演栈上实际做一次「发布新版 → 发现回归 → 回滚」，
  * 证明应用回到上一版本、共享数据不丢失、旧版本照常读写。
  *
- * 1. 前提：已有一个在线的发布 A（`deploy-local` 成功过）；
+ * 1. 前提：已有一个在线的发布 A（`deploy-local` 成功过），而且 A 的入口已经接上平台的团队路由（ADMIN-US-290 阶段 E2）：推送、变更请求与合并
+ *    都经它，回滚之后也一样；
  * 2. 在 A 上为临时管理员建一个演练团队（审批策略设为免审批），合并第一条记录「回滚前的分类」；
  * 3. 发布新版 B（完整跑一遍发布流水线）；在 B 上合并第二条记录「新版本期间的分类」，记下共享头、修订号、审计总数与共享记录；
  * 4. 按回滚预案回滚到 A（`rollback-local.mjs --to A`）；
@@ -17,7 +18,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 import { workspaceTables } from '../../packages/collaboration/scripts/e2e-fixtures.mjs';
-import { adminClient, command, readerFor, signIn, taskCommit } from './lib/clients.mjs';
+import { adminClient, readerFor, signIn, taskCommit, teamCommand } from './lib/clients.mjs';
 import { smokeOutcome } from './lib/e2e-run.mjs';
 import { loadEnv, ownerDatabaseUrl } from './lib/env.mjs';
 import { deploymentsFile, productRoot, schemaFile, siteRoot, stateRoot } from './lib/paths.mjs';
@@ -33,7 +34,9 @@ async function removeFixture(owner, auth, teamId, accountId) {
   try {
     await client.query('BEGIN');
     for (const table of workspaceTables) await client.query(`DELETE FROM ${table} WHERE team_id = $1`, [teamId]);
-    await client.query("DELETE FROM realtime.messages WHERE topic = 'collab:' || $1 || ':assets'", [teamId]);
+    // 团队私有频道上的广播：Admin 的失效通知（ADMIN-US-290 阶段 E1）与平台成员表上的触发器发的成员变动；团队行与成员行随工作区
+    // 与成员行一起删掉
+    await client.query("DELETE FROM realtime.messages WHERE topic = 'rx:team:' || $1", [teamId]);
     await client.query('COMMIT');
   } finally {
     client.release();
@@ -73,7 +76,7 @@ async function main() {
       throw new Error('演练账号应当只看到演练工作台');
     }
     const act = async body => {
-      const response = await command(token, workspace, { operationId: randomUUID(), ...body });
+      const response = await teamCommand(token, workspace, { operationId: randomUUID(), ...body });
       if (response.status !== 200)
         throw new Error(`${body.type} 失败：${response.status} ${JSON.stringify(response.body)}`);
       return response.body;

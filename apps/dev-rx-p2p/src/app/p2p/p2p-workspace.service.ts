@@ -3,7 +3,7 @@
  *
  * @remarks
  * - 持有声明是清单实体（P2P 插件登记），经 rx-plugin-sync 与 Supabase 同步；字节只走 P2P 会话或服务器回退。
- * - 本机「持有」以本设备的清单记录为准，字节在 OPFS（{@link HeldFiles}）。
+ * - 本机「持有」以本设备的清单记录为准，字节经本地库的 storage 插件落盘（{@link HeldFiles}）。
  * - 故障注入只影响本机作为供块端的行为，用来演示授权拒绝、坏块隔离与慢源调度。
  */
 import {
@@ -115,7 +115,6 @@ const bareManifest = (manifest: P2PFileManifest, sourceUrl: string | undefined):
 @Injectable({ providedIn: 'root' })
 export class P2PWorkspace {
   readonly #auth = inject(AuthService);
-  readonly #held = new HeldFiles();
   readonly #principal = signal<P2PPrincipal | null>(null);
   readonly #records = signal<readonly P2PManifestRecord[]>([]);
   readonly #entities = new Map<string, P2PFileManifestEntity>();
@@ -153,6 +152,7 @@ export class P2PWorkspace {
   #signalingClient: SignalingClient | null = null;
   #transferTimer: ReturnType<typeof setTimeout> | undefined;
   #deviceKeys: DeviceKeyPair | null = null;
+  #held: HeldFiles | null = null;
 
   /** 本页面这个运行实例的标识。 */
   readonly instanceId = crypto.randomUUID();
@@ -212,7 +212,7 @@ export class P2PWorkspace {
       size: file.size,
       readChunk: (offset, size) => readRange(file, offset, size)
     });
-    await this.#held.store(manifest.contentHash, file);
+    await this.#requireHeld().store(manifest.contentHash, file);
     const sourceUrl = upload ? await this.#uploadEncrypted(file, manifest) : undefined;
     await this.#claim(manifest, sourceUrl);
   }
@@ -288,13 +288,13 @@ export class P2PWorkspace {
     const entity = mine ? this.#entities.get(mine.id) : undefined;
     if (!entity) throw new Error('this device does not hold the file');
     await entity.remove();
-    await this.#held.remove(contentHash);
+    await this.#requireHeld().remove(contentHash);
     await this.#requireSync().push();
   }
 
   /** 把本机持有的文件存到磁盘。 */
   async saveToDisk(contentHash: string, fileName: string): Promise<void> {
-    const file = await this.#held.open(contentHash);
+    const file = await this.#requireHeld().open(contentHash);
     if (!file) throw new Error('the file is not stored on this device');
     const url = URL.createObjectURL(file);
     const anchor = Object.assign(document.createElement('a'), { href: url, download: fileName });
@@ -399,7 +399,10 @@ export class P2PWorkspace {
       }),
       rx.connect(LOCAL_ADAPTER)
     ]);
-    await rx.connect(REMOTE_ADAPTER);
+    // 旧版本的字节在 OPFS 的 p2p-files/：迁进 storage 插件之后才上线供块，与远端连接并行
+    const held = new HeldFiles(rx.storage);
+    this.#held = held;
+    await Promise.all([rx.connect(REMOTE_ADAPTER), held.migrateLegacy()]);
     this.#watchRecords();
     this.#startSync({
       pull: () => rx.syncManager.pull(),
@@ -515,12 +518,12 @@ export class P2PWorkspace {
       record => record.contentHash === contentHash && record.holderId === this.myHolderId()
     );
     if (!mine) return undefined;
-    const file = await this.#held.open(contentHash);
+    const file = await this.#requireHeld().open(contentHash);
     if (file?.size !== mine.size) return undefined;
     return { manifest: mine, readRange: (offset, size) => this.#serveRange(file, offset, size) };
   }
 
-  async #serveRange(file: File, offset: number, size: number): Promise<Uint8Array> {
+  async #serveRange(file: Blob, offset: number, size: number): Promise<Uint8Array> {
     const { delayMs, corrupt } = this.faults();
     if (delayMs > 0) await sleep(delayMs);
     const bytes = await readRange(file, offset, size);
@@ -534,7 +537,7 @@ export class P2PWorkspace {
     controller: AbortController,
     sources: ReturnType<TransferProgress['attribute']>[]
   ): Promise<void> {
-    const writer = await this.#held.createWriter(file.contentHash);
+    const writer = await this.#requireHeld().createWriter(file.contentHash);
     try {
       await downloadP2PFile({
         manifest: file.manifest,
@@ -664,6 +667,11 @@ export class P2PWorkspace {
   #requireSync(): ManifestSync {
     if (!this.#sync) throw new Error('workspace has not started');
     return this.#sync;
+  }
+
+  #requireHeld(): HeldFiles {
+    if (!this.#held) throw new Error('workspace has not started');
+    return this.#held;
   }
 
   #requireLinks(): PeerLinks {

@@ -1,0 +1,622 @@
+{
+  "at": "2026-12-22T12:38:54.040Z",
+  "catalog": {
+    "productTables": 27,
+    "productViews": 16,
+    "policies": 46,
+    "grants": 235,
+    "columnGrants": 315,
+    "functions": 94,
+    "triggers": 38,
+    "unguardedProjections": [],
+    "publication": [],
+    "role": {
+      "rolname": "admin_collaboration",
+      "rolsuper": false,
+      "rolinherit": false,
+      "rolcreaterole": false,
+      "rolcreatedb": false,
+      "rolreplication": false,
+      "rolbypassrls": false
+    }
+  },
+  "checks": {
+    "injectedFailuresRolledBack": true,
+    "secondRunSucceeded": true,
+    "teamSqlInstalled": true,
+    "teamRoleInherited": true,
+    "callerGrantsBothScopes": true,
+    "ordersAndCartReadable": true,
+    "teamReadsReadable": true,
+    "noOrderDenialDuringUpgrade": true,
+    "teamSqlRerunKeepsAdminGrants": true,
+    "teamTamperDetectedAndRestored": true,
+    "memberCommandsOpen": true,
+    "teamMemberRulesAdmin": true,
+    "memberCommandsGuardedDuringInstall": true,
+    "memberCommandsAudited": true,
+    "workspaceLogsSeeded": true,
+    "upgradeHalfDetected": true,
+    "installSetAfterUpgradeHalf": true,
+    "systemTablesRerunDetected": true,
+    "installSetAfterRecovery": true,
+    "dataUnchangedAfterRecovery": true,
+    "workspaceLogsHiddenAfterRecovery": true,
+    "fullDumpIdentical": true,
+    "productDumpIdentical": true,
+    "catalogIdentical": true,
+    "dataUnchanged": true,
+    "rlsOnEveryProductTable": true,
+    "noProductTableInRealtimePublication": true,
+    "realtimeMessagePolicies": true,
+    "readChecksVerifyEmail": true,
+    "readOnlyGuardOnEveryProjection": true,
+    "serviceRoleIsRestricted": true
+  },
+  "data": {
+    "admin_private.audit_archive": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.candidate_meta": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.cart_keys": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.cart_limits": {
+      "rows": 1,
+      "md5": "586fe0ca197b2ba4d6dd5b915b8bd833"
+    },
+    "admin_private.cart_writes": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.catalog_item_ids": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.checkout_limits": {
+      "rows": 1,
+      "md5": "36ac1e5a0591883fb6688a6d96a01106"
+    },
+    "admin_private.checkout_placements": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.comments": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.member_usage": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.notifications": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.operations": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.order_limits": {
+      "rows": 1,
+      "md5": "8a4d9b9ae22ccf117c0e004eb4b89ef2"
+    },
+    "admin_private.order_receipts": {
+      "rows": 1,
+      "md5": "ee426973e1e224775dbc776d76e3601a"
+    },
+    "admin_private.pull_meta": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.review_meta": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.schema_meta": {
+      "rows": 1,
+      "md5": "c73808c18a56203f22545b3b2ec7ba9e"
+    },
+    "admin_private.task_comparisons": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.task_states": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.tasks": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.threads": {
+      "rows": 0,
+      "md5": ""
+    },
+    "admin_private.workspaces": {
+      "rows": 1,
+      "md5": "9c0b1fe919de8e665691a5e1876a78c8"
+    },
+    "public.admin_audit": {
+      "rows": 1,
+      "md5": "3fb2a50d932a2ec57d5d61c05a409955"
+    },
+    "public.admin_changes": {
+      "rows": 0,
+      "md5": ""
+    },
+    "public.admin_order_items": {
+      "rows": 1,
+      "md5": "fc950f5a3c9fc4c5ff364718eca54ac9"
+    },
+    "public.admin_orders": {
+      "rows": 1,
+      "md5": "9a9dca110b5503d0b18cf6654e49171a"
+    },
+    "public.admin_workspace_versions": {
+      "rows": 1,
+      "md5": "62608564270ba3d0ce234a2069ce6010"
+    },
+    "rx_team.audit": {
+      "rows": 1,
+      "md5": "d69eaaf3e0e811827a29cfe9c29ea301"
+    },
+    "rx_team.candidates": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.commit_changes": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.commit_operations": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.commits": {
+      "rows": 1,
+      "md5": "dbb4489d16a55c2c99856c3db7539aed"
+    },
+    "rx_team.invitations": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.members": {
+      "rows": 1,
+      "md5": "724ec9406c9bddac2cd353b53e48785b"
+    },
+    "rx_team.pull_operations": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.pulls": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.records": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.refs": {
+      "rows": 1,
+      "md5": "aede451a3aa3cc909a920a8316ebe125"
+    },
+    "rx_team.reviews": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.schema_versions": {
+      "rows": 1,
+      "md5": "62343c1b801af0cbf6c18550745e318a"
+    },
+    "rx_team.teams": {
+      "rows": 1,
+      "md5": "7c2f7bf4350101404983a04b031d13d5"
+    },
+    "rx_team.trunk_commits": {
+      "rows": 0,
+      "md5": ""
+    },
+    "rx_team.workbenches": {
+      "rows": 1,
+      "md5": "7cddb463247d800d28ad137c30b4f5fc"
+    },
+    "public.rx_sync_entity": {
+      "rows": 5,
+      "md5": "cc079d3915bc4b1b6a9991fd8f13c51a"
+    },
+    "public.rx_change": {
+      "rows": 2,
+      "md5": "bcd9da52c79e156983345dd52955a19e"
+    },
+    "public.rx_change_history": {
+      "rows": 2,
+      "md5": "c65da4397be68b91b4e29213e2c46e1c"
+    },
+    "public.rx_branch": {
+      "rows": 1,
+      "md5": "8fde5a0d88af115ec6678ec06ee9606c"
+    },
+    "public.rx_backend": {
+      "rows": 1,
+      "md5": "2a4403247a2f372045035f11a4d8b482"
+    }
+  },
+  "directory": "acceptance/migration-check-20261222T123653",
+  "dumps": {
+    "full": {
+      "sha256": "263d0fc00b9cb0eec74d43662e2cb4dc7b4b6f16c65bfd9d737ca4c45f4641cd",
+      "bytes": 639595,
+      "lines": 17148
+    },
+    "product": {
+      "sha256": "fa647ec182bac3439d1092629a92785d5fb211c32b11ccbdea68db7261729191",
+      "bytes": 479150
+    }
+  },
+  "installDrills": {
+    "injectionLeaks": [],
+    "seededLogs": [1, 2],
+    "halfUpgrade": [
+      "function rx_caller_grants() gained execute for anon",
+      "function rx_caller_grants() is now security invoker",
+      "rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)",
+      "rx_caller_buckets() is not the product migration version (platform SQL ran again without the product migrations?)",
+      "rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb) is not the product migration version (platform SQL ran again without the product migrations?)"
+    ],
+    "afterHalfUpgrade": [],
+    "mistaken": [
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_audit",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_audit",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_audit_events",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_audit_events",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_candidates",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_candidates",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_changes",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_changes",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_comments",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_comments",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_commits",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_commits",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_invitations",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_invitations",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_members",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_members",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_notifications",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_notifications",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_order_items",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_order_items",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_orders",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_orders",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_prs",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_prs",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_receipts",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_receipts",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_reviews",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_reviews",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_schemas",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_schemas",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_task_comparisons",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_task_comparisons",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_tasks",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_tasks",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_threads",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_threads",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_workspace_versions",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_workspace_versions",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_workspaces",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on admin_workspaces",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on published_catalog_items",
+      "anon gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on published_catalog_items",
+      "row level security disabled on rx_backend",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE on rx_backend",
+      "anon gained INSERT, UPDATE, DELETE, TRUNCATE on rx_backend",
+      "row level security disabled on rx_branch",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_branch",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_branch",
+      "authenticated gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_branch_owner",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_branch_owner",
+      "row level security disabled on rx_change",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_change",
+      "anon gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_change",
+      "authenticated gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_change_history",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_change_history",
+      "authenticated gained USAGE, SELECT, UPDATE on rx_change_history_id_seq",
+      "anon gained USAGE, SELECT, UPDATE on rx_change_history_id_seq",
+      "authenticated gained USAGE, UPDATE on rx_change_id_seq",
+      "anon gained USAGE, SELECT, UPDATE on rx_change_id_seq",
+      "authenticated gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_sync_entity",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_sync_entity",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_team_refs",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on rx_team_refs",
+      "authenticated gained TRUNCATE, REFERENCES, TRIGGER on storefront_cart_items",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on storefront_cart_items",
+      "authenticated gained INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on storefront_my_orders",
+      "anon gained SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER on storefront_my_orders"
+    ],
+    "recovered": [],
+    "outsiderLeaks": []
+  },
+  "kind": "migration-check",
+  "members": {
+    "clients": {
+      "first": {
+        "exact": true,
+        "drift": [],
+        "open": [
+          "rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)",
+          "rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer)",
+          "rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text)",
+          "rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text)",
+          "rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)",
+          "rx_team_leave(p_team_id text)"
+        ]
+      },
+      "second": {
+        "exact": true,
+        "drift": [],
+        "open": [
+          "rx_team_invite(p_team_id text, p_invitation_id text, p_email text, p_permissions text[], p_expires_at bigint, p_expected_version integer)",
+          "rx_team_invitation_revoke(p_team_id text, p_invitation_id text, p_expected_version integer)",
+          "rx_team_invitation_accept(p_team_id text, p_invitation_id text, p_token text)",
+          "rx_team_invitation_decline(p_team_id text, p_invitation_id text, p_token text)",
+          "rx_team_set_permissions(p_team_id text, p_user_id text, p_permissions text[], p_expected_generation integer)",
+          "rx_team_leave(p_team_id text)"
+        ]
+      }
+    },
+    "rules": {
+      "admin": true,
+      "rules": [
+        {
+          "teamId": "admin-template-local",
+          "lastAdmin": ["read", "edit", "comment", "review", "merge", "manage"],
+          "sets": [
+            ["read", "edit", "comment", "review", "merge", "manage"],
+            ["read", "edit", "comment", "review", "merge"],
+            ["read", "edit", "comment"],
+            ["read", "comment", "review"],
+            ["read"]
+          ]
+        }
+      ],
+      "deviations": []
+    },
+    "guardsDuringInstall": {
+      "first": {
+        "checks": 10965,
+        "guardedChecks": 0,
+        "unguarded": []
+      },
+      "upgrade": {
+        "checks": 1329,
+        "guardedChecks": 1329,
+        "unguarded": []
+      }
+    },
+    "drill": {
+      "statuses": {
+        "custom": 400,
+        "invite": 200,
+        "accept": 200,
+        "demote": 200,
+        "leave": 200
+      },
+      "customRefusal": {
+        "code": "22023",
+        "details": "the invitation must grant one of the allowed permission sets: [[\"read\", \"edit\", \"comment\", \"review\", \"merge\", \"manage\"], [\"read\", \"edit\", \"comment\", \"review\", \"merge\"], [\"read\", \"edit\", \"comment\"], [\"read\", \"comment\", \"review\"], [\"read\"]]",
+        "hint": null,
+        "message": "invalid"
+      },
+      "actions": ["invite", "accept_invite", "member", "leave"],
+      "actors": ["owner", "invitee", "owner", "invitee"],
+      "notices": ["role-changed"],
+      "revisionDelta": 4,
+      "auditDelta": 4,
+      "emailInAudit": false,
+      "customInvitationStored": false,
+      "audited": true
+    }
+  },
+  "migrations": [
+    {
+      "name": "rx-plugin-team/sql/01-teams.sql",
+      "sha256": "9b267f48d6e11414e6a894b2ae7d0c069672774cfec446048d69b994cb310c38"
+    },
+    {
+      "name": "rx-plugin-team/sql/02-members-scopes.sql",
+      "sha256": "7af4a3567909afc14a055cee4170bbe9cae7dce0a3074192d2dfcc66bac46ccf"
+    },
+    {
+      "name": "rx-plugin-team/sql/03-invitations.sql",
+      "sha256": "4342702e6f18d36263caa4663e0df3ee983b0c131a6e8c9cc08d2b0e95a2face"
+    },
+    {
+      "name": "rx-plugin-team/sql/04-members.sql",
+      "sha256": "9ae87a246454f70a6dd46a2d550b4f8ed467326085885e46c44b09e60aa02c6e"
+    },
+    {
+      "name": "rx-plugin-team/sql/05-realtime.sql",
+      "sha256": "39e1bdc0231edf06fc14f817d13b7354b85f6c851d1590d6b7cd46b945f6379f"
+    },
+    {
+      "name": "rx-plugin-team/sql/06-commits.sql",
+      "sha256": "6f8361d006898642b7fadfdb024f89ca61bf21bab5016a790c60855602e28be4"
+    },
+    {
+      "name": "rx-plugin-team/sql/07-pulls.sql",
+      "sha256": "2b93a9bdf1f99cde88f759a7c37d54c86533efcd2c5a32171551dc821645b04f"
+    },
+    {
+      "name": "202611160001_collaboration.sql",
+      "sha256": "28ed742c555ca19140cf38f6e17dbf06862d7f9acd69571d13f084d0fd8ea5da"
+    },
+    {
+      "name": "202611170002_workspace_tables.sql",
+      "sha256": "394c32719edb5d99a59ff9621dc24b6e269063043c2c48d4124da181ddfb3319"
+    },
+    {
+      "name": "202611170004_supabase_native.sql",
+      "sha256": "9c1d333bdcc6fd04fc46ff670667816fa2a30d6be95d8e78f4e5fe1935b9955e"
+    },
+    {
+      "name": "202611180001_service_role.sql",
+      "sha256": "bc1aa50657da1e83af8e7ba1dc0eb4baf1f1715a0bbf36b69a78d67f89b5929c"
+    },
+    {
+      "name": "202611180003_audit_archive.sql",
+      "sha256": "cf2125111a8c3a331e7773a562ba863250c8ebe0d379a2d254e8a81b24c0812d"
+    },
+    {
+      "name": "202611290001_team_grants.sql",
+      "sha256": "577a1e01cc764a9036b847dde4ff8e3d46f10fe0a463ebe0709e50310f2a6010"
+    },
+    {
+      "name": "202612020245_invitation_preview_decline.sql",
+      "sha256": "dd6b425ea584b939178a07af31ac0b526fe868042c30056dff529b8f35dab82e"
+    },
+    {
+      "name": "202612020245_notification_kinds.sql",
+      "sha256": "0e42065699e9ad1018aeb18259ede7e8633954a224222aade393c7f1d9c19fc3"
+    },
+    {
+      "name": "202612040256_branch_succession.sql",
+      "sha256": "d223ceb39952818f4cd7356d492aa817141f219d9923dde94763872a9976d37a"
+    },
+    {
+      "name": "202612050253_branch_states.sql",
+      "sha256": "0132339c0f2c453d83451b5014528f38bed18c027c0756aa6aa728af5f85360a"
+    },
+    {
+      "name": "202612060254_branch_transfer.sql",
+      "sha256": "debb21077c624d3b78e03ce30f24fad7706843a1c4b63ddab52825409e740e70"
+    },
+    {
+      "name": "202612060259_audit_log.sql",
+      "sha256": "bc81b4d6f0a81ee73b70877ba404547e2cb88ff6ef1a67c8e7dee55af0b25db2"
+    },
+    {
+      "name": "202612070248_quota.sql",
+      "sha256": "dc04e62db6ab04ace584e662b403db2118f7486ec4824839d239111b18b7370f"
+    },
+    {
+      "name": "202612070257_succession_trace.sql",
+      "sha256": "19125ed8a5cbbd00dd12b0b885bde4a5959b739af5de9073e85002da41c28f4f"
+    },
+    {
+      "name": "202612090248_team_page_windows.sql",
+      "sha256": "48912e15e36dbfb5982ee9632413564ee37cdc6c96288b7b27d0aaccfa1c17fe"
+    },
+    {
+      "name": "202612100259_audit_hot_read_policy.sql",
+      "sha256": "f19689a10b1da21a08cec7957a75722edf7e60bbe0d7b5c879ef81a393f3e201"
+    },
+    {
+      "name": "202612120279_read_only_projections.sql",
+      "sha256": "fcac07f03c52e57648cea92e8c4202ebe04644635925e4a980518a02949c865f"
+    },
+    {
+      "name": "202612130280_read_policy_verified.sql",
+      "sha256": "540aad41618b4725ae3e1497472d6909350b1189643eebfbc87ffd1a5f3c5187"
+    },
+    {
+      "name": "202612130281_caller_buckets.sql",
+      "sha256": "b276ea23b565b2af84c4fc2e06f871c2194421ace5c5421d0ece334c593c4047"
+    },
+    {
+      "name": "202612130282_public_catalog.sql",
+      "sha256": "5e46f4e1923090f81e99dfddcf297ee016dbafc6577f1c4a2c468c6f49bc4d67"
+    },
+    {
+      "name": "202612130284_orders.sql",
+      "sha256": "58a5c6c93dbc8d65749905deee3ac457b7722ed4383e149781f94e6d8c2bbad7"
+    },
+    {
+      "name": "202612130285_storefront_cart.sql",
+      "sha256": "343aa2b600bbff5e45814e9a854fbc10906abf3c5e886491b0270009588d280b"
+    },
+    {
+      "name": "202612130286_storefront_checkout.sql",
+      "sha256": "c74441c93db6ecc1c898711883113c3b3782c0d80a4ec7fa04f7cc78c3add470"
+    },
+    {
+      "name": "202612140288_order_emails.sql",
+      "sha256": "8346e695e9af664e649b8b9e8b8ea42c397d7a1194e69602206ec8bc87024e09"
+    },
+    {
+      "name": "202612190290_member_roles.sql",
+      "sha256": "f89bf2d11716ccc5c6e2ff9079347539dd8225293471e054276091e3eec44967"
+    },
+    {
+      "name": "202612190290_team_member_events.sql",
+      "sha256": "39ca529ec7184c85cc97c7712f6a77600f8451d0937ad36dded4bce2100f3011"
+    },
+    {
+      "name": "202612200290_team_storage.sql",
+      "sha256": "70fc1120c8147c507501d5ea573ffacdac33ea8ef31e0c4a810b32df4ded4d37"
+    }
+  ],
+  "migrationsRoot": "../../supabase/migrations",
+  "note": "本地预演栈（deploy/local，自托管 Supabase）上的结果，⚠️ 不能替代真实部署环境的证据",
+  "secondRun": "ok",
+  "team": {
+    "scripts": [
+      "sql/01-teams.sql",
+      "sql/02-members-scopes.sql",
+      "sql/03-invitations.sql",
+      "sql/04-members.sql",
+      "sql/05-realtime.sql",
+      "sql/06-commits.sql",
+      "sql/07-pulls.sql"
+    ],
+    "startPoint": {
+      "kind": "installed",
+      "evidence": [
+        "admin_private exists (product migrations installed)",
+        "platform tables 6/6",
+        "platform marker functions 6/6",
+        "team SQL 7/7"
+      ]
+    },
+    "role": {
+      "rolname": "rx_team_commands",
+      "rolinherit": true,
+      "rolbypassrls": false,
+      "rolcanlogin": false,
+      "collaboration_inherits": true
+    },
+    "access": {
+      "scopes": [
+        "team:admin-template-local",
+        "team:admin-template-local:app:assets",
+        "user:faaf83b5-a223-46fd-96e8-7c42b6349b52"
+      ],
+      "bothScopes": true,
+      "ordersReadable": true,
+      "cartReadable": true,
+      "teamRefsReadable": true,
+      "teamMembersListed": true,
+      "errors": []
+    },
+    "upgradeReads": {
+      "completed": 3927,
+      "denials": []
+    },
+    "drill": {
+      "rerunKeepsAdminGrants": true,
+      "tamperDetected": true,
+      "restoredToAdminGrants": true,
+      "afterRerun": [],
+      "tampered": [
+        "function rx_caller_grants() gained execute for anon",
+        "rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)"
+      ],
+      "restored": []
+    }
+  }
+}

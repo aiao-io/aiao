@@ -33,6 +33,7 @@ import {
   TrustedWriteIntent
 } from '@aiao/rx';
 import { getAncestorBranchIds } from './branch-utils.js';
+import { AiaoRxChangeRecordTally } from './change-record-tally.js';
 import { buildDependencyGraph } from './dependency-graph.js';
 import { pullAncestorBranchChanges } from './pull-ancestor-changes.js';
 import {
@@ -99,6 +100,7 @@ export async function pullBatch(
 
   const total: PullResult = {
     pulled: 0,
+    pulledRecords: 0,
     compacted: 0,
     applied: 0,
     hasMore: false,
@@ -111,6 +113,7 @@ export async function pullBatch(
 
   const accumulate = (result: PullResult): void => {
     total.pulled += result.pulled;
+    total.pulledRecords += result.pulledRecords;
     total.compacted += result.compacted;
     total.applied += result.applied;
     total.conflictsResolved += result.conflictsResolved;
@@ -249,6 +252,7 @@ async function pullBatchOnce(
   if (allRepos.length === 0) {
     return {
       pulled: 0,
+      pulledRecords: 0,
       compacted: 0,
       applied: 0,
       hasMore: false,
@@ -328,6 +332,8 @@ async function pullBatchOnce(
 
   // 5. 按拓扑顺序处理每个实体的变更
   let totalPulled = 0;
+  // 一个事务可能跨几个实体，记录在整轮里一起数
+  const pulledRecords = new AiaoRxChangeRecordTally();
   let totalCompacted = 0;
   let totalApplied = 0;
   let totalConflictsResolved = 0;
@@ -366,6 +372,7 @@ async function pullBatchOnce(
       if (filteredChanges.length === 0) continue;
 
       totalPulled += filteredChanges.length;
+      pulledRecords.add(filteredChanges);
 
       const otherChanges = await preparePulledChanges(changeRepo, filteredChanges, clientId);
 
@@ -430,6 +437,7 @@ async function pullBatchOnce(
 
   return {
     pulled: totalPulled,
+    pulledRecords: pulledRecords.count,
     compacted: totalCompacted,
     applied: totalApplied,
     hasMore,

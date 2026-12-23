@@ -1,6 +1,6 @@
 /**
  * 合并预览是否仍是当前的（ADMIN-US-262「预览待刷新与惰性重算」，契约 C04 修订第 ① 项、D-19）：服务端的 `currentCandidate()` 与
- * 只持有审核权的成员刷新合并预览的限制（`server/governance.ts`），变更请求页与列表上的「预览待刷新」（`client/pr-view.ts`）用同一份口径。
+ * 只持有审核权的成员刷新合并预览的限制（`server/team-rules.ts`），变更请求页与列表上的「预览待刷新」（`client/pr-view.ts`）用同一份口径。
  *
  * @remarks
  * 放在 `src/` 而不是 `client/`，做法同 `approval.ts`、`submission.ts`：服务端也引用它，所以在 `tsconfig.server.json` 的 `include` 里。

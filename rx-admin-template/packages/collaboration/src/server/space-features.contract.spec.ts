@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
-import { CollaborationError, type Command, type Identity, type Permission, type Records } from '../model.js';
+import {
+  CollaborationError,
+  memberActions,
+  type Command,
+  type Identity,
+  type Permission,
+  type Records
+} from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import {
@@ -10,17 +17,22 @@ import {
   spaceFeatureState,
   type SpaceFeature
 } from '../space-features.js';
-import { reviewRevision } from './governance.js';
-import { MemoryWorkspace } from './memory.testing.js';
+import { AdminTestStack } from './admin-stack.testing.js';
+import { seedMember, setMember } from './memory.testing.js';
+import { reviewRevision } from './team-rules.js';
 
 /**
  * 功能权限表与引擎授权的契约矩阵（ADMIN-US-242 AC#7，契约 C08「入口所需的权限与命令相同，不得更宽」）：对含查看权的全部 32 种
  * 权限组合，逐功能、逐命令比对「判定纯函数判为可用」与「命令不以 forbidden 拒绝」。做法同 ADMIN-US-224 AC#7 的
- * `caller-grants.integration.spec.ts`，在内存引擎上跑完整的命令流程（加载、规划、预读、执行）。
+ * `caller-grants.integration.spec.ts`，在内存里的整套服务端（`AdminTestStack`）上跑完整的命令流程：走平台的命令由平台的命令入口与常设扩展判，
+ * 其余由 Admin 引擎判。
  *
  * 对象级条件用夹具满足（{@link SpaceFeature.objects}）：受测成员（`actor`）先以管理员预设建好自己的分支、变更请求与讨论，再由管理员把他
  * 调成受测的权限组合；需要别人作者身份的命令（审核、合并、撤销阻塞意见）针对作者（`author`）的变更请求，阻塞意见来自审核者（`critic`）。
  * 新增服务端命令的故事同时在 {@link probes} 里加探针：表里的命令没有探针时，「登记完整」那条用例失败并指出是哪一行的哪条命令。
+ *
+ * 成员与邀请动作（`model.ts` 的 `memberActions`）与邀请投影 `admin_invitations` ADMIN-US-290 阶段 M 起在平台的 `rx_team_*` RPC 与邀请表上，
+ * 不在引擎里：这里按 {@link engineRows} 只比对引擎命令，那几行的同一个矩阵在真实栈上逐项比对（`team-members.integration.spec.ts`）。
  */
 
 let serial = 0;
@@ -40,9 +52,9 @@ const combinations: readonly Permission[][] = Array.from({ length: 2 ** others.l
   ...others.filter((_, bit) => mask & (1 << bit))
 ]);
 
-/** 一个探针的夹具世界：内存工作区与受测成员的固定对象（分支、变更请求、讨论、待接受的邀请）。 */
+/** 一个探针的夹具世界：内存里的整套服务端与受测成员的固定对象（分支、变更请求、讨论、待接受的邀请）。 */
 interface World {
-  readonly space: MemoryWorkspace;
+  readonly space: AdminTestStack;
   readonly act: (who: Identity, command: Record<string, unknown>) => Promise<Record<string, unknown>>;
 }
 
@@ -109,28 +121,36 @@ async function submitted(world: World, who: Identity, id: string) {
   await pushedBranch(world, who, `${id}-branch`);
   await submit(world, who, id, `${id}-branch`);
 }
-/** 邀请并接受：被邀请人以某个角色预设成为有效成员。 */
-async function join(world: World, who: Identity, role: keyof typeof rolePresets) {
-  await world.act(admin, {
-    type: 'invite',
-    id: `invite-${who.id}`,
-    email: who.email,
-    permissions: rolePresets[role],
-    tokenHash: who.id,
-    expiresAt: 5000,
-    expectedVersion: 0
-  });
-  await world.act(who, { type: 'accept_invite', id: `invite-${who.id}`, tokenHash: who.id });
+/** 以某个角色预设成为有效成员（成员与邀请动作由平台执行，夹具直接写成员行）。 */
+function join(world: World, who: Identity, role: keyof typeof rolePresets) {
+  seedMember(state(world), who, rolePresets[role]);
+}
+/** 平台上的读取投影（ADMIN-US-290 阶段 M）：邀请投影读平台的邀请表，引擎状态里没有邀请。 */
+const platformReads: readonly string[] = ['admin_invitations'];
+/** 命令是不是成员与邀请动作（平台执行）。 */
+const onPlatform = (command: string) => (memberActions as readonly string[]).includes(command);
+/**
+ * 功能权限表里引擎执行的部分：去掉成员与邀请动作与平台上的读取投影（它们在真实栈上比对）。
+ *
+ * @param features - 功能权限表
+ * @returns 只含引擎命令与引擎读取的行
+ */
+function engineRows(features: readonly SpaceFeature[]): SpaceFeature[] {
+  return features.map(feature => ({
+    ...feature,
+    commands: feature.commands.filter(command => !onPlatform(command)),
+    reads: feature.reads.filter(read => !platformReads.includes(read))
+  }));
 }
 
 /**
  * 夹具世界：受测成员先是管理员预设，建好自己的分支（`actor-branch` 带待审核的变更请求 `actor-pr`、`actor-spare` 已推送但没有
  * 变更请求）与讨论（在作者的变更请求上）；作者有两条待审核的变更请求（`author-pr` 带审核者的退回修改，`merge-pr` 已被审核者批准、
- * 可以合并）；另有一名只读成员（调整成员的对象）与一条待接受的邀请。`actor-pr` 与主干在记录 `clash` 上有一处冲突：作者同时新增它的
+ * 可以合并）；另有一名只读成员。`actor-pr` 与主干在记录 `clash` 上有一处冲突：作者同时新增它的
  * 分支在 `actor-pr` 送审之前合并进了主干（「选择冲突取值」的探针选的就是它）。最后管理员把受测成员调成 `granted`。
  */
 async function world(granted: readonly Permission[]): Promise<World> {
-  const space = MemoryWorkspace.create(
+  const space = AdminTestStack.create(
     { teamId: 'team', appId: 'assets', name: 'Team', bootstrapKey: 'seed', admin, schema: assetSchema },
     env()
   );
@@ -138,19 +158,10 @@ async function world(granted: readonly Permission[]): Promise<World> {
     space,
     act: (who, command) => space.run(who, { ...command, operationId: fresh('op') } as Command, env())
   };
-  await join(value, actor, 'admin');
-  await join(value, author, 'merger');
-  await join(value, critic, 'reviewer');
-  await join(value, target, 'viewer');
-  await value.act(admin, {
-    type: 'invite',
-    id: 'pending-invite',
-    email: 'pending@example.test',
-    permissions: rolePresets.viewer,
-    tokenHash: 'pending',
-    expiresAt: 5000,
-    expectedVersion: 0
-  });
+  join(value, actor, 'admin');
+  join(value, author, 'merger');
+  join(value, critic, 'reviewer');
+  join(value, target, 'viewer');
   await pushedBranch(value, actor, 'actor-branch', clash('actor'));
   await landed(value, author, 'clash-pr', clash('author'));
   await submit(value, actor, 'actor-pr', 'actor-branch');
@@ -194,13 +205,7 @@ async function world(granted: readonly Permission[]): Promise<World> {
     required: false,
     mentions: []
   });
-  await value.act(admin, {
-    type: 'member',
-    userId: actor.id,
-    permissions: [...granted],
-    active: true,
-    expectedGeneration: state(value).members[actor.id].generation
-  });
+  setMember(state(value), actor.id, granted);
   return value;
 }
 
@@ -230,15 +235,6 @@ const upload: Probe = world => {
   };
 };
 const branch: Probe = world => ({ type: 'task', id: fresh('branch'), name: 'probe', expectedHead: state(world).head });
-const invite: Probe = () => ({
-  type: 'invite',
-  id: fresh('invite'),
-  email: `${fresh('someone')}@example.test`,
-  permissions: rolePresets.viewer,
-  tokenHash: 'probe',
-  expiresAt: 5000,
-  expectedVersion: 0
-});
 
 /**
  * 每个功能的每条命令的探针（满足对象级条件）。键是「功能键 › 命令」：同一条命令在不同的行里对象级条件可能不同（评论与标为必须处理
@@ -367,20 +363,6 @@ const probes: Readonly<Record<string, Probe>> = {
     enabled: true,
     expectedRevision: state(world).prs['ready-pr'].revision
   }),
-  'members › member': world => ({
-    type: 'member',
-    userId: target.id,
-    permissions: ['read'],
-    active: true,
-    expectedGeneration: state(world).members[target.id].generation
-  }),
-  'invite › invite': invite,
-  'invitations › invite': invite,
-  'invitations › revoke_invite': world => ({
-    type: 'revoke_invite',
-    id: 'pending-invite',
-    expectedVersion: state(world).invitations['pending-invite'].version
-  }),
   'protection › policy': world => ({
     type: 'policy',
     stages: structuredClone(state(world).policy.stages),
@@ -434,9 +416,7 @@ const probes: Readonly<Record<string, Probe>> = {
     type: 'cancel_transfer',
     taskId: 'actor-offered',
     expectedRevision: state(world).tasks['actor-offered'].stateRevision
-  }),
-  // 退出工作台（ADMIN-US-272）：受测成员退出，管理员仍是六项俱全的有效成员（不变式满足）；退出之后受测成员不再是成员，所以排在最后
-  'leave-workbench › leave': () => ({ type: 'leave' })
+  })
 };
 
 /**
@@ -445,23 +425,17 @@ const probes: Readonly<Record<string, Probe>> = {
  */
 const branchStateKeys = ['rename-branch', 'archive-branch', 'restore-branch', 'delete-branch'] as const;
 
-/** 读取投影的探针：受测成员读到行即放行（邀请投影只对持有 manage 的成员返回行）。 */
-const readProbes: Readonly<Record<string, (world: World) => Promise<boolean>>> = {
-  admin_invitations: async world => (await world.space.summary(actor)).invitations.length > 0
-};
+/** 引擎读取投影的探针：受测成员读到行即放行（ADMIN-US-290 阶段 M 起表里唯一的读取投影 `admin_invitations` 在平台上）。 */
+const readProbes: Readonly<Record<string, (world: World) => Promise<boolean>>> = {};
 
 /**
  * 探针的顺序：会让后续夹具过期的命令放在最后——合并改变主干头（其余变更请求的合并预览随之过期），改主干保护换了策略修订号
- * （全部合并预览随之过期），一键合并到主干先改为无需审核再合并，退出工作台之后受测成员不再是成员（最后一个）。
+ * （全部合并预览随之过期），一键合并到主干先改为无需审核再合并。
  */
 const order = (key: string) =>
-  [
-    'merge › merge',
-    'approve-and-merge › approve_merge',
-    'protection › policy',
-    'merge-to-main › merge_branch',
-    'leave-workbench › leave'
-  ].indexOf(key) + 1;
+  ['merge › merge', 'approve-and-merge › approve_merge', 'protection › policy', 'merge-to-main › merge_branch'].indexOf(
+    key
+  ) + 1;
 
 /**
  * 表里每一行的每条命令与读取投影都要有探针（登记完整）。
@@ -515,7 +489,6 @@ async function matrix(
       const ui = judge(feature, held);
       if (ui !== server) mismatches.push(`[${held.join(',')}] ${feature.key} › ${what}: 界面 ${ui}，服务端 ${server}`);
     };
-    // 读取投影先比对：命令探针的最后一条是退出工作台，之后受测成员已不是成员
     for (const feature of features)
       for (const read of feature.reads) report(feature, read, await readProbes[read](probeWorld));
     for (const { feature, command } of pairs)
@@ -525,15 +498,24 @@ async function matrix(
 }
 
 describe('功能权限表与引擎授权逐项一致（ADMIN-US-242 AC#7）', () => {
-  it('表里每一行的每条命令与读取投影都有探针；新加的命令没有探针时指出是哪一行', () => {
-    expect(unprobed(spaceFeatures)).toEqual([]);
+  it('表里每一行的每条引擎命令与读取投影都有探针；新加的命令没有探针时指出是哪一行；成员与邀请动作只在平台上比对', () => {
+    expect(unprobed(engineRows(spaceFeatures))).toEqual([]);
+    const platformRows = spaceFeatures.filter(
+      feature => feature.commands.some(onPlatform) || feature.reads.some(read => platformReads.includes(read))
+    );
+    expect(platformRows.map(feature => [feature.key, feature.commands, feature.reads])).toEqual([
+      ['members', ['member'], []],
+      ['invite', ['invite'], []],
+      ['invitations', ['invite', 'revoke_invite'], ['admin_invitations']],
+      ['leave-workbench', ['leave'], []]
+    ]);
     const row: SpaceFeature = { ...spaceFeatures[0], key: 'browse', commands: ['schema'], reads: ['admin_audit'] };
     expect(unprobed([row])).toEqual(['browse › schema', 'browse › admin_audit']);
   });
 
-  it('含查看权的 32 种权限组合：每个功能的每条命令「判为可用」当且仅当服务端放行，邀请投影只对持有 manage 的成员返回行', async () => {
+  it('含查看权的 32 种权限组合：每个功能的每条引擎命令「判为可用」当且仅当服务端放行', async () => {
     expect(combinations).toHaveLength(32);
-    expect(await matrix(spaceFeatures, combinations, judgedByTable)).toEqual([]);
+    expect(await matrix(engineRows(spaceFeatures), combinations, judgedByTable)).toEqual([]);
   }, 120_000);
 
   it('夹具满足对象级条件：六项俱全时每个探针都执行成功，没有因状态或参数被拒（矩阵里的「放行」不是别的错误冒充的）', async () => {

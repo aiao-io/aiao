@@ -1,5 +1,5 @@
-import { parseCommitExchangeRecord, type CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
-import { lineageBlockers, lineageLimit, stageProgress } from './approval.js';
+import { lineageBlockers, lineageLimit, stageProgress, type ReviewBranch } from './approval.js';
+import type { FieldPlace } from './checks.js';
 import {
   candidateContent,
   candidateSummary,
@@ -8,6 +8,7 @@ import {
   commitSummaryOf,
   historyPage,
   lineageOf,
+  locatedIssues,
   pageLimit,
   pathOf,
   versionDiff,
@@ -16,6 +17,7 @@ import {
   type ContentSource,
   type HistoryBranchRange,
   type LinkRow,
+  type LocatedIssues,
   type SharedBranch,
   type VersionDiff,
   type VersionPair
@@ -31,7 +33,6 @@ import {
   type Candidate,
   type CandidateSummary,
   type CommitContent,
-  type CommitExchangePage,
   type CommitPage,
   type CommitSummary,
   type DataRow,
@@ -198,20 +199,6 @@ interface SharedRows {
   head: string | null;
   records: { record_id: string; entity: string; fields: DataRow['fields'] }[];
 }
-/** 读取函数 `admin_commit_exchange` 的结果：分支此刻的头（分支不存在时为 null）、这一页的交换记录（JSON 形态）与是否还有。 */
-interface ExchangeRows {
-  head: string | null;
-  more: boolean;
-  /** 还要下发的版本数（含本页，ADMIN-US-239）；上一版服务端没有这个字段 */
-  remaining?: number;
-  commits: unknown[];
-}
-/**
- * 下发接口要读的分支：共享分支，或某个任务分支。每页最多 {@link exchangePageSize}.maximum 个提交。
- */
-export type ExchangeBranch = { branch: 'shared' } | { taskId: string };
-/** 下发接口的每页提交数：不传时取 `default`，超过 `maximum` 的请求被拒绝。 */
-export const exchangePageSize = { default: 100, maximum: 100 } as const;
 
 const workspaceColumns = [
   'team_id',
@@ -366,6 +353,12 @@ type LineageRow = {
   version_authors: string[];
 };
 const lineageColumns = ['id', 'name', 'origin_task_id', 'succeeded_from', 'owner_id', 'past_owners', 'version_authors'];
+/** 分支行里审核资格要用的三项（ADMIN-US-254）。 */
+const reviewBranchOf = (row: LineageRow): ReviewBranch => ({
+  ownerId: row.owner_id,
+  pastOwners: row.past_owners,
+  versionAuthors: row.version_authors
+});
 /** 来源链上的上一条：另存所依据的分支，或被它接替的分支。 */
 const lineageOrigin = (row: LineageRow): string | null => row.origin_task_id ?? row.succeeded_from;
 const bySeq = (a: Sequenced, b: Sequenced) => Number(a.seq) - Number(b.seq);
@@ -643,7 +636,7 @@ export class CollaborationReader {
     for (const row of candidates) summaries[row.id] = candidateSummary(candidateOf({ ...row, changes: [] }));
     const list = reviews.map(reviewOf);
     const members = Object.fromEntries(team.members.map(member => [member.id, member]));
-    const reviewBranch = { ownerId: own.owner_id, pastOwners: own.past_owners, versionAuthors: own.version_authors };
+    const reviewBranch = reviewBranchOf(own);
     const current = pr.candidateId === null ? undefined : summaries[pr.candidateId];
     return {
       prId: pr.id,
@@ -775,19 +768,19 @@ export class CollaborationReader {
   }
   /**
    * 邀请预览（读取函数 `admin_invitation_preview`，ADMIN-US-245）：受邀人还不是成员，工作区投影读不到，这是第一个对非成员开放的
-   * 读面。入参是令牌摘要（SHA-256 的十六进制小写，由浏览器求出；摘要不能用来加入，加入要明文令牌）。
+   * 读面。ADMIN-US-290 阶段 M 起邀请属于团队（平台的邀请表），预览按团队读，不带应用。入参是令牌摘要（SHA-256 的十六进制小写，由浏览器
+   * 求出；摘要不能用来加入，加入要明文令牌）。
    * 身份不满足（邀请标识或令牌不对、登录邮箱与受邀邮箱不同或未验证）时返回 null，不区分原因；其余按
    * {@link InvitationPreview} 的状态返回，只有可加入与已是成员两种带内容。
    *
-   * @param workspace - 邀请所属的工作区
+   * @param teamId - 邀请所属的团队
    * @param id - 邀请标识
    * @param tokenDigest - 令牌的 SHA-256 摘要
    * @returns 预览；身份不满足时为 null
    */
-  invitationPreview(workspace: WorkspaceEntry, id: string, tokenDigest: string): Promise<InvitationPreview | null> {
+  invitationPreview(teamId: string, id: string, tokenDigest: string): Promise<InvitationPreview | null> {
     return this.source().call<InvitationPreview>('admin_invitation_preview', {
-      p_team_id: workspace.teamId,
-      p_app_id: workspace.appId,
+      p_team_id: teamId,
       p_invitation_id: id,
       p_token_hash: tokenDigest
     });
@@ -802,6 +795,86 @@ export class CollaborationReader {
       where: { ...this.scope(workspace), operation_id: { eq: operationId } }
     });
     return row ? { status: 'accepted', value: row.result } : { status: 'unknown' };
+  }
+  /**
+   * 一条引用此刻的头（ADMIN-US-290 阶段 E2）：读平台的只读投影 `rx_team_refs`。不用平台客户端的 `head()`：它抛出的错误不带 HTTP 状态，
+   * 分不出会话失效与暂时读不到；经读取来源读，与其余读取同一口径。
+   *
+   * @param workspace - 工作台
+   * @param ref - 引用（主干 `shared`，或分支的 `tasks/<标识>`）
+   * @returns 头；还没有这条引用为 null
+   */
+  async refHead(workspace: WorkspaceEntry, ref: string): Promise<string | null> {
+    const [row] = await this.source().rows<{ head: string }>('rx_team_refs', {
+      columns: ['head'],
+      where: { ...this.scope(workspace), ref: { eq: ref } }
+    });
+    return row?.head ?? null;
+  }
+  /**
+   * 按标识读一条变更请求（ADMIN-US-290 阶段 E2）：命令要用的是此刻的修订号与状态，不是团队页上次读到的，窗口之外的也要读得到。
+   *
+   * @param workspace - 工作台
+   * @param prId - 变更请求标识
+   * @returns 变更请求；没有这条或读不到为 null
+   */
+  async pullRequest(workspace: WorkspaceEntry, prId: string): Promise<PullRequest | null> {
+    const [row] = await this.source().rows<PrRow>('admin_prs', {
+      columns: prColumns,
+      where: { ...this.scope(workspace), id: { eq: prId } }
+    });
+    return row ? prOf(row) : null;
+  }
+  /**
+   * 按标识读一份合并预览的摘要（ADMIN-US-290 阶段 E2）：冲突、检查、冲突选择与生成者，不读变更内容。
+   *
+   * @param workspace - 工作台
+   * @param id - 合并预览标识
+   * @returns 摘要；没有这份抛 `not_found`
+   */
+  async candidateSummary(workspace: WorkspaceEntry, id: string): Promise<CandidateSummary> {
+    const [row] = await this.source().rows<CandidateRow>('admin_candidates', {
+      columns: candidateSummaryColumns,
+      where: { ...this.scope(workspace), id: { eq: id } }
+    });
+    demand(row, 'not_found', '合并预览不存在');
+    return candidateSummary(candidateOf({ ...row, changes: [] }));
+  }
+  /**
+   * 来源分支此刻的审核资格三项（ADMIN-US-290 阶段 E2，{@link ReviewBranch}）：当前所有者、历任所有者与版本作者。
+   *
+   * @param workspace - 工作台
+   * @param taskId - 分支标识
+   * @returns 三项；没有这条分支抛 `not_found`
+   */
+  async reviewBranch(workspace: WorkspaceEntry, taskId: string): Promise<ReviewBranch> {
+    return reviewBranchOf(await this.branchRow(workspace, taskId));
+  }
+  /**
+   * 写明一键合并的冲突与检查在哪要读的（ADMIN-US-290 阶段 E2）：工作台此刻的数据模式清单，与点到的记录的整行；另点到几处唯一时，再判出
+   * Admin 报其中哪几处（{@link locatedIssues}）。只按标识读，点到的唯一里真有取值重复的才读一次全部主干记录。
+   *
+   * @param workspace - 工作台
+   * @param source - 命令预期的来源头
+   * @param ids - 记录标识
+   * @param unique - 平台报了唯一、Admin 报不报要看合并结果的几处
+   * @returns 清单，与每个标识的整行（分支、主干头、两者的共同起点里都没有的为 null）；期间主干又前进了抛 `stale`
+   */
+  async issueRecords(
+    workspace: WorkspaceEntry,
+    source: string,
+    ids: readonly string[],
+    unique: readonly FieldPlace[] = []
+  ): Promise<LocatedIssues & { readonly schema: SchemaManifest }> {
+    const [row] = await this.source().rows<Pick<WorkspaceRow, 'head' | 'root' | 'schema_version'>>('admin_workspaces', {
+      columns: ['head', 'root', 'schema_version'],
+      where: this.scope(workspace)
+    });
+    demand(row, 'forbidden', '当前用户没有操作权限');
+    const { head, root } = row;
+    const schema = await this.schema(workspace, row.schema_version);
+    const query = { schema, ids, unique };
+    return { schema, ...(await locatedIssues(this.content(workspace, head), { head, root }, source, query)) };
   }
   /** 按版本读取登记过的数据模式清单并严格解析；未登记的版本返回 `not_found`。清单只追加、不可修改，可按版本长期缓存。 */
   async schema(workspace: WorkspaceEntry, version: number): Promise<SchemaManifest> {
@@ -988,35 +1061,6 @@ export class CollaborationReader {
     if (task.head === task.base) return Promise.resolve({ before: {}, after: {}, changed: 0 });
     const pair = { older: task.base, newer: task.head, base: task.base };
     return versionDiff(this.content(workspace, shared.head), shared, pair, limit);
-  }
-  /**
-   * 下发接口（只读函数 `admin_commit_exchange`）：`known` 是客户端已有的提交（连同它们的全部祖先都不再下发），返回其后到分支头
-   * 为止要导入的交换记录，按平台 `importCommits()` 收的批次排好——父先于子，最后一个是这一页的头，合并提交带进来的侧枝提交排在它前面；
-   * 每条都经平台的 `parseCommitExchangeRecord()` 严格解析（`createdAt` 还原成 `Date`），可以原样交给 `importCommits()`。
-   * 分页只在分支第一父链上的提交处断开（合并提交与它的侧枝不拆开）；`more` 为 true 时以这一页的头为 `known` 接着读。
-   * 可见范围与其余投影相同（可读成员）；不可读时 `forbidden`，任务不存在时 `not_found`，`limit` 须是 1～100 的整数。
-   */
-  async exchange(
-    workspace: WorkspaceEntry,
-    branch: ExchangeBranch,
-    known: readonly string[],
-    limit?: number
-  ): Promise<CommitExchangePage<CommitExchangeRecord>> {
-    const found = await this.source().call<ExchangeRows>('admin_commit_exchange', {
-      p_team_id: workspace.teamId,
-      p_app_id: workspace.appId,
-      p_ref: 'taskId' in branch ? `tasks/${branch.taskId}` : 'shared',
-      p_known: [...known],
-      p_limit: pageLimit(limit, exchangePageSize)
-    });
-    demand(found !== null, 'forbidden', '当前用户没有操作权限');
-    demand(found.head !== null, 'not_found', '分支不存在');
-    return {
-      head: found.head,
-      more: found.more,
-      commits: found.commits.map(json => parseCommitExchangeRecord(json)),
-      ...(typeof found.remaining === 'number' && { remaining: found.remaining })
-    };
   }
   /** 提交历史的一页（从新到旧，只含元数据）：分支从 `range.head` 走到 `range.until`（不含），`before` 接着上一页往前读。 */
   history(

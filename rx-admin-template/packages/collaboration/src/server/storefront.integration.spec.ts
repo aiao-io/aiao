@@ -2,13 +2,18 @@ import { junctionEntityId } from '@aiao/rx';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Command, Identity } from '../model.js';
+import type { Identity } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema } from '../schema.testing.js';
-import { rerunProductMigrations } from './install.js';
 import { readMigrations } from './migrate.js';
 import { CollaborationRepository } from './repository.js';
-import { registerUsers, startTestDatabase, type TestDatabase } from './test-database.testing.js';
+import { joinTeam } from './team-members.testing.js';
+import {
+  registerUsers,
+  rerunProductMigrationsOn,
+  startTestDatabase,
+  type TestDatabase
+} from './test-database.testing.js';
 
 /**
  * ADMIN-US-285 / ADMIN-US-286 的服务端：购物车直写在个人分区（迁移 202612130285），下单与取消是服务端命令、订单副本回到个人分区
@@ -31,9 +36,6 @@ const bob = person('shop-bob');
 const unverified = person('shop-unverified');
 const workspace = { teamId: `0${randomUUID().slice(1)}`, appId: 'assets' };
 const products = { lamp: randomUUID(), bulb: randomUUID(), hidden: randomUUID() };
-
-const op = (actor: Identity, data: Record<string, unknown>) =>
-  repository.operation(actor, workspace.teamId, workspace.appId, { operationId: randomUUID(), ...data } as Command);
 
 type Outcome = { rows: Record<string, unknown>[]; count: number } | { error: string; detail?: string; code?: string };
 async function as(who: Identity | 'anon', sql: string, values: unknown[] = []): Promise<Outcome> {
@@ -103,11 +105,12 @@ const myOrders = async (who: Identity) =>
   );
 const orderCount = async () =>
   Number((await db.pool.query("SELECT count(*) AS n FROM public.admin_orders WHERE source = 'customer'")).rows[0].n);
-/** 以迁移所有者在部署的工作台主干上放一条商品（触发器发布公开的那些）。 */
+/** 以迁移所有者在部署的工作台主干（平台的 `rx_team.records`，ADMIN-US-290 阶段 C）上放一条商品（触发器发布公开的那些）。 */
 async function putProduct(id: string, fields: Record<string, unknown>) {
   await db.pool.query(
-    `INSERT INTO public.shared_records (team_id, app_id, record_id, entity, fields) VALUES ($1, $2, $3, 'CatalogItem', $4)
-     ON CONFLICT (team_id, app_id, record_id) DO UPDATE SET fields = EXCLUDED.fields`,
+    `INSERT INTO rx_team.records (team_id, app_id, namespace, entity, entity_id, fields)
+     VALUES ($1, $2, 'catalog', 'CatalogItem', $3, $4)
+     ON CONFLICT (team_id, app_id, namespace, entity, entity_id) DO UPDATE SET fields = EXCLUDED.fields`,
     [workspace.teamId, workspace.appId, id, JSON.stringify(fields)]
   );
 }
@@ -180,17 +183,8 @@ beforeAll(async () => {
     [editor, 'editor'],
     [reader, 'viewer']
   ] as const) {
-    const id = randomUUID();
-    await op(admin, {
-      type: 'invite',
-      id,
-      email: who.email,
-      permissions: rolePresets[role],
-      tokenHash: `t-${id}`,
-      expiresAt: Date.now() + 3600000,
-      expectedVersion: 0
-    });
-    await op(who, { type: 'accept_invite', id, tokenHash: `t-${id}` });
+    // 经平台的邀请与接受 RPC 加入（ADMIN-US-290 阶段 M）
+    await joinTeam(db.pool, workspace.teamId, admin, who, rolePresets[role]);
   }
   await putProduct(products.lamp, { name: '台灯', category: '家居', price: 99, cost: 40, visibility: 'public' });
   await putProduct(products.bulb, { name: '灯泡', category: '家居', price: 5, visibility: 'public' });
@@ -530,7 +524,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
       try {
         await holder.query('BEGIN');
         await holder.query(
-          'UPDATE public.shared_records SET fields = fields || $2::jsonb WHERE team_id = $3 AND record_id = $1',
+          "UPDATE rx_team.records SET fields = fields || $2::jsonb WHERE team_id = $3 AND entity = 'CatalogItem' AND entity_id = $1",
           [record, JSON.stringify(patch), workspace.teamId]
         );
         let settled = false;
@@ -653,7 +647,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
     expect(rows(await as(bob, 'SELECT id FROM public.storefront_my_orders WHERE id = $1', [three['id']]))).toHaveLength(
       1
     );
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect(await copies()).toEqual(expected);
     expect(rows(await as(bob, 'SELECT id FROM public.storefront_my_orders WHERE id = $1', [three['id']]))).toEqual([]);
     expect(
@@ -670,7 +664,7 @@ describe('下单与我的订单（ADMIN-US-286）', () => {
       logs: (await db.pool.query(`SELECT t::text FROM public.rx_change t WHERE entity IN ${entities} ORDER BY id`)).rows
     });
     const steady = await snapshot();
-    await rerunProductMigrations(db.pool);
+    await rerunProductMigrationsOn(db.pool);
     expect(await snapshot()).toEqual(steady);
   });
 });

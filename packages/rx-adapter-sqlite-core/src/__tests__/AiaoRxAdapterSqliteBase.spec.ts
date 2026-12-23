@@ -26,7 +26,12 @@ import {
 import { EncryptedConfigurationError } from '@aiao/rx-adapter-encrypted';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AiaoRxAdapterSqliteBase, type SqliteBaseOptions, type SqliteClientLike } from '../AiaoRxAdapterSqliteBase.js';
+import {
+  AiaoRxAdapterSqliteBase,
+  PRELUDE_BUSY_BACKOFF_MS,
+  type SqliteBaseOptions,
+  type SqliteClientLike
+} from '../AiaoRxAdapterSqliteBase.js';
 import { AiaoRxQueryCacheRowContractError } from '../query-cache-row-contract.js';
 import { SqliteRepository } from '../repository/SqliteRepository.js';
 import { SQLiteChangeType } from '../sqlite-backend.interface.js';
@@ -572,7 +577,7 @@ describe('AiaoRxAdapterSqliteBase', () => {
         'rx$rx_change',
         42
       ]);
-      expect(client.execute).toHaveBeenNthCalledWith(5, '\nCOMMIT;');
+      expect(client.execute).toHaveBeenNthCalledWith(5, 'COMMIT;');
     });
   });
 
@@ -795,6 +800,107 @@ describe('AiaoRxAdapterSqliteBase', () => {
         sql: 'SELECT after rejected BEGIN'
       });
     }, 20_000);
+
+    describe('COMMIT 撞上写锁（US-249）', () => {
+      /** 序幕与提交退避用尽时交回类型化忙错误的适配器，同 sqlite-wasm 主线程 IndexedDB 的做法。 */
+      class BusyErrorAdapter extends TestAdapter {
+        protected override transactionBusyError(error: unknown): unknown {
+          return new AiaoRxAdapterSqliteError('等待写锁超时', { cause: error, code: 'lock_timeout' });
+        }
+      }
+
+      const commits = (client: SqliteClientLike) =>
+        executedSqls(client).filter(sql => sql.trimEnd().endsWith('COMMIT;'));
+      const triggerRebuilds = (client: SqliteClientLike) =>
+        executedSqls(client).filter(sql => sql.includes('CREATE TRIGGER'));
+
+      it('第一次 COMMIT 报 database is locked：事务仍开着，退避后只重发 COMMIT，不回滚、不重跑事务体', async () => {
+        let rejectCommit = true;
+        const client = createClient({
+          execute: vi.fn(async (sql: string) => {
+            if (sql.trimEnd().endsWith('COMMIT;') && rejectCommit) {
+              rejectCommit = false;
+              throw new Error('database is locked');
+            }
+            return okResult(sql);
+          })
+        });
+        const callback = vi.fn(async () => 'done');
+        const rx = createAiaoRxMock([Todo]);
+        const adapter = new BusyErrorAdapter(rx, () => client);
+
+        await expect(adapter.transaction(callback)).resolves.toBe('done');
+
+        expect(callback).toHaveBeenCalledTimes(1);
+        expect(executedSqls(client)).not.toContain('ROLLBACK');
+        expect(commits(client)).toEqual(['COMMIT;', 'COMMIT;']);
+        // 收尾那次装回触发器只跑一次：开头一次、收尾一次，重发的只有 COMMIT
+        expect(triggerRebuilds(client)).toHaveLength(2);
+        expect(rx.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'TRANSACTION_COMMIT' }));
+        expect(rx.dispatchEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'TRANSACTION_ROLLBACK' }));
+      });
+
+      it('COMMIT 一直报 database is locked：退避用尽交回类型化忙错误并回滚，连接照常可用', async () => {
+        const client = createClient({
+          execute: vi.fn(async (sql: string) => {
+            if (sql.trimEnd().endsWith('COMMIT;')) throw new Error('database is locked');
+            return okResult(sql);
+          })
+        });
+        const callback = vi.fn(async () => 'unreachable');
+        const adapter = new BusyErrorAdapter(createAiaoRxMock(), () => client);
+
+        const error = await adapter.transaction(callback, false).catch((cause: unknown) => cause);
+
+        expect(error).toBeInstanceOf(AiaoRxAdapterSqliteError);
+        expect(error).toMatchObject({ code: 'lock_timeout' });
+        expect(callback).toHaveBeenCalledTimes(1);
+        expect(commits(client)).toHaveLength(PRELUDE_BUSY_BACKOFF_MS.length + 1);
+        expect(executedSqls(client).filter(sql => sql === 'ROLLBACK')).toHaveLength(1);
+        expect(client.disconnect).not.toHaveBeenCalled();
+        await expect(adapter.query('SELECT after busy COMMIT')).resolves.toMatchObject({
+          sql: 'SELECT after busy COMMIT'
+        });
+      }, 20_000);
+
+      it('收尾装回触发器时报 database is locked：不接着发 COMMIT，照原错误回滚', async () => {
+        const lockFailure = new Error('database is locked');
+        let rebuildCount = 0;
+        const client = createClient({
+          execute: vi.fn(async (sql: string) => {
+            // 第一次装触发器是序幕（开头），第二次是收尾
+            if (sql.includes('CREATE TRIGGER') && ++rebuildCount === 2) throw lockFailure;
+            return okResult(sql);
+          })
+        });
+        const callback = vi.fn(async () => 'unreachable');
+        const adapter = new BusyErrorAdapter(createAiaoRxMock([Todo]), () => client);
+
+        const error = await adapter.transaction(callback).catch((cause: unknown) => cause);
+
+        expect(error).toBe(lockFailure);
+        expect(callback).toHaveBeenCalledTimes(1);
+        expect(commits(client)).toEqual([]);
+        expect(executedSqls(client).filter(sql => sql === 'ROLLBACK')).toHaveLength(1);
+      });
+
+      it('COMMIT 报的不是忙（如推迟到提交的外键检查）：不重发，照原错误回滚', async () => {
+        const constraintFailure = new Error('FOREIGN KEY constraint failed');
+        const client = createClient({
+          execute: vi.fn(async (sql: string) => {
+            if (sql.trimEnd().endsWith('COMMIT;')) throw constraintFailure;
+            return okResult(sql);
+          })
+        });
+        const adapter = new BusyErrorAdapter(createAiaoRxMock(), () => client);
+
+        const error = await adapter.transaction(async () => 'unreachable', false).catch((cause: unknown) => cause);
+
+        expect(error).toBe(constraintFailure);
+        expect(commits(client)).toHaveLength(1);
+        expect(executedSqls(client).filter(sql => sql === 'ROLLBACK')).toHaveLength(1);
+      });
+    });
 
     it('BEGIN 成功后事务配置失败时应该执行物理回滚', async () => {
       const setupFailure = new Error('defer foreign keys boom');

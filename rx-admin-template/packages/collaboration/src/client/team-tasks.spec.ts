@@ -1,4 +1,5 @@
 import { getEntityMetadata, type AiaoRx, type EntityType } from '@aiao/rx';
+import { TeamCommitError } from '@aiao/rx-plugin-team';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,9 +9,12 @@ import { commitBatchLimit, uuidv7 } from '../commit.js';
 import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Identity, type Resolution, type SchemaManifest } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
+import { AdminTestStack } from '../server/admin-stack.testing.js';
 import { legacyMerge } from '../server/legacy-merge.testing.js';
-import { MemoryWorkspace } from '../server/memory.testing.js';
+import type { WorkspaceReads } from '../server/workspace-reads.testing.js';
 import type { UpdatePlan } from './branch-update.js';
+import { CommitDownloads } from './commit-download.js';
+import { versionLabel } from './format.js';
 import { localCopyOf, type MirrorPackage } from './local-copy-repair.js';
 import { memoryRepairStore } from './repair-store.js';
 import { openLockName, SpaceLock } from './space-lock.js';
@@ -33,8 +37,8 @@ import { testPointsKey } from './test-points.js';
 import { writeOrder } from './write-order.js';
 
 /**
- * 团队任务在真实平台 working-tree 上的本机动作（Node + PGlite 内存库 + history + working-tree），服务端是内存实现
- * （与 PostgreSQL 实现同一个引擎与校验：父链、作者、指纹与前像）。PGlite 与浏览器里 sqlite-wasm 的落库形态不同，
+ * 团队任务在真实平台 working-tree 上的本机动作（Node + PGlite 内存库 + history + working-tree），服务端是内存里的整套服务端
+ * （平台的命令入口加 Admin 的引擎，校验与部署的相同：父链、作者、指纹与前像）。PGlite 与浏览器里 sqlite-wasm 的落库形态不同，
  * 这里的结论只证明协议与提交身份；取值形态以 e2e（真实浏览器 + sqlite-wasm）为准。
  */
 const admin: Identity = { id: crypto.randomUUID(), email: 'admin@example.test', verified: true };
@@ -43,8 +47,9 @@ afterEach(async () => {
   for (const tasks of opened.splice(0)) await tasks.logout();
 });
 
+/** 云端的一个空工作台，合并不用审批。命令走内存里的整套服务端。 */
 async function workspace(schema: SchemaManifest = assetSchema, appId = 'assets') {
-  const space = MemoryWorkspace.create(
+  const space = AdminTestStack.create(
     { teamId: 'team', appId, name: 'Team', bootstrapKey: 'seed', admin, schema },
     { now: Date.now(), id: () => crypto.randomUUID() }
   );
@@ -118,7 +123,7 @@ async function sync(tasks: TeamTasks, context: Context, act: ReturnType<typeof m
   return upload(tasks, context, act);
 }
 /** 服务端合并一个任务（免审批策略：生成候选即可合并），返回合并提交。 */
-async function merge(space: MemoryWorkspace, act: ReturnType<typeof memoryCommand>, taskId: string) {
+async function merge(space: WorkspaceReads, act: ReturnType<typeof memoryCommand>, taskId: string) {
   const prId = `${taskId}-pr`;
   await act(admin, { type: 'pr', id: prId, taskId, title: taskId, description: '', target: 'shared' });
   await act(admin, { type: 'pr_state', prId, status: 'review', expectedRevision: 0 });
@@ -133,7 +138,7 @@ async function merge(space: MemoryWorkspace, act: ReturnType<typeof memoryComman
   return String(merged['head']);
 }
 /** 服务端新建一个从当前共享头起步的任务，返回打开它要用的任务行。 */
-async function task(space: MemoryWorkspace, act: ReturnType<typeof memoryCommand>, id: string) {
+async function task(space: WorkspaceReads, act: ReturnType<typeof memoryCommand>, id: string) {
   await act(admin, { type: 'task', id, name: id, expectedHead: space.state.head });
   return space.state.tasks[id];
 }
@@ -537,9 +542,9 @@ async function memoryDevice() {
 /** 下发接口读任务分支时失败（网络断开），共享分支照常。 */
 const failingTask =
   (download: ExchangeDownload): ExchangeDownload =>
-  async (branch, known) => {
+  async (branch, after) => {
     if ('taskId' in branch) throw new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试');
-    return download(branch, known);
+    return download(branch, after);
   };
 /** 捕获位对不上时 `commit()` 的结果。 */
 const conflicted = {
@@ -694,9 +699,9 @@ describe('下发违约与失败回滚：不留孤儿分支，账本与库保持�
     expect([...database.branches.keys()]).toEqual(['main']);
     expect(database.active).toBe('main');
     expect(tasks.ledger.read(context)).toBeUndefined();
-    const cancelling: ExchangeDownload = async (branch, known) => {
+    const cancelling: ExchangeDownload = async (branch, after) => {
       if ('taskId' in branch) void tasks.logout();
-      return download(branch, known);
+      return download(branch, after);
     };
     await expect(tasks.prepare(context, remote, cancelling)).rejects.toMatchObject({ code: 'cancelled' });
     expect([...database.branches.keys()]).toEqual(['main']);
@@ -792,9 +797,9 @@ describe('进入空间即开库（ADMIN-US-237）', () => {
     };
     const [a, b] = [await tab('a'), await tab('b')];
     const { promise: landed, resolve: land } = Promise.withResolvers<void>();
-    const counted = vi.fn<ExchangeDownload>(async (branch, known) => {
+    const counted = vi.fn<ExchangeDownload>(async (branch, after) => {
       await landed;
-      return download(branch, known);
+      return download(branch, after);
     });
     const first = a.enterSpace(scope, counted);
     const second = b.enterSpace(scope, counted);
@@ -842,10 +847,10 @@ describe('首次载入过程保留当前分支（ADMIN-US-239）', () => {
     const during: unknown[] = [];
     const watched =
       (broken: boolean): ExchangeDownload =>
-      async (branch, known) => {
+      async (branch, after) => {
         during.push([database.active, tasks.ledger.loadOrigin(scope)]);
         if (broken) throw new CollaborationError('network', '网络已断开');
-        return download(branch, known);
+        return download(branch, after);
       };
     await expect(tasks.enterSpace(scope, watched(true))).rejects.toMatchObject({ code: 'network' });
     expect(database.active).toBe(parked);
@@ -951,9 +956,9 @@ describe('首次载入的进度与续传（ADMIN-US-239 步骤一）', () => {
     const storage = memoryStorage();
     const download = memoryDownload(space, 1);
     let calls = 0;
-    const flaky: ExchangeDownload = async (branch, known) => {
+    const flaky: ExchangeDownload = async (branch, after) => {
       if (++calls === 2) throw new CollaborationError('network', '网络已断开');
-      return download(branch, known);
+      return download(branch, after);
     };
     // 同一个本机库目录：关闭页面再打开时库还在
     const directory = await mkdtemp(join(tmpdir(), 'first-load-'));
@@ -964,17 +969,17 @@ describe('首次载入的进度与续传（ADMIN-US-239 步骤一）', () => {
     expect(first.ledger.spaceLoadProgress(scope)).toEqual({ loaded: 1, total: 3 });
     await first.logout();
     const again = await device(assetEntities, storage, directory, factory);
-    const asked: string[][] = [];
+    const asked: (string | null)[] = [];
     const seen: unknown[] = [];
     // 上一版服务端没有剩余数：总数未知，只报已载入的版本数
-    const legacy: ExchangeDownload = async (branch, known) => {
-      asked.push([...known]);
-      const page = await download(branch, known);
+    const legacy: ExchangeDownload = async (branch, after) => {
+      asked.push(after);
+      const page = await download(branch, after);
       return { head: page.head, more: page.more, commits: page.commits };
     };
     await again.enterSpace(scope, legacy, progress => seen.push(progress));
     // 已载入的根不再下载：从它之后接着读
-    expect(asked[0]).toEqual([space.state.root]);
+    expect(asked[0]).toBe(space.state.root);
     expect(seen).toEqual([
       { loaded: 1, total: null },
       { loaded: 2, total: null },
@@ -1026,12 +1031,12 @@ describe('首次载入的进度与续传（ADMIN-US-239 步骤一）', () => {
     const download = memoryDownload(space, 1);
     const { promise: cut, resolve: cutNow } = Promise.withResolvers<void>();
     let calls = 0;
-    const dropping: ExchangeDownload = async (branch, known) => {
+    const dropping: ExchangeDownload = async (branch, after) => {
       if (++calls === 2) {
         await cut;
         throw new CollaborationError('network', '网络已断开');
       }
-      return download(branch, known);
+      return download(branch, after);
     };
     const first = a.enterSpace(scope, dropping);
     await vi.waitFor(() => expect(calls).toBe(2));
@@ -1046,6 +1051,161 @@ describe('首次载入的进度与续传（ADMIN-US-239 步骤一）', () => {
     expect(b.ledger.spaceLoadProgress(scope)).toEqual({ loaded: 1, total: 3 });
     await expect(b.enterSpace(scope, waiting, undefined, { resume: true })).resolves.toEqual({ firstLoad: true });
     expect(b.ledger.spaceLoaded(scope)).toBe(true);
+  });
+});
+
+describe('下载从哪里接着读（ADMIN-US-290 阶段 E2：平台的提交交换只收一个已知提交）', { timeout: 120_000 }, () => {
+  const scope = { userId: admin.id, teamId: 'team', appId: 'assets' };
+  /** 记下每次下载送出的分支与已知提交，照常交回内存服务端的页。 */
+  function watched(space: WorkspaceReads, pageSize?: number) {
+    const asked: unknown[] = [];
+    const inner = memoryDownload(space, pageSize);
+    const download: ExchangeDownload = (branch, after) => {
+      asked.push(['taskId' in branch ? branch.taskId : branch.branch, after]);
+      return inner(branch, after);
+    };
+    return { asked, download };
+  }
+  /** 同事新建一条分支、存一个版本并推送，`landed` 时再合并进主干；返回分支头与主干头。 */
+  async function colleague(space: WorkspaceReads, act: ReturnType<typeof memoryCommand>, id: string, landed = true) {
+    const author = await device();
+    await author.prepare(contextOf(id), await task(space, act, id), memoryDownload(space));
+    await create(author, 'AssetCategory', { name: id });
+    await sync(author, contextOf(id), act, id);
+    if (landed) await merge(space, act, id);
+    return { source: space.state.tasks[id].head, head: space.state.head };
+  }
+
+  it('首次载入从头开始（null），逐页以上一页最后一个版本接着读；之后主干从本机主干头、任务分支从云端已确认的头接着读', async () => {
+    const { space, act } = await workspace();
+    const root = space.state.root;
+    const first = (await colleague(space, act, 'a')).head;
+    const second = (await colleague(space, act, 'b')).head;
+    const tasks = await device();
+    const loading = watched(space, 1);
+    await tasks.enterSpace(scope, loading.download);
+    expect(loading.asked).toEqual([
+      ['shared', null],
+      ['shared', root],
+      ['shared', first]
+    ]);
+    await tasks.locate(scope);
+
+    // 首次打开云端已有版本的分支：主干从本机主干头、分支从它的起点（已在本机）接着读
+    const pushed = await colleague(space, act, 't', false);
+    const opening = watched(space);
+    await tasks.prepare(contextOf('t'), space.state.tasks['t'], opening.download);
+    expect(opening.asked).toEqual([
+      ['shared', second],
+      ['t', second]
+    ]);
+    expect(tasks.ledger.read(contextOf('t'))?.remoteHead).toBe(pushed.source);
+
+    // 同事又推送了一个版本：从本机记下的云端已确认的头接着读
+    const author = await device();
+    await author.prepare(contextOf('t'), space.state.tasks['t'], memoryDownload(space));
+    await create(author, 'AssetCategory', { name: '同事的' });
+    await sync(author, contextOf('t'), act, '同事的');
+    const following = watched(space);
+    await tasks.fastForward(contextOf('t'), following.download);
+    expect(following.asked).toEqual([['t', pushed.source]]);
+    expect(tasks.ledger.read(contextOf('t'))?.remoteHead).toBe(space.state.tasks['t'].head);
+
+    // 拉取：主干从本机主干头接着读，几页都落地
+    const third = (await colleague(space, act, 'c')).head;
+    const fourth = (await colleague(space, act, 'd')).head;
+    const pulling = watched(space, 1);
+    const pulled = await tasks.pullMain(contextOf('t'), pulling.download);
+    expect(pulling.asked).toEqual([
+      ['shared', second],
+      ['shared', third]
+    ]);
+    expect(pulled.summary.versions.map(version => version.id)).toEqual([fourth, third]);
+    expect(tasks.ledger.mainHead(scope)).toBe(fourth);
+  });
+
+  it('主干还没有任何合并：已载入过空间的设备从主干的根接着读，不从头再下载', async () => {
+    const { space, act } = await workspace();
+    const tasks = await device();
+    await tasks.enterSpace(scope, memoryDownload(space));
+    const { asked, download } = watched(space);
+    await tasks.prepare(contextOf('t'), await task(space, act, 't'), download);
+    expect(asked).toEqual([
+      ['shared', space.state.root],
+      ['t', space.state.root]
+    ]);
+  });
+
+  it('主干的页带的压缩合并进拉取摘要：各页的压缩合并版本带着合并预览标识，不看位置也认得出是「合并：〈标题〉」（ADMIN-US-275）', async () => {
+    const { space, act } = await workspace();
+    const tasks = await device();
+    await tasks.enterSpace(scope, memoryDownload(space));
+    const position = await tasks.locate(scope);
+    await colleague(space, act, 'a');
+    await colleague(space, act, 'b');
+    const { summary } = await tasks.pullMain(position.context, memoryDownload(space, 1));
+    expect(summary.versions.map(version => version.candidateId)).toEqual(
+      ['b-pr', 'a-pr'].map(id => space.state.prs[id].candidateId)
+    );
+    expect(summary.versions.map(version => version.kind)).toEqual(['normal', 'normal']);
+    expect(summary.versions.map(version => versionLabel(version, []).text)).toEqual(['合并：b', '合并：a']);
+  });
+
+  it('本机主干头不在云端主干的第一父链上：按本机副本需要重新载入拒绝，只问一次、不改从头下载，本机主干头与位置都不变', async () => {
+    const { space } = await workspace();
+    const tasks = await device();
+    await tasks.enterSpace(scope, memoryDownload(space));
+    const position = await tasks.locate(scope);
+    const root = space.state.root;
+    // 云端换成了另一份历史（主干是重建的）：本机的主干头它不认识
+    const { asked, download } = watched((await workspace()).space);
+    await expect(tasks.pullMain(position.context, download)).rejects.toMatchObject({
+      code: 'local-copy',
+      message: '本机副本与云端对不上，需要重新载入',
+      details: { subkind: 'reload', cause: 'ancestry', commitId: root }
+    });
+    expect(asked).toEqual([['shared', root]]);
+    expect(tasks.ledger.mainHead(scope)).toBe(root);
+    expect(await tasks.database!.currentBranch()).toBe(position.branchId);
+    expect((await tasks.database!.tree.listCommits({ limit: 1 })).headCommitId).toBe(root);
+  });
+
+  it('云端已确认的头不在任务分支的第一父链上：跟上云端同样按需要重新载入拒绝，分支与本机记录不变', async () => {
+    const { space, act } = await workspace();
+    const tasks = await device();
+    await tasks.enterSpace(scope, memoryDownload(space));
+    const pushed = await colleague(space, act, 't', false);
+    await tasks.prepare(contextOf('t'), space.state.tasks['t'], memoryDownload(space));
+    const before = tasks.ledger.read(contextOf('t'));
+    // 云端的分支回到了起点：本机已确认的那个版本不在它上面
+    space.state.tasks['t'].head = space.state.tasks['t'].base;
+    const { asked, download } = watched(space);
+    await expect(tasks.fastForward(contextOf('t'), download)).rejects.toMatchObject({
+      code: 'local-copy',
+      details: { subkind: 'reload', cause: 'ancestry', commitId: pushed.source }
+    });
+    expect(asked).toEqual([['t', pushed.source]]);
+    expect(tasks.ledger.read(contextOf('t'))).toEqual(before);
+  });
+
+  it('不是这个团队的可读成员（平台交回空的一页）：首次载入与拉取都按没有操作权限拒绝，不记已载入、主干头不变', async () => {
+    const { space } = await workspace();
+    const { teamId, appId } = scope;
+    const revoked = new CommitDownloads(() => ({
+      download: async () => {
+        throw new TeamCommitError('forbidden', '不是这个团队的可读成员');
+      }
+    }));
+    const denied: ExchangeDownload = (branch, after) => revoked.page({ teamId, appId }, branch, after);
+    const refusal = { code: 'forbidden', message: '当前用户没有操作权限' };
+    const outsider = await device();
+    await expect(outsider.enterSpace(scope, denied)).rejects.toMatchObject(refusal);
+    expect(outsider.ledger.spaceLoaded(scope)).toBe(false);
+    const tasks = await device();
+    await tasks.enterSpace(scope, memoryDownload(space));
+    const position = await tasks.locate(scope);
+    await expect(tasks.pullMain(position.context, denied)).rejects.toMatchObject(refusal);
+    expect(tasks.ledger.mainHead(scope)).toBe(space.state.root);
   });
 });
 
@@ -1439,7 +1599,7 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
     await act(admin, { type: 'pr', id: 'old-pr', taskId: 'old', title: 'old', description: '', target: 'shared' });
     await act(admin, { type: 'pr_state', prId: 'old-pr', status: 'review', expectedRevision: 0 });
     await act(admin, { type: 'candidate', prId: 'old-pr', expectedRevision: 1, resolutions: [] });
-    const legacy = await legacyMerge(space, 'old-pr', admin, crypto.randomUUID());
+    const legacy = await legacyMerge(space, 'old-pr', admin, { now: Date.now(), id: () => crypto.randomUUID() });
     // 升级后：压缩合并
     await other.prepare(contextOf('new'), await task(space, act, 'new'), download);
     await create(other, 'AssetCategory', { name: '压缩合并带来的' });
@@ -1484,10 +1644,10 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
     }
     // 第一页只到第一个合并版本（批次以新头结尾），第二页断网
     let calls = 0;
-    const flaky: ExchangeDownload = async (target, known) => {
+    const flaky: ExchangeDownload = async (target, after) => {
       calls++;
       if (calls > 1) throw new CollaborationError('unavailable', '读取工作台数据失败，请稍后重试');
-      const page = await download(target, known);
+      const page = await download(target, after);
       const cut = page.commits.findIndex(commit => commit.commitId === heads[0]);
       return { head: page.head, more: true, commits: page.commits.slice(0, cut + 1) };
     };
@@ -2116,34 +2276,38 @@ describe('本机副本自检：拉取时的检测点（ADMIN-US-236 步骤一）
     await expect(tasks.locate(scope)).rejects.toMatchObject({ code: 'mirror-dirty', details: { entryCount: 2 } });
   });
 
-  it('主干镜像期间收到本机写入：本轮在下一页之前中止，登记误写', async () => {
+  it('拉取期间的保存留在工作分支上（US-332）：拉取不切到主干镜像，两页都落地，主干镜像上没有本机修改，不起误写', async () => {
     const { download, tasks, branch, heads } = await onBranch(2);
     let calls = 0;
-    const paged: ExchangeDownload = async (target, known) => {
+    const paged: ExchangeDownload = async (target, after) => {
       calls++;
-      const page = await download(target, known);
+      const page = await download(target, after);
       if (calls === 1) {
         const cut = page.commits.findIndex(commit => commit.commitId === heads[0]);
         return { head: page.head, more: true, commits: page.commits.slice(0, cut + 1) };
       }
-      // 第二页下载期间，实体页的一次保存落在了主干镜像上
-      await create(tasks, 'AssetCategory', { name: '切换窗口里的保存' });
+      // 第二页下载期间，实体页的一次保存：库一直停在「调价」上，保存落在它上面
+      await create(tasks, 'AssetCategory', { name: '拉取期间的保存' });
       return page;
     };
-    await expect(tasks.pullMain(branch.context, paged)).rejects.toMatchObject({
-      code: 'local-copy',
-      details: { subkind: 'mirror', cause: 'mirror-write', entryCount: 1 }
-    });
+    const pulled = await tasks.pullMain(branch.context, paged);
     expect(calls).toBe(2);
-    // 第一页已落地、不回退；第二页没导入
-    expect(tasks.ledger.mainHead(scope)).toBe(heads[0]);
-    expect((await tasks.database!.tree.listCommits({ limit: 1 })).headCommitId).toBe(heads[0]);
-    expect(await tasks.database!.currentBranch()).toBe(sharedBranchId);
-    expect(tasks.ledger.pullOrigin(scope)).toBe(branch.branchId);
-    expect((await tasks.database!.tree.status()).entryCount).toBe(1);
+    expect(pulled.summary.versions.map(version => version.id)).toEqual([heads[1], heads[0]]);
+    expect(pulled.view).toMatchObject({ name: '调价', saved: 2, behind: 2 });
+    expect(tasks.ledger.mainHead(scope)).toBe(heads[1]);
+    expect(await tasks.database?.currentBranch()).toBe(branch.branchId);
+    expect(tasks.ledger.pullOrigin(scope)).toBeNull();
+    const summary = await tasks.database?.tree.branchSummary(sharedBranchId);
+    expect(summary?.branches.find(item => item.branchId === sharedBranchId)).toMatchObject({
+      headCommitId: heads[1],
+      entryCount: 0
+    });
+    expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name']).sort()).toEqual(
+      ['我的修改', '拉取期间的保存'].sort()
+    );
   });
 
-  it('向主干镜像导入被拒（前像不符/不能快进/缺父/同标识不同内容/指纹不符）：切回原分支，抛出需要重新载入', async () => {
+  it('向主干镜像导入被拒（前像不符/不能快进/缺父/同标识不同内容/指纹不符）：留在原分支，抛出需要重新载入', async () => {
     const { database, tasks } = await memoryDevice();
     await tasks.enterSpace(scope, async () => ({ head: database.branch().head, more: false, commits: [] }));
     await tasks.locate(scope);
@@ -2162,13 +2326,13 @@ describe('本机副本自检：拉取时的检测点（ADMIN-US-236 步骤一）
       { ok: false, reason: 'fingerprint_mismatch', commitId: record.commitId }
     ] as const;
     for (const rejection of rejections) {
-      vi.spyOn(database.tree, 'importCommits').mockResolvedValueOnce(rejection as never);
+      vi.spyOn(database.tree, 'importCommitsToBranch').mockResolvedValueOnce(rejection as never);
       await expect(tasks.pullMain(branch.context, remote), rejection.reason).rejects.toMatchObject({
         code: 'local-copy',
         message: '本机副本与云端对不上，需要重新载入',
         details: { subkind: 'reload', cause: rejection.reason }
       });
-      // 零写入：主干镜像不动，回到原分支、修改都在，拉取进行中的标记已清
+      // 零写入：主干镜像不动，一直在原分支上、修改都在，没有拉取进行中的标记
       expect(database.branches.get(sharedBranchId)!.head).toBe(root);
       expect(await database.currentBranch()).toBe(branch.branchId);
       expect(await tasks.view(branch.context)).toMatchObject({ name: '调价', saved: 1 });
@@ -2618,7 +2782,7 @@ describe('团队库桩的注入：导入被拒与版本图损坏（ADMIN-US-236�
     return { database, tasks, branch, root, record, remote };
   }
 
-  it('注入一次前像不符（rejectNextImport）：拉取时向主干镜像导入被拒，归需要重新载入；零写入、回到原分支；只拒下一次，再拉取照常落地', async () => {
+  it('注入一次前像不符（rejectNextImport）：拉取时向主干镜像导入被拒，归需要重新载入；零写入、留在原分支；只拒下一次，再拉取照常落地', async () => {
     const { database, tasks, branch, root, record, remote } = await onBranch();
     database.rejectNextImport({
       ok: false,
@@ -2642,9 +2806,9 @@ describe('团队库桩的注入：导入被拒与版本图损坏（ADMIN-US-236�
     expect(tasks.ledger.mainHead(scope)).toBe(record.commitId);
   });
 
-  it('浏览器用例的注入点 mirror-import（ADMIN-US-230 AC#7）：返回平台的拒绝结果时不调用导入，按同一条归类抛需要重新载入、零写入、回到原分支；返回 null 或不是拒绝结果时照常导入', async () => {
+  it('浏览器用例的注入点 mirror-import（ADMIN-US-230 AC#7）：返回平台的拒绝结果时不调用导入，按同一条归类抛需要重新载入、零写入、留在原分支；返回 null 或不是拒绝结果时照常导入', async () => {
     const { database, tasks, branch, root, record, remote } = await onBranch();
-    const imported = vi.spyOn(database.tree, 'importCommits');
+    const imported = vi.spyOn(database.tree, 'importCommitsToBranch');
     let outcome: unknown = { ok: false, reason: 'precondition_mismatch', commitId: 'injected' };
     Reflect.set(globalThis, testPointsKey, { 'mirror-import': () => outcome });
     try {
@@ -2662,6 +2826,115 @@ describe('团队库桩的注入：导入被拒与版本图损坏（ADMIN-US-236�
     } finally {
       Reflect.deleteProperty(globalThis, testPointsKey);
     }
+  });
+
+  it('拉取全程不切换（US-332）：停在分支上时库一直在原分支上、版本导入非激活的主干镜像；停在「主干」位置时只切一次，到从新的本机主干头另建的分支上', async () => {
+    const { database, tasks } = await memoryDevice();
+    await tasks.enterSpace(scope, async () => ({ head: database.branch().head, more: false, commits: [] }));
+    const trunk = await tasks.locate(scope);
+    const root = database.branch().head;
+    const first = exchangeRecordOf(
+      taskCommit({ id: uuidv7(), parent: root, authorId: admin.id, message: '云端一', changes: [] })
+    );
+    database.log.length = 0;
+    const landed = await tasks.pullMain(trunk.context, async () => ({
+      head: first.commitId,
+      more: false,
+      commits: [first]
+    }));
+    // 「主干」位置：不先切到主干镜像，从它的新头另建一条、切过去，删掉旧的
+    expect(database.log.filter(line => /^(switch|branch|remove):/.test(line))).toEqual([
+      `branch:${landed.view.branchId}@${first.commitId}`,
+      `switch:${landed.view.branchId}`,
+      `remove:${trunk.branchId}`
+    ]);
+    expect(landed.view).toMatchObject({ nameSource: 'unnamed', base: first.commitId });
+    // 停在分支上：一次都不切，版本导入主干镜像，分支上的修改原样
+    const branch = await tasks.createLocal(scope, '调价', 'user');
+    database.edit('mine');
+    const second = exchangeRecordOf(
+      taskCommit({ id: uuidv7(), parent: first.commitId, authorId: admin.id, message: '云端二', changes: [] })
+    );
+    database.log.length = 0;
+    const pulled = await tasks.pullMain(branch.context, async () => ({
+      head: second.commitId,
+      more: false,
+      commits: [second]
+    }));
+    expect(database.log.filter(line => line.startsWith('switch:'))).toEqual([]);
+    expect(database.log).toContain(`import:${second.commitId}`);
+    expect(database.branches.get(sharedBranchId)).toMatchObject({ head: second.commitId, entries: [] });
+    expect(await database.currentBranch()).toBe(branch.branchId);
+    expect(pulled.view).toMatchObject({ name: '调价', saved: 1, behind: 1 });
+    expect(pulled.summary.versions.map(version => version.id)).toEqual([second.commitId]);
+  });
+
+  /** 停在「主干」位置（未命名、没有修改）；云端主干上多了一个版本。 */
+  async function onTrunk() {
+    const { database, tasks } = await memoryDevice();
+    await tasks.enterSpace(scope, async () => ({ head: database.branch().head, more: false, commits: [] }));
+    const trunk = await tasks.locate(scope);
+    const root = database.branch().head;
+    const record = exchangeRecordOf(
+      taskCommit({ id: uuidv7(), parent: root, authorId: admin.id, message: '云端', changes: [] })
+    );
+    return { database, tasks, trunk, root, record };
+  }
+
+  it('停在「主干」位置拉取、下载期间保存落在这条未命名分支上（拉取不切换，US-332）：导入之后按此刻重新判定，有修改就不重建、不删分支，记录还在、计入 ↑N，随后照常保存即得名（ADMIN-US-249）', async () => {
+    const { database, tasks, trunk, root, record } = await onTrunk();
+    let saved = false;
+    database.log.length = 0;
+    const pulled = await tasks.pullMain(trunk.context, async () => {
+      // 下载途中：库仍停在这条分支上、可写，本页或另一个标签页的保存照常写进它
+      if (!saved) database.edit('saved-during-pull');
+      saved = true;
+      return { head: record.commitId, more: false, commits: [record] };
+    });
+    expect(database.branches.get(sharedBranchId)!.head).toBe(record.commitId);
+    expect(tasks.ledger.mainHead(scope)).toBe(record.commitId);
+    // 按停在分支上的落地：一次都不切、不建也不删，保存的记录留在原分支上
+    expect(database.log.filter(line => /^(switch|branch|remove):/.test(line))).toEqual([]);
+    expect(await database.currentBranch()).toBe(trunk.branchId);
+    expect(database.branches.get(trunk.branchId)?.entries.map(entry => entry.entityId)).toEqual(['saved-during-pull']);
+    expect(pulled.view).toMatchObject({ branchId: trunk.branchId, base: root, saved: 1 });
+    expect(await tasks.nameOnSave(trunk.context, 'admin')).toMatchObject({
+      name: 'admin的修改',
+      nameSource: 'system',
+      branchId: trunk.branchId,
+      saved: 1
+    });
+  });
+
+  it('停在「主干」位置拉取、重建时保存落进旧分支（建新分支与切过去的间隙里）：删之前核对出旧分支有修改，切回旧分支、删掉新建的空分支，有修改的分支不删', async () => {
+    const { database, tasks, trunk, root, record } = await onTrunk();
+    const create = database.tree.createBranchFromCommit;
+    vi.spyOn(database.tree, 'createBranchFromCommit').mockImplementationOnce(async (...args) => {
+      // 重新判定之后、切到新分支之前：库仍停在旧分支上，另一个标签页的保存还能写进它
+      database.edit('saved-while-branching');
+      return create(...args);
+    });
+    database.log.length = 0;
+    const pulled = await tasks.pullMain(trunk.context, async () => ({
+      head: record.commitId,
+      more: false,
+      commits: [record]
+    }));
+    const moves = database.log.filter(line => /^(switch|branch|remove):/.test(line));
+    const fresh = moves[0].replace(/^branch:/, '').replace(/@.*$/, '');
+    expect(moves).toEqual([
+      `branch:${fresh}@${record.commitId}`,
+      `switch:${fresh}`,
+      `switch:${trunk.branchId}`,
+      `remove:${fresh}`
+    ]);
+    expect(await database.branchIds()).not.toContain(fresh);
+    expect(await database.currentBranch()).toBe(trunk.branchId);
+    expect(database.branches.get(trunk.branchId)?.entries.map(entry => entry.entityId)).toEqual([
+      'saved-while-branching'
+    ]);
+    expect(pulled.view).toMatchObject({ branchId: trunk.branchId, base: root, saved: 1 });
+    expect(tasks.ledger.read(trunk.context)).toMatchObject({ branchId: trunk.branchId, base: root });
   });
 
   it('注入版本图损坏（corrupt）：损坏分支上存版本、放弃与导出都抛平台的 commit_graph_corrupted（带分支与版本），归需要重新载入；读状态与差异、切离照常，切回被拒', async () => {
@@ -3902,7 +4175,7 @@ describe('已合并分支上搬不动的修改：逐项选择后搬到新分支�
     };
   }
   /** 云端的分支、主干头、变更请求与修订号（不发任何命令：都不变）。 */
-  const cloud = (space: MemoryWorkspace) =>
+  const cloud = (space: WorkspaceReads) =>
     structuredClone({
       tasks: space.state.tasks,
       head: space.state.head,

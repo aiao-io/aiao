@@ -30,6 +30,8 @@ vi.mock('@aiao/rx-model-react', () => ({
         {JSON.stringify({ initialFilter: props.initialFilter ?? null, fixedQuery: props.fixedQuery ?? null })}
       </pre>
       <button type='button' data-testid='entity-list-dirty' onClick={() => props.onDirtyChange?.(true)} />
+      {/* 平台列表的外部只读（根 US-542）：只读时在列表顶部显示宿主传入的原因 */}
+      {props.readOnly && <p data-testid='entity-write-blocked'>{props.readOnlyReason}</p>}
     </>
   )
 }));
@@ -116,13 +118,13 @@ describe('工作台路由里的实体页（ADMIN-US-237、ADMIN-US-238 AC#4）',
   it('工作台路由里：授权已知且没有编辑权时常驻只读说明，有编辑权时没有', () => {
     enterWorkbench('viewer', ['read']);
     const { view } = page('/entities/assets/Asset');
-    expect(view.getByTestId('space-entity-readonly').textContent).toBe(
+    expect(view.getByTestId('entity-write-blocked').textContent).toBe(
       i18n.t('space.entityReadonly', { role: i18n.t('collaboration.只读成员') })
     );
 
     cleanup();
     enterWorkbench('editor', ['read', 'edit', 'comment']);
-    expect(page('/entities/assets/Asset').view.queryByTestId('space-entity-readonly')).toBeNull();
+    expect(page('/entities/assets/Asset').view.queryByTestId('entity-write-blocked')).toBeNull();
   });
 
   it('工作台路由里：未保存状态报给协作界面，根元素带 data-unsaved-input；离开页面时报一次 false', async () => {

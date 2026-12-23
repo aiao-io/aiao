@@ -84,7 +84,7 @@ export interface SyncHistoryBridge {
    * 按一次抛错 pull 已落库的部分结算待拉计数。
    *
    * @param token - {@link beginPullableSettlement} 签发的令牌
-   * @param pulled - 抛错前已经真实落库的条数，一条都没落时传 0
+   * @param pulled - 抛错前已经真实落库的记录数（`pulledRecords`），一条都没落时传 0
    *
    * @remarks
    * 令牌必须收回，否则代次永远停在旧值，后续结算全被判成「并发」。
@@ -102,11 +102,11 @@ export interface SyncHistoryBridge {
   reconcilePullableCount(token: number, count: number): boolean;
 
   /**
-   * 远端事件到达时累加待拉计数。
+   * 远端事件到达时按记录累加待拉计数：同一结算窗口里同一事务只计一次（US-226）。
    *
-   * @param count - 本次事件里属于当前激活分支的条数
+   * @param changes - 本次事件里属于当前激活分支的变更
    */
-  incrementPullableCount(count: number): void;
+  incrementPullableRecords(changes: readonly { readonly transactionId?: string | null }[]): void;
 }
 
 /**
@@ -134,9 +134,9 @@ export const createSyncHistoryBridge = (
   settlePull: (token, options, result) =>
     historyManager().settlePullableCount(token, {
       complete: isCompletePull(options, result),
-      pulled: result.pulled
+      pulled: result.pulledRecords
     }),
   settleAbortedPull: (token, pulled) => historyManager().settlePullableCount(token, { complete: false, pulled }),
   reconcilePullableCount: (token, count) => historyManager().reconcilePullableCount(token, count),
-  incrementPullableCount: count => historyManager().incrementPullableCount(count)
+  incrementPullableRecords: changes => historyManager().incrementPullableRecords(changes)
 });

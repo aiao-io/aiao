@@ -5,27 +5,27 @@
 [![npm](https://img.shields.io/npm/v/@aiao/rx)](https://www.npmjs.com/package/@aiao/rx)
 [![codecov](https://codecov.io/gh/aiao-io/aiao/graph/badge.svg?token=VJW8U2PNBG)](https://codecov.io/gh/aiao-io/aiao)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Docs](https://img.shields.io/badge/docs-rx.aiao.io-0ea5e9)](https://rx.aiao.io/en/)
+[![Docs](https://img.shields.io/badge/docs-docs.aiao.io-0ea5e9)](https://docs.aiao.io/en/)
 
 </div>
 
-This project is a TypeScript data layer for local-first applications. It combines SQL storage, reactive queries, entity management, and Angular, React, and Vue integrations. The current published baseline is `v0.0.28`, and the project is still evolving in the 0.x series. See the [release plan](requirements/release-plan.md) for the published scope and the next migration release.
+This project is a TypeScript data layer for local-first applications. It combines SQL storage, reactive queries, entity management, and Angular, React, and Vue integrations. The current published baseline is `v0.0.30`, and the project is still evolving in the 0.x series. See the [release plan](requirements/release-plan.md) for the published scope and the next release.
 
 - Define entities with decorators and generate type-safe repositories and query APIs.
 - Use one model declaration for database schemas, TypeScript types, and reactive data flows.
 - Run SQLite directly in the browser to build offline-first applications with app-like behavior.
 
-> The capability summary follows the current `main` branch. Admin, I18n, Board, and P2P packages are not yet part of the npm release set. Run examples from this workspace and check the [compatibility matrix](https://rx.aiao.io/en/docs/compatibility) before consuming published packages.
+> The capability summary follows the current `main` branch. The team collaboration plugin (`@aiao/rx-plugin-team` and its three framework bindings) and the server packages (`@aiao/supabase-jwt`, `@aiao/supabase-dev`, `@aiao/supabase-sql`, `@aiao/error-reporting`) are not yet published to npm. Run examples from this workspace and check the [compatibility matrix](https://docs.aiao.io/en/docs/compatibility) before consuming published packages.
 
 Chinese readers can use the [简体中文 README](README.zh-CN.md).
 
 ## Demo
 
-| Framework | URL                                                        |
-| --------- | ---------------------------------------------------------- |
-| Angular   | [rx.aiao.io/demo/angular](https://rx.aiao.io/demo/angular) |
-| React     | [rx.aiao.io/demo/react](https://rx.aiao.io/demo/react)     |
-| Vue       | [rx.aiao.io/demo/vue](https://rx.aiao.io/demo/vue)         |
+| Framework | URL                                                            |
+| --------- | -------------------------------------------------------------- |
+| Angular   | [docs.aiao.io/demo/angular](https://docs.aiao.io/demo/angular) |
+| React     | [docs.aiao.io/demo/react](https://docs.aiao.io/demo/react)     |
+| Vue       | [docs.aiao.io/demo/vue](https://docs.aiao.io/demo/vue)         |
 
 ## What problem does AiaoRX solve?
 
@@ -59,7 +59,7 @@ Related projects include [Jazz](https://jazz.tools/), [LiveStore](https://github
 | Hosts            | Browser, Node.js 26+, Electron, and Tauri                                         |
 
 > [!NOTE]
-> The API is still evolving. Pin versions before production use and follow the [migration guide](https://rx.aiao.io/en/docs/migration/). The status overview tracks progress ([145/192 delivered](requirements/status-overview.md)).
+> The API is still evolving. Pin versions before production use and follow the [migration guide](https://docs.aiao.io/en/docs/migration/). The status overview tracks progress ([181/200 delivered](requirements/status-overview.md)).
 
 Support and feedback are welcome. Use the [bug report](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml), [feature request](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml), or [question form](https://github.com/aiao-io/aiao/issues/new?template=question.yml).
 
@@ -104,7 +104,7 @@ const database = new AiaoRx({
 });
 ```
 
-The [Getting Started documentation](https://rx.aiao.io/en/docs/getting-started/) contains the complete setup for adapters, repositories, and framework bindings.
+The [Getting Started documentation](https://docs.aiao.io/en/docs/getting-started/) contains the complete setup for adapters, repositories, and framework bindings.
 
 ## Workspace development
 
@@ -160,7 +160,7 @@ The project is working toward a stable 1.0 release. Current work focuses on publ
 - [Status overview](requirements/status-overview.md)
 - [Roadmap](requirements/roadmap.md)
 - [Release plan](requirements/release-plan.md)
-- [Compatibility matrix](https://rx.aiao.io/en/docs/compatibility)
+- [Compatibility matrix](https://docs.aiao.io/en/docs/compatibility)
 - [English support plan](requirements/english-support-plan.md)
 
 ## Applications

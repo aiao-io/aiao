@@ -1,3 +1,4 @@
+import type { TeamSquashMerge } from '@aiao/rx-plugin-team';
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { recordListSearch } from './record-filter.js';
 import { isWorkbenchPath, workbenchPath } from './space-directory.js';
@@ -9,17 +10,19 @@ import { isWorkbenchPath, workbenchPath } from './space-directory.js';
 
 /**
  * 一个拉取到的主干版本：都是合并进主干的版本——升级前的双父 `merge` 版本，或压缩合并写下的单父 `normal` 版本（ADMIN-US-275）；
- * 交换记录不带合并预览标识，按位置认（界面经 `trunkVersionLabel()` 呈现）。
+ * 交换记录不带合并预览标识，压缩合并版本的由下载的那一页带上（`candidateId`），界面经 `versionLabel()` 呈现。
  */
 export interface PulledVersion {
   readonly id: string;
   /** 第一父 */
   readonly parentId: string | null;
   readonly kind: CommitExchangeRecord['kind'];
-  /** 服务端写下的说明，原样（合并版本带服务端固定的英文前缀，界面经 `trunkVersionLabel()` 呈现） */
+  /** 服务端写下的说明，原样（合并版本带服务端固定的英文前缀，界面经 `versionLabel()` 呈现） */
   readonly message: string;
   readonly authorId: string | null;
   readonly createdAt: number;
+  /** 依据的合并预览（ADMIN-US-275），下载的页给出时才有：压缩合并版本据它认出，升级前的双父合并版本按种类认、不靠它 */
+  readonly candidateId?: string;
 }
 
 /** 一次拉取的摘要。 */
@@ -39,9 +42,15 @@ export interface PullSummary {
  * @param commits - 本次导入的交换记录（本机主干头之后的全部版本；升级前的合并版本会带进被合并的分支版本，压缩合并不带）
  * @param head - 落地后的本机主干头
  * @param before - 拉取前的本机主干头
+ * @param squashes - 下载的各页带的压缩合并（主干版本与它的合并预览）
  * @returns 摘要；两个头相同时为空
  */
-export function summarizePull(commits: readonly CommitExchangeRecord[], head: string, before: string): PullSummary {
+export function summarizePull(
+  commits: readonly CommitExchangeRecord[],
+  head: string,
+  before: string,
+  squashes: readonly TeamSquashMerge[] = []
+): PullSummary {
   const byId = new Map(commits.map(commit => [commit.commitId, commit]));
   const chain: CommitExchangeRecord[] = [];
   for (let id: string | undefined = head; id && id !== before; id = byId.get(id)?.parentIds[0]) {
@@ -69,7 +78,9 @@ export function summarizePull(commits: readonly CommitExchangeRecord[], head: st
     if (kind === 'added' || kind === 'modified')
       updated.set(record.entity, [...(updated.get(record.entity) ?? []), record.id]);
   }
-  return { versions: chain.map(pulledVersion), added, modified, removed, updated };
+  const candidates = new Map(squashes.map(squash => [squash.commitId, squash.candidateId]));
+  const versions = chain.map(commit => pulledVersion(commit, candidates.get(commit.commitId)));
+  return { versions, added, modified, removed, updated };
 }
 
 /**
@@ -96,11 +107,12 @@ function changeKind(first: string, last: string): 'added' | 'modified' | 'remove
   return last === 'delete' ? 'removed' : 'modified';
 }
 
-const pulledVersion = (commit: CommitExchangeRecord): PulledVersion => ({
+const pulledVersion = (commit: CommitExchangeRecord, candidateId: string | undefined): PulledVersion => ({
   id: commit.commitId,
   parentId: commit.parentIds[0] ?? null,
   kind: commit.kind,
   message: commit.message,
   authorId: commit.authorId,
-  createdAt: new Date(commit.createdAt).getTime()
+  createdAt: new Date(commit.createdAt).getTime(),
+  ...(candidateId !== undefined && { candidateId })
 });

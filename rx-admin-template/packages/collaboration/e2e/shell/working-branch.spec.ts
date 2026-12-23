@@ -13,6 +13,7 @@ import {
   expectList,
   expectUnpushed,
   insertCategory,
+  isCollaborationWrite,
   login,
   mergedElsewhere,
   openBranch,
@@ -38,11 +39,11 @@ const branchText = (name: string, ...parts: string[]) => [t('分支：{v0}', { v
 /** 系统给第一次保存起的分支名：「<邮箱 @ 之前>的修改」。 */
 const autoName = (email: string) => t('{v0}的修改', { v0: email.split('@')[0]! });
 
-/** 记下页面发往命令入口的请求（只看 POST）。 */
+/** 记下页面发出的命令。 */
 function commandLog(page: Page) {
   const sent: string[] = [];
   page.on('request', (request: Request) => {
-    if (request.method() === 'POST' && request.url().includes('/commands')) sent.push(request.url());
+    if (isCollaborationWrite(request)) sent.push(request.url());
   });
   return sent;
 }

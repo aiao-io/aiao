@@ -8,6 +8,7 @@ import {
   act,
   api,
   bilingual,
+  commandRoutes,
   createRecord,
   createTask,
   editor,
@@ -18,9 +19,11 @@ import {
   fillField,
   login,
   loseReceipts,
+  memberCommandOf,
   openPr,
   openView,
   pushRound,
+  receiptRoutes,
   rows,
   scope,
   secondTab,
@@ -73,8 +76,6 @@ const uncertainItems = (page: Page) =>
   );
 /** 侧栏「我的修改」入口上的需要处理数。 */
 const attentionCount = (page: Page) => page.getByTestId('space-my-changes').first().getByTestId('sync-attention-count');
-/** 发往协作命令入口的请求。 */
-const commandRoute = '**/collaboration-api/workspaces/*/*/commands';
 
 /** 经账号菜单点「退出工作台」：菜单没展开时先展开（被拦下后菜单保持展开）。 */
 async function chooseLeave(page: Page) {
@@ -170,14 +171,14 @@ async function unsavedForm(page: Page) {
     .click();
   await fillField(page, '分类名', '还没保存');
 }
-/** 记下这个浏览器上下文发出的退出命令的幂等键（拦截与否都记）。 */
+/**
+ * 记下这个浏览器上下文发出的退出请求（拦截与否都记）：阶段 M 起退出是平台的 `rx_team_leave` RPC（ADMIN-US-290），没有幂等键，
+ * 每个请求记一项请求地址。
+ */
 function leaveOperations(context: BrowserContext): () => string[] {
   const seen: string[] = [];
   context.on('request', request => {
-    if (request.method() !== 'POST' || !/\/collaboration-api\/workspaces\/[^/]+\/[^/]+\/commands$/.test(request.url()))
-      return;
-    const body = request.postDataJSON() as { type?: unknown; operationId?: unknown } | null;
-    if (body?.type === 'leave' && typeof body.operationId === 'string') seen.push(body.operationId);
+    if (request.method() === 'POST' && memberCommandOf(request.url()) === 'leave') seen.push(request.url());
   });
   return () => [...seen];
 }
@@ -426,17 +427,17 @@ test('退出之前先按原幂等键核对待确认请求（AC#4）：已被接�
   // 服务端没有收到的推送：请求在发出之前断开
   await createTask(page, '没送到');
   await createRecord(page, '资产分类', { 分类名: '没送到的' });
-  await page.route(commandRoute, route => route.abort('internetdisconnected'));
+  await page.route(commandRoutes, route => route.abort('internetdisconnected'));
   await pushRound(page);
-  await page.unroute(commandRoute);
+  await page.unroute(commandRoutes);
   // 没有送达的评论
   await openPr(page, new RegExp(`^${requestId} · `));
   await page.getByLabel(t('新评论'), { exact: true }).fill('退出前的评论');
-  await page.route(commandRoute, route => route.abort('internetdisconnected'));
+  await page.route(commandRoutes, route => route.abort('internetdisconnected'));
   await page.getByRole('button', { name: t('发表评论'), exact: true }).click();
   // 评论连同自动重发都断开之后记下待确认记录：侧栏的需要处理数到 3 再离开这一页
   await expect(attentionCount(page)).toHaveAttribute('data-count', '3', { timeout: 30_000 });
-  await page.unroute(commandRoute);
+  await page.unroute(commandRoutes);
   await page.getByLabel(t('新评论'), { exact: true }).fill('');
   await openView(page, '我的修改');
   await expect(uncertainItems(page)).toHaveCount(3);
@@ -454,14 +455,14 @@ test('退出之前先按原幂等键核对待确认请求（AC#4）：已被接�
   await expect(confirmBox(page)).toHaveCount(0);
   await expect(uncertainItems(page)).toHaveCount(2);
   // 核对回执时断网：拦下，写明先联网确认这 2 条的结果，不发出退出
-  await page.context().route(/\/admin_receipts\?/, route => route.abort('internetdisconnected'));
+  await page.context().route(receiptRoutes, route => route.abort('internetdisconnected'));
   await chooseLeave(page);
   await expect(page.getByTestId('account-menu')).toContainText(
     t('有 {v0} 条发往云端的请求核对不出结果：先联网确认这几条的结果，再退出工作台', { v0: 2 }),
     { timeout: 20_000 }
   );
   await expect(confirmBox(page)).toHaveCount(0);
-  await page.context().unroute(/\/admin_receipts\?/);
+  await page.context().unroute(receiptRoutes);
   expect(leaves()).toEqual([]);
   expect((await state(page, fixture, fixture.workbench)).audit.map(event => event.action)).not.toContain('leave');
 });
@@ -593,14 +594,14 @@ test(
   }
 );
 
-test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读不到自己即按已退出处理，与 AC#2 相同；请求没到服务端、仍是成员时写明结果未确认并给出「重试」，重试复用原幂等键', async ({
+test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读不到自己即按已退出处理，与 AC#2 相同；请求没到服务端、仍是成员时写明结果未确认并给出「重试」，重试之后只记下一次退出', async ({
   page,
   browser,
   baseURL
 }) => {
   test.slow();
   const fixture = await roleFixture(page.request, 0, 'none');
-  const { editor: leaver, viewer } = fixture.accounts;
+  const { admin, editor: leaver, viewer } = fixture.accounts;
   // 仍是成员：命令入口连续 4 次 503（请求没到服务端），之后重试成功
   await login(page, leaver);
   await enterWorkbench(page);
@@ -614,8 +615,8 @@ test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读�
   expect((await ledger(page, fixture)).members.map(member => member.id)).toContain(leaver.id);
   await submitOf(page).click();
   await expectLeft(page, 0);
+  // 平台的退出命令没有幂等键（ADMIN-US-290 阶段 M）：重试发出了不止一个退出请求（这一半的前 4 个被拦下，没到服务端）
   expect(leaves().length).toBeGreaterThan(1);
-  expect(new Set(leaves()).size).toBe(1);
   // 已退出：请求送到服务端、响应在路上断掉；退出时不预读回执
   const other = await accountContext(browser, baseURL, viewer);
   await enterWorkbench(other.page);
@@ -623,11 +624,23 @@ test('退出的响应丢失（AC#8）：不预读回执，重读成员投影读�
   await expect(confirmBox(other.page)).toBeVisible();
   const receipts: string[] = [];
   other.page.on('request', request => {
-    if (/\/admin_receipts\?/.test(request.url())) receipts.push(request.url());
+    if (receiptRoutes.test(request.url())) receipts.push(request.url());
   });
-  await loseReceipts(other.context, 4);
+  const otherLeaves = leaveOperations(other.context);
+  // 丢掉的应答数与客户端自动重发的次数相同（命令入口的重试策略，共 4 次）：每一次都送到了服务端，应答都在路上断掉
+  const lost = 4;
+  await loseReceipts(other.context, lost);
   await submitOf(other.page).click();
   await expectLeft(other.page, 0);
   expect(receipts).toEqual([]);
+  // 第一次已经退出（撤权的广播先把页面带到无权访问页），客户端仍按没有收到应答重发到用完：这些重复的退出请求都到了服务端，
+  // 「不重复执行」由状态守着，审计里两人各恰好一条退出
+  await expect.poll(() => otherLeaves().length, { timeout: 30_000 }).toBeGreaterThanOrEqual(lost);
   await other.context.close();
+  const host = await accountContext(browser, baseURL, admin);
+  await enterWorkbench(host.page);
+  const audit = (await state(host.page, fixture, fixture.workbench)).audit;
+  expect(audit.filter(event => event.action === 'leave' && event.actorId === viewer.id)).toHaveLength(1);
+  expect(audit.filter(event => event.action === 'leave' && event.actorId === leaver.id)).toHaveLength(1);
+  await host.context.close();
 });

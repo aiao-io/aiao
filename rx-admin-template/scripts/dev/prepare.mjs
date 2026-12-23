@@ -6,7 +6,8 @@
  *    （`pnpm nx run rx-admin-template:local-down -- --volumes`，或开发导航的「重置数据」）；
  * 3. 按稳定键初始化一个工作台（D-25：一个部署一个工作台；已有即返回），初始管理员是本地栈的初始管理员，主干保护为可信初始化的
  *    默认档「需要审核」（一个审核阶段）；两种进入主干的流程靠切换主干保护覆盖（ADMIN-US-237、ADMIN-US-243）；
- * 4. 其余测试账号在 Auth 里备好（邮箱已验证），不是有效成员的经邀请与接受邀请加入工作台。
+ * 4. 其余测试账号在 Auth 里备好（邮箱已验证），不是有效成员的经邀请与接受邀请加入工作台（平台的成员与邀请 RPC，以账号本人的身份调用，
+ *    ADMIN-US-290 阶段 M）。
  * 开发导航使用 `--reset-data` 重新创建本地栈的数据卷，再执行同一套初始化。
  */
 import { readFile } from 'node:fs/promises';
@@ -17,7 +18,13 @@ import { queryDocker } from '../../deploy/scripts/lib/docker.mjs';
 import { loadEnv, ownerDatabaseUrl } from '../../deploy/scripts/lib/env.mjs';
 import { deployedWorkspace, productRoot, schemaFile, stackFile } from '../../deploy/scripts/lib/paths.mjs';
 import { request, run, waitFor } from '../../deploy/scripts/lib/process.mjs';
-import { developmentAccounts, ensureAuthUsers, ensureMemberships, memberAccounts } from './accounts.mjs';
+import {
+  developmentAccounts,
+  ensureAuthUsers,
+  ensureMemberships,
+  memberAccounts,
+  sqlTeamMembers
+} from './accounts.mjs';
 import { stack } from './services.mjs';
 
 /** 本地开发的工作台（D-25：一个部署一个工作台）：发布预演的团队，主干保护为需要审核，五个测试账号都是它的有效成员。 */
@@ -155,14 +162,14 @@ async function main(resetData) {
         return repository().initialize({ ...input, schema });
       },
       ensureAuthUsers,
+      // 成员是团队级的（ADMIN-US-290 阶段 M）：读平台的成员表
       activeMembers: async workspace => {
-        const { rows } = await database().query(
-          'SELECT user_id FROM admin_private.memberships WHERE team_id = $1 AND app_id = $2 AND active',
-          [workspace.teamId, workspace.appId]
-        );
+        const { rows } = await database().query('SELECT user_id FROM rx_team.members WHERE team_id = $1 AND active', [
+          workspace.teamId
+        ]);
         return new Set(rows.map(row => row.user_id));
       },
-      ensureMemberships: input => ensureMemberships({ ...input, repository: repository() })
+      ensureMemberships: input => ensureMemberships({ ...input, teamMembers: sqlTeamMembers(database()) })
     });
     console.info(`安装集核对通过，产品迁移已执行：${migrations.join('、')}`);
     for (const space of developmentSpaces)

@@ -223,6 +223,8 @@ export function useBoard(rx: AiaoRx, options?: UseBoardOptions): UseBoardReturn 
   const defaultStorageRef = useRef<UseBoardStorage | null>(null);
   const storage = options?.storage ?? (defaultStorageRef.current ??= defaultStorage());
   const storageRef = useRef(storage);
+  /** 本地记录的那块板当时不在列表里、选中的是第一块：它之后出现就换过去（见板列表的订阅） */
+  const fellBackRef = useRef(false);
   storageRef.current = storage;
 
   const [boards, setBoards] = useState<readonly Board[]>([]);
@@ -336,9 +338,12 @@ export function useBoard(rx: AiaoRx, options?: UseBoardOptions): UseBoardReturn 
     subs.add(
       boards$.subscribe(list => {
         const selected = boardId$.value;
-        if (list.some(board => board.id === selected)) return;
-        const target = list.find(board => board.id === storageRef.current.get(LAST_BOARD_KEY)) ?? list[0];
-        const next = target?.id ?? null;
+        const stored = storageRef.current.get(LAST_BOARD_KEY);
+        const remembered = list.find(board => board.id === stored);
+        // 首个快照可能早于记下的那块板的写入：当时落到了第一块（fellBack），它一出现就换过去；用户自己选过就不再换
+        if (list.some(board => board.id === selected) && !(fellBackRef.current && remembered)) return;
+        const next = (remembered ?? list[0])?.id ?? null;
+        fellBackRef.current = remembered === undefined && stored !== null;
         if (next === selected) return;
         boardId$.next(next);
         setCurrentBoardId(next);
@@ -350,6 +355,7 @@ export function useBoard(rx: AiaoRx, options?: UseBoardOptions): UseBoardReturn 
   }, [readAttempt, rx, services, boardId$, restoring$]);
 
   const selectBoard = (boardId: UUID): void => {
+    fellBackRef.current = false;
     storageRef.current.set(LAST_BOARD_KEY, boardId);
     boardId$.next(boardId);
     setCurrentBoardId(boardId);

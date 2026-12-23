@@ -74,6 +74,8 @@ capabilities: [rx:US-033]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
+ADMIN-US-290 阶段 C 修订：主干记录搬进平台的 `rx_team.records`，目录的两个触发器挂在它上面，标识的跨工作台唯一改由 `admin_private.catalog_item_ids` 守着。阶段 C 从空库重建（D-31、D-42 第 4 项），AC#16 的存量核对随之删掉：迁移不再核对阶段 C 之前的存量（`catalog-publish.integration.spec.ts`，见 [ADMIN-US-290](ADMIN-US-290-collaboration-on-platform-team.md) 阶段 C 的 S6）。
+
 验收证据（分支 `claude/rx-admin-template-features-43826c`，代码截至提交 `8458ed322`）：
 
 - 实现：三端注册商品实体 `catalog/CatalogItem`（各端 `src/app/entities/catalog-entities.ts`，三端逐字相同），数据模式编号提高到 3，清单与指纹表 [`collaboration-schema.json`](../../../schema/collaboration-schema.json)、[`collaboration-schema.lock.json`](../../../schema/collaboration-schema.lock.json) 已重新生成。迁移 [`202612130282_public_catalog.sql`](../../../supabase/migrations/202612130282_public_catalog.sql) 已登记进 [`deploy/migrations.json`](../../../deploy/migrations.json)，内容是公开投影 `public.published_catalog_items`、BEFORE 触发器 `check_catalog_item`、部分唯一索引 `shared_records_catalog_item_id`、AFTER 触发器 `publish_catalog_item`（含售价放不进投影时的拒绝）与按差集修复；清单里的回滚是一段可执行的 SQL，连同日志登记一起删。仓储 [`repository.ts`](../../../packages/collaboration/src/server/repository.ts) 把发布拒绝转成可读的合并失败。手册见[部署手册「商品与公开投影」](../../../deploy/README.md#商品与公开投影admin-us-282)。
@@ -121,7 +123,7 @@ capabilities: [rx:US-033]
 - 修复不能照原型的写法。原型每次执行都清空投影再经触发器重建，投影本来一致时也会把每一行先删后插、各写一条日志。迁移幂等的要求是第二次执行不产生变更（[ADMIN-US-217](ADMIN-US-217-production-deployment-operations.md) AC#1），这种写法不合格；访客的本机库也会在每次迁移之后把全部公开商品重新拉一遍。落地时按差集修复：只增删改与主干不一致的行。AC#10 把关。
 - 记录标识：工作台实体的记录标识由客户端生成，投影以它为主键。一个部署只有一个工作台（契约 C12），跨工作台同标识的约束防的是遗留的多余工作区与它撞标识：部署方清理遗留工作区之后，「第一个工作区」可能换成另一个，届时它的商品进投影。
 - 发布范围：只发布部署的那一个工作台的商品，即按团队标识与应用标识排序的第一个工作区，与客户端进入的是同一个（契约 C12）。遗留的其他工作区不清理时，它们的公开商品若也发布，用户就买得到，订单却落进没有任何管理端会打开的工作区（[ADMIN-US-286](ADMIN-US-286-storefront-checkout-my-orders.md)），购物车里还会混着两个工作区的商品。触发器与按差集的修复都按这个范围；部署方清理遗留工作区之后，下一次发布的迁移按新的范围修复投影。按推荐写成，登记在[实施计划](../../plans/mixed-write-tasks.md#按推荐写成待确认)第 28 项，待确认。AC#17 把关。
-- 一种相等规则。主干记录表的主键是工作台内的文本（[`shared_records`](../../../supabase/migrations/202611170001_commit_store.sql)），投影的主键是 `uuid`。原型的校验大小写都收，用原文查重、转成 `uuid` 写投影，删除时再把 `uuid` 转回文本去比原文：大小写不同的两条主干记录会落到投影的同一行，互相覆盖、互相删除；大写标识的商品删除时比不中，投影留下一行已经不在主干上的公开商品。落地只收规范的小写 UUID（规范写法转成 `uuid` 再转回文本与原文逐字相同），投影的增删一律按 `uuid` 比较。AC#5、AC#7 把关。
+- 一种相等规则。主干记录表的主键是工作台内的文本（`shared_records`（ADMIN-US-290 阶段 C 起是平台的 `rx_team.records`）），投影的主键是 `uuid`。原型的校验大小写都收，用原文查重、转成 `uuid` 写投影，删除时再把 `uuid` 转回文本去比原文：大小写不同的两条主干记录会落到投影的同一行，互相覆盖、互相删除；大写标识的商品删除时比不中，投影留下一行已经不在主干上的公开商品。落地只收规范的小写 UUID（规范写法转成 `uuid` 再转回文本与原文逐字相同），投影的增删一律按 `uuid` 比较。AC#5、AC#7 把关。
 - 跨工作台唯一靠约束，不靠查询。原型在触发器里先查别的工作台有没有同一标识、再写，两个并发的合并互相看不到对方未提交的行，都能通过；后提交的一方随后覆盖或删掉对方在投影里的行。落地在主干记录表上对商品建跨工作台的唯一约束（部分唯一索引），后到的一方等先到的提交之后以唯一冲突失败，合并整体回滚；触发器里的查询只留作给出可读原因。约束对内部商品同样生效，否则内部商品之后改成公开时仍会撞上。AC#15 把关；建约束之前存量有冲突时迁移失败并报告（AC#16），不替部署方改标识。
 - 只在公开字段变化时写投影。合并对改动过的主干记录是覆盖写，公开商品只改成本价时发布触发器照样触发。原型无条件更新投影；投影登记了同步，平台的时间戳触发器会改 `updatedAt`，同步触发器据此写一条 `public` 分区的更新日志并广播，一次内部改动就成了对外可见的更新事件，这次合并也因此与订单推送排队。落地时名称、分类、售价都没变就不写投影。AC#9 把关。
 - 撤下的边界。平台的分区日志在删除时[保留记录标识](../../../../docker/sql/02-rx-sync-functions.sql)，同步过的副本靠这条移除事件删掉本机的行，所以公开过的商品撤下之后，对外仍看得出「这个标识公开过、已撤下」，看不出内容，也分不出是改为内部还是删除。不承诺连这条痕迹都消失：没有它，已经同步过的访客副本永远留着这一行。离线的访客在下一次成功同步之前仍看得到撤下之前的内容，归 [ADMIN-US-283](ADMIN-US-283-visitor-public-catalog-page.md) AC#6。按推荐写成，登记在[实施计划](../../plans/mixed-write-tasks.md#按推荐写成待确认)第 10 项，待确认。AC#12 把关。

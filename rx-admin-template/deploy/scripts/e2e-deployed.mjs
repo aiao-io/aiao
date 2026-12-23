@@ -118,7 +118,6 @@ async function main() {
       ADMIN_E2E_ANON_KEY: target.anonKey,
       ADMIN_E2E_SERVICE_KEY: target.serviceKey,
       ADMIN_E2E_OWNER_DATABASE_URL: target.ownerDatabaseUrl,
-      ADMIN_E2E_COMMANDS_URL: target.functionUrl,
       ADMIN_E2E_FIXTURES_PORT: String(ports.fixtures),
       ADMIN_E2E_WEB_URLS: frameworks.map(name => local.web[name]).join(','),
       ADMIN_E2E_MAIL_URL: otpSeconds ? local.mailUrl : '',

@@ -78,7 +78,10 @@ export interface RepositorySyncStatus {
   pushableCount: number;
 
   /**
-   * 可供拉取的变更数量
+   * 可供拉取的记录数：一个事务一条，不在事务里的变更各一条（US-226）
+   *
+   * @remarks
+   * 远端声明了按记录计数（Supabase 的 `rx_server_protocol()` 里有 `pullRecordCount`）时按记录数；旧服务端照旧按行数。
    */
   pullableCount: number;
 }

@@ -26,17 +26,23 @@ export function cloneStructured<T>(value: T, seen = new WeakMap<object, unknown>
     return copy as T;
   }
   const copy: Record<string, unknown> = {};
+  // 先登记再递归：子值引用回本对象时拿到的就是这份副本
   seen.set(object, copy);
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    // 按自有数据属性定义：`copy[key] = …` 遇到 JSON 的 `__proto__` 键会走继承的 setter，键丢失、原型被换掉
-    Object.defineProperty(copy, key, {
-      value: cloneStructured(item, seen),
-      writable: true,
-      enumerable: true,
-      configurable: true
-    });
-  }
+  // 键名可能来自地址栏等外部输入：不逐个按键名写属性（`copy[key] = …` 遇到 JSON 的 `__proto__` 键会走继承的 setter，
+  // 键丢失、原型被换掉），而是由 Object.fromEntries 建描述符表、Object.defineProperties 一次定义成自有数据属性
+  const descriptors: PropertyDescriptorMap = Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+      key,
+      dataProperty(cloneStructured(item, seen))
+    ])
+  );
+  Object.defineProperties(copy, descriptors);
   return copy as T;
+}
+
+/** 可写、可枚举、可配置的自有数据属性描述符，与普通赋值得到的属性一致。 */
+function dataProperty(value: unknown): PropertyDescriptor {
+  return { value, writable: true, enumerable: true, configurable: true };
 }
 
 function structuralEqualInternal(a: unknown, b: unknown, seen: WeakMap<object, WeakSet<object>>): boolean {

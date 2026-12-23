@@ -14,9 +14,9 @@
  *    `status` 落在五态之内，`epic` 指向存在的 epic 文件；
  * 2. `status-overview.md` 的状态汇总表、「进行中（N 条）」/「待评审（N 条）」标题、
  *    按 Epic 索引里每条 story 前的状态符号，全部等于 YAML 推导值；每条 story 都在索引里；
- * 3. epic 数字编号唯一、文件名与 frontmatter id 一致；`status` 与归属它的故事一致：`Done` 的 epic 不得持有 In Progress / Backlog 故事，
- *    `Backlog` 的 epic 不得持有已开工故事；`In Progress` 不作约束（epic-005 全绿但发布门禁未审计，
- *    epic-007 只有一条故事却还有无主目标，都是有意的）；
+ * 3. epic 数字编号唯一、文件名与 frontmatter id 一致；`status` 与归属它的故事一致：`Done` 的 epic 不得持有 In Progress / Backlog 故事
+ *    （立项池里的 Backlog 除外，见第 12 条），`Backlog` 的 epic 不得持有已开工故事；`In Progress` 不作约束
+ *    （故事全绿但发布门禁未审计、还有无主目标，都可以有意留着）；
  * 4. `README.md` 的「N/M 已交付」等于 Done / 合计；
  * 5. `requirements/**\/*.md` 里的相对链接都能解析到文件；指向源码的 `#L<n>` 行号锚点不得超过文件行数——
  *    CONVENTIONS 说「锚点失效的真实代价不是链接坏了，是读者停止复验」；
@@ -33,6 +33,12 @@
  *     表格行都长在表格里（行前多一个空行就会掉出表格，渲染成一串竖线）；
  * 11. 全部需求根下，故事验收证据区里的日期与裸测试计数只减不增：存量按故事编号记在
  *     `requirements-evidence-baseline.json`，新故事必须为零；带 frontmatter 的故事必须有 `id` 且编号不重复。
+ * 12. 立项池由 frontmatter 的 `admission: pending` 决定：只能用于 Backlog，与 `roadmap.md`「立项池」一节的首列逐条对应；
+ *     池里的故事还没获准，不挡所属 epic 标 `Done`。
+ * 13. 已经做完的不留在「还在做」的视图里：epic「目标」里未勾选的一项所链接的故事全部 Done（写明「尚无故事认领」的除外）、
+ *     `roadmap.md`「未完成需求全景」的表格行里出现 Done 故事、README「实现与验收中的范围」一行点名的故事全部 Done，都阻断。
+ * 14. 归档（`requirements/archive/`）的故事不计入统计，但撤回要有据可查：编号不得仍在 `stories/`，归档说明链接所属 epic，
+ *     那份 epic 的正文点名它。
  *
  * 第 9 条只生成根 `requirements/` 的视图；应用与产品目录的派生视图仍是手写的，由它们各自的门禁核对。
  *
@@ -71,6 +77,15 @@ export const SUMMARY_ROWS = [
 ];
 
 export const REQUIRED_FRONTMATTER = ['id', 'title', 'status', 'priority', 'epic', 'created', 'updated', 'tags'];
+
+/**
+ * story frontmatter `admission` 的唯一取值：故事留在立项池，等 owner 准入。
+ *
+ * @remarks
+ * 「价值待证」只写在正文里时，机器分不出「已授权、排着队的 Backlog」与「还没获准的候选」：后者会把所属 epic
+ * 永远钉在 In Progress，也没有人核对它是否真的列在 roadmap 的立项池里。已准入的故事不写这个字段。
+ */
+export const ADMISSION_PENDING = 'pending';
 
 /**
  * CONVENTIONS「过程留档的去向」点名的叙述词。命中只告警。
@@ -173,6 +188,58 @@ export async function collectStories(root) {
 }
 
 /**
+ * 读取归档故事（`requirements/archive/<domain>/`）。目录不存在即没有归档。
+ *
+ * @remarks
+ * 归档的是经 owner 决定撤回的故事：保留编号、正文与当时的验证记录，不计入状态统计，
+ * 也不参与排期与 AC 校验。撤回本身由 {@link checkArchived} 核对。
+ *
+ * @param {string} root 仓库根
+ */
+export async function collectArchived(root) {
+  const archiveDir = path.join(root, 'requirements', 'archive');
+  const files = await collectMarkdown(archiveDir).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const archived = [];
+  for (const file of files) {
+    if (!/^US-\d+-.*\.md$/.test(path.basename(file))) continue;
+    const text = await readFile(file, 'utf8');
+    const fm = parseFrontmatter(text);
+    if (!fm) continue;
+    archived.push({ file, rel: path.relative(root, file), fm, text, id: fm.id ?? path.basename(file).slice(0, 6) });
+  }
+  return archived;
+}
+
+/**
+ * 撤回必须有据可查，否则任何故事挪进 `archive/` 就能无声退出追踪：编号不得仍在册；标题下的归档说明
+ * （含「归档」的引用块）链接到所属 epic；那份 epic 的正文点名这条故事。
+ *
+ * @param {Awaited<ReturnType<typeof collectArchived>>} archived
+ * @param {Awaited<ReturnType<typeof collectStories>>} stories
+ * @param {Awaited<ReturnType<typeof collectEpics>>} epics
+ * @returns {string[]}
+ */
+export function checkArchived(archived, stories, epics) {
+  const registered = new Set(stories.map(story => story.id));
+  const epicById = new Map(epics.map(epic => [epic.id, epic]));
+  const offenders = [];
+  for (const { rel, id, fm, text } of archived) {
+    if (registered.has(id)) offenders.push(`${rel}: ${id} 在 stories/ 里仍有在册故事，移入 archive/ 就不再在册`);
+    const note = /^>.*归档.*$/m.exec(text)?.[0];
+    const epic = epicById.get(fm.epic);
+    if (note === undefined)
+      offenders.push(`${rel}: 缺少归档说明（标题下的引用块里写明「归档」并链接撤回依据所在的 epic）`);
+    else if (!note.includes(`${fm.epic}.md`)) offenders.push(`${rel}: 归档说明没有链接所属 epic ${fm.epic}`);
+    else if (epic && !new RegExp(`\\b${escapeRegex(id)}\\b`).test(epic.text))
+      offenders.push(`${epic.rel}: 没有写到 ${id}（撤回依据要点名被撤回的故事）`);
+  }
+  return offenders;
+}
+
+/**
  * @param {Array<{fm: Record<string, string>}>} stories
  * @returns {Record<string, number>} 五态计数 + `total`
  */
@@ -194,6 +261,10 @@ export function checkFrontmatter(stories, epicIds) {
     if (missing.length) offenders.push(`${rel}: frontmatter 缺 ${missing.join(' / ')}`);
     if (fm.status && !(fm.status in STATUS_EMOJI)) offenders.push(`${rel}: status "${fm.status}" 不在五态之内`);
     if (fm.epic && !epicIds.has(fm.epic)) offenders.push(`${rel}: epic "${fm.epic}" 没有对应的 epics/${fm.epic}.md`);
+    if ('admission' in fm && fm.admission !== ADMISSION_PENDING)
+      offenders.push(`${rel}: admission 只认 pending（已准入的故事不写这个字段），现为「${fm.admission}」`);
+    else if (fm.admission === ADMISSION_PENDING && fm.status !== 'Backlog')
+      offenders.push(`${rel}: admission: pending 只能用于 Backlog，现为 ${fm.status}（准入之后删掉这个字段）`);
   }
   return offenders;
 }
@@ -315,30 +386,40 @@ function acTableRows(text) {
   const rows = [];
   let inTable = false;
   let isAcTable = false;
+  let headerCells = 0;
   for (const raw of body.split('\n')) {
     const line = raw.trim();
     if (!line.startsWith('|')) {
       inTable = false;
       continue;
     }
+    // 只按未转义的竖线切格：格里写 `\|` 不算分隔
     const cells = line
-      .replace(/^\||\|$/g, '')
-      .split('|')
+      .replace(/^\||(?<!\\)\|$/g, '')
+      .split(/(?<!\\)\|/)
       .map(cell => cell.trim());
     if (!inTable) {
       inTable = true;
       isAcTable = cells.at(-1) === '状态';
+      headerCells = cells.length;
       continue;
     }
     if (isAcTable && /^\d+$/.test(cells[0]))
-      rows.push({ id: Number(cells[0]), status: cells.at(-1), symbol: /^(✅|⚠️|⬜)/u.exec(cells.at(-1))?.[1] });
+      rows.push({
+        id: Number(cells[0]),
+        status: cells.at(-1),
+        symbol: /^(✅|⚠️|⬜)/u.exec(cells.at(-1))?.[1],
+        cells: cells.length,
+        headerCells
+      });
   }
   return rows;
 }
 
 /**
  * AC 表的状态格必须以 ✅ / ⚠️ / ⬜ 开头。空着或写了别的字，这条 AC 就既不算通过也不算未通过，
- * 会从「还差什么」里消失。
+ * 会从「还差什么」里消失。每一行的格数也要与表头相同：多一格时 GitHub 把状态挤出状态列、显示为空，
+ * 而本脚本按最后一格读状态，单看符号会放过。
  *
  * @param {Array<{rel: string, text: string}>} stories
  * @returns {string[]}
@@ -346,8 +427,12 @@ function acTableRows(text) {
 export function checkAcStatusCells(stories) {
   const offenders = [];
   for (const { rel, text } of stories) {
-    for (const { id, status, symbol } of acTableRows(text)) {
-      if (symbol === undefined)
+    for (const { id, status, symbol, cells, headerCells } of acTableRows(text)) {
+      if (cells !== headerCells)
+        offenders.push(
+          `${rel}: AC#${id} 这一行有 ${cells} 格，表头是 ${headerCells} 格（多出或缺少的格会让状态不在状态列里）`
+        );
+      else if (symbol === undefined)
         offenders.push(`${rel}: AC#${id} 的状态格必须以 ✅ / ⚠️ / ⬜ 开头（现为「${status}」）`);
     }
   }
@@ -560,9 +645,39 @@ function checkRoadmapRowStatuses(text, stories) {
     const ids = new Set([...cell.matchAll(/\[(US-\d+)\b/g)].map(match => match[1]));
     for (const id of ids) {
       const actual = byId.get(id);
-      if (actual && actual !== status)
-        offenders.push(`roadmap.md: 未完成需求全景 ${id} 标 ${status}，YAML 是 ${actual}`);
+      if (!actual) continue;
+      if (actual !== status) offenders.push(`roadmap.md: 未完成需求全景 ${id} 标 ${status}，YAML 是 ${actual}`);
+      // 行内状态写对了也不行：这张表只列还没做完的，已完成的行留着就是交付流水账
+      else if (actual === 'Done')
+        offenders.push(`roadmap.md: 未完成需求全景列了已 Done 的 ${id}（派生视图只回答现在，已完成的行删掉）`);
     }
+  }
+  return offenders;
+}
+
+/** 取以 `### <前缀>` 开头的那一节正文，到下一个三级及以上标题为止；没有这一节返回空串。 */
+function markdownSubsection(text, prefix) {
+  const start = new RegExp(`^### ${escapeRegex(prefix)}[^\\n]*\\r?\\n`, 'm').exec(text);
+  if (!start) return '';
+  return text.slice(start.index + start[0].length).split(/^#{1,3} /m)[0];
+}
+
+/**
+ * roadmap「立项池」一节与 frontmatter `admission: pending` 逐条对应。
+ *
+ * @remarks
+ * 只认表格**首列**里的编号：解锁条件一列会提到前置故事（「以 US-708 为前置」），那些不是池里的条目。
+ */
+function checkRoadmapPool(text, stories) {
+  const listed = new Set();
+  for (const [, cell] of markdownSubsection(text, '立项池').matchAll(/^\|([^|\n]+)\|/gm))
+    for (const [id] of cell.matchAll(/\bUS-\d+\b/g)) listed.add(id);
+  const offenders = [];
+  for (const { id, fm } of stories) {
+    const pending = fm.admission === ADMISSION_PENDING;
+    if (listed.has(id) && !pending)
+      offenders.push(`roadmap.md: ${id} 列在「立项池」，但 frontmatter 没有 admission: pending`);
+    if (pending && !listed.has(id)) offenders.push(`roadmap.md: ${id} 标了 admission: pending，却不在「立项池」一节`);
   }
   return offenders;
 }
@@ -580,7 +695,7 @@ function checkRoadmapRowStatuses(text, stories) {
  * @returns {string[]}
  */
 export function checkRoadmap(text, stories) {
-  const offenders = checkRoadmapRowStatuses(text, stories);
+  const offenders = [...checkRoadmapRowStatuses(text, stories), ...checkRoadmapPool(text, stories)];
   const counts = countStatuses(stories);
   const open = counts.total - counts.Done;
   const m = ROADMAP_OPEN_COUNT.exec(text);
@@ -653,6 +768,7 @@ export async function collectEpics(root) {
     );
     epics.push({
       file,
+      text,
       rel: path.relative(root, file),
       id: fm.id ?? path.basename(file, '.md'),
       // 派生视图里的史诗名取正文一级标题；缺了由 checkGeneratedViews 报出。
@@ -699,12 +815,83 @@ export function checkEpics(epics, stories) {
     const status = story.fm.status;
     if (!owner.listedStoryIds.has(story.id))
       offenders.push(`${story.rel}: 声明 epic ${story.fm.epic}，但该 epic 的故事清单没有链接到它`);
-    if (owner.fm.status === 'Done' && status !== 'Done' && status !== 'In Review') {
+    // 立项池里的候选还没获准，不算 epic 的在办范围：它不该把一个已经做完的 epic 钉在 In Progress
+    const pooled = story.fm.admission === ADMISSION_PENDING;
+    if (owner.fm.status === 'Done' && status !== 'Done' && status !== 'In Review' && !pooled) {
       offenders.push(`${owner.rel}: epic 是 Done，但 ${story.id} 是 ${status}`);
     }
     if (owner.fm.status === 'Backlog' && status !== 'Backlog') {
       offenders.push(`${owner.rel}: epic 是 Backlog，但 ${story.id} 已是 ${status}`);
     }
+  }
+  return offenders;
+}
+
+/** 目标清单的一项：勾选框、正文，以及缩进的续行。 */
+const GOAL_ITEM = /^- \[( |x)\] (.*(?:\r?\n[ \t]+\S.*)*)/gm;
+const STORY_LINK = /\(\.\.\/stories\/[^)]*?(US-\d+)-[^)]*\.md\)/g;
+
+/** 未勾选的目标里还有没人认领的部分时用的标记，沿用 epic-015 的写法。 */
+export const UNCLAIMED_GOAL = '尚无故事认领';
+
+/**
+ * epic「目标」里未勾选的一项，链接的故事却全部 Done：目标已经达成而没人勾，epic 就一直显得没做完。
+ *
+ * @remarks
+ * 不判三种情况：已勾选；一条故事都没链接（没有判据）；写明了 {@link UNCLAIMED_GOAL}——认领的那部分做完了，
+ * 剩下的还没立故事，这正是未勾选要表达的。
+ *
+ * @param {Awaited<ReturnType<typeof collectEpics>>} epics
+ * @param {Awaited<ReturnType<typeof collectStories>>} stories
+ * @returns {string[]}
+ */
+export function checkEpicGoals(epics, stories) {
+  const statusById = new Map(stories.map(story => [story.id, story.fm.status]));
+  const offenders = [];
+  for (const epic of epics) {
+    for (const [, mark, body] of markdownSection(epic.text, '目标').matchAll(GOAL_ITEM)) {
+      if (mark === 'x' || body.includes(UNCLAIMED_GOAL)) continue;
+      const ids = [...new Set([...body.matchAll(STORY_LINK)].map(match => match[1]))].filter(id => statusById.has(id));
+      if (!ids.length || ids.some(id => statusById.get(id) !== 'Done')) continue;
+      const title = body
+        .split('\n')[0]
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .slice(0, 24);
+      offenders.push(
+        `${epic.rel}: 目标「${title}…」未勾选，但它链接的 ${ids.join(' / ')} 都已 Done（勾掉；还有没人认领的部分就写明「${UNCLAIMED_GOAL}」）`
+      );
+    }
+  }
+  return offenders;
+}
+
+const README_IN_PROGRESS = '实现与验收中的范围';
+
+/** 展开一格里的故事编号：`US-530～533` 算四条，补零宽度跟随起点。 */
+function storyIdsInCell(cell) {
+  const ids = [];
+  for (const [, first, last] of cell.matchAll(/\bUS-(\d+)(?:\s*[～~]\s*(?:US-)?(\d+))?/g)) {
+    for (let n = Number(first); n <= Number(last ?? first); n += 1)
+      ids.push(`US-${String(n).padStart(first.length, '0')}`);
+  }
+  return [...new Set(ids)];
+}
+
+/**
+ * README「实现与验收中的范围」表里，一行点名的故事全部 Done 时报出：那一行说的是「还在做」。
+ *
+ * @param {string} text README 全文
+ * @param {Array<{id: string, fm: Record<string, string>}>} stories
+ * @param {string} filename 报错时显示的 README 文件名
+ * @returns {string[]}
+ */
+export function checkReadmeInProgress(text, stories, filename) {
+  const statusById = new Map(stories.map(story => [story.id, story.fm.status]));
+  const offenders = [];
+  for (const [, cell] of markdownSubsection(text, README_IN_PROGRESS).matchAll(/^\|([^|\n]+)\|/gm)) {
+    const ids = storyIdsInCell(cell).filter(id => statusById.has(id));
+    if (ids.length && ids.every(id => statusById.get(id) === 'Done'))
+      offenders.push(`${filename}: 「${README_IN_PROGRESS}」列了已全部 Done 的 ${ids.join(' / ')}（删掉这一行）`);
   }
   return offenders;
 }
@@ -1563,6 +1750,7 @@ function serializeEvidenceBaseline(baseline) {
 export async function run({ root, update = false, rebaselineEvidence = false }) {
   const stories = await collectStories(root);
   const epics = await collectEpics(root);
+  const archived = await collectArchived(root);
   const counts = countStatuses(stories);
   const overviewPath = path.join(root, 'requirements', 'status-overview.md');
   const readmeOffenders = [];
@@ -1571,7 +1759,10 @@ export async function run({ root, update = false, rebaselineEvidence = false }) 
     const original = await readFile(readmePath, 'utf8');
     const content = update ? updateReadme(original, counts) : original;
     if (content !== original) await writeFile(readmePath, content);
-    readmeOffenders.push(...checkReadme(content, counts, filename));
+    readmeOffenders.push(
+      ...checkReadme(content, counts, filename),
+      ...checkReadmeInProgress(content, stories, filename)
+    );
   }
   const requirementsReadmePath = path.join(root, 'requirements', 'README.md');
   const roadmapPath = path.join(root, 'requirements', 'roadmap.md');
@@ -1612,6 +1803,9 @@ export async function run({ root, update = false, rebaselineEvidence = false }) 
     ...readmeOffenders,
     ...checkRoadmap(await readFile(roadmapPath, 'utf8'), stories),
     ...checkEpics(epics, stories),
+    ...checkEpicGoals(epics, stories),
+    ...checkFrontmatter(archived, new Set(epics.map(e => e.id))),
+    ...checkArchived(archived, stories, epics),
     ...checkAcStatusCells(stories),
     ...tableOffenders,
     ...evidenceScan.offenders,

@@ -12,7 +12,11 @@
  * 一条指向实体或运行时的值导入就把它们带进了服务端（`__tests__/exchange/exchange-entry-isolation.spec.ts` 守着）。
  */
 
-import type { CommitChangeUnitOperation, CommitChangeUnitOrigin } from '../commit/change-unit.js';
+import type {
+  CommitChangeUnitContent,
+  CommitChangeUnitOperation,
+  CommitChangeUnitOrigin
+} from '../commit/change-unit.js';
 import type { CommitExchangeRecord } from '../commit/commit-exchange.js';
 import type { CommitKind } from '../commit/commit.entity.js';
 
@@ -30,8 +34,8 @@ import type { CommitKind } from '../commit/commit.entity.js';
  * - `invalid_message`：`message` 不是 trim 后非空的字符串
  * - `invalid_author`：普通与合并提交缺作者（trim 后非空的字符串），或系统根节点带了作者
  * - `invalid_created_at`：`createdAt` 不是有效的 `Date`
- * - `invalid_units`：`units` 不是数组，或个数不合种类（普通至少一个、系统根节点零个）
- * - `invalid_unit`：某个单元的九列不合形状：`unitId` / `namespace` / `entity` / `entityId` 要非空字符串，`transactionId` 要 uuid 或 `null`，
+ * - `invalid_units`：`units` 不是数组，或个数不合种类（普通至少一个、系统根节点零个）；浅导入的起点数据（`shallow.rows`）不是数组
+ * - `invalid_unit`：某个单元（提交里的，或浅导入起点数据里的）的九列不合形状：`unitId` / `namespace` / `entity` / `entityId` 要非空字符串，`transactionId` 要 uuid 或 `null`，
  *   `operation` / `origin` 要在取值域里，两份补丁按操作区分有无（插入只有 `patch`、删除只有 `inversePatch`、修改两份都有，有的必须是普通对象）
  * - `not_topological`：某个提交的父在批次里排在它后面
  * - `unreachable_from_head`：某个提交不是最后一个提交的祖先
@@ -205,7 +209,7 @@ const commitIdOf = (record: unknown): string | null =>
 export interface CommitImportBatchFinding {
   /** 哪一种毛病 */
   readonly problem: CommitImportBatchProblem;
-  /** 出毛病的那个提交；`empty_batch` 与认不出 id 的记录为 `null` */
+  /** 出毛病的那个提交；`empty_batch`、认不出 id 的记录与浅导入的起点数据（`shallow.rows`）为 `null` */
   readonly commitId: string | null;
 }
 
@@ -288,4 +292,29 @@ export const checkCommitExchangeBatch = (
   if (late) return invalidBatch('not_topological', late.commitId);
   const unreachable = firstUnreachableFromHead(commits, position);
   return unreachable === undefined ? undefined : invalidBatch('unreachable_from_head', unreachable);
+};
+
+/**
+ * 浅导入起点数据（`shallow.rows`，US-329）在形状上的毛病；合格时为 `undefined`。
+ *
+ * @param rows - 边界之外那个提交时的数据
+ * @returns 不是数组时 `invalid_units`、某个单元不合形状时 `invalid_unit`，`commitId` 都为 `null`；合格时为 `undefined`
+ *
+ * @remarks
+ * 单元与提交里的单元同一套规则（{@link isValidUnit}）：起点数据排在第一个提交之前叠到业务表上，一个缺了补丁的插入或修改
+ * 不在这里拒，就会越过 `invalid_batch` 一路走到前像核对，在那里的不变量上抛内部错误，而不是交回一个被拒出口。
+ * 个数不限：加深时给空数组，边界之外那个提交时一行受版本控制的数据都没有也是空数组。
+ *
+ * `commitId` 交 `null`：起点数据不属于批次里的任何一个提交。批次里的记录报 `invalid_units` / `invalid_unit` 时 id 一定认得出
+ * （认不出的先报 `invalid_commit_id`），所以 `null` 配这两种毛病只会指起点数据，不会混淆。
+ *
+ * 只在包内共享，不在 `./exchange` 上：服务端判的是交换记录，起点数据怎么下发是使用方的协议（US-329 Out of Scope）。
+ */
+export const checkShallowBaseRows = (
+  rows: readonly CommitChangeUnitContent[]
+): CommitImportBatchFinding | undefined => {
+  // 理由同 checkCommitExchangeBatch：另起一个 `unknown` 变量判数组，免得只读数组被收窄成 `any[]`
+  const received: unknown = rows;
+  if (!Array.isArray(received)) return invalidBatch('invalid_units', null);
+  return rows.every(isValidUnit) ? undefined : invalidBatch('invalid_unit', null);
 };

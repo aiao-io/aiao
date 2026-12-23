@@ -10,9 +10,10 @@
  * 悬停提示（`title`）显示，且在指针移入的那一刻按当时的时间重算「多久以前」（内核没有定时重绘，不重算会一直停在「现在」）；
  * `sync-checked-at` 仍是一段读屏可读的文字（`sr-only`，不占状态栏的位置），`data-checked-at` 是同一时刻的 ISO 时间戳。悬停提示放在
  * 容器上，不放在 `role="status"` 的标识上（`title` 会成为它的可访问名称）。
+ * 各部件常驻、随每次发布就地更新：一轮开始与结束时状态文字会变，「重新登录」与「推拉记录」也不在按下与松开之间被换掉。
  */
 import { activityView } from './activity-view.js';
-import { button, element, modal, replaceChanged } from './elements.js';
+import { adopt, button, element, faceOnly, keepChildren, modal, sameChildren, steadyButton } from './elements.js';
 import { relativeTime } from './format.js';
 import { staleText } from './stale-reminder.js';
 import type { SyncWorkbench, SyncWorkbenchState } from './sync-workbench.js';
@@ -74,76 +75,73 @@ export function mountSyncStatus(host: HTMLElement, options: SyncStatusOptions): 
   useTranslation(options.translate);
   const { workbench } = options;
   const id = `sync-status-${++statusSequence}`;
+  // 常驻的部件：只建一次、不离开文档，之后每次重绘就地更新（`adopt`）。一轮开始与结束时状态文字会变，整组换掉的话，按下与松开之间
+  // 换掉的按钮收不到这次点击
+  const group = element('div');
+  /** 状态标识：内容变了照旧换成新的（`role="status"` 的文字就地改，读屏会在每轮开始与结束时都播报一次），没变时留着。 */
+  let status = element('span');
+  const described = element('span');
+  const relogin = steadyButton(() => {
+    if (workbench.state.online) workbench.relogin();
+  });
+  const reloginReason = element('span');
+  const checked = element('span');
+  const activity = steadyButton(() => openActivity(activity));
+  // 上次检查时间不常驻：悬停状态标识时才显示（悬停提示）。没有定时重绘，悬停的那一刻按当时的时间重算「多久以前」
+  group.addEventListener('pointerenter', () => {
+    const at = workbench.state.checkedAt;
+    if (at !== null) group.title = checkedHint(at);
+  });
   const render = () => {
     const state = workbench.state;
-    const keepFocus = host.contains(host.ownerDocument.activeElement) ? host.ownerDocument.activeElement : null;
-    const box = element('div', '', 'flex min-w-0 items-center gap-2');
-    box.dataset['testid'] = 'sync-status-group';
-    const status = element('span', syncStatusText(state), 'badge badge-ghost badge-sm whitespace-nowrap');
-    status.dataset['testid'] = 'sync-status';
-    status.dataset['status'] = syncStatusText(state);
-    status.setAttribute('role', 'status');
-    box.append(status);
+    const face = element('div', '', 'flex min-w-0 items-center gap-2');
+    face.dataset['testid'] = 'sync-status-group';
     const facts = syncStatusFacts(state).map(fact => tx(fact));
     // 长期未推送提醒（ADMIN-US-234 AC#8）只写进读屏描述，不替换状态文字
     const stale = workbench.stale;
     if (stale) facts.push(staleText(stale));
+    const nextStatus = statusFace(state, facts.length ? `${id}-facts` : null);
+    if (status.outerHTML !== nextStatus.outerHTML) status = nextStatus;
+    const parts: HTMLElement[] = [status];
     if (facts.length) {
-      const described = element('span', facts.join(tx('；')), 'sr-only', true);
-      described.id = `${id}-facts`;
-      described.dataset['testid'] = 'sync-status-description';
-      status.setAttribute('aria-describedby', described.id);
-      box.append(described);
+      adopt(described, factsFace(facts, `${id}-facts`));
+      parts.push(described);
     }
-    if (state.session === 'expired') box.append(...relogin(state));
+    if (state.session === 'expired') parts.push(...reloginParts(state));
     if (state.checkedAt !== null) {
-      const checkedAt = state.checkedAt;
-      const hint = () => tx('上次检查：{v0}', { v0: relativeTime(checkedAt) });
-      // 上次检查时间不常驻：悬停状态标识时才显示（悬停提示）。没有定时重绘，悬停的那一刻按当时的时间重算「多久以前」；读屏文字与时间戳
-      // 属性仍在，只是不占状态栏的位置
-      box.title = hint();
-      box.addEventListener('pointerenter', () => {
-        box.title = hint();
-      });
-      const checked = element('span', hint(), 'sr-only', true);
-      checked.dataset['testid'] = 'sync-checked-at';
-      checked.dataset['checkedAt'] = new Date(checkedAt).toISOString();
-      box.append(checked);
+      // 读屏文字与时间戳属性仍在，只是不占状态栏的位置
+      face.title = checkedHint(state.checkedAt);
+      adopt(checked, checkedFace(state.checkedAt));
+      parts.push(checked);
     }
-    if (workbench.activity) box.append(activityButton());
-    replaceChanged(host, [box]);
-    if (keepFocus instanceof HTMLElement && keepFocus.dataset['testid'] === 'sync-relogin')
-      host.querySelector<HTMLElement>('[data-testid="sync-relogin"]')?.focus();
+    if (workbench.activity) {
+      adopt(activity, activityFace());
+      parts.push(activity);
+    }
+    adopt(group, face, false);
+    keepChildren(group, parts);
+    if (!sameChildren(host, [group])) host.replaceChildren(group);
   };
   /**
    * 会话过期时的「重新登录」：保留、可聚焦；离线时 `aria-disabled` 并读出需要先联网，点击不执行；联网后点它带着当前地址进入登录页
    * （联网后会话层自行续期成功时状态回到在线，不需要点它）。
    */
-  const relogin = (state: SyncWorkbenchState): HTMLElement[] => {
-    const node = button(
-      '重新登录',
-      () => {
-        if (workbench.state.online) workbench.relogin();
-      },
-      false,
-      { tone: 'ghost', size: 'xs', icon: 'log-in' }
-    );
+  const reloginParts = (state: SyncWorkbenchState): HTMLElement[] => {
+    const node = button('重新登录', faceOnly, false, { tone: 'ghost', size: 'xs', icon: 'log-in' });
     node.dataset['testid'] = 'sync-relogin';
-    if (state.online) return [node];
+    if (state.online) {
+      adopt(relogin, node);
+      return [relogin];
+    }
     const reason = element('span', '需要先联网才能重新登录', 'sr-only');
     reason.id = `${id}-relogin-reason`;
     node.setAttribute('aria-disabled', 'true');
     node.setAttribute('aria-describedby', reason.id);
     node.classList.add('btn-disabled', 'pointer-events-auto');
     node.title = tx('需要先联网才能重新登录');
-    return [node, reason];
-  };
-  /** 「推拉记录」：打开只读对话框，列出本机最近 20 轮推送、拉取与检查更新；每次点开按当时的记录重读。 */
-  const activityButton = (): HTMLElement => {
-    const node = button('推拉记录', () => openActivity(node), false, { tone: 'ghost', size: 'xs', icon: 'history' });
-    node.dataset['testid'] = 'sync-activity-open';
-    node.setAttribute('aria-haspopup', 'dialog');
-    return node;
+    adopt(relogin, node);
+    adopt(reloginReason, reason);
+    return [relogin, reloginReason];
   };
   const openActivity = (opener: HTMLElement): void => {
     const { dialog, box } = modal(tx('推拉记录'), {
@@ -163,4 +161,43 @@ export function mountSyncStatus(host: HTMLElement, options: SyncStatusOptions): 
     unsubscribeLanguage?.();
     host.replaceChildren();
   };
+}
+
+/** 上次检查时间的说法（悬停提示与读屏文字同一句）：按此刻的时间算「多久以前」。 */
+function checkedHint(checkedAt: number): string {
+  return tx('上次检查：{v0}', { v0: relativeTime(checkedAt) });
+}
+
+/** 状态标识此刻的样子：文字按优先级表取一项，`role="status"`；有其余事实时经 `aria-describedby` 指向读屏描述。 */
+function statusFace(state: StatusState, describedBy: string | null): HTMLElement {
+  const node = element('span', syncStatusText(state), 'badge badge-ghost badge-sm whitespace-nowrap');
+  node.dataset['testid'] = 'sync-status';
+  node.dataset['status'] = syncStatusText(state);
+  node.setAttribute('role', 'status');
+  if (describedBy) node.setAttribute('aria-describedby', describedBy);
+  return node;
+}
+
+/** 读屏描述此刻的样子：同时成立、没写进文字的事实连成一句，视觉上隐藏。 */
+function factsFace(facts: readonly string[], id: string): HTMLElement {
+  const node = element('span', facts.join(tx('；')), 'sr-only', true);
+  node.id = id;
+  node.dataset['testid'] = 'sync-status-description';
+  return node;
+}
+
+/** 上次检查时间的读屏文字此刻的样子：不占状态栏的位置（`sr-only`），`data-checked-at` 是同一时刻的 ISO 时间戳。 */
+function checkedFace(checkedAt: number): HTMLElement {
+  const node = element('span', checkedHint(checkedAt), 'sr-only', true);
+  node.dataset['testid'] = 'sync-checked-at';
+  node.dataset['checkedAt'] = new Date(checkedAt).toISOString();
+  return node;
+}
+
+/** 「推拉记录」此刻的样子：打开只读对话框，列出本机最近 20 轮推送、拉取与检查更新；每次点开按当时的记录重读。 */
+function activityFace(): HTMLButtonElement {
+  const node = button('推拉记录', faceOnly, false, { tone: 'ghost', size: 'xs', icon: 'history' });
+  node.dataset['testid'] = 'sync-activity-open';
+  node.setAttribute('aria-haspopup', 'dialog');
+  return node;
 }

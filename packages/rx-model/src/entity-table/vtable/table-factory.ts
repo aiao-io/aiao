@@ -2,7 +2,7 @@ import type { ListTableConstructorOptions } from '@visactor/vtable';
 import * as VTable from '@visactor/vtable';
 import { InputEditor, TextAreaEditor } from '@visactor/vtable-editors';
 import { modelText, setTableI18n, type ModelI18n } from '../../i18n.js';
-import { isColumnWritable } from '../columns/column-writable.js';
+import { isColumnHostReadonly, isColumnWritable } from '../columns/column-writable.js';
 import { ColorEditor } from '../editors/color-editor.js';
 import { DateEditor } from '../editors/date-editor.js';
 import { EnumEditor } from '../editors/enum-editor.js';
@@ -132,7 +132,8 @@ export function createListTable(
       const record = originData as EntityTableRecord | undefined;
       if (cellLocation !== 'body' || record?._readonly !== true || record['vtableMerge'] === true || record._isAddRow)
         return;
-      if (typeof field !== 'string' || !isColumnWritable(field, table.getBodyColumnDefine(col, row))) return;
+      const column = table.getBodyColumnDefine(col, row);
+      if (typeof field !== 'string' || !(isColumnWritable(field, column) || isColumnHostReadonly(column))) return;
       onReadonlyEdit(modelText('list.row.readonlyEdit', undefined, i18n));
     });
   }

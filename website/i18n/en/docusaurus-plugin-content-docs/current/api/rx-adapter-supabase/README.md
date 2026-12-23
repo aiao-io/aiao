@@ -55,7 +55,7 @@ pnpm add @aiao/rx-adapter-wa-sqlite
 
 子路径 `@aiao/rx-adapter-supabase/session`：
 
-- `SupabaseSession` — 会话层：一页一个 supabase-js 客户端，负责登录确认、会话恢复、离线身份、跨标签页的退出与换号、退出拦截，并按当前身份给出本地库名（US-237）。用法见[会话层文档](https://rx.aiao.io/docs/adapters/supabase#会话层)
+- `SupabaseSession` — 会话层：一页一个 supabase-js 客户端，负责登录确认、会话恢复、离线身份、跨标签页的退出与换号、退出拦截，并按当前身份给出本地库名（US-237）。用法见[会话层文档](https://docs.aiao.io/docs/adapters/supabase#会话层)
 - `SupabaseSessionError` — 会话层错误，按 `code` 分支
 
 > ⚠️ 不存在 `createSupabaseAdapter()` / `createAiaoRx()` 这类工厂函数，请用下方的类 + `rx.adapter()` 注册方式。
@@ -188,7 +188,7 @@ ON public.rx_change("clientId", "localId")
 WHERE "clientId" IS NOT NULL AND "localId" IS NOT NULL;
 ```
 
-`clientId + localId` 是本地 push 到远端的幂等键。从尚无此索引的旧库升级时，须按系统表迁移执行 `docker/sql/01-rx-system-tables.sql`；它为每个重复键保留最早的远端 change、删除后续重复记录，再建立部分唯一索引。本次函数升级还须将 02 与 04 放在同一数据库事务内执行，见下方[级联删除](#级联删除)及[迁移说明](https://rx.aiao.io/docs/migration/supabase-update-push)。
+`clientId + localId` 是本地 push 到远端的幂等键。从尚无此索引的旧库升级时，须按系统表迁移执行 `docker/sql/01-rx-system-tables.sql`；它为每个重复键保留最早的远端 change、删除后续重复记录，再建立部分唯一索引。本次函数升级还须将 02 与 04 放在同一数据库事务内执行，见下方[级联删除](#级联删除)及[迁移说明](https://docs.aiao.io/docs/migration/supabase-update-push)。
 
 ### `rx_branch`（分支元数据）
 
@@ -215,10 +215,10 @@ CREATE TABLE public.rx_branch (
 
 > 实时通知不经 `postgres_changes`：`rx_change` 不在 `supabase_realtime` publication 里，日志落库后由触发器 `rx_change_broadcast` 经 `realtime.send` 广播只带元数据的提醒。未分区旧日志使用私有频道 `rx:changes`，分区日志使用 `rx:changes:bucket:<bucket>`，接收权由生产权限脚本里 `realtime.messages` 的策略按 authenticated 与 caller buckets 决定。
 >
-> 生产部署在 01～04 之后执行 `docker/sql/production/rx-change-grants.sql`：anon 默认只能读取分区日志的 `public` 区，authenticated 按 caller buckets 读取，通用拉取与推送仍需已登录身份。非 main 分支由首个写入者认领、只有所有者能写，详见[生产部署](https://rx.aiao.io/docs/adapters/supabase#日志同步只对已登录身份开放)。
+> 生产部署在 01～04 之后执行 `docker/sql/production/rx-change-grants.sql`：anon 默认只能读取分区日志的 `public` 区，authenticated 按 caller buckets 读取，通用拉取与推送仍需已登录身份。非 main 分支由首个写入者认领、只有所有者能写，详见[生产部署](https://docs.aiao.io/docs/adapters/supabase#日志同步只对已登录身份开放)。
 > 同步事务依赖 RPC：`rx_mutations`（内部调用 `rx_batch_upsert`、`rx_batch_update_rows`、`rx_batch_delete`、`rx_existing_ids`）、`rx_check_rls`、`rx_enable_sync_for_branch`、`rx_backend_id`。`rx_batch_update` 保留原有整数计数返回值。
 >
-> `rx_backend_id` 读单行表 `rx_backend` 里的远端身份：库重建或 `TRUNCATE rx_change` 后换新值，同步插件发现它变了就停止同步并报 `RemoteBackendMismatchError`。已有部署的升级步骤见[迁移说明](https://rx.aiao.io/docs/migration/supabase-remote-backend)。
+> `rx_backend_id` 读单行表 `rx_backend` 里的远端身份：库重建或 `TRUNCATE rx_change` 后换新值，同步插件发现它变了就停止同步并报 `RemoteBackendMismatchError`。已有部署的升级步骤见[迁移说明](https://docs.aiao.io/docs/migration/supabase-remote-backend)。
 > 树查询**不依赖任何数据库函数**：`SupabaseTreeRepository` 按层发 `select`（每层一次 `in('parentId', ...)`）逐级展开，
 > 因此深树会产生与深度成正比的往返次数。
 
@@ -347,7 +347,7 @@ class SupabaseTreeRepository<T> extends SupabaseRepository<T> {
 | `42501`  | `denied` | 行仍存在，但调用方的行级权限不允许修改       |
 | `RX001`  | `gone`   | 行已不存在（被删除），不会插入残缺行把它复活 |
 
-错误码口径见 [US-220 sqlstate-registry](https://github.com/aiao-io/aiao/blob/8cc005bb2dda3de51ab0eabb0cdea7e833395c35/specs/006-us220-update-push-semantics/contracts/sqlstate-registry.md)。从旧版本升级须先执行新版 SQL 再升级客户端，见 [迁移说明](https://rx.aiao.io/docs/migration/supabase-update-push)。
+错误码口径见 [US-220 sqlstate-registry](https://github.com/aiao-io/aiao/blob/8cc005bb2dda3de51ab0eabb0cdea7e833395c35/specs/006-us220-update-push-semantics/contracts/sqlstate-registry.md)。从旧版本升级须先执行新版 SQL 再升级客户端，见 [迁移说明](https://docs.aiao.io/docs/migration/supabase-update-push)。
 
 ### 级联删除
 
@@ -357,7 +357,7 @@ class SupabaseTreeRepository<T> extends SupabaseRepository<T> {
 
 隐式级联日志保留完整 `OLD`（`beforeData`）、空 `afterData` 与 `snapshotComplete = true`，`clientId` / `localId` 为 NULL，因此推送端自己也能拉回子行删除。外键可删除按业务表 RLS 不可见的子行；日志沿用触发器模式现有的读取边界，业务表 RLS 不会自动给变更日志提供逐行授权隔离。
 
-升级本次直写 UPDATE 与级联日志修复时，先在同一数据库事务中按 02 → 04 执行 `docker/sql/02-rx-sync-functions.sql`、`docker/sql/04-rx-utils-functions.sql` 并一起提交，再升级客户端。使用 `psql --single-transaction` 同时传入两个 `-f`；使用 Supabase SQL Editor 时，在同一次执行中以 `BEGIN` / `COMMIT` 包住两份文件的完整内容。不能原子执行时须在维护窗口禁止写入，避免新触发器与旧 RPC 混用。`01-rx-system-tables.sql` 无变化；已安装系统表及幂等索引的数据库无需为这两项修复重跑它。完整命令见[迁移说明](https://rx.aiao.io/docs/migration/supabase-update-push)。
+升级本次直写 UPDATE 与级联日志修复时，先在同一数据库事务中按 02 → 04 执行 `docker/sql/02-rx-sync-functions.sql`、`docker/sql/04-rx-utils-functions.sql` 并一起提交，再升级客户端。使用 `psql --single-transaction` 同时传入两个 `-f`；使用 Supabase SQL Editor 时，在同一次执行中以 `BEGIN` / `COMMIT` 包住两份文件的完整内容。不能原子执行时须在维护窗口禁止写入，避免新触发器与旧 RPC 混用。`01-rx-system-tables.sql` 无变化；已安装系统表及幂等索引的数据库无需为这两项修复重跑它。完整命令见[迁移说明](https://docs.aiao.io/docs/migration/supabase-update-push)。
 
 ### Pull（`pullChanges` / `pullChangesBatch`）
 

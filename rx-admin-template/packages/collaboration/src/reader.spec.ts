@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readPageSize, supabaseReadSource, type Filter, type ReadSource, type RowQuery } from './read-source.js';
 import { CollaborationReader } from './reader.js';
 import { noticeOf, prOf, taskOf, type NoticeRow, type PrRow, type SucceededTaskRow } from './rows.js';
+import { assetSchema } from './schema.testing.js';
 
 type Row = Record<string, unknown>;
 const matches = (row: Row, where: Readonly<Record<string, Filter>>) =>
@@ -1352,6 +1353,342 @@ describe('审计、回执与数据模式', () => {
   });
 });
 
+describe('命令走平台时要按标识读的几项（ADMIN-US-290 阶段 E2）', () => {
+  const candidate = {
+    ...scope,
+    id: 'c1',
+    pr_id: 'pr',
+    base: 'b',
+    source: 's',
+    target: 't',
+    schema_version: 1,
+    policy_version: 2,
+    resolutions: [{ key: 'r/name', choice: 'custom', value: '甲' }],
+    conflicts: [],
+    checks: [],
+    actor_id: 'bob',
+    at: '5',
+    overrides: [],
+    approval_base_id: null,
+    changes: '不读'
+  };
+  const other = { team_id: 'team', app_id: 'other' };
+  const tables = {
+    rx_team_refs: [
+      { ...other, ref: 'tasks/a', head: 'elsewhere', revision: 1 },
+      { ...scope, ref: 'tasks/a', head: 'a1', revision: 3 }
+    ],
+    admin_prs: [{ ...pr('pr', 1, 'a'), ...other, revision: 9 }, pr('pr', 1, 'a')],
+    admin_candidates: [candidate],
+    admin_tasks: [{ ...task('a', 1), past_owners: ['carol', 'alice'], version_authors: ['dave'] }]
+  };
+
+  it('引用此刻的头：读平台的只读投影 rx_team_refs，云端还没有这条引用为 null', async () => {
+    const { source, queries } = memorySource(tables);
+    const reader = new CollaborationReader(() => source);
+    await expect(reader.refHead(workspace, 'tasks/a')).resolves.toBe('a1');
+    await expect(reader.refHead(workspace, 'tasks/b')).resolves.toBeNull();
+    expect(queries[0]).toEqual({
+      view: 'rx_team_refs',
+      query: { columns: ['head'], where: { ...scopeFilter, ref: { eq: 'tasks/a' } } }
+    });
+  });
+
+  it('一条变更请求：团队页窗口之外的也读得到，没有这条或读不到为 null', async () => {
+    const reader = new CollaborationReader(() => memorySource(tables).source);
+    await expect(reader.pullRequest(workspace, 'pr')).resolves.toEqual(prOf(pr('pr', 1, 'a') as unknown as PrRow));
+    await expect(reader.pullRequest(workspace, 'missing')).resolves.toBeNull();
+  });
+
+  it('一份合并预览的摘要：不读变更内容；没有这份是 not_found', async () => {
+    const { source, queries } = memorySource(tables);
+    const reader = new CollaborationReader(() => source);
+    const summary = await reader.candidateSummary(workspace, 'c1');
+    expect(summary).toMatchObject({ id: 'c1', prId: 'pr', actorId: 'bob', at: 5, resolutions: candidate.resolutions });
+    expect(summary).not.toHaveProperty('changes');
+    expect((queries[0].query as RowQuery).columns).not.toContain('changes');
+    await expect(reader.candidateSummary(workspace, 'c2')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('来源分支的审核资格三项：当前所有者、历任所有者与版本作者；没有这条分支是 not_found', async () => {
+    const reader = new CollaborationReader(() => memorySource(tables).source);
+    await expect(reader.reviewBranch(workspace, 'a')).resolves.toEqual({
+      ownerId: 'alice',
+      pastOwners: ['carol', 'alice'],
+      versionAuthors: ['dave']
+    });
+    await expect(reader.reviewBranch(workspace, 'b')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  describe('一键合并被拒的冲突与检查落在哪几条记录上', () => {
+    const named = (name: string) => ({ entity: 'AssetCategory', fields: { name } });
+    /**
+     * 主干 r → q1（新增 a、b、c、g）→ q2（改 a，删 b、g）；分支从 q1 起步，t1 改 a、删 c，t2 改 b、删 g。`trunk` 是读共享记录那一刻的主干头，
+     * 不给时与工作台行上的相同。
+     */
+    function issueFixture(trunk = 'q2') {
+      const link = (id: string, parent: string | null, kind: string, candidate: string | null) => ({
+        id,
+        parent_id: parent,
+        kind,
+        candidate_id: candidate
+      });
+      const links: Record<string, ReturnType<typeof link>> = {
+        r: link('r', null, 'baseline', null),
+        q1: link('q1', 'r', 'normal', 'k1'),
+        q2: link('q2', 'q1', 'normal', 'k2'),
+        t1: link('t1', 'q1', 'normal', null),
+        t2: link('t2', 't1', 'normal', null)
+      };
+      let sequence = 0;
+      const change = (commit: string, id: string, before: string | null, after: string | null) => ({
+        commit_id: commit,
+        sequence: ++sequence,
+        unit_id: `u-${sequence}`,
+        transaction_id: null,
+        origin: 'local',
+        namespace: 'assets',
+        entity: 'AssetCategory',
+        entity_id: id,
+        operation:
+          before === null ? 'insert'
+          : after === null ? 'delete'
+          : 'update',
+        patch: after === null ? null : { name: after },
+        inverse_patch: before === null ? null : { name: before }
+      });
+      const changes = [
+        ...['a', 'b', 'c', 'g'].map(id => change('q1', id, null, id)),
+        change('q2', 'a', 'a', 'a 主干'),
+        change('q2', 'b', 'b', null),
+        change('q2', 'g', 'g', null),
+        change('t1', 'a', 'a', 'a 分支'),
+        change('t1', 'c', 'c', null),
+        change('t2', 'b', 'b', 'b 分支'),
+        change('t2', 'g', 'g', null)
+      ];
+      const shared = [
+        { record_id: 'a', ...named('a 主干') },
+        { record_id: 'c', ...named('c') }
+      ];
+      return memorySource(
+        {
+          admin_workspaces: [{ ...workspaceRow, head: 'q2', root: 'r', schema_version: 2 }],
+          admin_schemas: [
+            { ...scope, version: 1, manifest: { ...assetSchema, schemaVersion: 1 } },
+            { ...scope, version: 2, manifest: { ...assetSchema, schemaVersion: 2 } }
+          ]
+        },
+        {
+          admin_shared_records: args => ({
+            head: trunk,
+            records: shared.filter(row => (args['p_record_ids'] as string[]).includes(row.record_id))
+          }),
+          admin_commit_path_page: args => {
+            const rows = [];
+            for (let cursor = args['p_from'] as string | null; cursor && cursor !== args['p_until'];) {
+              rows.push(links[cursor]);
+              cursor = links[cursor].parent_id;
+            }
+            return rows;
+          },
+          admin_commit_lineage: args => {
+            const rows = [links[String(args['p_id'])]];
+            while (rows.at(-1)!.kind === 'normal' && rows.at(-1)!.candidate_id === null)
+              rows.push(links[rows.at(-1)!.parent_id!]);
+            return rows;
+          },
+          admin_commit_changes: args =>
+            changes.filter(
+              row =>
+                (args['p_commit_ids'] as string[]).includes(row.commit_id) &&
+                (args['p_record_ids'] as string[]).includes(row.entity_id)
+            )
+        }
+      );
+    }
+
+    it('每条取第一处有它的整行：分支、主干头、两者的共同起点；都没有为 null，点到的一条不漏；清单是工作台此刻的版本', async () => {
+      const { source } = issueFixture();
+      const reader = new CollaborationReader(() => source);
+      const ids = ['a', 'b', 'c', 'g', 'gone', 'toString'];
+      const { schema, records } = await reader.issueRecords(workspace, 't2', ids);
+      expect(records).toEqual({
+        a: named('a 分支'),
+        b: named('b 分支'),
+        c: named('c'),
+        g: named('g'),
+        gone: null,
+        toString: null
+      });
+      expect(Object.keys(records).sort()).toEqual([...ids].sort());
+      expect(schema).toEqual({ ...assetSchema, schemaVersion: 2 });
+    });
+
+    it('只按点到的标识读：共享记录与变更都带标识，共享记录、工作台与清单各读一次', async () => {
+      const { source, queries } = issueFixture();
+      await new CollaborationReader(() => source).issueRecords(workspace, 't2', ['a', 'c']);
+      expect(callsOf(queries, 'admin_shared_records')).toEqual([
+        { p_team_id: 'team', p_app_id: 'assets', p_record_ids: ['a', 'c'] }
+      ]);
+      const changes = callsOf(queries, 'admin_commit_changes');
+      expect(changes).toHaveLength(2);
+      for (const args of changes) expect(args).toMatchObject({ p_record_ids: ['a', 'c'] });
+      expect(queries.filter(({ view }) => view === 'admin_workspaces').map(({ query }) => query)).toEqual([
+        { columns: ['head', 'root', 'schema_version'], where: scopeFilter }
+      ]);
+      expect(queries.filter(({ view }) => view === 'admin_schemas')).toHaveLength(1);
+    });
+
+    it('分支从主干的根起步：起点没有记录，不沿主干往回读', async () => {
+      const { source, queries } = memorySource(
+        {
+          admin_workspaces: [{ ...workspaceRow, head: 'q1', root: 'r' }],
+          admin_schemas: [{ ...scope, version: 1, manifest: assetSchema }]
+        },
+        {
+          admin_shared_records: () => ({ head: 'q1', records: [{ record_id: 'a', ...named('主干') }] }),
+          admin_commit_lineage: () => [
+            { id: 't1', parent_id: 'r', kind: 'normal', candidate_id: null },
+            { id: 'r', parent_id: null, kind: 'baseline', candidate_id: null }
+          ],
+          admin_commit_changes: () => []
+        }
+      );
+      const { records } = await new CollaborationReader(() => source).issueRecords(workspace, 't1', ['a', 'b']);
+      expect(records).toEqual({ a: named('主干'), b: null });
+      expect(callsOf(queries, 'admin_commit_path_page')).toEqual([]);
+    });
+
+    describe('平台报了唯一的几处', () => {
+      /**
+       * 主干 r → q1（新增 k「电脑」、m「手机」、z「平板」）→ q2（m 改名「耳机」）；分支从 q1 起步，t1 新增 n1、n2、n3 与 n4，m 只改说明。
+       */
+      function uniqueFixture() {
+        const link = (id: string, parent: string | null, candidate: string | null = null) => ({
+          id,
+          parent_id: parent,
+          kind: parent === null ? 'baseline' : 'normal',
+          candidate_id: candidate
+        });
+        const change = (commit: string, id: string, patch: object, before: object | null = null) => ({
+          commit_id: commit,
+          sequence: 1,
+          unit_id: `${commit}-${id}`,
+          transaction_id: null,
+          origin: 'local',
+          namespace: 'assets',
+          entity: 'AssetCategory',
+          entity_id: id,
+          operation: before === null ? 'insert' : 'update',
+          patch,
+          inverse_patch: before
+        });
+        const changes = [
+          change('q2', 'm', { name: '耳机' }, { name: '手机' }),
+          change('t1', 'm', { description: '分支' }, { description: null }),
+          ...[
+            ['n1', '电脑'],
+            ['n2', '平板'],
+            ['n3', '平板'],
+            ['n4', '耳机']
+          ].map(([id, name]) => change('t1', id, { name }))
+        ];
+        const shared = [
+          { record_id: 'k', ...named('电脑') },
+          { record_id: 'm', entity: 'AssetCategory', fields: { name: '耳机', description: null } },
+          { record_id: 'z', ...named('平板') }
+        ];
+        const wanted = (args: Record<string, unknown>, id: string) =>
+          args['p_record_ids'] === null || (args['p_record_ids'] as string[]).includes(id);
+        return memorySource(
+          {
+            admin_workspaces: [{ ...workspaceRow, head: 'q2', root: 'r' }],
+            admin_schemas: [{ ...scope, version: 1, manifest: assetSchema }]
+          },
+          {
+            admin_shared_records: args => ({ head: 'q2', records: shared.filter(row => wanted(args, row.record_id)) }),
+            admin_commit_path_page: () => [link('q2', 'q1', 'k2')],
+            admin_commit_lineage: () => [link('t1', 'q1'), link('q1', 'r', 'k1')],
+            admin_commit_changes: args =>
+              changes.filter(
+                row => (args['p_commit_ids'] as string[]).includes(row.commit_id) && wanted(args, row.entity_id)
+              )
+          }
+        );
+      }
+      const nameOf = (entityId: string) => ({ entity: 'AssetCategory', entityId, field: 'name' });
+      const readIds = (queries: ReturnType<typeof memorySource>['queries']) =>
+        callsOf(queries, 'admin_shared_records').map(args => args?.['p_record_ids']);
+
+      it('没有两条被点到的记录取值相同：每条都报，另一条在主干上没有改到；只按标识读', async () => {
+        const { source, queries } = uniqueFixture();
+        const reader = new CollaborationReader(() => source);
+        const { records, duplicates } = await reader.issueRecords(workspace, 't1', [], [nameOf('n1'), nameOf('n2')]);
+        expect(duplicates).toEqual([nameOf('n1'), nameOf('n2')]);
+        expect(records).toEqual({ n1: named('电脑'), n2: named('平板') });
+        expect(readIds(queries)).toEqual([['n1', 'n2']]);
+      });
+
+      it('有取值相同的：再读一次全部主干记录找没有改到的持有者，按标识排在第一的不报，读到的那条带上整行', async () => {
+        const { source, queries } = uniqueFixture();
+        const reader = new CollaborationReader(() => source);
+        const reported = ['n1', 'n2', 'n3'].map(nameOf);
+        const { records, duplicates } = await reader.issueRecords(workspace, 't1', ['n1'], reported);
+        expect(duplicates).toEqual(['n1', 'n3', 'z'].map(nameOf));
+        expect(records).toMatchObject({ n3: named('平板'), z: named('平板') });
+        expect(readIds(queries)).toEqual([['n1', 'n2', 'n3'], null, ['z']]);
+      });
+
+      it('比的是合并之后的取值：分支只改了 m 的说明，名称取主干改过的', async () => {
+        const { source } = uniqueFixture();
+        const reader = new CollaborationReader(() => source);
+        const { duplicates } = await reader.issueRecords(workspace, 't1', [], [nameOf('m'), nameOf('n4')]);
+        expect(duplicates).toEqual([nameOf('n4')]);
+      });
+
+      it('没有点到唯一时不交回这一项，也不多读', async () => {
+        const { source, queries } = uniqueFixture();
+        const found = await new CollaborationReader(() => source).issueRecords(workspace, 't1', ['n1']);
+        expect(found.duplicates).toBeUndefined();
+        expect(readIds(queries)).toEqual([['n1']]);
+      });
+    });
+
+    it('从主干头走不到分支的起点：找不到可信共同起点，不拿别的内容顶替', async () => {
+      const { source } = memorySource(
+        {
+          admin_workspaces: [{ ...workspaceRow, head: 'q2', root: 'r' }],
+          admin_schemas: [{ ...scope, version: 1, manifest: assetSchema }]
+        },
+        {
+          admin_shared_records: () => ({ head: 'q2', records: [{ record_id: 'a', ...named('主干') }] }),
+          admin_commit_lineage: () => [
+            { id: 't1', parent_id: 'q1', kind: 'normal', candidate_id: null },
+            { id: 'q1', parent_id: 'r', kind: 'normal', candidate_id: 'k1' }
+          ],
+          admin_commit_path_page: () => [{ id: 'q2', parent_id: 'r', kind: 'normal', candidate_id: 'k2' }],
+          admin_commit_changes: () => []
+        }
+      );
+      await expect(new CollaborationReader(() => source).issueRecords(workspace, 't1', ['a'])).rejects.toMatchObject({
+        code: 'ancestry',
+        message: '找不到可信共同起点'
+      });
+    });
+
+    it('两次读取之间主干又前进了：版本已变化；无权访问：forbidden', async () => {
+      const moved = new CollaborationReader(() => issueFixture('q3').source);
+      await expect(moved.issueRecords(workspace, 't2', ['a'])).rejects.toMatchObject({
+        code: 'stale',
+        message: '版本已变化，请刷新后重试'
+      });
+      const denied = new CollaborationReader(() => memorySource({}).source);
+      await expect(denied.issueRecords(workspace, 't2', ['a'])).rejects.toMatchObject({ code: 'forbidden' });
+    });
+  });
+});
+
 describe('PostgREST 读取来源', () => {
   /** 真的 supabase-js 客户端，拦下它发出的请求：断言查询怎样落到 PostgREST 的 URL 上。 */
   function postgrest(response: (request: Request) => Response) {
@@ -1566,7 +1903,7 @@ describe('成员名下进行中的分支与变更请求（ADMIN-US-241 移除成
 });
 
 describe('邀请预览（ADMIN-US-245）', () => {
-  it('以令牌摘要调读取函数：入参只有工作区、邀请标识与摘要，原样返回函数的结果；身份不满足时为 null', async () => {
+  it('以令牌摘要调读取函数：入参只有团队、邀请标识与摘要（ADMIN-US-290 阶段 M 起不带应用），原样返回函数的结果；身份不满足时为 null', async () => {
     const joinable = {
       status: 'joinable',
       workbench: '资产工作台',
@@ -1579,8 +1916,8 @@ describe('邀请预览（ADMIN-US-245）', () => {
       { admin_invitation_preview: args => (args['p_token_hash'] === 'digest' ? joinable : null) }
     );
     const reader = new CollaborationReader(() => source);
-    expect(await reader.invitationPreview(workspace, 'invite', 'digest')).toEqual(joinable);
-    expect(await reader.invitationPreview(workspace, 'invite', 'other')).toBeNull();
+    expect(await reader.invitationPreview('team', 'invite', 'digest')).toEqual(joinable);
+    expect(await reader.invitationPreview('team', 'invite', 'other')).toBeNull();
     expect(queries.map(item => item.view)).toEqual(['admin_invitation_preview', 'admin_invitation_preview']);
   });
 
@@ -1595,13 +1932,12 @@ describe('邀请预览（ADMIN-US-245）', () => {
       }
     });
     const reader = new CollaborationReader(() => supabaseReadSource(client));
-    expect(await reader.invitationPreview(workspace, 'invite', 'a'.repeat(64))).toEqual({ status: 'voided' });
+    expect(await reader.invitationPreview('team', 'invite', 'a'.repeat(64))).toEqual({ status: 'voided' });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ method: 'POST' });
     expect(requests[0].url).toBe('https://project.supabase.test/rest/v1/rpc/admin_invitation_preview');
     expect(JSON.parse(requests[0].body)).toEqual({
       p_team_id: 'team',
-      p_app_id: 'assets',
       p_invitation_id: 'invite',
       p_token_hash: 'a'.repeat(64)
     });

@@ -26,6 +26,7 @@
  */
 
 import type { TransactionExecutor } from '@aiao/rx';
+import { readShallowCommitIds } from './commit-shallow.js';
 import type { Commit, CommitKind } from './commit.entity.js';
 import { listCommits, readCommitBranchRef } from './list-commits.js';
 
@@ -104,6 +105,14 @@ export interface CommitLogPage {
 
   /** 提交节点，子先于父：线性历史上最新在前；合并提交带进来的侧枝排在合并提交之后，任何祖先都不排在它的子前面 */
   readonly entries: readonly CommitLogEntry[];
+
+  /**
+   * 这一页走到了浅边界（US-329）：更早的历史没有下载到本机，遍历在边界提交上停下。
+   *
+   * @remarks
+   * 只在这一页真的含有边界提交时为 `true`；`limit` 截在边界之前的一页照旧是 `false`。
+   */
+  readonly shallow: boolean;
 }
 
 /** 把实体行摊成公开条目；逐字段挑，不 `{...row}`（见本文件头）。 */
@@ -139,5 +148,7 @@ export const readCommitLogPage = async (
 ): Promise<CommitLogPage> => {
   const ref = await readCommitBranchRef(executor, branchId);
   const commits = await listCommits(executor, { ...options, branchId });
-  return { branchId, headCommitId: ref.headCommitId, entries: commits.map(toLogEntry) };
+  const shallowIds = await readShallowCommitIds(executor);
+  const shallow = commits.some(commit => shallowIds.has(commit.id));
+  return { branchId, headCommitId: ref.headCommitId, entries: commits.map(toLogEntry), shallow };
 };

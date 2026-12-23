@@ -8,6 +8,7 @@ created: 2026-12-14
 updated: 2026-12-18
 tags: [adapter, supabase, sync, remote-backend, performance]
 candidate_acs: [6]
+admission: pending
 ---
 
 # 用户故事：合并重复的元数据往返

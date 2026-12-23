@@ -259,3 +259,139 @@ describe('EntityDialog（分支收尾）', () => {
     wrapper.unmount();
   });
 });
+
+/** 缩放方向 → 把面板往外拉的指针位移，与按起点 (100, 50)、尺寸 720 × 600 算出的期望内联样式。 */
+const RESIZE_CASES = [
+  { dir: 'n', dx: 0, dy: -30, style: { left: '100px', top: '20px', height: '630px' } },
+  { dir: 's', dx: 0, dy: 30, style: { left: '100px', top: '50px', height: '630px' } },
+  { dir: 'e', dx: 40, dy: 0, style: { left: '100px', top: '50px', width: '760px' } },
+  { dir: 'w', dx: -40, dy: 0, style: { left: '60px', top: '50px', width: '760px' } },
+  { dir: 'ne', dx: 40, dy: -30, style: { left: '100px', top: '20px', width: '760px', height: '630px' } },
+  { dir: 'nw', dx: -40, dy: -30, style: { left: '60px', top: '20px', width: '760px', height: '630px' } },
+  { dir: 'se', dx: 40, dy: 30, style: { left: '100px', top: '50px', width: '760px', height: '630px' } },
+  { dir: 'sw', dx: -40, dy: 30, style: { left: '60px', top: '50px', width: '760px', height: '630px' } }
+] as const;
+
+/**
+ * 拖动、八向缩放与全屏还原：标题栏的真实 mousedown 移动面板，
+ * 四边与四角按真实尺寸缩放（happy-dom 不排版，面板尺寸与起点用桩值），全屏还原回到全屏前的位置。
+ */
+describe('EntityDialog（拖动、八向缩放与全屏还原）', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0) as unknown as number
+    );
+  });
+
+  async function renderDialog() {
+    const wrapper = mount(DialogContextHost, {
+      props: { close: vi.fn() },
+      slots: { default: () => h(EntityDialog, { title: '标题' }) },
+      attachTo: document.body
+    });
+    await FLUSH();
+    const dialog = wrapper.findComponent(EntityDialog);
+    const pane = wrapper.find('.rx-dialog-pane').element as HTMLElement;
+    const title = [...pane.querySelectorAll('span')].find(s => s.textContent?.trim() === '标题') as HTMLElement;
+    return { wrapper, dialog, pane, title };
+  }
+
+  /** 面板的布局桩：起点 (left, top)，尺寸 720 × 600。 */
+  function stubPaneLayout(pane: HTMLElement, left = 100, top = 50): void {
+    vi.spyOn(pane, 'offsetWidth', 'get').mockReturnValue(720);
+    vi.spyOn(pane, 'offsetHeight', 'get').mockReturnValue(600);
+    vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, top, 720, 600));
+  }
+
+  /** 按住标题栏从 (100, 100) 拖到 (100 + dx, 100 + dy) 后松开。 */
+  function dragTitle(title: HTMLElement, dx: number, dy: number): void {
+    title.dispatchEvent(new MouseEvent('mousedown', { clientX: 100, clientY: 100, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 + dx, clientY: 100 + dy }));
+    document.dispatchEvent(new MouseEvent('mouseup', {}));
+  }
+
+  it('标题栏按下拖动整个面板，松开后不再跟随指针', async () => {
+    const { wrapper, pane, title } = await renderDialog();
+    stubPaneLayout(pane);
+
+    title.dispatchEvent(new MouseEvent('mousedown', { clientX: 100, clientY: 100, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 140, clientY: 120 }));
+    expect(pane.style.left).toBe('140px');
+    expect(pane.style.top).toBe('70px');
+
+    document.dispatchEvent(new MouseEvent('mouseup', {}));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, clientY: 500 }));
+    expect(pane.style.left).toBe('140px');
+    expect(pane.style.top).toBe('70px');
+    wrapper.unmount();
+  });
+
+  it.each(RESIZE_CASES)('$dir 手柄按指针位移改变面板尺寸与起点', async ({ dir, dx, dy, style }) => {
+    const { wrapper, dialog, pane } = await renderDialog();
+    stubPaneLayout(pane);
+    const initial = { width: pane.style.width, height: pane.style.height };
+
+    const handle = dialog.element.querySelector(`.resize-${dir}`) as HTMLElement;
+    handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 500 + dx, clientY: 300 + dy }));
+    document.dispatchEvent(new MouseEvent('mouseup', {}));
+
+    // 纯纵向手柄不动宽度，纯横向手柄不动高度
+    const expected = { ...initial, ...style };
+    expect({
+      left: pane.style.left,
+      top: pane.style.top,
+      width: pane.style.width,
+      height: pane.style.height
+    }).toEqual(expected);
+    wrapper.unmount();
+  });
+
+  it('拖动、缩放后全屏再还原：面板回到全屏前的位置与尺寸', async () => {
+    const { wrapper, dialog, pane, title } = await renderDialog();
+    stubPaneLayout(pane);
+    dragTitle(title, 40, 30);
+    // 拖动本身写下起点：(100, 50) + (40, 30)；之后按新起点重设布局桩，再从 se 角缩放
+    expect({ left: pane.style.left, top: pane.style.top }).toEqual({ left: '140px', top: '80px' });
+    stubPaneLayout(pane, 140, 80);
+    const se = dialog.element.querySelector('.resize-se') as HTMLElement;
+    se.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 540, clientY: 330 }));
+    document.dispatchEvent(new MouseEvent('mouseup', {}));
+    const rect = () => ({
+      left: pane.style.left,
+      top: pane.style.top,
+      width: pane.style.width,
+      height: pane.style.height,
+      translate: pane.style.translate
+    });
+    const before = rect();
+    expect(before).toEqual({ left: '140px', top: '80px', width: '760px', height: '630px', translate: 'none' });
+
+    const vm = dialog.vm as unknown as { toggleFullscreen(): void };
+    vm.toggleFullscreen();
+    expect(rect()).toEqual({ left: '0px', top: '0px', width: '100vw', height: '100vh', translate: 'none' });
+
+    vm.toggleFullscreen();
+    expect(rect()).toEqual(before);
+    wrapper.unmount();
+  });
+
+  it('全屏时拖动与缩放不生效', async () => {
+    const { wrapper, dialog, pane, title } = await renderDialog();
+    stubPaneLayout(pane);
+    (dialog.vm as unknown as { toggleFullscreen(): void }).toggleFullscreen();
+
+    dragTitle(title, 40, 30);
+    expect(pane.style.left).toBe('0px');
+    expect(pane.style.top).toBe('0px');
+
+    const e = dialog.element.querySelector('.resize-e') as HTMLElement;
+    e.dispatchEvent(new MouseEvent('mousedown', { clientX: 500, clientY: 300, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 560, clientY: 300 }));
+    document.dispatchEvent(new MouseEvent('mouseup', {}));
+    expect(pane.style.width).toBe('100vw');
+    wrapper.unmount();
+  });
+});

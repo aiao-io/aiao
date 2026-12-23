@@ -16,6 +16,7 @@ import {
   expectUnpushed,
   freshOtp,
   insertCategory,
+  isCollaborationWrite,
   login,
   loseReceipts,
   mergedElsewhere,
@@ -67,12 +68,11 @@ const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]
 /** 变更请求页头那一行（「〈发起人〉请求把〈分支〉合并进主干」，D-33）里的来源分支：分支名是胶囊、用户内容。 */
 const sourceBranch = (page: Page, name: string) =>
   page.getByTestId('pr-state-line').locator('[data-user-content]', { hasText: new RegExp(`^${name}$`) });
-/** 命令入口的请求（断言「不发云端请求」用）。 */
+/** 页面发出的命令（断言「不发云端请求」用）。 */
 const commandRequests = (page: Page) => {
   const sent: string[] = [];
   page.on('request', request => {
-    if (request.method() === 'POST' && request.url().includes('/collaboration-api/workspaces/'))
-      sent.push(request.url());
+    if (isCollaborationWrite(request)) sent.push(request.url());
   });
   return sent;
 };

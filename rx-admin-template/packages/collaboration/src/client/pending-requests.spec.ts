@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { adminCommandTypes, teamCommandTypes } from '../team-commands/families.js';
+import type { TeamCommandRequest } from '../team-commands/request.js';
 import {
   branchCommands,
   commandName,
-  declareUnrecorded,
   operationIdOf,
   pendingRecord,
   reconcilesBefore,
-  recordsPending,
   uncertainItem,
+  untranslatedRecord,
   type PendingRequest
 } from './pending-requests.js';
 import { autoRetryWindowMs } from './task-ledger.js';
@@ -120,10 +121,9 @@ describe('待确认请求（ADMIN-US-232）', () => {
     expect(fork.command).not.toHaveProperty('commits');
   });
 
-  it('声明为不落盘的命令类型（请求体带明文令牌）不写记录；命令的说法有兜底的统称', () => {
-    declareUnrecorded('fixture-token-command');
-    expect(recordsPending('fixture-token-command')).toBe(false);
-    expect(recordsPending('thread')).toBe(true);
+  it('成员与邀请动作不进待确认记录（ADMIN-US-290 阶段 M），没有它们的说法；命令的说法有兜底的统称', () => {
+    for (const type of ['invite', 'revoke_invite', 'accept_invite', 'decline_invite', 'member', 'leave'])
+      expect(commandName(type), type).toBe('云端操作');
     expect(commandName('merge')).toBe('合并');
     expect(commandName('something-new')).toBe('云端操作');
   });
@@ -199,5 +199,46 @@ describe('待确认请求（ADMIN-US-232）', () => {
     expect(
       pendingRecord({ ...sent, commits: [] } as never, { id: 'branch-a', name: '调价' }, 7, 'network').range
     ).toBeNull();
+  });
+});
+
+describe('走平台的命令的待确认记录（ADMIN-US-290 阶段 E2）', () => {
+  const branch = { id: 'branch-a', name: '甲' };
+  const team: TeamCommandRequest = {
+    client: 'pulls',
+    call: 'merge',
+    path: 'pulls/pr-1/merge',
+    body: { operationId: 'op-1', candidateId: 'c1', meta: { admin: { type: 'merge', fingerprint: 'f' } } }
+  };
+
+  it('发给平台的请求原样存下，重试时逐字节相同；命令照旧存着，落地与条目仍按它', () => {
+    const merge = { type: 'merge', operationId: 'op-1', prId: 'pr-1', candidateId: 'c1' } as never;
+    const record = pendingRecord(merge, branch, now, 'network', team);
+    expect(record).toEqual({ ...pendingRecord(merge, branch, now, 'network'), team });
+    expect(JSON.stringify((JSON.parse(JSON.stringify(record)) as PendingRequest).team!.body)).toBe(
+      JSON.stringify(team.body)
+    );
+  });
+
+  it('没有平台请求的命令，记录里没有这一项', () => {
+    const comment = { type: 'thread', operationId: 'op-c', body: '看一下' } as never;
+    expect(pendingRecord(comment, branch, now, 'network')).not.toHaveProperty('team');
+    expect(pendingRecord(comment, branch, now, 'network', null)).not.toHaveProperty('team');
+  });
+
+  it('推送的请求体里有版本内容，不存；重试时按本机的版本再翻译一遍', () => {
+    const upload = { type: 'upload', operationId: 'op-1', expectedHead: 'h0', commits: [{ commitId: 'h1' }] } as never;
+    const sent: TeamCommandRequest = { client: 'commits', call: 'upload', path: 'commits', body: { commits: [] } };
+    const record = pendingRecord(upload, branch, now, 'network', sent);
+    expect(record).not.toHaveProperty('team');
+    expect(record.range).toEqual({ expectedHead: 'h0', head: 'h1' });
+  });
+
+  it('阶段 C 的客户端写下的走平台的命令没有存请求，按原请求既确认不了也重发不了；推送与 Admin 自己的命令不算', () => {
+    const untranslated = (type: string, extra: Partial<PendingRequest> = {}) =>
+      untranslatedRecord(request({ type, command: { type }, range: null, ...extra }));
+    for (const type of teamCommandTypes) expect(untranslated(type), type).toBe(type !== 'upload');
+    for (const type of teamCommandTypes) expect(untranslated(type, { team }), type).toBe(false);
+    for (const type of adminCommandTypes) expect(untranslated(type), type).toBe(false);
   });
 });

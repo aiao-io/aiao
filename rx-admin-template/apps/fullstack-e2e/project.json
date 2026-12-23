@@ -45,7 +45,7 @@
       ],
       "options": {
         "cwd": "rx-admin-template/packages/collaboration",
-        "command": "bash scripts/e2e-own-stack.sh"
+        "command": "node scripts/e2e-own-stack.mjs"
       },
       "metadata": {
         "description": "Three-framework full-stack E2E entry (ADMIN-US-225): shell and collaboration specs in rx-admin-template/packages/collaboration/e2e run against React, Angular and Vue (storefront specs in e2e/storefront run against the storefront app as the storefront / storefront-en projects, ADMIN-US-283/285/286) on a throwaway Supabase stack (never the shared per-checkout stack: its platform demo overrides rx_caller_grants()) that gets no platform reference SQL, test fixtures or demo; browser-server.mjs installs it through the install manifest (ADMIN-US-281): the platform log-sync SQL (docker/sql 01, 02, 04 and the production grants script, one transaction) first, then every product migration, then the install-set check; the three framework results must match (framework-parity.mjs)"
@@ -57,13 +57,13 @@
           }
         },
         "react": {
-          "command": "bash scripts/e2e-own-stack.sh --project=react --project=react-en"
+          "command": "node scripts/e2e-own-stack.mjs --project=react --project=react-en"
         },
         "guard": {
           "env": {
             "ADMIN_E2E_GUARD": "1"
           },
-          "command": "bash scripts/e2e-own-stack.sh --project=guard"
+          "command": "node scripts/e2e-own-stack.mjs --project=guard"
         }
       }
     },
@@ -94,7 +94,7 @@
       ],
       "options": {
         "cwd": "rx-admin-template/packages/collaboration",
-        "command": "bash scripts/e2e-own-stack.sh --project=validation",
+        "command": "node scripts/e2e-own-stack.mjs --project=validation",
         "env": {
           "ADMIN_E2E_VALIDATION": "1"
         }

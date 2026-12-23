@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 
 /** 绑定层对控制器的最小要求：可读快照与可订阅变化。 */
 export interface Subscribable<TSnapshot> {
@@ -31,4 +31,13 @@ export function useControllerStore<TController extends Subscribable<TSnapshot>, 
   const [store] = useState(() => createControllerStore<TController, TSnapshot>(factory()));
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   return { controller: store.controller, snapshot };
+}
+
+/**
+ * 仅框架内部使用：订阅宿主传入的控制器（不由本组件创建、也不由本组件释放），换了控制器就换订阅。
+ * @remarks 快照按发布缓存：表单控制器的 `snapshot` 每次读取都返回新副本，不能直接交给 `useSyncExternalStore`。
+ */
+export function useExternalControllerSnapshot<TSnapshot>(controller: Subscribable<TSnapshot>): TSnapshot {
+  const store = useMemo(() => createControllerStore<Subscribable<TSnapshot>, TSnapshot>(controller), [controller]);
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }

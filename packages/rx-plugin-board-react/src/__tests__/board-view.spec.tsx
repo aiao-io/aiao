@@ -20,6 +20,7 @@ import {
   within,
   withinAll
 } from './board-test-utils.js';
+import { SETTLE_MS } from './settle.js';
 
 // 视图文案已迁入 board 目录：注入 zh-Hans 运行时，断言保持 zh 逐字文案
 vi.mock('../board-i18n.js', async () => {
@@ -63,7 +64,7 @@ describe('BoardView（React 视图，看板 v2）', () => {
   const mountSeeded = async (): Promise<void> => {
     await seedReleaseBoardDataset(rx);
     render(<BoardView rx={rx} />);
-    await waitFor(() => expect(allByTestId('task-card')).toHaveLength(12), { timeout: 5000 });
+    await waitFor(() => expect(allByTestId('task-card')).toHaveLength(12), { timeout: SETTLE_MS });
   };
 
   it('空库渲染空态；种子渲染板 / 列 / 任务，标签在标签对话框里', async () => {

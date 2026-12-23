@@ -35,6 +35,7 @@ import { CommitValidationError } from '../../commit/write-commit.js';
 import { WORKING_TREE_INITIAL_ASYNC_STATES, type WorkingTreeAsyncStates } from '../../working-tree/async-state.js';
 import type {
   WorkingTreeBranchFromCommitCheck,
+  WorkingTreeBranchFromCommitOptions,
   WorkingTreeCreateBranchFromCommitResult
 } from '../../working-tree/branch-from-commit.js';
 import type { CommitOptions, CommitResult } from '../../working-tree/commit-command.js';
@@ -111,7 +112,8 @@ const logWith = (entryCount: number): CommitLogPage => ({
     authorId: 'alice',
     createdAt: new Date(0),
     changeSetCount: 1
-  }))
+  })),
+  shallow: false
 });
 
 const changesWith = (entryCount: number): CommitChangeSetPage => ({
@@ -207,9 +209,18 @@ const createFixture = () => {
         (target: WorkingTreeRestoreTarget, options: WorkingTreeRestoreOptions) => Promise<WorkingTreeRestoreResult>
       >(),
     restoreSession: vi.fn<() => Promise<WorkingTreeRestoreSessionInfo | null>>(),
-    checkBranchFromCommit: vi.fn<(commitId: string) => Promise<WorkingTreeBranchFromCommitCheck>>(),
+    checkBranchFromCommit:
+      vi.fn<
+        (commitId: string, options?: WorkingTreeBranchFromCommitOptions) => Promise<WorkingTreeBranchFromCommitCheck>
+      >(),
     createBranchFromCommit:
-      vi.fn<(branchId: string, commitId: string) => Promise<WorkingTreeCreateBranchFromCommitResult>>(),
+      vi.fn<
+        (
+          branchId: string,
+          commitId: string,
+          options?: WorkingTreeBranchFromCommitOptions
+        ) => Promise<WorkingTreeCreateBranchFromCommitResult>
+      >(),
     importCommits:
       vi.fn<(commits: readonly CommitExchangeRecord[], options: CommitImportOptions) => Promise<CommitImportResult>>(),
     exportCommits: vi.fn<(options?: CommitExportOptions) => Promise<CommitExportPage>>()
@@ -278,6 +289,21 @@ describe('十六个命令各自只驱动自己那一格（§4）', () => {
     expect(states.createBranchFromCommitState).toEqual({ phase: 'success', value: result });
     expect(untouchedKeys(states, 'createBranchFromCommitState')).toEqual([]);
     expect(workingTree.status).not.toHaveBeenCalled();
+  });
+
+  it('从非激活分支的提交建分支（US-332）：源分支原样交给核心', async () => {
+    const { commands, workingTree } = createFixture();
+    const created = { ok: true, branch: { id: 'landed' } } as unknown as WorkingTreeCreateBranchFromCommitResult;
+    workingTree.checkBranchFromCommit.mockResolvedValue({ ok: true });
+    workingTree.createBranchFromCommit.mockResolvedValue(created);
+
+    await commands.checkBranchFromCommit('commit-1', { sourceBranchId: 'main' });
+    await expect(commands.createBranchFromCommit('landed', 'commit-1', { sourceBranchId: 'main' })).resolves.toBe(
+      created
+    );
+
+    expect(workingTree.checkBranchFromCommit).toHaveBeenCalledWith('commit-1', { sourceBranchId: 'main' });
+    expect(workingTree.createBranchFromCommit).toHaveBeenCalledWith('landed', 'commit-1', { sourceBranchId: 'main' });
   });
 
   it('enableIfEmpty 走命令状态，其余格子只有 statusState 跟着动', async () => {
@@ -1101,11 +1127,11 @@ describe('库上没装工作树插件时，建入口这一步就抛', () => {
     expect(() => createWorkingTreeCommands(database, () => undefined)).toThrow(/aiaoRxPluginWorkingTree/);
   });
 
-  it('装了插件时照常建出十六个命令', () => {
+  it('装了插件时照常建出二十二个命令', () => {
     // 守卫写成无条件抛的话这条会红。
     const { commands } = createFixture();
 
-    expect(Object.keys(commands)).toHaveLength(16);
+    expect(Object.keys(commands)).toHaveLength(22);
   });
 });
 

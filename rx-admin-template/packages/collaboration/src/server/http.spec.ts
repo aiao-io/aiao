@@ -6,19 +6,17 @@ import { taskCommit } from '../commit.testing.js';
 import { CollaborationError, type Identity } from '../model.js';
 import { diffAssets } from '../schema.testing.js';
 import { closeServer, collaborationServer, listenPort, nodeServer, type RepositoryApi } from './http.js';
-import { createIdentities, type AuthLookup, type Identities } from './identity.js';
+import { createIdentities, type Identities } from './identity.js';
 const user: Identity = { id: 'user', email: 'user@example.test', verified: true };
-const confirmed: Identity = { id: 'user', email: 'confirmed@example.test', verified: true };
 let server: Server;
 let url: string;
 const repository: RepositoryApi = { operation: vi.fn(async () => ({ head: 'head' })) };
-/** 身份校验的替身：`valid` 是有效令牌；接受邀请时的 Auth 确认返回以 Auth 为准的邮箱。 */
+/** 身份校验的替身：`valid` 是有效令牌。 */
 const identities: Identities = {
   verify: vi.fn(async (token: string) => {
     if (token !== 'valid') throw new CollaborationError('unauthenticated', '会话已失效，请重新登录');
     return user;
-  }),
-  confirm: vi.fn(async () => confirmed)
+  })
 };
 async function start(options: { identities: Identities } = { identities }) {
   server = collaborationServer({
@@ -56,7 +54,6 @@ describe('HTTP identity boundary', () => {
     expect(await failed.json()).toEqual({ error: 'unauthenticated', message: '会话已失效，请重新登录', details: {} });
     expect((await post(task)).status).toBe(200);
     expect(identities.verify).toHaveBeenCalledWith('valid');
-    expect(identities.confirm).not.toHaveBeenCalled();
     expect(repository.operation).toHaveBeenCalledTimes(1);
     expect(repository.operation).toHaveBeenCalledWith(
       user,
@@ -70,17 +67,11 @@ describe('HTTP identity boundary', () => {
     expect((await post({ ...task, userId: 'admin' })).status).toBe(409);
     expect(repository.operation).not.toHaveBeenCalled();
   });
-  it('confirms the email with Auth only when accepting an invitation, and hashes the invitation token first', async () => {
+  it('refuses member and invitation actions, which go to the platform RPCs since ADMIN-US-290 phase M', async () => {
     const response = await post({ type: 'accept_invite', operationId: 'op', id: 'invite', tokenHash: 'raw-token' });
-    expect(response.status).toBe(200);
-    expect(identities.confirm).toHaveBeenCalledTimes(1);
-    expect(identities.confirm).toHaveBeenCalledWith('valid', user);
-    expect(repository.operation).toHaveBeenCalledWith(
-      confirmed,
-      'team',
-      'assets',
-      expect.objectContaining({ tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/) })
-    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'invalid', message: '操作不受支持' });
+    expect(repository.operation).not.toHaveBeenCalled();
   });
   it('hands an upload of exchange records to the repository and refuses old-protocol commits before it', async () => {
     const commit = taskCommit({
@@ -90,14 +81,23 @@ describe('HTTP identity boundary', () => {
       message: 'First',
       changes: diffAssets({}, { cat: { entity: 'AssetCategory', fields: { name: 'Laptops' } } })
     });
+    // 推送经平台的命令入口；Admin 的命令入口收提交的是另存（与接替登记），解析同一份交换记录
     const upload = (commits: unknown[]) =>
-      post({ type: 'upload', register: null, operationId: 'op', taskId: 'task', expectedHead: 'root', commits });
+      post({
+        type: 'fork',
+        operationId: 'op',
+        id: 'copy',
+        name: 'Copy',
+        taskId: 'task',
+        expectedHead: 'root',
+        commits
+      });
     expect((await upload([commit])).status).toBe(200);
     expect(repository.operation).toHaveBeenCalledWith(
       user,
       'team',
       'assets',
-      expect.objectContaining({ type: 'upload', register: null, commits: [commit] })
+      expect.objectContaining({ type: 'fork', id: 'copy', commits: [commit] })
     );
     vi.mocked(repository.operation).mockClear();
     // 全量记录的旧提交、切片 C 的 ChangeSet 提交（parent / changes / fingerprint）、带合并关联的提交，都在解析时被拒
@@ -320,20 +320,14 @@ describe('Auth is consulted only when accepting an invitation (ADMIN-US-219 AC#5
     email: 'member@example.test',
     exp: Math.floor(Date.now() / 1000) + 600
   });
-  it('verifies a stream of commands without calling Auth, and calls it exactly once for an invitation', async () => {
-    const auth: AuthLookup = {
-      getUser: vi.fn(async () => ({
-        data: { user: { id: 'member', email: 'member@example.test', email_confirmed_at: '2026-11-17T00:00:00Z' } },
-        error: null
-      }))
-    };
+  it('verifies a stream of commands locally without any outbound request, an invitation token included', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 599 }));
     await new Promise<void>(resolve => server.close(() => resolve()));
     await start({
-      identities: createIdentities({ rules: { keys: { kind: 'secret', secret }, issuer: undefined }, auth })
+      identities: createIdentities({ rules: { keys: { kind: 'secret', secret }, issuer: undefined }, fetch })
     });
     const headers = { authorization: `Bearer ${token}` };
     for (let i = 0; i < 5; i++) expect((await post({ ...task, operationId: `op-${i}` }, headers)).status).toBe(200);
-    expect(auth.getUser).not.toHaveBeenCalled();
     expect(repository.operation).toHaveBeenCalledTimes(5);
     expect(repository.operation).toHaveBeenCalledWith(
       { id: 'member', email: 'member@example.test', verified: true },
@@ -343,13 +337,11 @@ describe('Auth is consulted only when accepting an invitation (ADMIN-US-219 AC#5
     );
     expect(
       (await post({ type: 'accept_invite', operationId: 'accept', id: 'i', tokenHash: 't' }, headers)).status
-    ).toBe(200);
-    expect(auth.getUser).toHaveBeenCalledTimes(1);
-    expect(auth.getUser).toHaveBeenCalledWith(token);
+    ).toBe(409);
     for (let i = 0; i < 3; i++) await post({ ...task, operationId: `after-${i}` }, headers);
-    expect(auth.getUser).toHaveBeenCalledTimes(1);
     const forged = hs256({ sub: 'member', aud: 'authenticated', role: 'service_role', exp: Date.now() / 1000 + 600 });
     expect((await post(task, { authorization: `Bearer ${forged}` })).status).toBe(401);
-    expect(auth.getUser).toHaveBeenCalledTimes(1);
+    expect(repository.operation).toHaveBeenCalledTimes(8);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

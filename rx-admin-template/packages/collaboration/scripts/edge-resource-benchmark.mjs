@@ -12,6 +12,8 @@
 //   另测一次带 100 个提交（单次上限）的上传；BENCH_EDGE_ROUNDS（默认 1）是每档重复的轮数。结果写到 BENCH_OUT（可选）。
 // - 一键合并到主干（ADMIN-US-262 步骤四）：改动最多的一档用正式命令 `merge_branch` 再测一次（分支登记与上传各自先发、不计入），
 //   门槛沿用 ADMIN-US-226 V6：CPU ≤ 1500 毫秒、内存 ≤ 128 MB，结果在报告的 `oneClickMerge` 里。
+// - 走平台的命令（ADMIN-US-290 阶段 E2：推送、变更请求、审核、合并与主干保护）发到同一个函数的团队路由，其余照旧发到命令入口，标签仍是
+//   Admin 的命令名。翻译与翻译要读的平台修订号在请求之前做（经迁移所有者连接读，不经被测的函数），每个样本仍是一条命令、一个请求、一个 worker。
 // - 送审与带审核中变更请求的上传（ADMIN-US-262「Edge 预算」）：改动最多的一档，送审（`submit`，一次生成合并预览）与在这条审核中的
 //   分支上再上传一个同样大小的版本（上传加同一事务里重新生成预览，D-19）各测一次，门槛同上，结果在报告的 `review` 里。
 import { execFile } from 'node:child_process';
@@ -24,8 +26,10 @@ import pg from 'pg';
 import { diffRecords } from '../dist/server/changes.js';
 import { uuidv7, withFingerprint } from '../dist/server/commit.js';
 import { namespaceOf, parseSchemaManifest } from '../dist/server/schema.js';
+import { adminReplyOf, entryRequestOf } from '../dist/server/server/command-driver.js';
 import { startEdgeFunction } from '../dist/server/server/edge-fixture.js';
 import { installAdmin } from '../dist/server/server/install.js';
+import { localCommands } from '../dist/server/server/local-commands.js';
 import { installRealtime } from '../dist/server/server/realtime-fixture.js';
 import { CollaborationRepository } from '../dist/server/server/repository.js';
 import { servicePasswordStatement, serviceRole } from '../dist/server/server/service-role.js';
@@ -130,9 +134,10 @@ export const connection = (host, port, user, password) => {
 
 /**
  * 起数据库容器并经安装清单安装（ADMIN-US-281 AC#13：平台的日志同步 SQL 在前、产品迁移在后）。容器与连接池一建好就登记进 cleanups：
- * 后续步骤（装 Realtime、安装）失败时也能清理，不泄漏容器与网络。
+ * 后续步骤（装 Realtime、安装）失败时也能清理，不泄漏容器与网络。`members` 是另要登记进认证服务用户表（邮箱已验证）的账号：
+ * 平台的接受邀请命令只认邮箱已验证的登录用户（ADMIN-US-290 阶段 M 起成员经平台的邀请与接受 RPC 加入），管理员总是登记。
  */
-export async function startDatabase(network, cleanups) {
+export async function startDatabase(network, cleanups, members = []) {
   const container = `admin-edge-bench-db-${randomUUID().slice(0, 8)}`;
   const password = randomUUID();
   await run(
@@ -165,13 +170,14 @@ export async function startDatabase(network, cleanups) {
   await superuser.connect();
   try {
     await installRealtime(superuser);
-    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：裸镜像的 auth.users 没有 GoTrue 维护的验证列，补上并把读取用的管理员登记为已验证
+    // 读取判定要求调用者邮箱已验证（ADMIN-US-280）：裸镜像的 auth.users 没有 GoTrue 维护的验证列，补上并把管理员与要加入的成员登记为已验证
     await superuser.query('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
-    await superuser.query(
-      `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
-       ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
-      [admin.id, admin.email]
-    );
+    for (const user of [admin, ...members])
+      await superuser.query(
+        `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())
+         ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, email_confirmed_at = EXCLUDED.email_confirmed_at`,
+        [user.id, user.email]
+      );
   } finally {
     await superuser.end();
   }
@@ -189,16 +195,17 @@ export async function startDatabase(network, cleanups) {
 
 /**
  * 种子：免审批策略下从共享分支的根（初始化时写下的 baseline 提交）合并出共享记录，再在一个长任务上上传 `commitCount` 个提交
- * （每个改 5 条记录）。全部经仓储直接写入。
+ * （每个改 5 条记录）。全部在本进程里经仓储与平台的引擎直接写入。
  */
 export async function seedWorkspace(repository, owner) {
-  const operation = data => repository.operation(admin, seed.teamId, seed.appId, command(data));
+  const local = localCommands(owner);
+  const operation = data => local.operation(admin, seed.teamId, seed.appId, command(data));
   await repository.initialize(seed);
   const root = (
-    await owner.query("SELECT id FROM admin_private.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'", [
-      seed.teamId,
-      seed.appId
-    ])
+    await owner.query(
+      "SELECT commit_id AS id FROM rx_team.commits WHERE team_id = $1 AND app_id = $2 AND kind = 'baseline'",
+      [seed.teamId, seed.appId]
+    )
   ).rows[0].id;
   await operation({ type: 'policy', stages: [], expectedVersion: 1 });
   const records = initialRecords();
@@ -255,8 +262,45 @@ export async function shutdownEvent(edge, count) {
   }
 }
 
-/** 一个测量通道：一个开着测量模式的函数容器，按顺序发请求并取每个请求的关闭事件。 */
-export async function channel(network, service, runtime = {}, functions = undefined) {
+/**
+ * 以某个成员的身份向函数发一个 `POST`：状态、应答（不是 JSON 时为空对象）、请求体的字节数、端到端耗时，以及入口自报的服务端耗时
+ * （`Server-Timing: app;dur=`，没有自报时为 null）。
+ */
+async function posted(url, who, data) {
+  const payload = JSON.stringify(data);
+  const started = performance.now();
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token(who)}`, 'content-type': 'application/json' },
+    body: payload
+  });
+  const body = await response.json().catch(() => ({}));
+  const wallMs = performance.now() - started;
+  const timing = /app;dur=([\d.]+)/.exec(response.headers.get('server-timing') ?? '');
+  return {
+    status: response.status,
+    body,
+    requestBytes: Buffer.byteLength(payload),
+    wallMs,
+    serverMs: timing ? Number(timing[1]) : null
+  };
+}
+
+/**
+ * 以某个成员的身份发一条命令：走平台的发到函数的团队路由，其余发到命令入口（ADMIN-US-290 阶段 E2），应答一律是命令入口的写法。翻译要用的平台
+ * 修订号经 `local`（迁移所有者连接）先读，不向函数多发请求。返回同 {@link posted}。
+ */
+export async function sendCommand(url, local, who, data) {
+  const sent = command(data);
+  const { path, body } = await entryRequestOf(seed, sent, local.reads(who, seed));
+  return adminReplyOf(sent, await posted(`${url}${path}`, who, body));
+}
+
+/**
+ * 一个测量通道：一个开着测量模式的函数容器，按顺序发请求并取每个请求的关闭事件。`send` 发一条命令（{@link sendCommand}），`post` 向函数的
+ * 某个路径原样发一个请求体（直接推送的测量用）。
+ */
+export async function channel(network, { owner, service }, runtime = {}, functions = undefined) {
   const edge = await startEdgeFunction({
     network,
     ...(functions ? { functions } : {}),
@@ -271,35 +315,29 @@ export async function channel(network, service, runtime = {}, functions = undefi
     // 测量模式下 worker 的墙钟上限缩短到 20 秒：万一回收落空，worker 也会按时关闭并报出关闭事件
     runtime: { EDGE_FRESH_WORKER: '1', EDGE_WALL_CLOCK_LIMIT_MS: '20000', ...runtime }
   });
+  const local = localCommands(owner);
   let shutdowns = 0;
+  const measured = async (label, { status, body: result, requestBytes, wallMs }) => {
+    const shutdown = await shutdownEvent(edge, ++shutdowns);
+    const memory = shutdown.event.memory_used ?? {};
+    const sample = {
+      label,
+      status,
+      error: result.error,
+      requestBytes,
+      wallMs: Math.round(wallMs),
+      cpuMs: shutdown.event.cpu_time_used,
+      reason: shutdown.event.reason,
+      memoryTotalMb: Math.round(((memory.total ?? 0) / 1048576) * 10) / 10,
+      memoryHeapMb: Math.round(((memory.heap ?? 0) / 1048576) * 10) / 10
+    };
+    console.info(JSON.stringify(sample));
+    return { sample, result };
+  };
   return {
     edge,
-    async send(label, data, bytes, route = `/workspaces/${seed.teamId}/${seed.appId}/commands`) {
-      const body = JSON.stringify(route.endsWith('/commands') ? command(data) : data);
-      const started = performance.now();
-      const response = await fetch(`${edge.url}${route}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token(admin)}`, 'content-type': 'application/json' },
-        body
-      });
-      const result = await response.json().catch(() => ({}));
-      const wallMs = Math.round(performance.now() - started);
-      const shutdown = await shutdownEvent(edge, ++shutdowns);
-      const memory = shutdown.event.memory_used ?? {};
-      const sample = {
-        label,
-        status: response.status,
-        error: result.error,
-        requestBytes: bytes ?? Buffer.byteLength(body),
-        wallMs,
-        cpuMs: shutdown.event.cpu_time_used,
-        reason: shutdown.event.reason,
-        memoryTotalMb: Math.round(((memory.total ?? 0) / 1048576) * 10) / 10,
-        memoryHeapMb: Math.round(((memory.heap ?? 0) / 1048576) * 10) / 10
-      };
-      console.info(JSON.stringify(sample));
-      return { sample, result };
-    }
+    send: async (label, data) => measured(label, await sendCommand(edge.url, local, admin, data)),
+    post: async (label, route, data) => measured(label, await posted(`${edge.url}${route}`, admin, data))
   };
 }
 
@@ -478,14 +516,14 @@ async function main() {
     await database.owner.query('VACUUM ANALYZE');
     const counts = (
       await database.owner.query(
-        `SELECT (SELECT count(*)::int FROM public.shared_records WHERE team_id = $1) AS shared,
-                (SELECT count(*)::int FROM admin_private.commits WHERE team_id = $1) AS commits`,
+        `SELECT (SELECT count(*)::int FROM rx_team.records WHERE team_id = $1) AS shared,
+                (SELECT count(*)::int FROM rx_team.commits WHERE team_id = $1) AS commits`,
         [seed.teamId]
       )
     ).rows[0];
 
     // 线上限额：基线（最轻的命令）、各档改动条数的上传 / 候选 / 合并、100 个提交的上传
-    const production = await channel(network, database.service);
+    const production = await channel(network, database);
     cleanups.unshift(() => production.edge.stop());
     const baseline = (
       await production.send('task(baseline)', { type: 'task', id: 'baseline', name: '基线', expectedHead: state.head })
@@ -525,7 +563,7 @@ async function main() {
     const heaviest = Math.max(...bulkSizes);
     const margins = [];
     for (const memoryLimitMb of memoryLimits) {
-      const tight = await channel(network, database.service, { EDGE_MEMORY_LIMIT_MB: String(memoryLimitMb) });
+      const tight = await channel(network, database, { EDGE_MEMORY_LIMIT_MB: String(memoryLimitMb) });
       try {
         margins.push({ memoryLimitMb, samples: await bulkRound(tight, state, heaviest, 100 + margins.length) });
       } catch (error) {
@@ -535,7 +573,7 @@ async function main() {
       }
     }
     for (const cpuLimitMs of cpuLimits) {
-      const tight = await channel(network, database.service, {
+      const tight = await channel(network, database, {
         EDGE_CPU_SOFT_LIMIT_MS: String(cpuLimitMs),
         EDGE_CPU_HARD_LIMIT_MS: String(cpuLimitMs)
       });

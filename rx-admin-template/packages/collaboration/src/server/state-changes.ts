@@ -1,8 +1,6 @@
 import type {
   Audit,
   Comment,
-  Invitation,
-  Member,
   Notice,
   Policy,
   PullRequest,
@@ -15,7 +13,7 @@ import type {
   Thread,
   Workspace
 } from '../model.js';
-import { canonical } from '../records.js';
+import { sameContent } from '../records.js';
 import { auditPr, auditThread } from './engine.js';
 
 /** 一条新审计事件与它所属的 PR、讨论线程（供按 PR、按线程分页；与审计分页的筛选规则一致）。 */
@@ -58,10 +56,6 @@ export interface RowChanges<T> {
  * 写回因此只与本次命令涉及的内容有关，与工作区的历史长度无关。
  */
 export interface WorkspaceChanges {
-  /** 新增或改动的成员。 */
-  members: Member[];
-  /** 新增或改动的邀请。 */
-  invitations: Invitation[];
   /** 新的审批策略版本；没有变化时为 null。 */
   policy: Policy | null;
   /** 新登记的数据模式版本（清单只追加，治理行指向它）；没有变化时为 null。 */
@@ -80,6 +74,11 @@ export interface WorkspaceChanges {
   /** 共享头的推进；没有变化时为 null。 */
   shared: HeadMove | null;
   prs: RowChanges<PullRequest>;
+  /**
+   * 改动过的 PR 在命令开始时（加载之后）的样子，以 PR 标识为键（ADMIN-US-290 阶段 C）：写回据它判断引擎改了哪些平台持有的字段（只许经
+   * 平台改指来源），不重读平台的行——订阅只锁 `pull_meta`，平台的 PR 行此间可能被并发的命令改过。
+   */
+  prsBefore: Record<string, PullRequest>;
   /** 新生成的候选（候选不可变）。 */
   candidates: StoredCandidate[];
   /** 新写的接替比对（ADMIN-US-257 步骤三，只追加）。 */
@@ -119,7 +118,7 @@ function keyed<T>(before: Readonly<Record<string, T>>, after: Readonly<Record<st
     if (!Object.hasOwn(after, id)) throw new Error(`The ${name} ${id} disappeared from the workspace state`);
   for (const [id, value] of Object.entries(after)) {
     if (!Object.hasOwn(before, id)) changes.created.push(value);
-    else if (canonical(before[id]) !== canonical(value)) changes.updated.push(value);
+    else if (!sameContent(before[id], value)) changes.updated.push(value);
   }
   return changes;
 }
@@ -166,11 +165,11 @@ function taskChanges(before: Workspace, after: Workspace) {
   for (const task of changes.updated) {
     const previous = before.tasks[task.id];
     const state = stateOf(task);
-    if (canonical({ ...previous, head: task.head, ...state, ...listsOf(task) }) !== canonical(task))
+    if (!sameContent({ ...previous, head: task.head, ...state, ...listsOf(task) }, task))
       throw new Error(`Only the head and the state of task ${task.id} may change`);
     if (previous.head !== task.head) heads[task.id] = { from: previous.head, to: task.head };
-    if (canonical(listsOf(previous)) !== canonical(listsOf(task))) lists[task.id] = grown(previous, task);
-    if (canonical(stateOf(previous)) === canonical(state)) continue;
+    if (!sameContent(listsOf(previous), listsOf(task))) lists[task.id] = grown(previous, task);
+    if (sameContent(stateOf(previous), state)) continue;
     if (task.stateRevision !== previous.stateRevision + 1)
       throw new Error(`The state revision of task ${task.id} must grow by exactly one`);
     states[task.id] = { from: previous.stateRevision, to: state };
@@ -191,8 +190,7 @@ function threadChanges(before: Workspace, after: Workspace) {
     const previous = Object.hasOwn(before.threads, thread.id) ? before.threads[thread.id] : undefined;
     const { comments: list, ...row } = thread;
     if (!previous) threads.created.push(row);
-    else if (canonical({ ...previous, comments: [] }) !== canonical({ ...row, comments: [] }))
-      threads.updated.push(row);
+    else if (!sameContent({ ...previous, comments: [] }, { ...row, comments: [] })) threads.updated.push(row);
     const changed = listed(previous?.comments ?? [], list, 'comment');
     comments.created.push(...changed.created.map(comment => ({ ...comment, threadId: thread.id, prId: thread.prId })));
     comments.updated.push(...changed.updated.map(comment => ({ ...comment, threadId: thread.id, prId: thread.prId })));
@@ -203,7 +201,7 @@ function noticeChanges(before: Workspace, after: Workspace) {
   const changes = listed(before.notifications, after.notifications, 'notification');
   for (const notice of changes.updated) {
     const previous = before.notifications.find(item => item.id === notice.id)!;
-    if (canonical({ ...previous, read: notice.read }) !== canonical(notice) || !notice.read)
+    if (!sameContent({ ...previous, read: notice.read }, notice) || !notice.read)
       throw new Error(`Only marking notification ${notice.id} as read is supported`);
   }
   return { created: changes.created, read: changes.updated };
@@ -211,19 +209,20 @@ function noticeChanges(before: Workspace, after: Workspace) {
 
 /**
  * 对比命令执行前后的局部状态，得到要写回的行。`before` 是加载完成时的副本，`after` 是引擎执行后的同一份状态。
- * 只比较加载过的行：没加载的行两边都不存在，不会被误判为删除或改动。
+ * 只比较加载过的行：没加载的行两边都不存在，不会被误判为删除或改动。成员行只由平台的成员与邀请命令写（ADMIN-US-290 阶段 M），引擎改了
+ * 成员行说明引擎与存储约定不一致，按内部错误处理。
  */
 export function stateChanges(before: Workspace, after: Workspace): WorkspaceChanges {
   const members = keyed(before.members, after.members, 'member');
-  const invitations = keyed(before.invitations, after.invitations, 'invitation');
+  if (members.created.length || members.updated.length) throw new Error('The engine does not write member rows');
+  const prs = keyed(before.prs, after.prs, 'PR');
   return {
-    members: [...members.created, ...members.updated],
-    invitations: [...invitations.created, ...invitations.updated],
-    policy: canonical(before.policy) === canonical(after.policy) ? null : after.policy,
+    policy: sameContent(before.policy, after.policy) ? null : after.policy,
     schema: before.schemaVersion === after.schemaVersion ? null : after.schema,
     ...taskChanges(before, after),
     shared: before.head === after.head ? null : { from: before.head, to: after.head },
-    prs: keyed(before.prs, after.prs, 'PR'),
+    prs,
+    prsBefore: Object.fromEntries(prs.updated.map(pr => [pr.id, before.prs[pr.id]])),
     candidates: appended(keyed(before.candidates, after.candidates, 'candidate'), 'candidate'),
     comparisons: appended(keyed(before.comparisons ?? {}, after.comparisons ?? {}, 'comparison'), 'comparison'),
     reviews: appended(listed(before.reviews, after.reviews, 'review'), 'review'),

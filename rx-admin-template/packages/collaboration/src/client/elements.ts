@@ -35,6 +35,52 @@ export function sameChildren(parent: HTMLElement, nodes: readonly HTMLElement[])
 }
 
 /**
+ * 让容器的子元素依次是这些元素，留下来的元素不离开文档：先摘掉不再需要的，再按顺序补上缺的。槽位的先后固定时（同步部件），留下来的
+ * 元素一个也不会被摘下再插回——摘下再插回同样会丢焦点，也会吞掉按下与松开之间的那次点击。
+ *
+ * @param parent - 容器
+ * @param nodes - 容器此刻应有的子元素，按先后
+ */
+export function keepChildren(parent: Element, nodes: readonly Element[]): void {
+  for (const child of [...parent.children]) if (!nodes.includes(child)) child.remove();
+  nodes.forEach((node, index) => {
+    const at = parent.children.item(index);
+    if (at !== node) parent.insertBefore(node, at);
+  });
+}
+
+/**
+ * 把新建的元素的样子搬到常驻的元素上：属性照它增删改，`children` 时子节点也换成它的（内容相同时不动）。常驻元素留在文档里，
+ * 监听器不变。同步部件随内核的每次发布重绘：按下与松开之间把按钮换成新的，浏览器不把这次点击派给按钮（usage.spec.ts react-en 的现场），
+ * 所以按钮只建一次，之后每次重绘照新建的样子就地更新。
+ *
+ * @param target - 常驻的元素
+ * @param source - 照当前现场新建的元素（不进文档，用完即弃）
+ * @param children - 是否连子节点一起搬；容器类元素自己管子元素时传 false
+ */
+export function adopt(target: Element, source: Element, children = true): void {
+  for (const name of target.getAttributeNames()) if (!source.hasAttribute(name)) target.removeAttribute(name);
+  for (const { name, value } of Array.from(source.attributes))
+    if (target.getAttribute(name) !== value) target.setAttribute(name, value);
+  if (children && target.innerHTML !== source.innerHTML) target.replaceChildren(...source.childNodes);
+}
+
+/**
+ * 常驻的按钮：只建一次、只挂一次监听器，样子每次重绘照新建的搬上来（{@link adopt}）。监听器读点击那一刻的现场，不读建它时的。
+ *
+ * @param onClick - 点击时执行
+ * @returns 还没有样子的按钮
+ */
+export function steadyButton(onClick: () => void): HTMLButtonElement {
+  const node = document.createElement('button');
+  node.addEventListener('click', onClick);
+  return node;
+}
+
+/** 只为取样子而新建的按钮（不进文档）上的动作：点击由常驻按钮（{@link steadyButton}）上的监听器处理。 */
+export const faceOnly = (): void => undefined;
+
+/**
  * 用户录入的内容（分支名、标题、说明、评论、记录值）：原样显示，不经词条表，带 `data-user-content`——停用词走查跳过它（ADMIN-US-228）。
  *
  * @param tag - 标签
@@ -323,6 +369,19 @@ export function select(
   control.append(caption, triggerHost, content);
   wrapper.append(control);
   return { wrapper, caption, control, trigger };
+}
+
+/**
+ * 焦点落在 ui-sdk 下拉里（触发按钮，或展开时列表里的一项：真浏览器里列表留在下拉元素里）时，这个下拉触发按钮上的焦点键
+ * （`data-focus-key`）。ui-sdk 给每个新建的下拉自动编号（`ui-sdk-select-N-*`），重绘之后按 id 找不回来，标签文字又随界面语言变，
+ * 只能靠调用方挂在触发按钮上的稳定键（如成员页的 `member-role:<成员标识>`）把焦点交给新下拉的触发按钮。
+ *
+ * @param active - 有焦点的元素
+ * @returns 焦点键；焦点不在下拉里、或下拉的触发按钮没有焦点键时为 undefined
+ */
+export function selectFocusKey(active: Element): string | undefined {
+  const trigger = active.closest('ui-select')?.querySelector(':scope > ui-select-trigger > [data-focus-key]');
+  return trigger instanceof HTMLElement ? trigger.dataset['focusKey'] : undefined;
 }
 
 /** ui-sdk 的复选框或开关；`checked` 是当前是否勾选，勾选变化后派发 `input` 与 `change`。 */

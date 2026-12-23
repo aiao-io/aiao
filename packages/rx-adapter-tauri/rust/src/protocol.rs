@@ -82,6 +82,15 @@ pub enum Request {
         /// `true` 时变更直接丢弃，不入批也不派发。
         muted: bool,
     },
+    /// 删掉一个库文件及其日志旁文件（US-042，按身份移除本机的库；最早为只读检出位回收快照库加入，US-313）。
+    ///
+    /// 不带会话：要删的库此刻就不该有人开着，host 发现还有会话开着同名库时报 `database_busy`。
+    /// 老 host 不认识本请求，在任何副作用之前就以 `protocol_violation` 拒绝，所以加入它**没有**抬高
+    /// [`PROTOCOL_VERSION`]，与 TS 侧 `DesktopHostDropRequest` 同一口径。
+    Drop {
+        /// 应用作用域内的逻辑数据库名。
+        database_name: String,
+    },
 }
 
 fn violation(message: impl Into<String>) -> HostError {
@@ -238,6 +247,9 @@ pub fn parse_request(value: &Value) -> HostResult<Request> {
             session_id: read_session_id(record)?,
             muted: read_muted(record)?,
         }),
+        "drop" => Ok(Request::Drop {
+            database_name: read_storage(record)?,
+        }),
         other => Err(violation(format!("unknown request kind {other}"))),
     }
 }
@@ -319,6 +331,29 @@ mod tests {
         ] {
             let error = parse_request(&open(storage.clone())).unwrap_err();
             assert_eq!(error.code, ErrorCode::UnsupportedRuntimeEngine, "for {storage}");
+        }
+    }
+
+    /// 删库请求只读 `storage`：与 `open` 同一道引擎与库名校验，别的字段留在信任边界外。
+    #[test]
+    fn parses_a_drop_request_through_the_same_storage_checks_as_open() {
+        let noisy = json!({
+            "kind": "drop",
+            "sessionId": SESSION,
+            "storage": { "engine": "sqlite", "databaseName": "app.sqlite3" }
+        });
+        assert_eq!(
+            parse_request(&noisy).unwrap(),
+            Request::Drop {
+                database_name: "app.sqlite3".into()
+            }
+        );
+        for (storage, code) in [
+            (json!({ "engine": "pglite", "dataDirectoryName": "pg" }), ErrorCode::UnsupportedRuntimeEngine),
+            (json!({ "engine": "sqlite", "databaseName": "../x" }), ErrorCode::InvalidDatabaseName),
+        ] {
+            let error = parse_request(&json!({ "kind": "drop", "storage": storage })).unwrap_err();
+            assert_eq!(error.code, code, "for {storage}");
         }
     }
 
