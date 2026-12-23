@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-plugin-team-react",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "React bindings for the AiaoRX team plugin: useTeamChannel exposes the private team channel (status, presence, change and revoke events) as hooks.",
-  "homepage": "https://rx.aiao.io/docs/plugins",
+  "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

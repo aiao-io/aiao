@@ -2236,7 +2236,7 @@ SECURITY INVOKER
 SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT pg_catalog.jsonb_build_object(
-    'protocol', 1, 'release', '0.0.30', 'bucketExchange', 1, 'pushBackendCheck', 1, 'mutationsReconcile', 1,
+    'protocol', 1, 'release', '0.0.31', 'bucketExchange', 1, 'pushBackendCheck', 1, 'mutationsReconcile', 1,
     'pullRecordCount', 1
   )
 $$;

@@ -1,8 +1,8 @@
 {
   "name": "@aiao/error-reporting",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Redacted server-side error reporting: reports are scrubbed of tokens, keys, passwords, codes and emails before they leave the process; console and HTTP collector reporters, zero dependencies, same code on Node, Deno and Workers.",
-  "homepage": "https://rx.aiao.io/docs/",
+  "homepage": "https://docs.aiao.io/docs/",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

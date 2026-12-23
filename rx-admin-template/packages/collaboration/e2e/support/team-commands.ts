@@ -17,7 +17,7 @@ import { currentAccount, pageFetch, pageStack, retryingGateway } from './members
 import type { StackKeys, WorkspaceKey } from './types.js';
 
 /**
- * 走平台的十三种命令的支持层（ADMIN-US-290 阶段 E2，构建计划 §6.3、T53；D-49 第 3 项，待产品负责人确认）。
+ * 走平台的十三种命令的支持层（ADMIN-US-290 阶段 E2，构建计划 §6.3、T53；D-49 第 3 项）。
  *
  * 推送、变更请求、审核、合并与主干保护改发平台的团队路由之后，全栈用例照旧以命令的形状（`{ type: 'submit', … }`）调用 `api()` / `act()`，
  * 拿到的仍是协作命令入口的状态与正文，用例的断言不改；少数不同之处见 {@link teamCall}。这里不另写翻译：

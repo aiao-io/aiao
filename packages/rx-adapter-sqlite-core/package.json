@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-adapter-sqlite-core",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Shared SQLite storage primitives for AiaoRX adapters.",
-  "homepage": "https://rx.aiao.io/docs/adapters",
+  "homepage": "https://docs.aiao.io/docs/adapters",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

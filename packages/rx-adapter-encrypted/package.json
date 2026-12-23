@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-adapter-encrypted",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Transparent AES-GCM field encryption wrapper for Aiao database adapters.",
-  "homepage": "https://rx.aiao.io/docs/adapters/encrypted",
+  "homepage": "https://docs.aiao.io/docs/adapters/encrypted",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

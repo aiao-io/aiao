@@ -2,7 +2,7 @@ import type { Request, Route } from '@playwright/test';
 import { errorStatus } from '../../src/model.js';
 
 /**
- * 全栈用例拦截、记录命令与版本下载的共同写法（ADMIN-US-290 阶段 E2，D-49 第 3 项，待产品负责人确认）。上移的命令从协作命令入口
+ * 全栈用例拦截、记录命令与版本下载的共同写法（ADMIN-US-290 阶段 E2，D-49 第 3 项）。上移的命令从协作命令入口
  * （`/collaboration-api/workspaces/:团队/:应用/commands`，请求体带 `type`）改发平台的团队路由（`/collaboration-api/teams/:团队/apps/:应用/…`），
  * 这里两边都认，用例换客户端前后不用再改。版本下载只走平台的 `rx_team_commit_page()`。
  *

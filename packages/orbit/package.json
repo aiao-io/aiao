@@ -1,6 +1,6 @@
 {
   "name": "@aiao/orbit",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -52,7 +52,7 @@
   },
   "dependencies": {},
   "description": "Orbit: isolated runtime kernel for embedding web apps (micro-frontends) in Aiao desktop shells.",
-  "homepage": "https://rx.aiao.io",
+  "homepage": "https://docs.aiao.io",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-vue",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Vue integration for AiaoRX reactive data.",
-  "homepage": "https://rx.aiao.io/docs/frameworks/vue",
+  "homepage": "https://docs.aiao.io/docs/frameworks/vue",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

@@ -7,10 +7,10 @@
 - 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
-- `migration-release.json` 是 0.0.30 的声明，下一次发布时整份改写（不抬系统常量即为 `normal`，`bridge.tag` 与 `bridge.version` 置 `null`）。
+- `migration-release.json` 已改写为 0.0.31 的声明：不抬系统常量，`normal` 发布，`bridge.tag` 与 `bridge.version` 为 `null`。
 - 下一次发布是 `0.0.31`：8 个新包首发，不抬系统常量，范围与前置见[下一次发布](#下一次发布0031-新包首发)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
-- 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口；替身 registry 上已验收拒绝路径与重建，两条入口对替身的真实发包（US-603 AC#5）待跑。
+- 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口；两条入口在替身 registry 上都验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
 
 0.0.29 的常量用 `npm pack @aiao/rxdb@0.0.29` 解包后的改名前常量 `RXDB_SYSTEM_SCHEMA_VERSION` / `RXDB_CHANGE_CODEC_VERSION` 复核，或在旧仓库执行 `git show v0.0.29:packages/rxdb/src/system/migration.ts`。0.0.30 起以本仓库的 tag、当前 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 与 registry 为准。
 
@@ -96,16 +96,18 @@ CHANGELOG 从 0.0.30 重新起头，0.0.30 一节由 owner 手写定稿（改名
 ### 前置
 
 1. 待发布内容已合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
-2. CHANGELOG 的 0.0.31 一节已定稿，起点见[发布说明的起点](#发布说明的起点)。
-3. `migration-release.json` 按上表改写，按[执行顺序](#执行顺序)走完，含 `pnpm run release:preflight`。
-4. registry 可读后逐包核对 73 个包的版本，再把 `package-graph.json` 的 `release` 切到 `v0.0.31`。
+2. CHANGELOG 的 0.0.31 一节由 owner 定稿，并把标题里的「未发布」换成发布日期；草稿已写好，起点见[发布说明的起点](#发布说明的起点)。
+3. `migration-release.json` 已按上表改写；按[执行顺序](#执行顺序)走完，含 `pnpm run release:preflight`。
+4. registry 可读后逐包核对 73 个包的版本，再把 `package-graph.json` 的 `release` 切到 `v0.0.31`，两份根 README 写的已发布基线同步改。
 
 ### 发布说明的起点
 
 `requirements/api-baseline/` 相对 `v0.0.30` 没有移除任何导出，只有新增：逐入口比对两端基线里的导出名，`v0.0.30` 有的 HEAD 都有。
 `git diff --numstat v0.0.30 HEAD -- requirements/api-baseline` 在 `rx-model-{angular,react,vue}.json` 上各报 4 行删除，那是同一条导出在文件里换了位置，不是移除；按行数判断会误报破坏性变更。
 
-基线只记录导出名的增删，看不出签名与行为变化。发布说明里有没有破坏性变更，由 owner 在定稿 CHANGELOG 的 0.0.31 一节时按区间内的提交复核。
+基线只记录导出名的增删，看不出签名与行为变化。按区间内的改动逐包复核之后，有几处类型与事件的变化要声明（`pulledRecords` 必填、几个原因联合类型变宽、关系候选刷新改发 `relatedItemsChanged` 等），列在 CHANGELOG 0.0.31 一节的「Breaking Changes」，改法见[迁移指南](../website/docs/migration/v1.md)；由 owner 定稿时确认。
+
+**浅导入与旧客户端**：用过浅导入（US-329，可选）的库，0.0.30 的客户端打开后做提交、丢弃、恢复或切分支时，会把「父提交没有下载」判成损坏，并把那条分支持久标成只读。工作树的能力版本没有因此抬升，发布说明里写明同一个库的客户端要一起升级。
 
 ## 包组合知识随发布更新（US-602）
 
@@ -150,8 +152,9 @@ PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsAncestor` / `
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
-当前清单是 0.0.30 的 migration（9→10）。桥接 v0.0.29 不在本仓库：前三条钩子对它恒真，版本常量取冻结的 9 / 1；
-单根历史上的这一组合由 `check-migration-release-gate.spec.mjs`「只有一个根提交的仓库里…」用例覆盖，发布时仍在最终提交上以 `--release-tag=v0.0.30` 实跑门禁。
+当前清单是 0.0.31 的 `normal`，不走桥接钩子；打 tag 之后仍在最终提交上以 `--release-tag=v0.0.31` 实跑门禁。
+0.0.30 的 migration（9→10）以不在本仓库的 v0.0.29 为桥接：前三条钩子对它恒真，版本常量取冻结的 9 / 1，
+单根历史上的这一组合由 `check-migration-release-gate.spec.mjs`「只有一个根提交的仓库里…」用例覆盖。
 
 ### 迁移发布的关闭条件
 

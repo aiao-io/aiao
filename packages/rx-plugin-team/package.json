@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-plugin-team",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Team collaboration for AiaoRX on Supabase: membership and invitations (six permissions, rx_caller_grants derived from the member table), a private per-team channel with change and revoke events and presence, commit-graph exchange (upload by expected head, paged download), and pr-only team data (workbench schema and merge rules, data pull requests, immutable merge candidates, three-way field merge, review aggregation and atomic merge through one command entry).",
-  "homepage": "https://rx.aiao.io/docs/plugins",
+  "homepage": "https://docs.aiao.io/docs/plugins",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

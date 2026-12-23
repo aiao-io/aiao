@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-adapter-http",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "HTTP remote adapter for AiaoRX QueryCache: JSON RuleGroup over your own REST API.",
-  "homepage": "https://rx.aiao.io/docs/adapters/http",
+  "homepage": "https://docs.aiao.io/docs/adapters/http",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

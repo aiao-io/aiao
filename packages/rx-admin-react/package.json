@@ -1,8 +1,8 @@
 {
   "name": "@aiao/rx-admin-react",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "React bindings for the AiaoRX admin shell: layout, preferences drawer, tab bar, command palette and lock screen.",
-  "homepage": "https://rx.aiao.io/docs",
+  "homepage": "https://docs.aiao.io/docs",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

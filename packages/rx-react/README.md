@@ -54,4 +54,4 @@ Run package tests with:
 pnpm  nx test rx-react --run
 ```
 
-Read the [English React guide](https://rx.aiao.io/en/docs/frameworks/react) and the [Chinese mirror](https://github.com/aiao-io/aiao/blob/main/packages/rx-react/README.zh-CN.md) for the complete API.
+Read the [English React guide](https://docs.aiao.io/en/docs/frameworks/react) and the [Chinese mirror](https://github.com/aiao-io/aiao/blob/main/packages/rx-react/README.zh-CN.md) for the complete API.

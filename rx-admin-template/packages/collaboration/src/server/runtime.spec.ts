@@ -455,7 +455,7 @@ describe('平台的命令入口与 Admin 的命令入口共用一份装配（ADM
     expect(extension.mock.calls).toStrictEqual([[{ quota: defaultQuota, checks }]]);
   });
 
-  it('平台一侧打开的选项：数据模式只由部署登记，审核中推送当场重算，失去审核权的审核者的退回修改随之失效（D-55 待确认）', () => {
+  it('平台一侧打开的选项：数据模式只由部署登记，审核中推送当场重算，失去审核权的审核者的退回修改随之失效（D-55）', () => {
     build(edgeEnvironment, edgeEntry);
     expect(vi.mocked(teamCommitHandler).mock.lastCall?.[0]).toMatchObject({
       deployOnlySchema: true,

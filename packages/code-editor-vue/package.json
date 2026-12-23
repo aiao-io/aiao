@@ -1,8 +1,8 @@
 {
   "name": "@aiao/code-editor-vue",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Vue integration for the Aiao CodeMirror 6 editor.",
-  "homepage": "https://rx.aiao.io/docs/code-editor",
+  "homepage": "https://docs.aiao.io/docs/code-editor",
   "bugs": {
     "url": "https://github.com/aiao-io/aiao/issues"
   },

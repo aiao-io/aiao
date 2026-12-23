@@ -1,7 +1,8 @@
 {
   "name": "@aiao/rx-adapter-tauri",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "license": "MIT",
+  "homepage": "https://docs.aiao.io/docs/adapters",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/aiao-io/aiao.git",

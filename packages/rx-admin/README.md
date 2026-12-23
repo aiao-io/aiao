@@ -38,4 +38,4 @@ The templates share application, model, backup, language, and preference behavio
 pnpm  nx test rx-admin --run
 ```
 
-Read the [English admin-shell guide](https://rx.aiao.io/en/docs/admin-shell/) and the [Chinese mirror](https://github.com/aiao-io/aiao/blob/main/packages/rx-admin/README.zh-CN.md) for template setup.
+Read the [English admin-shell guide](https://docs.aiao.io/en/docs/admin-shell/) and the [Chinese mirror](https://github.com/aiao-io/aiao/blob/main/packages/rx-admin/README.zh-CN.md) for template setup.
