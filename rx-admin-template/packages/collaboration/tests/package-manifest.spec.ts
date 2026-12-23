@@ -36,9 +36,14 @@ describe('打包后的 package.json', () => {
     for (const name of platform) expect(manifest.peerDependencies[name], name).toBe('0.0.31');
     expect(manifest.peerDependencies).toHaveProperty('@supabase/supabase-js');
     expect(manifest.peerDependencies).toHaveProperty('rxjs');
-    expect(Object.keys(manifest.dependencies)).toEqual(['@ui-sdk/core', '@ui-sdk/web', 'pg', 'tslib']);
+    expect(Object.keys(manifest.dependencies)).toEqual(['@types/pg', '@ui-sdk/core', '@ui-sdk/web', 'pg', 'tslib']);
     expect(JSON.stringify(manifest)).not.toContain('workspace:');
     expect(manifest).not.toHaveProperty('devDependencies');
+  });
+
+  it('服务端入口的类型声明引用 pg 的类型：@types/pg 随包带上，版本与仓库根一致', () => {
+    const root = read('../../../../package.json').devDependencies;
+    expect(manifest.dependencies['@types/pg']).toBe(root['@types/pg']);
   });
 
   it('声明 rx-model 包根要用的表格库', () => {
@@ -60,6 +65,7 @@ describe('包内容核对', () => {
     'tailwind.css',
     'public/collaboration-sw.js',
     'supabase/install-baseline.json',
+    'supabase/install-baseline-host.json',
     'docker/sql/01-rx-system-tables.sql',
     'docker/sql/02-rx-sync-functions.sql',
     'docker/sql/04-rx-utils-functions.sql',
@@ -83,6 +89,10 @@ describe('包内容核对', () => {
     expect(problems(complete.filter(file => !missing.includes(file)))).toEqual(
       expect.arrayContaining(missing.map(file => `missing ${file}`))
     );
+  });
+  it('缺任何一份安装基线都报出', () => {
+    for (const file of ['supabase/install-baseline.json', 'supabase/install-baseline-host.json'])
+      expect(problems(complete.filter(name => name !== file))).toContain(`missing ${file}`);
   });
   it('混进测试、夹具或 .ts 源码时报出', () => {
     const extra = ['dist/client/x.spec.js', 'dist/server/y.testing.js', 'dist/server/edge-fixture.js', 'src/index.ts'];

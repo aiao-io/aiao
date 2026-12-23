@@ -10,8 +10,11 @@ import { authProbe, databaseProbe, healthCheck } from './health.js';
 import {
   createIdentities,
   edgeTokenVariables,
+  hostIdentities,
+  hostTeamVerifier,
   nodeTokenVariables,
   tokenRulesFromEnv,
+  type HostVerifier,
   type TokenRules,
   type TokenVariables
 } from './identity.js';
@@ -58,21 +61,40 @@ export const edgeEntry: EntrySettings = {
   pool: { max: 3, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000 }
 };
 
-/** 按部署环境装配出的命令入口：处理函数（组合入口）、两侧共用的数据库连接池与令牌校验规则。 */
+/** 按部署环境装配出的命令入口：处理函数（组合入口）、两侧共用的数据库连接池与令牌校验规则（宿主自己校验令牌时为 null）。 */
 export interface CollaborationRuntime {
   handler: CommandHandler;
   pool: pg.Pool;
-  rules: TokenRules;
+  rules: TokenRules | null;
 }
 /**
  * 装配时的扩展：引擎扩展（特殊业务检查，交给平台事务里的 Admin 扩展）、取 JWKS、探测 Auth、读公开目录与投递错误报告用的 fetch（测试注入），
  * 以及错误上报器。
+ * `verifier` 是宿主自己的令牌校验：给了就由它校验两侧的每个请求，不读也不要求签名密钥与签发者的环境变量。
+ * `catalog` 给 `false` 时没有商品目录的两个接口（`GET /catalog/*`）：它们读示例业务的公开投影，没装示例迁移的库上没有。
  * 不给 `reporter` 时按环境建（`@aiao/error-reporting` 的 `createErrorReporter`：控制台日志汇，配置了 `ADMIN_ERROR_REPORT_URL` 时另发 HTTP 收集器）。
  */
 export interface RuntimeOptions {
   engine?: Pick<AdminExtensionOptions, 'checks'>;
   fetch?: typeof globalThis.fetch;
   reporter?: ErrorReporter;
+  verifier?: HostVerifier;
+  catalog?: false;
+}
+
+/** 两侧的令牌校验：宿主给了就用宿主的，否则按环境里的签名密钥本地验签，两侧用同一份规则。 */
+function verificationOf(
+  env: Readonly<Record<string, string | undefined>>,
+  entry: EntrySettings,
+  { verifier, fetch }: RuntimeOptions
+) {
+  if (verifier) return { rules: null, identities: hostIdentities(verifier), verifier: hostTeamVerifier(verifier) };
+  const rules = tokenRulesFromEnv(env, entry.variables);
+  return {
+    rules,
+    identities: createIdentities({ rules, fetch }),
+    verifier: createSupabaseJwtVerifier({ rules, fetch })
+  };
 }
 
 /**
@@ -80,7 +102,7 @@ export interface RuntimeOptions {
  * - `SUPABASE_URL`、`SUPABASE_ANON_KEY`：本入口访问 Supabase（健康检查探测 Auth、读公开目录）的地址与公开 key，后者只能是 anon /
  *   publishable key，Edge Function 里二者由平台注入；它们也是 `GET /config` 下发给浏览器的公开配置。只有入口访问 Supabase 的地址
  *   与浏览器不同时（自托管时函数经内部网络访问网关）才另设 `ADMIN_PUBLIC_SUPABASE_URL`，作为下发给浏览器的地址；
- * - 身份校验：JWKS 地址或 HS256 共享密钥恰好一个，以及签发者，变量名见 `entry.variables`；
+ * - 身份校验：JWKS 地址或 HS256 共享密钥恰好一个，以及签发者，变量名见 `entry.variables`；宿主给出 `options.verifier` 时不读；
  * - `ADMIN_DATABASE_URL`：协作专用数据库角色的连接（生产经 Supavisor transaction 模式），不是 postgres / service_role，
  *   也不用平台注入的 `SUPABASE_DB_URL`（它以 postgres 角色连接）；
  * - `ADMIN_ALLOWED_ORIGINS`：允许的工作台来源，逗号分隔；
@@ -107,7 +129,7 @@ export function collaborationRuntime(
   const publicUrl = env['ADMIN_PUBLIC_SUPABASE_URL'] || supabaseUrl;
   const supabaseKey = required('SUPABASE_ANON_KEY');
   assertPublicKey(supabaseKey);
-  const rules = tokenRulesFromEnv(env, entry.variables);
+  const { rules, identities, verifier } = verificationOf(env, entry, options);
   const connection = required('ADMIN_DATABASE_URL');
   assertServiceConnection(connection);
   const origins = required('ADMIN_ALLOWED_ORIGINS')
@@ -129,11 +151,11 @@ export function collaborationRuntime(
     report(error, 'request', { ...request, path: `${entry.basePath}${request.path}` });
   const admin = commandHandler({
     repository: new CollaborationRepository(pool, { quota }),
-    identities: createIdentities({ rules, fetch: options.fetch }),
+    identities,
     origins,
     publicConfig: { supabaseUrl: publicUrl, supabaseKey, quota },
     // 公开目录的版本清单与共享快照（US-248）：入口自己访问 Supabase 的地址，与健康检查探测 Auth 同一个
-    catalog: { supabaseUrl, supabaseKey, fetch: options.fetch },
+    catalog: options.catalog === false ? undefined : { supabaseUrl, supabaseKey, fetch: options.fetch },
     basePath: '',
     onError,
     health: healthCheck({
@@ -149,7 +171,7 @@ export function collaborationRuntime(
   const team = teamCommitHandler({
     database: adminTeamDatabase(pool, { onClientError: error => void report(error, 'pool', null) }),
     extension: adminTeamExtension({ ...options.engine, quota }),
-    verifier: createSupabaseJwtVerifier({ rules, fetch: options.fetch }),
+    verifier,
     origins,
     bodyLimit,
     onError,

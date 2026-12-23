@@ -136,6 +136,63 @@ pnpm nx run admin-collaboration:pack
 
 安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
 
+### 装进已有业务的数据库
+
+库里已经有自己的表时用宿主模式：
+
+```bash
+ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collaboration --install
+ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collaboration --verify-install
+```
+
+程序里对应 `installAdmin(connection, { mode: 'host' })` 与 `verifyInstallSet(connection, { mode: 'host' })`。与默认方式的不同：
+
+- 平台的日志同步 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级，没装齐就停止；安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。
+- 只装团队 SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本。
+- 核对按 `supabase/install-baseline-host.json`，只看协作包自己的对象。宿主可以在 `rx_team` 的表上挂自己的触发器，名字不要以 `admin_` 开头。
+- 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
+
+顺序是：平台 SQL → 这里的安装 → 宿主自己的 SQL。安装可以重复执行；宿主重放平台的 04 会把 `rx_caller_grants()` 换回平台默认，所以每次升级平台 SQL 之后都要再装一次。
+
+**准入**：除了是成员，还要看账号有没有停用、令牌是不是给本应用的，就把默认放行的 `admin_private.host_admits_caller()` 换成自己的判断。不放行的账号读不到工作台，也不能动成员与邀请；个人分区不受影响。重装保留宿主的版本：
+
+```sql
+CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT NOT EXISTS (SELECT 1 FROM my_app.disabled_accounts d WHERE d.user_id = auth.uid())
+$$;
+```
+
+命令服务以专用角色连库，那里没有 `auth.uid()`，这个函数管不到它：同一个判断要在下面的令牌校验里再做一次。
+
+**合并事务里的检查**：宿主的触发器可以拒绝一次合并，整笔回滚。用 SQLSTATE `ZA001`（`hostRefusalState`），消息原样显示给用户，`DETAIL` 是给程序看的原因，可以不给：
+
+```sql
+RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DETAIL = 'missing-cover';
+```
+
+### 服务自己不验签
+
+服务不能持有签名密钥、令牌要交给别处验时，给出 `verifier`，签名密钥与签发者的环境变量就都不读。没装示例业务的库另给 `catalog: false`，关掉商品目录的两个接口：
+
+```ts
+import { TokenRejection, collaborationService } from '@rx-admin-template/collaboration/server';
+
+const { server, pool } = collaborationService(process.env, {
+  catalog: false,
+  verifier: {
+    async verify(token) {
+      const session = await askPlatform(token);
+      if (!session) throw new TokenRejection('invalid');
+      if (session.disabled) throw new TokenRejection('forbidden');
+      return { sub: session.userId, email: session.email };
+    }
+  }
+});
+```
+
+`invalid`、`forbidden`、`unavailable` 分别是 401、403、503；抛出别的错误按 500 回应并上报。
+
 ### 同一来源下还有别的应用
 
 应用不占站点根（例如用户端在 `/`、管理端在 `/admin/`）时，在挂载任何界面之前登记子路径。协作包交给 `navigate` 的、从 `route` 读的都是不带子路径的路由路径，只有写进链接与读浏览器地址时换算：
@@ -165,6 +222,24 @@ await session.signIn(auth => auth.signInWithPassword({ email, password }));
 ```
 
 `signIn()` 等 Auth 确认身份之后才返回；登录方式交回的错误原样抛出。
+
+### 不用邀请
+
+没有邮箱登录的部署用不上邀请链接。在挂载登录页、侧栏与协作界面之前关掉，邀请的入口、页面与文案就都不出现：
+
+```ts
+import { setInvitationsEnabled } from '@rx-admin-template/collaboration/auth';
+
+setInvitationsEnabled(false);
+```
+
+它只管界面，平台的邀请命令仍按成员权限放行。成员由部署方直接加入，账号要已在认证服务里、邮箱已确认：
+
+```bash
+ADMIN_OWNER_DATABASE_URL=… ADMIN_TEAM_ID=… ADMIN_MEMBER_USER_ID=… ADMIN_MEMBER_ROLE=editor pnpm exec rx-admin-collaboration --add-member
+```
+
+`ADMIN_MEMBER_ROLE` 是 `admin`、`merger`、`editor`、`reviewer`、`viewer` 之一。已经是这个角色时什么都不做，是别的角色时拒绝，到成员页改。审计里执行者显示为「部署方」，可选的 `ADMIN_RELEASE_ID` 写明是哪次发布。宿主自己的 SQL 也可以直接调用 `admin_private.add_member(团队, 账号, 权限, 运行标识)`。
 
 ## 状态与事务
 

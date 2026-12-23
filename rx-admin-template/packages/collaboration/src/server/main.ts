@@ -10,7 +10,7 @@ const { server, pool, rules } = collaborationService(process.env);
 const host = process.env['ADMIN_API_HOST'] ?? '127.0.0.1';
 server.listen(port, host, () =>
   console.info(
-    `Collaboration API ready on ${host}:${port} (token keys: ${rules.keys.kind}, issuer: ${rules.issuer ?? 'none'})`
+    `Collaboration API ready on ${host}:${port} (token keys: ${rules?.keys.kind ?? 'host verifier'}, issuer: ${rules?.issuer ?? 'none'})`
   )
 );
 // 停机：等在途请求结束（超过宽限期强制断开），再关闭连接池

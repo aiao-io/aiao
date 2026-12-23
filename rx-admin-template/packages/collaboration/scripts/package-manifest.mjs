@@ -36,6 +36,7 @@ export function packedManifest(source, { version, platformVersion }) {
   const model = manifestOf('packages/rx-model/package.json').peerDependencies;
   const isPeer = name => isPlatform(name) || hostDependencies.includes(name);
   const platform = Object.keys(source.dependencies).filter(isPlatform);
+  const root = manifestOf('package.json').devDependencies;
   return {
     name: source.name,
     version,
@@ -50,7 +51,9 @@ export function packedManifest(source, { version, platformVersion }) {
     },
     dependencies: sortKeys({
       ...pick(source.dependencies, name => !isPeer(name)),
-      tslib: manifestOf('package.json').devDependencies.tslib
+      // 服务端入口的类型声明引用 pg 的类型，pg 自己不带
+      '@types/pg': root['@types/pg'],
+      tslib: root.tslib
     }),
     peerDependencies: sortKeys({
       ...Object.fromEntries(platform.map(name => [name, platformVersion])),
@@ -72,6 +75,11 @@ const platformSql = [
   'production/rx-change-grants.sql',
   'production/rx-sync-access-upgrade.sql'
 ];
+/** 两种安装方式各自的核对基线，相对包根。 */
+export const installBaselines = Object.freeze([
+  'supabase/install-baseline.json',
+  'supabase/install-baseline-host.json'
+]);
 const unexpected = /(\.(spec|test|testing|bench)\.|-fixture\.|\.golden\.json$|^src\/|(^|\/)node_modules\/)/;
 
 /**
@@ -88,7 +96,7 @@ export function packageProblems(manifest, files, migrations) {
     ...entryFiles(manifest).map(file => file.replace(/^\.\//, '')),
     'README.md',
     'public/collaboration-sw.js',
-    'supabase/install-baseline.json',
+    ...installBaselines,
     ...migrations.map(name => `supabase/migrations/${name}`),
     ...platformSql.map(name => `docker/sql/${name}`)
   ];

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecordCheck } from '../checks.js';
 import { CollaborationError } from '../model.js';
 import { bodyLimit } from './handler.js';
+import { TokenRejection } from './identity.js';
 import { defaultQuota } from './quota.js';
 import {
   collaborationRuntime,
@@ -87,7 +88,7 @@ describe('两个入口共用一份装配，只是变量名与连接池不同（A
       'configuration: 身份校验必须且只能配置一种签名密钥'
     );
     const { rules, pool } = build({ ...rest, SUPABASE_JWT_SECRET: 'local-secret' }, nodeEntry);
-    expect(rules.keys).toEqual({ kind: 'secret', secret: 'local-secret' });
+    expect(rules?.keys).toEqual({ kind: 'secret', secret: 'local-secret' });
     expect(pool.options).toMatchObject({ max: 10, connectionTimeoutMillis: 5000 });
   });
   it('只接受协作专用数据库角色的连接串：直连的角色名或经 Supavisor 的 <角色>.<项目 ref>', () => {
@@ -318,6 +319,59 @@ describe('平台的命令入口与 Admin 的命令入口共用一份装配（ADM
     ] as const)
       expect(await send(token), name).toMatchObject([401, { error: 'unauthenticated', details: {} }]);
     expect(reports).toEqual([]);
+  });
+
+  it('宿主给出自己的令牌校验：两侧都用它，不读也不要求签名密钥；无效、无权与暂不可用分别是 401、403、503，都不上报', async () => {
+    const reports: ErrorReport[] = [];
+    const seen: string[] = [];
+    const { handler, rules } = build(secretEnvironment, nodeEntry, {
+      reporter: { report: async report => void reports.push(report) },
+      verifier: {
+        verify: async token => {
+          seen.push(token);
+          if (token === 'good') return { sub: 'user', email: 'user@example.test' };
+          throw new TokenRejection(token as 'invalid' | 'forbidden' | 'unavailable');
+        }
+      }
+    });
+    expect(rules).toBeNull();
+    const paths = [`${teamPath}/workbench/schema`, '/workspaces/team/app/commands'];
+    const send = async (path: string, token: string) =>
+      handler(request(path, token, { method: 'POST', body: '{"type":"nothing"}' }));
+    expect(await answerOf(await send(paths[0], 'good'))).toMatchObject(schemaRefusal);
+    expect(await answerOf(await send(paths[1], 'good'))).toMatchObject([409, { error: 'invalid' }]);
+    for (const path of paths) {
+      expect(await answerOf(await send(path, 'invalid')), path).toMatchObject([401, { error: 'unauthenticated' }]);
+      expect(await answerOf(await send(path, 'forbidden')), path).toMatchObject([403, { error: 'forbidden' }]);
+      const unavailable = await send(path, 'unavailable');
+      expect(unavailable.headers.get('retry-after'), path).toBe('1');
+      expect(await answerOf(unavailable), path).toMatchObject([503, { error: 'unavailable' }]);
+    }
+    expect(seen).toHaveLength(8);
+    expect(reports).toEqual([]);
+  });
+
+  it('宿主的校验抛出别的错误：两侧都是 500 并上报，不当成令牌无效', async () => {
+    const reports: ErrorReport[] = [];
+    const { handler } = build(secretEnvironment, nodeEntry, {
+      reporter: { report: async report => void reports.push(report) },
+      verifier: { verify: async () => Promise.reject(new TypeError('bug in the host verifier')) }
+    });
+    for (const path of [`${teamPath}/workbench/schema`, '/workspaces/team/app/commands'])
+      expect((await handler(request(path, 'any', { method: 'POST', body: '{}' }))).status, path).toBe(500);
+    expect(reports).toHaveLength(2);
+  });
+
+  it('catalog 给 false：没有商品目录的两个接口，也不去读公开目录', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const { handler } = build({ ...secretEnvironment, SUPABASE_JWT_SECRET: secret }, nodeEntry, {
+      catalog: false,
+      fetch
+    });
+    const known = await handler(request('/no-such-path', null));
+    for (const path of ['/catalog/manifest', '/catalog/snapshot?backend=b&version=1&limit=10'])
+      expect((await handler(request(path, null))).status, path).toBe(known.status);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('平台一侧按同一份规则验签：用注入的 fetch 取 JWKS；取不到时是可重试的 503，不当成令牌无效', async () => {

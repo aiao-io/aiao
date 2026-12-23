@@ -20,7 +20,7 @@ import {
   type InstallBaseline,
   type MemberGuardEntry
 } from './install-check.js';
-import { applyMigrations } from './migrate.js';
+import { applyMigrations, exampleMigrations } from './migrate.js';
 import { packageFiles } from './package-files.js';
 import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlStatement } from './sql-statements.js';
 
@@ -46,6 +46,11 @@ import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlSt
  *   都是产品的版本。之后紧接着全量重跑产品迁移。
  * - 只装了产品迁移的库、平台对象装到一半的库，以及 `public` 里有安装集之外的对象的库（别的应用、平台的测试夹具或 demo 的 SQL）
  *   一律停止并报告，不执行任何平台脚本（D-31：产品没有存量部署，从零重建）。
+ *
+ * **宿主模式**（{@link InstallMode} 的 `host`）：装进已有业务的库。平台的日志同步 SQL 由宿主自己装、自己升级，这里不执行任何平台脚本（重放
+ * 会把宿主改过的授权函数、分区函数换回平台默认）；只装团队 SQL 与通用的产品迁移，不装示例业务（{@link exampleMigrations}）。宿主原有的
+ * 对象里只有授权函数 `rx_caller_grants()` 换成产品的版本；宿主重放平台的工具函数脚本（04）会把它换回默认，所以每次升级平台 SQL 之后都要
+ * 再跑一遍这里的安装。安装方式记在 `admin_private` 模式的注释里，之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
  *
  * 发布流水线、本地预演栈、本地开发环境、全栈用例的一次性栈、协作包的集成用例与基准脚本都经 {@link installAdmin} 安装；
  * 入口核对（`tests/install-entries.spec.ts`）不允许任何入口绕过它直接调用 `applyMigrations()`。
@@ -73,6 +78,11 @@ function requireSingleConnection(connection: SingleConnection, entry: string): v
     `${entry} needs a single connection (pg.Client or a client borrowed from the pool), not a pool: the platform transaction and each team SQL transaction span several queries that must reach the same connection; borrow a client with pool.connect(), pass it and release it afterwards, as bootstrap --install does`
   );
 }
+
+/** 安装方式：`standalone` 一个库只装 Admin（默认），`host` 装进已有业务的库（宿主模式，见文件说明）。 */
+export type InstallMode = 'standalone' | 'host';
+/** 宿主模式装过的库在 `admin_private` 模式上的注释：起点判定按它认安装方式。 */
+export const hostInstallMarker = 'aiao admin collaboration: installed in host mode';
 
 /** 平台的日志同步 SQL，路径相对仓库根的 `docker/sql`。 */
 export const platformScripts = Object.freeze({
@@ -466,7 +476,8 @@ export async function teamSqlDirectory(from: string = path.dirname(fileURLToPath
 }
 
 /**
- * 库的起点：空库、已按本安装集装好、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、阶段 M 之前装的库（`admin_private.memberships`
+ * 库的起点。宿主模式：平台的日志同步 SQL 没装齐（`host-no-platform`）、可以装或没装完（`host-ready`）、已装好（`installed`）。两种方式都有的：
+ * 这个库是用另一种方式装的（`other-mode`）。独占一个库时：空库、已按本安装集装好、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、阶段 M 之前装的库（`admin_private.memberships`
  * 还是表或还有 `admin_private.invitations`，ADMIN-US-290 阶段 M）、阶段 C 之前装的库（还有任何一张搬进 `rx_team` 的存储表，
  * ADMIN-US-290 阶段 C）、只装了产品迁移、平台对象装到一半，或 `public` 里已有安装集之外的对象（平台系统表脚本末尾的整库授权会落到
  * 它们上面；库里已经有平台对象时，升级还会把别的应用对授权函数与分区函数的覆盖换掉）。
@@ -479,7 +490,10 @@ export type StartPointKind =
   | 'pre-team-storage'
   | 'product-only'
   | 'partial'
-  | 'occupied';
+  | 'occupied'
+  | 'other-mode'
+  | 'host-no-platform'
+  | 'host-ready';
 
 /**
  * 阶段 C 搬进 `rx_team` 的 Admin 存储表（ADMIN-US-290 阶段 C，构建计划 §3.1、C16）：共享数据、提交、引用、PR、候选、审核、策略、数据模式
@@ -507,6 +521,10 @@ export interface StartPoint {
 
 interface Inventory {
   admin: boolean;
+  /** `admin_private` 模式上有宿主模式的标记（{@link hostInstallMarker}）。 */
+  host: boolean;
+  /** 产品迁移建过工作区表。 */
+  workspaces: boolean;
   tables: string[];
   functions: string[];
   unguarded: string[];
@@ -527,6 +545,8 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
   const { rows } = await connection.query(`
     SELECT
       pg_catalog.to_regnamespace('admin_private') IS NOT NULL AS admin,
+      coalesce(pg_catalog.obj_description(pg_catalog.to_regnamespace('admin_private')::oid, 'pg_namespace') = ${sqlLiteral(hostInstallMarker)}, false) AS host,
+      pg_catalog.to_regclass('admin_private.workspaces') IS NOT NULL AS workspaces,
       ARRAY(SELECT t FROM pg_catalog.unnest(ARRAY[${quote(platformTables)}]) AS t
         WHERE pg_catalog.to_regclass('public.' || t) IS NOT NULL ORDER BY 1) AS tables,
       ARRAY(SELECT DISTINCT p.proname::text FROM pg_catalog.pg_proc p
@@ -561,6 +581,8 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
         ORDER BY l.position) AS legacy_storage`);
   const row = rows[0] as {
     admin: boolean;
+    host: boolean;
+    workspaces: boolean;
     tables: string[];
     functions: string[];
     unguarded: string[];
@@ -573,6 +595,8 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
   };
   return {
     admin: row.admin,
+    host: row.host,
+    workspaces: row.workspaces,
     tables: row.tables,
     functions: row.functions,
     unguarded: row.unguarded,
@@ -585,6 +609,23 @@ async function inventory(connection: InstallConnection): Promise<Inventory> {
   };
 }
 
+/** 平台的日志同步 SQL 还缺什么，逐条写成判定依据；装齐了时为空。 */
+function platformGaps(
+  found: Pick<Inventory, 'unguarded' | 'bucketPolicy'>,
+  missingTables: readonly string[],
+  missingFunctions: readonly string[]
+): string[] {
+  const gaps: string[] = [];
+  if (missingTables.length) gaps.push(`missing platform tables: ${missingTables.join(', ')}`);
+  if (missingFunctions.length) gaps.push(`missing platform functions: ${missingFunctions.join(', ')}`);
+  if (found.unguarded.length)
+    gaps.push(
+      `row level security disabled on: ${found.unguarded.join(', ')} (the production grants never ran, or the system tables script ran again)`
+    );
+  if (!found.bucketPolicy) gaps.push('rx_change has no bucket read policy (the production grants never ran)');
+  return gaps;
+}
+
 /** 起点判定依据里「装过产品迁移」的那一条。 */
 const productEvidence = 'admin_private exists (product migrations installed)';
 
@@ -593,9 +634,16 @@ const productEvidence = 'admin_private exists (product migrations installed)';
  * 没装齐（0～6 个文件：首次安装在平台事务提交之后、团队阶段中途中断，或阶段 A 之前装的库）接着装，同样走升级；只装了产品迁移的库、
  * 平台对象装到一半的库与 `public` 里有安装集之外的对象的库停止。还没有 `admin_private` 时，`public` 里除了平台对象与团队 SQL 的
  * 对象不能有别的对象：首次安装中途失败留下的库照常接着装；按平台的整套初始化链（含测试夹具与 demo）装过的库、别的应用在用的库都停止。
- * 只读目录，不改库。
+ * 宿主模式不看 `public` 里有什么，只要求平台的日志同步 SQL 已经装齐。用另一种方式装过的库一律停止。只读目录，不改库。
+ *
+ * @param connection - 迁移所有者的连接
+ * @param mode - 安装方式，默认 `standalone`
+ * @returns 起点与判定依据
  */
-export async function detectStartPoint(connection: InstallConnection): Promise<StartPoint> {
+export async function detectStartPoint(
+  connection: InstallConnection,
+  mode: InstallMode = 'standalone'
+): Promise<StartPoint> {
   const found = await inventory(connection);
   const missingTables = platformTables.filter(name => !found.tables.includes(name));
   const missingFunctions = platformMarkers.filter(name => !found.functions.includes(name));
@@ -608,6 +656,17 @@ export async function detectStartPoint(connection: InstallConnection): Promise<S
     : 'no platform functions',
     found.team.length ? `team SQL ${found.team.length}/${teamScripts.length}` : 'no team SQL'
   ];
+  if (found.admin && found.host !== (mode === 'host')) {
+    evidence.push(`this database was installed in ${found.host ? 'host' : 'standalone'} mode, not ${mode}`);
+    return { kind: 'other-mode', evidence };
+  }
+  const complete = !missingTables.length && !missingFunctions.length && !found.unguarded.length && found.bucketPolicy;
+  if (mode === 'host') {
+    evidence.push(...platformGaps(found, missingTables, missingFunctions));
+    if (!complete) return { kind: 'host-no-platform', evidence };
+    if (missingTeam.length) evidence.push(`missing team SQL: ${missingTeam.join(', ')}`);
+    return { kind: !missingTeam.length && found.workspaces ? 'installed' : 'host-ready', evidence };
+  }
   if (!found.admin && !found.tables.length && !found.functions.length && !found.team.length) {
     if (!found.others.length) return { kind: 'empty', evidence };
     evidence.push(
@@ -631,28 +690,31 @@ export async function detectStartPoint(connection: InstallConnection): Promise<S
     );
     return { kind: 'occupied', evidence };
   }
-  if (missingTables.length) evidence.push(`missing platform tables: ${missingTables.join(', ')}`);
-  if (missingFunctions.length) evidence.push(`missing platform functions: ${missingFunctions.join(', ')}`);
-  if (found.unguarded.length)
-    evidence.push(
-      `row level security disabled on: ${found.unguarded.join(', ')} (the production grants never ran, or the system tables script ran again)`
-    );
-  if (!found.bucketPolicy) evidence.push('rx_change has no bucket read policy (the production grants never ran)');
+  evidence.push(...platformGaps(found, missingTables, missingFunctions));
   if (found.team.length && missingTeam.length) evidence.push(`missing team SQL: ${missingTeam.join(', ')}`);
-  const complete = !missingTables.length && !missingFunctions.length && !found.unguarded.length && found.bucketPolicy;
   if (!complete) return { kind: 'partial', evidence };
   return { kind: missingTeam.length ? 'team-partial' : 'installed', evidence };
 }
 
-/** 起点允许安装：空库首次安装；已装好的库、团队 SQL 没装齐的库升级（团队 SQL 每个文件都可以重复执行，重跑全部就接着装完）。 */
-const installable = (kind: StartPointKind) => kind === 'empty' || kind === 'installed' || kind === 'team-partial';
+/**
+ * 起点允许安装：空库首次安装；已装好的库、团队 SQL 没装齐的库升级（团队 SQL 每个文件都可以重复执行，重跑全部就接着装完）；宿主模式下平台的
+ * 日志同步 SQL 已装齐的库。
+ */
+const installable = (kind: StartPointKind) =>
+  kind === 'empty' || kind === 'installed' || kind === 'team-partial' || kind === 'host-ready';
 
 /** 起点不允许安装时抛出：带着判定依据与处置办法，库里没有任何变化。 */
 export class InstallRefused extends Error {
   constructor(readonly startPoint: StartPoint) {
     const remedy =
-      startPoint.kind === 'occupied' ?
-        'public is not empty: it holds objects outside the Admin install set (another app, the platform test fixtures or demo SQL); the system tables script grants every table and sequence in public to anon and authenticated, and the upgrade replaces the caller functions; install into an empty Supabase project'
+      startPoint.kind === 'other-mode' ?
+        'Run the install and the check with the mode the database was installed in (ADMIN_INSTALL_MODE, or the mode option): the standalone mode runs the platform scripts again and would replace the caller functions of a host application'
+      : startPoint.kind === 'host-no-platform' ?
+        'In host mode the host application installs and upgrades the platform log sync SQL itself: run 01, 02, 04 and production/rx-change-grants.sql (docker/sql in this package) first, then install again'
+      : startPoint.kind === 'host-ready' ?
+        'The collaboration package is not fully installed in this database: run the install step in host mode'
+      : startPoint.kind === 'occupied' ?
+        'public is not empty: it holds objects outside the Admin install set (another app, the platform test fixtures or demo SQL); the system tables script grants every table and sequence in public to anon and authenticated, and the upgrade replaces the caller functions; install into an empty Supabase project, or use the host mode (ADMIN_INSTALL_MODE=host) to install next to an existing application'
       : startPoint.kind === 'pre-team-members' ?
         'This database was installed before members and invitations moved to the platform team SQL (ADMIN-US-290 phase M): its member and invitation tables are not converted in place; rebuild from an empty database (D-31, D-42 item 4)'
       : startPoint.kind === 'pre-team-storage' ?
@@ -671,6 +733,8 @@ export class InstallRefused extends Error {
 
 /** 安装的选项。 */
 export interface InstallOptions {
+  /** 安装方式，默认 `standalone`；`host` 是装进已有业务的库（宿主模式，见文件说明）。 */
+  mode?: InstallMode;
   /** 产品迁移目录，默认 `supabase/migrations`（测试夹具用临时目录）。 */
   migrations?: string;
   /** 平台 SQL 目录，默认仓库根 `docker/sql`。 */
@@ -679,7 +743,7 @@ export interface InstallOptions {
   team?: string;
   /**
    * 安装集的基线：团队 SQL 的事务里按它的 `memberGuards` 核对守卫触发器的含义（ADMIN-US-290 阶段 M 复核），默认读
-   * `supabase/install-baseline.json`（与安装集核对同一份）。重新生成基线的集成用例传入按团队 SQL 现在的样子读出的那一份。
+   * 这种安装方式的那一份（与安装集核对同一份）。重新生成基线的集成用例传入按团队 SQL 现在的样子读出的那一份。
    */
   baseline?: InstallBaseline;
   /**
@@ -693,7 +757,8 @@ export interface InstallOptions {
 /** 一次安装的结果。 */
 export interface InstallReport {
   startPoint: StartPoint;
-  mode: 'first' | 'upgrade';
+  /** 首次安装或升级；宿主模式不分，都是 `host`。 */
+  mode: 'first' | 'upgrade' | 'host';
   platform: string[];
   /** 执行的团队 SQL（ADMIN-US-290），按执行顺序。 */
   team: string[];
@@ -839,7 +904,8 @@ async function runTeam(
 export async function installAdmin(connection: SingleConnection, options: InstallOptions = {}): Promise<InstallReport> {
   requireSingleConnection(connection, 'installAdmin()');
   const log = options.log ?? (() => undefined);
-  const startPoint = await detectStartPoint(connection);
+  const host = options.mode === 'host';
+  const startPoint = await detectStartPoint(connection, options.mode);
   log(`start point: ${startPoint.kind} (${startPoint.evidence.join('; ')})`);
   if (!installable(startPoint.kind)) throw new InstallRefused(startPoint);
   const { realtime } = await inventory(connection);
@@ -847,9 +913,10 @@ export async function installAdmin(connection: SingleConnection, options: Instal
     throw new Error(
       'Realtime has not created realtime.messages yet: the production grants add channel policies on it, install once Realtime is ready'
     );
-  const mode = startPoint.kind === 'empty' ? 'first' : 'upgrade';
   const teamFiles = await readTeam(options);
-  const pins = guardPins(options.baseline ?? (await readInstallBaseline()));
+  const pins = guardPins(options.baseline ?? (await readInstallBaseline(undefined, options.mode)));
+  if (host) return installIntoHost(connection, { options, startPoint, teamFiles, pins, log });
+  const mode = startPoint.kind === 'empty' ? 'first' : 'upgrade';
   // 升级一个装过产品迁移的库：产品覆盖的三个函数随平台脚本同一个事务按原样重建
   const carry = mode === 'upgrade' && startPoint.evidence.includes(productEvidence);
   const platform = await runPlatform(connection, platformScripts[mode], options, carry);
@@ -866,6 +933,32 @@ export async function installAdmin(connection: SingleConnection, options: Instal
   const migrations = await applyMigrations(connection, options.migrations);
   log(`product migrations: ${migrations.length} files`);
   return { startPoint, mode, platform: platform.scripts, team, migrations };
+}
+
+/**
+ * 宿主模式的安装：先标记安装方式（建出 `admin_private` 模式并写上 {@link hostInstallMarker}，中途失败之后也不会被当成另一种方式的库），再逐个
+ * 执行团队 SQL，最后执行通用的产品迁移。不执行任何平台脚本，重跑与首次安装是同一条路径。
+ */
+async function installIntoHost(
+  connection: InstallConnection,
+  context: {
+    readonly options: InstallOptions;
+    readonly startPoint: StartPoint;
+    readonly teamFiles: readonly TeamFile[];
+    readonly pins: Readonly<Record<string, MemberGuardEntry>>;
+    readonly log: (line: string) => void;
+  }
+): Promise<InstallReport> {
+  const { options, startPoint, teamFiles, pins, log } = context;
+  await connection.query(
+    `CREATE SCHEMA IF NOT EXISTS admin_private; COMMENT ON SCHEMA admin_private IS ${sqlLiteral(hostInstallMarker)};`
+  );
+  log('host mode: the platform log sync SQL belongs to the host application, no platform script is run');
+  const team = await runTeam(connection, teamFiles, pins, options.failAfter);
+  log(`team SQL (one transaction per file, checked before each commit): ${team.join(', ')}`);
+  const migrations = await applyMigrations(connection, options.migrations, exampleMigrations);
+  log(`product migrations: ${migrations.length} files, without the ${exampleMigrations.length} example migrations`);
+  return { startPoint, mode: 'host', platform: [], team, migrations };
 }
 
 /**

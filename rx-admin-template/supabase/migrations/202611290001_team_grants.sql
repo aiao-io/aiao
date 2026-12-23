@@ -99,25 +99,28 @@ CREATE TRIGGER workspaces_team_cleanup
   FOR EACH ROW EXECUTE FUNCTION admin_private.team_cleanup();
 
 -- Admin 独占的授权快照：团队的作用域读 rx_team.members，团队 × 应用的作用域读成员的兼容视图，个人分区同 202611290001（邮箱已验证才
--- 交出任何一行）。
+-- 交出任何一行）。团队的两段另要宿主应用放行（admin_private.host_admits_caller()，202611160001），个人分区不受影响。
 CREATE OR REPLACE FUNCTION public.rx_caller_grants()
 RETURNS TABLE (scope text, permissions text[])
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 #variable_conflict use_column
+DECLARE
+  v_admitted boolean;
 BEGIN
   -- 邮箱未验证的账号什么都不交出（未登录时 auth.uid() 为空，同样什么都不交出）
   IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL) THEN
     RETURN;
   END IF;
+  v_admitted := admin_private.host_admits_caller();
   RETURN QUERY
     SELECT s.scope, s.permissions FROM (
       SELECT 'team:' || t.team_id AS scope, t.permissions
       FROM rx_team.members t
-      WHERE t.user_id = auth.uid()::text AND t.can_read
+      WHERE v_admitted AND t.user_id = auth.uid()::text AND t.can_read
       UNION ALL
       SELECT 'team:' || m.team_id || ':app:' || m.app_id, m.permissions
       FROM admin_private.memberships m
-      WHERE m.user_id = auth.uid()::text AND m.can_read
+      WHERE v_admitted AND m.user_id = auth.uid()::text AND m.can_read
       UNION ALL
       -- 调用者自己的个人分区
       SELECT 'user:' || auth.uid()::text, ARRAY['read', 'edit']::text[]

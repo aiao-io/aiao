@@ -49,6 +49,8 @@ afterEach(async () => {
 function inventoryRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     admin: false,
+    host: false,
+    workspaces: false,
     tables: [...platformTables],
     functions: [
       'rx_caller_scopes',
@@ -279,6 +281,34 @@ describe('阶段 C 之前装的库（ADMIN-US-290 阶段 C，C16）', () => {
     'admin_private.record_keys',
     'public.shared_records'
   ];
+
+  it('宿主模式：平台 SQL 没装齐、可以装、已装好；宿主自己的表与函数不影响判定', async () => {
+    const at = (row: Record<string, unknown>) => detectStartPoint(fakeConnection(inventoryRow(row)).connection, 'host');
+    const mine = { others: ['works', 'publish_work()'] };
+    const missing = await at({ ...mine, tables: [], functions: [], unguarded: [], bucket_policy: false, team: [] });
+    expect(missing.kind).toBe('host-no-platform');
+    expect(missing.evidence.join('; ')).toContain('missing platform tables: ');
+    expect((await at({ ...mine, unguarded: ['rx_change'] })).kind).toBe('host-no-platform');
+    expect((await at({ ...mine, team: [] })).kind).toBe('host-ready');
+    // 装过标记、产品迁移还没有建出工作区表：接着装
+    expect((await at({ ...mine, admin: true, host: true })).kind).toBe('host-ready');
+    expect((await at({ ...mine, admin: true, host: true, workspaces: true })).kind).toBe('installed');
+    expect((await at({ ...mine, admin: true, host: true, workspaces: true, team: teamScripts.slice(0, 3) })).kind).toBe(
+      'host-ready'
+    );
+  });
+
+  it('安装方式与库里记着的不同：两个方向都停止，不执行任何语句', async () => {
+    for (const [mode, host] of [
+      ['host', false],
+      ['standalone', true]
+    ] as const) {
+      const { connection, executed } = fakeConnection(inventoryRow({ admin: true, workspaces: true, host }));
+      expect((await detectStartPoint(connection, mode)).kind, mode).toBe('other-mode');
+      await expect(installAdmin(connection, { mode }), mode).rejects.toThrow('ADMIN_INSTALL_MODE');
+      expect(executed, mode).toEqual([]);
+    }
+  });
 
   it('还有任何一张搬进 rx_team 的存储表：起点 pre-team-storage，逐个列出依据', async () => {
     for (const table of legacyStorage) {

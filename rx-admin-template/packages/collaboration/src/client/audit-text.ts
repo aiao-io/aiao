@@ -56,10 +56,10 @@ export const auditCategoryLabels: Readonly<Record<AuditCategory, string>> = Obje
 
 /**
  * 要登记文案的审计动作：写审计的引擎命令（订阅与标记通知已读之外的全部命令）、成员与邀请动作（ADMIN-US-290 阶段 M 起由平台成员表与
- * 邀请表上的触发器写审计），以及初始化与设置配额。
+ * 邀请表上的触发器写审计），以及初始化、设置配额与部署方加成员。
  */
 export type AuditAction =
-  Exclude<EngineCommand['type'], 'subscribe' | 'read_notice'> | MemberAction | 'bootstrap' | 'set_quota';
+  Exclude<EngineCommand['type'], 'subscribe' | 'read_notice'> | MemberAction | 'bootstrap' | 'set_quota' | 'add_member';
 
 /** 渲染所需的上下文：成员（解析人名）、当前用户，以及当前已读到的变更请求与分支（解析对象名称）。 */
 export interface AuditContext {
@@ -520,6 +520,14 @@ export const auditRegistry: Readonly<Record<AuditAction, AuditEntryText>> = Obje
   }),
   member: people(memberSentence),
   leave: people(() => said('退出了工作台')),
+  // 部署方把已有账号直接加为成员（不经命令产生）：执行者是部署身份，显示为「部署方」
+  add_member: people((event, context) => {
+    const member = personValue(context, textOf(event.details, 'userId'), recorded(event, 'member'));
+    const role = roleValue(event.details['permissions']);
+    return role ?
+        said('把 {v0} 加为成员，角色为 {v1}', { v0: member, v1: role })
+      : said('把 {v0} 加为成员', { v0: member });
+  }),
   task: branches((event, context) =>
     said('新建了分支 {v0}', {
       v0: branchValue(context, textOf(event.details, 'id'), textOf(event.details, 'name'))
@@ -681,6 +689,7 @@ export const auditBadges: Readonly<Record<AuditAction, (event: Audit) => AuditBa
   decline_invite: fixedBadge('x', 'danger'),
   member: memberBadge,
   leave: fixedBadge('log-out', 'neutral'),
+  add_member: fixedBadge('user-plus', 'success'),
   task: fixedBadge('git-branch', 'info'),
   upload: fixedBadge('cloud-upload', 'info'),
   fork: fixedBadge('git-fork', 'info'),

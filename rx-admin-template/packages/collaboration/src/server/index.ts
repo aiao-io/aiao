@@ -11,8 +11,21 @@ export { initialProtection, schemaExitCode } from './bootstrap-task.js';
 export { quotaSettings } from './config.js';
 export type { CommandHandler } from './handler.js';
 export { closeServer, listenPort } from './http.js';
-export { createIdentities, tokenRulesFromEnv, type Identities, type TokenRules } from './identity.js';
-export { readInstallBaseline, verifyInstallSet, type InstallBaseline } from './install-check.js';
+export {
+  TokenRejection,
+  createIdentities,
+  tokenRulesFromEnv,
+  type HostVerifier,
+  type Identities,
+  type TokenRejectionReason,
+  type TokenRules
+} from './identity.js';
+export {
+  readInstallBaseline,
+  verifyInstallSet,
+  type InstallBaseline,
+  type VerifyInstallOptions
+} from './install-check.js';
 export {
   InstallRefused,
   detectStartPoint,
@@ -20,13 +33,14 @@ export {
   platformSqlDirectory,
   teamSqlDirectory,
   type InstallConnection,
+  type InstallMode,
   type InstallOptions,
   type InstallReport,
   type SingleConnection,
   type StartPoint,
   type StartPointKind
 } from './install.js';
-export { migrationsDirectory, readMigrations, type Migration } from './migrate.js';
+export { exampleMigrations, migrationsDirectory, readMigrations, type Migration } from './migrate.js';
 export { packageFiles, type PackageFiles } from './package-files.js';
 export { CollaborationRepository, type SchemaRegistration } from './repository.js';
 export {
@@ -39,3 +53,4 @@ export {
 } from './runtime.js';
 export { servicePasswordStatement, serviceRole } from './service-role.js';
 export { collaborationService, type CollaborationService } from './start.js';
+export { hostRefusalState } from './team-extension.js';

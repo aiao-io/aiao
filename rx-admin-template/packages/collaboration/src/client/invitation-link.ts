@@ -1,3 +1,5 @@
+import { invitationsEnabled } from '../invitations-switch.js';
+
 /** 邀请链接携带的四个字段：目标团队与应用、邀请标识和一次性令牌。 */
 export interface InvitationTicket {
   teamId: string;
@@ -56,9 +58,9 @@ export function parseInvitationLink(link: string): InvitationTicket {
   };
 }
 
-/** 链接的 fragment 是否携带邀请，用于决定是否把当前地址预填进「邀请链接」输入框。 */
+/** 链接的 fragment 是否携带邀请，用于决定是否把当前地址预填进「邀请链接」输入框；不用邀请的部署里一律不认。 */
 export function carriesInvitation(link: string): boolean {
-  return !!joinValue(link);
+  return invitationsEnabled() && !!joinValue(link);
 }
 
 /**

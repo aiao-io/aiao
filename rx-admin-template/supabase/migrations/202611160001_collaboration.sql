@@ -53,10 +53,23 @@ CREATE TABLE IF NOT EXISTS public.admin_workspace_versions (
 -- 读取判定的加固版本是每一处的唯一定义：本文件与之后定义或改写读取判定的迁移（202611170004 的 can_manage、
 -- admin_workspaces 的三处定义、202612080265 的审核收件箱）都直接写成加固后的版本，全量重跑到任何一个文件都不会换回只看成员行的版本；
 -- 202612130280 在末尾核对这一点。
+-- 宿主应用的准入（装进别的应用时的扩展点）：账号除了是成员，还要宿主应用放行才算数，例如账号没有停用、令牌属于本应用。默认全部放行；
+-- 宿主以同一个所有者 CREATE OR REPLACE 换成自己的判断，读 auth.uid() 与 auth.jwt()。函数已经在时不改它，重跑安装不会换掉宿主的版本。
+-- 读取判定（caller_verified()）、授权函数 rx_caller_grants() 的团队两段、平台的成员与邀请命令（202612190290 的事件触发器）都经过它；
+-- 个人分区不经过。命令服务以专用角色连库、没有 auth.uid()，准入由它的令牌校验负责（协作包 RuntimeOptions 的 verifier）。
+DO $$
+BEGIN
+  IF pg_catalog.to_regprocedure('admin_private.host_admits_caller()') IS NULL THEN
+    CREATE FUNCTION admin_private.host_admits_caller()
+    RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS 'SELECT true';
+    REVOKE ALL ON FUNCTION admin_private.host_admits_caller() FROM PUBLIC, anon, authenticated;
+  END IF;
+END $$;
 CREATE OR REPLACE FUNCTION admin_private.caller_verified()
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL);
+  RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL)
+    AND admin_private.host_admits_caller();
 END
 $$;
 REVOKE ALL ON FUNCTION admin_private.caller_verified() FROM PUBLIC, anon;
@@ -68,7 +81,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 REVOKE ALL ON FUNCTION admin_private.can_read(text, text) FROM PUBLIC, anon;
 GRANT USAGE ON SCHEMA admin_private TO authenticated;
--- 视图条件里直接调用它（admin_workspaces），调用者要有执行权；它只回答调用者自己的邮箱是否已验证
+-- 视图条件里直接调用它（admin_workspaces），调用者要有执行权；它只回答调用者自己的邮箱是否已验证、宿主是否放行
 GRANT EXECUTE ON FUNCTION admin_private.caller_verified() TO authenticated;
 GRANT EXECUTE ON FUNCTION admin_private.can_read(text, text) TO authenticated;
 REVOKE ALL ON ALL TABLES IN SCHEMA admin_private FROM PUBLIC, anon, authenticated;

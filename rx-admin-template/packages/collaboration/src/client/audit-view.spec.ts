@@ -679,7 +679,7 @@ describe('审计页的筛选（ADMIN-US-259 AC#4、AC#6）', () => {
     const filtered = setup({ search: '?category=members&actor=u-yi', earlier: true });
     const root = filtered.draw();
     const wanted = {
-      actions: ['invite', 'revoke_invite', 'accept_invite', 'decline_invite', 'member', 'leave'],
+      actions: ['invite', 'revoke_invite', 'accept_invite', 'decline_invite', 'member', 'leave', 'add_member'],
       actorId: 'u-yi',
       prId: null
     };

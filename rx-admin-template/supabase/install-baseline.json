@@ -381,7 +381,7 @@
     },
     "rx_team.invitations.admin_invitations_events": {
       "definition": "CREATE TRIGGER admin_invitations_events AFTER INSERT OR UPDATE ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_events()",
-      "functionDigest": "7f8862d5b36047c4b4fde4f99247a988"
+      "functionDigest": "763d4977c9b5937074bc469324b2f9f3"
     },
     "rx_team.invitations.admin_invitations_order": {
       "definition": "CREATE TRIGGER admin_invitations_order BEFORE INSERT OR UPDATE OF permissions ON rx_team.invitations FOR EACH ROW EXECUTE FUNCTION admin_private.invitation_order()",
@@ -393,7 +393,7 @@
     },
     "rx_team.members.admin_members_events": {
       "definition": "CREATE TRIGGER admin_members_events AFTER UPDATE ON rx_team.members FOR EACH ROW WHEN ((old.generation IS DISTINCT FROM new.generation)) EXECUTE FUNCTION admin_private.member_events()",
-      "functionDigest": "a57933b89287c870026efe9c8e5e1eed"
+      "functionDigest": "f7d00defb938c6fde1a97947f8ed8e53"
     },
     "rx_team.members.admin_members_leave_verified": {
       "definition": "CREATE TRIGGER admin_members_leave_verified BEFORE UPDATE OF active ON rx_team.members FOR EACH ROW WHEN ((old.active AND (NOT new.active))) EXECUTE FUNCTION admin_private.member_leave_verified()",
@@ -403,7 +403,7 @@
   "overrides": {
     "rx_caller_buckets()": "d32c35f57b9c66c404de47a9038ac16e",
     "rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)": "c26d6bae27813d3e5d5831ed3299528a",
-    "rx_caller_grants()": "b7fa76cf2727ed03541b20de413e9b6a"
+    "rx_caller_grants()": "3905b6ce46db491f034288995e8a3597"
   },
   "policies": {
     "public.admin_audit:admin_audit_read": {

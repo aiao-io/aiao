@@ -36,6 +36,8 @@ const detailMessages: Readonly<Record<string, string>> = Object.freeze({
   'only a member with a verified email can leave': '需要已验证的用户身份',
   'remove the member instead of revoking an accepted invitation': '已接受的邀请不能撤回成员关系，请使用移除成员',
   'the email address is malformed': '邮箱格式无效',
+  // 宿主应用不放行这个账号（`admin_private.host_admits_caller()`）：六个成员与邀请命令都先过它
+  'the host application does not admit this account': '此账号不能使用管理后台',
   'the invitation changed since it was read': '版本已变化，请刷新后重试',
   'the member changed since it was read': '版本已变化，请刷新后重试',
   'the invitation grants more than the inviter holds': '邀请权限超出可授予范围',

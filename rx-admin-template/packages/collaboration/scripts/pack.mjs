@@ -7,7 +7,13 @@ import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contentVersion, packageProblems, packedManifest, packedPlatformSql } from './package-manifest.mjs';
+import {
+  contentVersion,
+  installBaselines,
+  packageProblems,
+  packedManifest,
+  packedPlatformSql
+} from './package-manifest.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const product = path.resolve(root, '../..');
@@ -40,7 +46,7 @@ await copy(path.join(root, 'README.md'), 'README.md');
 await copy(path.join(workspace, 'LICENSE'), 'LICENSE');
 await copy(path.join(root, 'public'), 'public');
 await copy(path.join(product, 'supabase/migrations'), 'supabase/migrations');
-await copy(path.join(product, 'supabase/install-baseline.json'), 'supabase/install-baseline.json');
+for (const file of installBaselines) await copy(path.join(product, file), file);
 for (const script of packedPlatformSql) await copy(path.join(workspace, 'docker/sql', script), `docker/sql/${script}`);
 // 类名在编译产物里：样式入口改成扫描 dist
 const styles = await readFile(path.join(root, 'tailwind.css'), 'utf8');

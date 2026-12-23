@@ -1,4 +1,5 @@
 import { bindPersistentLayer } from '@ui-sdk/core';
+import { invitationsEnabled } from '../invitations-switch.js';
 import { CollaborationError, demand } from '../model.js';
 import { quotaLimits } from '../quota-limits.js';
 import { noSpaceAccess } from '../space-features.js';
@@ -558,8 +559,8 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     unavailable?.dispose();
     const node = element('div');
     // 「还不是成员」与无权访问（曾是成员、此设备留有锁定副本）两页都给出从邀请链接加入的路径（ADMIN-US-240）：落地卡片在说明之上，
-    // 粘贴邀请链接的框在说明之下（ADMIN-US-245）；离线时同样给，卡片写明需要联网
-    const joinable = reason === 'not-member' || reason === 'no-access';
+    // 粘贴邀请链接的框在说明之下（ADMIN-US-245）；离线时同样给，卡片写明需要联网。不用邀请的部署两样都没有
+    const joinable = invitationsEnabled() && (reason === 'not-member' || reason === 'no-access');
     const user = controller.user;
     const dispose = mountSpaceUnavailable(node, {
       reason,

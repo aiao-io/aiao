@@ -1,9 +1,11 @@
 import type { ProtectionLevel } from '../protection.js';
+import { roleIds, type RoleId } from '../roles.js';
+import type { InstallMode } from './install.js';
 import type { SchemaRegistration } from './repository.js';
 
 /**
  * 部署命令行（`bootstrap.ts`）的任务：按安装清单安装（平台的日志同步 SQL 与产品迁移，ADMIN-US-281）、只做安装集核对、
- * 设置专用角色口令、归档审计、数据模式的演练与登记（ADMIN-US-246），或初始化一个团队工作区（连同平台团队上 Admin 的成员规则，
+ * 设置专用角色口令、把已有账号加为成员、归档审计、数据模式的演练与登记（ADMIN-US-246），或初始化一个团队工作区（连同平台团队上 Admin 的成员规则，
  * ADMIN-US-290 阶段 M）。
  */
 export type BootstrapTask =
@@ -14,6 +16,7 @@ export type BootstrapTask =
   | 'schema-dry-run'
   | 'schema-register'
   | 'set-quota'
+  | 'add-member'
   | 'initialize';
 
 /**
@@ -30,6 +33,31 @@ export function initialProtection(value: string | undefined): Exclude<Protection
   throw new Error(`ADMIN_INITIAL_PROTECTION must be none or review, got: ${value}`);
 }
 
+/**
+ * 解析安装方式（环境变量 `ADMIN_INSTALL_MODE`）：不给或给空串是 `standalone`（库归后台独用），`host` 是装进已有业务的库。
+ * 其余取值直接报错：两种方式执行的脚本不同，拼错时不能落到会重放平台 SQL 的那一种。
+ *
+ * @param value - 环境变量的取值
+ * @returns 安装方式
+ */
+export function installMode(value: string | undefined): InstallMode {
+  if (value === undefined || value === '' || value === 'standalone') return 'standalone';
+  if (value === 'host') return value;
+  throw new Error(`ADMIN_INSTALL_MODE must be standalone or host, got: ${value}`);
+}
+
+/**
+ * 解析加为成员的角色（环境变量 `ADMIN_MEMBER_ROLE`）：五个角色预设之一。
+ *
+ * @param value - 环境变量的取值
+ * @returns 角色预设
+ */
+export function memberRole(value: string | undefined): RoleId {
+  const role = roleIds.find(id => id === value);
+  if (role) return role;
+  throw new Error(`ADMIN_MEMBER_ROLE must be one of ${roleIds.join(', ')}, got: ${value ?? 'nothing'}`);
+}
+
 const flags: Readonly<Record<string, Exclude<BootstrapTask, 'initialize'>>> = {
   '--install': 'install',
   '--verify-install': 'verify-install',
@@ -37,7 +65,8 @@ const flags: Readonly<Record<string, Exclude<BootstrapTask, 'initialize'>>> = {
   '--archive-audit': 'archive-audit',
   '--schema-dry-run': 'schema-dry-run',
   '--schema-register': 'schema-register',
-  '--set-quota': 'set-quota'
+  '--set-quota': 'set-quota',
+  '--add-member': 'add-member'
 };
 
 /**

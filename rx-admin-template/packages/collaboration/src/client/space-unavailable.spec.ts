@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setInvitationsEnabled } from '../invitations-switch.js';
 import { registerDeviceDataOpener } from './device-data-entry.js';
 import { mountSpaceUnavailable, type SpaceUnavailableReason } from './space-unavailable.js';
 
@@ -9,7 +10,10 @@ beforeEach(() => {
   for (const name of ['document', 'HTMLElement', 'Node'] as const) vi.stubGlobal(name, window[name]);
   vi.stubGlobal('window', window);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  setInvitationsEnabled(true);
+  vi.unstubAllGlobals();
+});
 
 function mount(reason: SpaceUnavailableReason, online = true, extra?: HTMLElement, lead?: HTMLElement) {
   const host = document.createElement('div');
@@ -35,6 +39,21 @@ describe('不可进入的说明页（ADMIN-US-237，D-25 改写）', () => {
     );
     expect(find('invitation-form')).not.toBeNull();
     expect(page.textContent).not.toContain('创建');
+  });
+
+  it('不用邀请的部署：两页都改为请管理员把账号加为成员，不提邀请', () => {
+    setInvitationsEnabled(false);
+    expect(mount('not-member').find('onboarding-not-member')!.textContent).toBe(
+      '这里是成员共享的工作台，此账号还不在成员名单里：请联系工作台的管理员把它加为成员。登录不会自动成为管理员。'
+    );
+    const host = document.createElement('div');
+    mountSpaceUnavailable(host, {
+      reason: 'no-access',
+      actions: { signIn: vi.fn(), retry: vi.fn(), reload: vi.fn() },
+      left: { unpushed: 2, inputLost: false, reason: 'removed' }
+    });
+    expect(host.textContent).toContain('重新成为成员后，这些修改解锁、可以继续：请联系工作台的管理员。');
+    expect(host.textContent).not.toContain('邀请');
   });
 
   it('说明页之前可以放邀请的落地卡片（ADMIN-US-245）：卡片在说明之上，粘贴框在说明之下，卸载时都清掉', () => {

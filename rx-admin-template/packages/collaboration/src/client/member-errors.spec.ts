@@ -52,12 +52,20 @@ describe('平台的说明换成词条（M11）', () => {
       ...['public.rx_team_set_permissions', 'public.rx_team_leave', 'rx_team.invitation_permissions_allowed'].flatMap(
         name => detailsOf(functionBody(members, name))
       ),
-      ...detailsOf(adminEvents)
+      // 加成员的函数只有迁移所有者能执行（bootstrap.ts --add-member），它的说明到不了界面
+      ...detailsOf(adminEvents.replace(functionBody(adminEvents, 'admin_private.add_member'), ''))
     ];
     expect(reachable.length).toBeGreaterThan(20);
     const missing = reachable.filter(detail => memberDetailMessage(detail) === undefined);
     expect(missing).toEqual([]);
     for (const detail of reachable) expect(collaborationEnglish).toHaveProperty([memberDetailMessage(detail)!]);
+  });
+
+  it('宿主应用不放行的账号：写明此账号不能使用管理后台', () => {
+    expect(mapped(failure('forbidden', 'the host application does not admit this account', 403, '42501'))).toEqual({
+      code: 'forbidden',
+      message: '此账号不能使用管理后台'
+    });
   });
 
   it('带动态尾巴的说明按前缀认：邀请的权限组合、最后一名管理员不能退出、团队至少留一名管理员', () => {

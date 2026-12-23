@@ -6,7 +6,7 @@ import pg from 'pg';
 import { demand } from '../model.js';
 import { parseSchemaManifest } from '../schema.js';
 import { archiveAudit, auditArchivePolicy } from './audit-archive.js';
-import { bootstrapTask, initialProtection, schemaExitCode } from './bootstrap-task.js';
+import { bootstrapTask, initialProtection, installMode, memberRole, schemaExitCode } from './bootstrap-task.js';
 import { quotaSettings } from './config.js';
 import { verifyInstallSet } from './install-check.js';
 import { installAdmin } from './install.js';
@@ -19,7 +19,11 @@ import { servicePasswordStatement } from './service-role.js';
  * - `--install`：按安装清单安装（ADMIN-US-281）：先判定库的起点，空库首次安装、已装好的库升级，只装了产品迁移或平台对象装到一半的库
  *   停止并报告；平台的日志同步 SQL 同一个事务，之后全量执行产品迁移，最后做安装集核对，核对不通过时退出状态非零（流水线不发布）；
  *   演练时 `ADMIN_INSTALL_FAIL_AFTER=<平台脚本>` 让安装在执行完那份脚本之后失败（整个平台事务回滚）；
- * - `--verify-install`：只做安装集核对，逐条列出偏差；
+ *   `ADMIN_INSTALL_MODE=host` 装进已有业务的库（宿主模式，见 `install.ts`）：平台的日志同步 SQL 由宿主自己装，这里只装团队 SQL 与通用
+ *   迁移，不装示例业务，核对只看协作包自己的对象；
+ * - `--verify-install`：只做安装集核对，逐条列出偏差；安装时用了 `ADMIN_INSTALL_MODE=host` 的库这里也要给；
+ * - `--add-member`：把认证服务里已有的账号直接加为成员，不经邀请：`ADMIN_TEAM_ID`、`ADMIN_MEMBER_USER_ID` 与 `ADMIN_MEMBER_ROLE`
+ *   （五个角色预设之一）。邮箱要已确认；已经是这个角色时什么都不做，是别的角色时拒绝（到成员页改）；
  * - `--service-password`：设置协作专用数据库角色的口令并允许它登录（口令取自 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM 校验值发给数据库）；
  * - `--schema-dry-run` / `--schema-register`：部署时演练或登记数据模式（ADMIN-US-246 步骤三）：读 `ADMIN_SCHEMA_FILE` 的清单、
  *   `ADMIN_TEAM_ID`、`ADMIN_APP_ID` 与发布标识 `ADMIN_RELEASE_ID`，执行者是部署身份。报告写到终端（会升级、已是最新或不能升级，不能升级时
@@ -40,6 +44,7 @@ const required = (name: string) => {
 };
 const task = bootstrapTask(process.argv.slice(2));
 const protection = initialProtection(process.env['ADMIN_INITIAL_PROTECTION']);
+const mode = installMode(process.env['ADMIN_INSTALL_MODE']);
 const pool = new pg.Pool({ connectionString: required('ADMIN_OWNER_DATABASE_URL'), max: 1 });
 try {
   if (task === 'install' || task === 'verify-install') {
@@ -48,10 +53,10 @@ try {
       if (task === 'install') {
         // 演练用的注入点（ADMIN-US-281 AC#12）：执行完这份平台脚本之后失败，整个平台事务回滚、不执行产品迁移
         const failAfter = process.env['ADMIN_INSTALL_FAIL_AFTER'] || undefined;
-        const report = await installAdmin(client, { log: line => console.info(line), failAfter });
+        const report = await installAdmin(client, { mode, log: line => console.info(line), failAfter });
         console.info(`Collaboration install (${report.mode}) applied: ${report.migrations.join(', ')}`);
       }
-      const deviations = await verifyInstallSet(client);
+      const deviations = await verifyInstallSet(client, { mode });
       if (deviations.length) {
         console.error(
           `Install set check failed (${deviations.length}):\n${deviations.map(line => `  - ${line}`).join('\n')}`
@@ -91,6 +96,18 @@ try {
       runId
     });
     console.info(JSON.stringify({ runId, ...result }, null, 2));
+  } else if (task === 'add-member') {
+    // 执行者是部署身份 deploy:<ADMIN_RELEASE_ID>，单独运行没有发布标识时生成一个并打印
+    const runId = process.env['ADMIN_RELEASE_ID'] || `manual-${randomUUID()}`;
+    const userId = required('ADMIN_MEMBER_USER_ID');
+    const role = memberRole(process.env['ADMIN_MEMBER_ROLE']);
+    const added = await new CollaborationRepository(pool).addMember({
+      teamId: required('ADMIN_TEAM_ID'),
+      userId,
+      role,
+      runId
+    });
+    console.info(JSON.stringify({ runId, userId, role, added }, null, 2));
   } else if (task === 'archive-audit') {
     const policy = auditArchivePolicy(process.env);
     console.info(`Collaboration audit events archived: ${await archiveAudit(pool, policy)}`, policy);

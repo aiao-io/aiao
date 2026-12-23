@@ -11,6 +11,7 @@
  */
 
 import {
+  featureTurnedOff,
   spaceFeatureState,
   spaceGate,
   type SpaceAccessDeclarations,
@@ -375,7 +376,7 @@ export interface SpaceRouteLocation {
 }
 
 /**
- * 三端共用的地址解析：工作台里的段不在清单里、或页面尚未交付时给出改去的地址（第一段），三端路由按它替换当前地址。
+ * 三端共用的地址解析：工作台里的段不在清单里、页面尚未交付或这个部署没有启用时给出改去的地址（第一段），三端路由按它替换当前地址。
  * 登记进工作台的自定义页面（ADMIN-US-242 AC#6）占站点根下的 `/<段名>`，位置是 `page`。
  *
  * @param pathname - 站内地址（工作台地址；站点根按第一段）
@@ -397,7 +398,7 @@ export function spaceRouteOf(
   if (path === 'history')
     return { location: { section: 'history', changeId: null }, redirect: movedHistoryPath(search) };
   const route = routeOf(path);
-  if (!route?.page) return { location: first, redirect: workbenchPath() };
+  if (!route?.page || featureTurnedOff(route.feature)) return { location: first, redirect: workbenchPath() };
   const id = path.split('/')[1];
   const changeId = route.section === 'pulls' ? (id ?? null) : null;
   return { location: { section: route.section, changeId }, redirect: null };
