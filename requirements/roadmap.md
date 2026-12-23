@@ -21,7 +21,7 @@
 
 ## 待 owner 确认的决定
 
-都来自 PR #12 里的 Admin 协作服务端迁到平台（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）。代码已按推荐做好，**没有拍板**，合入之前或之后都可以改判；每条的理由与没选的做法只写在 Admin 的决定里。确认一条，就把那条决定改成「已确认」，同时删掉这里的一行；改判的按「改判要做什么」重做。
+都来自已合入的 PR #12：Admin 协作服务端迁到平台（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）。代码已按推荐做好，**没有拍板**，随时可以改判；每条的理由与没选的做法只写在 Admin 的决定里。确认一条，就把那条决定改成「已确认」，同时删掉这里的一行；改判的按「改判要做什么」重做。
 
 | 决定                                                                                                                    | 现在的做法                                                                                           | 改判要做什么                                                                               |
 | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -49,7 +49,7 @@
 
 不是本目录的故事，却是现在占着人手的一件事：
 
-1. **发布 0.0.31。** 8 个新包首发（团队协作插件与三端绑定、四个服务端公共包），由 owner 执行，范围与前置见[发布计划](release-plan.md#下一次发布0031-新包首发)。前置是 PR #12 合入 `main`：Admin 协作服务端迁到平台（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）在这个 PR 里交付。
+1. **发布 0.0.31。** 8 个新包首发（团队协作插件与三端绑定、四个服务端公共包），由 owner 执行，范围与前置见[发布计划](release-plan.md#下一次发布0031-新包首发)。前置 PR #12 已合入 `main`：Admin 协作服务端迁到平台（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）在那个 PR 里交付。
 
 ### 下一步（已准入，按顺序）
 
