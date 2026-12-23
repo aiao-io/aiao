@@ -217,8 +217,13 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
   it.each([
     ['57014', 'timeout'],
     ['55P03', 'timeout'],
+    ['25P03', 'timeout'],
+    ['25P04', 'timeout'],
     ['53300', 'pool'],
     ['57P01', 'connection'],
+    ['57P02', 'connection'],
+    ['57P03', 'connection'],
+    ['57P05', 'connection'],
     ['08006', 'connection'],
     ['40001', 'conflict'],
     ['23505', 'conflict']
@@ -231,6 +236,19 @@ describe('Admin 持有的平台事务（ADMIN-US-290 E2，X2）', () => {
     expect(error).toBeInstanceOf(TeamCommitError);
     expect((error as TeamCommitError).code).toBe('unavailable');
     expect((error as TeamCommitError).details).toEqual({ reason, sqlstate });
+  });
+
+  it.each([
+    '(ECHECKOUTTIMEOUT) unable to check out connection from the pool after 5000ms in Transaction mode',
+    '(EDBHANDLEREXITED) DbHandler exited. Check logs for more information'
+  ])('平台一步里连接池自己的错误 %s：原因是 pool，不当成内部错误', async message => {
+    const { pool } = fakePool(sql => {
+      if (isTrunkRead(sql)) throw Object.assign(pgError('XX000'), { message });
+      return undefined;
+    });
+    const error = await failureOf(readTrunk(adminTeamDatabase(pool)));
+    expect(error).toBeInstanceOf(TeamCommitError);
+    expect(error).toMatchObject({ code: 'unavailable', details: { reason: 'pool', sqlstate: 'XX000' } });
   });
 
   it('钩子发现要锁的行集合变了（RetryCommand）：同样整体重试，用尽时是平台的 unavailable（conflict）', async () => {

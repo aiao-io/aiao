@@ -99,6 +99,7 @@ import {
 import { pendingPrefix, TaskLedger } from './task-ledger.js';
 import { openTeamDatabase, type TeamDatabase, type TeamDatabaseFactory, type TreeStatus } from './team-database.js';
 import type { TaskView, TeamOpener } from './team-tasks.js';
+import { testLimit } from './test-points.js';
 import { tx } from './translate.js';
 import { downloadUnpushed, type ExportBranch } from './unpushed-export.js';
 import { registerUnpushedExporter } from './unpushed-exporter.js';
@@ -589,7 +590,7 @@ export class SyncWorkbench {
   #pushableByEntity = noCounts;
   /** 其中只在工作树里的记录数（与 ↑N 同一次读取，ADMIN-US-272 AC#4）。 */
   #pushableSaved = 0;
-  /** ↓N 与算它时的依据（空间、云端主干头、本机主干头）；依据不变不重算。 */
+  /** ↓N 与算它时的依据（空间、云端主干头、本机主干头）；依据不变不重算，没读成时除外。 */
   #pullable: number | null = null;
   /** 当前已登记分支在云端的落后数（ADMIN-US-252 AC#4）：随 ↓N 一起读；没读到、或不是已登记分支时为 null。 */
   #cloudBehind: { readonly taskId: string; readonly behind: number } | null = null;
@@ -598,6 +599,10 @@ export class SyncWorkbench {
   /** ↓N 属于哪个空间：换空间时清掉上一个空间的数值与时间。 */
   #pullableSpace = '';
   #pullableKey = '';
+  /** 第几轮读 ↓N：只认最近一轮的结果，读成与读不成都一样。 */
+  #pullableRound = 0;
+  /** 最近一轮没读成时，到点再读一次（{@link SyncWorkbench.#retryPullable}）；开始新的一轮即作废。 */
+  #pullableTimer: ReturnType<typeof setTimeout> | undefined;
   #generation = 0;
   #recountQueued = false;
   #confirming = false;
@@ -1916,6 +1921,7 @@ export class SyncWorkbench {
     this.#pushableSaved = 0;
     this.#pullable = null;
     this.#pullableKey = '';
+    clearTimeout(this.#pullableTimer);
     this.#pullableSpace = '';
     this.#checkedAt = null;
     this.#reconnectKey = null;
@@ -2064,8 +2070,8 @@ export class SyncWorkbench {
 
   /**
    * 重算 ↓N（ADMIN-US-230）：空间、云端主干头、本机主干头、当前分支或它在云端与本机记下的头变了才读一次（↓N 含当前分支在云端
-   * 领先的版本）；当前分支已在另一台设备更新时它的接替现场（{@link successionInputs}）变了也读一次。读不出来时保留上一次的值，离线时
-   * 保留并由同步组标明上次检查。
+   * 领先的版本）；当前分支已在另一台设备更新时它的接替现场（{@link successionInputs}）变了也读一次。读不出来时保留上一次的值、过一个
+   * 间隔再读（{@link SyncWorkbench.#retryPullable}），离线时保留并由同步组标明上次检查。
    */
   async #recountPullable(controller: CollaborationController): Promise<void> {
     const workspace = controller.workspace;
@@ -2085,6 +2091,8 @@ export class SyncWorkbench {
     ]);
     if (key === this.#pullableKey) return;
     this.#pullableKey = key;
+    clearTimeout(this.#pullableTimer);
+    const round = ++this.#pullableRound;
     const space = JSON.stringify([workspace?.teamId, workspace?.appId]);
     if (space !== this.#pullableSpace) {
       this.#pullableSpace = space;
@@ -2106,11 +2114,27 @@ export class SyncWorkbench {
       value => ({ value }),
       () => null
     );
-    if (generation !== this.#generation || key !== this.#pullableKey || !checked) return;
+    if (generation !== this.#generation || round !== this.#pullableRound) return;
+    if (!checked || !behind) this.#retryPullable(controller);
     if (behind) this.#cloudBehind = behind.value;
-    this.#pullable = checked.value;
-    if (checked.value !== null) this.#checkedAt = (this.#deps.now ?? Date.now)();
-    this.#publish();
+    if (checked) this.#pullable = checked.value;
+    if (checked && checked.value !== null) this.#checkedAt = (this.#deps.now ?? Date.now)();
+    if (checked || behind) this.#publish();
+  }
+
+  /**
+   * ↓N 或落后数没读成（例如网关回了一次 502）：隔一个周期再读一次，间隔与控制器周期核对修订号相同。要自己定时：那次核对只在修订号
+   * 前进时才重绘，云端没有新变化就不会再走到 `#recountPullable`。依据留到再读时才作废，其间的重绘不加读，服务端一直出错时也至多每个
+   * 间隔一次。
+   */
+  #retryPullable(controller: CollaborationController): void {
+    this.#pullableTimer = setTimeout(
+      () => {
+        this.#pullableKey = '';
+        void this.#recountPullable(controller);
+      },
+      testLimit('workspace-revision-poll-ms', 10_000)
+    );
   }
 
   /**

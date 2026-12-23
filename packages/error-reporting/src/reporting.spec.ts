@@ -72,6 +72,14 @@ describe('脱敏（AC#1）', () => {
       '    at file:///home/deno/functions/app/dist/bundle.js:1:345678';
     expect(redact(text)).toBe(text);
   });
+  it('UUID 整个保留，第一段恰好全是数字时也不当成验证码：报告靠它对上请求与记录', () => {
+    const text =
+      'preview 01901234-0000-7000-8000-000000000001 was not found, operation=98765432-1ABC-4def-9012-345678901234';
+    expect(redact(text)).toBe(text);
+    // 只认整个 UUID：别的带连字符的号码照样去掉
+    for (const tail of ['1234', '2026-1222-x', '2026-1222-7000-800000000001'])
+      expect(redact(`code ${secrets.otp}-${tail}`)).toBe(`code [digits]-${tail}`);
+  });
   it('边界：未标注的裸串不做猜测替换（调用方不得把秘密写进错误消息、详情与堆栈）', () => {
     expect(redact('lookup failed for opaque-value-without-label')).toBe('lookup failed for opaque-value-without-label');
   });
@@ -137,6 +145,40 @@ describe('错误报告（AC#1、AC#2）', () => {
         source: 'pool'
       }).error.code
     ).toBe('ECONNREFUSED');
+  });
+  it('请求带操作 ID 时写进报告；不合规的（可能夹带用户数据）与没有的都不出现这一项', () => {
+    const requestOf = (operationId?: string) =>
+      errorReport(new Error('x'), {
+        entry: 'node',
+        release: null,
+        source: 'request',
+        request: { method: 'POST', path: '/x', operationId }
+      }).request;
+    const operationId = '0190a0b0-0000-7000-8000-000000000001';
+    expect(requestOf(operationId)).toEqual({ method: 'POST', path: '/x', operationId });
+    expect(Object.keys(requestOf() ?? {})).toEqual(['method', 'path']);
+    for (const bad of ['', `mail ${secrets.email}`, secrets.email, 'x'.repeat(129)])
+      expect(Object.keys(requestOf(bad) ?? {})).toEqual(['method', 'path']);
+    // 形状合规的操作 ID 照样过一遍脱敏
+    expect(requestOf(secrets.otp)?.operationId).toBe('[digits]');
+  });
+  it('包装过的错误带上原错误的错误名、消息、SQLSTATE 与详情，同样脱敏；cause 不是 Error 时不带（可能是业务数据）', () => {
+    const wrapped = new Error('extension failed', { cause: failure() });
+    const report = errorReport(wrapped, { entry: 'edge', release: null, source: 'request' });
+    expect(report.error.message).toBe('extension failed');
+    expect(report.error.cause).toEqual({
+      name: 'Error',
+      message: 'insert failed for [email] with token [jwt]',
+      code: '23505',
+      detail: 'Key (email)=([email]) already exists'
+    });
+    const payload = JSON.stringify(report);
+    expect(leaks(payload)).toEqual([]);
+    expect(payload.includes('INSERT')).toBe(false);
+    const data = new Error('extension answered badly', { cause: { title: 'record content' } });
+    const plain = errorReport(data, { entry: 'edge', release: null, source: 'request' });
+    expect(Object.keys(plain.error).sort()).toEqual(['code', 'detail', 'message', 'name', 'stack']);
+    expect(JSON.stringify(plain).includes('record content')).toBe(false);
   });
   it('超长的消息、详情与堆栈截断', () => {
     const long = Object.assign(new Error('x'.repeat(5000)), { detail: 'y'.repeat(5000) });

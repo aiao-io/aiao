@@ -51,7 +51,7 @@ export type TestPoint =
  *   虚拟滚动、不分批，不受它影响）。
  * - `my-changes-overscan`：「我的修改」页修改清单在视口之外上下各多渲染几行，生产是 6（ADMIN-US-231 AC#20：调小之后用几条修改就能看到
  *   虚拟滚动的窗口）。
- * - `workspace-revision-poll-ms`：后台工作台修订号轮询间隔，用例可让它避开需要逐个核对请求的操作。
+ * - `workspace-revision-poll-ms`：后台工作台修订号轮询间隔，也是 ↓N 没读成之后再读的间隔；用例可让它避开需要逐个核对请求的操作。
  */
 export type TestLimit =
   | 'pull-stall-ms'

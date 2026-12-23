@@ -36,7 +36,8 @@ export interface HandlerOptions {
    */
   basePath?: string;
   /**
-   * 内部错误（500）的记录钩子：拿到错误与请求的方法和路径，交给上报器脱敏后写运维日志（`@aiao/error-reporting`），不进入响应。
+   * 内部错误（500）的记录钩子：拿到错误与请求的方法、路径和命令的操作 ID（解析之后才有），交给上报器脱敏后写运维日志
+   * （`@aiao/error-reporting`），不进入响应。
    * 处理函数等它完成再回 500（上报器自带超时）。
    */
   onError?: (error: unknown, request: RequestContext) => void | Promise<void>;
@@ -139,12 +140,15 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
+/** 处理途中得知、意外错误时要写进报告的事：命令的操作 ID 在请求体里，解析之后才知道。 */
+type RequestNotes = Pick<RequestContext, 'operationId'>;
+
 /**
  * 唯一的业务接口：`POST /workspaces/:teamId/:appId/commands`。命令使用本地验签得到的身份，成员关系与权限由仓储在命令事务里按成员表
  * 裁决。成员与邀请动作不经这里（ADMIN-US-290 阶段 M：浏览器直接调用平台的 `rx_team_*` RPC），解析即以 `invalid` 拒绝，邀请令牌因此
  * 不进入命令入口。
  */
-async function route(request: Request, path: string[], user: Identity, options: HandlerOptions) {
+async function route(request: Request, path: string[], user: Identity, options: HandlerOptions, notes: RequestNotes) {
   demand(
     request.method === 'POST' &&
       path[0] === 'workspaces' &&
@@ -158,6 +162,7 @@ async function route(request: Request, path: string[], user: Identity, options: 
   const [, teamId, appId] = path;
   demand(request.headers.get('content-type')?.split(';')[0] === 'application/json', 'invalid', '需要 JSON 请求');
   const command = parseCommand(await readJson(request));
+  notes.operationId = command.operationId;
   return options.repository.operation(user, teamId, appId, command);
 }
 
@@ -181,6 +186,7 @@ export function commandHandler(options: HandlerOptions): CommandHandler {
 /** 处理一个请求（不含计时）：来源与预检、公开配置、公开目录、健康检查、身份校验与命令路由，错误统一转成响应。 */
 async function respond(request: Request, options: HandlerOptions): Promise<Response> {
   const headers = baseHeaders();
+  const notes: RequestNotes = {};
   try {
     const origin = request.headers.get('origin');
     demand(!origin || options.origins.includes(origin), 'forbidden', '来源未获授权');
@@ -222,10 +228,10 @@ async function respond(request: Request, options: HandlerOptions): Promise<Respo
     const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
     demand(token, 'unauthenticated', '请登录');
     const user = await options.identities.verify(token);
-    return json(await route(request, path, user, options), 200, headers);
+    return json(await route(request, path, user, options, notes), 200, headers);
   } catch (error) {
     if (!(error instanceof CollaborationError))
-      await options.onError?.(error, { method: request.method, path: new URL(request.url).pathname });
+      await options.onError?.(error, { method: request.method, path: new URL(request.url).pathname, ...notes });
     return errorResponse(error, headers);
   }
 }

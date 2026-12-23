@@ -129,7 +129,9 @@ export interface TeamCommitHandlerOptions<X = void> {
   readonly basePath?: string;
   /** 请求体的字节上限，默认 4 MiB */
   readonly bodyLimit?: number;
-  /** 意外错误（500）的记录钩子：拿到原错误与请求的方法和路径，不进响应；处理函数等它完成再回 500 */
+  /**
+   * 意外错误（500）的记录钩子：拿到原错误与请求的方法、路径和操作 ID（读到请求体之后才有），不进响应；处理函数等它完成再回 500
+   */
   readonly onError?: (error: unknown, request: RequestContext) => void | Promise<void>;
   /** 当前时刻（毫秒），供测试注入；默认 `Date.now` */
   readonly now?: () => number;
@@ -234,8 +236,17 @@ function routeOf(request: Request, basePath: string): Route {
   return { partition: { teamId, appId }, method: request.method, rest };
 }
 
+/** 处理途中得知、意外错误时要写进报告的事：操作 ID 在请求体里，读过之后才知道。 */
+type RequestNotes = Pick<RequestContext, 'operationId'>;
+
 /** 一个接口的处理：拿到调用者与请求，交回响应体。 */
-type Endpoint<X> = (context: TeamPullContext<X>, request: Request) => Promise<unknown>;
+type Endpoint<X> = (context: TeamPullContext<X>, request: Request, notes: RequestNotes) => Promise<unknown>;
+
+/** 请求体里的操作 ID，没有时什么都不记。不合规的由各命令的解析拒绝，走不到意外错误。 */
+function notesOf(body: unknown): RequestNotes {
+  const operationId: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'operationId') : undefined;
+  return typeof operationId === 'string' ? { operationId } : {};
+}
 
 /** 读 JSON 请求体的接口。 */
 const withBody =
@@ -243,8 +254,11 @@ const withBody =
     options: TeamCommitHandlerOptions<X>,
     work: (context: TeamPullContext<X>, body: unknown) => Promise<unknown>
   ): Endpoint<X> =>
-  async (context, request) =>
-    work(context, await readJson(request, options.bodyLimit ?? teamCommitBodyLimit));
+  async (context, request, notes) => {
+    const body = await readJson(request, options.bodyLimit ?? teamCommitBodyLimit);
+    Object.assign(notes, notesOf(body));
+    return work(context, body);
+  };
 
 /** 数据 PR 下的接口：`pulls/:pullId/<action>`。 */
 function pullEndpoint<X>(
@@ -454,7 +468,12 @@ async function readJson(request: Request, limit: number): Promise<unknown> {
 /**
  * 处理一个请求：来源与预检、路由、验签，再交给接口（读请求体、解析、执行）。
  */
-async function respond<X>(request: Request, options: TeamCommitHandlerOptions<X>, headers: Headers): Promise<Response> {
+async function respond<X>(
+  request: Request,
+  options: TeamCommitHandlerOptions<X>,
+  headers: Headers,
+  notes: RequestNotes
+): Promise<Response> {
   const origin = request.headers.get('origin');
   demandCommit(!origin || options.origins.includes(origin), 'forbidden', '来源未获授权');
   if (origin) {
@@ -483,7 +502,7 @@ async function respond<X>(request: Request, options: TeamCommitHandlerOptions<X>
     defaultPolicy: options.defaultPolicy,
     onlyActiveReviewersBlock: options.onlyActiveReviewersBlock
   };
-  return json(await endpoint(context, request), 200, headers);
+  return json(await endpoint(context, request, notes), 200, headers);
 }
 
 /**
@@ -541,11 +560,12 @@ export function teamCommitHandlerOf<X>(options: TeamCommitHandlerOptions<X>): Te
   const checked: TeamCommitHandlerOptions<X> = { ...options, defaultPolicy };
   return async request => {
     const headers = baseHeaders();
+    const notes: RequestNotes = {};
     try {
-      return await respond(request, checked, headers);
+      return await respond(request, checked, headers, notes);
     } catch (error) {
       if (!(error instanceof TeamCommitError))
-        await options.onError?.(error, { method: request.method, path: new URL(request.url).pathname });
+        await options.onError?.(error, { method: request.method, path: new URL(request.url).pathname, ...notes });
       return errorResponse(error, headers);
     }
   };

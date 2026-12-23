@@ -1,5 +1,5 @@
 import type { CommitChangeUnitContent } from '@aiao/rx-plugin-working-tree';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
 import {
   CollaborationError,
@@ -1401,6 +1401,211 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     await enterWithEdits(controllers[0], []);
     expect(workbench.spaceDatabase).toBe(controllers[0].database!.rx);
     expect(workbench.branchOpen).toBe(true);
+  });
+});
+
+describe('↓N 与落后数没读成之后按周期核对的间隔再读（ADMIN-US-230）', () => {
+  /** 与控制器周期核对修订号同一个间隔 */
+  const interval = 10_000;
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  /** 云端主干前进：依据变了，触发新的一轮读取 */
+  const advance = (controller: FakeController, head: string) => {
+    controller.snapshot = { tasks: [], prs: [], head } as never;
+    controller.changed();
+  };
+
+  /** 停在已推送的分支上，第一轮读成：↓N 为 2、落后 1，检查时间 1000。 */
+  async function counted() {
+    const clock = { now: 1000 };
+    const { workbench, controllers, session } = setup({ now: () => clock.now });
+    workbench.controller();
+    const controller = controllers[0];
+    controller.pendingPull.mockResolvedValue(2);
+    controller.cloudBehind.mockResolvedValue({ taskId: 'task-1', behind: 1 });
+    controller.workspace = { teamId: 't1', appId: 'assets', name: '资产团队' };
+    controller.task = {
+      context: { taskId: 'task-1' },
+      name: '调价',
+      nameSource: 'user',
+      registered: true,
+      behind: 0,
+      remoteHead: 'branch-1',
+      unpushed: 0,
+      commits: [],
+      uploads: []
+    };
+    advance(controller, 'cloud-1');
+    await settle();
+    expect(workbench.state).toMatchObject({ pullable: 2, checkedAt: 1000, branch: { behind: 1 } });
+    controller.pendingPull.mockClear();
+    controller.cloudBehind.mockClear();
+    clock.now = 2000;
+    return { workbench, controller, session, clock };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('↓N 读不成一次：旧值与检查时间留着；此后什么都没变、也没有重绘，到点照样再读一次并更新，读成之后不再重复', async () => {
+    const { workbench, controller, clock } = await counted();
+    controller.pendingPull.mockRejectedValueOnce(new Error('502')).mockResolvedValue(3);
+    const shown: (number | null)[] = [];
+    workbench.subscribe(() => shown.push(workbench.state.pullable));
+    advance(controller, 'cloud-2');
+    await settle();
+    expect(controller.pendingPull).toHaveBeenCalledOnce();
+    expect(workbench.state).toMatchObject({ pullable: 2, checkedAt: 1000 });
+    await vi.advanceTimersByTimeAsync(interval - 1);
+    expect(controller.pendingPull).toHaveBeenCalledOnce();
+    clock.now = 12_000;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(controller.pendingPull).toHaveBeenCalledTimes(2);
+    expect(workbench.state).toMatchObject({ pullable: 3, checkedAt: 12_000 });
+    expect(new Set(shown)).toEqual(new Set([2, 3]));
+    controller.changed();
+    await vi.advanceTimersByTimeAsync(interval * 3);
+    expect(controller.pendingPull).toHaveBeenCalledTimes(2);
+  });
+
+  it('只有落后数读不成：↓N 照常更新，芯片先留着上次的落后数，到点再读并更新', async () => {
+    const { workbench, controller } = await counted();
+    controller.pendingPull.mockResolvedValue(3);
+    controller.cloudBehind.mockRejectedValueOnce(new Error('502')).mockResolvedValue({ taskId: 'task-1', behind: 2 });
+    advance(controller, 'cloud-2');
+    await settle();
+    expect(workbench.state).toMatchObject({ pullable: 3, checkedAt: 2000, branch: { behind: 1 } });
+    await vi.advanceTimersByTimeAsync(interval);
+    expect(controller.cloudBehind).toHaveBeenCalledTimes(2);
+    expect(workbench.state.branch?.behind).toBe(2);
+    await vi.advanceTimersByTimeAsync(interval * 3);
+    expect(controller.cloudBehind).toHaveBeenCalledTimes(2);
+  });
+
+  it('只有 ↓N 读不成：读成的落后数照常更新，↓N 与检查时间留着上次的', async () => {
+    const { workbench, controller } = await counted();
+    controller.pendingPull.mockRejectedValue(new Error('502'));
+    controller.cloudBehind.mockResolvedValue({ taskId: 'task-1', behind: 2 });
+    advance(controller, 'cloud-2');
+    await settle();
+    expect(workbench.state).toMatchObject({ pullable: 2, checkedAt: 1000, branch: { behind: 2 } });
+  });
+
+  it('服务端一直出错：每个间隔至多读一次，其间依据没变的重绘不加读', async () => {
+    const { workbench, controller } = await counted();
+    controller.pendingPull.mockRejectedValue(new Error('502'));
+    advance(controller, 'cloud-2');
+    await settle();
+    for (let round = 2; round <= 4; round++) {
+      for (let redraw = 0; redraw < 5; redraw++) controller.changed();
+      await vi.advanceTimersByTimeAsync(interval - 1);
+      expect(controller.pendingPull).toHaveBeenCalledTimes(round - 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(controller.pendingPull).toHaveBeenCalledTimes(round);
+    }
+    expect(workbench.state).toMatchObject({ pullable: 2, checkedAt: 1000 });
+  });
+
+  it('等着再读时依据变了：立即按新依据读，原来那次再读作废', async () => {
+    const { workbench, controller } = await counted();
+    controller.pendingPull.mockRejectedValueOnce(new Error('502')).mockResolvedValue(3);
+    advance(controller, 'cloud-2');
+    await vi.advanceTimersByTimeAsync(interval / 2);
+    advance(controller, 'cloud-3');
+    await settle();
+    expect(controller.pendingPull).toHaveBeenCalledTimes(2);
+    expect(workbench.state.pullable).toBe(3);
+    await vi.advanceTimersByTimeAsync(interval * 3);
+    expect(controller.pendingPull).toHaveBeenCalledTimes(2);
+  });
+
+  it('读的途中依据变了，旧的一轮后来才读不成：不影响新的一轮，新的一轮在途时不重复读、读成之后也不再读', async () => {
+    const { workbench, controller } = await counted();
+    const old = Promise.withResolvers<number | null>();
+    const fresh = Promise.withResolvers<number | null>();
+    controller.pendingPull.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+    advance(controller, 'cloud-2');
+    advance(controller, 'cloud-3');
+    expect(controller.pendingPull).toHaveBeenCalledTimes(2);
+    old.reject(new Error('502'));
+    await settle();
+    controller.changed();
+    await vi.advanceTimersByTimeAsync(interval);
+    expect(controller.pendingPull).toHaveBeenCalledTimes(2);
+    fresh.resolve(3);
+    await settle();
+    expect(workbench.state.pullable).toBe(3);
+    await vi.advanceTimersByTimeAsync(interval * 3);
+    expect(controller.pendingPull).toHaveBeenCalledTimes(2);
+  });
+
+  it('依据变过去又变回来：最早那一轮与最近一轮依据相同，它迟到的失败也不算数，最近一轮读成之后不再读', async () => {
+    const { workbench, controller } = await counted();
+    const first = Promise.withResolvers<number | null>();
+    controller.pendingPull.mockReturnValueOnce(first.promise).mockResolvedValue(3);
+    advance(controller, 'cloud-2');
+    advance(controller, 'cloud-3');
+    advance(controller, 'cloud-2');
+    await settle();
+    expect(controller.pendingPull).toHaveBeenCalledTimes(3);
+    first.reject(new Error('502'));
+    await vi.advanceTimersByTimeAsync(interval * 3);
+    expect(controller.pendingPull).toHaveBeenCalledTimes(3);
+    expect(workbench.state.pullable).toBe(3);
+  });
+
+  it('没读成之后断网：离线期间不读，旧值与检查时间留着；恢复联网立即读', async () => {
+    const { workbench, controller } = await counted();
+    controller.pendingPull.mockRejectedValueOnce(new Error('502')).mockResolvedValue(3);
+    advance(controller, 'cloud-2');
+    await settle();
+    controller.online = false;
+    controller.changed();
+    await vi.advanceTimersByTimeAsync(interval * 3);
+    expect(controller.pendingPull).toHaveBeenCalledOnce();
+    expect(controller.cloudBehind).toHaveBeenCalledOnce();
+    expect(workbench.state).toMatchObject({ pullable: 2, checkedAt: 1000 });
+    controller.online = true;
+    controller.changed();
+    await settle();
+    expect(controller.pendingPull).toHaveBeenCalledTimes(2);
+    expect(workbench.state.pullable).toBe(3);
+  });
+
+  it('读的途中退出或释放内核，之后才读不成：不再读', async () => {
+    for (const end of ['sign-out', 'dispose'] as const) {
+      const { workbench, controller, session } = await counted();
+      const late = Promise.withResolvers<number | null>();
+      controller.pendingPull.mockReturnValueOnce(late.promise);
+      advance(controller, 'cloud-2');
+      if (end === 'dispose') workbench.dispose();
+      else {
+        session.user = null;
+        session.dispatchEvent(new Event('identity'));
+      }
+      late.reject(new Error('502'));
+      await vi.advanceTimersByTimeAsync(interval * 3);
+      expect(controller.pendingPull, end).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('没读成之后退出或释放内核：不再读', async () => {
+    for (const end of ['sign-out', 'dispose'] as const) {
+      const { workbench, controller, session } = await counted();
+      controller.pendingPull.mockRejectedValue(new Error('502'));
+      advance(controller, 'cloud-2');
+      await settle();
+      if (end === 'dispose') workbench.dispose();
+      else {
+        session.user = null;
+        session.dispatchEvent(new Event('identity'));
+      }
+      await vi.advanceTimersByTimeAsync(interval * 3);
+      expect(controller.pendingPull, end).toHaveBeenCalledOnce();
+    }
   });
 });
 

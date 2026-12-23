@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-018-server-public-packages
 created: 2026-12-08
-updated: 2026-12-19
+updated: 2026-12-22
 tags: [observability, error-reporting, masking, server, packaging]
 ---
 
@@ -64,6 +64,8 @@ admin-template 的 `monitor.ts` 已交付可插拔上报器：报告先脱敏再
 - AC#4 ✅：「两种上报器互换时交出的报告一致」：同一份报告交给控制台与 HTTP 两种上报器，控制台行（`AIAO_ERROR <JSON>`）里的 JSON 与收集器收到的 JSON 相同且都不含敏感值；`createErrorReporter` 总是写控制台、给了收集器地址才另发 HTTP（空串等同未配置）。
 - AC#5 ✅：`pnpm nx run error-reporting:test-runtimes` 把 `src/reporting.spec.ts` 原样打包，在 Node、Supabase Edge Runtime v1.74（docker，内置 Deno 2.1.4）与 workerd 里各跑一遍，三端全部通过且用例名单一致（超时用例用真实的短超时，不用假计时器）。说明：本机没有独立的 Deno CLI，Deno 一端是 Edge Runtime。
 - AC#6 ✅：协作包删掉 `server/monitor.ts` 与 `monitor.spec.ts`，`runtime.ts` 改用 `createErrorReporter` / `errorReport`（收集器地址仍取 `ADMIN_ERROR_REPORT_URL`），`handler.ts`、`runtime.spec.ts` 的类型改从包导入；控制台行标签随包改为 `AIAO_ERROR`，`deploy/scripts/monitor-drill.mjs` 按新标签找函数日志里的行，部署手册、协作包 README 与入口注释同步改名。`pnpm nx run admin-collaboration:test` 与 `admin-collaboration:test-integration` 通过（本机负载很高时，客户端层与读路径的几份用例会撞单用例时限，单独重跑均通过）。监控演练：在一份全新检出上起本地发布预演栈并 `pnpm nx run rx-admin-template:deploy-local` 发布之后，`pnpm nx run rx-admin-template:monitor-drill` 十三项全部通过——健康检查 200 且不含密钥原值；停连接池、停 Auth 各报 503 并写明哪项不可用，恢复后回到 200；人为触发的两次未处理错误回 500 `internal`、响应不带细节，收集器与函数日志（`AIAO_ERROR` 标签）里各有这两次报告，发布 ID 与请求路径正确，敏感值都换成占位、原值一处都没有。结果文件在 `deploy/local/.state/acceptance/`。
+
+后续（追查 Admin 一次原因不明的 500 时补的）：报告的 `request` 多了命令的操作 ID `operationId`（调用方给出，只收至多 128 位的字母、数字与 `_ . : -`，照样脱敏），`error` 多了原错误 `cause` 的错误名、消息、SQLSTATE 与详情（只有包装过的错误才有，`cause` 不是 Error 时不带）；UUID 第一段恰好全是数字时不再被当成验证码。AC#1、AC#2 的负例扫描把这几项也包括在内。
 
 ## 技术笔记
 

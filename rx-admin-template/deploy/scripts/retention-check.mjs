@@ -4,12 +4,13 @@
  * 规模（可用环境变量调整，默认值即本次预演的规模）：一个工作区里
  * - 回执 `RETENTION_RECEIPTS`（默认 20000）条在保留期内（0～29 天前），另有 `RETENTION_EXPIRED`（默认 5000）条已过期（31～60 天前）；
  * - 审计 `RETENTION_AUDIT`（默认 50000）条，时间均匀分布在最近 180 天，三成带 PR 归属；
- * - 管理员的通知 `RETENTION_NOTICES`（默认 10000）条，一半已读。
+ * - 管理员的通知 `RETENTION_NOTICES`（默认 10000）条，一半已读；标记已读要用掉其中的未读通知，每组都补量时约 1400 条，调小时别少于 2900。
  * 数据经迁移所有者连接批量写入（只造历史规模，不经命令），审计总数随之调整。
  *
  * 验收：
- * 1. 普通命令（发评论、标记通知已读、订阅 PR）经网关的函数各执行 100 次：服务端耗时（命令入口自报的 `Server-Timing`，计划的
- *    预算口径）的 p95 对照预算 50 ms；端到端耗时（含网关、worker 按 CPU 限额回收后的冷启动与本机负载）另记中位数、p95 与最大值；
+ * 1. 普通命令（发评论、标记通知已读、订阅 PR）经网关的函数各执行一组 100 次：服务端耗时（命令入口自报的 `Server-Timing`，计划的
+ *    预算口径）的 p95 对照预算 50 ms；端到端耗时（含网关、worker 按 CPU 限额回收后的冷启动与本机负载）另记中位数、p95 与最大值。
+ *    第一组超出时再量几组、按中位数判，分开代码变慢与机器自己停住，规则见 `retention-staging.mjs` 的 `commandRule`；
  * 2. 团队页经 PostgREST 读取（浏览器同一个 CollaborationReader），体积对照预算 50 KB；
  * 3. 保留期内用原操作 ID 重试返回原结果、不重复执行；超出保留期（31 天前）的同一 ID 按新请求裁决；
  * 4. 过期回执由写事务顺手清理（每个写事务至多 20 条）；
@@ -33,7 +34,6 @@ import {
   createClient,
   readerFor,
   signIn,
-  stats,
   supabaseReadSource,
   taskCommit,
   teamCommand
@@ -46,9 +46,11 @@ import {
   archiveMovedEvents,
   archiveState,
   auditSnapshot,
+  commandRule,
   day,
   fixtureScale,
   idempotentRetry,
+  measureCommand,
   requireFixtureProject,
   RetentionCheckError,
   scheduledArchiveCommand,
@@ -56,7 +58,8 @@ import {
   scheduledArchiveRun,
   stagingPolicy,
   stagingTarget,
-  verifyStagingRelease
+  verifyStagingRelease,
+  watchCommits
 } from './retention-staging.mjs';
 
 const setting = (name, value) => Number(process.env[name] ?? value);
@@ -70,9 +73,9 @@ const localPolicy = {
   afterDays: setting('RETENTION_ARCHIVE_DAYS', stagingPolicy.afterDays),
   keepLatest: setting('RETENTION_KEEP_LATEST', stagingPolicy.keepLatest)
 };
-const budgets = { commandMs: 50, teamPageBytes: 50 * 1024 };
-/** 每种普通命令执行的次数：100 次时 p95 不会被个别 worker 回收后的冷启动左右（最大值另列）。 */
-const rounds = 100;
+const budgets = { commandMs: commandRule.budgetMs, teamPageBytes: 50 * 1024 };
+/** 每组执行的次数：一个 worker 用满 CPU 限额要两百多条命令，100 条里至多换一个，p95 不受冷启动左右（最大值另列）。 */
+const { rounds } = commandRule;
 
 async function seed(owner, workspace, userId, prId, scale) {
   const now = Date.now();
@@ -115,15 +118,16 @@ async function seed(owner, workspace, userId, prId, scale) {
     throw new RetentionCheckError('未写入完整的保留期夹具规模');
 }
 
-/**
- * 普通命令各执行 `rounds` 次（先各热身一次，worker 与连接都已建好），返回每种命令的耗时统计。
- * `offset` 让归档前后标记不同的未读通知（种子里奇数号的通知未读）。
- */
-async function ordinaryCommands(sendCommand, prId, label, offset) {
-  const kinds = {
-    thread: index => ({
+/** 三种普通命令，每取一次得到下一条。序号只增不减：补量、重做与归档之后的命令都不与前面的重复（种子里奇数号的通知未读）。 */
+function ordinaryKinds(prId) {
+  const numbered = build => {
+    let index = 0;
+    return () => build(index++);
+  };
+  return {
+    thread: numbered(index => ({
       type: 'thread',
-      id: `${label}-thread-${index}`,
+      id: `retention-thread-${index}`,
       prId,
       candidateId: null,
       recordId: null,
@@ -131,28 +135,36 @@ async function ordinaryCommands(sendCommand, prId, label, offset) {
       body: `预演评论 ${index}`,
       required: false,
       mentions: []
-    }),
-    read_notice: index => ({ type: 'read_notice', id: `seed-notice-${2 * index + 1}` }),
-    subscribe: index => ({ type: 'subscribe', prId, subscribed: index % 2 === 0 })
+    })),
+    read_notice: numbered(index => ({ type: 'read_notice', id: `seed-notice-${2 * index + 1}` })),
+    subscribe: numbered(index => ({ type: 'subscribe', prId, subscribed: index % 2 === 0 }))
   };
+}
+
+/** 普通命令各量一遍（先各热身一次，worker 与连接都已建好），返回每种命令的耗时统计。怎么量、怎么判见 {@link commandRule}。 */
+async function ordinaryCommands(sendCommand, kinds, options) {
   const result = {};
-  for (const [kind, build] of Object.entries(kinds)) {
-    const warm = await sendCommand({ ...build(offset + rounds), operationId: randomUUID() });
-    if (warm.status !== 200) throw new Error(`${kind} 热身失败：${warm.status} ${JSON.stringify(warm.body)}`);
-    const times = [];
-    const server = [];
-    for (let index = 0; index < rounds; index += 1) {
-      const response = await sendCommand({ ...build(offset + index), operationId: randomUUID() });
+  for (const [kind, next] of Object.entries(kinds)) {
+    const run = async () => {
+      const at = performance.now();
+      const response = await sendCommand({ ...next(), operationId: randomUUID() });
       if (response.status !== 200) throw new Error(`${kind} 失败：${response.status} ${JSON.stringify(response.body)}`);
       if (!Number.isFinite(response.serverMs) || response.serverMs < 0)
         throw new RetentionCheckError(`${kind} 的响应缺少有效的 Server-Timing`);
-      times.push(response.ms);
-      server.push(response.serverMs);
-    }
-    result[kind] = { server: stats(server), endToEnd: stats(times) };
+      return { at, ms: response.ms, server: response.serverMs };
+    };
+    await run();
+    result[kind] = await measureCommand(run, options);
+    if (result[kind].groups) console.info(`${kind} 第一组超出预算，补量之后：${remeasured(result[kind].groups)}`);
   }
   return result;
 }
+
+const remeasured = groups =>
+  groups
+    .map(({ server, setAside }) => `p95 ${server.p95}${setAside.length ? `（重做 ${setAside.length} 条）` : ''}`)
+    .join('，');
+
 async function teamPage(createReader, workspace, userId) {
   const { fetch, stats: counted } = countingFetch();
   const reader = createReader(fetch);
@@ -265,7 +277,9 @@ async function localCheck(keep) {
     result.expiredBefore = await expiredReceipts();
 
     console.info('普通命令与团队页（归档前）');
-    result.commandsBefore = await ordinaryCommands(sendCommand, 'retention-pr', 'before', 0);
+    const kinds = ordinaryKinds('retention-pr');
+    const watching = { watchDisk: () => watchCommits(owner) };
+    result.commandsBefore = await ordinaryCommands(sendCommand, kinds, watching);
     result.teamPageBefore = await teamPage(createReader, workspace, userId);
 
     console.info('保留期内的幂等重试');
@@ -307,7 +321,7 @@ async function localCheck(keep) {
       oldestHotEvent: oldestHot
     };
     console.info('普通命令与团队页（归档后）');
-    result.commandsAfter = await ordinaryCommands(sendCommand, 'retention-pr', 'after', rounds + 1);
+    result.commandsAfter = await ordinaryCommands(sendCommand, kinds, watching);
     result.teamPageAfter = await teamPage(createReader, workspace, userId);
     result.auditCountUnchanged = baseline.auditCount === archivedState.auditCount;
     result.checks = {
@@ -429,7 +443,8 @@ async function stagingCheck(target) {
     const reader = createReader();
     const { seedMs } = await prepare(owner, sendCommand, reader, workspace, userId, fixtureScale);
     result.seedMs = seedMs;
-    result.commandsBefore = await ordinaryCommands(sendCommand, 'retention-pr', 'before', 0);
+    // 所有者连接隔着公网，空提交的耗时看不出磁盘：只补量，不重做
+    result.commandsBefore = await ordinaryCommands(sendCommand, ordinaryKinds('retention-pr'));
     result.teamPageBefore = await teamPage(createReader, workspace, userId);
 
     console.info('读取归档前的全部审计分页');

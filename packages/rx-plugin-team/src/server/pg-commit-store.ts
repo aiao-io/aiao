@@ -40,6 +40,10 @@ export interface TeamSqlPoolClient {
   query(text: string, values?: readonly unknown[]): Promise<TeamSqlResult>;
   /** 放回连接池；传 `true` 或错误时销毁这条连接 */
   release(error?: Error | boolean): void;
+  /** 连接断开时 `pg` 发出的 `error` 事件；连接池只在连接空闲时听，借出期间由事务自己听（没有监听者会让 Node 进程结束） */
+  on?(event: 'error', listener: (error: Error) => void): unknown;
+  /** 不再听 {@link on} 登记的监听者 */
+  off?(event: 'error', listener: (error: Error) => void): unknown;
 }
 
 /**
@@ -74,10 +78,23 @@ export interface PgCommitDatabaseOptions {
 const sweepLimit = 100;
 
 /**
- * 可重试的 SQLSTATE：序列化失败、死锁、语句超时、锁等待超时、连接数耗尽、管理员断开；以及整类的连接异常（`08`）。
- * 唯一约束（`23505`）另判：见 {@link isPlatformTransient}。
+ * 可重试的 SQLSTATE：序列化失败与死锁（`40001`、`40P01`），语句、等锁、事务空闲与事务总时限的超时（`57014`、`55P03`、`25P03`、
+ * `25P04`），连接数耗尽（`53300`），数据库关闭、崩溃恢复与启动中（`57P01`～`57P03`），会话空闲超时（`57P05`）；以及整类的连接异常
+ * （`08`）。它们都与请求的内容无关，事务已整个回滚。磁盘、内存、权限与表结构的错误不在其中：重试也不会好，要按 500 上报给运维。
+ * 唯一约束（`23505`）与连接池自己的错误（`XX000`）另判：见 {@link isPlatformTransient}。
  */
-const transientCodes = new Set(['40001', '40P01', '57014', '55P03', '53300', '57P01']);
+const transientCodes = new Set([
+  ...['40001', '40P01'],
+  ...['57014', '55P03', '25P03', '25P04'],
+  ...['53300', '57P01', '57P02', '57P03', '57P05']
+]);
+
+/**
+ * Supavisor（Supabase 的连接池）自己回的暂时性错误：SQLSTATE 一律是笼统的 `XX000`，靠消息开头括号里的码认。依次是取连接排队超时、
+ * 取连接时后端屡次退出、客户端连接数用尽、手里的后端退出、订阅租户屡次失败、租户的进程还没就绪。口令、租户与配置的错误不在其中。
+ */
+const poolerTransient =
+  /^\((?:ECHECKOUTTIMEOUT|ECHECKOUTRETRIES|EMAXCONN(?:SESSION)?|EDBHANDLEREXITED|ESUBSCRIBERETRIES|EWORKERNOTFOUND)\)/;
 
 export const sqlstateOf = (error: unknown): string | null => {
   const code: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
@@ -85,7 +102,7 @@ export const sqlstateOf = (error: unknown): string | null => {
 };
 
 /**
- * 平台的可重试错误：上面的 SQLSTATE，以及平台的表上的唯一约束（两个上传同时写同一个提交，重试时它已存在）。
+ * 平台的可重试错误：上面的 SQLSTATE、连接池自己的暂时性错误，以及平台的表上的唯一约束（两个上传同时写同一个提交，重试时它已存在）。
  * 唯一约束出在别的 schema（应用的表，US-334）时不算：它交给扩展的 `mapError`，不会变成无止境重试的 `unavailable`；
  * 驱动没带 `schema` 时按平台的算（与之前相同）。
  */
@@ -96,6 +113,7 @@ export function isPlatformTransient(error: unknown): boolean {
     const schema: unknown = Reflect.get(error as object, 'schema');
     return typeof schema !== 'string' || schema === 'rx_team';
   }
+  if (code === 'XX000') return error instanceof Error && poolerTransient.test(error.message);
   return transientCodes.has(code) || code.startsWith('08');
 }
 
@@ -352,7 +370,20 @@ export class PgCommitStore implements TeamCommitStore {
 }
 
 /**
- * 在一条连接上开一个事务：`BEGIN`、设语句与等锁的时限、执行、`COMMIT`，失败即 `ROLLBACK`；平台的可重试错误换成 `unavailable`。
+ * 事务途中连接断开的错误：断开时 `pg` 让正在执行的语句以 `error` 事件的那个错误失败，此后的语句以「is not queryable」失败，都没有
+ * SQLSTATE。断开的同时事务体自己出的错不算，照旧原样交出。
+ */
+const isConnectionLost = (error: unknown, lost: ReadonlySet<unknown>) =>
+  lost.has(error) || (lost.size > 0 && error instanceof Error && error.message.endsWith('is not queryable'));
+
+/** 断开的缘由：数据库在两条语句之间断开会话（空闲超时、管理员断开）时，SQLSTATE 只在 `error` 事件里；都没有时为 `null`。 */
+const lostState = (error: unknown, lost: ReadonlySet<unknown>) =>
+  [error, ...lost].map(sqlstateOf).find(code => code !== null) ?? null;
+
+/**
+ * 在一条连接上开一个事务：`BEGIN`、设语句与等锁的时限、执行、`COMMIT`，失败即 `ROLLBACK`；平台的可重试错误与途中断开的连接换成
+ * `unavailable`。断在 `COMMIT` 上时不知道提交了没有：平台的命令有回执，按原操作 ID 重发不会执行两次；应用自己的命令要自己按操作 ID
+ * 去重。
  * 应用自己的命令（US-334）用它与 {@link pgTeamStore} 在同一套锁顺序下读写平台的表：团队行 → 成员行 → PR 行 → 引用 → 应用的行。
  *
  * @param pool - 连接池
@@ -381,12 +412,16 @@ export async function pgTeamTransaction<T>(
   const client = await pool.connect().catch((error: unknown) => {
     throw unavailableOf(sqlstateOf(error));
   });
+  const lost = new Set<unknown>();
+  const onLost = (error: Error) => void lost.add(error);
+  client.on?.('error', onLost);
   try {
     await client.query('BEGIN');
     await client.query(`SET LOCAL statement_timeout = ${Math.trunc(statementTimeout)}`);
     await client.query(`SET LOCAL lock_timeout = ${Math.trunc(lockTimeout)}`);
     const result = await work(client);
     await client.query('COMMIT');
+    client.off?.('error', onLost);
     client.release();
     return result;
   } catch (error) {
@@ -395,7 +430,8 @@ export async function pgTeamTransaction<T>(
       () => true,
       () => false
     );
+    client.off?.('error', onLost);
     client.release(!rolledBack);
-    throw translated(error);
+    throw isConnectionLost(error, lost) ? unavailableOf(lostState(error, lost)) : translated(error);
   }
 }

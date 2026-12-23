@@ -71,10 +71,15 @@ export type AdminOrder = WithoutOperation<AdminCommand>;
 
 type Caller = Pick<Identity, 'id'>;
 
+/** 请求体里的操作 ID；读接口没有请求体。 */
+const operationIdOf = (body?: object) => (body as { readonly operationId?: string } | undefined)?.operationId;
+
 /** 一个已初始化的工作台上的两个命令入口，共用一个连接池（协作专用角色），发出的语句都记下来。 */
 export class RaceBench {
   readonly #handler: TeamCommitRequestHandler;
   readonly #repository: CollaborationRepository;
+  /** 平台入口的 500 背后的原错误，按请求的路径与操作 ID 记下：回应里没有细节，用例失败时要看得到是什么错 */
+  readonly #faults = new Map<string, unknown>();
   readonly partition: TeamCommitPartition;
   /** 两个入口的每次尝试依次发出的语句，按借到连接的先后；平台的读接口也在其中 */
   readonly attempts: TracedPool['attempts'];
@@ -92,7 +97,8 @@ export class RaceBench {
       origins: [],
       deployOnlySchema: true,
       regenerateOnPush: true,
-      onlyActiveReviewersBlock: true
+      onlyActiveReviewersBlock: true,
+      onError: (error, { path, operationId }) => void this.#faults.set(`${path} ${operationId}`, error)
     });
   }
 
@@ -116,7 +122,7 @@ export class RaceBench {
    * 发一条翻好的请求。
    *
    * @returns Admin 的结果
-   * @throws TeamCommitError 平台入口的拒绝，带错误码、说明与详情
+   * @throws TeamCommitError 平台入口的拒绝，带错误码、说明与详情；`internal` 的 `cause` 是原错误
    */
   async send(caller: Caller, { path, body }: TeamCommandRequest): Promise<Record<string, unknown>> {
     const { admin } = body['meta'] as { readonly admin: { readonly type: TeamCommand['type'] } };
@@ -142,8 +148,9 @@ export class RaceBench {
 
   async #call<T>(caller: Caller, path: string, body?: object): Promise<T> {
     const { teamId, appId } = this.partition;
+    const pathname = `/teams/${teamId}/apps/${appId}/${path}`;
     const response = await this.#handler(
-      new Request(`https://admin.team.test/teams/${teamId}/apps/${appId}/${path}`, {
+      new Request(`https://admin.team.test${pathname}`, {
         method: body === undefined ? 'GET' : 'POST',
         headers: { authorization: `Bearer ${caller.id}`, 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -152,7 +159,9 @@ export class RaceBench {
     const answer: unknown = await response.json();
     if (response.ok) return answer as T;
     const { error, message, details } = answer as TeamCommitErrorBody;
-    throw new TeamCommitError(error as TeamCommitError['code'], message, details);
+    const refusal = new TeamCommitError(error as TeamCommitError['code'], message, details);
+    if (error === 'internal') refusal.cause = this.#faults.get(`${pathname} ${operationIdOf(body)}`);
+    throw refusal;
   }
 }
 

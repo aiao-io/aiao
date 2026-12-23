@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
+import { stats } from './lib/clients.mjs';
 import { request } from './lib/process.mjs';
 
 /** 一天的毫秒数：回执保留期（30 天）与预演里「几天前」的时刻都按它换算。 */
@@ -7,6 +9,128 @@ export const fixtureScale = Object.freeze({ receipts: 20_000, expired: 5_000, au
 export const stagingPolicy = Object.freeze({ afterDays: 90, keepLatest: 20_000, batch: 5_000 });
 export const scheduledArchiveJob = 'admin-audit-archive';
 export const scheduledArchiveCommand = `SELECT admin_private.archive_audit(interval '${stagingPolicy.afterDays} days', ${stagingPolicy.keepLatest}, ${stagingPolicy.batch})`;
+
+/**
+ * 普通命令耗时的判法（AC#6）。机器的磁盘偶尔停住几十到几百毫秒，正好在提交事务的命令就跟着慢，与代码无关：
+ * - 每种命令先量一组，p95 不超出 `budgetMs` 就照它判；
+ * - 超出了再量几组凑成 `groups` 组，每组之前歇 `pauseMs`，按各组 p95 的中位数判：停一次只影响一两组，代码变慢则组组都慢；
+ * - 有的机器停得很勤，光多量几组分不开。补量的几组旁边因此另有一条连接不停地做空提交：命令超出预算、扣掉空提交同时卡住的时间
+ *   又回到预算内的，这一条不算数，重做一条。每组最多重做 `redo` 条，再有就照数算。
+ */
+export const commandRule = Object.freeze({
+  budgetMs: 50,
+  rounds: 100,
+  groups: 5,
+  pauseMs: 5_000,
+  redo: 50,
+  /** 空提交平时不到 1 毫秒，用了这么久算磁盘停住。 */
+  stallMs: 25,
+  /** 停住的那段时间里库里写下的 WAL 到了这么多，就可能是命令自己写停的，不替它开脱。 */
+  stallWalBytes: 1024 * 1024
+});
+
+/**
+ * 这条命令执行期间磁盘停住了多久（毫秒）。
+ * @param {{ at: number, ms: number }} command 发出的时刻与端到端耗时
+ * @param {{ at: number, ms: number, wal: number }[]} probes 空提交的开始时刻、耗时与它结束之前库里新写下的 WAL 字节数
+ */
+export const stalledDuring = (command, probes) =>
+  probes
+    .filter(probe => probe.ms >= commandRule.stallMs && probe.wal < commandRule.stallWalBytes)
+    .map(probe => Math.min(command.at + command.ms, probe.at + probe.ms) - Math.max(command.at, probe.at))
+    .reduce((total, overlap) => total + Math.max(0, overlap), 0);
+
+/** 这条命令是不是被磁盘停住拖出预算的：超出预算，扣掉停住的 `stalledMs` 毫秒又回到预算内。 */
+export const slowedByDisk = ({ server }, stalledMs) =>
+  server > commandRule.budgetMs && server - stalledMs <= commandRule.budgetMs;
+
+/** 几组里 p95 居中的那一组（组数为奇数）。 */
+export const judgedGroup = groups =>
+  groups.toSorted((a, b) => a.server.p95 - b.server.p95)[Math.floor(groups.length / 2)];
+
+/** 量一组：满 `rounds` 条为止，被磁盘拖出预算的重做。`serverMs` 按执行顺序，看得出慢的是连在一起还是散开的。 */
+async function commandGroup(run, disk) {
+  const counted = [];
+  const setAside = [];
+  while (counted.length < commandRule.rounds) {
+    const command = await run();
+    await disk.settled();
+    const stalledMs = stalledDuring(command, disk.probes);
+    if (setAside.length < commandRule.redo && slowedByDisk(command, stalledMs))
+      setAside.push({ serverMs: command.server, stalledMs: Math.round(stalledMs) });
+    else counted.push(command);
+  }
+  return {
+    server: stats(counted.map(command => command.server)),
+    endToEnd: stats(counted.map(command => command.ms)),
+    serverMs: counted.map(command => command.server),
+    setAside
+  };
+}
+
+/** 不看磁盘：第一组，以及量不到磁盘的托管项目。 */
+const unwatched = () => ({ probes: [], settled: () => Promise.resolve(), stop: () => Promise.resolve() });
+
+/**
+ * 按 {@link commandRule} 量一种命令。结果的 `server` 与 `endToEnd` 是据以判定的那一组的统计；补量过的另有 `groups`，每一组的数字都在。
+ * @param {() => Promise<{ at: number, ms: number, server: number }>} run 执行下一条命令
+ * @param {{ pause?: (ms: number) => Promise<void>, watchDisk?: typeof unwatched }} [options] 组间的等待与看磁盘的办法，见 {@link watchCommits}
+ */
+export async function measureCommand(run, { pause = setTimeout, watchDisk = unwatched } = {}) {
+  const groups = [await commandGroup(run, unwatched())];
+  if (groups[0].server.p95 > commandRule.budgetMs)
+    while (groups.length < commandRule.groups) {
+      await pause(commandRule.pauseMs);
+      const disk = watchDisk();
+      const group = await commandGroup(run, disk).finally(() => disk.stop());
+      if (disk.probes.length > 0) group.emptyCommits = stats(disk.probes.map(probe => probe.ms));
+      groups.push(group);
+    }
+  const { server, endToEnd } = judgedGroup(groups);
+  return groups.length === 1 ? { server, endToEnd } : { server, endToEnd, groups };
+}
+
+/**
+ * 看着磁盘：用一条单独的连接一个接一个地做空提交（只写一条几十字节的 WAL 消息，与产品的表和代码无关），记下每一次的耗时。
+ * 提交要等 WAL 落盘，磁盘停住时它与命令一起卡住；代码慢时它照旧很快。
+ * @param {{ query: (sql: string) => Promise<{ rows: any[] }> }} db 迁移所有者连接
+ */
+export function watchCommits(db) {
+  const probes = [];
+  let open = true;
+  let written;
+  const position = async () => {
+    const { rows } = await db.query("SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::float8 AS bytes");
+    return rows[0].bytes;
+  };
+  const probe = async () => {
+    const before = written ?? (await position());
+    const at = performance.now();
+    await db.query("SELECT pg_logical_emit_message(true, 'retention-check', '')");
+    const ms = performance.now() - at;
+    written = await position();
+    probes.push({ at, ms, wal: written - before });
+  };
+  let current = probe();
+  const watching = (async () => {
+    while (open) {
+      await current;
+      await setTimeout(2);
+      current = probe();
+    }
+    await current;
+  })();
+  // 空提交失败时错误由 settled() 与 stop() 交出；命令还在途时没有人等着它，不能让进程当场结束、跳过清理
+  watching.catch(() => undefined);
+  return {
+    probes,
+    settled: () => current,
+    stop: async () => {
+      open = false;
+      await watching;
+    }
+  };
+}
 
 export class RetentionCheckError extends Error {}
 
