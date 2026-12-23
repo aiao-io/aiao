@@ -54,7 +54,7 @@
       "securityDefiner": true
     },
     "rx_caller_grants()": {
-      "executableBy": ["authenticated"],
+      "executableBy": ["anon", "authenticated"],
       "securityDefiner": true
     },
     "rx_team.commit_event(p_team_id text, p_ref text)": {
@@ -177,7 +177,7 @@
     }
   },
   "overrides": {
-    "rx_caller_grants()": "3905b6ce46db491f034288995e8a3597"
+    "rx_caller_grants()": "64c13437f0a9e473eb5fd9661ac36b2b"
   },
   "policies": {
     "public.admin_audit:admin_audit_read": {

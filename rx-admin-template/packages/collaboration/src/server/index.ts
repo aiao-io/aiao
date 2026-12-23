@@ -42,7 +42,12 @@ export {
 } from './install.js';
 export { exampleMigrations, migrationsDirectory, readMigrations, type Migration } from './migrate.js';
 export { packageFiles, type PackageFiles } from './package-files.js';
-export { CollaborationRepository, type SchemaRegistration } from './repository.js';
+export {
+  CollaborationRepository,
+  confirmedAccount,
+  type AccountSource,
+  type SchemaRegistration
+} from './repository.js';
 export {
   collaborationRuntime,
   nodeEntry,

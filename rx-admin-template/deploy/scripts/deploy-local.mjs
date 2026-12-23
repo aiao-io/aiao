@@ -137,8 +137,6 @@ async function main() {
       run: async context => {
         await nx(['run', 'admin-collaboration:bootstrap'], {
           ...ownerEnv,
-          SUPABASE_URL: target.supabaseUrl,
-          SUPABASE_SERVICE_ROLE_KEY: secrets.SERVICE_ROLE_KEY,
           ADMIN_INITIAL_USER_ID: stack.ownerId,
           ADMIN_TEAM_ID: deployedWorkspace.teamId,
           ADMIN_APP_ID: deployedWorkspace.appId,

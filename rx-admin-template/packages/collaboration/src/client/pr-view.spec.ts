@@ -1568,6 +1568,34 @@ describe('预览待刷新、打开即重算与刷新合并预览（ADMIN-US-262 
     for (const page of [conditions, changes]) expect(page.textContent).not.toContain('$record');
   });
 
+  it('预览记下检查通过、合并时被重算的检查拦下（ADMIN-US-291，部署换了检查）：提示逐处写明在哪与说明；别的拒绝原样交出', async () => {
+    const value = setup({ candidate: true, permissions: ['read', 'comment', 'merge'], author: 'u2' });
+    value.loadAll();
+    const refuse = async (error: Error) => {
+      value.run.mockRejectedValueOnce(error);
+      value.draw().querySelector<HTMLButtonElement>('[data-testid="pr-merge"]')!.click();
+      await vi.waitFor(() => expect(value.failures).toHaveLength(1));
+      return value.failures.pop() as CollaborationError;
+    };
+    const refusal = '最终结果检查未通过';
+    const details = {
+      count: 30,
+      checks: [
+        { recordId: 'c', field: 'name', message: '名称不合规' },
+        { recordId: 'c', field: '$record', message: '缺少封面' },
+        { recordId: 'gone', field: 'name', message: '名称不合规' }
+      ]
+    };
+    const named = await refuse(new CollaborationError('checks', refusal, details));
+    expect(named).toMatchObject({ code: 'checks', details });
+    expect(named.message).toBe(
+      '合并到主干没有完成：合并之后有 30 项检查不通过（Final · 分类名：名称不合规、Final · 整条记录：缺少封面、gone · name：名称不合规 等）。修改后再推送，或先更新分支'
+    );
+    // 平台自己的检查拦下时没有逐处的清单；别的拒绝与它无关
+    for (const other of [new CollaborationError('checks', refusal, {}), new CollaborationError('stale', '版本已变化')])
+      expect(await refuse(other)).toBe(other);
+  });
+
   it('检查不通过的定位（ADMIN-US-255 AC#7）：点一条检查定位到同屏改动里那一行，差异表高亮那条记录的那个字段；不出现记录标识与字段的内部名', () => {
     const value = setup({ candidate: true, permissions: reviewer, author: 'u2' });
     value.loadAll();

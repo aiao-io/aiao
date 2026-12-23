@@ -36,6 +36,7 @@ import {
   demand,
   permissions,
   type ChangeSet,
+  type Check,
   type Commit,
   type CommitMeta,
   type Member,
@@ -425,6 +426,36 @@ const listed = (name: string, items: readonly TeamJsonValue[]): TeamJsonObject =
   ...(items.length > storedListLimit ? { omitted: items.length - storedListLimit } : {})
 });
 
+/**
+ * 检查的阻塞里逐处写明的上限。平台的阻塞合计至多 64 KiB，超过即内部错误，连变更请求都读不到；写满的退回修改与讨论约占 41 KiB，这里至多再用
+ * 16 KiB。注入的检查交回的文本没有长度上限，所以每段文本也截短：`text` 是记录标识与字段，`message` 是说明，按字符计。
+ */
+const checkListLimits = { items: 20, bytes: 16_384, text: 128, message: 200 } as const;
+
+/** 截短到至多 `limit` 个字符，截过的以省略号结尾。 */
+function shortened(text: string, limit: number): string {
+  const characters = [...text];
+  return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : text;
+}
+
+/** 检查的阻塞里逐处写明的几项：按原来的先后取到 {@link checkListLimits} 为止；全部几条另写在 `count`。 */
+function listedChecks(checks: readonly Check[]): TeamJsonObject[] {
+  const { items, bytes, text, message } = checkListLimits;
+  const listed: TeamJsonObject[] = [];
+  let used = 0;
+  for (const check of checks.slice(0, items)) {
+    const item = {
+      recordId: shortened(check.recordId, text),
+      field: shortened(check.field, text),
+      message: shortened(check.message, message)
+    };
+    used += new TextEncoder().encode(JSON.stringify(item)).length;
+    if (used > bytes) break;
+    listed.push(item);
+  }
+  return listed;
+}
+
 /** 判定合并阻塞的一次调用：部署设置、钩子的上下文与 Admin 的事实。 */
 interface BlockerScope {
   readonly options: AdminExtensionOptions;
@@ -450,27 +481,28 @@ async function mergeBlockers(
   if (threads.length > 0) found.push({ reason: 'ext:required_thread', details: listed('threads', threadIds) });
   const candidate = status.candidate;
   if (candidate !== null && status.current && candidate.findings.length === 0) {
-    const checks = await adminChecksCount({ options, context, facts }, candidate);
-    if (checks > 0) found.push({ reason: 'ext:checks', details: { count: checks } });
+    const checks = await adminChecksNow({ options, context, facts }, candidate);
+    if (checks.length > 0)
+      found.push({ reason: 'ext:checks', details: { count: checks.length, checks: listedChecks(checks) } });
   }
   return found;
 }
 
 /**
- * 当前预览的 Admin 检查有几条：清单规则的结果由预览绑定的主干头与数据模式版本定，读 `candidate_meta` 里存下的。两种情形照写附表的同一份算法
+ * 当前预览的 Admin 检查：清单规则的结果由预览绑定的主干头与数据模式版本定，读 `candidate_meta` 里存下的。两种情形照写附表的同一份算法
  * 当场算：
  * - 同一条组合命令里刚生成、附表还没写的（一键合并在平台的一步里生成预览随即合并，X9）；
  * - 部署注入了特殊业务检查：它是部署的代码，预览生成之后可以换掉，合并之前要按此刻的重算。
  */
-async function adminChecksCount(
+async function adminChecksNow(
   { options, context: { reads, partition }, facts }: BlockerScope,
   { pullId, candidateId, schemaVersion }: TeamCandidate
-): Promise<number> {
+): Promise<readonly Check[]> {
   const stored = options.checks === undefined ? await facts.checks(candidateId) : null;
   if (stored !== null) return stored;
   const schema = await facts.schema(schemaVersion);
   const delta = await reads.readCandidateDelta(partition, pullId, candidateId);
-  return (await adminChecksOf(reads, partition, schema, delta, options.checks)).length;
+  return adminChecksOf(reads, partition, schema, delta, options.checks);
 }
 
 /**

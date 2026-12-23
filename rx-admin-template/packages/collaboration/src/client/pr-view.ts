@@ -25,6 +25,7 @@ import {
   type Audit,
   type BlockingRequest,
   type CandidateSummary,
+  type Check,
   type Command,
   type Comment,
   type Member,
@@ -93,6 +94,7 @@ import { fieldText } from './labels.js';
 import { newRequest, startNewRequest } from './new-request.js';
 import { cellText, readOnlyRecords, titleOf } from './records-view.js';
 import { workbenchPath } from './space-directory.js';
+import { failedChecksText } from './submit-command.js';
 import type { SyncBranch } from './sync-workbench.js';
 import { tx } from './translate.js';
 import { compareSummaryNode, flagFilter, latestComparison, traceFlags } from './update-trace.js';
@@ -1505,6 +1507,30 @@ export class PullRequestView {
   private runLazily(command: () => Omit<Command, 'operationId'> | Record<string, unknown>) {
     return this.perform(() => this.controller.run(command()));
   }
+  /** 发一条合并的命令；被检查拦下时，提示逐处写明在哪（{@link PullRequestView.withPlaces}）。 */
+  private runMerge(candidate: CandidateSummary, command: Record<string, unknown>) {
+    return this.perform(async () => {
+      try {
+        await this.controller.run(command);
+      } catch (error) {
+        throw this.withPlaces(candidate, error);
+      }
+    });
+  }
+  /**
+   * 预览记下检查通过、合并时却被重算的检查拦下（部署在预览生成之后换了检查，ADMIN-US-291）：页面上的清单还是旧的，所以把拒绝里逐处的
+   * 清单写进提示，说法同一键合并。拒绝里没有清单的、别的拒绝原样交回。
+   */
+  private withPlaces(candidate: CandidateSummary, error: unknown): unknown {
+    if (!(error instanceof CollaborationError) || error.code !== 'checks') return error;
+    const { count, checks } = error.details as { readonly count?: number; readonly checks?: readonly Check[] };
+    if (count === undefined || checks === undefined) return error;
+    const issues = checks.map(check => {
+      const found = this.recordName(candidate, check.recordId);
+      return { ...check, entity: found?.entity ?? null, title: found?.name ?? null };
+    });
+    return new CollaborationError('checks', failedChecksText(count, issues, this.controller.schema()), error.details);
+  }
   /** 一个入口此刻可不可用：查功能权限表（ADMIN-US-242），读工作台本机库的授权快照，不读成员列表。 */
   private allows(key: SpaceFeatureKey): boolean {
     return this.controller.feature(key).state === 'available';
@@ -2027,7 +2053,7 @@ export class PullRequestView {
       pr,
       '批准并合并',
       () =>
-        this.run({
+        this.runMerge(candidate, {
           type: 'approve_merge',
           prId: pr.id,
           candidateId: candidate.id,
@@ -2130,7 +2156,7 @@ export class PullRequestView {
       pr,
       '合并到主干',
       () =>
-        this.run({
+        this.runMerge(candidate, {
           type: 'merge',
           prId: pr.id,
           candidateId: candidate.id,

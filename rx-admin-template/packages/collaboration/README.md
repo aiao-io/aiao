@@ -62,7 +62,7 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:verify-install
 NX_NO_CLOUD=true pnpm nx run admin-collaboration:service-role
 ```
 
-然后执行一次初始化，额外提供 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、`ADMIN_INITIAL_USER_ID`、`ADMIN_TEAM_ID`、`ADMIN_APP_ID`、`ADMIN_TEAM_NAME`、`ADMIN_BOOTSTRAP_KEY`，以及 `ADMIN_SCHEMA_FILE`（数据模式清单文件，产品的清单是 `rx-admin-template/schema/collaboration-schema.json`，见下文「数据模式清单」）。可选的 `ADMIN_INITIAL_PROTECTION` 给出初始主干保护：`review`（需要审核，不给时的缺省：一个审核阶段、1 人、不指定审核人）或 `none`（无需审核，零个审批阶段）；多级审批没有规范形态，初始化之后由管理员在「主干保护」页配置（ADMIN-US-243）。初始档直接写成第一版策略（修订 1），不经 `policy` 命令，所以没有另一条主干保护变更的审计与通知。初始用户必须已在 Supabase 验证邮箱；初始化只创建空主干、管理员、初始主干保护和数据模式的第一个修订号，不导入样例数据。之后起命令入口（Node 服务如下，Edge Function 见「只部署 Supabase」）：
+然后执行一次初始化，额外提供 `ADMIN_INITIAL_USER_ID`、`ADMIN_TEAM_ID`、`ADMIN_APP_ID`、`ADMIN_TEAM_NAME`、`ADMIN_BOOTSTRAP_KEY`，以及 `ADMIN_SCHEMA_FILE`（数据模式清单文件，产品的清单是 `rx-admin-template/schema/collaboration-schema.json`，见下文「数据模式清单」）。可选的 `ADMIN_INITIAL_PROTECTION` 给出初始主干保护：`review`（需要审核，不给时的缺省：一个审核阶段、1 人、不指定审核人）或 `none`（无需审核，零个审批阶段）；多级审批没有规范形态，初始化之后由管理员在「主干保护」页配置（ADMIN-US-243）。初始档直接写成第一版策略（修订 1），不经 `policy` 命令，所以没有另一条主干保护变更的审计与通知。初始用户必须已在 Supabase 验证邮箱，初始化用 `ADMIN_OWNER_DATABASE_URL` 读 `auth.users` 核对，不要 service role key；初始化只创建空主干、管理员、初始主干保护和数据模式的第一个修订号，不导入样例数据。之后起命令入口（Node 服务如下，Edge Function 见「只部署 Supabase」）：
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run admin-collaboration:bootstrap
@@ -153,6 +153,8 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 - 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
 
 顺序是：平台 SQL → 这里的安装 → 宿主自己的 SQL。安装可以重复执行；宿主重放平台的 04 会把 `rx_caller_grants()` 换回平台默认，所以每次升级平台 SQL 之后都要再装一次。
+
+宿主自己的行级权限也读 `rx_caller_grants()`，所以宿主模式照平台默认：登录就有自己的个人分区，不论邮箱有没有确认；访客能执行、得到空。协作包的两种作用域（`team:<团队>` 与 `team:<团队>:app:<应用>`）仍只交给邮箱已确认的成员。独占一个库时更严：邮箱没确认的账号什么都得不到，访客不能执行。
 
 **准入**：除了是成员，还要看账号有没有停用、令牌是不是给本应用的，就把默认放行的 `admin_private.host_admits_caller()` 换成自己的判断。不放行的账号读不到工作台，也不能动成员与邀请；个人分区不受影响。重装保留宿主的版本：
 
@@ -326,7 +328,7 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_TEAM_ID=… ADMIN_MEMBER_USER_ID=… ADMIN_ME
 Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、另存、接替、改名、归档、恢复、删除、移交与答复、讨论、订阅与通知）：仓储先按命令加载并锁定它涉及的行，拼成只含这些行的局部工作台状态（`scope.ts`，加载器 `pg-workspace.ts` 读平台的工作台、变更请求、合并预览与审核连同附表，经 `team-rules.ts` 的同一份翻译换成引擎读的形状），让引擎做授权与状态校验并声明所需版本数据（`plan`），按声明预加载（`content.ts`，读平台的版本与主干记录），再把数据交给引擎裁决，最后把局部状态的差异（`state-changes.ts`）写回，全部在同一个事务里；写回只写 Admin 自己的行与附表，平台的行（新分支的引用、另存与接替的版本、接替时改指的变更请求）只经平台的存储接口写。平台命令不经 Admin 引擎：平台的拒绝在客户端经封闭表（`src/team-commands/errors.ts`）换成 Admin 的错误码与文案，接替过的分支的覆盖标注与重新打开的讨论由常设扩展在平台那一步之后算出并写下（`server/team-history.ts`）。内容由变更推导，成本只与所问内容有关：
 
 - 上传：版本链核对（`acceptedChain()`）只按命令里的版本 ID 查一次已存在的版本（指纹相等与归属校验），父内容只按新版本改动到的记录推导：主干头的内容按共同起点之后的合并倒回去，再接上分支自己的版本。
-- 合并：平台按合并预览生成时的合并基做三方合并，只读合并基以来任一侧改动过的记录，检查按清单定向进行；Admin 形状的检查（`checks.ts`）由常设扩展在生成合并预览与合并时补上（`ext:checks`），合并在同一事务里推进主干引用、改主干记录、写变更日志与目录。
+- 合并：平台按合并预览生成时的合并基做三方合并，只读合并基以来任一侧改动过的记录，检查按清单定向进行；Admin 形状的检查（`checks.ts`）由常设扩展在生成合并预览与合并时补上（`ext:checks`，见下文「扩展检查」），合并在同一事务里推进主干引用、改主干记录、写变更日志与目录。
 - 返回的记录表按记录标识排序，冲突按记录与字段标识排序，结果只取决于内容。
 
 ## 团队分支：工作台库与 working-tree
@@ -370,7 +372,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
   | email / phone / url / urlScheme / uuid | 「邮箱格式无效」「电话号码格式无效」「链接格式无效」「链接协议不受支持」「标识格式无效」                  |
 
 - **定向检查**：主干 T 总是通过检查（合并只接受检查通过的合并预览，登记新清单也要求全部通过），所以只有改动过的记录与受它们牵连的未改动记录可能出错：与改动记录共用唯一键的记录，以及引用了可能消失或换了实体的记录的记录。阶段 C 起这些经平台读出：平台的唯一与引用检查按 `rx_team.records` 的 `fields` 索引查合并结果的视图（声明了类型的唯一值按规范化之后比较，根 US-340），常设扩展的 Admin 检查按同样的键经平台读出共用唯一键的记录、关联指向的记录与引用了不再在的记录的记录，不扫全表。扩展另按标识查新增的记录：Admin 的记录以标识为键，这个标识在主干上已属于另一种实体的记录时，在整条记录（`$record`）上报「记录标识已被主干上另一种实体的记录占用」，排在其余检查之前。推送时按那一刻的主干拦过一次（以 `invalid` 拒绝），两条分支都在第一条合并之前推送的，由后合并的一条的合并预览报出来。
-- **扩展检查**：特殊业务检查由部署入口注入：`collaborationService(process.env, { engine: { checks } })`（`server/main.ts` 里标出了位置），经常设扩展参与平台事务里的检查，`checks` 是 `RecordCheck`（`checks.ts`）——拿到这次合并改动过的记录（相对 T 的前后整行）与当前清单，返回追加的检查；生成合并预览与合并重新核对时都会执行，结果进合并预览，任一条都让这份合并预览不能批准与合并。默认没有。它不参与登记新清单时的全量校验。
+- **扩展检查**：特殊业务检查由部署入口注入：`collaborationService(process.env, { engine: { checks } })`（`server/main.ts` 里标出了位置），经常设扩展参与平台事务里的检查，`checks` 是 `RecordCheck`（`checks.ts`）——拿到这次合并改动过的记录（相对 T 的前后整行）与当前清单，返回追加的检查；生成合并预览与合并重新核对时都会执行，结果进合并预览，任一条都让这份合并预览不能批准与合并。合并只被它们拦下时，命令入口的回应在 `details.extension` 里给出 `{ reason: 'ext:checks', details: { count, checks } }`：`count` 是全部几条，`checks` 逐处写明 `recordId`、`field`、`message`，至多前 20 条，过长的文本截短（说明 200 个字符，标识与字段各 128 个）。协作界面按它写出记录显示名与说明；浏览器端捕获的 `CollaborationError` 里，合并变更请求是 `details.count` 与 `details.checks`，一键合并是 `details.checkCount` 与 `details.checks`（每处另带 `entity`、`title`）。合并预览里存的是生成那一刻的完整清单。默认没有。它不参与登记新清单时的全量校验。
 - **界面**：团队分支的编辑界面由应用渲染（`mountCollaboration` 的 `renderEditor`）：三端用各自的模型驱动组件（rx-model 的 `EntityList` 与表单）渲染工作台库的实体列表，实体与字段的标签来自实体元数据，协作包不认识任何具体实体（ADMIN-US-221 AC#4）。只读面板（主干数据、版本与合并预览的内容）按清单渲染，标签由宿主应用经 `labels` 提供（中文原文，经协作词条表翻译），不提供时实体显示实体名、字段显示清单里声明的显示名。
 
 ## 读取：public 下的只读投影

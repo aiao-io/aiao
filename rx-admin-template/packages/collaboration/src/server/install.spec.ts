@@ -19,6 +19,7 @@ import {
 } from './install-check.js';
 import {
   detectStartPoint,
+  hostInstallMarker,
   InjectedInstallFailure,
   installAdmin,
   InstallRefused,
@@ -189,6 +190,19 @@ describe('部署脚本的迁移清单与安装清单装的团队 SQL 一致（AD
     };
     expect(await stack.teamSqlFiles()).toEqual(teamScripts);
     expect(paths.teamSqlRoot).toBe(await teamSqlDirectory());
+  });
+});
+
+describe('宿主模式的标记（ADMIN-US-291）', () => {
+  it('授权函数的迁移按同一句注释认安装方式：两处写法不同时，宿主的库会悄悄按独占一个库的规则走', async () => {
+    const grants = await readFile(
+      new URL('../../../../supabase/migrations/202611290001_team_grants.sql', import.meta.url),
+      'utf8'
+    );
+    const compared = [
+      ...grants.matchAll(/obj_description\([^;]*?'pg_namespace'\)\s+(?:=|IS DISTINCT FROM) '([^']*)'/g)
+    ];
+    expect(compared.map(([, marker]) => marker)).toEqual([hostInstallMarker, hostInstallMarker]);
   });
 });
 

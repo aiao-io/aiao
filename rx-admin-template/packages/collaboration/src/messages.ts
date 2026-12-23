@@ -68,8 +68,6 @@ export const collaborationEnglish: Record<string, string> = {
   '其他页面已改动这条分支，请保留输入后重新打开': 'Another page changed this branch. Preserve your input and reopen it',
   分叉回执缺少版本: 'The fork receipt is missing its version',
   初始化参数与已有工作台归属不一致: 'Bootstrap settings do not match the existing workbench',
-  初始管理员必须是认证提供方确认的已验证用户:
-    'The initial administrator must be verified by the authentication provider',
   初始管理员必须有已验证邮箱: 'The initial administrator must have a verified email',
   前置审批阶段尚未完成: 'Prerequisite approval stages are incomplete',
   只有分支所有者可以编辑这条分支: 'Only the branch owner can edit this branch',

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
@@ -10,7 +9,7 @@ import { bootstrapTask, initialProtection, installMode, memberRole, schemaExitCo
 import { quotaSettings } from './config.js';
 import { verifyInstallSet } from './install-check.js';
 import { installAdmin } from './install.js';
-import { CollaborationRepository } from './repository.js';
+import { CollaborationRepository, confirmedAccount } from './repository.js';
 import { servicePasswordStatement } from './service-role.js';
 
 /**
@@ -30,7 +29,7 @@ import { servicePasswordStatement } from './service-role.js';
  *   列出前 100 条违规与总数）；不能升级、编号相同而内容不同时退出状态非零，流水线停在这一步；
  * - `--archive-audit`：按策略把审计热表里的旧事件分批移入归档表（`ADMIN_AUDIT_ARCHIVE_AFTER_DAYS` / `ADMIN_AUDIT_KEEP_LATEST`，
  *   至少给一个，`ADMIN_AUDIT_ARCHIVE_BATCH` 可选，见 `audit-archive.ts`），可定期执行，重跑幂等；
- * - 不带参数：初始化一个团队工作区（还需要 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY` 等，见协作包 README）：同一个事务里经
+ * - 不带参数：初始化一个团队工作区（变量见协作包 README）：首名管理员的邮箱与是否已确认读 `auth.users`，不要认证服务的密钥；同一个事务里经
  *   `rx_team.ensure_team()` 建平台的团队、经 `rx_team.set_member_rules()` 写下 Admin 的成员规则（最后一名管理员要持六项权限，邀请只能授予
  *   五个角色预设；已有的工作台重跑时规则不变，ADMIN-US-290 阶段 M）；可选的 `ADMIN_INITIAL_PROTECTION`（`none` 或 `review`）给出初始
  *   主干保护，不给时为需要审核（ADMIN-US-243）。
@@ -112,13 +111,7 @@ try {
     const policy = auditArchivePolicy(process.env);
     console.info(`Collaboration audit events archived: ${await archiveAudit(pool, policy)}`, policy);
   } else {
-    const auth = createClient(required('SUPABASE_URL'), required('SUPABASE_SERVICE_ROLE_KEY'), {
-      auth: { persistSession: false, autoRefreshToken: false }
-    });
-    const { data, error } = await auth.auth.admin.getUserById(required('ADMIN_INITIAL_USER_ID'));
-    // Auth 不可达、密钥不对或用户不存在都原样抛出认证服务的错误，不冒充成「用户未验证」
-    if (error) throw error;
-    demand(data.user.email && data.user.email_confirmed_at, 'forbidden', '初始管理员必须是认证提供方确认的已验证用户');
+    const admin = await confirmedAccount(pool, required('ADMIN_INITIAL_USER_ID'));
     // 第一个数据模式版本：应用实体定义生成的清单文件（产品的清单在 rx-admin-template/schema/collaboration-schema.json）
     const schema = parseSchemaManifest(JSON.parse(await readFile(required('ADMIN_SCHEMA_FILE'), 'utf8')));
     console.info(
@@ -127,7 +120,7 @@ try {
         appId: required('ADMIN_APP_ID'),
         name: required('ADMIN_TEAM_NAME'),
         bootstrapKey: required('ADMIN_BOOTSTRAP_KEY'),
-        admin: { id: data.user.id, email: data.user.email, verified: true },
+        admin,
         schema,
         protection
       })

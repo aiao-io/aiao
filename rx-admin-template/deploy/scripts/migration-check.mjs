@@ -689,8 +689,6 @@ async function main() {
     const stack = JSON.parse(await readFile(stackFile, 'utf8'));
     await nx(['run', 'admin-collaboration:bootstrap'], {
       ...ownerEnv,
-      SUPABASE_URL: local.supabaseUrl,
-      SUPABASE_SERVICE_ROLE_KEY: secrets.SERVICE_ROLE_KEY,
       ADMIN_INITIAL_USER_ID: stack.ownerId,
       ADMIN_TEAM_ID: deployedWorkspace.teamId,
       ADMIN_APP_ID: deployedWorkspace.appId,

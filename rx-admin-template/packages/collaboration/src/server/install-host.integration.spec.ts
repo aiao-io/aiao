@@ -1,6 +1,9 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
@@ -45,6 +48,8 @@ const admin = person('admin');
 const editor = person('editor');
 const blocked = person('blocked');
 const outsider = person('outsider');
+const lapsed = person('lapsed');
+const founder = person('founder');
 const space = { teamId: randomUUID(), appId: 'assets' };
 
 /** 在借出的单个连接上安装。 */
@@ -59,15 +64,16 @@ async function install(options: InstallOptions = {}) {
     client.release(failed);
   }
 }
-/** 以 PostgREST 的方式在回滚的事务里扮演登录用户。 */
-async function as<T>(who: Identity, sql: string, values: unknown[] = []): Promise<T[]> {
+/** 以 PostgREST 的方式在回滚的事务里扮演登录用户；`null` 是没有登录的访客。 */
+async function as<T>(who: Identity | null, sql: string, values: unknown[] = []): Promise<T[]> {
   const client = await host.connect();
+  const role = who ? 'authenticated' : 'anon';
   try {
     await client.query('BEGIN');
-    await client.query('SET LOCAL ROLE authenticated');
+    await client.query(`SET LOCAL ROLE ${role}`);
     await client.query(
       "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
-      [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
+      [JSON.stringify(who ? { sub: who.id, role, aud: role } : { role }), who?.id ?? '']
     );
     return (await client.query(sql, values)).rows as T[];
   } finally {
@@ -75,7 +81,7 @@ async function as<T>(who: Identity, sql: string, values: unknown[] = []): Promis
     client.release();
   }
 }
-const scopesOf = async (who: Identity) =>
+const scopesOf = async (who: Identity | null) =>
   (await as<{ scope: string }>(who, 'SELECT scope FROM public.rx_caller_grants()')).map(row => row.scope);
 const definitionOf = async (signature: string) =>
   (await host.query<{ body: string }>('SELECT pg_get_functiondef($1::regprocedure) AS body', [signature])).rows[0].body;
@@ -150,11 +156,30 @@ const mergedNames = async () =>
 const addMember = (who: Identity, role: 'admin' | 'editor' | 'viewer', runId = 'release-1') =>
   new CollaborationRepository(host).addMember({ teamId: space.teamId, userId: who.id, role, runId });
 
+/** 不带参数运行部署命令（初始化）。环境里只有给出的变量：没有认证服务的地址与密钥。 */
+function initialise(userId: string, teamId: string) {
+  const { host: address, port, password, database } = db.connection;
+  const file = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
+  return promisify(execFile)(process.execPath, [file('../../dist/server/server/bootstrap.js')], {
+    env: {
+      PATH: process.env['PATH'],
+      ADMIN_OWNER_DATABASE_URL: `postgresql://supabase_admin:${password}@${address}:${port}/${database}`,
+      ADMIN_INSTALL_MODE: 'host',
+      ADMIN_INITIAL_USER_ID: userId,
+      ADMIN_TEAM_ID: teamId,
+      ADMIN_APP_ID: space.appId,
+      ADMIN_TEAM_NAME: '命令建的工作台',
+      ADMIN_BOOTSTRAP_KEY: 'first-install',
+      ADMIN_SCHEMA_FILE: file('../../../../schema/collaboration-schema.json')
+    }
+  });
+}
+
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-install-host', install: false });
   host = new pg.Pool({ ...db.connection, user: 'supabase_admin', max: 6 });
   host.on('error', () => undefined);
-  await registerUsers(db, [admin, editor, blocked, outsider]);
+  await registerUsers(db, [admin, editor, blocked, outsider, lapsed, founder]);
 }, 180_000);
 
 afterAll(async () => {
@@ -228,10 +253,12 @@ describe('安装、核对与重装', () => {
     expect(own.registrations).toEqual({});
     expect(Object.keys(own.relations).filter(name => /order|catalog|storefront|cart/.test(name))).toEqual([]);
     expect(Object.keys(own.functions).filter(name => /order|catalog|storefront|cart/.test(name))).toEqual([]);
-    // 其余每一项都与独占一个库时的基线相同
+    // 访客也能执行授权函数（照平台默认，读到空）；其余每一项都与独占一个库时的基线相同
+    const grants = own.functions['rx_caller_grants()'];
+    expect(grants).toEqual({ ...full.functions['rx_caller_grants()'], executableBy: ['anon', 'authenticated'] });
     for (const section of ['functions', 'relations', 'triggers', 'policies', 'roles', 'memberGuards'] as const)
       for (const [key, entry] of Object.entries(own[section]))
-        expect(full[section][key], `${section} ${key}`).toEqual(entry);
+        if (entry !== grants) expect(full[section][key], `${section} ${key}`).toEqual(entry);
   });
 
   it('再装一次没有任何变化；换成独占模式安装或核对会被拒绝，宿主改过的函数不会被换掉', async () => {
@@ -338,6 +365,25 @@ describe('在宿主的库上用起来', () => {
     expect(member.rows).toEqual([{ active: true, generation: 3, permissions: [...rolePresets.editor] }]);
   });
 
+  it('初始化命令只要迁移所有者的连接，不要认证服务的密钥：首名管理员按 auth.users 核对，重跑不改变什么，邮箱没确认的什么都不建', async () => {
+    const teamId = randomUUID();
+    const teams = async () =>
+      (await host.query('SELECT user_id, email, permissions FROM rx_team.members WHERE team_id = $1', [teamId])).rows;
+    await host.query('UPDATE auth.users SET email_confirmed_at = NULL WHERE id = $1', [founder.id]);
+    await expect(initialise(founder.id, teamId)).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining('找不到这个账号，或者它的邮箱还没有确认')
+    });
+    expect(await teams()).toEqual([]);
+    await host.query('UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1', [founder.id]);
+    for (let run = 0; run < 2; run++) {
+      expect((await initialise(founder.id.toUpperCase(), teamId)).stdout).toContain(teamId);
+      expect(await teams()).toEqual([
+        { user_id: founder.id, email: founder.email, permissions: [...rolePresets.admin] }
+      ]);
+    }
+  });
+
   it('推送并合并照常；宿主的触发器在合并事务里拒绝时整笔回滚，说明与原因原样到用户手上', async () => {
     await mergeCategory(admin, '办公');
     await host.query(`
@@ -359,6 +405,31 @@ describe('在宿主的库上用起来', () => {
     });
     await mergeCategory(admin, '仓储');
     expect(await mergedNames()).toEqual(['仓储', '办公']);
+  });
+
+  it('个人分区与访客照平台默认：邮箱未验证的账号仍有自己的分区，团队的作用域要邮箱已验证；访客得到空，不报错', async () => {
+    await addMember(lapsed, 'viewer');
+    await host.query('UPDATE auth.users SET email_confirmed_at = NULL WHERE id = $1', [lapsed.id]);
+    expect(await scopesOf(lapsed)).toEqual([`user:${lapsed.id}`]);
+    expect(await as(lapsed, 'SELECT team_id FROM public.admin_workspaces')).toEqual([]);
+    expect(await scopesOf(outsider)).toEqual([`user:${outsider.id}`]);
+    expect(await scopesOf(null)).toEqual([]);
+    // 宿主的行级权限经 rx_caller_scopes()（调用者权限）读授权：访客查询得到空，未验证的账号读写自己的行
+    await host.query(`
+      CREATE TABLE public.diaries (scope text NOT NULL, body text NOT NULL);
+      ALTER TABLE public.diaries ENABLE ROW LEVEL SECURITY;
+      GRANT SELECT, INSERT ON public.diaries TO anon, authenticated;
+      CREATE POLICY diaries_read ON public.diaries FOR SELECT TO anon, authenticated
+        USING (scope = ANY ((SELECT public.rx_caller_scopes('read'))::text[]));
+      CREATE POLICY diaries_write ON public.diaries FOR INSERT TO anon, authenticated
+        WITH CHECK (scope = ANY ((SELECT public.rx_caller_scopes('edit'))::text[]));
+      INSERT INTO public.diaries VALUES ('user:${lapsed.id}', '自己的'), ('user:${admin.id}', '别人的');`);
+    expect(await as(null, 'SELECT body FROM public.diaries')).toEqual([]);
+    expect(await as(lapsed, 'SELECT body FROM public.diaries')).toEqual([{ body: '自己的' }]);
+    const write = 'INSERT INTO public.diaries VALUES ($1, $2) RETURNING body';
+    expect(await as(lapsed, write, [`user:${lapsed.id}`, '新的'])).toEqual([{ body: '新的' }]);
+    for (const who of [lapsed, null])
+      await expect(as(who, write, [`user:${admin.id}`, '冒充'])).rejects.toMatchObject({ code: '42501' });
   });
 
   it('准入：宿主不放行的成员读不到工作台、动不了成员，个人分区不受影响；重装保留宿主的版本', async () => {
