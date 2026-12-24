@@ -98,8 +98,8 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 
 1. **加密明文扫描（门禁 6）**：在真实加密后端上导出 commit、working-tree、restore 的系统表，扫描明文哨兵。两份单测文件头的说法一并改准。
 2. **真实同步链路（门禁 2、10）**：启用工作树后真的拉取、刷新、切走再切回，核对 `status()`、`diff()` 与重放；`pull()`、autoSync、`pullRepository()`、`bulkSync()`、`cleanupExpired()` 都从公开入口调。
-3. **恢复与崩溃（门禁 3、12）**：恢复后刷新再提交；commit 途中真的中断再重开；`restore()` 遇到祖先损坏。
-4. **两个连接的提交冲突（门禁 5）**：两个真实连接或两个页面，一个在 `status()` 与 `commit()` 之间保存，断言 `CommitConflict`。
+3. **恢复与崩溃（门禁 3、12）**：用例已补，差一次 CI 全绿。恢复后刷新再提交、commit 途中真的关页再重开在 `working-tree-closing-page.spec.ts`（只在 wa-sqlite 上）；`restore()` 遇到祖先损坏在 `worktree.suite.ts`，六个后端都跑。
+4. **两个连接的提交冲突（门禁 5）**：用例已补，差一次 CI 全绿。在 `working-tree-cross-connection.spec.ts`「另一条连接在 status() 与 commit() 之间写入」，两条真实连接，只保存与保存并提交各一条。
 5. **界面（门禁 2）**：纯键盘恢复、放弃菜单项的键盘走查、冲突与分支过期的读屏播报，三端一起。
 6. **绝对性能（门禁 7）**：要一台固定性能机。指定机器后加一个传 `--release` 的入口，跑一次并归档。
 

@@ -9,8 +9,8 @@ import { Todo } from '../fixtures/Todo.js';
  * SqliteTransactionExecutor —— 事务作用域内的适配器门面。
  *
  * 覆盖两条绑定契约（见实现文件注释）：
- * - `query` / `writeQuery` / `getRepository` / `runInTransaction` / `mergeChanges`
- *   五个成员被特判改写，其余成员一律绑定真实适配器；
+ * - `query` / `writeQuery` / `readQuery` / `getRepository` / `runInTransaction` / `runInReadTransaction` /
+ *   `mergeChanges` 这些成员被特判改写，其余成员一律绑定真实适配器；
  * - 事务进入终态（settle）后一切入口都拒绝，报错点名 operation 与事务 id。
  */
 
@@ -59,7 +59,7 @@ describe('SqliteTransactionExecutor', () => {
     await expect(executor.query('SELECT 2')).resolves.toEqual({ rowsAffected: 0, rows: [], columns: [] });
   });
 
-  it('facade 特判五个成员：query/writeQuery 落事务、仓库绑门面、runInTransaction 复用本事务', async () => {
+  it('facade 特判的成员：query/writeQuery/readQuery 落事务、仓库绑门面、runInTransaction/runInReadTransaction 复用本事务', async () => {
     const { adapter, repository } = createAdapterFake();
     const client = createClientFake();
     const executor = new SqliteTransactionExecutor(adapter, client, 'tx-1');
@@ -71,12 +71,15 @@ describe('SqliteTransactionExecutor', () => {
     expect(client.execute).toHaveBeenCalledWith('SELECT 1', ['x']);
     await facade.writeQuery('INSERT INTO t VALUES (?)', [1]);
     expect(client.execute).toHaveBeenCalledWith('INSERT INTO t VALUES (?)', [1]);
+    await facade.readQuery('SELECT 2', ['y']);
+    expect(client.execute).toHaveBeenCalledWith('SELECT 2', ['y']);
 
     const repo = facade.getRepository(Todo);
     expect(repo).toBe(repository);
     expect(adapter.createUncachedRepository).toHaveBeenCalledWith(Todo, facade);
 
     await expect(facade.runInTransaction(async inner => inner.id)).resolves.toBe('tx-1');
+    await expect(facade.runInReadTransaction(async inner => inner.id)).resolves.toBe('tx-1');
   });
 
   it('facade 的 mergeChanges 把 this 绑到门面；普通成员与普通方法绑定真实适配器', async () => {

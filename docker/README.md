@@ -18,6 +18,9 @@ cp .env.example .env
 
 如果 `docker/.env` 已经存在，可以直接复用，不需要重复复制。
 
+> [!IMPORTANT]
+> 2026-12-24 之前复制的 `docker/.env`，里面的 `ANON_KEY` 和 `SERVICE_ROLE_KEY` 到 2027-01-09 过期。用现在的 `.env.example` 换掉这两行，再运行一次 `./start.sh` 重建容器即可（只 `restart` 不会读新值）；`JWT_SECRET` 没有变，数据库不用重新初始化。自己用 `generate-keys.sh` 生成过密钥的不受影响。
+
 > [!WARNING]
 > `.env.example` 里的 `JWT_SECRET`、`ANON_KEY`、`SERVICE_ROLE_KEY`、`POSTGRES_PASSWORD`、`DASHBOARD_PASSWORD` 等是 Supabase 官方模板的公开默认值，谁都查得到（`SERVICE_ROLE_KEY` 能绕过行级安全读写全部数据）。这套值只用于本机测试：不要用在别人能访问到的机器或部署环境上；compose 发布 `8000` / `5432` / `6543` 等端口时没有限定网卡，默认监听本机所有网卡，也别在不可信的网络里跑。
 >

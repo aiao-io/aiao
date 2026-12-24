@@ -152,6 +152,15 @@ describe('PGliteClient', () => {
       expect(shouldUsePGliteWorker(options)).toBe(true);
     });
 
+    it('只给客户端用的选项不交给 PGlite：函数与类发不进 Worker', () => {
+      const options = resolvePGliteInitOptions('x', {
+        dataDir: 'opfs-ahp://x',
+        worker: () => ({}) as Worker,
+        repositories: { CustomRepository: class {} as never }
+      });
+      expect(Object.keys(options).sort()).toEqual(['dataDir', 'extensions', 'relaxedDurability']);
+    });
+
     it('shouldUsePGliteWorker 在 dataDir 缺失或非 OPFS 时返回 false', () => {
       expect(shouldUsePGliteWorker({})).toBe(false);
       expect(shouldUsePGliteWorker({ dataDir: 'idb://x' })).toBe(false);

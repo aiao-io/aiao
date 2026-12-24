@@ -13,14 +13,22 @@ class QueryCountingSqliteWasmAdapter extends AiaoRxAdapterSqlite {
   queryCount = 0;
 
   override transaction<T extends TransactionFun>(fun: T, transactionLog = true): Promise<Awaited<ReturnType<T>>> {
-    return super.transaction<TransactionFun>(async executor => {
+    return super.transaction(this.#counted(fun), transactionLog) as Promise<Awaited<ReturnType<T>>>;
+  }
+
+  override runInReadTransaction<T extends TransactionFun>(fun: T): Promise<Awaited<ReturnType<T>>> {
+    return super.runInReadTransaction(this.#counted(fun)) as Promise<Awaited<ReturnType<T>>>;
+  }
+
+  #counted(fun: TransactionFun): TransactionFun {
+    return async executor => {
       const execute = executor.execute.bind(executor);
       executor.execute = (...args) => {
         this.queryCount++;
         return execute(...args);
       };
       return fun(executor);
-    }, transactionLog) as Promise<Awaited<ReturnType<T>>>;
+    };
   }
 }
 

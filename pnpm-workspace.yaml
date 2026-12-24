@@ -105,6 +105,7 @@ overrides:
 patchedDependencies:
   '@easyops-cn/docusaurus-search-local@0.55.3': patches/@easyops-cn__docusaurus-search-local@0.55.3.patch
   '@tarojs/vite-runner@4.3.3': patches/@tarojs__vite-runner@4.3.3.patch
+  '@vitest/browser-playwright@4.1.11': patches/@vitest__browser-playwright@4.1.11.patch
   typescript@6.0.3: patches/typescript@6.0.3.patch
 peerDependencyRules:
   allowedVersions:

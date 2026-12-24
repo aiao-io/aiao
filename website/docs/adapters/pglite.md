@@ -102,9 +102,71 @@ rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
 rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `opfs-ahp://rx-${db.config.dbName}` }));
 ```
 
-前缀是 `opfs-ahp://`。PGlite 这时在适配器自带的 Worker 里运行。这种模式不支持[备份与恢复](./backup.md)，也不支持 `dropStorage()`。
+前缀是 `opfs-ahp://`。PGlite 这时在 Worker 里运行。这种模式不支持[备份与恢复](./backup.md)，也不支持 `dropStorage()`。
 
-> **已知问题**：安装版的适配器到站点根目录的 `/assets/` 下取 Worker 文件，而打包工具不会把这个文件带过去。文件不在时 `connect()` 会一直等待，也不报错。目前要手工把 `node_modules/@aiao/rx-adapter-pglite/dist/assets/` 里的 `pglite.browser.worker-*.js`（约 50 MB）原样复制到站点的 `/assets/` 目录，文件名不能改；升级适配器之后重新复制。
+Worker 要由打包工具带进产物，写法见下面两节。它们从 0.0.32 起适用；以前手工复制到站点 `/assets/` 的 `pglite.browser.worker-*.js` 升级后可以删掉。
+
+Worker 起不来或打不开库时，`connect()` 抛 `AiaoRxAdapterPGliteError`，`code` 是 `WORKER_START_FAILED`。`message` 写明原因：取不到 Worker 文件、Worker 里报了错，或者打不开库，例如取不到 PGlite 的 `.wasm` 或数据文件。排除原因后可以直接再次 `connect()`。
+
+**同一个库只在一个标签页里打开。** 多个标签页打开同一个库时，由其中一页的 Worker 打开它，其他页经它读写，目前有两个问题：
+
+- 任何一页断开连接，或打开库的那一页关闭后，其余页不再收到数据变化，实时查询不再刷新，重新连接后才恢复。
+- 打开库的那一页断开或关闭后，由另一页接手，这时可能打不开库。各页的读写与 `connect()` 会报 `PGlite could not open the database` 和原因，接手的那一页断开后重新连接才恢复。
+
+#### Vite
+
+适配器自带 Worker，只要写好配置：
+
+```typescript
+// vite.config.ts
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  optimizeDeps: { exclude: ['@aiao/rx-adapter-pglite'] },
+  worker: { format: 'es' }
+});
+```
+
+- `optimizeDeps.exclude`：不写的话，开发模式的依赖预构建会挪动适配器的文件，可能取不到 Worker。
+- `worker.format`：Vite 6 不写会构建失败，**只用 IndexedDB 或内存模式也一样**。Vite 8 可以不写。
+
+#### Angular
+
+Angular CLI 不处理 `node_modules` 里创建的 Worker，要由应用自己创建。
+
+1. 加一个 Worker 文件，只有一行。应用还没有 Worker 时，先用 `ng generate web-worker` 生成 `tsconfig.worker.json` 与 `webWorkerTsConfig` 配置。
+
+   ```typescript
+   // src/app/pglite.worker.ts
+   import '@aiao/rx-adapter-pglite/worker';
+   ```
+
+2. 用 `worker` 选项把它交给适配器：
+
+   ```typescript
+   rx.adapter(
+     'pglite',
+     db =>
+       new AiaoRxAdapterPGlite(db, {
+         dataDir: `opfs-ahp://rx-${db.config.dbName}`,
+         worker: () => new Worker(new URL('./pglite.worker', import.meta.url), { type: 'module' })
+       })
+   );
+   ```
+
+3. PGlite 到 Worker 文件所在的目录取 WASM 与数据文件，在 `angular.json` 的 `assets` 里把它们复制到输出根目录：
+
+   ```json
+   {
+     "glob": "{pglite.wasm,initdb.wasm,pglite.data}",
+     "input": "node_modules/@electric-sql/pglite/dist",
+     "output": "/"
+   }
+   ```
+
+   实体声明了区间排他 `exclusions`，或索引写了 `method: 'gist'` 时，`glob` 里再加上 `btree_gist.tar.gz`，否则 `connect()` 建表时报 `extension "btree_gist" is not available`。PGlite 到 Worker 文件所在目录的**上一级**取它：Worker 在站点根目录时就是根目录，应用部署在子路径下时要另外放到上一级。
+
+`worker` 是函数，因为 PGlite 的 Worker 断开后不能再用：每次连接调用一次，每次都要返回新建的 Worker。断开连接或连接失败时由适配器结束它，应用不要自己调用 `terminate()`。其他打包工具不处理 `node_modules` 里的 Worker 时，用法相同。
 
 ## 配置
 
@@ -114,6 +176,7 @@ interface PGliteClientOptions extends PGliteOptions {
   dataDir?: string; // 'idb://xxx' | 'opfs-ahp://xxx' | 'memory://'；写了它，存在哪里就由它决定，不要再写 store
   relaxedDurability?: boolean; // 见「写入何时落盘」
   restoredDatabase?: PGliteRestoredDatabase; // 恢复到内存库时用，见「备份与恢复」
+  worker?: () => Worker; // OPFS 模式下由应用自己创建 Worker，见「OPFS 模式」的 Angular 一节
   repositories?: Record<string, AdapterRepositoryConstructor<AiaoRxAdapterPGlite>>; // 自定义仓储
 }
 ```
@@ -343,7 +406,7 @@ export const getDatabase = (): Promise<AiaoRx> =>
 
 - **Chromium**：自动测试只在 Chromium 上跑，覆盖 IndexedDB 与内存模式。
 - **Safari、Firefox**：没有测过，能不能用、最低要哪个版本都没有核实。要支持它们，先在目标浏览器里跑一遍自己的应用。
-- **OPFS 模式**：自动测试用替身代替 Worker，没有覆盖真实的 OPFS 读写。
+- **OPFS 模式**：自动测试在 Chromium 里用 Vite 的开发与生产两种模式打开真实的 OPFS 库，写一行，断开重连和刷新后再读回来；没有覆盖更多场景。Angular 的写法手工验证过，没有自动测试。
 
 IndexedDB 模式需要 WebAssembly 与 IndexedDB；OPFS 模式还需要 Worker 与 OPFS 同步访问句柄。
 

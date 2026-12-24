@@ -449,6 +449,7 @@
         "name": "wrapEncryptedQueryShape",
         "kind": "value"
       }
-    ]
+    ],
+    "./worker": []
   }
 }

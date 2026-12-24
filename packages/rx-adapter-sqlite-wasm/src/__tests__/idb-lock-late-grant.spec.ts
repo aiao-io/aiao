@@ -82,17 +82,24 @@ function stallAfterRequest(nth: number, match: (name: string, options: LockOptio
   return () => matched >= nth;
 }
 
-/** 这个库的 IndexedDB 下一次开读写事务时报错：VFS 开读时要在读写事务里刷新元数据。 */
-function failNextReadWriteTransaction(dbName: string): void {
+/**
+ * 这个库的 IndexedDB 开读写事务时一直报错，直到调用交回的函数：VFS 开读时要在读写事务里刷新元数据。
+ *
+ * @remarks
+ * 不能只错一次：开库之后还有后台的变更回查，它先读到的话就把那一次用掉了。
+ */
+function failReadWriteTransactions(dbName: string): () => void {
   let armed = true;
   vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
     this: IDBDatabase,
     ...args: Parameters<IDBDatabase['transaction']>
   ) {
     if (!armed || args[1] !== 'readwrite' || !this.name.startsWith(dbName)) return openTransaction.apply(this, args);
-    armed = false;
     throw new DOMException('injected IndexedDB failure', 'UnknownError');
   });
+  return () => {
+    armed = false;
+  };
 }
 
 async function open(dbName: string): Promise<AiaoRxAdapterSqlite> {
@@ -251,10 +258,11 @@ describe('主线程 IndexedDB 出错时的跨连接锁（US-249）', () => {
   it('开读时刷新 IndexedDB 元数据出错：事务以 disk I/O error 失败而不挂住，跨连接的锁全部放开', async () => {
     const dbName = `idb-error-${uuid().slice(0, 12)}`;
     const broken = await open(dbName);
-    failNextReadWriteTransaction(dbName);
+    const recover = failReadWriteTransactions(dbName);
 
     await expect(insert(broken, '甲')).rejects.toThrow(/disk I\/O error/);
     await expectNoHeldLocks(dbName);
+    recover();
     const healthy = await open(dbName);
     await insert(healthy, '乙');
     expect(await titles(healthy)).toEqual(['乙']);

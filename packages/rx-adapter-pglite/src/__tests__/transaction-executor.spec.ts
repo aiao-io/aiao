@@ -2,6 +2,7 @@ import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
 import { AsyncQueueExecutor } from '@aiao/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
+import type { PGliteTransactionExecutor } from '../transaction/PGliteTransactionExecutor.js';
 
 /**
  * `PGliteTransactionExecutor` 的真机行为，与 sqlite-wasm 的同名用例逐条对应。
@@ -138,6 +139,17 @@ describe('PGliteTransactionExecutor', () => {
     const ids = await adapter.transaction(async executor => {
       const inner = await executor.run(async nested => nested.id);
       return [executor.id, inner];
+    });
+
+    expect(ids[0]).toBe(ids[1]);
+  }, 30000);
+
+  it('事务内经门面调 runInReadTransaction() 复用同一个事务，不重新排队', async () => {
+    const adapter = await connect();
+
+    const ids = await adapter.transaction(async executor => {
+      const { adapter: facade } = executor as PGliteTransactionExecutor;
+      return [executor.id, await facade.runInReadTransaction(async inner => inner.id)];
     });
 
     expect(ids[0]).toBe(ids[1]);

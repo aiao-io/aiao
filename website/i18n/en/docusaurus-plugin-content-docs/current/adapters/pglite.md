@@ -102,9 +102,71 @@ rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
 rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `opfs-ahp://rx-${db.config.dbName}` }));
 ```
 
-The prefix is `opfs-ahp://`. PGlite then runs in a Worker that ships with the adapter. This mode does not support [backup and restore](./backup.md) or `dropStorage()`.
+The prefix is `opfs-ahp://`. PGlite then runs in a Worker. This mode does not support [backup and restore](./backup.md) or `dropStorage()`.
 
-> **Known issue**: the installed adapter loads the Worker file from `/assets/` at the root of your site, and bundlers do not copy the file there. When it is missing, `connect()` waits forever without an error. For now, copy `pglite.browser.worker-*.js` (about 50 MB) from `node_modules/@aiao/rx-adapter-pglite/dist/assets/` to the `/assets/` directory of your site, keep its file name, and copy it again after each adapter upgrade.
+Your bundler has to include the Worker in its output; the next two sections show how. They apply from 0.0.32 on. If you copied `pglite.browser.worker-*.js` to the `/assets/` directory of your site for an earlier version, you can delete it after upgrading.
+
+If the Worker cannot start or cannot open the database, `connect()` throws an `AiaoRxAdapterPGliteError` with code `WORKER_START_FAILED`. Its `message` gives the reason: the Worker file could not be fetched, the Worker reported an error, or the database could not be opened, for example because a PGlite `.wasm` or data file could not be fetched. Once the cause is fixed, call `connect()` again.
+
+**Open a database in only one tab.** When several tabs open the same database, the Worker of one tab opens it and the other tabs read and write through that Worker. This currently has two problems:
+
+- After any tab disconnects, or the tab that opened the database is closed, the remaining tabs no longer receive data changes and their live queries stop updating until they reconnect.
+- When the tab that opened the database disconnects or is closed, another tab takes over, and it may fail to open the database. Reads, writes and `connect()` in every tab then report `PGlite could not open the database` with the reason, until the tab that took over disconnects and reconnects.
+
+#### Vite
+
+The adapter ships its own Worker. You only need this configuration:
+
+```typescript
+// vite.config.ts
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  optimizeDeps: { exclude: ['@aiao/rx-adapter-pglite'] },
+  worker: { format: 'es' }
+});
+```
+
+- `optimizeDeps.exclude`: without it, dependency pre-bundling in development moves the adapter’s files, and the Worker may not be found.
+- `worker.format`: without it, Vite 6 fails to build, **even if you only use IndexedDB or in-memory mode**. Vite 8 does not need it.
+
+#### Angular
+
+Angular CLI does not process Workers created inside `node_modules`, so your application has to create the Worker.
+
+1. Add a Worker file with a single line. If your application has no Worker yet, run `ng generate web-worker` first to get `tsconfig.worker.json` and the `webWorkerTsConfig` setting.
+
+   ```typescript
+   // src/app/pglite.worker.ts
+   import '@aiao/rx-adapter-pglite/worker';
+   ```
+
+2. Pass it to the adapter with the `worker` option:
+
+   ```typescript
+   rx.adapter(
+     'pglite',
+     db =>
+       new AiaoRxAdapterPGlite(db, {
+         dataDir: `opfs-ahp://rx-${db.config.dbName}`,
+         worker: () => new Worker(new URL('./pglite.worker', import.meta.url), { type: 'module' })
+       })
+   );
+   ```
+
+3. PGlite loads its WASM and data files from the directory of the Worker file. Copy them to the output root in the `assets` of `angular.json`:
+
+   ```json
+   {
+     "glob": "{pglite.wasm,initdb.wasm,pglite.data}",
+     "input": "node_modules/@electric-sql/pglite/dist",
+     "output": "/"
+   }
+   ```
+
+   If an entity declares `exclusions`, or an index sets `method: 'gist'`, add `btree_gist.tar.gz` to the `glob`. Without it, `connect()` fails while creating tables with `extension "btree_gist" is not available`. PGlite loads this file from the **parent** of the directory that contains the Worker file. For a Worker at the site root that is the root itself; if your application is deployed under a subpath, put the file one level up.
+
+`worker` is a function because a PGlite Worker cannot be used again after disconnecting. It is called once per connection and must return a new Worker each time. The adapter terminates the Worker when you disconnect or when connecting fails, so do not call `terminate()` yourself. Use the same approach with any other bundler that does not process Workers inside `node_modules`.
 
 ## Configuration
 
@@ -114,6 +176,7 @@ interface PGliteClientOptions extends PGliteOptions {
   dataDir?: string; // 'idb://xxx' | 'opfs-ahp://xxx' | 'memory://'; when set, it decides where data is stored, so do not set store as well
   relaxedDurability?: boolean; // see "When writes reach storage"
   restoredDatabase?: PGliteRestoredDatabase; // for restoring into a memory database, see "Backup and restore"
+  worker?: () => Worker; // lets your application create the Worker for OPFS mode, see the Angular section under "OPFS mode"
   repositories?: Record<string, AdapterRepositoryConstructor<AiaoRxAdapterPGlite>>; // custom repositories
 }
 ```
@@ -343,7 +406,7 @@ export const getDatabase = (): Promise<AiaoRx> =>
 
 - **Chromium**: the automated tests run only on Chromium. They cover IndexedDB and in-memory modes.
 - **Safari and Firefox**: not tested. We have not verified whether they work or which minimum version they need. To support them, run your app in the target browsers first.
-- **OPFS mode**: the automated tests replace the Worker with a stub and do not cover real OPFS reads and writes.
+- **OPFS mode**: the automated tests open a real OPFS database in Chromium with Vite in development and production mode, write a row, and read it back after reconnecting and after a reload. They cover nothing beyond that. The Angular setup was checked by hand and has no automated test.
 
 IndexedDB mode needs WebAssembly and IndexedDB. OPFS mode also needs Workers and OPFS synchronous access handles.
 

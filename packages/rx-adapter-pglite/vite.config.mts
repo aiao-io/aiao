@@ -4,10 +4,38 @@ import { nxReadySignal } from '@nx/vite/plugins/nx-ready-signal.plugin';
 import { transform } from '@swc/core';
 import { playwright } from '@vitest/browser-playwright';
 import path from 'node:path';
-import { defaultClientConditions, defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
 import dts from 'vite-plugin-dts';
 
 const sourceConditions = ['@aiao/source', ...defaultClientConditions];
+
+const workerUrl = (file: string): string => `new URL('./${file}', import.meta.url)`;
+const WORKER_URL_PLACEHOLDER = '__PGLITE_WORKER_URL__';
+
+/**
+ * 让 `new Worker(new URL(...))` 留在产物里，只把 `.ts` 换成 `.js`，由使用方的打包工具处理。
+ *
+ * Vite 的库构建会把它改写成站点根目录的绝对地址，并把 WASM 内联进 Worker 文件，使用方打包后取不到。
+ * 这个改写没有开关，所以先换成占位符躲开它，压缩之后再写回去。
+ */
+const keepWorkerUrl = (): Plugin => ({
+  name: 'pglite-keep-worker-url',
+  apply: 'build',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!id.endsWith('/src/PGliteClient.ts')) return;
+    const source = workerUrl('pglite.browser.worker.ts');
+    if (!code.includes(source)) this.error(`找不到 ${source}`);
+    return { code: code.replace(source, WORKER_URL_PLACEHOLDER), map: null };
+  },
+  generateBundle(_options, bundle) {
+    const chunk = bundle['index.js'];
+    if (chunk?.type !== 'chunk' || !chunk.code.includes(WORKER_URL_PLACEHOLDER)) {
+      return this.error('dist/index.js 里没有创建 Worker 的代码');
+    }
+    chunk.code = chunk.code.replace(WORKER_URL_PLACEHOLDER, workerUrl('pglite.browser.worker.js'));
+  }
+});
 
 export default defineConfig(() => {
   const workspaceRoot = path.resolve(import.meta.dirname, '../..');
@@ -98,6 +126,7 @@ export default defineConfig(() => {
       }
     },
     plugins: [
+      keepWorkerUrl(),
       {
         name: 'rx-test-legacy-decorators',
         enforce: 'pre',
@@ -155,7 +184,13 @@ export default defineConfig(() => {
         // 这样 `@aiao/rx-plugin-search` 引它构造 PG 侧 DDL 时，
         // 不会把整个 PGlite WASM 运行时拖进搜索插件的依赖图。
         // `testing` 同理：package.json 的 `./testing` 指向 dist/testing.js，漏了就是死链。
-        entry: { index: 'src/index.ts', 'fts/index': 'src/fts/index.ts', testing: 'src/testing.ts' },
+        // `pglite.browser.worker` 是 OPFS 模式的 Worker：`dist/index.js` 按相对地址找它，应用也经 `./worker` 引它。
+        entry: {
+          index: 'src/index.ts',
+          'fts/index': 'src/fts/index.ts',
+          testing: 'src/testing.ts',
+          'pglite.browser.worker': 'src/pglite.browser.worker.ts'
+        },
         name: '@aiao/rx-adapter-pglite',
         fileName: (_format: string, entryName: string) => `${entryName}.js`,
         // 改成你需要支持的格式。
@@ -174,11 +209,9 @@ export default defineConfig(() => {
           '@aiao/rx-adapter-encrypted',
           '@aiao/rx-plugin-tree',
           '@aiao/utils',
-          '@electric-sql/pglite',
-          // 区间排他按需装载的扩展（US-030）。不外置的话，它的 `new URL('../btree_gist.tar.gz', import.meta.url)`
-          // 会被当成资源内联成 base64 data URL，给每个用户的 `dist/index.js` 白加约 30 KB——
-          // 而只有声明了 `exclusions` 的应用才会真去取它。外置后由使用方从 `@electric-sql/pglite` 自己的目录解析。
-          '@electric-sql/pglite/contrib/btree_gist',
+          // 连同子路径一起外置。它们按 `new URL('./pglite.wasm', import.meta.url)` 这类写法找自己目录下的文件，
+          // 不外置会被当成资源内联成 base64：WASM 有几十 MB，`contrib/btree_gist` 也要约 30 KB（US-030）。
+          /^@electric-sql\/pglite(\/|$)/,
           'rxjs',
           'object-hash',
           'type-fest'

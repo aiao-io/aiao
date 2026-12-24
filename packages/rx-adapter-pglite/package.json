@@ -21,7 +21,10 @@
     "directory": "packages/rx-adapter-pglite"
   },
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/pglite.browser.worker.js",
+    "./src/pglite.browser.worker.ts"
+  ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -43,6 +46,12 @@
       "types": "./dist/fts/index.d.ts",
       "import": "./dist/fts/index.js",
       "default": "./dist/fts/index.js"
+    },
+    "./worker": {
+      "@aiao/source": "./src/pglite.browser.worker.ts",
+      "types": "./dist/pglite.browser.worker.d.ts",
+      "import": "./dist/pglite.browser.worker.js",
+      "default": "./dist/pglite.browser.worker.js"
     }
   },
   "files": [

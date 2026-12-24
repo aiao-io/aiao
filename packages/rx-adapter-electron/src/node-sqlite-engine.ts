@@ -39,8 +39,9 @@ export interface NodeSqliteEngineOptions {
    * 变更事件回调。
    *
    * @remarks
-   * 在产生变更的语句返回**之后**的任务里调用（批处理见 {@link NodeSqliteEngineOptions.batchTimeout}），
-   * 唯一的例外是 {@link NodeSqliteEngine.close} 里的收尾 flush。实现方不该抛错——
+   * 在变更**提交之后**的任务里调用（批处理见 {@link NodeSqliteEngineOptions.batchTimeout}），
+   * 唯一的例外是 {@link NodeSqliteEngine.close} 里的收尾 flush。别的连接收到转发时已经读得到这些行；
+   * 回滚的事务不派发。实现方不该抛错——
    * 此刻写入早已落库，没有任何调用方还能对失败做出反应；真抛了也只会被隔离并 log，
    * 既不会中断同批次的其余分组，也不会传播给写入方。
    */
@@ -52,6 +53,7 @@ export interface NodeSqliteEngineOptions {
    *
    * @remarks
    * 与 wasm 后端的同名选项同义：窗口内的连续写入合并成一次派发。0 表示下一个宏任务立即派发。
+   * 显式事务里的写入从提交那一刻起算。
    */
   readonly batchTimeout?: number;
 }
@@ -192,6 +194,24 @@ const readCounter = (statement: StatementSync): number => {
 const quoteIdentifier = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 const quoteLiteral = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
+/** 待派发的行变更，键是「变更类型 + 表」。 */
+type ChangeBatch = Map<string, { type: SQLiteChangeType; tableName: string; rowIds: bigint[] }>;
+
+const appendChange = (
+  batch: ChangeBatch,
+  type: SQLiteChangeType,
+  tableName: string,
+  rowIds: readonly bigint[]
+): void => {
+  const key = `${type} ${tableName}`;
+  const group = batch.get(key);
+  if (!group) {
+    batch.set(key, { type, tableName, rowIds: [...rowIds] });
+    return;
+  }
+  for (const rowId of rowIds) group.rowIds.push(rowId);
+};
+
 type BatchTimer = ReturnType<typeof setTimeout> & { unref?: () => void };
 
 /**
@@ -221,8 +241,12 @@ export class NodeSqliteEngine {
   readonly #batchTimeout: number;
   /** 已装好通知触发器、无需再查的系统表；写入口只有 {@link NodeSqliteEngine.#rememberWatched}。 */
   readonly #watchedTables = new Set<string>();
-  /** 当前批次累积的行变更，按「变更类型 + 表」分组。 */
-  readonly #pendingChanges = new Map<string, { type: SQLiteChangeType; tableName: string; rowIds: bigint[] }>();
+  /** 当前批次累积的、已提交的行变更。 */
+  readonly #pendingChanges: ChangeBatch = new Map();
+  /** 进行中的事务写下的行变更；提交后并入 {@link NodeSqliteEngine.#pendingChanges}，回滚则丢弃。 */
+  readonly #transactionChanges: ChangeBatch = new Map();
+  /** 正在跑的语句是不是 `ROLLBACK`，编译时由授权器报上来。 */
+  #isRollback = false;
   #batchTimer?: BatchTimer;
   #maxWaitTimer?: BatchTimer;
   #changesStatement?: StatementSync;
@@ -347,7 +371,7 @@ export class NodeSqliteEngine {
    * 而不必额外搬运 `-wal` / `-shm` 旁文件。
    *
    * 还攒在批次里的变更事件在这里**同步**发掉，与 `Oo1ClientBase.disconnect` 一致：
-   * 定时器随连接一起消失，不发就等于把最后一批写入的通知悄悄吞掉。
+   * 定时器随连接一起消失，不发就等于把最后一批写入的通知悄悄吞掉。未提交的事务随即回滚，它的变更不发。
    *
    * 重复调用是安全的。
    */
@@ -377,9 +401,10 @@ export class NodeSqliteEngine {
    */
   #initialize(cacheSizeKb: number): void {
     // 先装授权器再跑任何 SQL：初始化本身也走同一条边界，不给「初始化期间不设防」留窗口。
-    this.#db.setAuthorizer((actionCode, arg1) =>
-      isDenied(actionCode, arg1) ? constants.SQLITE_DENY : constants.SQLITE_OK
-    );
+    this.#db.setAuthorizer((actionCode, arg1) => {
+      if (actionCode === constants.SQLITE_TRANSACTION) this.#isRollback = arg1 === 'ROLLBACK';
+      return isDenied(actionCode, arg1) ? constants.SQLITE_DENY : constants.SQLITE_OK;
+    });
     this.#db.function(
       NOTIFY_FUNCTION_NAME,
       // directOnly:false 是关键——默认值会禁止在触发器体内调用本函数。
@@ -403,14 +428,18 @@ export class NodeSqliteEngine {
   }
 
   #runSingleStatement(sql: string, bindings: readonly SQLiteCompatibleType[]): SqliteData[] {
+    this.#isRollback = false;
     try {
       const statement = this.#db.prepare(sql);
       statement.setReturnArrays(true);
       statement.setReadBigInts(true);
       const rows = statement.all(...bindings.map(toSupportedValue)) as unknown as unknown[][];
       const columns = statement.columns().map(column => column.name);
+      this.#settleTransactionChanges(!this.#isRollback);
       return columns.length > 0 ? [{ columns, rows: rows.map(normalizeRow) }] : [];
     } catch (error) {
+      // 事务若随这次失败结束，只可能是被回滚了（`ON CONFLICT ROLLBACK`、磁盘满）
+      this.#settleTransactionChanges(false);
       throw this.#statementError(sql, error);
     }
   }
@@ -492,10 +521,29 @@ export class NodeSqliteEngine {
 
   #recordChange(type: SQLiteChangeType, tableName: string, rowId: bigint): void {
     if (this.#muted) return;
-    const key = `${type} ${tableName}`;
-    const pending = this.#pendingChanges.get(key);
-    if (pending) pending.rowIds.push(rowId);
-    else this.#pendingChanges.set(key, { type, tableName, rowIds: [rowId] });
+    if (this.#db.isTransaction) {
+      appendChange(this.#transactionChanges, type, tableName, [rowId]);
+      return;
+    }
+    appendChange(this.#pendingChanges, type, tableName, [rowId]);
+    this.#scheduleFlush();
+  }
+
+  /**
+   * 事务结束时处理它写下的变更；事务还开着就什么都不做。
+   *
+   * @remarks
+   * 提交之前派发，宿主转发给别的窗口之后，那边重查读到的是提交前的快照，而且不会再有第二次通知。
+   * 是提交还是回滚看语句的授权码，不看 SQL 文本。`ROLLBACK TO` 不结束事务，撤掉的行照样通知一次，回查不到即忽略。
+   *
+   * @param committed - 刚跑完的语句若结束了事务，是不是提交
+   */
+  #settleTransactionChanges(committed: boolean): void {
+    if (this.#transactionChanges.size === 0 || this.#db.isTransaction) return;
+    const changes = [...this.#transactionChanges.values()];
+    this.#transactionChanges.clear();
+    if (!committed) return;
+    for (const { type, tableName, rowIds } of changes) appendChange(this.#pendingChanges, type, tableName, rowIds);
     this.#scheduleFlush();
   }
 
@@ -503,13 +551,14 @@ export class NodeSqliteEngine {
    * 防抖 + 硬上限调度，与 `Oo1ClientBase.#schedule_batch_send` 同一套语义。
    *
    * @remarks
-   * 本方法是在**触发器体内**被调用的——此刻语句还在执行，事务还开着，行还没提交。
+   * 自动提交的写入是在**触发器体内**走到这里的——此刻语句还在执行，行还没提交；
+   * 显式事务则在提交之后才走到这里，见 {@link NodeSqliteEngine.#settleTransactionChanges}。
    * 早先在 `execute()` 末尾同步 flush，订阅者因此会在提交前就被叫醒去回查这些 rowid，
    * 回查请求排在写入之后，事件相对后续写入整体晚一拍；wasm 后端从来是把事件推到之后的
    * 宏任务里的，桌面端跟着做，同一份上层代码在两个后端上才会有同样的时序（AC#2）。
    *
    * `#batchTimer` 每来一个事件就重置（合并连续写入），`#maxWaitTimer` 只在批次首个事件时
-   * 启动一次且不再重置，保证持续写入下最多 {@link MAX_BATCH_WAIT_MS} 必定强制发一次。
+   * 启动一次且不再重置，保证持续提交下最多 {@link MAX_BATCH_WAIT_MS} 必定强制发一次。
    */
   #scheduleFlush(): void {
     if (this.#batchTimer) clearTimeout(this.#batchTimer);

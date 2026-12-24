@@ -27,6 +27,7 @@
     "audit:requirements:update": "node scripts/audit/requirements-consistency.mjs --update",
     "audit:suite-callsites": "node scripts/audit/working-tree-suite-callsites.mjs",
     "audit:table-name-resolver": "node scripts/audit/table-name-resolver.mjs",
+    "audit:token-expiry": "node scripts/audit/token-expiry.mjs",
     "audit:wa-sqlite": "node scripts/audit/wa-sqlite-integrity.mjs",
     "audit:workspace-patches": "node scripts/audit/workspace-patches.mjs",
     "build": "nx run-many -t build --tui=true",

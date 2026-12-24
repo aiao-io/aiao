@@ -44,4 +44,35 @@ describe('主线程 IndexedDB 上的独立连接（US-241）', () => {
     expect(await titles(first)).toEqual(['乙', '甲']);
     expect(await titles(second)).toEqual(['乙', '甲']);
   });
+
+  it('一条连接的写事务进行中，另一条的仓库读不等它、读到已提交的数据', async () => {
+    const dbName = `idb-${uuid().slice(0, 16)}`;
+    const writer = await open(dbName);
+    const reader = await open(dbName);
+    await insert(writer, '已提交');
+    const written = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const writing = writer.transaction(async executor => {
+      const entity = writer.rx.entityManager.createEntityRef(ConformanceNote, {
+        id: uuid(),
+        title: '未提交',
+        body: null
+      });
+      await executor.getRepository(ConformanceNote).create(entity);
+      written.resolve();
+      await release.promise;
+    });
+    await written.promise;
+
+    const repository = reader.getRepository(ConformanceNote);
+    try {
+      // 等写锁的读要退避到用尽才以 lock_timeout 失败，这里直接就有结果
+      expect((await repository.find(all)).map(row => row.title)).toEqual(['已提交']);
+      expect(await repository.count(all)).toBe(1);
+    } finally {
+      release.resolve();
+      await writing;
+    }
+    expect(await repository.count(all)).toBe(2);
+  });
 });
