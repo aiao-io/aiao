@@ -95,9 +95,10 @@ function waitForProjections(anonKey) {
         headers: { apikey: anonKey, authorization: `Bearer ${anonKey}` }
       });
       const body = await response.json();
-      return body?.code !== 'PGRST205' && body?.code !== 'PGRST202';
+      // 5xx：结构缓存还没加载成功（PostgREST 退避重试，间隔至多 32 秒），不能算就绪
+      return response.status < 500 && body?.code !== 'PGRST205' && body?.code !== 'PGRST202';
     },
-    { timeoutMs: 30_000, intervalMs: 250 }
+    { timeoutMs: 60_000, intervalMs: 250 }
   );
 }
 
