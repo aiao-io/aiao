@@ -108,22 +108,25 @@ test('AC#9 限流存储与 Worker 日志不含文件内容、内容密钥或举�
   await untilLimited(() => worker.get(`/api/files/${contentHash}`));
   await untilLimited(() => adminCall(request, 'forged-token', 'GET', '/accounts'));
 
-  // 先确认看的就是这几步留下的东西：日志有 Worker 自己写的报错与请求行，存储有三类计数
+  // 先确认看的就是这几步留下的东西：日志有 Worker 自己写的报错与请求行，存储有三类计数。
+  // 存储的检查都用 soft：哪一处不满足都继续往下扫，一次报出全部泄漏
   await expect.poll(workerLog).toContain('[p2p] file upload failed');
   expect(workerLog()).toContain(sourceUrl);
   const { columns, rows } = limiterStorage();
-  expect(columns).toEqual({ quota: ['id', 'window_start', 'count', 'weight'] });
+  expect.soft(columns).toEqual({ quota: ['id', 'window_start', 'count', 'weight'] });
   const ids = rows.map(entry => String(entry['id']));
-  expect(ids).toEqual(
-    expect.arrayContaining([
-      `fallback-upload:${userId}`,
-      `fallback-download-count:${userId}`,
-      `fallback-download-bytes:${userId}`,
-      expect.stringMatching(/^admin-failed-auth:/)
-    ])
-  );
+  expect
+    .soft(ids)
+    .toEqual(
+      expect.arrayContaining([
+        `fallback-upload:${userId}`,
+        `fallback-download-count:${userId}`,
+        `fallback-download-bytes:${userId}`,
+        expect.stringMatching(/^admin-failed-auth:/)
+      ])
+    );
 
-  // 每一行只有「scope + 账号或来源地址」与三个数字。不满足时继续往下扫，一次报出全部泄漏
+  // 每一行只有「scope + 账号或来源地址」与三个数字
   expect.soft(ids.filter(id => !QUOTA_ID.test(id))).toEqual([]);
   const counters = rows.flatMap(entry => [entry['window_start'], entry['count'], entry['weight']]);
   expect.soft(counters.filter(value => !Number.isInteger(value))).toEqual([]);
