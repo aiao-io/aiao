@@ -115,6 +115,11 @@ done
 `v0.0.31` 及之前的破坏性变化已在 CHANGELOG 对应版本声明，下一版从 `v0.0.31` 起算。
 
 `requirements/api-baseline/` 只记录导出名的增删，看不出签名与行为变化，要按区间内的改动逐包复核。
+
+已经知道要写进下一版发布说明的行为变化（随改动登记，不代表已经列全）：
+
+- `@aiao/rx-adapter-pglite`：适配器自己的 `saveMany()` 遇到重复主键时抛主键冲突、整批回滚，不再改写已有的行；同一批里 id 重复也报错，以前以最后一条为准。与 SQLite 适配器一致。`entityManager.saveMany()` 不受影响（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
+
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
 
 ## 包组合知识随发布更新（US-602）

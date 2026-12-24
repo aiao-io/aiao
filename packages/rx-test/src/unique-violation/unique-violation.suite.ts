@@ -221,6 +221,16 @@ export const runUniqueViolationSuite = ({ factory }: { readonly factory: UniqueV
         expectUniqueViolation(await rejectionOf(adapterSaveMany([item(), item(taken)])), fields);
         expect(await countRows(rx, UniqueViolationItem, {})).toBe(1);
       });
+
+      it('重复主键：原样抛出，不改写已有的那一行', async () => {
+        const { id, label } = await seed();
+        const duplicate = item();
+        Reflect.set(duplicate, 'id', id);
+
+        expectRawUniqueConflict(await rejectionOf(adapterSaveMany([item(), duplicate])), PRIMARY_KEY_CONFLICT);
+        expect(await countRows(rx, UniqueViolationItem, {})).toBe(1);
+        expect(await countRows(rx, UniqueViolationItem, { id, label })).toBe(1);
+      });
     });
 
     describe('原样抛出', () => {
