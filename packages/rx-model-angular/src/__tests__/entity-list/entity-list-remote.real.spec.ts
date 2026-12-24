@@ -188,6 +188,29 @@ describe('EntityList 服务端数据源（US-551）', () => {
     expect(tableOf(fixture).columns).toBe(columns);
   });
 
+  it('没有可以筛选的字段时不出筛选入口，其余工具照常（US-552）', async () => {
+    const { root, publish } = await render();
+    expect(button(root, '筛选')).toBeDefined();
+    await publish(patch({ filterFields: [] }));
+    expect(button(root, '筛选')).toBeUndefined();
+    expect(button(root, '刷新')).toBeDefined();
+  });
+
+  it('金额按各行币种显示并右对齐（US-552）', async () => {
+    const { fixture, publish } = await render();
+    await publish(
+      patch({
+        fields: [{ name: 'amount', displayName: '金额', type: PropertyType.number }],
+        records: [{ id: 'a', amount: 5, currency: 'JPY' }],
+        formatters: { amount: (value, record) => `${record['currency']} ${value}` },
+        align: { amount: 'right' }
+      })
+    );
+    const column = tableOf(fixture).columns.find(item => item['field'] === 'amount')!;
+    expect((column['fieldFormat'] as (record: unknown) => string)({ amount: 5, currency: 'JPY' })).toBe('JPY 5');
+    expect(column).toMatchObject({ style: { textAlign: 'right' }, headerStyle: { textAlign: 'right' } });
+  });
+
   it('打开详情返回 Promise 时，关闭后焦点回到原行；不返回时不动焦点', async () => {
     const { component, fixture, publish } = await render();
     const restore = vi.spyOn(queryTable(fixture), 'restoreRowFocus').mockImplementation(() => undefined);

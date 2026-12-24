@@ -672,6 +672,8 @@ export class EntityListComponent implements OnDestroy {
     );
   });
 
+  /** 数据源明确给出了空的筛选字段：没有能查的，不出筛选入口（US-552） */
+  readonly canFilter = computed(() => this.#source()?.filterFields?.length !== 0);
   readonly isFilterFlat = computed(() => !!this.#source()?.flatFilter);
 
   readonly createFormFieldConfigs = computed<FormFieldConfig[]>(() => {

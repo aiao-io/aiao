@@ -65,7 +65,7 @@ describe('独立模型数据源 US-550', () => {
     expect(display({ vtableMerge: true })).toBe('');
     expect(display({ amount: null })).toBe('');
     expect(display({ amount: 0 })).toBe('0');
-    expect(format).toHaveBeenCalledExactlyOnceWith(0);
+    expect(format).toHaveBeenCalledExactlyOnceWith(0, { amount: 0 });
     expect(label).toMatchObject({ _readonly: true });
   });
 });
@@ -125,6 +125,34 @@ describe('数据源的可选部分（US-551）', () => {
     const display = status.fieldFormat as (record: Record<string, unknown>) => string;
     expect(display({ status: 'on' })).toBe('正常');
     expect(display({ status: 'off' })).toBe('off');
+  });
+});
+
+describe('按行格式化与列对齐（US-552）', () => {
+  const formatters = {
+    amount: (value: unknown, record: Record<string, unknown>) =>
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: String(record['currency']) }).format(Number(value))
+  };
+
+  it('格式化拿得到整行：金额按各行的币种显示，单元格仍存原值', () => {
+    const [amount] = sourceListColumns({ ...example(), formatters });
+    const display = amount.fieldFormat as (record: Record<string, unknown>) => string;
+    expect(display({ amount: 1200, currency: 'JPY' })).toBe('¥1,200');
+    expect(display({ amount: 12, currency: 'USD' })).toBe('$12.00');
+    expect(amount.field).toBe('amount');
+  });
+
+  it('指定对齐的列表头与单元格一起对齐，其余列不变', () => {
+    const [amount, label] = sourceListColumns({ ...example(), align: { amount: 'right' } });
+    expect(amount).toMatchObject({ style: { textAlign: 'right' }, headerStyle: { textAlign: 'right' } });
+    expect(label).not.toHaveProperty('style');
+    expect(label).not.toHaveProperty('headerStyle');
+  });
+
+  it('只改对齐也会重建列', () => {
+    const source = { ...example(), align: { amount: 'right' as const } };
+    expect(sameSourceColumns(source, { ...source, records: [] })).toBe(true);
+    expect(sameSourceColumns(source, { ...source, align: undefined })).toBe(false);
   });
 });
 

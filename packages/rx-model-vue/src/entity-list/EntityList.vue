@@ -1317,7 +1317,9 @@ defineExpose({
           :value="viewState"
           @change="onViewSettingsChange"
         />
+        <!-- 数据源明确给出空的筛选字段时没有能查的，不出筛选入口（US-552） -->
         <Popover
+          v-if="listSource?.filterFields?.length !== 0"
           v-model:open="showFilterPopover"
           :modal="true"
         >

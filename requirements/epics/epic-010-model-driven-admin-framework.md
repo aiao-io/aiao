@@ -56,6 +56,7 @@ epic-001~006 按产品能力分组。本 Epic 是
 - [US-549 三端 Admin 外壳的菜单、锁屏、命令面板、偏好抽屉与设置控件换成 ui-sdk](../stories/domain/US-549-admin-shell-ui-sdk.md) (Medium)
 - [US-550 三端 EntityList 接入独立数据库的模型数据源](../stories/domain/US-550-entity-list-data-source.md) (High)
 - [US-551 三端 EntityList 的数据源支持服务端查询与分页](../stories/domain/US-551-entity-list-remote-source.md) (High)
+- [US-552 三端 EntityList 的数据源按整行格式化、指定列对齐，没有可筛字段时收起筛选](../stories/domain/US-552-entity-list-row-format.md) (Medium)
 
 ## 列表视图扩展
 

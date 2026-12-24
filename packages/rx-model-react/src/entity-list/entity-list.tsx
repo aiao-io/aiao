@@ -1276,21 +1276,23 @@ export function EntityList({
             </Button>
           )}
           <ListViewSettings fields={viewFields} value={activeViewState} onChange={onViewSettingsChange} />
-          {/* 筛选 popover 触发器 */}
-          <FilterPopover
-            open={showFilterPopover}
-            onOpenChange={setShowFilterPopover}
-            isQueryActive={isQueryActive}
-            filterRuleCount={filterQuery.rules.length}
-            fields={queryBuilderFields}
-            flat={!!dataSource?.flatFilter}
-            initialQuery={filterQuery}
-            pendingQueryValid={pendingQueryValid}
-            pendingErrorCount={pendingErrorCount}
-            onQueryChange={onQueryChange}
-            onValidationChange={onValidationChange}
-            onApply={applyFilter}
-          />
+          {/* 筛选 popover 触发器；数据源明确给出空的筛选字段时没有能查的，不出入口（US-552） */}
+          {dataSource?.filterFields?.length !== 0 && (
+            <FilterPopover
+              open={showFilterPopover}
+              onOpenChange={setShowFilterPopover}
+              isQueryActive={isQueryActive}
+              filterRuleCount={filterQuery.rules.length}
+              fields={queryBuilderFields}
+              flat={!!dataSource?.flatFilter}
+              initialQuery={filterQuery}
+              pendingQueryValid={pendingQueryValid}
+              pendingErrorCount={pendingErrorCount}
+              onQueryChange={onQueryChange}
+              onValidationChange={onValidationChange}
+              onApply={applyFilter}
+            />
+          )}
           {/* 快捷清除筛选：有筛选时工具栏一键还原 */}
           {isQueryActive && !isSelectMode && (
             <Button

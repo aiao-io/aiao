@@ -105,7 +105,9 @@ const source: EntityListDataSource = {
 - `loadMore()` runs at the end of the list while `hasMore` is true. The toolbar shows a loaded count until `hasMore` is false, then the total.
 - Sorting and grouping are hidden, because ordering only the fetched rows would look like ordering all of them.
 
-These options also work without `remote`. `error` appears above the table with a retry button, and `refresh` adds a refresh button for a complete projection. With `remote`, refresh repeats `load` with the current filter, and retry fetches the next page when rows are present. `filterFields` lists what can be filtered when that differs from the visible columns. `flatFilter` limits the query builder to conditions joined by AND, each field and operator used once, for servers that take named parameters. `operators` on a field limits its operators and sets the first one as the default.
+These options also work without `remote`. `error` appears above the table with a retry button, and `refresh` adds a refresh button for a complete projection. With `remote`, refresh repeats `load` with the current filter, and retry fetches the next page when rows are present. `filterFields` lists what can be filtered when that differs from the visible columns. An empty list hides the filter button. `flatFilter` limits the query builder to conditions joined by AND, each field and operator used once, for servers that take named parameters. `operators` on a field limits its operators and sets the first one as the default.
+
+`formatters` changes how a cell is displayed and receives the value and the whole record, so an amount can use the currency of its own row. The cell, filters and sorting keep the raw value. `align` sets the horizontal alignment of a column and its header, for example `{ amount: 'right' }`. Keep the formatter functions stable between snapshots, because a new function rebuilds the columns.
 
 Omit `view` when rows have no details. Return a promise from `view` that resolves when the details close, and the list moves focus back to that row.
 

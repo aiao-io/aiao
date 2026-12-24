@@ -165,6 +165,29 @@ describe('EntityList 服务端数据源（US-551）', () => {
     expect(table().columns).toBe(columns);
   });
 
+  it('没有可以筛选的字段时不出筛选入口，其余工具照常（US-552）', async () => {
+    const { wrapper, publish } = await renderList();
+    expect(buttonOf(wrapper, '筛选')).toBeDefined();
+    await publish(patch({ filterFields: [] }));
+    expect(buttonOf(wrapper, '筛选')).toBeUndefined();
+    expect(buttonOf(wrapper, '刷新')).toBeDefined();
+  });
+
+  it('金额按各行币种显示并右对齐（US-552）', async () => {
+    const { table, publish } = await renderList();
+    await publish(
+      patch({
+        fields: [{ name: 'amount', displayName: '金额', type: PropertyType.number }],
+        records: [{ id: 'a', amount: 5, currency: 'JPY' }],
+        formatters: { amount: (value, record) => `${record['currency']} ${value}` },
+        align: { amount: 'right' }
+      })
+    );
+    const column = table().columns.find(item => item.field === 'amount')!;
+    expect((column.fieldFormat as (record: unknown) => string)({ amount: 5, currency: 'JPY' })).toBe('JPY 5');
+    expect(column).toMatchObject({ style: { textAlign: 'right' }, headerStyle: { textAlign: 'right' } });
+  });
+
   it('打开详情返回 Promise 时，关闭后焦点回到原行；不返回时不动焦点', async () => {
     const closed = Promise.withResolvers<void>();
     const { wrapper, publish } = await renderList();
