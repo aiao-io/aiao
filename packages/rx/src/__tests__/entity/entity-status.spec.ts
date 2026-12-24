@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { AiaoRx } from '../../AiaoRx.js';
 import { EntityBase } from '../../entity/entity-base.js';
 import { EntityPatch, IEntityStatus } from '../../entity/entity-status.interface.js';
-import { EntityStatus } from '../../entity/entity-status.js';
+import { EntityStatus, silentChangeSeq } from '../../entity/entity-status.js';
 import { Entity } from '../../entity/entity.decorator.js';
 import type { EntityType } from '../../entity/entity.interface.js';
 import { setSafeObjectKey } from '../../entity/entity.utils.js';
@@ -909,34 +909,49 @@ describe('EntityStatus', () => {
       const updatedAt = new Date('2024-01-01');
       const createStatus = () =>
         getEntityStatus<typeof TestEntity>(new TestEntity({ id: uuid(), title: 'old', updatedAt }));
+      // 从没推送过的查询：任何一次静默改动都在它之后
+      const NEVER_PUSHED = 0;
       const row = (data: Record<string, unknown>) => data as Partial<InstanceType<typeof TestEntity>>;
 
       it('只认负载里出现、且被回填改过的字段；推进修订号之后清空', () => {
         const status = createStatus();
         const before = status.fingerprint;
-        expect(status.hasSilentChange({ title: 'new' })).toBe(false);
+        expect(status.hasSilentChange({ title: 'new' }, NEVER_PUSHED)).toBe(false);
 
         status.replace(row({ title: 'new', updatedAt: new Date(updatedAt) }));
 
         expect(status.fingerprint).toBe(before);
-        expect(status.hasSilentChange({ title: 'new' })).toBe(true);
-        expect(status.hasSilentChange({ completed: true })).toBe(false);
+        expect(status.hasSilentChange({ title: 'new' }, NEVER_PUSHED)).toBe(true);
+        expect(status.hasSilentChange({ completed: true }, NEVER_PUSHED)).toBe(false);
 
         status.markContentChanged();
-        expect(status.hasSilentChange({ title: 'new' })).toBe(false);
+        expect(status.hasSilentChange({ title: 'new' }, NEVER_PUSHED)).toBe(false);
+      });
+
+      it('只认推送之后的改动：推送之前写回的值，订阅者已经收到', () => {
+        const status = createStatus();
+        const beforeChange = silentChangeSeq();
+        status.replace(row({ title: 'new' }));
+        const afterChange = silentChangeSeq();
+
+        expect(status.hasSilentChange({ title: 'new' }, beforeChange)).toBe(true);
+        expect(status.hasSilentChange({ title: 'new' }, afterChange)).toBe(false);
+
+        status.replace(row({ title: 'newer' }));
+        expect(status.hasSilentChange({ title: 'newer' }, afterChange)).toBe(true);
       });
 
       it('写回同样的值不算改动', () => {
         const status = createStatus();
         status.replace(row({ title: 'old', updatedAt: new Date(updatedAt) }));
-        expect(status.hasSilentChange({ title: 'old' })).toBe(false);
+        expect(status.hasSilentChange({ title: 'old' }, NEVER_PUSHED)).toBe(false);
       });
 
       it('updatedAt 随回填变化时指纹已经不同，此前记下的一并失效', () => {
         const status = createStatus();
         status.replace(row({ title: 'new' }));
         status.replace(row({ title: 'newer', updatedAt: new Date('2024-01-02') }));
-        expect(status.hasSilentChange({ title: 'newer' })).toBe(false);
+        expect(status.hasSilentChange({ title: 'newer' }, NEVER_PUSHED)).toBe(false);
       });
 
       it('保留本地编辑的字段没有被写入，不算改动', () => {
@@ -949,7 +964,7 @@ describe('EntityStatus', () => {
         status.applyExternal(row({ title: 'remote' }));
 
         expect(entity.title).toBe('draft');
-        expect(status.hasSilentChange({ title: 'remote' })).toBe(false);
+        expect(status.hasSilentChange({ title: 'remote' }, NEVER_PUSHED)).toBe(false);
       });
     });
   });
