@@ -3,7 +3,7 @@ import type { WorkingTreeDiffEntry } from '@aiao/rx-plugin-working-tree';
 import { CollaborationError, demand, type DataRow, type Records, type SchemaManifest, type Value } from '../model.js';
 import { canonical, mergeRecords, rowAt } from '../records.js';
 import { schemaModel, systemFieldOf, uniqueValue, type EntityModel, type SchemaModel } from '../schema.js';
-import { entityText, fieldText } from './labels.js';
+import { entityText, fieldText, fieldTexts } from './labels.js';
 import { titleOf } from './records-view.js';
 import type { RecordChange, TeamDatabase, UniqueRule } from './team-database.js';
 import { tx } from './translate.js';
@@ -195,10 +195,6 @@ function usesOf(entity: EntityModel, entry: CarryEntry, now: DataRow | undefined
 /** 占用的文本形式：实体、约束的字段与归一后的取值。 */
 const occupied = (entity: EntityModel, rule: UniqueRule, values: readonly Value[]): string =>
   JSON.stringify([entity.entity, rule.fields, values.map(canonical)]);
-
-/** 几个字段的标签，已翻译。 */
-const fieldTexts = (schema: SchemaManifest, entity: string, fields: readonly string[]): string =>
-  fields.map(field => tx(fieldText(schema, entity, field))).join(tx('、'));
 
 /**
  * 写回起点时撞上了 {@link handoverRefusal} 判不出的唯一约束（含清单之外的字段）的说法。

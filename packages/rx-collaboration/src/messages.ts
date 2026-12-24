@@ -339,6 +339,7 @@ export const collaborationEnglish: Record<string, string> = {
   '推送没有完成：{v0}。修改仍保留在此设备，可以再推送一次':
     'Push did not finish: {v0}. Your changes are still on this device; you can push again',
   '拉取没有完成：{v0}。可以再拉取一次': 'Pull did not finish: {v0}. You can pull again',
+  '拉取没有完成：{v0}': 'Pull did not finish: {v0}',
   '拉取已停止：{v0}。修改都在此设备，仍可继续编辑与推送；在「我的修改」页的需要处理里修复本机副本':
     'Pull stopped: {v0}. Your changes are safe on this device and you can keep editing and pushing; repair the local copy under Needs attention on the My changes page',
   推送与拉取: 'Push and pull',
@@ -1308,6 +1309,8 @@ export const collaborationEnglish: Record<string, string> = {
     'Network interrupted: the request did not get through. You can retry once you are online',
   '操作没有完成：发生了未预期的错误，可以再试一次':
     'The operation did not finish because of an unexpected error. You can try again',
+  '有两条「{v0}」的「{v1}」重复，没有写进此设备，再试一次也没有用：先把其中一条改成别的取值（已经在主干里的，改好之后要合并到主干），再回来继续。此设备上的修改都还在':
+    'Two “{v0}” records have the same “{v1}”, so nothing was written to this device and trying again will not help: change one of them first (if they are already in main, merge the change into main), then come back. The changes on this device are all still here',
   '推送没有完成：已推送 {v0} 批，还剩 {v1} 批（{v2}）。修改都在此设备，联网后再点推送从剩下的批次继续':
     'Push not finished: {v0} batches pushed, {v1} remaining ({v2}). Your changes are safe on this device; push again once online to continue with the remaining batches',
   '推送没有完成：已推送 {v0} 批，还剩 {v1} 批（{v2}）。修改都在此设备，核对之后再推送一次':

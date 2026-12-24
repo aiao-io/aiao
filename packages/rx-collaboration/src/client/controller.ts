@@ -63,7 +63,7 @@ import { CommitHistory, type HistoryBranch, type HistoryView, type RemoteHistory
 import { clearConflictDrafts } from './conflict-plan.js';
 import { ContentCache } from './content-cache.js';
 import { clearWorkbenchStorage, workbenchDropper } from './device-copy.js';
-import { readableError } from './error-text.js';
+import { readableError, type ReadableError } from './error-text.js';
 import { personName } from './format.js';
 import { tokenDigest, type InvitationTicket } from './invitation-link.js';
 import { localCopyItem, type LocalCopyFacts } from './local-copy-item.js';
@@ -2197,9 +2197,8 @@ export class CollaborationController extends EventTarget {
     } else if (error instanceof CollaborationError && error.code === 'revoked') await this.lockTeam(true);
     else if (error instanceof CollaborationError && (error.code === 'forbidden' || error.code === 'locked'))
       await this.recheckAccess();
-    const readable = readableError(error);
-    this.notify(readable.message, 'error');
-    this.messageDetail = readable.raw ? { code: readable.code, raw: readable.raw } : null;
+    const readable = readableError(error, this.schema());
+    this.notifyFailure(readable.message, readable);
     this.changed();
   }
   /** 点常驻提示的「知道了」。 */
@@ -4327,15 +4326,17 @@ export class CollaborationController extends EventTarget {
     } catch (error) {
       if (error instanceof CollaborationError && error.code === 'cancelled') throw error;
       // 断网时读取源报的是请求没有送到（`unavailable`），不是网络错误：以浏览器此刻的网络状态为准（ADMIN-US-239 AC#2）
+      const readable = readableError(error, this.schema());
       const stopped = loadStopped(
         error,
+        readable.message,
         this.spaceLoad ?? { state: 'running', ...recorded, reason: null },
         !navigator.onLine
       );
       this.spaceLoadFailed = true;
       this.spaceLoad = stopped;
       // 提示条与载入页写同一个原因（同一套判定：存储写不下优先于断网）
-      this.notify(stopped.reason, 'error');
+      this.notifyFailure(stopped.reason, readable);
     } finally {
       clearInterval(follow);
       if (epoch === this.generation) {
@@ -4492,6 +4493,11 @@ export class CollaborationController extends EventTarget {
       type: 'found',
       item: localCopyItem({ subkind: 'mirror', cause, at: Date.now(), count: records.length })
     });
+  }
+  /** 提示失败的原因；原始消息只进折叠的技术详情（ADMIN-US-232）。 */
+  private notifyFailure(message: string, { code, raw }: ReadableError): void {
+    this.notify(message, 'error');
+    this.messageDetail = raw ? { code, raw } : null;
   }
   /**
    * 登记一处本机副本问题（ADMIN-US-236）：误写起遮罩并登记（遮罩已是误写时不重读）；需要重新载入的写明此设备上将保留的未推送修改
@@ -5245,11 +5251,13 @@ const offlineStopped = '网络中断：请求没有送到，联网后可以重�
 
 /**
  * 首次载入停下来时的状态：断网与下载停住按已暂停（写明原因，点重试续传）；本机存储写不下按失败，写明原因与下一步（释放此设备的存储
- * 空间后重试）；其余按失败，写明原因。已载入与总数保留停下时的值。原因一定有：载入页与提示条都写它。
+ * 空间后重试）；其余按失败，写明原因。已载入与总数保留停下时的值。原因一定有：载入页与提示条都写它，不写浏览器或数据库的原始消息。
+ * @param readable - 这个错误的可读说法（{@link readableError}）
  * @param offline - 停下时浏览器已离线：读取源这时报的是请求没有送到（`unavailable`），照样按断网暂停，原因写明网络中断
  */
 function loadStopped(
   error: unknown,
+  readable: string,
   last: SpaceLoadState,
   offline: boolean
 ): SpaceLoadState & { readonly reason: string } {
@@ -5261,14 +5269,9 @@ function loadStopped(
       reason: '此设备的存储空间不足，载入停在这里：释放此设备的存储空间后点「重试」，从已载入的版本继续'
     };
   if (offline) return { state: 'paused', ...kept, reason: offlineStopped };
-  const network =
-    (error instanceof CollaborationError && (error.code === 'network' || error.code === 'offline')) ||
-    isNetworkError(error);
-  return {
-    state: network ? 'paused' : 'failed',
-    ...kept,
-    reason: error instanceof Error ? error.message : '操作失败'
-  };
+  if (isNetworkError(error)) return { state: 'paused', ...kept, reason: offlineStopped };
+  const network = error instanceof CollaborationError && (error.code === 'network' || error.code === 'offline');
+  return { state: network ? 'paused' : 'failed', ...kept, reason: readable };
 }
 
 /** 本机存储写不下（浏览器的配额错误，或平台把它包了一层）。 */

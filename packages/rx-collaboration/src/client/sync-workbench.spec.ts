@@ -1,3 +1,4 @@
+import { AiaoRxUniqueViolationError } from '@aiao/rx';
 import type { CommitChangeUnitContent } from '@aiao/rx-plugin-working-tree';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskCommit } from '../commit.testing.js';
@@ -3485,6 +3486,19 @@ describe('本机副本需要修复（ADMIN-US-236）', () => {
     expect(workbench.state.lastResult?.message).toBe(
       '拉取没有完成：本机副本与云端对不上，需要重新载入。可以再拉取一次'
     );
+  });
+
+  it('拉取的内容里有两条记录在唯一字段上重复：写明是哪种记录的哪个字段、修改还在与下一步，不说可以再拉取一次（ADMIN-US-232）', async () => {
+    const { workbench, controller } = await entered(['a'], 1);
+    await vi.waitFor(() => expect(workbench.state.action).toBe('pull'));
+    controller.pullMain.mockRejectedValueOnce(
+      new AiaoRxUniqueViolationError('assets', 'Asset', 'name', new Error('duplicate key value'))
+    );
+    await workbench.state.pull();
+    const message = workbench.state.lastResult?.message;
+    expect(message).toMatch(/^拉取没有完成：有两条「.+」的「.+」重复，没有写进此设备，再试一次也没有用/);
+    expect(message).toMatch(/此设备上的修改都还在$/);
+    expect(message).not.toContain('duplicate key');
   });
 
   it('版本图损坏的就是当前分支：推送也停用并读出同一条原因，点了不推送；之后一次不拦分支的登记合并进来仍拦；切到别的分支推送不受它拦（AC#3 第三种）', async () => {

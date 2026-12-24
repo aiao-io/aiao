@@ -51,7 +51,7 @@ import {
 import { draftKey } from './conflict-plan.js';
 import { openConflictDialog } from './conflict-view.js';
 import { CollaborationController, updateFeature, type MergeLanding } from './controller.js';
-import { readableError } from './error-text.js';
+import { readableError, type ReadableError } from './error-text.js';
 import { personName, versionLabel, type VersionLabel } from './format.js';
 import {
   dismissedHints,
@@ -1723,7 +1723,12 @@ export class SyncWorkbench {
         : {
             command,
             kind: 'failure',
-            message: failureMessage(command, error, command === 'push' ? controller.uploadProgress : null),
+            message: failureMessage(
+              command,
+              readableError(error, controller.schema()),
+              reloadNeeded(error),
+              command === 'push' ? controller.uploadProgress : null
+            ),
             branchHead: null
           };
     } finally {
@@ -2679,10 +2684,10 @@ function uploadProgressOf(
  */
 function failureMessage(
   command: SyncCommand,
-  error: unknown,
-  progress: { readonly done: number; readonly total: number } | null = null
+  { code, message }: ReadableError,
+  reload: boolean,
+  progress: { readonly done: number; readonly total: number } | null
 ): string {
-  const { code, message } = readableError(error);
   const reason = tx(message);
   // 分批推送到一半停下（ADMIN-US-229 AC#7）：写明已推送几批、还剩几批，已上传的批次不重复上传。后面的版本里有云端收不下的内容（过长的字段是
   // `limit`，存不下的字符与过长的说明是 `invalid`）时与联网无关：再推送时先把剩下的放回待推送的清单
@@ -2696,10 +2701,13 @@ function failureMessage(
     );
   }
   // 本机拒绝导入（ADMIN-US-230 AC#7，ADMIN-US-236）：拉取停用到修复为止，不写「再拉取一次」；修改与推送不受影响
-  if (command === 'pull' && reloadNeeded(error))
+  if (command === 'pull' && reload)
     return tx('拉取已停止：{v0}。修改都在此设备，仍可继续编辑与推送；在「我的修改」页的需要处理里修复本机副本', {
       v0: reason
     });
+  // 要写进本机的内容里有重复：原因里已写明再试没有用与下一步
+  if (code === 'duplicate')
+    return command === 'pull' ? tx('拉取没有完成：{v0}', { v0: reason }) : tx('没有完成：{v0}', { v0: reason });
   if (command === 'pull') return tx('拉取没有完成：{v0}。可以再拉取一次', { v0: reason });
   if (command === 'check') return tx('检查更新没有完成：{v0}。可以再检查一次', { v0: reason });
   if (code === 'limit') return reason;

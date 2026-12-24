@@ -1,3 +1,4 @@
+import { AiaoRxUniqueViolationError } from '@aiao/rx';
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
@@ -3492,6 +3493,43 @@ describe('首次载入的进度页状态（ADMIN-US-239 步骤一）', () => {
       reason: '此设备的存储空间不足，载入停在这里：释放此设备的存储空间后点「重试」，从已载入的版本继续'
     });
     expect(controller.spaceLoadFailed).toBe(true);
+  });
+
+  it('没有料到的失败：载入页与提示条写可读的原因，浏览器或数据库的英文原文只进技术详情；网络异常按已暂停写网络中断', async () => {
+    const { controller, exchange } = await setup();
+    exchange.mockRejectedValueOnce(new Error('relation "x" does not exist'));
+    await enterOther(controller);
+    const reason = '操作没有完成：发生了未预期的错误，可以再试一次';
+    expect(controller.spaceLoad).toMatchObject({ state: 'failed', reason });
+    expect(controller).toMatchObject({
+      message: reason,
+      messageTone: 'error',
+      messageDetail: { code: 'unknown', raw: 'Error: relation "x" does not exist' }
+    });
+    exchange.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await controller.retrySpaceLoad();
+    expect(controller.spaceLoad).toMatchObject({
+      state: 'paused',
+      reason: '网络中断：请求没有送到，联网后可以重试'
+    });
+    expect(controller.messageDetail).toEqual({ code: 'network', raw: 'TypeError: Failed to fetch' });
+  });
+
+  it('主干里有两条记录在唯一字段上重复，首次载入写不进此设备：写明是哪种记录的哪个字段，不说可以再试一次', async () => {
+    const { controller, exchange } = await setup();
+    exchange.mockRejectedValueOnce(
+      new AiaoRxUniqueViolationError('assets', 'Asset', 'name', new Error('duplicate key value'))
+    );
+    await enterOther(controller);
+    expect(controller.spaceLoad).toMatchObject({
+      state: 'failed',
+      reason: expect.stringMatching(/^有两条「.+」的「.+」重复，没有写进此设备，再试一次也没有用/)
+    });
+    expect(controller.message).toBe(controller.spaceLoad?.reason);
+    expect(controller.messageDetail).toEqual({
+      code: 'duplicate',
+      raw: 'AiaoRxUniqueViolationError: duplicate key value'
+    });
   });
 
   it('提示条与载入页写同一个原因：本机存储写不下的同时浏览器已离线，两处都写存储空间不足（存储写不下优先于断网）', async () => {
