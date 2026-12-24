@@ -331,9 +331,13 @@ const crossProcessCases = (harness: SqliteBackupHarness, tools: ConcurrencyTools
 
     it("snapshots another process's committed WAL writes but not its open transaction (AC#16 / AC#19)", async () => {
       const dbName = uniqueDbName('backup-xp-src');
-      const source = open('persistent', dbName);
-      const adapter = await source.connect();
-      await seedNotes(source.entities);
+      const seeder = open('persistent', dbName);
+      await seeder.connect();
+      await seedNotes(seeder.entities);
+      // 写过的实例还有后台变更查询在排队，它们要拿写锁：等不到下面那笔不提交的事务放手，备份就一直排在后面。
+      // 关掉这个实例会等它们跑完。
+      await seeder.close();
+      const adapter = await open('persistent', dbName).connect();
 
       const other = createBackupAiaoRx(foreign(), dbName, PLAIN_ENTITIES, 'persistent');
       const otherAdapter = await other.connect();
