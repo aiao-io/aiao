@@ -106,7 +106,12 @@ rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `opfs-ahp://rx
 
 Worker 要由打包工具带进产物，写法见下面两节。它们从 0.0.32 起适用；以前手工复制到站点 `/assets/` 的 `pglite.browser.worker-*.js` 升级后可以删掉。
 
-Worker 起不来时，`connect()` 抛 `AiaoRxAdapterPGliteError`，`code` 是 `WORKER_START_FAILED`，`message` 写明是取不到 Worker 文件，还是 Worker 里报了错。排除原因后可以直接再次 `connect()`。
+Worker 起不来或打不开库时，`connect()` 抛 `AiaoRxAdapterPGliteError`，`code` 是 `WORKER_START_FAILED`。`message` 写明原因：取不到 Worker 文件、Worker 里报了错，或者打不开库，例如取不到 PGlite 的 `.wasm` 或数据文件。排除原因后可以直接再次 `connect()`。
+
+**同一个库只在一个标签页里打开。** 多个标签页打开同一个库时，由其中一页的 Worker 打开它，其他页经它读写，目前有两个问题：
+
+- 任何一页断开连接，或打开库的那一页关闭后，其余页不再收到数据变化，实时查询不再刷新，重新连接后才恢复。
+- 打开库的那一页断开或关闭后，由另一页接手，这时可能打不开库。各页的读写与 `connect()` 会报 `PGlite could not open the database` 和原因，接手的那一页断开后重新连接才恢复。
 
 #### Vite
 
@@ -158,6 +163,8 @@ Angular CLI 不处理 `node_modules` 里创建的 Worker，要由应用自己创
      "output": "/"
    }
    ```
+
+   实体声明了区间排他 `exclusions`，或索引写了 `method: 'gist'` 时，`glob` 里再加上 `btree_gist.tar.gz`，否则 `connect()` 建表时报 `extension "btree_gist" is not available`。PGlite 到 Worker 文件所在目录的**上一级**取它：Worker 在站点根目录时就是根目录，应用部署在子路径下时要另外放到上一级。
 
 `worker` 是函数，因为 PGlite 的 Worker 断开后不能再用：每次连接调用一次，每次都要返回新建的 Worker。断开连接或连接失败时由适配器结束它，应用不要自己调用 `terminate()`。其他打包工具不处理 `node_modules` 里的 Worker 时，用法相同。
 

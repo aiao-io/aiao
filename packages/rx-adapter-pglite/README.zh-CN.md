@@ -73,7 +73,7 @@ await rx.disconnect('pglite');
 - **Vite**：配置 `optimizeDeps.exclude: ['@aiao/rx-adapter-pglite']` 与 `worker.format: 'es'`。Vite 6 不写 `worker.format` 时生产构建会失败，不用 OPFS 也一样。
 - **Angular CLI**：由应用创建 Worker，经 `worker` 选项交给适配器。
 
-Worker 起不来时，`connect()` 抛 `AiaoRxAdapterPGliteError`，`code` 是 `WORKER_START_FAILED`。写法详见 [OPFS 模式](https://docs.aiao.io/docs/adapters/pglite#opfs-模式实验性)。
+Worker 起不来或打不开库时，`connect()` 抛 `AiaoRxAdapterPGliteError`，`code` 是 `WORKER_START_FAILED`。同一个库只在一个标签页里打开。写法与原因详见 [OPFS 模式](https://docs.aiao.io/docs/adapters/pglite#opfs-模式实验性)。
 
 ## 事务 API（C2 已落地第二步）
 

@@ -2,6 +2,7 @@
  * @fileoverview OPFS 模式：等 Worker 里的 PGlite 启动完成，启动不了就报错。
  */
 
+import type { Extension } from '@electric-sql/pglite';
 import { PGliteWorker, type PGliteWorkerOptions } from '@electric-sql/pglite/worker';
 import { AiaoRxAdapterPGliteError } from './pglite.utils.js';
 
@@ -20,11 +21,31 @@ const startError = (message: string | undefined): AiaoRxAdapterPGliteError =>
   );
 
 /**
+ * PGlite 连上后自己先发一个查询，读数组类型；这个扩展把它交给 `onQuery`。
+ *
+ * `PGliteWorker` 不等这个查询，也不接它的错误：库打不开时，页面上会多一条 `unhandledrejection`。
+ * 扩展的 `setup` 是连接之前唯一能拿到实例的地方，所以借它换掉发查询的方法。
+ */
+const tapFirstQuery = (onQuery: (query: Promise<void>) => void): Extension => ({
+  name: 'tap-first-query',
+  setup: async pg => {
+    const client = pg as PGliteWorker;
+    const initArrayTypes = client._initArrayTypes.bind(client);
+    client._initArrayTypes = options => {
+      const query = initArrayTypes(options);
+      onQuery(query);
+      return query;
+    };
+    return {};
+  }
+});
+
+/**
  * 在 Worker 里打开 PGlite，返回时库已经能用。
  *
  * @remarks
  * `PGliteWorker.create()` 只等 Worker 发来消息，脚本加载不了就一直等；加载失败只能从 Worker 的 `error` 事件得知。
- * 它也只等到握手完成，所以再查一次，确认库真的打开了。
+ * 它也只等到握手完成，所以再等第一个查询，确认库真的打开了。打开它的可能是另一个页面的 Worker，原因同样由这个查询带回来。
  *
  * @param worker - 刚创建、没有用过的 Worker；失败时在这里结束它
  * @param options - 发给 Worker 的选项，要能结构化克隆
@@ -39,9 +60,16 @@ export const openPGliteWorker = async (worker: Worker, options: PGliteWorkerOpti
     reportFailure(startError(event.message));
   };
   worker.addEventListener('error', onError);
-  const created: Promise<PGliteWorker> = PGliteWorker.create(worker, options);
+  let firstQuery: Promise<void> | undefined;
+  const created: Promise<PGliteWorker> = PGliteWorker.create(worker, {
+    ...options,
+    extensions: { ...options.extensions, tapFirstQuery: tapFirstQuery(query => (firstQuery = query)) }
+  });
   const opened = created.then(async runtime => {
-    await runtime.query('SELECT 1');
+    // 握手完成时这个查询已经发出
+    await firstQuery?.catch((error: Error) => {
+      throw startError(error.message);
+    });
     return runtime;
   });
 

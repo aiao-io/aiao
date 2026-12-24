@@ -1,20 +1,19 @@
 /**
  * OPFS 模式的 Worker 启动：取不到、抛错、库打不开都要报错，不能一直等；应用可以自己建 Worker。
  *
- * 跑在真实的 Chromium、Worker 与 OPFS 上，不用替身。一直等会让用例超时，所以时限收得比全局的短。
+ * 跑在真实的 Chromium、Worker 与 OPFS 上，不用替身。一直等会让用例超时；时限按 CI 的慢机器留，只有它全局时限的一半。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PGliteClient } from '../PGliteClient.js';
 import { AiaoRxAdapterPGliteError } from '../pglite.utils.js';
 
-const START_TIMEOUT = 20_000;
+const START_TIMEOUT = 60_000;
+
+const blobUrl = (content: string, type: string): string => URL.createObjectURL(new Blob([content], { type }));
 
 /** 由一段内容生成的模块 Worker；`type` 不是 JavaScript 时浏览器拒绝加载 */
-const blobWorker = (content: string, type: string): Worker => {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  return new Worker(url, { type: 'module' });
-};
+const blobWorker = (content: string, type: string): Worker => new Worker(blobUrl(content, type), { type: 'module' });
 
 const packagedWorker = (): Worker =>
   new Worker(new URL('../pglite.browser.worker.ts', import.meta.url), { type: 'module' });
@@ -84,6 +83,57 @@ describe('PGliteClient OPFS Worker 启动', { timeout: START_TIMEOUT }, () => {
       .catch((e: unknown) => e);
 
     expect(error).toSatisfy(isWorkerStartError);
+  });
+
+  it.each(['pglite.wasm', 'initdb.wasm', 'pglite.data'])(
+    '只有 %s 取不到：报出原因，不一直等；取得到之后重试成功',
+    async asset => {
+      globalThis.Worker = class extends OriginalWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          // Worker 收到选项才开始取文件，那时 `fetch` 已经换好
+          const script = `
+          import ${JSON.stringify(String(url))};
+          const { fetch } = self;
+          self.fetch = (input, init) =>
+            String(input).includes('/${asset}')
+              ? Promise.resolve(new Response(null, { status: 404 }))
+              : fetch(input, init);`;
+          super(blobUrl(script, 'text/javascript'), options);
+        }
+      };
+      const client = new PGliteClient();
+      const options = { dataDir: uniqueDataDir('asset-404') };
+
+      const error = await client.init('worker-asset-404', options).catch((e: unknown) => e);
+
+      expect(error).toSatisfy(isWorkerStartError);
+      expect((error as Error).message).toMatch(/could not open the database/);
+
+      globalThis.Worker = OriginalWorker;
+      await client.init('worker-asset-404', options);
+      await client.disconnect();
+    }
+  );
+
+  it('接手的 Worker 打不开库：两边的调用都报出原因；它断开之后能重新连上', async () => {
+    const dataDir = uniqueDataDir('takeover');
+    const options = { dataDir, worker: packagedWorker };
+    const leader = new PGliteClient();
+    const successor = new PGliteClient();
+    await leader.init('takeover-leader', options);
+    // 这时经 leader 的 Worker 读写，用不到坏的 loadDataDir；等自己接手时才用它开库
+    await successor.init('takeover-successor', { ...options, loadDataDir: new Blob(['not a tarball']) });
+    await leader.disconnect();
+
+    // 换主的一瞬间，PGlite 先报「Leader changed」
+    await vi.waitFor(() => expect(successor.exec('SELECT 1')).rejects.toThrow(/could not open the database/), {
+      timeout: START_TIMEOUT / 2
+    });
+    await expect(leader.init('takeover-leader', options)).rejects.toSatisfy(isWorkerStartError);
+
+    await successor.disconnect();
+    await leader.init('takeover-leader', options);
+    await leader.disconnect();
   });
 
   it('启动失败之后重试成功；断开时结束 Worker，重连后读回写入的行', async () => {

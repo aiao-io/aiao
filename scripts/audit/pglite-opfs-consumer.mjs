@@ -5,7 +5,7 @@
  * 工作区里的应用经 tsconfig paths 直接吃源码，看不出产物里的 Worker 地址对不对，所以要在外面查。
  *
  * 每种模式在 Chromium 里走一遍：
- * 1. Worker 地址返回 404 时 `connect()` 报 `WORKER_START_FAILED`；地址恢复后同一个实例重试成功；
+ * 1. 取不到 Worker 或 PGlite 的 WASM 时 `connect()` 报 `WORKER_START_FAILED`；恢复后同一个实例重试成功；
  * 2. 写一行，断开重连后读回来，刷新页面后再读回来；
  * 3. 应用自己传 Worker（Worker 文件只有一行 `import '@aiao/rx-adapter-pglite/worker'`）同样能写能读。
  *
@@ -23,7 +23,8 @@ import { build, createServer, preview } from 'vite';
 
 const workspaceRoot = process.cwd();
 const ADAPTER = '@aiao/rx-adapter-pglite';
-const WORKER_REQUEST = /\/pglite\.browser\.worker[^/]*\.js/;
+/** 各自单独返回 404 的文件；Vite 生产构建会在文件名里加哈希 */
+const REQUIRED_FILES = [/\/pglite\.browser\.worker[^/]*\.js/, /\/pglite[^/]*\.wasm/, /\/initdb[^/]*\.wasm/];
 /** `page.evaluate` 自己没有时限：`connect()` 若又一直等待，靠它让检查失败，不拖到整个 job 超时。 */
 const CALL_TIMEOUT = 60_000;
 
@@ -129,12 +130,14 @@ const verify = async (browser, mode, origin) => {
       ]);
     const visit = url => page.goto(url).then(() => page.waitForFunction(() => globalThis.consumer !== undefined));
 
-    await context.route(WORKER_REQUEST, route => route.fulfill({ status: 404, body: 'Not Found' }));
     await visit(origin);
-    const failure = await call('connect');
-    assert.equal(failure.code, 'WORKER_START_FAILED', `${mode}: Worker 404 时的结果是 ${JSON.stringify(failure)}`);
-    await context.unroute(WORKER_REQUEST);
-    assert.equal(await call('connect'), 'connected', `${mode}: Worker 恢复后重试没有连上`);
+    for (const file of REQUIRED_FILES) {
+      await context.route(file, route => route.fulfill({ status: 404, body: 'Not Found' }));
+      const failure = await call('connect');
+      assert.equal(failure.code, 'WORKER_START_FAILED', `${mode}: ${file} 404 时的结果是 ${JSON.stringify(failure)}`);
+      await context.unroute(file);
+    }
+    assert.equal(await call('connect'), 'connected', `${mode}: 文件恢复后重试没有连上`);
 
     for (const url of [origin, `${origin}?own-worker`]) {
       await visit(url);

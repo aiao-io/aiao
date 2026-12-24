@@ -106,7 +106,12 @@ The prefix is `opfs-ahp://`. PGlite then runs in a Worker. This mode does not su
 
 Your bundler has to include the Worker in its output; the next two sections show how. They apply from 0.0.32 on. If you copied `pglite.browser.worker-*.js` to the `/assets/` directory of your site for an earlier version, you can delete it after upgrading.
 
-If the Worker cannot start, `connect()` throws an `AiaoRxAdapterPGliteError` with code `WORKER_START_FAILED`. Its `message` says whether the Worker file could not be fetched or the Worker itself reported an error. Once the cause is fixed, call `connect()` again.
+If the Worker cannot start or cannot open the database, `connect()` throws an `AiaoRxAdapterPGliteError` with code `WORKER_START_FAILED`. Its `message` gives the reason: the Worker file could not be fetched, the Worker reported an error, or the database could not be opened, for example because a PGlite `.wasm` or data file could not be fetched. Once the cause is fixed, call `connect()` again.
+
+**Open a database in only one tab.** When several tabs open the same database, the Worker of one tab opens it and the other tabs read and write through that Worker. This currently has two problems:
+
+- After any tab disconnects, or the tab that opened the database is closed, the remaining tabs no longer receive data changes and their live queries stop updating until they reconnect.
+- When the tab that opened the database disconnects or is closed, another tab takes over, and it may fail to open the database. Reads, writes and `connect()` in every tab then report `PGlite could not open the database` with the reason, until the tab that took over disconnects and reconnects.
 
 #### Vite
 
@@ -158,6 +163,8 @@ Angular CLI does not process Workers created inside `node_modules`, so your appl
      "output": "/"
    }
    ```
+
+   If an entity declares `exclusions`, or an index sets `method: 'gist'`, add `btree_gist.tar.gz` to the `glob`. Without it, `connect()` fails while creating tables with `extension "btree_gist" is not available`. PGlite loads this file from the **parent** of the directory that contains the Worker file. For a Worker at the site root that is the root itself; if your application is deployed under a subpath, put the file one level up.
 
 `worker` is a function because a PGlite Worker cannot be used again after disconnecting. It is called once per connection and must return a new Worker each time. The adapter terminates the Worker when you disconnect or when connecting fails, so do not call `terminate()` yourself. Use the same approach with any other bundler that does not process Workers inside `node_modules`.
 
