@@ -47,6 +47,8 @@ try {
 
 The transaction is committed at that point, but it is not in IndexedDB yet, so a reload loses it. Do not save again: once there is space, the next read or write on the same database, or disconnecting, writes it to IndexedDB.
 
+The same applies when switching branches, merging, undoing or redoing throws this error: the operation has taken effect, so do not repeat it. To check only for this case, use `isDurabilityLostError(error)` exported by `@aiao/rx`.
+
 Until there is space, later reads and writes on this database do not run. They throw an `AiaoRxAdapterPGliteError` whose `code` is `STORAGE_NOT_WRITABLE`. A save that fails this way is not in the database, so repeat it after freeing up space.
 
 If write speed matters more and you can accept losing the last few writes, turn on `relaxedDurability` explicitly:

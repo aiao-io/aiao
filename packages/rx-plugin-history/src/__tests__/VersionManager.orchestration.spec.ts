@@ -19,6 +19,7 @@ import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { ChangeInTableSet } from '../table-set-scope.js';
 import { VersionManager } from '../VersionManager.js';
+import { durabilityLost } from './fixtures/durability-lost.js';
 import { Post, User } from './fixtures/test-entities.js';
 import { createSwitchBranchStub, createTransactionExecutorStub } from './fixtures/transaction-executor-stub.js';
 
@@ -414,6 +415,18 @@ describe('VersionManager 对协作模块的编排契约', () => {
     expect(doubles.history.refreshChildForks).toHaveBeenCalledTimes(2);
   });
 
+  it('建、删分支已提交、只是没落盘：照样重查分叉点', async () => {
+    const harness = createHarness();
+    const lost = durabilityLost();
+    doubles.delegates.createBranch.mockRejectedValueOnce(lost);
+    doubles.delegates.removeBranch.mockRejectedValueOnce(lost);
+
+    await expect(harness.manager.createBranch('feature')).rejects.toBe(lost);
+    await expect(harness.manager.removeBranch('obsolete')).rejects.toBe(lost);
+
+    expect(doubles.history.refreshChildForks).toHaveBeenCalledTimes(2);
+  });
+
   it('does not refresh child forks when the branch operation fails', async () => {
     const harness = createHarness();
     doubles.delegates.removeBranch.mockRejectedValueOnce(new Error('has child branches'));
@@ -493,6 +506,41 @@ describe('VersionManager 对协作模块的编排契约', () => {
     expect(harness.dispatchEvent.mock.calls.map(([event]) => event.type)).not.toContain('SWITCH_BRANCH_ROLLBACK');
   });
 
+  it('切换已提交、只是没落盘：照常记账并派 COMMIT，错误原样交给调用方', async () => {
+    const harness = createHarness();
+    const currentBranch = { id: 'main' } as AiaoRxBranch;
+    vi.spyOn(harness.manager, 'getCurrentBranch').mockResolvedValue(currentBranch);
+    harness.localBranchRepository.find.mockResolvedValue([currentBranch]);
+    doubles.delegates.switchBranchActions.mockResolvedValue({
+      inserts: new Map(),
+      updates: new Map(),
+      deletes: new Map()
+    });
+    const lost = durabilityLost();
+    harness.localAdapter.switchBranch.mockRejectedValueOnce(lost);
+
+    await expect(harness.manager.switchBranch('feature')).rejects.toBe(lost);
+
+    expect(doubles.history.clearRedoStack).toHaveBeenCalledOnce();
+    expect(doubles.history.setUndoBranch).toHaveBeenCalledWith('feature');
+    expect(harness.dispatchEvent.mock.calls.map(([event]) => event.type)).toEqual([
+      'SWITCH_BRANCH_BEGIN',
+      'SWITCH_BRANCH_COMMIT'
+    ]);
+  });
+
+  it('切换开始之前的读报没落盘：分支没切，仍派 ROLLBACK', async () => {
+    const harness = createHarness();
+    vi.spyOn(harness.manager, 'getCurrentBranch').mockResolvedValue({ id: 'main' } as AiaoRxBranch);
+    const lost = durabilityLost();
+    doubles.delegates.switchBranchActions.mockRejectedValueOnce(lost);
+
+    await expect(harness.manager.switchBranch('feature')).rejects.toBe(lost);
+
+    expect(doubles.history.setUndoBranch).not.toHaveBeenCalled();
+    expect(harness.dispatchEvent.mock.calls.at(-1)?.[0].type).toBe('SWITCH_BRANCH_ROLLBACK');
+  });
+
   it.each(['tableSet', 'branch'] as const)('计算增量期间 %s 改变时，拒绝旧计划', async changed => {
     const harness = createHarness();
     const currentBranch = { id: 'main' } as AiaoRxBranch;
@@ -560,6 +608,7 @@ describe('VersionManager 对协作模块的编排契约', () => {
       'feature',
       'main',
       { strategy: 'squash' },
+      expect.any(Function),
       expect.any(Function)
     );
     const inTableSet = doubles.delegates.mergeBranch.mock.calls[0][4] as (namespace: string, entity: string) => boolean;
@@ -581,6 +630,64 @@ describe('VersionManager 对协作模块的编排契约', () => {
 
     const failureTypes = harness.dispatchEvent.mock.calls.slice(-1).map(([event]) => event.type);
     expect(failureTypes).toContain('MERGE_BRANCH_FAILED');
+  });
+
+  it('合并已提交、只是没落盘：照常清空历史并派 COMMIT，错误原样交给调用方', async () => {
+    const harness = createHarness();
+    vi.spyOn(harness.manager, 'getCurrentBranch').mockResolvedValue({ id: 'main' } as AiaoRxBranch);
+    const lost = durabilityLost();
+    doubles.delegates.mergeBranch.mockImplementationOnce(async (...args) => {
+      (args[5] as () => void)();
+      throw lost;
+    });
+
+    await expect(harness.manager.mergeBranch('feature')).rejects.toBe(lost);
+
+    expect(doubles.history.clearUndoHistory).toHaveBeenCalledOnce();
+    expect(doubles.history.refreshChildForks).toHaveBeenCalledOnce();
+    expect(harness.dispatchEvent.mock.calls.map(([event]) => event.type)).toEqual([
+      'MERGE_BRANCH_BEGIN',
+      'MERGE_BRANCH_COMMIT'
+    ]);
+  });
+
+  it.each([
+    ['合并成功', false],
+    ['合并没落盘', true]
+  ] as const)('%s，COMMIT 的监听器抛错：不再补派 FAILED', async (_title, isLost) => {
+    const harness = createHarness();
+    vi.spyOn(harness.manager, 'getCurrentBranch').mockResolvedValue({ id: 'main' } as AiaoRxBranch);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const lost = durabilityLost();
+    const listenerError = new Error('listener failed');
+    doubles.delegates.mergeBranch.mockImplementationOnce(async (...args) => {
+      (args[5] as () => void)();
+      if (isLost) throw lost;
+      return { merged: 1 };
+    });
+    harness.dispatchEvent.mockImplementation(event => {
+      if (event.type === 'MERGE_BRANCH_COMMIT') throw listenerError;
+      return true;
+    });
+
+    await expect(harness.manager.mergeBranch('feature')).rejects.toBe(isLost ? lost : listenerError);
+
+    expect(harness.dispatchEvent.mock.calls.map(([event]) => event.type)).toEqual([
+      'MERGE_BRANCH_BEGIN',
+      'MERGE_BRANCH_COMMIT'
+    ]);
+  });
+
+  it('合并写入之前的读报没落盘：什么也没合，仍派 FAILED', async () => {
+    const harness = createHarness();
+    vi.spyOn(harness.manager, 'getCurrentBranch').mockResolvedValue({ id: 'main' } as AiaoRxBranch);
+    const lost = durabilityLost();
+    doubles.delegates.mergeBranch.mockRejectedValueOnce(lost);
+
+    await expect(harness.manager.mergeBranch('feature')).rejects.toBe(lost);
+
+    expect(doubles.history.clearUndoHistory).not.toHaveBeenCalled();
+    expect(harness.dispatchEvent.mock.calls.at(-1)?.[0].type).toBe('MERGE_BRANCH_FAILED');
   });
 
   it('rejects merge when the active branch lookup yields no branch', async () => {

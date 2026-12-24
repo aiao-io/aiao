@@ -34,6 +34,7 @@ import {
   MAIN_BRANCH_ID,
   orderExclusionUpdates,
   ordersWritesForExclusion,
+  settleCommitted,
   TransactionFun,
   WorktreeTableSet
 } from '@aiao/rx';
@@ -98,7 +99,6 @@ import { check_entity_constraints_pglite } from './table/check-entity-constraint
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
-import { settleCommitted } from './transaction/durability.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
 import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
