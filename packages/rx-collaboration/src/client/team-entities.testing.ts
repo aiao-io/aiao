@@ -132,11 +132,13 @@ export const assetEntities: readonly EntityType[] = [AssetCategory, Asset, Asset
  *
  * @param properties - 加的字段
  * @param relations - 加的关联
+ * @param indexes - 资产上的索引
  * @returns 注册清单，顺序与 {@link assetEntities} 相同
  */
 export function assetEntitiesWith(
   properties: EntityMetadataOptions['properties'] = [],
-  relations: EntityMetadataOptions['relations'] = []
+  relations: EntityMetadataOptions['relations'] = [],
+  indexes: EntityMetadataOptions['indexes'] = []
 ): readonly EntityType[] {
   const asset = getEntityMetadata(Asset);
   @Entity({
@@ -145,7 +147,8 @@ export function assetEntitiesWith(
     tableName: asset.tableName,
     displayName: asset.displayName,
     properties: [...asset.properties, ...properties],
-    relations: [...asset.relations, ...relations]
+    relations: [...asset.relations, ...relations],
+    indexes
   } as EntityMetadataOptions)
   class NextAsset extends EntityBase {}
   return [AssetCategory, NextAsset, AssetEvent];

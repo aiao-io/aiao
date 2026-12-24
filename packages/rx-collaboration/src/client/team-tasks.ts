@@ -3787,7 +3787,7 @@ async function reopening(
   if (kind !== 'refused') return { kind, entries: [], current: {} };
   const entries = await unconfirmedEntries(database, entry);
   const current = await readCurrent(database, schema, entries);
-  const refusal = handoverRefusal(schema, entries, current);
+  const refusal = handoverRefusal(schema, entries, current, entity => database.uniqueRules(entity));
   if (refusal) throw new CollaborationError('limit', refusal);
   return { kind, entries, current };
 }

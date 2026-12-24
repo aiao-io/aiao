@@ -1416,7 +1416,8 @@ export class SyncWorkbench {
 
   /**
    * 推送并送审的推送那一步（ADMIN-US-229 的同一轮推送，计一轮）：成功交回这一轮云端确认的分支头（送审的 `expectedSource`）；捕获位
-   * 过期交回 `again`，重读清单之后再确认；推送没有完成（失败或被停用原因拦下）停在原地，不发送审，原因写在这一轮的结果提示里。
+   * 过期交回 `again`，重读清单之后再确认；推送没有完成（失败或被停用原因拦下）停在原地，不发送审，原因写在这一轮的结果提示里；修改互相
+   * 抵消、没有要推送的内容时同样不发送审，另给一条提示。
    */
   async #pushFirst(
     controller: CollaborationController,
@@ -1428,7 +1429,12 @@ export class SyncWorkbench {
     if (await this.#pushRound(controller, database, rows.length, pushSummary(rows), captured))
       return { kind: 'again', notice: tx('修改在确认之后有变化，已按最新的修改重读，请再确认一次') };
     const result = this.#lastResult;
-    return this.#round > round && result?.kind === 'success' && result.branchHead ? result.branchHead : submitStopped;
+    if (this.#round === round || result?.kind !== 'success') return submitStopped;
+    if (result.branchHead) return result.branchHead;
+    // 没有要推送的内容：成功的推送不弹结果提示，对话框也已经关上，不写明就像已经送审了
+    controller.notify(tx('没有送审：{v0}', { v0: result.message }), 'warning');
+    controller.changed();
+    return submitStopped;
   }
 
   /**

@@ -30,6 +30,7 @@ import type {
   TeamSearchStatus,
   TeamWorkingTree,
   TreeStatus,
+  UniqueRule,
   WriteExpectation
 } from './team-database.js';
 import type { ExchangeDownload, RemoteTask } from './team-tasks.js';
@@ -251,6 +252,10 @@ export class MemoryTeamDatabase implements TeamDatabase {
     this.log.push(`remove:${branchId}`);
   }
   /** 当前分支上这些记录此刻的取值：桩不建模业务表，记录由根到头的提交单元与工作树条目依次推出。 */
+  /** 业务数据不建模，也就没有唯一约束。 */
+  uniqueRules(): readonly UniqueRule[] {
+    return [];
+  }
   async readRecords(entity: string, ids: readonly string[], fields: readonly string[]): Promise<Records> {
     const rows = this.rows();
     const found: Records = {};
