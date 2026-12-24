@@ -316,6 +316,122 @@ describe('非对称签名密钥（JWKS）的本地验签（AC#1、AC#4）', () =
     await Promise.all([verifier.verify(access), verifier.verify(access), verifier.verify(access)]);
     expect(fetch.calls).toBe(1);
   });
+  describe('公钥缓存的有效期', () => {
+    const minute = 60_000;
+    /** 发布一把公钥的 JWKS 端点：可换掉公布的内容、可让它回 503、可拨动时钟。 */
+    const endpoint = async (options: { jwksMaxAgeMs?: number } = {}) => {
+      const ec = await ecKeys();
+      const state = { clock: now, keys: [await jwk(ec.publicKey, 'ec-1', 'ES256')], down: false };
+      const fetch = countingFetch(() =>
+        state.down ? new Response('unavailable', { status: 503 }) : new Response(JSON.stringify({ keys: state.keys }))
+      );
+      const verifier = createSupabaseJwtVerifier({ rules, now: () => state.clock, fetch, ...options });
+      const access = await signedBy(es256(ec.privateKey), { alg: 'ES256', kid: 'ec-1' }, { exp: now / 1000 + 86_400 });
+      return { state, fetch, access, verify: () => codeOf(() => verifier.verify(access)) };
+    };
+
+    it('默认 10 分钟：期内零网络调用，到期后重新取一次并重新计时', async () => {
+      const { state, fetch, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.clock += 10 * minute - 1;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(1);
+      state.clock += 1;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+      state.clock += 10 * minute - 1;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+    });
+    it('公钥从公布列表里撤下后，缓存到期即不再用它验签', async () => {
+      const { state, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.keys = [await jwk((await ecKeys()).publicKey, 'ec-2', 'ES256')];
+      state.clock += 10 * minute;
+      expect(await verify()).toBe('unavailable');
+    });
+    it('到期时取不到 JWKS：再沿用一个有效期，期间按 5 秒冷却重试，端点恢复后换上新取的公钥', async () => {
+      const { state, fetch, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.down = true;
+      state.clock += 10 * minute;
+      for (let i = 0; i < 3; i++) expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+      state.clock += 5_000;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(3);
+      state.down = false;
+      state.keys = [];
+      state.clock += 5_000;
+      expect(await verify()).toBe('unavailable');
+      expect(fetch.calls).toBe(4);
+    });
+    it('一直取不到时最多沿用到两个有效期，之后按验签不可用拒绝，端点恢复后照常通过', async () => {
+      const { state, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.down = true;
+      state.clock += 20 * minute - 1;
+      expect(await verify()).toBe('none');
+      state.clock += 1;
+      expect(await verify()).toBe('unavailable');
+      state.down = false;
+      state.clock += 5_000;
+      expect(await verify()).toBe('none');
+    });
+    it('到期后的并发校验只取一次 JWKS，取成功与取失败都一样', async () => {
+      const { state, fetch, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.clock += 10 * minute;
+      expect(await Promise.all([verify(), verify(), verify()])).toEqual(['none', 'none', 'none']);
+      expect(fetch.calls).toBe(2);
+      state.down = true;
+      state.clock += 10 * minute;
+      expect(await Promise.all([verify(), verify(), verify()])).toEqual(['none', 'none', 'none']);
+      expect(fetch.calls).toBe(3);
+    });
+    it('时钟往回拨时按到期处理：重新取一次，撤下的公钥不会因此一直可用', async () => {
+      const { state, fetch, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.clock -= 60 * minute;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+    });
+    it('取失败后时钟往回拨，不会一直停在冷却里', async () => {
+      const { state, fetch, verify } = await endpoint();
+      state.down = true;
+      expect(await verify()).toBe('unavailable');
+      state.down = false;
+      state.clock -= 60 * minute;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+    });
+    it('公布的公钥里有一把导入不了时跳过它，其余照常使用', async () => {
+      const { state, fetch, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.keys = [{ ...state.keys[0], kid: 'broken', x: 'AA' }, ...state.keys];
+      state.clock += 10 * minute;
+      expect(await verify()).toBe('none');
+      state.clock += 10 * minute;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(3);
+    });
+    it('有效期可配置，沿用的上限随它变化', async () => {
+      const { state, fetch, verify } = await endpoint({ jwksMaxAgeMs: minute });
+      expect(await verify()).toBe('none');
+      state.clock += minute;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+      state.down = true;
+      state.clock += 2 * minute;
+      expect(await verify()).toBe('unavailable');
+    });
+    it('有效期不是正的有限数时创建即失败', () => {
+      for (const jwksMaxAgeMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY])
+        expect(syncCodeOf(() => createSupabaseJwtVerifier({ rules, jwksMaxAgeMs }))).toBe('configuration:undefined');
+    });
+  });
   it('取 JWKS 失败（非 2xx）按验签不可用处理，不放行也不改用别的签名方式', async () => {
     const ec = await ecKeys();
     const verifier = createSupabaseJwtVerifier({

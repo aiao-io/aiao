@@ -35,7 +35,7 @@ export interface SupabaseJwtErrorOptions {
 export class SupabaseJwtError extends Error {
   /** 错误分类，见 {@link SupabaseJwtErrorCode}。 */
   readonly code: SupabaseJwtErrorCode;
-  /** 配置错误的原因；其余分类为 `undefined`。 */
+  /** 校验规则不合规的原因；其余分类，以及 `jwksMaxAgeMs` 不合规（见错误消息）时为 `undefined`。 */
   readonly reason: SupabaseJwtConfigurationReason | undefined;
   /** 配置错误涉及的环境变量名（只在 {@link supabaseJwtRulesFromEnv} 读取环境时给出）。 */
   readonly variables: readonly string[];
