@@ -109,6 +109,10 @@ auditArchiveCronSql({
 
 归档函数 `archive_audit(p_older_than interval, p_keep_latest integer, p_batch integer)` 只给迁移所有者；调用方反复调用直到返回值小于 `p_batch`，pg_cron 调度每次只移一批。
 
+投影是 `security_barrier` 视图：热表与归档表先在子查询里合并，作用域在外层判定一次，可能泄露内容的筛选条件只在读者可读的行上求值；键列的等值筛选与序号列的范围筛选照样走两张表的索引。
+
+**从 0.0.31 升级：** 0.0.31 生成的投影在 `UNION ALL` 的两支里各判一次作用域。PostgreSQL 会展平这种视图，把读者的筛选条件推到作用域判定之前，`security_barrier` 不起作用：没有权限的登录用户读不到行，但能用会报错的筛选条件（例如以反斜杠结尾的 `LIKE` 模式）逐段猜出看不到的事件内容。用过 `projection` 部分的库，升级后要重新生成 SQL，并作为一份新迁移执行；只补投影时用 `parts: ['projection']`。视图的列、类型与授权不变，`CREATE OR REPLACE VIEW` 直接替换旧视图。
+
 ### 邀请
 
 `tokenArgument: 'token'`（默认）时，预览、接受与拒绝收链接里的原始令牌，摘要在函数里算；创建与重发由数据库生成令牌，只在返回值里出现一次。命令失败以异常报出，消息是固定的错误码：`forbidden`、`invalid`、`exists`、`conflict`、`state`、`not_found`、`declined`、`voided`、`expired`。身份不满足（邮箱未验证、不是目标邮箱、令牌不对）一律 `forbidden`，不消耗邀请。

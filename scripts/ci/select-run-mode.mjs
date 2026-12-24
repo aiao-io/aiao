@@ -36,6 +36,7 @@ const bilingualE2eSpec = (file, base, head) => {
 /**
  * 英文一组只多验界面文案与英文无障碍。UI、翻译资源、公共 UI 包、双语 E2E 或双语辅助变动时才运行。
  * 服务端、数据层和普通非双语 E2E 由中文用例验证。
+ * 官网译文（website/i18n）除外：它不是管理端文案，Admin 的全栈用例也不依赖 website。
  */
 const englishRelevant = (file, base, head) =>
   /^rx-admin-template\/apps\/(react|angular|vue|storefront)\/(?:src\/|app\.config\.json$|index\.html$)/.test(file) ||
@@ -43,7 +44,7 @@ const englishRelevant = (file, base, head) =>
     file
   ) ||
   bilingualE2eSpec(file, base, head) ||
-  /(^|\/)(i18n|locales?|translations?)(\/|\.)/i.test(file) ||
+  (!file.startsWith('website/') && /(^|\/)(i18n|locales?|translations?)(\/|\.)/i.test(file)) ||
   /^packages\/(?:rx-admin(?:-(?:angular|react|vue))?|rx-model(?:-(?:angular|react|vue))?|rx-i18n)(\/|$)/.test(file);
 
 /** nx-set-shas 找不到成功记录时给出的 HEAD~1 不能证明更早的提交通过了测试。 */

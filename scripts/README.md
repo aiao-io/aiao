@@ -366,12 +366,18 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
   单个 PR 就会自己排队；一半 e2e 只跑 1~4 分钟，却各付约 1 分钟的 checkout + install。
 - **改它要同步改什么**：分组依据是脚本头注释里的实测耗时；某组合计超过最慢 test lane（约 20 分钟）时拆开，
   否则会拉长关键路径。
+- **自有 Mac**：`--mac-pools` 取仓库变量 `MAC_E2E_POOLS`，例如
+  `[{"runner":["self-hosted","macOS","X64"],"docker":true,"jobs":1},{"runner":["self-hosted","macOS","ARM64"],"docker":false,"jobs":3}]`。
+  有 Docker 的池领最长的管理台分片，没有 Docker 的池领 angular / vue / react 的 e2e，每个池最多领 `jobs` 个；其余照旧用 GitHub 托管机器。
+  - 只有本仓库自己的 PR 会用，fork、Dependabot 与 main 都不用。
+  - Mac 离线或出错时：取消这一轮，再点 **Re-run failed jobs**，第二次运行全部用托管机器。
+  - 停用：删掉变量 `MAC_E2E_POOLS`，不用改代码。
 
 ### `ci/plan-e2e-jobs.spec.mjs`
 
 - **触发**：`node --test scripts/ci/plan-e2e-jobs.spec.mjs`。
 - **做什么**：覆盖「每个 (项目, target) 恰好一个 job」「组内只剩一个时退化成单独 job」「Electron 独占与桌面过滤」
-  「同输入同输出」「key 文件名安全」「`--desktop` 只收 true / false」。
+  「同输入同输出」「key 文件名安全」「`--desktop` 只收 true / false」「自有 Mac 只改派机器、不增减 job」。
 - **何时手动跑**：改了分组表、label 规则或 CLI 参数。
 
 ### `ci/probe-nx-cloud.mjs`

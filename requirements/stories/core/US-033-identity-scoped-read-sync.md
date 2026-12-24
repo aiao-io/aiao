@@ -110,7 +110,7 @@ INVEST 检查清单:
 - **授权与筛选分开**：分区由服务端算、由 RLS 裁决能读哪些区；实体同步规则只在能读的区里挑行，客户端改规则扩大不了授权。
 - **快照与增量的一致性**：先读快照点（已提交的最大日志 id；`rx_change_serialize_append` 让日志 id 顺序等于提交顺序，在途事务的 id 一定更大），再拉快照，再从快照点增量。快照可能已包含快照点之后的修改，增量按 id 顺序重放后最终收敛。
 - **进度存在哪**：同步插件自己的表，键为区 × 实体 × 条件指纹，不新增核心导出（核心命名门禁）；身份绑定优先复用 `rx_migration` 水位行。
-- **RLS 性能**：日志的策略写成 `bucket IN (SELECT public.rx_caller_buckets())`，函数 `STABLE`、语句内只算一次；日志补 `(bucket, id)` 索引。应用的成员判断放进 `SECURITY DEFINER` 函数，成员表建 `(user_id, tenant_id)` 索引，策略里用 `(SELECT auth.uid())`。
+- **RLS 性能**：日志的策略写成 `bucket = ANY((SELECT public.rx_caller_buckets())::text[])`，每条语句只算一次（只标 `STABLE`、不放进子查询时每行都会再调一次，由 `scripts/supabase-change-log-policy.spec.mjs` 守着）；日志补 `(bucket, id)` 索引。应用的成员判断放进 `SECURITY DEFINER` 函数，成员表建 `(user_id, tenant_id)` 索引，策略里用 `(SELECT auth.uid())`。
 - **自动清理**：拉到的每条变更按规则判断修改后的行是否仍匹配；条件收窄时，正向算出本地仍匹配的集合、删除差集，不依赖给条件取反，避开不能取反的操作符。
 - **行换区**：日志触发器比较 `OLD.rx_bucket` 与 `NEW.rx_bucket`，不同就写两条：旧区一条不带 `patch` / `beforeData` / `afterData` 的移除，新区一条完整写入。
 

@@ -475,7 +475,7 @@
     "public.rx_change:rx_change_read_by_bucket": {
       "command": "SELECT",
       "roles": ["anon", "authenticated"],
-      "using": "673b09286c091445da5e0f75df071b4a",
+      "using": "1d7a3407da9a24ee64c11e292d32faf1",
       "check": null
     },
     "public.storefront_cart_items:storefront_cart_items_delete": {
@@ -511,7 +511,7 @@
     "realtime.messages:rx_changes_receive": {
       "command": "SELECT",
       "roles": ["authenticated"],
-      "using": "a1618af015328a4eea737a57d5f01b22",
+      "using": "d5cc013179ad2df7f6b5e5e23cd2e286",
       "check": null
     },
     "realtime.messages:rx_team_presence": {

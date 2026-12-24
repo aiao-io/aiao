@@ -204,7 +204,7 @@ const seededBeforeUpgrade = async (dbName: string) => {
  *
  * @remarks
  * 前一个实例切过分支时，`disconnectAll()` 返回之后 idb VFS 还要稍等才放开库文件的写锁，紧接着在同一页面重开，连接开头的
- * `BEGIN EXCLUSIVE` 会以 `AiaoRxSystemMigrationLockError` 失败（核心按设计不重试）。与工作台副本的打开例程一样稍后整体重来
+ * `BEGIN EXCLUSIVE` 会撞锁：核心按写事务那一组退避重来，用尽才抛 `AiaoRxSystemMigrationLockError`。与工作台副本的打开例程一样稍后整体重来
  * （协作包 `openTeamDatabase()` 的 `retryBusy`），每次换一份新克隆的实体类：失败的那个实例还登记着上一份。
  */
 const reopenUpgraded = async (dbName: string) => {

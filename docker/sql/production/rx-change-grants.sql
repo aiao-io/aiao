@@ -39,6 +39,8 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.rx_backend FROM anon, authenti
 GRANT SELECT ON public.rx_backend TO anon, authenticated;
 
 -- 分区日志对 anon 只开放其 caller buckets（默认只有 public），authenticated 还可读旧的未分区日志。
+-- 判定放进标量子查询，每条语句只求值一次：直接写函数调用时 PostgreSQL 对每一行都再调一次（STABLE 不保证只算一次），
+-- 部署方覆盖的 rx_caller_buckets() 往往要查成员表，拉 1000 行就查 1000 遍。`::text[]` 不能省，否则 ANY 按子查询逐行比较
 ALTER TABLE public.rx_change ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON public.rx_change TO anon;
 DO $$
@@ -50,16 +52,16 @@ BEGIN
     ALTER POLICY rx_change_read_by_bucket ON public.rx_change
       TO anon, authenticated
       USING (
-        (auth.role() = 'authenticated' AND bucket IS NULL)
-        OR (bucket IS NOT NULL AND bucket = ANY(public.rx_caller_buckets()))
+        (bucket IS NULL AND (SELECT auth.role()) = 'authenticated')
+        OR (bucket IS NOT NULL AND bucket = ANY((SELECT public.rx_caller_buckets())::text[]))
       );
   ELSE
     CREATE POLICY rx_change_read_by_bucket ON public.rx_change
       FOR SELECT
       TO anon, authenticated
       USING (
-        (auth.role() = 'authenticated' AND bucket IS NULL)
-        OR (bucket IS NOT NULL AND bucket = ANY(public.rx_caller_buckets()))
+        (bucket IS NULL AND (SELECT auth.role()) = 'authenticated')
+        OR (bucket IS NOT NULL AND bucket = ANY((SELECT public.rx_caller_buckets())::text[]))
       );
   END IF;
 END $$;
@@ -192,7 +194,7 @@ REVOKE ALL ON FUNCTION public.rx_jsonb_pick(jsonb, text[]) FROM PUBLIC, anon, au
 
 -- 4. 实时变更通知：Realtime 在加入私有频道时以登录用户身份试读 realtime.messages，有 SELECT 策略才放行。
 -- 只建 SELECT 策略、不建 INSERT 策略：广播只由日志插入触发器经 realtime.send 写入，客户端发不了伪造通知。
--- 未分区旧日志继续使用统一频道；分区日志使用带 bucket 的频道，策略只放行 caller buckets 对应的频道。
+-- 未分区旧日志继续使用统一频道；分区日志使用带 bucket 的频道，策略只放行 caller buckets 对应的频道。同样每条语句只判一次。
 -- 不用 DROP POLICY 重建：在 Supabase 上对 auth / realtime 表做 DROP 类 DDL 可能和 GoTrue 迁移互锁
 -- （见 01-rx-system-tables.sql 的触发器一节），已存在时改用 ALTER POLICY 刷新条件
 DO $$
@@ -204,7 +206,7 @@ DECLARE
       OR (
         topic LIKE 'rx:changes:bucket:%'
         AND pg_catalog.substr(topic, pg_catalog.char_length('rx:changes:bucket:') + 1)
-          = ANY(public.rx_caller_buckets())
+          = ANY((SELECT public.rx_caller_buckets())::text[])
       )
     )
   $policy$;

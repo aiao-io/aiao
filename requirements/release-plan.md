@@ -7,8 +7,9 @@
 - 发布由 owner 手工执行，发布时间由 owner 决定；没有自动发布 workflow。
 - 本仓库（aiao-io/aiao）的提交历史从 `v0.0.30` 的根提交开始：仓库改名时把此前的提交压成了一个，旧提交与 `v0.0.24`～`v0.0.29` 标签只保留在改名前的旧仓库 [aiao-io/rxdb](https://github.com/aiao-io/rxdb)，CHANGELOG 也从 0.0.30 重新起头。
 - `0.0.30` 是改名首发：全部 65 个包以现名发布，是系统 schema **9→10** 的迁移发布，codec 仍为 **1**。桥接锚点是以旧包名发布的 `@aiao/rxdb*@0.0.29`（schema 9 / codec 1），旧 bundle 策略 `force-update`，最低版本 `0.0.30`。
-- `migration-release.json` 已改写为 0.0.31 的声明：不抬系统常量，`normal` 发布，`bridge.tag` 与 `bridge.version` 为 `null`。
-- 下一次发布是 `0.0.31`：8 个新包首发，不抬系统常量，范围与前置见[下一次发布](#下一次发布0031-新包首发)。
+- `0.0.31` 是当前已发布基线：`v0.0.31` 打在 `main` 的提交上，`packages/*` 的 73 个包在 npm 上都有这一版。它是 `normal` 发布，系统 schema 10、codec 1，与 `v0.0.30` 相同；其中 8 个包首发，见[已发布：0.0.31](#已发布0031-新包首发)。
+- `migration-release.json` 是 0.0.31 的声明，下一次发布时整份改写：不抬系统常量即为 `normal`，`bridge` 置 `null`；抬了就按 `migration` 声明，锚点见[桥接锚点定案](#桥接锚点定案)。
+- 下一次发布的版本、范围与时点还没有登记，由 owner 决定，见[下一次发布](#下一次发布)。
 - 当前清单检查通过只说明声明可读取，不说明下一次发布已就绪。开发、测试、合入不受发布时点阻塞。
 - 发布前必须跑绿 `pnpm run release:preflight`；该入口会禁用 Nx 构建缓存重建全部发布包，并把全包校验结果绑定到待发布提交和产物，当前已接入两个手工入口；两条入口在替身 registry 上都验收过拒绝路径、重建与真实发包（[US-603](stories/tooling/US-603-manual-release-preflight.md) AC#5）。
 
@@ -65,23 +66,19 @@
 
 CHANGELOG 从 0.0.30 重新起头，0.0.30 一节由 owner 手写定稿（改名与 schema 9→10 的破坏性变更）。之后自动生成的结果须人工复核：规范提交标题不保证所有破坏性 API 变化都已被正确分类。
 
-## 下一次发布：0.0.31 新包首发
+## 已发布：0.0.31 新包首发
 
-执行人是 owner，发布时点由 owner 决定。这一版不抬系统常量，是 `normal` 发布。
+这一版不抬系统常量，是 `normal` 发布。
 
 | 字段                                                 | 取值                                                                    |
 | ---------------------------------------------------- | ----------------------------------------------------------------------- |
 | `release.kind`                                       | `normal`                                                                |
-| `release.version`                                    | `0.0.31`，以 `pnpm nx release version --dry-run` 的实际输出为准         |
+| `release.version`                                    | `0.0.31`，与包版本和 `v0.0.31` tag 一致                                 |
 | `release.systemSchemaUpgrade` / `changeCodecUpgrade` | `false` / `false`（schema 10、codec 1，与 `v0.0.30` 相同）              |
 | `bridge.tag` / `bridge.version`                      | `null` / `null`（门禁要求 `bridge` 仍是对象，两个字段置空）             |
 | `oldBundlePolicy`                                    | 沿用 0.0.30 的 `force-update` / `0.0.30` / `true`，这一版不新增隔离要求 |
 
-系统常量用 `git show v0.0.30:packages/rx/src/system/migration.ts` 与当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION` 比对；发布前抬过其中任何一个，这一版就改按 `migration` 声明，本节作废重写。
-
-### 范围
-
-首发 8 个包，npm 上还没有它们（`npm view <包名> version` 返回 404），其余 65 个包随版本号一起发：
+首发 8 个包，其余 65 个包随版本号一起发：
 
 | 包                                                                 | 来源故事                                         |
 | ------------------------------------------------------------------ | ------------------------------------------------ |
@@ -91,29 +88,38 @@ CHANGELOG 从 0.0.30 重新起头，0.0.30 一节由 owner 手写定稿（改名
 | `@aiao/supabase-sql`                                               | US-915                                           |
 | `@aiao/supabase-dev`                                               | US-916                                           |
 
-这些故事的 AC 验的是工作区源码与仓内消费，没有一条承诺发布动作；发布由本节承接，故事 Done 不代表包已上 npm。
+这些故事的 AC 验的是工作区源码与仓内消费，没有一条承诺发布动作；包已上 npm 由逐包核对 registry 作证，缺版本的包会打出空行或 404：
 
-### 前置
+```bash
+for manifest in packages/*/package.json; do
+  name=$(node -p "require('./$manifest').name")
+  echo "$name $(npm view "$name@0.0.31" version)"
+done
+```
 
-1. 待发布内容已合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
-2. CHANGELOG 的 0.0.31 一节已定稿，发布日期为 2026-12-23；实际发布日期不同时，先改标题再打 tag。依据见[发布说明的起点](#发布说明的起点)。
-3. `migration-release.json` 已按上表改写；按[执行顺序](#执行顺序)走完，含 `pnpm run release:preflight`。
-4. registry 可读后逐包核对 73 个包的版本，再把 `package-graph.json` 的 `release` 切到 `v0.0.31`，两份根 README 写的已发布基线同步改。
+这一版没有移除任何导出，类型与事件的变化列在 CHANGELOG 0.0.31 一节的「Breaking Changes」，改法见[迁移指南](../website/docs/migration/v1.md)。
+
+**浅导入与旧客户端**：用过浅导入（US-329，可选）的库，0.0.30 的客户端打开后做提交、丢弃、恢复或切分支时，会把「父提交没有下载」判成损坏，并把那条分支持久标成只读。工作树的能力版本没有因此抬升，同一个库的客户端要一起升级。
+
+**PGlite 的已知限制**：IndexedDB 存储上 `save()` 返回得比落盘早，0.0.30 与 0.0.31 都如此，列在 CHANGELOG 的「Known Issues」，修复见[路线图的零散收尾项](roadmap.md#零散收尾项不成故事随手可带)里 PGlite 那一条。
+
+## 下一次发布
+
+版本、范围与时点由 owner 决定，还没有登记。登记时在本节写明 `release.kind`、版本、范围与前置，再按[执行顺序](#执行顺序)走。
+
+- **发布种类**：用 `git show v0.0.31:packages/rx/src/system/migration.ts` 与 `git show v0.0.31:packages/rx/src/system/change-codec.ts` 比对当前的 `RX_SYSTEM_SCHEMA_VERSION` / `RX_CHANGE_CODEC_VERSION`。两个都没抬是 `normal`，抬过任何一个就按 `migration` 声明。
+- **来源**：待发布内容先合入 `main`。发布只从 `main` 上的提交打 tag，不从功能分支借构建产物。
 
 ### 发布说明的起点
 
-`requirements/api-baseline/` 相对 `v0.0.30` 没有移除任何导出，只有新增：逐入口比对两端基线里的导出名，`v0.0.30` 有的 HEAD 都有。
-`git diff --numstat v0.0.30 HEAD -- requirements/api-baseline` 在 `rx-model-{angular,react,vue}.json` 上各报 4 行删除，那是同一条导出在文件里换了位置，不是移除；按行数判断会误报破坏性变更。
+`v0.0.31` 及之前的破坏性变化已在 CHANGELOG 对应版本声明，下一版从 `v0.0.31` 起算。
 
-基线只记录导出名的增删，看不出签名与行为变化。按区间内的改动逐包复核之后，有几处类型与事件的变化要声明（`pulledRecords` 必填、几个原因联合类型变宽、关系候选刷新改发 `relatedItemsChanged` 等），列在 CHANGELOG 0.0.31 一节的「Breaking Changes」，改法见[迁移指南](../website/docs/migration/v1.md)。
-
-**浅导入与旧客户端**：用过浅导入（US-329，可选）的库，0.0.30 的客户端打开后做提交、丢弃、恢复或切分支时，会把「父提交没有下载」判成损坏，并把那条分支持久标成只读。工作树的能力版本没有因此抬升，发布说明里写明同一个库的客户端要一起升级。
-
-**PGlite 的已知限制**：IndexedDB 存储上 `save()` 返回得比落盘早，0.0.30 同样如此；owner 已定不挡这一版，列在 CHANGELOG 的「Known Issues」，修复见[路线图的零散收尾项](roadmap.md#零散收尾项不成故事随手可带)第 8 条。
+`requirements/api-baseline/` 只记录导出名的增删，看不出签名与行为变化，要按区间内的改动逐包复核。
+比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
 
 ## 包组合知识随发布更新（US-602）
 
-投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.30**。旧标签随历史移出了本仓库，所以这次登记与 0.0.30 的发布在同一个提交里切换，是下方第 2 步的一次例外；投递范围扩到 65 包后，`SKILL.md` 的上限由 8192 字节调到 10240 字节。工作区新增能力只属于 development，不能自动当作已发布能力。
+投递范围由 `requirements/package-graph.json` 的 `release` 显式登记；当前为 **v0.0.31**，投递 73 个包。`SKILL.md` 的上限是 10240 字节（`SKILL_MAX_BYTES`），这一版用掉 9939 字节，再首发几个新包就会超出，要先压缩说明或调上限。工作区新增能力只属于 development，不能自动当作已发布能力。
 
 1. bump 包版本后运行 `pnpm nx run @aiao/source:audit-package-graph --args=--update`，把生成物与 bump 一起提交。
 2. 推 tag、完成 npm 发布并核对产物后，再把 `release` 切到新 tag、重新生成，单独评审该登记变更。生成检查不自动判断是否选了最新发布。
@@ -127,6 +133,9 @@ CHANGELOG 从 0.0.30 重新起头，0.0.30 一节由 owner 手写定稿（改名
 v0.0.29 及更早的 tag 只在改名前的旧仓库 aiao-io/rxdb，门禁对它们按 `scripts/check-migration-release-gate.mjs` 的 `PRE_HISTORY_RELEASES` 作答：
 表里只有 v0.0.29，常量取自 npm 上的 0.0.29 产物，条目不再修改。0.0.30 之后的锚点一律是本仓库里迁移发布提交祖先链上的 tag，不得移动或重打。
 桥接版本不得抬系统 schema 或 change codec，且必须是迁移发布提交的祖先（历史根之前的冻结锚点除外）。
+
+下一次迁移发布仍以 **v0.0.30**（schema 10 / codec 1）为锚点。`v0.0.31` 是 `normal` 发布，不进入桥接链，不能充当 `bridge.tag`（同一脚本 `RELEASE_KINDS` 的注释）。
+这一条靠清单的填写者遵守：两个 tag 上的常量相同，桥接钩子不看 tag 当时的发布种类；`normal` 候选抬了常量时，门禁报错里建议的 `bridge.tag` 取的是上一个已发布 tag，也不区分种类。
 
 ### 约束 12 修订：破坏性改动如实声明
 
@@ -154,7 +163,7 @@ PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsAncestor` / `
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
-当前清单是 0.0.31 的 `normal`，不走桥接钩子；打 tag 之后仍在最终提交上以 `--release-tag=v0.0.31` 实跑门禁。
+当前清单是 0.0.31 的 `normal`，不走桥接钩子。`v0.0.31` 已在 `main` 的历史里，门禁把这份清单当历史记录，不再拿源码常量与上一个 tag 比对；清单改成下一个版本之后恢复比对，对照的是 `v0.0.31`。
 0.0.30 的 migration（9→10）以不在本仓库的 v0.0.29 为桥接：前三条钩子对它恒真，版本常量取冻结的 9 / 1，
 单根历史上的这一组合由 `check-migration-release-gate.spec.mjs`「只有一个根提交的仓库里…」用例覆盖。
 

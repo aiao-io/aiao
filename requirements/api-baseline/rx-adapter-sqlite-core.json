@@ -514,6 +514,10 @@
         "kind": "value"
       },
       {
+        "name": "retryWhileSqliteBusy",
+        "kind": "value"
+      },
+      {
         "name": "rewriteOpfsProxyWorkerUrl",
         "kind": "value"
       },

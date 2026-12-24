@@ -9,34 +9,31 @@
 
 | 状态           | 数量   |
 | :------------- | :----- |
-| ✅ Done        | 181    |
+| ✅ Done        | 182    |
 | 🚧 In Progress | 1      |
-| 👀 In Review   | 3      |
+| 👀 In Review   | 2      |
 | 📝 Backlog     | 16     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **20** |
+| **未完成合计** | **19** |
 
-仓库还剩 **20 条**未关闭故事（1 In Progress + 3 In Review + 16 Backlog + 0 Blocked）。
+仓库还剩 **19 条**未关闭故事（1 In Progress + 2 In Review + 16 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
 
 ### 在做
 
-不是本目录的故事，却是现在占着人手的一件事：
-
-1. **发布 0.0.31。** 8 个新包首发（团队协作插件与三端绑定、四个服务端公共包），由 owner 执行，范围与前置见[发布计划](release-plan.md#下一次发布0031-新包首发)。前置 PR #12 已合入 `main`：Admin 协作服务端迁到平台（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）在那个 PR 里交付。版本号、迁移清单与 CHANGELOG 已定稿，等合入 `main` 与最终提交上的校验。
+没有单列的事项：在办的故事都在下一步表里，发布状态见[发布计划](release-plan.md#现在的处境一屏)。
 
 ### 下一步（已准入，按顺序）
 
 | 顺序 | Story                                                                                                             | 状态                          | 还差什么                                                                                                                                                                                                                                                                      | 前置                                                                                                                                                                                                               |
 | ---- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1    | [US-704](stories/future/US-704-p2p-manifest-discovery.md)                                                         | 👀 In Review                  | AC#7：持有者显式删除文件后，另一台设备的持有者列表不再列出它——现有用例只断言了持有者这一侧，补一句断言即可关闭                                                                                                                                                                | 无                                                                                                                                                                                                                 |
-| 2    | [US-105](stories/framework/US-105-form-field-error-feedback.md)                                                   | 📝 Backlog                    | 开工第一步是重定 AC 基线：故事的「现状依据」已过期——它写三端直接展示 `error.message`、改任意字段清空全部错误，代码里三端已经走 `formatEntitySaveError`（唯一冲突映射到属性显示名）与 `revalidateFormField`（只重验被改的字段）。16 条 AC 里哪些已满足要逐条核对，没有逐条跑过 | 无                                                                                                                                                                                                                 |
-| 3    | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                         | 📝 Backlog                    | 当前承诺只有 AC#2：用模板做一件实际业务任务，记录新增代码行数、依赖与样式要求（成本记录里现在只有模板基线，没有实测）。AC#1 仓外安装发布产物、AC#3 试用者独立重搭是候选（`candidate_acs`）。epic-010 的价值假设只有这一条在验证                                               | AC#2 要先定一件具体的业务任务。候选 AC 的解锁条件是发布产物、业务任务、试用者与隔离环境四项：发布产物已具备（`@aiao/rx-admin`、`@aiao/rx-admin-react`、`@aiao/rx-model-react` 在 npm 0.0.30），其余三项等 owner 定 |
-| 4    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md) | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装）                                                                           | 真机与人工走查；owner 已定暂不安排                                                                                                                                                                                 |
-| 5    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                              | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                                                                                                       | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                                                                                                                           |
-| 6    | [US-551](stories/domain/US-551-entity-list-remote-source.md)                                                      | 👀 In Review                  | AC#8：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                                                                                                                             |
+| 1    | [US-105](stories/framework/US-105-form-field-error-feedback.md)                                                   | 📝 Backlog                    | 开工第一步是重定 AC 基线：故事的「现状依据」已过期——它写三端直接展示 `error.message`、改任意字段清空全部错误，代码里三端已经走 `formatEntitySaveError`（唯一冲突映射到属性显示名）与 `revalidateFormField`（只重验被改的字段）。16 条 AC 里哪些已满足要逐条核对，没有逐条跑过 | 无                                                                                                                                                                                                                 |
+| 2    | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                         | 📝 Backlog                    | 当前承诺只有 AC#2：用模板做一件实际业务任务，记录新增代码行数、依赖与样式要求（成本记录里现在只有模板基线，没有实测）。AC#1 仓外安装发布产物、AC#3 试用者独立重搭是候选（`candidate_acs`）。epic-010 的价值假设只有这一条在验证                                               | AC#2 要先定一件具体的业务任务。候选 AC 的解锁条件是发布产物、业务任务、试用者与隔离环境四项：发布产物已具备（`@aiao/rx-admin`、`@aiao/rx-admin-react`、`@aiao/rx-model-react` 在 npm 0.0.31），其余三项等 owner 定 |
+| 3    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md) | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装）                                                                           | 真机与人工走查；owner 已定暂不安排                                                                                                                                                                                 |
+| 4    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                              | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                                                                                                       | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                                                                                                                           |
+| 5    | [US-551](stories/domain/US-551-entity-list-remote-source.md)                                                      | 👀 In Review                  | AC#8：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                                                                                                                             |
 
 ### 立项池（待 owner 决策，未进任何批次）
 
@@ -106,8 +103,7 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 4. working-tree 的分支清理：`removeBranch` 不能删除当前分支与有子分支的分支，另存、快进之后的旧任务分支会一直留在库里。待出现长期使用的真实团队库后评估。`listCommits` / `exportCommits` 的读取成本随历史增长，见「working-tree 交换与重放路径评审顺延的项」。
 5. **核对 epic-006 能不能关**：它已经没有在办故事（US-327、US-331 已撤回归档），但 [发布门禁](epics/epic-006-working-tree-commits.md#发布门禁)的十二条还没逐条对照证据核过。owner 已定（2026-12-21）稍后做：逐条核完，全部有证据就把 epic 标 Done，有缺的写进本页「下一步」。
 6. Admin 的合并预览命令有过一次原因不明的内部错误：只在 PR #12 评审的并发测试里出现过一次，十五万多次回答里没有再现，当时没有留下错误内容。错误报告现在带操作 ID 与原错误，再出现时按报告查。
-7. 本机库（`rx-adapter-sqlite-wasm` 的 `idb`）开库时锁真被占着，与写事务同一组退避重试：另一个标签页提交到一半卡住超过 250 毫秒时，本页打不开库，报 `database is locked`，刷新后恢复。owner 已定（2026-12-23）做，排在 0.0.31 发布之后；改的是 `rx-adapter-sqlite-core`，四个 SQLite 适配器都要跑。来由见 [US-249](stories/adapter/US-249-idb-lock-late-grant.md#后续没人占的锁也会等到超时)。
-8. PGlite 的 IndexedDB 存储：`save()` 与事务返回时数据还没写进 IndexedDB，页面在那之前刷新或关掉会丢掉最后一次写入。PGlite 的 `transaction()` 执行 `COMMIT` 时跳过落盘，要等下一条普通查询才写：一般实体由变更通知触发，约 0.1 秒内；`log: false` 的实体没有变更通知，要等这个库的下一次读写或断开，中间没有上限（工作树的提交、文件元数据等内置表也是 `log: false`，没有逐个测）。0.0.30 同样如此。owner 已定（2026-12-23）不挡 0.0.31，写进 CHANGELOG 的已知限制，发布之后修。先定保存耗时能不能接受：事务结束后等一次落盘，开发机上单次 `save()` 的中位数从约 12 毫秒升到 53 毫秒。0.5.12 的 `syncToFs()` 在已有落盘排队时会提前返回，不能直接拿来等。上游的修复 [electric-sql/pglite#1205](https://github.com/electric-sql/pglite/pull/1205) 还没合入，而 0.5.15 起的版本要先适配新的文件系统生命周期（见 `pnpm-workspace.yaml` 的注释）。
+7. PGlite 的 IndexedDB 存储：`save()` 与事务返回时数据还没写进 IndexedDB，页面在那之前刷新或关掉会丢掉最后一次写入。PGlite 的 `transaction()` 执行 `COMMIT` 时跳过落盘，要等下一条普通查询才写：一般实体由变更通知触发，约 0.1 秒内；`log: false` 的实体没有变更通知，要等这个库的下一次读写或断开，中间没有上限（工作树的提交、文件元数据等内置表也是 `log: false`，没有逐个测）。0.0.30 与 0.0.31 都如此，已列入 CHANGELOG 0.0.31 的已知限制。owner 已定（2026-12-23）在 0.0.31 发布之后修，前置已满足。先定保存耗时能不能接受：事务结束后等一次落盘，开发机上单次 `save()` 的中位数从约 12 毫秒升到 53 毫秒。0.5.12 的 `syncToFs()` 在已有落盘排队时会提前返回，不能直接拿来等。上游的修复 [electric-sql/pglite#1205](https://github.com/electric-sql/pglite/pull/1205) 还没合入，而 0.5.15 起的版本要先适配新的文件系统生命周期（见 `pnpm-workspace.yaml` 的注释）。
 
 ## 排期约束
 
@@ -115,14 +111,14 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 2. 桌面宿主必须保证真实单连接事务；无法保证时 fail-fast，不降级为伪事务。
 3. Electron PGlite 使用 IPC 事务 ID 协议；Tauri 使用 Rust command 持有 rusqlite Connection，不用跨调用连接池伪装事务。
 4. 权限链：US-027 是 US-029 的声明/写入口/UI 前置，US-218 是其日志与逐实体回执前置，US-234 阶段 A 是其 Supabase 授权来源前置。排序 API 在开事务前显式判 update 权限；rx-model UI 一律 Angular/React/Vue 对称；本地判定只做快速失败，安全边界只在 RLS。
-5. 提交竞争只使用 headRevision CAS，不引入 writer lease/迁移 epoch。当前已发布 schema 10（`v0.0.30`）、源码 10；下一次迁移以 `v0.0.30` 为锚点。
+5. 提交竞争只使用 headRevision CAS，不引入 writer lease/迁移 epoch。当前已发布 schema 10（`v0.0.31`，与 `v0.0.30` 相同）、源码 10；下一次迁移仍以 `v0.0.30` 为锚点，`v0.0.31` 是 `normal` 发布、不进桥接链，见 [发布计划](release-plan.md#桥接锚点定案)。
 6. 搜索复用现有 API 与 parity fixture，不借另一后端专属 fallback。
 7. 小程序能力上限仍为实验性、单连接，不扩大 WAL/多页面并发/崩溃恢复保证；支持平台与设备证据按 US-211 的可行性矩阵核对，未关闭验收不扩大公开声明。
 8. 生命周期 Epic 的追加故事须有今天可复现的资源获取/释放症状，IAiaoRxPlugin 签名由类型契约守住。
 9. 状态变量复位不算生命周期病灶；新增抽象不能仅凭 Epic 惯性排期。
 10. HTTP 本体按 stable 交付，changeFeed 仍实验性；v1 changelog 方法不支持就明确抛错，不假空。
 11. HTTP 不得内部拥有本地 adapter，不实现 upsertMany/deleteByIds/getMetadataByIds；本地行缓存独立注册。
-12. 破坏性变更如实声明并附迁移页；桥接不得抬系统版本。当前区间从 `v0.0.30` 起，见 [发布计划](release-plan.md#约束-12-修订破坏性改动如实声明)。
+12. 破坏性变更如实声明并附迁移页；桥接不得抬系统版本。`v0.0.31` 及之前的已在 CHANGELOG 声明，当前区间从 `v0.0.31` 起，见 [发布计划](release-plan.md#约束-12-修订破坏性改动如实声明)。
 13. US-213 暴露的协议缺陷另开故事，不改 src 或参考后端迁就客户端；回归中明确记录缺口。
 14. US-214 的 CORS 文档补全不改变协议；`__control/*` 演示开关不得进入 HTTP 协议文档。
 15. Electron 构建中 external 的运行时包必须声明在应用 dependencies，并与搬运清单和打包回归保持一致。

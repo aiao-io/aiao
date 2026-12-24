@@ -736,6 +736,22 @@ describe('另一条连接持有写锁时重试（ADMIN-US-250）', () => {
     await expect(retryBusy(locked, wait)).rejects.toThrow('SQLITE_BUSY');
     expect(locked).toHaveBeenCalledTimes(8);
   });
+  it('平台自己退避过一轮（约 5 秒）仍撞锁：不再整体重来，直接报错；没到时长上限的照旧重来', async () => {
+    let clock = 0;
+    const wait = async (ms: number) => void (clock += ms);
+    /** 每次都撞锁、各花 `cost` 毫秒的写。 */
+    const lockedFor = (cost: number) =>
+      vi.fn(async () => {
+        clock += cost;
+        throw new Error('database is locked');
+      });
+    const exhausted = lockedFor(4_775);
+    await expect(retryBusy(exhausted, wait, () => clock)).rejects.toThrow('database is locked');
+    expect(exhausted).toHaveBeenCalledTimes(1);
+    const immediate = lockedFor(250);
+    await expect(retryBusy(immediate, wait, () => clock)).rejects.toThrow('database is locked');
+    expect(immediate).toHaveBeenCalledTimes(8);
+  });
   it('第二个标签页打开时撞上另一条连接的写锁（连接时建触发器、或系统表迁移拿不到独占锁）：稍后整体重来，每次由工厂新建实例，撞锁的那次已关闭', async () => {
     const create = vi.fn(pgliteTeamFactory(assetEntities));
     const connect = AiaoRx.prototype.connect;

@@ -8,9 +8,9 @@
 
 | 状态           | 数量 |
 | :------------- | :--- |
-| ✅ Done        | 181  |
+| ✅ Done        | 182  |
 | 🚧 In Progress | 1    |
-| 👀 In Review   | 3    |
+| 👀 In Review   | 2    |
 | 📝 Backlog     | 16   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 201  |
@@ -22,11 +22,10 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 
-## 待评审（3 条）
+## 待评审（2 条）
 
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
 - [US-551 三端 EntityList 的数据源支持服务端查询与分页](stories/domain/US-551-entity-list-remote-source.md)：未通过 AC#8（1/8）
-- [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)：未通过 AC#7（1/7）
 
 ## 阻塞（0 条）
 
@@ -214,9 +213,9 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 ### [局域网 P2P 大文件共享](epics/epic-013-p2p-file-share.md)
 
-浏览器半边在参考应用 `apps/dev-rx-p2p` 上验收（认证宿主是 Supabase + Cloudflare，见 US-704「开工前置」）；要桌面宿主才能验的承诺集中在 US-714。当前排期见 [roadmap](roadmap.md#下一步已准入按顺序)。
+浏览器半边已在参考应用 `apps/dev-rx-p2p` 上全部验收（认证宿主是 Supabase + Cloudflare，见 US-704「开工前置」）；要桌面宿主才能验的承诺集中在 US-714，Epic 等它关闭。当前排期见 [roadmap](roadmap.md#下一步已准入按顺序)。
 
-- 👀 [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)
+- ✅ [US-704 文件清单与 P2P 发现](stories/future/US-704-p2p-manifest-discovery.md)
 - ✅ [US-705 P2P 字节传输](stories/future/US-705-p2p-byte-transfer.md)
 - ✅ [US-706 服务器兜底与认证](stories/future/US-706-p2p-fallback-auth.md)
 - ✅ [US-707 P2P 参考应用与浏览器双设备 e2e](stories/future/US-707-p2p-cross-runtime-e2e.md)
@@ -272,7 +271,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 ### [仅经 PR 的团队数据：Supabase 上的提交图交换、数据 PR 与团队协作](epics/epic-017-pr-only-team-data.md)
 
-全部交付，Epic 已关闭。首个使用方是 Admin，它已改用平台包（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）；包尚未发布到 npm，见[发布计划](release-plan.md#下一次发布0031-新包首发)。
+全部交付，Epic 已关闭。首个使用方是 Admin，它已改用平台包（[ADMIN-US-290](../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md)）；包随 `0.0.31` 首发到 npm，见[发布计划](release-plan.md#已发布0031-新包首发)。
 
 - ✅ [US-239 Supabase 团队成员、邀请与协作实时：邀请绑定已验证邮箱、撤权即时生效、私有频道的业务通知与在线成员](stories/adapter/US-239-supabase-team-membership-realtime.md)
 - ✅ [US-321 Supabase 上的提交图远端交换：服务端存提交与引用，按预期头上传、分页下载，跨设备保留提交身份](stories/collaboration/US-321-supabase-commit-exchange.md)
@@ -300,7 +299,7 @@ US-237 / US-039 / US-238 是 2026-11-28 owner 定方向「连 Supabase 走平台
 
 - US-910留在立项池，不因Backlog状态自动获得开工授权。US-603 已获授权并进入本轮执行。
 - 成员权限（批次 11）：US-029 阶段 C 以 US-234 阶段 A 为前置；US-234 的演示部分排在 epic-016 的页面骨架（US-230 阶段 A、US-231 阶段 A、US-232）之后。
-- P2P（US-704～707）已解锁，协议层的内存测试不替代真实宿主验收；依赖身份的验收等 US-704 选定认证宿主。US-708 会话层随 PR #172 交付。
+- P2P（epic-013）只剩 US-714：要 Electron 与 Tauri 宿主，协议层的内存测试与浏览器半边的证据都不替代它的验收。
 - epic-012（US-709 / US-710 / US-711 / US-712）价值待证，留在立项池，以 US-708 会话层为共同前置。
 - US-910/911的最小能力验证、US-211/219的真实宿主证据、US-528的仓外消费均不能由源码单测替代。
 - Epic关闭还须满足其当前承诺目标和实际发布验收，不能只看所属故事的Done数量。

@@ -102,7 +102,7 @@ rx.adapter(
 
 使用 `vfs: 'idb'` 的主线程连接时，VFS 单次等待默认 250 毫秒，可用 `idbLockTimeout` 调整；到点时先向浏览器的锁管理器确认锁真被占着才放弃，主线程自己卡过这么久不算。写事务序幕遇到 `SQLITE_BUSY` 会依次退避 25、50、100、200、400、800、1200 毫秒，总退避上限 2775 毫秒。达到上限会抛出 `AiaoRxAdapterSqliteError`，`code` 为 `lock_timeout`，此时业务事务回调还没执行。`COMMIT` 遇到 `SQLITE_BUSY` 时事务仍开着，按同一组退避只重发 `COMMIT`，回调不重跑；用尽同样抛出 `lock_timeout`，整笔事务回滚。wa-sqlite 还会在 SQLite 执行层有限次重试 `SQLITE_BUSY`。
 
-`idb` 的跨连接锁由适配器自己实现，协议与锁名同 wa-sqlite 的 `WebLocksMixin`，所以新旧版本的标签页照样互斥。放弃之后才批下的锁会当场放掉；开读时没拿到访问锁，按 `SQLITE_BUSY` 交回：写事务由上面的退避重试处理，事务之外的读（含开库途中的读）不重试，直接以 `database is locked` 失败。读写 IndexedDB 出错时，语句以 `disk I/O error` 失败，跨连接的锁照样放开，不挡同库的其他连接。`idbLockTimeout` 超过 2³¹−1 毫秒（`setTimeout` 的上限）时按不设上限处理。
+`idb` 的跨连接锁由适配器自己实现，协议与锁名同 wa-sqlite 的 `WebLocksMixin`，所以新旧版本的标签页照样互斥。放弃之后才批下的锁会当场放掉；开读时没拿到访问锁，按 `SQLITE_BUSY` 交回：写事务由上面的退避重试处理，开库途中的语句按同一组退避逐条重来，用尽才以原来的 `database is locked` 失败（系统迁移开事务时是 `AiaoRxSystemMigrationLockError`）；开库之后事务之外的读不重试，直接以 `database is locked` 失败。读写 IndexedDB 出错时，语句以 `disk I/O error` 失败，跨连接的锁照样放开，不挡同库的其他连接。`idbLockTimeout` 超过 2³¹−1 毫秒（`setTimeout` 的上限）时按不设上限处理。
 
 ### 多个标签页共用一条连接（SharedWorker）
 

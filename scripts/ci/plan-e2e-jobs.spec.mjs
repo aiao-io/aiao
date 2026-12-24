@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { DESKTOP_E2E_PROJECT, E2E_GROUPS, planE2eJobs } from './plan-e2e-jobs.mjs';
+import { DESKTOP_E2E_PROJECT, E2E_GROUPS, MAC_DOCKER_JOBS, MAC_PLAIN_JOBS, planE2eJobs } from './plan-e2e-jobs.mjs';
 
 const cliPath = fileURLToPath(new URL('./plan-e2e-jobs.mjs', import.meta.url));
 const runCli = (...args) => spawnSync(process.execPath, [cliPath, ...args], { encoding: 'utf8' });
@@ -247,4 +247,71 @@ test('仅用户端受影响时仍排齐中英文五片和三端全流程，其�
   assert.ok(noEn.every(job => !String(job.playwrightProject).endsWith('-en')));
   assert.equal(noEn.filter(job => job.projects === 'rx-admin-template-fullstack-e2e').length, 3 * 5 + 3 + 3);
   assert.equal(JSON.parse(runCli(...args, '--admin-scope=all').stdout).include.length, 33);
+});
+
+const MAC_POOLS = [
+  { runner: ['self-hosted', 'macOS', 'X64'], docker: true, jobs: 1 },
+  { runner: ['self-hosted', 'macOS', 'ARM64'], docker: false, jobs: 2 }
+];
+const FULLSTACK = 'rx-admin-template-fullstack-e2e';
+const WEB_E2E = ['dev-rx-angular-e2e', 'dev-rx-react-e2e', 'dev-rx-vue-e2e'];
+const onMac = result => result.include.filter(job => job.runner).map(job => [job.label, job.runner.at(-1)]);
+
+test('没有配置自有 Mac 时，任何 job 都不带 runner', () => {
+  assert.deepEqual(onMac(plan([FULLSTACK, ...WEB_E2E])), []);
+});
+
+test('自有 Mac：有 Docker 的池接最长的管理台分片，没有 Docker 的池只接不用 Docker 的 e2e', () => {
+  const result = plan([FULLSTACK, ...WEB_E2E, 'solo-e2e'], ['c-e2e'], { macPools: MAC_POOLS });
+
+  assert.deepEqual(onMac(result), [
+    ['admin react 3/5', 'X64'],
+    ['angular', 'ARM64'],
+    ['vue', 'ARM64']
+  ]);
+});
+
+test('自有 Mac：只改派机器，不增减 job，也不改 job 的其他字段', () => {
+  const projects = [FULLSTACK, ...WEB_E2E, 'solo-e2e'];
+  const withoutRunner = plan(projects, ['c-e2e'], { macPools: MAC_POOLS }).include.map(job =>
+    Object.fromEntries(Object.entries(job).filter(([field]) => field !== 'runner'))
+  );
+
+  assert.deepEqual(withoutRunner, plan(projects, ['c-e2e']).include);
+});
+
+test('自有 Mac：两个有 Docker 的池不会领到同一片，没有合适的 job 时留空', () => {
+  const pools = [MAC_POOLS[0], { ...MAC_POOLS[0], runner: ['self-hosted', 'docker'] }, MAC_POOLS[1]];
+
+  assert.deepEqual(onMac(plan([FULLSTACK], [], { macPools: pools })), [
+    ['admin react 3/5', 'X64'],
+    ['admin angular 3/5', 'docker']
+  ]);
+  assert.deepEqual(onMac(plan(['solo-e2e'], [], { macPools: pools })), []);
+});
+
+test('自有 Mac：真实清单里的 key 都是计划里真有的 job，改分片数后不会静默失效', () => {
+  const keys = new Set(plan([FULLSTACK, ...WEB_E2E]).include.map(job => job.key));
+
+  for (const key of [...MAC_DOCKER_JOBS, ...MAC_PLAIN_JOBS]) assert.ok(keys.has(key), key);
+});
+
+test('CLI 的 --mac-pools：空串等于没有 Mac，写错格式直接报错', () => {
+  const args = [`--local=${WEB_E2E.join(',')}`, '--remote=', '--desktop=false'];
+  const pools = value => runCli(...args, `--mac-pools=${value}`);
+
+  assert.deepEqual(onMac(JSON.parse(pools('').stdout)), []);
+  assert.equal(onMac(JSON.parse(pools(JSON.stringify(MAC_POOLS)).stdout)).length, 2);
+  for (const bad of [
+    'yes',
+    '{}',
+    '[{"runner":"macos","docker":true,"jobs":1}]',
+    '[{"runner":["macOS"],"docker":true,"jobs":1}]',
+    '[{"runner":["self-hosted"],"docker":"no","jobs":1}]',
+    '[{"runner":["self-hosted"],"docker":true,"jobs":-1}]'
+  ]) {
+    const result = pools(bad);
+    assert.notEqual(result.status, 0, bad);
+    assert.match(result.stderr, /mac-pools/, bad);
+  }
 });
