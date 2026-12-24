@@ -4,6 +4,8 @@
  * 令牌或错误原文。Node 入口与 Edge Function 共用（只用 fetch 与 `pg` 的查询接口）。
  */
 
+import { trimTrailingSlashes } from '../trailing-slashes.js';
+
 /** 一个组件的状态。 */
 export type HealthState = 'ok' | 'unavailable';
 /** 一个组件的检查结果。 */
@@ -145,7 +147,7 @@ export function databaseProbe(pool: {
 /** Auth 探针：带公开 key 访问 GoTrue 的健康接口（`<SUPABASE_URL>/auth/v1/health`），2xx 即可用。 */
 export function authProbe(options: { url: string; key: string; fetch?: typeof globalThis.fetch }): HealthProbe {
   const request = options.fetch ?? fetch;
-  const endpoint = `${options.url.replace(/\/+$/, '')}/auth/v1/health`;
+  const endpoint = `${trimTrailingSlashes(options.url)}/auth/v1/health`;
   return async signal => {
     const response = await request(endpoint, { headers: { apikey: options.key, accept: 'application/json' }, signal });
     await response.body?.cancel();

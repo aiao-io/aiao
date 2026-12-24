@@ -4,22 +4,13 @@
  * @remarks
  * 协作包里的站内地址都是路由器用的路径（以 `/` 开头、不带子路径），交给 `navigate` 的也是它。只有两处与浏览器的地址打交道：写进链接、
  * 剪贴板的地址经 {@link siteHref} 补上子路径，从 `location.pathname` 读到的经 {@link routerPath} 去掉子路径。
- * 单独成一个模块、不导入别的：首屏入口与协作界面读到的是同一份登记。
+ * 单独成一个模块、只导入去斜杠的函数：首屏入口与协作界面读到的是同一份登记。
  */
-let prefix = '';
+import { trimTrailingSlashes } from '../trailing-slashes.js';
 
-/**
- * 去掉地址路径末尾的全部斜杠。不用 `replace(/\/+$/, '')`：地址来自浏览器，长串斜杠上这条正则按平方回溯（三万个斜杠要一秒多），
- * CodeQL 把它报成高危的 `js/polynomial-redos`；循环是线性的。
- *
- * @param path - 地址的路径（不带查询与片段）
- * @returns 去掉末尾斜杠后的路径；全是斜杠时为空串
- */
-export function trimTrailingSlashes(path: string): string {
-  let end = path.length;
-  while (end > 0 && path[end - 1] === '/') end -= 1;
-  return path.slice(0, end);
-}
+export { trimTrailingSlashes };
+
+let prefix = '';
 
 /**
  * 登记应用所在的子路径；要在挂载登录页、顶栏与协作界面之前调用。
