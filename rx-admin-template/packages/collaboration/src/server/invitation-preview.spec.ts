@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Identity, Permission } from '../model.js';
@@ -9,7 +10,8 @@ import { rolePresets } from '../roles.js';
  * 用最小的 `auth`、平台 `rx_team` 与 `admin_private` 桩表代替 Supabase（ADMIN-US-290 阶段 M 起预览按团队读平台的团队、成员与邀请表；
  * 真实栈上的同类用例见 `team-members.integration.spec.ts`）。
  * 预览与加入同一口径（预览说可加入的邀请，平台的接受命令真的成功；预览给出的失效状态，接受给出同名的错误码）在真实栈上逐个场景对照，
- * 见 `team-members.integration.spec.ts`。邀请状态约束与预览函数由 `@aiao/supabase-sql` 的邀请模板生成（US-915），通知的类别与详情
+ * 见 `team-members.integration.spec.ts`。同一份迁移另外重写平台自己的预览 `public.rx_team_invitation_preview()`，两个共用一个准入函数
+ * （ADMIN-US-291）；准入函数本身在真实栈上验，见 `install-host.integration.spec.ts`。邀请状态约束与预览函数由 `@aiao/supabase-sql` 的邀请模板生成（US-915），通知的类别与详情
  * 拆在紧随其后的 `202612020245_notification_kinds.sql`，两份按名称顺序一起执行。
  */
 const migration = ['202612020245_invitation_preview_decline.sql', '202612020245_notification_kinds.sql']
@@ -45,8 +47,10 @@ CREATE TABLE admin_private.notifications (
 CREATE FUNCTION admin_private.can_read(wanted_team text, wanted_app text) RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT EXISTS (SELECT 1 FROM admin_private.memberships m WHERE m.team_id = wanted_team AND m.app_id = wanted_app
     AND m.user_id = auth.uid()::text AND m.can_read) $$;
-CREATE FUNCTION admin_private.caller_verified() RETURNS boolean LANGUAGE sql STABLE AS $$
-  SELECT coalesce(nullif(current_setting('test.admitted', true), ''), 'true')::boolean $$;
+CREATE FUNCTION admin_private.caller_verified() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
+CREATE FUNCTION admin_private.invitation_preview_admitted(p_team_id text) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT coalesce(nullif(current_setting('test.admitted', true), ''), 'true')::boolean
+    OR p_team_id = current_setting('test.unasked_team', true) $$;
 CREATE FUNCTION admin_private.caller_can_read() RETURNS text[] LANGUAGE sql STABLE AS $$
   SELECT coalesce(array_agg('team:' || m.team_id || ':app:' || m.app_id), ARRAY[]::text[])
   FROM admin_private.memberships m WHERE m.user_id = auth.uid()::text AND m.can_read $$;
@@ -58,7 +62,9 @@ const adminId = '00000000-0000-4000-8000-0000000000c3';
 const strangerId = '00000000-0000-4000-8000-0000000000d4';
 const now = Date.now();
 const day = 86_400_000;
-const digest = 'f'.repeat(64);
+/** 邀请的令牌：协作包的预览收它的摘要，平台的预览收它自己。 */
+const secret = 'token';
+const digest = createHash('sha256').update(secret).digest('hex');
 
 /** 一个场景：邀请的状态与有效期、邀请人此刻的权限（null 为已被移出）、调用者是不是成员。 */
 interface Scenario {
@@ -118,6 +124,15 @@ async function preview(uid: string | null, id = 'invite', hash = digest, team = 
   );
   return rows[0].result;
 }
+/** 以同一个受邀人调用平台自己的预览（收令牌），只取状态。 */
+async function platformStatus(id: string, token = secret): Promise<string | null> {
+  await database.query(`SELECT set_config('test.uid', $1, false)`, [invitee.id]);
+  const { rows } = await database.query<{ status: string | null }>(
+    `SELECT public.rx_team_invitation_preview($1, $2, $3) ->> 'status' AS status`,
+    [teamId, id, token]
+  );
+  return rows[0].status;
+}
 const caller = async (confirmed = true, email = invitee.email) => {
   await database.query(
     `INSERT INTO auth.users(id, email, email_confirmed_at) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET email = $2, email_confirmed_at = $3`,
@@ -143,13 +158,16 @@ describe('迁移本身', () => {
     ).rejects.toThrow();
   });
 
-  it('只授给登录用户：匿名角色与公共角色没有执行权', async () => {
-    const { rows } = await database.query<{ anon: boolean; authenticated: boolean; public: boolean }>(
-      `SELECT has_function_privilege('anon', 'public.admin_invitation_preview(text, text, text)', 'EXECUTE') AS anon,
-              has_function_privilege('authenticated', 'public.admin_invitation_preview(text, text, text)', 'EXECUTE') AS authenticated,
-              has_function_privilege('public', 'public.admin_invitation_preview(text, text, text)', 'EXECUTE') AS public`
-    );
-    expect(rows[0]).toEqual({ anon: false, authenticated: true, public: false });
+  it('两个预览都只授给登录用户：匿名角色与公共角色没有执行权', async () => {
+    for (const name of ['admin_invitation_preview', 'rx_team_invitation_preview']) {
+      const { rows } = await database.query<{ anon: boolean; authenticated: boolean; public: boolean }>(
+        `SELECT has_function_privilege('anon', $1, 'EXECUTE') AS anon,
+                has_function_privilege('authenticated', $1, 'EXECUTE') AS authenticated,
+                has_function_privilege('public', $1, 'EXECUTE') AS public`,
+        [`public.${name}(text, text, text)`]
+      );
+      expect(rows[0], name).toEqual({ anon: false, authenticated: true, public: false });
+    }
   });
 });
 
@@ -178,7 +196,7 @@ describe('身份不满足一律返回空，不区分原因（AC#7、AC#17）', (
 });
 
 describe('宿主应用不放行的账号（ADMIN-US-291）', () => {
-  it('不论邀请处于什么状态、是不是成员，一律返回空，与不能用的链接一样；放行之后照常', async () => {
+  it('不论邀请处于什么状态、是不是成员，两个预览一律返回空，与不能用的链接一样；放行之后照常；准入按团队问，不看准入的团队照常', async () => {
     const admitted = (value: boolean) =>
       database.query("SELECT set_config('test.admitted', $1, false)", [value ? 'true' : 'false']);
     await caller();
@@ -191,8 +209,15 @@ describe('宿主应用不放行的账号（ADMIN-US-291）', () => {
       const id = await seed(scenario);
       await admitted(false);
       expect(await preview(invitee.id, id), status).toBeNull();
+      expect(await platformStatus(id), status).toBeNull();
+      await database.query("SELECT set_config('test.unasked_team', $1, false)", [teamId]);
+      expect(await preview(invitee.id, id)).toMatchObject({ status });
+      expect(await platformStatus(id)).toBe(status);
+      await database.query("SELECT set_config('test.unasked_team', '', false)");
       await admitted(true);
       expect(await preview(invitee.id, id)).toMatchObject({ status });
+      expect(await platformStatus(id)).toBe(status);
+      expect(await platformStatus(id, 'other')).toBeNull();
     }
   });
 });

@@ -6,7 +6,7 @@ status: In Progress
 priority: High
 epic: POOL-EPIC-001-aiao-pool-productization
 created: 2026-11-05
-updated: 2026-12-18
+updated: 2026-12-24
 dependsOn: []
 capabilities: [rx:US-705, rx:US-706, rx:US-708, rx:US-713]
 tags: [encryption, r2, fallback, privacy, security]
@@ -52,7 +52,7 @@ tags: [encryption, r2, fallback, privacy, security]
 | 3   | 上传完成                                      | 检查 Supabase `p2p.p2p_file_manifest` 行         | 只有信封密文（epk/iv/ct/tag），无内容密钥明文；信封可见性与清单行一致                     | ✅   |
 | 4   | A、B 两台设备同一团队；A 上传、B 的公钥已登记 | B 无 peer 在线回退下载；C 设备（无信封）同样尝试 | B 解密成功逐字节一致；C 取回失败并明确报错，不落盘、不污染本机记录                        | ✅   |
 | 5   | 密文在 R2 被篡改 1 字节                       | 回退下载                                         | AEAD 校验失败，报错不落盘，不返回错误文件                                                 | ✅   |
-| 6   | 传输中断后重传                                | 回退上传/下载中断再续传                          | 重传块独立解密通过，乱序块与跨文件块被 AAD 拒绝；完成后整体 `contentHash` 一致            | ⚠️   |
+| 6   | 传输中断后重传                                | 回退上传/下载中断再续传                          | 重传块独立解密通过，乱序块与跨文件块被 AAD 拒绝；完成后整体 `contentHash` 一致            | ✅   |
 | 7   | 升级前存在明文 R2 副本                        | 管理员删除旧副本；上传方重传                     | 新上传为密文；旧明文副本删除后无明文残留                                                  | ✅   |
 | 8   | 旧版客户端                                    | 下载新密文副本                                   | 明确报「版本不支持」并提示升级；不落明文、不崩溃；新客户端仍可读旧明文副本（兼容期）      | ✅   |
 | 9   | 删除设备登记 / 删除账号                       | 管理员处置（rx:US-713 入口）                     | 对应信封与密文一并清理，不留孤儿信封；其他设备信封与副本不受影响                          | ✅   |
@@ -60,7 +60,7 @@ tags: [encryption, r2, fallback, privacy, security]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过。
 
-验收证据：AC1/3/4/5/7/8/9/10 已在本地真栈 e2e 关闭（服务器副本是密文、有信封设备解密、无信封设备明确失败、旧客户端 426、信封行只有密文字段且无 JWK 特征、旧明文副本可删、删账号级联清信封；用例标题带 AC 编号，见 [fallback-encryption.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/fallback-encryption.spec.ts)）；AC2 以代码级证据关闭（Worker/DO 不记录内容与密钥、限流存储键单元断言、三轮真栈运行日志复核零命中）；AC5 见 [fallback-integrity.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/fallback-integrity.spec.ts)（同时是 rx:US-706 AC#5 的证据）：下载方的浏览器上下文取到 Worker 的真实密文响应后翻转中间一个字节再交给页面——Worker 的下载路径原样流出 R2 对象、不做校验，这与 R2 里的对象被改一个字节对客户端等价——解密报出哪一块没通过认证，本机不落字节、不登记持有；整份换成另一个文件的密文副本同样被拒；AC6 的分块 AAD 乱序/跨文件拒绝有单元证据，浏览器断点续传的端到端交互待 rx:US-705 续传补齐后补验。单元测试只证明信封与分块 AEAD 状态机，不充当 AC 证据。
+验收证据：AC1/3/4/5/7/8/9/10 已在本地真栈 e2e 关闭（服务器副本是密文、有信封设备解密、无信封设备明确失败、旧客户端 426、信封行只有密文字段且无 JWK 特征、旧明文副本可删、删账号级联清信封；用例标题带 AC 编号，见 [fallback-encryption.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/fallback-encryption.spec.ts)）；AC2 以代码级证据关闭（Worker/DO 不记录内容与密钥、限流存储键单元断言、三轮真栈运行日志复核零命中）；AC5 见 [fallback-integrity.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/fallback-integrity.spec.ts)（同时是 rx:US-706 AC#5 的证据）：下载方的浏览器上下文取到 Worker 的真实密文响应后翻转中间一个字节再交给页面——Worker 的下载路径原样流出 R2 对象、不做校验，这与 R2 里的对象被改一个字节对客户端等价——解密报出哪一块没通过认证，这一块不落盘、不登记持有，出错之前已通过校验的块留在本机供续传；整份换成另一个文件的密文副本同样被拒，一块也不留；AC6 见 [resumable-download.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/resumable-download.spec.ts)（与 [POOL-US-501](../transfer/POOL-US-501-resumable-download.md) AC#5 同一批用例，在 GitHub Actions 上通过）：密文回退下载到一半断开后只取剩下的一段密文，重传的块独立解密，整体与 `contentHash` 一致；把续传的那一段换成同一文件错开一块的密文、或另一个文件副本的同一段，解密报出哪一块没通过认证，已完成的块不受影响；上传中断时不登记服务器副本，重新共享会换一份新的密文副本并能解密（上传侧不做续传，见 POOL-US-501 的范围）。单元测试只证明信封与分块 AEAD 状态机，不充当 AC 证据。
 
 ## 交付阶段
 

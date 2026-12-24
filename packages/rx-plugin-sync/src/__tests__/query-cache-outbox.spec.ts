@@ -424,6 +424,165 @@ describe('flushQueryCacheOutbox', () => {
     });
   });
 
+  // 发出去再记不下水位线，每次重试都会把同一批重放一遍；新建走的是 REST POST，重放就是多出一行
+  it('本地还写不进持久存储：一个远端请求都不发，错误原样抛出', async () => {
+    const error = Object.assign(new Error('quota'), { code: 'STORAGE_NOT_WRITABLE' });
+    const ctx = setup({
+      changes: [change({ type: 'INSERT', entityId: 'r1', patch: { id: 'r1', title: '红烧肉' } })]
+    });
+    Object.assign(ctx.localAdapter, { assertStorageWritable: vi.fn().mockRejectedValue(error) });
+
+    await expect(flush(ctx)).rejects.toBe(error);
+
+    expect(ctx.remoteAdapter.fetchMetadata).not.toHaveBeenCalled();
+    expect(ctx.remoteAdapter.create).not.toHaveBeenCalled();
+    expect(ctx.syncRepo.update).not.toHaveBeenCalled();
+  });
+
+  describe('重放完，本地的记账没写进持久存储', () => {
+    const lost = () => Object.assign(new Error('quota'), { code: 'DURABILITY_LOST' });
+    const refused = () => Object.assign(new Error('quota'), { code: 'STORAGE_NOT_WRITABLE' });
+    /** `r1` 推上去，`r2` 判负、要用远端行修复本地缓存 */
+    const pushedAndDiscarded = () =>
+      setup({
+        changes: [
+          change({ type: 'INSERT', entityId: 'r1', patch: { title: '新建' } }),
+          change({ type: 'UPDATE', entityId: 'r2', patch: { servings: 6 } })
+        ],
+        sync: { lastPushedChangeId: null },
+        remoteMetadata: [{ id: 'r2', updatedAt: '2026-03-01T11:00:00Z' }],
+        remoteRows: [{ id: 'r2', title: '红烧肉', servings: 2 }]
+      });
+
+    // 修复先写、水位线后写的话，修复没落盘之后水位线被拒：推上去的行下一轮重新判定，被报成冲突或再发一遍
+    it('修复本地缓存那一笔没落盘：水位线已经推进，下一轮不重放', async () => {
+      const ctx = pushedAndDiscarded();
+      let full = false;
+      ctx.localAdapter.upsertMany.mockImplementation(() =>
+        defer(() => {
+          full = true;
+          return throwError(lost);
+        })
+      );
+      ctx.syncRepo.update.mockImplementation(async (row, patch) => {
+        if (full) throw refused();
+        return Object.assign(row, patch);
+      });
+
+      const result = await flush(ctx);
+
+      expect(result).toMatchObject({ replayed: 1, discarded: 1, conflicts: ['r2'], watermark: 2 });
+      expect(result.failures).toEqual([
+        { entityId: null, error: expect.objectContaining({ code: 'DURABILITY_LOST' }) }
+      ]);
+      await flush(ctx);
+      expect(ctx.remoteAdapter.create).toHaveBeenCalledTimes(1);
+    });
+
+    // 水位线已经提交，这些行不会再判一遍：结果丢了，用户就永远不知道自己的改动被远端盖掉了
+    it('推进水位线那一笔没落盘：冲突与计数照样交回，本地缓存照样修复', async () => {
+      const ctx = pushedAndDiscarded();
+      ctx.syncRepo.update.mockImplementation(async (row, patch) => {
+        Object.assign(row, patch);
+        throw lost();
+      });
+
+      const result = await flush(ctx);
+
+      expect(result).toMatchObject({ replayed: 1, discarded: 1, conflicts: ['r2'], watermark: 2 });
+      expect(result.failures).toEqual([
+        { entityId: null, error: expect.objectContaining({ code: 'DURABILITY_LOST' }) }
+      ]);
+      expect(ctx.localAdapter.upsertMany).toHaveBeenCalledOnce();
+    });
+
+    /** 只有 `r2` 一行，判负、要用远端行修复本地缓存 */
+    const discardedOnly = (sync?: Partial<AiaoRxSync>) =>
+      setup({
+        changes: [change({ type: 'UPDATE', entityId: 'r2', patch: { servings: 6 } })],
+        sync,
+        remoteMetadata: [{ id: 'r2', updatedAt: '2026-03-01T11:00:00Z' }],
+        remoteRows: [{ id: 'r2', title: '红烧肉', servings: 2 }]
+      });
+
+    // 自定义解决器可以在本地较新时判远端胜，下一次读不会把那样的行当过期：水位线过去了，它就一直停在判负的内容上
+    it('修复没有提交：错误原样抛出，水位线与推送时间退回原值，下一轮重新判负并修好', async () => {
+      const lastPushedAt = new Date('2026-02-01T00:00:00Z');
+      const ctx = discardedOnly({ lastPushedChangeId: 0, lastPushedAt });
+      const error = new Error('disk I/O error');
+      ctx.localAdapter.upsertMany.mockReturnValueOnce(throwError(() => error));
+
+      await expect(flush(ctx)).rejects.toBe(error);
+      expect(ctx.syncRow).toMatchObject({ lastPushedChangeId: 0, lastPushedAt });
+
+      await expect(flush(ctx)).resolves.toMatchObject({ conflicts: ['r2'], failures: [], watermark: 1 });
+      expect(ctx.localAdapter.upsertMany).toHaveBeenCalledTimes(2);
+      expect(ctx.syncRow).toMatchObject({ lastPushedChangeId: 1 });
+    });
+
+    it('同步记录是这一轮才建的：退回写的是 null，不是 undefined', async () => {
+      const ctx = discardedOnly();
+      ctx.localAdapter.upsertMany.mockReturnValueOnce(throwError(() => new Error('disk I/O error')));
+
+      await expect(flush(ctx)).rejects.toThrow('disk I/O error');
+
+      expect(ctx.syncRepo.update).toHaveBeenCalledTimes(2);
+      expect(ctx.syncRepo.update.mock.calls[1][1]).toMatchObject({ lastPushedChangeId: null, lastPushedAt: null });
+    });
+
+    // 水位线停在推进后的位置，这一轮的冲突以后再也判不出来：抛出去，用户就永远不知道自己的改动被远端盖掉了
+    it('修复没有提交，水位线也退不回去：冲突与计数照样交回，两个错误都在 failures 里', async () => {
+      const ctx = discardedOnly({ lastPushedChangeId: null });
+      const [failed, stuck] = [new Error('disk I/O error'), refused()];
+      ctx.localAdapter.upsertMany.mockReturnValueOnce(throwError(() => failed));
+      ctx.syncRepo.update
+        .mockImplementationOnce(async (row, patch) => Object.assign(row, patch))
+        .mockRejectedValueOnce(stuck);
+
+      const result = await flush(ctx);
+
+      expect(result).toMatchObject({ replayed: 0, discarded: 1, conflicts: ['r2'], watermark: 1 });
+      expect(result.failures).toEqual([{ entityId: null, error: expect.any(AggregateError) }]);
+      expect(result.failures[0].error).toMatchObject({ errors: [failed, stuck], cause: failed });
+    });
+
+    // 退回已经提交，下一轮会重判：这时交回冲突，同一个冲突就报了两次
+    it('修复没有提交，退回那一笔没落盘：两个错误一起抛出，下一轮重新判负并修好', async () => {
+      const ctx = discardedOnly({ lastPushedChangeId: null });
+      const [failed, unsaved] = [new Error('disk I/O error'), lost()];
+      ctx.localAdapter.upsertMany.mockReturnValueOnce(throwError(() => failed));
+      ctx.syncRepo.update
+        .mockImplementationOnce(async (row, patch) => Object.assign(row, patch))
+        .mockImplementationOnce(async (row, patch) => {
+          Object.assign(row, patch);
+          throw unsaved;
+        });
+
+      const error = await flush(ctx).catch((reason: unknown) => reason);
+
+      expect(error).toBeInstanceOf(AggregateError);
+      expect(error).toMatchObject({ errors: [failed, unsaved], cause: failed });
+      await expect(flush(ctx)).resolves.toMatchObject({ conflicts: ['r2'], failures: [], watermark: 1 });
+    });
+
+    it('水位线被拒绝：没有提交，错误原样抛出，本地缓存不动', async () => {
+      const ctx = pushedAndDiscarded();
+      const error = refused();
+      ctx.syncRepo.update.mockRejectedValue(error);
+
+      await expect(flush(ctx)).rejects.toBe(error);
+      expect(ctx.localAdapter.upsertMany).not.toHaveBeenCalled();
+    });
+
+    it('取远端行失败：水位线不动，下一轮重新判定', async () => {
+      const ctx = pushedAndDiscarded();
+      ctx.remoteAdapter.findByIds.mockReturnValue(throwError(() => new Error('offline')));
+
+      await expect(flush(ctx)).rejects.toThrow('offline');
+      expect(ctx.syncRepo.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('重放净操作', () => {
     /**
      * 注意这条用例的 `patch` 里**没有** `id` —— 触发器产出的就是这个形状。

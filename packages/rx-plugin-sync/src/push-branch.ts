@@ -37,7 +37,7 @@ export async function pushBranch(sm: SyncManager): Promise<PushBranchResult> {
     return { synced: 0, skipped: [], forkPointPending: false };
   }
 
-  const { branchRepository, changeRepository } = await sm.getLocalRepositories();
+  const { adapter: localAdapter, branchRepository, changeRepository } = await sm.getLocalRepositories();
 
   // 本地 change id 对远端毫无意义，必须翻译成 remoteId 再上行。
   // 分叉点还没推上去时只能发 null（远端此刻确实不知道这个分叉点），并把这件事报给调用方。
@@ -54,6 +54,8 @@ export async function pushBranch(sm: SyncManager): Promise<PushBranchResult> {
     parentId: branch.parentId
   };
 
+  // 推完要在本地记 `remote`：本地还写不进去就不发。已经记过的没有要写的，照发
+  if (!branch.remote) await localAdapter.assertStorageWritable?.();
   assertSyncOnMainCheckout(sm.rx.worktreeTableSet, 'push');
   const result = await remoteAdapter.pushBranches([branchData]);
 

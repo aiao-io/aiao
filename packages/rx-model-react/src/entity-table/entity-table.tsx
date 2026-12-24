@@ -254,7 +254,7 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
     rowNavigatorRef.current?.update(records, columns as Record<string, unknown>[]);
     const columnsChanged = columns !== prevColumnsRef.current;
     if (columnsChanged) {
-      updateTableRecords(table, records, prevColumnsRef.current ?? columns, columns);
+      updateTableRecords(table, records, prevColumnsRef.current ?? columns, columns, tableOptions);
       prevColumnsRef.current = columns;
       prevRecordsRef.current = records;
       committedRecordsRef.current = [...records];
@@ -525,7 +525,6 @@ export const EntityTable = forwardRef<EntityTableHandle, EntityTableProps>(funct
         <div
           className='text-base-content/40 absolute inset-x-0 bottom-0 flex items-center justify-center text-sm'
           style={{ top: headerHeight }}
-          aria-label={t('common.noData')}
           role='status'
         >
           <div className='empty-slot'>{emptyState}</div>

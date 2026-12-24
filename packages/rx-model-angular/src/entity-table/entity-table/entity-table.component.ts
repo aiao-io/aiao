@@ -192,7 +192,8 @@ export class EntityTableComponent implements OnDestroy, EntityTableHandle {
         this.#rowNavigator?.update(records, columns as Record<string, unknown>[]);
         const columnsChanged = columns !== this.#prevColumns;
         if (columnsChanged) {
-          updateTableRecords(this.#tableInstance, records, this.#prevColumns ?? columns, columns);
+          const tableOptions = untracked(() => this.tableOptions());
+          updateTableRecords(this.#tableInstance, records, this.#prevColumns ?? columns, columns, tableOptions);
           this.#prevColumns = columns;
           this.#prevRecords = records;
           this.#committedRecords = [...records];

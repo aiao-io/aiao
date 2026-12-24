@@ -6,6 +6,7 @@
  */
 import { AiaoRx, type EntityType } from '@aiao/rx';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
+import type { Observable } from 'rxjs';
 import type { Records } from '../model.js';
 import {
   openTeamDatabase,
@@ -43,14 +44,16 @@ export class CopyDevice {
    * @param entities - 应用此刻的注册清单
    * @param options - 打开选项（只读等）
    * @param superseded - 更新的应用可写地打开过这份副本没有（内核按台账判定）；不给时没有
+   * @param changes - 上面那个答案可能变了的时候发一次；不给时不变
    * @returns 打开着的副本，用例结束时由 {@link CopyBench.dispose} 关闭
    */
   open(
     entities: readonly EntityType[],
     options?: TeamDatabaseOpenOptions,
-    superseded?: () => boolean
+    superseded?: () => boolean,
+    changes?: Observable<unknown>
   ): Promise<TeamDatabase> {
-    return this.bench.open(this.name, this.scope, entities, options, superseded);
+    return this.bench.open(this.name, this.scope, entities, options, superseded, changes);
   }
 
   /** 关闭副本，模拟应用升级前页面被关掉。 */
@@ -75,7 +78,8 @@ export class CopyBench {
     scope: TeamScope,
     entities: readonly EntityType[],
     options?: TeamDatabaseOpenOptions,
-    superseded?: () => boolean
+    superseded?: () => boolean,
+    changes?: Observable<unknown>
   ): Promise<TeamDatabase> {
     const { host } = this;
     const factory: TeamDatabaseFactory = (at, identity, given) =>
@@ -83,7 +87,7 @@ export class CopyBench {
         new AiaoRx(teamDatabaseOptions(name, at, identity, entities, host.adapter, given)).use(aiaoRxPluginHistory)
       );
     const { session } = grantsSession(scope);
-    const database = await openTeamDatabase(factory, scope, teamIdentity(scope), session, options, superseded);
+    const database = await openTeamDatabase(factory, scope, teamIdentity(scope), session, options, superseded, changes);
     this.#opened.push(database);
     return database;
   }

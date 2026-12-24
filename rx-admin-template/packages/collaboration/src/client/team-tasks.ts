@@ -932,21 +932,7 @@ export class TeamTasks {
    */
   commit(context: Context, message: string): Promise<string | undefined> {
     this.assert(context);
-    return this.exclusive(async () => {
-      const database = this.databaseOf(context);
-      const operationId = crypto.randomUUID();
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const status = await this.branchStatus(database, context);
-        if (status.entryCount === 0) return undefined;
-        const result = await database.tree.commit(message, {
-          ...credentials(status),
-          authorId: context.userId,
-          operationId
-        });
-        if (result.ok) return result.commitId;
-      }
-      throw new CollaborationError('stale', '其他页面已改动这条分支，请保留输入后重新打开');
-    });
+    return this.exclusive(async () => this.commitSaved(this.databaseOf(context), context, message));
   }
   /**
    * 「我的修改」页底推送时存版本（ADMIN-US-229）：用页面渲染清单时记下的捕获位提交，不自动重读重试——捕获位对不上说明期间别的标签页
@@ -1075,9 +1061,19 @@ export class TeamTasks {
    * 「放弃本机修改并跟上」共用它。在独占段里执行（切换与新建分支那一类，ADMIN-US-250），结束时清撤销栈。
    */
   follow(context: Context, download: ExchangeDownload): Promise<TaskView> {
-    return this.restart(context, (database, remoteHead) =>
-      pull(database, download, { taskId: context.taskId }, { after: remoteHead, land: intoCurrent(database, 'branch') })
-    );
+    return this.restart(context, catchingUp(context, download));
+  }
+  /**
+   * 另存落地之后原分支跟上云端（ADMIN-US-232 AC#2）：上面的修改都已随新分支走了（{@link TeamTasks.adoptFork}）才做。那之后又存了修改
+   * （别的标签页刚保存）时什么都不改，修改与另存标记都留着。
+   * @param download 下载云端版本；应用比工作台旧、不能导入时为 null，只回到已确认的头（ADMIN-US-292 AC#5）
+   */
+  followForked(context: Context, download: ExchangeDownload | null): Promise<TaskView> {
+    const land = download ? catchingUp(context, download) : stayingPut;
+    return this.restart(context, land, async (database, entry) => {
+      const status = await this.branchStatus(database, context);
+      return status.entryCount === 0 && !status.restoring && (await headOf(database)) === entry.forkArchive?.head;
+    });
   }
   /**
    * 放弃这条分支的全部未推送修改（ADMIN-US-233 条目上的「放弃修改」）：工作树里的修改连同已存成、云端未确认的版本一起放弃。
@@ -1085,7 +1081,7 @@ export class TeamTasks {
    * 云端版本，离线可做。从未推送过的分支以它的起点另起，名称由调用方按修改清零规则处理（ADMIN-US-249）。
    */
   discardUnpushed(context: Context): Promise<TaskView> {
-    return this.restart(context, async (_database, remoteHead) => remoteHead);
+    return this.restart(context, stayingPut);
   }
   /**
    * 另存为新任务要发出的提交：远端头之后的本机提交（父先于子，最多一批），作为服务端 `fork` 命令的 `commits`，
@@ -1106,6 +1102,8 @@ export class TeamTasks {
   /**
    * 服务端接受了另存分叉之后在本机落地：从原任务分支的头另起新任务的分支（带着全部本机提交），新任务的远端头是分叉命令最后一个提交；
    * 原任务记下被带走的头，之后可以跟随远端。新任务已在账本里时什么都不做（重放同一个分叉命令）。
+   * 分叉命令发出之后又保存、还在工作树里的修改先存成一个版本，同样带走，在新任务上算未推送：原任务随即跟上云端，留在上面就丢了。
+   * 那几个提交已不在原任务分支上时（等回执期间放弃了修改）同样什么都不做：新任务照别的云端任务那样从云端打开。
    * @param forkHead 分叉命令交给服务端的最后一个提交。
    */
   adoptFork(original: Context, fork: { readonly id: string; readonly name: string }, forkHead: string): Promise<void> {
@@ -1116,6 +1114,12 @@ export class TeamTasks {
       const database = this.databaseOf(original);
       const entry = this.entryOf(original);
       await database.switchBranch(entry.branchId);
+      const { commits } = await database.tree.exportCommits({ afterCommitId: entry.base });
+      const sent = commits.findIndex(commit => commit.commitId === forkHead);
+      if (sent < 0) return;
+      const { entries } = await database.tree.diff();
+      const later = foldPending([...commits.slice(sent + 1).flatMap(commit => commit.units), ...entries]);
+      await this.commitSaved(database, original, entry.name);
       const head = await headOf(database);
       const branchId = taskBranchId(fork.id);
       await this.branchAt(database, branchId, head);
@@ -1134,6 +1138,7 @@ export class TeamTasks {
         locked: false,
         verifiedAt: Date.now()
       }));
+      this.record({ context: forked, unpushed: later.length });
       this.ledger.write(original, current => ({ ...current!, forkArchive: { taskId: fork.id, head } }));
       this.unlocked.add(contextKey(forked));
     });
@@ -2677,13 +2682,30 @@ export class TeamTasks {
       verifiedAt: 0
     };
   }
+  /** {@link TeamTasks.commit} 在独占段里的那一段。 */
+  private async commitSaved(database: TeamDatabase, context: Context, message: string): Promise<string | undefined> {
+    const operationId = crypto.randomUUID();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const status = await this.branchStatus(database, context);
+      if (status.entryCount === 0) return undefined;
+      const result = await database.tree.commit(message, {
+        ...credentials(status),
+        authorId: context.userId,
+        operationId
+      });
+      if (result.ok) return result.commitId;
+    }
+    throw new CollaborationError('stale', '其他页面已改动这条分支，请保留输入后重新打开');
+  }
   /**
    * 在云端已确认的头处另起本机分支、切过去，`land` 在新分支上交回新的云端头（导入云端版本，或原样不动）；本机记录改指新分支并清掉
    * 待确认的上传与另存标记，原分支随即删掉。在独占段里执行（切换与新建分支那一类，ADMIN-US-250），结束时清撤销栈。
+   * @param ready - 停到原分支之后先问做不做；不给时总是做，答否时什么都不改
    */
   private restart(
     context: Context,
-    land: (database: TeamDatabase, remoteHead: string) => Promise<string>
+    land: Landing,
+    ready?: (database: TeamDatabase, entry: TaskEntry) => Promise<boolean>
   ): Promise<TaskView> {
     this.assert(context);
     return this.guarded(scopeOf(context), 'switch', async () => {
@@ -2691,6 +2713,7 @@ export class TeamTasks {
       const entry = this.entryOf(context);
       const previous = entry.branchId;
       if ((await database.currentBranch()) !== previous) await database.switchBranch(previous);
+      if (ready && !(await ready(database, entry))) return this.read(database, context);
       const branchId = taskBranchId(context.taskId);
       await this.branchAt(database, branchId, entry.remoteHead);
       const remoteHead = await onNewBranch(database, branchId, previous, () => land(database, entry.remoteHead));
@@ -3247,6 +3270,15 @@ const credentials = (status: TreeStatus) => ({
   expectedHeadRevision: status.headRevision,
   expectedWorkingTreeRevision: status.workingTreeRevision
 });
+/** 在刚另起的本机分支上落地，交回新的云端头。 */
+type Landing = (database: TeamDatabase, remoteHead: string) => Promise<string>;
+/** 导入云端头之后的版本。 */
+const catchingUp =
+  (context: Context, download: ExchangeDownload): Landing =>
+  (database, remoteHead) =>
+    pull(database, download, { taskId: context.taskId }, { after: remoteHead, land: intoCurrent(database, 'branch') });
+/** 不下载，停在已确认的云端头。 */
+const stayingPut: Landing = async (_database, remoteHead) => remoteHead;
 /**
  * 切到刚建好的分支上做 `work`：失败（含被取消）时切回 `previous` 并删掉这条分支再原样抛出——团队库里不留孤儿分支，
  * 当前分支也仍是账本记着的那条。

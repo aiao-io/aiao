@@ -1,4 +1,6 @@
 import { demand, type Identity, type Permission, type PullRequest, type Task, type Workspace } from '../model.js';
+import { everOwned } from '../transfer.js';
+
 export function authorize(state: Pick<Workspace, 'members'>, user: Identity, permission: Permission) {
   const member = state.members[user.id];
   demand(
@@ -30,11 +32,7 @@ export function forkTask(
   task: Pick<Task, 'ownerId' | 'pastOwners'>
 ): void {
   authorize(state, user, 'edit');
-  demand(
-    task.ownerId === user.id || task.pastOwners.includes(user.id),
-    'forbidden',
-    '只有分支的当前或历任所有者可以另存这条分支'
-  );
+  demand(everOwned(task, user.id), 'forbidden', '只有分支的当前或历任所有者可以另存这条分支');
 }
 export function prFor(state: Pick<Workspace, 'prs'>, id: string): PullRequest {
   const pr = state.prs[id];

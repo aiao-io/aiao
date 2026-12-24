@@ -1,6 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { describe as describeBranch, mountBranchChip } from './branch-chip.js';
+import { describe as describeBranch, mountBranchChip, openNewBranchDialog } from './branch-chip.js';
 import { carryRefusal } from './carry.js';
 import type { ModalDialog } from './elements.js';
 import type { SubmitOutcome } from './submit-command.js';
@@ -449,6 +449,33 @@ describe('新建分支：把已推送分支上的修改带过去（ADMIN-US-273�
     const confirm = () => [...dialog.querySelectorAll('button')].find(node => node.textContent === '新建分支')!;
     return { controller, dialog, radio, confirm };
   }
+
+  it('「新建分支」对话框不论按「取消」、标题栏的「关闭」还是 Esc 都算取消，打开它的地方不会一直等着；确认时交回名称', async () => {
+    const opened = () => {
+      const create = vi.fn(async () => undefined);
+      const result = openNewBranchDialog({ unpushed: 0, carryBlocker: () => null, create });
+      const dialog = document.querySelector<ModalDialog>('[data-testid="branch-dialog"]')!;
+      const press = (name: string) => [...dialog.querySelectorAll('button')].find(b => b.textContent === name)!.click();
+      return { create, result, dialog, press };
+    };
+    const dismissals: ((opened: { dialog: ModalDialog; press: (name: string) => void }) => void)[] = [
+      ({ press }) => press('取消'),
+      ({ dialog }) => dialog.querySelector<HTMLElement>('[data-testid="dialog-close"]')!.click(),
+      ({ dialog }) => dialog.close()
+    ];
+    for (const dismiss of dismissals) {
+      const { create, result, dialog, press } = opened();
+      dismiss({ dialog, press });
+      expect(await result).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+      expect(dialog.isConnected).toBe(false);
+    }
+    const { result, dialog, press } = opened();
+    dialog.querySelector<HTMLInputElement>('input')!.value = ' 调价 ';
+    press('新建分支');
+    expect(await result).toBe('调价');
+    expect(dialog.isConnected).toBe(false);
+  });
 
   it('已推送的分支：「把这些修改带到新分支」可以选，确认后按带走交给控制器（AC#1）', async () => {
     const { controller, dialog, radio, confirm } = dialogFor(null);

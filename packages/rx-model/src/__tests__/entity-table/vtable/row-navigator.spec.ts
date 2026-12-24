@@ -306,6 +306,27 @@ describe('EntityRowNavigator', () => {
     expect(host.querySelector('[role="grid"]')?.hasAttribute('hidden')).toBe(true);
   });
 
+  it('要求回到当前行时不管从哪里来都把焦点交过去，不滚动表格；一行都没有时落到列表本身', () => {
+    const { row, key, table, list } = mount(rows('a', 'b'));
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.focus();
+    navigator!.restoreFocus({ current: true });
+    expect(document.activeElement).toBe(row());
+    expect(row().dataset['recordId']).toBe('a');
+    expect(table.scrolledRows).toEqual([]);
+
+    key(row(), 'ArrowDown');
+    outside.focus();
+    navigator!.restoreFocus({ current: true });
+    expect(document.activeElement).toBe(row());
+    expect(row().dataset['recordId']).toBe('b');
+
+    outside.focus();
+    navigator!.update([], columns);
+    navigator!.restoreFocus({ current: true });
+    expect(document.activeElement).toBe(list());
+  });
+
   it('列表本身获得焦点时，方向键回到当前行', () => {
     const { row, key, list } = mount(rows('a', 'b'));
     list().focus();

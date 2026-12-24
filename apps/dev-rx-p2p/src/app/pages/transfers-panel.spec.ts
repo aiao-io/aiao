@@ -13,6 +13,7 @@ const transfer = (id: string, state: TransferView['state']): TransferView => ({
   state,
   route: 'p2p',
   bytes: state === 'done' ? 100 : 25,
+  resumedBytes: 0,
   chunks: ['电脑', null],
   rejected: 0,
   sources: ['电脑'],
@@ -98,5 +99,44 @@ describe('下载结果交互', () => {
     const button = root.querySelector<HTMLButtonElement>('[data-testid="clear-transfers"]');
     button?.click();
     expect(workspace.clearFinishedTransfers).toHaveBeenCalledOnce();
+  });
+
+  const render = (...transfers: TransferView[]): HTMLElement => {
+    workspace.transfers.set(transfers);
+    const fixture = TestBed.createComponent(TransfersPanel);
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  };
+
+  it('重开页面后未完成的下载可以接着下载，不算已结束的记录', () => {
+    const root = render(transfer('未完成', 'interrupted'));
+    expect(root.querySelector('[data-testid="transfer-state"]')?.textContent).toContain('未完成');
+    expect(root.querySelector('[data-testid="transfer-hint"]')?.textContent).toContain('只拉取剩下的部分');
+    expect(root.querySelector('[data-testid="clear-transfers"]')).toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-testid="transfer-retry"]')?.click();
+    expect(workspace.download).toHaveBeenCalledWith('hash-未完成');
+  });
+
+  it('失败与取消说清已下载的部分去了哪里', () => {
+    const hintOf = (view: TransferView): string =>
+      render(view).querySelector('[data-testid="transfer-hint"]')?.textContent ?? '';
+    expect(hintOf(transfer('失败', 'failed'))).toContain('只拉取剩下的部分');
+    expect(hintOf({ ...transfer('没开始', 'failed'), bytes: 0 })).not.toContain('剩下的部分');
+    expect(hintOf(transfer('取消', 'cancelled'))).toContain('已删除');
+  });
+
+  it('速度只算这次传的字节，上次留下的块在块图里单独标明', () => {
+    const resumed: TransferView = {
+      ...transfer('续传', 'done'),
+      size: 4096,
+      bytes: 4096,
+      resumedBytes: 3072,
+      chunks: ['resumed', '电脑']
+    };
+    const root = render(resumed);
+    expect(root.querySelector('details')?.textContent).toContain('1 KB/s');
+    const blocks = [...root.querySelectorAll<HTMLElement>('[aria-label="块图"] span')];
+    expect(blocks.map(block => block.title)).toEqual(['上次已下载', '电脑']);
+    expect(blocks[0]?.className).not.toBe(blocks[1]?.className);
   });
 });

@@ -30,6 +30,7 @@ import {
   type PullResult,
   type RemoteChange,
   type RepositoryIdentifier,
+  settleCommitted,
   TrustedWriteIntent
 } from '@aiao/rx';
 import { getAncestorBranchIds } from './branch-utils.js';
@@ -94,10 +95,6 @@ export async function pullBatch(
     ...(options?.onlyRepositories ? { only: options.onlyRepositories } : {}),
     excluded: options?.excludedRepositories ?? new Set<string>()
   };
-  if (options?.fetchAll !== true) {
-    return await pullBatchOnce(sm, options?.limit, options?.conflictResolver, scope);
-  }
-
   const total: PullResult = {
     pulled: 0,
     pulledRecords: 0,
@@ -124,17 +121,16 @@ export async function pullBatch(
     total.failures.push(...result.failures);
   };
 
-  for (let round = 0; round < MAX_FETCH_ALL_ROUNDS; round++) {
+  const rounds = options?.fetchAll ? MAX_FETCH_ALL_ROUNDS : 1;
+  for (let round = 0; round < rounds; round++) {
     let result: PullResult;
     try {
-      result = await pullBatchOnce(sm, options.limit, options.conflictResolver, scope);
+      result = await pullBatchOnce(sm, options?.limit, options?.conflictResolver, scope, accumulate);
     } catch (error) {
-      // 前几轮已经落库且水位线已推进，裸抛原始错误会让调用方以为什么都没发生。
-      // 把已完成部分的统计连同原始错误一起交出去；本轮内部的部分进度由
-      // pullBatchOnce 自己包成 AiaoRxPartialSyncError 带上来。
+      // 已经提交的轮次水位线也已推进，裸抛原始错误会让调用方以为什么都没发生：
+      // 把已完成部分的统计连同原始错误一起交出去。
       throw toPartialSyncError(error, total);
     }
-    accumulate(result);
 
     if (!result.hasMore) break;
     // 一轮报了 hasMore 却一条都没拉到，说明水位线没推进，再循环也是同一批：
@@ -159,7 +155,7 @@ const isEmptyProgress = (result: PullResult): boolean => !result.persistedProgre
  * 已有进度才包装 —— 一条都没应用时包装只会让调用方多剥一层，原始错误更有用。
  *
  * 这里不解嵌套的 `AiaoRxPartialSyncError`：`pullBatchOnce` 把整批的应用与水位线推进
- * 放在**同一个**事务里，抛出即回滚，本轮不可能留下部分进度，也就没有内层进度可并。
+ * 放在**同一个**事务里，要么整轮回滚，要么整轮提交；提交了却没写进持久存储的那一轮，抛之前已经交给 `record`。
  * （曾经有一段「合并内层结果」的分支，靠 `error.result as PullResult` 强转——
  * 本仓任何路径都到不了，真来了外部形状反而算出 NaN，已删。）
  */
@@ -168,9 +164,6 @@ function toPartialSyncError(error: unknown, accumulated: PullResult): unknown {
   return isEmptyProgress(accumulated) ? normalized : new AiaoRxPartialSyncError<PullResult>(accumulated, normalized);
 }
 
-/**
- * 批量拉取所有实体的变更（单次 HTTP 请求）
- */
 /** 一次批量拉取覆盖哪些仓库（键都是 `namespace:entity`） */
 interface PullBatchScope {
   /** 分区仓库：建同步记录，但不在批量里拉 */
@@ -181,11 +174,18 @@ interface PullBatchScope {
   readonly excluded: ReadonlySet<string>;
 }
 
+/**
+ * 批量拉取所有实体的变更（单次 HTTP 请求）
+ *
+ * @param record - 这一轮提交之后收下它的结果；提交了、没写进持久存储时照样先交给它，再抛错
+ * @returns 与交给 `record` 的是同一份；没有可拉的仓库时不调 `record`
+ */
 async function pullBatchOnce(
   sm: SyncManager,
   limitOption: number | undefined,
   conflictResolverOption: ConflictResolver | undefined,
-  scope: PullBatchScope
+  scope: PullBatchScope,
+  record: (result: PullResult) => void
 ): Promise<PullResult> {
   const rx = sm.rx;
   const limit = limitOption ?? 1000;
@@ -355,7 +355,7 @@ async function pullBatchOnce(
   //
   // 注意：远端拉取（pullChangesBatch / pullChanges）在事务之前就已完成，
   // 事务里只有本地工作，不会把网络往返圈进事务窗口。
-  await localAdapter.transaction(async executor => {
+  const transaction = localAdapter.transaction(async executor => {
     // 拉取期间实例可能换挂到了可写检出位：本事务落在那套表上就一行都不写，水位线也不动（US-314 B1.4）
     assertSyncOnMainCheckout(executor.tableSet, 'pull');
     // 仓库必须在事务体**内**经 executor 获取。事务外取到的句柄绑定在适配器上，
@@ -434,8 +434,7 @@ async function pullBatchOnce(
       if (filteredChanges.length >= limit) hasMore = true;
     }
   });
-
-  return {
+  const summarize = (): PullResult => ({
     pulled: totalPulled,
     pulledRecords: pulledRecords.count,
     compacted: totalCompacted,
@@ -449,7 +448,9 @@ async function pullBatchOnce(
     // 只有真正 merge 进实体表才会让 undo 历史边界失效；全被压缩抵消的批次不算。
     historyInvalidated: totalApplied > 0,
     failures: []
-  };
+  });
+  await settleCommitted(transaction, () => record(summarize()));
+  return summarize();
 }
 
 /** 本地已有这些行中的哪些（拉取补齐环内引用用，US-038） */

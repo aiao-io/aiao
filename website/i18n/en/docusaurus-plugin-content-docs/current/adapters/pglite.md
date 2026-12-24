@@ -49,7 +49,9 @@ The transaction is committed at that point, but it is not in IndexedDB yet, so a
 
 The same applies when switching branches, merging, undoing or redoing throws this error: the operation has taken effect, so do not repeat it. To check only for this case, use `isDurabilityLostError(error)` exported by `@aiao/rx`.
 
-Until there is space, later reads and writes on this database do not run. They throw an `AiaoRxAdapterPGliteError` whose `code` is `STORAGE_NOT_WRITABLE`. A save that fails this way is not in the database, so repeat it after freeing up space.
+Until there is space, reads on this database still work. They include the commit that is not in IndexedDB yet, and live queries and the undo list keep updating. Writes do not run. They throw an `AiaoRxAdapterPGliteError` whose `code` is `STORAGE_NOT_WRITABLE`. A save that fails this way is not in the database, so repeat it after freeing up space.
+
+Sync can report both codes too, either thrown or listed in the result’s `failures`. `DURABILITY_LOST` means the batch is committed locally: sync again after freeing up space, and it continues from there. `STORAGE_NOT_WRITABLE` means this step was not written locally. If storage was already full before a push, nothing is sent to the remote. If it filled up during the push, the remote may already have the batch, and syncing again sends it again.
 
 If write speed matters more and you can accept losing the last few writes, turn on `relaxedDurability` explicitly:
 

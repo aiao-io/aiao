@@ -557,6 +557,23 @@ describe('缓存的公开配置', () => {
     const session = await coldStart(() => Promise.reject(error));
     await expect(session.initialize()).rejects.toBe(error);
   });
+  // 配置接口答复 JSON `null`，或实现里漏了 return：连得上，不能当成连不上
+  describe.each([
+    ['null', null],
+    ['undefined', undefined]
+  ])('宿主自己的 loadConfig 交回 %s', (_name, value) => {
+    const empty = async () => value as never;
+    it('有缓存也按「未配置」拒绝，不改用缓存', async () => {
+      const session = await coldStart(empty);
+      await expect(session.initialize()).rejects.toMatchObject({ code: 'configuration' });
+    });
+    it('没有缓存时按「未配置」拒绝，不报「首次使用需要联网登录」', async () => {
+      const session = new AuthSession('/test', { loadConfig: empty });
+      sessions.push(session);
+      await expect(session.initialize()).rejects.toMatchObject({ code: 'configuration' });
+      expect(localStorage.getItem(CONFIG_KEY)).toBeNull();
+    });
+  });
   it('连不上而此设备没有缓存的公开配置：原样抛出 loadConfig 的错误', async () => {
     const error = new TypeError('Failed to fetch');
     await expect(create('/test', vi.fn().mockRejectedValue(error)).session.initialize()).rejects.toBe(error);

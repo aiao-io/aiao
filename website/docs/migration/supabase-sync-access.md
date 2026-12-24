@@ -33,13 +33,13 @@
 只给 `supabaseUrl` + `supabaseKey` 时，适配器自建的客户端没有会话，升级 SQL 之后拉取与推送都会得到 `42501`。把应用里已经登录的客户端交给适配器：
 
 ```ts
-import { RxDBAdapterSupabase } from '@aiao/rx-adapter-supabase';
+import { AiaoRxAdapterSupabase } from '@aiao/rx-adapter-supabase';
 import { createClient } from '@supabase/supabase-js';
 
 const supabase = createClient(url, anonKey);
 // …应用在这里完成登录；没有登录流程的公开演示可以 await supabase.auth.signInAnonymously()
 
-rxdb.adapter('supabase', db => new RxDBAdapterSupabase(db, { client: supabase }));
+rxdb.adapter('supabase', db => new AiaoRxAdapterSupabase(db, { client: supabase }));
 ```
 
 匿名登录要先在项目里打开：托管项目在 Authentication → Sign In / Providers 里开启 Anonymous Sign-Ins，自建栈设 `GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=true`。

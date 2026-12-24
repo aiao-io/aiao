@@ -48,6 +48,18 @@ export interface Device {
 export const newAccount = (label: string): string =>
   `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 
+/** 在登录页填好账号并提交。 */
+export const submitLogin = async (
+  page: Page,
+  email: string,
+  action: 'sign-up' | 'sign-in',
+  password: string = PASSWORD
+): Promise<void> => {
+  await page.getByTestId('login-email').fill(email);
+  await page.getByTestId('login-password').fill(password);
+  await page.getByTestId(`login-${action}`).click();
+};
+
 /** 开一台设备并登录（首台注册），等到信令在线。 */
 export const openDevice = async (
   browser: Browser,
@@ -71,9 +83,7 @@ export const openDevice = async (
   });
   const page = await context.newPage();
   await page.goto('/');
-  await page.getByTestId('login-email').fill(email);
-  await page.getByTestId('login-password').fill(password);
-  await page.getByTestId(`login-${action}`).click();
+  await submitLogin(page, email, action, password);
   if (options.waitOnline !== false) {
     await expect(page.getByTestId('signaling-state')).toHaveAttribute('data-state', 'online');
     await expect(page.getByTestId('current-device')).not.toHaveText(/登记设备中/);
@@ -137,7 +147,10 @@ export const connectTo = async (device: Device, peer: Device): Promise<void> => 
  * （见 dev-rx-p2p 的 `held-files.ts`）。下面的读盘助手都直接看 OPFS，不经应用代码。
  */
 const HELD_PATH = ['files', 'held'] as const;
-/** 下载中的交换文件目录：传完交给 storage 插件后删掉，取消或失败时也删掉。 */
+/**
+ * 未完成的下载：`p2p-incoming/<用户 id>/<内容哈希>/<块号>`（见 dev-rx-p2p 的 `partial-downloads.ts`）。
+ * 传完交给 storage 插件后删掉，用户取消时也删掉；失败时留着给下一次续传。
+ */
 const INCOMING_DIRECTORY = 'p2p-incoming';
 /** 旧版本直接存放持有文件的 OPFS 目录，升级后一次性迁进 storage 插件。 */
 export const LEGACY_DIRECTORY = 'p2p-files';
@@ -180,19 +193,52 @@ export const hasOpfsEntry = (device: Device, name: string): Promise<boolean> =>
     return false;
   }, name);
 
-/** 交换文件目录里还剩的文件名；目录不存在时为空。 */
+/** 未完成的下载留下的全部文件，相对 `p2p-incoming` 的路径；目录不存在时为空。 */
 export const incomingFiles = (device: Device): Promise<string[]> =>
   device.page.evaluate(async name => {
+    const filesIn = async (directory: FileSystemDirectoryHandle, prefix: string): Promise<string[]> => {
+      const paths: string[] = [];
+      for await (const [key, handle] of directory.entries()) {
+        if (handle.kind === 'file') paths.push(prefix + key);
+        else paths.push(...(await filesIn(handle as FileSystemDirectoryHandle, `${prefix}${key}/`)));
+      }
+      return paths;
+    };
     const root = await navigator.storage.getDirectory();
     try {
-      const names: string[] = [];
-      for await (const key of (await root.getDirectoryHandle(name)).keys()) names.push(key);
-      return names;
+      return (await filesIn(await root.getDirectoryHandle(name), '')).sort();
     } catch (error) {
       if (error instanceof DOMException && error.name === 'NotFoundError') return [];
       throw error;
     }
   }, INCOMING_DIRECTORY);
+
+/** 一个内容在本机留着的块号，从小到大；不分是哪个用户留下的。 */
+export const keptChunks = async (device: Device, contentHash: string): Promise<number[]> =>
+  (await incomingFiles(device))
+    .map(path => new RegExp(`^[^/]+/${contentHash}/(\\d+)$`).exec(path)?.[1])
+    .filter(index => index !== undefined)
+    .map(Number)
+    .sort((left, right) => left - right);
+
+/** 改坏本机留着的一块：长度不变，首字节取反。 */
+export const corruptKeptChunk = async (device: Device, contentHash: string, index: number): Promise<void> => {
+  const path = (await incomingFiles(device)).find(file => file.endsWith(`/${contentHash}/${index}`));
+  if (!path) throw new Error(`chunk ${index} of ${contentHash} is not kept on ${device.name}`);
+  await device.page.evaluate(
+    async segments => {
+      let directory = await navigator.storage.getDirectory();
+      for (const name of segments.slice(0, -1)) directory = await directory.getDirectoryHandle(name);
+      const handle = await directory.getFileHandle(segments[segments.length - 1] as string);
+      const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+      bytes[0] = (bytes[0] as number) ^ 0xff;
+      const writable = await handle.createWritable();
+      await writable.write(bytes);
+      await writable.close();
+    },
+    [INCOMING_DIRECTORY, ...path.split('/')]
+  );
+};
 
 /** 只删本机落盘的字节，不动 storage 插件的记录，也不撤回持有声明。 */
 export const removeStoredBytes = (device: Device, contentHash: string): Promise<void> =>

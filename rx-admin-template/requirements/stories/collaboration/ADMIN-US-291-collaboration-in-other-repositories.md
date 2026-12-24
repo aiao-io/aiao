@@ -46,7 +46,7 @@ capabilities: []
 | 5   | 服务不持有签名密钥                                               | 用宿主的令牌校验起服务                                                               | 不读签名密钥的变量；令牌无效、账号不可用、暂时无法判定分别是 401、403、503，其他错误是 500                                  | ✅   |
 | 6   | 库里已有业务的表、同步登记与改过的平台函数                       | 以宿主模式安装、重复安装、核对                                                       | 宿主的数据、权限与函数不变，示例业务一样都不装，只核对协作包自己的对象，被动过的照样报出                                    | ✅   |
 | 7   | 平台 SQL 没装齐，或库是用另一种方式装的                          | 安装                                                                                 | 停止并写明怎么办，库里没有任何变化                                                                                          | ✅   |
-| 8   | 宿主换掉准入函数，某个成员或受邀人不被放行                       | 读工作台、改成员、发邀请、预览发给他的邀请                                           | 读不到工作台，成员与邀请命令以 forbidden 拒绝，邀请预览为空，个人分区不受影响；重装保留宿主的版本                           | ✅   |
+| 8   | 宿主换掉准入函数，某个成员或受邀人不被放行                       | 读工作台、改成员、发邀请、预览发给他的邀请                                           | 读不到工作台，成员与邀请命令以 forbidden 拒绝，协作包与平台的两个邀请预览都为空，个人分区不受影响；重装保留宿主的版本       | ✅   |
 | 9   | 宿主的触发器在合并事务里拒绝                                     | 合并                                                                                 | 整笔回滚，宿主写的说明与原因到界面                                                                                          | ✅   |
 | 10  | 部署不用邀请                                                     | 打开侧栏、缺审核者的页面、还不是成员的页面                                           | 没有邀请的入口与文案，直接打开邀请页的地址回到第一段                                                                        | ✅   |
 | 11  | 认证服务里已有账号                                               | 以部署身份加为成员                                                                   | 写审计，重复执行什么都不做，已是别的角色、没有账号或邮箱未确认时拒绝                                                        | ✅   |
@@ -75,11 +75,12 @@ capabilities: []
 
 - AC#1：仓库外空目录里的试装（npm 上的 `@aiao/*` 0.0.31、Node 26、TypeScript 6、vite 8），记录在 [PR #26](https://github.com/aiao-io/aiao/pull/26) 的描述里。没有在浏览器里接着后端运行，也没有在 Linux、Windows 上试装。
 - AC#2：`packages/collaboration/tests/package-manifest.spec.ts`。
-- AC#3：`base-path.spec.ts`、`offline-shell.spec.ts`。
+- AC#3：`base-path.spec.ts`、`offline-shell.spec.ts`（README 的示例脚本与自带的脚本跑同一组用例：发布前后交错、脚本答成页面文档、两个版本的页面同时交来、`<base href>`）。
 - AC#4：`session.spec.ts`。
 - AC#5：`runtime.spec.ts`。
+- AC#8 的两个邀请预览：放行与不放行的受邀人、成员与宿主自己的团队在 `install-host.integration.spec.ts`，独占一个库时在 `read-policy.integration.spec.ts`，平台那一个除了准入与团队 SQL 03 逐字相同在 `sql-templates.spec.ts`。
 - AC#6～9、AC#11、AC#26：`install-host.integration.spec.ts`（真实 PostgreSQL），起点判定另有 `install.spec.ts`，迁移只删自己建过的对象另有 `tests/host-objects-migrations.spec.ts`，报错的转换另有 `team-extension.spec.ts`。
-- AC#27～AC#29、AC#31：`install-host.integration.spec.ts`（真实 PostgreSQL），AC#31 执行的就是 README 里的 SQL。两份名单与迁移建出的对象逐个比对在 `tests/host-objects-migrations.spec.ts`；独占一个库时没有工作台照旧报错在 `team-members.integration.spec.ts`。AC#30：`install-bundled.spec.ts`。
+- AC#27～AC#29、AC#31：`install-host.integration.spec.ts`（真实 PostgreSQL），AC#31 执行的就是 README 里的 SQL。两份名单与迁移建出的对象逐个比对、宿主的视图归别的角色所有而摘不掉触发器时停下，在 `tests/host-objects-migrations.spec.ts`；独占一个库时没有工作台照旧报错在 `team-members.integration.spec.ts`。AC#30：`install-bundled.spec.ts`。
 - AC#12：`install-host.integration.spec.ts`（真实 PostgreSQL）；独占一个库时的规则不变，用例没有改。
 - AC#13：`confirmed-account.spec.ts`，命令本身另有 `install-host.integration.spec.ts`。
 - AC#14：`team-entry.spec.ts`、`team-commands/errors.spec.ts`、`sync-workbench.spec.ts`、`pr-view.spec.ts`。
@@ -98,9 +99,13 @@ capabilities: []
 
 个人分区与访客的执行权按安装方式分（[D-58](../../decisions.md#d-58宿主模式下邮箱没确认的账号仍有自己的个人分区)），检查逐处写明的上限见 [D-59](../../decisions.md#d-59只被-admin-的检查拦下时逐处写明)，两项 2026-12-24 由产品负责人确认（选择题，推荐项）。
 
-宿主模式下，对象是谁的按名单认，不按名字的样子或所在的模式认：宿主也会有 `admin_*` 视图，也会把自己的函数放进 `admin_private`。名单在 SQL 里各只有一份（`own_projections()`、`own_read_paths()`），用例逐个比对迁移建出的对象，漏登记就不通过。团队按有没有工作台认：没有工作台的是宿主自己的，五个触发器都放过；工作台的行客户端写不了，删掉最后一个工作台时团队一起删，所以没有从有规则变成没有规则的路。
+宿主模式下，对象是谁的按名单认，不按名字的样子或所在的模式认：宿主也会有 `admin_*` 视图，也会把自己的函数放进 `admin_private`。名单在 SQL 里各只有一份（`own_projections()`、`own_read_paths()`），用例逐个比对迁移建出的对象，漏登记就不通过。团队按有没有工作台认：没有工作台的是宿主自己的，五个触发器都放过，两个邀请预览也不问准入。工作台的行客户端写不了；部署方删掉最后一个工作台时，团队里没有别的工作台就一起删，宿主另有直接建在平台上的工作台时留下，从此算宿主自己的，团队行上的成员规则保持最后写下的样子。
 
-平台的 01 对 `public` 整库授权，这里不改它：宿主先记下自己的授权，装完四个脚本再恢复。恢复要连列上的授权一起：对表 `REVOKE ALL` 会把列上的也收走。
+平台的邀请预览由团队 SQL 03 建，每次安装都重建，平台默认没有准入。`202612020245` 随后以平台的参数再写它一次，加上准入函数 `admin_private.invitation_preview_admitted()`；先核对调用者再看团队，不放行的人从用时看不出团队在不在。重装时，安装在 03 自己的事务里把带准入的那一个换回来，没有一段时间是放开的；宿主自己重放 03 而没有再装一次时，安装集核对指出它不是产品的版本。准入函数本身与它依靠的 `caller_verified()` 也记在基线里：预览只按名字调用它们，只核对预览的正文看不出准入被换掉。从没有准入的版本第一次升级时，要到 `202612020245` 提交才加上。
+
+平台的 01 对 `public` 整库授权，这里不改它：宿主先记下自己的授权，装完四个脚本再恢复。恢复只收回 01 加上的：整个收回再授会被转授出去的权限挡住（转授的是列权限时仍会挡住，README 写明先收回转授的那些）；对表收回一项权限会把列上的同一项也收走，所以收完再按记录补回。平台自己的表与序列按名字排除在记录之外：01 已经跑过的库记下的是放开之后的样子，照它恢复会把日志重新放开给访客。
+
+协作包自己的对象不靠库的默认权限：README 让宿主收掉 Supabase 给新表与新序列的默认授权，靠它的对象在两种库里权限就不同，核对会一直报偏差。两份安装基线分别在这两种库里生成，`install-host.integration.spec.ts` 核对它们记的权限逐个相同。
 
 准入只管读取、授权与平台的成员命令。命令服务以专用角色连库、没有 `auth.uid()`，同一个判断要由宿主的令牌校验再做一次。
 

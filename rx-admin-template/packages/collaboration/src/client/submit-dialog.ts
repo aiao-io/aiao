@@ -60,7 +60,7 @@ const maxText = 10000;
  * 打开送审对话框。
  *
  * @param request - 模式、分支名、预填的标题与说明、版本、将推送的记录与说明
- * @returns 确认时为标题与说明；取消或 Esc 为 null
+ * @returns 确认时为标题与说明；取消、Esc 或别的方式关闭为 null
  */
 export function confirmSubmit(request: SubmitDialogInput): Promise<SubmitAnswer | null> {
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -130,6 +130,8 @@ export function confirmSubmit(request: SubmitDialogInput): Promise<SubmitAnswer 
     guard();
     box.append(modalActions(cancel, confirm), reason);
     dialog.addEventListener('cancel', () => finish(null));
+    // 标题栏的「关闭」与协作界面卸载时的 closeModals() 只有 close
+    dialog.addEventListener('close', () => finish(null));
     dialog.showModal();
     title.control.focus();
   });

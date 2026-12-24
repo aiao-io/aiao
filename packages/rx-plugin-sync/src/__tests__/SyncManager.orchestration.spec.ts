@@ -1060,6 +1060,30 @@ describe('条件推送（US-247）', () => {
     expect(order()).toEqual(['push:conditional', 'pull']);
   });
 
+  it('拉取落了一部分才失败：错误照抛，已经改写的本地数据照样清空 undo 历史', async () => {
+    const { manager, history } = createHarness();
+    doubles.delegates.pushRepository.mockResolvedValueOnce(repoResult(0, 'remote'));
+    doubles.delegates.pullRepository.mockResolvedValueOnce(pulled(true, [{ error: new Error('offline') }]));
+
+    await expect(
+      manager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true })
+    ).rejects.toThrow('offline');
+    expect(history.clearUndoHistory).toHaveBeenCalledOnce();
+  });
+
+  it('拉取改写了本地数据，随后的推送失败：同样清空 undo 历史', async () => {
+    const { manager, history } = createHarness();
+    doubles.delegates.pushRepository
+      .mockResolvedValueOnce(repoResult(0, 'remote'))
+      .mockRejectedValueOnce(new Error('push failed'));
+    doubles.delegates.pullRepository.mockResolvedValueOnce(pulled(true));
+
+    await expect(
+      manager.pushRepository('public', 'CartItem', { includeRelated: false, conditional: true })
+    ).rejects.toThrow('push failed');
+    expect(history.clearUndoHistory).toHaveBeenCalledOnce();
+  });
+
   it('不带条件的推送与从前相同：只推一次', async () => {
     const { manager } = createHarness();
     doubles.delegates.pushRepository.mockResolvedValueOnce(repoResult(1));

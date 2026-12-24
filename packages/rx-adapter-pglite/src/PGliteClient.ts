@@ -72,6 +72,54 @@ const readWalPosition = async (runtime: InThreadPGliteRuntime): Promise<string |
   return messages.find(message => message instanceof protocol.messages.DataRowMessage)?.fields[0];
 };
 
+/** SQLSTATE：在只读事务里执行了写入 */
+const READ_ONLY_SQL_TRANSACTION = '25006';
+
+/**
+ * 只读事务里的写入换成约定的错误码。
+ *
+ * @param tx - 已经设成只读的事务
+ * @param flushError - 让它只读的那次落盘失败
+ */
+const refuseWrites = (tx: Transaction, flushError: unknown): Transaction => {
+  const refused = (error: unknown): never => {
+    throw (error as { code?: unknown }).code === READ_ONLY_SQL_TRANSACTION ? storageNotWritable(flushError) : error;
+  };
+  return {
+    query: (query, params, options) => tx.query<never>(query, params, options).catch(refused),
+    sql: (strings, ...params) => tx.sql<never>(strings, ...params).catch(refused),
+    exec: (query, options) => tx.exec(query, options).catch(refused),
+    rollback: () => tx.rollback(),
+    listen: (channel, callback) => tx.listen(channel, callback),
+    get closed() {
+      return tx.closed;
+    }
+  };
+};
+
+/**
+ * 把一笔刚打开的事务设成只读，再跑 `run`。
+ *
+ * @param tx - 刚打开、还没执行过语句的事务
+ * @param flushError - 让它只读的那次落盘失败
+ * @param run - 事务体；里面的写入报 `STORAGE_NOT_WRITABLE`
+ */
+const runReadOnly = async <T>(
+  tx: Transaction,
+  flushError: unknown,
+  run: (tx: Transaction) => Promise<T>
+): Promise<T> => {
+  await tx.query('SET TRANSACTION READ ONLY');
+  return run(refuseWrites(tx, flushError));
+};
+
+/** 能执行语句的对象：运行时本身，或一笔事务 */
+type StatementTarget = Pick<Transaction, 'exec' | 'query' | 'sql'>;
+
+/** `DURABILITY_LOST` 的错误描述 */
+const NOT_FLUSHED =
+  'PGlite committed the transaction but could not write it to IndexedDB; it will be lost on reload unless a later flush succeeds';
+
 const storageClients = new Map<string, Set<PGliteClient>>();
 const runtimeWorkers = new WeakMap<PGliteRuntime, Worker>();
 
@@ -331,6 +379,8 @@ export interface IPGliteClient {
    * 适配器在每个事务提交之后调用。
    */
   flushCommits?(): Promise<void>;
+  /** 可选，同 {@link IPGliteClient.flushCommits}：见 {@link PGliteClient.assertStorageWritable}。 */
+  assertStorageWritable?(): Promise<void>;
 
   /** 当前 realm 中是否有其他客户端持有同一份持久化存储。 */
   hasStoragePeer?(): boolean;
@@ -443,8 +493,12 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
   #flushesCommits = false;
   /** 已经确认写进 IndexedDB 的 WAL 位置。 */
   #durableWalPosition?: string | null;
-  /** 有提交没写进 IndexedDB：补写成功之前不再开新事务。 */
-  #commitsUnwritten = false;
+  /** PGlite 自己的落盘；{@link PGliteClient.#takeOverFlush} 接管之后只经 {@link PGliteClient.#flush} 调它。 */
+  #syncToFs!: () => Promise<void>;
+  /** 最近一次落盘的失败；之后有一次写成功就清掉。 */
+  #flushFailure?: { readonly error: unknown };
+  /** 最近一笔事务是按只读跑的：它没有提交任何东西，不用等落盘。 */
+  #ranReadOnly = false;
   #state: PGliteClientState = 'idle';
   #lifecycleQueue = Promise.resolve();
   #lifecycleVersion = 0;
@@ -490,15 +544,15 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
   }
 
   async sql<T>(sqlStrings: TemplateStringsArray, ...params: unknown[]): Promise<Results<T>> {
-    return this.#getRuntime().sql(sqlStrings, ...params);
+    return this.#runStatement(target => target.sql<T>(sqlStrings, ...params));
   }
 
   async exec(query: string, options?: QueryOptions): Promise<Array<Results>> {
-    return this.#getRuntime().exec(query, options);
+    return this.#runStatement(target => target.exec(query, options));
   }
 
   async query<T>(query: string, params?: unknown[], options?: QueryOptions): Promise<Results<T>> {
-    return this.#getRuntime().query(query, params, options);
+    return this.#runStatement(target => target.query<T>(query, params, options));
   }
 
   async describeQuery(query: string, options?: QueryOptions): Promise<DescribeQueryResult> {
@@ -509,14 +563,19 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
    * 开一笔事务。
    *
    * @remarks
-   * 有提交没写进 IndexedDB 时先补写，写不进去就不开事务。PGlite 自己在 `BEGIN` 之后落盘，那一次失败会把
-   * 事务留在打开的状态、只抛浏览器的原始错误，调用方分不清这次写入算不算数。
+   * PGlite 在 `BEGIN` 之后先落盘一次，之前没写进 IndexedDB 的提交在这里补写。还写不进去时这笔事务按只读跑：
+   * 读照常，看得见没落盘的提交；写一律拒绝，免得又攒一笔刷新就丢的提交。
    *
-   * @throws {@link AiaoRxAdapterPGliteError} `STORAGE_NOT_WRITABLE`：补写失败，`callback` 没有执行
+   * 读不能一起拒绝：变更事件靠提交之后回查变更行派发，活查询也要重查，读不了它们就停在旧状态。
+   *
+   * @throws {@link AiaoRxAdapterPGliteError} `STORAGE_NOT_WRITABLE`：写不进 IndexedDB，`callback` 里的写入没有执行，整笔回滚
    */
   async transaction<T>(callback: (tx: Transaction) => Promise<T>): Promise<T> {
-    if (this.#commitsUnwritten) await this.#writeCommits(storageNotWritable);
-    return this.#getRuntime().transaction(callback);
+    return this.#getRuntime().transaction(async tx => {
+      const failure = this.#flushFailure;
+      this.#ranReadOnly = failure !== undefined;
+      return failure ? runReadOnly(tx, failure.error, callback) : callback(tx);
+    });
   }
 
   async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -535,19 +594,33 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
    * WAL 位置没有推进就没有新的提交，直接返回：只读事务不多等。轮到自己时别的事务可能还开着，
    * 已经中止的事务里什么语句都执行不了，读不了位置，那就照写。
    *
-   * 内存库、OPFS 与 `relaxedDurability: true` 不等。
+   * 内存库、OPFS 与 `relaxedDurability: true` 不等；刚跑完的事务是按只读跑的也不等。
    *
    * @throws {@link AiaoRxAdapterPGliteError} `DURABILITY_LOST`：没写进去（例如配额用满）。提交仍在本连接的内存里，
    *   下一次 {@link transaction} 或 `disconnect()` 会先补写
    */
   async flushCommits(): Promise<void> {
-    if (!this.#flushesCommits) return;
-    await this.#writeCommits(error =>
-      durabilityLost(
-        'PGlite committed the transaction but could not write it to IndexedDB; it will be lost on reload unless a later flush succeeds',
-        error
-      )
-    );
+    if (!this.#flushesCommits || this.#ranReadOnly) return;
+    const runtime = this.#getRuntime() as InThreadPGliteRuntime;
+    try {
+      await runtime.runExclusive(() => this.#flushWal(runtime));
+    } catch (error) {
+      throw durabilityLost(NOT_FLUSHED, error);
+    }
+  }
+
+  /**
+   * 上一次没写进 IndexedDB 时补写一遍，确认现在写得进去；没有失败过就不碰存储。
+   *
+   * @throws {@link AiaoRxAdapterPGliteError} `STORAGE_NOT_WRITABLE`：还写不进去
+   */
+  async assertStorageWritable(): Promise<void> {
+    if (!this.#flushFailure) return;
+    try {
+      await this.#getRuntime().runExclusive(() => this.#flush());
+    } catch (error) {
+      throw storageNotWritable(error);
+    }
   }
 
   /** 判断当前是否有其他存活客户端持有同一份持久化存储。 */
@@ -653,7 +726,7 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
    * 主要用于诊断与日志，不要在热路径调用。
    */
   async version() {
-    const version = await this.#getRuntime().query<{ version: string }>('SELECT version()');
+    const version = await this.query<{ version: string }>('SELECT version()');
     return version.rows[0].version;
   }
 
@@ -667,11 +740,13 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
       const { dataDir, relaxedDurability } = resolvePGliteInitOptions(dbName, options);
       this.#flushesCommits = (dataDir?.startsWith('idb://') ?? false) && !relaxedDurability;
       this.#durableWalPosition = undefined;
-      this.#commitsUnwritten = false;
+      this.#flushFailure = undefined;
+      this.#ranReadOnly = false;
       this.#storageLock = await acquireStorageLock(dataDir);
       this.#storageView = await openStorageView(dataDir);
       const runtime = await createPGliteRuntime(dbName, options, this.#serverExtensions);
       this.#pglite = runtime;
+      if (this.#flushesCommits) this.#takeOverFlush(runtime as InThreadPGliteRuntime);
 
       // 仅订阅系统表的通知，避免误处理 liveQuery 等内部频道。
       const watchTables = ['rx_change', 'rx_branch', 'rx_migration'];
@@ -697,14 +772,53 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
     }
   }
 
-  async #writeCommits(failure: (error: unknown) => AiaoRxAdapterPGliteError): Promise<void> {
-    const runtime = this.#getRuntime() as InThreadPGliteRuntime;
+  /**
+   * 接管 PGlite 自己发起的落盘，每次都记下成没成。
+   *
+   * @remarks
+   * PGlite 在 `BEGIN` 之后、以及事务外的每条语句之后落盘。失败若照抛，出去的是浏览器的原始错误：事务留在打开的状态，
+   * 读到的结果也丢了。所以只记下来、不抛，由 {@link PGliteClient.transaction} 与 {@link PGliteClient.#runStatement}
+   * 决定怎么报；`live` 扩展直接用运行时，它的刷新于是照常。
+   */
+  #takeOverFlush(runtime: InThreadPGliteRuntime): void {
+    this.#syncToFs = runtime.syncToFs.bind(runtime);
+    runtime.syncToFs = () => this.#flush().catch(() => undefined);
+  }
+
+  /**
+   * 跑一条事务外的语句。
+   *
+   * @remarks
+   * 已知写不进 IndexedDB 时按只读跑，与 {@link PGliteClient.transaction} 同一个口径。跑完才发现写不进去时，语句已经
+   * 自动提交，这里却不知道它是读是写：按只读再跑一遍，跑得通就是读，结果照常返回；被拒就是写，报 `DURABILITY_LOST`。
+   */
+  async #runStatement<T>(run: (target: StatementTarget) => Promise<T>): Promise<T> {
+    const runtime = this.#getRuntime();
+    const refusal = await this.assertStorageWritable().then(
+      () => undefined,
+      (error: Error) => error
+    );
+    if (refusal) return runtime.transaction(tx => runReadOnly(tx, refusal.cause, run));
+
+    const result = await run(runtime);
+    const failure = this.#flushFailure;
+    if (!failure) return result;
+    await runtime
+      .transaction(tx => runReadOnly(tx, failure.error, run))
+      .catch(() => {
+        throw durabilityLost(NOT_FLUSHED, failure.error);
+      });
+    return result;
+  }
+
+  /** 写一遍 IndexedDB，并记下成没成。 */
+  async #flush(): Promise<void> {
     try {
-      await runtime.runExclusive(() => this.#flushWal(runtime));
-      this.#commitsUnwritten = false;
+      await this.#syncToFs();
+      this.#flushFailure = undefined;
     } catch (error) {
-      this.#commitsUnwritten = true;
-      throw failure(error);
+      this.#flushFailure = { error };
+      throw error;
     }
   }
 
@@ -712,7 +826,7 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
   async #flushWal(runtime: InThreadPGliteRuntime): Promise<void> {
     const position = runtime.isInTransaction() ? undefined : await readWalPosition(runtime);
     if (position !== undefined && position === this.#durableWalPosition) return;
-    await runtime.syncToFs();
+    await this.#flush();
     this.#durableWalPosition = position;
   }
 
@@ -743,7 +857,7 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
     let closeError: unknown;
     if (runtime && flushDurability) {
       try {
-        await runtime.syncToFs();
+        await (this.#flushesCommits ? this.#flush() : runtime.syncToFs());
       } catch (error) {
         durabilityFailed = true;
         durabilityError = error;

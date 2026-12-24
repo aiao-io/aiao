@@ -22,6 +22,7 @@ import {
   AiaoRxError,
   AiaoRxIdentityMismatchError,
   AiaoRxSync,
+  settleCommitted,
   type AiaoRxAdapterRemoteBase,
   type IRepository
 } from '@aiao/rx';
@@ -336,7 +337,7 @@ export async function rebindRemoteBackend(sm: SyncManager): Promise<RebindRemote
   await assertRemoteIdentity(sm, remoteAdapter);
   const backendId = await remoteAdapter.backendId();
   const { adapter: localAdapter } = await sm.getLocalRepositories();
-  const result = await localAdapter.transaction(async executor => {
+  const rebinding = localAdapter.transaction(async executor => {
     const repository = executor.getRepository(AiaoRxSync);
     const allRecords = await repository.find(ALL_RECORDS);
     const records = allRecords.filter(record => record.remoteBackendId !== backendId);
@@ -390,8 +391,9 @@ export async function rebindRemoteBackend(sm: SyncManager): Promise<RebindRemote
     return { backendId, previousBackendIds, rebound: records.length };
   });
   const { syncState } = sm.rx;
-  if (syncState.snapshot.lastError instanceof RemoteBackendMismatchError) syncState.reportSuccess();
-  return result;
+  return settleCommitted(rebinding, () => {
+    if (syncState.snapshot.lastError instanceof RemoteBackendMismatchError) syncState.reportSuccess();
+  });
 }
 
 /**

@@ -235,6 +235,18 @@ describe('「此设备上的数据」（ADMIN-US-234 AC#5）', () => {
     await vi.waitFor(() => expect(other.kept).toHaveBeenCalledOnce());
   });
 
+  it('确认框用标题栏的「关闭」关掉与取消一样：不删库，联络其他标签页的频道随之关上', async () => {
+    const channel = accountHub().open();
+    const close = vi.spyOn(channel, 'close');
+    const { q, dropStorage } = scene({ channel: () => channel });
+    q('device-data-remove')!.click();
+    await settle();
+    q('dialog-close', q('device-data-remove-confirm')!)!.click();
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(q('device-data-remove-confirm')).toBeNull();
+    expect(dropStorage).not.toHaveBeenCalled();
+  });
+
   it('离线也可以移除：确认框另写明再次进入工作台需要联网（AC#6）', async () => {
     const { q } = scene({ online: () => false });
     q('device-data-remove')!.click();

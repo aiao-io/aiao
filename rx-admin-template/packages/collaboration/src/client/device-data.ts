@@ -461,9 +461,10 @@ function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean, ord
       lines.append(offline);
     }
     if (lines.childElementCount) box.append(lines);
+    // 先答复再关：关闭本身也会答复（不移除），以先到的为准
     const settle = (answer: boolean) => {
-      close();
       resolve(answer);
+      close();
     };
     const cancel = button('取消', () => settle(false), false, { tone: 'ghost', testid: 'device-data-cancel' });
     // 移除之前可先导出修改清单（AC#5）
@@ -476,6 +477,7 @@ function confirmRemove(copy: WorkbenchCopy, others: number, online: boolean, ord
       )
     );
     dialog.addEventListener('cancel', () => resolve(false));
+    dialog.addEventListener('close', () => resolve(false));
     dialog.showModal();
     cancel.focus();
   });
@@ -510,9 +512,10 @@ function confirmRemoveAll(copy: WorkbenchCopy | null, orders: number): Promise<b
       lines.append(item);
     }
     box.append(lines);
+    // 先答复再关：关闭本身也会答复（不移除），以先到的为准
     const settle = (answer: boolean) => {
-      close();
       resolve(answer);
+      close();
     };
     const cancel = button('取消', () => settle(false), false, { tone: 'ghost', testid: 'device-data-cancel' });
     // 先导出的入口（AC#7）：本机工作台库下线之后没有「先去备份」本机数据（ADMIN-US-267）
@@ -526,6 +529,7 @@ function confirmRemoveAll(copy: WorkbenchCopy | null, orders: number): Promise<b
     );
     box.append(modalActions(...actions));
     dialog.addEventListener('cancel', () => resolve(false));
+    dialog.addEventListener('close', () => resolve(false));
     dialog.showModal();
     cancel.focus();
   });

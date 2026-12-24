@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { sameSourceColumns, type EntityListDataSource } from '../entity-list/data-source.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** README 里第一个包含 `marker` 的 ts 代码块。 */
+/** README 里第一个包含 `marker` 的 ts / typescript 代码块。 */
 function readmeBlock(marker: string): string {
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
-  const block = [...readme.matchAll(/^```ts\n([\s\S]*?)^```$/gm)]
+  const block = [...readme.matchAll(/^```(?:ts|typescript)\n([\s\S]*?)^```$/gm)]
     .map(match => match[1])
     .find(code => code.includes(marker));
   if (block === undefined) throw new Error(`README 里没有包含 ${marker} 的 ts 代码块`);
@@ -78,5 +80,20 @@ describe('README 示例按当前公开签名编译', () => {
       'export {};'
     ].join('\n');
     expect(diagnose(source)).toEqual([]);
+  }, 60_000);
+});
+
+describe('README 的服务端数据源示例（US-551）', () => {
+  it('能通过编译；连续两份快照的列相同，续取时表格不重建列', () => {
+    const code = readmeBlock('userListSource');
+    expect(diagnose(code)).toEqual([]);
+
+    const exports: { userListSource?: (pages: object) => EntityListDataSource } = {};
+    const { outputText } = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+    runInNewContext(outputText, { exports });
+    const pages = { records: [], loading: false, hasMore: true, loadingMore: false, fetchNextPage: vi.fn() };
+    const [first, second] = [pages, { ...pages, loadingMore: true }].map(page => exports.userListSource!(page));
+    expect(second!.remote!.loadingMore).toBe(true);
+    expect(sameSourceColumns(first, second)).toBe(true);
   }, 60_000);
 });

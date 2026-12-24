@@ -4,22 +4,22 @@
 
 当前产品范围：M1 的产品化增量（回退内容加密、速率限制与举报）已实现并合入，剩余验收见下方「未完成验收与关闭条件」。本目录只统计 POOL-US-* 故事；底座故事（rx:US-704～US-708、rx:US-713）的状态在根 `requirements/stories/`，见下方「技术底座」指针。
 
-| 状态           |  数量 | 说明                           |
-| -------------- | ----: | ------------------------------ |
-| ✅ Done        |     0 | 无                             |
-| 🚧 In Progress |     2 | M1 产品化增量：POOL-US-101/102 |
-| 👀 In Review   |     0 | 无                             |
-| ⬜ Backlog     |     1 | M1 断点续传：POOL-US-501       |
-| 🚫 Blocked     |     0 | 无                             |
-| **合计**       | **3** | 不含模板和底座故事             |
+| 状态           |  数量 | 说明                                              |
+| -------------- | ----: | ------------------------------------------------- |
+| ✅ Done        |     2 | M1 断点续传、限流与举报：POOL-US-501、POOL-US-102 |
+| 🚧 In Progress |     1 | M1 回退内容加密：POOL-US-101                      |
+| 👀 In Review   |     0 | 无                                                |
+| ⬜ Backlog     |     0 | 无                                                |
+| 🚫 Blocked     |     0 | 无                                                |
+| **合计**       | **3** | 不含模板和底座故事                                |
 
 ## 按 Epic 索引
 
 ### [Aiao Pool 产品化与 MVP](epics/POOL-EPIC-001-aiao-pool-productization.md)
 
 - 🚧 [POOL-US-101 服务器回退内容加密](stories/ops/POOL-US-101-fallback-content-encryption.md)
-- 🚧 [POOL-US-102 速率限制、举报与邀请制 beta](stories/ops/POOL-US-102-rate-limit-report-invite.md)
-- ⬜ [POOL-US-501 断点续传：下载中断后只拉没完成的块](stories/transfer/POOL-US-501-resumable-download.md)
+- ✅ [POOL-US-102 速率限制、举报与邀请制 beta](stories/ops/POOL-US-102-rate-limit-report-invite.md)
+- ✅ [POOL-US-501 断点续传：下载中断后只拉没完成的块](stories/transfer/POOL-US-501-resumable-download.md)
 
 ## 技术底座（指针，非本目录状态）
 
@@ -31,8 +31,9 @@
 
 ## 未完成验收与关闭条件
 
-- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC5、AC7～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核）；AC6 的分块 AAD 有单元证据，浏览器断点续传端到端交互待本应用接入续传（协议层已由 rx:US-705 交付，应用接入由 [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md) 认领）；阶段 D（正式环境复验）未开始。
-- [POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)：AC1～AC8 已在本地真栈 e2e 关闭（governance / governance-gated / governance-limits）；AC9 只有单元证据，缺对真栈限流存储与日志的逐项检查。
+- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核，AC6 随 [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md) 在 GitHub Actions 上的 e2e）；阶段 D（正式环境复验）未开始，故事不关；步骤见[上线清单](plans/launch-checklist.md)第 8 步。
+- [POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)：AC1～AC8 已在本地真栈 e2e 关闭（governance / governance-gated / governance-limits）；AC9 在 GitHub Actions 的真栈上关闭（governance-privacy）。正式环境还没部署，上线由 owner 决定。
+- [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md)：八条 AC 已全部关闭；正式环境还没部署，上线由 owner 决定。
 - 底座故事的剩余验收以根故事为准；桌面宿主（rx:US-714：Electron 与 Tauri 互传、离线局域网、1 GiB 大文件）归 M2。
 
 ## 范围说明

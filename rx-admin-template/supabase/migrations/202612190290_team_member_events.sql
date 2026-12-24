@@ -29,8 +29,9 @@
 --   宿主自己的团队（ADMIN-US-291）：装进已有业务的库时，rx_team 里可能有宿主自己的团队，它们没有工作区。宿主模式下，一与二的五个触发器都放过
 --   没有工作区的团队（admin_private.host_owned_team()），平台的命令怎么做就怎么做：不改写权限、不加规则、不问准入、不写审计。有工作区的团队
 --   两种安装方式都一条规则不少；一个库只装 Admin 时，没有工作区照旧报错。客户端走不到放行的那一边：工作区行只由初始化写、只由部署方删，安装
---   方式记在模式的注释里，客户端都改不了；初始化先锁团队行再写工作区行，正在进行的成员命令不会一半按这边、一半按那边。删掉最后一个工作区时
---   team_cleanup() 连团队一起删，不会留下从有规则变成没有规则的团队。
+--   方式记在模式的注释里，客户端都改不了；初始化先锁团队行再写工作区行，正在进行的成员命令不会一半按这边、一半按那边。删掉最后一个工作区时，
+--   团队里没有别的工作台就由 team_cleanup() 连成员与邀请一起删；宿主另有直接建在平台上的工作台（rx_team.commits 还有它的行）时团队留下，
+--   从此算宿主自己的，五个触发器放过它，团队行上的成员规则（最后一名管理员、邀请的权限组合）保持最后写下的样子。
 -- 三、阶段 M 的引擎经 lock_members() 共享锁团队的全部成员行；ADMIN-US-290 阶段 C 起 Admin 专属命令按平台的锁顺序只锁用到的成员行
 --   （团队行 FOR NO KEY UPDATE → 平台的 rx_team.pull_members()，构建计划 C10、§6），lock_members() 随之删掉。降级与批准照旧不能交错：
 --   两边都先锁团队行，平台在团队行之下以 FOR SHARE 读审核人的成员行。
@@ -177,16 +178,7 @@ END
 $$;
 REVOKE ALL ON FUNCTION admin_private.team_workspaces(text) FROM PUBLIC, anon, authenticated;
 
--- 宿主自己的团队：宿主模式装的库里，没有工作区的团队（见文件开头第二节）。下面五个触发器函数开头先问它，是就放过
-CREATE OR REPLACE FUNCTION admin_private.host_owned_team(p_team_id text)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT admin_private.installed_in_host_mode()
-    AND NOT EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = p_team_id)
-$$;
-REVOKE ALL ON FUNCTION admin_private.host_owned_team(text) FROM PUBLIC, anon, authenticated;
-
--- 一、邀请的权限按词表顺序去重
+-- 一、邀请的权限按词表顺序去重。五个触发器函数开头都先问 admin_private.host_owned_team()（202611160001）：宿主自己的团队就放过
 CREATE OR REPLACE FUNCTION admin_private.invitation_order()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
