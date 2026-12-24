@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-12-01
-updated: 2026-12-18
+updated: 2026-12-24
 tags: [core, identity, device-data, storage, admin]
 ---
 
@@ -35,7 +35,7 @@ tags: [core, identity, device-data, storage, admin]
 ## 现状
 
 1. **入口存在，但归属是快照库。** [`AiaoRxAdapter`](../../../packages/rx/src/rx-adapter.ts) 的 `dropStorage?()` 与 `canDropStorage?()` 是可选方法，首批六个后端为只读检出位的快照库实现（US-313 设计决定 7）。
-2. **快照库路径可能被撤。** US-313「消费边界与扩展准入」：快照库这条路径（含六个后端的 `dropStorage()`）还没有发布，1.0 首发前评估是否撤掉。
+2. **快照库路径可能被撤。** US-313「消费边界与扩展准入」：1.0 首发前评估是否撤掉快照库这条路径；`dropStorage()` 挂在它名下时会一起失去依据。
 3. **没有按身份移除的编排。** US-035 认领了库名与打开时的身份核对，[US-237](../adapter/US-237-supabase-session-layer.md) 认领了多标签页的身份变化广播，两者都把「从此设备移除此账户数据」写在范围外。
 
 ## 范围边界
