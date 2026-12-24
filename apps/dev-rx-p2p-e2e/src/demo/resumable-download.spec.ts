@@ -7,7 +7,7 @@
  * 下载方因此正好留下 k 块，然后再让持有方离线、让下载方刷新或取消。下载方要了哪些块同样取自真正发上通道的请求帧，
  * 不看应用自己的记录。块数按 1 MiB / 48 KiB 算，共 22 块。
  */
-import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page, type Request } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   corruptKeptChunk,
@@ -309,6 +309,39 @@ const encodedRange = (first: number, end: number): string => {
   return `bytes=${ENCODED_HEADER + first * ENCODED_CHUNK}-${last - 1}`;
 };
 
+/**
+ * 重试一次，把续传要的那一段换成 `wrong` 指的同样长的字节，等这一次以失败收尾。
+ *
+ * @remarks
+ * 传输列表隔 200 毫秒才刷新，点了重试之后还会短暂显示上一次的报错。所以先扣住应答，
+ * 等卡片换成这一次的「下载中」再放行，之后读到的报错才属于这一次。
+ */
+const retryWithWrongPart = async (
+  fetcher: Device,
+  transfer: Locator,
+  source: string,
+  wrong: { readonly url: string; readonly start: number }
+): Promise<void> => {
+  const running = Promise.withResolvers<void>();
+  await fetcher.context.route(`**${source}`, async route => {
+    await running.promise;
+    const asked = route.request().headers();
+    const [first, last] = (asked['range'] as string).replace('bytes=', '').split('-').map(Number) as [number, number];
+    const response = await route.fetch({
+      url: new URL(wrong.url, route.request().url()).toString(),
+      headers: { ...asked, range: `bytes=${wrong.start}-${wrong.start + last - first}` }
+    });
+    expect(response.status()).toBe(206);
+    const headers = { ...response.headers(), 'content-range': `bytes ${first}-${last}/${ENCODED_SIZE}` };
+    await route.fulfill({ response, headers });
+  });
+  await transfer.getByTestId('transfer-retry').click();
+  await expect(transfer).toHaveAttribute('data-state', 'running');
+  running.resolve();
+  await expect(transfer).toHaveAttribute('data-state', 'failed');
+  await fetcher.context.unroute(`**${source}`);
+};
+
 test.describe('POOL-US-501 断点续传：服务器回退', () => {
   test('AC#5 回退下载中断后只请求没完成的块；密文副本的重传块独立解密，整体与清单一致（POOL-US-101 AC6）', async ({
     browser
@@ -349,27 +382,14 @@ test.describe('POOL-US-501 断点续传：服务器回退', () => {
       // 另一个文件的服务器副本里同一段
       { url: otherSource, start: ENCODED_HEADER + next * ENCODED_CHUNK }
     ];
-    for (const { url, start } of wrongParts) {
-      await fetcher.context.route(`**${source}`, async route => {
-        const asked = route.request().headers();
-        const length = ENCODED_SIZE - ENCODED_HEADER - next * ENCODED_CHUNK;
-        const response = await route.fetch({
-          url: new URL(url, route.request().url()).toString(),
-          headers: { ...asked, range: `bytes=${start}-${start + length - 1}` }
-        });
-        expect(response.status()).toBe(206);
-        const headers = {
-          ...response.headers(),
-          'content-range': `${asked['range']?.replace('=', ' ')}/${ENCODED_SIZE}`
-        };
-        await route.fulfill({ response, headers });
-      });
-      await transfer.getByTestId('transfer-retry').click();
+    for (const wrong of wrongParts) {
+      await retryWithWrongPart(fetcher, transfer, source, wrong);
       await expect(transfer.getByTestId('transfer-error')).toContainText(`chunk ${next} failed authentication`);
       expect(await keptChunks(fetcher, contentHash)).toEqual(kept);
-      await fetcher.context.unroute(`**${source}`);
     }
-    expect(requests).toHaveLength(wrongParts.length);
+    expect(await Promise.all(requests.map(request => request.headerValue('range')))).toEqual(
+      wrongParts.map(() => encodedRange(next, CHUNKS))
+    );
 
     await retryAndFinish(fetcher, fileName, contentHash);
   });
@@ -382,7 +402,8 @@ test.describe('POOL-US-101 AC6 回退上传中断', () => {
     const fetcher = await openDevice(browser, email, 'sign-in');
     const buffer = randomBytes(FILE_SIZE);
     const contentHash = createHash('sha256').update(buffer).digest('hex');
-    const fileName = '上传中断.bin';
+    // 文件目录在账号之间共享，CI 重跑时也不清库：文件名要每次不同
+    const fileName = `上传中断-${contentHash.slice(0, 8)}.bin`;
     const share = (): Promise<void> =>
       holder.page
         .getByTestId('share-input')
@@ -390,21 +411,25 @@ test.describe('POOL-US-101 AC6 回退上传中断', () => {
     await holder.page.getByTestId('share-options').locator('summary').click();
     await holder.page.getByTestId('upload-toggle').check();
 
-    const uploads = '**/api/files/enc/*';
-    const attempted: string[] = [];
-    await holder.context.route(uploads, route => {
-      attempted.push(route.request().method());
-      return route.abort('connectionreset');
+    const uploads: string[] = [];
+    holder.page.on('request', request => {
+      const { pathname } = new URL(request.url());
+      if (request.method() === 'PUT' && pathname.startsWith('/api/files/enc/')) uploads.push(pathname);
     });
+    const encryptedCopies = '**/api/files/enc/*';
+    await holder.context.route(encryptedCopies, route => route.abort('connectionreset'));
     await share();
     await expect(holder.page.getByTestId('files-panel').getByRole('alert')).toBeVisible();
-    expect(attempted).toEqual(['PUT']);
+    expect(uploads).toHaveLength(1);
     await expect(fileRow(holder, fileName)).toHaveCount(0);
     await expect(fileRow(fetcher, fileName)).toHaveCount(0);
 
-    await holder.context.unroute(uploads);
+    await holder.context.unroute(encryptedCopies);
     await share();
     await expect(fileRow(fetcher, fileName)).toContainText('服务器副本');
+    expect(uploads).toHaveLength(2);
+    expect(uploads[1]).not.toBe(uploads[0]);
+    await expect(fileRow(fetcher, fileName)).toHaveAttribute('data-source', uploads[1] as string);
     await holder.context.close();
     await expect(peerRow(fetcher, holder)).toHaveCount(0);
     await fileRow(fetcher, fileName).getByTestId('file-download').click();
