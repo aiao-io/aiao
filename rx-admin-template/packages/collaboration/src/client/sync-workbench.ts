@@ -333,36 +333,39 @@ export interface SyncWorkbenchState {
 export type SyncAction = 'pull' | 'push' | 'check';
 
 /**
- * 同步按钮此刻的动作：待拉取优先，其次未推送，都没有时检查更新。
+ * 同步按钮此刻的动作：待拉取优先，其次未推送，都没有时检查更新。拉取用不了、推送用得了时让位给推送。
  *
  * @param pullable - ↓N（`null` 为尚未检查）
  * @param pushable - ↑N
  * @param diverged - 当前分支有分叉条目（ADMIN-US-232）
- * @param localCopy - 拉取因本机副本需要修复而停用（ADMIN-US-236 的停用原因 `local-copy`）
- * @param pushHeld - 推送另被只拦写命令的原因停用（{@link pushHeldBy}：没有编辑权、分支已合并等）；只在 `localCopy` 时参与判定
+ * @param pullHeld - 拉取因只拦拉取的原因停用：本机副本需要修复（ADMIN-US-236 的停用原因 `local-copy`），或应用比工作台旧
+ *   （ADMIN-US-246 AC#7 的 `schema-mismatch`）
+ * @param pushHeld - 推送另被只拦写命令的原因停用（{@link pushHeldBy}：没有编辑权、分支已合并等）；只在 `pullHeld` 时参与判定
  * @returns 动作
  */
 export function syncActionOf(
   pullable: number | null,
   pushable: number,
   diverged = false,
-  localCopy = false,
+  pullHeld = false,
   pushHeld = false
 ): SyncAction {
   // 当前分支分叉（ADMIN-US-232）：停在推送态，由停用原因 `diverged` 停用并指向需要处理，拉取不越过它（D-26 第 3 项的次序）
   if (diverged) return 'push';
-  // 本机副本需要修复（ADMIN-US-236 AC#3）：拉取停用，有未推送的修改时停在推送态，不停在用不了的拉取上。推送本身可不可用仍按停用原因
-  // 表：损坏的就是当前分支时推送也按 `local-copy` 停用。推送另被只拦写命令的原因停用时不让位，也不落到推送上：停在拉取或检查更新上，
-  // 读出「本机副本需要修复」，不读出一条指向拉取（「拉取后这些修改搬到一条新分支」）或藏起修复的推送原因
-  const held = localCopy && pushHeld;
-  if (localCopy && pushable && !held) return 'push';
+  // 本机副本需要修复（ADMIN-US-236 AC#3）或应用比工作台旧（ADMIN-US-246 AC#7）：拉取停用，有未推送的修改时停在推送态，不停在用不了的
+  // 拉取上——「我的修改」页底部跟同一个判定，停在拉取上等于两处都推不出去。推送本身可不可用仍按停用原因表：损坏的就是当前分支时推送也按
+  // `local-copy` 停用。推送另被只拦写命令的原因停用时不让位，也不落到推送上：停在拉取或检查更新上，读出「本机副本需要修复」或「应用有
+  // 更新，刷新页面后可用」，不读出一条指向拉取（「拉取后这些修改搬到一条新分支」）或藏起修复的推送原因
+  const held = pullHeld && pushHeld;
+  if (pullHeld && pushable && !held) return 'push';
   if (pullable) return 'pull';
   return pushable && !held ? 'push' : 'check';
 }
 
 /**
  * 推送是否被只拦写命令的原因停用（{@link syncActionOf} 的 `pushHeld`，ADMIN-US-236 AC#3）：推送的停用原因不是本机副本，拉取（不计
- * 本机副本）也不因它停用——没有编辑权、分支已合并、权限还没确认、结果待确认等。离线、会话过期与进行中对拉取同样成立，不算。
+ * 本机副本与应用较旧这两条只拦拉取的）也不因它停用——没有编辑权、分支已合并、权限还没确认、结果待确认等。离线、会话过期与进行中对拉取
+ * 同样成立，不算。
  *
  * @param push - 推送此刻的停用原因
  * @param state - 停用原因的现场
@@ -370,7 +373,8 @@ export function syncActionOf(
  */
 function pushHeldBy(push: SyncDisabledReason | null, state: SyncReasonState): boolean {
   if (!push || push.code === 'local-copy') return false;
-  return syncDisabledReason('pull', { ...state, localCopy: { pull: false, push: false } })?.code !== push.code;
+  const freed: SyncReasonState = { ...state, schema: 'ok', localCopy: { pull: false, push: false } };
+  return syncDisabledReason('pull', freed)?.code !== push.code;
 }
 
 /** 「我的修改」页底的推送（ADMIN-US-231）：说明框里的说明与页面渲染清单时记下的捕获位。 */
@@ -2334,7 +2338,7 @@ export class SyncWorkbench {
         this.#pullable,
         this.#pushable,
         diverged,
-        localCopy.pull,
+        localCopy.pull || reasonState.schema === 'app-older',
         pushHeldBy(pushDisabledReason, reasonState)
       ),
       pushDisabledReason,

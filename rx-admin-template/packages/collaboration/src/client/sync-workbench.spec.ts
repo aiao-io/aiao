@@ -5039,6 +5039,34 @@ describe('应用与工作台的数据模式比对接入内核（ADMIN-US-246 步
     expect(workbench.schema.direction).toBe('app-older');
   });
 
+  it('应用较旧、云端又有待拉取的版本：同步按钮停在推送，不停在用不了的拉取上；推送也用不了时不让位，读出「应用有更新，刷新页面后可用」；刷新成新应用后回到先拉取（AC#7、ADMIN-US-292 AC#8）', async () => {
+    const { workbench, controller } = await entered('app-older');
+    controller.pendingPull.mockResolvedValue(1);
+    controller.snapshot = { head: 'main-2', tasks: [], prs: [] } as never;
+    controller.changed();
+    await vi.waitFor(() => expect(workbench.state).toMatchObject({ pullable: 1, pushable: 2 }));
+    expect(workbench.state.pullDisabledReason?.code).toBe('schema-mismatch');
+    expect(workbench.state.pushDisabledReason).toBeNull();
+    expect(workbench.state.action).toBe('push');
+    // 没有编辑权：推送点不了，按钮回到拉取上，读出的是刷新页面
+    controller.database!.grants = ['read'];
+    controller.changed();
+    expect(workbench.state.pushDisabledReason?.code).toBe('no-edit');
+    expect(workbench.state.action).toBe('pull');
+    // 离线：拉取与推送同样停用，仍停在推送
+    controller.database!.grants = ['read', 'edit', 'comment'];
+    controller.online = false;
+    controller.changed();
+    expect(workbench.state.pushDisabledReason?.code).toBe('offline');
+    expect(workbench.state.action).toBe('push');
+    // 应用与工作台一致：照旧先拉取
+    controller.online = true;
+    controller.direction = 'ok';
+    controller.changed();
+    expect(workbench.state.pullDisabledReason).toBeNull();
+    expect(workbench.state.action).toBe('pull');
+  });
+
   it('部署方登记完成（方向回到一致）：不刷新即恢复推送', async () => {
     const { workbench, controller } = await entered('app-newer');
     controller.direction = 'ok';
