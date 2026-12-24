@@ -194,6 +194,8 @@ const forkedPartly =
   '这条分支只有一部分版本已另存为新分支，其余的不能再另存、也带不走：请在新分支上重做，再放弃这条分支上的修改';
 /** 重试上传时发现版本推不上去、已把修改放回工作树时的说法（ADMIN-US-229 AC#7）。 */
 const reopenedVersions = '之前存成的版本里有云端存不下的内容，推送不上去：修改已放回待推送的清单，改好之后再推送';
+/** 同上，但过长的内容之后已删掉或改了回去，放回之后一项也不剩。 */
+const reopenedNothing = '这些修改已互相抵消，没有要推送的内容';
 /** 此设备上还没确认的接替分支被直接打开时的说法（ADMIN-US-256 AC#5）：经需要处理里的「确认结果」「重试」改指过去。 */
 const successionHeld = '这条分支的更新结果还没确认：先在「我的修改」页的需要处理里确认结果或重试';
 /**
@@ -2506,7 +2508,12 @@ export class CollaborationController extends EventTarget {
     const scope = { userId: this.user.id, ...pick(this.workspace) };
     // 进推送段之前先核对这条分支上结果不确定的请求（D-29）：核对里的落地（合并、另存）要自己的独占段
     await this.current(this.reconcileBranch(this.task.context.taskId, except));
-    demand((await this.reopenRefused(this.task.context)).kind !== 'reopened', 'limit', reopenedVersions);
+    const reopened = await this.reopenRefused(this.task.context);
+    if (reopened.kind === 'reopened') {
+      const left = reopened.status.entryCount > 0;
+      if (!left) await this.settleName();
+      throw new CollaborationError('limit', left ? reopenedVersions : reopenedNothing);
+    }
     return this.tasks.pushing(scope, () => this.upload(confirmExpired));
   }
   /**
@@ -2520,7 +2527,7 @@ export class CollaborationController extends EventTarget {
    * @returns `stale` 时捕获位已过期（期间别处保存过），没有存版本、没有上传，调用方重读清单、让用户重新确认——这时撤销边界没推进，
    * 推送段的 `end` 写明这一点，其他标签页不清撤销栈；否则 `pushed`。旧应用存成的版本推不上去时先放回工作树
    * （{@link CollaborationController.reopenRefused}），接着照常推送：清单本来就把版本与工作树折在一起列，放回前后是同一份修改。放回之后
-   * 一项也不剩（过长的新记录又删掉了、改回了原来的内容）时是 `empty`：分支就停在云端头上，没有版本可传
+   * 一项也不剩（过长的新记录又删掉了、改回了原来的内容）时是 `empty`：分支就停在云端头上，没有版本可传；从没推送过、系统起名的回到「主干」（ADMIN-US-249）
    */
   async pushConfirmed(
     message: string,
@@ -2534,7 +2541,10 @@ export class CollaborationController extends EventTarget {
     const reopened = await this.reopenRefused(this.task.context, { captured });
     if (reopened.kind === 'stale') return 'stale';
     const confirmed = reopened.kind === 'reopened' ? reopened.status : captured;
-    if (reopened.kind === 'reopened' && !confirmed.entryCount) return 'empty';
+    if (reopened.kind === 'reopened' && !confirmed.entryCount) {
+      await this.settleName();
+      return 'empty';
+    }
     return this.tasks.pushing(
       scope,
       async () => {
@@ -4836,7 +4846,9 @@ export class CollaborationController extends EventTarget {
     await this.current(this.refresh(), viewEpoch);
     // 逐批上传的进度（ADMIN-US-229 AC#7）：这一轮开始时还没传上去的版本数，每传完一批加上这批的版本数
     const pending = await this.tasks.database?.tree.exportCommits({ afterCommitId: this.task.remoteHead });
-    this.uploadProgress = { done: 0, total: pending?.commits.length ?? 0 };
+    // 进度在这里算、只往外写：同一页新开始的一轮推送会把 `uploadProgress` 清空，读它就会断在记下已接受之前
+    let progress = { done: 0, total: pending?.commits.length ?? 0 };
+    this.uploadProgress = progress;
     // 第一批上传之前就写明「第 1 批，共 n 批」
     this.changed();
     const sent: Commit[] = [];
@@ -4854,10 +4866,9 @@ export class CollaborationController extends EventTarget {
           throw error;
         }
       );
-      this.uploadProgress = {
-        done: this.uploadProgress.done + next.commits.length,
-        total: Math.max(this.uploadProgress.total, this.uploadProgress.done + next.commits.length)
-      };
+      const done = progress.done + next.commits.length;
+      progress = { done, total: Math.max(progress.total, done) };
+      this.uploadProgress = progress;
       const head = result?.['head'];
       demand(typeof head === 'string', 'invalid', '推送回执缺少版本');
       this.task = await this.current(this.tasks.acknowledge(context, next.upload.operationId, head, epoch), viewEpoch);

@@ -2012,6 +2012,28 @@ describe('client concurrency and recovery', () => {
       expect(controller.task).toMatchObject(back);
       expect(send).not.toHaveBeenCalled();
     });
+    it('重试上次没传完的：过长的那条之后又删掉了，放回之后一项也不剩：写明没有要推送的内容，不说改好之后再推送', async () => {
+      const { controller, database, send } = await stuck();
+      await database.writeChanges([{ ...category, operation: 'delete' }], writeOrder(assetSchema));
+      await expect(controller.uploadVersions()).rejects.toMatchObject({
+        code: 'limit',
+        message: '这些修改已互相抵消，没有要推送的内容'
+      });
+      expect(controller.task).toMatchObject({ saved: 0, unpushed: 0, uploads: [] });
+      expect(send).not.toHaveBeenCalled();
+    });
+    it.each(['推送', '重试'])(
+      '%s：放回之后一项也不剩，系统起名、从没推送过的分支回到主干，不留一条空分支（ADMIN-US-249 AC#5）',
+      async what => {
+        const { controller, database, ledger } = await stuck();
+        ledger.write(aliceTask, entry => ({ ...entry!, nameSource: 'system', registered: false }));
+        await controller.refreshTask();
+        await database.writeChanges([{ ...category, operation: 'delete' }], writeOrder(assetSchema));
+        if (what === '推送') expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('empty');
+        else await expect(controller.uploadVersions()).rejects.toMatchObject({ code: 'limit' });
+        expect(controller.task).toMatchObject({ nameSource: 'unnamed' });
+      }
+    );
     it('从需要处理里重试这一批：同样放回并写明，它的待确认记录一并清掉——原样重发永远不会被接受', async () => {
       const { controller, ledger, send } = await stuck();
       ledger.writePending(aliceTask, {
@@ -2048,6 +2070,21 @@ describe('client concurrency and recovery', () => {
       expect(controller.task).toMatchObject({ name: '另存', unpushed: 0, saved: 0 });
       expect(database.branch().entries).toEqual([]);
     });
+  });
+  it('上传途中同一页的另一轮推送清掉了进度：这一批照常记下已被接受（ADMIN-US-229 AC#7）', async () => {
+    const { controller, database, ledger } = await setup();
+    vi.spyOn(controller.reader, 'schema').mockResolvedValue(assetSchema);
+    await controller.loadSchema();
+    const change = { operation: 'insert', entity: 'AssetCategory', id: 'c1', fields: { name: '办公' } } as const;
+    await database.writeChanges([change], writeOrder(assetSchema));
+    const send = vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => {
+      controller.uploadProgress = null;
+      return { head: (command as unknown as { commits: Commit[] }).commits.at(-1)!.commitId };
+    });
+    expect(await controller.pushConfirmed('说明', await database.tree.status())).toBe('pushed');
+    expect(send).toHaveBeenCalledOnce();
+    expect(ledger.read(aliceTask)).toMatchObject({ uploads: [] });
+    expect(controller.uploadProgress).toEqual({ done: 1, total: 1 });
   });
   it('读到的 ↑N 作不作数：换了分支、本机记录改指了平台分支或云端头、读的是别的平台分支都不作数；没有本机记录、没有打开分支时照常（ADMIN-US-232 AC#11）', async () => {
     const { controller, ledger } = await setup();

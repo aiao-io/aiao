@@ -588,6 +588,8 @@ export const collaborationEnglish: Record<string, string> = {
   稍后再修: 'Repair later',
   再试一次: 'Try again',
   '本机副本没有被移除。': 'The local copy was not removed.',
+  '分支「{v0}」没有导出：它的本机副本已损坏，读不出来。先修复本机副本，再导出一次':
+    'Branch “{v0}” was not exported: its local copy is damaged and cannot be read. Repair the local copy first, then export again',
   '读不出分支「{v0}」上未推送的修改，这些修改将无法保留':
     'Unpushed changes on branch "{v0}" cannot be read and will not be kept',
   放弃这条分支的修改: "Discard this branch's changes",
