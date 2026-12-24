@@ -42,6 +42,17 @@ describe('文本控件的回显（US-105：逐键解析）', () => {
     expect(shown('extra', JSON.stringify)).toBe('{');
   });
 
+  it('没通过解析的不是文字时按表单的值显示，转不成文字的值也不会让渲染抛错', () => {
+    const { type, shown } = setup();
+    const unprintable = {
+      toString: () => {
+        throw new Error('转不成文字');
+      }
+    };
+    type('tags', unprintable);
+    expect(shown('tags', join)).toBe('甲');
+  });
+
   it('值被别处改掉后按新值显示', () => {
     const { form, type, shown } = setup();
     type('tags', '甲,');

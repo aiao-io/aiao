@@ -46,12 +46,16 @@ export class FormInputEcho {
   /**
    * 控件该显示的文字
    *
+   * @remarks
+   * 没通过解析的输入只在是文字或数字时回显：对象之类的值打不出来，转成文字既没有意义，也可能抛错。
+   *
    * @param state - 字段状态
    * @param format - 没有原文可用时，把值变成文字
    * @returns 没通过解析的输入、仍然有效的原文，或按值格式化的结果
    */
   text(state: EntityFormFieldSnapshot, format: (value: unknown) => string): string {
-    if ('rawInput' in state) return String(state.rawInput);
+    const { rawInput } = state;
+    if (typeof rawInput === 'string' || typeof rawInput === 'number') return String(rawInput);
     const typed = this.#typed.get(state.config.field);
     return typed && structuralEqual(typed.value, state.value) ? typed.text : format(state.value);
   }
