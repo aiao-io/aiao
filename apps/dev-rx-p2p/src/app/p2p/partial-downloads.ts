@@ -106,6 +106,11 @@ export class PartialDownload {
   readonly #chunks: Map<number, FileSystemFileHandle>;
   #directory: Promise<FileSystemDirectoryHandle> | null = null;
 
+  /** 已完成的块号（此刻的快照）；续来的块在 {@link read} 复核之前只代表「盘上有这个文件」。 */
+  get completed(): readonly number[] {
+    return ascending(this.#chunks.keys());
+  }
+
   /**
    * @param manifest - 下载依据的清单：块划分与复核都以它为准
    * @param parent - 本用户的下载目录，第一次写块时才建
@@ -119,11 +124,6 @@ export class PartialDownload {
     this.#manifest = manifest;
     this.#parent = parent;
     this.#chunks = chunks;
-  }
-
-  /** 已完成的块号（此刻的快照）；续来的块在 {@link read} 复核之前只代表「盘上有这个文件」。 */
-  get completed(): readonly number[] {
-    return ascending(this.#chunks.keys());
   }
 
   /** 这一块此刻算不算已完成。 */

@@ -143,6 +143,8 @@ export class P2PWorkspace {
     string,
     { readonly progress: TransferProgress; readonly controller: AbortController }
   >();
+  /** 本页面打开以来的下载，最新的在前。 */
+  readonly #liveTransfers = signal<readonly TransferView[]>([]);
   #starting: Promise<void> | null = null;
   #sync: ManifestSync | null = null;
   #links: PeerLinks | null = null;
@@ -163,8 +165,6 @@ export class P2PWorkspace {
   readonly peers = signal<readonly SignalingPeer[]>([]);
   readonly links = signal<readonly LinkView[]>([]);
   readonly sync = signal<SyncStatus>({ phase: 'idle', error: null, lastSyncedAt: null });
-  /** 本页面打开以来的下载，最新的在前。 */
-  readonly #liveTransfers = signal<readonly TransferView[]>([]);
   /** 留在本机、没下完的下载；下载进行中的变化要等它结束才反映到这里。 */
   readonly partials = signal<readonly PartialFile[]>([]);
   /** 传输列表：本页面打开以来的下载，加上之前留下、还没重新开始的。 */

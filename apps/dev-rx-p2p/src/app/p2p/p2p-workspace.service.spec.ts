@@ -383,7 +383,7 @@ describe('P2PWorkspace download controls', () => {
 
   /** 服务器副本的请求一直挂着，直到被取消或由用例判它失败。 */
   const pendingServerCopy = (): { readonly requests: () => number; fail: (error: Error) => void } => {
-    const gate = { requests: () => 0, fail: (_error: Error): void => undefined };
+    const gate: { requests: () => number; fail: (error: Error) => void } = { requests: () => 0, fail: () => undefined };
     const request = vi.fn(
       (signal: AbortSignal) =>
         new Promise<Response>((_resolve, reject) => {
