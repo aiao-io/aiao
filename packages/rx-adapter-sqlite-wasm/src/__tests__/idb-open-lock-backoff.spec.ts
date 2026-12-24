@@ -21,7 +21,6 @@ type Request = (name: string, options: LockOptions, grant: Grant) => Promise<unk
 const request = LockManager.prototype.request as Request;
 const instances: AiaoRx[] = [];
 const all = { where: { combinator: 'and' as const, rules: [] } };
-const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const newDbName = () => `open-busy-${uuid().slice(0, 12)}`;
 
 /** 经手这一页之后的每一次锁请求；`intercept` 交回要先等的事，不用等就交回 `undefined`。 */
