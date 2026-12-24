@@ -48,11 +48,13 @@ import {
   getOrCreateSyncRecord,
   getSyncType,
   type IRepository,
+  isDurabilityLostError,
   isNetworkError,
   isRepositorySyncEnabled,
   LWWConflictResolver,
   type QueryCacheEntity,
   type QueryCacheRemoteAdapter,
+  settleCommitted,
   type SwitchVersionActions,
   type SwitchVersionChange,
   SYNC_DISABLED_REASON,
@@ -82,7 +84,7 @@ interface OutboxLocalAdapter extends Pick<AiaoRxAdapterLocalBase, 'assertStorage
  * 失败的行留在队列里等下一轮，成功的行照常推进水位线。
  */
 export interface QueryCacheOutboxFailure {
-  /** 失败的实体 id；整批性失败（例如元数据探测失败）时为 `null` */
+  /** 失败的实体 id；整批性失败（例如元数据探测失败、本地的记账没写进持久存储）时为 `null` */
   entityId: string | null;
   /** 失败原因，原样透传，不包装 */
   error: Error;
@@ -94,6 +96,7 @@ export interface QueryCacheOutboxFailure {
  * @remarks
  * 四个净操作计数（`replayed` / `discarded` / `noop` 与 `failures.length`）互斥且穷尽：
  * 压缩之后的每一个净操作恰好落进其中一类。`originalCount - compacted` 是净操作总数。
+ * `failures` 里 `entityId` 为 `null` 的不是净操作，不计入。
  */
 export interface QueryCacheOutboxResult {
   /** 本轮处理的仓库 */
@@ -118,7 +121,13 @@ export interface QueryCacheOutboxResult {
    * 竞争写可比，本地意图是被收敛掉而不是被判负（见 `MISSING_REMOTE`）。
    */
   conflicts: string[];
-  /** 本轮的失败；非空即意味着水位线没有推进 */
+  /**
+   * 本轮的失败。
+   *
+   * @remarks
+   * 重放失败时水位线只推到最早一条没结算的变更之前。`DURABILITY_LOST` 例外：该重放的都重放了，
+   * 是本地的记账提交了、没写进持久存储，不要再推一次。
+   */
   failures: QueryCacheOutboxFailure[];
   /** 整轮被跳过时的原因（例如同步开关被关掉） */
   skipped?: string;
@@ -223,11 +232,15 @@ const inflight = new WeakMap<AiaoRx, Map<string, Promise<QueryCacheOutboxResult>
  * @remarks
  * 同一仓库上的并发调用会复用同一个在飞的 Promise（见 {@link inflight}）。
  *
- * **失败即整轮中止、水位线不推进**：REST 没有批级原子性，也没有 per-change 的确认回执。
- * 已经成功发出去的那几条因此会在下一轮被重发 —— 这与 `pushRepository` 在批次中途失败时
- * 的暴露面相同。用一个哨兵值去写 `AiaoRxChange.remoteId` 能消除重发，但那个字段的语义是
+ * **重放失败即整轮中止，水位线只推到最早一条没结算的变更之前**：REST 没有批级原子性，也没有
+ * per-change 的确认回执。排在那一条之后、已经成功发出去的几条因此会在下一轮被重发 —— 这与
+ * `pushRepository` 在批次中途失败时的暴露面相同。用一个哨兵值去写 `AiaoRxChange.remoteId` 能消除重发，但那个字段的语义是
  * 「本地变更对应的远端 changelog 行」，REST 路径根本没有这个 id，写进去会让
  * `pull-conflict-utils` 与待推计数读到一个不存在的引用。
+ *
+ * **重放完有两笔本地写：先推水位线，再修判负行的本地缓存**。已提交、没写进持久存储（`DURABILITY_LOST`）时不抛出，
+ * 列进 `failures`，计数与冲突照样交回。水位线没有提交，或缓存没有提交、水位线随之退回时，错误原样抛出，
+ * 下一轮重新判定；退也退不回去时抛 `AggregateError`，两个错误都在里面。
  *
  * @example
  * ```ts
@@ -344,31 +357,81 @@ async function runOutboxFlush(
   if (metadata) {
     await replayPhases(entries, metadata, { rx, identifier, remoteAdapter, conflictResolver, run });
   }
-  await repairLocalCache(localAdapter, remoteAdapter, identifier, run, {
-    changeRepo,
-    namespace,
-    entity,
-    branchId: branch.id,
-    maxChangeId
-  });
+  // 远端行在推进水位线之前取：取不到就整轮停下，水位线不动
+  const restoreRows = await fetchRestoreRows(remoteAdapter, identifier, run);
+  const repair = () =>
+    repairLocalCache(localAdapter, identifier, restoreRows, run.dropIds, {
+      changeRepo,
+      namespace,
+      entity,
+      branchId: branch.id,
+      maxChangeId
+    });
 
-  if (run.failures.length > 0) {
-    // 整批没推完，但已经结算掉的那一段可以让水位线跟上去。不跟的话，下一轮会把这些
-    // 已经推上去的行重新判定一次 —— 那时远端的 `updatedAt` 是我们自己写的，LWW 判本地输，
-    // 一次成功的推送就被报成冲突。
-    // 不写 `lastPushedAt`：本轮没推完，那是纯展示字段，不该记成一次完整的推送。
-    const partial = settledWatermark(entries, run.settled, maxChangeId);
-    if (partial <= (repoSync.lastPushedChangeId ?? 0)) return toResult(run);
-    await repoSyncRepo.update(repoSync, { lastPushedChangeId: partial, updatedAt: new Date() });
-    return { ...toResult(run), watermark: partial };
+  // 整批没推完时，已经结算掉的那一段也让水位线跟上去。不跟的话，下一轮会把这些
+  // 已经推上去的行重新判定一次 —— 那时远端的 `updatedAt` 是我们自己写的，LWW 判本地输，
+  // 一次成功的推送就被报成冲突。
+  const completed = run.failures.length === 0;
+  const watermark = completed ? maxChangeId : settledWatermark(entries, run.settled, maxChangeId);
+  if (watermark <= (repoSync.lastPushedChangeId ?? 0)) {
+    await repair();
+    return toResult(run);
   }
 
-  await repoSyncRepo.update(repoSync, {
-    lastPushedChangeId: maxChangeId,
-    lastPushedAt: new Date(),
-    updatedAt: new Date()
+  // `update()` 会改这个对象，退回用的旧值要先取。这一轮才建的记录上它们是 undefined，写回去要写成 null
+  const previous = {
+    lastPushedChangeId: repoSync.lastPushedChangeId ?? null,
+    lastPushedAt: repoSync.lastPushedAt ?? null
+  };
+  let landed = false;
+  const now = new Date();
+  // 没推完就不写 `lastPushedAt`：那是纯展示字段，不该记成一次完整的推送
+  const advancing = repoSyncRepo.update(repoSync, {
+    lastPushedChangeId: watermark,
+    ...(completed && { lastPushedAt: now }),
+    updatedAt: now
   });
-  return { ...toResult(run), watermark: maxChangeId };
+  // 先推水位线、再修缓存：反过来的话，修复没落盘之后水位线就写不进去了，推上去的行下一轮要重新判定
+  await settleCommitted(
+    advancing.then(() => void (landed = true)),
+    repair
+  ).catch(async (error: unknown) => {
+    // 已经提交的不会再判一遍：抛出去，判负的那些就再也没人知道了
+    if (isDurabilityLostError(error)) {
+      run.failures.push({ entityId: null, error: error as Error });
+      return;
+    }
+    // 水位线过去了、修复却没有提交：退回去，下一轮重新判定
+    if (landed) await restoreWatermark(repoSyncRepo, repoSync, previous, error);
+    throw error;
+  });
+  return { ...toResult(run), watermark };
+}
+
+/**
+ * 修复本地缓存没有提交时，把水位线退回这一轮开始时的值。
+ *
+ * @param previous - 推进之前的水位线与推送时间
+ * @param cause - 修复的错误
+ * @throws AggregateError 退回也失败：两个错误都带上，`cause` 是修复的错误。退回没有提交时水位线停在推进后的位置，
+ *   判负的行不会再判一遍，只看得到其中一个错误就查不出缓存为什么一直是旧的
+ */
+async function restoreWatermark(
+  repoSyncRepo: IRepository<typeof AiaoRxSync>,
+  repoSync: AiaoRxSync,
+  previous: Pick<AiaoRxSync, 'lastPushedChangeId' | 'lastPushedAt'>,
+  cause: unknown
+): Promise<void> {
+  const failure = await repoSyncRepo.update(repoSync, { ...previous, updatedAt: new Date() }).then(
+    () => undefined,
+    (error: unknown) => ({ error })
+  );
+  if (!failure) return;
+  throw new AggregateError(
+    [cause, failure.error],
+    'flushQueryCacheOutbox: restoring the watermark failed after the local cache repair failed',
+    { cause }
+  );
 }
 
 /**
@@ -906,6 +969,14 @@ async function findEntityIdsWithNewerPendingChanges(snapshot: RepairSnapshot): P
   return new Set(newer.map(change => String(change.entityId)));
 }
 
+/** 取判负那些行的远端版本，供 {@link repairLocalCache} 覆盖本地缓存；一条都没判负就不发请求 */
+const fetchRestoreRows = async (
+  remoteAdapter: QueryCacheRemoteAdapter,
+  identifier: string,
+  { restoreIds }: RunState
+): Promise<QueryCacheEntity[]> =>
+  restoreIds.length > 0 ? firstValueFrom(remoteAdapter.findByIds<QueryCacheEntity>(identifier, restoreIds)) : [];
+
 /**
  * 把 LWW 判负的那些行在本地缓存里对齐远端。
  *
@@ -915,29 +986,26 @@ async function findEntityIdsWithNewerPendingChanges(snapshot: RepairSnapshot): P
  * 不是一次用户改动；走实体仓储会让触发器再排一条出站行，下一轮把远端刚赢下的值又覆盖
  * 回去 —— 一个自我供给的循环，而且每绕一圈都以远端的那次改动被丢弃告终。
  *
- * 修复失败不改判定：远端侧已经是权威状态了，这里只是本地投影没跟上，下一次读会同步回来。
+ * 修复失败不改判定：远端侧已经是权威状态了，这里只是本地投影没跟上。下一次读只补得回远端 `updatedAt` 较新的行、
+ * 清得掉远端已经没有的行；自定义解决器在本地较新时判远端胜的行，读多少次都算新鲜，只能靠下一轮重放再修
+ * （见 {@link restoreWatermark}）。
  *
- * **落盘前重新核对一遍「谁被新写盖过」（RV-055）**：真正的竞争窗口就是上面
- * `findByIds` 在网络上滞留的这段时间，核对必须放在它之后、紧贴着 `upsertMany` /
+ * **落盘前重新核对一遍「谁被新写盖过」（RV-055）**：真正的竞争窗口就是
+ * {@link fetchRestoreRows} 在网络上滞留的这段时间，核对必须放在它之后、紧贴着 `upsertMany` /
  * `deleteByIds` 之前 —— 早一步核对看到的还是旧状态，等于没核对。命中的 id 从本次要
  * 写的集合里摘掉，留给下一轮：那时它会带着「本地此刻的真实状态」重新跟远端的最新值
  * 比一次，而不是被这一轮的旧判决悄悄盖掉。
  */
 async function repairLocalCache(
   localAdapter: OutboxLocalAdapter,
-  remoteAdapter: QueryCacheRemoteAdapter,
   identifier: string,
-  run: RunState,
+  rows: readonly QueryCacheEntity[],
+  dropIds: readonly string[],
   snapshot: RepairSnapshot
 ): Promise<void> {
-  if (run.restoreIds.length === 0 && run.dropIds.length === 0) {
+  if (rows.length === 0 && dropIds.length === 0) {
     return;
   }
-
-  const rows =
-    run.restoreIds.length > 0 ?
-      await firstValueFrom(remoteAdapter.findByIds<QueryCacheEntity>(identifier, run.restoreIds))
-    : [];
 
   const superseded = await findEntityIdsWithNewerPendingChanges(snapshot);
 
@@ -946,7 +1014,7 @@ async function repairLocalCache(
     await firstValueFrom(localAdapter.upsertMany(identifier, freshRows));
   }
 
-  const freshDropIds = run.dropIds.filter(id => !superseded.has(id));
+  const freshDropIds = dropIds.filter(id => !superseded.has(id));
   if (freshDropIds.length > 0) {
     await firstValueFrom(localAdapter.deleteByIds(identifier, freshDropIds));
   }

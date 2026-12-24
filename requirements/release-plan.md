@@ -121,6 +121,7 @@ done
 - `@aiao/rx-adapter-pglite`：适配器自己的 `saveMany()` 遇到重复主键时抛主键冲突、整批回滚，不再改写已有的行；同一批里 id 重复也报错，以前以最后一条为准。与 SQLite 适配器一致。`entityManager.saveMany()` 不受影响（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
 - PGlite 使用 IndexedDB 存储时，`save()` 与事务等写进持久存储才返回；空间不足写不进去时抛错误码 `DURABILITY_LOST`，这时写入已经提交，不要重做。切换分支、合并、撤销与重做遇到它也按已提交处理，错误照抛；合并时遇到它，不接着删源分支。用 `@aiao/rx` 新增的 `isDurabilityLostError(error)` 判断。空间腾出来之前读照常，写入不执行、抛 `STORAGE_NOT_WRITABLE`，腾出空间后重做。
 - `@aiao/rx-plugin-sync` 配 PGlite 的 IndexedDB 存储：拉取或推送的一批已提交、只是没写进持久存储时，计数、游标与撤销边界按已提交结算，错误抛出（拉取抛带进度的 `AiaoRxPartialSyncError`）或列在结果的 `failures` 里。已知存储写不进去时，推送、首次推分支与 QueryCache 重放在发往远端之前就停下，报 `STORAGE_NOT_WRITABLE`。
+- `@aiao/rx-plugin-sync`：QueryCache 重放离线编辑时，改为先推水位线、再修判负行的本地缓存；缓存没有提交就退回水位线，错误照抛，与以前一样下一轮重判。配 PGlite 的 IndexedDB 存储、这两笔里有一笔没写进持久存储时，`flushQueryCacheOutbox()` 不再抛出，计数与冲突照样交回，`failures` 里多一条 `entityId` 为 `null` 的 `DURABILITY_LOST`：已经推上去的不要再推。
 - `@aiao/rx-plugin-sync`：带条件的 `pushRepository()` 途中拉取改写了本地数据、随后又失败时，撤销历史照样清空，不会再撤销到合并之前。各后端都一样。
 - `@aiao/rx-plugin-history` 配 PGlite 的 IndexedDB 存储：撤销之后再保存、这次保存没写进持久存储时，重做栈照样清空；库里的作废标记等能写入之后再补。
 - `@aiao/rx-plugin-sync`：在分支上拉取时，两次读取之间提交的祖先分支变更不再漏掉。`0.0.30`、`0.0.31` 有这个问题，已经漏掉的变更升级后不会自动补回。在分支上拉到新变更时，请求数至多是 `2 × 分支数 - 1`，在 `main` 上不变。自定义远端适配器的 `pullChangesBatch` 如果按分支拆成几次请求，要自己补上几次读取之间的提交；同步的读请求要走主库（[评审记录](reviews/rx-plugin-sync/RV-01a2a71c4c817766920574732d952511-ancestor-pull-snapshot.md)）。
