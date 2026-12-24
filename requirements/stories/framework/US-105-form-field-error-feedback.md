@@ -1,7 +1,7 @@
 ---
 id: US-105
 title: rx-model 表单字段错误提示与保存失败归因（三端对称）
-status: Backlog
+status: In Review
 priority: High
 epic: epic-004-future-features
 created: 2026-11-16
@@ -23,7 +23,7 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 `sqlite-wasm execute() failed for SQL`、完整 INSERT 语句与
 `UNIQUE constraint failed: assets$asset.name`，没有在「名称」属性旁提示重复。
 
-以下结论来自源码与现有测试核对，没有运行测试；标「推断」的还没有用例证明。
+本节是动工前的现状，作为立项依据保留，结论来自源码与当时的测试；现在的状态见「逐条现状」。
 
 **已经具备的能力**
 
@@ -31,10 +31,10 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 - 改一个字段只重验这个字段：三端都调用
   [`revalidateFormField`](../../../packages/rx-model/src/entity-form/form-validation.ts#L49)，其他字段的错误保留。
 - 单字段唯一冲突能说出属性名：
-  [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L31) 按
+  [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L25) 按
   [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368) 的 `field` 取显示名，三端共用。
 - 迟到的保存结果不进新会话：
-  [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L125) 用会话计数作废旧结果。
+  [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L201) 用会话计数作废旧结果。
 
 **还缺的能力**
 
@@ -104,49 +104,51 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 
 ## 验收标准
 
-三端同义执行，不能用其中一端通过替代其他端。没有一条可以整条标 ✅；各条已满足的部分与缺口见「逐条现状」。
+三端同义执行，不能用其中一端通过替代其他端。实现已完成；仍标 ⚠️ 的几条在等浏览器用例 T10、T11 跑通，见「逐条现状」。
 
 | #   | 前置条件                                                 | 操作                                                       | 预期结果                                                                                                                                 | 状态 |
 | --- | -------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| 1   | 新增或编辑表单刚打开，用户尚未编辑或提交                 | 查看表单                                                   | 不出现未触发的校验错误，不因打开表单移动焦点到错误位置                                                                                   | ⚠️   |
-| 2   | 必填属性为空，或输入违反该属性已有的类型、格式、范围规则 | 属性失焦或点击保存                                         | 原因显示在该控件下方，使用属性显示名称；提交发现无效时不执行保存且表单保持打开                                                           | ⚠️   |
+| 1   | 新增或编辑表单刚打开，用户尚未编辑或提交                 | 查看表单                                                   | 不出现未触发的校验错误，不因打开表单移动焦点到错误位置                                                                                   | ✅   |
+| 2   | 必填属性为空，或输入违反该属性已有的类型、格式、范围规则 | 属性失焦或点击保存                                         | 原因显示在该控件下方，使用属性显示名称；提交发现无效时不执行保存且表单保持打开                                                           | ✅   |
 | 3   | 已存在名称相同的资产，新增表单其余字段合法               | 输入同名并保存                                             | 实际写入被唯一约束拒绝；「名称」下显示「名称已存在，请使用其他名称。」并标记错误，不展示 SQL、物理表名、驱动前缀或调用栈；无重复记录写入 | ⚠️   |
 | 4   | 编辑已保存资产，唯一字段未改变；另有一条名称不同的资产   | 先保存未改名记录，再将其改为另一条记录的名称并保存         | 不把自身误判为重复；真正冲突时在名称属性下提示，其他输入保留且原记录未被覆盖                                                             | ⚠️   |
 | 5   | 两个及以上可编辑属性存在独立校验错误                     | 点击保存，再用键盘操作摘要链接                             | 全部属性有内联提示；摘要按表单顺序列出错误并获得焦点；链接能展开相关分组或切换页签并滚动、聚焦对应控件                                   | ⚠️   |
-| 6   | 联合唯一或既有结构化约束能可靠定位多个属性               | 提交违反约束的数据                                         | 提示说明属性间的组合关系；相关属性均能找到原因，摘要对同一约束只计一次，不误报每个属性各自不唯一                                         | ⬜   |
-| 7   | 错误涉及隐藏、只读属性，或缺少可靠字段归属               | 保存被拒绝                                                 | 表单级展示可理解提示，不随意挂到其他字段，不把焦点移到不可编辑控件，不显示内部字段、SQL 或隐藏值                                         | ⬜   |
-| 8   | 因权限、连接问题或未知异常保存失败                       | 查看提示并重试                                             | 已知原因给出相应行动建议，未知原因用受控通用文案；草稿保留且允许重试，原始异常可经开发者诊断入口获得                                     | ⚠️   |
-| 9   | 多个属性已有校验或保存错误                               | 修改一个属性，再修改无关属性                               | 仅重新校验或清除受本次变更影响的错误；无关错误保留，摘要数量同步；字段被编辑不等于存储约束已经通过                                       | ⚠️   |
-| 10  | 保存失败后全部字段仍在表单内                             | 修正错误并再次保存                                         | 原有输入保持；保存成功后按现有流程关闭或完成编辑，相关错误清除，结果只有一次成功写入                                                     | ⚠️   |
-| 11  | 保存请求尚未完成                                         | 修改相关值，或取消、切换实体、重新打开表单后再收到旧失败   | 旧失败不标记不同的新值，也不修改新表单的错误、摘要和焦点；原始失败仍可诊断                                                               | ⚠️   |
-| 12  | 错误已展示                                               | 取消后重新打开，或切换到另一条记录                         | 不残留上一次表单的字段错误、摘要、保存错误或计数                                                                                         | ⚠️   |
+| 6   | 联合唯一或既有结构化约束能可靠定位多个属性               | 提交违反约束的数据                                         | 提示说明属性间的组合关系；相关属性均能找到原因，摘要对同一约束只计一次，不误报每个属性各自不唯一                                         | ✅   |
+| 7   | 错误涉及隐藏、只读属性，或缺少可靠字段归属               | 保存被拒绝                                                 | 表单级展示可理解提示，不随意挂到其他字段，不把焦点移到不可编辑控件，不显示内部字段、SQL 或隐藏值                                         | ✅   |
+| 8   | 因权限、连接问题或未知异常保存失败                       | 查看提示并重试                                             | 已知原因给出相应行动建议，未知原因用受控通用文案；草稿保留且允许重试，原始异常可经开发者诊断入口获得                                     | ✅   |
+| 9   | 多个属性已有校验或保存错误                               | 修改一个属性，再修改无关属性                               | 仅重新校验或清除受本次变更影响的错误；无关错误保留，摘要数量同步；字段被编辑不等于存储约束已经通过                                       | ✅   |
+| 10  | 保存失败后全部字段仍在表单内                             | 修正错误并再次保存                                         | 原有输入保持；保存成功后按现有流程关闭或完成编辑，相关错误清除，结果只有一次成功写入                                                     | ✅   |
+| 11  | 保存请求尚未完成                                         | 修改相关值，或取消、切换实体、重新打开表单后再收到旧失败   | 旧失败不标记不同的新值，也不修改新表单的错误、摘要和焦点；原始失败仍可诊断                                                               | ✅   |
+| 12  | 错误已展示                                               | 取消后重新打开，或切换到另一条记录                         | 不残留上一次表单的字段错误、摘要、保存错误或计数                                                                                         | ✅   |
 | 13  | 内联或摘要错误出现                                       | 仅用键盘和辅助技术读取并定位                               | 控件暴露无效状态并关联错误文本；读屏能获知提交失败，提示不只靠颜色；每次文字更新不抢走正在输入的焦点                                     | ⚠️   |
-| 14  | 已显示错误，当前语言或属性显示名称变化                   | 切换语言或更新显示元数据                                   | 自有提示和摘要随当前语言与属性显示名称更新，错误归属与输入保留，不回显数据库原文                                                         | ⚠️   |
-| 15  | 三端使用同一实体和同一组错误场景                         | 分别新增、编辑；宿主直接消费 EntityForm 并传入字段错误     | 三端错误归属、出现与清理规则、定位和公共接口同义；独立表单也能显示字段错误；已有提交、取消和校验事件保留其契约                           | ⚠️   |
+| 14  | 已显示错误，当前语言或属性显示名称变化                   | 切换语言或更新显示元数据                                   | 自有提示和摘要随当前语言与属性显示名称更新，错误归属与输入保留，不回显数据库原文                                                         | ✅   |
+| 15  | 三端使用同一实体和同一组错误场景                         | 分别新增、编辑；宿主直接消费 EntityForm 并传入字段错误     | 三端错误归属、出现与清理规则、定位和公共接口同义；独立表单也能显示字段错误；已有提交、取消和校验事件保留其契约                           | ✅   |
 | 16  | SQLite WASM 与 PGlite 分别使用真实实体和唯一约束         | 执行重复新增、重复改名，并覆盖合法预校验后才发生的并发撞名 | 两种后端均将实际写入拒绝转成相同字段提示；存储层约束仍是最终判定，不靠保存前查询或模拟异常证明后端支持                                   | ⚠️   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过。
 
 ### 逐条现状
 
-| #   | 已满足的部分                                                                                                                                        | 缺口                                                                                                                                                                                                                                                |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | 打开时三端 `formErrors` 都为空；三端 `entity-detail.real.spec` 的「字段校验反馈贴近输入框」断言新建表单打开时没有 `aria-invalid`                    | 编辑表单与「打开时不移动焦点」没有断言                                                                                                                                                                                                              |
-| 2   | 点保存先校验，不通过就不落库、对话框不关；原因在控件下方，用显示名                                                                                  | 三端都没有失焦处理。解析失败的输入被 `discardInput` 作废，再点保存会按上一个合法值保存成功（决定 1）。React 的长整数、JSON、数组等文本控件逐键解析，Angular 与 Vue 在 `change` 时解析；React 解析失败即恢复旧值，JSON、数组可能无法逐字输入（推断） |
-| 3   | 真实 SQLite 上三端新增重名被拒，按显示名提示，输入保留（`workbench.spec.ts` 的「资产分类重名时保留输入」，三端各跑一遍）                            | 提示在底部错误区，不在「名称」下，不标记控件；文案是「请修改后重试」。带关联草稿的新增走批量写入，引擎已归一到属性，三端还没有用例                                                                                                                  |
-| 4   | 改名撞上另一条记录时，两个适配器的仓储都归一到属性；原记录由唯一约束保护                                                                            | 提示位置同 AC 3；没有三端编辑表单的改名用例。保存前已把新值写进共享实例，被拒后取消也不还原（决定 7；列表与重新打开会看到没落库的名称，这一点是推断）                                                                                               |
-| 5   | 所有字段的错误各自在控件下方；`validateForm` 按表单顺序产出                                                                                         | 没有摘要、定位与页签切换。`revalidateFormField` 把重验后仍出错的字段排到末尾，直接拿来做摘要会乱序。当前表单没有可折叠分组，只有详情页签需要切换                                                                                                    |
-| 6   | CHECK 与区间排他的错误类已带约束名与涉及的列；唯一冲突的错误类带全部字段 `fields`，两个适配器的单条与批量写入都归一联合唯一、条件唯一与关系外键唯一 | `formatEntitySaveError` 不认联合唯一、CHECK 与区间排他                                                                                                                                                                                              |
-| 7   | 不会挂到别的字段上                                                                                                                                  | 隐藏、只读字段的冲突与其他实体的冲突都显示数据库原文，`save-error.spec.ts` 还把这个行为写成了断言                                                                                                                                                   |
-| 8   | 草稿保留，可以重试；原始异常在控制器快照的 `error` 里，三端另交给 `console.error` 或 Angular `ErrorHandler`                                         | 权限、连接与未知原因都显示原文，没有行动建议                                                                                                                                                                                                        |
-| 9   | 改合法值只重验被改的字段                                                                                                                            | 改任意字段都会清掉保存错误；解析失败的结果只含本字段，三端直接用它覆盖 `formErrors`，其他字段的错误丢失                                                                                                                                             |
-| 10  | 新增：`workbench.spec.ts` 同一用例覆盖改名后再保存成功、其他输入保留、对话框关闭                                                                    | 编辑后重试没有用例，也没有断言只写入一次                                                                                                                                                                                                            |
-| 11  | 取消、换宿主数据、关闭重开、销毁之后，迟到的失败只抛给原调用方（`headless-lifecycle.spec.ts`）                                                      | 保存期间改任何字段都算换会话，改的是无关字段时用户也看不到这次失败                                                                                                                                                                                  |
-| 12  | 对话框关闭即卸载，重新打开是新实例；React、Vue 换库时清空                                                                                           | 同一实例换记录或取消后，三端都不清 `formErrors`                                                                                                                                                                                                     |
-| 13  | 控件有 `aria-invalid` 与 `aria-describedby`，错误文字有 `role="alert"`                                                                              | 没有摘要与失败后的焦点规则，没有键盘与 axe 用例                                                                                                                                                                                                     |
-| 14  | 校验错误按当前语言与显示名重算；唯一冲突文案在渲染时计算                                                                                            | 未归因的错误仍是数据库原文。显示名随语言变化时 `setFields` 发 `reset`，详情控制器把它当成草稿变化：保存错误被清掉，进行中的保存也被作废。编辑保存失败后切语言还会重新读共享实例，触发 `setData`，取消基线变成没落库的值                             |
-| 15  | `EntityForm.fieldErrors` 三端同名同义；校验、提交、取消事件一致                                                                                     | 独立表单自己校验出的错误只发事件，宿主不回传就不显示；同一字段多条错误只留最后一条；其余能力三端都还没有                                                                                                                                            |
-| 16  | SQLite WASM：三端新增重名走真实写入（同 AC 3）。PGlite：`PGliteRepository.unique-violation.spec.ts` 在真实引擎上覆盖新增与改名                      | 改名与并发撞名没有三端用例；PGlite 没有接到表单                                                                                                                                                                                                     |
+T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑通；T10、T11 要起浏览器，由 CI 跑，跑通之后才能标 ✅。
+
+| #   | 证据                                                                                                                   | 还差什么                                                        |
+| --- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1   | T7 新增与编辑表单打开时没有错误、焦点不在出错控件上；T1 打开时 `visibleErrors` 为空                                    | —                                                               |
+| 2   | T7 失焦揭示、提交被挡、切关系页签被挡；T8 没通过解析的输入留在控件里并挡住提交                                         | —                                                               |
+| 3   | T7 字段旁提示与聚焦；T9 真实 PGlite 上的新增重名与带关联草稿的新增重名                                                 | T10：三端在真实 SQLite WASM 上的新增重名、带关联草稿的新增重名  |
+| 4   | T9 不改名保存成功、改名撞上另一条时两条记录都不变                                                                      | T10：三端在真实 SQLite WASM 上的改名重名                        |
+| 5   | T7 摘要获得焦点、按表单顺序列出、点一条切回表单页签并聚焦控件                                                          | T11：只用键盘走完摘要。当前表单没有可折叠分组，只有页签需要切换 |
+| 6   | T7 联合唯一两个字段旁都有提示、摘要一条；T3 归因表覆盖 CHECK 与区间排他；T6 两个后端的联合、条件与外键唯一             | —                                                               |
+| 7   | T7 隐藏字段上的约束只在摘要里、没有可点的条目；T2、T3 隐藏与只读字段不进文案                                           | —                                                               |
+| 8   | T7 权限、连接与未知原因的受控文案，草稿保留；T3 `cause` 是原对象，三端另交给 `console.error` 或 Angular `ErrorHandler` | —                                                               |
+| 9   | T4 改相关字段清除、改无关字段保留、摘要同步；T7 宿主换成内容相同的新对象时提示保留                                     | —                                                               |
+| 10  | T7 编辑修正后重试成功且只写入一次；T9 改名后新增成功                                                                   | —                                                               |
+| 11  | T7 保存期间取消、换记录、卸载或改了相关字段，旧失败不影响界面、仍上报                                                  | —                                                               |
+| 12  | T7 换记录（含内容相同的记录）与取消之后没有残留，保存期间关掉又打开看到已落库的值                                      | —                                                               |
+| 13  | T7 用户已移走焦点时由状态区播报；控件带 `aria-invalid` 与 `aria-describedby`                                           | T11：axe 扫摘要与出错字段；更新文案时焦点留在正在填的控件上     |
+| 14  | T7 编辑保存失败后切换语言，提示换成新语言，输入与取消基线不变；T1 显示名变化后文案更新                                 | —                                                               |
+| 15  | T7、T8 三端用例名与断言相同；T8 独立表单显示自己的错误，并与宿主传入的合并去重                                         | —                                                               |
+| 16  | T6 两个后端同一套契约，含同时保存两条同名记录恰好一条成功；T9 PGlite 接到三端表单                                      | T10：SQLite WASM 接到三端表单，两个标签页先后保存同名           |
 
 ### 代码位置
 
@@ -157,50 +159,69 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 - [`validateForm`](../../../packages/rx-model/src/entity-form/form-validation.ts#L38)（form-validation.ts:38，AC 5）：按字段顺序校验，跳过只读与隐藏字段
 - [`revalidateFormField`](../../../packages/rx-model/src/entity-form/form-validation.ts#L49)（form-validation.ts:49，AC 5、9）：只重验被改字段
 - [`refreshFormValidationResult`](../../../packages/rx-model/src/entity-form/form-validation.ts#L72)（form-validation.ts:72，AC 14）：按当前语言与显示名重算文案
-- [`setFields`](../../../packages/rx-model/src/entity-form/headless.ts#L195)（headless.ts:195，AC 14）：发 `reset`
-- [`setField`](../../../packages/rx-model/src/entity-form/headless.ts#L239)（headless.ts:239，AC 9）：解析失败的结果只含本字段
-- [`discardInput`](../../../packages/rx-model/src/entity-form/headless.ts#L290)（headless.ts:290，AC 2）：作废没通过解析的输入
-- [`#unsubscribeForm`](../../../packages/rx-model/src/entity-detail/headless.ts#L70)（headless.ts:70，AC 9、11、14）：表单事件一到就换会话、清保存错误
-- [`setData`](../../../packages/rx-model/src/entity-form/headless.ts#L179)（headless.ts:179，AC 12、14）：内容相同时直接返回，否则重置表单
-- [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L125)（headless.ts:125，AC 8、10、11）：重入保护与迟到结果作废
-- [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L31)（save-error.ts:31，AC 3、6～8）：只认单字段唯一冲突与 US-547 的两种拒绝，其余原文
-- [`detail.uniqueFieldConflict`](../../../packages/rx-model/src/messages.ts#L9)（messages.ts:9，AC 3）：现有中文文案
+- [`setFields`](../../../packages/rx-model/src/entity-form/headless.ts#L226)（headless.ts:226，AC 14）：草稿保留，发 `reset`（`reason: 'fields'`）；字段变成只读或隐藏时丢弃它没通过解析的输入
+- [`setField`](../../../packages/rx-model/src/entity-form/headless.ts#L274)（headless.ts:274，AC 9）：解析失败的结果只含本字段
+- [`discardInput`](../../../packages/rx-model/src/entity-form/headless.ts#L361)（headless.ts:361，AC 2）：作废没通过解析的输入
+- [`touchField`](../../../packages/rx-model/src/entity-form/headless.ts#L313)（headless.ts:313，AC 1、2、12）：失焦时揭示出错的字段，结果在快照的 `visibleErrors`
+- [`submit`](../../../packages/rx-model/src/entity-form/headless.ts#L371)（headless.ts:371，AC 2、5）：不通过时揭示全部出错字段并发 `submitRejected`
+- [`#onFormEvent`](../../../packages/rx-model/src/entity-detail/headless.ts#L283)（headless.ts:283，AC 9、11、14）：按下文的事件表区分换会话与改草稿
+- [`focusIssues`](../../../packages/rx-model/src/entity-detail/headless.ts#L179)（headless.ts:179，AC 5、13）：提交失败后定位唯一出错的字段，或交给摘要
+- [`setData`](../../../packages/rx-model/src/entity-form/headless.ts#L202)（headless.ts:202，AC 12、14）：内容相同时返回 `false`，否则重置表单并返回 `true`
+- [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L201)（headless.ts:201，AC 8、10、11）：重入保护与迟到结果作废
+- [`attributeEntitySaveFailure`](../../../packages/rx-model/src/entity-detail/save-failure.ts#L102)（save-failure.ts:102，AC 3、6～8）：把保存异常归到种类与字段
+- [`saveFailureIssue`](../../../packages/rx-model/src/entity-detail/save-issue.ts#L92)（save-issue.ts:92，AC 3、6～8）：由归因生成受控文案与问题
+- [`issueFocusField`](../../../packages/rx-model/src/entity-form/form-issues.ts#L59)（form-issues.ts:59，AC 5、13）：唯一出错的字段
+- [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L25)（save-error.ts:25，AC 3、6～8）：归因后返回同一份受控文案
+- [`detail.uniqueFieldConflict`](../../../packages/rx-model/src/messages.ts#L9)（messages.ts:9，AC 3）：中文文案
+- [`displayedFieldErrors`](../../../packages/rx-model/src/entity-form/form-issues.ts#L93)（form-issues.ts:93，AC 13、15）：每个字段要显示的错误，文案相同只留一条
+- [`firstErrorField`](../../../packages/rx-model/src/entity-form/form-issues.ts#L113)（form-issues.ts:113，AC 2、15）：第一个出错又可编辑的字段
+- [`trackFieldBlur`](../../../packages/rx-model/src/entity-form/form-focus.ts#L47)（form-focus.ts:47，AC 2）：判断离开字段，弹层与切窗口不算
+- [`focusFormField`](../../../packages/rx-model/src/entity-form/form-focus.ts#L139)（form-focus.ts:139，AC 2、5、13）：滚动到字段并聚焦它的控件
+- [`trackSubmitFocus`](../../../packages/rx-model/src/entity-form/form-focus.ts#L163)（form-focus.ts:163，AC 13）：判断提交期间焦点有没有被移走
+- [`FormInputEcho`](../../../packages/rx-model/src/entity-form/input-echo.ts#L26)（input-echo.ts:26，AC 2）：逐键解析时回显用户打的原文
+- [`EntityEditSession`](../../../packages/rx-model/src/entity-detail/edit-session.ts#L58)（edit-session.ts:58，AC 4、10、12、14）：编辑表单与共享实例之间的往来（决定 7）
 
 **Angular**
 
-- [`errorMessages`](../../../packages/rx-model-angular/src/entity-form/rx-entity-form-angular.ts#L343)（rx-entity-form-angular.ts:343，AC 13、15）：每个字段一条错误
-- [`onFieldChange`](../../../packages/rx-model-angular/src/entity-form/rx-entity-form-angular.ts#L423)（rx-entity-form-angular.ts:423，AC 2）：解析失败即作废
-- [`formErrors`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L345)（entity-detail.ts:345，AC 1、12）：组件自存的校验错误
-- [`#hostFormData`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L245)（entity-detail.ts:245，AC 14）：编辑时每次从共享实例重算
-- [`onFormSubmitted`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L538)（entity-detail.ts:538，AC 4）：编辑保存
-- [`onFormCancelled`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L575)（entity-detail.ts:575，AC 12）：不清 `formErrors`
-- [`onValidationErrors`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L594)（entity-detail.ts:594，AC 9）：整体覆盖
-- [`onSave`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L600)（entity-detail.ts:600，AC 2、3）：新增保存
-- [`entity-detail-errors`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.html#L66)（entity-detail.html:66，AC 3、7、8）：底部错误区
+- [`errorMessages`](../../../packages/rx-model-angular/src/entity-form/rx-entity-form-angular.ts#L366)（rx-entity-form-angular.ts:366，AC 13、15）：宿主传入的与控制器揭示的合并，同一字段多条都显示
+- [`trackFieldBlur`](../../../packages/rx-model-angular/src/entity-form/rx-entity-form-angular.ts#L461)（rx-entity-form-angular.ts:461，AC 2）：表单元素装上后接 `trackFieldBlur`，离开字段时调 `touchField`
+- [`onFieldChange`](../../../packages/rx-model-angular/src/entity-form/rx-entity-form-angular.ts#L466)（rx-entity-form-angular.ts:466，AC 2）：逐键解析；没通过解析的输入留在控件里并挡住提交
+- [`#loadEditTarget`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L717)（entity-detail.ts:717，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
+- [`#hostFormData`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L261)（entity-detail.ts:261，AC 14）：编辑时取会话的快照，不现读实例
+- [`selectTab`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L534)（entity-detail.ts:534，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
+- [`onFormSubmitted`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L554)（entity-detail.ts:554，AC 4）：编辑保存
+- [`onFormCancelled`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L596)（entity-detail.ts:596，AC 12）：取消
+- [`onSave`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L621)（entity-detail.ts:621，AC 2、3）：新增保存
+- [`#settleIssueFocus`](../../../packages/rx-model-angular/src/entity-detail/entity-detail.ts#L769)（entity-detail.ts:769，AC 5、13）：渲染完成后按 `focusIssues` 的结果聚焦字段、聚焦摘要或播报
+- [`EntityIssueSummaryComponent`](../../../packages/rx-model-angular/src/entity-detail/entity-issue-summary.ts#L62)（entity-issue-summary.ts:62，AC 5、7、8、13）：错误摘要与常驻的状态区
 
 **React**
 
-- [`errorMessages`](../../../packages/rx-model-react/src/entity-form/entity-form.tsx#L201)（entity-form.tsx:201，AC 13、15）：每个字段一条错误
-- [`onFieldChange`](../../../packages/rx-model-react/src/entity-form/entity-form.tsx#L223)（entity-form.tsx:223，AC 2）：解析失败即作废
-- [`formErrors`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L304)（entity-detail.tsx:304，AC 1、12）：组件自存的校验错误
-- [`hostFormData`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L389)（entity-detail.tsx:389，AC 14）：编辑时每次从共享实例重算
-- [`handleValidationErrors`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L489)（entity-detail.tsx:489，AC 9）：整体覆盖
-- [`handleFormSubmitted`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L523)（entity-detail.tsx:523，AC 4）：编辑保存
-- [`handleFormCancelled`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L563)（entity-detail.tsx:563，AC 12）：不清 `formErrors`
-- [`handleSave`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L581)（entity-detail.tsx:581，AC 2、3）：新增保存
-- [`entity-detail-errors`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L719)（entity-detail.tsx:719，AC 3、7、8）：底部错误区
+- [`errorMessages`](../../../packages/rx-model-react/src/entity-form/entity-form.tsx#L216)（entity-form.tsx:216，AC 13、15）：宿主传入的与控制器揭示的合并，同一字段多条都显示
+- [`trackFieldBlur`](../../../packages/rx-model-react/src/entity-form/entity-form.tsx#L224)（entity-form.tsx:224，AC 2）：表单元素装上后接 `trackFieldBlur`，离开字段时调 `touchField`
+- [`onFieldChange`](../../../packages/rx-model-react/src/entity-form/entity-form.tsx#L250)（entity-form.tsx:250，AC 2）：逐键解析；没通过解析的输入留在控件里并挡住提交
+- [`editSession`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L343)（entity-detail.tsx:343，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
+- [`hostFormData`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L388)（entity-detail.tsx:388，AC 14）：编辑时取会话的快照，不现读实例
+- [`selectTab`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L508)（entity-detail.tsx:508，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
+- [`handleFormSubmitted`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L535)（entity-detail.tsx:535，AC 4）：编辑保存
+- [`handleFormCancelled`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L575)（entity-detail.tsx:575，AC 12）：取消
+- [`handleSave`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L593)（entity-detail.tsx:593，AC 2、3）：新增保存
+- [`focusIssues`](../../../packages/rx-model-react/src/entity-detail/entity-detail.tsx#L449)（entity-detail.tsx:449，AC 5、13）：渲染完成后按 `focusIssues` 的结果聚焦字段、聚焦摘要或播报
+- [`EntityIssueSummary`](../../../packages/rx-model-react/src/entity-detail/entity-issue-summary.tsx#L34)（entity-issue-summary.tsx:34，AC 5、7、8、13）：错误摘要与常驻的状态区
 
 **Vue**
 
-- [`fieldErrorsByName`](../../../packages/rx-model-vue/src/entity-form/EntityForm.vue#L73)（EntityForm.vue:73，AC 13、15）：每个字段一条错误
-- [`onFieldChange`](../../../packages/rx-model-vue/src/entity-form/EntityForm.vue#L169)（EntityForm.vue:169，AC 2）：解析失败即作废
-- [`formErrors`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L174)（EntityDetail.vue:174，AC 1、12）：组件自存的校验错误
-- [`hostFormData`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L380)（EntityDetail.vue:380，AC 14）：编辑时每次从共享实例重算
-- [`onFormSubmitted`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L486)（EntityDetail.vue:486，AC 4）：编辑保存
-- [`onFormCancelled`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L516)（EntityDetail.vue:516，AC 12）：不清 `formErrors`
-- [`onValidationErrors`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L532)（EntityDetail.vue:532，AC 9）：整体覆盖
-- [`onSave`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L538)（EntityDetail.vue:538，AC 2、3）：新增保存
-- [`entity-detail-errors`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L720)（EntityDetail.vue:720，AC 3、7、8）：底部错误区
+- [`fieldErrorsByName`](../../../packages/rx-model-vue/src/entity-form/EntityForm.vue#L83)（EntityForm.vue:83，AC 13、15）：宿主传入的与控制器揭示的合并，同一字段多条都显示
+- [`trackFieldBlur`](../../../packages/rx-model-vue/src/entity-form/EntityForm.vue#L154)（EntityForm.vue:154，AC 2）：表单元素装上后接 `trackFieldBlur`，离开字段时调 `touchField`
+- [`onFieldChange`](../../../packages/rx-model-vue/src/entity-form/EntityForm.vue#L193)（EntityForm.vue:193，AC 2）：逐键解析；没通过解析的输入留在控件里并挡住提交
+- [`editSession`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L256)（EntityDetail.vue:256，AC 4、10、12）：加载出实例时建编辑会话，换记录、取消与卸载时还原没有落库的写入
+- [`hostFormData`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L391)（EntityDetail.vue:391，AC 14）：编辑时取会话的快照，不现读实例
+- [`selectTab`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L474)（EntityDetail.vue:474，AC 2）：校验挡住切页签时聚焦第一个出错字段，不出摘要
+- [`onFormSubmitted`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L499)（EntityDetail.vue:499，AC 4）：编辑保存
+- [`onFormCancelled`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L535)（EntityDetail.vue:535，AC 12）：取消
+- [`onSave`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L557)（EntityDetail.vue:557，AC 2、3）：新增保存
+- [`settleIssueFocus`](../../../packages/rx-model-vue/src/entity-detail/EntityDetail.vue#L147)（EntityDetail.vue:147，AC 5、13）：渲染完成后按 `focusIssues` 的结果聚焦字段、聚焦摘要或播报
+- [`summaryVisible`](../../../packages/rx-model-vue/src/entity-detail/EntityIssueSummary.vue#L16)（EntityIssueSummary.vue:16，AC 5、7、8、13）：错误摘要与常驻的状态区
 
 **引擎与适配器**
 
@@ -292,6 +313,7 @@ export interface FormIssue {
 
 **没通过解析的输入**：按 AC 2 阻止保存（决定 1）。三端不再调用 `discardInput`，`EntityFormFieldSnapshot` 增加 `rawInput`，控件优先回显它。
 这也是删除 `formErrors` 的前提：继续作废的话，解析错误不在 `errors` 里，会完全不显示。
+隐藏字段的解析失败只在 `setField` 的返回值里报告，字段后来变成只读或隐藏时也丢弃它：用户改不了的输入不能一直挡住提交。
 三端的文本控件统一为逐键解析。Angular 与 Vue 的长整数、二进制、数组、JSON、键值控件现在在 `change` 时解析，它们的 `fieldChanged` 会因此提前；
 否则同一次输入，React 第一个字符就清掉保存错误，另外两端要等离开输入框。
 
@@ -336,7 +358,10 @@ export interface FormIssue {
 - 重取时机与 `EntityWriteGuard` 相同：库或实例变了就重取，因为实例晚于编辑目标到达。结局为 `saved` 时从实例再取一次，不取提交的数据：冲突区选「保留当前值」时两者不同。
   漏了这一步，不关闭的宿主会退回保存前的旧值。结局为 `superseded` 时不更新，否则丢掉保存期间的后续编辑。
 - 写进实例的字段只取「相对快照改过的」加上「这张表单之前写进去、还没落库的」。现在是拿整张表单与实例比：
-  如果写入守卫已经把别人改过的字段合并进实例，修正后重试会把它写回旧值（推断，由 T9 证明）。这份记录决定 7 也要用。
+  如果写入守卫已经把别人改过的字段合并进实例，修正后重试会把它写回旧值（T9 在旧组件上证实：别处改成「别处改的」，重试后库里又是「旧备注」）。这份记录决定 7 也要用。
+  「改过」与上次提交并落库的表单值比，不与实例比：冲突区选「保留当前值」时两者不同。之前写进去、又改回原值的字段撤回写入，不拿旧值覆盖别处的新值。
+- 没落库的写入按实例登记，同一条记录开着几张表单时共用一份：写入还没有结果就关掉又打开，新表单取写之前的值；两张表单先后被拒，最后离开的还原到已落库的值。
+- 取消而表单仍开着时，退回打开时的数据；这张表单已有写入落库（结局为 `superseded`）的，改取实例上的值，否则下次保存会把旧值当成用户的修改写回去。
 - 不能改成保存失败就还原实例：US-547 的冲突流程要读实例上的修改。
 
 ### 文案
@@ -355,7 +380,7 @@ export interface FormIssue {
 | 未知                                     | 表单级                           | `保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。`         |
 
 - 单字段还是多字段看约束的字段总数，不看可编辑的有几个，否则「名称 + 隐藏的租户」会误报成名称自身重复。
-- 文案只提可编辑的字段，不透露其余字段的名称和值。`{fields}` 用 `Intl.ListFormat` 按当前语言连接。中英两份目录同时补齐。
+- 文案只提可编辑的字段，不透露其余字段的名称和值。`{fields}` 用 `Intl.ListFormat` 按这句文案实际命中的目录语言连接：英文界面缺英文目录时文案回退到中文，连接词也用中文。中英两份目录同时补齐。
 - 除分支不符与记录已删除外，文案不拼接 `error.message`。
 
 ### 错误摘要与定位规则
@@ -364,6 +389,7 @@ export interface FormIssue {
 
 - **摘要何时出现**：只在提交失败（`submitRejected` 或保存失败）那一刻出现，条件是问题不为空且 `issueFocusField` 返回 `undefined`。
   条目与数量随问题同步；减到只剩一条单字段问题或清零时收起，下次提交失败才可能再出现。提交失败时没出摘要的，之后因失焦多出错误也不出。
+  例外：相关字段后来变成只读或隐藏，保存失败只剩表单级提示时，摘要也出现，否则这条失败没有地方显示。
 - **焦点**：同一时刻，返回了字段就聚焦该控件，否则聚焦摘要；问题为空时不动。保存期间用户改过草稿或移动过焦点，就不移焦点。
   三端在详情控制器的 `submitRejected`、`saveFailed` 之后、界面渲染完成时调用 `focusIssues()`：目标是字段时它自己发出定位请求并返回 `'field'`；返回 `'summary'` 时组件聚焦摘要；返回 `null` 时不动。
   独立使用的 `EntityForm` 没有摘要，提交失败时聚焦第一个出错字段（决定 8）；传入了 `controller` 的由宿主决定。
@@ -428,21 +454,24 @@ export interface FormIssue {
 先写成失败用例，再实现。`<端>` 指 `packages/rx-model-angular`、`-react`、`-vue`，三端用例名称相同。
 标「守护」的断言今天就成立，用来防止改动弄坏它。
 
-| 编号 | 文件                                                                                                                                                                                                                                          | 断言                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | AC                 |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| T1   | `packages/rx-model/src/__tests__/entity-form/visible-errors.spec.ts`（新）                                                                                                                                                                    | 必填为空的表单打开时 `errors` 有值而 `visibleErrors` 为空，此时切换语言仍为空；`touchField` 只揭示出错的该字段；变合法即移出，再改坏要等下次失焦；提交失败按表单顺序揭示全部，解析错误不排到最后；`cancel`、`setData`、`resetVisibility` 清空并通知订阅者；一个字段解析失败不影响其他字段的错误，`submit()` 不通过且 `rawInput` 保留；`setData` 返回是否重置；切换语言或显示名后文案更新、集合不变；`submitRejected` 只在 `submit()` 不通过时发出                                                                                                                                                                                                       | 1、2、5、9、12、14 |
-| T2   | `packages/rx-model/src/__tests__/entity-form/form-issues.spec.ts`（新）                                                                                                                                                                       | 顺序为表单顺序、表单级在后；联合约束只出一条且 `fields` 齐全；隐藏与只读字段不进 `fields` 也不进文案；多字段唯一只剩一个可编辑字段时不说它自身重复；`issueFocusField` 只在单条单字段时返回字段，空清单不出摘要                                                                                                                                                                                                                                                                                                                                                                                                                                          | 5、6、7            |
-| T3   | `packages/rx-model/src/__tests__/entity-detail/save-failure.spec.ts`（新）                                                                                                                                                                    | 归因表逐行覆盖；其他实体的约束 `fields` 为空；CHECK 的 `conflicts` 缺列或重复时 `fields` 仍完整；除分支不符与记录已删除外，文案不含 SQL、物理表名、约束名与原始消息；`cause` 是原对象                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 3、6、7、8         |
-| T4   | `packages/rx-model/src/__tests__/entity-detail/headless-save-issues.spec.ts`（新）                                                                                                                                                            | 改相关字段清除、改无关字段保留；`setFields`、揭示字段、定位字段都不清保存失败、不作废进行中的保存；约束只涉及隐藏字段时，改任意字段即清除；只有保存失败时切换语言，`issues` 文案更新；校验不通过的再次提交清掉旧保存失败；迟到失败在值未变时显示，值已变或有未通过解析的输入时不显示；`declined` 不出摘要；摘要修到只剩一条单字段问题时收起，之后失焦多出错误不再出现；`focusIssues` 的三种返回值；修正后重试只调用一次落库回调。守护：`cancel`、`open`、`setData` 后不收旧失败                                                                                                                                                                         | 9、10、11、12、14  |
-| T5   | `packages/rx/src/__tests__/system/unique-violation.spec.ts`（新）                                                                                                                                                                             | 约束清单包含单字段、联合、条件、外键（含自定义列名）、继承来的唯一约束，不含主键与高级索引；`fields` 缺省等于 `[field]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 6                  |
-| T6   | `packages/rx-test/src/unique-violation/`（新契约套件），由 `packages/rx-adapter-sqlite-wasm/src/__tests__/unique-violation-contract.spec.ts` 与 `packages/rx-adapter-pglite/src/__tests__/unique-violation-contract.spec.ts` 各跑一遍真实引擎 | 重复新增、改名重复、联合唯一、条件唯一、`normalized` 唯一、外键唯一（含自定义列名）、批量写入都抛 `AiaoRxUniqueViolationError`，两端 `namespace` / `entity` / `fields` 相同；主键冲突与 `method` 唯一索引两端都原样抛出；同时保存两条同名记录恰好一条成功；原记录不变。检出位影子表的用例只在 SQLite 侧                                                                                                                                                                                                                                                                                                                                                 | 3、4、6、16        |
-| T7   | `<端>/src/__tests__/entity-detail/entity-detail.field-errors.real.spec`（新）                                                                                                                                                                 | 唯一冲突显示在字段旁、标记控件并获得焦点，不出摘要；两项错误时摘要出现并获得焦点；落库失败后停在关系页签，点摘要切回表单并聚焦控件；联合约束两个字段都有提示、摘要一条；隐藏字段、未知、权限、连接错误只在摘要里且不露原文；失焦揭示，移进弹层不揭示，打开下拉不选、点别处后揭示；切关系页签被校验挡住时聚焦出错字段、不出摘要；用户已移走焦点时不抢焦点、由 `role="status"` 播报；换记录（含内容相同的记录）与取消后无残留；宿主换成内容相同的新对象时提示保留；**编辑**保存失败后切换语言，提示、输入与取消基线都不变；编辑保存成功而宿主不关闭，切换语言后仍是新值；编辑重试成功且只写入一次。守护：新增与编辑表单打开时没有错误、焦点不在出错控件上 | 1～3、5～14        |
-| T8   | `<端>/src/__tests__/entity-form/` 现有的 `*.real.spec`                                                                                                                                                                                        | 不传 `fieldErrors` 时独立表单也显示自己的校验错误；宿主传入与自己校验出的错误合并、去重、同字段多条全显示；宿主回传旧校验结果后切换语言不出现两条；三端文本控件逐键解析，没通过解析的输入保留在控件里；独立表单提交失败聚焦第一个出错字段。守护：失焦不发 `validationErrors`                                                                                                                                                                                                                                                                                                                                                                            | 2、15              |
-| T9   | `<端>/src/__tests__/entity-detail/entity-detail.pglite.real.spec`（新，测试依赖加 `@aiao/rx-adapter-pglite`，`store: 'memory'`）                                                                                                              | 新增重名、带关联草稿的新增重名、改名重名、预校验都通过后同时保存，均在字段旁提示；编辑被拒后取消或卸载，共享实例回到已落库的值；别处改了我没动的字段、我的保存因重名被拒，修正后重试不覆盖那个字段                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 3、4、10、16       |
-| T10  | `rx-admin-template/packages/collaboration/e2e/app/workbench.spec.ts`（三端各跑一遍，真实 SQLite WASM）                                                                                                                                        | 重名提示在「分类名」下并获得焦点；带关联草稿的新增重名同样提示；编辑改名重名；两个标签页先后保存同一名称，后者在字段旁提示；修正后列表里该名称恰好一条；有失焦错误时一次点击就能保存                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 3、4、10、16       |
-| T11  | `apps/dev-rx-{angular,react,vue}-e2e/src/entity-form-errors.a11y.spec.ts`（新，三份同内容，登记进 `scripts/audit/e2e-spec-copies.mjs`）                                                                                                       | 只用键盘完成提交失败、进摘要、跳到字段、修正；axe 扫摘要与出错字段无违规；输入时文案更新不移走焦点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 5、13              |
+| 编号 | 文件                                                                                                                                                                                                                                          | 断言                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | AC                 |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| T1   | `packages/rx-model/src/__tests__/entity-form/visible-errors.spec.ts`（新）                                                                                                                                                                    | 必填为空的表单打开时 `errors` 有值而 `visibleErrors` 为空，此时切换语言仍为空；`touchField` 只揭示出错的该字段；变合法即移出，再改坏要等下次失焦；提交失败按表单顺序揭示全部，解析错误不排到最后；`cancel`、`setData`、`resetVisibility` 清空并通知订阅者；一个字段解析失败不影响其他字段的错误，`submit()` 不通过且 `rawInput` 保留；`setData` 返回是否重置；切换语言或显示名后文案更新、集合不变；`submitRejected` 只在 `submit()` 不通过时发出                                                                                                                                                                                                                                                                                                                                                                         | 1、2、5、9、12、14 |
+| T2   | `packages/rx-model/src/__tests__/entity-form/form-issues.spec.ts`（新）                                                                                                                                                                       | 顺序为表单顺序、表单级在后；联合约束只出一条且 `fields` 齐全；隐藏与只读字段不进 `fields` 也不进文案；多字段唯一只剩一个可编辑字段时不说它自身重复；`issueFocusField` 只在单条单字段时返回字段，空清单不出摘要                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 5、6、7            |
+| T3   | `packages/rx-model/src/__tests__/entity-detail/save-failure.spec.ts`（新）                                                                                                                                                                    | 归因表逐行覆盖；其他实体的约束 `fields` 为空；CHECK 的 `conflicts` 缺列或重复时 `fields` 仍完整；除分支不符与记录已删除外，文案不含 SQL、物理表名、约束名与原始消息；`cause` 是原对象                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 3、6、7、8         |
+| T4   | `packages/rx-model/src/__tests__/entity-detail/headless-save-issues.spec.ts`（新）                                                                                                                                                            | 改相关字段清除、改无关字段保留；`setFields`、揭示字段、定位字段都不清保存失败、不作废进行中的保存；约束只涉及隐藏字段时，改任意字段即清除；只有保存失败时切换语言，`issues` 文案更新；校验不通过的再次提交清掉旧保存失败；迟到失败在值未变时显示，值已变或有未通过解析的输入时不显示；`declined` 不出摘要；摘要修到只剩一条单字段问题时收起，之后失焦多出错误不再出现；`focusIssues` 的三种返回值；修正后重试只调用一次落库回调。守护：`cancel`、`open`、`setData` 后不收旧失败                                                                                                                                                                                                                                                                                                                                           | 9、10、11、12、14  |
+| T5   | `packages/rx/src/__tests__/system/unique-violation.spec.ts`（新）                                                                                                                                                                             | 约束清单包含单字段、联合、条件、外键（含自定义列名）、继承来的唯一约束，不含主键与高级索引；`fields` 缺省等于 `[field]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 6                  |
+| T6   | `packages/rx-test/src/unique-violation/`（新契约套件），由 `packages/rx-adapter-sqlite-wasm/src/__tests__/unique-violation-contract.spec.ts` 与 `packages/rx-adapter-pglite/src/__tests__/unique-violation-contract.spec.ts` 各跑一遍真实引擎 | 重复新增、改名重复、联合唯一、条件唯一、`normalized` 唯一、外键唯一（含自定义列名）、批量写入都抛 `AiaoRxUniqueViolationError`，两端 `namespace` / `entity` / `fields` 相同；主键冲突与 `method` 唯一索引两端都原样抛出；同时保存两条同名记录恰好一条成功；原记录不变。检出位影子表的用例只在 SQLite 侧                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 3、4、6、16        |
+| T7   | `<端>/src/__tests__/entity-detail/entity-detail.field-errors.real.spec`（新）                                                                                                                                                                 | 唯一冲突显示在字段旁、标记控件并获得焦点，不出摘要；两项错误时摘要出现并获得焦点；落库失败后停在关系页签，点摘要切回表单并聚焦控件；联合约束两个字段都有提示、摘要一条；隐藏字段、未知、权限、连接错误只在摘要里且不露原文；失焦揭示，移进弹层不揭示，打开下拉不选、点别处后揭示；切关系页签被校验挡住时聚焦出错字段、不出摘要；用户已移走焦点时不抢焦点、由 `role="status"` 播报；换记录（含内容相同的记录）与取消后无残留；保存期间取消、换记录、卸载或改了相关字段，旧失败不影响界面、仍上报；保存期间关掉又打开同一条记录，看到已落库的值；保存期间继续编辑、落库后取消，再保存不写回旧值；宿主换成内容相同的新对象时提示保留；**编辑**保存失败后切换语言，提示、输入与取消基线都不变；编辑保存成功而宿主不关闭，切换语言后仍是新值；编辑重试成功且只写入一次。守护：新增与编辑表单打开时没有错误、焦点不在出错控件上 | 1～3、5～14        |
+| T8   | `<端>/src/__tests__/entity-form/` 现有的 `*.real.spec`                                                                                                                                                                                        | 不传 `fieldErrors` 时独立表单也显示自己的校验错误；宿主传入与自己校验出的错误合并、去重、同字段多条全显示；宿主回传旧校验结果后切换语言不出现两条；三端文本控件逐键解析，没通过解析的输入保留在控件里；独立表单提交失败聚焦第一个出错字段。守护：失焦不发 `validationErrors`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 2、15              |
+| T9   | `<端>/src/__tests__/entity-detail/entity-detail.pglite.real.spec`（新，测试依赖加 `@aiao/rx-adapter-pglite`，`store: 'memory'`）                                                                                                              | 新增重名、带关联草稿的新增重名、改名重名、预校验都通过后同时保存，均在字段旁提示；编辑被拒后取消或卸载，共享实例回到已落库的值；别处改了我没动的字段、我的保存因重名被拒，修正后重试不覆盖那个字段                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 3、4、10、16       |
+| T10  | `rx-admin-template/packages/collaboration/e2e/app/workbench.spec.ts`（三端各跑一遍，真实 SQLite WASM）                                                                                                                                        | 重名提示在「分类名」下并获得焦点；带关联草稿的新增重名同样提示；编辑改名重名；两个标签页先后保存同一名称，后者在字段旁提示；修正后列表里该名称恰好一条；有失焦错误时一次点击就能保存                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 3、4、10、16       |
+| T11  | `apps/dev-rx-{angular,react,vue}-e2e/src/entity-form-errors.a11y.spec.ts`（新，三份同内容，登记进 `scripts/audit/e2e-spec-copies.mjs`）                                                                                                       | 只用键盘完成提交失败、进摘要、跳到字段、修正；axe 扫摘要与出错字段无违规；输入时文案更新不移走焦点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | 5、13              |
 
-T9 能否在组件测试环境里加载 PGlite 还没试过；不行就改为在演示应用加一个按参数选后端的页面，由 T11 同一批 e2e 验收。
+三端共用的助手另有公共层用例：`form-focus.spec.ts`、`input-echo.spec.ts`（`entity-form/`）与 `edit-session.spec.ts`（`entity-detail/`，含同一条记录开着几张表单）。
+
+PGlite 能在三端的组件测试环境里加载，T9 按表中的写法落地，不需要改到演示应用里验收。
+Angular 包的用例跑在独立的 VM 上下文里，`structuredClone` 复制出的日期不是该上下文里 `Date` 的实例，用例里按内部标签认日期；浏览器没有这个差别。
 
 **会随新契约改动的现有断言**
 
@@ -477,7 +506,7 @@ owner 2026-12-24 逐项确认，各项都采用推荐方案。第 1、3、7 项�
 2. **没有权限时写出作用域**：「没有在 {scope} 保存的权限，请联系管理员。」涉及多个作用域时一并列出；没有作用域时写「没有保存权限，请联系管理员。」；
    授权还没取到时写「还没有取到权限信息，请稍后重试。」同时满足 [US-029](../core/US-029-rbac-owner-role-permission.md) AC#18。
 3. **取代三条旧约定**：US-104 AC#3「保存失败：<原因>」、US-104 AC#4「修改字段即消失」、US-547 AC#8「其余按原文」。
-   实现 PR 在那三条旁注明由本故事接替。公开导出的 `formatEntitySaveError` 返回内容随之改变。
+   那三条旁已注明由本故事接替。公开导出的 `formatEntitySaveError` 返回内容随之改变。
 4. **没有归因的保存错误**，改任意字段即消失。
 5. **保存期间改过草稿、之后收到没有归因的失败**，照常提示；已经取消或换了记录的不提示。
 6. **文案**：必填沿用「{field} 是必填项」；多个字段名用 `Intl.ListFormat` 连接，中文为「名称和分类」；
@@ -493,7 +522,7 @@ owner 2026-12-24 逐项确认，各项都采用推荐方案。第 1、3、7 项�
 
 ## 实现文件
 
-以下为预计改动的入口，尚未实现。
+主要入口如下，逐个符号见「代码位置」。
 
 - `packages/rx/src/AiaoRxError.ts`、`packages/rx/src/system/unique-violation.ts` — 唯一冲突的多字段信息与约束清单。
 - `packages/rx-adapter-sqlite-core/src/`、`packages/rx-adapter-pglite/src/` — 仓储与批量写入共用的归一函数。

@@ -40,6 +40,9 @@
       "path": "../rx-test/tsconfig.lib.json"
     },
     {
+      "path": "../rx-adapter-pglite/tsconfig.lib.json"
+    },
+    {
       "path": "../rx-react/tsconfig.lib.json"
     },
     {

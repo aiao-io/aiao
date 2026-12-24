@@ -21,6 +21,18 @@ const articleMetadata = (properties: EntityPropertyMetadata[]): EntityMetadata =
   }) as unknown as EntityMetadata;
 
 describe('@aiao/rx-model/headless entry', () => {
+  it('保存归因与问题清单两个入口都能取得，且是同一个实现', async () => {
+    const root = await import('../index.js');
+    for (const name of ['attributeEntitySaveFailure', 'saveIssueFieldErrors'] as const) {
+      expect(headless[name]).toBeTypeOf('function');
+      expect(root[name]).toBe(headless[name]);
+    }
+    for (const internal of ['buildFormIssues', 'saveFailureIssue', 'isEditableField']) {
+      expect(root).not.toHaveProperty(internal);
+      expect(headless).not.toHaveProperty(internal);
+    }
+  });
+
   it('查询构建器的字段推导、操作符、输入类型、能力与文案无需根入口即可取得', () => {
     const metadata = articleMetadata([
       { name: 'title', type: PropertyType.string, columnName: 'title', nullable: false, displayName: '标题' },

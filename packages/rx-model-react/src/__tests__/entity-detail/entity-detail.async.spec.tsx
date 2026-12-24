@@ -393,14 +393,15 @@ describe('EntityDetail 编辑目标切换（真实组件）', () => {
         detail.rerender({ props: { entityId: a.id } });
       } else if (switching === '表单模式') {
         detail.rerender({ props: { formMode: 'view' } });
-        await waitFor(() => expect(pane().querySelector('form')?.textContent).toContain('旧保存中的内容'));
+        await waitFor(() => expect(pane().querySelector('form')?.textContent).toContain('记录 A'));
         detail.rerender({ props: { formMode: 'edit' } });
       } else {
         detail.rerender({ database: second.rx });
         await showing('记录 B');
         detail.rerender({ database: first.rx });
       }
-      await showing('旧保存中的内容');
+      // 写入还没有结果：重新打开看到的是已落库的值（US-105 AC#12）
+      await showing('记录 A');
 
       await act(async () => {
         if (outcome === '成功') saving.resolve();
@@ -575,7 +576,7 @@ describe('EntityDetail 编辑目标切换（真实组件）', () => {
     expect(detail.submitted).toEqual([]);
   });
 
-  it('目标未变时保存失败：原因照常进错误面板，对话框不关闭、不发事件', async () => {
+  it('目标未变时保存失败：照常给出提示，对话框不关闭、不发事件', async () => {
     const { rx } = await createDatabase();
     const a = await saved(rx, SwitchItem, { title: '记录 A' });
     const detail = renderDetail(rx, { entityId: a.id });
@@ -583,7 +584,7 @@ describe('EntityDetail 编辑目标切换（真实组件）', () => {
     vi.spyOn(a, 'save').mockRejectedValueOnce(new Error('写入被拒绝'));
 
     typeAndSubmit('会失败的修改');
-    await waitFor(() => expect(errorPanel()).toContain('保存失败：写入被拒绝'));
+    await waitFor(() => expect(errorPanel()).toBe('保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。'));
 
     expect(detail.closed).not.toHaveBeenCalled();
     expect(detail.submitted).toEqual([]);
@@ -793,7 +794,7 @@ describe('EntityDetail 编辑目标切换（真实组件）', () => {
     const detail = renderDetail(first.rx, createProps({ formData: { title: '宿主初始值' } }));
     typeTitle('旧草稿上的输入');
     fireEvent.click(footerSave());
-    await waitFor(() => expect(errorPanel()).toContain('保存失败：旧库写入被拒'));
+    await waitFor(() => expect(errorPanel()).toBe('保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。'));
     const [oldDraft] = create.mock.calls[0];
     expect(first.rx.entityManager.getEntityRef(ITEM, oldDraft.id as never)).toBe(oldDraft);
 

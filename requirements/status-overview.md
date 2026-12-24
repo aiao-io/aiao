@@ -10,8 +10,8 @@
 | :------------- | :--- |
 | ✅ Done        | 182  |
 | 🚧 In Progress | 1    |
-| 👀 In Review   | 3    |
-| 📝 Backlog     | 16   |
+| 👀 In Review   | 4    |
+| 📝 Backlog     | 15   |
 | 🚫 Blocked     | 0    |
 | **合计**       | 202  |
 
@@ -22,8 +22,9 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 
 - [US-211 多端小程序宿主（支付宝 / 抖音 / 百度 / QQ）](stories/adapter/US-211-multi-miniprogram-platforms.md)：未通过 AC#9、#14、#16、#18（4/21）
 
-## 待评审（3 条）
+## 待评审（4 条）
 
+- [US-105 rx-model 表单字段错误提示与保存失败归因（三端对称）](stories/framework/US-105-form-field-error-feedback.md)：未通过 AC#3～#5、#13、#16（5/16）
 - [US-219 Taro 插件一行接入小程序 adapter 的构建配置](stories/adapter/US-219-taro-plugin.md)：未通过 AC#9、#10、#17（3/17）
 - [US-551 三端 EntityList 的数据源支持服务端查询与分页](stories/domain/US-551-entity-list-remote-source.md)：未通过 AC#8（1/8）
 - [US-552 三端 EntityList 的数据源按整行格式化、指定列对齐，没有可筛字段时收起筛选](stories/domain/US-552-entity-list-row-format.md)：未通过 AC#6（1/6）
@@ -91,7 +92,7 @@ Backlog 包含已授权和价值待证范围；候选阶段不因当前范围关
 - ✅ [US-037 全量推送按外键依赖排序：子实体声明在前时不再被拒并删掉本地行](stories/core/US-037-push-order-by-foreign-key.md)
 - ✅ [US-038 双向一对一的实体能开同步：同步层按可空外键断环](stories/core/US-038-bidirectional-one-to-one-sync.md)
 - ✅ [US-104 rx-model 表单校验反馈与保存失败的展示（三端对称）](stories/framework/US-104-validation-feedback.md)
-- ⬜ [US-105 rx-model 表单字段错误提示与保存失败归因（三端对称）](stories/framework/US-105-form-field-error-feedback.md)
+- 👀 [US-105 rx-model 表单字段错误提示与保存失败归因（三端对称）](stories/framework/US-105-form-field-error-feedback.md)
 - ✅ [US-207 Electron 连接本地 SQLite 文件](stories/adapter/US-207-desktop-local-database.md)
 - ✅ [US-208 Electron PGlite 数据目录与事务宿主](stories/adapter/US-208-electron-pglite-data-directory.md)
 - ✅ [US-209 微信小程序 wa-sqlite 适配器](stories/adapter/US-209-miniprogram-adapter.md)

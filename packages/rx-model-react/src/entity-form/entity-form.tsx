@@ -17,6 +17,11 @@ import { useModelI18n } from '../i18n.js';
 import {
   cn,
   dateFieldDisplay,
+  displayedFieldErrors,
+  firstErrorField,
+  focusFormField,
+  FormInputEcho,
+  trackFieldBlur,
   type EntityFormController,
   type EntityFormData,
   type FormFieldChangeEvent,
@@ -28,7 +33,8 @@ import {
   type RelationFieldActionContext
 } from '@aiao/rx-model';
 import { Check } from 'lucide-react';
-import { useEffect, useId, useMemo, type JSX, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useAfterRender } from '../after-render.js';
 import { useExternalControllerSnapshot } from '../controller-store.js';
 import { ColorField } from '../controls/color-field.js';
 import { NumberField } from '../controls/number-field.js';
@@ -42,7 +48,11 @@ export interface EntityFormProps {
   fields: FormFieldConfig[];
   /** 表单数据（字段名 → 值）。 */
   data: EntityFormData;
-  /** 要在对应控件旁显示的字段错误。 */
+  /**
+   * 宿主要在对应控件旁显示的字段错误（如存储约束的拒绝）。
+   *
+   * @remarks 表单自己校验出的错误不用传，离开字段或提交不通过时自动显示；两者合并，文案相同的只留一条。
+   */
   fieldErrors?: readonly FormFieldValidationError[];
   /** 表单模式（view / edit / create），缺省 `view`。 */
   mode?: FormMode;
@@ -65,7 +75,7 @@ export interface EntityFormProps {
   onFormSubmitted?: (data: EntityFormData) => void;
   /** 取消（本地数据重置为最近一次输入）。 */
   onFormCancelled?: () => void;
-  /** 校验失败（解析失败或提交校验失败）。 */
+  /** 校验失败（解析失败或提交校验失败）；离开字段时揭示错误不触发。 */
   onValidationErrors?: (result: FormValidationResult) => void;
   /**
    * 宿主的表单控制器（如详情控制器的 `form`）：传入时表单的数据与草稿都在它里面，表单不再自建控制器。
@@ -147,6 +157,10 @@ function binaryToHex(value: unknown): string {
   return value instanceof Uint8Array ? Array.from(value, byte => byte.toString(16).padStart(2, '0')).join('') : '';
 }
 
+const plainText = (value: unknown): string => String(value ?? '');
+const listText = (value: unknown): string => ((value as unknown[] | null | undefined) ?? []).join(', ');
+const jsonText = (value: unknown): string => (value === null || value === undefined ? '' : JSON.stringify(value));
+
 /**
  * 元数据驱动表单组件：按字段类型渲染对应输入控件，支持 create / edit / view 三模式。
  */
@@ -184,6 +198,7 @@ function EntityFormView({
   fields,
   fieldErrors,
   mode = 'view',
+  controller: hostController,
   relationFieldAction,
   showActions = true,
   submitDisabled = false,
@@ -199,8 +214,21 @@ function EntityFormView({
   const formData = formSnapshot.data;
   const formId = useId();
   const errorMessages = useMemo(
-    () => new Map(fieldErrors?.map(({ field, message }) => [field, message])),
-    [fieldErrors]
+    () => displayedFieldErrors(formSnapshot.visibleErrors, fieldErrors),
+    [formSnapshot, fieldErrors]
+  );
+  const formRef = useRef<HTMLFormElement>(null);
+  const [echo] = useState(() => new FormInputEcho());
+  const afterRender = useAfterRender();
+  // 揭示离开的字段、定位字段：判断都在共享助手里，这里只接上
+  useEffect(() => trackFieldBlur(formRef.current!, field => formController.touchField(field)), [formController]);
+  useEffect(
+    () =>
+      formController.subscribe((_snapshot, event) => {
+        echo.observe(event);
+        if (event.type === 'focusRequested') afterRender(() => focusFormField(formRef.current!, event.field));
+      }),
+    [formController, echo, afterRender]
   );
 
   const editableFields = useMemo(() => fields.filter(field => !field.hidden), [fields]);
@@ -216,28 +244,36 @@ function EntityFormView({
   );
 
   /**
-   * 字段变更：严格解析失败输出 validationErrors 且不更新本地数据（Angular 侧同语义）。
-   * 受控输入随即回显最近合法值，未通过解析的输入跟着作废，提交仍按最近合法值校验（已发布语义）。
+   * 字段变更：没通过解析的输入留在控件里并挡住提交，不更新表单数据，输出 validationErrors（三端同语义）。
    * 变更事件原样转发控制器结果：同一次交互里连续写入时，旧值是上一次写入的值而不是渲染时的值。
    */
   const onFieldChange = (field: FormFieldConfig, rawValue: unknown): void => {
     const result = formController.setField(field.field, rawValue);
     if (!result.ok) {
-      formController.discardInput(field.field);
       onValidationErrors?.(result.result);
       return;
     }
+    echo.record(field.field, rawValue, result.event.value);
     onFieldChanged?.(result.event);
+  };
+
+  /** 文本控件回显的文字：用户打的原文优先，没有时按值格式化。 */
+  const inputText = (field: FormFieldConfig, format: (value: unknown) => string): string => {
+    const state = fieldStates.get(field.field);
+    return state ? echo.text(state, format) : '';
   };
 
   const onSubmit = (): void => {
     if (submitDisabled) return;
     const result = formController.submit();
-    if (!result.valid) {
-      onValidationErrors?.(result.result);
+    if (result.valid) {
+      onFormSubmitted?.(result.data);
       return;
     }
-    onFormSubmitted?.(result.data);
+    onValidationErrors?.(result.result);
+    // 用宿主的控制器时，焦点去哪由宿主决定（详情可能要聚焦摘要）
+    const errorField = firstErrorField(formController.snapshot);
+    if (!hostController && errorField !== undefined) formController.requestFocus(errorField);
   };
 
   const onCancel = (): void => {
@@ -345,7 +381,7 @@ function EntityFormView({
             {...inputAttributes}
             className='input'
             placeholder={field.placeholder ?? ''}
-            value={String(formData[field.field] ?? '')}
+            value={inputText(field, plainText)}
             onChange={event => onFieldChange(field, event.target.value)}
             inputMode='numeric'
             type='text'
@@ -357,7 +393,7 @@ function EntityFormView({
             {...inputAttributes}
             className='textarea min-h-16 font-mono'
             placeholder={field.placeholder ?? t('text.0f4507b76e')}
-            value={binaryToHex(formData[field.field])}
+            value={inputText(field, binaryToHex)}
             onChange={event => onFieldChange(field, event.target.value)}
           />
         );
@@ -395,7 +431,7 @@ function EntityFormView({
             {...inputAttributes}
             className='input'
             placeholder={field.placeholder ?? t('text.07a7f1dd37')}
-            value={((formData[field.field] as string[] | undefined) ?? []).join(', ')}
+            value={inputText(field, listText)}
             onChange={event => onFieldChange(field, event.target.value)}
             type='text'
           />
@@ -406,24 +442,22 @@ function EntityFormView({
             {...inputAttributes}
             className='input'
             placeholder={field.placeholder ?? t('text.65c1f50349')}
-            value={((formData[field.field] as number[] | undefined) ?? []).join(', ')}
+            value={inputText(field, listText)}
             onChange={event => onFieldChange(field, event.target.value)}
             type='text'
           />
         );
       case 'json':
-      case 'keyValue': {
-        const raw = formData[field.field];
+      case 'keyValue':
         return (
           <Textarea
             {...inputAttributes}
             className='textarea min-h-24'
             placeholder={field.placeholder ?? 'JSON'}
-            value={raw !== null && raw !== undefined ? JSON.stringify(raw) : ''}
+            value={inputText(field, jsonText)}
             onChange={event => onFieldChange(field, event.target.value)}
           />
         );
-      }
       case 'oneToOne':
       case 'manyToOne': {
         const relatedItems = fieldStates.get(field.field)?.relatedItems ?? [];
@@ -466,7 +500,7 @@ function EntityFormView({
               {...inputAttributes}
               className='textarea min-h-16'
               placeholder={field.placeholder ?? ''}
-              value={(formData[field.field] as string) ?? ''}
+              value={inputText(field, plainText)}
               onChange={event => onFieldChange(field, event.target.value)}
             />
           );
@@ -477,7 +511,7 @@ function EntityFormView({
             className='input'
             placeholder={field.placeholder ?? ''}
             type={textInputType(field)}
-            value={String(formData[field.field] ?? '')}
+            value={inputText(field, plainText)}
             onChange={event => onFieldChange(field, event.target.value)}
           />
         );
@@ -494,6 +528,7 @@ function EntityFormView({
 
   return (
     <form
+      ref={formRef}
       className='grid grid-cols-1 gap-4 md:grid-cols-2'
       onSubmit={event => {
         if (event.target !== event.currentTarget) return;
@@ -502,8 +537,8 @@ function EntityFormView({
       }}
     >
       {editableFields.map(field => {
-        const error = errorMessages.get(field.field);
-        const errorId = error ? `${formId}-error-${field.field}` : undefined;
+        const errors = errorMessages.get(field.field);
+        const errorId = errors ? `${formId}-error-${field.field}` : undefined;
         return (
           <fieldset
             className={cn('fieldset', isWideField(field) && 'md:col-span-2')}
@@ -516,8 +551,10 @@ function EntityFormView({
             </legend>
             {renderFieldInput(field, errorId)}
             {errorId && (
-              <p className='text-error text-sm' id={errorId} role='alert'>
-                {error}
+              <p className='text-error flex flex-col text-sm' id={errorId} role='alert'>
+                {errors?.map(message => (
+                  <span key={message}>{message}</span>
+                ))}
               </p>
             )}
             {field.helpText && <p className='label'>{field.helpText}</p>}

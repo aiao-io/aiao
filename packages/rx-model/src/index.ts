@@ -17,9 +17,11 @@ export * from './cn.js';
 
 // Entity Detail
 export * from './entity-detail/detail-tabs.js';
+export * from './entity-detail/edit-session.js';
 export * from './entity-detail/headless.js';
 export * from './entity-detail/interfaces.js';
 export * from './entity-detail/save-error.js';
+export * from './entity-detail/save-failure.js';
 export * from './entity-detail/write-conflict.js';
 export * from './entity-dialog/headless.js';
 export * from './entity-table/headless.js';
@@ -42,8 +44,16 @@ export * from './entity-list/types.js';
 export * from './entity-form/dirty-tracker.js';
 export * from './entity-form/form-data.js';
 export * from './entity-form/form-fields.js';
+export * from './entity-form/form-focus.js';
+export {
+  displayedFieldErrors,
+  firstErrorField,
+  saveIssueFieldErrors,
+  type FormIssue
+} from './entity-form/form-issues.js';
 export * from './entity-form/form-validation.js';
 export * from './entity-form/headless.js';
+export * from './entity-form/input-echo.js';
 export * from './entity-form/interfaces.js';
 
 // Entity Table

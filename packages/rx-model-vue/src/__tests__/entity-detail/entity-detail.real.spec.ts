@@ -265,7 +265,8 @@ describe('EntityDetail（真实组件）', () => {
       expect(input.attributes('aria-invalid')).toBe('true');
       expect(input.attributes('aria-describedby')).toBe(error?.id);
     }
-    expect(wrapper.find('[data-testid="entity-detail-errors"]').exists()).toBe(false);
+    // 两项错误：字段旁各有提示，摘要列出同样两条（US-105 AC#5）
+    expect(wrapper.findAll('[data-testid="entity-detail-errors"] button')).toHaveLength(2);
 
     await title.setValue('第一组');
     expect(title.element.closest('fieldset')?.querySelector('[role="alert"]')).toBeNull();
@@ -274,7 +275,12 @@ describe('EntityDetail（真实组件）', () => {
   });
 
   it.each([
-    ['其它写入失败', new Error('写入被拒'), '保存失败：写入被拒'],
+    [
+      '其它写入失败',
+      new Error('写入被拒'),
+      '[data-testid="entity-detail-errors"]',
+      '保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。'
+    ],
     [
       '唯一字段冲突',
       new AiaoRxUniqueViolationError(
@@ -283,9 +289,10 @@ describe('EntityDetail（真实组件）', () => {
         'title',
         new Error('UNIQUE constraint failed: test$DetailGroup.title')
       ),
-      '保存失败：标题已存在，请修改后重试。'
+      'form [data-field="title"] [role="alert"]',
+      '标题已存在，请使用其他标题。'
     ]
-  ])('%s在对话框内给出可读反馈（US-104）', async (_, error, message) => {
+  ])('%s在对话框内给出可读反馈（US-104）', async (_, error, place, message) => {
     const { wrapper, component } = createWithDialog(dialogData());
     await FLUSH();
 
@@ -294,7 +301,7 @@ describe('EntityDetail（真实组件）', () => {
     component.onSave();
     await FLUSH();
     await FLUSH();
-    expect(wrapper.find('[data-testid="entity-detail-errors"]').text()).toBe(message);
+    expect(wrapper.find(place).text()).toBe(message);
     expect(closeSpy).not.toHaveBeenCalled();
   });
 

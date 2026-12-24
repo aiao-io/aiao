@@ -2640,7 +2640,7 @@ describe('EntityListComponent（真实组件）', () => {
     const dialog = (): HTMLElement | null => document.body.querySelector('.cdk-dialog-container');
     /** 对话框表单里的 title 文本框（Todo 唯一的文本字段；Tab 是 radio，completed 是复选框）。 */
     const titleInput = (): HTMLInputElement => dialog()!.querySelector<HTMLInputElement>('form input[type="text"]')!;
-    /** 把 title 文本框改成 `value`：表单按 change（失焦或回车）收值。 */
+    /** 把 title 文本框改成 `value`：表单逐键收值。 */
     const typeTitle = (value: string): void => {
       titleInput().value = value;
       titleInput().dispatchEvent(new Event('input'));
