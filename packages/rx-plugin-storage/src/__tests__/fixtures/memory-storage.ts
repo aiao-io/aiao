@@ -251,9 +251,18 @@ export class FakeRepository {
   }
 }
 
-/** 假 adapter：`getRepository` 恒返回同一个 {@link FakeRepository}。 */
+/** 假事务执行器：只提供 storage 用得到的 `getRepository()`。 */
+export interface FakeTransactionExecutor {
+  getRepository: () => FakeRepository;
+}
+
+/** 事务回调。 */
+export type FakeTransactionFun = (executor: FakeTransactionExecutor) => Promise<unknown>;
+
+/** 假 adapter：`getRepository` 与事务执行器恒返回同一个 {@link FakeRepository}；事务抛错时整批回滚。 */
 export interface FakeAdapter {
   getRepository: Mock<() => FakeRepository>;
+  transaction: Mock<(fun: FakeTransactionFun) => Promise<unknown>>;
 }
 
 /** 假 AiaoRx：只提供 storage 用得到的 `config.sync.local.adapter` 与 `connect()`。 */
@@ -291,7 +300,18 @@ export const createService = (
 ): MemoryStorageHarness => {
   const repository = new FakeRepository(entityType);
   const adapter: FakeAdapter = {
-    getRepository: vi.fn(() => repository)
+    getRepository: vi.fn(() => repository),
+    transaction: vi.fn(async fun => {
+      const before = Array.from(entityType.store.values(), entity => [entity, { ...entity }] as const);
+      try {
+        return await fun({ getRepository: () => repository });
+      } catch (error) {
+        // `update()` 就地改实体，只还原行不够：实体的字段也要回到事务之前
+        entityType.store.clear();
+        for (const [entity, fields] of before) entityType.store.set(fields.id, Object.assign(entity, fields));
+        throw error;
+      }
+    })
   };
   const rx: FakeAiaoRx = {
     config: {
