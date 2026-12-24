@@ -6,9 +6,9 @@
 
 | 状态           |  数量 | 说明                           |
 | -------------- | ----: | ------------------------------ |
-| ✅ Done        |     0 | 无                             |
+| ✅ Done        |     1 | M1 断点续传：POOL-US-501       |
 | 🚧 In Progress |     2 | M1 产品化增量：POOL-US-101/102 |
-| 👀 In Review   |     1 | M1 断点续传：POOL-US-501       |
+| 👀 In Review   |     0 | 无                             |
 | ⬜ Backlog     |     0 | 无                             |
 | 🚫 Blocked     |     0 | 无                             |
 | **合计**       | **3** | 不含模板和底座故事             |
@@ -19,7 +19,7 @@
 
 - 🚧 [POOL-US-101 服务器回退内容加密](stories/ops/POOL-US-101-fallback-content-encryption.md)
 - 🚧 [POOL-US-102 速率限制、举报与邀请制 beta](stories/ops/POOL-US-102-rate-limit-report-invite.md)
-- 👀 [POOL-US-501 断点续传：下载中断后只拉没完成的块](stories/transfer/POOL-US-501-resumable-download.md)
+- ✅ [POOL-US-501 断点续传：下载中断后只拉没完成的块](stories/transfer/POOL-US-501-resumable-download.md)
 
 ## 技术底座（指针，非本目录状态）
 
@@ -31,9 +31,9 @@
 
 ## 未完成验收与关闭条件
 
-- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC5、AC7～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核）；AC6 的端到端用例已随 [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md) 补上，等 GitHub Actions 首次全绿后关闭；阶段 D（正式环境复验）未开始。
+- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核，AC6 随 [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md) 在 GitHub Actions 上的 e2e）；阶段 D（正式环境复验）未开始，故事不关。
 - [POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)：AC1～AC8 已在本地真栈 e2e 关闭（governance / governance-gated / governance-limits）；AC9 只有单元证据，缺对真栈限流存储与日志的逐项检查。
-- [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md)：三个阶段都已实现，八条 AC 都有端到端用例，等 GitHub Actions 首次全绿后关闭。
+- [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md)：八条 AC 已全部关闭；正式环境还没部署，上线由 owner 决定。
 - 底座故事的剩余验收以根故事为准；桌面宿主（rx:US-714：Electron 与 Tauri 互传、离线局域网、1 GiB 大文件）归 M2。
 
 ## 范围说明
