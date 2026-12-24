@@ -181,7 +181,7 @@ PGlite 的 WASM 在**调用线程上同步**跑完整条查询：实测一条 2 
 | 并发写     | SQLite 文件锁 + 退避重试 → `database_busy` | 事务在唯一连接上排队 → 超时报 `transaction_unavailable` |
 | 变更跨窗口 | ❌ 不跨                                    | ✅ 跨，`NOTIFY` 扇出到该实例的全部会话                  |
 
-SQLite 侧的事务用 `BEGIN IMMEDIATE` 而非裸 `BEGIN`：写锁在事务起点就取，撞锁时事务还没开，按指数退避重试（默认总预算 5 秒，可用 host 的 `busyRetryBudgetMs` 调整），超时报 `database_busy`。代价是**变更事件不跨窗口**——每个 `open` 得到一条独立连接，通知靠连接私有的 TEMP 触发器实现，所以 A 窗口的写入不会触发 B 窗口的响应式查询。数据本身是一致的（同一个文件，SQLite 的锁保证了这点），不一致的只是「B 什么时候知道」。需要跨窗口实时同步时，由宿主应用自己广播（例如主进程把 `postChange` 收到的事件转发给其余 `webContents`，各 renderer 收到后主动重查）。
+SQLite 侧的事务用 `BEGIN IMMEDIATE` 而非裸 `BEGIN`：写锁在事务起点就取，撞锁时事务还没开，按指数退避重试（默认总预算 5 秒，可用 host 的 `busyRetryBudgetMs` 调整），超时报 `database_busy`。仓库的读方法、`adapter.readQuery()` 与 `adapter.runInReadTransaction()` 不拿写锁，另一个窗口正在写时马上返回已提交的数据。代价是**变更事件不跨窗口**——每个 `open` 得到一条独立连接，通知靠连接私有的 TEMP 触发器实现，所以 A 窗口的写入不会触发 B 窗口的响应式查询。数据本身是一致的（同一个文件，SQLite 的锁保证了这点），不一致的只是「B 什么时候知道」。需要跨窗口实时同步时，由宿主应用自己广播（例如主进程把 `postChange` 收到的事件转发给其余 `webContents`，各 renderer 收到后主动重查）。事件在事务提交之后才派发，回滚的事务不派发，所以收到就重查，读到的是新数据。
 
 ## 能力矩阵
 

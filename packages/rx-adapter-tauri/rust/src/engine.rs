@@ -4,7 +4,7 @@
 //! 事务隔离直接失效（US-210 AC#2）。各自持有连接后，跨窗口的并发交给 SQLite 自己的
 //! 文件锁与写者租约处理。
 //!
-//! # 与 Node 版的三处有意差异
+//! # 与 Node 版的四处有意差异
 //!
 //! 1. **忙等**：这里设 `PRAGMA busy_timeout`，Node 版**故意不设**。Node 版的理由是
 //!    `node:sqlite` 同步接口 + Electron 主进程单线程：等锁就是同步自旋，而持锁那个窗口的
@@ -18,6 +18,8 @@
 //!    `execute()` 全程另外挡住派发（[`Engine::hold_flush`]）。两条合起来才等价于 JS 的
 //!    宏任务时序：批次只在两次 `execute()` 之间发得出去。
 //! 3. **语句切分与只读判定**：见 [`super::script`]。
+//! 4. **事务中的变更**：Node 版扣到提交之后才派发，因为 Electron 的文档让主进程把事件转发给别的窗口去重查。
+//!    这里照旧在两次 `execute()` 之间就可能发出：事件只回送开出会话的窗口，它的回查排在本连接的事务后面。
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};

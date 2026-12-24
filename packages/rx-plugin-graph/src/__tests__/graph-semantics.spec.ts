@@ -392,7 +392,7 @@ describe('图语义锁定（起点排除 / 去重 / 边属性 / 表名）', () =
     it('findNeighbors 遇到非法 JSON 时直接失败', async () => {
       const a = new Route({ name: 'A' });
       const b = new Route({ name: 'B' });
-      const query = vi.spyOn(adapter, 'query').mockResolvedValueOnce({
+      const query = vi.spyOn(adapter, 'readQuery').mockResolvedValueOnce({
         sql: 'findNeighbors',
         rowsAffected: 0,
         elapsed: 0,

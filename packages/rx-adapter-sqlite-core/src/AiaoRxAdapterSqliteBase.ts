@@ -192,6 +192,14 @@ const readActiveBranchIdOrMain = async (tx: SqlExecutor): Promise<string> => {
   return typeof activeBranchId === 'string' ? activeBranchId : MAIN_BRANCH_ID;
 };
 
+/**
+ * 只读事务的第一条语句：读一次库头，把共享锁和快照定在事务体之前。
+ *
+ * @remarks
+ * 延迟事务在 `BEGIN;` 时什么锁都不拿。不先读一次，撞锁就会落进事务体，而事务体不能重跑。
+ */
+const OPEN_SNAPSHOT_SQL = 'PRAGMA schema_version;';
+
 /** 系统模式 7、8 新增的可空日志列；旧行保持为空。 */
 const CHANGE_ADDITIONAL_PROPERTY_NAMES = ['rejectedAt', 'rejection', 'tableSetSuffix'] as const;
 
@@ -1317,6 +1325,8 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     //
     // 就绪等待在**入队之前**完成；把它留在队列任务里会占用唯一槽位等一个只能由队列后方
     // 任务完成的 promise（首装死锁）。代价是「调用顺序」变成「就绪顺序」——已就绪时两者一致。
+    //
+    // 收到什么语句都可能（包括写），所以按写处理。知道自己只读的调用方用 readQuery()，不去抢写锁。
     if (this.#lifecycle_state !== 'bootstrap') return this.writeQuery(sql, bindings);
     return this.ready().then(() => this.#enqueue(() => this.#exec(sql, bindings)));
   }
@@ -1329,6 +1339,28 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     // entity.save() 包在 adapter.transaction() 里」是死锁路径——正确写法是：
     // `adapter.transaction(async executor => executor.getRepository(X).create(...))`。
     return this.runInTransaction(executor => (executor as SqliteTransactionExecutor).execute(sql, bindings), false);
+  }
+
+  /**
+   * 执行一条只读语句：照样排队，但不拿写锁。
+   *
+   * @param sql - 只读语句
+   * @param bindings - 绑定参数
+   * @returns 语句的执行结果
+   *
+   * @remarks
+   * 存储允许边写边读时，不必等另一条正在写的连接，读到的是已提交的数据（见 {@link runInReadTransaction}）。
+   * 「只读」由调用方保证，这里不看语句；会写的语句用 {@link writeQuery}。
+   *
+   * @example
+   * ```ts
+   * const { results } = await adapter.readQuery('SELECT count(*) FROM "public$todos"');
+   * ```
+   */
+  public readQuery(sql: string, bindings?: SQLiteCompatibleType[]): Promise<SqliteResult> {
+    // 引导窗内 query() 本就只发这一条语句、不开事务
+    if (this.#lifecycle_state === 'bootstrap') return this.query(sql, bindings);
+    return this.runInReadTransaction(executor => (executor as SqliteTransactionExecutor).execute(sql, bindings));
   }
 
   /**
@@ -1422,6 +1454,32 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     return this.transaction(transactionFun, transactionLog);
   }
 
+  /**
+   * 在延迟事务（`BEGIN;`）里跑一段只读的工作。
+   *
+   * @param transactionFun - 只发读语句的工作，参数是当前事务 executor
+   * @returns 工作的返回值
+   * @throws {@link AiaoRxAdapterSqliteError} 适配器已断开；或库一直被独占，退避用尽
+   *
+   * @remarks
+   * 与 {@link runInTransaction} 走同一条队列、同一把跨标签页的锁，本连接上的事务互不卷入。
+   * 差别只有写锁：WAL 库上别的连接写它的，这里读已提交的那份快照；回滚日志的库上只在对方提交的瞬间等一下，
+   * 等待都落在事务体之前，由序幕退避重来。客户端被多个标签页共用、或 VFS 独占文件句柄（`OPFSCoopSyncVFS`）时，
+   * 读仍要等对方的事务结束。
+   *
+   * 这里不看语句。误在里面写也不会留下半笔：第一条写语句才去拿写锁，撞锁不重试，出错整体回滚；
+   * 装了工作树捕获时同样过挂载点 1，不会漏记。
+   */
+  public override async runInReadTransaction<T extends TransactionFun>(
+    transactionFun: T
+  ): Promise<Awaited<ReturnType<T>>> {
+    const hook = this.workingTreeCaptureHook;
+    if (!hook) return (await this.#read_transaction(transactionFun)) as Awaited<ReturnType<T>>;
+    const next = (fun: TransactionFun): Promise<unknown> => this.#read_transaction(fun);
+    const body = (executor: TransactionExecutor) => transactionFun(executor as SqliteTransactionExecutor);
+    return (await hook.interceptTransaction(this, next, body, false)) as Awaited<ReturnType<T>>;
+  }
+
   internalQuery(sql: string, bindings?: SQLiteCompatibleType[]): Promise<SqliteResult> {
     return this.#internal_exec(sql, bindings);
   }
@@ -1477,7 +1535,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
           for (const idsChunk of chunkBySqliteBindLimit(ids)) {
             const placeholders = idsChunk.map(() => '?').join(', ');
             const sql = `SELECT ${idColumnSql}, ${quote_sql_identifier(updatedAtColumn)} FROM ${quote_sql_identifier(tableName)} WHERE ${idColumnSql} IN (${placeholders})`;
-            const result = await this.query(sql, idsChunk);
+            const result = await this.readQuery(sql, idsChunk);
             if (result.results?.[0]?.rows) {
               for (const row of result.results[0].rows) {
                 metadataMap.set(row[0] as string, row[1] as string);
@@ -1869,7 +1927,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
         where: `${idColumn} IN (${idsChunk.map(() => '?').join(', ')})`,
         metadata
       });
-      await transaction_sqlite_result(this, EntityType, await this.query(sql, idsChunk), false, true, true);
+      await transaction_sqlite_result(this, EntityType, await this.readQuery(sql, idsChunk), false, true, true);
     }
   }
 
@@ -2244,10 +2302,19 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     };
   }
 
-  // transaction() 的实际执行体，由 #queue 串行调度（见 transaction() 注释）。
+  async #read_transaction(fun: TransactionFun): Promise<unknown> {
+    if (this.#is_disconnected) {
+      throw new AiaoRxAdapterSqliteError('Adapter is disconnected', { code: 'adapter_disconnected' });
+    }
+    await this.ready(); // 与 transaction() 同口径：就绪等待必须在入队之前
+    return this.#enqueue(() => this.#run_transaction(fun, false, true));
+  }
+
+  // transaction() 与 runInReadTransaction() 的实际执行体，由 #queue 串行调度（见 transaction() 注释）。
   async #run_transaction<T extends TransactionFun>(
     transactionFun: T,
-    transactionLog: boolean
+    transactionLog: boolean,
+    readOnly = false
   ): Promise<Awaited<ReturnType<T>>> {
     if (this.#is_disconnected) {
       throw new AiaoRxAdapterSqliteError('Adapter is disconnected', { code: 'adapter_disconnected' });
@@ -2269,14 +2336,15 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
 
       executor = new SqliteTransactionExecutor(this, client, uuid());
 
-      // 封成只读之后（只读检出位，US-313）开延迟事务：`BEGIN IMMEDIATE` 要拿写锁，`query_only` 下连读事务都开不了
-      const beginSql = this.#read_only_sealed ? 'BEGIN;' : ((await client.beginTransactionSql?.()) ?? 'BEGIN;');
+      // 只读的事务与封成只读之后（只读检出位，US-313）开延迟事务：`BEGIN IMMEDIATE` 要拿写锁，`query_only` 下连读事务都开不了
+      const deferred = readOnly || this.#read_only_sealed;
+      const beginSql = deferred ? 'BEGIN;' : ((await client.beginTransactionSql?.()) ?? 'BEGIN;');
       // 序幕撞上同一个库文件另一条连接的写锁时回滚、退避重来（见 PRELUDE_BUSY_BACKOFF_MS）：此刻事务体还没执行、一行没写
       for (let attempt = 0; ; attempt++) {
         try {
           await client.execute(beginSql);
           transactionMayBeActive = true;
-          await client.execute('PRAGMA defer_foreign_keys = ON;');
+          await client.execute(readOnly ? OPEN_SNAPSHOT_SQL : 'PRAGMA defer_foreign_keys = ON;');
           const triggers = await this.#transaction_log_triggers(executor, transactionLog);
           log_commit = triggers.log_commit;
           if (triggers.log_begin) await client.execute(triggers.log_begin);

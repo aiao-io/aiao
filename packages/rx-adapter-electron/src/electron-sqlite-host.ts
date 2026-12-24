@@ -104,7 +104,12 @@ export interface ElectronSqliteHostOptions {
    * 因此 `join(root, databaseName)` 不可能越出 `root`。
    */
   readonly resolveDatabasePath: (databaseName: string) => string;
-  /** 把变更事件送达对应会话的 renderer，例如 `webContents.send`。 */
+  /**
+   * 把变更事件送达对应会话的 renderer，例如 `webContents.send`。
+   *
+   * @remarks
+   * 事务提交之后才调用，回滚的不调用。转发给其余窗口时，那边收到就重查，读到的是新数据。
+   */
   readonly postChange: (message: DesktopHostChangeEventMessage) => void;
   /**
    * 变更事件送达失败时的上报口。

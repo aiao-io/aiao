@@ -96,4 +96,18 @@ await adapter.transaction(async (executor: TransactionExecutor) => {
 
 **为什么必须用 executor**：直接 `entity.save()` 走的是适配器队列，而队列唯一的并发槽位正被本次事务占用，于是永久挂起（C2 设计见 `code-reviews/transaction-executor-design.md` 裁决④）。
 
+只读的一组查询用 `runInReadTransaction()`：同一份快照、同一条队列，但 SQLite 系不拿写锁。仓库的读方法已经走这条路。回调里只发读语句，要写用 `transaction()`。
+
+另一个窗口或标签页正在写时，读要不要等它，看两边怎么连库：
+
+- 不等，读到已提交的数据：Electron、Tauri；wa-sqlite 与 sqlite-wasm 用默认的 IndexedDB 存储、每个标签页各开一条连接。
+- 其余配置仍可能要等对方的事务结束，例如多个标签页经 SharedWorker 共用一条连接、`OPFSCoopSyncVFS`（sqlite-wasm 的 `vfs: 'opfs'`）、sqlite-wasm 的 `idbLockPolicy: 'exclusive'`。
+
+```typescript
+const { todos, total } = await adapter.runInReadTransaction(async executor => {
+  const repo = executor.getRepository(Todo);
+  return { todos: await repo.find(options), total: await repo.count(options) };
+});
+```
+
 零参回调（`async () => {}`）仍然兼容 —— TypeScript 允许形参更少。

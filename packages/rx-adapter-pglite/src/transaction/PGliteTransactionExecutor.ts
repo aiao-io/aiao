@@ -49,7 +49,7 @@ const createExecutorAdapterFacade = (
       if (property === 'getRepository') {
         return (EntityType: EntityType): unknown => executor.getRepository(EntityType);
       }
-      if (property === 'runInTransaction') {
+      if (property === 'runInTransaction' || property === 'runInReadTransaction') {
         // 已经在本事务里：复用，绝不新开也绝不入队（同 sqlite 侧）
         return (fun: (executor: TransactionExecutor) => Promise<unknown>): Promise<unknown> => executor.run(fun);
       }

@@ -121,7 +121,7 @@ export class SqliteGraphRepository<
       this.metadata,
       options as FindNeighborsOptions
     );
-    const result = await this.adapter.query(sql, params);
+    const result = await this.adapter.readQuery(sql, params);
 
     const rows = result.results[0]?.rows;
     const columns = result.results[0]?.columns;
@@ -192,7 +192,7 @@ export class SqliteGraphRepository<
       this.metadata,
       options as FindNeighborsOptions
     );
-    const result = await this.adapter.query(sql, params);
+    const result = await this.adapter.readQuery(sql, params);
     return result.results[0].rows[0][0] as number;
   }
 
@@ -207,7 +207,7 @@ export class SqliteGraphRepository<
     // 路径 CTE 与节点回填必须同处一个只读事务：两次独立查询之间若发生并发删除，
     // 回填就会缺行。事务体内一律走 executor.execute —— 裸 this.adapter.query 会在
     // 并发度 1 的队列里排到自己后面，永久挂死（GRAPH-008）
-    const snapshot = await this.adapter.transaction(async executor => {
+    const snapshot = await this.adapter.runInReadTransaction(async executor => {
       const pathResult = await executor.execute(sql, params);
       const pathRows = pathResult.results[0].rows;
       if (!pathRows?.length) {
@@ -254,7 +254,7 @@ export class SqliteGraphRepository<
       }
 
       return { rows, parsedNodeIds, nodeMap, truncated };
-    }, false);
+    });
 
     const { rows, parsedNodeIds, nodeMap, truncated } = snapshot;
     if (!rows.length) {
