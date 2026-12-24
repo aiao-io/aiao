@@ -350,6 +350,7 @@ export class AiaoRxCheckViolationError extends AiaoRxError {
  * 两个后端归一为**同一个错误类**，单条与批量写入相同；只归一实体自己声明的唯一约束
  * （见 `uniqueConstraintsOf`），主键冲突与高级索引的冲突仍是适配器的原始错误。
  * 批量写入时数据库不说是哪一条记录，错误里也没有。`message` 沿用原始错误的消息。
+ * 一次写入同时撞上多条约束时，数据库只报一条，先报哪条两个后端不同，不要据此推断其余约束没有冲突。
  *
  * @example
  * ```typescript

@@ -67,7 +67,8 @@ describe('@aiao/rx-test public contract', () => {
       './shop',
       './sortable',
       './transaction',
-      './tree-unique'
+      './tree-unique',
+      './unique-violation'
     ]);
     expect(packageJson.exports).not.toHaveProperty('./cross-framework-fixtures/*');
     expect(packageJson.exports).not.toHaveProperty('./graph');

@@ -74,10 +74,15 @@ const expectUniqueViolation = (error: unknown, fields: readonly string[]): void 
   expect(message).toBe(cause.message);
 };
 
-/** 引擎的原始唯一冲突：错误类没有归一，消息仍是数据库的原文。 */
-const expectRawUniqueConflict = (error: unknown): void => {
+/** 主键冲突的原文：SQLite 报 `表.id`（撞上含主键的索引时后面还有别的列），PG 报 `表_pkey`。 */
+const PRIMARY_KEY_CONFLICT = /UNIQUE constraint failed: \S+\.id(?:, \S+)?$|unique constraint "\w+_pkey"/;
+/** 显式 `method` 的唯一索引冲突的原文：SQLite 报 `表.code`，PG 报索引名。 */
+const ADVANCED_INDEX_CONFLICT = /UNIQUE constraint failed: \S+\.code$|unique constraint "sx_\w+"/;
+
+/** 引擎的原始唯一冲突：错误类没有归一，消息仍是数据库的原文，撞的就是用例指定的那条约束。 */
+const expectRawUniqueConflict = (error: unknown, conflict: RegExp): void => {
   expect(error).not.toBeInstanceOf(AiaoRxUniqueViolationError);
-  expect((error as Error).message).toMatch(/UNIQUE constraint failed|duplicate key value violates unique constraint/);
+  expect((error as Error).message).toMatch(conflict);
 };
 
 const countRows = async (rx: AiaoRx, EntityClass: EntityType, where: Record<string, unknown>): Promise<number> => {
@@ -209,31 +214,56 @@ export const runUniqueViolationSuite = ({ factory }: { readonly factory: UniqueV
 
       it('主键冲突：新增', async () => {
         const { id } = await seed();
-        expectRawUniqueConflict(await rejectionOf(rx.entityManager.save(withId(id))));
+        expectRawUniqueConflict(await rejectionOf(rx.entityManager.save(withId(id))), PRIMARY_KEY_CONFLICT);
       });
 
       it('主键冲突：批量新增', async () => {
         const { id } = await seed();
-        expectRawUniqueConflict(await rejectionOf(rx.entityManager.saveMany([item(), withId(id)])));
+        expectRawUniqueConflict(
+          await rejectionOf(rx.entityManager.saveMany([item(), withId(id)])),
+          PRIMARY_KEY_CONFLICT
+        );
       });
 
-      it('显式声明 method 的唯一索引：新增、修改与批量写入', async () => {
-        await rx.entityManager.save(new UniqueViolationAdvanced({ code: 'A' }));
-        const other = new UniqueViolationAdvanced({ code: 'B' });
-        await rx.entityManager.save(other);
+      it('主键冲突同时撞上含主键的联合唯一索引：新增与批量新增', async () => {
+        const duplicate = (): UniqueViolationSlot => {
+          const slot = new UniqueViolationSlot({ label: '工位' });
+          Reflect.set(slot, 'id', slotId);
+          return slot;
+        };
 
-        expectRawUniqueConflict(await rejectionOf(rx.entityManager.save(new UniqueViolationAdvanced({ code: 'A' }))));
+        expectRawUniqueConflict(await rejectionOf(rx.entityManager.save(duplicate())), PRIMARY_KEY_CONFLICT);
         expectRawUniqueConflict(
-          await rejectionOf(
-            rx.entityManager.saveMany([
-              new UniqueViolationAdvanced({ code: 'A' }),
-              new UniqueViolationAdvanced({ code: 'C' })
-            ])
-          )
+          await rejectionOf(rx.entityManager.saveMany([new UniqueViolationSlot({ label: '备用' }), duplicate()])),
+          PRIMARY_KEY_CONFLICT
         );
-        other.code = 'A';
-        expectRawUniqueConflict(await rejectionOf(rx.entityManager.save(other)));
-        expect(await countRows(rx, UniqueViolationAdvanced, {})).toBe(2);
+        expect(await countRows(rx, UniqueViolationSlot, {})).toBe(1);
+      });
+
+      it('显式声明 method 的唯一索引：新增、修改、批量新增与批量修改', async () => {
+        const advanced = async (code: string): Promise<UniqueViolationAdvanced> => {
+          const entity = new UniqueViolationAdvanced({ code });
+          await rx.entityManager.save(entity);
+          return entity;
+        };
+        await advanced('A');
+        const second = await advanced('B');
+        const third = await advanced('C');
+        const expectRaw = async (write: Promise<unknown>): Promise<void> =>
+          expectRawUniqueConflict(await rejectionOf(write), ADVANCED_INDEX_CONFLICT);
+
+        await expectRaw(rx.entityManager.save(new UniqueViolationAdvanced({ code: 'A' })));
+        await expectRaw(
+          rx.entityManager.saveMany([
+            new UniqueViolationAdvanced({ code: 'A' }),
+            new UniqueViolationAdvanced({ code: 'D' })
+          ])
+        );
+        second.code = 'A';
+        await expectRaw(rx.entityManager.save(second));
+        third.code = 'E';
+        await expectRaw(rx.entityManager.saveMany([third, second]));
+        expect(await countRows(rx, UniqueViolationAdvanced, {})).toBe(3);
       });
     });
   });

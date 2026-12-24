@@ -9,12 +9,18 @@ import { Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rx';
 
 const NAMESPACE = 'unique-violation-fixtures';
 
-/** 被 {@link UniqueViolationItem} 以唯一外键引用的实体。 */
+/**
+ * 被 {@link UniqueViolationItem} 以唯一外键引用的实体。
+ *
+ * @remarks
+ * `slot_identity` 含主键（复合外键引用目标的常见写法）：撞上它必然也撞主键，两个后端都原样抛出。
+ */
 @Entity({
   name: 'UniqueViolationSlot',
   namespace: NAMESPACE,
   tableName: 'unique_violation_slot',
   properties: [{ name: 'label', type: PropertyType.string }],
+  indexes: [{ name: 'slot_identity', properties: ['id', 'label'], unique: true }],
   relations: [
     {
       name: 'item',

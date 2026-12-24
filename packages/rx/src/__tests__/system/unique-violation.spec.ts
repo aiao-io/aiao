@@ -146,7 +146,7 @@ describe('uniqueConstraintsOf', () => {
     ]);
   });
 
-  it('主键不列出：同时声明了 unique 的主键、只含主键的唯一索引都不算', () => {
+  it('主键不列出：同时声明了 unique 的主键、含主键的唯一索引都不算', () => {
     const metadata = metadataOf({
       properties: [
         { name: 'id', type: PropertyType.uuid, primary: true, unique: true },
@@ -157,9 +157,8 @@ describe('uniqueConstraintsOf', () => {
         { name: 'id_code', properties: ['id', 'code'], unique: true }
       ]
     });
-    expect(uniqueConstraintsOf(metadata)).toEqual([
-      { kind: 'index', name: 'id_code', fields: ['id', 'code'], columns: ['id', 'code'] }
-    ]);
+    // 撞上 (id, code) 必然同时撞主键：PG 先报主键，SQLite 先报这条索引，列出来两端结果就不同
+    expect(uniqueConstraintsOf(metadata)).toEqual([]);
   });
 
   it('高级索引不列出：表达式、显式 method、限定 dialects、引用生成列', () => {
