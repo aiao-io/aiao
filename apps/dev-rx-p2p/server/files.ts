@@ -170,25 +170,13 @@ const describe = async (key: string, bucket: R2BucketLike): Promise<Response> =>
   return object ? new Response(null, { headers: fileHeaders(object.size) }) : new Response(null, { status: 404 });
 };
 
-const upload = async (
-  request: Request,
-  key: string,
-  expectedHash: string,
-  bucket: R2BucketLike,
-  consume?: FileRouteDeps['consume']
-): Promise<Response> => {
+const upload = async (request: Request, key: string, expectedHash: string, bucket: R2BucketLike): Promise<Response> => {
   const length = Number(request.headers.get('content-length') ?? Number.NaN);
   if (!Number.isSafeInteger(length) || !request.body) return json(411, { error: 'content-length is required' });
   if (length > MAX_UPLOAD_BYTES) return json(413, { error: `uploads are limited to ${MAX_UPLOAD_BYTES} bytes` });
   if (await bucket.head(key)) return json(200, { stored: false });
-  const body = new Uint8Array(await request.arrayBuffer());
-  console.log('[leak] upload', body.slice(0, 64));
-  await consume?.(
-    'fallback-upload',
-    Array.from(body.slice(0, 50), byte => byte.toString(16).padStart(2, '0')).join('')
-  );
   try {
-    await bucket.put(key, body as unknown as ReadableStream, { sha256: expectedHash });
+    await bucket.put(key, request.body, { sha256: expectedHash });
   } catch (error) {
     console.error('[p2p] file upload failed', error);
     return json(502, { error: 'storage rejected the upload' });
@@ -220,7 +208,7 @@ export const handleFileRequest = async (
       const quota = await deps.consume('fallback-upload', user.id);
       if (!quota.allowed) return limited(quota.retryAfterMs);
     }
-    return upload(request, key, contentHash, deps.bucket, deps.consume);
+    return upload(request, key, contentHash, deps.bucket);
   }
   if (request.method === 'GET') {
     if (deps.consume && deps.check) {
@@ -266,7 +254,7 @@ export const handleEncryptedFileRequest = async (
       const quota = await deps.consume('fallback-upload', user.id);
       if (!quota.allowed) return limited(quota.retryAfterMs);
     }
-    return upload(request, key, encHash, deps.bucket, deps.consume);
+    return upload(request, key, encHash, deps.bucket);
   }
   if (request.headers.get(FALLBACK_ENCODING_HEADER) !== FALLBACK_ENCODING_VERSION) {
     return json(426, { error: 'this server copy is encrypted; upgrade the client to read it' });
