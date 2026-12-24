@@ -18,6 +18,7 @@ import {
   MAX_BATCH_WAIT_MS,
   releaseComlinkProxy,
   releaseOpfsCoopSyncHandles,
+  retryWhileSqliteBusy,
   SQLiteChangeType,
   validateSqliteNumericOption,
   WATCH_TABLES
@@ -468,15 +469,18 @@ export class SqliteClient extends EventDispatcher<SqliteClientEvents> {
     try {
       this.#register_custom_functions(sqlite, db);
 
-      // 初始化 PRAGMA 直接走 executeHelper：此刻连接尚未发布，execute() 会被守卫拒绝
-      await executeHelper(
-        sqlite,
-        db,
-        `
+      // 初始化 PRAGMA 直接走 executeHelper：此刻连接尚未发布，execute() 会被守卫拒绝。
+      // 设 cache_size 要先读表结构、拿共享锁，会撞上别的连接占着的锁；整批都是连接级设置，重来安全（US-249）
+      await retryWhileSqliteBusy(() =>
+        executeHelper(
+          sqlite,
+          db,
+          `
         PRAGMA temp_store = memory;
         PRAGMA foreign_keys = ON;
         PRAGMA cache_size = -${cacheSize};
       `
+        )
       );
 
       sqlite.update_hook(db, (type, dbName, tableName, rowId) => {

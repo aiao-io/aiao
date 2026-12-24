@@ -26,15 +26,12 @@ import {
 import { EncryptedConfigurationError } from '@aiao/rx-adapter-encrypted';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  AiaoRxAdapterSqliteBase,
-  PRELUDE_BUSY_BACKOFF_MS,
-  type SqliteBaseOptions,
-  type SqliteClientLike
-} from '../AiaoRxAdapterSqliteBase.js';
+import { AiaoRxAdapterSqliteBase, type SqliteBaseOptions, type SqliteClientLike } from '../AiaoRxAdapterSqliteBase.js';
+import type { SqliteBackupStorage } from '../backup/sqlite-backup.interface.js';
 import { AiaoRxQueryCacheRowContractError } from '../query-cache-row-contract.js';
 import { SqliteRepository } from '../repository/SqliteRepository.js';
 import { SQLiteChangeType } from '../sqlite-backend.interface.js';
+import { PRELUDE_BUSY_BACKOFF_MS } from '../sqlite-busy.js';
 import type { SqliteChangeEvent, SQLiteCompatibleType, SqliteSuccessResult } from '../sqlite-core.interface.js';
 import { AiaoRxAdapterSqliteError } from '../sqlite-core.utils.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
@@ -440,6 +437,84 @@ describe('AiaoRxAdapterSqliteBase', () => {
   // AiaoRx.connect() 的顺序是：adapter.connect() → 建表/系统迁移/水位线。就绪门若只看
   // 「适配器自己连上了没」，那么这两步之间到达的**外部**写会立刻入队执行，打在还没建出来的表上
   // （实测症状：`no such table: public$xxx`，e2e 里表现为偶发的写失败弹窗）。
+  describe('开库撞上别的连接占着的锁（US-249）', () => {
+    /** 持久化存储的适配器：连接时要先读恢复标记。 */
+    class PersistentAdapter extends TestAdapter {
+      protected override backupStorage(): SqliteBackupStorage {
+        return this.persistentBackupStorage('test');
+      }
+    }
+
+    /** 目录查询前 `failures` 次报错的客户端，之后交回一行都没有的结果集。 */
+    const createBusyClient = (failures: number, error: Error = new Error('database is locked')) => {
+      let remaining = failures;
+      return createClient({
+        execute: vi.fn(async (sql: string) => {
+          if (/sqlite_(master|schema)/.test(sql) && remaining-- > 0) throw error;
+          return okResult(sql, [{ columns: ['1'], rows: [] }]);
+        })
+      });
+    };
+
+    const catalogReads = (client: SqliteClientLike) =>
+      executedSqls(client).filter(sql => /sqlite_(master|schema)/.test(sql));
+
+    it('连接时读恢复标记撞锁：在同一条连接上退避重读，不重建客户端', async () => {
+      const client = createBusyClient(2);
+      const adapter = new PersistentAdapter(createAiaoRxMock(), () => client);
+
+      await expect(adapter.connect()).resolves.toBe(adapter);
+
+      expect(catalogReads(client)).toHaveLength(3);
+      expect(adapter.createClientCalls).toBe(1);
+      expect(client.disconnect).not.toHaveBeenCalled();
+      await adapter.disconnect();
+    });
+
+    it('读恢复标记一直撞锁：退避用尽后照原来的错误失败，关掉客户端，下一次连接从头再来', async () => {
+      const lockFailure = new Error('database is locked');
+      const busy = createBusyClient(Infinity, lockFailure);
+      const clients = [busy, createBusyClient(0)];
+      const adapter = new PersistentAdapter(createAiaoRxMock(), () => clients.shift()!);
+
+      const error = await adapter.connect().catch((cause: unknown) => cause);
+
+      expect(error).toMatchObject({ code: 'io_error', cause: lockFailure });
+      expect(catalogReads(busy)).toHaveLength(PRELUDE_BUSY_BACKOFF_MS.length + 1);
+      expect(busy.disconnect).toHaveBeenCalledTimes(1);
+      await expect(adapter.connect()).resolves.toBe(adapter);
+      await adapter.disconnect();
+    }, 20_000);
+
+    it('问表在不在撞锁：退避后重问；一直撞锁时用尽退避，原错误照抛', async () => {
+      const recovering = createBusyClient(1);
+      await expect(new TestAdapter(createAiaoRxMock(), () => recovering).isTableExisted(Todo)).resolves.toBe(false);
+      expect(catalogReads(recovering)).toHaveLength(2);
+
+      const lockFailure = new Error('database is locked');
+      const busy = createBusyClient(Infinity, lockFailure);
+      await expect(new TestAdapter(createAiaoRxMock(), () => busy).isTableExisted(Todo)).rejects.toBe(lockFailure);
+      expect(catalogReads(busy)).toHaveLength(PRELUDE_BUSY_BACKOFF_MS.length + 1);
+    }, 20_000);
+
+    it('报的不是忙：不重试，原错误照抛', async () => {
+      const failure = new Error('disk I/O error');
+      const client = createBusyClient(1, failure);
+
+      await expect(new TestAdapter(createAiaoRxMock(), () => client).isTableExisted(Todo)).rejects.toBe(failure);
+      expect(catalogReads(client)).toHaveLength(1);
+    });
+
+    it('开库之外的事务外读不退避：撞锁当场失败', async () => {
+      const lockFailure = new Error('database is locked');
+      const client = createBusyClient(1, lockFailure);
+      const adapter = new TestAdapter(createAiaoRxMock(), () => client);
+
+      await expect(adapter.internalQuery('SELECT * FROM sqlite_master')).rejects.toBe(lockFailure);
+      expect(catalogReads(client)).toHaveLength(1);
+    });
+  });
+
   describe('就绪门：AiaoRX 引导窗口', () => {
     it('适配器已连上但 AiaoRX 建表未完成时，外部写必须等引导结束再入队', async () => {
       let finishBootstrap!: () => void;

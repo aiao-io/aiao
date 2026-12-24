@@ -35,15 +35,21 @@ interface ClientScript {
   /** 目录里在的表（热路径与事务里的目录查询按它回答） */
   readonly tables: readonly string[];
   readonly failBegin?: boolean;
+  /** 第几条目录查询报忙（从 1 数） */
+  readonly busyCatalogRead?: number;
   readonly failAlter?: boolean;
   readonly failRollback?: boolean;
 }
 
 const createClient = (script: ClientScript) => {
   const sql: string[] = [];
+  let catalogReads = 0;
   const execute = vi.fn(async (statement: string, bindings: SQLiteCompatibleType[] = []): Promise<SqliteResult> => {
     sql.push(statement);
     if (statement.includes('BEGIN EXCLUSIVE') && script.failBegin) throw new Error('SQLITE_BUSY');
+    if (statement.includes('sqlite_master') && ++catalogReads === script.busyCatalogRead) {
+      throw new Error('database is locked');
+    }
     if (statement.startsWith('ALTER TABLE') && script.failAlter) throw new Error('injected alter failure');
     if (statement === 'ROLLBACK;' && script.failRollback) throw new Error('injected rollback failure');
     if (statement.includes(`sqlite_master WHERE type = 'table' AND name IN (`)) {
@@ -109,7 +115,18 @@ describe('AiaoRxAdapterSqliteBase.upgradeLegacySystemNames', () => {
     expect(sql[0]).toContain('sqlite_master');
   });
 
-  it('拿不到独占锁：抛 AiaoRxSystemMigrationLockError，一条改名语句都没发', async () => {
+  it('问目录时撞上别的连接占着的锁：退避后重问（US-249）', async () => {
+    const { client, sql } = createClient({ tables: ['rx$rx_migration'], busyCatalogRead: 1 });
+    const adapter = await connectAdapter(client);
+    sql.length = 0;
+
+    await adapter.upgradeLegacySystemNames();
+
+    expect(sql).toHaveLength(2);
+    expect(sql[1]).toBe(sql[0]);
+  });
+
+  it('拿不到独占锁：退避用尽后抛 AiaoRxSystemMigrationLockError，一条改名语句都没发', async () => {
     const { client, sql } = createClient({ tables: [LEGACY_MIGRATION_TABLE], failBegin: true });
     const adapter = await connectAdapter(client);
 
