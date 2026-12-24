@@ -36,7 +36,7 @@
 
 ## 步骤
 
-命令在 `apps/dev-rx-p2p` 目录执行，`wrangler` 指 `pnpm exec wrangler`，下面以 `aiao-pool` 为例。
+命令在 `apps/dev-rx-p2p` 目录的交互终端里执行，先 `alias wrangler='pnpm exec wrangler'`。下面以 `aiao-pool` 为例。
 
 1. 开 PR：`wrangler.jsonc` 的 `name` 改成 `aiao-pool`，`bucket_name` 改成线上的桶（见上表，行尾注释写「改名前的名字」）。合并后在最新的 `main` 上跑 `pnpm nx run dev-rx-p2p:deploy-check`，只应剩下名字不同这一条。回退：revert。
 2. 写 secret。Worker 还不存在，wrangler 会问要不要新建，答是。回退：`wrangler delete --name aiao-pool`，这时它还没有流量。
@@ -46,7 +46,11 @@
    ```
 
    ```bash
-   SUPABASE_SERVICE_ROLE_KEY='<service_role key>' ADMIN_USER_IDS='<用户 id>' node scripts/admin-secrets.mjs | wrangler secret bulk
+   read -rs SUPABASE_SERVICE_ROLE_KEY && export SUPABASE_SERVICE_ROLE_KEY
+   ```
+
+   ```bash
+   ADMIN_USER_IDS='<用户 id>' node scripts/admin-secrets.mjs | wrangler secret bulk
    ```
 
    ```bash

@@ -2,7 +2,8 @@
 
 把 `main` 上还没部署的管理后台、限流与举报、回退加密、断点续传一起发布，并启用 pool.aiao.io。写于 2026-12-24，由 owner 执行；按顺序做，前一步没过不做下一步。
 
-- 命令都在 `apps/dev-rx-p2p` 目录、交互终端里执行；`wrangler` 指 `pnpm exec wrangler`，先 `wrangler login`。
+- 命令都在 `apps/dev-rx-p2p` 目录、同一个交互终端里执行。先 `alias wrangler='pnpm exec wrangler'`，再 `wrangler login`。
+- 密钥与连接串用 `read -rs` 读进变量：粘贴后回车，屏幕上不显示，也不进 shell 历史。
 - **第 5 步（升级数据库）到第 6 步（发布）之间不要停**：库一升级，线上旧网页的同步就停了，发布完才恢复。选没人用的时段。
 - **退路以第 6 步为界**：发布之前，恢复备份、删掉新 secret 就回到原样；发布之后只能往前修，原因见第 6 步。
 
@@ -23,7 +24,11 @@ pnpm nx run dev-rx-p2p:deploy-check
 
 ## 1. 备份数据库
 
-连接串在 Supabase 控制台 Connect 里取，只放环境变量；备份含用户数据，不放进仓库。
+连接串（含密码）在 Supabase 控制台 Connect 里取。备份含用户数据，不放进仓库。
+
+```bash
+read -rs POOL_DATABASE_URL
+```
 
 ```bash
 pg_dump "$POOL_DATABASE_URL" --format=custom --schema=public --schema=p2p --file="$HOME/pool-before-m1.dump"
@@ -36,7 +41,11 @@ pg_dump "$POOL_DATABASE_URL" --format=custom --schema=public --schema=p2p --file
 管理员先在线上注册，再到 Supabase 控制台 Authentication → Users 复制用户 id（不要用邮箱认定）；`service_role` key 在 Project Settings → API。
 
 ```bash
-SUPABASE_SERVICE_ROLE_KEY='<service_role key>' ADMIN_USER_IDS='<用户 id，逗号分隔>' node scripts/admin-secrets.mjs | wrangler secret bulk
+read -rs SUPABASE_SERVICE_ROLE_KEY && export SUPABASE_SERVICE_ROLE_KEY
+```
+
+```bash
+ADMIN_USER_IDS='<用户 id，逗号分隔>' node scripts/admin-secrets.mjs | wrangler secret bulk
 ```
 
 ```bash
