@@ -1,12 +1,10 @@
 import {
-  AiaoRxUniqueViolationError,
   EntityStaticType,
   EntityType,
   FindOptions,
   getEntityMetadata,
   getEntityStatus,
   IRepository,
-  toStorageConstraintViolationError,
   tryGetEntityStatus
 } from '@aiao/rx';
 import { generate_entity_delete_sql } from '../entity/delete_sql.js';
@@ -15,9 +13,9 @@ import { update_sql as generate_entity_update_sql } from '../entity/update_sql.j
 import { count_sql as generate_query_count_sql } from '../query/count_sql.js';
 import { find_sql as generate_query_find_sql } from '../query/find_sql.js';
 import { AiaoRxAdapterSqliteError, getMonotonicUpdatedAt } from '../sqlite-core.utils.js';
-import { get_table_name_by_metadata } from '../table-name-resolver.js';
 import { dispatch_unlogged_removals } from '../unlogged-removal-events.js';
 import { SqliteRepositoryBase } from './SqliteRepositoryBase.js';
+import { toWriteViolationError } from './unique-violation.js';
 
 /**
  * 操作实体仓库
@@ -83,7 +81,7 @@ export class SqliteRepository<T extends EntityType> extends SqliteRepositoryBase
     try {
       result = await this.adapter.writeQuery(sql, params);
     } catch (error) {
-      throw this.#normalizeWriteError(error, entity);
+      throw toWriteViolationError(error, this.metadata, this.adapter.tableSet, [entity]);
     }
     await this.addQueryCache(result, true, mark === undefined ? undefined : new Map([[entity, { submitted, mark }]]));
     return entity;
@@ -101,7 +99,7 @@ export class SqliteRepository<T extends EntityType> extends SqliteRepositoryBase
       try {
         result = await this.adapter.writeQuery(sql, params);
       } catch (error) {
-        throw this.#normalizeWriteError(error, entity);
+        throw toWriteViolationError(error, this.metadata, this.adapter.tableSet, [entity]);
       }
       await this.mergeQueryCache(result, pending?.apply);
       return entity;
@@ -128,19 +126,5 @@ export class SqliteRepository<T extends EntityType> extends SqliteRepositoryBase
     }
     const meta = getEntityMetadata(entity);
     throw new AiaoRxAdapterSqliteError(`Remove Error${meta.name}(${entity.id}) not saved local.`);
-  }
-
-  #normalizeWriteError(error: unknown, entity: InstanceType<T>): unknown {
-    if (error instanceof Error) {
-      const conflict = /(?:^|": )UNIQUE constraint failed: ([^\r\n]+)$/.exec(error.message)?.[1];
-      const { metadata } = this;
-      const prefix = `${get_table_name_by_metadata(metadata, this.adapter.tableSet)}.`;
-      const field =
-        conflict?.startsWith(prefix) ? metadata.columnNameToPropertyName.get(conflict.slice(prefix.length)) : undefined;
-      if (field !== undefined && metadata.propertyMap.get(field)?.unique) {
-        return new AiaoRxUniqueViolationError(metadata.namespace, metadata.name, field, error);
-      }
-    }
-    return toStorageConstraintViolationError(error, this.metadata, [entity as unknown as Record<string, unknown>]);
   }
 }

@@ -343,13 +343,39 @@ export class AiaoRxCheckViolationError extends AiaoRxError {
   }
 }
 
-/** 单条实体写入违反了一个属性的唯一约束。 */
+/**
+ * 写入违反了实体的唯一约束：某个字段的值，或几个字段合起来，与已有记录（或同一批里的另一条）重复。
+ *
+ * @remarks
+ * 两个后端归一为**同一个错误类**，单条与批量写入相同；只归一实体自己声明的唯一约束
+ * （见 `uniqueConstraintsOf`），主键冲突与高级索引的冲突仍是适配器的原始错误。
+ * 批量写入时数据库不说是哪一条记录，错误里也没有。`message` 沿用原始错误的消息。
+ *
+ * @example
+ * ```typescript
+ * try {
+ *   await rx.entityManager.save(category);
+ * } catch (error) {
+ *   if (error instanceof AiaoRxUniqueViolationError && error.fields.length === 1) {
+ *     console.error(`${error.entity} 的 ${error.field} 已存在`);
+ *   } else {
+ *     throw error;
+ *   }
+ * }
+ * ```
+ */
 export class AiaoRxUniqueViolationError extends AiaoRxError {
   constructor(
+    /** 实体的命名空间 */
     readonly namespace: string,
+    /** 实体名（元数据里的 `name`） */
     readonly entity: string,
+    /** 约束的第一个字段；联合唯一时重复的是 {@link fields} 的组合，不是这一个字段 */
     readonly field: string,
-    override readonly cause: Error
+    /** 适配器抛出的原始错误 */
+    override readonly cause: Error,
+    /** 约束涉及的全部字段，按声明顺序；外键是 `${关系名}Id` */
+    readonly fields: readonly string[] = [field]
   ) {
     super(cause.message, { cause });
     this.name = 'AiaoRxUniqueViolationError';

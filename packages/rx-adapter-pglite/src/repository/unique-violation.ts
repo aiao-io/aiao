@@ -1,5 +1,12 @@
-import { AiaoRxUniqueViolationError, type EntityMetadata } from '@aiao/rx';
+import {
+  compileConditionalUniqueIndex,
+  type EntityMetadata,
+  type EntityUniqueConstraint,
+  toEntityUniqueViolationError,
+  toStorageConstraintViolationError
+} from '@aiao/rx';
 import { getTableColumnIndexName } from '../pglite.utils.js';
+import { entityIndexName } from '../table/create_table_sql.js';
 
 /** PostgreSQL 标识符上限（`NAMEDATALEN - 1`）：更长的索引名在建索引时被截断。 */
 const MAX_IDENTIFIER_BYTES = 63;
@@ -31,26 +38,54 @@ const violatedUniqueConstraint = (cause: Error): string | undefined => {
   return PG_UNIQUE_VIOLATION_PATTERN.exec(cause.message)?.[1];
 };
 
+/** 约束的索引名，未截短；四种声明方式各有拼法，与建表用的是同一组函数。 */
+const uniqueIndexNameOf = (metadata: EntityMetadata, { kind, name }: EntityUniqueConstraint): string => {
+  switch (kind) {
+    case 'property':
+      return getTableColumnIndexName(metadata, metadata.propertyMap.get(name)!);
+    case 'relation':
+      return getTableColumnIndexName(metadata, metadata.relationMap.get(name)!);
+    case 'index':
+      return entityIndexName(metadata, { name });
+    case 'conditional':
+      return compileConditionalUniqueIndex(metadata, metadata.indexMap.get(name)!).name;
+  }
+};
+
 /**
- * 把 `unique: true` 属性的唯一冲突归一成 {@link AiaoRxUniqueViolationError}，与 sqlite-core 仓储同一契约。
+ * 把唯一冲突归一成 `AiaoRxUniqueViolationError`，与 SQLite 同一契约。
  *
  * @param cause - 写入时 PGlite 抛出的原始错误
  * @param metadata - 写入实体的元数据
- * @returns 归一后的错误；约束不是本实体某个唯一属性的索引（复合、条件唯一、关系外键等）时原样返回
+ * @returns 归一后的错误；不是唯一冲突，或对不上本实体的唯一约束（主键、高级索引、其他表）时原样返回
  *
  * @remarks
- * 唯一属性的索引名是 `getTableColumnIndexName` 拼出的 `idx_<命名空间>_<表名>_<属性名>`，
- * 超过 63 字节时 PG 存的是截断后的名字，比对前按同样的规则截断。
+ * 索引名超过 63 字节时 PG 存的是截断后的名字，比对前按同样的规则截断。
  */
 export const toUniqueViolationError = (cause: unknown, metadata: EntityMetadata): unknown => {
   if (!(cause instanceof Error)) return cause;
-  const constraint = violatedUniqueConstraint(cause);
-  if (constraint === undefined) return cause;
-  for (const property of metadata.propertyMap.values()) {
-    if (!property.unique || (property as { primary?: boolean }).primary) continue;
-    if (asStoredIdentifier(getTableColumnIndexName(metadata, property)) === constraint) {
-      return new AiaoRxUniqueViolationError(metadata.namespace, metadata.name, property.name, cause);
-    }
-  }
-  return cause;
+  const violated = violatedUniqueConstraint(cause);
+  if (violated === undefined) return cause;
+  return toEntityUniqueViolationError(
+    cause,
+    metadata,
+    constraint => asStoredIdentifier(uniqueIndexNameOf(metadata, constraint)) === violated
+  );
+};
+
+/**
+ * 写入违约归一：唯一冲突、CHECK 与区间排他各归各的错误类，其余原样返回。
+ *
+ * @param cause - 写入时 PGlite 抛出的原始错误
+ * @param metadata - 写入实体的元数据
+ * @param rows - 适配器自己发出的行（CHECK 的冲突值取自它们）
+ * @returns 归一后的错误，或原错误
+ *
+ * @remarks
+ * 仓储的单条写入与 `rx_adapter_mutations` 的批量写入都走这一个函数，同一种冲突不会因写入路径不同而报不同的错。
+ */
+export const toWriteViolationError = (cause: unknown, metadata: EntityMetadata, rows: readonly object[]): unknown => {
+  const unique = toUniqueViolationError(cause, metadata);
+  if (unique !== cause) return unique;
+  return toStorageConstraintViolationError(cause, metadata, rows as ReadonlyArray<Readonly<Record<string, unknown>>>);
 };

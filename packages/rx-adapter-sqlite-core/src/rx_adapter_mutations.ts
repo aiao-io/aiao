@@ -5,8 +5,7 @@ import {
   getEntityMetadata,
   getEntityStatus,
   getEntityStorageMetadata,
-  planMutationWrites,
-  toStorageConstraintViolationError
+  planMutationWrites
 } from '@aiao/rx';
 import type { AiaoRxAdapterSqliteBase } from './AiaoRxAdapterSqliteBase.js';
 import { generate_entity_deletes_sql } from './entity/deletes_sql.js';
@@ -14,6 +13,7 @@ import { generate_entity_inserts_sql, get_insert_column_count } from './entity/i
 import { update_sql as generate_entity_update_sql } from './entity/update_sql.js';
 import { generate_sql } from './query/query_sql.js';
 import { MAIN_TABLE_ALIAS } from './query/query_sql.utils.js';
+import { toWriteViolationError } from './repository/unique-violation.js';
 import {
   chunkBySqliteBindLimit,
   get_primary_key_column,
@@ -149,13 +149,9 @@ export const rx_adapter_mutations = async <T extends EntityType = EntityType>(
       try {
         await adapter.query(insert_result.sql, insert_result.params);
       } catch (error) {
-        // 存储约束违约归一（US-030）：CHECK 的冲突值——批量 INSERT 命中哪一行原生消息不说，
-        // 全部候选行的值并列；区间排他的双方区间来自触发器消息
-        throw toStorageConstraintViolationError(
-          error,
-          meta,
-          entitiesChunk as unknown as ReadonlyArray<Record<string, unknown>>
-        );
+        // 写入违约归一（US-030 / US-105），与仓储的单条写入同一个函数。CHECK 的冲突值：批量 INSERT
+        // 命中哪一行原生消息不说，全部候选行的值并列；区间排他的双方区间来自触发器消息
+        throw toWriteViolationError(error, meta, adapter.tableSet, entitiesChunk);
       }
     }
 
@@ -190,7 +186,7 @@ export const rx_adapter_mutations = async <T extends EntityType = EntityType>(
       try {
         await adapter.query(updateResult.sql, updateResult.params);
       } catch (error) {
-        throw toStorageConstraintViolationError(error, meta, [entity as unknown as Record<string, unknown>]);
+        throw toWriteViolationError(error, meta, adapter.tableSet, [entity]);
       }
     }
 
