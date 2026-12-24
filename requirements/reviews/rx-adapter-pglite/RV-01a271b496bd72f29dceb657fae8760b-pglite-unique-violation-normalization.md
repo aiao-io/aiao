@@ -2,7 +2,7 @@
 id: RV-01a271b496bd72f29dceb657fae8760b
 title: 'PGlite 唯一约束冲突未归一，模型层无法定位重复字段'
 project: 'rxdb-adapter-pglite'
-status: Fixed
+status: Resolved
 severity: 'P2'
 anchors:
   [
@@ -112,3 +112,15 @@ PGlite 实体属性声明 `unique: true` 时，重复写入会返回 PGlite 原�
 - 结论：顺读新代码，原问题不再成立：单条、批量与适配器自己的写入都走同一个归一函数。但归一实现在 US-105 第 1 步里重写过（`packages/rx-adapter-pglite/src/repository/unique-violation.ts` 与核心的 `packages/rx/src/system/unique-violation.ts`），重写之后还没有 CI 结果，旧实现的通过不能替它作证。口径也变了：联合唯一、条件唯一与关系外键现在同样归一。
 - 验证：没有可用的 CI：输入快照的工作流运行数为 0。
 - 剩余事项：含 US-105 第 1 步的 CI 通过，日志里 `PGliteRepository.unique-violation.spec.ts`、`unique-violation.unit.spec.ts`、`unique-violation-contract.spec.ts` 都绿之后改 Resolved；三端表单验收在 US-105 AC#16。
+
+### EV-01a2a8ae18067d28a0012dc0f1e989c4：复核
+
+- 时间：2026-12-24T16:31:51+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc
+- 输入快照：`d37557ddd55e6c69e72c093a1cb3dfa6aea61099`（提交视图，[PR #38](https://github.com/aiao-io/aiao/pull/38) 的头；合入 main 的 `caf36dfac648298bd8da1d2bfdf79dbb5af6d8f9` 与它内容相同）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed → Resolved
+- 结论：上次复核只差 CI 证据，现在补齐。重写后的归一实现通过了自己的单元用例、真实 PGlite 的写入用例，以及和 SQLite 共用的唯一冲突契约。
+- 验证：CI 运行 [51591716136](https://github.com/aiao-io/aiao/actions/runs/51591716136) 的 `ci / test (rx-adapter-pglite 2/2)`（Chromium）日志里，`unique-violation.unit.spec.ts` 13 条、`PGliteRepository.unique-violation.spec.ts` 3 条、`unique-violation-contract.spec.ts` 37 条全部通过；同一轮里 `rx` 的 `unique-violation.spec.ts` 14 条、`rx-adapter-sqlite-wasm` 的同名契约 42 条也通过。
+- 剩余事项：三端表单的字段级验收在 US-105 AC#16，不属于本记录。
