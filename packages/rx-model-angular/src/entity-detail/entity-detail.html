@@ -13,6 +13,12 @@
         </button>
       }
     </div>
+    <rx-entity-issue-summary
+      [issues]="issues()"
+      [loadError]="loadError()"
+      [summaryVisible]="summaryVisible()"
+      (focusIssue)="focusField($event)"
+    />
     @for (tab of tabs(); track tab.key) {
       <div
         class="border-base-300 bg-base-100 flex min-h-0 w-full flex-col border-t"
@@ -24,7 +30,7 @@
           <rx-entity-form
             [controller]="detailForm()"
             [data]="formDataValue"
-            [fieldErrors]="displayedFormErrors?.errors"
+            [fieldErrors]="saveFieldErrors()"
             [fields]="formFieldsValue"
             [mode]="formModeValue"
             [relatedEntityProvider]="relatedEntityProviderValue"
@@ -58,21 +64,6 @@
 
   @if (conflictView(); as conflict) {
     <rx-entity-write-conflict [view]="conflict" (choose)="chooseConflict($event.field, $event.choice)" />
-  }
-
-  @if (saveError() !== null || loadError() !== null) {
-    <div
-      class="border-base-300 flex shrink-0 flex-col gap-1 border-t px-4 py-3 text-sm"
-      data-testid="entity-detail-errors"
-      role="alert"
-    >
-      @if (saveError() !== null) {
-        <span class="text-error">{{ saveError() }}</span>
-      }
-      @if (loadError() !== null) {
-        <span class="text-error">{{ loadError() }}</span>
-      }
-    </div>
   }
 
   <!-- 保存/取消按钮在 tabs 下方：create 模式两者都有；编辑实体未就绪（加载中或失败）时只留取消 -->
