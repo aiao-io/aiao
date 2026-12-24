@@ -2,7 +2,7 @@
 id: RV-01a2118227d9715ab33e8ef2556bb4b6
 title: '未声明身份时同步过的库，首次以另一身份声明打开会被核心就地补绑，原身份被锁在库外'
 project: 'rxdb'
-status: Fixed
+status: Resolved
 severity: 'P2'
 anchors:
   [
@@ -18,7 +18,7 @@ found_snapshot: 'b739b164a7dec9093c2e27c124563fd99a250400'
 found_range: project
 found_base: null
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-24
 pr: null
 ---
 
@@ -125,3 +125,15 @@ Y 尚未推送的变更困在库里，没有改绑入口。
 - 改动：`packages/rx-adapter-supabase/src/__tests__/identity-guard.spec.ts:268` 新增「没声明身份时以 A 同步过的库：之后以 B 声明打开被拒，以 A 声明打开照常同步」：不声明身份，以 A 推一条、再留一条待推，销毁实例 → 以 B 声明打开同一个库名，`connect()` 抛 `RxDBIdentityMismatchError`、仓储读不到行 → 以 A 声明打开照常连接，未声明期留下的待推变更推得出去，远端两条都在。`openDatabase` / `createClient` 的 `declared` 改为可传 `null`（不声明身份），其余用例不变。
 - 验证：`pnpm nx test rx-adapter-supabase --skip-nx-cache -- src/__tests__/identity-guard.spec.ts src/__tests__/caller-identity.spec.ts --coverage.enabled=false`，2 个文件 27 条通过（新用例 855ms）。只跑这两个 spec：它们只删自己建的 todo 与日志行（`identity-guard.spec.ts` 的 `afterAll` 按 `todoIds` 删），不碰 dev demo 共用的数据；`test-env` 重跑的初始化 SQL 幂等。修复前的红灯没有在真栈上实跑：那要临时回退已提交的 `remote-backend.ts`，按代码推演修复前 B 的声明打开会被就地补绑、`connect()` 成功，这条必红；缺陷本身已由上一事件的核心与插件单测红过。
 - 剩余事项：复核（verify）。
+
+### EV-01a2a71085967a5ab4ec0be0ab1770e4：复核
+
+- 时间：2026-12-24T09:00:06+0100
+- 操作：verify
+- 执行者：ai；anthropic/claude-opus-5-6；会话 164da6cb-0797-4d29-b39d-a092c0186efc（工作流 wmjrtduf7：一人核对，另一人独立复核，两人结论一致）
+- 输入快照：`892c8a674bf9bf923291317899dfabd0e61e24c3`（提交视图）
+- 输出快照：同输入（只写评审记录）
+- 状态：Fixed → Resolved
+- 结论：修复有效。首次绑定时，同步插件在同一个事务里先写核心身份水位，再写自己的绑定行（`packages/rx-plugin-sync/src/remote-backend.ts:165`）；换身份打开既有库，在任何写入之前就被拒（`packages/rx/src/AiaoRx.ts:1277`），原主人照常打开并推送。锚点与正文里的 `RxDB.ts`、`RxDBSyncIdentityBinding` 现名是 `AiaoRx.ts`、`AiaoRxSyncIdentityBinding`。修复事件写「两处绑定只存在于开发库」已不成立：0.0.29 带着核心的绑定发布过；需要回填的旧形态（只有插件绑定、没有核心水位）没有找到发布过的证据。
+- 验证：CI 运行 51514695151（提交 `1c865503`，affected 口径，gate 成功）与 main 的 51376704295（提交 `595bb8c7`）：真栈 `identity-guard.spec.ts` 10 条两次都通过，没有跳过（任务 159249219161、158736731209），第 268 行照原触发链走；核心连接用例 21 条、插件 `scoped-sync` 16 条通过。`1c865503` 到输入快照之间，这条涉及的源码与用例没有改动；输入快照自身没有 CI 运行。
+- 剩余事项：无。0.0.29 写下的身份摘要与现行算法对不上，成因不同，另行登记。

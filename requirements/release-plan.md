@@ -159,7 +159,7 @@ pnpm nx run @aiao/source:audit-package-graph
 
 ### 门禁 tag 钩子的状态
 
-PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsAncestor` / `bridgeTagSupportsProtocol` / `bridgeTagVersionConstants`；
+PR CI 对 `migration` 清单执行 `bridgeTagExists` / `bridgeTagIsInHistory` / `bridgeTagSupportsProtocol` / `bridgeTagVersionConstants`；
 checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在，不独立证明迁移语义正确。
 候选 normal/bridge 也会对比上一发布与源码常量，阻止把系统升级声明成普通发布。
 
@@ -169,15 +169,15 @@ checkout 必须取 tag。`bridgeTagSupportsProtocol` 只检查必要文件存在
 
 ### 迁移发布的关闭条件
 
-本节承接 US-305 的实际发布验收，对应已发布的 0.0.29 迁移发布（7→9，在改名前的旧仓库 aiao-io/rxdb 完成，表中 git 命令须在旧仓库执行）；下表状态未随那次发布回填，由 owner 按发布记录核对。
+本节承接 US-305 的实际发布验收，对应已发布的 0.0.29 迁移发布（7→9，在改名前的旧仓库 aiao-io/rxdb 完成，表中 git 命令须在旧仓库执行）；标 ⬜ 的两行没有找到正式发布时的验收记录。
 代码 AC 关闭不等于发布动作已经发生。0.0.30 改名发布（9→10）按同样的条件另行验收，桥接锚点换成 v0.0.29。
 
-| 条件                                                               | 状态                                                                  |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| v0.0.28 为当前提交祖先、schema 7 / codec 1                         | ✅ 可用 git tag 树与 `git merge-base --is-ancestor v0.0.28 HEAD` 复核 |
-| 新清单为 migration，桥接字段指向 v0.0.28，在最终发布提交上门禁通过 | ⬜ 待实际迁移发布                                                     |
-| 旧 bundle 策略实际执行，minimumVersion≥0.0.28、enforced=true       | ⬜ 待 owner 定案及验证                                                |
-| 从 schema 7 的真实旧库升级到 9，失败恢复及旧客户端拒绝符合契约     | ⬜ 待实际迁移发布验收                                                 |
+| 条件                                                               | 状态                                                                                                                                                   |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| v0.0.28 为当前提交祖先、schema 7 / codec 1                         | ✅ 可用 git tag 树与 `git merge-base --is-ancestor v0.0.28 HEAD` 复核                                                                                  |
+| 新清单为 migration，桥接字段指向 v0.0.28，在最终发布提交上门禁通过 | ✅ 旧仓库运行 49292828620（提交 `3e75ddd3`）打印「Migration release gate passed for migration 0.0.29.」；该运行整体被取消，这一步所在的 setup 任务成功 |
+| 旧 bundle 策略实际执行，minimumVersion≥0.0.28、enforced=true       | ⬜ 待 owner 定案及验证                                                                                                                                 |
+| 从 schema 7 的真实旧库升级到 9，失败恢复及旧客户端拒绝符合契约     | ⬜ 待实际迁移发布验收                                                                                                                                  |
 
 2026-12-12 本地预演使用 npm 的 `@aiao/rxdb`、`@aiao/rxdb-adapter-pglite` 和 `@aiao/rxdb-plugin-history` 的 `0.0.28` 产物创建 PGlite 磁盘库，
 用改名候选提交 `72731310a` 的构建产物重开。升级前水位为 `__rx_system_schema__:7`，升级后为 `__rx_system_schema__:9`。

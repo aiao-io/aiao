@@ -92,15 +92,32 @@ rx-admin-template 分支深度评审中确认成立、但修法要先定设计�
 | 首次全量导出的流式化                     | `readCommitExportPage()` 不给 `afterCommitId` 时，`readStoredUnitsOf()` 已按每批 500 个 id 分段 `in` 查询，但仍把整条历史的变更集行一次物化进内存、整页交回                                                                                                                                                                                                                                                                                                                            | 「一次导出交整页」是公开 API 的形状（`CommitExportPage`），改流式或分页是一次公开 API 变更。先定：在 `CommitExportOptions` 上加 `limit` 与游标、改异步迭代，还是保持整页并在文档写明规模                                                                                                                                                                                                  | 首次上传一条长历史（数千个提交或变更总量数十 MB）时，内存或写事务时长不可接受                                                                                                                                                                          |
 | 提交视图的重放路径读两遍                 | `checkout/worktree-commit-view.ts` 的 `planCommitView()` 经 `findFirstReplayIncompatibility()` 读过路径上全部 ChangeSet，`commitViewActions()` 再按提交逐个 `readChangeSetsOf()` 读一遍，N 步之前的提交要 2N 次顺序查询；`working-tree/restore-command.ts` 的同类问题已改为复用预检读到的行（`readReplayPathChangeSets()`）                                                                                                                                                            | 评审未覆盖，没有用例钉住查询次数。先定：`WorktreeCommitViewPlan` 是否带上预检读到的行（两步在同一事务里重算），与 restore 同一做法                                                                                                                                                                                                                                                        | 查看数百步之前的提交，在网络后端上延迟可感知时                                                                                                                                                                                                         |
 
+### epic-006 发布门禁还缺的证据
+
+逐条结论见[门禁现状](epics/epic-006-working-tree-commits.md#门禁现状)。没有发现已经发生的数据问题，缺的主要是用例；按下面的顺序补。
+
+1. **加密明文扫描（门禁 6）**：在真实加密后端上导出 commit、working-tree、restore 的系统表，扫描明文哨兵。两份单测文件头的说法一并改准。
+2. **真实同步链路（门禁 2、10）**：启用工作树后真的拉取、刷新、切走再切回，核对 `status()`、`diff()` 与重放；`pull()`、autoSync、`pullRepository()`、`bulkSync()`、`cleanupExpired()` 都从公开入口调。
+3. **恢复与崩溃（门禁 3、12）**：恢复后刷新再提交；commit 途中真的中断再重开；`restore()` 遇到祖先损坏。
+4. **两个连接的提交冲突（门禁 5）**：两个真实连接或两个页面，一个在 `status()` 与 `commit()` 之间保存，断言 `CommitConflict`。
+5. **界面（门禁 2）**：纯键盘恢复、放弃菜单项的键盘走查、冲突与分支过期的读屏播报，三端一起。
+6. **英文文档（门禁 9）**：恢复与放弃两节补齐，并补英文迁移页。
+7. **绝对性能（门禁 7）**：要一台固定性能机。指定机器后加一个传 `--release` 的入口，跑一次并归档。
+
+待 owner 定：
+
+- **门禁 8 的命名规则**：条文要求插件包的导出也用 `Commit*` / `WorkingTree*` 前缀，而 237 个里有 136 个不符，都已随 0.0.31 发布。推荐改条文：正向前缀只管核心，允许逐名登记例外，再把核心漏登记的几个名字补进例外名单；另一条路是改名，属于破坏性改动。
+- **门禁 7 的固定性能机**：用哪一台。
+
 ## 零散收尾项（不成故事，随手可带）
 
 仅登记仍有动作或决策的条目，完成的执行记录由 Git 历史回答。
 
-1. `ci / benchmarks` 缺少 Xeon 8370C 参考档：同一机型再次出现时按既有基准冻结规则处理。
+1. 迁移发布的两行验收没有记录：旧 bundle 策略是否执行、真实旧库升级与旧客户端拒绝（[关闭条件](release-plan.md#迁移发布的关闭条件)），0.0.30 的 9→10 同样没有。下一次迁移发布前补一次对真实 tag 的复验。
 2. 23505 / 23502 / 23514 仍整批失败，不作为逐实体 rejected；只有真实部署反馈出现后才评估改判。
 3. `@aiao/rxdb-model@0.0.26`（改名前的包名）坏产物的处置与 GitHub Release 正文同步，见 [发布计划](release-plan.md#开项版本漂移)。
 4. working-tree 的分支清理：`removeBranch` 不能删除当前分支与有子分支的分支，另存、快进之后的旧任务分支会一直留在库里。待出现长期使用的真实团队库后评估。`listCommits` / `exportCommits` 的读取成本随历史增长，见「working-tree 交换与重放路径评审顺延的项」。
-5. **核对 epic-006 能不能关**：它已经没有在办故事（US-327、US-331 已撤回归档），但 [发布门禁](epics/epic-006-working-tree-commits.md#发布门禁)的十二条还没逐条对照证据核过。owner 已定（2026-12-21）稍后做：逐条核完，全部有证据就把 epic 标 Done，有缺的写进本页「下一步」。
+5. epic-006 不能关：十二条发布门禁里 2 条满足、7 条部分满足、3 条不满足，见[门禁现状](epics/epic-006-working-tree-commits.md#门禁现状)与下文[还缺的证据](#epic-006-发布门禁还缺的证据)。
 6. Admin 的合并预览命令有过一次原因不明的内部错误：只在 PR #12 评审的并发测试里出现过一次，十五万多次回答里没有再现，当时没有留下错误内容。错误报告现在带操作 ID 与原错误，再出现时按报告查。
 7. 历史与同步插件还不认识 `DURABILITY_LOST`：PGlite 用 IndexedDB 存储时，`save()` 与事务现在等落盘完成才返回（0.0.30 与 0.0.31 的已知限制，随下一版发布）；写不进去（例如配额用满）时抛 `DURABILITY_LOST`，这时事务已经提交。`VersionManager.switchBranch` 把它当成没切成，分支已经切过去却派发回滚事件；撤销与重做会跳过自己的记账；拉取与推送把已提交的批次报成失败，从代码看重试是安全的，没有实测。另有一处原来就有的缺口：存储一直写不进去时，记变更日志的 `save()` 靠回查变更行派发事件，回查会报 `STORAGE_NOT_WRITABLE`，只进 `changeErrors$`、不重试，腾出空间后活查询停在旧结果，直到有别的事件或重新查询。都只在存储写满时出现，从代码看出，没有实测。
 8. PGlite 适配器自己的 `saveMany` 遇到重复主键不报错：它用 `ON CONFLICT (id) DO UPDATE`，新建的记录 id 重复时直接改写已有记录；SQLite 适配器与两边的 `entityManager.saveMany` 都抛主键冲突。仓库里没有生产代码直接调它，但它是公开方法，改成与 SQLite 一致要单独立项。

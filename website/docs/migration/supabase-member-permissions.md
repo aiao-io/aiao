@@ -133,12 +133,14 @@ class TeamNote extends EntityBase {}
 
 const rxdb = new RxDB({
   dbName,
-  identity: { scope: supabaseUrl, subject: userId },
+  identity: { scope: new URL(supabaseUrl).origin, subject: userId },
   access: { scope: `team:${teamId}` },
   entities: [TeamNote],
   sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' }, remote: { adapter: 'supabase' } }
 });
 ```
+
+`identity.scope` 要与适配器报告的项目 origin 逐字相同，带尾斜杠或路径段会被判成另一个身份，连接被拒。
 
 上例按团队分库，实体取库级作用域（`access: { scope: 'database' }`），作用域键由实例的 `access.scope` 给出，与[从自己的成员表给出授权](#从自己的成员表给出授权)里的 `'team:' || member.team_id` 是同一个字符串，见[整库一个作用域](/model-definition/permissions.md#database-scope)。
 
