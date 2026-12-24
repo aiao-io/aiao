@@ -294,4 +294,49 @@ describe('查询失效口径（RXD-052）', () => {
       await cleanup();
     }
   });
+
+  it('查询回填先于事件改了共享实例时，活查询仍必须收到新值', async () => {
+    const { rx, cleanup } = await createTestDB({ entities: [User, Post] });
+    const repository = new LifecycleRepository(rx, Post);
+    const updatedAt = new Date('2024-01-01T00:00:00Z');
+    const row = {
+      id: '00000000-0000-0000-0000-0000000000a2' as const,
+      title: 'old',
+      content: '',
+      published: true,
+      createdAt: updatedAt,
+      updatedAt
+    };
+
+    try {
+      const post = rx.entityManager.createEntityRef(Post, { ...row })!;
+      const task = repository.taskManager.createTask<PostResult>({
+        options: publishedFindAllOptions,
+        runner: () => of([post]),
+        getFingerprint: getFingerprintByEntities
+      });
+      const seen: string[][] = [];
+      const subscription = task.result$.subscribe(result => seen.push(result.map(item => item.title)));
+      expect(seen).toEqual([['old']]);
+
+      // 事件还排在分片队列里，另一个查询已经读到新行，按 id 命中缓存、原地写回同一个实例
+      rx.entityManager.notifyExternalUpdate(Post, row.id, { title: 'new' });
+      rx.entityManager.createEntityRef(Post, { ...row, title: 'new' });
+      expect(post.title).toBe('new');
+      expect(seen).toEqual([['old']]);
+
+      await vi.waitFor(() => expect(seen).toEqual([['old'], ['new']]));
+
+      // 回填之后没有事件描述这次改动（SQL 派生列就是这样）：重查不得把自己的回填当成变化再推一次
+      rx.entityManager.createEntityRef(Post, { ...row, title: 'new', content: 'derived' });
+      task.refresh();
+      expect(post.content).toBe('derived');
+      expect(seen).toEqual([['old'], ['new']]);
+      subscription.unsubscribe();
+    } finally {
+      repository.destroy();
+      await rx.disconnectAll();
+      await cleanup();
+    }
+  });
 });
