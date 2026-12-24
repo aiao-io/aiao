@@ -29,7 +29,7 @@ describe('测试账号的定义', () => {
   });
 
   it('权限表与协作包的权限一致，每个账号都有查看权限', async () => {
-    const model = await readFile(path.join(product, 'packages/rx-collaboration/src/model.ts'), 'utf8');
+    const model = await readFile(path.join(product, '../packages/rx-collaboration/src/model.ts'), 'utf8');
     const declared = /export const permissions = \[([^\]]+)\] as const;/.exec(model)?.[1];
     assert.deepEqual(
       allPermissions,

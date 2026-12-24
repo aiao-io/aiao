@@ -16,7 +16,13 @@ import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { queryDocker } from '../../deploy/scripts/lib/docker.mjs';
 import { loadEnv, ownerDatabaseUrl } from '../../deploy/scripts/lib/env.mjs';
-import { deployedWorkspace, productRoot, schemaFile, stackFile } from '../../deploy/scripts/lib/paths.mjs';
+import {
+  collaborationRoot,
+  deployedWorkspace,
+  productRoot,
+  schemaFile,
+  stackFile
+} from '../../deploy/scripts/lib/paths.mjs';
 import { request, run, waitFor } from '../../deploy/scripts/lib/process.mjs';
 import {
   developmentAccounts,
@@ -97,7 +103,7 @@ function waitForProjections(anonKey) {
 
 /** 协作包的服务端产物（`rx-collaboration:build-server`）：安装清单、安装集核对、专用角色口令、仓储与数据模式清单的解析，与部署用的是同一份。 */
 async function collaborationServer() {
-  const root = path.join(productRoot, 'packages/rx-collaboration/dist/server');
+  const root = path.join(collaborationRoot, 'dist/server');
   const load = module => import(pathToFileURL(path.join(root, module)).href);
   const [install, installCheck, serviceRole, repository, schema] = await Promise.all(
     ['server/install.js', 'server/install-check.js', 'server/service-role.js', 'server/repository.js', 'schema.js'].map(
