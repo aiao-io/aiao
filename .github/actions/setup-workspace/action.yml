@@ -32,6 +32,7 @@ runs:
           echo "XDG_CACHE_HOME=$base/xdg-cache"
           echo "XDG_DATA_HOME=$base/xdg-data"
           echo "XDG_STATE_HOME=$base/xdg-state"
+          echo "npm_config_cache=$base/npm"
           echo "npm_config_store_dir=$base/pnpm-store"
           echo "pnpm_config_store_dir=$base/pnpm-store"
           echo "PLAYWRIGHT_BROWSERS_PATH=$base/ms-playwright"
