@@ -200,6 +200,10 @@ const readActiveBranchIdOrMain = async (tx: SqlExecutor): Promise<string> => {
  */
 const OPEN_SNAPSHOT_SQL = 'PRAGMA schema_version;';
 
+/** `ROLLBACK` 报没有进行中的事务：读盘出错这类失败，SQLite 已经自己回滚。 */
+const isAlreadyRolledBack = (error: unknown): boolean =>
+  /no transaction is active/i.test(error instanceof Error ? error.message : String(error));
+
 /** 系统模式 7、8 新增的可空日志列；旧行保持为空。 */
 const CHANGE_ADDITIONAL_PROPERTY_NAMES = ['rejectedAt', 'rejection', 'tableSetSuffix'] as const;
 
@@ -2322,6 +2326,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     // 同 #exec：就绪等待已上移到 transaction() 的入队之前，不能留在临界区内
     const client = await this.#client();
     let transactionMayBeActive = false;
+    let bodyStarted = false;
     let committed = false;
     let executor: SqliteTransactionExecutor | undefined;
 
@@ -2361,6 +2366,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
 
       // 传 executor 而非裸 client：持有它才算「在本事务内」。executor 保留 execute() 透传，
       // 既有的 `transaction(async tx => tx.execute(sql))` 写法不受影响。
+      bodyStarted = true;
       const result = await transactionFun(executor);
       // 收尾装回触发器与 COMMIT 分开发：装触发器那批自己报忙时不接着发 COMMIT，照原错误回滚
       if (log_commit) await client.execute(log_commit);
@@ -2378,16 +2384,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     } catch (error: unknown) {
       // 必须带 !committed：COMMIT 之后再发 ROLLBACK 无事务可回滚，只会留下一行误导性日志
       if (transactionMayBeActive && !committed) {
-        try {
-          await client.execute('ROLLBACK');
-        } catch (rollbackError) {
-          console.error('[rx-adapter-sqlite-core] ROLLBACK failed after transaction error:', rollbackError);
-          try {
-            await this.#invalidateClient(client);
-          } catch (disconnectError) {
-            console.error('[rx-adapter-sqlite-core] Failed to discard client after ROLLBACK failure:', disconnectError);
-          }
-        }
+        await this.#rollback_after_error(client, bodyStarted);
       }
       if (!committed) {
         try {
@@ -2413,6 +2410,26 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
       // 而不是静默落到一个已提交/已回滚的连接上继续写。
       executor?.settle(committed ? 'committed' : 'rolled-back');
       if (executor) this.settleRepositoryTransaction(executor, committed);
+    }
+  }
+
+  /**
+   * 事务失败后回滚；回滚也失败时关掉这条连接。
+   *
+   * @remarks
+   * 事务体还没执行、`ROLLBACK` 又报没有进行中的事务时留着连接：一行没写，事务也已经结束。
+   * 只读事务的第一次读在 `BEGIN;` 之后，读盘出错会走到这里；关掉连接的话，一次后台回查失败就让之后的读写全部报已断开。
+   * 事务体执行过就不能这样判断：自动回滚之后的语句可能已经在事务之外生效。
+   */
+  async #rollback_after_error(client: SqliteClientLike, bodyStarted: boolean): Promise<void> {
+    try {
+      await client.execute('ROLLBACK');
+    } catch (rollbackError) {
+      if (!bodyStarted && isAlreadyRolledBack(rollbackError)) return;
+      console.error('[rx-adapter-sqlite-core] ROLLBACK failed after transaction error:', rollbackError);
+      await this.#invalidateClient(client).catch((disconnectError: unknown) =>
+        console.error('[rx-adapter-sqlite-core] Failed to discard client after ROLLBACK failure:', disconnectError)
+      );
     }
   }
 

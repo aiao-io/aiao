@@ -182,6 +182,43 @@ describe('只读入口的其余规矩', () => {
     expect(sqls.at(-1)).toBe('ROLLBACK');
   });
 
+  /** 读盘出错时 SQLite 自己结束事务，接着的 `ROLLBACK` 报没有进行中的事务。 */
+  const failingRead = (failedSql: string, rollbackMessage = 'cannot rollback - no transaction is active') => {
+    let failures = 1;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    return createClient(sql => {
+      if (sql === failedSql && failures-- > 0) return new Error('disk I/O error');
+      return sql === 'ROLLBACK' ? new Error(rollbackMessage) : undefined;
+    });
+  };
+
+  it('第一次读就读盘出错、SQLite 已自己回滚：原样抛出，连接留着，下一次照常读写', async () => {
+    const { client, sqls } = failingRead(READ_PRELUDE[1]);
+    const adapter = createAdapter(client);
+    const body = vi.fn(async () => undefined);
+
+    await expect(adapter.runInReadTransaction(body)).rejects.toThrow('disk I/O error');
+
+    expect(body).not.toHaveBeenCalled();
+    expect(client.disconnect).not.toHaveBeenCalled();
+    await expect(adapter.runInReadTransaction(async () => 'read')).resolves.toBe('read');
+    await expect(adapter.transaction(async () => 'written', false)).resolves.toBe('written');
+    expect(sqls.at(-1)).toBe('COMMIT;');
+  });
+
+  it.each([
+    ['事务体已经跑过', 'SELECT 1', undefined],
+    ['回滚因别的原因失败', READ_PRELUDE[1], 'disk I/O error']
+  ])('%s：连接的状态说不准，照旧关掉', async (_name, failedSql, rollbackMessage) => {
+    const { client } = failingRead(failedSql, rollbackMessage);
+    const adapter = createAdapter(client);
+
+    await expect(adapter.readQuery('SELECT 1')).rejects.toThrow('disk I/O error');
+
+    expect(client.disconnect).toHaveBeenCalledOnce();
+    await expect(adapter.readQuery('SELECT 1')).rejects.toMatchObject({ code: 'adapter_disconnected' });
+  });
+
   it('装了工作树捕获：读照样过事务挂载点，事务仍是延迟的', async () => {
     const { client, sqls } = createClient();
     const adapter = createAdapter(client);
