@@ -5,7 +5,7 @@
 - **可以单独用。** 运行时只依赖 `@aiao/*` 平台包、`@ui-sdk/*`、`@supabase/supabase-js`、`pg` 与 `rxjs`，不依赖 `@aiao/rx-admin`，也不依赖 Admin Template 的应用。现在的使用方是 [Admin Template](../../rx-admin-template/README.md) 的三端与用户端，以及 Aiao Media。
 - **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
 - **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为已部署的库按文件内容记账。
-- **安装用的 SQL 还在模板里。** 迁移、安装基线与边缘函数的部署目录在 `rx-admin-template/supabase/`，打包时一起放进 tgz。
+- **安装用的 SQL 在包里。** `supabase/` 放着全部迁移、两份安装基线和边缘函数的部署目录，迁移与基线打包时一起放进 tgz。其中 6 份迁移是模板用户端（商城）的示例业务，见 `src/server/migrate.ts` 的 `exampleMigrations`，宿主模式不装它们。这个目录 2026-12-24 之前在 `rx-admin-template/supabase/`；迁移按文件名和内容记账，搬家没有改动它们。
 - **全栈浏览器用例不在这里**，在 [`rx-admin-template/apps/fullstack-e2e/`](../../rx-admin-template/apps/fullstack-e2e/)：它们测的是模板的应用。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
 
 下面写它在 Admin Template 里怎样运行。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
@@ -21,7 +21,7 @@
 
 两侧共用连接池、令牌校验规则、来源白名单、请求体上限、配额设置与错误上报；特殊业务检查只影响合并预览，交给平台那一侧。同一份处理函数有两个部署入口（ADMIN-US-220）：
 
-- **Supabase Edge Function**（`rx-admin-template/supabase/functions/admin-collaboration`，推荐）：只部署 Supabase 即可上线，不另外托管服务，步骤见下文「只部署 Supabase」；
+- **Supabase Edge Function**（`supabase/functions/admin-collaboration`，推荐）：只部署 Supabase 即可上线，不另外托管服务，步骤见下文「只部署 Supabase」；
 - **Node 服务**（`server/main.ts`，`nx run rx-collaboration:serve-api`）：等价的部署选项，与 Edge Function 跑同一套命令契约测试。
 
 两种入口都只以协作专用数据库角色 `admin_collaboration` 连库（迁移 `202611180001_service_role.sql`），不用超级用户、postgres 或 service role。前端把 `/collaboration-api/*` 交给命令入口：开发时三个应用已有代理，默认指向 `127.0.0.1:8088`（Node 服务），可用 `ADMIN_API_URL` 改指向别处，例如本机 Edge Function 的 `http://127.0.0.1:54329/admin-collaboration`；部署时由静态站点把 `/collaboration-api/*` 改写到命令入口（见「只部署 Supabase」第 6 步）。
@@ -81,9 +81,9 @@ NX_NO_CLOUD=true pnpm nx run rx-collaboration:serve-api
 
 ## 只部署 Supabase（Edge Function）
 
-命令入口打包成 Supabase Edge Function，与 Node 服务共用同一个处理函数、领域引擎与仓储（ADMIN-US-220）。`src/server/edge.ts` 是 Deno 入口，`nx run rx-collaboration:build-edge` 用 esbuild 把它连同所需的 `@aiao/rx`、`@aiao/rx-plugin-team/server`（平台的命令入口与引擎）、`@aiao/rx-plugin-working-tree/exchange`（交换格式的纯函数，见「版本协议与存储」）、`@aiao/supabase-jwt`、`@aiao/error-reporting` 与 `pg` 打成自包含的 ESM 产物 `rx-admin-template/supabase/functions/admin-collaboration/dist/collaboration.js`（约 0.7 MB，构建时打印大小），平台包都按包的 `exports` 解析到各自的 dist（不读 tsconfig 的 paths），函数目录的 `index.ts` 只导入它。产物不进仓库：随时可由构建重现，部署与本地起函数的 Nx 目标都先依赖构建，避免仓库里留一份与源码不一致的生成物。
+命令入口打包成 Supabase Edge Function，与 Node 服务共用同一个处理函数、领域引擎与仓储（ADMIN-US-220）。`src/server/edge.ts` 是 Deno 入口，`nx run rx-collaboration:build-edge` 用 esbuild 把它连同所需的 `@aiao/rx`、`@aiao/rx-plugin-team/server`（平台的命令入口与引擎）、`@aiao/rx-plugin-working-tree/exchange`（交换格式的纯函数，见「版本协议与存储」）、`@aiao/supabase-jwt`、`@aiao/error-reporting` 与 `pg` 打成自包含的 ESM 产物 `supabase/functions/admin-collaboration/dist/collaboration.js`（约 0.7 MB，构建时打印大小），平台包都按包的 `exports` 解析到各自的 dist（不读 tsconfig 的 paths），函数目录的 `index.ts` 只导入它。产物不进仓库：随时可由构建重现，部署与本地起函数的 Nx 目标都先依赖构建，避免仓库里留一份与源码不一致的生成物。
 
-部署步骤（在 `rx-admin-template/` 目录执行 Supabase CLI；按这个顺序编排的发布流水线、失败即停、回滚与本地预演栈见 [部署与运维手册](../../rx-admin-template/deploy/README.md)，真实项目上的证据由 ADMIN-US-217 承接）：
+部署步骤（在仓库的 `packages/rx-collaboration/` 目录执行 Supabase CLI，在别的目录执行时加 `--workdir <仓库>/packages/rx-collaboration`：CLI 按当前目录下的 `supabase/functions/` 找函数，2026-12-24 之前要在 `rx-admin-template/` 执行；按这个顺序编排的发布流水线、失败即停、回滚与本地预演栈见 [部署与运维手册](../../rx-admin-template/deploy/README.md)，真实项目上的证据由 ADMIN-US-217 承接）：
 
 1. **安装**：上文的 `rx-collaboration:install`（平台的日志 SQL、`rx_team` SQL、产品迁移与安装集核对）。
 2. **专用角色口令**：`ADMIN_OWNER_DATABASE_URL=… ADMIN_SERVICE_PASSWORD=<随机长口令> pnpm nx run rx-collaboration:service-role`。

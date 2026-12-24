@@ -181,7 +181,7 @@ capabilities: [rx:US-319, rx:US-306]
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/`（新增一条迁移）—— `admin_commit_exchange()` 返回剩余要下发的版本数。
+- `packages/rx-collaboration/supabase/migrations/`（新增一条迁移）—— `admin_commit_exchange()` 返回剩余要下发的版本数。
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移。
 - `packages/rx-collaboration/src/reader.ts`、`packages/rx-collaboration/src/model.ts` —— 下发结果带上剩余版本数。
 - `packages/rx-collaboration/src/client/team-tasks.ts` —— `pull()` 报告进度；首次载入的状态机与续传。

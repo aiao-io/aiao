@@ -46,10 +46,6 @@ const crossProjectReads: [string, string[]][] = [
   ],
   ['数据模式清单与指纹表（schema 用例读取）', [`${product}/schema/**/*`]],
   [
-    '产品的数据库迁移（migrate、invitation-preview、legacy-audit-fixture、order-messages 读取）',
-    [`${product}/supabase/migrations/**/*`]
-  ],
-  [
     '产品脚本与部署脚本（install-entries 扫描绕过安装清单的入口，ADMIN-US-281 AC#13）',
     [`${product}/scripts/**/*`, `${product}/deploy/scripts/**/*`]
   ],
@@ -82,14 +78,9 @@ describe('协作包 test 目标的缓存 inputs 覆盖用例实际读取的包�
  * `nx show projects --affected --withTarget=test-integration` 决定跑不跑 integration job。用例读取的包外文件不列进 inputs，
  * 只改这些文件（例如只改一个迁移或平台 SQL）的 PR 就不会跑集成用例。清单来自集成用例与它们用到的夹具
  * （`test-database.testing.ts`、`install.ts`、`install-check.ts`、`migrate.ts`、`edge-fixture.ts`、`schema.testing.ts`）读取的文件。
+ * 迁移、安装基线与函数目录在包自己的 `supabase/` 里，由默认输入覆盖。
  */
 const integrationReads: [string, string[]][] = [
-  ['产品迁移（migrate.ts 按名全量读取）', [`${product}/supabase/migrations/**/*`]],
-  [
-    '两份安装集基线（install-check.ts 比对）',
-    [`${product}/supabase/install-baseline.json`, `${product}/supabase/install-baseline-host.json`]
-  ],
-  ['Edge Function 目录（edge-fixture.ts 把 supabase/functions 挂进函数容器）', [`${product}/supabase/functions/**/*`]],
   ['数据模式清单（schema.testing.ts、catalog-publish 读取）', [`${product}/schema/**/*`]],
   ['平台 SQL（安装清单的 docker/sql：01、02、04 与 production/ 下的权限脚本）', ['{workspaceRoot}/docker/sql/**/*']],
   [

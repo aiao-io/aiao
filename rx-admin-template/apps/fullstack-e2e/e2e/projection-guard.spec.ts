@@ -25,7 +25,7 @@ test.skip(process.env['ADMIN_E2E_GUARD'] !== '1', '只在 guard 项目里运行�
 const permissions = ['read', 'edit', 'comment', 'review', 'merge', 'manage'];
 const productTables = ['admin_changes', 'admin_audit', 'admin_workspace_versions'];
 const readOnly = /admin projections are read-only/;
-const migrations = new URL('../../../supabase/migrations/', import.meta.url);
+const migrations = new URL('../../../../packages/rx-collaboration/supabase/migrations/', import.meta.url);
 const productionGrants = new URL('../../../../docker/sql/production/rx-change-grants.sql', import.meta.url);
 const teamSql = new URL('../../../../packages/rx-plugin-team/sql/', import.meta.url);
 

@@ -72,7 +72,7 @@ admin-template 迁移已验证了四套通用数据库设计：`rx_caller_grants
 
 ## 技术笔记
 
-- 来源：`rx-admin-template/supabase/migrations/` 下的 `202611290001_rx_caller_grants.sql`、`202611180003_audit_archive.sql`、`202612020245_invitation_preview_decline.sql`、`202612070248_quota.sql`，已在 main
+- 来源：`packages/rx-collaboration/supabase/migrations/` 下的 `202611290001_rx_caller_grants.sql`、`202611180003_audit_archive.sql`、`202612020245_invitation_preview_decline.sql`、`202612070248_quota.sql`，已在 main
 - 验收方式沿用仓库 SQL 验收脚本先例（临时库执行迁移 + 用例断言）；并发类断言（归档重叠执行、邀请并发接受、配额并发计量）要多连接，所以验收脚本是 Node + `pg`，不是逐条 psql 用例
 - 模板参数化用占位符约定（`{{名称}}` 与 `-- {{#名称}}` / `-- {{^名称}}` 块），包内 README 附生成示例；渲染函数负责校验标识符与转义字面量，模板正文不拼接调用方输入
 - 模板按 Admin 的数据模型泛化：成员表形状（分区列、`user_id`、`email`、`permissions`、`generation`、`active`、生成列 `can_read`）三套模板共用；每套模板分成几部分（`parts`），Admin 已有的表由它自己的早期迁移建，生成时只取它需要的部分（授权快照只要函数，审计只要归档表与归档函数，邀请只要状态约束与预览，配额只要三组列与授权）
@@ -84,7 +84,7 @@ admin-template 迁移已验证了四套通用数据库设计：`rx_caller_grants
 
 - `packages/supabase-sql/` — 新包：四套模板（`templates/`）、渲染函数（`src/`）与验收用例（`scripts/acceptance.mjs`）
 - `packages/rx-collaboration/src/server/sql-templates.ts`、`sql-templates.spec.ts`、`scripts/generate-sql.mjs`、`scripts/sql-templates-parity.mjs` — Admin 的模板参数、生成物核对、重新生成与语义比对
-- `rx-admin-template/supabase/migrations/` — 四份改为生成物，拆出 `202612020245_notification_kinds.sql`、`202612070248_quota_usage_backfill.sql`；`supabase/install-baseline.json`、`deploy/migrations.json` 随之更新
+- `packages/rx-collaboration/supabase/migrations/` — 四份改为生成物，拆出 `202612020245_notification_kinds.sql`、`202612070248_quota_usage_backfill.sql`；`supabase/install-baseline.json`、`deploy/migrations.json` 随之更新
 
 ## References
 

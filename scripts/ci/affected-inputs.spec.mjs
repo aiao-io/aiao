@@ -12,7 +12,7 @@ const runtime = [
   'rx-admin-template/apps/storefront/src/app/storefront.ts',
   'rx-admin-template/apps/fullstack-e2e/e2e/app/list-view.spec.ts',
   'packages/rx-collaboration/scripts/browser-server.mjs',
-  'rx-admin-template/supabase/migrations/202612130286_storefront_checkout.sql',
+  'packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql',
   'docker/sql/02-rx-sync-functions.sql',
   'docker/docker-compose.ci.yml',
   'docker/supabase-ci-up.sh'

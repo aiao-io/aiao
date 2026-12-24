@@ -1,6 +1,6 @@
 // 把协作命令入口打成 Supabase Edge Function 用的自包含 ESM 产物（ADMIN-US-220）：
 // 入口 src/server/edge.ts，连同处理函数、领域引擎、仓储、所需的 @aiao/rx 与 pg，输出到
-// rx-admin-template/supabase/functions/admin-collaboration/dist/collaboration.js，函数的 index.ts 只导入它。
+// supabase/functions/admin-collaboration/dist/collaboration.js，函数的 index.ts 只导入它。
 // - 不读 tsconfig（tsconfigRaw 为空）：tsconfig 的 paths 会把 @aiao/rx 指到源码，这里与 Node 入口一样解析到包的 dist；
 // - 产物运行在 Edge Runtime（Deno）上：pg 用到的 require、Buffer、process、setImmediate、global 由 banner、inject 与 define 补上，
 //   都取自 node 兼容模块，Node 与 Deno 跑同一份产物（集成测试里两种运行时各跑一遍契约测试）；
@@ -14,10 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const entry = path.join(here, '../src/server/edge.ts');
-export const edgeBundle = path.join(
-  here,
-  '../../../rx-admin-template/supabase/functions/admin-collaboration/dist/collaboration.js'
-);
+export const edgeBundle = path.join(here, '../supabase/functions/admin-collaboration/dist/collaboration.js');
 
 await mkdir(path.dirname(edgeBundle), { recursive: true });
 const result = await build({

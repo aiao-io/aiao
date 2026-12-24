@@ -138,7 +138,7 @@ rx.adapter(
 
 [加购](../../apps/storefront/src/app/storefront.ts#L271)先写本机。[自动同步](../../apps/storefront/src/app/sync/auto-sync.ts#L130)已有 800 ms 去抖，普通用户快速连点三次实测合成一轮、一次写入。[触发器接线](../../apps/storefront/src/app/storefront.ts#L249)只区分是否恢复联网，导致本机改购物车也执行[完整同步](../../apps/storefront/src/app/storefront.ts#L584)。成员这一轮分为公开商品拉取 5 次、购物车推前拉取 7 次、推送 3 次、购物车和个人订单一起拉取 13 次。
 
-[分区函数](../../supabase/migrations/202612130281_caller_buckets.sql#L20)给登录用户返回公开区、个人区和有读取权限的工作台区。[分区拉取](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L166)逐个遍历。购物车与个人订单只存在于个人区，每多一个可读工作台，当前单页场景就多出三次空查。访客库的公开商品只有公开区。
+[分区函数](../../../packages/rx-collaboration/supabase/migrations/202612130281_caller_buckets.sql#L20)给登录用户返回公开区、个人区和有读取权限的工作台区。[分区拉取](../../../packages/rx-plugin-sync/src/bucketed-pull.ts#L166)逐个遍历。购物车与个人订单只存在于个人区，每多一个可读工作台，当前单页场景就多出三次空查。访客库的公开商品只有公开区。
 
 ### 对照实验与建议顺序
 

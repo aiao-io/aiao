@@ -58,7 +58,7 @@ beforeAll(async () => {
   migrations = await mkdtemp(path.join(tmpdir(), 'collaboration-bundled-'));
   await writeFile(path.join(migrations, '202601010001_only.sql'), 'BEGIN; SELECT 1 AS product_migration; COMMIT;');
   baseline = JSON.parse(
-    await readFile(path.join(repository, 'rx-admin-template/supabase/install-baseline-host.json'), 'utf8')
+    await readFile(path.join(repository, 'packages/rx-collaboration/supabase/install-baseline-host.json'), 'utf8')
   ) as InstallBaseline;
 });
 afterAll(() => rm(migrations, { recursive: true, force: true }));

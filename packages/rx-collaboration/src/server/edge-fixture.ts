@@ -18,7 +18,7 @@ const run = promisify(execFile);
 /** 起函数的选项：交给函数的环境变量、要加入的网络、主服务的设置（`EDGE_*`，见主服务说明）与本机端口。 */
 export interface EdgeFunctionOptions {
   env: Readonly<Record<string, string>>;
-  /** 换一个函数目录（每个子目录一个函数），默认是本仓库的 `supabase/functions`；在 Edge Runtime 里跑测试用例时用。 */
+  /** 换一个函数目录（每个子目录一个函数），默认是本包的 `supabase/functions`；在 Edge Runtime 里跑测试用例时用。 */
   functions?: string;
   network?: string;
   runtime?: Readonly<Record<string, string>>;
@@ -57,7 +57,7 @@ async function packageRoot(from: string = path.dirname(fileURLToPath(import.meta
 /** 函数目录、主服务与事件 worker 的位置。 */
 export async function edgePaths() {
   const root = await packageRoot();
-  const functions = path.join(root, '..', '..', 'rx-admin-template', 'supabase', 'functions');
+  const functions = path.join(root, 'supabase', 'functions');
   return {
     functions,
     bundle: path.join(functions, edgeFunctionName, 'dist', 'collaboration.js'),

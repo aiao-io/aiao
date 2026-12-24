@@ -281,7 +281,7 @@ D-33 之后变更请求详情照 GitHub 分对话、版本、改动三个页签�
 - `packages/rx-collaboration/src/space-features.ts`（由 ADMIN-US-242 新增）—— 登记批准并合并与开启自动合并两行；「撤销阻塞意见」一行补上不在排除名单内的对象级条件
 - `packages/rx-collaboration/src/server/space-features.contract.spec.ts`（由 ADMIN-US-242 新增）—— 两条新命令的权限组合；作者撤销阻塞意见与第四类批准并合并的负例
 - `packages/rx-collaboration/src/messages.ts` —— 清单各项、停用原因、两个新动作与五类通知的中英文词条
-- `rx-admin-template/supabase/migrations/`（新增一条迁移）—— 变更请求行的自动合并三列，`admin_prs` 投影带出开启者
+- `packages/rx-collaboration/supabase/migrations/`（新增一条迁移）—— 变更请求行的自动合并三列，`admin_prs` 投影带出开启者
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/src/server/engine.spec.ts` —— 多阶段用例改为多名审核者；五类通知的收件人、不通知操作者与同一事件只写一条；批准并合并整笔成功或整笔拒绝，第四类调用被拒而只做二选一的人照常可批；排除名单上的人撤销阻塞意见被拒；自动合并的复核、失效与标记清除
 - `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 两条新命令与撤权、退回修改、讨论重开、来源新版本、主干前进的并发交错

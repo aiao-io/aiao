@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * 每一处都要核对邮箱验证；任何一个文件里留着只看成员行的旧写法，全量重跑到它时就会把判定换回宽松的版本。
  * 运行期的同一项核对是迁移 202612130280 的 admin_private.unverified_read_paths()。
  */
-const directory = new URL('../../../rx-admin-template/supabase/migrations/', import.meta.url);
+const directory = new URL('../supabase/migrations/', import.meta.url);
 const migrations = readdirSync(directory)
   .filter(name => name.endsWith('.sql'))
   .sort()

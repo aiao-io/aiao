@@ -61,10 +61,10 @@ capabilities: []
 
 ## 实现文件
 
-- 两个入口共用的 fetch 处理函数与装配：`packages/rx-collaboration/src/server/handler.ts`、`runtime.ts`；Node 入口 `http.ts` / `start.ts` / `main.ts`，Edge 入口 `edge.ts` 与 `rx-admin-template/supabase/functions/admin-collaboration/index.ts`。
+- 两个入口共用的 fetch 处理函数与装配：`packages/rx-collaboration/src/server/handler.ts`、`runtime.ts`；Node 入口 `http.ts` / `start.ts` / `main.ts`，Edge 入口 `edge.ts` 与 `packages/rx-collaboration/supabase/functions/admin-collaboration/index.ts`。
 - 打包与本地运行：`scripts/build-edge.mjs`（esbuild 自包含 ESM，产物不进仓库）、`scripts/serve-edge.mjs`、`scripts/edge-runtime/`（限额同线上的主服务）。
 - 可重试错误：`src/server/availability.ts`，客户端重发在 `src/client/api.ts`。
-- 专用角色：`rx-admin-template/supabase/migrations/202611180001_service_role.sql`，口令设置 `nx run rx-collaboration:service-role`。
+- 专用角色：`packages/rx-collaboration/supabase/migrations/202611180001_service_role.sql`，口令设置 `nx run rx-collaboration:service-role`。
 - 部署步骤与 Supavisor 约束见协作包 README「只部署 Supabase」一节。
 
 ## References

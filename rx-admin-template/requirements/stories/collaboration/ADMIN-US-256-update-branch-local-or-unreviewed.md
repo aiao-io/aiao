@@ -215,7 +215,7 @@ capabilities: [rx:US-306, rx:US-319, rx:US-314, rx:US-308]
 - `packages/rx-collaboration/src/server/memory.testing.ts` —— 内存存储同步支持两个新列
 - `packages/rx-collaboration/src/rows.ts` —— 分支行映射带上新列
 - `packages/rx-collaboration/src/reader.ts` —— 待拉取读取函数的结果带上接替分支；按分支范围读「更新前的历史」
-- `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 登记表两列与唯一索引；改写 `admin_tasks`；待拉取读取函数返回接替分支
+- `packages/rx-collaboration/supabase/migrations/`（新增一份迁移）—— 登记表两列与唯一索引；改写 `admin_tasks`；待拉取读取函数返回接替分支
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/src/messages.ts` —— 确认框、结果提示、停用原因、条目与拒绝原因的词条；主干位置上的入口名、常驻提示、确认框与结果提示
 - `packages/rx-collaboration/src/server/engine.spec.ts` —— 接替登记的授权、状态前置、起点校验与幂等

@@ -169,7 +169,7 @@ ADMIN-US-290 阶段 C 修订：版本与主干序号搬进平台的 `rx_team.com
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/`（新增一个迁移）—— 主干位置序号列、索引与回填；下发函数改写；版本行的存储用量列、成员行的两个分支用量列及专用角色对它们的列级 UPDATE 授权；工作区行的配额覆盖值；工作区投影加用量与配额
+- `packages/rx-collaboration/supabase/migrations/`（新增一个迁移）—— 主干位置序号列、索引与回填；下发函数改写；版本行的存储用量列、成员行的两个分支用量列及专用角色对它们的列级 UPDATE 授权；工作区行的配额覆盖值；工作区投影加用量与配额
 - `packages/rx-collaboration/src/server/pg-workspace.ts` —— 合并写回时填主干位置序号；版本行与成员行累加用量并带回前后值；越过 80% 时写「用量接近上限」通知
 - `packages/rx-collaboration/src/server/tasks.ts` —— 配额判定函数（存储、本人份额、主干版本数三项），`upload`、`fork` 与 ADMIN-US-256 的接替登记在 `acceptChain()` 之前调用
 - `packages/rx-collaboration/src/server/config.ts` —— 命令入口启动时读取并校验配额默认值、份额比例与首次载入提示阈值，不合法即报配置错误

@@ -75,7 +75,7 @@ capabilities: []
 
 ## 实现文件
 
-- 迁移：`rx-admin-template/supabase/migrations/` 下的 `202611170001_commit_store.sql`（提交存储与共享记录物化）、`202611170002_workspace_tables.sql`（拆表与锁顺序）、`202611170003_schema_manifests.sql`（数据模式清单与键索引）；提交表此后由 `202611180002_exchange_commits.sql` 改成平台交换格式（ADMIN-US-221）。键索引里唯一的布尔与日期键此后按归一后的取值记键（0 / 1 记为 false / true，有确定时刻的 ISO 日期记为同一时刻的 `toISOString()` 形态；规则在协作包 `schema.ts` 的 `uniqueValue()`，检查、键索引与合并预读同一口径），已有的键由 `202612010001_normalize_unique_keys.sql` 改写。
+- 迁移：`packages/rx-collaboration/supabase/migrations/` 下的 `202611170001_commit_store.sql`（提交存储与共享记录物化）、`202611170002_workspace_tables.sql`（拆表与锁顺序）、`202611170003_schema_manifests.sql`（数据模式清单与键索引）；提交表此后由 `202611180002_exchange_commits.sql` 改成平台交换格式（ADMIN-US-221）。键索引里唯一的布尔与日期键此后按归一后的取值记键（0 / 1 记为 false / true，有确定时刻的 ISO 日期记为同一时刻的 `toISOString()` 形态；规则在协作包 `schema.ts` 的 `uniqueValue()`，检查、键索引与合并预读同一口径），已有的键由 `202612010001_normalize_unique_keys.sql` 改写。
 - 服务端：私有包 `packages/rx-collaboration/` 的 `src/server/` 下 `repository.ts`、`engine.ts`、`governance.ts`、`tasks.ts`、`merge-inputs.ts`、`pg-store.ts`、`pg-workspace.ts`；提交与校验在 `src/commit.ts`、`src/records.ts`、`src/schema.ts`、`src/model.ts`。
 - 基准：`scripts/workspace-growth-benchmark.mjs`（Nx 目标 `rx-collaboration:benchmark-growth`）。
 

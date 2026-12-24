@@ -26,7 +26,7 @@ const teamSql = (file: string) =>
     'utf8'
   );
 const adminEvents = readFileSync(
-  new URL('../../../../rx-admin-template/supabase/migrations/202612190290_team_member_events.sql', import.meta.url),
+  new URL('../../supabase/migrations/202612190290_team_member_events.sql', import.meta.url),
   'utf8'
 );
 /** 一段 SQL 里 `name` 这个函数的函数体（从 CREATE 到第一个 `$$;`）。 */

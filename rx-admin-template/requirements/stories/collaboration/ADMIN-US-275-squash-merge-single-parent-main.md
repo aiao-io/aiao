@@ -91,7 +91,7 @@ capabilities: [rx:US-305]
 ## 实现文件
 
 - `packages/rx-collaboration/src/server/` —— 合并命令、读取函数（具体文件在核实现状时补齐）
-- `rx-admin-template/supabase/migrations/` —— 涉及数据库函数时新增迁移，不改已发布的迁移
+- `packages/rx-collaboration/supabase/migrations/` —— 涉及数据库函数时新增迁移，不改已发布的迁移
 - `packages/rx-collaboration/src/client/` —— 历史、审计与变更请求页的追溯入口，导入主干版本
 - `rx-admin-template/apps/fullstack-e2e/e2e/` —— 三端共用的全栈用例
 

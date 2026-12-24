@@ -121,7 +121,7 @@ capabilities: [rx:US-319, rx:US-306, rx:US-314]
 
 - 主干部分是云端主干头沿第一父链回到本机主干头经过的版本数（被合并进来的分支版本不单独计数）；分支部分只在当前分支已登记时有，是云端分支头回到本机记录的已确认头（`client/task-ledger.ts` 的 `TaskEntry.remoteHead`）经过的版本数。两部分相加，不按作者排除。主干镜像只经导入前进，本机主干头一定在云端主干的第一父链上（服务端合并版本以当时的主干头为第一父，见 `server/governance.ts` 的 `mergeCommit()`）。D-25 改为压缩合并之后，主干版本只以当时的主干头为唯一的父，「按第一父链计、一次合并计 1 个版本」的口径不变；↓N 与落后数是否依赖来源分支的可达性由 [ADMIN-US-275](ADMIN-US-275-squash-merge-single-parent-main.md) 先核实（C12「压缩合并」）。
 - 本机主干头记进本机记录（工作台级字段，按 ADMIN-US-249 的分键规则单独一个键，不与分支条目共用）。平台 `listCommits()` 只读当前激活的分支，读主干镜像的头要先切过去（今天 `client/team-tasks.ts` 的 `headOf()` 就是切到镜像后读），而 ↓N 在每轮命令后都要算，工作树标签页更是切不到主干镜像。记录点放在逐页导入的公共例程 `pull()` 里：主干每导入一页，就把这一页最后一个版本记下（分页只在第一父链的版本处断开，它就是导入后的镜像头）。ADMIN-US-237 的首次载入调用同一例程，因而同样记下；ADMIN-US-258 的「尚未拉取到此设备」读这个值。
-- 现有读取面能算出这些数，但不合用：`admin_commit_path()`（`rx-admin-template/supabase/migrations/202611180002_exchange_commits.sql`，`reader.ts` 里只在推导内容时调用）返回两个版本之间第一父链上的每一个版本，没有上限、不带元数据（它已在迁移 `rx-admin-template/supabase/migrations/202612100254_commit_path_retired.sql` 退役，浏览器读版本链现在一律按页读 `admin_commit_path_page()`）；主干新版本数、分支新版本数、分支落后数要各调一次，说明与合并人还要再调 `admin_commit_history()`（每次最多 100 个），四次读取不在同一份快照里。`reader.ts` 的 `version()` 只给主干头。
+- 现有读取面能算出这些数，但不合用：`admin_commit_path()`（`packages/rx-collaboration/supabase/migrations/202611180002_exchange_commits.sql`，`reader.ts` 里只在推导内容时调用）返回两个版本之间第一父链上的每一个版本，没有上限、不带元数据（它已在迁移 `packages/rx-collaboration/supabase/migrations/202612100254_commit_path_retired.sql` 退役，浏览器读版本链现在一律按页读 `admin_commit_path_page()`）；主干新版本数、分支新版本数、分支落后数要各调一次，说明与合并人还要再调 `admin_commit_history()`（每次最多 100 个），四次读取不在同一份快照里。`reader.ts` 的 `version()` 只给主干头。
 - 本故事新增一个只读读取函数（一份新迁移），一条语句、一份快照返回全部结果。写法与上述迁移文件里的 `admin_commit_exchange()` 相同：`STABLE`、`SECURITY DEFINER`、`admin_private.can_read()` 判定、不可读返回 NULL、只授权给 `authenticated`、只读不加锁。入参是工作台（服务端的工作区）、本机主干头、可选的分支标识与本机已知的云端分支头；返回云端主干头、主干新版本总数与最近至多 100 个版本的元数据（标识、种类、说明、合并人、时间），分支的云端头、新版本数与最近至多 100 个新版本的元数据（标识、说明、作者、时间），以及分支落后主干的版本数（云端主干头回到分支起点）。计数与逐行元数据出自同一份快照，ADMIN-US-231 的待拉取清单直接用它，徽标数与清单行数一致。本机主干头不在云端主干的第一父链上时主干计数返回空，客户端按本机数据与云端对不上处理：停止拉取并提示，修复归 ADMIN-US-236。ADMIN-US-256 在此基础上扩展：分支有接替者时返回接替分支的标识、头与版本数（C07：分支被接替后 ↓N 按接替分支计）。
 - 成本只与新版本数有关（沿用 ADMIN-US-218 的有界成本）：主干计数沿第一父链逐个回溯，离线很久、落后上千个版本的设备每次读取都要走完整段，所以读取只在头变化或显式触发时发起（见下文重算的调度）。[ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) 给主干版本加位置序号后，↓N 的主干部分与落后数改读序号差，成本与落后数无关，并在 5 万版本规模上复测。新迁移按 ADMIN-US-217 的要求登记进 `rx-admin-template/deploy/migrations.json`，并补进现有的三处读取函数清单：`server/read-projections.integration.spec.ts` 的函数表、`server/service-role.integration.spec.ts` 的专用角色拒绝清单、`rx-admin-template/apps/fullstack-e2e/e2e/deployed-rls.spec.ts` 的已部署目标清单。
 - 重算的调度在 ADMIN-US-227 的内核里（实时通知引起的 `change`、`online`、回到前台、每轮命令结束，同一帧合并为一次），本故事把读取函数接成它的 ↓N 来源，每次读取记下时间作为「上次检查时间」。读取函数只在团队页里的主干头或当前分支头与上次计算时不同、或显式触发（重连、回到前台、每轮命令结束、点拉取或检查更新）时调用；其余 `change` 事件沿用上次的结果，不发请求。离线时不调用，保留上次的数值与时间。
@@ -213,7 +213,7 @@ ADMIN-US-227 交付时内核的 `pull` 执行今天的 `refresh(true)`，云端�
 - `packages/rx-collaboration/src/client/pull-view.ts`（新增）—— 拉取结果摘要（`pull-version` 行带版本标识、作者与第一父）、常驻提示与分叉说明的原生 DOM
 - `packages/rx-collaboration/src/records.ts` —— `mergeRecords()` 原样复用，不改规则
 - `packages/rx-collaboration/src/reader.ts` —— 新读取函数的调用与结果解析
-- `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 待拉取计数与分支落后数的只读读取函数及授权
+- `packages/rx-collaboration/supabase/migrations/`（新增一份迁移）—— 待拉取计数与分支落后数的只读读取函数及授权
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/README.md` —— 读取函数表补上新函数
 - `packages/rx-collaboration/src/messages.ts` —— 结果摘要、常驻提示、分叉说明、「已是最新」与停用原因的词条

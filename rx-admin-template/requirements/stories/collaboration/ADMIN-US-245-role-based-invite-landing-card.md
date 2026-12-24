@@ -147,7 +147,7 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/` —— 新增一条迁移（新增）：邀请预览读取函数及其授权、邀请状态约束加「已拒绝」
+- `packages/rx-collaboration/supabase/migrations/` —— 新增一条迁移（新增）：邀请预览读取函数及其授权、邀请状态约束加「已拒绝」
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/src/server/membership.ts` —— `invite()` 校验权限集合等于预设角色、拒绝已是有效成员的邮箱；新增拒绝命令；`accept()` 与拒绝对已撤销、邀请人失权、已被使用三种失效返回同一错误码与消息
 - `packages/rx-collaboration/src/server/engine.ts` —— 拒绝命令免去成员读权限检查，重放按邀请状态返回

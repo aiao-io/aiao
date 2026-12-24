@@ -156,7 +156,7 @@ capabilities: []
 - `packages/rx-collaboration/src/client/pr-view.ts` —— 清单与审核历史标明沿用自哪份预览
 - `packages/rx-collaboration/src/client/audit-text.ts`（由 ADMIN-US-259 新增）—— `policy` 带出开关的前后值，`merge` 写明沿用关系
 - `packages/rx-collaboration/src/messages.ts` —— 开关、说明、确认框与沿用标注的中英文词条
-- `rx-admin-template/supabase/migrations/`（新增一条迁移）—— 策略表的开关列、预览表的批准基准列，`admin_workspaces` 与 `admin_candidates` 投影带出
+- `packages/rx-collaboration/supabase/migrations/`（新增一条迁移）—— 策略表的开关列、预览表的批准基准列，`admin_workspaces` 与 `admin_candidates` 投影带出
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/src/server/engine.spec.ts` —— 先写红测试：五条判定逐条的正反例、连续沿用、契约回归例、撤权与移交后失效
 - `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 改开关与合并、生成预览并发时按事务先后裁决

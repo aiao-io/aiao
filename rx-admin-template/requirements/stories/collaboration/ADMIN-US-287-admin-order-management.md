@@ -74,7 +74,7 @@ capabilities: [rx:US-033, rx:US-234]
 
 验收证据（分支 `claude/rx-admin-template-features-43826c`，提交 `8458ed322`）：服务端与 [ADMIN-US-284](ADMIN-US-284-direct-write-orders.md) 在同一个迁移里落地；订单管理的界面（列表、筛选、详情、状态动作、处理备注与删除）在协作包的订单页里，三端共用。单元用例在本机跑通；集成用例需要 Docker，在本机与 PR CI 的 `test (integration)` 任务（提交 `8458ed322`）上都已跑通。部署验收 `admin-deploy-acceptance` 在 `8458ed322` 上的运行 49111420981 九步全部成功，第 1 步 `migration-check` 先经订单命令写进一张订单，再走第二次安装，比对数据与结构。三端全栈用例都已写好、过了类型检查（`rx-admin-template-fullstack-e2e:typecheck`），在 PR CI 的全栈 e2e 分片上运行。`8458ed322` 之后产品代码没有再改（之后的提交只动了文档、CI 的分片安排与 bom 的 spec-typecheck 配置）；全栈 e2e 与三端比对在 `3df7946f8` 上的 PR CI 运行 [49127494951](https://github.com/aiao-io/aiao/actions/runs/49127494951) 里都已通过，下文引用的全栈用例在所列的每个 Playwright 项目上都通过。AC#5、AC#12、AC#14 不涉及界面，单元、集成用例与部署验收就是全部证据。
 
-- 实现：迁移 [`202612130284_orders.sql`](../../../supabase/migrations/202612130284_orders.sql)（与 ADMIN-US-284 共用）。订单表带状态、处理备注、来源与下单人（`customerId`、脱敏的 `customerEmail`）。订单命令 `public.admin_order_command(jsonb)` 的 `confirm`、`complete`、`cancel`、`note` 不带修订号，两种来源都按状态机裁决；成员建的订单的 `update` 带修订号，`order.status` 可以是四种状态中的任何一种；用户订单的规则（明细与金额、来源、下单人、订单号、下单时间不可改，改单不能带状态，只有已取消的才能删除且要 manage）都在命令里。界面在 [`order-view.ts`](../../../../packages/rx-collaboration/src/client/order-view.ts)，状态机 `transitionTarget()`、改单的输入 `OrderUpdateDraft` 与按操作的回执在 [`order-book.ts`](../../../../packages/rx-collaboration/src/client/order-book.ts)。
+- 实现：迁移 [`202612130284_orders.sql`](../../../../packages/rx-collaboration/supabase/migrations/202612130284_orders.sql)（与 ADMIN-US-284 共用）。订单表带状态、处理备注、来源与下单人（`customerId`、脱敏的 `customerEmail`）。订单命令 `public.admin_order_command(jsonb)` 的 `confirm`、`complete`、`cancel`、`note` 不带修订号，两种来源都按状态机裁决；成员建的订单的 `update` 带修订号，`order.status` 可以是四种状态中的任何一种；用户订单的规则（明细与金额、来源、下单人、订单号、下单时间不可改，改单不能带状态，只有已取消的才能删除且要 manage）都在命令里。界面在 [`order-view.ts`](../../../../packages/rx-collaboration/src/client/order-view.ts)，状态机 `transitionTarget()`、改单的输入 `OrderUpdateDraft` 与按操作的回执在 [`order-book.ts`](../../../../packages/rx-collaboration/src/client/order-book.ts)。
 - 复验（在 `packages/rx-collaboration` 下）：
   - 单元：`pnpm exec vitest run src/client/order-book.spec.ts src/client/order-view.spec.ts src/client/order-database.spec.ts src/client/space-leave.spec.ts src/space-features.spec.ts`。
   - 集成（需要 Docker，CI 的 `test (integration)` 任务）：`pnpm exec vitest run --config vitest.integration.config.mts src/server/orders.integration.spec.ts src/client/order-book.integration.spec.ts src/server/storefront.integration.spec.ts`。
@@ -129,10 +129,10 @@ capabilities: [rx:US-033, rx:US-234]
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/202612140288_order_emails.sql` 与 `packages/rx-collaboration/src/client/order-emails.ts` 按工作台、订单和管理权限读取当前邮箱。
+- `packages/rx-collaboration/supabase/migrations/202612140288_order_emails.sql` 与 `packages/rx-collaboration/src/client/order-emails.ts` 按工作台、订单和管理权限读取当前邮箱。
 - `packages/rx-collaboration/src/client/order-entities.ts` 与 `order-list.ts` 定义独立订单库模型，驱动同步、状态操作、表单校验和列表视图。
 
-- `rx-admin-template/supabase/migrations/202612130284_orders.sql`（与 ADMIN-US-284 共用，已登记进 `deploy/migrations.json`）— 订单的状态、处理备注、来源与下单人，处理订单的命令与用户订单的规则（含防冒充与清理）
+- `packages/rx-collaboration/supabase/migrations/202612130284_orders.sql`（与 ADMIN-US-284 共用，已登记进 `deploy/migrations.json`）— 订单的状态、处理备注、来源与下单人，处理订单的命令与用户订单的规则（含防冒充与清理）
 - `packages/rx-collaboration/src/client/order-view.ts` — 订单管理的列表、筛选、详情、状态动作、处理备注与删除入口，文字保持正文颜色；`order-book.ts` — 状态机 `transitionTarget()`、改单带状态（`OrderUpdateDraft`，重新编辑时沿用被拒的状态）与按操作的回执；`order.testing.ts` — `FakeOrderServer` 与迁移同一套改单与状态规则；`space-leave.ts` — `markUnsavedInput()`（处理备注拦下切换分支时回到输入）
 - `packages/rx-collaboration/src/messages.ts` — 改单与状态被拒的说明的英文
 - `packages/rx-collaboration/src/space-features.ts` — 功能权限表的 `orders-delete-cancelled` 一行

@@ -56,11 +56,11 @@ describe('协作包自带的安装文件', () => {
       await expect(find(from)).rejects.toThrow(/pass the directories explicitly/);
   });
 
-  it('在本仓库里运行源码与编译产物时，用产品的迁移与基线、仓库的平台 SQL', async () => {
-    const product = path.normalize(fileURLToPath(new URL('../../../../rx-admin-template/', import.meta.url)));
+  it('在本仓库里运行源码与编译产物时，迁移与基线用包里的，平台 SQL 用仓库根的 docker/sql', async () => {
+    const root = path.normalize(fileURLToPath(new URL('../../', import.meta.url)));
     const expected = {
-      supabase: path.join(product, 'supabase'),
-      platform: path.join(product, '..', 'docker', 'sql')
+      supabase: path.join(root, 'supabase'),
+      platform: path.join(root, '..', '..', 'docker', 'sql')
     };
     expect(await packageFiles()).toEqual(expected);
     expect(await packageFiles(fileURLToPath(new URL('../../dist/server/server', import.meta.url)))).toEqual(expected);

@@ -74,7 +74,7 @@ capabilities: [rx:US-319, rx:US-320]
 ## 实现文件
 
 - 协作包客户端：`packages/rx-collaboration/src/client/team-database.ts`（团队库约定与打开）、`team-tasks.ts`（团队库上的全部本机动作）、`task-ledger.ts`（本机任务账本，只存元数据）、`task-view.ts`、`team-editor.ts`（编辑区回调约定）、`controller.ts`、`mount.ts`；删除了 `local.ts`、`editor.ts`。
-- 提交协议与存储：`rx-admin-template/supabase/migrations/202611180002_exchange_commits.sql`，`src/commit.ts`、`src/server/` 下的命令与存储，下发函数 `admin_commit_exchange()`。
+- 提交协议与存储：`packages/rx-collaboration/supabase/migrations/202611180002_exchange_commits.sql`，`src/commit.ts`、`src/server/` 下的命令与存储，下发函数 `admin_commit_exchange()`。
 - 三端：`apps/{react,angular,vue}/src/app/rx/team-database.ts`、`pages/team-editor.*`、`pages/team-editor-renderer.*`、`pages/collaboration-page.*`。
 
 ## References

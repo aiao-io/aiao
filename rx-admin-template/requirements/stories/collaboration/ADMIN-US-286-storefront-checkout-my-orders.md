@@ -88,7 +88,7 @@ capabilities: [rx:US-033, rx:US-035, rx:US-218]
 
 验收证据（分支 `claude/rx-admin-template-features-43826c`，截至提交 `8458ed322`）：服务端、用户端的结算区、「我的订单」区与待提交队列、管理端的订单页（[ADMIN-US-287](ADMIN-US-287-admin-order-management.md)）与全流程用例都已落地。证据分四层：单元、集成、全栈 e2e 与部署验收。只靠单元、集成或部署验收就能证完全部条款的 AC 是 AC#7、AC#8、AC#13、AC#16、AC#17；其余要靠浏览器用例的 AC 由全栈 e2e 补齐。产品代码自 `8458ed322` 之后没有改动（之后的提交只改文档、CI 的分片方案与 bom 的 spec-typecheck 配置）；全栈 e2e 与三端比对在 `3df7946f8` 上的 PR CI run [49127494951](https://github.com/aiao-io/aiao/actions/runs/49127494951) 里通过，引到的全栈用例在所列的每个项目上都通过，全部 AC 标 ✅。
 
-- 实现：迁移 [`202612130286_storefront_checkout.sql`](../../../supabase/migrations/202612130286_storefront_checkout.sql) 已登记进 [`deploy/migrations.json`](../../../deploy/migrations.json)：订单副本 `public.storefront_my_orders`、下单 `public.storefront_place_order(jsonb)` 与取消 `public.storefront_cancel_order(jsonb)`、上限表 `admin_private.checkout_limits` 与下单记录 `admin_private.checkout_placements`；覆盖 `admin_private.order_changed()` 与平台的 `rx_caller_can_edit()`，每次执行按工作台订单修复副本。用户端见 [`apps/storefront`](../../../apps/storefront/README.md)，手册见[部署手册「订单、购物车与下单」](../../../deploy/README.md#订单购物车与下单admin-us-284287)。
+- 实现：迁移 [`202612130286_storefront_checkout.sql`](../../../../packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql) 已登记进 [`deploy/migrations.json`](../../../deploy/migrations.json)：订单副本 `public.storefront_my_orders`、下单 `public.storefront_place_order(jsonb)` 与取消 `public.storefront_cancel_order(jsonb)`、上限表 `admin_private.checkout_limits` 与下单记录 `admin_private.checkout_placements`；覆盖 `admin_private.order_changed()` 与平台的 `rx_caller_can_edit()`，每次执行按工作台订单修复副本。用户端见 [`apps/storefront`](../../../apps/storefront/README.md)，手册见[部署手册「订单、购物车与下单」](../../../deploy/README.md#订单购物车与下单admin-us-284287)。
 - 单元：用户端 `pnpm nx run rx-admin-template-storefront:test`（`apps/storefront/src/` 下的 `*.spec.ts`），本地通过。
 - 集成（需要 Docker；PR CI 的 test (integration) 任务在 `8458ed322` 上通过，本地也已跑通）：[`storefront.integration.spec.ts`](../../../../packages/rx-collaboration/src/server/storefront.integration.spec.ts) 的「下单与我的订单（ADMIN-US-286）」与「安全评审的回归」两组。身份按 PostgREST 对每个请求的做法注入：事务里 `SET LOCAL ROLE authenticated`（访客是 `anon`）再写入令牌声明。「发布公开商品的合并」以一个停在提交之前、改主干记录的事务代替，发布触发器与真实的合并相同。
 - 全栈 e2e（PR CI 的 run 49127494951 在 `3df7946f8` 上通过，下面列的项目每一片都过了，每片测完之后的安装集核对也通过）：
@@ -183,8 +183,8 @@ capabilities: [rx:US-033, rx:US-035, rx:US-218]
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/202612130286_storefront_checkout.sql`（登记进 `deploy/migrations.json`）— 订单副本表、下单与取消两个函数、上限与下单记录、`order_changed()` 与 `rx_caller_can_edit()` 的覆盖、副本的按差集修复
-- `rx-admin-template/supabase/migrations/202612130284_orders.sql` — 订单与订单命令（[ADMIN-US-284](ADMIN-US-284-direct-write-orders.md)），`order_changed()` 的空版本与重跑不拿锁的 `ensure_*` 辅助步骤
+- `packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql`（登记进 `deploy/migrations.json`）— 订单副本表、下单与取消两个函数、上限与下单记录、`order_changed()` 与 `rx_caller_can_edit()` 的覆盖、副本的按差集修复
+- `packages/rx-collaboration/supabase/migrations/202612130284_orders.sql` — 订单与订单命令（[ADMIN-US-284](ADMIN-US-284-direct-write-orders.md)），`order_changed()` 的空版本与重跑不拿锁的 `ensure_*` 辅助步骤
 - `rx-admin-template/apps/storefront/src/app/` — 用户端：`sections/cart-section.ts`（结算）、`sections/orders-section.ts`（「我的订单」）、`model/entities.ts`（订单副本与待提交的操作）、`model/operation-queue.ts`（待提交的下单与取消、`committedCheckout()`）、`model/orders-view.ts`、`model/cart-view.ts`、`model/notices.ts`、`model/logout-guard.ts`、`storefront.ts`（一轮的次序：先推购物车、再提交订单；退出前等在途写入）、`app.ts`（页面上的提示）；单元用例在同目录的 `*.spec.ts`
 - `packages/rx-collaboration/src/server/storefront.integration.spec.ts` — 服务端集成用例，与 ADMIN-US-285 共用
 - `rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts` — 用户端用例；`e2e/shell/mixed-write-gateway.spec.ts` — 经网关的绕过界面部分

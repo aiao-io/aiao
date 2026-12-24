@@ -138,10 +138,7 @@ describe('`?deployed=1`：接管栈上部署的那一个工作台', () => {
 
   it('修复语句与迁移 202612130282 末尾的安装即修复逐字相同（空白归一）', () => {
     const migration = squash(
-      readFileSync(
-        new URL('../../../rx-admin-template/supabase/migrations/202612130282_public_catalog.sql', import.meta.url),
-        'utf8'
-      )
+      readFileSync(new URL('../supabase/migrations/202612130282_public_catalog.sql', import.meta.url), 'utf8')
     );
     expect(publishedCatalogRepair).toHaveLength(2);
     for (const sql of publishedCatalogRepair as string[]) expect(migration).toContain(`${squash(sql)};`);

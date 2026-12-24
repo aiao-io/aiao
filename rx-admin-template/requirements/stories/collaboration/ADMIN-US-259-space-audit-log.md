@@ -161,7 +161,7 @@ capabilities: []
 - **默认做法（待产品确认）：离线冷启动打开 `/audit` 显示审计页自己的「查看审计需要联网」**（`audit-offline` 的 `data-reason="never-loaded"`），不用其他云端页面共用的「需要联网」说明（`space-online-required`）。理由：AC#7 要求写明「查看审计需要联网」，两种离线状态在同一个页面、同一个 testid 下。
 - **默认做法（待产品确认）：一键合并到主干的句子写分支名**（「一键把分支〈名称〉合并到主干」），经变更请求的合并写变更请求标题。理由：一键合并没有单独送审的变更请求，分支名是成员认得的对象。
 - **默认做法（待产品确认）：侧栏「历史与审计」改名为「历史」**，与信息架构「协作：变更请求、分支、历史、审计」一致；审计是紧跟其后的单独一项。
-- **步骤二的实现取舍**。迁移 `rx-admin-template/supabase/migrations/202612060259_audit_log.sql` 删去六个参数的旧签名、建八个参数的 `admin_audit_page()`（新增 `p_actions text[]`、`p_actor_id text`，缺省为空），投影 `admin_audit_events` 与读取函数的各个分支一律排除订阅与标记通知已读；投影与读取函数原先的定义从 `202611180003_audit_archive.sql` 移到这条迁移，免得整套重跑时旧迁移再建回旧签名、PostgREST 在两个重载之间无法裁决（PGRST203）。按类别筛选时对每个动作各自带上限逆序取再合并，读的行数只与页大小和所选动作数有关；只按操作者的索引 `(team_id, app_id, actor_id, seq)` 也带排除这两种动作的条件，按操作者筛选时读的行数同样与存量的订阅与已读多少无关。存量评论正文的清除不在这条迁移里，随步骤三追加（届时回滚说明一并改）。控制器为每组筛选条件留一条时间线（`client/audit-timeline.ts` 的 `AuditFeed`，键由动作与操作者组成），修订号变化后只重读正在看的那组的第一页、按事件标识并入；第一页整页都比已加载的新时从这一页重新开始，期间读到的更早一页不再相接即丢弃。地址里的查询经 `client/space-route.ts` 进位置（`SpaceRouteState.search`），三端宿主本来就把完整地址交给路由桥，不需要改。
+- **步骤二的实现取舍**。迁移 `packages/rx-collaboration/supabase/migrations/202612060259_audit_log.sql` 删去六个参数的旧签名、建八个参数的 `admin_audit_page()`（新增 `p_actions text[]`、`p_actor_id text`，缺省为空），投影 `admin_audit_events` 与读取函数的各个分支一律排除订阅与标记通知已读；投影与读取函数原先的定义从 `202611180003_audit_archive.sql` 移到这条迁移，免得整套重跑时旧迁移再建回旧签名、PostgREST 在两个重载之间无法裁决（PGRST203）。按类别筛选时对每个动作各自带上限逆序取再合并，读的行数只与页大小和所选动作数有关；只按操作者的索引 `(team_id, app_id, actor_id, seq)` 也带排除这两种动作的条件，按操作者筛选时读的行数同样与存量的订阅与已读多少无关。存量评论正文的清除不在这条迁移里，随步骤三追加（届时回滚说明一并改）。控制器为每组筛选条件留一条时间线（`client/audit-timeline.ts` 的 `AuditFeed`，键由动作与操作者组成），修订号变化后只重读正在看的那组的第一页、按事件标识并入；第一页整页都比已加载的新时从这一页重新开始，期间读到的更早一页不再相接即丢弃。地址里的查询经 `client/space-route.ts` 进位置（`SpaceRouteState.search`），三端宿主本来就把完整地址交给路由桥，不需要改。
 - **默认做法（待产品确认）：地址里认不出的筛选条件写明是哪几项、列表暂不显示，给出「清除筛选，查看全部事件」**（`audit-filter-unknown`、`audit-filter-reset`），不悄悄丢掉也不当作不筛。理由：悄悄丢掉会显示与地址不符的结果，转发地址的人与收到的人看到的不一样。认不出包括：不是六个类别之一的类别、不是工作台有效成员的操作者（已离开的成员不在下拉里）、同一参数给了多次；参数取值为空等于不筛。
 - **默认做法（待产品确认）：离线时两个筛选停用并写明需要联网**（`data-disabled-reason="offline"`），离线说明改为「当前离线：显示的是 {时刻} 读到的条目；加载更早的事件与切换筛选需要联网」。理由：换筛选要读服务端，离线时换了也读不到；与加载更早同一种停用写法。
 - **默认做法（待产品确认）：筛选条的取值只来自地址，不进表单草稿**。理由：筛选写在地址里，刷新与转发都靠地址还原；草稿会让地址与下拉不一致。
@@ -184,10 +184,10 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/202612060259_audit_log.sql`（新增）—— `admin_audit_page()` 增加动作与操作者两个参数并替换旧签名，读取函数与 `admin_audit_events` 排除订阅与已读，热表与归档表各加三个筛选索引与一个排除这两种动作的部分索引；删去存量评论类事件详情里的 `body`（随步骤三追加）
-- `rx-admin-template/supabase/migrations/202611180003_audit_archive.sql` —— 投影与读取函数的旧定义移到上面的迁移，整套重跑不再建回旧签名
-- `rx-admin-template/supabase/migrations/202612100259_audit_hot_read_policy.sql`（新增）—— 热表 `admin_audit` 的行级策略 `admin_audit_read` 在成员资格之外排除订阅与标记通知已读，与投影、读取函数同口径
-- `rx-admin-template/supabase/migrations/202611160001_collaboration.sql` —— 策略的创建语句移到上面的迁移，整套重跑不再建回只判成员资格的旧写法
+- `packages/rx-collaboration/supabase/migrations/202612060259_audit_log.sql`（新增）—— `admin_audit_page()` 增加动作与操作者两个参数并替换旧签名，读取函数与 `admin_audit_events` 排除订阅与已读，热表与归档表各加三个筛选索引与一个排除这两种动作的部分索引；删去存量评论类事件详情里的 `body`（随步骤三追加）
+- `packages/rx-collaboration/supabase/migrations/202611180003_audit_archive.sql` —— 投影与读取函数的旧定义移到上面的迁移，整套重跑不再建回旧签名
+- `packages/rx-collaboration/supabase/migrations/202612100259_audit_hot_read_policy.sql`（新增）—— 热表 `admin_audit` 的行级策略 `admin_audit_read` 在成员资格之外排除订阅与标记通知已读，与投影、读取函数同口径
+- `packages/rx-collaboration/supabase/migrations/202611160001_collaboration.sql` —— 策略的创建语句移到上面的迁移，整套重跑不再建回只判成员资格的旧写法
 - `rx-admin-template/deploy/README.md` —— 迁移清单与回滚说明加上新迁移
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/src/client/audit-text.ts`（新增）—— 事件文案登记表、类别与未登记事件的原样呈现

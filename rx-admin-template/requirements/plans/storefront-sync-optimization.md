@@ -71,9 +71,9 @@ P6～P8 之后（根 US-044、US-247、US-248），三种账号与延迟仍是�
 | 同一账号已验证 → 取消邮箱验证 → 恢复验证，全程没有购物车写入                  | 本人区始终存在，水位不变，可见行数 `1 → 0 → 1`，从原水位拉增量均为空 | 每次先判定有效读取权限，恢复后补快照 |
 | 购物车连续写三次，分页上限为二                                                | 第一页末条 ID 小于范围水位，从末条 ID 续拉可拿到第三条               | 不得用水位替代分页进度               |
 
-[分区函数](../../supabase/migrations/202612130281_caller_buckets.sql#L20)对已登录账号返回本人区，[购物车 RLS](../../supabase/migrations/202612130285_storefront_cart.sql#L193)和[订单 RLS](../../supabase/migrations/202612130286_storefront_checkout.sql#L41)还依赖[邮箱验证与读取授权](../../supabase/migrations/202611290001_team_grants.sql)。因此 `bucket` 仍在且 `head === cursor` 不能单独证明缓存有效。
+[分区函数](../../../packages/rx-collaboration/supabase/migrations/202612130281_caller_buckets.sql#L20)对已登录账号返回本人区，[购物车 RLS](../../../packages/rx-collaboration/supabase/migrations/202612130285_storefront_cart.sql#L193)和[订单 RLS](../../../packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql#L41)还依赖[邮箱验证与读取授权](../../../packages/rx-collaboration/supabase/migrations/202611290001_team_grants.sql)。因此 `bucket` 仍在且 `head === cursor` 不能单独证明缓存有效。
 
-- [x] 平台负责调用方身份、分区与可读列检查。由产品的服务端规则明确给出每个实体当前的可读范围，购物车和订单与 `rx_caller_scopes('read')` 对齐。公开投影遵循 [anon 读取策略](../../supabase/migrations/202612130282_public_catalog.sql#L77)。未证明可见性稳定的自定义 RLS 不启用此优化。
+- [x] 平台负责调用方身份、分区与可读列检查。由产品的服务端规则明确给出每个实体当前的可读范围，购物车和订单与 `rx_caller_scopes('read')` 对齐。公开投影遵循 [anon 读取策略](../../../packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql#L77)。未证明可见性稳定的自定义 RLS 不启用此优化。
 - [x] 确认撤权后立即停止展示相关副本，复用现有清理流程，保留必要的待推记录与清理失败状态。恢复授权时即使水位未变也重建快照。授权查询失败、响应缺项和空数据都不能直接触发删除。跨标签页、换号、权限收缩以及授权恢复分别验证。
   - 权限收缩与恢复：[集成用例](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)「游标不变时仍按读取授权清理，恢复后从快照重建」。
   - 待推记录：同一文件「撤权时本机还有没推上去的改动」。只由同步带来的行清掉，本机改过、加过的行留下；恢复之后推上去，两边一致。
@@ -169,5 +169,5 @@ P6～P8 之后（根 US-044、US-247、US-248），三种账号与延迟仍是�
 2. 每阶段先写失败用例。按 [请求预算集成测试](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)、[公开目录](../../apps/fullstack-e2e/e2e/storefront/catalog.spec.ts)、[购物车](../../apps/fullstack-e2e/e2e/storefront/cart.spec.ts)和[结算](../../apps/fullstack-e2e/e2e/storefront/checkout.spec.ts)核对请求与最终数据。运行 `storefront`、`storefront-en` 及受影响的管理端三框架回归。
 3. 分普通用户、单工作台、多工作台记录冷启动、回访、800 ms 内连点、同步后结算、立即结算、闲置与重连。分别在本地和固定延迟网络记录 RPC、预检、空拉、传输量、数据库耗时、锁等待、结算入口停用时间和跨设备可见时间。比较同环境下的中位数与 P95，并披露样本数。保留脱敏统计。
 4. 全栈请求预算以调度器完成（`storefront:end`）为准，再等过订阅校验最长的 2 秒，逐段断言打开、加购、结算、回访的完整请求序列，不再等某个 RPC 名称出现。
-5. 协议变更覆盖新旧客户端与服务端组合，在临时 Supabase 栈验证全新安装、重复安装、升级和回滚。核对 [生产授权脚本](../../../docker/sql/production/rx-change-grants.sql)、Admin 覆盖函数与[安装集基线](../../supabase/install-baseline.json)。写入和授权变更单独做安全评审。
+5. 协议变更覆盖新旧客户端与服务端组合，在临时 Supabase 栈验证全新安装、重复安装、升级和回滚。核对 [生产授权脚本](../../../docker/sql/production/rx-change-grants.sql)、Admin 覆盖函数与[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)。写入和授权变更单独做安全评审。
 6. 公共包与产品接入在同一 PR 评审、验证和合入。通过 Nx 执行受影响测试、类型检查、Lint、构建与覆盖率门禁，按 [标准化计划第 4 节](supabase-standardization-plan.md#4-分阶段实施与验收)运行 `pnpm test-all`。将实测结果和剩余风险写入对应故事。

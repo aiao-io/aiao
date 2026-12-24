@@ -65,7 +65,7 @@ capabilities: []
 
 ## 实现文件
 
-- 迁移：`rx-admin-template/supabase/migrations/202611170004_supabase_native.sql`（只读视图、读取函数、`realtime.messages` 策略）。
+- 迁移：`packages/rx-collaboration/supabase/migrations/202611170004_supabase_native.sql`（只读视图、读取函数、`realtime.messages` 策略）。
 - 读取：`packages/rx-collaboration/src/reader.ts`、`read-source.ts`、`rows.ts`、`derive.ts`、`approval.ts`，服务端 `src/server/pg-read.ts`。
 - 实时：`src/server/signal.ts`、`src/server/pg-workspace.ts`、`src/client/workspace-feed.ts`。
 - 身份：`src/server/identity.ts`、`src/server/start.ts`、`src/server/main.ts`、`src/server/http.ts`。

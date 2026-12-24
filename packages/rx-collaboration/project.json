@@ -41,7 +41,6 @@
         "{workspaceRoot}/rx-admin-template/deploy/scripts/lib/paths.mjs",
         "{workspaceRoot}/rx-admin-template/deploy/scripts/**/*",
         "{workspaceRoot}/rx-admin-template/schema/**/*",
-        "{workspaceRoot}/rx-admin-template/supabase/migrations/**/*",
         "{workspaceRoot}/packages/rx-model-react/src/**/*",
         "{workspaceRoot}/packages/rx-model-angular/src/**/*",
         "{workspaceRoot}/packages/rx-model-vue/src/**/*",
@@ -63,7 +62,7 @@
       "dependsOn": ["^build"],
       "cache": true,
       "inputs": ["default", "^production"],
-      "outputs": ["{workspaceRoot}/rx-admin-template/supabase/functions/admin-collaboration/dist"],
+      "outputs": ["{projectRoot}/supabase/functions/admin-collaboration/dist"],
       "options": {
         "cwd": "packages/rx-collaboration",
         "command": "node scripts/build-edge.mjs"
@@ -193,10 +192,6 @@
       "inputs": [
         "default",
         "^production",
-        "{workspaceRoot}/rx-admin-template/supabase/migrations/**/*",
-        "{workspaceRoot}/rx-admin-template/supabase/install-baseline.json",
-        "{workspaceRoot}/rx-admin-template/supabase/install-baseline-host.json",
-        "{workspaceRoot}/rx-admin-template/supabase/functions/**/*",
         "{workspaceRoot}/rx-admin-template/schema/**/*",
         "{workspaceRoot}/docker/sql/**/*",
         "{workspaceRoot}/apps/dev-rx-supabase/supabase/**/*",

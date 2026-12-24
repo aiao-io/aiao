@@ -58,9 +58,7 @@ describe('打包后的 package.json', () => {
 });
 
 describe('包内容核对', () => {
-  const migrations = readdirSync(
-    fileURLToPath(new URL('../../../rx-admin-template/supabase/migrations', import.meta.url))
-  );
+  const migrations = readdirSync(fileURLToPath(new URL('../supabase/migrations', import.meta.url)));
   const complete = [
     'package.json',
     'README.md',

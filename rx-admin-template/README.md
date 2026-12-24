@@ -19,7 +19,6 @@ rx-admin-template/
 ├── project.json
 ├── requirements/          # 产品级需求唯一真相源，统一 ADMIN-* 编号
 ├── scripts/               # 产品需求校验
-├── supabase/migrations/    # 服务端数据边界与 RLS
 └── apps/
     ├── angular/
     ├── react/
@@ -28,7 +27,7 @@ rx-admin-template/
     └── fullstack-e2e/     # 三端全栈用例：Nx 入口、用例（e2e/）与支撑层的单测（tests/）
 ```
 
-本产品目录位于仓库根，与根 `apps/`、`packages/`、`requirements/` 同级。本产品使用仓库现有的唯一 Nx workspace；产品内不另建 `nx.json` 或包管理器锁文件。三端协作功能共用 [`@aiao/rx-collaboration`](../packages/rx-collaboration/README.md)。它原来在本产品的 `packages/collaboration/`，2026-12-24 移到仓库根的 `packages/rx-collaboration/`：别的产品（Aiao Media）也在用它，它也不依赖本模板的应用。仓库根的 `packages/` 里其余的包都发布到 npm，它是唯一的例外，仍是 `private: true`，别的仓库以 tgz 文件安装。它安装用的迁移、安装基线与边缘函数目前仍在本产品的 `supabase/`。
+本产品目录位于仓库根，与根 `apps/`、`packages/`、`requirements/` 同级。本产品使用仓库现有的唯一 Nx workspace；产品内不另建 `nx.json` 或包管理器锁文件。三端协作功能共用 [`@aiao/rx-collaboration`](../packages/rx-collaboration/README.md)。它原来在本产品的 `packages/collaboration/`，2026-12-24 移到仓库根的 `packages/rx-collaboration/`：别的产品（Aiao Media）也在用它，它也不依赖本模板的应用。仓库根的 `packages/` 里其余的包都发布到 npm，它是唯一的例外，仍是 `private: true`，别的仓库以 tgz 文件安装。它安装用的迁移（含本产品用户端的示例业务）、安装基线与边缘函数也在那个包的 `supabase/` 里。
 
 ## 本地整套开发环境
 

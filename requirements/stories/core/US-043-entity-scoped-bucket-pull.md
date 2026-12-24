@@ -32,7 +32,7 @@ admission: pending
 const buckets = [...new Set(await remoteAdapter.getCallerBuckets())].sort();
 ```
 
-行落在哪个分区由服务端的生成列决定，一个实体的行只会落进一类分区。Admin 用户端的 `CartItem` 是 `rx_bucket text GENERATED ALWAYS AS ('user:' || "userId"::text) STORED`（[storefront_cart 迁移](../../../rx-admin-template/supabase/migrations/202612130285_storefront_cart.sql)），`MyOrder` 同样落在 `user:<id>`（[storefront_checkout 迁移](../../../rx-admin-template/supabase/migrations/202612130286_storefront_checkout.sql)），`PublishedCatalogItem` 是 `'public'`（[public_catalog 迁移](../../../rx-admin-template/supabase/migrations/202612130282_public_catalog.sql)）。
+行落在哪个分区由服务端的生成列决定，一个实体的行只会落进一类分区。Admin 用户端的 `CartItem` 是 `rx_bucket text GENERATED ALWAYS AS ('user:' || "userId"::text) STORED`（[storefront_cart 迁移](../../../packages/rx-collaboration/supabase/migrations/202612130285_storefront_cart.sql)），`MyOrder` 同样落在 `user:<id>`（[storefront_checkout 迁移](../../../packages/rx-collaboration/supabase/migrations/202612130286_storefront_checkout.sql)），`PublishedCatalogItem` 是 `'public'`（[public_catalog 迁移](../../../packages/rx-collaboration/supabase/migrations/202612130282_public_catalog.sql)）。
 
 所以普通用户（可读 `public` 与 `user:<id>`）拉购物车时，`public` 那一次是空查；有一个可读工作台的成员再多一次。成员每多一个可读工作台，每个分区实体的每次拉取就多一次空查。
 
@@ -88,7 +88,7 @@ for (const progress of existingProgress) {
 
 ### 不改全局分区函数
 
-`rx_caller_buckets()` 为库里的所有应用判定分区：分区日志的读策略、快照与私有频道都按它。Admin 覆盖了它，加上成员可读的工作台分区（[caller_buckets 覆盖迁移](../../../rx-admin-template/supabase/migrations/202612130281_caller_buckets.sql)）。为用户端去掉工作台分区而改它，管理端的成员就丢了工作台的读取。范围只在客户端按实体取交集，不缩小授权本身。
+`rx_caller_buckets()` 为库里的所有应用判定分区：分区日志的读策略、快照与私有频道都按它。Admin 覆盖了它，加上成员可读的工作台分区（[caller_buckets 覆盖迁移](../../../packages/rx-collaboration/supabase/migrations/202612130281_caller_buckets.sql)）。为用户端去掉工作台分区而改它，管理端的成员就丢了工作台的读取。范围只在客户端按实体取交集，不缩小授权本身。
 
 ### 登记不是授权
 
@@ -101,7 +101,7 @@ for (const progress of existingProgress) {
 - 行落进哪个分区由服务端的生成列决定。登记和生成列写在同一份迁移里，评审时一起看。服务端还必须加约束，让算出的分区不在登记之内的写入当场报错（AC#6）：客户端只拉交集，越出登记的行写得进去却永远拉不回来，没有这条约束，服务端登记一样会静默漏拉。客户端声明是对服务端事实的第二份抄写，也没有地方加这样的约束：服务端把行放进没声明的分区时，客户端永远不拉它，也不报错。
 - 登记随 `rx_entity_sync_info` / `rx_entity_sync_infos` 的答案下发。拉取本来就要问它（`pull()` 一轮问一次，见 [US-236](../adapter/US-236-supabase-sync-status-batching.md)），不增加往返。
 - 没登记的实体照旧拉全部可读分区：「未登记」就是「不限定」。旧服务端的答案里没有这一项，行为与今天相同，不需要合约版本协商。
-- 代价是改平台 SQL：登记表加列，`rx_enable_sync_for_table()` 与 `rx_entity_sync_info()` 跟着改。Admin 的库重跑平台 SQL 会把它覆盖的三个函数换回平台默认（见上面那份覆盖迁移的文件头），所以升级要走 Admin 的安装步骤，在同一事务里重建三个函数，并同步 Admin 的[安装集基线](../../../rx-admin-template/supabase/install-baseline.json)。
+- 代价是改平台 SQL：登记表加列，`rx_enable_sync_for_table()` 与 `rx_entity_sync_info()` 跟着改。Admin 的库重跑平台 SQL 会把它覆盖的三个函数换回平台默认（见上面那份覆盖迁移的文件头），所以升级要走 Admin 的安装步骤，在同一事务里重建三个函数，并同步 Admin 的[安装集基线](../../../packages/rx-collaboration/supabase/install-baseline.json)。
 
 解锁评审可以改成客户端声明，前提是说清楚怎么防止静默漏拉。
 
@@ -157,7 +157,7 @@ for (const progress of existingProgress) {
 - `packages/rx-plugin-sync/src/pending-counts.ts`、`check-repository-updates.ts` — 待拉数按交集
 - `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts` — 解析实体登记里的分区
 - `docker/sql/02-rx-sync-functions.sql` — 登记列与登记函数
-- `rx-admin-template/supabase/migrations/` 与 `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts` — Admin 的登记与请求预算
+- `packages/rx-collaboration/supabase/migrations/` 与 `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts` — Admin 的登记与请求预算
 
 ## References
 

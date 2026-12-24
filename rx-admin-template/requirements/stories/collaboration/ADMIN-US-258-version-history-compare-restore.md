@@ -175,7 +175,7 @@ D-32 之后历史并进「我的修改」页的历史页签（[ADMIN-US-276](ADM
 - `packages/rx-collaboration/src/client/diff-table.ts` —— 表头用「较早 / 较晚」
 - ADMIN-US-231 新增的「我的修改」页（文件名以 231 为准）—— 「历史」页签：待拉取、本分支与主干三组，行渲染复用历史页，「在历史页查看」
 - `packages/rx-collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记历史页与恢复入口
-- `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 按版本返回改动记录数的只读读取函数及授权
+- `packages/rx-collaboration/supabase/migrations/`（新增一份迁移）—— 按版本返回改动记录数的只读读取函数及授权
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `packages/rx-collaboration/src/messages.ts` —— 行内容、对比、确认框、结果提示与停用原因的词条
 - `packages/rx-collaboration/src/client/history-view.spec.ts` —— 行内容、未拉取标记、分支位置、恢复入口的显隐与停用原因

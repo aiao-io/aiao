@@ -172,7 +172,7 @@ AC 按交付阶段排列：AC#1～AC#6 属步骤 1，AC#7～AC#12 属步骤 2，
 
 ## 实现文件
 
-- `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 分支可变状态表、授权与行级策略、存量回填、任务表的插入后触发器；改写 `admin_tasks`；新增分支概览读取函数
+- `packages/rx-collaboration/supabase/migrations/`（新增一份迁移）—— 分支可变状态表、授权与行级策略、存量回填、任务表的插入后触发器；改写 `admin_tasks`；新增分支概览读取函数
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `rx-admin-template/deploy/README.md` —— 回滚一节写明：函数回到上一版后旧引擎不读状态表，已归档、已删除的分支会重新接受上传
 - `packages/rx-collaboration/src/model.ts` —— `Task` 增加归档时间、删除时间与状态修订号；`Command` 增加四条命令；`Task` 的注释去掉「成员私有」

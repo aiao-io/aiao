@@ -107,7 +107,7 @@ INVEST 检查清单:
 - `packages/rx/src/rx-adapter.ts` — `RemoteMergeOptions.reconcile`、`RemoteMergeResult.reconcile`、`supportsMergeReconcile`
 - `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts`、`bucket-exchange.ts` — 协商、调用与应答校验（`parseMergeAndRead`）
 - `packages/rx-plugin-sync/src/push-repository.ts`、`SyncManager.ts`、`bucket-exchange.ts` — 带上读取范围、暂存与取用
-- `rx-admin-template/supabase/install-baseline.json` — Admin 安装集登记新函数
+- `packages/rx-collaboration/supabase/install-baseline.json` — Admin 安装集登记新函数
 - `rx-admin-template/apps/storefront/src/app/storefront.ts` 与请求预算用例
 
 ## References

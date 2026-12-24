@@ -193,7 +193,7 @@ capabilities: []
 - `packages/rx-collaboration/src/client/sync-workbench.ts`（由 ADMIN-US-227 新增）—— 状态快照增加工作台的待我审核数；按路由与分支上报位置
 - `packages/rx-collaboration/src/reader.ts` —— 按已读状态读取通知；调用待我审核的读取函数；按作者分页读取变更请求
 - `packages/rx-collaboration/src/messages.ts` —— 铃铛、筛选、分组与在线成员的中英文词条
-- `rx-admin-template/supabase/migrations/`（新增一条迁移）—— 待我审核的读取函数及其授权，变更请求表的状态索引
+- `packages/rx-collaboration/supabase/migrations/`（新增一条迁移）—— 待我审核的读取函数及其授权，变更请求表的状态索引
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 各新增通知铃铛的薄宿主及其单测（新增）
 - `rx-admin-template/apps/react/src/app/app.tsx`、`rx-admin-template/apps/angular/src/app/app.ts`、`rx-admin-template/apps/vue/src/app/app-layout.vue` —— 铃铛宿主挂到 `headerEnd`
