@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-018-server-public-packages
 created: 2026-12-08
-updated: 2026-12-20
+updated: 2026-12-24
 tags: [supabase, sql, rls, audit, templates, server, packaging]
 ---
 
@@ -68,6 +68,7 @@ admin-template 迁移已验证了四套通用数据库设计：`rx_caller_grants
 - ADMIN-US-290 阶段 M 之后 AC#6 的比对面：Admin 的五份生成物里只有审计归档（`202611180003_audit_archive`）与授权函数（`202611290001_rx_caller_grants`）两份仍与 `main` 的手写原文比对；邀请预览（`202612020245_invitation_preview_decline`，改读平台的邀请表、团队级）、配额（`202612070248_quota`，成员份额改存 `admin_private.member_usage`）与新生成的 `role_of()`（`202612190290_member_roles`）没有适用的原文——原文读写的 `admin_private.memberships` 表与 `admin_private.invitations` 在阶段 M 已经不在——`sql-templates-parity` 两边都装生成物（`sql-templates.ts` 的 `original: 'none'`）。这三份的语义改由 Admin 的 `sql-templates.spec.ts`（生成参数）与集成用例（`team-members.integration.spec.ts` 的邀请、预览与触发器函数同口径，配额的集成用例）核对，记在 [ADMIN-US-290](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 阶段 M 的验收证据。
 - ADMIN-US-290 阶段 C（S3）之后 AC#6 的比对面：Admin 的生成物由五份变四份，授权函数不再由模板生成——Admin 的 `rx_caller_grants()` 同时给出 `team:<团队>`（读平台的 `rx_team.members`）与 `team:<团队>:app:<应用>` 两种作用域键，模板只有一张成员表、一种作用域，只在手写的 `202611290001_team_grants.sql` 里定义一次，生成的 `202611290001_rx_caller_grants` 删掉（全量重跑时也不再有少了团队作用域的空窗）。`sql-templates-parity` 只剩审计归档一份与 `main` 的手写原文比对，其余三份（邀请预览、配额、`role_of()`）照旧两边都装生成物。配额模板的工作区投影与存量回填那一份手写迁移随阶段 C 删掉（从空库重建，D-31），工作区投影改读平台的工作台，定义在 `202612200290_team_storage.sql`。授权模板本身不变，平台与别的应用照旧可以用。记在 [ADMIN-US-290](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-290-collaboration-on-platform-team.md) 阶段 C 的验收证据。
 - 修复（ADMIN-US-290 阶段 M 评审发现）：邀请模板的邀请与撤销、成员模板的改权限，比较交换的预期值传 NULL 时原先悄悄跳过核对；现在在加锁之前以 `invalid`（`22023`）拒绝并点名参数，比较改用 `IS DISTINCT FROM`（邀请不传预期版本仍按默认的 0）。`templates.spec.ts` 核对渲染结果，`test-postgres` 两组参数各加 NULL 的检查；平台由它生成的 `sql/03-invitations.sql` 随之重新生成，见 [US-341](../collaboration/US-341-team-member-rules-invitation-list.md)。Admin 只取邀请模板的预览，生成物不变。
+- 修复（协作包评审发现，影响已发布的 0.0.31）：审计归档模板的合并只读投影原先顶层就是 `UNION ALL`、两支各判一次作用域。PostgreSQL 展平这种视图，把调用方的筛选条件推进两支、排在作用域判定之前，`security_barrier` 不起作用：没有作用域的登录用户用以反斜杠结尾的 `LIKE` 模式探测，前缀对上看不到的行就报 `22025`，没对上是零行，内容可以逐段猜出来（不会直接返回行）。现在两表在子查询里合并、作用域在外层判定一次；列、类型与授权不变，`CREATE OR REPLACE VIEW` 直接替换旧视图，按键列与序号列筛选照样走两张表的索引。`audit-projection.spec.ts`（PGlite）核对探测、授权读者、索引与旧视图替换，`test-postgres` 两组参数各加一条探测检查。用过投影部分的库要重新生成并执行 SQL（README「审计归档」）；仓库里没有投影部分的生成物（Admin 只取归档部分，它自己的 `admin_audit_events` 是手写的，另行修复）。
 
 ## 技术笔记
 

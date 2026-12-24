@@ -608,6 +608,30 @@ async function auditArchive(set, owner, client, connection) {
       expectedTwo > 2000,
     JSON.stringify(visible.rows)
   );
+  // 调用方的筛选不能先于作用域判定求值：分区 1 的热表与归档表各放一条带邮箱的事件，zoe 看不到；以反斜杠结尾的 LIKE 模式只在前缀对上时
+  // 报 22025，条件先求值的话，命中与没命中就分得出来
+  const secret = `${keys1}, 'actor', 'act', '{"email": "secret@v.example"}'`;
+  const eventColumns = `${cols.join(', ')}, actor_id, action, details, ${key}`;
+  await owner.query(`INSERT INTO ${hot} (${eventColumns}) VALUES (${secret}, 'secret-hot')`);
+  await owner.query(
+    `INSERT INTO ${archive} (${eventColumns}, ${created}, ${seq}) VALUES (${secret}, 'secret-cold', now(), 1000000)`
+  );
+  const probe = (uid, pattern) =>
+    asUser(client, uid, db =>
+      db.query(`SELECT ${key} FROM ${projection} WHERE details->>'email' LIKE $1 ORDER BY ${key}`, [pattern])
+    ).then(
+      result => result.rows.map(row => row[key]).join(),
+      error => error.code
+    );
+  const hit = await probe(users.zoe.id, 'secret@v\\');
+  const miss = await probe(users.zoe.id, 'secret@x\\');
+  const own = await probe(users.alice.id, 'secret@v%');
+  check(
+    set,
+    'AC#2 合并只读投影：看不到的行不能用会报错的筛选条件探测，命中与没命中都是零行；有权限的读者照常筛选',
+    hit === '' && miss === '' && own === 'secret-cold,secret-hot',
+    `${hit || '零行'}/${miss || '零行'}/${own}`
+  );
   const direct = await failure(asUser(client, users.zoe.id, db => db.query(`SELECT count(*) FROM ${archive}`)));
   check(set, 'AC#2 客户端不能直接读归档表', direct?.code === '42501');
   // pg_cron 调度脚本：可安装，重复安装只留一个作业
