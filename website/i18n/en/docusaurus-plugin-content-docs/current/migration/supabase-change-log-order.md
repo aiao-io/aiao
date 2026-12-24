@@ -44,4 +44,4 @@ From writing the first log entry until commit, log-writing transactions queue:
 
 ## Changes already missed before the upgrade
 
-The trigger only guarantees no further misses; already-missed changes are not backfilled automatically: the client's cursor has already passed them. When you suspect a client has missed changes, first confirm its local changes are all pushed, then delete its local database and re-sync from scratch.
+The trigger only guarantees no further misses; already-missed changes are not backfilled automatically: the client's cursor has already passed them. When you suspect a client has missed changes, first confirm its local changes are all pushed, then delete its local database and re-sync from scratch. In 0.0.31 and earlier, reload the page after deleting the database and before connecting again; later versions can reconnect in the same page. If your app sets its own `clientId`, change it to an unused one before reconnecting; see [clientId conflicts](../adapters/supabase.md#clientid-conflicts).

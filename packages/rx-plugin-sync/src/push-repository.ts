@@ -770,7 +770,8 @@ async function pushCyclePlans(
     batchSize
   );
 
-  const remoteAdapter = planned[0].plan!.remoteAdapter;
+  const plans = planned.map(node => node.plan!);
+  const { remoteAdapter } = plans[0];
   const deferredNeeded = batches.flatMap(batch => batch.deferredForeignKeys);
   if (deferredNeeded.length > 0 && !remoteAdapter.supportsDeferredForeignKeys) {
     const detail = `needs ${[...new Set(deferredNeeded.map(key => `${key.namespace}.${key.entity}.${key.property}`))].join(', ')}`;
@@ -785,7 +786,7 @@ async function pushCyclePlans(
     try {
       assertSyncOnMainCheckout(sm.rx.worktreeTableSet, 'pushRepository');
       const options = batch.deferredForeignKeys.length > 0 ? { deferredForeignKeys: batch.deferredForeignKeys } : {};
-      const classified = await mergePushBatch(sm, remoteAdapter, batch.branchId, entries, options);
+      const classified = await mergePushBatch(sm, plans, batch.branchId, entries, options);
       distributeCycleReceipts(entries, owners, classified);
     } catch (error) {
       const normalized = error instanceof Error ? error : new Error(String(error));
@@ -1138,14 +1139,34 @@ function assertMergedOnBackend(sm: SyncManager, result: RemoteMergeResult, expec
   sm.confirmRemoteBackend(expected);
 }
 
+/**
+ * 发送之前核对客户端编号还是规划时的那个
+ *
+ * @remarks
+ * 远端按「客户端编号 + 本机变更编号」去重。规划之后本地库重新连过时编号已经换新（`AiaoRx.connect()`），
+ * 计划里却还是上一次连接读出来的变更编号：配着新编号发出去，会占掉新库还没写出来的变更编号。
+ *
+ * @throws AiaoRxError 编号换了：这一轮停下，库还在的话没推完的变更下一轮重新规划
+ */
+function assertPlannedClientId(sm: SyncManager, plans: readonly RepositoryPushPlan[]): void {
+  if (plans.every(plan => plan.clientId === sm.rx.context.clientId)) return;
+  throw new AiaoRxError('Push stopped: the client id changed after the local changes were read; push again.');
+}
+
+/**
+ * 把一批条目发给远端，并把回执按条目分类
+ *
+ * @param plans - 这一批条目所属的计划；同一轮规划，远端适配器是同一个
+ */
 async function mergePushBatch(
   sm: SyncManager,
-  remoteAdapter: AiaoRxAdapterRemoteBase,
+  plans: readonly RepositoryPushPlan[],
   branchId: string,
   entries: CompactedPushEntry[],
   options?: RemoteMergeOptions,
   reconcile?: RemoteMergeOptions['reconcile']
 ): Promise<ClassifiedPushBatch> {
+  const { remoteAdapter } = plans[0];
   const batch = createCompactedPushBatch(entries);
   // 适配器能在写入事务里核对远端身份时（US-245），每一批都带上本地同步记录绑定的那个
   const expectedBackendId = remoteAdapter.supportsExpectedBackendId ? (sm.remoteBackendId ?? undefined) : undefined;
@@ -1161,6 +1182,7 @@ async function mergePushBatch(
     expectedBackendId === undefined ? options
     : withRead ? { ...options, expectedBackendId, reconcile }
     : { ...options, expectedBackendId };
+  assertPlannedClientId(sm, plans);
   // 只有环内的批与写入核对才带第四个参数（US-038、US-245），其余调用与从前逐字相同
   const mergeResult =
     mergeOptions ?
@@ -1204,6 +1226,8 @@ async function mergePushBatch(
  * @internal
  */
 interface RepositoryPushPlan {
+  /** 读本地变更之前的客户端编号；发送之前据此识别本地库重新连过，见 {@link assertPlannedClientId} */
+  readonly clientId: string | undefined;
   readonly invalidateHistory: () => void;
   readonly repository: RepositoryIdentifier;
   readonly entityType: EntityType;
@@ -1246,6 +1270,8 @@ async function planRepositoryPush(
   inFlight: PushInFlightSession
 ): Promise<RepositoryPushPlan | { emptyResult: PushRepositoryResult }> {
   const rx = sm.rx;
+  // 先于本地适配器与变更读取：两者之间若重新连过，发送时编号对不上，宁可多拒一轮也不错配
+  const { clientId } = rx.context;
 
   // 验证远端适配器
   const remoteAdapterName = rx.config.sync?.remote?.adapter;
@@ -1369,6 +1395,7 @@ async function planRepositoryPush(
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
 
   return {
+    clientId,
     invalidateHistory: sm.history.captureUndoHistory(branch.id),
     repository: { namespace, entity },
     entityType: EntityType,
@@ -1418,7 +1445,7 @@ async function pushPlanEntries(
       assertSyncOnMainCheckout(sm.rx.worktreeTableSet, 'pushRepository');
       // 条件推送（US-247）：只有第一批带条件；每一批都带回读取，留下的是最后一批写完之后的那一段
       const read = reconcile && { ...reconcile, conditional: reconcile.conditional === true && index === 0 };
-      const classified = await mergePushBatch(sm, plan.remoteAdapter, branchId, batchEntries, undefined, read);
+      const classified = await mergePushBatch(sm, [plan], branchId, batchEntries, undefined, read);
       if (classified.conflict) {
         plan.conflict = true;
         return;

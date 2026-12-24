@@ -612,6 +612,8 @@ if (result.status === 'blocked') showBlocked(result.database); // 有标签页�
 - **各标签页先放开连接**：平台经广播请连着这些库的实例断开，等每个库都没有上下文开着（Web Locks 独占）才删；
   有实例不肯放开（`AiaoRxOptions.onStorageReleaseRequest` 返回 `false`，例如还有未保存的输入）或到时还开着，返回 `blocked` 并说明是哪个库，一个都不删。
 - **平台不自动清理**：身份锁定、没有待推送内容都不触发移除；共享设备退出即清理由应用决定是否调用。
+- **移除后可以在同一页直接重新连接**：应用自己指定了 `clientId` 的，先把 `rx.context.clientId` 改成一个没用过的值，
+  原因见 [clientId 冲突](../adapters/supabase.md#clientid-冲突)。
 - 单个库的存储用本地适配器的 `dropStorage()` / `canDropStorage()` 删，它们是受支持的移除入口。
   「此设备上的数据」页面还可以按库读占用（`storageUsage()`，没连着时也能读、不建库）、不建库判断库在不在与有没有数据（`inspectStorage()`）；
   方法缺席即后端不支持，不拿站点估算或「连接一次」顶替。
