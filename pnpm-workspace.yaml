@@ -49,6 +49,7 @@ overrides:
   '@codemirror/state': ^6.7.6
   '@codecov/bundler-plugin-core>zod': 4.6.6
   '@codemirror/view': 6.44.3
+  'app-builder-lib>semver': ^7.8.6
   'app-builder-lib>tar': 8.1.8
   '@jimp/core>mkdirp': ^0.5.6
   '@jimp/core>phin': ^3.7.1
@@ -70,19 +71,26 @@ overrides:
   brace-expansion@5: ^5.0.12
   cacheable-request@2>http-cache-semantics: ^4.2.0
   compression@1: ^1.8.2
+  # domutils 不能照此覆盖到 4.x：它不再导出 isTag，cheerio 与 css-select 4 / 5 一查询就报错。
+  css-what@6: ^8.1.0
   dev-rx-miniprogram>react: ^18.3.1
   dev-rx-miniprogram>react-dom: ^18.3.1
   dompurify@3: ^3.4.16
   fast-uri@3: ^3.1.8
   follow-redirects: ^1.16.2
   geojson-flatten>minimist: ^1.2.8
+  glob@13: ^14.0.9
   handlebars@4: ^4.7.10
   image-size@2: ^2.0.3
   joi@17: ^17.13.8
   js-yaml@4: ^4.3.2
   katex@0.16: 0.18.11
+  # package-json 7 是最后一个 CommonJS 版本，got 随之从 9 升到 11
+  latest-version@5>package-json: ^7.0.0
   lodash-es: ^4.18.1
+  minimatch@11: ^11.0.13
   postcss-selector-parser@6: ^7.1.6
+  postman-collection>semver: ^7.8.6
   postman-collection>uuid: ^11.1.1
   query-string>decode-uri-component: 0.5.1
   proxy-addr@2: ^2.0.8
@@ -102,6 +110,7 @@ overrides:
   undici@7: ^7.29.1
   vitest: 4.1.11
   vue: ^3.5.47
+  websocket-driver: ^0.8.3
   yaml@1: ^1.10.3
 patchedDependencies:
   '@easyops-cn/docusaurus-search-local@0.55.3': patches/@easyops-cn__docusaurus-search-local@0.55.3.patch
