@@ -7,7 +7,7 @@ import { AiaoRx, Entity, EntityBase, NetworkOfflineError, PropertyType, SyncType
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginQueryCache } from '@aiao/rx-plugin-querycache';
 import { aiaoRxPluginSync, countQueryCacheOutbox, flushQueryCacheOutbox } from '@aiao/rx-plugin-sync';
-import { firstValueFrom, of, throwError, type Observable } from 'rxjs';
+import { concat, defer, firstValueFrom, ignoreElements, of, throwError, type Observable } from 'rxjs';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../../AiaoRxAdapterPGlite.js';
 import { pgliteIdbDatabaseName } from '../../backup/pglite-restore-fs.js';
@@ -169,6 +169,36 @@ describe('QueryCache 离线重放的本地记账写不进 IndexedDB', () => {
     await expect(db.flush()).resolves.toMatchObject({ originalCount: 0, conflicts: [], failures: [] });
     expect(db.remote.created).toEqual([db.draftId]);
     await expect(db.pending()).resolves.toBe(0);
+  });
+
+  it('水位线落盘后另一笔写入先把存储写满：修缓存与退回都被拒绝，冲突照样交回', async () => {
+    const db = await offlineEdits();
+    const upsertMany = db.adapter.upsertMany.bind(db.adapter);
+    let quota: ReturnType<typeof exhaustQuota> | undefined;
+    const otherWrite = async () => {
+      quota = db.exhaust();
+      const writing = db.adapter.internalQuery('UPDATE "rx"."rx_branch" SET "updatedAt" = now()');
+      await expect(writing).rejects.toMatchObject({ code: 'DURABILITY_LOST' });
+    };
+    vi.spyOn(db.adapter, 'upsertMany').mockImplementationOnce((entity, rows) =>
+      concat(defer(otherWrite).pipe(ignoreElements()), upsertMany(entity, rows))
+    );
+
+    const stuck = await db.flush();
+
+    expect(stuck).toMatchObject({ replayed: 1, discarded: 1, conflicts: [db.seededId] });
+    expect(stuck.failures).toEqual([{ entityId: null, error: expect.any(AggregateError) }]);
+    expect(stuck.failures[0].error).toMatchObject({
+      errors: [{ code: 'STORAGE_NOT_WRITABLE' }, { code: 'STORAGE_NOT_WRITABLE' }]
+    });
+    await expect(db.watermark()).resolves.toMatchObject({ lastPushedChangeId: stuck.watermark });
+    quota?.restore();
+    // 水位线过去了：不重发，也不会再判一次，冲突只有上一轮那一次机会
+    await expect(db.flush()).resolves.toMatchObject({ originalCount: 0, conflicts: [], failures: [] });
+    expect(db.remote.created).toEqual([db.draftId]);
+    expect((await db.labels()).get(db.seededId)).toBe('offline');
+    await firstValueFrom(db.repository.find(everything));
+    await vi.waitFor(async () => expect((await db.labels()).get(db.seededId)).toBe('remote-winner'));
   });
 
   it('修缓存那一笔没有提交：水位线退回原值，再跑一轮重新判负并修好', async () => {

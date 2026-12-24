@@ -530,7 +530,8 @@ describe('flushQueryCacheOutbox', () => {
       expect(ctx.syncRepo.update.mock.calls[1][1]).toMatchObject({ lastPushedChangeId: null, lastPushedAt: null });
     });
 
-    it('修复没有提交，水位线也退不回去：两个错误都带上', async () => {
+    // 水位线停在推进后的位置，这一轮的冲突以后再也判不出来：抛出去，用户就永远不知道自己的改动被远端盖掉了
+    it('修复没有提交，水位线也退不回去：冲突与计数照样交回，两个错误都在 failures 里', async () => {
       const ctx = discardedOnly({ lastPushedChangeId: null });
       const [failed, stuck] = [new Error('disk I/O error'), refused()];
       ctx.localAdapter.upsertMany.mockReturnValueOnce(throwError(() => failed));
@@ -538,10 +539,30 @@ describe('flushQueryCacheOutbox', () => {
         .mockImplementationOnce(async (row, patch) => Object.assign(row, patch))
         .mockRejectedValueOnce(stuck);
 
+      const result = await flush(ctx);
+
+      expect(result).toMatchObject({ replayed: 0, discarded: 1, conflicts: ['r2'], watermark: 1 });
+      expect(result.failures).toEqual([{ entityId: null, error: expect.any(AggregateError) }]);
+      expect(result.failures[0].error).toMatchObject({ errors: [failed, stuck], cause: failed });
+    });
+
+    // 退回已经提交，下一轮会重判：这时交回冲突，同一个冲突就报了两次
+    it('修复没有提交，退回那一笔没落盘：两个错误一起抛出，下一轮重新判负并修好', async () => {
+      const ctx = discardedOnly({ lastPushedChangeId: null });
+      const [failed, unsaved] = [new Error('disk I/O error'), lost()];
+      ctx.localAdapter.upsertMany.mockReturnValueOnce(throwError(() => failed));
+      ctx.syncRepo.update
+        .mockImplementationOnce(async (row, patch) => Object.assign(row, patch))
+        .mockImplementationOnce(async (row, patch) => {
+          Object.assign(row, patch);
+          throw unsaved;
+        });
+
       const error = await flush(ctx).catch((reason: unknown) => reason);
 
       expect(error).toBeInstanceOf(AggregateError);
-      expect(error).toMatchObject({ errors: [failed, stuck], cause: failed });
+      expect(error).toMatchObject({ errors: [failed, unsaved], cause: failed });
+      await expect(flush(ctx)).resolves.toMatchObject({ conflicts: ['r2'], failures: [], watermark: 1 });
     });
 
     it('水位线被拒绝：没有提交，错误原样抛出，本地缓存不动', async () => {

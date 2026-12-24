@@ -84,7 +84,7 @@ interface OutboxLocalAdapter extends Pick<AiaoRxAdapterLocalBase, 'assertStorage
  * 失败的行留在队列里等下一轮，成功的行照常推进水位线。
  */
 export interface QueryCacheOutboxFailure {
-  /** 失败的实体 id；整批性失败（例如元数据探测失败、本地的记账没写进持久存储）时为 `null` */
+  /** 失败的实体 id；整批性失败（例如元数据探测失败、重放之后的本地写没做成）时为 `null` */
   entityId: string | null;
   /** 失败原因，原样透传，不包装 */
   error: Error;
@@ -125,8 +125,12 @@ export interface QueryCacheOutboxResult {
    * 本轮的失败。
    *
    * @remarks
-   * 重放失败时水位线只推到最早一条没结算的变更之前。`DURABILITY_LOST` 例外：该重放的都重放了，
-   * 是本地的记账提交了、没写进持久存储，不要再推一次。
+   * 重放失败时水位线只推到最早一条没结算的变更之前。`entityId` 为 `null` 的另有两种，出在重放之后的本地写上，
+   * 这时 `watermark` 不为 `null`，水位线已经推进，之前的变更不要再推一次：
+   *
+   * - `DURABILITY_LOST`：本地写提交了，没写进持久存储；
+   * - `AggregateError`：判负的行没能在本地缓存里换成远端的内容，水位线也退不回去，两个错误都在里面。
+   *   本地缓存可能还是旧的；`conflicts` 里的行不会再判一遍，只在这一次交回。
    */
   failures: QueryCacheOutboxFailure[];
   /** 整轮被跳过时的原因（例如同步开关被关掉） */
@@ -238,9 +242,11 @@ const inflight = new WeakMap<AiaoRx, Map<string, Promise<QueryCacheOutboxResult>
  * 「本地变更对应的远端 changelog 行」，REST 路径根本没有这个 id，写进去会让
  * `pull-conflict-utils` 与待推计数读到一个不存在的引用。
  *
- * **重放完有两笔本地写：先推水位线，再修判负行的本地缓存**。已提交、没写进持久存储（`DURABILITY_LOST`）时不抛出，
- * 列进 `failures`，计数与冲突照样交回。水位线没有提交，或缓存没有提交、水位线随之退回时，错误原样抛出，
- * 下一轮重新判定；退也退不回去时抛 `AggregateError`，两个错误都在里面。
+ * **重放完有两笔本地写：先推水位线，再修判负行的本地缓存**。做不成时看水位线停在哪里：
+ *
+ * - 没有推进，或者缓存没有提交、水位线随之退回：错误抛出，下一轮重新判定；
+ * - 已经推进、退不回去，或者提交了、没写进持久存储（`DURABILITY_LOST`）：不抛出，列进
+ *   {@link QueryCacheOutboxResult.failures}，计数与冲突照样交回。这些行不会再判一遍，抛出去冲突就再也没人知道了。
  *
  * @example
  * ```ts
@@ -396,14 +402,14 @@ async function runOutboxFlush(
     advancing.then(() => void (landed = true)),
     repair
   ).catch(async (error: unknown) => {
-    // 已经提交的不会再判一遍：抛出去，判负的那些就再也没人知道了
-    if (isDurabilityLostError(error)) {
-      run.failures.push({ entityId: null, error: error as Error });
-      return;
-    }
     // 水位线过去了、修复却没有提交：退回去，下一轮重新判定
-    if (landed) await restoreWatermark(repoSyncRepo, repoSync, previous, error);
-    throw error;
+    const settled =
+      isDurabilityLostError(error) ? (error as Error)
+      : landed ? await restoreWatermark(repoSyncRepo, repoSync, previous, error)
+      : undefined;
+    if (!settled) throw error;
+    // 水位线停在推进后的位置，这些行不会再判一遍：抛出去，判负的那些就再也没人知道了
+    run.failures.push({ entityId: null, error: settled });
   });
   return { ...toResult(run), watermark };
 }
@@ -413,25 +419,28 @@ async function runOutboxFlush(
  *
  * @param previous - 推进之前的水位线与推送时间
  * @param cause - 修复的错误
- * @throws AggregateError 退回也失败：两个错误都带上，`cause` 是修复的错误。退回没有提交时水位线停在推进后的位置，
- *   判负的行不会再判一遍，只看得到其中一个错误就查不出缓存为什么一直是旧的
+ * @returns 退回了是 `undefined`；没有提交、水位线停在推进后的位置时，是带着两个错误的 `AggregateError`，
+ *   `cause` 是修复的错误：只看得到其中一个，就查不出缓存为什么一直是旧的
+ * @throws AggregateError 退回提交了、没写进持久存储：同样带着两个错误，但下一轮会重新判定，由调用方照抛
  */
 async function restoreWatermark(
   repoSyncRepo: IRepository<typeof AiaoRxSync>,
   repoSync: AiaoRxSync,
   previous: Pick<AiaoRxSync, 'lastPushedChangeId' | 'lastPushedAt'>,
   cause: unknown
-): Promise<void> {
+): Promise<AggregateError | undefined> {
   const failure = await repoSyncRepo.update(repoSync, { ...previous, updatedAt: new Date() }).then(
     () => undefined,
     (error: unknown) => ({ error })
   );
-  if (!failure) return;
-  throw new AggregateError(
+  if (!failure) return undefined;
+  const both = new AggregateError(
     [cause, failure.error],
     'flushQueryCacheOutbox: restoring the watermark failed after the local cache repair failed',
     { cause }
   );
+  if (isDurabilityLostError(failure.error)) throw both;
+  return both;
 }
 
 /**
