@@ -5,7 +5,7 @@ status: Backlog
 priority: Low
 epic: epic-010-model-driven-admin-framework
 created: 2026-10-19
-updated: 2026-11-16
+updated: 2026-12-24
 tags: [domain, admin-framework, docs, consumer-example]
 candidate_acs: [1, 3]
 ---
@@ -58,12 +58,12 @@ candidate_acs: [1, 3]
 ## 技术笔记
 
 本故事是 [admin-framework 候选分析](../../domain-research/admin-framework.md) 首版边界第 5 条的落点，
-也是成功信号（具名试用者独立完成录入 / 编辑 / 筛选 / 重开 / 备份 / 恢复）的接入验收落点。
+也是成功信号（具名试用者独立完成录入 / 编辑 / 筛选 / 重开）的接入验收落点。
+候选分析的成功信号还写了备份与恢复；Admin 的 [D-29](../../../rx-admin-template/requirements/decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 3 项之后模板不再提供备份与恢复页，本故事不验收这两步。
 
 应用载体是 [React Admin 模板](../../../rx-admin-template/apps/react/README.md)，当前在本仓库孵化，
 应用配置与业务扩展由 [ADMIN 应用故事](../../../rx-admin-template/requirements/README.md) 管理。
-`createWorkbenchDatabase`（随 ADMIN-US-267 删除） 使用 sqlite-wasm
-主线程 IndexedDB，固定该组合以支持全文搜索与备份恢复。
+工作台副本使用 sqlite-wasm 主线程 IndexedDB（[team-database.ts](../../../rx-admin-template/apps/react/src/app/rx/team-database.ts)），固定该组合以支持全文搜索。
 
 仓库内构建与 e2e 只证明 workspace 接线及默认资产闭环。[成本记录](../../../website/docs/entity-model/admin-workbench-cost.md)
 列出当前模板源码基线、依赖与样式入口；实际业务新增代码与接入用时尚未测量，AC#2 保留待验。
@@ -78,7 +78,7 @@ candidate_acs: [1, 3]
 ## 实现文件
 
 - `rx-admin-template/apps/react/` — 应用模板与默认资产场景，当前通过 workspace 接线孵化
-- `rx-admin-template/apps/react-e2e/` — 模板的本地浏览器闭环，不替代仓外安装验收
+- `rx-admin-template/apps/fullstack-e2e/` — 模板的浏览器闭环（用例在 `rx-admin-template/packages/collaboration/e2e/`），不替代仓外安装验收
 - `website/docs/entity-model/admin-workbench-cost.md` — 模板代码基线、依赖、样式与待验成本项
 
 ## References
