@@ -119,19 +119,22 @@ async function cacheAssets(cache, urls, signal) {
 }
 /** 文档引用的模块脚本与样式表，只取归本外壳缓存的；地址按文档的 `<base href>` 解析，注释掉的不算。 */
 const references = html => {
-  const text = html.replace(/<!--[\s\S]*?-->/g, '');
-  const base = new URL(/<base\b[^>]*?\shref=["']?([^"'\s>]+)/i.exec(text)?.[1] ?? '', shell);
-  const addresses = (tags, kind, address) =>
-    [...text.matchAll(tags)]
-      .filter(([tag]) => kind.test(tag))
-      .map(([tag]) => address.exec(tag)?.[1])
-      .filter(Boolean)
+  // 注释整段匹配掉，里面的标签就不会再单独匹配到
+  const tags = [...html.matchAll(/<!--[\s\S]*?--!?>|<(?:base|script|link)\b[^>]*>/gi)].map(([tag]) => tag);
+  const values = (kind, address) =>
+    tags
+      .filter(tag => kind.test(tag))
+      .map(tag => address.exec(tag)?.[1])
+      .filter(Boolean);
+  const base = new URL(values(/^<base\b/i, /\shref=["']?([^"'\s>]+)/i)[0] ?? '', shell);
+  const addresses = (kind, address) =>
+    values(kind, address)
       .map(value => new URL(value, base))
       .filter(asset)
       .map(url => url.href);
   return {
-    scripts: addresses(/<script\b[^>]*>/gi, /\stype=["']?module\b/i, /\ssrc=["']?([^"'\s>]+)/i),
-    styles: addresses(/<link\b[^>]*>/gi, /\srel=["']?stylesheet\b/i, /\shref=["']?([^"'\s>]+)/i)
+    scripts: addresses(/^<script\b.*\stype=["']?module\b/is, /\ssrc=["']?([^"'\s>]+)/i),
+    styles: addresses(/^<link\b.*\srel=["']?stylesheet\b/is, /\shref=["']?([^"'\s>]+)/i)
   };
 };
 /** 这些地址里还不在这一代的。 */
