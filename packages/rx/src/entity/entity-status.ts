@@ -28,6 +28,16 @@ interface UpdateSnapshot {
   baseline: ReadonlyMap<string, unknown>;
 }
 
+/** 最近一次「改了可见值、指纹没变」的序号，全部实体共用，只用来比先后。 */
+let lastSilentChange = 0;
+
+/**
+ * 当前的静默改动序号。
+ *
+ * @returns 此刻为止最近一次静默改动的序号；查询在推送时记下它，之后交给 {@link EntityStatus.hasSilentChange}
+ */
+export const silentChangeSeq = (): number => lastSilentChange;
+
 /**
  * 实体状态管理器
  *
@@ -109,8 +119,11 @@ export class EntityStatus<T extends EntityType> implements IEntityStatus<T> {
    * {@link replace} 与 {@link mergeExternal} 同时是查询回填的路径，不推进修订号；`updatedAt` 也没变时，
    * 这次改动在指纹上看不出来。描述它的外部事件可能后到，那时实例已经是新值，和事件负载比不出差异。
    * 先记在这里，事件到了由 {@link hasSilentChange} 认出来；没有事件描述的改动（SQL 派生列）一直不推送。
+   *
+   * 值是改动发生时的序号（{@link silentChangeSeq}）。实例由多个查询共享，改动之后才推送过的查询已经把新值
+   * 送了出去，只有更早推送的那些还欠一次，所以要能和各查询自己的推送时刻比先后。
    */
-  readonly #silent_keys = new Set<string>();
+  readonly #silent_keys = new Map<string, number>();
 
   /**
    * 标识实体是否存在于远程数据库
@@ -786,17 +799,21 @@ export class EntityStatus<T extends EntityType> implements IEntityStatus<T> {
   }
 
   /**
-   * 外部事件负载描述的改动，是否早已被查询回填写进实例、却还没有体现在 {@link fingerprint} 上。
+   * 外部事件负载描述的改动，是否在给定时刻之后已被回填写进实例、却没有体现在 {@link fingerprint} 上。
    *
    * @param payload - 外部事件负载（增量字段）
-   * @returns 负载里有这样的字段时为 `true`；调用方据此补一次 {@link markContentChanged}
+   * @param since - 查询上次推送时的 {@link silentChangeSeq}
+   * @returns 负载里有这样的字段时为 `true`：那次推送送出去的还是旧值
    *
    * @remarks
    * 事件异步分批合并，描述的那次写入可能先被另一个查询读到：回填原地改了共享实例，事件到时实例已是新值。
    * 只比「实例与负载是否不同」会判成没变，活查询订阅者就停在旧值上。
+   *
+   * 必须带上 `since`：保存时的写入回执也走同一条路（把没赋值的列补成库里的值），随后查询推送的已经是补全后的值，
+   * 不分先后就会让迟到的 CREATE 事件把同一份结果再推一次。
    */
-  hasSilentChange(payload: object): boolean {
-    return Object.keys(payload).some(key => this.#silent_keys.has(key));
+  hasSilentChange(payload: object, since: number): boolean {
+    return Object.keys(payload).some(key => (this.#silent_keys.get(key) ?? 0) > since);
   }
 
   /**
@@ -816,7 +833,8 @@ export class EntityStatus<T extends EntityType> implements IEntityStatus<T> {
       return;
     }
     for (const key of Object.keys(incoming)) {
-      if (!protectedKeys?.has(key) && !isEqual(target[key], incoming[key])) this.#silent_keys.add(key);
+      if (!protectedKeys?.has(key) && !isEqual(target[key], incoming[key]))
+        this.#silent_keys.set(key, ++lastSilentChange);
     }
   }
 

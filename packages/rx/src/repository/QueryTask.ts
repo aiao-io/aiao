@@ -11,10 +11,12 @@ import {
   tap
 } from 'rxjs';
 import { AiaoRx } from '../AiaoRx.js';
+import { silentChangeSeq } from '../entity/entity-status.js';
 import type { EntityStaticType, EntityType } from '../entity/entity.interface.js';
 import query_entity_type_dependencies from '../query/entity_type_dependencies.js';
 import { isRule, isRuleGroup } from '../query/query-matching.utils.js';
 import type { AiaoRxEntityLocalEventData } from '../rx-events.js';
+import { getEntityStatus } from '../rx-utils.js';
 import { Fingerprint } from './fingerprint.utils.js';
 import type { RuleGroup } from './query.interface.js';
 import { QueryOptions } from './QueryManager.interface.js';
@@ -145,6 +147,18 @@ export class QueryTask<T extends EntityType, RT = unknown> {
    */
   #result_fingerprint: Fingerprint[] = [];
 
+  /** 上次推送时的静默改动序号：此后才被悄悄改过的字段，订阅者还没有收到。 */
+  #pushed_seq = 0;
+
+  /**
+   * 事件描述的改动已经在当前结果的实例上、订阅者却还没收到。
+   *
+   * @remarks
+   * 指纹取自共享实例，这种改动在指纹上看不出来（见 `EntityStatus.hasSilentChange`），下一次结果即使指纹相同也要推送。
+   * 记在任务上而不推进实例的修订号：同一个实例可能同时在别的查询里，那些查询推送过新值，不该跟着再推一次。
+   */
+  #result_outdated = false;
+
   #local_result_version = 0;
 
   private readonly runner: () => Observable<RT>;
@@ -265,7 +279,11 @@ export class QueryTask<T extends EntityType, RT = unknown> {
     this.entityType = opt.entityType;
     this.rx = opt.rx;
     this.depEntityTypeMap = opt.depEntityTypeMap;
-    this.serialize = opt.serialize;
+    this.serialize = data => {
+      const entity = opt.serialize(data);
+      this.#note_silent_change(entity, data);
+      return entity;
+    };
     this.onClean = opt.onClean;
     this.onError = opt.onError;
     this.getFingerprint = opt.getFingerprint;
@@ -414,6 +432,7 @@ export class QueryTask<T extends EntityType, RT = unknown> {
 
     if (
       !isFirstResult &&
+      !this.#result_outdated &&
       this.#result_fingerprint.length === fingerprint.length &&
       this.#result_fingerprint.every((v, i) => v === fingerprint[i])
     ) {
@@ -421,6 +440,8 @@ export class QueryTask<T extends EntityType, RT = unknown> {
       return;
     }
     this.#result_fingerprint = fingerprint;
+    this.#result_outdated = false;
+    this.#pushed_seq = silentChangeSeq();
     this.result = result;
     if (autoCache) {
       this.resultEntitySet.clear();
@@ -440,6 +461,20 @@ export class QueryTask<T extends EntityType, RT = unknown> {
     // 通知所有观察者
     this.#broadcast(observer => observer.next(result));
   };
+
+  /**
+   * 事件到达时，认出「当前结果里的实例早已是新值、上次推送的还是旧值」。
+   *
+   * @param entity - 事件还原出的实体
+   * @param data - 事件载荷
+   */
+  #note_silent_change(entity: InstanceType<T>, data: AiaoRxEntityLocalEventData<T>): void {
+    // 不在当前结果里的实体，进出结果本身就会改变指纹
+    if (!this.resultEntitySet.has(entity)) return;
+    // 按负载形态取值，与 `QueryManager` 还原实体时同一口径
+    const payload = { ...(data.patch ?? data.inversePatch) };
+    if (getEntityStatus(entity).hasSilentChange(payload, this.#pushed_seq)) this.#result_outdated = true;
+  }
 
   /**
    * 按分发开始那一刻的观察者快照逐个通知。
