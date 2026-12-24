@@ -302,31 +302,44 @@ export async function mainRecords(page: Page, fixture: StackKeys, workspace: Wor
 
 /**
  * 让授权来源的读取（`rx_caller_grants()`）返回 503，其余读取照常：用 CDP 的 Fetch 域拦截，Service Worker 发出的读取也拦得到。
+ *
+ * 每个停住的请求只回一条命令，回应都有人等：请求停住时被页面取消（刷新、跳转、中止）就没有东西可回，不算失败；其余失败由放开拦截的函数抛出。
  * @returns 放开拦截的函数
  */
 export async function failGrants(page: Page): Promise<() => Promise<void>> {
   const cdp: CDPSession = await page.context().newCDPSession(page);
   let failing = true;
+  const answers: Promise<void>[] = [];
+  const failures: Error[] = [];
+  const settle = (error: Error) => {
+    // 浏览器已经没有这个请求：每个请求只回一次，所以只会是页面取消了它
+    if (!error.message.includes('Invalid InterceptionId')) failures.push(error);
+  };
   cdp.on('Fetch.requestPaused', event => {
     // 已放开：Fetch.disable 会放行还停着的请求，此时再发命令只会报「Fetch domain is not enabled」
     if (!failing) return;
+    const { requestId } = event;
     const request = event.request as { method: string };
-    if (request.method === 'POST')
-      void cdp.send('Fetch.fulfillRequest', {
-        requestId: event.requestId,
-        responseCode: 503,
-        responseHeaders: [
-          { name: 'Content-Type', value: 'application/json' },
-          { name: 'Access-Control-Allow-Origin', value: '*' }
-        ],
-        body: Buffer.from(JSON.stringify({ message: 'Service Unavailable' })).toString('base64')
-      });
-    else void cdp.send('Fetch.continueRequest', { requestId: event.requestId });
+    const sent =
+      request.method === 'POST' ?
+        cdp.send('Fetch.fulfillRequest', {
+          requestId,
+          responseCode: 503,
+          responseHeaders: [
+            { name: 'Content-Type', value: 'application/json' },
+            { name: 'Access-Control-Allow-Origin', value: '*' }
+          ],
+          body: Buffer.from(JSON.stringify({ message: 'Service Unavailable' })).toString('base64')
+        })
+      : cdp.send('Fetch.continueRequest', { requestId });
+    answers.push(sent.then(() => undefined, settle));
   });
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/rest/v1/rpc/rx_caller_grants*' }] });
   return async () => {
     failing = false;
+    await Promise.all(answers);
     await cdp.send('Fetch.disable');
     await cdp.detach();
+    if (failures.length) throw new AggregateError(failures, 'Failed to answer intercepted grant reads');
   };
 }
