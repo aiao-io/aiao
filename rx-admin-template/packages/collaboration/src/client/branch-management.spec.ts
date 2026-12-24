@@ -92,8 +92,9 @@ function controllerWith(
       ledger.write(contextOf(context.taskId), value => ({ ...value!, archivedAt: archived ? 5 : undefined }))
     ),
     waitTurn: vi.fn(async (): Promise<void> => undefined),
-    removeLocal: vi.fn(async (context: { taskId: string }): Promise<void> => {
+    removeLocal: vi.fn(async (context: { taskId: string }): Promise<boolean> => {
       ledger.remove(contextOf(context.taskId));
+      return true;
     })
   };
   const branchOverview = vi.fn(async () => options.overview ?? new Map<string, BranchOverview>());
@@ -459,6 +460,45 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     expect(management.deletedBranches()).toEqual([]);
   });
 
+  it('AC#17：发现还有修改而留下的，修改另存走之后再清一次，不等刷新页面', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('f', { registered: true }), entry('other')],
+      tasks: [task('f', { deletedAt: 1 })],
+      current: 'other'
+    });
+    const record = (unpushed: number) =>
+      controller.tasks.ledger.write(contextOf('f'), value => ({ ...value!, unpushed }));
+    controller.tasks.removeLocal.mockImplementationOnce(async () => {
+      record(1);
+      return false;
+    });
+    await management.sweep();
+    expect(controller.changed).toHaveBeenCalledTimes(1);
+    await management.sweep();
+    expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(1);
+    record(0);
+    await management.sweep();
+    expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(2);
+    expect(management.deletedBranches()).toEqual([]);
+  });
+
+  it('连着切换几条分支的事做完之前不清：切走的那条还要切回来；做完（出错也一样）通知一次变化，补上这一次（ADMIN-US-234 AC#4）', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('f', { registered: true }), entry('other')],
+      tasks: [task('f', { deletedAt: 1 })],
+      current: 'other'
+    });
+    const failed = management.uninterrupted(async () => {
+      await management.sweep();
+      expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
+      throw new Error('disk full');
+    });
+    await expect(failed).rejects.toThrow('disk full');
+    expect(controller.changed).toHaveBeenCalledTimes(1);
+    await management.sweep();
+    expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(1);
+  });
+
   it('AC#17：别的原因清不掉时照常报告，这条不再反复试', async () => {
     const { management, controller } = controllerWith({
       entries: [entry('f', { registered: true }), entry('other')],
@@ -541,6 +581,20 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     expect(controller.switchBranch).toHaveBeenLastCalledWith(null);
     expect(controller.tasks.removeLocal).toHaveBeenCalledWith(contextOf('b'));
     await expect(management.attend('b', 'move')).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('AC#16：放弃修改时另一个标签页的自动清理正占着锁：等它结束；它已经清掉的不用再清，不把做成的放弃报成失败', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('g', { registered: true, unpushed: 1 })],
+      tasks: [task('g', { deletedAt: 1 })]
+    });
+    controller.tasks.removeLocal.mockRejectedValueOnce(new CollaborationError('running', '另一个标签页正在删除分支'));
+    controller.tasks.waitTurn.mockImplementationOnce(async () => {
+      controller.tasks.ledger.remove(contextOf('g'));
+    });
+    await management.attend('g', 'discard');
+    expect(controller.tasks.waitTurn).toHaveBeenCalledTimes(1);
+    expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(1);
   });
 
   it('副本已由更新的应用打开过：条目上的「放弃修改」拒绝，不是当前分支时也一样，本机副本留着（ADMIN-US-292 AC#8）', async () => {

@@ -123,6 +123,7 @@ export function installSpaceAccessFixture(granted: readonly Permission[]): SyncW
     cloudBehind: async () => null,
     // 重算 ↑N 读完时核对读数作不作数：夹具的位置不变
     stillAt: () => true,
+    recordUnpushed: () => undefined,
     changed: () => controller.dispatchEvent(new Event('change')),
     teamDatabase: () => ({
       // 可写打开的副本（ADMIN-US-246：与一致的数据模式比对相符，内核不重开）

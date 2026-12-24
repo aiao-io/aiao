@@ -2520,9 +2520,14 @@ export class CollaborationController extends EventTarget {
    * @param confirmExpired - 同 {@link CollaborationController.uploadVersions}
    * @returns `stale` 时捕获位已过期（期间别处保存过），没有存版本、没有上传，调用方重读清单、让用户重新确认——这时撤销边界没推进，
    * 推送段的 `end` 写明这一点，其他标签页不清撤销栈；否则 `pushed`。旧应用存成的版本推不上去时先放回工作树
-   * （{@link CollaborationController.reopenRefused}），接着照常推送：清单本来就把版本与工作树折在一起列，放回前后是同一份修改
+   * （{@link CollaborationController.reopenRefused}），接着照常推送：清单本来就把版本与工作树折在一起列，放回前后是同一份修改。放回之后
+   * 一项也不剩（过长的新记录又删掉了、改回了原来的内容）时是 `empty`：分支就停在云端头上，没有版本可传
    */
-  async pushConfirmed(message: string, captured: TreeStatus, confirmExpired = false): Promise<'pushed' | 'stale'> {
+  async pushConfirmed(
+    message: string,
+    captured: TreeStatus,
+    confirmExpired = false
+  ): Promise<'pushed' | 'stale' | 'empty'> {
     this.assertSaved();
     demand(this.task && this.workspace && this.user, 'missing', '先打开分支');
     const scope = { userId: this.user.id, ...pick(this.workspace) };
@@ -2530,6 +2535,7 @@ export class CollaborationController extends EventTarget {
     const reopened = await this.reopenRefused(this.task.context, { captured });
     if (reopened.kind === 'stale') return 'stale';
     const confirmed = reopened.kind === 'reopened' ? reopened.status : captured;
+    if (reopened.kind === 'reopened' && !confirmed.entryCount) return 'empty';
     return this.tasks.pushing(
       scope,
       async () => {

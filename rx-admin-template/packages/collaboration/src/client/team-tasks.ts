@@ -1,3 +1,4 @@
+import { AiaoRxUniqueViolationError } from '@aiao/rx';
 import { renewEntityWriteExpectations } from '@aiao/rx-model';
 import type { TeamSquashMerge } from '@aiao/rx-plugin-team';
 import {
@@ -40,6 +41,7 @@ import {
   pushedInserts,
   readCurrent,
   readMain,
+  repeatedRefusal,
   restoredChanges,
   type CarryEntry
 } from './carry.js';
@@ -59,6 +61,7 @@ import {
   mirrorChanges,
   mirrorUnitKey,
   moveForbiddenReason,
+  readCountedParts,
   type ImportRejection,
   type ImportTarget,
   type MirrorPackage
@@ -728,19 +731,21 @@ export class TeamTasks {
    * 删除这条分支在此设备上的副本（ADMIN-US-253 AC#4、AC#5、AC#17）：在独占段里删掉平台分支（连同它的工作树与变更，不可变的版本不删），
    * 再删本机记录。当前所在的分支不能删（`state`）。另存出的新分支还要用它的平台分支时（{@link removePlatformBranch}）平台分支留着，本机
    * 记录照样删掉：留着记录的话，再打开这条分支会停回那条平台分支上，放弃过的修改就回来了。
-   * @param options.unattended 不是用户点的（在别处删除之后的自动清理）：先看库里有没有没推送的修改（{@link TeamTasks.settleAway}），有就不删，把本机记录
-   *   里的条数改对，交给需要处理里的条目由用户另存或放弃。已放弃的（ADMIN-US-235）不看
+   * @param options.unattended 不是用户点的（在别处删除之后的自动清理）：先看库里有没有没推送的修改（{@link TeamTasks.settleAway}），有就不删，把条数记进
+   *   本机记录，交给需要处理里的条目由用户另存或放弃。已放弃的（ADMIN-US-235）不看
+   * @returns 删掉了没有；`unattended` 时发现还有修改而留下的为 false
    */
-  removeLocal(context: Context, options: { readonly unattended?: boolean } = {}): Promise<void> {
+  removeLocal(context: Context, options: { readonly unattended?: boolean } = {}): Promise<boolean> {
     return this.guarded(scopeOf(context), 'remove', async () => {
       const entry = this.entryOf(context);
       const database = this.databaseOf(context);
       demand((await database.currentBranch()) !== entry.branchId, 'state', '这是当前所在的分支：先切到别的分支');
       const unasked = options.unattended && entry.mergedMove?.state !== 'discarded';
-      if (unasked && (await this.settleAway(database, entry))) return;
+      if (unasked && (await this.settleAway(database, entry))) return false;
       const present = (await database.branchIds()).includes(entry.branchId);
       if (present) await removePlatformBranch(database, entry);
       this.ledger.remove(context);
+      return true;
     });
   }
   /**
@@ -1109,31 +1114,31 @@ export class TeamTasks {
     );
     if (kind !== 'refused') return { kind };
     const schema = await loadSchema();
-    const held: { kind: RefusedKind; entries: readonly CarryEntry[]; current: Records; status?: TreeStatus } = {
-      kind,
-      entries: [],
-      current: {}
-    };
+    // 写不写得回起点先在这里核对：独占段不论成败都清撤销栈，在那里面才拒绝，刚才的改名、新建就撤销不了了，而提示正是叫用户去改它们
+    const found = await this.exclusive(async () =>
+      reopening(this.databaseOf(context), this.entryOf(context), schema, options)
+    );
+    if (found.kind !== 'refused') return { kind: found.kind };
+    const held: { found: Reopening; status?: TreeStatus } = { found };
     const write: Landing = async (database, remoteHead) => {
-      const { entries, current } = held;
+      const { entries, current } = held.found;
       const main = await readMain(database, schema, entries, current);
       const changes = restoredChanges({ schema, entries, current, main });
-      await database.writeChanges(changes, writeOrder(schema));
+      await database.writeChanges(changes, writeOrder(schema)).catch((error: unknown) => {
+        if (!(error instanceof AiaoRxUniqueViolationError)) throw error;
+        throw new CollaborationError('limit', repeatedRefusal(schema, error));
+      });
       held.status = await database.tree.status();
       demand(held.status.entryCount === changes.length, 'internal', '没能把修改完整写到新分支');
       return remoteHead;
     };
     const view = await this.restart(context, write, async (database, entry) => {
-      // 等清单期间另一个标签页可能已经放回，或又保存过：再核对一次
-      held.kind = await refusedKind(database, entry, options);
-      if (held.kind !== 'refused') return false;
-      held.entries = await unconfirmedEntries(database, entry);
-      held.current = await readCurrent(database, schema, held.entries);
-      const refusal = handoverRefusal(schema, held.entries, held.current);
-      if (refusal) throw new CollaborationError('limit', refusal);
-      return true;
+      // 等锁期间另一个标签页可能已经放回，或又保存过：再核对一次
+      held.found = await reopening(database, entry, schema, options);
+      return held.found.kind === 'refused';
     });
-    return held.kind === 'refused' ? { kind: 'reopened', view, status: held.status! } : { kind: held.kind };
+    const outcome = held.found.kind;
+    return outcome === 'refused' ? { kind: 'reopened', view, status: held.status! } : { kind: outcome };
   }
   /**
    * 放弃这条分支的全部未推送修改（ADMIN-US-233 条目上的「放弃修改」）：工作树里的修改连同已存成、云端未确认的版本一起放弃。
@@ -2951,41 +2956,32 @@ export class TeamTasks {
     const position = await database.currentBranch();
     const entry = this.entriesOf(scope).find(item => item.branchId === position);
     if (!entry) return;
-    const { branchId, entries } = await database.tree.diff();
-    const exported = await database.tree.exportCommits({ afterCommitId: entry.remoteHead }).catch((error: unknown) => {
-      if (localCopyOf(error)) return null;
-      throw error;
-    });
-    if (branchId !== position || (exported && exported.branchId !== position)) return;
+    const { branchId, commits, entries } = await readCountedParts(database.tree, entry.remoteHead);
+    if (branchId !== position) return;
     const { context, remoteHead, uploads } = entry;
     this.record({
       context,
-      unpushed:
-        exported ? pendingAfter(exported.commits, remoteHead, entries) : Math.max(entry.unpushed, entries.length),
+      unpushed: commits ? pendingAfter(commits, remoteHead, entries) : Math.max(entry.unpushed, entries.length),
       saved:
-        exported ?
-          pendingAfter(exported.commits, uploads[0]?.head ?? remoteHead, entries)
+        commits ?
+          pendingAfter(commits, uploads[0]?.head ?? remoteHead, entries)
         : Math.max(entry.unpushedSaved ?? 0, entries.length)
     });
   }
   /**
-   * 不停在上面的一条分支，库里还有没有没推送的修改（自动清理之前核对，ADMIN-US-253 AC#17）：没提交的，或已存成版本、还没上传的；有就把条数记进
-   * 它的本机记录。工作树干净、头就是云端已确认的（或已另存出去的）那个时没有，从分支汇总里就看得出；看不出时切过去数，数完回到原来的位置。
-   * 要在独占段里调用。
+   * 不停在上面的一条分支，库里还有没有没推送的修改（自动清理之前核对，ADMIN-US-253 AC#17）：没提交的，或已存成版本、还没上传的；工作树干净、头
+   * 就是云端已确认的（或已另存出去的）那个时没有。有就把条数记进它的本机记录。
+   *
+   * @remarks
+   * 只看分支汇总，不切过去数：每切换一次，开着的表单（包括别的标签页的）就都存不进去了，而这次清理不是用户点的；版本图损坏的分支也切不过去。已存成
+   * 版本的有几条汇总里没有，所以记的是下限，至少 1 条；用户停到这条分支上时内核会重新数准。
    */
   private async settleAway(database: TeamDatabase, entry: TaskEntry): Promise<boolean> {
     const { context, branchId, remoteHead, forkArchive } = entry;
     const branch = await summaryOf(database, branchId);
     if (!branch || (!branch.entryCount && branch.headCommitId === (forkArchive?.head ?? remoteHead))) return false;
-    const position = await database.currentBranch();
-    try {
-      await database.switchBranch(branchId);
-      const unpushed = (await unconfirmedRows(database, entry)).length;
-      this.record({ context, unpushed });
-      return unpushed > 0;
-    } finally {
-      await returnTo(database, position);
-    }
+    this.record({ context, unpushed: Math.max(entry.unpushed, branch.entryCount, 1) });
+    return true;
   }
   /**
    * 只读的独占段（ADMIN-US-256 更新分支的第一段）：同 {@link TeamTasks.guarded} 占锁、起遮罩，但不清撤销会话——它不写分支、不写本机
@@ -3773,6 +3769,27 @@ async function refusedKind(database: TeamDatabase, entry: TaskEntry, options: Re
   if (!due.some(refusedVersion)) return 'none';
   const { captured } = options;
   return captured && !sameCapture(await database.tree.status(), captured) ? 'stale' : 'refused';
+}
+/** 有没有要放回的版本；有时连同要写回起点的修改（一条记录一项）与它们此刻的取值。 */
+interface Reopening {
+  readonly kind: RefusedKind;
+  readonly entries: readonly CarryEntry[];
+  readonly current: Records;
+}
+/** 核对要不要放回（{@link refusedKind}）并读出要写回的修改；写不回起点（{@link handoverRefusal}）时以 `limit` 拒绝。只读。 */
+async function reopening(
+  database: TeamDatabase,
+  entry: TaskEntry,
+  schema: SchemaManifest,
+  options: ReopenOptions
+): Promise<Reopening> {
+  const kind = await refusedKind(database, entry, options);
+  if (kind !== 'refused') return { kind, entries: [], current: {} };
+  const entries = await unconfirmedEntries(database, entry);
+  const current = await readCurrent(database, schema, entries);
+  const refusal = handoverRefusal(schema, entries, current);
+  if (refusal) throw new CollaborationError('limit', refusal);
+  return { kind, entries, current };
 }
 /** 两次读到的工作树是不是同一份：分支、激活次数、头与工作树的修订号都没变。 */
 const sameCapture = (now: TreeStatus, then: TreeStatus): boolean =>

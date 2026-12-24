@@ -1,8 +1,9 @@
+import { RelationKind, type AiaoRxUniqueViolationError } from '@aiao/rx';
 import type { WorkingTreeDiffEntry } from '@aiao/rx-plugin-working-tree';
 import { CollaborationError, demand, type DataRow, type Records, type SchemaManifest, type Value } from '../model.js';
 import { canonical, mergeRecords, rowAt } from '../records.js';
 import { schemaModel, systemFieldOf, uniqueKey, uniqueValue, type EntityModel, type SchemaModel } from '../schema.js';
-import { fieldText } from './labels.js';
+import { entityText, fieldText } from './labels.js';
 import { titleOf } from './records-view.js';
 import type { RecordChange, TeamDatabase } from './team-database.js';
 import { tx } from './translate.js';
@@ -129,6 +130,9 @@ export function restoredChanges(input: Omit<CarryInput, 'added'>): RecordChange[
  * 这组修改能不能写回它们的起点（ADMIN-US-229 AC#7）：一条记录让出的唯一取值（删除，或改成了别的）又被另一条记录用上时写不回去。平台一次写入
  * 先新增、再修改、后删除，唯一约束立即生效，中途就会撞；切回原分支时重放的次序也会撞，所以在离开原分支之前先判。
  *
+ * @remarks
+ * 只判单个字段的唯一。几个字段合起来唯一的索引不在数据模式清单里，要到写的时候才撞上，见 {@link repeatedRefusal}。
+ *
  * @param schema - 数据模式清单
  * @param entries - 要写回的修改（一条记录一项）
  * @param current - 它们此刻的取值，提示里写记录的标题
@@ -149,7 +153,7 @@ export function handoverRefusal(
         return value === undefined || value === null ? null : uniqueKey(name, field, value);
       };
       return entity.fields
-        .filter(field => field.descriptor.unique)
+        .filter(storedUnique)
         .map(field => ({ entity, id, field, before: keyIn(field, inversePatch), after: keyIn(field, patch) }));
     })
     .filter(use => use.before !== use.after);
@@ -162,6 +166,26 @@ export function handoverRefusal(
       v0: titleOf(taken.entity, taken.id, rowAt(current, taken.id)!),
       v1: tx(fieldText(schema, taken.entity.entity, taken.field.name))
     }
+  );
+}
+
+/** 这个字段在本机库里是不是唯一的：声明了唯一的，以及一对一关联——建表时一律给它建唯一索引，字段描述里不写 `unique`。 */
+function storedUnique({ descriptor }: EntityModel['fields'][number]): boolean {
+  if (descriptor.unique) return true;
+  return descriptor.source === 'relation' && descriptor.relation.kind === RelationKind.ONE_TO_ONE;
+}
+
+/**
+ * 写回起点时撞上了 {@link handoverRefusal} 判不出的唯一约束（几个字段合起来唯一）的说法。
+ *
+ * @param schema - 数据模式清单
+ * @param violation - 平台归一后的唯一冲突，写明实体与涉及的全部字段，不写是哪条记录
+ * @returns 已翻译的原因
+ */
+export function repeatedRefusal(schema: SchemaManifest, { entity, fields }: AiaoRxUniqueViolationError): string {
+  return tx(
+    '这批修改里有「{v0}」的「{v1}」与另一条记录重复，之前存成的版本因此放不回待推送的清单：先把其中一条改成别的取值再试；修改都在此设备',
+    { v0: tx(entityText(entity)), v1: fields.map(field => tx(fieldText(schema, entity, field))).join(tx('、')) }
   );
 }
 

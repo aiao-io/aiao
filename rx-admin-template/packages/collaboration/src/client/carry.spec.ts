@@ -1,7 +1,17 @@
+import { AiaoRxUniqueViolationError } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import { CollaborationError, type Records } from '../model.js';
+import { parseSchemaManifest } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
-import { carryBlocker, carryRefusal, handoverRefusal, judgeCarry, type CarryEntry, type CarryInput } from './carry.js';
+import {
+  carryBlocker,
+  carryRefusal,
+  handoverRefusal,
+  judgeCarry,
+  repeatedRefusal,
+  type CarryEntry,
+  type CarryInput
+} from './carry.js';
 import { manifestOf, planningEntities } from './team-entities.testing.js';
 
 /**
@@ -72,6 +82,32 @@ describe('写回起点之前核对唯一取值：让出的取值又被另一条�
     const described = { ...updated('AssetCategory', 'store', { description: '旧说明' }), patch: { description: '新' } };
     const current = { office: category('旧办公'), fresh: category('仓储', '旧说明'), store: category('库房', '新') };
     expect(refusal([renamed, other, described], current)).toBeNull();
+  });
+
+  it('一对一关联在库里也是唯一的：删掉占着它的记录、新建一条指向同一个，写不回去；多对一的可以', () => {
+    const entries = [
+      deleted('Asset', 'old', asset('旧电脑', 'office').fields),
+      { ...inserted('Asset', 'fresh'), patch: asset('新电脑', 'office').fields }
+    ];
+    const current = { fresh: asset('新电脑', 'office') };
+    const relation = { kind: '1:1' };
+    const single = structuredClone(assetSchema) as unknown as {
+      entities: { fields: { field: string; relation?: object }[] }[];
+    };
+    for (const field of single.entities.flatMap(entity => entity.fields))
+      if (field.field === 'category') Object.assign(field.relation!, relation);
+    expect(handoverRefusal(parseSchemaManifest(single), entries, current)).toContain('「新电脑」的「分类」用了');
+    expect(refusal(entries, current)).toBeNull();
+  });
+
+  it('几个字段合起来唯一的（清单里没有这种约束）写的时候才撞上：写明是哪个实体的哪几个字段', () => {
+    const repeated = new AiaoRxUniqueViolationError('assets', 'Asset', 'name', new Error('duplicate key'), [
+      'name',
+      'categoryId'
+    ]);
+    expect(repeatedRefusal(assetSchema, repeated)).toBe(
+      '这批修改里有「Asset」的「名称、分类」与另一条记录重复，之前存成的版本因此放不回待推送的清单：先把其中一条改成别的取值再试；修改都在此设备'
+    );
   });
 });
 

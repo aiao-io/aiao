@@ -216,7 +216,7 @@ function mergedPlan(options: { conflict?: boolean; mainHead?: string } = {}): Me
 
 /** 团队页替身：分支（云端头）、变更请求、成员与主干保护（缺省需要审核）。 */
 interface FakeSnapshot {
-  tasks: { id: string; head: string; succeededBy?: string | null; ownerId?: string }[];
+  tasks: { id: string; head: string; succeededBy?: string | null; ownerId?: string; deletedAt?: number }[];
   prs: (Pick<PullRequest, 'taskId' | 'status'> & Partial<Pick<PullRequest, 'id' | 'title' | 'description'>>)[];
   members?: { id: string; email: string; permissions?: string[]; active?: boolean }[];
   notifications?: Notice[];
@@ -236,6 +236,7 @@ class FakeController extends EventTarget {
   readonly holdNotices = vi.fn((ids: Iterable<string>) => {
     this.heldNotices = new Set(ids);
   });
+  uploadProgress: { readonly done: number; readonly total: number } | null = null;
   task: {
     context: { taskId: string };
     name: string;
@@ -983,14 +984,48 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     const controller = controllers[0];
     await enterWithEdits(controller, ['a']);
     const stopped = async (error: Error) => {
-      Object.assign(controller, { uploadProgress: { done: 1, total: 3 } });
-      controller.pushConfirmed.mockRejectedValueOnce(error);
+      controller.pushConfirmed.mockImplementationOnce(async () => {
+        controller.uploadProgress = { done: 1, total: 3 };
+        throw error;
+      });
       await pushNow(workbench);
       return workbench.state.lastResult?.message;
     };
     expect(await stopped(new TypeError('network'))).toContain('联网后再点推送从剩下的批次继续');
-    const refused = await stopped(new CollaborationError('limit', '字段内容过长'));
-    expect(refused).toBe('推送没有完成：已推送 1 批，还剩 2 批（字段内容过长）。修改都在此设备，核对之后再推送一次');
+    // 过长的字段是 limit，存不下的字符与过长的版本说明是 invalid
+    for (const code of ['limit', 'invalid'])
+      expect(await stopped(new CollaborationError(code, '字段内容过长'))).toBe(
+        '推送没有完成：已推送 1 批，还剩 2 批（字段内容过长）。修改都在此设备，核对之后再推送一次'
+      );
+  });
+
+  it('上一次分批推送停在一半，换到别的分支之后推送在上传之前就被拒：不说这条分支已推送了几批（ADMIN-US-229 AC#7）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    controller.uploadProgress = { done: 1, total: 2 };
+    controller.pushConfirmed.mockRejectedValueOnce(new CollaborationError('running', '另一个标签页正在推送'));
+    await pushNow(workbench);
+    expect(workbench.state.lastResult?.message).toBe(
+      '推送没有完成：另一个标签页正在推送。修改仍保留在此设备，可以再推送一次'
+    );
+  });
+
+  it('放回推不上去的版本之后没有要推送的（过长的新记录又删掉了、改回了原来的内容）：不说已推送，最近活动记 0 项；推送并送审停在这里，不发送审（ADMIN-US-229 AC#7）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await onPushedBranch(controller, ['a']);
+    await vi.waitFor(() => expect(workbench.state.mainAction?.action).toBe('push-and-submit'));
+    controller.pushConfirmed.mockResolvedValue('empty');
+    const nothing = { kind: 'success', message: '这些修改已互相抵消，没有要推送的内容', branchHead: null };
+    await pushNow(workbench);
+    expect(workbench.state.lastResult).toMatchObject(nothing);
+    expect(workbench.activity()[0]).toMatchObject({ command: 'push', count: 0 });
+    expect(await workbench.submit()).toEqual({ kind: 'stopped' });
+    expect(workbench.state.lastResult).toMatchObject({ round: 2, ...nothing });
+    expect(controller.run).not.toHaveBeenCalled();
   });
 
   it('推送因超过工作台的配额被拒（ADMIN-US-248 AC#5）：结果写明哪一项超限、用量与配额，联系对象是管理员名单；需要处理里登记一条可导出修改清单、不拦命令的条目；配额提高后条目移除', async () => {
@@ -2739,6 +2774,36 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     expect(new TaskLedger(storage).opened({ userId: 'u1', teamId: 't1', appId: 'assets' })).toBe(4242);
   });
 
+  /** 本机记录里的一条分支，平台分支同名。 */
+  const notedBranch = (taskId: string, patch: Partial<TaskEntry> = {}): TaskEntry => ({
+    context: { userId: 'u1', teamId: 't1', appId: 'assets', taskId },
+    name: `分支${taskId}`,
+    nameSource: 'user',
+    base: 'root',
+    branchId: taskId,
+    remoteHead: 'remote-head',
+    registered: false,
+    createdAt: 1,
+    unpushed: 0,
+    behind: 0,
+    uploads: [],
+    locked: false,
+    verifiedAt: 1,
+    ...patch
+  });
+  /** 点「导出修改清单」：入口按钮是原生 DOM，给它一个文档。 */
+  async function clickExport(download: ReturnType<typeof vi.fn>): Promise<{ name: string; rows: unknown[] }[]> {
+    const { Window } = await import('happy-dom');
+    const window = new Window();
+    for (const name of ['document', 'HTMLElement', 'Node'] as const) vi.stubGlobal(name, window[name]);
+    const { unpushedExportButton } = await import('./unpushed-exporter.js');
+    const button = unpushedExportButton(vi.fn()) as HTMLButtonElement;
+    button.click();
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
+    vi.unstubAllGlobals();
+    return download.mock.calls[0][0];
+  }
+
   it('导出修改清单：逐条切到有未推送修改的分支读清单、一个文件覆盖全部分支，读完切回原分支（ADMIN-US-234 AC#1、AC#4）', async () => {
     const storage = memoryStorage();
     const download = vi.fn();
@@ -2750,39 +2815,39 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     const main = controller.database!.branches.get('main')!;
     controller.database!.branches.set('task-2', { ...main, entries: [unit('c')] });
     const ledger = new TaskLedger(storage);
-    const context = { userId: 'u1', teamId: 't1', appId: 'assets', taskId: 'task-2' };
-    ledger.write(context, () => ({
-      context,
-      name: '分支task-2',
-      nameSource: 'user',
-      base: 'root',
-      branchId: 'task-2',
-      remoteHead: 'remote-head',
-      registered: false,
-      createdAt: 1,
-      unpushed: 1,
-      behind: 0,
-      uploads: [],
-      locked: false,
-      verifiedAt: 1
-    }));
+    const other = notedBranch('task-2', { unpushed: 1 });
+    ledger.write(other.context, () => other);
     await vi.waitFor(() => expect(workbench.state.pushable).toBe(2));
-    // 入口按钮是原生 DOM：这一例给它一个文档
-    const { Window } = await import('happy-dom');
-    const window = new Window();
-    for (const name of ['document', 'HTMLElement', 'Node'] as const) vi.stubGlobal(name, window[name]);
-    const { unpushedExportButton } = await import('./unpushed-exporter.js');
-    const button = unpushedExportButton(vi.fn()) as HTMLButtonElement;
-    button.click();
-    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
-    vi.unstubAllGlobals();
-    const [branches] = download.mock.calls[0] as [{ name: string; rows: unknown[] }[]];
+    const branches = await clickExport(download);
     expect(branches.map(branch => [branch.name, branch.rows.length])).toEqual([
       ['分支task-2', 1],
       ['调价', 2]
     ]);
     expect(controller.task?.context.taskId).toBe('task-1');
     expect(controller.database!.active).toBe('main');
+  });
+
+  it('导出修改清单：从已在别处删除、没有修改的分支开始，切走读别的分支时自动清理不清它，读完照样切得回来（ADMIN-US-234 AC#4、ADMIN-US-253 AC#17）', async () => {
+    const storage = memoryStorage();
+    const download = vi.fn();
+    const { workbench, controllers } = setup({ storage, download });
+    workbench.controller();
+    const controller = controllers[0];
+    const ledger = new TaskLedger(storage);
+    const removeLocal = vi.fn(async () => true);
+    Object.assign(controller, { tasks: { ledger, removeLocal } });
+    await enterWithEdits(controller, []);
+    const main = controller.database!.branches.get('main')!;
+    controller.database!.branches.set('task-2', { ...main, entries: [unit('c')] });
+    for (const entry of [notedBranch('task-1', { registered: true }), notedBranch('task-2', { unpushed: 1 })])
+      ledger.write(entry.context, () => entry);
+    controller.snapshot = { tasks: [{ id: 'task-1', head: 'remote-head', deletedAt: 1 }], prs: [] };
+    const management = workbench.branchManagement();
+    controller.addEventListener('change', () => void management.sweep());
+    const branches = await clickExport(download);
+    expect(branches.map(branch => branch.name)).toEqual(['分支task-2']);
+    expect(controller.task?.context.taskId).toBe('task-1');
+    expect(removeLocal).not.toHaveBeenCalled();
   });
 
   it('库已打开、位置还没确定（载入结束到打开分支之间）时拉取按进行中停用：没有位置可以落回（ADMIN-US-230，pull.spec 刷新后立即拉取的竞态）', async () => {
