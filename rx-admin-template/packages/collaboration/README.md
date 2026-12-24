@@ -225,6 +225,21 @@ await session.signIn(auth => auth.signInWithPassword({ email, password }));
 
 `signIn()` 等 Auth 确认身份之后才返回；登录方式交回的错误原样抛出。
 
+### 账号菜单里的名字与链接
+
+`mountAccount()` 默认只显示邮箱。使用方有自己的显示名或账号页时传入，不传时没有任何变化：
+
+```ts
+mountAccount(host, {
+  // …其余选项
+  displayName: () => profile.name,
+  subscribeDisplayName: listener => profile.onChange(listener),
+  links: () => [{ label: t('我的账号'), url: '/account' }]
+});
+```
+
+有名字时名字在前、邮箱在下，头像与可访问名称也带上它；返回 `null` 或只有空白时只显示邮箱。链接排在「此设备上的数据」之上，地址是不带子路径的路由路径，点它走 `navigate`。两个函数每次重绘都重新读。
+
 ### 不用邀请
 
 没有邮箱登录的部署用不上邀请链接。在挂载登录页、侧栏与协作界面之前关掉，邀请的入口、页面与文案就都不出现：
@@ -581,6 +596,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 | `member-confirm`                     | 改角色与移除的确认框（`dialog`）                     | 内含 `member-confirm-effect`（每条后果一行，带 `data-effect`：`no-edit`、`approvals`、`stage`、`self-manage`、`owned`）、`member-confirm-protection`（调整审批阶段的入口）、`member-confirm-submit` 与 `member-confirm-cancel` |
 | `members-offline`                    | 离线冷启动时的说明                                   | 页面没有成员名单，只写明成员与权限需要联网                                                                                                                                                                                     |
 | `account-role`                       | 账号菜单里的「我的角色」行                           | 带 `data-role`（角色键，授权未知时是 `unknown`），读位置信号里工作台的角色                                                                                                                                                     |
+| `account-link`                       | 账号菜单里使用方自己的链接                           | 只有使用方给了 `links` 才有（ADMIN-US-291）                                                                                                                                                                                    |
 
 ### 主干保护页的标识（ADMIN-US-243）
 

@@ -1,9 +1,10 @@
 import { demand } from '../model.js';
 import { roleLabel, type Role } from '../roles.js';
 import { askTabs, browserAccountChannel, pageId, type AccountChannel } from './account-channel.js';
+import { siteHref } from './base-path.js';
 import { dropWorkbenchCopy, registerWorkbenchDropper } from './device-copy.js';
 import { registerDeviceDataLogout, registerDeviceDataOpener } from './device-data-entry.js';
-import { alert, avatar, button, dropdown, element, statusDot } from './elements.js';
+import { alert, avatar, button, dropdown, element, plainClick, statusDot } from './elements.js';
 import { icon } from './icons.js';
 import { leaveWorkbenchItem, subscribeWorkbenchLeaver, workbenchLeaver } from './leave-workbench-entry.js';
 import { loginUrl } from './login-url.js';
@@ -21,6 +22,14 @@ import type { TeamDatabaseFactory } from './team-database.js';
 import { tx, useTranslation, type Translate } from './translate.js';
 import { subscribeUnpushedExporter } from './unpushed-exporter.js';
 
+/** 使用方加在账号菜单里的一条链接。 */
+export interface AccountMenuLink {
+  /** 显示的文字，原样显示、不查词条表。 */
+  readonly label: string;
+  /** 应用内的路由路径，以 `/` 开头、不带子路径（同 `navigate`）。 */
+  readonly url: string;
+}
+
 /** 挂载顶栏账号菜单时的选项；三端应用传入的内容对称。 */
 export interface AccountMenuOptions {
   /** 顶栏使用圆形头像；侧栏显示当前账号，菜单向上展开。 */
@@ -33,6 +42,15 @@ export interface AccountMenuOptions {
   subscribeLanguage?: (listener: () => void) => () => void;
   /** 应用内跳转。 */
   navigate: (url: string) => void;
+  /**
+   * 当前账号的显示名，每次重绘都重新读：菜单里名字在前、邮箱在下，头像与可访问名称也带上它。
+   * 不给、返回 null 或只有空白时只显示邮箱。
+   */
+  displayName?: () => string | null;
+  /** 订阅显示名的变化，收到通知后重绘；返回取消订阅函数。 */
+  subscribeDisplayName?: (listener: () => void) => () => void;
+  /** 使用方自己的链接，排在「此设备上的数据」之上，经 `navigate` 打开；每次重绘都重新读，文字可以跟着语言变。 */
+  links?: () => readonly AccountMenuLink[];
   /** 当前地址（路径 + 查询 + 片段）：未登录时点「登录」，登录后回到这里；片段只进登录页地址的片段（{@link loginUrl}）。 */
   currentUrl: () => string;
   /** 外壳的位置信号（ADMIN-US-227），默认是全应用共用的 {@link shellLocation}：「我的角色」读其中工作台的角色。 */
@@ -65,7 +83,7 @@ export interface AccountMenuOptions {
  * 后台外壳顶栏右侧的账号菜单（全局认证的入口）：未登录时是「登录」，登录后只显示头像（D-26：可访问名称与悬停提示带邮箱），
  * 展开后有邮箱、登录状态与我的角色（ADMIN-US-241）、在工作台里时的「退出工作台」
  * （ADMIN-US-272，排在「我的角色」之下、「退出账号」之上，与退出账号分开写明）与「退出账号」。
- * 登录后直接进入工作台，没有空间清单（D-25）。
+ * 登录后直接进入工作台，没有空间清单（D-25）。使用方可以给出显示名与自己的链接（ADMIN-US-291）。
  *
  * @remarks
  * 「我的角色」只订阅轻量入口里的位置信号，不导入同步工作台内核（菜单首屏就加载）：信号里的角色来自工作台本机库的授权快照，
@@ -144,6 +162,9 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   }
   function menu(open: boolean): HTMLElement {
     const email = session.user!.email;
+    const name = options.displayName?.()?.trim() || null;
+    /** 头像与账号那一行用的称呼 */
+    const known = name ?? email;
     const sidebar = options.placement === 'sidebar';
     const { details, summary, panel } = dropdown(
       sidebar ? 'btn btn-ghost btn-sm w-full min-w-0 justify-start gap-2' : 'btn btn-ghost btn-sm btn-circle',
@@ -159,13 +180,14 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     details.setAttribute('data-testid', 'account-menu');
     details.open = open;
     // 顶栏只显示头像（D-26 第 2 项）：可访问名称由内容给出（「账号：」+ 邮箱，后者只给读屏），不用 aria-label，
-    // 免得与头像首字母这样的可见文字对不上；悬停提示是邮箱
-    summary.title = email;
+    // 免得与头像首字母这样的可见文字对不上；悬停提示是邮箱。有显示名时两处都是「名字 · 邮箱」，侧栏里看得见的是名字
+    summary.title = name === null ? email : `${name} · ${email}`;
     summary.append(
       element('span', tx('账号：{v0}', { v0: '' }), 'sr-only', true),
-      avatar(email, 'xs'),
-      element('span', email, sidebar ? 'workbench-account-name min-w-0 truncate' : 'sr-only', true)
+      avatar(known, 'xs'),
+      element('span', known, sidebar ? 'workbench-account-name min-w-0 truncate' : 'sr-only', true)
     );
+    if (name !== null) summary.append(element('span', ` · ${email}`, 'sr-only', true));
     const identity = element('div', '', 'flex items-center gap-3 px-2 py-2');
     const text = element('div', '', 'min-w-0');
     const status = element('p', '', 'flex items-center gap-1.5 text-xs text-base-content/70');
@@ -173,12 +195,21 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
       statusDot(session.online ? 'success' : 'warning'),
       element('span', session.online ? '已登录' : '离线 · 使用上次验证过的身份')
     );
-    text.append(element('p', email, 'truncate text-sm font-medium', true), status);
+    if (name !== null) text.append(element('p', name, 'truncate text-sm font-medium', true));
+    text.append(
+      element(
+        'p',
+        email,
+        name === null ? 'truncate text-sm font-medium' : 'truncate text-xs text-base-content/70',
+        true
+      ),
+      status
+    );
     const here = where.value;
     if (here.kind === 'space') text.append(roleRow(here.role));
-    identity.append(avatar(email, 'md'), text);
+    identity.append(avatar(known, 'md'), text);
     const list = element('ul', '', 'menu w-full p-0');
-    list.append(deviceDataItem());
+    list.append(...(options.links?.() ?? []).map(linkItem), deviceDataItem());
     // 退出工作台（ADMIN-US-272）：在工作台里、内核登记了退出流程时出现；离线时保留、停用并写明需要联网
     const leaver = workbenchLeaver();
     if (here.kind === 'space' && leaver) list.append(leaveWorkbenchItem(online(), () => void leave(leaver)));
@@ -249,6 +280,21 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     }
     failure = blocked;
     render();
+  }
+  /** 使用方的链接：点它收起菜单并应用内跳转，按着修饰键时照浏览器的做法。 */
+  function linkItem({ label, url }: AccountMenuLink): HTMLLIElement {
+    const item = element('li');
+    const link = element('a', label, '', true);
+    link.href = siteHref(url);
+    link.dataset['testid'] = 'account-link';
+    link.addEventListener('click', event => {
+      if (!plainClick(event)) return;
+      const details = host.querySelector('details');
+      if (details) details.open = false;
+      options.navigate(url);
+    });
+    item.append(link);
+    return item;
   }
   /** 「此设备上的数据」：收起菜单，按需加载对话框（ADMIN-US-234 AC#5～AC#7）。 */
   function deviceDataItem(): HTMLLIElement {
@@ -334,6 +380,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   document.addEventListener('click', close);
   document.addEventListener('keydown', escape);
   const unsubscribeLanguage = options.subscribeLanguage?.(render);
+  const unsubscribeDisplayName = options.subscribeDisplayName?.(render);
   // 内核登记或撤销退出流程时重绘：菜单早于内核挂载（ADMIN-US-272）
   const unsubscribeLeaver = subscribeWorkbenchLeaver(render);
   // 无权访问页上的「此设备上的数据」入口经这里打开同一个对话框（ADMIN-US-233 AC#4）
@@ -366,6 +413,7 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     document.removeEventListener('click', close);
     document.removeEventListener('keydown', escape);
     unsubscribeLanguage?.();
+    unsubscribeDisplayName?.();
     unsubscribeLeaver();
     host.replaceChildren();
   };

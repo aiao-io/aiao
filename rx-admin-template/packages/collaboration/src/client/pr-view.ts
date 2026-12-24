@@ -74,6 +74,7 @@ import {
   input,
   isChecked,
   loading,
+  plainClick,
   section,
   select,
   skeleton,
@@ -213,16 +214,6 @@ const prEventTones: Readonly<Record<string, string>> = {
   info: 'bg-info text-info-content',
   neutral: 'border border-base-300 bg-base-200 text-base-content/70'
 };
-/**
- * 链接上的普通点击（左键、没有按修饰键）：拦下浏览器的跳转，交给页面内导航；按着修饰键（新窗口、新标签页打开）时照浏览器的做法。
- *
- * @returns 是普通点击、已拦下
- */
-function plainClick(event: MouseEvent): boolean {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
-  event.preventDefault();
-  return true;
-}
 /** 缺省的剪贴板写入：优先剪贴板 API，没有时退回临时文本框（没有该 API 的环境）。 */
 function browserClipboardWriter(text: string): void {
   if (navigator.clipboard?.writeText) {

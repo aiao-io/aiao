@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: ADMIN-EPIC-004
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 tags: [admin, collaboration, packaging, install]
 dependsOn: [ADMIN-US-290]
 capabilities: []
@@ -24,7 +24,7 @@ capabilities: []
 ### In Scope
 
 - 不发布 npm，以 `file:` 安装的 tgz 交付：编译产物、类型声明、安装数据库用的 SQL 与基线
-- 应用在子路径下；登录方式、令牌校验可换；离线外壳可关或换成宿主的脚本；不用邀请的部署
+- 应用在子路径下；登录方式、令牌校验可换；离线外壳可关或换成宿主的脚本；不用邀请的部署；账号菜单里的显示名与链接
 - 装进已有业务的库：宿主模式的安装与核对、准入函数、合并事务里宿主检查的报错、把已有账号直接加为成员
 - 首个使用方是 aiao-media 的管理端
 
@@ -54,6 +54,8 @@ capabilities: []
 | 13  | 部署环境没有认证服务的密钥                                       | 初始化工作台                               | 只凭迁移所有者的连接核对首名管理员；没有账号或邮箱没确认时拒绝，什么都不建；重复执行不改变什么 | ✅   |
 | 14  | 合并只被使用方注入的检查拦下                                     | 合并到主干，或合并变更请求                 | 写明前 20 处的记录、字段与说明，条数是全部的；说明再长，变更请求也打得开                       | ✅   |
 | 15  | 主干上已有浏览器推送的记录（带创建与修改的时间、创建人、修改人） | 登记下一版数据模式，多一个实体             | 演练与登记都通过，之后新实体的记录与旧记录的修改照常合并；清单里没有的字段照样报出             | ✅   |
+| 16  | 使用方给出显示名                                                 | 看账号菜单，再改名或清空                   | 名字在前、邮箱在下，头像与可访问名称也带上；改名即重绘，没有名字时与不给一样                   | ✅   |
+| 17  | 使用方给出自己的链接                                             | 展开账号菜单，点链接                       | 排在「此设备上的数据」之上，文字原样显示，点它收起菜单并应用内跳转，按着修饰键时由浏览器打开   | ✅   |
 
 验收证据（[PR #26](https://github.com/aiao-io/aiao/pull/26)）：
 
@@ -67,6 +69,7 @@ capabilities: []
 - AC#13：`confirmed-account.spec.ts`，命令本身另有 `install-host.integration.spec.ts`。
 - AC#14：`team-entry.spec.ts`、`team-commands/errors.spec.ts`、`sync-workbench.spec.ts`、`pr-view.spec.ts`。
 - AC#15：`repository.integration.spec.ts`（真实 PostgreSQL）、`schema-deploy.spec.ts`。修正之前，独占一个库的 Admin 同样登记不了。
+- AC#16、AC#17：`account-menu.spec.ts`。
 - AC#10：`invitations-switch.spec.ts`、`space-unavailable.spec.ts`、`leave-workbench.spec.ts`、`protection-view.spec.ts`、`mount.spec.ts`。
 
 ## 技术笔记
@@ -84,6 +87,6 @@ capabilities: []
 - `packages/collaboration/scripts/pack.mjs`、`package-manifest.mjs`
 - `packages/collaboration/src/server/install.ts`、`install-check.ts`、`identity.ts`、`runtime.ts`、`team-extension.ts`、`repository.ts`、`bootstrap.ts`、`team-hook-facts.ts`、`schemas.ts`
 - `packages/collaboration/src/team-commands/errors.ts`
-- `packages/collaboration/src/invitations-switch.ts`、`src/client/base-path.ts`、`src/client/session.ts`、`src/client/offline-shell.ts`
+- `packages/collaboration/src/invitations-switch.ts`、`src/client/base-path.ts`、`src/client/session.ts`、`src/client/offline-shell.ts`、`src/client/account-menu.ts`
 - `supabase/migrations/202611160001_collaboration.sql`、`202611290001_team_grants.sql`、`202612190290_team_member_events.sql`
 - `supabase/install-baseline-host.json`

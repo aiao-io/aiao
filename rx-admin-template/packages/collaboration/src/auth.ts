@@ -3,7 +3,7 @@
  * 三端应用的外壳（路由守卫、顶栏）在首屏就要用到它们，从这里导入不会把团队协作的其余代码带进首屏。
  */
 export { followSessionAccount, type AccountFollowHandlers, type FollowedSession } from './client/account-follow.js';
-export { mountAccount, type AccountMenuOptions } from './client/account-menu.js';
+export { mountAccount, type AccountMenuLink, type AccountMenuOptions } from './client/account-menu.js';
 export { routerPath, setBasePath, siteHref } from './client/base-path.js';
 export { carriesInvitation } from './client/invitation-link.js';
 export { mountLogin, type LoginPageOptions } from './client/login-page.js';

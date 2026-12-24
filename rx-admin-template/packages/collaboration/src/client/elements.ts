@@ -23,6 +23,17 @@ export function element<K extends keyof HTMLElementTagNameMap>(
 }
 
 /**
+ * 链接上的普通点击（左键、没有按修饰键）：拦下浏览器的跳转，交给页面内导航；按着修饰键（新窗口、新标签页打开）时照浏览器的做法。
+ *
+ * @returns 是普通点击、已拦下
+ */
+export function plainClick(event: MouseEvent): boolean {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+  event.preventDefault();
+  return true;
+}
+
+/**
  * 容器里现有的子元素是否就是这些元素、顺序也相同。相同就不必摘下再插回：摘下再插回会让其中带焦点的元素丢掉焦点
  * （输入框每输入一个字重绘一次时，焦点、光标与输入法的组字都会断）。
  *

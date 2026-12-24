@@ -4,6 +4,7 @@ import type { Identity } from '../model.js';
 import type { Role } from '../roles.js';
 import { answerTabs } from './account-channel.js';
 import { mountAccount, type AccountMenuOptions } from './account-menu.js';
+import { setBasePath } from './base-path.js';
 import { workbenchDropper } from './device-copy.js';
 import type { ModalDialog } from './elements.js';
 import { registerWorkbenchLeaver } from './leave-workbench-entry.js';
@@ -64,6 +65,9 @@ function setup(
   return { host, fake, navigate, dispose, details, item };
 }
 
+/** 看得出翻没翻译的译文：词条前面加上 EN */
+const english = (key: string) => key.replace('collaboration.', 'EN ');
+
 describe('顶栏账号菜单', () => {
   it('未登录时是「登录」：带着当前地址去登录页', () => {
     const fake = new FakeSession();
@@ -99,6 +103,106 @@ describe('顶栏账号菜单', () => {
     expect(item('工作台')).toBeUndefined();
     expect(item('团队协作')).toBeUndefined();
     expect(item('退出账号')).toBeDefined();
+  });
+  it('宿主给出显示名（ADMIN-US-291 AC#16）：菜单里名字在前、邮箱在下，头像取名字的首字，可访问名称与悬停提示两样都有；名字变化时重绘，没有名字时只显示邮箱', () => {
+    let name: string | null = '张三';
+    let changed: () => void = () => undefined;
+    const unsubscribe = vi.fn();
+    const { details, dispose } = setup(undefined, undefined, undefined, undefined, {
+      displayName: () => name,
+      subscribeDisplayName: listener => {
+        changed = listener;
+        return unsubscribe;
+      }
+    });
+    const summary = () => details()!.querySelector('summary')!;
+    const lines = () =>
+      [...details()!.querySelectorAll('[data-testid="account-menu"] p')].map(node => node.textContent);
+    expect(summary().textContent).toBe('账号：张张三 · alice@example.test');
+    expect(summary().title).toBe('张三 · alice@example.test');
+    const visible = [...summary().children].filter(node => !node.classList.contains('sr-only'));
+    expect(visible.map(node => node.textContent)).toEqual(['张']);
+    /** 展开后菜单里的头像 */
+    const face = () => details()!.querySelector('.size-10')!.textContent;
+    expect(face()).toBe('张');
+    expect(lines()).toEqual(['张三', 'alice@example.test', '已登录']);
+
+    details()!.open = true;
+    name = '李四';
+    changed();
+    expect(lines()).toEqual(['李四', 'alice@example.test', '已登录']);
+    expect(details()!.open).toBe(true);
+
+    for (const none of [null, '', '  ']) {
+      name = none;
+      changed();
+      expect(lines()).toEqual(['alice@example.test', '已登录']);
+      expect(summary().textContent).toBe('账号：Aalice@example.test');
+      expect(face()).toBe('A');
+    }
+    dispose();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+  it('侧栏里直接看得见的是显示名，邮箱只给读屏；没有显示名时看得见的是邮箱（ADMIN-US-291 AC#16）', () => {
+    const visible = (extra: Partial<AccountMenuOptions>) => {
+      const { details, dispose } = setup(undefined, undefined, undefined, undefined, {
+        placement: 'sidebar',
+        ...extra
+      });
+      const summary = details()!.querySelector('summary')!;
+      const text = [summary.querySelector('.workbench-account-name')!.textContent, summary.textContent];
+      dispose();
+      return text;
+    };
+    expect(visible({ displayName: () => '张三' })).toEqual(['张三', '账号：张张三 · alice@example.test']);
+    expect(visible({})).toEqual(['alice@example.test', '账号：Aalice@example.test']);
+  });
+  it('显示名恰好是界面词条时也原样显示，不翻译（ADMIN-US-291 AC#16）', () => {
+    const { details } = setup(undefined, undefined, undefined, undefined, {
+      placement: 'sidebar',
+      displayName: () => '已登录',
+      translate: english
+    });
+    expect(details()!.querySelector('.workbench-account-name')!.textContent).toBe('已登录');
+    const lines = [...details()!.querySelectorAll('[data-testid="account-menu"] p')].map(node => node.textContent);
+    expect(lines).toEqual(['已登录', 'alice@example.test', 'EN 已登录']);
+  });
+  it('宿主给出链接（ADMIN-US-291 AC#17）：排在「此设备上的数据」之上，名字原样显示，点它收起菜单并应用内跳转；按着修饰键时交给浏览器；每次重绘重新读', () => {
+    setBasePath('/admin/');
+    try {
+      let links = [
+        { label: '我的账号', url: '/account?tab=profile' },
+        { label: '退出账号', url: '/bye' }
+      ];
+      const fake = new FakeSession();
+      const { host, details, navigate } = setup(fake, undefined, undefined, undefined, {
+        links: () => links,
+        translate: english
+      });
+      const rows = () => [...details()!.querySelectorAll('li')].map(node => node.textContent);
+      const link = () => host.querySelector<HTMLAnchorElement>('[data-testid="account-link"]')!;
+      expect(rows()).toEqual(['我的账号', '退出账号', 'EN 此设备上的数据', 'EN 退出账号']);
+      expect(link().getAttribute('href')).toBe('/admin/account?tab=profile');
+
+      details()!.open = true;
+      const press = (init: MouseEventInit) => {
+        const event = new window.MouseEvent('click', { bubbles: true, cancelable: true, ...init } as never);
+        link().dispatchEvent(event as unknown as Event);
+        return event.defaultPrevented;
+      };
+      expect(press({ metaKey: true })).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(details()!.open).toBe(true);
+      expect(press({})).toBe(true);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/account?tab=profile');
+      expect(details()!.open).toBe(false);
+
+      links = [];
+      fake.dispatchEvent(new RuntimeEvent('change'));
+      expect(rows()).toEqual(['EN 此设备上的数据', 'EN 退出账号']);
+    } finally {
+      setBasePath('/');
+    }
   });
   it('账号菜单提供此设备数据清理入口，但不再列出已下线的本机工作台库（ADMIN-US-267 AC#2）', () => {
     const { details, item, host } = setup();
