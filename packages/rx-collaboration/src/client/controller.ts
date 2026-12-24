@@ -1441,8 +1441,10 @@ export class CollaborationController extends EventTarget {
    * 打开自己的任务：校验编辑权限后在团队库里切到它的分支。本机还没有这个任务的分支时，先镜像共享分支、从任务的共同起点建分支，
    * 再导入任务在服务端已有的提交（跨设备续作，提交 ID、父链与作者与服务端一致）。编辑界面先卸载，切好分支之后再渲染。
    * 已移交给别人的分支，此设备上还有它的副本时照样打开：上面的修改要能另存或放弃（ADMIN-US-254 AC#9）；没有副本的不取回。
+   * @param id - 分支的云端标识
+   * @param queue - 另一个标签页占着时排队等它，不按 `running` 拒绝（{@link TeamTasks.prepare}）
    */
-  async openTask(id: string): Promise<void> {
+  async openTask(id: string, queue = false): Promise<void> {
     this.assertSaved();
     demand(this.user && this.workspace && this.snapshot, 'locked', '先进入工作台');
     // 此设备上还没确认的接替分支（ADMIN-US-256 AC#5）：经需要处理里的「确认结果」「重试」改指过去，不从云端另取一份
@@ -1473,7 +1475,7 @@ export class CollaborationController extends EventTarget {
     try {
       this.showTask(
         await this.current(
-          this.tasks.prepare(context, task, this.download(workspace), this.confirmedStamp(context)),
+          this.tasks.prepare(context, task, this.download(workspace), this.confirmedStamp(context), queue),
           epoch
         )
       );
@@ -4947,42 +4949,31 @@ export class CollaborationController extends EventTarget {
       // 仍开着的原分支随即换成跟上之后的位置：之后没能切到新分支时，它的 ↑N 照新的位置重算
       if (this.task?.context.taskId === original.taskId) this.task = view;
       this.changed();
-      if (!waiting() || carried === 3 || !(await this.current(this.archiveFork(fork, fork.head)))) return;
+      if (!waiting() || carried === 3 || !(await this.current(this.archiveFork(fork, fork.head, true)))) return;
     }
   }
   /**
-   * 另存落地的第二段：切到新分支并写明结果。
+   * 另存落地的第二段：切到新分支并写明结果。原分支刚在独占段里跟上云端，共用主工作树的其他标签页随即跟随（关库重开、重新进入工作台，
+   * ADMIN-US-250），它们先拿共享锁、再开自己的独占段，哪一次都可能挡住这次切换：这是在跟上本页自己的上一段，不是别的动作，所以排队
+   * 等它们（ADMIN-US-232 AC#11）。
    * @param originalId 原分支的标识
    * @param forkId 新分支的标识
    */
   private async enterFork(originalId: string, forkId: string): Promise<void> {
-    await this.openAfterFollowers(forkId);
+    await this.openTask(forkId, true);
     this.notify(forkedNotices[this.forkedFrom(originalId)], 'success');
     this.changed();
   }
   /**
-   * 切到新分支。原分支刚在独占段里跟上云端，共用主工作树的其他标签页随即跟随（关库重开、重新进入工作台，ADMIN-US-250），
-   * 它们的那一段可能正好挡住这次切换（`running`）：这是在跟上本页自己的上一段，不是别的动作，所以等它结束（{@link TeamTasks.waitTurn}）
-   * 再切一次（ADMIN-US-232 AC#11）。再被挡住时照常报出。
-   * @param forkId 新分支的标识
-   */
-  private async openAfterFollowers(forkId: string): Promise<void> {
-    try {
-      await this.openTask(forkId);
-    } catch (error) {
-      if (!(error instanceof CollaborationError) || error.code !== 'running') throw error;
-      await this.tasks.waitTurn();
-      await this.openTask(forkId);
-    }
-  }
-  /**
    * 服务端接受了另存分叉（含按原幂等键重放的那一次）之后在本机落地：新任务从原任务分支的头另起分支，原任务记下被带走的头。
    * 本机账本里没有原任务时没有可带走的本机提交，什么都不做，新任务打开时按服务端的提交导入。
+   * @param queue 另一个标签页占着时排队等它：再带一次时，在场的标签页正跟随本页刚结束的那一段（{@link CollaborationController.followFork}）
    * @returns 原任务上的修改都已在新任务上（{@link TeamTasks.adoptFork}）；没有原任务时为 false
    */
   private async archiveFork(
     command: Pick<Extract<Command, { type: 'fork' }>, 'id' | 'name' | 'taskId'>,
-    head: string | undefined
+    head: string | undefined,
+    queue = false
   ): Promise<boolean> {
     demand(this.user && this.workspace && this.snapshot, 'locked', '先进入工作台');
     const task = this.snapshot.tasks.find(value => value.id === command.taskId);
@@ -5002,7 +4993,8 @@ export class CollaborationController extends EventTarget {
     };
     if (!this.tasks.ledger.read(context)) return false;
     // 刷新页面之后重放时，原任务还没在本会话解锁、团队库也可能没打开：先按联网验证打开它（切到它的分支），再落地新任务
-    await this.current(this.tasks.prepare(context, task, this.download(this.workspace), this.confirmedStamp(context)));
+    const download = this.download(this.workspace);
+    await this.current(this.tasks.prepare(context, task, download, this.confirmedStamp(context), queue));
     return this.current(this.tasks.adoptFork(context, { id: command.id, name: command.name }, head, this.schema()));
   }
   /**

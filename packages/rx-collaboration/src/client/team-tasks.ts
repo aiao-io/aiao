@@ -276,7 +276,7 @@ export interface UpdateApplied {
   readonly merge: UpdateMerge;
 }
 /**
- * 独占段的选项（{@link TeamTasks.guarded} 与只读的独占段共用）：`queue` 时排队等另一页结束（进入空间，`onWait` 在要排队时调用一次）；
+ * 独占段的选项（{@link TeamTasks.guarded} 与只读的独占段共用）：`queue` 时排队等另一页结束（进入空间、另存落地，`onWait` 在要排队时调用一次）；
  * `advanced` 是随 `end` 告诉其他标签页的撤销边界推进了没有（只读的独占段为 false，ADMIN-US-256），缺省为推进了。
  */
 interface SectionOptions {
@@ -526,19 +526,21 @@ export class TeamTasks {
    * 没用上（下发失败、期间退出或切换）时切回共享分支并删掉它，不留孤儿分支。
    *
    * @param lockStamp - 联网确认用的读取（团队页）发出之前此设备上这个账号的锁定戳；不给时取调用这一刻的（调用本身就是确认）
+   * @param queue - 另一个标签页占着时排队等它，不按 `running` 拒绝：另存已被接受、随后切到新分支时用（ADMIN-US-232 AC#11）
    */
   prepare(
     context: Context,
     task: RemoteTask,
     download: ExchangeDownload,
-    lockStamp = this.stamp(context.userId)
+    lockStamp = this.stamp(context.userId),
+    queue = false
   ): Promise<TaskView> {
     demand(context.userId === this.userId, 'locked', '账号不匹配');
     const epoch = this.generation;
     const current = (): void => {
       demand(epoch === this.generation && context.userId === this.userId, 'cancelled', '上下文已切换');
     };
-    return this.guarded(scopeOf(context), 'switch', async () => {
+    const open = async (): Promise<TaskView> => {
       const database = await this.attach(scopeOf(context));
       const existing = this.ledger.read(context);
       const entry = existing ?? (await this.createTaskBranch(database, context, task, download, current));
@@ -550,7 +552,8 @@ export class TeamTasks {
       this.ledger.confirm(entry, lockStamp);
       this.unlocked.add(contextKey(context));
       return this.read(database, context);
-    });
+    };
+    return this.guarded(scopeOf(context), 'switch', open, queue);
   }
   /**
    * 进入空间时确定位置（ADMIN-US-249）：库里激活的分支在本机记录里就是当前位置；激活的是记录不认识、有修改的平台分支时补一条
@@ -1084,14 +1087,18 @@ export class TeamTasks {
   /**
    * 另存落地之后原分支跟上云端（ADMIN-US-232 AC#2）：上面的修改都已随新分支走了（{@link TeamTasks.adoptFork}）才做。那之后又存了修改
    * （别的标签页刚保存）时什么都不改，修改与另存标记都留着，再带一次（{@link TeamTasks.adoptFork}）之后重做。
+   *
+   * 另一个标签页占着时排队等它，不按 `running` 拒绝（ADMIN-US-232 AC#11）：落地的前一段（{@link TeamTasks.prepare}）刚结束，在场的标签页正
+   * 轮流拿共享锁跟随；这时停下，修改已在云端的新分支上，原分支却仍显示没推送、也不能再另存。
    * @param download 下载云端版本；应用比工作台旧、不能导入时为 null，只回到已确认的头（ADMIN-US-292 AC#5）
    */
   followForked(context: Context, download: ExchangeDownload | null): Promise<TaskView> {
     const land = download ? catchingUp(context, download) : stayingPut;
-    return this.restart(context, land, async (database, entry) => {
+    const carried = async (database: TeamDatabase, entry: TaskEntry): Promise<boolean> => {
       const status = await this.branchStatus(database, context);
       return status.entryCount === 0 && !status.restoring && (await headOf(database)) === entry.forkArchive?.head;
-    });
+    };
+    return this.restart(context, land, carried, true);
   }
   /**
    * 把推不上去的版本放回未推送的修改（ADMIN-US-229 AC#7）：旧应用存版本之前不核对，过长的字段一旦存进版本，原样重发永远被拒，之后改短了
@@ -2837,14 +2844,16 @@ export class TeamTasks {
    * 在云端已确认的头处另起本机分支、切过去，`land` 在新分支上交回新的云端头（导入云端版本、原样不动，或把修改写回工作树）；本机记录改指
    * 新分支、↑N 记新分支工作树里的条数，并清掉待确认的上传与另存标记，原分支随即清理（{@link removePlatformBranch}）。在独占段里执行（切换与新建分支那一类，ADMIN-US-250），结束时清撤销栈。
    * @param ready - 停到原分支之后先问做不做；不给时总是做，答否时什么都不改
+   * @param queue - 另一个标签页占着时排队等它，不按 `running` 拒绝
    */
   private restart(
     context: Context,
     land: Landing,
-    ready?: (database: TeamDatabase, entry: TaskEntry) => Promise<boolean>
+    ready?: (database: TeamDatabase, entry: TaskEntry) => Promise<boolean>,
+    queue = false
   ): Promise<TaskView> {
     this.assert(context);
-    return this.guarded(scopeOf(context), 'switch', async () => {
+    const work = async (): Promise<TaskView> => {
       const database = this.databaseOf(context);
       const entry = this.entryOf(context);
       const previous = entry.branchId;
@@ -2866,7 +2875,8 @@ export class TeamTasks {
       // 分支（ADMIN-US-234、236）
       await removePlatformBranch(database, entry).catch(() => undefined);
       return this.read(database, context);
-    });
+    };
+    return this.guarded(scopeOf(context), 'switch', work, queue);
   }
   /**
    * 在当前分支（给了 `sourceBranchId` 时是那条分支，拉取落地后从非激活的主干镜像建，US-332）历史里的 `commitId` 处建分支；平台拒绝
@@ -2915,7 +2925,7 @@ export class TeamTasks {
   }
   /**
    * 改变位置的动作在独占段里执行（ADMIN-US-250）：跨标签页的锁套在本页的串行队列外面；本页进出独占段时通知订阅方起、撤遮罩。
-   * 另一个标签页正在独占段或推送段里时按 `running` 拒绝，不排队；`queue` 为 true（进入空间）时排队等它结束。
+   * 另一个标签页正在独占段或推送段里时按 `running` 拒绝，不排队；`queue` 为 true（进入空间，另存已被接受之后的落地）时排队等它结束。
    */
   private guarded<T>(
     scope: TeamScope,

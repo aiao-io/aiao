@@ -39,7 +39,7 @@ import { uncertainItem } from './pending-requests.js';
 import { memoryRepairStore } from './repair-store.js';
 import { ShellLocationSignal } from './shell-location.js';
 import { unpushedBranches } from './sign-out-confirm.js';
-import { SpaceLock } from './space-lock.js';
+import { SpaceLock, type SpaceLocks } from './space-lock.js';
 import { MemoryChannelHub, MemoryLocks } from './space-lock.testing.js';
 import type { SuccessorMovePlan } from './succeeded-branch.js';
 import { SyncWorkbench } from './sync-workbench.js';
@@ -395,17 +395,34 @@ function slowCounts(database: MemoryTeamDatabase): void {
     return diff(options);
   });
 }
-/** 停在「Task」上的两个标签页，共用一个团队库与一份本机记录；第二个带着算 ↑N 的工作台。 */
-async function twoTabs() {
+/**
+ * 停在「Task」上的两个标签页，共用一个团队库与一份本机记录；第二个带着算 ↑N 的工作台。
+ * @param busy 第二个标签页每拿到一次共享锁（轮到它跟随）时问一次；答是时它正忙着重绘，过一会儿才执行、放开
+ */
+async function twoTabs(busy: () => boolean = () => false) {
   const locks = new MemoryLocks();
   const hub = new MemoryChannelHub();
+  const following: SpaceLocks = {
+    request: (name, options, callback) =>
+      locks.request(name, options, async lock => {
+        const turn = lock && options.mode === 'shared' && name.startsWith('admin-collaboration-space:');
+        if (turn && busy()) await new Promise(resolve => setTimeout(resolve, 40));
+        return callback(lock);
+      })
+  };
   const tab =
-    (id: string): SpaceCoordinator =>
+    (id: string, held: SpaceLocks = locks): SpaceCoordinator =>
     scope =>
-      new SpaceLock(JSON.stringify([scope.userId, scope.teamId, scope.appId]), id, locks, hub.open());
+      new SpaceLock(JSON.stringify([scope.userId, scope.teamId, scope.appId]), id, held, hub.open());
   const { controller: a, space, storage, databases, ledger } = await setup(tab('tab-a'));
   ledger.markSpaceLoaded({ userId: 'alice', teamId: 'team', appId: 'assets' });
-  const b = new CollaborationController('/test', databases.open, new TaskLedger(storage), undefined, tab('tab-b'));
+  const b = new CollaborationController(
+    '/test',
+    databases.open,
+    new TaskLedger(storage),
+    undefined,
+    tab('tab-b', following)
+  );
   controllers.push(b);
   b.user = alice;
   b.snapshot = teamSummary(space.state, alice);
@@ -2195,46 +2212,44 @@ describe('client concurrency and recovery', () => {
       expect(controller.task?.context.taskId).toBe('task');
     }
   );
-  it('另存落地时另一个标签页正跟随原分支跟上云端、重新进入工作台：切到新分支先等它那一段结束再切，不按「另一个标签页正在进入工作台」失败（ADMIN-US-232 AC#11）', async () => {
-    const { controller, space, database } = await setup();
-    database.edit('preserved');
-    const send = vi.spyOn(controller.commands, 'send').mockImplementationOnce(async (_workspace, command) => {
-      const fork = command as unknown as { id: string; name: string; commits: { commitId: string }[] };
-      const head = fork.commits.at(-1)!.commitId;
-      space.state.tasks[fork.id] = {
-        id: fork.id,
-        name: fork.name,
-        ownerId: 'alice',
-        base: root,
-        head,
-        originTaskId: 'task',
-        succeededFrom: null,
-        originBase: null,
-        archivedAt: null,
-        deletedAt: null,
-        stateRevision: 0,
-        stateChangedAt: null,
-        stateChangedBy: null,
-        pastOwners: [],
-        versionAuthors: [],
-        transfer: null
-      };
-      return { taskId: fork.id, head };
-    });
-    vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
-    const open = controller.openTask.bind(controller);
-    const opened = vi
-      .spyOn(controller, 'openTask')
-      .mockRejectedValueOnce(new CollaborationError('running', '另一个标签页正在进入工作台', { operation: 'enter' }))
-      .mockImplementation(open);
-    const waited = vi.spyOn(controller.tasks, 'waitTurn').mockResolvedValue(undefined);
-    await controller.fork('Saved fork');
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(waited).toHaveBeenCalledTimes(1);
-    expect(opened).toHaveBeenCalledTimes(2);
-    expect(controller.task?.context.taskId).toBe(opened.mock.calls[1][0]);
-    expect(controller.task?.name).toBe('Saved fork');
-  });
+  it.each([
+    ['原分支跟上云端', 1, 0],
+    ['切到新分支', 2, 0],
+    ['跟上之前又存了修改、再带一次', 2, 1]
+  ])(
+    '另存已被接受，本页「%s」时另一个标签页正在跟随、占着锁：排队等它，不按「另一个标签页正在切换分支」失败，两页都停到新分支，原分支不再有没推送的修改（ADMIN-US-232 AC#11，ADMIN-US-253 AC#16）',
+    async (_step, nth, later) => {
+      const held: string[] = [];
+      const { a, b, space, database, ledger, workbench } = await twoTabs(() => held.push('turn') >= nth);
+      const attention = workbenchOn(a);
+      database.edit('one');
+      database.edit('two');
+      await vi.waitFor(() => expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 2 }));
+      space.state.tasks['task'] = { ...space.state.tasks['task'], deletedAt: 1 };
+      const send = acceptFork(a, space);
+      vi.mocked(b.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+      await Promise.all([a.refresh(true), b.refresh(true)]);
+      const deleted = () =>
+        [attention.branchManagement(a), workbench.branchManagement(b)].map(management =>
+          management.deletedBranches().map(({ unpushed }) => unpushed)
+        );
+      expect(deleted()).toEqual([[2], [2]]);
+      const follow = a.tasks.followForked.bind(a.tasks);
+      vi.spyOn(a.tasks, 'followForked').mockImplementationOnce((...landing) => {
+        if (later) database.edit('later');
+        return follow(...landing);
+      });
+      held.length = 0;
+      await attention.branchManagement(a).attend('task', 'fork', '救回来');
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(a.task).toMatchObject({ name: '救回来', unpushed: later, saved: 0 });
+      await vi.waitFor(() => expect(b.task).toMatchObject({ name: '救回来' }));
+      expect(deleted()).toEqual([[0], [0]]);
+      expect(ledger.read(aliceTask)?.forkArchive).toBeUndefined();
+      attention.dispose();
+      workbench.dispose();
+    }
+  );
   it('刷新页面之后待确认的另存仍在（本机记录在 localStorage）：进入工作台后确认结果，原分支先解锁再落地新分支（ADMIN-US-232 AC#5）', async () => {
     const { controller, storage, space, database, databases } = await setup();
     database.edit('preserved');
