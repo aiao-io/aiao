@@ -18,6 +18,8 @@ import {
   getEntityStatus,
   PropertyType,
   SKIP_BRANCH_SWITCH_PREPARE,
+  SWITCH_BRANCH_COMMIT,
+  SWITCH_BRANCH_ROLLBACK,
   SyncType,
   type EntityType,
   type SwitchVersionActions
@@ -424,6 +426,32 @@ describe('IndexedDB 存储：落盘失败', () => {
     expectDurabilityLost(error);
     // 建分支那条 INSERT 走 NOTIFY，可能这时才到
     expect(events).toEqual(expect.arrayContaining(['UPDATE:feature', 'UPDATE:main']));
+  });
+
+  it('versionManager 切分支已提交而落盘失败：派 COMMIT 不派 ROLLBACK，当前分支是新的', async () => {
+    const db = await open({ store: 'idb' }, async (_storage, rx) => void rx.use(aiaoRxPluginHistory));
+    await db.rx.versionManager.createBranch('feature');
+    const seen: string[] = [];
+    for (const type of [SWITCH_BRANCH_COMMIT, SWITCH_BRANCH_ROLLBACK] as const) {
+      db.rx.addEventListener(type, event => seen.push(event.type));
+    }
+
+    expectDurabilityLost(await writeWithoutQuota(db, () => db.rx.versionManager.switchBranch('feature')));
+
+    expect(seen).toEqual([SWITCH_BRANCH_COMMIT]);
+    expect((await db.rx.versionManager.getCurrentBranch())?.id).toBe('feature');
+  });
+
+  it('撤销已提交而落盘失败：进重做栈，恢复之后能重做回来', async () => {
+    const db = await open({ store: 'idb' }, async (_storage, rx) => void rx.use(aiaoRxPluginHistory));
+    await draft(db.Logged, 'undone').save();
+    const history = db.rx.versionManager.history();
+
+    expectDurabilityLost(await writeWithoutQuota(db, () => history.undo()));
+    expect(await titlesOf(db, db.Logged)).toEqual([]);
+
+    await history.redo();
+    expect(await titlesOf(db, db.Logged)).toEqual(['undone']);
   });
 });
 

@@ -438,6 +438,10 @@
         "kind": "type"
       },
       {
+        "name": "DURABILITY_LOST_ERROR_CODE",
+        "kind": "value"
+      },
+      {
         "name": "DurationFormat",
         "kind": "type"
       },
@@ -1203,6 +1207,10 @@
       },
       {
         "name": "isCurrentAiaoRxSystemVersion",
+        "kind": "value"
+      },
+      {
+        "name": "isDurabilityLostError",
         "kind": "value"
       },
       {
@@ -2520,6 +2528,10 @@
       {
         "name": "SchemaManager",
         "kind": "type"
+      },
+      {
+        "name": "settleCommitted",
+        "kind": "value"
       },
       {
         "name": "Sha256Hasher",

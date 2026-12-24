@@ -373,7 +373,9 @@ export interface AiaoRxSystemContribution {
    *
    * @param context - 当前/目标分支 id 与调用方提出的前置条件；**没有执行器**，见 {@link AiaoRxBranchSwitchTakeoverContext}
    * @returns `'switched'` 表示 active 已经由本贡献方切过去了；`'not_applicable'` 表示照常走普通路径
-   * @throws 本次切换不该发生时；抛出即整次切换失败，且 active 仍停在原处
+   * @throws 本次切换不该发生时；抛出即整次切换失败，且 active 仍停在原处。唯一的例外是错误码
+   * {@link DURABILITY_LOST_ERROR_CODE}：表示 active 已经切过去、只是没写进持久存储，核心照 `'switched'` 记账后再抛出。
+   * 切换之前那几笔事务遇到它，要换成别的错误再抛
    *
    * @remarks
    * 存在的理由只有一个：**有些切换的目标在本地还不是一条可切的分支**。`syncBranches()` 收下的

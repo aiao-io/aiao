@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convertChangesToHistories } from '../history-item-builder.js';
 import { filterUndoableHistories, HistoryManager } from '../HistoryManager.js';
 import { AiaoRxCrossScopeTransactionError } from '../scope-selection.js';
+import { durabilityLost } from './fixtures/durability-lost.js';
 import { emptyPushInFlight } from './fixtures/push-inflight.js';
 import { Post, Tag, User } from './fixtures/test-entities.js';
 
@@ -664,6 +665,21 @@ describe('历史流、作用域与撤销重做执行', () => {
       expect(redoCall.actions.updates.get('rx:AiaoRxChange:3')?.patch).toEqual(
         expect.objectContaining({ revertChangeId: null })
       );
+      await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
+    });
+
+    it('撤销 / 重做已提交、只是没落盘：照常入栈出栈，错误原样交给调用方', async () => {
+      const harness = createHarness({ firstConnectedAt });
+      harness.changeFind.mockResolvedValue([createChange(1)]);
+      const api = harness.historyManager.history();
+      const lost = durabilityLost();
+
+      harness.switchBranch.mockRejectedValueOnce(lost);
+      await expect(api.undo()).rejects.toBe(lost);
+      await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(1);
+
+      harness.switchBranch.mockRejectedValueOnce(lost);
+      await expect(api.redo()).rejects.toBe(lost);
       await expect(firstValueFrom(harness.historyManager.redoCount$)).resolves.toBe(0);
     });
 

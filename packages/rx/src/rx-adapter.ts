@@ -666,6 +666,7 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    * @param fun - 持有本事务执行器的回调
    * @param transactionLog - 是否记录事务日志
    * @returns 回调结果
+   * @throws 回调或提交的错误，事务已回滚；只有错误码是 {@link DURABILITY_LOST_ERROR_CODE} 时已经提交，见 {@link isDurabilityLostError}
    *
    * @remarks
    * 未持有执行器的 `entity.save()` 会重新排队。事务回调里等待它会等待自己，事务无法结束。
@@ -699,6 +700,7 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    * @param fun - 持有本事务执行器的回调
    * @param transactionLog - 是否记录事务日志
    * @returns 回调结果
+   * @throws 回调或提交的错误，事务已回滚；只有错误码是 {@link DURABILITY_LOST_ERROR_CODE} 时已经提交，见 {@link isDurabilityLostError}
    *
    * @remarks
    * 未持有执行器的 `entity.save()` 会重新排队。事务回调里等待它会等待自己，事务无法结束。
@@ -959,6 +961,12 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    */
   listWorktreeTableSetSuffixes?(executor: TransactionExecutor): Promise<readonly string[]>;
 
+  /**
+   * 在一笔事务里切换激活分支，并套用一批版本动作。
+   *
+   * @param options - 目标分支、版本动作与事务内的前置钩子
+   * @throws 切换已回滚；只有错误码是 {@link DURABILITY_LOST_ERROR_CODE} 时已经切过去，适配器不得把它包成别的错误
+   */
   abstract switchBranch(options: SwitchBranchOptions): Promise<void>;
 
   abstract getAiaoRxChangeSequence(): Promise<number>;

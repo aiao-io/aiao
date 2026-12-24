@@ -11,6 +11,7 @@ import {
   HistoryScopeAPI,
   isAdapterShutdownError,
   REPOSITORY_SYNC_COMPLETE_EVENT,
+  settleCommitted,
   SKIP_BRANCH_SWITCH_PREPARE,
   TrustedWriteIntent,
   type EntityMetadata,
@@ -761,9 +762,8 @@ export class HistoryManager {
         // 采样窗口——本方法是 detached 任务（变更通知还会被批处理 / 跨进程延迟），窗口内的一次
         // 真实 switchBranch 会让这条调用把 activated 与全部触发器倒回旧分支。
         // 同上：分支不换，没有前置条件可校验。
-        await adapter.switchBranch({ actions, prepare: SKIP_BRANCH_SWITCH_PREPARE });
-
-        this.clearRedoStack();
+        const invalidating = adapter.switchBranch({ actions, prepare: SKIP_BRANCH_SWITCH_PREPARE });
+        await settleCommitted(invalidating, () => this.clearRedoStack());
       } catch (error) {
         console.error('[HistoryManager] Failed to invalidate redo stack:', error);
         throw error;

@@ -691,7 +691,7 @@ export interface MergeBranchOptions {
   strategy?: MergeStrategy;
 
   /**
-   * 合并后是否删除源分支
+   * 合并后是否删除源分支；合并写入没写进持久存储时抛错，不接着删
    * @default false
    */
   deleteSource?: boolean;
@@ -717,12 +717,13 @@ export interface MergeBranchResult {
   sourceDeleted: boolean;
 
   /**
-   * 删除源分支失败的原因（仅当 `deleteSource: true` 且删除失败时存在）
+   * 删除源分支时的错误（仅当 `deleteSource: true` 且删除报错时存在）
    *
    * @remarks
    * 删源分支是合并落库之后的收尾动作，失败不会让合并回滚，也不会让 `mergeBranch()` 抛错 ——
    * 否则调用方会以为没合并而重试，normal 策略下就是二次合并。
    * 合并成果照常由 `merged` 反映，这里只如实报告收尾没做成及其原因。
+   * 删没删成看 `sourceDeleted`：已经删掉、只是没写进持久存储时它是 `true`，这里同时带着那个错误。
    */
   sourceDeleteError?: Error;
 }

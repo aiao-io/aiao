@@ -20,6 +20,7 @@ import {
   getScopeKey,
   HistoryManager
 } from '../HistoryManager.js';
+import { durabilityLost } from './fixtures/durability-lost.js';
 import { emptyPushInFlight } from './fixtures/push-inflight.js';
 import { User } from './fixtures/test-entities.js';
 
@@ -1070,6 +1071,13 @@ describe('HistoryManager - Class Methods', () => {
       mockAdapter.switchBranch.mockResolvedValue(undefined);
       await historyManager.invalidateRedoStack();
       expect(mockAdapter.switchBranch).toHaveBeenCalledTimes(2);
+      expect(await firstValueFrom(historyManager.redoHistories$)).toHaveLength(0);
+
+      // 已提交、只是没落盘：库里这些项已经作废，栈里留着就是一批做不了的重做
+      historyManager.pushToRedoStack(items);
+      const lost = durabilityLost();
+      mockAdapter.switchBranch.mockRejectedValueOnce(lost);
+      await expect(historyManager.invalidateRedoStack()).rejects.toBe(lost);
       expect(await firstValueFrom(historyManager.redoHistories$)).toHaveLength(0);
     });
   });
