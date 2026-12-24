@@ -31,6 +31,7 @@ export interface EncodedFileShape {
 }
 
 import { FALLBACK_ENCODING_HEADER, FALLBACK_ENCODING_VERSION } from '../../../shared/fallback-encoding';
+import type { ByteRange, ChunkRun } from './server-copy';
 
 export { FALLBACK_ENCODING_HEADER, FALLBACK_ENCODING_VERSION };
 
@@ -43,6 +44,8 @@ export const ENC_VERSION = 1;
 
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
+/** 文件头：魔数 + 版本。 */
+const HEADER_BYTES = ENC_MAGIC.length + 1;
 const KEY_ALGORITHM = { name: 'ECDH', namedCurve: 'P-256' } as const;
 const KEY_USAGES = ['deriveBits'] as const;
 const CONTENT_ALGORITHM = 'AES-GCM';
@@ -211,7 +214,17 @@ const chunkCount = (shape: EncodedFileShape): number => Math.ceil(shape.size / s
 
 /** 密文文件的整体字节数（魔数 + 版本 + 每块 iv/ct/tag）。 */
 export const encodedSize = (shape: EncodedFileShape): number =>
-  ENC_MAGIC.length + 1 + chunkCount(shape) * (IV_BYTES + TAG_BYTES) + shape.size;
+  HEADER_BYTES + chunkCount(shape) * (IV_BYTES + TAG_BYTES) + shape.size;
+
+/**
+ * 一段连续的块在密文文件里的字节区间 `[start, end)`；从 0 号块起的一段带上文件头，解码时照样核对魔数与版本。
+ * 其余的段没有文件头：块是不是这个文件、这个位置的，由每块的认证（AAD 含内容哈希与块号）判定。
+ */
+export const encodedRange = (shape: EncodedFileShape, run: ChunkRun): ByteRange => {
+  const offsetOf = (index: number): number =>
+    HEADER_BYTES + index * (IV_BYTES + TAG_BYTES) + Math.min(index * shape.chunkSize, shape.size);
+  return { start: run.first === 0 ? 0 : offsetOf(run.first), end: offsetOf(run.end) };
+};
 
 /** 把明文文件封装成密文 Blob，返回后调用方算 `encHash`（密文哈希）作为 R2 键。 */
 export const encodeEncryptedBlob = async (
@@ -250,13 +263,16 @@ const readExact = (
 /**
  * 把密文流解成明文流：按块边界切出 `iv(12) || ct || tag(16)` 逐块解密。
  * 魔数、版本或任何一块对不上都会让流报错，不产出半个明文块。
+ *
+ * @param run - `source` 是哪一段块（按 {@link encodedRange} 取来）；缺省为整份
  */
 export const decodeEncryptedStream = (
   key: CryptoKey,
   shape: EncodedFileShape,
-  source: ReadableStream<Uint8Array>
+  source: ReadableStream<Uint8Array>,
+  run: ChunkRun = { first: 0, end: chunkCount(shape) }
 ): ReadableStream<Uint8Array> => {
-  let chunksRead = 0;
+  let nextIndex = run.first;
   const decoder = new TextDecoder();
   const reader = source.getReader();
   const readExactFrom = readExact(reader);
@@ -264,8 +280,8 @@ export const decodeEncryptedStream = (
   const stop = (reason?: unknown): Promise<void> =>
     (cleanup ??= reader.cancel(reason).finally(() => reader.releaseLock()));
   const nextChunk = async (): Promise<Uint8Array | null> => {
-    if (chunksRead === 0) {
-      const header = await readExactFrom(ENC_MAGIC.length + 1);
+    if (nextIndex === 0) {
+      const header = await readExactFrom(HEADER_BYTES);
       if (decoder.decode(header.subarray(0, ENC_MAGIC.length)) !== ENC_MAGIC) {
         throw new Error('fallback encryption: not an encrypted fallback blob');
       }
@@ -273,10 +289,10 @@ export const decodeEncryptedStream = (
         throw new Error(`fallback encryption: unsupported blob version ${header[ENC_MAGIC.length]}`);
       }
     }
-    if (chunksRead >= chunkCount(shape)) return null;
-    const encoded = await readExactFrom(IV_BYTES + chunkLength(shape, chunksRead) + TAG_BYTES);
-    const plaintext = await decryptChunk(key, shape, chunksRead, encoded);
-    chunksRead += 1;
+    if (nextIndex >= run.end) return null;
+    const encoded = await readExactFrom(IV_BYTES + chunkLength(shape, nextIndex) + TAG_BYTES);
+    const plaintext = await decryptChunk(key, shape, nextIndex, encoded);
+    nextIndex += 1;
     return plaintext;
   };
   const pull = async (controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> => {

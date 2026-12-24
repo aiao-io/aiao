@@ -15,6 +15,9 @@ describe('ManagePage', () => {
       { connectionId: 'closed', state: 'closed' }
     ]),
     transfers: signal([{ state: 'running' }, { state: 'done' }]),
+    partials: signal([{ contentHash: 'half', fileName: '一半.bin', size: 4096, chunkSize: 1024, completed: [0, 1] }]),
+    downloadingHashes: signal<ReadonlySet<string>>(new Set()),
+    removePartial: vi.fn(),
     revoke: vi.fn(),
     disconnect: vi.fn(),
     saveToDisk: vi.fn()
@@ -56,5 +59,24 @@ describe('ManagePage', () => {
     await page.confirmRemoval();
     expect(page.pendingRemoval()).toBeNull();
     expect(page.notice()).toContain('本机.pdf');
+  });
+
+  it('deletes an unfinished download and says why when it cannot', async () => {
+    const [half] = workspace.partials();
+    workspace.removePartial.mockRejectedValueOnce(new Error('另一个标签页正在下载这个文件'));
+    await page.removePartial(half!);
+    expect(page.error()).toBe('另一个标签页正在下载这个文件');
+    expect(page.notice()).toBeNull();
+    workspace.removePartial.mockResolvedValueOnce(undefined);
+    await page.removePartial(half!);
+    expect(workspace.removePartial).toHaveBeenLastCalledWith('half');
+    expect(page.error()).toBeNull();
+    expect(page.notice()).toContain('一半.bin');
+  });
+
+  it('counts the finished chunks of an unfinished download, a shorter last chunk included', () => {
+    const [half] = workspace.partials();
+    expect(page.partialBytes(half!)).toBe(2048);
+    expect(page.partialBytes({ ...half!, size: 2500, completed: [0, 2] })).toBe(1024 + 452);
   });
 });

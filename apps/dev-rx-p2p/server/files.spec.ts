@@ -30,14 +30,13 @@ class FakeBucket implements R2BucketLike {
     return bytes ? { size: bytes.byteLength } : null;
   }
 
-  async get(key: string) {
+  /** 照 R2：`size` 恒为整个对象的字节数，`range` 只影响正文。 */
+  async get(key: string, options?: { readonly range?: { readonly offset: number; readonly length: number } }) {
     const bytes = this.objects.get(key);
-    return bytes ?
-        {
-          body: new Response(bytes as Uint8Array<ArrayBuffer>).body as ReadableStream<Uint8Array>,
-          size: bytes.byteLength
-        }
-      : null;
+    if (!bytes) return null;
+    const { offset, length } = options?.range ?? { offset: 0, length: bytes.byteLength };
+    const part = bytes.slice(offset, offset + length);
+    return { body: new Response(part).body as ReadableStream<Uint8Array>, size: bytes.byteLength };
   }
 
   async list(options: { readonly prefix: string; readonly limit: number }) {
@@ -168,6 +167,67 @@ describe.each([
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES);
 
     expect(reserve).toHaveBeenCalledExactlyOnceWith('fallback-download-bytes', 'user-1', BYTES.length);
+  });
+
+  describe('按范围读取（POOL-US-501）', () => {
+    const ranged = async (range: string, deps = depsWith()): Promise<Response> => {
+      deps.bucket.objects.set(keyOf(HASH), BYTES);
+      const input = authorized('GET');
+      input.headers.set('range', range);
+      return handle(input, HASH, deps);
+    };
+
+    it.each([
+      ['bytes=1-2', [2, 3], 'bytes 1-2/4'],
+      ['bytes=2-', [3, 4], 'bytes 2-3/4'],
+      ['bytes=0-0', [1], 'bytes 0-0/4'],
+      ['bytes=3-99', [4], 'bytes 3-3/4']
+    ])('answers %s with only that part of the file', async (range, expected, contentRange) => {
+      const response = await ranged(range);
+      expect(response.status).toBe(206);
+      expect(response.headers.get('content-range')).toBe(contentRange);
+      expect(response.headers.get('content-length')).toBe(String(expected.length));
+      expect([...new Uint8Array(await response.arrayBuffer())]).toEqual(expected);
+    });
+
+    it('refuses a range that starts past the end and tells the size', async () => {
+      const response = await ranged('bytes=4-');
+      expect(response.status).toBe(416);
+      expect(response.headers.get('content-range')).toBe('bytes */4');
+    });
+
+    it.each(['bytes=-2', 'bytes=0-0,2-3', 'bytes=2-1', 'items=0-1', 'bytes=a-b'])(
+      'sends the whole file for a range form it does not support (%s)',
+      async range => {
+        const response = await ranged(range);
+        expect(response.status).toBe(200);
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES);
+      }
+    );
+
+    it('answers a range of a missing file with 404', async () => {
+      const input = authorized('GET');
+      input.headers.set('range', 'bytes=1-2');
+      expect((await handle(input, HASH, depsWith())).status).toBe(404);
+    });
+
+    it('announces that ranges are accepted', async () => {
+      const deps = depsWith();
+      deps.bucket.objects.set(keyOf(HASH), BYTES);
+      for (const method of ['GET', 'HEAD']) {
+        expect((await handle(authorized(method), HASH, deps)).headers.get('accept-ranges')).toBe('bytes');
+      }
+    });
+
+    it('counts a range as one download and charges only the bytes it sends', async () => {
+      const consume = vi.fn(async () => ({ allowed: true, retryAfterMs: 0 }));
+      const check = vi.fn(async () => ({ allowed: true, retryAfterMs: 0 }));
+      const reserve = vi.fn(async () => ({ allowed: true, retryAfterMs: 0 }));
+      const response = await ranged('bytes=1-2', { ...depsWith(), consume, check, reserve });
+      await response.arrayBuffer();
+      expect(consume).toHaveBeenCalledExactlyOnceWith('fallback-download-count', 'user-1');
+      expect(reserve).toHaveBeenCalledExactlyOnceWith('fallback-download-bytes', 'user-1', 2);
+    });
   });
 });
 

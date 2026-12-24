@@ -1,0 +1,14 @@
+[
+  {
+    "releasedAt": "2026-11-05",
+    "worker": "aiao-rxdb-p2p",
+    "bucket": "aiao-rxdb-p2p-files",
+    "versionId": "aa0962b2",
+    "commit": "6f1dfcbf773a062662e9539e58225af6e6d570bd",
+    "addresses": ["https://aiao-rxdb-p2p.aiao.workers.dev"],
+    "migrations": [{ "tag": "v1", "classes": ["SignalingRoom"] }],
+    "schemaSha256": null,
+    "verified": true,
+    "rollback": { "versionId": null, "blockedBy": ["补录的第一条记录，没有更早的版本信息"] }
+  }
+]

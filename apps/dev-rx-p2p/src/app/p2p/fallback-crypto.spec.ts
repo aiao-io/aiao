@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   decodeEncryptedStream,
   decryptChunk,
+  encodedRange,
   encodeEncryptedBlob,
   encryptChunk,
   generateContentKey,
@@ -137,6 +138,54 @@ describe('fallback-crypto', () => {
   it('回退地址判定：/api/files/enc/ 是密文回退，/api/files/ 明文不是', () => {
     expect(isEncryptedFallbackUrl('/api/files/enc/abc123')).toBe(true);
     expect(isEncryptedFallbackUrl('/api/files/abc123')).toBe(false);
+  });
+});
+
+describe('按块区间读密文（POOL-US-501）', () => {
+  const small: EncodedFileShape = { contentHash: 'c'.repeat(64), size: 10, chunkSize: 4 };
+  const plaintext = Uint8Array.from({ length: 10 }, (_, index) => index + 1);
+  const encoded = async (key: CryptoKey, of = small): Promise<Uint8Array<ArrayBuffer>> => {
+    const blob = await encodeEncryptedBlob(key, of, async (offset, size) => plaintext.slice(offset, offset + size));
+    return new Uint8Array(await blob.arrayBuffer());
+  };
+  const decode = async (
+    key: CryptoKey,
+    source: Uint8Array<ArrayBuffer>,
+    run: { readonly first: number; readonly end: number }
+  ): Promise<number[]> => {
+    const { start, end } = encodedRange(small, run);
+    const body = new Response(source.slice(start, end)).body as ReadableStream<Uint8Array>;
+    return [...new Uint8Array(await new Response(decodeEncryptedStream(key, small, body, run)).arrayBuffer())];
+  };
+
+  it.each([
+    [{ first: 0, end: 3 }, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
+    [{ first: 0, end: 1 }, [1, 2, 3, 4]],
+    [{ first: 1, end: 2 }, [5, 6, 7, 8]],
+    [{ first: 1, end: 3 }, [5, 6, 7, 8, 9, 10]],
+    [{ first: 2, end: 3 }, [9, 10]]
+  ])('只取 %o 对应的那段密文就能解出这几块', async (run, expected) => {
+    const key = await generateContentKey();
+    expect(await decode(key, await encoded(key), run)).toEqual(expected);
+  });
+
+  it('整份区间恰好覆盖全部密文', async () => {
+    const key = await generateContentKey();
+    expect(encodedRange(small, { first: 0, end: 3 })).toEqual({ start: 0, end: (await encoded(key)).byteLength });
+  });
+
+  it('换成别的块、或别的文件的同一段：认证不过，报出是哪一块', async () => {
+    const key = await generateContentKey();
+    const { start, end } = encodedRange(small, { first: 1, end: 2 });
+    const first = encodedRange(small, { first: 0, end: 1 });
+    const own = await encoded(key);
+    const shifted = own.slice(9, first.end);
+    const other = (await encoded(key, { ...small, contentHash: 'd'.repeat(64) })).slice(start, end);
+    for (const swapped of [shifted, other]) {
+      const body = new Response(swapped).body as ReadableStream<Uint8Array>;
+      const stream = decodeEncryptedStream(key, small, body, { first: 1, end: 2 });
+      await expect(new Response(stream).arrayBuffer()).rejects.toThrow('chunk 1 failed authentication');
+    }
   });
 });
 

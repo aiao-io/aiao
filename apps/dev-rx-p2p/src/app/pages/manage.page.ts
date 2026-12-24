@@ -2,6 +2,7 @@ import { formatFileSize } from '@aiao/utils';
 import { ChangeDetectionStrategy, Component, computed, inject, isDevMode, signal } from '@angular/core';
 import { AuthService } from '../auth/auth.service';
 import { P2PWorkspace, type SharedFileView } from '../p2p/p2p-workspace.service';
+import { chunkBytes, type PartialFile } from '../p2p/partial-downloads';
 import { DevicesPanel } from './devices-panel';
 import { InspectorPanel } from './inspector-panel';
 import { TransfersPanel } from './transfers-panel';
@@ -104,6 +105,40 @@ import { TransfersPanel } from './transfers-panel';
         }
       </div>
     </section>
+    @if (workspace.partials().length) {
+      <section class="card bg-base-100 mb-6" data-testid="partial-files">
+        <div class="card-body p-6">
+          <h2 class="card-title text-base">未完成的下载</h2>
+          <p class="text-base-content/60 mb-3 text-sm">
+            已下载的部分占用本机空间，在下载记录里重新下载时只拉取剩下的部分。删除后要从头下载。
+          </p>
+          @for (partial of workspace.partials(); track partial.contentHash) {
+            <div
+              class="border-base-200 flex flex-wrap items-center gap-3 border-t py-4"
+              [attr.data-hash]="partial.contentHash"
+              data-testid="partial-row"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="text-sm font-medium break-all">{{ partial.fileName }}</div>
+                <div class="text-base-content/55 mt-1 text-xs">
+                  已下载 {{ size(partialBytes(partial)) }} / {{ size(partial.size) }}
+                </div>
+              </div>
+              <button
+                class="btn btn-ghost btn-sm text-error"
+                [attr.aria-label]="'删除“' + partial.fileName + '”已下载的部分'"
+                [disabled]="busy() || workspace.downloadingHashes().has(partial.contentHash)"
+                (click)="removePartial(partial)"
+                data-testid="partial-remove"
+                type="button"
+              >
+                删除
+              </button>
+            </div>
+          }
+        </div>
+      </section>
+    }
     <div class="mb-6 grid items-start gap-6 lg:grid-cols-2">
       <div class="min-w-0">
         <div class="mb-3 flex items-center justify-between gap-3">
@@ -155,6 +190,9 @@ export default class ManagePage {
   size(bytes: number): string {
     return formatFileSize(bytes);
   }
+  partialBytes(partial: PartialFile): number {
+    return chunkBytes(partial, partial.completed);
+  }
   disconnectAll(): void {
     for (const link of this.readyLinks()) this.workspace.disconnect(link.connectionId);
   }
@@ -166,6 +204,14 @@ export default class ManagePage {
       await this.workspace.revoke(file.contentHash);
       this.pendingRemoval.set(null);
       this.notice.set(`已移除“${file.manifest.fileName}”的本机副本`);
+    });
+  }
+
+  /** 删掉一个未完成的下载；删掉的只是没下完的部分，不影响任何持有者，所以不再二次确认。 */
+  removePartial(partial: PartialFile): Promise<void> {
+    return this.#run(async () => {
+      await this.workspace.removePartial(partial.contentHash);
+      this.notice.set(`已删除“${partial.fileName}”未完成的部分`);
     });
   }
 
