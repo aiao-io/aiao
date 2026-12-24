@@ -88,7 +88,7 @@ await rx.connect('pglite');
 
 > `dataDir` 的前缀由你的应用决定，库既不读也不改它。**已有应用保持原来的值**（例如 `idb://rxdb-` 开头的）：改了 `dataDir`，应用就指向一个空库。
 >
-> 本页以前的示例写的是 `db.dbName`。这个属性不存在，取到的是 `undefined`，所以不管库叫什么，数据都存在 `idb://rx-undefined` 里。照那个示例上线的应用，要把 `dataDir` 写成 `'idb://rx-undefined'`，才能接着读到原来的数据。
+> 本页以前的示例写的是 `db.dbName`。这个属性不存在，取到的是 `undefined`，所以不管库叫什么，数据都存在 `idb://rx-undefined` 里。照那个示例上线的应用，要把 `dataDir` 写成 `'idb://rx-undefined'`，才能接着读到原来的数据。前缀用的是 `idb://rxdb-` 的（`idb://rxdb-${db.dbName}`），数据在 `idb://rxdb-undefined`，就写成 `'idb://rxdb-undefined'`。拿不准时，在浏览器开发者工具的 IndexedDB 列表里看：库名是 `/pglite/` 加上 `idb://` 后面的部分。
 
 ### 内存模式
 
@@ -102,21 +102,23 @@ rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
 rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `opfs-ahp://rx-${db.config.dbName}` }));
 ```
 
-前缀是 `opfs-ahp://`。PGlite 这时在适配器自带的 Worker 里运行，不用另写 Worker 文件。这种模式不支持[备份与恢复](./backup.md)，也不支持 `dropStorage()`。
+前缀是 `opfs-ahp://`。PGlite 这时在适配器自带的 Worker 里运行。这种模式不支持[备份与恢复](./backup.md)，也不支持 `dropStorage()`。
+
+> **已知问题**：安装版的适配器到站点根目录的 `/assets/` 下取 Worker 文件，而打包工具不会把这个文件带过去。文件不在时 `connect()` 会一直等待，也不报错。目前要手工把 `node_modules/@aiao/rx-adapter-pglite/dist/assets/` 里的 `pglite.browser.worker-*.js`（约 50 MB）原样复制到站点的 `/assets/` 目录，文件名不能改；升级适配器之后重新复制。
 
 ## 配置
 
 ```typescript
 interface PGliteClientOptions extends PGliteOptions {
   store?: 'memory' | 'idb'; // 没写 dataDir 时用它决定存在哪里，默认 IndexedDB，位置是 idb://<db.config.dbName>
-  dataDir?: string; // 'idb://xxx' | 'opfs-ahp://xxx' | 'memory://'，写了就不看 store
+  dataDir?: string; // 'idb://xxx' | 'opfs-ahp://xxx' | 'memory://'；写了它，存在哪里就由它决定，不要再写 store
   relaxedDurability?: boolean; // 见「写入何时落盘」
   restoredDatabase?: PGliteRestoredDatabase; // 恢复到内存库时用，见「备份与恢复」
   repositories?: Record<string, AdapterRepositoryConstructor<AiaoRxAdapterPGlite>>; // 自定义仓储
 }
 ```
 
-`PGliteOptions` 里的其他选项（如 `extensions`、`debug`）原样交给 PGlite。
+`PGliteOptions` 里的其他选项（如 `extensions`、`debug`）原样交给 PGlite。OPFS 模式下，要装进数据库的扩展不会生效。
 
 ## PostgreSQL 特性
 
@@ -329,8 +331,12 @@ async function openDatabase(): Promise<AiaoRx> {
   return rx;
 }
 
-// 第一次调用时连接，之后返回同一个实例
-export const getDatabase = () => (ready ??= openDatabase());
+// 第一次调用时连接，之后返回同一个实例；连接失败时清空，下次调用重新连接
+export const getDatabase = (): Promise<AiaoRx> =>
+  (ready ??= openDatabase().catch(error => {
+    ready = undefined;
+    throw error;
+  }));
 ```
 
 ## 浏览器兼容性

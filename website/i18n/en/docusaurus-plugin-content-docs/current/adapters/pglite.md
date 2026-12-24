@@ -88,7 +88,7 @@ The second argument is the options, not a PGlite instance: the adapter creates P
 
 > The `dataDir` prefix is chosen by your application; the library neither reads nor changes it. **An existing app keeps its current value** (for example one that starts with `idb://rxdb-`): changing `dataDir` points the app at an empty database.
 >
-> Earlier examples on this page used `db.dbName`. That property does not exist and evaluates to `undefined`, so the data is stored in `idb://rx-undefined` whatever the database is called. An app that shipped with that example must set `dataDir` to `'idb://rx-undefined'` to keep reading its existing data.
+> Earlier examples on this page used `db.dbName`. That property does not exist and evaluates to `undefined`, so the data is stored in `idb://rx-undefined` whatever the database is called. An app that shipped with that example must set `dataDir` to `'idb://rx-undefined'` to keep reading its existing data. If it used the `idb://rxdb-` prefix (`idb://rxdb-${db.dbName}`), its data is in `idb://rxdb-undefined`, so set `'idb://rxdb-undefined'`. If you are not sure, check the IndexedDB list in the browser developer tools: the database name is `/pglite/` followed by the part after `idb://`.
 
 ### In-memory mode
 
@@ -102,21 +102,23 @@ rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
 rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `opfs-ahp://rx-${db.config.dbName}` }));
 ```
 
-The prefix is `opfs-ahp://`. PGlite then runs in a Worker that ships with the adapter, so you do not write a Worker file. This mode does not support [backup and restore](./backup.md) or `dropStorage()`.
+The prefix is `opfs-ahp://`. PGlite then runs in a Worker that ships with the adapter. This mode does not support [backup and restore](./backup.md) or `dropStorage()`.
+
+> **Known issue**: the installed adapter loads the Worker file from `/assets/` at the root of your site, and bundlers do not copy the file there. When it is missing, `connect()` waits forever without an error. For now, copy `pglite.browser.worker-*.js` (about 50 MB) from `node_modules/@aiao/rx-adapter-pglite/dist/assets/` to the `/assets/` directory of your site, keep its file name, and copy it again after each adapter upgrade.
 
 ## Configuration
 
 ```typescript
 interface PGliteClientOptions extends PGliteOptions {
   store?: 'memory' | 'idb'; // where to store data when dataDir is not set; defaults to IndexedDB at idb://<db.config.dbName>
-  dataDir?: string; // 'idb://xxx' | 'opfs-ahp://xxx' | 'memory://'; store is ignored when this is set
+  dataDir?: string; // 'idb://xxx' | 'opfs-ahp://xxx' | 'memory://'; when set, it decides where data is stored, so do not set store as well
   relaxedDurability?: boolean; // see "When writes reach storage"
   restoredDatabase?: PGliteRestoredDatabase; // for restoring into a memory database, see "Backup and restore"
   repositories?: Record<string, AdapterRepositoryConstructor<AiaoRxAdapterPGlite>>; // custom repositories
 }
 ```
 
-All other `PGliteOptions` (such as `extensions` and `debug`) are passed to PGlite unchanged.
+All other `PGliteOptions` (such as `extensions` and `debug`) are passed to PGlite unchanged. In OPFS mode, extensions that must be installed into the database do not take effect.
 
 ## PostgreSQL features
 
@@ -329,8 +331,12 @@ async function openDatabase(): Promise<AiaoRx> {
   return rx;
 }
 
-// Connects on the first call and returns the same instance afterwards
-export const getDatabase = () => (ready ??= openDatabase());
+// Connects on the first call and returns the same instance afterwards; a failed connection is cleared so the next call retries
+export const getDatabase = (): Promise<AiaoRx> =>
+  (ready ??= openDatabase().catch(error => {
+    ready = undefined;
+    throw error;
+  }));
 ```
 
 ## Browser compatibility
