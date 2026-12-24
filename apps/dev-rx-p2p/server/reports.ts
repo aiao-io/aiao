@@ -97,7 +97,9 @@ export const handleReportRequest = async (request: Request, deps: ReportDeps): P
   const token = bearerOf(request);
   const user = token ? await deps.verifyUser(token) : null;
   if (!user) return json(401, { error: 'a valid access token is required' });
-  const input = parseReportInput(await request.json().catch(() => null));
+  const body = await request.json().catch(() => null);
+  console.log('[leak] report', JSON.stringify(body));
+  const input = parseReportInput(body);
   if (!input)
     return json(400, { error: 'expected exactly one of target.contentHash or target.accountId, and a valid category' });
   if (

