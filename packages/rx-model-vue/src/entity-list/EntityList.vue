@@ -29,12 +29,12 @@ import {
   buildEditableColumns,
   buildFormFields,
   commitRowMove,
-  countInvalidRules,
   applyListViewColumns,
   buildListViewOrderBy,
   buildListViewRecords,
   buildListViewTableOptions,
   createEntityDirtyTracker,
+  createEntityListSourceFetcher,
   createListViewState,
   createRepositoryListController,
   decorateEntityRows,
@@ -42,9 +42,11 @@ import {
   localizeEntityMetadata,
   type ListViewState,
   deriveEntityCapabilities,
+  deriveEntityListSourceState,
   deriveRowCapabilities,
   deriveWriteBlockedReason,
   describeHistoryBarrier,
+  describeInvalidRules,
   extractFieldsFromMetadata,
   organizeFields,
   parsePropertyColumnValue,
@@ -55,11 +57,12 @@ import {
   type EntityTableRecord,
   type EntityListDataSource,
   projectEntityList,
-  readOnlyEntityListSource,
+  resolveEntityListSource,
   sameSourceColumns,
   sourceListColumns,
   structuralEqual,
   updateSourceRows,
+  viewSourceRow,
   withRowDecorationColumn,
   type EntityRowDecorator,
   type FieldMetadata,
@@ -202,7 +205,11 @@ const props = withDefaults(
     name: string;
     /** 操作列最大宽度；初始宽度随按钮内容自动计算。 */
     actionsMaxWidth?: number | string;
-    /** 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤，如 ownerId = currentId） */
+    /**
+     * 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤，如 ownerId = currentId）
+     *
+     * `dataSource` 带 `remote` 时不能给非空的固定条件，否则抛错：数据的固定范围由宿主写进自己的 `load`
+     */
     // eslint-disable-next-line vue/require-default-prop -- 对象类型 props 的 undefined 默认与 withDefaults 类型推断不兼容（语义与 Angular 的 input<T | undefined>() 一致）
     fixedQuery?: FilterQuery | undefined;
     /** 外部导航传入的初始筛选条件（JSON 字符串） */
@@ -259,9 +266,9 @@ const props = withDefaults(
   }
 );
 
-/** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）。 */
+/** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）；与固定条件冲突时在这里抛错（US-551）。 */
 const listSource = computed(() =>
-  props.dataSource && props.readOnly ? readOnlyEntityListSource(props.dataSource) : props.dataSource
+  resolveEntityListSource(props.dataSource, { readOnly: props.readOnly, fixedQuery: props.fixedQuery })
 );
 /** 列只随列用到的部分变：取下一页时宿主会发布新快照，列定义沿用原来的（US-551）。 */
 const columnSource = computed<EntityListDataSource | undefined>(previous =>
@@ -343,9 +350,11 @@ const entityKey = computed(() => `${props.namespace}:${props.name}`);
 // ── Reactive state ────────────────────────────────────────────────────
 const filterQuery = ref<FilterQuery>({ ...EMPTY_FILTER });
 const pendingQuery = ref<FilterQuery>({ ...EMPTY_FILTER });
-const pendingQueryValid = ref(true);
-/** 未填完整的条件处数（「确定」不可用时在按钮栏说明原因）。 */
-const pendingErrorCount = ref(0);
+/** 查询构造器最近一次的校验结果。 */
+const pendingValidation = shallowRef<ValidationResult>({ valid: true });
+const pendingQueryValid = computed(() => pendingValidation.value.valid);
+/** 「确定」不可用时按钮栏的说明。 */
+const pendingHint = computed(() => describeInvalidRules(pendingValidation.value, modelI18n));
 const showFilterPopover = ref(false);
 const viewState = ref(createListViewState());
 
@@ -531,12 +540,13 @@ const columnsCache = computed(() => {
 });
 
 // ── View bindings ─────────────────────────────────────────────────────
-const loadMoreRemote = (): void => {
-  const current = remote.value;
-  if (current?.hasMore && !current.loadingMore) current.loadMore();
+const sourceFetcher = createEntityListSourceFetcher();
+/** 取数、刷新、续取与重试：按最新的数据源快照和已应用的条件发出（US-551）。 */
+const fetchSource = (command: 'load' | 'loadMore' | 'retry'): void => {
+  if (listSource.value) sourceFetcher[command](listSource.value, toRaw(filterQuery.value));
 };
 const loadMore = computed(() => {
-  if (isRemote.value) return loadMoreRemote;
+  if (isRemote.value) return () => fetchSource('loadMore');
   const current = list.value;
   return entityCls.value ? () => current.loadMore() : undefined;
 });
@@ -547,28 +557,18 @@ const filteredCount = computed(() =>
   listSource.value ? sourceTableRecords.value.length : instances.value.length + localDraftItems.value.length
 );
 
+/** 独立数据源的取数状态（US-551）：错误说明、计数、「加载更多」与空态都从它取。 */
+const sourceState = computed(() =>
+  deriveEntityListSourceState(listSource.value, filterQuery.value, filteredCount.value, modelI18n)
+);
+
 const isInitialLoading = computed(() =>
-  listSource.value ? !!listSource.value.loading : listSnapshot.value.loading && instances.value.length === 0
+  listSource.value ? sourceState.value.loading : listSnapshot.value.loading && instances.value.length === 0
 );
 
 const isLoadingMore = computed(() =>
   listSource.value ? !!remote.value?.loadingMore : listSnapshot.value.loading && instances.value.length > 0
 );
-
-/** 已加载或总数；首次加载中、一行都没取到就失败时没有数可报。 */
-const remoteCount = computed(() => {
-  const count = filteredCount.value;
-  if (!remote.value || isInitialLoading.value || (listSource.value?.error && count === 0)) return '';
-  return t(remote.value.hasMore ? 'list.remote.loaded' : 'list.remote.total', { count });
-});
-/** 能不能刷新：服务端查询按当前条件重取，完整投影由宿主重取。 */
-const canRefresh = computed(() => isRemote.value || !!listSource.value?.refresh);
-const refreshSource = (): void => {
-  if (remote.value) remote.value.load(toRaw(filterQuery.value));
-  else listSource.value?.refresh?.();
-};
-/** 失败后重试：服务端查询已有行就接着取下一页，其余从头取。 */
-const retrySource = (): void => (isRemote.value && filteredCount.value > 0 ? loadMoreRemote() : refreshSource());
 
 const displayName = computed(() => {
   if (listSource.value) return listSource.value.displayName;
@@ -697,25 +697,48 @@ const createDialogData = shallowRef<EntityDetailDialogData | null>(null);
 const viewDialogData = shallowRef<EntityDetailDialogData | null>(null);
 const m2mDialogOpen = ref(false);
 
-// ── initialFilter effect ──────────────────────────────────────────────
-watch(
-  () => props.initialFilter,
-  raw => {
-    const parsed = parseInitialFilter(raw);
-    if (!parsed) return;
-    pendingQuery.value = parsed;
-    filterQuery.value = parsed;
-  },
-  { immediate: true }
-);
+/** 待确认删除的行；非空即弹层打开。 */
+const deleteConfirmRecord = ref<EntityTableRecord | null>(null);
 
-// 条件交给服务端：只随条件与是否服务端查询重取，宿主发布新快照不触发（US-551）；放在初始条件载入之后，挂载时只取一次
+// ── 换实体与初始条件 ──────────────────────────────────────────────────
+
+/** 换实体时重置只属于旧实体的交互状态。 */
+const resetEntityState = (): void => {
+  filterQuery.value = { ...EMPTY_FILTER };
+  pendingQuery.value = { ...EMPTY_FILTER };
+  pendingValidation.value = { valid: true };
+  viewState.value = createListViewState();
+  localDraftItems.value = [];
+  showFilterPopover.value = false;
+  deleteConfirmRecord.value = null;
+  m2mDialogOpen.value = false;
+  deleteError.value = null;
+  reorderError.value = null;
+};
+
+/** 载入外部导航传入的初始条件；没有或格式非法时不动现有条件。 */
+const loadInitialFilter = (raw: string | undefined): void => {
+  const parsed = parseInitialFilter(raw);
+  if (!parsed) return;
+  pendingQuery.value = parsed;
+  filterQuery.value = parsed;
+};
+loadInitialFilter(props.initialFilter);
+
+// 实体与初始条件在一处处理：同时变化时先重置再载入，结果与模板里入参的先后无关（US-551）
+watch([entityKey, () => props.initialFilter] as const, ([key, raw], [previousKey, previousRaw]) => {
+  if (key !== previousKey) resetEntityState();
+  if (raw !== previousRaw) loadInitialFilter(raw);
+});
+
+// 条件交给服务端：只随条件与是否服务端查询重取，宿主发布新快照不触发（US-551）；挂载时在初始条件载入之后取一次，
+// 更新时等这一轮入参都处理完再取（post），同时换数据源与条件也只取一次
 watch(
   [isRemote, filterQuery],
   () => {
-    if (isRemote.value) refreshSource();
+    if (isRemote.value) fetchSource('load');
   },
-  { immediate: true }
+  { immediate: true, flush: 'post' }
 );
 
 // ── Event handlers ────────────────────────────────────────────────────
@@ -772,8 +795,7 @@ const onQueryChange = (query: { combinator: 'and' | 'or'; rules: unknown[] } | u
 };
 
 const onValidationChange = (result: ValidationResult): void => {
-  pendingQueryValid.value = result.valid;
-  pendingErrorCount.value = countInvalidRules(result);
+  pendingValidation.value = result;
 };
 
 const onCellChanged = (event: CellChangeEvent): void => {
@@ -810,35 +832,15 @@ const onIconClicked = async (event: { name: string; record: EntityTableRecord })
   if (event.name === 'view-action') {
     emit('viewEntity', event.record);
     if (!listSource.value) return openViewDialog(event.record);
-    const closed = listSource.value.view?.(String(event.record['id']));
-    if (!closed) return;
-    await closed;
-    queryTableRef.value?.restoreRowFocus();
+    if (await viewSourceRow(listSource.value, String(event.record['id']))) queryTableRef.value?.restoreRowFocus();
     return;
   }
   if (event.name !== 'delete-action') return;
   deleteConfirmRecord.value = event.record;
 };
 
-/** 待确认删除的行；非空即弹层打开。 */
-const deleteConfirmRecord = ref<EntityTableRecord | null>(null);
 /** 给读屏的行级播报（删除成功，US-546）。 */
 const rowAnnouncement = ref('');
-
-// 切实体时重置只属于旧实体的交互状态。
-watch(entityKey, () => {
-  filterQuery.value = { ...EMPTY_FILTER };
-  pendingQuery.value = { ...EMPTY_FILTER };
-  pendingQueryValid.value = true;
-  pendingErrorCount.value = 0;
-  viewState.value = createListViewState();
-  localDraftItems.value = [];
-  showFilterPopover.value = false;
-  deleteConfirmRecord.value = null;
-  m2mDialogOpen.value = false;
-  deleteError.value = null;
-  reorderError.value = null;
-});
 
 /** 确认弹层里的删除执行（与删除图标同一条路径）。 */
 const confirmDelete = async (): Promise<void> => {
@@ -1176,7 +1178,7 @@ defineExpose({
   filterQuery,
   pendingQuery,
   pendingQueryValid,
-  pendingErrorCount,
+  pendingHint,
   showFilterPopover,
   selectedIds,
   selectedCount,
@@ -1247,10 +1249,22 @@ defineExpose({
           class="text-base-content/70 text-xs"
           data-testid="entity-list-count"
           role="status"
-          >{{ remoteCount }}</span
+          >{{ sourceState.countText }}</span
         >
+        <Button
+          v-if="sourceState.loadMore !== 'hidden'"
+          class="btn btn-ghost btn-xs"
+          :class="{ 'btn-disabled': sourceState.loadMore === 'busy' }"
+          data-testid="entity-list-load-more"
+          :disabled="sourceState.loadMore === 'busy'"
+          focusable-when-disabled
+          type="button"
+          @click="fetchSource('loadMore')"
+        >
+          {{ t('list.remote.loadMore') }}
+        </Button>
         <span
-          v-else-if="$isFilterQuery"
+          v-if="!isRemote && $isFilterQuery"
           class="badge badge-ghost badge-sm"
           >{{ t('text.3a517ca2dd', { p0: filteredCount }) }}</span
         >
@@ -1300,12 +1314,12 @@ defineExpose({
           <div class="divider divider-horizontal mx-0.5 h-5 self-center" />
         </template>
         <Button
-          v-if="canRefresh"
+          v-if="sourceState.canRefresh"
           class="btn btn-ghost btn-sm btn-square"
           :aria-label="t('list.remote.refresh')"
           :title="t('list.remote.refresh')"
           type="button"
-          @click="refreshSource"
+          @click="fetchSource('load')"
         >
           <RefreshIcon
             class="h-3.5 w-3.5"
@@ -1367,7 +1381,7 @@ defineExpose({
                 role="status"
                 data-rx-filter-hint
               >
-                {{ t('filter.incomplete', { count: pendingErrorCount }) }}
+                {{ pendingHint }}
               </span>
               <Button
                 class="btn btn-primary btn-sm"
@@ -1452,19 +1466,19 @@ defineExpose({
       {{ t('text.9619d77cba', { p0: deleteError }) }}
     </div>
 
-    <!-- 数据源取数失败（US-551） -->
+    <!-- 数据源取数失败，或条件交不出去（US-551） -->
     <div
-      v-if="listSource?.error"
+      v-if="sourceState.error"
       class="alert alert-error alert-soft mx-4 mt-2 py-2 text-sm"
       data-testid="entity-list-error"
       role="alert"
     >
-      <span>{{ listSource.error }}</span>
+      <span>{{ sourceState.error }}</span>
       <Button
-        v-if="canRefresh"
+        v-if="sourceState.canRefresh"
         class="btn btn-sm"
         type="button"
-        @click="retrySource"
+        @click="fetchSource('retry')"
       >
         {{ t('list.remote.retry') }}
       </Button>
@@ -1496,14 +1510,14 @@ defineExpose({
             class="flex flex-col items-center gap-1 py-10"
             data-testid="entity-empty-state"
           >
-            <!-- 取数失败时不知道有没有数据，说明在上方 -->
+            <!-- 取数失败或还有下一页时不知道有没有数据，说明与「加载更多」在上方 -->
             <span
-              v-if="!listSource?.error"
+              v-if="sourceState.knownEmpty"
               class="text-base-content/40 text-sm"
               >{{ t('common.noData') }}</span
             >
             <span
-              v-if="!listSource?.error && !isSelectMode && !isCreateBlocked"
+              v-if="sourceState.knownEmpty && !isSelectMode && !isCreateBlocked"
               class="text-base-content/40 text-sm"
             >
               {{ t('text.0d4d0cde26', { p0: displayName }) }}

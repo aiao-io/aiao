@@ -129,7 +129,7 @@ export const userListSource = (pages: UserPages): EntityListDataSource => ({
 ```
 
 - `load(query)` runs once with the initial filter when the list appears, then again when the filter changes or the user refreshes. Responses can arrive out of order, so keep only the latest one. Publishing a new snapshot never triggers a fetch.
-- `loadMore()` runs at the end of the list while `hasMore` is true, and never while `loading` or `loadingMore` is true. The toolbar shows a loaded count with a **Load more** button until `hasMore` is false, then the total. The button covers pages that do not fill the table, including an empty one.
+- `loadMore()` runs at the end of the list while `hasMore` is true, and never while `loading` or `loadingMore` is true. After a failed `load` it does not run either, even if the snapshot keeps the earlier rows, until a new `load` succeeds and `error` is cleared. The toolbar shows a loaded count with a **Load more** button until `hasMore` is false, then the total. The button covers pages that do not fill the table, including an empty one.
 - `fixedQuery` cannot be combined with `remote`, and the list throws when both are given. Apply a fixed scope, such as one organization, inside `load`.
 - Sorting and grouping are hidden, because ordering only the fetched rows would look like ordering all of them.
 

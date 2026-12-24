@@ -20,7 +20,7 @@ function unsupportedFilter(source: EntityListDataSource, query: FilterQuery, i18
 export interface EntityListSourceFetcher {
   /** 从头取：服务端数据源按条件重新 `load`，完整投影由宿主 `refresh`。 */
   load(source: EntityListDataSource, query: FilterQuery): void;
-  /** 取下一页；没有下一页、正在取首页或下一页时不发出。 */
+  /** 取下一页；没有下一页、正在取首页或下一页、最近一次从头取失败时不发出。 */
   loadMore(source: EntityListDataSource, query: FilterQuery): void;
   /** 失败后重试：重发最近一次发出的那种请求；已经没有下一页时从头取。 */
   retry(source: EntityListDataSource, query: FilterQuery): void;
@@ -43,6 +43,8 @@ export function createEntityListSourceFetcher(): EntityListSourceFetcher {
   const loadMore = (source: EntityListDataSource, query: FilterQuery): void => {
     const { remote } = source;
     if (!remote?.hasMore || remote.loadingMore || source.loading || unsupportedFilter(source, query)) return;
+    // 从头取失败时留下的是上一次条件的行，续取会在后面接上不属于当前条件的行
+    if (source.error && !paging) return;
     paging = true;
     remote.loadMore();
   };

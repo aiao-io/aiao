@@ -193,6 +193,24 @@ describe('EntityList 服务端数据源（US-551）', () => {
     expect(remote.loadMore).toHaveBeenCalledTimes(1);
   });
 
+  it('换条件失败后触底不续取，重试按新条件从头取', () => {
+    const { container, getByRole, getByTestId, publish } = renderList(ACTIVE);
+    fireEvent.click(getByTestId('clear-filter'));
+    publish(patch({ loading: true }));
+    publish(patch({ loading: false, error: '服务没有响应' }));
+    scrollToEnd();
+    const row = container.querySelector<HTMLElement>('[role="row"]')!;
+    fireEvent.keyDown(row, { key: 'End' });
+    fireEvent.keyDown(row, { key: 'ArrowDown' });
+    expect(remote.loadMore).not.toHaveBeenCalled();
+    fireEvent.click(getByRole('button', { name: '重试' }));
+    expect(remote.load.mock.calls).toEqual([[ACTIVE], [EMPTY], [EMPTY]]);
+    expect(remote.loadMore).not.toHaveBeenCalled();
+    publish(patch({ error: undefined }));
+    scrollToEnd();
+    expect(remote.loadMore).toHaveBeenCalledTimes(1);
+  });
+
   it('同时换实体与初始条件时按新条件取数', () => {
     const { publish } = renderList(ACTIVE);
     publish(patch({ displayName: '登录记录' }), { name: 'Login', initialFilter: JSON.stringify(LOCKED) });

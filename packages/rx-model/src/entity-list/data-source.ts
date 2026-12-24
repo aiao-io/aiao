@@ -25,7 +25,10 @@ export interface EntityListRemote {
    * 先后两次的结果可能乱序到达，宿主只采用最后一次的。
    */
   readonly load: (query: FilterQuery) => void;
-  /** 触底、点「加载更多」或续取失败后重试时取下一页；`hasMore` 为假、`loading` 或 `loadingMore` 为真时不会调用。 */
+  /**
+   * 触底、点「加载更多」或续取失败后重试时取下一页；`hasMore` 为假、`loading` 或 `loadingMore` 为真时不会调用。
+   * `load` 失败后（数据源有 `error`）也不会调用，要等重新 `load` 成功：保留的旧行不一定符合当前条件。
+   */
   readonly loadMore: () => void;
 }
 

@@ -60,6 +60,28 @@ describe('独立数据源的取数（US-551）', () => {
       expect(remote.load).toHaveBeenCalledTimes(1);
     });
 
+    it('换条件失败后不续取，重试按新条件从头取，取到之后恢复续取', () => {
+      const fetcher = createEntityListSourceFetcher();
+      fetcher.load(source, ACTIVE);
+      fetcher.loadMore(source, ACTIVE);
+      fetcher.load(source, EMPTY);
+      patch({ error: '失败' });
+      fetcher.loadMore(source, EMPTY);
+      expect(remote.loadMore).toHaveBeenCalledTimes(1);
+      fetcher.retry(source, EMPTY);
+      expect(remote.load.mock.calls).toEqual([[ACTIVE], [EMPTY], [EMPTY]]);
+      fetcher.loadMore(patch({ error: undefined }), EMPTY);
+      expect(remote.loadMore).toHaveBeenCalledTimes(2);
+    });
+
+    it('续取失败后仍能接着续取', () => {
+      const fetcher = createEntityListSourceFetcher();
+      fetcher.load(source, EMPTY);
+      fetcher.loadMore(source, EMPTY);
+      fetcher.loadMore(patch({ error: '失败' }), EMPTY);
+      expect(remote.loadMore).toHaveBeenCalledTimes(2);
+    });
+
     it('平铺的服务端数据源收到表达不了的条件时三个动作都不发出', () => {
       const fetcher = createEntityListSourceFetcher();
       const flat = patch({ flatFilter: true });
