@@ -1646,6 +1646,7 @@ export const collaborationEnglish: Record<string, string> = {
     '{v0}. The merge preview has {v1} conflicts and {v2} failed checks: you can discuss them now; approval and merge wait until they are resolved',
   '送审结果未确认：{v0}。在「我的修改」页的需要处理里确认结果或重试':
     'The submission result is unconfirmed: {v0}. Confirm the result or retry under Needs attention on My changes',
+  '没有送审：{v0}': 'Not submitted: {v0}',
   '送审没有完成：{v0}。已推送的版本留在分支上，可以再送审一次':
     'The submission did not finish: {v0}. The pushed versions stay on the branch; you can submit again',
   撤回: 'Withdraw',

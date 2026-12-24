@@ -5,9 +5,11 @@ import {
   cloneEntityClasses,
   getEntityMetadata,
   PermissionDeniedError,
+  RelationKind,
   SyncType,
   type AiaoRxGrant,
-  type AiaoRxIdentity
+  type AiaoRxIdentity,
+  type EntityMetadataOptions
 } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
 import { SupabaseConfigError } from '@aiao/rx-adapter-supabase';
@@ -30,7 +32,7 @@ import {
   type TeamDatabaseFactory,
   type TeamScope
 } from './team-database.js';
-import { assetEntities } from './team-entities.testing.js';
+import { assetEntities, assetEntitiesWith } from './team-entities.testing.js';
 import { grantsSession, pgliteTeamFactory, teamIdentity } from './team-fixture.testing.js';
 import { allRecords, insertRecords, MemoryTeamDatabase } from './team.testing.js';
 import { testPointsKey } from './test-points.js';
@@ -213,6 +215,23 @@ describe('打开团队库：连接前装上 working-tree，空库上启用提交
     expect(await database.tree.status()).toMatchObject({ branchId: 'main', entryCount: 0 });
     expect(database.rx.config.context?.userId).toBe(scope.userId);
     expect(database.rx.config.identity).toEqual(identity);
+  });
+  it('交出本机库实际建的唯一约束：声明唯一的字段、一对一关联、几个字段合起来唯一的索引；多对一与普通索引不在其中（ADMIN-US-229 AC#7）', async () => {
+    const twin = { name: 'twin', kind: RelationKind.ONE_TO_ONE, mappedEntity: 'Asset', nullable: true };
+    const entities = assetEntitiesWith([], [twin] as EntityMetadataOptions['relations'], [
+      { name: 'category_status', properties: ['categoryId', 'status'], unique: true },
+      { name: 'status_folded', properties: ['status', 'name'], unique: true, normalized: true },
+      { name: 'price', properties: ['purchasePrice'] }
+    ]);
+    const database = await open(pgliteTeamFactory(entities));
+    opened.push(database);
+    expect(database.uniqueRules('Asset')).toEqual([
+      { fields: ['name'], normalized: false },
+      { fields: ['twinId'], normalized: false },
+      { fields: ['categoryId', 'status'], normalized: false },
+      { fields: ['status', 'name'], normalized: true }
+    ]);
+    expect(database.uniqueRules('AssetEvent')).toEqual([]);
   });
   it('全局会话还没有 Supabase 客户端（认证未配置）时不打开，工厂都不调用', async () => {
     const create = vi.fn(pgliteTeamFactory(assetEntities));

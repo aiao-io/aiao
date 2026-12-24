@@ -1,11 +1,11 @@
-import { RelationKind, type AiaoRxUniqueViolationError } from '@aiao/rx';
+import type { AiaoRxUniqueViolationError } from '@aiao/rx';
 import type { WorkingTreeDiffEntry } from '@aiao/rx-plugin-working-tree';
 import { CollaborationError, demand, type DataRow, type Records, type SchemaManifest, type Value } from '../model.js';
 import { canonical, mergeRecords, rowAt } from '../records.js';
-import { schemaModel, systemFieldOf, uniqueKey, uniqueValue, type EntityModel, type SchemaModel } from '../schema.js';
+import { schemaModel, systemFieldOf, uniqueValue, type EntityModel, type SchemaModel } from '../schema.js';
 import { entityText, fieldText } from './labels.js';
 import { titleOf } from './records-view.js';
-import type { RecordChange, TeamDatabase } from './team-database.js';
+import type { RecordChange, TeamDatabase, UniqueRule } from './team-database.js';
 import { tx } from './translate.js';
 
 /**
@@ -128,35 +128,29 @@ export function restoredChanges(input: Omit<CarryInput, 'added'>): RecordChange[
 
 /**
  * 这组修改能不能写回它们的起点（ADMIN-US-229 AC#7）：一条记录让出的唯一取值（删除，或改成了别的）又被另一条记录用上时写不回去。平台一次写入
- * 先新增、再修改、后删除，唯一约束立即生效，中途就会撞；切回原分支时重放的次序也会撞，所以在离开原分支之前先判。
+ * 先新增、再修改、后删除，唯一约束立即生效，中途就会撞；切回原分支时重放的次序也会撞，那时连原来的位置都回不去。所以在离开原分支之前先判。
  *
  * @remarks
- * 只判单个字段的唯一。几个字段合起来唯一的索引不在数据模式清单里，要到写的时候才撞上，见 {@link repeatedRefusal}。
+ * 约束以本机库实际建的为准（{@link TeamDatabase.uniqueRules}），包括几个字段合起来唯一的。带条件的索引按没有条件判：宁可多拦一次。
  *
  * @param schema - 数据模式清单
  * @param entries - 要写回的修改（一条记录一项）
- * @param current - 它们此刻的取值，提示里写记录的标题
- * @returns 已翻译的原因，写明是哪条记录的哪个字段；写得回去时为 null
+ * @param current - 它们此刻的取值
+ * @param rulesOf - 一个实体在本机库里的唯一约束
+ * @returns 已翻译的原因，写明是哪条记录的哪个（哪几个）字段；写得回去时为 null
  */
 export function handoverRefusal(
   schema: SchemaManifest,
   entries: readonly CarryEntry[],
-  current: Records
+  current: Records,
+  rulesOf: TeamDatabase['uniqueRules']
 ): string | null {
   const model = schemaModel(schema);
-  const changed = entries
-    .flatMap(({ entity: name, entityId: id, patch, inversePatch }) => {
-      const entity = model.entity(name);
-      demand(entity, 'invalid', '实体不受支持');
-      const keyIn = (field: EntityModel['fields'][number], values: CarryEntry['patch']): string | null => {
-        const value = values?.[field.name] as Value | undefined;
-        return value === undefined || value === null ? null : uniqueKey(name, field, value);
-      };
-      return entity.fields
-        .filter(storedUnique)
-        .map(field => ({ entity, id, field, before: keyIn(field, inversePatch), after: keyIn(field, patch) }));
-    })
-    .filter(use => use.before !== use.after);
+  const changed = entries.flatMap(entry => {
+    const entity = model.entity(entry.entity);
+    demand(entity, 'invalid', '实体不受支持');
+    return rulesOf(entry.entity).flatMap(rule => usesOf(entity, entry, rowAt(current, entry.entityId), rule));
+  });
   const released = new Set(changed.map(use => use.before));
   const taken = changed.find(use => use.after !== null && released.has(use.after));
   if (!taken) return null;
@@ -164,19 +158,50 @@ export function handoverRefusal(
     '「{v0}」的「{v1}」用了这批修改里另一条记录让出来的取值，之前存成的版本因此放不回待推送的清单：先把它改成别的取值再试，推送之后可以改回来；修改都在此设备',
     {
       v0: titleOf(taken.entity, taken.id, rowAt(current, taken.id)!),
-      v1: tx(fieldText(schema, taken.entity.entity, taken.field.name))
+      v1: fieldTexts(schema, taken.entity.entity, taken.fields)
     }
   );
 }
 
-/** 这个字段在本机库里是不是唯一的：声明了唯一的，以及一对一关联——建表时一律给它建唯一索引，字段描述里不写 `unique`。 */
-function storedUnique({ descriptor }: EntityModel['fields'][number]): boolean {
-  if (descriptor.unique) return true;
-  return descriptor.source === 'relation' && descriptor.relation.kind === RelationKind.ONE_TO_ONE;
+/** 一条记录在一条唯一约束上的占用：改之前与改之后各占着哪个取值；不占时为 null。 */
+interface UniqueUse {
+  readonly entity: EntityModel;
+  readonly id: string;
+  readonly fields: readonly string[];
+  readonly before: string | null;
+  readonly after: string | null;
 }
 
+/** 一项修改换了哪些占用；没换的、约束里有清单之外字段的（系统字段）不出现。 */
+function usesOf(entity: EntityModel, entry: CarryEntry, now: DataRow | undefined, rule: UniqueRule): UniqueUse[] {
+  const fields = rule.fields.flatMap(name => entity.field(name) ?? []);
+  if (fields.length !== rule.fields.length) return [];
+  const keyIn = (row: DataRow | undefined): string | null => {
+    if (!row) return null;
+    const values = fields.map(field => uniqueValue(field, row.fields[field.name] ?? null));
+    if (rule.normalized)
+      return occupied(
+        entity,
+        rule,
+        values.map(value => String(value ?? '').toLowerCase())
+      );
+    return values.includes(null) ? null : occupied(entity, rule, values);
+  };
+  const before = keyIn(headRow(entity, entry, now));
+  const after = keyIn(entry.operation === 'delete' ? undefined : now);
+  return before === after ? [] : [{ entity, id: entry.entityId, fields: rule.fields, before, after }];
+}
+
+/** 占用的文本形式：实体、约束的字段与归一后的取值。 */
+const occupied = (entity: EntityModel, rule: UniqueRule, values: readonly Value[]): string =>
+  JSON.stringify([entity.entity, rule.fields, values.map(canonical)]);
+
+/** 几个字段的标签，已翻译。 */
+const fieldTexts = (schema: SchemaManifest, entity: string, fields: readonly string[]): string =>
+  fields.map(field => tx(fieldText(schema, entity, field))).join(tx('、'));
+
 /**
- * 写回起点时撞上了 {@link handoverRefusal} 判不出的唯一约束（几个字段合起来唯一）的说法。
+ * 写回起点时撞上了 {@link handoverRefusal} 判不出的唯一约束（含清单之外的字段）的说法。
  *
  * @param schema - 数据模式清单
  * @param violation - 平台归一后的唯一冲突，写明实体与涉及的全部字段，不写是哪条记录
@@ -185,7 +210,7 @@ function storedUnique({ descriptor }: EntityModel['fields'][number]): boolean {
 export function repeatedRefusal(schema: SchemaManifest, { entity, fields }: AiaoRxUniqueViolationError): string {
   return tx(
     '这批修改里有「{v0}」的「{v1}」与另一条记录重复，之前存成的版本因此放不回待推送的清单：先把其中一条改成别的取值再试；修改都在此设备',
-    { v0: tx(entityText(entity)), v1: fields.map(field => tx(fieldText(schema, entity, field))).join(tx('、')) }
+    { v0: tx(entityText(entity)), v1: fieldTexts(schema, entity, fields) }
   );
 }
 
