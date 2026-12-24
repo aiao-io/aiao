@@ -14,6 +14,7 @@ import {
 import { serializeCommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { describe, expect, it } from 'vitest';
 import type { RecordCheck } from '../checks.js';
+import { twinSchema } from '../client/team-entities.testing.js';
 import { withFingerprint } from '../commit.js';
 import { CollaborationError, type Commit, type Resolution, type Stage, type Thread } from '../model.js';
 import { taskRef, teamRequestOf, type TeamCommandRequest } from '../team-commands/request.js';
@@ -29,6 +30,7 @@ import { adminTeamRules } from './team-extension.js';
 import { writeInSteps } from './team-finish-writes.js';
 import { storedListLimit, type FinishedCommand } from './team-finish.js';
 import { completeResult } from './team-finish.testing.js';
+import { teamSchemaOf } from './team-schema.js';
 import { deskMembers, deskPartition, teamRejection, trunkRef, type TeamUnit } from './team-server.testing.js';
 import { sideDataExtension } from './team-side-data.testing.js';
 
@@ -983,6 +985,50 @@ describe('部署注入的特殊业务检查（X11）', () => {
     strict = false;
     expect((await at.run(merger, command('merge', { prId: 'pr-a', ...preview }))).result).toMatchObject({
       candidateId: preview.candidateId
+    });
+  });
+});
+
+// ———————————————————————————————————————— 一对一关联 ————————————————————————————————————————
+
+describe('一对一关联的外键在清单里没有标唯一，由 Admin 的检查拦（ADMIN-US-221）', () => {
+  const asset = (entityId: string, twinId: string | null): TeamUnit => ({
+    ...category('insert', entityId, { name: entityId, categoryId: 'cat', twinId }),
+    entity: 'Asset'
+  });
+  const found = { recordId: 'y', field: 'twinId', message: '取值必须唯一' };
+  /** 已登记的清单里有一对一关联的工作台，`pr-a` 里两条资产关联同一条。 */
+  const twins = async () => {
+    const at = await stage({ policy: directPolicy });
+    const workbenches = at.desk.database.state.workbenches;
+    workbenches[key()] = { ...workbenches[key()], schema: teamSchemaOf(twinSchema) };
+    at.state().schemas[key(1)] = twinSchema;
+    await at.submitted(owner, 'a', [office, asset('spare', null), asset('x', 'spare'), asset('y', 'spare')]);
+    return { at, preview: await at.previewOf() };
+  };
+  const refusal = async (at: Stage_, preview: Awaited<ReturnType<Stage_['previewOf']>>) => {
+    const before = structuredClone(at.desk.database.state);
+    const error = await teamRejection(at.run(merger, command('merge', { prId: 'pr-a', ...preview })));
+    expect(at.desk.database.state).toEqual(before);
+    return { code: error.code, details: error.details };
+  };
+
+  it('两条记录关联同一条：写进合并预览，合并被拒，什么都不写', async () => {
+    const { at, preview } = await twins();
+    expect(at.state().candidateMeta[key(preview.candidateId)].checks).toEqual([found]);
+    expect(await refusal(at, preview)).toMatchObject({
+      code: 'blocked',
+      details: { problem: 'ext:checks', checks: [found] }
+    });
+  });
+
+  it('升级之前生成、还是当前的预览存着「通过」：不作数，合并之前重算', async () => {
+    const { at, preview } = await twins();
+    const meta = at.state().candidateMeta;
+    meta[key(preview.candidateId)] = { ...meta[key(preview.candidateId)], checks: [] };
+    expect(await refusal(at, preview)).toMatchObject({
+      code: 'blocked',
+      details: { extension: [{ reason: 'ext:checks', details: { count: 1, checks: [found] } }] }
     });
   });
 });

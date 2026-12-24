@@ -10,12 +10,13 @@ import {
   type FieldPlace,
   type MergeView
 } from './checks.js';
+import { twinSchema } from './client/team-entities.testing.js';
 import { collaborationEnglish } from './messages.js';
 import type { Records, SchemaManifest, Value } from './model.js';
 import { planningSchema, uniqueFormsSchema } from './planning.testing.js';
 import { choose, pick, seeded } from './random.testing.js';
 import { rowAt } from './records.js';
-import { isMissing, schemaModel } from './schema.js';
+import { isMissing, schemaModel, uniqueKey } from './schema.js';
 import { assetSchema, recordKeys, recordKeyText } from './schema.testing.js';
 
 const describeChecks = (schema: SchemaManifest, records: Records) =>
@@ -200,6 +201,33 @@ describe('唯一性按归一后的取值比较', () => {
       'd.startsAt: 取值必须唯一',
       'd.pinned: 取值必须唯一'
     ]);
+  });
+});
+
+describe('一对一关联的外键也是唯一的（ADMIN-US-221）', () => {
+  const asset = (name: string, twinId: string | null = null) => ({
+    entity: 'Asset',
+    fields: { name, categoryId: 'c', twinId }
+  });
+
+  it('两条记录关联同一条时，按标识排在后面的报唯一；没有取值的不比较，多对一的可以指向同一条', () => {
+    const records = { ...category, a: asset('甲', 'c1'), b: asset('乙', 'c1'), c1: asset('丙'), d: asset('丁') };
+    expect(describeChecks(twinSchema, records)).toEqual(['b.twinId: 取值必须唯一']);
+    expect(describeChecks(twinSchema, { ...records, b: asset('乙', 'd') })).toEqual([]);
+  });
+
+  it('定向检查：与主干上没改动的记录关联同一条也报出来', () => {
+    const key = uniqueKey('Asset', schemaModel(twinSchema).entity('Asset')!.field('twinId')!, 'c1');
+    const name = uniqueKey('Asset', schemaModel(twinSchema).entity('Asset')!.field('name')!, '乙');
+    const view: MergeView = {
+      touched: ['b'],
+      merged: { b: asset('乙', 'c1') },
+      related: { ...category, a: asset('甲', 'c1'), c1: asset('丙') },
+      known: ['c', 'a', 'c1'],
+      suspects: [],
+      holders: { [key]: ['a'], [name]: [] }
+    };
+    expect(checkMerged(twinSchema, view).map(check => `${check.recordId}.${check.field}`)).toEqual(['b.twinId']);
   });
 });
 

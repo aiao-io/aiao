@@ -35,6 +35,11 @@ export interface RecordField {
   readonly descriptor: EntityPropertyFieldDescriptor | EntityToOneRelationFieldDescriptor;
   /** 单值关联指向的实体名；属性字段为 undefined。 */
   readonly target: string | undefined;
+  /**
+   * 取值在同一实体里不能重复：描述里声明了唯一的，与一对一关联的外键——本机库给它建唯一约束，描述里的 `unique` 却只照抄声明、仍是
+   * false。查唯一的地方一律读这里，不读描述里的；已登记的清单都带着关联种类，不必为此升编号。
+   */
+  readonly unique: boolean;
 }
 /** 一个实体在协作记录里的模型：清单顺序的记录字段（先属性、后单值关联）、系统字段与标题字段。 */
 export interface EntityModel {
@@ -155,9 +160,11 @@ export function parseSchemaManifest(value: unknown): SchemaManifest {
 
 /** 从一个字段描述取出记录字段；不进记录的字段（系统字段、计算属性、1:m / m:n 关联）返回 undefined。 */
 function recordField(descriptor: EntityFieldDescriptor): RecordField | undefined {
-  if (descriptor.source === 'property') return { name: descriptor.field, descriptor, target: undefined };
+  if (descriptor.source === 'property')
+    return { name: descriptor.field, descriptor, target: undefined, unique: descriptor.unique };
   if (descriptor.source !== 'relation' || descriptor.cardinality !== 'single') return undefined;
-  return { name: descriptor.relation.writeField, descriptor, target: descriptor.relation.entity };
+  const { writeField, entity, kind } = descriptor.relation;
+  return { name: writeField, descriptor, target: entity, unique: descriptor.unique || kind === '1:1' };
 }
 
 /** 系统字段的字段名：`source: 'system'` 且不是主键。 */
