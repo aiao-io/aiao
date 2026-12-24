@@ -139,6 +139,12 @@ export const adminMessages = {
   noPreview: '尚未生成最终合并预览，检查未通过',
   unknownEntity: '实体不受支持',
   unknownField: '字段不受支持',
+  valueRequired: '必填项不能为空',
+  valueTaken: '取值必须唯一',
+  relationMissing: '关联记录不存在',
+  valueNotAllowed: '取值不在允许范围内',
+  valueMalformed: '字段值格式错误',
+  valueOutOfRange: '数值超出允许的范围',
   stageReviewers: '阶段审核人没有审核权限',
   keepApprovals: '需要审核时才能开启保留批准',
   normalOnly: '分支上的版本必须是普通版本',
@@ -186,6 +192,31 @@ function need<F extends { readonly command: TeamCommandType }, K extends keyof F
   if (value === undefined || value === null) throw new Error(`refusal facts for ${facts.command} lack ${String(key)}`);
   return value;
 }
+
+/** 平台回应里的一个数组；没有这一项即没有内容。 */
+const listed = <T>(value: unknown): readonly T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+/**
+ * 登记数据模式时平台报的一处不合格，Admin 的说明。走到这里的都是 Admin 自己的检查放行了的记录，不能再照字段的规则推出说明（推出来是
+ * 「没有问题」），只按平台说的是哪一种写。
+ */
+const violationMessages: Readonly<Record<TeamCheckFinding['problem'], string>> = {
+  unknown_entity: m.unknownEntity,
+  unknown_field: m.unknownField,
+  required: m.valueRequired,
+  unique: m.valueTaken,
+  reference: m.relationMissing,
+  value: m.valueNotAllowed,
+  type: m.valueMalformed,
+  format: m.valueMalformed,
+  range: m.valueOutOfRange
+};
+/** 平台报的一处不合格换成 Admin 的一处检查；整条记录的问题落在 `$record` 上（同 `server/schemas.ts` 的 `schemaViolations()`）。 */
+const violationCheckOf = ({ entityId, field, problem }: TeamCheckFinding): Check => ({
+  recordId: entityId,
+  field: field ?? '$record',
+  message: violationMessages[problem]
+});
 
 /** 走不到的一项：真走到了按内部错误抛出（交给命令入口的错误上报），不猜成某个 Admin 错误。 */
 const unreachable = (why: string): TeamProblemRule => ({
@@ -511,11 +542,12 @@ export const teamProblemTable: Readonly<Record<string, TeamProblemRule>> = {
   schema_version_not_newer: fixed('reachable', '', 'invalid', m.schemaNotNewer),
   schema_violations: {
     reach: 'reachable',
-    why: '',
-    admin: (_error, facts) => {
-      const checks = need(facts, 'checks');
-      return admin('checks', m.schemaViolations, { checks: checks.slice(0, reportedViolations), total: checks.length });
-    }
+    why: "the registration runs Admin's own checks first, so only a record the two sides judge differently gets here",
+    admin: ({ details }) =>
+      admin('checks', m.schemaViolations, {
+        checks: listed<TeamCheckFinding>(details['violations']).slice(0, reportedViolations).map(violationCheckOf),
+        total: details['total']
+      })
   },
   schema_deploy_only: entryRule('forbidden', m.deployOnly),
   invalid_schema: unreachable("team-schema's manifest translation is tested to pass the platform parser"),
@@ -770,16 +802,12 @@ function repliedCurrent({ code, details }: TeamCommitError, command: TeamCommand
   return reviewerCommands.includes(command) ? (details['revision'] as number) : undefined;
 }
 
-/** 几种 `problem` 要先读的：平台不说是冲突还是检查、是哪一类回避，也不给 Admin 形状的违规明细。 */
+/** 几种 `problem` 要先读的：平台不说是冲突还是检查、是哪一类回避。 */
 const problemFacts: Readonly<Record<string, readonly TeamReplyFact[]>> = {
   not_approvable: ['conflictCount', 'checks'],
   self_review: ['exclusion'],
-  excluded_reviewer: ['exclusion'],
-  schema_violations: ['checks']
+  excluded_reviewer: ['exclusion']
 };
-
-/** 平台回应里的一个数组；没有这一项即没有内容。 */
-const listed = <T>(value: unknown): readonly T[] => (Array.isArray(value) ? (value as T[]) : []);
 
 /** 一键合并的结果里清单没有的实体或字段：Admin 的合并不当作一处检查，整笔以 `invalid` 拒绝。 */
 const unfitMessages: Partial<Record<TeamCheckFinding['problem'], string>> = {

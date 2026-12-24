@@ -144,6 +144,26 @@ describe('部署登记数据模式（ADMIN-US-246，ADMIN-US-290 X23）', () => 
     expect(writesOf(statements)).toEqual([]);
   });
 
+  it('Admin 的检查放行、平台拒绝：照样以 checks 拒绝，记录与总数取平台给的明细，不是内部错误（ADMIN-US-292 AC#7）', async () => {
+    // Admin 按实体名认记录，平台连命名空间一起认：命名空间与清单不同的记录只有平台报
+    const records = ['c1', 'c2'].map(id => ({
+      record_id: id,
+      entity_id: id,
+      namespace: 'moved',
+      entity: 'AssetCategory',
+      fields: { name: id }
+    }));
+    const { client, statements } = connection({ records });
+    const error: unknown = await deploy(client).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(CollaborationError);
+    expect(error).toMatchObject({ code: 'checks', message: '主干数据不符合新的数据模式' });
+    expect((error as CollaborationError).details).toEqual({
+      checks: ['c1', 'c2'].map(recordId => ({ recordId, field: '$record', message: '实体不受支持' })),
+      total: 2
+    });
+    expect(writesOf(statements)).toEqual([]);
+  });
+
   it('工作台不存在：not_found 写明工作台，不取任何锁', async () => {
     const { client, statements } = connection({ workspace: false });
     const error: unknown = await deploy(client).catch((caught: unknown) => caught);

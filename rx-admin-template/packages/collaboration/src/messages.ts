@@ -194,6 +194,7 @@ export const collaborationEnglish: Record<string, string> = {
   数值小于允许的最小值: 'The number is below the allowed minimum',
   数值大于允许的最大值: 'The number is above the allowed maximum',
   数值不在允许的刻度上: 'The number is not on an allowed step',
+  数值超出允许的范围: 'The number is outside the allowed range',
   取值不在允许范围内: 'The value is not one of the allowed options',
   电话号码格式无效: 'Invalid phone number',
   链接格式无效: 'Invalid URL',
