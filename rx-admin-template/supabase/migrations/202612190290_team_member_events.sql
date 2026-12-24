@@ -23,7 +23,7 @@
 --   审计详情与引擎的白名单（协作包 audit-details.ts 的 memberAuditFields）、快照（脱敏邮箱与角色）逐项相同；每个团队的每个工作区
 --   （部署里只有一个）各写一份：审计、通知、版本行修订号与审计条数各加一，再以新修订号在团队频道 rx:team:<团队> 上广播 changed。
 --   一个事务一个操作 ID（admin.team_operation，事务内有效）。团队没有任何工作区时报错（失败关闭）：没有地方审计，就不让成员改动提交。
---   两个事件触发器先问宿主应用是否放行操作者（admin_private.host_admits_caller()，202611160001），不放行时 forbidden：六个命令每个都改邀请
+--   两个事件触发器先问宿主应用是否放行操作者（admin_private.admitted_by_host()，202611160001），不放行时 forbidden：六个命令每个都改邀请
 --   或成员的代次，都会走到其中一个。
 --   部署方把已有账号直接加为成员（admin_private.add_member()）同样在这里记审计与广播，执行者是部署身份。
 -- 三、阶段 M 的引擎经 lock_members() 共享锁团队的全部成员行；ADMIN-US-290 阶段 C 起 Admin 专属命令按平台的锁顺序只锁用到的成员行
@@ -223,7 +223,7 @@ CREATE OR REPLACE FUNCTION admin_private.require_admitted()
 RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  IF NOT coalesce(admin_private.host_admits_caller(), false) THEN
+  IF NOT admin_private.admitted_by_host() THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501', DETAIL = 'the host application does not admit this account';
   END IF;
 END

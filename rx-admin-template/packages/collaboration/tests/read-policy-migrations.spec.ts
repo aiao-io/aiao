@@ -77,6 +77,19 @@ describe('读取判定在每个迁移文件里都是加固后的版本（ADMIN-U
     expect(once).toEqual({ VIEW: 15, POLICY: 3 });
   });
 
+  it('宿主的准入函数只经 admitted_by_host() 调用：抛错与答 NULL 在那一处变成不放行（AC#12）', () => {
+    const direct = migrations.flatMap(({ name, sql }) =>
+      sql
+        .split('\n')
+        .filter(line => /(?<!FUNCTION )admin_private\.host_admits_caller\(\)/.test(line.replace(/--.*$/, '')))
+        .filter(line => !line.includes('to_regprocedure('))
+        .map(line => `${name}：${line.trim()}`)
+    );
+    expect(direct).toEqual([
+      '202611160001_collaboration.sql：RETURN coalesce(admin_private.host_admits_caller(), false);'
+    ]);
+  });
+
   it('私有频道 collab:<团队>:<应用> 的判定与策略随阶段 E1 删掉：没有文件再建 can_read_topic() 或读 collab: 频道', () => {
     expect(
       migrations

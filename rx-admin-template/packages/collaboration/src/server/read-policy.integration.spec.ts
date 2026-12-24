@@ -24,7 +24,7 @@ import {
  * - AC#4：邮箱通过验证之后读得到，成员行、权限与代次不变；AC#5：邮箱未验证、持有 manage 的成员读不到邀请；
  * - AC#7：没有认证服务（auth.users 没有邮箱验证列）的临时库上连续安装两次不报错、结构不变，读取判定只有加固后的一份；
  * - AC#10：全量重跑产品迁移，在每个定义或改写过读取判定的文件之后暂停、以及中途中止，邮箱未验证的成员都读不到；
- * - AC#11：读取判定每条语句只做一次；AC#12：宿主的准入函数答 NULL 时不放行；AC#13：调用方的筛选不会先于读取判定求值；
+ * - AC#11：读取判定每条语句只做一次；AC#12：宿主的准入函数答 NULL 或抛错时不放行；AC#13：调用方的筛选不会先于读取判定求值；
  * - AC#14：别的工作台的成员来试探时，问宿主几次与筛选命中什么无关，宿主抛错或很慢都不透露这里有没有某一行。
  */
 let db: TestDatabase;
@@ -499,21 +499,62 @@ describe('别的工作台的成员来试探（AC#14）', () => {
   }, 180_000);
 });
 
+/** 宿主写错了或故意抛错的准入函数。 */
+const raisingHost =
+  "LANGUAGE plpgsql STABLE SET search_path = '' AS $$ BEGIN RAISE EXCEPTION 'account suspended' USING ERRCODE = '42501'; END $$";
+/** 把宿主的准入函数换成 `definition`（语言、属性与函数体），做完换回来。 */
+async function withHost(definition: string, work: () => Promise<void>): Promise<void> {
+  const { rows } = await db.pool.query<{ body: string }>(
+    "SELECT pg_get_functiondef('admin_private.host_admits_caller()'::regprocedure) AS body"
+  );
+  try {
+    await db.pool.query(`CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean ${definition}`);
+    await work();
+  } finally {
+    await db.pool.query(rows[0].body);
+  }
+}
+
 describe('宿主的准入函数只有答 true 才放行（AC#12）', () => {
-  it('答 false 与答 NULL（例如宿主的账号表里没有这一行）：成员的整个读面与登录的非成员相同，读取函数也不交出数据', async () => {
-    const { rows } = await db.pool.query<{ body: string }>(
-      "SELECT pg_get_functiondef('admin_private.host_admits_caller()'::regprocedure) AS body"
-    );
+  it('答 false、答 NULL（例如宿主的账号表里没有这一行）与抛错：成员的整个读面与登录的非成员相同，读取函数也不交出数据，个人分区不受影响', async () => {
     const stranger = await readSurface(outsider);
-    try {
-      for (const answer of ['false', 'NULL::boolean']) {
-        await db.pool.query(`CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean
-          LANGUAGE sql STABLE SET search_path = '' AS 'SELECT ${answer}'`);
-        expect(await readSurface(reader), answer).toEqual(stranger);
-      }
-    } finally {
-      await db.pool.query(rows[0].body);
-    }
+    for (const definition of [
+      "LANGUAGE sql STABLE SET search_path = '' AS 'SELECT false'",
+      "LANGUAGE sql STABLE SET search_path = '' AS 'SELECT NULL::boolean'",
+      raisingHost,
+      "LANGUAGE plpgsql STABLE SET search_path = '' AS $$ BEGIN ASSERT false, 'broken'; RETURN true; END $$"
+    ])
+      await withHost(definition, async () => {
+        expect(await readSurface(reader), definition).toEqual(stranger);
+        expect(await readSurface(outsider), definition).toEqual(stranger);
+        expect(await grantsOf(reader), definition).toEqual([{ scope: `user:${reader.id}` }]);
+      });
+  });
+
+  it('宿主抛错时，命中与不命中都得到空，不报错：被宿主拒绝的成员读带策略的产品表，非成员读平台的引用视图、读嵌入在一起的两个投影（AC#14）', async () => {
+    const { rows } = await db.pool.query<{ record: string }>(
+      'SELECT record_id AS record FROM public.admin_changes WHERE team_id = $1 LIMIT 1',
+      [own.teamId]
+    );
+    // PostgREST 把 `select=record_id,admin_workspaces!inner(name)` 写成这样的联接
+    const embedded = `SELECT c.record_id, w.name FROM public.admin_changes c
+      INNER JOIN LATERAL (SELECT v.name FROM public.admin_workspaces v WHERE v.team_id = c.team_id AND v.app_id = c.app_id) w ON true
+      WHERE c.team_id = $1`;
+    const probes: [Identity, string, string][] = [
+      [reader, 'SELECT id FROM public.admin_audit WHERE actor_id = $1', admin.id],
+      [reader, 'SELECT record_id FROM public.admin_changes WHERE record_id = $1', rows[0].record],
+      [reader, 'SELECT revision FROM public.admin_workspace_versions WHERE team_id = $1', own.teamId],
+      [outsider, 'SELECT ref FROM public.rx_team_refs WHERE team_id = $1', own.teamId],
+      [outsider, embedded, own.teamId],
+      [reader, embedded, own.teamId]
+    ];
+    // 宿主放行时成员读得到这些行：下面的「空」才说明问题
+    for (const [, sql, hit] of probes) expect(await outcome(admin, sql, [hit]), sql).not.toBe('[]');
+    await withHost(raisingHost, async () => {
+      for (const [who, sql, hit] of probes)
+        for (const value of [hit, 'no such value'])
+          expect(await outcome(who, sql, [value]), `${who.email} ${sql} ${value}`).toBe('[]');
+    });
   });
 });
 

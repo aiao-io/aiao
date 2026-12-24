@@ -57,7 +57,10 @@ CREATE TABLE IF NOT EXISTS public.admin_workspace_versions (
 -- 宿主以同一个所有者 CREATE OR REPLACE 换成自己的判断，读 auth.uid() 与 auth.jwt()。函数已经在时不改它，重跑安装不会换掉宿主的版本。
 -- 读取判定（caller_verified()）、授权函数 rx_caller_grants() 的团队两段、平台的成员与邀请命令（202612190290 的事件触发器）都经过它；
 -- 个人分区不经过。命令服务以专用角色连库、没有 auth.uid()，准入由它的令牌校验负责（协作包 RuntimeOptions 的 verifier）。
--- 只有答 true 才放行，答 false 或 NULL（例如宿主的账号表里没有这一行）都不放行：读取函数写的是 IF NOT can_read(...)，判定得到 NULL 时不会停下。
+-- 只经 admitted_by_host() 调用它，只有答 true 才放行：
+-- - 答 false 或 NULL（例如宿主的账号表里没有这一行）不放行：读取函数写的是 IF NOT can_read(...)，判定得到 NULL 时不会停下。
+-- - 抛错也不放行，错误只写进数据库日志。错误若交给读的人，报没报错就说出了「有没有问到宿主」，而问不问到取决于规划器怎么排扫描与联接，
+--   也就取决于别人的数据；宿主自己读 rx_caller_grants() 的行级权限也会跟着报错。取消语句（含超时）照常报出。
 DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('admin_private.host_admits_caller()') IS NULL THEN
@@ -66,11 +69,22 @@ BEGIN
     REVOKE ALL ON FUNCTION admin_private.host_admits_caller() FROM PUBLIC, anon, authenticated;
   END IF;
 END $$;
+CREATE OR REPLACE FUNCTION admin_private.admitted_by_host()
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = '' AS $$
+BEGIN
+  RETURN coalesce(admin_private.host_admits_caller(), false);
+EXCEPTION WHEN OTHERS OR assert_failure THEN
+  RAISE LOG 'admin_private.host_admits_caller failed, the caller is not admitted: % (%)', SQLERRM, SQLSTATE;
+  RETURN false;
+END
+$$;
+REVOKE ALL ON FUNCTION admin_private.admitted_by_host() FROM PUBLIC, anon, authenticated;
 CREATE OR REPLACE FUNCTION admin_private.caller_verified()
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  -- 宿主的 admin_private.host_admits_caller() 经 admitted_by_host() 调用
   RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL)
-    AND coalesce(admin_private.host_admits_caller(), false);
+    AND admin_private.admitted_by_host();
 END
 $$;
 REVOKE ALL ON FUNCTION admin_private.caller_verified() FROM PUBLIC, anon;
@@ -86,12 +100,14 @@ REVOKE ALL ON FUNCTION admin_private.can_read(text, text) FROM PUBLIC, anon;
 --   工作区：('team:' || x.team_id || ':app:' || x.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
 --   调用者：(SELECT admin_private.caller_verified())
 -- caller_can_read() 交出调用者是成员的全部工作区，写成 team:<团队>:app:<应用>。它只看成员资格，不核对邮箱、不问宿主，不能单独用来放行。
--- 问不问宿主不能取决于调用方的筛选命中了什么：宿主抛错或很慢时，别的团队的成员就能看出「这里有没有这样的行」。
+-- 问宿主几次尽量不取决于调用方的筛选命中了什么：抛错已由 admitted_by_host() 挡住，宿主很慢时仍能从用时看出来。
 -- 调用方的 text 比较会先于工作区这个条件求值，所以两半怎么连接，视图与策略不同：
 -- - 视图写「工作区 AND 调用者」。与行无关的条件在视图里排在整个执行计划的最前面，每次读恰好问一次，与命中什么无关。不能写成下面的 CASE：
 --   联接的视图里工作区在一张表上、筛选可能在另一张表上，另一侧筛空时整个扫描被跳过，问没问宿主又取决于筛选。
 -- - 行级策略写「CASE WHEN 工作区 THEN 调用者 ELSE false END」。策略的条件总在逐行的过滤里，AND 的先后由规划器定；CASE 保证先看工作区，
---   别人的行到不了宿主。策略只管一张表，没有联接的问题。
+--   别人的行到不了宿主。
+-- 几个投影或产品表由一条语句联接起来时（PostgREST 的资源嵌入），先扫描哪一个由规划器定，其中一个筛空时另一个可能不再读：这时问宿主
+-- 几次仍随数据变，写法管不到，所以宿主的函数要快。
 -- 条件与 can_read() 相同，改一处要同时改另一处。团队与工作区的标识都不含冒号（建表时的条件检查），拼出的键不会混淆。
 CREATE OR REPLACE FUNCTION admin_private.caller_can_read()
 RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
