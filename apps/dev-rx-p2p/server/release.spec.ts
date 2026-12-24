@@ -103,9 +103,12 @@ describe('wrangler.jsonc', () => {
 });
 
 describe('build output', () => {
-  it('accepts a production build and rejects secrets, source maps and unhashed builds', () => {
-    expect(distProblems(DIST.files, INDEX)).toEqual([]);
-    expect(distProblems([...DIST.files, 'main-ABC123.js.map', 'x/.dev.vars'], INDEX)).toHaveLength(2);
+  it.each(['.env', '.env.local', 'assets/.dev.vars', 'main.js.map'])('rejects %s', file => {
+    expect(distProblems([...DIST.files, file], INDEX)).toEqual([`产物里不该有 ${file}`]);
+  });
+
+  it('accepts a production build and rejects an unhashed or incomplete one', () => {
+    expect(distProblems([...DIST.files, 'environment.js'], INDEX)).toEqual([]);
     expect(distProblems(['index.html'], INDEX)).toHaveLength(1);
     expect(distProblems(['index.html', 'main.js'], '<script src="main.js"></script>')).toHaveLength(1);
   });

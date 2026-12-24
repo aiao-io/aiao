@@ -36,7 +36,8 @@ export const configProblems = (config, latest) => {
   const problems = [];
   const migrations = migrationsOf(config);
   const domains = (config.routes ?? []).filter(route => route.custom_domain).map(route => route.pattern);
-  if (!domains.includes(PRODUCTION_DOMAIN)) problems.push(`routes 里没有自定义域名 ${PRODUCTION_DOMAIN}`);
+  if (!domains.some(domain => domain === PRODUCTION_DOMAIN))
+    problems.push(`routes 里没有自定义域名 ${PRODUCTION_DOMAIN}`);
   if (config.workers_dev !== true) problems.push('workers_dev 必须为 true：切域名期间旧地址要继续可用');
   if (new Set(migrations.map(entry => entry.tag)).size !== migrations.length) problems.push('迁移标签重复');
   for (const { name, class_name: className } of config.durable_objects?.bindings ?? []) {
@@ -56,6 +57,12 @@ export const configProblems = (config, latest) => {
 /** 首页引用的入口脚本（带内容哈希的文件名）；找不到时为 null。 */
 export const mainScriptOf = indexHtml => /\bsrc="(main-[\w-]+\.js)"/.exec(indexHtml)?.[1] ?? null;
 
+/** 不能随产物发布的文件：本地密钥（`.env*`、`.dev.vars*`）与源码映射。 */
+const isPrivateFile = file => {
+  const name = file.slice(file.lastIndexOf('/') + 1);
+  return name.startsWith('.env') || name.startsWith('.dev.vars') || name.endsWith('.map');
+};
+
 /**
  * 构建产物里的问题。
  *
@@ -63,9 +70,7 @@ export const mainScriptOf = indexHtml => /\bsrc="(main-[\w-]+\.js)"/.exec(indexH
  */
 export const distProblems = (files, indexHtml) => {
   const mainScript = mainScriptOf(indexHtml);
-  const problems = files
-    .filter(file => /(^|\/)\.(env|dev\.vars)|\.map$/.test(file))
-    .map(file => `产物里不该有 ${file}`);
+  const problems = files.filter(isPrivateFile).map(file => `产物里不该有 ${file}`);
   if (!mainScript) return [...problems, 'index.html 没有引用带哈希的 main 脚本：不是正式构建'];
   return files.includes(mainScript) ? problems : [...problems, `index.html 引用的 ${mainScript} 不在产物里`];
 };
