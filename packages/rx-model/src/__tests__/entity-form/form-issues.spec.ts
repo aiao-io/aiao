@@ -1,12 +1,8 @@
 /** 字段旁与摘要共用的问题清单（US-105 T2）。 */
 import { describe, expect, it } from 'vitest';
 import { saveFailureIssue } from '../../entity-detail/save-issue.js';
-import {
-  buildFormIssues,
-  displayedFieldErrors,
-  firstErrorField,
-  issueFocusField
-} from '../../entity-form/form-issues.js';
+import { displayedFieldErrors, firstErrorField } from '../../entity-form/form-issues.js';
+import { buildFormIssues, issueFocusField } from '../../entity-form/issue-list.js';
 import { saveIssueFieldErrors, type EntitySaveFailure, type FormFieldConfig, type FormIssue } from '../../headless.js';
 
 const fields: FormFieldConfig[] = [

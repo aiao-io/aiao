@@ -1,7 +1,8 @@
 /** 无详情页外壳依赖的实体详情状态。 */
 import type { EntityMetadata } from '@aiao/rx';
 import type { Unsubscribable } from 'rxjs';
-import { buildFormIssues, isEditableField, issueFocusField, type FormIssue } from '../entity-form/form-issues.js';
+import { isEditableField } from '../entity-form/editable-field.js';
+import type { FormIssue } from '../entity-form/form-issues.js';
 import {
   EntityFormController,
   type EntityFormControllerOptions,
@@ -11,6 +12,7 @@ import {
   type EntityFormValidationEvent
 } from '../entity-form/headless.js';
 import type { FormValidationResult } from '../entity-form/interfaces.js';
+import { buildFormIssues, issueFocusField } from '../entity-form/issue-list.js';
 import { onModelI18nChange } from '../i18n-watch.js';
 import type { ModelI18n } from '../i18n.js';
 import { cloneStructured, structuralEqual } from '../structural-equal.js';

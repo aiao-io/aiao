@@ -34,7 +34,7 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
   [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L25) 按
   [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368) 的 `field` 取显示名，三端共用。
 - 迟到的保存结果不进新会话：
-  [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L202) 用会话计数作废旧结果。
+  [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L204) 用会话计数作废旧结果。
 
 **还缺的能力**
 
@@ -164,17 +164,17 @@ T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑
 - [`discardInput`](../../../packages/rx-model/src/entity-form/headless.ts#L361)（headless.ts:361，AC 2）：作废没通过解析的输入
 - [`touchField`](../../../packages/rx-model/src/entity-form/headless.ts#L313)（headless.ts:313，AC 1、2、12）：失焦时揭示出错的字段，结果在快照的 `visibleErrors`
 - [`submit`](../../../packages/rx-model/src/entity-form/headless.ts#L371)（headless.ts:371，AC 2、5）：不通过时揭示全部出错字段并发 `submitRejected`
-- [`#onFormEvent`](../../../packages/rx-model/src/entity-detail/headless.ts#L284)（headless.ts:284，AC 9、11、14）：按下文的事件表区分换会话与改草稿
-- [`focusIssues`](../../../packages/rx-model/src/entity-detail/headless.ts#L180)（headless.ts:180，AC 5、13）：提交失败后定位唯一出错的字段，或交给摘要
+- [`#onFormEvent`](../../../packages/rx-model/src/entity-detail/headless.ts#L286)（headless.ts:286，AC 9、11、14）：按下文的事件表区分换会话与改草稿
+- [`focusIssues`](../../../packages/rx-model/src/entity-detail/headless.ts#L182)（headless.ts:182，AC 5、13）：提交失败后定位唯一出错的字段，或交给摘要
 - [`setData`](../../../packages/rx-model/src/entity-form/headless.ts#L202)（headless.ts:202，AC 12、14）：内容相同时返回 `false`，否则重置表单并返回 `true`
-- [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L202)（headless.ts:202，AC 8、10、11）：重入保护与迟到结果作废
+- [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L204)（headless.ts:204，AC 8、10、11）：重入保护与迟到结果作废
 - [`attributeEntitySaveFailure`](../../../packages/rx-model/src/entity-detail/save-failure.ts#L102)（save-failure.ts:102，AC 3、6～8）：把保存异常归到种类与字段
-- [`saveFailureIssue`](../../../packages/rx-model/src/entity-detail/save-issue.ts#L92)（save-issue.ts:92，AC 3、6～8）：由归因生成受控文案与问题
-- [`issueFocusField`](../../../packages/rx-model/src/entity-form/form-issues.ts#L59)（form-issues.ts:59，AC 5、13）：唯一出错的字段
+- [`saveFailureIssue`](../../../packages/rx-model/src/entity-detail/save-issue.ts#L93)（save-issue.ts:93，AC 3、6～8）：由归因生成受控文案与问题
+- [`issueFocusField`](../../../packages/rx-model/src/entity-form/issue-list.ts#L39)（issue-list.ts:39，AC 5、13）：唯一出错的字段
 - [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L25)（save-error.ts:25，AC 3、6～8）：归因后返回同一份受控文案
 - [`detail.uniqueFieldConflict`](../../../packages/rx-model/src/messages.ts#L9)（messages.ts:9，AC 3）：中文文案
-- [`displayedFieldErrors`](../../../packages/rx-model/src/entity-form/form-issues.ts#L93)（form-issues.ts:93，AC 13、15）：每个字段要显示的错误，文案相同只留一条
-- [`firstErrorField`](../../../packages/rx-model/src/entity-form/form-issues.ts#L113)（form-issues.ts:113，AC 2、15）：第一个出错又可编辑的字段
+- [`displayedFieldErrors`](../../../packages/rx-model/src/entity-form/form-issues.ts#L56)（form-issues.ts:56，AC 13、15）：每个字段要显示的错误，文案相同只留一条
+- [`firstErrorField`](../../../packages/rx-model/src/entity-form/form-issues.ts#L76)（form-issues.ts:76，AC 2、15）：第一个出错又可编辑的字段
 - [`trackFieldBlur`](../../../packages/rx-model/src/entity-form/form-focus.ts#L47)（form-focus.ts:47，AC 2）：判断离开字段，弹层与切窗口不算
 - [`focusFormField`](../../../packages/rx-model/src/entity-form/form-focus.ts#L139)（form-focus.ts:139，AC 2、5、13）：滚动到字段并聚焦它的控件
 - [`trackSubmitFocus`](../../../packages/rx-model/src/entity-form/form-focus.ts#L163)（form-focus.ts:163，AC 13）：判断提交期间焦点有没有被移走

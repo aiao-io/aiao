@@ -3,7 +3,8 @@
  * @module entity-detail/save-issue
  */
 import { isPermissionRuleViolation, PermissionDeniedError } from '@aiao/rx';
-import { isEditableField, type FormIssue } from '../entity-form/form-issues.js';
+import { isEditableField } from '../entity-form/editable-field.js';
+import type { FormIssue } from '../entity-form/form-issues.js';
 import type { FormFieldConfig } from '../entity-form/interfaces.js';
 import { defaultModelI18n, modelText, type ModelI18n } from '../i18n.js';
 import type { EntitySaveFailure } from './save-failure.js';

@@ -10,8 +10,8 @@ import { formatEntityFieldValue, parseEntityFieldValueStrict } from '../entity-v
 import { onModelI18nChange } from '../i18n-watch.js';
 import type { ModelI18n } from '../i18n.js';
 import { cloneStructured, structuralEqual } from '../structural-equal.js';
+import { isEditableField } from './editable-field.js';
 import { createDefaultFormData, entityToFormData, formDataToEntityChanges } from './form-data.js';
-import { isEditableField } from './form-issues.js';
 import { validateForm } from './form-validation.js';
 import type {
   EntityFormData,

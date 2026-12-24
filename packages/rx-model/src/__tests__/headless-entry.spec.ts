@@ -33,6 +33,16 @@ describe('@aiao/rx-model/headless entry', () => {
     }
   });
 
+  it('根入口只有 export *：应用首屏引用一个文案或校验函数时，不带上整个包与 VTable', () => {
+    const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../index.ts'), 'utf8');
+    const statements = source.match(/^(?:export|import)\b.*/gm) ?? [];
+    expect(statements.length).toBeGreaterThan(0);
+    expect(
+      statements.filter(statement => !statement.startsWith('export * from ')),
+      '具名转出会让 esbuild 把根入口当成有内容的模块，懒加载的表格代码随之并进首屏'
+    ).toEqual([]);
+  });
+
   it('查询构建器的字段推导、操作符、输入类型、能力与文案无需根入口即可取得', () => {
     const metadata = articleMetadata([
       { name: 'title', type: PropertyType.string, columnName: 'title', nullable: false, displayName: '标题' },
