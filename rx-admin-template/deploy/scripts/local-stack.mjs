@@ -15,6 +15,7 @@ import { chmod, cp, lstat, mkdir, readFile, rm, symlink, writeFile } from 'node:
 import path from 'node:path';
 import { publishedPorts } from './lib/docker.mjs';
 import { ensureEnvFile, loadEnv } from './lib/env.mjs';
+import { replaceGeneratedFile } from './lib/generated-files.mjs';
 import {
   local,
   localRoot,
@@ -28,7 +29,6 @@ import {
   stateRoot
 } from './lib/paths.mjs';
 import { compose, request, run, waitFor } from './lib/process.mjs';
-import { replaceGeneratedFile } from './lib/generated-files.mjs';
 import { linkedRelease } from './lib/releases.mjs';
 
 /** 函数链接还没指向任何发布时的空目录：函数容器照常启动，请求得到「函数不存在」。 */
