@@ -32,6 +32,7 @@ import {
   type BucketScope
 } from './bucketed-scope-cleanup.js';
 import { AiaoRxChangeRecordTally } from './change-record-tally.js';
+import { pullLineagePage } from './pull-ancestor-changes.js';
 import {
   countActions,
   createConflictActionEntries,
@@ -512,7 +513,8 @@ async function pullBucketScope(
   }
 }
 
-async function pullScopedAncestorChanges(
+/** 拉一个分区在游标之后的下一页增量：血缘上每条分支各读，共用一个游标（{@link pullLineagePage}） */
+function pullScopedAncestorChanges(
   remoteAdapter: BucketedRemoteAdapter,
   sinceId: number,
   limit: number,
@@ -520,15 +522,13 @@ async function pullScopedAncestorChanges(
   branchIds: readonly string[],
   filter: RuleGroup | undefined
 ): Promise<RemoteChange[]> {
-  const changes = await Promise.all(
-    branchIds.map(branchId =>
-      remoteAdapter.pullBucketChanges(sinceId, limit, scope.namespace, scope.entity, scope.bucket, filter, branchId)
-    )
+  return pullLineagePage(
+    (branchId, afterId) =>
+      remoteAdapter.pullBucketChanges(afterId, limit, scope.namespace, scope.entity, scope.bucket, filter, branchId),
+    sinceId,
+    limit,
+    branchIds
   );
-  return changes
-    .flat()
-    .sort((left, right) => left.id - right.id)
-    .slice(0, limit);
 }
 
 async function applyScopedSnapshot(

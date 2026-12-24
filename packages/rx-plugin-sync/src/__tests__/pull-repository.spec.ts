@@ -34,6 +34,7 @@ import { pullBatch } from '../pull-batch.js';
 import { findUnsupportedCycleMember, pullRepository, type PullRepositoryResult } from '../pull-repository.js';
 import { RemoteBackendMismatchError } from '../remote-backend.js';
 import type { SyncManager } from '../SyncManager.js';
+import { createRacingBranchLog } from './fixtures/racing-branch-log.js';
 import { createTransactionExecutorStub } from './fixtures/transaction-executor-stub.js';
 
 // 外键成环的级联把整个环交给批量拉取（US-038）；本文件其余用例走单仓拉取，碰不到它
@@ -1074,7 +1075,12 @@ describe('pullRepository 的分支范围覆盖祖先链', () => {
 
     const result = await pullRepository(harness.vm, 'public', 'PullSliceItem', { includeRelated: false });
 
-    expect(harness.pullChanges.mock.calls.map(call => call[4])).toEqual(['feature', 'main']);
+    // main 只读到 1、页尾是 2：从 1 补读一次，确认两次读取之间没有人往 main 提交
+    expect(harness.pullChanges.mock.calls.map(call => [call[4], call[0]])).toEqual([
+      ['feature', 0],
+      ['main', 0],
+      ['main', 1]
+    ]);
     expect(result.pulled).toBe(2);
     expect(result.applied).toBe(2);
   });
@@ -1116,6 +1122,32 @@ describe('pullRepository 的分支范围覆盖祖先链', () => {
     expect(result.applied).toBe(2);
     expect(result.hasMore).toBe(true);
     expect(harness.syncRecords[0].lastPullRemoteChangeId).toBe(2);
+  });
+
+  /**
+   * 每条分支一次请求，各自一个快照。main 的请求先读完，别人随后先后提交了 main 的 11 与 feature 的 12，
+   * feature 的请求再读到 12：水位线推到 12 时，11 必须已经在本地。
+   */
+  it.each([
+    ['不带同步规则', undefined],
+    ['带同步规则', { combinator: 'and', rules: [{ field: 'value', operator: '!=', value: '' }] } as RuleGroup]
+  ])('两条分支的读取之间有人提交：水位线推过去的变更一条都不漏（%s）', async (_label, filter) => {
+    const late = [onBranch(11, 'main'), onBranch(12, 'feature')];
+    const { read } = createRacingBranchLog({ firstBranch: 'main', late });
+    const harness = createHarness({
+      currentBranchId: 'feature',
+      branchParents: { feature: 'main', main: null },
+      syncRecords: [createSyncRecord('PullSliceItem', 10, 'feature')],
+      pullChanges: (sinceId, limit, _repositories, _filter, branchId) => read(sinceId, limit, branchId)
+    });
+    const options = { includeRelated: false, ...(filter ? { filter } : {}) };
+
+    await pullRepository(harness.vm, 'public', 'PullSliceItem', options);
+    await pullRepository(harness.vm, 'public', 'PullSliceItem', options);
+
+    const applied = harness.mergeChanges.mock.calls.flatMap(([actions]) => [...actions.updates.keys()]);
+    expect(applied).toEqual(late.map(getAiaoRxChangeKey));
+    expect(harness.syncRecords[0].lastPullRemoteChangeId).toBe(12);
   });
 });
 

@@ -1269,6 +1269,10 @@ export abstract class AiaoRxAdapterRemoteBase extends AiaoRxAdapterBase {
    * @param limit - 最大拉取数量
    * @param branchIds - 分支 ID 列表（支持包含祖先分支）
    * @returns 变更记录数组，按 id ASC 排序
+   *
+   * @remarks
+   * 一个仓库的各条分支共用一条水位线：结果里某个仓库的最大 id 之前，它在 `branchIds` 上已提交的变更必须都在结果里，
+   * 缺了的会被水位线跨过去、再也拉不到。用一次查询读全部分支就满足；按分支拆成几次请求的实现，要自己补上几次读取之间的提交。
    */
   pullChangesBatch?(requests: PullBatchRequest[], limit: number, branchIds?: string[]): Promise<RemoteChange[]>;
 
