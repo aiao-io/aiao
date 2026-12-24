@@ -799,7 +799,7 @@ export abstract class AiaoRxAdapterLocalBase extends AiaoRxAdapterBase {
    * @remarks
    * 「只读」由调用方保证：适配器不看语句。仓库的读方法都走这里，写用 {@link runInTransaction}。
    * 排队、就绪门、断连报错和多条查询共用一份快照，都与 {@link runInTransaction} 相同；
-   * 差别只在开事务的方式——SQLite 系不拿写锁，另一条连接正在写时读不必等它。
+   * 差别只在开事务的方式——SQLite 系不拿写锁，存储允许边写边读时，不必等另一条正在写的连接。
    * 没有这种区别的适配器用这里的默认实现：等同于不记日志的 {@link runInTransaction}。
    *
    * @example

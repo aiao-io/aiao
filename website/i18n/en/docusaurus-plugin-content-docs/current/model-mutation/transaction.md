@@ -96,7 +96,12 @@ await adapter.transaction(async (executor: TransactionExecutor) => {
 
 **Why the executor is required**: calling `entity.save()` directly goes through the adapter queue, but the queue's single concurrency slot is occupied by this transaction, so it hangs forever (see decision ④ in `code-reviews/transaction-executor-design.md` for the C2 design).
 
-For a group of read-only queries use `runInReadTransaction()`: one snapshot and the same queue, but the SQLite family does not take the write lock, so it does not wait for another tab or window that is writing. Repository read methods already go this way. Issue only read statements in the callback; use `transaction()` to write:
+For a group of read-only queries use `runInReadTransaction()`: one snapshot and the same queue, but the SQLite family does not take the write lock. Repository read methods already go this way. Issue only read statements in the callback; use `transaction()` to write.
+
+Whether a read waits for another window or tab that is writing depends on how the two connect to the database:
+
+- It does not wait and returns the committed data: Electron and Tauri; wa-sqlite and sqlite-wasm on the default IndexedDB storage with one connection per tab.
+- With any other setup it may still wait for the other transaction to finish, for example tabs sharing one connection through a SharedWorker, `OPFSCoopSyncVFS` (`vfs: 'opfs'` in sqlite-wasm), or `idbLockPolicy: 'exclusive'` in sqlite-wasm.
 
 ```typescript
 const { todos, total } = await adapter.runInReadTransaction(async executor => {

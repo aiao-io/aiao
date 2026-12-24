@@ -1349,7 +1349,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    * @returns 语句的执行结果
    *
    * @remarks
-   * 另一条连接正在写时不必等它，读到的是已提交的数据（见 {@link runInReadTransaction}）。
+   * 存储允许边写边读时，不必等另一条正在写的连接，读到的是已提交的数据（见 {@link runInReadTransaction}）。
    * 「只读」由调用方保证，这里不看语句；会写的语句用 {@link writeQuery}。
    *
    * @example
@@ -1464,7 +1464,8 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    * @remarks
    * 与 {@link runInTransaction} 走同一条队列、同一把跨标签页的锁，本连接上的事务互不卷入。
    * 差别只有写锁：WAL 库上别的连接写它的，这里读已提交的那份快照；回滚日志的库上只在对方提交的瞬间等一下，
-   * 等待都落在事务体之前，由序幕退避重来。
+   * 等待都落在事务体之前，由序幕退避重来。客户端被多个标签页共用、或 VFS 独占文件句柄（`OPFSCoopSyncVFS`）时，
+   * 读仍要等对方的事务结束。
    *
    * 这里不看语句。误在里面写也不会留下半笔：第一条写语句才去拿写锁，撞锁不重试，出错整体回滚；
    * 装了工作树捕获时同样过挂载点 1，不会漏记。

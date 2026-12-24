@@ -12,7 +12,12 @@ import {
   type AiaoRxEntityLocalCreatedEventData,
   type EntityType
 } from '@aiao/rx';
-import type { DesktopHostTransport, DesktopSqliteClient } from '@aiao/rx-adapter-sqlite-core/desktop-host';
+import { MAX_BATCH_WAIT_MS } from '@aiao/rx-adapter-sqlite-core';
+import type {
+  DesktopHostChangeEventMessage,
+  DesktopHostTransport,
+  DesktopSqliteClient
+} from '@aiao/rx-adapter-sqlite-core/desktop-host';
 import { Todo } from '@aiao/rx-test/entities';
 import { firstValueFrom } from 'rxjs';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -55,8 +60,9 @@ const gateChanges = (transport: DesktopHostTransport) => {
   return { gated, release };
 };
 
-const openDatabase = async (entities: EntityType[] = [Todo]) => {
-  const dbName = `read-beside-writer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const uniqueDbName = (): string => `read-beside-writer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const openDatabase = async (dbName = uniqueDbName(), entities: EntityType[] = [Todo]) => {
   const rx = new AiaoRx({ dbName, entities, sync: { local: { adapter: ADAPTER_NAME }, type: SyncType.None } });
   let releaseChanges = (): void => undefined;
   rx.adapter(ADAPTER_NAME, async db => {
@@ -172,6 +178,33 @@ describe('另一条连接占着写锁', () => {
     await writer.execute('COMMIT;');
     await saving;
     await expect(titlesOf(adapter)).resolves.toEqual(['waiting']);
+  });
+});
+
+describe('宿主把变更事件转发给另一个窗口', () => {
+  it('收到就重查，读到的是新数据：事件不早于提交', async () => {
+    const dbName = uniqueDbName();
+    const { rx, adapter: writer } = await openDatabase(dbName);
+    const { adapter: reader } = await openDatabase(dbName);
+    expect(reader.databaseName).toBe(writer.databaseName);
+    const countTodos = () => reader.getRepository(Todo).count({ where: { combinator: 'and', rules: [] } });
+    const counts: number[] = [];
+    // 测试宿主把每条事件发给所有订阅者，等同于主进程把 postChange 收到的事件转发出去
+    const stop = createElectronWorktreeAdapter(rx).options.transport!.subscribe(message => {
+      const { event } = message as DesktopHostChangeEventMessage;
+      if (event.tableName === 'rx$rx_change') void countTodos().then(count => counts.push(count));
+    });
+    cleanups.push(stop);
+
+    await writer.transaction(async executor => {
+      // 同一个进程里有两个实例登记了 Todo，要由写入的那个实例来建
+      await executor.getRepository(Todo).create(rx.entityManager.instantiate(Todo, { title: 'forwarded' }));
+      // 最后一次写入到提交之间还有别的等待，比派发的最长等待更久
+      await new Promise(resolve => setTimeout(resolve, MAX_BATCH_WAIT_MS * 2));
+    });
+
+    await expect.poll(() => counts.length, { timeout: READ_DEADLINE_MS }).toBeGreaterThan(0);
+    expect(counts).toEqual(counts.map(() => 1));
   });
 });
 

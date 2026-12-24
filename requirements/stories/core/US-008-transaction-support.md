@@ -64,7 +64,7 @@ tags: [core, transaction, acid]
 - `packages/rx-adapter-sqlite-wasm/src/__tests__/transaction-executor.spec.ts` — 隔离契约套件：executor 仓库写入回滚后消失 / 提交后留存；`run()` 复用同一 id；逃逸 executor 抛错
 - `packages/rx-adapter-pglite/src/__tests__/transaction-executor.spec.ts` — PGlite 同构用例（含驱动缺陷专门用例：失败路径上 `tx.closed` 不翻转，executor 必须自己 settle）
 - `packages/rx-adapter-sqlite-core/src/__tests__/transaction/read-transaction.spec.ts` — 只读入口：开延迟事务、撞锁在事务体之前重来、排队、跨标签页锁、断连报错、过捕获挂载点
-- `packages/rx-adapter-electron/src/__tests__/read-beside-writer.spec.ts` — 两条真连接：对方占着写锁时仓库读与变更回查马上返回，写仍等写锁、失败整体回滚
+- `packages/rx-adapter-electron/src/__tests__/read-beside-writer.spec.ts` — 两条真连接：对方占着写锁时仓库读与变更回查马上返回，写仍等写锁、失败整体回滚；宿主转发变更事件，另一个窗口收到就重查，读到新数据
 - `packages/rx-adapter-sqlite-core/src/__tests__/transaction_sqlite_result.spec.ts` — forcedUpdate 时 binary origin 与实体引用隔离
 - `packages/rx-adapter-pglite/src/__tests__/transaction_pglite_result.spec.ts` — 同上
 - `packages/rx-adapter-sqlite-core/src/__tests__/AiaoRxAdapterSqliteBase.spec.ts` — 回调参数断言改为 executor 身份而非 client 同一性

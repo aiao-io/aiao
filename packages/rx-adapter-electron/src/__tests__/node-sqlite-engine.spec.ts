@@ -562,6 +562,52 @@ describe('NodeSqliteEngine change notification', () => {
     expect(events.length).toBeGreaterThan(0);
   });
 
+  // 宿主会把事件转发给别的窗口去重查，而别的连接在提交之前读不到这些行
+  it('holds the changes of an open transaction until it commits', async () => {
+    const engine = openEngine('app.sqlite3', 0);
+    createChangeTable(engine);
+    engine.execute('BEGIN IMMEDIATE');
+    engine.execute('INSERT INTO "rx$rx_change" (payload) VALUES (?)', ['x']);
+    await new Promise(resolve => setTimeout(resolve, MAX_BATCH_WAIT_MS * 2));
+    engine.execute('INSERT INTO "rx$rx_change" (payload) VALUES (?)', ['y']);
+    expect(events).toEqual([]);
+
+    engine.execute('COMMIT');
+    await flushed();
+    expect(events).toEqual([expect.objectContaining({ rowIds: [1n, 2n] })]);
+  });
+
+  it('treats the release of an outermost savepoint as a commit', async () => {
+    const engine = openEngine('app.sqlite3', 0);
+    createChangeTable(engine);
+    // 先回滚过一个事务：判定不能沿用上一次的结论
+    engine.execute('BEGIN; ROLLBACK;');
+    engine.execute('SAVEPOINT outer_point');
+    engine.execute('INSERT INTO "rx$rx_change" (payload) VALUES (?)', ['x']);
+    engine.execute('RELEASE outer_point');
+    await flushed();
+    expect(events).toEqual([expect.objectContaining({ rowIds: [1n] })]);
+  });
+
+  it.each([
+    ['ROLLBACK', (engine: NodeSqliteEngine): unknown => engine.execute('/* undo */ ROLLBACK')],
+    [
+      'ON CONFLICT ROLLBACK',
+      (engine: NodeSqliteEngine): unknown =>
+        expect(() => engine.execute('INSERT OR ROLLBACK INTO "rx$rx_change" (id) VALUES (1)')).toThrow()
+    ],
+    ['close', (engine: NodeSqliteEngine): unknown => engine.close()]
+  ])('drops the changes of a transaction undone by %s, keeping the batch committed before it', async (_label, undo) => {
+    const engine = openEngine();
+    createChangeTable(engine);
+    engine.execute('INSERT INTO "rx$rx_change" (payload) VALUES (?)', ['committed']);
+    engine.execute('BEGIN IMMEDIATE');
+    engine.execute('INSERT INTO "rx$rx_change" (payload) VALUES (?)', ['undone']);
+    undo(engine);
+    await new Promise(resolve => setTimeout(resolve, MAX_BATCH_WAIT_MS * 2));
+    expect(events).toEqual([expect.objectContaining({ rowIds: [1n] })]);
+  });
+
   // AC#6：通知机制不得污染用户的库文件
   it('keeps its notify triggers out of the persisted schema', () => {
     const engine = openEngine();
