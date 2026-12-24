@@ -147,7 +147,8 @@ CREATE OR REPLACE VIEW public.admin_workspaces WITH (security_barrier = true) AS
 CREATE OR REPLACE VIEW public.admin_schemas WITH (security_barrier = true) AS
   SELECT s.team_id, s.app_id, s.version, s.manifest, s.created_at
   FROM admin_private.schema_meta s
-  WHERE admin_private.can_read(s.team_id, s.app_id);
+  WHERE CASE WHEN ('team:' || s.team_id || ':app:' || s.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END;
 
 -- 数据 PR：平台的 PR × Admin 的修订号、当前预览与订阅者。状态按 Admin 的四种：打开着的草稿 draft、打开着的 review、closed、merged
 CREATE OR REPLACE VIEW public.admin_prs WITH (security_barrier = true) AS
@@ -157,7 +158,8 @@ CREATE OR REPLACE VIEW public.admin_prs WITH (security_barrier = true) AS
     m.revision, m.candidate_id, m.subscribers, p.seq, p.auto_merge_by, p.auto_merge_generation, p.auto_merge_source
   FROM rx_team.pulls p
   JOIN admin_private.pull_meta m ON m.team_id = p.team_id AND m.app_id = p.app_id AND m.pull_id = p.pull_id
-  WHERE admin_private.can_read(p.team_id, p.app_id);
+  WHERE CASE WHEN ('team:' || p.team_id || ':app:' || p.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END;
 
 -- 合并预览：平台的候选 × Admin 形状的选择、冲突、检查、变更与覆盖标注；批准归属是自己时为空
 CREATE OR REPLACE VIEW public.admin_candidates WITH (security_barrier = true) AS
@@ -167,7 +169,8 @@ CREATE OR REPLACE VIEW public.admin_candidates WITH (security_barrier = true) AS
     nullif(c.approval_base, c.candidate_id) AS approval_base_id
   FROM rx_team.candidates c
   JOIN admin_private.candidate_meta m ON m.team_id = c.team_id AND m.app_id = c.app_id AND m.candidate_id = c.candidate_id
-  WHERE admin_private.can_read(c.team_id, c.app_id);
+  WHERE CASE WHEN ('team:' || c.team_id || ':app:' || c.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END;
 
 -- 审核记录：平台的审核（按平台的接受顺序 seq）× Admin 的标识、审核时的来源头、修订号与阶段
 CREATE OR REPLACE VIEW public.admin_reviews WITH (security_barrier = true) AS
@@ -177,7 +180,8 @@ CREATE OR REPLACE VIEW public.admin_reviews WITH (security_barrier = true) AS
   FROM rx_team.reviews r
   JOIN admin_private.review_meta m ON m.team_id = r.team_id AND m.app_id = r.app_id AND m.pull_id = r.pull_id
     AND m.seq = r.seq
-  WHERE admin_private.can_read(r.team_id, r.app_id);
+  WHERE CASE WHEN ('team:' || r.team_id || ':app:' || r.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END;
 
 -- 分支：Admin 的分支登记与状态行 × 平台的引用 tasks/<分支>（头）。in_archive 的「名下有已合并的变更请求」读平台的 PR
 CREATE OR REPLACE VIEW public.admin_tasks WITH (security_barrier = true) AS
@@ -195,7 +199,8 @@ CREATE OR REPLACE VIEW public.admin_tasks WITH (security_barrier = true) AS
   JOIN admin_private.task_states st ON st.team_id = t.team_id AND st.app_id = t.app_id AND st.task_id = t.id
   JOIN rx_team.refs r ON r.team_id = t.team_id AND r.app_id = t.app_id AND r.ref = 'tasks/' || t.id
   LEFT JOIN admin_private.tasks n ON n.team_id = t.team_id AND n.app_id = t.app_id AND n.succeeded_from = t.id
-  WHERE admin_private.can_read(t.team_id, t.app_id);
+  WHERE CASE WHEN ('team:' || t.team_id || ':app:' || t.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END;
 
 -- 提交元数据：交换记录去掉单元与内容指纹；主干上的压缩合并版本带它依据的候选（平台的 trunk_commits.candidate_id）；
 -- created_at 按 toISOString() 的写法（UTC、毫秒）
@@ -204,7 +209,8 @@ CREATE OR REPLACE VIEW public.admin_commits WITH (security_barrier = true) AS
     to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at, c.seq
   FROM rx_team.commits c
   LEFT JOIN rx_team.trunk_commits t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.commit_id = c.commit_id
-  WHERE admin_private.can_read(c.team_id, c.app_id);
+  WHERE CASE WHEN ('team:' || c.team_id || ':app:' || c.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END;
 
 REVOKE ALL ON public.admin_workspaces, public.admin_schemas, public.admin_prs, public.admin_candidates,
   public.admin_reviews, public.admin_tasks, public.admin_commits FROM PUBLIC, anon, authenticated;
@@ -573,7 +579,7 @@ BEGIN
   SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
   IF v_paths IS NOT NULL THEN
     RAISE EXCEPTION 'read checks without email verification: %', v_paths
-      USING ERRCODE = '55000', HINT = '经 admin_private.can_read() 判定，或在条件里调用 admin_private.caller_verified()（ADMIN-US-280）';
+      USING ERRCODE = '55000', HINT = '函数经 admin_private.can_read() 判定，视图与策略经 admin_private.caller_can_read() 加 caller_verified()，或在条件里调用 admin_private.caller_verified()（ADMIN-US-280）';
   END IF;
 END $$;
 

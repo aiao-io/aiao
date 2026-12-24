@@ -23,7 +23,9 @@ import {
  * - AC#3：八类人 × 两个工作台，读取判定（can_read、频道判定、工作区投影）与授权函数是否交出这个工作台逐项一致；
  * - AC#4：邮箱通过验证之后读得到，成员行、权限与代次不变；AC#5：邮箱未验证、持有 manage 的成员读不到邀请；
  * - AC#7：没有认证服务（auth.users 没有邮箱验证列）的临时库上连续安装两次不报错、结构不变，读取判定只有加固后的一份；
- * - AC#10：全量重跑产品迁移，在每个定义或改写过读取判定的文件之后暂停、以及中途中止，邮箱未验证的成员都读不到。
+ * - AC#10：全量重跑产品迁移，在每个定义或改写过读取判定的文件之后暂停、以及中途中止，邮箱未验证的成员都读不到；
+ * - AC#11：读取判定每条语句只做一次；AC#12：宿主的准入函数答 NULL 时不放行；AC#13：调用方的筛选不会先于读取判定求值；
+ * - AC#14：别的工作台的成员来试探时不问宿主，宿主抛错或很慢都不透露这里有没有某一行。
  */
 let db: TestDatabase;
 let repository: CollaborationRepository;
@@ -38,6 +40,8 @@ const noRead = person('policy-no-read');
 const unverified = person('policy-unverified');
 const outsider = person('policy-outsider');
 const people = [admin, editor, reviewer, reader, revoked, noRead, unverified, outsider];
+/** 只在另一个团队里的管理员（AC#14）：不在八类人里。 */
+const elsewhere = person('policy-elsewhere');
 
 const own = { teamId: randomUUID(), appId: 'assets' };
 // 成员资格按团队算（ADMIN-US-290 阶段 M）：第二个工作台在另一个团队里，两个工作台的成员才互不相同
@@ -146,10 +150,7 @@ const registered = (verified: (who: Identity) => boolean) => people.map(who => (
 
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-read-policy', poolSize: 6 });
-  await registerUsers(
-    db,
-    registered(() => true)
-  );
+  await registerUsers(db, [...registered(() => true), elsewhere]);
   repository = new CollaborationRepository(db.pool);
   // 本工作台无需审核（管理员自己送审、自己合并）
   for (const workspace of workspaces)
@@ -172,6 +173,7 @@ beforeAll(async () => {
   // 邮箱未验证的成员持有 manage（AC#5）：加入时邮箱已验证，之后被改成未验证
   await join(unverified, rolePresets.admin);
   await join(editor, rolePresets.viewer, otherApp);
+  await join(elsewhere, rolePresets.admin, otherApp);
   await setTeamMember(db.pool, own.teamId, admin, revoked.id, []);
   await registerUsers(
     db,
@@ -253,22 +255,36 @@ describe('邮箱未验证的成员与登录的非成员读到的一样（AC#1）
 });
 
 describe('八类人 × 两个工作台：读取判定与授权函数逐项一致（AC#3）', () => {
-  it('can_read、频道判定与工作区投影放行 ⇔ 授权函数交出这个工作台', async () => {
+  it('can_read、它的整表写法、频道判定与工作区投影放行 ⇔ 授权函数交出这个工作台；can_manage 与它的整表写法一致', async () => {
     const mismatches: string[] = [];
     let granted = 0;
+    let managed = 0;
     for (const workspace of workspaces) {
       const scope = teamAccessScope(workspace);
       for (const who of people) {
         const byGrants = (await grantsOf(who)).some(row => row.scope === scope);
         if (byGrants) granted++;
         const reads = await as(who, async client => {
-          const { rows } = await client.query<{ read: boolean; topic: boolean; listed: boolean }>(
-            `SELECT admin_private.can_read($2, $3) AS read, ${channelCheck} AS topic,
+          const { rows } = await client.query<{ read: boolean; listedRead: boolean; topic: boolean; listed: boolean }>(
+            `SELECT admin_private.can_read($2, $3) AS read, $4 = ANY (admin_private.caller_can_read()) AND admin_private.caller_verified() AS "listedRead",
+               ${channelCheck} AS topic,
                EXISTS (SELECT 1 FROM public.admin_workspaces w WHERE w.team_id = $2 AND w.app_id = $3) AS listed`,
-            [topicOf(workspace), workspace.teamId, workspace.appId]
+            [topicOf(workspace), workspace.teamId, workspace.appId, scope]
           );
           return rows[0];
         });
+        const [manage] = await as(
+          who,
+          async client =>
+            (
+              await client.query<{ one: boolean; all: boolean }>(
+                `SELECT admin_private.can_manage($1, $2) AS one, $3 = ANY (admin_private.caller_can_manage()) AND admin_private.caller_verified() AS "all"`,
+                [workspace.teamId, workspace.appId, scope]
+              )
+            ).rows
+        );
+        if (manage.one !== manage.all) mismatches.push(`${who.email} ${workspace.appId} can_manage`);
+        if (manage.one) managed++;
         for (const [check, value] of Object.entries(reads))
           if (value !== byGrants)
             mismatches.push(`${who.email} ${workspace.appId} ${check}=${value} grants=${byGrants}`);
@@ -277,6 +293,8 @@ describe('八类人 × 两个工作台：读取判定与授权函数逐项一致
     expect(mismatches).toEqual([]);
     // 管理员两个工作台；编辑者、审核者、只读者在本工作台，编辑者另在另一个应用
     expect(granted).toBe(2 + 3 + 1);
+    // 能管理成员的只有管理员（两个工作台）：邮箱未验证的成员也持有 manage，不算
+    expect(managed).toBe(2);
   });
 });
 
@@ -287,6 +305,151 @@ describe('邀请记录（AC#5）', () => {
     expect(await outcome(unverified, invitations, values)).toBe('[]');
     expect(await outcome(outsider, invitations, values)).toBe('[]');
     expect(await outcome(admin, invitations, values)).toContain('pending');
+  });
+});
+
+/** 用整表写法判定的投影与带策略的表，连同判定所在的条件。 */
+async function wholeTableChecks(): Promise<{ name: string; body: string }[]> {
+  const { rows } = await db.pool.query<{ name: string; body: string }>(`
+    SELECT c.relname AS name, pg_get_viewdef(c.oid) AS body FROM pg_class c
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'
+    UNION ALL
+    SELECT p.tablename, coalesce(p.qual, '') || coalesce(p.with_check, '') FROM pg_policies p
+    WHERE p.schemaname IN ('public', 'rx_team', 'admin_private', 'realtime')
+    ORDER BY 1`);
+  const perRow = rows.filter(({ body }) => /(?<!caller_)can_(?:read|manage)\(/.test(body));
+  expect(perRow.map(({ name }) => name)).toEqual([]);
+  return rows.filter(({ body }) => /caller_can_(?:read|manage)\(/.test(body));
+}
+
+type CountedRead = (who: Identity, sql: string, values?: unknown[]) => Promise<{ rows: number; calls: number }>;
+/** 在一个回滚的事务里把宿主的准入函数换成会计数的版本：每次读取交回行数与问了宿主几次。 */
+async function countingHost(work: (read: CountedRead, client: pg.PoolClient) => Promise<void>): Promise<void> {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('CREATE SEQUENCE public.host_calls');
+    await client.query(`CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+      BEGIN PERFORM pg_catalog.nextval('public.host_calls'); RETURN true; END $$`);
+    const asked = async () =>
+      Number(
+        (await client.query('SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS n FROM public.host_calls'))
+          .rows[0].n
+      );
+    await work(async (who, sql, values = []) => {
+      const before = await asked();
+      await client.query(
+        "SELECT set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+        [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
+      );
+      await client.query('SET LOCAL ROLE authenticated');
+      const { rowCount } = await client.query(sql, values);
+      await client.query('RESET ROLE');
+      return { rows: rowCount ?? 0, calls: (await asked()) - before };
+    }, client);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
+describe('读取判定每条语句只做一次（AC#11）', () => {
+  it('装好的视图与策略里没有逐行调用的 can_read() / can_manage()；整表写法先看这一行的工作台、再核对调用者，两半都在与行无关的子查询里', async () => {
+    const once = await wholeTableChecks();
+    expect(once).toHaveLength(17);
+    for (const { name, body } of once)
+      expect(body.replace(/\s+/g, ' '), name).toMatch(
+        /CASE WHEN \(.+ = ANY \(\(+ ?SELECT admin_private\.caller_can_(?:read|manage)\(\) AS .+\) THEN \( ?SELECT admin_private\.caller_verified\(\) AS caller_verified\) ELSE false END/
+      );
+  });
+
+  it('成员读整个投影，宿主的准入函数只被问一次，与行数无关；不是成员的人一次也不问', async () => {
+    const relations = await wholeTableChecks();
+    let several = 0;
+    await countingHost(async read => {
+      for (const { name } of relations) {
+        const member = await read(admin, `SELECT * FROM public.${name}`);
+        // 一行也没有时不必问
+        expect(member.calls, `${name}：${member.rows} 行`).toBe(member.rows ? 1 : 0);
+        if (member.rows > 1) several++;
+        expect(await read(outsider, `SELECT * FROM public.${name}`), name).toEqual({ rows: 0, calls: 0 });
+      }
+    });
+    // 只有一行的投影看不出是不是逐行判：至少有几个投影读到了多行
+    expect(several).toBeGreaterThan(3);
+  });
+
+  it('只写了成员资格那一半的视图与策略，核对函数报出它们', async () => {
+    const half = "('team:' || team_id || ':app:' || app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])";
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`CREATE VIEW public.admin_half AS SELECT id FROM public.admin_audit WHERE ${half}`);
+      await client.query(`CREATE POLICY half ON public.admin_audit FOR SELECT TO authenticated USING (${half})`);
+      const { rows } = await client.query<{ path: string }>('SELECT admin_private.unverified_read_paths() AS path');
+      expect(rows.map(row => row.path)).toEqual(['policy public.admin_audit.half', 'view public.admin_half']);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+});
+
+describe('别的工作台的成员来试探（AC#14）', () => {
+  it('筛选命中这里的行也不问宿主：宿主抛错或很慢，都看不出这里有没有这样的行；顺序扫描与索引扫描都一样', async () => {
+    const relations = await wholeTableChecks();
+    let present = 0;
+    await countingHost(async (read, client) => {
+      for (const { name } of relations) {
+        const sql = `SELECT 1 FROM public.${name} WHERE team_id = $1`;
+        if ((await read(admin, sql, [own.teamId])).rows) present++;
+        for (const scan of ['on', 'off']) {
+          await client.query(`SET LOCAL enable_seqscan = ${scan}`);
+          expect(await read(elsewhere, sql, [own.teamId]), `${name}，enable_seqscan = ${scan}`).toEqual({
+            rows: 0,
+            calls: 0
+          });
+        }
+      }
+    });
+    // 这里确有数据的投影占多数，否则没有问宿主说明不了什么
+    expect(present).toBeGreaterThan(10);
+  });
+});
+
+describe('宿主的准入函数只有答 true 才放行（AC#12）', () => {
+  it('答 false 与答 NULL（例如宿主的账号表里没有这一行）：成员的整个读面与登录的非成员相同，读取函数也不交出数据', async () => {
+    const { rows } = await db.pool.query<{ body: string }>(
+      "SELECT pg_get_functiondef('admin_private.host_admits_caller()'::regprocedure) AS body"
+    );
+    const stranger = await readSurface(outsider);
+    try {
+      for (const answer of ['false', 'NULL::boolean']) {
+        await db.pool.query(`CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean
+          LANGUAGE sql STABLE SET search_path = '' AS 'SELECT ${answer}'`);
+        expect(await readSurface(reader), answer).toEqual(stranger);
+      }
+    } finally {
+      await db.pool.query(rows[0].body);
+    }
+  });
+});
+
+describe('调用方的筛选不会先于读取判定求值（AC#13）', () => {
+  it('非成员用会报错的筛选试探每个投影与产品表，命中与不命中都只得到空；审计投影由两张表合成，同样如此', async () => {
+    // 以反斜杠结尾的 LIKE 只在前面的文字对得上某一行时才报错：先于判定求值的话，报错与否就说出了有没有这样的行。
+    // 接一个空串：直接比 team_id 会被规划器换成索引上的等值查找，不求 LIKE
+    const probe = [`${own.teamId.slice(0, 8)}\\`];
+    const scoped = (await projections()).filter(projection => projection.scoped);
+    expect(scoped.map(({ name }) => name)).toContain('admin_audit_events');
+    for (const { name } of scoped)
+      expect(await outcome(outsider, `SELECT 1 FROM public.${name} WHERE team_id || '' LIKE $1`, probe), name).toBe(
+        '[]'
+      );
+    expect(await outcome(admin, "SELECT 1 FROM public.admin_audit_events WHERE team_id || '' LIKE $1", probe)).toMatch(
+      /^error: /
+    );
   });
 });
 

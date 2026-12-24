@@ -409,7 +409,7 @@
     "public.admin_audit:admin_audit_read": {
       "command": "SELECT",
       "roles": ["authenticated"],
-      "using": "47d6ed161a8a9677d12055ae787d401b",
+      "using": "eb3524e62850e3fbfd0aa3a0b203be62",
       "check": null
     },
     "public.admin_audit:admin_collaboration_service": {
@@ -421,7 +421,7 @@
     "public.admin_changes:admin_changes_read": {
       "command": "SELECT",
       "roles": ["authenticated"],
-      "using": "7d2d69e155e5eacc6dbb7e61225f8f92",
+      "using": "b02f7eed5676796cc96dbfcd2aa0c689",
       "check": null
     },
     "public.admin_changes:admin_collaboration_service": {
@@ -451,7 +451,7 @@
     "public.admin_workspace_versions:admin_workspace_versions_read": {
       "command": "SELECT",
       "roles": ["authenticated"],
-      "using": "7d2d69e155e5eacc6dbb7e61225f8f92",
+      "using": "b02f7eed5676796cc96dbfcd2aa0c689",
       "check": null
     },
     "public.published_catalog_items:published_catalog_items_read": {

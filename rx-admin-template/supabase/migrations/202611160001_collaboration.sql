@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS public.admin_workspace_versions (
 -- 宿主以同一个所有者 CREATE OR REPLACE 换成自己的判断，读 auth.uid() 与 auth.jwt()。函数已经在时不改它，重跑安装不会换掉宿主的版本。
 -- 读取判定（caller_verified()）、授权函数 rx_caller_grants() 的团队两段、平台的成员与邀请命令（202612190290 的事件触发器）都经过它；
 -- 个人分区不经过。命令服务以专用角色连库、没有 auth.uid()，准入由它的令牌校验负责（协作包 RuntimeOptions 的 verifier）。
+-- 只有答 true 才放行，答 false 或 NULL（例如宿主的账号表里没有这一行）都不放行：读取函数写的是 IF NOT can_read(...)，判定得到 NULL 时不会停下。
 DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('admin_private.host_admits_caller()') IS NULL THEN
@@ -69,7 +70,7 @@ CREATE OR REPLACE FUNCTION admin_private.caller_verified()
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL)
-    AND admin_private.host_admits_caller();
+    AND coalesce(admin_private.host_admits_caller(), false);
 END
 $$;
 REVOKE ALL ON FUNCTION admin_private.caller_verified() FROM PUBLIC, anon;
@@ -80,10 +81,25 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     AND admin_private.caller_verified()
 $$;
 REVOKE ALL ON FUNCTION admin_private.can_read(text, text) FROM PUBLIC, anon;
+-- 同一个判定的整表写法（ADMIN-US-280），只读投影与行级策略用它；can_read() 留给只判一个工作区的读取函数，逐行调用它就要逐行问宿主。
+--   CASE WHEN ('team:' || x.team_id || ':app:' || x.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+--     THEN (SELECT admin_private.caller_verified()) ELSE false END
+-- 两个子查询都与行无关，一条语句各算至多一次，调用方按索引排序与筛选不受影响。
+-- caller_can_read() 交出调用者是成员的全部工作区，写成 team:<团队>:app:<应用>。它只看成员资格，不核对邮箱、不问宿主，不能单独用来放行。
+-- 先后次序由 CASE 固定，不能改成 AND，也不能把核对并进 caller_can_read()：调用方的 text 比较会先于这个条件求值，别的工作区的行命中时
+-- 才轮到它。这时去问宿主，宿主抛错或很慢，别的团队的成员就能看出「这里有没有这样的行」。先看工作区，别人的行就到不了宿主。
+-- 条件与 can_read() 相同，改一处要同时改另一处。团队与工作区的标识都不含冒号（建表时的条件检查），拼出的键不会混淆。
+CREATE OR REPLACE FUNCTION admin_private.caller_can_read()
+RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce(pg_catalog.array_agg('team:' || m.team_id || ':app:' || m.app_id), ARRAY[]::text[])
+  FROM admin_private.memberships m WHERE m.user_id = auth.uid()::text AND m.can_read
+$$;
+REVOKE ALL ON FUNCTION admin_private.caller_can_read() FROM PUBLIC, anon;
 GRANT USAGE ON SCHEMA admin_private TO authenticated;
 -- 视图条件里直接调用它（admin_workspaces），调用者要有执行权；它只回答调用者自己的邮箱是否已验证、宿主是否放行
 GRANT EXECUTE ON FUNCTION admin_private.caller_verified() TO authenticated;
 GRANT EXECUTE ON FUNCTION admin_private.can_read(text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION admin_private.caller_can_read() TO authenticated;
 REVOKE ALL ON ALL TABLES IN SCHEMA admin_private FROM PUBLIC, anon, authenticated;
 ALTER TABLE admin_private.workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_workspace_versions ENABLE ROW LEVEL SECURITY;
@@ -95,8 +111,10 @@ GRANT SELECT ON public.admin_audit, public.admin_changes, public.admin_workspace
 -- 这里再建一遍只判成员资格的旧写法，整套重跑每次都会先回到它、倒序重跑则停在它。干净的库在那条迁移之前，表开着行级安全而没有策略，登录成员读不到任何行。
 DROP POLICY IF EXISTS admin_changes_read ON public.admin_changes;
 CREATE POLICY admin_changes_read ON public.admin_changes FOR SELECT TO authenticated
-  USING (admin_private.can_read(team_id, app_id));
+  USING (CASE WHEN ('team:' || team_id || ':app:' || app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END);
 DROP POLICY IF EXISTS admin_workspace_versions_read ON public.admin_workspace_versions;
 CREATE POLICY admin_workspace_versions_read ON public.admin_workspace_versions FOR SELECT TO authenticated
-  USING (admin_private.can_read(team_id, app_id));
+  USING (CASE WHEN ('team:' || team_id || ':app:' || app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END);
 COMMIT;

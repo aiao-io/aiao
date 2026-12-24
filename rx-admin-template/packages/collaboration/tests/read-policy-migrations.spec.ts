@@ -50,6 +50,29 @@ describe('读取判定在每个迁移文件里都是加固后的版本（ADMIN-U
     expect(definitions).toBe(4);
   });
 
+  it('视图与行级策略只用整表写法，每条语句判一次，先看工作台再问宿主：直接写 can_read() / can_manage() 会逐行去问宿主（AC#11、AC#14）', () => {
+    // 先看这一行的工作台是不是调用者的，成立才核对调用者（问宿主）；CASE 保证这个先后，与执行计划无关（AC#14）
+    const wholeTable =
+      /CASE WHEN \('team:' \|\| ((?:\w+\.)?)team_id \|\| ':app:' \|\| \1app_id\) = ANY \(\(SELECT admin_private\.caller_can_(?:read|manage)\(\)\)::text\[\]\)\s+THEN \(SELECT admin_private\.caller_verified\(\)\) ELSE false END/;
+    const perRow: string[] = [];
+    const incomplete: string[] = [];
+    let once = 0;
+    for (const { name, sql } of migrations)
+      for (const { 0: head, index } of sql.matchAll(
+        /^ *CREATE (?:(?:OR REPLACE )?VIEW|POLICY \w+ ON) (?:public|admin_private)\.\w+/gm
+      )) {
+        const statement = sql.slice(index, sql.indexOf(';', index));
+        if (/admin_private\.can_(?:read|manage)\(/.test(statement)) perRow.push(`${name}：${head.trim()}`);
+        if (!statement.includes('admin_private.caller_can_')) continue;
+        if (wholeTable.test(statement)) once++;
+        else incomplete.push(`${name}：${head.trim()}`);
+      }
+    expect(perRow).toEqual([]);
+    expect(incomplete).toEqual([]);
+    // 十四个投影（通知的投影在两个文件里各写一处）与三条策略
+    expect(once).toBe(18);
+  });
+
   it('私有频道 collab:<团队>:<应用> 的判定与策略随阶段 E1 删掉：没有文件再建 can_read_topic() 或读 collab: 频道', () => {
     expect(
       migrations

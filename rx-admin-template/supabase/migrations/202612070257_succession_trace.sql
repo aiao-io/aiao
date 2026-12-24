@@ -6,7 +6,7 @@ BEGIN;
 --   2. 新表 admin_private.task_comparisons：每次接替一行，记接替分支、被接替分支、改指的变更请求、两个起点、覆盖了主干的更新的处数、
 --      「与更新前相比」三类不一致的总数（counts）与明细（marks，每类至多 500 处）、操作者与时间。只追加：专用角色授 SELECT、INSERT，
 --      开启行级安全并只建 admin_collaboration_service 策略（202611180001 的循环只覆盖它列出的表，重跑它时的授回写在那里）。
---   3. 只读投影 public.admin_task_comparisons：带 can_read 条件，写法同 admin_tasks；只给登录用户读。
+--   3. 只读投影 public.admin_task_comparisons：带读取判定，写法同 admin_tasks；只给登录用户读。
 -- 全部语句幂等，可重复执行。
 
 -- 2. 接替比对表
@@ -41,7 +41,8 @@ CREATE OR REPLACE VIEW public.admin_task_comparisons WITH (security_barrier = tr
   SELECT c.team_id, c.app_id, c.task_id, c.from_id, c.pr_id, c.previous_base, c.base, c.overrides, c.counts, c.marks,
     c.actor_id, c.at, c.seq
   FROM admin_private.task_comparisons c
-  WHERE admin_private.can_read(c.team_id, c.app_id);
+  WHERE CASE WHEN ('team:' || c.team_id || ':app:' || c.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    THEN (SELECT admin_private.caller_verified()) ELSE false END;
 REVOKE ALL ON public.admin_task_comparisons FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.admin_task_comparisons TO authenticated;
 

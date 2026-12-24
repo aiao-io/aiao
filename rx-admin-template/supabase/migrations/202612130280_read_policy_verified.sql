@@ -5,14 +5,15 @@
 -- 成员调用授权函数得到空，经 REST 却读得到主干记录。读取判定因此并进同一个口径，判定只有一个答案：
 -- - admin_private.can_read()（主干记录、各只读投影与读取函数的判定）、can_manage()（邀请记录；阶段 E1 之前另有私有频道的
 --   can_read_topic()，实时改用平台的团队频道之后删掉），
---   都追加 admin_private.caller_verified()；
+--   都追加 admin_private.caller_verified()；视图与行级策略用整表写法 caller_can_read() / caller_can_manage() 加 caller_verified()，每条语句只判一次；
 -- - 直接读成员行来放行读取的 public.admin_workspaces 视图（三处定义）与审核收件箱 public.admin_review_inbox() 同样追加；
 -- - public.admin_members 等经 can_read() 判定，随之收紧；邀请预览 admin_invitation_preview() 与授权函数本来就核对邮箱验证。
 --
 -- 迁移按文件逐个提交，每次发布都全量重跑：加固后的定义直接写在定义它们的旧迁移里（202611160001、202611170004、202611180002、
 -- 202612070248、202612080265、202612090264），重跑到任何一个文件、或在任何一个文件之后中止，判定都是加固后的版本。
 -- 本迁移只做核对：admin_private.unverified_read_paths() 列出读成员行却没有核对邮箱验证的函数与视图，迁移在有遗漏时失败，
--- 迁移核对也读它。新增直接读成员行来放行读取的函数或视图，要么经 can_read() / can_manage() 判定，要么调用 caller_verified()。
+-- 迁移核对也读它。新增直接读成员行来放行读取的函数或视图，要么经 can_read() / can_manage() 判定（视图与策略用整表写法），要么调用 caller_verified()。
+-- caller_can_read() / caller_can_manage() 只看成员资格：用了它们而没有 caller_verified() 的函数、视图与行级策略同样列出。
 -- 触发器函数不算读取路径：客户端调不到它们（只能由触发器调用），例如挂在平台成员表与邀请表上写审计与通知的触发器（ADMIN-US-290）。
 -- 阶段 M 起成员与邀请在平台的 rx_team.members / rx_team.invitations，阶段 C 起共享数据、提交、引用、变更请求、预览、审核与工作台也在
 -- rx_team（ADMIN-US-290，构建计划 §9）：Admin 建的、客户端（anon 或 authenticated）能执行或能读的函数与视图直接读 rx_team 的任何对象时
@@ -39,15 +40,25 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
       pg_catalog.has_table_privilege('anon', c.oid, 'SELECT') OR pg_catalog.has_table_privilege('authenticated', c.oid, 'SELECT')
     FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('v', 'm') AND n.nspname IN ('public', 'admin_private')
+    UNION ALL
+    -- 行级策略只核对整表写法是否成对
+    SELECT 'policy ' || p.schemaname || '.' || p.tablename || '.' || p.policyname, pg_catalog.concat_ws(' ', p.qual, p.with_check), false
+    FROM pg_catalog.pg_policies p WHERE p.schemaname IN ('public', 'admin_private')
   )
   SELECT d.name FROM definitions d
   WHERE (
-      -- 两个判定函数自己必须调用 caller_verified()
+      -- 判定函数自己必须调用 caller_verified()
       d.name IN ('function admin_private.can_read', 'function admin_private.can_manage')
       AND d.body NOT LIKE '%caller_verified()%'
     ) OR (
+      -- 整表写法必须成对：只看成员资格的一半不能单独放行
+      d.name NOT IN ('function admin_private.caller_can_read', 'function admin_private.caller_can_manage')
+      AND (d.body LIKE '%caller_can_read()%' OR d.body LIKE '%caller_can_manage()%')
+      AND d.body NOT LIKE '%caller_verified()%'
+    ) OR (
       -- 其余直接读成员行的函数与视图：经判定函数、调用 caller_verified() 或自己核对邮箱验证
-      d.name NOT IN ('function admin_private.can_read', 'function admin_private.can_manage')
+      d.name NOT IN ('function admin_private.can_read', 'function admin_private.can_manage',
+        'function admin_private.caller_can_read', 'function admin_private.caller_can_manage')
       AND d.body LIKE '%admin_private.memberships%'
       AND d.body NOT LIKE '%caller_verified()%'
       AND d.body NOT LIKE '%can_read(%'
@@ -75,7 +86,7 @@ BEGIN
   SELECT pg_catalog.string_agg(path, ', ') FROM admin_private.unverified_read_paths() AS path INTO v_paths;
   IF v_paths IS NOT NULL THEN
     RAISE EXCEPTION 'read checks without email verification: %', v_paths
-      USING ERRCODE = '55000', HINT = '经 admin_private.can_read() 判定，或在条件里调用 admin_private.caller_verified()（ADMIN-US-280）';
+      USING ERRCODE = '55000', HINT = '函数经 admin_private.can_read() 判定，视图与策略经 admin_private.caller_can_read() 加 caller_verified()，或在条件里调用 admin_private.caller_verified()（ADMIN-US-280）';
   END IF;
 END $$;
 

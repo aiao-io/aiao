@@ -212,7 +212,7 @@ test('ADMIN-US-279 AC#1～AC#3：误授权之后，只读成员与访客经 Post
             body: method === 'PATCH' ? { team_id: teamId } : undefined
           });
           // 行级触发器按行触发：调用者经投影看得到行时整条被拒。看不到的行不会被命中：要么 0 行，要么在求投影的读取条件时
-          // 就被拒（访客没有 can_read() 等读取判定函数的执行权，PostgREST 回 401）。两种都没有写入，内容摘要在最后核对
+          // 就被拒（访客没有 caller_can_read() 等读取判定函数的执行权，PostgREST 回 401）。两种都没有写入，内容摘要在最后核对
           if (who === 'viewer' && visible) {
             expect([response.status, code(response)], `${method} ${label}`).toEqual([403, '42501']);
             expect(message(response), `${method} ${label}`).toMatch(readOnly);
