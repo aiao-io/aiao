@@ -130,9 +130,13 @@ test('fails loudly when an artifact directory has not been built', async () => {
 });
 
 test('rejects --artifact without a directory instead of crashing on undefined or swallowing the next flag', () => {
-  for (const argv of [['--artifact'], ['--artifact', '--tracked'], ['--tracked', '--artifact']])
-    assert.throws(() => parseArgs(argv), /--artifact 需要一个目录/);
-  assert.deepEqual(parseArgs(['--tracked', '--artifact', 'dist']), { tracked: true, artifacts: ['dist'] });
+  for (const argv of [['--artifact'], ['--artifact', '--tracked'], ['--tracked', '--artifact'], ['--tracked-dir']])
+    assert.throws(() => parseArgs(argv), /^Error: --(artifact|tracked-dir) 需要一个目录/);
+  assert.deepEqual(parseArgs(['--tracked', '--artifact', 'dist']), {
+    tracked: true,
+    trackedDirs: [],
+    artifacts: ['dist']
+  });
 });
 
 // ——JWK 私钥：本产品的签名私钥（env 里的 `JWT_KEYS`）就是 JWK JSON，只认 PEM 头会整个漏掉。——
@@ -245,12 +249,19 @@ test('the product root test target runs the tracked-files scan; the artifact sca
   const project = JSON.parse(await readFile(path.resolve(import.meta.dirname, '../project.json'), 'utf8'));
   const tracked = project.targets['secrets-check-tracked'];
   assert.ok(tracked, '缺少 secrets-check-tracked 目标');
-  assert.equal(tracked.options.command, 'node scripts/check-secrets.mjs --tracked');
+  // 协作包在仓库根的 packages/ 下，不在产品目录里，要另外列出
+  assert.equal(
+    tracked.options.command,
+    'node scripts/check-secrets.mjs --tracked --tracked-dir ../packages/rx-collaboration'
+  );
   assert.equal(tracked.dependsOn, undefined, '只扫被跟踪的文件，不依赖任何构建');
   assert.ok(project.targets.test.dependsOn.includes('secrets-check-tracked'));
   // 带三端构建产物的完整扫描要先建三个应用，不进 test
   assert.ok(!project.targets.test.dependsOn.includes('secrets-check'));
-  assert.match(project.targets['secrets-check'].options.command, /--tracked --artifact /);
+  assert.match(
+    project.targets['secrets-check'].options.command,
+    /--tracked --tracked-dir \.\.\/packages\/rx-collaboration --artifact /
+  );
 });
 
 // ——命令行入口：门禁就是它的退出码，所以也要真跑一遍。——
@@ -278,6 +289,20 @@ test('the tracked scan passes a clean repository and exits non-zero on a tracked
     assert.equal(result.status, 1);
     assert.match(result.stderr, /src\/config\.js:2 secret-api-key /);
     assert.ok(!result.stderr.includes(secret), 'the report must not echo the secret');
+  });
+});
+
+test('--tracked-dir adds the tracked files of a directory outside the current one', async () => {
+  const files = { 'product/README.md': 'clean\n', 'packages/shared/config.js': `const key = "${secretKey()}";\n` };
+  await withRepository(files, async dir => {
+    const scan = args =>
+      spawnSync(process.execPath, [script, ...args], { cwd: path.join(dir, 'product'), encoding: 'utf8' });
+    assert.equal(scan(['--tracked']).status, 0);
+    const result = scan(['--tracked', '--tracked-dir', '../packages/shared']);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /packages\/shared\/config\.js:1 secret-api-key /);
+    // 目录写错时不能当成没有命中
+    assert.notEqual(scan(['--tracked', '--tracked-dir', '../packages/missing']).status, 0);
   });
 });
 
