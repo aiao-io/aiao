@@ -1023,10 +1023,23 @@ jobs:
     env:
       NX_NO_CLOUD: ${{ needs.setup.outputs.nx_no_cloud }}
     steps:
+      # 自有 Mac 有时几分钟连不上 github.com（run 51668181862：checkout 自带的 3 次重试在 4 分钟内全失败，用例没跑就判红），
+      # 所以第一次失败先不判红，隔 2 分钟再拉一次；再失败才算失败。
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: ${{ runner.environment == 'self-hosted' }}
         with:
           filter: tree:0
           persist-credentials: ${{ runner.environment != 'self-hosted' }}
+      - name: Wait before retrying checkout (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && steps.checkout.outcome == 'failure' }}
+        run: sleep 120
+      - name: Retry checkout (self-hosted)
+        if: ${{ runner.environment == 'self-hosted' && steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: tree:0
+          persist-credentials: false
       - uses: ./.github/actions/setup-workspace
         with:
           free-disk: 'true'
