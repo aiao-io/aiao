@@ -1073,7 +1073,7 @@ export class SyncWorkbench {
       if (!name) throw new CollaborationError('invalid', '名称不能为空');
       await controller.fork(name);
       this.#attention?.store.remove(item.id);
-      return forkedMessage(name, controller.schemaDirection() !== 'app-older');
+      return forkedMessage(name, controller.forkedFrom(item.branchId ?? ''));
     }
     if (action === 'discard-follow') {
       await controller.discardAndFollow();
@@ -1104,7 +1104,7 @@ export class SyncWorkbench {
     if (request.type !== 'fork' || !request.branchId) return tx('{v0}已完成', { v0: name });
     // 另存被确认或重试成功：修改已另存走，原分支的分叉条目随之撤下；结果写明新分支名与下一步（AC#2）
     this.#attention?.store.remove(`diverged:${request.branchId}`);
-    return forkedMessage(String(request.command?.['name'] ?? ''), controller.schemaDirection() !== 'app-older');
+    return forkedMessage(String(request.command?.['name'] ?? ''), controller.forkedFrom(request.branchId));
   }
 
   /**
@@ -1143,7 +1143,7 @@ export class SyncWorkbench {
     await this.branchManagement(controller).attend(item.branchId, action, input.name);
     this.#markRead(controller, read);
     return action === attentionActions.fork.id ?
-        forkedMessage(input.name?.trim() ?? '', controller.schemaDirection() !== 'app-older')
+        forkedMessage(input.name?.trim() ?? '', controller.forkedFrom(item.branchId))
       : tx('已放弃这条分支上未推送的修改');
   }
 
@@ -2688,12 +2688,10 @@ function reloadNeeded(error: unknown): boolean {
   return error instanceof CollaborationError && error.code === 'local-copy' && error.details['subkind'] === 'reload';
 }
 
-/**
- * 另存为新分支成功的说法：新分支名、原变更请求仍对应原分支、下一步（ADMIN-US-232 AC#2）。`followed` 为 false 时应用比工作台旧，原分支
- * 还没跟上云端（ADMIN-US-292 AC#5）。
- */
-function forkedMessage(name: string, followed: boolean): string {
-  if (!followed)
+/** 另存为新分支成功的说法：新分支名、原分支的去处（{@link CollaborationController.forkedFrom}）与下一步（ADMIN-US-232 AC#2）。 */
+function forkedMessage(name: string, original: ReturnType<CollaborationController['forkedFrom']>): string {
+  if (original === 'unsaid') return tx('已另存为新分支「{v0}」。下一步：为新分支创建变更请求', { v0: name });
+  if (original === 'later')
     return tx(
       '已另存为新分支「{v0}」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求',
       { v0: name }

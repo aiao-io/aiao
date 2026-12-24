@@ -349,6 +349,26 @@ const landingFailure = (operationId: string, error: unknown): MergeLandingSkip =
 };
 /** 只取空间的两项标识（地址解析出的空间可能带着别的字段）。 */
 const pick = (space: SpaceKey): SpaceKey => ({ teamId: space.teamId, appId: space.appId });
+/** 另存为新分支的结果，按原分支的去处（{@link CollaborationController.forkedFrom}）。 */
+const forkedNotices = {
+  followed: '已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求',
+  later: '已另存为新分支，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步是为新分支创建变更请求',
+  unsaid: '已另存为新分支；下一步是为新分支创建变更请求'
+} as const;
+/** 待确认记录里的一次另存：原分支、新分支的标识与名称、带走的最后一个版本。 */
+interface ConfirmedFork {
+  readonly taskId: string;
+  readonly id: string;
+  readonly name: string;
+  readonly head: string;
+}
+/** 读出待确认记录里的另存；不是另存，或记录缺了要落地的内容时为 null。 */
+const forkOf = ({ type, branchId, range, command }: PendingRequest): ConfirmedFork | null => {
+  const id = command?.['id'];
+  const name = command?.['name'];
+  if (type !== 'fork' || !branchId || !range || typeof id !== 'string' || typeof name !== 'string') return null;
+  return { taskId: branchId, id, name, head: range.head };
+};
 /** 成员显示名：今天只有邮箱，取 @ 之前的部分（ADMIN-US-249 默认分支名）。 */
 const displayNameOf = (user: Identity): string => user.email.split('@')[0] ?? user.email;
 
@@ -1258,8 +1278,9 @@ export class CollaborationController extends EventTarget {
   }
   /**
    * 「确认结果」（ADMIN-US-232）：只按原幂等键查回执，不重发。已被接受的按成功处理（推送按已推送记账，另存在本机落地并跟上），
-   * 记录清掉；查不到时记录保留并写明服务端没有收到。离线时不查（`offline`）。接替登记（ADMIN-US-256）被接受时先按接替标记改指
-   * （{@link CollaborationController.landSuccession}），改指成功之后才清记录，失败时记录留着并改写为服务端已接受、本机还没落地。
+   * 记录清掉；查不到时记录保留并写明服务端没有收到。离线时不查（`offline`）。另存（{@link CollaborationController.landConfirmedFork}）与
+   * 接替登记（ADMIN-US-256，{@link CollaborationController.landSuccession}）被接受时先在本机落地，成功之后才清记录，失败时记录留着并
+   * 改写为服务端已接受、本机还没落地。
    * @param operationId - 待确认请求的幂等键
    * @param reconciling - 是不是新命令发出之前的核对（D-29）：是时读回执连不上服务端按 `unreachable` 抛出（这次没有发出），不按结果不确定
    * @returns `accepted` 或 `missing`
@@ -1275,7 +1296,9 @@ export class CollaborationController extends EventTarget {
       this.changed();
       return 'missing';
     }
+    const fork = forkOf(request);
     if (request.type === 'succeed') await this.landSuccession(scope, request, receipt.value);
+    else if (fork) await this.landConfirmedFork(scope, request, fork);
     else {
       this.tasks.ledger.removePending(scope, operationId);
       await this.settleAccepted(request, receipt.value);
@@ -1305,10 +1328,14 @@ export class CollaborationController extends EventTarget {
   }
   /**
    * 联网恢复后（会话刷新、权限重新验证之后）对每条待确认请求自动「确认结果」一次（契约 C01 修订第 ⑤ 项）：只读，不自动重发；
-   * 查不到的保留并写明服务端没有收到。
+   * 查不到的保留并写明服务端没有收到。另存查到之后要切分支落地：此刻切不了（有没保存的输入，或副本已由更新的应用打开过，ADMIN-US-292
+   * AC#8）就先不查，记录留着，不挡住其余的。
    */
   async confirmPendingRequests(): Promise<void> {
-    for (const request of this.pendingRequests()) await this.confirmRequest(request.operationId);
+    for (const request of this.pendingRequests()) {
+      if (request.type === 'fork' && (this.unsavedInput || this.copySuperseded())) continue;
+      await this.confirmRequest(request.operationId);
+    }
   }
   /**
    * 登记需要处理条目承接的通知（{@link heldNotices}）；有变化才通知订阅者。
@@ -2778,15 +2805,31 @@ export class CollaborationController extends EventTarget {
     if (feed.prepend(cursor, page)) this.changed();
   }
   /**
-   * 我名下的云端分支（新的在上）：在线时按团队页推出状态，离线时（没有团队页）取上次在线记下的（ADMIN-US-252 AC#2）。
-   * @param userId - 我
-   * @param space - 工作台
+   * 另存为新分支之后，结果里怎么说原分支：
+   *
+   * - `followed`：已跟上云端；
+   * - `later`：应用比工作台旧，等更新之后点「拉取」（ADMIN-US-292 AC#5）；
+   * - `unsaid`：不提它——已在别处删除、已移交给别人，用户打不开了，或落地时上面又有了新的修改。
+   *
+   * @param taskId - 原分支
    */
+  forkedFrom(taskId: string): 'followed' | 'later' | 'unsaid' {
+    const scope = this.pendingScope();
+    const task = this.snapshot?.tasks.find(value => value.id === taskId);
+    const mine = !!task && !task.deletedAt && task.ownerId === this.user?.id;
+    if (!scope || !mine || this.tasks.ledger.read({ ...scope, taskId })?.forkArchive) return 'unsaid';
+    return this.schemaDirection() === 'app-older' ? 'later' : 'followed';
+  }
   /** 我接收移交得到的分支的上一任所有者（ADMIN-US-254 AC#4）：历任所有者名单按追加顺序，取我最后一次出现之前的那一位；不是移交来的为 undefined。 */
   private previousOwner(taskId: string, userId: string): string | undefined {
     const task = this.snapshot?.tasks.find(item => item.id === taskId);
     return task ? previousOwnerOf(task, userId) : undefined;
   }
+  /**
+   * 我名下的云端分支（新的在上）：在线时按团队页推出状态，离线时（没有团队页）取上次在线记下的（ADMIN-US-252 AC#2）。
+   * @param userId - 我
+   * @param space - 工作台
+   */
   private remoteBranches(userId: string, space: SpaceKey): RemoteBranch[] {
     const data = this.snapshot;
     if (!data) return this.tasks.ledger.remoteBranches({ userId, ...pick(space) });
@@ -3528,14 +3571,39 @@ export class CollaborationController extends EventTarget {
     request: PendingRequest,
     value: Record<string, unknown>
   ): Promise<void> {
+    await this.landAccepted(scope, request, () => this.settleSuccession(request, value));
+  }
+  /**
+   * 服务端已接受、要在本机落地的请求：落地成功之后才清记录；没做成时记录留着，改写为服务端已接受、本机还没落地，原样抛出。
+   * @param land - 本机落地，再做一次也不会重复
+   */
+  private async landAccepted(scope: SpaceScope, request: PendingRequest, land: () => Promise<void>): Promise<void> {
     try {
-      await this.settleSuccession(request, value);
+      await land();
     } catch (error) {
       this.tasks.ledger.writePending(scope, { ...request, missing: false, code: readableError(error).code });
       this.changed();
       throw error;
     }
     this.tasks.ledger.removePending(scope, request.operationId);
+  }
+  /**
+   * 「确认结果」查到另存已被接受（ADMIN-US-232 AC#2）：修改落到新分支、原分支跟上之后才清记录，再切到新分支。先清记录的话，落地没做成时
+   * 原分支上的修改看着仍没推送，用户会再另存出第二条。副本已由更新的应用打开过时此设备落不了地（ADMIN-US-292 AC#8），提示刷新页面。
+   * 此设备已没有原分支时没有可落地的，直接切到新分支。
+   */
+  private async landConfirmedFork(scope: SpaceScope, request: PendingRequest, fork: ConfirmedFork): Promise<void> {
+    const original = { ...scope, taskId: fork.taskId };
+    await this.landAccepted(scope, request, async () => {
+      this.assertCopyCurrent();
+      this.assertSaved();
+      await this.refresh(true);
+      if (!this.tasks.ledger.read(original)) return;
+      if (this.task?.context.taskId !== fork.taskId) await this.openTask(fork.taskId);
+      await this.current(this.archiveFork(fork, fork.head));
+      await this.followFork(original);
+    });
+    await this.enterFork(fork.taskId, fork.id);
   }
   /**
    * 「确认结果」查到接替登记已被接受（ADMIN-US-256 AC#5）：按原分支条目上的接替标记改指（{@link TeamTasks.adoptSuccession}）——原分支此后
@@ -3554,8 +3622,7 @@ export class CollaborationController extends EventTarget {
     await this.refresh(true);
   }
   /**
-   * 「确认结果」查到已被接受：推送按已推送记账（不是当前分支时只改本机记录），另存在本机落地、原分支跟上云端并切到新分支，
-   * 其余命令只重读工作台。
+   * 「确认结果」查到已被接受：推送按已推送记账（不是当前分支时只改本机记录），其余命令只重读工作台。另存与接替登记不经这里。
    */
   private async settleAccepted(request: PendingRequest, value: Record<string, unknown>): Promise<void> {
     const scope = this.pendingScope();
@@ -3586,15 +3653,6 @@ export class CollaborationController extends EventTarget {
         });
     }
     await this.refresh(true);
-    const fork = request.type === 'fork' ? (request.command as { id?: unknown; name?: unknown } | null) : null;
-    if (fork && typeof fork.id === 'string' && typeof fork.name === 'string' && request.branchId && request.range) {
-      const original = { ...scope, taskId: request.branchId };
-      if (this.task?.context.taskId !== request.branchId) await this.openTask(request.branchId);
-      await this.current(
-        this.archiveFork({ id: fork.id, name: fork.name, taskId: request.branchId }, request.range.head)
-      );
-      await this.landFork(original, fork.id);
-    }
     // 合并的结果不确定、在发出它的那次页面载入里确认成功：视同成功返回，落地一次（ADMIN-US-235 AC#6）
     if (mergeCommands.includes(request.type)) await this.landMerge(request.operationId, value);
   }
@@ -4695,29 +4753,36 @@ export class CollaborationController extends EventTarget {
   }
   /**
    * 另存被接受、本机已落地之后（ADMIN-US-232 AC#2）：原分支在本机跟上云端分支头（原变更请求仍指向原分支），再切到新分支。
-   * 跟上要下载版本，应用比工作台旧时做不了（ADMIN-US-292 AC#5）：先登记、后发布应用的那段时间里，原分支只回到此设备已确认的云端头，
-   * 不下载；修改已随新分支到了云端，不再算原分支未推送的。应用更新之后点「拉取」跟上。
    * @param original 原分支
    * @param forkId 新分支的标识
    */
   private async landFork(original: Context, forkId: string): Promise<void> {
+    await this.followFork(original);
+    await this.enterFork(original.taskId, forkId);
+  }
+  /**
+   * 另存落地的第一段：原分支跟上云端。跟上要下载版本，应用比工作台旧时做不了（ADMIN-US-292 AC#5）：先登记、后发布应用的那段时间里，原分支
+   * 只回到此设备已确认的云端头，不下载；修改已随新分支到了云端，不再算原分支未推送的。应用更新之后点「拉取」跟上。
+   * @param original 原分支
+   */
+  private async followFork(original: Context): Promise<void> {
     demand(this.workspace, 'locked', '先进入工作台');
-    const follows = this.schemaDirection() !== 'app-older';
-    if (this.tasks.ledger.read(original)?.forkArchive)
-      await this.current(
-        follows ? this.tasks.follow(original, this.download(this.workspace)) : this.tasks.discardUnpushed(original)
-      );
+    if (!this.tasks.ledger.read(original)?.forkArchive) return;
+    const download = this.schemaDirection() === 'app-older' ? null : this.download(this.workspace);
+    await this.current(this.tasks.followForked(original, download));
+  }
+  /**
+   * 另存落地的第二段：切到新分支并写明结果。
+   * @param originalId 原分支的标识
+   * @param forkId 新分支的标识
+   */
+  private async enterFork(originalId: string, forkId: string): Promise<void> {
     await this.openAfterFollowers(forkId);
-    this.notify(
-      follows ?
-        '已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求'
-      : '已另存为新分支，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步是为新分支创建变更请求',
-      'success'
-    );
+    this.notify(forkedNotices[this.forkedFrom(originalId)], 'success');
     this.changed();
   }
   /**
-   * 另存落地的第二段：切到新分支。原分支刚在独占段里跟上云端，共用主工作树的其他标签页随即跟随（关库重开、重新进入工作台，ADMIN-US-250），
+   * 切到新分支。原分支刚在独占段里跟上云端，共用主工作树的其他标签页随即跟随（关库重开、重新进入工作台，ADMIN-US-250），
    * 它们的那一段可能正好挡住这次切换（`running`）：这是在跟上本页自己的上一段，不是别的动作，所以等它结束（{@link TeamTasks.waitTurn}）
    * 再切一次（ADMIN-US-232 AC#11）。再被挡住时照常报出。
    * @param forkId 新分支的标识

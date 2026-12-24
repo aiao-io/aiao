@@ -277,7 +277,7 @@ export class BranchManagement implements BranchesSource {
     const local = this.#entry(row.id);
     if (local && (local.unpushed > 0 || local.uploads.length)) controller.assertCopyCurrent();
     if (row.registered) await controller.run({ type: 'delete_task', taskId: row.id, expectedRevision: row.revision });
-    if (local) await controller.tasks.removeLocal(this.#context(row.id));
+    await this.#removeCopy(row.id);
     controller.changed();
   }
 
@@ -456,6 +456,22 @@ export class BranchManagement implements BranchesSource {
     }
     await controller.tasks.removeLocal(this.#context(branchId));
     controller.changed();
+  }
+
+  /**
+   * 删除之后清掉本机副本。失效通知触发的 {@link BranchManagement.sweep} 或另一个标签页可能先清了，或正在清：占着时等那一段结束再看，
+   * 已不在就不用再删，不把已经成功的删除报成失败。
+   */
+  async #removeCopy(branchId: string): Promise<void> {
+    const { tasks } = this.#controller;
+    if (!this.#entry(branchId)) return;
+    try {
+      await tasks.removeLocal(this.#context(branchId));
+    } catch (error) {
+      if (!(error instanceof CollaborationError) || error.code !== 'running') throw error;
+      await tasks.waitTurn();
+      if (this.#entry(branchId)) await tasks.removeLocal(this.#context(branchId));
+    }
   }
 
   /** 当前所在的命名分支；停在主干位置（含还没起名的工作分支）时为 null。 */

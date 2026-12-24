@@ -24,8 +24,8 @@
 -- 名下进行中的工作等内部函数）客户端调不到，同样不算。
 -- 宿主模式（ADMIN-US-291）只核对协作包自己的对象，按 admin_private.own_read_paths() 与 own_projections() 两份名单认：宿主自己的函数、视图与
 -- 策略怎么读平台的表由宿主负责，它们也可能放在 admin_private 里，模式不能说明是谁的。认的是名字、不看参数：宿主不要用协作包的函数名建重载。
--- 宿主换掉的 host_admits_caller() 是协作包建的，照样核对，但另给一条说明：照别的函数那样改用 can_read() 或 caller_verified()，它们又会回头
--- 问它，结果谁都不放行。
+-- 宿主换掉的 host_admits_caller() 是协作包建的，单独核对，也另给一条说明。它的规则与别的函数相反：读成员视图，或调用 can_read()、
+-- caller_verified() 这些判定，它们又会回头问它，结果谁都不放行；直接读 rx_team.members 才对，它只答准不准入，不交出数据。
 -- 可重复执行。
 BEGIN;
 
@@ -88,7 +88,11 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
   SELECT d.name FROM definitions d
   WHERE (NOT admin_private.installed_in_host_mode() OR d.name = ANY (admin_private.own_read_paths())
       OR d.name IN (SELECT 'view public.' || v FROM pg_catalog.unnest(admin_private.own_projections()) AS v))
-    AND ((
+    AND CASE WHEN d.name = 'function admin_private.host_admits_caller' THEN
+      -- 准入函数：只看它问不问回头问它的那些，注释里提到的不算
+      pg_catalog.regexp_replace(pg_catalog.regexp_replace(d.body, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g')
+        ~ 'admin_private\.memberships\M|admin_private\.(caller_verified|can_read|can_manage|caller_can_read|caller_can_manage)\s*\(|\mrx_caller_(grants|scopes)\s*\('
+    ELSE (
       -- 判定函数自己必须调用 caller_verified()
       d.name IN ('function admin_private.can_read', 'function admin_private.can_manage')
       AND d.body NOT LIKE '%caller_verified()%'
@@ -116,7 +120,7 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
       AND d.body NOT LIKE '%can_manage(%'
       AND d.body NOT LIKE '%email_confirmed_at%'
       AND d.body NOT LIKE '%rx_caller_scopes(%'
-    ))
+    ) END
   ORDER BY 1
 $$;
 REVOKE ALL ON FUNCTION admin_private.unverified_read_paths() FROM PUBLIC, anon, authenticated;
@@ -134,7 +138,7 @@ BEGIN
   END IF;
   IF v_admission IN (SELECT admin_private.unverified_read_paths()) THEN
     RAISE EXCEPTION 'the admission function admin_private.host_admits_caller must not read admin_private.memberships or the membership checks built on it'
-      USING ERRCODE = '55000', HINT = '准入函数要看成员就读 rx_team.members。不要调用 caller_verified()、can_read() 或 can_manage()：它们会回头问准入函数，结果谁都不放行（ADMIN-US-291）';
+      USING ERRCODE = '55000', HINT = '准入函数要看成员就读 rx_team.members。不要调用 caller_verified()、can_read()、can_manage() 或 rx_caller_grants()：它们会回头问准入函数，结果谁都不放行（ADMIN-US-291）';
   END IF;
 END $$;
 

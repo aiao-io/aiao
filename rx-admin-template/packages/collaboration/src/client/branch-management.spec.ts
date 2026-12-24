@@ -91,6 +91,7 @@ function controllerWith(
     archiveLocal: vi.fn((context: { taskId: string }, archived: boolean) =>
       ledger.write(contextOf(context.taskId), value => ({ ...value!, archivedAt: archived ? 5 : undefined }))
     ),
+    waitTurn: vi.fn(async (): Promise<void> => undefined),
     removeLocal: vi.fn(async (context: { taskId: string }) => {
       ledger.remove(contextOf(context.taskId));
       return 'removed' as const;
@@ -305,6 +306,33 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
     await management.remove(row('c'));
     expect(controller.tasks.removeLocal).toHaveBeenCalledExactlyOnceWith(contextOf('c'));
+  });
+
+  it('云端已删掉、本机副本同时被别的一段清理删掉（失效通知触发的，或另一个标签页的）：删除照样算成功（ADMIN-US-253 AC#4）', async () => {
+    const { management, controller } = controllerWith({
+      entries: ['b', 'c', 'd'].map(id => entry(id, { registered: true })),
+      tasks: [task('b'), task('c'), task('d')]
+    });
+    const row = (id: string) => management.rows().mine.find(item => item.id === id)!;
+    const gone = (id: string) => controller.tasks.ledger.remove(contextOf(id));
+    // 命令还没返回，本机副本就已不在
+    controller.run.mockImplementationOnce(async () => {
+      gone('b');
+      return { ok: true };
+    });
+    await management.remove(row('b'));
+    expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
+    // 那一段正占着：等它做完，已删掉的不再删
+    const busy = new CollaborationError('running', '另一个标签页正在删除分支', { operation: 'remove' });
+    controller.tasks.removeLocal.mockRejectedValueOnce(busy);
+    controller.tasks.waitTurn.mockImplementationOnce(async () => gone('c'));
+    await management.remove(row('c'));
+    expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(1);
+    // 占着的是别的动作：等它结束再删一次
+    controller.tasks.removeLocal.mockRejectedValueOnce(busy);
+    await management.remove(row('d'));
+    expect(controller.tasks.waitTurn).toHaveBeenCalledTimes(2);
+    expect(controller.tasks.ledger.read(contextOf('d'))).toBeUndefined();
   });
 
   it('AC#4、AC#13：仅在此设备的分支归档、恢复与删除只在本机，不发命令（离线照常）', async () => {

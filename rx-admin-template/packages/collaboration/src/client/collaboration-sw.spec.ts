@@ -25,7 +25,7 @@ function loadWorker() {
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn() }
   };
-  runInNewContext(script, { self: scope, caches, URL, Response, fetch: fetcher });
+  runInNewContext(script, { self: scope, caches, URL, Response, AbortSignal, fetch: fetcher });
   return { handlers, cache, caches, fetcher, stored: () => cache.put.mock.calls.map(([key]) => key as string) };
 }
 
@@ -115,7 +115,7 @@ describe('协作页面的离线 Service Worker', () => {
     };
     cache.match.mockResolvedValue(new Response('stored'));
     expect(await send()).toEqual([[{ ok: true }]]);
-    expect(fetcher).toHaveBeenCalledWith(`${origin}/`, { cache: 'no-cache' });
+    expect(fetcher).toHaveBeenCalledWith(`${origin}/`, expect.objectContaining({ cache: 'no-cache' }));
     expect(cache.match).toHaveBeenCalledWith(`${origin}/main-ABC.js`, { ignoreVary: true });
     expect(cache.put).toHaveBeenCalledExactlyOnceWith(`${origin}/`, expect.any(Response));
     // 引用的脚本不在这一代里、也没有存过文档：失败，不存
@@ -238,14 +238,14 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     expect(stored()).toEqual([`${origin}/assets/app.js`, `${origin}/`]);
     expect(caches.delete.mock.calls).toEqual([[old]]);
     expect(fresh.port.postMessage).toHaveBeenCalledWith({ ok: true });
-    // 缓存失败时不删上一代
+    // 缓存失败时不删上一代，只删没存成的这一代
     caches.delete.mockClear();
     cache.put.mockRejectedValueOnce(new Error('quota'));
     const failed = cacheShell({ url: `${origin}/entities` });
     Object.assign(failed.event.data, { version: 'build-3' });
     handlers.get('message')!(failed.event);
     await failed.settled();
-    expect(caches.delete).not.toHaveBeenCalled();
+    expect(caches.delete.mock.calls).toEqual([['admin-collaboration-shell-v4:build-3']]);
     expect(failed.port.postMessage).toHaveBeenCalledWith({ ok: false });
     caches.open.mockClear();
     caches.keys.mockResolvedValue(['admin-collaboration-shell-v4:a', 'admin-collaboration-shell-v4:b']);

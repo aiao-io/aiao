@@ -259,7 +259,24 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
       location: { origin },
       addEventListener: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler)
     };
-    runInNewContext(script, { self, caches, fetch: fetcher, Response, URL, console: { error: () => undefined } });
+    /** 到时中止由用例控制：记下每次给的时限，`expire()` 让它们都到时。 */
+    const timeouts: number[] = [];
+    const controllers: AbortController[] = [];
+    const timeout = (milliseconds: number) => {
+      const controller = new AbortController();
+      timeouts.push(milliseconds);
+      controllers.push(controller);
+      return controller.signal;
+    };
+    runInNewContext(script, {
+      self,
+      caches,
+      fetch: fetcher,
+      Response,
+      URL,
+      AbortSignal: { timeout },
+      console: { error: () => undefined }
+    });
     const worker = Object.assign(new EventTarget(), {
       state: 'activated' as const,
       postMessage: vi.fn((data: unknown, ports: MessagePort[]) =>
@@ -287,6 +304,8 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
       get,
       fetcher,
       disconnect: () => void fetcher.mockRejectedValue(new TypeError('Failed to fetch')),
+      timeouts,
+      expire: () => controllers.forEach(controller => controller.abort()),
       stored: () => Object.fromEntries([...stored].map(([name, cache]) => [name, cache.urls().sort()]))
     };
   }
@@ -377,11 +396,108 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
       current.document = documentOf('v2');
       await expect(prepareOfflineShell('build-2')).resolves.toBe(true);
       // 不用浏览器 HTTP 缓存里可能还没过期的上一版
-      expect(fetcher).toHaveBeenCalledWith(base, { cache: 'no-cache' });
+      expect(fetcher).toHaveBeenCalledWith(base, expect.objectContaining({ cache: 'no-cache' }));
       disconnect();
       expect(await (await get(base, 'navigate')).text()).toBe(documentOf('v2'));
     }
   );
+  it.each(scripts)(
+    '%s：取到的页面一个模块脚本都没有（例如维护页）时，不换掉已存的文档',
+    async (_name, script, base) => {
+      const current = { document: documentOf('v1') };
+      const { worker, get, disconnect } = run(script(), { serve: releases(base, current) });
+      page(worker, [`${base}assets/app-v1.js`]);
+      await prepareOfflineShell('build-1');
+      current.document = '<!doctype html><h1>维护中</h1>';
+      await expect(prepareOfflineShell('build-1')).resolves.toBe(true);
+      disconnect();
+      expect(await (await get(base, 'navigate')).text()).toBe(documentOf('v1'));
+    }
+  );
+  it.each(scripts)(
+    '%s：只改了样式的发布，脚本与版本都没变：新文档引用的样式表随它一起取下来；取不到就留着已存的文档',
+    async (_name, script, base) => {
+      const styled = (style: string) =>
+        documentOf('v1', `<link href="./assets/${style}.css" rel="stylesheet" media="print">`);
+      const current: { document: string; gone?: string } = { document: styled('blue') };
+      const { worker, get, disconnect } = run(script(), { serve: releases(base, current) });
+      page(worker, [`${base}assets/app-v1.js`, `${base}assets/blue.css`]);
+      await prepareOfflineShell('build-1');
+      Object.assign(current, { document: styled('green'), gone: `${base}assets/green.css` });
+      await expect(prepareOfflineShell('build-1')).resolves.toBe(true);
+      expect(await (await get(base, 'navigate')).text()).toBe(styled('green'));
+      disconnect();
+      expect(await (await get(base, 'navigate')).text()).toBe(styled('blue'));
+      const online = run(script(), { serve: releases(base, current) });
+      page(online.worker, [`${base}assets/app-v1.js`, `${base}assets/blue.css`]);
+      delete current.gone;
+      await prepareOfflineShell('build-1');
+      online.disconnect();
+      expect(await (await online.get(base, 'navigate')).text()).toBe(styled('green'));
+      const sheet = await online.get(`${base}assets/green.css`, 'no-cors');
+      expect(await sheet.text()).toBe(`body of ${base}assets/green.css`);
+    }
+  );
+  it.each(scripts)(
+    '%s：图标与字体取不到、或答的是页面文档（浏览器自己会请求 /favicon.ico，没有这个文件的应用答 200 和页面）：不算失败，离线照常打开',
+    async (_name, script, base) => {
+      const document = documentOf('v1');
+      const answers: Record<string, Response> = {
+        [`${base}favicon.ico`]: new Response(document, { headers: { 'content-type': 'text/html' } }),
+        [`${base}assets/missing.woff2`]: new Response('', { status: 404 })
+      };
+      const serve = releases(base, { document });
+      const { worker, get, disconnect, stored } = run(script(), { serve: url => answers[url] ?? serve(url) });
+      page(worker, [`${base}assets/app-v1.js`, ...Object.keys(answers), `${base}assets/text.woff2`]);
+      await expect(prepareOfflineShell('build-1')).resolves.toBe(true);
+      expect(Object.values(stored())).toEqual([[base, `${base}assets/app-v1.js`, `${base}assets/text.woff2`]]);
+      disconnect();
+      expect(await (await get(base, 'navigate')).text()).toBe(document);
+    }
+  );
+  it.each(scripts)('%s：脚本与 wasm 取不到就是失败，什么都不写', async (_name, script, base) => {
+    for (const missing of ['chunk.js', 'sqlite3.wasm']) {
+      const serve = releases(base, { document: documentOf('v1'), gone: `${base}assets/${missing}` });
+      const { worker, stored } = run(script(), { serve });
+      page(worker, [`${base}assets/app-v1.js`, `${base}assets/${missing}`]);
+      await expect(prepareOfflineShell('build-1')).rejects.toThrow('离线页面缓存失败');
+      expect(Object.values(stored()).flat()).toEqual([]);
+    }
+  });
+  it.each(scripts)(
+    '%s：有一个请求一直没有答复时，到时按失败应答（早于页面的 30 秒），不挡住后面的消息',
+    async (_name, script, base) => {
+      const { worker, fetcher, timeouts, expire } = run(script(), {
+        serve: releases(base, { document: documentOf('v1') })
+      });
+      page(worker, [`${base}assets/app-v1.js`]);
+      fetcher.mockImplementationOnce(
+        (_key, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError')));
+          })
+      );
+      const stuck = prepareOfflineShell('build-1').catch((error: Error) => error.message);
+      const next = prepareOfflineShell('build-1');
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
+      expire();
+      expect(await stuck).toBe('离线页面缓存失败');
+      await expect(next).resolves.toBe(true);
+      expect(new Set(timeouts)).toEqual(new Set([25_000]));
+    }
+  );
+  it('包自带的脚本：旧页面没存成时不留下它那一代，之后按请求缓存的资源仍写进完整的那一代', async () => {
+    const [[, script, base]] = scripts.slice(1);
+    const { worker, get, stored } = run(script(), { serve: releases(base, { document: documentOf('v2') }) });
+    page(worker, [`${base}assets/app-v2.js`]);
+    await prepareOfflineShell('build-2');
+    page(worker, [`${base}assets/app-v1.js`]);
+    await expect(prepareOfflineShell('build-1')).rejects.toThrow('离线页面缓存失败');
+    await get(`${base}assets/later-v2.js`, 'cors');
+    expect(stored()).toEqual({
+      'admin-collaboration-shell-v4:build-2': [base, `${base}assets/app-v2.js`, `${base}assets/later-v2.js`]
+    });
+  });
   it.each(scripts)(
     '%s：发布之后旧脚本已不在、服务器答的是 200 和页面文档：旧页面再交一次时应答失败，已缓存的脚本不被换掉',
     async (_name, script, base) => {
