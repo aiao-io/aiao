@@ -197,6 +197,22 @@ describe('transaction_pglite_result', () => {
       expect(state.modified).toBe(false);
     });
 
+    it('已删除的行重新出现在结果里时，removed 标记清掉', async () => {
+      const id = crypto.randomUUID();
+      const rowResult: PGliteExecuteResult = {
+        rows: [{ id, title: 'Restored Todo', completed: false }],
+        rowsAffected: 1,
+        elapsed: 10
+      };
+      const [entity] = await transaction_pglite_result(adapter, Todo, rowResult);
+      remove_entity_ids_from_cache(adapter, Todo, [id]);
+
+      const [restored] = await transaction_pglite_result(adapter, Todo, rowResult);
+
+      expect(restored).toBe(entity);
+      expect(getEntityStatus(entity)).toMatchObject({ local: true, removed: false });
+    });
+
     it('应该处理多个实体 ID', async () => {
       const firstId = crypto.randomUUID();
       const secondId = crypto.randomUUID();
