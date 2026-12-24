@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { loginUrl, redirectTarget, rolePresets } from './auth.js';
+import { CollaborationError, loginUrl, redirectTarget, rolePresets } from './auth.js';
+import { CollaborationError as errorSource } from './model.js';
 import { rolePresets as source } from './roles.js';
 
 /** 浏览器按 WHATWG URL 解析回跳地址：放行的地址解析后必须还在本站。 */
@@ -67,5 +68,11 @@ describe('登录页地址（loginUrl，ADMIN-US-245）', () => {
 describe('轻量入口的角色预设（ADMIN-US-291 AC#19）', () => {
   it('与协作包里用的是同一份：使用方按角色加成员时不必加载根入口', () => {
     expect(rolePresets).toBe(source);
+  });
+});
+
+describe('轻量入口的 CollaborationError', () => {
+  it('与协作包里用的是同一个类：宿主自己的 loadConfig 抛出它，会话才认得出 `unavailable`', () => {
+    expect(CollaborationError).toBe(errorSource);
   });
 });

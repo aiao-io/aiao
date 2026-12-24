@@ -42,10 +42,15 @@ export class CopyDevice {
    *
    * @param entities - 应用此刻的注册清单
    * @param options - 打开选项（只读等）
+   * @param superseded - 更新的应用可写地打开过这份副本没有（内核按台账判定）；不给时没有
    * @returns 打开着的副本，用例结束时由 {@link CopyBench.dispose} 关闭
    */
-  open(entities: readonly EntityType[], options?: TeamDatabaseOpenOptions): Promise<TeamDatabase> {
-    return this.bench.open(this.name, this.scope, entities, options);
+  open(
+    entities: readonly EntityType[],
+    options?: TeamDatabaseOpenOptions,
+    superseded?: () => boolean
+  ): Promise<TeamDatabase> {
+    return this.bench.open(this.name, this.scope, entities, options, superseded);
   }
 
   /** 关闭副本，模拟应用升级前页面被关掉。 */
@@ -69,14 +74,16 @@ export class CopyBench {
     name: string,
     scope: TeamScope,
     entities: readonly EntityType[],
-    options?: TeamDatabaseOpenOptions
+    options?: TeamDatabaseOpenOptions,
+    superseded?: () => boolean
   ): Promise<TeamDatabase> {
     const { host } = this;
     const factory: TeamDatabaseFactory = (at, identity, given) =>
       host.attach(
         new AiaoRx(teamDatabaseOptions(name, at, identity, entities, host.adapter, given)).use(aiaoRxPluginHistory)
       );
-    const database = await openTeamDatabase(factory, scope, teamIdentity(scope), grantsSession(scope).session, options);
+    const { session } = grantsSession(scope);
+    const database = await openTeamDatabase(factory, scope, teamIdentity(scope), session, options, superseded);
     this.#opened.push(database);
     return database;
   }

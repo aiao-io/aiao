@@ -62,7 +62,7 @@ DECLARE
   {{title_variable}} text;
   v_now bigint := (extract(epoch FROM now()) * 1000)::bigint;
 BEGIN
-  IF auth.uid() IS NULL THEN
+  IF auth.uid() IS NULL{{preview_gate}} THEN
     RETURN NULL;
   END IF;
   -- 身份：令牌摘要相同，且调用者的邮箱已验证、与邀请邮箱相同（邀请里的邮箱存的是小写）

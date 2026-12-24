@@ -111,7 +111,7 @@ export function createIdentities(options: {
  * 宿主自己的令牌校验（{@link RuntimeOptions.verifier}）：服务不能持有签名密钥、令牌交给别处验（例如 PostgREST）时给出它。
  *
  * @remarks
- * 两侧命令入口的每个请求都调用一次。校验通过时交回会话身份；不通过时抛出 {@link TokenRejection}，由入口换成对应的状态。
+ * 两侧命令入口的每个请求都调用一次。校验通过时交回会话身份；不通过时抛出 {@link TokenRejection}（同步抛出或拒绝都可以），由入口换成对应的状态。
  * 抛出别的错误是校验自己出了问题：入口按 500 回应并上报，不当成令牌无效。
  */
 export interface HostVerifier {
@@ -132,15 +132,28 @@ const rejections = {
   unavailable: { code: 'unavailable', message: '服务暂时不可用，请稍后按原请求重试' }
 } as const;
 
+/**
+ * 调用宿主的校验，把 {@link TokenRejection} 换成 `refusal` 建出的错误，别的错误原样上抛。
+ * 用 `await` 而不是 `.catch()`：`verify` 可以不是 async 函数，那时拒绝是同步抛出的。
+ */
+async function verifyByHost(
+  verifier: HostVerifier,
+  token: string,
+  refusal: (rejection: (typeof rejections)[TokenRejectionReason]) => Error
+): ReturnType<HostVerifier['verify']> {
+  try {
+    return await verifier.verify(token);
+  } catch (error) {
+    if (!(error instanceof TokenRejection)) throw error;
+    throw refusal(rejections[error.reason]);
+  }
+}
+
 /** 宿主的令牌校验换成 Admin 命令入口用的身份校验。 */
 export function hostIdentities(verifier: HostVerifier): Identities {
   return {
     async verify(token) {
-      const session = await verifier.verify(token).catch((error: unknown) => {
-        if (!(error instanceof TokenRejection)) throw error;
-        const { code, message } = rejections[error.reason];
-        throw new CollaborationError(code, message);
-      });
+      const session = await verifyByHost(verifier, token, ({ code, message }) => new CollaborationError(code, message));
       return { id: session.sub, email: session.email ?? '', verified: true };
     }
   };
@@ -150,11 +163,7 @@ export function hostIdentities(verifier: HostVerifier): Identities {
 export function hostTeamVerifier(verifier: HostVerifier): TeamCommitVerifier {
   return {
     async verify(token) {
-      const session = await verifier.verify(token).catch((error: unknown) => {
-        if (!(error instanceof TokenRejection)) throw error;
-        const { code, message } = rejections[error.reason];
-        throw new TeamCommitError(code, message);
-      });
+      const session = await verifyByHost(verifier, token, ({ code, message }) => new TeamCommitError(code, message));
       return { sub: session.sub };
     }
   };

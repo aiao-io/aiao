@@ -15,18 +15,21 @@ const property = (name, type, extra = {}) =>
   `{ name: ${JSON.stringify(name)}, type: PropertyType.${type}${Object.entries(extra)
     .map(([key, value]) => `, ${key}: ${JSON.stringify(value)}`)
     .join('')} }`;
-/** 一个实体的声明源码。 */
-const entity = (name, namespace, properties) => `
-@Entity({ name: '${name}', namespace: '${namespace}', tableName: '${namespace}_${name.toLowerCase()}', properties: [${properties.join(', ')}] })
+/** 一个实体的声明源码；`uniques` 是表级的组合唯一，每项列出属性名。 */
+const entity = (name, namespace, properties, uniques = []) => `
+@Entity({ name: '${name}', namespace: '${namespace}', tableName: '${namespace}_${name.toLowerCase()}', properties: [${properties.join(', ')}], indexes: ${JSON.stringify(
+  uniques.map(names => ({ name: `by_${names.join('_')}`, properties: names, unique: true }))
+)} })
 class ${name} extends EntityBase {}`;
 
 /** 资产（名称、状态）与项目（标题、进行中）：AC#10 的「已登记编号 2 的清单含资产与项目两个工作台实体」。 */
-const asset = (extra = []) =>
-  entity('Asset', 'assets', [
-    property('name', 'string', { required: true }),
-    property('status', 'string', { nullable: true }),
-    ...extra
-  ]);
+const asset = (extra = [], uniques = []) =>
+  entity(
+    'Asset',
+    'assets',
+    [property('name', 'string', { required: true }), property('status', 'string', { nullable: true }), ...extra],
+    uniques
+  );
 const project = (namespace = 'planning', active = 'boolean') =>
   entity('Project', namespace, [property('title', 'string', { required: true }), property('active', active)]);
 
@@ -42,20 +45,20 @@ async function withWorkspace(run) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'admin-schema-manifest-'));
   const files = { manifest: path.join(dir, 'collaboration-schema.json'), lock: path.join(dir, 'lock.json') };
   let count = 0;
-  const declare = async source => {
-    const file = path.join(dir, `declaration-${count++}.ts`);
+  const declare = async (source, name = `declaration-${count++}`) => {
+    const file = path.join(dir, `${name}.ts`);
     await writeFile(file, source);
     return file;
   };
   /** 用一份或几份注册清单跑一次生成（或门禁）。 */
   const runWith = async (sources, check = false) =>
-    runSchemaManifest({ entities: await Promise.all(sources.map(declare)), ...files, check });
+    runSchemaManifest({ entities: await Promise.all(sources.map(source => declare(source))), ...files, check });
   const read = async () => ({
     manifest: await readFile(files.manifest, 'utf8'),
     lock: await readFile(files.lock, 'utf8')
   });
   try {
-    return await run({ runWith, read, files });
+    return await run({ runWith, declare, read, files });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -166,6 +169,53 @@ test('ADMIN-US-292：给已有实体加可空字段照常写出清单、追加�
     assert.deepEqual([written.ok, written.appended, written.version], [true, true, 3], written.lines.join('\n'));
     assert.equal(JSON.parse((await read()).lock).versions[2].entities['assets/Asset'].serial, 'string');
     assert.deepEqual(await runWith([added()], true), { ok: true, lines: [], wrote: [] });
+  });
+});
+
+test('后加字段的默认值与存储约束逐端判定：清单里看不出，只有某一端写了时生成与门禁都拒绝，并写明是哪一端；不写任何文件', async () => {
+  await withWorkspace(async ({ runWith, declare, read, files }) => {
+    await lockedV2(runWith);
+    const before = await read();
+    const added = (extra = {}, uniques = []) =>
+      declaration(
+        3,
+        ['Asset', 'Project'],
+        [asset([property('serial', 'string', { nullable: true, ...extra })], uniques), project()]
+      );
+    const names = ['first', 'second', 'third'];
+    /** 三端都加 `serial`，只有 `wrong` 里列出的那几端另外写了 `source`。 */
+    const runThree = async (wrong, source, check) => {
+      const entities = names.map(name => declare(wrong.includes(name) ? source : added(), name));
+      return runSchemaManifest({ entities: await Promise.all(entities), ...files, check });
+    };
+    const withDefault = added({ default: '无' });
+    const withUnique = added({}, [['name', 'serial']]);
+    const cases = [
+      [['second'], withDefault, 'cannot have a default value'],
+      [['third'], withDefault, 'cannot have a default value'],
+      [['first', 'third'], withDefault, 'cannot have a default value'],
+      [['third'], withUnique, 'cannot be used in a storage constraint']
+    ];
+    for (const [wrong, source, reason] of cases) {
+      for (const check of [false, true]) {
+        const label = `${wrong.join('、')}：${reason}${check ? '（门禁）' : ''}`;
+        const result = await runThree(wrong, source, check);
+        assert.equal(result.ok, false, label);
+        const late = result.lines.filter(line => line.includes('a field added to an existing entity'));
+        assert.deepEqual(
+          late.map(line => /([a-z]+)\.ts: assets\/Asset\.serial: (.*) \(/.exec(line)?.slice(1)),
+          wrong.map(name => [name, `a field added to an existing entity ${reason}`]),
+          label
+        );
+        assert.deepEqual(result.wrote, [], label);
+      }
+    }
+    // 三端都写了：清单一级的同一个问题只列一次
+    const everywhere = await runThree(names, withDefault, false);
+    assert.equal(everywhere.lines.length, 1);
+    assert.match(everywhere.lines[0], /^assets\/Asset\.serial: .* cannot have a default value/);
+    assert.deepEqual(await read(), before);
+    assert.equal((await runThree([], '', false)).appended, true);
   });
 });
 

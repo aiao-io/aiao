@@ -99,7 +99,10 @@ const catalogQueries = {
     WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal
       AND (c.relname LIKE 'admin\\_%' OR c.relname LIKE 'storefront\\_%'
         OR c.relname IN ('rx_team_refs', 'published_catalog_items', 'rx_change')) ORDER BY 1, 2`,
-  /** 没有恰好一个生效的拒写触发器的 admin_* 视图（ADMIN-US-279，迁移 202612120279 的核对函数）：返回空才算通过。 */
+  /**
+   * 没有恰好一个生效的拒写触发器的 admin_* 视图（ADMIN-US-279，迁移 202612120279 的核对函数）：返回空才算通过。这里的库只装 Admin，名单
+   * own_projections() 之外的 admin_* 视图也报出。
+   */
   unguardedProjections: `SELECT name FROM admin_private.unguarded_projections() AS name`,
   /** 读成员行却没有核对邮箱验证的函数与视图（ADMIN-US-280 AC#7，迁移 202612130280 的核对函数）：返回空才算通过。 */
   unverifiedReadPaths: `SELECT path FROM admin_private.unverified_read_paths() AS path`,

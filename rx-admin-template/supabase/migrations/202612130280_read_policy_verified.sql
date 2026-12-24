@@ -21,8 +21,42 @@
 -- 之后（202612200290_team_storage.sql），那个文件末尾再跑一次同样的核对。
 -- 平台自己的 public.rx_team_* 函数不在核对之内（由平台的参考 SQL 负责），只给专用角色或迁移所有者的（成员的兼容视图、遮掩邮箱、
 -- 名下进行中的工作等内部函数）客户端调不到，同样不算。
+-- 宿主模式（ADMIN-US-291）只核对协作包自己的对象，按 admin_private.own_read_paths() 与 own_projections() 两份名单认：宿主自己的函数、视图与
+-- 策略怎么读平台的表由宿主负责，它们也可能放在 admin_private 里，模式不能说明是谁的。宿主换掉的 host_admits_caller() 是协作包建的，照样核对。
 -- 可重复执行。
 BEGIN;
+
+-- 协作包自己的函数、admin_* 投影之外的视图，与客户端的行级策略，按名字排：恰好是宿主模式装的迁移（不含示例业务）建出的那些
+-- （tests/host-objects-migrations.spec.ts 核对）。admin_collaboration_service 只对命令服务的专用角色生效，不是客户端的读取路径，不列
+CREATE OR REPLACE FUNCTION admin_private.own_read_paths()
+RETURNS text[]
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  SELECT ARRAY[
+    'function admin_private.add_member', 'function admin_private.admitted_by_host', 'function admin_private.archive_audit',
+    'function admin_private.broadcast', 'function admin_private.caller_can_manage', 'function admin_private.caller_can_read',
+    'function admin_private.caller_verified', 'function admin_private.can_manage', 'function admin_private.can_read',
+    'function admin_private.guard_projection', 'function admin_private.host_admits_caller',
+    'function admin_private.host_owned_team', 'function admin_private.installed_in_host_mode',
+    'function admin_private.invitation_decline_usable', 'function admin_private.invitation_events',
+    'function admin_private.invitation_order', 'function admin_private.mask_email', 'function admin_private.member_email',
+    'function admin_private.member_events', 'function admin_private.member_leave_verified',
+    'function admin_private.own_projections', 'function admin_private.own_read_paths', 'function admin_private.owned_work',
+    'function admin_private.publish_team_event', 'function admin_private.reject_projection_write',
+    'function admin_private.require_admitted', 'function admin_private.role_of',
+    'function admin_private.task_state_on_insert', 'function admin_private.task_state_past_owner',
+    'function admin_private.team_cleanup', 'function admin_private.team_managers', 'function admin_private.team_operation',
+    'function admin_private.team_workspaces', 'function admin_private.unguarded_projections',
+    'function admin_private.unverified_read_paths', 'function public.admin_audit_page',
+    'function public.admin_branch_overview', 'function public.admin_commit_change_counts',
+    'function public.admin_commit_changes', 'function public.admin_commit_history', 'function public.admin_commit_lineage',
+    'function public.admin_commit_path_page', 'function public.admin_invitation_preview',
+    'function public.admin_notice_page', 'function public.admin_pr_page', 'function public.admin_review_inbox',
+    'function public.admin_shared_records', 'function public.admin_task_page', 'function public.rx_caller_grants',
+    'policy public.admin_audit.admin_audit_read', 'policy public.admin_changes.admin_changes_read',
+    'policy public.admin_workspace_versions.admin_workspace_versions_read', 'view admin_private.memberships'
+  ]
+$$;
+REVOKE ALL ON FUNCTION admin_private.own_read_paths() FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION admin_private.unverified_read_paths()
 RETURNS SETOF text
@@ -34,7 +68,7 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname IN ('public', 'admin_private') AND p.prokind = 'f'
       AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype
-      AND p.proname NOT IN ('caller_verified', 'unverified_read_paths')
+      AND p.proname NOT IN ('caller_verified', 'unverified_read_paths', 'own_read_paths')
     UNION ALL
     SELECT 'view ' || n.nspname || '.' || c.relname, pg_catalog.pg_get_viewdef(c.oid),
       pg_catalog.has_table_privilege('anon', c.oid, 'SELECT') OR pg_catalog.has_table_privilege('authenticated', c.oid, 'SELECT')
@@ -46,7 +80,9 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
     FROM pg_catalog.pg_policies p WHERE p.schemaname IN ('public', 'admin_private')
   )
   SELECT d.name FROM definitions d
-  WHERE (
+  WHERE (NOT admin_private.installed_in_host_mode() OR d.name = ANY (admin_private.own_read_paths())
+      OR d.name IN (SELECT 'view public.' || v FROM pg_catalog.unnest(admin_private.own_projections()) AS v))
+    AND ((
       -- 判定函数自己必须调用 caller_verified()
       d.name IN ('function admin_private.can_read', 'function admin_private.can_manage')
       AND d.body NOT LIKE '%caller_verified()%'
@@ -74,7 +110,7 @@ LANGUAGE sql STABLE SET search_path = '' AS $$
       AND d.body NOT LIKE '%can_manage(%'
       AND d.body NOT LIKE '%email_confirmed_at%'
       AND d.body NOT LIKE '%rx_caller_scopes(%'
-    )
+    ))
   ORDER BY 1
 $$;
 REVOKE ALL ON FUNCTION admin_private.unverified_read_paths() FROM PUBLIC, anon, authenticated;

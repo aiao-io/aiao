@@ -1513,6 +1513,7 @@ export class CollaborationController extends EventTarget {
     demand(this.user && this.workspace, 'locked', '先进入工作台');
     const open = this.task;
     if (open && open.context.taskId === id) return;
+    this.assertCopyCurrent();
     const left = open ? { context: open.context, unpushed: leaving } : undefined;
     if (id) {
       this.tasks.remember(left);
@@ -1544,6 +1545,7 @@ export class CollaborationController extends EventTarget {
     const others = this.ownBranchNames();
     const label = name.trim();
     demand(label, 'invalid', '名称不能为空');
+    if (open.nameSource !== 'unnamed' && (mode === 'stay' || open.registered)) this.assertCopyCurrent();
     if (mode === 'carry' && open.registered) return this.carryPushed(open, label, others, merged);
     if (open.nameSource === 'unnamed' || mode === 'carry') {
       const view = await this.current(
@@ -1938,6 +1940,7 @@ export class CollaborationController extends EventTarget {
   async discardAndFollow(): Promise<void> {
     this.assertSaved();
     demand(this.task && this.workspace, 'missing', '先打开分支');
+    this.assertCopyCurrent();
     demand(this.online, 'offline', offlineBlocked);
     const context = this.task.context;
     await this.current(this.reconcileBranch(context.taskId));
@@ -1956,6 +1959,7 @@ export class CollaborationController extends EventTarget {
   async discardUnpushed(): Promise<void> {
     this.assertSaved();
     demand(this.task, 'missing', '先打开分支');
+    this.assertCopyCurrent();
     const context = this.task.context;
     await this.current(this.reconcileBranch(context.taskId));
     this.task = await this.current(this.tasks.discardUnpushed(context));
@@ -1977,6 +1981,7 @@ export class CollaborationController extends EventTarget {
   async discardDraft(): Promise<void> {
     this.assertSaved();
     demand(this.task, 'missing', '先打开分支');
+    this.assertCopyCurrent();
     const context = this.task.context;
     await this.current(this.tasks.discard(context));
     await this.refreshTask();
@@ -2015,6 +2020,7 @@ export class CollaborationController extends EventTarget {
     this.assertSaved();
     demand(this.feature('restore-version').state === 'available', 'forbidden', '没有编辑权限，不能恢复');
     demand(this.task && this.user && this.workspace, 'missing', '先打开分支');
+    this.assertCopyCurrent();
     const open = this.task;
     const others = (this.snapshot?.tasks ?? []).filter(task => task.ownerId === this.user?.id).map(task => task.name);
     const epoch = this.generation;
@@ -2537,9 +2543,10 @@ export class CollaborationController extends EventTarget {
   }
   /**
    * 应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）：应用内置的编号对工作台当前的编号（离线时是上次在线读到的）。任一边未知时为
-   * `ok`。
+   * `ok`。副本已由更新的应用打开过时总是应用较旧：本页可能还没读到工作台的新编号。
    */
   schemaDirection(): SchemaDirection {
+    if (this.copySuperseded()) return 'app-older';
     return schemaDirection(this.appSchemaVersion, this.currentSchemaVersion());
   }
   /**
@@ -2548,10 +2555,37 @@ export class CollaborationController extends EventTarget {
    * @param scope - 要打开的工作台副本
    */
   schemaDirectionFor(scope: SpaceScope): SchemaDirection {
-    const snapshot = this.snapshot;
-    const version =
-      snapshot && sameSpace(snapshot, scope) ? snapshot.schemaVersion : this.tasks.ledger.schemaVersion(scope);
-    return schemaDirection(this.appSchemaVersion, version);
+    if (this.copySuperseded(scope)) return 'app-older';
+    return schemaDirection(this.appSchemaVersion, this.knownSchemaVersion(scope));
+  }
+  /**
+   * 更新的应用可写地打开过此设备上的这份副本（ADMIN-US-292 AC#8）：表里可能有本应用不认识的字段。本应用再改它，新字段的取值会丢或留错，
+   * 所以副本只读，放弃、恢复与切分支也停下，等用户刷新。只看工作台的编号不够准：新应用没打开过这份副本时，旧应用照常编辑没有问题。
+   *
+   * @param scope - 工作台副本；不给时是当前工作台，没进入工作台时为 false
+   */
+  copySuperseded(scope: SpaceScope | null = this.workspace && this.user ? this.schemaScope() : null): boolean {
+    const opened = scope && this.tasks.ledger.copySchemaVersion(scope);
+    return !!opened && this.appSchemaVersion !== null && opened > this.appSchemaVersion;
+  }
+  /**
+   * 工作台副本该不该以只读打开：应用比工作台新（ADMIN-US-246 AC#6），或副本已由更新的应用打开过（ADMIN-US-292 AC#8）。
+   *
+   * @param scope - 要打开的工作台副本
+   */
+  copyReadOnly(scope: SpaceScope = this.schemaScope()): boolean {
+    return this.copySuperseded(scope) || this.schemaDirectionFor(scope) === 'app-newer';
+  }
+  /**
+   * 打开副本之前记下本应用的编号（ADMIN-US-292 AC#8）：别的标签页里更旧的应用据它转为只读。只在内置编号就是工作台当前的编号时记——
+   * 工作台还没升级时本应用只能浏览，新字段不会有取值，旧应用（或回退之后的旧版）照常可写。
+   *
+   * @param scope - 要打开的工作台副本
+   */
+  claimCopy(scope: SpaceScope): void {
+    const version = this.appSchemaVersion;
+    if (version !== null && version === this.knownSchemaVersion(scope))
+      this.tasks.ledger.setCopySchemaVersion(scope, version);
   }
   /**
    * 重开工作台副本（ADMIN-US-246 AC#6）：内核发现副本的只读与数据模式比对不符时调用——关掉打开着的分支与团队库，再按当前位置重新进入，
@@ -3573,6 +3607,11 @@ export class CollaborationController extends EventTarget {
       )
     };
     return next;
+  }
+  /** 一个工作台此刻的编号：团队页是它的取团队页的，否则取此设备上次在线读到的；没读到过时为 null。 */
+  private knownSchemaVersion(scope: SpaceScope): number | null {
+    const snapshot = this.snapshot;
+    return snapshot && sameSpace(snapshot, scope) ? snapshot.schemaVersion : this.tasks.ledger.schemaVersion(scope);
   }
   /** 落盘清单所属的 用户 × 工作台。 */
   private schemaScope(): SpaceScope {
@@ -4769,6 +4808,13 @@ export class CollaborationController extends EventTarget {
   /** 应用比工作台旧时拒绝导入新版本，提示刷新页面（ADMIN-US-246 AC#7、ADMIN-US-292 AC#5）。 */
   private assertAppCurrent(): void {
     demand(this.schemaDirection() !== 'app-older', 'schema-mismatch', staleAppMessage);
+  }
+  /**
+   * 副本已由更新的应用打开过时拒绝会改写业务表的命令，提示刷新页面（ADMIN-US-292 AC#8）：在关掉当前分支之前就停下。副本自己另有一道
+   * （`rxTeamDatabase()`），拦其余的入口与做到一半才换应用的。
+   */
+  private assertCopyCurrent(): void {
+    demand(!this.copySuperseded(), 'schema-mismatch', staleAppMessage);
   }
   /** 编辑界面里还有未保存的输入时拒绝（见 {@link CollaborationController.unsavedInput}）。 */
   private assertSaved(): void {

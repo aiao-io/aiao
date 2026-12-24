@@ -1,7 +1,16 @@
 import { createHmac, generateKeyPairSync, randomUUID, sign as signBytes, type KeyObject } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { CollaborationError } from '../model.js';
-import { createIdentities, edgeTokenVariables, tokenRulesFromEnv, type TokenRules } from './identity.js';
+import {
+  createIdentities,
+  edgeTokenVariables,
+  hostIdentities,
+  hostTeamVerifier,
+  TokenRejection,
+  tokenRulesFromEnv,
+  type HostVerifier,
+  type TokenRules
+} from './identity.js';
 
 /** 测试令牌：按 JWS 紧凑格式自己签，不依赖任何 JWT 库。 */
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -182,4 +191,42 @@ describe('非对称签名密钥（JWKS）的本地验签', () => {
       'unavailable'
     );
   });
+});
+
+describe('宿主自己的令牌校验（HostVerifier）：verify 不是 async、同步抛出时与异步拒绝同样换算', () => {
+  const throwing = (error: Error): HostVerifier => ({
+    verify: () => {
+      throw error;
+    }
+  });
+  const rejecting = (error: Error): HostVerifier => ({ verify: () => Promise.reject(error) });
+  const caught = async (work: () => Promise<unknown>): Promise<unknown> => {
+    try {
+      return await work();
+    } catch (error) {
+      return error;
+    }
+  };
+  const sides = [
+    ['Admin 的命令入口', hostIdentities, 'CollaborationError'],
+    ['平台的命令入口', hostTeamVerifier, 'TeamCommitError']
+  ] as const;
+  // 三个错误码各回什么状态由两侧的处理函数定（runtime.spec.ts 经处理函数核对）
+  const reasons = [
+    ['invalid', 'unauthenticated', 401],
+    ['forbidden', 'forbidden', 403],
+    ['unavailable', 'unavailable', 503]
+  ] as const;
+
+  for (const [side, adapt, name] of sides) {
+    it.each(reasons)(`${side}：TokenRejection('%s') 换成 %s（%d）`, async (reason, code) => {
+      for (const verifier of [throwing(new TokenRejection(reason)), rejecting(new TokenRejection(reason))])
+        expect(await caught(() => adapt(verifier).verify('token'))).toMatchObject({ name, code });
+    });
+    it(`${side}：抛出别的错误是校验自己出了问题，原样上抛`, async () => {
+      const bug = new TypeError('bug in the host verifier');
+      for (const verifier of [throwing(bug), rejecting(bug)])
+        expect(await caught(() => adapt(verifier).verify('token'))).toBe(bug);
+    });
+  }
 });

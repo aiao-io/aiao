@@ -345,6 +345,20 @@ describe('invitationsSql', () => {
     expect(sql).toContain('GRANT EXECUTE ON FUNCTION app.invitation_preview(text, text, text) TO authenticated;');
   });
 
+  it('预览的准入函数：和「已登录」一起先问，答 true 才往下；不给时不出现，名字不合规时报错', () => {
+    const preview = functionBody(
+      invitationsSql({ ...base, previewGate: 'app_private.caller_admitted' }),
+      'public.rx_invitation_preview'
+    );
+    expect(preview).toContain(
+      'IF auth.uid() IS NULL OR app_private.caller_admitted() IS NOT TRUE THEN\n    RETURN NULL;\n  END IF;'
+    );
+    expect(functionBody(invitationsSql(base), 'public.rx_invitation_preview')).toContain(
+      'IF auth.uid() IS NULL THEN\n'
+    );
+    expect(() => invitationsSql({ ...base, previewGate: 'gate(); DROP TABLE x' })).toThrow(/previewGate/);
+  });
+
   it('有效期上限不合规时报错', () => {
     expect(() => invitationsSql({ ...base, maxLifetimeMs: 0 })).toThrow(/maxLifetimeMs/);
   });

@@ -515,6 +515,52 @@ describe('缓存的公开配置', () => {
       .mockRejectedValue(new CollaborationError('configuration', '协作服务尚未配置或响应格式不正确'));
     await expect(create('/test', misconfigured).session.initialize()).rejects.toMatchObject({ code: 'configuration' });
   });
+
+  /** 用宿主自己的 `loadConfig` 冷启动一次；此设备已缓存过公开配置，alice 的本机身份没过期，Auth 也连不上。 */
+  async function coldStart(loadConfig: () => Promise<never>) {
+    authClient('alice');
+    await create().session.initialize();
+    const { auth } = authClient('alice');
+    auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError', status: 0 })
+    } as never);
+    const session = new AuthSession('/test', { loadConfig });
+    sessions.push(session);
+    return session;
+  }
+  // 各浏览器断网、超时与中止时 fetch 实际抛出的错误；Safari 对 AbortSignal.timeout() 也抛 AbortError
+  it.each([
+    ['Chromium 断网', new TypeError('Failed to fetch')],
+    ['Firefox 断网', new TypeError('NetworkError when attempting to fetch resource.')],
+    ['Safari 断网', new TypeError('Load failed')],
+    ['AbortSignal.timeout() 到时', new DOMException('signal timed out', 'TimeoutError')],
+    ['Safari 的超时与 AbortController 中止', new DOMException('Fetch is aborted', 'AbortError')]
+  ])('宿主自己的 loadConfig 直接用 fetch，连不上时同样沿用缓存的公开配置：%s', async (_name, error) => {
+    const session = await coldStart(() => Promise.reject(error));
+    await session.initialize();
+    expect([session.user?.id, session.online]).toEqual(['alice', false]);
+  });
+  it('宿主自己的 loadConfig 不是 async、同步抛出 unavailable 时也沿用缓存', async () => {
+    const session = await coldStart(() => {
+      throw new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试');
+    });
+    await session.initialize();
+    expect([session.user?.id, session.online]).toEqual(['alice', false]);
+  });
+  it.each([
+    ['宿主代码的错误', new TypeError("Cannot read properties of undefined (reading 'supabaseUrl')")],
+    ['地址写错', new TypeError("Failed to execute 'fetch' on 'Window': Failed to parse URL from http://")],
+    ['答复不是 JSON', new SyntaxError('Unexpected token \'<\', "<!doctype "... is not valid JSON')],
+    ['带 HTTP 状态的答复', Object.assign(new Error('Forbidden'), { status: 403 })]
+  ])('有缓存也不掩盖别的错误，原样抛出：%s', async (_name, error) => {
+    const session = await coldStart(() => Promise.reject(error));
+    await expect(session.initialize()).rejects.toBe(error);
+  });
+  it('连不上而此设备没有缓存的公开配置：原样抛出 loadConfig 的错误', async () => {
+    const error = new TypeError('Failed to fetch');
+    await expect(create('/test', vi.fn().mockRejectedValue(error)).session.initialize()).rejects.toBe(error);
+  });
 });
 
 describe('本机库的身份（ADMIN-US-222）', () => {

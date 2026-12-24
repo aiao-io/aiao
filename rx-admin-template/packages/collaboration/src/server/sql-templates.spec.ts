@@ -64,6 +64,8 @@ describe('阶段 M 的生成参数（ADMIN-US-290）', () => {
     expect(preview).toContain('FROM rx_team.invitations i');
     expect(preview).toContain('FROM rx_team.members m');
     expect(preview).toContain('FROM rx_team.teams w');
+    // 邮箱已验证之外还要宿主应用放行（ADMIN-US-291）
+    expect(preview).toContain('IF auth.uid() IS NULL OR admin_private.caller_verified() IS NOT TRUE THEN');
     expect(preview).not.toContain('admin_private.invitations');
     expect(preview).not.toContain('invitations_state_check');
     expect(preview).toContain(

@@ -45,7 +45,8 @@ CREATE TABLE admin_private.notifications (
 CREATE FUNCTION admin_private.can_read(wanted_team text, wanted_app text) RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT EXISTS (SELECT 1 FROM admin_private.memberships m WHERE m.team_id = wanted_team AND m.app_id = wanted_app
     AND m.user_id = auth.uid()::text AND m.can_read) $$;
-CREATE FUNCTION admin_private.caller_verified() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';
+CREATE FUNCTION admin_private.caller_verified() RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT coalesce(nullif(current_setting('test.admitted', true), ''), 'true')::boolean $$;
 CREATE FUNCTION admin_private.caller_can_read() RETURNS text[] LANGUAGE sql STABLE AS $$
   SELECT coalesce(array_agg('team:' || m.team_id || ':app:' || m.app_id), ARRAY[]::text[])
   FROM admin_private.memberships m WHERE m.user_id = auth.uid()::text AND m.can_read $$;
@@ -173,6 +174,26 @@ describe('身份不满足一律返回空，不区分原因（AC#7、AC#17）', (
     await caller(true, ' Invitee@Example.TEST ');
     expect(await preview(invitee.id, id)).toMatchObject({ status: 'joinable' });
     await caller();
+  });
+});
+
+describe('宿主应用不放行的账号（ADMIN-US-291）', () => {
+  it('不论邀请处于什么状态、是不是成员，一律返回空，与不能用的链接一样；放行之后照常', async () => {
+    const admitted = (value: boolean) =>
+      database.query("SELECT set_config('test.admitted', $1, false)", [value ? 'true' : 'false']);
+    await caller();
+    const cases: [Scenario, string][] = [
+      [{ state: 'pending' }, 'joinable'],
+      [{ state: 'declined' }, 'declined'],
+      [{ state: 'pending', member: rolePresets.editor }, 'member']
+    ];
+    for (const [scenario, status] of cases) {
+      const id = await seed(scenario);
+      await admitted(false);
+      expect(await preview(invitee.id, id), status).toBeNull();
+      await admitted(true);
+      expect(await preview(invitee.id, id)).toMatchObject({ status });
+    }
   });
 });
 

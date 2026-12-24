@@ -117,6 +117,8 @@ auditArchiveCronSql({
 
 `tokenArgument: 'token'`（默认）时，预览、接受与拒绝收链接里的原始令牌，摘要在函数里算；创建与重发由数据库生成令牌，只在返回值里出现一次。命令失败以异常报出，消息是固定的错误码：`forbidden`、`invalid`、`exists`、`conflict`、`state`、`not_found`、`declined`、`voided`、`expired`。身份不满足（邮箱未验证、不是目标邮箱、令牌不对）一律 `forbidden`，不消耗邀请。
 
+应用另有准入判断（例如账号停用）时，用 `previewGate` 给出判断函数的名字（带 schema，没有参数、返回 `boolean`）：它不答 `true` 时预览返回空，与身份不满足一样。它只管预览，创建、接受与拒绝的准入由应用自己加。
+
 ### 配额
 
 ```ts

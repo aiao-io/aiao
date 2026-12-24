@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appVersion, markOfflineReady, offlineReadyFor, prepareOfflineShell } from './offline-shell.js';
 
@@ -195,5 +197,76 @@ describe('按应用版本记的离线就绪标记（ADMIN-US-239 AC#12）', () =
     markOfflineReady('v1', storage);
     expect(offlineReadyFor('v1', storage)).toBe(true);
     expect(offlineReadyFor('v2', storage)).toBe(false);
+  });
+});
+
+describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）', () => {
+  const origin = 'https://app.example';
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  /** README「用自己的离线脚本」一节里的示例脚本。 */
+  const example = () => {
+    const [, section = ''] = read('../../README.md').split('#### 用自己的离线脚本\n');
+    return /```js\n([\s\S]*?)\n```/.exec(section)?.[1] ?? '';
+  };
+  /** 在沙箱里跑一份脚本，浏览器的 Cache 换成「缓存名 → 地址」；`failing` 时一律写不进。 */
+  function run(script: string, failing = false) {
+    const handlers = new Map<string, (event: unknown) => void>();
+    const stored = new Map<string, Set<string>>();
+    const open = async (name: string) => {
+      const urls = stored.get(name) ?? new Set<string>();
+      stored.set(name, urls);
+      const addAll = async (added: string[]) => {
+        if (failing) throw new Error('quota');
+        added.forEach(url => urls.add(url));
+      };
+      return { addAll };
+    };
+    const caches = { open, keys: async () => [...stored.keys()], delete: async (name: string) => stored.delete(name) };
+    const self = {
+      location: { origin },
+      addEventListener: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler)
+    };
+    runInNewContext(script, { self, caches, URL, console: { error: () => undefined } });
+    const worker = Object.assign(new EventTarget(), {
+      state: 'activated' as const,
+      postMessage: vi.fn((data: unknown, ports: MessagePort[]) =>
+        handlers.get('message')?.({
+          data,
+          ports,
+          origin,
+          source: { url: `${origin}/admin/` },
+          waitUntil: () => undefined
+        })
+      )
+    });
+    return { worker, stored: () => Object.fromEntries([...stored].map(([name, urls]) => [name, [...urls]])) };
+  }
+  /** 页面已加载的资源：接口请求与别的来源也在其中，页面交出的清单不筛。 */
+  const resources = [
+    `${origin}/admin/assets/app.js`,
+    `${origin}/admin/collaboration-api/config`,
+    'https://cdn.example/font.woff2'
+  ];
+  const page = (worker: Slots['active']) => {
+    stubBrowser({ active: worker });
+    vi.stubGlobal('performance', { getEntriesByType: () => resources.map(name => ({ name })) });
+  };
+
+  it('README 的示例脚本照约定应答：只缓存自己路径下的静态资源与外壳文档，换版本后只留新的一份', async () => {
+    const { worker, stored } = run(example());
+    page(worker);
+    await expect(prepareOfflineShell('build-1')).resolves.toBe(true);
+    await expect(prepareOfflineShell('build-2')).resolves.toBe(true);
+    expect(worker.postMessage.mock.calls[0][0]).toEqual({ type: 'cache-shell', urls: resources, version: 'build-1' });
+    expect(stored()).toEqual({ 'admin-shell:build-2': [`${origin}/admin/`, `${origin}/admin/assets/app.js`] });
+  });
+  it.each([
+    ['README 的示例脚本', example],
+    ['包自带的脚本', () => read('../../public/collaboration-sw.js')]
+  ])('%s：写不进缓存时应答失败，页面不必等到超时', async (_name, script) => {
+    page(run(script()).worker);
+    await expect(prepareOfflineShell('build-1')).resolves.toBe(true);
+    page(run(script(), true).worker);
+    await expect(prepareOfflineShell('build-1')).rejects.toThrow('离线页面缓存失败');
   });
 });

@@ -161,7 +161,7 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 - 应用较旧时不停推送：服务端按工作台的数据模式校验上传，不通过时照常返回原因。
 - 应用较新时停写入口：EntityList 没有外部只读入参。平台交付之前的做法是把工作台副本以 `AiaoRxOptions.readOnly: true` 打开——三端 EntityList 已识别它（`packages/rx-model/src/entity-capabilities.ts` 的 `read-only-instance`）；工作台升级后以可写方式重开。只读实例上 `importCommits()` 与切分支能否执行没有核对过；另外 `AiaoRxOptions.readOnly` 的说明写明，同一个类同时登记在只读实例与可写实例上时（核心系统实体每个实例都登记），`AiaoRxBranch.find()` 这类静态调用落到可写的那个，而本机工作台库下线之前页面上可能同时开着本机库，history 与 working-tree 里经静态调用读写系统实体的路径可能落到本机库。按 ADMIN-US-226 的划分，这两点由本故事在步骤二开工前验证（本机库与只读工作台副本同时打开）；不能执行时改为「应用较新时拉取也停用」并在提示里写明。
 - 常驻说明由内核状态驱动，三端工作台布局各用原生组件渲染同一个 testid；不依赖 EntityList 自带的只读文案。文案进协作词条表，中英文各一份。
-- 旧标签页：在 [ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 的跨标签页通道上广播本页的内置编号，编号较低的一方显示刷新提示。新旧两个应用同时连着同一个本机库时旧页是否安全没有验证，提示要求先刷新再继续编辑。
+- 旧标签页：在 [ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md) 的跨标签页通道上广播本页的内置编号，编号较低的一方显示刷新提示。新旧两个应用同时连着同一个本机库时，旧应用改数据不安全，由 [ADMIN-US-292](ADMIN-US-292-nullable-field-on-existing-entity.md) AC#8 把旧页转为只读：新应用以可写方式打开过这份副本之后才转，在那之前只提示先刷新。推送不受影响，仍按上面「应用较旧时不停推送」。
 
 **本机库的结构升级**
 
@@ -179,6 +179,14 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 
 - 注册清单（`entities/workbench-entities.ts`）、启动校验的调用点、内置编号三处，三端文件同名、内容相同。判定与停用原因在内核里只有一份，经 ADMIN-US-227 的三端同名绑定取用。说明条是各端原生组件，testid 相同。浏览器用例一份，跑三端。
 - testid（登记进 ADMIN-US-227 的契约）：工作台布局里的常驻说明条 `workbench-schema-notice`，带 `data-direction`（`app-newer`、`app-older`）；旧标签页的刷新提示 `schema-reload-prompt`。停用原因沿用同步按钮上已登记的原因码 `schema-mismatch`。
+
+### 没有覆盖的
+
+清单门禁放行下面三种改动，但升级之前就有的本机副本会出问题。新设备从头建表、一切正常，所以发布前不容易发现。模板自己的实体没有这样的声明，写实体时怎么避开见[协作包说明的「数据模式清单」](../../../packages/collaboration/README.md#数据模式清单)。
+
+- **后加的字段用在高级索引或生成列里**：`src/schema-lock.ts` 的 `constrainedFields()` 只看检查、按字段声明的唯一索引、组合外键与排他，不看非唯一的高级索引（声明了 `method`、`dialects` 或 `expression`）、按表达式建的唯一索引与生成列。补列（ADMIN-US-292）只加列，不建它们；平台打开旧副本时核对出缺了，抛 `AiaoRxConstraintDriftError`，副本打不开，没推送的修改也看不到。撤掉这条声明再发布一版，副本照常打开，修改都在。
+- **放宽已有的字段**（枚举加选项、不可空改成可空）：门禁只比取值类型。旧副本的表在建表时写下的 CHECK 与 NOT NULL 不会跟着改，新值在本机保存时被拒，拉取带新值的版本也失败、停在原来的版本，重新载入本机副本之后恢复。补出来的枚举列同样带着补列那时的 CHECK，之后再加选项也是如此。
+- **给从一开始就有的字段加检查、高级索引**：清单里看不出，编号不提高门禁也通过；旧副本缺这条约束，与第一条一样打不开。
 
 ## 实现文件
 

@@ -1,6 +1,14 @@
 BEGIN;
 CREATE SCHEMA IF NOT EXISTS admin_private;
 REVOKE ALL ON SCHEMA admin_private FROM PUBLIC, anon, authenticated;
+-- 是不是宿主模式装的（装进已有业务的库）。读 admin_private 模式的注释：协作包 src/server/install.ts 的 hostInstallMarker，宿主模式的安装在执行
+-- 任何团队 SQL 之前写上。宿主模式的库里，public、rx_team 与 admin_private 都可能有宿主自己的对象，按名字的样子或整个模式去改、去核对的地方先问它
+CREATE OR REPLACE FUNCTION admin_private.installed_in_host_mode()
+RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT pg_catalog.obj_description(pg_catalog.to_regnamespace('admin_private')::oid, 'pg_namespace')
+    IS NOT DISTINCT FROM 'aiao admin collaboration: installed in host mode'
+$$;
+REVOKE ALL ON FUNCTION admin_private.installed_in_host_mode() FROM PUBLIC, anon, authenticated;
 CREATE TABLE IF NOT EXISTS admin_private.workspaces (
   team_id text NOT NULL, app_id text NOT NULL, state jsonb NOT NULL,
   PRIMARY KEY (team_id, app_id), CHECK (jsonb_typeof(state) = 'object')

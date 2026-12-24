@@ -117,7 +117,9 @@ export const generatedMigrations: readonly GeneratedMigration[] = Object.freeze(
         invitationsTable: 'rx_team.invitations',
         partitionTable: { table: 'rx_team.teams', titleColumn: 'name', titleKey: 'workbench' },
         tokenArgument: 'hash',
-        functions: { preview: 'public.admin_invitation_preview' }
+        functions: { preview: 'public.admin_invitation_preview' },
+        // 宿主应用不放行的账号与其他读取路径一样什么都读不到（ADMIN-US-291）；还不是成员的人照常预览，它只看邮箱与宿主的准入
+        previewGate: 'admin_private.caller_verified'
       }),
     original: 'none'
   },

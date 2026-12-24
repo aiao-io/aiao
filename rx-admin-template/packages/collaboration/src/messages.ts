@@ -319,6 +319,8 @@ export const collaborationEnglish: Record<string, string> = {
     'The workbench data schema is waiting for an upgrade, so you can only browse for now. It resumes automatically once the deployer finishes the upgrade; your unpushed changes are kept',
   '工作台的数据模式已升级，这个页面载入的还是旧版应用：刷新页面后可以拉取，未推送的修改会保留':
     'The workbench data schema has been upgraded but this page is still running the old app. Reload the page to pull; your unpushed changes are kept',
+  '新版应用已打开过此设备上的工作台副本，这个页面还是旧版应用，只能浏览和推送：刷新页面后继续编辑，未推送的修改会保留':
+    'A newer version of the app has opened the workbench copy on this device, and this page is still running the old one, so you can only browse and push. Reload the page to continue editing; your unpushed changes are kept',
   '另一个标签页已载入新版应用：请先刷新本页再继续编辑':
     'Another tab has loaded a newer version of the app. Reload this page before you continue editing',
   刷新页面: 'Reload page',

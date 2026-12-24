@@ -147,9 +147,10 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 
 程序里对应 `installAdmin(connection, { mode: 'host' })` 与 `verifyInstallSet(connection, { mode: 'host' })`。与默认方式的不同：
 
-- 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级，没装齐就停止；安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。
+- 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级，没装齐就停止；安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。01 会放开宿主自己的表，跑它之前先看[先记下自己的授权](#先记下自己的授权)。
 - 首次安装时，`public` 里已有协作包要用的名字（例如宿主自己的 `admin_notifications`）就停止并列出它们，库里没有任何变化。改名或挪开之后再装。
-- 只装 `rx_team` SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本。
+- 只装 `rx_team` SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本；自己装过 `rx_team` SQL 的，再看[已经在用 `rx_team` 的库](#已经在用-rx_team-的库)。
+- 宿主自己的视图、函数与策略不受管：名字以 `admin_` 开头的视图照旧能写，直接读 `rx_team` 或成员表的函数不挡安装，放在 `admin_private` 里的函数也一样。自己的表不要放进 `admin_private`：每次安装都会收回访客与登录账号在这个模式全部表上的权限。
 - 核对按 `supabase/install-baseline-host.json`，只看协作包自己的对象。宿主可以在 `rx_team` 的表上挂自己的触发器，名字不要以 `admin_` 开头。
 - 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
 
@@ -157,7 +158,7 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 
 宿主自己的行级权限也读 `rx_caller_grants()`，所以宿主模式照平台默认：登录就有自己的个人分区，不论邮箱有没有确认；访客能执行、得到空。协作包的两种作用域（`team:<团队>` 与 `team:<团队>:app:<应用>`）仍只交给邮箱已确认的成员。独占一个库时更严：邮箱没确认的账号什么都得不到，访客不能执行。
 
-**准入**：除了是成员，还要看账号有没有停用、令牌是不是给本应用的，就把默认放行的 `admin_private.host_admits_caller()` 换成自己的判断。不放行的账号读不到工作台，也不能动成员与邀请；个人分区不受影响。重装保留宿主的版本：
+**准入**：除了是成员，还要看账号有没有停用、令牌是不是给本应用的，就把默认放行的 `admin_private.host_admits_caller()` 换成自己的判断。不放行的账号读不到工作台，看不到发给他的邀请，也不能动成员与邀请；个人分区不受影响。重装保留宿主的版本：
 
 ```sql
 CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean
@@ -180,6 +181,82 @@ $$;
 ```sql
 RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DETAIL = 'missing-cover';
 ```
+
+#### 先记下自己的授权
+
+平台的 01 把当时 `public` 里的每张表、视图与序列都授给访客和登录账号（`anon`、`authenticated`），`production/rx-change-grants.sql` 只收回平台自己的对象。`public` 里已经有自己的表时，按下面的顺序装。四个脚本自己不开事务，第 1～4 步放进同一个事务，别人就看不到放开的那一段；不能放进一个事务时，先停掉对外的服务。
+
+1. 跑 01 之前，记下自己的授权，没有授权的也记：
+
+   ```sql
+   CREATE SCHEMA host_grants;
+   CREATE TABLE host_grants.relations AS
+     SELECT c.oid AS id, format('%s public.%I', CASE c.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, c.relname) AS target
+     FROM pg_class c
+     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+       AND c.relname NOT LIKE 'rx\_%';
+   CREATE VIEW host_grants.now AS
+     SELECT r.target, g.columns, pg_get_userbyid(a.grantee) AS role, a.privilege_type AS privilege, a.is_grantable
+     FROM host_grants.relations r
+     CROSS JOIN LATERAL (
+       SELECT c.relacl AS acl, '' AS columns FROM pg_class c WHERE c.oid = r.id
+       UNION ALL
+       SELECT t.attacl, format('(%I)', t.attname) FROM pg_attribute t WHERE t.attrelid = r.id AND NOT t.attisdropped
+     ) g
+     CROSS JOIN LATERAL aclexplode(g.acl) a
+     WHERE pg_get_userbyid(a.grantee) IN ('anon', 'authenticated');
+   CREATE TABLE host_grants.before AS TABLE host_grants.now;
+   ```
+
+2. 依次跑 01、02、04 与 `production/rx-change-grants.sql`。
+3. 恢复：
+
+   ```sql
+   DO $$
+   DECLARE
+     v_statement text;
+   BEGIN
+     FOR v_statement IN
+       SELECT format('REVOKE ALL ON %s FROM anon, authenticated', target) FROM host_grants.relations
+     LOOP
+       EXECUTE v_statement;
+     END LOOP;
+     FOR v_statement IN
+       SELECT format('GRANT %s %s ON %s TO %s', privilege, columns, target, role)
+         || CASE WHEN is_grantable THEN ' WITH GRANT OPTION' ELSE '' END
+       FROM host_grants.before
+     LOOP
+       EXECUTE v_statement;
+     END LOOP;
+   END $$;
+   ```
+
+4. 核对，一行都没有才算恢复好：
+
+   ```sql
+   (TABLE host_grants.now EXCEPT TABLE host_grants.before)
+   UNION ALL
+   (TABLE host_grants.before EXCEPT TABLE host_grants.now);
+   ```
+
+5. 删掉记录：
+
+   ```sql
+   DROP SCHEMA host_grants CASCADE;
+   ```
+
+五步都用自己那些表的所有者执行。没有先记下就跑了 01 的，只能从备份或自己的迁移里找回原来的授权。以后升级平台 SQL 不要重跑 01，照仓库里 `website/docs/adapters/supabase.md` 的「从旧版本升级」做。
+
+#### 已经在用 `rx_team` 的库
+
+宿主自己已经装了 `@aiao/rx-plugin-team` 的 SQL、`rx_team.teams` 里有自己的行时，安装之后：
+
+- 没有工作台的行仍是宿主自己的：邀请、拒绝、调权限与退出照平台的规则，协作包不改写邀请里的权限，不问准入，也不写审计与通知。协作包的 `--add-member` 不能用在这些行上。
+- 有工作台的行按协作包的规则走。在自己已有的行上建工作台，规则从那时起生效；删掉它的最后一个工作台时，这一行连同成员与邀请一起删除。所以给工作台用新的标识。
+- `rx_team` 里的表、`public` 的 `rx_team_*` 函数与平台自己的触发器重装成包里带的版本。六个成员与邀请命令重新授给登录账号，收回访客与 `PUBLIC` 的执行权。
+- `public` 里客户端能执行的 `rx_team_*` 函数只能是平台的那几个，宿主自己加的会让安装停止，换个名字。
+- `rx_caller_grants()` 换成协作包的版本，宿主加进去的作用域没有了。成员照旧得到 `team:<标识>`，另要 `admin_private.host_admits_caller()` 放行；邮箱没确认的账号也有自己的个人分区，平台的 08 不给。
+- `public.rx_team_refs` 挂上拒写触发器，只能读。
 
 ### 服务自己不验签
 
@@ -213,7 +290,61 @@ import { setBasePath } from '@rx-admin-template/collaboration/auth';
 setBasePath('/admin/');
 ```
 
-自带的离线外壳占用站点根，会顶掉别的应用注册在那里的脚本。`mountCollaboration()` 的 `offlineShell` 给 `false` 时不注册，给 `{ script, scope }` 时注册使用方自己的脚本。
+自带的离线外壳占用站点根，会顶掉别的应用注册在那里的脚本。`mountCollaboration()` 的 `offlineShell` 给 `false` 时不注册，给 `{ script, scope }` 时注册使用方自己的脚本，这个脚本要应答下面的 `cache-shell` 消息。
+
+#### 用自己的离线脚本
+
+脚本激活之后，协作页面把已加载的资源交给它缓存，并等它应答：
+
+- **消息**：`{ type: 'cache-shell', urls, version }`。`urls` 是资源的完整地址，没有筛过，接口请求与别的来源也在其中，只挑自己的静态资源；页面文档不在其中，要自己加上。`version` 是应用版本，发布新版本后会变。
+- **应答**：都写进缓存之后发 `event.ports[0].postMessage({ ok: true })`，写不进时发 `{ ok: false }`。
+- **时限**：每条消息 30 秒。
+- **次数**：打开一次协作页面会收到不止一条，版本相同，有的只带后来加载的脚本。往这一版的缓存里加，不要先清空它。
+
+脚本不应答或应答失败时，协作页面显示「离线页面缓存失败：离线时可能打不开没访问过的页面，在线使用不受影响」，下次打开协作页面再试。已有的脚本（例如 Workbox 生成的）自己缓存了全部产物时，加上消息处理、确认缓存完成后应答即可；不想接这条消息就给 `offlineShell: false`，自己注册脚本。
+
+最小的脚本，应用在 `/admin/`：
+
+```js
+const PREFIX = 'admin-shell:';
+const shell = new URL('/admin/', self.location.origin).href;
+const cacheable = url => url.startsWith(shell) && /\.(js|css|woff2?|wasm|ico)$/.test(url);
+
+async function cacheShell({ urls, version }) {
+  const current = PREFIX + version;
+  const cache = await caches.open(current);
+  await cache.addAll([shell, ...urls.filter(cacheable)]);
+  const stale = (await caches.keys()).filter(name => name.startsWith(PREFIX) && name !== current);
+  await Promise.all(stale.map(name => caches.delete(name)));
+}
+
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'cache-shell') return;
+  const answer = ok => event.ports[0].postMessage({ ok });
+  event.waitUntil(
+    cacheShell(event.data).then(
+      () => answer(true),
+      error => {
+        console.error(error);
+        answer(false);
+      }
+    )
+  );
+});
+
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  const navigation = request.mode === 'navigate';
+  if (request.method !== 'GET' || !(navigation || cacheable(request.url))) return;
+  event.respondWith(
+    fetch(request).catch(async error => {
+      const cached = await caches.match(navigation ? shell : request);
+      if (cached) return cached;
+      throw error;
+    })
+  );
+});
+```
 
 ### 换登录方式
 
@@ -232,6 +363,30 @@ await session.signIn(auth => auth.signInWithPassword({ email, password }));
 ```
 
 `signIn()` 等 Auth 确认身份之后才返回；登录方式交回的错误原样抛出。
+
+公开配置（Supabase 地址与公开 key）默认从 `/collaboration-api/config` 读。使用方有自己的配置接口时给出 `loadConfig`：
+
+```ts
+import { AuthSession, CollaborationError } from '@rx-admin-template/collaboration/auth';
+
+const session = new AuthSession('/collaboration-api', {
+  loadConfig: async () => {
+    const response = await fetch('/platform/config', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    if (response.status === 503 || response.status === 504)
+      throw new CollaborationError('unavailable', '服务暂时不可用，请稍后按原请求重试');
+    if (!response.ok) throw new Error(`/platform/config: ${response.status}`);
+    return response.json(); // { supabaseUrl, supabaseKey }
+  }
+});
+```
+
+连不上时会话改用此设备上次读到的配置，应用因此能离线进入。`loadConfig` 按这个约定抛错：
+
+- `fetch` 断网、超时、中止时抛出的错误原样上抛，不要包成别的错误，否则认不出来；
+- 服务有答复但暂时不可用时，抛 `CollaborationError('unavailable', …)`；
+- 其余错误照常抛出。有缓存也不会改用它，`initialize()` 随之失败。
+
+要自己设时限：连着网络却到不了服务时，请求可能一直没有结果。
 
 ### 账号菜单里的名字与链接
 
@@ -381,10 +536,13 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 - **格式**：`{ schemaVersion, entities }`。`schemaVersion` 是从 1 开始的修订号；`entities` 是应用实体经平台 `describeEntityFields()` 得到的字段描述（`EntityFieldsDescriptor`，`dtoVersion` 1）。服务端与客户端都用 `parseSchemaManifest()`（`src/schema.ts`）严格解析：顶层只认这两个键，字段描述交给平台的 `parseEntityFieldsDescriptor()`；另要求实体名唯一、实体名与字段名是安全标识、单值关联的目标在清单里、记录字段只用协作能承载的类型（文本、枚举、UUID、数字、整数、布尔、日期；数组、键值、JSON 等类型的字段会让整份清单被拒绝）、记录字段与单值关联都不加密（加密字段在修改单元里只有密文，服务端查不了必填与唯一，也合并不了；ADMIN-US-246）。
 - **记录字段**：每个实体的普通属性，加上单值关联（1:1、m:1）写在记录里的外键字段（`writeField`，即关联名加 `Id`），按清单顺序；计算属性与 1:m / m:n 关联不进记录。系统字段（创建与修改的时间、创建人、修改人）不算记录字段，不检查、不参与冲突，但浏览器推送的记录都带着它们，原样保存。
 - **声明与启动期校验**（ADMIN-US-246）：三端 `entities/workbench-entities.ts` 的注册清单 `ENTITIES` 就是工作台实体的唯一声明，注册即进工作台，工作台副本、清单与侧栏的实体菜单都从它派生。三端在它的导出处、建任何库之前调用 `validateWorkbenchDeclarations()`（`src/space-features.ts`，同时校验 ADMIN-US-242 的所需权限声明）：注册的实体含上述规则放不下的字段（`src/channel-entities.ts` 引用 `schema.ts` 的 `supportedValueTypes`）、加密字段、指向未注册实体的关联或同名实体时抛 `WorkbenchEntityError`，逐条写明实体、字段与原因，不静默降级为只在本机。
-- **生成、指纹与门禁**：产品的清单在 `rx-admin-template/schema/collaboration-schema.json`，由 `pnpm nx run rx-admin-template:schema-manifest`（产品根 `scripts/schema-manifest.mjs`）按三端注册清单生成，编号是三端内置的 `WORKBENCH_SCHEMA_VERSION`，三端生成的结果必须逐字相同。旁边的指纹表 `collaboration-schema.lock.json` 只追加，每个编号记内容指纹（`entities` 规范化 JSON 的 SHA-256）与「实体 → 记录字段 → 取值类型」（`src/schema-lock.ts`）。相对最高的编号，少了实体（含换命名空间）、已有实体少了字段或多了不可空、必填的字段、改了取值类型，以及内容变了而编号没提高，生成命令都拒绝并写明原因，不写出清单、不追加指纹；新增实体、给已有实体加可空字段（ADMIN-US-292）与只改约束通过。后加的字段（实体第一次登记时还没有的）不能声明默认值，不能用在表级的存储约束里（检查、组合唯一、组合外键、排他），之后也不能改成不可空：加字段之前的记录没有这个值，默认值会让各设备各算各的，旧副本的表补不出这些约束，不可空的列让新设备载入历史时写不进加字段之前的记录。补齐数据之后要收紧，用 `required: true`，保留 `nullable: true`。`schema-manifest-check` 门禁与三端一致性用例（`src/app/entities/schema-manifest.spec.ts`）核对同一组规则。
+- **生成、指纹与门禁**：产品的清单在 `rx-admin-template/schema/collaboration-schema.json`，由 `pnpm nx run rx-admin-template:schema-manifest`（产品根 `scripts/schema-manifest.mjs`）按三端注册清单生成，编号是三端内置的 `WORKBENCH_SCHEMA_VERSION`，三端生成的结果必须逐字相同。旁边的指纹表 `collaboration-schema.lock.json` 只追加，每个编号记内容指纹（`entities` 规范化 JSON 的 SHA-256）与「实体 → 记录字段 → 取值类型」（`src/schema-lock.ts`）。相对最高的编号，少了实体（含换命名空间）、已有实体少了字段或多了不可空、必填的字段、改了取值类型，以及内容变了而编号没提高，生成命令都拒绝并写明原因，不写出清单、不追加指纹；新增实体、给已有实体加可空字段（ADMIN-US-292）与只改约束都放行，但放行不等于升级前就有的本机副本能用，见下一条。后加的字段（实体第一次登记时还没有的）不能声明默认值，不能用在表级的存储约束里（检查、组合唯一、组合外键、排他），之后也不能改成不可空：加字段之前的记录没有这个值，默认值会让各设备各算各的，旧副本的表补不出这些约束，不可空的列让新设备载入历史时写不进加字段之前的记录。补齐数据之后要收紧，用 `required: true`，保留 `nullable: true`。`schema-manifest-check` 门禁与三端一致性用例（`src/app/entities/schema-manifest.spec.ts`）核对同一组规则。
+- **门禁放行、旧副本却会出问题的改动**：新设备一切正常，发布前不容易发现，写实体时自己避开。
+  - 不要放宽已有字段（枚举加选项、不可空改成可空）。旧副本的表还按原来的约束拒绝新值：在本机保存新值、拉取带新值的版本都会失败，重新载入本机副本之后才恢复。
+  - 不要给已有实体加检查、生成列与高级索引（声明了 `method`、`dialects` 或 `expression` 的索引）。旧副本打不开，撤掉这条声明再发布一版即可打开。
 - **登记**：初始化登记第一个修订号；更高的修订号只由部署登记（ADMIN-US-246，`nx run admin-collaboration:schema-register`，执行者是 `deploy:<发布 ID>`；`schema-dry-run` 先演练），成员的会话发 `schema` 命令一律被拒绝。登记经平台的 `deployTeamSchema()`（`server/schema-deploy.ts`）：平台的工作台存翻译过的清单，`admin_private.schema_meta` 按修订号只追加 Admin 的描述。能登记的变更是新增实体、给已有实体加可空字段与只改约束。门禁拦下的变更不要绕过它去登记：服务端可能会接受，但已有的本机副本升不上去，那些设备上这个实体的记录就改不了、拉取也会失败。新的修订号必须让主干当前的全部记录通过检查，否则以 `checks` 拒绝，`details.checks` 是前 100 条违规明细（实体不在清单里报在 `$record` 上），`details.total` 是总数；登记成功后已有的合并预览随之过期。审计详情不收录清单全文。
 - **已有的本机副本**（ADMIN-US-292）：平台打开旧副本时只补缺的表，缺的列由 `teamDatabaseOptions()` 带上的一条迁移补（`src/client/added-columns.ts`），在平台补表与重建触发器之前执行。补出来的列可空、没有默认值，已有记录的新字段为空；没推送的修改、分支与版本历史不动。新字段参与全文搜索（`searchable: true`）时，这张表的索引随之重建。应用工厂要用 `teamDatabaseOptions()` 生成配置，自己拼 `AiaoRxOptions` 的旧副本补不上列。
-- **还开着旧应用的标签页**：工作台登记了更高的编号之后，拉取、合并之后的落地、打开此设备上没有的分支与重新载入本机副本都不导入新版本，提示「应用有更新，刷新页面后可用」；这时本机副本保持原样，不会先删再失败。版本里有这个应用没有的实体或字段时，即使编号还没读到也不导入。
+- **还开着旧应用的标签页**：工作台登记了更高的编号之后，拉取、合并之后的落地、打开此设备上没有的分支与重新载入本机副本都不导入新版本，提示「应用有更新，刷新页面后可用」；这时本机副本保持原样，不会先删再失败。版本里有这个应用没有的实体或字段时，即使编号还没读到也不导入。新应用以可写方式打开过同一份副本之后，旧标签页转为只读（表单里有没保存的输入时等它保存或取消），只留推送与「刷新页面」；放弃修改、恢复旧版本与切分支都拒绝。应用回退到旧版时，用过新版的设备同样只能浏览和推送，直到重新发布新版；工作台登记新编号之前回退不受影响。
 - **读取**：只读投影 `admin_schemas` 按修订号返回登记过的清单；客户端按工作台页里的 `schemaVersion` 读取并按修订号缓存，用于只读面板。团队分支的编辑界面与形成版本不读清单：实体与字段来自应用注册在工作台库里的实体元数据。
 - **检查**（`src/checks.ts`）：每条记录依次查必填 → 唯一 → 关联 → 取值，同一阶段按清单的字段顺序，记录按标识排序。取值交给平台的 `validateFieldValue()`；记录里的日期是 JSON 文本，先按 `YYYY-MM-DD` 开头、能解析、且是真实存在的日子严格解码成 `Date`，其余取值一律判为无效日期。平台规则标识映射到协作词条（中英两份都在 `messages.ts`），平台的中文固定文案不直接显示：
 

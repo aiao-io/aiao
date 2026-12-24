@@ -30,6 +30,11 @@ export interface InvitationsOptions {
   tokenArgument?: InvitationTokenArgument;
   /** 函数名（带 schema）；默认都在 `public`：`rx_invitation_preview` 等。 */
   functions?: Partial<Record<'preview' | 'invite' | 'revoke' | 'accept' | 'decline', string>>;
+  /**
+   * 预览的准入函数（带 schema，没有参数、返回 boolean），例如应用判断账号有没有停用的那一个：答 `true` 才往下，否则与身份不满足一样返回空。
+   * 和「已登录」一起先问，每次预览都问一次，问没问到与邀请存不存在无关。默认没有。只管预览，命令的准入由应用自己加。
+   */
+  previewGate?: string;
   /** 邀请的最长有效期（毫秒），默认七天。 */
   maxLifetimeMs?: number;
   /** 能执行预览与命令的角色，默认 `['authenticated']`。 */
@@ -97,6 +102,10 @@ export function invitationsSql(options: InvitationsOptions): string {
     title_variable: `v_${titleKey}`,
     max_lifetime_ms: String(lifetime),
     preview_function: fn('preview'),
+    preview_gate:
+      options.previewGate === undefined ?
+        ''
+      : ` OR ${qualifiedName(options.previewGate, 'previewGate').qualified}() IS NOT TRUE`,
     invite_function: fn('invite'),
     revoke_function: fn('revoke'),
     accept_function: fn('accept'),

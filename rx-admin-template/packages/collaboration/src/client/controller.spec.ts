@@ -2167,6 +2167,84 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
     expect(exchange).not.toHaveBeenCalled();
   });
 
+  describe('此设备上的副本由更新的应用可写地打开过（ADMIN-US-292 AC#8）', () => {
+    const scope = { userId: 'alice', teamId: 'team', appId: 'assets' };
+    /** 分支上有一条没推送的修改；内置编号与工作台相同，另一个标签页的新应用随后打开了这份副本。 */
+    async function superseded() {
+      const fixture = await setup();
+      const { controller, database, ledger } = fixture;
+      ledger.markSpaceLoaded(scope);
+      await controller.selectWorkspace({ teamId: 'team', appId: 'assets', name: 'Team' });
+      const version = controller.snapshot!.schemaVersion;
+      controller.appSchemaVersion = version;
+      database.edit('kept');
+      await vi.waitFor(() => expect(controller.task).toMatchObject({ saved: 1 }));
+      ledger.setCopySchemaVersion(scope, version + 1);
+      return { ...fixture, version };
+    }
+
+    it('记下编号：只在内置编号就是工作台当前的编号时记；工作台还没升级（只能浏览）、应用较旧或编号未知时不记，应用回退到旧版后照常可写', async () => {
+      const { controller, ledger } = await setup();
+      const version = controller.snapshot!.schemaVersion;
+      controller.claimCopy(scope);
+      for (const other of [version + 1, version - 1]) {
+        controller.appSchemaVersion = other;
+        controller.claimCopy(scope);
+      }
+      controller.appSchemaVersion = version;
+      controller.claimCopy({ ...scope, teamId: 'never' });
+      expect(ledger.copySchemaVersion(scope)).toBeNull();
+      expect(ledger.copySchemaVersion({ ...scope, teamId: 'never' })).toBeNull();
+      expect(controller.copySuperseded(scope)).toBe(false);
+      controller.claimCopy(scope);
+      expect(ledger.copySchemaVersion(scope)).toBe(version);
+      expect(controller.copySuperseded(scope)).toBe(false);
+    });
+
+    it('本页还没读到新的编号也按应用较旧处理，副本只读；没交内置编号时不判定', async () => {
+      const { controller } = await superseded();
+      expect(controller.schemaDirection()).toBe('app-older');
+      expect(controller.schemaDirectionFor(scope)).toBe('app-older');
+      expect(controller.copySuperseded()).toBe(true);
+      expect(controller.copyReadOnly(scope)).toBe(true);
+      controller.appSchemaVersion = null;
+      expect(controller.copyReadOnly(scope)).toBe(false);
+    });
+
+    it('放弃修改、恢复旧版本、切分支、新建分支都拒绝并提示刷新：分支照常打开着，修改一条不少', async () => {
+      const { controller, database } = await superseded();
+      const before = controller.task!;
+      const log = [...database.log];
+      const refused = { code: 'schema-mismatch', message: '应用有更新，刷新页面后可用' };
+      for (const attempt of [
+        () => controller.discardDraft(),
+        () => controller.discardUnpushed(),
+        () => controller.discardAndFollow(),
+        () => controller.restoreVersion(root, '起点'),
+        () => controller.switchBranch(null),
+        () => controller.switchBranch('elsewhere'),
+        () => controller.createBranch('新分支', 'stay')
+      ])
+        await expect(attempt()).rejects.toMatchObject(refused);
+      expect(controller.task).toMatchObject({ branchId: before.branchId, saved: 1 });
+      expect(database.log).toEqual(log);
+    });
+
+    it('以只读重开后停在原来的分支上，修改都在；推送照常', async () => {
+      const { controller, database } = await superseded();
+      const { branchId } = controller.task!;
+      await controller.reopenSpace();
+      expect(controller.teamDatabase()).toBe(database);
+      expect(controller.task).toMatchObject({ branchId, saved: 1 });
+      const send = vi.spyOn(controller.commands, 'send').mockImplementation(async (_workspace, command) => ({
+        head: command.type === 'upload' ? command.commits.at(-1)?.commitId : undefined
+      }));
+      await push(controller);
+      expect(send).toHaveBeenCalledOnce();
+      expect(controller.task).toMatchObject({ saved: 0, unpushed: 0, uploads: [] });
+    });
+  });
+
   it('离线进入之后重开：还没有团队页时按离线进入的路径重开，不读团队页、不下发', async () => {
     const { controller, storage, databases, ledger } = await initialized();
     await controller.selectWorkspace(controller.workbench()!);
