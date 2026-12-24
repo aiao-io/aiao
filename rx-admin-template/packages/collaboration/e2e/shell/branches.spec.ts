@@ -244,7 +244,7 @@ test(
     await expect(rowOf(page, 'D')).toHaveAttribute('data-branch-state', 'archived');
 
     // 页头：标题在左，「新建分支」在右
-    const title = page$(page).getByRole('heading', { level: 1, name: t('分支'), exact: true });
+    const title = page$(page).getByRole('heading', { level: 2, name: t('分支'), exact: true });
     const create = page$(page).getByTestId('branches-new');
     await expect(create).toHaveText(t('新建分支'));
     // 页头随每次重绘换成新的元素（读到概览、实时更新都会重绘）：量的那一刻元素可能刚被换下（框为空），量不到就再量

@@ -89,7 +89,7 @@ export interface AccountMenuOptions {
  * 「我的角色」只订阅轻量入口里的位置信号，不导入同步工作台内核（菜单首屏就加载）：信号里的角色来自工作台本机库的授权快照，
  * 快照变化时内核改写它，菜单随之重绘；授权未知（角色为空）时显示「角色未知」。
  * 此设备有未推送的修改时先弹退出确认（ADMIN-US-234，只读本机记录，不打开团队库）；确认清理后先检查未保存输入、移除当前账号的本机副本与记录，最后退出会话。
- * 没有未推送修改时直接进入清理。检查或移除失败会保留会话并显示失败步骤；退出成功之后由应用的路由把页面带到登录页。点在菜单外或按 Esc 收起菜单。
+ * 没有未推送修改时直接进入清理。检查或移除失败会保留会话并显示失败步骤；退出成功之后由应用的路由把页面带到登录页。点在菜单外、按 Esc，或用 Tab、Shift+Tab 移出时收起菜单。
  * @param host 承载菜单的容器元素（外壳顶栏的扩展位）；卸载时清空。
  * @param options 会话、翻译、跳转与菜单入口。
  * @returns 卸载函数。
@@ -101,6 +101,8 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   const now = options.now ?? Date.now;
   configureStaleDays(options.staleDays);
   let failure = '';
+  /** 界面上还没有动静的等待（询问其他标签页、加载对话框的代码）：这时再点不重复开始；对话框打开之后它自己挡住下面的页面 */
+  let waiting = false;
   let disposed = false;
   /** 打开应用时的长期未推送提醒条（每次打开应用至多一次）；没弹或已收起时为 undefined */
   let reminder: { readonly node: HTMLElement; readonly dispose: () => void } | undefined;
@@ -108,7 +110,10 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   function render() {
     if (disposed) return;
     const open = host.querySelector<HTMLDetailsElement>('details')?.open ?? false;
+    const focused = host.contains(document.activeElement);
     host.replaceChildren(session.user ? menu(open) : signIn());
+    // 重绘换掉了有焦点的那一项：焦点回到开关，不掉到 body
+    if (focused) host.querySelector('summary')?.focus();
     remind();
   }
   /**
@@ -225,19 +230,17 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     return details;
   }
   /**
-   * 「退出账号」（ADMIN-US-234 AC#1、AC#2）：此设备有未推送修改时先弹退出确认——取消什么都不做；先去推送记下第一条有未推送修改的
+   * 「退出账号」（ADMIN-US-234 AC#1、AC#2）：此设备有未推送修改时先弹退出确认——取消时会话与数据不变，菜单收起、焦点回到开关；先去推送记下第一条有未推送修改的
    * 分支、收起菜单并到「我的修改」页（内核进入工作台之后切过去），账号不退出；「清理并退出」会先清除此账号在本机的工作台副本与记录，再退出会话。
    */
   async function signOut(): Promise<void> {
+    if (waiting) return;
     failure = '';
     const user = session.user;
     const storage = options.storage ?? { ledger: localStorage, intents: sessionStorage };
-    if (user && (await otherTabUnsaved(user.id))) return;
-    const branches = user ? unpushedBranches(storage.ledger, user.id) : [];
-    // 订单库里未推送的订单操作同样只在此设备（ADMIN-US-284 AC#12）：只读本机记录，不打开订单库
-    const orders = user ? unpushedOrders(storage.ledger, user.id) : 0;
-    const choice = branches.length || orders ? await confirmSignOut(branches, online(), true, orders) : 'anyway';
-    if (choice === 'cancel') return;
+    const asked = await askSignOut(user?.id, storage.ledger);
+    if (!asked) return;
+    const { choice, branches } = asked;
     if (choice === 'device-data') return openDeviceData();
     if (choice === 'anyway') return openDeviceData(true);
     if (choice === 'push') {
@@ -250,6 +253,30 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
       return;
     }
   }
+  /** 询问要不要退出：用户的选择与有未推送修改的分支；别的标签页拦下时为 null。 */
+  async function askSignOut(userId: string | undefined, ledger: LedgerStorage) {
+    if (userId && (await otherTabUnsaved(userId))) return null;
+    const branches = userId ? unpushedBranches(ledger, userId) : [];
+    // 订单库里未推送的订单操作同样只在此设备（ADMIN-US-284 AC#12）：只读本机记录，不打开订单库
+    const orders = userId ? unpushedOrders(ledger, userId) : 0;
+    // 从邀请卡片换用账号、或等待时已经走开的，菜单是收起的：焦点由确认框交还原处
+    const fromMenu = host.querySelector('details')?.open ?? false;
+    const choice = branches.length || orders ? await confirmSignOut(branches, online(), true, orders) : 'anyway';
+    if (choice === 'cancel' && fromMenu) {
+      // 菜单随确认框收起，焦点交回开关：留在收起的菜单里会掉到 body，键盘用户得从页头重来
+      const details = host.querySelector('details');
+      if (details) details.open = false;
+      details?.querySelector('summary')?.focus();
+    }
+    return { choice, branches };
+  }
+  /** 在菜单里写明为什么没做成；等待期间菜单可能已经收起，重新展开才看得到。 */
+  function report(reason: string): void {
+    failure = reason;
+    render();
+    const details = host.querySelector('details');
+    if (details) details.open = true;
+  }
   /**
    * 退出前询问其他标签页（ADMIN-US-234 AC#2）：另一个标签页的表单有未保存的输入时拦下退出并指出是哪个页面，那个标签页的输入不丢；
    * 本页的未保存输入由全局会话的退出前检查拦。没有应答的标签页（被浏览器挂起的）不当作没有未保存输入，退出确认里写明。
@@ -257,11 +284,14 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   async function otherTabUnsaved(userId: string): Promise<boolean> {
     const channel = (options.channel ?? browserAccountChannel)(userId);
     if (!channel) return false;
-    const answers = await askTabs(channel, options.askWait).finally(() => channel.close());
+    waiting = true;
+    const answers = await askTabs(channel, options.askWait).finally(() => {
+      waiting = false;
+      channel.close();
+    });
     const blocking = answers.find(answer => answer.unsaved && answer.from !== pageId);
     if (!blocking) return false;
-    failure = tx('标签页「{v0}」有未保存的输入：先在那里保存或取消，再退出', { v0: blocking.path || '/' });
-    render();
+    report(tx('标签页「{v0}」有未保存的输入：先在那里保存或取消，再退出', { v0: blocking.path || '/' }));
     return true;
   }
   /**
@@ -273,13 +303,9 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     const blocked = await leaver({ navigate: options.navigate }).catch((error: unknown) =>
       error instanceof Error ? error.message : '操作失败'
     );
+    if (blocked !== null) return report(blocked);
     const details = host.querySelector('details');
-    if (blocked === null) {
-      if (details) details.open = false;
-      return;
-    }
-    failure = blocked;
-    render();
+    if (details) details.open = false;
   }
   /** 使用方的链接：点它收起菜单并应用内跳转，按着修饰键时照浏览器的做法。 */
   function linkItem({ label, url }: AccountMenuLink): HTMLLIElement {
@@ -321,15 +347,13 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
   async function openDeviceData(removeAllOnOpen = false): Promise<void> {
     const user = session.user;
     const removal = options.deviceData;
-    if (!user) return;
+    if (!user || waiting) return;
+    waiting = true;
     const loaded = await import('./device-data.js').catch(() => null);
+    waiting = false;
     if (!loaded) {
       // 对话框的代码还没进离线缓存而此刻离线（或加载失败）：在菜单里写明，不静默
-      failure = tx('「此设备上的数据」没有打开：联网后再试');
-      render();
-      const details = host.querySelector('details');
-      if (details) details.open = true;
-      return;
+      return report(tx('「此设备上的数据」没有打开：联网后再试'));
     }
     const { openDeviceData: open } = loaded;
     const storage = options.storage?.ledger ?? localStorage;
@@ -362,9 +386,10 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     row.dataset['role'] = role ?? 'unknown';
     return row;
   }
+  /** 点在菜单外收起。按事件经过的路径判断：点菜单项时菜单可能当场重绘（写明为什么没退出），被点的那一项已经不在新的菜单里。 */
   const close = (event: Event) => {
     const details = host.querySelector('details');
-    if (details?.open && !(event.target instanceof Node && details.contains(event.target))) details.open = false;
+    if (details?.open && !event.composedPath().includes(host)) details.open = false;
   };
   /** Esc 收起：挂在 document 上，焦点 Tab 出菜单或重绘后落到 body 上也能收起；焦点原本在菜单里时才交回开关。 */
   const escape = (event: KeyboardEvent) => {
@@ -374,7 +399,26 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     details.open = false;
     if (inside) details.querySelector<HTMLElement>('summary')?.focus();
   };
+  /** 焦点在菜单里时按着 Tab 键 */
+  let tabbing = false;
+  const trackTab = (event: KeyboardEvent) => {
+    tabbing = event.type === 'keydown' && event.key === 'Tab';
+  };
+  /**
+   * Tab 或 Shift+Tab 把焦点带出菜单时收起（ADMIN-US-291 AC#18），走出页面也算。只认 Tab：确认框拿走焦点、重绘、切换窗口都不算离开；
+   * Safari 里按下菜单项时焦点落到外层容器上，这时收起会丢掉这次点击。
+   */
+  const leaveByTab = (event: FocusEvent) => {
+    const details = host.querySelector('details');
+    if (!tabbing || (event.relatedTarget instanceof Node && details?.contains(event.relatedTarget))) return;
+    // 松开按键时焦点已在菜单外，这里收不到 keyup
+    tabbing = false;
+    if (details) details.open = false;
+  };
   host.className = 'contents';
+  host.addEventListener('keydown', trackTab);
+  host.addEventListener('keyup', trackTab);
+  host.addEventListener('focusout', leaveByTab);
   session.addEventListener('change', render);
   const unsubscribeLocation = where.subscribe(render);
   document.addEventListener('click', close);
@@ -408,6 +452,9 @@ export function mountAccount(host: HTMLElement, options: AccountMenuOptions): ()
     unregisterLogout();
     unregisterDropper();
     reminder?.dispose();
+    host.removeEventListener('keydown', trackTab);
+    host.removeEventListener('keyup', trackTab);
+    host.removeEventListener('focusout', leaveByTab);
     session.removeEventListener('change', render);
     unsubscribeLocation();
     document.removeEventListener('click', close);

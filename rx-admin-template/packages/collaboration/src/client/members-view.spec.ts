@@ -146,6 +146,9 @@ describe('成员与权限：成员表', () => {
     expect(who(rows[1])).not.toContain('你');
     expect(view.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
     expect([...view.querySelectorAll('thead th')].map(cell => cell.textContent)).toEqual(['成员', '角色', '操作']);
+    // 表的外框可以用键盘停上去左右滚动（ADMIN-US-291 AC#23）
+    const frame = view.querySelector<HTMLElement>('[data-testid="table-frame-members"]')!;
+    expect([frame.tabIndex, frame.getAttribute('aria-label')]).toEqual([0, '成员与权限']);
     expect(view.querySelector('h2')?.textContent).toBe('成员与权限');
   });
 

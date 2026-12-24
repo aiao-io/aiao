@@ -1039,7 +1039,7 @@ describe('页签与搜索（照 GitHub 的 branches 页）', () => {
     mountBranches(node, { source, navigate: () => undefined, mobile });
     const pageNode = node.querySelector<HTMLElement>('[data-testid="branches-page"]')!;
     const header = pageNode.querySelector<HTMLElement>(':scope > header')!;
-    expect(header.querySelector('h1')!.textContent).toBe('分支');
+    expect(header.querySelector('h2')!.textContent).toBe('分支');
     expect(header.className).toContain('sticky');
     const searchInput = node.querySelector<HTMLInputElement>('[data-testid="branches-search"]')!;
     expect(header.contains(searchInput)).toBe(true);
@@ -1172,7 +1172,7 @@ describe('新建分支（页头右侧的主题色主按钮）', () => {
     const node = host();
     mountBranches(node, { source, navigate: () => undefined });
     expect(node.querySelector('[data-testid="branches-new"]')).toBeNull();
-    expect(node.querySelector('h1')?.textContent).toBe('分支');
+    expect(node.querySelector('h2')?.textContent).toBe('分支');
   });
 
   it('点按钮打开分支菜单里「新建分支…」的同一个对话框（branch-dialog），确认后新建；当前分支有未推送修改时先选带走还是留下', async () => {
@@ -1181,6 +1181,8 @@ describe('新建分支（页头右侧的主题色主按钮）', () => {
     const node = attached();
     mountBranches(node, { source, navigate: () => undefined });
     const create = node.querySelector<HTMLButtonElement>('[data-testid="branches-new"]')!;
+    // 一级标题由外壳给出（ADMIN-US-291 AC#24）
+    expect([node.querySelector('h1'), node.querySelector('h2')?.textContent]).toEqual([null, '分支']);
     expect(create.textContent).toBe('新建分支');
     expect(create.className).toContain('btn-primary');
     create.click();

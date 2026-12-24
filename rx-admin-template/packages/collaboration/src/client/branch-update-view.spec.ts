@@ -147,6 +147,24 @@ describe('更新前的历史（ADMIN-US-256 步骤三，AC#3）', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('同一个版本的改动与完整数据各有自己的标识；控制器变化时重绘，焦点留在原来的那张表上（ADMIN-US-291 AC#23）', () => {
+    const { source, dialog } = setup();
+    priorHistoryDialog(source, 't1');
+    vi.stubGlobal('queueMicrotask', (callback: () => void) => callback());
+    dialog()!.querySelector<HTMLDetailsElement>('[data-version-id="a2"] details')!.open = true;
+    dialog()!.querySelector('[data-testid="history-full-data"]')!.closest('details')!.open = true;
+    const frames = () => [...dialog()!.querySelectorAll<HTMLElement>('[data-testid^="table-frame-"]')];
+    expect(frames()).toHaveLength(2);
+    expect(new Set(frames().map(frame => frame.dataset['testid'])).size).toBe(2);
+    for (const index of [0, 1]) {
+      const before = frames()[index]!;
+      before.focus();
+      source.dispatchEvent(changed());
+      expect(frames()[index]).not.toBe(before);
+      expect(document.activeElement).toBe(frames()[index]);
+    }
+  });
+
   it('控制器读到之前是加载占位，读到后随 change 重绘；还有更早的版本时可以加载；离线且没读过时写明需要联网', () => {
     const { source, dialog } = setup({ earlier: true });
     const history = vi.mocked(source.commitHistory);

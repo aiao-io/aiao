@@ -373,25 +373,3 @@ export function changesViewToggle(state: ChangesListState, redraw: () => void): 
   });
   return node;
 }
-
-/**
- * 重绘前有焦点的元素的焦点键。
- *
- * @param root - 页面的根元素
- * @returns 焦点键；焦点不在页面里或元素没有焦点键时为 undefined
- */
-export function focusKeyIn(root: HTMLElement): string | undefined {
-  const active = root.ownerDocument.activeElement;
-  return active instanceof HTMLElement && root.contains(active) ? active.dataset['focusKey'] : undefined;
-}
-
-/**
- * 把焦点还给同一焦点键的新元素（键盘操作不因重绘丢焦点）。
- *
- * @param root - 页面的根元素
- * @param key - 焦点键
- */
-export function refocus(root: HTMLElement, key: string | undefined): void {
-  if (!key) return;
-  [...root.querySelectorAll<HTMLElement>('[data-focus-key]')].find(node => node.dataset['focusKey'] === key)?.focus();
-}

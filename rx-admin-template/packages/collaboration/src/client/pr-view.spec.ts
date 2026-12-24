@@ -876,7 +876,14 @@ describe('最终候选与讨论的按需内容', () => {
     const key = 'candidate-records:cand';
     expect(details(draw(), key).querySelector('table')).toBeNull();
     open.add(key);
-    expect(details(draw(), key).querySelector('table')?.textContent).toContain('Final');
+    const root = draw();
+    expect(details(root, key).querySelector('table')?.textContent).toContain('Final');
+    // 与上面的差异表各有各的标识，重绘之后焦点回到原来那一张（ADMIN-US-291 AC#23）
+    const frames = [...root.querySelectorAll<HTMLElement>('[data-testid^="table-frame-"]')].map(
+      frame => frame.dataset['testid']
+    );
+    expect(frames.length).toBeGreaterThan(1);
+    expect(new Set(frames).size).toBe(frames.length);
     store.candidates = {};
     expect(details(draw(), key).querySelector('[data-loading]')).not.toBeNull();
   });
@@ -2185,6 +2192,9 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     for (const id of ['merge-checklist', 'pr-discussions', 'pr-history', 'pr-sidebar'])
       expect(testid(root, id), id).toBeNull();
     expect(testid(root, 'pr-header')!.textContent).toContain('Rename');
+    // 一级标题由外壳给出（ADMIN-US-291 AC#24）
+    expect(root.querySelector('h1')).toBeNull();
+    expect(testid(root, 'pr-header')!.querySelector('h2')?.textContent).toBe('Rename');
     // 版本页签
     value.view.tab = 'commits';
     root = value.draw();
@@ -2211,7 +2221,7 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     const value = setup({ candidate: true, permissions: reviewer, author: 'u2' });
     value.loadAll();
     const header = testid(value.draw(), 'pr-header')!;
-    expect(header.querySelector('h1')!.textContent).toBe('Rename');
+    expect(header.querySelector('h2')!.textContent).toBe('Rename');
     expect(testid(header, 'pr-state')!.dataset['status']).toBe('review');
     expect(testid(header, 'pr-state')!.textContent).toBe('待审核');
     expect(testid(header, 'pr-state-line')!.textContent).toBe('待审核u2 请求把 Task 合并进 主干修订 3');
@@ -2871,8 +2881,13 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     expect(item(blocked.root, 'blockers').textContent).toContain('r1@example.test');
     expect(item(blocked.root, 'threads').dataset['state']).toBe('unmet');
     expect(item(blocked.root, 'threads').textContent).toContain('1 条必须处理的讨论未解决');
-    const link = item(blocked.root, 'threads').querySelector<HTMLAnchorElement>('a[href="#thread-thread"]')!;
+    const link = item(blocked.root, 'threads').querySelector<HTMLAnchorElement>('a[data-thread-id="thread"]')!;
     expect(link.textContent).toBe('查看讨论');
+    // 新标签页里打开的是这条变更请求并定位到讨论（ADMIN-US-291 AC#20）：只写片段时会按 <base href> 落到站点根
+    expect(link.getAttribute('href')).toBe('/pull/pr?thread=thread');
+    const newTab = new window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
+    link.dispatchEvent(newTab as unknown as Event);
+    expect(newTab.defaultPrevented).toBe(false);
     expect(reason(blocked.root, 'pr-merge')).toMatchObject({ code: 'blockers', text: '存在未解除的退回修改' });
     testid(blocked.root, 'pr-merge')!.click();
     await flush();
@@ -2989,7 +3004,7 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
       value.view.filter = filter;
       document.body.replaceChildren(value.draw());
       expect(document.getElementById('thread-thread'), filter).toBeNull();
-      document.querySelector<HTMLAnchorElement>('#merge-condition-threads a[href="#thread-thread"]')!.click();
+      document.querySelector<HTMLAnchorElement>('#merge-condition-threads a[data-thread-id="thread"]')!.click();
       expect(value.view.filter, filter).toBe('all');
       expect(document.activeElement?.id, filter).toBe('thread-thread');
     }
@@ -3078,11 +3093,16 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
     expect(composer.textContent).toContain('Final · 分类名');
     expect(testid(composer, 'pr-mention')).toBeNull();
     const composerBody = composer.querySelector<HTMLTextAreaElement>('textarea')!;
+    // 多行文本框不支持 aria-expanded，也不能改成 combobox（ADMIN-US-291 AC#22）：展开与否由活动选项读出
+    expect(composerBody.hasAttribute('aria-expanded')).toBe(false);
+    expect(composerBody.hasAttribute('role')).toBe(false);
     composerBody.value = '分类名要统一，@u3';
     composerBody.setSelectionRange(composerBody.value.length, composerBody.value.length);
     composerBody.dispatchEvent(new Event('input', { bubbles: true }));
     const suggestions = testid(composer, 'pr-mention-suggestions')!;
     expect(suggestions.classList.contains('hidden')).toBe(false);
+    expect(composerBody.hasAttribute('aria-expanded')).toBe(false);
+    expect(composerBody.getAttribute('aria-activedescendant')).toBe(testid(suggestions, 'pr-mention-option')!.id);
     expect(all(suggestions, 'pr-mention-option').map(option => option.dataset['memberId'])).toEqual(['u3']);
     expect(composer.querySelector('[data-testid="pr-mention-option"][data-member-id="u5"]')).toBeNull();
     expect(composer.querySelector('[data-testid="pr-mention-option"][data-member-id="u6"]')).toBeNull();
@@ -3090,7 +3110,16 @@ describe('详情页（D-33 起照 GitHub 分三个页签）、合并条件清单
       new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event
     );
     expect(composerBody.value).toBe('分类名要统一，@u3@example.test ');
-    composerBody.value += '@u';
+    // 没有匹配的成员时列表里也要有一个选项（停用的），不能只剩一段文字
+    composerBody.value += '@nobody';
+    composerBody.setSelectionRange(composerBody.value.length, composerBody.value.length);
+    composerBody.dispatchEvent(new Event('input', { bubbles: true }));
+    const options = [...suggestions.querySelectorAll('[role="option"]')];
+    expect(options.map(option => [option.textContent, option.getAttribute('aria-disabled')])).toEqual([
+      ['没有匹配的可提及成员', 'true']
+    ]);
+    expect(suggestions.children).toHaveLength(1);
+    composerBody.value = composerBody.value.replace('@nobody', '@u');
     composerBody.setSelectionRange(composerBody.value.length, composerBody.value.length);
     composerBody.dispatchEvent(new Event('input', { bubbles: true }));
     expect(
@@ -3484,7 +3513,7 @@ describe('变更请求列表页（D-33，照 GitHub 的 /pulls）', () => {
     const root = list().draw();
     const header = root.querySelector('header')!;
     expect(header.className).toContain('sticky');
-    expect(header.querySelector('h1')!.textContent).toBe('变更请求');
+    expect(header.querySelector('h2')!.textContent).toBe('变更请求');
     expect(testid(root, 'pulls-new')!.textContent).toBe('新建变更请求');
     expect(testid(root, 'pulls-search')!.getAttribute('aria-label')).toBe('搜索变更请求');
     expect(

@@ -49,14 +49,21 @@ export function isDateOnly(field: RecordField | undefined): boolean {
 }
 /** ISO 时刻文本里的日期部分（`YYYY-MM-DD`）；不是以日期开头的文本原样交回。 */
 export const datePart = (value: string): string => (/^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : value);
+/** 枚举取值的选项文字（已翻译）；不是枚举字段或没有声明选项文字时为 undefined。 */
+export function optionText(field: RecordField | undefined, value: Value): string | undefined {
+  if (!field || field.target !== undefined || field.descriptor.valueType !== 'enum') return undefined;
+  const label = field.descriptor.options?.[String(value)]?.label;
+  return label === undefined ? undefined : tx(label);
+}
 /**
- * 记录取值在界面上的写法：只显示日期的日期字段（{@link isDateOnly}）取日期部分，与日期输入框一致；其余原样。
+ * 记录取值在界面上的写法：枚举取选项文字（{@link optionText}），只显示日期的日期字段（{@link isDateOnly}）取日期部分，与日期输入框一致；
+ * 其余原样。
  * 记录里存的是落库形态（日期是 ISO 时刻文本），这里只换显示，不改写取值。
  */
 export function displayValue(schema: SchemaManifest, entity: string, field: string, value: Value | undefined) {
-  return typeof value === 'string' && isDateOnly(schemaModel(schema).entity(entity)?.field(field)) ?
-      datePart(value)
-    : value;
+  if (typeof value !== 'string') return value;
+  const declared = schemaModel(schema).entity(entity)?.field(field);
+  return optionText(declared, value) ?? (isDateOnly(declared) ? datePart(value) : value);
 }
 
 /**

@@ -1,12 +1,11 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { focusKeyIn, refocus } from './elements.js';
 import {
   changesList,
   changesListHandlers,
   changesListState,
   changesViewToggle,
-  focusKeyIn,
-  refocus,
   statusMark,
   storedView,
   type ChangesListHandlers,
@@ -313,6 +312,10 @@ describe('清单的状态与动作（修改页签与历史页签的版本详情�
     root.replaceChildren(next);
     refocus(root, 'row:a');
     expect(document.activeElement).toBe(next);
+    // 重绘时不把页面滚回有焦点的那一处（ADMIN-US-291 AC#23）
+    const focus = vi.spyOn(next, 'focus');
+    refocus(root, 'row:a', { preventScroll: true });
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     refocus(root, undefined);
     const outside = document.createElement('button');
     document.body.append(outside);

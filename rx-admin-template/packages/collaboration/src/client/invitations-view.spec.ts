@@ -115,6 +115,12 @@ describe('邀请记录按角色显示（AC#1）', () => {
     expect(view.textContent).toContain('明文链接只在创建或重发之后显示一次');
   });
 
+  it('表的外框可以用键盘停上去左右滚动（ADMIN-US-291 AC#23）', () => {
+    const { view } = setup([invitation('i1', 'a@example.test', 'pending')]);
+    const frame = view.querySelector<HTMLElement>('[data-testid="table-frame-invitations"]')!;
+    expect([frame.tabIndex, frame.getAttribute('aria-label')]).toEqual([0, '邀请记录']);
+  });
+
   it('还没有邀请时写明没有记录', () => {
     expect(setup([]).view.textContent).toContain('还没有邀请记录');
   });

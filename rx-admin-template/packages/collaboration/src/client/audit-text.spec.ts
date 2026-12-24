@@ -403,6 +403,17 @@ describe('各事件的句子（ADMIN-US-259 AC#1、AC#2）', () => {
         result: { previousPermissions: [], previousActive: false }
       })
     ).toBe('重新启用了 yi@example.test：改为 编辑者');
+    // 宿主先插一条停用的成员行再授权：代次还是 0，说明从没当过成员（ADMIN-US-291 AC#25）
+    const granted = (expectedGeneration: number) =>
+      textOf('member', {
+        userId: 'u-yi',
+        permissions: rolePresets.editor,
+        active: true,
+        expectedGeneration,
+        result: { previousPermissions: [], previousActive: false }
+      });
+    expect(granted(0)).toBe('把 yi@example.test 加为成员，角色为 编辑者');
+    expect(granted(2)).toBe('重新启用了 yi@example.test：改为 编辑者');
     expect(textOf('member', { userId: '018f2b9e-0000-7000-8000-00000000beef', permissions: [], active: false })).toBe(
       '把 已离开的成员 0000beef 移出了工作台'
     );

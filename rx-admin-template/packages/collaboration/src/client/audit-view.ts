@@ -42,6 +42,7 @@ import {
   element,
   emptyState,
   loading,
+  plainClick,
   select,
   userElement,
   withParts,
@@ -256,7 +257,7 @@ function pageHeader(
     'border-base-300 sticky top-0 z-20 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-base-100 px-4 py-1 md:px-6'
   );
   header.append(
-    element('h1', '审计', 'text-sm font-medium whitespace-nowrap'),
+    element('h2', '审计', 'text-sm font-medium whitespace-nowrap'),
     filterFields(controller, filter, options, controller.online, !wide)
   );
   return header;
@@ -427,8 +428,8 @@ function categoryTab(
   if (current) tab.setAttribute('aria-current', 'page');
   tab.append(icon(choice.icon), element('span', choice.label));
   tab.addEventListener('click', event => {
-    event.preventDefault();
-    if (online) options.navigate(path);
+    if (!online) event.preventDefault();
+    else if (plainClick(event)) options.navigate(path);
   });
   if (online) return tab;
   // 离线时切换筛选需要联网：保留、可聚焦，写明原因（与两个下拉同一句说明）
@@ -455,8 +456,7 @@ function unknownNote(unknown: readonly AuditUnknownFilter[], options: AuditViewO
   reset.href = siteHref(all);
   reset.dataset['testid'] = 'audit-filter-reset';
   reset.addEventListener('click', event => {
-    event.preventDefault();
-    options.navigate(all);
+    if (plainClick(event)) options.navigate(all);
   });
   body.append(reset);
   const note = alert(body, 'warning');
@@ -859,14 +859,13 @@ const userKeys = (people: Readonly<Record<string, AuditPerson>>) =>
   Object.entries(people)
     .filter(([, person]) => person.state !== 'departed-unknown')
     .map(([key]) => key);
-/** 站内链接：点击经路由跳转。 */
+/** 站内链接：普通点击经路由跳转，按着修饰键时由浏览器打开。 */
 function link(content: Node | string, path: string, view: EntryView): HTMLAnchorElement {
   const anchor = element('a', '', 'link link-primary', true);
   anchor.setAttribute('href', siteHref(path));
   anchor.append(content);
   anchor.addEventListener('click', event => {
-    event.preventDefault();
-    view.navigate(path);
+    if (plainClick(event)) view.navigate(path);
   });
   return anchor;
 }

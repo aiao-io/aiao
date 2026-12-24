@@ -21,6 +21,7 @@ import {
   modalActions,
   section,
   select,
+  tableFrame,
   userElement,
   type BadgeTone,
   type Perform
@@ -70,7 +71,6 @@ export function invitationsView(controller: CollaborationController, perform: Pe
   view.append(note);
   const held = data.members.find(member => member.id === controller.user?.id)?.permissions ?? [];
   const members = new Set(data.members.map(member => normalized(member.email)));
-  const frame = element('div', '', 'overflow-x-auto rounded-box border border-base-300');
   const table = element('table', '', 'table table-sm');
   const head = element('thead');
   const header = element('tr');
@@ -186,7 +186,6 @@ export function invitationsView(controller: CollaborationController, perform: Pe
     body.append(row);
   }
   table.append(head, body);
-  frame.append(table);
-  view.append(frame);
+  view.append(tableFrame(table, tx('邀请记录'), 'invitations'));
   return view;
 }

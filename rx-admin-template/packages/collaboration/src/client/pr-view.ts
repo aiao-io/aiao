@@ -591,7 +591,7 @@ export class PullRequestView {
       '',
       'border-base-300 sticky top-0 z-20 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-base-100 px-4 py-1 md:px-6'
     );
-    header.append(element('h1', '变更请求', 'font-medium whitespace-nowrap'));
+    header.append(element('h2', '变更请求', 'font-medium whitespace-nowrap'));
     const controls = element('div', '', 'flex flex-wrap items-center gap-x-3 gap-y-2');
     const searchHost = element('div', '', 'w-72 max-w-full');
     searchHost.append(this.listSearch());
@@ -860,7 +860,7 @@ export class PullRequestView {
     const card = element('header', '', 'min-w-0 space-y-2');
     card.dataset['testid'] = 'pr-header';
     const top = element('div', '', 'flex flex-wrap items-start justify-between gap-3');
-    top.append(userElement('h1', pr.title, 'min-w-0 break-words text-2xl'));
+    top.append(userElement('h2', pr.title, 'min-w-0 break-words text-2xl'));
     const actions = this.stateActions(pr);
     const bar = element('div', '', 'flex flex-wrap items-center gap-2');
     const copy = button(
@@ -1477,12 +1477,12 @@ export class PullRequestView {
   private commitRecords(id: string) {
     const commit = this.controller.commitContent(id);
     const schema = this.controller.schema();
-    return commit && schema ? readOnlyRecords(commit.records, schema) : loading();
+    return commit && schema ? readOnlyRecords(commit.records, schema, `commit:${id}`) : loading();
   }
   private candidateRecords(id: string) {
     const candidate = this.controller.candidateContent(id);
     const schema = this.controller.schema();
-    return candidate && schema ? readOnlyRecords(candidate.records, schema) : loading();
+    return candidate && schema ? readOnlyRecords(candidate.records, schema, `version:${id}`) : loading();
   }
   /** 来源相对起点的记录差异；两个提交与数据模式都加载完成前先显示占位。 */
   private sourceChanges(task: Task) {
@@ -1897,7 +1897,7 @@ export class PullRequestView {
     details.append(summary);
     if (open) {
       const body = element('div', '', 'px-3 pb-3');
-      body.append(content && schema ? readOnlyRecords(content.records, schema) : loading());
+      body.append(content && schema ? readOnlyRecords(content.records, schema, `final:${candidate.id}`) : loading());
       details.append(body);
     }
     view.append(details);
@@ -2258,7 +2258,7 @@ export class PullRequestView {
     return nodes;
   }
   /**
-   * 必须处理的讨论一项的细节：这一条上的每条讨论一个「查看讨论」（链到 `#thread-<标识>`，点它滚到并聚焦那条讨论，不改地址）；分支上没有
+   * 必须处理的讨论一项的细节：这一条上的每条讨论一个「查看讨论」（点它滚到并聚焦那条讨论、不改地址，在新标签页里打开时定位到它）；分支上没有
    * 退回修改时，拦截项所在的别的变更请求的分组写在这里（有退回修改时已写在退回修改一项下，{@link PullRequestView.blockerList}）。
    */
   private threadLinks(pr: PullRequest, detail: PullRequestDetail): HTMLElement[] {
@@ -2267,11 +2267,10 @@ export class PullRequestView {
       .filter(thread => thread.prId === pr.id)
       .map(thread => {
         const link = element('a', '查看讨论', 'link link-primary text-xs');
-        link.href = `#thread-${thread.id}`;
+        link.href = siteHref(changeRequestPath(pr.id, 'conversation', thread.id));
         link.dataset['threadId'] = thread.id;
         link.addEventListener('click', event => {
-          event.preventDefault();
-          this.revealThread(thread.id);
+          if (plainClick(event)) this.revealThread(thread.id);
         });
         return link;
       });
@@ -2789,7 +2788,7 @@ export class PullRequestView {
       : valueText(record);
     const shown = userElement('p', value, 'text-sm break-all');
     shown.dataset['testid'] = 'thread-anchored-value';
-    body.append(shown, readOnlyRecords(record ? { [recordId]: record } : {}, schema));
+    body.append(shown, readOnlyRecords(record ? { [recordId]: record } : {}, schema, `anchor:${thread.id}`));
     details.append(body);
     return details;
   }
@@ -3093,7 +3092,6 @@ export class PullRequestView {
     control.setAttribute('aria-autocomplete', 'list');
     control.setAttribute('aria-haspopup', 'listbox');
     control.setAttribute('aria-controls', popup.id);
-    control.setAttribute('aria-expanded', 'false');
     const field = control.closest<HTMLElement>('ui-field');
     field?.classList.add('relative');
     field?.append(popup);
@@ -3103,7 +3101,6 @@ export class PullRequestView {
     const hide = () => {
       popup.classList.add('hidden');
       popup.replaceChildren();
-      control.setAttribute('aria-expanded', 'false');
       control.removeAttribute('aria-activedescendant');
       context = null;
       matches = [];
@@ -3130,9 +3127,13 @@ export class PullRequestView {
       active = Math.min(active, Math.max(matches.length - 1, 0));
       popup.replaceChildren();
       popup.classList.remove('hidden');
-      control.setAttribute('aria-expanded', 'true');
       if (!matches.length) {
-        popup.append(element('p', '没有匹配的可提及成员', 'px-3 py-2 text-xs text-base-content/60'));
+        // 列表框里至少要有一个选项：说明本身做成停用的选项
+        const none = element('div', '没有匹配的可提及成员', 'px-3 py-2 text-xs text-base-content/60');
+        none.setAttribute('role', 'option');
+        none.setAttribute('aria-disabled', 'true');
+        none.setAttribute('aria-selected', 'false');
+        popup.append(none);
         control.removeAttribute('aria-activedescendant');
         return;
       }

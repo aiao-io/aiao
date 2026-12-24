@@ -306,13 +306,25 @@ const requests = (render: AuditEntryText['render']): AuditEntryText => ({ catego
 const main = (render: AuditEntryText['render']): AuditEntryText => ({ category: 'main', render });
 const discussion = (render: AuditEntryText['render']): AuditEntryText => ({ category: 'discussion', render });
 
-/** 角色调整：移出、重新启用（写明新角色）或改角色（写明改前与改后）。 */
+/** 加为成员，写明角色；角色读不出时只写加了谁。 */
+function addedSentence(event: Audit, target: AuditValue): AuditRendered {
+  const role = roleValue(event.details['permissions']);
+  return role ?
+      said('把 {v0} 加为成员，角色为 {v1}', { v0: target, v1: role })
+    : said('把 {v0} 加为成员', { v0: target });
+}
+/**
+ * 角色调整：移出、首次加为成员、重新启用（写明新角色）或改角色（写明改前与改后）。成员行的代次从 0 起，当过成员的至少是 1：
+ * 改之前停用且代次为 0 的从没当过成员（宿主先插一条停用的成员行再授权）。
+ */
 function memberSentence(event: Audit, context: AuditContext): AuditRendered {
   const target = personValue(context, textOf(event.details, 'userId'), recorded(event, 'member'));
   if (event.details['active'] === false) return said('把 {v0} 移出了工作台', { v0: target });
   const result = resultOf(event);
   const to = roleValue(event.details['permissions']);
   const change = to ? { from: roleValue(result?.['previousPermissions']), to } : undefined;
+  if (result?.['previousActive'] === false && event.details['expectedGeneration'] === 0)
+    return addedSentence(event, target);
   if (result?.['previousActive'] === false)
     return said('重新启用了 {v0}', { v0: target }, change ? { from: null, to: change.to } : undefined);
   return said('调整了 {v0} 的角色', { v0: target }, change);
@@ -521,13 +533,9 @@ export const auditRegistry: Readonly<Record<AuditAction, AuditEntryText>> = Obje
   member: people(memberSentence),
   leave: people(() => said('退出了工作台')),
   // 部署方把已有账号直接加为成员（不经命令产生）：执行者是部署身份，显示为「部署方」
-  add_member: people((event, context) => {
-    const member = personValue(context, textOf(event.details, 'userId'), recorded(event, 'member'));
-    const role = roleValue(event.details['permissions']);
-    return role ?
-        said('把 {v0} 加为成员，角色为 {v1}', { v0: member, v1: role })
-      : said('把 {v0} 加为成员', { v0: member });
-  }),
+  add_member: people((event, context) =>
+    addedSentence(event, personValue(context, textOf(event.details, 'userId'), recorded(event, 'member')))
+  ),
   task: branches((event, context) =>
     said('新建了分支 {v0}', {
       v0: branchValue(context, textOf(event.details, 'id'), textOf(event.details, 'name'))
@@ -647,7 +655,7 @@ export interface AuditBadge {
 /** 与事件内容无关的固定徽章。 */
 const fixedBadge = (icon: IconName, tone: AuditTone) => (): AuditBadge => ({ icon, tone });
 
-/** 角色调整的徽章（判定同 {@link memberSentence}）：移出红、重新启用绿、改角色灰。 */
+/** 角色调整的徽章（判定同 {@link memberSentence}）：移出红、加为成员与重新启用绿、改角色灰。 */
 function memberBadge(event: Audit): AuditBadge {
   if (event.details['active'] === false) return { icon: 'user-minus', tone: 'danger' };
   if (resultOf(event)?.['previousActive'] === false) return { icon: 'user-plus', tone: 'success' };

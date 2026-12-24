@@ -127,7 +127,7 @@ pnpm nx run admin-collaboration:pack
 | 入口              | 内容                                                                                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`               | 协作界面 `mountCollaboration()`、工作台与分支等客户端能力                                                                                                                 |
-| `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、子路径                                                                                                    |
+| `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、角色预设、子路径                                                                                          |
 | `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                           |
 | `./messages`      | 界面词条                                                                                                                                                                  |
 | `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                          |
@@ -240,6 +240,8 @@ mountAccount(host, {
 
 有名字时名字在前、邮箱在下，头像与可访问名称也带上它；返回 `null` 或只有空白时只显示邮箱。链接排在「此设备上的数据」之上，地址是不带子路径的路由路径，点它走 `navigate`。两个函数每次重绘都重新读。
 
+菜单在按 Esc、点菜单外面、Tab 或 Shift+Tab 移出时收起；「退出账号」的确认框打开时保持展开，取消之后收起，焦点回到开关。
+
 ### 不用邀请
 
 没有邮箱登录的部署用不上邀请链接。在挂载登录页、侧栏与协作界面之前关掉，邀请的入口、页面与文案就都不出现：
@@ -256,7 +258,7 @@ setInvitationsEnabled(false);
 ADMIN_OWNER_DATABASE_URL=… ADMIN_TEAM_ID=… ADMIN_MEMBER_USER_ID=… ADMIN_MEMBER_ROLE=editor pnpm exec rx-admin-collaboration --add-member
 ```
 
-`ADMIN_MEMBER_ROLE` 是 `admin`、`merger`、`editor`、`reviewer`、`viewer` 之一。已经是这个角色时什么都不做，是别的角色时拒绝，到成员页改。审计里执行者显示为「部署方」，可选的 `ADMIN_RELEASE_ID` 写明是哪次发布。宿主自己的 SQL 也可以直接调用 `admin_private.add_member(p_team_id, p_user_id, p_permissions, p_run_id)`。
+`ADMIN_MEMBER_ROLE` 是 `admin`、`merger`、`editor`、`reviewer`、`viewer` 之一。已经是这个角色时什么都不做，是别的角色时拒绝，到成员页改。审计里执行者显示为「部署方」，可选的 `ADMIN_RELEASE_ID` 写明是哪次发布。宿主自己的 SQL 也可以直接调用 `admin_private.add_member(p_team_id, p_user_id, p_permissions, p_run_id)`，权限取 `./auth` 的 `rolePresets[角色]`。宿主自己先插一条停用的成员行、再经 `rx_team_set_permissions()` 授权时，`generation` 留默认的 0：审计据此写「加为成员」，否则写「重新启用」。
 
 ## 状态与事务
 

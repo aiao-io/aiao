@@ -29,7 +29,17 @@ import {
   type Selection,
   type ThreeWay
 } from './conflict-plan.js';
-import { badge, button, checkbox, element, modal, userElement, withUserContent, type BadgeTone } from './elements.js';
+import {
+  badge,
+  button,
+  checkbox,
+  element,
+  modal,
+  tableFrame,
+  userElement,
+  withUserContent,
+  type BadgeTone
+} from './elements.js';
 import { fieldText } from './labels.js';
 import { cellText, titleOf, type RecordLookup } from './records-view.js';
 import { controlOf, rawOf } from './resolution-input.js';
@@ -622,9 +632,7 @@ export class ConflictPanel {
     const thead = element('thead');
     thead.append(head);
     table.append(thead, body);
-    const frame = element('div', '', 'overflow-x-auto rounded-box border border-base-300');
-    frame.append(table);
-    box.append(summary, frame);
+    box.append(summary, tableFrame(table, tx('{v0} 的字段差异', { v0: item.title }), item.conflict.key));
     return box;
   }
 

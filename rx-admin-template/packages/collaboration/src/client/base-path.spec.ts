@@ -31,8 +31,7 @@ describe('应用所在的子路径', () => {
   it('客户端每一处写链接都经 siteHref、每一处读地址路径都经 routerPath；例外逐条列出', () => {
     const directory = new URL('.', import.meta.url);
     const allowed = [
-      // 页内片段与导出文件的 blob 地址，不是站内路径
-      'link.href = `#thread-${thread.id}`;',
+      // 导出文件的 blob 地址，不是站内路径
       'link.href = url;',
       // 去掉片段后把浏览器自己的地址原样写回
       "history.replaceState(history.state, '', `${location.pathname}${location.search}${fragment}`);",

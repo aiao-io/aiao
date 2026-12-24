@@ -358,6 +358,8 @@ export const collaborationEnglish: Record<string, string> = {
   显示更多: 'Show more',
   推送后云端不留这条记录: 'The cloud keeps no copy of this record after pushing',
   没有字段差异: 'No field differences',
+  字段差异: 'Field differences',
+  '{v0} 的字段差异': 'Field differences of {v0}',
   '、': ', ',
   '；': '; ',
   '{v0}（{v1}）': '{v0} ({v1})',

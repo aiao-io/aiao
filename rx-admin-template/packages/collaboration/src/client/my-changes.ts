@@ -39,10 +39,13 @@ import {
   button,
   checkControl,
   element,
+  focusKeyIn,
   input,
   loading,
   modal,
   modalActions,
+  plainClick,
+  refocus,
   sameChildren,
   tabList,
   tabPanel,
@@ -89,8 +92,6 @@ import {
   changesListHandlers,
   changesListState,
   changesViewToggle,
-  focusKeyIn,
-  refocus,
   type ChangesList,
   type ChangesListState
 } from './my-changes-list.js';
@@ -399,7 +400,8 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     list = null;
     if (view.tab === 'changes') renderChanges(state);
     else renderHistory(state);
-    refocus(root, focus);
+    // 重绘不是使用者移动焦点：不把页面滚回有焦点的那一处
+    refocus(root, focus, { preventScroll: true });
   };
 
   // —— 需要处理（ADMIN-US-232）——
@@ -1138,8 +1140,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     link.dataset['testid'] = 'my-changes-open';
     link.dataset['focusKey'] = 'open';
     link.addEventListener('click', event => {
-      event.preventDefault();
-      options.navigate(path);
+      if (plainClick(event)) options.navigate(path);
     });
     heading.append(link);
     return heading;

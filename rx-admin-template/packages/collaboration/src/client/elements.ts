@@ -561,6 +561,54 @@ export function statusDot(tone: keyof typeof dotTones): HTMLElement {
   return dot;
 }
 
+/**
+ * 放表格的外框：列多时自己左右滚动。它可聚焦并带名称——键盘停在上面用方向键滚动，读屏读得出是哪张表；重绘之后按键找回焦点。
+ *
+ * @param table - 表格
+ * @param label - 名称（已是界面文字）
+ * @param key - 焦点键，同一页里各表不同
+ * @returns 装着表格的外框
+ */
+export function tableFrame(table: HTMLElement, label: string, key: string): HTMLElement {
+  const frame = element('div', '', 'overflow-x-auto rounded-box border border-base-300');
+  frame.tabIndex = 0;
+  frame.setAttribute('role', 'group');
+  frame.setAttribute('aria-label', label);
+  frame.dataset['testid'] = `table-frame-${key}`;
+  frame.dataset['focusKey'] = `table:${key}`;
+  frame.append(table);
+  return frame;
+}
+
+/**
+ * 重绘前有焦点的元素的焦点键。
+ *
+ * @param root - 页面的根元素
+ * @returns 焦点键；焦点不在页面里或元素没有焦点键时为 undefined
+ */
+export function focusKeyIn(root: HTMLElement): string | undefined {
+  const active = root.ownerDocument.activeElement;
+  return active instanceof HTMLElement && root.contains(active) ? active.dataset['focusKey'] : undefined;
+}
+
+/**
+ * 把焦点还给同一焦点键的新元素（键盘操作不因重绘丢焦点）。
+ *
+ * @param root - 页面的根元素
+ * @param key - 焦点键
+ * @param options - 重绘时传 `preventScroll`，页面不因还焦点而滚动；键盘移动时不传，让目标滚进可见范围
+ */
+export function refocus(root: HTMLElement, key: string | undefined, options?: FocusOptions): void {
+  if (!key) return;
+  [...root.querySelectorAll<HTMLElement>('[data-focus-key]')]
+    .find(node => node.dataset['focusKey'] === key)
+    ?.focus(options);
+}
+
+/** 同一页有几份表格时，在实体名前加上各自的范围。 */
+export const scopedKey = (entity: string, scope: string | undefined): string =>
+  scope === undefined ? entity : `${scope}:${entity}`;
+
 /** 下拉面板与 summary 的对齐：左对齐向右展开，或右对齐向左展开。 */
 const dropdownAlign = { start: 'start-0', end: 'end-0' } as const;
 /** {@link dropdown} 的三个部件，调用方往 summary 与 panel 里填内容。 */

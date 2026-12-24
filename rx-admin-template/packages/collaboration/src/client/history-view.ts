@@ -168,7 +168,7 @@ function rowBody(
     const label = element('summary', '查看这个版本的完整数据', 'cursor-pointer px-3 py-2 text-sm font-medium');
     label.dataset['testid'] = 'history-full-data';
     full.details.append(label);
-    if (full.open) full.details.append(readOnlyRecords(content.records, schema));
+    if (full.open) full.details.append(readOnlyRecords(content.records, schema, `${key}:full`));
     body.append(
       element('h4', '这个版本的改动', 'text-sm font-semibold'),
       changeTable(content.changes, schema, content.records, { key, columns: ['改前', '改后'] }),

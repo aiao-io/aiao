@@ -11,7 +11,7 @@
 import type { ChangeSet, Records, SchemaManifest, Value } from '../model.js';
 import { canonical, rowAt } from '../records.js';
 import { schemaModel, type EntityModel, type SchemaModel } from '../schema.js';
-import { badge, button, element, userElement, type BadgeTone } from './elements.js';
+import { badge, button, element, scopedKey, tableFrame, userElement, type BadgeTone } from './elements.js';
 import { entityText, fieldText } from './labels.js';
 import { cellText, titleOf, type RecordLookup } from './records-view.js';
 import { tx } from './translate.js';
@@ -274,7 +274,6 @@ function entityGroup(
   group.dataset['entity'] = entity;
   const heading = element('h3', '', 'flex items-center gap-2 text-sm font-semibold');
   heading.append(element('span', entityText(entity)), badge(String(count), 'ghost', true));
-  const frame = element('div', '', 'overflow-x-auto rounded-box border border-base-300');
   const table = element('table', '', 'table table-sm');
   const head = element('thead');
   const labels = element('tr');
@@ -298,8 +297,7 @@ function entityGroup(
     );
     table.append(body);
   }
-  frame.append(table);
-  group.append(heading, frame);
+  group.append(heading, tableFrame(table, tx(entityText(entity)), scopedKey(entity, options.key)));
   return group;
 }
 
