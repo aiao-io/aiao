@@ -59,9 +59,12 @@ import type { WorktreeTarget } from '../../checkout/worktree-target.js';
 import { openActivationRow } from '../../checkout/worktree-writable.js';
 import { Worktree } from '../../checkout/worktree.entity.js';
 import { computeCommitContentFingerprint } from '../../commit/change-unit.js';
+import { CommitErrorCode } from '../../commit/commit-error-codes.js';
 import type { CommitExchangeRecord } from '../../commit/commit-exchange.js';
 import { CommitForkPoint } from '../../commit/commit-fork-point.entity.js';
+import { CommitGraphCorruptedError } from '../../commit/commit-graph-guard.js';
 import { Commit } from '../../commit/commit.entity.js';
+import { readCommitBranchRef } from '../../commit/list-commits.js';
 import { WorkingTreeActivationState } from '../working-tree-activation-state.entity.js';
 import type { WorktreeConformanceSuiteContext } from './suite-context.js';
 import {
@@ -382,6 +385,26 @@ const writeDrafts = async (rx: AiaoRx, seed: Awaited<ReturnType<typeof seedTwoBr
   await draft.save();
   secret.note = '草稿里的秘密';
   await secret.save();
+};
+
+/** 把一个提交落库的内容指纹改坏：行还在，按内容重算出来的指纹与它对不上。 */
+const tamperCommit = async (rx: AiaoRx, commitId: string): Promise<void> => {
+  const adapter = await localAdapterOf(rx);
+  await adapter.transaction(async executor => {
+    const commits = executor.getRepository(Commit);
+    const [commit] = await commits.find({
+      where: { combinator: 'and', rules: [{ field: 'id', operator: '=', value: commitId }] }
+    });
+    if (!commit) throw new Error(`库里没有提交 ${commitId}`);
+    await commits.update(commit, { contentFingerprint: 'tampered-fingerprint' });
+  }, false);
+};
+
+/** 一条分支的 HEAD 与健康位，拷成普通对象：两次读交还的是实体缓存里同一个对象，不拷就比不出变化。 */
+const branchHealthOf = async (rx: AiaoRx, branchId: string) => {
+  const adapter = await localAdapterOf(rx);
+  const ref = await adapter.transaction(executor => readCommitBranchRef(executor, branchId), false);
+  return { headCommitId: ref.headCommitId, headRevision: ref.headRevision, status: ref.status };
 };
 
 /** {@link injectRewriteFailure} 注入的那次失败；判别位用类，不用文案。 */
@@ -1234,6 +1257,47 @@ export const worktreeConformanceSuite = (context: WorktreeConformanceSuiteContex
         expect(await storedTablesOf(database)).toEqual(stored);
         expect(await database.workingTree.status()).toEqual(status);
         expect(await database.workingTree.restoreSession()).toBeNull();
+      });
+
+      it('restore()：目标健康、更早的祖先损坏时拒绝——不建会话、不改数据，分支落成 corrupted_read_only', async () => {
+        const { main, shared } = await seedTwoBranches(database);
+        const ancestor = await commitAll(database, '会被改坏的祖先');
+        shared.title = '目标的标题';
+        await shared.save();
+        const target = await commitAll(database, '健康的目标');
+        shared.title = 'HEAD 的标题';
+        await shared.save();
+        const head = await commitAll(database, 'HEAD');
+        await tamperCommit(database, ancestor);
+        const stored = await storedTablesOf(database);
+        const status = await database.workingTree.status();
+        const history = await historyOf(database);
+        const health = await branchHealthOf(database, main);
+        expect(health).toEqual({ headCommitId: head, headRevision: status.headRevision, status: 'ok' });
+
+        const rejected = await restoreTo(database, target).catch((error: unknown) => error);
+
+        // 从 HEAD 逆着重放到目标用不到那个祖先：只校验重放路径的实现会照常恢复成功
+        expect(rejected).toBeInstanceOf(CommitGraphCorruptedError);
+        expect(rejected).toMatchObject({
+          code: CommitErrorCode.commit_graph_corrupted,
+          reason: 'fingerprint_mismatch',
+          commitId: ancestor
+        });
+        expect(await storedTablesOf(database)).toEqual(stored);
+        expect(await database.workingTree.status()).toEqual(status);
+        expect(await database.workingTree.restoreSession()).toBeNull();
+        expect(await historyOf(database)).toEqual(history);
+        // 标记写在另一笔事务里：跟着被拒的恢复一起回滚的话，这里读到的仍是 ok
+        expect(await branchHealthOf(database, main)).toEqual({ ...health, status: 'corrupted_read_only' });
+
+        const again = await restoreTo(database, target).catch((error: unknown) => error);
+
+        expect(again).toMatchObject({
+          code: CommitErrorCode.commit_graph_corrupted,
+          reason: 'branch_marked_corrupted'
+        });
+        expect(await storedTablesOf(database)).toEqual(stored);
       });
     });
 
