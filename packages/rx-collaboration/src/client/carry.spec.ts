@@ -1,7 +1,6 @@
 import { AiaoRxUniqueViolationError } from '@aiao/rx';
 import { describe, expect, it } from 'vitest';
 import { CollaborationError, type Records } from '../model.js';
-import { parseSchemaManifest } from '../schema.js';
 import { assetSchema } from '../schema.testing.js';
 import {
   carryBlocker,
@@ -57,7 +56,9 @@ const judge = (input: Partial<CarryInput> & Pick<CarryInput, 'entries'>) =>
   judgeCarry({ schema: assetSchema, current: {}, main: {}, added: new Set(), ...input });
 
 describe('写回起点之前核对唯一取值：让出的取值又被另一条记录用上时写不回去（ADMIN-US-229 AC#7）', () => {
-  const refusal = (entries: readonly CarryEntry[], current: Records) => handoverRefusal(assetSchema, entries, current);
+  const rule = (...fields: string[]) => ({ fields, normalized: false });
+  const refusal = (entries: readonly CarryEntry[], current: Records, rules = [rule('name')]) =>
+    handoverRefusal(assetSchema, entries, current, () => rules);
   const fresh = { ...inserted('AssetCategory', 'fresh'), patch: { name: '办公', description: null } };
   const renamed = { ...updated('AssetCategory', 'office', { name: '办公' }), patch: { name: '旧办公' } };
 
@@ -90,17 +91,47 @@ describe('写回起点之前核对唯一取值：让出的取值又被另一条�
       { ...inserted('Asset', 'fresh'), patch: asset('新电脑', 'office').fields }
     ];
     const current = { fresh: asset('新电脑', 'office') };
-    const relation = { kind: '1:1' };
-    const single = structuredClone(assetSchema) as unknown as {
-      entities: { fields: { field: string; relation?: object }[] }[];
-    };
-    for (const field of single.entities.flatMap(entity => entity.fields))
-      if (field.field === 'category') Object.assign(field.relation!, relation);
-    expect(handoverRefusal(parseSchemaManifest(single), entries, current)).toContain('「新电脑」的「分类」用了');
+    expect(refusal(entries, current, [rule('name'), rule('categoryId')])).toContain('「新电脑」的「分类」用了');
     expect(refusal(entries, current)).toBeNull();
   });
 
-  it('几个字段合起来唯一的（清单里没有这种约束）写的时候才撞上：写明是哪个实体的哪几个字段', () => {
+  describe('几个字段合起来唯一', () => {
+    const together = [rule('categoryId', 'status')];
+    const row = (name: string, categoryId: string, status: string | null) => ({
+      ...asset(name, categoryId),
+      fields: { ...asset(name, categoryId).fields, status }
+    });
+    const repaired = { ...updated('Asset', 'old', { status: '在用' }), patch: { status: '送修' } };
+
+    it('只改了其中一个字段、旧的组合又被新建的用上：写明是哪几个字段；另一个字段不同就不算', () => {
+      const current = (categoryId: string) => ({
+        old: row('旧电脑', 'office', '送修'),
+        fresh: row('新电脑', categoryId, '在用')
+      });
+      const entries = [repaired, inserted('Asset', 'fresh')];
+      expect(refusal(entries, current('office'), together)).toContain('「新电脑」的「分类、状态」用了');
+      expect(refusal(entries, current('store'), together)).toBeNull();
+    });
+
+    it('有一个字段没有取值的不算重复；声明了 normalized 的索引把它当空文本，大小写也不分', () => {
+      const entries = [{ ...repaired, inversePatch: { status: null } }, inserted('Asset', 'fresh')];
+      const current = { old: row('旧电脑', 'office', '送修'), fresh: row('新电脑', 'office', null) };
+      expect(refusal(entries, current, together)).toBeNull();
+      const normalized = together.map(item => ({ ...item, normalized: true }));
+      expect(refusal(entries, current, normalized)).toContain('「新电脑」的「分类、状态」用了');
+      const cased = [{ ...repaired, inversePatch: { status: 'Idle' } }, inserted('Asset', 'fresh')];
+      const idle = { ...current, fresh: row('新电脑', 'office', 'IDLE') };
+      expect(refusal(cased, idle, together)).toBeNull();
+      expect(refusal(cased, idle, normalized)).not.toBeNull();
+    });
+
+    it('约束里有清单之外的字段（系统字段）时判不出，不拦', () => {
+      const current = { old: row('旧电脑', 'office', '送修'), fresh: row('新电脑', 'office', '在用') };
+      expect(refusal([repaired, inserted('Asset', 'fresh')], current, [rule('status', 'createdBy')])).toBeNull();
+    });
+  });
+
+  it('判不出、写的时候才撞上的：写明是哪个实体的哪几个字段', () => {
     const repeated = new AiaoRxUniqueViolationError('assets', 'Asset', 'name', new Error('duplicate key'), [
       'name',
       'categoryId'

@@ -1023,8 +1023,13 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     await pushNow(workbench);
     expect(workbench.state.lastResult).toMatchObject(nothing);
     expect(workbench.activity()[0]).toMatchObject({ command: 'push', count: 0 });
+    controller.notify.mockClear();
+    const repainted = vi.spyOn(controller, 'changed');
     expect(await workbench.submit()).toEqual({ kind: 'stopped' });
     expect(workbench.state.lastResult).toMatchObject({ round: 2, ...nothing });
+    // 成功的推送不弹结果，对话框也已经关上：不写明就像送出去了
+    expect(controller.notify).toHaveBeenCalledExactlyOnceWith(`没有送审：${nothing.message}`, 'warning');
+    expect(repainted.mock.invocationCallOrder.at(-1)).toBeGreaterThan(controller.notify.mock.invocationCallOrder[0]!);
     expect(controller.run).not.toHaveBeenCalled();
   });
 
