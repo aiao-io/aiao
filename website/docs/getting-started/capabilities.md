@@ -28,14 +28,14 @@ pnpm nx serve dev-rx-vue
 # 单人任务看板
 pnpm nx serve dev-rx-board
 
-# 三框架后台模板
-pnpm nx serve rx-admin-template-angular
-pnpm nx serve rx-admin-template-react
-pnpm nx serve rx-admin-template-vue
+# 三框架后台模板（需要先启动 Docker）
+pnpm nx dev rx-admin-template
 
 # P2P 会话与文件共享验证
 pnpm nx serve dev-rx-p2p
 ```
+
+`pnpm nx dev rx-admin-template` 会一起启动三个框架的后台模板、本地 Supabase 和协作服务，再打开一个页面，列出服务地址、测试账号和登录验证码。`pnpm nx serve rx-admin-template-<框架>` 只起前端，停在登录页，不能登录。详见[后台模板 README](https://github.com/aiao-io/aiao/blob/main/rx-admin-template/README.md)。
 
 [在线演示](/demos)部署三框架综合应用。上面的独立看板、后台模板与 P2P 验证应用从仓库本地启动，具体运行条件见各能力文档。
 

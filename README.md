@@ -119,11 +119,11 @@ pnpm nx serve dev-rx-vue
 Other useful examples include the Admin templates, the Board demo, the P2P demo, the HTTP and Supabase demos, the Electron and Tauri hosts, and the DevTools extension.
 
 ```sh
-pnpm nx serve rx-admin-template-angular
-pnpm nx serve rx-admin-template-react
-pnpm nx serve rx-admin-template-vue
+pnpm nx dev rx-admin-template   # needs Docker running
 pnpm nx serve website
 ```
+
+`pnpm nx dev rx-admin-template` starts the Admin templates for all three frameworks together with the local Supabase stack and the collaboration service, then opens a page with the service addresses, test accounts, and sign-in codes. `pnpm nx serve rx-admin-template-<framework>` starts only the frontend, which stops at the sign-in page. See the [Admin template README](rx-admin-template/README.md).
 
 Run a focused test while developing and the full repository gate before opening a pull request.
 
