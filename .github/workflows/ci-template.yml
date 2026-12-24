@@ -1388,6 +1388,7 @@ jobs:
   #                       所以这个 job 也要装 chromium。
   #   headless-consumer   四个模型包 /headless 构建产物的工作区外消费验证（US-403）：exports 目标与 .d.ts 存在、
   #                       四个入口可导入，loader 拒绝任何 VTable 导入（dependsOn 四个包的 build，下面的 TypeDoc 预构建已覆盖）。
+  #                       同一目标还用 esbuild 打包 rx-model 的根入口，验证应用首屏不带 VTable（model-initial-chunk.mjs）。
   #
   # 后五个都带构建依赖，这也正是它们不能并进 setup 那个免构建门禁 job 的原因。
   extras:

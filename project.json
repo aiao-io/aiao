@@ -125,10 +125,14 @@
       }
     },
     "headless-consumer": {
-      "// cache": "在工作区外复制四个 headless 构建产物，验证 exports、类型文件和无 VTable 导入。",
+      "// cache": "在工作区外复制四个 headless 构建产物，验证 exports、类型文件和无 VTable 导入；再用 esbuild 打包 rx-model 的根入口，验证首屏不带 VTable。",
       "executor": "nx:run-commands",
       "cache": false,
-      "inputs": ["{workspaceRoot}/scripts/audit/headless-consumer.mjs", "^production"],
+      "inputs": [
+        "{workspaceRoot}/scripts/audit/headless-consumer.mjs",
+        "{workspaceRoot}/scripts/audit/model-initial-chunk.mjs",
+        "^production"
+      ],
       "dependsOn": [
         {
           "target": "build",
@@ -136,7 +140,7 @@
         }
       ],
       "options": {
-        "command": "node scripts/audit/headless-consumer.mjs"
+        "command": "node scripts/audit/headless-consumer.mjs && node scripts/audit/model-initial-chunk.mjs"
       }
     },
     "lint": {
