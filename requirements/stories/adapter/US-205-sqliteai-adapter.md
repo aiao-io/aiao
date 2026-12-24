@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-001-core-mvp
 created: 2026-04-20
-updated: 2026-11-16
+updated: 2026-12-24
 tags: [adapter, sqlite, ai, vector]
 ---
 
@@ -13,9 +13,9 @@ tags: [adapter, sqlite, ai, vector]
 
 ## 作为/我想要/以便
 
-**作为** 构建 Local-first AI 应用的开发者
+**作为** 要在本地做语义检索的应用开发者
 **我想要** 使用 `@sqliteai/sqlite-wasm` 作为存储后端
-**以便** 在浏览器内同时获得标准 SQLite 能力 + 向量检索 + AI 函数（embedding / cosine_distance），无需引入额外向量库
+**以便** 在浏览器内同时获得标准 SQLite 能力与向量检索（`vector_init`、`vector_as_f32`、`vector_full_scan`、`vector_quantize_scan` 等 SQL 函数），无需引入额外向量库
 
 ## 验收标准
 
@@ -31,7 +31,9 @@ tags: [adapter, sqlite, ai, vector]
 
 - 包：`packages/rx-adapter-sqliteai`
 - 复用 `rx-adapter-sqlite-core`，仅替换 backend client（`SqliteaiClient`）
-- AI 能力路径：sqliteai 提供的 SQL 函数（向量距离、embedding helper）通过 SQL 直接暴露；`PropertyType` 没有向量类型，适配器不另建向量列抽象
+- 向量能力来自固定版本自带的 sqlite-vector 1.2.0，通过 SQL 直接使用：向量存进 `BLOB` 列（`vector_as_f32()` 等把 JSON 数组转成向量），`vector_init()` 登记列、维度与距离算法，再用表值函数 `vector_full_scan()` 或 `vector_quantize()` + `vector_quantize_scan()` 查最近的行
+- `PropertyType` 没有向量类型，适配器不另建向量列抽象
+- 固定版本里没有 `embedding()`、`cosine_distance()`，也不在本地运行模型：向量要由应用自己算好再写入
 
 ## 实现文件
 
@@ -41,7 +43,8 @@ tags: [adapter, sqlite, ai, vector]
 
 ## 范围外
 
-- 把 AI / vector 函数封装成独立的插件 API：没有对应的包与排期
+- 把向量函数封装成独立的插件 API：没有对应的包与排期
+- 在本地生成向量或运行模型
 
 ## References
 
