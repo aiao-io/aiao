@@ -325,6 +325,7 @@ export const memberGuardTriggersSql = `
  */
 export const memberGuardFunctions = Object.freeze([
   'admin_private.admitted_by_host()',
+  'admin_private.ask_host()',
   'admin_private.broadcast(text,text,jsonb)',
   'admin_private.host_owned_team(text)',
   'admin_private.installed_in_host_mode()',

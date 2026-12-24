@@ -43,6 +43,7 @@ import { priorHistoryDialog } from './branch-update-view.js';
 import {
   confirmBranchUpdate,
   mergeUpdate,
+  successionMessage,
   type BranchUpdateResult,
   type UpdateCopyInput,
   type UpdatePlan
@@ -940,7 +941,7 @@ export class SyncWorkbench {
     const database = controller.teamDatabase();
     if (!database || !controller.task) return 'blocked';
     return this.#holding(async () => {
-      const rows = await this.#pushableRows(controller, database);
+      const rows = await this.#pushableRows(controller, database, request.message.trim());
       if (!rows) return 'done';
       if (!rows.length) return 'blocked';
       const message = request.message.trim() || pushSummary(rows);
@@ -1313,7 +1314,10 @@ export class SyncWorkbench {
       } else resolutions = [];
       const { changes } = mergeUpdate(schema, plan.records, plan.current, resolutions);
       // 已推送的分支更新后要推送：净变更超过单个版本的上限时写明拆成几个版本（仅在此设备的分支不推送，之后的推送照常分批）
-      const batches = plan.kind === 'pushed' ? batchCount(changes, this.#deps.limits ?? currentPushLimits()) : 0;
+      const batches =
+        plan.kind === 'pushed' ?
+          batchCount(changes, this.#deps.limits ?? currentPushLimits(), successionMessage(plan.mainVersions))
+        : 0;
       const request = !!controller.snapshot?.prs.some(
         pr => pr.taskId === plan.taskId && (pr.status === 'draft' || pr.status === 'review')
       );
@@ -1454,17 +1458,21 @@ export class SyncWorkbench {
 
   /**
    * 读推送清单。单条修改超过单个版本的上限而拆不开时，在存版本之前交回原因（计一轮失败）。
+   * @param message 版本的说明，它也占上限；没填时是清单的自动摘要
    * @returns 待推送清单（一条记录一行）；被拦下或读取失败时为 undefined
    */
-  async #pushableRows(controller: CollaborationController, database: TeamDatabase): Promise<PendingRow[] | undefined> {
-    const { entries } = await database.tree.diff();
-    const tooLarge = oversizeReason(entries, this.#deps.limits ?? currentPushLimits());
-    if (tooLarge) {
-      await this.#run('push', () => Promise.reject(new CollaborationError('limit', tooLarge)));
-      return undefined;
-    }
+  async #pushableRows(
+    controller: CollaborationController,
+    database: TeamDatabase,
+    message = ''
+  ): Promise<PendingRow[] | undefined> {
     try {
-      return await readPending(controller);
+      const { entries } = await database.tree.diff();
+      const rows = await readPending(controller);
+      const limits = this.#deps.limits ?? currentPushLimits();
+      const tooLarge = oversizeReason(entries, limits, message || pushSummary(rows));
+      if (tooLarge) throw new CollaborationError('limit', tooLarge);
+      return rows;
     } catch (error) {
       await this.#run('push', () => Promise.reject(error));
       return undefined;
@@ -2198,17 +2206,25 @@ export class SyncWorkbench {
    * 发布出去，顶栏的 ↑N、侧栏与状态栏的徽标、「我的修改」页的清单随之一闪一闪。修改在云端确认之前仍算未推送，所以这一轮里 ↑N 保持推送前的值，
    * 结束时由 `#endRound` 读一次最终的数。
    *
+   * 读数只属于开始读时打开着的那条分支、那时的位置。读完时换了分支，或这条分支已改指（另存之后跟上云端、放弃修改，也可能是另一个标签页
+   * 做的），或读到的是库里另一条分支（另一个标签页切走了，本页有未保存的输入没跟过去）时不采用（{@link CollaborationController.stillAt}）：
+   * 记成了别的分支的数，退出确认就不列这条分支，它在云端被删之后还会连同修改一起清掉；按旧的云端头去数，会把云端别人的版本算成没推送的，记进本机记录之后，另存的
+   * 结果就写成「修改没有带走」，切走之后原分支的 ↑N 也一直是错的。换完位置控制器会再通知，那时照新的位置再算。
+   *
    * @param settled - 推送一轮刚结束时的最终读数：照常采用，但不在这里发布，由 `#run` 清掉「进行中」之后与它一起发布一次
    */
   async #recount(settled = false): Promise<void> {
     const generation = this.#generation;
     const controller = this.#controller;
-    if (controller?.gate?.reason === 'busy' && controller.gate.remote) return;
+    const elsewhere = (): boolean => controller?.gate?.reason === 'busy' && controller.gate.remote;
+    if (elsewhere()) return;
     // 拉取进行中（落地不切换，US-332；但停在「主干」位置时会换到新建的分支、本页记住的位置随后才改）或误写被拦在镜像上、起了 mirror-dirty
     // 遮罩（库停在主干镜像上）：读到的不是这条分支的 ↑N，沿用上一次的值（ADMIN-US-236 AC#1）；拉取结束、搬走或遮罩撤掉之后会再算一次
     if (this.#running === 'pull' || controller?.gate?.reason === 'mirror-dirty') return;
     if (this.#running === 'push' && !settled) return;
+    const task = controller?.task ?? null;
     const kept: PushableCounts = {
+      readFrom: task?.branchId,
       total: this.#pushable,
       byEntity: this.#pushableByEntity,
       saved: this.#pushableSaved
@@ -2216,11 +2232,13 @@ export class SyncWorkbench {
     const sequence = ++this.#recountStarted;
     // 开始读的时候推送正在进行：读到的可能是存成版本、上传与确认之间的中间读数，不据它申请持久存储（ADMIN-US-234 AC#10）
     const startedInPush = this.#running === 'push';
-    const counted =
+    const counted: PushableCounts =
       controller ? await countPushable(controller).catch(() => kept) : { total: 0, byEntity: noCounts, saved: 0 };
     if (generation !== this.#generation || sequence < this.#recountApplied) return;
     // 读的期间推送开始了：读到的可能是存成版本之前或之后的中间读数，丢掉，这一轮结束时会读最终的
     if (this.#running === 'push' && !settled) return;
+    // 读的期间另一个标签页开始换分支了：两页共用一个库，读到的可能是别的分支
+    if (elsewhere() || (controller && !controller.stillAt(task, counted.readFrom))) return;
     this.#recountApplied = sequence;
     const wrote = this.#ownWrite;
     this.#ownWrite = false;
@@ -3190,10 +3208,10 @@ async function pendingUnits(controller: CollaborationController): Promise<Pendin
   return [...committed, ...saved];
 }
 
-/** 待推送的变更分两部分读：云端分支头之后的本机版本里的变更与工作树条目；没有打开着的分支时都为空。 */
+/** 待推送的变更分两部分读：云端分支头之后的本机版本里的变更与工作树条目，连同读的是哪条平台分支；没有打开着的分支时都为空。 */
 async function pendingParts(
   controller: CollaborationController
-): Promise<{ readonly committed: PendingUnit[]; readonly saved: PendingUnit[] }> {
+): Promise<{ readonly readFrom?: string; readonly committed: PendingUnit[]; readonly saved: PendingUnit[] }> {
   const task = controller.task;
   const database = controller.teamDatabase();
   if (!task || !database) return { committed: [], saved: [] };
@@ -3202,11 +3220,14 @@ async function pendingParts(
     const { commits } = await database.tree.exportCommits({ afterCommitId: task.remoteHead });
     for (const commit of commits) committed.push(...commit.units);
   }
-  return { committed, saved: [...(await database.tree.diff()).entries] };
+  const { branchId, entries } = await database.tree.diff();
+  return { readFrom: branchId, committed, saved: [...entries] };
 }
 
 /** ↑N、按实体的未推送记录数与其中只在工作树里的记录数。 */
 interface PushableCounts {
+  /** 读的是哪条平台分支（库此刻所在的那条）；没有打开着的分支时没有 */
+  readonly readFrom?: string;
   readonly total: number;
   readonly byEntity: Readonly<Record<string, number>>;
   /** 工作树条目数（平台保证同一条记录只有一个条目）：推送待确认时是回执查到已被接受之后剩下的 ↑N（ADMIN-US-272 AC#4） */
@@ -3219,7 +3240,7 @@ interface PushableCounts {
  * 条目）。
  */
 async function countPushable(controller: CollaborationController): Promise<PushableCounts> {
-  const { committed, saved } = await pendingParts(controller);
+  const { readFrom, committed, saved } = await pendingParts(controller);
   const seen = new Set<string>();
   const byEntity: Record<string, number> = {};
   for (const unit of [...committed, ...saved]) {
@@ -3229,7 +3250,7 @@ async function countPushable(controller: CollaborationController): Promise<Pusha
     const entity = `${unit.namespace}/${unit.entity}`;
     byEntity[entity] = (byEntity[entity] ?? 0) + 1;
   }
-  return { total: seen.size, byEntity: seen.size ? Object.freeze(byEntity) : noCounts, saved: saved.length };
+  return { readFrom, total: seen.size, byEntity: seen.size ? Object.freeze(byEntity) : noCounts, saved: saved.length };
 }
 
 /** 两份按实体计数是否相同（键与数都一样）。 */

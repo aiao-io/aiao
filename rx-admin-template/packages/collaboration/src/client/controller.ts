@@ -186,6 +186,9 @@ const passing = (error: unknown): boolean => unreachable(error) || readableError
 const succeededNotice = '上一次的更新分支已经生效：已停到更新后的分支上';
 /** 版本已另存出去、之后又有修改的分支再点「另存为新分支」时的说法（ADMIN-US-232 AC#2）。 */
 const forkedAlready = '这条分支之前的版本已另存为新分支：之后的修改请新建分支时选「把这些修改带到新分支」带走';
+/** 同上，但没推送的版本超过一批：只有第一批随另存走了，之后的版本带不走。 */
+const forkedPartly =
+  '这条分支只有一部分版本已另存为新分支，其余的不能再另存、也带不走：请在新分支上重做，再放弃这条分支上的修改';
 /** 此设备上还没确认的接替分支被直接打开时的说法（ADMIN-US-256 AC#5）：经需要处理里的「确认结果」「重试」改指过去。 */
 const successionHeld = '这条分支的更新结果还没确认：先在「我的修改」页的需要处理里确认结果或重试';
 /**
@@ -1832,7 +1835,8 @@ export class CollaborationController extends EventTarget {
     const { taskId } = this.task.context;
     await this.current(this.reconcileBranch(taskId));
     const original = this.task;
-    demand(!original.forkArchive, 'state', forkedAlready);
+    const { forkArchive } = original;
+    demand(!forkArchive, 'state', forkArchive?.head === original.localHead ? forkedAlready : forkedPartly);
     await this.current(this.tasks.commit(original.context, original.name));
     const plan = await this.current(this.tasks.forkPlan(original.context));
     const id = crypto.randomUUID();
@@ -1966,7 +1970,7 @@ export class CollaborationController extends EventTarget {
   }
   /**
    * 放弃本机修改并跟上（ADMIN-US-232 AC#3）：纯本机动作，不发任何变更命令。在云端已确认的头处另起本机分支、切过去、导入云端
-   * 新版本，本机分支记录改指新分支并清掉这条分支的待确认上传；原本机分支随即删掉。要下载云端版本，离线不可用；这条分支上结果
+   * 新版本，本机分支记录改指新分支并清掉这条分支的待确认上传；原本机分支随即清理。要下载云端版本，离线不可用；这条分支上结果
    * 不确定的请求先按原幂等键核对（D-29），已生效的推送随云端头一并跟上。已被接受、本机却落不了地的另存不挡住它：修改已在云端的新分支上，
    * 放弃之后没有可落地的，记录随之撤下。
    */
@@ -2002,6 +2006,20 @@ export class CollaborationController extends EventTarget {
     await this.settleName();
     this.notify('已放弃这条分支上未推送的修改', 'success');
     this.changed();
+  }
+  /**
+   * 这份分支状态还作不作数：打开着的仍是同一条分支，本机记录也还指向同一条平台分支、同一个云端头。跟上云端、放弃修改之后
+   * {@link CollaborationController.task} 要过一会儿才换成新的，另一个标签页做的更晚，其间照它读到的不是这条分支此刻的修改。
+   *
+   * 各标签页共用一个团队库，平台只读库此刻所在的分支：另一个标签页切走、本页有未保存的输入而没跟过去时，读到的是那边的修改。
+   *
+   * @param view - 开始读时打开着的分支；没有打开分支时为 null
+   * @param readFrom - 实际读到的是哪条平台分支；没有读库时为 undefined
+   */
+  stillAt(view: TaskView | null, readFrom: string | undefined): boolean {
+    if (this.task?.context.taskId !== view?.context.taskId || view?.branchId !== readFrom) return false;
+    const entry = view && this.tasks.ledger.read(view.context);
+    return !entry || (entry.branchId === view.branchId && entry.remoteHead === view.remoteHead);
   }
   /**
    * 把当前分支此刻的未推送记录数（↑N）记进它的本机记录（ADMIN-US-234）：退出确认与「此设备上的数据」只读本机记录，不打开团队库。
@@ -3414,7 +3432,7 @@ export class CollaborationController extends EventTarget {
     request: PendingRequest,
     value: Record<string, unknown>
   ): Promise<void> {
-    if (request.type === 'succeed') return this.landSuccession(scope, request, value);
+    if (request.type === 'succeed') return this.landSuccession(scope, request, value, true);
     const fork = forkOf(request);
     if (fork) return this.landConfirmedFork(scope, request, fork);
     this.tasks.ledger.removePending(scope, request.operationId);
@@ -3596,7 +3614,7 @@ export class CollaborationController extends EventTarget {
       if (this.tasks.ledger.pendingRequest(scope, request.operationId)) throw error;
       result = await this.refusedSuccession(scope, request, error);
     }
-    await this.landSuccession(scope, request, result);
+    await this.landSuccession(scope, request, result, false);
     this.changed();
   }
   /**
@@ -3638,23 +3656,35 @@ export class CollaborationController extends EventTarget {
    * 接替登记已被服务端接受之后的本机落地（ADMIN-US-256 AC#5，「确认结果」「重试」「重新发送」）：按接替标记改指
    * （{@link CollaborationController.settleSuccession}），之后才清记录。改指或之后的重读没做成时记录留着，改写为服务端已接受、本机还没落地
    * （不再写服务端没有收到，错误码记下），原样抛出；再点「确认结果」照常接手。
+   * @param recorded - 见 {@link CollaborationController.landAccepted}
    */
   private async landSuccession(
     scope: { userId: string; teamId: string; appId: string },
     request: PendingRequest,
-    value: Record<string, unknown>
+    value: Record<string, unknown>,
+    recorded: boolean
   ): Promise<void> {
-    await this.landAccepted(scope, request, () => this.settleSuccession(request, value));
+    await this.landAccepted(scope, request, recorded, () => this.settleSuccession(request, value));
   }
   /**
-   * 服务端已接受、要在本机落地的请求：落地成功之后才清记录；没做成时记录留着，改写为服务端已接受、本机还没落地，原样抛出。
+   * 服务端已接受、要在本机落地的请求：落地成功之后才清记录；没做成时记录留着，改写为服务端已接受、本机还没落地，原样抛出。期间记录被清掉，
+   * 是另一个标签页做完了：不写回来；这一页没做成只因为它占着独占段时，按做成处理。
+   * @param recorded - 开始确认时记录还在（「确认结果」）；重放的那一次由命令队列清掉了记录，不能据此认作别的标签页做完了，照样写回来
    * @param land - 本机落地，再做一次也不会重复
    */
-  private async landAccepted(scope: SpaceScope, request: PendingRequest, land: () => Promise<void>): Promise<void> {
+  private async landAccepted(
+    scope: SpaceScope,
+    request: PendingRequest,
+    recorded: boolean,
+    land: () => Promise<void>
+  ): Promise<void> {
     try {
       await land();
     } catch (error) {
-      this.tasks.ledger.writePending(scope, { ...request, missing: false, code: readableError(error).code });
+      const { code } = readableError(error);
+      const settled = recorded && !this.tasks.ledger.pendingRequest(scope, request.operationId);
+      if (settled && code === 'running') return;
+      if (!settled) this.tasks.ledger.writePending(scope, { ...request, missing: false, code });
       this.changed();
       throw error;
     }
@@ -3667,7 +3697,7 @@ export class CollaborationController extends EventTarget {
    */
   private async landConfirmedFork(scope: SpaceScope, request: PendingRequest, fork: AcceptedFork): Promise<void> {
     const original = { ...scope, taskId: fork.taskId };
-    await this.landAccepted(scope, request, async () => {
+    await this.landAccepted(scope, request, true, async () => {
       this.assertCopyCurrent();
       this.assertSaved();
       await this.refresh(true);
@@ -4840,7 +4870,7 @@ export class CollaborationController extends EventTarget {
   /**
    * 另存落地的第一段：原分支跟上云端。跟上要下载版本，应用比工作台旧时做不了（ADMIN-US-292 AC#5）：先登记、后发布应用的那段时间里，原分支
    * 只回到此设备已确认的云端头，不下载；修改已随新分支到了云端，不再算原分支未推送的。应用更新之后点「拉取」跟上。
-   * 带走之后、跟上之前别的标签页又存了修改时没有跟上：再带一次，最多三轮。
+   * 带走之后、跟上之前别的标签页又存了修改时没有跟上：再带一次、再跟一次，最多再带三次。
    * @param original 原分支
    * @param fork 这次另存
    */
@@ -4848,9 +4878,12 @@ export class CollaborationController extends EventTarget {
     demand(this.workspace, 'locked', '先进入工作台');
     const waiting = (): boolean => !!this.tasks.ledger.read(original)?.forkArchive;
     const download = this.schemaDirection() === 'app-older' ? null : this.download(this.workspace);
-    for (let round = 0; round < 3 && waiting(); round++) {
-      await this.current(this.tasks.followForked(original, download));
-      if (!waiting() || !(await this.current(this.archiveFork(fork, fork.head)))) return;
+    for (let carried = 0; waiting(); carried++) {
+      const view = await this.current(this.tasks.followForked(original, download));
+      // 仍开着的原分支随即换成跟上之后的位置：之后没能切到新分支时，它的 ↑N 照新的位置重算
+      if (this.task?.context.taskId === original.taskId) this.task = view;
+      this.changed();
+      if (!waiting() || carried === 3 || !(await this.current(this.archiveFork(fork, fork.head)))) return;
     }
   }
   /**

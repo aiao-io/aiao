@@ -531,6 +531,109 @@ describe('宿主的准入函数只有答 true 才放行（AC#12）', () => {
       });
   });
 
+  it('准入函数绕回来问到自己：写成「没有被拦下的都放行」也一个都不放行，读取函数与视图都不交出数据；日志写明原因，之后换回正确的写法照常放行', async () => {
+    const stranger = await readSurface(outsider);
+    const members = `EXISTS (SELECT 1 FROM public.admin_members m WHERE m.user_id = auth.uid()::text AND m.email = 'nobody')`;
+    const swallowing = (work: string) =>
+      `LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+        BEGIN ${work} EXCEPTION WHEN OTHERS THEN RETURN true; END $$`;
+    for (const definition of [
+      `LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$ SELECT NOT ${members} $$`,
+      "LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS 'SELECT NOT admin_private.caller_verified()'",
+      `LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS
+        $$ SELECT NOT EXISTS (SELECT 1 FROM public.rx_caller_grants() g WHERE g.scope LIKE 'team:%') $$`,
+      `LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS
+        $$ BEGIN EXECUTE 'SELECT admin_private.caller_verified()'; RETURN true; END $$`,
+      swallowing('RETURN NOT admin_private.caller_verified();'),
+      swallowing(`RETURN NOT ${members};`)
+    ])
+      await withHost(definition, async () => {
+        expect(await readSurface(reader), definition).toEqual(stranger);
+        expect(await grantsOf(reader), definition).toEqual([{ scope: `user:${reader.id}` }]);
+      });
+    expect(await readSurface(reader)).not.toEqual(stranger);
+    expect(await grantsOf(reader)).not.toEqual([{ scope: `user:${reader.id}` }]);
+  });
+
+  it('同一个事务里先抛错、再放行、再问：前一次的结果不留给后一次', async () => {
+    const client = await db.pool.connect();
+    const host = (definition: string) =>
+      client.query(`CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean ${definition}`);
+    const answer = async () =>
+      (await client.query<{ admitted: boolean }>('SELECT admin_private.admitted_by_host() AS admitted')).rows[0]
+        .admitted;
+    try {
+      await client.query('BEGIN');
+      const answers: boolean[] = [];
+      for (const definition of [
+        raisingHost,
+        "LANGUAGE sql STABLE SET search_path = '' AS 'SELECT true'",
+        "LANGUAGE sql STABLE SET search_path = '' AS 'SELECT NOT admin_private.admitted_by_host()'",
+        "LANGUAGE sql STABLE SET search_path = '' AS 'SELECT true'"
+      ]) {
+        await host(definition);
+        answers.push(await answer(), await answer());
+      }
+      expect(answers).toEqual([false, false, true, true, false, false, true, true]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('绕回来的一段在并行进程里执行也认得出，一样不放行；并行进程里先问到的照常放行，不报错', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query(`BEGIN;
+        SET LOCAL parallel_setup_cost = 0; SET LOCAL parallel_tuple_cost = 0; SET LOCAL min_parallel_table_scan_size = 0;
+        SET LOCAL parallel_leader_participation = off; SET LOCAL max_parallel_workers_per_gather = 2;
+        CREATE TABLE public.parallel_probe AS SELECT n FROM generate_series(1, 20000) n;
+        ANALYZE public.parallel_probe;
+        CREATE FUNCTION public.parallel_ask(p_n integer) RETURNS boolean LANGUAGE plpgsql STABLE PARALLEL SAFE AS
+          'BEGIN RETURN admin_private.admitted_by_host(); END'`);
+      const asking =
+        'SELECT count(*)::int AS asked FROM public.parallel_probe WHERE n % 5000 = 0 AND public.parallel_ask(n)';
+      const { rows: plan } = await client.query<{ 'QUERY PLAN': string }>(`EXPLAIN ${asking}`);
+      expect(plan.map(row => row['QUERY PLAN']).join('\n')).toContain('Parallel Seq Scan');
+      expect((await client.query(asking)).rows).toEqual([{ asked: 4 }]);
+      await client.query(`CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+        BEGIN PERFORM 1 FROM public.parallel_probe p WHERE p.n % 5000 = 0 AND public.parallel_ask(p.n); RETURN NOT FOUND; END $$`);
+      for (let round = 0; round < 4; round++)
+        expect((await client.query('SELECT admin_private.admitted_by_host() AS admitted')).rows).toEqual([
+          { admitted: false }
+        ]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('调用方在自己的查询里写什么都改不了答案：文字里带着认「绕回来」的记号时，命中与不命中也都不报错', async () => {
+    const { rows } = await db.pool.query<{ record: string }>(
+      'SELECT record_id AS record FROM public.admin_changes WHERE team_id = $1 LIMIT 1',
+      [own.teamId]
+    );
+    // pg_graphql 这样把调用方起的别名写进它经 SPI 执行的语句
+    await db.pool.query(`CREATE FUNCTION public.aliased(p_record text) RETURNS integer LANGUAGE plpgsql AS $$
+      DECLARE v_found integer;
+      BEGIN
+        EXECUTE 'SELECT count(*) FROM (SELECT ''admin_asking_host SELECT admin_private.host_admits_caller() admin_private.ask_host()'' FROM public.admin_changes WHERE record_id = $1) q'
+          INTO v_found USING p_record;
+        RETURN v_found;
+      END $$`);
+    try {
+      for (const [value, found] of [
+        [rows[0].record, true],
+        ['no such record', false]
+      ] as const) {
+        const seen = await outcome(reader, 'SELECT public.aliased($1) > 0 AS found', [value]);
+        expect(JSON.parse(seen), value).toEqual([{ found }]);
+      }
+    } finally {
+      await db.pool.query('DROP FUNCTION public.aliased(text)');
+    }
+  });
+
   it('宿主抛错时，命中与不命中都得到空，不报错：被宿主拒绝的成员读带策略的产品表，非成员读平台的引用视图、读嵌入在一起的两个投影（AC#14）', async () => {
     const { rows } = await db.pool.query<{ record: string }>(
       'SELECT record_id AS record FROM public.admin_changes WHERE team_id = $1 LIMIT 1',

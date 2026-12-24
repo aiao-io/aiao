@@ -149,7 +149,7 @@ export class MemoryTeamDatabase implements TeamDatabase {
   readonly grantsFailures: Error[] = [];
   readonly tree: TeamWorkingTree = {
     status: async () => this.status(),
-    diff: async () => ({ entries: this.branch().entries }),
+    diff: async () => ({ branchId: this.active, entries: this.branch().entries }),
     commit: async (message, options) => this.guarded(() => this.commit(message, options)),
     discard: async options => this.guarded(() => this.discard(options)),
     restore: async (target, options) => this.guarded(() => this.restore(target, options)),

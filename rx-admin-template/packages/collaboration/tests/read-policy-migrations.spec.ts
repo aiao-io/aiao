@@ -77,17 +77,25 @@ describe('读取判定在每个迁移文件里都是加固后的版本（ADMIN-U
     expect(once).toEqual({ VIEW: 15, POLICY: 3 });
   });
 
-  it('宿主的准入函数只经 admitted_by_host() 调用：抛错与答 NULL 在那一处变成不放行（AC#12）', () => {
-    const direct = migrations.flatMap(({ name, sql }) =>
-      sql
-        .split('\n')
-        .filter(line => /(?<!FUNCTION )admin_private\.host_admits_caller\(\)/.test(line.replace(/--.*$/, '')))
-        .filter(line => !line.includes('to_regprocedure('))
-        .map(line => `${name}：${line.trim()}`)
-    );
-    expect(direct).toEqual([
-      '202611160001_collaboration.sql：RETURN coalesce(admin_private.host_admits_caller(), false);'
+  it('宿主的准入函数只经 ask_host() 调用，它只由 admitted_by_host() 调用：抛错与答 NULL 在那一处变成不放行（AC#12）', () => {
+    const calls = (name: string) =>
+      migrations.flatMap(migration =>
+        migration.sql
+          .split('\n')
+          .filter(line => new RegExp(`(?<!FUNCTION )admin_private\\.${name}\\(\\)`).test(line.replace(/--.*$/, '')))
+          .filter(line => !line.includes('to_regprocedure('))
+          .map(line => `${migration.name}：${line.trim()}`)
+      );
+    expect(calls('host_admits_caller')).toEqual([
+      '202611160001_collaboration.sql：SELECT admin_private.host_admits_caller()'
     ]);
+    expect(calls('ask_host')).toEqual(['202611160001_collaboration.sql：v_admitted := admin_private.ask_host();']);
+  });
+
+  it('认「绕回来」的那个数，ask_host() 设的与 admitted_by_host() 比的相同', () => {
+    const { sql } = migrations.find(({ name }) => name === '202611160001_collaboration.sql')!;
+    const marks = [...sql.matchAll(/vacuum_multixact_freeze_table_age(?:'\))? = '?(\d+)/g)].map(([, mark]) => mark);
+    expect(marks).toEqual(['280012', '280012']);
   });
 
   it('caller_verified() 与 rx_caller_grants() 的正文里都写着宿主的准入函数：宿主靠这段文字认出是协作包的版本，认不出就拒绝安装或启动', () => {

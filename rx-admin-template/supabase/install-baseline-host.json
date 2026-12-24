@@ -177,7 +177,11 @@
     },
     "admin_private.admitted_by_host()": {
       "definition": "FUNCTION admin_private.admitted_by_host() RETURNS boolean",
-      "functionDigest": "7ea3939b1ed98a27d49d25bb6d4be621"
+      "functionDigest": "c2b322020c58ea063f74ae262b47c1e0"
+    },
+    "admin_private.ask_host()": {
+      "definition": "FUNCTION admin_private.ask_host() RETURNS boolean",
+      "functionDigest": "d13491ef0511376ac2b16c3445caa0af"
     },
     "admin_private.broadcast(text,text,jsonb)": {
       "definition": "FUNCTION admin_private.broadcast(p_team_id text, p_app_id text, p_payload jsonb) RETURNS void",

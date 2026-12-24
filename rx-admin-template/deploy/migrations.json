@@ -66,7 +66,7 @@
     },
     {
       "name": "202611160001_collaboration.sql",
-      "summary": "首版协作结构：admin_private schema、治理行、成员、审计、逐记录变更日志、版本行与 can_read()、它的整表写法 caller_can_read()（视图与策略用，每条语句只判一次，ADMIN-US-280 AC#11）及读取策略（热表 admin_audit 的直读策略自 202612100259 起在那里定义）；ADMIN-US-290 阶段 M：成员表 admin_private.memberships 改成兼容视图（平台的 rx_team.members × 团队的工作区，成员资格按团队算），工作区加外键 workspaces_team_fk → rx_team.teams；ADMIN-US-290 阶段 C：共享头不再是表（主干引用存在平台的 rx_team.refs，客户端读平台的 rx_team_refs），工作区加外键 workspaces_workbench_fk → rx_team.workbenches；ADMIN-US-291：是不是宿主模式装的由 admin_private.installed_in_host_mode() 回答（读 admin_private 模式的注释），后面的迁移要分开对待宿主的对象时都问它；没有工作区的团队是不是宿主自己的由 admin_private.host_owned_team() 回答，两个邀请预览的准入在 admin_private.invitation_preview_admitted()（邮箱已确认并得到宿主应用放行，宿主自己的团队照平台的规则）",
+      "summary": "首版协作结构：admin_private schema、治理行、成员、审计、逐记录变更日志、版本行与 can_read()、它的整表写法 caller_can_read()（视图与策略用，每条语句只判一次，ADMIN-US-280 AC#11）及读取策略（热表 admin_audit 的直读策略自 202612100259 起在那里定义）；ADMIN-US-290 阶段 M：成员表 admin_private.memberships 改成兼容视图（平台的 rx_team.members × 团队的工作区，成员资格按团队算），工作区加外键 workspaces_team_fk → rx_team.teams；ADMIN-US-290 阶段 C：共享头不再是表（主干引用存在平台的 rx_team.refs，客户端读平台的 rx_team_refs），工作区加外键 workspaces_workbench_fk → rx_team.workbenches；ADMIN-US-291：是不是宿主模式装的由 admin_private.installed_in_host_mode() 回答（读 admin_private 模式的注释），后面的迁移要分开对待宿主的对象时都问它；没有工作区的团队是不是宿主自己的由 admin_private.host_owned_team() 回答，两个邀请预览的准入在 admin_private.invitation_preview_admitted()（邮箱已确认并得到宿主应用放行，宿主自己的团队照平台的规则），宿主的准入函数只经 admin_private.admitted_by_host() 调用：抛错、或绕回来又问到自己，都按不放行处理，原因写进数据库日志",
       "reversible": false,
       "previousRelease": "首个迁移，没有更早的发布。阶段 M、阶段 C 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库安装步骤以起点 pre-team-members 拒绝，阶段 C 之前装的库以起点 pre-team-storage 拒绝，跨过阶段 M 或阶段 C 回滚要从空库重建",
       "dataImpact": "删除即丢失全部协作数据；所有后续迁移都依赖它",
@@ -219,10 +219,10 @@
     },
     {
       "name": "202612130280_read_policy_verified.sql",
-      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage()（can_read_topic() 随阶段 E1 删掉）、用整表写法 caller_can_read() / caller_can_manage() 的视图与策略、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图，以及只用了整表写法、没有调用 caller_verified() 的策略）并在有遗漏时失败；触发器函数客户端调不到，不算读取路径；ADMIN-US-290 阶段 M：核对另覆盖客户端调得到、直接读平台成员表或邀请表的 Admin 函数与视图（经授权快照的 rx_caller_scopes() 判定也算已核对）；阶段 C：扩展到直接读 rx_team 任何对象的客户端读取路径，202612200290_team_storage.sql 末尾再核对一次；ADMIN-US-291：宿主模式只核对协作包自己的对象（名单 admin_private.own_read_paths() 与 own_projections()），宿主自己的函数、视图与策略不挡安装；宿主的准入函数 host_admits_caller() 读成员视图时另给一条说明（改读 rx_team.members）",
+      "summary": "读策略与授权函数同口径（ADMIN-US-280）：读取判定 can_read() / can_manage()（can_read_topic() 随阶段 E1 删掉）、用整表写法 caller_can_read() / caller_can_manage() 的视图与策略、admin_workspaces 视图与审核收件箱都要求调用者邮箱已验证（admin_private.caller_verified()，读 auth.users.email_confirmed_at），加固后的定义直接写在定义它们的迁移里（全量重跑不回退）；本迁移新增核对函数 admin_private.unverified_read_paths()（列出读成员行却没有核对邮箱验证的函数与视图，以及只用了整表写法、没有调用 caller_verified() 的策略）并在有遗漏时失败；触发器函数客户端调不到，不算读取路径；ADMIN-US-290 阶段 M：核对另覆盖客户端调得到、直接读平台成员表或邀请表的 Admin 函数与视图（经授权快照的 rx_caller_scopes() 判定也算已核对）；阶段 C：扩展到直接读 rx_team 任何对象的客户端读取路径，202612200290_team_storage.sql 末尾再核对一次；ADMIN-US-291：宿主模式只核对协作包自己的对象（名单 admin_private.own_read_paths() 与 own_projections()），宿主自己的函数、视图与策略不挡安装；宿主的准入函数 host_admits_caller() 单独核对（admin_private.admission_asks_back()：从它的定义逐层走，走得回它自己就停下），另给一条说明（改读 rx_team.members）",
       "reversible": false,
       "previousRelease": "兼容：上一版前端只读得到自己有权读的工作台；收紧之后邮箱未验证的成员读不到，与授权函数、命令入口的口径一致。阶段 C 改写了这个文件（ADMIN-US-290，D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 C 之前装的库（还有任何一张搬进 rx_team 的存储表）安装步骤以起点 pre-team-storage 拒绝，跨过阶段 C 回滚要从空库重建",
-      "dataImpact": "不改数据：只替换判定函数与视图条件、新建三个私有函数",
+      "dataImpact": "不改数据：只替换判定函数与视图条件、新建六个私有函数",
       "rollback": "不回滚：撤销即恢复「授权函数不认、读取放行」的口子；跨过阶段 C 回滚要从空库重建",
       "forwardFix": "函数与视图都是 CREATE OR REPLACE，修正后重跑安装步骤即可；核对失败时按报出的函数或视图补上判定：函数用 can_read()，视图与策略用 caller_can_read() 加 caller_verified()（视图与策略的写法不同，见 202611160001 的说明），或调用 caller_verified()"
     },
