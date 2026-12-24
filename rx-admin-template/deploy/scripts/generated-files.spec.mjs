@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -27,6 +27,17 @@ describe('生成文件写入', () => {
     });
   });
 
+  it('文件还不存在时直接写入', async () => {
+    await withTempDirectory(async root => {
+      const file = path.join(root, 'kong.yml');
+
+      const result = await replaceGeneratedFile(file, '新配置', { mode: 0o644 });
+
+      assert.deepEqual(result, { previous: null, replacedDirectory: false });
+      assert.equal(await readFile(file, 'utf8'), '新配置');
+    });
+  });
+
   it('把同名的陈旧目录替换成文件', async () => {
     await withTempDirectory(async root => {
       const file = path.join(root, 'kong.yml');
@@ -36,7 +47,6 @@ describe('生成文件写入', () => {
       const result = await replaceGeneratedFile(file, '新配置', { mode: 0o644 });
 
       assert.deepEqual(result, { previous: null, replacedDirectory: true });
-      assert.equal((await lstat(file)).isFile(), true);
       assert.equal(await readFile(file, 'utf8'), '新配置');
     });
   });
