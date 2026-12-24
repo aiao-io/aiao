@@ -84,7 +84,7 @@ describe('脱敏（AC#1）', () => {
     const keys = [
       ...['refreshToken', 'accessToken', 'apiKey', 'clientSecret', 'newPassword', 'inviteTokenHash', 'APIKey'],
       ...['DB_PASSWORD', 'PGPASSWORD', 'stripe_secret_key', 'SECRET_ACCESS_KEY', 'password_hash', 'PASSWORD_2'],
-      ...['x-api-key', 'X-Auth-Token', 'refreshtoken', 'smsOtp', 'OTP_CODE', 'secret_id']
+      ...['x-api-key', 'X-Auth-Token', 'refreshtoken', 'smsOtp', 'smsotp', 'OTP_CODE', 'secret_id']
     ];
     for (const key of keys) {
       expect(redact(`${key}=s3cr3t`)).toBe(`${key}=[redacted]`);
@@ -105,6 +105,7 @@ describe('脱敏（AC#1）', () => {
     const kept = [
       ...['tokenCount', 'token_type', 'tokenId', 'api_key_id', 'secretName', 'password_updated_at', 'tokenExpiresIn'],
       ...['otpLength', 'passwordMinLength', 'max_tokens', 'tokens', 'tokenizer', 'passwordless', 'passwordlessLogin'],
+      ...['isTokenValid', 'tokenExpired', 'passwordChanged', 'JsonWebTokenError', 'InvalidTokenException'],
       ...['monkey', 'keyboard', 'author', 'secretary', 'key', 'primaryKey', 'laptop', 'compass']
     ];
     for (const key of kept) {
@@ -137,6 +138,20 @@ describe('脱敏（AC#1）', () => {
         'Key (team_id, token_hash)=(t1, s3cr3t) is not present in table "invites".',
         'Key (team_id, token_hash)=([redacted]) is not present in table "invites".'
       ],
+      // 列表达式嵌套多少层、字符串字面量里有没有括号都认得出
+      [
+        "Key (team, COALESCE(NULLIF(lower(token::text), ''::text), '-'::text))=(7, s3cr3t) already exists.",
+        "Key (team, COALESCE(NULLIF(lower(token::text), ''::text), '-'::text))=([redacted]) already exists."
+      ],
+      [
+        "Key (split_part(token::text, ')'::text, 1))=(s3cr3t) already exists.",
+        "Key (split_part(token::text, ')'::text, 1))=([redacted]) already exists."
+      ],
+      // 值里带「右括号 + 换行」时不提前收尾
+      [
+        'Key (name, api_key)=(Acme)\nLtd, s3cr3t) already exists.\nnext line',
+        'Key (name, api_key)=([redacted]) already exists.\nnext line'
+      ],
       // 值里的括号不转义：替换到报错自己的那个右括号为止
       [
         'Key (name, api_key)=(Acme (Shanghai) Ltd, s3)cr3t) is still referenced from table "keys".',
@@ -156,6 +171,9 @@ describe('脱敏（AC#1）', () => {
     for (const [text, expected] of cases) expect(redact(text)).toBe(expected);
     const harmless = 'Key (team_id, number)=(0b4f8a8e-5c6f-4b44-9d43-97e34cbb6c21, 7) already exists.';
     expect(redact(harmless)).toBe(harmless);
+    // 括号外面提到令牌，不影响列名都不敏感的片段
+    const mentioned = `invalid token (see docs): ${harmless}`;
+    expect(redact(mentioned)).toBe(mentioned);
   });
   it('连接串没有用户名时口令同样替换', () => {
     expect(redact('redis://:s3cr3t@cache:6379/0')).toBe('redis://:[password]@cache:6379/0');
@@ -174,7 +192,9 @@ describe('脱敏（AC#1）', () => {
     ['没有闭合的列名', '(a'],
     ['嵌套的括号', '((a)'],
     ['没有结尾的键值片段', '(id)=('],
-    ['右括号反复出现', '(token)=(a) ']
+    ['右括号反复出现', '(token)=(a) '],
+    ['有固定说明的片段反复出现', '(token)=(a) already exists '],
+    ['嵌套很深的列名', '(id)=(((']
   ])('长输入按长度线性处理：%s', (_label, unit) => {
     const text = `${unit.repeat(50_000 / unit.length)}=x`;
     const started = performance.now();

@@ -389,6 +389,34 @@ describe('非对称签名密钥（JWKS）的本地验签（AC#1、AC#4）', () =
       expect(await Promise.all([verify(), verify(), verify()])).toEqual(['none', 'none', 'none']);
       expect(fetch.calls).toBe(3);
     });
+    it('时钟往回拨时按到期处理：重新取一次，撤下的公钥不会因此一直可用', async () => {
+      const { state, fetch, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.clock -= 60 * minute;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+    });
+    it('取失败后时钟往回拨，不会一直停在冷却里', async () => {
+      const { state, fetch, verify } = await endpoint();
+      state.down = true;
+      expect(await verify()).toBe('unavailable');
+      state.down = false;
+      state.clock -= 60 * minute;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(2);
+    });
+    it('公布的公钥里有一把导入不了时跳过它，其余照常使用', async () => {
+      const { state, fetch, verify } = await endpoint();
+      expect(await verify()).toBe('none');
+      state.keys = [{ ...state.keys[0], kid: 'broken', x: 'AA' }, ...state.keys];
+      state.clock += 10 * minute;
+      expect(await verify()).toBe('none');
+      state.clock += 10 * minute;
+      expect(await verify()).toBe('none');
+      expect(fetch.calls).toBe(3);
+    });
     it('有效期可配置，沿用的上限随它变化', async () => {
       const { state, fetch, verify } = await endpoint({ jwksMaxAgeMs: minute });
       expect(await verify()).toBe('none');

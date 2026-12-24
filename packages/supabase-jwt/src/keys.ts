@@ -45,7 +45,7 @@ export interface KeySetOptions {
  * 按 kid 缓存的 JWKS。有效期（`maxAgeMs`）内命中缓存时零网络调用，到期后先重新取一次再验，换成新公布的那一组公钥；
  * kid 未命中时最多每 {@link refetchIntervalMs} 刷新一次，刷新后（或退避期内）仍找不到即按验签不可用拒绝。
  *
- * 取失败（不可达、超时、非 2xx、响应体不是 JSON、公钥无法导入）时，已缓存的公钥从取到时算起最多用两个有效期，
+ * 取失败（不可达、超时、非 2xx、响应体不是 JSON、公布的公钥全都无法导入）时，已缓存的公钥从取到时算起最多用两个有效期，
  * 再往后按验签不可用拒绝；失败后 {@link failureCooldownMs} 内不再重取。并发的刷新合并为一次请求。
  */
 export class KeySet {
@@ -67,8 +67,10 @@ export class KeySet {
     return found;
   }
 
+  /** 距某个时刻多久；时钟往回拨过时按已经过了很久算，下一次校验就重新取，不会等时钟追上。 */
   private since(moment: number): number {
-    return this.options.now() - moment;
+    const elapsed = this.options.now() - moment;
+    return elapsed < 0 ? Infinity : elapsed;
   }
 
   private refresh(): Promise<void> {
@@ -89,7 +91,10 @@ export class KeySet {
     }
   }
 
-  /** 取一次 JWKS 并导入其中可用于验签的公钥；任何一步失败都抛出，由 {@link KeySet.load} 统一记为取失败。 */
+  /**
+   * 取一次 JWKS 并导入其中可用于验签的公钥；失败时抛出，由 {@link KeySet.load} 统一记为取失败。
+   * 个别公钥无法导入时跳过它，不影响其余公钥；一把都没导入成功才算失败。
+   */
   private async download(): Promise<Map<string, PublicKey>> {
     const response = await this.options.fetch(this.options.url, {
       headers: { accept: 'application/json' },
@@ -99,14 +104,17 @@ export class KeySet {
     const body = (await response.json()) as { keys?: unknown };
     if (!Array.isArray(body.keys)) throw unavailable();
     const keys = new Map<string, PublicKey>();
+    let broken = false;
     for (const jwk of body.keys as Jwk[]) {
       const alg = algorithmOf(jwk);
       if (!alg || !usable(jwk)) continue;
-      keys.set(jwk.kid, {
-        alg,
-        key: await crypto.subtle.importKey('jwk', jwk, algorithms[alg].key, false, ['verify'])
-      });
+      const key = await crypto.subtle
+        .importKey('jwk', jwk, algorithms[alg].key, false, ['verify'])
+        .catch(() => undefined);
+      if (key) keys.set(jwk.kid, { alg, key });
+      else broken = true;
     }
+    if (broken && keys.size === 0) throw unavailable();
     return keys;
   }
 }

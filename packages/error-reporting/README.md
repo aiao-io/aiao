@@ -48,13 +48,13 @@
 
 认 `key=value`、`key: value` 与 `"key":"value"` 三种写法。键名先拆成词（驼峰、连续大写、下划线、连字符都是边界）再判断：
 
-- 含 `token`、`password`、`secret`、`api key`（`apiKey` / `api_key` / `apikey`）或 `otp` 的算敏感，前后缀不影响：`refreshToken`、`clientSecret`、`x-api-key`、`DB_PASSWORD`、`stripe_secret_key`、`token_hash`；全小写连写时看结尾（`refreshtoken`）。
-- 以说明性的词结尾的保留：`count`、`limit`、`length`、`size`、`usage`、`type`、`name`、`id`、`version`、`status`、`policy`、`at`、`in`、`ttl`、`expiry`、`expires`、`enabled`、`required`，例如 `tokenCount`、`token_type`、`password_updated_at`。`secret_id` 例外，按敏感处理。
+- 含 `token`、`password`、`secret`、`api key`（`apiKey` / `api_key` / `apikey`）或 `otp` 的算敏感，前后缀不影响：`refreshToken`、`clientSecret`、`x-api-key`、`DB_PASSWORD`、`stripe_secret_key`、`token_hash`；全小写连写时看结尾（`refreshtoken`、`smsotp`）。
+- 以说明性的词结尾的保留：`count`、`limit`、`length`、`size`、`usage`、`type`、`name`、`id`、`version`、`status`、`policy`、`at`、`in`、`ttl`、`expiry`、`expires`、`expired`、`changed`、`valid`、`enabled`、`required`，以及错误类名的 `error`、`exception`，例如 `tokenCount`、`token_type`、`password_updated_at`、`JsonWebTokenError`。`secret_id` 例外，按敏感处理。
 - 只是含有这些字母的不算：`tokens`、`tokenizer`、`passwordless`、`secretary`。
 
-带引号的值替换到配对的引号（没有配对的到行尾；JSON 里再套一层 JSON 的到外层引号）；没有引号的值替换到空白、逗号、分号、`&` 或 `}` 为止，所以带空格的值要加引号才会整个替换。
+带引号的值替换到配对的引号（没有配对的到行尾；JSON 里再套一层 JSON 的到外层引号）；没有引号的值替换到空白、引号、逗号、分号、`&` 或 `}` 为止，所以带空格或引号的值要加引号才会整个替换。引号只认 `"` 与 `'`，中文引号不算。
 
-数据库报错里的 `Key (team_id, token)=(7, …) already exists` 按同一套规则看列名（列可以是 `lower(token)` 这样的表达式）：有一列敏感，整段值一起替换成 `[redacted]`；都不敏感时原样保留，其中的邮箱等仍按上表替换。
+数据库报错里的 `Key (team_id, token)=(7, …) already exists` 按同一套规则看列名（列可以是任意层数的表达式，如 `lower(btrim(token))`；认不出列名从哪里开始时按前面的全部内容判断）：有一列敏感，整段值一起替换成 `[redacted]`；都不敏感时原样保留，其中的邮箱等仍按上表替换。
 
 ### 边界：不做猜测替换
 
