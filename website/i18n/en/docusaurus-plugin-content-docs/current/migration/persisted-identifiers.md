@@ -33,6 +33,52 @@ When a new client opens an old database, the adapter renames the old system obje
 
 The upgrade is one-way. To keep a way back to an older release (0.0.29 or 0.0.28), **export a backup with that older release before upgrading**.
 
+## One database per identity: the identity digest changed too
+
+A database remembers its owner by an identity digest. 0.0.29 computed it with the domain string `'rxdb-identity'`; since 0.0.30 it is `'rx-identity'`, so the same identity gets a different digest. The digest is stored in two places: the identity binding inside the database, and the database name computed from the identity. The binding is handled for you after the upgrade; **the name is not**.
+
+You are affected if, on 0.0.29, you declared `identity`, synced with Supabase (the sync plugin binds the first session even without `identity`), or named databases with `getRxDBIdentityDatabaseName()` or `scopedDatabaseName()`. Releases before 0.0.29 had none of these.
+
+**The binding.** Releases after 0.0.31 recognise the 0.0.29 digest. When the owner opens the database (or, without a declared `identity`, when the original session first syncs), the binding is rewritten to the current digest in one transaction. A failure rolls back and is retried next time. Any other identity is still refused. 0.0.30 and 0.0.31 refuse the owner with `AiaoRxIdentityMismatchError` (or `IdentityMismatchError` when syncing); business data is untouched, so upgrade instead of deleting the database.
+
+**The name.** `getAiaoRxIdentityDatabaseName()` returns a different name than 0.0.29 did and cannot know whether an old database exists. Check for it before you create the instance, and keep using the old name when it is there:
+
+```ts
+import {
+  cloneEntityClasses,
+  getAiaoRxIdentityDatabaseName,
+  getLegacyAiaoRxIdentityDatabaseName,
+  type AiaoRxIdentity,
+  type LocalAiaoRxAdapter
+} from '@aiao/rx';
+
+// Probe only, never connect: createDatabase is your own function that builds the instance and registers adapters
+async function existsOnDevice(dbName: string, identity: AiaoRxIdentity): Promise<boolean> {
+  const probe = createDatabase(dbName, identity, cloneEntityClasses(entities));
+  const adapter = (await probe.getAdapter('wa-sqlite')) as LocalAiaoRxAdapter;
+  if (!adapter.inspectStorage) throw new Error('This backend cannot tell whether the database exists');
+  return (await adapter.inspectStorage()) !== 'missing';
+}
+
+async function resolveDatabaseName(identity: AiaoRxIdentity): Promise<string> {
+  const name = getAiaoRxIdentityDatabaseName('todo', identity);
+  const legacyName = getLegacyAiaoRxIdentityDatabaseName('todo', identity);
+  if (!(await existsOnDevice(legacyName, identity))) return name;
+  // Both exist: the new one may hold unpushed changes, so open it first and push them.
+  // newDatabaseSettled reads a marker that your app stores; see below
+  if ((await existsOnDevice(name, identity)) && !newDatabaseSettled(identity)) return name;
+  return legacyName;
+}
+```
+
+- The old name can be used indefinitely; ownership is checked against the binding, not the name.
+- Pass exactly the base name you used then. `scopedDatabaseName()` trims it, so pass the trimmed one. With `SupabaseSession`, the identity is `session.snapshot.identity`.
+- Where `inspectStorage()` is missing or throws (for example when an Electron or Tauri host owns the files), find out another way. Do not probe by connecting: that creates an empty database.
+- If 0.0.30 or 0.0.31 already created a database under the new name, the device has two. They are not merged. Open the new one and push its pending changes, store a marker that it is settled (`newDatabaseSettled` in the example), then switch to the old name. Without the marker the new database is opened first every time and the old one is never reached. Delete neither until both have nothing left to push. An app without a remote has to copy the data from one to the other itself, and stores the marker after that.
+- `removeAiaoRxIdentityData()` only removes the databases you list, so list the old name as well.
+
+If you do nothing, the app opens an empty database under the new name. Pushed data is pulled again; changes that were never pushed seem lost but are still in the old database, which is never opened, moved or deleted automatically.
+
 ## Supabase servers: upgrade the server first
 
 The server keeps no compatibility aliases for the old names. On `connect()` a new client first calls `rx_server_protocol()`. When it is missing and the pre-rename `rxdb_server_version()` exists, connecting fails with a `SupabaseConfigError` that points to `docker/sql/production/rx-rename-upgrade.sql`, instead of a `PGRST202` on every request. Old clients connected to a renamed server cannot find any function and stop syncing; their local data is kept and upgrading them resumes sync.
@@ -69,7 +115,7 @@ A failed run rolls back on its own and leaves the old names in place. To go back
 
 ## Frozen names
 
-These values take part in encoding, content addressing or derived ids, so they keep `rxdb` on purpose: the change-id prefix `__rxdb_change_id__:`, the value envelope key `$rxdbChangeValue`, the hash domains `rxdb.commit.*.v1` and `rxdb.working-tree.*`, the backup archive magic `RXDBBAK`, the many-to-many junction id namespace `rxdb-junction:v1:`, and existing `rxdb_bucket` columns.
+These values take part in encoding, content addressing or derived ids, so they keep their spelling on purpose: the change-id prefix `__rxdb_change_id__:`, the value envelope key `$rxdbChangeValue`, the hash domains `rxdb.commit.*.v1` and `rxdb.working-tree.*`, the backup archive magic `RXDBBAK`, the many-to-many junction id namespace `rxdb-junction:v1:`, the identity digest domains `'rxdb-identity'` (0.0.29, recognised only) and `'rx-identity'`, and existing `rxdb_bucket` columns.
 
 ## Backups
 

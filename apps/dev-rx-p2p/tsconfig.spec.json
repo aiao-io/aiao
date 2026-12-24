@@ -7,7 +7,7 @@
   },
   "extends": "./tsconfig.json",
   "files": ["src/test-setup.ts"],
-  "include": ["vite.config.mts", "src/**/*.ts", "server/**/*.ts", "shared/**/*.ts"],
+  "include": ["vite.config.mts", "src/**/*.ts", "server/**/*.ts", "shared/**/*.ts", "scripts/release-flow.mjs"],
   "references": [
     {
       "path": "../../packages/rx-plugin-p2p/tsconfig.lib.json"

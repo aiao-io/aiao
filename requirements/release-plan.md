@@ -119,9 +119,27 @@ done
 已经知道要写进下一版发布说明的行为变化（随改动登记，不代表已经列全）：
 
 - `@aiao/rx-adapter-pglite`：适配器自己的 `saveMany()` 遇到重复主键时抛主键冲突、整批回滚，不再改写已有的行；同一批里 id 重复也报错，以前以最后一条为准。与 SQLite 适配器一致。`entityManager.saveMany()` 不受影响（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
-- PGlite 使用 IndexedDB 存储时，`save()` 与事务等写进持久存储才返回；空间不足写不进去时抛错误码 `DURABILITY_LOST`，这时写入已经提交，不要重做。切换分支、合并、撤销与重做遇到它也按已提交处理，错误照抛；合并时遇到它，不接着删源分支。用 `@aiao/rx` 新增的 `isDurabilityLostError(error)` 判断。
+- PGlite 使用 IndexedDB 存储时，`save()` 与事务等写进持久存储才返回；空间不足写不进去时抛错误码 `DURABILITY_LOST`，这时写入已经提交，不要重做。切换分支、合并、撤销与重做遇到它也按已提交处理，错误照抛；合并时遇到它，不接着删源分支。用 `@aiao/rx` 新增的 `isDurabilityLostError(error)` 判断。空间腾出来之前读照常，写入不执行、抛 `STORAGE_NOT_WRITABLE`，腾出空间后重做。
+- `@aiao/rx-plugin-sync` 配 PGlite 的 IndexedDB 存储：拉取或推送的一批已提交、只是没写进持久存储时，计数、游标与撤销边界按已提交结算，错误抛出（拉取抛带进度的 `AiaoRxPartialSyncError`）或列在结果的 `failures` 里。已知存储写不进去时，推送、首次推分支与 QueryCache 重放在发往远端之前就停下，报 `STORAGE_NOT_WRITABLE`。
+- `@aiao/rx-plugin-sync`：QueryCache 重放离线编辑时，改为先推水位线、再修判负行的本地缓存；缓存没有提交就退回水位线，错误照抛，与以前一样下一轮重判。配 PGlite 的 IndexedDB 存储、这两笔里有一笔没写进持久存储时，`flushQueryCacheOutbox()` 不再抛出，计数与冲突照样交回，`failures` 里多一条 `entityId` 为 `null` 的 `DURABILITY_LOST`。缓存没有提交、水位线也退不回去时同样不抛出，那一条是带着两个错误的 `AggregateError`，本地缓存可能还是旧的。这两种情况水位线都已经推进，已经推上去的不要再推。
+- `@aiao/rx-plugin-sync`：带条件的 `pushRepository()` 途中拉取改写了本地数据、随后又失败时，撤销历史照样清空，不会再撤销到合并之前。各后端都一样。
+- `@aiao/rx-plugin-history` 配 PGlite 的 IndexedDB 存储：撤销之后再保存、这次保存没写进持久存储时，重做栈照样清空；库里的作废标记等能写入之后再补。
 - `@aiao/rx-plugin-sync`：在分支上拉取时，两次读取之间提交的祖先分支变更不再漏掉。`0.0.30`、`0.0.31` 有这个问题，已经漏掉的变更升级后不会自动补回。在分支上拉到新变更时，请求数至多是 `2 × 分支数 - 1`，在 `main` 上不变。自定义远端适配器的 `pullChangesBatch` 如果按分支拆成几次请求，要自己补上几次读取之间的提交；同步的读请求要走主库（[评审记录](reviews/rx-plugin-sync/RV-01a2a71c4c817766920574732d952511-ancestor-pull-snapshot.md)）。
+- `@aiao/rx`、`@aiao/rx-plugin-sync`：认得 0.0.29 写下的身份摘要，原主人重新打得开自己的旧库；`0.0.30`、`0.0.31` 会拒绝原主人，要升级到下一版才解除。按身份算库名的应用还要自己改：先用新增的 `getLegacyAiaoRxIdentityDatabaseName` 找旧库，两个库都在时先推完新库再切回旧名字；「从此设备移除此账户数据」要把旧名字的库也列进去（[迁移文档](../website/docs/migration/persisted-identifiers.md)、[评审记录](reviews/rx/RV-01a2a75076f57e09bb6029db9d3f0db7-identity-digest-domain-renamed.md)）。
+- `@aiao/rx-plugin-team`：带 `landing` 的 `pull()` 改为拉取结束时落地一次，以前每导入一页就可能切回主干，下载期间保存的修改会落到主干上（[US-336](stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）。`afterCommitId` 要给应用自己保存的「上一次成功落地的拉取的 `head`」，不要用本机主干头或失败结果的 `head`，否则会漏报已合并的分支。
 - `@aiao/supabase-sql`：`invitationsSql()` 多一个可选参数 `previewGate`，不给时生成的 SQL 不变。
+- `@aiao/rx-model` 与三个框架绑定包：`EntityList` 的 `dataSource` 新增服务端查询与分页（`remote`、`filterFields`、`flatFilter`、`refresh`、`error`，[US-551](stories/domain/US-551-entity-list-remote-source.md)）、按整行格式化和列对齐（`formatters` 的第二个参数、`align`，[US-552](stories/domain/US-552-entity-list-row-format.md)），都是可选的，不给时照旧。行为变化：换 `namespace` / `name` 时重新载入当前的 `initialFilter`，以前换了实体就没有初始条件；Angular 的 `EntityListComponent.pendingQueryValid` 改为只读。
+- 三个框架绑定包：保存被唯一、CHECK 或区间排他约束拒绝时，提示显示在相关字段旁并聚焦它；问题不止一条，或归不到能改的字段时，页签条下方出现错误摘要并获得焦点。摘要取代原来底部的错误区，`data-testid` 仍是 `entity-detail-errors`，但只有单个字段出错时不再出现；按它找校验错误的测试要改（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
+- 三个框架绑定包：保存失败时用户已把焦点移到别处的，不抢焦点，由 `role="status"` 的状态区播报。
+- 三个框架绑定包：离开字段就显示它的错误，不必等到提交；切到关系页签被校验挡住时，聚焦第一个出错字段。
+- 三个框架绑定包：没通过解析的输入（如数字框里的字母）留在控件里，修正之前不能保存；以前会作废它，按上一个合法值保存。Angular 与 Vue 的文本控件改为逐键解析，`fieldChanged` / `field-changed` 与未保存输入的通知随之在打字时就发出，不再等失焦或回车。React 的数组与 JSON 控件打字时不再重排内容。
+- 三个框架绑定包：单独使用的 `EntityForm` 自己显示校验错误，不需要宿主把 `validationErrors` 传回 `fieldErrors`；仍然传回的会合并去重。提交失败时聚焦第一个出错字段。
+- 三个框架绑定包：编辑保存只写用户改过的字段，别处改过的其他字段不再被打开表单时的旧值覆盖。保存被拒后取消、换记录或卸载，这张表单写进共享实例、又没有落库的值会还原。
+- 三个框架绑定包：保存途中取消、换记录或卸载，之后才到的失败不影响界面，但照样上报；以前 Vue 与 Angular 在部分情形下不上报。
+- `@aiao/rx-model-angular`：`EntityDetailComponent` 去掉公开成员 `formErrors`、`saveError`、`displayedFormErrors`，没有对应的替代成员。要自己展示错误的，改用 `/headless` 的详情控制器，读快照的 `issues` 与 `saveFailure`。
+- `@aiao/rx-model`：保存失败的文案改为受控，不再拼数据库原文，也不再统一加「保存失败：」；只有分支不符和记录已被删除还带这个前缀。`formatEntitySaveError()` 的返回内容随之改变，它的元数据参数要传完整的 `EntityMetadata`（用 `getEntityMetadata(...)` 取）；判断错误种类改用新增的 `attributeEntitySaveFailure()`，不要匹配文案。
+- `@aiao/rx-model` 的 `EntityDetailController`：归到字段的保存失败，改相关字段才清除，以前改任意字段都清；没有归到字段的仍是改任意字段即清。`close()` 也清除保存失败。保存期间切换语言或字段配置不再使这次保存作废。保存期间改过草稿、之后才失败的，相关字段仍是提交时的值、或没有归到字段时，会记进快照，以前一律不记。
+- `@aiao/rx-model` 的 `EntityFormController`：字段变成只读或隐藏时，丢弃它没通过解析的输入，不再挡住提交。`reset` 事件多了 `reason`；新增 `visibleErrors`、`touchField()`、`requestFocus()` 等，见 [Headless 文档](../website/docs/entity-model/headless.md#何时显示字段错误)。
 
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
 

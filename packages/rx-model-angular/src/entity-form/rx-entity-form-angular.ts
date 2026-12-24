@@ -1,7 +1,12 @@
 import {
   cloneStructured,
   dateFieldDisplay,
+  displayedFieldErrors,
+  firstErrorField,
+  focusFormField,
+  FormInputEcho,
   structuralEqual,
+  trackFieldBlur,
   type EntityFormController,
   type EntityFormData,
   type EntityFormSnapshot,
@@ -13,15 +18,21 @@ import {
   type RelatedEntityProvider,
   type RelationFieldActionContext
 } from '@aiao/rx-model';
-import { JsonPipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
+  ElementRef,
+  inject,
+  Injector,
   input,
   output,
   signal,
+  viewChild,
   type TemplateRef
 } from '@angular/core';
 import { LucideCheck } from '@lucide/angular';
@@ -53,7 +64,6 @@ let nextFormId = 0;
     FormDateFieldComponent,
     FormSelectComponent,
     Input,
-    JsonPipe,
     LucideCheck,
     NumberFieldComponent,
     NgTemplateOutlet,
@@ -61,10 +71,14 @@ let nextFormId = 0;
     SwitchThumb,
     Textarea
   ],
-  template: `<form class="grid grid-cols-1 gap-4 md:grid-cols-2" (submit)="$event.preventDefault(); onSubmit()">
+  template: `<form
+    class="grid grid-cols-1 gap-4 md:grid-cols-2"
+    #formElement
+    (submit)="$event.preventDefault(); onSubmit()"
+  >
     @for (field of editableFields(); track field.field) {
-      @let error = errorMessages().get(field.field);
-      @let errorId = error ? formId + '-error-' + field.field : null;
+      @let errors = errorMessages().get(field.field);
+      @let errorId = errors ? formId + '-error-' + field.field : null;
       <fieldset class="fieldset" [attr.data-field]="field.field" [class.md:col-span-2]="isWideField(field)">
         <legend class="fieldset-legend">
           {{ field.displayName }}
@@ -152,8 +166,8 @@ let nextFormId = 0;
                 [attr.aria-invalid]="errorId ? true : null"
                 [attr.aria-label]="field.displayName"
                 [placeholder]="field.placeholder ?? ''"
-                [value]="textValue(field)"
-                (change)="onFieldChange(field, $any($event.target).value)"
+                [value]="inputText(field, plainText)"
+                (input)="onFieldChange(field, $any($event.target).value)"
                 inputmode="numeric"
                 type="text"
                 uiInput
@@ -166,8 +180,8 @@ let nextFormId = 0;
                 [attr.aria-invalid]="errorId ? true : null"
                 [attr.aria-label]="field.displayName"
                 [placeholder]="field.placeholder ?? t('text.0f4507b76e')"
-                [value]="binaryToHex(formData()[field.field])"
-                (change)="onFieldChange(field, $any($event.target).value)"
+                [value]="inputText(field, binaryToHex)"
+                (input)="onFieldChange(field, $any($event.target).value)"
                 uiTextarea
               ></textarea>
             }
@@ -203,8 +217,8 @@ let nextFormId = 0;
                   [attr.aria-invalid]="errorId ? true : null"
                   [attr.aria-label]="field.displayName"
                   [placeholder]="field.placeholder ?? t('text.07a7f1dd37')"
-                  [value]="$any(formData()[field.field] ?? []).join(', ')"
-                  (change)="onFieldChange(field, $any($event.target).value)"
+                  [value]="inputText(field, listText)"
+                  (input)="onFieldChange(field, $any($event.target).value)"
                   type="text"
                   uiInput
                 />
@@ -217,8 +231,8 @@ let nextFormId = 0;
                 [attr.aria-invalid]="errorId ? true : null"
                 [attr.aria-label]="field.displayName"
                 [placeholder]="field.placeholder ?? t('text.65c1f50349')"
-                [value]="$any(formData()[field.field] ?? []).join(', ')"
-                (change)="onFieldChange(field, $any($event.target).value)"
+                [value]="inputText(field, listText)"
+                (input)="onFieldChange(field, $any($event.target).value)"
                 type="text"
                 uiInput
               />
@@ -230,8 +244,8 @@ let nextFormId = 0;
                 [attr.aria-invalid]="errorId ? true : null"
                 [attr.aria-label]="field.displayName"
                 [placeholder]="field.placeholder ?? 'JSON'"
-                [value]="formData()[field.field] !== null ? (formData()[field.field] | json) : ''"
-                (change)="onFieldChange(field, $any($event.target).value)"
+                [value]="inputText(field, jsonText)"
+                (input)="onFieldChange(field, $any($event.target).value)"
                 uiTextarea
               ></textarea>
             }
@@ -242,8 +256,8 @@ let nextFormId = 0;
                 [attr.aria-invalid]="errorId ? true : null"
                 [attr.aria-label]="field.displayName"
                 [placeholder]="field.placeholder ?? 'JSON'"
-                [value]="formData()[field.field] !== null ? (formData()[field.field] | json) : ''"
-                (change)="onFieldChange(field, $any($event.target).value)"
+                [value]="inputText(field, jsonText)"
+                (input)="onFieldChange(field, $any($event.target).value)"
                 uiTextarea
               ></textarea>
             }
@@ -285,7 +299,7 @@ let nextFormId = 0;
                   [attr.aria-invalid]="errorId ? true : null"
                   [attr.aria-label]="field.displayName"
                   [placeholder]="field.placeholder ?? ''"
-                  [value]="textValue(field)"
+                  [value]="inputText(field, plainText)"
                   (input)="onFieldChange(field, $any($event.target).value)"
                   uiTextarea
                 ></textarea>
@@ -297,7 +311,7 @@ let nextFormId = 0;
                   [attr.aria-label]="field.displayName"
                   [placeholder]="field.placeholder ?? ''"
                   [type]="textInputType(field)"
-                  [value]="textValue(field)"
+                  [value]="inputText(field, plainText)"
                   (input)="onFieldChange(field, $any($event.target).value)"
                   uiInput
                 />
@@ -306,7 +320,11 @@ let nextFormId = 0;
           }
         }
         @if (errorId) {
-          <p class="text-error text-sm" [id]="errorId" role="alert">{{ error }}</p>
+          <p class="text-error flex flex-col text-sm" [id]="errorId" role="alert">
+            @for (message of errors; track message) {
+              <span>{{ message }}</span>
+            }
+          </p>
         }
         @if (field.helpText) {
           <p class="label">{{ field.helpText }}</p>
@@ -326,6 +344,8 @@ let nextFormId = 0;
 })
 export class EntityFormComponent {
   readonly #modelBinding = useModelI18n();
+  readonly #injector = inject(Injector);
+  readonly #echo = new FormInputEcho();
   #lastInputData: EntityFormData | undefined;
   /** 宿主控制器每发布一次递增，带动快照重读。 */
   readonly #hostedVersion = signal(0);
@@ -337,16 +357,22 @@ export class EntityFormComponent {
     this.#hostedVersion();
     return hosted.snapshot;
   });
+
+  private readonly formElement = viewChild.required<ElementRef<HTMLFormElement>>('formElement');
+
   protected readonly formId = `rx-entity-form-${nextFormId++}`;
   /** 日期字段的显示方式（纯日期 / 纯时间 / 日期时间） */
   protected readonly dateFieldDisplay = dateFieldDisplay;
-  protected readonly errorMessages = computed(
-    () => new Map(this.fieldErrors()?.map(({ field, message }) => [field, message]))
+  protected readonly errorMessages = computed(() =>
+    displayedFieldErrors(this.#snapshot().visibleErrors, this.fieldErrors())
   );
 
   readonly fields = input.required<FormFieldConfig[]>();
   readonly data = input.required<EntityFormData>();
-  /** 要在对应控件旁显示的字段错误。 */
+  /**
+   * 宿主要在对应控件旁显示的字段错误（如存储约束的拒绝）。
+   * 表单自己校验出的错误不用传，离开字段或提交不通过时自动显示；两者合并，文案相同的只留一条。
+   */
   readonly fieldErrors = input<readonly FormFieldValidationError[]>();
   readonly mode = input<FormMode>('view');
   readonly relatedEntityProvider = input<RelatedEntityProvider>();
@@ -367,6 +393,7 @@ export class EntityFormComponent {
   readonly fieldChanged = output<FormFieldChangeEvent>();
   readonly formSubmitted = output<EntityFormData>();
   readonly formCancelled = output<void>();
+  /** 校验失败（解析失败或提交校验失败）；离开字段时揭示错误不触发 */
   readonly validationErrors = output<FormValidationResult>();
 
   /** 输入 signal 在组件实例化后才可读取，因此先建立空控制器，再由 effect 同步真实输入。 */
@@ -375,6 +402,14 @@ export class EntityFormComponent {
     const hosted = this.controller();
     if (!hosted) return;
     onCleanup(hosted.subscribe(() => this.#hostedVersion.update(version => version + 1)));
+  });
+  /** 控制器的事件：作废上一轮输入的原文，定位字段。 */
+  readonly controllerEvents = effect(onCleanup => {
+    const stop = this.#active().subscribe((_snapshot, event) => {
+      this.#echo.observe(event);
+      if (event.type === 'focusRequested') this.#focusField(event.field);
+    });
+    onCleanup(stop);
   });
   readonly formInputSync = effect(() => {
     const controller = this.#active();
@@ -419,23 +454,37 @@ export class EntityFormComponent {
   get t() {
     return this.#modelBinding.t;
   }
-  /** 解析失败的输入随即作废：错误只经 validationErrors 报告，提交仍按最近合法值校验（已发布语义）。 */
+
+  constructor() {
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(() =>
+      destroyRef.onDestroy(trackFieldBlur(this.formElement().nativeElement, field => this.#active().touchField(field)))
+    );
+  }
+
+  /** 字段变更：没通过解析的输入留在控件里并挡住提交，不更新表单数据，经 validationErrors 报告（三端同语义）。 */
   onFieldChange(field: FormFieldConfig, rawValue: unknown): void {
-    const controller = this.#active();
-    const result = controller.setField(field.field, rawValue);
-    if (result.ok) {
-      this.fieldChanged.emit(result.event);
+    const result = this.#active().setField(field.field, rawValue);
+    if (!result.ok) {
+      this.validationErrors.emit(result.result);
       return;
     }
-    controller.discardInput(field.field);
-    this.validationErrors.emit(result.result);
+    this.#echo.record(field.field, rawValue, result.event.value);
+    this.fieldChanged.emit(result.event);
   }
 
   onSubmit(): void {
     if (this.submitDisabled()) return;
-    const result = this.#active().submit();
-    if (!result.valid) this.validationErrors.emit(result.result);
-    else this.formSubmitted.emit(result.data);
+    const controller = this.#active();
+    const result = controller.submit();
+    if (result.valid) {
+      this.formSubmitted.emit(result.data);
+      return;
+    }
+    this.validationErrors.emit(result.result);
+    // 用宿主的控制器时，焦点去哪由宿主决定（详情可能要聚焦摘要）
+    const errorField = firstErrorField(controller.snapshot);
+    if (!this.controller() && errorField !== undefined) controller.requestFocus(errorField);
   }
 
   onCancel(): void {
@@ -587,9 +636,25 @@ export class EntityFormComponent {
     }));
   }
 
-  /** 文本类输入的回显值：uiInput / uiTextarea 的 value 只收字符串，空值回显空串，数字与 bigint 按字符串回显 */
-  protected textValue(field: FormFieldConfig): string {
-    return String(this.formData()[field.field] ?? '');
+  /** 纯文本字段的输入回显：uiInput / uiTextarea 的 value 只收字符串，空值回显空串，数字与 bigint 按字符串回显 */
+  protected plainText(value: unknown): string {
+    return String(value ?? '');
+  }
+
+  /** 数组字段的输入回显 */
+  protected listText(value: unknown): string {
+    return ((value ?? []) as unknown[]).join(', ');
+  }
+
+  /** JSON 类字段的输入回显 */
+  protected jsonText(value: unknown): string {
+    return value === null || value === undefined ? '' : JSON.stringify(value, null, 2);
+  }
+
+  /** 文本控件回显的文字：用户打的原文优先，没有时按值格式化 */
+  protected inputText(field: FormFieldConfig, format: (value: unknown) => string): string {
+    const state = this.#snapshot().fieldStates.find(({ config }) => config.field === field.field);
+    return state ? this.#echo.text(state, format) : '';
   }
 
   protected selectedRelatedId(field: FormFieldConfig): string {
@@ -598,5 +663,10 @@ export class EntityFormComponent {
 
   protected relationActionContext(field: FormFieldConfig): RelationFieldActionContext {
     return { field, select: id => this.onFieldChange(field, id) };
+  }
+
+  /** 渲染完成后定位到字段；组件已销毁时不执行 */
+  #focusField(field: string): void {
+    afterNextRender(() => focusFormField(this.formElement().nativeElement, field), { injector: this.#injector });
   }
 }

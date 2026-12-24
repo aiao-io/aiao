@@ -9,7 +9,8 @@ import { beforeEach } from 'vitest';
 // 此前写在那里的 `provideZonelessChangeDetection()` 被静默忽略
 const testBed = getTestBed();
 
-if (!testBed.platform) {
+// 标了 `@vitest-environment node` 的 spec 测服务端渲染，由它自己建服务端平台：浏览器平台先建会占住全局的 DOM 适配器
+if (typeof document !== 'undefined' && !testBed.platform) {
   testBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting(), {
     teardown: { destroyAfterEach: true }
   });

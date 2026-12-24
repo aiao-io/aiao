@@ -261,6 +261,18 @@ export interface PendingChangeCountAdapter {
 
 const IDENTITY_KEY_VERSION = 1;
 
+/**
+ * 身份指纹的摘要域，与核心的身份键同一个值
+ *
+ * @remarks
+ * 参与取摘要，摘要落进绑定行：**改一个字符，既有库的会话就会被判成别的身份**。
+ * 登记在 `requirements/persisted-identifiers.json`，值由 `scoped-sync.spec.ts` 的常量钉死。
+ */
+const IDENTITY_FINGERPRINT_DOMAIN = 'rx-identity';
+
+/** npm 上 0.0.29 用的摘要域：只用来认已经落盘的旧绑定行，新写入一律用 {@link IDENTITY_FINGERPRINT_DOMAIN} */
+const LEGACY_IDENTITY_FINGERPRINT_DOMAIN = 'rxdb-identity';
+
 /** 绑定身份的种类：未登录的访客共用一个 `anon`，登录用户各自一个 `user` */
 export type ScopedIdentityKind = 'anon' | 'user';
 
@@ -308,9 +320,23 @@ export class IdentityMismatchError extends AiaoRxIdentityMismatchError {
  * @returns 64 位小写十六进制，与核心算的身份键同一算法；不含 subject 原文
  */
 export function identityFingerprint(identity: ScopedSyncIdentity): string {
-  const encoded = JSON.stringify(['rx-identity', IDENTITY_KEY_VERSION, identity.scope, identity.subject]);
-  return sha256Hex(new TextEncoder().encode(encoded));
+  return digestIdentity(IDENTITY_FINGERPRINT_DOMAIN, identity);
 }
+
+/**
+ * 0.0.29 写进绑定行的身份指纹：只用来认出同一个身份的旧绑定行
+ *
+ * @param identity - 调用者身份
+ * @returns 64 位小写十六进制
+ *
+ * @internal
+ */
+export function legacyIdentityFingerprint(identity: ScopedSyncIdentity): string {
+  return digestIdentity(LEGACY_IDENTITY_FINGERPRINT_DOMAIN, identity);
+}
+
+const digestIdentity = (domain: string, identity: ScopedSyncIdentity): string =>
+  sha256Hex(new TextEncoder().encode(JSON.stringify([domain, IDENTITY_KEY_VERSION, identity.scope, identity.subject])));
 
 /**
  * 按身份算本地库名

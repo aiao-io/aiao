@@ -94,10 +94,10 @@ describe('EntityTable（真实组件）', () => {
 
   it('无记录且非加载中时渲染空态，加载中渲染 spinner', () => {
     const empty = renderTable({ records: [] });
-    expect(empty.container.querySelector('[aria-label="暂无数据"]')).toBeTruthy();
+    expect(empty.container.querySelector('.empty-default')?.textContent).toBe('暂无数据');
 
     const loading = renderTable({ records: [], loading: true });
-    expect(loading.container.querySelector('[aria-label="暂无数据"]')).toBeNull();
+    expect(loading.container.querySelector('.empty-default')).toBeNull();
     expect(loading.container.querySelector('.loading-spinner')).toBeTruthy();
   });
 

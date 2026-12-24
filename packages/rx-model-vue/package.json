@@ -68,6 +68,7 @@
   },
   "devDependencies": {
     "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
     "@aiao/rx-model": "workspace:*",
     "@aiao/rx-plugin-history": "workspace:*",
     "@aiao/rx-test": "workspace:*",

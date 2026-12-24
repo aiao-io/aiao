@@ -34,6 +34,10 @@
         "kind": "value"
       },
       {
+        "name": "attributeEntitySaveFailure",
+        "kind": "value"
+      },
+      {
         "name": "BatchChangeItem",
         "kind": "type"
       },
@@ -214,6 +218,10 @@
         "kind": "value"
       },
       {
+        "name": "createEntityListSourceFetcher",
+        "kind": "value"
+      },
+      {
         "name": "createEntityRowNavigator",
         "kind": "value"
       },
@@ -350,6 +358,10 @@
         "kind": "value"
       },
       {
+        "name": "deriveEntityListSourceState",
+        "kind": "value"
+      },
+      {
         "name": "deriveRowCapabilities",
         "kind": "value"
       },
@@ -363,6 +375,10 @@
       },
       {
         "name": "describeHistoryBarrier",
+        "kind": "value"
+      },
+      {
+        "name": "describeInvalidRules",
         "kind": "value"
       },
       {
@@ -391,6 +407,10 @@
       },
       {
         "name": "DISPLAY_ONLY_FIELDS",
+        "kind": "value"
+      },
+      {
+        "name": "displayedFieldErrors",
         "kind": "value"
       },
       {
@@ -442,6 +462,10 @@
         "kind": "type"
       },
       {
+        "name": "EntityDetailSaveOptions",
+        "kind": "type"
+      },
+      {
         "name": "EntityDetailSaveOutcome",
         "kind": "type"
       },
@@ -475,6 +499,10 @@
       },
       {
         "name": "EntityDirtyTracker",
+        "kind": "both"
+      },
+      {
+        "name": "EntityEditSession",
         "kind": "both"
       },
       {
@@ -610,6 +638,14 @@
         "kind": "type"
       },
       {
+        "name": "EntityListSourceFetcher",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListSourceState",
+        "kind": "type"
+      },
+      {
         "name": "EntityListWatchContext",
         "kind": "type"
       },
@@ -639,6 +675,14 @@
       },
       {
         "name": "EntityRowNavigatorOptions",
+        "kind": "type"
+      },
+      {
+        "name": "EntitySaveFailure",
+        "kind": "type"
+      },
+      {
+        "name": "EntitySaveFailureKind",
         "kind": "type"
       },
       {
@@ -766,7 +810,15 @@
         "kind": "value"
       },
       {
+        "name": "firstErrorField",
+        "kind": "value"
+      },
+      {
         "name": "flattenFieldTree",
+        "kind": "value"
+      },
+      {
+        "name": "focusFormField",
         "kind": "value"
       },
       {
@@ -803,6 +855,14 @@
       },
       {
         "name": "FormFieldValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "FormInputEcho",
+        "kind": "both"
+      },
+      {
+        "name": "FormIssue",
         "kind": "type"
       },
       {
@@ -1394,6 +1454,10 @@
         "kind": "type"
       },
       {
+        "name": "resolveEntityListSource",
+        "kind": "value"
+      },
+      {
         "name": "resolveQueryDrop",
         "kind": "value"
       },
@@ -1455,6 +1519,10 @@
       },
       {
         "name": "saveEntityDetail",
+        "kind": "value"
+      },
+      {
+        "name": "saveIssueFieldErrors",
         "kind": "value"
       },
       {
@@ -1536,6 +1604,14 @@
       {
         "name": "TagsMode",
         "kind": "type"
+      },
+      {
+        "name": "trackFieldBlur",
+        "kind": "value"
+      },
+      {
+        "name": "trackSubmitFocus",
+        "kind": "value"
       },
       {
         "name": "TreeItemDirective",
@@ -1692,6 +1768,10 @@
       {
         "name": "ValueInputProps",
         "kind": "type"
+      },
+      {
+        "name": "viewSourceRow",
+        "kind": "value"
       },
       {
         "name": "withRowDecorationColumn",

@@ -226,6 +226,8 @@ describe('EntityDetail 写入冲突（US-547）', () => {
       const row = await fake.rowOf(NOTE, note.id);
       expect(row?.['title']).toBe(expected);
       expect(row?.['body']).toBe('甲写的正文');
+      // 表单还开着：显示落库的值，没有把放弃的输入填回去
+      await eventually(rendered.fixture, () => expect(input(rendered.container, 'title').value).toBe(expected));
       TestBed.resetTestingModule();
     }
   });
@@ -340,7 +342,7 @@ describe('EntityDetail 写入冲突（US-547）', () => {
     expect(rendered.container.querySelector('[data-testid="entity-detail-conflict"]')).toBeNull();
   });
 
-  it('AC#8 其它写入错误沿用现有呈现：原文进错误行，不进入冲突区', async () => {
+  it('AC#8 其它写入错误进错误摘要，不进入冲突区；原文不上界面（US-105 接替）', async () => {
     const note = await stored({ title: 'X' });
     const rendered = await renderEdit(note);
     vi.spyOn(rx.entityManager, 'save').mockRejectedValueOnce(new Error('没有写权限'));
@@ -348,7 +350,9 @@ describe('EntityDetail 写入冲突（US-547）', () => {
     type(rendered, 'title', 'Y');
     formSave(rendered.container).click();
 
-    await eventually(rendered.fixture, () => expect(errorsText(rendered.container)).toBe('保存失败：没有写权限'));
+    await eventually(rendered.fixture, () =>
+      expect(errorsText(rendered.container)).toBe('保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。')
+    );
     expect(rendered.container.querySelector('[data-testid="entity-detail-conflict"]')).toBeNull();
   });
 

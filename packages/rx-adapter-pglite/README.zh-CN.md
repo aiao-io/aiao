@@ -60,7 +60,7 @@ await rx.disconnect('pglite');
 
 ### 写入何时落盘
 
-`store: 'idb'` 时，`save()` 与事务返回即已写进 IndexedDB，之后刷新或关掉页面不会丢。写不进去（例如配额用满）时抛 `AiaoRxAdapterPGliteError`，`code` 是 `DURABILITY_LOST`：事务已经提交，但刷新会丢；不要重存，腾出空间后这个库的下一次读写或断开连接会补写。空间没有腾出来之前，后面的读写都不执行，`code` 是 `STORAGE_NOT_WRITABLE`，腾出空间后需要重做。
+`store: 'idb'` 时，`save()` 与事务返回即已写进 IndexedDB，之后刷新或关掉页面不会丢。写不进去（例如配额用满）时抛 `AiaoRxAdapterPGliteError`，`code` 是 `DURABILITY_LOST`：事务已经提交，但刷新会丢；不要重存，腾出空间后这个库的下一次读写或断开连接会补写。空间没有腾出来之前，读照常，写入不执行，`code` 是 `STORAGE_NOT_WRITABLE`，腾出空间后需要重做。
 
 更看重写入速度、可以接受刷新时丢掉最后几次写入时，传 `relaxedDurability: true`，写入改为后台落盘，断开连接也不等它，失败不报给调用方。详见[写入何时落盘](https://docs.aiao.io/docs/adapters/pglite#写入何时落盘)。
 

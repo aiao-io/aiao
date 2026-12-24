@@ -23,6 +23,7 @@ import {
   getOrCreateSyncRecord,
   getSyncType,
   IRepository,
+  isDurabilityLostError,
   type PushRepositoryResult,
   type RemoteChangeRejection,
   type RemoteChangeResult,
@@ -1361,6 +1362,9 @@ async function planRepositoryPush(
     };
   }
 
+  // 回执要记到本地：本地还写不进去就不发，否则远端收下了、本地记不住，每次重试都重发一遍
+  await localAdapter.assertStorageWritable?.();
+
   // 获取远端适配器
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
 
@@ -1504,15 +1508,19 @@ async function commitPushPlans(
   }
   if (ready.length === 0) return results;
 
-  try {
-    const committed = await persistPushReceipts(sm, ready);
-    for (const rejection of committed) rejections.push(rejection);
-    for (const plan of ready) {
-      results.set(plan, pushRepositoryResult(plan, plan.pushed, plan.rejectedEntries.length, undefined));
-    }
-  } catch (error) {
+  const reportSaveError = (error: unknown): void => {
     const repositories = ready.map(plan => repositoryKey(plan.repository)).join(', ');
     console.error(`Error saving push state for repositories [${repositories}]:`, error);
+  };
+  try {
+    const committed = await persistPushReceipts(sm, ready);
+    if (committed.durabilityLost) reportSaveError(committed.durabilityLost);
+    for (const rejection of committed.rejections) rejections.push(rejection);
+    for (const plan of ready) {
+      results.set(plan, pushRepositoryResult(plan, plan.pushed, plan.rejectedEntries.length, committed.durabilityLost));
+    }
+  } catch (error) {
+    reportSaveError(error);
     const normalized = error instanceof Error ? error : new Error(String(error));
     // 本地回执与水位线随事务回滚、下一轮原样重推；远端已 applied 的条数是事实，与某批失败的出口同一口径照报。
     // 被拒标记没落库，不算 rejected，算进 failed
@@ -1548,6 +1556,13 @@ function pushRepositoryResult(
   };
 }
 
+/** 提交了的回执 */
+interface PersistedReceipts {
+  readonly rejections: SyncRejection[];
+  /** 提交了、没写进持久存储时的错误：回执与水位都已生效，只有刷新才会丢 */
+  readonly durabilityLost: Error | undefined;
+}
+
 /**
  * 回执落库：applied 写 `remoteId`，被拒写 `rejectedAt` / `rejection`，对齐被拒实体，推进水位线——同一个本地事务。
  *
@@ -1561,11 +1576,12 @@ function pushRepositoryResult(
  *
  * @param sm - SyncManager 实例
  * @param plans - 回执齐全的推送计划，按 INSERT 拓扑序（父先子后）
- * @returns 落库成功后的被拒清单
+ * @returns 提交之后的被拒清单；没写进持久存储也算提交了，错误放在结果里
+ * @throws 没有提交：内存里的标记已回滚
  *
  * @internal
  */
-async function persistPushReceipts(sm: SyncManager, plans: readonly RepositoryPushPlan[]): Promise<SyncRejection[]> {
+async function persistPushReceipts(sm: SyncManager, plans: readonly RepositoryPushPlan[]): Promise<PersistedReceipts> {
   const prepared: { plan: RepositoryPushPlan; remoteRows: Map<string, Record<string, unknown>> }[] = [];
   for (const plan of plans) prepared.push({ plan, remoteRows: await fetchRejectedRemoteRows(plan) });
 
@@ -1578,6 +1594,7 @@ async function persistPushReceipts(sm: SyncManager, plans: readonly RepositoryPu
 
   const pushedAt = new Date();
   const restorers = plans.map(snapshotPushState);
+  let durabilityLost: Error | undefined;
 
   try {
     // 计划里的本地适配器都来自同一个 `sm.getLocalRepositories()`
@@ -1599,11 +1616,14 @@ async function persistPushReceipts(sm: SyncManager, plans: readonly RepositoryPu
       }
     });
   } catch (error) {
-    for (const restore of restorers) restore();
-    throw error;
+    if (!isDurabilityLostError(error)) {
+      for (const restore of restorers) restore();
+      throw error;
+    }
+    durabilityLost = error as Error;
   }
 
-  return plans.flatMap(plan => toSyncRejections(plan.rejectedEntries, pushedAt));
+  return { rejections: plans.flatMap(plan => toSyncRejections(plan.rejectedEntries, pushedAt)), durabilityLost };
 }
 
 /**

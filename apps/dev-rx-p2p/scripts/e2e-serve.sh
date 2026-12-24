@@ -3,6 +3,7 @@
 #
 # CI：supabase action 已起好 docker-compose.ci.yml 的默认栈（VITE_SUPABASE_URL / VITE_SUPABASE_KEY 由 workflow 给出）；
 # 本地：起本 checkout 专属的隔离栈。Durable Object 与 R2 的本地状态每次放进新的临时目录，用例之间互不残留。
+# 用例要检查落盘与日志时（governance-privacy.spec.ts），经 P2P_E2E_AUDIT_DIR 指定一个空目录：状态在 state/，日志在 worker.log。
 
 set -euo pipefail
 
@@ -22,6 +23,11 @@ P2P_ADMIN_USER_IDS="$(node "$APP_DIR/scripts/e2e-admin-user.mjs")"
 export P2P_ADMIN_USER_IDS
 node "$APP_DIR/scripts/dev-vars.mjs"
 
-STATE_DIR="$(mktemp -d)"
+if [ -n "${P2P_E2E_AUDIT_DIR:-}" ]; then
+  STATE_DIR="$P2P_E2E_AUDIT_DIR/state"
+  exec > >(tee "$P2P_E2E_AUDIT_DIR/worker.log") 2>&1
+else
+  STATE_DIR="$(mktemp -d)"
+fi
 cd "$APP_DIR"
-exec ./node_modules/.bin/wrangler dev --port "$PORT" --ip 127.0.0.1 --show-interactive-dev-session=false --persist-to "$STATE_DIR"
+exec ./node_modules/.bin/wrangler dev --port "$PORT" --ip 127.0.0.1 --host "127.0.0.1:$PORT" --show-interactive-dev-session=false --persist-to "$STATE_DIR"

@@ -135,6 +135,8 @@ jobs:
       has_acceptance: ${{ steps.plan.outputs.has_acceptance }}
       has_integration: ${{ steps.plan.outputs.has_integration }}
       has_e2e: ${{ steps.plan.outputs.has_e2e }}
+      e2e_verified: ${{ steps.plan.outputs.e2e_verified }}
+      e2e_verified_name: ${{ steps.plan.outputs.e2e_verified_name }}
       has_admin_e2e_shards: ${{ steps.plan.outputs.has_admin_e2e_shards }}
       has_rust: ${{ steps.plan.outputs.has_rust }}
       has_extras: ${{ steps.plan.outputs.has_extras }}
@@ -305,6 +307,7 @@ jobs:
           # 自有 Mac 只给本仓库自己的 PR 用：fork 与 Dependabot 的代码不上自有机器，main 也不用（离线的 Mac 会卡住发布）。
           MAC_POOLS: ${{ inputs.is_pr && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && vars.MAC_E2E_POOLS || '' }}
           NO_PREVIOUS_BUILD: ${{ steps.shas.outputs.noPreviousBuild }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -403,6 +406,23 @@ jobs:
           if [ "$DESKTOP_CHANGED" != "true" ]; then
             LAZY_BACKEND_JSON='[]'
           fi
+
+          # 合入 main 的内容与 PR 上测过的完全相同时不重跑 e2e（判据见 scripts/ci/verified-e2e.mjs）。
+          # run-many 不查：工具链、CI 与 Docker 的改动在 PR 上只跑了 affected，main 的整仓门禁要照跑；手动运行也走这一支。
+          # PR 只在桌面链路变了时才跑 Electron e2e，main 不套这层过滤：PR 没跑过的那一项在这里补上。
+          E2E_VERIFIED=false
+          if [ "$IS_PR" != "true" ] && [ "$RUN_MODE" = "affected" ]; then
+            E2E_VERIFIED=$(node scripts/ci/verified-e2e.mjs --find)
+          fi
+          if [ "$E2E_VERIFIED" = "true" ]; then
+            E2E_REMOTE_JSON='[]'
+            if [ -n "$(git diff --name-only "$NX_BASE" HEAD -- "${DESKTOP_PATHS[@]}")" ]; then
+              E2E_JSON='[]'
+            else
+              E2E_JSON=$(jq -c 'map(select(. == "dev-rx-electron-e2e"))' <<<"$E2E_JSON")
+            fi
+          fi
+          E2E_VERIFIED_NAME=$(node scripts/ci/verified-e2e.mjs --name)
 
           # lint / typecheck / spec-typecheck 合成一个 job 跑，但三个 target **各跑各的项目集**：
           # 任务级 affected 下三者的集合差得很远：只改 packages/rx 的一个 spec，lint 只有 rx 1 个，
@@ -513,6 +533,8 @@ jobs:
             echo "has_acceptance=$(nonempty "$ACCEPTANCE")"
             echo "has_integration=$(nonempty "$INTEGRATION")"
             echo "has_e2e=$(jq -r '.include | length > 0' <<<"$E2E_MATRIX")"
+            echo "e2e_verified=$E2E_VERIFIED"
+            echo "e2e_verified_name=$E2E_VERIFIED_NAME"
             echo "has_admin_e2e_shards=$(jq -r 'any(.include[]; .playwrightProject != null)' <<<"$E2E_MATRIX")"
             echo "has_rust=$(nonempty "$RUST")"
             echo "has_extras=$(nonempty "$EXTRAS")"
@@ -548,6 +570,8 @@ jobs:
             echo "desktop_chain_changed: \`$DESKTOP_CHANGED\`（false 时跳过 e2e (electron) / rust / audit-lazy-backend）"
             echo
             echo "need_benchmark: \`$NEED_BENCHMARK\`"
+            echo
+            echo "e2e_verified: \`$E2E_VERIFIED\`（true 时同样的内容已在 PR 上跑过 e2e，这一轮不重跑）"
 
             # job 名里只有 label（`test (rx-adapter-pglite +8)`），lane 序号只在
             # artifact 名里（`coverage-lane-t1`）。这张表是两者唯一的映射，
@@ -1712,7 +1736,8 @@ jobs:
             && [ "${{ needs.setup.outputs.has_test_browser }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_acceptance }}" != "true" ] \
             && [ "${{ needs.setup.outputs.has_integration }}" != "true" ] \
-            && [ "${{ needs.setup.outputs.has_e2e }}" != "true" ]; then
+            && [ "${{ needs.setup.outputs.has_e2e }}" != "true" ] \
+            && [ "${{ needs.setup.outputs.e2e_verified }}" != "true" ]; then
             echo "❌ 本次改动落在 packages/ apps/ modules/ rx-admin-template/ 内，但 affected 没算出任何测试项目（test / test-browser / acceptance / integration / e2e）。"
             echo "   多半是 nx-set-shas 的 base/head 没解析对（浅克隆？base 分支没 fetch？），"
             echo "   或者项目图坏了。这类情况会让 CI 一片绿却什么都没测，必须拦住。"
@@ -1750,3 +1775,19 @@ jobs:
             reports+=("$RUNNER_TEMP/admin-e2e/$key.json")
           done
           node rx-admin-template/packages/collaboration/scripts/framework-parity.mjs "${reports[@]}"
+
+      # 前面的断言与三端比对都通过才留。内容与基线写在名字里，main 按名字查（scripts/ci/verified-e2e.mjs），文件本身不读。
+      - name: Record the verified content
+        if: ${{ success() && inputs.is_pr && needs.setup.outputs.e2e_verified_name != '' }}
+        env:
+          NAME: ${{ needs.setup.outputs.e2e_verified_name }}
+        run: echo "$NAME" > "$RUNNER_TEMP/e2e-verified.txt"
+      - name: Upload the verified content record
+        if: ${{ success() && inputs.is_pr && needs.setup.outputs.e2e_verified_name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ needs.setup.outputs.e2e_verified_name }}
+          path: ${{ runner.temp }}/e2e-verified.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7

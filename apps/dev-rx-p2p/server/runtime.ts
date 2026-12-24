@@ -47,7 +47,14 @@ export interface DurableObjectNamespaceLike {
 /** R2 对象（带正文）。 */
 export interface R2ObjectBodyLike {
   readonly body: ReadableStream<Uint8Array>;
+  /** 整个对象的字节数；按范围读取时也不是正文的长度。 */
   readonly size: number;
+}
+
+/** 对象里连续的一段字节。 */
+export interface R2RangeLike {
+  readonly offset: number;
+  readonly length: number;
 }
 
 /** R2 列表里的一个对象。 */
@@ -67,7 +74,8 @@ export interface R2ListingLike {
 /** R2 bucket 绑定。 */
 export interface R2BucketLike {
   head(key: string): Promise<{ readonly size: number } | null>;
-  get(key: string): Promise<R2ObjectBodyLike | null>;
+  /** `range` 只取其中一段；缺省为整个对象。 */
+  get(key: string, options?: { readonly range: R2RangeLike }): Promise<R2ObjectBodyLike | null>;
   /** `sha256` 为 hex 时由 R2 校验上传内容，不符即拒绝写入。 */
   put(key: string, value: ReadableStream<Uint8Array>, options: { readonly sha256: string }): Promise<unknown>;
   /** 按前缀列出对象（管理后台）：一次最多 `limit` 个，最大 1000。 */

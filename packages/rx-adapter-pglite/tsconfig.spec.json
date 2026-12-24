@@ -24,6 +24,7 @@
     "src/__tests__/backup/backup-test-fixture.ts",
     "src/__tests__/encrypted-test-fixture.ts",
     "src/__tests__/legacy-pglite-fixture.ts",
+    "src/__tests__/quota-fixture.ts",
     "src/__tests__/scripted-remote-fixture.ts",
     "src/__tests__/test-utils.ts"
   ],

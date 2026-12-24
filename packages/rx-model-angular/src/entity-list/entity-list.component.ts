@@ -10,26 +10,29 @@ import {
   buildListViewRecords,
   buildListViewTableOptions,
   commitRowMove,
-  countInvalidRules,
   createEntityDirtyTracker,
+  createEntityListSourceFetcher,
   createListViewState,
   createRepositoryListController,
   decorateEntityRows,
   deriveEntityCapabilities,
+  deriveEntityListSourceState,
   deriveRowCapabilities,
   deriveWriteBlockedReason,
   describeHistoryBarrier,
+  describeInvalidRules,
   extractFieldsFromMetadata,
   getListViewFields,
   localizeEntityMetadata,
   organizeFields,
   parsePropertyColumnValue,
   projectEntityList,
-  readOnlyEntityListSource,
+  resolveEntityListSource,
   sameSourceColumns,
   sourceListColumns,
   structuralEqual,
   updateSourceRows,
+  viewSourceRow,
   withRowDecorationColumn,
   type BatchChangeItem,
   type CellChangeEvent,
@@ -53,10 +56,12 @@ import type { VersionManager } from '@aiao/rx-plugin-history';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { isPlatformBrowser } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  ElementRef,
   ErrorHandler,
   forwardRef,
   HostListener,
@@ -247,13 +252,14 @@ export class EntityListComponent implements OnDestroy {
     grants: this.#grants(),
     databaseScope: this.#rx.grants.databaseScope
   }));
-  /** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）。 */
-  readonly #source = computed(() => {
-    const source = this.dataSource();
-    return source && this.readOnly() ? readOnlyEntityListSource(source) : source;
-  });
+  /** 实际使用的数据源：外部只读时去掉新增、写入与删除（US-542）；与固定条件冲突时在这里抛错（US-551）。 */
+  readonly #source = computed(() =>
+    resolveEntityListSource(this.dataSource(), { readOnly: this.readOnly(), fixedQuery: this.fixedQuery() })
+  );
   /** 列只随列用到的部分变：取下一页时宿主会发布新快照，列定义沿用原来的（US-551）。 */
   readonly #columnSource = computed(() => this.#source(), { equal: sameSourceColumns });
+  /** 独立数据源的取数命令：记住最近一次发出的是从头取还是续取，重试时重发同一种（US-551）。 */
+  readonly #sourceFetcher = createEntityListSourceFetcher();
   readonly #injector = inject(Injector);
   readonly #dialog = inject(Dialog);
   readonly #errorHandler = inject(ErrorHandler);
@@ -398,11 +404,19 @@ export class EntityListComponent implements OnDestroy {
   /** 级联新增模式下本地草稿子实体（未保存到DB，由父实体级联保存） */
   readonly #localDraftItems = signal<EntityInstance[]>([]);
 
+  /** 查询构造器最近一次的校验结果。 */
+  readonly #pendingValidation = signal<ValidationResult>({ valid: true });
+
   readonly #querySorts = computed(() => this.viewState().sorts);
   readonly #groupBy = computed(() => this.viewState().groupBy);
+  /** 当前条件能不能交给服务端：单独派生，取数状态每来一份新快照都是新对象，直接依赖它会重取（US-551）。 */
+  readonly #canLoad = computed(() => this.sourceState().canLoad);
 
   /** 内部查询表格：拖放被拒或落库失败时恢复行序 */
   private readonly queryTable = viewChild(QueryTableComponent);
+  /** 「加载更多」与「重试」按钮：前者从页面移除时要交出焦点（US-551）。 */
+  private readonly loadMoreButton = viewChild<ElementRef<HTMLElement>>('loadMoreButton');
+  private readonly retryButton = viewChild<ElementRef<HTMLElement>>('retryButton');
 
   // ── Protected view bindings ───────────────────────────────────────────
   protected readonly Undo2 = Undo2;
@@ -463,7 +477,7 @@ export class EntityListComponent implements OnDestroy {
   );
 
   protected readonly loadMore = computed(() => {
-    if (this.isRemote()) return () => this.#loadMoreRemote();
+    if (this.isRemote()) return () => this.fetchSource('loadMore');
     const list = this.#list();
     return this.#entityCls() ? () => list.loadMore() : undefined;
   });
@@ -497,7 +511,11 @@ export class EntityListComponent implements OnDestroy {
   /** 操作列最大宽度；初始宽度随按钮内容自动计算。 */
   readonly actionsMaxWidth = input<number | string>();
 
-  /** 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤，如 ownerId = currentId） */
+  /**
+   * 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤，如 ownerId = currentId）
+   *
+   * @remarks `dataSource` 带 `remote` 时不能给非空的固定条件，否则抛错：数据的固定范围由宿主写进自己的 `load`。
+   */
   readonly fixedQuery = input<FilterQuery | undefined>(undefined);
 
   /** 外部导航传入的初始筛选条件（JSON 字符串），如 Query Builder「应用到实体浏览」 */
@@ -545,7 +563,7 @@ export class EntityListComponent implements OnDestroy {
    * @remarks
    * 未保存输入指对话框里还没点保存的表单取值（改回原值就不算），以及关系页签里嵌套列表的同类输入、
    * 随父实体一起保存的本地草稿；判定在 `@aiao/rx-model` 的 `EntityDirtyTracker`，三端同一套规则。
-   * 表单在 `change`（失焦或回车）时才提交取值，失焦之前的按键还不算输入。
+   * 输入即算，不等失焦；没通过解析的输入（如数字框里的字母）不产生取值，不算在内。
    * 只在状态真正变化时输出：保存成功、取消与关闭对话框都回到 `false`；组件销毁时仍是 `true` 就补发一次 `false`
    * （在 `ngOnDestroy` 里发出，模板上的监听那时还在），宿主不会停在 `true`。
    * 宿主据此在离开页面前提示、在同步或切换前拦下，React / Vue 端对应 `onDirtyChange` 属性与 `dirty-change` 事件。
@@ -559,38 +577,23 @@ export class EntityListComponent implements OnDestroy {
   /** 由服务端查询和分页的数据源 */
   readonly remote = computed(() => this.#source()?.remote);
   readonly isRemote = computed(() => this.remote() !== undefined);
-  /** 能不能刷新：服务端查询按当前条件重取，完整投影由宿主重取。 */
-  readonly canRefresh = computed(() => this.isRemote() || !!this.#source()?.refresh);
-  /** 最近一次取数失败的说明 */
-  readonly sourceError = computed(() => this.#source()?.error);
-  /** 已加载或总数；首次加载中、一行都没取到就失败时没有数可报。 */
-  readonly remoteCount = computed(() => {
-    const remote = this.remote();
-    const count = this.filteredCount();
-    if (!remote || this.isInitialLoading() || (this.sourceError() && count === 0)) return '';
-    return this.t(remote.hasMore ? 'list.remote.loaded' : 'list.remote.total', { count });
-  });
+  /** 独立数据源的取数状态：错误说明、计数、「加载更多」与空态都从它取。 */
+  readonly sourceState = computed(() =>
+    deriveEntityListSourceState(this.#source(), this.filterQuery(), this.filteredCount(), this.modelI18n)
+  );
 
   // ── Reactive state ────────────────────────────────────────────────────
-  readonly filterQuery: WritableSignal<FilterQuery> = linkedSignal(() => {
-    this.namespace();
-    this.name();
-    return { ...EMPTY_FILTER };
-  });
+  readonly filterQuery = this.#linkFilterToInputs();
 
   readonly $isFilterQuery = computed(() => this.filterQuery().rules.length > 0);
 
   readonly showFilterPopover = signal(false);
 
-  readonly pendingQuery: WritableSignal<FilterQuery> = linkedSignal(() => {
-    this.namespace();
-    this.name();
-    return { ...EMPTY_FILTER };
-  });
+  readonly pendingQuery = this.#linkFilterToInputs();
 
-  readonly pendingQueryValid = signal(true);
-  /** 未填完整的条件处数（「确定」不可用时在按钮栏说明原因）。 */
-  readonly pendingErrorCount = signal(0);
+  readonly pendingQueryValid = computed(() => this.#pendingValidation().valid);
+  /** 「确定」不可用时按钮栏的说明：由校验结果现算，切换语言立即更新。 */
+  readonly pendingHint = computed(() => describeInvalidRules(this.#pendingValidation(), this.modelI18n));
 
   readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
@@ -632,8 +635,7 @@ export class EntityListComponent implements OnDestroy {
   );
 
   readonly isInitialLoading = computed(() => {
-    const source = this.#source();
-    if (source) return !!source.loading;
+    if (this.#source()) return this.sourceState().loading;
     return this.#listSnapshot().loading && this.#instances().length === 0;
   });
 
@@ -672,6 +674,8 @@ export class EntityListComponent implements OnDestroy {
     );
   });
 
+  /** 数据源明确给出了空的筛选字段：没有能查的，不出筛选入口（US-552） */
+  readonly canFilter = computed(() => this.#source()?.filterFields?.length !== 0);
   readonly isFilterFlat = computed(() => !!this.#source()?.flatFilter);
 
   readonly createFormFieldConfigs = computed<FormFieldConfig[]>(() => {
@@ -749,17 +753,23 @@ export class EntityListComponent implements OnDestroy {
     effect(() => this.#list().setGroupBy(this.#groupBy()));
     effect(() => this.#list().setCapabilityContext(this.#capabilityContext(), this.#capabilities()));
 
-    effect(() => {
-      const parsed = parseInitialFilter(this.initialFilter());
-      if (!parsed) return;
-      this.pendingQuery.set(parsed);
-      this.filterQuery.set(parsed);
-    });
-
-    // 条件交给服务端：只随条件与是否服务端查询重取，宿主发布新快照不触发（US-551）
+    // 条件交给服务端：只随条件与它能不能交出去重取，宿主发布新快照不触发（US-551）
     effect(() => {
       this.filterQuery();
-      if (this.isRemote()) untracked(() => this.refreshSource());
+      if (this.#canLoad()) untracked(() => this.fetchSource('load'));
+    });
+
+    // 「加载更多」从页面移除时焦点还在它上面，就交给「重试」或表格（US-551）；
+    // 组件的 effect 先于模板更新执行，这时按钮还在页面上；服务端渲染也执行 effect，那里没有焦点可交
+    effect(() => {
+      const { loadMore, loadMoreFallback } = this.sourceState();
+      const button = untracked(this.loadMoreButton)?.nativeElement;
+      if (loadMore !== 'hidden' || !this.isBrowser || !button || document.activeElement !== button) return;
+      const handOver = (): void => {
+        if (loadMoreFallback === 'retry') this.retryButton()?.nativeElement.focus();
+        else this.queryTable()?.restoreRowFocus({ current: true });
+      };
+      afterNextRender(handOver, { injector: this.#injector });
     });
 
     let previousEntityKey: string | undefined;
@@ -772,14 +782,18 @@ export class EntityListComponent implements OnDestroy {
       if (key === previousEntityKey) return;
       previousEntityKey = key;
       this.#localDraftItems.set([]);
-      this.pendingQueryValid.set(true);
-      this.pendingErrorCount.set(0);
+      this.#pendingValidation.set({ valid: true });
       this.showFilterPopover.set(false);
       this.reorderError.set(null);
       this.deleteError.set(null);
       this.#deleteConfirmRecord.set(null);
       this.#m2mDialogRef?.close();
       this.#m2mDialogRef = null;
+    });
+
+    // 弹层开着时筛选入口没了：一起收回打开状态，字段再出现时不自己弹开（US-552）
+    effect(() => {
+      if (!this.canFilter()) this.showFilterPopover.set(false);
     });
 
     // 级联新增与多对多选择进本地草稿的记录随父实体一起保存，父实体保存之前同样是未保存内容
@@ -845,8 +859,7 @@ export class EntityListComponent implements OnDestroy {
   }
 
   onValidationChange(result: ValidationResult): void {
-    this.pendingQueryValid.set(result.valid);
-    this.pendingErrorCount.set(countInvalidRules(result));
+    this.#pendingValidation.set(result);
   }
 
   onCellChanged(event: CellChangeEvent): void {
@@ -885,10 +898,7 @@ export class EntityListComponent implements OnDestroy {
       this.viewEntity.emit(event.record);
       const source = this.#source();
       if (!source) return this.#openViewDialog(event.record);
-      const closed = source.view?.(String(event.record['id']));
-      if (!closed) return;
-      await closed;
-      this.queryTable()?.restoreRowFocus();
+      if (await viewSourceRow(source, String(event.record['id']))) this.queryTable()?.restoreRowFocus();
       return;
     }
     if (event.name !== 'delete-action') return;
@@ -1071,17 +1081,10 @@ export class EntityListComponent implements OnDestroy {
     });
   }
 
-  /** 从头取：服务端查询带上当前条件，完整投影由宿主重取。 */
-  refreshSource(): void {
-    const remote = this.remote();
-    if (remote) remote.load(this.filterQuery());
-    else this.#source()?.refresh?.();
-  }
-
-  /** 失败后重试：服务端查询已有行就接着取下一页，其余从头取。 */
-  retrySource(): void {
-    if (this.isRemote() && this.filteredCount() > 0) this.#loadMoreRemote();
-    else this.refreshSource();
+  /** 独立数据源的刷新、续取与重试：按最新的数据源快照和已应用的条件发出。 */
+  fetchSource(command: 'load' | 'loadMore' | 'retry'): void {
+    const source = this.#source();
+    if (source) this.#sourceFetcher[command](source, this.filterQuery());
   }
 
   /** 应用列表视图配置；排序与分组随之同步给列表控制器。 */
@@ -1098,6 +1101,19 @@ export class EntityListComponent implements OnDestroy {
   }
 
   // ── Private helpers ───────────────────────────────────────────────────
+
+  /**
+   * 随实体与初始条件更新的筛选条件：换实体时重新载入当前的初始条件，没有就清空（US-551）；
+   * 实体没变而初始条件没有或格式非法时，保留现有条件。
+   * @remarks 由输入派生而不是在 effect 里写：换实体时新列表第一次查询用的就是新条件。
+   */
+  #linkFilterToInputs(): WritableSignal<FilterQuery> {
+    return linkedSignal<{ key: string; raw: string | undefined }, FilterQuery>({
+      source: () => ({ key: this.#entityKey(), raw: this.initialFilter() }),
+      computation: ({ key, raw }, previous) =>
+        parseInitialFilter(raw) ?? (previous?.source.key === key ? previous.value : { ...EMPTY_FILTER })
+    });
+  }
 
   /** 按实体仓库装配列表控制器；初始输入取当下的值，之后由 effect 同步 */
   #createList({ cls, fixedQuery }: ListIdentity): RepositoryListController {
@@ -1125,11 +1141,6 @@ export class EntityListComponent implements OnDestroy {
   /** 关联候选：当前实体（自关联）读列表控制器的记录，其余读各自的活查询 */
   #candidateRecords(key: string, list: InfiniteScrollingList<EntityType>): readonly unknown[] {
     return key === this.#entityKey() && !this.#source() ? this.#instances() : list.value();
-  }
-
-  #loadMoreRemote(): void {
-    const remote = this.remote();
-    if (remote?.hasMore && !remote.loadingMore) remote.loadMore();
   }
 
   #showSaveToast(): void {

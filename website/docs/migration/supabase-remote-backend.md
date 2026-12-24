@@ -99,9 +99,9 @@ SELECT public.rxdb_backend_id();
 
 ### 自定义远端适配器
 
-`RxDBAdapterRemoteBase` 多了抽象方法 `backendId(): Promise<string>`。返回值在远端重建、变更日志清空并重新计数之后必须改变，
+`AiaoRxAdapterRemoteBase` 多了抽象方法 `backendId(): Promise<string>`。返回值在远端重建、变更日志清空并重新计数之后必须改变，
 不能用连接地址、项目名这类重建后不变的东西代替。不支持变更日志同步的适配器直接抛不支持错误，不要返回占位值；
-`RxDBAdapterHttp` 抛的是 `HttpChangelogUnsupportedError`。
+`AiaoRxAdapterHttp` 抛的是 `HttpChangelogUnsupportedError`。
 
 ## 有意重置远端
 

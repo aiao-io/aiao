@@ -903,6 +903,18 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
   }
 
   /**
+   * 确认现在写得进持久存储；只有 IndexedDB 存储会失败。
+   *
+   * @throws {@link AiaoRxAdapterPGliteError} `STORAGE_NOT_WRITABLE`：还写不进去
+   *
+   * @internal
+   */
+  override async assertStorageWritable(): Promise<void> {
+    await this.ready();
+    await (await this.#getClient()).assertStorageWritable?.();
+  }
+
+  /**
    * 引导期事务：跳过就绪门。仅限 `AiaoRx.connect()` 链路。
    *
    * @internal

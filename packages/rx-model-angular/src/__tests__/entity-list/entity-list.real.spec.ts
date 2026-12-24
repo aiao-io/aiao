@@ -9,8 +9,12 @@ import {
   type EntityType,
   type HistoryScopeAPI
 } from '@aiao/rx';
+import { I18n } from '@aiao/rx-i18n';
+import { provideI18n } from '@aiao/rx-i18n-angular';
 import {
   isRowDragEnabled,
+  modelEnMessages,
+  modelMessages,
   type EntityListDataSource,
   type EntityRowDecorator,
   type EntityTableRecord
@@ -2037,6 +2041,24 @@ describe('EntityListComponent（真实组件）', () => {
     expect(component.pendingQueryValid()).toBe(true);
   });
 
+  it('筛选条件没填完整的说明由保存的校验结果派生，切换语言立即更新', async () => {
+    const runtime = new I18n({
+      locale: 'zh-Hans',
+      catalogs: [...modelMessages, { locale: 'en', namespace: 'rx-model', messages: modelEnMessages }]
+    });
+    TestBed.configureTestingModule({ providers: [provideI18n(runtime)] });
+    const { component, fixture } = await renderList();
+    component.onValidationChange({
+      valid: false,
+      errors: [{ field: 'title', rule: 'required', message: '', ruleId: 'a' }]
+    });
+    expect(component.pendingHint()).toBe('还有 1 处条件未填完整');
+    await runtime.setLocale('en');
+    expect(component.pendingHint()).toContain('1 incomplete');
+    fixture.destroy();
+    runtime.destroy();
+  });
+
   // ── 以下为覆盖率补充用例（只加不改既有用例） ─────────────────────────────
 
   it('initialFilter 合法 JSON 载入初始筛选，非法 JSON 静默忽略', async () => {
@@ -2070,6 +2092,28 @@ describe('EntityListComponent（真实组件）', () => {
     await FLUSH();
     expect(badComponent.isQueryActive()).toBe(false);
     expect(badComponent.tableRecords()).toHaveLength(2);
+  });
+
+  it('换实体而初始条件没变时仍按初始条件查询，每次换只查一次', async () => {
+    await seedTodo('keep-a');
+    await seedTodo('other');
+    const where = { combinator: 'and', rules: [{ field: 'title', operator: 'contains', value: 'keep' }] };
+    const { component, fixture } = await renderList();
+    fixture.componentRef.setInput('initialFilter', JSON.stringify(where));
+    await vi.waitFor(() => expect(component.tableRecords()).toHaveLength(1));
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('[data-testid="clear-filter"]')!.click();
+    await vi.waitFor(() => expect(component.tableRecords()).toHaveLength(2));
+
+    for (const [name, entity] of Object.entries({ Task, Todo })) {
+      const queries = vi.spyOn(rx.entityManager.getRepository(entity as unknown as EntityType), 'findByCursor');
+      fixture.componentRef.setInput('name', name);
+      fixture.detectChanges();
+      await FLUSH();
+      expect(queries.mock.calls.map(([options]) => options.where)).toEqual([where]);
+      expect((fixture.nativeElement as HTMLElement).querySelector('.badge-primary')?.textContent?.trim()).toBe('1');
+      queries.mockRestore();
+    }
+    await vi.waitFor(() => expect(component.tableRecords().map(record => record['title'])).toEqual(['keep-a']));
   });
 
   it('fixedQuery 单独生效，与用户筛选 AND 合并', async () => {
@@ -2596,7 +2640,7 @@ describe('EntityListComponent（真实组件）', () => {
     const dialog = (): HTMLElement | null => document.body.querySelector('.cdk-dialog-container');
     /** 对话框表单里的 title 文本框（Todo 唯一的文本字段；Tab 是 radio，completed 是复选框）。 */
     const titleInput = (): HTMLInputElement => dialog()!.querySelector<HTMLInputElement>('form input[type="text"]')!;
-    /** 把 title 文本框改成 `value`：表单按 change（失焦或回车）收值。 */
+    /** 把 title 文本框改成 `value`：表单逐键收值。 */
     const typeTitle = (value: string): void => {
       titleInput().value = value;
       titleInput().dispatchEvent(new Event('input'));

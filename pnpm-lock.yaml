@@ -2215,6 +2215,9 @@ importers:
       '@aiao/rx':
         specifier: workspace:*
         version: link:../rx
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
       '@aiao/rx-angular':
         specifier: workspace:*
         version: link:../rx-angular
@@ -2264,6 +2267,9 @@ importers:
       '@aiao/rx':
         specifier: workspace:*
         version: link:../rx
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
       '@aiao/rx-model':
         specifier: workspace:*
         version: link:../rx-model
@@ -2310,6 +2316,9 @@ importers:
       '@aiao/rx':
         specifier: workspace:*
         version: link:../rx
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
       '@aiao/rx-model':
         specifier: workspace:*
         version: link:../rx-model

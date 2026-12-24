@@ -196,7 +196,7 @@ rx.use(aiaoRxPluginTeam, { supabase, commands: { url: `${supabaseUrl}/functions/
 const [team] = rx.getPlugins('team') as AiaoRxPluginTeam[];
 const sync = team.commitSync({ teamId: 'acme', appId: 'notes' });
 
-// 推送当前分支在服务端之后的提交（远端头由应用记着：上次推送或拉取的结果里有）
+// 推送当前分支在服务端之后的提交（远端头由应用记着：上次推送或拉取的结果里有；拉主干带 landing 时另记 landedTrunkHead，见下）
 const pushed = await sync.push({ ref: 'tasks/42', expectedHead: remoteHead });
 if (!pushed.ok) {
   // 别的设备先推进了：另存为新分支，从分叉点（服务端已有的最后一个提交）之后推到新引用，原提交身份不变
@@ -209,18 +209,22 @@ if (!pushed.ok) {
 const pulled = await sync.pull({ ref: 'tasks/42', afterCommitId: remoteHead });
 
 // 压缩合并的工作台（US-336）：拉主干时带 landing，主干导入本机的主干分支（当前分支不是它时不切换），
-// 被合并的本机分支干净且是当前分支时切回主干；有未推送修改时留在分支上，结果写明
+// 被合并的本机分支干净且是当前分支时切回主干；有未推送修改时留在分支上，结果写明。
+// landedTrunkHead 由应用保存：上一次成功落地的拉取的 head，第一次为 null。不要用本机主干头，也不要用失败结果的 head
 const landed = await sync.pull({
   ref: 'main',
-  afterCommitId: localTrunkHead,
+  afterCommitId: landedTrunkHead,
   landing: { trunkBranch: 'main', branches: [{ branchId: 'tasks-42', ref: 'tasks/42', remoteHead }] }
 });
-if (landed.ok) console.log(landed.landing?.merged); // [{ branchId: 'tasks-42', pullId, unpushed: false, returned: true, … }]
+if (landed.ok) {
+  landedTrunkHead = landed.head;
+  console.log(landed.landing?.merged); // [{ branchId: 'tasks-42', pullId, unpushed: false, returned: true, … }]
+}
 ```
 
 `push()` 按 100 个与 4 MiB 分批，操作 ID 由（分区、引用、预期头、这批提交）决定：超时重推就是同一个 ID，服务端返回原回执；服务端的头恰好是自己这一批里的某个提交（传上去了但回执丢了）时，从它之后接着传。`pull()` 每页导入之前读一次 `status()` 取三个捕获位，本机拒绝导入时停在那一页、带回 `importCommits()` 的结果。推送与拉取排队执行，状态流 `sync.state$` 交出进行中的操作、上一次的结果与错误；Angular / React / Vue 用各自绑定包的 `useTeamCommitSync(sync)` 订阅，三端字段同名同义。
 
-带 `landing` 的拉取（US-336）按页里的 `squashes` 认出本机被合并的分支（来源引用对上 `branches` 里的一条）：分支上有未提交的条目、或分支头不是 `remoteHead` 即「还有未推送修改」，修改留在分支上、不切换；没有未推送修改且是当前分支时切回 `trunkBranch`（它已经快进到这次合并）。结果的 `landing` 写明拉取之后的当前分支与每条被合并的本机分支（`pullId`、候选引用、主干上的版本、合并时的来源头、`unpushed`、`returned`），三端绑定的 `landing` 是同一份（`teamCommitLandingOf(lastPull)`）。切换分支用历史插件的 `rx.versionManager.switchBranch`：`team.commitSync()` 在本库装了历史插件时给出本机的分支操作，没装时带 `landing` 的拉取直接报错。
+带 `landing` 的拉取（US-336）按页里的 `squashes` 认出本机被合并的分支（来源引用对上 `branches` 里的一条）：分支上有未提交的条目、或分支头不是 `remoteHead` 即「还有未推送修改」，修改留在分支上、不切换；没有未推送修改且是当前分支时切回 `trunkBranch`（它已经快进到这次合并）。落地只在拉取结束时做一次，切换分支也只发生在这时：下载期间保存的修改仍在来源分支上。某页被拒或下载抛错时，先落地已经导入的各页，再交回这个失败（落地又抛错时打到控制台，不盖住原来的失败）；没有成功的拉取不交 `landing`。因此 `afterCommitId` 要给应用自己保存的「上一次成功落地的拉取的 `head`」：失败的拉取可能已经把本机主干推进了几页，从本机主干头或失败结果的 `head` 接着拉，就不再报出这几页里的合并。从原来的 `afterCommitId` 再拉一次，已导入的提交不重复写入，结果列出全部已合并的分支。结果的 `landing` 写明拉取之后的当前分支与每条被合并的本机分支（`pullId`、候选引用、主干上的版本、合并时的来源头、`unpushed`、`returned`），三端绑定的 `landing` 是同一份（`teamCommitLandingOf(lastPull)`）。切换分支用历史插件的 `rx.versionManager.switchBranch`：`team.commitSync()` 在本库装了历史插件时给出本机的分支操作，没装时带 `landing` 的拉取直接报错。
 
 只要上传与下载、不经工作树时直接用 `TeamCommitClient`（`team.commits`）：`upload()`、`download()`、读头的 `head()`（只读投影 `rx_team_refs`），以及按操作 ID 查自己上传回执的 `receipt()`（US-342，见下文「只读查询」）。失败抛 `TeamCommitError`，`code` 是固定的错误码：`unauthenticated`、`forbidden`、`invalid`（`details.problem` 指明哪一种，如 `fingerprint_mismatch`）、`limit`、`not_found`、`ancestry`、`conflict`、`idempotency`、`unavailable`（按原请求、同一个操作 ID 重试）、`internal`；`diverged` 不抛，是 `upload()` 的 `{ ok: false, head }`。细节只带枚举、位置与 ID，不带提交内容。
 

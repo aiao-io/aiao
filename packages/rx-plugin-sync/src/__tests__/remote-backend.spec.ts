@@ -231,6 +231,20 @@ describe('远端身份', () => {
       expect(harness.reportSuccess).toHaveBeenCalledTimes(1);
     });
 
+    it('改绑提交了、没写进持久存储：错误照抛，那条远端身份错误照样清掉', async () => {
+      const harness = createHarness({
+        backendId: 'backend-new',
+        records: [],
+        lastError: new RemoteBackendMismatchError('backend-new', ['backend-old'])
+      });
+      const lost = Object.assign(new Error('quota'), { code: 'DURABILITY_LOST' });
+      harness.transaction.mockRejectedValueOnce(lost);
+
+      await expect(rebindRemoteBackend(harness.sm)).rejects.toBe(lost);
+
+      expect(harness.reportSuccess).toHaveBeenCalledTimes(1);
+    });
+
     it('别的错误留在面板上：改绑与它无关', async () => {
       const harness = createHarness({ backendId: 'backend-new', records: [], lastError: new Error('offline') });
 

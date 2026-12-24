@@ -61,7 +61,7 @@ export default class EntityListPage {
 <rx-entity-list (dirtyChange)="unsaved.set($event)" [name]="name()" [namespace]="namespace()" />
 ```
 
-- 只在状态真正变化时输出：输入后为 `true`，改回原值（含把新建表单的字段清空）为 `false`；保存成功、取消、关闭对话框（Escape、遮罩）都回到 `false`。表单在 `change`（失焦或回车）时提交取值，失焦之前的按键还不算输入。
+- 只在状态真正变化时输出：输入后为 `true`，改回原值（含把新建表单的字段清空）为 `false`；保存成功、取消、关闭对话框（Escape、遮罩）都回到 `false`。表单逐键收值，不等失焦；没通过解析的输入（如数字框里的字母）不产生取值，不算在内。
 - 关系 Tab 里嵌套列表的同类输入、级联新增进本地草稿（随父实体一起保存）的子记录也算未保存，父实体保存或取消之后才回到 `false`。
 - 组件销毁时仍是 `true` 就在 `ngOnDestroy` 里补发一次 `false`（模板上的监听那时还在），宿主不会停在 `true`。
 - `EntityDetailComponent` 有同名的 `(dirtyChange)`，独立使用详情时同样可用；判定规则在 `@aiao/rx-model` 的 `EntityDirtyTracker`（见 [Headless](headless.md#未保存输入)），三端一致。

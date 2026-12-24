@@ -350,7 +350,6 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
 
       expect(close).not.toHaveBeenCalled();
       expect(submitted).toEqual([]);
-      expect(component.saveError()).toBeNull();
       expect(errorPanel(fixture)).toBeNull();
     }
   );
@@ -415,7 +414,7 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
     async outcome => {
       const { rx } = await createDatabase();
       const a = await saved(rx, SwitchItem, '记录 A');
-      const { fixture, component, close, submitted } = renderDetail(rx, { entityId: a.id });
+      const { fixture, close, submitted } = renderDetail(rx, { entityId: a.id });
       await showing(fixture, '记录 A');
       const saving = deferredSave(a);
       vi.spyOn(a, 'save').mockReturnValueOnce(saving.promise);
@@ -428,7 +427,7 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
 
       expect(close).not.toHaveBeenCalled();
       expect(submitted).toEqual([]);
-      expect(component.saveError()).toBeNull();
+      expect(errorPanel(fixture)).toBeNull();
     }
   );
 
@@ -467,18 +466,19 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
     expect(submitted).toEqual([]);
   });
 
-  it('目标未变时保存失败：原因照常进错误面板，对话框不关闭、不发事件', async () => {
+  it('目标未变时保存失败：照常给出提示，对话框不关闭、不发事件', async () => {
     const { rx } = await createDatabase();
     const a = await saved(rx, SwitchItem, '记录 A');
-    const { fixture, component, close, submitted } = renderDetail(rx, { entityId: a.id });
+    const { fixture, close, submitted } = renderDetail(rx, { entityId: a.id });
     await showing(fixture, '记录 A');
     vi.spyOn(a, 'save').mockRejectedValueOnce(new Error('写入被拒绝'));
 
     typeAndSubmit(fixture, '会失败的修改');
-    await vi.waitFor(() => expect(component.saveError()).toBe('保存失败：写入被拒绝'));
-    await render(fixture);
+    await vi.waitFor(async () => {
+      await render(fixture);
+      expect(errorPanel(fixture)?.trim()).toBe('保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。');
+    });
 
-    expect(errorPanel(fixture)).toContain('保存失败：写入被拒绝');
     expect(close).not.toHaveBeenCalled();
     expect(submitted).toEqual([]);
   });
@@ -505,7 +505,7 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
     'create 草稿保存进行中取消：迟到的保存%s不再按已保存关闭、不发事件、不写错误面板',
     async outcome => {
       const { rx } = await createDatabase();
-      const { fixture, component, close, submitted, cancelled } = await renderDraft(rx);
+      const { fixture, close, submitted, cancelled } = await renderDraft(rx);
       const saving = saveDraftDeferred(fixture, '取消前保存的草稿');
 
       clickFooter(fixture, '取消');
@@ -517,7 +517,6 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
 
       expect(close.mock.calls).toEqual([[]]);
       expect(submitted).toEqual([]);
-      expect(component.saveError()).toBeNull();
       expect(errorPanel(fixture)).toBeNull();
     }
   );
@@ -545,7 +544,6 @@ describe('EntityDetailComponent 编辑目标切换（真实组件）', () => {
       expect(component.formDataValue['title']).toBe('新草稿的输入');
       expect(close.mock.calls).toEqual([[]]);
       expect(submitted).toEqual([]);
-      expect(component.saveError()).toBeNull();
       expect(errorPanel(fixture)).toBeNull();
 
       clickFooter(fixture, '保存');

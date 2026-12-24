@@ -94,9 +94,10 @@ export interface EntityTableHandle {
   /**
    * 关闭由行级键盘入口打开的详情或删除确认之后，把焦点放回原来那一行（按记录标识，US-546）。
    *
-   * @param options 回位选项；`removed: true` 表示这条记录已确认删除，焦点落到相邻行
+   * @param options 回位选项；`removed: true` 表示这条记录已确认删除，焦点落到相邻行；
+   * `current: true` 表示不管从哪里来都把焦点交给当前行
    *
-   * @remarks 指针点画布图标打开的对话框关闭时什么都不做。
+   * @remarks 指针点画布图标打开的对话框关闭时什么都不做；`current` 不受此限。
    */
   restoreRowFocus(options?: RestoreRowFocusOptions): void;
 }

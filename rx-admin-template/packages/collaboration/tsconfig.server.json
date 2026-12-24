@@ -26,7 +26,8 @@
     "src/roles.ts",
     "src/protection.ts",
     "src/reader.ts",
-    "src/read-source.ts"
+    "src/read-source.ts",
+    "src/trailing-slashes.ts"
   ],
   "references": [
     {

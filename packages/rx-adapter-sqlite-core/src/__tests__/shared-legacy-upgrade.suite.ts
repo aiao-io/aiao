@@ -15,6 +15,7 @@ import {
   AiaoRxBranch,
   AiaoRxChange,
   AiaoRxGrantState,
+  AiaoRxIdentityMismatchError,
   AiaoRxMigration,
   AiaoRxSync,
   getEntityMetadata,
@@ -23,6 +24,7 @@ import {
   RX_SYSTEM_SCHEMA_WATERMARK,
   SyncType,
   WorktreeTableSet,
+  type AiaoRxIdentity,
   type AiaoRxSystemContribution,
   type EntityType,
   type Plugin
@@ -74,6 +76,42 @@ import {
 
 /** 0.0.28 发布时的系统 schema 版本：旧库水位停在这里。 */
 const LEGACY_SYSTEM_SCHEMA_VERSION = 7;
+
+/** 0.0.29 发布时的系统 schema 版本：第一个会把身份绑定写进库里的版本。 */
+const IDENTITY_BINDING_SYSTEM_SCHEMA_VERSION = 9;
+
+const OWNER: AiaoRxIdentity = { scope: 'https://legacy-upgrade.example', subject: 'anon' };
+const STRANGER: AiaoRxIdentity = { scope: OWNER.scope, subject: 'someone-else' };
+
+/**
+ * {@link OWNER} 的两种身份摘要，写死的真实值：前者由 npm 上的 0.0.29 算出，后者是 0.0.30 起落盘的值。
+ *
+ * @remarks
+ * 不用现在的代码算：摘要的算法变了，用同一份代码造出来的旧库与被测代码一起变，用例照样绿。
+ */
+const OWNER_LEGACY_KEY = '8f011970b3fc75941735bb22c8a2b0ecb1e953e91cd0810ccadb6d146ce9656a';
+const OWNER_CURRENT_KEY = 'bd034c8e668364aa96cbbc24c36cc9e7ce9b77af0ac802725046fcd97d03b148';
+
+/** 绑定给一个身份摘要的库里，现名迁移表应有的身份行：竞争行与绑定行。 */
+const boundTo = (...keys: readonly string[]): string[] => [
+  '__rx_identity_claim__',
+  ...keys.map(key => `__rx_identity__:${key}`)
+];
+
+/** 一条用例里要开关好几次持久库：官方 sqlite-wasm 在忙的机器上会超过默认的 5 秒。 */
+const MANY_OPENS_TIMEOUT = 30_000;
+
+/** 往迁移表追加几行，执行时间照抄已有的行。 */
+const insertMigrationRowsSql = (table: string, names: readonly string[]): string[] => {
+  const target = quote_sql_identifier(table);
+  return names.map(
+    name => `INSERT INTO ${target} ("name", "executedAt") SELECT '${name}', max("executedAt") FROM ${target}`
+  );
+};
+
+/** 0.0.29 带身份建库时写下的两行。 */
+const legacyIdentityRowsSql = (): string[] =>
+  insertMigrationRowsSql(LEGACY_MIGRATION_TABLE, ['__rxdb_identity_claim__', `__rxdb_identity__:${OWNER_LEGACY_KEY}`]);
 
 /** 假的能力插件：只认领一个能力，用来验证认领行里的包说明符被换成现包名。 */
 const PROBE_CAPABILITY = 'legacyProbe';
@@ -134,13 +172,15 @@ const createLegacyAiaoRx = (
   harness: SqliteBackupHarness,
   dbName: string,
   entities: EntityType[],
-  location: BackupLocation
+  location: BackupLocation,
+  identity?: AiaoRxIdentity
 ): LegacyAiaoRx => {
   const cloned = cloneEntityClasses(entities);
   const rx = new AiaoRx({
     dbName,
     context: { userId: 'legacy-upgrade' },
     entities: cloned,
+    identity,
     sync: { local: { adapter: harness.adapterName }, type: SyncType.None }
   });
   rx.adapter(harness.adapterName, db => adapterAt(harness, db, location));
@@ -197,6 +237,14 @@ const legacyReferences = (catalog: readonly CatalogEntry[]): CatalogEntry[] =>
 const readColumn = async (adapter: AiaoRxAdapterSqliteBase, sql: string): Promise<string[]> =>
   rowsOf(await adapter.query(sql)).map(row => String(row[0]));
 
+/** 现名迁移表里的身份行（竞争行与绑定行），按写入先后。 */
+const identityRowsOf = (names: readonly string[]): string[] => names.filter(name => name.startsWith('__rx_identity'));
+
+const CURRENT_MIGRATION_NAMES_SQL = `SELECT "name" FROM ${quote_sql_identifier('rx$rx_migration')} ORDER BY "id"`;
+
+const rawIdentityRows = async (client: SqliteClientLike): Promise<string[]> =>
+  identityRowsOf(rowsOf(await client.execute(CURRENT_MIGRATION_NAMES_SQL)).map(row => String(row[0])));
+
 /** 旧库专有的 FTS 触发器：按 bigram 的旧函数名调用，写进一张旁路表（npm 的 wa-sqlite 没有编进 FTS5）。 */
 const legacyFtsProbeSql = (entities: EntityType[]): string[] => {
   const notes = quote_sql_identifier(physical(entities[1]));
@@ -223,11 +271,19 @@ export const legacyUpgradeSuite = (harness: SqliteBackupHarness, options: Legacy
       await Promise.all(opened.splice(0).map(db => db.close()));
     });
 
-    const open = (dbName: string, entities: EntityType[], location: BackupLocation = 'persistent'): LegacyAiaoRx => {
-      const db = createLegacyAiaoRx(harness, dbName, entities, location);
+    const open = (
+      dbName: string,
+      entities: EntityType[],
+      location: BackupLocation = 'persistent',
+      identity?: AiaoRxIdentity
+    ): LegacyAiaoRx => {
+      const db = createLegacyAiaoRx(harness, dbName, entities, location, identity);
       opened.push(db);
       return db;
     };
+
+    const openAs = (dbName: string, identity: AiaoRxIdentity): LegacyAiaoRx =>
+      open(dbName, PLAIN_ENTITIES, 'persistent', identity);
 
     /**
      * 新代码在临时位置建库写数据，降级成旧库重放进同库名的持久化位置。
@@ -237,7 +293,8 @@ export const legacyUpgradeSuite = (harness: SqliteBackupHarness, options: Legacy
     const legacyDatabase = async (
       entities: EntityType[],
       seed: (db: LegacyAiaoRx, adapter: AiaoRxAdapterSqliteBase) => Promise<void>,
-      extraSql: (db: LegacyAiaoRx) => readonly string[] = () => []
+      extraSql: (db: LegacyAiaoRx) => readonly string[] = () => [],
+      systemSchemaVersion = LEGACY_SYSTEM_SCHEMA_VERSION
     ): Promise<{ dbName: string; snapshot: DatabaseSnapshot }> => {
       const dbName = uniqueDbName('legacy');
       const source = open(dbName, entities, scratch);
@@ -249,10 +306,44 @@ export const legacyUpgradeSuite = (harness: SqliteBackupHarness, options: Legacy
       const extra = extraSql(source);
       await source.close();
       await withRawClient(harness, dbName, client =>
-        replayAsLegacyDatabase(client, snapshot, { systemSchemaVersion: LEGACY_SYSTEM_SCHEMA_VERSION, extraSql: extra })
+        replayAsLegacyDatabase(client, snapshot, { systemSchemaVersion, extraSql: extra })
       );
       return { dbName, snapshot };
     };
+
+    /** 0.0.29 以 {@link OWNER} 的身份建的库。 */
+    const identityBoundLegacyDatabase = async (): Promise<string> => {
+      const { dbName } = await legacyDatabase(
+        PLAIN_ENTITIES,
+        db => seedNotes(db.entities),
+        legacyIdentityRowsSql,
+        IDENTITY_BINDING_SYSTEM_SCHEMA_VERSION
+      );
+      return dbName;
+    };
+
+    /** 系统表已是现名、身份行是指定几种摘要的库：0.0.30 / 0.0.31 不声明身份打开过旧库之后就是这样。 */
+    const databaseBoundTo = async (keys: readonly string[]): Promise<string> => {
+      const dbName = uniqueDbName('legacy-identity');
+      const source = open(dbName, PLAIN_ENTITIES);
+      await source.connect();
+      await seedNotes(source.entities);
+      await source.close();
+      const rows = insertMigrationRowsSql(physical(AiaoRxMigration), boundTo(...keys));
+      await withRawClient(harness, dbName, async client => {
+        for (const sql of rows) await client.execute(sql);
+      });
+      return dbName;
+    };
+
+    const expectStrangerRefused = async (dbName: string): Promise<void> => {
+      const stranger = openAs(dbName, STRANGER);
+      await expect(stranger.connect()).rejects.toBeInstanceOf(AiaoRxIdentityMismatchError);
+      await stranger.close();
+    };
+
+    const adapterIdentityRows = async (adapter: AiaoRxAdapterSqliteBase): Promise<string[]> =>
+      identityRowsOf(await readColumn(adapter, CURRENT_MIGRATION_NAMES_SQL));
 
     it('旧库首次 connect() 就地升级：表、索引、触发器全是现名，数据与变更日志完整，墓碑只剩两行水位', async () => {
       const { dbName, snapshot } = await legacyDatabase(PLAIN_ENTITIES, db => seedNotes(db.entities));
@@ -372,6 +463,111 @@ export const legacyUpgradeSuite = (harness: SqliteBackupHarness, options: Legacy
       expect(legacyReferences(await adapterCatalog(adapter))).toEqual([]);
       expect(await readNotes(adapter, target.entities)).toEqual(SEEDED_NOTES);
     });
+
+    it(
+      '0.0.29 绑定过身份的库：别人被拒，绑定不变；原主人打开，旧摘要换成现行摘要，数据完整',
+      async () => {
+        const dbName = await identityBoundLegacyDatabase();
+        await expectStrangerRefused(dbName);
+        expect(await withRawClient(harness, dbName, rawIdentityRows)).toEqual(boundTo(OWNER_LEGACY_KEY));
+
+        const owner = openAs(dbName, OWNER);
+        const adapter = await owner.connect();
+        expect(await readNotes(adapter, owner.entities)).toEqual(SEEDED_NOTES);
+        expect(await adapterIdentityRows(adapter)).toEqual(boundTo(OWNER_CURRENT_KEY));
+      },
+      MANY_OPENS_TIMEOUT
+    );
+
+    it.each([
+      ['0.0.30 起写的现行摘要', [OWNER_CURRENT_KEY]],
+      ['0.0.29 的旧摘要', [OWNER_LEGACY_KEY]],
+      ['同一身份的旧、新两行', [OWNER_LEGACY_KEY, OWNER_CURRENT_KEY]]
+    ])(
+      '系统表已是现名、绑定行是%s：别人被拒且库不变，原主人打开后只留现行摘要一行',
+      async (_label, keys) => {
+        const dbName = await databaseBoundTo(keys);
+        const before = await withRawClient(harness, dbName, snapshotDatabase);
+        await expectStrangerRefused(dbName);
+        expect(await withRawClient(harness, dbName, snapshotDatabase)).toEqual(before);
+
+        const owner = openAs(dbName, OWNER);
+        const adapter = await owner.connect();
+        expect(await readNotes(adapter, owner.entities)).toEqual(SEEDED_NOTES);
+        expect(await adapterIdentityRows(adapter)).toEqual(boundTo(OWNER_CURRENT_KEY));
+        await owner.close();
+        await expectStrangerRefused(dbName);
+      },
+      MANY_OPENS_TIMEOUT
+    );
+
+    it(
+      '原主人的两个标签页同时首次打开：都连上，绑定行只有现行摘要一行',
+      async () => {
+        const dbName = await databaseBoundTo([OWNER_LEGACY_KEY]);
+        const tabs = [openAs(dbName, OWNER), openAs(dbName, OWNER)];
+
+        const adapters = await Promise.all(tabs.map(tab => tab.connect()));
+
+        for (const adapter of adapters) {
+          expect(await adapterIdentityRows(adapter)).toEqual(boundTo(OWNER_CURRENT_KEY));
+        }
+      },
+      MANY_OPENS_TIMEOUT
+    );
+
+    it(
+      '改写身份摘要失败：整笔回滚、连接失败；去掉故障后重连成功',
+      async () => {
+        const dbName = await databaseBoundTo([OWNER_LEGACY_KEY]);
+        await withRawClient(harness, dbName, client =>
+          client.execute(
+            `CREATE TRIGGER "inject_identity_failure" AFTER DELETE ON ${quote_sql_identifier(physical(AiaoRxMigration))}
+             WHEN OLD."name" GLOB '__rx_identity__:*'
+             BEGIN SELECT RAISE(ABORT, 'injected identity rewrite failure'); END`
+          )
+        );
+        const failing = openAs(dbName, OWNER);
+        await expect(failing.connect()).rejects.toThrow(/injected identity rewrite failure/);
+        await failing.close();
+        await withRawClient(harness, dbName, async client => {
+          expect(await rawIdentityRows(client)).toEqual(boundTo(OWNER_LEGACY_KEY));
+          await client.execute(`DROP TRIGGER "inject_identity_failure"`);
+        });
+
+        const adapter = await openAs(dbName, OWNER).connect();
+        expect(await adapterIdentityRows(adapter)).toEqual(boundTo(OWNER_CURRENT_KEY));
+      },
+      MANY_OPENS_TIMEOUT
+    );
+
+    it(
+      '0.0.29 绑定过身份的归档：别人恢复被拒，原主人恢复成功，首次 connect() 换成现行摘要',
+      async () => {
+        const dbName = uniqueDbName('legacy-id-bak');
+        const source = open(dbName, PLAIN_ENTITIES, scratch);
+        const sourceAdapter = await source.connect();
+        await seedNotes(source.entities);
+        const rows = insertMigrationRowsSql(physical(AiaoRxMigration), boundTo(OWNER_LEGACY_KEY));
+        for (const sql of rows) await sourceAdapter.internalQuery(sql);
+        const out = collectingSink();
+        await sourceAdapter.backup(out.sink);
+        await source.close();
+        const archive = await legacyBackupArchive(out.bytes(), IDENTITY_BINDING_SYSTEM_SCHEMA_VERSION);
+
+        const stranger = openAs(dbName, STRANGER);
+        const refused = (await stranger.adapter()).restore(chunkedSource(archive).stream);
+        expect(await backupErrorCode(refused)).toBe('incompatible_archive');
+        await stranger.close();
+
+        const owner = openAs(dbName, OWNER);
+        await (await owner.adapter()).restore(chunkedSource(archive).stream);
+        const adapter = await owner.connect();
+        expect(await readNotes(adapter, owner.entities)).toEqual(SEEDED_NOTES);
+        expect(await adapterIdentityRows(adapter)).toEqual(boundTo(OWNER_CURRENT_KEY));
+      },
+      MANY_OPENS_TIMEOUT
+    );
 
     it('旧客户端写的归档（旧格式与版本段键、系统 schema 7、旧名结构）恢复成功，首次 connect() 后升级到现名', async () => {
       const dbName = uniqueDbName('legacy-archive');

@@ -100,6 +100,23 @@ export function buildListViewRecords(records: EntityTableRecord[], state: ListVi
 }
 
 /**
+ * 一组记录共同的显示文字；格式化可以依赖整行（US-552），各行不一致时用原值，不拿其中一行代表全组。
+ *
+ * @remarks 表格为同一个标题反复取文字，按分组的记录数组缓存；重新分组时数组是新的，不会留下旧文字。
+ */
+function createGroupLabel(field: string, format: (record: EntityTableRecord) => unknown) {
+  const labels = new WeakMap<readonly EntityTableRecord[], string>();
+  return (children: readonly EntityTableRecord[]): string => {
+    const known = labels.get(children);
+    if (known !== undefined) return known;
+    const first = String(format(children[0]));
+    const label = children.every(record => String(format(record)) === first) ? first : String(children[0][field]);
+    labels.set(children, label);
+    return label;
+  };
+}
+
+/**
  * 构造冻结列与可折叠分组；分组标题是已加载记录计数，不将当前页计数冒充全量统计。
  *
  * @remarks 不分组时不给 `groupBy`：VTable 把空数组也当成在分组，行序号会全部变成 0。
@@ -116,22 +133,22 @@ export function buildListViewTableOptions(
   const column = columns.find(item => item.field === field);
   const title = typeof column?.title === 'string' ? column.title : field;
   const formatter = column?.fieldFormat as ((record: EntityTableRecord) => unknown) | undefined;
+  const groupLabel = formatter && createGroupLabel(field, formatter);
   return {
     rightFrozenColCount,
     groupBy: [field],
     hierarchyExpandLevel: 2,
     groupTitleFieldFormat: (group: Record<string, unknown>): string => {
       const children = group['children'] as EntityTableRecord[];
-      const record = children[0];
-      const value = record[field];
+      const value = children[0][field];
       const label =
         value == null ? modelText('text.7f05190592', undefined, i18n)
-        : formatter ? formatter(record)
+        : groupLabel ? groupLabel(children)
         : typeof value === 'boolean' ?
           value ? modelText('common.yes', undefined, i18n)
           : modelText('common.no', undefined, i18n)
         : String(value);
-      return modelText('text.8149de63ce', { p0: title, p1: String(label), p2: children.length }, i18n);
+      return modelText('text.8149de63ce', { p0: title, p1: label, p2: children.length }, i18n);
     }
   };
 }

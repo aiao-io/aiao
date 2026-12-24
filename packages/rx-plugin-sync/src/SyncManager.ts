@@ -531,9 +531,7 @@ export class SyncManager {
       try {
         result = await this.history.syncing(async () => {
           if (!options?.conditional) return pushRepository(this, namespace, entity, options);
-          const conditional = await this.#conditionalPush(namespace, entity, options);
-          pulledInvalidated = conditional.pulledInvalidated;
-          return conditional.result;
+          return this.#conditionalPush(namespace, entity, options, () => (pulledInvalidated = true));
         });
       } catch (error) {
         if (pulledInvalidated || partialSyncInvalidatesHistory(error)) clearSyncedHistory();
@@ -1099,24 +1097,25 @@ export class SyncManager {
    * 远端没写（`remote`）时交回的那一段已经暂存，这里的拉取直接用它，不再请求；此刻做不了条件写入（`ineligible`）时
    * 照原来的先拉后推：拉一次再照常推送。连着 {@link CONDITIONAL_PUSH_ATTEMPTS} 次没写成也照常推送，那时已经拉过。
    * 拉取有失败就停下：没经过裁决的改动不推。
+   *
+   * @param onHistoryInvalidated - 途中的拉取改写了本地数据时调用；之后再失败，已经改写的那些也撤销不回去了
    */
   async #conditionalPush(
     namespace: string,
     entity: string,
-    options: PushRepositoryOptions
-  ): Promise<{ result: PushRepositoryResult; pulledInvalidated: boolean }> {
-    let pulledInvalidated = false;
+    options: PushRepositoryOptions,
+    onHistoryInvalidated: () => void
+  ): Promise<PushRepositoryResult> {
     for (let attempt = 0; attempt < CONDITIONAL_PUSH_ATTEMPTS; attempt++) {
       const outcome = await pushRepository(this, namespace, entity, options);
-      if (!outcome.conflict) return { result: outcome, pulledInvalidated };
+      if (!outcome.conflict) return outcome;
       const pulled = await pullRepository(this, namespace, entity, { fetchAll: true, includeRelated: false });
-      pulledInvalidated ||= pulled.historyInvalidated;
+      if (pulled.historyInvalidated) onHistoryInvalidated();
       const [failure] = pulled.failures;
       if (failure) throw failure.error;
       if (outcome.conflict === 'ineligible') break;
     }
-    const result = await pushRepository(this, namespace, entity, { ...options, conditional: false });
-    return { result, pulledInvalidated };
+    return pushRepository(this, namespace, entity, { ...options, conditional: false });
   }
 
   /** 等正在跑或随后开始的那次拉取结束，看整库批读有没有覆盖到 `requested` 之后 */
