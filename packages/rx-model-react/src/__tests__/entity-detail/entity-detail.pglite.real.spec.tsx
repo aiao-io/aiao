@@ -26,6 +26,11 @@ import { EntityDetail, type EntityDetailProps } from '../../entity-detail/entity
 vi.mock('@visactor/vtable', () => import('../testing/fake-vtable'));
 vi.mock('@visactor/vtable-editors', () => import('../testing/fake-vtable-editors'));
 
+/** 等界面随真实引擎收敛：全量并行时单次写入可能要十几秒，上限与用例时限同口径 */
+function settled<T>(check: () => T): Promise<T> {
+  return vi.waitFor(check, { timeout: process.env['CI'] ? 60_000 : 20_000 });
+}
+
 @Entity({
   name: 'PGliteAsset',
   namespace: 'field_errors',
@@ -147,7 +152,7 @@ describe('EntityDetail 重名提示与实例还原（真实 PGlite，US-105）',
     host.querySelector(`form [data-field="${field}"] [role="alert"]`)?.textContent?.trim();
   /** 保存被拒、界面已有反应；提示的位置与文案由前几条用例检查 */
   const rejected = (host: HTMLElement): Promise<void> =>
-    vi.waitFor(() =>
+    settled(() =>
       expect(host.querySelector('form [role="alert"], [data-testid="entity-detail-errors"]')).not.toBeNull()
     );
   const press = async (host: HTMLElement, text: string): Promise<void> => {
@@ -176,7 +181,7 @@ describe('EntityDetail 重名提示与实例还原（真实 PGlite，US-105）',
   };
   const mountEdit = async (asset: PGliteAsset) => {
     const detail = mountDetail({ formMode: 'edit', entityId: asset.id });
-    await vi.waitFor(() => expect(input(detail.host, 'name').value).toBe(asset.name));
+    await settled(() => expect(input(detail.host, 'name').value).toBe(asset.name));
     return detail;
   };
 
@@ -186,13 +191,13 @@ describe('EntityDetail 重名提示与实例还原（真实 PGlite，US-105）',
     await stored('甲');
     const { host, created } = mountDetail({ formMode: 'create', formData: { name: '甲', note: '备注' } });
     await press(host, '保存');
-    await vi.waitFor(() => expect(hint(host, 'name')).toBe(NAME_TAKEN));
+    await settled(() => expect(hint(host, 'name')).toBe(NAME_TAKEN));
     expect(input(host, 'note').value).toBe('备注');
     expect(await rows()).toEqual([['甲', null]]);
 
     await type(host, 'name', '乙');
     await press(host, '保存');
-    await vi.waitFor(() => expect(created).toHaveBeenCalledTimes(1));
+    await settled(() => expect(created).toHaveBeenCalledTimes(1));
     expect(await rows()).toEqual([
       ['乙', '备注'],
       ['甲', null]
@@ -204,7 +209,7 @@ describe('EntityDetail 重名提示与实例还原（真实 PGlite，US-105）',
     const part = rx.entityManager.instantiate(PART, { label: '螺丝' }) as unknown as PGlitePart;
     const { host, created } = mountDetail({ formMode: 'create', formData: { name: '甲', parts: [part] } });
     await press(host, '保存');
-    await vi.waitFor(() => expect(hint(host, 'name')).toBe(NAME_TAKEN));
+    await settled(() => expect(hint(host, 'name')).toBe(NAME_TAKEN));
     expect(await rows()).toHaveLength(1);
     expect(await all(PART)).toEqual([]);
     expect(created).not.toHaveBeenCalled();
@@ -215,11 +220,11 @@ describe('EntityDetail 重名提示与实例还原（真实 PGlite，US-105）',
     const { host, submitted } = await mountEdit(await stored('乙'));
     await type(host, 'note', '先改备注');
     await press(host, '保存');
-    await vi.waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+    await settled(() => expect(submitted).toHaveBeenCalledTimes(1));
 
     await type(host, 'name', '甲');
     await press(host, '保存');
-    await vi.waitFor(() => expect(hint(host, 'name')).toBe(NAME_TAKEN));
+    await settled(() => expect(hint(host, 'name')).toBe(NAME_TAKEN));
     expect(input(host, 'note').value).toBe('先改备注');
     expect(submitted).toHaveBeenCalledTimes(1);
     expect(await rows()).toEqual([
@@ -235,7 +240,7 @@ describe('EntityDetail 重名提示与实例还原（真实 PGlite，US-105）',
     ];
     for (const { host } of forms)
       [...host.querySelectorAll('button')].find(item => item.textContent?.trim() === '保存')!.click();
-    await vi.waitFor(() => expect(forms.map(({ host }) => hint(host, 'name')).filter(Boolean)).toEqual([NAME_TAKEN]));
+    await settled(() => expect(forms.map(({ host }) => hint(host, 'name')).filter(Boolean)).toEqual([NAME_TAKEN]));
     await settle();
     expect(forms.map(({ created }) => created.mock.calls.length).sort()).toEqual([0, 1]);
     expect(await rows()).toHaveLength(1);
@@ -268,7 +273,7 @@ describe('EntityDetail 重名提示与实例还原（真实 PGlite，US-105）',
     await rejected(host);
     await type(host, 'name', '丙');
     await press(host, '保存');
-    await vi.waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+    await settled(() => expect(submitted).toHaveBeenCalledTimes(1));
     expect(await rows()).toEqual([
       ['丙', '别处改的'],
       ['甲', null]

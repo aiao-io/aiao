@@ -350,10 +350,10 @@ const inputText = (field: FormFieldConfig, format: (value: unknown) => string): 
   return state ? echo.text(state, format) : '';
 };
 
-/** 数字控件的回显值（非数字为 null） */
+/** 数字控件的回显值：没通过解析的数字优先，非数字为 null */
 const numberValue = (field: FormFieldConfig): number | null => {
-  const v = formData.value[field.field];
-  return typeof v === 'number' ? v : null;
+  const state = snapshot.value.fieldStates.find(({ config }) => config.field === field.field);
+  return state ? echo.number(state) : null;
 };
 
 /** 输入控件的回显值（string / number 原样；null / undefined 回退空串；其余 String 化） */

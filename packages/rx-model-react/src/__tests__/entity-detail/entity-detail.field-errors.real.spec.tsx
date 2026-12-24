@@ -78,6 +78,9 @@ const FIELDS: FormFieldConfig[] = [
   { field: 'tenant', displayName: '租户', type: 'string', hidden: true }
 ];
 
+/** 编码换成长整数：可以打出没通过解析的文字 */
+const PARSED_FIELDS: FormFieldConfig[] = [FIELDS[0]!, { field: 'code', displayName: '编码', type: 'bigint' }];
+
 /** 引擎与适配器归一后的唯一冲突；原文里带着物理表名，不该出现在界面上 */
 const duplicate = (...fields: string[]): AiaoRxUniqueViolationError =>
   new AiaoRxUniqueViolationError(
@@ -117,6 +120,7 @@ describe('EntityDetail 字段错误提示（US-105）', () => {
     const validationErrors: FormValidationResult[] = [];
     const submitted = vi.fn();
     const created = vi.fn();
+    const dirty: boolean[] = [];
     const element = (over: EntityDetailProps) => {
       const detail = (
         <AiaoRxProvider db={rx}>
@@ -127,6 +131,7 @@ describe('EntityDetail 字段错误提示（US-105）', () => {
             {...over}
             onFormSubmitted={submitted}
             onFormCreated={created}
+            onDirtyChange={value => dirty.push(value)}
             onValidationErrors={result => validationErrors.push(result)}
           />
         </AiaoRxProvider>
@@ -139,6 +144,7 @@ describe('EntityDetail 字段错误提示（US-105）', () => {
       validationErrors,
       submitted,
       created,
+      dirty,
       update: async (over: EntityDetailProps) => view.rerender(element(over)),
       unmount: view.unmount
     };
@@ -323,6 +329,7 @@ describe('EntityDetail 字段错误提示（US-105）', () => {
     ],
     ['连接中断', new NetworkOfflineError(new Error('fetch failed')), '连接中断，请恢复连接后重试。已填写内容已保留。']
   ])('AC#7 / #8 %s只在摘要里，不露原文，也没有可点的条目', async (_name, error, message) => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { host } = mountDetail(createProps({ name: '甲' }));
     rejectCreate(error);
     await press(button(host, '保存'));
@@ -332,6 +339,7 @@ describe('EntityDetail 字段错误提示（US-105）', () => {
     expect(host.querySelector('form [role="alert"]')).toBeNull();
     await vi.waitFor(() => expect(document.activeElement).toBe(summary(host)));
     expect(input(host, 'name').value).toBe('甲');
+    expect(reported.mock.calls.flat(), '原始异常没有上报').toContain(error);
   });
 
   it('AC#2 失焦揭示出错的字段，不出摘要，也不报 validationErrors', async () => {
@@ -424,18 +432,64 @@ describe('EntityDetail 字段错误提示（US-105）', () => {
   );
 
   it('AC#11 保存期间改了相关字段：旧失败不标记新值', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { host } = await mountEdit(await stored({ name: '甲' }));
     const finish = holdUpdate();
     await type(host, 'name', '撞名');
     await press(button(host, '保存'));
     await type(host, 'name', '新名');
-    finish(duplicate('name'));
+    const failure = duplicate('name');
+    finish(failure);
     await vi.waitFor(() => expect(button(host, '保存').disabled).toBe(false));
     await settle();
     expect(hint(host, 'name')).toBeUndefined();
     expect(summary(host)).toBeNull();
     expect(input(host, 'name').value).toBe('新名');
+    expect(reported.mock.calls.flat(), '原始异常没有上报').toContain(failure);
+  });
+
+  it('AC#5 保存期间切到关系页签、之后只有一个字段出错：摘要出现并播报，点它切回表单', async () => {
+    const { host } = mountDetail(createProps({ name: '甲' }));
+    let reject!: (error: Error) => void;
+    vi.spyOn(rx.entityManager.getRepository(ASSET), 'create').mockReturnValueOnce(
+      new Promise((_resolve, fail) => (reject = fail)) as never
+    );
+    await press(button(host, '保存'));
+    await press(tab(host, '部件'));
+    expect(selectedTab(host)).toBe('部件');
+    reject(duplicate('name'));
+
+    await vi.waitFor(() => expect(announced(host)).toContain(NAME_TAKEN));
+    expect(summaryItems(host).map(item => item.textContent?.trim())).toEqual([NAME_TAKEN]);
+    expect(document.activeElement, '用户已移走焦点，不该抢').toBe(tab(host, '部件'));
+    await press(summaryItems(host)[0]!);
+    expect(selectedTab(host)).toBe('基本信息');
+    await vi.waitFor(() => expect(document.activeElement).toBe(input(host, 'name')));
+    expect(summary(host), '提示已经在控件旁').toBeNull();
+    expect(hint(host, 'name')).toBe(NAME_TAKEN);
+  });
+
+  it('AC#2 没通过解析的输入算未保存；清空或取消后不算', async () => {
+    const { host, dirty } = mountDetail({ ...createProps({ name: '甲' }), formFields: PARSED_FIELDS });
+    await type(host, 'code', '12a');
+    expect(dirty).toEqual([true]);
+    await type(host, 'code', '');
+    expect(dirty).toEqual([true, false]);
+    await type(host, 'code', '12a');
+    await press(button(host, '取消'));
+    expect(dirty).toEqual([true, false, true, false]);
+  });
+
+  it('AC#12 没通过解析的输入不带到下一条记录', async () => {
+    const [first, second] = [await stored({ name: '甲' }), await stored({ name: '乙' })];
+    const { host, dirty, update } = mountDetail({ formMode: 'edit', entityId: first.id, formFields: PARSED_FIELDS });
+    await vi.waitFor(() => expect(input(host, 'name').value).toBe('甲'));
+    await type(host, 'code', '12a');
+    expect(input(host, 'code').value).toBe('12a');
+    await update({ entityId: second.id });
+    await vi.waitFor(() => expect(input(host, 'name').value).toBe('乙'));
+    expect(input(host, 'code').value).toBe('');
+    expect(dirty).toEqual([true, false]);
   });
 
   it('AC#12 保存期间关掉又打开同一条记录：看到的是已落库的值，旧写入被拒后也不变', async () => {

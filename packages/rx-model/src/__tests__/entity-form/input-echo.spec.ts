@@ -5,7 +5,8 @@ import type { FormFieldConfig } from '../../entity-form/interfaces.js';
 
 const FIELDS: FormFieldConfig[] = [
   { field: 'tags', displayName: '标签', type: 'stringArray' },
-  { field: 'extra', displayName: '附加', type: 'json' }
+  { field: 'extra', displayName: '附加', type: 'json' },
+  { field: 'count', displayName: '数量', type: 'integer' }
 ];
 
 const join = (value: unknown): string => ((value as string[] | null) ?? []).join(', ');
@@ -62,5 +63,20 @@ describe('文本控件的回显（US-105：逐键解析）', () => {
     type('tags', '乙,');
     type('tags', ['乙']);
     expect(shown('tags', join)).toBe('乙');
+  });
+
+  it('数字控件显示没通过解析的数字，吸附回原值时才算有变化；其余显示表单的值', () => {
+    const form = createEntityFormController({ fields: FIELDS, data: { count: 5 } });
+    const echo = new FormInputEcho();
+    const shown = () => echo.number(form.getFieldState('count')!);
+    expect(shown()).toBe(5);
+    form.setField('count', 5.2);
+    expect(shown()).toBe(5.2);
+    form.setField('count', 5);
+    expect(shown()).toBe(5);
+    form.setField('count', 'abc');
+    expect(shown(), '不是数字的输入显示不了').toBe(5);
+    form.setField('count', null);
+    expect(shown()).toBeNull();
   });
 });

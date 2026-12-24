@@ -153,6 +153,10 @@ const settleIssueFocus = async (moved: () => boolean): Promise<void> => {
 };
 const stopDetail = detail.subscribe((next, event) => {
   detailSnapshot.value = next;
+  dirtyTracker.setSource(
+    'unparsed',
+    next.form.fieldStates.some(state => 'rawInput' in state)
+  );
   if (event.type === 'submitRejected') void settleIssueFocus(() => false);
   else if (event.type === 'saveFailed') void settleIssueFocus(submitFocusMoved);
 });
@@ -438,12 +442,20 @@ watch(
   hostFormData,
   host => {
     const { fieldStates, initialData } = detail.snapshot.form;
-    if (!detail.form.setData(host)) return;
-    for (const state of fieldStates) {
-      const { field } = state.config;
-      if ('rawInput' in state) detail.form.setField(field, state.rawInput);
-      else if (!structuralEqual(state.value, initialData[field])) detail.form.setField(field, state.value);
-    }
+    const replay = (): void => {
+      for (const state of fieldStates) {
+        const { field } = state.config;
+        if ('rawInput' in state) detail.form.setField(field, state.rawInput);
+        else if (!structuralEqual(state.value, initialData[field])) detail.form.setField(field, state.value);
+      }
+    };
+    // 重置与重放之间输入仍在，不向宿主报一次「没有未保存输入」
+    dirtyTracker.setSource(
+      'replay',
+      fieldStates.some(state => 'rawInput' in state)
+    );
+    if (detail.form.setData(host)) replay();
+    dirtyTracker.setSource('replay', false);
   },
   { immediate: true }
 );

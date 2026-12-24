@@ -1,5 +1,5 @@
 /**
- * 文本控件的回显：逐键解析时，用户正在输入的原文优先于按值格式化的结果。
+ * 文本与数字控件的回显：逐键解析时，用户正在输入的内容优先于表单里的值。
  * @module entity-form/input-echo
  */
 import { structuralEqual } from '../structural-equal.js';
@@ -54,5 +54,20 @@ export class FormInputEcho {
     if ('rawInput' in state) return String(state.rawInput);
     const typed = this.#typed.get(state.config.field);
     return typed && structuralEqual(typed.value, state.value) ? typed.text : format(state.value);
+  }
+
+  /**
+   * 数字控件该显示的数字
+   *
+   * @remarks
+   * 没通过解析的数字（如整数字段里的 `5.2`）要照样交给控件：控件离开时把它吸附成 `5`，
+   * 只有与手上的值不同才会报告变化，错误才清得掉。
+   *
+   * @param state - 字段状态
+   * @returns 没通过解析的数字，或字段的值；都不是数字时为 `null`
+   */
+  number(state: EntityFormFieldSnapshot): number | null {
+    if (typeof state.rawInput === 'number') return state.rawInput;
+    return typeof state.value === 'number' ? state.value : null;
   }
 }

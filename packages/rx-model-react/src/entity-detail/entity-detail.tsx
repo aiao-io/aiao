@@ -23,6 +23,7 @@ import { getEntityMetadata, type AiaoRx, type EntityMetadata, type EntityType } 
 import type {
   DetailTableTab,
   EntityFormData,
+  EntityFormFieldSnapshot,
   EntityWriteConflictChoice,
   EntityWriteOutcome,
   FormFieldChangeEvent,
@@ -302,6 +303,8 @@ export function EntityDetail({
   const draftEntity = draftSession?.entity ?? null;
   /** 建草稿那一刻的表单数据：保存成功清掉草稿之后仍是这一份，表单不会因此被重置 */
   const [draftBaseline, setDraftBaseline] = useState<EntityFormData | null>(() => draftSession?.data ?? null);
+  /** 等库期间没通过解析的输入：不在草稿的取值里，库首次就绪、草稿刚建出来时另外重放一次 */
+  const [waitingInputs, setWaitingInputs] = useState<readonly EntityFormFieldSnapshot[]>([]);
 
   /** 关系列表装配代次：换库时递增，关系 tab 的列表随之重建，旧库的列表状态不带进新库（Vue 侧 relationListKey）。 */
   const [relationListKey, setRelationListKey] = useState(0);
@@ -332,6 +335,8 @@ export function EntityDetail({
     if (draft) {
       setDraftSession(draft);
       setDraftBaseline(draft.data);
+      if (draftTrigger.rx === undefined)
+        setWaitingInputs(detailSnapshot.form.fieldStates.filter(state => 'rawInput' in state));
     }
   }
 
@@ -409,9 +414,17 @@ export function EntityDetail({
   useLayoutEffect(() => detail.form.setFields(formFieldsValue), [detail, formFieldsValue]);
   useLayoutEffect(() => detail.form.setMode(formModeValue), [detail, formModeValue]);
   useLayoutEffect(() => detail.form.setRelatedEntityProvider(relatedEntityProvider), [detail, relatedEntityProvider]);
+  // 等库期间的 waitingInputs 只重放一次：effect 重跑（<Activity> 重显）或之后换记录都不再带上它
+  const replayedInputsRef = useRef(waitingInputs);
   useLayoutEffect(() => {
+    const replay = replayedInputsRef.current === waitingInputs ? [] : waitingInputs;
+    replayedInputsRef.current = waitingInputs;
+    // 重置与重放之间输入仍在，不向宿主报一次「没有未保存输入」
+    dirtyTracker.setSource('replay', replay.length > 0);
     detail.form.setData(hostFormData);
-  }, [detail, hostFormData]);
+    for (const { config, rawInput } of replay) detail.form.setField(config.field, rawInput);
+    dirtyTracker.setSource('replay', false);
+  }, [detail, hostFormData, waitingInputs, dirtyTracker]);
   // 编辑目标或草稿换了：开一个新会话，进行中的保存迟到的结果不再关闭对话框、发事件或显示错误；
   // 换库时旧目标上的输入随之作废（宿主数据结构相同也一样）。effect 重跑（StrictMode 回放、<Activity> 重显）不算换
   const sessionTargetRef = useRef({ editTarget, draftEntity });
@@ -442,7 +455,11 @@ export function EntityDetail({
   const submitFocusMoved = useRef((): boolean => false);
   useEffect(
     () =>
-      detail.subscribe((_snapshot, event) => {
+      detail.subscribe((snapshot, event) => {
+        dirtyTracker.setSource(
+          'unparsed',
+          snapshot.form.fieldStates.some(state => 'rawInput' in state)
+        );
         if (event.type !== 'submitRejected' && event.type !== 'saveFailed') return;
         const moved = event.type === 'saveFailed' ? submitFocusMoved.current : () => false;
         afterRender(() => {
@@ -451,7 +468,7 @@ export function EntityDetail({
           else if (target === null) summaryRef.current?.announce();
         });
       }),
-    [detail, afterRender]
+    [detail, afterRender, dirtyTracker]
   );
 
   /** 写入冲突区（US-547）：没有冲突时为 `null`；还有字段待选时保存不可用 */

@@ -652,7 +652,8 @@ describe('EntityForm 字段错误（US-105）', () => {
     { field: 'name', displayName: '名称', type: 'string', required: true },
     { field: 'code', displayName: '编码', type: 'string', required: true },
     { field: 'tags', displayName: '标签', type: 'stringArray' },
-    { field: 'meta', displayName: '元数据', type: 'json' }
+    { field: 'meta', displayName: '元数据', type: 'json' },
+    { field: 'count', displayName: '数量', type: 'integer' }
   ];
 
   // ── 端内装配：以下几个函数之后的用例三端逐字相同 ─────────────────────────────
@@ -780,6 +781,32 @@ describe('EntityForm 字段错误（US-105）', () => {
     expect(hints(host, 'meta')).toEqual([]);
     await submit(host);
     expect(formSubmitted).toEqual([{ name: '甲', code: '01', meta: { ok: 1 } }]);
+  });
+
+  it('整数框输入小数后离开：吸附成整数，错误清掉，照常保存', async () => {
+    const { host, formSubmitted } = mountForm({ name: '甲', code: '01', count: 5 });
+    control(host, 'count').focus();
+    await type(control(host, 'count'), '5.2');
+    expect(control(host, 'count').value, '还在输入时不改写文字').toBe('5.2');
+    control(host, 'code').focus();
+    await settle();
+    expect(control(host, 'count').value).toBe('5');
+    expect(hints(host, 'count'), '框里已经是整数，还在报错').toEqual([]);
+    await submit(host);
+    expect(formSubmitted).toEqual([{ name: '甲', code: '01', count: 5 }]);
+  });
+
+  it('整数框输入小数后只删掉小数部分：错误清掉，照常保存', async () => {
+    const { host, formSubmitted } = mountForm({ name: '甲', code: '01', count: 5 });
+    control(host, 'count').focus();
+    await type(control(host, 'count'), '5.2');
+    await submit(host);
+    expect(hints(host, 'count')).toHaveLength(1);
+    expect(formSubmitted).toEqual([]);
+    await type(control(host, 'count'), '5');
+    expect(hints(host, 'count')).toEqual([]);
+    await submit(host);
+    expect(formSubmitted).toEqual([{ name: '甲', code: '01', count: 5 }]);
   });
 
   it('AC#2 失焦揭示该字段的错误，但不发 validationErrors', async () => {
