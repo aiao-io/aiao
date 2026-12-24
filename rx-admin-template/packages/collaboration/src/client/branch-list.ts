@@ -101,7 +101,7 @@ export interface LocalBranchFact {
   readonly behind: number;
   /** 本机归档时间（毫秒）；没有归档为 null */
   readonly archivedAt: number | null;
-  /** 本机删除了、平台分支因有子分支还留着（AC#5）：不再列出 */
+  /** 本机已删除（AC#5），早先的版本留下的标记：不再列出 */
   readonly deleted?: boolean;
 }
 

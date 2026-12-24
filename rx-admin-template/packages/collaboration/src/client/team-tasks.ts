@@ -65,7 +65,7 @@ import type { MergedMovePlan } from './merged-branch.js';
 import { pendingRecord } from './pending-requests.js';
 import { foldPending, type PendingRow } from './pending-rows.js';
 import { summarizePull, type PullSummary } from './pull-summary.js';
-import { commitLimit, currentPushLimits } from './push-limits.js';
+import { commitLimit, currentPushLimits, oversizeReason, splitLimit } from './push-limits.js';
 import type { RepairStore } from './repair-store.js';
 import type { SpaceLock, SpaceMessage, SpaceOperation, SpaceTurn } from './space-lock.js';
 import type { SuccessorMovePlan, SuccessorTask } from './succeeded-branch.js';
@@ -710,20 +710,17 @@ export class TeamTasks {
   }
   /**
    * 删除这条分支在此设备上的副本（ADMIN-US-253 AC#4、AC#5、AC#17）：在独占段里删掉平台分支（连同它的工作树与变更，不可变的版本不删），
-   * 再删本机记录。当前所在的分支不能删（`state`）。这条分支曾被另存出新分支时平台拒绝删除（有子分支），只在本机记录里标为已删除、不再列出，
-   * 平台分支留到子分支消失之后，子分支照常可用。
-   * @returns 平台分支删掉了（`removed`），或因有子分支只标记（`hidden`）
+   * 再删本机记录。当前所在的分支不能删（`state`）。另存出的新分支还要用它的平台分支时（{@link removePlatformBranch}）平台分支留着，本机
+   * 记录照样删掉：留着记录的话，再打开这条分支会停回那条平台分支上，放弃过的修改就回来了。
    */
-  removeLocal(context: Context): Promise<'removed' | 'hidden'> {
+  removeLocal(context: Context): Promise<void> {
     return this.guarded(scopeOf(context), 'remove', async () => {
       const entry = this.entryOf(context);
       const database = this.databaseOf(context);
       demand((await database.currentBranch()) !== entry.branchId, 'state', '这是当前所在的分支：先切到别的分支');
       const present = (await database.branchIds()).includes(entry.branchId);
-      const outcome = present ? await removePlatformBranch(database, entry.branchId) : 'removed';
-      if (outcome === 'removed') this.ledger.remove(context);
-      else this.ledger.write(context, value => ({ ...value!, deleted: true, unpushed: 0, unpushedSince: undefined }));
-      return outcome;
+      if (present) await removePlatformBranch(database, entry);
+      this.ledger.remove(context);
     });
   }
   /**
@@ -925,10 +922,10 @@ export class TeamTasks {
     return this.exclusive(async () => this.read(this.databaseOf(context), context));
   }
   /**
-   * 把工作树的全部已保存改动形成一个普通提交（作者是当前用户，消息是任务名）；工作树干净时什么都不做。
-   * 期间若有别的写入让捕获位对不上，重读后重试，仍对不上就按草稿已被修改拒绝。重试是同一次逻辑提交，带同一个 `operationId`
-   * （平台的幂等约定）。
-   * @returns 新提交的 ID；没有改动时为 undefined。
+   * 把工作树的全部已保存改动形成普通提交（作者是当前用户，消息是任务名）：一个版本装得下时是一个，装不下时按上限拆成几个连续的版本
+   * （根 US-324）；工作树干净时什么都不做。有一条修改自己就超过单个版本的上限时拒绝（`limit`），什么都不存。
+   * 期间若有别的写入让捕获位对不上，重读后重试，仍对不上就按草稿已被修改拒绝。重试是同一次逻辑提交，带同一个 `operationId`。
+   * @returns 最后一个新提交的 ID；没有改动时为 undefined。
    */
   commit(context: Context, message: string): Promise<string | undefined> {
     this.assert(context);
@@ -953,7 +950,7 @@ export class TeamTasks {
         ...credentials(captured),
         authorId: context.userId,
         operationId: crypto.randomUUID(),
-        limit: commitLimit(currentPushLimits())
+        limit: commitLimit(currentPushLimits(), message)
       });
       return result.ok ? { kind: 'committed' as const, commitId: result.commitId } : { kind: 'stale' as const };
     });
@@ -1056,7 +1053,7 @@ export class TeamTasks {
   }
   /**
    * 跟上云端（ADMIN-US-232）：在云端已确认的头处另起一条本机分支、切过去、导入云端在它之后的版本，本机记录改指新分支并清掉
-   * 待确认的上传与另存标记；原本机分支（连同上面还没推送的修改与版本）不再被记录引用，随即删掉。这是 {@link fastForward} 里
+   * 待确认的上传与另存标记；原本机分支（连同上面还没推送的修改与版本）不再被记录引用，随即清理（{@link removePlatformBranch}）。这是 {@link fastForward} 里
    * 「已另存之后从远端头另起分支」那段，去掉了「工作树干净、本机版本已另存或不存在」的前提：另存为新分支之后原分支跟上，与
    * 「放弃本机修改并跟上」共用它。在独占段里执行（切换与新建分支那一类，ADMIN-US-250），结束时清撤销栈。
    */
@@ -1077,7 +1074,7 @@ export class TeamTasks {
   }
   /**
    * 放弃这条分支的全部未推送修改（ADMIN-US-233 条目上的「放弃修改」）：工作树里的修改连同已存成、云端未确认的版本一起放弃。
-   * 与 {@link follow} 同一段：在云端已确认的头处另起本机分支、切过去、本机记录改指并清掉待确认上传，原分支随即删掉；只是不下载
+   * 与 {@link follow} 同一段：在云端已确认的头处另起本机分支、切过去、本机记录改指并清掉待确认上传，原分支随即清理；只是不下载
    * 云端版本，离线可做。从未推送过的分支以它的起点另起，名称由调用方按修改清零规则处理（ADMIN-US-249）。
    */
   discardUnpushed(context: Context): Promise<TaskView> {
@@ -1130,8 +1127,13 @@ export class TeamTasks {
       if (indexIn(commits, forkHead) < 0) return keep();
       // 已随新任务走了的最后一个版本：上一次落地带走的，或交给云端的
       const carried = entry.forkArchive?.taskId === fork.id ? entry.forkArchive.head : forkHead;
+      // 没传完的那一批（例如被以分叉拒绝的）同样随新任务走了，服务端不会再收：留着它，之后的修改就带不走（ADMIN-US-273 AC#5）
       const archive = (head: string): void =>
-        void this.ledger.write(original, current => ({ ...current!, forkArchive: { taskId: fork.id, head } }));
+        void this.ledger.write(original, current => ({
+          ...current!,
+          uploads: [],
+          forkArchive: { taskId: fork.id, head }
+        }));
       const landed = this.ledger.read(forked);
       if (landed) {
         archive(carried);
@@ -1766,7 +1768,7 @@ export class TeamTasks {
    * 重算后回到冲突处理）；按所选合并，还有未处理的冲突时拒绝（`invalid`）。之后在接替分支的起点另起一条平台分支、导入接替分支的版本——云端
    * 头已不是第一段读到的那个时同样抛出 `changed`——把合并结果相对接替分支云端头的差作为工作树修改写进去（未推送）、核对条数，再写接替分支的
    * 条目（指向这条新分支）、删掉原条目与原平台分支，停到接替分支上。此设备已有的接替分支条目（没有未推送修改的）被这一条取代，它原来的平台
-   * 分支随之删掉。写下接替分支的条目之前任一步失败都删掉新分支、回到原分支再抛出：原分支在成功之前没有被写入，失败与取消都是零变化。中途被
+   * 分支留着。写下接替分支的条目之前任一步失败都删掉新分支、回到原分支再抛出：原分支在成功之前没有被写入，失败与取消都是零变化。中途被
    * 打断时下次进入按写入进行中的标记续做（新分支已被接替分支的条目引用就删掉原条目，否则删掉新分支）。结束时清撤销栈。
    *
    * @param context - 被接替的原分支（第一段的那条）
@@ -1793,7 +1795,7 @@ export class TeamTasks {
       demand(unchanged, 'changed', '分支在确认之前有了新的修改，已重新计算');
       const merge = mergeUpdate(options.schema, plan.records, plan.current, options.resolutions);
       demand(!merge.conflicts.length, 'invalid', '还有冲突未处理');
-      const known = await this.assertKnownSuccessor(database, entry, plan.successor.id);
+      await this.assertKnownSuccessor(database, entry, plan.successor.id);
       const imported = await this.importSuccessor(database, entry, plan.successor, options.download, moveBehind);
       try {
         demand(
@@ -1815,9 +1817,9 @@ export class TeamTasks {
       this.ledger.write(next.context, () => next);
       this.ledger.remove(context);
       this.ledger.setPullOrigin(scopeOf(context), null);
-      // 原平台分支上的修改已搬过去，此设备已有的接替分支没有未推送的修改（上面核对过）；平台拒绝删除时留着（不再被本机记录引用）
-      for (const stale of [entry.branchId, known?.branchId])
-        if (stale && stale !== next.branchId) await database.removeBranch(stale).catch(() => undefined);
+      // 原平台分支上的修改已搬过去；删不得的留着（不再被本机记录引用）。此设备已有的接替分支的平台分支不删：刚导入的是同一段版本，它们的
+      // 分叉点落在那条上面，删掉之后就放弃不了搬过来的修改
+      await removePlatformBranch(database, entry).catch(() => undefined);
       return { view: await this.enter(database, next, stamp), count: merge.changes.length };
     });
   }
@@ -2356,11 +2358,12 @@ export class TeamTasks {
     next: { readonly taskId: string; readonly branchId: string; readonly merge: UpdateMerge }
   ): Promise<{ marker: SuccessionMarker; commits: Commit[] }> {
     if (next.merge.changes.length) {
-      const committed = await database.tree.commit(successionMessage(plan.mainVersions), {
+      const message = successionMessage(plan.mainVersions);
+      const committed = await database.tree.commit(message, {
         ...credentials(await database.tree.status()),
         authorId: context.userId,
         operationId: crypto.randomUUID(),
-        limit: commitLimit(currentPushLimits())
+        limit: commitLimit(currentPushLimits(), message)
       });
       demand(committed.ok, 'stale', '其他页面已改动这条分支，请保留输入后重新打开');
     }
@@ -2458,22 +2461,17 @@ export class TeamTasks {
   }
   /**
    * 此设备已有的接替分支条目（搬过去会取代它）：有就核对它上面没有未推送的修改（工作树干净、头就是云端已确认的头、没有没传完的一批），
-   * 有修改时拒绝（`dirty`），不覆盖；核对完回到原分支。没有时为 undefined。
+   * 有修改时拒绝（`dirty`），不覆盖；核对完回到原分支。没有时什么都不做。
    */
-  private async assertKnownSuccessor(
-    database: TeamDatabase,
-    entry: TaskEntry,
-    successorId: string
-  ): Promise<TaskEntry | undefined> {
+  private async assertKnownSuccessor(database: TeamDatabase, entry: TaskEntry, successorId: string): Promise<void> {
     const known = this.ledger.read({ ...entry.context, taskId: successorId });
-    if (!known) return undefined;
+    if (!known) return;
     await database.switchBranch(known.branchId);
     const status = await database.tree.status();
     const clean =
       !status.entryCount && !status.restoring && (await headOf(database)) === known.remoteHead && !known.uploads.length;
     await database.switchBranch(entry.branchId);
     demand(clean, 'dirty', '更新后的分支在此设备上也有未推送的修改：先推送或放弃那边的修改，再把这里的修改搬过去');
-    return known;
   }
   /**
    * 在接替分支的起点另起一条本机平台分支、导入接替分支的版本（跟过去与搬过去共用，调用时停在原分支上、在独占段内）：先在原分支条目上记写入
@@ -2714,10 +2712,16 @@ export class TeamTasks {
     for (let attempt = 0; attempt < 3; attempt++) {
       const status = await this.branchStatus(database, context);
       if (status.entryCount === 0) return undefined;
+      const { entries } = await database.tree.diff();
+      const limits = currentPushLimits();
+      const tooLarge = oversizeReason(entries, limits, message);
+      if (tooLarge) throw new CollaborationError('limit', tooLarge);
+      const limit = splitLimit(entries, limits, message);
       const result = await database.tree.commit(message, {
         ...credentials(status),
         authorId: context.userId,
-        operationId
+        operationId,
+        ...(limit && { limit })
       });
       if (result.ok) return result.commitId;
     }
@@ -2725,7 +2729,7 @@ export class TeamTasks {
   }
   /**
    * 在云端已确认的头处另起本机分支、切过去，`land` 在新分支上交回新的云端头（导入云端版本，或原样不动）；本机记录改指新分支并清掉
-   * 待确认的上传与另存标记，原分支随即删掉。在独占段里执行（切换与新建分支那一类，ADMIN-US-250），结束时清撤销栈。
+   * 待确认的上传与另存标记，原分支随即清理（{@link removePlatformBranch}）。在独占段里执行（切换与新建分支那一类，ADMIN-US-250），结束时清撤销栈。
    * @param ready - 停到原分支之后先问做不做；不给时总是做，答否时什么都不改
    */
   private restart(
@@ -2751,10 +2755,9 @@ export class TeamTasks {
         uploads: [],
         forkArchive: undefined
       }));
-      // 新分支建在原分支的历史上，平台不删还有子分支的分支：拒绝时留着它（不再被本机记录引用，汇总、移除与自检都只认记录引用的
-      // 分支，ADMIN-US-234、236）。上面的版本已随另存走了的也留着：新分支先从云端打开过时不是它的子分支，平台不拒绝，但那几个版本的
-      // 分叉点落在它上面，删掉之后新分支再也放弃不了修改、另存不了。其余情形照常删掉
-      if (!entry.forkArchive) await database.removeBranch(previous).catch(() => undefined);
+      // 新分支建在原分支的历史上，平台不删还有子分支的分支。删不得的留着它：不再被本机记录引用，汇总、移除与自检都只认记录引用的
+      // 分支（ADMIN-US-234、236）
+      await removePlatformBranch(database, entry).catch(() => undefined);
       return this.read(database, context);
     });
   }
@@ -3205,16 +3208,26 @@ export class TeamTasks {
 const childBranchesRefusal = /because it has child branches/;
 
 /**
- * 删掉一条平台分支（ADMIN-US-253）：有子分支时平台拒绝，按 `hidden` 交回（调用方只在本机记录里标记）；其余拒绝原样抛出。
- * @returns 删掉了为 `removed`，有子分支为 `hidden`
+ * 删掉本机记录的平台分支（ADMIN-US-253）；另存出的新分支还要用它时留着不删，其余拒绝原样抛出。还要用它有两种：
+ * - 新分支是它的子分支：平台拒绝删除。
+ * - 新分支是从云端打开的（另存的回执丢失时可以这样打开），不是它的子分支，平台不拒绝，但两边共用的那几个版本的分叉点落在它上面，删掉之后
+ *   新分支再也放弃不了修改、另存不了。它的头不是本机记下的云端头，就可能有这样的版本，不删。不看另存标记、待确认的请求与登记与否：用户点过
+ *   「放弃确认」之后前两样都不在了，首次推送的回执丢失时此设备也不知道它推送过。
+ *
+ * 云端已确认属于这条分支的版本，新分支也可能共用，这里认不出来（ADMIN-US-253 已知限制）。
+ *
+ * @param entry - 这条平台分支的本机记录（改指之前的）
  */
-async function removePlatformBranch(database: TeamDatabase, branchId: string): Promise<'removed' | 'hidden'> {
+async function removePlatformBranch(
+  database: TeamDatabase,
+  entry: Pick<TaskEntry, 'branchId' | 'remoteHead'>
+): Promise<void> {
+  const { branchId, remoteHead } = entry;
+  if ((await summaryOf(database, branchId))?.headCommitId !== remoteHead) return;
   try {
     await database.removeBranch(branchId);
-    return 'removed';
   } catch (error) {
-    if (error instanceof Error && childBranchesRefusal.test(error.message)) return 'hidden';
-    throw error;
+    if (!(error instanceof Error && childBranchesRefusal.test(error.message))) throw error;
   }
 }
 

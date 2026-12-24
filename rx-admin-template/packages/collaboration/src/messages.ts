@@ -1325,6 +1325,8 @@ export const collaborationEnglish: Record<string, string> = {
     'The result of updating this branch is not confirmed yet. First confirm the result or retry it under Needs attention on the My changes page',
   '这条分支之前的版本已另存为新分支：之后的修改请新建分支时选「把这些修改带到新分支」带走':
     'The earlier versions of this branch were already saved as a new branch. To move the changes made since then, create a branch and choose “Carry these changes to the new branch”',
+  '这条分支只有一部分版本已另存为新分支，其余的不能再另存、也带不走：请在新分支上重做，再放弃这条分支上的修改':
+    'Only some versions of this branch were saved as a new branch. The rest cannot be saved again or carried over. Redo them on the new branch, then discard the changes on this one',
   '当前离线：联网后再试，离线时不会发出请求':
     'You are offline. Try again once you are online; nothing is sent while offline',
   '已另存为新分支，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步是为新分支创建变更请求':

@@ -341,7 +341,7 @@ describe('另存为新任务与跟随远端（ADMIN-US-206 AC#8、AC#9）', () =
     expect(await rows(deviceA, 'AssetCategory', ['name'])).toEqual([{ id: category, name: '设备乙版本' }]);
   });
 
-  it('另存落地可以重做：新分支已在此设备上时，之后又存的修改接到它的后面，云端已有的版本不重复；原分支随即跟上（ADMIN-US-232 AC#2）', async () => {
+  it('另存落地可以重做：新分支已在此设备上时，之后又存的修改接到它的后面、按单个版本的上限拆开，云端已有的版本不重复；原分支随即跟上（ADMIN-US-232 AC#2）', async () => {
     const { space, act, download } = await workspace();
     const context = contextOf('t');
     const tasks = await device();
@@ -355,23 +355,194 @@ describe('另存为新任务与跟随远端（ADMIN-US-206 AC#8、AC#9）', () =
     await tasks.prepare(contextOf('f'), space.state.tasks['f'], download);
     await tasks.prepare(context, space.state.tasks['t'], download);
     const names = ['乙', '丙', '丁'];
-    for (const name of names) await create(tasks, 'AssetCategory', { name });
-    expect(await tasks.adoptFork(...landing)).toBe(true);
-    expect(await tasks.adoptFork(...landing)).toBe(true);
-    const followed = await tasks.followForked(context, download);
-    expect(followed).toMatchObject({ localHead: space.state.tasks['t'].head, unpushed: 0, saved: 0 });
-    expect(followed.forkArchive).toBeUndefined();
-    expect(await rows(tasks, 'AssetCategory', ['name'])).toEqual([]);
+    for (const name of names) await create(tasks, 'AssetCategory', { name, description: name.repeat(130) });
+    Reflect.set(globalThis, testPointsKey, { 'push-max-changes': 2, 'push-max-bytes': 4096 + 2600 });
+    try {
+      expect(await tasks.adoptFork(...landing)).toBe(true);
+      expect(await tasks.adoptFork(...landing)).toBe(true);
+      const followed = await tasks.followForked(context, download);
+      expect(followed).toMatchObject({ localHead: space.state.tasks['t'].head, unpushed: 0, saved: 0 });
+      expect(followed.forkArchive).toBeUndefined();
+      expect(await rows(tasks, 'AssetCategory', ['name'])).toEqual([]);
+      const fork = await tasks.prepare(contextOf('f'), space.state.tasks['f'], download);
+      expect(fork).toMatchObject({ remoteHead: forked['head'], unpushed: 2, saved: 0 });
+      expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name']).sort()).toEqual(
+        ['另存走的', ...names].sort()
+      );
+      expect((await tasks.nextUpload(contextOf('f')))!.commits.length).toBeGreaterThan(0);
+      // 新分支是从云端打开的，不是原分支的子分支：原分支换了本机分支之后，它照样放弃得了修改
+      const discarded = await tasks.discardUnpushed(contextOf('f'));
+      expect(discarded).toMatchObject({ localHead: forked['head'], unpushed: 0, saved: 0 });
+      expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name'])).toEqual(['另存走的']);
+    } finally {
+      Reflect.deleteProperty(globalThis, testPointsKey);
+    }
+  });
+
+  it('互换两条记录的唯一名称：装得进一个版本时不拆，照样另存得走；另存发出之后才互换的也落得了地（ADMIN-US-232 AC#2）', async () => {
+    const { space, act, download } = await workspace();
+    const context = contextOf('t');
+    const tasks = await device();
+    await tasks.prepare(context, await task(space, act, 't'), download);
+    const [one, two] = [
+      await create(tasks, 'AssetCategory', { name: '甲' }),
+      await create(tasks, 'AssetCategory', { name: '乙' })
+    ];
+    await sync(tasks, context, act, '起点');
+    const swap = async (first: string, second: string) => {
+      await update(tasks, 'AssetCategory', one, { name: '让一让' });
+      await update(tasks, 'AssetCategory', two, { name: second });
+      await update(tasks, 'AssetCategory', one, { name: first });
+    };
+    await swap('乙', '甲');
+    await tasks.commit(context, '互换');
+    const plan = await tasks.forkPlan(context);
+    expect(plan.commits).toHaveLength(1);
+    const forked = await act(admin, { type: 'fork', id: 'f', name: '另存', taskId: 't', ...plan });
+    await swap('甲', '乙');
+    expect(await tasks.adoptFork(context, { id: 'f', name: '另存' }, String(forked['head']))).toBe(true);
     const fork = await tasks.prepare(contextOf('f'), space.state.tasks['f'], download);
-    expect(fork).toMatchObject({ remoteHead: forked['head'], unpushed: 1, saved: 0 });
-    expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name']).sort()).toEqual(
-      ['另存走的', ...names].sort()
-    );
-    expect((await tasks.nextUpload(contextOf('f')))!.commits.length).toBeGreaterThan(0);
-    // 新分支是从云端打开的，不是原分支的子分支：原分支换了本机分支之后，它照样放弃得了修改
-    const discarded = await tasks.discardUnpushed(contextOf('f'));
-    expect(discarded).toMatchObject({ localHead: forked['head'], unpushed: 0, saved: 0 });
-    expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name'])).toEqual(['另存走的']);
+    expect(fork).toMatchObject({ unpushed: 1, saved: 0 });
+    const names = new Map((await rows(tasks, 'AssetCategory', ['name'])).map(row => [row['id'], row['name']]));
+    expect([names.get(one), names.get(two)]).toEqual(['甲', '乙']);
+  });
+
+  it('由字节数决定怎么拆时，拆出的每个版本都装得进一个请求（ADMIN-US-232 AC#2）', async () => {
+    const { space, act, download } = await workspace();
+    const context = contextOf('t');
+    const tasks = await device();
+    await tasks.prepare(context, await task(space, act, 't'), download);
+    const names = Array.from({ length: 12 }, (_, at) => `分类 ${at}`);
+    for (const name of names) await create(tasks, 'AssetCategory', { name });
+    Reflect.set(globalThis, testPointsKey, { 'push-max-changes': 100, 'push-max-bytes': 4096 + 2600 });
+    try {
+      await tasks.commit(context, '很长的分支名'.repeat(10));
+      const sizes: number[] = [];
+      for (let next = await tasks.nextUpload(context); next; next = await tasks.nextUpload(context)) {
+        sizes.push(...next.commits.map(commit => commit.units.length));
+        const accepted = await act(admin, { ...uploadCommand('t', next.upload, next.commits) });
+        await tasks.acknowledge(context, next.upload.operationId, String(accepted['head']), tasks.epoch);
+      }
+      expect(sizes.length).toBeGreaterThan(1);
+      expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(names.length);
+      expect(await tasks.view(context)).toMatchObject({ unpushed: 0, saved: 0 });
+    } finally {
+      Reflect.deleteProperty(globalThis, testPointsKey);
+    }
+  });
+
+  it('有一条修改自己就超过单个版本的上限：另存之前就拒绝并写明原因，修改原样留着，改小之后再另存（ADMIN-US-232 AC#2）', async () => {
+    const { space, act, download } = await workspace();
+    const context = contextOf('t');
+    const tasks = await device();
+    await tasks.prepare(context, await task(space, act, 't'), download);
+    const huge = await create(tasks, 'AssetCategory', { name: '很大的', description: '字'.repeat(2000) });
+    Reflect.set(globalThis, testPointsKey, { 'push-max-bytes': 4096 + 10_600 + 2600 });
+    try {
+      await expect(tasks.commit(context, '另存')).rejects.toMatchObject({
+        code: 'limit',
+        message: expect.stringContaining('有一条修改超过单次推送的上限')
+      });
+      expect(await tasks.view(context)).toMatchObject({ saved: 1, unpushed: 0 });
+      await update(tasks, 'AssetCategory', huge, { description: '字' });
+      expect(await tasks.commit(context, '另存')).toBeDefined();
+    } finally {
+      Reflect.deleteProperty(globalThis, testPointsKey);
+    }
+  });
+
+  it.each([
+    ['放弃原分支上的修改（之前放弃过一次）', true],
+    ['删掉原分支在此设备上的副本', false]
+  ] as const)(
+    '另存的回执丢失、新分支已从云端打开并改过，这时%s：新分支上的修改照样放弃得了、另存得走（ADMIN-US-232 AC#2）',
+    { timeout: 120_000 },
+    async (_name, discarding) => {
+      const { space, act, download } = await workspace();
+      const [context, fork] = [contextOf('t'), contextOf('f')];
+      const tasks = await device();
+      await tasks.prepare(context, await task(space, act, 't'), download);
+      await create(tasks, 'AssetCategory', { name: '推送过的' });
+      await sync(tasks, context, act, '推送过的');
+      if (discarding) {
+        await create(tasks, 'AssetCategory', { name: '放弃过的' });
+        await tasks.discardUnpushed(context);
+      }
+      await create(tasks, 'AssetCategory', { name: '另存的' });
+      await tasks.commit(context, '另存的');
+      await act(admin, { type: 'fork', id: 'f', name: '另存', taskId: 't', ...(await tasks.forkPlan(context)) });
+      const openFork = () => tasks.prepare(fork, space.state.tasks['f'], download);
+      await openFork();
+      await create(tasks, 'AssetCategory', { name: '新分支自己的' });
+      if (discarding) {
+        await tasks.prepare(context, space.state.tasks['t'], download);
+        await tasks.discardUnpushed(context);
+        await openFork();
+      } else await tasks.removeLocal(context);
+      expect(await tasks.discardUnpushed(fork)).toMatchObject({ saved: 0, unpushed: 0 });
+      expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name']).sort()).toEqual([
+        '另存的',
+        '推送过的'
+      ]);
+      await create(tasks, 'AssetCategory', { name: '再改一项' });
+      await tasks.commit(fork, '再改一项');
+      expect((await tasks.forkPlan(fork)).commits).toHaveLength(1);
+    }
+  );
+
+  it.each([
+    ['确认另存、原分支跟上云端', true],
+    ['删掉原分支在此设备上的副本', false]
+  ] as const)(
+    '首次推送与另存的回执都丢失（此设备不知道这条分支推送过）、新分支已从云端打开，之后%s：新分支上的修改照样放弃得了（ADMIN-US-232 AC#2）',
+    { timeout: 120_000 },
+    async (_name, confirming) => {
+      const scope = { userId: admin.id, teamId: 'team', appId: 'assets' };
+      const { space, act, download } = await workspace();
+      const tasks = await device();
+      await tasks.enterSpace(scope, download);
+      const { context } = await tasks.createLocal(scope, '原分支', 'user');
+      await create(tasks, 'AssetCategory', { name: '另存的' });
+      await tasks.commit(context, '另存的');
+      const { upload, commits } = (await tasks.nextUpload(context))!;
+      const { register, operationId, expectedHead } = upload;
+      await act(admin, { type: 'upload', register, taskId: context.taskId, operationId, expectedHead, commits });
+      const plan = await tasks.forkPlan(context);
+      const forked = await act(admin, { type: 'fork', id: 'f', name: '另存', taskId: context.taskId, ...plan });
+      expect(tasks.ledger.read(context)).toMatchObject({ registered: false });
+      const fork = contextOf('f');
+      await tasks.prepare(fork, space.state.tasks['f'], download);
+      if (confirming) {
+        await tasks.prepare(context, space.state.tasks[context.taskId], download);
+        expect(await tasks.adoptFork(context, { id: 'f', name: '另存' }, String(forked['head']))).toBe(true);
+        await tasks.followForked(context, download);
+        await tasks.prepare(fork, space.state.tasks['f'], download);
+      } else await tasks.removeLocal(context);
+      await create(tasks, 'AssetCategory', { name: '新分支自己的' });
+      expect(await tasks.discardUnpushed(fork)).toMatchObject({ saved: 0, unpushed: 0 });
+      expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name'])).toEqual(['另存的']);
+    }
+  );
+
+  it('不在这条分支上时放弃它（ADMIN-US-254 AC#9）：存成了版本、没推送成功的修改也丢掉，之后再打开这条分支，它们不会回来', async () => {
+    const { space, act, download } = await workspace();
+    const context = contextOf('t');
+    const tasks = await device();
+    await tasks.prepare(context, await task(space, act, 't'), download);
+    await create(tasks, 'AssetCategory', { name: '推送过的' });
+    await sync(tasks, context, act, '推送过的');
+    await create(tasks, 'AssetCategory', { name: '放弃的' });
+    await tasks.commit(context, '放弃的');
+    expect(await tasks.nextUpload(context)).toBeDefined();
+    await tasks.createLocal({ userId: admin.id, teamId: 'team', appId: 'assets' }, '别的', 'user');
+    await tasks.removeLocal(context);
+    expect(tasks.ledger.read(context)).toBeUndefined();
+    expect(await tasks.prepare(context, space.state.tasks['t'], download)).toMatchObject({
+      saved: 0,
+      unpushed: 0,
+      uploads: []
+    });
+    expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name'])).toEqual(['推送过的']);
   });
 
   it('放弃本机修改并跟上（ADMIN-US-232 AC#3）：工作树有修改、另有未上传的版本时照样跟上云端分支头；不发命令，修改与版本都丢掉，本机记录不再引用原本机分支', async () => {
@@ -1445,14 +1616,14 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
       expect.objectContaining({ code: 'state', message: '这是当前所在的分支：先切到别的分支' })
     );
     await expect(tasks.removeLocal(current.context)).rejects.toMatchObject({ code: 'state' });
-    expect(await tasks.removeLocal(other.context)).toBe('removed');
+    await tasks.removeLocal(other.context);
     expect(tasks.ledger.read(other.context)).toBeUndefined();
     expect(await tasks.database!.branchIds()).not.toContain(other.branchId);
     expect(await rows(tasks, 'AssetCategory', ['name'])).toMatchObject([{ name: '调价里的' }]);
     expect(tasks.ledger.read(current.context)?.name).toBe('调价');
   });
 
-  it('删除曾被另存出新分支的仅在此设备的分支（ADMIN-US-253 AC#5）：平台以有子分支拒绝时只在本机记录里标为已删除、不再参与重名判定，平台分支留着；其余拒绝原样抛出', async () => {
+  it('删除曾被另存出新分支的仅在此设备的分支（ADMIN-US-253 AC#5）：平台以有子分支拒绝时本机记录照样删掉、不再参与重名判定，平台分支留着；其余拒绝原样抛出，记录不动', async () => {
     const { tasks } = await entered();
     const parent = await tasks.createLocal(scope, '原分支', 'user');
     await tasks.createLocal(scope, '另存的', 'user');
@@ -1460,8 +1631,8 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
     const remove = vi
       .spyOn(database, 'removeBranch')
       .mockRejectedValueOnce(new Error(`Cannot remove branch '${parent.branchId}' because it has child branches`));
-    expect(await tasks.removeLocal(parent.context)).toBe('hidden');
-    expect(tasks.ledger.read(parent.context)).toMatchObject({ deleted: true, unpushed: 0 });
+    await tasks.removeLocal(parent.context);
+    expect(tasks.ledger.read(parent.context)).toBeUndefined();
     expect(await database.branchIds()).toContain(parent.branchId);
     // 已删除的不算重名
     const again = await tasks.createLocal(scope, '临时', 'user');
@@ -1470,7 +1641,7 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
     const third = await tasks.createLocal(scope, '第三', 'user');
     await tasks.createLocal(scope, '第四', 'user');
     await expect(tasks.removeLocal(third.context)).rejects.toThrow('disk full');
-    expect(tasks.ledger.read(third.context)?.deleted).toBeUndefined();
+    expect(tasks.ledger.read(third.context)).toMatchObject({ name: '第三' });
   });
 
   it('回到「主干」位置：复用这个空间里未命名的工作分支并切过去，离开的分支记下未推送条数；没有就新建一条', async () => {
@@ -4099,6 +4270,22 @@ describe('更新分支：本机重放与接替登记（ADMIN-US-256 步骤三、
       新增的: null,
       主干新增: null
     });
+  });
+
+  it('搬到更新后的分支：此设备已经打开过它时，搬过去之后照样放弃得了', async () => {
+    const { space, download, second, successor, branch, office } = await updatedElsewhere();
+    await update(second, 'AssetCategory', office, { description: '设备二的说明' });
+    const opened = await second.prepare({ ...branch, taskId: successor.id }, space.state.tasks[successor.id], download);
+    await second.resume(branch);
+    const plan = await second.prepareMoveToSuccessor(branch, successor, { download, schema: assetSchema });
+    const moved = await second.applyMoveToSuccessor(branch, plan, {
+      download,
+      schema: assetSchema,
+      resolutions: [{ key: `${office}/description`, choice: 'source' }]
+    });
+    expect(moved.view.branchId).not.toBe(opened.branchId);
+    expect(await second.discardUnpushed(moved.view.context)).toMatchObject({ saved: 0, unpushed: 0 });
+    expect(named(await rows(second, 'AssetCategory', ['name', 'description']))).toMatchObject({ 办公: '我的说明' });
   });
 
   it('搬到更新后的分支：确认之前这条分支又有了修改、或更新后的分支在云端又前进了时抛 changed、零变化（调用方重算）；中途被打断时下次进入删掉新分支、修改都还在原分支上', async () => {
