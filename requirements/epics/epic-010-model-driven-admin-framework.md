@@ -15,6 +15,9 @@ owner: jimmy
 **给定实体 schema 的单人 Web 本地数据工作台**（录入、编辑、筛选、持久化与备份恢复闭环），即
 [domain-research 优先级评审](../domain-research/README.md) 确定的第一顺位候选。
 
+> 其中的备份恢复页已被 Admin 的 [D-29](../../rx-admin-template/requirements/decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 3 项取代：Admin 模板不再提供备份与恢复页，
+> 改为导出未推送修改的清单、从云端重建。平台的备份与恢复能力（[US-217](../stories/adapter/US-217-local-database-backup-restore.md)）照旧可用。下文提到首版的备份恢复时都按这一条理解。
+
 ## 为什么单列一个 Epic
 
 epic-001~006 按产品能力分组。本 Epic 是
@@ -30,7 +33,8 @@ epic-001~006 按产品能力分组。本 Epic 是
 - [x] 预置两三个有关联的实体 schema 后，工作台即提供导航、列表、详情、创建 / 编辑 / 删除、校验反馈与
       查询筛选，覆盖加载 / 失败 / 空态（[US-526](../stories/domain/US-526-admin-workbench.md)）
 - [x] 本地持久化：刷新 / 关闭重开后可继续编辑；备份可在独立环境恢复并继续使用，失败结果与数据保留
-      状态明确（[US-526](../stories/domain/US-526-admin-workbench.md) / [US-527](../stories/domain/US-527-admin-backup-restore.md)）
+      状态明确（[US-526](../stories/domain/US-526-admin-workbench.md) / [US-527](../stories/domain/US-527-admin-backup-restore.md)）；
+      备份恢复部分交付后已被 D-29 取代
 - [ ] React Admin 模板通过发布产物隔离安装与按文档重搭，记录新增代码、依赖、样式和真实接入任务，验证接入成本
       （[US-528](../stories/domain/US-528-admin-consumer-example.md)）
 
@@ -39,7 +43,7 @@ epic-001~006 按产品能力分组。本 Epic 是
 > 本清单只列范围，**不带状态**。状态见 [status-overview](../status-overview.md)（真相源是各 story 的 YAML `status`）。
 
 - [US-526 模型驱动数据工作台：预置 schema 的录入 / 编辑 / 筛选闭环](../stories/domain/US-526-admin-workbench.md) (Low)
-- [US-527 工作台备份恢复闭环：失败语义与数据保留](../stories/domain/US-527-admin-backup-restore.md) (Low)
+- [US-527 工作台备份恢复闭环：失败语义与数据保留](../stories/domain/US-527-admin-backup-restore.md) (Low)（已被 D-29 取代）
 - [US-528 独立消费接入示例与接入成本记录](../stories/domain/US-528-admin-consumer-example.md) (Low)
 - [US-529 实体列表视图配置：字段显隐、多字段排序与分组](../stories/domain/US-529-entity-list-view-settings.md) (Medium)
 - [US-530 后台外壳偏好中心：声明式 schema 驱动的偏好抽屉与外观设置](../stories/domain/US-530-admin-shell-preferences-appearance.md) (Medium)

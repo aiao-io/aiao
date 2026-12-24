@@ -4,7 +4,7 @@
 
 ## Integration responsibilities
 
-This package family is not yet part of the npm release set; verify it from the repository workspace first. The package names and code examples describe the current `main` integration — do not treat the workspace version `0.0.28` as proof that these packages are published. For local run entry points, see [Capabilities and examples](/getting-started/capabilities.md).
+The package names and code examples describe the current `main` branch. See [published versions](/compatibility.md#published-versions) for what is on npm. For local run entry points, see [Capabilities and examples](/getting-started/capabilities.md).
 
 The application owns device discovery, signaling, authentication, and byte storage, and connects its channel to `P2PByteTransport`. The plugin provides no hosted signaling service and never contacts the network on its own during `use()` or `connect()`.
 

@@ -5,36 +5,140 @@
 ## 安装
 
 ```bash npm2yarn
-npm install @aiao/rx @aiao/rx-vue
+npm install @aiao/rx @aiao/rx-vue @aiao/rx-adapter-wa-sqlite rxjs
 ```
 
-## 核心概念
+## 最小可运行步骤
 
-### 提供 Aiao 实例
+下面五步跑通「注册适配器 → 连接数据库 → 保存 → 查询」。前三步的代码在 Angular、React、Vue 里相同，只有编译配置和文件位置不同；第 4、5 步因框架而异。
 
-`provideAiaoRx` 底层是 Vue 的 `provide`，只能在**组件的 setup 中**调用 —— 在 `createApp()` 之后的模块顶层调用没有活动组件实例，Vue 会告警且什么也不会被提供。放在会渲染业务组件的祖先组件里：
+### 1. 准备 WASM 与编译选项
 
-```vue
-<!-- App.vue -->
-<script lang="ts" setup>
-import { provideAiaoRx } from '@aiao/rx-vue';
+- 按[安装与初始化](../getting-started/install.md#wasm-文件)把 `wa-sqlite-async.wasm` 放到 `public/wa-sqlite/`。
+- 模型用到装饰器，在 `tsconfig` 的 `compilerOptions` 里打开 `experimentalDecorators`（Vite 模板改 `tsconfig.app.json`）。
+- 在 `vite.config.ts` 里加上 `optimizeDeps: { exclude: ['@aiao/rx-adapter-wa-sqlite'] }`。
+
+### 2. 定义实体
+
+```typescript
+// src/entities/Todo.ts
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
+
+@Entity({
+  name: 'Todo',
+  properties: [
+    { name: 'title', type: PropertyType.string, required: true },
+    { name: 'completed', type: PropertyType.boolean, default: false }
+  ]
+})
+export class Todo extends EntityBase {
+  declare title: string;
+  declare completed: boolean;
+}
+```
+
+`id`、`createdAt`、`updatedAt` 由 `EntityBase` 提供，不用自己声明。
+
+### 3. 注册适配器并连接
+
+`new AiaoRx()` 只登记配置。还要用 `rx.adapter()` 注册适配器，再用 `rx.connect()` 连接数据库，查询和保存才能用：
+
+```typescript
+// src/rx.ts
 import { AiaoRx, SyncType } from '@aiao/rx';
-import TodoList from './TodoList.vue';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 import { Todo } from './entities/Todo';
 
-const rx = new AiaoRx({
-  dbName: 'myapp',
-  entities: [Todo],
-  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
-});
+export async function setupRx() {
+  const rx = new AiaoRx({
+    dbName: 'myapp',
+    entities: [Todo],
+    sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
+  });
 
-provideAiaoRx(rx);
+  rx.adapter(
+    'wa-sqlite',
+    db =>
+      new AiaoRxAdapterWaSqlite(db, {
+        vfs: 'IDBBatchAtomicVFS',
+        async: true,
+        wasmPath: '/wa-sqlite/wa-sqlite-async.wasm'
+      })
+  );
+
+  await rx.connect('wa-sqlite');
+  return rx;
+}
+```
+
+三处适配器名要一致：`sync.local.adapter`、`rx.adapter()` 与 `rx.connect()` 都写 `'wa-sqlite'`。换别的存储见[适配器](../adapters/README.md)。
+
+### 4. 连接之后再挂载
+
+```typescript
+// src/main.ts
+import { createApp } from 'vue';
+import App from './App.vue';
+import { setupRx } from './rx';
+
+const rx = await setupRx();
+
+createApp(App, { rx }).mount('#app');
+```
+
+```vue
+<!-- src/App.vue -->
+<script lang="ts" setup>
+import type { AiaoRx } from '@aiao/rx';
+import { provideAiaoRx } from '@aiao/rx-vue';
+import TodoList from './TodoList.vue';
+
+const props = defineProps<{ rx: AiaoRx }>();
+
+provideAiaoRx(props.rx);
 </script>
 
 <template>
   <TodoList />
 </template>
 ```
+
+### 5. 保存与查询
+
+```vue
+<!-- src/TodoList.vue -->
+<script lang="ts" setup>
+import { useFind } from '@aiao/rx-vue';
+import { Todo } from './entities/Todo';
+
+const todos = useFind(Todo, {
+  where: { combinator: 'and', rules: [] },
+  orderBy: [{ field: 'createdAt', sort: 'desc' }]
+});
+
+const add = async () => {
+  const todo = new Todo();
+  todo.title = `待办 ${todos.value.length + 1}`;
+  await todo.save();
+};
+</script>
+
+<template>
+  <button @click="add">添加</button>
+  <p v-if="todos.error">查询失败：{{ todos.error.message }}</p>
+  <ul>
+    <li v-for="todo in todos.value" :key="todo.id">{{ todo.title }}</li>
+  </ul>
+</template>
+```
+
+点「添加」，列表马上多一条；刷新页面，数据还在。
+
+## 核心概念
+
+### 提供 Aiao 实例
+
+`provideAiaoRx` 底层是 Vue 的 `provide`，只能在**组件的 setup 中**调用 —— 在 `createApp()` 之后的模块顶层调用没有活动组件实例，Vue 会告警且什么也不会被提供。放在会渲染业务组件的祖先组件里，写法见上面第 4 步的 `App.vue`。它只负责注入，不负责注册适配器和连接，实例来自 `setupRx()`。
 
 ### 注入 Aiao 实例
 
@@ -68,6 +172,8 @@ const c = useAiaoRx(); // 无 provider / 未就绪各抛一条不同文案；创
 `Promise` / 工厂形态用于桌面/浏览器分流 —— 静态 `import` 会把桌面分支打进 web bundle，`await import()` 才不会：
 
 ```typescript
+import { provideAiaoRx } from '@aiao/rx-vue';
+
 provideAiaoRx(async () => {
   const { setupDesktop } = await import('./setup-desktop');
   return setupDesktop();
@@ -112,9 +218,9 @@ import { toRefs } from 'vue';
 import { useGet } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
-const props = defineProps<{ id: string }>();
+const props = defineProps<{ id: Todo['id'] }>();
 
-const { value: todo, isLoading, error } = toRefs(useGet(Todo, { id: props.id }));
+const { value: todo, isLoading, error } = toRefs(useGet(Todo, () => props.id));
 </script>
 
 <template>
@@ -137,7 +243,7 @@ import { Todo } from './entities/Todo';
 
 const { value: todo, isLoading } = toRefs(
   useFindOne(Todo, {
-    where: { completed: false },
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] },
     orderBy: [{ field: 'createdAt', sort: 'desc' }]
   })
 );
@@ -159,12 +265,12 @@ import { toRefs } from 'vue';
 import { useFindOneOrFail } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
-const props = defineProps<{ filter: any }>();
+const props = defineProps<{ title: string }>();
 
 const { value: todo, error } = toRefs(
-  useFindOneOrFail(Todo, {
-    where: props.filter
-  })
+  useFindOneOrFail(Todo, () => ({
+    where: { combinator: 'and', rules: [{ field: 'title', operator: '=', value: props.title }] }
+  }))
 );
 </script>
 
@@ -223,6 +329,7 @@ import { Todo } from './entities/Todo';
 
 const { value: todos, isLoading } = toRefs(
   useFindAll(Todo, {
+    where: { combinator: 'and', rules: [] },
     orderBy: [{ field: 'createdAt', sort: 'desc' }]
   })
 );
@@ -248,15 +355,15 @@ import { toRefs } from 'vue';
 import { useCount } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
-const { value: totalCount } = toRefs(useCount(Todo, {}));
+const { value: totalCount } = toRefs(useCount(Todo, { where: { combinator: 'and', rules: [] } }));
 const { value: completedCount } = toRefs(
   useCount(Todo, {
-    where: { completed: true }
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: true }] }
   })
 );
 const { value: pendingCount } = toRefs(
   useCount(Todo, {
-    where: { completed: false }
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] }
   })
 );
 </script>
@@ -283,12 +390,12 @@ import { Todo } from './entities/Todo';
 const props = defineProps<{ after?: Todo }>();
 
 const { value: todos, isLoading } = toRefs(
-  useFindByCursor(Todo, {
+  useFindByCursor(Todo, () => ({
     where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] },
     orderBy: [{ field: 'createdAt', sort: 'desc' }],
     after: props.after,
     limit: 20
-  })
+  }))
 );
 </script>
 
@@ -329,29 +436,32 @@ const { value: todos } = toRefs(
 
 ```vue
 <script lang="ts" setup>
-import { toRefs } from 'vue';
 import { useInfiniteScroll } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
-const list = useInfiniteScroll(Todo, {
+const {
+  value: todos,
+  isLoading,
+  isEmpty,
+  hasMore,
+  loadMore
+} = useInfiniteScroll(Todo, {
   where: { combinator: 'and', rules: [] },
   orderBy: [
     { field: 'createdAt', sort: 'desc' },
-    { field: 'id', sort: 'desc' }
+    { field: 'id', sort: 'asc' }
   ],
   limit: 50
 });
-
-const { value: todos, isLoading, isEmpty, hasMore } = toRefs(list);
 </script>
 
 <template>
   <ul>
     <li v-for="todo in todos" :key="todo.id">{{ todo.title }}</li>
   </ul>
-  <spinner v-if="isLoading" />
-  <empty-state v-if="isEmpty" />
-  <button v-if="hasMore" @click="list.loadMore()">加载更多</button>
+  <p v-if="isLoading">加载中...</p>
+  <p v-if="isEmpty">暂无待办事项</p>
+  <button v-if="hasMore" @click="loadMore()">加载更多</button>
 </template>
 ```
 
@@ -359,7 +469,7 @@ const { value: todos, isLoading, isEmpty, hasMore } = toRefs(list);
 
 ### 树结构 Composables
 
-用于查询树形结构的实体（使用 `@TreeEntity` 定义）。
+用于查询树形结构的实体（使用 `@TreeEntity` 定义）。这些查询的参数类型来自[客户端代码生成](../client-generator.md)产出的实体类型；用手写的实体类，编译时就会报错。
 
 > 这四个来自独立包 `@aiao/rx-plugin-tree-vue`，不在 `@aiao/rx-vue` 里。库侧还需 `rx.use(aiaoRxPluginTree)`，见[树结构拆包](../migration/tree-split.md)。
 
@@ -373,13 +483,13 @@ import { toRefs } from 'vue';
 import { useFindDescendants } from '@aiao/rx-plugin-tree-vue';
 import { Menu } from './entities/Menu';
 
-const props = defineProps<{ rootId: string }>();
+const props = defineProps<{ rootId: Menu['id'] }>();
 
 const { value: descendants, isLoading } = toRefs(
-  useFindDescendants(Menu, {
-    id: props.rootId,
-    depth: 3 // 查询深度
-  })
+  useFindDescendants(Menu, () => ({
+    entityId: props.rootId,
+    level: 3 // 查询深度
+  }))
 );
 </script>
 
@@ -403,9 +513,9 @@ import { toRefs } from 'vue';
 import { useCountDescendants } from '@aiao/rx-plugin-tree-vue';
 import { Menu } from './entities/Menu';
 
-const props = defineProps<{ id: string }>();
+const props = defineProps<{ id: Menu['id'] }>();
 
-const { value: count } = toRefs(useCountDescendants(Menu, { id: props.id }));
+const { value: count } = toRefs(useCountDescendants(Menu, () => ({ entityId: props.id })));
 </script>
 
 <template>
@@ -423,12 +533,12 @@ import { toRefs } from 'vue';
 import { useFindAncestors } from '@aiao/rx-plugin-tree-vue';
 import { Menu } from './entities/Menu';
 
-const props = defineProps<{ currentId: string }>();
+const props = defineProps<{ currentId: Menu['id'] }>();
 
 const { value: ancestors } = toRefs(
-  useFindAncestors(Menu, {
-    id: props.currentId
-  })
+  useFindAncestors(Menu, () => ({
+    entityId: props.currentId
+  }))
 );
 </script>
 
@@ -452,9 +562,9 @@ import { toRefs } from 'vue';
 import { useCountAncestors } from '@aiao/rx-plugin-tree-vue';
 import { Menu } from './entities/Menu';
 
-const props = defineProps<{ id: string }>();
+const props = defineProps<{ id: Menu['id'] }>();
 
-const { value: level } = toRefs(useCountAncestors(Menu, { id: props.id }));
+const { value: level } = toRefs(useCountAncestors(Menu, () => ({ entityId: props.id })));
 </script>
 
 <template>
@@ -464,7 +574,7 @@ const { value: level } = toRefs(useCountAncestors(Menu, { id: props.id }));
 
 ### 图结构 Composables
 
-用于查询图形结构的实体（使用 `@GraphEntity` 定义）。
+用于查询图形结构的实体（使用 `@GraphEntity` 定义）。这些查询的参数类型来自[客户端代码生成](../client-generator.md)产出的实体类型；用手写的实体类，编译时就会报错。
 
 #### useGraphNeighbors
 
@@ -476,7 +586,7 @@ import { toRefs } from 'vue';
 import { useGraphNeighbors } from '@aiao/rx-vue';
 import { UserNode } from './entities/UserNode';
 
-const props = defineProps<{ userId: string }>();
+const props = defineProps<{ userId: UserNode['id'] }>();
 
 const {
   value: neighbors,
@@ -486,7 +596,7 @@ const {
   useGraphNeighbors(UserNode, () => ({
     entityId: props.userId,
     level: 2, // 查询 2 跳邻居
-    direction: 'both' // 双向查询
+    direction: 'both' as const // 双向查询
   }))
 );
 </script>
@@ -510,14 +620,14 @@ import { toRefs } from 'vue';
 import { useCountNeighbors } from '@aiao/rx-vue';
 import { UserNode } from './entities/UserNode';
 
-const props = defineProps<{ id: string }>();
+const props = defineProps<{ id: UserNode['id'] }>();
 
 const { value: count } = toRefs(
-  useCountNeighbors(UserNode, {
+  useCountNeighbors(UserNode, () => ({
     entityId: props.id,
     level: 1,
-    direction: 'out'
-  })
+    direction: 'out' as const
+  }))
 );
 </script>
 
@@ -536,7 +646,7 @@ import { toRefs } from 'vue';
 import { useGraphPaths } from '@aiao/rx-vue';
 import { UserNode } from './entities/UserNode';
 
-const props = defineProps<{ fromId: string; toId: string }>();
+const props = defineProps<{ fromId: UserNode['id']; toId: UserNode['id'] }>();
 
 const {
   value: paths,
@@ -547,7 +657,7 @@ const {
     fromId: props.fromId,
     toId: props.toId,
     maxDepth: 5,
-    direction: 'both'
+    direction: 'both' as const
   }))
 );
 </script>
@@ -577,7 +687,7 @@ const {
 
 ```vue
 <script lang="ts" setup>
-import { ref, computed, toRefs } from 'vue';
+import { ref, toRefs } from 'vue';
 import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
@@ -587,7 +697,7 @@ const { value: todos } = toRefs(
   useFind(Todo, () => ({
     where: {
       combinator: 'and',
-      rules: [{ field: 'title', operator: 'like', value: `%${filter.value}%` }]
+      rules: [{ field: 'title', operator: 'contains', value: filter.value }]
     }
   }))
 );
@@ -617,7 +727,7 @@ import { Todo } from './entities/Todo';
 
 const { value: todos } = toRefs(
   useFind(Todo, {
-    where: { completed: false }
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] }
   })
 );
 
@@ -646,6 +756,8 @@ const handleDelete = async (todo: Todo) => {
 
 ## 完整示例
 
+`main.ts`、`App.vue`、`setupRx()` 与 `Todo` 沿用[最小可运行步骤](#最小可运行步骤)里的写法，下面替换 `TodoList.vue`。
+
 ```vue
 <script lang="ts" setup>
 import { ref, toRefs } from 'vue';
@@ -657,15 +769,18 @@ const newTodoTitle = ref('');
 
 const { value: todos, isLoading } = toRefs(
   useFind(Todo, () => ({
-    where: filter.value === 'all' ? undefined : { completed: filter.value === 'completed' },
+    where: {
+      combinator: 'and',
+      rules: filter.value === 'all' ? [] : [{ field: 'completed', operator: '=', value: filter.value === 'completed' }]
+    },
     orderBy: [{ field: 'createdAt', sort: 'desc' }]
   }))
 );
 
-const { value: totalCount } = toRefs(useCount(Todo, {}));
+const { value: totalCount } = toRefs(useCount(Todo, { where: { combinator: 'and', rules: [] } }));
 const { value: activeCount } = toRefs(
   useCount(Todo, {
-    where: { completed: false }
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] }
   })
 );
 
@@ -796,20 +911,20 @@ const handleDelete = async (todo: Todo) => {
 
 ```vue
 <script lang="ts">
-import { defineComponent } from 'vue';
+import { defineComponent, toRefs } from 'vue';
 import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 export default defineComponent({
   setup() {
     const resource = useFind(Todo, {
-      where: { completed: false }
+      where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] }
     });
 
-    return {
-      todos: resource.value,
-      isLoading: resource.isLoading
-    };
+    // resource 是 reactive 对象，用 toRefs 取出的字段才会继续更新
+    const { value: todos, isLoading } = toRefs(resource);
+
+    return { todos, isLoading };
   }
 });
 </script>
@@ -826,27 +941,29 @@ export default defineComponent({
 
 ## 类型安全
 
-所有 Composables 都是完全类型安全的，TypeScript 会自动推断实体类型和查询选项：
+返回值的类型由实体类推断。查询条件里的字段名与操作符，只有用[客户端代码生成](../client-generator.md)产出的实体类型时才会检查；手写的实体类写错了，要到执行查询时才报错。树和图的查询例外：手写的实体类直接过不了类型检查。
 
 ```typescript
+import { toRefs } from 'vue';
 import { useGet, useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
-// TypeScript 会自动推断 todo 的类型为 Todo | undefined
-const { value: todo } = useGet(Todo, { id: '123' });
+// TypeScript 会自动推断 todo 的类型为 Ref<Todo | undefined>
+const { value: todo } = toRefs(useGet(Todo, '00000000-0000-4000-8000-000000000001'));
 
-// TypeScript 会验证查询选项的有效性
-const { value: todos } = useFind(Todo, {
-  where: {
-    combinator: 'and',
-    rules: [
-      { field: 'title', operator: 'like', value: '%test%' },
-      { field: 'completed', operator: '=', value: true }
-    ]
-  },
-  // TypeScript 会提示可用的字段和操作符
-  orderBy: [{ field: 'createdAt', sort: 'desc' }]
-});
+// todos 是 Todo 数组；用生成的实体类型时，写错字段名或操作符会报类型错误
+const { value: todos } = toRefs(
+  useFind(Todo, {
+    where: {
+      combinator: 'and',
+      rules: [
+        { field: 'title', operator: 'contains', value: 'test' },
+        { field: 'completed', operator: '=', value: true }
+      ]
+    },
+    orderBy: [{ field: 'createdAt', sort: 'desc' }]
+  })
+);
 ```
 
 ## 性能优化
@@ -857,7 +974,7 @@ const { value: todos } = useFind(Todo, {
 
 ```vue
 <script lang="ts" setup>
-import { ref, computed } from 'vue';
+import { computed, ref, toRefs } from 'vue';
 import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
@@ -866,11 +983,11 @@ const filter = ref('');
 const options = computed(() => ({
   where: {
     combinator: 'and',
-    rules: [{ field: 'title', operator: 'like', value: `%${filter.value}%` }]
+    rules: [{ field: 'title', operator: 'contains', value: filter.value }]
   }
 }));
 
-const { value: todos } = useFind(Todo, options);
+const { value: todos } = toRefs(useFind(Todo, options));
 </script>
 ```
 
@@ -880,18 +997,21 @@ const { value: todos } = useFind(Todo, options);
 
 ```vue
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { ref, toRefs } from 'vue';
 import { useFind } from '@aiao/rx-vue';
 import { Todo } from './entities/Todo';
 
 const page = ref(0);
 const pageSize = 20;
 
-const { value: todos } = useFind(Todo, () => ({
-  limit: pageSize,
-  offset: page.value * pageSize,
-  orderBy: [{ field: 'createdAt', sort: 'desc' }]
-}));
+const { value: todos } = toRefs(
+  useFind(Todo, () => ({
+    where: { combinator: 'and', rules: [] },
+    limit: pageSize,
+    offset: page.value * pageSize,
+    orderBy: [{ field: 'createdAt', sort: 'desc' }]
+  }))
+);
 
 const prevPage = () => {
   if (page.value > 0) page.value--;

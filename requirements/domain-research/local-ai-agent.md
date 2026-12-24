@@ -4,7 +4,7 @@
 > [本目录 README](README.md)。
 
 **一句话结论**：「数据库即前端」形态的旗舰应用——智能体的长时记忆、运行日志、检索全落在
-本地 SQLite，仓库的 sqliteai（向量列 + AI SQL 函数）、FTS5、会话录制回放正好拼出
+本地 SQLite，仓库的 sqliteai（向量检索 SQL 函数）、FTS5、会话录制回放正好拼出
 「本地优先智能体」的数据层；引擎缺口在混合检索编排与本地 embedding（vision 阶段 6 方向
 未交付），推理本身永远在引擎外（BYOK 或本地模型）。
 
@@ -16,7 +16,7 @@
 | 产品功能        | 引擎现有能力                                                                                             | 出处                                                                                                             |
 | --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | 长时记忆        | 记忆 / 片段 / 会话即实体，本地留存；加密 keyring 保护私人记忆                                            | [epic-001](../epics/epic-001-core-mvp.md) · [US-803](../stories/future/US-803-local-encryption.md)               |
-| 记忆检索        | FTS5（关键词）+ sqliteai 向量列与 AI SQL 函数（语义）——混合检索原语已交付                                | [US-702](../stories/future/US-702-full-text-search.md) · [US-205](../stories/adapter/US-205-sqliteai-adapter.md) |
+| 记忆检索        | FTS5（关键词）+ sqliteai 的向量检索 SQL 函数（语义，向量由应用算好再写入）——混合检索原语已交付           | [US-702](../stories/future/US-702-full-text-search.md) · [US-205](../stories/adapter/US-205-sqliteai-adapter.md) |
 | 运行日志 / 会话 | append 实体 + 活查询面板（任务、步骤、工具调用实时刷新）                                                 | [epic-001](../epics/epic-001-core-mvp.md)                                                                        |
 | 失败调试        | 会话录制回放（US-909 已交付，rrweb DOM 录制）——UI 操作可复现；模型请求、工具调用与任务恢复需独立事件模型 | [US-909](../stories/future/US-909-session-replay-debugging.md)                                                   |
 | 设置 / 表单     | `@aiao/rx-model` 驱动提示词、工具、模型配置页                                                            | [vision](../vision.md) 阶段 4                                                                                    |

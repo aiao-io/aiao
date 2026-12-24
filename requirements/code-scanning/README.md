@@ -4,8 +4,16 @@
 >
 > 分析配置：CodeQL `2.27.1`，语言 `javascript-typescript` 与 `actions`（`.github/workflows/codeql.yml`，`build-mode: none`，`queries: security-extended`），默认分支 `main`。
 >
-> 最近分析：`main` 上是 `8cc005bb`（2026-10-05）。
-> **`main` 上 0 条 open 告警**（`gh api "repos/aiao-io/aiao/code-scanning/alerts?state=open" --jq length`）。
+> 本文件只写查询方法与处置理由，不写实时的告警数与最近一次分析的提交，这两项随时会变，用下面的命令查：
+
+```bash
+# main 上还开着的告警
+gh api --paginate "repos/aiao-io/aiao/code-scanning/alerts?state=open&per_page=100" \
+  --jq '.[] | "\(.number)\t\(.rule.id)\t\(.most_recent_instance.location.path)"'
+
+# 最近一次分析的提交与时间
+gh api "repos/aiao-io/aiao/code-scanning/analyses?per_page=1" --jq '.[0] | "\(.commit_sha)\t\(.created_at)"'
+```
 
 ## 生命周期（2026-08-28 定）
 
@@ -43,11 +51,6 @@
    - GitHub `open` 且本地有文件 → 无需动作；路径 / 行号变了就更新 frontmatter。
    - GitHub `fixed` / `dismissed` 且本地有文件 → 在下方归档表补一行，然后**删除文件**。
    - 本地有文件但 GitHub 清单里没有该编号 → 直接删除（编号滚动后 GitHub 只保留新编号）。只认第 1 步完整拉完的清单。
-3. **更新本文件头部**的「最近分析」commit 与时间：
-
-   ```bash
-   gh api "repos/aiao-io/aiao/code-scanning/analyses?per_page=1" --jq '.[0].commit_sha'
-   ```
 
 **编号滚动**：同一规则 / 同一路径 / 同一行重新报出时 GitHub 会分配新 `number`
 （第一批里 alert 16 → alert 23 就是这样）。按第 2 步处理即可：旧编号已关闭就归档删除，
@@ -68,6 +71,8 @@
 真正的防线是分支保护与 CI 权限，不是某一行的转义。
 
 ## 归档
+
+下面的编号来自迁仓之前的仓库，与现仓库的编号对不上。同一位置在现仓库重新报出时，按规则与位置找到这里的处置理由，照同样的理由处置。
 
 ### 第一批（2026-08-16 ~ 08-19 报出，08-19 全部关闭，21 条）
 
@@ -150,8 +155,4 @@
 
 ## 当前工作集
 
-| 文件   | 规则 | 位置 | 状态 |
-| :----- | :--- | :--- | :--- |
-| （无） |      |      |      |
-
-最近分析 0 条 open，无需跟踪文件。新告警出现时按「增量同步流程」建文件。
+本目录里除本文件与模板以外的文件就是当前工作集，这里不另列清单与数量。新告警出现时按「增量同步流程」建文件。

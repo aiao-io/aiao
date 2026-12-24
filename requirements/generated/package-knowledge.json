@@ -4591,7 +4591,7 @@
       }
     ]
   },
-  "digest": "69d16a91f670513f6445fe66a84c7116db9e5ec248941bcf50d356f1c5a1740c",
+  "digest": "9a4577fd5d291c3f333e1d3fd3c6cce9bdb2fe4b37566e7c950b218bf54a4610",
   "sample": {
     "compilerOptions": {
       "experimentalDecorators": true,
