@@ -24,7 +24,7 @@ owner: jimmy
 
 ## 目标
 
-- [ ] 文件清单实体与「谁有」的本地活查询、浏览器对等发现与信令（[US-704](../stories/future/US-704-p2p-manifest-discovery.md)）
+- [x] 文件清单实体与「谁有」的本地活查询、浏览器对等发现与信令（[US-704](../stories/future/US-704-p2p-manifest-discovery.md)）
 - [x] 浏览器 WebRTC / 桌面 TLS TCP 的分块直传、内容校验、断点续传与多源（[US-705](../stories/future/US-705-p2p-byte-transfer.md)）
 - [x] 无 peer 回退服务器、认证复用与坏 peer 隔离（[US-706](../stories/future/US-706-p2p-fallback-auth.md)）
 - [x] 参考应用与浏览器双设备 e2e 进仓库门禁（[US-707](../stories/future/US-707-p2p-cross-runtime-e2e.md)）

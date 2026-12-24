@@ -1,11 +1,11 @@
 ---
 id: US-704
 title: 文件清单与 P2P 发现
-status: In Review
+status: Done
 priority: High
 epic: epic-013-p2p-file-share
 created: 2026-10-26
-updated: 2026-12-21
+updated: 2026-12-24
 tags: [p2p, sync, discovery, manifest]
 ---
 
@@ -65,7 +65,7 @@ epic-013 已由 owner 解锁（见[解锁记录](../../epics/epic-013-p2p-file-s
 | 3   | 两个浏览器对等方在同一内网                              | 发起连接                             | 经服务器信令完成 WebRTC 握手                                                                 | ✅   |
 | 5   | 对端宣称持有 `contentHash=X` 但对端本地无此文件         | 在已建立的会话上请求 X               | 该请求被拒，给出可诊断错误；会话保留，可继续请求对端确实持有的内容                           | ✅   |
 | 6   | 清单行写入                                              | 观察同步                             | 走 `rx-plugin-sync` 上行，不新开通道                                                         | ✅   |
-| 7   | 持有者显式删除文件                                      | 持有者与另一台设备各自查询持有者列表 | 持有声明被撤回、本机副本删除；另一台设备经同步不再把它列为持有者                             | ⚠️   |
+| 7   | 持有者显式删除文件                                      | 持有者与另一台设备各自查询持有者列表 | 持有声明被撤回、本机副本删除；另一台设备经同步不再把它列为持有者                             | ✅   |
 | 9   | 选定的认证宿主、合法用户的两台设备与伪造 token/设备标识 | 写持有声明、请求信令与握手           | 两设备可分别撤回自己的持有声明；未认证及冒用设备均被服务端拒绝；记录认证入口与服务端交付归属 | ✅   |
 
 ## 验收证据
@@ -76,7 +76,11 @@ epic-013 已由 owner 解锁（见[解锁记录](../../epics/epic-013-p2p-file-s
 - **AC#9**：[server-contract.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/server-contract.spec.ts)。伪造 token 与冒用他人设备在信令 hello 阶段得到通用的 `unauthorized`；只能撤回自己设备的持有声明。认证入口与服务端交付归属见「开工前置」。
 - **AC#2**：[discovery.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/discovery.spec.ts)「AC#2」。下载方先看到持有者在线，再切断它到服务器的全部路由（Worker 的 `/api/**`、Supabase 的全部请求与已建立的信令连接，之后的重连也拒绝）：设备面板显示信令不可达；文件条目与持有者仍在（来自本地库的持有声明），持有者标为「离线」、下载按钮写明持有者离线，没有被当成在线；工作区不报错。
 - **AC#5**：同文件「AC#5」。下载方与持有方建好会话后，持有方删掉本机的这份字节、不撤回持有声明（清单里仍写它持有）；下载方在这条会话上请求它被拒，报错写明对端不持有（`does not hold`），本机没有落下字节；会话保留（仍是一条、处于就绪），随后从同一个对端 P2P 拉取它确实持有的另一个文件，哈希与清单一致。请求时的持有断言在 files 协议里（`not_holder`），协议层用例见 [files-protocol.spec.ts](../../../packages/rx-plugin-p2p/src/__tests__/files-protocol.spec.ts)。
-- **AC#7**：[interaction.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/interaction.spec.ts)「下载后保存真实文件，清记录保留文件，确认移除只影响本机副本」验了持有者这一侧：确认移除后本机副本删掉、这台设备不再有撤回入口，原持有者的声明与副本不受影响（[`P2PWorkspaceService.revoke()`](../../../apps/dev-rx-p2p/src/app/p2p/p2p-workspace.service.ts) 删掉清单行与本机副本后推送）。还差另一台设备这一侧的断言：用例没有验原持有者的持有者列表里不再有这台设备，补上这一句即可关闭。
+- **AC#7**：[interaction.spec.ts](../../../apps/dev-rx-p2p-e2e/src/demo/interaction.spec.ts)「下载后保存真实文件，清记录保留文件，确认移除只影响本机副本」。下载方下完登记为持有者，原持有者的列表里先出现它的设备名；下载方在管理页确认移除后，两侧各自断言：
+  - 移除的这台设备：本机副本删掉、不再有撤回入口，文件仍可从服务器副本下载（[`P2PWorkspaceService.revoke()`](../../../apps/dev-rx-p2p/src/app/p2p/p2p-workspace.service.ts) 删掉清单行与本机副本后推送）；
+  - 原持有者：经同步之后，它的持有者列表里不再有那台设备（`not.toContainText(fetcher.name)`），自己的声明与副本不受影响。
+
+  这条用例只在 `dev-rx-p2p-e2e:e2e-remote` 里跑，CI 对应 `e2e (remote: p2p, supabase)`；同名项目的 `e2e` 目标跑的是会话层夹具，不含它。`v0.0.31` 那个提交的[这个 job](https://github.com/aiao-io/aiao/actions/runs/51376704295/job/158736732693) 执行并通过了它，没有跳过或重试。
 
 ## 技术笔记
 

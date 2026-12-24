@@ -1,12 +1,12 @@
 ---
 name: aiao-rx
-description: AiaoRX（@aiao/rx）包选型、槽位组合、插件时序与事务规则，覆盖 v0.0.30 发布范围。
+description: AiaoRX（@aiao/rx）包选型、槽位组合、插件时序与事务规则，覆盖 v0.0.31 发布范围。
 license: MIT
 ---
 
 # AiaoRX 组合指南
 
-事实摘要：`02448137b70fc6cb293b789e4632fd326865bbe3f8eb7489a9e7dcca2dc0cbfb`。由事实源、manifest、插件源码与已验证样例生成，仅列 v0.0.30 已发布包。
+事实摘要：`2f81979097c8e1f21265c31514a6ec4396a66402675c5904cb39bc96354db688`。由事实源、manifest、插件源码与已验证样例生成，仅列 v0.0.31 已发布包。
 
 ## 何时使用
 
@@ -28,6 +28,7 @@ license: MIT
 |code-editor-angular|binding||browser|angular|
 |code-editor-react|binding||browser|react|
 |code-editor-vue|binding||browser|vue|
+|error-reporting|standalone||node；服务端包，不依赖任何 @aiao 包；只用 fetch 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。||
 |orbit|standalone||browser,electron,tauri；设计参考 Tencent/wujie 后独立重写，来源与许可见包内 UPSTREAM.md、THIRD-PARTY-LICENSE.txt。||
 |rx|core||browser,node,electron,tauri,miniprogram||
 |rx-adapter-electron|backend|local|electron||
@@ -75,6 +76,10 @@ license: MIT
 |rx-plugin-search-vue|binding||browser|vue|
 |rx-plugin-storage|plugin||browser,node||
 |rx-plugin-sync|plugin||browser,node||
+|rx-plugin-team|plugin||browser,node；./server 子路径是提交交换的领域引擎与 fetch 风格的命令入口（Edge Function 与 Node 共用，验签用 @aiao/supabase-jwt、错误上报用 @aiao/error-reporting），不导入 node: 模块与数据库驱动，前端产物不引入；参考 SQL 随包发布在 sql/，其中成员表、授权快照与邀请由 @aiao/supabase-sql 的模板生成。提交交换要本库装 @aiao/rx-plugin-working-tree。||
+|rx-plugin-team-angular|binding||browser|angular|
+|rx-plugin-team-react|binding||browser|react|
+|rx-plugin-team-vue|binding||browser|vue|
 |rx-plugin-tree|plugin||browser,node||
 |rx-plugin-tree-angular|binding||browser|angular|
 |rx-plugin-tree-react|binding||browser|react|
@@ -88,6 +93,9 @@ license: MIT
 |rx-taro|tool||node,miniprogram||
 |rx-test|tool||browser,node||
 |rx-vue|binding||browser|vue|
+|supabase-dev|tool||node；开发期工具，不进产品构建产物；子入口 ./sql 只用 WebCrypto 与标准库，Edge Function 里也能导入。||
+|supabase-jwt|standalone||node；服务端包，不依赖任何 @aiao 包；只用 WebCrypto 与标准库，Deno（Supabase Edge Function）与 Workers（workerd）跑同一份代码，hosts 词表里没有这两项。||
+|supabase-sql|tool||node；生成期工具：按参数渲染出迁移 SQL，由使用方提交进自己的迁移目录；不进产品构建产物。||
 |utils|standalone||browser,node,electron,tauri,miniprogram||
 
 ## 组合情景
@@ -154,7 +162,7 @@ license: MIT
 ## Node 离线样例
 
 ```sh
-pnpm add @aiao/rx@^0.0.30 @aiao/rx-adapter-pglite@^0.0.30 @aiao/rx-plugin-history@^0.0.30
+pnpm add @aiao/rx@^0.0.31 @aiao/rx-adapter-pglite@^0.0.31 @aiao/rx-plugin-history@^0.0.31
 pnpm add -D typescript@~6.0.3 @types/node@^26.6.12 @types/emscripten@^1.41.6
 ```
 
