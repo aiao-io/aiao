@@ -54,7 +54,11 @@ const device = () => {
   vi.stubGlobal('navigator', { storage: { getDirectory: async () => root } });
   const rx = {
     config: { sync: { local: { adapter: 'local' } } },
-    connect: async () => ({ getRepository: () => repository })
+    connect: async () => ({
+      getRepository: () => repository,
+      transaction: async (write: (executor: { getRepository: () => MetaRepository }) => Promise<void>) =>
+        write({ getRepository: () => repository })
+    })
   };
   const storage = new AiaoRxFileStorage(rx as unknown as AiaoRx, {}, MetaRow as unknown as typeof StorageFileMeta);
   const locks: string[] = [];

@@ -24,7 +24,7 @@
   "include": ["src/**/*.ts"],
   "nx": {
     "sync": {
-      "ignoredDependencies": ["rx-adapter-wa-sqlite", "rx-adapter-electron"]
+      "ignoredDependencies": ["rx-adapter-wa-sqlite", "rx-adapter-electron", "rx-adapter-pglite"]
     }
   },
   "references": [

@@ -12,7 +12,15 @@
  * @module rx-plugin-storage/storage-service
  */
 
-import type { AiaoRx, IRepository } from '@aiao/rx';
+import {
+  isDurabilityLostError,
+  settleCommitted,
+  tryGetEntityStatus,
+  type AiaoRx,
+  type IRepository,
+  type LocalAiaoRxAdapter,
+  type TransactionExecutor
+} from '@aiao/rx';
 import { defer, from, map, Observable, startWith, Subject, switchMap } from 'rxjs';
 import {
   StorageConflictError,
@@ -45,6 +53,7 @@ import {
   EMPTY_WHERE,
   MAX_PATH_RELOCK_ATTEMPTS,
   metaNotFoundError,
+  notCommittedError,
   raceAbortSignal,
   randomToken,
   RELOCK,
@@ -58,6 +67,7 @@ import {
   type StorageBrowserEntry,
   type StorageFindOptions,
   type StorageFindWhere,
+  type StorageMetaChanges,
   type StorageMetaEntityType,
   type StorageMetaPatch,
   type UploadOptions
@@ -703,35 +713,50 @@ export class AiaoRxFileStorage {
 
   private async clearLocked(path?: string): Promise<void> {
     const metas = await this.getAllMetas();
-    const shouldRemoveAll = !path || normalizeDirectoryPath(path) === '/';
-    const metasToRemove =
-      shouldRemoveAll ? metas : metas.filter(meta => isOpfsPathInsideDirectory(meta.opfsPath, path));
-
-    for (const meta of metasToRemove) {
-      await deleteMetaAndFile(this.#opsHost, meta);
-    }
-
-    if (shouldRemoveAll) {
-      // 先把条目物化成数组再删：边异步迭代目录边删除会打乱迭代器
-      // （底层多为按索引推进的游标），删掉当前项后下一项被跳过，导致静默漏删。
-      const entries: StorageFilesystemEntry[] = [];
-      for await (const entry of this.filesystem.list('/')) {
-        entries.push(entry);
-      }
-
-      for (const entry of entries) {
-        if (entry.kind === 'directory') {
-          await this.filesystem.removeDirectory(joinDirectoryPath('/', entry.name));
-          continue;
-        }
-        await this.filesystem.removeFile(entry.name);
-      }
-
+    const directoryPath = normalizeDirectoryPath(path);
+    if (directoryPath === '/') {
+      await settleCommitted(this.deleteFiles(metas), () => this.removeRootEntries());
       return;
     }
 
-    if (!shouldRemoveAll) {
-      await this.removeDirectoryPath(normalizeDirectoryPath(path));
+    const metasToRemove = metas.filter(meta => isOpfsPathInsideDirectory(meta.opfsPath, directoryPath));
+    await settleCommitted(this.deleteFiles(metasToRemove), () => this.removeDirectoryPath(directoryPath));
+  }
+
+  /**
+   * 逐个删除文件与 metadata。
+   *
+   * @remarks
+   * 有一个的删除没写进持久存储时接着删其余的，删完再抛出头一个这样的错误：调用方据此知道不必重做。
+   */
+  private async deleteFiles(metas: readonly StorageFileMeta[]): Promise<void> {
+    const lost: unknown[] = [];
+    for (const meta of metas) {
+      try {
+        await deleteMetaAndFile(this.#opsHost, meta);
+      } catch (error) {
+        if (!isDurabilityLostError(error)) throw error;
+        lost.push(error);
+      }
+    }
+    if (lost.length > 0) throw lost[0];
+  }
+
+  /** 删掉存储根里剩下的全部条目，根目录本身保留。 */
+  private async removeRootEntries(): Promise<void> {
+    // 先把条目物化成数组再删：边异步迭代目录边删除会打乱迭代器
+    // （底层多为按索引推进的游标），删掉当前项后下一项被跳过，导致静默漏删。
+    const entries: StorageFilesystemEntry[] = [];
+    for await (const entry of this.filesystem.list('/')) {
+      entries.push(entry);
+    }
+
+    for (const entry of entries) {
+      if (entry.kind === 'directory') {
+        await this.filesystem.removeDirectory(joinDirectoryPath('/', entry.name));
+        continue;
+      }
+      await this.filesystem.removeFile(entry.name);
     }
   }
 
@@ -750,27 +775,40 @@ export class AiaoRxFileStorage {
 
   private async ensureLocalReady(): Promise<void> {
     this.assertActive();
-    const localAdapter = this.rx.config.sync?.local;
-    if (!localAdapter) {
-      throw new StorageUnavailableError('AiaoRX local adapter is required for storage plugin');
-    }
-
-    const adapterName = localAdapter.adapter as LocalAdapterName;
-    await this.rx.connect(adapterName);
+    await this.accessLocal(async () => undefined);
     this.assertActive();
     await this.init();
   }
 
-  private async getLocalRepository(): Promise<IRepository<StorageMetaEntityType>> {
+  /**
+   * 连上本地适配器，再读写元数据；存储的每次连接、查库与写库都经这里。
+   *
+   * @param access - 连上之后做什么
+   * @param isWritten - 抛错时元数据是不是已经写完、只差落盘；只读的不用给
+   * @returns `access` 的结果
+   * @throws 元数据还没提交就报没落盘时，抛 {@link notCommittedError}；其余错误原样抛出
+   *
+   * @remarks
+   * 错误码 `DURABILITY_LOST` 告诉调用方「已经生效，不要重做」，可它在提交之前也会出现：查询自己的事务要等落盘；
+   * `connect()` 要等别的插件装好，`transaction()` 跑事务体之前又等它一次。在这里统一换掉，
+   * 出了这个方法还带着这个错误码的，元数据就一定已经提交。
+   */
+  private async accessLocal<T>(
+    access: (adapter: LocalAiaoRxAdapter) => Promise<T>,
+    isWritten: () => boolean = () => false
+  ): Promise<T> {
     const localAdapter = this.rx.config.sync?.local;
-
     if (!localAdapter) {
       throw new StorageUnavailableError('AiaoRX local adapter is required for storage plugin');
     }
 
-    const adapterName = localAdapter.adapter as LocalAdapterName;
-    const adapter = await this.rx.connect(adapterName);
-    return adapter.getRepository(this.entityType) as IRepository<StorageMetaEntityType>;
+    try {
+      const adapter = await this.rx.connect(localAdapter.adapter as LocalAdapterName);
+      return await access(adapter as unknown as LocalAiaoRxAdapter);
+    } catch (error) {
+      if (isDurabilityLostError(error) && !isWritten()) throw notCommittedError(error);
+      throw error;
+    }
   }
 
   private instantiateMeta(initData: Partial<StorageFileMeta>): StorageFileMeta {
@@ -782,26 +820,62 @@ export class AiaoRxFileStorage {
   }
 
   private async createMeta(meta: StorageFileMeta): Promise<StorageFileMeta> {
-    const repository = await this.getLocalRepository();
-    const createdMeta = (await repository.create(meta as InstanceType<StorageMetaEntityType>)) as StorageFileMeta;
-    this.#changes$.next();
-    return createdMeta;
+    await this.writeMetas({ created: [meta] });
+    return meta;
   }
 
   private async updateMeta(meta: StorageFileMeta, patch: StorageMetaPatch): Promise<StorageFileMeta> {
-    const repository = await this.getLocalRepository();
-    const updatedMeta = (await repository.update(
-      meta as InstanceType<StorageMetaEntityType>,
-      patch as Partial<InstanceType<StorageMetaEntityType>>
-    )) as StorageFileMeta;
-    this.#changes$.next();
-    return updatedMeta;
+    await this.writeMetas({ updated: [{ meta, patch }] });
+    return meta;
   }
 
-  private async removeMeta(meta: StorageFileMeta): Promise<void> {
-    const repository = await this.getLocalRepository();
-    await repository.remove(meta as InstanceType<StorageMetaEntityType>);
-    this.#changes$.next();
+  private removeMeta(meta: StorageFileMeta): Promise<void> {
+    return this.writeMetas({ removed: [meta] });
+  }
+
+  /**
+   * 在一笔事务里写元数据：要么全写上，要么库与内存里的实体都没动。存储写元数据只走这里。
+   *
+   * @remarks
+   * 不逐条提交：持久存储写满时头一条照样提交，其余的却写不进去，头一条也撤不回来，metadata 就分在新旧两处。
+   *
+   * 只有事务体跑完之后的没落盘才算已提交，见 {@link accessLocal}。
+   *
+   * 事务执行器的仓库不管回滚后的实体状态，要在这里还原：否则界面与活查询手里的实体停在新路径上，
+   * 被让位的那些还带着已删除标记。
+   */
+  private async writeMetas({ removed = [], updated = [], created = [] }: StorageMetaChanges): Promise<void> {
+    const metas = [...removed, ...updated.map(({ meta }) => meta), ...created];
+    // 空目录改名没有 metadata 要写
+    if (metas.length === 0) return;
+
+    const settlers: Array<(committed: boolean) => void> = [];
+    const settleEntities = (committed: boolean): void => settlers.forEach(settle => settle(committed));
+    let written = false;
+
+    const write = async (executor: TransactionExecutor): Promise<void> => {
+      for (const meta of metas) {
+        const settle = tryGetEntityStatus(meta)?.checkpoint();
+        if (settle) settlers.push(settle);
+      }
+      const repository = executor.getRepository(this.entityType);
+      for (const meta of removed) await repository.remove(meta);
+      for (const { meta, patch } of updated) await repository.update(meta, patch);
+      for (const meta of created) await repository.create(meta);
+      written = true;
+    };
+    const writing = this.accessLocal(
+      adapter => adapter.transaction(write, false),
+      () => written
+    );
+    const settled = writing.then(
+      () => settleEntities(true),
+      (error: unknown) => {
+        settleEntities(isDurabilityLostError(error));
+        throw error;
+      }
+    );
+    await settleCommitted(settled, () => this.#changes$.next());
   }
 
   private getMetaPatch(meta: StorageFileMeta): StorageMetaPatch {
@@ -824,15 +898,19 @@ export class AiaoRxFileStorage {
     return meta;
   }
 
+  private findMetas(options: StorageFindOptions): Promise<StorageFileMeta[]> {
+    return this.accessLocal(async adapter => {
+      const repository = adapter.getRepository(this.entityType) as IRepository<StorageMetaEntityType>;
+      return (await repository.find(options)) as StorageFileMeta[];
+    });
+  }
+
   private async findMetaById(fileId: string): Promise<StorageFileMeta | null> {
-    const repository = await this.getLocalRepository();
-    const options: StorageFindOptions = { where: this.buildIdWhere(fileId), limit: 1, offset: 0 };
-    const metas = await repository.find(options);
-    return (metas[0] ?? null) as StorageFileMeta | null;
+    const metas = await this.findMetas({ where: this.buildIdWhere(fileId), limit: 1, offset: 0 });
+    return metas[0] ?? null;
   }
 
   private async findMetaByOpfsPath(opfsPath: string): Promise<StorageFileMeta | null> {
-    const repository = await this.getLocalRepository();
     const where: StorageFindWhere = {
       combinator: 'and',
       rules: [
@@ -843,16 +921,13 @@ export class AiaoRxFileStorage {
         }
       ]
     };
-    const options: StorageFindOptions = { where, limit: 1, offset: 0 };
-    const metas = await repository.find(options);
+    const metas = await this.findMetas({ where, limit: 1, offset: 0 });
 
-    return (metas[0] ?? null) as StorageFileMeta | null;
+    return metas[0] ?? null;
   }
 
   private async getAllMetas(): Promise<StorageFileMeta[]> {
-    const repository = await this.getLocalRepository();
-    const options: StorageFindOptions = { where: EMPTY_WHERE };
-    const metas = (await repository.find(options)) as StorageFileMeta[];
+    const metas = await this.findMetas({ where: EMPTY_WHERE });
 
     return metas.sort((left, right) => left.opfsPath.localeCompare(right.opfsPath));
   }
@@ -983,12 +1058,12 @@ export class AiaoRxFileStorage {
       createMeta: meta => storage.createMeta(meta),
       updateMeta: (meta, patch) => storage.updateMeta(meta, patch),
       removeMeta: meta => storage.removeMeta(meta),
+      writeMetas: changes => storage.writeMetas(changes),
       instantiateMeta: initData => storage.instantiateMeta(initData),
       createTemporaryFilePath: purpose => storage.createTemporaryFilePath(purpose),
       withPathLock: (opfsPaths, fn) => storage.withPathLock(opfsPaths, fn),
       removeFile: opfsPath => storage.removeFile(opfsPath),
-      removeDirectoryPath: directoryPath => storage.removeDirectoryPath(directoryPath),
-      read: fileId => storage.read(fileId)
+      removeDirectoryPath: directoryPath => storage.removeDirectoryPath(directoryPath)
     };
   }
 }

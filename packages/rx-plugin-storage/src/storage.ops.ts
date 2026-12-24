@@ -1,15 +1,20 @@
+import { settleCommitted } from '@aiao/rx';
 import { StorageConflictError, StorageFetchError, StorageMimeTypeMissingError, StorageOfflineError } from './errors.js';
 import { StorageFileMeta } from './file-meta.entity.js';
 import type { StorageFilesystem, StorageFileWriter } from './filesystem/storage-filesystem.js';
 import { isStorageNotFoundError } from './filesystem/storage-filesystem.js';
 import { getFileNameFromOpfsPath } from './paths.js';
 import {
+  cleanupAfter,
+  finishCommitted,
   randomToken,
   readStreamChunk,
+  restoreFromBackup,
   stripMimeParameters,
   throwAfterRollback,
   type FetchRemoteOptions,
   type StorageFileState,
+  type StorageMetaChanges,
   type StorageMetaPatch,
   type UploadOptions
 } from './storage.helpers.js';
@@ -27,12 +32,13 @@ export interface StorageFileOpsHost {
   createMeta(meta: StorageFileMeta): Promise<StorageFileMeta>;
   updateMeta(meta: StorageFileMeta, patch: StorageMetaPatch): Promise<StorageFileMeta>;
   removeMeta(meta: StorageFileMeta): Promise<void>;
+  /** 在一笔事务里写多条元数据：要么全写上，要么一条都没动。 */
+  writeMetas(changes: StorageMetaChanges): Promise<void>;
   instantiateMeta(initData: Partial<StorageFileMeta>): StorageFileMeta;
   createTemporaryFilePath(purpose: string): string;
   withPathLock<T>(opfsPaths: ReadonlyArray<string>, fn: () => Promise<T>): Promise<T>;
   removeFile(opfsPath: string): Promise<void>;
   removeDirectoryPath(directoryPath: string): Promise<void>;
-  read(fileId: string): Promise<Blob>;
 }
 
 export async function fetchToOpfs(
@@ -80,7 +86,7 @@ export async function fetchToOpfs(
   const fileName = getFileNameFromOpfsPath(normalizedPath);
   const temporaryPath = host.createTemporaryFilePath('fetch');
 
-  try {
+  const downloadAndCommit = async (): Promise<Blob> => {
     const size = await streamResponseToFile(host, response, temporaryPath, options.signal);
     options.signal?.throwIfAborted();
 
@@ -97,9 +103,8 @@ export async function fetchToOpfs(
     });
 
     return committed.slice(0, committed.size, mimeType);
-  } finally {
-    await host.removeFile(temporaryPath);
-  }
+  };
+  return cleanupAfter(downloadAndCommit(), () => host.removeFile(temporaryPath));
 }
 
 /**
@@ -133,35 +138,42 @@ async function commitFetchedFile(
   const previousFile = await readFileIfExists(host, normalizedPath);
   const temporaryFile = await host.filesystem.readBlob(temporaryPath);
   try {
-    await writeBlobToPath(host, normalizedPath, temporaryFile);
+    await writeBlobWithoutRollback(host, normalizedPath, temporaryFile);
   } catch (error) {
     return throwAfterRollback(error, () => restoreFileState(host, normalizedPath, previousFile));
   }
 
-  try {
-    if (existingMeta) {
-      await host.updateMeta(existingMeta, {
-        name: fileName,
-        mimeType,
-        size,
-        opfsPath: normalizedPath,
-        contentVersion: (existingMeta.contentVersion || 0) + 1
-      });
-    } else {
-      await host.createMeta(
-        host.instantiateMeta({
-          name: fileName,
-          mimeType,
-          size,
-          opfsPath: normalizedPath,
-          contentVersion: 1
-        })
-      );
-    }
-  } catch (error) {
-    return throwAfterRollback(error, () => restoreFileState(host, normalizedPath, previousFile));
-  }
-  await discardFileState(host, previousFile);
+  await commitWrittenFile(
+    host,
+    existingMeta,
+    { name: fileName, mimeType, size, opfsPath: normalizedPath },
+    previousFile
+  );
+}
+
+/**
+ * 文件体写好之后提交它的元数据：没提交就还原文件体，提交了就丢掉旧内容的备份。
+ *
+ * @param host - 文件操作 Host
+ * @param existingMeta - 这条路径上已有的元数据；没有就新建
+ * @param written - 刚写好的文件
+ * @param previousFile - 写之前的内容
+ * @returns 新建或更新后的元数据
+ */
+function commitWrittenFile(
+  host: StorageFileOpsHost,
+  existingMeta: StorageFileMeta | null,
+  written: Omit<StorageMetaPatch, 'contentVersion'>,
+  previousFile: StorageFileState
+): Promise<StorageFileMeta> {
+  const writeMeta = async (): Promise<StorageFileMeta> => {
+    if (!existingMeta) return host.createMeta(host.instantiateMeta({ ...written, contentVersion: 1 }));
+    return host.updateMeta(existingMeta, { ...written, contentVersion: (existingMeta.contentVersion || 0) + 1 });
+  };
+  const committing = writeMeta().catch((error: unknown) =>
+    throwAfterRollback(error, () => restoreFileState(host, written.opfsPath, previousFile))
+  );
+  return settleCommitted(committing, () => discardFileState(host, previousFile));
 }
 
 async function streamResponseToFile(
@@ -316,7 +328,9 @@ export async function uploadLocked(
   // 全新的不同名字永远是 null，这条分支根本不会被触发，因此不会把 alpha.txt/beta.txt
   // 这类正常共存的不同文件误判成别名。
   if (!existingMeta && previousFile) {
-    const aliasOwner = await findPhysicalAliasOwner(host, opfsPath);
+    const aliasOwner = await findPhysicalAliasOwner(host, opfsPath).catch((error: unknown) =>
+      throwAfterRollback(error, () => discardFileState(host, previousFile))
+    );
     if (aliasOwner) {
       // 这份 previousFile 只是归 aliasOwner 所有的内容的一份临时备份快照，从未写过、
       // 也不会再写——真正落盘发生在 uploadAsPhysicalAlias 的独立物理路径上，这里只需要
@@ -332,32 +346,12 @@ export async function uploadLocked(
     return throwAfterRollback(error, () => restoreFileState(host, opfsPath, previousFile));
   }
 
-  let result: StorageFileMeta;
-  try {
-    if (existingMeta) {
-      result = await host.updateMeta(existingMeta, {
-        name: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        size: file.size,
-        opfsPath,
-        contentVersion: (existingMeta.contentVersion || 0) + 1
-      });
-    } else {
-      result = await host.createMeta(
-        host.instantiateMeta({
-          name: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          size: file.size,
-          opfsPath,
-          contentVersion: 1
-        })
-      );
-    }
-  } catch (error) {
-    return throwAfterRollback(error, () => restoreFileState(host, opfsPath, previousFile));
-  }
-  await discardFileState(host, previousFile);
-  return result;
+  return commitWrittenFile(host, existingMeta, { ...describeFile(file), opfsPath }, previousFile);
+}
+
+/** 上传的文件写进元数据的那几个字段。 */
+function describeFile(file: File): Pick<StorageMetaPatch, 'name' | 'mimeType' | 'size'> {
+  return { name: file.name, mimeType: file.type || 'application/octet-stream', size: file.size };
 }
 
 /**
@@ -406,29 +400,16 @@ async function uploadAsPhysicalAlias(host: StorageFileOpsHost, file: File, opfsP
   const aliasOpfsPath = `${opfsPath}.alias-${randomToken()}`;
 
   await writeBlobToPath(host, aliasOpfsPath, file);
-  try {
-    return await host.createMeta(
-      host.instantiateMeta({
-        name: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        size: file.size,
-        opfsPath: aliasOpfsPath,
-        contentVersion: 1
-      })
-    );
-  } catch (error) {
-    return throwAfterRollback(error, () => restoreFileState(host, aliasOpfsPath, null));
-  }
+  return commitWrittenFile(host, null, { ...describeFile(file), opfsPath: aliasOpfsPath }, null);
 }
 
-export async function deleteMetaAndFile(host: StorageFileOpsHost, meta: StorageFileMeta): Promise<void> {
-  await host.removeMeta(meta);
-
-  try {
-    await host.removeFile(meta.opfsPath);
-  } catch (error) {
-    return throwAfterRollback(error, () => host.createMeta(meta).then(() => undefined));
-  }
+/** 删除元数据，再删除文件；文件删不掉就把元数据写回去。 */
+export function deleteMetaAndFile(host: StorageFileOpsHost, meta: StorageFileMeta): Promise<void> {
+  return finishCommitted(
+    host.removeMeta(meta),
+    () => host.removeFile(meta.opfsPath),
+    error => throwAfterRollback(error, () => host.createMeta(meta).then(() => undefined))
+  );
 }
 
 /**
@@ -459,19 +440,26 @@ export async function readFileIfExists(host: StorageFileOpsHost, opfsPath: strin
   }
 }
 
+/**
+ * 把一个文件还原成操作之前的样子：有备份就写回去再删备份，原本没有就删掉。
+ *
+ * @param host - 文件操作 Host
+ * @param opfsPath - 要还原的文件
+ * @param previous - 操作之前的内容，来自 {@link readFileIfExists}
+ * @throws 写不回去时点名目标与备份，备份留着，见 {@link restoreFromBackup}
+ */
 export async function restoreFileState(
   host: StorageFileOpsHost,
   opfsPath: string,
   previous: StorageFileState
 ): Promise<void> {
-  if (previous) {
-    const backup = await host.filesystem.openRead(previous.backupPath);
-    await streamReadableToFile(host, backup, opfsPath);
-    await host.removeFile(previous.backupPath);
-    return;
-  }
+  if (!previous) return host.removeFile(opfsPath);
 
-  await host.removeFile(opfsPath);
+  const { backupPath } = previous;
+  await restoreFromBackup(opfsPath, backupPath, async () =>
+    streamReadableToFile(host, await host.filesystem.openRead(backupPath), opfsPath)
+  );
+  await host.removeFile(backupPath);
 }
 
 export async function discardFileState(host: StorageFileOpsHost, previous: StorageFileState): Promise<void> {
