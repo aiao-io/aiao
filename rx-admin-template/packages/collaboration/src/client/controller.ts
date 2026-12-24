@@ -93,7 +93,7 @@ import type { PendingRow } from './pending-rows.js';
 import type { PullSummary } from './pull-summary.js';
 import { mirrorMoveName } from './repair-dialog.js';
 import { indexedDbRepairStore, type RepairStore } from './repair-store.js';
-import { schemaDirection, type SchemaDirection } from './schema-gate.js';
+import { schemaDirection, staleAppMessage, type SchemaDirection } from './schema-gate.js';
 import { sessionToken } from './session-token.js';
 import { AuthSession, type MessageTone } from './session.js';
 import { pickWorkbench, sameSpace, type SpaceKey } from './space-directory.js';
@@ -1420,6 +1420,8 @@ export class CollaborationController extends EventTarget {
     const owned = remote ? remote.ownerId === this.user.id : !!local;
     demand(owned && member?.permissions.includes('edit'), 'forbidden', '没有此分支的编辑权限');
     const task = remote ?? { id, name: local!.name, ownerId: this.user.id, base: local!.base, head: local!.remoteHead };
+    // 此设备上没有的分支要先导入它的版本：应用较旧时在关掉当前分支之前就停下（ADMIN-US-292 AC#5）
+    if (!local) this.assertAppCurrent();
     // 取回此设备还没有的分支（ADMIN-US-249 AC#14）：它建在比本机主干更新的版本上时先拉取，位置不变
     const ahead = local ? 0 : await this.current(this.mainAhead(task.base));
     if (ahead)
@@ -4070,11 +4072,7 @@ export class CollaborationController extends EventTarget {
       : undefined;
     try {
       // 应用比工作台旧时首次载入同样停下，不导入部分版本（ADMIN-US-246 AC#7）：刷新载入新应用后重试
-      demand(
-        !this.spaceLoading || this.schemaDirection() !== 'app-older',
-        'schema-mismatch',
-        '应用有更新，刷新页面后可用'
-      );
+      if (this.spaceLoading) this.assertAppCurrent();
       await this.current(this.tasks.enterSpace(scope, this.download(workspace), report, { resume }), epoch);
       this.spaceLoad = null;
     } catch (error) {
@@ -4305,7 +4303,8 @@ export class CollaborationController extends EventTarget {
     }
   }
   /**
-   * 重新载入的预检（ADMIN-US-236 步骤 2）：在线；会话有效、对工作台仍有查看权（读一次可访问的工作台）；结果不确定的请求先各确认一次，
+   * 重新载入的预检（ADMIN-US-236 步骤 2）：在线；会话有效、对工作台仍有查看权（读一次可访问的工作台）；重读团队页，应用比工作台旧时停下
+   * （移除之后旧应用载不回新版本，ADMIN-US-292 AC#5）；结果不确定的请求先各确认一次，
    * 仍有不确定的停下；经账号通道询问各标签页，任一有未保存的输入就停下并写明是哪个标签页。通过时交回另外开着工作台的标签页数。
    */
   private async reloadPrecheck(workspace: WorkspaceEntry, userId: string): Promise<ReloadPrecheck> {
@@ -4313,6 +4312,8 @@ export class CollaborationController extends EventTarget {
     const visible = await this.reader.workspaces();
     if (!visible.some(entry => sameSpace(entry, workspace)))
       return { ok: false, reason: '你已不是工作台的成员，不能从云端重新载入' };
+    await this.refresh(true);
+    if (this.schemaDirection() === 'app-older') return { ok: false, reason: staleAppMessage };
     await this.confirmPendingRequests();
     if (this.pendingRequests().length)
       return { ok: false, reason: '还有结果不确定的请求：先在需要处理里确认结果，再重新载入' };
@@ -4340,6 +4341,8 @@ export class CollaborationController extends EventTarget {
   private async removeForReload(scope: SpaceScope): Promise<void> {
     const drop = workbenchDropper();
     demand(drop, 'unsupported', reloadRemovalMissing);
+    // 预检之后工作台才升级的：副本删掉就载不回来了，动它之前再核对一次（ADMIN-US-292 AC#5）
+    this.assertAppCurrent();
     const channel = this.accountChannel(scope.userId);
     try {
       const answers = channel ? await askTabs(channel, this.reloadAskWait) : [];
@@ -4753,9 +4756,19 @@ export class CollaborationController extends EventTarget {
     demand(remote === upload.head, 'expired', '待上传版本已超过回执保留期，请核对云端版本后确认推送');
     return { taskId: context.taskId, head: upload.head };
   }
-  /** 下载绑定到一个团队：读这个团队的共享分支或某个任务分支。 */
+  /**
+   * 下载绑定到一个团队：读这个团队的共享分支或某个任务分支。应用比工作台旧时一页都不读（ADMIN-US-292 AC#5）：拉取、合并之后的落地、
+   * 取回分支、搬走与重新载入都从这里取版本，旧应用不认识新版本里的字段与实体，导入之后副本就缺了它们。
+   */
   private download(workspace: WorkspaceEntry): ExchangeDownload {
-    return (branch, after) => this.downloads.page(workspace, branch, after);
+    return async (branch, after) => {
+      this.assertAppCurrent();
+      return this.downloads.page(workspace, branch, after);
+    };
+  }
+  /** 应用比工作台旧时拒绝导入新版本，提示刷新页面（ADMIN-US-246 AC#7、ADMIN-US-292 AC#5）。 */
+  private assertAppCurrent(): void {
+    demand(this.schemaDirection() !== 'app-older', 'schema-mismatch', staleAppMessage);
   }
   /** 编辑界面里还有未保存的输入时拒绝（见 {@link CollaborationController.unsavedInput}）。 */
   private assertSaved(): void {

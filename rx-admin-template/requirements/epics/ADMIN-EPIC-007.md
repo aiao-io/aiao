@@ -43,6 +43,7 @@ owner: jimmy
 - [ADMIN-US-259 审计日志](../stories/collaboration/ADMIN-US-259-space-audit-log.md) (Medium)
 - [ADMIN-US-272 退出工作台与接任](../stories/collaboration/ADMIN-US-272-leave-space-succession.md) (High)
 - [ADMIN-US-278 协作界面的下拉、输入框、复选框与开关、模态对话框换成 ui-sdk](../stories/collaboration/ADMIN-US-278-collaboration-controls-ui-sdk.md) (Medium)
+- [ADMIN-US-292 给已登记的实体加一个可空字段](../stories/collaboration/ADMIN-US-292-nullable-field-on-existing-entity.md) (High)
 
 ## 非目标
 

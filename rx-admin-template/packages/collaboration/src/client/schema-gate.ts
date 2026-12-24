@@ -36,6 +36,9 @@ export function schemaDirection(app: number | null, workbench: number | null): S
   return app > workbench ? 'app-newer' : 'app-older';
 }
 
+/** 旧应用要导入新版本时的说明（中文原文）：拉取的停用原因、首次载入、打开分支、重新载入与导入都用它。 */
+export const staleAppMessage = '应用有更新，刷新页面后可用';
+
 /** 常驻说明条的文案（中文原文，经 `tx()` 翻译）。 */
 const noticeTexts: Readonly<Record<Exclude<SchemaDirection, 'ok'>, string>> = {
   'app-newer': '工作台的数据模式待升级，暂时只能浏览：部署方升级完成后自动恢复，未推送的修改会保留',

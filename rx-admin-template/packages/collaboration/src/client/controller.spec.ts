@@ -2098,6 +2098,61 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
     expect(exchange).not.toHaveBeenCalled();
   });
 
+  /** 工作台在这个页面打开之后升级了：团队页的编号比应用内置的大。 */
+  async function upgradedUnderneath() {
+    const fixture = await setup();
+    const { controller, exchange, ledger } = fixture;
+    ledger.setMainHead({ userId: 'alice', teamId: 'team', appId: 'assets' }, controller.snapshot!.head);
+    const version = controller.snapshot!.schemaVersion;
+    controller.appSchemaVersion = version;
+    const page = teamPageOf(controller.snapshot!);
+    const other = { ...page.tasks[0]!, id: 'elsewhere', name: '另一台设备的分支' };
+    vi.mocked(controller.reader.team).mockResolvedValue({
+      ...page,
+      tasks: [...page.tasks, other],
+      revision: page.revision + 1,
+      schemaVersion: version + 1
+    });
+    exchange.mockClear();
+    return fixture;
+  }
+  const stale = { code: 'schema-mismatch', message: '应用有更新，刷新页面后可用' };
+
+  it('应用较旧时拉取：重读团队页才知道工作台升级了，照样不下载、不导入（ADMIN-US-292 AC#5）', async () => {
+    const { controller, exchange } = await upgradedUnderneath();
+    await controller.refresh(true);
+    await expect(controller.pullMain()).rejects.toMatchObject(stale);
+    expect(exchange).not.toHaveBeenCalled();
+    expect(controller.task).toMatchObject({ context: { taskId: 'task' } });
+  });
+
+  it('应用较旧时打开此设备上没有的分支：拒绝并提示刷新，当前分支与编辑界面不动；此设备上已有的照常打开（ADMIN-US-292 AC#5）', async () => {
+    const { controller, exchange } = await upgradedUnderneath();
+    const before = controller.task;
+    const closed = vi.spyOn(controller, 'closeTask');
+    await expect(controller.openTask('elsewhere')).rejects.toMatchObject(stale);
+    expect(closed).not.toHaveBeenCalled();
+    expect(controller.task).toBe(before);
+    expect(exchange).not.toHaveBeenCalled();
+    await controller.openTask('task');
+    expect(controller.task).toMatchObject({ context: { taskId: 'task' } });
+  });
+
+  it('应用较旧时合并之后不落地：合并照常成功，本机主干头不动，留给刷新之后的拉取（ADMIN-US-292 AC#5）', async () => {
+    const { controller, exchange, ledger } = await upgradedUnderneath();
+    const scope = { userId: 'alice', teamId: 'team', appId: 'assets' };
+    const head = ledger.mainHead(scope);
+    await controller.refresh(true);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(controller.commands, 'send').mockResolvedValue({ head: 'merged', taskId: 'other' });
+    const merge = { type: 'merge', prId: 'pr', candidateId: 'c', expectedSource: 's', expectedTarget: 't' };
+    await expect(controller.run(merge, 'op-stale')).resolves.toMatchObject({ head: 'merged' });
+    expect(controller.landingSkip).toEqual({ operationId: 'op-stale', reason: 'failed', code: 'schema-mismatch' });
+    expect(exchange).not.toHaveBeenCalled();
+    expect(ledger.mainHead(scope)).toBe(head);
+    expect(controller.localCopy ?? null).toBeNull();
+  });
+
   it('重开工作台副本：关掉团队库再按原位置进入，回到原分支、修改都在，不重新下发（AC#6 登记完成后恢复写入口）', async () => {
     const { controller, exchange, database, ledger } = await setup();
     ledger.markSpaceLoaded({ userId: 'alice', teamId: 'team', appId: 'assets' });
@@ -7028,6 +7083,40 @@ describe('重修复「重新载入本机副本」的接线（ADMIN-US-236 步骤
       kind: 'blocked',
       reason: '你已不是工作台的成员，不能从云端重新载入'
     });
+  });
+
+  it('应用较旧：预检重读团队页后停下并提示刷新，本机副本没有被移除；预检之后工作台才升级的，移除之前同样停下（ADMIN-US-292 AC#5）', async () => {
+    const { controller, databases, drop, hold } = await damaged();
+    const before = databases.of();
+    const version = controller.snapshot!.schemaVersion;
+    controller.appSchemaVersion = version;
+    const page = teamPageOf(controller.snapshot!);
+    const reload = controller.reloadCopy();
+    expect(await reload.prepare()).toMatchObject({ kind: 'ready' });
+    vi.mocked(controller.reader.team).mockResolvedValue({
+      ...page,
+      revision: page.revision + 1,
+      schemaVersion: version + 1
+    });
+    await controller.refresh(true);
+    await expect(reload.run()).rejects.toMatchObject({
+      code: 'schema-mismatch',
+      message: '应用有更新，刷新页面后可用'
+    });
+    controller.snapshot = { ...controller.snapshot!, schemaVersion: version };
+    vi.mocked(controller.reader.team).mockResolvedValue({
+      ...page,
+      revision: page.revision + 2,
+      schemaVersion: version + 1
+    });
+    expect(await controller.reloadCopy().prepare()).toMatchObject({
+      kind: 'blocked',
+      reason: '应用有更新，刷新页面后可用'
+    });
+    expect(hold).not.toHaveBeenCalled();
+    expect(drop).not.toHaveBeenCalled();
+    expect(databases.of()).toBe(before);
+    expect(controller.task).toMatchObject({ context: { taskId: 'task' }, saved: 1 });
   });
 
   it('停用原因：没有修复包存储、或本页没有移除副本的入口时写明原因', async () => {

@@ -32,7 +32,7 @@ capabilities: []
 
 - 发布到 npm（协作包保持 `private: true`）
 - 使用方自己的模型、发布触发器与数据迁移
-- 给已登记的实体加字段：服务端登记得了，已有的本机副本不会补上新列，清单门禁照旧拦下（[ADMIN-US-246](ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的范围边界）。aiao-media 上线后会用到，另立故事
+- 给已登记的实体加字段：服务端登记得了，已有的本机副本不会补上新列。aiao-media 上线后会用到，由 [ADMIN-US-292](ADMIN-US-292-nullable-field-on-existing-entity.md) 交付
 - 中英文词条拆成两个模块、订单页拆出主入口：有使用方需要时另立故事
 
 ## 验收标准

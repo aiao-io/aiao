@@ -103,7 +103,7 @@ test('生成：三端注册清单逐字相同才写出；新编号追加一行�
   });
 });
 
-test('AC#10：删实体、删字段、给已有实体加字段、改取值类型、换命名空间，五次都判为失败并写明本轮不支持；不写出清单，指纹表不追加', async () => {
+test('AC#10：删实体、删字段、给已有实体加不可空的字段、改取值类型、换命名空间，五次都判为失败并写明本轮不支持；不写出清单，指纹表不追加', async () => {
   await withWorkspace(async ({ runWith, read }) => {
     await lockedV2(runWith);
     const before = await read();
@@ -115,9 +115,9 @@ test('AC#10：删实体、删字段、给已有实体加字段、改取值类型
         ['assets/Asset.status: field removed']
       ],
       [
-        '给资产加一个字段',
+        '给资产加一个不可空的字段',
         declaration(3, ['Asset', 'Project'], [asset([property('serial', 'string')]), project()]),
-        ['assets/Asset.serial: field added to an existing workbench entity']
+        ['assets/Asset.serial: field added to an existing workbench entity must be nullable and not required']
       ],
       [
         '把项目的一个字段改成另一种取值类型',
@@ -143,6 +143,29 @@ test('AC#10：删实体、删字段、给已有实体加字段、改取值类型
       }
       assert.deepEqual(await read(), before, `${name}：清单与指纹表都没有改动`);
     }
+  });
+});
+
+test('ADMIN-US-292：给已有实体加可空字段照常写出清单、追加一行指纹，门禁通过；带默认值时生成与门禁都拒绝，不写任何文件', async () => {
+  await withWorkspace(async ({ runWith, read }) => {
+    await lockedV2(runWith);
+    const before = await read();
+    const added = extra =>
+      declaration(
+        3,
+        ['Asset', 'Project'],
+        [asset([property('serial', 'string', { nullable: true, ...extra })]), project()]
+      );
+    for (const check of [false, true]) {
+      const refused = await runWith([added({ default: '无' })], check);
+      assert.equal(refused.ok, false);
+      assert.match(refused.lines.at(-1), /^assets\/Asset\.serial: .* cannot have a default value/);
+    }
+    assert.deepEqual(await read(), before);
+    const written = await runWith([added()]);
+    assert.deepEqual([written.ok, written.appended, written.version], [true, true, 3], written.lines.join('\n'));
+    assert.equal(JSON.parse((await read()).lock).versions[2].entities['assets/Asset'].serial, 'string');
+    assert.deepEqual(await runWith([added()], true), { ok: true, lines: [], wrote: [] });
   });
 });
 

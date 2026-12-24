@@ -8,12 +8,12 @@
 
 | 状态           | 数量 |
 | -------------- | ---: |
-| ✅ Done        |   90 |
+| ✅ Done        |   91 |
 | 🚧 In Progress |    0 |
 | 👀 In Review   |    0 |
 | 📝 Backlog     |    0 |
 | 🚫 Blocked     |    0 |
-| **合计**       |   90 |
+| **合计**       |   91 |
 
 ## 进行中（0 条）
 
@@ -103,6 +103,7 @@
 - ✅ [ADMIN-US-259 审计日志](stories/collaboration/ADMIN-US-259-space-audit-log.md)
 - ✅ [ADMIN-US-272 退出工作台与接任](stories/collaboration/ADMIN-US-272-leave-space-succession.md)
 - ✅ [ADMIN-US-278 协作界面的下拉、输入框、复选框与开关、模态对话框换成 ui-sdk](stories/collaboration/ADMIN-US-278-collaboration-controls-ui-sdk.md)
+- ✅ [ADMIN-US-292 给已登记的实体加一个可空字段](stories/collaboration/ADMIN-US-292-nullable-field-on-existing-entity.md)
 
 ### ADMIN-EPIC-008 分支与工作树
 

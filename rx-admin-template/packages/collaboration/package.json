@@ -63,6 +63,7 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
+    "@aiao/rx-adapter-electron": "workspace:*",
     "@aiao/rx-adapter-pglite": "workspace:*",
     "@aiao/rx-adapter-sqlite-wasm": "workspace:*",
     "@aiao/rx-plugin-search": "workspace:*"

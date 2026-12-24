@@ -22,7 +22,9 @@ describe('数据模式清单与注册清单一致（ADMIN-US-246）', () => {
   it('清单就是注册清单按注册顺序生成的结果、编号是内置编号；指纹表登记了这个编号且内容相同，相对上一编号没有本轮不支持的变更', async () => {
     const generated = channelManifest(ENTITIES, WORKBENCH_SCHEMA_VERSION);
     const lock = parseSchemaLock(readSchemaFile('collaboration-schema.lock.json'));
-    expect(await checkSchemaManifest(generated, readSchemaFile('collaboration-schema.json'), lock)).toEqual([]);
+    expect(await checkSchemaManifest(generated, readSchemaFile('collaboration-schema.json'), lock, ENTITIES)).toEqual(
+      []
+    );
   });
 
   it('注册清单就是工作台实体的唯一声明：清单里的实体逐个就是注册的实体，资产、planning 与商品都在，没有只在本机的实体', () => {

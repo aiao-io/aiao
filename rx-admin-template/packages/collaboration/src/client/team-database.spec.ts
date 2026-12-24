@@ -101,17 +101,19 @@ function factory(change: {
 // 每个用例都要起 PGlite（WASM）：全量并行跑时冷启动会超过默认的 5 秒
 vi.setConfig({ testTimeout: 30000 });
 describe('工作台副本的打开选项（ADMIN-US-246）', () => {
-  it('只读开关与迁移脚本原样交给 AiaoRxOptions；不给时是可写、没有迁移，与此前的配置相同', () => {
+  it('只读开关原样交给 AiaoRxOptions；接入方迁移之后总带着补列的那一条（ADMIN-US-292），不给时是可写、只有这一条', () => {
     const migrations = [{ name: 'noop', up: async () => undefined, down: async () => undefined }];
     const plain = teamDatabaseOptions('admin-workbench', scope, identity, assetEntities, 'pglite');
     expect(plain.readOnly).toBeUndefined();
-    expect(plain.migrations).toBeUndefined();
+    const addedColumns = expect.objectContaining({ name: expect.stringMatching(/^admin-added-columns-[0-9a-f]{20}$/) });
+    expect(plain.migrations).toEqual([addedColumns]);
     const readOnly = teamDatabaseOptions('admin-workbench', scope, identity, assetEntities, 'pglite', {
       readOnly: true,
       migrations
     });
     expect(readOnly.readOnly).toBe(true);
-    expect(readOnly.migrations).toBe(migrations);
+    expect(readOnly.migrations).toEqual([migrations[0], addedColumns]);
+    expect(readOnly.migrations?.[1].name).toBe(plain.migrations?.[0].name);
     expect({ ...readOnly, readOnly: undefined, migrations: undefined, entities: [], syncOverrides: [] }).toEqual({
       ...plain,
       readOnly: undefined,
