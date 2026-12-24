@@ -1704,9 +1704,12 @@ BEGIN
   FROM pg_catalog.jsonb_each(v_entities) WHERE value->>'status' = 'pending';
   LOOP
     v_entities := v_round_entities;
+    -- 排除的实体已经有了结果，不再等：留着 waiting 会被当成没有进展，整批报 23505
     FOR v_rec IN SELECT key, value FROM pg_catalog.jsonb_each(v_excluded)
     LOOP
-      v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_rec.key], (v_entities->v_rec.key) || v_rec.value);
+      v_entities := pg_catalog.jsonb_set(
+        v_entities, ARRAY[v_rec.key], ((v_entities->v_rec.key) - 'waiting') || v_rec.value
+      );
     END LOOP;
     v_retry_outcome := NULL;
     IF v_deferred = '{}'::jsonb THEN

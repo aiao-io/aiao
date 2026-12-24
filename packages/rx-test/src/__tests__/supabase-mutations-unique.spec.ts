@@ -426,6 +426,36 @@ describe('Supabase 参考 SQL：rx_mutations 的唯一值换手', { timeout: 60_
     });
   });
 
+  it('外键成环时，等到旧名的那条补写失败：只拒它和引用它的，其余照常写入', async () => {
+    const outcome = await push(
+      [['people', 'INSERT', { id: 'p', title: '张三' }]],
+      [
+        change('people', 'p', { title: '旧张三' }),
+        ['people', 'INSERT', { id: 'q', title: '张三', cardId: 'missing' }],
+        ['cards', 'INSERT', { id: 'm', title: '证一', ownerId: 'q' }],
+        ['cards', 'INSERT', { id: 'n', title: '证二', ownerId: 'p' }]
+      ],
+      { deferred: [{ schema: 'public', table: 'people', column: 'cardId' }] }
+    );
+    expect(outcome.error).toBeUndefined();
+    expect(statusesOf(outcome)).toEqual({ p: 'applied', q: 'dependency', m: 'dependency', n: 'applied' });
+    expect(outcome.result.entity_results?.find(item => item['entityId'] === 'q')).toEqual({
+      schema: 'public',
+      table: 'people',
+      entityId: 'q',
+      op: 'INSERT',
+      localIds: [2],
+      status: 'rejected',
+      code: '23503',
+      reason: 'dependency',
+      message: expect.stringContaining('people_cardId_fkey'),
+      dependsOn: { schema: 'public', table: 'cards', entityId: 'missing' }
+    });
+    expect(titlesOf(outcome.rows.people)).toEqual(['p=旧张三']);
+    expect(titlesOf(outcome.rows.cards)).toEqual(['n=证二']);
+    expect(outcome.log).toEqual(['UPDATE p', 'INSERT n']);
+  });
+
   it('外键成环时补写的列指着还在等旧名的行：整批报 23505，不当成父行不存在', async () => {
     const { error } = await push(
       [
