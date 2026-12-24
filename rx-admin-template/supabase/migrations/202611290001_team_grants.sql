@@ -115,6 +115,7 @@ BEGIN
     RETURN;
   END IF;
   IF EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL) THEN
+    -- 宿主的 admin_private.host_admits_caller() 经 admitted_by_host() 调用。宿主靠正文里的这个名字认出是协作包的版本，不要删
     v_admitted := admin_private.admitted_by_host();
   ELSIF pg_catalog.obj_description(pg_catalog.to_regnamespace('admin_private')::oid, 'pg_namespace')
     IS DISTINCT FROM 'aiao admin collaboration: installed in host mode' THEN

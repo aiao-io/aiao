@@ -90,6 +90,19 @@ describe('读取判定在每个迁移文件里都是加固后的版本（ADMIN-U
     ]);
   });
 
+  it('caller_verified() 与 rx_caller_grants() 的正文里都写着宿主的准入函数：宿主靠这段文字认出是协作包的版本，认不出就拒绝安装或启动', () => {
+    for (const signature of ['admin_private.caller_verified()', 'public.rx_caller_grants()']) {
+      const bodies = migrations.flatMap(({ sql }) =>
+        sql
+          .split(`CREATE OR REPLACE FUNCTION ${signature}`)
+          .slice(1)
+          .map(rest => rest.split('$$')[1])
+      );
+      expect(bodies.length, signature).toBeGreaterThan(0);
+      for (const body of bodies) expect(body, signature).toContain('admin_private.host_admits_caller()');
+    }
+  });
+
   it('私有频道 collab:<团队>:<应用> 的判定与策略随阶段 E1 删掉：没有文件再建 can_read_topic() 或读 collab: 频道', () => {
     expect(
       migrations
