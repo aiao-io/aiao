@@ -44,6 +44,25 @@
 
 正式环境（线上 Worker 与 R2）的复验是 POOL-US-101 阶段 D，随 M1 上线执行。断点续传也还没部署。
 
+## 限流存储与日志的验收（GitHub Actions）
+
+POOL-US-102 AC9 的用例是 [governance-privacy](../../dev-rx-p2p-e2e/src/demo/governance-privacy.spec.ts)，在 `ci / e2e (p2p remote)` 的 `playwright.demo.limits.chrome.mts` 组里跑：真实 Chrome + 本地 Worker（wrangler）+ 隔离 Supabase 栈，不是正式环境。
+
+**断言会失败**：提交 `b3ecabd0`、[运行 51554895615](https://github.com/aiao-io/aiao/actions/runs/51554895615)、作业 [159337433418](https://github.com/aiao-io/aiao/actions/runs/51554895615/job/159337433418)。那一次故意让 Worker 把上传内容写进限流键、把举报正文写进日志，让客户端把内容密钥放进请求地址。每次重试都报出同样四行：
+
+```text
+aiao-rx-p2p-PoolLimiter/99de01171b57f010a10be82265944e1315a4dfed12f2835b9fa216127126e811.sqlite-wal 含文件内容（hex）
+aiao-rx-p2p-PoolLimiter/99de01171b57f010a10be82265944e1315a4dfed12f2835b9fa216127126e811.sqlite-wal 含密文内容（hex）
+worker.log 含内容密钥（base64）
+worker.log 含举报正文（原文）
+```
+
+同一次执行里，限流键的格式检查也报出了带内容的 `fallback-upload:` 键。
+
+**没有报出的一处**：Worker 还用 `console.log` 直接打印了上传的字节数组。按 wrangler 的代码，`wrangler dev` 打印这种值只写类型名，不写内容，所以扫描看不到。用例因此加了一条：日志里出现只剩类型名的值就失败。这一条由扫描的自检用例验证，没有在真栈上再泄漏一次。
+
+**撤销泄漏后的全绿运行还没有**，AC9 等它出来才关闭。
+
 ## 发布配方
 
 M1 的首次上线按[上线清单](plans/launch-checklist.md)走；之后每次发布：

@@ -57,7 +57,7 @@ tags: [abuse, rate-limit, reporting, invite, ops, beta]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过。
 
-验收证据：AC1～AC8 已在本地真栈 e2e 上关闭（[governance-limits](../../../../dev-rx-p2p-e2e/src/demo/governance-limits.spec.ts)：信令 hello 短窗口超限被拒且他账号不受影响；[governance](../../../../dev-rx-p2p-e2e/src/demo/governance.spec.ts)：回退配额 429、管理接口防爆破 429、举报→处置闭环、邀请码一次性与作废、滥用演练封禁路径；[governance-gated](../../../../dev-rx-p2p-e2e/src/demo/governance-gated.spec.ts)：未激活被挡与激活放行）；AC9 只有单元证据（计数器键只含 scope + 账号/设备或 IP，不含内容），缺对真栈限流存储与日志的逐项检查。前端 UI 截图不充当限流证据。
+验收证据：AC1～AC8 已在本地真栈 e2e 上关闭（[governance-limits](../../../../dev-rx-p2p-e2e/src/demo/governance-limits.spec.ts)：信令 hello 短窗口超限被拒且他账号不受影响；[governance](../../../../dev-rx-p2p-e2e/src/demo/governance.spec.ts)：回退配额 429、管理接口防爆破 429、举报→处置闭环、邀请码一次性与作废、滥用演练封禁路径；[governance-gated](../../../../dev-rx-p2p-e2e/src/demo/governance-gated.spec.ts)：未激活被挡与激活放行）；AC9 的真栈用例已加（[governance-privacy](../../../../dev-rx-p2p-e2e/src/demo/governance-privacy.spec.ts)），断言会失败也已证实（[验收记录](../../verification-report.md#限流存储与日志的验收github-actions)），等撤销故意泄漏后的全绿运行。前端 UI 截图不充当限流证据。
 
 ## 交付阶段
 
