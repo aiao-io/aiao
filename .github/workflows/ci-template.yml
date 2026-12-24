@@ -1190,14 +1190,28 @@ jobs:
           done
           printf '%s\n' 'paths<<EOF' "${paths[@]}" EOF >> "$GITHUB_OUTPUT"
 
+      # 自有 Mac 的网络不如托管机器稳（run 51514695151：247 条用例全过，上传收尾时 ECONNRESET 把整项判红），
+      # 所以第一次失败先不判红，由下一步重传；重传再失败才算失败。
       - name: Upload Playwright artifacts
         if: ${{ !cancelled() }}
+        id: upload_artifacts
+        continue-on-error: ${{ runner.environment == 'self-hosted' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-${{ matrix.key }}
           path: ${{ steps.e2e_paths.outputs.paths }}
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Retry artifact upload (self-hosted)
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' && steps.upload_artifacts.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-${{ matrix.key }}
+          path: ${{ steps.e2e_paths.outputs.paths }}
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
 
       - name: Stop Supabase
         if: ${{ always() && matrix.supabase }}
