@@ -64,6 +64,18 @@ export function transferRecipients<T extends Pick<Member, 'id' | 'active' | 'per
 }
 
 /**
+ * 是不是这条分支的当前或历任所有者：分支移交走之后，原所有者要能把本机未推送的修改另存出去（ADMIN-US-254）。服务端接受另存与浏览器在本机
+ * 落地共用。
+ *
+ * @param task - 分支
+ * @param userId - 成员
+ * @returns 现在或曾经是它的所有者时为 true
+ */
+export function everOwned(task: Pick<Task, 'ownerId' | 'pastOwners'>, userId: string): boolean {
+  return task.ownerId === userId || task.pastOwners.includes(userId);
+}
+
+/**
  * 我接收移交得到的分支的上一任所有者（ADMIN-US-254 AC#4）：历任所有者名单按追加顺序，取我最后一次出现之前的那一位；分支页的行与分支菜单
  * 共用。
  *

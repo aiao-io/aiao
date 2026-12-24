@@ -11,6 +11,7 @@ import {
   compareTeamGuardTriggers,
   compareTeamMemberRules,
   compareTeamStorage,
+  gateFunctions,
   installRoles,
   memberGuardDeviations,
   memberGuardFunctions,
@@ -408,6 +409,25 @@ describe('安装集核对：阶段 M 开放的平台成员与邀请命令（ADMI
       expect(compareInstallSet(expected, expected)).toEqual([]);
       expect(compareInstallSet(expected, { ...snapshot({}), overrides: { [preview]: 'f'.repeat(32) } })).toEqual([
         `${preview} is not the product migration version (platform SQL ran again without the product migrations?)`
+      ]);
+    }
+  });
+
+  it('邀请预览与读取判定都问的两道准入，两份基线都记下它们的定义摘要：被换掉或删掉都报出', async () => {
+    expect(gateFunctions).toEqual([
+      'admin_private.caller_verified()',
+      'admin_private.invitation_preview_admitted(p_team_id text)'
+    ]);
+    for (const mode of ['standalone', 'host'] as const) {
+      const { overrides } = await readInstallBaseline(undefined, mode);
+      const gates = Object.fromEntries(gateFunctions.map(signature => [signature, overrides[signature]]));
+      for (const signature of gateFunctions) expect(gates[signature], `${mode} ${signature}`).toMatch(/^[0-9a-f]{32}$/);
+      const expected = { ...snapshot({}), overrides: gates };
+      expect(compareInstallSet(expected, expected)).toEqual([]);
+      const [verified, preview] = gateFunctions;
+      expect(compareInstallSet(expected, { ...snapshot({}), overrides: { [verified]: 'f'.repeat(32) } })).toEqual([
+        `${verified} is missing or not the product migration version (run the install again)`,
+        `${preview} is missing or not the product migration version (run the install again)`
       ]);
     }
   });

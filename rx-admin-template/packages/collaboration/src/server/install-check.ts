@@ -63,6 +63,14 @@ export const productOverrides = Object.freeze([
 export const teamOverrides = Object.freeze([
   'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)'
 ]);
+/**
+ * 读取判定与两个邀请预览都问的准入（ADMIN-US-291）：预览的正文只按名字调用它们，把其中一个换成恒真、预览一字不改就谁都放行。宿主自己写的
+ * `host_admits_caller()` 不在内：每个宿主的都不一样。
+ */
+export const gateFunctions = Object.freeze([
+  'admin_private.caller_verified()',
+  'admin_private.invitation_preview_admitted(p_team_id text)'
+]);
 
 /**
  * 阶段 M 开放的平台成员与邀请命令（ADMIN-US-290 阶段 M）：团队 SQL 03、04 把它们授给 authenticated，客户端直接调用（成员与邀请只经它们
@@ -431,7 +439,7 @@ export interface InstallSnapshot {
   /** `public` 里表与视图上的触发器，键是「表.触发器」。 */
   triggers: Record<string, TriggerEntry>;
   policies: Record<string, PolicyEntry>;
-  /** 产品覆盖的四个函数（{@link productOverrides} 与 {@link teamOverrides}）的定义摘要（md5）。 */
+  /** 产品覆盖的四个平台函数（{@link productOverrides} 与 {@link teamOverrides}）与两道准入（{@link gateFunctions}）的定义摘要（md5）。 */
   overrides: Record<string, string>;
   /** 平台登记表 `rx_sync_entity` 里的同步登记，键是「命名空间.实体」：安装集登记的就是产品迁移经辅助步骤登记的那几个实体。 */
   registrations: Record<string, RegistrationEntry>;
@@ -540,11 +548,15 @@ export async function captureInstallSet(connection: InstallConnection): Promise<
     };
   const overrides: Record<string, string> = {};
   const overrideRows = await connection.query(`
-    SELECT p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature,
-      pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid)) AS digest
-    FROM pg_catalog.pg_proc p
-    WHERE p.pronamespace = 'public'::regnamespace
-      AND p.proname = ANY (ARRAY[${[...productOverrides, ...teamOverrides].map(signature => literal(signature.slice(0, signature.indexOf('(')))).join(', ')}])`);
+    SELECT f.signature, pg_catalog.md5(pg_catalog.pg_get_functiondef(f.oid)) AS digest
+    FROM (
+      SELECT p.oid,
+        ${schemaPrefix} || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS signature
+      FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname IN ('public', 'admin_private')
+    ) f
+    WHERE f.signature = ANY (ARRAY[${[...productOverrides, ...teamOverrides, ...gateFunctions].map(literal).join(', ')}])
+    ORDER BY f.signature COLLATE "C"`);
   for (const row of overrideRows.rows) overrides[String(row['signature'])] = String(row['digest']);
   const registrations: Record<string, RegistrationEntry> = {};
   if (await platformTable(connection, 'rx_sync_entity')) {
@@ -680,6 +692,11 @@ function compareFunctions(baseline: InstallSnapshot, actual: InstallSnapshot, ou
       out.push(
         `${signature} is not the product migration version (platform SQL ran again without the product migrations?)`
       );
+  }
+  for (const signature of gateFunctions) {
+    const expected = baseline.overrides[signature];
+    if (expected !== undefined && actual.overrides[signature] !== expected)
+      out.push(`${signature} is missing or not the product migration version (run the install again)`);
   }
 }
 

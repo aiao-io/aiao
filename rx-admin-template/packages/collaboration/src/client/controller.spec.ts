@@ -25,6 +25,7 @@ import { AdminTestStack } from '../server/admin-stack.testing.js';
 import { legacyMerge } from '../server/legacy-merge.testing.js';
 import { teamSignalPayload } from '../team-signal.js';
 import { answerTabs } from './account-channel.js';
+import { BranchManagement } from './branch-management.js';
 import type { UpdatePlan } from './branch-update.js';
 import { carryRefusal } from './carry.js';
 import { draftKey } from './conflict-plan.js';
@@ -317,6 +318,27 @@ const pendingUpload = (ledger: TaskLedger) => ledger.read(aliceTask)!.uploads[0]
 async function push(controller: CollaborationController, confirmExpired = false): Promise<void> {
   await saveVersion(controller);
   await controller.uploadVersions(confirmExpired);
+}
+/** 下一次另存由服务端接受：登记新分支，团队页随之读得到它。 */
+function acceptFork(controller: CollaborationController, space: AdminTestStack) {
+  vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+  return vi.spyOn(controller.commands, 'send').mockImplementationOnce(async (_workspace, command) => {
+    const fork = command as unknown as { id: string; name: string; commits: { commitId: string }[] };
+    const head = fork.commits.at(-1)!.commitId;
+    const { id, name } = fork;
+    space.state.tasks[id] = {
+      ...space.state.tasks['task'],
+      id,
+      name,
+      ownerId: 'alice',
+      base: root,
+      head,
+      originTaskId: 'task',
+      deletedAt: null,
+      pastOwners: []
+    };
+    return { taskId: id, head };
+  });
 }
 /** 只存版本、不上传：按当前捕获位，说明是分支名（同旧版的固定说明）。 */
 async function saveVersion(controller: CollaborationController): Promise<void> {
@@ -1087,16 +1109,10 @@ describe('client concurrency and recovery', () => {
     expect(controller.task).toMatchObject({ context: { taskId: forkId }, localHead: head, remoteHead: head });
     expect(Object.values(space.state.tasks).filter(task => task.originTaskId === 'task')).toHaveLength(1);
   });
-  it('工作台已登记新的数据模式、应用还没发布：分叉的修改照样能另存到云端并切过去，不下载版本；原分支等应用更新后点「拉取」跟上（ADMIN-US-292）', async () => {
+  it('工作台已登记新的数据模式、应用还没发布：分叉的修改照样能另存到云端并切过去，不下载版本；原分支回到云端已确认的头，等应用更新后点「拉取」跟上（ADMIN-US-292）', async () => {
     const { controller, space, database, ledger } = await setup();
     database.edit('preserved');
-    const send = vi.spyOn(controller.commands, 'send').mockImplementationOnce(async (_workspace, command) => {
-      const fork = command as unknown as { id: string; name: string; commits: { commitId: string }[] };
-      const head = fork.commits.at(-1)!.commitId;
-      space.state.tasks[fork.id] = { ...space.state.tasks['task'], ...fork, base: root, head, originTaskId: 'task' };
-      return { taskId: fork.id, head };
-    });
-    vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+    const send = acceptFork(controller, space);
     const page = vi.mocked(controller.downloads.page).mockClear();
     const version = controller.snapshot!.schemaVersion;
     controller.appSchemaVersion = version - 1;
@@ -1107,13 +1123,61 @@ describe('client concurrency and recovery', () => {
     expect(page).not.toHaveBeenCalled();
     expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
     expect(controller.message).toContain('应用更新之后在原分支点「拉取」跟上云端');
-    expect(ledger.read(aliceTask)?.forkArchive).toBeDefined();
-    // 应用更新之后回到原分支：已另存走的版本不挡它跟上
+    // 修改已另存走：原分支不再有未推送的，也不会再另存一次
+    expect(ledger.read(aliceTask)).toMatchObject({ remoteHead: root, unpushed: 0, uploads: [] });
+    expect(ledger.read(aliceTask)?.forkArchive).toBeUndefined();
+    // 应用更新之后回到原分支，照常跟上云端
+    const remote = await uploadFromAnotherDevice(space);
+    vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
     controller.appSchemaVersion = version;
     await controller.openTask('task');
     await controller.fetchRemote();
-    expect(ledger.read(aliceTask)?.forkArchive).toBeUndefined();
-    expect(controller.task).toMatchObject({ localHead: root, unpushed: 0, saved: 0 });
+    expect(controller.task).toMatchObject({ localHead: remote, unpushed: 0, saved: 0 });
+  });
+  it('应用比工作台旧时，在「分支已删除」条目上把已存成版本的修改另存走：条目随之消失，不能再另存出第二条（ADMIN-US-292 AC#5）', async () => {
+    const { controller, space, database } = await setup();
+    database.edit('preserved');
+    await saveVersion(controller);
+    expect(controller.task).toMatchObject({ unpushed: 1, saved: 0 });
+    space.state.tasks['task'].deletedAt = 1;
+    vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+    await controller.refresh(true);
+    controller.appSchemaVersion = controller.snapshot!.schemaVersion - 1;
+    const send = acceptFork(controller, space);
+    const management = new BranchManagement(controller, () => controller.task?.unpushed ?? 0);
+    expect(management.deletedBranches()).toMatchObject([{ entry: { context: aliceTask }, unpushed: 1 }]);
+    await management.attend('task', 'fork', 'Saved fork');
+    expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(management.deletedBranches().filter(branch => branch.unpushed > 0)).toEqual([]);
+    await expect(management.attend('task', 'fork', 'Saved again')).rejects.toMatchObject({ code: 'empty' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it('分支已移交给别人、此设备还有修改：原所有者另存为新分支之后在本机落地并切过去，原分支不再有未推送的修改（ADMIN-US-254 AC#9）', async () => {
+    const { controller, space, database, ledger } = await setup();
+    database.edit('preserved');
+    Object.assign(space.state.tasks['task'], { ownerId: 'bob', pastOwners: ['alice'] });
+    vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+    await controller.refresh(true);
+    acceptFork(controller, space);
+    await controller.fork('Saved fork');
+    expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 0, uploads: [] });
+  });
+  it('移交走的分支不是当前分支时，条目上的「另存为新分支」先停到它再另存；没有本机副本的不能取回（ADMIN-US-254 AC#9）', async () => {
+    const { controller, space, database, ledger } = await setup();
+    database.edit('preserved');
+    await controller.switchBranch(null, 1);
+    Object.assign(space.state.tasks['task'], { ownerId: 'bob', pastOwners: ['alice'] });
+    space.state.tasks['gone'] = { ...space.state.tasks['task'], id: 'gone', name: 'Gone' };
+    vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
+    await controller.refresh(true);
+    acceptFork(controller, space);
+    const management = new BranchManagement(controller, () => controller.task?.unpushed ?? 0);
+    expect(management.transferredBranches()).toMatchObject([{ ownerId: 'bob', unpushed: 1 }]);
+    await management.attend('task', 'fork', 'Saved fork');
+    expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 0, uploads: [] });
+    await expect(controller.openTask('gone')).rejects.toMatchObject({ code: 'forbidden' });
   });
   it('另存的回执丢失之后副本换了更新的应用：重试在发出之前就拒绝，待确认的记录留着（ADMIN-US-292 AC#8）', async () => {
     const { controller, ledger, database } = await setup();

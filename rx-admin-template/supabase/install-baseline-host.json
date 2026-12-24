@@ -229,6 +229,8 @@
     }
   },
   "overrides": {
+    "admin_private.caller_verified()": "0fee7929cf1591bcd8297b17daf63dd0",
+    "admin_private.invitation_preview_admitted(p_team_id text)": "5a47775a003bc063df0545d85ab810d3",
     "rx_caller_grants()": "0cbe75e19691618f10995edfdc0735cf",
     "rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)": "8f3a4ce17797a19be44455a913b06483"
   },

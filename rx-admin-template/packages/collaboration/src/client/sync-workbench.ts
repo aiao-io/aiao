@@ -1143,7 +1143,7 @@ export class SyncWorkbench {
     await this.branchManagement(controller).attend(item.branchId, action, input.name);
     this.#markRead(controller, read);
     return action === attentionActions.fork.id ?
-        forkedMessage(input.name?.trim() ?? '')
+        forkedMessage(input.name?.trim() ?? '', controller.schemaDirection() !== 'app-older')
       : tx('已放弃这条分支上未推送的修改');
   }
 
@@ -2692,7 +2692,7 @@ function reloadNeeded(error: unknown): boolean {
  * 另存为新分支成功的说法：新分支名、原变更请求仍对应原分支、下一步（ADMIN-US-232 AC#2）。`followed` 为 false 时应用比工作台旧，原分支
  * 还没跟上云端（ADMIN-US-292 AC#5）。
  */
-function forkedMessage(name: string, followed = true): string {
+function forkedMessage(name: string, followed: boolean): string {
   if (!followed)
     return tx(
       '已另存为新分支「{v0}」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求',

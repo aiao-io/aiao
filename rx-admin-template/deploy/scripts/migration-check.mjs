@@ -596,7 +596,8 @@ async function memberCommandsAudited(owner, secrets, ownerEmail, ownerId) {
 
 /**
  * ADMIN-US-290 AC#2 的篡改演练：直接重跑团队 SQL 01～07（授权函数不变；阶段 M 起六个成员与邀请命令本来就开着、Admin 的触发器不被团队 SQL
- * 删掉，核对没有任何偏差），再装平台默认的授权函数 08（核对指出授权函数不是产品的版本），重走安装步骤恢复（授权函数回到 Admin 的版本）。
+ * 删掉；03 把邀请预览建回平台默认的版本，核对恰好指出这一处，ADMIN-US-291），再装平台默认的授权函数 08（核对指出授权函数不是产品的版本），
+ * 重走安装步骤恢复（两者都回到 Admin 的版本）。
  */
 async function teamSqlDrill(owner, ownerEnv, installer) {
   const before = await grantsDefinition(owner);
@@ -608,7 +609,11 @@ async function teamSqlDrill(owner, ownerEnv, installer) {
   const restored = { definition: await grantsDefinition(owner), deviations: await installer.verifyInstallSet(owner) };
   return {
     rerunKeepsAdminGrants:
-      JSON.stringify(afterRerun.definition) === JSON.stringify(before) && afterRerun.deviations.length === 0,
+      JSON.stringify(afterRerun.definition) === JSON.stringify(before) &&
+      JSON.stringify(afterRerun.deviations) ===
+        JSON.stringify([
+          'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text) is not the product migration version (platform SQL ran again without the product migrations?)'
+        ]),
     tamperDetected: tampered.includes(
       'rx_caller_grants() is not the product migration version (platform SQL ran again without the product migrations?)'
     ),
@@ -771,7 +776,7 @@ async function main() {
       ordersAndCartReadable: access.ordersReadable && access.cartReadable,
       teamReadsReadable: access.teamRefsReadable && access.teamMembersListed,
       noOrderDenialDuringUpgrade: upgradeReads.denials.length === 0 && upgradeReads.completed > 10,
-      // 直接重跑团队 SQL：授权函数不变，安装集核对没有任何偏差（阶段 M 起六个成员与邀请命令本来就开着）
+      // 直接重跑团队 SQL：授权函数不变，安装集核对只指出邀请预览又没有准入了（阶段 M 起六个成员与邀请命令本来就开着）
       teamSqlRerunKeepsAdminGrants: teamDrill.rerunKeepsAdminGrants,
       teamTamperDetectedAndRestored: teamDrill.tamperDetected && teamDrill.restoredToAdminGrants,
       // ADMIN-US-290 阶段 M：客户端能执行的团队函数恰好是允许名单（六个成员与邀请命令开着，只给登录账号），两次安装之后都是

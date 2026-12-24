@@ -87,6 +87,8 @@ BEGIN
     REVOKE ALL ON FUNCTION admin_private.host_admits_caller() FROM PUBLIC, anon, authenticated;
   END IF;
 END $$;
+-- 宿主删掉再建它时，新函数默认人人能执行：每次安装都收回。宿主另外授给登录账号的（自己的策略也调用它）不动
+REVOKE ALL ON FUNCTION admin_private.host_admits_caller() FROM PUBLIC;
 CREATE OR REPLACE FUNCTION admin_private.admitted_by_host()
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = '' AS $$
 BEGIN

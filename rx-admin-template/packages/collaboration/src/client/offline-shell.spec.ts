@@ -215,7 +215,7 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
     Object.defineProperty(response, 'redirected', { value: redirected });
 
   /** 浏览器一份 Cache 的替身：与真的一样按答复的 `Vary` 比对请求头，查找时给了 `ignoreVary` 才只比地址；`failing` 时一律写不进。 */
-  function fakeCache(fetcher: (url: string) => Promise<Response>, failing: boolean) {
+  function fakeCache(failing: boolean) {
     let entries: { url: string; headers: Headers; response: Response }[] = [];
     const matching = (key: CacheKey, ignoreVary = false) => {
       const { url, headers } = keyOf(key);
@@ -233,12 +233,7 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
       const same = matching(key);
       entries = [...entries.filter(entry => !same(entry)), { ...keyOf(key), response }];
     };
-    const addAll = async (urls: string[]) => {
-      const responses = await Promise.all(urls.map(fetcher));
-      if (responses.some(response => !response.ok)) throw new TypeError('Request failed');
-      for (const [index, url] of urls.entries()) await put(url, responses[index]);
-    };
-    return { match, put, addAll, urls: () => entries.map(entry => entry.url) };
+    return { match, put, urls: () => entries.map(entry => entry.url) };
   }
 
   /** 在沙箱里跑一份脚本：`fetch` 向 `serve` 取答复（`disconnect()` 之后断网），缓存是 {@link fakeCache}。 */
@@ -250,7 +245,7 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
     const stored = new Map<string, ReturnType<typeof fakeCache>>();
     const fetcher = vi.fn<(key: CacheKey, init?: RequestInit) => Promise<Response>>(async key => serve(keyOf(key).url));
     const open = async (name: string) => {
-      const cache = stored.get(name) ?? fakeCache(fetcher, failing);
+      const cache = stored.get(name) ?? fakeCache(failing);
       stored.set(name, cache);
       return cache;
     };
@@ -341,9 +336,11 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
     `<script nomodule src="./assets/legacy-${release}.js"></script>` +
     `<script type="module" src="https://cdn.example/stats.js"></script>` +
     `<script type="module" crossorigin src="./assets/app-${release}.js"></script>${note}`;
-  /** 按发布提供页面文档与资源的服务器；`current` 随时可换。 */
-  const releases = (base: string, current: { document: string }) => (url: string) =>
-    new Response(url === base ? current.document : `body of ${url}`);
+  /** 按发布提供页面文档与资源的服务器；`current` 随时可换。已不在的文件（`gone`）照不少服务器的配置答 200 和页面文档。 */
+  const releases = (base: string, current: { document: string; gone?: string }) => (url: string) =>
+    url === base || url === current.gone ?
+      new Response(current.document, { headers: { 'content-type': 'text/html' } })
+    : new Response(`body of ${url}`);
 
   it.each(scripts)('%s：发布之后旧页面再交一次，这一版缓存的页面文档不换成新的', async (_name, script, base) => {
     const current = { document: documentOf('v1') };
@@ -385,6 +382,86 @@ describe('脚本与页面之间的 cache-shell 约定（OfflineShellLocation）'
       expect(await (await get(base, 'navigate')).text()).toBe(documentOf('v2'));
     }
   );
+  it.each(scripts)(
+    '%s：发布之后旧脚本已不在、服务器答的是 200 和页面文档：旧页面再交一次时应答失败，已缓存的脚本不被换掉',
+    async (_name, script, base) => {
+      const current: { document: string; gone?: string } = { document: documentOf('v1') };
+      const { worker, get, disconnect } = run(script(), { serve: releases(base, current) });
+      const entry = `${base}assets/app-v1.js`;
+      page(worker, [entry]);
+      await prepareOfflineShell('build-1');
+      Object.assign(current, { document: documentOf('v2'), gone: entry });
+      await expect(prepareOfflineShell('build-1')).rejects.toThrow('离线页面缓存失败');
+      disconnect();
+      expect(await (await get(base, 'navigate')).text()).toBe(documentOf('v1'));
+      expect(await (await get(entry, 'cors')).text()).toBe(`body of ${entry}`);
+    }
+  );
+  it.each(scripts)(
+    '%s：发布正在铺开、新页面的脚本答的是 200 和页面文档：应答失败，上一版留着、离线照常打开',
+    async (_name, script, base) => {
+      const current: { document: string; gone?: string } = { document: documentOf('v1') };
+      const { worker, get, disconnect } = run(script(), { serve: releases(base, current) });
+      page(worker, [`${base}assets/app-v1.js`]);
+      await prepareOfflineShell('build-1');
+      Object.assign(current, { document: documentOf('v2'), gone: `${base}assets/app-v2.js` });
+      page(worker, [`${base}assets/app-v2.js`]);
+      await expect(prepareOfflineShell('build-2')).rejects.toThrow('离线页面缓存失败');
+      disconnect();
+      expect(await (await get(base, 'navigate')).text()).toBe(documentOf('v1'));
+    }
+  );
+  it.each(scripts)(
+    '%s：发布之后第一次打开只取到页面文档就断了网：离线打开的仍是上一版',
+    async (_name, script, base) => {
+      const current = { document: documentOf('v1') };
+      const { worker, get, disconnect } = run(script(), { serve: releases(base, current) });
+      page(worker, [`${base}assets/app-v1.js`]);
+      await prepareOfflineShell('build-1');
+      current.document = documentOf('v2');
+      expect(await (await get(base, 'navigate')).text()).toBe(documentOf('v2'));
+      disconnect();
+      expect(await (await get(base, 'navigate')).text()).toBe(documentOf('v1'));
+    }
+  );
+  it.each(
+    scripts.flatMap(([name, script, base]) => [
+      [name, '旧页面先到', script, base, ['v1', 'v2']] as const,
+      [name, '新页面先到', script, base, ['v2', 'v1']] as const
+    ])
+  )('%s：两个版本的页面同时交来（%s），新版本的缓存留着、离线照常打开', async (_name, _order, script, base, order) => {
+    const current = { document: documentOf('v1') };
+    const { worker, get, disconnect } = run(script(), { serve: releases(base, current) });
+    page(worker, [`${base}assets/app-v1.js`]);
+    await prepareOfflineShell('v1');
+    current.document = documentOf('v2');
+    const send = (version: string) =>
+      new Promise<{ ok: boolean }>(resolve => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = event => {
+          channel.port1.close();
+          resolve(event.data);
+        };
+        worker.postMessage({ type: 'cache-shell', urls: [`${base}assets/app-${version}.js`], version }, [
+          channel.port2
+        ]);
+      });
+    const answers = await Promise.all(order.map(send));
+    expect(answers[order.indexOf('v2')]).toEqual({ ok: true });
+    disconnect();
+    expect(await (await get(base, 'navigate')).text()).toBe(documentOf('v2'));
+    expect(await (await get(`${base}assets/app-v2.js`, 'cors')).text()).toBe(`body of ${base}assets/app-v2.js`);
+  });
+  it.each(scripts)('%s：页面文档带 <base href> 时，脚本的地址按它解析', async (_name, script, base) => {
+    const document =
+      `<!doctype html><!-- <base href="https://cdn.example/"> --><base target="_self" href="./assets/">` +
+      `<script type="module" src="main.js"></script>`;
+    const { worker, get, disconnect } = run(script(), { serve: releases(base, { document }) });
+    page(worker, [`${base}assets/main.js`]);
+    await expect(prepareOfflineShell('build-1')).resolves.toBe(true);
+    disconnect();
+    expect(await (await get(base, 'navigate')).text()).toBe(document);
+  });
   it.each(scripts)('%s：入口脚本没变、只换了页面文档的发布，下次打开就换上新的', async (_name, script, base) => {
     const current = { document: documentOf('v1') };
     const { worker, get, disconnect } = run(script(), { serve: releases(base, current) });

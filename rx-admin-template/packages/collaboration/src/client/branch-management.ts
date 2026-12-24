@@ -273,8 +273,11 @@ export class BranchManagement implements BranchesSource {
   async remove(row: BranchRow): Promise<void> {
     const controller = this.#controller;
     demand(!row.current, 'state', '这是当前所在的分支：先切到别的分支');
+    // 副本已由更新的应用打开过时不丢未推送的修改（ADMIN-US-292 AC#8）：在云端删掉之前就拒绝
+    const local = this.#entry(row.id);
+    if (local && (local.unpushed > 0 || local.uploads.length)) controller.assertCopyCurrent();
     if (row.registered) await controller.run({ type: 'delete_task', taskId: row.id, expectedRevision: row.revision });
-    if (this.#entry(row.id)) await controller.tasks.removeLocal(this.#context(row.id));
+    if (local) await controller.tasks.removeLocal(this.#context(row.id));
     controller.changed();
   }
 
@@ -429,7 +432,7 @@ export class BranchManagement implements BranchesSource {
 
   /**
    * 「分支已在另一台设备删除」条目上的动作（AC#16）：另存为新分支（先停到这条分支上，再走现有的另存）；放弃修改（是当前分支时先放弃
-   * 未推送的修改、回到主干，再清掉本机副本）。
+   * 未推送的修改、回到主干，再清掉本机副本）。副本已由更新的应用打开过时两样都拒绝（ADMIN-US-292 AC#8）。
    *
    * @param branchId - 已删除的分支
    * @param action - `fork` 或 `discard`
@@ -446,6 +449,7 @@ export class BranchManagement implements BranchesSource {
       return;
     }
     if (action !== attentionActions.discard.id) throw new CollaborationError('invalid', '不支持的操作');
+    controller.assertCopyCurrent();
     if (open) {
       await controller.discardUnpushed();
       await controller.switchBranch(null);

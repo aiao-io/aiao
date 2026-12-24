@@ -16,6 +16,7 @@ import { stagesFor } from '../protection.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { askTabs, leaveTabs, pageId } from './account-channel.js';
+import type { AttentionItem } from './attention.js';
 import {
   mergeUpdate,
   threeWayOf,
@@ -2030,6 +2031,26 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     const failed = await workbench.attend(workbench.state.attention[0], 'discard-follow');
     expect(failed).toMatchObject({ kind: 'failure', message: '没有完成：当前离线：联网后再试，离线时不会发出请求' });
     expect(workbench.state.attention).toHaveLength(1);
+  });
+
+  it('应用比工作台旧时，「分支已删除」「分支已移交」条目上另存之后不说原分支已跟上云端（ADMIN-US-292 AC#5）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    const forked = async (kind: 'branch-deleted' | 'branch-transferred') => {
+      const item = { id: `${kind}:task-1`, kind, branchId: 'task-1', actions: [] } as unknown as AttentionItem;
+      return (await workbench.attend(item, 'fork', { name: '救回来' })).message;
+    };
+    expect(await forked('branch-deleted')).toContain('原分支已跟上云端');
+    controller.direction = 'app-older';
+    for (const kind of ['branch-deleted', 'branch-transferred'] as const) {
+      const message = await forked(kind);
+      expect(message).toContain('已另存为新分支「救回来」');
+      expect(message).toContain('应用更新之后在原分支点「拉取」跟上云端');
+      expect(message).not.toContain('原分支已跟上云端');
+    }
+    expect(controller.fork).toHaveBeenCalledTimes(3);
   });
 
   it('失去编辑权且当前分支还有未推送修改：需要处理现算一条权限变化条目（不拦命令），写明新角色与 ↑N；恢复编辑权或修改清零即消失；「放弃修改」交给控制器（ADMIN-US-233 AC#1、AC#3）', async () => {

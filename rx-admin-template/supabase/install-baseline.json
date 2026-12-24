@@ -453,6 +453,8 @@
     }
   },
   "overrides": {
+    "admin_private.caller_verified()": "0fee7929cf1591bcd8297b17daf63dd0",
+    "admin_private.invitation_preview_admitted(p_team_id text)": "5a47775a003bc063df0545d85ab810d3",
     "rx_caller_buckets()": "d32c35f57b9c66c404de47a9038ac16e",
     "rx_caller_can_edit(p_namespace text, p_entity text, p_row jsonb)": "c26d6bae27813d3e5d5831ed3299528a",
     "rx_caller_grants()": "0cbe75e19691618f10995edfdc0735cf",

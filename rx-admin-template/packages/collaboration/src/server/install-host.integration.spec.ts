@@ -403,9 +403,11 @@ describe('安装、核对与重装', () => {
     expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
   });
 
-  it('基线里换掉的平台函数只有授权函数与邀请预览；示例业务的对象一个都没有', async () => {
+  it('基线里换掉的平台函数只有授权函数与邀请预览，另记两道准入；示例业务的对象一个都没有', async () => {
     const [own, full] = [await readInstallBaseline(undefined, 'host'), await readInstallBaseline()];
-    expect(Object.keys(own.overrides)).toEqual([
+    expect(Object.keys(own.overrides).sort()).toEqual([
+      'admin_private.caller_verified()',
+      'admin_private.invitation_preview_admitted(p_team_id text)',
       'rx_caller_grants()',
       'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text)'
     ]);
@@ -454,7 +456,8 @@ describe('安装、核对与重装', () => {
         DROP TRIGGER admin_members_events ON rx_team.members;
         CREATE OR REPLACE FUNCTION public.rx_caller_grants() RETURNS TABLE (scope text, permissions text[]) LANGUAGE sql STABLE
           SECURITY DEFINER AS $$ SELECT 'public'::text, ARRAY['read']::text[] $$;
-        CREATE OR REPLACE FUNCTION admin_private.host_owned_team(p_team_id text) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';`);
+        CREATE OR REPLACE FUNCTION admin_private.host_owned_team(p_team_id text) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';
+        CREATE OR REPLACE FUNCTION admin_private.invitation_preview_admitted(p_team_id text) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';`);
       await client.query(platformPreviewSql());
       const deviations = await verifyInstallSet(client, { mode: 'host' });
       for (const expected of [
@@ -464,6 +467,8 @@ describe('安装、核对与重装', () => {
         'rx_caller_grants() is not the product migration version',
         // 宿主自己重放了团队 SQL 03 而没有再装一次：平台的预览又没有准入了
         'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text) is not the product migration version',
+        // 预览一字没改，它问的准入换成恒真就谁都放行
+        'admin_private.invitation_preview_admitted(p_team_id text) is missing or not the product migration version',
         // 五个守卫一字没改，它们依靠的函数换成恒真就全部关掉
         'function admin_private.host_owned_team(text), which the member guards rely on, differs from the install baseline'
       ])
@@ -668,6 +673,41 @@ describe('在宿主的库上用起来', () => {
       expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
     } finally {
       await host.query(current);
+    }
+  });
+});
+
+describe('宿主删掉再建准入函数', () => {
+  it('新建的函数默认人人能执行：重装收回 PUBLIC 的执行权、照常装完，宿主的判断与它另外授出的执行权都留着', async () => {
+    const signature = 'admin_private.host_admits_caller()';
+    const current = await definitionOf(signature);
+    const executable = async () =>
+      (
+        await host.query<{ role: string }>(
+          `SELECT role FROM unnest(ARRAY['anon', 'authenticated']) AS role WHERE has_function_privilege(role, $1, 'EXECUTE')`,
+          [signature]
+        )
+      ).rows.map(row => row.role);
+    const recreate = () =>
+      host.query(`
+        DROP FUNCTION ${signature};
+        CREATE FUNCTION ${signature} RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS
+          $$ SELECT EXISTS (SELECT 1 FROM rx_team.members m WHERE m.user_id = auth.uid()::text AND m.active) $$`);
+    try {
+      await recreate();
+      const own = await definitionOf(signature);
+      expect(await executable()).toEqual(['anon', 'authenticated']);
+      await install();
+      expect(await executable()).toEqual([]);
+      expect(await definitionOf(signature)).toBe(own);
+      expect(await as(admin, 'SELECT team_id FROM public.admin_workspaces')).toHaveLength(1);
+      expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
+      // 宿主自己的策略也调用它时会另外授给登录账号：安装不收回
+      await host.query(`${current}; GRANT EXECUTE ON FUNCTION ${signature} TO authenticated`);
+      await install();
+      expect(await executable()).toEqual(['authenticated']);
+    } finally {
+      await host.query(`${current}; REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC, anon, authenticated`);
     }
   });
 });
