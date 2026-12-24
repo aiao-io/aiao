@@ -273,8 +273,11 @@ export class BranchManagement implements BranchesSource {
   async remove(row: BranchRow): Promise<void> {
     const controller = this.#controller;
     demand(!row.current, 'state', '这是当前所在的分支：先切到别的分支');
+    // 副本已由更新的应用打开过时不丢未推送的修改（ADMIN-US-292 AC#8）：在云端删掉之前就拒绝
+    const local = this.#entry(row.id);
+    if (local && (local.unpushed > 0 || local.uploads.length)) controller.assertCopyCurrent();
     if (row.registered) await controller.run({ type: 'delete_task', taskId: row.id, expectedRevision: row.revision });
-    if (this.#entry(row.id)) await controller.tasks.removeLocal(this.#context(row.id));
+    await this.#removeCopy(row.id);
     controller.changed();
   }
 
@@ -429,7 +432,7 @@ export class BranchManagement implements BranchesSource {
 
   /**
    * 「分支已在另一台设备删除」条目上的动作（AC#16）：另存为新分支（先停到这条分支上，再走现有的另存）；放弃修改（是当前分支时先放弃
-   * 未推送的修改、回到主干，再清掉本机副本）。
+   * 未推送的修改、回到主干，再清掉本机副本）。副本已由更新的应用打开过时两样都拒绝（ADMIN-US-292 AC#8）。
    *
    * @param branchId - 已删除的分支
    * @param action - `fork` 或 `discard`
@@ -446,12 +449,29 @@ export class BranchManagement implements BranchesSource {
       return;
     }
     if (action !== attentionActions.discard.id) throw new CollaborationError('invalid', '不支持的操作');
+    controller.assertCopyCurrent();
     if (open) {
       await controller.discardUnpushed();
       await controller.switchBranch(null);
     }
     await controller.tasks.removeLocal(this.#context(branchId));
     controller.changed();
+  }
+
+  /**
+   * 删除之后清掉本机副本。失效通知触发的 {@link BranchManagement.sweep} 或另一个标签页可能先清了，或正在清：占着时等那一段结束再看，
+   * 已不在就不用再删，不把已经成功的删除报成失败。
+   */
+  async #removeCopy(branchId: string): Promise<void> {
+    const { tasks } = this.#controller;
+    if (!this.#entry(branchId)) return;
+    try {
+      await tasks.removeLocal(this.#context(branchId));
+    } catch (error) {
+      if (!(error instanceof CollaborationError) || error.code !== 'running') throw error;
+      await tasks.waitTurn();
+      if (this.#entry(branchId)) await tasks.removeLocal(this.#context(branchId));
+    }
   }
 
   /** 当前所在的命名分支；停在主干位置（含还没起名的工作分支）时为 null。 */

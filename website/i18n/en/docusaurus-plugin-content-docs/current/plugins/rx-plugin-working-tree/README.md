@@ -1,8 +1,8 @@
 # @aiao/rx-plugin-working-tree
 
-`@aiao/rx-plugin-working-tree` adds **a local working tree and commit history** to `@aiao/rx`: "uncommitted changes" and "commit history" become first-class concepts in the database — user edits land in the working tree instead of directly mutating the main data; `status()` / `diff()` view the summary and per-unit changes; `commit()` turns them into one snapshot; `discard()` resets everything; `listCommits()` reads the current branch's commit history; `restore()` moves a historical version's content back into the working tree.
+`@aiao/rx-plugin-working-tree` adds **a local working tree and commit history** to `@aiao/rx`: "uncommitted changes" and "commit history" become first-class concepts in the database — user edits land in the working tree instead of directly mutating the main data; `status()` / `diff()` view the summary and per-unit changes; `commit()` turns them into one snapshot; `discard()` resets the working tree and the business tables to HEAD together; `listCommits()` reads the current branch's commit history; `restore()` brings the business tables back to the data of a historical version and records the difference as uncommitted changes.
 
-A database without this package installed costs **zero** — the twelve system tables, write capture, and commit graph encoding all ship with the package; core keeps only the mount/unmount ports and two handoff gates.
+A database without this package installed costs **zero** — the thirteen system tables, write capture, and commit graph encoding all ship with the package; core keeps only the mount/unmount ports and two handoff gates.
 
 ## Capabilities
 
@@ -12,14 +12,16 @@ A database without this package installed costs **zero** — the twelve system t
 | `status()`                 | Uncommitted summary of the current branch: entry count, the three captured revisions, origin breakdown                                                                                                                                                                                                           |
 | `diff()`                   | Per-unit uncommitted changes; `entity` / `transaction` granularity, with a paging cursor                                                                                                                                                                                                                         |
 | `commit()`                 | Commit **all** uncommitted units in the working tree as one snapshot; a CAS failure returns instead of throwing                                                                                                                                                                                                  |
-| `discard()`                | Reset the whole working tree back to HEAD                                                                                                                                                                                                                                                                        |
+| `discard()`                | Reset the whole working tree back to HEAD, and the business tables with it, row by row (see [Discard and restore write back to business tables](#discard-and-restore-write-back-to-business-tables))                                                                                                             |
 | `listCommits()`            | The commit history reachable from HEAD along the parent chain on the current branch                                                                                                                                                                                                                              |
-| `restore()`                | Write the content of a reachable historical commit back into the working tree as **new uncommitted changes**; does not move HEAD, does not delete history                                                                                                                                                        |
+| `restore()`                | Bring the business tables back to the data of a reachable historical commit and write the difference from HEAD into the working tree as **new uncommitted changes**; does not move HEAD, does not delete history                                                                                                 |
 | `restoreSession()`         | The current branch's unfinished restore session                                                                                                                                                                                                                                                                  |
 | `commits$`                 | Emits `{ commitId, branchId }` once whenever `commit()` **actually wrote a new commit**, for recording/replay and other subscribers to correlate commits                                                                                                                                                         |
 | `switchBranch()`           | Switching branches can require "the current branch must be clean" and "the activation generation must match"; lives on `@aiao/rx-plugin-history`'s `db.versionManager`                                                                                                                                           |
 | `checkouts`                | Read-only checkouts: without switching branches or touching the working tree, open the complete data of another branch or a reachable commit on the current branch read-only (see [Read-only checkouts](#read-only-checkouts))                                                                                   |
 | `createBranchFromCommit()` | Create a branch from a commit in the history of the current branch (or of the branch named by `sourceBranchId`): HEAD is that commit, the working tree is empty, no switch; `checkBranchFromCommit()` asks first whether it can be created (see [Create a branch from a commit](#create-a-branch-from-a-commit)) |
+| `importCommits()`          | Write a series of commits sent by the server into the current branch as they are, and fast-forward the branch head to the last one; supports merge commits with several parents (see [Import and export remote commits](#import-and-export-remote-commits))                                                      |
+| `exportCommits()`          | List the commits after a given commit on the current branch as the same exchange records the import takes, for uploading                                                                                                                                                                                         |
 
 ## Six things to know first
 
@@ -45,14 +47,15 @@ These two layers **cannot be merged into one**: merging would invert query seman
 
 That is also why this package's public names carry **no `Workspace*` prefix** — that prefix already belongs to the draft cache, and a same-prefix-different-meaning is easier to be fooled by than an identical name.
 
-### 3. `restore()` is "move old content into the working tree", not checkout
+### 3. `restore()` is "bring old data back to the business tables and record the difference in the working tree", not checkout
 
-`restore()` reads a historical commit and writes its content back into the current working tree as **new uncommitted changes**. Afterwards:
+`restore()` reads a historical commit, brings the business tables back to the data as of the moment that commit finished, and writes the difference from HEAD into the current working tree as **new uncommitted changes**. Afterwards:
 
+- Lists and forms already read the data of that commit;
 - **Not one byte** of `HEAD` moved;
 - **Not one entry** of history was deleted;
 - The working tree is **dirty**, dirty on ordinary entries, same table and shape as hand-written changes;
-- The next step is `commit()` (turn this restore into a new commit) or `discard()` (pretend it never happened).
+- The next step is `commit()` (turn this restore into a new commit; the data of the new HEAD is exactly that data) or `discard()` (the business tables go back to HEAD, as if the restore never happened).
 
 **There is no detached HEAD and no `checkout()`**: `listCommits()` returns **data, not switchable positions**. To just look at another branch or a historical commit, use [read-only checkouts](#read-only-checkouts): they materialize the target's data into a read-only snapshot, and neither HEAD nor the working tree moves.
 
@@ -219,6 +222,36 @@ Returns `WorkingTreeStatus`:
 
 All three revision fields are indispensable: they are exactly the three revisions that `commit()` / `discard()` require the caller to capture. Missing one, the caller can never construct a commit that cannot hit `CommitConflict`.
 
+### `status$`: a status stream that follows writes
+
+`status()` is a one-time read. To keep "N changes not pushed" up to date with every write, subscribe to `status$` (US-330):
+
+```typescript
+const subscription = db.workingTree.status$.subscribe(status => {
+  console.log(status.entryCount, status.byEntity); // byEntity: uncommitted entries per entity
+});
+```
+
+- It emits once on subscribe. After that it re-reads after every entity write in this database (saves, undo, branch switches, imports, and writes that the gateway forwards from **other tabs on the same database**) and after `commit()` / `discard()` / `restore()` / `importCommits()` / `enable()` called through this entry point. It emits only when the content changed. Several triggers in the same turn are combined into one read.
+- It emits a `WorkingTreeLiveStatus`: every field of `status()` plus `byEntity`. The number of uncommitted entries equals `status().entryCount` at the same moment.
+- A `commit()` in another tab writes no change log and the gateway does not forward it. This tab catches up on the next write or command.
+- On a database without the capability enabled, the stream ends with `WorkingTreeCapabilityDisabledError`. A failed read ends the stream as well. Subscribe again to retry.
+- When two connections open the same IndexedDB database, the timing test asserts that a save on one side reaches the other side as a new status within 2 seconds (`packages/rx-adapter-wa-sqlite/src/__tests__/working-tree-status-cross-connection.spec.ts`).
+
+### `branchSummary(baseBranchId)`: a summary of all branches
+
+Reads the head and the number of uncommitted entries of every local branch in one call, plus how many commits each branch is ahead of and behind `baseBranchId` (US-330):
+
+```typescript
+const { branches } = await db.workingTree.branchSummary('main');
+for (const branch of branches)
+  console.log(branch.branchId, branch.headCommitId, branch.entryCount, branch.ahead, branch.behind);
+```
+
+- The branch table has no separate name column, so `branchId` is the name. `entryCount` equals `status().entryCount` after switching to that branch.
+- Ahead and behind only compare local branches. Comparing with the remote is up to your own protocol.
+- Cost: one full read each of the branches, the branch heads and the working tree states. Ahead and behind are computed like git's `paint_down_to_common`, painting down from both heads. The number of commits read is about the number of commits after each branch forked from the base, and does not grow with the length of the shared history. This assumes that a parent commit is not created later than its child. When the clock is set back, a shared commit may be counted as ahead or behind (the same limit git has without generation numbers in its commit graph).
+
 ### `diff(options?)`
 
 There is exactly one diff axis: `HEAD ↔ working tree`. There is no `from` / `to` / `ref` argument and no `branchId`.
@@ -315,6 +348,8 @@ if (result.ok) {
 }
 ```
 
+After a discard, the business tables equal HEAD row by row: created rows are deleted, changed rows are changed back, and deleted rows are inserted again (many-to-many junction tables and encrypted fields included). The write-back runs in the **same transaction** as deleting the entries and advancing the revision. If any step fails, everything rolls back, and the business tables, the working tree and the revision all stay as they were before the discard. When the working tree is already clean, the call is a real no-op: it issues no write statement and the revision does not grow. For the details and limits of the write-back, see [Discard and restore write back to business tables](#discard-and-restore-write-back-to-business-tables).
+
 ### `listCommits(options?)`
 
 The commit history reachable from HEAD along the complete parent chain on the current branch. Like `status()` / `diff()`, it takes no `branchId`.
@@ -328,9 +363,11 @@ const page = await db.workingTree.listCommits({
 });
 ```
 
-Returns `CommitLogPage`: `branchId` (always the active branch at read time), `headCommitId` (`null` when nothing has ever been committed), `entries` (newest first). A database with no commits yet is one page with an empty `entries` — that is a **meaningful emptiness**, not an error.
+Returns `CommitLogPage`: `branchId` (always the active branch at read time), `headCommitId` (`null` when nothing has ever been committed), `entries` (**children before parents**: newest first on a linear history), and `shallow` (whether the page is cut at a [shallow boundary](#shallow-import-load-only-recent-history-first)). A database with no commits yet is one page with an empty `entries` — that is a **meaningful emptiness**, not an error.
 
-`CommitLogEntry` is a subset of the `Commit` entity's columns: `commitId`, `parentIds`, `firstParentId` (`null` for the root), `kind` (`'normal' | 'baseline' | 'branch_baseline'`; the latter two are system root nodes, not user commits), `message`, `authorId`, `createdAt`, `changeSetCount`. `operationId` and `contentFingerprint` are deliberately kept off the public surface — the entity is a storage detail, and history immutability does not rely on verbal promises.
+`CommitLogEntry` is a subset of the `Commit` entity's columns: `commitId`, `parentIds`, `firstParentId` (`null` for the root), `kind` (`'normal' | 'merge' | 'baseline' | 'branch_baseline'`; `merge` is an imported merge commit, the last two are system root nodes, not user commits), `message`, `authorId`, `createdAt`, `changeSetCount`. `operationId` and `contentFingerprint` are deliberately kept out of the history list — the entity is a storage detail, and history immutability does not rely on verbal promises. To exchange commits, use the exchange records with fingerprints from the [export](#import-and-export-remote-commits).
+
+With merge commits, the order is the discovery order of walking back from HEAD level by level (first parent first), corrected into a topological order: a commit is listed only after all of its reachable children, so no ancestor ever comes before its descendants. On a history without merges this is exactly newest first. Once a merge has been seen, `limit` walks the whole reachable graph before cutting. A linear history still stops as soon as `limit` commits are collected.
 
 > History ≠ the whole `rx_commit` table: commits lost to CAS failures and nodes left behind by deleted branches still have their rows, but no ref points to them.
 
@@ -342,7 +379,7 @@ Emits one `WorkingTreeCommitEvent` (`{ commitId, branchId }`) synchronously when
 db.workingTree.commits$.subscribe(({ commitId, branchId }) => console.log(branchId, commitId));
 ```
 
-- **Does not emit**: `ok: false` (credential conflict / CAS failure), thrown errors, an idempotent replay with the same `operationId` (which also returns `ok: true`), `enable()`'s baseline, `restore()` / `discard()`. Judging only by the return value would count idempotent replays twice.
+- **Does not emit**: `ok: false` (credential conflict / CAS failure), thrown errors, an idempotent replay with the same `operationId` (which also returns `ok: true`), `enable()`'s baseline, `restore()` / `discard()`, commits brought in by `importCommits()` (they come from the server, and upload logic receiving them again would be an echo). Judging only by the return value would count idempotent replays twice.
 - The payload only has these two correlation keys; read the landed truth with `commitId` through `listCommits()` for message, author, etc.
 - A subscriber that throws does not affect `commit()`'s return value or other subscribers.
 - Not gated by the capability gate: you can subscribe on a database without commit capability enabled; it just never emits. The stream never `error`s and never `complete`s.
@@ -353,13 +390,13 @@ db.workingTree.commits$.subscribe(({ commitId, branchId }) => console.log(branch
 
 ### `restore(target, options)`
 
-Write the content of a reachable historical commit back into the current working tree as **new uncommitted changes**. **Exactly two required positional parameters**, shaped like `commit()` — if `options` were optional, "read the revisions internally when omitted" would become a legal usage, and internally-read values always equal the current values, so the CAS would always hit.
+Bring the business tables back to the data of a reachable historical commit, and write the difference from HEAD into the current working tree as **new uncommitted changes**. **Exactly two required positional parameters**, shaped like `commit()` — if `options` were optional, "read the revisions internally when omitted" would become a legal usage, and internally-read values always equal the current values, so the CAS would always hit.
 
 ```typescript
 const status = await db.workingTree.status();
 
 const result = await db.workingTree.restore(
-  { commitId: 'commit-abc' }, // default entities = all units of the whole commit
+  { commitId: 'commit-abc' }, // no entities = every row that differs from HEAD
   {
     expectedBranch: {
       branchId: status.branchId,
@@ -371,21 +408,41 @@ const result = await db.workingTree.restore(
 );
 ```
 
-`target.entities` can name a subset of units (all three segments `{ namespace, entity, entityId }`). This does not conflict with "`commit()` cannot pick a subset" — the directions are exactly opposite: what is picked here is **what to write into the working tree**; after writing, they are part of the whole working tree like hand-written changes, and the next `commit()` commits everything as usual.
+After a restore, the business tables hold the data of the target commit, and the difference from HEAD is recorded as ordinary entries: a row the target has and HEAD does not is an insert, the reverse is a delete, and a row that both have with different values is an update (it carries only the fields whose values differ). The write-back to the business tables, the entries and the session are stored in the **same transaction**, and a failure on the way rolls everything back. When the full difference is empty (the target is HEAD, or rows were changed and changed back between the two commits), the call is a no-op: no session, no revision bump, and not one row written to the business tables.
+
+`target.entities` can name only some of the rows (all three segments `{ namespace, entity, entityId }`): only these rows return to the target's data, and all other rows stay at HEAD. This does not conflict with "`commit()` cannot pick a subset". The direction is the opposite: here you pick **which rows to restore**. Once written, they are part of the whole working tree like hand-written changes, and the next `commit()` commits everything as usual.
 
 Returns `WorkingTreeRestoreResult`, the discriminator is `ok`:
 
-| Exit                                       | Meaning                                                                                                                                                                                |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ok: true`                                 | `restoredCount` (entries written into the working tree), `sessionId`, `workingTreeRevision`; `restoredCount: 0` is a no-op that wrote nothing                                          |
-| `ok: false, reason: 'conflict'`            | One of the three captured revisions mismatched; carries `conflict`, same shape as `commit()`                                                                                           |
-| `ok: false, reason: 'dirty_working_tree'`  | The working tree is not clean — `commit()` or `discard()` first                                                                                                                        |
-| `ok: false, reason: 'incompatible_schema'` | An entity this client does not recognize is on the replay path; carries `incompatible` (first incompatible node, replay direction, entity and version manifest, **no patch contents**) |
-| `ok: false, reason: 'unreachable_target'`  | The target commit is unreachable from the current HEAD                                                                                                                                 |
+| Exit                                       | Meaning                                                                                                                                                                                         |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ok: true`                                 | `restoredCount` (entries written into the working tree, that is, the number of business table rows that differ from HEAD), `sessionId`, `workingTreeRevision`; `0` is a no-op                   |
+| `ok: false, reason: 'conflict'`            | One of the three captured revisions mismatched; carries `conflict`, same shape as `commit()`                                                                                                    |
+| `ok: false, reason: 'dirty_working_tree'`  | The working tree is not clean — `commit()` or `discard()` first                                                                                                                                 |
+| `ok: false, reason: 'incompatible_schema'` | An entity this client does not recognize is on the replay path; carries `incompatible` (first incompatible node, replay direction, entity and version manifest, **no patch contents**)          |
+| `ok: false, reason: 'unreachable_target'`  | The target commit is unreachable from the current HEAD                                                                                                                                          |
+| `ok: false, reason: 'side_branch_target'`  | The target commit is only on a side branch brought in by a merge commit: it is in the history, but the data of this branch cannot be rolled back to it along the first-parent chain (see below) |
 
-All four rejection causes go through a **return value**, not an exception: they are everyday paths a user hits by casually clicking the wrong history entry, not "the database is broken". On rejection, the persisted state is **byte-for-byte unchanged**.
+On a branch whose history was imported shallowly there is one more cause, `beyond_shallow_boundary` (see [Shallow import](#shallow-import-load-only-recent-history-first)).
 
-The compatibility precheck runs **before any persistent write** and covers **every** node on the entire replay path — not just the target node: what actually gets read and applied is the inverse patch of every node between HEAD and the target, and if any node in between references an entity this client does not recognize, the materialized result is already wrong even if the target node itself is clean.
+Every rejection goes through a **return value**, not an exception: these are everyday paths a user hits by casually clicking the wrong history entry, not "the database is broken". On rejection, the persisted state is **byte-for-byte unchanged**.
+
+The compatibility precheck runs **before any persistent write** and covers **every** node on the entire replay path — not just the target node: what actually gets read and applied is the inverse patch of every node between HEAD and the target, and if any node in between references an entity this client does not recognize, the materialized result is already wrong even if the target node itself is clean. The target node's own units are not read, so they are not part of the precheck.
+
+**The replay path only follows the first-parent chain.** The ChangeSet of every commit is the delta against its **first parent** (merge commits included), so the business tables at HEAD equal "root + every ChangeSet on the first-parent chain", and going back to the target means undoing along that chain. A side branch brought in by a merge commit never landed on the business tables of this branch directly. Its effect is already folded into the delta of the merge commit, and undoing it would undo it twice. A target on a side branch is therefore rejected separately as `side_branch_target`. To get that data: when the commit has a fork point (it was committed on some branch of this database), create a branch from it with `createBranchFromCommit()`. A commit that was imported and stored only as a side branch has no fork point, and the server has to handle it. The commit view of read-only checkouts follows the same rule (the `reason` of `WorktreeUnavailableError` has the same name).
+
+### Discard and restore write back to business tables
+
+`discard()` and `restore()` both change the working tree first (delete the entries / write the difference entries), then bring the business tables to "HEAD + entries" in the same transaction. This step is a registered trusted write (#13 / #14 in the epic-006 registry of trusted call sites). Four things to know:
+
+- **The write-back enters the change log.** It is an ordinary write on the current branch. Switching branches undoes and replays by the change log, so if you switch away after a discard or restore and switch back, you still read the data after the write-back. The sync plugin pushes it to the remote. It is one step on the undo stack: undoing a discard brings the drafts back, and the changes brought back enter the working tree again. Like any new write, it also clears the redo stack.
+- **The write-back itself does not enter the working tree.** The command writes the entries itself and the write-back is not captured again, so `entryCount` and the revision only follow the command.
+- **Entries from remote sync are reverted too.** The working tree makes no exception by origin (changes with `origin = 'remote_sync'` are discarded as well). The revert is also pushed to the remote, which overwrites that remote change with the local HEAD value. If you do not want this, `commit()` before you discard.
+- **Bookkeeping fields are not written back.** `remoteId` and the audit times (`createdAt` / `updatedAt`) are not under version control. Rows that are changed back keep their current values, and `updatedAt` becomes the moment of the write-back. `createdBy` / `updatedBy` are read-only columns that an UPDATE cannot write back (the same holds for undo and branch switching). Rows that are inserted again are taken from HEAD as a whole.
+
+Writable checkouts take the same path: the write-back lands in that set of shadow tables and is recorded under the branch it holds. No table of the main checkout is touched.
+
+> In 0.0.28 and earlier, `discard()` only cleared the working tree and the business tables kept their values, and `restore()` only wrote entries and left the business tables alone. For the upgrade, see the [migration guide for discard and restore](../../migration/working-tree-discard-restore.md).
 
 ### `restoreSession()`
 
@@ -462,7 +519,7 @@ Create a branch from a commit in the current branch's history (US-314 phase A), 
 ```typescript
 const check = await db.workingTree.checkBranchFromCommit(commitId);
 if (!check.ok) {
-  // check.reason: 'unreachable_target' | 'fork_point_unknown' | 'history_rewritten'
+  // check.reason: 'unreachable_target' | 'beyond_shallow_boundary' | 'fork_point_unknown' | 'history_rewritten'
 }
 
 const result = await db.workingTree.createBranchFromCommit('fix/login', commitId);
@@ -471,7 +528,7 @@ if (result.ok) {
 }
 ```
 
-`checkBranchFromCommit()` writes nothing and lets the UI ask once before asking for a name; the database may have changed between the two calls, so `createBranchFromCommit()` re-judges. All three rejection causes go through the **return value**:
+`checkBranchFromCommit()` writes nothing and lets the UI ask once before asking for a name; the database may have changed between the two calls, so `createBranchFromCommit()` re-judges. Rejections go through the **return value**:
 
 | `reason`             | Meaning                                                                                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -479,9 +536,11 @@ if (result.ok) {
 | `fork_point_unknown` | The commit has no recorded fork point: commits from before the fork point table existed, or the baseline written when a metadata-only branch first materialized                |
 | `history_rewritten`  | There has been an undo or redo after the commit, changing the change log segment the new branch would inherit; switching to it would no longer read the data as of that commit |
 
+On a branch whose history was imported shallowly there is one more cause, `beyond_shallow_boundary`, with the same name and meaning as in `restore()` (see [Shallow import](#shallow-import-load-only-recent-history-first)).
+
 When the capability is not enabled, the commit graph is corrupted, the branch id is unavailable, or a branch with that name already exists locally / remotely, it **throws** — same wording as `createBranch()`.
 
-**Branching from a commit on an inactive branch**: `options.sourceBranchId` names the branch reachability is judged against (default: the active branch). The commit must be reachable from that branch's HEAD along all parent chains, and the corruption guard and shallow boundary are judged on it too; a missing source branch throws. After a pull imports remote commits into the inactive trunk mirror with `importCommitsToBranch()`, a working branch can be created from its new head without switching there first (US-332):
+**Branching from a commit on an inactive branch**: `options.sourceBranchId` names the branch reachability is judged against (default: the active branch). The commit must be reachable from that branch's HEAD along all parent chains, and the corruption guard and shallow boundary are judged on it too; a missing source branch throws. After a pull imports remote commits into the inactive main-line mirror (see [import into an inactive branch](#importcommitstobranchbranchid-commits-options-import-into-an-inactive-branch)), a working branch can be created from its new head without switching there first (US-332):
 
 ```typescript
 const created = await db.workingTree.createBranchFromCommit('work-2', landedHead, { sourceBranchId: 'main' });
@@ -492,6 +551,291 @@ The fork point is recorded in the same transaction as the commit (`rx_commit_for
 
 - **Writes that do not enter the change log come along**: pulls after the commit, and expiry cleanup writing business tables with triggers off, are not undone by the switch, so the new branch carries them too.
 - **Undoing changes before the fork point on the parent branch afterwards** changes the new branch's data along with it, just like any child branch.
+
+## Import and export remote commits
+
+Write the commits sent by the server into a local branch **as they are**: commit id, parent chain, kind, author, message, time and content fingerprint do not change, and the branch head fast-forwards to the last imported commit. The next local `commit()` continues with that commit as its parent (US-319). The export side hands out the same kind of record: one device exports, and once the server has accepted the commits, another device imports them unchanged. The push protocol, the server and the authoritative decision are not part of this plugin. The platform implementation on Supabase is "remote exchange of the commit graph" in [`@aiao/rx-plugin-team`](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md) (US-321: uploads go through a command entry point that does a compare-and-swap on the expected head and checks the parent chain, the author and the content fingerprint; downloads are paged, parents before children, and go straight into `importCommits()` of this section). If you write your own server, you do not have to rewrite the checks and the fingerprint computation, see "Server side: the `./exchange` subpath" below.
+
+### `importCommits(commits, options)`
+
+```typescript
+const status = await db.workingTree.status();
+const result = await db.workingTree.importCommits(batchFromServer, {
+  expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
+  expectedHeadRevision: status.headRevision,
+  expectedWorkingTreeRevision: status.workingTreeRevision
+});
+if (!result.ok) console.warn(result.reason);
+```
+
+Signature: `importCommits(commits: readonly CommitExchangeRecord[], options: CommitImportOptions): Promise<CommitImportResult>`. `CommitImportOptions` is the three captured revisions, the same set as for `discard()` / `restore()`. The compare-and-swap on HEAD uses `expectedHeadRevision`.
+
+**Shape of the batch** (anything else is `invalid_batch`):
+
+- **Topological order**: each parent of a commit is either already in this database or earlier in the batch.
+- **The last commit is the new head**, and every other commit is an ancestor of it (along all parent chains).
+- **All parents must be present**: when the second parent of a merge commit (the head of the task branch that was merged) is not stored locally, it must come earlier in the same batch. If it is missing, the whole batch is rejected (`missing_parent`). "Shallow" parents are not accepted: the corruption guard treats a reachable parent chain that points at an unreadable commit as corruption, so accepting a shallow parent would write that corruption yourself.
+- Each record follows its kind: `normal` has at most one parent, needs an author and a message, and has at least one unit; `merge` has two or more distinct parents, needs an author and a message, and may have no units (a merge that only records ancestry); `baseline` / `branch_baseline` have no parents, no author and no units.
+
+**How the fast-forward is decided**: walk back from the new head along the **first-parent chain**.
+
+1. The walk reaches the current head: the commits after the current head are applied to the business tables in order, and the branch head fast-forwards to the new head.
+2. The walk reaches the root without meeting the current head: accepted only when the current branch is an **empty branch**. That means HEAD is empty (no root yet) or is a system root node (the baseline written when enabling, or the branch baseline written when creating a branch), and the version-controlled business tables of this branch have no rows at all. This is what the first import on a second device looks like: the chain starts from the server's root, and the local baseline is replaced. The root of the chain stands for the empty state, so **the first device must enable the capability on an empty database** (`enableIfEmpty()`). Otherwise the existing data under its baseline is in no commit, and other devices do not get it after an import.
+3. Neither: if the new head is already in the history of the current branch (the same batch imported again, or local commits made after an import), the call succeeds and does nothing. Otherwise it is `not_fast_forward`.
+
+**The fast-forward only follows the first-parent chain**: when the current head is an ancestor of the new head only through a **non-first parent**, the result is also `not_fast_forward`. The server has to create the merge commit with this device's current head as the first parent, and its ChangeSet is the delta of the merge result against that first parent (the same as `git diff M^1 M`). When two devices commit concurrently and the server combines them into one merge commit, only the device whose head is on the first-parent side can fast-forward directly. The other device can converge as well without rewriting history: create another branch from the fork point of the two lines with `createBranchFromCommit(newBranchId, forkCommitId)`, `switchBranch()` to it, and import the same batch again (the fork point is on the first-parent chain of the merge commit). Then keep working on the new branch. The conformance suite has a case for this recovery path.
+
+**Pre-image check**: before anything is applied to the business tables, every unit to apply is walked through in memory in first-parent order, and the row as it was before that unit is checked. For `insert` the row must not exist. For `update` / `delete` the row must exist, and every compared column covered by `inversePatch` must equal its value at the moment the unit is applied. "At the moment the unit is applied" means the business tables before the import plus all units earlier in the batch, so the pre-image of a later commit is compared with the row after the earlier commit was applied. If any unit does not match, the whole batch is `precondition_mismatch` and nothing is written. When the server computed the delta from data that differs from this device, applying it would raise no error (an UPDATE / DELETE that matches nothing is silent, and an UPDATE on an old value produces a combination nobody has ever seen), and the two devices would silently diverge from then on. The compared columns are the tracked business columns. The following are not compared:
+
+- bookkeeping fields (`remoteId` / `createdAt` / `updatedAt`) and derived index columns registered by plugins, the same rule by which the capture layer treats them as untracked;
+- readonly columns (`createdBy` / `updatedBy` and columns declared read-only): an applied UPDATE does not write them, so they do not converge with the remote on the importing device anyway;
+- encrypted columns: the envelope contains a random number and is encrypted again when applied, so it is never equal byte by byte; comparing plaintext needs decryption, and an envelope from another device cannot be decrypted here (such an import throws while applying and rolls back as a whole).
+
+Unknown columns count as a mismatch. Business rows are brought to the same scale as the units by column type before comparing: booleans accept `0` / `1`, times are compared in milliseconds, `bigint` as decimal text, bytes as hex, and JSON columns by deep comparison after parsing. When the server builds a merge commit, `inversePatch` must hold the values of the first parent's data.
+
+**Merge commits** are stored with `kind: 'merge'`. The new commits on the first-parent chain (merge commits included) apply their ChangeSets to the business tables in order. Commits on side branches are only stored as history nodes and do not touch the business tables.
+
+**Idempotency**: identity is decided only by id and content fingerprint. A commit that is already stored with the same fingerprint is skipped (the local time is kept, history is not rewritten). A stored commit with a different fingerprint is `commit_id_conflict`. The time is not part of the fingerprint, and not part of this decision either. Whether a stored commit has landed on the business tables of **this branch** is decided by reachability: when a commit made on another branch is fast-forwarded into the main line by the server, its ChangeSet is still applied on this branch.
+
+Returns `CommitImportResult`. Every rejection is a **return value**, and the persisted state is byte-for-byte unchanged:
+
+| Exit                                         | Meaning                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ok: true`                                   | `headCommitId`, `headRevision` (plus one when a fast-forward happened), `importedCount` (new nodes written), `appliedCount` (commits applied to the business tables); both counts at `0` mean a no-op                                                                                                          |
+| `ok: false, reason: 'conflict'`              | One of the three captured revisions mismatched, or the CAS on HEAD failed; carries `conflict`                                                                                                                                                                                                                  |
+| `ok: false, reason: 'not_main_checkout'`     | Mounted on a writable checkout; only the main checkout syncs                                                                                                                                                                                                                                                   |
+| `ok: false, reason: 'dirty_working_tree'`    | The working tree has uncommitted entries or an unfinished restore session: `commit()` or `discard()` first                                                                                                                                                                                                     |
+| `ok: false, reason: 'invalid_batch'`         | The batch has the wrong shape; carries `problem` (`empty_batch` / `invalid_commit_id` / `duplicate_commit` / `invalid_kind` / `invalid_parents` / `invalid_message` / `invalid_author` / `invalid_created_at` / `invalid_units` / `invalid_unit` / `not_topological` / `unreachable_from_head`) and `commitId` |
+| `ok: false, reason: 'unsupported_entity'`    | Carries `problem`: `unregistered` (this client has not registered the entity), `untracked` (not under version control) or `synced` (pushed by the general sync, see below); also carries `commitId` / `namespace` / `entity`                                                                                   |
+| `ok: false, reason: 'fingerprint_mismatch'`  | The fingerprint computed from the content of a commit differs from the one it declares; carries `commitId`                                                                                                                                                                                                     |
+| `ok: false, reason: 'commit_id_conflict'`    | This database already has a commit with the same id and different content; carries `commitId`                                                                                                                                                                                                                  |
+| `ok: false, reason: 'missing_parent'`        | A parent of a commit is neither in this database nor earlier in the batch; carries `commitId` / `parentId`                                                                                                                                                                                                     |
+| `ok: false, reason: 'not_fast_forward'`      | The current head is not on the first-parent chain of the new head, and the current branch is not an empty branch; carries the `headCommitId` at that moment                                                                                                                                                    |
+| `ok: false, reason: 'precondition_mismatch'` | The row before a unit to apply does not match the local business row (see "Pre-image check" above); carries `commitId` / `unitId` / `namespace` / `entity` / `entityId` / `operation`, no field values                                                                                                         |
+
+These **throw** instead of returning: the capability is not enabled, the commit graph is corrupted, an encrypted column contains plaintext (`CommitEncryptedAtRestError`, the same gate as for local commits), a patch has a value that cannot be stored in a JSON column, and a failure while applying to the business tables (a storage constraint, an encrypted envelope that cannot be opened). The last kind rolls back in the same transaction and leaves not one byte behind.
+
+**The write to the business tables** is a registered trusted write (#15 in the epic-006 registry of trusted call sites, through the projection rewrite). Three things to know:
+
+- **Imported changes do not enter the working tree**: it is clean before and after. The imported commits are commits already.
+- **It writes with triggers on and enters the change log**: switching branches undoes and replays by the log, so if you switch away after an import and switch back, you still read the imported data. Branch comparison, merge preview and branches created from an imported commit read the log as well. The whole import is one step on the undo stack. Undoing it takes the business tables back to before the import, and the reverted changes become uncommitted entries against the new HEAD.
+- **Import and the general entity sync cannot be used on the same entities**: to the sync plugin, these change log rows are local changes waiting to be pushed, and they would be pushed back as local edits. The import therefore refuses to write any entity that is pushed through the changelog (sync type `full` / `filter`, reported as `unsupported_entity` / `synced`). Configure entities that are exchanged by import as not synced (`SyncType.None`).
+
+Two more limits:
+
+- **Encrypted columns**: an envelope is bound to the keyring identity (kid) of the database that wrote it, and the same key has two different kids in two databases. Another device cannot open the envelope on import, so applying to the business tables throws and everything rolls back. Exchanging encrypted columns between devices needs a shared keyring first, which is outside the scope of this plugin.
+- **Across backends**: units are in the stored form of the device that wrote them (how booleans and dates are written in JSON differs by backend). When they are applied to the business tables, the local adapter converts them by column type.
+
+### Shallow import: load only recent history first
+
+When a database with a long history is opened for the first time, it does not have to download every commit of the main line (US-329). Pass `shallow` to the import:
+
+```typescript
+const result = await db.workingTree.importCommits(recentCommits, {
+  ...credentials,
+  shallow: {
+    parentId: boundaryParentId, // the parent missing from the earliest commits of the batch; it is not downloaded
+    rows: boundaryRows // the data at that commit: one insert unit per version-controlled row (stored form)
+  }
+});
+```
+
+- **Why `rows` is needed**: the ChangeSet of a commit is the delta against its first parent. When only recent history is imported, the business tables need a starting point. The server sends the data at the commit just outside the boundary together with the batch, and it is applied first only when the fast-forward chain starts at the shallow boundary (the target branch is empty at that moment).
+- **`rows` follows the same shape rules as the units of a commit** (an insert only has `patch`, an update has both patches, a delete only has `inversePatch`, and each of the nine columns stays within its value range). If it is not an array or one unit does not fit, the whole batch is `invalid_batch` (`problem` is `invalid_units` / `invalid_unit`, `commitId` is `null`) and not one row is written. Deepening does not apply `rows`, but still checks their shape.
+- **Shallow boundary**: commits in the batch whose parent is `parentId` are registered as shallow boundaries (system table `rx_commit_shallow`, primary key is the commit id, local state that is not synced). Walking the commit graph, the corruption guard, `listCommits()` and reachability checks all stop at a boundary commit and do not treat the unreadable parent as corruption. You can then commit, switch branches and import new commits as usual.
+- **Any other missing parent still rejects the whole batch** (`missing_parent`). Without `shallow`, the behavior is exactly the same as before.
+- **The `shallow` flag of `listCommits()`** is `true` when the page contains a boundary commit, which means earlier history has not been downloaded.
+- **Going past the boundary**: when the target of `restore()`, `checkBranchFromCommit()` or `createBranchFromCommit()` is a commit this database does not have, and the history of the current branch is cut at a shallow boundary, the call returns `beyond_shallow_boundary` and writes not one row.
+- **Deepening**: importing a batch whose head is exactly the parent of a boundary commit is a deepening. It only writes commit nodes; the branch head, the business tables and the working tree do not move (`appliedCount: 0`). Boundary commits whose parents are now present are removed from the boundary. For commits of this batch whose parents are still not downloaded, pass `shallow: { parentId, rows: [] }` to make them the new boundary. After deepening down to the root, `shallow` of `listCommits()` is `false` again.
+- `importCommitsToBranch()` accepts the same `shallow` option.
+- How the sending side picks the boundary and computes the data at the boundary is up to your own protocol.
+
+### `importCommitsToBranch(branchId, commits, options)`: import into an inactive branch
+
+To pull the main line you do not have to "switch to the main-line mirror → import → switch back". This method imports remote commits into a branch that is **not currently active**, and neither the active branch nor the business tables move (US-332).
+
+```typescript
+const { branches } = await db.workingTree.branchSummary('main');
+const trunk = branches.find(branch => branch.branchId === 'main')!;
+const result = await db.workingTree.importCommitsToBranch('main', page.commits, {
+  expectedHeadRevision: trunk.headRevision
+});
+```
+
+- **Only the head and the change log of the target branch advance**: the commit nodes are stored as usual. For every new commit on the first-parent chain, its units are written as change log rows under the target branch. The business tables do not move by one row, and the replay brings the data in when you switch to the target branch.
+- **No switch during the pull**: saves through the ordinary write entry points land on the active branch, never on the target branch. Live queries do not see imported content that has not reached the business tables yet.
+- **The checks are the same as for `importCommits()`** (batch shape, content fingerprint, fast-forward, entities, pre-image). For the pre-image, the row on the target branch is computed from the business tables plus the delta of switching to the target branch.
+- **There is only one captured revision**, `expectedHeadRevision` (`headRevision` from `branchSummary()`, or `headRevision` from the result of the last import). The working tree of the target branch must be clean.
+- **Rejections are return values**, with one more cause, `branch_checked_out`: the target is the active branch or is held by a writable checkout. Use `importCommits()` for that branch. A missing target branch throws.
+- **Undo**: the whole import is one step on the undo stack of the target branch. If you undo it after switching to the target branch, the business tables go back to before the import, as with `importCommits()`, and the reverted changes become working tree entries.
+- **Create a branch from the new head afterwards**: `createBranchFromCommit(newBranchId, headCommitId, { sourceBranchId })` checks reachability on the target branch, so you do not have to switch to it first. The import records the fork point of every commit, and after switching to the new branch you read the data after the import (see [Create a branch from a commit](#create-a-branch-from-a-commit)).
+- `useWorkingTree()` wraps it under the same name in all three frameworks, and the result goes into `importCommitsToBranchState`. It does not re-read the `status()` of the current branch. If the branch list has been read, it is read again.
+- Comparison: `benchmarks/node/working-tree/import-to-branch.bench.ts` (`pnpm nx run benchmarks:bench-import-to-branch`) compares the time of the two approaches with 10,000 records and 100 versions behind, and checks that the working tree of the main-line mirror stays empty during the pull.
+
+### `exportCommits(options?)`
+
+```typescript
+const page = await db.workingTree.exportCommits({ afterCommitId: lastAcceptedByServer });
+if (page.commits.length > 0) await uploadToServer(page.commits);
+```
+
+Signature: `exportCommits(options?: CommitExportOptions): Promise<CommitExportPage>`. It selects the commits reachable from HEAD of the current branch along all parent chains, minus those reachable from `afterCommitId` (git's `after..HEAD`). Merged side branches are included. Without `afterCommitId` it returns the whole reachable history (for the first upload, root node included). `afterCommitId` does not have to be on the current branch, but it must be a commit in this database, otherwise the call throws: exporting from the start would upload the whole history again.
+
+`CommitExportPage` carries `branchId`, `headCommitId`, `headRevision` and `commits`: **parents before children** (the reverse of `listCommits()`). The last one is HEAD, and the page can be used unchanged as an import batch on another device. The corruption guard runs first, so a history that fails the check is never sent out. `commits$` only tells which commit was just made, and `commitChanges()` returns decoded details (`bigint` does not survive JSON, and the fingerprint cannot be computed from them), so use this method for uploads.
+
+### The exchange record `CommitExchangeRecord`
+
+| Field                | Description                                                                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `commitId`           | Commit id; used unchanged as the local id after import                                                                                                                                                      |
+| `parentIds`          | All parents, in order: item 0 is the first parent, and the ChangeSet is the delta against it                                                                                                                |
+| `kind`               | `'normal' \| 'merge' \| 'baseline' \| 'branch_baseline'`                                                                                                                                                    |
+| `message`            | Stored as it is, not trimmed                                                                                                                                                                                |
+| `authorId`           | Required for normal and merge commits; `null` for system root nodes                                                                                                                                         |
+| `createdAt`          | `Date`; not part of the fingerprint and not used to decide identity. In JSON it is written as an ISO string and turned back into a `Date` on receipt (for encoding and decoding see the next section)       |
+| `contentFingerprint` | 64 lowercase hex characters, rules below                                                                                                                                                                    |
+| `units`              | All change units in ascending `sequence`, in **stored form**: `bigint` / `binary` columns are wrapped as `{ $rxdbChangeValue: … }`, encrypted columns are envelope strings, and every value is a JSON value |
+
+Each unit has nine fields: `unitId`, `transactionId` (uuid or `null`), `namespace`, `entity`, `entityId`, `operation` (`insert` only has `patch`, `delete` only has `inversePatch`, `update` has both), `patch`, `inversePatch`, `origin` (`local` / `remote_sync`).
+
+### Server side: the `./exchange` subpath
+
+The other end of the exchange does three things: it checks the shape of an uploaded batch by the platform rules, computes the content fingerprints again to verify them, and computes the fingerprint of the merge commits it creates. A JavaScript / TypeScript server (Node, or Deno in a Supabase Edge Function) does not have to write its own version of the rules in the next section. The subpath `@aiao/rx-plugin-working-tree/exchange` hands out the same functions the import command uses, so both ends give the same answer to "is this batch accepted" and "what is the fingerprint of this record".
+
+It only loads three pure modules (fingerprints, batch shape check, JSON encoding and decoding). It **does not load** the entity classes, the plugin class or the capture runtime, and at runtime it only depends on the peer `@aiao/rx`. The main entry point is the plugin itself, and importing it evaluates all system entity classes and the capture runtime. Do not import the main entry point on a server. In Deno, write `npm:@aiao/rx-plugin-working-tree/exchange`.
+
+```typescript
+import {
+  checkCommitExchangeBatch,
+  computeCommitExchangeRecordFingerprint,
+  parseCommitExchangeRecord,
+  serializeCommitExchangeRecord,
+  type CommitExchangeRecord
+} from '@aiao/rx-plugin-working-tree/exchange';
+
+/** Accept an upload: parse the JSON first (createdAt goes from ISO string back to Date; invalid input throws CommitExchangeJsonError), then check the shape, then verify each fingerprint. */
+function acceptUpload(body: { readonly commits: readonly unknown[] }) {
+  const commits = body.commits.map(json => parseCommitExchangeRecord(json));
+  const finding = checkCommitExchangeBatch(commits); // { problem, commitId } or undefined
+  if (finding) return { status: 422, body: finding };
+  const forged = commits.find(commit => computeCommitExchangeRecordFingerprint(commit) !== commit.contentFingerprint);
+  if (forged) return { status: 422, body: { problem: 'fingerprint_mismatch', commitId: forged.commitId } };
+  return { status: 200, commits };
+}
+
+/** Create a merge commit: compute the fingerprint with the same function, and write it back to JSON before sending. */
+function mergeCommitJson(merge: Omit<CommitExchangeRecord, 'contentFingerprint'>) {
+  const record: CommitExchangeRecord = { ...merge, contentFingerprint: computeCommitExchangeRecordFingerprint(merge) };
+  return serializeCommitExchangeRecord(record);
+}
+
+const json = mergeCommitJson({
+  commitId: mergeId,
+  parentIds: [deviceHeadId, taskHeadId], // the first parent is that device's current head: the ChangeSet is the delta of the merge result against it
+  kind: 'merge',
+  message: 'Merge task',
+  authorId: 'server',
+  createdAt: new Date(),
+  units
+});
+```
+
+| Export                                                                          | Description                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `computeCommitExchangeRecordFingerprint(record)`                                | Computes a commit fingerprint from an exchange record: `authorId` goes into the `author` slot of the digest, and the message is taken as it is, not trimmed. Use it both to verify uploaded records and to compute the fingerprint of a merge commit. These two mappings are the easiest to get wrong by hand; a mistake raises no error and just makes every check fail |
+| `computeChangeUnitFingerprint(unit)` / `computeCommitContentFingerprint(input)` | The unit fingerprint and the commit fingerprint, rules in the next section. The input of the second one follows the columns of the `Commit` entity (`author`). With an exchange record, use the row above                                                                                                                                                                |
+| `checkCommitExchangeBatch(commits)`                                             | The first problem in the shape of the batch, `{ problem, commitId }`, or `undefined` when it is valid. `invalid_batch` of `importCommits()` is decided by it, and the values of `problem` are in the exit table above. It only checks the shape: fingerprints, whether a parent exists and whether the same id is the same commit need the server's own storage          |
+| `parseCommitExchangeRecord(json)` / `serializeCommitExchangeRecord(record)`     | JSON encoding and decoding: in JSON, `createdAt` is a `toISOString()` string, and all other fields are unchanged. They take JSON values (the result of `JSON.parse` / `request.json()`) and return JSON values (for `JSON.stringify` or a client that serializes by itself)                                                                                              |
+| `CommitExchangeJsonError`                                                       | The only failure of encoding and decoding: `problem` (`not_object` / `missing_field` / `unknown_field` / `invalid_field` / `invalid_created_at` / `not_json_value`), `path` (such as `$.units[0].patch.title`) and `commitId`. It only carries enums, positions and ids, never the message, the author or patch values                                                   |
+| Types                                                                           | `CommitExchangeRecord`, `CommitExchangeRecordJson`, `CommitChangeUnitContent`, `CommitChangeUnitOperation`, `CommitChangeUnitOrigin`, `CommitKind`, `CommitContentFingerprintInput`, `CommitImportBatchProblem`, `CommitImportBatchFinding`, `CommitExchangeJsonProblem`                                                                                                 |
+
+**Parse first, then check the shape.** `checkCommitExchangeBatch()` needs a `Date`. If you check the result of `JSON.parse` directly, `createdAt` is still a string and the check reports `invalid_created_at`.
+
+**Parsing is strict**. It throws on failure and corrects nothing:
+
+- **Extra fields** are rejected (`unknown_field`): if they were dropped, the sender would believe they had been received. An extra field is often the first sign that the protocol has drifted (`fingerprint` / `baseFingerprint` from the capture phase, or `sequence` of `CommitChangeSet`, sent along by accident), and because none of them is part of the fingerprint, nothing could verify them.
+- **Missing fields** are rejected (`missing_field`): there is no default that could fill them. `authorId` filled with `null` becomes a commit without an author, and `transactionId` filled with `null` splits one transaction into several. Both change the fingerprint.
+- **`createdAt`** only accepts what `toISOString()` writes (`2026-11-18T03:04:05.678Z`, identical when written again). Dates without a time, without milliseconds or with a time zone offset are rejected. The `Date` constructor accepts them, but reads some of them in the local time zone and moves days that do not exist (`2026-02-30` becomes March 2). The time is not part of the fingerprint, so a mistake let through here is not caught by the fingerprint check.
+- **Values in a patch that JSON cannot represent** are rejected (`not_json_value`): `undefined`, `NaN` and infinities, `bigint`, functions, `Date`, `Map`, byte arrays, class instances, circular references and holes in sparse arrays. `JSON.stringify` would drop them or turn them into something else. Containers nested deeper than 1000 levels (the same number as the nesting limit of SQLite's JSON functions) are rejected as well, because deeper recursion in the check and the fingerprint would overflow the stack.
+
+Serializing picks the fields of the exchange format one by one (a unit may be an object that carries the capture-phase fingerprints; those two columns are not sent) and then runs the result through the parsing rules. Whatever `serializeCommitExchangeRecord()` returns, `parseCommitExchangeRecord()` on the other end accepts, and the record that comes back equals the original field by field.
+
+### Canonicalization rules for content fingerprints
+
+JavaScript / TypeScript servers use `./exchange` from the previous section directly. In other languages, **compute the fingerprint yourself** by the rules here and compare. There is only one implementation (`change-unit.ts`, which is what `./exchange` hands out), and the examples in this section are checked word for word by unit tests.
+
+**Digest**: `hex(SHA-256(UTF-8(domain + " " + canonical string)))`, lowercase hex. There are two domain strings: `rxdb.commit.change-unit.v1` for units and `rxdb.commit.content.v1` for commits. `v1` is the version of the algorithm, and a new algorithm always gets a new domain string.
+
+**Atom** `atom(tag, text)` = `tag` + the length of `text` + `:` + `text`. **The length is the number of UTF-16 code units** (`String.prototype.length` in JavaScript), not the number of UTF-8 bytes or code points: `🙂` is written as `s2:🙂`. An empty slot is written as `z`.
+
+**Canonical string of a value** `C(v)`:
+
+| Value             | Canonical string                                                                                                                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null`            | `z`                                                                                                                                                                                                 |
+| String `s`        | `atom('s', s)`                                                                                                                                                                                      |
+| Finite number `n` | `atom('d', String(n))`: the form of ECMAScript `Number.prototype.toString()` (such as `1.5`, `1e+21`); `-0` is written as `0`                                                                       |
+| Non-finite number | `z` (does not exist in JSON anyway)                                                                                                                                                                 |
+| `true` / `false`  | `b1` / `b0`                                                                                                                                                                                         |
+| Array             | `a` + number of elements + `:` + `C` of each element in order                                                                                                                                       |
+| Object            | `o` + number of keys + `:` + `atom('k', key) + C(value)` for each key in sorted order (UTF-16 code unit order, the default `sort()` of JavaScript); keys whose value is `undefined` are not counted |
+
+**Canonical string of a unit**: join in order `atom('s', unitId)`, `z` when `transactionId` is `null` and `atom('s', transactionId)` otherwise, `atom('s', namespace)`, `atom('s', entity)`, `atom('s', entityId)`, `atom('s', operation)`, `C(patch)`, `C(inversePatch)`, `atom('s', origin)`.
+
+**Canonical string of a commit**: join in order `atom('s', kind)`, `p` + number of parents + `:` + `atom('s', parent id)` for each, `z` when `message` is `null` and `atom('s', message)` otherwise, `z` when `authorId` is `null` and `atom('s', authorId)` otherwise, `u` + number of units + `:` + `atom('f', unit fingerprint)` for each. `commitId`, `createdAt` and the local idempotency key are **not part of it**. The message and the author are taken as they are.
+
+**Example** (the Chinese sample values are part of the input, and the hashes depend on them): the canonical string of the unit `{ unitId: 'u1', transactionId: null, namespace: 'public', entity: 'Task', entityId: 't1', operation: 'insert', patch: { title: '草稿', done: false, n: 1.5 }, inversePatch: null, origin: 'local' }` is
+
+```text
+s2:u1zs6:publics4:Tasks2:t1s6:inserto3:k4:doneb0k1:nd3:1.5k5:titles2:草稿zs5:local
+```
+
+The unit fingerprint is `613a8d5cca23db9957f32007b498b1f864ef8d840fd14e0d5e60f95e4a5132a2`. For a commit with this one unit, `kind: 'normal'`, `parentIds: ['p1']`, `message: '新建任务'` and `authorId: 'alice'`, the canonical string is
+
+```text
+s6:normalp1:s2:p1s4:新建任务s5:aliceu1:f64:613a8d5cca23db9957f32007b498b1f864ef8d840fd14e0d5e60f95e4a5132a2
+```
+
+The commit fingerprint is `b70f7d4cd7d8bf73ee6853947958f79dedf7501be7c6b152777239710bd4bf54`.
+
+## Several tabs sharing the main checkout
+
+When the same database is open in several tabs, they share the **main checkout**. The active branch is a state of the database, so when one tab switches branches, the next write of another tab lands on the new branch (US-325).
+
+**What the platform guarantees:**
+
+- Writes started while a switch is running are not silently lost and do not end up on the wrong branch (US-323): a save that returns success is always on some branch.
+- When two connections compete for the write lock, they wait instead of failing (US-241): sqlite-wasm on the main thread with IndexedDB does not report `database is locked`.
+- Entity changes are forwarded through the cross-tab gateway, and the live queries and `status$` of the other tab re-read.
+
+**What the platform does not guarantee:**
+
+- **A change of the active branch is not broadcast**: another tab does not know that the branch has changed. Its saves after the switch land on the new branch while its UI still shows the old one. Without coordination, this is a known cost.
+- When another tab saves between `status()` and `commit()`, this `commit()` returns a `CommitConflict` (a non-goal of epic-006).
+
+**Recommended coordination: a Web Locks mutex plus a re-read after a broadcast.**
+
+```typescript
+const lockName = `branch-switch:${dbName}`;
+const channel = new BroadcastChannel(`branch-switch:${dbName}`);
+
+// The side that switches: hold the mutex while switching, broadcast afterwards
+await navigator.locks.request(lockName, async () => {
+  await db.versionManager.switchBranch(target);
+  channel.postMessage({ type: 'switched' });
+});
+
+// The side that saves: hold the same lock while saving; on a broadcast, re-read the active branch and do not trust the message content
+channel.onmessage = () => void db.versionManager.getCurrentBranch().then(branch => render(branch?.id));
+await navigator.locks.request(lockName, () => entity.save());
+```
+
+The browser-level case (`apps/dev-rx-angular-e2e/src/multi-tab-main-checkout.spec.ts`, hosted on the page `/multi-tab`) opens the same database in two tabs of one browser context, with sqlite-wasm on the main thread and IndexedDB. Tab A switches between two branches 200 times while tab B keeps saving, and the change log tells which branch each save landed on.
+
+- **With coordination**: zero writes on the wrong branch, zero lost, zero refused, and no storage errors. Tab B reads the branch tab A switched to last without a refresh.
+- **Without coordination**: the case records how many saves landed on the wrong branch, were lost or were refused (attachment `uncoordinated.json`). It asserts that no save returned success without being on some branch, and that storage does not report `database is locked`. Writes on the wrong branch are only counted, because that is the limit described above.
+
+To check it again: `pnpm nx e2e dev-rx-angular-e2e -- src/multi-tab-main-checkout.spec.ts`.
 
 ## Read-only checkouts
 
@@ -650,12 +994,13 @@ This guard is the core benefit of extracting this package from core: it replaces
 
 ## System tables
 
-Twelve, in creation order:
+Thirteen, in creation order:
 
 `CommitCapabilityState`, `WorkingTreeActivationState`, `Commit`, `CommitChangeSet`, `CommitBranchRef`,
 `WorkingTreeState`, `WorkingTreeEntry`, `WorkingTreeRestoreSession`, `WorkingTreeMaterializationStage`,
 `WorkingTreeMaterializationPage`, `Worktree` (the read-only checkout registry, `rx_worktree`), `CommitForkPoint`
-(the commit's fork point, `rx_commit_fork_point`). None of them writes a change log.
+(the commit's fork point, `rx_commit_fork_point`), `CommitShallow` (the known shallow boundaries, `rx_commit_shallow`). None of them writes a change log.
+When an existing database connects, core creates the missing contributed tables. No migration is needed.
 
 They enter core's system entity identity set through `registerSystemEntities()`, so `isSystemEntity()` recognizes them — cross-package consumers like `@aiao/rx-adapter-http` will not push them to the remote as integration-side data.
 
@@ -706,7 +1051,7 @@ export class CommitBar {
 }
 ```
 
-`useWorkingTree()` **must be called inside an Angular injection context** — it gets the database through `useAiaoRx()`, so `provideAiaoRx()` must exist upstream. Each of the ten state cells is packed into its own `Signal`: when the template only reads `statusState`, a phase change from one `diff()` does not make it re-evaluate.
+`useWorkingTree()` **must be called inside an Angular injection context** — it gets the database through `useAiaoRx()`, so `provideAiaoRx()` must exist upstream. Each of the twenty-two state cells is packed into its own `Signal`: when the template only reads `statusState`, a phase change from one `diff()` does not make it re-evaluate.
 
 ### React
 
@@ -743,7 +1088,7 @@ export function CommitBar() {
 }
 ```
 
-`useWorkingTree()` gets the database through `useAiaoRx()`, so the component tree must have an `AiaoRxProvider`. The ten state fields are **plain read-only values** (`Readonly<WorkingTreeAsyncStates>`) and can be destructured directly; the ten methods have **stable references** and are safe to put into `useEffect` / `useMemo` dependency arrays.
+`useWorkingTree()` gets the database through `useAiaoRx()`, so the component tree must have an `AiaoRxProvider`. The twenty-two state fields are **plain read-only values** (`Readonly<WorkingTreeAsyncStates>`) and can be destructured directly; the twenty-two methods have **stable references** and are safe to put into `useEffect` / `useMemo` dependency arrays.
 
 ### Vue
 
@@ -778,9 +1123,9 @@ const save = async (): Promise<void> => {
 </template>
 ```
 
-`useWorkingTree()` gets the database through `useAiaoRx()`, so `provideAiaoRx()` must exist upstream. Each of the ten state cells is packed into its own `ComputedRef`: when the template only reads `statusState`, a phase change from one `diff()` does not make it re-evaluate.
+`useWorkingTree()` gets the database through `useAiaoRx()`, so `provideAiaoRx()` must exist upstream. Each of the twenty-two state cells is packed into its own `ComputedRef`: when the template only reads `statusState`, a phase change from one `diff()` does not make it re-evaluate.
 
-### The fourteen async state cells
+### The twenty-two async state cells
 
 All three frameworks share one state contract (`WorkingTreeAsyncStates`, defined in the plugin package rather than the three framework packages):
 
@@ -795,13 +1140,21 @@ All three frameworks share one state contract (`WorkingTreeAsyncStates`, defined
 | `commitChangesState`          | query `<CommitChangeSetPage>`                       | State of `commitChanges()`; **empty means this commit has no change units** (a baseline node)                                 |
 | `commitState`                 | command `<CommitResult>`                            | State of `commit()`; **no empty**                                                                                             |
 | `discardState`                | command `<WorkingTreeDiscardResult>`                | State of `discard()`; **no empty**                                                                                            |
-| `restoreState`                | command `<WorkingTreeRestoreResult>`                | State of `restore()`; **no empty** — the four rejection causes and `restoredCount: 0` are all results                         |
+| `restoreState`                | command `<WorkingTreeRestoreResult>`                | State of `restore()`; **no empty** — every rejection cause and `restoredCount: 0` are results                                 |
 | `restoreSessionState`         | query `<WorkingTreeRestoreSessionInfo \| null>`     | State of `restoreSession()`; **empty means the current branch has no unfinished restore session**, and it carries that `null` |
 | `switchBranchState`           | command `<void>`                                    | State of `switchBranch()`; **no empty** — switching to the current branch is a successful no-op                               |
-| `checkBranchFromCommitState`  | command `<WorkingTreeBranchFromCommitCheck>`        | State of `checkBranchFromCommit()`; **no empty** — "can be created" and the three rejection causes are all results            |
-| `createBranchFromCommitState` | command `<WorkingTreeCreateBranchFromCommitResult>` | State of `createBranchFromCommit()`; **no empty** — "created" and the three rejection causes are all results                  |
+| `checkBranchFromCommitState`  | command `<WorkingTreeBranchFromCommitCheck>`        | State of `checkBranchFromCommit()`; **no empty** — "can be created" and every rejection cause are all results                 |
+| `createBranchFromCommitState` | command `<WorkingTreeCreateBranchFromCommitResult>` | State of `createBranchFromCommit()`; **no empty** — "created" and every rejection cause are all results                       |
+| `importCommitsState`          | command `<CommitImportResult>`                      | State of `importCommits()`; **no empty** — the ten rejection causes and a no-op are all results                               |
+| `exportCommitsState`          | query `<CommitExportPage>`                          | State of `exportCommits()`; **empty means there is no new commit after the given one**, and it carries that page              |
+| `createBranchState`           | command `<WorkingTreeBranch>`                       | State of `createBranch()`; **no empty**                                                                                       |
+| `removeBranchState`           | command `<void>`                                    | State of `removeBranch()`; **no empty**                                                                                       |
+| `compareBranchesState`        | command `<WorkingTreeBranchComparison>`             | State of `compareBranches()`; no difference is also a result, **no empty**                                                    |
+| `branchesState`               | query `<readonly WorkingTreeBranch[]>`              | State of `listBranches()`; after it has been read once, it follows the branch commands                                        |
+| `importCommitsToBranchState`  | command `<CommitImportResult>`                      | State of `importCommitsToBranch()`; **no empty** — a rejection and a no-op are results                                        |
+| `branchSummaryState`          | command `<WorkingTreeBranchSummary>`                | State of `branchSummary()`; **no empty**                                                                                      |
 
-Query states have five phases: `idle → loading → success / empty / error`; command states have four (no `empty`). Two discrimination details:
+Query states have five phases: `idle → loading → success / empty / error`; command states have four (no `empty`). Three details:
 
 - **`switchBranch()` rejections go through `error`**: `requireClean` hitting a dirty working tree, and a stale activation generation, are exceptions rather than return values — at that moment the branch did not switch at all, and there is no result to hand to the caller.
 - **`commit()`'s CAS conflict goes through `success`** (a conflict with `CommitResult.ok === false` is also a successful exit), **not `error`** — a conflict is the normal exit of concurrent editing, not an error.
@@ -811,13 +1164,15 @@ The error state keeps the `error` (the `Error` instance passed through untouched
 
 ### Behavior contract (identical across all three)
 
-- **The creation entry point itself issues not a single IO**: all fourteen state cells start as `idle`; the database is only read when a method is actually called.
-- **There is no change stream**: state only updates after commands issued through this entry point. Changes written in by other tabs, and writes that go directly through `entity.save()`, do not push a fresh status — call `status()` again for the latest value.
+- **The creation entry point itself issues not a single IO**: all twenty-two state cells start as `idle`; the database is only read when a method is actually called.
+- **`statusState` only updates after commands**: it is read again after a command issued through this entry point. To follow every write (writes from other tabs and direct `entity.save()` calls included), use `useWorkingTreeStatus()`, which has the same name in all three frameworks. It subscribes to core's `status$` and returns one query state (an Angular `Signal`, a React render value, a Vue `ComputedRef`): `loading` on subscribe, `empty` for a clean working tree, `success` with uncommitted entries, and `error` when the stream ends with an error. It unsubscribes when the component is destroyed.
+- **Branch summary (US-330)**: `branchSummary(baseBranchId)` has the same signature as `db.workingTree.branchSummary()`, and the result goes into `branchSummaryState`.
 - When the database is unavailable, it **throws**, instead of returning a default "everything is clean".
-- Rejections of `commit()` / `discard()` / `restore()` / `checkBranchFromCommit()` / `createBranchFromCommit()` go through return values (`result.ok === false`), not exceptions; `switchBranch()` rejections go through **exceptions**.
+- Rejections of `commit()` / `discard()` / `restore()` / `checkBranchFromCommit()` / `createBranchFromCommit()` / `importCommits()` go through return values (`result.ok === false`), not exceptions; `switchBranch()` rejections go through **exceptions**.
 - `createBranchFromCommit()` does not switch and does not re-read `status()`: the current branch's working tree has not moved by one cell, and the `switchBranch()` that switches over re-reads.
-- After `enable()` / `discard()` / `restore()` / `switchBranch()` succeed, `status()` is re-read once automatically — the summary `switchBranch()` re-reads belongs to **another** branch.
+- After `enable()` / `discard()` / `restore()` / `switchBranch()` succeed, `status()` is re-read once automatically — the summary `switchBranch()` re-reads belongs to **another** branch. `importCommits()` re-reads whether it succeeds or not (HEAD has fast-forwarded, or the credentials on the panel are stale). `exportCommits()` only reads and does not re-read `status()`.
 - `switchBranch()` lives on the history plugin (`@aiao/rx-plugin-history`)'s `versionManager`, not on `workingTree`, so the three framework entry points take the whole `AiaoRx`, not just `db.workingTree`.
+- **Branch commands (US-106)**: `createBranch(branchId, fromChangeId?)`, `removeBranch(branchId)` and `compareBranches(from, to)` have the same signatures and results as the methods of the same name on `VersionManager`. `listBranches()` reads all local branches. After it has been read once, creating, deleting or switching branches, importing, and creating a branch from a commit through the same entry point all read it again, and `branchesState` follows. If it was never read, nothing is re-read, so switching branches sends no extra query.
 - Types and error classes are always imported directly from `@aiao/rx-plugin-working-tree`; the binding packages **do not redefine and do not re-export** them.
 
 ### Checkouts: `useWorktrees()`
@@ -839,7 +1194,7 @@ There is also `mounted`: the table set this instance is currently mounted on (`d
 
 - `mounted.isMain` means mounted on the main checkout; among writable checkouts' registry rows, the one with `tableSetSuffix === mounted.suffix` is the mounted one (registry rows come in read-only and writable kinds, distinguished by `mode`).
 - The current branch is the one with `activeKey === mounted.holderKey`. Do not use `activated` any more: it only says which branch the main checkout sits on, and while mounted on a writable checkout, the held branch's `activated` is false.
-- After a remount, `useWorkingTree()`'s fourteen cells **do not re-read on their own** (it has no change stream, see above). Components that must follow the switch subscribe to `mounted` and re-read: React `useEffect(() => …, [worktrees.mounted])`, Angular `effect()` reading `worktrees.mounted()`, Vue `watch(worktrees.mounted, …)`, skipping the first initial value.
+- After a remount, `useWorkingTree()`'s twenty-two cells **do not re-read on their own** (its state only updates after commands, see above; `useWorkingTreeStatus()` does re-read). Components that must follow the switch subscribe to `mounted` and re-read: React `useEffect(() => …, [worktrees.mounted])`, Angular `effect()` reading `worktrees.mounted()`, Vue `watch(worktrees.mounted, …)`, skipping the first initial value.
 - `mounted` takes its initial value from the stream, and throws if the stream has not delivered the current table set when subscribed; Angular unsubscribes at injector destruction, Vue at scope destruction, React at unmount. Vue's `useWorktrees()` must be called in `setup()` or an `effectScope`.
 
 The view obtained from opening a read-only checkout hands `view.rx` to each framework's existing Provider, and the query hooks and rx-model entity lists inside work as usual (on a read-only instance, lists render no write controls):
@@ -852,18 +1207,18 @@ The view obtained from opening a read-only checkout hands `view.rx` to each fram
 
 ## Error types
 
-| Error                                 | When                                                                                                                                                                                                | Way out                                                                          |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `WorkingTreeCapabilityDisabledError`  | A managed member is called before the database enabled commit capability (`code: 'commit_capability_disabled'`)                                                                                     | `db.workingTree.enable()` first                                                  |
-| `UnsupportedAiaoRxSystemVersionError` | The database enabled the capability, but the capability version triple does not match this process                                                                                                  | Upgrade the client or run a migration                                            |
-| `CommitValidationError`               | The commit message is empty, or the working tree is clean (`empty_commit`)                                                                                                                          | Check the arguments and `status()`                                               |
-| `CommitGraphCorruptedError`           | The current branch's commit graph is corrupted (FR-051)                                                                                                                                             | Diagnostics on the scene                                                         |
-| `WorkingTreeEntryCountMismatchError`  | The redundant column disagrees with the actual entry row count — two truths in the database disagree                                                                                                | Diagnostics on the scene                                                         |
-| `WorkingTreeDirtyError`               | `switchBranch(..., { requireClean: true })` hit a non-empty working tree (`code: 'working_tree_dirty'`, carries `branchId` / `entryCount`)                                                          | `commit()` or `discard()` first, or do not pass `requireClean`                   |
-| `StaleActiveBranchError`              | `expectedActivationRevision` does not match the database's activation generation (`code: 'stale_active_branch'`, carries both tokens `expected` / `actual`)                                         | Re-read `status()` and switch again                                              |
-| `WorktreeUnavailableError`            | A checkout cannot be opened (`reason`: no snapshot database configured, backend unsupported, branch missing, commit unreachable, a restore in progress, `in_use`, and seven more — thirteen in all) | Handle by `reason`; commit view rejections use the same criterion as `restore()` |
-| `WorktreeBranchHeldError` (core)      | Creating a writable checkout or switching branches on the main checkout while another checkout holds the branch (`code: 'worktree_branch_held'`, carries `branchId` / `holderKey`)                  | Pick another branch, or delete the holding checkout first                        |
-| `AiaoRxReadOnlyError` (core)          | Writing on a read-only checkout's instance                                                                                                                                                          | Write on the main instance                                                       |
+| Error                                 | When                                                                                                                                                                                                                    | Way out                                                                          |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `WorkingTreeCapabilityDisabledError`  | A managed member is called before the database enabled commit capability (`code: 'commit_capability_disabled'`)                                                                                                         | `db.workingTree.enable()` first                                                  |
+| `UnsupportedAiaoRxSystemVersionError` | The database enabled the capability, but the capability version triple does not match this process                                                                                                                      | Upgrade the client or run a migration                                            |
+| `CommitValidationError`               | The commit message is empty, or the working tree is clean (`empty_commit`)                                                                                                                                              | Check the arguments and `status()`                                               |
+| `CommitGraphCorruptedError`           | The current branch's commit graph is corrupted (FR-051)                                                                                                                                                                 | Diagnostics on the scene                                                         |
+| `WorkingTreeEntryCountMismatchError`  | The redundant column disagrees with the actual entry row count — two truths in the database disagree                                                                                                                    | Diagnostics on the scene                                                         |
+| `WorkingTreeDirtyError`               | `switchBranch(..., { requireClean: true })` hit a non-empty working tree (`code: 'working_tree_dirty'`, carries `branchId` / `entryCount`)                                                                              | `commit()` or `discard()` first, or do not pass `requireClean`                   |
+| `StaleActiveBranchError`              | `expectedActivationRevision` does not match the database's activation generation (`code: 'stale_active_branch'`, carries both tokens `expected` / `actual`)                                                             | Re-read `status()` and switch again                                              |
+| `WorktreeUnavailableError`            | A checkout cannot be opened (`reason`: no snapshot database configured, backend unsupported, branch missing, commit unreachable or only on a side branch, a restore in progress, `in_use` and others, seventeen in all) | Handle by `reason`; commit view rejections use the same criterion as `restore()` |
+| `WorktreeBranchHeldError` (core)      | Creating a writable checkout or switching branches on the main checkout while another checkout holds the branch (`code: 'worktree_branch_held'`, carries `branchId` / `holderKey`)                                      | Pick another branch, or delete the holding checkout first                        |
+| `AiaoRxReadOnlyError` (core)          | Writing on a read-only checkout's instance                                                                                                                                                                              | Write on the main instance                                                       |
 
 ## Conformance suite
 

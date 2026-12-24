@@ -78,8 +78,8 @@ const createHarness = (failure?: Error) => {
     deleteByIds: vi.fn(() => of(undefined))
   };
   const remote = {
-    fetchMetadata: vi.fn(() => of([])),
-    findByIds: vi.fn(() => of([])),
+    fetchMetadata: vi.fn(() => of<{ id: string; updatedAt: string }[]>([])),
+    findByIds: vi.fn(() => of<{ id: string; title: string }[]>([])),
     create: vi.fn((_entity: string, data: unknown) => (failure ? throwError(() => failure) : of(data)))
   };
   const connected$ = new BehaviorSubject(false);
@@ -116,7 +116,7 @@ const createHarness = (failure?: Error) => {
     reachability.destroy();
     reportSuccess.mockRestore();
   };
-  return { rx, namespace, connected$, syncRow, syncState, reportSuccess, remote, cleanup };
+  return { rx, namespace, connected$, syncRow, syncRepo, syncState, reportSuccess, local, remote, cleanup };
 };
 
 describe('评审复验：自动恢复必须消费 outbox 结构化失败', () => {
@@ -153,6 +153,36 @@ describe('评审复验：自动恢复必须消费 outbox 结构化失败', () =>
       expect(ctx.syncState.snapshot.online).toBe(false);
       expect.soft(ctx.syncState.snapshot.lastError).toBe(failure);
       expect.soft(ctx.reportSuccess).not.toHaveBeenCalled();
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  // 抛出去的话只进 `reportError`；水位线已经过去，下一轮也判不出来，这个冲突就再没有机会告诉用户
+  it('修缓存没有提交、水位线也退不回去时，冲突与错误都要上报，不应宣布成功', async () => {
+    const ctx = createHarness();
+    const reportConflict = vi.spyOn(ctx.syncState, 'reportConflict');
+    const reportError = vi.spyOn(ctx.syncState, 'reportError');
+    const [failed, stuck] = [new Error('disk I/O error'), new Error('watermark refused')];
+    ctx.remote.fetchMetadata.mockReturnValue(of([{ id: 'a', updatedAt: '2026-10-05T00:00:00.000Z' }]));
+    ctx.remote.findByIds.mockReturnValue(of([{ id: 'a', title: 'remote-winner' }]));
+    ctx.local.upsertMany.mockReturnValue(throwError(() => failed));
+    ctx.syncRepo.update
+      .mockImplementationOnce(async (row, patch) => Object.assign(row, patch))
+      .mockRejectedValueOnce(stuck);
+    try {
+      ctx.connected$.next(true);
+      await settleDetachedTasks();
+      expect(ctx.syncRow.lastPushedChangeId).toBe(1);
+      expect(reportConflict).toHaveBeenCalledExactlyOnceWith({
+        namespace: ctx.namespace,
+        entity: 'ReviewOutboxArticle',
+        entityId: 'a',
+        winner: 'remote'
+      });
+      expect(reportError).toHaveBeenCalledExactlyOnceWith(expect.any(AggregateError));
+      expect(ctx.syncState.snapshot.lastError).toMatchObject({ errors: [failed, stuck], cause: failed });
+      expect(ctx.reportSuccess).not.toHaveBeenCalled();
     } finally {
       ctx.cleanup();
     }

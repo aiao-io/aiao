@@ -26,15 +26,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
+import type { PGliteQueryable } from '../backup/pglite-backup-compat.js';
 import {
   adapterQueryable,
   captureLegacyFixture,
   downgradeToLegacyDatabase,
+  LEGACY_FIXTURE_OWNER as OWNER,
+  OWNER_DIGESTS,
   readCatalogSnapshot,
+  LEGACY_FIXTURE_STRANGER as STRANGER,
   withoutTombstone,
   type CatalogSnapshot,
   type LegacySystemSchemaVersion
 } from './legacy-pglite-fixture.js';
+import { newScript, SCRIPTED_REMOTE_ADAPTER, ScriptedRemote } from './scripted-remote-fixture.js';
 
 @Entity({
   name: 'LegacyUpgradeTodo',
@@ -56,12 +61,31 @@ class LegacyUpgradeSecret extends EntityBase {
   secret!: string;
 }
 
-const IDENTITY: AiaoRxIdentity = { scope: 'https://legacy-upgrade.example', subject: 'anon' };
 const PASSPHRASE = 'legacy-upgrade-passphrase';
 
 interface DatabaseOptions {
   readonly entities?: EntityType[];
   readonly identity?: AiaoRxIdentity;
+  /** 给了就接上远端替身，会话身份报它；不等于声明身份 */
+  readonly session?: AiaoRxIdentity;
+}
+
+/** 能报告会话身份的远端替身：同步插件据此写下并核对身份绑定行。 */
+class SessionRemote extends ScriptedRemote {
+  constructor(
+    rx: AiaoRx,
+    private readonly session: AiaoRxIdentity
+  ) {
+    super(rx, newScript());
+  }
+
+  override callerIdentity(): Promise<AiaoRxIdentity> {
+    return Promise.resolve(this.session);
+  }
+
+  syncIdentity(): Promise<AiaoRxIdentity> {
+    return Promise.resolve(this.session);
+  }
 }
 
 const databases = new Set<AiaoRx>();
@@ -84,12 +108,18 @@ const createDirectory = async (): Promise<string> => {
 };
 
 const createDatabase = (dataDir: string, dbName: string, options: DatabaseOptions = {}): AiaoRx => {
+  const { session } = options;
+  const local = { adapter: 'pglite' } as const;
   const rx = new AiaoRx({
     dbName,
     entities: options.entities ?? [LegacyUpgradeTodo],
     identity: options.identity,
-    sync: { local: { adapter: 'pglite' }, type: SyncType.None }
+    sync:
+      session === undefined ?
+        { local, type: SyncType.None }
+      : { local, remote: { adapter: SCRIPTED_REMOTE_ADAPTER }, type: SyncType.Full }
   });
+  if (session !== undefined) rx.adapter(SCRIPTED_REMOTE_ADAPTER, database => new SessionRemote(database, session));
   rx.adapter('pglite', database => new AiaoRxAdapterPGlite(database, { dataDir }));
   rx.use(aiaoRxPluginHistory);
   rx.use(aiaoRxPluginSync);
@@ -137,6 +167,30 @@ const migrationNames = async (adapter: AiaoRxAdapterPGlite, table = '"rx"."rx_mi
     row => row.name
   );
 
+/** 库里两处身份绑定：核心写在迁移表的行，与同步插件绑定行的指纹。 */
+interface IdentityState {
+  readonly core: readonly string[];
+  readonly sync: readonly string[];
+}
+
+/** 期望的绑定状态：核心摘要，以及同步插件的指纹（没同步过就不给）。 */
+const boundTo = (core: string, ...sync: string[]): IdentityState => ({
+  core: ['__rx_identity__:' + core, '__rx_identity_claim__'],
+  sync
+});
+
+const readIdentityState = async (pg: PGliteQueryable): Promise<IdentityState> => {
+  const core = await pg.query<{ name: string }>(
+    `SELECT "name" FROM "rx"."rx_migration" WHERE starts_with("name", '__rx_identity') ORDER BY "name" COLLATE "C"`
+  );
+  const sync = await pg.query<{ fingerprint: string }>(
+    `SELECT "identityFingerprint" AS fingerprint FROM "rx"."rx_sync_identity_binding"`
+  );
+  return { core: core.rows.map(row => row.name), sync: sync.rows.map(row => row.fingerprint) };
+};
+
+const rawIdentityState = (dataDir: string): Promise<IdentityState> => withRawDatabase(dataDir, readIdentityState);
+
 interface LegacyDatabase {
   readonly dataDir: string;
   readonly dbName: string;
@@ -181,6 +235,12 @@ const seedTodos = async (rx: AiaoRx): Promise<void> => {
   first.title = 'first, edited';
   await first.save();
   await second.remove();
+};
+
+/** 写几笔数据，再走一次同步入口的身份核对：同步插件在这里把会话身份绑进库 */
+const bindSession = async (rx: AiaoRx): Promise<void> => {
+  await seedTodos(rx);
+  await rx.syncManager.verifyRemoteBackend();
 };
 
 const legacyTables = async (dataDir: string): Promise<string[]> =>
@@ -244,19 +304,69 @@ describe('PGlite legacy system names upgrade', () => {
     expect(withoutTombstone(await readCatalogSnapshot(adapterQueryable(reopenedAdapter)))).toEqual(fresh);
   });
 
-  it('身份绑定随旧行名一起改名：同一身份照常打开，换一个身份被拒', async () => {
-    const legacy = await createLegacyDatabase(9, { identity: IDENTITY });
-    const rx = createDatabase(legacy.dataDir, legacy.dbName, { identity: IDENTITY });
-    const adapter = await connect(rx);
-    const names = await migrationNames(adapter);
-    expect(names).toContain('__rx_identity_claim__');
-    expect(names.filter(name => name.startsWith('__rx_identity__:'))).toHaveLength(1);
-    await close(rx);
+  it('0.0.29 绑定过身份的库：别人被拒且绑定行不变；原主人打开，旧摘要换成现行摘要', async () => {
+    const legacy = await createLegacyDatabase(9, { identity: OWNER });
+    const openAs = (identity: AiaoRxIdentity) => createDatabase(legacy.dataDir, legacy.dbName, { identity });
 
-    const stranger = createDatabase(legacy.dataDir, legacy.dbName, {
-      identity: { scope: IDENTITY.scope, subject: 'someone-else' }
-    });
+    const stranger = openAs(STRANGER);
     await expect(connect(stranger)).rejects.toMatchObject({ name: 'AiaoRxIdentityMismatchError' });
+    await close(stranger);
+    expect(await rawIdentityState(legacy.dataDir)).toEqual(boundTo(OWNER_DIGESTS.legacy));
+
+    const owner = openAs(OWNER);
+    const adapter = await connect(owner);
+    const todos = await adapter.internalQuery<{ title: string }>(`SELECT "title" FROM "public"."LegacyUpgradeTodo"`);
+    expect(todos.rows).toEqual([{ title: 'first, edited' }]);
+    await close(owner);
+    expect(await rawIdentityState(legacy.dataDir)).toEqual(boundTo(OWNER_DIGESTS.current));
+  });
+
+  it('0.0.29 没声明身份、由同步插件绑定的库：别的会话被拒且绑定不变；原会话同步，两处摘要一起改写', async () => {
+    const legacy = await createLegacyDatabase(9, { session: OWNER }, bindSession);
+    // 不声明身份就不核对也不改写：连接只换行名前缀，摘要留给第一次同步
+    const stranger = createDatabase(legacy.dataDir, legacy.dbName, { session: STRANGER });
+    await connect(stranger);
+    await expect(stranger.syncManager.verifyRemoteBackend()).rejects.toMatchObject({ name: 'IdentityMismatchError' });
+    await close(stranger);
+    expect(await rawIdentityState(legacy.dataDir)).toEqual(boundTo(OWNER_DIGESTS.legacy, OWNER_DIGESTS.legacy));
+
+    const owner = createDatabase(legacy.dataDir, legacy.dbName, { session: OWNER });
+    await connect(owner);
+    await owner.syncManager.verifyRemoteBackend();
+    await owner.syncManager.verifyRemoteBackend();
+    await close(owner);
+    expect(await rawIdentityState(legacy.dataDir)).toEqual(boundTo(OWNER_DIGESTS.current, OWNER_DIGESTS.current));
+  });
+
+  it('0.0.29 声明了身份又同步过的库：连接改写核心绑定，第一次同步改写同步插件的绑定', async () => {
+    const legacy = await createLegacyDatabase(9, { identity: OWNER, session: OWNER }, bindSession);
+    const owner = createDatabase(legacy.dataDir, legacy.dbName, { identity: OWNER, session: OWNER });
+    await connect(owner);
+    await owner.syncManager.verifyRemoteBackend();
+    await close(owner);
+    expect(await rawIdentityState(legacy.dataDir)).toEqual(boundTo(OWNER_DIGESTS.current, OWNER_DIGESTS.current));
+  });
+
+  it('同步插件改写到一半失败：核心绑定与插件绑定一起回滚；去掉故障后同一个实例重试成功', async () => {
+    const legacy = await createLegacyDatabase(9, { session: OWNER }, bindSession);
+    const owner = createDatabase(legacy.dataDir, legacy.dbName, { session: OWNER });
+    const adapter = await connect(owner);
+    const identityState = () => readIdentityState(adapterQueryable(adapter));
+    await adapter.internalQuery(`
+      CREATE FUNCTION public.inject_identity_failure() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'injected identity rewrite failure'; END;
+      $$ LANGUAGE plpgsql`);
+    // 插件的绑定行排在核心绑定之后改写：在那一步炸，验的是核心那一行一起回滚
+    await adapter.internalQuery(`
+      CREATE TRIGGER inject_identity_failure BEFORE UPDATE ON "rx"."rx_sync_identity_binding"
+        FOR EACH ROW EXECUTE FUNCTION public.inject_identity_failure()`);
+
+    await expect(owner.syncManager.verifyRemoteBackend()).rejects.toThrow('injected identity rewrite failure');
+    expect(await identityState()).toEqual(boundTo(OWNER_DIGESTS.legacy, OWNER_DIGESTS.legacy));
+
+    await adapter.internalQuery(`DROP TRIGGER inject_identity_failure ON "rx"."rx_sync_identity_binding"`);
+    await owner.syncManager.verifyRemoteBackend();
+    expect(await identityState()).toEqual(boundTo(OWNER_DIGESTS.current, OWNER_DIGESTS.current));
   });
 
   it('加密库 7 → 10：密钥环表随之改名，原口令解锁后旧密文可读', async () => {

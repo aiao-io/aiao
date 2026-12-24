@@ -4,7 +4,7 @@ import { getEntityMetadata } from '../rx-utils.js';
 import {
   AiaoRxIdentityMismatchError,
   assertIdentityBinding,
-  getAiaoRxIdentityKey
+  getAiaoRxIdentityKeys
 } from '../system/identity-binding.js';
 import { AiaoRxBackupError } from './backup-error.js';
 import { computeAiaoRxConstraintFingerprint, computeAiaoRxSchemaFingerprint } from './schema-fingerprint.js';
@@ -59,13 +59,14 @@ export const getAiaoRxBackupConstraintFingerprint = (rx: AiaoRx): string =>
  *
  * @remarks
  * 目标没有声明 `identity`、库没有绑定、或绑定的正是目标的身份时放行；没有绑定的库由第一次连接就地绑定到目标的身份
- * （US-035）。判定与打开库时用的是同一个原语，两处口径不会分叉。各 adapter 在恢复事务提交之前调用，拒绝时整笔回滚。
+ * （US-035），0.0.29 写下的旧身份键也认作本人、由第一次连接换成现行键。判定与打开库时用的是同一个原语，
+ * 两处口径不会分叉。各 adapter 在恢复事务提交之前调用，拒绝时整笔回滚。
  */
 export const assertAiaoRxRestoreIdentity = (rx: AiaoRx, migrationNames: readonly string[]): void => {
   const { identity } = rx.config;
   if (identity === undefined) return;
   try {
-    assertIdentityBinding(migrationNames, getAiaoRxIdentityKey(identity));
+    assertIdentityBinding(migrationNames, getAiaoRxIdentityKeys(identity));
   } catch (error) {
     if (error instanceof AiaoRxIdentityMismatchError)
       throw new AiaoRxBackupError('incompatible_archive', 'Backup archive belongs to another identity', {

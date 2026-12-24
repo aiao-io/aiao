@@ -372,7 +372,7 @@ watch(
     rowNavigator?.update(records, columns as Record<string, unknown>[]);
     const columnsChanged = columns !== prevColumns;
     if (columnsChanged) {
-      updateTableRecords(tableInstance.value, records, prevColumns ?? columns, columns);
+      updateTableRecords(tableInstance.value, records, prevColumns ?? columns, columns, props.tableOptions);
       prevColumns = columns;
       prevRecords = records;
       committedRecords = [...records];
@@ -458,7 +458,6 @@ defineExpose({
       v-if="records.length === 0 && !loading"
       class="text-base-content/40 absolute inset-x-0 bottom-0 flex items-center justify-center text-sm"
       :style="{ top: headerHeight + 'px' }"
-      :aria-label="t('common.noData')"
       role="status"
     >
       <div class="empty-slot">

@@ -11,8 +11,9 @@ type Handler = (event: unknown) => void;
 
 function loadWorker() {
   const handlers = new Map<string, Handler>();
-  const fetcher = vi.fn();
-  const cache = { addAll: vi.fn().mockResolvedValue(undefined), put: vi.fn(), match: vi.fn() };
+  /** 缺省是没有引用脚本的外壳文档。 */
+  const fetcher = vi.fn<typeof fetch>(async () => new Response('<html>shell</html>'));
+  const cache = { put: vi.fn(), match: vi.fn() };
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
     keys: vi.fn().mockResolvedValue([] as string[]),
@@ -24,8 +25,8 @@ function loadWorker() {
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn() }
   };
-  runInNewContext(script, { self: scope, caches, URL, fetch: fetcher });
-  return { handlers, cache, caches, fetcher };
+  runInNewContext(script, { self: scope, caches, URL, Response, AbortSignal, fetch: fetcher });
+  return { handlers, cache, caches, fetcher, stored: () => cache.put.mock.calls.map(([key]) => key as string) };
 }
 
 /**
@@ -61,7 +62,7 @@ function cacheShell(source: unknown, urls: unknown = [`${origin}/assets/app.js`]
 
 describe('协作页面的离线 Service Worker', () => {
   it('同源窗口发来 cache-shell 时缓存页面外壳与静态资源，并应答成功', async () => {
-    const { handlers, cache } = loadWorker();
+    const { handlers, stored } = loadWorker();
     const urls = [
       `${origin}/assets/app.js`,
       `${origin}/assets/app.css`,
@@ -73,7 +74,7 @@ describe('协作页面的离线 Service Worker', () => {
     const { event, port, settled } = cacheShell({ url: `${origin}/s/team~app/workspace` }, urls);
     handlers.get('message')!(event);
     await settled();
-    expect(cache.addAll).toHaveBeenCalledWith([`${origin}/`, `${origin}/assets/app.js`, `${origin}/assets/app.css`]);
+    expect(stored()).toEqual([`${origin}/assets/app.js`, `${origin}/assets/app.css`, `${origin}/`]);
     expect(port.postMessage).toHaveBeenCalledWith({ ok: true });
   });
 
@@ -102,9 +103,31 @@ describe('协作页面的离线 Service Worker', () => {
     expect(caches.open).not.toHaveBeenCalled();
   });
 
+  it('外壳文档每次都重新取，不用浏览器 HTTP 缓存里可能过期的；它引用的脚本都在这一代里才存', async () => {
+    const { handlers, cache, fetcher } = loadWorker();
+    const entry = '<script type="module" src="main-ABC.js"></script>';
+    const send = async () => {
+      fetcher.mockImplementationOnce(async () => new Response(entry));
+      const { event, port, settled } = cacheShell({ url: `${origin}/entities` }, []);
+      handlers.get('message')!(event);
+      await settled();
+      return port.postMessage.mock.calls;
+    };
+    cache.match.mockResolvedValue(new Response('stored'));
+    expect(await send()).toEqual([[{ ok: true }]]);
+    expect(fetcher).toHaveBeenCalledWith(`${origin}/`, expect.objectContaining({ cache: 'no-cache' }));
+    expect(cache.match).toHaveBeenCalledWith(`${origin}/main-ABC.js`, { ignoreVary: true });
+    expect(cache.put).toHaveBeenCalledExactlyOnceWith(`${origin}/`, expect.any(Response));
+    // 引用的脚本不在这一代里、也没有存过文档：失败，不存
+    cache.put.mockClear();
+    cache.match.mockResolvedValue(undefined);
+    expect(await send()).toEqual([[{ ok: false }]]);
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
   it('缓存失败时向页面应答失败而不是静默超时', async () => {
     const { handlers, cache } = loadWorker();
-    cache.addAll.mockRejectedValue(new Error('quota'));
+    cache.put.mockRejectedValue(new Error('quota'));
     const { event, port, settled } = cacheShell({ url: `${origin}/collaboration` });
     handlers.get('message')!(event);
     await settled();
@@ -112,12 +135,26 @@ describe('协作页面的离线 Service Worker', () => {
   });
 
   it('urls 里有无法解析的字符串时应答失败，而不是抛出未捕获异常让页面等到超时', async () => {
-    const { handlers, cache } = loadWorker();
+    const { handlers, fetcher } = loadWorker();
     const { event, port, settled } = cacheShell({ url: `${origin}/collaboration` }, ['http://']);
     expect(() => handlers.get('message')!(event)).not.toThrow();
     await settled();
-    expect(cache.addAll).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
     expect(port.postMessage).toHaveBeenCalledWith({ ok: false });
+  });
+
+  it.each([
+    ['取不到', () => new Response('', { status: 404 })],
+    ['答的是页面文档', () => new Response('<html>', { headers: { 'content-type': 'text/html; charset=utf-8' } })]
+  ])('清单里有一个资源%s：应答失败，一个都不写', async (_name, broken) => {
+    const { handlers, cache, fetcher } = loadWorker();
+    const gone = `${origin}/assets/gone.js`;
+    fetcher.mockImplementation(async input => (input === gone ? broken() : new Response('body')));
+    const { event, port, settled } = cacheShell({ url: `${origin}/entities` }, [`${origin}/assets/app.js`, gone]);
+    handlers.get('message')!(event);
+    await settled();
+    expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({ ok: false });
+    expect(cache.put).not.toHaveBeenCalled();
   });
 });
 
@@ -137,14 +174,14 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     ['变更请求列表', `${origin}/pulls?state=closed`],
     ['旧的空间地址', `${origin}/s/team~app/pull/pr-1`],
     ['旧地址 /collaboration', `${origin}/collaboration`]
-  ])('对%s的导航网络优先，成功就以固定的键刷新缓存的外壳文档（ADMIN-US-237）', async (_name, url) => {
+  ])('对%s的导航网络优先；取到的文档不存，外壳文档只在它的脚本都缓存好之后才换（ADMIN-US-237）', async (_name, url) => {
     const { handlers, cache, fetcher } = loadWorker();
     fetcher.mockResolvedValue(new Response('<html>online</html>'));
     const { event, answer, background } = request(url, { mode: 'navigate' });
     handlers.get('fetch')!(event);
     expect(await (await answer())!.text()).toBe('<html>online</html>');
     await background();
-    expect(cache.put).toHaveBeenCalledWith(shell, expect.any(Response));
+    expect(cache.put).not.toHaveBeenCalled();
   });
 
   it('工作台路由清单里的每一段（含页面尚未交付的段）都应答（ADMIN-US-237：清单增段时 Service Worker 跟上）', async () => {
@@ -190,7 +227,7 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
   });
 
   it('按应用版本分代（ADMIN-US-239 AC#12）：交来版本时写进这一版的一代，预取完成后删去其余各代；版本不合格时写进最新的一代', async () => {
-    const { handlers, caches, cache } = loadWorker();
+    const { handlers, caches, cache, stored } = loadWorker();
     const old = 'admin-collaboration-shell-v4:old';
     caches.keys.mockResolvedValue([old, 'other-cache']);
     const fresh = cacheShell({ url: `${origin}/entities` });
@@ -198,17 +235,17 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     handlers.get('message')!(fresh.event);
     await fresh.settled();
     expect(caches.open).toHaveBeenCalledWith('admin-collaboration-shell-v4:build-2');
-    expect(cache.addAll).toHaveBeenCalledTimes(1);
+    expect(stored()).toEqual([`${origin}/assets/app.js`, `${origin}/`]);
     expect(caches.delete.mock.calls).toEqual([[old]]);
     expect(fresh.port.postMessage).toHaveBeenCalledWith({ ok: true });
-    // 缓存失败时不删上一代
+    // 缓存失败时不删上一代，只删没存成的这一代
     caches.delete.mockClear();
-    cache.addAll.mockRejectedValueOnce(new Error('quota'));
+    cache.put.mockRejectedValueOnce(new Error('quota'));
     const failed = cacheShell({ url: `${origin}/entities` });
     Object.assign(failed.event.data, { version: 'build-3' });
     handlers.get('message')!(failed.event);
     await failed.settled();
-    expect(caches.delete).not.toHaveBeenCalled();
+    expect(caches.delete.mock.calls).toEqual([['admin-collaboration-shell-v4:build-3']]);
     expect(failed.port.postMessage).toHaveBeenCalledWith({ ok: false });
     caches.open.mockClear();
     caches.keys.mockResolvedValue(['admin-collaboration-shell-v4:a', 'admin-collaboration-shell-v4:b']);
@@ -244,21 +281,21 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     const cached = request(spacePage, { mode: 'navigate' });
     handlers.get('fetch')!(cached.event);
     expect(await (await cached.answer())!.text()).toBe('<html>cached</html>');
-    expect(cache.match).toHaveBeenCalledWith(shell);
+    expect(cache.match).toHaveBeenCalledWith(shell, { ignoreVary: true });
     cache.match.mockResolvedValueOnce(undefined);
     const empty = request(spacePage, { mode: 'navigate' });
     handlers.get('fetch')!(empty.event);
     await expect(empty.answer()).rejects.toThrow('offline');
   });
 
-  it('同源静态资源以请求本身为键缓存，离线时回放', async () => {
+  it('同源静态资源与预取一样以地址为键缓存，离线时回放', async () => {
     const { handlers, cache, fetcher } = loadWorker();
     fetcher.mockResolvedValueOnce(new Response('script'));
     const online = request(`${origin}/assets/app.js`);
     handlers.get('fetch')!(online.event);
     await online.answer();
     await online.background();
-    expect(cache.put).toHaveBeenCalledWith(online.event.request, expect.any(Response));
+    expect(cache.put).toHaveBeenCalledWith(`${origin}/assets/app.js`, expect.any(Response));
     fetcher.mockRejectedValueOnce(new TypeError('offline'));
     cache.match.mockResolvedValueOnce(new Response('cached script'));
     const offline = request(`${origin}/assets/app.js`);
@@ -266,24 +303,29 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     expect(await (await offline.answer())!.text()).toBe('cached script');
   });
 
-  it('非 2xx 响应不写入缓存，但原样返回给页面', async () => {
+  it.each([
+    ['非 2xx 响应', 500],
+    ['资源不在、服务器答的 200 页面文档', 200]
+  ])('%s不写入缓存，但原样返回给页面', async (_name, status) => {
     const { handlers, cache, fetcher } = loadWorker();
-    fetcher.mockResolvedValue(new Response('<html>boom</html>', { status: 500 }));
-    const { event, answer } = request(shell, { mode: 'navigate' });
+    const headers = { 'content-type': 'text/html' };
+    fetcher.mockResolvedValue(new Response('<html>boom</html>', { status, headers }));
+    const { event, answer, background } = request(`${origin}/assets/app.js`);
     handlers.get('fetch')!(event);
     const response = (await answer())!;
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(status);
     expect(await response.text()).toBe('<html>boom</html>');
+    await background();
     expect(cache.put).not.toHaveBeenCalled();
   });
 
   it('网络成功但写缓存失败（如配额超限）时仍返回网络响应，写缓存的失败留给后台任务', async () => {
     const { handlers, cache, fetcher } = loadWorker();
-    fetcher.mockResolvedValue(new Response('<html>online</html>'));
+    fetcher.mockResolvedValue(new Response('script'));
     cache.put.mockRejectedValue(new DOMException('quota', 'QuotaExceededError'));
-    const { event, answer, background } = request(shell, { mode: 'navigate' });
+    const { event, answer, background } = request(`${origin}/assets/app.js`);
     handlers.get('fetch')!(event);
-    expect(await (await answer())!.text()).toBe('<html>online</html>');
+    expect(await (await answer())!.text()).toBe('script');
     expect(cache.match).not.toHaveBeenCalled();
     const [task] = await background();
     expect(task).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ name: 'QuotaExceededError' }) });
@@ -342,7 +384,7 @@ describe('协作页面的离线 Service Worker：同源部署的另一个应用�
     handlers.get('fetch')!(event);
     expect(await (await answer())!.text()).toBe('asset');
     await background();
-    expect(cache.put).toHaveBeenCalledWith(event.request, expect.any(Response));
+    expect(cache.put).toHaveBeenCalledWith(url, expect.any(Response));
   });
 
   it.each([
@@ -360,7 +402,7 @@ describe('协作页面的离线 Service Worker：同源部署的另一个应用�
   });
 
   it('页面交来的清单里子路径下另一个应用的资源不预取', async () => {
-    const { handlers, cache } = loadWorker();
+    const { handlers, stored } = loadWorker();
     const { event, settled } = cacheShell({ url: `${origin}/entities` }, [
       `${origin}/main-ABC.js`,
       `${origin}/assets/index-ABC.js`,
@@ -369,6 +411,6 @@ describe('协作页面的离线 Service Worker：同源部署的另一个应用�
     ]);
     handlers.get('message')!(event);
     await settled();
-    expect(cache.addAll).toHaveBeenCalledWith([`${origin}/`, `${origin}/main-ABC.js`, `${origin}/assets/index-ABC.js`]);
+    expect(stored()).toEqual([`${origin}/main-ABC.js`, `${origin}/assets/index-ABC.js`, `${origin}/`]);
   });
 });

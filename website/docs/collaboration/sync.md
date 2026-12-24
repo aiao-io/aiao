@@ -580,6 +580,7 @@ try {
 - **不带 `identity` 时行为不变**，包括打开一个已经绑定了某个身份的库：不核对、不改绑。
 - **本功能之前建的库没有绑定**：第一次带 `identity` 打开时就地绑给这个身份，之后别的身份打不开它。
   应用改用按身份命名的库之后，原先那个固定名字的库不会自动搬过去，是否搬、怎么搬由应用决定。
+- **0.0.29 按身份建的库是另一个名字**：摘要的算法在 0.0.30 变了。库里的绑定自动改写，库名要应用自己找，见[身份摘要也变了](../migration/persisted-identifiers.md#按身份分开的本地库身份摘要也变了)。
 - **库名长度**：名字是 `<基础名>-<16 位十六进制>`，比基础名多 17 个字节，后端看到的库名再多 `@0_1` 4 个字节。wa-sqlite 内置 VFS 的上限 49 字节（基础名 28 字节以内），sqlite-wasm idb / idb-memory VFS 46 字节（基础名 25 字节以内）。给 `getAiaoRxIdentityDatabaseName(base, identity, { maxBytes })` 传后端的上限（`WA_SQLITE_MAX_DATABASE_NAME_BYTES` / `SQLITE_WASM_IDB_MAX_DATABASE_NAME_BYTES`），超出时在算名字时就报错，写明上限与实际长度。
 - **远端适配器要实现 `callerIdentity()`**：声明了身份却问到不支持的适配器会拒绝同步，不会当作通过。Supabase 适配器按当前会话令牌回答
   （已登录是用户 id，未登录是 `anon`）；自己写适配器时继承 `AiaoRxAdapterRemoteBase` 并覆盖它。

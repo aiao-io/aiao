@@ -38,6 +38,8 @@ import { AmbiguousSqlError, isTransactionControl, topLevelStatements, type SqlSt
  *   停用或改掉含义（定义与调用的函数按安装基线的 `memberGuards` 核对），以及这个文件在 `public` 里建出或改动的、客户端能访问的对象都在
  *   允许名单里（与文件事务开头的快照比）。文件里外层 `BEGIN;`/`COMMIT;` 之外不能有任何事务控制（中途提交会让核对落空），执行之前
  *   就拒绝。Admin 的成员规则与触发器在产品迁移与初始化里，团队 SQL 重跑不删它们；还没有团队之前六个命令无从调用（每个命令都要调用者是团队成员），所以首次安装在产品迁移建出触发器之前也没有绕过 Admin 守卫的窗口。
+ *   03 会把平台的邀请预览建回没有准入的版本（ADMIN-US-291）：库里已经是带准入的那一个时，在 03 自己的事务里换回来，随后的产品迁移再写
+ *   一次这一版的。
  * - 首次安装只面向空库：系统表、同步函数、工具函数与生产权限四份脚本放在同一个事务里，任一份失败整体回滚。系统表脚本末尾的整库授权
  *   与关掉日志表、分支表、远端身份表行级安全的那一段，由同一事务里随后的生产权限脚本收回，别的连接看不到这段宽松的状态。
  * - 已按本安装集装好的库走升级：平台的增量脚本、同步函数、工具函数与生产权限脚本同一个事务（平台的升级指引，不重跑系统表脚本）。
@@ -887,11 +889,20 @@ async function readTeam(options: InstallOptions): Promise<TeamFile[]> {
 }
 
 /**
+ * 库里平台的邀请预览（`teamOverrides`）带着准入时的定义；没有这个函数，或它还是平台默认的版本（首次安装、从没有准入的版本升级）时没有。
+ */
+export const gatedPreviewSql = `
+  SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition FROM pg_catalog.pg_proc p
+  WHERE p.oid = pg_catalog.to_regprocedure('public.rx_team_invitation_preview(text, text, text)')
+    AND pg_catalog.strpos(p.prosrc, 'admin_private.invitation_preview_admitted(') > 0`;
+
+/**
  * 逐个执行团队 SQL（ADMIN-US-290 阶段 A、阶段 M 与复核）：每个文件在它自己的事务里执行，不再包一层（文件里的 `BEGIN;` 与 `SET LOCAL`
  * 要求如此）。先执行到文件自己的 `BEGIN;`，在这个事务的开头读一次守卫触发器（{@link captureTeamGuardTriggers}）与 `public` 对象的快照
  * （{@link publicObjectsSnapshotSql}），再执行其余部分，文件末尾的 `COMMIT;` 换成「核对客户端能执行的团队函数、客户端对 `rx_team` 的访问、
  * 守卫触发器（含按安装基线核对定义与调用的函数）与这个文件在 `public` 里建出或改动的、客户端能访问的对象（{@link teamClientGuardSql}，最后
- * 一个文件另要求允许的函数都在），再提交」：有偏差时这个文件不提交。某个文件失败时回滚它的事务再抛出：之前的文件已经提交，起点判定为团队
+ * 一个文件另要求允许的函数都在），再提交」：有偏差时这个文件不提交。平台的邀请预览原来带着准入（{@link gatedPreviewSql}）的，提交之前按原样
+ * 换回来：重装的任何时刻，宿主不放行的人都看不到邀请。某个文件失败时回滚它的事务再抛出：之前的文件已经提交，起点判定为团队
  * SQL 没装齐，重走安装步骤接着装。
  */
 async function runTeam(
@@ -906,7 +917,9 @@ async function runTeam(
       await connection.query(files[index].begin);
       const triggers = guardTriggersAfter(index, await captureTeamGuardTriggers(connection), pins);
       const snapshot = await capturePublicObjects(connection);
+      const { rows: previews } = await connection.query(gatedPreviewSql);
       await connection.query(files[index].rest);
+      for (const preview of previews) await connection.query(String(preview['definition']));
       await connection.query(teamClientGuardSql({ complete: index === teamScripts.length - 1, triggers, snapshot }));
       await connection.query('COMMIT');
     } catch (error) {

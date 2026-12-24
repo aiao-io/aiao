@@ -15,8 +15,6 @@ The [`rxdb`](https://rxdb.info) package on npm is a mature NoSQL document databa
 | License and commercialization | Open-source core, some plugins are paid                                  | Fully MIT                                                                                                                                                                                                                                                                                                                       |
 | Maturity                      | Years of production use                                                  | 0.x, the API is not frozen yet; see [Versioning](/versioning.md)                                                                                                                                                                                                                                                                |
 
-The linked working-tree plugin guide and the version policy page are not translated yet and remain in Chinese.
-
 ## Which one to use
 
 - Your data is naturally document-shaped and you want ready-made multi-device replication and a large ecosystem → use `rxdb`.

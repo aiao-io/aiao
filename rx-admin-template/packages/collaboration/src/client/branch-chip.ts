@@ -512,26 +512,14 @@ function ask(
           confirm.disabled = false;
         })
       );
-    box.append(
-      problem,
-      modalActions(
-        button(
-          '取消',
-          () => {
-            close();
-            resolve(null);
-          },
-          false,
-          { tone: 'ghost' }
-        ),
-        confirm
-      )
-    );
+    box.append(problem, modalActions(button('取消', close, false, { tone: 'ghost' }), confirm));
+    // 标题栏的「关闭」与 Esc 也是取消；确认时先交回名称，随后的这一次不起作用
+    dialog.addEventListener('close', () => resolve(null));
     async function done(): Promise<void> {
       try {
         await submit(name.control.value, mode);
-        close();
         resolve(name.control.value.trim());
+        close();
       } catch (error) {
         problem.replaceChildren(failureNote(error));
       }

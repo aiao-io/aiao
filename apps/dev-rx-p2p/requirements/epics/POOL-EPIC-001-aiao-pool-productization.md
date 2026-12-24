@@ -17,7 +17,7 @@ owner: jimmy
 ## 目标
 
 - [ ] 回退路径内容加密：客户端加密后上传 R2，服务器全程不可读（[POOL-US-101](../stories/ops/POOL-US-101-fallback-content-encryption.md)）
-- [ ] 速率限制、举报与邀请制 beta：控制滥用与成本，滥用演练闭环（[POOL-US-102](../stories/ops/POOL-US-102-rate-limit-report-invite.md)）
+- [x] 速率限制、举报与邀请制 beta：控制滥用与成本，滥用演练闭环（[POOL-US-102](../stories/ops/POOL-US-102-rate-limit-report-invite.md)）
 - [ ] M1 其余三项随技术底座交付：管理后台上线（rx:US-713）、断点续传（协议层 rx:US-705 已交付，应用接入见 [POOL-US-501](../stories/transfer/POOL-US-501-resumable-download.md)）、自定义域名 pool.aiao.io（工程项）
 - [ ] M1 验收：≥1 个真实团队连续使用 2 周；滥用演练通过；e2e 全绿
 - [ ] M2 桌面端与 M3 商业化分别以新 story 立项（D-05 / D-03，M3 前定案）

@@ -384,7 +384,7 @@ describe('首次安装：平台四份脚本同一个事务（AC#12），安装�
     if (updating) {
       const baseline: InstallBaseline = {
         $comment:
-          'ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，三个产品覆盖、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义与它们调用的函数的定义摘要（memberGuards）。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异',
+          'ADMIN-US-281、ADMIN-US-290 安装集核对的基线：一次干净安装（平台 01、02、04 与生产权限脚本，再团队 SQL 01～07，再全部产品迁移）之后 public 与 rx_team 的函数、表与视图、触发器、策略，四个产品覆盖、平台登记表里的同步登记、安装集建的两个角色，以及守着成员命令的触发器的定义、它们调用的函数与再依靠的函数的定义摘要（memberGuards）。由 install.integration.spec.ts 带 ADMIN_UPDATE_INSTALL_BASELINE=1 生成，评审时逐行看差异',
         ...(await captureInstallSet(main.pool))
       };
       await writeFile(await installBaselineFile(), `${JSON.stringify(baseline, null, 2)}\n`);
@@ -637,7 +637,7 @@ describe('团队的作用域、团队 SQL 重跑与篡改演练、升级过程�
     }
   });
 
-  it('重跑团队 SQL 01～07：授权函数不变（OID、定义与执行权），每个人的授权与平台邀请表不变，Admin 的触发器与成员规则都在，核对没有任何偏差（ADMIN-US-290 阶段 M）；篡改（装平台默认的 08）之后工作台的作用域没了、核对指出授权函数不是产品的版本，重走安装步骤恢复', async () => {
+  it('重跑团队 SQL 01～07：授权函数不变（OID、定义与执行权），每个人的授权与平台邀请表不变，Admin 的触发器与成员规则都在，核对只指出平台的邀请预览又没有准入了（ADMIN-US-290 阶段 M、ADMIN-US-291）；篡改（装平台默认的 08）之后工作台的作用域没了、核对指出授权函数不是产品的版本，重走安装步骤恢复', async () => {
     const people = [admin, editor, reader, unverified, outsider];
     const snapshot = async () => ({
       definition: await grantsDefinition(),
@@ -648,8 +648,11 @@ describe('团队的作用域、团队 SQL 重跑与篡改演练、升级过程�
     for (const script of teamScripts) await main.pool.query(await teamSql(script));
     expect(await snapshot()).toEqual(before);
     // 阶段 M 起六个成员与邀请命令本来就开给登录账号，团队 SQL 03 是 CREATE TABLE IF NOT EXISTS、04 只删它自己的触发器：重跑之后
-    // 核对没有任何偏差（含客户端能执行的团队函数、Admin 的五个触发器与团队行上的成员规则）
-    expect(await verify()).toEqual([]);
+    // 客户端能执行的团队函数、Admin 的五个触发器与团队行上的成员规则都没有偏差。03 每次都把邀请预览建回平台默认的版本：不经安装步骤
+    // 自己重放团队 SQL 时，核对指出这一处
+    expect(await verify()).toEqual([
+      'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text) is not the product migration version (platform SQL ran again without the product migrations?)'
+    ]);
     expect(await commandPrivileges(main.pool)).toEqual(commandsOpen);
 
     await main.pool.query(await teamSql(teamDefaultGrantsFile));
@@ -1330,6 +1333,27 @@ describe('团队 SQL 装到一半（ADMIN-US-290 技术笔记）', () => {
     // 平台的触发器由 04 先删再建、Admin 的函数由产品迁移重建：之前与基线不同的不算这一次的团队 SQL 干的，安装照常完成
     await installOn(installed.pool);
     expect(await guardDefinitions(installed.pool)).toEqual(definitions);
+    expect(await verifyInstallSet(installed.pool)).toEqual([]);
+  }, 180_000);
+
+  it('触发器函数一字没改，它们依靠的函数被换成关掉全部守卫的版本，平台的邀请预览被团队 SQL 03 换回没有准入的版本：核对都指出；重走安装步骤恢复', async () => {
+    expect((await detectStartPoint(installed.pool)).kind).toBe('installed');
+    await installed.pool.query(
+      "CREATE OR REPLACE FUNCTION admin_private.host_owned_team(p_team_id text) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true'"
+    );
+    await installed.pool.query(await readFile(path.join(await teamSqlDirectory(), 'sql/03-invitations.sql'), 'utf8'));
+    const deviations = await verifyInstallSet(installed.pool);
+    const relied = deviations.find(line =>
+      line.startsWith(
+        'function admin_private.host_owned_team(text), which the member guards rely on, differs from the install baseline (md5 '
+      )
+    );
+    expect(relied).toBeDefined();
+    expect(deviations.find(line => line.startsWith('member commands open without Admin guards: '))).toContain(relied);
+    expect(deviations).toContain(
+      'rx_team_invitation_preview(p_team_id text, p_invitation_id text, p_token text) is not the product migration version (platform SQL ran again without the product migrations?)'
+    );
+    await installOn(installed.pool);
     expect(await verifyInstallSet(installed.pool)).toEqual([]);
   }, 180_000);
 

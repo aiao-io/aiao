@@ -5,17 +5,14 @@
  * @remarks
  * - 「持有」以本机设备的清单记录为准：storage 里有文件、没有记录（登记失败）的不算持有，下一次下载覆盖它。
  *   storage 的 metadata 是 `SyncType.None`，只在本地库，不进同步。
- * - 下载按块乱序、多源写入，storage 的写入只能顺序追加：块先写本应用自己的交换文件
- *   （OPFS 的 {@link INCOMING_DIRECTORY}，`createWritable()` 关闭前目标文件不变），整份提交之后才交给 storage，
- *   再删掉交换文件。取消或失败时 `abort()` 丢弃，storage 里不会出现半个文件。
+ * - 下载按块乱序、多源写入，storage 的写入只能顺序追加：块先各自落在本应用自己的目录里（`partial-downloads.ts`），
+ *   整份凑齐并通过校验之后才交给 storage，storage 里不会出现半个文件。
  * - 旧版本把字节直接存在 OPFS 的 {@link LEGACY_DIRECTORY}：启动时一次性迁进 storage（{@link HeldFiles.migrateLegacy}）。
  */
 import type { AiaoRxFileStorage, StorageFileMeta } from '@aiao/rx-plugin-storage';
 
 /** storage 插件里存放持有文件的目录。 */
 export const HELD_DIRECTORY = '/held';
-/** 下载中的交换文件所在的 OPFS 目录（本应用自己的，不归 storage 插件管）。 */
-export const INCOMING_DIRECTORY = 'p2p-incoming';
 /** 旧版本存放持有文件的 OPFS 目录。 */
 export const LEGACY_DIRECTORY = 'p2p-files';
 /** 迁移旧目录的同源互斥锁：同时打开的几个标签页只有一个在迁。 */
@@ -35,28 +32,9 @@ export interface HeldFilesOptions {
   readonly exclusive?: Exclusive;
 }
 
-/** 写入中的一个文件。 */
-export interface HeldFileWriter {
-  /** 在指定位置写一块。 */
-  write(position: number, bytes: Uint8Array): Promise<void>;
-  /** 写完：整份交给 storage 插件，替换原有副本。 */
-  commit(): Promise<void>;
-  /** 放弃：丢掉写了一半的内容。 */
-  discard(): Promise<void>;
-}
-
 const isNotFound = (error: unknown): boolean => error instanceof DOMException && error.name === 'NotFoundError';
 
 const webLock: Exclusive = (name, task) => navigator.locks.request(name, task);
-
-/** 删一个条目；本来就没有也算成功。 */
-const removeEntry = async (directory: FileSystemDirectoryHandle, name: string): Promise<void> => {
-  try {
-    await directory.removeEntry(name);
-  } catch (error) {
-    if (!isNotFound(error)) throw error;
-  }
-};
 
 /** 子目录；不存在时为 null，不创建。 */
 const childDirectory = async (
@@ -113,29 +91,6 @@ export class HeldFiles {
   /** 把一份字节存成某内容的副本（共享本地文件、下载提交、迁移旧文件时），替换原有副本。 */
   async store(contentHash: string, blob: Blob): Promise<void> {
     await this.#storage.upload(new File([blob], contentHash), { path: HELD_DIRECTORY, overwrite: true });
-  }
-
-  /** 开始写一个下载中的文件。 */
-  async createWriter(contentHash: string): Promise<HeldFileWriter> {
-    const root = await this.#root();
-    const incoming = await root.getDirectoryHandle(INCOMING_DIRECTORY, { create: true });
-    const handle = await incoming.getFileHandle(contentHash, { create: true });
-    const writable = await handle.createWritable();
-    let open = true;
-    return {
-      write: (position, bytes) => writable.write({ type: 'write', position, data: bytes as Uint8Array<ArrayBuffer> }),
-      commit: async () => {
-        open = false;
-        await writable.close();
-        await this.store(contentHash, await handle.getFile());
-        await incoming.removeEntry(contentHash);
-      },
-      discard: async () => {
-        if (open) await writable.abort();
-        open = false;
-        await removeEntry(incoming, contentHash);
-      }
-    };
   }
 
   /** 删除一个文件连同它的 storage 记录；本来就没有也算成功。 */

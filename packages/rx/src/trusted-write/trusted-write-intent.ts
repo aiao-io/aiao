@@ -218,6 +218,9 @@ export interface TrustedCallsite {
  * 2026-12-16 只刷新了 #13：主干单分区批读（ADMIN-US-288）让分区拉取先消费同一轮预取的首页、在撤权与退役清理前
  * 复核远端身份，`bucketed-pull.ts` 里 `applyScopedBatch` 之前的代码累计增加，声明下移 85 行、超出容差。
  * 调用点与键都没变——仍是同一个函数里的 `executor.mergeChanges(…, true)`。只核对了这一行，表头日期照旧。
+ *
+ * 2026-12-24 刷新了 #3 / #7 / #8 / #12 / #13 / #14 的行号：存储写不进去时的处理让这六处下移，#3 与 #13 超出容差。
+ * 调用点与键都没变，只核对了这六行，表头日期照旧。
  */
 export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
   {
@@ -242,7 +245,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'adapter.switchBranch',
     intent: TrustedWriteIntent.redo_invalidation,
     entrance: 'projection_rewrite',
-    verifiedAtLine: 726
+    verifiedAtLine: 788
   },
   {
     file: 'undo-redo-apply.ts',
@@ -274,7 +277,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 407
+    verifiedAtLine: 415
   },
   {
     file: 'pull-repository.ts',
@@ -282,7 +285,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 811
+    verifiedAtLine: 828
   },
   {
     file: 'cleanup-expired.ts',
@@ -314,7 +317,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 1820
+    verifiedAtLine: 1840
   },
   {
     file: 'bucketed-pull.ts',
@@ -322,7 +325,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 699
+    verifiedAtLine: 741
   },
   {
     file: 'bucketed-scope-cleanup.ts',
@@ -330,7 +333,7 @@ export const TRUSTED_CALLSITE_REGISTRY: readonly TrustedCallsite[] = [
     writePrimitive: 'executor.mergeChanges',
     intent: TrustedWriteIntent.remote_sync,
     entrance: 'remote_entity_apply',
-    verifiedAtLine: 87
+    verifiedAtLine: 104
   },
   {
     file: 'discard-command.ts',

@@ -154,7 +154,7 @@
       "outputs": ["{workspaceRoot}/coverage/{projectRoot}", "{workspaceRoot}/coverage/{projectRoot}-browser"]
     },
     "e2e-remote": {
-      "inputs": ["default", "^production"]
+      "inputs": ["default", "^production", "{workspaceRoot}/docker/**/*"]
     },
     "audit-secrets": {
       "inputs": ["default", "^production"]

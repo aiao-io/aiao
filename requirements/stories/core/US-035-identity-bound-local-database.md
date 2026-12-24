@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-015-identity-scoped-sync
 created: 2026-11-19
-updated: 2026-11-24
+updated: 2026-12-24
 tags: [core, sync, identity, local-database]
 ---
 
@@ -113,6 +113,7 @@ INVEST 检查清单:
 - **与远端身份守卫的关系**：[`RemoteBackendMismatchError`](../../../packages/rx-plugin-sync/src/remote-backend.ts) 管的是「远端库换了」，提供 `rebindRemoteBackend()`。本故事管的是「调用者换了」，不自动改绑，显式改绑也不在范围内。核对时机相同：与远端交换数据之前，以及拉回的每一轮落库之前。
 - **换身份时的在途请求**：`destroy()` 结束同步插件的这一轮连接，还在等本地适配器的在途操作以 `AiaoRxError` 结束，不会等到下一个实例的适配器；已经拿到响应的一轮在落库之前再核对一次，会话换了主人就一行不写、游标不动。
 - **身份键**：对「后端标识 + 身份」取摘要。不可逆是为了库名里不出现用户 id；用户 id 本身是随机的 UUID，不靠摘要保密。
+- **摘要的域串冻结**：身份键是 `SHA-256(JSON.stringify([域串, 1, scope, subject]))`，域串 `'rx-identity'` 登记在 [`persisted-identifiers.json`](../../persisted-identifiers.json)，值由单测的常量钉死。0.0.29 用的是另一个域串，核对时两种键都认作本人，打开或首次同步时在一个事务里换成现行键；它的库名由 `getLegacyAiaoRxIdentityDatabaseName()` 给出，找旧库由应用做。
 - **未登录只有一个身份**：没有会话的访客都记为 anon，公开数据本来就不需要区分人。
 
 ## 实现文件

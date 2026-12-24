@@ -532,6 +532,12 @@ describe('对话框与英文界面', () => {
     const second = document.querySelector<ModalDialog>('[data-testid="conflict-dialog"]')!;
     await pressEscape(second);
     expect(cancelled).toHaveBeenCalledTimes(2);
+    // 标题栏的「关闭」与取消一样通知；调用方确认之后自己关闭，不算取消
+    openConflictDialog(inputOf({ scene: 'update' }), confirm, undefined, cancelled);
+    document.querySelector<HTMLElement>('[data-testid="conflict-dialog"] [data-testid="dialog-close"]')!.click();
+    expect(cancelled).toHaveBeenCalledTimes(3);
+    openConflictDialog(inputOf({ scene: 'update' }), confirm, undefined, cancelled).close();
+    expect(cancelled).toHaveBeenCalledTimes(3);
     // 缺省是变更请求的写法
     openConflictDialog(inputOf(), confirm);
     expect(

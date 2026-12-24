@@ -214,6 +214,10 @@
         "kind": "value"
       },
       {
+        "name": "createEntityListSourceFetcher",
+        "kind": "value"
+      },
+      {
         "name": "createEntityRowNavigator",
         "kind": "value"
       },
@@ -350,6 +354,10 @@
         "kind": "value"
       },
       {
+        "name": "deriveEntityListSourceState",
+        "kind": "value"
+      },
+      {
         "name": "deriveRowCapabilities",
         "kind": "value"
       },
@@ -363,6 +371,10 @@
       },
       {
         "name": "describeHistoryBarrier",
+        "kind": "value"
+      },
+      {
+        "name": "describeInvalidRules",
         "kind": "value"
       },
       {
@@ -587,6 +599,14 @@
       },
       {
         "name": "EntityListSnapshot",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListSourceFetcher",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListSourceState",
         "kind": "type"
       },
       {
@@ -1330,6 +1350,10 @@
         "kind": "type"
       },
       {
+        "name": "resolveEntityListSource",
+        "kind": "value"
+      },
+      {
         "name": "resolveQueryDrop",
         "kind": "value"
       },
@@ -1615,6 +1639,10 @@
       },
       {
         "name": "ValueInput",
+        "kind": "value"
+      },
+      {
+        "name": "viewSourceRow",
         "kind": "value"
       },
       {

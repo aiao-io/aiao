@@ -67,7 +67,8 @@ const createPushManager = (
       localChanges.filter(change => change.id === query.where.rules[0].value)
     )
   };
-  const getLocalRepositories = vi.fn(async () => ({ branchRepository, changeRepository }));
+  const adapter: { assertStorageWritable?(): Promise<void> } = {};
+  const getLocalRepositories = vi.fn(async () => ({ adapter, branchRepository, changeRepository }));
   const getRemoteRepositories = vi.fn(async () => ({ adapter: remoteAdapter }));
   const vm = {
     getCurrentBranch: vi.fn(async () => branch),
@@ -76,7 +77,7 @@ const createPushManager = (
     getRemoteRepositories
   } as unknown as SyncManager;
 
-  return { vm, branchRepository, changeRepository, getLocalRepositories, getRemoteRepositories };
+  return { vm, adapter, branchRepository, changeRepository, getLocalRepositories, getRemoteRepositories };
 };
 
 describe('push-branch', () => {
@@ -99,6 +100,30 @@ describe('push-branch', () => {
 
     await expect(pushBranch(harness.vm)).resolves.toEqual({ synced: 0, skipped: [], forkPointPending: false });
     expect(harness.getLocalRepositories).not.toHaveBeenCalled();
+  });
+
+  it('本地还写不进持久存储：不推分支，免得远端有了、本地记不住', async () => {
+    const pushBranches = vi.fn(async () => ({ synced: 1, skipped: [] }));
+    const harness = createPushManager(
+      { id: 'feature', local: true, remote: false, parentId: 'main' },
+      { pushBranches }
+    );
+    const error = Object.assign(new Error('quota'), { code: 'STORAGE_NOT_WRITABLE' });
+    harness.adapter.assertStorageWritable = vi.fn().mockRejectedValue(error);
+
+    await expect(pushBranch(harness.vm)).rejects.toBe(error);
+    expect(pushBranches).not.toHaveBeenCalled();
+  });
+
+  // 推送完实体之后补推分叉点走的就是这条：本地没有要记的，写不进去也不该让整次推送失败
+  it('远端已经有这个分支：推完没有要在本地记的，写不进持久存储也照推', async () => {
+    const pushBranches = vi.fn(async () => ({ synced: 1, skipped: [] }));
+    const harness = createPushManager({ id: 'feature', local: true, remote: true, parentId: 'main' }, { pushBranches });
+    const error = Object.assign(new Error('quota'), { code: 'STORAGE_NOT_WRITABLE' });
+    harness.adapter.assertStorageWritable = vi.fn().mockRejectedValue(error);
+
+    await expect(pushBranch(harness.vm)).resolves.toMatchObject({ synced: 1 });
+    expect(harness.branchRepository.update).not.toHaveBeenCalled();
   });
 
   it('pushes the branch payload and marks a newly synced local branch as remote', async () => {

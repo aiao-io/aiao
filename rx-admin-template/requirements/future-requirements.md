@@ -27,7 +27,7 @@
 
 ✅ 值得做。它直接闭合“后台上新商品、合并到工作台主干、用户端看到新商品”的业务链路。核心实现已经存在，后续重点是验收口径、环境绑定、失败可见性和运行监控。
 
-⚠️ 立项前需要确认更新时效。默认口径为在线、页面可见时，公开商品合并成功后在一个自动同步周期内更新，当前周期为 60 秒。重新打开、回到前台和恢复联网时立即触发一次尽力同步。访客暂不接入实时通知。
+更新时效已定（产品负责人 2026-12-24 确认）：在线、页面可见时，公开商品合并成功后在一个自动同步周期内更新，周期为 60 秒。重新打开、回到前台和恢复联网时立即触发一次尽力同步。访客不接入实时通知。
 
 #### 用户价值
 
@@ -67,7 +67,7 @@
 
 #### 立项门槛
 
-1. 产品确认默认 60 秒时效是否满足业务。若要求合并后数秒内可见，再另立实时通知故事。
+1. 默认 60 秒时效满足业务：产品负责人 2026-12-24 已确认。以后要求合并后数秒内可见时，另立实时通知故事。
 2. 发布环境确认管理端、用户端和协作服务使用同一 Supabase 项目及同一部署工作台。
 3. 完成新增、改价、可见范围切换、撤下、回滚、离线恢复和多工作台场景的 E2E。
 4. 部署门禁覆盖迁移顺序、公开投影一致性、RLS 和公开字段泄露检查。
@@ -150,8 +150,8 @@ Admin 模板通用能力：
 
 ### 2026-11-17 代码评审登记的工程收敛
 
-- 三端领域模块下沉产品私有包：`dashboard-model`、`dashboard-activity-query`、`dashboard-activity-source`、`record-search`、`backup-ops`、`entity-labels`、`entity-registry`、`asset-entities`、`workbench-activity-index` 与 `i18n/` 目录在三端逐字节相同，同一修复要改三份。`entity-registry` 与 `workbench-i18n` 读取各端的 `app.config.json`，下沉前需先设计配置注入，并评估对独立仓库启动模板导出的影响。
-- E2E 表格工具的稳定测试出口：三端共享的 `apps/react-e2e/src/e2e-utils.ts` 读取 VTable 私有内部（`__vtable__`、scenegraph、内部 records），需由 `rx-model` 三端绑定提供公开、对称的测试出口后替换，表格实现重构才不会连带打碎 E2E。
+- 三端领域模块下沉产品私有包（2026-12-24 按代码复核）：登记时列的 `dashboard-model`、`dashboard-activity-query`、`dashboard-activity-source`、`record-search`、`backup-ops`、`workbench-activity-index` 已不在仓库里。`apps/{angular,react,vue}/src/app/` 下仍逐字节相同、同一修复要改三份的模块是：`entities/` 的 `asset-entities`、`catalog-entities`、`collaboration-labels`、`entity-labels`、`entity-registry`、`planning-entities`、`workbench-entities`，`i18n/` 的 `domain-messages`、`page-messages`、`workbench-i18n`，`shell/` 的 `workbench-page-settings`，以及用例替身 `validation/fake-vtable`、`validation/fake-vtable-editors`。`entity-registry`、`workbench-entities` 与 `workbench-i18n` 经各端的 `app-config.ts` 读取 `app.config.json`，下沉前需先设计配置注入，并评估对独立仓库启动模板导出的影响。
+- E2E 表格工具的稳定测试出口：三端共享的全栈用例（`packages/collaboration/e2e/app/app-support.ts` 与 `e2e/shell/`、`e2e/support/` 里的几个文件）读取 VTable 私有内部（`__vtable__`、scenegraph、内部 records），需由 `rx-model` 三端绑定提供公开、对称的测试出口后替换，表格实现重构才不会连带打碎 E2E。
 
 ### 代码评审确认成立、待决策后再修的项
 
@@ -159,13 +159,13 @@ Admin 模板通用能力：
 
 已有故事承接的两条在原处补充，不在这里重复：离线外壳的缓存不淘汰、按资源计时列表清理会误删，见 [ADMIN-US-239](stories/collaboration/ADMIN-US-239-first-load-offline-import-local.md) 的离线资源一段；邀请令牌随待确认请求写进 `sessionStorage`，见 [ADMIN-US-245](stories/collaboration/ADMIN-US-245-role-based-invite-landing-card.md)「令牌不进本机存储」。
 
-- **共享记录的整表读取**。现状：读取函数 `public.admin_shared_records()`（迁移 `202612200290_team_storage.sql`）在 `p_record_ids` 为 NULL 时把该空间的全部主干记录（平台的 `rx_team.records`）聚合成一个 jsonb 返回，没有分页与上限；控制器的共享数据缓存按共享头失效，首次进入与每次共享头变化后都经 `CollaborationReader.records()` 走这条路。契约 C10 允许单次合并 10000 条记录，记录总量没有上限。不修的原因：分页要同时改函数签名、读取源与客户端的刷新方式，做法取决于首次载入的数据量预期，目前没有规模数据。先定：单个空间共享记录的预期规模；改为按记录标识分页读取（定每页条数），还是在契约 C10 写明记录规模上限、保留整表读取。必须处理：单个空间的共享记录到万条量级，或首次载入在移动端、弱网下超时。最早能给出数据的是 [ADMIN-US-248](stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md) 的规模复测。
+- **共享记录的整表读取**。现状：读取函数 `public.admin_shared_records()`（迁移 `202612200290_team_storage.sql`）在 `p_record_ids` 为 NULL 时把该空间的全部主干记录（平台的 `rx_team.records`）聚合成一个 jsonb 返回，没有分页与上限；控制器的共享数据缓存按共享头失效，首次进入与每次共享头变化后都经 `CollaborationReader.records()` 走这条路。单次合并的代码硬上限是 10000 条记录（契约 C10 对外声明 5000 条），记录总量没有上限。不修的原因：分页要同时改函数签名、读取源与客户端的刷新方式，做法取决于首次载入的数据量预期，目前没有规模数据。先定：单个空间共享记录的预期规模；改为按记录标识分页读取（定每页条数），还是在契约 C10 写明记录规模上限、保留整表读取。必须处理：单个空间的共享记录到万条量级，或首次载入在移动端、弱网下超时。最早能给出数据的是 [ADMIN-US-248](stories/collaboration/ADMIN-US-248-space-scale-quota-retention.md) 的规模复测。
 - **错误收集器的日志不轮转**。现状：本地预演栈的收集器（`deploy/local/collector/index.ts`）把错误逐条追加到 `errors.jsonl`，不轮转、没有大小上限，`GET /events` 每次整份读入。不修的原因：演练脚本 `deploy/scripts/monitor-drill.mjs` 按演练前后的事件条数切片找新事件，直接限条数或截断会让演练找错事件。先定：轮转方式（按大小、按天，或只留最近 N 条）；演练改用什么定位新事件（事件标识、时间戳或游标）。必须处理：预演栈长期运行、文件大到 `/events` 明显变慢时。只影响本地预演栈，托管环境的监控告警由 [ADMIN-US-270](stories/collaboration/ADMIN-US-270-hosted-supabase-reverification.md) 复验。
 - **讨论线程的全量加载**。现状：回复、编辑评论与解决线程三条命令经 `src/server/scope.ts` 的 `threadAction` 在线程行锁下加载该线程的全部评论，写回时 `src/server/state-changes.ts` 的 `threadChanges()` 对前后评论列表整体比较；单条命令的成本随线程长度线性增长，N 条评论的线程累计 N²。现有 180 条评论的集成用例在预算内。不修的原因：只比较命令涉及的评论或窗口化加载，都要同时改引擎的线程状态与 `PgWorkspaceLoader` 的加载方式，当前的线程长度用不到。先定：设单个线程的评论数上限（超过后拒绝或要求新开线程），还是窗口化加载（只载入命令涉及的评论与线程元数据）。必须处理：出现数百条以上评论的线程，或讨论命令的锁等待在监控里可见。
 - **回执指纹含整份冲突选择**。现状：`src/server/engine.ts` 的 `requestFingerprint()` 对候选命令取规范化后的整个命令，冲突选择 `resolutions`（至多一万条，受单个请求体 4 MiB 约束）原样进入回执的指纹列；审计详情已只记条数（`auditDetails()` 的 `resolutionCount`）。回执在私有表、保留 30 天（`receiptRetentionMs`），不随审计发给成员。不修的原因：改存摘要要在引擎里求哈希，协作包的 `sha256Hex()`（`src/server/encoding.ts`）是异步的，而引擎是同步纯函数。先定：在引擎外先算好摘要再传入（改引擎入参），改用 `@aiao/rx` 的同步 `sha256Hex`（协作包已依赖该包），还是保持现状；改口径时保留期内的旧回执怎么比较（按旧口径兼容或一次性迁移），否则部署后重放会被当成换参数复用幂等键。必须处理：回执表在保留期内明显膨胀（大冲突候选被反复提交），或回执需要导出、复制到别处。
 - **数据 PR 视图的全量重绘**。现状：`src/client/pr-view.ts` 的 `recordPicker()` 在每次整块重绘时为目标版本与候选的全部共享记录重建下拉选项；成员上下线、内容加载完成、通知已读都会触发重绘，共享记录上万条时每次重建上万个节点。差异表 `diffTable()` 与三方合并预览同样无条件全量构建。不修的原因：记忆化只能缓解，根治要把下拉换成搜索型或虚拟化列表，属于界面改版；[ADMIN-US-255](stories/collaboration/ADMIN-US-255-readable-diff-conflict-resolution.md) 会改写这几个部件。先定：下拉是否改为搜索型或虚拟化；差异表与合并预览是否像记录表、提交内容一样按需展开。必须处理：团队共享记录到数千条、PR 视图出现可感知卡顿；ADMIN-US-255 改写这几个部件时是一并处理的时机。
 - **在线成员的身份由会话自报**。现状：在线状态是私有频道的 Realtime Presence，载荷由各会话自己上报；`src/client/workspace-feed.ts` 的 `sessionsOf()` 已对 `userId` 做标识字符集校验，但客户端无法核实上报者就是该成员，成员可以把自己显示成另一名成员。在线状态不授予任何权限（[ADMIN-US-215](stories/collaboration/ADMIN-US-215-presence.md) AC#5），界面只显示成员列表里的人。不修的原因：杜绝冒充要由服务端签发或校验在线身份，客户端做不到；目前没有任何决定依赖在线身份。先定：是否需要服务端签发或校验在线身份；需要时，由服务端代为上报，还是签发可在客户端验证的在线身份。必须处理：在线状态开始带问责或决策含义（例如「正在审核」占用、按在线分派），或 [ADMIN-US-265](stories/collaboration/ADMIN-US-265-review-inbox-notifications-presence-in-shell.md) 把在线成员放进顶栏时复评。
-- **资产状态的默认值未本地化**。现状：三端 `apps/{angular,react,vue}/src/app/entities/asset-entities.ts` 中 `Asset.status` 的模型默认值是中文「在用」，英文界面新建资产时表单里显示未翻译的中文，`apps/react-e2e/src/i18n.spec.ts` 断言了这个值。`status` 是自由文本，没有「取值 → 文案」的翻译机制；[ADMIN-US-003](stories/platform/ADMIN-US-003-client-i18n.md) 的边界是只翻译显示名，不改写字段默认值与业务值。不修的原因：本地化要改数据契约，不是界面文案改动。先定：默认值是否本地化；要本地化，就改为语言无关的代码值加展示层翻译（需要取值翻译机制），迁移已落库的「在用」，并同步协作包的 `src/client/team-entities.testing.ts` 与数据模式相关用例。必须处理：模板面向英文用户交付，或接入方反馈默认值语言不一致。
+- **资产状态的默认值未本地化**。现状：三端 `apps/{angular,react,vue}/src/app/entities/asset-entities.ts` 中 `Asset.status` 的模型默认值是中文「在用」，英文界面新建资产时表单里显示未翻译的中文，`packages/collaboration/e2e/app/i18n.spec.ts` 断言了这个值。`status` 是自由文本，没有「取值 → 文案」的翻译机制；[ADMIN-US-003](stories/platform/ADMIN-US-003-client-i18n.md) 的边界是只翻译显示名，不改写字段默认值与业务值。不修的原因：本地化要改数据契约，不是界面文案改动。先定：默认值是否本地化；要本地化，就改为语言无关的代码值加展示层翻译（需要取值翻译机制），迁移已落库的「在用」，并同步协作包的 `src/client/team-entities.testing.ts` 与数据模式相关用例。必须处理：模板面向英文用户交付，或接入方反馈默认值语言不一致。
 
 ## Angular 与 Vue 的三端补验（D-30）
 

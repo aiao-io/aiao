@@ -46,6 +46,12 @@ const USER_B = '00000000-0000-4000-8000-0000000000b2';
 const identityOf = (subject: string): AiaoRxIdentity => ({ scope: SCOPE, subject });
 const nameOf = (subject: string): string => identityWatermarkName(getAiaoRxIdentityKey(identityOf(subject)));
 
+/** npm 上 0.0.29 给 {@link USER_A}、{@link USER_B} 写下的绑定行（行名前缀已由适配器换成现名），写死的真实值 */
+const LEGACY_ROW_A = '__rx_identity__:41385d3f0508c41725702dbfd21e08cd2447086ae7ccfec97fb458be78486db6';
+const LEGACY_ROW_B = '__rx_identity__:c50024a6042d316ceeedaac0c2087f7f27bfeea50265cd408c93ed0363e73f30';
+/** 0.0.30 起给 {@link USER_A} 写下的绑定行，写死的真实值 */
+const CURRENT_ROW_A = '__rx_identity__:d2ca0db4dc4d48b9eb4f4cc47f89006803e3fc076cf44ae49ebd1b7201d8f9a2';
+
 /**
  * 会持久化迁移表的本地适配器替身。
  *
@@ -54,6 +60,11 @@ const nameOf = (subject: string): string => identityWatermarkName(getAiaoRxIdent
  * 其余仓库一律空：本文件只关心 `rx_migration`。
  */
 class MemoryLocalAdapter implements IAiaoRxAdapter {
+  /** 事务按到达顺序逐个执行，与真实适配器的写锁一致 */
+  #lastTransaction: Promise<unknown> = Promise.resolve();
+  /** 当前事务各笔写入的撤销动作 */
+  #undo: (() => void)[] = [];
+
   readonly name = 'identity-binding-memory';
   readonly names: string[] = [];
   /** 迁移表是否已经建过：`isTableExisted(AiaoRxMigration)` 的答案 */
@@ -68,6 +79,8 @@ class MemoryLocalAdapter implements IAiaoRxAdapter {
    * 迁移表的行名有唯一索引，重名的写入按 `23505` 失败，与真实适配器一致。
    */
   beforeCreate: ((name: string) => void) | undefined;
+  /** 迁移行删除落下之后调用：抛错即模拟「改了一半、提交之前失败」 */
+  afterRemove: ((name: string) => void) | undefined;
 
   constructor(initialNames: readonly string[] = []) {
     if (initialNames.length > 0) {
@@ -143,7 +156,20 @@ class MemoryLocalAdapter implements IAiaoRxAdapter {
       mergeChanges: async () => undefined,
       run: (inner: (nested: unknown) => Promise<unknown>) => inner(executor)
     };
-    return (await fun(executor)) as Awaited<ReturnType<T>>;
+    const run = this.#lastTransaction.then(() => this.#runAtomically(() => fun(executor)));
+    this.#lastTransaction = run.catch(() => undefined);
+    return (await run) as Awaited<ReturnType<T>>;
+  }
+
+  /** 事务体抛错就撤销它自己的写入；{@link beforeCreate} 里模拟的对端提交不在本事务里，留着 */
+  async #runAtomically<R>(body: () => Promise<R>): Promise<R> {
+    this.#undo = [];
+    try {
+      return await body();
+    } catch (error) {
+      for (const undo of this.#undo.reverse()) undo();
+      throw error;
+    }
   }
 
   #repositoryFor<T extends EntityType>(EntityType: unknown): IRepository<T> {
@@ -161,10 +187,19 @@ class MemoryLocalAdapter implements IAiaoRxAdapter {
           }
           this.appended.push(name);
           this.names.push(name);
+          this.#undo.push(() => this.names.splice(this.names.lastIndexOf(name), 1));
           return entity;
         },
-        update: async entity => entity,
-        remove: async entity => entity
+        // 迁移行的 `name` 只读，真实适配器会以空补丁拒绝
+        update: async () => Promise.reject(new Error('rx_migration rows are immutable')),
+        remove: async entity => {
+          const { name } = entity as unknown as AiaoRxMigration;
+          const index = this.names.indexOf(name);
+          this.names.splice(index, 1);
+          this.#undo.push(() => this.names.splice(index, 0, name));
+          this.afterRemove?.(name);
+          return entity;
+        }
       };
     }
     return {
@@ -400,6 +435,102 @@ describe('两个身份同时第一次打开本功能之前建的库', () => {
   });
 });
 
+// 0.0.29 算身份摘要用的域字符串与现在不同：同一个身份在旧库里是另一个摘要。原主人必须打得开自己的库，
+// 别人照样打不开；打开之后库里只留现行摘要这一行
+describe('0.0.29 绑定过身份的库', () => {
+  it('原主人打开：认作本人，旧摘要那一行换成现行摘要，竞争行与业务迁移不动', async () => {
+    const adapter = new MemoryLocalAdapter(['0001-init', RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A]);
+
+    await expect(open(adapter, identityOf(USER_A)).connect(adapter.name)).resolves.toBe(adapter);
+
+    expect(adapter.names.slice(0, 2)).toEqual(['0001-init', RX_IDENTITY_CLAIM_NAME]);
+    expect(identityRows(adapter.names)).toEqual([CURRENT_ROW_A]);
+    expect(adapter.appended).not.toContain(RX_IDENTITY_CLAIM_NAME);
+  });
+
+  it('改写之后再次打开：原主人照常，别人被拒', async () => {
+    const adapter = new MemoryLocalAdapter([RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A]);
+    await open(adapter, identityOf(USER_A)).connect(adapter.name);
+    const rowsAfterRewrite = [...adapter.names];
+
+    await expect(open(adapter, identityOf(USER_A)).connect(adapter.name)).resolves.toBe(adapter);
+    await expect(open(adapter, identityOf(USER_B)).connect(adapter.name)).rejects.toBeInstanceOf(
+      AiaoRxIdentityMismatchError
+    );
+    expect(adapter.names).toEqual(rowsAfterRewrite);
+  });
+
+  it('别人打开：拒绝，库里一行不动，原主人之后照常打开', async () => {
+    const rows = ['0001-init', RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A];
+    const adapter = new MemoryLocalAdapter(rows);
+
+    await expect(open(adapter, identityOf(USER_B)).connect(adapter.name)).rejects.toMatchObject({
+      name: 'AiaoRxIdentityMismatchError',
+      foundKeys: [LEGACY_ROW_A.slice(RX_IDENTITY_WATERMARK_PREFIX.length)]
+    });
+    expect(adapter.names).toEqual(rows);
+    expect(adapter.createTablesCalls).toBe(0);
+
+    await expect(open(adapter, identityOf(USER_A)).connect(adapter.name)).resolves.toBe(adapter);
+  });
+
+  it('本身份的旧、新两行都在：收敛成现行摘要一行', async () => {
+    const adapter = new MemoryLocalAdapter([RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A, CURRENT_ROW_A]);
+
+    await expect(open(adapter, identityOf(USER_A)).connect(adapter.name)).resolves.toBe(adapter);
+
+    expect(identityRows(adapter.names)).toEqual([CURRENT_ROW_A]);
+  });
+
+  it('本身份的旧行与别人的行都在：两个人都打不开，一行不动', async () => {
+    const rows = [RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A, LEGACY_ROW_B];
+    const adapter = new MemoryLocalAdapter(rows);
+
+    for (const subject of [USER_A, USER_B]) {
+      await expect(open(adapter, identityOf(subject)).connect(adapter.name)).rejects.toBeInstanceOf(
+        AiaoRxIdentityMismatchError
+      );
+    }
+    expect(adapter.names).toEqual(rows);
+  });
+
+  it('改写途中失败：整笔回滚、连接失败；同一个实例重连成功', async () => {
+    const adapter = new MemoryLocalAdapter([RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A]);
+    adapter.afterRemove = () => {
+      adapter.afterRemove = undefined;
+      throw new Error('injected rewrite failure');
+    };
+    const database = open(adapter, identityOf(USER_A));
+
+    await expect(database.connect(adapter.name)).rejects.toThrow('injected rewrite failure');
+    expect(identityRows(adapter.names)).toEqual([LEGACY_ROW_A]);
+    expect(database.localAdapterIfConnected).toBeUndefined();
+
+    await expect(database.connect(adapter.name)).resolves.toBe(adapter);
+    expect(identityRows(adapter.names)).toEqual([CURRENT_ROW_A]);
+  });
+
+  it('同一身份的两个标签页同时首次打开：都连上，库里只有一行绑定', async () => {
+    const adapter = new MemoryLocalAdapter([RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A]);
+
+    await expect(
+      Promise.all([
+        open(adapter, identityOf(USER_A)).connect(adapter.name),
+        open(adapter, identityOf(USER_A)).connect(adapter.name)
+      ])
+    ).resolves.toEqual([adapter, adapter]);
+
+    expect(identityRows(adapter.names)).toEqual([CURRENT_ROW_A]);
+  });
+
+  it('不声明身份打开：不核对也不改写', async () => {
+    const adapter = new MemoryLocalAdapter([RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A]);
+
+    await expect(open(adapter).connect(adapter.name)).resolves.toBe(adapter);
+    expect(identityRows(adapter.names)).toEqual([LEGACY_ROW_A]);
+  });
+});
+
 // RV-01a2118227d9715ab33e8ef2556bb4b6：没声明身份时，同步插件按第一次同步的会话绑定本地库。
 // 只写插件自己那一行的话，应用之后改为声明身份打开同一个库，核心看不到绑定，会把装着上一个身份数据的库
 // 就地绑给打开它的那个身份：原主人从此打不开，新身份读得到原主人的数据
@@ -433,6 +564,18 @@ describe('没声明身份时按会话写下的绑定（bindIdentity）', () => {
 
     expect(adapter.names).toEqual(rowsAfterOpen);
     expect(adapter.appended).toEqual([]);
+  });
+
+  it('库绑定的是这个身份 0.0.29 的旧摘要：改写成现行摘要；别的会话身份仍被拒', async () => {
+    const adapter = new MemoryLocalAdapter([RX_IDENTITY_CLAIM_NAME, LEGACY_ROW_A]);
+    const undeclared = open(adapter);
+    await undeclared.connect(adapter.name);
+
+    await expect(bindAs(undeclared, adapter, USER_B)).rejects.toBeInstanceOf(AiaoRxIdentityMismatchError);
+    expect(identityRows(adapter.names)).toEqual([LEGACY_ROW_A]);
+
+    await bindAs(undeclared, adapter, USER_A);
+    expect(identityRows(adapter.names)).toEqual([CURRENT_ROW_A]);
   });
 
   it('库已绑定别的身份：抛身份不匹配，一行不写', async () => {
