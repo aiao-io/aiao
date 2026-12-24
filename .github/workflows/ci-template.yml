@@ -1194,6 +1194,22 @@ jobs:
           mkdir -p "$(dirname "$ADMIN_E2E_REPORT")"
           pnpm exec nx run "$PROJECT:e2e" --output-style=stream -- --project="$PLAYWRIGHT_PROJECT" --shard="$SHARD"
 
+      # 失败那一刻的页面内容打进日志，不下载报告也能看出停在哪一屏；内容与报告里的 error-context.md 相同。
+      # 行首加 `| `：页面文字里碰巧有 `::` 开头的行，不会被当成工作流命令。
+      - name: Print page snapshots of failed admin E2E tests
+        if: ${{ failure() && matrix.playwrightProject != '' }}
+        working-directory: rx-admin-template/apps/fullstack-e2e
+        run: |
+          [ -d test-results ] || exit 0
+          printed=0
+          while IFS= read -r file; do
+            [ "$printed" -lt 5 ] || break
+            printed=$((printed + 1))
+            echo "::group::$file"
+            awk '/^# Test source/ || lines == 300 { exit } lines || /^# Page snapshot/ { lines++; print "| " $0 }' "$file"
+            echo '::endgroup::'
+          done < <(find test-results -name error-context.md | sort)
+
       - name: Upload admin fullstack E2E result
         if: ${{ !cancelled() && matrix.playwrightProject != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
