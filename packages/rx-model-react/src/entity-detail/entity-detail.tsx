@@ -409,7 +409,9 @@ export function EntityDetail({
   useLayoutEffect(() => detail.form.setFields(formFieldsValue), [detail, formFieldsValue]);
   useLayoutEffect(() => detail.form.setMode(formModeValue), [detail, formModeValue]);
   useLayoutEffect(() => detail.form.setRelatedEntityProvider(relatedEntityProvider), [detail, relatedEntityProvider]);
-  useLayoutEffect(() => detail.form.setData(hostFormData), [detail, hostFormData]);
+  useLayoutEffect(() => {
+    detail.form.setData(hostFormData);
+  }, [detail, hostFormData]);
   // 编辑目标或草稿换了：开一个新会话，进行中的保存迟到的结果不再关闭对话框、发事件或写错误面板；
   // 换库时旧目标上的输入随之作废（宿主数据结构相同也一样）。effect 重跑（StrictMode 回放、<Activity> 重显）不算换
   const sessionTargetRef = useRef({ editTarget, draftEntity });
