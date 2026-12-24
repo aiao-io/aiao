@@ -82,7 +82,7 @@ REVOKE ALL ON FUNCTION admin_private.admitted_by_host() FROM PUBLIC, anon, authe
 CREATE OR REPLACE FUNCTION admin_private.caller_verified()
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  -- 宿主的 admin_private.host_admits_caller() 经 admitted_by_host() 调用
+  -- 宿主的 admin_private.host_admits_caller() 经 admitted_by_host() 调用。宿主靠正文里的这个名字认出是协作包的版本，不要删
   RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL)
     AND admin_private.admitted_by_host();
 END
