@@ -388,9 +388,15 @@ export class QueryManager<T extends EntityType> {
     // 否则 `QueryTask.#next` 把「值变了」判成「结果没变」，活查询订阅者永远停在旧值上。
     //
     // 本地 UPDATE 走到这里时缓存实体早已是新值（用户经 Proxy 改的），diff 为空、不会多发一次。
+    //
+    // 事件可能晚于另一个查询的回填：那次回填已把同一份新值原地写进共享实例，这里比不出差异，
+    // 指纹也还是上次推送时的那一个。`hasSilentChange` 认出这种「值变过、还没推送」的字段。
     const contentChanged = cached ? hasVisibleChange(cached, entityData) : false;
     const entity = this.rx.entityManager.createEntityRef(entityType, entityData, { modified: false, local: true });
-    if (contentChanged) getEntityStatus(entity).markContentChanged();
+    if (cached) {
+      const status = getEntityStatus(entity);
+      if (contentChanged || status.hasSilentChange(entityData)) status.markContentChanged();
+    }
     // `createEntityRef` 现在如实返回 `EntityInstanceType<T>`，而查询管线（`QueryTask.serialize`
     // 及其下游 merge_*）整条还写着 `InstanceType<T>` —— 后者因 `EntityType` 的构造签名是
     // `new (...args: never[])` 而恒等于 `any`（见 `EntityInstanceType` 的 TSDoc）。

@@ -1,7 +1,7 @@
 import { isEqual, pick } from '@aiao/utils';
 import { shareReplay, Subject } from 'rxjs';
 import { AiaoRx } from '../AiaoRx.js';
-import { isStaleEventPayload } from '../query/stale-event.utils.js';
+import { isStaleEventPayload, readUpdatedAtTime } from '../query/stale-event.utils.js';
 import { getEntityStatus } from '../rx-utils.js';
 import { getAiaoRxEntityIdentityKey } from '../system/change-codec.js';
 import type { WorktreeTableSet } from '../system/worktree-table-set.js';
@@ -101,6 +101,16 @@ export class EntityStatus<T extends EntityType> implements IEntityStatus<T> {
    * 跟指纹无关。
    */
   #content_revision = 0;
+
+  /**
+   * 被外部数据原地改过可见值、{@link fingerprint} 却没有随之变化的字段。
+   *
+   * @remarks
+   * {@link replace} 与 {@link mergeExternal} 同时是查询回填的路径，不推进修订号；`updatedAt` 也没变时，
+   * 这次改动在指纹上看不出来。描述它的外部事件可能后到，那时实例已经是新值，和事件负载比不出差异。
+   * 先记在这里，事件到了由 {@link hasSilentChange} 认出来；没有事件描述的改动（SQL 派生列）一直不推送。
+   */
+  readonly #silent_keys = new Set<string>();
 
   /**
    * 标识实体是否存在于远程数据库
@@ -454,13 +464,14 @@ export class EntityStatus<T extends EntityType> implements IEntityStatus<T> {
    * 用户主动标记删除的状态不应被远端缓存回填覆盖。
    */
   replace(data: Partial<InstanceType<T>>) {
+    this.#track_silent_change(data);
     Object.assign(this.target, data);
     this._origin = structuredClone(this.target);
     this._modified = false;
     // _removed 不重置：local-first 语义保留用户的删除意图
     // 不推进内容修订号：本方法同时服务「查询结果整行回填」和「外部事件应用」两类调用者，
     // 前者写回的正是查询自己刚算出来的值（含 SQL 派生列），在这里推进会让查询自激发射。
-    // 外部事件那一路由 `applyExternalEntityUpdate` 显式调 {@link markContentChanged}。
+    // 外部事件那一路由 `QueryManager` 物化负载时显式调 {@link markContentChanged}。
     this.#clear_cache(false);
     this.#changed_keys.clear();
     // 只把关系 Observable 同步到新外键，不清关系缓存：未保存的关系编辑
@@ -771,6 +782,42 @@ export class EntityStatus<T extends EntityType> implements IEntityStatus<T> {
    */
   markContentChanged(): void {
     this.#clear_cache(true);
+    this.#silent_keys.clear();
+  }
+
+  /**
+   * 外部事件负载描述的改动，是否早已被查询回填写进实例、却还没有体现在 {@link fingerprint} 上。
+   *
+   * @param payload - 外部事件负载（增量字段）
+   * @returns 负载里有这样的字段时为 `true`；调用方据此补一次 {@link markContentChanged}
+   *
+   * @remarks
+   * 事件异步分批合并，描述的那次写入可能先被另一个查询读到：回填原地改了共享实例，事件到时实例已是新值。
+   * 只比「实例与负载是否不同」会判成没变，活查询订阅者就停在旧值上。
+   */
+  hasSilentChange(payload: object): boolean {
+    return Object.keys(payload).some(key => this.#silent_keys.has(key));
+  }
+
+  /**
+   * 写入外部数据之前，记下会改变可见值、又不会改变指纹的字段。
+   *
+   * @param data - 即将写入的外部数据
+   * @param protectedKeys - 保留本地值、不会被写入的字段
+   *
+   * @remarks
+   * `updatedAt` 变了，指纹随之变化，下一次查询就会推送当前全部内容，此前记下的也一并送达，不必再记。
+   */
+  #track_silent_change(data: Partial<InstanceType<T>>, protectedKeys?: ReadonlySet<string>): void {
+    const target = this.target as Record<string, unknown>;
+    const incoming = data as Record<string, unknown>;
+    if ('updatedAt' in incoming && readUpdatedAtTime(incoming) !== readUpdatedAtTime(target)) {
+      this.#silent_keys.clear();
+      return;
+    }
+    for (const key of Object.keys(incoming)) {
+      if (!protectedKeys?.has(key) && !isEqual(target[key], incoming[key])) this.#silent_keys.add(key);
+    }
   }
 
   /** 合入一轮更新的回填行，规则见 {@link prepareUpdate} */
@@ -807,6 +854,7 @@ export class EntityStatus<T extends EntityType> implements IEntityStatus<T> {
   #mergeExternal(data: Partial<InstanceType<T>>, protectedKeys: ReadonlySet<string>) {
     const target = this.target as Record<string, unknown>;
     const origin = this._origin as Record<string, unknown>;
+    this.#track_silent_change(data, protectedKeys);
 
     for (const key of Object.keys(data) as (keyof InstanceType<T>)[]) {
       const incoming = (data as Record<string, unknown>)[key as string];

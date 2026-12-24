@@ -1341,7 +1341,12 @@ describe('query_merge_update_cache', () => {
       // 库里是 { inactive, 5 }，用户在表单里把 priority 改成 3 还没保存；另一个 Tab 把 status 改成 active
       const cached = { id: '1', status: 'inactive', priority: 3 };
       Object.defineProperty(cached, STATUS, {
-        value: { markContentChanged: emptyFunction, modified: true, inversePatch: { priority: 5 } },
+        value: {
+          markContentChanged: emptyFunction,
+          hasSilentChange: () => false,
+          modified: true,
+          inversePatch: { priority: 5 }
+        },
         enumerable: false
       });
       const counts = [0, 1];

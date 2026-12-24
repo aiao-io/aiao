@@ -28,7 +28,13 @@ runs:
       run: |
         base="$RUNNER_TOOL_CACHE/aiao-ci"
         mkdir -p "$base"
+        # 有的机器上 runner 走本机代理。Playwright 等 webServer 就绪时也认 HTTP_PROXY，
+        # 而 vite preview 只听 ::1，代理按 127.0.0.1 去连就一直等到超时（run 51514695151）。
+        existing="${NO_PROXY:-${no_proxy:-}}"
+        bypass="localhost,127.0.0.1,::1${existing:+,$existing}"
         {
+          echo "NO_PROXY=$bypass"
+          echo "no_proxy=$bypass"
           echo "XDG_CACHE_HOME=$base/xdg-cache"
           echo "XDG_DATA_HOME=$base/xdg-data"
           echo "XDG_STATE_HOME=$base/xdg-state"

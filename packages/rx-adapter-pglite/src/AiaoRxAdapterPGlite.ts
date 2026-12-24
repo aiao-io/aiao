@@ -98,7 +98,9 @@ import { check_entity_constraints_pglite } from './table/check-entity-constraint
 import { create_table_indexes_sql } from './table/create_table_sql.js';
 import { create_tables_statements } from './table/create_tables_sql.js';
 import { generateNotifyInfrastructureSQL, generateNotifyTriggerSQL } from './table/notify_function_sql.js';
+import { settleCommitted } from './transaction/durability.js';
 import { PGliteTransactionExecutor } from './transaction/PGliteTransactionExecutor.js';
+import type { PGliteExecuteResult } from './transaction_pglite_result.js';
 import { dispatchUnloggedRemovals } from './unlogged-removal-events.js';
 import { applySwitchActions, execute_switch_actions } from './version/execute_switch_actions.js';
 import { executeSwitchStatements } from './version/execute_switch_statements.js';
@@ -400,7 +402,7 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
    * 有的话起一个只读探查的 PGlite（{@link ProbeIdbFs}）：从 IndexedDB 读入数据目录，查完关掉，一个字节都不写回——
    * 别的标签页正开着这份存储时，它们的提交不会被盖掉。业务表是 `rx.config.entities` 在主表集上的表。
    *
-   * 看到的是已经写进 IndexedDB 的内容：PGlite 提交事务时不落盘，别的标签页刚返回的写入可能还看不到。
+   * 看到的是已经写进 IndexedDB 的内容：别的标签页已经返回的写入都在里面，除非它打开了 `relaxedDurability`。
    */
   override async inspectStorage(): Promise<AiaoRxStorageState> {
     if (this.#client_promise) throw new AiaoRxAdapterPGliteError('inspectStorage: 适配器还连着，先断开再判断');
@@ -497,17 +499,19 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
           async statements => {
             // 列契约在建语句时已经整批判过，缺 id 的行到不了这里
             const ids = (data as readonly object[]).map(row => queryCacheRowId(row, target));
-            const { before, after } = await this.transaction(async executor => {
+            let before: PGliteExecuteResult;
+            let after: PGliteExecuteResult;
+            const committing = this.transaction(async executor => {
               const tx = executor as PGliteTransactionExecutor;
-              const before = await readQueryCacheRows(tx, target, ids);
+              before = await readQueryCacheRows(tx, target, ids);
               await withTriggersDisabled(tx.adapter, WorktreeTableSet.MAIN, async () => {
                 for (const statement of statements) {
                   await tx.query(statement.sql, statement.params);
                 }
               });
-              return { before, after: await readQueryCacheRows(tx, target, ids) };
+              after = await readQueryCacheRows(tx, target, ids);
             }, false);
-            await settleQueryCacheUpsert(this, target, before, after);
+            await settleCommitted(committing, () => settleQueryCacheUpsert(this, target, before, after));
           }
         )
       );
@@ -523,14 +527,13 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
       const target = resolveQueryCacheTarget(this.rx, entityName);
       // PostgreSQL 使用 = ANY($1) 语法，支持参数化数组
       const sql = `DELETE FROM ${target.tableName} WHERE ${quoteIdentifier(target.idColumn)} = ANY($1)`;
-      return from(
-        this.transaction(async executor => {
-          const tx = executor as PGliteTransactionExecutor;
-          const before = await readQueryCacheRows(tx, target, ids);
-          await withTriggersDisabled(tx.adapter, WorktreeTableSet.MAIN, () => tx.query(sql, [ids]));
-          return before;
-        }, false).then(before => settleQueryCacheRemove(this, target, before))
-      );
+      let before: PGliteExecuteResult;
+      const committing = this.transaction(async executor => {
+        const tx = executor as PGliteTransactionExecutor;
+        before = await readQueryCacheRows(tx, target, ids);
+        await withTriggersDisabled(tx.adapter, WorktreeTableSet.MAIN, () => tx.query(sql, [ids]));
+      }, false);
+      return from(settleCommitted(committing, () => settleQueryCacheRemove(this, target, before)));
     });
   }
 
@@ -603,8 +606,8 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
           await executor.query(statement.sql, statement.params);
         }
       }
+      dispatchUnloggedRemovals((executor as PGliteTransactionExecutor).adapter, entities, recordAt);
     }, false);
-    dispatchUnloggedRemovals(this, entities, recordAt);
     return entities;
   }
 
@@ -638,7 +641,7 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
 
     // 为每个实体类型依次执行批量插入；仅在尚未处于事务中时包装事务
     const mutations = getEntityMutations({ needSaveEntities: entities, needRemoveEntities: [] });
-    await this.transaction(async executor => {
+    const committing = this.transaction(async executor => {
       assertMutationsTableSet(this.rx, mutations);
       for (const [EntityType, list] of groups.entries()) {
         const metadata = getEntityMetadata(EntityType);
@@ -663,11 +666,13 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
         }
       }
     });
-    for (const entity of entities) {
-      const status = getEntityStatus(entity);
-      status.local = true;
-      status.modified = false;
-    }
+    await settleCommitted(committing, () => {
+      for (const entity of entities) {
+        const status = getEntityStatus(entity);
+        status.local = true;
+        status.modified = false;
+      }
+    });
     return entities;
   }
 
@@ -1193,12 +1198,29 @@ export class AiaoRxAdapterPGlite extends AiaoRxAdapterLocalBase implements IAiao
     return false;
   }
 
+  /**
+   * 事务执行体：提交，再等提交落盘。
+   *
+   * @remarks
+   * 落盘排在事务收尾之后：没写进去时事务已经提交在内存库里，实体状态与事件必须按已提交结算，
+   * 按回滚结算会让调用方重存一次、撞上已经在库里的行。
+   */
   async #run_transaction<T extends TransactionFun>(
     transactionFun: T,
     transactionLog: boolean
   ): Promise<Awaited<ReturnType<T>>> {
     this.#assertWritable();
     const client = await this.#getClient();
+    const result = await this.#commit_transaction(client, transactionFun, transactionLog);
+    await client.flushCommits?.();
+    return result;
+  }
+
+  async #commit_transaction<T extends TransactionFun>(
+    client: IPGliteClient,
+    transactionFun: T,
+    transactionLog: boolean
+  ): Promise<Awaited<ReturnType<T>>> {
     const transactionId = transactionLog ? crypto.randomUUID() : undefined;
 
     let executor: PGliteTransactionExecutor | undefined;
