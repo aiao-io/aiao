@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
-import { diffRecords } from '../../src/changes.js';
-import type { Records } from '../../src/model.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
+import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
 import { act, exchangeCommit, state } from './api.js';
 import type { StackKeys, WorkspaceKey } from './types.js';
 

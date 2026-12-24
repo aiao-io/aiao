@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { testPointsKey } from '../../src/client/test-points.js';
-import type { ChangeSet } from '../../src/model.js';
+import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
+import type { ChangeSet } from '../../../../../packages/rx-collaboration/src/model.js';
 import { roleFixture } from '../fixtures.js';
 import { openSearch } from '../support/collaboration.js';
 import {

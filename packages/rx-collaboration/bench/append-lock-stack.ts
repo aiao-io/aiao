@@ -103,7 +103,9 @@ export async function prepareStack(db: TestDatabase, catalog: Catalog, needed: R
   await db.pool.query('UPDATE admin_private.cart_limits SET max_writes_per_minute = 1000000000');
   await db.pool.query('UPDATE admin_private.checkout_limits SET max_pending = 1000000000, max_daily = 1000000000');
   const schema = parseSchemaManifest(
-    JSON.parse(await readFile(new URL('../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
+    JSON.parse(
+      await readFile(new URL('../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
+    )
   );
   const workspace = { teamId: `0${randomUUID().slice(1)}`, appId: 'assets' };
   const deployed = { ...workspace, name: 'append-lock', bootstrapKey: randomUUID(), admin, schema };

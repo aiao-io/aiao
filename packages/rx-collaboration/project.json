@@ -1,21 +1,21 @@
 {
-  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
-  "name": "admin-collaboration",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "rx-collaboration",
   "projectType": "library",
-  "sourceRoot": "rx-admin-template/packages/collaboration/src",
-  "tags": ["scope:admin-template", "type:lib", "layer:domain"],
+  "sourceRoot": "packages/rx-collaboration/src",
+  "tags": ["js-lib", "layer:domain", "scope:private"],
   "targets": {
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "eslint . --max-warnings=0"
       }
     },
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "vitest run"
       },
       "cache": true,
@@ -26,6 +26,7 @@
         "{workspaceRoot}/rx-admin-template/apps/react/src/**/*",
         "{workspaceRoot}/rx-admin-template/apps/angular/src/**/*",
         "{workspaceRoot}/rx-admin-template/apps/vue/src/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/fullstack-e2e/e2e/**/*",
         "{workspaceRoot}/rx-admin-template/apps/react/app.config.json",
         "{workspaceRoot}/rx-admin-template/apps/angular/app.config.json",
         "{workspaceRoot}/rx-admin-template/apps/vue/app.config.json",
@@ -53,7 +54,7 @@
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "tsc -p tsconfig.server.json"
       }
     },
@@ -64,7 +65,7 @@
       "inputs": ["default", "^production"],
       "outputs": ["{workspaceRoot}/rx-admin-template/supabase/functions/admin-collaboration/dist"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/build-edge.mjs"
       }
     },
@@ -73,7 +74,7 @@
       "dependsOn": ["^build"],
       "cache": false,
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/pack.mjs"
       },
       "metadata": {
@@ -84,10 +85,14 @@
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],
       "cache": true,
-      "inputs": ["default", "^production"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/rx-admin-template/apps/fullstack-e2e/e2e/validation/page/**/*"
+      ],
       "outputs": ["{projectRoot}/dist/validation-page"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/build-validation-page.mjs"
       },
       "metadata": {
@@ -97,7 +102,7 @@
     "serve-api": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/main.js"
       },
       "dependsOn": ["build-server"],
@@ -106,7 +111,7 @@
     "serve-edge": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/serve-edge.mjs"
       },
       "dependsOn": ["build-server", "build-edge"],
@@ -115,7 +120,7 @@
     "install": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js --install"
       },
       "dependsOn": ["build-server"],
@@ -126,7 +131,7 @@
     "verify-install": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js --verify-install"
       },
       "dependsOn": ["build-server"],
@@ -137,7 +142,7 @@
     "service-role": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js --service-password"
       },
       "dependsOn": ["build-server"]
@@ -145,7 +150,7 @@
     "bootstrap": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js"
       },
       "dependsOn": ["build-server"]
@@ -155,7 +160,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/generate-sql.mjs"
       },
       "metadata": {
@@ -167,7 +172,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/sql-templates-parity.mjs"
       },
       "metadata": {
@@ -177,7 +182,7 @@
     "audit-archive": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js --archive-audit"
       },
       "dependsOn": ["build-server"]
@@ -199,7 +204,7 @@
         "{workspaceRoot}/rx-admin-template/deploy/scripts/lib/paths.mjs"
       ],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "vitest run --config vitest.integration.config.mts"
       },
       "dependsOn": ["build-edge", "build-server"]
@@ -208,7 +213,7 @@
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "vitest run --config vitest.browser.config.mts"
       },
       "metadata": {
@@ -220,7 +225,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/deno-identity.mjs"
       }
     },
@@ -229,7 +234,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/workspace-growth-benchmark.mjs"
       }
     },
@@ -238,7 +243,7 @@
       "cache": false,
       "dependsOn": ["build-server", "build-edge"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/edge-resource-benchmark.mjs"
       }
     },
@@ -247,7 +252,7 @@
       "cache": false,
       "dependsOn": ["build-server", "build-edge"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/workbench-scale-benchmark.mjs"
       },
       "metadata": {
@@ -259,7 +264,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/direct-push-benchmark.mjs"
       },
       "metadata": {
@@ -271,26 +276,11 @@
       "cache": false,
       "dependsOn": ["^build"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "vitest run --config vitest.bench.config.mts"
       },
       "metadata": {
         "description": "根 roadmap 批次 23 副线「全库咨询锁的并发基准」：一次性库上并发跑购物车推送、结算与取消、成员建单与发布合并，按并发数逐档记吞吐、耗时分位与排日志锁（rx_change_serialize_append）的时间；参数见 bench/append-lock.bench.ts，不进 test / test-integration"
-      }
-    },
-    "e2e": {
-      "dependsOn": ["build-server"]
-    },
-    "e2e-deployed": {
-      "executor": "nx:run-commands",
-      "cache": false,
-      "dependsOn": ["build-server"],
-      "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
-        "command": "playwright test --config playwright.config.ts",
-        "env": {
-          "ADMIN_E2E_TARGET": "deployed"
-        }
       }
     },
     "schema-dry-run": {
@@ -298,7 +288,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js --schema-dry-run"
       },
       "metadata": {
@@ -310,7 +300,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js --schema-register"
       },
       "metadata": {
@@ -322,7 +312,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js --set-quota"
       },
       "metadata": {
@@ -334,7 +324,7 @@
       "cache": false,
       "dependsOn": ["build-server"],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node dist/server/server/bootstrap.js --add-member"
       },
       "metadata": {

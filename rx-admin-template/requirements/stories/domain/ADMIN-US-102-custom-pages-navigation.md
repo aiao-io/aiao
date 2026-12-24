@@ -43,9 +43,9 @@ capabilities: [rx:US-531, rx:US-532]
 
 验收证据（以真实 Dashboard 为验收实例，三端共用的浏览器用例，按用例标题对应）：
 
-- #1：[`dashboard.spec.ts`](../../../packages/collaboration/e2e/app/dashboard.spec.ts)「移动菜单进入 Dashboard 自动收起，深链刷新后仍可进入实体页」。
+- #1：[`dashboard.spec.ts`](../../../apps/fullstack-e2e/e2e/app/dashboard.spec.ts)「移动菜单进入 Dashboard 自动收起，深链刷新后仍可进入实体页」。
 - #2：`dashboard.spec.ts`「桌面菜单、页签、面包屑和命令面板共用 Dashboard 路由」。
-- #3：[`admin-shell.spec.ts`](../../../packages/collaboration/e2e/app/admin-shell.spec.ts)「拓展：搜索每页条数即时生效、按应用前缀持久化，刷新保留且可恢复默认」；三端 `app-config.spec.ts` 验证自定义前缀与默认前缀互不覆盖。
+- #3：[`admin-shell.spec.ts`](../../../apps/fullstack-e2e/e2e/app/admin-shell.spec.ts)「拓展：搜索每页条数即时生效、按应用前缀持久化，刷新保留且可恢复默认」；三端 `app-config.spec.ts` 验证自定义前缀与默认前缀互不覆盖。
 - 复验：`pnpm nx run rx-admin-template-<angular|react|vue>-e2e:e2e`。
 
 三端接线、可复现步骤与存储前缀见 [页面扩展指南](../../plans/custom-pages-navigation.md)，带日期的运行结果见 [Dashboard 三端验收](../../plans/nexus-dashboard-verification.md)。

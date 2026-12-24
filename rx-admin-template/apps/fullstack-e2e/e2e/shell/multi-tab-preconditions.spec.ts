@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { testPointsKey } from '../../src/client/test-points.js';
+import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { roleFixture } from '../fixtures.js';
 import {
   actionIcon,

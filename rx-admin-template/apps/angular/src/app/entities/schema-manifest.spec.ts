@@ -1,6 +1,6 @@
 import { getEntityMetadata } from '@aiao/rx';
-import { collaborationEnglish } from '@rx-admin-template/collaboration/messages';
-import { channelManifest, checkSchemaManifest, parseSchemaLock } from '@rx-admin-template/collaboration/testing';
+import { collaborationEnglish } from '@aiao/rx-collaboration/messages';
+import { channelManifest, checkSchemaManifest, parseSchemaLock } from '@aiao/rx-collaboration/testing';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';

@@ -466,9 +466,8 @@ jobs:
           # dev-rx-electron-e2e 是唯一的桌面 e2e（tauri 的 smoke target 刻意不叫
           # e2e，只进发布链路），非桌面 PR 时被 DESKTOP_CHANGED 过滤掉 —— 它的
           # dependsOn 里有 electron-builder 打包，是 e2e 矩阵里最贵的条目。
-          # admin-collaboration 用产品专属的一次性栈，由 rx-admin-template-fullstack-e2e 覆盖。
           E2E_MATRIX=$(node scripts/ci/plan-e2e-jobs.mjs \
-            --local="$(jq -r 'map(select(. != "admin-collaboration")) | join(",")' <<<"$E2E_JSON")" \
+            --local="$(jq -r 'join(",")' <<<"$E2E_JSON")" \
             --remote="$(jq -r 'join(",")' <<<"$E2E_REMOTE_JSON")" \
             --admin-scope="$ADMIN_SCOPE" \
             --mac-pools="$MAC_POOLS" \
@@ -943,7 +942,7 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
-  # test-integration：要 Docker 的集成用例。目前只有 admin-collaboration 有这个 target：每个 *.integration.spec.ts
+  # test-integration：要 Docker 的集成用例。目前只有 rx-collaboration 有这个 target：每个 *.integration.spec.ts
   # 起自己的一次性 supabase/postgres 容器、经安装清单装平台 SQL 与产品迁移；命令契约用例另起 PgBouncer 与加载
   # Edge Function 产物的 supabase/edge-runtime 容器（产物由 target 的 dependsOn build-edge 建，build-edge 再 dependsOn ^build）。
   # 协作包的 vitest.config 把它们排除在 `test` 之外，此前没有任何 CI 入口，ADMIN-US-280～287 的集成证据只靠手跑。
@@ -1206,7 +1205,7 @@ jobs:
           paths=("test-output/*-e2e/**")
           for project in "${projects[@]}"; do
             if [[ "$project" == rx-admin-template-fullstack-e2e ]]; then
-              paths+=("rx-admin-template/packages/collaboration/test-results/**" "rx-admin-template/packages/collaboration/playwright-report/**")
+              paths+=("rx-admin-template/apps/fullstack-e2e/test-results/**" "rx-admin-template/apps/fullstack-e2e/playwright-report/**")
               continue
             fi
             root=$(pnpm exec nx show project "$project" --json | jq -er '.root')
@@ -1774,7 +1773,7 @@ jobs:
           for key in $keys; do
             reports+=("$RUNNER_TEMP/admin-e2e/$key.json")
           done
-          node rx-admin-template/packages/collaboration/scripts/framework-parity.mjs "${reports[@]}"
+          node packages/rx-collaboration/scripts/framework-parity.mjs "${reports[@]}"
 
       # 前面的断言与三端比对都通过才留。内容与基线写在名字里，main 按名字查（scripts/ci/verified-e2e.mjs），文件本身不读。
       - name: Record the verified content

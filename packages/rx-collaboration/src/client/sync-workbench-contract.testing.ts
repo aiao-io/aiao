@@ -1,6 +1,6 @@
 /**
  * 三端同名绑定的契约断言（ADMIN-US-227 AC#5）：三端各自的绑定单测调用它，缺一个键、多一个键、命令不是函数、
- * 状态键不是该端的响应式容器、绑定带入参，都按位置报出。只给测试用，经 `@rx-admin-template/collaboration/testing` 导出。
+ * 状态键不是该端的响应式容器、绑定带入参，都按位置报出。只给测试用，经 `@aiao/rx-collaboration/testing` 导出。
  */
 import type { Permission } from '../model.js';
 import { roleIds, rolePresets, type Role } from '../roles.js';

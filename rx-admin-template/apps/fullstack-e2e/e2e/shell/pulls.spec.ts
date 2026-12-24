@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { workbenchHome } from '../../src/client/space-directory.js';
+import { workbenchHome } from '../../../../../packages/rx-collaboration/src/client/space-directory.js';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,

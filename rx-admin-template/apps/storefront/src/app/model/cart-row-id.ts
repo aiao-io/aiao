@@ -9,7 +9,7 @@ export type DigestFunction = Pick<SubtleCrypto, 'digest'>;
  *
  * @remarks
  * 取 `SHA-256("<购物车密钥>:<商品标识>")` 的前 16 字节按 UUID 写出，版本位写 `8`、变体位写 `a`，与服务端集成用例
- * （`packages/collaboration/src/server/storefront.integration.spec.ts` 的 `cartRowId`）逐字相同。不用平台关联行的公开公式
+ * （`packages/rx-collaboration/src/server/storefront.integration.spec.ts` 的 `cartRowId`）逐字相同。不用平台关联行的公开公式
  * （由用户与商品派生）：存在性探针对任何登录账号都回答某个标识在不在，知道用户标识与商品标识的人就能探出别人的购物车。
  * 密钥只交给本人，别人算不出这个标识。
  *

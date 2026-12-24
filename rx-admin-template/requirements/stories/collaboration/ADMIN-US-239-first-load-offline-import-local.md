@@ -83,7 +83,7 @@ capabilities: [rx:US-319, rx:US-306]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（三步已全部实现；三端用例已在全栈入口三端运行通过（react/angular/vue，中文与英文各一遍）。复验 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`，单测在 `packages/collaboration` 下 `npx vitest run`）：
+验收证据（三步已全部实现；三端用例已在全栈入口三端运行通过（react/angular/vue，中文与英文各一遍）。复验 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`，单测在 `packages/rx-collaboration` 下 `npx vitest run`）：
 
 - AC#1 ✅：`e2e/shell/first-load.spec.ts`「首次载入的进度（AC#1、AC#3）」逐页断言 `space-loading` 的 `data-loaded`、`data-total` 与「已载入 n / 共 m 个版本」，完成之前没有实体页、同步组与分支芯片。剩余版本数的口径（含旧合并带进来的侧枝，与之后各页实际下发之和一致）由 `src/server/read-projections.integration.spec.ts`「pages exchange records by whole merge groups on a chain mixing upgrade-era merges and squash merges」逐个页大小核对；进度换算与落盘 `src/client/team-tasks.spec.ts`「逐页报告已载入与总数」、`src/client/task-ledger.spec.ts`「首次载入的进度」；进度页 `src/client/space-loading.spec.ts`。
 - AC#2 ✅：同文件「载入中断（AC#2）」；续传不重复下载由 `team-tasks.spec.ts`「中途失败之后重新进入（关闭页面再打开）」在持久化的 PGlite 上验证（同一个库重开，已载入的版本不再下载）；暂停、恢复联网不续传、重试才续传 `src/client/controller.spec.ts`「断网：已暂停并写明原因……」。
@@ -116,7 +116,7 @@ capabilities: [rx:US-319, rx:US-306]
 ## 技术笔记
 
 - 载入途中断网时读取源报的是请求没有送到（`unavailable`），不一定是网络错误：停下时以浏览器此刻的网络状态为准，已离线就按已暂停、写明网络中断（AC#2）。提示条与载入页用同一套判定写同一个原因，本机存储写不下优先于断网。
-  本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/collaboration/src/client/`。
+  本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/rx-collaboration/src/client/`。
 
 **服务端：下发函数给出剩余版本数**
 
@@ -177,27 +177,27 @@ capabilities: [rx:US-319, rx:US-306]
 
 **用例迁移**
 
-- `packages/collaboration/e2e/collaboration.spec.ts` 的导入用例与 `e2e/date-import.spec.ts`（带日期字段的记录）承载 ADMIN-US-204 AC#2，阶段 1 由 ADMIN-US-238 换了入口，本故事改断言：导入到当前分支、可选覆盖或跳过。ADMIN-US-204 AC#1 由 AC#8 接替。阶段 1 的导入入口（ADMIN-US-238 AC#6：新建分支、超限不能确认）由本故事 AC#5、AC#6 接替，交付时在那条 AC 旁写明。
+- `apps/fullstack-e2e/e2e/collaboration.spec.ts` 的导入用例与 `e2e/date-import.spec.ts`（带日期字段的记录）承载 ADMIN-US-204 AC#2，阶段 1 由 ADMIN-US-238 换了入口，本故事改断言：导入到当前分支、可选覆盖或跳过。ADMIN-US-204 AC#1 由 AC#8 接替。阶段 1 的导入入口（ADMIN-US-238 AC#6：新建分支、超限不能确认）由本故事 AC#5、AC#6 接替，交付时在那条 AC 旁写明。
 
 ## 实现文件
 
 - `rx-admin-template/supabase/migrations/`（新增一条迁移）—— `admin_commit_exchange()` 返回剩余要下发的版本数。
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移。
-- `rx-admin-template/packages/collaboration/src/reader.ts`、`rx-admin-template/packages/collaboration/src/model.ts` —— 下发结果带上剩余版本数。
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— `pull()` 报告进度；首次载入的状态机与续传。
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 工作台级记录增加载入状态。
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 数据模式清单落盘；`importRecords()` 改为按批写进当前分支的工作树、不存版本，从确认到最后一批都在 ADMIN-US-250 的独占段里。
-- `rx-admin-template/packages/collaboration/src/client/import-anonymous.ts` —— 改名；返回被跳过的实体；切批。
-- `rx-admin-template/packages/collaboration/src/client/workspace-view.ts` —— `importPreview()` 重写：实体范围、覆盖或跳过、分批说明与进度。
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `writeRecords()` 对已有同标识记录的写入（随 D-28 与导入一并删去）。
-- `rx-admin-template/packages/collaboration/src/client/offline-shell.ts`、`rx-admin-template/packages/collaboration/public/collaboration-sw.js` —— 预取之后的缓存、按应用版本记的就绪标记与缓存分代。
-- `rx-admin-template/packages/collaboration/src/client/space-loading.ts`（新增）—— 首次载入的进度页。
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 进度、离线说明与导入的中英文词条。
+- `packages/rx-collaboration/src/reader.ts`、`packages/rx-collaboration/src/model.ts` —— 下发结果带上剩余版本数。
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— `pull()` 报告进度；首次载入的状态机与续传。
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 工作台级记录增加载入状态。
+- `packages/rx-collaboration/src/client/controller.ts` —— 数据模式清单落盘；`importRecords()` 改为按批写进当前分支的工作树、不存版本，从确认到最后一批都在 ADMIN-US-250 的独占段里。
+- `packages/rx-collaboration/src/client/import-anonymous.ts` —— 改名；返回被跳过的实体；切批。
+- `packages/rx-collaboration/src/client/workspace-view.ts` —— `importPreview()` 重写：实体范围、覆盖或跳过、分批说明与进度。
+- `packages/rx-collaboration/src/client/team-database.ts` —— `writeRecords()` 对已有同标识记录的写入（随 D-28 与导入一并删去）。
+- `packages/rx-collaboration/src/client/offline-shell.ts`、`packages/rx-collaboration/public/collaboration-sw.js` —— 预取之后的缓存、按应用版本记的就绪标记与缓存分代。
+- `packages/rx-collaboration/src/client/space-loading.ts`（新增）—— 首次载入的进度页。
+- `packages/rx-collaboration/src/messages.ts` —— 进度、离线说明与导入的中英文词条。
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 工作台布局里预取懒加载路由；向内核登记读取本机数据的函数（本机库下线时删去）。
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— 剩余版本数的口径（含合并带进来的侧枝版本，与逐页下发的版本数之和一致）与非成员调用返回 NULL。
-- `rx-admin-template/packages/collaboration/src/client/team-exchange.integration.spec.ts` —— 载入中断后的续传。
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts`、`rx-admin-template/packages/collaboration/e2e/date-import.spec.ts` —— 导入用例改断言。
-- `rx-admin-template/packages/collaboration/scripts/e2e-fixtures.mjs` —— 造主干版本的夹具路由（AC#1～AC#3 的前置）。
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— 剩余版本数的口径（含合并带进来的侧枝版本，与逐页下发的版本数之和一致）与非成员调用返回 NULL。
+- `packages/rx-collaboration/src/client/team-exchange.integration.spec.ts` —— 载入中断后的续传。
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts`、`rx-admin-template/apps/fullstack-e2e/e2e/date-import.spec.ts` —— 导入用例改断言。
+- `packages/rx-collaboration/scripts/e2e-fixtures.mjs` —— 造主干版本的夹具路由（AC#1～AC#3 的前置）。
 
 ## References
 

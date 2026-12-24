@@ -52,7 +52,7 @@ AC#3、#11 的合并校验接受符合 ADMIN-US-264 AC#2 的有效批准。审�
 | 10  | 普通会话有管理员或合并权限                                    | 直接写共享表或提交伪造候选内容             | 拒绝直写和篡改；只允许通过服务端权威候选执行受控合并                           | ✅   |
 | 11  | C1 已批准但选择已改为 C2，来源头仍相同                        | 携带 C1 或仅来源批准请求写入 C2            | 全部拒绝；C2 必须重检并满足当前审批策略，审计不得把 C1 批准记成覆盖 C2         | ✅   |
 
-验收证据：engine 验证候选/头/规则/批准绑定、重试幂等和阻塞；PostgreSQL 注入失败证明共享数据/头/PR/回执/审计原子回滚，并交错合并与撤权、要求修改、线程重开、来源追加、目标推进；三端主流程完成合并，并由另一会话核对相同共享头、候选和审计。复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：engine 验证候选/头/规则/批准绑定、重试幂等和阻塞；PostgreSQL 注入失败证明共享数据/头/PR/回执/审计原子回滚，并交错合并与撤权、要求修改、线程重开、来源追加、目标推进；三端主流程完成合并，并由另一会话核对相同共享头、候选和审计。复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -60,9 +60,9 @@ AC#3、#11 的合并校验接受符合 ADMIN-US-264 AC#2 的有效批准。审�
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`rx-admin-template/packages/collaboration/src/server/repository.ts`、`src/server/governance.ts`、`supabase/migrations/202611160001_collaboration.sql`、`src/server/repository.integration.spec.ts`。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`packages/rx-collaboration/src/server/repository.ts`、`src/server/governance.ts`、`supabase/migrations/202611160001_collaboration.sql`、`src/server/repository.integration.spec.ts`。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

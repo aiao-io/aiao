@@ -2,7 +2,7 @@
 
 2026-12-14 · 讨论稿 · 尚未立项。平台需求以 [../../../requirements](../../../requirements/) 为准，产品行为以 [Admin 需求](../README.md) 为准。本计划不改变已有故事的状态。
 
-**目标是让应用在每个认证上下文里只配置一次 Supabase，按实体声明写入模式，按业务提供服务端规则。** 新应用应能直接使用离线读写、团队权限、分支、数据 PR 和审核，无须复制 `@rx-admin-template/collaboration`。统一接入不要求所有实现都进入 `rx-adapter-supabase`，也不免除服务端部署。
+**目标是让应用在每个认证上下文里只配置一次 Supabase，按实体声明写入模式，按业务提供服务端规则。** 新应用应能直接使用离线读写、团队权限、分支、数据 PR 和审核，无须复制 `@aiao/rx-collaboration`。统一接入不要求所有实现都进入 `rx-adapter-supabase`，也不免除服务端部署。
 
 2026-12-15 更新 · [第 6 节 Storefront 同步请求优化计划](#6-storefront-同步请求优化计划)覆盖登录后重载、加购和结算。第 5 节保留 12 月 14 日的单次加购实验，供前后对照。
 
@@ -17,8 +17,8 @@
 
 [第一轮评估](supabase-standardization-tasks.md) 和 [ADMIN-EPIC-005](../epics/ADMIN-EPIC-005.md) 已交付以下能力。
 
-- [US-237](../../../requirements/stories/adapter/US-237-supabase-session-layer.md) 提供 OTP 登录、会话恢复、离线身份和跨标签页退出。[Admin 会话](../../packages/collaboration/src/client/session.ts) 负责公开配置、登录提示和产品事件。
-- [US-035](../../../requirements/stories/core/US-035-identity-bound-local-database.md)、[US-039](../../../requirements/stories/core/US-039-instance-access-scope.md) 和 [US-238](../../../requirements/stories/adapter/US-238-supabase-adapter-identity-grants-only.md) 支持按身份绑定库、整库作用域和只接身份与授权。[工作台副本](../../packages/collaboration/src/client/team-database.ts) 复用会话客户端，授权经 `rx_caller_grants()` 进入 `rx.grants`。服务端仍须裁决每次写入。
+- [US-237](../../../requirements/stories/adapter/US-237-supabase-session-layer.md) 提供 OTP 登录、会话恢复、离线身份和跨标签页退出。[Admin 会话](../../../packages/rx-collaboration/src/client/session.ts) 负责公开配置、登录提示和产品事件。
+- [US-035](../../../requirements/stories/core/US-035-identity-bound-local-database.md)、[US-039](../../../requirements/stories/core/US-039-instance-access-scope.md) 和 [US-238](../../../requirements/stories/adapter/US-238-supabase-adapter-identity-grants-only.md) 支持按身份绑定库、整库作用域和只接身份与授权。[工作台副本](../../../packages/rx-collaboration/src/client/team-database.ts) 复用会话客户端，授权经 `rx_caller_grants()` 进入 `rx.grants`。服务端仍须裁决每次写入。
 - [epic-014](../../../requirements/epics/epic-014-commit-graph-remote-exchange.md) 已提供本地提交导入导出、多父提交、丢弃与恢复。远端交换、审核、合并、成员邀请和协作实时协议仍由 Admin 实现。
 
 [ADMIN-EPIC-011](../epics/ADMIN-EPIC-011.md) 已在产品中验证四种模式。第二轮建议提取其中可复用的协议，保留应用的业务裁决。
@@ -68,15 +68,15 @@ rx.adapter(
 
 ## 3. 建议的职责划分
 
-| 位置                                       | 职责                                                                                                                                                                              |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `../../../packages/rx`                     | 写入模式、元数据、权限与身份契约、配置校验和通用错误语义。核心不依赖 Supabase。                                                                                                   |
-| `../../../packages/rx-adapter-supabase`    | 统一 Supabase 配置、认证客户端复用、远端能力检查、PostgREST、RPC 和 Realtime 传输。                                                                                               |
-| `../../../packages/rx-plugin-sync`         | 日志同步、分区游标、冲突处理、回执与按实体调度。评估通用离线命令队列放在此处还是独立模块。                                                                                        |
-| `../../../packages/rx-plugin-working-tree` | 本地分支、提交图、导入导出、恢复。评估提取可在客户端和服务端复用的三方字段合并算法。                                                                                              |
-| `rx-plugin-collaboration`（候选）          | 提交交换、数据 PR、审核与冲突裁决协议、成员邀请和协作实时接口。按需加载，普通 CRUD 使用方无需安装。                                                                               |
-| `rx-supabase-server`（候选）               | 参考 SQL、RLS、命令入口、事务、幂等、审计与部署核对。与 [epic-018](../../../requirements/epics/epic-018-server-public-packages.md) 的 JWT、SQL 模板和开发配套分工，避免重复抽包。 |
-| `../../packages/collaboration` 与应用      | 保留三端 UI、登录提示、工作台编排、角色与审核策略、商品发布规则、定价和订单状态机。按已验证的复用范围删除重复实现。                                                               |
+| 位置                                        | 职责                                                                                                                                                                              |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `../../../packages/rx`                      | 写入模式、元数据、权限与身份契约、配置校验和通用错误语义。核心不依赖 Supabase。                                                                                                   |
+| `../../../packages/rx-adapter-supabase`     | 统一 Supabase 配置、认证客户端复用、远端能力检查、PostgREST、RPC 和 Realtime 传输。                                                                                               |
+| `../../../packages/rx-plugin-sync`          | 日志同步、分区游标、冲突处理、回执与按实体调度。评估通用离线命令队列放在此处还是独立模块。                                                                                        |
+| `../../../packages/rx-plugin-working-tree`  | 本地分支、提交图、导入导出、恢复。评估提取可在客户端和服务端复用的三方字段合并算法。                                                                                              |
+| `rx-plugin-collaboration`（候选）           | 提交交换、数据 PR、审核与冲突裁决协议、成员邀请和协作实时接口。按需加载，普通 CRUD 使用方无需安装。                                                                               |
+| `rx-supabase-server`（候选）                | 参考 SQL、RLS、命令入口、事务、幂等、审计与部署核对。与 [epic-018](../../../requirements/epics/epic-018-server-public-packages.md) 的 JWT、SQL 模板和开发配套分工，避免重复抽包。 |
+| `../../../packages/rx-collaboration` 与应用 | 保留三端 UI、登录提示、工作台编排、角色与审核策略、商品发布规则、定价和订单状态机。按已验证的复用范围删除重复实现。                                                               |
 
 ### 立项前需要确定的事项
 
@@ -94,7 +94,7 @@ rx.adapter(
 
 ### 阶段二 · 通用离线命令队列
 
-- [ ] 从 [管理端订单](../../packages/collaboration/src/client/order-book.ts) 与 [用户端结算和取消](../../apps/storefront/src/app/storefront.ts) 提取共同协议，另立平台故事。支持管理端显式推送与用户端自动提交两种调度。
+- [ ] 从 [管理端订单](../../../packages/rx-collaboration/src/client/order-book.ts) 与 [用户端结算和取消](../../apps/storefront/src/app/storefront.ts) 提取共同协议，另立平台故事。支持管理端显式推送与用户端自动提交两种调度。
 - [ ] 持久化操作、发起人、作用域、顺序、幂等键与结果。结果未知时核对原回执，重试使用原键。拒绝后保留原因和重新编辑入口。应用负责价格、上下架、限额及订单状态校验。
 - [ ] 验收离线重启、先加购后结算、同键不同参数、服务端已提交但响应丢失、换号、撤权和多标签页并发。一次操作只能生效一次，不能由新账号重放旧操作。
 
@@ -155,7 +155,7 @@ rx.adapter(
 3. **合并重复的元数据往返。** 评估把实体配置、授权分区与远端标识随批量拉取返回，写入 RPC 在事务内校验预期远端并返回绑定的回执。保留[远端重建保护](../../../packages/rx-plugin-sync/src/remote-backend.ts#L1)，避免仅靠缓存跳过身份核对。账号、权限或后端变更时旧结果不得继续使用。
 4. **最后评估按需推后拉取。** 只在回执足以确认服务端结果且不会跳过并发变更时省去立即回拉。拒绝、结果不确定、并发更新、结算清空购物车和实时通知仍需对账。保留[推前拉取](../../apps/storefront/src/app/storefront.ts#L717)，确保两台设备离线改同一行时按编辑时间裁决，拉取失败时不得推送。
 
-验收先固定普通用户与工作台成员两组请求预算，核对 800 ms 内连点、首购取密钥、跨设备离线冲突、撤权、换号、拒绝回退、加购后立即结算、推送途中收到订单通知及远端重建。分别记录本机显示耗时、同步完成耗时、POST 和预检数。对照 [购物车用例](../../packages/collaboration/e2e/storefront/cart.spec.ts) 与 [结算用例](../../packages/collaboration/e2e/storefront/checkout.spec.ts) 核对最终状态。
+验收先固定普通用户与工作台成员两组请求预算，核对 800 ms 内连点、首购取密钥、跨设备离线冲突、撤权、换号、拒绝回退、加购后立即结算、推送途中收到订单通知及远端重建。分别记录本机显示耗时、同步完成耗时、POST 和预检数。对照 [购物车用例](../../apps/fullstack-e2e/e2e/storefront/cart.spec.ts) 与 [结算用例](../../apps/fullstack-e2e/e2e/storefront/checkout.spec.ts) 核对最终状态。
 
 ## 6. Storefront 同步请求优化计划
 
@@ -229,5 +229,5 @@ HAR 没有调度器内部日志。按事件顺序离线模拟已复现五轮调�
 - [x] [离线外壳](../../apps/storefront/public/storefront-sw.js#L68)在网络优先加载后又执行 `cache.addAll()`。开发版 `main.js` 有两笔约 7.5 MB 的传输。按版本补齐缓存缺项，检验同版本重开、升级失败和离线重开。用生产构建另测传输量。
 - [x] [会话初始化与认证事件](../../../packages/rx-adapter-supabase/src/session/supabase-session.ts#L319)相隔约 1 ms 各发起一次用户确认。仅复用同一会话、同一令牌正在进行的请求，验证令牌刷新、退出及换号不会接受迟到结果。以上两项单独计量，不计入 RPC 预算。
 - [x] 重跑普通用户、单工作台及多工作台成员的首次和再次打开。保持前台可见，分别测单次加购、800 ms 内连点、等同步结束再结算和立即结算。在本地与固定延迟网络下记录每轮 RPC、预检、空拉次数、同步耗时和结算入口停用时间。
-- [x] 在[请求预算集成用例](../../packages/collaboration/src/server/storefront-cart.integration.spec.ts)、[购物车全栈用例](../../packages/collaboration/e2e/storefront/cart.spec.ts)和[结算全栈用例](../../packages/collaboration/e2e/storefront/checkout.spec.ts)分别验证请求与最终状态。覆盖拒绝回退、离线冲突、重连、回执丢失和订单幂等。正常路径仅提交一次加购和一次下单，另一设备也能看到订单与清空后的购物车。
+- [x] 在[请求预算集成用例](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)、[购物车全栈用例](../../apps/fullstack-e2e/e2e/storefront/cart.spec.ts)和[结算全栈用例](../../apps/fullstack-e2e/e2e/storefront/checkout.spec.ts)分别验证请求与最终状态。覆盖拒绝回退、离线冲突、重连、回执丢失和订单幂等。正常路径仅提交一次加购和一次下单，另一设备也能看到订单与清空后的购物车。
 - [ ] 各阶段通过 Nx 运行用户端单测、协作包集成测试和 `storefront`、`storefront-en` 全栈用例。涉及公共包时补齐对应包的覆盖率和管理端三框架回归。按第 4 节执行合入门禁，复测数据写回对应故事。

@@ -1,5 +1,5 @@
 /**
- * 服务端入口（`@rx-admin-template/collaboration/server`）：装在别的仓库里的业务从这里起命令服务、安装与核对数据库、登记数据模式。
+ * 服务端入口（`@aiao/rx-collaboration/server`）：装在别的仓库里的业务从这里起命令服务、安装与核对数据库、登记数据模式。
  * 只在 Node 里用，不进浏览器产物。环境变量与部署步骤见 README；`bootstrap.js` 与 `main.js` 两个命令是同一批函数的薄外壳。
  */
 export type { ChangedRecord, RecordCheck } from '../checks.js';

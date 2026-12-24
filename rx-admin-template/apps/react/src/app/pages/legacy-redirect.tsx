@@ -1,4 +1,4 @@
-import { legacyWorkbenchPath } from '@rx-admin-template/collaboration/auth';
+import { legacyWorkbenchPath } from '@aiao/rx-collaboration/auth';
 import { Navigate, useLocation } from 'react-router-dom';
 
 /**

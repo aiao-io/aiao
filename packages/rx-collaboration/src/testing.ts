@@ -1,5 +1,5 @@
 /**
- * 只给测试用的子入口 `@rx-admin-template/collaboration/testing`：三端应用的验证与契约用例从这里取团队库的 Node 夹具
+ * 只给测试用的子入口 `@aiao/rx-collaboration/testing`：三端应用的验证与契约用例从这里取团队库的 Node 夹具
  * 与打开团队库的例程，不进任何生产入口。
  */
 export { openTeamDatabase, type TeamDatabase } from './client/team-database.js';

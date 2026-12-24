@@ -1,8 +1,8 @@
 import { AiaoRx, type AiaoRxIdentity } from '@aiao/rx';
 import type { SqliteOptions } from '@aiao/rx-adapter-sqlite-wasm';
+import { teamDatabaseOptions, type TeamDatabaseOpenOptions, type TeamScope } from '@aiao/rx-collaboration';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
-import { teamDatabaseOptions, type TeamDatabaseOpenOptions, type TeamScope } from '@rx-admin-template/collaboration';
 import { appConfig } from '../app-config';
 import { ENTITIES } from '../entities/workbench-entities';
 

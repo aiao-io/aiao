@@ -1,8 +1,8 @@
 import { AiaoRx, type AiaoRxIdentity } from '@aiao/rx';
 import type { SqliteOptions } from '@aiao/rx-adapter-sqlite-wasm';
+import { orderDatabaseOptions, type TeamScope } from '@aiao/rx-collaboration';
 import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
 import { aiaoRxPluginSync } from '@aiao/rx-plugin-sync';
-import { orderDatabaseOptions, type TeamScope } from '@rx-admin-template/collaboration';
 import { appConfig } from '../app-config';
 
 /**

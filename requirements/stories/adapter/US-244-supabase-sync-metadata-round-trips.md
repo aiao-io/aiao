@@ -55,7 +55,7 @@ SELECT pg_catalog.version();
 
 ## 基线
 
-[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，元数据往返各占 11 次（`rx_backend_id` 7、`rx_entity_sync_info` 2、`rx_caller_buckets` 2）。[US-245](US-245-supabase-backend-check-in-request.md)、[US-247](US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
+[购物车集成用例](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，元数据往返各占 11 次（`rx_backend_id` 7、`rx_entity_sync_info` 2、`rx_caller_buckets` 2）。[US-245](US-245-supabase-backend-check-in-request.md)、[US-247](US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
 
 - 有 0 / 1 / 3 个可读工作台的账号都只拉本人分区，一轮 3 次（`rx_sync_exchange` 2 次、`rx_mutations` 1 次），不再单独问 `rx_backend_id`；
 - 条件推送的一轮只有 1 次（`rx_mutations_reconcile`）。
@@ -132,7 +132,7 @@ SELECT pg_catalog.version();
 - `packages/rx-plugin-sync/src/bucketed-pull.ts`、`pull.ts`、`pull-repository.ts`、`SyncManager.ts` — 阶段 A
 - `packages/rx-plugin-sync/src/remote-backend.ts`、`push-repository.ts` — 阶段 B 的比对入口
 - `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts`、`docker/sql/` — 阶段 B
-- `rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts` — 请求预算
+- `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts` — 请求预算
 
 ## References
 

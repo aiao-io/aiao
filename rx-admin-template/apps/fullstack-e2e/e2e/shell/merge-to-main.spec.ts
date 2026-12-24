@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { Stage } from '../../src/model.js';
+import type { Stage } from '../../../../../packages/rx-collaboration/src/model.js';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,

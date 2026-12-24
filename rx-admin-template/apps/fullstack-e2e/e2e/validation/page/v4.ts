@@ -10,7 +10,7 @@
 import { getEntityMetadata, type EntityType } from '@aiao/rx';
 import type { WorkingTreeDiffEntry } from '@aiao/rx-plugin-working-tree';
 import { firstValueFrom } from 'rxjs';
-import type { TeamDatabase } from '../../../src/client/team-database.js';
+import type { TeamDatabase } from '../../../../../../packages/rx-collaboration/src/client/team-database.js';
 import { credentials, openSpace, Trunk } from './space.js';
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));

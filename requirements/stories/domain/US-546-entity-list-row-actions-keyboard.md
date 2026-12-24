@@ -86,7 +86,7 @@ ADMIN-US-238 AC#3 的验收记录：只读成员与审核者用键盘走一遍�
 | 9       | 三端既有 `EntityTable` / `EntityList` 组件用例全绿；三端 e2e `entity-model.spec.ts`、`entity-access.spec.ts`、`entity-model-parity.spec.ts`、`entity-list-sort.spec.ts`                                                                                                                     | `pnpm nx e2e dev-rx-{angular,react,vue}-e2e -- src/entity-model.spec.ts src/entity-access.spec.ts src/entity-model-parity.spec.ts src/entity-list-sort.spec.ts --workers=2` |
 | 10      | 三端同名用例块与同一份 e2e 副本（`scripts/audit/e2e-spec-copies.mjs` 登记）；三端 API 基线同步新增同一组导出                                                                                                                                                                                | `pnpm audit:e2e-spec-copies`；`pnpm audit:api-surface`                                                                                                                      |
 
-AC#3、AC#11 由 Admin 的 [space-entities.spec.ts](../../../rx-admin-template/packages/collaboration/e2e/shell/space-entities.spec.ts) 覆盖。只读成员与审核者分别用键盘定位已知记录、打开只读详情、关闭并找回同一行的焦点。用例在三端各跑中英文，复验入口为 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/space-entities.spec.ts --grep '只读成员与审核者只用键盘'`。
+AC#3、AC#11 由 Admin 的 [space-entities.spec.ts](../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/space-entities.spec.ts) 覆盖。只读成员与审核者分别用键盘定位已知记录、打开只读详情、关闭并找回同一行的焦点。用例在三端各跑中英文，复验入口为 `pnpm nx run rx-admin-template-fullstack-e2e:e2e -- e2e/shell/space-entities.spec.ts --grep '只读成员与审核者只用键盘'`。
 
 ## 键盘与 DOM 契约
 

@@ -11,7 +11,7 @@ import { isolatedStackNames } from '../scripts/isolated-stack.mjs';
  * compose 项目名允许的字符。
  */
 const names = isolatedStackNames as (id: string | undefined) => { project: string; database: string };
-const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
 describe('一次性栈的 compose 项目名与数据库容器名', () => {
   it('由标识推出：rx-supabase-<标识> 与 rx-supabase-db-<标识>', () => {

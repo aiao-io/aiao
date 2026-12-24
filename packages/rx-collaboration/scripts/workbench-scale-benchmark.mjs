@@ -1,4 +1,4 @@
-// 工作台目标规模复测（ADMIN-US-248 AC#1，`nx run admin-collaboration:benchmark-scale`）：
+// 工作台目标规模复测（ADMIN-US-248 AC#1，`nx run rx-collaboration:benchmark-scale`）：
 // 主干 BENCH_SCALE_VERSIONS（默认 50000）个版本、BENCH_RECORDS（默认 10000）条记录、每个版本改 5 条，已合并的分支、变更请求与合并预览
 // 各一条对应一个主干版本；回执、审计、通知沿用 ADMIN-US-217 AC#6 的规模（2 万 + 5000 条过期、5 万、1 万）。
 // 造数：初始记录经一键合并命令写进主干，其后的历史经迁移所有者连接批量写入（只造规模、不经命令，同 retention-check 的 seed()），
@@ -25,7 +25,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
-import { sqlTeamMembers } from '../../../scripts/dev/accounts.mjs';
+import { sqlTeamMembers } from '../../../rx-admin-template/scripts/dev/accounts.mjs';
 import { diffRecords } from '../dist/server/changes.js';
 import { CollaborationReader } from '../dist/server/reader.js';
 import { rolePresets } from '../dist/server/roles.js';

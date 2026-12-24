@@ -2,7 +2,7 @@
 @import '@aiao/rx-model-vue/tailwind.css';
 @import '@aiao/rx-admin-vue/tailwind.css';
 @import '@aiao/rx-admin/admin.css';
-@import '@rx-admin-template/collaboration/tailwind.css';
+@import '@aiao/rx-collaboration/tailwind.css';
 
 @plugin 'daisyui/index.js' {
   themes:

@@ -510,10 +510,12 @@ interface Source {
 }
 
 const clientRoot = fileURLToPath(new URL('./client/', import.meta.url));
-const appsRoot = fileURLToPath(new URL('../../../apps/', import.meta.url));
+const appsRoot = fileURLToPath(new URL('../../../rx-admin-template/apps/', import.meta.url));
 /** 平台实体列表的三端实现：只读说明（`entity-write-blocked`）由它渲染，页面只把只读与原因交给它（根 US-542） */
-const platformListRoot = fileURLToPath(new URL('../../../../packages/', import.meta.url));
-const bypassSpec = fileURLToPath(new URL('../e2e/shell/role-bypass.spec.ts', import.meta.url));
+const platformListRoot = fileURLToPath(new URL('../../', import.meta.url));
+const bypassSpec = fileURLToPath(
+  new URL('../../../rx-admin-template/apps/fullstack-e2e/e2e/shell/role-bypass.spec.ts', import.meta.url)
+);
 
 /** 一个目录下的非测试源码（`.ts`、`.tsx`、`.vue`，不含 `*.spec.*` 与 `*.testing.ts`）。 */
 function sourcesIn(root: string, prefix: string): Source[] {
@@ -600,7 +602,7 @@ function permissionScan(sources: readonly Source[], exemptions = memberListExemp
 }
 
 /**
- * 绕过界面负例的登记（AC#5、AC#7）：表里隐藏或停用的每一行的每条命令，都要在 `e2e/shell/role-bypass.spec.ts` 的探针表里有一项。
+ * 绕过界面负例的登记（AC#5、AC#7）：表里隐藏或停用的每一行的每条命令，都要在 `rx-admin-template/apps/fullstack-e2e/e2e/shell/role-bypass.spec.ts` 的探针表里有一项。
  *
  * @returns 缺负例的位置，形如「功能键 › 命令」
  */
@@ -655,7 +657,7 @@ describe('登记完整性与源码扫描（AC#7）', () => {
     ]);
   });
 
-  it('表里隐藏或停用的每一行的每条命令都有绕过界面的负例（e2e/shell/role-bypass.spec.ts 的探针表）', () => {
+  it('表里隐藏或停用的每一行的每条命令都有绕过界面的负例（全栈用例 e2e/shell/role-bypass.spec.ts 的探针表）', () => {
     expect(existsSync(bypassSpec)).toBe(true);
     expect(missingBypass(spaceFeatures, readFileSync(bypassSpec, 'utf8'))).toEqual([]);
   });

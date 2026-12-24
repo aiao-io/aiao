@@ -9,7 +9,7 @@
  */
 import { getEntityMetadata, type EntityType } from '@aiao/rx';
 import { firstValueFrom } from 'rxjs';
-import type { TeamDatabase } from '../../../src/client/team-database.js';
+import type { TeamDatabase } from '../../../../../../packages/rx-collaboration/src/client/team-database.js';
 import { credentials, openSpace, Trunk } from './space.js';
 
 const LOCK = 'admin-v3-space';

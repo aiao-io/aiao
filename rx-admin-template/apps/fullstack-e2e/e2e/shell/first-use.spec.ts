@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { recordListSearch } from '../../src/client/record-filter.js';
+import { recordListSearch } from '../../../../../packages/rx-collaboration/src/client/record-filter.js';
 import { roleFixture } from '../fixtures.js';
 import {
   accountContext,

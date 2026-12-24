@@ -38,7 +38,7 @@ const buckets = [...new Set(await remoteAdapter.getCallerBuckets())].sort();
 
 ## 基线
 
-[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，其中 `rx_pull_bucket_changes` 各 4 次、6 次。[US-245](../adapter/US-245-supabase-backend-check-in-request.md) 与 [US-247](../adapter/US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
+[购物车集成用例](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)的分组「只改了购物车的一轮：平台请求预算（ADMIN-US-288 AC#8）」数一轮经网关调用的各个函数。立项时普通用户一轮 16 次、有一个可读工作台的成员 18 次，其中 `rx_pull_bucket_changes` 各 4 次、6 次。[US-245](../adapter/US-245-supabase-backend-check-in-request.md) 与 [US-247](../adapter/US-247-conditional-push-replaces-pre-pull.md) 交付之后，同一分组断言：
 
 - 有 0 / 1 / 3 个可读工作台的账号都只拉本人分区，一轮 3 次（`rx_sync_exchange` 2 次、`rx_mutations` 1 次）；
 - 条件推送的一轮只有 1 次（`rx_mutations_reconcile`）。
@@ -157,7 +157,7 @@ for (const progress of existingProgress) {
 - `packages/rx-plugin-sync/src/pending-counts.ts`、`check-repository-updates.ts` — 待拉数按交集
 - `packages/rx-adapter-supabase/src/AiaoRxAdapterSupabase.ts` — 解析实体登记里的分区
 - `docker/sql/02-rx-sync-functions.sql` — 登记列与登记函数
-- `rx-admin-template/supabase/migrations/` 与 `packages/collaboration/src/server/storefront-cart.integration.spec.ts` — Admin 的登记与请求预算
+- `rx-admin-template/supabase/migrations/` 与 `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts` — Admin 的登记与请求预算
 
 ## References
 

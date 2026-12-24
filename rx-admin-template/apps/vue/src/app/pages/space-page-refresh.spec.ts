@@ -1,8 +1,8 @@
 import { AiaoRx, SyncType } from '@aiao/rx';
 import { createTestShell, type TestShell } from '@aiao/rx-admin/testing';
+import { spaceAccessOf, type mountCollaboration } from '@aiao/rx-collaboration';
 import type { I18n } from '@aiao/rx-i18n';
 import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
-import { spaceAccessOf, type mountCollaboration } from '@rx-admin-template/collaboration';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, ref, Suspense, type App } from 'vue';
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
@@ -27,8 +27,8 @@ const mocks = vi.hoisted(() => ({
   mount: vi.fn<typeof mountCollaboration>()
 }));
 
-vi.mock('@rx-admin-template/collaboration', async importOriginal => {
-  const original = await importOriginal<typeof import('@rx-admin-template/collaboration')>();
+vi.mock('@aiao/rx-collaboration', async importOriginal => {
+  const original = await importOriginal<typeof import('@aiao/rx-collaboration')>();
   return {
     ...original,
     mountCollaboration: mocks.mount,

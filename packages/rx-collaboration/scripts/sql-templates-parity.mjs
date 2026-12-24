@@ -1,6 +1,6 @@
 /**
  * US-915 AC#6 的语义比对：产品迁移改由 `@aiao/supabase-sql` 模板（与角色预设）生成之后，装出来的库与原手写迁移装出来的逐项相同。
- * Nx 目标 `admin-collaboration:sql-templates-parity`。
+ * Nx 目标 `rx-collaboration:sql-templates-parity`。
  *
  * 起两个一次性 `supabase/postgres` 容器（与集成用例同一个镜像，补上 Realtime 的消息表与 GoTrue 的邮箱验证列），都经安装清单
  * `installAdmin()` 安装（平台日志同步 SQL 在前、团队 SQL 居中、产品迁移在后）：

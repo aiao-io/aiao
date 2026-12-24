@@ -30,12 +30,12 @@
 
 合并带进 #226：US-225、epic-015（US-029、US-033～036、US-234 等）、epic-016（US-316～318 等）。标题里的提交 `23107f5ac` 已不在当前仓库历史里。Admin 没有调用任何改了签名的接口。
 
-| 检查                            | 复验命令                                                                                                                                                   | 结果                                      |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| typecheck / lint / 单测         | `pnpm nx run-many -t typecheck lint test -p admin-collaboration rx-admin-template rx-admin-template-react rx-admin-template-angular rx-admin-template-vue` | 通过                                      |
-| 三端构建                        | `pnpm nx run-many -t build -p rx-admin-template-react rx-admin-template-angular rx-admin-template-vue`                                                     | 通过，只有原有的第三方 ESM 与分包体积告警 |
-| 三端 app e2e                    | `pnpm nx run-many -t e2e -p rx-admin-template-react-e2e rx-admin-template-angular-e2e rx-admin-template-vue-e2e --parallel=1`                              | 每端 1 条失败，其余通过                   |
-| 协作 e2e 与 PostgreSQL 集成用例 | 需要本地 Supabase 栈（`pnpm nx dev rx-admin-template`），本次未跑                                                                                          | —                                         |
+| 检查                            | 复验命令                                                                                                                                                | 结果                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| typecheck / lint / 单测         | `pnpm nx run-many -t typecheck lint test -p rx-collaboration rx-admin-template rx-admin-template-react rx-admin-template-angular rx-admin-template-vue` | 通过                                      |
+| 三端构建                        | `pnpm nx run-many -t build -p rx-admin-template-react rx-admin-template-angular rx-admin-template-vue`                                                  | 通过，只有原有的第三方 ESM 与分包体积告警 |
+| 三端 app e2e                    | `pnpm nx run-many -t e2e -p rx-admin-template-react-e2e rx-admin-template-angular-e2e rx-admin-template-vue-e2e --parallel=1`                           | 每端 1 条失败，其余通过                   |
+| 协作 e2e 与 PostgreSQL 集成用例 | 需要本地 Supabase 栈（`pnpm nx dev rx-admin-template`），本次未跑                                                                                       | —                                         |
 
 **回归**：`apps/react-e2e/src/dashboard.spec.ts`「最近活动按增删改时间倒序展示五条，刷新后保留」。删除一个资产分类之后，第一条活动应是「删除资产分类」，实际是 `TRANSACTION`「批量变更 1 条记录」。原因：US-318 让 `EntityManager.remove()` 对 `schemaManager.isReferenced()` 为真的实体一律改走带事务号的批量写；`AssetCategory` 被 `Asset` 以 `RESTRICT` 外键引用，根本不会级联，删一行也成了「一条变更的事务」；三端 `dashboard-model.ts` 与 `dashboard-activity-query.ts` 见到事务号就按批量变更显示。US-318 的范围只承诺「会级联（`CASCADE`）或置空（`SET NULL`）子记录时」记成一个事务，判据比故事范围宽。**已修（2026-11-28，owner 选平台）**：判据换成 `SchemaManager.cascadesOnDelete()`——有指向它的外键带 `CASCADE`、`SET NULL` 或 `SET DEFAULT` 时才开事务，关系外键按解析后的 `onDelete`、实体级外键（`foreignKeys`）按声明的 `onDelete` 判，首版漏算的实体级外键一并补上。先写的红测试：核心 `SchemaManager.spec.ts`、SQLite 共享级联套件与 PGlite 的 US-318 用例里「只被 RESTRICT 外键引用的删除不记事务号」。复验：三端 app e2e 全部通过；`rx`、`rx-plugin-history`、`rx-adapter-pglite` 与 US-318 证据里的六个 SQLite 包回归通过；`dev-rx-angular` 构建通过。US-318 的范围与技术笔记已同步。
 

@@ -192,7 +192,7 @@ async function push(who: Identity, batch: Batch, pool = db.pool, clientId = `car
 /** 用户端认上限的正则（`notices.ts` 的 cartLimits）：从源码里读出来，迁移改了消息原文这里就对不上。 */
 async function storefrontLimitPatterns(): Promise<Map<string, RegExp>> {
   const source = await readFile(
-    new URL('../../../../apps/storefront/src/app/model/notices.ts', import.meta.url),
+    new URL('../../../../rx-admin-template/apps/storefront/src/app/model/notices.ts', import.meta.url),
     'utf8'
   );
   const found = [...source.matchAll(/\[\/(.+?)\/, '(notice\.cart\.\w+)'\]/g)];

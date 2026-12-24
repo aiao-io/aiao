@@ -26,7 +26,7 @@ capabilities: [rx:US-306, rx:US-319, rx:US-320]
 - **D-29 与 US-324 落地（2026-12-07）**：AC#5、AC#8（页底推送入口的停用由 ADMIN-US-231 AC#2、AC#10 验收）与 AC#7（超限分批按根 US-324 交付）已转 ✅，证据见各条。
 - **D-25、D-26 改写（2026-12-01）**：推送入口改为顶栏同步按钮的推送态（[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 第 3 项，ADMIN-US-227 的单按钮）与「我的修改」页底部的推送（第 5 项，由 [ADMIN-US-231](ADMIN-US-231-sync-center.md) 承载，执行本故事的同一条推送命令、读同一个判定）。按钮照 GitHub Desktop 先拉取：有待拉取的版本时先是「拉取 ↓M」，拉取完成后才是「推送 ↑N」；这只是界面上的顺序，服务端照旧不因本机落后拒绝推送（AC#4 保留）。直接推送取消（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干) 第 3 项），推送一律只到分支，↑N 一律是当前分支尚未推送的记录数，没有主干位置上的口径；结果提示的下一步改由 ADMIN-US-262 按主干保护给出（送审、请求合并或无需审核档的一键合并到主干）。AC#1、AC#4、AC#5、AC#6、AC#8、AC#10 按此改写措辞；规则见 [C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 1，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-006](../../epics/ADMIN-EPIC-006.md)。前置 [ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)（内核与顶栏同步组）、[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md)（本机分支）、[ADMIN-US-250](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)（推送段与独占段）、[ADMIN-US-230](ADMIN-US-230-explicit-pull-visible.md)（落后数），四条同在阶段 1、先于本故事标 Done。
-- 现状：上行入口只有协作页任务状态条里的「同步」（协作包 `rx-admin-template/packages/collaboration/src/` 下的 `client/task-view.ts` 的 `actions()`，本节其余路径同此前缀）。它一步做完三件事（`client/controller.ts` 的 `sync()` 与 `upload()`）：把整棵工作树存成一个版本（说明固定为任务名）、分批上传、确认回执。用户看不到会推哪些记录；状态条分别显示工作树条目数与未上传版本数，没有按记录合一的数字，离开协作页就看不到。
+- 现状：上行入口只有协作页任务状态条里的「同步」（协作包 `packages/rx-collaboration/src/` 下的 `client/task-view.ts` 的 `actions()`，本节其余路径同此前缀）。它一步做完三件事（`client/controller.ts` 的 `sync()` 与 `upload()`）：把整棵工作树存成一个版本（说明固定为任务名）、分批上传、确认回执。用户看不到会推哪些记录；状态条分别显示工作树条目数与未上传版本数，没有按记录合一的数字，离开协作页就看不到。
 - 现状：分支要先联网登记才能开始修改。`client/controller.ts` 的 `createTask()` 发 `task` 命令，服务端（`server/tasks.ts` 的 `taskCommand()`）要求 `expectedHead` 等于当时的主干头，并把分支起点固定为它；本机主干落后云端时登记被拒。[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md) 改为保存即有本机分支，登记因此推迟到第一次推送，起点必须允许落在主干历史上。
 - 现状：超过上限的修改没有出路。单个版本上限是协作包的两条限制：最多 10000 项变更（`records.ts` 的 `maxChanges`），单个请求体最多 4 MiB（`commit.ts` 的 `requestBodyLimit`）。平台没有选择性提交，`commit()` 只能提交整棵工作树。超限的工作树今天会先被存成一个版本，再在 `client/team-tasks.ts` 的 `nextUpload()` 里被拒，之后每次重试都被拒。
 - 规则依据：[D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-15（动词与计量）、D-16（工作分支）、D-24（已推送的分支对成员可读，并在确认条写明）；[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中 C02、C03 的修订与 C07 的 ↑N 定义。
@@ -83,9 +83,9 @@ capabilities: [rx:US-306, rx:US-319, rx:US-320]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，下列 `e2e/shell/push.spec.ts` 等用例在 GitHub Actions「Admin React e2e」运行 47691314725（`react` 与 `react-en` 两个项目） 上通过）。路径相对协作包 `rx-admin-template/packages/collaboration/`：
+验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，下列 `e2e/shell/push.spec.ts` 等用例在 GitHub Actions「Admin React e2e」运行 47691314725（`react` 与 `react-en` 两个项目） 上通过）。路径相对协作包 `packages/rx-collaboration/`：
 
-- 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/push.spec.ts"`（本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react`）；单测 `pnpm nx test admin-collaboration`。
+- 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/push.spec.ts"`（本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react`）；单测 `pnpm nx test rx-collaboration`。
 - AC#1：`e2e/shell/push.spec.ts` 的「确认条按实体分组列出每条记录与字段的改前改后，取消不发请求……」；单测 `src/client/push-confirm.spec.ts`、`src/client/pending-rows.spec.ts`。
 - AC#2 ✅：同一条用例的确认部分（1 个版本、作者与说明、结果提示与下一步、↑ 归零、芯片为已推送、轮次加一、主干不变）；`e2e/shell/push.spec.ts` 的「推送不改主干：另一账号的 ↓N 不因此增加；我在第二台设备取回这条分支，得到同一个版本，标识、作者与说明一致」。下一步按 D-25 由 ADMIN-US-262 给出（需要审核时是送审）。
 - AC#3：`e2e/shell/push.spec.ts` 的「推送已确认、上传未完成时再保存 1 条……」。
@@ -107,7 +107,7 @@ capabilities: [rx:US-306, rx:US-319, rx:US-320]
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task。
 
 **↑N 与确认条清单同源（C07）**
 
@@ -185,31 +185,31 @@ ADMIN-US-227 交付时内核的 `push` 执行今天的 `sync()`；本故事在�
 
 **用例迁移**
 
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` 里点「同步」的用例（主流程、离线、未保存输入、跨设备分叉）按 ADMIN-US-228 的迁移清单改到顶栏同步按钮的推送态。新增的三端用例放 ADMIN-US-225 的外壳用例目录。
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` 里点「同步」的用例（主流程、离线、未保存输入、跨设备分叉）按 ADMIN-US-228 的迁移清单改到顶栏同步按钮的推送态。新增的三端用例放 ADMIN-US-225 的外壳用例目录。
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `sync()`、`upload()` 改为内核的推送命令：先确认、离线不存版本、首次推送带登记信息、分叉与下一步的提示
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 推送命令接上确认条、推送段与按记录折叠的函数
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— `commit()` 接受确认条的说明与捕获位，不再自动重试；超限预检；本机拆分与续做
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 本机记录增加「是否已登记」；待确认上传记下登记信息，`uploadCommand()` 原样带出
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `TeamDatabase` 增加按变更写入（新增、按字段修改、删除）的入口
-- `rx-admin-template/packages/collaboration/src/client/task-view.ts` —— 删除「同步」「确认同步过期提交」「拉取远端版本」按钮、版本信息行（`meta()`）与「本机提交历史」（`localHistory()`）
-- `rx-admin-template/packages/collaboration/src/client/diff-table.ts` —— `changeTable()` 的表头改为可传入
-- `rx-admin-template/packages/collaboration/src/client/push-confirm.ts`（新增）—— 确认条的原生 DOM 与结果提示的文案
-- `rx-admin-template/packages/collaboration/src/client/push-split.ts`（新增）—— 超限时的导出件库（库名由 `teamDatabaseName()` 派生，派生函数导出给 ADMIN-US-234 按名删除）、分批与续做，纯逻辑可单测
-- `rx-admin-template/packages/collaboration/src/server/tasks.ts` —— `taskPlan()` 与 `upload()` 接受登记信息：起点核对、登记、幂等
-- `rx-admin-template/packages/collaboration/src/server/plan.ts` —— 上传声明带起点，事实里增加「起点是否在主干第一父链上」
-- `rx-admin-template/packages/collaboration/src/server/content.ts` —— 按上一条声明读取路径
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— 上传命令登记信息的校验规则
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `Command` 联合里 `upload` 的登记信息
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 确认条、结果提示与各类拒绝原因的词条
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 起点在链上与不在链上、登记幂等、越权上传的引擎用例
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 登记加上传在真实 PostgreSQL 上的并发与幂等
-- `rx-admin-template/packages/collaboration/src/client/controller.spec.ts` —— 推送命令的状态机：未保存输入、离线、超时重试、途中保存
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.spec.ts` —— 捕获位冲突、超限预检、拆分与续做
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 点「同步」的用例改到顶栏推送；`localCommits()` 助手随「本机提交历史」下线，改读 `data-branch-head` 与 ADMIN-US-230 的 `pull-version`
-- `rx-admin-template/packages/collaboration/e2e/shell/`（ADMIN-US-225 新增）—— 确认条、失败重试、越权负例与分批的三端用例
+- `packages/rx-collaboration/src/client/controller.ts` —— `sync()`、`upload()` 改为内核的推送命令：先确认、离线不存版本、首次推送带登记信息、分叉与下一步的提示
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 推送命令接上确认条、推送段与按记录折叠的函数
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— `commit()` 接受确认条的说明与捕获位，不再自动重试；超限预检；本机拆分与续做
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 本机记录增加「是否已登记」；待确认上传记下登记信息，`uploadCommand()` 原样带出
+- `packages/rx-collaboration/src/client/team-database.ts` —— `TeamDatabase` 增加按变更写入（新增、按字段修改、删除）的入口
+- `packages/rx-collaboration/src/client/task-view.ts` —— 删除「同步」「确认同步过期提交」「拉取远端版本」按钮、版本信息行（`meta()`）与「本机提交历史」（`localHistory()`）
+- `packages/rx-collaboration/src/client/diff-table.ts` —— `changeTable()` 的表头改为可传入
+- `packages/rx-collaboration/src/client/push-confirm.ts`（新增）—— 确认条的原生 DOM 与结果提示的文案
+- `packages/rx-collaboration/src/client/push-split.ts`（新增）—— 超限时的导出件库（库名由 `teamDatabaseName()` 派生，派生函数导出给 ADMIN-US-234 按名删除）、分批与续做，纯逻辑可单测
+- `packages/rx-collaboration/src/server/tasks.ts` —— `taskPlan()` 与 `upload()` 接受登记信息：起点核对、登记、幂等
+- `packages/rx-collaboration/src/server/plan.ts` —— 上传声明带起点，事实里增加「起点是否在主干第一父链上」
+- `packages/rx-collaboration/src/server/content.ts` —— 按上一条声明读取路径
+- `packages/rx-collaboration/src/server/input.ts` —— 上传命令登记信息的校验规则
+- `packages/rx-collaboration/src/model.ts` —— `Command` 联合里 `upload` 的登记信息
+- `packages/rx-collaboration/src/messages.ts` —— 确认条、结果提示与各类拒绝原因的词条
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 起点在链上与不在链上、登记幂等、越权上传的引擎用例
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 登记加上传在真实 PostgreSQL 上的并发与幂等
+- `packages/rx-collaboration/src/client/controller.spec.ts` —— 推送命令的状态机：未保存输入、离线、超时重试、途中保存
+- `packages/rx-collaboration/src/client/team-tasks.spec.ts` —— 捕获位冲突、超限预检、拆分与续做
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 点「同步」的用例改到顶栏推送；`localCommits()` 助手随「本机提交历史」下线，改读 `data-branch-head` 与 ADMIN-US-230 的 `pull-version`
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（ADMIN-US-225 新增）—— 确认条、失败重试、越权负例与分批的三端用例
 
 ## References
 

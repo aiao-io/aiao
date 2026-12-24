@@ -1,6 +1,6 @@
+import { shellLocation } from '@aiao/rx-collaboration/auth';
 import type { I18n } from '@aiao/rx-i18n';
 import { I18N } from '@aiao/rx-i18n-vue';
-import { shellLocation } from '@rx-admin-template/collaboration/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
@@ -77,8 +77,8 @@ vi.mock('@aiao/rx-admin-vue', async () => {
     useAdminStore: <T>(store: { readonly value: T }): { readonly value: T } => shallowRef(store.value)
   };
 });
-vi.mock('@rx-admin-template/collaboration/auth', async importOriginal => ({
-  ...(await importOriginal<typeof import('@rx-admin-template/collaboration/auth')>()),
+vi.mock('@aiao/rx-collaboration/auth', async importOriginal => ({
+  ...(await importOriginal<typeof import('@aiao/rx-collaboration/auth')>()),
   authSession: () => mocks.session
 }));
 vi.mock('./router', async () => ({ navigating: (await import('vue')).ref(false) }));

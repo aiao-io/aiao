@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { workbenchHome } from '../../src/client/space-directory.js';
+import { workbenchHome } from '../../../../../packages/rx-collaboration/src/client/space-directory.js';
 import { roleFixture } from '../fixtures.js';
 import {
   accountMenu,

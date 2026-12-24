@@ -57,7 +57,7 @@
 
 ## D-08：协作首版的产品私有边界
 
-2026-11-16 的实现使用三端共享的产品私有包 `@rx-admin-template/collaboration`。团队数据通过产品快照与提交图协议进入 IndexedDB 任务，云端命令由 Supabase 验证身份、Node 服务执行 PostgreSQL 事务；普通客户端只有 RLS 读取权限，不能直写共享业务投影。
+2026-11-16 的实现使用三端共享的产品私有包 `@aiao/rx-collaboration`。团队数据通过产品快照与提交图协议进入 IndexedDB 任务，云端命令由 Supabase 验证身份、Node 服务执行 PostgreSQL 事务；普通客户端只有 RLS 读取权限，不能直写共享业务投影。
 
 团队模式使用共享编辑器和 PR 四页签；本机资产工作台库及其数据标识与团队库分开（D-10 起全站先登录，ADMIN-US-222 起两者都按账号身份派生库名）。现有 `rx-plugin-working-tree` 没有直接用于团队任务持久化，不以平台插件状态替代产品验收。工作区版本通知通过 Supabase Realtime 触发受授权的 API 读取，通知负载不包含业务内容。完整实现与测试范围见 [协作记录](plans/collaboration-implementation.md)。存储、传输与部署形态的后续调整见 [D-09](#d-09协作后端收敛方向)。本条将由 D-17 取代（团队空间进入外壳、协作页解散），随 ADMIN-US-237、ADMIN-US-238 交付生效。
 
@@ -79,10 +79,10 @@
 2026-11-19 用户拍板：用户认证是全局能力，不属于团队协作。
 
 1. **全站必须先登录**：三端都有路由守卫，未登录访问任何页面都进入外壳之外的全局登录页 `/login`，登录后回到 `redirect` 指向的本站地址（只接受站内路径）；退出账号或会话失效时带着当前地址回到登录页。首次进入时三端都等门禁结算再渲染（React 根路由的 loader、Angular 阻塞式首次导航、Vue 首次导航结束后才挂载），未登录的人不会先看到后台外壳。原「匿名本机模式独立可用、只有团队模式才要求真实身份」的约定（[ADMIN-US-201](stories/collaboration/ADMIN-US-201-supabase-email-otp-session.md) AC#1、[ADMIN-US-204](stories/collaboration/ADMIN-US-204-local-context-explicit-import.md) AC#1）随之改写。
-2. **全局会话单例**：邮箱验证码登录、会话恢复、离线缓存授权、跨页签退出由协作包的 `AuthSession`（`@rx-admin-template/collaboration/auth`）统一持有（[ADMIN-US-223](stories/collaboration/ADMIN-US-223-platform-supabase-session.md) 起建立在平台会话层 `SupabaseSession` 之上，协作包只保留公开配置、登录提示与协作事件），一个页面只有一个 Supabase 认证客户端；团队协作只跟随它的身份。外壳顶栏右侧是全局账号菜单（账号、团队协作入口、退出账号），团队协作页不再自带登录与退出。supabase-js 动态加载，不进首屏入口。
+2. **全局会话单例**：邮箱验证码登录、会话恢复、离线缓存授权、跨页签退出由协作包的 `AuthSession`（`@aiao/rx-collaboration/auth`）统一持有（[ADMIN-US-223](stories/collaboration/ADMIN-US-223-platform-supabase-session.md) 起建立在平台会话层 `SupabaseSession` 之上，协作包只保留公开配置、登录提示与协作事件），一个页面只有一个 Supabase 认证客户端；团队协作只跟随它的身份。外壳顶栏右侧是全局账号菜单（账号、团队协作入口、退出账号），团队协作页不再自带登录与退出。supabase-js 动态加载，不进首屏入口。
 3. **撤权只锁团队**：被移出团队（撤权、越权）只锁定该团队的上下文——关闭任务与团队库、离开频道、锁定本机草稿、回到团队列表并说明，账号保持登录；只有会话失效（`unauthenticated`）或主动退出才退出账号。
 4. **本机库按账号隔离**：本机工作台库与团队库都按账号身份派生库名并绑定，同一浏览器换账号看不到上一个账号的本机数据，旧的设备共用库弃用（[ADMIN-US-222](stories/collaboration/ADMIN-US-222-identity-bound-local-databases.md)，见 [D-11](#d-11supabase-接入走平台标准层) 第 4 条）。
-5. ~~三端 app e2e 没有协作后端：用只在 e2e 里运行的模拟认证服务（`apps/react-e2e/auth/e2e-auth-server.mjs`）先登录并保存浏览器状态~~（已失效：ADMIN-US-267 步骤一把三端应用的既有用例搬进全栈基座 `packages/collaboration/e2e/app/`，经夹具账号登录，模拟认证服务与 `apps/*-e2e` 项目删去）；生产代码里没有任何跳过登录的开关。只起前端、不起后端时无法登录，本地开发用 `pnpm nx dev rx-admin-template`。
+5. ~~三端 app e2e 没有协作后端：用只在 e2e 里运行的模拟认证服务（`apps/react-e2e/auth/e2e-auth-server.mjs`）先登录并保存浏览器状态~~（已失效：ADMIN-US-267 步骤一把三端应用的既有用例搬进全栈基座 `apps/fullstack-e2e/e2e/app/`，经夹具账号登录，模拟认证服务与 `apps/*-e2e` 项目删去）；生产代码里没有任何跳过登录的开关。只起前端、不起后端时无法登录，本地开发用 `pnpm nx dev rx-admin-template`。
 
 第 2 条账号菜单里的「团队协作入口」与第 5 条将由 D-17 修订（第 5 条在 ADMIN-US-267 步骤二交付时失效），第 3 条里降权同样锁定团队的部分将由 D-18 修订，随各自的故事交付生效。D-25 取代 D-17 之后，第 5 条改在本机工作台库下线（改写后的 ADMIN-US-267）时失效。
 
@@ -459,7 +459,7 @@ D-37 修订（2026-12-12，本地优先）：订单改为服务端优先。第 1
 2026-12-18 产品负责人在对话中要求下一步重点完成协作包与 `rx-adapter-supabase` 相关的任务，并在根 roadmap 上提高它们的优先级；同日拍板（选择题，推荐项）把 Angular 与 Vue 的三端补验排进根需求的排期，恢复三端放行。[D-30](#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 放宽的是 2026-12-06 那一轮收口，那一轮已经收完；接下来协作包要抽出公共包、上移平台，改动横跨三端宿主与绑定。
 
 1. **补验。** D-30 期间标 `Done` 的故事里写「三端」「Angular / React / Vue」「三端一致」「任一端缺入口即失败」的 AC，在 Angular 与 Vue（含 `-en` 项目）上补跑同一份全栈用例，恢复三端比对（ADMIN-US-225 AC#7）。失败按缺陷修，不重开故事状态以外的范围；故事里「按 D-30 只在 React 上验收」的证据保留，补跑结果另记进[验收台账](verification-report.md)。
-2. **放行。** 补验完成之后，改协作包（`packages/collaboration`）、三端宿主或全栈用例的 PR，以 CI 上 Angular、React、Vue 三端分片（含 `-en`）与三端比对一起放行；本机可以只跑受影响的端，放行以 CI 为准。
+2. **放行。** 补验完成之后，改协作包（`packages/rx-collaboration`）、三端宿主或全栈用例的 PR，以 CI 上 Angular、React、Vue 三端分片（含 `-en`）与三端比对一起放行；本机可以只跑受影响的端，放行以 CI 为准。
 3. **前置。** 根 [US-249](../../requirements/stories/adapter/US-249-idb-lock-late-grant.md)（主线程 IndexedDB 开库撞锁）的假红多出在 Angular / Vue 分片，它关闭之后才按第 2 项放行，免得把锁的偶发失败当成三端差异。
 
 - 修订或取代：[D-30](#d-30本轮收口只以-react-端验收angular-与-vue-不作为放行条件) 第 1～3 项的适用到 2026-12-06 那一轮收口为止；[future-requirements](future-requirements.md#angular-与-vue-的三端补验d-30)「三端补验」由根 roadmap 批次 23 主线第 1 步承接。

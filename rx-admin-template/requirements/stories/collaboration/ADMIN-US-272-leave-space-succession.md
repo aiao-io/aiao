@@ -24,7 +24,7 @@ capabilities: []
 - **D-29 改写（2026-12-06）**：不改 AC 与状态，只改退出判定的读法。[D-29](../../decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 5 项与 [C13](../../collaboration-contract.md#全权管理员)「全权管理员」：六项俱全不变式只拦从有到无，与 GitHub 不允许移除或降级组织最后一名所有者的做法一致；下文 C01 修订第 ④ 项原来「退出之后仍至少有一名六项俱全的有效成员」的说法按它读：这次退出使工作台从有变成没有时拒绝，升级前就没有六项俱全成员的工作台不因这一条拒绝退出，最后一名成员不能退出的检查照旧。范围边界与技术笔记「退出命令」「只剩本人一名成员」同步改写。
 - **D-25、D-26 改写（2026-12-01）**：标题由「退出空间与接任」改为「退出工作台与接任」。一个部署只有一个共享工作台，没有空间切换器、空间列表与归档（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「一个工作台」）。本故事接住已取消的 [ADMIN-US-244](../../archive/collaboration/ADMIN-US-244-self-serve-team-space-lifecycle.md) 里主动退出与「退出之后仍至少有一名六项俱全的有效成员」的规定（C01 修订第 ④ 项，C12 把其中的「空间」读作工作台）：成员可以主动退出，退出后不再有六项俱全的有效成员时先指定接任者，服务端按同一条不变式拒绝不先接任的退出；只剩本人一名成员时不能退出，原先「只能归档」的出路随归档取消，改为先邀请一名成员并让他接任。退出的入口从切换器移到账号菜单（[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 第 2 项的账号下拉）；退出后锁定工作台的本机副本，显示无权访问页并写明此设备保留的未推送项数，账号保持登录。处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 3，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。本故事不能延后：[ADMIN-US-241](ADMIN-US-241-role-presets-member-management.md) 的成员表不给自己那一行「移除」，退出是成员自行离开工作台的唯一入口。承接的旧验收：无。
-- 现状：成员关系只能由持有 manage 的人用 `member` 命令改（协作包 `rx-admin-template/packages/collaboration/src/` 下的 `server/membership.ts`，本节其余路径同此前缀），普通成员不能自己离开；`model.ts` 的 `Command` 里没有退出。服务端今天的「最后一名管理员」只按持有 manage 计数，ADMIN-US-241 把它换成六项俱全的不变式。
+- 现状：成员关系只能由持有 manage 的人用 `member` 命令改（协作包 `packages/rx-collaboration/src/` 下的 `server/membership.ts`，本节其余路径同此前缀），普通成员不能自己离开；`model.ts` 的 `Command` 里没有退出。服务端今天的「最后一名管理员」只按持有 manage 计数，ADMIN-US-241 把它换成六项俱全的不变式。
 - 规则来源：契约 C01 修订第 ④ 项（主动退出）、C08「角色与权限」（六项俱全不变式）与「降权、撤权与退出」、C09「状态与转换」里成员离开时的数量口径、C07「待确认请求」，见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)，由 C12「一个工作台」修订（退出后显示无权访问页、没有回到空间列表与归档）；决策 D-18 及其末尾的 D-25 修订注。
 
 ## 范围边界
@@ -66,7 +66,7 @@ capabilities: []
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：浏览器层是 `rx-admin-template/packages/collaboration/e2e/shell/leave-workbench.spec.ts` 的 9 条用例，按 D-30 只在 React 上验收：`react` 项目全部通过，其中 4 条带 `@bilingual`，在 `react-en` 项目也通过。账号菜单里的「退出工作台」已合入（`client/account-menu.ts` 经轻量入口 `client/leave-workbench-entry.ts` 读内核登记的退出流程，单测 `src/client/account-menu.spec.ts`）。下面先列浏览器证据，再列已有的单测与集成证据。
+验收证据：浏览器层是 `rx-admin-template/apps/fullstack-e2e/e2e/shell/leave-workbench.spec.ts` 的 9 条用例，按 D-30 只在 React 上验收：`react` 项目全部通过，其中 4 条带 `@bilingual`，在 `react-en` 项目也通过。账号菜单里的「退出工作台」已合入（`client/account-menu.ts` 经轻量入口 `client/leave-workbench-entry.ts` 读内核登记的退出流程，单测 `src/client/account-menu.spec.ts`）。下面先列浏览器证据，再列已有的单测与集成证据。
 
 - 复验命令：
   - 浏览器（仓库根）：`gh workflow run "Admin React e2e" -f specs="e2e/shell/leave-workbench.spec.ts"`，或本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- e2e/shell/leave-workbench.spec.ts`。
@@ -98,7 +98,7 @@ capabilities: []
 ## 技术笔记
 
 - 待确认的推送所在分支不开着时，回执查到已被接受，本机记录里这条分支的未推送项数只剩推送之后才保存、只在工作树里的那几条：内核每次重算 ↑N 时连同工作树条目数一起记下（本机记录的 `unpushedSaved`，只在有待确认的上传时记），`settleAccepted` 据此改写，退出确认与「此设备上的数据」不再多算（AC#4）。
-  未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `rx-admin-template/` 开头的是仓库根路径。
+  未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `rx-admin-template/` 开头的是仓库根路径。
 
 - **退出命令**。新命令只要求是有效成员，改成员行，加入 `server/scope.ts` 的 `exclusive`（治理行排他锁），与在途的普通命令按提交顺序裁决；留一条审计，详情不含邮箱。服务端把本人的成员行置为停用并递增代次：已有的批准随之失效（C05），`broadcastOf()` 按现有规则发 `revoked`。退出按 C08 的六项俱全不变式判定（接自 ADMIN-US-244 的 C01 修订第 ④ 项）：这次退出使工作台从有持有全部六项权限的有效成员变成没有时拒绝（只拦从有到无，D-29 第 5 项、C13「全权管理员」；升级前就没有的工作台不因这一条拒绝退出，由部署方以可信操作修复，不自动提权），错误码 `state`，调用 ADMIN-US-241 在 `roles.ts` 里加的同一个不变式函数（241 用它替换了 `member` 命令里按持有 manage 计数的「最后一名管理员」），所以只持有 manage 的自定义成员不能让唯一的管理员免于接任。ADMIN-US-259（阶段 5）交付前，退出的动作名称补进 `client/pr-view.ts` 的 `auditLabels`。
 - **接任**。界面用同一个不变式函数决定确认框里是否必须先选接任者；接任者的候选是除本人之外的全部有效成员，选中的人被授予管理员角色。接任不设新命令：界面在退出确认里先发一条 `member` 命令把接任者设为管理员（操作者六项俱全，241 的两条约束都满足），再发退出；两条各自幂等，前一条成功、后一条失败时工作台有两名管理员，提示可重试退出。`member` 命令按现行服务端行为递增接任者的代次，接任者已有的批准随之失效（C05）；确认框沿用 ADMIN-US-241 改角色确认里的同一句说明。
@@ -119,25 +119,25 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/server/membership.ts` —— 退出命令；调用 ADMIN-US-241 的六项俱全不变式函数；给管理员写「成员离开后的遗留」通知
-- `rx-admin-template/packages/collaboration/src/server/engine.ts` —— 退出的重放处理
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— 退出命令的字段规则
-- `rx-admin-template/packages/collaboration/src/server/scope.ts` —— 退出命令加入治理行排他锁；加载清单补按成员计数的读取
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `Command` 增加退出；通知类别清单（ADMIN-US-233 新增）登记 `member-left`
-- `rx-admin-template/packages/collaboration/src/client/leave-workbench.ts`（新增）—— 退出确认框、接任者选择与只剩本人时的说明
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 退出前的未保存输入拦截、待确认请求的核对、先接任再退出的两条命令、退出后的结果判定
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（由 ADMIN-US-227 新增）—— 退出前的跨标签页询问
-- `rx-admin-template/packages/collaboration/src/client/account-menu.ts` —— 账号菜单里的「退出工作台」入口
-- `rx-admin-template/packages/collaboration/src/client/notifications-view.ts` —— 渲染「成员离开后的遗留」通知
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— `auditLabels` 补退出的名称（ADMIN-US-259 交付时并入登记表）
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（由 ADMIN-US-242 新增）—— 登记「退出工作台」一行
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 确认框、接任、只剩本人时的说明、待确认核对与通知的词条
+- `packages/rx-collaboration/src/server/membership.ts` —— 退出命令；调用 ADMIN-US-241 的六项俱全不变式函数；给管理员写「成员离开后的遗留」通知
+- `packages/rx-collaboration/src/server/engine.ts` —— 退出的重放处理
+- `packages/rx-collaboration/src/server/input.ts` —— 退出命令的字段规则
+- `packages/rx-collaboration/src/server/scope.ts` —— 退出命令加入治理行排他锁；加载清单补按成员计数的读取
+- `packages/rx-collaboration/src/model.ts` —— `Command` 增加退出；通知类别清单（ADMIN-US-233 新增）登记 `member-left`
+- `packages/rx-collaboration/src/client/leave-workbench.ts`（新增）—— 退出确认框、接任者选择与只剩本人时的说明
+- `packages/rx-collaboration/src/client/controller.ts` —— 退出前的未保存输入拦截、待确认请求的核对、先接任再退出的两条命令、退出后的结果判定
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（由 ADMIN-US-227 新增）—— 退出前的跨标签页询问
+- `packages/rx-collaboration/src/client/account-menu.ts` —— 账号菜单里的「退出工作台」入口
+- `packages/rx-collaboration/src/client/notifications-view.ts` —— 渲染「成员离开后的遗留」通知
+- `packages/rx-collaboration/src/client/pr-view.ts` —— `auditLabels` 补退出的名称（ADMIN-US-259 交付时并入登记表）
+- `packages/rx-collaboration/src/space-features.ts`（由 ADMIN-US-242 新增）—— 登记「退出工作台」一行
+- `packages/rx-collaboration/src/messages.ts` —— 确认框、接任、只剩本人时的说明、待确认核对与通知的词条
 - `rx-admin-template/apps/react/src/app/app.tsx`、`rx-admin-template/apps/angular/src/app/app.ts`、`rx-admin-template/apps/vue/src/app/app-layout.vue` —— 响应「已退出工作台」事件，显示无权访问页
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 退出的六项俱全不变式（唯一的管理员不先接任即退出被拒，另有只持有 manage 的成员时同样被拒；只剩本人一名成员时退出被拒）、没有遗留时不写成员离开的通知
-- `rx-admin-template/packages/collaboration/src/client/controller.spec.ts` —— 退出前核对待确认请求：已接受、未收到、查不出三种结果
-- `rx-admin-template/packages/collaboration/src/server/space-features.contract.spec.ts`（由 ADMIN-US-242 新增）—— 矩阵加入退出命令
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 三端退出、接任与负例（新增）
-- 实际另有：`rx-admin-template/packages/collaboration/src/client/leave-workbench-entry.ts`（新增，轻量入口与菜单项）、`src/client/task-ledger.ts`（本机记下主动退出）、`src/client/space-unavailable.ts` 与 `src/client/mount.ts`（说明条 `data-reason="left"`）、`src/server/store.ts`、`src/server/memory.testing.ts`、`src/server/pg-workspace.ts`（按成员计数）、`src/reader.ts`（`OwnedWork` 移到 `model.ts`）、`src/server/leave.spec.ts`、`src/server/leave.integration.spec.ts`、`src/client/leave-workbench.spec.ts` 与 `e2e/shell/leave-workbench.spec.ts`（均为新增）；三端应用的三个文件不用改（见验收证据之后的偏差）
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 退出的六项俱全不变式（唯一的管理员不先接任即退出被拒，另有只持有 manage 的成员时同样被拒；只剩本人一名成员时退出被拒）、没有遗留时不写成员离开的通知
+- `packages/rx-collaboration/src/client/controller.spec.ts` —— 退出前核对待确认请求：已接受、未收到、查不出三种结果
+- `packages/rx-collaboration/src/server/space-features.contract.spec.ts`（由 ADMIN-US-242 新增）—— 矩阵加入退出命令
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 三端退出、接任与负例（新增）
+- 实际另有：`packages/rx-collaboration/src/client/leave-workbench-entry.ts`（新增，轻量入口与菜单项）、`src/client/task-ledger.ts`（本机记下主动退出）、`src/client/space-unavailable.ts` 与 `src/client/mount.ts`（说明条 `data-reason="left"`）、`src/server/store.ts`、`src/server/memory.testing.ts`、`src/server/pg-workspace.ts`（按成员计数）、`src/reader.ts`（`OwnedWork` 移到 `model.ts`）、`src/server/leave.spec.ts`、`src/server/leave.integration.spec.ts`、`src/client/leave-workbench.spec.ts` 与 `e2e/shell/leave-workbench.spec.ts`（均为新增）；三端应用的三个文件不用改（见验收证据之后的偏差）
 
 ## References
 

@@ -43,7 +43,7 @@ pnpm nx run rx-admin-template-fullstack-e2e:e2e:react
 | `@aiao/rx-admin` / `@aiao/rx-admin-react`                 | 后台外壳、布局与偏好                     |
 | `@aiao/rx-plugin-history`                                 | 表单历史与撤销 / 重做                    |
 | `@aiao/rx-plugin-search` / `@aiao/rx-plugin-search-react` | 全文搜索                                 |
-| `@rx-admin-template/collaboration`                        | 三端共用的工作台与协作实现，仓库内私有包 |
+| `@aiao/rx-collaboration`                                  | 三端共用的工作台与协作实现，仓库内私有包 |
 | `@aiao/rx-plugin-sync`                                    | 同步                                     |
 | `@aiao/rx-i18n` / `@aiao/rx-i18n-react`                   | 中英文文案                               |
 | `@aiao/rx-devtools`                                       | 开发模式的调试入口                       |

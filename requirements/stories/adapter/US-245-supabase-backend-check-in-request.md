@@ -45,7 +45,7 @@ IF backend IS DISTINCT FROM p_backend_id THEN
 
 写入不在请求里比对：[`rx_mutations`](../../../docker/sql/04-rx-utils-functions.sql) 不认识预期身份。入口核对之后、写入之前远端被重建时，这一批照样写进新库，回执落库前的复核只能拦下本机的回执与水位。
 
-于是 Admin 用户端只改购物车的一轮（拉、推、拉）是 7 次请求，其中 4 次是 `rx_backend_id`：三个入口各一次，回执落库前一次。[购物车集成用例](../../../rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts)「有 %i 个可读工作台的账号只拉本人分区」钉着这组数；结算一轮（访客库批读、下单、用户库批读）5 次，其中 2 次是入口核对。写入是这一轮的第 4 个请求，另一台设备要等它提交才收到通知。
+于是 Admin 用户端只改购物车的一轮（拉、推、拉）是 7 次请求，其中 4 次是 `rx_backend_id`：三个入口各一次，回执落库前一次。[购物车集成用例](../../../packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts)「有 %i 个可读工作台的账号只拉本人分区」钉着这组数；结算一轮（访客库批读、下单、用户库批读）5 次，其中 2 次是入口核对。写入是这一轮的第 4 个请求，另一台设备要等它提交才收到通知。
 
 P6（写入回执带回对账增量）评估之后暂缓：它只省推后那次读取，写入仍是第 4 个请求，还要把读取放进全库日志锁的持有时间里（[Storefront 同步与缓存优化计划](../../../rx-admin-template/requirements/plans/storefront-sync-optimization.md#5-p6--写入回执带回对账增量已交付根-us-044)）。把身份核对并进请求省得更多，也不碰那把锁。P6 之后由 [US-044](../core/US-044-skip-reconcile-pull-after-push.md) 与条件写入（[US-247](US-247-conditional-push-replaces-pre-pull.md)）一起交付。
 
@@ -102,7 +102,7 @@ P6（写入回执带回对账增量）评估之后暂缓：它只省推后那次
 
 验收证据：
 
-- AC#1：`rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts`「有 %i 个可读工作台的账号只拉本人分区，共 3 次，只有一次写入（US-245 AC#1）」，`pnpm nx run admin-collaboration:test-integration`。
+- AC#1：`packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts`「有 %i 个可读工作台的账号只拉本人分区，共 3 次，只有一次写入（US-245 AC#1）」，`pnpm nx run rx-collaboration:test-integration`。
 - AC#2：SQL 回归 `push-backend-check`（`pnpm nx run rx-adapter-supabase:sql-security-regressions`，第 1、4 段：身份不符与写入之前轮换，`RX005`、什么都不留）；同一集成用例文件「远端在写入之前换了身份…（US-245 AC#2）」；`packages/rx-plugin-sync/src/__tests__/push-repository.spec.ts`「写入在请求里核对远端身份（US-245）」；`packages/rx-adapter-supabase/src/__tests__/push-backend-check.spec.ts`「远端换了身份（RX005）」。
 - AC#3：同一集成用例文件「远端在批读之前换了身份…（US-245 AC#3）」；`packages/rx-plugin-sync/src/__tests__/bucketed-pull.spec.ts`「服务端拒绝一仓时保留本机数据，远端重建时报告身份不匹配」。
 - AC#4：`bucketed-pull.spec.ts`「入口推迟的远端身份核对（US-245）」（带过滤条件；批读条件不满足，以一页超过 1000 行为代表，与不在主干、快照没拉完同一出口；适配器不分区）；`pull-sync-infos.spec.ts`「pull() 入口推迟的远端身份核对（US-245）」（不全是整仓同步、不支持按区同步）；`pull-repository.spec.ts`「外键环的登记信息查询与推迟的入口核对（US-245）」。`pnpm nx test rx-plugin-sync`。
@@ -111,8 +111,8 @@ P6（写入回执带回对账增量）评估之后暂缓：它只省推后那次
 - AC#7：SQL 回归 `push-backend-check` 第 3 段；`push-backend-check.spec.ts`「不带预期身份：请求与从前逐字相同」；Admin 集成用例里按位置调用 `rx_mutations` 的旧写法照常通过。
 - AC#8：`push-repository.spec.ts`「有被拒的行：对齐要读远端当前行，那次读取不在请求里核对，落库之前照旧问一次」。
 - AC#9：`SyncManager.orchestration.spec.ts`（`pushRepository` 推迟时不调 `bindRemoteBackend`）与 `push-repository.spec.ts`「没有待推送变更时不核对」。
-- AC#10：`rx-admin-template/packages/collaboration/src/server/install.integration.spec.ts`（安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交，核对通过）；基线 [`install-baseline.json`](../../../rx-admin-template/supabase/install-baseline.json)。
-- AC#11：`rx-admin-template/packages/collaboration/e2e/storefront/checkout.spec.ts`「同步请求预算」与其余结算、购物车用例（`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=storefront --project=storefront-en e2e/storefront/checkout.spec.ts e2e/storefront/cart.spec.ts`）。
+- AC#10：`packages/rx-collaboration/src/server/install.integration.spec.ts`（安装步骤的升级：平台脚本与产品的三个覆盖同一个事务提交，核对通过）；基线 [`install-baseline.json`](../../../rx-admin-template/supabase/install-baseline.json)。
+- AC#11：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」与其余结算、购物车用例（`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=storefront --project=storefront-en e2e/storefront/checkout.spec.ts e2e/storefront/cart.spec.ts`）。
 - AC#12：[验收记录](US-245-evidence.md#独立安全评审)，评审结论与五条发现的处置。
 
 带日期的运行结果见[验收记录](US-245-evidence.md)。
@@ -137,7 +137,7 @@ P6（写入回执带回对账增量）评估之后暂缓：它只省推后那次
 - `packages/rx-plugin-sync/src/SyncManager.ts`、`remote-backend.ts` — 入口推迟核对
 - `packages/rx-plugin-sync/src/push-repository.ts` — 推送按回执核对、回执落库前按需复核
 - `packages/rx-plugin-sync/src/bucket-exchange.ts`、`bucketed-pull.ts`、`pull.ts`、`pull-repository.ts` — 第一次往返不是批读时补问
-- `rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts`、`rx-admin-template/packages/collaboration/e2e/storefront/checkout.spec.ts`、`rx-admin-template/supabase/install-baseline.json` — Admin 请求预算与安装集
+- `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts`、`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`、`rx-admin-template/supabase/install-baseline.json` — Admin 请求预算与安装集
 - `website/docs/adapters/supabase.md`、`website/docs/migration/supabase-remote-backend.md` — 文档
 
 ## References

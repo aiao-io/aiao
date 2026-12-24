@@ -1,5 +1,5 @@
-import { mountSpaceGate } from '@rx-admin-template/collaboration';
-import { spaceRouteGate, workbenchPath } from '@rx-admin-template/collaboration/auth';
+import { mountSpaceGate } from '@aiao/rx-collaboration';
+import { spaceRouteGate, workbenchPath } from '@aiao/rx-collaboration/auth';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SPACE_ACCESS } from '../entities/workbench-entities';

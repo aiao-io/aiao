@@ -24,7 +24,7 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 ## 现状
 
 1. **本地一半已交付。** epic-014 的 [US-319](US-319-remote-commit-import.md) 原样导入远端提交并快进分支头（含多父合并提交），`exportCommits()` 按交换记录形态导出；推送协议与服务端是 epic-014 的非目标。
-2. **服务端只在 Admin 协作包里。** 上传校验在 Admin 的 `acceptChain()`（[`tasks.ts`](../../../rx-admin-template/packages/collaboration/src/server/tasks.ts)）：只收普通提交、父链连续、作者等于调用者、schema 版本一致、变更能应用到父内容；预期头不符返回 `diverged`，客户端另存为新任务。提交、提交变更与引用落在 `admin_private`，下载经只读函数 `admin_commit_exchange` 分页。
+2. **服务端只在 Admin 协作包里。** 上传校验在 Admin 的 `acceptChain()`（[`tasks.ts`](../../../packages/rx-collaboration/src/server/tasks.ts)）：只收普通提交、父链连续、作者等于调用者、schema 版本一致、变更能应用到父内容；预期头不符返回 `diverged`，客户端另存为新任务。提交、提交变更与引用落在 `admin_private`，下载经只读函数 `admin_commit_exchange` 分页。
 3. **日志同步给不了这些。** `rx_change` 按行记最终变化，拉取方把它落成本地写入；Admin 协作契约 C02 写明「不能将拉取到的实体变化重新记成拉取者的原始提交」。
 
 ## 范围边界
@@ -69,7 +69,7 @@ tags: [collaboration, working-tree, supabase, commit-graph]
 - AC#4 ✅：B 上传作者是 A 的新提交报 `forbidden`（`details` 只有提交 ID）；A 上传改过补丁、没改指纹的提交报 `invalid`（`fingerprint_mismatch`）；两次之后这个分区四张表都是 0 行。
 - AC#5 ✅：A 提交 104 次，整条历史 105 个提交按 100 个一批分两次上传（引用修订号 2）；`download()` 一页 40 个取三页（分别 40、40、25 个），每页父先于子、接在上一页最后一个之后，拼起来与 A 的一次性导出逐字段相同；B 按默认页（100 个）`pull()` 两页导入 105 个提交，`exportCommits()` 与 A 的相同，业务表 104 行。下载是一个 jsonb，不受 PostgREST `max-rows`（栈上 1000）截断。
 - AC#6 ✅：不在团队里的用户上传报 `forbidden`（`details` 为空，不说分支在不在）、下载报 `forbidden`（`rx_team_commit_page()` 经 PostgREST 返回 `null`）、读头为 `null`、`rx_team_refs` 读到空、直读 `rx_team` 的表被 PostgREST 拒绝；只有 read 的成员上传被拒、能下载到同一批提交；邮箱未验证的成员上传与下载都被拒；之后这个分区的行数不变。
-- 回归基线：本故事改了 working-tree 的导出（线性增量的快路，见技术笔记的复核），`pnpm nx test rx-plugin-working-tree`、PGlite 的 `worktree-conformance.spec.ts`、`pnpm nx run admin-collaboration:test` 与 `admin-collaboration:test-integration`（PostgreSQL 集成）通过；`rx-plugin-working-tree` 的分支覆盖率在改动前后都低于全局 90% 门槛（存量，本次略升）。Admin 三端全栈 e2e 由 PR #12 的 CI 验证。
+- 回归基线：本故事改了 working-tree 的导出（线性增量的快路，见技术笔记的复核），`pnpm nx test rx-plugin-working-tree`、PGlite 的 `worktree-conformance.spec.ts`、`pnpm nx run rx-collaboration:test` 与 `rx-collaboration:test-integration`（PostgreSQL 集成）通过；`rx-plugin-working-tree` 的分支覆盖率在改动前后都低于全局 90% 门槛（存量，本次略升）。Admin 三端全栈 e2e 由 PR #12 的 CI 验证。
 - 合并的形状（给 US-322）：以迁移所有者在服务端写一个合并提交（第一父主干、第二父任务头、单元是任务相对主干的改动、指纹按平台函数算）并推进主干，`rx_team_commit_page()` 把两个侧枝提交与合并提交放在同一页（一页 1 个也不拆开）、侧枝在前；另一台设备一页一页 `pull()` 原样导入，业务表是主干加任务的三条笔记。
 
 ## 技术笔记

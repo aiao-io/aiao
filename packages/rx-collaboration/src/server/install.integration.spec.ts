@@ -914,7 +914,7 @@ describe('误跑系统表脚本之后按手册恢复（AC#6）', () => {
 describe('按回滚说明撤销之后重新部署（评审：回滚要连同日志登记一起删）', () => {
   it('倒序执行 202612130286～202612130281 的回滚语句与平台脚本：日志登记一起删掉；之后照常走安装步骤，核对通过、每张登记日志的表都一致', async () => {
     const { migrations } = JSON.parse(
-      await readFile(new URL('../../../../deploy/migrations.json', import.meta.url), 'utf8')
+      await readFile(new URL('../../../../rx-admin-template/deploy/migrations.json', import.meta.url), 'utf8')
     ) as { migrations: { name: string; rollback: string }[] };
     /** 回滚说明里用反引号括起来的那一段语句（一段，可以有多条，按说明在一个事务里执行）。 */
     const rollbackSql = (name: string) => {

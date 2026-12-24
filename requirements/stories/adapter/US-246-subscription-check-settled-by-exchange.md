@@ -86,9 +86,9 @@ INVEST 检查清单:
 
 - AC#1：`packages/rx-adapter-supabase/src/__tests__/review-regressions.spec.ts`「等这一批频道有了结局：realtimeSettled（US-246）」六条（结局之前不完成且待拉校验请求在前、订阅失败也放行、没在订阅时立即完成、断开时放行、断线重连那一批不等、最多两秒）；`packages/rx-plugin-sync/src/__tests__/bucketed-pull.spec.ts`「批读等订阅有了结局再发（US-246）」。
 - AC#2～AC#7：`packages/rx-plugin-sync/src/__tests__/SyncManager.orchestration.spec.ts`「订阅有了结局之后的待拉校验（US-246）」逐条对应；`plugin.spec.ts` 的接线用例改到 `settleSubscriptionCheck()`。`pnpm nx test rx-plugin-sync`。
-- AC#2（真实 SQL）：`rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts`「连上之后整库拉取一轮：批读等订阅有了结局再发，覆盖了订阅之前的变更，订阅之后不再统计（US-246）」，`pnpm nx run admin-collaboration:test-integration`。同一文件的请求预算用例改为等 `settleSubscriptionCheck()`：只同步购物车的一轮没有整库拉取覆盖，校验等满 2 秒照常统计（AC#4 的后一半）。
-- AC#8：`rx-admin-template/packages/collaboration/e2e/storefront/checkout.spec.ts`「同步请求预算」三条，逐段断言完整请求序列；打开与回访之后各多等 2.5 秒再收请求，覆盖失效时迟到的统计也记在这一段里。
-- AC#9：`rx-admin-template/packages/collaboration/e2e/storefront/catalog.spec.ts`「同步请求预算 · 访客首次打开与重载」。
+- AC#2（真实 SQL）：`packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts`「连上之后整库拉取一轮：批读等订阅有了结局再发，覆盖了订阅之前的变更，订阅之后不再统计（US-246）」，`pnpm nx run rx-collaboration:test-integration`。同一文件的请求预算用例改为等 `settleSubscriptionCheck()`：只同步购物车的一轮没有整库拉取覆盖，校验等满 2 秒照常统计（AC#4 的后一半）。
+- AC#8：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」三条，逐段断言完整请求序列；打开与回访之后各多等 2.5 秒再收请求，覆盖失效时迟到的统计也记在这一段里。
+- AC#9：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/catalog.spec.ts`「同步请求预算 · 访客首次打开与重载」。
 
 带日期的运行结果见[验收记录](US-246-evidence.md)。
 
@@ -109,7 +109,7 @@ INVEST 检查清单:
 - `packages/rx-plugin-sync/src/SyncManager.ts` — `markCoveringRead()`、`settleSubscriptionCheck()`，整库拉取完整结束时记下覆盖到的时刻
 - `packages/rx-plugin-sync/src/plugin.ts` — 接线
 - `rx-admin-template/apps/storefront/src/app/data/databases.ts` — 两个库不做连接时的 RLS 自检
-- `rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts`、`rx-admin-template/packages/collaboration/e2e/storefront/checkout.spec.ts`、`catalog.spec.ts` — 请求预算
+- `packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts`、`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`、`catalog.spec.ts` — 请求预算
 - `website/docs/adapters/supabase.md`、`packages/rx-adapter-supabase/README.md`、`packages/rx-plugin-sync/README.md` — 文档
 
 ## References

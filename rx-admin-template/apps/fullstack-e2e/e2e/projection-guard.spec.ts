@@ -8,7 +8,7 @@ import { roleFixture, type RoleFixture } from './fixtures.js';
  * ADMIN-US-279 AC#1～AC#3 在带 PostgREST 的一次性栈上以真实账号验证：`public` 里的 `admin_*` 只读投影在结构上只读，不取决于表权限。
  *
  * 只在项目 `guard` 里运行（`ADMIN_E2E_GUARD=1`，入口 `rx-admin-template-fullstack-e2e:e2e:guard`）：用例会对整个栈做一次误授权，
- * 不能与三端的浏览器用例同栈并行。栈由 `scripts/e2e-own-stack.mjs` 新起、按安装清单装好（平台的日志同步 SQL 与产品迁移，ADMIN-US-281），
+ * 不能与三端的浏览器用例同栈并行。栈由协作包的 `scripts/e2e-own-stack.mjs` 新起、按安装清单装好（平台的日志同步 SQL 与产品迁移，ADMIN-US-281），
  * 跑完做安装集核对、整栈 `down -v`。
  *
  * 1. 角色夹具给出一个工作台与五个角色账号；管理员与只读成员以真实验证码会话登录（GoTrue 签发的令牌）。

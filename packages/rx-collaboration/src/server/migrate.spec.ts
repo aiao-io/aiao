@@ -26,7 +26,7 @@ afterEach(async () => {
 
 describe('迁移目录', () => {
   it('不带参数时找到产品自己的迁移目录', async () => {
-    const product = fileURLToPath(new URL('../../../../supabase/migrations', import.meta.url));
+    const product = fileURLToPath(new URL('../../../../rx-admin-template/supabase/migrations', import.meta.url));
     expect(await migrationsDirectory()).toBe(path.normalize(product));
   });
 });

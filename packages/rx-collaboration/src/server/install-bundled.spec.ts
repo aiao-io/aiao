@@ -14,7 +14,7 @@ vi.mock('./package-files.js', () => ({
   packageFiles: () => Promise.reject(new Error('Cannot find the package: pass the directories explicitly'))
 }));
 
-const repository = fileURLToPath(new URL('../../../../../', import.meta.url));
+const repository = fileURLToPath(new URL('../../../../', import.meta.url));
 const team = path.join(repository, 'packages/rx-plugin-team');
 const platform = path.join(repository, 'docker/sql');
 let migrations: string;

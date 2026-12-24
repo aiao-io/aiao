@@ -20,7 +20,7 @@
 - [应用配置测试](../../apps/react/src/app/app-config.spec.ts)：另一组标题 / 品牌 / 数据库名 / 存储前缀在实际接线中生效；HTML 转义后执行首屏脚本读取正确偏好键。
 - [实体注册表测试](../../apps/react/src/app/entities/entity-registry.spec.ts)：另一命名空间的导航与实体查找遵守同一可见性配置。
 - [外壳首屏测试](../../apps/react/src/app/shell/workbench-shell.spec.ts)：Vite 实际转换默认 HTML 后验证主题、字号、颜色与圆角。
-- [浏览器首屏与旧键迁移](../../packages/collaboration/e2e/app/admin-shell.spec.ts)：阻断入口模块时，保存主题仍由首屏脚本恢复；旧偏好键迁移继续生效。
+- [浏览器首屏与旧键迁移](../../apps/fullstack-e2e/e2e/app/admin-shell.spec.ts)：阻断入口模块时，保存主题仍由首屏脚本恢复；旧偏好键迁移继续生效。
 
 ## 变更模块覆盖率
 

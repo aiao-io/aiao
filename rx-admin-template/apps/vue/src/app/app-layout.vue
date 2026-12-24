@@ -14,7 +14,7 @@ import {
   followSessionAccount,
   locationGrants,
   shellLocation
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
 import { computed, h, onUnmounted, ref, shallowRef } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import AccountMenu from './shell/account-menu.vue';

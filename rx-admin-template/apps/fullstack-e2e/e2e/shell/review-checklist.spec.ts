@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../src/changes.js';
-import { conditionRefusals, type ConditionKey } from '../../src/merge-conditions.js';
-import type { Records } from '../../src/model.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
+import { conditionRefusals, type ConditionKey } from '../../../../../packages/rx-collaboration/src/merge-conditions.js';
+import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,

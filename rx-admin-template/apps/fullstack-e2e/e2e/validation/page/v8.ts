@@ -8,7 +8,7 @@ import { AiaoRxChange, getEntityMetadata, type AiaoRx, type EntityType, type IAi
 import { sqliteGetTableNameByMetadata } from '@aiao/rx-adapter-sqlite-wasm';
 import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
 import { filter, firstValueFrom } from 'rxjs';
-import type { TeamDatabase } from '../../../src/client/team-database.js';
+import type { TeamDatabase } from '../../../../../../packages/rx-collaboration/src/client/team-database.js';
 import { credentials, openSpace, Trunk } from './space.js';
 
 const userId = 'v8-user';

@@ -1,5 +1,5 @@
 import type { Request, Route } from '@playwright/test';
-import { errorStatus } from '../../src/model.js';
+import { errorStatus } from '../../../../../packages/rx-collaboration/src/model.js';
 
 /**
  * 全栈用例拦截、记录命令与版本下载的共同写法（ADMIN-US-290 阶段 E2，D-49 第 3 项）。上移的命令从协作命令入口

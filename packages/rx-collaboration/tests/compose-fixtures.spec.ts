@@ -73,7 +73,7 @@ describe('compose 文件里的夹具取值：白名单、行首锚定、按形�
   });
 
   it('仓库里的 docker/docker-compose.ci.yml 通过校验', () => {
-    const real = readFileSync(new URL('../../../../docker/docker-compose.ci.yml', import.meta.url), 'utf8');
+    const real = readFileSync(new URL('../../../docker/docker-compose.ci.yml', import.meta.url), 'utf8');
     const fixtures = read(real);
     const role = (token: string) =>
       (JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as { role: string }).role;

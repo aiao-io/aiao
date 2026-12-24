@@ -1,4 +1,4 @@
-import { deliveredSpaceRoutes, retiredSpaceRoutes, workbenchHome } from '@rx-admin-template/collaboration/auth';
+import { deliveredSpaceRoutes, retiredSpaceRoutes, workbenchHome } from '@aiao/rx-collaboration/auth';
 import { Navigate, useLocation, type LazyRouteFunction, type RouteObject } from 'react-router-dom';
 import AppLayout from './app';
 import LoginPage from './pages/login-page';

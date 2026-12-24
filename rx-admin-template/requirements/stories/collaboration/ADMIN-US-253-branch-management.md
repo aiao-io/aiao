@@ -24,7 +24,7 @@ capabilities: [rx:US-306, rx:US-308]
 - **D-29 改写（2026-12-06）**：待确认请求不再停用命令（[D-29](../../decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 2 项，[C13](../../collaboration-contract.md#待确认请求不停用命令)）：技术笔记「结果不确定」一条里这四条命令「不属于会拦住同分支推送的类型」的说法，改为所有待确认请求都不停用命令；它们带分支标识，同一分支的下一条云端命令发出之前同样先按原幂等键核对。AC 与状态不变。
 - **D-25、D-26 改写（2026-12-01）**：顶栏分支芯片的下拉改为分支菜单（D-26 第 4 项）：根 US-545 的状态栏插槽交付之后它在底部状态栏，交付之前仍在顶栏（[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md)），「管理分支…」随之在分支菜单底部；分支页的地址改为站点根下的 `/branches`；直接推送取消，不再有隐式分支，分支页不需要按它过滤；功能权限表不再区分适用空间；「空间」读作工作台。依据 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 5，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-008](../../epics/ADMIN-EPIC-008.md)。[ADMIN-US-254](ADMIN-US-254-team-branches-transfer.md)、[ADMIN-US-257](ADMIN-US-257-succeed-reviewed-branch-with-trace.md)、[ADMIN-US-260](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md) 以本故事为前置（260 已撤回并归档，[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)）。本故事没有承接的旧验收；接替新批次里两条 AC 的一句断言，见技术笔记「接替的 AC」。
-- 现状（界面）：分支今天叫「任务」，只能新建和打开。协作包（`rx-admin-template/packages/collaboration/src/`，本节路径同此前缀）的 `client/workspace-view.ts` 的 `tasksPanel()` 把本人的任务按新旧列成一串按钮，没有状态、时间、领先与落后，也没有任何整理入口；做完或作废的任务一直留在列表里，多了只能翻「加载更早的任务」（每窗 50 条，`client/controller.ts` 的 `teamWindowSize`）。[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md) 把这块面板换成分支芯片与分支菜单，并让仅在此设备的分支可以改名；已推送的分支仍改不了名，已合并的分支在阶段 1 只能留在分支菜单的「已合并」分组里，没有一个能看全、能整理的页面。
+- 现状（界面）：分支今天叫「任务」，只能新建和打开。协作包（`packages/rx-collaboration/src/`，本节路径同此前缀）的 `client/workspace-view.ts` 的 `tasksPanel()` 把本人的任务按新旧列成一串按钮，没有状态、时间、领先与落后，也没有任何整理入口；做完或作废的任务一直留在列表里，多了只能翻「加载更早的任务」（每窗 50 条，`client/controller.ts` 的 `teamWindowSize`）。[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md) 把这块面板换成分支芯片与分支菜单，并让仅在此设备的分支可以改名；已推送的分支仍改不了名，已合并的分支在阶段 1 只能留在分支菜单的「已合并」分组里，没有一个能看全、能整理的页面。
 - 现状（服务端）：任务行不可变，所以改不了名、归不了档、删不掉。`admin_private.tasks`（迁移 `202611170002_workspace_tables.sql`）只有名称、所有者、起点与另存来源，没有状态列与时间列；专用角色对它只有 `SELECT, INSERT`（`202611180001_service_role.sql`）；引擎写回时（`server/state-changes.ts` 的 `taskChanges()`）任务行除头以外的任何字段变化都按内部错误抛出，行消失同样报错；命令清单（`server/input.ts` 的 `shapes`）里没有改名、归档、删除。
 - 规则依据：[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中的 C09（六个状态、允许的转换、改名归档恢复删除的权限与审计、版本只增不删）与 C08 的功能权限表（管理自己的分支需要 edit）；[D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-16（任务升格为分支）、D-20（任务表只追加不变）、D-24（已推送的分支对成员可读）。本故事交付 C09 里的改名、归档、恢复、删除与合并后自动归档。
 - 与相邻故事的分工：本故事交付后分支菜单只列进行中的分支，ADMIN-US-249 在阶段 1 保留的「已合并」分组下线，已归档、已合并、已删除的分支只在分支页出现。合并之后本机怎样回到主干归 [ADMIN-US-235](ADMIN-US-235-after-merge-local-landing.md)，本故事接手已合并分支的归档与本机副本清理。[ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md) 停用原因表里的 `branch-closed`，「已归档」这一种由本故事给出浏览器证据。
@@ -96,11 +96,11 @@ AC 按交付阶段排列：AC#1～AC#6 属步骤 1，AC#7～AC#12 属步骤 2，
 验收证据（AC#1～AC#18 都已有浏览器层证据：`e2e/shell/branches.spec.ts` 在 ADMIN-US-225 的全栈基座上，React 的中文与英文两个项目（`react`、`react-en`）全部通过，按 D-30 只在 React 上验收；服务端与客户端单测作支撑，见下。故事保持 In Review：硬依赖 ADMIN-US-229、ADMIN-US-230、ADMIN-US-232、ADMIN-US-235、ADMIN-US-242、ADMIN-US-256 尚未 Done）：
 
 - 客户端（本批交付）：分支页 `client/branches-view.ts`（原生 DOM，挂载函数 `mountBranches()`，由工作台宿主挂在站点根下的 `/branches`；路由清单 `client/space-directory.ts` 的 `branches` 段改为已交付，三端的路由表与侧栏从清单生成，三端应用只改了随之变化的单测）；行的合成与行内动作的可用性 `client/branch-list.ts`；数据来源与命令 `client/branch-management.ts`（仅在此设备的分支只写本机记录，已登记的分支经控制器的命令队列发 `rename_task`、`archive_task`、`restore_task`、`delete_task`，结果不确定时按 ADMIN-US-232 留待确认记录，D-29 起不停用命令）；本机一侧 `client/team-tasks.ts` 的 `renameLocal()`、`archiveLocal()`、`removeLocal()`（独占段 `remove`，删掉本机记录，平台分支删不得时留着）；分支菜单底部的「管理分支…」（`branch-manage`），「已合并」分组下线，已归档的分支不再列出；功能权限表的四行（`rename-branch`、`archive-branch`、`restore-branch`、`delete-branch`）与 `e2e/shell/role-bypass.spec.ts` 的四个越权探针；停用原因 `branch-deleted`（`branch-closed` 之前）；芯片状态 `archived`；`archived` 遮罩（动作 `restore`、`continue`）；需要处理条目 `branch-deleted`（动作 `fork`、`discard`）；已在别处删除、没有修改的分支的本机副本清理。
-- 客户端单测（在 `rx-admin-template/packages/collaboration` 下 `npx vitest run --maxWorkers=2 <文件>`）：`src/client/branch-list.spec.ts`（排序、状态与分区、转换表、当前分支与进行中的变更请求的停用、离线、无权隐藏、「100+」与「超过 100 个」）；`src/client/branches-view.spec.ts`（两个分区与各列、停用入口保留焦点并读出原因、改名对话框的空白与重名、删除确认框的各行与取消零变化、查看改动与变更请求的导航）；`src/client/branch-management.spec.ts`（本机改名与命令改名、四条命令带状态修订号、结果不确定原样抛出、本机副本清理与 `branch-deleted` 条目及两条出路）；`src/client/team-tasks.spec.ts` 里带「ADMIN-US-253」的两条（PGlite 上的本机改名、归档、恢复、删除，与有子分支时平台分支留着、本机记录删掉）；`src/client/sync-reasons.spec.ts` 的「推送对已归档与已删除的分支停用」；`src/client/branch-chip.spec.ts` 的「管理分支…」与已合并不在下拉里；`src/space-features.spec.ts` 的「分支管理的四行」；`src/server/space-features.contract.spec.ts` 的「分支的改名、归档、恢复与删除」（改为直接取表里的四行比对 32 种权限组合）。
+- 客户端单测（在 `packages/rx-collaboration` 下 `npx vitest run --maxWorkers=2 <文件>`）：`src/client/branch-list.spec.ts`（排序、状态与分区、转换表、当前分支与进行中的变更请求的停用、离线、无权隐藏、「100+」与「超过 100 个」）；`src/client/branches-view.spec.ts`（两个分区与各列、停用入口保留焦点并读出原因、改名对话框的空白与重名、删除确认框的各行与取消零变化、查看改动与变更请求的导航）；`src/client/branch-management.spec.ts`（本机改名与命令改名、四条命令带状态修订号、结果不确定原样抛出、本机副本清理与 `branch-deleted` 条目及两条出路）；`src/client/team-tasks.spec.ts` 里带「ADMIN-US-253」的两条（PGlite 上的本机改名、归档、恢复、删除，与有子分支时平台分支留着、本机记录删掉）；`src/client/sync-reasons.spec.ts` 的「推送对已归档与已删除的分支停用」；`src/client/branch-chip.spec.ts` 的「管理分支…」与已合并不在下拉里；`src/space-features.spec.ts` 的「分支管理的四行」；`src/server/space-features.contract.spec.ts` 的「分支的改名、归档、恢复与删除」（改为直接取表里的四行比对 32 种权限组合）。
 - 浏览器层（按 D-30 只在 React 上验收，`react` 与 `react-en` 两个项目都通过）：`e2e/shell/branches.spec.ts` 的 「「我的分支」：侧栏与分支菜单底部的「管理分支…」到同一页；A 仅在此设备、C 审核中、B 已推送按 A、C、B 排列，各列与带单位的读屏数字齐全，当前的 B 有文字标记，同事的分支不在（AC#1、AC#18）」、「仅在此设备的分支改名：芯片、分支菜单与分支页立即显示新名称、不发云端请求，刷新后仍在，第二个标签页不刷新即跟上；空白与重名被拒并写明原因（AC#2）」、「已合并的 C、升级前就已合并的 D 与被接替的 E 都在「已归档」：C、D 写「已合并」，E 写「已被接替」，只能查看改动，分支菜单不再列出（AC#3）」、「删除仅在此设备的分支：确认框写明分支名、将丢失的项数与不能撤销；取消零变化，确认后从全部分区与分支菜单消失、没有服务端记录；已归档的 G 同样可删（AC#4）」、「删除曾被另存出 F 的仅在此设备的 A：A 从全部分区与分支菜单消失，F 照常列出、可以切换，修改还在（AC#5）」、「落后超过 100 个主干版本的已推送分支 H 显示「落后 100+」，读屏读出「超过 100 个」（AC#6）」、「已推送的 B 改名：本机立即生效，另一名成员在变更请求页不刷新即看到新名称；状态与变更请求不变，审计多一条改名；空白与和 A 重名被拒（AC#7）」、「归档与恢复已推送的 B：归档后离开分支菜单与「我的分支」、进「已归档」，另一台设备不刷新即跟上；恢复后回到「已推送」；当前的 A 与审核中的 C 的归档停用、可聚焦并读出出路（AC#8）」、「已推送的 B 归档后删除、以及在「我的分支」里直接删除：确认框写明丢失的项数、云端版本会保留与不能撤销；之后版本照常读得到，审计多一条删除；审核中的 C 与当前分支的删除停用；直接调用删除 C 被服务端拒绝（AC#9、AC#11）」、「已合并的 C：以有效会话绕过界面直接调用改名、恢复与删除，都被服务端拒绝，名称与状态不变（AC#10）」、「只读成员能打开分支页、没有任何管理入口；非所有者的编辑者、管理员与被降为只读的所有者直接调用四条命令都被拒，名称、状态与审计不变（AC#12）」、「离线：仅在此设备的分支改名、归档、恢复、删除都成功且刷新后仍在；已推送分支的四个入口保留、可聚焦并读出需要联网，不发云端请求、不留待确认记录（AC#13）」、「改名的响应丢失：界面不显示成功，需要处理多一条写明分支名的结果不确定条目；重试后条目消失，云端名称只变一次、审计只有一条改名（AC#14）」、「当前的 B 在设备二被归档：设备一的两个标签页不刷新即标明已归档、推送停用并读出原因；第一次保存前一次遮罩，继续编辑后保存成功、不再弹出；恢复后推送重新可用（AC#15）」、「当前的 B 在设备二被删除：设备一推送停用并读出「分支已删除」，需要处理多一条写明分支名与项数的 branch-deleted 条目；绕过界面上传被拒；另存为新分支之后条目消失（AC#16）」、「不是当前分支、此设备没有修改的已推送 F 在设备二被删除：设备一不刷新，分支菜单不再列出 F，本机副本被清掉，没有新增需要处理（AC#17）」；AC#18 即同一份文件在两个项目上全部通过（分区、列、状态词、停用原因与 testid 在中英文里一致）。`e2e/shell/branch-menu.spec.ts` 里对「已合并」分组的断言改为「分支菜单里没有、分支页『已归档』分区里有」（技术笔记「接替的 AC」）。跑通时修正的用例与产品缺陷：按分支标识读版本改为经 `admin_tasks` 的分支头读 `admin_commits`（投影没有 `task_id` 列）；审计改读全体可读成员可读的 `admin_audit_events`、详情按白名单平铺；需要一键合并的用例改用无需审核的主干保护；变更请求页眉按「来源分支：名称」定位；改名的响应丢失改为真实的回执丢失注入（自动重发 4 次）；AC#6 的 101 个主干版本由同事合并，不挤占我在团队页里的分支窗口；同一账号第二次登录换新的验证码。产品缺陷：分支页上给仅在此设备的分支改名、归档与恢复只写本机记录、不经跨标签页的独占段，第二个标签页不刷新看不到——改为写完即经空间锁的通道通知其他标签页重绘（`client/branch-management.ts`，单测 `src/client/branch-management.spec.ts` 的「AC#2：……」）。
 - 已知未做：「已归档」分区按页加载更早的（暂沿用团队页窗口与分支菜单的「加载更早的分支」）；行内「查看改动」导航到历史页里这条分支的位置（ADMIN-US-258），不是行内展开；留着没删的平台分支在用不到之后的物理删除；工作树内两条出路的停用（原随 ADMIN-US-260；260 已撤回（D-38），不再需要）。
 - 复验命令（按 D-30 只跑 React 两个项目）：`pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- e2e/shell/branches.spec.ts`；CI 上为 Admin React e2e 工作流（`specs=e2e/shell/branches.spec.ts`）。
-- 复验入口：单测在 `rx-admin-template/packages/collaboration` 下 `npx vitest run --maxWorkers=2 src/server/branch-states.spec.ts src/server/input.spec.ts src/server/split-state.spec.ts src/server/pg-workspace.spec.ts src/server/branch-blockers.spec.ts src/server/branch-succession.spec.ts src/server/space-features.contract.spec.ts src/reader.spec.ts`；集成层（一次性 PostgreSQL 容器，需 Docker，逐个文件跑）`npx vitest run -c vitest.integration.config.mts src/server/repository.integration.spec.ts`，`read-projections`、`service-role` 与 `contract` 三个集成文件同样逐个跑（`contract` 的 Edge 入口要先重新构建函数产物 `build-edge`）。
+- 复验入口：单测在 `packages/rx-collaboration` 下 `npx vitest run --maxWorkers=2 src/server/branch-states.spec.ts src/server/input.spec.ts src/server/split-state.spec.ts src/server/pg-workspace.spec.ts src/server/branch-blockers.spec.ts src/server/branch-succession.spec.ts src/server/space-features.contract.spec.ts src/reader.spec.ts`；集成层（一次性 PostgreSQL 容器，需 Docker，逐个文件跑）`npx vitest run -c vitest.integration.config.mts src/server/repository.integration.spec.ts`，`read-projections`、`service-role` 与 `contract` 三个集成文件同样逐个跑（`contract` 的 Edge 入口要先重新构建函数产物 `build-edge`）。
 - AC#6 ✅（浏览器层见上）：服务端部分（计数封顶）：`src/server/read-projections.integration.spec.ts` 的「分支概览（admin_branch_overview）：成员与只读成员读到领先、落后、最近推送与最近一条变更请求，领先数封顶 101；被移出成员与其他工作台读到 NULL（读取层报 forbidden），别的工作区与不认识的标识不在结果里；一次只看前 50 个标识，读取层按每批 50 个分批」；读取层：`src/reader.spec.ts` 的「分支概览：按每批 50 个标识调读取函数 admin_branch_overview 并合并（同一标识只问一次）；不认识的标识不在结果里；读取函数返回 NULL 即无权访问」。落后数的封顶与领先数同一写法，集成层只造了领先 102 个版本的分支。
 - AC#7 ✅（浏览器层见上）：服务端部分（改名命令、审计带原名称与新名称、名称校验）：`src/server/branch-states.spec.ts` 的「分支所有者有编辑权时可以改名、归档、恢复与删除：每条命令把状态修订号加一、记下操作者与时间，结果带变更前后的名称与归档状态（AC#7、AC#8、AC#9）」；`src/server/input.spec.ts` 的「改名只收分支标识、名称与预期的状态修订号，名称的校验同新建分支：去掉首尾空白后非空、不超过 10000 个字符」；投影与接替带出当前名称：`src/server/repository.integration.spec.ts` 的「每条分支都有状态行（ADMIN-US-253）：命令路径新建与接替登记的、迁移所有者直接写进分支表的，都由插入后触发器得到初始状态行；改名只改状态行，登记表里的名称不变，投影与接替带出当前名称」。重名由本机判定（见技术笔记「服务端：四条命令」），不在服务端。
 - AC#8 ✅（浏览器层见上）：服务端部分：`src/server/branch-states.spec.ts` 的「分支所有者有编辑权时可以改名、归档、恢复与删除：……（AC#7、AC#8、AC#9）」与「名下有进行中的变更请求时归档与删除以 state 拒绝、出路是先撤回；升级前遗留的未送审变更请求同样拦下；撤回之后可以归档与删除；改名不受影响（AC#8、AC#11）」；与送审同时到达：`src/server/repository.integration.spec.ts` 的「归档与送审同时到达（ADMIN-US-253）：只成一方——送审先提交时归档读到审核中的变更请求，以 state 拒绝（先撤回）；归档先提交时送审以 state 拒绝，没有新的变更请求」。「当前分支不能归档」只能由发起的设备判定（技术笔记），不在服务端。
@@ -130,7 +130,7 @@ AC 按交付阶段排列：AC#1～AC#6 属步骤 1，AC#7～AC#12 属步骤 2，
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task，命令名沿用这个前缀，界面只出现「分支」。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task，命令名沿用这个前缀，界面只出现「分支」。
 
 - 来源链断开的口径（2026-12-03 由 ADMIN-US-262 的增量独立评审提出，交付时要定）：ADMIN-US-262 AC#14 起，按分支拦截沿另存的来源链（`originTaskId`）追溯。来源分支被删除之后，今天的实现在合并与一键合并时以内部错误拒绝（偏保守，但成了拒绝服务），变更请求页读来源链时报分支不存在。本故事交付删除时要定：删除前把仍生效的拦截项转记到另存出的分支上，或有另存出的分支依赖它的拦截项时不允许删除，或删除即视为解除并记审计；并补相应用例（见仓库根 `requirements/reviews/admin-collaboration/` 的 ADMIN-US-262 评审记录）。**默认做法（待产品确认，2026-12-04 服务端交付时取）**：删除是软删除、来源链不断——已删除的分支照常留在来源链上，其上仍生效的退回修改与必须处理的讨论照样拦住另存出的分支的合并与一键合并（以 `review` 拒绝，不是内部错误），也照常可以在已删除的分支上撤销与解决；不转记、不因有依赖而拒绝删除、也不视为解除。用例见验收证据的「来源链断开的口径」。
 
@@ -175,41 +175,41 @@ AC 按交付阶段排列：AC#1～AC#6 属步骤 1，AC#7～AC#12 属步骤 2，
 - `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 分支可变状态表、授权与行级策略、存量回填、任务表的插入后触发器；改写 `admin_tasks`；新增分支概览读取函数
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `rx-admin-template/deploy/README.md` —— 回滚一节写明：函数回到上一版后旧引擎不读状态表，已归档、已删除的分支会重新接受上传
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `Task` 增加归档时间、删除时间与状态修订号；`Command` 增加四条命令；`Task` 的注释去掉「成员私有」
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— 四条命令的字段校验
-- `rx-admin-template/packages/collaboration/src/server/tasks.ts` —— 四条命令的裁决；`upload`、`pr`、`pr_state` 与接替登记对已归档与已删除分支的拒绝
-- `rx-admin-template/packages/collaboration/src/server/scope.ts` —— 四条命令的加载与加锁顺序
-- `rx-admin-template/packages/collaboration/src/server/state-changes.ts` —— `taskChanges()` 放行可变状态的变化并单独交回
-- `rx-admin-template/packages/collaboration/src/server/pg-workspace.ts` —— 状态行的读取与按修订号的写回
-- `rx-admin-template/packages/collaboration/src/server/signal.ts` —— 状态变化标 `tasks` 类
-- `rx-admin-template/packages/collaboration/src/server/memory.testing.ts` —— 内存存储同步支持状态行
-- `rx-admin-template/packages/collaboration/src/rows.ts` —— 任务行映射带上新列
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 分支列表（我的、已归档，分页）与分支概览的读取
-- `rx-admin-template/packages/collaboration/src/derive.ts` —— 分支净改动：起点到云端分支头之间逐记录、逐字段的差异
-- `rx-admin-template/packages/collaboration/src/client/branch-list.ts`（新增）—— 云端行与本机记录合成列表行、排序、各动作的可用性与停用原因，纯逻辑可单测
-- `rx-admin-template/packages/collaboration/src/client/branches-view.ts`（新增）—— 分支页的原生 DOM：两个分区、行内动作、改名与删除的对话框、查看改动面板
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 本机分支的归档时间、删除标记、`archived` 遮罩是否已起过
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 本机分支的改名、归档、删除与副本清理；清理跳过当前分支（跳过被工作树持有的分支随 ADMIN-US-260 撤回不做，D-38）
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 四条命令的发起；`tasks` 类通知后重读分支状态；当前分支被归档后保存前起 `archived` 遮罩
-- `rx-admin-template/packages/collaboration/src/client/space-gate.ts`（ADMIN-US-250 新增）—— 原因表新增 `archived`
-- `rx-admin-template/packages/collaboration/src/client/branch-state.ts`（ADMIN-US-249 新增）—— 状态推导加入已归档；已被接替沿用 ADMIN-US-256 已加入的推导
-- `rx-admin-template/packages/collaboration/src/client/branch-chip.ts`（ADMIN-US-249 新增）—— 分支菜单去掉「已合并」分组、底部加「管理分支…」；当前分支被归档时芯片的状态（`data-branch-state` 取 `archived`）
-- `rx-admin-template/packages/collaboration/src/client/attention.ts`（ADMIN-US-227 新增，ADMIN-US-232 扩展类型表）—— 登记「分支已在另一台设备删除」的条目类型 `branch-deleted`（动作 `fork`、`discard`）；工作树标签页里两条出路的停用随 ADMIN-US-260 撤回不做（D-38）
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 登记原因码 `branch-deleted`
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记分支页与四个管理入口
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 状态词、列名、确认框、停用原因、拒绝原因与 `archived` 遮罩的词条
-- `rx-admin-template/packages/collaboration/src/index.ts` —— 导出分支页的挂载函数
+- `packages/rx-collaboration/src/model.ts` —— `Task` 增加归档时间、删除时间与状态修订号；`Command` 增加四条命令；`Task` 的注释去掉「成员私有」
+- `packages/rx-collaboration/src/server/input.ts` —— 四条命令的字段校验
+- `packages/rx-collaboration/src/server/tasks.ts` —— 四条命令的裁决；`upload`、`pr`、`pr_state` 与接替登记对已归档与已删除分支的拒绝
+- `packages/rx-collaboration/src/server/scope.ts` —— 四条命令的加载与加锁顺序
+- `packages/rx-collaboration/src/server/state-changes.ts` —— `taskChanges()` 放行可变状态的变化并单独交回
+- `packages/rx-collaboration/src/server/pg-workspace.ts` —— 状态行的读取与按修订号的写回
+- `packages/rx-collaboration/src/server/signal.ts` —— 状态变化标 `tasks` 类
+- `packages/rx-collaboration/src/server/memory.testing.ts` —— 内存存储同步支持状态行
+- `packages/rx-collaboration/src/rows.ts` —— 任务行映射带上新列
+- `packages/rx-collaboration/src/reader.ts` —— 分支列表（我的、已归档，分页）与分支概览的读取
+- `packages/rx-collaboration/src/derive.ts` —— 分支净改动：起点到云端分支头之间逐记录、逐字段的差异
+- `packages/rx-collaboration/src/client/branch-list.ts`（新增）—— 云端行与本机记录合成列表行、排序、各动作的可用性与停用原因，纯逻辑可单测
+- `packages/rx-collaboration/src/client/branches-view.ts`（新增）—— 分支页的原生 DOM：两个分区、行内动作、改名与删除的对话框、查看改动面板
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 本机分支的归档时间、删除标记、`archived` 遮罩是否已起过
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 本机分支的改名、归档、删除与副本清理；清理跳过当前分支（跳过被工作树持有的分支随 ADMIN-US-260 撤回不做，D-38）
+- `packages/rx-collaboration/src/client/controller.ts` —— 四条命令的发起；`tasks` 类通知后重读分支状态；当前分支被归档后保存前起 `archived` 遮罩
+- `packages/rx-collaboration/src/client/space-gate.ts`（ADMIN-US-250 新增）—— 原因表新增 `archived`
+- `packages/rx-collaboration/src/client/branch-state.ts`（ADMIN-US-249 新增）—— 状态推导加入已归档；已被接替沿用 ADMIN-US-256 已加入的推导
+- `packages/rx-collaboration/src/client/branch-chip.ts`（ADMIN-US-249 新增）—— 分支菜单去掉「已合并」分组、底部加「管理分支…」；当前分支被归档时芯片的状态（`data-branch-state` 取 `archived`）
+- `packages/rx-collaboration/src/client/attention.ts`（ADMIN-US-227 新增，ADMIN-US-232 扩展类型表）—— 登记「分支已在另一台设备删除」的条目类型 `branch-deleted`（动作 `fork`、`discard`）；工作树标签页里两条出路的停用随 ADMIN-US-260 撤回不做（D-38）
+- `packages/rx-collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 登记原因码 `branch-deleted`
+- `packages/rx-collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记分支页与四个管理入口
+- `packages/rx-collaboration/src/messages.ts` —— 状态词、列名、确认框、停用原因、拒绝原因与 `archived` 遮罩的词条
+- `packages/rx-collaboration/src/index.ts` —— 导出分支页的挂载函数
 - `rx-admin-template/apps/react/src/app/pages/`、`rx-admin-template/apps/angular/src/app/pages/`、`rx-admin-template/apps/vue/src/app/pages/` —— 各新增一个分支页宿主（新增），写法同现有的 `collaboration-page`
 - `rx-admin-template/apps/react/src/app/router.tsx`、`rx-admin-template/apps/angular/src/app/app.routes.ts`、`rx-admin-template/apps/vue/src/app/router.ts` —— 站点根下增加 `branches` 段（路由清单由 ADMIN-US-237 生成）
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 四条命令的授权、状态前置（含带升级前遗留、未送审变更请求的分支不能归档与删除、已归档的可以删除）与幂等；负例：`upload`、`pr`、`pr_state` 的重开与 ADMIN-US-256 的接替登记对已归档、已删除的分支按 `state` 拒绝，`fork` 照常放行
-- `rx-admin-template/packages/collaboration/src/server/split-state.spec.ts` —— 状态变化的写回，起点与另存来源仍不可变
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 修订号比较交换；归档、删除与建变更请求并发时的裁决
-- `rx-admin-template/packages/collaboration/src/server/service-role.integration.spec.ts` —— 任务表仍只追加；新表可改不可删；重跑迁移后权限逐项不变
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— `admin_tasks` 新列与概览读取函数的可见性：成员、只读成员、被移出成员、跨工作区；计数封顶在 101
-- `rx-admin-template/packages/collaboration/src/client/branch-list.spec.ts`（新增）—— 排序、行内动作与状态的对照表
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.spec.ts` —— 本机删除在有子分支时的处理、副本清理
-- `rx-admin-template/packages/collaboration/e2e/shell/branches.spec.ts`（新增）—— 三端同一份浏览器用例；目录由 ADMIN-US-225 建立
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— ADMIN-US-249 AC#12 用例里对分支菜单「已合并」分组的断言改为「分支菜单里没有、分支页『已归档』分区里有」
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 四条命令的授权、状态前置（含带升级前遗留、未送审变更请求的分支不能归档与删除、已归档的可以删除）与幂等；负例：`upload`、`pr`、`pr_state` 的重开与 ADMIN-US-256 的接替登记对已归档、已删除的分支按 `state` 拒绝，`fork` 照常放行
+- `packages/rx-collaboration/src/server/split-state.spec.ts` —— 状态变化的写回，起点与另存来源仍不可变
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 修订号比较交换；归档、删除与建变更请求并发时的裁决
+- `packages/rx-collaboration/src/server/service-role.integration.spec.ts` —— 任务表仍只追加；新表可改不可删；重跑迁移后权限逐项不变
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— `admin_tasks` 新列与概览读取函数的可见性：成员、只读成员、被移出成员、跨工作区；计数封顶在 101
+- `packages/rx-collaboration/src/client/branch-list.spec.ts`（新增）—— 排序、行内动作与状态的对照表
+- `packages/rx-collaboration/src/client/team-tasks.spec.ts` —— 本机删除在有子分支时的处理、副本清理
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/branches.spec.ts`（新增）—— 三端同一份浏览器用例；目录由 ADMIN-US-225 建立
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— ADMIN-US-249 AC#12 用例里对分支菜单「已合并」分组的断言改为「分支菜单里没有、分支页『已归档』分区里有」
 
 ## References
 

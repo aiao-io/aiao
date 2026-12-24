@@ -7,7 +7,7 @@ import { teamDatabaseOptions, type TeamScope } from './team-database.js';
 /**
  * 团队库的 Node 测试夹具（不含任何业务实体）：PGlite 团队库工厂，连同团队库身份与授权来源的桩会话（`team-session.testing.ts`，浏览器用例
  * 直接从那里取）。协作包自己的单测与三端应用的验证用例（ADMIN-US-226 V1）共用，后者经只给测试用的子入口
- * `@rx-admin-template/collaboration/testing` 取用。
+ * `@aiao/rx-collaboration/testing` 取用。
  */
 export { grantsSession, teamIdentity } from './team-session.testing.js';
 

@@ -79,7 +79,7 @@ capabilities: []
 
 当前回归用例见 `e2e/shell/workbench-rebuild.spec.ts`，覆盖移除确认里的导出和重新载入。
 
-下线前的验收记录（按 D-30 只在 React 上验收：`e2e/shell/workbench-backup.spec.ts` 的全部用例在 GitHub Actions `admin-react-e2e.yml` 的定向运行 47697452067 里于 `react`、`react-en` 项目上通过，带 `bilingual` 的中英文各一遍；移除、重新载入与人工补回都在 sqlite-wasm 加 IndexedDB 的真实浏览器存储上做，请求记录与绕过界面的读取在真栈（Supabase 加命令入口）上断言）。路径相对协作包 `rx-admin-template/packages/collaboration/`：
+下线前的验收记录（按 D-30 只在 React 上验收：`e2e/shell/workbench-backup.spec.ts` 的全部用例在 GitHub Actions `admin-react-e2e.yml` 的定向运行 47697452067 里于 `react`、`react-en` 项目上通过，带 `bilingual` 的中英文各一遍；移除、重新载入与人工补回都在 sqlite-wasm 加 IndexedDB 的真实浏览器存储上做，请求记录与绕过界面的读取在真栈（Supabase 加命令入口）上断言）。路径相对协作包 `packages/rx-collaboration/`：
 
 - AC#1 ✅：「从侧栏「备份」打开 /backup……（AC#1）」（`bilingual`，主干保护为需要审核）：页面写明云端只保存已推送的版本、清单没有加密；导出的 CSV 表头是分支到改后七列，「已推」「本机」两条分支共 3 条记录，导出前后 ↑N 不变，离线同样导出。「导出期间另一个标签页显示进行中……（AC#1、AC#6 另一个标签页、AC#8 处理中互斥）」（`bilingual`）：导出逐条切分支时停在切换注入点上，另一个标签页起 `busy` 遮罩、保存点不到，导出结束后不刷新即撤遮罩、表单里未保存的输入还在，↑N 不变，全程没有发往命令入口的请求。「清单给人看、不能再导入、换设备或移除之后只能凭它人工补回」的文案由 `src/client/workbench-backup.spec.ts` 的「写明三件事……（AC#1）」钉住；路由、侧栏与功能权限表的登记见 `src/client/space-directory.spec.ts`、`src/space-features.spec.ts` 与 `rx-admin-template/apps/react/src/app/router.spec.tsx` 的「/backup 是工作台的备份页（ADMIN-US-268）……」。
 - AC#2 ✅：「没有从备份文件恢复的入口：/backup 与「此设备上的数据」里都没有……（AC#2）」与「没有从备份文件恢复的入口：移除副本后的说明页只有「重新载入」，侧栏与命令面板里也没有……（AC#2）」（都 `bilingual`）：已有副本时 `/backup` 与「此设备上的数据」都没有 `device-data-restore`、`restore-input`、`restore-result`、`restore-cleanup` 与文件选择，没有「从备份恢复」的文案；侧栏没有这句，命令面板搜「从备份恢复」没有结果；移除之后的说明页只有「重新载入」，说明页上打开的「此设备上的数据」同样没有恢复入口。
@@ -100,7 +100,7 @@ capabilities: []
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；`apps/*` 指 `rx-admin-template/apps/{react,angular,vue}`；以 `packages/` 开头的是仓库根路径。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；`apps/*` 指 `rx-admin-template/apps/{react,angular,vue}`；以 `packages/` 开头的是仓库根路径。
 
 **结论与取舍**
 
@@ -129,7 +129,7 @@ capabilities: []
 **既有备份恢复用例的去向**
 
 - 本机库的备份恢复用例（`apps/react-e2e/src/backup-restore.spec.ts`，以及 `planning-domain.spec.ts`、`i18n.spec.ts`、`account-isolation.spec.ts` 里的备份恢复步骤）下线之前照旧跑本机库，随 ADMIN-US-267 删去；D-29 之后不在工作台上改写恢复类断言（AC#8 逐类登记去向）。
-- 工作台上改以导出为对象的断言放进全栈基座的三端用例（`packages/collaboration/e2e/shell/`，由 ADMIN-US-225 新增的目录），中英文各一遍；旧验收对照表里 ADMIN-US-003 AC#3、AC#5、ADMIN-US-101 AC#3、ADMIN-US-222 AC#7 的备份恢复部分已改为作废（说明列写 D-29），不指向本故事。
+- 工作台上改以导出为对象的断言放进全栈基座的三端用例（`apps/fullstack-e2e/e2e/shell/`，由 ADMIN-US-225 新增的目录），中英文各一遍；旧验收对照表里 ADMIN-US-003 AC#3、AC#5、ADMIN-US-101 AC#3、ADMIN-US-222 AC#7 的备份恢复部分已改为作废（说明列写 D-29），不指向本故事。
 
 **三端对称**
 
@@ -138,11 +138,11 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/device-data.ts`（由 ADMIN-US-234 新增）—— 移除工作台副本的确认框补写「云端重建只取回已同步的内容，未推送的修改只能凭导出的清单人工补回」；没有「从备份恢复…」入口
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 移除确认的中英文词条
+- `packages/rx-collaboration/src/client/device-data.ts`（由 ADMIN-US-234 新增）—— 移除工作台副本的确认框补写「云端重建只取回已同步的内容，未推送的修改只能凭导出的清单人工补回」；没有「从备份恢复…」入口
+- `packages/rx-collaboration/src/messages.ts` —— 移除确认的中英文词条
 - `rx-admin-template/apps/react-e2e/src/backup-restore.spec.ts`、`rx-admin-template/apps/react-e2e/src/planning-domain.spec.ts`、`rx-admin-template/apps/react-e2e/src/i18n.spec.ts`、`rx-admin-template/apps/react-e2e/src/account-isolation.spec.ts` —— 既有备份恢复步骤：本机库上的原断言留到本机工作台库下线（ADMIN-US-267）删去，不在工作台上改写
-- `rx-admin-template/packages/collaboration/e2e/shell/workbench-rebuild.spec.ts` —— 导出、云端重建和人工补回的浏览器用例。
-- `rx-admin-template/packages/collaboration/src/client/unpushed-exporter.ts`、`unpushed-export.ts`（由 ADMIN-US-234 新增）—— 同一页只做一次导出、处理中重绘的导出按钮保持停用；清单的实体列按界面语言翻译
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/workbench-rebuild.spec.ts` —— 导出、云端重建和人工补回的浏览器用例。
+- `packages/rx-collaboration/src/client/unpushed-exporter.ts`、`unpushed-export.ts`（由 ADMIN-US-234 新增）—— 同一页只做一次导出、处理中重绘的导出按钮保持停用；清单的实体列按界面语言翻译
 
 ## References
 

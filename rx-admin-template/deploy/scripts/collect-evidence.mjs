@@ -4,7 +4,7 @@
  * 写成可以入库的 JSON（每个 AC 一份）与产品结构导出 `ac1-product-schema.sql`。
  * ADMIN-US-270（D-39，本地版）的结果另以 `us270-` 开头，不与上面按 ADMIN-US-217 的 AC 编号的 `ac*-` 文件撞名：
  * `us270-ac11-backup-drill.json`（`backup-drill` 的整库备份与恢复）、`us270-ac7-edge-resource.json` 与 `us270-growth.json`
- * （`admin-collaboration:benchmark-edge` 与 `benchmark-growth` 的报告：两个基准只在设了 `BENCH_OUT` 时写报告，CI 的部署验收
+ * （`rx-collaboration:benchmark-edge` 与 `benchmark-growth` 的报告：两个基准只在设了 `BENCH_OUT` 时写报告，CI 的部署验收
  * 把它指到 `.state/acceptance/benchmark-edge-<时刻>.json` 与 `benchmark-growth-<时刻>.json`；本机要收集时同样设好再跑）。
  * 输出目录：不存在或为空就直接写；非空时只有在 `deploy/evidence/` 之下并加 `--force` 才先清空再写，其余一律报错退出、
  * 不删任何东西（默认目录同一天重跑也是如此：已有证据不静默抹掉，见 `lib/evidence-target.mjs`）。

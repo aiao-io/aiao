@@ -90,7 +90,7 @@ tags: [core, identity, device-data, storage, admin]
 - `packages/rx-adapter-tauri/rust/src/protocol.rs`、`rust/src/session.rs`、`rust/src/paths.rs` — Rust 宿主的 `drop` 请求（解析、与开库互斥的删库、只算不建的库文件路径）
 - `packages/rx-adapter-tauri/src/AiaoRxAdapterTauri.ts` — `dropStorage()` / `canDropStorage()`；`conformance/rust-adapter-factory.ts` 的 `deviceStorage` 持久档、`conformance/setup.spec.ts` 的登记与 `conformance/drop-storage.spec.ts`
 - `packages/rx-adapter-pglite/src/__tests__/identity-data-removal.spec.ts`、`packages/rx-adapter-wa-sqlite/src/__tests__/identity-data-removal-cross-context.spec.ts` — PGlite 同名用例与跨上下文用例
-- Admin：`rx-admin-template/packages/collaboration/src/client/device-copy.ts`（移除工作台副本、ADMIN-US-236 的重新载入）、`rx-admin-template/apps/storefront/src/app/data/databases.ts`（退出时删用户库）改走平台入口
+- Admin：`packages/rx-collaboration/src/client/device-copy.ts`（移除工作台副本、ADMIN-US-236 的重新载入）、`rx-admin-template/apps/storefront/src/app/data/databases.ts`（退出时删用户库）改走平台入口
 
 ## References
 

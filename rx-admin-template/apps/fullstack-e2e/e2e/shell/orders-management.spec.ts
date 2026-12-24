@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../src/changes.js';
-import type { Records, Value } from '../../src/model.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
+import type { Records, Value } from '../../../../../packages/rx-collaboration/src/model.js';
 import { customerOrders, roleFixture, type CustomerOrderFixture, type RoleFixture } from '../fixtures.js';
 import { serverOrders as customerCopies } from '../storefront/support.js';
 import {

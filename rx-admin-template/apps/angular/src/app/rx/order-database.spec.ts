@@ -12,7 +12,7 @@ import {
   teamAccessScope,
   teamDatabaseName,
   type TeamScope
-} from '@rx-admin-template/collaboration';
+} from '@aiao/rx-collaboration';
 import { afterEach, describe, expect, it } from 'vitest';
 import { appConfig } from '../app-config';
 import { createOrderDatabase } from './order-database';

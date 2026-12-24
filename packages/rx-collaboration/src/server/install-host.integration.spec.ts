@@ -198,7 +198,7 @@ function initialise(userId: string, teamId: string) {
       ADMIN_APP_ID: space.appId,
       ADMIN_TEAM_NAME: '命令建的工作台',
       ADMIN_BOOTSTRAP_KEY: 'first-install',
-      ADMIN_SCHEMA_FILE: file('../../../../schema/collaboration-schema.json')
+      ADMIN_SCHEMA_FILE: file('../../../../rx-admin-template/schema/collaboration-schema.json')
     }
   });
 }
@@ -520,7 +520,7 @@ describe('安装、核对与重装', () => {
 
 describe('装回上一版', () => {
   it('照 deploy/migrations.json 的回滚说明先授回审计表序列的权限：上一版的安装集核对不再报它；再升回来时重新收回', async () => {
-    const file = new URL('../../../../deploy/migrations.json', import.meta.url);
+    const file = new URL('../../../../rx-admin-template/deploy/migrations.json', import.meta.url);
     const { migrations } = JSON.parse(await readFile(file, 'utf8')) as {
       migrations: { name: string; rollback: string }[];
     };

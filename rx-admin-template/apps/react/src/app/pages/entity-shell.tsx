@@ -1,6 +1,6 @@
+import { workbenchPath } from '@aiao/rx-collaboration/auth';
 import { useI18n } from '@aiao/rx-i18n-react';
 import { useAiaoRx } from '@aiao/rx-react';
-import { workbenchPath } from '@rx-admin-template/collaboration/auth';
 import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
 import { visibleEntityEntries } from '../entities/entity-registry';
 

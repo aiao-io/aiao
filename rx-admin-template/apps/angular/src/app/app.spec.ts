@@ -1,11 +1,11 @@
 import { provideAdminShell, type AdminIcon } from '@aiao/rx-admin-angular';
 import { createTestShell, type TestShell } from '@aiao/rx-admin/testing';
+import { shellLocation } from '@aiao/rx-collaboration/auth';
 import type { I18n } from '@aiao/rx-i18n';
 import { provideI18n } from '@aiao/rx-i18n-angular';
 import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideRouter, Router, type Route } from '@angular/router';
-import { shellLocation } from '@rx-admin-template/collaboration/auth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './app';
 import { createWorkbenchI18n } from './i18n/workbench-i18n';
@@ -73,8 +73,8 @@ vi.mock('./shell/workbench-shell', () => ({
 
 vi.mock('./shell/auth-gate', () => ({ loginUrl: (target: string) => `/login?redirect=${encodeURIComponent(target)}` }));
 
-vi.mock('@rx-admin-template/collaboration/auth', async importOriginal => ({
-  ...(await importOriginal<typeof import('@rx-admin-template/collaboration/auth')>()),
+vi.mock('@aiao/rx-collaboration/auth', async importOriginal => ({
+  ...(await importOriginal<typeof import('@aiao/rx-collaboration/auth')>()),
   authSession: () => mocks.session,
   mountAccount: mocks.mountSlot,
   mountSyncSlot: (...args: unknown[]) => (mocks.mounted.push('sync'), mocks.mountSlot(...args)),

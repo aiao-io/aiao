@@ -7,7 +7,7 @@ import { defineConfig } from 'vitest/config';
  */
 export default defineConfig({
   root: import.meta.dirname,
-  cacheDir: '../../../node_modules/.vite/rx-admin-template/packages/collaboration-browser',
+  cacheDir: '../../node_modules/.vite/packages/rx-collaboration-browser',
   // 预打包会把工作区包与 sqlite-wasm 各建一份副本，端口登记表与实体登记随之分家；与 sqlite-wasm 适配器自己的浏览器用例同一份排除
   optimizeDeps: {
     include: ['fastest-levenshtein', 'ms', 'uuid'],
@@ -25,7 +25,7 @@ export default defineConfig({
     ]
   },
   test: {
-    name: 'admin-collaboration-browser',
+    name: 'rx-collaboration-browser',
     watch: false,
     include: ['src/**/*.browser.spec.ts'],
     fileParallelism: false,

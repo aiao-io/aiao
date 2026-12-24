@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Browser, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { Permission } from '../../src/model.js';
+import type { Permission } from '../../../../../packages/rx-collaboration/src/model.js';
 import { expectActionIcon } from '../app/app-support.js';
 import type { RoleFixture } from '../fixtures.js';
 import {

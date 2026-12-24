@@ -6,7 +6,7 @@
  */
 import { getEntityMetadata, type EntityType } from '@aiao/rx';
 import { firstValueFrom, type Observable } from 'rxjs';
-import type { TeamDatabase, TeamScope } from '../../../src/client/team-database.js';
+import type { TeamDatabase, TeamScope } from '../../../../../../packages/rx-collaboration/src/client/team-database.js';
 import { credentials, openSpace, Trunk } from './space.js';
 
 const userId = 'v7-user';

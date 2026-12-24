@@ -3,7 +3,7 @@
  * 解析参数、汇总 Playwright 的 JSON 报告、核对运行前后在线的发布、三端比对与「这次运行算不算通过」；回滚演练（`rollback-drill.mjs`）
  * 的浏览器冒烟按同一判定。这里没有 I/O，读数由调用方取好交进来，单测见 `e2e-run.spec.mjs`。
  */
-import { compareFrameworks } from '../../../packages/collaboration/scripts/framework-parity.mjs';
+import { compareFrameworks } from '../../../../packages/rx-collaboration/scripts/framework-parity.mjs';
 import { frameworks } from './paths.mjs';
 
 const projectFlag = '--project=';

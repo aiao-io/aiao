@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { rolePresets } from '../../../scripts/dev/accounts.mjs';
+import { rolePresets } from '../../../rx-admin-template/scripts/dev/accounts.mjs';
 
 /**
  * 三端协作 E2E 的测试夹具（两种目标共用）：建测试账号与工作区、签发验证码，结束时删掉本轮建的全部行与账号。
@@ -166,7 +166,7 @@ export function fixtureService(options) {
   const newTeamId = () => (options.teamId ? options.teamId() : Promise.resolve(randomUUID()));
   /**
    * 接管栈上部署的那一个工作台之前（`?deployed=1`）：只有本机隔离栈给出接管用的连接，已部署目标拒绝；一个栈上同时只有一轮用例能接管
-   * （会话级咨询锁，夹具服务的整个生命周期都持有）。同一轮里的用例由单个 worker 串行（`e2e/fixtures.ts` 的 `roleFixture` 核对）。
+   * （会话级咨询锁，夹具服务的整个生命周期都持有）。同一轮里的用例由单个 worker 串行（`rx-admin-template/apps/fullstack-e2e/e2e/fixtures.ts` 的 `roleFixture` 核对）。
    */
   async function takeOver() {
     if (!options.deployedTakeover) throw new Error('Deployed workbench fixture is not available on this stack');

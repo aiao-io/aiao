@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../src/changes.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   anotherDevice,

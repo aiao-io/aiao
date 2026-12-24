@@ -37,7 +37,7 @@ import { fixtureService } from './e2e-fixtures.mjs';
  *   与对已部署目标跑的 `deployed-fixtures.mjs` 共用）。
  */
 const exec = promisify(execFile);
-const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const root = fileURLToPath(new URL('../../../', import.meta.url));
 function localSupabaseUrl(raw) {
   const url = new URL(raw);
   const port = Number(url.port);
@@ -315,7 +315,7 @@ try {
   servers.push(sameOriginServer);
   await listen(sameOriginServer, ports.sameOrigin);
   if (validation) {
-    const directory = path.join(root, 'rx-admin-template/packages/collaboration/dist/validation-page');
+    const directory = path.join(root, 'packages/rx-collaboration/dist/validation-page');
     const server = createServer((request, response) => void serve(request, response, directory));
     servers.push(server);
     await listen(server, ports.validation);

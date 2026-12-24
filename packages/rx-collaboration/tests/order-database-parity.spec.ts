@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 /** 产品三端应用的目录（本文件 → collaboration → packages → 产品根）。 */
-const appsRoot = fileURLToPath(new URL('../../../apps/', import.meta.url));
+const appsRoot = fileURLToPath(new URL('../../../rx-admin-template/apps/', import.meta.url));
 
 const frameworks = ['react', 'angular', 'vue'] as const;
 type Framework = (typeof frameworks)[number];

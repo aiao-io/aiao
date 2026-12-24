@@ -2,9 +2,9 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig(() => ({
   root: import.meta.dirname,
-  cacheDir: '../../../node_modules/.vite/rx-admin-template/packages/collaboration',
+  cacheDir: '../../node_modules/.vite/packages/rx-collaboration',
   test: {
-    name: 'admin-collaboration',
+    name: 'rx-collaboration',
     watch: false,
     globals: true,
     environment: 'node',
@@ -16,7 +16,7 @@ export default defineConfig(() => ({
     server: { deps: { inline: [/@ui-sdk/] } },
     reporters: ['default'],
     coverage: {
-      reportsDirectory: '../../../coverage/rx-admin-template/packages/collaboration',
+      reportsDirectory: '../../coverage/packages/rx-collaboration',
       provider: 'v8' as const
     }
   }

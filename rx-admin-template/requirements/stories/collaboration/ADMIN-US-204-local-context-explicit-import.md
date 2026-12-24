@@ -47,7 +47,7 @@ capabilities: [rx:US-203]
 
 接替与作废注记（D-23，去向与证据入口以[旧 AC 连续性对照表](../../ac-continuity.md#admin-us-204-本地数据上下文隔离与显式导入)为准）：AC#1 由 ADMIN-US-239 AC#8 接替（不自动导入或上传、本机数据照常）；AC#2 随 [D-28](../../decisions.md#d-28线上同步与实体页减负) 作废——「从本机数据导入…」随实体页改版移除，本机数据不再经预览确认进入工作台的分支；AC#6 的「导入」半句同样随 D-28 作废，隔离边界与无自动导入或上传的三端一致仍成立（对照表该行写保留，说明列写明半句作废）。
 
-验收证据：协作包单元 `src/client/team-database.spec.ts` 验证按用户 × 团队 × 应用分库、以别的身份打开已绑定的团队库被拒（#3、#5、#7）；`task-ledger.spec.ts` 验证按用户 × 团队 × 应用 × 任务存取、跨实例持久与锁定（#4、#5）；`controller.spec.ts` 验证账号切换及迟到请求（#7）；原先验证导入只进任务工作树（#2）的 `import-anonymous.spec.ts` 与 `team-tasks.spec.ts`「按引用顺序把记录写进任务分支…（ADMIN-US-204 AC#2）」已随 D-28 删除，不再作证；三端浏览器 `e2e/collaboration.spec.ts`「工作台与本机数据之间往返…（ADMIN-US-237 AC#3）」验证本机数据与工作台互不相通、跨团队读取经 RLS 返回空（#3、#6），`e2e/shell/local-import-removed.spec.ts` 的移除回归验证没有导入入口、全程没有自动导入或上传、本机数据照常（#1、#6，ADMIN-US-239 AC#5、AC#7、AC#8）；原先「双团队切换后各自草稿恢复」随 D-25 取消、「预览确认导入且原本机数据和共享头保持」随 D-28 删除，这两处用例断言不再作证。复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：协作包单元 `src/client/team-database.spec.ts` 验证按用户 × 团队 × 应用分库、以别的身份打开已绑定的团队库被拒（#3、#5、#7）；`task-ledger.spec.ts` 验证按用户 × 团队 × 应用 × 任务存取、跨实例持久与锁定（#4、#5）；`controller.spec.ts` 验证账号切换及迟到请求（#7）；原先验证导入只进任务工作树（#2）的 `import-anonymous.spec.ts` 与 `team-tasks.spec.ts`「按引用顺序把记录写进任务分支…（ADMIN-US-204 AC#2）」已随 D-28 删除，不再作证；三端浏览器 `e2e/collaboration.spec.ts`「工作台与本机数据之间往返…（ADMIN-US-237 AC#3）」验证本机数据与工作台互不相通、跨团队读取经 RLS 返回空（#3、#6），`e2e/shell/local-import-removed.spec.ts` 的移除回归验证没有导入入口、全程没有自动导入或上传、本机数据照常（#1、#6，ADMIN-US-239 AC#5、AC#7、AC#8）；原先「双团队切换后各自草稿恢复」随 D-25 取消、「预览确认导入且原本机数据和共享头保持」随 D-28 删除，这两处用例断言不再作证。复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -55,9 +55,9 @@ capabilities: [rx:US-203]
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：团队库按「用户 × 团队 × 应用」分库，见 `rx-admin-template/packages/collaboration/src/client/team-database.ts`、`task-ledger.ts`；本机数据导入原见 `src/client/import-anonymous.ts`（已随 D-28 删除，导入入口不再提供）；回归用例在 `e2e/collaboration.spec.ts` 与 `e2e/shell/local-import-removed.spec.ts`。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：团队库按「用户 × 团队 × 应用」分库，见 `packages/rx-collaboration/src/client/team-database.ts`、`task-ledger.ts`；本机数据导入原见 `src/client/import-anonymous.ts`（已随 D-28 删除，导入入口不再提供）；回归用例在 `e2e/collaboration.spec.ts` 与 `e2e/shell/local-import-removed.spec.ts`。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

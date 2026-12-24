@@ -751,7 +751,7 @@ export class InstallRefused extends Error {
       : startPoint.kind === 'product-only' ?
         'This database only has the product migrations: the platform SQL is not added in place (the system tables script would grant on the existing Admin objects); rebuild from an empty database (D-31)'
       : startPoint.kind === 'team-partial' || startPoint.kind === 'empty' ?
-        'This database is not fully installed: run the install step (admin-collaboration:install), it installs or resumes the team SQL before the product migrations'
+        'This database is not fully installed: run the install step (rx-collaboration:install), it installs or resumes the team SQL before the product migrations'
       : 'The platform objects are half installed: the system tables script is not run again; rebuild from an empty database, or recover a database where the system tables script ran again by mistake in the handbook order (production grants first, then the product migrations, then compare the data)';
     super(
       `Install stopped: the start point is "${startPoint.kind}". Evidence: ${startPoint.evidence.join('; ')}. ${remedy}`

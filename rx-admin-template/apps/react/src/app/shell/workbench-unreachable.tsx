@@ -1,4 +1,4 @@
-import { mountWorkbenchUnreachable } from '@rx-admin-template/collaboration/auth';
+import { mountWorkbenchUnreachable } from '@aiao/rx-collaboration/auth';
 import { useEffect, useRef } from 'react';
 import { workbenchShell } from './workbench-shell';
 

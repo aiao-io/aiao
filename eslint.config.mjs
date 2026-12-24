@@ -45,7 +45,10 @@ export default [
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/board-parity\\.mjs$',
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/ag-grid-locale\\.mjs$',
             '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/file-history-locale\\.mjs$',
-            '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/workspace-locale\\.mjs$'
+            '^\\.\\./\\.\\./\\.\\./modules/e2e-parity/workspace-locale\\.mjs$',
+            // 模板的全栈用例用到协作包没有导出的内部模块（类型、权限预设、测试标识）：为它们加导出会改变包的 API，
+            // 所以以相对路径取源码，依赖边由 implicitDependencies 与这条 import 给出
+            '^(\\.\\./)+packages/rx-collaboration/src/'
           ],
           depConstraints: [
             {

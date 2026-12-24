@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { testPointsKey } from '../../src/client/test-points.js';
+import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { chooseLocale } from '../app/app-support.js';
 import { roleFixture, type Protection, type RoleFixture } from '../fixtures.js';
 import {

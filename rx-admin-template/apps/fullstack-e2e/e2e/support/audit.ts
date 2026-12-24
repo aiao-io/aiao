@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { collaborationEnglish } from '../../src/messages.js';
-import type { Audit } from '../../src/model.js';
+import { collaborationEnglish } from '../../../../../packages/rx-collaboration/src/messages.js';
+import type { Audit } from '../../../../../packages/rx-collaboration/src/model.js';
 import { fixtures } from '../fixtures.js';
 import type { StackKeys, WorkspaceKey } from './types.js';
 import { selectTrigger } from './ui-sdk.js';

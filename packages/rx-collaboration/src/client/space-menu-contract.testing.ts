@@ -1,7 +1,7 @@
 /**
  * 三端工作台菜单的契约断言（ADMIN-US-242 AC#7、AC#8）：三端的 `workbench-menu` 单测各调它一次，对同一组授权比对产出的菜单标识集合；
  * 每一端都与路由清单加功能权限表给出的参照相同，三端之间也就逐项相同。某一端多出或缺少一项时报出是哪一端、哪个授权夹具与哪一项。
- * 只给测试用，经 `@rx-admin-template/collaboration/testing` 导出。
+ * 只给测试用，经 `@aiao/rx-collaboration/testing` 导出。
  */
 import type { Permission } from '../model.js';
 import { roleIds, rolePresets } from '../roles.js';

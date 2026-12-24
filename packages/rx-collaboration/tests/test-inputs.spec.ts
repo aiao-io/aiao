@@ -20,8 +20,12 @@ const apps = ['react', 'angular', 'vue'] as const;
 
 const crossProjectReads: [string, string[]][] = [
   [
-    '三端应用的全部源码（space-features、role-consistency、e2e-migration、sync-workbench-bindings、order-database-parity 的扫描）',
+    '三端应用的全部源码（space-features、role-consistency、sync-workbench-bindings、order-database-parity 的扫描）',
     apps.map(app => `${product}/apps/${app}/src/**/*`)
+  ],
+  [
+    '模板的全栈用例（role-consistency 与 install-entries 扫描，space-features 核对绕过界面的负例）',
+    [`${product}/apps/fullstack-e2e/e2e/**/*`]
   ],
   [
     '三端的 app.config.json（space-features 比对 spaceAccess）',
@@ -50,7 +54,7 @@ const crossProjectReads: [string, string[]][] = [
     [`${product}/scripts/**/*`, `${product}/deploy/scripts/**/*`]
   ],
   [
-    '三端实体列表组件的源码（e2e-migration 在其中找 testid）',
+    '三端实体列表组件的源码（space-features 在其中找只读说明）',
     apps.map(app => `{workspaceRoot}/packages/rx-model-${app}/src/**/*`)
   ],
   [

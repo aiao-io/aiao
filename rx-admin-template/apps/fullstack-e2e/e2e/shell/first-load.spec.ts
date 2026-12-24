@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test';
-import { testPointsKey } from '../../src/client/test-points.js';
+import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { roleFixture } from '../fixtures.js';
 import {
   accountContext,

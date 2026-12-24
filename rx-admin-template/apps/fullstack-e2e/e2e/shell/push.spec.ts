@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { testPointsKey } from '../../src/client/test-points.js';
+import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { roleFixture, type RoleFixture, type RoleSpace } from '../fixtures.js';
 import {
   accountContext,

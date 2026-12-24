@@ -22,53 +22,53 @@
     "src/**/*.testing.ts",
     "src/testing.ts"
   ],
-  "extends": "../../../tsconfig.base.json",
+  "extends": "../../tsconfig.base.json",
   "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../../../packages/rx/tsconfig.lib.json"
+      "path": "../rx/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-plugin-sync/tsconfig.lib.json"
+      "path": "../rx-plugin-sync/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-plugin-history/tsconfig.lib.json"
+      "path": "../rx-plugin-history/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-plugin-team/tsconfig.lib.json"
+      "path": "../rx-plugin-team/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-adapter-pglite/tsconfig.lib.json"
+      "path": "../rx-adapter-pglite/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-adapter-electron/tsconfig.lib.json"
+      "path": "../rx-adapter-electron/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-adapter-sqlite-wasm/tsconfig.lib.json"
+      "path": "../rx-adapter-sqlite-wasm/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-plugin-search/tsconfig.lib.json"
+      "path": "../rx-plugin-search/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-plugin-working-tree/tsconfig.lib.json"
+      "path": "../rx-plugin-working-tree/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-adapter-supabase/tsconfig.lib.json"
+      "path": "../rx-adapter-supabase/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-model/tsconfig.lib.json"
+      "path": "../rx-model/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/supabase-jwt/tsconfig.lib.json"
+      "path": "../supabase-jwt/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/error-reporting/tsconfig.lib.json"
+      "path": "../error-reporting/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/supabase-dev/tsconfig.lib.json"
+      "path": "../supabase-dev/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/supabase-sql/tsconfig.lib.json"
+      "path": "../supabase-sql/tsconfig.lib.json"
     }
   ]
 }

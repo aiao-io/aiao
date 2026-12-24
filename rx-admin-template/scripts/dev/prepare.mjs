@@ -95,9 +95,9 @@ function waitForProjections(anonKey) {
   );
 }
 
-/** 协作包的服务端产物（`admin-collaboration:build-server`）：安装清单、安装集核对、专用角色口令、仓储与数据模式清单的解析，与部署用的是同一份。 */
+/** 协作包的服务端产物（`rx-collaboration:build-server`）：安装清单、安装集核对、专用角色口令、仓储与数据模式清单的解析，与部署用的是同一份。 */
 async function collaborationServer() {
-  const root = path.join(productRoot, 'packages/collaboration/dist/server');
+  const root = path.join(productRoot, 'packages/rx-collaboration/dist/server');
   const load = module => import(pathToFileURL(path.join(root, module)).href);
   const [install, installCheck, serviceRole, repository, schema] = await Promise.all(
     ['server/install.js', 'server/install-check.js', 'server/service-role.js', 'server/repository.js', 'schema.js'].map(

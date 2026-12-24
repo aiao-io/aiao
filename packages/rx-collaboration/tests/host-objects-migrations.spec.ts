@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { exampleMigrations } from '../src/server/migrate.js';
 
-const migrations = fileURLToPath(new URL('../../../supabase/migrations/', import.meta.url));
+const migrations = fileURLToPath(new URL('../../../rx-admin-template/supabase/migrations/', import.meta.url));
 
 /** 全部产品迁移的 SQL：去掉整行注释，按名称排序。 */
 async function statements(): Promise<{ name: string; sql: string }[]> {

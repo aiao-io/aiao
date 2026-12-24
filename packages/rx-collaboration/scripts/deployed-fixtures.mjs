@@ -26,7 +26,7 @@ const required = name => {
   if (!value) throw new Error(`Missing ${name} for the deployed e2e target`);
   return value;
 };
-const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const root = fileURLToPath(new URL('../../../', import.meta.url));
 const supabaseUrl = required('ADMIN_E2E_SUPABASE_URL');
 const supabaseKey = required('ADMIN_E2E_ANON_KEY');
 const port = Number(required('ADMIN_E2E_FIXTURES_PORT'));

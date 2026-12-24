@@ -82,11 +82,11 @@ INVEST 检查清单:
 
 - AC#1～AC#5：`packages/rx-plugin-sync/src/__tests__/SyncManager.orchestration.spec.ts`「条件推送（US-247）」逐条对应；`push-repository.spec.ts`「条件推送（US-247）」（写入带着游标与条件、没写时水位不动、做不了时交回 `ineligible`、多批只有第一批带条件）。`pnpm nx test rx-plugin-sync`。
 - AC#1、AC#2（适配器）：`packages/rx-adapter-supabase/src/__tests__/merge-reconcile.spec.ts`「mergeChanges 带回读取（US-044）、做条件写入（US-247）」。
-- AC#2（真实 SQL）：`rx-admin-template/packages/collaboration/src/server/storefront-cart.integration.spec.ts`「写入带回的读取从游标起：游标之后另一台设备的改动在那一页里（p_conditional = true，US-247）」。
-- AC#6、AC#7、AC#9：同一文件「另一台设备在本机游标之后改过购物车…（US-247）」「清空同一个分区的命令拿着分区锁时…（US-247）」「有 %i 个可读工作台的账号：条件推送的一轮只有一个请求…（US-247）」。`pnpm nx run admin-collaboration:test-integration`。
-- AC#8：`rx-admin-template/packages/collaboration/src/server/storefront.integration.spec.ts`「结算先取本人分区的写锁（与平台条件写入同一把，US-247）…」。
+- AC#2（真实 SQL）：`packages/rx-collaboration/src/server/storefront-cart.integration.spec.ts`「写入带回的读取从游标起：游标之后另一台设备的改动在那一页里（p_conditional = true，US-247）」。
+- AC#6、AC#7、AC#9：同一文件「另一台设备在本机游标之后改过购物车…（US-247）」「清空同一个分区的命令拿着分区锁时…（US-247）」「有 %i 个可读工作台的账号：条件推送的一轮只有一个请求…（US-247）」。`pnpm nx run rx-collaboration:test-integration`。
+- AC#8：`packages/rx-collaboration/src/server/storefront.integration.spec.ts`「结算先取本人分区的写锁（与平台条件写入同一把，US-247）…」。
 - AC#10：`storefront-cart.integration.spec.ts`「条件写入的请求不合规（…）：拿锁之前报 22023，一行不写（US-247）」五条；同步插件里「判定能做条件写入之后、写入之前本地绑定的远端身份没了：报内部错误，不改成普通推送」。
-- AC#9（全栈）：`rx-admin-template/packages/collaboration/e2e/storefront/checkout.spec.ts`「同步请求预算」。
+- AC#9（全栈）：`rx-admin-template/apps/fullstack-e2e/e2e/storefront/checkout.spec.ts`「同步请求预算」。
 
 带日期的运行结果见[验收记录](US-247-evidence.md)。
 

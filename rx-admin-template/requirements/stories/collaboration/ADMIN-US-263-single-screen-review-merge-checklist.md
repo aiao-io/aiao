@@ -36,7 +36,7 @@ capabilities: []
 - **D-25、D-26 改写（2026-12-01）**：直接推送取消，主干保护三档改为无需审核、需要审核、多级审批，主干保护是工作台的属性（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「主干保护与一键合并」）。本故事缺人时的出路由「改用直接推送」改为「改为无需审核」（在「主干保护」页里改档），「邀请审核者」指向「邀请成员」页；其余措辞里的直接推送读作无需审核。一个部署只有一个工作台，原来按「几个空间」构造的前置条件改为同一个工作台切换主干保护或先后配置。条件主动作放在「我的修改」页与分支菜单（[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 第 1 项），批准、批准并合并与合并仍在变更请求页完成。合并一律是压缩合并（ADMIN-US-275）。处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 6，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-009](../../epics/ADMIN-EPIC-009.md)。阶段 6 的出口里，「受邀者批准并合并」与「无人可批准时清单给出出路」由本故事交付。该 Epic 改动服务端的审核与合并语义，本故事的三处服务端改动（批准归入阶段、批准并合并、自动合并）纳入它的安全评审。
 - 承接的旧验收：ADMIN-US-216 AC#5（审核者手选阶段）；ADMIN-US-208 AC#1（四页签布局）。「只在部分阶段合格的人不能伪造其他阶段的完成」这条保证保留，由本故事 AC#4 重新验收；讨论、版本、改动、检查四类内容都保留，只是不再分页签。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。
-- 现状（布局与清单）：变更请求详情在协作包 `rx-admin-template/packages/collaboration/src/` 下的 `client/pr-view.ts`（本节其余路径同此前缀）。`detail()` 把讨论、提交、数据变更、检查做成四个页签，页签下面常驻一块「审核与合并」（`reviewControls()`）。这块清单只有三类行：合并预览是否当前、未解决冲突与检查错误的个数、各阶段的批准人数；未解除的退回修改另起一块，必须处理的讨论只在「讨论」页签里看得到。合并按钮只在预览过期时停用，其余条件不满足时照样可点，点了才由服务端报原因；现有浏览器用例「两阶段审批、在线成员和越权合并拒绝」就是点合并、再断言报错文字。
+- 现状（布局与清单）：变更请求详情在协作包 `packages/rx-collaboration/src/` 下的 `client/pr-view.ts`（本节其余路径同此前缀）。`detail()` 把讨论、提交、数据变更、检查做成四个页签，页签下面常驻一块「审核与合并」（`reviewControls()`）。这块清单只有三类行：合并预览是否当前、未解决冲突与检查错误的个数、各阶段的批准人数；未解除的退回修改另起一块，必须处理的讨论只在「讨论」页签里看得到。合并按钮只在预览过期时停用，其余条件不满足时照样可点，点了才由服务端报原因；现有浏览器用例「两阶段审批、在线成员和越权合并拒绝」就是点合并、再断言报错文字。
 - 现状（阶段与结论）：审核者在「审批阶段」下拉里自己选阶段（`reviewActions()`），`review` 命令带阶段标识，服务端只核对他在不在该阶段的名单里、前置阶段是否完成（`server/governance.ts` 的 `review()` 与 `assertStage()`）。进度按「阶段 × 审核者」各取最新一条（`approval.ts` 的 `stageProgress()`），同一个人先后选两个阶段各批准一次，两个阶段都算他：`server/engine.spec.ts` 的两条多阶段用例与浏览器用例「两阶段审批…」「六项权限独立生效…」都靠这一点通过。批准与合并是两条命令（`review`、`merge`），各自加锁（`server/scope.ts`）、各留一条审计（`server/engine.ts` 的 `execute()`）；没有自动合并。
 - 现状（评论与通知）：发表评论要手填「记录标识」与「字段名」，提及成员是单选下拉，回复不能提及（`discussions()`、`thread()`）；服务端的 `thread`、`reply` 命令早已接受多名被提及人（`server/input.ts`，至多 100 人）。讨论上的定位显示的是记录标识与字段名原文。通知没有类别：`server/discussion.ts` 的 `notify()` 把订阅者与被提及人并成一个集合写同一种通知，`server/engine.ts` 的 `execute()` 在 `review`、`merge`、`pr_state` 之后也调它；订阅者缺省只有作者（`server/tasks.ts` 建变更请求时写入），所以作者收到的被退回、被合并与有人评论是同一句话，给过结论的审核者此后收不到任何动态。
 - 规则来源：批准归入阶段、批准并合并与自动合并见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则) C05 修订第 ②、④、⑤ 项与 C06 补充第 ② 项；审核资格排除的第四类（在当前合并预览上手动填写过取值的人）在批准并合并与「还能批准的成员」里的排除见 C05 修订第 ① 项，排除名单上的人不能撤销阻塞意见见第 ⑥ 项；没有合格审核者时的两条出路见 C10（「改用直接推送」读作改为无需审核，C12）；各入口所需权限见 C08 的功能权限表；通知类别与收件人见 C07「需要处理与通知」；自己合并之后的本机落地见 C07 的例外，工作树内的合并见 C11。方向见[决策](../../decisions.md#d-14单一数据通道) D-19：合并权不被便捷入口放宽。归入阶段的顺序（本人被指定的阶段优先）按推荐写成，登记在[计划](../../plans/sync-workbench-redesign-tasks.md)「待产品负责人确认的决策」，结论不同时只改归入函数与 AC#4 的配置三。
@@ -97,7 +97,7 @@ capabilities: []
 
 验收证据（交付阶段第 1 步里「清单规则抽成前后端共用的函数」一项已交付——合并条件的共用规则与服务端合并校验改用它，行为不变；第 2 步已交付——批准由服务端归入阶段、批准的门、「后续阶段可以审核了」通知、排除名单的接缝（第一、四类）与撤销阻塞意见的回避、变更请求页的阶段行与「主干保护」页按一人只计一个阶段的警告，真栈三端用例（`e2e/shell/review-stages.spec.ts`）与 PostgreSQL 集成层的复跑通过，边缘函数包（Edge 入口）复跑通过；第 1 步的其余部分（计划第 3 步）已交付——一屏布局、合并条件清单与结论动作、离线停用、没有可以批准的成员时的说明与出路、改动上评论与多名提及，以及被提及、被退回修改、已合并三类通知与审核者订阅，三端用例已合入运行（react/angular/vue 各 30 用例通过，界面语言中文与英文各一遍）；第 3 步已交付——批准并合并与通过后自动合并两条命令、变更请求行上自动合并的三列（迁移 `202612060263_auto_merge.sql`）、「自动合并已失效」通知、审计文案与变更请求页的两个入口，服务端单测、内存引擎的命令流程、PostgreSQL 集成层与浏览器单测通过，浏览器用例在 React 上通过（GitHub Actions「Admin React e2e」运行 47643688932，react 与 react-en 两个项目）；按 D-30 本轮只在 React 上验收）。交付时按 AC 编号补测试文件与复验命令，三端各有同层证据。AC#2、AC#4、AC#7 的绕过界面调用，AC#5 的整笔原子性与 AC#6 的自动合并触发、失效，在真栈（Supabase 加命令入口）上断言；批准并合并与并发批准、撤权的裁决在真实 PostgreSQL 的集成层断言；单测或浏览器层通过不算。
 
-- 复验入口：单测 `pnpm nx run admin-collaboration:test`（本故事的用例在 `packages/collaboration/src/merge-conditions.spec.ts` 与 `packages/collaboration/src/server/merge-conditions.contract.spec.ts`；第 2 步的在 `src/approval.spec.ts`、`src/server/engine.spec.ts`、`src/server/input.spec.ts`、`src/client/pr-view.spec.ts`、`src/client/protection-view.spec.ts`、`src/client/notifications-view.spec.ts` 与 `src/client/controller.spec.ts`（周期核对与频道重订阅，观察页不依赖单条信号）；第 1 步其余部分的在 `src/client/pr-view.spec.ts`、`src/client/diff-table.spec.ts`、`src/client/notifications-view.spec.ts`、`src/client/mount.spec.ts`、`src/merge-conditions.spec.ts`、`src/server/merge-conditions.contract.spec.ts` 与 `src/server/engine.spec.ts`）。
+- 复验入口：单测 `pnpm nx run rx-collaboration:test`（本故事的用例在 `packages/rx-collaboration/src/merge-conditions.spec.ts` 与 `packages/rx-collaboration/src/server/merge-conditions.contract.spec.ts`；第 2 步的在 `src/approval.spec.ts`、`src/server/engine.spec.ts`、`src/server/input.spec.ts`、`src/client/pr-view.spec.ts`、`src/client/protection-view.spec.ts`、`src/client/notifications-view.spec.ts` 与 `src/client/controller.spec.ts`（周期核对与频道重订阅，观察页不依赖单条信号）；第 1 步其余部分的在 `src/client/pr-view.spec.ts`、`src/client/diff-table.spec.ts`、`src/client/notifications-view.spec.ts`、`src/client/mount.spec.ts`、`src/merge-conditions.spec.ts`、`src/server/merge-conditions.contract.spec.ts` 与 `src/server/engine.spec.ts`）。
 - AC#1 ✅（浏览器单测层；真栈三端用例已合入运行）：变更请求页 `src/client/pr-view.spec.ts` 的「一屏：标题与状态、合并条件清单、改动与讨论同时可见，没有页签与阶段选择（ADMIN-US-263 AC#1）」「版本与历史合并预览收在可展开区里，默认收起，展开才读取」「从历史页打开变更请求（show 带 history）：版本与历史合并预览这一次展开显示」「离线：已读内容照常显示并写明离线；批准、退回修改、合并与评论保留但停用并读出离线原因，点击不发命令（AC#1）」（撤销此阻塞意见同样停用）「合并预览一项写明审核的是哪一份预览、按哪个主干保护修订号生成、是不是当前版本（原审核区的这一行收进清单，不丢）」「检查落在改动里不成行的字段上（新增时留空的必填名称）：写在那条记录的首行并带字段标签，不只写在清单里（AC#1）」；改动表 `src/client/diff-table.spec.ts` 的「检查结果就地标出（ADMIN-US-263 AC#1）：……」；挂载 `src/client/mount.spec.ts` 的「历史页从合并版本打开变更请求：选中它并展开版本与历史合并预览，切到变更请求分区」。原页签与审核区的用例按一屏改写（标题前缀不变）。纵向区块的 DOM 顺序就是窄屏的顺序（标题卡 → 合并条件清单与结论动作 → 改动 → 讨论 → 收起的版本与历史合并预览），详情够宽时清单经容器查询（`@container`、`@5xl:`）放进右侧一栏并随滚动停留。真栈（三端 react/angular/vue 各 30 用例通过，界面语言中文与英文各一遍）：1280 与 375 像素没有横向滚动、375 下清单在改动之前、断网时不排队且联网后不自动发出的断言（`e2e/shell/review-checklist.spec.ts` 的「一屏审核：……（ADMIN-US-263 AC#1）」）。
 - AC#2 ✅（共用规则、服务端与浏览器单测层；真栈三端用例已合入运行）：规则 `src/merge-conditions.ts`（`mergeConditions()`、`firstUnmet()`、`conditionRefusals`），`src/merge-conditions.spec.ts` 的「orders the conditions like the merge guard: status, preview, conflicts, checks, changes, lineage, blockers, threads, stages」「预览不是当前的时候其后各项为等待中」「退回修改与讨论按所在之处（这一条、同一分支、来源链）写明位置」「变更数未知时「有改动」一项为等待中」「每一项的拒绝码与说法沿用今天的合并校验」；矩阵 `src/server/merge-conditions.contract.spec.ts` 的「每种状态下第一项未满足的条件与服务端拒绝码一一对应（ADMIN-US-263 AC#2）」（内存引擎：按读取的形状——读取参照模型——拼出条件的入参，算出第一项未满足的条件，依次是变更请求已撤回、预览不是当前的、冲突、检查、没有改动、来源链过长、退回修改、必须处理的讨论、缺批准，直接合并的拒绝码与说法就是这一项的，主干、变更请求与审核记录不变；补上批准之后合并成功）、「拦截项在同一分支的另一条或来源链上：清单写明位置，服务端同样以退回修改拒绝、详情指向同一条变更请求（ADMIN-US-263 AC#2）」与「请求与现值的核对留在原来的位置：命令指的不是当前预览排在预览之后、冲突之前，来源与目标不符排在检查之后、改动与批准之前（ADMIN-US-263 步骤一，不改行为）」。参照模型的拦截项与来源链过长用的是服务端同一个 `branchBlocking()` 与 `lineageOf()`，这份矩阵比对的是共用规则、两边的入参拼装与服务端的拒绝，不是浏览器 `reader.ts` 自己的拦截项推导与服务端的——那一条在第 3 步清单接上 `reader.ts` 时补。服务端 `server/governance.ts` 的 `mergeGuards()` 改用这份列表，拒绝码、说法、详情与先后都不变：`src/server/engine.spec.ts`、`branch-blockers.spec.ts`、`squash-merge.spec.ts`、`protection-policy.spec.ts`、`submit.spec.ts`、`space-features.contract.spec.ts` 与 `repository.integration.spec.ts` 原样通过。清单与停用按钮（计划第 3 步）：`src/client/pr-view.spec.ts` 的「合并条件清单四种状态逐项写明，按钮停用、原因写第一项未满足的条件，点它聚焦那一项（AC#2）」「合并预览没有改动时「有改动」一项未满足，合并停用写明没有改动（empty）；内容没读到时这一项等待中」「清单上的「查看讨论」：讨论筛选把那条讨论藏起来时（当前版本、我参与的）先换回全部再跳过去并聚焦（AC#2）」「已合并的变更请求：清单不再逐项判定，只写明已合并——没有「未满足」的审核状态与等前面条件的各项，也没有结论动作」；清单与矩阵用同一份入参拼装 `detailConditions()`：`src/merge-conditions.spec.ts` 的「当前合并预览取详情里 pr.candidateId 那一份，审核记录、拦截项、所在的变更请求与来源链是否过长取详情的治理状态，成员取团队页的列表」，矩阵里浏览器一侧的条件改由它算出，原样通过。真栈（三端 react/angular/vue 各 30 用例通过，界面语言中文与英文各一遍）：绕过界面调用与服务端拒绝的比对——清单读 `reader.ts` 的治理状态，四种状态下服务端的拒绝与清单上的第一项是同一项，主干与变更请求不变（`e2e/shell/review-checklist.spec.ts` 的「合并条件清单的四种状态：……（ADMIN-US-263 AC#2）」；矩阵仍用读取参照模型，两边的入参拼装是同一份 `detailConditions()`，差异只在拦截项的推导来源）。
 - AC#4 ✅（服务端与浏览器单测层；真栈与三端用例已合入运行）：归入规则 `src/approval.ts`（`stageAssignment()`、`stageProgress()`、`stageWaiting()`、`listedInStages()`、`approvableBy()`），`src/approval.spec.ts` 的「配置一（两个阶段有先后、都不指定审核人）：甲的批准计入第一阶段；甲再批准一次仍只计他一人；乙的批准计入第二阶段」「配置二（第一阶段只指定甲，第二阶段在它之后、只指定丙）：甲批准之前丙在等第一阶段；甲批准后丙的批准计入第二阶段」「配置三（两个阶段并行，第二阶段只指定甲）：甲的批准计入指定了他的第二阶段，乙的批准计入第一阶段」「配置四（两个阶段有先后，第二阶段只指定甲）：甲先计入第一阶段；乙的批准被接受、暂不计入；甲再批准一次后乙计入第一阶段、甲计入第二阶段」「每名审核者只取最新一条有效批准：之后退回修改的不计，针对旧预览的不计，需要两人的阶段同一人批准两次只算一人」「有人的批准失效（撤权、代次变化、回避）后，后面的批准按同一规则自动补位」「前置阶段的批准失效又补回：排在前面、当时进不了后续阶段的批准在下一轮补上，直到没有变化」「零个审批阶段不需要批准：没有阶段进度，任何人都不在等阶段，名单不限人」「批准的门：不在任何阶段名单里的不算列名；在等的阶段按策略顺序列出未完成的前置」「各阶段还能批准的成员：未完成的阶段里有效、持有审核权、不在排除名单内、合格，且还没有有效批准的人」「已计入别的阶段的人改计入这一阶段的出路按同一份归入规则推演：现在再批准一次即可、要另一名合格成员先批准、或照做也改不过来」（`reassignment()`）；内存引擎 `src/server/engine.spec.ts` 的「approvals are assigned to stages by the server: configurations one to four (ADMIN-US-263 AC#4)」「a review that carries a stage id is rejected as invalid and nothing is written」「前置阶段完成时给后续阶段的合格审核者各写一条后续阶段可以审核了，作者、已计入的人与操作者不收」，以及按多名审核者改写、标题不变的「multi-stage approval enforces ordering and stage membership and retains blockers」「enforces independent parallel stages, distinct approval counts and assigned reviewer permissions」；命令解析 `src/server/input.spec.ts` 的「批准与退回修改只收变更请求、合并预览、来源版本、结论、理由与修订号；带阶段标识的请求按多余字段以 invalid 拒绝」；变更请求页 `src/client/pr-view.spec.ts` 的「没有阶段选择：批准与退回修改的命令不带阶段标识」「只在后续阶段合格、前置阶段还没完成：批准保留、停用，写明在等哪个阶段（stage-waiting），点了不发；退回修改照常」「各阶段写明已有几人、还差几人与计入的人；暂不计入与已计入前一阶段的批准写明出路（AC#4 配置四）」「已计入前一阶段的出路只在照做能改计入时写：有别的合格成员能补上初审时写另一名合格成员批准之后再批准一次；初审要 2 人、或照做之后仍改不过来时只写已计入哪个阶段（AC#4）」「前置阶段的批准失效之后，后续阶段已接受的批准暂不计入：挂在那个阶段上写明等前置阶段完成后计入（waiting）」；通知 `src/client/notifications-view.spec.ts` 的「后续阶段可以审核了（ADMIN-US-263 AC#4）：写明前置审批阶段已完成、现在可以审核，行上带 data-notice-kind="stage-ready"；点开标为已读、读进变更请求并交给挂载方打开」。其余发送审核命令的单测与集成用例（`branch-blockers`、`branch-succession`、`leave`、`schema-flow`、`space-features.contract`、`squash-merge`、`submit`、`protection-policy`、`client/upgrade`，以及 `contract`、`leave`、`read-projections`、`repository`、`submit` 的 `.integration`）改为不带阶段标识，两个阶段改由不同的审核者批准。真栈（三端 react/angular/vue 各 30 用例通过，界面语言中文与英文各一遍）：带阶段标识的请求被拒（409，错误码 `invalid`）、审核记录不变，后续阶段的审核者不刷新就收到通知，四种配置的阶段归入与「此阶段已满」的出路（`e2e/shell/review-stages.spec.ts` 的「批准由服务端归入阶段：四种配置各走一遍，清单写明计入哪个阶段，后续阶段的审核者不刷新收到通知，带阶段标识的批准被服务端拒绝（ADMIN-US-263 AC#4）」）。PostgreSQL 集成层（`repository`、`contract`、`leave`、`read-projections`、`submit` 的 `.integration`）复跑通过；边缘函数包（命令入口按 `ADMIN_E2E_COMMANDS=edge` 打包为 Edge）上 `review-stages` 复跑通过。观察页错过广播的补齐另有客户端的周期修订号核对与频道重订阅（`src/client/controller.spec.ts` 的「进入工作台后周期核对修订号……」「页面回到前台立即核对修订号……」「频道被服务端关闭后重新加入……」，都是 ADMIN-US-263 AC#4：观察页不依赖单条信号）。
@@ -120,7 +120,7 @@ D-33 之后变更请求详情照 GitHub 分对话、版本、改动三个页签�
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `supabase/`、`deploy/`、`e2e/` 开头的分别相对产品根 `rx-admin-template/` 与协作包根。服务端代码里变更请求仍叫 pr，合并预览叫 candidate，分支叫 task。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `supabase/`、`deploy/`、`e2e/` 开头的分别相对产品根 `rx-admin-template/` 与协作包根。服务端代码里变更请求仍叫 pr，合并预览叫 candidate，分支叫 task。
 
 **合并条件：一份规则，两处使用**
 
@@ -258,37 +258,37 @@ D-33 之后变更请求详情照 GitHub 分对话、版本、改动三个页签�
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/merge-conditions.ts`（新增）—— 合并条件的有序列表，服务端的合并校验与浏览器的清单共用
-- `rx-admin-template/packages/collaboration/src/merge-conditions.spec.ts`（新增）—— 先写红测试：各状态下的条件顺序、第一项未满足的条件与拒绝码的对应
-- `rx-admin-template/packages/collaboration/tsconfig.server.json` —— `include` 加上 `src/merge-conditions.ts`
-- `rx-admin-template/packages/collaboration/src/approval.ts` —— `stageProgress()` 改为一人只计一个阶段、被指定的阶段优先的归入推导；新增各阶段「还能批准的成员」（用 ADMIN-US-254 的审核资格判定，含第四类）与凑齐全部阶段的匹配判断
-- `rx-admin-template/packages/collaboration/src/approval.spec.ts`（新增）—— 归入的顺序、被指定优先、补位、前置阶段，以及前置阶段完成前批准而计入前一阶段、再次批准后改计入指定阶段的情形
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `review` 命令去掉阶段标识；新增批准并合并、自动合并开关两条命令；`PullRequest` 增加自动合并状态；通知类别清单登记五类
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— 三条命令的字段校验
-- `rx-admin-template/packages/collaboration/src/server/governance.ts` —— `review()` 的批准门取代 `assertStage()`；`mergeGuards()` 改用条件列表；批准并合并与自动合并的执行与复核，批准一步按排除名单（含第四类）拒绝；`dismiss` 拒绝排除名单上的人
-- `rx-admin-template/packages/collaboration/src/server/scope.ts` —— `review` 在带自动合并标记时按 `merge` 的顺序加锁；两条新命令的加锁
-- `rx-admin-template/packages/collaboration/src/server/tasks.ts` —— `upload()` 与 ADMIN-US-257 的接替登记在来源有新版本时、`pr_state` 撤回或关闭时清掉自动合并标记并通知开启者，结果带上 `autoMergeCleared` 供审计
-- `rx-admin-template/packages/collaboration/src/server/discussion.ts` —— `notify()` 拆出被提及一类；审核者给出结论后加进订阅者
-- `rx-admin-template/packages/collaboration/src/server/engine.ts` —— 一条命令写两条审计；按结果写被退回修改、已合并；后续阶段可以审核了；自动合并失效与被关闭的通知；同一事件对同一人只写一条；`auditPr()` 认出结果里 `autoMergeCleared` 的变更请求
-- `rx-admin-template/packages/collaboration/src/server/pg-workspace.ts` —— 变更请求行读写自动合并的三列
-- `rx-admin-template/packages/collaboration/src/rows.ts` —— `prColumns` 与 `prOf()` 带上自动合并的开启者
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— `prDetail()` 输出合并条件列表
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— 四页签改为一屏；清单与结论动作；阶段下拉与手填定位删除；提及多选；「撤销此阻塞意见」按排除名单显隐
-- `rx-admin-template/packages/collaboration/src/client/diff-table.ts` —— 改动行上的评论入口与定位锚点
-- `rx-admin-template/packages/collaboration/src/client/notifications-view.ts` —— 五类通知的文案与去向
-- `rx-admin-template/packages/collaboration/src/client/settings-view.ts`（由 ADMIN-US-243 新增）—— 「合格审核者不足」提示改按一人只计一个阶段的匹配判断
-- `rx-admin-template/packages/collaboration/src/client/audit-text.ts`（由 ADMIN-US-259 新增）—— 登记两条新命令与自动合并的执行、失效文案；`upload`、接替登记与 `pr_state` 带 `autoMergeCleared` 时的句式
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（由 ADMIN-US-242 新增）—— 登记批准并合并与开启自动合并两行；「撤销阻塞意见」一行补上不在排除名单内的对象级条件
-- `rx-admin-template/packages/collaboration/src/server/space-features.contract.spec.ts`（由 ADMIN-US-242 新增）—— 两条新命令的权限组合；作者撤销阻塞意见与第四类批准并合并的负例
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 清单各项、停用原因、两个新动作与五类通知的中英文词条
+- `packages/rx-collaboration/src/merge-conditions.ts`（新增）—— 合并条件的有序列表，服务端的合并校验与浏览器的清单共用
+- `packages/rx-collaboration/src/merge-conditions.spec.ts`（新增）—— 先写红测试：各状态下的条件顺序、第一项未满足的条件与拒绝码的对应
+- `packages/rx-collaboration/tsconfig.server.json` —— `include` 加上 `src/merge-conditions.ts`
+- `packages/rx-collaboration/src/approval.ts` —— `stageProgress()` 改为一人只计一个阶段、被指定的阶段优先的归入推导；新增各阶段「还能批准的成员」（用 ADMIN-US-254 的审核资格判定，含第四类）与凑齐全部阶段的匹配判断
+- `packages/rx-collaboration/src/approval.spec.ts`（新增）—— 归入的顺序、被指定优先、补位、前置阶段，以及前置阶段完成前批准而计入前一阶段、再次批准后改计入指定阶段的情形
+- `packages/rx-collaboration/src/model.ts` —— `review` 命令去掉阶段标识；新增批准并合并、自动合并开关两条命令；`PullRequest` 增加自动合并状态；通知类别清单登记五类
+- `packages/rx-collaboration/src/server/input.ts` —— 三条命令的字段校验
+- `packages/rx-collaboration/src/server/governance.ts` —— `review()` 的批准门取代 `assertStage()`；`mergeGuards()` 改用条件列表；批准并合并与自动合并的执行与复核，批准一步按排除名单（含第四类）拒绝；`dismiss` 拒绝排除名单上的人
+- `packages/rx-collaboration/src/server/scope.ts` —— `review` 在带自动合并标记时按 `merge` 的顺序加锁；两条新命令的加锁
+- `packages/rx-collaboration/src/server/tasks.ts` —— `upload()` 与 ADMIN-US-257 的接替登记在来源有新版本时、`pr_state` 撤回或关闭时清掉自动合并标记并通知开启者，结果带上 `autoMergeCleared` 供审计
+- `packages/rx-collaboration/src/server/discussion.ts` —— `notify()` 拆出被提及一类；审核者给出结论后加进订阅者
+- `packages/rx-collaboration/src/server/engine.ts` —— 一条命令写两条审计；按结果写被退回修改、已合并；后续阶段可以审核了；自动合并失效与被关闭的通知；同一事件对同一人只写一条；`auditPr()` 认出结果里 `autoMergeCleared` 的变更请求
+- `packages/rx-collaboration/src/server/pg-workspace.ts` —— 变更请求行读写自动合并的三列
+- `packages/rx-collaboration/src/rows.ts` —— `prColumns` 与 `prOf()` 带上自动合并的开启者
+- `packages/rx-collaboration/src/reader.ts` —— `prDetail()` 输出合并条件列表
+- `packages/rx-collaboration/src/client/pr-view.ts` —— 四页签改为一屏；清单与结论动作；阶段下拉与手填定位删除；提及多选；「撤销此阻塞意见」按排除名单显隐
+- `packages/rx-collaboration/src/client/diff-table.ts` —— 改动行上的评论入口与定位锚点
+- `packages/rx-collaboration/src/client/notifications-view.ts` —— 五类通知的文案与去向
+- `packages/rx-collaboration/src/client/settings-view.ts`（由 ADMIN-US-243 新增）—— 「合格审核者不足」提示改按一人只计一个阶段的匹配判断
+- `packages/rx-collaboration/src/client/audit-text.ts`（由 ADMIN-US-259 新增）—— 登记两条新命令与自动合并的执行、失效文案；`upload`、接替登记与 `pr_state` 带 `autoMergeCleared` 时的句式
+- `packages/rx-collaboration/src/space-features.ts`（由 ADMIN-US-242 新增）—— 登记批准并合并与开启自动合并两行；「撤销阻塞意见」一行补上不在排除名单内的对象级条件
+- `packages/rx-collaboration/src/server/space-features.contract.spec.ts`（由 ADMIN-US-242 新增）—— 两条新命令的权限组合；作者撤销阻塞意见与第四类批准并合并的负例
+- `packages/rx-collaboration/src/messages.ts` —— 清单各项、停用原因、两个新动作与五类通知的中英文词条
 - `rx-admin-template/supabase/migrations/`（新增一条迁移）—— 变更请求行的自动合并三列，`admin_prs` 投影带出开启者
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 多阶段用例改为多名审核者；五类通知的收件人、不通知操作者与同一事件只写一条；批准并合并整笔成功或整笔拒绝，第四类调用被拒而只做二选一的人照常可批；排除名单上的人撤销阻塞意见被拒；自动合并的复核、失效与标记清除
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 两条新命令与撤权、退回修改、讨论重开、来源新版本、主干前进的并发交错
-- `rx-admin-template/packages/collaboration/src/client/pr-view.spec.ts` —— 页签与审核区用例按新布局重写
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 两条多阶段用例改写
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增）—— 三端同一份多角色审核用例
-- `rx-admin-template/packages/collaboration/README.md` —— 清单与结论动作的 testid 契约
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 多阶段用例改为多名审核者；五类通知的收件人、不通知操作者与同一事件只写一条；批准并合并整笔成功或整笔拒绝，第四类调用被拒而只做二选一的人照常可批；排除名单上的人撤销阻塞意见被拒；自动合并的复核、失效与标记清除
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 两条新命令与撤权、退回修改、讨论重开、来源新版本、主干前进的并发交错
+- `packages/rx-collaboration/src/client/pr-view.spec.ts` —— 页签与审核区用例按新布局重写
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 两条多阶段用例改写
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增）—— 三端同一份多角色审核用例
+- `packages/rx-collaboration/README.md` —— 清单与结论动作的 testid 契约
 
 ## References
 

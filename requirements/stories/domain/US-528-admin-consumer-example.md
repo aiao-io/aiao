@@ -78,7 +78,7 @@ candidate_acs: [1, 3]
 ## 实现文件
 
 - `rx-admin-template/apps/react/` — 应用模板与默认资产场景，当前通过 workspace 接线孵化
-- `rx-admin-template/apps/fullstack-e2e/` — 模板的浏览器闭环（用例在 `rx-admin-template/packages/collaboration/e2e/`），不替代仓外安装验收
+- `rx-admin-template/apps/fullstack-e2e/` — 模板的浏览器闭环（用例在 `rx-admin-template/apps/fullstack-e2e/e2e/`），不替代仓外安装验收
 - `website/docs/entity-model/admin-workbench-cost.md` — 模板代码基线、依赖、样式与待验成本项
 
 ## References

@@ -299,7 +299,7 @@ export async function deleteOrder(request: APIRequestContext, shop: Shop, orderI
 /** 用户端的中英文目录：运行时读源文件解析（用例目录归属协作包，静态导入用户端的源码会让协作包在项目图里依赖用户端）。 */
 const catalogs = (() => {
   const source = readFileSync(
-    fileURLToPath(new URL('../../../../apps/storefront/src/app/i18n/messages.ts', import.meta.url)),
+    fileURLToPath(new URL('../../../storefront/src/app/i18n/messages.ts', import.meta.url)),
     'utf8'
   );
   const parse = (name: string) => {

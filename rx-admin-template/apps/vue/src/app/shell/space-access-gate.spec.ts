@@ -1,4 +1,4 @@
-import { installSpaceAccessSwitch, resetSyncWorkbenches } from '@rx-admin-template/collaboration/testing';
+import { installSpaceAccessSwitch, resetSyncWorkbenches } from '@aiao/rx-collaboration/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, type App } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';

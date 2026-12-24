@@ -1,6 +1,6 @@
 import type { AdminLayoutProps } from '@aiao/rx-admin-react';
+import { shellLocation } from '@aiao/rx-collaboration/auth';
 import type { I18n } from '@aiao/rx-i18n';
-import { shellLocation } from '@rx-admin-template/collaboration/auth';
 import { act, cleanup, render } from '@testing-library/react';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -72,8 +72,8 @@ vi.mock('@aiao/rx-admin-react', () => ({
     </div>
   )
 }));
-vi.mock('@rx-admin-template/collaboration/auth', async importOriginal => ({
-  ...(await importOriginal<typeof import('@rx-admin-template/collaboration/auth')>()),
+vi.mock('@aiao/rx-collaboration/auth', async importOriginal => ({
+  ...(await importOriginal<typeof import('@aiao/rx-collaboration/auth')>()),
   authSession: () => mocks.session
 }));
 vi.mock('./shell/workbench-shell', () => ({

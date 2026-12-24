@@ -1,5 +1,9 @@
 import { expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { testPointsKey, type TestWriteExpectation, type TestWriteResult } from '../../src/client/test-points.js';
+import {
+  testPointsKey,
+  type TestWriteExpectation,
+  type TestWriteResult
+} from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { roleFixture, type Protection, type RoleFixture } from '../fixtures.js';
 import {
   branchChip,

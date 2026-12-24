@@ -69,15 +69,15 @@ capabilities: [rx:US-035, rx:US-040]
 验收证据：
 
 - AC#1：三端 `apps/{react,angular,vue}/src/app/rx/setup_rx.spec.ts` 的「工作台库按账号隔离（ADMIN-US-222）」：库名是应用库名加身份摘要、库声明这份身份，名字里没有账号 id，sqlite-wasm 的 idb 文件系统打得开；默认按全局会话本机记下的身份建库，首屏之前不联网。
-- AC#2、#6：三端 e2e [`account-isolation.spec.ts`](../../../packages/collaboration/e2e/app/account-isolation.spec.ts) 的 AC#1/#2/#6：B 登录后工作台列表、搜索与 Dashboard 都是空库，A 退出后本机副本已清除、重登后未推送数据不恢复；本上下文里只有两个按身份派生的库，没有以基础名本身命名的库。`setup_rx.spec.ts` 另证不是自动化测试时基础名就是应用配置的库名、未登录时的占位实例也不用旧的设备共用库名；代码里没有打开、迁移或删除旧库的路径。
-- AC#3：协作包 [`team-database.spec.ts`](../../../packages/collaboration/src/client/team-database.spec.ts)「以别的身份打开已绑定的团队库」：连接报 `AiaoRxIdentityMismatchError`，草稿原样保留；工作台库声明同一份身份（AC#1 的用例），核对由平台 US-035 承担。
+- AC#2、#6：三端 e2e [`account-isolation.spec.ts`](../../../apps/fullstack-e2e/e2e/app/account-isolation.spec.ts) 的 AC#1/#2/#6：B 登录后工作台列表、搜索与 Dashboard 都是空库，A 退出后本机副本已清除、重登后未推送数据不恢复；本上下文里只有两个按身份派生的库，没有以基础名本身命名的库。`setup_rx.spec.ts` 另证不是自动化测试时基础名就是应用配置的库名、未登录时的占位实例也不用旧的设备共用库名；代码里没有打开、迁移或删除旧库的路径。
+- AC#3：协作包 [`team-database.spec.ts`](../../../../packages/rx-collaboration/src/client/team-database.spec.ts)「以别的身份打开已绑定的团队库」：连接报 `AiaoRxIdentityMismatchError`，草稿原样保留；工作台库声明同一份身份（AC#1 的用例），核对由平台 US-035 承担。
 - AC#4：三端 e2e `account-isolation.spec.ts` 的 AC#4：一个标签页退出，另一个随之回到登录页；退出清除 A 的本机副本，换成 B 后另一个标签页打开 B 自己的库。三端根组件发现会话换了人就重新载入页面。
-- AC#5：`team-database.spec.ts`「每个账号一个团队库」与「身份的主体不是作用域里的用户时不打开」；[`session.spec.ts`](../../../packages/collaboration/src/client/session.spec.ts)「按用户取库身份」：会话换了人或已退出时按会话失效拒绝，协作界面不替别人打开团队库。
+- AC#5：`team-database.spec.ts`「每个账号一个团队库」与「身份的主体不是作用域里的用户时不打开」；[`session.spec.ts`](../../../../packages/rx-collaboration/src/client/session.spec.ts)「按用户取库身份」：会话换了人或已退出时按会话失效拒绝，协作界面不替别人打开团队库。
 - AC#7：三端 e2e `account-isolation.spec.ts` 的 AC#7：同一账号在全新的浏览器上下文里恢复成功；B 恢复 A 的备份被拒，提示「这份备份属于另一个账号」，B 仍是空库、A 的数据不变。三端 `backup/backup-ops.spec.ts` 覆盖这条提示的中英文；拒绝本身由平台 US-040 在提交之前做。
 - 首屏身份对不上：三端 e2e `account-isolation.spec.ts`「首屏不知道是谁」：缓存授权被清掉、本机会话仍有效时原地刷新，门禁确认出账号后换到它自己的库，数据都在；三端 `shell/auth-gate.spec.ts` 覆盖门禁的放行、重新载入与去登录页；协作包 `session.spec.ts` 覆盖连不上 Auth 时沿用缓存授权、不退出。
 - AC#8：三端各自跑完整的 `react-e2e` 用例集，结果一致；`setup_rx.spec.ts` 证每个浏览器上下文一个短基础名（sessionStorage 里的同一个键），按身份派生之后仍在 sqlite-wasm 的库名上限内；三端生产代码不再引用 `@aiao/rx-test`。
 
-复验：`pnpm nx run-many -t test e2e -p rx-admin-template-react rx-admin-template-angular rx-admin-template-vue rx-admin-template-react-e2e rx-admin-template-angular-e2e rx-admin-template-vue-e2e` 与 `pnpm nx run admin-collaboration:test`。
+复验：`pnpm nx run-many -t test e2e -p rx-admin-template-react rx-admin-template-angular rx-admin-template-vue rx-admin-template-react-e2e rx-admin-template-angular-e2e rx-admin-template-vue-e2e` 与 `pnpm nx run rx-collaboration:test`。
 
 ## 技术笔记
 
@@ -93,7 +93,7 @@ capabilities: [rx:US-035, rx:US-040]
 - `rx-admin-template/apps/{react,angular,vue}/src/app/rx/setup_rx.ts` — 工作台库名与身份绑定；`team-database.ts` — 团队库工厂声明身份
 - 三端登录页（登录成功后整页载入目标地址）与根组件（会话换了人就重新载入）；三端登录门禁（`shell/auth-gate.ts`，首屏身份与确认出的账号对不上时重新载入）；React 搜索页 loader 先等登录门禁；三端路由的登录页随入口一起加载
 - 三端 `backup/backup-ops.ts`、`i18n/page-messages.ts` — 备份属于另一个账号时的提示
-- `rx-admin-template/packages/collaboration/src/client/session.ts` — `databaseIdentity()` / `databaseIdentityFor()`；`team-database.ts` — 团队库按身份打开；`mount.ts` — 协作界面按会话身份开团队库
+- `packages/rx-collaboration/src/client/session.ts` — `databaseIdentity()` / `databaseIdentityFor()`；`team-database.ts` — 团队库按身份打开；`mount.ts` — 协作界面按会话身份开团队库
 - `rx-admin-template/apps/react-e2e/src/account-isolation.spec.ts` — 三端共用的 e2e；`apps/react-e2e/auth/e2e-auth-server.mjs` — 模拟认证服务按邮箱签发不同账号
 
 ## References

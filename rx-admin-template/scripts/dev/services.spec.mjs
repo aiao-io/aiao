@@ -94,7 +94,7 @@ describe('产品根 dev 目标的接线', () => {
     const { targets } = await project('.');
     assert.deepEqual(targets['dev-stack'].dependsOn, [
       'dev-ports',
-      { projects: ['admin-collaboration'], target: 'build-server' }
+      { projects: ['rx-collaboration'], target: 'build-server' }
     ]);
     assert.deepEqual(targets['dev-api'].dependsOn, ['dev-stack']);
     assert.deepEqual(targets['dev-dashboard'].dependsOn, ['dev-stack']);

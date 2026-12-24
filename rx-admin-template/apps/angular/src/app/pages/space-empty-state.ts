@@ -1,5 +1,6 @@
 import type { EntityType } from '@aiao/rx';
 import { useCount, type AiaoRxResource } from '@aiao/rx-angular';
+import { locationGrants, spaceEmptyState, type ShellLocation } from '@aiao/rx-collaboration/auth';
 import { useI18n } from '@aiao/rx-i18n-angular';
 import {
   Component,
@@ -11,7 +12,6 @@ import {
   signal,
   type OnInit
 } from '@angular/core';
-import { locationGrants, spaceEmptyState, type ShellLocation } from '@rx-admin-template/collaboration/auth';
 
 /** 不带条件的计数：因筛选而没有结果时不算空。 */
 const ALL_RECORDS = { where: { combinator: 'and' as const, rules: [] } };

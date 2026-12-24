@@ -54,7 +54,7 @@ capabilities: []
 
 验收证据：方案、锁顺序与预算见[收敛实施计划第 3 节](../../plans/collaboration-convergence-tasks.md#31-阶段-0-基线与切片进度)，各切片的测量原始数据是 `plans/evidence/` 下的 `collaboration-*.json`（见[计划与验收记录索引](../../plans/README.md)）。
 
-- #1：`pnpm nx run admin-collaboration:benchmark-growth`，测量前设 `BENCH_VACUUM=1` 先做 `VACUUM ANALYZE`。10000 条共享记录下，1000 个提交时评论、回复、审核、已读、成员变更的服务端耗时为 10 个提交时的 −15%～−3%，WAL 逐字节相同（[10 个提交](../../plans/evidence/collaboration-ac1-controlled-vacuum-10-2026-11-18.json)、[1000 个提交](../../plans/evidence/collaboration-ac1-controlled-vacuum-1000-2026-11-18.json)）。不做 `VACUUM ANALYZE` 时五种命令一起慢 16%～36%，连不碰提交表的成员变更与已读也慢，差距来自批量写入刚结束时统计信息过期，不来自命令路径（[10](../../plans/evidence/collaboration-ac1-controlled-10-2026-11-18.json)、[1000](../../plans/evidence/collaboration-ac1-controlled-1000-2026-11-18.json)、[增长曲线](../../plans/evidence/collaboration-ac1-rerun-2026-11-18.json)）。这五份结果里五种命令都在 4.6～10.5 ms，低于 50 ms；命令路径不读提交历史。
+- #1：`pnpm nx run rx-collaboration:benchmark-growth`，测量前设 `BENCH_VACUUM=1` 先做 `VACUUM ANALYZE`。10000 条共享记录下，1000 个提交时评论、回复、审核、已读、成员变更的服务端耗时为 10 个提交时的 −15%～−3%，WAL 逐字节相同（[10 个提交](../../plans/evidence/collaboration-ac1-controlled-vacuum-10-2026-11-18.json)、[1000 个提交](../../plans/evidence/collaboration-ac1-controlled-vacuum-1000-2026-11-18.json)）。不做 `VACUUM ANALYZE` 时五种命令一起慢 16%～36%，连不碰提交表的成员变更与已读也慢，差距来自批量写入刚结束时统计信息过期，不来自命令路径（[10](../../plans/evidence/collaboration-ac1-controlled-10-2026-11-18.json)、[1000](../../plans/evidence/collaboration-ac1-controlled-1000-2026-11-18.json)、[增长曲线](../../plans/evidence/collaboration-ac1-rerun-2026-11-18.json)）。这五份结果里五种命令都在 4.6～10.5 ms，低于 50 ms；命令路径不读提交历史。
 - #2：`src/commit.spec.ts`、`src/server/commits.spec.ts`、`engine.spec.ts`、`http.spec.ts` 与集成用例：提交只含字段级 ChangeSet，上传体积与改动记录数成正比；服务端重算指纹，不一致整批 `invalid`；首个新提交的父必须是任务头；同 ID 同指纹幂等，同 ID 不同内容或不属于该任务即拒绝；ChangeSet 不能应用到父内容时整批 `invalid` 且零写入。
 - #3：`src/server/golden.spec.ts`（内存种子与 PostgreSQL 种子）与集成用例：生成候选与合并只读取合并基以来双方改动过的记录，唯一与引用检查经 `admin_private.record_keys` 索引按需查询，300 条与 3000 条共享记录时语句与参数规模相同；候选、冲突、检查与合并结果与改造前的实现逐条一致。
 - #4：`src/server/repository.integration.spec.ts`：锁顺序为治理行 → PR 行 → 共享引用 → 任务引用 → 版本行，普通命令对治理行 `FOR SHARE`，成员、邀请与策略变更 `FOR UPDATE`；覆盖撤权等待在途批准、撤权后批准被拒、不同任务并发上传与不同 PR 并发评论不串行、同一任务并发上传一胜一负，以及原有的并发、交错与事务回滚用例。
@@ -62,7 +62,7 @@ capabilities: []
 - #6：团队页经 PostgREST 读取 RLS 只读投影（[ADMIN-US-219](ADMIN-US-219-supabase-native-read-realtime.md)），只含工作区、成员、邀请与有上限的 PR / 任务 / 通知窗口，讨论、审核与审计按需加载，体积不随提交数或讨论增长；`repository.integration.spec.ts`「serves snapshots and receipts without waiting for an in-flight write lock」断言读路径不等写锁。
 - #7：`src/server/schema-flow.spec.ts` 用项目 / 里程碑 / 标签三种非资产实体的清单，在引擎与 PostgreSQL 上走完任务提交、候选、审批与合并，必填、唯一、关系与数值约束均由清单检出；`src/domain-free.spec.ts` 断言协作包非测试源码不含资产实体名与字段名。
 - #8：交付时在同一轮代码上跑协作包单元、集成与三端协作 e2e（Node 与 Edge 两种模式），全部通过。用户可见变化只有校验文案：「金额必须为非负数」改为「必须为非负数」（不是数字时为「必须为数字」），其余见协作包 README。本条是交付时的一次性回归，被回归的行为由 ADMIN-US-201～216 各自的 AC 承载。
-- 复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e` 与 `pnpm nx run admin-collaboration:benchmark-growth`。
+- 复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e` 与 `pnpm nx run rx-collaboration:benchmark-growth`。
 
 ## 技术笔记
 
@@ -76,8 +76,8 @@ capabilities: []
 ## 实现文件
 
 - 迁移：`rx-admin-template/supabase/migrations/` 下的 `202611170001_commit_store.sql`（提交存储与共享记录物化）、`202611170002_workspace_tables.sql`（拆表与锁顺序）、`202611170003_schema_manifests.sql`（数据模式清单与键索引）；提交表此后由 `202611180002_exchange_commits.sql` 改成平台交换格式（ADMIN-US-221）。键索引里唯一的布尔与日期键此后按归一后的取值记键（0 / 1 记为 false / true，有确定时刻的 ISO 日期记为同一时刻的 `toISOString()` 形态；规则在协作包 `schema.ts` 的 `uniqueValue()`，检查、键索引与合并预读同一口径），已有的键由 `202612010001_normalize_unique_keys.sql` 改写。
-- 服务端：私有包 `rx-admin-template/packages/collaboration/` 的 `src/server/` 下 `repository.ts`、`engine.ts`、`governance.ts`、`tasks.ts`、`merge-inputs.ts`、`pg-store.ts`、`pg-workspace.ts`；提交与校验在 `src/commit.ts`、`src/records.ts`、`src/schema.ts`、`src/model.ts`。
-- 基准：`scripts/workspace-growth-benchmark.mjs`（Nx 目标 `admin-collaboration:benchmark-growth`）。
+- 服务端：私有包 `packages/rx-collaboration/` 的 `src/server/` 下 `repository.ts`、`engine.ts`、`governance.ts`、`tasks.ts`、`merge-inputs.ts`、`pg-store.ts`、`pg-workspace.ts`；提交与校验在 `src/commit.ts`、`src/records.ts`、`src/schema.ts`、`src/model.ts`。
+- 基准：`scripts/workspace-growth-benchmark.mjs`（Nx 目标 `rx-collaboration:benchmark-growth`）。
 
 ## References
 

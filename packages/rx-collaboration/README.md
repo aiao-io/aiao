@@ -1,6 +1,14 @@
 # 产品协作包
 
-`@rx-admin-template/collaboration` 是三个应用复用的产品私有包，不发布到 npm；别的仓库以文件安装，见「装进别的仓库」。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
+`@aiao/rx-collaboration` 是多人协作的完整实现：分支、版本、变更请求、审核、合并、推送与拉取，加上成员与权限、通知、讨论和审计。它包含浏览器里的协作界面（原生 DOM，不绑定框架）、本机库、命令服务（Node 或 Supabase Edge Function）和数据库的安装与核对。
+
+- **可以单独用。** 运行时只依赖 `@aiao/*` 平台包、`@ui-sdk/*`、`@supabase/supabase-js`、`pg` 与 `rxjs`，不依赖 `@aiao/rx-admin`，也不依赖 Admin Template 的应用。现在的使用方是 [Admin Template](../../rx-admin-template/README.md) 的三端与用户端，以及 Aiao Media。
+- **私有，不发布到 npm。** 它是 `packages/` 里唯一的私有包（`private: true`），别的仓库以文件安装，见「装进别的仓库」；原因见[治理办法](../../requirements/application-governance.md)。
+- **数据库等处仍叫 `admin-collaboration`。** 包在 2026-12-24 之前叫 `@rx-admin-template/collaboration`，在 `rx-admin-template/packages/collaboration/`。改的只有包名、Nx 项目名和目录。数据库模式 `admin_private`、角色 `admin_collaboration`、边缘函数 `admin-collaboration`、浏览器里 `admin-collaboration-*` 的锁名与存储名、路径 `/collaboration-api`、命令 `rx-admin-collaboration` 都没有改：已有的数据、线上部署和安装它的仓库按这些名字找东西，改了就要迁移。迁移 SQL 里的生成说明也保留旧路径，因为已部署的库按文件内容记账。
+- **安装用的 SQL 还在模板里。** 迁移、安装基线与边缘函数的部署目录在 `rx-admin-template/supabase/`，打包时一起放进 tgz。
+- **全栈浏览器用例不在这里**，在 [`rx-admin-template/apps/fullstack-e2e/`](../../rx-admin-template/apps/fullstack-e2e/)：它们测的是模板的应用。本包的 `tests/`、`bench/` 与 `src/` 里的单测、集成用例测的是包自己。
+
+下面写它在 Admin Template 里怎样运行。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
 
 ## 运行方式
 
@@ -14,7 +22,7 @@
 两侧共用连接池、令牌校验规则、来源白名单、请求体上限、配额设置与错误上报；特殊业务检查只影响合并预览，交给平台那一侧。同一份处理函数有两个部署入口（ADMIN-US-220）：
 
 - **Supabase Edge Function**（`rx-admin-template/supabase/functions/admin-collaboration`，推荐）：只部署 Supabase 即可上线，不另外托管服务，步骤见下文「只部署 Supabase」；
-- **Node 服务**（`server/main.ts`，`nx run admin-collaboration:serve-api`）：等价的部署选项，与 Edge Function 跑同一套命令契约测试。
+- **Node 服务**（`server/main.ts`，`nx run rx-collaboration:serve-api`）：等价的部署选项，与 Edge Function 跑同一套命令契约测试。
 
 两种入口都只以协作专用数据库角色 `admin_collaboration` 连库（迁移 `202611180001_service_role.sql`），不用超级用户、postgres 或 service role。前端把 `/collaboration-api/*` 交给命令入口：开发时三个应用已有代理，默认指向 `127.0.0.1:8088`（Node 服务），可用 `ADMIN_API_URL` 改指向别处，例如本机 Edge Function 的 `http://127.0.0.1:54329/admin-collaboration`；部署时由静态站点把 `/collaboration-api/*` 改写到命令入口（见「只部署 Supabase」第 6 步）。
 
@@ -48,40 +56,40 @@ Edge Function 的三个身份校验变量用 `ADMIN_` 前缀：Supabase 不接�
 2. **账号删除后的残留窗口**：在 Auth 里删除账号不会让已签发的 access token 失效。它在过期前仍能通过本服务、PostgREST 与 Realtime 的本地验签，残留窗口最长等于 access token 有效期；缩短有效期即收窄窗口。需要立即切断时，先在工作台里撤销该成员（见下一条）。
 3. **工作台级撤权即时生效**：撤权命令的事务完成后，下一条命令的成员校验、PostgREST 的每次读取（投影条件按成员行判定）立即拒绝；同一事务广播撤权事件，其他成员的页面立即把他移出在线列表，他自己的页面立即锁定；他若绕过页面继续监听频道，Realtime 在他下次刷新令牌或重连时按 RLS 重新鉴权并关闭频道，最迟到令牌过期为止，期间频道里只有修订号、类别与标识，没有业务内容。
 
-安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级，平台的日志 SQL（仓库根 `docker/sql` 的 01、02、04 与生产权限脚本）同一个事务，再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](../../deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
+安装、设置专用角色口令与初始化是部署期的一次性步骤，以迁移所有者（Supabase 的 postgres 角色）的连接 `ADMIN_OWNER_DATABASE_URL` 在可信环境里执行，命令入口拿不到这个连接。先按安装清单安装（ADMIN-US-281，`src/server/install.ts`）：判定库的起点，空库首次安装、已装好的库升级，平台的日志 SQL（仓库根 `docker/sql` 的 01、02、04 与生产权限脚本）同一个事务，再逐个执行平台的 `rx_team` SQL（`@aiao/rx-plugin-team` 的 01～07，每个文件自带事务，不装平台默认的授权函数 08：`rx_caller_grants()` 由 Admin 独占，ADMIN-US-290 阶段 A），再按文件名顺序执行 `supabase/migrations/` 下的全部文件（每个文件幂等），最后安装集核对，有偏差时逐条列出并以非零退出。不要用 `supabase db push`：它只推产品迁移，绕过安装清单。起点判定、升级顺序与误跑系统表脚本之后的恢复见[部署手册](../../rx-admin-template/deploy/README.md#安装清单升级顺序与安装集核对admin-us-281)：
 
 ```bash
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:install
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:install
 # 只做安装集核对
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:verify-install
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:verify-install
 ```
 
 迁移只建 NOLOGIN、无口令的专用角色；部署步骤设置它的口令并允许登录（口令取自 `ADMIN_SERVICE_PASSWORD`，只以 SCRAM-SHA-256 校验值发给数据库，明文不进 SQL 与数据库日志；也可以在 Supabase 的 SQL 编辑器里执行 `ALTER ROLE admin_collaboration WITH LOGIN PASSWORD '<口令>'`）：
 
 ```bash
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:service-role
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:service-role
 ```
 
 然后执行一次初始化，额外提供 `ADMIN_INITIAL_USER_ID`、`ADMIN_TEAM_ID`、`ADMIN_APP_ID`、`ADMIN_TEAM_NAME`、`ADMIN_BOOTSTRAP_KEY`，以及 `ADMIN_SCHEMA_FILE`（数据模式清单文件，产品的清单是 `rx-admin-template/schema/collaboration-schema.json`，见下文「数据模式清单」）。可选的 `ADMIN_INITIAL_PROTECTION` 给出初始主干保护：`review`（需要审核，不给时的缺省：一个审核阶段、1 人、不指定审核人）或 `none`（无需审核，零个审批阶段）；多级审批没有规范形态，初始化之后由管理员在「主干保护」页配置（ADMIN-US-243）。初始档直接写成第一版策略（修订 1），不经 `policy` 命令，所以没有另一条主干保护变更的审计与通知。初始用户必须已在 Supabase 验证邮箱，初始化用 `ADMIN_OWNER_DATABASE_URL` 读 `auth.users` 核对，不要 service role key；初始化只创建空主干、管理员、初始主干保护和数据模式的第一个修订号，不导入样例数据。之后起命令入口（Node 服务如下，Edge Function 见「只部署 Supabase」）：
 
 ```bash
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:bootstrap
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:bootstrap
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:serve-api
 ```
 
 初始化参数与稳定键一致时返回既有工作台，不重置主干保护、权限与数据模式（新的修订号由部署的 `schema-register` 登记，见「数据模式清单」）。浏览器没有初始化接口，也不得获得数据库连接或 service role key；命令入口的专用角色读不到初始化密钥，也不能新建工作台。
 
 ## 只部署 Supabase（Edge Function）
 
-命令入口打包成 Supabase Edge Function，与 Node 服务共用同一个处理函数、领域引擎与仓储（ADMIN-US-220）。`src/server/edge.ts` 是 Deno 入口，`nx run admin-collaboration:build-edge` 用 esbuild 把它连同所需的 `@aiao/rx`、`@aiao/rx-plugin-team/server`（平台的命令入口与引擎）、`@aiao/rx-plugin-working-tree/exchange`（交换格式的纯函数，见「版本协议与存储」）、`@aiao/supabase-jwt`、`@aiao/error-reporting` 与 `pg` 打成自包含的 ESM 产物 `rx-admin-template/supabase/functions/admin-collaboration/dist/collaboration.js`（约 0.7 MB，构建时打印大小），平台包都按包的 `exports` 解析到各自的 dist（不读 tsconfig 的 paths），函数目录的 `index.ts` 只导入它。产物不进仓库：随时可由构建重现，部署与本地起函数的 Nx 目标都先依赖构建，避免仓库里留一份与源码不一致的生成物。
+命令入口打包成 Supabase Edge Function，与 Node 服务共用同一个处理函数、领域引擎与仓储（ADMIN-US-220）。`src/server/edge.ts` 是 Deno 入口，`nx run rx-collaboration:build-edge` 用 esbuild 把它连同所需的 `@aiao/rx`、`@aiao/rx-plugin-team/server`（平台的命令入口与引擎）、`@aiao/rx-plugin-working-tree/exchange`（交换格式的纯函数，见「版本协议与存储」）、`@aiao/supabase-jwt`、`@aiao/error-reporting` 与 `pg` 打成自包含的 ESM 产物 `rx-admin-template/supabase/functions/admin-collaboration/dist/collaboration.js`（约 0.7 MB，构建时打印大小），平台包都按包的 `exports` 解析到各自的 dist（不读 tsconfig 的 paths），函数目录的 `index.ts` 只导入它。产物不进仓库：随时可由构建重现，部署与本地起函数的 Nx 目标都先依赖构建，避免仓库里留一份与源码不一致的生成物。
 
-部署步骤（在 `rx-admin-template/` 目录执行 Supabase CLI；按这个顺序编排的发布流水线、失败即停、回滚与本地预演栈见 [部署与运维手册](../../deploy/README.md)，真实项目上的证据由 ADMIN-US-217 承接）：
+部署步骤（在 `rx-admin-template/` 目录执行 Supabase CLI；按这个顺序编排的发布流水线、失败即停、回滚与本地预演栈见 [部署与运维手册](../../rx-admin-template/deploy/README.md)，真实项目上的证据由 ADMIN-US-217 承接）：
 
-1. **安装**：上文的 `admin-collaboration:install`（平台的日志 SQL、`rx_team` SQL、产品迁移与安装集核对）。
-2. **专用角色口令**：`ADMIN_OWNER_DATABASE_URL=… ADMIN_SERVICE_PASSWORD=<随机长口令> pnpm nx run admin-collaboration:service-role`。
-3. **构建并部署函数**：`pnpm nx run admin-collaboration:build-edge`，然后 `supabase functions deploy admin-collaboration --no-verify-jwt --project-ref <ref>`。不在网关校验 JWT：`GET /config` 不带令牌，命令入口自己按 JWKS 本地验签（比网关多校验 `role` 与 `aud`），预检请求也直接交给函数。
+1. **安装**：上文的 `rx-collaboration:install`（平台的日志 SQL、`rx_team` SQL、产品迁移与安装集核对）。
+2. **专用角色口令**：`ADMIN_OWNER_DATABASE_URL=… ADMIN_SERVICE_PASSWORD=<随机长口令> pnpm nx run rx-collaboration:service-role`。
+3. **构建并部署函数**：`pnpm nx run rx-collaboration:build-edge`，然后 `supabase functions deploy admin-collaboration --no-verify-jwt --project-ref <ref>`。不在网关校验 JWT：`GET /config` 不带令牌，命令入口自己按 JWKS 本地验签（比网关多校验 `role` 与 `aud`），预检请求也直接交给函数。
 4. **函数密钥**：`supabase secrets set --project-ref <ref> ADMIN_DATABASE_URL='postgres://admin_collaboration.<ref>:<口令>@<Supavisor 主机>:6543/postgres' ADMIN_JWKS_URL=https://<ref>.supabase.co/auth/v1/.well-known/jwks.json ADMIN_JWT_ISSUER=https://<ref>.supabase.co/auth/v1 ADMIN_ALLOWED_ORIGINS=https://<工作台域名>`。`SUPABASE_URL` 与 `SUPABASE_ANON_KEY` 由平台注入，不用设置。
-5. **初始化**：同上文 `admin-collaboration:bootstrap`。
+5. **初始化**：同上文 `rx-collaboration:bootstrap`。
 6. **前端**：三端静态产物部署在任意静态站点，把 `/collaboration-api/*` 改写到 `https://<ref>.supabase.co/functions/v1/admin-collaboration/:splat`（例如 Netlify 的 `_redirects` 写 `/collaboration-api/* https://<ref>.supabase.co/functions/v1/admin-collaboration/:splat 200`）；不能改写的站点可在 `mountCollaboration` 的 `apiBase` 直接给函数地址（跨源调用，来源须在 `ADMIN_ALLOWED_ORIGINS` 里，函数会暴露 `Retry-After` 与 `Server-Timing` 头）。
 
 **Supavisor 连接串**：用控制台 Connect → Transaction pooler 的地址（端口 6543），把用户名前缀 `postgres.` 换成 `admin_collaboration.`，即 `postgres://admin_collaboration.<项目 ref>:<口令>@aws-<n>-<区域>.pooler.supabase.com:6543/postgres`；口令里的特殊字符须百分号编码。不用平台注入的 `SUPABASE_DB_URL`：它以 postgres 角色连库，权限远超协作所需。transaction 模式下每个事务可能落在不同的服务端连接上，命令入口因此遵守这些约束（集成测试以 transaction 模式的 PgBouncer 验证）：
@@ -93,11 +101,11 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 
 **专用角色的权限**（迁移 `202611180001_service_role.sql`，`service-role.integration.spec.ts` 验证）：只有命令事务用到的表与列权限——工作台行只读名称、初始化归属与配额覆盖值，读不到也改不了 `bootstrap_key`，不能新建或删除工作台；分支元数据、接替的比对、合并预览与审核的附表只读与追加，数据模式的附表只读；审计与逐记录变更日志只追加、不可读；每张 Admin 表上只对它生效的 RLS 策略；平台的 `rx_team` 各表经继承的 `rx_team_commands` 成员资格读写，权限与策略由 `rx_team` SQL 06、07 给出；广播只能经 `admin_private.broadcast()` 把 Admin 的失效通知（`changed`）经平台的 `rx_team_broadcast()` 发往 `rx:team:<团队>`（阶段 E1；专用角色经继承的 `rx_team_commands` 成员资格也能直接调 `rx_team_broadcast()`，载荷同样只能有修订号、类别与标识）。它不是超级用户，不能绕过 RLS，没有 auth、storage、vault、realtime 的权限，不能建表、改表、改 RLS 策略，也不能 `SET ROLE` 成别的角色。
 
-**本机起函数**：`pnpm nx run admin-collaboration:serve-edge` 在 `supabase/edge-runtime:v1.74.0` 容器里加载函数目录，主服务（`scripts/edge-runtime/main`）按线上限额创建 worker（每个请求 CPU 软限 1 秒、硬限 2 秒，内存 256 MB），平台层的失败按线上的状态码回应（启动失败 503 `BOOT_ERROR`、资源上限 546 `WORKER_LIMIT`）。环境变量取自当前进程（同上表的 Edge Function 一栏），`EDGE_PORT`（默认 54329）与 `EDGE_NETWORK`（数据库在 docker 网络里时设置）只给脚本用。
+**本机起函数**：`pnpm nx run rx-collaboration:serve-edge` 在 `supabase/edge-runtime:v1.74.0` 容器里加载函数目录，主服务（`scripts/edge-runtime/main`）按线上限额创建 worker（每个请求 CPU 软限 1 秒、硬限 2 秒，内存 256 MB），平台层的失败按线上的状态码回应（启动失败 503 `BOOT_ERROR`、资源上限 546 `WORKER_LIMIT`）。环境变量取自当前进程（同上表的 Edge Function 一栏），`EDGE_PORT`（默认 54329）与 `EDGE_NETWORK`（数据库在 docker 网络里时设置）只给脚本用。
 
 **可重试错误**：冷启动失败、等锁或语句超时、连接池耗尽（取连接超过 5 秒、Supavisor / PgBouncer 排队超时、数据库连接数用尽）、连接中断与重试用尽的并发冲突，命令入口一律回 503、`Retry-After` 与稳定的错误码 `unavailable`（`details.reason` 为 `pool` / `timeout` / `connection` / `conflict`），事务已整体回滚。浏览器端两侧的传输（Admin 专属命令的 `client/api.ts` 与平台命令的 `client/team-transport.ts`）用同一份重发规则（`client/retry.ts`）：对 503、504 与 546 用同一个请求（同一个操作 ID）自动重发，最多 4 次，按 `Retry-After` 等待（没有时 0.5、1、2 秒，单次不超过 10 秒）；仍不可用时报 `unavailable` 并保留待确认的请求，之后按原操作 ID 重试，回执保证同一操作只执行一次。502 等其他失败只发一次，按「结果不确定」处理。平台一侧的 503 由 `server/team-database.ts` 归类，原因写法相同。
 
-**资源余量**（AC#3，`nx run admin-collaboration:benchmark-edge`）：在 10000 条主干记录、1000 个版本的工作台上，经本机 Edge Function（线上限额）执行批量上传、生成合并预览与合并，每个请求由新建的 worker 处理，CPU 取该 worker 的 `cpu_time_used`（含冷启动、建连与 SCRAM 认证，约 44 ms，所以是单个请求的上界）。2026-11-18 两轮实测（第二轮每档 3 次）的最大值：
+**资源余量**（AC#3，`nx run rx-collaboration:benchmark-edge`）：在 10000 条主干记录、1000 个版本的工作台上，经本机 Edge Function（线上限额）执行批量上传、生成合并预览与合并，每个请求由新建的 worker 处理，CPU 取该 worker 的 `cpu_time_used`（含冷启动、建连与 SCRAM 认证，约 44 ms，所以是单个请求的上界）。2026-11-18 两轮实测（第二轮每档 3 次）的最大值：
 
 |             一个变更请求改动的记录数 |   上传 | 生成合并预览 |    合并 | 合并时的内存（关闭时） |
 | -----------------------------------: | -----: | -----------: | ------: | ---------------------: |
@@ -106,20 +114,20 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 |                                 5000 | 161 ms |       383 ms |  650 ms |                  13 MB |
 | 10000（全部主干记录，请求 1.44 MiB） | 453 ms |       859 ms | 1423 ms |                  48 MB |
 
-上表在版本改成交换格式（ADMIN-US-221）之前测得。交换格式的单元多了 `unitId`、`transactionId` 与 `origin` 三列，同样改动全部 10000 条记录的上传请求从 1.44 MiB 涨到 2.26 MiB；请求上限因此由 2 MiB 放宽到 4 MiB，让「单个版本最多 10000 项变更」在资产这种体量的记录上先生效（当时整棵工作树总是形成一个版本，客户端不拆分）。交换格式下的复测（2026-11-18，[结果](../../requirements/plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动一万条的上传 2.26 MiB、CPU 318 ms，生成合并预览 572 ms，合并 1068 ms（2 秒硬限的 53%，余量 1.87 倍）；内存限额收紧到 64 MB 时一万条的合并不通过，与改造前相同。普通命令（建分支、建变更请求、改状态等）41～68 ms，带 100 个版本（单次上限）的上传 116 ms。最坏情形是一次合并改动全部 10000 条主干记录：CPU 最大 1423 ms，是 2 秒上限的 71%（余量 1.41 倍）；把限额收紧重跑，CPU 1.5 秒仍通过、1 秒不通过，内存 96 MB 仍通过、64 MB 不通过，即峰值内存在 64～96 MB 之间（余量至少 2.7 倍）。改动 5000 条以内的变更请求，CPU 不超过 650 ms（余量 3 倍以上）、内存 13 MB；改动 100 条（预算的度量口径）不超过 76 ms（余量 26 倍）。取舍：单个变更请求一次改动接近全部 10000 条记录时余量最薄；如果业务的特殊检查（`checks`）或更宽的记录让这类整库批改超出 2 秒，就改用 Node 入口部署（同一套代码与契约测试），或把整库批改拆成几个变更请求。协作服务端迁到平台之后（ADMIN-US-290 阶段 E2）同一档的复测，与迁移之前的比较，见 [ADMIN-US-262](../../requirements/stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
+上表在版本改成交换格式（ADMIN-US-221）之前测得。交换格式的单元多了 `unitId`、`transactionId` 与 `origin` 三列，同样改动全部 10000 条记录的上传请求从 1.44 MiB 涨到 2.26 MiB；请求上限因此由 2 MiB 放宽到 4 MiB，让「单个版本最多 10000 项变更」在资产这种体量的记录上先生效（当时整棵工作树总是形成一个版本，客户端不拆分）。交换格式下的复测（2026-11-18，[结果](../../rx-admin-template/requirements/plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动一万条的上传 2.26 MiB、CPU 318 ms，生成合并预览 572 ms，合并 1068 ms（2 秒硬限的 53%，余量 1.87 倍）；内存限额收紧到 64 MB 时一万条的合并不通过，与改造前相同。普通命令（建分支、建变更请求、改状态等）41～68 ms，带 100 个版本（单次上限）的上传 116 ms。最坏情形是一次合并改动全部 10000 条主干记录：CPU 最大 1423 ms，是 2 秒上限的 71%（余量 1.41 倍）；把限额收紧重跑，CPU 1.5 秒仍通过、1 秒不通过，内存 96 MB 仍通过、64 MB 不通过，即峰值内存在 64～96 MB 之间（余量至少 2.7 倍）。改动 5000 条以内的变更请求，CPU 不超过 650 ms（余量 3 倍以上）、内存 13 MB；改动 100 条（预算的度量口径）不超过 76 ms（余量 26 倍）。取舍：单个变更请求一次改动接近全部 10000 条记录时余量最薄；如果业务的特殊检查（`checks`）或更宽的记录让这类整库批改超出 2 秒，就改用 Node 入口部署（同一套代码与契约测试），或把整库批改拆成几个变更请求。协作服务端迁到平台之后（ADMIN-US-290 阶段 E2）同一档的复测，与迁移之前的比较，见 [ADMIN-US-262](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
 
 ## 装进别的仓库
 
 协作包不发布到 npm。别的仓库以文件安装：
 
 ```bash
-pnpm nx run admin-collaboration:pack
+pnpm nx run rx-collaboration:pack
 ```
 
 产物在 `dist/tarball/`，文件名带版本 `<平台版本>-file.h<内容摘要>`：内容不变重打得到同一个文件，内容一变就是新版本，以前打出的不删。使用方把它复制进自己的仓库（例如 `vendor/`）再引用，升级时换成新文件，不要用同名文件覆盖——锁文件记着文件的完整性：
 
 ```json
-{ "dependencies": { "@rx-admin-template/collaboration": "file:vendor/rx-admin-template-collaboration-<版本>.tgz" } }
+{ "dependencies": { "@aiao/rx-collaboration": "file:vendor/aiao-rx-collaboration-<版本>.tgz" } }
 ```
 
 `@aiao/*`、`@supabase/supabase-js`、`rxjs`、`@visactor/vtable` 与 `@visactor/vtable-editors` 是 peer，由使用方安装，每个只能有一份；`@aiao/*` 要与打包时的平台版本相同。
@@ -283,7 +291,7 @@ RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DET
 服务不能持有签名密钥、令牌要交给别处验时，给出 `verifier`，签名密钥与签发者的环境变量就都不读。没装示例业务的库另给 `catalog: false`，关掉商品目录的两个接口：
 
 ```ts
-import { TokenRejection, collaborationService } from '@rx-admin-template/collaboration/server';
+import { TokenRejection, collaborationService } from '@aiao/rx-collaboration/server';
 
 const { server, pool } = collaborationService(process.env, {
   catalog: false,
@@ -305,7 +313,7 @@ const { server, pool } = collaborationService(process.env, {
 应用不占站点根（例如用户端在 `/`、管理端在 `/admin/`）时，在挂载任何界面之前登记子路径。协作包交给 `navigate` 的、从 `route` 读的都是不带子路径的路由路径，只有写进链接与读浏览器地址时换算：
 
 ```ts
-import { setBasePath } from '@rx-admin-template/collaboration/auth';
+import { setBasePath } from '@aiao/rx-collaboration/auth';
 
 setBasePath('/admin/');
 ```
@@ -515,7 +523,7 @@ self.addEventListener('fetch', event => {
 默认是邮箱验证码。用邮箱密码或平台统一登录时，建自己的会话并在第一次取会话之前登记，登录页由使用方提供：
 
 ```ts
-import { AuthSession, registerAuthSession } from '@rx-admin-template/collaboration/auth';
+import { AuthSession, registerAuthSession } from '@aiao/rx-collaboration/auth';
 
 const session = new AuthSession('/collaboration-api', {
   createClient: (url, key, options) => sdk.createClient(url, key, options)
@@ -531,7 +539,7 @@ await session.signIn(auth => auth.signInWithPassword({ email, password }));
 公开配置（Supabase 地址与公开 key）默认从 `/collaboration-api/config` 读。使用方有自己的配置接口时给出 `loadConfig`：
 
 ```ts
-import { AuthSession, CollaborationError } from '@rx-admin-template/collaboration/auth';
+import { AuthSession, CollaborationError } from '@aiao/rx-collaboration/auth';
 
 const session = new AuthSession('/collaboration-api', {
   loadConfig: async () => {
@@ -576,7 +584,7 @@ mountAccount(host, {
 没有邮箱登录的部署用不上邀请链接。在挂载登录页、侧栏与协作界面之前关掉，邀请的入口、页面与文案就都不出现：
 
 ```ts
-import { setInvitationsEnabled } from '@rx-admin-template/collaboration/auth';
+import { setInvitationsEnabled } from '@aiao/rx-collaboration/auth';
 
 setInvitationsEnabled(false);
 ```
@@ -645,7 +653,7 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_TEAM_ID=… ADMIN_MEMBER_USER_ID=… ADMIN_ME
 - 缺失与 NULL：设备上每一列都在，没写过的可空列就是 NULL；服务端记录里没有这个键（经命令直接写入的版本没带它、清单后来才加了它）与 NULL 是同一个值，前像核对按此比较（`storedValue`）。
 - 系统字段（清单里 `source: 'system'` 的非主键字段，资产实体是 `createdAt`、`updatedAt`、`createdBy`、`updatedBy`）：允许出现在单元与记录里，原样保存与下发；不检查、不进键索引、不参与前像核对，三方合并里从不冲突——来源改过就取来源的，否则取目标的（`mergeRecords`）。记录级的「两边相同」也只看业务字段。
 
-存储（ADMIN-US-290 阶段 C 起）：主干记录、版本、引用、变更请求、合并预览、审核与工作台的规则和数据模式都在平台的 `rx_team`（`rx_team` SQL `01`～`07` 由安装步骤逐个文件装在产品迁移之前，见「运行方式」），上传、变更请求的生命周期、合并、自动合并与主干保护由 `@aiao/rx-plugin-team/server` 的引擎经平台的命令入口执行，一条命令一个事务（`server/team-database.ts`：一次往返开事务并设时限，并发冲突整笔重试）；数据模式只由部署登记（`server/schema-deploy.ts`）。Admin 的规则经平台扩展点在同一事务里生效：常设扩展 `team-extension.ts` 在平台取好锁之后跑 Admin 的守卫（`team-guards.ts`），再在平台那一步之后写附表、讨论、通知、审计与失效通知（`team-side-data.ts`、`team-history.ts`、`team-finish.ts`），规则本身在 `team-rules.ts`。浏览器与脚本先把 Admin 的命令翻译成平台的请求，再把平台的结果与拒绝换回 Admin 的（`src/team-commands/`）。Admin 在平台上缺的列放在新基线 `202612200290_team_storage.sql` 的附表里，读平台存储的只读投影与读取函数也只在那里定义一次（列与签名不变）。授权快照、审计归档、邀请预览与配额等几份是 `@aiao/supabase-sql` 模板按 Admin 参数生成的，不要手改：参数在 `src/server/sql-templates.ts`，改完运行 `pnpm nx run admin-collaboration:generate-sql`，`sql-templates.spec.ts` 核对生成物与参数一致；`pnpm nx run admin-collaboration:sql-templates-parity` 比对生成物与手写原文装出来的目录（US-915 AC#6）。迁移全部幂等，每次部署整套重跑；阶段 C 之前装的库以起点 `pre-team-storage` 拒绝，从空库重建（D-31、D-42 第 4 项）。
+存储（ADMIN-US-290 阶段 C 起）：主干记录、版本、引用、变更请求、合并预览、审核与工作台的规则和数据模式都在平台的 `rx_team`（`rx_team` SQL `01`～`07` 由安装步骤逐个文件装在产品迁移之前，见「运行方式」），上传、变更请求的生命周期、合并、自动合并与主干保护由 `@aiao/rx-plugin-team/server` 的引擎经平台的命令入口执行，一条命令一个事务（`server/team-database.ts`：一次往返开事务并设时限，并发冲突整笔重试）；数据模式只由部署登记（`server/schema-deploy.ts`）。Admin 的规则经平台扩展点在同一事务里生效：常设扩展 `team-extension.ts` 在平台取好锁之后跑 Admin 的守卫（`team-guards.ts`），再在平台那一步之后写附表、讨论、通知、审计与失效通知（`team-side-data.ts`、`team-history.ts`、`team-finish.ts`），规则本身在 `team-rules.ts`。浏览器与脚本先把 Admin 的命令翻译成平台的请求，再把平台的结果与拒绝换回 Admin 的（`src/team-commands/`）。Admin 在平台上缺的列放在新基线 `202612200290_team_storage.sql` 的附表里，读平台存储的只读投影与读取函数也只在那里定义一次（列与签名不变）。授权快照、审计归档、邀请预览与配额等几份是 `@aiao/supabase-sql` 模板按 Admin 参数生成的，不要手改：参数在 `src/server/sql-templates.ts`，改完运行 `pnpm nx run rx-collaboration:generate-sql`，`sql-templates.spec.ts` 核对生成物与参数一致；`pnpm nx run rx-collaboration:sql-templates-parity` 比对生成物与手写原文装出来的目录（US-915 AC#6）。迁移全部幂等，每次部署整套重跑；阶段 C 之前装的库以起点 `pre-team-storage` 拒绝，从空库重建（D-31、D-42 第 4 项）。
 
 | 表                                                                           | 内容                                                                                                                                                              | 写入方式                                       |
 | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
@@ -707,7 +715,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
   - 不要放宽已有字段（枚举加选项、不可空改成可空）。旧副本的表还按原来的约束拒绝新值：在本机保存新值、拉取带新值的版本都会失败，重新载入本机副本之后才恢复。
   - 不要给已有实体加检查、生成列、高级索引（声明了 `method`、`dialects` 或 `expression` 的索引）、条件唯一索引（带 `where`）与区间排他。旧副本打不开，撤掉这条声明再发布一版即可打开；但这期间新建的副本带着这条约束，撤掉之后轮到它们打不开，所以撤掉之前先让这些设备把修改推送上去。
   - 后加的普通唯一索引不影响打开，但旧副本里没有它，在本机拦不住重复的取值。
-- **登记**：初始化登记第一个修订号；更高的修订号只由部署登记（ADMIN-US-246，`nx run admin-collaboration:schema-register`，执行者是 `deploy:<发布 ID>`；`schema-dry-run` 先演练），成员的会话发 `schema` 命令一律被拒绝。登记经平台的 `deployTeamSchema()`（`server/schema-deploy.ts`）：平台的工作台存翻译过的清单，`admin_private.schema_meta` 按修订号只追加 Admin 的描述。能登记的变更是新增实体、给已有实体加可空字段与只改约束。门禁拦下的变更不要绕过它去登记：服务端可能会接受，但已有的本机副本升不上去，那些设备上这个实体的记录就改不了、拉取也会失败。新的修订号必须让主干当前的全部记录通过检查，否则以 `checks` 拒绝，`details.checks` 是前 100 条违规明细（实体不在清单里报在 `$record` 上），`details.total` 是总数；登记成功后已有的合并预览随之过期。审计详情不收录清单全文。
+- **登记**：初始化登记第一个修订号；更高的修订号只由部署登记（ADMIN-US-246，`nx run rx-collaboration:schema-register`，执行者是 `deploy:<发布 ID>`；`schema-dry-run` 先演练），成员的会话发 `schema` 命令一律被拒绝。登记经平台的 `deployTeamSchema()`（`server/schema-deploy.ts`）：平台的工作台存翻译过的清单，`admin_private.schema_meta` 按修订号只追加 Admin 的描述。能登记的变更是新增实体、给已有实体加可空字段与只改约束。门禁拦下的变更不要绕过它去登记：服务端可能会接受，但已有的本机副本升不上去，那些设备上这个实体的记录就改不了、拉取也会失败。新的修订号必须让主干当前的全部记录通过检查，否则以 `checks` 拒绝，`details.checks` 是前 100 条违规明细（实体不在清单里报在 `$record` 上），`details.total` 是总数；登记成功后已有的合并预览随之过期。审计详情不收录清单全文。
 - **已有的本机副本**（ADMIN-US-292）：平台打开旧副本时只补缺的表，缺的列由 `teamDatabaseOptions()` 带上的一条迁移补（`src/client/added-columns.ts`），在平台补表与重建触发器之前执行。补出来的列可空、没有默认值，已有记录的新字段为空；没推送的修改、分支与版本历史不动。新字段参与全文搜索（`searchable: true`）时，这张表的索引随之重建。应用工厂要用 `teamDatabaseOptions()` 生成配置，自己拼 `AiaoRxOptions` 的旧副本补不上列。
 - **还开着旧应用的标签页**：工作台登记了更高的编号之后，拉取、合并之后的落地、打开此设备上没有的分支与重新载入本机副本都不导入新版本，提示「应用有更新，刷新页面后可用」；这时本机副本保持原样，不会先删再失败。版本里有这个应用没有的实体或字段时，即使编号还没读到也不导入。新应用以可写方式打开过同一份副本之后，旧标签页转为只读（表单里有没保存的输入时等它保存或取消，推送、送审等正在进行时等它做完；这期间删除与撤销已经拒绝），只留推送与「刷新页面」；删除、放弃修改、恢复旧版本、切分支、另存为新分支、撤销与重做都拒绝。旧标签页自己也要是带这条保护的版本：从没有它的安装文件升级时，旧标签页只提示刷新，第一次改数据模式之前请大家先刷新或关掉它们。应用回退到旧版时，用过新版的设备同样只能浏览和推送，直到重新发布新版；工作台登记新编号之前回退不受影响。
 - **读取**：只读投影 `admin_schemas` 按修订号返回登记过的清单；客户端按工作台页里的 `schemaVersion` 读取并按修订号缓存，用于只读面板。团队分支的编辑界面与形成版本不读清单：实体与字段来自应用注册在工作台库里的实体元数据。
@@ -750,7 +758,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 
 - **工作台页**只读工作台行、成员、邀请、最近 50 个变更请求、本人最近 50 个分支（另带这些变更请求的来源分支与当前有修改的分支）与本人最近 50 条通知（另读未读总数；三个窗口经上面的读取函数），体积与读取耗时不随讨论、审核、通知、版本与已合并的分支和变更请求的条数增长，更早的变更请求、分支与通知各有「加载更早的…」入口。读取先发工作台行，其余部分都不早于其中的修订号。
 - **变更请求详情**（合并预览、冲突、检查、审核、讨论与评论，阻塞意见与阶段进度按 `src/approval.ts` 的同一份规则推导）在打开变更请求时才读，失效通知点到它时重读；**审计时间线**在展开时才读最近 50 条，更早的按游标分页；**版本与合并预览的内容**由版本图在浏览器里推导（与服务端同一份 `src/derive.ts`），推导时核对主干头，已变化即按「版本已变化」等下一次刷新。
-- **版本下载** `rx_team_commit_page(p_team_id, p_app_id, p_ref, p_after, p_limit)`（平台的 `rx_team` SQL 06、07；浏览器经 `TeamCommitClient.download()` 调用，适配在 `src/client/commit-download.ts`）：`p_ref` 是 `shared`（主干）或 `tasks/<分支 ID>`，`p_after` 是客户端已有的、这条分支第一父链上的最后一个版本，为空时从根开始；返回 `{ head, more, remaining, commits }`，主干的页里有压缩合并时另带 `squashes`（主干上的版本依据的变更请求、合并预览与来源分支）：`head` 是分支此刻的头，`commits` 是这一页的交换记录 JSON，顺序就是平台 `importCommits()` 收的批次——父先于子，最后一个是这一页的头，双父合并版本带进来的侧枝排在它前面；`remaining` 是还要下发的版本数（含本页）。每页 1～100 个版本（默认 100），只在第一父链上的版本处断开，合并版本与它的侧枝不拆开（一组本身超过上限时这一页就是这一组）；`more` 为 true 时以这一页的头作 `p_after` 接着读。`p_after` 不在这条分支的第一父链上时报 `ancestry`，不从头下发；不可读时返回 NULL，不说明分支在不在。集成测试把它的输出原样交给 `checkCommitExchangeBatch()` 并逐个复算指纹（`read-projections.integration.spec.ts`），三端浏览器测试经 PostgREST 再验一次（`e2e/collaboration.spec.ts`）。主干按主干序号（`rx_team.trunk_commits.mainline_seq`）取「序号大于已知版本」的一页，读取量只与要下发的版本有关，不随主干历史长度增长（`mainline-seq.integration.spec.ts` 在 5 万与 1000 个版本上比对读取块数）。
+- **版本下载** `rx_team_commit_page(p_team_id, p_app_id, p_ref, p_after, p_limit)`（平台的 `rx_team` SQL 06、07；浏览器经 `TeamCommitClient.download()` 调用，适配在 `src/client/commit-download.ts`）：`p_ref` 是 `shared`（主干）或 `tasks/<分支 ID>`，`p_after` 是客户端已有的、这条分支第一父链上的最后一个版本，为空时从根开始；返回 `{ head, more, remaining, commits }`，主干的页里有压缩合并时另带 `squashes`（主干上的版本依据的变更请求、合并预览与来源分支）：`head` 是分支此刻的头，`commits` 是这一页的交换记录 JSON，顺序就是平台 `importCommits()` 收的批次——父先于子，最后一个是这一页的头，双父合并版本带进来的侧枝排在它前面；`remaining` 是还要下发的版本数（含本页）。每页 1～100 个版本（默认 100），只在第一父链上的版本处断开，合并版本与它的侧枝不拆开（一组本身超过上限时这一页就是这一组）；`more` 为 true 时以这一页的头作 `p_after` 接着读。`p_after` 不在这条分支的第一父链上时报 `ancestry`，不从头下发；不可读时返回 NULL，不说明分支在不在。集成测试把它的输出原样交给 `checkCommitExchangeBatch()` 并逐个复算指纹（`read-projections.integration.spec.ts`），三端浏览器测试经 PostgREST 再验一次（全栈用例 `e2e/collaboration.spec.ts`）。主干按主干序号（`rx_team.trunk_commits.mainline_seq`）取「序号大于已知版本」的一页，读取量只与要下发的版本有关，不随主干历史长度增长（`mainline-seq.integration.spec.ts` 在 5 万与 1000 个版本上比对读取块数）。
 - **邀请预览** `admin_invitation_preview(p_team_id, p_invitation_id, p_token_hash)`（ADMIN-US-245；ADMIN-US-290 阶段 M 起按 `team_id` 查、不分应用，读平台的邀请表，浏览器经 `CollaborationReader.invitationPreview(teamId, id, tokenDigest)` 调用，令牌摘要由浏览器的 WebCrypto 求出，明文令牌不进请求地址）：受邀人还不是成员时落地卡片的数据。先核对身份（令牌摘要与已验证的登录邮箱都匹配，写法与 `rx_caller_grants` 相同），不满足返回 NULL、不抛错；满足时返回 `joinable`（工作台名、邀请人、权限、有效期）、`member`（调用者已是有效成员，带当前权限与邀请授予的权限），或只有状态的 `expired`、`declined`、`voided`（已撤销、邀请人已失权、已被使用而调用者已不是成员，三者不区分）。判定顺序与接受邀请一致（状态、有效期、邀请人当下的授权）；SECURITY DEFINER，只授予 authenticated。
 - PostgREST 的 `max-rows` 不得小于 500（Supabase 默认 1000）：读取按 500 行一页，不足一页即认为读完。
 - 读取全部不加锁、不写库：投影与读取函数都是 STABLE 的只读查询。PostgREST 或 Realtime 暂不可用时，已解锁的分支照常本地编辑与排队，推送在读取失败时停止并提示，不伪报成功；恢复后按修订号补齐。
@@ -761,7 +769,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 
 两个入口都有 `GET /health`（不要求令牌，`server/health.ts`）：并行探测数据库（以命令入口自己的连接池、专用角色读一行工作台行，连通、认证与授权都在其中）与 Auth（带公开 key 访问 `<SUPABASE_URL>/auth/v1/health`），每项 3 秒时限；全部可用回 200，任一不可用回 503。响应是 `{ status, entry, release, checks: { database, auth } }`，每项只有状态、耗时与可公开的原因（`timeout` / `error` / `status`，以及 SQLSTATE、系统错误码或 HTTP 状态），不带连接串、密钥、令牌或错误原文。
 
-未处理错误（请求处理中抛出的非业务错误，回 500 `internal`）与连接池里空闲连接的错误交给可插拔的上报器（公共包 `@aiao/error-reporting`，装配时可经 `collaborationRuntime(env, entry, { reporter })` 注入）：默认总是写一行 `AIAO_ERROR <JSON>` 到函数日志 / 标准错误，配置了 `ADMIN_ERROR_REPORT_URL` 时另 POST 给收集器（2 秒超时，投递失败只记一行原因）。报告只带时刻、入口、发布标识、来源、请求的方法与路径（不含查询串、请求头与请求体）、命令的操作 ID、错误名、消息、SQLSTATE、详情与堆栈，包装过的错误另带原错误的前四项，全部先脱敏：去掉 JWT、`Bearer` / `Basic` 凭据、Supabase API key、URL 里的口令、`token` / `password` / `secret` / `apikey` / `otp` 等键值、邮箱（含受邀邮箱）、32 位以上的十六进制串与 6～10 位数字（验证码），保留 UUID 标识、SQLSTATE 与堆栈行列号；SQL 文本与绑定参数从不进入报告（脱敏负例在 `packages/error-reporting/src/reporting.spec.ts`）。部署、监控接入与演练见 [部署与运维手册](../../deploy/README.md)。
+未处理错误（请求处理中抛出的非业务错误，回 500 `internal`）与连接池里空闲连接的错误交给可插拔的上报器（公共包 `@aiao/error-reporting`，装配时可经 `collaborationRuntime(env, entry, { reporter })` 注入）：默认总是写一行 `AIAO_ERROR <JSON>` 到函数日志 / 标准错误，配置了 `ADMIN_ERROR_REPORT_URL` 时另 POST 给收集器（2 秒超时，投递失败只记一行原因）。报告只带时刻、入口、发布标识、来源、请求的方法与路径（不含查询串、请求头与请求体）、命令的操作 ID、错误名、消息、SQLSTATE、详情与堆栈，包装过的错误另带原错误的前四项，全部先脱敏：去掉 JWT、`Bearer` / `Basic` 凭据、Supabase API key、URL 里的口令、`token` / `password` / `secret` / `apikey` / `otp` 等键值、邮箱（含受邀邮箱）、32 位以上的十六进制串与 6～10 位数字（验证码），保留 UUID 标识、SQLSTATE 与堆栈行列号；SQL 文本与绑定参数从不进入报告（脱敏负例在 `packages/error-reporting/src/reporting.spec.ts`）。部署、监控接入与演练见 [部署与运维手册](../../rx-admin-template/deploy/README.md)。
 
 浏览器端的 `CollaborationController` 按需读取并缓存这些内容：版本与合并预览不可变，按 ID 缓存；主干数据按工作台页的 `head` 缓存，`head` 变化即失效；版本历史（`commitHistory`，主干或变更请求的来源分支）按分支与头缓存已读的页，头变化即从第一页重读，`loadEarlierCommits` 读更早的一页；讨论线程的处理历史随工作台修订号失效；同一 ID 的并发读取只发一次请求。即时返回的读取接口（`commitContent`、`candidateContent`、`prDetail`、`sharedRecords`、`commitHistory`、`threadEvents`、`auditEvents`）未命中时返回 `undefined` 并在后台加载，加载完成后派发 `change`，界面先显示「正在加载」占位；打开分支、拉取与另存分叉不读版本内容，而是经平台的版本下载把版本导入工作台库（见「团队分支：工作台库与 working-tree」）；恢复到主干上的旧版本（ADMIN-US-258）是纯本机的：在本机主干头建一条仅在此设备的新分支，经平台 `tree.restore()` 把业务表恢复成目标版本，差异成为未推送的修改，不发云端命令。失败会提示一次，之后不自动重试，下一次刷新或用户操作再试。历史页（`/history`，ADMIN-US-258）按位置列出主干或任一条已登记分支的版本，新的在上、每页 50 个、末尾可加载更早的版本，每行另写改了几条记录（读取函数 `admin_commit_change_counts`）与来自哪条分支（合并预览 → 变更请求 → 分支），可任选两个版本对比净差异（`derive.ts` 的 `versionDiff()`）；变更请求的「版本」页签从新到旧分页列出来源分支的版本；每个版本、合并预览和审计时间线都只在 `<details>` 展开时才生成并加载内容，主干版本展开后另显示它的字段级变更表；尚未打开过的内容离线时不可用。
 
@@ -773,7 +781,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 `Signal`，Vue 每个状态键是 `ComputedRef`，命令三端都是普通函数；对称性由测试子入口的 `assertSyncWorkbenchBinding()` /
 `assertSpaceAccessBinding()` 与 `tests/sync-workbench-bindings.spec.ts` 的源码门禁守住。
 
-外壳只从轻量入口（`@rx-admin-template/collaboration/auth`）导入位置信号 `shellLocation`、位置标识 `mountShellLocation` 与按钮组槽位
+外壳只从轻量入口（`@aiao/rx-collaboration/auth`）导入位置信号 `shellLocation`、位置标识 `mountShellLocation` 与按钮组槽位
 `mountSyncSlot`：在工作台且首次载入已完成时槽位才动态导入主入口、挂上 `mountSyncGroup`，内核与按钮组的代码不进首屏。顶栏右侧另有两个同类槽位：
 `mountPresenceSlot`（在线成员）与 `mountNotificationsSlot`（通知铃铛）。三者在外壳里登记为顶栏部件 `sync` / `presence` / `bell`
 （2026-12-10 拍板，D-26 修订），在偏好「顶栏部件」列表里与平台部件一起排序、都不可隐藏，槽位本身不再有显隐开关。
@@ -970,31 +978,31 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 ## 验证
 
 ```bash
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:test
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:test-integration
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:test
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:test-integration
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e -c edge
 NX_NO_CLOUD=true pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --grep ADMIN-US-224 --project=react
-NX_NO_CLOUD=true DENO_BIN=~/.deno/bin/deno pnpm nx run admin-collaboration:test-deno
-NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p admin-collaboration
+NX_NO_CLOUD=true DENO_BIN=~/.deno/bin/deno pnpm nx run rx-collaboration:test-deno
+NX_NO_CLOUD=true pnpm nx run-many -t typecheck,lint -p rx-collaboration
 ```
 
-**已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `admin-collaboration:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，`e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](../../deploy/README.md)）。
+**已部署目标**（ADMIN-US-217 AC#5）：`ADMIN_E2E_TARGET=deployed` 时（Nx 目标 `rx-admin-template-fullstack-e2e:e2e-deployed`），三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`），不起 `browser-server.mjs`，只起 `scripts/deployed-fixtures.mjs`：账号与验证码经部署栈的 Auth 管理接口（service key），工作台经初始化步骤（迁移所有者连接），邀请与接受经部署栈的 PostgREST 调平台的 RPC，令牌来自真实的验证码登录；两种目标的夹具是同一份实现（`scripts/e2e-fixtures.mjs`）。这个目标下另有 `rls`（PostgREST 与 Realtime 层的 RLS 矩阵，全栈用例 `e2e/deployed-rls.spec.ts`）、`otp-<端>`（真实发信的验证码登录与过期）与 `smoke-<端>`（回滚后的冒烟）几个项目。对本地预演栈跑用 `pnpm nx run rx-admin-template:e2e-local`（见 [部署与运维手册](../../rx-admin-template/deploy/README.md)）。
 
 **三端浏览器测试跑在一次性 Supabase 栈上**（2026-11-29 owner 定）：`e2e` 经 `scripts/e2e-own-stack.mjs`（编排用 `@aiao/supabase-dev` 的 `runIsolatedStack`：成功、失败与中断都只删一次自己起的栈）每次起一个新的隔离栈（另一个 `SUPABASE_CI_ID`，不装平台的参考 SQL 与测试夹具，只补这套 compose 自己的 `shop` / `p2p` 空 schema 并等 Realtime 建好 `realtime.messages`），`browser-server.mjs` 在它上面按安装清单安装（平台的日志 SQL 在前、`rx_team` SQL 居中、产品迁移在后，装完做安装集核对，ADMIN-US-281、ADMIN-US-290），跑完由 `scripts/verify-install-stack.mjs` 再做一次安装集核对，最后整栈 `down -v`。协作包的集成用例同样经安装清单在临时库上安装（`src/server/test-database.testing.ts`）。不在本 checkout 的共享测试栈上跑：那里的平台演示覆盖着同一个 `rx_caller_grants()`，平台的租户用例依赖它。参数原样交给 Playwright。
 
 `test-integration` 里的命令契约测试（`contract.integration.spec.ts`）对 Node 入口与 Edge Function 入口各跑一遍同一套用例并要求结果逐项一致：两个入口都以专用角色经 transaction 模式的 PgBouncer 连一个干净的临时库，Edge Function 跑在按线上限额起的 `supabase/edge-runtime` 容器里。`e2e -c edge`（即 `ADMIN_E2E_COMMANDS=edge`）让三端的命令改打本机 Edge Function，不起任何 Node 协作服务。`test-deno` 把 `identity.spec.ts` 原样打包，先用 `deno test`、再在 Edge Runtime 的 worker 里各跑一遍。
 
-容量基准用同一镜像的临时 PostgreSQL，随版本数增长记录普通命令耗时、单次命令 WAL、工作台行与各行大小、工作台页（经只读投影读取，含各部分字节数）与版本历史页的体积，以及并发读取时写命令的等待；参数见 [脚本](scripts/workspace-growth-benchmark.mjs) 开头（`BENCH_SHARED=1` 先合并出 `BENCH_RECORDS` 条主干记录，`BENCH_COMMANDS` 选择要测的普通命令，`BENCH_BULK` 是每个测量点「上传一个改动多少条记录的版本」与「生成合并预览并合并这些改动」的改动条数，默认 100，结果在 `upload100Ms`、`candidateMerge100Ms` 与 `bulkChanges`），`BENCH_OUT` 指定结果文件，历次结果存于 [需求证据目录](../../requirements/plans/evidence/)：
+容量基准用同一镜像的临时 PostgreSQL，随版本数增长记录普通命令耗时、单次命令 WAL、工作台行与各行大小、工作台页（经只读投影读取，含各部分字节数）与版本历史页的体积，以及并发读取时写命令的等待；参数见 [脚本](scripts/workspace-growth-benchmark.mjs) 开头（`BENCH_SHARED=1` 先合并出 `BENCH_RECORDS` 条主干记录，`BENCH_COMMANDS` 选择要测的普通命令，`BENCH_BULK` 是每个测量点「上传一个改动多少条记录的版本」与「生成合并预览并合并这些改动」的改动条数，默认 100，结果在 `upload100Ms`、`candidateMerge100Ms` 与 `bulkChanges`），`BENCH_OUT` 指定结果文件，历次结果存于 [需求证据目录](../../rx-admin-template/requirements/plans/evidence/)：
 
 ```bash
-NX_NO_CLOUD=true pnpm nx run admin-collaboration:benchmark-growth
+NX_NO_CLOUD=true pnpm nx run rx-collaboration:benchmark-growth
 ```
 
 数据库集成测试使用临时 Docker PostgreSQL（`supabase/postgres` 镜像），先按本机隔离栈里 Realtime v2.102.3 建出的定义装上 `realtime.messages`、`realtime.topic()` 与 `realtime.send()`（`server/realtime-fixture.ts`），再执行全部迁移，验证 RLS 矩阵、广播、并发头比较与事务失败回滚；读取以 authenticated 角色加 JWT 声明经与 PostgREST 等价的读取源（`server/pg-read.ts`）走浏览器同一个 `CollaborationReader`。三端浏览器测试的拓扑与生产一致：命令入口（默认 Node 协作服务，`edge` 模式为 Edge Function 容器）以专用角色直接连这一轮的一次性 Supabase 栈自己的 PostgreSQL（迁移、专用角色口令与初始化由测试服务以迁移所有者执行），浏览器经该栈的 PostgREST 读取、经它的 Realtime 收私有频道的广播与在线状态，身份按该栈的 HS256 共享密钥本地验签。隔离栈的数据库端口没有发布到宿主机，测试服务在本机开一个 TCP 端口，经 `docker exec … nc` 原样转发字节（只是传输）。验证码由 Auth 的管理测试接口生成，再由真实 `verifyOtp` 验证，因此不代表生产 SMTP 投递已验收。每个用例的工作台标识 随机，结束时删除本轮建的工作台的全部行与测试账号；一次性栈在运行结束时整栈删除（见上文）。
 
 每次请求最多 4 MiB、单个分支最多 10000 条记录、单次最多 100 个版本、单个版本最多 10000 个单元。超限明确拒绝；资产体量的记录改动一万条约 2.3 MiB，更宽的记录可能先撞到字节上限。Node 服务收完请求头最多等 10 秒、收完整个请求最多等 120 秒，超时返回 408 并断开连接；连接数上限、限流与 TLS 由部署环境的反向代理负责（Edge Function 由 Supabase 平台负责）。
 
-命令只加载、锁定并写回它涉及的行，单条命令的耗时与 WAL 不随工作台的历史长度增长；回执保留 30 天并在写事务中按批清理。审计只追加、不改写，热表 `public.admin_audit` 按策略归档（ADMIN-US-217 AC#6）：迁移所有者执行 `nx run admin-collaboration:audit-archive`（读 `ADMIN_OWNER_DATABASE_URL`），`ADMIN_AUDIT_ARCHIVE_AFTER_DAYS`（正整数天数）与 `ADMIN_AUDIT_KEEP_LATEST`（每个工作台热表保留的最新条数，0 为一条不留）至少给一个，满足任一条件的事件按 `seq` 从旧到新、每批至多 `ADMIN_AUDIT_ARCHIVE_BATCH`（默认 5000）行移入 `admin_private.audit_archive`，直到一批不满。每批是一次 `admin_private.archive_audit()` 调用：同一条语句里删除再插入，每一列（含原 `seq`）原样保留，跳过被其他事务锁住的行，重跑幂等，可定期执行（例如 pg_cron 每天一次）；归档函数只授予迁移所有者，客户端与专用角色都不能调用。只读投影 `admin_audit_events` 合并两张表，游标按它查；分页与最近一窗经读取函数 `admin_audit_page()`：投影是 security_barrier 视图，排序与上限推不进 UNION ALL 的两支，经它分页每页都要读出游标之前的全部事件（部署预演在 5 万条审计上测得每页约 0.2 秒，随总量线性增长），读取函数让两张表各自按 `seq` 倒序、带上限地取再合并，每页读的行数只与页大小有关（`audit-archive.integration.spec.ts` 以 auto_explain 数出每页扫描的行数）。审计分页（含按变更请求、按线程筛选与游标）与最近一窗在归档前后读到相同的结果，审计总数（`audit_count`）不变。旧版前端只读热表，归档要在读这个投影的前端上线之后才启用。通知不修剪，按用户分页读取（工作台页只带最近 50 条与未读总数）；其余运维护栏由 [ADMIN-US-217](../../requirements/stories/collaboration/ADMIN-US-217-production-deployment-operations.md) 承接。
+命令只加载、锁定并写回它涉及的行，单条命令的耗时与 WAL 不随工作台的历史长度增长；回执保留 30 天并在写事务中按批清理。审计只追加、不改写，热表 `public.admin_audit` 按策略归档（ADMIN-US-217 AC#6）：迁移所有者执行 `nx run rx-collaboration:audit-archive`（读 `ADMIN_OWNER_DATABASE_URL`），`ADMIN_AUDIT_ARCHIVE_AFTER_DAYS`（正整数天数）与 `ADMIN_AUDIT_KEEP_LATEST`（每个工作台热表保留的最新条数，0 为一条不留）至少给一个，满足任一条件的事件按 `seq` 从旧到新、每批至多 `ADMIN_AUDIT_ARCHIVE_BATCH`（默认 5000）行移入 `admin_private.audit_archive`，直到一批不满。每批是一次 `admin_private.archive_audit()` 调用：同一条语句里删除再插入，每一列（含原 `seq`）原样保留，跳过被其他事务锁住的行，重跑幂等，可定期执行（例如 pg_cron 每天一次）；归档函数只授予迁移所有者，客户端与专用角色都不能调用。只读投影 `admin_audit_events` 合并两张表，游标按它查；分页与最近一窗经读取函数 `admin_audit_page()`：投影是 security_barrier 视图，排序与上限推不进 UNION ALL 的两支，经它分页每页都要读出游标之前的全部事件（部署预演在 5 万条审计上测得每页约 0.2 秒，随总量线性增长），读取函数让两张表各自按 `seq` 倒序、带上限地取再合并，每页读的行数只与页大小有关（`audit-archive.integration.spec.ts` 以 auto_explain 数出每页扫描的行数）。审计分页（含按变更请求、按线程筛选与游标）与最近一窗在归档前后读到相同的结果，审计总数（`audit_count`）不变。旧版前端只读热表，归档要在读这个投影的前端上线之后才启用。通知不修剪，按用户分页读取（工作台页只带最近 50 条与未读总数）；其余运维护栏由 [ADMIN-US-217](../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-217-production-deployment-operations.md) 承接。
 
-产品故事的状态与验收以 [状态总览](../../requirements/status-overview.md) 和各故事为准；[`collaboration-implementation.md`](../../requirements/plans/collaboration-implementation.md) 是首版实现与验收的历史记录，本包存在并不意味着所有 AC 已通过或功能已合入。
+产品故事的状态与验收以 [状态总览](../../rx-admin-template/requirements/status-overview.md) 和各故事为准；[`collaboration-implementation.md`](../../rx-admin-template/requirements/plans/collaboration-implementation.md) 是首版实现与验收的历史记录，本包存在并不意味着所有 AC 已通过或功能已合入。

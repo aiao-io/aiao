@@ -125,7 +125,9 @@ const formsSchema: SchemaManifest = (() => {
 
 /** 产品的数据模式清单（三端注册清单生成的结果）。 */
 const productSchema = parseSchemaManifest(
-  JSON.parse(readFileSync(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
+  JSON.parse(
+    readFileSync(new URL('../../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
+  )
 );
 
 /** 内存里的记录视图（平台 `checkTeamRecords()` 的查询接口）。 */

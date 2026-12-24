@@ -7,12 +7,7 @@ import {
   type AiaoRx,
   type AiaoRxIdentity
 } from '@aiao/rx';
-import {
-  TEAM_GRANTS_ADAPTER,
-  teamAccessScope,
-  teamDatabaseName,
-  type TeamScope
-} from '@rx-admin-template/collaboration';
+import { TEAM_GRANTS_ADAPTER, teamAccessScope, teamDatabaseName, type TeamScope } from '@aiao/rx-collaboration';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { appConfig } from '../app-config';

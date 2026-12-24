@@ -41,7 +41,9 @@ export interface Scenario {
 
 /** 产品的数据模式清单（含 planning 与 catalog）：公开商品的场景要它。 */
 const productSchema: SchemaManifest = parseSchemaManifest(
-  JSON.parse(readFileSync(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
+  JSON.parse(
+    readFileSync(new URL('../../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
+  )
 );
 
 /** 常用的一组人：两名编辑者、两名审核者、两名合并者、一名查看者与一名非成员。 */

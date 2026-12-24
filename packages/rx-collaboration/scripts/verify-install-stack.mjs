@@ -11,7 +11,7 @@ import { verifyInstallSet } from '../dist/server/server/install-check.js';
  * `supabase/install-baseline.json` 逐表、逐函数、逐角色比对，有偏差时逐条列出并以非零退出。
  * 隔离栈的数据库端口不映射到宿主机，与 `browser-server.mjs` 一样经 `docker exec … nc` 转发；栈由 `SUPABASE_CI_ID` 指定。
  */
-const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const root = fileURLToPath(new URL('../../../', import.meta.url));
 const stackId = process.env['SUPABASE_CI_ID'];
 if (!stackId) throw new Error('SUPABASE_CI_ID is required');
 const compose = await readFile(path.join(root, 'docker/docker-compose.ci.yml'), 'utf8');

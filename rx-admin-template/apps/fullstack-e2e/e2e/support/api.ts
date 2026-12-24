@@ -1,7 +1,7 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, type BrowserContext, type CDPSession, type Page, type Route } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { Audit, ChangeSet, Commit } from '../../src/model.js';
+import type { Audit, ChangeSet, Commit } from '../../../../../packages/rx-collaboration/src/model.js';
 import { commandRoutes, parsed } from './commands.js';
 import { isMemberCommand, memberCall, memberRpcRoute, pageFetch, pageStack } from './members.js';
 import { isTeamCommand, pageCaller, teamCall } from './team-commands.js';

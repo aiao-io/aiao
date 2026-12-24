@@ -60,7 +60,7 @@ AC#3、AC#4 是当时的交付，现行行为由 [US-105](US-105-form-field-erro
 - [Angular `entity-detail.real.spec.ts`](../../../packages/rx-model-angular/src/__tests__/entity-detail/entity-detail.real.spec.ts)：校验拒绝、错误状态、字段变更清空、保存失败保留对话框
 - [React `entity-detail.real.spec.tsx`](../../../packages/rx-model-react/src/__tests__/entity-detail/entity-detail.real.spec.tsx)：create / edit 校验面板、保存错误、字段变更与取消
 - [Vue `entity-detail.real.spec.ts`](../../../packages/rx-model-vue/src/__tests__/entity-detail/entity-detail.real.spec.ts)：错误面板、保存错误、字段变更与取消
-- [工作台 `workbench.spec.ts`](../../../rx-admin-template/packages/collaboration/e2e/app/workbench.spec.ts)：必填字段校验可见、不入库、关闭后列表仍为空
+- [工作台 `workbench.spec.ts`](../../../rx-admin-template/apps/fullstack-e2e/e2e/app/workbench.spec.ts)：必填字段校验可见、不入库、关闭后列表仍为空
 
 ## 实现文件
 

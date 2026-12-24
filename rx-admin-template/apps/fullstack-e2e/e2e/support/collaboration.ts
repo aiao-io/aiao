@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { testPointsKey } from '../../src/client/test-points.js';
+import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { fillSettled, showMainMenu } from './editor.js';
 import { t } from './i18n.js';
 import { serverToken } from './members.js';

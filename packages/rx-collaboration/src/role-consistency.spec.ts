@@ -107,7 +107,9 @@ describe('界面的可否授予与初始管理员（AC#8）', () => {
 
 describe('开发种子与角色夹具的权限组合与角色常量逐项相同（AC#8）', () => {
   it('scripts/dev/accounts.mjs 的五个角色预设（E2E 角色夹具从它取）与 roles.ts 完全一致，种子账号的权限取自它', async () => {
-    const seeds = (await import(new URL('../../../scripts/dev/accounts.mjs', import.meta.url).href)) as {
+    const seeds = (await import(
+      new URL('../../../rx-admin-template/scripts/dev/accounts.mjs', import.meta.url).href
+    )) as {
       rolePresets: Record<string, readonly string[]>;
       developmentAccounts: { key: string; permissions: readonly string[] }[];
     };
@@ -170,41 +172,41 @@ describe('源码扫描：不得另写由权限名组成的数组字面量（AC#8
     );
   });
 
-  /** 扫描范围（相对产品根）：协作包的 src、scripts、e2e，产品根的 scripts/dev，三端应用的 src。 */
+  /** 扫描范围（相对仓库根）：协作包的 src、scripts，模板的全栈用例与 scripts/dev，三端应用的 src。 */
   const roots = [
-    'packages/collaboration/src',
-    'packages/collaboration/scripts',
-    'packages/collaboration/e2e',
-    'scripts/dev',
-    'apps/react/src',
-    'apps/angular/src',
-    'apps/vue/src'
+    'packages/rx-collaboration/src',
+    'packages/rx-collaboration/scripts',
+    'rx-admin-template/apps/fullstack-e2e/e2e',
+    'rx-admin-template/scripts/dev',
+    'rx-admin-template/apps/react/src',
+    'rx-admin-template/apps/angular/src',
+    'rx-admin-template/apps/vue/src'
   ];
   /** 角色常量与权限全集的定义处，以及测试数据（`*.spec.*`、`*.testing.ts`）不在扫描之内。 */
-  const definitions = ['packages/collaboration/src/model.ts', 'packages/collaboration/src/roles.ts'];
+  const definitions = ['packages/rx-collaboration/src/model.ts', 'packages/rx-collaboration/src/roles.ts'];
   const ignored = /(^|\/)(node_modules|dist|out-tsc|test-results|coverage)\//;
   const sources = /\.(ts|tsx|mjs|js)$/;
   const tests = /\.(spec|test|testing)\.[cm]?[jt]sx?$|\.d\.ts$/;
   /**
    * 还没有改为引用角色常量的位置，每条写明什么时候清掉：改动后门禁会对「已不再违规」的豁免报错，要求同批删掉这一行。
-   * 种子与夹具是 `.mjs`，要从协作包的服务端产物 `dist/server/roles.js` 取常量，前提是 `admin-collaboration:build-server` 先于
+   * 种子与夹具是 `.mjs`，要从协作包的服务端产物 `dist/server/roles.js` 取常量，前提是 `rx-collaboration:build-server` 先于
    * `dev-test` 与三端 e2e 的夹具服务（ADMIN-US-241 技术笔记）；这一步随构建次序一并改。
    */
   const pending: Readonly<Record<string, string>> = {
-    'packages/collaboration/e2e/validation/page/space.ts':
+    'rx-admin-template/apps/fullstack-e2e/e2e/validation/page/space.ts':
       '技术验证页的授权桩：改为引用 model.ts 的 permissions（ADMIN-US-226）'
   };
 
-  const productRoot = fileURLToPath(new URL('../../../', import.meta.url));
+  const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
   /** 扫描范围里每个文件的相对路径与原文。 */
   function scanned(): { path: string; source: string }[] {
     return roots.flatMap(root => {
-      const base = `${productRoot}${root}`;
+      const base = `${workspaceRoot}${root}`;
       if (!statSync(base, { throwIfNoEntry: false })?.isDirectory()) return [];
       return readdirSync(base, { recursive: true, encoding: 'utf8' })
         .map(path => `${root}/${path.replaceAll('\\', '/')}`)
         .filter(path => sources.test(path) && !tests.test(path) && !ignored.test(path) && !definitions.includes(path))
-        .map(path => ({ path, source: readFileSync(`${productRoot}${path}`, 'utf8') }));
+        .map(path => ({ path, source: readFileSync(`${workspaceRoot}${path}`, 'utf8') }));
     });
   }
 

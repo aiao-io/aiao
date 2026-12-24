@@ -12,7 +12,7 @@ const incrementalPath = file =>
 /** 管理端订单用例也引用 storefront/support.ts。只有用户端源码与独立用例可以跳过管理端中英文组。 */
 const storefrontOnly = file =>
   file.startsWith('rx-admin-template/apps/storefront/src/') ||
-  /^rx-admin-template\/packages\/collaboration\/e2e\/(storefront|fullflow)\/.+\.spec\.ts$/.test(file);
+  /^rx-admin-template\/apps\/fullstack-e2e\/e2e\/(storefront|fullflow)\/.+\.spec\.ts$/.test(file);
 
 /** 从当前比较仓库读取一个版本中的文件，新增或删除文件时返回空内容。 */
 const revisionFile = (revision, file) => {
@@ -29,7 +29,7 @@ const revisionFile = (revision, file) => {
 
 /** 双语 E2E 只有使用 bilingual 标签的 spec 才需要进入英文项目。 */
 const bilingualE2eSpec = (file, base, head) => {
-  if (!/^rx-admin-template\/packages\/collaboration\/e2e\/.*\.spec\.ts$/.test(file)) return false;
+  if (!/^rx-admin-template\/apps\/fullstack-e2e\/e2e\/.*\.spec\.ts$/.test(file)) return false;
   return [revisionFile(base, file), revisionFile(head, file)].some(content => /\bbilingual\b|@bilingual/.test(content));
 };
 
@@ -40,9 +40,8 @@ const bilingualE2eSpec = (file, base, head) => {
  */
 const englishRelevant = (file, base, head) =>
   /^rx-admin-template\/apps\/(react|angular|vue|storefront)\/(?:src\/|app\.config\.json$|index\.html$)/.test(file) ||
-  /^rx-admin-template\/packages\/collaboration\/(?:src\/client\/|src\/messages\.ts$|e2e\/(?:support|storefront)\/)/.test(
-    file
-  ) ||
+  /^packages\/rx-collaboration\/src\/(?:client\/|messages\.ts$)/.test(file) ||
+  /^rx-admin-template\/apps\/fullstack-e2e\/e2e\/(?:support|storefront)\//.test(file) ||
   bilingualE2eSpec(file, base, head) ||
   (!file.startsWith('website/') && /(^|\/)(i18n|locales?|translations?)(\/|\.)/i.test(file)) ||
   /^packages\/(?:rx-admin(?:-(?:angular|react|vue))?|rx-model(?:-(?:angular|react|vue))?|rx-i18n)(\/|$)/.test(file);

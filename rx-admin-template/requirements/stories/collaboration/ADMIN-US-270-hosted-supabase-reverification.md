@@ -66,8 +66,8 @@ capabilities: []
 - AC#2 ✅：[`ac2-deployments.json`](../../../deploy/evidence/local-preview-us270/ac2-deployments.json) 记下发布 A、九次注入失败、回滚演练里的发布 B 与回滚回 A 的每一条记录；[`ac2-failure-drill.json`](../../../deploy/evidence/local-preview-us270/ac2-failure-drill.json) 在第 1～8 步与第 8 步切换之后各注入一次失败，每一次的八项核对（非零退出、记下失败的步骤、之后跳过、补偿成功、`current` 不变、预备链接已删、函数仍是 A、旧版本照常送出）全部为真。
 - AC#3 ✅：[`ac1-migration-check.json`](../../../deploy/evidence/local-preview-us270/ac1-migration-check.json) 的核对全部为真，含 `secondRunSucceeded`、`fullDumpIdentical`、`productDumpIdentical`、`catalogIdentical` 与 `dataUnchanged`；导出的 [`ac1-product-schema.sql`](../../../deploy/evidence/local-preview-us270/ac1-product-schema.sql) 与仓库里的结构快照（`deploy/evidence/local-preview-2026-12-13/ac1-product-schema.sql`）逐字节相同。
 - AC#4 ✅：[`ac3-env-check.json`](../../../deploy/evidence/local-preview-us270/ac3-env-check.json) 的 `problems` 为空：产物、仓库与容器环境里没有服务端密钥，服务端密钥只在需要它的容器里；工作流第 3 步的 `secrets-check` 同时通过。
-- AC#5 ✅：[`ac4-otp.json`](../../../deploy/evidence/local-preview-us270/ac4-otp.json) 是三端各一例的 [`deployed-otp.spec.ts`](../../../packages/collaboration/e2e/deployed-otp.spec.ts)「邮箱验证码：真实发信后登录成功；过期的验证码被拒绝，重新请求后可用」，`unexpected` 与 `skipped` 都是 0，`releaseVerified` 为真；用例另断言邮件正文是产品模板（含「你的一次性验证码」，没有链接）。
-- AC#6 ✅：[`ac5-e2e.json`](../../../deploy/evidence/local-preview-us270/ac5-e2e.json) 对部署地址跑 [`collaboration.spec.ts`](../../../packages/collaboration/e2e/collaboration.spec.ts)（react、angular、vue）与 [`deployed-rls.spec.ts`](../../../packages/collaboration/e2e/deployed-rls.spec.ts)，`unexpected` 与 `skipped` 都是 0，`parity` 为空（三端一致），运行前后的发布标识都是发布 A、`releaseVerified` 为真。
+- AC#5 ✅：[`ac4-otp.json`](../../../deploy/evidence/local-preview-us270/ac4-otp.json) 是三端各一例的 [`deployed-otp.spec.ts`](../../../apps/fullstack-e2e/e2e/deployed-otp.spec.ts)「邮箱验证码：真实发信后登录成功；过期的验证码被拒绝，重新请求后可用」，`unexpected` 与 `skipped` 都是 0，`releaseVerified` 为真；用例另断言邮件正文是产品模板（含「你的一次性验证码」，没有链接）。
+- AC#6 ✅：[`ac5-e2e.json`](../../../deploy/evidence/local-preview-us270/ac5-e2e.json) 对部署地址跑 [`collaboration.spec.ts`](../../../apps/fullstack-e2e/e2e/collaboration.spec.ts)（react、angular、vue）与 [`deployed-rls.spec.ts`](../../../apps/fullstack-e2e/e2e/deployed-rls.spec.ts)，`unexpected` 与 `skipped` 都是 0，`parity` 为空（三端一致），运行前后的发布标识都是发布 A、`releaseVerified` 为真。
 - AC#7 ✅：[`us270-ac7-edge-resource.json`](../../../deploy/evidence/local-preview-us270/us270-ac7-edge-resource.json) 在线上限额（CPU 软限 1000 ms、硬限 2000 ms，内存 256 MB）下各档都返回 200；最重的一档是一万条记录的合并，CPU 1852 ms、内存 48 MB，离硬限只剩约一成，读数与 [ADMIN-US-220](ADMIN-US-220-supabase-only-deployment.md) AC#3 并列登记。收紧到 1000 ms 或 64 MB 的余量档按预期失败，记在 `margins`。规模增长的读数在 [`us270-growth.json`](../../../deploy/evidence/local-preview-us270/us270-growth.json)。
 - AC#8 ✅：[`ac6-retention.json`](../../../deploy/evidence/local-preview-us270/ac6-retention.json) 的八项核对全部为真：归档前后普通命令的服务端 p95 都在 50 ms 内、团队快照都在 50 KB 内，归档移出的条数与数据库一致、审计总数不变，归档后逐页翻完、最近一窗与按变更请求筛选的结果与归档前相同。归档调用的是定时作业用的同一个函数；pg_cron 的定时作业留在部署手册第 10 节第 7 条。
 - AC#9 ✅：[`ac7-monitor.json`](../../../deploy/evidence/local-preview-us270/ac7-monitor.json) 的核对全部为真：两次未处理错误回 500 且不带细节，收集器与函数日志都收到；报告里的邮箱、验证码与令牌换成了占位符，任何地方都不含令牌、验证码、受邀邮箱与密钥原值；停连接池与停 Auth 时健康检查报告对应的组件，恢复后正常。监控服务的告警留在部署手册第 10 节第 8 条。
@@ -76,7 +76,7 @@ capabilities: []
 
 ## 技术笔记
 
-- 入口都在产品根 `project.json`：`migration-check`（AC#3）、`deploy-local` 与 `failure-drill`（AC#2）、`env-check` 与 `secrets-check`（AC#1、AC#4）、`e2e-local`（AC#5、AC#6）、`retention-check`（AC#8）、`monitor-drill`（AC#9）、`rollback-drill`（AC#10）、`backup-drill`（AC#11）；基准是 `admin-collaboration:benchmark-edge` 与 `benchmark-growth`（AC#7）。`collect-evidence` 把各项最近一次的结果写成 JSON，本故事新增的几份以 `us270-` 开头。
+- 入口都在产品根 `project.json`：`migration-check`（AC#3）、`deploy-local` 与 `failure-drill`（AC#2）、`env-check` 与 `secrets-check`（AC#1、AC#4）、`e2e-local`（AC#5、AC#6）、`retention-check`（AC#8）、`monitor-drill`（AC#9）、`rollback-drill`（AC#10）、`backup-drill`（AC#11）；基准是 `rx-collaboration:benchmark-edge` 与 `benchmark-growth`（AC#7）。`collect-evidence` 把各项最近一次的结果写成 JSON，本故事新增的几份以 `us270-` 开头。
 - 配置核对（AC#1）在 `env-check` 的 `configuration` 一节，判定逻辑在 `deploy/scripts/lib/config-check.mjs`。所有者登录走 GoTrue 的 `admin/generate_link` 与 `verify`，`env-check` 不依赖服务端构建；HS256 令牌照真实令牌的声明与 kid 用 `JWT_SECRET` 重签，同一请求带真实令牌应得 409 `invalid`（身份通过、命令类型不认识），用来证明 401 是因为算法。预演栈上只有命令入口只认非对称令牌：交给 PostgREST 与 Realtime 的 JWKS 里另有对称密钥，它们仍接受共享密钥签的令牌。
 - 跳过即失败（AC#5、AC#6、AC#10）：`deploy/scripts/lib/e2e-run.mjs` 读 Playwright 的 JSON 报告，有用例被跳过或一条没跑就判失败；运行前后各读一次发布标识（`current` 与函数链接、函数健康检查、三端首页与经三端改写的健康检查），不一致即失败；三端都跑时做三端比对。回滚演练的冒烟按同一口径判定。
 - 备份演练（AC#11）：`deploy/scripts/backup-drill.mjs` 在数据库容器里以 `supabase_admin` 开一个只读的可重复读事务，`pg_export_snapshot()` 之后在同一快照里 `pg_dump` 并算摘要，备份期间不必停写。恢复到同一实例的新库 `admin_restore_drill`；只允许 pg_cron、pg_net 这类只能装在一个库里的扩展报错，其余错误一律判失败；演练库与导出文件在结束时删除。
@@ -89,7 +89,7 @@ capabilities: []
 - `rx-admin-template/deploy/scripts/e2e-deployed.mjs`、`lib/e2e-run.mjs`、`rollback-drill.mjs` —— 跳过即失败与发布标识
 - `rx-admin-template/deploy/scripts/backup-drill.mjs`、`lib/digest.mjs` —— 备份演练
 - `rx-admin-template/deploy/scripts/collect-evidence.mjs` —— 证据收集
-- `rx-admin-template/packages/collaboration/e2e/deployed-otp.spec.ts` —— 验证码邮件正文是产品模板
+- `rx-admin-template/apps/fullstack-e2e/e2e/deployed-otp.spec.ts` —— 验证码邮件正文是产品模板
 - `rx-admin-template/deploy/README.md` —— 第 8～10 节
 
 ## References

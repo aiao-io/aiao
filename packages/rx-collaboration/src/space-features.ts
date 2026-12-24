@@ -588,7 +588,7 @@ export const spaceFeatures: readonly SpaceFeature[] = Object.freeze([
   {
     // 订单的写入口与推送（ADMIN-US-284 第二行，ADMIN-US-287 的状态动作同属这一行）：新建、修改、删除成员建的订单、确认完成取消与处理备注、
     // 撤销重做只在有 edit 时出现，「推送订单」保留并停用。推送调用数据库里的订单命令 `admin_order_command()`（不是协作命令入口，不进命令一列），
-    // 它同样按 `rx_caller_grants()` 判 edit；绕过界面的负例在 `e2e/shell/orders.spec.ts` 与 `server/orders.integration.spec.ts`
+    // 它同样按 `rx_caller_grants()` 判 edit；绕过界面的负例在 `rx-admin-template/apps/fullstack-e2e/e2e/shell/orders.spec.ts` 与 `server/orders.integration.spec.ts`
     key: 'orders-write',
     requires: [r('edit')],
     objects: [],

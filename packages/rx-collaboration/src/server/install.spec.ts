@@ -175,7 +175,7 @@ describe('团队 SQL 的清单与目录（ADMIN-US-290 AC#1）', () => {
 
   it('从 @aiao/rx-plugin-team 解析包根（与平台日志同步 SQL 一样不复制文件）：源码与编译产物的位置解析到同一个包，七个文件都在，每个自带事务', async () => {
     const root = await teamSqlDirectory();
-    expect(root).toBe(fileURLToPath(new URL('../../../../../packages/rx-plugin-team', import.meta.url)));
+    expect(root).toBe(fileURLToPath(new URL('../../../rx-plugin-team', import.meta.url)));
     expect(await teamSqlDirectory(fileURLToPath(new URL('../../dist/server/server', import.meta.url)))).toBe(root);
     for (const [index, body] of (await teamBodies()).entries()) {
       expect(body, teamScripts[index]).toMatch(/^BEGIN;$/m);
@@ -188,10 +188,14 @@ describe('团队 SQL 的清单与目录（ADMIN-US-290 AC#1）', () => {
 
 describe('部署脚本的迁移清单与安装清单装的团队 SQL 一致（ADMIN-US-290 AC#1）', () => {
   it('deploy/scripts/lib/stack.mjs 列出的团队 SQL 就是安装清单装的那七个文件，目录也是同一个包', async () => {
-    const stack = (await import(new URL('../../../../deploy/scripts/lib/stack.mjs', import.meta.url).href)) as {
+    const stack = (await import(
+      new URL('../../../../rx-admin-template/deploy/scripts/lib/stack.mjs', import.meta.url).href
+    )) as {
       teamSqlFiles: () => Promise<string[]>;
     };
-    const paths = (await import(new URL('../../../../deploy/scripts/lib/paths.mjs', import.meta.url).href)) as {
+    const paths = (await import(
+      new URL('../../../../rx-admin-template/deploy/scripts/lib/paths.mjs', import.meta.url).href
+    )) as {
       teamSqlRoot: string;
     };
     expect(await stack.teamSqlFiles()).toEqual(teamScripts);

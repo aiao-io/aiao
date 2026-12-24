@@ -34,7 +34,7 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
 - 页签栏：随路由生成页签；点击切换、关闭、固定、拖拽与 Shift+方向键排序、中键关闭、滚轮横向滚动、切换页面时自动滚到当前页签、末尾的「更多页签」菜单（只列出没有完整显示的页签，2026-12-11 取代了原先列出全部页签的访问历史菜单）；右键菜单含关闭 / 刷新 / 固定 / 新窗口 /
   关闭左侧 / 关闭右侧 / 关闭其他 / 关闭全部 / 内容最大化；持久化模式 `off` / `session` / `local`；样式 `chrome` / `plain` / `card` / `brisk`。
 - 刷新当前页重新挂载页面内容；内容最大化隐藏顶栏、侧栏与页脚。
-- Angular / React / Vue 同功能；`rx-admin-template/apps/{react,angular,vue}` 三个工作台接入，以 `rx-admin-template/packages/collaboration/e2e/`（`app/`、`shell/`）完成组合验收。
+- Angular / React / Vue 同功能；`rx-admin-template/apps/{react,angular,vue}` 三个工作台接入，以 `rx-admin-template/apps/fullstack-e2e/e2e/`（`app/`、`shell/`）完成组合验收。
 
 ### Out of Scope
 
@@ -75,14 +75,14 @@ owner 于 2026-11-06 批准，是 [US-530](US-530-admin-shell-preferences-appear
 - `packages/rx-admin/admin.css` — 布局、侧栏图标轨、移动抽屉、页签栏、页脚与动画。
 - `packages/rx-admin-{react,vue,angular}/src/layout/`、`src/tabbar/` — 三端布局、侧栏、顶栏、菜单树、页签栏与右键菜单。
 - `rx-admin-template/apps/react/src/app/app.tsx`、`apps/angular/src/app/app.ts`、`apps/vue/src/app/App.vue` 与各自的 `src/app/shell/workbench-menu.*` — 工作台的菜单与外壳接入。
-- `rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts`、`workbench.spec.ts`、`admin-shell.a11y.spec.ts` — 布局、移动端抽屉、页签与 a11y 验收。
+- `rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.spec.ts`、`workbench.spec.ts`、`admin-shell.a11y.spec.ts` — 布局、移动端抽屉、页签与 a11y 验收。
 
 ## 验收证据
 
 - 核心单测：[布局推导](../../../packages/rx-admin/src/__tests__/layout/layout-state.spec.ts)、[页签](../../../packages/rx-admin/src/__tests__/tabs/tabs-store.spec.ts)、[页签栏溢出与自动滚动](../../../packages/rx-admin/src/__tests__/tabs/tabbar-overflow.spec.ts)。
 - 三端组件单测：[React 布局](../../../packages/rx-admin-react/src/__tests__/layout.spec.tsx)与[页签栏](../../../packages/rx-admin-react/src/__tests__/tabbar.spec.tsx)，
   [Vue](../../../packages/rx-admin-vue/src/__tests__/layout.spec.ts)，[Angular](../../../packages/rx-admin-angular/src/__tests__/layout.spec.ts)，用例标题一一对应。
-- 真实工作台：[外壳验收](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.spec.ts)（布局切换、图标轨、侧栏宽度、页签）、[移动端抽屉](../../../rx-admin-template/packages/collaboration/e2e/app/workbench.spec.ts)与 [a11y 走查](../../../rx-admin-template/packages/collaboration/e2e/app/admin-shell.a11y.spec.ts)（三种布局、图标轨、移动端抽屉开合）。
+- 真实工作台：[外壳验收](../../../rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.spec.ts)（布局切换、图标轨、侧栏宽度、页签）、[移动端抽屉](../../../rx-admin-template/apps/fullstack-e2e/e2e/app/workbench.spec.ts)与 [a11y 走查](../../../rx-admin-template/apps/fullstack-e2e/e2e/app/admin-shell.a11y.spec.ts)（三种布局、图标轨、移动端抽屉开合）。
 - AC#2 悬停不改变占位：三端布局单测在悬停展开时断言 `layout.sidebarWidth`、根节点的 `--admin-sidebar-width` 仍是图标轨宽度、插槽没有内联宽度；外壳验收的图标轨用例在悬停时断言侧栏变宽而内容区左缘不动。
 - AC#4 面包屑与页脚：三端布局单测都有「AdminLayout：面包屑」两条（上级项链接与首页项、只有一级时隐藏）与页脚 `data-fixed` 随 `footer.fixed` 切换；核心 [外壳装配](../../../packages/rx-admin/src/__tests__/shell/shell.spec.ts) 断言页脚高度、内容区最大宽度与四向内边距写进根节点变量并随偏好变化；水平菜单布局下隐藏面包屑见三端布局单测。
 - AC#7 画布坐标：完整栈 e2e 里按画布坐标点操作列图标的助手（`e2e/support/editor.ts` 的 `actionIcon`）先等页面动画结束再换算坐标，查看、编辑与删除记录的用例都经它点击。

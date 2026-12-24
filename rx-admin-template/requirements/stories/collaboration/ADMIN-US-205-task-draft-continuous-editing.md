@@ -49,7 +49,7 @@ capabilities: [rx:US-306]
 | 8   | 已有本地待上传提交 S，随后继续编辑并保存 | 查看当前任务版本和同步状态     | S 内容及 ID 不变，新变化留在下一份工作树，不显示为已包含在 S 中              | ✅   |
 | 9   | 整单提交涉及多实体且本地写入中途失败     | 通过同步命令生成提交           | 提交、父节点和待发记录原子持久化；失败保留工作树，不产生丢失内容的半提交     | ✅   |
 
-验收证据：草稿落在团队库的工作树上（ADMIN-US-221）。编辑为模型驱动的实体列表，对话框保存即进工作树（#3、#4）；任务状态区分未保存输入、已保存未提交、已提交未同步与已同步，有未保存输入时离开页面提示、同步与切换任务被拦下（#5，`unsaved-input.spec.ts`、`task-view.spec.ts` 与协作 e2e 的未保存输入用例）；同步把整棵工作树形成一个提交，上传中继续保存的改动留在下一份工作树（#8，`controller.spec.ts`）；三端主流程覆盖资产/分类/维护记录整单编辑、刷新恢复、保存及同步，权限矩阵覆盖无编辑权时入口与直接请求拒绝。复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：草稿落在团队库的工作树上（ADMIN-US-221）。编辑为模型驱动的实体列表，对话框保存即进工作树（#3、#4）；任务状态区分未保存输入、已保存未提交、已提交未同步与已同步，有未保存输入时离开页面提示、同步与切换任务被拦下（#5，`unsaved-input.spec.ts`、`task-view.spec.ts` 与协作 e2e 的未保存输入用例）；同步把整棵工作树形成一个提交，上传中继续保存的改动留在下一份工作树（#8，`controller.spec.ts`）；三端主流程覆盖资产/分类/维护记录整单编辑、刷新恢复、保存及同步，权限矩阵覆盖无编辑权时入口与直接请求拒绝。复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -57,9 +57,9 @@ capabilities: [rx:US-306]
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口（2026-11-18 起，ADMIN-US-221）：任务草稿落在团队库的工作树分支上，见 `rx-admin-template/packages/collaboration/src/client/team-tasks.ts`、`task-view.ts`、`team-database.ts`；三端编辑界面见各应用的 `src/app/pages/team-editor.*`；回归用例在 `e2e/collaboration.spec.ts`。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口（2026-11-18 起，ADMIN-US-221）：任务草稿落在团队库的工作树分支上，见 `packages/rx-collaboration/src/client/team-tasks.ts`、`task-view.ts`、`team-database.ts`；三端编辑界面见各应用的 `src/app/pages/team-editor.*`；回归用例在 `e2e/collaboration.spec.ts`。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

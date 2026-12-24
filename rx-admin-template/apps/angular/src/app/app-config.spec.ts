@@ -1,7 +1,7 @@
 import { AiaoRx, Entity, EntityBase, PropertyType, RelationKind } from '@aiao/rx';
 import { createBootstrapScript, createMemoryStorage } from '@aiao/rx-admin';
-import { teamDatabaseName } from '@rx-admin-template/collaboration';
-import { validateSpaceAccess, validateWorkbenchDeclarations } from '@rx-admin-template/collaboration/auth';
+import { teamDatabaseName } from '@aiao/rx-collaboration';
+import { validateSpaceAccess, validateWorkbenchDeclarations } from '@aiao/rx-collaboration/auth';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';

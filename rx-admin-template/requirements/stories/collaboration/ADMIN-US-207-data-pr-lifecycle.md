@@ -46,7 +46,7 @@ capabilities: [rx:US-306]
 | 6   | 多名成员同时查看 PR                          | 接收状态、提交和候选更新           | 显示同一服务端当前版本；迟到事件不把 PR 降回旧版本                                | ✅   |
 | 7   | 同任务分叉已另存为新任务                     | 查看原 PR 并为新任务创建 PR        | 原 PR 不被重指到分叉；新 PR 明确关联新任务、原始祖先和新来源头                    | ✅   |
 
-验收证据：engine 验证来源更新、关闭重开、候选失效、已合并任务追加/重开拒绝，分叉新 PR 不改原 PR；三端浏览器覆盖标题/说明/shared 目标、请求审核、实时审批、合并只读及分叉创建独立 PR，并核对新任务来源与原作者。复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：engine 验证来源更新、关闭重开、候选失效、已合并任务追加/重开拒绝，分叉新 PR 不改原 PR；三端浏览器覆盖标题/说明/shared 目标、请求审核、实时审批、合并只读及分叉创建独立 PR，并核对新任务来源与原作者。复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -54,9 +54,9 @@ PR 是持久化协作对象，保存来源/目标、生命周期、当前候选�
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`rx-admin-template/packages/collaboration/src/server/tasks.ts`、`src/client/pr-view.ts`、`src/server/engine.spec.ts`。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`packages/rx-collaboration/src/server/tasks.ts`、`src/client/pr-view.ts`、`src/server/engine.spec.ts`。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

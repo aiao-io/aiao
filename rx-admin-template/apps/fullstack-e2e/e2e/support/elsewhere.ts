@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { ChangeSet } from '../../src/model.js';
+import type { ChangeSet } from '../../../../../packages/rx-collaboration/src/model.js';
 import { fixtures, type RoleFixture } from '../fixtures.js';
 import { act, exchangeCommit, state } from './api.js';
 

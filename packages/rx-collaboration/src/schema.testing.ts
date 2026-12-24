@@ -7,7 +7,7 @@ import { fitRow, isMissing, namespaceOf, parseSchemaManifest, schemaModel, uniqu
 
 /** 产品的数据模式清单（`rx-admin-template/schema/collaboration-schema.json`）：三端注册清单生成的结果。 */
 const product = JSON.parse(
-  readFileSync(new URL('../../../schema/collaboration-schema.json', import.meta.url), 'utf8')
+  readFileSync(new URL('../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
 ) as { entities: { namespace: string }[] };
 
 /**

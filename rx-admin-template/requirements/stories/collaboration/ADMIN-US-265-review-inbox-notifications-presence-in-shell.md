@@ -40,7 +40,7 @@ capabilities: []
 - **D-25、D-26 改写（2026-12-01）**：通知铃铛进顶栏，是顶栏只留的全局入口之一（[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 第 1 项）；在线成员留在变更请求页的页眉，不进顶栏，也不随窄屏挪进别处（D-26 修订了本故事里在线成员进顶栏的部分）。没有空间与切换器（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)）：切换器上的待我审核数、按空间读取的计数函数、个人空间不渲染铃铛、切换空间时的隔离都随之取消；直接推送取消，没有隐式变更请求，无需审核档一键「合并到主干」产生的变更请求照常列出（D-24 的修订）；主干保护的档名改为无需审核、需要审核、多级审批。AC#1～AC#10 按此原位改写：AC#4 改为没有切换器的反向断言，AC#5 改为变更请求页页眉的在线成员，AC#8 的跨空间隔离改为工作台与本机库页面之间；规则见 [C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 6，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-009](../../epics/ADMIN-EPIC-009.md)。阶段 6 的出口里在线成员一项改为留在变更请求页页眉（D-26），通知铃铛进顶栏。阶段 6 内排在 [ADMIN-US-262](ADMIN-US-262-one-step-submit-request-merge.md)、[ADMIN-US-263](ADMIN-US-263-single-screen-review-merge-checklist.md) 之后：铃铛呈现的审核类通知由这两条故事写入，AC#1、AC#3 要断言它们写下的类别。
 - 承接的旧验收：ADMIN-US-214 AC#1（入口位置与各类通知的呈现；新类别的写入由 ADMIN-US-262、ADMIN-US-263 交付）；ADMIN-US-215 AC#1（入口位置：D-26 之后仍是变更请求页页眉，本故事补上人数与头像、扩大上报范围）。通知只在工作台内可见、能跳到正确的变更请求与字段，在线成员只对工作台成员可见，这两条保证保留；214 AC#2～AC#5 与 215 AC#2～AC#6 不变。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。
-- 现状（通知）：通知是协作页里的一个分区（协作包 `rx-admin-template/packages/collaboration/src/` 下的 `client/notifications-view.ts`，本节其余路径同此前缀；[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md) 之后是侧栏的「通知」一项），离开这一页就看不到未读数。通知行没有类别（`model.ts` 的 `Notice` 只带变更请求、讨论与合并预览三个标识），界面只有两句话：「讨论里有新的意见或提及了你」与「你订阅的 PR 有新动态」。类别列由 [ADMIN-US-233](ADMIN-US-233-permission-change-feedback.md) 的迁移在阶段 3 加上，此后各故事在同一入口里各加自己的类别。
+- 现状（通知）：通知是协作页里的一个分区（协作包 `packages/rx-collaboration/src/` 下的 `client/notifications-view.ts`，本节其余路径同此前缀；[ADMIN-US-237](ADMIN-US-237-space-switcher-routes-restore.md) 之后是侧栏的「通知」一项），离开这一页就看不到未读数。通知行没有类别（`model.ts` 的 `Notice` 只带变更请求、讨论与合并预览三个标识），界面只有两句话：「讨论里有新的意见或提及了你」与「你订阅的 PR 有新动态」。类别列由 [ADMIN-US-233](ADMIN-US-233-permission-change-feedback.md) 的迁移在阶段 3 加上，此后各故事在同一入口里各加自己的类别。
 - 现状（变更请求列表）：`client/pr-view.ts` 的 `list()` 把最近 50 条（`client/controller.ts` 的 `teamWindowSize`）按时间倒序排成一列，没有分组与筛选；哪些在等我审核，要逐条点开看审核记录。
 - 现状（在线成员）：在线成员是协作页页头的一个下拉（`client/chrome.ts` 的 `presence()`；ADMIN-US-237 之后暂放在变更请求页页眉），数据来自私有频道的 Realtime Presence（`client/workspace-feed.ts`）。当前位置只在变更请求页重绘时上报（`client/mount.ts` 调 `trackPresence()`），在实体页上的成员只显示「在线」。
 - 规则来源：待办入口分工、同一事件只进一个入口（按设备判定）、元数据自动刷新与「待我审核」的口径见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则) C07「需要处理与通知」，工作台与主干保护的三档见 C12。通知类别谁产生谁登记，本故事只做入口、筛选与呈现，不新增类别。顶栏布局见[改动清单](../../plans/unified-workbench-tasks.md)的「信息架构」。
@@ -106,7 +106,7 @@ capabilities: []
 - AC#9：按 D-30 只在 React 上验收：两份用例文件都带 `@bilingual`，在上述运行上 `react`、`react-en` 两个项目通过；词条门禁 `messages.spec.ts` 通过；未读数的变化经 `notification-live`（`aria-live="polite"`）读出，在「离线、漏收与冷启动」（运行 47677512428）里断言。
 - AC#10：去向对每个类别、五个预设角色的判定在 `client/notification-bell.spec.ts`。浏览器用例「三类管理通知」（`e2e/shell/review-inbox.spec.ts`，运行 47677512428）：另一名管理员改主干保护、丁的邀请被拒绝、用量越过配额的 80%，丁各收到一条、点开分别进入 `/protection`、`/invitations`、`/usage` 并逐条标为已读；编辑者戊只收到主干保护变更，点开在面板里展开调整人、原档与新档，地址不变、不出现无权访问页。
 
-复验命令：协作包单测 `pnpm nx test admin-collaboration --parallel=1`；集成用例在 `rx-admin-template/packages/collaboration` 下 `npx vitest run --config vitest.integration.config.mts src/server/read-projections.integration.spec.ts`；浏览器用例 `gh workflow run admin-react-e2e.yml --ref <分支> -f specs="e2e/shell/notification-bell.spec.ts e2e/shell/review-inbox.spec.ts"`。
+复验命令：协作包单测 `pnpm nx test rx-collaboration --parallel=1`；集成用例在 `packages/rx-collaboration` 下 `npx vitest run --config vitest.integration.config.mts src/server/read-projections.integration.spec.ts`；浏览器用例 `gh workflow run admin-react-e2e.yml --ref <分支> -f specs="e2e/shell/notification-bell.spec.ts e2e/shell/review-inbox.spec.ts"`。
 
 ## 交付阶段
 
@@ -117,7 +117,7 @@ capabilities: []
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `apps/`、`supabase/`、`deploy/` 开头的相对产品根 `rx-admin-template/`。服务端代码里变更请求仍叫 pr，合并预览叫 candidate，分支叫 task。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `apps/`、`supabase/`、`deploy/` 开头的相对产品根 `rx-admin-template/`。服务端代码里变更请求仍叫 pr，合并预览叫 candidate，分支叫 task。
 
 **铃铛**
 
@@ -181,28 +181,28 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/notification-bell.ts`（新增）—— `mountNotifications()`：铃铛、面板、三个筛选、去向与已读；去向按功能权限表判定，无权时展开详情；遗留通知的行内移交与关闭。铃铛与读屏区域常驻、随内核与控制器的每次发布就地更新，按下与松开之间的发布不吞掉点开铃铛的点击（`client/notification-bell.spec.ts` 的「内核与控制器的发布不重建铃铛……」）；面板仍随每次发布重建
-- `rx-admin-template/packages/collaboration/src/client/presence-menu.ts`（新增）—— `mountPresence()`：变更请求页页眉的在线成员（人数、头像与名单）
-- `rx-admin-template/packages/collaboration/src/client/presence-menu.spec.ts`（新增）—— 头像至多 5 个与「+N」、名单排序
-- `rx-admin-template/packages/collaboration/src/client/notifications-view.ts` —— 整页视图删除；各故事的类别文案、去向与 ADMIN-US-254 的遗留通知行内动作并入按类别登记的行渲染
-- `rx-admin-template/packages/collaboration/src/client/chrome.ts` —— `presence()`、`onlineMembers()`、`location()` 移出
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— `list()` 分三组；按地址上的讨论标识定位
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— `openNotice()` 与页面内的位置上报移除
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 未读筛选与待我审核的读取；位置上报交给内核
+- `packages/rx-collaboration/src/client/notification-bell.ts`（新增）—— `mountNotifications()`：铃铛、面板、三个筛选、去向与已读；去向按功能权限表判定，无权时展开详情；遗留通知的行内移交与关闭。铃铛与读屏区域常驻、随内核与控制器的每次发布就地更新，按下与松开之间的发布不吞掉点开铃铛的点击（`client/notification-bell.spec.ts` 的「内核与控制器的发布不重建铃铛……」）；面板仍随每次发布重建
+- `packages/rx-collaboration/src/client/presence-menu.ts`（新增）—— `mountPresence()`：变更请求页页眉的在线成员（人数、头像与名单）
+- `packages/rx-collaboration/src/client/presence-menu.spec.ts`（新增）—— 头像至多 5 个与「+N」、名单排序
+- `packages/rx-collaboration/src/client/notifications-view.ts` —— 整页视图删除；各故事的类别文案、去向与 ADMIN-US-254 的遗留通知行内动作并入按类别登记的行渲染
+- `packages/rx-collaboration/src/client/chrome.ts` —— `presence()`、`onlineMembers()`、`location()` 移出
+- `packages/rx-collaboration/src/client/pr-view.ts` —— `list()` 分三组；按地址上的讨论标识定位
+- `packages/rx-collaboration/src/client/mount.ts` —— `openNotice()` 与页面内的位置上报移除
+- `packages/rx-collaboration/src/client/controller.ts` —— 未读筛选与待我审核的读取；位置上报交给内核
 - ADMIN-US-237 的工作台路由清单 —— 去掉通知一项（切换器上的待我审核数随 D-25 不做）
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（由 ADMIN-US-227 新增）—— 状态快照增加工作台的待我审核数；按路由与分支上报位置
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 按已读状态读取通知；调用待我审核的读取函数；按作者分页读取变更请求
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 铃铛、筛选、分组与在线成员的中英文词条
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（由 ADMIN-US-227 新增）—— 状态快照增加工作台的待我审核数；按路由与分支上报位置
+- `packages/rx-collaboration/src/reader.ts` —— 按已读状态读取通知；调用待我审核的读取函数；按作者分页读取变更请求
+- `packages/rx-collaboration/src/messages.ts` —— 铃铛、筛选、分组与在线成员的中英文词条
 - `rx-admin-template/supabase/migrations/`（新增一条迁移）—— 待我审核的读取函数及其授权，变更请求表的状态索引
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
 - `rx-admin-template/apps/react/src/app/shell/`、`rx-admin-template/apps/angular/src/app/shell/`、`rx-admin-template/apps/vue/src/app/shell/` —— 各新增通知铃铛的薄宿主及其单测（新增）
 - `rx-admin-template/apps/react/src/app/app.tsx`、`rx-admin-template/apps/angular/src/app/app.ts`、`rx-admin-template/apps/vue/src/app/app-layout.vue` —— 铃铛宿主挂到 `headerEnd`
 - `rx-admin-template/apps/react/src/app/router.tsx`、`rx-admin-template/apps/angular/src/app/app.routes.ts`、`rx-admin-template/apps/vue/src/app/router.ts` —— 旧通知地址重定向到变更请求页
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— 先写红测试：待我审核读取函数与引擎裁决的对照矩阵；非成员与只读成员的负例
-- `rx-admin-template/packages/collaboration/src/client/notifications-view.spec.ts`、`rx-admin-template/packages/collaboration/src/client/chrome.spec.ts` —— 用例随组件搬迁；类别登记表的完备性测试；每个类别的去向对五个预设角色的判定
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— Broadcast 一条的断言改到顶栏铃铛，Presence 一条改读页眉的人数与头像
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增）—— 三端同一份铃铛、分组与在线成员用例
-- `rx-admin-template/packages/collaboration/README.md` —— 铃铛与在线成员的 testid 契约
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— 先写红测试：待我审核读取函数与引擎裁决的对照矩阵；非成员与只读成员的负例
+- `packages/rx-collaboration/src/client/notifications-view.spec.ts`、`packages/rx-collaboration/src/client/chrome.spec.ts` —— 用例随组件搬迁；类别登记表的完备性测试；每个类别的去向对五个预设角色的判定
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— Broadcast 一条的断言改到顶栏铃铛，Presence 一条改读页眉的人数与头像
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增）—— 三端同一份铃铛、分组与在线成员用例
+- `packages/rx-collaboration/README.md` —— 铃铛与在线成员的 testid 契约
 
 ## References
 

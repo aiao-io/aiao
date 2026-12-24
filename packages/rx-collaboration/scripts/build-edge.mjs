@@ -14,7 +14,10 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const entry = path.join(here, '../src/server/edge.ts');
-export const edgeBundle = path.join(here, '../../../supabase/functions/admin-collaboration/dist/collaboration.js');
+export const edgeBundle = path.join(
+  here,
+  '../../../rx-admin-template/supabase/functions/admin-collaboration/dist/collaboration.js'
+);
 
 await mkdir(path.dirname(edgeBundle), { recursive: true });
 const result = await build({

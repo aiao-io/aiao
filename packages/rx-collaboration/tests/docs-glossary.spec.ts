@@ -4,25 +4,25 @@ import { describe, expect, it } from 'vitest';
 import { retiredTermsZh } from '../src/glossary.js';
 import { roleIds, roleLabel, type RoleId } from '../src/roles.js';
 
-/** 产品根目录（本文件 → tests → collaboration → packages → 产品根）。 */
-const productRoot = fileURLToPath(new URL('../../../', import.meta.url));
+/** 仓库根目录（本文件 → tests → rx-collaboration → packages → 仓库根）。 */
+const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
-/** 文档核对的范围（ADMIN-US-228「实现文件」所列的 README 与开发导航），路径相对产品根。 */
+/** 文档核对的范围（ADMIN-US-228「实现文件」所列的 README 与开发导航），路径相对仓库根。 */
 const documents = [
-  'README.md',
-  'packages/collaboration/README.md',
-  'deploy/README.md',
-  'apps/react/README.md',
-  'apps/angular/README.md',
-  'apps/vue/README.md',
-  'apps/storefront/README.md',
-  'scripts/dev/dashboard.html'
+  'packages/rx-collaboration/README.md',
+  'rx-admin-template/README.md',
+  'rx-admin-template/deploy/README.md',
+  'rx-admin-template/apps/react/README.md',
+  'rx-admin-template/apps/angular/README.md',
+  'rx-admin-template/apps/vue/README.md',
+  'rx-admin-template/apps/storefront/README.md',
+  'rx-admin-template/scripts/dev/dashboard.html'
 ] as const;
 
 /** 开发种子：账号表的角色名与职责说明。 */
-const seedPath = 'scripts/dev/accounts.mjs';
+const seedPath = 'rx-admin-template/scripts/dev/accounts.mjs';
 
-const read = (path: string) => readFileSync(`${productRoot}${path}`, 'utf8');
+const read = (path: string) => readFileSync(`${workspaceRoot}${path}`, 'utf8');
 
 /** 行首的围栏（三个以上反引号或波浪号，允许缩进，列表里的代码块也算）。 */
 const fence = /^\s*(`{3,}|~{3,})/;

@@ -1,7 +1,7 @@
 import { test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { collaborationEnglish } from '../../src/messages.js';
+import { collaborationEnglish } from '../../../../../packages/rx-collaboration/src/messages.js';
 
 /**
  * 三端全栈用例的双语运行（各故事 AC 里的「界面语言中文与英文各一遍」）：中文项目（`react`、`angular`、`vue`）跑全部用例，
@@ -9,11 +9,10 @@ import { collaborationEnglish } from '../../src/messages.js';
  * 写中文原文并经 {@link t} 取当前项目语言的文案：协作界面的词条取协作包的英文目录，外壳、页面与实体的显示名取应用的中英文
  * 目录（三端目录内容相同，取 React 的），列表与表单的固定文案取 rx-model 的目录。testid 与用户录入的内容不经翻译。
  *
- * 应用与 rx-model 的目录在运行时按路径读源文件解析：用例目录归属协作包，静态导入应用的源码会在项目图里形成
- * 「应用 → 协作包 → 应用」的环。目录都是「键: '文案'」的对象字面量，解析不到某条时 {@link t} 直接报错，不会静默落空。
+ * 应用与 rx-model 的目录在运行时按路径读源文件解析，不静态导入应用的源码。目录都是「键: '文案'」的对象字面量，解析不到某条时 {@link t} 直接报错，不会静默落空。
  */
 
-/** 用例在英文项目里也跑一遍（三端比对按语言分组，见 `scripts/framework-parity.mjs`）。 */
+/** 用例在英文项目里也跑一遍（三端比对按语言分组，见协作包的 `scripts/framework-parity.mjs`）。 */
 export const bilingual = { tag: '@bilingual' } as const;
 
 /** 当前 Playwright 项目的界面语言。 */
@@ -22,7 +21,7 @@ export function uiLanguage(): 'zh' | 'en' {
 }
 
 /**
- * 仓库里的源文件，路径相对仓库根（本文件往上：support → e2e → collaboration → packages → 产品根 → 仓库根）：应用的目录在产品根下，
+ * 仓库里的源文件，路径相对仓库根（本文件往上：support → e2e → fullstack-e2e → apps → 产品根 → 仓库根）：应用的目录在产品根下，
  * rx-model 的目录在仓库根的 `packages/` 下。
  */
 const source = (path: string) =>

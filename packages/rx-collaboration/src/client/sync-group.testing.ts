@@ -1,6 +1,6 @@
 /**
  * 顶栏同步组的 testid 契约用例（ADMIN-US-227 AC#6，D-26 改写为单按钮）：内置同步组与三端替换示例跑同一份，六组断言——
- * 标识与属性、判定顺序、停用标记与原因、轮次、紧凑形态、键盘可达。只给测试用，经 `@rx-admin-template/collaboration/testing`
+ * 标识与属性、判定顺序、停用标记与原因、轮次、紧凑形态、键盘可达。只给测试用，经 `@aiao/rx-collaboration/testing`
  * 导出；不进词条门禁的扫描范围。
  *
  * 被测的同步组只经内核取状态与命令：契约在缺省接口前缀上装一个可操纵的内核替身（{@link installSyncGroupFixture}），

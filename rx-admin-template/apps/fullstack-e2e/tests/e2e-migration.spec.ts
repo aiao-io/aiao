@@ -9,14 +9,14 @@ import { caseMigrations, testIdMigrations } from '../e2e/migration-map.js';
  * 标为下线的标识在三端源码与用例里都找不到，保留、改名与接替用的标识都还在。
  */
 
-/** 协作包根目录（本文件 → tests → collaboration）。 */
-const packageRoot = fileURLToPath(new URL('../', import.meta.url));
-/** 仓库根目录（协作包 → packages → 产品根 → 仓库根）。 */
+/** 全栈用例项目的根目录（本文件 → tests → fullstack-e2e）。 */
+const projectRoot = fileURLToPath(new URL('../', import.meta.url));
+/** 仓库根目录（fullstack-e2e → apps → 产品根 → 仓库根）。 */
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
 /** 三端界面的源码：协作包的原生 DOM、三端应用、三端的实体列表组件（实体页上方的标识由它渲染）。 */
 const sourceRoots = [
-  'rx-admin-template/packages/collaboration/src',
+  'packages/rx-collaboration/src',
   'rx-admin-template/apps/react/src',
   'rx-admin-template/apps/angular/src',
   'rx-admin-template/apps/vue/src',
@@ -42,9 +42,9 @@ const isSource = (path: string) =>
 const sources = sourceRoots
   .flatMap(root => files(join(repoRoot, root), isSource))
   .map(path => readFileSync(path, 'utf8'));
-const e2eDir = join(packageRoot, 'e2e');
+const e2eDir = join(projectRoot, 'e2e');
 const e2eFiles = files(e2eDir, path => path.endsWith('.ts') && !path.endsWith('migration-map.ts'));
-const e2eTexts = e2eFiles.map(path => ({ path: relative(packageRoot, path), text: readFileSync(path, 'utf8') }));
+const e2eTexts = e2eFiles.map(path => ({ path: relative(projectRoot, path), text: readFileSync(path, 'utf8') }));
 
 /** 一个文件里的用例标题（`test('…'` 的第一个参数，单引号字符串）。 */
 function titlesOf(text: string): string[] {
@@ -70,7 +70,7 @@ describe('用例迁移清单（ADMIN-US-228 AC#3）', () => {
         .map(item => (item.fate === 'keep' ? item.title : ''))
         .sort();
       // 整个文件随下线删去（如 D-28 的 date-import.spec.ts）：清单里它的用例都不能是保留
-      const path = join(packageRoot, file);
+      const path = join(projectRoot, file);
       const titles = existsSync(path) ? titlesOf(readFileSync(path, 'utf8')).sort() : [];
       expect(titles, file).toEqual(kept);
     }

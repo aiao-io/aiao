@@ -32,7 +32,7 @@ import { startTestDatabase, type TestDatabase } from './test-database.testing.js
  *
  * 阶段 E2 删掉的兼容读取对象（{@link retiredReadPaths}）：金样里只删它们的条目，其余逐字节不变。
  *
- * 重录：`ADMIN_CAPTURE_GOLDEN=1 pnpm nx run admin-collaboration:test-integration -- src/server/view-contract.integration.spec.ts`，只在
+ * 重录：`ADMIN_CAPTURE_GOLDEN=1 pnpm nx run rx-collaboration:test-integration -- src/server/view-contract.integration.spec.ts`，只在
  * 阶段 C 之前的存储上允许。
  */
 const goldenFile = new URL('./view-contract.golden.json', import.meta.url);

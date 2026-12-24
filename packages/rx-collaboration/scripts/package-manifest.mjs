@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 /** 仓库里的一个 package.json，路径相对仓库根。 */
-const manifestOf = file => JSON.parse(readFileSync(new URL(`../../../../${file}`, import.meta.url), 'utf8'));
+const manifestOf = file => JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8'));
 /** 只给仓库内的测试用、不随包交付的入口。 */
 const internalEntries = ['./testing'];
 /** 由使用方提供的依赖：各装一份会得到两套实体登记、两个会话客户端或两份 RxJS。`@aiao/*` 全部属于这一类。 */

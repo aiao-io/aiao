@@ -78,9 +78,9 @@ capabilities: [rx:US-306, rx:US-319]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，`e2e/shell/needs-attention.spec.ts` 在 GitHub Actions「Admin React e2e」运行 47708667607 上通过（AC#8 的用例带 `@bilingual`，`react` 与 `react-en` 各一遍）；停在待评审是因为硬依赖 ADMIN-US-229、ADMIN-US-230、ADMIN-US-231 尚未 Done）。路径相对协作包 `rx-admin-template/packages/collaboration/`：
+验收证据（全部 AC 通过；按 D-30 浏览器层只在 React 上验收，`e2e/shell/needs-attention.spec.ts` 在 GitHub Actions「Admin React e2e」运行 47708667607 上通过（AC#8 的用例带 `@bilingual`，`react` 与 `react-en` 各一遍）；停在待评审是因为硬依赖 ADMIN-US-229、ADMIN-US-230、ADMIN-US-231 尚未 Done）。路径相对协作包 `packages/rx-collaboration/`：
 
-- 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/needs-attention.spec.ts e2e/shell/review-checklist.spec.ts"`（本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react`）；单测 `pnpm nx test admin-collaboration`（`src/client/controller.spec.ts`「待确认记录按分支（ADMIN-US-232）」一组、`src/client/attention.spec.ts`、`src/client/attention-card.spec.ts`、`src/client/pending-requests.spec.ts`、`src/client/sync-workbench.spec.ts`、`src/client/my-changes.spec.ts`、`src/client/api.spec.ts`）。
+- 复验入口：`gh workflow run admin-react-e2e.yml -f specs="e2e/shell/needs-attention.spec.ts e2e/shell/review-checklist.spec.ts"`（本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react`）；单测 `pnpm nx test rx-collaboration`（`src/client/controller.spec.ts`「待确认记录按分支（ADMIN-US-232）」一组、`src/client/attention.spec.ts`、`src/client/attention-card.spec.ts`、`src/client/pending-requests.spec.ts`、`src/client/sync-workbench.spec.ts`、`src/client/my-changes.spec.ts`、`src/client/api.spec.ts`）。
 - AC#1 ✅：`e2e/shell/needs-attention.spec.ts` 的「推送时云端这条分支在另一台设备上已有新版本：推送与绕过界面的上传都被拒、云端分支头不变……（AC#1）」（`diverged` 拒绝、↑2 不变；侧栏 `sync-attention-count` 为 1；条目写分支名、云端新版本的作者与时间，动作依次是 `fork`、`discard-follow`；同步按钮按「此分支已分叉」停用并给出 `sync-attention-link`，派发点击不发请求；保存照常，换一条分支推送照常）。
 - AC#2 ✅：「另存为新分支：确认框写明上传的项数与谁能看到；回执丢失期间原分支的推送与再次另存不因结果不确定停用……（AC#2）」（D-29：读屏里没有「先确认结果」；重试按原幂等键落地，云端只多一条没有变更请求的新分支，原变更请求仍指向原分支，原分支在本机跟上云端，两条条目消失，结果提示写明新分支名与下一步）。另存发出之后、结果确认之前又保存的修改随新分支走、在新分支上算未推送，由 `src/client/controller.spec.ts` 的「另存发出之后、确认之前又存的修改随新分支走，一项都不丢」验证；确认之前已打开过新分支、落地中途断网、落地最后一刻别的标签页又存了的三种，同样一项不留在原分支上，由同文件的「确认之前已从分支菜单打开过新分支」「新分支已建好、原分支跟上云端时断网」「新分支已建好、原分支还没跟上时又存了修改」与 `src/client/team-tasks.spec.ts` 的「另存落地可以重做」验证。新分支在此设备上已有自己的修改时不硬接，之后又存的留在原分支、结果提示写明，可以带到另一条新分支（「新分支在此设备上已有自己的修改」）；这时再点「另存为新分支」会先拒绝并指向那条路，不把修改存成带不走的版本（同一条与「另存的回执丢了、新分支上又有了自己的修改时再点」）。服务端已接受、本机落不了地（编辑权被收回）时，这条记录不挡住其余请求的确认、拉取与放弃修改（「服务端已接受的另存在本机落不了地」）。
 - AC#3 ✅：「放弃本机修改并跟上：确认框逐条列出将丢失的 3 条记录与字段的改前→改后……不发任何变更命令（AC#3）」。
@@ -148,25 +148,25 @@ capabilities: [rx:US-306, rx:US-319]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `pending()` / `executeCommand()` / `replayPending()` / `discardPending()` 改为按分支的多条待确认记录；`failure()` 的文案映射；`fork()` 成功后原分支跟上云端；新增「放弃本机修改并跟上」；联网后自动确认结果；拉取与同分支的下一条命令发出前先按原幂等键核对上一条
-- `rx-admin-template/packages/collaboration/src/client/api.ts` —— `send()` 把网络异常归一成稳定错误码
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 从 `fastForward()` 拆出另起分支的路径，去掉工作树干净与已另存的前提；推送前的分叉预检
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 待确认记录与落盘条目的存取（按 用户 × 工作台）；按命令类型声明不落盘的登记位
-- `rx-admin-template/packages/collaboration/src/client/attention.ts`（ADMIN-US-227 新增）—— 在最小形状上扩展动作、技术详情与对应事件（D-29 起条目不再有「是否拦命令」）；派生来源接口、类型表与条目卡片的原生 DOM
-- `rx-admin-template/packages/collaboration/src/client/sync-group.ts`（ADMIN-US-227 新增）—— 状态标识加入「会话已过期」与优先级表、读屏描述；分叉时同步按钮停用并给出前往需要处理的入口；「重新登录」
-- `rx-admin-template/packages/collaboration/src/client/my-changes.ts`（ADMIN-US-231 新增）—— 需要处理区块的挂载点改挂条目卡片
+- `packages/rx-collaboration/src/client/controller.ts` —— `pending()` / `executeCommand()` / `replayPending()` / `discardPending()` 改为按分支的多条待确认记录；`failure()` 的文案映射；`fork()` 成功后原分支跟上云端；新增「放弃本机修改并跟上」；联网后自动确认结果；拉取与同分支的下一条命令发出前先按原幂等键核对上一条
+- `packages/rx-collaboration/src/client/api.ts` —— `send()` 把网络异常归一成稳定错误码
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 从 `fastForward()` 拆出另起分支的路径，去掉工作树干净与已另存的前提；推送前的分叉预检
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 待确认记录与落盘条目的存取（按 用户 × 工作台）；按命令类型声明不落盘的登记位
+- `packages/rx-collaboration/src/client/attention.ts`（ADMIN-US-227 新增）—— 在最小形状上扩展动作、技术详情与对应事件（D-29 起条目不再有「是否拦命令」）；派生来源接口、类型表与条目卡片的原生 DOM
+- `packages/rx-collaboration/src/client/sync-group.ts`（ADMIN-US-227 新增）—— 状态标识加入「会话已过期」与优先级表、读屏描述；分叉时同步按钮停用并给出前往需要处理的入口；「重新登录」
+- `packages/rx-collaboration/src/client/my-changes.ts`（ADMIN-US-231 新增）—— 需要处理区块的挂载点改挂条目卡片
 - 三端侧栏的「我的修改」入口宿主（ADMIN-US-231 新增，`apps/*/src/app/shell/`）—— 入口上加需要处理数 `sync-attention-count`
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 不再使用 `pending-request`（D-29），新增 `diverged`
-- `rx-admin-template/packages/collaboration/src/client/task-view.ts` —— 「另存为新任务…」按钮与对话框下线，入口迁到分叉条目
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— 全局 `pendingView()` 下线，改由「我的修改」页的条目呈现
-- `rx-admin-template/packages/collaboration/src/client/elements.ts` —— `button()` 的停用原因（`aria-disabled`）
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— 云端入口按在线状态停用并写原因
-- `rx-admin-template/packages/collaboration/src/client/admin-view.ts` —— 同上
-- `rx-admin-template/packages/collaboration/src/client/workspace-view.ts` —— 同上
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 新词条
-- `rx-admin-template/packages/collaboration/src/client/controller.spec.ts` —— 待确认记录的隔离、保留、过期、联网后自动确认，以及拉取与同分支下一条命令发出前的核对；声明为不落盘的命令类型不写记录，待确认记录不含 `tokenHash` 字段
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.spec.ts` —— 另存与放弃并跟上
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 现有「跨设备分叉另存后可恢复原任务远端」用例迁到条目上的入口，补放弃并跟上、结果不确定、会话与离线
+- `packages/rx-collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 不再使用 `pending-request`（D-29），新增 `diverged`
+- `packages/rx-collaboration/src/client/task-view.ts` —— 「另存为新任务…」按钮与对话框下线，入口迁到分叉条目
+- `packages/rx-collaboration/src/client/mount.ts` —— 全局 `pendingView()` 下线，改由「我的修改」页的条目呈现
+- `packages/rx-collaboration/src/client/elements.ts` —— `button()` 的停用原因（`aria-disabled`）
+- `packages/rx-collaboration/src/client/pr-view.ts` —— 云端入口按在线状态停用并写原因
+- `packages/rx-collaboration/src/client/admin-view.ts` —— 同上
+- `packages/rx-collaboration/src/client/workspace-view.ts` —— 同上
+- `packages/rx-collaboration/src/messages.ts` —— 新词条
+- `packages/rx-collaboration/src/client/controller.spec.ts` —— 待确认记录的隔离、保留、过期、联网后自动确认，以及拉取与同分支下一条命令发出前的核对；声明为不落盘的命令类型不写记录，待确认记录不含 `tokenHash` 字段
+- `packages/rx-collaboration/src/client/team-tasks.spec.ts` —— 另存与放弃并跟上
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 现有「跨设备分叉另存后可恢复原任务远端」用例迁到条目上的入口，补放弃并跟上、结果不确定、会话与离线
 
 ## References
 

@@ -1,7 +1,7 @@
 import { computeCommitExchangeRecordFingerprint } from '@aiao/rx-plugin-working-tree/exchange';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { diffRecords } from '../src/changes.js';
+import { diffRecords } from '../../../../packages/rx-collaboration/src/changes.js';
 import { fixtures } from './fixtures.js';
 import { bearerFetch, isMemberCommand, memberCall } from './support/members.js';
 import { isTeamCommand, teamCall, tokenCaller } from './support/team-commands.js';

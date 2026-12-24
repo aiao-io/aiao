@@ -5,13 +5,16 @@
  */
 import { getEntityMetadata, type EntityType } from '@aiao/rx';
 import { firstValueFrom } from 'rxjs';
-import { checkRecords } from '../../../src/checks.js';
-import { readLocalRecords } from '../../../src/client/local-records.testing.js';
-import type { TeamDatabase } from '../../../src/client/team-database.js';
-import { assetEntities, manifestOf } from '../../../src/client/team-entities.testing.js';
-import type { Records, Resolution } from '../../../src/model.js';
-import { mergeRecords } from '../../../src/records.js';
-import { systemFieldOf } from '../../../src/schema.js';
+import { checkRecords } from '../../../../../../packages/rx-collaboration/src/checks.js';
+import { readLocalRecords } from '../../../../../../packages/rx-collaboration/src/client/local-records.testing.js';
+import type { TeamDatabase } from '../../../../../../packages/rx-collaboration/src/client/team-database.js';
+import {
+  assetEntities,
+  manifestOf
+} from '../../../../../../packages/rx-collaboration/src/client/team-entities.testing.js';
+import type { Records, Resolution } from '../../../../../../packages/rx-collaboration/src/model.js';
+import { mergeRecords } from '../../../../../../packages/rx-collaboration/src/records.js';
+import { systemFieldOf } from '../../../../../../packages/rx-collaboration/src/schema.js';
 import { credentials, exchangeRecord, openSpace } from './space.js';
 
 /** 与空间库同一套资产实体生成的数据模式清单（与产品清单 `collaboration-schema.json` 相同，协作包的一致性用例核对）。 */

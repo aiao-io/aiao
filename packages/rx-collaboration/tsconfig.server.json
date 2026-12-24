@@ -31,25 +31,25 @@
   ],
   "references": [
     {
-      "path": "../../../packages/rx-plugin-working-tree/tsconfig.lib.json"
+      "path": "../rx-plugin-working-tree/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx/tsconfig.lib.json"
+      "path": "../rx/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/supabase-jwt/tsconfig.lib.json"
+      "path": "../supabase-jwt/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/error-reporting/tsconfig.lib.json"
+      "path": "../error-reporting/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/supabase-dev/tsconfig.lib.json"
+      "path": "../supabase-dev/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/supabase-sql/tsconfig.lib.json"
+      "path": "../supabase-sql/tsconfig.lib.json"
     },
     {
-      "path": "../../../packages/rx-plugin-team/tsconfig.lib.json"
+      "path": "../rx-plugin-team/tsconfig.lib.json"
     }
   ]
 }

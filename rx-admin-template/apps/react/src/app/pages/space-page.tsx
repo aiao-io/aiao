@@ -1,14 +1,14 @@
 import type { AiaoRx } from '@aiao/rx';
-import { useI18n } from '@aiao/rx-i18n-react';
-import { AiaoRxProvider } from '@aiao/rx-react';
 import {
   bindWorkbenchRecordSource,
   defaultSyncWorkbench,
   mountCollaboration,
   SpaceRouteBridge,
   type WorkbenchEntityVisibility
-} from '@rx-admin-template/collaboration';
-import { authSession, canLeaveSpace, spaceRouteOf } from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration';
+import { authSession, canLeaveSpace, spaceRouteOf } from '@aiao/rx-collaboration/auth';
+import { useI18n } from '@aiao/rx-i18n-react';
+import { AiaoRxProvider } from '@aiao/rx-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Outlet, useBlocker, useLocation, useNavigate } from 'react-router-dom';
 import { appConfig } from '../app-config';

@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { deliveredSpaceRoutes, encodeSpaceId, workbenchHome } from '../../src/client/space-directory.js';
+import {
+  deliveredSpaceRoutes,
+  encodeSpaceId,
+  workbenchHome
+} from '../../../../../packages/rx-collaboration/src/client/space-directory.js';
 import { roleFixture } from '../fixtures.js';
 import {
   accountMenu,

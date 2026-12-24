@@ -421,7 +421,7 @@ const probes: Readonly<Record<string, Probe>> = {
 
 /**
  * 分支管理的四行（ADMIN-US-253，C08：管理自己的分支需要 edit，「是不是所有者」是对象级条件）：随分支页登记进功能权限表，入口是分支页行内的
- * `branch-row-*`，绕过界面的负例在 `e2e/shell/role-bypass.spec.ts` 的探针表里。
+ * `branch-row-*`，绕过界面的负例在 `rx-admin-template/apps/fullstack-e2e/e2e/shell/role-bypass.spec.ts` 的探针表里。
  */
 const branchStateKeys = ['rename-branch', 'archive-branch', 'restore-branch', 'delete-branch'] as const;
 

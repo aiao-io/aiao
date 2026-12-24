@@ -31,7 +31,7 @@ export const stackFile = path.join(stateRoot, 'stack.json');
 /** compose 项目名：容器、网络与卷都以它为前缀。 */
 export const composeProject = 'admin-template-local';
 /** 协作包与 Edge Function 目录。 */
-export const collaborationRoot = path.join(productRoot, 'packages', 'collaboration');
+export const collaborationRoot = path.join(workspaceRoot, 'packages', 'rx-collaboration');
 export const functionSource = path.join(productRoot, 'supabase', 'functions', 'admin-collaboration');
 export const schemaFile = path.join(productRoot, 'schema', 'collaboration-schema.json');
 export const migrationsRoot = path.join(productRoot, 'supabase', 'migrations');

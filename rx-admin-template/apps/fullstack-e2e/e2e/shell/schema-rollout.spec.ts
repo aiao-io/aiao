@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { diffRecords } from '../../src/changes.js';
-import { testPointsKey } from '../../src/client/test-points.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
+import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { registerSchema, roleFixture } from '../fixtures.js';
 import {
   accountContext,

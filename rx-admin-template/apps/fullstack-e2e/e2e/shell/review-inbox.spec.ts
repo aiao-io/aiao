@@ -1,9 +1,9 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../src/changes.js';
-import { encodeSpaceId } from '../../src/client/space-directory.js';
-import type { DataRow, Records, Stage } from '../../src/model.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
+import { encodeSpaceId } from '../../../../../packages/rx-collaboration/src/client/space-directory.js';
+import type { DataRow, Records, Stage } from '../../../../../packages/rx-collaboration/src/model.js';
 import { roleFixture, setQuota, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,

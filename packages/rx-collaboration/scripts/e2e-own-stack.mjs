@@ -10,7 +10,7 @@
 // 真实的空 Supabase 项目本来就有这些。安装由 scripts/browser-server.mjs 在启动时按安装清单执行（ADMIN-US-281）：平台的日志同步 SQL
 // （docker/sql 的 01、02、04 与生产权限脚本，同一个事务）在前，产品迁移在后，装完做安装集核对。跑完再做一次安装集核对，最后整栈 down -v。
 //
-// 三端全栈用例入口（ADMIN-US-225）：外壳用例（e2e/shell/）与协作用例三端各跑一遍，跑完按 JSON 报告比对三端的用例文件、
+// 三端全栈用例入口（ADMIN-US-225）：外壳用例（rx-admin-template/apps/fullstack-e2e/e2e/shell/）与协作用例三端各跑一遍，跑完按 JSON 报告比对三端的用例文件、
 // 标题与结果（scripts/framework-parity.mjs），某端缺用例、独有用例、按端跳过或结果不一致都算失败。
 //
 // 用法：pnpm nx run rx-admin-template-fullstack-e2e:e2e [-- <playwright 参数>]；
@@ -27,7 +27,10 @@ import { isolatedStackNames } from './isolated-stack.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packageDir = path.resolve(here, '..');
-const dockerDir = path.resolve(packageDir, '../../../docker');
+const workspace = path.resolve(packageDir, '../..');
+const dockerDir = path.join(workspace, 'docker');
+/** 用例与 playwright.config.ts 在三端全栈用例项目里，不在本包。 */
+const e2eDir = path.join(workspace, 'rx-admin-template/apps/fullstack-e2e');
 const args = process.argv.slice(2);
 
 // 每次运行一个新标识：compose 项目、容器名与状态文件都由它派生；browser-server.mjs 按同一个标识找栈
@@ -102,7 +105,7 @@ const result = await runIsolatedStack({
     {
       name: 'playwright',
       run: () =>
-        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], { cwd: packageDir })
+        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], { cwd: e2eDir })
     },
     {
       name: 'framework-parity',

@@ -1,15 +1,15 @@
 import { AiaoRx, SyncType } from '@aiao/rx';
-import type { I18n } from '@aiao/rx-i18n';
-import { I18nProvider } from '@aiao/rx-i18n-react';
-import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
-import { useAiaoRx } from '@aiao/rx-react';
 import {
   spaceAccessOf,
   type CollaborationOptions,
   type mountCollaboration,
   type TeamDatabaseFactory
-} from '@rx-admin-template/collaboration';
-import { collaborationEnglish } from '@rx-admin-template/collaboration/messages';
+} from '@aiao/rx-collaboration';
+import { collaborationEnglish } from '@aiao/rx-collaboration/messages';
+import type { I18n } from '@aiao/rx-i18n';
+import { I18nProvider } from '@aiao/rx-i18n-react';
+import { aiaoRxPluginSearch } from '@aiao/rx-plugin-search';
+import { useAiaoRx } from '@aiao/rx-react';
 import { act, cleanup, render } from '@testing-library/react';
 import { StrictMode, type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -43,7 +43,7 @@ const mocks = vi.hoisted(() => ({
   createTeamDatabase: vi.fn<TeamDatabaseFactory>()
 }));
 
-vi.mock('@rx-admin-template/collaboration', async importOriginal => {
+vi.mock('@aiao/rx-collaboration', async importOriginal => {
   // 与生产一样，`defaultSyncWorkbench()` 每次交出同一个内核对象：订阅它的 hook 才不会因为内核引用变化而重订
   const kernel = {
     get spaceDatabase() {
@@ -65,7 +65,7 @@ vi.mock('@rx-admin-template/collaboration', async importOriginal => {
     }
   };
   return {
-    ...(await importOriginal<typeof import('@rx-admin-template/collaboration')>()),
+    ...(await importOriginal<typeof import('@aiao/rx-collaboration')>()),
     mountCollaboration: mocks.mount,
     defaultSyncWorkbench: () => kernel
   };

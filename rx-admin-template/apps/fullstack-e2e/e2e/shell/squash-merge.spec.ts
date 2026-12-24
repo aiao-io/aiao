@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { Audit, ChangeSet } from '../../src/model.js';
+import type { Audit, ChangeSet } from '../../../../../packages/rx-collaboration/src/model.js';
 import { roleFixture, type RoleFixture } from '../fixtures.js';
 import { auditEntries, entryOf, traceOf, traceRow } from '../support/audit.js';
 import {

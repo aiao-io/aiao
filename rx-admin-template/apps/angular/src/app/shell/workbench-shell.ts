@@ -11,8 +11,8 @@ import {
   type WidgetKey
 } from '@aiao/rx-admin';
 import type { AdminIcon } from '@aiao/rx-admin-angular';
+import { closeRemovedBackupTabs, spaceTabKey } from '@aiao/rx-collaboration/auth';
 import { resolveUiLocale } from '@aiao/rx-i18n';
-import { closeRemovedBackupTabs, spaceTabKey } from '@rx-admin-template/collaboration/auth';
 import { appConfig, type AppConfig } from '../app-config';
 import { createWorkbenchI18n } from '../i18n/workbench-i18n';
 

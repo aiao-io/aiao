@@ -1,11 +1,7 @@
+import { assertSyncGroupContract, installSyncGroupFixture, resetSyncWorkbenches } from '@aiao/rx-collaboration/testing';
 import { provideI18n } from '@aiao/rx-i18n-angular';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
-import {
-  assertSyncGroupContract,
-  installSyncGroupFixture,
-  resetSyncWorkbenches
-} from '@rx-admin-template/collaboration/testing';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';

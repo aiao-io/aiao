@@ -6,7 +6,7 @@ import { demand } from '../model.js';
  * 只读投影 `public.admin_audit_events` 合并两张表，审计分页与最近一窗照常读得到归档的事件。
  * 策略二选一或同时给出，事件满足任一条件即归档：早于 {@link AuditArchivePolicy.afterDays} 天，
  * 或不在本工作区按写入顺序最新的 {@link AuditArchivePolicy.keepLatest} 条之内。
- * 由运维命令行执行（`nx run admin-collaboration:audit-archive`，见 `bootstrap.ts`），命令入口不参与。
+ * 由运维命令行执行（`nx run rx-collaboration:audit-archive`，见 `bootstrap.ts`），命令入口不参与。
  */
 export interface AuditArchivePolicy {
   /** 早于多少天的事件归档；不按时间归档时为 null。 */

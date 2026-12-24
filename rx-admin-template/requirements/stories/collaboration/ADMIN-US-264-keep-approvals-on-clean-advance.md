@@ -29,7 +29,7 @@ capabilities: []
 - **D-25、D-26 改写（2026-12-01）**：直接推送取消，主干保护三档改为无需审核、需要审核、多级审批，主干保护是工作台的属性（[D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)「主干保护与一键合并」）。原文「改为直接推送时随之关闭」读作并改写为「改为无需审核时随之关闭」：无需审核即零个审批阶段，没有批准可保留，开关在这一档下不能开启。开关所在的页面是侧栏「设置」组的「主干保护」（`/protection`，ADMIN-US-243）；「空间开关」读作工作台的开关，判定、记法与安全评审不变。处置见[改动清单](../../plans/unified-workbench-tasks.md)，页面位置按 [D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页) 的信息架构。
 - 交付阶段：阶段 6，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-009](../../epics/ADMIN-EPIC-009.md)。优先级 Low，是计划列出的可裁剪项：整条取消的代价是活跃团队每次别人先合并都要重审。阶段 6 的出口要求批准保留开关默认关闭。
 - 承接的旧验收：ADMIN-US-209 AC#1、AC#3、AC#5，ADMIN-US-211 AC#6，ADMIN-US-212 AC#3 与 AC#11，ADMIN-US-216 AC#3，仅在开关开启时按本故事修订：209 AC#1「仅当前有效候选的批准可计数」与 AC#5「当前候选」把按 AC#2 沿用自上一份预览的批准视同当前候选的批准；211 AC#6 的「重新计算、检查和审核」里「审核」一步在沿用条件成立时不再要求。开关关闭时这七条原样成立。ADMIN-US-216 AC#7 要求规则例外另行修订故事与验收，本故事就是这次修订。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。
-- 现状：批准绑定的是一份具体的合并预览。预览记下来源头、主干头、策略修订与数据模式版本，任一变化即过期（协作包 `rx-admin-template/packages/collaboration/src/` 下 `server/governance.ts` 的 `currentCandidate()`）；一条批准只对它针对的那份预览计数（`approval.ts` 的 `validApproval()` 比对预览标识）。主干每前进一次，哪怕别人合并的是完全无关的记录，所有进行中的变更请求的预览都过期，已有批准全部不再计入，要重新生成预览、重新批准。
+- 现状：批准绑定的是一份具体的合并预览。预览记下来源头、主干头、策略修订与数据模式版本，任一变化即过期（协作包 `packages/rx-collaboration/src/` 下 `server/governance.ts` 的 `currentCandidate()`）；一条批准只对它针对的那份预览计数（`approval.ts` 的 `validApproval()` 比对预览标识）。主干每前进一次，哪怕别人合并的是完全无关的记录，所有进行中的变更请求的预览都过期，已有批准全部不再计入，要重新生成预览、重新批准。
 - 为什么做成开关：默认规则保证批准的内容与合并的内容逐字相同（契约 C04），这是审核的约束力所在。放宽它必须是工作台管理员的显式选择：只作用于这个工作台、留审计、可以随时关回去。开启之后这条保证只在来源一侧成立：被沿用的批准针对的是上一份预览，合并的是新预览，两者在来源要改的内容与冲突选择上逐项相同，主干一侧的内容可以不同。[决策](../../decisions.md#d-14单一数据通道) D-19 把它定为独立故事、独立安全评审、默认关闭。根需求 [epic-017](../../../../requirements/epics/epic-017-pr-only-team-data.md) 写着「平台化不放宽其中任何一条」，这句措辞按 [ADMIN-US-226](ADMIN-US-226-tech-validation-platform-gap-stories.md) 的根需求改写清单修订（引用契约现行版本与下一版规则，注明本开关由工作台管理员显式开启、默认关闭），在本故事交付前完成。
 - 规则来源：[共享契约的下一版规则](../../collaboration-contract.md#下一版规则) C04 修订第 ② 项（沿用的条件、默认关闭、留审计）与 C10「修改保护级别」（开关不适用于策略修订的变化，改为无需审核时随之关闭；C12 把其中的「直接推送」读作无需审核）；接替后已有批准一律不再计入、开关不适用见 C09「接替」；被沿用的批准照样受 C05 修订第 ②、⑤ 项约束（一人只计一个阶段；针对批准人的任何成员命令使其批准失效）。审核聚合的其余规则见 C05，不变。
 
@@ -90,7 +90,7 @@ capabilities: []
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `supabase/`、`deploy/` 开头的相对产品根 `rx-admin-template/`。服务端代码里合并预览叫 candidate，策略修订叫 policy version。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `supabase/`、`deploy/` 开头的相对产品根 `rx-admin-template/`。服务端代码里合并预览叫 candidate，策略修订叫 policy version。
 
 **开关属于审批策略，不是治理行上的独立列**
 
@@ -142,25 +142,25 @@ capabilities: []
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `Policy` 增加开关；合并预览摘要增加批准基准
-- `rx-admin-template/packages/collaboration/src/approval.ts` —— `validApproval()` 改为按批准基准判断是否计入
-- `rx-admin-template/packages/collaboration/src/server/membership.ts` —— `policy` 命令接收开关，零个阶段时拒绝开启
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— `policy` 命令的字段校验
-- `rx-admin-template/packages/collaboration/src/server/governance.ts` —— `makeCandidate()` 生成预览时判定沿用并写下基准；`merge()` 的结果带沿用关系
-- `rx-admin-template/packages/collaboration/src/server/scope.ts` —— `review`、`merge` 读取被审核记录引用的预览的基准
-- `rx-admin-template/packages/collaboration/src/server/pg-workspace.ts` —— 策略行与预览行读写新列
-- `rx-admin-template/packages/collaboration/src/rows.ts` —— `candidateSummaryColumns` 与 `candidateOf()` 带上批准基准
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 工作区行读出开关；`prDetail()` 带上各预览的基准
-- `rx-admin-template/packages/collaboration/src/client/protection-view.ts`（由 ADMIN-US-243 新增）—— 「主干保护」分区里的开关、说明与无需审核档下的停用
-- `rx-admin-template/packages/collaboration/src/merge-conditions.ts`（由 ADMIN-US-263 新增）—— 阶段项带出哪些批准是沿用的
-- `rx-admin-template/packages/collaboration/src/client/pr-view.ts` —— 清单与审核历史标明沿用自哪份预览
-- `rx-admin-template/packages/collaboration/src/client/audit-text.ts`（由 ADMIN-US-259 新增）—— `policy` 带出开关的前后值，`merge` 写明沿用关系
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 开关、说明、确认框与沿用标注的中英文词条
+- `packages/rx-collaboration/src/model.ts` —— `Policy` 增加开关；合并预览摘要增加批准基准
+- `packages/rx-collaboration/src/approval.ts` —— `validApproval()` 改为按批准基准判断是否计入
+- `packages/rx-collaboration/src/server/membership.ts` —— `policy` 命令接收开关，零个阶段时拒绝开启
+- `packages/rx-collaboration/src/server/input.ts` —— `policy` 命令的字段校验
+- `packages/rx-collaboration/src/server/governance.ts` —— `makeCandidate()` 生成预览时判定沿用并写下基准；`merge()` 的结果带沿用关系
+- `packages/rx-collaboration/src/server/scope.ts` —— `review`、`merge` 读取被审核记录引用的预览的基准
+- `packages/rx-collaboration/src/server/pg-workspace.ts` —— 策略行与预览行读写新列
+- `packages/rx-collaboration/src/rows.ts` —— `candidateSummaryColumns` 与 `candidateOf()` 带上批准基准
+- `packages/rx-collaboration/src/reader.ts` —— 工作区行读出开关；`prDetail()` 带上各预览的基准
+- `packages/rx-collaboration/src/client/protection-view.ts`（由 ADMIN-US-243 新增）—— 「主干保护」分区里的开关、说明与无需审核档下的停用
+- `packages/rx-collaboration/src/merge-conditions.ts`（由 ADMIN-US-263 新增）—— 阶段项带出哪些批准是沿用的
+- `packages/rx-collaboration/src/client/pr-view.ts` —— 清单与审核历史标明沿用自哪份预览
+- `packages/rx-collaboration/src/client/audit-text.ts`（由 ADMIN-US-259 新增）—— `policy` 带出开关的前后值，`merge` 写明沿用关系
+- `packages/rx-collaboration/src/messages.ts` —— 开关、说明、确认框与沿用标注的中英文词条
 - `rx-admin-template/supabase/migrations/`（新增一条迁移）—— 策略表的开关列、预览表的批准基准列，`admin_workspaces` 与 `admin_candidates` 投影带出
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 先写红测试：五条判定逐条的正反例、连续沿用、契约回归例、撤权与移交后失效
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 改开关与合并、生成预览并发时按事务先后裁决
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增）—— 三端同一份用例，开关关闭与开启两组
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 先写红测试：五条判定逐条的正反例、连续沿用、契约回归例、撤权与移交后失效
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 改开关与合并、生成预览并发时按事务先后裁决
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增）—— 三端同一份用例，开关关闭与开启两组
 
 ## References
 

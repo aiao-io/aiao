@@ -42,12 +42,12 @@ describe('打包后的 package.json', () => {
   });
 
   it('服务端入口的类型声明引用 pg 的类型：@types/pg 随包带上，版本与仓库根一致', () => {
-    const root = read('../../../../package.json').devDependencies;
+    const root = read('../../../package.json').devDependencies;
     expect(manifest.dependencies['@types/pg']).toBe(root['@types/pg']);
   });
 
   it('声明 rx-model 包根要用的表格库', () => {
-    const model = read('../../../../packages/rx-model/package.json').peerDependencies;
+    const model = read('../../rx-model/package.json').peerDependencies;
     for (const name of ['@visactor/vtable', '@visactor/vtable-editors'])
       expect(manifest.peerDependencies[name], name).toBe(model[name]);
   });
@@ -58,7 +58,9 @@ describe('打包后的 package.json', () => {
 });
 
 describe('包内容核对', () => {
-  const migrations = readdirSync(fileURLToPath(new URL('../../../supabase/migrations', import.meta.url)));
+  const migrations = readdirSync(
+    fileURLToPath(new URL('../../../rx-admin-template/supabase/migrations', import.meta.url))
+  );
   const complete = [
     'package.json',
     'README.md',

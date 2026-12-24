@@ -3,7 +3,7 @@ import type { FullflowOptions } from './e2e/fullflow/support.js';
 
 /**
  * 三端协作 E2E 的两种目标：
- * - 本机拓扑（默认）：`scripts/browser-server.mjs` 托管三端产物（默认 8306～8308）、起命令入口（`ADMIN_E2E_COMMANDS` 选 Node 或 Edge）
+ * - 本机拓扑（默认）：协作包的 `scripts/browser-server.mjs` 托管三端产物（默认 8306～8308）、起命令入口（`ADMIN_E2E_COMMANDS` 选 Node 或 Edge）
  *   并提供夹具（8309），连本机隔离 Supabase 栈；`ADMIN_E2E_PORT_BASE` 另起一组端口、`ADMIN_E2E_OUTPUT_DIR` 另用一个输出目录，
  *   可以与另一次运行并行；
  * - 已部署目标（`ADMIN_E2E_TARGET=deployed`，ADMIN-US-217 AC#5）：三端都打部署出的前端地址（`ADMIN_E2E_WEB_URLS`，按 React、
@@ -13,6 +13,8 @@ import type { FullflowOptions } from './e2e/fullflow/support.js';
  *   需要 `ADMIN_E2E_SMOKE_*`）。带 `@local-fixture` 的用例使用预演数据或专用前端构建，仅在本机拓扑运行。
  * 用例经 `ADMIN_E2E_FIXTURES` 找到夹具服务，这里按目标设好，worker 进程继承。
  */
+/** 测试服务、夹具服务与三端比对的脚本在协作包里（相对本文件所在目录，Playwright 以它为 webServer 的工作目录）。 */
+const scripts = '../../../packages/rx-collaboration/scripts';
 const deployed = process.env['ADMIN_E2E_TARGET'] === 'deployed';
 const frameworks = ['react', 'angular', 'vue'];
 /** 只在已部署目标下运行的用例文件。 */
@@ -51,7 +53,7 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
     process.env['ADMIN_E2E_SAME_ORIGIN'] = local(7);
     return {
       webServer: {
-        command: 'node scripts/browser-server.mjs',
+        command: `node ${scripts}/browser-server.mjs`,
         // 测试服务只打印就绪行（含命令入口的运行模式与地址，见 ADMIN_E2E_COMMANDS）与错误，进测试日志便于核对跑的是哪个入口
         stdout: 'pipe',
         url: local(0),
@@ -103,7 +105,7 @@ function target(): Pick<PlaywrightTestConfig<FullflowOptions>, 'webServer' | 'pr
   process.env['ADMIN_E2E_FIXTURES'] = `http://127.0.0.1:${port}`;
   return {
     webServer: {
-      command: 'node scripts/deployed-fixtures.mjs',
+      command: `node ${scripts}/deployed-fixtures.mjs`,
       stdout: 'pipe',
       url: `http://127.0.0.1:${port}/__ready`,
       reuseExistingServer: false,

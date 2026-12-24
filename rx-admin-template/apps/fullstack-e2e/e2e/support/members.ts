@@ -1,8 +1,13 @@
 import { TeamMembersClient } from '@aiao/rx-plugin-team';
 import type { Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { memberWireError } from '../../src/client/member-errors.js';
-import { memberActions, permissions, type MemberAction, type Permission } from '../../src/model.js';
+import { memberWireError } from '../../../../../packages/rx-collaboration/src/client/member-errors.js';
+import {
+  memberActions,
+  permissions,
+  type MemberAction,
+  type Permission
+} from '../../../../../packages/rx-collaboration/src/model.js';
 import type { StackKeys } from './types.js';
 
 /**

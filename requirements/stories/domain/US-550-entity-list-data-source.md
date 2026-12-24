@@ -40,4 +40,4 @@ tags: [domain, rx-model, entity-list, tri-framework]
 ## 实现文件
 
 - `packages/rx-model/src/entity-list/` 和 `packages/rx-model-{angular,react,vue}/src/entity-list/`
-- `rx-admin-template/packages/collaboration/e2e/shell/orders-management.spec.ts`
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/orders-management.spec.ts`

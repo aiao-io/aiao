@@ -87,7 +87,7 @@ export const NO_COVERAGE_PROJECTS = ['website', 'e2e-parity', 'rx-admin-template
  */
 export const WEIGHTS = {
   'rx-adapter-pglite': 996,
-  'admin-collaboration': 658,
+  'rx-collaboration': 658,
   'rx-adapter-electron': 481,
   'dev-rx-angular': 420,
   'rx-adapter-sqliteai': 125,

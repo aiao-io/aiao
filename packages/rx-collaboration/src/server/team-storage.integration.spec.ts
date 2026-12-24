@@ -63,7 +63,7 @@ const people = [admin, editor, reviewer, merger, viewer, noRead, unverified, out
 
 /** 产品清单里资产与商品两个命名空间（编号 1）：商品的目录触发器要有 CatalogItem。 */
 const product = JSON.parse(
-  readFileSync(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8')
+  readFileSync(new URL('../../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
 ) as { entities: { namespace: string }[] };
 const catalogSchema = parseSchemaManifest({
   schemaVersion: 1,

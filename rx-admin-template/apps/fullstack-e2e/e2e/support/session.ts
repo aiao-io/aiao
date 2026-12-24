@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { testPointsKey } from '../../src/client/test-points.js';
+import { testPointsKey } from '../../../../../packages/rx-collaboration/src/client/test-points.js';
 import { fixtures } from '../fixtures.js';
 import { t } from './i18n.js';
 import { withServerToken } from './members.js';
@@ -72,7 +72,7 @@ export async function chooseLocale(page: Page, locale: 'zh-Hans' | 'en') {
 export function preferencesKey(): string {
   const app = test.info().project.name.replace(/-en$/, '');
   const config = JSON.parse(
-    readFileSync(fileURLToPath(new URL(`../../../../apps/${app}/app.config.json`, import.meta.url)), 'utf8')
+    readFileSync(fileURLToPath(new URL(`../../../${app}/app.config.json`, import.meta.url)), 'utf8')
   ) as { storagePrefix: string };
   return `${config.storagePrefix}.preferences`;
 }

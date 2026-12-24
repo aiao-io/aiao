@@ -5,30 +5,25 @@
     "rx-admin-template-angular",
     "rx-admin-template-vue",
     "rx-admin-template-storefront",
-    "admin-collaboration"
+    "rx-collaboration"
   ],
   "name": "rx-admin-template-fullstack-e2e",
   "projectType": "application",
-  "sourceRoot": "rx-admin-template/packages/collaboration/e2e",
+  "sourceRoot": "rx-admin-template/apps/fullstack-e2e/e2e",
   "tags": ["product:admin-template", "scope:admin-template", "type:e2e"],
   "targets": {
     "e2e": {
       "executor": "nx:run-commands",
       "cache": false,
-      "inputs": [
-        "default",
-        "^production",
-        "{workspaceRoot}/rx-admin-template/packages/collaboration/e2e/**/*",
-        "{workspaceRoot}/docker/**/*"
-      ],
+      "inputs": ["default", "^production", "{workspaceRoot}/docker/**/*"],
       "dependsOn": [
         {
           "target": "build-server",
-          "projects": ["admin-collaboration"]
+          "projects": ["rx-collaboration"]
         },
         {
           "target": "build-edge",
-          "projects": ["admin-collaboration"]
+          "projects": ["rx-collaboration"]
         },
         {
           "target": "build-e2e",
@@ -44,11 +39,11 @@
         }
       ],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/e2e-own-stack.mjs"
       },
       "metadata": {
-        "description": "Three-framework full-stack E2E entry (ADMIN-US-225): shell and collaboration specs in rx-admin-template/packages/collaboration/e2e run against React, Angular and Vue (storefront specs in e2e/storefront run against the storefront app as the storefront / storefront-en projects, ADMIN-US-283/285/286) on a throwaway Supabase stack (never the shared per-checkout stack: its platform demo overrides rx_caller_grants()) that gets no platform reference SQL, test fixtures or demo; browser-server.mjs installs it through the install manifest (ADMIN-US-281): the platform log-sync SQL (docker/sql 01, 02, 04 and the production grants script, one transaction) first, then every product migration, then the install-set check; the three framework results must match (framework-parity.mjs)"
+        "description": "Three-framework full-stack E2E entry (ADMIN-US-225): shell and collaboration specs in rx-admin-template/apps/fullstack-e2e/e2e run against React, Angular and Vue (storefront specs in e2e/storefront run against the storefront app as the storefront / storefront-en projects, ADMIN-US-283/285/286) on a throwaway Supabase stack (never the shared per-checkout stack: its platform demo overrides rx_caller_grants()) that gets no platform reference SQL, test fixtures or demo; browser-server.mjs installs it through the install manifest (ADMIN-US-281): the platform log-sync SQL (docker/sql 01, 02, 04 and the production grants script, one transaction) first, then every product migration, then the install-set check; the three framework results must match (framework-parity.mjs)"
       },
       "configurations": {
         "edge": {
@@ -73,11 +68,11 @@
       "dependsOn": [
         {
           "target": "build-server",
-          "projects": ["admin-collaboration"]
+          "projects": ["rx-collaboration"]
         },
         {
           "target": "build-edge",
-          "projects": ["admin-collaboration"]
+          "projects": ["rx-collaboration"]
         },
         {
           "target": "build-e2e",
@@ -89,11 +84,11 @@
         },
         {
           "target": "build-validation-page",
-          "projects": ["admin-collaboration"]
+          "projects": ["rx-collaboration"]
         }
       ],
       "options": {
-        "cwd": "rx-admin-template/packages/collaboration",
+        "cwd": "packages/rx-collaboration",
         "command": "node scripts/e2e-own-stack.mjs --project=validation",
         "env": {
           "ADMIN_E2E_VALIDATION": "1"
@@ -108,22 +103,74 @@
       "dependsOn": [
         {
           "target": "build-server",
-          "projects": ["admin-collaboration"]
+          "projects": ["rx-collaboration"]
         }
       ],
       "inputs": [
+        "default",
         "^production",
-        "{workspaceRoot}/rx-admin-template/packages/collaboration/e2e/**/*",
-        "{workspaceRoot}/rx-admin-template/packages/collaboration/playwright.config.ts",
-        "{workspaceRoot}/rx-admin-template/packages/collaboration/src/**/*",
+        "{workspaceRoot}/packages/rx-collaboration/src/**/*",
         "{workspaceRoot}/tsconfig.base.json"
       ],
       "options": {
         "cwd": "{workspaceRoot}",
-        "command": "tsc -p rx-admin-template/packages/collaboration/e2e/tsconfig.json --noEmit"
+        "command": "tsc -p rx-admin-template/apps/fullstack-e2e/e2e/tsconfig.json --noEmit"
       },
       "metadata": {
-        "description": "全栈 e2e 的类型检查（playwright 只转译不查类型）：packages/collaboration/e2e 下的用例、夹具与 playwright.config.ts，按 strict 编译不产出；用例导入协作包与 @aiao 各包的产物，先构建 admin-collaboration:build-server"
+        "description": "全栈 e2e 的类型检查（playwright 只转译不查类型）：e2e/ 下的用例、夹具与 playwright.config.ts，按 strict 编译不产出；用例导入协作包与 @aiao 各包的产物，先构建 rx-collaboration:build-server"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "rx-admin-template/apps/fullstack-e2e",
+        "command": "eslint . --max-warnings=0"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": [
+        {
+          "target": "build-server",
+          "projects": ["rx-collaboration"]
+        }
+      ],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/packages/rx-collaboration/src/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/react/src/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/angular/src/**/*",
+        "{workspaceRoot}/rx-admin-template/apps/vue/src/**/*",
+        "{workspaceRoot}/packages/rx-model-react/src/**/*",
+        "{workspaceRoot}/packages/rx-model-angular/src/**/*",
+        "{workspaceRoot}/packages/rx-model-vue/src/**/*"
+      ],
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
+      "options": {
+        "cwd": "rx-admin-template/apps/fullstack-e2e",
+        "command": "vitest run"
+      },
+      "metadata": {
+        "description": "用例支撑层自己的单测（tests/）：命令与请求体的形状、成员与令牌助手、用例与 testid 的迁移清单；不起浏览器，也不要 Docker"
+      }
+    },
+    "e2e-deployed": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "target": "build-server",
+          "projects": ["rx-collaboration"]
+        }
+      ],
+      "options": {
+        "cwd": "rx-admin-template/apps/fullstack-e2e",
+        "command": "playwright test --config playwright.config.ts",
+        "env": {
+          "ADMIN_E2E_TARGET": "deployed"
+        }
       }
     }
   }

@@ -25,8 +25,8 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 - **D-25、D-26 改写（2026-12-01）**：标题改为「实体接入工作台」，本故事是本机工作台库下线（[ADMIN-US-267](ADMIN-US-267-migrate-local-data-into-personal-space.md)）的前提，planning 夹具（项目、里程碑）在这里登记为工作台实体（AC#8）。没有「仅本机」的实体：注册清单就是工作台实体的声明，注册的实体都进工作台；含提交通道不支持的字段类型（JSON、数组、键值、大整数、二进制与加密字段）的实体由启动期校验直接报错，不静默降级为只在本机，扩展字段类型列在[后续需求](../../future-requirements.md)的候选（原「进空间 / 仅本机」二选一的声明与它的 AC 断言原位改写）。一个部署只有一个工作台，部署命令升级的就是它；自助创建取消（ADMIN-US-244 不交付），「清单随函数打包」的说法删去；「空间」读作工作台。依据 [D-25](../../decisions.md#d-25废除空间统一进共享工作台取消直接推送以压缩合并进入主干)、[D-26](../../decisions.md#d-26外壳减负顶栏只留全局入口分支进底部状态栏推送与拉取合成一个按钮修改独立成页)、[C12](../../collaboration-contract.md#c12统一工作台主干写入与压缩合并)，处置见[改动清单](../../plans/unified-workbench-tasks.md)。
 - 交付阶段：阶段 7，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-007](../../epics/ADMIN-EPIC-007.md)。承接的旧验收：[ADMIN-US-101](../domain/ADMIN-US-101-replace-sample-domain.md) AC#1（注册步骤增加接入工作台的启动期校验），以及 ADMIN-US-101 里 planning 夹具只在本机工作台的部分（统一工作台改动清单「已交付故事的接替」）。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。ADMIN-US-267（本机工作台库下线）以本故事、[ADMIN-US-247](ADMIN-US-247-team-space-search-dashboard.md) 与 [ADMIN-US-268](ADMIN-US-268-backup-restore-cloud-reconcile.md) 都已交付为前提（D-25 第 6 项）：planning 这类实体要先进工作台。
 - 现状是两份手工维护的实体清单。三端 `apps/{angular,react,vue}/src/app/entities/workbench-entities.ts` 各导出 `ENTITIES`（本机库注册的全部实体）与 `COLLABORATION_ENTITIES`（工作台副本注册的实体，目前只有资产样例）。planning 夹具（项目、里程碑）只在第一份里。实体漏进第二份没有任何报错：它在本机库里可用，在工作台里不存在，也永远不会随推送离开设备。产品 README「接入一组新业务」把接入协作写成可选的第 7 步。
-- 数据模式清单是 `schema/collaboration-schema.json`（当前编号 `schemaVersion` 为 1），内容是工作台实体的 `describeEntityFields()` 输出。三端各有 `schema-manifest.spec.ts` 断言一致，但仓库里没有生成它的脚本，也没有检查要求「内容变了编号必须提高」。`parseSchemaManifest()`（`packages/collaboration/src/schema.ts`）只接受 string、enum、uuid、number、integer、boolean、date 七种取值类型，bigint、binary、stringArray、numberArray、keyValue、json 会让整份清单被拒；它不看字段的 `encrypted` 标志。这些限制只在服务端解析清单时暴露，应用启动时不检查。
-- 升级只有逐工作区的 `schema` 命令（`packages/collaboration/src/server/schemas.ts`）：调用者须有 manage，编号必须递增，主干全部记录要通过新清单的检查，否则拒绝并返回前 100 条不满足的记录与总数；成功后重建键索引，已有合并预览过期。界面没有入口；部署脚本 `server/bootstrap.ts` 只在可信初始化工作台时登记第一份清单。之后清单一变，工作台就停在已登记的那一份，要靠本故事的部署登记升级。
+- 数据模式清单是 `schema/collaboration-schema.json`（当前编号 `schemaVersion` 为 1），内容是工作台实体的 `describeEntityFields()` 输出。三端各有 `schema-manifest.spec.ts` 断言一致，但仓库里没有生成它的脚本，也没有检查要求「内容变了编号必须提高」。`parseSchemaManifest()`（`packages/rx-collaboration/src/schema.ts`）只接受 string、enum、uuid、number、integer、boolean、date 七种取值类型，bigint、binary、stringArray、numberArray、keyValue、json 会让整份清单被拒；它不看字段的 `encrypted` 标志。这些限制只在服务端解析清单时暴露，应用启动时不检查。
+- 升级只有逐工作区的 `schema` 命令（`packages/rx-collaboration/src/server/schemas.ts`）：调用者须有 manage，编号必须递增，主干全部记录要通过新清单的检查，否则拒绝并返回前 100 条不满足的记录与总数；成功后重建键索引，已有合并预览过期。界面没有入口；部署脚本 `server/bootstrap.ts` 只在可信初始化工作台时登记第一份清单。之后清单一变，工作台就停在已登记的那一份，要靠本故事的部署登记升级。
 - 不一致时用户看不出该怎么办。客户端不比较数据模式：应用较新时，带新实体或新字段的推送在上传时被服务端以「实体不受支持」「字段不受支持」整批拒绝（`assertChangesFit()`）；应用较旧时，拉到含未注册实体的版本，平台 `importCommits()` 返回 `unsupported_entity`，协作包把它报成「本机历史与服务端不一致，无法导入远端提交」（`client/team-tasks.ts` 的 `importPage()`）。[ADMIN-US-227](ADMIN-US-227-sync-workbench-kernel-bindings-header.md) 已在内核的停用原因表里留了 `schema-mismatch` 及其两种文案（应用较旧：应用有更新，刷新页面后可用；应用较新：等部署方升级工作台，完成后自动恢复），判定由本故事接入，界面上不另写提示。
 - 相关规则：D-09 第 4 条（校验由清单驱动）、D-13（planning 夹具）、D-25 第 6 项（本机工作台库先迁后下线）；契约 C08 与 C12（工作台内没有实体级读隔离）。
 
@@ -82,11 +82,11 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 
 验收证据（十条 AC 都已有证据，步骤一至四都已交付；下面的分步说明保留为交付记录：步骤一已交付——注册清单派生、启动期校验、清单的生成命令、指纹表与门禁、服务端清单拒绝加密字段；步骤二的判定、两种停用、常驻说明与旧标签页的刷新提示已接入并有单测，React 两个项目的浏览器用例在 CI 上通过（按 D-30 只在 React 上验收），AC#6、AC#7 各剩一段浏览器层做不出的前置或步骤；步骤三涉及收回成员的 `schema` 命令与部署身份登记，按 ADMIN-EPIC-009 等独立安全评审与「待产品负责人确认的决策」之后再做；步骤四的 planning 接入随步骤一的派生一起生效，清单已升到编号 2，文档已逐条对应，AC#8 的同名项目用例在 CI 上通过）：
 
-- 复验入口：协作包 `pnpm nx run-many -t test lint build-server -p admin-collaboration`；三端 `pnpm nx run-many -t test lint -p rx-admin-template-react rx-admin-template-angular rx-admin-template-vue --parallel=1`；清单 `pnpm nx run rx-admin-template:schema-manifest-check`（门禁）与 `pnpm nx run rx-admin-template:schema-manifest-test`（生成命令的夹具用例），生成用 `pnpm nx run rx-admin-template:schema-manifest`；全栈 `pnpm nx run rx-admin-template-fullstack-e2e:e2e --skip-nx-cache -- --project=react --project=react-en schema-rollout space-entities space-routes`。
-- 步骤一的开工验证（通过）：启用版本能力的已有工作台副本加表之后切分支、导入、放弃修改与挂上已有工作树都正常。PGlite：`packages/collaboration/src/client/schema-upgrade.spec.ts` 的「ADMIN-US-246 开工验证：已有工作台副本加表之后」一组；sqlite-wasm（浏览器，IndexedDB）：仓库根 `packages/rx-adapter-sqlite-wasm/src/__tests__/existing-db-new-entity.spec.ts` 的「启用了版本能力的既有库补建新实体表之后」一组。观察：sqlite-wasm 上切过分支的实例断开之后，同一页面紧接着重开要稍等才拿得到写锁（`AiaoRxSystemMigrationLockError`），工作台副本的打开例程已有 `retryBusy` 覆盖，用例按同样的口径重试。
-- 步骤二的开工验证（通过，PGlite）：本机库可写、工作台副本以 `AiaoRxOptions.readOnly: true` 同时打开时，副本上导入、切分支与挂上已有的可写检出位都能执行，实体的写入口以 `AiaoRxReadOnlyError` 拒绝，本机库的分支与版本不受影响：`packages/collaboration/src/client/read-only-copy.spec.ts` 的「导入、切分支与挂上已有的可写检出位都能执行……」。
+- 复验入口：协作包 `pnpm nx run-many -t test lint build-server -p rx-collaboration`；三端 `pnpm nx run-many -t test lint -p rx-admin-template-react rx-admin-template-angular rx-admin-template-vue --parallel=1`；清单 `pnpm nx run rx-admin-template:schema-manifest-check`（门禁）与 `pnpm nx run rx-admin-template:schema-manifest-test`（生成命令的夹具用例），生成用 `pnpm nx run rx-admin-template:schema-manifest`；全栈 `pnpm nx run rx-admin-template-fullstack-e2e:e2e --skip-nx-cache -- --project=react --project=react-en schema-rollout space-entities space-routes`。
+- 步骤一的开工验证（通过）：启用版本能力的已有工作台副本加表之后切分支、导入、放弃修改与挂上已有工作树都正常。PGlite：`packages/rx-collaboration/src/client/schema-upgrade.spec.ts` 的「ADMIN-US-246 开工验证：已有工作台副本加表之后」一组；sqlite-wasm（浏览器，IndexedDB）：仓库根 `packages/rx-adapter-sqlite-wasm/src/__tests__/existing-db-new-entity.spec.ts` 的「启用了版本能力的既有库补建新实体表之后」一组。观察：sqlite-wasm 上切过分支的实例断开之后，同一页面紧接着重开要稍等才拿得到写锁（`AiaoRxSystemMigrationLockError`），工作台副本的打开例程已有 `retryBusy` 覆盖，用例按同样的口径重试。
+- 步骤二的开工验证（通过，PGlite）：本机库可写、工作台副本以 `AiaoRxOptions.readOnly: true` 同时打开时，副本上导入、切分支与挂上已有的可写检出位都能执行，实体的写入口以 `AiaoRxReadOnlyError` 拒绝，本机库的分支与版本不受影响：`packages/rx-collaboration/src/client/read-only-copy.spec.ts` 的「导入、切分支与挂上已有的可写检出位都能执行……」。
 - 步骤二的接线：内置编号经 `CollaborationOptions.schemaVersion` 交给协作界面（三端 `pages/space-page.*` 传 `WORKBENCH_SCHEMA_VERSION`，三端 `space-page.spec.*` 的「把应用内置的数据模式编号交给协作界面（ADMIN-US-246 步骤二，三端同名用例）」），内核 `registerAppSchemaVersion()` 交给控制器；比对在 `src/client/schema-gate.ts` 的 `schemaDirection()`，控制器 `schemaDirection()` 取内置编号对工作台当前编号（离线时取上次在线读到的），内核的停用原因现场改读它（`schema` 不再写死 `ok`）。打开工作台副本时内核按比对结果交出只读开关（`openTeamDatabase()` 原样交给工厂），只读与比对不符时 `reopenSpace()` 重开一次。`teamDatabaseOptions()` 与三端工厂接收只读开关——协作包 `src/client/team-database.spec.ts` 的「工作台副本的打开选项（ADMIN-US-246）」一组，三端 `rx/team-database.spec.ts` 的「协作包给的打开选项原样交给配置……」。只比编号：编号相同而清单内容不同（绕过清单门禁）时的指纹比对未做。
-- AC#6 ✅（浏览器层按 D-30 只在 React 上验收）：单测——协作包 `src/client/sync-workbench.spec.ts` 的「应用与工作台的数据模式比对接入内核（ADMIN-US-246 步骤二，AC#6、AC#7）」一组（推送停用并写明 `schema-mismatch` 的下一步、↑N 不变、登记完成后恢复、只读与比对不符时重开一次、打开时按比对交出只读开关），`src/client/controller.spec.ts` 的「应用与工作台的数据模式比对（ADMIN-US-246 步骤二）」一组（比对、重开之后回到原分支且修改都在），`src/client/schema-gate.spec.ts`（说明条的文案、方向与中英文），`src/client/mount.spec.ts` 的「应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）」一组（工作台布局里的 `workbench-schema-notice`）。浏览器用例 `packages/collaboration/e2e/shell/schema-rollout.spec.ts` 的「应用比工作台新……（AC#6，按 D-30 只在 React 上验收）」在 GitHub Actions「Admin React e2e」上 `react`、`react-en` 两个项目通过（夹具让工作台落后一个编号、`/__schema-register` 模拟部署方登记）：只能浏览、常驻说明、「我的修改」页底部推送读出 `schema-mismatch` 的下一步、离线重开不变、登记之后不刷新即恢复新增入口。升级前就有 2 条未推送修改的设备：同一份构建里换不了内置编号，内核新增测试时限 `app-schema-version`（`src/client/schema-gate.ts` 的 `appSchemaVersion()`，生产页面不挂即取应用声明的编号；单测 `src/client/schema-gate.spec.ts` 的「应用内置编号的测试替身……」），用例先以旧应用（编号与工作台相同）保存 2 条，再刷新载入新应用：`e2e/shell/schema-rollout.spec.ts` 的「升级前就有 2 条未推送修改的设备载入新应用（AC#6 的前置）……」断言只能浏览、2 条仍在且 ↑N 为 2、「我的修改」页底部推送读出 `schema-mismatch`、离线重开不变、登记之后不刷新即恢复写入口与推送且 ↑N 仍是 2；在运行 47688127448 的 `react`、`react-en` 两个项目通过。
+- AC#6 ✅（浏览器层按 D-30 只在 React 上验收）：单测——协作包 `src/client/sync-workbench.spec.ts` 的「应用与工作台的数据模式比对接入内核（ADMIN-US-246 步骤二，AC#6、AC#7）」一组（推送停用并写明 `schema-mismatch` 的下一步、↑N 不变、登记完成后恢复、只读与比对不符时重开一次、打开时按比对交出只读开关），`src/client/controller.spec.ts` 的「应用与工作台的数据模式比对（ADMIN-US-246 步骤二）」一组（比对、重开之后回到原分支且修改都在），`src/client/schema-gate.spec.ts`（说明条的文案、方向与中英文），`src/client/mount.spec.ts` 的「应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）」一组（工作台布局里的 `workbench-schema-notice`）。浏览器用例 `apps/fullstack-e2e/e2e/shell/schema-rollout.spec.ts` 的「应用比工作台新……（AC#6，按 D-30 只在 React 上验收）」在 GitHub Actions「Admin React e2e」上 `react`、`react-en` 两个项目通过（夹具让工作台落后一个编号、`/__schema-register` 模拟部署方登记）：只能浏览、常驻说明、「我的修改」页底部推送读出 `schema-mismatch` 的下一步、离线重开不变、登记之后不刷新即恢复新增入口。升级前就有 2 条未推送修改的设备：同一份构建里换不了内置编号，内核新增测试时限 `app-schema-version`（`src/client/schema-gate.ts` 的 `appSchemaVersion()`，生产页面不挂即取应用声明的编号；单测 `src/client/schema-gate.spec.ts` 的「应用内置编号的测试替身……」），用例先以旧应用（编号与工作台相同）保存 2 条，再刷新载入新应用：`e2e/shell/schema-rollout.spec.ts` 的「升级前就有 2 条未推送修改的设备载入新应用（AC#6 的前置）……」断言只能浏览、2 条仍在且 ↑N 为 2、「我的修改」页底部推送读出 `schema-mismatch`、离线重开不变、登记之后不刷新即恢复写入口与推送且 ↑N 仍是 2；在运行 47688127448 的 `react`、`react-en` 两个项目通过。
 - AC#7 ✅（浏览器层按 D-30 只在 React 上验收）：单测——同上 `sync-workbench.spec.ts` 一组（拉取停用并写明「应用有更新，刷新页面后可用」，推送不停；云端又有待拉取的版本时同步按钮停在推送）、`controller.spec.ts` 一组（应用较旧时首次载入停下、不导入任何版本）、`schema-gate.spec.ts` 的「标签页之间广播内置编号……」一组与 `mount.spec.ts` 里旧标签页的刷新提示（`schema-reload-prompt`）。浏览器用例 `e2e/shell/schema-rollout.spec.ts` 的「应用比工作台旧……（AC#7……）」与「旧标签页的刷新提示……（AC#7……）」在同一次 CI 运行里 `react`、`react-en` 通过（另一个标签页不刷新即出现同样的说明、「检查更新」停用并读出原因、推送照常、↑N 不变；刷新提示由另一个标签页在同一通道上广播更高的编号触发）。「刷新后载入新应用再拉取」一段借同一个测试时限：`e2e/shell/schema-rollout.spec.ts` 的「旧应用的页面在工作台登记新数据模式后拉取停用，刷新载入新应用再拉取……」——旧应用的页面在部署方登记之后出现 `app-older` 说明，主干随即多出一个含项目的版本；刷新载入新应用后说明消失，拉取成功，分支仍停在原分支、1 项未推送修改原样留着，切到「主干」后项目出现在列表里；在运行 47692659198 的 `react`、`react-en` 两个项目通过。新实体的侧栏项来自注册清单（AC#1），同一份构建里新旧应用都有它，「刷新后新实体出现在侧栏」按刷新后侧栏有项目、主干上有它的记录断言。`importPage()` 里 `unsupported_entity` 的报错文案未改（应用较旧时拉取先被 `schema-mismatch` 停用，走不到导入）。
 - AC#1 ✅（浏览器层按 D-30 只在 React 上验收）：三端 `entities/workbench-entities.ts` 只剩注册清单 `ENTITIES`（`COLLABORATION_ENTITIES` 删去），工作台副本（`rx/team-database.ts`）、侧栏「数据」组（`shell/workbench-menu.*`）与所需权限声明的目标都从它派生；三端 `rx/team-database.spec.ts` 的「实体是业务实体的克隆……」、`shell/workbench-menu.spec.*` 的「工作台菜单：「数据」组是工作台库里的实体……」、`entities/schema-manifest.spec.ts` 的「注册清单就是工作台实体的唯一声明……」「注册的每个实体在协作界面都有标签……」。全栈 `e2e/shell/schema-rollout.spec.ts` 的「注册的实体就是工作台实体……（AC#1）」在运行 47692659198 的 `react`、`react-en` 两个项目通过；按 D-30 Angular、Vue 不作放行条件。
 - AC#2 ✅：前三种——协作包 `src/channel-entities.spec.ts` 的「注册实体进提交通道的启动期校验（ADMIN-US-246 AC#2）」一组；三端同名用例 `app-config.spec.ts` 的「注册实体进工作台的启动期校验（ADMIN-US-246 AC#2，三端同名用例）」一组，其中「注册清单有误时本机库与工作台副本的模块一导入就失败……」断言错误在创建任何数据库实例之前抛出；声明校验只有一个入口 `validateWorkbenchDeclarations()`（`src/space-features.ts`，`src/space-features.spec.ts` 的「工作台声明的启动期校验入口……」）。第四种与「内容改了、编号不变」——产品根 `scripts/schema-manifest.spec.mjs` 的「AC#2 第四种……」、协作包 `src/schema-lock.spec.ts` 的「门禁：清单与按注册清单生成的结果不同时失败并指出差异……」。服务端清单拒绝加密字段：`src/schema.spec.ts` 的「拒绝加密的记录字段与单值关联……」。
@@ -130,7 +130,7 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 
 **部署命令**
 
-- `server/bootstrap.ts` 今天有四种模式：`--migrate`、`--service-password`、`--archive-audit` 与默认的初始化，都以迁移所有者连接（`ADMIN_OWNER_DATABASE_URL`）执行。新增演练与登记两种模式（名称实现时定），Nx 目标的写法同 `admin-collaboration:audit-archive`，清单取 `ADMIN_SCHEMA_FILE`。
+- `server/bootstrap.ts` 今天有四种模式：`--migrate`、`--service-password`、`--archive-audit` 与默认的初始化，都以迁移所有者连接（`ADMIN_OWNER_DATABASE_URL`）执行。新增演练与登记两种模式（名称实现时定），Nx 目标的写法同 `rx-collaboration:audit-archive`，清单取 `ADMIN_SCHEMA_FILE`。
 - 逐工作区一个事务（部署里只有一个工作区，命令仍按工作区逐个推进，不假设只有一个），加锁与 `schema` 命令相同（治理行 `FOR UPDATE`）。校验与键索引重建复用 `server/schemas.ts` 的 `violations()` 与 `run.effects.reindex`，不另写一套。工作台编号高于清单编号时不动并报告；相等时比对内容，不同即报错；编号可以跨级（1 → 3），清单表 `admin_private.schemas` 只追加。
 - 审计：今天 `schema` 命令的审计执行者是发起的成员。部署登记写同一种审计动作，执行者记为部署身份，格式沿用 [ADMIN-US-248](ADMIN-US-248-space-scale-quota-retention.md) 设置配额时定下的写法（固定前缀 `deploy:` 加发布 ID；审计表的 `actor_id` 是文本列，没有外键）；详情带改前与改后的数据模式编号，不收录清单全文（沿用 `engine.ts` 的 `auditExcluded`）。ADMIN-US-259 的审计页按前缀识别部署身份、显示为「部署方」；本故事在它的事件文案登记表里，给 `schema` 的渲染函数补「部署升级数据模式」一句。
 - 登记要走仓储的同一条写回路径（`CollaborationRepository`）：版本行加一并广播 `schema` 类别的 `changed`（`server/signal.ts`），在线客户端据此重读工作台的数据模式。脚本不能绕过这一步直接改表。
@@ -182,7 +182,7 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 
 ### 没有覆盖的
 
-清单门禁放行下面三种改动，但升级之前就有的本机副本会出问题。新设备从头建表、一切正常，所以发布前不容易发现。模板自己的实体没有这样的声明，写实体时怎么避开见[协作包说明的「数据模式清单」](../../../packages/collaboration/README.md#数据模式清单)。
+清单门禁放行下面三种改动，但升级之前就有的本机副本会出问题。新设备从头建表、一切正常，所以发布前不容易发现。模板自己的实体没有这样的声明，写实体时怎么避开见[协作包说明的「数据模式清单」](../../../../packages/rx-collaboration/README.md#数据模式清单)。
 
 - **后加的字段用在高级索引或生成列里**：`src/schema-lock.ts` 的 `constrainedFields()` 只看检查、按字段声明的唯一索引、组合外键与排他，不看非唯一的高级索引（声明了 `method`、`dialects` 或 `expression`）、按表达式建的唯一索引与生成列。补列（ADMIN-US-292）只加列，不建它们；平台打开旧副本时核对出缺了，抛 `AiaoRxConstraintDriftError`，副本打不开，没推送的修改也看不到。撤掉这条声明再发布一版，副本照常打开，修改都在；这期间新建的副本带着这条约束，撤掉之后轮到它们打不开（多出一条），要先把修改推送上去。
 - **放宽已有的字段**（枚举加选项、不可空改成可空）：门禁只比取值类型。旧副本的表在建表时写下的 CHECK 与 NOT NULL 不会跟着改，新值在本机保存时被拒，拉取带新值的版本也失败、停在原来的版本，重新载入本机副本之后恢复。补出来的枚举列同样带着补列那时的 CHECK，之后再加选项也是如此。
@@ -199,24 +199,24 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 - `rx-admin-template/schema/collaboration-schema.json` —— 并入 planning，编号提高
 - `rx-admin-template/schema/collaboration-schema.lock.json`（新增）—— 各编号的内容指纹与实体、字段清单，只追加
 - `rx-admin-template/project.json` —— 清单生成命令的 Nx 目标
-- `rx-admin-template/packages/collaboration/src/channel-entities.ts`（新增）—— 注册实体的校验：通道不支持的取值类型与加密字段、指向未注册实体的单值关联
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（由 ADMIN-US-242 新增）—— 声明校验的导出入口一并调用注册实体的校验
-- `rx-admin-template/packages/collaboration/src/schema.ts` —— 清单拒绝加密字段；导出支持的取值类型
-- `rx-admin-template/packages/collaboration/src/server/schemas.ts` —— 收回成员的 `schema` 命令；抽出供部署命令复用的登记步骤
-- `rx-admin-template/packages/collaboration/src/server/bootstrap.ts` —— 演练与登记两种模式
-- `rx-admin-template/packages/collaboration/src/server/repository.ts` —— 以部署身份登记的入口，写审计并广播
-- `rx-admin-template/packages/collaboration/src/server/schema-flow.spec.ts` —— 部署登记、幂等与不满足约束的用例；成员发 `schema` 一律被拒
-- `rx-admin-template/packages/collaboration/project.json` —— 演练与登记的 Nx 目标
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `teamDatabaseOptions()` 接收只读开关与迁移脚本
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 工作台数据模式编号的读取、缓存与变化通知；`schemaDirection()`、`reopenSpace()`，应用较旧时首次载入停下
-- `rx-admin-template/packages/collaboration/src/client/schema-gate.ts`（新增）—— 比对方向、常驻说明条、旧标签页的刷新提示与标签页之间的编号广播
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`、`mount.ts` —— 内置编号的登记与停用原因现场；按比对以只读打开与重开；说明条与刷新提示挂在工作台布局的提示区
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 导入之前按数据模式拦截；`unsupported_entity` 的提示改为刷新
+- `packages/rx-collaboration/src/channel-entities.ts`（新增）—— 注册实体的校验：通道不支持的取值类型与加密字段、指向未注册实体的单值关联
+- `packages/rx-collaboration/src/space-features.ts`（由 ADMIN-US-242 新增）—— 声明校验的导出入口一并调用注册实体的校验
+- `packages/rx-collaboration/src/schema.ts` —— 清单拒绝加密字段；导出支持的取值类型
+- `packages/rx-collaboration/src/server/schemas.ts` —— 收回成员的 `schema` 命令；抽出供部署命令复用的登记步骤
+- `packages/rx-collaboration/src/server/bootstrap.ts` —— 演练与登记两种模式
+- `packages/rx-collaboration/src/server/repository.ts` —— 以部署身份登记的入口，写审计并广播
+- `packages/rx-collaboration/src/server/schema-flow.spec.ts` —— 部署登记、幂等与不满足约束的用例；成员发 `schema` 一律被拒
+- `packages/rx-collaboration/project.json` —— 演练与登记的 Nx 目标
+- `packages/rx-collaboration/src/client/team-database.ts` —— `teamDatabaseOptions()` 接收只读开关与迁移脚本
+- `packages/rx-collaboration/src/client/controller.ts` —— 工作台数据模式编号的读取、缓存与变化通知；`schemaDirection()`、`reopenSpace()`，应用较旧时首次载入停下
+- `packages/rx-collaboration/src/client/schema-gate.ts`（新增）—— 比对方向、常驻说明条、旧标签页的刷新提示与标签页之间的编号广播
+- `packages/rx-collaboration/src/client/sync-workbench.ts`、`mount.ts` —— 内置编号的登记与停用原因现场；按比对以只读打开与重开；说明条与刷新提示挂在工作台布局的提示区
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 导入之前按数据模式拦截；`unsupported_entity` 的提示改为刷新
 - `rx-admin-template/deploy/scripts/deploy-local.mjs`、`rx-admin-template/deploy/scripts/pipeline.spec.mjs` —— 流水线加演练与登记两步
 - `rx-admin-template/deploy/README.md` —— 数据模式升级步骤、收紧约束分两次发布、登记后的回滚说明
 - `rx-admin-template/README.md` —— 「接入一组新业务」：注册即进工作台，接入协作不再是可选步骤；写明含不支持字段类型的实体本轮不能注册（标题不改名，ADMIN-US-101 的证据链接指向它）
-- `rx-admin-template/packages/collaboration/README.md` —— 「数据模式清单」一节：生成、指纹、部署登记
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— AC#1、AC#5～AC#8 的三端共用用例
+- `packages/rx-collaboration/README.md` —— 「数据模式清单」一节：生成、指纹、部署登记
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— AC#1、AC#5～AC#8 的三端共用用例
 - `rx-admin-template/apps/react-e2e/src/planning-domain.spec.ts` —— 本机工作台库（下线之前）里 planning 的既有用例，复验不改断言
 
 ## References
@@ -232,6 +232,6 @@ capabilities: [rx:US-012, rx:US-319, rx:US-313]
 - 相关：[ADMIN-US-217 协作服务生产部署与运维闭环](ADMIN-US-217-production-deployment-operations.md)、[ADMIN-US-226 阶段 0 技术验证与平台缺口立项](ADMIN-US-226-tech-validation-platform-gap-stories.md)、[ADMIN-US-227 同步工作台内核、三端同名绑定与顶栏同步组](ADMIN-US-227-sync-workbench-kernel-bindings-header.md)、[ADMIN-US-239 首次载入、离线浏览与从本机数据导入](ADMIN-US-239-first-load-offline-import-local.md)、[ADMIN-US-242 按角色显隐](ADMIN-US-242-role-based-visibility.md)、[ADMIN-US-247 工作台的搜索、概览与命令面板](ADMIN-US-247-team-space-search-dashboard.md)、[ADMIN-US-248 工作台规模、配额与保留](ADMIN-US-248-space-scale-quota-retention.md)（部署身份的固定标识）、[ADMIN-US-250 本机一致性保护](ADMIN-US-250-local-consistency-multi-tab-undo-boundary.md)、[ADMIN-US-259 审计日志](ADMIN-US-259-space-audit-log.md)
 - D-38 撤回：[ADMIN-US-260 工作树：为另一条分支开独立编辑位并集中管理](../../archive/collaboration/ADMIN-US-260-worktree-parallel-editing-management.md)
 - 以本故事为前提：[ADMIN-US-267 本机工作台库下线](ADMIN-US-267-migrate-local-data-into-personal-space.md)
-- 文档：[产品 README](../../../README.md)、[协作包运行说明](../../../packages/collaboration/README.md)、[部署手册](../../../deploy/README.md)
+- 文档：[产品 README](../../../README.md)、[协作包运行说明](../../../../packages/rx-collaboration/README.md)、[部署手册](../../../deploy/README.md)
 - 平台能力：[US-012 扩展字段语义与前端通信契约](../../../../requirements/stories/core/US-012-field-semantic-metadata.md)、[US-319 导入远端提交：保留提交身份并快进分支头](../../../../requirements/stories/collaboration/US-319-remote-commit-import.md)、[US-313 只读检出位](../../../../requirements/stories/collaboration/US-313-read-only-checkout.md)
 - 相关平台能力：[US-314 可写检出位与从提交建分支](../../../../requirements/stories/collaboration/US-314-writable-worktrees.md)（挂上时按新结构重建）

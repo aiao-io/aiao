@@ -15,7 +15,7 @@ async function scratch(): Promise<string> {
   created.push(directory);
   return directory;
 }
-const packageName = '@rx-admin-template/collaboration';
+const packageName = '@aiao/rx-collaboration';
 /** 建一个带 `package.json` 的包目录。 */
 async function pack(directory: string, name: string): Promise<void> {
   await mkdir(directory, { recursive: true });
@@ -36,7 +36,7 @@ describe('协作包自带的安装文件', () => {
   it('装成 npm 包时只用包里自带的一份，不用宿主仓库里同名的 docker/sql 与 supabase', async () => {
     const host = await scratch();
     await sql(host);
-    const root = path.join(host, 'node_modules', '@rx-admin-template', 'collaboration');
+    const root = path.join(host, 'node_modules', '@aiao', 'rx-collaboration');
     await pack(root, packageName);
     await sql(root);
     const from = path.join(root, 'dist', 'server');
@@ -57,7 +57,7 @@ describe('协作包自带的安装文件', () => {
   });
 
   it('在本仓库里运行源码与编译产物时，用产品的迁移与基线、仓库的平台 SQL', async () => {
-    const product = path.normalize(fileURLToPath(new URL('../../../../', import.meta.url)));
+    const product = path.normalize(fileURLToPath(new URL('../../../../rx-admin-template/', import.meta.url)));
     const expected = {
       supabase: path.join(product, 'supabase'),
       platform: path.join(product, '..', 'docker', 'sql')

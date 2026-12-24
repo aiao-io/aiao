@@ -105,7 +105,9 @@ async function prepareTeam(db: TestDatabase, repository: CollaborationRepository
   const members = Array.from({ length: config.members }, (_, index) => person(`member-lock-${index}`));
   await registerUsers(db, [admin, ...members]);
   const schema = parseSchemaManifest(
-    JSON.parse(await readFile(new URL('../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
+    JSON.parse(
+      await readFile(new URL('../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
+    )
   );
   const workspace = { teamId: `member-lock-${randomUUID().slice(0, 8)}`, appId: 'assets' };
   await repository.initialize({ ...workspace, name: 'member-lock', bootstrapKey: randomUUID(), admin, schema });

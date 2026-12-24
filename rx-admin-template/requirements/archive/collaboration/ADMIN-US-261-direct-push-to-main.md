@@ -45,7 +45,7 @@ capabilities: [rx:US-306, rx:US-319]
 - 现状（服务端）：零个审批阶段今天只让合并不要求批准（协作包 `rx-admin-template/packages/collaboration/src/` 下的 `server/governance.ts`：零个阶段时 `progress()` 是空列表，`mergeGuards()` 的「各阶段都已满足」判定恒为真，本节其余路径同此前缀）。修改进入主干仍要依次发六条命令：`task`、`upload`、`pr`、`pr_state`、`candidate`、`merge`，各是一个事务；`merge` 要求变更请求先处于待审核，并把三方合并重算一遍、与预览存下的变更逐字比对。
 - 现状（界面）：同一名有合并权的成员要点「新建任务」「同步」「创建 PR…」「请求审核」「生成合并候选并检查」「合并到共享数据」六处（`client/workspace-view.ts`、`client/task-view.ts`、`client/pr-view.ts`）。合并成功后本机数据不变，要等下一个任务打开时才拉到新主干（由 [ADMIN-US-235](../../stories/collaboration/ADMIN-US-235-after-merge-local-landing.md) 改为合并后立即落地）。
 - 规则来源：计划「先定的方向」第 2 项（2026-11-30 已按推荐确认）：推送永远推我所在的位置，直接推送空间里有合并权的人推送即进入主干。细则见[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)：C10（直接推送的六个条件、单次上限、「已上传、尚未进入主干」）、C06 的补充（直接推送也是服务端合并命令，客户端仍无直写）、C07（↑N 在主干位置的口径、显式边界的唯一例外）、C09（保存时不得名、隐式分支与隐式变更请求默认不列出）；方向见[决策](../../decisions.md#d-14单一数据通道) D-15、D-16、D-19。
-- Edge 限额是每个请求 CPU 硬限 2 秒、内存 256 MB。一万条记录、1000 个版本的空间里，改动一万条时上传、生成预览、合并三个请求分别用 318、572、1068 毫秒 CPU（[协作包运行说明](../../../packages/collaboration/README.md)「资源余量」，即 [ADMIN-US-220](../../stories/collaboration/ADMIN-US-220-supabase-only-deployment.md) AC#3 的交换格式复测）。三者相加约 1.96 秒，贴着硬限；5000 条一档只有交换格式之前的数字（161、383、650 毫秒，相加约 1.2 秒）。三步并进一个请求后的耗时没有实测，单次上限因此是待验证的数字，默认 5000 条记录。
+- Edge 限额是每个请求 CPU 硬限 2 秒、内存 256 MB。一万条记录、1000 个版本的空间里，改动一万条时上传、生成预览、合并三个请求分别用 318、572、1068 毫秒 CPU（[协作包运行说明](../../../../packages/rx-collaboration/README.md)「资源余量」，即 [ADMIN-US-220](../../stories/collaboration/ADMIN-US-220-supabase-only-deployment.md) AC#3 的交换格式复测）。三者相加约 1.96 秒，贴着硬限；5000 条一档只有交换格式之前的数字（161、383、650 毫秒，相加约 1.2 秒）。三步并进一个请求后的耗时没有实测，单次上限因此是待验证的数字，默认 5000 条记录。
 
 ## 范围边界
 

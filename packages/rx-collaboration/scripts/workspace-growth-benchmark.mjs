@@ -34,7 +34,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { sqlTeamMembers } from '../../../scripts/dev/accounts.mjs';
+import { sqlTeamMembers } from '../../../rx-admin-template/scripts/dev/accounts.mjs';
 import { diffRecords } from '../dist/server/changes.js';
 import { uuidv7, withFingerprint } from '../dist/server/commit.js';
 import { CollaborationReader } from '../dist/server/reader.js';
@@ -66,7 +66,9 @@ const vacuumBeforeMeasure = process.env['BENCH_VACUUM'] === '1';
 
 // 产品的数据模式清单：工作区初始化时登记，上传、候选与合并都按它校验
 const schema = parseSchemaManifest(
-  JSON.parse(await readFile(new URL('../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
+  JSON.parse(
+    await readFile(new URL('../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
+  )
 );
 const namespaces = namespaceOf(schema);
 const admin = { id: randomUUID(), email: 'bench@example.test', verified: true };

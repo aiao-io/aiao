@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { auditActionsOf, auditCategories } from '../../src/client/audit-text.js';
-import { workbenchPath } from '../../src/client/space-directory.js';
-import { rolePresets } from '../../src/roles.js';
+import { auditActionsOf, auditCategories } from '../../../../../packages/rx-collaboration/src/client/audit-text.js';
+import { workbenchPath } from '../../../../../packages/rx-collaboration/src/client/space-directory.js';
+import { rolePresets } from '../../../../../packages/rx-collaboration/src/roles.js';
 import { roleFixture, setQuota, type RoleFixture } from '../fixtures.js';
 import {
   auditDays,

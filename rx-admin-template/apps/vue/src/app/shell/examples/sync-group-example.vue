@@ -16,7 +16,7 @@ import {
   syncActionReason,
   type SyncAction,
   type SyncDisabledReason
-} from '@rx-admin-template/collaboration';
+} from '@aiao/rx-collaboration';
 import { computed, ref, useId } from 'vue';
 import { useSyncWorkbench } from '../sync-workbench';
 import { workbenchShell } from '../workbench-shell';

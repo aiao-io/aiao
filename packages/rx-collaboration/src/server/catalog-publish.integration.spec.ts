@@ -189,7 +189,9 @@ beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-catalog-publish', poolSize: 8 });
   await registerUsers(db, [admin, editor, reviewer, merger, viewer, outsider]);
   schema = parseSchemaManifest(
-    JSON.parse(await readFile(new URL('../../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
+    JSON.parse(
+      await readFile(new URL('../../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
+    )
   );
   repository = new CollaborationRepository(db.pool);
   commands = entryCommands(db.pool);

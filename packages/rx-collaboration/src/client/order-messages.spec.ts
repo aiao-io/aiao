@@ -42,7 +42,7 @@ describe('订单命令的被拒说明', () => {
 
   it('迁移里 order_reject() 带值的说明都有模式与英文模板：服务端的格式串换成 {v0}… 之后就是词条表的键', () => {
     const migration = readFileSync(
-      new URL('../../../../supabase/migrations/202612130284_orders.sql', import.meta.url),
+      new URL('../../../../rx-admin-template/supabase/migrations/202612130284_orders.sql', import.meta.url),
       'utf8'
     );
     const formats = [...migration.matchAll(/order_reject\(\s*'invalid',\s*pg_catalog\.format\('([^']+)'/g)].map(

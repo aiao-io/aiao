@@ -16,8 +16,8 @@ import {
 } from './package-manifest.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const product = path.resolve(root, '../..');
-const workspace = path.resolve(product, '..');
+const workspace = path.resolve(root, '../..');
+const product = path.join(workspace, 'rx-admin-template');
 const staging = path.join(root, 'dist/package');
 const tarballs = path.join(root, 'dist/tarball');
 const json = async file => JSON.parse(await readFile(file, 'utf8'));

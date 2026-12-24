@@ -70,7 +70,7 @@ beforeAll(async () => {
 afterAll(async () => {
   const file = path.resolve(
     import.meta.dirname,
-    '../../../../requirements/plans/evidence/sync-workbench-validation/v5-replay-parity.json'
+    '../../../../rx-admin-template/requirements/plans/evidence/sync-workbench-validation/v5-replay-parity.json'
   );
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, `${JSON.stringify({ measuredAt: new Date().toISOString(), data: results }, null, 2)}\n`);

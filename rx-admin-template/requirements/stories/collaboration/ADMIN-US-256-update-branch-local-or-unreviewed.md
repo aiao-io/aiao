@@ -24,7 +24,7 @@ capabilities: [rx:US-306, rx:US-319, rx:US-314, rx:US-308]
 - **D-29 改写（2026-12-06）**：待确认请求不再停用命令（[D-29](../../decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 2 项，[C13](../../collaboration-contract.md#待确认请求不停用命令)）。更新分支与待确认请求的交互改为：结果不确定的推送、接替登记等不再停用更新分支，停用原因 `pending-request` 取消；更新分支与同分支的下一条云端命令发出之前，先按原幂等键核对上一条，已生效的按成功处理（接替登记按 `adoptSuccession()` 改指到接替分支，条目消失），没生效的写明服务端没有收到、新分支与版本留在本机、可以再更新一次；对已被接替的分支再更新由服务端按状态拒绝。AC#5（更新结果不确定）与 AC#6（更新做不成时的停用情形）原位改写，现有实现与用例仍按旧口径停用，两条退回 ⚠️，差什么见验收证据；AC#4 的单测里「被待确认请求拦下」的细节同样按旧口径，不影响它表格里的预期结果；技术笔记里「声明为会拦同分支命令」的几处同步改写；同批去掉已取消的停用原因 `restore-unreconciled`（D-29 第 3 项，工作台副本不提供从备份文件恢复）。
 - **D-29 落地（2026-12-07）**：实现与用例已按新口径交付，AC#5、AC#6 已转 ✅，证据见各条。
 - 交付阶段：阶段 4，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-008](../../epics/ADMIN-EPIC-008.md)。与 [ADMIN-US-255](ADMIN-US-255-readable-diff-conflict-resolution.md) 同批交付；[ADMIN-US-257](ADMIN-US-257-succeed-reviewed-branch-with-trace.md) 以本故事为前置；[ADMIN-US-261](../../archive/collaboration/ADMIN-US-261-direct-push-to-main.md) 原也以它为前置，随 D-25 不交付，已归档（[D-38](../../decisions.md#d-38撤回受阻的五条故事并归档)）。
-- 现状：分支没有办法跟上主干。服务端的分支起点登记后不变（协作包 `rx-admin-template/packages/collaboration/src/`，本节路径同此前缀；`server/tasks.ts` 的 `task` 命令写 `base: state.head`，`server/state-changes.ts` 的 `taskChanges()` 只放行头的变化）；客户端没有任何把主干新版本并进分支的动作，主干前进只在生成合并预览时以冲突的形式暴露（`client/pr-view.ts` 的 `previewControls()`）。[ADMIN-US-230](ADMIN-US-230-explicit-pull-visible.md) 交付后，拉取在以下情况只给常驻提示：分支已推送（含审核中），有已存成、未上传的版本，与主干新版本有同字段冲突，或自动带入的重放被本机拒绝；提示只说明合并时这些主干版本会在合并预览里一并并入，没有让分支现在就跟上的出路。
+- 现状：分支没有办法跟上主干。服务端的分支起点登记后不变（协作包 `packages/rx-collaboration/src/`，本节路径同此前缀；`server/tasks.ts` 的 `task` 命令写 `base: state.head`，`server/state-changes.ts` 的 `taskChanges()` 只放行头的变化）；客户端没有任何把主干新版本并进分支的动作，主干前进只在生成合并预览时以冲突的形式暴露（`client/pr-view.ts` 的 `previewControls()`）。[ADMIN-US-230](ADMIN-US-230-explicit-pull-visible.md) 交付后，拉取在以下情况只给常驻提示：分支已推送（含审核中），有已存成、未上传的版本，与主干新版本有同字段冲突，或自动带入的重放被本机拒绝；提示只说明合并时这些主干版本会在合并预览里一并并入，没有让分支现在就跟上的出路。
 - 做法是「接替」，不在原分支上原地合并（[D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-20；[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中 C09 的接替）。以最新主干为起点建一条新分支，把原分支的净变更重放上去，同字段冲突由所有者逐项选择。仅在此设备的分支全程在本机完成；已推送的分支由服务端登记接替关系：新分支继承名称与所有者，原分支变为「已被接替」、只读留档。版本的形状因此不变：分支上的版本仍只有一个父版本，主干上的合并版本仍必带合并预览（迁移 `202611180002_exchange_commits.sql` 的 `commits_exchange_shape`）；分支登记表仍只追加。
 - 判定同源：冲突用两端共用的 `records.ts` 的 `mergeRecords()` 判定，重放的内容是「合并结果相对最新主干的差」，与服务端生成合并预览时存下的内容是同一个算法（`server/governance.ts` 的 `makeCandidate()`）。不用平台 `versionManager.previewMerge()` 与 `mergeBranch()`：它们是单向覆盖，不做三方合并。
 - 与相邻故事的分工：常驻提示与落后数来自 ADMIN-US-230，冲突处理面板来自 ADMIN-US-255，本故事交付提示上的「更新分支」及其全部后续。有进行中变更请求的分支归 ADMIN-US-257（阶段 5）；在它交付之前，这类分支的入口停用并写明原因，冲突仍在变更请求里处理。规则依据另见 C07（更新分支是显式的进，更新已推送的分支是明示包含推送的出；在跨标签页的锁下进行）、C03 修订的第 ④ 项、C08 的功能权限表（更新分支需要 edit，且是该分支的所有者）。
@@ -85,8 +85,8 @@ capabilities: [rx:US-306, rx:US-319, rx:US-314, rx:US-308]
 
 验收证据（——接替登记命令、迁移与投影、对已被接替分支的拒绝、首次登记声明原起点；步骤二的客户端已交付到单测层——入口与停用原因、确认框、两次独占段与输入核对、冲突处理、仅在此设备与已推送两种分支的更新、失败回退与中途打断的续做、结果提示；功能权限表的「更新分支」一行（`update-branch`）、绕过界面的探针与独占段动作「更新分支」（`update`）已登记；三端浏览器用例已建（`e2e/shell/branch-update.spec.ts`，助手 `e2e/support/branch-update.ts`），尚未运行；步骤三里结果不确定的那一半（计划步骤六：确认结果、重试与放弃待确认的接替登记，发出之前与发出途中被打断）交付到单测与真栈浏览器层；步骤三里「更新前的历史」与另一台设备（计划步骤五）、结果不确定的那一半（计划步骤六）、ADMIN-US-235 搬不动条目的新出路（计划步骤七）都已交付，浏览器用例已并入 `e2e/shell/branch-update.spec.ts` 并在真栈（Supabase 加命令入口）上三端运行通过（react/angular/vue 各 30 用例，界面语言中文与英文各一遍）；`e2e/shell/merge-landing.spec.ts` 里 ADMIN-US-235 AC#4 那条的动作断言随之改成三个并运行通过。超限分批随后交付（技术笔记「超过单个版本上限」）；AC#9 的「只用键盘走完」与未翻译文字的浏览器用例已补。按 D-30，浏览器层只以 React 的中文与英文两个项目（`react`、`react-en`）为准，`e2e/shell/branch-update.spec.ts` 在两个项目上全部通过；故事保持 In Review：硬依赖 ADMIN-US-230、ADMIN-US-232、ADMIN-US-235、ADMIN-US-242 尚未 Done。AC#3、AC#6、AC#8 的服务端拒绝与 AC#5 的幂等、只接替一次已在真栈断言；接替与推送、送审的并发裁决在真实 PostgreSQL 的集成层断言）：
 
-- 客户端复验入口（步骤二）：在 `rx-admin-template/packages/collaboration` 下 `npx vitest run --maxWorkers=2 src/client/branch-update.spec.ts src/client/task-ledger.spec.ts src/client/pending-requests.spec.ts src/client/sync-reasons.spec.ts src/client/conflict-view.spec.ts src/client/branch-chip.spec.ts src/client/sync-group.spec.ts src/client/sync-workbench.spec.ts src/client/controller.spec.ts src/client/team-tasks.spec.ts src/client/space-lock.spec.ts src/client/mount.spec.ts src/space-features.spec.ts`（`team-tasks.spec.ts` 用 PGlite 团队库与内存服务端，约 4 分钟）；浏览器用例的类型检查 `npx tsc -p e2e/tsconfig.json --noEmit`。
-- 复验入口：单测在 `rx-admin-template/packages/collaboration` 下 `../../../node_modules/.bin/vitest run src/server/branch-succession.spec.ts src/server/input.spec.ts src/server/pg-workspace.spec.ts src/server/space-features.contract.spec.ts src/approval.spec.ts src/reader.spec.ts src/glossary.spec.ts`；集成层（一次性 PostgreSQL 容器，需 Docker）`../../../node_modules/.bin/vitest run --config vitest.integration.config.mts src/server/repository.integration.spec.ts src/server/service-role.integration.spec.ts src/server/read-projections.integration.spec.ts src/server/leave.integration.spec.ts`；两个入口由专用角色执行全部命令（含接替登记）：`src/server/contract.integration.spec.ts` 的「专用角色能执行全部 24 种命令，每条改变状态的命令都经私有频道广播」。
+- 客户端复验入口（步骤二）：在 `packages/rx-collaboration` 下 `npx vitest run --maxWorkers=2 src/client/branch-update.spec.ts src/client/task-ledger.spec.ts src/client/pending-requests.spec.ts src/client/sync-reasons.spec.ts src/client/conflict-view.spec.ts src/client/branch-chip.spec.ts src/client/sync-group.spec.ts src/client/sync-workbench.spec.ts src/client/controller.spec.ts src/client/team-tasks.spec.ts src/client/space-lock.spec.ts src/client/mount.spec.ts src/space-features.spec.ts`（`team-tasks.spec.ts` 用 PGlite 团队库与内存服务端，约 4 分钟）；浏览器用例的类型检查 `npx tsc -p e2e/tsconfig.json --noEmit`。
+- 复验入口：单测在 `packages/rx-collaboration` 下 `../../../node_modules/.bin/vitest run src/server/branch-succession.spec.ts src/server/input.spec.ts src/server/pg-workspace.spec.ts src/server/space-features.contract.spec.ts src/approval.spec.ts src/reader.spec.ts src/glossary.spec.ts`；集成层（一次性 PostgreSQL 容器，需 Docker）`../../../node_modules/.bin/vitest run --config vitest.integration.config.mts src/server/repository.integration.spec.ts src/server/service-role.integration.spec.ts src/server/read-projections.integration.spec.ts src/server/leave.integration.spec.ts`；两个入口由专用角色执行全部命令（含接替登记）：`src/server/contract.integration.spec.ts` 的「专用角色能执行全部 24 种命令，每条改变状态的命令都经私有频道广播」。
 - AC#1 ✅：`src/server/branch-succession.spec.ts` 的「版本链为空时接替分支的头等于新起点，名称与所有者继承，原起点取被接替分支的原起点或起点；原分支的登记行不变（AC#1）」与「版本链走 acceptChain 全部校验：父不接新起点、作者不是调用者、前像不符都拒绝，云端没有新分支与新版本；合格的版本链成为接替分支的版本」。客户端（步骤二，单测层）：确认框 `src/client/branch-update.spec.ts` 的「已推送分支的确认框写明推送到哪条分支、谁能看到、几项只在此设备、原来几个版本收进更新前的历史」「确认框文案：仅在此设备、离线、为空三种」「版本说明写明并入了主干的几个版本」；重放、存成一个版本与改指 `src/client/team-tasks.spec.ts` 的「已推送分支的更新：重放后存成一个版本、作者是我，接替被接受后本机记录改指接替分支并停在它上面，原平台分支保留」「重放为空：不存版本，接替登记的版本链为空，接替分支头等于新起点（AC#1）」，确认框的「原来的 N 个版本」只计云端确认过的 `src/client/team-tasks.spec.ts` 的「已推送的分支有存成了、还没上传的版本：确认框的「原来的 N 个版本」只计云端确认过的；确认之前另一个标签页把它上传了，applyUpdate 抛 changed、不发接替登记（AC#1、AC#2）」，本机记录 `src/client/task-ledger.spec.ts` 的「接替被接受后的改指：接替分支的条目继承名称、已登记、以新起点为起点、云端头是回执的头、记下接替自与原起点；原起点取原分支的原起点或起点」；结果提示与轮次 `src/client/sync-group.spec.ts` 的「完成：branch-update-result 写明并入了主干的几个版本与推送去向，不带轮次、不改 data-sync-round；遮住上一轮的结果提示，关闭后两个都不再显示（AC#1）」、`src/client/sync-workbench.spec.ts` 的「冲突处理在确认框之前：所选交给第二段，确认框的「为空」按这一轮的选择算；结果进 branchUpdate，不改轮次、不进最近活动，下一轮开始时清除（AC#1、AC#2）」「换账号之后不留上一个账号的更新结果：退出或换账号时 branchUpdate 随轮次与上一轮结果一起清掉」、`src/client/controller.spec.ts` 的「第二段：定向检查不通过交回被拒的结果、逐项写明，其余失败原样抛出；已推送的完成后重读工作台、结果带更新前的历史范围，仅在此设备的不重读（AC#1、AC#6）」。两段与确认结果、放弃都占独占段的「更新分支」（其他标签页的遮罩写「另一个标签页正在更新分支，结束后自动恢复」）：`src/client/team-tasks.spec.ts` 的「更新分支的两段、确认结果与放弃都在独占段里，动作是「更新分支」（update）：其他标签页的遮罩与拒绝写明正在更新分支」、`src/client/space-lock.spec.ts` 的「独占段动作 update 写明另一个标签页正在更新分支」、`src/client/mount.spec.ts` 的「busy：另一个标签页在更新分支时，遮罩的动作名取占用表的「更新分支」（ADMIN-US-256）」。浏览器层（真栈，三端 react/angular/vue 各 30 用例通过）：`e2e/shell/branch-update.spec.ts` 的「更新已推送的分支：确认框写明并入 3 个主干版本、推送到哪条分支、谁能看到与 1 项只在此设备的修改，取消零变化；确认后不刷新即是最新主干加我的修改，芯片已推送且不落后，轮次不变，第二个标签页跟随（AC#1）」「更新已推送的分支：主干已含分支的全部修改时照常接替，确认框写明更新后没有修改，云端接替分支以最新主干为起点、没有版本（AC#1）」；另一账号 ↓N 不变、最近活动不变还没有断言。「更新前的历史」入口已随步骤三交付（见 AC#3）。
 - AC#3 ✅：`src/server/branch-succession.spec.ts` 的「已被接替的分支：upload、submit、pr、pr_state 重开与一键合并都以 state 拒绝并带接替分支标识，原分支的版本仍读得到；fork 照常，不继承接替关系（AC#3）」；被接替与推送同时到达时推送读到刚提交的接替：`src/server/repository.integration.spec.ts` 的「接替登记与推送同时到达：先提交的一方生效，后到的推送以 state 或接替以 diverged 被拒，原分支在接替之后不会多出版本」；读取接口带出接替关系：`src/reader.spec.ts` 的「分支行带出接替三列（ADMIN-US-256）：接替自、原起点与只读投影现算的被谁接替，团队页与全部分支的列表里都有」、`src/server/read-projections.integration.spec.ts` 的「admin_tasks 的接替列：成员与只读成员可见，被移出成员与其他工作台不可见」。客户端（单测层，计划步骤五）：只读的「更新前的历史」`src/client/branch-update-view.spec.ts` 的「更新前的历史只读，没有恢复或编辑入口，可沿接替关系往前翻」「控制器读到之前是加载占位，读到后随 change 重绘；还有更早的版本时可以加载；离线且没读过时写明需要联网」「原分支不在团队页里（团队页只带最近的分支）：按标识补读分支清单，读到之前是加载占位，读到后写分支名并列出版本；补读也没有时写明找不到，不一直转圈」「英文界面经词条表翻译：除用户数据外没有中文」；入口在分支菜单里 `src/client/branch-chip.spec.ts` 的「当前分支是更新出来的（接替自另一条）时有「更新前的历史」，点了收起菜单、打开那条原分支的只读历史；不是时没有（AC#3）」，在结果提示里 `src/client/sync-group.spec.ts` 的「已推送的分支更新完成：结果提示里有「更新前的历史」，打开原分支的只读历史；内核不给打开动作、或仅在此设备的分支（没有原分支）时没有」。浏览器层（真栈，三端 react/angular/vue 各 30 用例通过）：`e2e/shell/branch-update.spec.ts` 的「更新前的历史：只读列出原来 2 个版本的说明、作者与时间并可展开改动；另一名成员经读取接口读到接替分支与已被接替的原分支，向原分支上传与送审被拒（AC#3）」
 - AC#4 ✅：状态与停用 `src/client/sync-workbench.spec.ts` 的「当前分支在云端被接替时状态为 succeeded、推送以 branch-closed 停用、没有更新分支入口；有未推送修改时需要处理里现算一条 succeeded 条目，重复重算不重复（ADMIN-US-256 AC#4）」，`src/client/sync-reasons.spec.ts` 的「推送对已被接替的分支停用：沿用 branch-closed，写明已在另一台设备更新与两条出路（AC#4）」（没有修改时下一步写拉取后跟到更新后的分支），`src/client/branch-chip.spec.ts` 的「当前分支已在另一台设备更新：芯片写已被接替，芯片写已被接替（D-35 纯列表：菜单里没有说明段，不写已合并、不写落后说明）」；↓N、跟过去与分支菜单 `src/client/controller.spec.ts` 的「拉取后当前分支已被接替且没有内容时跟到接替分支，名称不变」「接替分支已合并时按已合并规则回到主干」「↓N 沿接替关系按最终的接替分支计：主干部分加接替分支自己的版本，此设备上有修改（拉取不跟过去）时照样计；接替分支已合并时只计主干；拉取会跟过去（此设备上没有内容）时至少为 1；此设备自己的接替登记结果还没确认时照旧按原分支计」「分支菜单：已被接替、此设备没有内容的原分支收起，以接替分支出现；有未推送内容的照列、状态为已被接替」「搬到更新后的分支：当前分支才能搬、要联网、要编辑权，这条分支有会拦它的待确认请求时拒绝；接替分支已合并时写明另存；交给本机任务时带上沿接替关系走到头的接替分支，完成后当前分支是接替分支」，设备二不刷新先观察时 ↓N 随实时重读的团队页增加 `src/client/sync-workbench.spec.ts` 的「↓N：当前分支在另一台设备被更新（团队页里只多了接替分支，主干头与这条分支的头都没变）、接替分支前进或合并、此设备上这条分支有了内容，都重算一次（ADMIN-US-256 AC#4）」；本机任务 `src/client/team-tasks.spec.ts` 的「跟到接替分支：在接替分支起点另起并导入，原条目与平台分支删除」「跟到接替分支只在这条分支此设备上没有内容时：有未推送的修改时拒绝（dirty），分支、记录与修改原样不动」「搬到更新后的分支：起点取 remoteHead，取值不同的进面板，完成后修改在接替分支上未推送、原条目删除；取消零变化」「搬到更新后的分支：确认之前这条分支又有了修改、或更新后的分支在云端又前进了时抛 changed、零变化（调用方重算）；中途被打断时下次进入删掉新分支、修改都还在原分支上」，`src/client/task-ledger.spec.ts` 的「跟到接替分支（另一台设备，ADMIN-US-256 步骤三）：条目改指接替分支，名称、起点、接替自与原起点取团队页里接替分支的值，云端头是导入到的头；建分支时间沿用原条目」「离线记下的云端分支状态可以是已被接替（此设备还有内容、照列的原分支）」；条目与两条出路 `src/client/succeeded-branch.spec.ts` 的「有未推送内容才有条目，动作为搬到更新后的分支与另存为新分支，重复计算不重复」「沿接替关系找到最后一条接替分支：中间被接替过的接着往下找；团队页里还没有下一条时停在已知的最后一条，有环时不死循环」「团队页要钉住的接替分支标识：沿接替关系列出，含还没读进团队页的下一条（下次读团队页带上它）；有环时不重复」，`src/client/sync-workbench.spec.ts` 的「已被接替的分支（ADMIN-US-256 AC#4）：搬到更新后的分支先开冲突处理（目标是更新后的分支），取消零变化、不交第二段；确认后交第二段并写明搬了几项；第二段 changed 时重算、带着选择回到冲突处理；没有冲突时直接搬；另存沿用另存为新分支」，`src/client/my-changes.spec.ts` 的「已被接替的分支（ADMIN-US-256 AC#4）：两条出路是搬到更新后的分支与另存；都要在这条分支上做，同分支有结果不确定的请求时停用；有未保存的输入时拦下；搬过去直接交给内核（有冲突时由内核开冲突处理）」，`src/client/pending-requests.spec.ts` 的「搬到更新后的分支（ADMIN-US-256 步骤三）只作为被拦的一方：同一条分支上待确认的推送、另存、合并、送审、一键合并与接替登记拦下它；别的分支、不会拦同分支命令的记录不拦」，`src/client/attention-card.spec.ts` 的「已被接替的分支（ADMIN-US-256 AC#4）：搬到更新后的分支有自己的图标（合并到那条分支），另存沿用分叉图标」；冲突处理的目标一侧 `src/client/conflict-view.spec.ts` 的「搬到更新后的分支场景（ADMIN-US-256 AC#4）：目标一侧写「更新后的分支」（三个值、选项、批量按钮与整条记录的说明），说明与确认按钮写搬到更新后的分支；缺省目标仍是主干」「搬到更新后的分支时重开（这条分支或更新后的分支变了，ADMIN-US-256 AC#4）：顶部写明分支或更新后的分支已变化，不写主干」；最后那条接替分支已合并（按 ADMIN-US-235 的已合并规则）`src/client/succeeded-branch.spec.ts` 的「更新后的分支已经合并：条目只留另存为新分支，写明更新后的分支已合并、修改另存为新分支（搬过去必被拒，不给）」，`src/client/sync-workbench.spec.ts` 的「当前分支被接替、最后那条接替分支也已合并：位置带 successorMerged，推送的停用原因按已合并规则写（没有修改时拉取后回到主干，有修改时另存）；需要处理只给另存（ADMIN-US-256 AC#4）」，`src/client/sync-reasons.spec.ts` 的「推送对已被接替、更新后的分支也已合并的分支停用：没有修改时写拉取后回到主干，有修改时只写另存为新分支（AC#4，按 ADMIN-US-235 的已合并规则）」，`src/client/branch-chip.spec.ts` 的「当前分支已被接替、更新后的分支也已合并：菜单同样没有说明段，状态只写在芯片上」。浏览器层（真栈，三端 react/angular/vue 各 30 用例通过；界面语言中文与英文各一遍）：「另一台设备：没有未推送修改时芯片先显示已被接替、↓N 增加，拉取后跟到更新后的分支且不产生条目（AC#4）」与「另一台设备：有 2 项未推送修改时推送停用并有一条需要处理，搬到更新后的分支时取值不同的 1 项进入冲突处理，完成后 2 项修改在更新后的分支上未推送（AC#4）」「另一台设备：有 2 项未推送修改时另存为新分支，更新后的分支不受影响、条目消失（AC#4）」。按 D-29，上面单测里「这条分支有会拦它的待确认请求时拒绝」与 `src/client/pending-requests.spec.ts` 的「搬到更新后的分支（ADMIN-US-256 步骤三）只作为被拦的一方……」两处按旧口径，随实现改为发出前先核对，不影响本条表格里的预期结果
@@ -112,7 +112,7 @@ capabilities: [rx:US-306, rx:US-319, rx:US-314, rx:US-308]
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task，界面只出现「分支」。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `packages/`、`apps/`、`rx-admin-template/` 开头的是仓库根路径。服务端代码里分支仍叫 task，界面只出现「分支」。
 
 - **净变更与重放**（扩展 ADMIN-US-230 的 `client/pull-landing.ts`，自动带入已用同一套推导，本故事加上冲突选择）：
   1. 三方内容只取「分支改过的记录」并上「主干在分支起点之后改过的记录」。分支一侧来自工作树条目（`workingTree.diff()`）与起点之后本机版本的变更（`exportCommits({ afterCommitId })`）；主干一侧来自主干镜像上起点之后各版本的变更。共同起点 B 是分支起点时这些记录的内容，S 是分支当前内容，T 是本机主干镜像头的内容；推导用两端共用的 `changes.ts`（`applyChanges()`、`revertChanges()`、`diffRecords()`）。
@@ -184,49 +184,49 @@ capabilities: [rx:US-306, rx:US-319, rx:US-314, rx:US-308]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/pull-landing.ts`（ADMIN-US-230 新增）—— 重放加入冲突选择；输入核对；失败回退
-- `rx-admin-template/packages/collaboration/src/client/branch-update.ts`（新增）—— 更新分支的流程（仅在此设备与已推送两条路径），以及确认框、结果提示与「更新前的历史」的原生 DOM
-- `rx-admin-template/packages/collaboration/src/client/branch-update.spec.ts`（新增）—— 按位置（分支、主干位置）与标记原因（`conflict`、`limit`）选入口名与词条；主干位置的入口只在记有「上次以冲突被拒」时出现，`limit` 时没有冲突即确认后直接完成，更新完成后清除
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 建新分支、重放后存成版本、改指与原分支留存；结果不确定时的接替标记、重试前的重新导出与放弃；另一台设备上跟到接替分支
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 本机记录增加原起点、接替登记的待确认信息与改指；主干位置「上次以冲突被拒」的标记（带原因字段 `conflict` 或 `limit`）原定由 ADMIN-US-261 写入，261 随 D-25 不交付、已归档（D-38），没有加
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— 发起接替登记；待确认接替登记的确认结果、重试与放弃；`tasks` 类通知后识别被接替的分支
-- `rx-admin-template/packages/collaboration/src/client/pull-view.ts`（ADMIN-US-230 新增）—— 常驻提示加「更新分支」；主干位置上换成「处理冲突」与对应的下一步说明
-- `rx-admin-template/packages/collaboration/src/client/succeeded-branch.ts`（新增）—— 另一台设备：沿接替关系找最后一条接替分支、团队页要钉住的接替分支、`succeeded` 条目与「搬到更新后的分支」的计划形状
-- `rx-admin-template/packages/collaboration/src/client/branch-update-view.ts`（新增）—— 只读的「更新前的历史」对话框（沿用历史页的版本行，可沿接替关系往前翻）
-- `rx-admin-template/packages/collaboration/src/client/conflict-view.ts`（ADMIN-US-255 新增）—— 冲突处理的 `move` 场景与目标一侧（主干或更新后的分支）的称呼
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 已被接替的位置状态、`succeeded` 条目的派生来源与两个动作、「更新前的历史」的打开动作
-- `rx-admin-template/packages/collaboration/src/client/branch-chip.ts`（ADMIN-US-249 新增）—— 下拉加「更新分支」与「更新前的历史」，主干位置上为「处理冲突」；「已在另一台设备更新」的呈现
-- `rx-admin-template/packages/collaboration/src/client/branch-state.ts`（ADMIN-US-249 新增）—— 状态推导加入已被接替
-- `rx-admin-template/packages/collaboration/src/client/merged-branch.ts`（ADMIN-US-235 新增）—— 搬不动条目的动作加「逐项选择后搬到新分支」（`move-resolve`）与说明；逐项选择后搬的计划形状 `MergedMovePlan`
-- `rx-admin-template/packages/collaboration/src/client/my-changes.ts`（ADMIN-US-231 新增）—— `move-resolve` 有未保存输入时拦下、不弹放弃的确认框
-- `rx-admin-template/packages/collaboration/src/client/attention.ts`（ADMIN-US-227 新增、ADMIN-US-232 扩展）—— 登记派生的 `succeeded` 条目类型与它的两个动作；接替登记不再声明为会拦同分支命令的类型（D-29）；给 ADMIN-US-235 的 `merged` 条目加 `move-resolve`；工作树内的停用随 ADMIN-US-260 撤回（D-38）不做
-- `rx-admin-template/packages/collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 更新分支适用的原因码；新增 `change-request-open`
-- `rx-admin-template/packages/collaboration/src/client/space-lock.ts`（ADMIN-US-250 新增）—— 独占段的遮罩原因增加「正在更新分支」；独占段的 `end` 带上撤销边界推进了没有（`advanced`，只读的第一段为 false）
-- `rx-admin-template/packages/collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记「更新分支」一行：所需权限、对象级条件、命令与入口
-- `rx-admin-template/packages/collaboration/src/client/test-points.ts`（ADMIN-US-258 新增）—— 测试注入点 `update-written`：重放已写到新分支、本机记录尚未改指
-- `rx-admin-template/packages/collaboration/src/server/space-features.contract.spec.ts`（ADMIN-US-242 新增）—— 命令矩阵加入接替登记
-- `rx-admin-template/packages/collaboration/src/model.ts` —— `Command` 增加接替登记；`Task` 增加接替自、原起点与被谁接替
-- `rx-admin-template/packages/collaboration/src/server/input.ts` —— 接替登记的字段校验；登记信息里的原起点
-- `rx-admin-template/packages/collaboration/src/server/tasks.ts` —— 接替登记的裁决；`upload`、`pr`、`pr_state` 对已被接替分支的拒绝；登记时存原起点
-- `rx-admin-template/packages/collaboration/src/server/scope.ts` —— 接替登记的加载与加锁顺序
-- `rx-admin-template/packages/collaboration/src/server/plan.ts` —— 接替登记的预加载声明
-- `rx-admin-template/packages/collaboration/src/server/content.ts` —— 按上一条声明读取新起点时的内容与路径
-- `rx-admin-template/packages/collaboration/src/server/pg-workspace.ts` —— 登记行读写两个新列；读出被谁接替
-- `rx-admin-template/packages/collaboration/src/server/memory.testing.ts` —— 内存存储同步支持两个新列
-- `rx-admin-template/packages/collaboration/src/rows.ts` —— 分支行映射带上新列
-- `rx-admin-template/packages/collaboration/src/reader.ts` —— 待拉取读取函数的结果带上接替分支；按分支范围读「更新前的历史」
+- `packages/rx-collaboration/src/client/pull-landing.ts`（ADMIN-US-230 新增）—— 重放加入冲突选择；输入核对；失败回退
+- `packages/rx-collaboration/src/client/branch-update.ts`（新增）—— 更新分支的流程（仅在此设备与已推送两条路径），以及确认框、结果提示与「更新前的历史」的原生 DOM
+- `packages/rx-collaboration/src/client/branch-update.spec.ts`（新增）—— 按位置（分支、主干位置）与标记原因（`conflict`、`limit`）选入口名与词条；主干位置的入口只在记有「上次以冲突被拒」时出现，`limit` 时没有冲突即确认后直接完成，更新完成后清除
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 建新分支、重放后存成版本、改指与原分支留存；结果不确定时的接替标记、重试前的重新导出与放弃；另一台设备上跟到接替分支
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 本机记录增加原起点、接替登记的待确认信息与改指；主干位置「上次以冲突被拒」的标记（带原因字段 `conflict` 或 `limit`）原定由 ADMIN-US-261 写入，261 随 D-25 不交付、已归档（D-38），没有加
+- `packages/rx-collaboration/src/client/controller.ts` —— 发起接替登记；待确认接替登记的确认结果、重试与放弃；`tasks` 类通知后识别被接替的分支
+- `packages/rx-collaboration/src/client/pull-view.ts`（ADMIN-US-230 新增）—— 常驻提示加「更新分支」；主干位置上换成「处理冲突」与对应的下一步说明
+- `packages/rx-collaboration/src/client/succeeded-branch.ts`（新增）—— 另一台设备：沿接替关系找最后一条接替分支、团队页要钉住的接替分支、`succeeded` 条目与「搬到更新后的分支」的计划形状
+- `packages/rx-collaboration/src/client/branch-update-view.ts`（新增）—— 只读的「更新前的历史」对话框（沿用历史页的版本行，可沿接替关系往前翻）
+- `packages/rx-collaboration/src/client/conflict-view.ts`（ADMIN-US-255 新增）—— 冲突处理的 `move` 场景与目标一侧（主干或更新后的分支）的称呼
+- `packages/rx-collaboration/src/client/sync-workbench.ts`（ADMIN-US-227 新增）—— 已被接替的位置状态、`succeeded` 条目的派生来源与两个动作、「更新前的历史」的打开动作
+- `packages/rx-collaboration/src/client/branch-chip.ts`（ADMIN-US-249 新增）—— 下拉加「更新分支」与「更新前的历史」，主干位置上为「处理冲突」；「已在另一台设备更新」的呈现
+- `packages/rx-collaboration/src/client/branch-state.ts`（ADMIN-US-249 新增）—— 状态推导加入已被接替
+- `packages/rx-collaboration/src/client/merged-branch.ts`（ADMIN-US-235 新增）—— 搬不动条目的动作加「逐项选择后搬到新分支」（`move-resolve`）与说明；逐项选择后搬的计划形状 `MergedMovePlan`
+- `packages/rx-collaboration/src/client/my-changes.ts`（ADMIN-US-231 新增）—— `move-resolve` 有未保存输入时拦下、不弹放弃的确认框
+- `packages/rx-collaboration/src/client/attention.ts`（ADMIN-US-227 新增、ADMIN-US-232 扩展）—— 登记派生的 `succeeded` 条目类型与它的两个动作；接替登记不再声明为会拦同分支命令的类型（D-29）；给 ADMIN-US-235 的 `merged` 条目加 `move-resolve`；工作树内的停用随 ADMIN-US-260 撤回（D-38）不做
+- `packages/rx-collaboration/src/client/sync-reasons.ts`（ADMIN-US-227 新增）—— 更新分支适用的原因码；新增 `change-request-open`
+- `packages/rx-collaboration/src/client/space-lock.ts`（ADMIN-US-250 新增）—— 独占段的遮罩原因增加「正在更新分支」；独占段的 `end` 带上撤销边界推进了没有（`advanced`，只读的第一段为 false）
+- `packages/rx-collaboration/src/space-features.ts`（ADMIN-US-242 新增）—— 登记「更新分支」一行：所需权限、对象级条件、命令与入口
+- `packages/rx-collaboration/src/client/test-points.ts`（ADMIN-US-258 新增）—— 测试注入点 `update-written`：重放已写到新分支、本机记录尚未改指
+- `packages/rx-collaboration/src/server/space-features.contract.spec.ts`（ADMIN-US-242 新增）—— 命令矩阵加入接替登记
+- `packages/rx-collaboration/src/model.ts` —— `Command` 增加接替登记；`Task` 增加接替自、原起点与被谁接替
+- `packages/rx-collaboration/src/server/input.ts` —— 接替登记的字段校验；登记信息里的原起点
+- `packages/rx-collaboration/src/server/tasks.ts` —— 接替登记的裁决；`upload`、`pr`、`pr_state` 对已被接替分支的拒绝；登记时存原起点
+- `packages/rx-collaboration/src/server/scope.ts` —— 接替登记的加载与加锁顺序
+- `packages/rx-collaboration/src/server/plan.ts` —— 接替登记的预加载声明
+- `packages/rx-collaboration/src/server/content.ts` —— 按上一条声明读取新起点时的内容与路径
+- `packages/rx-collaboration/src/server/pg-workspace.ts` —— 登记行读写两个新列；读出被谁接替
+- `packages/rx-collaboration/src/server/memory.testing.ts` —— 内存存储同步支持两个新列
+- `packages/rx-collaboration/src/rows.ts` —— 分支行映射带上新列
+- `packages/rx-collaboration/src/reader.ts` —— 待拉取读取函数的结果带上接替分支；按分支范围读「更新前的历史」
 - `rx-admin-template/supabase/migrations/`（新增一份迁移）—— 登记表两列与唯一索引；改写 `admin_tasks`；待拉取读取函数返回接替分支
 - `rx-admin-template/deploy/migrations.json` —— 登记新迁移的回滚说明
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 确认框、结果提示、停用原因、条目与拒绝原因的词条；主干位置上的入口名、常驻提示、确认框与结果提示
-- `rx-admin-template/packages/collaboration/src/server/engine.spec.ts` —— 接替登记的授权、状态前置、起点校验与幂等
-- `rx-admin-template/packages/collaboration/src/server/repository.integration.spec.ts` —— 接替登记与推送、新建变更请求并发时的裁决；唯一索引
-- `rx-admin-template/packages/collaboration/src/server/service-role.integration.spec.ts` —— 登记表仍只追加；重跑迁移后权限逐项不变
-- `rx-admin-template/packages/collaboration/src/server/read-projections.integration.spec.ts` —— `admin_tasks` 新列的可见性：成员、只读成员、被移出成员、跨空间
-- `rx-admin-template/packages/collaboration/src/client/team-exchange.integration.spec.ts` —— 真实服务端上的更新分支：重放结果与服务端合并预览一致、另一台设备跟随
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.spec.ts` —— 重放失败回退、输入变化后重算、结果不确定期间的本机状态
-- `rx-admin-template/packages/collaboration/e2e/shell/branch-update.spec.ts`（新增）—— 三端同一份浏览器用例；目录由 ADMIN-US-225 建立
-- `rx-admin-template/packages/collaboration/e2e/support/branch-update.ts`（新增）—— 浏览器用例的助手：入口、冲突处理、确认框与结果提示
-- `rx-admin-template/packages/collaboration/e2e/shell/role-bypass.spec.ts`（ADMIN-US-242 新增）—— 绕过界面的探针 `update-branch › succeed`
+- `packages/rx-collaboration/src/messages.ts` —— 确认框、结果提示、停用原因、条目与拒绝原因的词条；主干位置上的入口名、常驻提示、确认框与结果提示
+- `packages/rx-collaboration/src/server/engine.spec.ts` —— 接替登记的授权、状态前置、起点校验与幂等
+- `packages/rx-collaboration/src/server/repository.integration.spec.ts` —— 接替登记与推送、新建变更请求并发时的裁决；唯一索引
+- `packages/rx-collaboration/src/server/service-role.integration.spec.ts` —— 登记表仍只追加；重跑迁移后权限逐项不变
+- `packages/rx-collaboration/src/server/read-projections.integration.spec.ts` —— `admin_tasks` 新列的可见性：成员、只读成员、被移出成员、跨空间
+- `packages/rx-collaboration/src/client/team-exchange.integration.spec.ts` —— 真实服务端上的更新分支：重放结果与服务端合并预览一致、另一台设备跟随
+- `packages/rx-collaboration/src/client/team-tasks.spec.ts` —— 重放失败回退、输入变化后重算、结果不确定期间的本机状态
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/branch-update.spec.ts`（新增）—— 三端同一份浏览器用例；目录由 ADMIN-US-225 建立
+- `rx-admin-template/apps/fullstack-e2e/e2e/support/branch-update.ts`（新增）—— 浏览器用例的助手：入口、冲突处理、确认框与结果提示
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/role-bypass.spec.ts`（ADMIN-US-242 新增）—— 绕过界面的探针 `update-branch › succeed`
 
 ## References
 

@@ -1,7 +1,7 @@
+import { createPageSlot, defaultSyncWorkbench, mountOrderPage } from '@aiao/rx-collaboration';
+import { authSession } from '@aiao/rx-collaboration/auth';
 import type { EntityListDataSource } from '@aiao/rx-model';
 import { EntityList } from '@aiao/rx-model-react';
-import { createPageSlot, defaultSyncWorkbench, mountOrderPage } from '@rx-admin-template/collaboration';
-import { authSession } from '@rx-admin-template/collaboration/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createOrderDatabase } from '../rx/order-database';
 import { workbenchShell } from '../shell/workbench-shell';

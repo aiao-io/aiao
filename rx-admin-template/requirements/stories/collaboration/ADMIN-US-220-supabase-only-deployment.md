@@ -47,13 +47,13 @@ capabilities: []
 
 验收证据（本地）：
 
-- AC#1 ✅（按 [D-12](../../decisions.md#d-12验收环境用本地自托管-supabase)，全新 Supabase 项目是从零建起的本地自托管预演栈）：协作 e2e 的 Edge 模式（`nx e2e admin-collaboration -c edge`）全部通过，此时不起任何 Node 协作服务，命令全部经 `supabase/edge-runtime:v1.74.0` 里的函数执行；「干净库 → 迁移 → 设专用角色口令 → 起函数 → 初始化 → 走完全部命令」由契约测试覆盖（无浏览器）。本地预演复验：在从零建起的自托管 Supabase 上执行迁移、部署函数、初始化之后，三端协作 e2e 经部署地址全部通过，命令都经函数执行，不需要额外服务器。上云时在托管项目上的复验见 [ADMIN-US-270](ADMIN-US-270-hosted-supabase-reverification.md)（不是本故事的关闭条件）。
+- AC#1 ✅（按 [D-12](../../decisions.md#d-12验收环境用本地自托管-supabase)，全新 Supabase 项目是从零建起的本地自托管预演栈）：协作 e2e 的 Edge 模式（`nx e2e rx-collaboration -c edge`）全部通过，此时不起任何 Node 协作服务，命令全部经 `supabase/edge-runtime:v1.74.0` 里的函数执行；「干净库 → 迁移 → 设专用角色口令 → 起函数 → 初始化 → 走完全部命令」由契约测试覆盖（无浏览器）。本地预演复验：在从零建起的自托管 Supabase 上执行迁移、部署函数、初始化之后，三端协作 e2e 经部署地址全部通过，命令都经函数执行，不需要额外服务器。上云时在托管项目上的复验见 [ADMIN-US-270](ADMIN-US-270-hosted-supabase-reverification.md)（不是本故事的关闭条件）。
 - AC#2 ✅：`contract.integration.spec.ts` 的同一套用例按基础 URL 分别打 Node 与 Edge 入口：幂等重放与换参数复用操作 ID、同任务并发上传一胜一负、撤权与批准交错（触发器加咨询锁确定性制造两种顺序）、9 种权限拒绝、合并中途失败回滚后原操作 ID 重试、等锁超时与连接池耗尽返回 503、客户端按 `Retry-After` 重发只执行一次、21 种命令由专用角色执行；两个入口的规范化结果逐项相等（[结果](../../plans/evidence/collaboration-edge-contract-2026-11-18.json)）。拓扑为干净的临时 PostgreSQL 加 transaction 模式的 PgBouncer（代测 Supavisor 的约束）。
-- AC#3 ✅：10000 条共享记录、约 1000 个提交的工作区上，每个请求由新建的 worker 处理（含冷启动、建连与认证），限额同线上（CPU 软限 1 s、硬限 2 s，内存 256 MB），基准为 `pnpm nx run admin-collaboration:benchmark-edge`。按现行的平台交换格式（[结果](../../plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动 100 / 1000 / 5000 / 10000 条记录时上传 CPU 53 / 81 / 179 / 318 ms、候选 54 / 171 / 345 / 572 ms、合并 63 / 169 / 594 / 1068 ms；最坏情形是一个 PR 改动全部 10000 条记录后合并，CPU 1068 ms，为硬限的 53%，worker 关闭时的内存占用最大 47.7 MB；CPU 限额收紧到 1 s 或内存限额压到 64 MB 时这一合并失败。交换格式之前的提交格式（每档 3 次，[结果](../../plans/evidence/collaboration-edge-resource-2026-11-18.json)）在内存限额 96 MB、CPU 限额 1.5 s 下仍全部通过，合并最大 CPU 1300 ms。请求上限为 4 MiB，让单个提交一万项变更在资产体量下可上传，改动一万条的上传 2.26 MiB。托管平台的冷启动与 CPU 计量在 [ADMIN-US-270](ADMIN-US-270-hosted-supabase-reverification.md) AC#7 复测。
+- AC#3 ✅：10000 条共享记录、约 1000 个提交的工作区上，每个请求由新建的 worker 处理（含冷启动、建连与认证），限额同线上（CPU 软限 1 s、硬限 2 s，内存 256 MB），基准为 `pnpm nx run rx-collaboration:benchmark-edge`。按现行的平台交换格式（[结果](../../plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动 100 / 1000 / 5000 / 10000 条记录时上传 CPU 53 / 81 / 179 / 318 ms、候选 54 / 171 / 345 / 572 ms、合并 63 / 169 / 594 / 1068 ms；最坏情形是一个 PR 改动全部 10000 条记录后合并，CPU 1068 ms，为硬限的 53%，worker 关闭时的内存占用最大 47.7 MB；CPU 限额收紧到 1 s 或内存限额压到 64 MB 时这一合并失败。交换格式之前的提交格式（每档 3 次，[结果](../../plans/evidence/collaboration-edge-resource-2026-11-18.json)）在内存限额 96 MB、CPU 限额 1.5 s 下仍全部通过，合并最大 CPU 1300 ms。请求上限为 4 MiB，让单个提交一万项变更在资产体量下可上传，改动一万条的上传 2.26 MiB。托管平台的冷启动与 CPU 计量在 [ADMIN-US-270](ADMIN-US-270-hosted-supabase-reverification.md) AC#7 复测。
 - AC#4 ✅：迁移建 NOLOGIN、无口令的专用角色 `admin_collaboration`，只授予协作对象的最小权限，广播只能经 SECURITY DEFINER 函数 `admin_private.broadcast()` 发往协作频道；口令由部署步骤以 SCRAM 校验值设置。`service-role.integration.spec.ts` 证明它不是超级用户、不能绕过 RLS、读不到 `bootstrap_key`、访问不了 auth / storage / vault / realtime、不能改表与策略或切换角色；两个入口启动时检查连接串用户名必须是该角色，`runtime.spec` 断言从不读取 service role key 与 `SUPABASE_DB_URL`；`secrets-check` 通过。
 - AC#5 ✅：连接池耗尽、语句或等锁超时、连接中断与重试用尽的死锁统一返回 503、`Retry-After` 与错误码 `unavailable`，事务整体回滚；客户端对 503 / 504 / 546 用同一操作 ID 自动重发，最多 4 次。`availability.spec` 与契约测试三项证明两个入口都只执行一次。
 - 初始化审计事件用新生成的操作 ID，不含初始化密钥（`engine.spec.ts`「审计事件不含初始化密钥」）；密钥扫描名单含 `ADMIN_OWNER_DATABASE_URL`、`ADMIN_SERVICE_PASSWORD`、`ADMIN_JWT_SECRET`。
-- 复验：`pnpm nx run admin-collaboration:test-integration`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e -c edge` 与 `pnpm nx run admin-collaboration:benchmark-edge`。
+- 复验：`pnpm nx run rx-collaboration:test-integration`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e -c edge` 与 `pnpm nx run rx-collaboration:benchmark-edge`。
 
 ## 技术笔记
 
@@ -61,14 +61,14 @@ capabilities: []
 
 ## 实现文件
 
-- 两个入口共用的 fetch 处理函数与装配：`packages/collaboration/src/server/handler.ts`、`runtime.ts`；Node 入口 `http.ts` / `start.ts` / `main.ts`，Edge 入口 `edge.ts` 与 `rx-admin-template/supabase/functions/admin-collaboration/index.ts`。
+- 两个入口共用的 fetch 处理函数与装配：`packages/rx-collaboration/src/server/handler.ts`、`runtime.ts`；Node 入口 `http.ts` / `start.ts` / `main.ts`，Edge 入口 `edge.ts` 与 `rx-admin-template/supabase/functions/admin-collaboration/index.ts`。
 - 打包与本地运行：`scripts/build-edge.mjs`（esbuild 自包含 ESM，产物不进仓库）、`scripts/serve-edge.mjs`、`scripts/edge-runtime/`（限额同线上的主服务）。
 - 可重试错误：`src/server/availability.ts`，客户端重发在 `src/client/api.ts`。
-- 专用角色：`rx-admin-template/supabase/migrations/202611180001_service_role.sql`，口令设置 `nx run admin-collaboration:service-role`。
+- 专用角色：`rx-admin-template/supabase/migrations/202611180001_service_role.sql`，口令设置 `nx run rx-collaboration:service-role`。
 - 部署步骤与 Supavisor 约束见协作包 README「只部署 Supabase」一节。
 
 ## References
 
 - [协作后端收敛实施计划](../../plans/collaboration-convergence-tasks.md)
-- [协作包运行说明](../../../packages/collaboration/README.md)
+- [协作包运行说明](../../../../packages/rx-collaboration/README.md)
 - [ADMIN-EPIC-004](../../epics/ADMIN-EPIC-004.md)

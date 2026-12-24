@@ -50,7 +50,7 @@ capabilities: []
 | 10  | 全新部署且只有已验证初始用户                       | 使用可信服务端初始化入口，重试并注入中途失败          | 原子创建团队、管理员、空共享分支及默认至少一名非作者批准策略；重复不重建，参数不一致拒绝，失败无半初始化或样例导入 | ✅   |
 | 11  | 三端连接同一初始化环境                             | 分别完成正确/错误账号接受、重发、团队切换和无团队登录 | 身份、邀请状态、默认策略与隔离结果一致；普通浏览器无法调用初始化入口抢占管理员                                     | ✅   |
 
-验收证据：engine 单元覆盖邀请重发、邮箱不匹配、过期、邀请人撤权、重复接受及禁止隐式提权；PostgreSQL 集成覆盖接受与撤销/重发并发、初始化中途失败全部回滚及幂等重试；三端浏览器覆盖无团队登录、正确/错误账号接受与双团队切换。邀请链接由管理员复制交付；令牌放在 URL fragment（`#join=…`），不进入请求行、代理日志与 Referer（`invitation-link.spec.ts` 覆盖生成、解析与非法格式），invite / accept_invite 的审计详情不再包含受邀邮箱与令牌摘要（`engine.spec.ts`），受邀邮箱只对有成员管理权的成员可见。接受邀请时用户尚不是成员，客户端不预读要求成员读权限的回执，直接按原 operationId 发送命令，由服务端幂等返回原结果（`controller.spec.ts`）。复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run admin-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
+验收证据：engine 单元覆盖邀请重发、邮箱不匹配、过期、邀请人撤权、重复接受及禁止隐式提权；PostgreSQL 集成覆盖接受与撤销/重发并发、初始化中途失败全部回滚及幂等重试；三端浏览器覆盖无团队登录、正确/错误账号接受与双团队切换。邀请链接由管理员复制交付；令牌放在 URL fragment（`#join=…`），不进入请求行、代理日志与 Referer（`invitation-link.spec.ts` 覆盖生成、解析与非法格式），invite / accept_invite 的审计详情不再包含受邀邮箱与令牌摘要（`engine.spec.ts`），受邀邮箱只对有成员管理权的成员可见。接受邀请时用户尚不是成员，客户端不预读要求成员读权限的回执，直接按原 operationId 发送命令，由服务端幂等返回原结果（`controller.spec.ts`）。复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-collaboration:test-integration` 与 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`。
 
 ## 技术笔记
 
@@ -58,9 +58,9 @@ capabilities: []
 
 ## 实现文件
 
-本故事的产品实现位于私有包 `rx-admin-template/packages/collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`rx-admin-template/packages/collaboration/src/server/membership.ts`、`src/client/admin-view.ts`、`src/server/engine.spec.ts`、`src/server/repository.integration.spec.ts`。
+本故事的产品实现位于私有包 `packages/rx-collaboration/`，三端通过 `/collaboration` 路由接入同一共享 UI。具体入口：`packages/rx-collaboration/src/server/membership.ts`、`src/client/admin-view.ts`、`src/server/engine.spec.ts`、`src/server/repository.integration.spec.ts`。
 
-首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../packages/collaboration/README.md)。
+首版实现与验收的历史记录见 [协作实现与验收记录](../../plans/collaboration-implementation.md)；现行实现边界见[协作包 README](../../../../packages/rx-collaboration/README.md)。
 
 ## References
 

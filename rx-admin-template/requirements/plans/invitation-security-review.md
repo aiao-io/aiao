@@ -14,12 +14,12 @@
 服务端：
 
 - 迁移里的 [`admin_invitation_preview`](../../supabase/migrations/202612020245_invitation_preview_decline.sql)：邀请状态约束、通知表的类别与详情两列、通知投影、预览函数及其授权；写法对照 [`rx_caller_grants`](../../supabase/migrations/202611290001_team_grants.sql)。
-- [`decline()`](../../packages/collaboration/src/server/membership.ts) 所在的成员命令：`invite()`、`invitationOf()`、`demandUsable()`、`accept()`。
-- [`fromInvitee`](../../packages/collaboration/src/server/engine.ts)、`plan()`、`execute()`、`receipt()`、`auditExcluded`；[`route()`](../../packages/collaboration/src/server/handler.ts) 与 `respond()`；[`confirm()`](../../packages/collaboration/src/server/identity.ts)；[`parseCommand()`](../../packages/collaboration/src/server/input.ts)；[`exclusive`](../../packages/collaboration/src/server/scope.ts) 与 `gather()`；[`authorize()`](../../packages/collaboration/src/server/access.ts)；[`PgWorkspaceWriter`](../../packages/collaboration/src/server/pg-workspace.ts) 的加载与写回；[`errorReport()`](../../../packages/error-reporting/src/report.ts) 的脱敏。
+- [`decline()`](../../../packages/rx-collaboration/src/server/membership.ts) 所在的成员命令：`invite()`、`invitationOf()`、`demandUsable()`、`accept()`。
+- [`fromInvitee`](../../../packages/rx-collaboration/src/server/engine.ts)、`plan()`、`execute()`、`receipt()`、`auditExcluded`；[`route()`](../../../packages/rx-collaboration/src/server/handler.ts) 与 `respond()`；[`confirm()`](../../../packages/rx-collaboration/src/server/identity.ts)；[`parseCommand()`](../../../packages/rx-collaboration/src/server/input.ts)；[`exclusive`](../../../packages/rx-collaboration/src/server/scope.ts) 与 `gather()`；[`authorize()`](../../../packages/rx-collaboration/src/server/access.ts)；[`PgWorkspaceWriter`](../../../packages/rx-collaboration/src/server/pg-workspace.ts) 的加载与写回；[`errorReport()`](../../../packages/error-reporting/src/report.ts) 的脱敏。
 
 客户端：
 
-- [`mountInvitationCard()`](../../packages/collaboration/src/client/invitation-card.ts) 与 `invitationPasteBox()`；[`createInvitationLink()`](../../packages/collaboration/src/client/invitation-link.ts) 与 `tokenDigest()`；[`tokenCommands`](../../packages/collaboration/src/client/controller.ts) 与 `executeCommand()`；[`declareUnrecorded()`](../../packages/collaboration/src/client/pending-requests.ts)；[`supabaseReadSource()`](../../packages/collaboration/src/read-source.ts) 的 `call()`；[`invitationEntry()`](../../packages/collaboration/src/client/team-picker.ts)；`mount.ts` 的落地卡片部分；[`createInvitation()`](../../packages/collaboration/src/client/invite-view.ts) 的令牌生成；[`mountAccount()`](../../packages/collaboration/src/client/account-menu.ts)；[`FormDrafts`](../../packages/collaboration/src/client/form-drafts.ts)。
+- [`mountInvitationCard()`](../../../packages/rx-collaboration/src/client/invitation-card.ts) 与 `invitationPasteBox()`；[`createInvitationLink()`](../../../packages/rx-collaboration/src/client/invitation-link.ts) 与 `tokenDigest()`；[`tokenCommands`](../../../packages/rx-collaboration/src/client/controller.ts) 与 `executeCommand()`；[`declareUnrecorded()`](../../../packages/rx-collaboration/src/client/pending-requests.ts)；[`supabaseReadSource()`](../../../packages/rx-collaboration/src/read-source.ts) 的 `call()`；[`invitationEntry()`](../../../packages/rx-collaboration/src/client/team-picker.ts)；`mount.ts` 的落地卡片部分；[`createInvitation()`](../../../packages/rx-collaboration/src/client/invite-view.ts) 的令牌生成；[`mountAccount()`](../../../packages/rx-collaboration/src/client/account-menu.ts)；[`FormDrafts`](../../../packages/rx-collaboration/src/client/form-drafts.ts)。
 - 三端门禁 [`loginUrl()`](../../apps/react/src/app/shell/auth-gate.ts)（Angular、Vue 的 `auth-gate.ts` 同名）与三端登录页对邀请片段的处理。
 
 不在范围：真栈（Supabase、Edge Function）与浏览器端到端运行，本次没有起容器；部署环境的数据库日志配置；接受与拒绝之外的成员命令。
@@ -132,7 +132,7 @@
 
 ```bash
 export PATH="$HOME/.nvm/versions/node/v26.12.0/bin:$PATH"
-cd rx-admin-template/packages/collaboration
+cd packages/rx-collaboration
 npx vitest run src/server/invitations.spec.ts src/server/invitation-preview.spec.ts src/server/handler.spec.ts \
   src/server/monitor.spec.ts src/client/invitation-card.spec.ts src/client/invitation-link.spec.ts --coverage.enabled=false
 npx vitest run src/client/controller.spec.ts -t "明文令牌" --coverage.enabled=false

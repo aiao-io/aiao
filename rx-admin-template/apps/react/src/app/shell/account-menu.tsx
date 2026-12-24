@@ -1,4 +1,4 @@
-import { mountAccount } from '@rx-admin-template/collaboration/auth';
+import { mountAccount } from '@aiao/rx-collaboration/auth';
 import { useEffect, useRef } from 'react';
 import { appConfig } from '../app-config';
 import { workbenchShell } from './workbench-shell';

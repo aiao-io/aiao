@@ -1,3 +1,10 @@
+import {
+  carriesInvitation,
+  deliveredSpaceRoutes,
+  retiredSpaceRoutes,
+  spaceRoutes,
+  workbenchPath
+} from '@aiao/rx-collaboration/auth';
 import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
@@ -10,13 +17,6 @@ import {
   type Routes
 } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import {
-  carriesInvitation,
-  deliveredSpaceRoutes,
-  retiredSpaceRoutes,
-  spaceRoutes,
-  workbenchPath
-} from '@rx-admin-template/collaboration/auth';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { legacyLocalMatcher, legacySpaceMatcher, routes, workbenchIndex } from './app.routes';
 import { requireLogin, requireSpaceLeave } from './shell/auth-gate';
@@ -287,4 +287,4 @@ describe('真实路由表的匹配（页面换成占位，重定向页保持真�
 // 的 provideRouter 固定注入 FakeNavigationPlatformLocation，FakeNavigation 的 pushState 只在 navigate() 流转内生效、
 // MockLocationStrategy.pushState 是 no-op，历史条目从不落地，Location.back() 无法真实触发一次 popstate 导航
 // （React 的 createMemoryRouter 与 Vue 的 createMemoryHistory 可模拟，Angular 单测环境不可）。该行为由三端共享的
-// 全栈 e2e（packages/collaboration/e2e/shell/space-routes.spec.ts 的浏览器后退断言）在真实浏览器上验收。
+// 全栈 e2e（apps/fullstack-e2e/e2e/shell/space-routes.spec.ts 的浏览器后退断言）在真实浏览器上验收。

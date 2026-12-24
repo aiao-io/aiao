@@ -57,7 +57,7 @@ async function packageRoot(from: string = path.dirname(fileURLToPath(import.meta
 /** 函数目录、主服务与事件 worker 的位置。 */
 export async function edgePaths() {
   const root = await packageRoot();
-  const functions = path.join(root, '..', '..', 'supabase', 'functions');
+  const functions = path.join(root, '..', '..', 'rx-admin-template', 'supabase', 'functions');
   return {
     functions,
     bundle: path.join(functions, edgeFunctionName, 'dist', 'collaboration.js'),
@@ -88,7 +88,7 @@ export async function healthy(origin: string, timeoutMs = 30_000): Promise<void>
 export async function startEdgeFunction(options: EdgeFunctionOptions): Promise<EdgeFunction> {
   const paths = await edgePaths();
   if (!options.functions && !(await stat(paths.bundle).catch(absent))?.isFile())
-    throw new Error(`Missing ${paths.bundle}; run \`pnpm nx run admin-collaboration:build-edge\` first`);
+    throw new Error(`Missing ${paths.bundle}; run \`pnpm nx run rx-collaboration:build-edge\` first`);
   const functions = options.functions ?? paths.functions;
   const container = `admin-edge-${randomUUID().slice(0, 8)}`;
   const args = ['run', '-d', '--rm', '--name', container, '--add-host', 'host.docker.internal:host-gateway'];

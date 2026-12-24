@@ -21,14 +21,14 @@ capabilities: [rx:US-237]
 
 ## 背景
 
-- 协作包 `@rx-admin-template/collaboration/auth` 的 `AuthSession`（`packages/collaboration/src/client/session.ts`）是三端路由守卫（`shell/auth-gate.ts`）与外壳账号菜单共同订阅的全局会话。
+- 协作包 `@aiao/rx-collaboration/auth` 的 `AuthSession`（`packages/rx-collaboration/src/client/session.ts`）是三端路由守卫（`shell/auth-gate.ts`）与外壳账号菜单共同订阅的全局会话。
 - 平台 [US-237](../../../../requirements/stories/adapter/US-237-supabase-session-layer.md)（Done）提供框架无关的会话层：`@aiao/rx-adapter-supabase/session` 的 `SupabaseSession`，dev-rx-supabase 与 Admin 都用它。本机身份记录是 `{ version, user: { id, email, anonymous }, expiresAt }`，键为 `<前缀>:<scope>:identity`（`storageKey` 设前缀）；登录方式由应用给（`signIn(auth => auth.verifyOtp(...))`），`requireConfirmedEmail` 对应「必须是已验证邮箱」；连不上 Auth 按离线处理，与 ADMIN-US-201 的口径相同；公开配置由应用取来后交给构造参数。行为以 [协作契约 C01](../../collaboration-contract.md#c01身份初始化与邀请) 与 [D-10](../../decisions.md#d-10全站登录与全局会话) 为准，方向见 [D-11](../../decisions.md#d-11supabase-接入走平台标准层)。
 
 ## 范围边界
 
 ### In Scope
 
-- 协作包 `@rx-admin-template/collaboration/auth` 的对外接口（路由守卫、账号菜单与团队协作所用的身份）改由平台会话层提供；删除协作包里自写的会话、本机身份缓存与跨标签页实现，不保留回退路径。
+- 协作包 `@aiao/rx-collaboration/auth` 的对外接口（路由守卫、账号菜单与团队协作所用的身份）改由平台会话层提供；删除协作包里自写的会话、本机身份缓存与跨标签页实现，不保留回退路径。
 - 本机工作台与团队库的库名、身份取自会话层，与 [ADMIN-US-222](ADMIN-US-222-identity-bound-local-databases.md) 同口径（按身份分库的验收见该故事 AC#1、AC#5）。
 - 一页一个 Supabase 客户端：协作读取（PostgREST / RPC）、Realtime 频道与（[ADMIN-US-224](ADMIN-US-224-team-database-standard-grants.md) 之后的）适配器都用它。
 - e2e 模拟认证服务（`apps/react-e2e/auth/e2e-auth-server.mjs`）继续可用；生产代码里没有跳过登录的开关（D-10 第 5 条）。
@@ -55,12 +55,12 @@ capabilities: [rx:US-237]
 
 验收证据：
 
-- 实现：协作包 [`session.ts`](../../../packages/collaboration/src/client/session.ts) 的 `AuthSession` 改为平台会话层 `SupabaseSession` 之上的一层：建客户端、Auth 确认、本机身份记录、离线沿用、跨标签页退出与退出拦截都由平台提供；协作包只保留从命令入口取公开配置（离线用缓存的那份）、登录提示与 GoTrue 错误的产品词条，以及协作界面用的 `identity` / `change` 事件。平台为此补了快照的 `expiresAt`（C01 离线冷启动按它判定）与 `invalidate()`（命令入口判会话失效时不跑退出拦截），见平台 US-237 的技术笔记。
-- AC#1～#6：协作 e2e [`collaboration.spec.ts`](../../../packages/collaboration/e2e/collaboration.spec.ts) 全部通过，覆盖真实 `verifyOtp`、错误与重复使用的验证码、离线冷启动的有效与过期、退出与撤权锁定；三端 app e2e 全部通过（全站登录门禁、跨标签页退出、换号）。协作包单测：[`session.spec.ts`](../../../packages/collaboration/src/client/session.spec.ts)（初始化、验证码登录与错误词条、退出拦截、另一个页面退出、离线冷启动、离线时 supabase-js 恢复出的会话绕不过本机身份、会话自然过期、连不上 Auth、联网确认后派发 `identity`、命令入口判会话失效）与 [`controller.spec.ts`](../../../packages/collaboration/src/client/controller.spec.ts)（离线冷启动、锁定前存草稿与跨账号队列）。
+- 实现：协作包 [`session.ts`](../../../../packages/rx-collaboration/src/client/session.ts) 的 `AuthSession` 改为平台会话层 `SupabaseSession` 之上的一层：建客户端、Auth 确认、本机身份记录、离线沿用、跨标签页退出与退出拦截都由平台提供；协作包只保留从命令入口取公开配置（离线用缓存的那份）、登录提示与 GoTrue 错误的产品词条，以及协作界面用的 `identity` / `change` 事件。平台为此补了快照的 `expiresAt`（C01 离线冷启动按它判定）与 `invalidate()`（命令入口判会话失效时不跑退出拦截），见平台 US-237 的技术笔记。
+- AC#1～#6：协作 e2e [`collaboration.spec.ts`](../../../apps/fullstack-e2e/e2e/collaboration.spec.ts) 全部通过，覆盖真实 `verifyOtp`、错误与重复使用的验证码、离线冷启动的有效与过期、退出与撤权锁定；三端 app e2e 全部通过（全站登录门禁、跨标签页退出、换号）。协作包单测：[`session.spec.ts`](../../../../packages/rx-collaboration/src/client/session.spec.ts)（初始化、验证码登录与错误词条、退出拦截、另一个页面退出、离线冷启动、离线时 supabase-js 恢复出的会话绕不过本机身份、会话自然过期、连不上 Auth、联网确认后派发 `identity`、命令入口判会话失效）与 [`controller.spec.ts`](../../../../packages/rx-collaboration/src/client/controller.spec.ts)（离线冷启动、锁定前存草稿与跨账号队列）。
 - AC#7：一页一个客户端，由平台会话层建；协作包的浏览器端（`src/client`）不再有 `createClient`、`onAuthStateChange`、`BroadcastChannel` 与本机身份缓存（剩下的 `createClient` 在服务端的初始化脚本里）。
 - AC#8：协作 e2e 与三端 app e2e 全部通过。断言没有改；改的只有测试里写死的本机身份记录键——协作 e2e 的 C01 冷启动用例与三端 e2e 的「首屏不知道是谁」用例原先直接改写 `admin-collaboration-grant:/collaboration-api`，现在改写平台会话层的 `admin-collaboration-session:/collaboration-api:identity`（记录里同样是 `user.id` 与 `expiresAt`）。协作包单测里同样只换了这个键；`session.spec.ts` 里「邮箱没有验证的账号不算登录」由初始化抛错改为静默清掉本机会话（平台会话层的口径），结果仍是未登录、不留半登录状态。
 
-复验：`pnpm nx run admin-collaboration:test`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e` 与三端 app e2e（`pnpm nx run-many -t e2e -p rx-admin-template-react-e2e rx-admin-template-angular-e2e rx-admin-template-vue-e2e`）。
+复验：`pnpm nx run rx-collaboration:test`、`pnpm nx run rx-admin-template-fullstack-e2e:e2e` 与三端 app e2e（`pnpm nx run-many -t e2e -p rx-admin-template-react-e2e rx-admin-template-angular-e2e rx-admin-template-vue-e2e`）。
 
 ## 技术笔记
 
@@ -70,8 +70,8 @@ capabilities: [rx:US-237]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/session.ts` — `AuthSession` 建在平台会话层之上（`auth.ts` 的导出不变）；`package.json` 依赖 `@aiao/rx-adapter-supabase`
-- `rx-admin-template/packages/collaboration/src/messages.ts` — 退出失败的英文词条
+- `packages/rx-collaboration/src/client/session.ts` — `AuthSession` 建在平台会话层之上（`auth.ts` 的导出不变）；`package.json` 依赖 `@aiao/rx-adapter-supabase`
+- `packages/rx-collaboration/src/messages.ts` — 退出失败的英文词条
 - `packages/rx-adapter-supabase/src/session/` — 平台补的 `expiresAt` 与 `invalidate()`
 - 三端路由守卫（`shell/auth-gate.ts`）与账号菜单不变：它们只用 `AuthSession` 的对外接口
 

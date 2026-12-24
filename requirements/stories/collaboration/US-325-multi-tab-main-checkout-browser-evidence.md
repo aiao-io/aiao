@@ -29,7 +29,7 @@ tags: [collaboration, working-tree, multi-tab, sqlite-wasm, admin]
 
 ## 平台交付前 Admin 的做法
 
-产品用 Web Locks 互斥与广播后重读自行协调（ADMIN-US-250，回执等待上限 300 毫秒）；回归由 Admin 的 V3 用例（`packages/collaboration/e2e/validation/v3-two-tabs.spec.ts`）守住。
+产品用 Web Locks 互斥与广播后重读自行协调（ADMIN-US-250，回执等待上限 300 毫秒）；回归由 Admin 的 V3 用例（`rx-admin-template/apps/fullstack-e2e/e2e/validation/v3-two-tabs.spec.ts`）守住。
 
 ## 现状
 
@@ -72,7 +72,7 @@ tags: [collaboration, working-tree, multi-tab, sqlite-wasm, admin]
 ## 技术笔记
 
 - 用例要在真实浏览器里开两个页面，不能用同一页面里的两个实例代替：后者共用 JS 堆与适配器队列，测不到两条连接。
-- Admin 的 V3 原型（`packages/collaboration/e2e/validation/page/v3.ts`）可作写法参考；平台用例不依赖 Admin 的协作包与团队库配置。
+- Admin 的 V3 原型（`rx-admin-template/apps/fullstack-e2e/e2e/validation/page/v3.ts`）可作写法参考；平台用例不依赖 Admin 的协作包与团队库配置。
 
 ## 实现文件
 

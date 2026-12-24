@@ -137,11 +137,11 @@ tags: [domain, admin-framework, rx-model, ui-sdk, date-picker, tri-framework]
 
 以下是预计涉及范围，表示待实现职责，不表示功能已经交付。
 
-| 阶段 | 路径                                                                                                                                                  | 预计职责               |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| A    | `packages/rx-model-{angular,react,vue}/package.json`、`packages/rx-admin-react/package.json`、`rx-admin-template/packages/collaboration/package.json` | ui-sdk 版本锁定        |
-| B    | `packages/rx-model/src/entity-date.utils.ts`（新）、`packages/rx-model/src/entity-value.utils.ts`                                                     | 日期值约定与显示格式化 |
-| C、E | `packages/rx-model-{angular,react,vue}/src/entity-form/`                                                                                              | 表单控件               |
-| D    | `packages/rx-model-{angular,react,vue}/src/query-builder/value-input/`                                                                                | 筛选值控件             |
-| E    | `packages/rx-model-{angular,vue}/src/entity-list/`                                                                                                    | 列表视图设置的拖拽手柄 |
-| F    | `packages/rx-model/src/entity-table/editors/`                                                                                                         | 表格单元格编辑器       |
+| 阶段 | 路径                                                                                                                                   | 预计职责               |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| A    | `packages/rx-model-{angular,react,vue}/package.json`、`packages/rx-admin-react/package.json`、`packages/rx-collaboration/package.json` | ui-sdk 版本锁定        |
+| B    | `packages/rx-model/src/entity-date.utils.ts`（新）、`packages/rx-model/src/entity-value.utils.ts`                                      | 日期值约定与显示格式化 |
+| C、E | `packages/rx-model-{angular,react,vue}/src/entity-form/`                                                                               | 表单控件               |
+| D    | `packages/rx-model-{angular,react,vue}/src/query-builder/value-input/`                                                                 | 筛选值控件             |
+| E    | `packages/rx-model-{angular,vue}/src/entity-list/`                                                                                     | 列表视图设置的拖拽手柄 |
+| F    | `packages/rx-model/src/entity-table/editors/`                                                                                          | 表格单元格编辑器       |

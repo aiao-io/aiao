@@ -3,7 +3,7 @@ import { useI18n } from '@aiao/rx-i18n-vue';
 import { useAiaoRx } from '@aiao/rx-vue';
 import { watchEffect } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
-import { workbenchPath } from '@rx-admin-template/collaboration/auth';
+import { workbenchPath } from '@aiao/rx-collaboration/auth';
 import { visibleEntityEntries } from '../entities/entity-registry';
 const { t } = useI18n();
 const entries = visibleEntityEntries(useAiaoRx().config.entities);

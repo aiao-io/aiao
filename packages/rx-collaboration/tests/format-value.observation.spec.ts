@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 describe('formatEntityFieldValue 在协作包环境里的加载（ADMIN-US-255 观测）', () => {
   it('从主入口动态导入并格式化货币与日期', async () => {
     // 协作包今天没有声明依赖 rx-model（按包名解析不到）；这里按构建产物的路径直接求值主入口，看它在 Node 里能不能加载
-    const entry = new URL('../../../../packages/rx-model/dist/index.js', import.meta.url).href;
+    const entry = new URL('../../rx-model/dist/index.js', import.meta.url).href;
     const byPath = await import(/* @vite-ignore */ entry).then(
       (module: Record<string, unknown>) => {
         const format = module['formatEntityFieldValue'] as ((...args: unknown[]) => unknown) | undefined;

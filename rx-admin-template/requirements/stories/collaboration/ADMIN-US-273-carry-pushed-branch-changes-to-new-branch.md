@@ -65,7 +65,7 @@ capabilities: [rx:US-306, rx:US-314]
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`。
 
 - 全程在 ADMIN-US-250 的独占段内，属占用表「切换、新建与取回分支」一行。
 - 判定：`diff()` 读出工作树条目，用 `records.ts` 的 `mergeRecords()` 在这些记录上做三方判定（分支头的取值、工作树的取值、本机主干头的取值）。改动的记录在本机主干头上不存在、只存在于本分支已推送的版本里，记为依赖已推送内容（AC#2、AC#3）；同一字段在本机主干头上的取值与分支头不同、工作树也改了它，记为同字段不一致（AC#4）。任一项不能带走，整组都不带，零变化。
@@ -77,12 +77,12 @@ capabilities: [rx:US-306, rx:US-314]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— 已登记分支的三方判定、新分支上的重放、原分支的放弃、进行中标记的续做
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 进行中标记
-- `rx-admin-template/packages/collaboration/src/client/branch-chip.ts`（ADMIN-US-249 新增）—— 已登记分支上开放「把这些修改带到新分支」；不能带走时的说明
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 不能带走的原因与停用原因的中英文词条
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.spec.ts` —— 三方判定、整组不可带、中断续做
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts` —— 三端用例；249 AC#23 的断言改写
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— 已登记分支的三方判定、新分支上的重放、原分支的放弃、进行中标记的续做
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 进行中标记
+- `packages/rx-collaboration/src/client/branch-chip.ts`（ADMIN-US-249 新增）—— 已登记分支上开放「把这些修改带到新分支」；不能带走时的说明
+- `packages/rx-collaboration/src/messages.ts` —— 不能带走的原因与停用原因的中英文词条
+- `packages/rx-collaboration/src/client/team-tasks.spec.ts` —— 三方判定、整组不可带、中断续做
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts` —— 三端用例；249 AC#23 的断言改写
 
 ## References
 

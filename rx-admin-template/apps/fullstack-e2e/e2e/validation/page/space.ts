@@ -1,7 +1,7 @@
 /**
  * ADMIN-US-226 测试专用页的空间库：与三端应用同一份团队库配置（`teamDatabaseOptions()`，sqlite-wasm 主线程 + IndexedDB），
  * 经协作包的 `openTeamDatabase()` 打开；授权来源换成页内的桩客户端（只应答 `rx_caller_grants()`），不连云端。
- * 只在验证项目里由 `scripts/browser-server.mjs` 托管，不进三端产物。
+ * 只在验证项目里由协作包的 `scripts/browser-server.mjs` 托管，不进三端产物。
  */
 import { AiaoRx, type AiaoRxIdentity } from '@aiao/rx';
 import { AiaoRxAdapterSqlite } from '@aiao/rx-adapter-sqlite-wasm';
@@ -12,15 +12,15 @@ import {
   type CommitExchangeRecord
 } from '@aiao/rx-plugin-working-tree/exchange';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { diffRecords } from '../../../src/changes.js';
+import { diffRecords } from '../../../../../../packages/rx-collaboration/src/changes.js';
 import {
   openTeamDatabase,
   teamDatabaseOptions,
   type TeamDatabase,
   type TeamScope
-} from '../../../src/client/team-database.js';
-import { assetEntities } from '../../../src/client/team-entities.testing.js';
-import { teamAccessScope, type Records } from '../../../src/model.js';
+} from '../../../../../../packages/rx-collaboration/src/client/team-database.js';
+import { assetEntities } from '../../../../../../packages/rx-collaboration/src/client/team-entities.testing.js';
+import { teamAccessScope, type Records } from '../../../../../../packages/rx-collaboration/src/model.js';
 
 /** 页内托管的 sqlite-wasm（异步构建，IndexedDB 文件系统要用它）。 */
 const wasmUrl = new URL('./wa-sqlite-async.wasm', location.href).href;

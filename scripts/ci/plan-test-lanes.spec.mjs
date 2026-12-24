@@ -67,7 +67,7 @@ test('重任务被拆散到不同 lane，而不是堆在一起', () => {
 });
 
 test('真实权重：Admin 协作、Electron 与 Angular 示例的长任务分别运行', () => {
-  const heavy = ['admin-collaboration', 'rx-adapter-electron', 'dev-rx-angular'];
+  const heavy = ['rx-collaboration', 'rx-adapter-electron', 'dev-rx-angular'];
   const projects = [
     ...heavy,
     'rx-model-angular',
@@ -179,7 +179,7 @@ test('Supabase lane 照常标 coverage: true', () => {
 test('只有管理台需求变更时，治理脚本单独成 lane，不上传不存在的覆盖率', () => {
   assert.deepEqual(NO_COVERAGE_PROJECTS, ['website', 'e2e-parity', 'rx-admin-template']);
   assert.equal(plan(['rx-admin-template']).include[0].coverage, false);
-  assert.equal(plan(['rx-admin-template', 'admin-collaboration'], { laneCount: 1 }).include[0].coverage, true);
+  assert.equal(plan(['rx-admin-template', 'rx-collaboration'], { laneCount: 1 }).include[0].coverage, true);
 });
 
 test('管理台根项目和用户端按实测耗时装箱', () => {

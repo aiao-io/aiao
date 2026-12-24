@@ -217,7 +217,7 @@
       },
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ]
@@ -231,7 +231,7 @@
       },
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ]
@@ -245,7 +245,7 @@
       },
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ]
@@ -274,7 +274,7 @@
       "cache": false,
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ],
@@ -303,7 +303,7 @@
       "dependsOn": [
         "dev-ports",
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         }
       ],
@@ -386,7 +386,7 @@
       },
       "dependsOn": [
         {
-          "projects": ["admin-collaboration"],
+          "projects": ["rx-collaboration"],
           "target": "build-server"
         },
         {

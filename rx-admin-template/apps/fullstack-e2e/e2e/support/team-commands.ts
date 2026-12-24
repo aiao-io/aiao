@@ -1,17 +1,32 @@
 import { TeamPullClient } from '@aiao/rx-plugin-team';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { CommandRoute, type CommandRouteOptions } from '../../src/client/command-route.js';
-import type { AdminTeamFetch } from '../../src/client/team-transport.js';
-import { CollaborationError, type Command } from '../../src/model.js';
-import { supabaseReadSource } from '../../src/read-source.js';
-import { CollaborationReader, type WorkspaceEntry } from '../../src/reader.js';
-import { namespaceOf } from '../../src/schema.js';
-import { parseTeamCommand } from '../../src/server/input.js';
-import { adminMessages, teamCodeTable, type TransportOutcome } from '../../src/team-commands/errors.js';
-import { isTeamCommandType } from '../../src/team-commands/families.js';
-import { requestFingerprint, taskRef, type TeamCommandRequest } from '../../src/team-commands/request.js';
-import { platformResolutionOf, recordIndexOf, type TeamRecordIndex } from '../../src/team-commands/resolutions.js';
+import {
+  CommandRoute,
+  type CommandRouteOptions
+} from '../../../../../packages/rx-collaboration/src/client/command-route.js';
+import type { AdminTeamFetch } from '../../../../../packages/rx-collaboration/src/client/team-transport.js';
+import { CollaborationError, type Command } from '../../../../../packages/rx-collaboration/src/model.js';
+import { supabaseReadSource } from '../../../../../packages/rx-collaboration/src/read-source.js';
+import { CollaborationReader, type WorkspaceEntry } from '../../../../../packages/rx-collaboration/src/reader.js';
+import { namespaceOf } from '../../../../../packages/rx-collaboration/src/schema.js';
+import { parseTeamCommand } from '../../../../../packages/rx-collaboration/src/server/input.js';
+import {
+  adminMessages,
+  teamCodeTable,
+  type TransportOutcome
+} from '../../../../../packages/rx-collaboration/src/team-commands/errors.js';
+import { isTeamCommandType } from '../../../../../packages/rx-collaboration/src/team-commands/families.js';
+import {
+  requestFingerprint,
+  taskRef,
+  type TeamCommandRequest
+} from '../../../../../packages/rx-collaboration/src/team-commands/request.js';
+import {
+  platformResolutionOf,
+  recordIndexOf,
+  type TeamRecordIndex
+} from '../../../../../packages/rx-collaboration/src/team-commands/resolutions.js';
 import { adminFailure, parsed } from './commands.js';
 import { currentAccount, pageFetch, pageStack, retryingGateway } from './members.js';
 import type { StackKeys, WorkspaceKey } from './types.js';

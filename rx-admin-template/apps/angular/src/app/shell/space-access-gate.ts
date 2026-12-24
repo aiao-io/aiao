@@ -1,3 +1,5 @@
+import { mountSpaceGate, type SpaceGateView } from '@aiao/rx-collaboration';
+import { spaceRouteGate, workbenchPath } from '@aiao/rx-collaboration/auth';
 import {
   afterNextRender,
   Component,
@@ -11,8 +13,6 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
-import { mountSpaceGate, type SpaceGateView } from '@rx-admin-template/collaboration';
-import { spaceRouteGate, workbenchPath } from '@rx-admin-template/collaboration/auth';
 import { filter, map } from 'rxjs';
 import { SPACE_ACCESS } from '../entities/workbench-entities';
 import { SPACE_PAGES } from '../space-pages';

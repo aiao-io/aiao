@@ -24,7 +24,7 @@ capabilities: [rx:US-306]
 - **D-35 改写（2026-12-11）**：[D-35](../../decisions.md#d-35分支菜单只留切换说明文字全部移出菜单) 把落后说明与离线说明移出分支菜单（菜单是纯列表、只写分支名），落后 N 只写在分支芯片上；AC#8 的「出现常驻提示」即芯片的落后数，判定与数据不变。此前 [D-28](../../decisions.md#d-28线上同步与实体页减负) 撤下实体页上方的旧「工作台」面板、把落后说明（`branch-behind`）放进分支菜单（见 [ADMIN-US-230](ADMIN-US-230-explicit-pull-visible.md)），本次不再保留。
 - 交付阶段：阶段 2，顺序与出口见[计划](../../plans/sync-workbench-redesign-tasks.md#分阶段交付)；归属 [ADMIN-EPIC-008](../../epics/ADMIN-EPIC-008.md)。阶段 2 的出口要求演示「离线新建的分支联网后推送成功」。
 - 承接的旧验收：ADMIN-US-206 AC#3。旧故事保持 Done 留档，本故事交付时在对应旧 AC 旁注明接替关系。其中「离线点同步可形成提交并排队」这半句作废，不由任何新 AC 接替：新模型里离线时推送入口停用，不存成版本、不排队（D-15，契约 C02 修订第 ② 项），AC#1 断言的是这条新行为；「冷启动与退出遵守 C01，不能伪报云端成功」由 AC#1、AC#7 接替。
-- 现状：离线不能开始新的修改（协作包 `rx-admin-template/packages/collaboration/src/`，本节路径同此前缀）。新建任务要先向服务端登记（`client/controller.ts` 的 `createTask()`）；离线冷启动只能在「离线可继续的任务」里点开联网验证过、未锁定的旧任务（`client/team-tasks.ts` 的 `coldRestore()`、`client/team-picker.ts`），页面只有任务状态条与编辑区。
+- 现状：离线不能开始新的修改（协作包 `packages/rx-collaboration/src/`，本节路径同此前缀）。新建任务要先向服务端登记（`client/controller.ts` 的 `createTask()`）；离线冷启动只能在「离线可继续的任务」里点开联网验证过、未锁定的旧任务（`client/team-tasks.ts` 的 `coldRestore()`、`client/team-picker.ts`），页面只有任务状态条与编辑区。
 - 现状：离线点「同步」会先把修改存成一个版本，再提示「已形成提交，联网验证后可同步」（`controller.ts` 的 `upload()`）；联网后只刷新会话与团队页（`reconnect()`），不会上传，也没有任何提示。包的 README 却写「离线时只形成提交、排队等联网」。用户要么以为联网后会自动补传，要么不知道还有东西没传。
 - 新模型让离线开工成为可能：保存第一条修改即有分支、新建分支都只在本机（[ADMIN-US-249](ADMIN-US-249-working-branch-and-branch-chip.md)，契约 C09 写明离线可用）；分支在第一次推送时才登记，起点可以是主干历史上的任一版本，离线期间主干前进也能登记（[ADMIN-US-229](ADMIN-US-229-explicit-push.md) AC#4，C03 的修订）。本故事交付离线下的呈现、联网后的提示与边界情形，并把这条旅程放进离线用例。
 - 规则依据：[共享契约的下一版规则](../../collaboration-contract.md#下一版规则)中 C01 修订第 ⑤ 项（断网时本机读取与保存照常，推送等云端入口停用，不存版本、不排队；联网后先刷新会话并重新验证权限，再自动查询待确认请求的回执，不自动重发）、C02 修订第 ② 项（联网恢复后不自动推送，由用户再点一次）、C07「显式边界」（联网恢复后只提示有 N 项待推送；离线时不发云端请求、不产生待确认请求）、C08（此设备完成过首次载入的空间离线可浏览与编辑，从未进入或首次载入尚未完成的不可进入）、C09（新建分支离线可用）。C01 矩阵的其余各行沿用现文。方向见 [D-14～D-24](../../decisions.md#d-14单一数据通道) 中的 D-15、D-16。
@@ -70,7 +70,7 @@ capabilities: [rx:US-306]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据（实现已完成；三端用例已在全栈入口三端运行通过（react/angular/vue，中文与英文各一遍），AC#1～#10 全部 ✅。故事停在 In Review 只因为硬依赖 ADMIN-US-229、ADMIN-US-230 还没有 Done，两者 Done 之后本故事直接标 Done。验证层级：全部 AC 都是三端浏览器用例，跑在 ADMIN-US-225 的全栈基座上，断网用浏览器上下文的离线开关，AC#9 的「云端不通」用同一上下文的网络拦截；「没有发出云端请求」「云端没有收到任何版本」由同一用例的网络断言与服务端投影给出。复验 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`，用例文件 `packages/collaboration/e2e/shell/offline-start.spec.ts`，每条都带 `bilingual`；单测在 `packages/collaboration` 下 `npx vitest run <文件>`）：
+验收证据（实现已完成；三端用例已在全栈入口三端运行通过（react/angular/vue，中文与英文各一遍），AC#1～#10 全部 ✅。故事停在 In Review 只因为硬依赖 ADMIN-US-229、ADMIN-US-230 还没有 Done，两者 Done 之后本故事直接标 Done。验证层级：全部 AC 都是三端浏览器用例，跑在 ADMIN-US-225 的全栈基座上，断网用浏览器上下文的离线开关，AC#9 的「云端不通」用同一上下文的网络拦截；「没有发出云端请求」「云端没有收到任何版本」由同一用例的网络断言与服务端投影给出。复验 `pnpm nx run rx-admin-template-fullstack-e2e:e2e`，用例文件 `apps/fullstack-e2e/e2e/shell/offline-start.spec.ts`，每条都带 `bilingual`；单测在 `packages/rx-collaboration` 下 `npx vitest run <文件>`）：
 
 - AC#1 ✅（e2e 已三端运行通过（react/angular/vue，中文与英文各一遍））：`offline-start.spec.ts`「离线冷启动停在主干直接保存（AC#1）」断言芯片文字、状态标识「离线」、↑1，推送保留、可聚焦并读出「当前离线」，回车后没有确认条、轮次不变，本机分支记录未登记、没有未上传的版本，没有待确认请求，没有结果提示与联网提示，全程没有云端请求，离线刷新后分支与修改都在。单测：`src/client/sync-workbench.spec.ts`「联网提示（ADMIN-US-252）」的「离线时没有提示、推送按离线停用……」与「离线冷启动没有团队页：已登记分支的状态沿用上次在线记下的，仅在此设备的分支照旧是仅在此设备」。
 - AC#2 ✅（e2e 已三端运行通过（react/angular/vue，中文与英文各一遍））：同文件「离线新建命名分支并在分支之间切换（AC#2）」。单测：`src/client/team-tasks.spec.ts`「离线开工（ADMIN-US-252）」的「离线在此设备已有的分支之间切换……（AC#2）」（PGlite，下发一调用即失败，断言不访问网络）；`src/client/controller.spec.ts`「离线开工（ADMIN-US-252）」的「离线时芯片下拉照上次在线记下的我名下云端分支列出……（AC#2）」；`src/client/branch-chip.spec.ts`「离线时的芯片下拉（ADMIN-US-252 AC#2）」。
@@ -95,7 +95,7 @@ capabilities: [rx:US-306]
 ## 技术笔记
 
 - 加入实时频道收在一处：每次读到团队页（`refresh()`）时还没加入就加入。离线进入工作台还没完成（排在另一个标签页的空间锁后面、打开本机库）时网络就回来的，进入完成后读团队页、加入频道，不停在没有团队页、没有实时通知的在线状态（AC#3、AC#4）。
-  未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`。
+  未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`。
 
 - 不新增服务端命令与迁移，不依赖平台新能力。保存、得名、新建与切换在 ADMIN-US-249 里本来就不发云端请求；登记推迟到第一次推送、起点放宽在 ADMIN-US-229 里交付。本故事新增的只有联网提示、切换器里的一项呈现，以及下面几处要核对或补用例的现有逻辑。
 
@@ -147,16 +147,16 @@ capabilities: [rx:US-306]
 
 ## 实现文件
 
-- `rx-admin-template/packages/collaboration/src/client/sync-workbench.ts` —— 联网提示：`reconnect` 读取器与 `dismissReconnect()`（不进快照键），以云端确认为准的重连与 2 秒起、至多 15 秒的重试，关闭状态按工作台记在本机并经 `storage` 事件跨标签页收起；离线冷启动时已登记分支的状态沿用上次在线记下的
-- `rx-admin-template/packages/collaboration/src/client/sync-group.ts` —— 结果提示区域接入联网提示 `sync-reconnect`（`sync-reconnect-pull`、`sync-reconnect-push`、`sync-reconnect-dismiss`）
-- `rx-admin-template/packages/collaboration/src/client/branch-chip.ts` —— 离线时没取回的分支停用并写明需要联网（D-35 起下拉不再写离线说明）
-- `rx-admin-template/packages/collaboration/src/client/controller.ts` —— `reconnect()` 以云端确认为准；每次在线读到团队页时记下我名下的云端分支；离线时下拉照记录列出、离线切换走本机
-- `rx-admin-template/packages/collaboration/src/client/team-tasks.ts` —— `openLocal()`：离线打开此设备已有的分支（含从未联网、尚未登记的）
-- `rx-admin-template/packages/collaboration/src/client/task-ledger.ts` —— 我名下云端分支清单 `admin-collaboration-remote-branches-v1:[用户,团队,应用]`，随工作台的本机记录一起移除
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 联网提示与离线下拉的中英文词条
-- `rx-admin-template/packages/collaboration/README.md` —— 改写离线一段，登记新标识
+- `packages/rx-collaboration/src/client/sync-workbench.ts` —— 联网提示：`reconnect` 读取器与 `dismissReconnect()`（不进快照键），以云端确认为准的重连与 2 秒起、至多 15 秒的重试，关闭状态按工作台记在本机并经 `storage` 事件跨标签页收起；离线冷启动时已登记分支的状态沿用上次在线记下的
+- `packages/rx-collaboration/src/client/sync-group.ts` —— 结果提示区域接入联网提示 `sync-reconnect`（`sync-reconnect-pull`、`sync-reconnect-push`、`sync-reconnect-dismiss`）
+- `packages/rx-collaboration/src/client/branch-chip.ts` —— 离线时没取回的分支停用并写明需要联网（D-35 起下拉不再写离线说明）
+- `packages/rx-collaboration/src/client/controller.ts` —— `reconnect()` 以云端确认为准；每次在线读到团队页时记下我名下的云端分支；离线时下拉照记录列出、离线切换走本机
+- `packages/rx-collaboration/src/client/team-tasks.ts` —— `openLocal()`：离线打开此设备已有的分支（含从未联网、尚未登记的）
+- `packages/rx-collaboration/src/client/task-ledger.ts` —— 我名下云端分支清单 `admin-collaboration-remote-branches-v1:[用户,团队,应用]`，随工作台的本机记录一起移除
+- `packages/rx-collaboration/src/messages.ts` —— 联网提示与离线下拉的中英文词条
+- `packages/rx-collaboration/README.md` —— 改写离线一段，登记新标识
 - 单测：`src/client/sync-workbench.spec.ts`、`src/client/sync-group.spec.ts`、`src/client/branch-chip.spec.ts`、`src/client/controller.spec.ts`、`src/client/team-tasks.spec.ts`、`src/client/mount.spec.ts`
-- 三端用例：`rx-admin-template/packages/collaboration/e2e/shell/offline-start.spec.ts`（新文件；`e2e/collaboration.spec.ts` 里的旧用例未改）
+- 三端用例：`rx-admin-template/apps/fullstack-e2e/e2e/shell/offline-start.spec.ts`（新文件；`e2e/collaboration.spec.ts` 里的旧用例未改）
 
 ## References
 

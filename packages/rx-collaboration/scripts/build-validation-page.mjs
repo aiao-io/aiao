@@ -1,4 +1,4 @@
-// ADMIN-US-226 测试专用页的打包：入口 e2e/validation/page/main.ts（与 build-edge.mjs 同一个工具），输出到 dist/validation-page/，
+// ADMIN-US-226 测试专用页的打包：入口 rx-admin-template/apps/fullstack-e2e/e2e/validation/page/main.ts（与 build-edge.mjs 同一个工具），输出到 dist/validation-page/，
 // 连同 index.html 与 sqlite-wasm 的异步构建（IndexedDB 文件系统要用它）。只给验证项目用：browser-server.mjs 在
 // ADMIN_E2E_VALIDATION=1 时另开端口托管，不进三端产物。工作区包按包的 exports 解析到各自的 dist（与三端构建一致）。
 import { build } from 'esbuild';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const pageRoot = path.join(here, '../e2e/validation/page');
+const pageRoot = path.join(here, '../../../rx-admin-template/apps/fullstack-e2e/e2e/validation/page');
 export const validationPage = path.join(here, '../dist/validation-page');
 
 await rm(validationPage, { recursive: true, force: true });

@@ -10,8 +10,8 @@ import {
   type WidgetDefinition,
   type WidgetKey
 } from '@aiao/rx-admin';
+import { closeRemovedBackupTabs, spaceTabKey } from '@aiao/rx-collaboration/auth';
 import { resolveUiLocale } from '@aiao/rx-i18n';
-import { closeRemovedBackupTabs, spaceTabKey } from '@rx-admin-template/collaboration/auth';
 import type { Component as AdminIcon } from 'vue';
 import { appConfig, type AppConfig } from '../app-config';
 import { createWorkbenchI18n } from '../i18n/workbench-i18n';

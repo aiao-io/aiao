@@ -10,8 +10,8 @@ const roadmap = 'rx-admin-template/requirements/roadmap.md';
 const runtime = [
   'packages/rx/src/index.ts',
   'rx-admin-template/apps/storefront/src/app/storefront.ts',
-  'rx-admin-template/packages/collaboration/e2e/app/list-view.spec.ts',
-  'rx-admin-template/packages/collaboration/scripts/browser-server.mjs',
+  'rx-admin-template/apps/fullstack-e2e/e2e/app/list-view.spec.ts',
+  'packages/rx-collaboration/scripts/browser-server.mjs',
   'rx-admin-template/supabase/migrations/202612130286_storefront_checkout.sql',
   'docker/sql/02-rx-sync-functions.sql',
   'docker/docker-compose.ci.yml',

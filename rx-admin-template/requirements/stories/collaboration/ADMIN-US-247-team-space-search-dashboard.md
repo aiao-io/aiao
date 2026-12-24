@@ -86,7 +86,7 @@ capabilities: [rx:US-306, rx:US-702]
 - 路由与侧栏：`client/space-directory.ts` 加 `dashboard`、`search` 两段（顶层菜单 `space-dashboard`、`space-search`，功能键 `browse`），`workbenchHome` 为 `/dashboard`；`space-features.ts` 的 `browse` 行登记这两个入口。React `router.tsx` 的站点根与未知地址落到 `/dashboard`；Angular、Vue 的路由表同步改了站点根（D-30 第 2 项）。
 - 工作台副本装搜索：`client/team-database.ts` 的 `openTeamDatabase()` 在带搜索打开时搜索的安装失败后不带搜索重开（`TeamDatabaseOpenOptions.search: false`），副本的 `search` 写明暂不可用与原因；带搜索连接期间 `teamSearchIndexing` 为真。浏览器用例经测试注入点 `search-install`（`client/test-points.ts`）停住以观察建立索引、抛错以注入索引建立失败。三端 `rx/team-database.ts` 的工厂默认装 `aiaoRxPluginSearch`，选项为 `search: false` 时不装。
 - 命令面板：`client/workbench-palette.ts` 的 `workbenchRecordSource()`（来源 `records`）由 React 的工作台布局 `pages/space-page.tsx` 在工作台副本装了搜索之后登记，当前分支变了注销再登记，离开工作台布局时注销；本机库子树里的来源随 ADMIN-US-267 删去。
-- 单测（在 `rx-admin-template/packages/collaboration` 下 `npx vitest run --maxWorkers=2 <文件>`）：`src/client/workbench-search.spec.ts`（含每页条数随偏好重查）、`src/client/workbench-dashboard.spec.ts`（含连接状态、记录总数与空态；并断言不再显示快捷操作）、`src/client/workbench-palette.spec.ts`、`src/client/workbench-overview.spec.ts`、`src/client/workbench-pages.spec.ts`（含宿主设置）、`src/client/team-database-search.spec.ts`（PGlite，含注入点 `search-install`），`src/client/mount.spec.ts` 里带「ADMIN-US-247」的两条，`src/client/space-directory.spec.ts`；React（在 `rx-admin-template/apps/react` 下）：`src/app/router.spec.tsx`、`src/app/pages/space-page.spec.tsx`、`src/app/shell/workbench-menu.spec.tsx`、`src/app/shell/workbench-page-settings.spec.ts`、`src/app/rx/team-database.spec.ts`。
+- 单测（在 `packages/rx-collaboration` 下 `npx vitest run --maxWorkers=2 <文件>`）：`src/client/workbench-search.spec.ts`（含每页条数随偏好重查）、`src/client/workbench-dashboard.spec.ts`（含连接状态、记录总数与空态；并断言不再显示快捷操作）、`src/client/workbench-palette.spec.ts`、`src/client/workbench-overview.spec.ts`、`src/client/workbench-pages.spec.ts`（含宿主设置）、`src/client/team-database-search.spec.ts`（PGlite，含注入点 `search-install`），`src/client/mount.spec.ts` 里带「ADMIN-US-247」的两条，`src/client/space-directory.spec.ts`；React（在 `rx-admin-template/apps/react` 下）：`src/app/router.spec.tsx`、`src/app/pages/space-page.spec.tsx`、`src/app/shell/workbench-menu.spec.tsx`、`src/app/shell/workbench-page-settings.spec.ts`、`src/app/rx/team-database.spec.ts`。
 - 复验：`gh workflow run "Admin React e2e" --ref <分支> -f specs="e2e/shell/search-dashboard.spec.ts"`，或本机 `pnpm nx run rx-admin-template-fullstack-e2e:e2e:react -- search-dashboard.spec`。
 - AC#1 ✅：浏览器用例「AC#1、AC#10」：主干 1 条与当前分支未推送的 1 条含关键词，另一条分支的那条不出现，每条写明实体与命中字段；原本机库的 `/local/search` 落到工作台的搜索页、结果不变。「本机库里含同一关键词的记录」：ADMIN-US-267 的 `local-decommission.spec.ts` 预置含同一关键词的旧本机库，搜索页与命令面板都只给工作台的那一条、旧库没有被打开。单测 `src/client/workbench-search.spec.ts` 的「AC#1」。
 - AC#2 ✅：浏览器用例「AC#2」在一条已推送、未送审的分支上依次保存（出现）、放弃（不再命中）、拉取（主干新版本删掉一条命中、新增一条，分支未并入，结果不变）、更新分支（删掉的不再出现、新增的出现）、切到另一条分支（不残留），同一浏览器的另一个标签页不刷新得到同样的结果。单测 `src/client/workbench-search.spec.ts` 的「AC#2」、`src/client/workbench-pages.spec.ts` 的位置键。
@@ -109,7 +109,7 @@ capabilities: [rx:US-306, rx:US-702]
 **工作台副本装搜索**
 
 - 三端 `rx/team-database.ts` 的 `createTeamDatabase()` 今天是 `new AiaoRx(teamDatabaseOptions(...)).use(aiaoRxPluginHistory).adapter(...)`。加上 `.use(aiaoRxPluginSearch, { debounce: 300, pageSize: 20, snippetLength: 64 })`，参数与 `setup_rx.ts` 相同。working-tree 仍由协作包在连接前装上（`openTeamDatabase()`）；插件的登记先后是否有要求，按搜索插件的 `install-order.spec.ts` 核对。
-- 同步改两处约定：`packages/collaboration/src/client/team-database.ts` 里 `TeamDatabaseFactory` 的注释（现写「工厂自己要装上 history」），与三端 `team-database.spec.ts`。
+- 同步改两处约定：`packages/rx-collaboration/src/client/team-database.ts` 里 `TeamDatabaseFactory` 的注释（现写「工厂自己要装上 history」），与三端 `team-database.spec.ts`。
 - 已有本机副本：平台的能力守卫（`packages/rx/src/system/capability-watermark.ts` 的 `assertClaimedCapabilities()`）只拒绝「库里登记过、本次没装」的能力，给已有的库新增插件不受它限制；搜索插件也不写能力水位行。搜索插件对已有表做存量回填，但回填在 `install()` 里、而 `AiaoRx.connect()` 要等全部插件装完（`packages/rx/src/AiaoRx.ts` 的 `#await_plugin_installs()`）：回填期间工作台副本连不上，实体页与搜索一起等；安装失败时连接回滚并抛出原始错误。`AiaoRxPluginSearch.ready` 只是可选的等待点，不改变这一点。
 - 因此 AC#6 分两半落：建立期间由工作台的进入页（ADMIN-US-237 的载入状态）写明正在为搜索建立索引，不出现空白页；建立失败时，产品捕获这次由搜索安装引起的连接失败，改为不装搜索插件重新打开工作台副本，实体页、概览与同步照常，搜索页写明搜索暂不可用并给出重试（重试即带搜索插件重开）。这条做法的前提（部分实体已建好全文索引时，不装插件打开、再带插件重开都不报错）已由 V8 的补充观测证明；1 万条记录的回填 788 毫秒，在连接时完成，计划缺口表的「搜索存量回填阻塞连接」（ADMIN-US-226 立项表的第 22 行）因此不立项。
 - 存储组合不变：sqlite-wasm 主线程加 IndexedDB（`vfs: 'idb'`），与本机库相同，FTS5 可用（D-03）。
@@ -159,7 +159,7 @@ capabilities: [rx:US-306, rx:US-702]
 
 - `rx-admin-template/apps/react/src/app/rx/team-database.ts`、`rx-admin-template/apps/angular/src/app/rx/team-database.ts`、`rx-admin-template/apps/vue/src/app/rx/team-database.ts` —— 工作台副本装搜索插件；工厂可按参数不装搜索，供索引建立失败后的重开
 - `rx-admin-template/apps/react/src/app/rx/team-database.spec.ts`（Angular、Vue 同名）—— 工厂约定的断言加上搜索插件
-- `rx-admin-template/packages/collaboration/src/client/team-database.ts` —— `TeamDatabaseFactory` 的约定注释；`openTeamDatabase()` 在搜索安装失败时不带搜索重开，并把「搜索暂不可用」与建立中的状态交给内核
+- `packages/rx-collaboration/src/client/team-database.ts` —— `TeamDatabaseFactory` 的约定注释；`openTeamDatabase()` 在搜索安装失败时不带搜索重开，并把「搜索暂不可用」与建立中的状态交给内核
 - `rx-admin-template/apps/react/src/app/pages/search-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/search-page.ts`、`rx-admin-template/apps/vue/src/app/pages/search-page.vue` —— 挂到工作台的 `/search`；数据换了之后重查；搜索暂不可用的说明与重试
 - `rx-admin-template/apps/react/src/app/pages/dashboard-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/dashboard-page.ts`、`rx-admin-template/apps/vue/src/app/pages/dashboard-content.vue` —— 按库里注册的实体计数；工作台的概览不渲染最近活动；加同步状态区
 - `rx-admin-template/apps/react/src/app/pages/dashboard-model.ts`（Angular、Vue 同名）—— 统计卡按注册实体过滤，路由带前缀
@@ -168,8 +168,8 @@ capabilities: [rx:US-306, rx:US-702]
 - ADMIN-US-237 新增的路由清单（`client/space-directory.ts`，名称以 237 为准）—— 加概览与搜索两段
 - `rx-admin-template/apps/react/src/app/router.tsx`、`rx-admin-template/apps/angular/src/app/app.routes.ts`、`rx-admin-template/apps/vue/src/app/router.ts` —— `/dashboard`、`/search` 从重定向到 `/local/…` 改为挂工作台的页面组件，`/` 落到概览；搜索路由连接工作台副本；`/local/…` 的同名页面不变
 - `rx-admin-template/apps/react/src/app/i18n/`、`rx-admin-template/apps/angular/src/app/i18n/`、`rx-admin-template/apps/vue/src/app/i18n/` —— 同步状态区、建立索引与搜索暂不可用的文案，中英文
-- `rx-admin-template/packages/collaboration/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 三端共用用例
-- `rx-admin-template/packages/collaboration/src/client/change-request-path.ts` —— 变更请求页的分组与地址：概览的待我审核点开 `/changes?group=review`，`client/mount.ts` 按地址的 `group` 让列表停在那一组
+- `rx-admin-template/apps/fullstack-e2e/e2e/shell/`（由 ADMIN-US-225 新增的目录）—— 三端共用用例
+- `packages/rx-collaboration/src/client/change-request-path.ts` —— 变更请求页的分组与地址：概览的待我审核点开 `/changes?group=review`，`client/mount.ts` 按地址的 `group` 让列表停在那一组
 - `rx-admin-template/README.md` —— 「接入一组新业务」第 6 步：统计卡按注册实体查类计数，工作台里随注册的实体派生，不再逐端补 `useCount`；最近活动只在本机库子树下（与 ADMIN-US-246 改第 7 步同批核对）
 
 ## References

@@ -1,4 +1,4 @@
-// ADMIN-US-226 V6：直接推送的复合命令放得进 Edge Function 吗（`nx run admin-collaboration:benchmark-direct-push`）。
+// ADMIN-US-226 V6：直接推送的复合命令放得进 Edge Function 吗（`nx run rx-collaboration:benchmark-direct-push`）。
 // 沿用 `edge-resource-benchmark.mjs` 的工作区与测量通道（1 万条共享记录、1000 个提交；每个请求由新建的 worker 处理，cpuMs 是该
 // worker 的 cpu_time_used，含冷启动、建连与认证；限额与线上相同：CPU 软限 1 秒、硬限 2 秒，内存 256 MB），函数产物换成测量专用
 // 入口（`scripts/direct-push/entry.ts`，只在这里打包）：一个请求里按契约 C06 补充第 1 条的顺序完成分支登记、上传、变更请求、

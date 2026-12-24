@@ -1,6 +1,6 @@
+import { deliveredSpaceRoutes, retiredSpaceRoutes, workbenchHome } from '@aiao/rx-collaboration/auth';
 import { inject } from '@angular/core';
 import { Router, type RedirectFunction, type Route, type Routes, type UrlMatcher } from '@angular/router';
-import { deliveredSpaceRoutes, retiredSpaceRoutes, workbenchHome } from '@rx-admin-template/collaboration/auth';
 import LoginPage from './pages/login-page';
 import { requireLogin, requireSpaceLeave } from './shell/auth-gate';
 import { orUnreachable } from './shell/workbench-unreachable';

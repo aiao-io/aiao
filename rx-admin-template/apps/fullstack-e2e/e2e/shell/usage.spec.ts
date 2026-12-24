@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../src/changes.js';
-import type { Records } from '../../src/model.js';
-import { rolePresets } from '../../src/roles.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
+import type { Records } from '../../../../../packages/rx-collaboration/src/model.js';
+import { rolePresets } from '../../../../../packages/rx-collaboration/src/roles.js';
 import { roleFixture, setQuota, type RoleFixture } from '../fixtures.js';
 import { restWrite } from '../support/audit.js';
 import {

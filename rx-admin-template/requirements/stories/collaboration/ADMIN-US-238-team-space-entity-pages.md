@@ -90,8 +90,8 @@ capabilities: [rx:US-029, rx:US-039, rx:US-306, rx:US-546]
 
 验收证据（AC 全部 ✅，硬依赖都已 Done，故事 Done）：
 
-- 复验入口：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- space-entities local-import-removed`（不带 `--project`：三端各跑一遍并比对结果，ADMIN-US-225 AC#7；中文项目跑全部用例，英文项目跑带 bilingual 标签的用例）；协作包单测 `pnpm nx run admin-collaboration:test -- src/client/team-database.spec.ts src/client/mount.spec.ts src/client/entity-notes.spec.ts src/client/record-filter.spec.ts`；三端应用组件用例 `pnpm nx test rx-admin-template-<react|angular|vue> -- entity-list-page space-page`。
-- 以下浏览器用例都在 `packages/collaboration/e2e/shell/space-entities.spec.ts`，路径已是站点根的 `/entities/…`；三端与英文项目整份文件复验通过。
+- 复验入口：`pnpm nx run rx-admin-template-fullstack-e2e:e2e -- space-entities local-import-removed`（不带 `--project`：三端各跑一遍并比对结果，ADMIN-US-225 AC#7；中文项目跑全部用例，英文项目跑带 bilingual 标签的用例）；协作包单测 `pnpm nx run rx-collaboration:test -- src/client/team-database.spec.ts src/client/mount.spec.ts src/client/entity-notes.spec.ts src/client/record-filter.spec.ts`；三端应用组件用例 `pnpm nx test rx-admin-template-<react|angular|vue> -- entity-list-page space-page`。
+- 以下浏览器用例都在 `apps/fullstack-e2e/e2e/shell/space-entities.spec.ts`，路径已是站点根的 `/entities/…`；三端与英文项目整份文件复验通过。
 - AC#1 ✅：「每个实体各有地址……（AC#1）」（侧栏逐个进入每个实体、断网后冷启动同一实体页、↑N 不出现、库里没有的实体显示 `entity-load-failed`）；「主干有分属多个实体的记录：只读成员筛选、按列排序、滚到底、以查看方式打开详情后直接关闭，断网后重复……」与「编辑者逐个实体浏览：筛选、排序、滚到底、打开详情后直接关闭，断网后重复……（AC#1）」（两种角色各一次，列出的与主干一致、↑N 不出现、编辑者的主干记录前后不变）。「不显示本机数据里的同名实体」目前没有可区分的场景：注册即进工作台，本机数据与工作台的实体清单相同（ADMIN-US-246），没有只在本机的实体；出现这样的实体时再补用例。
 - AC#2 ✅：「在自己的分支上保存……（AC#2）」（立即生效、命令入口没有请求、↑N 按记录计、刷新后都在、另一账号看不到、主干不变）与「三个实体里各做一处并保存……（AC#2）」（资产分类新增、项目编辑、资产删除，↑N 按记录计，刷新后三处都在，另一账号三个实体里都还是主干的样子，主干记录不变，命令入口没有请求）。
 - AC#3 ✅：`e2e/shell/space-entities.spec.ts` 的「只读成员与审核者……（AC#3）」（没有新增与删除入口、常驻写明角色的只读说明 `role="status"`、服务端拒绝上传）与「只读成员与审核者只用键盘走一遍……（AC#3）」：Tab 依次经过的控件里没有新增与删除，Tab 走到列表的行（根 US-546 的行级键盘入口 `entity-row`），方向键移到目标那一行，回车以查看方式打开详情（字段只读、没有保存），Esc 关闭后焦点回到那一行；两种角色在 react、angular、vue 与三个 `-en` 项目上通过。
@@ -107,7 +107,7 @@ capabilities: [rx:US-029, rx:US-039, rx:US-306, rx:US-546]
 
 ## 技术笔记
 
-本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/collaboration/src/client/`。
+本节路径省略前缀 `rx-admin-template/`；`client/` 指 `packages/rx-collaboration/src/client/`。
 
 **页面复用**
 
@@ -163,7 +163,7 @@ capabilities: [rx:US-029, rx:US-039, rx:US-306, rx:US-546]
 
 **用例迁移**
 
-- `packages/collaboration/e2e/collaboration.spec.ts` 里经内嵌编辑区录入的步骤改走实体页，集中在录入助手里改；「匿名资产只在预览确认后复制到任务，原库与共享分支均保持原样」与 `e2e/date-import.spec.ts` 改从实体页进入导入，登记进 ADMIN-US-228 的迁移清单。
+- `apps/fullstack-e2e/e2e/collaboration.spec.ts` 里经内嵌编辑区录入的步骤改走实体页，集中在录入助手里改；「匿名资产只在预览确认后复制到任务，原库与共享分支均保持原样」与 `e2e/date-import.spec.ts` 改从实体页进入导入，登记进 ADMIN-US-228 的迁移清单。
 - 已部署目标的 `e2e/deployed-smoke.spec.ts` 承载 [ADMIN-US-217](ADMIN-US-217-production-deployment-operations.md) AC#8 的回滚冒烟：今天打开 `/collaboration`、点团队，再靠「共享数据 · 团队名」标题找到 `sharedPanel()` 里的记录。只读表下线后改为登录后进入工作台，在实体页断言回滚前后合并的记录都在，断言不变；同批登记进 ADMIN-US-228 的迁移清单，交付时按 ADMIN-US-217 的复验命令跑一次。
 
 **需在 ADMIN-US-226 验证**
@@ -179,15 +179,15 @@ capabilities: [rx:US-029, rx:US-039, rx:US-306, rx:US-546]
 - `rx-admin-template/apps/react/src/app/shell/workbench-menu.tsx`、`rx-admin-template/apps/angular/src/app/shell/workbench-menu.ts`、`rx-admin-template/apps/vue/src/app/shell/workbench-menu.ts` —— 工作台菜单的「数据」组。
 - `rx-admin-template/apps/react/src/app/pages/team-editor.tsx`、`rx-admin-template/apps/react/src/app/pages/team-editor-renderer.tsx` 及 Angular、Vue 的同名文件与单测 —— 删除。
 - `rx-admin-template/apps/react/src/app/i18n/page-messages.ts` 及 Angular、Vue 的同名文件 —— 删除 `teamEditor.entities`，新增只读说明的词条。
-- `rx-admin-template/packages/collaboration/src/client/team-editor.ts` —— 删除。
-- `rx-admin-template/packages/collaboration/src/client/mount.ts` —— 删除编辑区宿主、`syncEditor()` 与 `renderEditor` 选项；任务面板与任务状态条改挂上下文区。
-- `rx-admin-template/packages/collaboration/src/client/workspace-view.ts` —— 删除 `sharedPanel()`；导入入口移出任务面板。
-- `rx-admin-template/packages/collaboration/src/client/unsaved-input.ts` —— 由实体页登记；增加定位函数。
-- `rx-admin-template/packages/collaboration/src/client/record-filter.ts`（新增）—— 记录标识清单的两种跳转：放进地址或暂存在内核，以及两者的分界判定，带单测。
-- `rx-admin-template/packages/collaboration/src/index.ts` —— 去掉 `RenderTeamEditor`、`TeamEditorContext` 的导出；导出记录跳转的函数。
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 未保存输入的拦截提示、上下文区与导入入口换位后的中英文词条。
-- `rx-admin-template/packages/collaboration/e2e/collaboration.spec.ts`、`rx-admin-template/packages/collaboration/e2e/date-import.spec.ts` —— 录入与导入的步骤改走实体页。
-- `rx-admin-template/packages/collaboration/e2e/deployed-smoke.spec.ts` —— 回滚冒烟改为在工作台的实体页断言记录，不再定位共享数据面板。
+- `packages/rx-collaboration/src/client/team-editor.ts` —— 删除。
+- `packages/rx-collaboration/src/client/mount.ts` —— 删除编辑区宿主、`syncEditor()` 与 `renderEditor` 选项；任务面板与任务状态条改挂上下文区。
+- `packages/rx-collaboration/src/client/workspace-view.ts` —— 删除 `sharedPanel()`；导入入口移出任务面板。
+- `packages/rx-collaboration/src/client/unsaved-input.ts` —— 由实体页登记；增加定位函数。
+- `packages/rx-collaboration/src/client/record-filter.ts`（新增）—— 记录标识清单的两种跳转：放进地址或暂存在内核，以及两者的分界判定，带单测。
+- `packages/rx-collaboration/src/index.ts` —— 去掉 `RenderTeamEditor`、`TeamEditorContext` 的导出；导出记录跳转的函数。
+- `packages/rx-collaboration/src/messages.ts` —— 未保存输入的拦截提示、上下文区与导入入口换位后的中英文词条。
+- `rx-admin-template/apps/fullstack-e2e/e2e/collaboration.spec.ts`、`rx-admin-template/apps/fullstack-e2e/e2e/date-import.spec.ts` —— 录入与导入的步骤改走实体页。
+- `rx-admin-template/apps/fullstack-e2e/e2e/deployed-smoke.spec.ts` —— 回滚冒烟改为在工作台的实体页断言记录，不再定位共享数据面板。
 
 ## References
 

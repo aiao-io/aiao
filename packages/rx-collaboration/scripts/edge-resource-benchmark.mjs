@@ -1,4 +1,4 @@
-// Edge Function 资源余量的实测（ADMIN-US-220 AC#3，`nx run admin-collaboration:benchmark-edge`）：
+// Edge Function 资源余量的实测（ADMIN-US-220 AC#3，`nx run rx-collaboration:benchmark-edge`）：
 // 在 10000 条共享记录、1000 个提交的工作区上，经本机 supabase/edge-runtime 里的 Edge Function 执行最重的批量上传、候选生成与合并，
 // 记录每个请求所在 worker 用掉的 CPU 时间与内存，再收紧限额重跑最重的请求，测出余量。
 // - 工作区用同一镜像的临时 PostgreSQL；种子数据（共享记录与 1000 个提交）以迁移所有者经仓储直接写入，不计入测量。
@@ -47,7 +47,9 @@ const changedPerCommit = 5;
 const batchSize = 50;
 
 const schema = parseSchemaManifest(
-  JSON.parse(await readFile(new URL('../../../schema/collaboration-schema.json', import.meta.url), 'utf8'))
+  JSON.parse(
+    await readFile(new URL('../../../rx-admin-template/schema/collaboration-schema.json', import.meta.url), 'utf8')
+  )
 );
 export const namespaces = namespaceOf(schema);
 export const admin = { id: randomUUID(), email: 'edge-bench@example.test', verified: true };

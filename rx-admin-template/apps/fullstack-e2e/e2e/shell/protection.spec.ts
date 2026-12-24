@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { diffRecords } from '../../src/changes.js';
-import { shortId } from '../../src/client/format.js';
-import type { Stage } from '../../src/model.js';
+import { diffRecords } from '../../../../../packages/rx-collaboration/src/changes.js';
+import { shortId } from '../../../../../packages/rx-collaboration/src/client/format.js';
+import type { Stage } from '../../../../../packages/rx-collaboration/src/model.js';
 import { fixtures, roleFixture, type RoleFixture } from '../fixtures.js';
 import {
   accountContext,

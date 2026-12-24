@@ -110,7 +110,7 @@ Admin 开库停在「正在打开」。按 SQLite 的语义，`COMMIT` 报 `SQLI
   按本条此前「没有清零」的口径，一轮干净不够：修复之前的完整运行里本就有一部分是干净的，要连续五轮完整运行（不算只重跑失败任务的那种）都没有开库撞锁才算通过：修复之前约四成的完整运行本就干净，连续五轮都干净靠运气的机会约为 0.4⁵，约百分之一；中间任何一轮出现开库撞锁就从零重数。
   提交 `b6434424` 上第五轮完整的 CI（[run 50530814774](https://github.com/aiao-io/aiao/actions/runs/50530814774)）各片全部通过、日志里没有开库撞锁、没有重试，门禁通过：修复之后连续五轮完整运行都没有开库撞锁，达到上面定下的口径。
   Admin 全栈 e2e 登录时在页面上记下每次 Web Locks 请求（锁名、模式与请求、批下、放开的时刻），`enterWorkbench` 等不到同步组或分支芯片时
-  连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts)），
+  连同 `navigator.locks.query()` 的快照附进 Playwright 报告的 `web-locks.json`（[web-locks.ts](../../../rx-admin-template/apps/fullstack-e2e/e2e/support/web-locks.ts)），
   CI 的 `playwright-<矩阵键>` 产物里带着报告。父类锁名里 `##rx-private-` 后缀有几种，同一库文件就开了几条连接（正常开库只有一种）；
   跨连接的锁（`lock##<库文件>##<种类>`）批下之后没放开的就是漏放的那一把。
 - 第一例的锁记录（PR #11 [run 50280793342](https://github.com/aiao-io/aiao/actions/runs/50280793342) 的 vue-en 1/3，同一条 `conflict-merge.spec.ts:28`，
@@ -121,7 +121,7 @@ Admin 开库停在「正在打开」。按 SQLite 的语义，`COMMIT` 报 `SQLI
     此后到中止没有任何一条 `gate` 被本页持有；之前每笔提交的独占 `gate` 都在 1～15 毫秒内批下。
   - 所以挡住它的是本页记录之外的客户端：同源里别的文档或 worker 持有、或排在它前面的 `gate` 请求。记录脚本在 `goto('/login')` 之后才装，
     登录之后又整页导航到 `/dashboard`，登录页那个文档的请求不在记录里；失败时的 `query()` 快照是一分钟之后取的，那时已经没有锁。
-  - 补的诊断：[web-locks.ts](../../../rx-admin-template/packages/collaboration/e2e/support/web-locks.ts) 在请求被中止的那一刻另抓一份 `navigator.locks.query()`，
+  - 补的诊断：[web-locks.ts](../../../rx-admin-template/apps/fullstack-e2e/e2e/support/web-locks.ts) 在请求被中止的那一刻另抓一份 `navigator.locks.query()`，
     把同名锁的持有者与排队者（含 clientId）和本页自己的 clientId 记在那条请求的 `blockers` 上；下一例出现时直接看出是哪个客户端。
 - 第二例（PR #12 [run 50345410942](https://github.com/aiao-io/aiao/actions/runs/50345410942) 的 angular-en 第三片，`terms-walkthrough.spec.ts:93` 开库等不到 `branch-chip`）带上了 `blockers`：
   - 被中止的同样是装触发器那一批 `COMMIT` 的独占 `gate`；本页仍只有一种 `##rx-private-` 后缀。

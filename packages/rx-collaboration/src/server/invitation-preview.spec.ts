@@ -15,7 +15,9 @@ import { rolePresets } from '../roles.js';
  * 拆在紧随其后的 `202612020245_notification_kinds.sql`，两份按名称顺序一起执行。
  */
 const migration = ['202612020245_invitation_preview_decline.sql', '202612020245_notification_kinds.sql']
-  .map(name => readFileSync(new URL(`../../../../supabase/migrations/${name}`, import.meta.url), 'utf8'))
+  .map(name =>
+    readFileSync(new URL(`../../../../rx-admin-template/supabase/migrations/${name}`, import.meta.url), 'utf8')
+  )
   .join('\n');
 const stubs = `
 CREATE ROLE anon NOLOGIN;

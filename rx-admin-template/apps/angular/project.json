@@ -29,7 +29,7 @@
           },
           {
             "glob": "collaboration-sw.js",
-            "input": "rx-admin-template/packages/collaboration/public",
+            "input": "packages/rx-collaboration/public",
             "output": "/"
           }
         ],
@@ -129,7 +129,7 @@
           },
           {
             "glob": "collaboration-sw.js",
-            "input": "rx-admin-template/packages/collaboration/public",
+            "input": "packages/rx-collaboration/public",
             "output": "/"
           }
         ],

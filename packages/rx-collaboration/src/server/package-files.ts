@@ -8,7 +8,7 @@ export interface PackageFiles {
   readonly platform: string;
 }
 
-const packageName = '@rx-admin-template/collaboration';
+const packageName = '@aiao/rx-collaboration';
 
 const isDirectory = async (directory: string) => {
   try {
@@ -44,7 +44,7 @@ async function packageRoot(from: string): Promise<string> {
  * `supabase`，用错一份不会报错，却会装出另一个版本的平台函数。
  *
  * - 打包后的包（`scripts/pack.mjs`）：迁移、基线与平台 SQL 都在包根之下；
- * - 本仓库里：包根下没有 `supabase`，用产品目录的 `supabase` 与仓库根的 `docker/sql`。
+ * - 本仓库里：包根下没有 `supabase`，用模板目录 `rx-admin-template/supabase` 与仓库根的 `docker/sql`。
  *
  * @param from - 起点目录，默认本模块所在目录
  * @throws 起点之上没有协作包（打成单文件之后）：由调用方显式传目录
@@ -53,6 +53,9 @@ export async function packageFiles(from: string = path.dirname(fileURLToPath(imp
   const root = await packageRoot(from);
   const packed = path.join(root, 'supabase');
   if (await isDirectory(packed)) return { supabase: packed, platform: path.join(root, 'docker', 'sql') };
-  const product = path.resolve(root, '..', '..');
-  return { supabase: path.join(product, 'supabase'), platform: path.resolve(product, '..', 'docker', 'sql') };
+  const workspace = path.resolve(root, '..', '..');
+  return {
+    supabase: path.join(workspace, 'rx-admin-template', 'supabase'),
+    platform: path.join(workspace, 'docker', 'sql')
+  };
 }

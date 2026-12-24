@@ -1,10 +1,10 @@
-import { I18nProvider } from '@aiao/rx-i18n-react';
 import {
   assertSyncGroupContract,
   installSyncGroupFixture,
   resetSyncWorkbenches,
   type SyncGroupFixture
-} from '@rx-admin-template/collaboration/testing';
+} from '@aiao/rx-collaboration/testing';
+import { I18nProvider } from '@aiao/rx-i18n-react';
 import { act, cleanup, render } from '@testing-library/react';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';

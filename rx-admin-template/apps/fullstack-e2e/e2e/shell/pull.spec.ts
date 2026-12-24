@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { ChangeSet } from '../../src/model.js';
+import type { ChangeSet } from '../../../../../packages/rx-collaboration/src/model.js';
 import { roleFixture } from '../fixtures.js';
 import {
   accountContext,

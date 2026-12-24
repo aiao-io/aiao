@@ -1,4 +1,4 @@
-import { ORDER_PAGE, type WorkbenchPageEntry } from '@rx-admin-template/collaboration/auth';
+import { ORDER_PAGE, type WorkbenchPageEntry } from '@aiao/rx-collaboration/auth';
 import type { ComponentType } from 'react';
 
 /** 登记进工作台的一个自定义页面：段名与侧栏菜单项（协作包的描述），加懒加载的页面模块。 */

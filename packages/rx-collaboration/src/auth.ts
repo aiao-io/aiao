@@ -1,5 +1,5 @@
 /**
- * 全局认证的轻量入口（`@rx-admin-template/collaboration/auth`）：全局登录会话、登录页、顶栏账号菜单与回跳地址校验。
+ * 全局认证的轻量入口（`@aiao/rx-collaboration/auth`）：全局登录会话、登录页、顶栏账号菜单与回跳地址校验。
  * 三端应用的外壳（路由守卫、顶栏）在首屏就要用到它们，从这里导入不会把团队协作的其余代码带进首屏。
  */
 export { followSessionAccount, type AccountFollowHandlers, type FollowedSession } from './client/account-follow.js';

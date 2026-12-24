@@ -89,7 +89,7 @@ capabilities: []
 
 验收证据（In Review：AC 全部 ✅，硬依赖 ADMIN-US-234、ADMIN-US-242、ADMIN-US-246、ADMIN-US-250、ADMIN-US-268 尚未 Done。按 D-30 浏览器层只在 React 的中英文项目上验收；浏览器用例在 CI 的「Admin React e2e」工作流全量运行 47677265380 的 `react`、`react-en` 两个项目上通过）：
 
-- 步骤一，用例基座：`apps/react-e2e/src/` 的既有用例搬到全栈基座 `rx-admin-template/packages/collaboration/e2e/app/`（`workbench.spec.ts`、`list-view.spec.ts`、`entity-table-layout.spec.ts`、`planning-domain.spec.ts`、`dashboard.spec.ts`、`i18n.spec.ts`、`admin-shell.spec.ts`、两份无障碍用例与 `account-isolation.spec.ts`），共享助手 `e2e/app/app-support.ts` 以 worker 级角色夹具的编辑者经全局登录页登录（每次签出新的验证码），在工作台的同名地址上跑，断言不变、只换地址与定位；`apps/{react,angular,vue}-e2e` 三个项目与模拟认证服务 `e2e-auth-server.mjs` 删去（D-10 第 5 条失效，决策记录已注明），用例由 `rx-admin-template-fullstack-e2e` 与「Admin React e2e」工作流运行（工作流跑协作包 `e2e/` 下的全部用例，`e2e/app/` 随之进入）。
+- 步骤一，用例基座：`apps/react-e2e/src/` 的既有用例搬到全栈基座 `rx-admin-template/apps/fullstack-e2e/e2e/app/`（`workbench.spec.ts`、`list-view.spec.ts`、`entity-table-layout.spec.ts`、`planning-domain.spec.ts`、`dashboard.spec.ts`、`i18n.spec.ts`、`admin-shell.spec.ts`、两份无障碍用例与 `account-isolation.spec.ts`），共享助手 `e2e/app/app-support.ts` 以 worker 级角色夹具的编辑者经全局登录页登录（每次签出新的验证码），在工作台的同名地址上跑，断言不变、只换地址与定位；`apps/{react,angular,vue}-e2e` 三个项目与模拟认证服务 `e2e-auth-server.mjs` 删去（D-10 第 5 条失效，决策记录已注明），用例由 `rx-admin-template-fullstack-e2e` 与「Admin React e2e」工作流运行（工作流跑协作包 `e2e/` 下的全部用例，`e2e/app/` 随之进入）。
 - 搬家时工作台缺的行为一并补上（断言不改）：概览的连接状态、记录总数、空态与快捷操作，搜索每页条数跟随外壳偏好（ADMIN-US-247 的证据有详情）；同步按钮里看得见的上次检查时间移出按钮，满足 axe 的 label-content-name-mismatch。定位上的改动：工作台的侧栏标识（`space-*`）、实体标签按协作界面的写法（「分类 · 名称」）、只看实体页里的「N 条记录」（侧栏的未推送徽标也这样写）。
 - 三类断言按 AC#9 删去、不在工作台上改写，旧验收对照表的去向如下：首页的两个入口（`workbench.spec.ts`「首页可选择打开工作台……」整条、`workbench.a11y.spec.ts`「首页 axe 零违规」整条、`dashboard.spec.ts` 与 `admin-shell.spec.ts` 里落在首页的断言）——首页下线、站点根落到概览；概览的最近活动（`dashboard.spec.ts`「最近活动按增删改时间倒序展示五条……」「语言切换同时更新活动、实体和时间……」整条及其余用例里的最近活动断言、`workbench.a11y.spec.ts`「Dashboard 最近活动有数据时 axe 零违规」、`planning-domain.spec.ts` AC#3 的最近活动）——工作台概览不提供（ADMIN-US-247）；备份恢复（`backup-restore.spec.ts` 全部、`planning-domain.spec.ts` AC#3 与 `i18n.spec.ts` 里的恢复步骤、`account-isolation.spec.ts` 的 AC#7）——D-29 之后工作台没有备份恢复，导出与云端重建由 ADMIN-US-268 另行验收。
 - 步骤二，下线：三端路由表删去 `/local/…` 子树，`/local` 与 `/local/<段>` 交给旧地址的重定向页（协作包 `legacyWorkbenchPath()` 接管 `/local`，`/local` 到站点根、`/local/<段>` 到工作台的同名页面；React 的重定向页随工作台预取进离线缓存）；根组件不再创建、打开或注入本机库（三端 `rx/setup_rx.*`、本机库的概览、搜索、备份与开始页、本机库菜单与命令面板来源、`local-data-banner` 删去）；登录门禁不再拿本机库身份比对，三端根组件经协作包 `followSessionAccount()` 与本页持有的账号比对发现换号（`src/client/account-follow.ts`）；协作包的账号菜单删去本机数据入口，「此设备上的数据」删去 `data-row-kind="local"` 的行与「先去备份」，全部移除的确认框不提旧库；`mirror-dirty`、`repairing` 两种遮罩不再给本机数据的出路；文档：产品 README（共享工作台一节与升级说明、「接入一组新业务」）、三端应用 README 与部署手册的「最小部署面」改写。
@@ -114,7 +114,7 @@ capabilities: []
 
 ## 技术笔记
 
-未带前缀的路径相对协作包源码 `rx-admin-template/packages/collaboration/src/`；以 `apps/`、`packages/`、`rx-admin-template/` 开头的是仓库根路径，其中 `apps/*` 指 `rx-admin-template/apps/{react,angular,vue}`。
+未带前缀的路径相对协作包源码 `packages/rx-collaboration/src/`；以 `apps/`、`packages/`、`rx-admin-template/` 开头的是仓库根路径，其中 `apps/*` 指 `rx-admin-template/apps/{react,angular,vue}`。
 
 **不打开、不迁移、不删除**
 
@@ -153,10 +153,10 @@ capabilities: []
 - `rx-admin-template/apps/react/src/app/shell/workbench-menu.tsx`、`rx-admin-template/apps/angular/src/app/shell/workbench-menu.ts`、`rx-admin-template/apps/vue/src/app/shell/workbench-menu.ts` —— 删去（本机库子树的菜单）
 - `rx-admin-template/apps/react/src/app/pages/start-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/start-page.ts`、`rx-admin-template/apps/vue/src/app/pages/start-page.vue` —— 若仍在本机库子树里，随之下线
 - `rx-admin-template/apps/react/src/app/pages/collaboration-page.tsx`、`rx-admin-template/apps/angular/src/app/pages/collaboration-page.ts`、`rx-admin-template/apps/vue/src/app/pages/collaboration-page.vue` —— 删去向内核登记读取本机库的函数（文件若已由 ADMIN-US-237 移除，则在其接替位置删去）
-- `rx-admin-template/packages/collaboration/src/client/account-menu.ts` —— 删去本机数据的入口；本机库页面顶部横幅 `local-data-banner`（ADMIN-US-237 交付，文件以 237 为准）随子树删去
+- `packages/rx-collaboration/src/client/account-menu.ts` —— 删去本机数据的入口；本机库页面顶部横幅 `local-data-banner`（ADMIN-US-237 交付，文件以 237 为准）随子树删去
 - `import-anonymous.ts` 与控制器里读取本机库、导入的入口已随 D-28 删去（ADMIN-US-238、ADMIN-US-239），本故事不再改它们
-- `rx-admin-template/packages/collaboration/src/client/device-data.ts`（由 ADMIN-US-234 新增）—— 删去 `data-row-kind` 为 `local` 的本机数据行
-- `rx-admin-template/packages/collaboration/src/messages.ts` —— 删去本机数据入口与导入的词条
+- `packages/rx-collaboration/src/client/device-data.ts`（由 ADMIN-US-234 新增）—— 删去 `data-row-kind` 为 `local` 的本机数据行
+- `packages/rx-collaboration/src/messages.ts` —— 删去本机数据入口与导入的词条
 - `rx-admin-template/apps/react-e2e/src/` —— 既有用例改定位并改跑全栈基座；新增下线用例
 - `rx-admin-template/apps/react-e2e/playwright.config.ts`、`rx-admin-template/apps/angular-e2e/e2e.config.ts`、`rx-admin-template/apps/vue-e2e/e2e.config.ts` —— 用例项目接到一次性栈
 - `rx-admin-template/apps/react-e2e/auth/e2e-auth-server.mjs` —— 删去（模拟认证服务退役）

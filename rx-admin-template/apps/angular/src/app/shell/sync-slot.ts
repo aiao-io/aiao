@@ -1,11 +1,11 @@
-import { afterNextRender, Component, DestroyRef, ElementRef, inject, input, viewChild } from '@angular/core';
 import {
   mountBranchSlot,
   mountNotificationsSlot,
   mountPresenceSlot,
   mountStatusSlot,
   mountSyncSlot
-} from '@rx-admin-template/collaboration/auth';
+} from '@aiao/rx-collaboration/auth';
+import { afterNextRender, Component, DestroyRef, ElementRef, inject, input, viewChild } from '@angular/core';
 import { workbenchShell } from './workbench-shell';
 
 /**
