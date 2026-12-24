@@ -65,21 +65,28 @@ import {
   type LocalAiaoRxAdapter
 } from '@aiao/rx';
 
-async function resolveDatabaseName(identity: AiaoRxIdentity): Promise<string> {
-  const legacyName = getLegacyAiaoRxIdentityDatabaseName('todo', identity);
-  // 只探测、不连接：createDatabase 是应用自己建 AiaoRx 实例并登记适配器的函数
-  const probe = createDatabase(legacyName, identity, cloneEntityClasses(entities));
+// 只探测、不连接：createDatabase 是应用自己建 AiaoRx 实例并登记适配器的函数
+async function existsOnDevice(dbName: string, identity: AiaoRxIdentity): Promise<boolean> {
+  const probe = createDatabase(dbName, identity, cloneEntityClasses(entities));
   const adapter = (await probe.getAdapter('wa-sqlite')) as LocalAiaoRxAdapter;
-  if (!adapter.inspectStorage) throw new Error('这个后端判断不了本机有没有旧库');
-  const hasLegacy = (await adapter.inspectStorage()) !== 'missing';
-  return hasLegacy ? legacyName : getAiaoRxIdentityDatabaseName('todo', identity);
+  if (!adapter.inspectStorage) throw new Error('这个后端判断不了本机有没有这个库');
+  return (await adapter.inspectStorage()) !== 'missing';
+}
+
+async function resolveDatabaseName(identity: AiaoRxIdentity): Promise<string> {
+  const name = getAiaoRxIdentityDatabaseName('todo', identity);
+  const legacyName = getLegacyAiaoRxIdentityDatabaseName('todo', identity);
+  if (!(await existsOnDevice(legacyName, identity))) return name;
+  // 两个库都在：新名字的库里可能有没推送的变更，先打开它推完。newDatabaseSettled 读应用自己记的标记，见下面的说明
+  if ((await existsOnDevice(name, identity)) && !newDatabaseSettled(identity)) return name;
+  return legacyName;
 }
 ```
 
 - **继续用旧名字没有期限**：名字里的 16 位只用来区分库，核对身份看的是库里的绑定。这段判断要一直留着，直到确定没有设备还存着旧库。
 - **基础名与当时逐字相同**。当时用 `scopedDatabaseName(base, identity)` 的，它会去掉 `base` 首尾的空白，这里传去掉之后的；用 `SupabaseSession` 的，身份取 `session.snapshot.identity`。
 - **`inspectStorage()` 不建库、不改库**。后端不提供它（例如库在 Electron、Tauri 宿主里）或对当前存储位置报错时，由应用用自己的办法确认旧库在不在，例如在宿主里看库文件；不要靠「连接一次」判断，那会建出一个空库。
-- **已经用 0.0.30 或 0.0.31 打开过、新名字的库里也有数据**：本机有两个库，平台不合并它们。先用新名字打开，把里面没推送的变更推完，再改用旧名字；两个库的待推送变更都推完之前，不要删任何一个。没有接远端的应用要自己把一边的数据读出来写进另一边。
+- **已经用 0.0.30 或 0.0.31 打开过、新名字的库里也有数据**：本机有两个库，平台不合并它们。先用新名字打开，把里面没推送的变更推完，由应用记下「新库处理完了」的标记（示例里的 `newDatabaseSettled`），再改用旧名字。不记标记的话，新库一直在，每次都会先打开它，旧库永远轮不到。两个库的待推送变更都推完之前，不要删任何一个。没有接远端的应用要自己把一边的数据读出来写进另一边，写完再记标记。
 - **[从此设备移除此账户数据](../collaboration/sync.md#从此设备移除此账户数据)**：`removeAiaoRxIdentityData()` 只删列给它的库。旧名字的库也要列进去，否则它留在设备上。
 
 **不处理会怎样**：应用按新名字打开一个空库。推送过的数据会从远端重新拉下来；在旧库里还没推送的变更不会出现，看起来像丢了，其实还在旧名字的库里；没有接远端的应用则像是全部数据都没了。旧库不会被自动打开、搬走或删除。

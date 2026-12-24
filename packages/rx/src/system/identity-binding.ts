@@ -212,6 +212,9 @@ export function getAiaoRxIdentityDatabaseName(
  * 拿适配器的 `inspectStorage()` 看本机有没有那个库，有就继续用这个名字打开它；新库一律用
  * {@link getAiaoRxIdentityDatabaseName}。本函数只算名字，不探测、不搬动任何库。
  *
+ * 用 0.0.30 或 0.0.31 打开过的设备上可能同时有两个库。下面的例子没有处理这种情况：
+ * 要先用新名字打开、把没推送的变更推完，再改用旧名字，见迁移文档「落盘与跨进程标识符改名」。
+ *
  * @example
  * ```ts
  * const legacyName = getLegacyAiaoRxIdentityDatabaseName('todo', identity);
