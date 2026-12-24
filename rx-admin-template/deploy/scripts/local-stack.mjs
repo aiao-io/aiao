@@ -28,6 +28,7 @@ import {
   stateRoot
 } from './lib/paths.mjs';
 import { compose, request, run, waitFor } from './lib/process.mjs';
+import { replaceGeneratedFile } from './lib/generated-files.mjs';
 import { linkedRelease } from './lib/releases.mjs';
 
 /** 函数链接还没指向任何发布时的空目录：函数容器照常启动，请求得到「函数不存在」。 */
@@ -59,8 +60,7 @@ async function prepareState(secrets) {
     .replaceAll('${SERVICE_ROLE_KEY}', secrets.SERVICE_ROLE_KEY);
   // 容器里 Kong 与 PgBouncer 以非 root 用户读取挂载的文件：文件 644，宿主机上由 700 的 private/ 挡住其他用户
   const kongFile = path.join(privateRoot, 'kong.yml');
-  const previous = await readFile(kongFile, 'utf8').catch(() => null);
-  await writeFile(kongFile, kong, { mode: 0o644 });
+  const { previous, replacedDirectory } = await replaceGeneratedFile(kongFile, kong, { mode: 0o644 });
   const pooler = path.join(privateRoot, 'pgbouncer');
   await mkdir(pooler, { recursive: true });
   await chmod(pooler, 0o755);
@@ -70,7 +70,7 @@ async function prepareState(secrets) {
   });
   for (const file of ['kong.yml', 'pgbouncer/pgbouncer.ini', 'pgbouncer/userlist.txt'])
     await chmod(path.join(privateRoot, file), 0o644);
-  return previous !== null && previous !== kong;
+  return replacedDirectory || (previous !== null && previous !== kong);
 }
 
 /** 端口检查：每个要发布的端口要么空闲，要么已经是本栈发布的；否则报出占用者并停止。 */
