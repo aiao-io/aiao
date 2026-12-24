@@ -215,7 +215,7 @@ export class QueryBuilderService<T = Record<string, unknown>> {
   }
 
   /**
-   * 开关平铺条件：打开后同一字段的同一操作符重复时校验不通过
+   * 开关平铺条件：打开后「或」、分组以及同一字段的同一操作符重复时校验不通过
    */
   setFlat(flat: boolean): void {
     if (this.flatSubject.getValue() !== flat) this.flatSubject.next(flat);

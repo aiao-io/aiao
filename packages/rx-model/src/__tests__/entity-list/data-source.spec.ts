@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   projectEntityList,
   readOnlyEntityListSource,
+  resolveEntityListSource,
   sameSourceColumns,
   sourceListColumns,
   updateSourceRows,
+  viewSourceRow,
   type EntityListDataSource,
   type EntityListRemote
 } from '../../entity-list/data-source.js';
@@ -98,6 +100,43 @@ describe('服务端查询与分页（US-551）', () => {
     expect(sameSourceColumns(source, { ...next, fields: [...source.fields] })).toBe(false);
     expect(sameSourceColumns(source, { ...next, view: undefined })).toBe(false);
     expect(sameSourceColumns(source, { ...next, remote: undefined })).toBe(false);
+  });
+});
+
+describe('列表实际使用的数据源（US-551）', () => {
+  const remote: EntityListRemote = { hasMore: true, loadingMore: false, load: vi.fn(), loadMore: vi.fn() };
+  const fixedQuery = { combinator: 'and' as const, rules: [{ field: 'label', operator: '=', value: 'A' }] };
+
+  it('服务端数据源与固定条件同时给出时抛错，说明范围写进 load', () => {
+    expect(() => resolveEntityListSource({ ...example(), remote }, { fixedQuery })).toThrow(/fixedQuery.*load/);
+  });
+
+  it('没有固定条件、固定条件为空或是完整投影时原样返回；外部只读时去掉写入口', () => {
+    const source = { ...example(), remote };
+    const local = example();
+    expect(resolveEntityListSource(source, {})).toBe(source);
+    expect(resolveEntityListSource(source, { fixedQuery: { ...fixedQuery, rules: [] } })).toBe(source);
+    expect(resolveEntityListSource(local, { fixedQuery })).toBe(local);
+    expect(resolveEntityListSource(undefined, { fixedQuery, readOnly: true })).toBeUndefined();
+    expect(resolveEntityListSource(source, { readOnly: true })?.update).toBeUndefined();
+  });
+});
+
+describe('打开详情（US-551）', () => {
+  it('返回 Promise 时等它完成再交回真；返回别的、不返回或没有详情时交回假', async () => {
+    const closed = Promise.withResolvers<void>();
+    const view = vi.fn((): unknown => closed.promise);
+    const done = vi.fn();
+    const opened = viewSourceRow({ ...example(), view }, 'a').then(done);
+    expect(view).toHaveBeenCalledExactlyOnceWith('a');
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    closed.resolve();
+    await opened;
+    expect(done).toHaveBeenCalledExactlyOnceWith(true);
+    expect(await viewSourceRow({ ...example(), view: id => id }, 'a')).toBe(false);
+    expect(await viewSourceRow({ ...example(), view: () => undefined }, 'a')).toBe(false);
+    expect(await viewSourceRow({ ...example(), view: undefined }, 'a')).toBe(false);
   });
 });
 

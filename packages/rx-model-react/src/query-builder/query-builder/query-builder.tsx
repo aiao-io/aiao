@@ -56,7 +56,7 @@ export interface QueryBuilderProps<T extends object = Record<string, unknown>> {
   /** 是否开启分组展开/收起功能，缺省 `true`。 */
   enableCollapse?: boolean;
   /**
-   * 平铺条件：只用「且」连接、不分组，同一字段的同一操作符重复时校验不通过，缺省 `false`。
+   * 平铺条件：只用「且」连接、不分组；载入的条件带「或」或分组、同一字段的同一操作符重复时校验不通过，缺省 `false`。
    * 用于服务端以具名参数接收条件的场合，保证给出的条件都表达得出来。
    */
   flat?: boolean;

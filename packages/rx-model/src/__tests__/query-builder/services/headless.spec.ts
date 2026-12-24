@@ -208,4 +208,28 @@ describe('QueryBuilderController 字段联动、子查询与校验（US-403 AC#8
     expect(controller.validate().valid).toBe(true);
     expect(events).toEqual([false, true]);
   });
+
+  it('平铺条件：「或」与分组都不通过，各条都说明原因；没有条件时「或」没有意义（US-551）', () => {
+    const controller = createQueryBuilderController({ fields });
+    const field = fields[0]!.name;
+    const rule = (value: string, operator = '=') => ({ field, operator, value });
+    controller.setFlat(true);
+    const load = (query: unknown) => {
+      controller.fromAiaoRxQuery(query as never);
+      return controller.validate().errors?.map(error => [error.rule, error.field]);
+    };
+    expect(load({ combinator: 'or', rules: [rule('a'), rule('b', '!=')] })).toEqual([
+      ['flatCombinator', field],
+      ['flatCombinator', field]
+    ]);
+    expect(load({ combinator: 'and', rules: [rule('a'), { combinator: 'and', rules: [rule('b', '!=')] }] })).toEqual([
+      ['flatGroup', field]
+    ]);
+    expect(load({ combinator: 'and', rules: [{ combinator: 'and', rules: [] }] })).toEqual([['flatGroup', '']]);
+    expect(
+      load({ combinator: 'and', rules: [{ combinator: 'or', rules: [{ combinator: 'and', rules: [rule('c')] }] }] })
+    ).toEqual([['flatGroup', field]]);
+    expect(load({ combinator: 'or', rules: [] })).toBeUndefined();
+    expect(load({ combinator: 'and', rules: [rule('a'), rule('b', '!=')] })).toBeUndefined();
+  });
 });

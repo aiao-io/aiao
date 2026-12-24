@@ -68,7 +68,7 @@ Read the [English entity model guide](https://docs.aiao.io/en/docs/entity-model/
 
 ## Independent list data sources
 
-Angular, React and Vue `EntityList` accept an optional `dataSource` of type `EntityListDataSource`. An application can keep the current AiaoRX provider and publish a separate, complete in-memory projection for one list. Use `loading: true` with empty `records` to show the toolbar and column headers while the first snapshot loads. Replace the snapshot when its records, permissions or history change. Omit `dataSource` to use the existing repository and its history.
+Angular, React and Vue `EntityList` accept an optional `dataSource` of type `EntityListDataSource`. An application can keep the current AiaoRX provider and publish a separate, complete in-memory projection for one list. Use `loading: true` with empty `records` to show the toolbar and column headers while the first snapshot loads. Replace the snapshot when its records, permissions or history change. Keep `fields`, `filterFields`, `formatters`, `editable`, `update`, `remove`, `canDelete` and `view` as the same references from one snapshot to the next. The list compares them by reference, so a new array or function in every snapshot makes the table rebuild its columns for every page. Omit `dataSource` to use the existing repository and its history.
 
 The standard toolbar, query builder, grouping, keyboard navigation and table work with both sources. `fields` defines the visible schema. `editable`, `canEdit` and `update` must all allow an edit. `canDelete` and `remove` control deletion. `view` and `create` open the host's business workflows. Enforce permissions again when handling a command. A source without `history` has no undo or redo actions.
 
@@ -90,24 +90,32 @@ interface UserPages {
   fetchNextPage(): void;
 }
 
+// Everything the columns and the filter use lives outside the function, so each snapshot reuses the same references.
+const fields: EntityListDataSource['fields'] = [
+  { name: 'email', displayName: 'Email', type: 'string' },
+  {
+    name: 'status',
+    displayName: 'Status',
+    type: 'enum',
+    enum: ['active', 'disabled'],
+    enumLabels: { active: 'Active', disabled: 'Disabled' }
+  }
+];
+const filterFields: EntityListDataSource['filterFields'] = [
+  { name: 'q', displayName: 'Email or name', type: 'string', operators: ['contains'] },
+  { name: 'status', displayName: 'Status', type: 'enum', enum: ['active', 'disabled'], operators: ['='] }
+];
+const openUser = (id: string): void => {
+  location.hash = `/users/${id}`;
+};
+
 /** Call it again after each change and publish the result as the new snapshot. */
 export const userListSource = (pages: UserPages): EntityListDataSource => ({
   displayName: 'Users',
-  fields: [
-    { name: 'email', displayName: 'Email', type: 'string' },
-    {
-      name: 'status',
-      displayName: 'Status',
-      type: 'enum',
-      enum: ['active', 'disabled'],
-      enumLabels: { active: 'Active', disabled: 'Disabled' }
-    }
-  ],
-  filterFields: [
-    { name: 'q', displayName: 'Email or name', type: 'string', operators: ['contains'] },
-    { name: 'status', displayName: 'Status', type: 'enum', enum: ['active', 'disabled'], operators: ['='] }
-  ],
+  fields,
+  filterFields,
   flatFilter: true,
+  view: openUser,
   records: pages.records,
   loading: pages.loading,
   error: pages.error,
@@ -121,12 +129,13 @@ export const userListSource = (pages: UserPages): EntityListDataSource => ({
 ```
 
 - `load(query)` runs once with the initial filter when the list appears, then again when the filter changes or the user refreshes. Responses can arrive out of order, so keep only the latest one. Publishing a new snapshot never triggers a fetch.
-- `loadMore()` runs at the end of the list while `hasMore` is true. The toolbar shows a loaded count until `hasMore` is false, then the total.
+- `loadMore()` runs at the end of the list while `hasMore` is true, and never while `loading` or `loadingMore` is true. The toolbar shows a loaded count with a **Load more** button until `hasMore` is false, then the total. The button covers pages that do not fill the table, including an empty one.
+- `fixedQuery` cannot be combined with `remote`, and the list throws when both are given. Apply a fixed scope, such as one organization, inside `load`.
 - Sorting and grouping are hidden, because ordering only the fetched rows would look like ordering all of them.
 
-These options also work without `remote`. `error` appears above the table with a retry button, and `refresh` adds a refresh button for a complete projection. With `remote`, refresh repeats `load` with the current filter, and retry fetches the next page when rows are present. `filterFields` lists what can be filtered when that differs from the visible columns. `flatFilter` limits the query builder to conditions joined by AND, each field and operator used once, for servers that take named parameters. `operators` on a field limits its operators and sets the first one as the default.
+These options also work without `remote`. `error` appears above the table with a retry button, and `refresh` adds a refresh button for a complete projection. With `remote`, refresh repeats `load` with the current filter, and retry repeats the request that was sent last: `loadMore` after a failed next page, otherwise `load`. `filterFields` lists what can be filtered when that differs from the visible columns. `flatFilter` limits the query builder to conditions joined by AND, without groups, each field and operator used once, for servers that take named parameters. If `initialFilter` does not fit, a list with `remote` calls neither `load` nor `loadMore`, shows the reason above the table, and loads once the filter is cleared or corrected. `operators` on a field limits its operators and sets the first one as the default.
 
-Omit `view` when rows have no details. Return a promise from `view` that resolves when the details close, and the list moves focus back to that row.
+Omit `view` when rows have no details. Return a promise from `view` only when it resolves as the details close: the list then moves focus back to that row. A promise that resolves once the details have opened would take focus away from them. Any other return value is ignored.
 
 The host still provides an AiaoRX instance. An instance with no entities and no connection is enough when every list uses a data source.
 

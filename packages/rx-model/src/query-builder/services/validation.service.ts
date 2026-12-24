@@ -256,19 +256,23 @@ export class ValidationService {
   }
 
   /**
-   * 校验平铺条件：同一字段的同一操作符只能出现一次，重复的那几条各报一处错误（US-551）
+   * 校验平铺条件：只用「且」连接、没有分组，同一字段的同一操作符只能出现一次，不合要求的各条分别报错（US-551）
+   *
+   * @remarks 没有条件时用什么连接没有意义，不报错；空分组没有条件可指，错误的 `field` 为空字符串。
    */
   validateFlat(group: ValidationGroupInput, fields: Map<string, FieldMetadata>): ValidationResult {
     const seen = new Set<string>();
-    const errors = group.rules.filter(isValidationRule).flatMap((rule): ValidationError[] => {
-      const condition = `${rule.field as string} ${rule.operator}`;
+    const errors = group.rules.flatMap((item): ValidationError[] => {
+      if (isValidationGroup(item)) return this.flatGroupErrors(item);
+      if (group.combinator !== 'and') return [this.flatError(item, 'flatCombinator')];
+      const condition = `${item.field as string} ${item.operator}`;
       if (!seen.has(condition)) {
         seen.add(condition);
         return [];
       }
-      const name = fields.get(rule.field as string)?.displayName ?? (rule.field as string);
+      const name = fields.get(item.field as string)?.displayName ?? (item.field as string);
       const message = modelText('filter.duplicate', { p0: name }, this.i18n);
-      return [{ field: rule.field as string, rule: 'duplicate', message, ruleId: rule.id }];
+      return [{ field: item.field as string, rule: 'duplicate', message, ruleId: item.id }];
     });
     return { valid: errors.length === 0, errors: errors.length > 0 ? errors : undefined };
   }
@@ -292,6 +296,22 @@ export class ValidationService {
    */
   getRules(): ValidationRule[] {
     return Array.from(this.rules.values());
+  }
+
+  /** 平铺条件里的分组：分组（含更深的分组）里的每条条件各报一处，空分组自己报一处 */
+  private flatGroupErrors(group: ValidationGroupInput): ValidationError[] {
+    if (group.rules.length === 0) return [this.flatError(group, 'flatGroup')];
+    return group.rules.flatMap(item =>
+      isValidationGroup(item) ? this.flatGroupErrors(item) : [this.flatError(item, 'flatGroup')]
+    );
+  }
+
+  private flatError(
+    item: ValidationRuleInput | ValidationGroupInput,
+    rule: 'flatCombinator' | 'flatGroup'
+  ): ValidationError {
+    const field = isValidationRule(item) ? (item.field as string) : '';
+    return { field, rule, message: modelText(`filter.${rule}`, undefined, this.i18n), ruleId: item.id };
   }
 
   /**

@@ -34,26 +34,29 @@ import {
   buildListViewTableOptions,
   cn,
   commitRowMove,
-  countInvalidRules,
   createEntityDirtyTracker,
+  createEntityListSourceFetcher,
   createListViewState,
   createRepositoryListController,
   decorateEntityRows,
   deriveEntityCapabilities,
+  deriveEntityListSourceState,
   deriveRowCapabilities,
   deriveWriteBlockedReason,
   describeHistoryBarrier,
+  describeInvalidRules,
   extractFieldsFromMetadata,
   getListViewFields,
   localizeEntityMetadata,
   organizeFields,
   parsePropertyColumnValue,
   projectEntityList,
-  readOnlyEntityListSource,
+  resolveEntityListSource,
   sameSourceColumns,
   sourceListColumns,
   structuralEqual,
   updateSourceRows,
+  viewSourceRow,
   withRowDecorationColumn,
   type BatchChangeItem,
   type CellChangeEvent,
@@ -254,7 +257,11 @@ export interface EntityListProps {
   name: string;
   /** 操作列最大宽度；初始宽度随按钮内容自动计算。 */
   actionsMaxWidth?: number | string;
-  /** 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤）。 */
+  /**
+   * 固定查询条件，与用户筛选条件做 AND 合并（用于关系属性过滤）。
+   *
+   * @remarks `dataSource` 带 `remote` 时不能给非空的固定条件，否则抛错：数据的固定范围由宿主写进自己的 `load`。
+   */
   fixedQuery?: FilterQuery;
   /** 外部导航传入的初始筛选条件（JSON 字符串）。 */
   initialFilter?: string;
@@ -350,10 +357,11 @@ export function EntityList({
   const { t, runtime: modelI18n } = useModelI18n();
 
   const rx = useAiaoRx();
-  /** 外部只读时数据源去掉新增、写入与删除（US-542）。 */
+  const listFixedQuery = useStructuralValue(fixedQuery);
+  /** 外部只读时去掉新增、写入与删除（US-542）；与固定条件冲突时在这里抛错（US-551）。 */
   const dataSource = useMemo(
-    () => (hostDataSource && readOnly ? readOnlyEntityListSource(hostDataSource) : hostDataSource),
-    [hostDataSource, readOnly]
+    () => resolveEntityListSource(hostDataSource, { readOnly, fixedQuery: listFixedQuery }),
+    [hostDataSource, readOnly, listFixedQuery]
   );
   const columnSource = useColumnSource(dataSource);
   /** 由服务端查询和分页的数据源（US-551）。 */
@@ -410,8 +418,8 @@ export function EntityList({
   const [filterQuery, setFilterQuery] = useState<FilterQuery>({ ...EMPTY_FILTER });
   const [pendingQuery, setPendingQuery] = useState<FilterQuery>({ ...EMPTY_FILTER });
   const [pendingQueryValid, setPendingQueryValid] = useState(true);
-  /** 未填完整的条件处数（「确定」不可用时在按钮栏说明原因）。 */
-  const [pendingErrorCount, setPendingErrorCount] = useState(0);
+  /** 「确定」不可用时按钮栏的说明。 */
+  const [pendingHint, setPendingHint] = useState('');
   const [showFilterPopover, setShowFilterPopover] = useState(false);
   const [localDraftItems, setLocalDraftItems] = useState<EntityInstance[]>([]);
   const [openDialog, setOpenDialog] = useState<OpenDialog | null>(null);
@@ -463,7 +471,7 @@ export function EntityList({
     setPendingQuery({ ...EMPTY_FILTER });
     setLocalDraftItems([]);
     setPendingQueryValid(true);
-    setPendingErrorCount(0);
+    setPendingHint('');
     setShowFilterPopover(false);
     setOpenDialog(null);
     setDeleteConfirm(null);
@@ -519,7 +527,6 @@ export function EntityList({
   }, [rx]);
 
   // ── 当前实体的列表控制器（US-403 AC#14）：数据库、实体类或固定条件一换就换一个，渲染期调整状态 ──
-  const listFixedQuery = useStructuralValue(fixedQuery);
   const listIdentity: ListIdentity = { rx, cls: entityCls, fixedQuery: listFixedQuery };
   const createList = (): RepositoryListController =>
     createRepositoryListController({
@@ -643,13 +650,10 @@ export function EntityList({
     !dataSource && activeViewState.groupBy === null && !isSelectMode && localDraftItems.length === 0;
   const rowDragEnabled = reorderLayout && listSnapshot.reorder?.canReorder === true;
 
-  const isInitialLoading = dataSource ? !!dataSource.loading : listSnapshot.loading && instances.length === 0;
+  /** 独立数据源的取数状态（US-551）：错误说明、计数、「加载更多」与空态都从它取。 */
+  const sourceState = deriveEntityListSourceState(dataSource, filterQuery, filteredCount, modelI18n);
+  const isInitialLoading = dataSource ? sourceState.loading : listSnapshot.loading && instances.length === 0;
   const isLoadingMore = dataSource ? !!remote?.loadingMore : listSnapshot.loading && instances.length > 0;
-  /** 已加载或总数；首次加载中、一行都没取到就失败时没有数可报。 */
-  const remoteCount =
-    !remote || isInitialLoading || (dataSource?.error && filteredCount === 0) ?
-      ''
-    : t(remote.hasMore ? 'list.remote.loaded' : 'list.remote.total', { count: filteredCount });
 
   const displayName = useMemo(() => {
     void t;
@@ -928,10 +932,7 @@ export function EntityList({
       if (event.name === 'view-action') {
         onViewEntity?.(event.record);
         if (!dataSource) return openViewDialog(event.record);
-        const closed = dataSource.view?.(String(event.record['id']));
-        if (!closed) return;
-        await closed;
-        queryTableRef.current?.restoreRowFocus();
+        if (await viewSourceRow(dataSource, String(event.record['id']))) queryTableRef.current?.restoreRowFocus();
         return;
       }
       if (event.name !== 'delete-action') return;
@@ -1037,10 +1038,13 @@ export function EntityList({
     setPendingQuery(query ?? { ...EMPTY_FILTER });
   }, []);
 
-  const onValidationChange = useCallback((result: ValidationResult): void => {
-    setPendingQueryValid(result.valid);
-    setPendingErrorCount(countInvalidRules(result));
-  }, []);
+  const onValidationChange = useCallback(
+    (result: ValidationResult): void => {
+      setPendingQueryValid(result.valid);
+      setPendingHint(describeInvalidRules(result, modelI18n));
+    },
+    [modelI18n]
+  );
 
   const applyFilter = useCallback((): void => {
     setFilterQuery({ ...pendingQuery });
@@ -1183,21 +1187,17 @@ export function EntityList({
   useLayoutEffect(() => {
     dataSourceRef.current = dataSource;
   }, [dataSource]);
+  const [sourceFetcher] = useState(createEntityListSourceFetcher);
   useEffect(() => {
-    if (isRemote) dataSourceRef.current?.remote?.load(filterQuery);
-  }, [isRemote, filterQuery]);
-  const loadMoreRemote = useCallback((): void => {
-    const current = dataSourceRef.current?.remote;
-    if (current?.hasMore && !current.loadingMore) current.loadMore();
-  }, []);
-  /** 能不能刷新：服务端查询按当前条件重取，完整投影由宿主重取。 */
-  const canRefresh = isRemote || !!dataSource?.refresh;
-  const refreshSource = (): void => (remote ? remote.load(filterQuery) : dataSource?.refresh?.());
-  /** 失败后重试：服务端查询已有行就接着取下一页，其余从头取。 */
-  const retrySource = (): void => (isRemote && filteredCount > 0 ? loadMoreRemote() : refreshSource());
+    if (isRemote && dataSourceRef.current) sourceFetcher.load(dataSourceRef.current, filterQuery);
+  }, [isRemote, filterQuery, sourceFetcher]);
+  /** 刷新、续取与重试：按最新的数据源快照和已应用的条件发出。 */
+  const fetchSource = (command: 'load' | 'loadMore' | 'retry'): void => {
+    if (dataSource) sourceFetcher[command](dataSource, filterQuery);
+  };
 
   const loadMore =
-    isRemote ? loadMoreRemote
+    isRemote ? (): void => fetchSource('loadMore')
     : !dataSource && entityCls ? (): void => list.loadMore()
     : undefined;
 
@@ -1232,8 +1232,20 @@ export function EntityList({
           <span className='font-medium'>{displayName}</span>
           {isRemote && (
             <span className='text-base-content/70 text-xs' data-testid='entity-list-count' role='status'>
-              {remoteCount}
+              {sourceState.countText}
             </span>
+          )}
+          {sourceState.loadMore !== 'hidden' && (
+            <Button
+              className={cn('btn btn-ghost btn-xs', sourceState.loadMore === 'busy' && 'btn-disabled')}
+              data-testid='entity-list-load-more'
+              disabled={sourceState.loadMore === 'busy'}
+              focusableWhenDisabled
+              onClick={() => fetchSource('loadMore')}
+              type='button'
+            >
+              {t('list.remote.loadMore')}
+            </Button>
           )}
           {!isRemote && isFilterQuery && (
             <span className='badge badge-ghost badge-sm'>{t('text.3a517ca2dd', { p0: filteredCount })}</span>
@@ -1273,12 +1285,12 @@ export function EntityList({
               <div className='divider divider-horizontal mx-0.5 h-5 self-center' />
             </>
           )}
-          {canRefresh && (
+          {sourceState.canRefresh && (
             <Button
               className='btn btn-ghost btn-sm btn-square'
               aria-label={t('list.remote.refresh')}
               title={t('list.remote.refresh')}
-              onClick={refreshSource}
+              onClick={() => fetchSource('load')}
               type='button'
             >
               <RefreshCw className='h-3.5 w-3.5' size={14} />
@@ -1295,7 +1307,7 @@ export function EntityList({
             flat={!!dataSource?.flatFilter}
             initialQuery={filterQuery}
             pendingQueryValid={pendingQueryValid}
-            pendingErrorCount={pendingErrorCount}
+            pendingHint={pendingHint}
             onQueryChange={onQueryChange}
             onValidationChange={onValidationChange}
             onApply={applyFilter}
@@ -1357,16 +1369,16 @@ export function EntityList({
         </div>
       )}
 
-      {/* 数据源取数失败（US-551） */}
-      {dataSource?.error && (
+      {/* 数据源取数失败，或条件交不出去（US-551） */}
+      {sourceState.error && (
         <div
           role='alert'
           className='alert alert-error alert-soft mx-4 mt-2 py-2 text-sm'
           data-testid='entity-list-error'
         >
-          <span>{dataSource.error}</span>
-          {canRefresh && (
-            <Button className='btn btn-sm' onClick={retrySource} type='button'>
+          <span>{sourceState.error}</span>
+          {sourceState.canRefresh && (
+            <Button className='btn btn-sm' onClick={() => fetchSource('retry')} type='button'>
               {t('list.remote.retry')}
             </Button>
           )}
@@ -1377,7 +1389,7 @@ export function EntityList({
       <div className='min-h-0 flex-1'>
         {isBrowser && (
           <QueryTable
-            key={activeViewState.groupBy ?? ''}
+            key={`${entityKey}:${activeViewState.groupBy}`}
             ref={queryTableRef}
             columns={tableColumns}
             filteredCount={filteredCount}
@@ -1396,9 +1408,9 @@ export function EntityList({
             onSortClicked={onSortClicked}
             emptyState={
               <div className='flex flex-col items-center gap-1 py-10' data-testid='entity-empty-state'>
-                {/* 取数失败时不知道有没有数据，说明在上方 */}
-                {!dataSource?.error && <span className='text-base-content/40 text-sm'>{t('common.noData')}</span>}
-                {!dataSource?.error && !isSelectMode && !isCreateBlocked && (
+                {/* 取数失败或还有下一页时不知道有没有数据，说明与「加载更多」在上方 */}
+                {sourceState.knownEmpty && <span className='text-base-content/40 text-sm'>{t('common.noData')}</span>}
+                {sourceState.knownEmpty && !isSelectMode && !isCreateBlocked && (
                   <span className='text-base-content/40 text-sm'>{t('text.0d4d0cde26', { p0: displayName })}</span>
                 )}
               </div>
@@ -1561,7 +1573,7 @@ interface FilterPopoverProps {
   flat: boolean;
   initialQuery: FilterQuery;
   pendingQueryValid: boolean;
-  pendingErrorCount: number;
+  pendingHint: string;
   onQueryChange: (query: FilterQuery | undefined) => void;
   onValidationChange: (result: ValidationResult) => void;
   onApply: () => void;
@@ -1576,7 +1588,7 @@ function FilterPopover({
   flat,
   initialQuery,
   pendingQueryValid,
-  pendingErrorCount,
+  pendingHint,
   onQueryChange,
   onValidationChange,
   onApply
@@ -1620,7 +1632,7 @@ function FilterPopover({
           >
             {!pendingQueryValid && (
               <span className='text-error mr-auto text-xs' role='status' data-rx-filter-hint>
-                {t('filter.incomplete', { count: pendingErrorCount })}
+                {pendingHint}
               </span>
             )}
             <Button
