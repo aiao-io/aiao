@@ -25,8 +25,10 @@ npm install @aiao/rx-adapter-wa-sqlite
 在浏览器内运行 PostgreSQL，适合复杂查询与扩展需求：
 
 ```bash npm2yarn
-npm install @aiao/rx-adapter-pglite @electric-sql/pglite
+npm install @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+PGlite 要装 0.5.12 这个版本，原因见 [PGlite 适配器](../adapters/pglite.md#安装)。
 
 能力对比与选型建议见 [SQLite 适配器](../adapters/sqlite.md) 与 [PGlite 适配器](../adapters/pglite.md)。
 

@@ -31,10 +31,12 @@ AiaoRX 适配器，使用 PGlite 在浏览器中运行 PostgreSQL。
 ## 安装
 
 ```bash
-npm install @aiao/rx-adapter-pglite
+npm install @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 # 或
-pnpm add @aiao/rx-adapter-pglite
+pnpm add @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+`@electric-sql/pglite` 要装 0.5.12，不要升级：它从 0.5.15 起换了内部的文件系统实现，适配器的恢复与清理会失效。
 
 ## 使用
 

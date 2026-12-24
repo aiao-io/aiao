@@ -3,8 +3,10 @@
 Run PostgreSQL locally with PGlite. Use this adapter for PostgreSQL types and SQL semantics, or for a self-contained in-memory database in tests.
 
 ```sh
-pnpm add @aiao/rx @aiao/rx-adapter-pglite rxjs
+pnpm add @aiao/rx @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12 rxjs
 ```
+
+Keep `@electric-sql/pglite` at 0.5.12. From 0.5.15 on it uses a different internal file system implementation, and the adapter’s restore and cleanup stop working.
 
 ```typescript
 import { AiaoRx, SyncType } from '@aiao/rx';

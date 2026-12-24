@@ -5,8 +5,12 @@
 ## Installation
 
 ```bash npm2yarn
-npm install @aiao/rx @aiao/rx-adapter-pglite @electric-sql/pglite
+npm install @aiao/rx @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+Install `@electric-sql/pglite` 0.5.12 and do not upgrade it: from 0.5.15 on it uses a different internal file system implementation, and the adapter’s restore and cleanup stop working. Adapter versions up to 0.0.31 declare `^0.5.12`, so installing only the adapter gets a newer version. That is why the command above names the exact version.
+
+After installing, run `npm ls @electric-sql/pglite`; it should list only 0.5.12. If another version shows up, pin 0.5.12 with your package manager’s `overrides` (`resolutions` in Yarn).
 
 ## Core concepts
 

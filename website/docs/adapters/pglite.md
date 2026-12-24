@@ -5,8 +5,12 @@
 ## 安装
 
 ```bash npm2yarn
-npm install @aiao/rx @aiao/rx-adapter-pglite @electric-sql/pglite
+npm install @aiao/rx @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+`@electric-sql/pglite` 要装 0.5.12，不要升级：它从 0.5.15 起换了内部的文件系统实现，适配器的恢复与清理会失效。0.0.31 及更早的适配器声明的是 `^0.5.12`，只装适配器会装到更新的版本，所以要像上面这样写明版本。
+
+装完用 `npm ls @electric-sql/pglite` 核对，应该只有 0.5.12。出现别的版本时，用包管理器的 `overrides`（Yarn 是 `resolutions`）固定到 0.5.12。
 
 ## 核心概念
 

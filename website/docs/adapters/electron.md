@@ -26,8 +26,10 @@ npm install @aiao/rx-adapter-electron
 只用 SQLite 的话装到这里就够了。**要用 PGlite 才需要**再装两个可选 peer：
 
 ```bash npm2yarn
-npm install @aiao/rx-adapter-pglite @electric-sql/pglite
+npm install @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+PGlite 要装 0.5.12 这个版本，原因见 [PGlite 适配器](./pglite.md#安装)。
 
 两者都声明为 `optional: true` 的 peer，正是为了让只用 SQLite 的应用不必装 PGlite——这也是下面四个入口必须分开的原因。
 
