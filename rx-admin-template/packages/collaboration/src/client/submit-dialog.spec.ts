@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { closeModals } from './elements.js';
 import { foldPending, type PendingUnit } from './pending-rows.js';
 import { confirmSubmit, type SubmitDialogInput } from './submit-dialog.js';
 import { disposeUiSdkDom, installUiSdkDom, pressEscape } from './ui-sdk-dom.testing.js';
@@ -151,6 +152,16 @@ describe('送审对话框（ADMIN-US-262 AC#1、AC#2、AC#4、AC#8）', () => {
     const notice = q('submit-dialog-notice')!;
     expect(notice.textContent).toContain('有了新的版本');
     expect(dialog().textContent).toContain('截至 newer-head');
+  });
+
+  it.each([
+    ['标题栏的「关闭」', () => q('dialog-close')!.click()],
+    ['协作界面卸载', () => closeModals()]
+  ])('%s与取消一样交回 null，不会一直等着', async (_, leave) => {
+    const answer = confirmSubmit(base);
+    leave();
+    await expect(answer).resolves.toBeNull();
+    expect(q('submit-dialog')).toBeNull();
   });
 
   it('取消与 Esc 交回 null，对话框移除', async () => {

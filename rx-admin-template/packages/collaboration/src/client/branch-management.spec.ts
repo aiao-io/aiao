@@ -127,6 +127,7 @@ function controllerWith(
     switchBranch: vi.fn(async () => undefined),
     createBranch: vi.fn(async () => undefined),
     ensureSaved: vi.fn(),
+    assertCopyCurrent: vi.fn(),
     carryBlocker: vi.fn((): string | null => null),
     fork: vi.fn(async () => undefined),
     discardUnpushed: vi.fn(async () => undefined),
@@ -287,6 +288,23 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     const cur = management.rows().mine.find(row => row.id === 'cur')!;
     await expect(management.archive(cur)).rejects.toMatchObject({ code: 'state' });
     await expect(management.remove(cur)).rejects.toMatchObject({ code: 'state' });
+  });
+
+  it('副本已由更新的应用打开过：还有未推送修改的分支不能删，云端也不动；没有修改的照删（ADMIN-US-292 AC#8）', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('b', { registered: true, unpushed: 2 }), entry('c', { registered: true })],
+      tasks: [task('b'), task('c')]
+    });
+    const refused = new CollaborationError('schema-mismatch', '应用有更新，刷新页面后可用');
+    controller.assertCopyCurrent.mockImplementation(() => {
+      throw refused;
+    });
+    const row = (id: string) => management.rows().mine.find(item => item.id === id)!;
+    await expect(management.remove(row('b'))).rejects.toBe(refused);
+    expect(controller.run).not.toHaveBeenCalled();
+    expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
+    await management.remove(row('c'));
+    expect(controller.tasks.removeLocal).toHaveBeenCalledExactlyOnceWith(contextOf('c'));
   });
 
   it('AC#4、AC#13：仅在此设备的分支归档、恢复与删除只在本机，不发命令（离线照常）', async () => {
@@ -451,6 +469,20 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     expect(controller.switchBranch).toHaveBeenLastCalledWith(null);
     expect(controller.tasks.removeLocal).toHaveBeenCalledWith(contextOf('b'));
     await expect(management.attend('b', 'move')).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('副本已由更新的应用打开过：条目上的「放弃修改」拒绝，不是当前分支时也一样，本机副本留着（ADMIN-US-292 AC#8）', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('g', { registered: true, unpushed: 1 })],
+      tasks: [task('g', { deletedAt: 1 })]
+    });
+    const refused = new CollaborationError('schema-mismatch', '应用有更新，刷新页面后可用');
+    controller.assertCopyCurrent.mockImplementation(() => {
+      throw refused;
+    });
+    await expect(management.attend('g', 'discard')).rejects.toBe(refused);
+    expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
+    expect(controller.tasks.ledger.read(contextOf('g'))).toMatchObject({ unpushed: 1 });
   });
 });
 

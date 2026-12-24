@@ -6,11 +6,14 @@
  *
  * 缓存按应用版本分代（ADMIN-US-239 AC#12）：页面交来的版本标识决定写进哪一代（`<前缀>:<版本>`），新一代预取完成后删去其余各代；
  * 按请求缓存的资源写进最新的一代（`caches.keys()` 按创建顺序排列，最后一个以前缀开头的就是最新的），离线时从新到旧逐代查找。
+ * 外壳文档只在它引用的脚本都缓存好之后才换（`cacheDocument()`），导航取到的不存：发布之后第一次打开只取到文档就断了网时，离线仍是上一版。
  */
 const PREFIX = 'admin-collaboration-shell-v4';
 /** 还没有页面交来版本时的一代。 */
 const INITIAL = `${PREFIX}:initial`;
 const shell = new URL('/', self.location.origin).href;
+/** 查缓存只比地址：服务器给资源加 `Vary: Origin` 时，预取的请求与页面加载模块脚本的请求对不上，离线就找不到。 */
+const byAddress = { ignoreVary: true };
 const generation = name => name.startsWith(`${PREFIX}:`);
 /** 已有的各代，从新到旧；一代都没有时是 {@link INITIAL}。 */
 async function generations() {
@@ -91,37 +94,78 @@ const fromOwnOrigin = source => {
     return false;
   }
 };
+/** 能存的资源答复：不少服务器对不存在的文件答 200 和页面文档，按脚本存下它，离线打开就是空白的。 */
+const storable = response => response.ok && !/^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+/** 取清单里的资源存进这一代：都取到了才开始写。各自读完内容再等别的，没读的答复会占住连接。 */
+async function cacheAssets(cache, urls) {
+  const answers = await Promise.all(
+    urls.map(async url => {
+      const response = await fetch(url);
+      if (!storable(response)) throw new Error(`${url}: ${response.status} is not the asset`);
+      return [url, new Response(await response.blob(), response)];
+    })
+  );
+  await Promise.all(answers.map(([url, response]) => cache.put(url, response)));
+}
+/** 文档里的模块脚本，只取归本外壳缓存的；地址按文档的 `<base href>` 解析，注释掉的不算。 */
+const moduleScripts = html => {
+  const text = html.replace(/<!--[\s\S]*?-->/g, '');
+  const base = new URL(/<base\b[^>]*?\shref=["']?([^"'\s>]+)/i.exec(text)?.[1] ?? '', shell);
+  return [...text.matchAll(/<script\b[^>]*>/gi)]
+    .filter(([tag]) => /\stype=["']?module\b/i.test(tag))
+    .map(([tag]) => /\ssrc=["']?([^"'\s>]+)/i.exec(tag)?.[1])
+    .filter(Boolean)
+    .map(src => new URL(src, base))
+    .filter(asset)
+    .map(url => url.href);
+};
+/**
+ * 取外壳文档存进这一代。它引用的模块脚本都在这一代里才存：发布前后交错时（还开着的旧页面交来清单，或服务器还没全部换完）取到的是另一版
+ * 的文档，与这一代的脚本配不上，离线打开是空白的。配不上时留着已存的那份；一份都没有就报失败，别的各代也就不删。
+ */
+async function cacheDocument(cache) {
+  const response = await fetch(shell, { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`${shell}: ${response.status}`);
+  const scripts = moduleScripts(await response.clone().text());
+  const found = await Promise.all(scripts.map(url => cache.match(url, byAddress)));
+  // 重新包一份再存：地址有跳转时，浏览器不肯用跳转得到的答复打开页面
+  if (found.every(Boolean)) return cache.put(shell, new Response(response.body, response));
+  if (!(await cache.match(shell, byAddress))) throw new Error('The page document belongs to another release');
+}
+/** 预取页面交来的资源与外壳文档，完成后删去其余各代，缓存不随发布无限增长。 */
+async function cacheShell({ urls, version }) {
+  const wanted =
+    Array.isArray(urls) ?
+      urls
+        .filter(value => typeof value === 'string')
+        .map(value => new URL(value, self.location.origin))
+        .filter(asset)
+        .map(url => url.href)
+    : [];
+  const name = versionOf(version) ?? (await generations())[0];
+  const cache = await caches.open(name);
+  await cacheAssets(cache, [...new Set(wanted)]);
+  await cacheDocument(cache);
+  const stale = (await caches.keys()).filter(other => generation(other) && other !== name);
+  await Promise.all(stale.map(other => caches.delete(other)));
+}
+/** 上一条消息的处理。一条做完再做下一条：新旧两个版本的页面同时交来时，交错着做会互相删掉对方那一代，两边都答成功、缓存却没了。 */
+let turn = Promise.resolve();
 self.addEventListener('message', event => {
   if (event.origin !== self.location.origin || event.data?.type !== 'cache-shell' || !fromOwnOrigin(event.source))
     return;
-  event.waitUntil(
-    (async () => {
-      try {
-        // 解析放在 try 内：无法解析的条目（如 'http://'）也应答失败，页面不必等到超时
-        const urls =
-          Array.isArray(event.data.urls) ?
-            event.data.urls
-              .filter(value => typeof value === 'string')
-              .map(value => new URL(value, self.location.origin))
-              .filter(asset)
-              .map(url => url.href)
-          : [];
-        const name = versionOf(event.data.version) ?? (await generations())[0];
-        const cache = await caches.open(name);
-        await cache.addAll([...new Set([shell, ...urls])]);
-        // 新一代预取完成后删去其余各代，缓存不随发布无限增长
-        const stale = (await caches.keys()).filter(other => generation(other) && other !== name);
-        await Promise.all(stale.map(other => caches.delete(other)));
-        event.ports[0]?.postMessage({ ok: true });
-      } catch {
-        event.ports[0]?.postMessage({ ok: false });
-      }
-    })()
-  );
+  const answer = ok => event.ports[0]?.postMessage({ ok });
+  turn = turn
+    .then(() => cacheShell(event.data))
+    .then(
+      () => answer(true),
+      () => answer(false)
+    );
+  event.waitUntil(turn);
 });
 /**
- * 网络优先：只有网络失败才回放缓存。写缓存是附带动作，交给 waitUntil 在后台完成——
- * 打不开缓存或写入失败（如配额超限）不能把已经成功的网络响应变成错误。
+ * 网络优先：只有网络失败才回放缓存。资源顺带写进缓存，交给 waitUntil 在后台完成——
+ * 打不开缓存或写入失败（如配额超限）不能把已经成功的网络响应变成错误。外壳文档不在这里存。
  */
 async function networkFirst(event, key) {
   let response;
@@ -129,12 +173,12 @@ async function networkFirst(event, key) {
     response = await fetch(event.request);
   } catch (error) {
     for (const name of await generations()) {
-      const cached = await (await caches.open(name)).match(key);
+      const cached = await (await caches.open(name)).match(key, byAddress);
       if (cached) return cached;
     }
     throw error;
   }
-  if (response.ok) {
+  if (key !== shell && storable(response)) {
     // 先同步克隆：页面开始读取响应体后再克隆会失败
     const copy = response.clone();
     event.waitUntil(
@@ -150,5 +194,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   const navigation = event.request.mode === 'navigate' && url.origin === self.location.origin && navigable(url);
   if (!navigation && !asset(url)) return;
-  event.respondWith(networkFirst(event, navigation ? shell : event.request));
+  // 与预取一样以地址为键：以请求为键时，带 Vary 的资源会另存一份，离线回放的是预取的旧的那份
+  event.respondWith(networkFirst(event, navigation ? shell : url.href));
 });

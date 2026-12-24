@@ -1325,6 +1325,8 @@ export const collaborationEnglish: Record<string, string> = {
     'The result of updating this branch is not confirmed yet. First confirm the result or retry it under Needs attention on the My changes page',
   '当前离线：联网后再试，离线时不会发出请求':
     'You are offline. Try again once you are online; nothing is sent while offline',
+  '已另存为新分支，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步是为新分支创建变更请求':
+    'Saved as a new branch. The change request still points to the original branch, which can pull from the cloud once the app is updated. Next: create a change request for the new branch',
   '已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求':
     'Saved as a new branch. The original branch now matches the cloud and its change request still points to it. Next: create a change request for the new branch',
   '已放弃本机修改，这条分支已跟上云端': 'Local changes discarded. This branch now matches the cloud',
@@ -1526,6 +1528,8 @@ export const collaborationEnglish: Record<string, string> = {
   '这条分支在本机已有变化，无法按原请求重试':
     'This branch has changed on this device, so the original request cannot be retried',
   还没进入工作台: 'You have not entered the workbench yet',
+  '已另存为新分支「{v0}」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求':
+    'Saved as new branch "{v0}". The change request still points to the original branch, which can pull from the cloud once the app is updated. Next: create a change request for the new branch',
   '已另存为新分支「{v0}」，原分支已跟上云端，原变更请求仍对应原分支。下一步：为新分支创建变更请求':
     'Saved as new branch "{v0}". The original branch now matches the cloud and its change request still points to it. Next: create a change request for the new branch',
   '已放弃本机修改，分支「{v0}」已跟上云端': 'Local changes discarded. Branch "{v0}" now matches the cloud',

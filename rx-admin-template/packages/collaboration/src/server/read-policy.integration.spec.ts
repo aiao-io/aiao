@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { teamAccessScope, type Identity, type Permission } from '../model.js';
@@ -555,6 +555,58 @@ describe('宿主的准入函数只有答 true 才放行（AC#12）', () => {
         for (const value of [hit, 'no such value'])
           expect(await outcome(who, sql, [value]), `${who.email} ${sql} ${value}`).toBe('[]');
     });
+  });
+
+  it('两个邀请预览（协作包的与平台的）都问它：不放行的受邀人什么都看不到；一个库只装 Admin 时没有宿主自己的团队，没有工作区的团队也照样问（ADMIN-US-291）', async () => {
+    const bare = `bare-${randomUUID()}`;
+    await db.pool.query('SELECT rx_team.ensure_team($1, $2, $3, $4)', [bare, '没有工作区', admin.id, admin.email]);
+    const previewsIn = async (teamId: string, id: string, token: string) => {
+      const digest = createHash('sha256').update(token).digest('hex');
+      const own = await outcome(outsider, 'SELECT public.admin_invitation_preview($1, $2, $3) ->> $4 AS seen', [
+        teamId,
+        id,
+        digest,
+        'status'
+      ]);
+      const platform = await outcome(outsider, 'SELECT public.rx_team_invitation_preview($1, $2, $3) ->> $4 AS seen', [
+        teamId,
+        id,
+        token,
+        'status'
+      ]);
+      return [own, platform].map(result => (JSON.parse(result) as { seen: string | null }[])[0].seen);
+    };
+    const { token } = await asMember<{ token: string }>(db.pool, admin, 'rx_team_invite', {
+      p_team_id: own.teamId,
+      p_invitation_id: 'preview-gate',
+      p_email: outsider.email,
+      p_permissions: [...rolePresets.viewer],
+      p_expires_at: Date.now() + 3_600_000,
+      p_expected_version: 0
+    });
+    // 没有工作区的团队：Admin 的守卫不让平台的命令写它（失败关闭），邀请由迁移所有者在停掉守卫的事务里放一行
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query(
+        `INSERT INTO rx_team.invitations (team_id, id, email, permissions, inviter_id, token_hash, version, expires_at, state)
+         SELECT $1, i.id, i.email, i.permissions, i.inviter_id, i.token_hash, i.version, i.expires_at, i.state
+         FROM rx_team.invitations i WHERE i.team_id = $2 AND i.id = 'preview-gate'`,
+        [bare, own.teamId]
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    for (const teamId of [own.teamId, bare]) {
+      expect(await previewsIn(teamId, 'preview-gate', token), teamId).toEqual(['joinable', 'joinable']);
+      for (const definition of ["LANGUAGE sql STABLE SET search_path = '' AS 'SELECT false'", raisingHost])
+        await withHost(definition, async () => {
+          expect(await previewsIn(teamId, 'preview-gate', token), `${teamId} ${definition}`).toEqual([null, null]);
+        });
+    }
+    await db.pool.query('DELETE FROM rx_team.invitations WHERE id = $1', ['preview-gate']);
   });
 });
 

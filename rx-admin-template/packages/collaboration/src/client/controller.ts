@@ -43,7 +43,7 @@ import {
   type SpaceFeatureState,
   type SpaceGrants
 } from '../space-features.js';
-import { previousOwnerOf } from '../transfer.js';
+import { everOwned, previousOwnerOf } from '../transfer.js';
 import { askTabs, browserAccountChannel, holdTabs, keepTabs, pageId, type AccountChannel } from './account-channel.js';
 import { CollaborationApi } from './api.js';
 import {
@@ -1404,6 +1404,7 @@ export class CollaborationController extends EventTarget {
   /**
    * 打开自己的任务：校验编辑权限后在团队库里切到它的分支。本机还没有这个任务的分支时，先镜像共享分支、从任务的共同起点建分支，
    * 再导入任务在服务端已有的提交（跨设备续作，提交 ID、父链与作者与服务端一致）。编辑界面先卸载，切好分支之后再渲染。
+   * 已移交给别人的分支，此设备上还有它的副本时照样打开：上面的修改要能另存或放弃（ADMIN-US-254 AC#9）；没有副本的不取回。
    */
   async openTask(id: string): Promise<void> {
     this.assertSaved();
@@ -1413,11 +1414,11 @@ export class CollaborationController extends EventTarget {
     await this.current(this.refresh());
     const workspace = this.workspace;
     const context = { userId: this.user.id, teamId: workspace.teamId, appId: workspace.appId, taskId: id };
-    // 本机记录里的分支（含还没登记的）照常打开；云端的分支要是本人的
+    // 本机记录里的分支（含还没登记的）照常打开；云端的分支要是本人的，或曾是本人的、此设备上还有副本
     const local = this.tasks.ledger.read(context);
     const remote = this.snapshot.tasks.find(t => t.id === id);
     const member = this.snapshot.members.find(m => m.id === this.user?.id);
-    const owned = remote ? remote.ownerId === this.user.id : !!local;
+    const owned = remote ? remote.ownerId === this.user.id || (!!local && everOwned(remote, this.user.id)) : !!local;
     demand(owned && member?.permissions.includes('edit'), 'forbidden', '没有此分支的编辑权限');
     const task = remote ?? { id, name: local!.name, ownerId: this.user.id, base: local!.base, head: local!.remoteHead };
     // 此设备上没有的分支要先导入它的版本：应用较旧时在关掉当前分支之前就停下（ADMIN-US-292 AC#5）
@@ -1704,6 +1705,7 @@ export class CollaborationController extends EventTarget {
    */
   async discardMerged(branchId: string): Promise<void> {
     this.assertSaved();
+    this.assertCopyCurrent();
     const scope = this.pendingScope();
     demand(scope, 'locked', '先进入工作台');
     const context = { ...scope, taskId: branchId };
@@ -1799,6 +1801,8 @@ export class CollaborationController extends EventTarget {
    */
   async fork(name: string): Promise<void> {
     this.assertSaved();
+    // 副本已由更新的应用打开过：切不到新分支，先拒绝，不让云端多出一条
+    this.assertCopyCurrent();
     demand(this.task, 'missing', '先打开分支');
     const original = this.task;
     await this.current(this.tasks.commit(original.context, original.name));
@@ -2178,6 +2182,7 @@ export class CollaborationController extends EventTarget {
     const open = this.task;
     demand(this.gate?.reason === 'moved' && open && this.user && this.workspace, 'missing', '先打开分支');
     if (choice === 'back') {
+      this.assertCopyCurrent();
       this.gate = null;
       this.showTask(await this.current(this.tasks.resume(open.context, { renewForms: true })));
       return;
@@ -2472,6 +2477,13 @@ export class CollaborationController extends EventTarget {
     demand(!this.unsavedInput, 'unsaved', '先在编辑界面里保存或取消未保存的输入');
   }
   /**
+   * 副本已由更新的应用打开过时拒绝会改写业务表或丢掉未推送修改的命令，提示刷新页面（ADMIN-US-292 AC#8）：在动手之前就停下。副本自己另有
+   * 一道（`rxTeamDatabase()`），拦其余的入口与做到一半才换应用的；删掉一条不开着的分支不经过那一道，由分支管理先问这里。
+   */
+  assertCopyCurrent(): void {
+    demand(!this.copySuperseded(), 'schema-mismatch', staleAppMessage);
+  }
+  /**
    * 释放实时频道与团队库，不再跟随全局会话（自建的会话一并释放）；之后控制器不再响应任何结果。
    * @param options.lockTasks - 同时锁定本机任务并删除该用户的冲突选择草稿（与退出相同）：同步工作台在换账号或退出时先于控制器听到
    * 身份变化并直接释放它，这时要锁、要删；页面卸载与测试里的释放不锁、不删，离线重开仍能按缓存授权恢复
@@ -2577,15 +2589,14 @@ export class CollaborationController extends EventTarget {
     return this.copySuperseded(scope) || this.schemaDirectionFor(scope) === 'app-newer';
   }
   /**
-   * 打开副本之前记下本应用的编号（ADMIN-US-292 AC#8）：别的标签页里更旧的应用据它转为只读。只在内置编号就是工作台当前的编号时记——
-   * 工作台还没升级时本应用只能浏览，新字段不会有取值，旧应用（或回退之后的旧版）照常可写。
+   * 以可写方式打开副本之前记下本应用的编号（ADMIN-US-292 AC#8）：别的标签页里更旧的应用据它转为只读。只读打开时不记——工作台还没升级时
+   * 本应用只能浏览，新字段不会有取值，旧应用（或回退之后的旧版）照常可写。比工作台旧的应用也记：别的标签页可能还要旧。
    *
    * @param scope - 要打开的工作台副本
    */
   claimCopy(scope: SpaceScope): void {
     const version = this.appSchemaVersion;
-    if (version !== null && version === this.knownSchemaVersion(scope))
-      this.tasks.ledger.setCopySchemaVersion(scope, version);
+    if (version !== null && !this.copyReadOnly(scope)) this.tasks.ledger.setCopySchemaVersion(scope, version);
   }
   /**
    * 重开工作台副本（ADMIN-US-246 AC#6）：内核发现副本的只读与数据模式比对不符时调用——关掉打开着的分支与团队库，再按当前位置重新进入，
@@ -3428,6 +3439,8 @@ export class CollaborationController extends EventTarget {
       'stale',
       '这条分支在本机已有变化，无法按原请求重试'
     );
+    // 与 fork() 一样在发出之前拒绝；待确认的记录留着，刷新页面之后再重试
+    this.assertCopyCurrent();
     await this.enqueue({ ...command, commits: plan.commits }, request.operationId, confirmed);
     await this.landFork(original.context, command.id);
   }
@@ -4682,15 +4695,25 @@ export class CollaborationController extends EventTarget {
   }
   /**
    * 另存被接受、本机已落地之后（ADMIN-US-232 AC#2）：原分支在本机跟上云端分支头（原变更请求仍指向原分支），再切到新分支。
+   * 跟上要下载版本，应用比工作台旧时做不了（ADMIN-US-292 AC#5）：先登记、后发布应用的那段时间里，原分支只回到此设备已确认的云端头，
+   * 不下载；修改已随新分支到了云端，不再算原分支未推送的。应用更新之后点「拉取」跟上。
    * @param original 原分支
    * @param forkId 新分支的标识
    */
   private async landFork(original: Context, forkId: string): Promise<void> {
     demand(this.workspace, 'locked', '先进入工作台');
+    const follows = this.schemaDirection() !== 'app-older';
     if (this.tasks.ledger.read(original)?.forkArchive)
-      await this.current(this.tasks.follow(original, this.download(this.workspace)));
+      await this.current(
+        follows ? this.tasks.follow(original, this.download(this.workspace)) : this.tasks.discardUnpushed(original)
+      );
     await this.openAfterFollowers(forkId);
-    this.notify('已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求', 'success');
+    this.notify(
+      follows ?
+        '已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求'
+      : '已另存为新分支，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步是为新分支创建变更请求',
+      'success'
+    );
     this.changed();
   }
   /**
@@ -4719,7 +4742,12 @@ export class CollaborationController extends EventTarget {
     demand(this.user && this.workspace && this.snapshot, 'locked', '先进入工作台');
     const task = this.snapshot.tasks.find(value => value.id === command.taskId);
     const member = this.snapshot.members.find(value => value.id === this.user?.id);
-    demand(task?.ownerId === this.user.id && member?.permissions.includes('edit'), 'forbidden', '没有此分支的编辑权限');
+    // 与服务端接受另存的资格相同：当前或历任所有者（ADMIN-US-254）
+    demand(
+      task && everOwned(task, this.user.id) && member?.permissions.includes('edit'),
+      'forbidden',
+      '没有此分支的编辑权限'
+    );
     demand(head, 'invalid', '分叉回执缺少版本');
     const context = {
       userId: this.user.id,
@@ -4808,13 +4836,6 @@ export class CollaborationController extends EventTarget {
   /** 应用比工作台旧时拒绝导入新版本，提示刷新页面（ADMIN-US-246 AC#7、ADMIN-US-292 AC#5）。 */
   private assertAppCurrent(): void {
     demand(this.schemaDirection() !== 'app-older', 'schema-mismatch', staleAppMessage);
-  }
-  /**
-   * 副本已由更新的应用打开过时拒绝会改写业务表的命令，提示刷新页面（ADMIN-US-292 AC#8）：在关掉当前分支之前就停下。副本自己另有一道
-   * （`rxTeamDatabase()`），拦其余的入口与做到一半才换应用的。
-   */
-  private assertCopyCurrent(): void {
-    demand(!this.copySuperseded(), 'schema-mismatch', staleAppMessage);
   }
   /** 编辑界面里还有未保存的输入时拒绝（见 {@link CollaborationController.unsavedInput}）。 */
   private assertSaved(): void {

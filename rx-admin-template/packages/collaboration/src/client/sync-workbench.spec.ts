@@ -16,6 +16,7 @@ import { stagesFor } from '../protection.js';
 import { rolePresets } from '../roles.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { askTabs, leaveTabs, pageId } from './account-channel.js';
+import type { AttentionItem } from './attention.js';
 import {
   mergeUpdate,
   threeWayOf,
@@ -2032,6 +2033,26 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     expect(workbench.state.attention).toHaveLength(1);
   });
 
+  it('应用比工作台旧时，「分支已删除」「分支已移交」条目上另存之后不说原分支已跟上云端（ADMIN-US-292 AC#5）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    const forked = async (kind: 'branch-deleted' | 'branch-transferred') => {
+      const item = { id: `${kind}:task-1`, kind, branchId: 'task-1', actions: [] } as unknown as AttentionItem;
+      return (await workbench.attend(item, 'fork', { name: '救回来' })).message;
+    };
+    expect(await forked('branch-deleted')).toContain('原分支已跟上云端');
+    controller.direction = 'app-older';
+    for (const kind of ['branch-deleted', 'branch-transferred'] as const) {
+      const message = await forked(kind);
+      expect(message).toContain('已另存为新分支「救回来」');
+      expect(message).toContain('应用更新之后在原分支点「拉取」跟上云端');
+      expect(message).not.toContain('原分支已跟上云端');
+    }
+    expect(controller.fork).toHaveBeenCalledTimes(3);
+  });
+
   it('失去编辑权且当前分支还有未推送修改：需要处理现算一条权限变化条目（不拦命令），写明新角色与 ↑N；恢复编辑权或修改清零即消失；「放弃修改」交给控制器（ADMIN-US-233 AC#1、AC#3）', async () => {
     const { workbench, controllers } = setup();
     workbench.controller();
@@ -3432,6 +3453,72 @@ describe('主动作与送审（ADMIN-US-262 步骤二）', () => {
     expect(controller.commitConfirmed).not.toHaveBeenCalled();
   });
 
+  it('推送并送审时对话框开着，另一个标签页的新应用打开了同一份副本：推送与送审都做完才以只读重开，不会把已送达的推送报成没确认（ADMIN-US-292 AC#8）', async () => {
+    const { workbench, controllers, confirmSubmit } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await onPushedBranch(controller, ['a']);
+    await vi.waitFor(() => expect(workbench.state.mainAction?.action).toBe('push-and-submit'));
+    confirmSubmit.mockImplementationOnce(async () => {
+      controller.superseded = true;
+      controller.changed();
+      return { title: '调价', description: '' };
+    });
+    controller.uploadVersions.mockImplementationOnce(async () => controller.changed());
+    await expect(workbench.submit()).resolves.toMatchObject({ kind: 'submitted' });
+    expect(controller.run).toHaveBeenCalledOnce();
+    expect(controller.reopenSpace).toHaveBeenCalledOnce();
+    expect(controller.run.mock.invocationCallOrder[0]).toBeLessThan(controller.reopenSpace.mock.invocationCallOrder[0]);
+  });
+
+  it('握着副本的事还没结束就换了账号：不算到下一个账号头上，它的副本照常转为只读；迟到的结束也不多减（ADMIN-US-292 AC#8）', async () => {
+    const { workbench, controllers, session } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await onPushedBranch(controller, ['a']);
+    let answer: () => void = () => undefined;
+    workbench.registerPushDialog(() => new Promise(resolve => (answer = () => resolve(null))));
+    const pushing = workbench.state.push();
+    await vi.waitFor(() => expect(workbench.state.mainAction).not.toBeNull());
+    session.switchTo('u2');
+    workbench.controller();
+    const next = controllers[1];
+    await onPushedBranch(next, ['b']);
+    next.superseded = true;
+    next.changed();
+    expect(next.reopenSpace).toHaveBeenCalledOnce();
+    next.superseded = false;
+    answer();
+    await pushing;
+    // 之后的推送照样握得住：迟到的结束没有把计数减成负数
+    workbench.registerPushDialog(() => new Promise(resolve => (answer = () => resolve(null))));
+    const again = workbench.state.push();
+    await vi.waitFor(() => expect(workbench.state.mainAction).not.toBeNull());
+    next.superseded = true;
+    next.changed();
+    expect(next.reopenSpace).toHaveBeenCalledOnce();
+    answer();
+    await again;
+    expect(next.reopenSpace).toHaveBeenCalledTimes(2);
+  });
+
+  it('推送弹窗开着、或直接推送的途中，副本由更新的应用打开过：这一步结束才重开；取消也一样（ADMIN-US-292 AC#8）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await onPushedBranch(controller, ['a']);
+    let answer: () => void = () => undefined;
+    workbench.registerPushDialog(() => new Promise(resolve => (answer = () => resolve(null))));
+    const pushing = workbench.state.push();
+    await vi.waitFor(() => expect(workbench.state.mainAction).not.toBeNull());
+    controller.superseded = true;
+    controller.changed();
+    expect(controller.reopenSpace).not.toHaveBeenCalled();
+    answer();
+    await pushing;
+    expect(controller.reopenSpace).toHaveBeenCalledOnce();
+  });
+
   it('送审时对话框打开期间团队页里这条分支的头变了（别处推送了）：发出的 expectedSource 仍是对话框写明的版本，交给服务端按 stale 拒绝（RV-01a238dd36927ab68efaeef2740a6f3b）', async () => {
     const { workbench, controllers, confirmSubmit } = setup();
     workbench.controller();
@@ -4806,6 +4893,25 @@ describe('更新分支（ADMIN-US-256 步骤二、三）', () => {
     expect(controller.failure).toHaveBeenLastCalledWith(error);
     expect(workbench.state.branchUpdate).toBeNull();
     expect(workbench.state.branch?.update?.disabledReason?.code).toBe('diverged');
+  });
+
+  it('更新分支以 diverged 被拒、同时副本换了更新的应用：先登记分叉条目再以只读重开，条目不丢（ADMIN-US-292 AC#8）', async () => {
+    const { workbench, controller } = await behindBranch();
+    controller.task = { ...controller.task!, nameSource: 'user', registered: true };
+    controller.snapshot = { tasks: [{ id: 'task-1', head: 'remote-head' }], prs: [] };
+    controller.changed();
+    await flush();
+    controller.prepareUpdate.mockResolvedValue(updatePlan({ kind: 'pushed' }));
+    // 真实控制器重开时先关掉打开着的分支
+    controller.reopenSpace.mockImplementation(async () => void (controller.task = null));
+    controller.applyUpdate.mockImplementationOnce(async () => {
+      controller.superseded = true;
+      controller.changed();
+      throw new CollaborationError('diverged', '此分支已分叉，请另存为新分支', { remoteHead: 'newer-head' });
+    });
+    await workbench.updateBranch();
+    expect(controller.reopenSpace).toHaveBeenCalledOnce();
+    expect(workbench.state.attention.map(item => item.id)).toContain('diverged:task-1');
   });
 
   it('接替登记以 diverged 被拒、云端头却是这条分支自己的版本（另一个标签页此间把它推送上去了）：不登记分叉条目，重算之后回到冲突处理（AC#2）', async () => {

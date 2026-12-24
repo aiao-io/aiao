@@ -1575,6 +1575,40 @@ describe('空间的遮罩与跟随提示（ADMIN-US-250）', () => {
     expect(document.activeElement).toBe(redrawn);
     redrawn.remove();
   });
+  it('moved：副本已由更新的应用打开过时切不回去，只给「放弃输入并跟随」（ADMIN-US-292 AC#8）', async () => {
+    window.HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    const page = setup(member);
+    await settle();
+    page.controller.superseded = true;
+    page.controller.gate = { reason: 'moved', from: '调价', to: '补货' };
+    page.controller.changed();
+    await settle();
+    const actions = [...document.querySelectorAll<HTMLElement>('[data-testid="space-gate-action"]')];
+    expect(actions.map(node => node.dataset['action'])).toEqual(['discard-follow']);
+  });
+
+  it('moved：遮罩开着的时候副本换了更新的应用，「切回」随即撤下（ADMIN-US-292 AC#8）', async () => {
+    window.HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    const page = setup(member);
+    await settle();
+    const offered = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-testid="space-gate-action"]')].map(
+        node => node.dataset['action']
+      );
+    page.controller.gate = { reason: 'moved', from: '调价', to: '补货' };
+    page.controller.changed();
+    await settle();
+    expect(offered()).toEqual(['switch-back', 'discard-follow']);
+    page.controller.superseded = true;
+    page.controller.changed();
+    await settle();
+    expect(offered()).toEqual(['discard-follow']);
+  });
+
   it('moved：给出切回与放弃输入并跟随；跟随后的常驻提示可以点「知道了」', async () => {
     window.HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
       this.setAttribute('open', '');
