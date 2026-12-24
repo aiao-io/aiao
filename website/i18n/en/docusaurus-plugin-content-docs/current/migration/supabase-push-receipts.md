@@ -4,10 +4,10 @@ The push path of `rxdb_mutations` changed from "the whole batch succeeds or the 
 
 ## Blast radius
 
-| Who you are                                                                  | What to do                                                                                                          |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Author of a custom adapter implementing `RxDBAdapterRemoteBase.mergeChanges` | Must change: the return shape changed (see the next section), otherwise it does not compile                         |
-| Only using `@aiao/rx-adapter-supabase`                                       | No business code changes; run the new reference SQL before upgrading; understand the new `lastRejections` semantics |
+| Who you are                                                                    | What to do                                                                                                          |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Author of a custom adapter implementing `AiaoRxAdapterRemoteBase.mergeChanges` | Must change: the return shape changed (see the next section), otherwise it does not compile                         |
+| Only using `@aiao/rx-adapter-supabase`                                         | No business code changes; run the new reference SQL before upgrading; understand the new `lastRejections` semantics |
 
 ## The `mergeChanges` return value changed (custom remote adapter authors)
 
