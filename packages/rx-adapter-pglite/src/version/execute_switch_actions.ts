@@ -18,6 +18,7 @@ import type { PGliteTransactionExecutor } from '../transaction/PGliteTransaction
 
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import { getEntityObjectFromResult } from '../pglite.utils.js';
+import { settleCommitted } from '../transaction/durability.js';
 import { remove_entity_ids_from_cache, transaction_pglite_result } from '../transaction_pglite_result.js';
 import { executeSwitchStatements } from './execute_switch_statements.js';
 import { SwitchVersionSqlItem, SwitchVersionSqlResult } from './switch-result.interface.js';
@@ -97,7 +98,7 @@ export async function execute_switch_actions(
   void localChanges;
   // 用 runInTransaction 而非 transaction：调用方（如 merge_branch 的 normal 策略）
   // 可能已经开了事务把多次 mergeChanges 包起来，此时必须复用当前事务而不是再入队自锁。
-  await adapter.runInTransaction(async executor => {
+  const committing = adapter.runInTransaction(async executor => {
     // ⚠️ 必须用回调收到的 executor 的**门面**，不能用闭包里的 `adapter`。
     // 从真实适配器进来时（`adapter.mergeChanges()` 直调），`runInTransaction` 会开一个事务并
     // 占住队列唯一槽位；此时闭包里的 `adapter.query()` 是外部调用，会重新入队排在自己身后 ——
@@ -109,7 +110,7 @@ export async function execute_switch_actions(
     await (disableTriggers ? withTriggersDisabled(sink, sink.tableSet, apply) : apply());
   }, false);
 
-  await dispatch_switch_events(adapter, switchAction);
+  await settleCommitted(committing, () => dispatch_switch_events(adapter, switchAction));
 }
 
 /**

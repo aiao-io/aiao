@@ -62,6 +62,16 @@ export interface PGliteClientOptions extends PGliteOptions {
   store?: 'memory' | 'idb';
 
   /**
+   * 不等写入落盘，默认关闭（内存存储默认打开）。
+   *
+   * @remarks
+   * 关闭时，IndexedDB 存储上的 `save()` 与事务返回即已写进 IndexedDB。写不进去报 `DURABILITY_LOST`：已经提交，不要重做；
+   * 补写成功之前，后面的读写不执行、报 `STORAGE_NOT_WRITABLE`，要由调用方重做。
+   * 打开后在后台落盘：写入更快，刷新页面可能丢掉最后几次写入，断开连接也不等它写完，落盘失败不报给调用方。
+   */
+  relaxedDurability?: boolean;
+
+  /**
    * 领取 {@link restorePGliteDatabase} 恢复到内存目标得到的数据库，代替新建空库。
    *
    * @remarks

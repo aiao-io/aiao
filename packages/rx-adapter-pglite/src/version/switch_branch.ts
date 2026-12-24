@@ -18,6 +18,7 @@ import { AiaoRxAdapterPGliteError } from '../pglite.utils.js';
 import { getTableNameByMetadata } from '../table-name-resolver.js';
 import remove_all_triggers_sql from '../table/remove_trigger_sql.js';
 import generate_trigger_sql, { hasChangeTriggerInTableSet } from '../table/trigger_sql.js';
+import { isDurabilityLost, settleCommitted } from '../transaction/durability.js';
 import type { PGliteTransactionExecutor } from '../transaction/PGliteTransactionExecutor.js';
 import { PGliteExecuteResult, transaction_pglite_result } from '../transaction_pglite_result.js';
 import { applySwitchActions, dispatch_switch_events } from './execute_switch_actions.js';
@@ -247,6 +248,7 @@ const switchCheckoutBranch = async (
  *   不查持有、不写分支表，只按当前分支重挂触发器
  * @param tableSet - 发起切换时的表集，等待通知或事务期间换挂则拒绝切换
  * @throws {@link WorktreeBranchHeldError} 目标分支在可写检出位手里时；原样抛出，一行都没动
+ * @throws {@link AiaoRxAdapterPGliteError} `DURABILITY_LOST`：已经切过去、没写进 IndexedDB；原样抛出，缓存与事件照常收尾
  */
 export const switch_branch = async (
   adapter: AiaoRxAdapterPGlite,
@@ -263,7 +265,7 @@ export const switch_branch = async (
 
   try {
     // switch_branch 自管触发器和变更日志，跳过事务日志以免重复
-    branchSwitchResult = await adapter.transaction(async executor => {
+    const committing = adapter.transaction(async executor => {
       if (executor.tableSet.suffix !== tableSet.suffix) {
         preflightRejected = true;
         throw new AiaoRxError('切分支排队期间表集已改变，请重新发起切换');
@@ -314,13 +316,15 @@ export const switch_branch = async (
       if (branchId === undefined) {
         const rebuildTriggers = generateBranchTriggerSql(sink, executor.tableSet, targetBranchId);
         if (rebuildTriggers) await executeSwitchStatements(sink, rebuildTriggers);
-        return undefined;
+        return;
       }
 
       // 恢复 trigger 和更新分支状态必须与数据变更共用同一事务，失败时整体回滚。
       // 可写检出位那一支只动自己的持有键（US-314 B2.2）。
-      if (!tableSet.isMain) return switchCheckoutBranch(sink, tableSet, targetBranchId);
-      return executeSwitchStatements(sink, generateSwitchBranchSql(sink, targetBranchId));
+      branchSwitchResult =
+        tableSet.isMain ?
+          await executeSwitchStatements(sink, generateSwitchBranchSql(sink, targetBranchId))
+        : await switchCheckoutBranch(sink, tableSet, targetBranchId);
     }, false);
 
     const _dispatch_update_event = (metadata: EntityMetadata, result: AiaoRxBranch[]) => {
@@ -342,23 +346,26 @@ export const switch_branch = async (
       adapter.rx.dispatchEvent(new EntityLocalUpdatedEvent(switchBranchEvent));
     };
 
-    if (branchSwitchResult) {
-      const pgliteResult = convertResultsToPGliteExecuteResult(branchSwitchResult);
-      const result = await transaction_pglite_result(adapter, AiaoRxBranch, pgliteResult, true);
-      const metadata = getEntityMetadata(AiaoRxBranch);
-      _dispatch_update_event(metadata, result);
-    }
+    await settleCommitted(committing, async () => {
+      if (branchSwitchResult) {
+        const pgliteResult = convertResultsToPGliteExecuteResult(branchSwitchResult);
+        const result = await transaction_pglite_result(adapter, AiaoRxBranch, pgliteResult, true);
+        const metadata = getEntityMetadata(AiaoRxBranch);
+        _dispatch_update_event(metadata, result);
+      }
 
-    // 发送实体变更事件（复用公共逻辑）
-    if (switchAction) {
-      await dispatch_switch_events(adapter, switchAction, tableSet);
-    }
+      // 发送实体变更事件（复用公共逻辑）
+      if (switchAction) {
+        await dispatch_switch_events(adapter, switchAction, tableSet);
+      }
+    });
   } catch (cause) {
     // `prepare` 的拒绝是**调用方的领域错误**（工作树不干净、凭据过期……），调用方按类型接住它。
     // 包进 AiaoRxAdapterPGliteError 会把类型抹平成「适配器出错」，`instanceof WorkingTreeDirtyError`
     // 这类判断随之全部失效——而这条路径上一行都没动过，本来就不是适配器的故障。
     // 目标分支被可写检出位持有同理。
-    if (preflightRejected || cause instanceof WorktreeBranchHeldError) throw cause;
+    // 落盘失败也原样抛：分支已经切过去了，包成「switch branch failed」会丢掉错误码、把它说成没切成。
+    if (preflightRejected || cause instanceof WorktreeBranchHeldError || isDurabilityLost(cause)) throw cause;
     const message = cause instanceof Error ? cause.message : String(cause);
     const originalError = cause instanceof Error ? cause : new Error(message, { cause });
     throw new AiaoRxAdapterPGliteError(
