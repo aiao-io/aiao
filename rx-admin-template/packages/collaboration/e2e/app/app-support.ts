@@ -192,6 +192,22 @@ export async function expectListHasRows(page: Page, expected: Record<string, unk
     .toEqual(expect.arrayContaining([expect.objectContaining(expected)]));
 }
 
+/** 列表里这个字段的取值恰好是这些（不计行序）；用来确认没有多写、漏写或改错行。 */
+export async function expectListValues(page: Page, field: string, values: readonly string[]): Promise<void> {
+  await expect
+    .poll(async () => (await readListRecords(page, [field]))?.map(record => record[field]).sort(), { timeout: 15000 })
+    .toEqual([...values].sort());
+}
+
+/** 从操作列打开 `field` 等于 `value` 的那条记录，等它的值进了表单再交还。 */
+export async function openRecord(page: Page, field: string, fieldName: string, value: string): Promise<void> {
+  await expectListHasRows(page, { [field]: value });
+  const rows = (await readListRecords(page, [field]))!;
+  const icon = await expectActionIcon(page, 'view-action', rows.findIndex(record => record[field] === value) + 1);
+  await page.mouse.click(icon.x, icon.y);
+  await expect(page.getByRole('group', { name: fieldName }).getByRole('textbox')).toHaveValue(value);
+}
+
 /** 打开关系字段并等待目标候选到达，再按名称选择。 */
 export async function selectRelationOption(page: Page, groupName: string, label: string): Promise<void> {
   await page.getByRole('group', { name: groupName }).getByRole('combobox').click();
