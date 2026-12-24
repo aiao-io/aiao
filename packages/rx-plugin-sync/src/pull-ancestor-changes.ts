@@ -59,6 +59,8 @@ const mergeById = (segments: readonly RemoteChange[][], limit: number): RemoteCh
  *
  * 补读看到的、页尾之后的变更不收：别的分支没有读到那么远，它们留给下一次拉取。
  *
+ * **前提：** 后发的读取看得到先前读取看到过的提交。补读落到滞后的只读副本上时不成立，仍会漏，所以同步的读请求要走主库。
+ *
  * 请求数：每条分支一次，加上没有读到页尾的分支各一次，至多 `2 × 分支数 - 1`；只有一条分支、或没有新变更时不补读。
  */
 export async function pullLineagePage(
