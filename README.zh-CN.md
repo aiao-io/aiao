@@ -12,7 +12,7 @@
 
 [English](README.md)
 
-本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。当前登记的已发布基线为 `v0.0.31`，仍处于 0.x 演进阶段；发布范围与下一次发布见[发布计划](requirements/release-plan.md)。
+本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。目前仍处于 0.x 演进阶段；已发布的版本与包见[版本兼容矩阵](website/docs/compatibility.md#发布状态)，下一次发布见[发布计划](requirements/release-plan.md)。
 
 - 使用装饰器定义的实体模型，自动生成类型安全的 Repository 和查询 API
 - 一份模型声明同时驱动数据库 schema、TypeScript 类型和响应式数据流

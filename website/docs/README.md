@@ -13,4 +13,4 @@ Aiao 为 Angular、React、Vue 提供本地数据库、响应式查询和统一�
 - [插件](./plugins/README.md)：历史、同步、搜索、看板与 P2P 文件共享。
 - [兼容矩阵](./compatibility.md)、[版本策略](./versioning.md)：实际 peer 要求、发布状态与迁移边界。
 
-Admin、I18n、Board 与 P2P 包族尚未进入 npm 发布集合，请先在仓库工作区运行示例。其余包也应按发布产物与对应版本文档配套使用。
+各包的发布情况见[兼容矩阵](./compatibility.md#发布状态)。所有 `@aiao/*` 包使用同一个版本号，安装时请保持一致。

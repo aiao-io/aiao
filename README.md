@@ -9,7 +9,7 @@
 
 </div>
 
-This project is a TypeScript data layer for local-first applications. It combines SQL storage, reactive queries, entity management, and Angular, React, and Vue integrations. The current published baseline is `v0.0.31`, and the project is still evolving in the 0.x series. See the [release plan](requirements/release-plan.md) for the published scope and the next release.
+This project is a TypeScript data layer for local-first applications. It combines SQL storage, reactive queries, entity management, and Angular, React, and Vue integrations. The project is still evolving in the 0.x series. See the [compatibility matrix](https://docs.aiao.io/en/docs/compatibility#published-versions) for the published version and packages, and the [release plan](requirements/release-plan.md) for the next release.
 
 - Define entities with decorators and generate type-safe repositories and query APIs.
 - Use one model declaration for database schemas, TypeScript types, and reactive data flows.
@@ -59,13 +59,13 @@ Related projects include [Jazz](https://jazz.tools/), [LiveStore](https://github
 | Hosts            | Browser, Node.js 26+, Electron, and Tauri                                         |
 
 > [!NOTE]
-> The API is still evolving. Pin versions before production use and follow the [migration guide](https://docs.aiao.io/en/docs/migration/). The status overview tracks progress ([182/202 delivered](requirements/status-overview.md)).
+> The API is still evolving, and any `0.0.x` release may contain incompatible changes. Pin exact versions and follow the [migration guide](https://docs.aiao.io/en/docs/migration/). The status overview tracks progress ([182/202 delivered](requirements/status-overview.md)).
 
 Support and feedback are welcome. Use the [bug report](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml), [feature request](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml), or [question form](https://github.com/aiao-io/aiao/issues/new?template=question.yml).
 
 ## Install
 
-The published core packages can be installed with pnpm.
+Install the core package with pnpm.
 
 ```sh
 pnpm add @aiao/rx
@@ -76,8 +76,6 @@ Choose the framework binding and storage adapter required by your application.
 ```sh
 pnpm add @aiao/rx-react @aiao/rx-adapter-pglite
 ```
-
-The Admin, I18n, Board, and P2P packages currently require this repository workspace. Use the corresponding workspace example until those packages are published.
 
 ## Minimal model example
 
