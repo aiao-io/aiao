@@ -2,11 +2,11 @@
 id: POOL-US-102
 product: aiao-pool
 title: 速率限制、举报与邀请制 beta：控制滥用与成本
-status: In Progress
+status: Done
 priority: High
 epic: POOL-EPIC-001-aiao-pool-productization
 created: 2026-11-05
-updated: 2026-11-08
+updated: 2026-12-24
 dependsOn: []
 capabilities: [rx:US-706, rx:US-713]
 tags: [abuse, rate-limit, reporting, invite, ops, beta]
@@ -53,11 +53,11 @@ tags: [abuse, rate-limit, reporting, invite, ops, beta]
 | 6   | 未激活账号 / 无码账号             | 共享文件、上传回退、下载    | 被拒并提示需邀请码；登录与浏览可用；错误邀请码被拒                           | ✅   |
 | 7   | 管理员发码；某码已被使用或作废    | 用码激活；复用/作废码再激活 | 码一次性；作废即时生效；后台可单个/批量发码                                  | ✅   |
 | 8   | 恶意文件分发剧本                  | 跑滥用演练 e2e              | 举报 → 处置 → 副本删除 + 账号封禁 + 在线设备断开全绿，演练报告留档           | ✅   |
-| 9   | 限流计数与日志                    | 检查服务端存储与日志        | 计数与日志不含文件内容、内容密钥或举报正文                                   | ⚠️   |
+| 9   | 限流计数与日志                    | 检查服务端存储与日志        | 计数与日志不含文件内容、内容密钥或举报正文                                   | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过。
 
-验收证据：AC1～AC8 已在本地真栈 e2e 上关闭（[governance-limits](../../../../dev-rx-p2p-e2e/src/demo/governance-limits.spec.ts)：信令 hello 短窗口超限被拒且他账号不受影响；[governance](../../../../dev-rx-p2p-e2e/src/demo/governance.spec.ts)：回退配额 429、管理接口防爆破 429、举报→处置闭环、邀请码一次性与作废、滥用演练封禁路径；[governance-gated](../../../../dev-rx-p2p-e2e/src/demo/governance-gated.spec.ts)：未激活被挡与激活放行）；AC9 的真栈用例已加（[governance-privacy](../../../../dev-rx-p2p-e2e/src/demo/governance-privacy.spec.ts)），断言会失败也已证实（[验收记录](../../verification-report.md#限流存储与日志的验收github-actions)），等撤销故意泄漏后的全绿运行。前端 UI 截图不充当限流证据。
+验收证据：AC1～AC8 已在本地真栈 e2e 上关闭（[governance-limits](../../../../dev-rx-p2p-e2e/src/demo/governance-limits.spec.ts)：信令 hello 短窗口超限被拒且他账号不受影响；[governance](../../../../dev-rx-p2p-e2e/src/demo/governance.spec.ts)：回退配额 429、管理接口防爆破 429、举报→处置闭环、邀请码一次性与作废、滥用演练封禁路径；[governance-gated](../../../../dev-rx-p2p-e2e/src/demo/governance-gated.spec.ts)：未激活被挡与激活放行）。AC9 在 GitHub Actions 的真栈上关闭（[governance-privacy](../../../../dev-rx-p2p-e2e/src/demo/governance-privacy.spec.ts)，提交 `c62608db`，[运行 51562780998](https://github.com/aiao-io/aiao/actions/runs/51562780998)）：经界面加密上传、举报、回退下载，再直接调接口夹带举报正文、上传明文，触发上传、下载与管理接口三类限流；然后读限流 Durable Object 的 SQLite 文件（含 WAL）与 `wrangler dev` 的全部输出。`quota` 表只有键、窗口起点、次数与字节数，键只能是 scope + 账号 id 或来源地址；文件内容、密文、内容密钥与举报正文按原文、hex、base64、十进制列表四种写法查，全部没有。断言会失败已先证实，见[验收记录](../../verification-report.md#限流存储与日志的验收github-actions)。这份证据来自本地 Worker（wrangler），不是正式环境。前端 UI 截图不充当限流证据。
 
 ## 交付阶段
 
