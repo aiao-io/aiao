@@ -798,7 +798,22 @@ export const auditSource = ({ relPath, source, registryByKey, seenKeys }) => {
   return offenders;
 };
 
-/** 递归列出 `packages/` 下所有参与扫描的 `.ts`，返回相对 `packages/` 的路径。 */
+/** `packages/` 下的一个目录是不是私有包；没有清单的目录不是。 */
+const isPrivatePackage = async directory => {
+  try {
+    return JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8')).private === true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
+};
+
+/**
+ * 递归列出 `packages/` 下所有参与扫描的 `.ts`，返回相对 `packages/` 的路径。
+ *
+ * 私有包（`private: true`，如 rx-collaboration）不扫：登记表守的是平台自己绕过工作树捕获的写，
+ * 私有包是平台的使用方，和 `apps/` 里的应用一样不在登记范围内。
+ */
 export const collectSourceFiles = async (root, prefix = '') => {
   const entries = await readdir(path.join(root, prefix), { withFileTypes: true });
   const files = [];
@@ -806,6 +821,7 @@ export const collectSourceFiles = async (root, prefix = '') => {
     const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
     if (entry.isDirectory()) {
       if (SCAN_EXCLUDED_DIRS.includes(entry.name)) continue;
+      if (prefix === '' && (await isPrivatePackage(path.join(root, relPath)))) continue;
       files.push(...(await collectSourceFiles(root, relPath)));
       continue;
     }

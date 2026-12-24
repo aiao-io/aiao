@@ -6,7 +6,7 @@ import { join } from 'path';
  * package.json 的 dependencies + peerDependencies。
  *
  * 规则:
- * - 跳过没有 package.json / vite.config.mts 的目录
+ * - 跳过没有 package.json 的目录与私有包（`private: true`，如 rx-collaboration：不发布，也不用 vite 打包）
  * - 跳过 ng-packagr 构建的 Angular 包(自动 externalize peerDeps)
  * - external 数组支持字符串与正则字面量(例如 /^@aiao\//)
  * - 字符串 external 形如 '@aiao/rx' 也覆盖其子路径导出 '@aiao/rx/sqlite'
@@ -35,6 +35,8 @@ for (const pkg of entries.sort()) {
   } catch {
     continue;
   }
+
+  if (pkgJson.private === true) continue;
 
   const deps = Object.keys(pkgJson.dependencies || {});
   const peerDeps = Object.keys(pkgJson.peerDependencies || {});

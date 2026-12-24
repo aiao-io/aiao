@@ -64,7 +64,10 @@ export function findNonExecutableConditions(packageJson) {
 }
 
 /**
- * 扫描 `packages/` 下所有包。
+ * 扫描 `packages/` 下所有公开包。
+ *
+ * 私有包（`private: true`，如 rx-collaboration）跳过：它不发布，仓库里的清单只在 workspace 内解析，装不到用户项目里。
+ * 它要给别的仓库时用自己的打包脚本，产物的清单由脚本另写、另有测试。
  *
  * @param {string} packagesRoot packages/ 目录的绝对路径
  * @returns {Promise<string[]>} 全部违规项
@@ -84,6 +87,7 @@ export async function auditPackages(packagesRoot) {
       throw error;
     }
 
+    if (packageJson.private === true) continue;
     offenders.push(...findNonExecutableConditions(packageJson));
   }
 

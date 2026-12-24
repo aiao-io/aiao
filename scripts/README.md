@@ -539,7 +539,7 @@ check-workspace.mjs              →  .env 初始化 + rx-test 预构建（posti
 
 ```sh
 pnpm install          # 触发 preinstall（wa-sqlite integrity + 版本校验）+ check-workspace
-pnpm test-packages    # 跑 packages/* 的 lint/typecheck/test/test-memory/test-browser/build/e2e
+pnpm test-packages    # 跑 packages/* 的 lint/typecheck/test/test-memory/test-browser/build/e2e，不含不发布的 rx-collaboration（CI 单独分配）
 ```
 
 如果你想 **提交**，按 `pnpm commit` 走 czg 交互式流程，husky 的 `commit-msg` / `pre-push` 会调 `commit-lint.mjs`，但只在 `NEED_CHECK_COMMIT_BRANCH_NAMES` 列出的分支上校验（当前为空）；落 main 的文案由 CI 校验 PR 标题。

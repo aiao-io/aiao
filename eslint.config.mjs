@@ -55,6 +55,11 @@ export default [
               sourceTag: '*',
               onlyDependOnLibsWithTags: ['*']
             },
+            // packages/ 里的私有包（`private: true`，如 rx-collaboration）不发布：公开包依赖它，装的人就装不上
+            ...['js-lib', 'angular-lib', 'react-lib', 'vue-lib'].map(sourceTag => ({
+              sourceTag,
+              notDependOnLibsWithTags: ['scope:private']
+            })),
             {
               // 产品私有的领域包只放纯函数：不依赖界面、服务端入口或 AI SDK（requirements/application-governance.md）
               sourceTag: 'layer:domain',

@@ -52,7 +52,7 @@
     "reset": "nx reset",
     "test-all": "node scripts/test-all.mjs affected -t lint typecheck test test-memory test-browser build audit-lazy-backend e2e --output-style=static --skipRemoteCache --nxBail",
     "test-all:log": "node ./scripts/test-all-log.mjs",
-    "test-packages": "nx run-many -t lint typecheck test test-memory test-browser build e2e --projects='packages/*' --output-style=static --skipRemoteCache --parallel=4 --nxBail",
+    "test-packages": "nx run-many -t lint typecheck test test-memory test-browser build e2e --projects='packages/*,!rx-collaboration' --output-style=static --skipRemoteCache --parallel=4 --nxBail",
     "test-scripts": "nx run @aiao/source:test-scripts",
     "update": "nx migrate latest",
     "verify:ai-example": "nx run @aiao/source:ai-example",

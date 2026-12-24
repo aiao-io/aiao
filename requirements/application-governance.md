@@ -61,13 +61,13 @@ apps/<app>/
 
 ## 根需求与应用需求的关系
 
-| 内容                                          | 归属                        | 编号示例                           |
-| --------------------------------------------- | --------------------------- | ---------------------------------- |
-| AiaoRX 核心行为、适配器、插件、跨框架公共能力 | 根 `requirements/`          | `US-203`                           |
-| 某个应用如何接入平台能力                      | 应用/产品 `requirements/`   | `ADMIN-US-222`                     |
-| 应用界面、账号、部署、本机数据和端到端行为    | 应用/产品 `requirements/`   | `ADMIN-US-201`                     |
-| 可发布 npm 包的公开 API、版本和兼容性         | 根需求与包自身门禁          | `US-601` 等                        |
-| 应用私有模块或包的内部结构                    | 应用/产品目录与 `AGENTS.md` | `@rx-admin-template/collaboration` |
+| 内容                                          | 归属                        | 编号示例             |
+| --------------------------------------------- | --------------------------- | -------------------- |
+| AiaoRX 核心行为、适配器、插件、跨框架公共能力 | 根 `requirements/`          | `US-203`             |
+| 某个应用如何接入平台能力                      | 应用/产品 `requirements/`   | `ADMIN-US-222`       |
+| 应用界面、账号、部署、本机数据和端到端行为    | 应用/产品 `requirements/`   | `ADMIN-US-201`       |
+| 可发布 npm 包的公开 API、版本和兼容性         | 根需求与包自身门禁          | `US-601` 等          |
+| 应用私有模块或包的内部结构                    | 应用/产品目录与 `AGENTS.md` | `@aiao-media/domain` |
 
 应用故事引用根能力时，在 frontmatter 的 `capabilities` 中使用带作用域的引用，例如：
 
@@ -154,14 +154,21 @@ type:e2e
 @<product-scope>/testkit
 ```
 
-例如 Admin Template 的协作包使用 `@rx-admin-template/collaboration`；已迁出的 [Aiao Media](https://github.com/aiao-io/aiao-media) 使用：
+例如已迁出的 [Aiao Media](https://github.com/aiao-io/aiao-media) 使用：
 
 ```text
 @aiao-media/domain
 @aiao-media/api-contracts
 ```
 
-`@aiao/*` 保留给 AiaoRX 平台公共包。应用私有包默认 `private: true`，不进入公开 API baseline 和发布流程；需要仓外消费时必须单独评审发布范围、版本和兼容性。
+`@aiao/*` 保留给 AiaoRX 平台公共包，唯一的例外是协作包 `@aiao/rx-collaboration`，见下。应用私有包默认 `private: true`，不进入公开 API baseline 和发布流程；需要仓外消费时必须单独评审发布范围、版本和兼容性。
+
+**例外：`@aiao/rx-collaboration`（`packages/rx-collaboration`，2026-12-24 定）。** 它是团队协作（分支、提交、评审、合并、推送）的实现，原来是 Admin Template 的产品私有包。Aiao Media 也在用它，它的运行时也不依赖 Admin Template 的应用，所以移到仓库根的 `packages/`，用平台的名字；是否发布到 npm 还没有定，在定下来之前：
+
+- `package.json` 保持 `private: true`，仓外以 `rx-collaboration:pack` 打出的 tgz 用 `file:` 安装；
+- `nx.json` 的 `release.projects` 排除它：不改版本号、不打标签、不发布，也不进 API baseline 与覆盖率门禁；
+- `packages/` 里的公开包不能依赖它（Nx 标签 `scope:private`，根 `eslint.config.mjs` 的模块边界会报）；
+- 它的产品需求仍在 `rx-admin-template/requirements/`（`ADMIN-US-*`）。
 
 不要为了“复用”提前抽包。跨应用依赖、独立构建、独立测试或独立发布至少有一个真实理由时，才创建产品私有包；单个应用内部的页面、状态和 API facade 留在应用目录。
 
