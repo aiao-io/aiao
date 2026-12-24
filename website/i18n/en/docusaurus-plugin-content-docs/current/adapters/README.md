@@ -10,4 +10,6 @@ Adapters connect the framework-independent Aiao model to a local or remote execu
 | Electron / Tauri      | Desktop host storage                                     |
 | Mini-program adapters | Experimental platform-specific runtimes                  |
 
+> **Do not combine field encryption with cloud sync for now**: the data cannot be decrypted after switching devices. Each local database generates its own random keyring identity, so another device, or a rebuilt local database, cannot decrypt the synced ciphertext even with the same key.
+
 Start with [installation and initialization](/getting-started/install.md), then read the adapter-specific guide before selecting a production VFS or worker topology.

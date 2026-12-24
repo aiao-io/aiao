@@ -12,6 +12,16 @@ pnpm nx serve dev-rx-vue
 
 The examples include entity forms, reactive queries, file management, history, client internationalization, and the Admin shell integration.
 
+## Start the Admin templates
+
+Start Docker first, then run:
+
+```bash
+pnpm nx dev rx-admin-template
+```
+
+This command starts the Admin templates for all three frameworks together with the local Supabase stack and the collaboration service, then opens a page with the service addresses, test accounts, and sign-in codes. `pnpm nx serve rx-admin-template-<framework>` starts only the frontend, which stops at the sign-in page. See the [Admin template README](https://github.com/aiao-io/aiao/blob/main/rx-admin-template/README.md).
+
 ## Workspace checks
 
 Run tasks through Nx.

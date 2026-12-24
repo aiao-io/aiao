@@ -26,7 +26,9 @@
 
 桌面端（electron / tauri）本地库的一致性备份与恢复见 [备份与恢复](./backup.md)。
 
-> **一句话决策**：默认 wa-sqlite → 全文搜索换 sqlite-wasm → AI 换 sqliteai → SQL 复杂换 PGlite → 云同步叠 Supabase（自有 REST API 则叠 HTTP）→ 加密叠 encrypted。小程序走 [Taro 插件入口](../frameworks/taro.md) 一步接入。
+> **一句话决策**：默认 wa-sqlite → 全文搜索换 sqlite-wasm → AI 换 sqliteai → SQL 复杂换 PGlite → 云同步叠 Supabase（自有 REST API 则叠 HTTP）→ 只存本机的库要加密字段用 encrypted。小程序走 [Taro 插件入口](../frameworks/taro.md) 一步接入。
+
+> **字段加密与云同步目前不要叠加**：换设备后解不开。密钥环的身份是每个本地库随机生成的，另一台设备或重建后的本地库拿着同一份密钥也解不开同步过来的密文。
 
 ## 数据类型支持
 

@@ -55,8 +55,10 @@ pnpm add @aiao/rx-adapter-electron
 只用 SQLite 的话装到这里就够了。**要用 PGlite 才需要**再装两个可选 peer：
 
 ```bash
-pnpm add @aiao/rx-adapter-pglite @electric-sql/pglite
+pnpm add @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+PGlite 要装 0.5.12 这个版本：它从 0.5.15 起换了内部的文件系统实现，适配器的恢复与清理会失效。
 
 两者都声明为 `optional: true` 的 peer，正是为了让只用 SQLite 的应用不必装 PGlite——这也是下面四个入口必须分开的原因。
 

@@ -11,7 +11,7 @@
 | `@aiao/rx-plugin-board-react`   | `BoardView`、`BoardShell`、`useBoard`                                                   |
 | `@aiao/rx-plugin-board-vue`     | `BoardView`、`BoardShell`、`useBoard`                                                   |
 
-当前包族尚未进入 npm 发布集合，先从仓库工作区验证。包名与代码示例描述当前 main 的接入方式，不能把工作区的 `0.0.28` 当作这些包已经发布的证明。本地运行入口见[能力与示例](/getting-started/capabilities.md)。
+包名与代码示例描述当前 main 的接入方式，发布情况见[兼容矩阵](/compatibility.md#发布状态)。本地运行入口见[能力与示例](/getting-started/capabilities.md)。
 
 完整视图需加载对应绑定的 `board-view.css` 子路径。React / Vue 在应用入口导入，Angular 在全局 styles 中配置；只使用 `useBoard` 的数据与动作时无需视图样式。
 

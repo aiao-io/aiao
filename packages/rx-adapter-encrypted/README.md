@@ -5,6 +5,11 @@ Plugs into the SQLite-core / PGlite / wa-sqlite / sqliteai adapters with
 zero-plaintext-at-rest guarantees on the structural database files,
 change log, query cache and history snapshots.
 
+> **For now, do not combine it with cloud sync**: the data cannot be decrypted
+> after switching devices. Each local database generates its own random keyring
+> identity, so another device, or a rebuilt local database, cannot decrypt the
+> synced ciphertext even with the same key.
+
 ---
 
 ## Install

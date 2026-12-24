@@ -26,8 +26,10 @@ npm install @aiao/rx-adapter-electron
 For SQLite alone, this is all you need. **Only for PGlite** do you need two more optional peers:
 
 ```bash npm2yarn
-npm install @aiao/rx-adapter-pglite @electric-sql/pglite
+npm install @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+PGlite must be version 0.5.12; see [PGlite adapter](./pglite.md#installation) for the reason.
 
 Both are declared as `optional: true` peers precisely so SQLite-only apps never have to install PGlite — which is also why the four entry points below must stay separate.
 

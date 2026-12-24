@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-006-working-tree-commits
 created: 2026-08-09
-updated: 2026-10-06
+updated: 2026-12-24
 tags: [collaboration, commit, head, persistence, migration]
 inherited_acs:
   - from: US-306
@@ -184,7 +184,7 @@ Commit 记录 `originBranchId` 表示创建位置，不表示节点只属于该�
 12. **Given** 迁移前没有 active 分支且 `main` 存在，**When** 首次启用，**Then** 沿用既有语义激活 `main` 后建立 baseline；**Given** 存在多个 `activated=true` 分支，**Then** 以 `ambiguous_active_branch` 整体失败，所有 commit capability 状态零变化，不按查询顺序任选一个——现有 `resolve_current_branch()` 的 `limit: 1` 静默取首行行为 MUST NOT 被迁移路径复用。
 13. **Given** 数据库首次启用 commit 能力，**When** 迁移事务提交，**Then** 存在唯一一行 `WorkingTreeActivationState` 且 `activationRevision = 0`，重启后可读、值不变，且其中不含第二份 active branch ID；**Given** 应用未显式启用 commit 能力，**Then** 该表不被创建。
 14. **Given** `requirements/migration-release.json` 当前为 `bridge.tag = null` / `bridge.version = null`，且历史 bridge 发布 `v0.0.25` 的 tagged commit 因 squash 已不在发布主线上（`git merge-base --is-ancestor v0.0.25 HEAD` 为 false），**When** 本故事的 system schema 迁移发布进入门禁，**Then** 门禁必须失败，直到发布主线上产出一个新的**非迁移** bridge 版本并把它的真实 tag 写入 `bridge.tag`；该 tag 必须满足 `git merge-base --is-ancestor <bridge-tag> <release-commit>` 且不得是 `v0.0.25`。**Then** 补齐后重跑门禁通过，且全程不重打、移动或伪造任何已发布 tag。（红半边已在真实仓库成立；「补齐后重跑通过」的绿半边由 [release-plan「迁移发布的关闭条件」](../../release-plan.md#迁移发布的关闭条件)承接，见「交付阶段与边界」。）
-15. **Given** 某个 `local=true` 分支的历史无法完整物化（所需 `AiaoRxChange` 已被 `cleanupExpired()` 删除、被压缩，或链上存在无法配平的 `revertChangeId`），**When** 首次启用，**Then** 迁移以稳定错误 `branch_not_materializable` 整体失败并回滚，错误指名该分支与首个断链位置；不得为它伪造 baseline、不得跳过该分支继续迁移其余分支（FR-049）。
+15. **Given** 某个 `local=true` 分支的历史无法完整物化（所需 `AiaoRxChange` 已缺失、被压缩，或链上存在无法配平的 `revertChangeId`），**When** 首次启用，**Then** 迁移以稳定错误 `branch_not_materializable` 整体失败并回滚，错误指名该分支与首个断链位置；不得为它伪造 baseline、不得跳过该分支继续迁移其余分支（FR-049）。
 16. **Given** 数据库已启用 commit 能力，**When** 任一 writer 连接，**Then** 连接握手校验 `AiaoRxBranch.activated = true` 至少存在一行，缺失时以 `ambiguous_active_branch` 同族的稳定错误拒绝连接而非静默激活；至多一行由系统 schema 约束保证，绕过该约束的写入被数据库层拒绝（FR-048）。
 
 ## 功能需求
@@ -221,8 +221,8 @@ Commit 记录 `originBranchId` 表示创建位置，不表示节点只属于该�
 - **FR-049**：首次迁移 MUST 区分本地可完整物化分支与 metadata-only 远端分支。后者在没有完整本地状态时不得创建 baseline 或 `CommitBranchRef`；其首次 baseline/ref 创建由 US-308 与完整物化放在同一事务。除该明确例外外，任一本地分支无法物化都 MUST 使迁移整体失败并返回 `branch_not_materializable`。
   「可完整物化」的判定 MUST 复用既有分支物化路径（`switch_branch_actions()` / `find_switch_branch_step()`，见
   [`switch-branch-actions.ts`](../../../packages/rx-plugin-history/src/switch-branch-actions.ts)）：能从当前主库状态沿
-  `AiaoRxChange` 链无缺口地走到该分支 tip 即可物化；`cleanupExpired()` 已删除的 change、压缩掉的区间或无法配平的
-  `revertChangeId` 都构成断链。MUST NOT 为迁移另写第二套重放引擎。
+  `AiaoRxChange` 链无缺口地走到该分支 tip 即可物化；缺失的 change、压缩掉的区间或无法配平的
+  `revertChangeId` 都构成断链。`cleanupExpired()` 删的是不再符合同步条件的数据行，不删变更日志，不会造成断链。MUST NOT 为迁移另写第二套重放引擎。
 - **FR-051**：commit 图校验 MUST 从每个 branch ref 遍历完整可达父链并区分孤立损坏与可达损坏。可达损坏的分支只允许读取不依赖重放的当前投影、导出诊断和切离；commit、restore、switch-to 及任何历史重放 MUST 返回稳定的 `commit_graph_corrupted`。
   本故事 MUST 把该判定实现为**共享 guard**，供 commit / restore / switch-to 在各自写事务内调用；
   [US-306 阶段 B](./US-306-working-tree-commits.md)、[US-307](./US-307-restore-session.md)、
@@ -251,7 +251,7 @@ Commit 记录 `originBranchId` 表示创建位置，不表示节点只属于该�
 ### 持久化层次
 
 1. 业务实体表保存当前物化数据，仍沿用现有 CRUD、事务和响应式查询。
-2. 变更日志保存原子变更的 patch/inverse patch；commit 必须复制不可变恢复数据，不能只持有会被 undo、清理或删分支删除的 `AiaoRxChange` 外键。
+2. 变更日志保存原子变更的 patch/inverse patch；commit 必须复制不可变恢复数据，不能只持有会被撤销、或随删分支一起删除的 `AiaoRxChange` 外键。
 3. commit 元数据、ChangeSet 和 `CommitBranchRef` 必须在同一提交屏障内可恢复；HEAD 只从 branch ref 派生。
 4. commit 图保存父子关系和审计字段；任何 commit 一旦可见就必须可重放到其父节点之后的完整状态。
 
@@ -307,7 +307,7 @@ Commit 记录 `originBranchId` 表示创建位置，不表示节点只属于该�
   并单独断言刷新后 redo 栈可空而 commit 图/HEAD 必须完整（AC US1-11）。
 - 继承历史需独立 fixture：B 从 A 分出后 `log({ branchId: 'B' })` 返回 `originBranchId = 'A'` 的可达祖先（AC US1-13）；
   同名重建分支的 generation 隔离需断言旧 `operationId` 不命中（AC US1-14）。
-- 无法物化的本地分支需独立 fixture：分别构造 change 被 `cleanupExpired()` 清理、区间被压缩、链上有 `revertChangeId`
+- 无法物化的本地分支需独立 fixture：分别构造所需 change 缺失、区间被压缩、链上有 `revertChangeId`
   三种断链，断言迁移整体回滚并返回 `branch_not_materializable` 且指名断链位置（AC US2-15）。
 - 连接握手基数校验需独立 fixture：零 active 拒绝连接、多 active 被 schema 约束拒绝（AC US2-16）。
 - 桥接血统门禁需独立用例（FR-030 / AC US2-14）：`bridge.tag` 为 `null`、为 `v0.0.25`、为 `v0.0.24`

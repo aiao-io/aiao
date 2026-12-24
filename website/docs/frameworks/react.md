@@ -5,27 +5,139 @@
 ## 安装
 
 ```bash npm2yarn
-npm install @aiao/rx @aiao/rx-react
+npm install @aiao/rx @aiao/rx-react @aiao/rx-adapter-wa-sqlite rxjs
 ```
+
+## 最小可运行步骤
+
+下面五步跑通「注册适配器 → 连接数据库 → 保存 → 查询」。前三步的代码在 Angular、React、Vue 里相同，只有编译配置和文件位置不同；第 4、5 步因框架而异。
+
+### 1. 准备 WASM 与编译选项
+
+- 按[安装与初始化](../getting-started/install.md#wasm-文件)把 `wa-sqlite-async.wasm` 放到 `public/wa-sqlite/`。
+- 模型用到装饰器，在 `tsconfig` 的 `compilerOptions` 里打开 `experimentalDecorators`（Vite 模板改 `tsconfig.app.json`）。
+- 在 `vite.config.ts` 里加上 `optimizeDeps: { exclude: ['@aiao/rx-adapter-wa-sqlite'] }`。
+
+### 2. 定义实体
+
+```typescript
+// src/entities/Todo.ts
+import { Entity, EntityBase, PropertyType } from '@aiao/rx';
+
+@Entity({
+  name: 'Todo',
+  properties: [
+    { name: 'title', type: PropertyType.string, required: true },
+    { name: 'completed', type: PropertyType.boolean, default: false }
+  ]
+})
+export class Todo extends EntityBase {
+  declare title: string;
+  declare completed: boolean;
+}
+```
+
+`id`、`createdAt`、`updatedAt` 由 `EntityBase` 提供，不用自己声明。
+
+### 3. 注册适配器并连接
+
+`new AiaoRx()` 只登记配置。还要用 `rx.adapter()` 注册适配器，再用 `rx.connect()` 连接数据库，查询和保存才能用：
+
+```typescript
+// src/rx.ts
+import { AiaoRx, SyncType } from '@aiao/rx';
+import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
+import { Todo } from './entities/Todo';
+
+export async function setupRx() {
+  const rx = new AiaoRx({
+    dbName: 'myapp',
+    entities: [Todo],
+    sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
+  });
+
+  rx.adapter(
+    'wa-sqlite',
+    db =>
+      new AiaoRxAdapterWaSqlite(db, {
+        vfs: 'IDBBatchAtomicVFS',
+        async: true,
+        wasmPath: '/wa-sqlite/wa-sqlite-async.wasm'
+      })
+  );
+
+  await rx.connect('wa-sqlite');
+  return rx;
+}
+```
+
+三处适配器名要一致：`sync.local.adapter`、`rx.adapter()` 与 `rx.connect()` 都写 `'wa-sqlite'`。换别的存储见[适配器](../adapters/README.md)。
+
+### 4. 连接之后再渲染
+
+```tsx
+// src/main.tsx
+import { AiaoRxProvider } from '@aiao/rx-react';
+import { createRoot } from 'react-dom/client';
+import { setupRx } from './rx';
+import { TodoList } from './TodoList';
+
+const rx = await setupRx();
+
+createRoot(document.getElementById('root')!).render(
+  <AiaoRxProvider db={rx}>
+    <TodoList />
+  </AiaoRxProvider>
+);
+```
+
+### 5. 保存与查询
+
+```tsx
+// src/TodoList.tsx
+import { useFind } from '@aiao/rx-react';
+import { Todo } from './entities/Todo';
+
+export function TodoList() {
+  const todos = useFind(Todo, {
+    where: { combinator: 'and', rules: [] },
+    orderBy: [{ field: 'createdAt', sort: 'desc' }]
+  });
+
+  const add = async () => {
+    const todo = new Todo();
+    todo.title = `待办 ${todos.value.length + 1}`;
+    await todo.save();
+  };
+
+  return (
+    <>
+      <button onClick={add}>添加</button>
+      {todos.error && <p>查询失败：{todos.error.message}</p>}
+      <ul>
+        {todos.value.map(todo => (
+          <li key={todo.id}>{todo.title}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+```
+
+点「添加」，列表马上多一条；刷新页面，数据还在。
 
 ## 核心概念
 
 ### AiaoRxProvider
 
-使用 `AiaoRxProvider` 将 Aiao 实例注入到 React 组件树中：
+`AiaoRxProvider` 把 Aiao 实例注入到 React 组件树中，它不负责注册适配器和连接。实例来自上面的 `setupRx()`：
 
 ```tsx
+import type { AiaoRx } from '@aiao/rx';
 import { AiaoRxProvider } from '@aiao/rx-react';
-import { AiaoRx } from '@aiao/rx';
+import { TodoList } from './TodoList';
 
-// 创建 AiaoRx 实例
-const rx = new AiaoRx({
-  dbName: 'myapp',
-  entities: [Todo],
-  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
-});
-
-function App() {
+export function App({ rx }: { rx: AiaoRx }) {
   return (
     <AiaoRxProvider db={rx}>
       <TodoList />
@@ -39,9 +151,11 @@ function App() {
 `db` 收的是 `AiaoRxSource`：实例、`Promise`，或返回二者之一的工厂（Angular / Vue 侧是同一个联合类型）。桌面/浏览器分流常用异步形态 —— 静态 `import` 会把桌面分支打进 web bundle，`await import()` 才不会。
 
 ```tsx
+import { AiaoRxProvider } from '@aiao/rx-react';
 import { useMemo } from 'react';
+import { TodoList } from './TodoList';
 
-function App() {
+export function App() {
   // 非实例的 source 必须是稳定引用：每次 render 新建一个工厂，
   // Provider 会以为换了数据源，反复重建数据库。
   const source = useMemo(() => async () => (await import('./setup-desktop')).setupDesktop(), []);
@@ -59,6 +173,8 @@ function App() {
 读取分两条，区别只有「没就绪该怎么办」：
 
 ```tsx
+import { useAiaoRx, useAiaoRxOptional } from '@aiao/rx-react';
+
 const database = useAiaoRx(); // 未就绪抛错，创建失败原样抛出创建异常
 const maybe = useAiaoRxOptional(); // 无 Provider 或未就绪时返回 undefined，用于渲染 loading 态
 ```
@@ -112,8 +228,8 @@ interface AiaoRxResource<T> {
 ```tsx
 import { useGet } from '@aiao/rx-react';
 
-function TodoDetail({ id }: { id: string }) {
-  const { value: todo, isLoading, error } = useGet(Todo, { id });
+function TodoDetail({ id }: { id: Todo['id'] }) {
+  const { value: todo, isLoading, error } = useGet(Todo, id);
 
   if (isLoading) return <div>加载中...</div>;
   if (error) return <div>错误: {error.message}</div>;
@@ -132,7 +248,7 @@ import { useFindOne } from '@aiao/rx-react';
 
 function LatestTodoComponent() {
   const { value: todo, isLoading } = useFindOne(Todo, {
-    where: { completed: false },
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] },
     orderBy: [{ field: 'createdAt', sort: 'desc' }]
   });
 
@@ -148,13 +264,10 @@ function LatestTodoComponent() {
 ```tsx
 import { useFindOneOrFail } from '@aiao/rx-react';
 
-type TodoFilter = {
-  completed?: boolean;
-  title?: string;
-};
-
-function RequiredTodo({ filter }: { filter: TodoFilter }) {
-  const { value: todo, error } = useFindOneOrFail(Todo, { where: filter });
+function RequiredTodo({ title }: { title: string }) {
+  const { value: todo, error } = useFindOneOrFail(Todo, {
+    where: { combinator: 'and', rules: [{ field: 'title', operator: '=', value: title }] }
+  });
 
   if (error) return <div>未找到匹配的待办事项</div>;
   return <div>{todo?.title}</div>;
@@ -204,6 +317,7 @@ import { useFindAll } from '@aiao/rx-react';
 
 function AllTodos() {
   const { value: todos, isLoading } = useFindAll(Todo, {
+    where: { combinator: 'and', rules: [] },
     orderBy: [{ field: 'createdAt', sort: 'desc' }]
   });
 
@@ -227,12 +341,12 @@ function AllTodos() {
 import { useCount } from '@aiao/rx-react';
 
 function TodoStatsComponent() {
-  const { value: totalCount } = useCount(Todo, {});
+  const { value: totalCount } = useCount(Todo, { where: { combinator: 'and', rules: [] } });
   const { value: completedCount } = useCount(Todo, {
-    where: { completed: true }
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: true }] }
   });
   const { value: pendingCount } = useCount(Todo, {
-    where: { completed: false }
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] }
   });
 
   return (
@@ -315,8 +429,8 @@ function TodoList() {
           <li key={todo.id}>{todo.title}</li>
         ))}
       </ul>
-      {todos.isLoading && <spinner />}
-      {todos.isEmpty && <empty-state />}
+      {todos.isLoading && <p>加载中...</p>}
+      {todos.isEmpty && <p>暂无待办事项</p>}
       {todos.hasMore && <button onClick={() => todos.loadMore()}>加载更多</button>}
     </div>
   );
@@ -327,7 +441,7 @@ function TodoList() {
 
 ### 树结构 Hooks
 
-用于查询树形结构的实体（使用 `@TreeEntity` 定义）。
+用于查询树形结构的实体（使用 `@TreeEntity` 定义）。这些查询的参数类型来自[客户端代码生成](../client-generator.md)产出的实体类型；用手写的实体类，编译时就会报错。
 
 > 这四个来自独立包 `@aiao/rx-plugin-tree-react`，不在 `@aiao/rx-react` 里。库侧还需 `rx.use(aiaoRxPluginTree)`，见[树结构拆包](../migration/tree-split.md)。
 
@@ -338,10 +452,10 @@ function TodoList() {
 ```tsx
 import { useFindDescendants } from '@aiao/rx-plugin-tree-react';
 
-function MenuTree({ rootId }: { rootId: string }) {
+function MenuTree({ rootId }: { rootId: Menu['id'] }) {
   const { value: descendants, isLoading } = useFindDescendants(Menu, {
-    id: rootId,
-    depth: 3 // 查询深度
+    entityId: rootId,
+    level: 3 // 查询深度
   });
 
   if (isLoading) return <div>加载中...</div>;
@@ -363,8 +477,8 @@ function MenuTree({ rootId }: { rootId: string }) {
 ```tsx
 import { useCountDescendants } from '@aiao/rx-plugin-tree-react';
 
-function MenuItemCount({ id }: { id: string }) {
-  const { value: count } = useCountDescendants(Menu, { id });
+function MenuItemCount({ id }: { id: Menu['id'] }) {
+  const { value: count } = useCountDescendants(Menu, { entityId: id });
   return <span>子项数量: {count}</span>;
 }
 ```
@@ -376,8 +490,8 @@ function MenuItemCount({ id }: { id: string }) {
 ```tsx
 import { useFindAncestors } from '@aiao/rx-plugin-tree-react';
 
-function Breadcrumb({ currentId }: { currentId: string }) {
-  const { value: ancestors } = useFindAncestors(Menu, { id: currentId });
+function Breadcrumb({ currentId }: { currentId: Menu['id'] }) {
+  const { value: ancestors } = useFindAncestors(Menu, { entityId: currentId });
 
   return (
     <nav>
@@ -399,15 +513,15 @@ function Breadcrumb({ currentId }: { currentId: string }) {
 ```tsx
 import { useCountAncestors } from '@aiao/rx-plugin-tree-react';
 
-function MenuLevel({ id }: { id: string }) {
-  const { value: level } = useCountAncestors(Menu, { id });
+function MenuLevel({ id }: { id: Menu['id'] }) {
+  const { value: level } = useCountAncestors(Menu, { entityId: id });
   return <span>层级: {level}</span>;
 }
 ```
 
 ### 图结构 Hooks
 
-用于查询图形结构的实体（使用 `@GraphEntity` 定义）。
+用于查询图形结构的实体（使用 `@GraphEntity` 定义）。这些查询的参数类型来自[客户端代码生成](../client-generator.md)产出的实体类型；用手写的实体类，编译时就会报错。
 
 #### useGraphNeighbors
 
@@ -416,7 +530,7 @@ function MenuLevel({ id }: { id: string }) {
 ```tsx
 import { useGraphNeighbors } from '@aiao/rx-react';
 
-function FriendsList({ userId }: { userId: string }) {
+function FriendsList({ userId }: { userId: UserNode['id'] }) {
   const {
     value: neighbors,
     isLoading,
@@ -449,7 +563,7 @@ function FriendsList({ userId }: { userId: string }) {
 ```tsx
 import { useCountNeighbors } from '@aiao/rx-react';
 
-function FriendCount({ id }: { id: string }) {
+function FriendCount({ id }: { id: UserNode['id'] }) {
   const { value: count } = useCountNeighbors(UserNode, {
     entityId: id,
     level: 1,
@@ -467,7 +581,7 @@ function FriendCount({ id }: { id: string }) {
 ```tsx
 import { useGraphPaths } from '@aiao/rx-react';
 
-function ConnectionPaths({ fromId, toId }: { fromId: string; toId: string }) {
+function ConnectionPaths({ fromId, toId }: { fromId: UserNode['id']; toId: UserNode['id'] }) {
   const {
     value: paths,
     isLoading,
@@ -509,11 +623,14 @@ function ConnectionPaths({ fromId, toId }: { fromId: string; toId: string }) {
 所有 Hooks 都支持函数式选项，可以动态计算查询参数：
 
 ```tsx
+import { useFind } from '@aiao/rx-react';
+import { Todo } from './entities/Todo';
+
 function DynamicTodoList({ filter }: { filter: string }) {
   const { value: todos } = useFind(Todo, () => ({
     where: {
       combinator: 'and',
-      rules: [{ field: 'title', operator: 'like', value: `%${filter}%` }]
+      rules: [{ field: 'title', operator: 'contains', value: filter }]
     }
   }));
 
@@ -534,10 +651,13 @@ function DynamicTodoList({ filter }: { filter: string }) {
 所有 Hooks 都基于 RxJS 实现响应式更新。当数据库中的数据变化时，组件会自动重新渲染：
 
 ```tsx
+import { useFind } from '@aiao/rx-react';
+import { Todo } from './entities/Todo';
+
 function LiveTodoList() {
   // 数据变化时自动更新
   const { value: todos } = useFind(Todo, {
-    where: { completed: false }
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] }
   });
 
   const handleComplete = async (todo: Todo) => {
@@ -561,36 +681,41 @@ function LiveTodoList() {
 
 ## 完整示例
 
-```tsx
-import React, { useState } from 'react';
-import { AiaoRxProvider, useFind, useCount } from '@aiao/rx-react';
-import { AiaoRx, SyncType } from '@aiao/rx';
-import { Todo } from './entities/Todo';
+`setupRx()` 与 `Todo` 沿用[最小可运行步骤](#最小可运行步骤)里的写法。
 
-// 初始化数据库
-const rx = new AiaoRx({
-  dbName: 'todo-app',
-  entities: [Todo],
-  sync: { type: SyncType.None, local: { adapter: 'wa-sqlite' } }
-});
+```tsx
+// src/main.tsx
+import { AiaoRxProvider, useCount, useFind } from '@aiao/rx-react';
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Todo } from './entities/Todo';
+import { setupRx } from './rx';
 
 function TodoApp() {
   const [filter, setFilter] = useState('all');
+  const [newTodoTitle, setNewTodoTitle] = useState('');
 
   const { value: todos, isLoading } = useFind(Todo, () => ({
-    where: filter === 'all' ? undefined : { completed: filter === 'completed' },
+    where: {
+      combinator: 'and',
+      rules: filter === 'all' ? [] : [{ field: 'completed', operator: '=', value: filter === 'completed' }]
+    },
     orderBy: [{ field: 'createdAt', sort: 'desc' }]
   }));
 
-  const { value: totalCount } = useCount(Todo, {});
+  const { value: totalCount } = useCount(Todo, { where: { combinator: 'and', rules: [] } });
   const { value: activeCount } = useCount(Todo, {
-    where: { completed: false }
+    where: { combinator: 'and', rules: [{ field: 'completed', operator: '=', value: false }] }
   });
 
-  const handleAdd = async (title: string) => {
+  const handleAdd = async () => {
+    if (!newTodoTitle.trim()) return;
+
     const todo = new Todo();
-    todo.title = title;
+    todo.title = newTodoTitle;
     await todo.save();
+
+    setNewTodoTitle('');
   };
 
   const handleToggle = async (todo: Todo) => {
@@ -609,6 +734,11 @@ function TodoApp() {
       <h1>
         待办事项 ({activeCount}/{totalCount})
       </h1>
+
+      <div>
+        <input value={newTodoTitle} onChange={e => setNewTodoTitle(e.target.value)} placeholder="添加新待办..." />
+        <button onClick={handleAdd}>添加</button>
+      </div>
 
       <div>
         <button onClick={() => setFilter('all')}>全部</button>
@@ -635,35 +765,35 @@ function TodoApp() {
   );
 }
 
-function App() {
-  return (
-    <AiaoRxProvider db={rx}>
-      <TodoApp />
-    </AiaoRxProvider>
-  );
-}
+const rx = await setupRx();
 
-export default App;
+createRoot(document.getElementById('root')!).render(
+  <AiaoRxProvider db={rx}>
+    <TodoApp />
+  </AiaoRxProvider>
+);
 ```
 
 ## 类型安全
 
-所有 Hooks 都是完全类型安全的，TypeScript 会自动推断实体类型和查询选项：
+返回值的类型由实体类推断。查询条件里的字段名与操作符，只有用[客户端代码生成](../client-generator.md)产出的实体类型时才会检查；手写的实体类写错了，要到执行查询时才报错。树和图的查询例外：手写的实体类直接过不了类型检查。
 
 ```tsx
-// TypeScript 会自动推断 todo 的类型为 Todo | undefined
-const { value: todo } = useGet(Todo, { id: '123' });
+import { useFind, useGet } from '@aiao/rx-react';
+import { Todo } from './entities/Todo';
 
-// TypeScript 会验证查询选项的有效性
+// TypeScript 会自动推断 todo 的类型为 Todo | undefined
+const { value: todo } = useGet(Todo, '00000000-0000-4000-8000-000000000001');
+
+// todos 是 Todo 数组；用生成的实体类型时，写错字段名或操作符会报类型错误
 const { value: todos } = useFind(Todo, {
   where: {
     combinator: 'and',
     rules: [
-      { field: 'title', operator: 'like', value: '%test%' },
+      { field: 'title', operator: 'contains', value: 'test' },
       { field: 'completed', operator: '=', value: true }
     ]
   },
-  // TypeScript 会提示可用的字段和操作符
   orderBy: [{ field: 'createdAt', sort: 'desc' }]
 });
 ```
@@ -675,14 +805,16 @@ const { value: todos } = useFind(Todo, {
 使用 `useMemo` 或 `useCallback` 来缓存查询选项：
 
 ```tsx
+import { useFind } from '@aiao/rx-react';
 import { useMemo } from 'react';
+import { Todo } from './entities/Todo';
 
 function OptimizedTodoList({ filter }: { filter: string }) {
   const options = useMemo(
     () => ({
       where: {
         combinator: 'and',
-        rules: [{ field: 'title', operator: 'like', value: `%${filter}%` }]
+        rules: [{ field: 'title', operator: 'contains', value: filter }]
       }
     }),
     [filter]
@@ -705,11 +837,16 @@ function OptimizedTodoList({ filter }: { filter: string }) {
 对于大量数据，使用分页查询：
 
 ```tsx
+import { useFind } from '@aiao/rx-react';
+import { useState } from 'react';
+import { Todo } from './entities/Todo';
+
 function PaginatedTodoList() {
   const [page, setPage] = useState(0);
   const pageSize = 20;
 
   const { value: todos } = useFind(Todo, {
+    where: { combinator: 'and', rules: [] },
     limit: pageSize,
     offset: page * pageSize,
     orderBy: [{ field: 'createdAt', sort: 'desc' }]

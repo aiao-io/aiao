@@ -348,7 +348,7 @@ The writer already has the response of its own `create` / `update`; it does not 
 `clientId`, the client skips it if it recognizes itself.
 
 **This requires the backend to attribute a write to some client**, and the client does not send it automatically — the app must inject
-`rx.context.clientId` through the `auth` hook into the header of write requests, and the backend echoes it into the broadcast.
+`rx.context.clientId` through the `auth` hook into the header of write requests, and the backend echoes it into the broadcast. Read it on every request: it is replaced when the local database is reconnected.
 
 Omitting `clientId` is fully compliant, at the cost of one extra fetch by the initiator; **getting it wrong** is what hurts: filling in someone else's id makes that client
 drop a real change as its own echo. When unsure, leave it out.

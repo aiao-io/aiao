@@ -48,8 +48,10 @@ Enable `experimentalDecorators` in your app’s TypeScript configuration and cop
 ### PGlite
 
 ```bash npm2yarn
-npm install @aiao/rx-adapter-pglite
+npm install @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+PGlite must be version 0.5.12; see [PGlite adapter](../adapters/pglite.md#installation) for the reason.
 
 Use PGlite when PostgreSQL-compatible SQL and types are a better fit for the application. The adapter documentation covers its worker and persistence options.
 

@@ -401,6 +401,12 @@ export class AiaoRx {
    */
   #context: AiaoRxContext = {};
 
+  /** `init()` 或重新连接时自动生成的客户端编号；应用自己指定编号时一直为空 */
+  #generated_client_id: string | undefined;
+
+  /** 当前的客户端编号已经配着一次本地库连接用过了，见 {@link AiaoRx.#renew_client_id} */
+  #client_id_used = false;
+
   /**
    * 本地适配器
    *
@@ -546,7 +552,7 @@ export class AiaoRx {
   }
 
   set context(context: AiaoRxContext) {
-    // clientId 是 init() 内部生成、供 pull/push/realtime 自消息过滤动态读取的托管字段
+    // clientId 是 init() 生成、重新连上本地库时换新、供 pull/push/realtime 自消息过滤动态读取的托管字段
     // （见 pull-repository.ts / pull-batch.ts / AiaoRxAdapterSupabase.ts / handle_supabase_change.ts）。
     // 业务方整体替换 context（如登录后设置 userId）若直接整体覆盖，会把它一起抹掉，
     // 后续拉取会把自己刚推送的变更误判成"他人的变更"。这里合并保留既有 clientId，
@@ -812,9 +818,7 @@ export class AiaoRx {
       throw new Error('[AiaoRX] init() 失败：配置缺少库级 sync，无法确定 local / remote 适配器');
     }
     this.#rx_initialized = true;
-    if (!this.#context.clientId) {
-      this.#context.clientId = uuid();
-    }
+    if (!this.#context.clientId) this.#generate_client_id();
     // 初始化本地和远程适配器名称
     const { local, remote } = this.#config.sync;
     if (local) this.#local_adapter_sub.next(local.adapter);
@@ -1375,6 +1379,7 @@ export class AiaoRx {
       // 的判据（见 #resolve_dependency），调度器要靠它才会放行声明了该依赖的插件，
       // 而那批安装恰好跑在下一行的 await 里面。
       this.#set_adapter_connected(adapterName, adapter);
+      if (isLocalAdapter(adapterName, this.#config)) this.#client_id_used = true;
       // 与 disconnect() 里的解绑成对：那一侧把名字置回 `''`，这里填回来，
       // localAdapter$ / remoteAdapter$ 的去重环节才会认出「换了一个实例」。
       // 只断一个适配器时 #shutdown() 不会跑，init() 也因幂等早退而不再填名字，
@@ -1415,6 +1420,8 @@ export class AiaoRx {
       }
     });
     this.#connect_promise_map.set(adapterName, connectPromise);
+    // 排在 init() 之前：网关按当前编号建
+    this.#renew_client_id(adapterName);
     try {
       this.init();
     } catch (error) {
@@ -1725,6 +1732,30 @@ export class AiaoRx {
     this.#adapter_connected_sub.next(new Set(this.#connected_adapters));
     this.#connected_sub.next(this.#connected_adapters.size > 0);
     return true;
+  }
+
+  /** 自动生成一个客户端编号；原地改 `#context`，握着 `rx.context` 的地方读到的也是新值。 */
+  #generate_client_id(): void {
+    this.#generated_client_id = uuid();
+    this.#context.clientId = this.#generated_client_id;
+  }
+
+  /**
+   * 重新连接本地库时换一个客户端编号，与刷新页面后的新实例一致。
+   *
+   * @param adapterName - 正要连接的适配器
+   *
+   * @remarks
+   * 服务端按「客户端编号 + 本机变更编号」给推送去重，拉取按客户端编号跳过自己的变更。断开期间库可能被删掉重建、
+   * 或从备份恢复，本机变更编号会重新数，编号不换就和从前推过的撞上。不去判断库换没换：别的标签页也能删库重建，
+   * 从本实例看不出来。库没换时与刷新页面一样：推过的变更靠本地记下的 `remoteId` 认出来，没记下回执的那一批会再推一次。
+   *
+   * 应用自己指定的编号不动。
+   */
+  #renew_client_id(adapterName: string): void {
+    if (!this.#client_id_used || !isLocalAdapter(adapterName, this.#config)) return;
+    this.#client_id_used = false;
+    if (this.#context.clientId === this.#generated_client_id) this.#generate_client_id();
   }
 
   /**

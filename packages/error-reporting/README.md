@@ -31,11 +31,34 @@
 - **只取五项**：错误名、消息、SQLSTATE（或 `ECONNREFUSED` 这类系统错误码）、数据库错误的 DETAIL 与堆栈；消息与详情截断到 1000 字符，堆栈 4000 字符。包装过的错误另带原错误（`Error.cause`）的前四项，`cause` 不是 Error 时可能是业务数据，不带。
 - **操作 ID**：调用方从请求里取出来交给 `request.operationId`，凭它把一条报告与客户端看到的那次失败对上；只接受至多 128 位的字母、数字与 `_ . : -`，其余不带。
 - **从不读取**：查询串、请求头、请求体、SQL 文本与绑定参数——即使它们挂在错误对象上。
-- **脱敏**：消息、详情、堆栈与路径里的 access / refresh token（JWT 与键值形式）、`Authorization` 头（Bearer / Basic）、API key（`sb_secret_…` / `sb_publishable_…` 与 `apikey=` 键值）、连接串口令、`password` / `secret` / `otp` / `token_hash` 等敏感键值、邮箱、32 位以上的十六进制摘要与 6～10 位数字验证码，一律替换成 `[jwt]`、`[token]`、`[api-key]`、`[password]`、`[redacted]`、`[email]`、`[hex]`、`[digits]`。UUID、SQLSTATE、短数字与堆栈行列号保留。
+- **脱敏**：消息、详情、堆栈与路径里认得出的敏感内容（见下表）都替换掉。UUID、SQLSTATE、短数字与堆栈行列号保留。
+
+| 内容                                                    | 替换成       |
+| ------------------------------------------------------- | ------------ |
+| JWT（access token、anon / service role key）            | `[jwt]`      |
+| `Bearer` / `Basic` 后面的凭据                           | `[token]`    |
+| `sb_secret_…` / `sb_publishable_…`                      | `[api-key]`  |
+| URL 里的口令（`scheme://用户:口令@主机`，用户可以为空） | `[password]` |
+| 敏感键的值，与数据库报错里含敏感列的 `(列, …)=(值, …)`  | `[redacted]` |
+| 邮箱                                                    | `[email]`    |
+| 32 位以上的十六进制串                                   | `[hex]`      |
+| 6～10 位的数字（紧跟冒号的除外，那是堆栈行列号）        | `[digits]`   |
+
+### 哪些键算敏感
+
+认 `key=value`、`key: value` 与 `"key":"value"` 三种写法。键名先拆成词（驼峰、连续大写、下划线、连字符都是边界）再判断：
+
+- 含 `token`、`password`、`secret`、`api key`（`apiKey` / `api_key` / `apikey`）或 `otp` 的算敏感，前后缀不影响：`refreshToken`、`clientSecret`、`x-api-key`、`DB_PASSWORD`、`stripe_secret_key`、`token_hash`；全小写连写时看结尾（`refreshtoken`、`smsotp`）。
+- 以说明性的词结尾的保留：`count`、`limit`、`length`、`size`、`usage`、`type`、`name`、`id`、`version`、`status`、`policy`、`at`、`in`、`ttl`、`expiry`、`expires`、`expired`、`changed`、`valid`、`enabled`、`required`，以及错误类名的 `error`、`exception`，例如 `tokenCount`、`token_type`、`password_updated_at`、`JsonWebTokenError`。`secret_id` 例外，按敏感处理。
+- 只是含有这些字母的不算：`tokens`、`tokenizer`、`passwordless`、`secretary`。
+
+带引号的值替换到配对的引号（没有配对的到行尾；JSON 里再套一层 JSON 的到外层引号）；没有引号的值替换到空白、引号、逗号、分号、`&` 或 `}` 为止，所以带空格或引号的值要加引号才会整个替换。引号只认 `"` 与 `'`，中文引号不算。
+
+数据库报错里的 `Key (team_id, token)=(7, …) already exists` 按同一套规则看列名（列可以是任意层数的表达式，如 `lower(btrim(token))`；认不出列名从哪里开始时按前面的全部内容判断）：有一列敏感，整段值一起替换成 `[redacted]`；都不敏感时原样保留，其中的邮箱等仍按上表替换。
 
 ### 边界：不做猜测替换
 
-脱敏只认得出**有标注**的敏感内容。脱离上下文的裸不透明串与普通标识无从区分，本包不做猜测替换。调用方必须遵守：**不要把秘密写进错误消息、详情与堆栈**。
+脱敏只认得出**有标注**的敏感内容，也就是上面列出的形状与键名：别的键名（如 `passphrase`、`pwd`）不算敏感，敏感键的值是数组或对象时，里面没有键名的内容不替换。脱离上下文的裸不透明串与普通标识无从区分，本包不做猜测替换。调用方必须遵守：**不要把秘密写进错误消息、详情与堆栈**。
 
 ```ts
 // ✗ 裸串无从识别，会原样出现在报告里

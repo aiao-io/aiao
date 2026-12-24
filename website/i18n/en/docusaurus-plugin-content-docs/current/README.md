@@ -12,8 +12,8 @@ Aiao gives Angular, React, and Vue applications an in-browser database, reactive
 - [Adapters](/adapters/README.md) explains browser, desktop, HTTP, Supabase, and mini-program storage options.
 - [Plugins](/plugins/README.md) covers history, sync, search, boards, and P2P file sharing.
 - [API reference](/api/README.md) links to package examples, exported types, and core error codes.
-- [Compatibility](/compatibility.md) records runtime, framework, and package constraints.
+- [Compatibility](/compatibility.md) records the published version and the runtime, framework, and package constraints.
 
-The Admin, I18n, Board, and P2P package families are currently workspace packages. Run the examples from this repository until those packages are published.
+See [published versions](/compatibility.md#published-versions) for the packages available on npm. All `@aiao/*` packages share one version number, so install the same version of each.
 
 To run the checks or open a pull request, follow the [contributing guide](https://github.com/aiao-io/aiao/blob/main/CONTRIBUTING.md).

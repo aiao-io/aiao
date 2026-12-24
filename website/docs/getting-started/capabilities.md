@@ -1,6 +1,6 @@
 # 能力与示例
 
-网站按当前 main 的实现组织。核心读写、框架绑定和完整应用示例分别有独立入口。Admin、I18n、Board 与 P2P 包族目前属于工作区新增能力，尚未进入 npm 发布集合；先从本页命令运行仓库示例。发布包的接入条件见[兼容矩阵](../compatibility.md)。
+网站按当前 main 的实现组织。核心读写、框架绑定和完整应用示例分别有独立入口。各包的发布情况与接入条件见[兼容矩阵](../compatibility.md#发布状态)。
 
 ## 按需求接入
 
@@ -28,14 +28,14 @@ pnpm nx serve dev-rx-vue
 # 单人任务看板
 pnpm nx serve dev-rx-board
 
-# 三框架后台模板
-pnpm nx serve rx-admin-template-angular
-pnpm nx serve rx-admin-template-react
-pnpm nx serve rx-admin-template-vue
+# 三框架后台模板（需要先启动 Docker）
+pnpm nx dev rx-admin-template
 
 # P2P 会话与文件共享验证
 pnpm nx serve dev-rx-p2p
 ```
+
+`pnpm nx dev rx-admin-template` 会一起启动三个框架的后台模板、本地 Supabase 和协作服务，再打开一个页面，列出服务地址、测试账号和登录验证码。`pnpm nx serve rx-admin-template-<框架>` 只起前端，停在登录页，不能登录。详见[后台模板 README](https://github.com/aiao-io/aiao/blob/main/rx-admin-template/README.md)。
 
 [在线演示](/demos)部署三框架综合应用。上面的独立看板、后台模板与 P2P 验证应用从仓库本地启动，具体运行条件见各能力文档。
 

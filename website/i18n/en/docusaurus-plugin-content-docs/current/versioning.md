@@ -4,15 +4,27 @@ This page defines the versioning conventions, public API surface, deprecation cy
 
 ## semver conventions
 
-Aiao follows [semver 2.0](https://semver.org/lang/zh-CN/): `major.minor.patch`.
+Aiao follows [semver 2.0](https://semver.org/): `major.minor.patch`.
 
-- **Patch** (`0.0.x`): backward-compatible bug fixes.
-- **Minor** (`0.x.0`): backward-compatible new features.
-- **Major** (`x.0.0`): breaking changes.
+### The 0.0.x phase (current)
 
-### The 0.x phase (current)
+**Any `0.0.x` release may be incompatible with the one before it. Pin exact versions.** The public API, types, and stored data can all change. Both `0.0.30` and `0.0.31` contain breaking changes.
 
-The project is currently in `0.x`; the published npm version of the core packages is `0.0.28`. The workspace uses one unified version number, but the Admin, I18n, Board, and P2P package families added on main are not yet part of the npm release set — do not judge installability from the version numbers in the source manifest alone. Per semver, **during 0.x a minor version may contain breaking changes**; the public API is not yet frozen. A 1.0 release marks the start of stable maintenance; from then on, breaking changes only ship with major versions.
+```bash npm2yarn
+npm install --save-exact @aiao/rx
+```
+
+Write an exact version such as `"0.0.31"`. Do not write `~0.0.31` or `latest`: both can resolve to a later release the next time you install. Before you upgrade, read the breaking changes and known issues for that version in the [CHANGELOG](https://github.com/aiao-io/aiao/blob/main/CHANGELOG.md), then follow the [migration guide](/migration/README.md).
+
+See the [compatibility matrix](/compatibility.md#published-versions) for the current version and the packages on npm.
+
+### Before and after 1.0
+
+The public API is not frozen during `0.x`, so a minor version may contain breaking changes too. A 1.0 release marks the start of stable maintenance. From then on:
+
+- **Patch** (`z` in `x.y.z`): backward-compatible bug fixes.
+- **Minor** (`y`): backward-compatible new features.
+- **Major** (`x`): breaking changes, which only ship with major versions.
 
 ### Unified versioning
 
@@ -36,6 +48,8 @@ Framework-related public APIs must stay **symmetric across Angular / React / Vue
 1. Symbols planned for removal are first marked `@deprecated`, with the alternative given in the TSDoc.
 2. A deprecated symbol stays for at least **one minor version** (one major-version cycle after 1.0) before removal.
 3. Removal happens in a breaking version and is recorded in the [migration guide](/migration/v1.md).
+
+During `0.0.x`, some renames and changes skip this cycle, such as the package-wide rename in `0.0.30`. The CHANGELOG is authoritative.
 
 Example (a real export from `@aiao/rx`):
 

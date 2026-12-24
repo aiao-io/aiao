@@ -75,7 +75,7 @@
   "peerDependencies": {
     "@aiao/rx": "workspace:^",
     "@aiao/rx-adapter-pglite": "workspace:^",
-    "@electric-sql/pglite": "^0.5.8"
+    "@electric-sql/pglite": "0.5.12"
   },
   "peerDependenciesMeta": {
     "@aiao/rx-adapter-pglite": {
@@ -92,6 +92,6 @@
     "@aiao/rx-plugin-sync": "workspace:*",
     "@aiao/rx-plugin-working-tree": "workspace:*",
     "@aiao/rx-test": "workspace:*",
-    "@electric-sql/pglite": "^0.5.12"
+    "@electric-sql/pglite": "0.5.12"
   }
 }

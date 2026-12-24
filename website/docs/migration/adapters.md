@@ -11,15 +11,16 @@ Aiao 的模型与查询语义与存储后端解耦：同一套实体定义可运
 import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
 // 之后：PGlite
+import { AiaoRx, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { PGlite } from '@electric-sql/pglite';
 
-const rx = new AiaoRx({ dbName: 'myapp', entities: [Todo] });
-
-rx.adapter('pglite', async db => {
-  const pg = await PGlite.create({ dataDir: `idb://rx-${db.dbName}` });
-  return new AiaoRxAdapterPGlite(db, pg);
+const rx = new AiaoRx({
+  dbName: 'myapp',
+  entities: [Todo],
+  sync: { local: { adapter: 'pglite' }, type: SyncType.None }
 });
+
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
 await rx.connect('pglite');
 ```

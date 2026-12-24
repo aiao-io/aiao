@@ -20,7 +20,7 @@ pnpm nx run rx-admin-template-vue:build
 pnpm nx run rx-admin-template-fullstack-e2e:e2e -- --project=vue
 ```
 
-开发地址为 `http://127.0.0.1:4208`。默认数据库的基础名为 `admin-workbench-vue`，工作台副本的库名以它为前缀、按账号与工作台派生（ADMIN-US-221、ADMIN-US-222），偏好前缀为 `aiao.workbench.vue`，三端数据互不覆盖。
+开发地址为 `http://127.0.0.1:4208`。登录与工作台都需要协作后端：本地开发用 `pnpm nx dev rx-admin-template`（需要 Docker，见[产品 README](../../README.md#本地整套开发环境)），`serve` 只起前端，停在登录页。默认数据库的基础名为 `admin-workbench-vue`，工作台副本的库名以它为前缀、按账号与工作台派生（ADMIN-US-221、ADMIN-US-222），偏好前缀为 `aiao.workbench.vue`，三端数据互不覆盖。
 
 Dashboard 的页面、懒加载路由、菜单、页签、面包屑、命令面板与搜索分页偏好扩展步骤见 [三端页面扩展指南](../../requirements/plans/custom-pages-navigation.md)。
 

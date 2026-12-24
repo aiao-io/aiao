@@ -25,8 +25,10 @@ npm install @aiao/rx-adapter-wa-sqlite
 在浏览器内运行 PostgreSQL，适合复杂查询与扩展需求：
 
 ```bash npm2yarn
-npm install @aiao/rx-adapter-pglite @electric-sql/pglite
+npm install @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+PGlite 要装 0.5.12 这个版本，原因见 [PGlite 适配器](../adapters/pglite.md#安装)。
 
 能力对比与选型建议见 [SQLite 适配器](../adapters/sqlite.md) 与 [PGlite 适配器](../adapters/pglite.md)。
 
@@ -89,7 +91,6 @@ export async function createAiaoRx() {
 ```typescript
 import { Entity, EntityBase, PropertyType, AiaoRx, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { PGlite } from '@electric-sql/pglite';
 
 @Entity({
   name: 'Todo',
@@ -107,10 +108,7 @@ export async function createAiaoRx() {
     sync: { local: { adapter: 'pglite' }, type: SyncType.None }
   });
 
-  rx.adapter('pglite', async db => {
-    const pg = await PGlite.create({ dataDir: `idb://rx-${db.dbName}` });
-    return new AiaoRxAdapterPGlite(db, pg);
-  });
+  rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
   await rx.connect('pglite');
   return rx;
