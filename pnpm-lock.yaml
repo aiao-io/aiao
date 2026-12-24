@@ -2040,8 +2040,8 @@ importers:
         specifier: workspace:^
         version: link:../utils
       glob:
-        specifier: ^13.0.7
-        version: 13.0.7
+        specifier: ^14.0.9
+        version: 14.0.9
       jiti:
         specifier: ^2.7.0
         version: 2.7.0
