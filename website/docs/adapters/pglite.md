@@ -31,20 +31,31 @@ PGlite 支持多种存储方式：
 
 ### 写入何时落盘
 
-使用 IndexedDB 时，`save()` 与事务返回时数据还没写进 IndexedDB：
+使用 IndexedDB 时，`save()` 与事务返回时，数据已经写进 IndexedDB。之后刷新或关掉页面不会丢失，另一个标签页调用 `inspectStorage()` 也能看到。每次写入因此要多等一次落盘，读取不受影响。
 
-- 一般的实体约 0.1 秒内写入（开发机实测）。
-- 关掉变更日志的实体（`log: false`）要等到这个库的下一次读写或断开连接。
-
-在那之前刷新或关掉页面，刚保存的内容会丢失；另一个标签页此时调用 `inspectStorage()` 也看不到它。
-
-需要确保写入时（例如保存后立刻跳转到别的页面），先等断开连接完成：
+写入 IndexedDB 失败时（例如配额用满），`save()` 或事务会抛出 `AiaoRxAdapterPGliteError`，`code` 是 `DURABILITY_LOST`，`cause` 是浏览器给出的原始错误：
 
 ```typescript
-await todo.save();
-await rx.disconnect('pglite'); // 断开时会把数据写完
-location.assign('/done');
+try {
+  await todo.save();
+} catch (error) {
+  if (error instanceof AiaoRxAdapterPGliteError && error.code === 'DURABILITY_LOST') {
+    // 已经提交，但还没写进 IndexedDB：提示用户清理空间，先不要关掉页面
+  }
+}
 ```
+
+这时事务已经提交，只是还没写进 IndexedDB，刷新后会丢失。不要再保存一次：腾出空间后，这个库的下一次读写或断开连接会把它补写进去。
+
+空间没有腾出来之前，这个库后面的读写都不会执行，抛出的 `AiaoRxAdapterPGliteError` 的 `code` 是 `STORAGE_NOT_WRITABLE`。这样失败的保存没有写进数据库，腾出空间后需要重做。
+
+如果更看重写入速度，可以接受丢失最后几次写入，就显式打开 `relaxedDurability`：
+
+```typescript
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'idb', relaxedDurability: true }));
+```
+
+打开之后写入在后台落盘，`save()`、事务与断开连接都不等它完成，落盘失败也不会报给调用方。
 
 ## 基础使用
 

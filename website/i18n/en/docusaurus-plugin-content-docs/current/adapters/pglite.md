@@ -31,20 +31,31 @@ PGlite supports several storage options:
 
 ### When writes reach storage
 
-With IndexedDB, the data is not in IndexedDB yet when `save()` or a transaction returns:
+With IndexedDB, the data is already in IndexedDB when `save()` or a transaction returns. Reloading or closing the page after that does not lose it, and `inspectStorage()` in another tab sees it. Every write therefore waits for one flush to storage; reads are not affected.
 
-- Most entities are written within about 0.1 seconds (measured on a development machine).
-- Entities with the change log turned off (`log: false`) are written at the next read or write on the same database, or when it disconnects.
-
-If the page is reloaded or closed before that, the last write is lost. A call to `inspectStorage()` from another tab does not see it yet either.
-
-When a write must be stored before you leave the page (for example, when you navigate away right after saving), wait for the disconnect to finish:
+If writing to IndexedDB fails (for example, when the quota is used up), `save()` or the transaction throws an `AiaoRxAdapterPGliteError` whose `code` is `DURABILITY_LOST` and whose `cause` is the original browser error:
 
 ```typescript
-await todo.save();
-await rx.disconnect('pglite'); // disconnecting finishes writing the data
-location.assign('/done');
+try {
+  await todo.save();
+} catch (error) {
+  if (error instanceof AiaoRxAdapterPGliteError && error.code === 'DURABILITY_LOST') {
+    // committed, but not in IndexedDB yet: ask the user to free up space and keep the page open
+  }
+}
 ```
+
+The transaction is committed at that point, but it is not in IndexedDB yet, so a reload loses it. Do not save again: once there is space, the next read or write on the same database, or disconnecting, writes it to IndexedDB.
+
+Until there is space, later reads and writes on this database do not run. They throw an `AiaoRxAdapterPGliteError` whose `code` is `STORAGE_NOT_WRITABLE`. A save that fails this way is not in the database, so repeat it after freeing up space.
+
+If write speed matters more and you can accept losing the last few writes, turn on `relaxedDurability` explicitly:
+
+```typescript
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'idb', relaxedDurability: true }));
+```
+
+Writes then reach storage in the background. `save()`, transactions, and disconnecting do not wait for that, and a failed write to storage is not reported to the caller.
 
 ## Basic usage
 
