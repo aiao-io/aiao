@@ -33,6 +33,7 @@ import {
   type RepositorySyncType,
   resolvePullIneligibility,
   type RuleGroup,
+  settleCommitted,
   type SyncFailure,
   type SyncOptions,
   TrustedWriteIntent
@@ -772,7 +773,7 @@ async function pullSingleRepository(
       // 注意：远端拉取（上面的 remoteAdapter.pullChanges）在事务之前就已完成，
       // 事务里只有本地写入，不会把网络往返圈进事务窗口。
       let roundApplied = 0;
-      await localAdapter.transaction(async executor => {
+      const transaction = localAdapter.transaction(async executor => {
         // 拉取期间实例可能换挂到了可写检出位：本事务落在那套表上就一行都不写，游标也不动（US-314 B1.4）
         assertSyncOnMainCheckout(executor.tableSet, 'pullRepository');
         // 仓库必须在事务体**内**经 executor 获取：事务外的 `changeRepo` / `repoSyncRepo`
@@ -848,8 +849,10 @@ async function pullSingleRepository(
           updatedAt: new Date()
         });
       });
-      persistedProgress = true;
-      totalApplied += roundApplied;
+      await settleCommitted(transaction, () => {
+        persistedProgress = true;
+        totalApplied += roundApplied;
+      });
     } while (hasMore && options.fetchAll);
   } catch (error) {
     // 跨多轮 fetchAll 时，前面几轮的事务已经真实提交；直接裸抛会让调用方

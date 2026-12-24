@@ -14,6 +14,7 @@ import {
 } from '@aiao/rx';
 import { AiaoRxBucketCleanupBlockedError } from './bucket-cleanup-blocked-error.js';
 import { blockingForeignKeysTo, findBlockingReferences, type CleanupCandidate } from './bucket-cleanup-references.js';
+import { commitAndRecord } from './committed-transaction.js';
 import { createEmptyActions, queryPendingLocalChanges } from './pull-conflict-utils.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from './scoped-sync.entity.js';
 import { assertSyncOnMainCheckout } from './sync-manager.utils.js';
@@ -34,16 +35,24 @@ export interface BucketScopeRemoval {
   readonly blocked: AiaoRxBucketCleanupBlockedError | undefined;
 }
 
+/**
+ * 在自己的事务里清掉一个分区作用域，见 {@link removeBucketScopeInTransaction}
+ *
+ * @param record - 提交之后收下结果；提交了、没写进持久存储时照样先交给它，再抛错
+ */
 export async function removeBucketScope(
   localAdapter: AiaoRxAdapterLocalBase,
   entities: readonly EntityType[],
   EntityType: EntityType,
   repoSync: AiaoRxSync,
   scope: BucketScope,
-  progress: AiaoRxSyncBucketProgress
+  progress: AiaoRxSyncBucketProgress,
+  record: (removal: BucketScopeRemoval) => void
 ): Promise<BucketScopeRemoval> {
-  return localAdapter.transaction(executor =>
-    removeBucketScopeInTransaction(executor, entities, EntityType, repoSync, scope, progress)
+  return commitAndRecord(
+    localAdapter,
+    executor => removeBucketScopeInTransaction(executor, entities, EntityType, repoSync, scope, progress),
+    record
   );
 }
 
