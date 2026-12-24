@@ -14,7 +14,7 @@ import { firstValueFrom } from 'rxjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AiaoRxAdapterPGlite } from '../../AiaoRxAdapterPGlite.js';
 import generate_entity_insert_sql from '../../entity/insert_sql.js';
-import generate_entity_inserts_sql, { generate_entity_upserts_sql } from '../../entity/inserts_sql.js';
+import generate_entity_inserts_sql from '../../entity/inserts_sql.js';
 import { getEntityObjectFromResult, type EncryptionContext } from '../../pglite.utils.js';
 import { PGliteClient } from '../../PGliteClient.js';
 import create_table_sql from '../../table/create_table_sql.js';
@@ -156,25 +156,6 @@ describe('加密列的默认值不以明文落库（PGlite）', () => {
     expect(second.decoded['secret']).toBe('explicit-secret');
     expect(isEnvelope(second.raw['stampedAt'])).toBe(true);
     expect(second.decoded['stampedAt']).toBeInstanceOf(Date);
-  });
-
-  it('批量 UPSERT（saveMany 的写法）缺省加密列同样只写信封', async () => {
-    const encryption = await createEncryption();
-    const id = crypto.randomUUID();
-    const sql = await generate_entity_upserts_sql(
-      metadata,
-      WorktreeTableSet.MAIN,
-      [bareRow(id)] as never[],
-      undefined,
-      encryption
-    );
-    await client.query(sql);
-
-    const { raw, decoded } = await readRow(encryption, id);
-    expect(isEnvelope(raw['secret'])).toBe(true);
-    expect(String(raw['secret'])).not.toContain(SECRET_DEFAULT);
-    expect(decoded['secret']).toBe(SECRET_DEFAULT);
-    expect(decoded['stampedAt']).toBeInstanceOf(Date);
   });
 });
 

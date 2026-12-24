@@ -31,8 +31,8 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 - 改一个字段只重验这个字段：三端都调用
   [`revalidateFormField`](../../../packages/rx-model/src/entity-form/form-validation.ts#L49)，其他字段的错误保留。
 - 单字段唯一冲突能说出属性名：
-  [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L26) 按
-  [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L347) 的 `field` 取显示名，三端共用。
+  [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L31) 按
+  [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368) 的 `field` 取显示名，三端共用。
 - 迟到的保存结果不进新会话：
   [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L125) 用会话计数作废旧结果。
 
@@ -164,7 +164,7 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 - [`#unsubscribeForm`](../../../packages/rx-model/src/entity-detail/headless.ts#L70)（headless.ts:70，AC 9、11、14）：表单事件一到就换会话、清保存错误
 - [`setData`](../../../packages/rx-model/src/entity-form/headless.ts#L179)（headless.ts:179，AC 12、14）：内容相同时直接返回，否则重置表单
 - [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L125)（headless.ts:125，AC 8、10、11）：重入保护与迟到结果作废
-- [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L26)（save-error.ts:26，AC 3、6～8）：只认单字段唯一冲突与 US-547 的两种拒绝，其余原文
+- [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L31)（save-error.ts:31，AC 3、6～8）：只认单字段唯一冲突与 US-547 的两种拒绝，其余原文
 - [`detail.uniqueFieldConflict`](../../../packages/rx-model/src/messages.ts#L9)（messages.ts:9，AC 3）：现有中文文案
 
 **Angular**
@@ -206,13 +206,14 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 **引擎与适配器**
 
 - [`AiaoRxCheckViolationError`](../../../packages/rx/src/AiaoRxError.ts#L323)（AiaoRxError.ts:323，AC 6）：约束名与物理列
-- [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L347)（AiaoRxError.ts:347，AC 3、4、6）：只有单个 `field`
-- [`AiaoRxExclusionViolationError`](../../../packages/rx/src/AiaoRxError.ts#L413)（AiaoRxError.ts:413，AC 6）：约束名与双方区间
+- [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368)（AiaoRxError.ts:368，AC 3、4、6）：`fields` 列出约束的全部字段，`field` 是第一个
+- [`AiaoRxExclusionViolationError`](../../../packages/rx/src/AiaoRxError.ts#L440)（AiaoRxError.ts:440，AC 6）：约束名与双方区间
 - [`save`](../../../packages/rx/src/entity/entity-manager.ts#L453)（entity-manager.ts:453，AC 3）：单条走仓储，带关联草稿走 `mutations`
-- [`#normalizeWriteError`](../../../packages/rx-adapter-sqlite-core/src/repository/SqliteRepository.ts#L133)（SqliteRepository.ts:133，AC 3、4、16）：只认单列
-- [`toStorageConstraintViolationError`](../../../packages/rx-adapter-sqlite-core/src/rx_adapter_mutations.ts#L154)（rx_adapter_mutations.ts:154，AC 3）：批量写入不归一唯一冲突
-- [`toUniqueViolationError`](../../../packages/rx-adapter-pglite/src/repository/unique-violation.ts#L45)（unique-violation.ts:45，AC 4、16）：只认 `unique` 属性的索引
-- [`toStorageConstraintViolationError`](../../../packages/rx-adapter-pglite/src/rx_adapter_mutations.ts#L147)（rx_adapter_mutations.ts:147，AC 3）：批量写入不归一唯一冲突
+- [`uniqueConstraintsOf`](../../../packages/rx/src/system/unique-violation.ts#L84)（unique-violation.ts:84，AC 3、4、6）：实体的唯一约束清单，不含主键与高级索引
+- [`toUniqueViolationError`](../../../packages/rx-adapter-sqlite-core/src/repository/unique-violation.ts#L48)（unique-violation.ts:48，AC 3、4、16）：SQLite 归一
+- [`toUniqueViolationError`](../../../packages/rx-adapter-pglite/src/repository/unique-violation.ts#L65)（unique-violation.ts:65，AC 4、16）：PGlite 归一
+- [`toWriteViolationError`](../../../packages/rx-adapter-sqlite-core/src/rx_adapter_mutations.ts#L154)（rx_adapter_mutations.ts:154，AC 3）：SQLite 批量写入，与仓储同一个函数
+- [`toWriteViolationError`](../../../packages/rx-adapter-pglite/src/rx_adapter_mutations.ts#L147)（rx_adapter_mutations.ts:147，AC 3）：PGlite 批量写入，与仓储同一个函数
 
 用户现场只证明具体症状，不替代 AC 验收。
 

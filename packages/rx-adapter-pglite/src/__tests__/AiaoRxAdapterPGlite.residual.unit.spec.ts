@@ -137,7 +137,7 @@ describe('AiaoRxAdapterPGlite residual unit edges', () => {
     expect(rows.rows[0]?.title).toBe(todo.title);
   });
 
-  it('saveMany upserts an entity that already exists', async () => {
+  it('saveMany updates an entity that is already saved', async () => {
     const ad = await setup();
     const todo = new Todo({ title: 'before-upsert', completed: false });
     await ad.saveMany([todo]);
@@ -153,21 +153,17 @@ describe('AiaoRxAdapterPGlite residual unit edges', () => {
     expect(rows.rows).toEqual([{ title: 'after-upsert', completed: true }]);
   });
 
-  it('saveMany resolves duplicate ids in one batch with the last entity', async () => {
+  it('saveMany rejects duplicate ids in one batch and writes nothing', async () => {
     const ad = await setup();
     const first = new Todo({ title: 'first-value', completed: false });
     const last = new Todo({ id: first.id, title: 'last-value', completed: true } as never);
 
-    await expect(ad.saveMany([first, last])).resolves.toEqual([first, last]);
+    await expect(ad.saveMany([first, last])).rejects.toThrow(/duplicate key value .*"todos_pkey"/);
 
-    const rows = await ad.query<{ title: string; completed: boolean }>(
-      'SELECT title, completed FROM "public"."todos" WHERE id = $1',
-      [first.id]
-    );
-    expect(rows.rows).toEqual([{ title: 'last-value', completed: true }]);
+    expect((await ad.query('SELECT id FROM "public"."todos" WHERE id = $1', [first.id])).rows).toHaveLength(0);
   });
 
-  it('saveMany preserves creation audit fields on conflict', async () => {
+  it('saveMany preserves creation audit fields on update', async () => {
     const ad = await setup();
     const todo = new Todo({ title: 'audit-before', completed: false });
     await ad.saveMany([todo]);
