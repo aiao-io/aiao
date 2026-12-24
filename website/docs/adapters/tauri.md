@@ -17,7 +17,7 @@
 ```toml
 # src-tauri/Cargo.toml
 [dependencies]
-aiao-rx-tauri = { git = "https://github.com/aiao-io/aiao", tag = "v0.0.29" }
+aiao-rx-tauri = { git = "https://github.com/aiao-io/aiao", tag = "v0.0.31" }
 ```
 
 限制说明与后续计划见 [`rust/README.md`](https://github.com/aiao-io/aiao/blob/main/packages/rx-adapter-tauri/rust/README.md)。

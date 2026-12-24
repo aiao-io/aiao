@@ -35,6 +35,8 @@ PGlite 支持多种存储方式：
 
 ### 写入何时落盘
 
+> 本节说的是 0.0.32 起的行为。0.0.31 及更早版本里，`save()` 与事务返回时数据还没写进 IndexedDB：一般约 0.1 秒内写入，关掉变更日志的实体（`log: false`）要等到这个库的下一次读写或断开连接。用这些版本时，离开页面前先等 `rx.disconnect('pglite')` 完成，否则可能丢掉刚保存的内容。
+
 使用 IndexedDB 时，`save()` 与事务返回时，数据已经写进 IndexedDB。之后刷新或关掉页面不会丢失，另一个标签页调用 `inspectStorage()` 也能看到。每次写入因此要多等一次落盘，读取不受影响。
 
 写入 IndexedDB 失败时（例如配额用满），`save()` 或事务会抛出 `AiaoRxAdapterPGliteError`，`code` 是 `DURABILITY_LOST`，`cause` 是浏览器给出的原始错误：
@@ -68,10 +70,8 @@ rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'idb', relaxedDu
 ## 基础使用
 
 ```typescript
-import { firstValueFrom } from 'rxjs';
 import { AiaoRx, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { PGlite } from '@electric-sql/pglite';
 
 const rx = new AiaoRx({
   dbName: 'myapp',
@@ -79,37 +79,44 @@ const rx = new AiaoRx({
   sync: { local: { adapter: 'pglite' }, type: SyncType.None }
 });
 
-rx.adapter('pglite', async db => {
-  const pg = await PGlite.create({ dataDir: `idb://rx-${db.dbName}` });
-  return new AiaoRxAdapterPGlite(db, pg);
-});
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
 await rx.connect('pglite');
 ```
 
-> `dataDir` 的前缀由你的应用决定，库既不读也不改它。**已有应用保持原来的值**（例如 `idb://rxdb-${db.dbName}`）——改了前缀，应用就指向一个空库。
+第二个参数是选项，不是 PGlite 实例：适配器按选项自己创建 PGlite。库名从 `db.config.dbName` 取，它是 `dbName` 加上 `@0_1` 后缀，所以名字不同的库存在不同的 IndexedDB 里。
+
+> `dataDir` 的前缀由你的应用决定，库既不读也不改它。**已有应用保持原来的值**（例如 `idb://rxdb-` 开头的）：改了 `dataDir`，应用就指向一个空库。
+>
+> 本页以前的示例写的是 `db.dbName`。这个属性不存在，取到的是 `undefined`，所以不管库叫什么，数据都存在 `idb://rx-undefined` 里。照那个示例上线的应用，要把 `dataDir` 写成 `'idb://rx-undefined'`，才能接着读到原来的数据。
 
 ### 内存模式
 
 ```typescript
-const pg = await PGlite.create(); // 不指定 dataDir
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
 ```
 
 ### OPFS 模式（实验性）
 
 ```typescript
-const pg = await PGlite.create({ dataDir: `opfs://rx-${db.dbName}` });
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `opfs-ahp://rx-${db.config.dbName}` }));
 ```
+
+前缀是 `opfs-ahp://`。PGlite 这时在适配器自带的 Worker 里运行，不用另写 Worker 文件。这种模式不支持[备份与恢复](./backup.md)，也不支持 `dropStorage()`。
 
 ## 配置
 
 ```typescript
-interface PGliteOptions {
-  dataDir?: string; // 'idb://xxx' | 'opfs://xxx' | 留空（内存）
-  debug?: boolean;
-  extensions?: any[];
+interface PGliteClientOptions extends PGliteOptions {
+  store?: 'memory' | 'idb'; // 没写 dataDir 时用它决定存在哪里，默认 IndexedDB，位置是 idb://<db.config.dbName>
+  dataDir?: string; // 'idb://xxx' | 'opfs-ahp://xxx' | 'memory://'，写了就不看 store
+  relaxedDurability?: boolean; // 见「写入何时落盘」
+  restoredDatabase?: PGliteRestoredDatabase; // 恢复到内存库时用，见「备份与恢复」
+  repositories?: Record<string, AdapterRepositoryConstructor<AiaoRxAdapterPGlite>>; // 自定义仓储
 }
 ```
+
+`PGliteOptions` 里的其他选项（如 `extensions`、`debug`）原样交给 PGlite。
 
 ## PostgreSQL 特性
 
@@ -304,36 +311,35 @@ await adapter.transaction(async (executor: TransactionExecutor) => {
 });
 ```
 
-### 4. 连接池
+### 4. 复用连接
 
-PGlite 在浏览器中运行，不需要传统的连接池，但可以复用实例：
+每个 AiaoRx 实例连接时各自打开一个 PGlite，不能共用在外面建好的 PGlite 实例。同一个页面里只建一个 AiaoRx 实例，各处共用它：
 
 ```typescript
-// 单例模式
-let pgliteInstance: PGlite;
+let ready: Promise<AiaoRx> | undefined;
 
-rx.adapter('pglite', async db => {
-  if (!pgliteInstance) {
-    pgliteInstance = await PGlite.create({
-      dataDir: `idb://rx-${db.dbName}`
-    });
-  }
-  return new AiaoRxAdapterPGlite(db, pgliteInstance);
-});
+async function openDatabase(): Promise<AiaoRx> {
+  const rx = new AiaoRx({
+    dbName: 'myapp',
+    entities: [Todo],
+    sync: { local: { adapter: 'pglite' }, type: SyncType.None }
+  });
+  rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
+  await rx.connect('pglite');
+  return rx;
+}
+
+// 第一次调用时连接，之后返回同一个实例
+export const getDatabase = () => (ready ??= openDatabase());
 ```
 
 ## 浏览器兼容性
 
-### IndexedDB 模式
+- **Chromium**：自动测试只在 Chromium 上跑，覆盖 IndexedDB 与内存模式。
+- **Safari、Firefox**：没有测过，能不能用、最低要哪个版本都没有核实。要支持它们，先在目标浏览器里跑一遍自己的应用。
+- **OPFS 模式**：自动测试用替身代替 Worker，没有覆盖真实的 OPFS 读写。
 
-| 浏览器  | 版本 | 支持 |
-| ------- | ---- | ---- |
-| Chrome  | 90+  | ✅   |
-| Edge    | 90+  | ✅   |
-| Safari  | 14+  | ✅   |
-| Firefox | 88+  | ✅   |
-
-### OPFS 模式（实验性）兼容性
+IndexedDB 模式需要 WebAssembly 与 IndexedDB；OPFS 模式还需要 Worker 与 OPFS 同步访问句柄。
 
 ## 对比 SQLite
 
@@ -350,7 +356,6 @@ rx.adapter('pglite', async db => {
 
 - ⚠️ 文件大小较大（~3-4MB）
 - ⚠️ 初始化时间稍长
-- ⚠️ 浏览器兼容性测试不如 SQLite 成熟
 
 ### 选择建议
 
@@ -371,14 +376,14 @@ rx.adapter('pglite', async db => {
 
 ### 数据库初始化失败
 
-确保正确等待 PGlite 初始化：
+PGlite 在 `connect()` 里创建，等它完成再读写：
 
 ```typescript
-// ✅ 正确：等待创建完成
-const pg = await PGlite.create({ dataDir: 'idb://mydb' });
+// ✅ 正确：等待连接完成
+await rx.connect('pglite');
 
 // ❌ 错误：没有等待
-const pg = PGlite.create({ dataDir: 'idb://mydb' });
+rx.connect('pglite');
 ```
 
 ### 存储空间不足
@@ -409,7 +414,7 @@ import { firstValueFrom } from 'rxjs';
 
 // 1. 保持 SQLite 旧库连接，读出全部数据
 const sqliteAiaoRx = /* 现有的 SQLite AiaoRx 实例 */;
-const todos = await firstValueFrom(Todo.find({}));
+const todos = await firstValueFrom(Todo.find({ where: { combinator: 'and', rules: [] } }));
 
 // 2. 创建 PGlite 实例（新 dbName，避免与旧库的底层存储互相覆盖）
 const pgliteAiaoRx = new AiaoRx({
@@ -421,12 +426,7 @@ const pgliteAiaoRx = new AiaoRx({
   }
 });
 
-pgliteAiaoRx.adapter('pglite', async db => {
-  const pg = await PGlite.create({
-    dataDir: `idb://rx-${db.dbName}`
-  });
-  return new AiaoRxAdapterPGlite(db, pg);
-});
+pgliteAiaoRx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
 await pgliteAiaoRx.connect('pglite');
 
@@ -446,7 +446,7 @@ await sqliteAiaoRx.disconnect('wa-sqlite');
 ```typescript
 import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { PGlite } from '@electric-sql/pglite';
+import { firstValueFrom } from 'rxjs';
 
 // 定义实体
 @Entity({
@@ -461,9 +461,17 @@ import { PGlite } from '@electric-sql/pglite';
       default: () => ({ priority: 0, category: 'default' })
     }
   ],
-  indexes: [{ properties: ['createdAt'] }, { properties: ['completed', 'createdAt'] }]
+  indexes: [
+    { name: 'idx_todo_created_at', properties: ['createdAt'] },
+    { name: 'idx_todo_completed_created_at', properties: ['completed', 'createdAt'] }
+  ]
 })
-export class Todo extends EntityBase {}
+export class Todo extends EntityBase {
+  title!: string;
+  completed!: boolean;
+  tags!: string[];
+  metadata!: { priority?: number; category?: string };
+}
 
 // 初始化数据库
 async function initDatabase() {
@@ -477,14 +485,7 @@ async function initDatabase() {
   });
 
   // 注册 PGlite 适配器
-  rx.adapter('pglite', async db => {
-    const pg = await PGlite.create({
-      dataDir: `idb://rx-${db.dbName}`,
-      debug: process.env.NODE_ENV === 'development'
-    });
-
-    return new AiaoRxAdapterPGlite(db, pg);
-  });
+  rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
   // 连接数据库
   await rx.connect('pglite');
@@ -503,25 +504,25 @@ async function main() {
   todo.metadata = { priority: 1, category: 'learning' };
   await todo.save();
 
-  // 查询包含特定标签的待办
+  // 按标题查询，最新的在前
   const todos = await firstValueFrom(
     Todo.find({
       where: {
         combinator: 'and',
-        rules: [{ field: 'tags', operator: '@>', value: ['database'] }]
+        rules: [{ field: 'title', operator: 'contains', value: 'PostgreSQL' }]
       },
       orderBy: [{ field: 'createdAt', sort: 'desc' }]
     })
   );
 
-  console.log('包含 database 标签的待办:', todos);
+  console.log('标题里有 PostgreSQL 的待办:', todos);
 
   // JSON 查询
   const highPriority = await firstValueFrom(
     Todo.find({
       where: {
         combinator: 'and',
-        rules: [{ field: 'metadata->priority', operator: '=', value: 1 }]
+        rules: [{ field: 'metadata', operator: 'contains', value: { priority: 1 } }]
       }
     })
   );

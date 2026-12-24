@@ -91,7 +91,6 @@ export async function createAiaoRx() {
 ```typescript
 import { Entity, EntityBase, PropertyType, AiaoRx, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { PGlite } from '@electric-sql/pglite';
 
 @Entity({
   name: 'Todo',
@@ -109,10 +108,7 @@ export async function createAiaoRx() {
     sync: { local: { adapter: 'pglite' }, type: SyncType.None }
   });
 
-  rx.adapter('pglite', async db => {
-    const pg = await PGlite.create({ dataDir: `idb://rx-${db.dbName}` });
-    return new AiaoRxAdapterPGlite(db, pg);
-  });
+  rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
   await rx.connect('pglite');
   return rx;
