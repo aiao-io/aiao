@@ -127,6 +127,9 @@ export * from './system/check-violation.js';
 // 区间排他违约的识别与归一化（PG 23P01 / SQLite 排他触发器消息 → AiaoRxExclusionViolationError），
 // 以及写入路径统一调用的 toStorageConstraintViolationError（CHECK 与排他各归各的错误类）。
 export * from './system/exclusion-violation.js';
+// 实体的唯一约束清单，以及据此把数据库的唯一冲突归一成 AiaoRxUniqueViolationError：
+// 物理索引名的拼法各后端不同，由适配器提供比对（US-105）。
+export * from './system/unique-violation.js';
 // 声明了区间排他的实体在批量写入与切换重放里的执行顺序（删除 → 更新 → 插入，AC#14）。
 export * from './system/exclusion-write-order.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，

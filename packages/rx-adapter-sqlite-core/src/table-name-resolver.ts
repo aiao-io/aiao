@@ -142,6 +142,24 @@ export const getTableColumnIndexName = (
 ): string => `idx_${get_table_name_by_metadata(metadata, tableSet)}_${property.name}`;
 
 /**
+ * 实体声明的普通索引（含组合索引）名：`idx_<物理表名>_<索引名>`。
+ *
+ * @param metadata - 实体元数据
+ * @param indexName - 声明时的索引名
+ * @param tableSet - 表集
+ * @returns 物理索引名
+ *
+ * @remarks
+ * SQLite 的索引名是**库级全局**的，不含 namespace 时跨 namespace 的同名实体会撞在一起、
+ * 第二张表直接建不出来，所以与表名同口径带上 `namespace$`（SQLC-021）。
+ */
+export const get_entity_index_name = (
+  metadata: EntityMetadata,
+  indexName: string,
+  tableSet: WorktreeTableSet
+): string => `idx_${get_table_name_by_metadata(metadata, tableSet)}_${indexName}`;
+
+/**
  * 库级约束对象（条件唯一索引、区间排他约束）在给定表集里的对象名。
  *
  * @param constraintName - 核心给出的确定性约束名（`storageConstraintName`）

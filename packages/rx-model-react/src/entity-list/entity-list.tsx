@@ -110,6 +110,15 @@ export type { EntityInstance, FilterQuery } from '@aiao/rx-model';
 
 const EMPTY_FILTER: FilterQuery = { combinator: 'and', rules: [] };
 
+/**
+ * `alreadyLinkedIds` 的缺省值。
+ *
+ * @remarks
+ * 必须是同一个引用：写成参数默认值里的 `new Set()` 每次渲染都换一个，依赖它的表格行随之重算，
+ * 重排落库期间的一次状态变化就会把表格重设回旧顺序。
+ */
+const NO_LINKED_IDS = new Set<string>();
+
 /** 列头排序方向（normal = 默认排序：手动排序实体按手动顺序，其余 id desc）。 */
 type ListSortOrder = 'asc' | 'desc' | 'normal';
 
@@ -317,7 +326,7 @@ export function EntityList({
   relationKind,
   parentEntity,
   mode = 'default',
-  alreadyLinkedIds = new Set(),
+  alreadyLinkedIds = NO_LINKED_IDS,
   onViewEntity,
   onSelectionConfirmed,
   onSelectionCancelled,

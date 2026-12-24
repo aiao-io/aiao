@@ -377,6 +377,43 @@ describe('EntityList（真实组件）', () => {
     });
   });
 
+  it('重做的结果先被另一个查询读到时，列表仍更新到新值', async () => {
+    await seedTodo('undo-me');
+    const { container } = await renderList();
+    await waitFor(() => {
+      expect(tableOf().records).toHaveLength(1);
+    });
+    const button = (label: string) => container.querySelector(`[aria-label^="${label}"]`) as HTMLButtonElement;
+    act(() => {
+      tableOf().emit('change_cell_value', { col: 2, row: 1, changedValue: 'changed' });
+    });
+    await waitFor(() => {
+      expect(button('撤销 (Ctrl+Z)').disabled).toBe(false);
+    });
+    fireEvent.click(button('撤销 (Ctrl+Z)'));
+    await waitFor(() => {
+      expect(tableOf().records.map(r => r['title'])).toContain('undo-me');
+      expect(button('重做 (Ctrl+Shift+Z)').disabled).toBe(false);
+    });
+
+    // 重做的行一写完就让另一个查询读到它：回填原地改了共享实例，描述这次重做的事件还排在分片队列里
+    const switchBranch = adapter.switchBranch.bind(adapter);
+    let backfilled: unknown[] = [];
+    vi.spyOn(adapter, 'switchBranch').mockImplementationOnce(async options => {
+      await switchBranch(options);
+      const rows = await adapter
+        .getRepository(Todo as unknown as EntityType)
+        .find({ where: { combinator: 'and', rules: [] } } as never);
+      backfilled = rows.map(row => (row as unknown as Todo).title);
+    });
+    fireEvent.click(button('重做 (Ctrl+Shift+Z)'));
+
+    await waitFor(() => {
+      expect(backfilled).toEqual(['changed']);
+      expect(tableOf().records.map(r => r['title'])).toContain('changed');
+    });
+  });
+
   it('撤销 / 重做栈被子分支分叉点拦住：按钮停用并说明原因（US-315）', async () => {
     const versionManager = (rx as unknown as { versionManager: { history(): HistoryScopeAPI } }).versionManager;
     const inherited = { reason: 'inherited_by_branch' as const, branchIds: ['feature'] };
@@ -2356,6 +2393,32 @@ describe('EntityList（真实组件）', () => {
         expect(tableTitles()).toEqual(['丙', '甲', '乙']);
         expect(dragEnabled()).toBe(true);
       });
+    });
+
+    it('重排落库期间表格保持拖放后的顺序：不重设记录，由活查询刷新', async () => {
+      await renderActiveTasks();
+      const repo = taskRepo();
+      const original = repo.reorder.bind(repo);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>(resolve => (release = resolve));
+      vi.spyOn(repo, 'reorder').mockImplementationOnce((...args: Parameters<typeof original>) =>
+        gate.then(() => original(...args))
+      );
+      const setRecordsCalls = tableOf().setRecordsCalls;
+
+      act(() => tableOf().dragRow(3, 1));
+      await waitFor(() => {
+        expect(dragEnabled()).toBe(false);
+      });
+      expect(tableTitles()).toEqual(['丙', '甲', '乙']);
+      expect(tableOf().setRecordsCalls).toBe(setRecordsCalls);
+
+      act(() => release());
+      await waitFor(() => {
+        expect(dragEnabled()).toBe(true);
+      });
+      expect(tableTitles()).toEqual(['丙', '甲', '乙']);
+      expect(await dbTaskTitles()).toEqual(['丙', '甲', '乙']);
     });
 
     it('AC#7 update: system 的可排序实体整表不开手柄，强制拖放零写入、sortOrder 不变', async () => {

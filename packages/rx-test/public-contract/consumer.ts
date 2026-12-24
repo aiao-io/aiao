@@ -172,6 +172,16 @@ import {
   type TreeUniqueSuiteDatabaseOptions,
   type TreeUniqueSuiteFactory
 } from '@aiao/rx-test/tree-unique';
+import {
+  runUniqueViolationSuite,
+  UniqueViolationAdvanced,
+  uniqueViolationFixtures,
+  UniqueViolationItem,
+  UniqueViolationSlot,
+  type UniqueViolationSuiteDatabase,
+  type UniqueViolationSuiteDatabaseOptions,
+  type UniqueViolationSuiteFactory
+} from '@aiao/rx-test/unique-violation';
 
 const todo = new Todo();
 const product = new Product();
@@ -201,6 +211,9 @@ declare const shopUserFindOptions: UserStaticTypes['findOptions'];
 declare const treeUniqueFactory: TreeUniqueSuiteFactory;
 declare const treeUniqueDatabaseOptions: TreeUniqueSuiteDatabaseOptions;
 declare const treeUniqueDatabase: TreeUniqueSuiteDatabase;
+declare const uniqueViolationFactory: UniqueViolationSuiteFactory;
+declare const uniqueViolationDatabaseOptions: UniqueViolationSuiteDatabaseOptions;
+declare const uniqueViolationDatabase: UniqueViolationSuiteDatabase;
 const treeUniqueOptions: TreeSiblingUniqueSuiteOptions = { factory: treeUniqueFactory };
 
 // sortable 的四个类型导出同样要被真实消费，理由同上。
@@ -380,5 +393,14 @@ void [
   new SortableTodo().completed,
   manualOrderOptions,
   manualOrderDatabaseOptions.dbName,
-  manualOrderDatabase.dispose
+  manualOrderDatabase.dispose,
+  // unique-violation
+  runUniqueViolationSuite,
+  new UniqueViolationSlot().label,
+  new UniqueViolationItem().label,
+  new UniqueViolationAdvanced().code,
+  uniqueViolationFixtures,
+  uniqueViolationFactory.name,
+  uniqueViolationDatabaseOptions.dbName,
+  uniqueViolationDatabase.dispose
 ];

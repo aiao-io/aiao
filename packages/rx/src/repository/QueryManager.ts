@@ -388,6 +388,9 @@ export class QueryManager<T extends EntityType> {
     // 否则 `QueryTask.#next` 把「值变了」判成「结果没变」，活查询订阅者永远停在旧值上。
     //
     // 本地 UPDATE 走到这里时缓存实体早已是新值（用户经 Proxy 改的），diff 为空、不会多发一次。
+    //
+    // 事件晚于另一个查询的回填时，这里同样比不出差异；那种情况各查询是否还欠一次推送不一样，
+    // 由 `QueryTask` 按自己上次推送的时刻判断。
     const contentChanged = cached ? hasVisibleChange(cached, entityData) : false;
     const entity = this.rx.entityManager.createEntityRef(entityType, entityData, { modified: false, local: true });
     if (contentChanged) getEntityStatus(entity).markContentChanged();

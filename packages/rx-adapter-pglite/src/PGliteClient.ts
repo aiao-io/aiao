@@ -29,6 +29,7 @@ import {
 } from './pglite-server-extensions.js';
 import { PGliteChangeEvent, PGliteChangeType, PGliteClientOptions } from './pglite.interface.js';
 import { AiaoRxAdapterPGliteError } from './pglite.utils.js';
+import { durabilityLost, storageNotWritable } from './transaction/durability.js';
 
 interface PGliteRuntime {
   waitReady: Promise<void>;
@@ -44,6 +45,9 @@ interface PGliteRuntime {
   live: LiveNamespace;
 }
 
+/** 在本线程里跑的运行时：Worker 代理没有协议级入口。 */
+type InThreadPGliteRuntime = PGliteRuntime & Pick<PGlite, 'execProtocol' | 'isInTransaction'>;
+
 type ResolvedPGliteClientOptions = Omit<PGliteClientOptions, 'store' | 'restoredDatabase'> & {
   dataDir?: string;
   relaxedDurability: boolean;
@@ -51,6 +55,22 @@ type ResolvedPGliteClientOptions = Omit<PGliteClientOptions, 'store' | 'restored
 };
 
 type PGliteClientState = 'idle' | 'initializing' | 'ready' | 'closing' | 'closed';
+
+/**
+ * 已经交给文件系统的 WAL 位置。提交过持久写入的事务会推进它，只读事务不会。
+ *
+ * 只动临时表或 UNLOGGED 表的事务、`synchronous_commit = off` 的事务也不推进它；适配器自己不发这几种。
+ *
+ * @param runtime - 调用方已经独占查询锁的运行时；走协议级入口，这条语句自己不触发落盘
+ * @returns `pg_lsn` 的文本
+ */
+const readWalPosition = async (runtime: InThreadPGliteRuntime): Promise<string | null | undefined> => {
+  const { messages } = await runtime.execProtocol(
+    protocol.serialize.query('SELECT pg_catalog.pg_current_wal_flush_lsn()'),
+    { syncToFs: false }
+  );
+  return messages.find(message => message instanceof protocol.messages.DataRowMessage)?.fields[0];
+};
 
 const storageClients = new Map<string, Set<PGliteClient>>();
 const runtimeWorkers = new WeakMap<PGliteRuntime, Worker>();
@@ -303,6 +323,15 @@ export interface IPGliteClient {
    */
   runExclusive?<T>(fn: () => Promise<T>): Promise<T>;
 
+  /**
+   * 等已经提交的写入落盘；返回之后刷新页面不丢它们。
+   *
+   * @remarks
+   * 可选：只有提交与落盘分成两步的客户端才需要，见 {@link PGliteClient.flushCommits}。
+   * 适配器在每个事务提交之后调用。
+   */
+  flushCommits?(): Promise<void>;
+
   /** 当前 realm 中是否有其他客户端持有同一份持久化存储。 */
   hasStoragePeer?(): boolean;
 
@@ -379,6 +408,7 @@ export function asPGliteChangeEventSource(client: IPGliteClient): PGliteChangeEv
  * - 统一的 query/exec/transaction API（对齐 {@link IPGliteClient}）
  * - 系统表（rx_change/rx_branch/rx_migration）NOTIFY 监听 + 批量分发
  *   （16ms trailing 防抖，另有 max-wait 与容量上限兜底，见 {@link PGliteNotificationBatcher}）
+ * - IndexedDB 存储上等提交落盘（{@link PGliteClient.flushCommits}）
  * - 安全的 disconnect（先 `syncToFs` 再 `close`，避免 IDBFS 关闭后回调抛错）
  * - LiveQuery 支持（依赖 init 阶段注入的 `live` extension）
  *
@@ -409,6 +439,12 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
   #storageLock?: AiaoRxBackupHeldLock;
   /** IndexedDB 存储打开时的视图：本次打开的世代号，以及当时是否只有本连接。 */
   #storageView?: { readonly generation: number; readonly alone: boolean };
+  /** 提交之后要不要等落盘：只有 IndexedDB 存储要，且没有显式打开 `relaxedDurability`。 */
+  #flushesCommits = false;
+  /** 已经确认写进 IndexedDB 的 WAL 位置。 */
+  #durableWalPosition?: string | null;
+  /** 有提交没写进 IndexedDB：补写成功之前不再开新事务。 */
+  #commitsUnwritten = false;
   #state: PGliteClientState = 'idle';
   #lifecycleQueue = Promise.resolve();
   #lifecycleVersion = 0;
@@ -469,12 +505,49 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
     return this.#getRuntime().describeQuery(query, options);
   }
 
+  /**
+   * 开一笔事务。
+   *
+   * @remarks
+   * 有提交没写进 IndexedDB 时先补写，写不进去就不开事务。PGlite 自己在 `BEGIN` 之后落盘，那一次失败会把
+   * 事务留在打开的状态、只抛浏览器的原始错误，调用方分不清这次写入算不算数。
+   *
+   * @throws {@link AiaoRxAdapterPGliteError} `STORAGE_NOT_WRITABLE`：补写失败，`callback` 没有执行
+   */
   async transaction<T>(callback: (tx: Transaction) => Promise<T>): Promise<T> {
+    if (this.#commitsUnwritten) await this.#writeCommits(storageNotWritable);
     return this.#getRuntime().transaction(callback);
   }
 
   async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
     return this.#getRuntime().runExclusive(fn);
+  }
+
+  /**
+   * 等已经提交的写入写进 IndexedDB。
+   *
+   * @remarks
+   * PGlite 0.5.12 的 `transaction()` 执行 `COMMIT` 时跳过落盘，要等下一条普通语句才写，页面在那之前刷新会丢掉这次提交。
+   * 它的 `syncToFs()` 又不能直接等：已有一次落盘在排队时它提前返回。PGlite 自己发起的落盘全部在查询锁里等完，
+   * 所以这里也先拿到查询锁——此时没有落盘在排队，`syncToFs()` 从头写一遍，写的内容包含拿锁之前的全部提交；
+   * 写的过程中也没有别的语句能改动数据目录。
+   *
+   * WAL 位置没有推进就没有新的提交，直接返回：只读事务不多等。轮到自己时别的事务可能还开着，
+   * 已经中止的事务里什么语句都执行不了，读不了位置，那就照写。
+   *
+   * 内存库、OPFS 与 `relaxedDurability: true` 不等。
+   *
+   * @throws {@link AiaoRxAdapterPGliteError} `DURABILITY_LOST`：没写进去（例如配额用满）。提交仍在本连接的内存里，
+   *   下一次 {@link transaction} 或 `disconnect()` 会先补写
+   */
+  async flushCommits(): Promise<void> {
+    if (!this.#flushesCommits) return;
+    await this.#writeCommits(error =>
+      durabilityLost(
+        'PGlite committed the transaction but could not write it to IndexedDB; it will be lost on reload unless a later flush succeeds',
+        error
+      )
+    );
   }
 
   /** 判断当前是否有其他存活客户端持有同一份持久化存储。 */
@@ -591,7 +664,10 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
     this.#dbName = dbName;
     this.#isDisconnecting = false;
     try {
-      const dataDir = resolvePGliteInitOptions(dbName, options).dataDir;
+      const { dataDir, relaxedDurability } = resolvePGliteInitOptions(dbName, options);
+      this.#flushesCommits = (dataDir?.startsWith('idb://') ?? false) && !relaxedDurability;
+      this.#durableWalPosition = undefined;
+      this.#commitsUnwritten = false;
       this.#storageLock = await acquireStorageLock(dataDir);
       this.#storageView = await openStorageView(dataDir);
       const runtime = await createPGliteRuntime(dbName, options, this.#serverExtensions);
@@ -619,6 +695,25 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
       await this.#releaseRuntime(false, false).catch(() => undefined);
       throw error;
     }
+  }
+
+  async #writeCommits(failure: (error: unknown) => AiaoRxAdapterPGliteError): Promise<void> {
+    const runtime = this.#getRuntime() as InThreadPGliteRuntime;
+    try {
+      await runtime.runExclusive(() => this.#flushWal(runtime));
+      this.#commitsUnwritten = false;
+    } catch (error) {
+      this.#commitsUnwritten = true;
+      throw failure(error);
+    }
+  }
+
+  /** 在查询锁里调用：WAL 有新的提交就落盘一次。 */
+  async #flushWal(runtime: InThreadPGliteRuntime): Promise<void> {
+    const position = runtime.isInTransaction() ? undefined : await readWalPosition(runtime);
+    if (position !== undefined && position === this.#durableWalPosition) return;
+    await runtime.syncToFs();
+    this.#durableWalPosition = position;
   }
 
   #enqueueLifecycle(operation: () => Promise<void>): Promise<void> {
@@ -687,8 +782,7 @@ export class PGliteClient extends EventDispatcher<PGliteClientEvents> implements
     }
 
     if (durabilityFailed) {
-      const cause = durabilityError instanceof Error ? durabilityError : new Error(String(durabilityError));
-      throw new AiaoRxAdapterPGliteError('PGlite durability flush failed before close', 'DURABILITY_LOST', cause);
+      throw durabilityLost('PGlite durability flush failed before close', durabilityError);
     }
     if (closeFailed) throw closeError;
   }

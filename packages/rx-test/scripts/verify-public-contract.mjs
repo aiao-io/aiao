@@ -30,7 +30,8 @@ const SPECIFIERS = {
   './shop': '@aiao/rx-test/shop',
   './sortable': '@aiao/rx-test/sortable',
   './transaction': '@aiao/rx-test/transaction',
-  './tree-unique': '@aiao/rx-test/tree-unique'
+  './tree-unique': '@aiao/rx-test/tree-unique',
+  './unique-violation': '@aiao/rx-test/unique-violation'
 };
 
 const kindOf = value => (Array.isArray(value) ? 'array' : typeof value);

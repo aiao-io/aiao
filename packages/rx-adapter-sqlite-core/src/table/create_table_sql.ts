@@ -24,6 +24,7 @@ import {
   transformValueJsToSqlite
 } from '../sqlite-core.utils.js';
 import {
+  get_entity_index_name,
   get_storage_object_name,
   get_table_name_by_metadata,
   getTableColumnIndexName
@@ -283,9 +284,7 @@ const create_table_column_sql = (
     metadata.indexMap.forEach(index => {
       // 带 where 的条件唯一索引是存储约束，走下方确定性命名的 uq_ 分支，不进 idx_
       if (isConditionalUniqueIndex(index) || isAdvancedIndex(metadata, index)) return;
-      // SQLite 的索引名是**库级全局**的，不含 namespace 时跨 namespace 的同名实体
-      // 会撞在一起、第二张表直接建不出来。与表名同口径带上 `namespace$`（SQLC-021）
-      const indexName = `idx_${get_table_name_by_metadata(metadata, tableSet)}_${index.name}`;
+      const indexName = get_entity_index_name(metadata, index.name, tableSet);
       const columns =
         index.properties
           ?.map(prop => {

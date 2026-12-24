@@ -11,8 +11,8 @@
  * 与 where 表达式——SQLite 的索引名是库级的，跨 namespace 的同名表必须分得开。约束类索引只走
  * 漂移检查（`checkEntityConstraints`），`reconcileEntityIndexes` 补建时跳过。
  *
- * 违约不新增错误类：与既有唯一冲突同一口径（`isUniqueConstraintViolation`，
- * PG `23505` / SQLite `UNIQUE constraint failed`）。
+ * 违约不新增错误类：与既有唯一冲突同一口径，实体写入时归一成 `AiaoRxUniqueViolationError`
+ * （见 `system/unique-violation.ts`），直连 SQL 仍是原生的 PG `23505` / SQLite `UNIQUE constraint failed`。
  */
 
 import { AiaoRxError } from '../AiaoRxError.js';

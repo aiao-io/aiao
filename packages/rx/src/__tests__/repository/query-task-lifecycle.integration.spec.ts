@@ -4,7 +4,11 @@ import { getFingerprintByEntities, getFingerprintPrimitive } from '../../reposit
 import type { QueryOptions } from '../../repository/QueryManager.interface.js';
 import { type MergeQueryTaskUpdateFn, type QueryManager } from '../../repository/QueryManager.js';
 import { Repository } from '../../repository/Repository.js';
-import { EntityLocalUpdatedEvent, type AiaoRxEntityLocalUpdatedEventData } from '../../rx-events.js';
+import {
+  EntityLocalCreatedEvent,
+  EntityLocalUpdatedEvent,
+  type AiaoRxEntityLocalUpdatedEventData
+} from '../../rx-events.js';
 import { createTestDB } from '../fixtures/test-db-setup.js';
 import { Post, User } from '../fixtures/test-entities.js';
 
@@ -288,6 +292,148 @@ describe('查询失效口径（RXD-052）', () => {
       expect(post.title).toBe('new');
       expect(post.updatedAt?.getTime()).toBe(updatedAt.getTime());
       subscription.unsubscribe();
+    } finally {
+      repository.destroy();
+      await rx.disconnectAll();
+      await cleanup();
+    }
+  });
+
+  it('查询回填先于事件改了共享实例时，活查询仍必须收到新值', async () => {
+    const { rx, cleanup } = await createTestDB({ entities: [User, Post] });
+    const repository = new LifecycleRepository(rx, Post);
+    const updatedAt = new Date('2024-01-01T00:00:00Z');
+    const row = {
+      id: '00000000-0000-0000-0000-0000000000a2' as const,
+      title: 'old',
+      content: '',
+      published: true,
+      createdAt: updatedAt,
+      updatedAt
+    };
+
+    try {
+      const post = rx.entityManager.createEntityRef(Post, { ...row })!;
+      const task = repository.taskManager.createTask<PostResult>({
+        options: publishedFindAllOptions,
+        runner: () => of([post]),
+        getFingerprint: getFingerprintByEntities
+      });
+      const seen: string[][] = [];
+      const subscription = task.result$.subscribe(result => seen.push(result.map(item => item.title)));
+      expect(seen).toEqual([['old']]);
+
+      // 事件还排在分片队列里，另一个查询已经读到新行，按 id 命中缓存、原地写回同一个实例
+      rx.entityManager.notifyExternalUpdate(Post, row.id, { title: 'new' });
+      rx.entityManager.createEntityRef(Post, { ...row, title: 'new' });
+      expect(post.title).toBe('new');
+      expect(seen).toEqual([['old']]);
+
+      await vi.waitFor(() => expect(seen).toEqual([['old'], ['new']]));
+
+      // 回填之后没有事件描述这次改动（SQL 派生列就是这样）：重查不得把自己的回填当成变化再推一次
+      rx.entityManager.createEntityRef(Post, { ...row, title: 'new', content: 'derived' });
+      task.refresh();
+      expect(post.content).toBe('derived');
+      expect(seen).toEqual([['old'], ['new']]);
+      subscription.unsubscribe();
+    } finally {
+      repository.destroy();
+      await rx.disconnectAll();
+      await cleanup();
+    }
+  });
+
+  it('推送之后值没有再变时，迟到的事件不得再推一次', async () => {
+    const { rx, cleanup } = await createTestDB({ entities: [User, Post] });
+    const repository = new LifecycleRepository(rx, Post);
+    const updatedAt = new Date('2024-01-01T00:00:00Z');
+    const id = '00000000-0000-0000-0000-0000000000a3' as const;
+    const saved = { id, title: 'old', published: true, createdAt: updatedAt, updatedAt };
+    const row = { ...saved, content: null as unknown as string };
+
+    try {
+      const post = rx.entityManager.createEntityRef(Post, { ...saved })!;
+      // 写入回执把没赋值的列补成 null：发生在查询推送之前，订阅者第一次拿到的就是补全后的值
+      rx.entityManager.createEntityRef(Post, { ...row });
+      const task = repository.taskManager.createTask<PostResult>({
+        options: publishedFindAllOptions,
+        runner: () => of([post]),
+        getFingerprint: getFingerprintByEntities
+      });
+      const seen: (string | null)[][] = [];
+      const subscription = task.result$.subscribe(result =>
+        seen.push(result.flatMap(item => [item.title, item.content]))
+      );
+      expect(seen).toEqual([['old', null]]);
+
+      const serialize = vi.spyOn(rx.entityManager, 'createEntityRef');
+      rx.dispatchEvent(
+        new EntityLocalCreatedEvent([
+          {
+            type: 'INSERT',
+            namespace: 'public',
+            entity: 'Post',
+            id,
+            recordAt: updatedAt,
+            patch: row as unknown as InstanceType<typeof Post>,
+            inversePatch: null
+          }
+        ])
+      );
+      // 迟到的 CREATE 已经合并进这个查询，只是没有新内容可推
+      await vi.waitFor(() => expect(serialize).toHaveBeenCalled());
+      expect(seen).toEqual([['old', null]]);
+
+      rx.entityManager.notifyExternalUpdate(Post, id, { title: 'new' });
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual(['new', null]));
+      expect(seen).toEqual([
+        ['old', null],
+        ['new', null]
+      ]);
+      subscription.unsubscribe();
+    } finally {
+      repository.destroy();
+      await rx.disconnectAll();
+      await cleanup();
+    }
+  });
+
+  it('只补推停在旧值上的查询：回填之后才推送过的那个不重复收到', async () => {
+    const { rx, cleanup } = await createTestDB({ entities: [User, Post] });
+    const repository = new LifecycleRepository(rx, Post);
+    const updatedAt = new Date('2024-01-01T00:00:00Z');
+    const id = '00000000-0000-0000-0000-0000000000a4' as const;
+    const row = { id, title: 'old', content: '', published: true, createdAt: updatedAt, updatedAt };
+
+    try {
+      const post = rx.entityManager.createEntityRef(Post, { ...row })!;
+      const watch = (options: QueryOptions<typeof Post>) => {
+        const seen: string[][] = [];
+        const task = repository.taskManager.createTask<PostResult>({
+          options,
+          runner: () => of([post]),
+          getFingerprint: getFingerprintByEntities
+        });
+        return { seen, subscription: task.result$.subscribe(result => seen.push(result.map(item => item.title))) };
+      };
+
+      const early = watch(publishedFindAllOptions);
+      rx.entityManager.createEntityRef(Post, { ...row, title: 'new' });
+      const late = watch({ type: 'findAll', options: { where: { combinator: 'and', rules: [] } } });
+      expect(early.seen).toEqual([['old']]);
+      expect(late.seen).toEqual([['new']]);
+
+      rx.entityManager.notifyExternalUpdate(Post, id, { title: 'new' });
+
+      await vi.waitFor(() => expect(early.seen).toEqual([['old'], ['new']]));
+      // 再来一次真实改动，两边各收到一次：前一个事件没有给后者留下多余的推送
+      rx.entityManager.notifyExternalUpdate(Post, id, { title: 'newer' });
+      await vi.waitFor(() => expect(late.seen.at(-1)).toEqual(['newer']));
+      expect(early.seen).toEqual([['old'], ['new'], ['newer']]);
+      expect(late.seen).toEqual([['new'], ['newer']]);
+      early.subscription.unsubscribe();
+      late.subscription.unsubscribe();
     } finally {
       repository.destroy();
       await rx.disconnectAll();

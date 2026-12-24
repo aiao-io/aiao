@@ -557,7 +557,7 @@ export interface EntityIndexMetadataOptions extends IEntityObject {
    * {@link CheckRuleGroup}）；只对 `unique: true` 有意义，单独出现在元数据期报错。
    * 索引名由 `uq_` + 表名 + `name` + 规范化定义哈希确定性生成（`name` 限 `[a-z][a-z0-9_]*`），
    * 已有表上缺失或多余时 `init()` 抛 `AiaoRxConstraintDriftError`，不自动补建。
-   * 违约与普通唯一冲突同一口径（PG `23505` / SQLite `UNIQUE constraint failed`）。
+   * 违约与普通唯一冲突同一口径：实体写入时归一成 `AiaoRxUniqueViolationError`。
    *
    * @example
    * ```typescript

@@ -22,7 +22,12 @@ const preconditionReason = (error: unknown, i18n: ModelI18n | undefined): string
   return undefined;
 };
 
-/** 用表单显示名解释当前实体的唯一字段冲突与写入前置条件的拒绝，其余写入错误保留原文。 */
+/**
+ * 用表单显示名解释当前实体的唯一字段冲突与写入前置条件的拒绝，其余写入错误保留原文。
+ *
+ * @remarks
+ * 联合唯一也保留原文：重复的是几个字段的组合，单说其中一个「已存在」是错的。
+ */
 export function formatEntitySaveError(
   error: unknown,
   metadata: Pick<EntityMetadata, 'namespace' | 'name'> | undefined,
@@ -32,6 +37,7 @@ export function formatEntitySaveError(
   let reason = preconditionReason(error, i18n) ?? (error instanceof Error ? error.message : String(error));
   if (
     error instanceof AiaoRxUniqueViolationError &&
+    error.fields.length === 1 &&
     error.entity === metadata?.name &&
     error.namespace === metadata.namespace
   ) {

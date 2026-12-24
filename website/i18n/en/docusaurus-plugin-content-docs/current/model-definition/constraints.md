@@ -86,7 +86,9 @@ export class ItemRevision extends EntityBase {}
 ```
 
 - `where` uses the same rule syntax and the same operator set as CHECK. It can only be paired with `unique: true`; a plain index with `where` fails at declaration time.
-- A violation is the same error as an ordinary unique conflict (PG `23505` / SQLite `UNIQUE constraint failed`); there is no separate error class.
+- A violation is the same error as an ordinary unique conflict: `AiaoRxUniqueViolationError`, which carries the namespace, the entity name and every field of the constraint in `fields` (a foreign key appears as `${relationName}Id`).
+- A duplicate primary key (including one that also hits a unique index containing the primary key), or a violation of a unique index declared with an expression, a generated column, `method` or `dialects`, still throws the raw database error (PG `23505` / SQLite `UNIQUE constraint failed`). So does running SQL directly.
+- When one write violates several constraints at once, the database reports only one, and the two backends pick differently. For example, inserting the same record twice reports the primary key on PG and the unique field on SQLite.
 
 ## Range exclusion
 
