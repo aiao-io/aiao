@@ -1022,7 +1022,7 @@ describe('一对一关联的外键在清单里没有标唯一，由 Admin 的检
     });
   });
 
-  it('升级之前生成、还是当前的预览存着「通过」：不作数，合并之前重算', async () => {
+  it('升级之前生成、还是当前的预览存着「通过」：不作数，合并之前重算；重新生成的预览写明原因', async () => {
     const { at, preview } = await twins();
     const meta = at.state().candidateMeta;
     meta[key(preview.candidateId)] = { ...meta[key(preview.candidateId)], checks: [] };
@@ -1030,6 +1030,13 @@ describe('一对一关联的外键在清单里没有标唯一，由 Admin 的检
       code: 'blocked',
       details: { extension: [{ reason: 'ext:checks', details: { count: 1, checks: [found] } }] }
     });
+    // 重新生成一次预览就写明是哪条记录，不会停在旧的「通过」上
+    await at.run(
+      owner,
+      command('candidate', { prId: 'pr-a', expectedRevision: at.pullMeta()!.revision, resolutions: [] })
+    );
+    const again = await at.previewOf();
+    expect(at.state().candidateMeta[key(again.candidateId)].checks).toEqual([found]);
   });
 });
 
