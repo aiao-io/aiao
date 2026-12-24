@@ -1,5 +1,5 @@
 import type { ColumnDefine } from '@visactor/vtable/es/ts-types/index.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type ListViewState,
   applyListViewColumns,
@@ -136,6 +136,21 @@ describe('列表视图配置', () => {
     expect(formatted.groupTitleFieldFormat?.({ children: [{ title: 'category-id' }] })).toBe(
       '分类：办公设备（已加载 1 条）'
     );
+  });
+
+  it('同组各行的显示文字不一致时，分组标题用原值，不拿其中一行代表全组（US-552）', () => {
+    const fieldFormat = vi.fn((record: Record<string, unknown>) => `${record['currency']} ${record['amount']}`);
+    const { groupTitleFieldFormat: title } = buildListViewTableOptions(
+      { ...createListViewState(), groupBy: 'amount' },
+      [{ field: 'amount', title: '金额', fieldFormat }]
+    );
+    const rows = (...currencies: string[]) => ({ children: currencies.map(currency => ({ amount: 1200, currency })) });
+    expect(title?.(rows('JPY', 'USD'))).toBe('金额：1200（已加载 2 条）');
+    const group = rows('JPY', 'JPY');
+    expect(title?.(group)).toBe('金额：JPY 1200（已加载 2 条）');
+    fieldFormat.mockClear();
+    expect(title?.(group)).toBe('金额：JPY 1200（已加载 2 条）');
+    expect(fieldFormat).not.toHaveBeenCalled();
   });
 
   it('移动优先级不修改输入，边界保持不变', () => {

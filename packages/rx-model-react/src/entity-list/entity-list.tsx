@@ -478,6 +478,9 @@ export function EntityList({
     setDeleteError(null);
     setReorderError(null);
   }
+  // 弹层开着时筛选入口没了：一起收回打开状态，字段再出现时不自己弹开（US-552）
+  const canFilter = dataSource?.filterFields?.length !== 0;
+  if (showFilterPopover && !canFilter) setShowFilterPopover(false);
   const activeViewState =
     prevEntityInputs.namespace === namespace && prevEntityInputs.name === name ? viewState : createListViewState();
 
@@ -1297,21 +1300,23 @@ export function EntityList({
             </Button>
           )}
           <ListViewSettings fields={viewFields} value={activeViewState} onChange={onViewSettingsChange} />
-          {/* 筛选 popover 触发器 */}
-          <FilterPopover
-            open={showFilterPopover}
-            onOpenChange={setShowFilterPopover}
-            isQueryActive={isQueryActive}
-            filterRuleCount={filterQuery.rules.length}
-            fields={queryBuilderFields}
-            flat={!!dataSource?.flatFilter}
-            initialQuery={filterQuery}
-            pendingQueryValid={pendingQueryValid}
-            pendingHint={pendingHint}
-            onQueryChange={onQueryChange}
-            onValidationChange={onValidationChange}
-            onApply={applyFilter}
-          />
+          {/* 筛选 popover 触发器；数据源明确给出空的筛选字段时没有能查的，不出入口（US-552） */}
+          {canFilter && (
+            <FilterPopover
+              open={showFilterPopover}
+              onOpenChange={setShowFilterPopover}
+              isQueryActive={isQueryActive}
+              filterRuleCount={filterQuery.rules.length}
+              fields={queryBuilderFields}
+              flat={!!dataSource?.flatFilter}
+              initialQuery={filterQuery}
+              pendingQueryValid={pendingQueryValid}
+              pendingHint={pendingHint}
+              onQueryChange={onQueryChange}
+              onValidationChange={onValidationChange}
+              onApply={applyFilter}
+            />
+          )}
           {/* 快捷清除筛选：有筛选时工具栏一键还原 */}
           {isQueryActive && !isSelectMode && (
             <Button

@@ -300,6 +300,51 @@ describe('EntityList 服务端数据源（US-551）', () => {
     expect(getLastListTable().columns).toBe(columns);
   });
 
+  it('没有可以筛选的字段时不出筛选入口，其余工具照常（US-552）', () => {
+    const { queryByRole, publish } = renderList();
+    expect(queryByRole('button', { name: '筛选' })).not.toBeNull();
+    publish(patch({ filterFields: [] }));
+    expect(queryByRole('button', { name: '筛选' })).toBeNull();
+    expect(queryByRole('button', { name: '刷新' })).not.toBeNull();
+  });
+
+  it('没给筛选字段时照旧用公开的字段（US-552）', async () => {
+    const { getByRole, publish } = renderList();
+    publish(patch({ filterFields: undefined }));
+    fireEvent.click(getByRole('button', { name: '筛选' }));
+    const panel = await within(document.body).findByRole('search');
+    fireEvent.click(within(panel).getByRole('button', { name: '添加第一个条件' }));
+    expect(panel.textContent).toContain('邮箱');
+  });
+
+  it('筛选弹层开着时字段变空就关掉，字段再出现也不自己弹开（US-552）', async () => {
+    const { filterFields } = source;
+    const { getByRole, publish } = renderList();
+    fireEvent.click(getByRole('button', { name: '筛选' }));
+    await within(document.body).findByRole('search');
+    publish(patch({ filterFields: [] }));
+    expect(within(document.body).queryByRole('search')).toBeNull();
+    publish(patch({ filterFields }));
+    expect(getByRole('button', { name: '筛选' })).not.toBeNull();
+    expect(within(document.body).queryByRole('search')).toBeNull();
+  });
+
+  it('金额按各行币种显示并右对齐（US-552）', () => {
+    const { publish } = renderList();
+    publish(
+      patch({
+        fields: [{ name: 'amount', displayName: '金额', type: PropertyType.number }],
+        records: [{ id: 'a', amount: 5, currency: 'JPY' }],
+        formatters: { amount: (value, record) => `${record['currency']} ${value}` },
+        align: { amount: 'right' }
+      })
+    );
+    const { columns, records } = getLastListTable();
+    const column = columns.find(item => item.field === 'amount')!;
+    expect((column.fieldFormat as (record: unknown) => string)(records[0])).toBe('JPY 5');
+    expect(column).toMatchObject({ style: { textAlign: 'right' }, headerStyle: { textAlign: 'right' } });
+  });
+
   it('操作列在运行时消失或出现时，右侧冻结列数跟着更新', () => {
     const { publish } = renderList();
     const table = getLastListTable();
