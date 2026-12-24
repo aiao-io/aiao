@@ -21,6 +21,7 @@ import {
   MemoryDirectoryHandle,
   type MemoryStorageHarness
 } from './fixtures/memory-storage.js';
+import { SETTLE_MS } from './fixtures/settle.js';
 import {
   exhaustQuota,
   loseCommits,
@@ -96,11 +97,14 @@ const splitBackups = async (): Promise<[Record<string, string>, Record<string, s
   return [Object.fromEntries(files.filter(file => !isBackup(file))), Object.fromEntries(files.filter(isBackup))];
 };
 
-/** 在默认后端上换掉几个方法 */
+/** 在 `factory` 造的后端（默认是 OPFS）上换掉几个方法 */
 const overrideFilesystem =
-  (override: (base: StorageFilesystem) => Partial<StorageFilesystem>): StorageFilesystemFactory =>
+  (
+    override: (base: StorageFilesystem) => Partial<StorageFilesystem>,
+    factory: StorageFilesystemFactory = createOpfsStorageFilesystem
+  ): StorageFilesystemFactory =>
   (rootDir, context) => {
-    const base = createOpfsStorageFilesystem(rootDir, context);
+    const base = factory(rootDir, context);
     const overrides = override(base);
     return new Proxy(base, {
       get(target, property) {
@@ -132,10 +136,10 @@ const relocate =
 
 const moveError = new Error('cannot be moved back');
 
-/** 支持原生 move 的后端：改名走移动，不走复制；给了 `blocked` 就移不到那条路径上 */
-const movable = (blocked?: string): StorageFilesystemFactory => {
+/** 支持原生 move 的后端：改名走移动，不走复制；`blocked` 判定为真的那些移动会失败 */
+const movable = (blocked: (fromPath: string, toPath: string) => boolean = () => false): StorageFilesystemFactory => {
   const moving = (kind: 'files' | 'directories') => async (fromPath: string, toPath: string) => {
-    if (toPath === blocked) throw moveError;
+    if (blocked(fromPath, toPath)) throw moveError;
     await relocate(kind)(fromPath, toPath);
   };
   return overrideFilesystem(() => ({
@@ -158,7 +162,7 @@ const caseInsensitiveFilesystem = overrideFilesystem(base => ({
 const removalError = new Error('file is locked');
 
 /** 删不掉路径以 `prefix` 开头的文件与目录的后端 */
-const undeletable = (prefix: string): StorageFilesystemFactory =>
+const undeletable = (prefix: string, factory?: StorageFilesystemFactory): StorageFilesystemFactory =>
   overrideFilesystem(base => {
     const removing = (remove: (target: string) => Promise<void>) => (target: string) =>
       target.startsWith(prefix) ? Promise.reject(removalError) : remove(target);
@@ -166,7 +170,51 @@ const undeletable = (prefix: string): StorageFilesystemFactory =>
       removeFile: removing(target => base.removeFile(target)),
       removeDirectory: removing(target => base.removeDirectory(target))
     };
+  }, factory);
+
+const restoreError = new Error('disk full');
+
+/** 旧内容从什么时候起还原不了 */
+interface Breakage {
+  current: boolean;
+}
+
+/** 置位之后，`method` 一碰以 `prefix` 开头的路径就失败的后端 */
+const breaking = (
+  broken: Breakage,
+  method: 'openRead' | 'openWrite' | 'directoryExists',
+  prefix: string,
+  factory?: StorageFilesystemFactory
+): StorageFilesystemFactory =>
+  overrideFilesystem(
+    base => ({
+      [method]: (path: string) =>
+        broken.current && path.startsWith(prefix) ? Promise.reject(restoreError) : base[method](path)
+    }),
+    factory
+  );
+
+/** 下一笔元数据写入一发起就置位：在它之前写新内容照常，之后还原旧内容失败 */
+const breakOnMetaWrite = ({ adapter }: MemoryStorageHarness, broken: Breakage): void => {
+  const transaction = adapter.transaction.getMockImplementation()!;
+  adapter.transaction.mockImplementation(fun => {
+    broken.current = true;
+    return transaction(fun);
   });
+};
+
+/** 操作抛出的 `AggregateError` */
+const aggregateOf = async (operation: Promise<unknown>): Promise<AggregateError> => {
+  const thrown = await operation.catch((error: unknown) => error);
+  expect(thrown).toBeInstanceOf(AggregateError);
+  return thrown as AggregateError;
+};
+
+/** 点名位置的错误，原来的错误放在 `cause` 里 */
+const locating = (cause: Error): unknown => expect.objectContaining({ cause });
+
+const expectMessage = ({ message }: Error, parts: readonly string[]): void =>
+  parts.forEach(part => expect(message).toContain(part));
 
 const seedFiles = async (service: AiaoRxFileStorage): Promise<void> => {
   await service.upload(textFile('source.txt', 'source'), { path: '/docs' });
@@ -518,10 +566,57 @@ describe('提交之后，文件体那一步自己又失败', () => {
     const harness = await prepare({ ...operation, filesystem: undeletable(operation.undeletable) });
     const refused = refuseWrites(harness, 1);
 
-    const thrown = await operation.run(harness.service).catch((error: unknown) => error);
+    const thrown = await aggregateOf(operation.run(harness.service));
 
-    expect((thrown as AggregateError).errors).toEqual([removalError, refused]);
+    const [first, second] = thrown.errors as [Error, Error];
+    expect(first).toBe(removalError);
+    expect([second, second.cause]).toContain(refused);
+    expectMessage(thrown, [removalError.message, refused.message]);
     expect(await snapshot()).toMatchObject(operation.done);
+  });
+
+  it.each([
+    { ...CASES[0], source: 'docs/source.txt', target: 'docs/target.txt', overwritten: ['target'] },
+    { ...CASES[1], source: '/docs', target: '/guides', overwritten: ['old alpha', 'old only'] }
+  ])(
+    '$name，元数据又改不回去：错误说的是元数据，写明内容与旧目标的备份在哪',
+    async ({ source, target, ...operation }) => {
+      const harness = await prepare({ ...operation, filesystem: undeletable(operation.undeletable) });
+      refuseWrites(harness, 1);
+
+      const thrown = await aggregateOf(operation.run(harness.service));
+
+      const [, backups] = await splitBackups();
+      expect(Object.values(backups)).toEqual(operation.overwritten);
+      expectMessage(thrown, [
+        `metadata from ${target} back to ${source}`,
+        `the source content is at ${target}`,
+        Object.keys(backups)[0].split('/')[0]
+      ]);
+      expect(thrown.message).not.toContain('Could not restore');
+    }
+  );
+
+  it.each([
+    { name: '撤回的那一笔没落盘', lose: true },
+    { name: '撤回的那一笔正常提交', lose: false }
+  ])('文件改名（复制）删不掉源文件，$name，旧目标又写不回去：每个错误都抛出，写明备份在哪', async ({ lose }) => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const broken = { current: false };
+    const filesystem = undeletable('docs/source.txt', breaking(broken, 'openWrite', 'docs/target.txt'));
+    const harness = await prepare({ ...CASES[0], filesystem });
+    const lost = lose ? [exhaustQuota(harness, 1)] : [];
+    breakOnMetaWrite(harness, broken);
+
+    const thrown = await aggregateOf(CASES[0].run(harness.service));
+
+    expect(thrown.errors).toEqual([removalError, ...lost, locating(restoreError)]);
+    const [kept, backups] = await splitBackups();
+    expect(kept).toEqual({ 'docs/source.txt': 'source', 'docs/target.txt': 'source' });
+    expect(Object.values(backups)).toEqual(['target']);
+    expectMessage(thrown, ['docs/target.txt', ...Object.keys(backups), restoreError.message]);
+    expect([...FakeStorageFileMeta.store.values()].map(meta => meta.opfsPath).sort()).toEqual(Object.keys(kept));
+    expect(report).not.toHaveBeenCalled();
   });
 
   it.each(CASES)('$name，元数据已落盘、撤回的那一笔没落盘：照样整个撤回，两个错误都带上', async operation => {
@@ -545,72 +640,189 @@ describe('提交之后，文件体那一步自己又失败', () => {
   });
 });
 
-describe('移动式改名没提交，源又移不回来：不还原目标，源的内容与旧目标的备份都还在', () => {
+describe('移动式改名没提交，源又移不回来：不还原目标，错误里写明源的内容与旧目标的备份在哪', () => {
+  const renameFile = (service: AiaoRxFileStorage) => service.rename('meta-1', 'target.txt', { overwrite: true });
+  const renameDirectory = (service: AiaoRxFileStorage) =>
+    service.renameDirectory('/docs', 'guides', { overwrite: true });
   const CASES = [
     {
-      name: '文件改名',
-      filesystem: movable('docs/source.txt'),
+      name: '文件改名并覆盖目标',
+      source: 'docs/source.txt',
+      target: 'docs/target.txt',
       seed: seedFiles,
-      run: (service: AiaoRxFileStorage) => service.rename('meta-1', 'target.txt', { overwrite: true }),
+      run: renameFile,
       moved: { 'docs/target.txt': 'source' },
       backup: ['target']
     },
     {
-      name: '目录改名',
-      filesystem: movable('/docs'),
+      name: '文件改名，没有旧目标',
+      source: 'docs/source.txt',
+      target: 'docs/target.txt',
+      seed: async (service: AiaoRxFileStorage) =>
+        void (await service.upload(textFile('source.txt', 'source'), { path: '/docs' })),
+      run: renameFile,
+      moved: { 'docs/target.txt': 'source' },
+      backup: []
+    },
+    {
+      name: '目录改名并覆盖目标',
+      source: '/docs',
+      target: '/guides',
       seed: seedDirectories,
-      run: (service: AiaoRxFileStorage) => service.renameDirectory('/docs', 'guides', { overwrite: true }),
+      run: renameDirectory,
       moved: { 'guides/a.txt': 'alpha', 'guides/nested/b.txt': 'bravo' },
       backup: ['old alpha', 'old only']
+    },
+    {
+      name: '目录改名，没有旧目标',
+      source: '/docs',
+      target: '/guides',
+      seed: async (service: AiaoRxFileStorage) =>
+        void (await service.upload(textFile('a.txt', 'alpha'), { path: '/docs' })),
+      run: renameDirectory,
+      moved: { 'guides/a.txt': 'alpha' },
+      backup: []
     }
   ];
 
-  it.each(CASES)('$name', async ({ moved, backup, ...operation }) => {
-    const harness = await prepare(operation);
+  it.each(CASES)('$name', async ({ source, target, moved, backup, ...operation }) => {
+    const harness = await prepare({ ...operation, filesystem: movable((_, toPath) => toPath === source) });
     const refused = refuseWrites(harness);
 
-    const thrown = await operation.run(harness.service).catch((error: unknown) => error);
+    const thrown = await aggregateOf(operation.run(harness.service));
 
-    expect((thrown as AggregateError).errors).toEqual([refused, moveError]);
+    expect(thrown.errors).toEqual([refused, locating(moveError)]);
     const [kept, backups] = await splitBackups();
     expect(kept).toEqual(moved);
     expect(Object.values(backups)).toEqual(backup);
+    expectMessage(thrown, [source, `the source content is at ${target}`, moveError.message]);
+    const backupRoots = Object.keys(backups).map(path => path.split('/')[0]);
+    expectMessage(thrown, backupRoots);
+    expect(thrown.message.includes('.rx-storage-')).toBe(backup.length > 0);
+  });
+});
+
+describe('移动式目录改名撤回时，旧目标的备份移不回去：错误里写明它在哪', () => {
+  const fromBackup = (fromPath: string): boolean => fromPath.startsWith('/.rx-storage-directory-');
+
+  it.each([
+    { name: '源移不到目标', blocked: (_: string, toPath: string) => toPath === '/guides', refuse: false },
+    { name: '元数据没提交', blocked: fromBackup, refuse: true }
+  ])('$name', async ({ blocked, refuse }) => {
+    const harness = createService({ filesystem: movable(blocked) });
+    await seedDirectories(harness.service);
+    const cause = refuse ? refuseWrites(harness) : moveError;
+
+    const thrown = await aggregateOf(harness.service.renameDirectory('/docs', 'guides', { overwrite: true }));
+
+    expect(thrown.errors).toEqual([cause, locating(moveError)]);
+    const [kept, backups] = await splitBackups();
+    expect(kept).toEqual({ 'docs/a.txt': 'alpha', 'docs/nested/b.txt': 'bravo' });
+    expect(Object.values(backups)).toEqual(['old alpha', 'old only']);
+    expectMessage(thrown, ['/guides', `/${Object.keys(backups)[0].split('/')[0]}`]);
+    expect(thrown.message).not.toContain('the source content is at');
+  });
+});
+
+describe('旧内容写不回文件：备份还在，错误里写明目标与备份在哪', () => {
+  /** 一次覆盖已有文件的操作 */
+  interface Overwrite extends Runnable {
+    readonly target: string;
+    /** 目标里原来的内容 */
+    readonly old: string;
+  }
+
+  const WRITES: readonly Overwrite[] = [
+    {
+      name: '覆盖上传',
+      target: 'a.txt',
+      old: 'old',
+      seed: async service => void (await service.upload(textFile('a.txt', 'old'))),
+      run: service => service.upload(textFile('a.txt', 'new'), { overwrite: true })
+    },
+    {
+      name: '远程拉取，覆盖没有元数据的文件',
+      target: 'images/remote.txt',
+      old: 'old',
+      seed: async service => {
+        await service.upload(textFile('remote.txt', 'old'), { path: '/images' });
+        FakeStorageFileMeta.reset();
+      },
+      run: service => service.fetch('images/remote.txt', { url: REMOTE_URL })
+    },
+    {
+      name: '文件改名（复制）',
+      target: 'docs/target.txt',
+      old: 'target',
+      seed: seedFiles,
+      run: service => service.rename('meta-1', 'target.txt', { overwrite: true })
+    }
+  ];
+  const MOVE: Overwrite = { ...WRITES[2], name: '文件改名（移动）', filesystem: movable() };
+
+  /** 备份只有一份，错误里写着它的路径与目标，原来的错误在 `cause` 里 */
+  const expectBackupNamed = async (thrown: AggregateError, first: Error, { target, old }: Overwrite): Promise<void> => {
+    expect(thrown.errors).toEqual([first, locating(restoreError)]);
+    const [, backups] = await splitBackups();
+    expect(Object.values(backups)).toEqual([old]);
+    expectMessage(thrown, [first.message, target, ...Object.keys(backups), restoreError.message]);
+  };
+
+  it.each(
+    [...WRITES, MOVE].flatMap(operation => [
+      { ...operation, step: '读不出备份', method: 'openRead' as const, prefix: '.rx-storage-rollback-' },
+      { ...operation, step: '写不回目标', method: 'openWrite' as const, prefix: operation.target }
+    ])
+  )('$name，元数据没提交，$step', async ({ method, prefix, ...operation }) => {
+    const broken = { current: false };
+    const harness = await prepare({
+      ...operation,
+      filesystem: breaking(broken, method, prefix, operation.filesystem)
+    });
+    const refused = refuseWrites(harness);
+    breakOnMetaWrite(harness, broken);
+
+    await expectBackupNamed(await aggregateOf(operation.run(harness.service)), refused, operation);
+  });
+
+  it.each(WRITES)('$name，新内容写不进去，旧内容也写不回去', async operation => {
+    const broken = { current: false };
+    const harness = await prepare({ ...operation, filesystem: breaking(broken, 'openWrite', operation.target) });
+    broken.current = true;
+
+    await expectBackupNamed(await aggregateOf(operation.run(harness.service)), restoreError, operation);
   });
 });
 
 describe('复制式目录改名撤回时，旧目标写不回去：备份目录留着，错误里写明它在哪', () => {
-  /** `broken.current` 置位之后写不进旧目标独有的那个文件；删不掉路径以 `locked` 开头的目录 */
-  const unrestorable = (broken: { current: boolean }, locked: string): StorageFilesystemFactory =>
-    overrideFilesystem(base => ({
-      openWrite: async path => {
-        if (broken.current && path === 'guides/archive/old.txt') throw new Error('disk full');
-        return base.openWrite(path);
-      },
-      removeDirectory: path => (path === locked ? Promise.reject(removalError) : base.removeDirectory(path))
-    }));
-
   const CASES = [
-    { name: '元数据没提交', locked: '', refuse: true },
-    { name: '提交之后删不掉源目录', locked: '/docs', refuse: false }
-  ];
+    { name: '元数据没提交', locked: 'none', fail: refuseWrites, errors: (refused: Error) => [refused] },
+    { name: '提交之后删不掉源目录', locked: '/docs', fail: () => removalError, errors: () => [removalError] },
+    {
+      name: '提交之后删不掉源目录，撤回的那一笔没落盘',
+      locked: '/docs',
+      fail: (harness: MemoryStorageHarness) => exhaustQuota(harness, 1),
+      errors: (lost: Error) => [removalError, lost]
+    }
+  ].flatMap(failure => [
+    { ...failure, step: '写不回目标', method: 'openWrite' as const, prefix: 'guides/archive/old.txt' },
+    { ...failure, step: '查不到备份目录在不在', method: 'directoryExists' as const, prefix: '/.rx-storage-journal-' }
+  ]);
 
-  it.each(CASES)('$name', async ({ locked, refuse }) => {
+  it.each(CASES)('$name，$step', async ({ locked, fail, errors, method, prefix }) => {
     const broken = { current: false };
-    const harness = createService({ filesystem: unrestorable(broken, locked) });
+    const harness = createService({ filesystem: undeletable(locked, breaking(broken, method, prefix)) });
     await seedDirectories(harness.service);
-    const cause = refuse ? refuseWrites(harness) : removalError;
-    broken.current = true;
+    const failure = fail(harness);
+    breakOnMetaWrite(harness, broken);
 
-    const thrown = await harness.service
-      .renameDirectory('/docs', 'guides', { overwrite: true })
-      .catch((error: unknown) => error);
+    const thrown = await aggregateOf(harness.service.renameDirectory('/docs', 'guides', { overwrite: true }));
 
     const [kept, backups] = await splitBackups();
     expect(kept).toMatchObject({ 'docs/a.txt': 'alpha', 'docs/nested/b.txt': 'bravo' });
     expect(Object.values(backups)).toEqual(['old alpha', 'old only']);
-    const backupPath = Object.keys(backups)[0].split('/')[0];
-    expect((thrown as AggregateError).errors[0]).toBe(cause);
-    expect((thrown as AggregateError).message).toContain(`/${backupPath}`);
+    expect(thrown.errors).toEqual([...errors(failure), locating(restoreError)]);
+    expectMessage(thrown, ['/guides', `/${Object.keys(backups)[0].split('/')[0]}`, restoreError.message]);
     expect([...FakeStorageFileMeta.store.values()].map(meta => meta.opfsPath)).toEqual([
       'docs/a.txt',
       'docs/nested/b.txt',
@@ -626,13 +838,13 @@ it('没写进持久存储的改动照样通知 watch()', async () => {
   const meta = await service.upload(textFile('a.txt', 'old'));
   const versions: Array<number | null> = [];
   const subscription = service.watch(meta.id).subscribe(current => versions.push(current?.contentVersion ?? null));
-  await vi.waitFor(() => expect(versions).toEqual([1]));
+  await vi.waitFor(() => expect(versions).toEqual([1]), SETTLE_MS);
   const lost = loseCommits(harness, 2);
 
   await expect(service.upload(textFile('a.txt', 'new'), { overwrite: true })).rejects.toBe(lost);
-  await vi.waitFor(() => expect(versions).toEqual([1, 2]));
+  await vi.waitFor(() => expect(versions).toEqual([1, 2]), SETTLE_MS);
   await expect(service.delete(meta.id)).rejects.toBe(lost);
-  await vi.waitFor(() => expect(versions).toEqual([1, 2, null]));
+  await vi.waitFor(() => expect(versions).toEqual([1, 2, null]), SETTLE_MS);
 
   subscription.unsubscribe();
 });
@@ -653,13 +865,13 @@ describe.each([
     const meta = await harness.service.upload(textFile('a.txt', 'alpha'), { path: '/docs' });
     const paths: Array<string | undefined> = [];
     const subscription = harness.service.watch(meta.id).subscribe(current => paths.push(current?.opfsPath));
-    await vi.waitFor(() => expect(paths).toEqual(['docs/a.txt']));
+    await vi.waitFor(() => expect(paths).toEqual(['docs/a.txt']), SETTLE_MS);
     loseCommits(harness, lostCommits);
 
     const [outcome] = await Promise.allSettled([run(harness.service)]);
 
     expect(outcome.status).toBe(lostCommits === 0 ? 'fulfilled' : 'rejected');
-    await vi.waitFor(() => expect(paths).toEqual(['docs/a.txt', path]));
+    await vi.waitFor(() => expect(paths).toEqual(['docs/a.txt', path]), SETTLE_MS);
 
     subscription.unsubscribe();
   });
@@ -674,12 +886,12 @@ it('配额用满时覆盖上传：watch() 收到新值，订阅不报错也不�
   const subscription = service
     .watch(meta.id)
     .subscribe({ next: current => versions.push(current?.contentVersion), error: ended, complete: ended });
-  await vi.waitFor(() => expect(versions).toEqual([1]));
+  await vi.waitFor(() => expect(versions).toEqual([1]), SETTLE_MS);
   const lost = exhaustQuota(harness);
 
   await expect(service.upload(textFile('a.txt', 'new'), { overwrite: true })).rejects.toBe(lost);
 
-  await vi.waitFor(() => expect(versions).toEqual([1, 2]));
+  await vi.waitFor(() => expect(versions).toEqual([1, 2]), SETTLE_MS);
   expect(ended).not.toHaveBeenCalled();
   expect(await (await service.read(meta.id)).text()).toBe('new');
   await expect(service.upload(textFile('b.txt', 'later'))).rejects.toMatchObject({ code: 'STORAGE_NOT_WRITABLE' });

@@ -13,17 +13,19 @@ import {
 import {
   finishCommitted,
   randomToken,
+  restoreFromBackup,
+  strandedContentError,
   throwAfterRollback,
   type DirectoryCopyJournal,
   type RenameOptions,
   type StorageFileState,
-  type StorageMetaChanges
+  type StorageMetaChanges,
+  type StrandedContent
 } from './storage.helpers.js';
 import {
   discardFileState,
   readFileIfExists,
   restoreFileState,
-  writeBlobToPath,
   writeBlobWithoutRollback,
   type StorageFileOpsHost
 } from './storage.ops.js';
@@ -46,9 +48,9 @@ export async function renameLocked(
   }
   const original = host.getMetaPatch(meta);
   const replaced = targetMeta && targetMeta.id !== fileId ? [targetMeta] : [];
-  const plan: FileRenamePlan = {
-    sourceOpfsPath: original.opfsPath,
-    targetOpfsPath,
+  const plan: RenamePlan = {
+    sourcePath: original.opfsPath,
+    targetPath: targetOpfsPath,
     commit: {
       removed: replaced,
       updated: [{ meta, patch: { ...original, name: validateStorageName(newName), opfsPath: targetOpfsPath } }]
@@ -63,55 +65,107 @@ export async function renameLocked(
   return meta;
 }
 
-/** 一次文件重命名：从哪搬到哪，以及元数据怎么改、怎么改回去 */
-interface FileRenamePlan {
-  readonly sourceOpfsPath: string;
-  readonly targetOpfsPath: string;
+/** 一次重命名：从哪搬到哪，以及元数据怎么改、怎么改回去 */
+interface RenamePlan {
+  readonly sourcePath: string;
+  readonly targetPath: string;
   readonly commit: StorageMetaChanges;
   readonly revert: StorageMetaChanges;
+}
+
+/**
+ * 撤回一次元数据已经提交的复制式重命名：先把元数据改回去，再做其余的撤回步骤。
+ *
+ * @param host - 文件操作 Host
+ * @param error - 让重命名做不下去的错误
+ * @param plan - 从哪搬到哪，以及元数据怎么改回去
+ * @param backup - 被覆盖的旧目标的备份；没有旧目标就不给
+ * @param rollbacks - 元数据改回去之后的撤回步骤
+ * @throws 总是抛出：撤回成功抛 `error`，否则抛 `AggregateError`，见 {@link throwAfterRollback}
+ *
+ * @remarks
+ * 元数据改不回去时，它指向的就是目标里的内容：其余步骤会删掉或换掉那份内容，一步都不做，错误里点名位置。
+ * 已经改回去、只是没写进持久存储时照常撤回，这个错误一并抛出。
+ */
+async function undoCommittedRename(
+  host: StorageFileOpsHost,
+  error: unknown,
+  { sourcePath, targetPath, revert }: RenamePlan,
+  backup: StrandedContent['backup'],
+  rollbacks: ReadonlyArray<() => Promise<void>>
+): Promise<never> {
+  try {
+    await host.writeMetas(revert);
+  } catch (revertError) {
+    if (isDurabilityLostError(revertError)) {
+      return throwAfterRollback(error, () => Promise.reject(revertError), ...rollbacks);
+    }
+    const failure = `Could not move the metadata from ${targetPath} back to ${sourcePath}`;
+    const stranded = strandedContentError(failure, { source: targetPath, backup }, revertError);
+    return throwAfterRollback(error, () => Promise.reject(stranded));
+  }
+  return throwAfterRollback(error, ...rollbacks);
 }
 
 /** 不支持原生 move：把内容写到目标、提交元数据，再删源文件。 */
 function renameFileWithCopy(
   host: StorageFileOpsHost,
-  plan: FileRenamePlan,
+  plan: RenamePlan,
   previousTarget: StorageFileState
 ): Promise<void> {
-  const { sourceOpfsPath, targetOpfsPath, commit, revert } = plan;
+  const { sourcePath, targetPath, commit } = plan;
   const copyAndCommit = async (): Promise<void> => {
-    await writeBlobToPath(host, targetOpfsPath, await host.filesystem.readBlob(sourceOpfsPath));
+    await writeBlobWithoutRollback(host, targetPath, await host.filesystem.readBlob(sourcePath));
     await host.writeMetas(commit);
   };
-  const restoreTarget = () => restoreFileState(host, targetOpfsPath, previousTarget);
+  const restoreTarget = () => restoreFileState(host, targetPath, previousTarget);
 
   return finishCommitted(
     copyAndCommit().catch((error: unknown) => throwAfterRollback(error, restoreTarget)),
-    () => host.removeFile(sourceOpfsPath),
-    // 元数据改不回去时，它指向的就是目标里的内容：这时不能还原目标
-    error => throwAfterRollback(error, () => settleCommitted(host.writeMetas(revert), restoreTarget))
+    () => host.removeFile(sourcePath),
+    error => undoCommittedRename(host, error, plan, previousTarget?.backupPath, [restoreTarget])
   );
 }
 
 /** 支持原生 move：把源文件移到目标，再提交元数据。 */
 async function renameFileWithMove(
   host: StorageFileOpsHost,
-  plan: FileRenamePlan,
+  plan: RenamePlan,
   previousTarget: StorageFileState
 ): Promise<void> {
-  const { sourceOpfsPath, targetOpfsPath, commit } = plan;
+  const { sourcePath, targetPath, commit } = plan;
   let moved = false;
 
   try {
-    await host.removeFile(targetOpfsPath);
-    await host.filesystem.moveFile(sourceOpfsPath, targetOpfsPath);
+    await host.removeFile(targetPath);
+    await host.filesystem.moveFile(sourcePath, targetPath);
     moved = true;
     await host.writeMetas(commit);
   } catch (error) {
     return throwAfterRollback(error, async () => {
-      // 没移回去时，源文件的内容还在目标上：这时不能还原目标
-      if (moved) await host.filesystem.moveFile(targetOpfsPath, sourceOpfsPath);
-      await restoreFileState(host, targetOpfsPath, previousTarget);
+      if (moved) {
+        await moveSourceBack(plan, previousTarget?.backupPath, () => host.filesystem.moveFile(targetPath, sourcePath));
+      }
+      await restoreFileState(host, targetPath, previousTarget);
     });
+  }
+}
+
+/**
+ * 移动式重命名没提交：把源从目标路径移回去。
+ *
+ * @throws 移不回去时点名位置：源的唯一一份内容在目标上，这时不能还原目标
+ */
+async function moveSourceBack(
+  { sourcePath, targetPath }: RenamePlan,
+  backup: StrandedContent['backup'],
+  move: () => Promise<void>
+): Promise<void> {
+  try {
+    await move();
+  } catch (error) {
+    const failure = `Could not move ${targetPath} back to ${sourcePath}, where its metadata points`;
+    throw strandedContentError(failure, { source: targetPath, backup }, error);
   }
 }
 
@@ -170,15 +224,11 @@ export async function renameDirectoryLocked(
   return renameDirectoryWithCopy(host, plan);
 }
 
-/** 一次目录重命名：从哪搬到哪，以及元数据怎么改、怎么改回去 */
-interface DirectoryRenamePlan {
-  readonly sourcePath: string;
-  readonly targetPath: string;
+/** 一次目录重命名 */
+interface DirectoryRenamePlan extends RenamePlan {
   readonly targetExists: boolean;
   /** 源目录里已登记文件的路径 */
   readonly originalPaths: readonly string[];
-  readonly commit: StorageMetaChanges;
-  readonly revert: StorageMetaChanges;
 }
 
 /** 复制式目录重命名留下的副本：撤回按它来 */
@@ -265,7 +315,7 @@ function rollbackCopyRename(
  * 都回到了原路径，再把 meta 搬回去；这之后才走常规撤回。
  *
  * 补齐或搬回 meta 失败时一个副本都不删：目标原样保留、meta 继续指向目标（文件照样读得到），被覆盖的旧目标也留在备份目录里；
- * 抛出的错误点名这些位置，由调用方处置。源目录此时可能只剩一部分，那里没有任何 meta 指向它。
+ * 抛出的错误点名这些位置，由调用方处置。补不齐时源目录可能只剩一部分，那里没有任何 meta 指向它。
  */
 async function recoverFromSourceRemovalFailure(
   host: StorageFileOpsHost,
@@ -273,31 +323,17 @@ async function recoverFromSourceRemovalFailure(
   plan: DirectoryRenamePlan,
   progress: DirectoryCopyRenameProgress
 ): Promise<never> {
-  const rollbacks = rollbackCopyRename(host, plan, progress);
+  const { sourcePath, targetPath, originalPaths } = plan;
+  const { backupPath } = progress;
   try {
-    await refillDirectory(host, plan.targetPath, plan.sourcePath);
-    await assertFilesBackAtOrigin(host, plan.originalPaths);
-    await host.writeMetas(plan.revert);
-  } catch (restoreError) {
-    if (!isDurabilityLostError(restoreError)) {
-      throw new AggregateError([error, restoreError], incompleteRenameMessage(plan, progress.backupPath), {
-        cause: restoreError
-      });
-    }
-    // meta 已经搬回去了，只是没写进持久存储：照常撤回，这个错误一并抛出
-    rollbacks.unshift(() => Promise.reject(restoreError));
+    await refillDirectory(host, targetPath, sourcePath);
+    await assertFilesBackAtOrigin(host, originalPaths);
+  } catch (refillError) {
+    const failure = `Could not restore the source ${sourcePath}, its metadata points to ${targetPath}`;
+    const stranded = strandedContentError(failure, { source: targetPath, backup: backupPath }, refillError);
+    return throwAfterRollback(error, () => Promise.reject(stranded));
   }
-  return throwAfterRollback(error, ...rollbacks);
-}
-
-/** 源目录补不回来时的错误消息：点名完整副本与旧目标备份各在哪 */
-function incompleteRenameMessage(plan: DirectoryRenamePlan, backupPath: string | null): string {
-  const kept = `the complete copy is kept at ${plan.targetPath} and its metadata points there`;
-  const backup = backupPath ? `; the overwritten target is kept at ${backupPath}` : '';
-  return (
-    `Directory rename from ${plan.sourcePath} to ${plan.targetPath} failed while removing the source, ` +
-    `and the source could not be restored: ${kept}${backup}`
-  );
+  return undoCommittedRename(host, error, plan, backupPath, rollbackCopyRename(host, plan, progress));
 }
 
 /**
@@ -348,8 +384,11 @@ async function renameDirectoryWithMove(host: StorageFileOpsHost, plan: Directory
     await host.writeMetas(plan.commit);
   };
   const moveBack = async (): Promise<void> => {
-    if (sourceMoved) await host.filesystem.moveDirectory(targetPath, sourcePath);
-    if (targetMoved) await host.filesystem.moveDirectory(backupPath, targetPath);
+    const backup = targetMoved ? backupPath : null;
+    if (sourceMoved) {
+      await moveSourceBack(plan, backup, () => host.filesystem.moveDirectory(targetPath, sourcePath));
+    }
+    if (backup) await restoreFromBackup(targetPath, backup, () => host.filesystem.moveDirectory(backup, targetPath));
   };
 
   const renaming = moveAndCommit().catch((error: unknown) => throwAfterRollback(error, moveBack));
@@ -362,22 +401,18 @@ async function renameDirectoryWithMove(host: StorageFileOpsHost, plan: Directory
 /**
  * 把被覆盖的旧目标从备份目录写回去，写全了才删备份。
  *
- * @throws 写不回去时抛错并点名备份目录：它是旧目标唯一完整的副本，不能删
+ * @throws 写不回去时点名目标与备份目录，见 {@link restoreFromBackup}
  */
 async function restoreDirectoryBackup(
   host: StorageFileOpsHost,
   backupPath: string | null,
   targetPath: string
 ): Promise<void> {
-  if (!backupPath || !(await host.hasDirectory(backupPath))) return;
+  if (!backupPath) return;
   const restoreJournal: DirectoryCopyJournal = { files: [], createdDirectories: [] };
-  try {
-    await copyDirectory(host, backupPath, targetPath, restoreJournal);
-  } catch (error) {
-    throw new Error(`The overwritten target ${targetPath} could not be restored and is kept at ${backupPath}`, {
-      cause: error
-    });
-  }
+  await restoreFromBackup(targetPath, backupPath, async () => {
+    if (await host.hasDirectory(backupPath)) await copyDirectory(host, backupPath, targetPath, restoreJournal);
+  });
   await discardDirectoryJournal(host, restoreJournal);
   await host.removeDirectoryPath(backupPath);
 }

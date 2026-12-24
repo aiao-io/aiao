@@ -9,6 +9,7 @@ import {
   finishCommitted,
   randomToken,
   readStreamChunk,
+  restoreFromBackup,
   stripMimeParameters,
   throwAfterRollback,
   type FetchRemoteOptions,
@@ -137,7 +138,7 @@ async function commitFetchedFile(
   const previousFile = await readFileIfExists(host, normalizedPath);
   const temporaryFile = await host.filesystem.readBlob(temporaryPath);
   try {
-    await writeBlobToPath(host, normalizedPath, temporaryFile);
+    await writeBlobWithoutRollback(host, normalizedPath, temporaryFile);
   } catch (error) {
     return throwAfterRollback(error, () => restoreFileState(host, normalizedPath, previousFile));
   }
@@ -439,19 +440,26 @@ export async function readFileIfExists(host: StorageFileOpsHost, opfsPath: strin
   }
 }
 
+/**
+ * 把一个文件还原成操作之前的样子：有备份就写回去再删备份，原本没有就删掉。
+ *
+ * @param host - 文件操作 Host
+ * @param opfsPath - 要还原的文件
+ * @param previous - 操作之前的内容，来自 {@link readFileIfExists}
+ * @throws 写不回去时点名目标与备份，备份留着，见 {@link restoreFromBackup}
+ */
 export async function restoreFileState(
   host: StorageFileOpsHost,
   opfsPath: string,
   previous: StorageFileState
 ): Promise<void> {
-  if (previous) {
-    const backup = await host.filesystem.openRead(previous.backupPath);
-    await streamReadableToFile(host, backup, opfsPath);
-    await host.removeFile(previous.backupPath);
-    return;
-  }
+  if (!previous) return host.removeFile(opfsPath);
 
-  await host.removeFile(opfsPath);
+  const { backupPath } = previous;
+  await restoreFromBackup(opfsPath, backupPath, async () =>
+    streamReadableToFile(host, await host.filesystem.openRead(backupPath), opfsPath)
+  );
+  await host.removeFile(backupPath);
 }
 
 export async function discardFileState(host: StorageFileOpsHost, previous: StorageFileState): Promise<void> {

@@ -2691,6 +2691,9 @@ importers:
       '@aiao/rx-adapter-electron':
         specifier: workspace:*
         version: link:../rx-adapter-electron
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
       '@aiao/rx-adapter-sqlite-core':
         specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
@@ -2700,6 +2703,9 @@ importers:
       '@aiao/rx-devtools':
         specifier: workspace:*
         version: link:../rx-devtools
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
       vitest:
         specifier: 4.1.11
         version: 4.1.11(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.11)(@vitest/coverage-istanbul@4.1.11)(@vitest/coverage-v8@4.1.11)(@vitest/ui@4.1.11)(happy-dom@21.0.4)(jsdom@22.1.0(supports-color@8.1.1))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))

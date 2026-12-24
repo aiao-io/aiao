@@ -236,6 +236,47 @@ export const metaNotFoundError = (fileId: string): Error => new Error(`Storage f
 export const notCommittedError = (cause: unknown): Error =>
   new Error('Storage metadata was not committed: the local database could not persist earlier writes', { cause });
 
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** 撤回没做成时，各份内容现在留在哪；没有的那份不给 */
+export interface StrandedContent {
+  /** 源的完整内容 */
+  readonly source?: string;
+  /** 被覆盖的旧内容的备份 */
+  readonly backup?: string | null;
+}
+
+/**
+ * 撤回没做成的错误：写明各份内容现在留在哪，调用方才取得回来。撤回里凡是要点名位置的，都用它。
+ *
+ * @param failure - 哪一步没做成
+ * @param stranded - 各份内容现在的路径
+ * @param cause - 原来的错误：放在 `cause` 里，消息也接在后面
+ * @returns 要抛出的错误
+ */
+export const strandedContentError = (failure: string, { source, backup }: StrandedContent, cause: unknown): Error => {
+  const located = [failure];
+  if (source) located.push(`the source content is at ${source}`);
+  if (backup) located.push(`the overwritten content is kept at ${backup}`);
+  return new Error([...located, messageOf(cause)].join('; '), { cause });
+};
+
+/**
+ * 从备份还原被覆盖的旧内容。
+ *
+ * @param path - 要还原的文件或目录
+ * @param backup - 备份的路径
+ * @param restore - 怎么还原
+ * @throws 还原不了时抛 {@link strandedContentError}：备份是旧内容唯一的一份，调用方不能删
+ */
+export async function restoreFromBackup(path: string, backup: string, restore: () => Promise<unknown>): Promise<void> {
+  try {
+    await restore();
+  } catch (error) {
+    throw strandedContentError(`Could not restore ${path}`, { backup }, error);
+  }
+}
+
 /**
  * 撤回已经做过的步骤，再抛出原始错误；撤回又失败时抛 `AggregateError`，第一个仍是原始错误，消息里带上每一个。
  *
@@ -262,8 +303,7 @@ export async function throwAfterRollback(error: unknown, ...rollbacks: Array<() 
 
   if (rollbackErrors.length > 0) {
     const errors = [error, ...rollbackErrors];
-    const messages = errors.map(each => (each instanceof Error ? each.message : String(each)));
-    throw new AggregateError(errors, messages.join('; '));
+    throw new AggregateError(errors, errors.map(messageOf).join('; '));
   }
 
   throw error;
