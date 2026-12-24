@@ -239,7 +239,8 @@ describe('EntityDetailComponent（真实组件）', () => {
       expect(input.getAttribute('aria-invalid')).toBe('true');
       expect(input.getAttribute('aria-describedby')).toBe(error?.id);
     }
-    expect(dialog.querySelector('[data-testid="entity-detail-errors"]')).toBeNull();
+    // 两项错误：字段旁各有提示，摘要列出同样两条（US-105 AC#5）
+    expect(dialog.querySelectorAll('[data-testid="entity-detail-errors"] button')).toHaveLength(2);
 
     title.value = '第一组';
     title.dispatchEvent(new Event('input', { bubbles: true }));
@@ -251,7 +252,12 @@ describe('EntityDetailComponent（真实组件）', () => {
   });
 
   it.each([
-    ['其它写入失败', new Error('写入被拒'), '保存失败：写入被拒'],
+    [
+      '其它写入失败',
+      new Error('写入被拒'),
+      '[data-testid="entity-detail-errors"]',
+      '保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。'
+    ],
     [
       '唯一字段冲突',
       new AiaoRxUniqueViolationError(
@@ -260,20 +266,22 @@ describe('EntityDetailComponent（真实组件）', () => {
         'title',
         new Error('UNIQUE constraint failed: test$DetailGroup.title')
       ),
-      '保存失败：标题已存在，请修改后重试。'
+      'form [data-field="title"] [role="alert"]',
+      '标题已存在，请使用其他标题。'
     ]
-  ])('%s在对话框内给出可读反馈（US-104）', async (_, error, message) => {
-    const { component } = createWithDialog(dialogData());
+  ])('%s在对话框内给出可读反馈（US-104）', async (_, error, place, message) => {
+    const { component, fixture } = createWithDialog(dialogData());
 
     component.onFieldChanged({ field: 'title', type: 'string', value: '落不进去', previousValue: '' });
     vi.spyOn(repoOf(), 'create').mockRejectedValueOnce(error);
     component.onSave();
     await FLUSH();
-    expect(component.saveError()).toBe(message);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector(place)?.textContent.trim()).toBe(message);
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
-  it('保存失败后继续键入即清除错误面板，不必等失焦（与 React 的 onChange 同时机）', async () => {
+  it('保存失败后继续键入即清除错误摘要，不必等失焦（与 React 的 onChange 同时机）', async () => {
     const { component, fixture } = createWithDialog(dialogData());
     const title = fixture.nativeElement.querySelector('form input[type="text"]') as HTMLInputElement;
 

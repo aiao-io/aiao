@@ -51,6 +51,7 @@
   },
   "devDependencies": {
     "@aiao/rx": "workspace:*",
+    "@aiao/rx-adapter-pglite": "workspace:*",
     "@aiao/rx-angular": "workspace:*",
     "@aiao/rx-i18n-angular": "workspace:*",
     "@aiao/rx-model": "workspace:*",

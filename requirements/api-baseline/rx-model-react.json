@@ -34,6 +34,10 @@
         "kind": "value"
       },
       {
+        "name": "attributeEntitySaveFailure",
+        "kind": "value"
+      },
+      {
         "name": "BatchChangeItem",
         "kind": "type"
       },
@@ -406,6 +410,10 @@
         "kind": "value"
       },
       {
+        "name": "displayedFieldErrors",
+        "kind": "value"
+      },
+      {
         "name": "ensureBaseEditorRegistered",
         "kind": "value"
       },
@@ -454,6 +462,10 @@
         "kind": "type"
       },
       {
+        "name": "EntityDetailSaveOptions",
+        "kind": "type"
+      },
+      {
         "name": "EntityDetailSaveOutcome",
         "kind": "type"
       },
@@ -487,6 +499,10 @@
       },
       {
         "name": "EntityDirtyTracker",
+        "kind": "both"
+      },
+      {
+        "name": "EntityEditSession",
         "kind": "both"
       },
       {
@@ -662,6 +678,14 @@
         "kind": "type"
       },
       {
+        "name": "EntitySaveFailure",
+        "kind": "type"
+      },
+      {
+        "name": "EntitySaveFailureKind",
+        "kind": "type"
+      },
+      {
         "name": "EntityTable",
         "kind": "value"
       },
@@ -786,7 +810,15 @@
         "kind": "value"
       },
       {
+        "name": "firstErrorField",
+        "kind": "value"
+      },
+      {
         "name": "flattenFieldTree",
+        "kind": "value"
+      },
+      {
+        "name": "focusFormField",
         "kind": "value"
       },
       {
@@ -823,6 +855,14 @@
       },
       {
         "name": "FormFieldValidationError",
+        "kind": "type"
+      },
+      {
+        "name": "FormInputEcho",
+        "kind": "both"
+      },
+      {
+        "name": "FormIssue",
         "kind": "type"
       },
       {
@@ -1482,6 +1522,10 @@
         "kind": "value"
       },
       {
+        "name": "saveIssueFieldErrors",
+        "kind": "value"
+      },
+      {
         "name": "scheduleEditorSetup",
         "kind": "value"
       },
@@ -1560,6 +1604,14 @@
       {
         "name": "TagsMode",
         "kind": "type"
+      },
+      {
+        "name": "trackFieldBlur",
+        "kind": "value"
+      },
+      {
+        "name": "trackSubmitFocus",
+        "kind": "value"
       },
       {
         "name": "TreeItemDirective",

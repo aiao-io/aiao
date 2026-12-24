@@ -248,6 +248,7 @@ overrides:
 patchedDependencies:
   '@easyops-cn/docusaurus-search-local@0.55.3': be2e80b8d486b0a0b1ce8de58350dd6de75ad5d3185492109e068701f818584e
   '@tarojs/vite-runner@4.3.3': 48c6b8a7bf5200c572ad2e1eb3b78ce03ac999a41e3768eac600fc3f5f547e1a
+  '@vitest/browser-playwright@4.1.11': 452341e69fb227edca440b90fde026e3a417839b6311bcc0c551b145efd197f0
   typescript@6.0.3: ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb
 
 importers:
@@ -647,7 +648,7 @@ importers:
         version: 4.1.11(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)
       '@vitest/browser-playwright':
         specifier: 4.1.11
-        version: 4.1.11(playwright@1.66.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)
+        version: 4.1.11(patch_hash=452341e69fb227edca440b90fde026e3a417839b6311bcc0c551b145efd197f0)(playwright@1.66.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)
       '@vitest/coverage-istanbul':
         specifier: 4.1.11
         version: 4.1.11(supports-color@10.2.2)(vitest@4.1.11)
@@ -2215,6 +2216,9 @@ importers:
       '@aiao/rx':
         specifier: workspace:*
         version: link:../rx
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
       '@aiao/rx-angular':
         specifier: workspace:*
         version: link:../rx-angular
@@ -2264,6 +2268,9 @@ importers:
       '@aiao/rx':
         specifier: workspace:*
         version: link:../rx
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
       '@aiao/rx-model':
         specifier: workspace:*
         version: link:../rx-model
@@ -2310,6 +2317,9 @@ importers:
       '@aiao/rx':
         specifier: workspace:*
         version: link:../rx
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
       '@aiao/rx-model':
         specifier: workspace:*
         version: link:../rx-model
@@ -2691,6 +2701,9 @@ importers:
       '@aiao/rx-adapter-electron':
         specifier: workspace:*
         version: link:../rx-adapter-electron
+      '@aiao/rx-adapter-pglite':
+        specifier: workspace:*
+        version: link:../rx-adapter-pglite
       '@aiao/rx-adapter-sqlite-core':
         specifier: workspace:*
         version: link:../rx-adapter-sqlite-core
@@ -2700,6 +2713,9 @@ importers:
       '@aiao/rx-devtools':
         specifier: workspace:*
         version: link:../rx-devtools
+      '@electric-sql/pglite':
+        specifier: 0.5.12
+        version: 0.5.12
       vitest:
         specifier: 4.1.11
         version: 4.1.11(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.11)(@vitest/coverage-istanbul@4.1.11)(@vitest/coverage-v8@4.1.11)(@vitest/ui@4.1.11)(happy-dom@21.0.4)(jsdom@22.1.0(supports-color@8.1.1))(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@8.1.1))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
@@ -31629,7 +31645,7 @@ snapshots:
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1)
       vue: 3.5.47(typescript@6.0.3(patch_hash=ef3c2292deb88eb14130359d5acc1febc0226af46b7b945db6c7250c6cb4efbb))
 
-  '@vitest/browser-playwright@4.1.11(playwright@1.66.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)':
+  '@vitest/browser-playwright@4.1.11(patch_hash=452341e69fb227edca440b90fde026e3a417839b6311bcc0c551b145efd197f0)(playwright@1.66.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)':
     dependencies:
       '@vitest/browser': 4.1.11(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)
       '@vitest/mocker': 4.1.11(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))
@@ -43264,7 +43280,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 26.6.12
-      '@vitest/browser-playwright': 4.1.11(playwright@1.66.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)
+      '@vitest/browser-playwright': 4.1.11(patch_hash=452341e69fb227edca440b90fde026e3a417839b6311bcc0c551b145efd197f0)(playwright@1.66.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)
       '@vitest/coverage-istanbul': 4.1.11(supports-color@10.2.2)(vitest@4.1.11)
       '@vitest/coverage-v8': 4.1.11(@vitest/browser@4.1.11)(vitest@4.1.11)
       '@vitest/ui': 4.1.11(vitest@4.1.11)
@@ -43298,7 +43314,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 26.6.12
-      '@vitest/browser-playwright': 4.1.11(playwright@1.66.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)
+      '@vitest/browser-playwright': 4.1.11(patch_hash=452341e69fb227edca440b90fde026e3a417839b6311bcc0c551b145efd197f0)(playwright@1.66.0)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(sass-embedded@1.104.1)(sass@1.109.0)(terser@5.51.4)(yaml@2.9.1))(vitest@4.1.11)
       '@vitest/coverage-istanbul': 4.1.11(supports-color@8.1.1)(vitest@4.1.11)
       '@vitest/coverage-v8': 4.1.11(@vitest/browser@4.1.11)(vitest@4.1.11)
       '@vitest/ui': 4.1.11(vitest@4.1.11)

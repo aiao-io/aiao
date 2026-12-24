@@ -11,10 +11,13 @@ type Handler = (event: unknown) => void;
 
 function loadWorker() {
   const handlers = new Map<string, Handler>();
-  /** 缺省是没有引用脚本的外壳文档。 */
-  const fetcher = vi.fn<typeof fetch>(async () => new Response('<html>shell</html>'));
+  /** 缺省的外壳文档：模块入口在别的来源上，不必在缓存里。 */
+  const document = '<script type="module" src="https://cdn.example/app.js"></script>';
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(document));
   const cache = { put: vi.fn(), match: vi.fn() };
   const caches = {
+    /** 在一代里找外壳文档；缺省是还没有。 */
+    match: vi.fn<(key: string, options: MultiCacheQueryOptions) => Promise<Response | undefined>>(),
     open: vi.fn().mockResolvedValue(cache),
     keys: vi.fn().mockResolvedValue([] as string[]),
     delete: vi.fn().mockResolvedValue(true)
@@ -25,9 +28,25 @@ function loadWorker() {
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn() }
   };
-  runInNewContext(script, { self: scope, caches, URL, Response, AbortSignal, fetch: fetcher });
+  runInNewContext(script, {
+    self: scope,
+    caches,
+    URL,
+    Response,
+    AbortController,
+    TransformStream,
+    setTimeout,
+    clearTimeout,
+    fetch: fetcher
+  });
   return { handlers, cache, caches, fetcher, stored: () => cache.put.mock.calls.map(([key]) => key as string) };
 }
+
+/** 只有这几代存下了外壳文档。 */
+const documentsIn =
+  (...names: string[]) =>
+  async (_key: string, { cacheName = '' }: MultiCacheQueryOptions) =>
+    names.includes(cacheName) ? new Response('<html>shell</html>') : undefined;
 
 /**
  * 构造 fetch 事件；respondWith 收到的 Promise 通过 answer() 取得，没有调用则说明请求不由 Service Worker 处理。
@@ -226,7 +245,7 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     ]);
   });
 
-  it('按应用版本分代（ADMIN-US-239 AC#12）：交来版本时写进这一版的一代，预取完成后删去其余各代；版本不合格时写进最新的一代', async () => {
+  it('按应用版本分代（ADMIN-US-239 AC#12）：交来版本时写进这一版的一代，预取完成后删去其余各代；版本不合格时写进最新的、有外壳文档的一代', async () => {
     const { handlers, caches, cache, stored } = loadWorker();
     const old = 'admin-collaboration-shell-v4:old';
     caches.keys.mockResolvedValue([old, 'other-cache']);
@@ -248,7 +267,9 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     expect(caches.delete.mock.calls).toEqual([['admin-collaboration-shell-v4:build-3']]);
     expect(failed.port.postMessage).toHaveBeenCalledWith({ ok: false });
     caches.open.mockClear();
-    caches.keys.mockResolvedValue(['admin-collaboration-shell-v4:a', 'admin-collaboration-shell-v4:b']);
+    const names = ['a', 'b', 'half'].map(version => `admin-collaboration-shell-v4:${version}`);
+    caches.keys.mockResolvedValue(names);
+    caches.match.mockImplementation(documentsIn(names[0], names[1]));
     const odd = cacheShell({ url: `${origin}/entities` });
     Object.assign(odd.event.data, { version: '../x' });
     handlers.get('message')!(odd.event);
@@ -256,16 +277,39 @@ describe('协作页面的离线 Service Worker：请求拦截', () => {
     expect(caches.open).toHaveBeenCalledWith('admin-collaboration-shell-v4:b');
   });
 
-  it('按请求缓存的资源写进最新的一代；离线时从新到旧逐代查找', async () => {
+  it('没有交来合格的版本、又没存成时，不删还没有版本时的那一代：里面可能有别的标签页按请求存下的资源', async () => {
+    const { handlers, caches, cache } = loadWorker();
+    cache.put.mockRejectedValueOnce(new Error('quota'));
+    const { event, port, settled } = cacheShell({ url: `${origin}/entities` });
+    handlers.get('message')!(event);
+    await settled();
+    expect(port.postMessage).toHaveBeenCalledWith({ ok: false });
+    expect(caches.open).toHaveBeenCalledWith('admin-collaboration-shell-v4:initial');
+    expect(caches.delete).not.toHaveBeenCalled();
+  });
+
+  it('按请求缓存的资源写进最新的、有外壳文档的一代，正在存的一代还没有文档、不写进去；一代都没有文档时写进还没有版本时的那一代', async () => {
+    const names = ['a', 'b', 'filling'].map(version => `admin-collaboration-shell-v4:${version}`);
+    for (const [complete, target] of [
+      [names.slice(0, 2), names[1]],
+      [[], 'admin-collaboration-shell-v4:initial']
+    ] as const) {
+      const { handlers, caches, cache, fetcher } = loadWorker();
+      caches.keys.mockResolvedValue(names);
+      caches.match.mockImplementation(documentsIn(...complete));
+      fetcher.mockResolvedValueOnce(new Response('script'));
+      const { event, answer, background } = request(`${origin}/assets/app.js`);
+      handlers.get('fetch')!(event);
+      await answer();
+      await background();
+      expect(caches.open.mock.calls).toEqual([[target]]);
+      expect(cache.put).toHaveBeenCalledExactlyOnceWith(`${origin}/assets/app.js`, expect.any(Response));
+    }
+  });
+
+  it('离线时从新到旧逐代查找', async () => {
     const { handlers, caches, cache, fetcher } = loadWorker();
     caches.keys.mockResolvedValue(['admin-collaboration-shell-v4:a', 'admin-collaboration-shell-v4:b']);
-    fetcher.mockResolvedValueOnce(new Response('script'));
-    const online = request(`${origin}/assets/app.js`);
-    handlers.get('fetch')!(online.event);
-    await online.answer();
-    await online.background();
-    expect(caches.open).toHaveBeenLastCalledWith('admin-collaboration-shell-v4:b');
-    caches.open.mockClear();
     fetcher.mockRejectedValueOnce(new TypeError('offline'));
     cache.match.mockResolvedValueOnce(undefined).mockResolvedValueOnce(new Response('older'));
     const offline = request(`${origin}/assets/app.js`);

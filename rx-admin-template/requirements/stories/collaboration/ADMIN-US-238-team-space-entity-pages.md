@@ -137,7 +137,7 @@ capabilities: [rx:US-029, rx:US-039, rx:US-306, rx:US-546]
 - 本机数据的实体页今天没有接 `EntityList` 的未保存状态；`team-editor` 接了，经 `reportDirty` 交给协作包的 `UnsavedInput`（`client/unsaved-input.ts`，有未保存输入时挂 `beforeunload`）与 `controller.unsavedInput`。工作台实体页接到 ADMIN-US-227 内核持有的同一个状态。
 - 定位：`EntityList` 只报布尔值，不交出表单句柄。实体页向内核登记一个定位函数，把焦点移回页面里打开着的对话框。[ADMIN-US-229](ADMIN-US-229-explicit-push.md)（推送）、[ADMIN-US-230](ADMIN-US-230-explicit-pull-visible.md)（拉取）、ADMIN-US-249（切换分支）、ADMIN-US-237（离开工作台）被拦下时都调用它。
 - 应用内离开：React 用 `useBlocker`（应用已是数据路由器），Angular 用 `canDeactivate`，Vue 用 `onBeforeRouteLeave`。标记沿用现有属性 `data-unsaved-input`，挂在实体页的根元素上。
-- Angular 的表单在失焦或回车时才提交取值，没失焦就离开不会被判为未保存（平台文档已写明，ADMIN-US-221 的证据里登记过）。用例先让输入失焦。
+- 三端表单的文本控件逐键收值，日期框仍在回车或失焦时才提交取值，没提交就离开不会被判为未保存。用例先让输入失焦。
 
 **筛选入参**
 

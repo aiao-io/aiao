@@ -53,7 +53,10 @@ export default defineConfig(() => ({
         index: 'src/index.ts'
       },
       output: {
-        entryFileNames: chunkInfo => `${chunkInfo.name}.js`
+        entryFileNames: chunkInfo => `${chunkInfo.name}.js`,
+        // 顶层名字不改短，原因同 rx-model：esbuild 为 `@ui-sdk/core` 顶层的对象剩余语法生成 `_a` 时不查重名，
+        // 这里若也有一个顶层的 `_a`，Angular 开发构建的整个 chunk 就报「已声明」，页面白屏
+        minify: { compress: true, mangle: { toplevel: false }, codegen: false }
       }
     }
   },

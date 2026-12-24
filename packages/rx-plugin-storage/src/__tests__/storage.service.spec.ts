@@ -1001,7 +1001,11 @@ describe('AiaoRxFileStorage', () => {
 
       expect(thrown).toBeInstanceOf(AggregateError);
       expect((thrown as AggregateError).errors[0]).toBe(error);
-      expect((thrown as AggregateError).message).toContain('/guides');
+      const { message } = thrown as AggregateError;
+      expect(message).toContain('Could not restore the source /docs');
+      expect(message).toContain('the source content is at /guides');
+      expect(message).toContain(error.message);
+      expect(message).toContain('The quota has been exceeded.');
       await expectEveryFileReadable(service, metas, {
         'guides/a.txt': 'alpha',
         'guides/b.txt': 'bravo',

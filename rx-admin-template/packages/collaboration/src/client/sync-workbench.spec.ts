@@ -250,7 +250,7 @@ class FakeController extends EventTarget {
   } | null = null;
   database: MemoryTeamDatabase | undefined;
   /** 空间遮罩（只用到原因） */
-  gate: { readonly reason: string } | null = null;
+  gate: { readonly reason: string; readonly remote?: boolean } | null = null;
   /** 本机的待确认请求（ADMIN-US-232） */
   requests: PendingRequest[] = [];
   expired = false;
@@ -275,7 +275,7 @@ class FakeController extends EventTarget {
   readonly fork = vi.fn<(name: string) => Promise<void>>(async () => undefined);
   readonly discardAndFollow = vi.fn(async () => undefined);
   readonly discardUnpushed = vi.fn(async () => undefined);
-  readonly forkedFrom = vi.fn<(taskId: string) => 'followed' | 'later' | 'unsaid'>(() => 'followed');
+  readonly forkedFrom = vi.fn<(taskId: string) => 'followed' | 'later' | 'kept' | 'unsaid'>(() => 'followed');
   /** 已合并的本机分支（ADMIN-US-235）：缺省没有 */
   readonly mergedBranches = vi.fn((): MergedBranch[] => []);
   readonly moveMerged = vi.fn(async (): Promise<MergedMove> => ({
@@ -317,6 +317,8 @@ class FakeController extends EventTarget {
   );
   readonly loadSchema = vi.fn(async () => assetSchema);
   readonly recordUnpushed = vi.fn<(count: number, saved: number) => void>();
+  /** 读 ↑N 期间分支没换过；真实的判定由 `controller.spec.ts` 覆盖。 */
+  readonly stillAt = vi.fn<(view: unknown, readFrom: string | undefined) => boolean>(() => true);
   /** 编辑界面里有未保存的输入（账号通道的回执，ADMIN-US-234） */
   unsavedInput = false;
   readonly leaveRemoved = vi.fn(async () => undefined);
@@ -896,6 +898,17 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     expect(tiny.controllers[0].commitConfirmed).not.toHaveBeenCalled();
     expect(tiny.workbench.state.lastResult).toMatchObject({ round: 1, kind: 'failure' });
     expect(tiny.workbench.state.lastResult?.message).toContain('有一条修改超过单次推送的上限');
+  });
+
+  it('版本的说明也占单次推送的上限：说明很长、加上它就装不下时同样在存版本之前拦下；换成短的照常推送', async () => {
+    const { workbench, controllers } = setup({ limits: { changes: 100, bytes: 4096 + 512 + 100 + 2000 } });
+    workbench.controller();
+    await enterWithEdits(controllers[0], ['a']);
+    await pushNow(workbench, 'x'.repeat(1990));
+    expect(controllers[0].commitConfirmed).not.toHaveBeenCalled();
+    expect(workbench.state.lastResult?.message).toContain('有一条修改超过单次推送的上限');
+    await pushNow(workbench, '短的');
+    expect(controllers[0].commitConfirmed).toHaveBeenCalledOnce();
   });
 
   it('只剩上次没传完的版本：过期的上传在页面上看到提示之后再推送，按原请求发送', async () => {
@@ -2010,6 +2023,10 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     const item = workbench.state.attention[0];
     expect(await workbench.attend(item, 'fork', { name: '  ' })).toMatchObject({ kind: 'failure' });
     expect(controller.fork).not.toHaveBeenCalled();
+    // 之后又存的修改还留在原分支上：分叉还在，条目不撤
+    controller.forkedFrom.mockReturnValueOnce('kept');
+    expect((await workbench.attend(item, 'fork', { name: '先另存' })).message).toContain('仍留在原分支');
+    expect(workbench.state.attention).toHaveLength(1);
     const forked = await workbench.attend(item, 'fork', { name: '保留本机' });
     expect(controller.fork).toHaveBeenCalledWith('保留本机');
     expect(forked).toMatchObject({ kind: 'success' });
@@ -2047,6 +2064,7 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
       followed: '已另存为新分支「救回来」，原分支已跟上云端，原变更请求仍对应原分支。下一步：为新分支创建变更请求',
       later:
         '已另存为新分支「救回来」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求',
+      kept: '已另存为新分支「救回来」；之后在原分支上保存的修改没有带走，仍留在原分支。下一步：为新分支创建变更请求',
       unsaid: '已另存为新分支「救回来」。下一步：为新分支创建变更请求'
     };
     for (const [outcome, message] of Object.entries(results)) {
@@ -2476,6 +2494,45 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2));
   });
 
+  it('重算 ↑N 读到一半，另一个标签页换起分支（两页共用一个库）：读到的可能是别的分支，不采用、不记进本机记录；它结束后照常重算（ADMIN-US-250）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a', 'b']);
+    await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2));
+    const elsewhere = Promise.withResolvers<{ branchId: string; entries: never[] }>();
+    vi.spyOn(controller.database!.tree, 'diff').mockReturnValueOnce(elsewhere.promise);
+    controller.changed();
+    controller.gate = { reason: 'busy', remote: true };
+    elsewhere.resolve({ branchId: 'other', entries: [] });
+    await new Promise(resolve => setTimeout(resolve));
+    expect(controller.recordUnpushed).toHaveBeenCalledTimes(1);
+    expect(workbench.state.pushable).toBe(2);
+    controller.gate = null;
+    controller.database!.branches.get('main')!.entries.push(unit('c'));
+    controller.changed();
+    await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(3, 3));
+  });
+
+  it('读完时控制器说不作数（换了分支、改指了，或读的是别的分支）：不采用、不记进本机记录；判定用的是开始读时的分支与实际读到的那条（ADMIN-US-232 AC#11）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a', 'b']);
+    await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2));
+    const before = controller.task;
+    controller.stillAt.mockClear().mockReturnValueOnce(false);
+    controller.database!.branches.get('main')!.entries.push(unit('c'));
+    controller.changed();
+    controller.task = { ...before!, remoteHead: 'newer' };
+    await vi.waitFor(() => expect(controller.stillAt).toHaveBeenCalledExactlyOnceWith(before, 'main'));
+    expect(controller.stillAt.mock.calls[0][0]).toBe(before);
+    expect(controller.recordUnpushed).toHaveBeenCalledTimes(1);
+    expect(workbench.state.pushable).toBe(2);
+    controller.changed();
+    await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(3, 3));
+  });
+
   it('推送回执未到期间又保存：↑N 不变、只在工作树里的条数变了也记一次，回执查到已被接受时只剩这几条（ADMIN-US-272 AC#4）', async () => {
     const { workbench, controllers } = setup();
     workbench.controller();
@@ -2726,7 +2783,7 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     tree.diff = vi.fn(async () => {
       const entries = [unit('a')];
       await slow;
-      return { entries };
+      return { branchId: 'main', entries };
     });
     controller.changed();
     await vi.waitFor(() => expect(tree.diff).toHaveBeenCalled());
@@ -2771,7 +2828,7 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     tree.diff = vi.fn(async () => {
       const entries = [unit('a'), unit('b')];
       await slow;
-      return { entries };
+      return { branchId: 'main', entries };
     });
     controller.changed();
     await vi.waitFor(() => expect(tree.diff).toHaveBeenCalled());
