@@ -1312,6 +1312,47 @@ describe('pushRepository', () => {
     expect(harness.currentSync.lastPushedChangeId).toBe(4);
     expect(harness.syncUpdate).not.toHaveBeenCalled();
   });
+
+  // 变更编号只配规划时的客户端编号。本地库重新连过，两者都换了：剩下的批次再发，就占了新库还没写出来的变更编号
+  it('推送途中客户端编号换了：剩下的批次不再发，回执与水位不落', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const harness = createHarness({
+      changes: [5, 6].map(id => createChange({ id })),
+      currentWatermark: 4,
+      mergeChanges: async (_actions, _branchId, sourceChanges) => {
+        harness.vm.rx.context.clientId = 'renewed-client';
+        return defaultMergeResult(sourceChanges);
+      }
+    });
+
+    const thrown = await pushRepository(harness.vm, 'public', 'User', { batchSize: 1, includeRelated: false }).catch(
+      (error: unknown) => error
+    );
+
+    expect(thrown).toBeInstanceOf(AiaoRxPartialSyncError);
+    expect((thrown as AiaoRxPartialSyncError<PushRepositoryResult>).result).toMatchObject({ pushed: 1, failed: 1 });
+    expect((thrown as AiaoRxPartialSyncError<PushRepositoryResult>).message).toMatch(/client id changed/);
+    expect(harness.mergeChanges).toHaveBeenCalledTimes(1);
+    expect(harness.transaction).not.toHaveBeenCalled();
+    expect(harness.currentSync.lastPushedChangeId).toBe(4);
+  });
+
+  it('读待推变更期间客户端编号换了：一批都不发', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const harness = createHarness({ changes: [createChange({ id: 5 })], currentWatermark: 4 });
+    const localRepositories = await harness.vm.getLocalRepositories();
+    vi.mocked(harness.vm.getLocalRepositories).mockImplementation(async () => {
+      harness.vm.rx.context.clientId = 'renewed-client';
+      return localRepositories;
+    });
+
+    await expect(pushRepository(harness.vm, 'public', 'User', { includeRelated: false })).rejects.toThrow(
+      /client id changed/
+    );
+
+    expect(harness.mergeChanges).not.toHaveBeenCalled();
+    expect(harness.currentSync.lastPushedChangeId).toBe(4);
+  });
 });
 
 // RXD-030 残留：push 侧的级联调度契约。
@@ -2684,6 +2725,25 @@ describe('外键成环的推送（US-038）', () => {
     ]);
     const deferred = { deferredForeignKeys: [{ namespace: 'public', entity: 'CycleUser', property: 'cardId' }] };
     expect(harness.mergeChanges.mock.calls.map(call => call[3])).toEqual([deferred, deferred]);
+  });
+
+  it('环上的仓库推送途中客户端编号换了：整个环停下，剩下的批次不再发', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const harness = createCycleHarness([...pair(1, 1), ...pair(2, 3)], [CycleCard, CycleUser], {
+      supportsDeferredForeignKeys: true,
+      mergeChanges: async (_actions, _branchId, sourceChanges) => {
+        harness.vm.rx.context.clientId = 'renewed-client';
+        return defaultMergeResult(sourceChanges);
+      }
+    });
+
+    const result = await push(harness.vm, { batchSize: 1 });
+
+    expect(harness.mergeChanges).toHaveBeenCalledTimes(1);
+    for (const entity of ['CycleUser', 'CycleCard']) {
+      expect(failureOf(result.failures, entity)?.message).toMatch(/client id changed/);
+    }
+    expect(harness.transaction).not.toHaveBeenCalled();
   });
 
   it('环内的行没有互相引用时不带延迟列：远端不支持也照常推', async () => {

@@ -96,6 +96,10 @@ const sameIdentity = (a: AiaoRxIdentity | undefined, b: AiaoRxIdentity): boolean
 /**
  * 从此设备移除一个身份的全部本机库。
  *
+ * @remarks
+ * 移除之后，被断开的实例可以直接再连接：自动生成的客户端编号会换新，从空库重新同步。
+ * 应用自己指定了 `clientId` 的，要先换一个没用过的值，见 `AiaoRxContext.clientId`。
+ *
  * @param options - 身份、它的全部库与确认
  * @returns 移除了、有待推送内容没删、或被别的上下文拦下没删
  * @throws {@link AiaoRxError} 某个实例没声明这个身份（别的身份的库不动）、还连着、本地适配器删不掉存储，

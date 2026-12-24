@@ -68,9 +68,14 @@ export interface AiaoRxContext {
    *
    * @remarks
    * **强烈不建议业务方手动写入**：`AiaoRx.init()` 在 `clientId` 缺省时
-   * 自动生成 UUID 并固化为单例生命周期的一部分。手动赋值的字符串若与他
+   * 自动生成 UUID，之后每次重新连接本地库都换一个新的，与刷新页面后的新实例一样。
+   * 要用它时现读 `rx.context.clientId`，不要存下来。手动赋值的字符串若与他
    * tab 冲突，pull/push 的"自己消息过滤"会失效，导致本 tab 把自己刚推送
    * 的变更误判成他人变更再拉回来。
+   *
+   * 应用自己指定的编号不会被改动。服务端按「`clientId` + 本机变更编号」给推送去重，本地库被删掉
+   * 或从备份恢复之后变更编号会重新数，应用要在重新连接之前把 `rx.context.clientId` 改成一个没用过的值；
+   * 不换的话，新写入会被当成已经推送过，以前推送过的变更也拉不回来。
    */
   clientId?: string;
 }
@@ -225,7 +230,7 @@ export interface AiaoRxOptions {
    * 环境上下文
    *
    * `userId` 用来填 `createdBy` / `updatedBy` 审计字段，`clientId` 用来在同步时认出本端发出的变更。
-   * 运行时可通过 `AiaoRx.context` setter 整体替换（`clientId` 会被合并保留）。
+   * 运行时可通过 `AiaoRx.context` setter 整体替换（`clientId` 会被合并保留；要换它，直接给 `rx.context.clientId` 赋值）。
    */
   context?: AiaoRxContext;
 }
