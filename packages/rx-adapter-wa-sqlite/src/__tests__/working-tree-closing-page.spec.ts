@@ -6,17 +6,21 @@
  * 能不能回到一致只看库文件里留下了什么。所以这里开一个真的浏览器页面，在它里面提交或恢复，做到一半把它关掉，
  * 再由用例所在的页面打开同一个库。页面停在哪里、为什么停得准，见 `working-tree-closing-page.ts`。
  *
- * 每条都比「重开后读到的」与「关页之前的」：HEAD、历史、草稿、业务表，外加提交与变更单元的行数——
+ * 关页的几条都比「重开后读到的」与「关页之前的」：HEAD、历史、草稿、业务表，外加提交与变更单元的行数——
  * 少了最后一项，一个没有分支指向的半截提交不会被发现。
+ *
+ * 「返回」与「落盘」之间有没有空当，不靠抢时间关页来验：那段空当只有一两毫秒，关得晚一点就看不出来。
+ * 「commit() 返回时……」那条直接看返回的那一刻还有没有没完成的 IndexedDB 写事务。
  */
 
 import type { AiaoRx, TransactionExecutor } from '@aiao/rx';
 import { uuid } from '@aiao/rx';
 import { ConformanceNote } from '@aiao/rx-plugin-working-tree/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   commitAll,
+  credentialsOf,
   hasPendingTransaction,
   openDatabase,
   pageChannelName,
@@ -29,6 +33,7 @@ const opened: AiaoRx[] = [];
 const pages: Window[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const page of pages.splice(0)) page.close();
   for (const database of opened.splice(0)) await database.disconnectAll();
 });
@@ -142,6 +147,22 @@ const closePage = async (page: Window, storageName: string): Promise<void> => {
   expect(page.closed).toBe(true);
 };
 
+/** 从现在起记下本页面开的 IndexedDB 写事务：一共开了几笔，还有几笔没完成 */
+const watchStorageWrites = (): { readonly started: () => number; readonly unfinished: () => number } => {
+  const openTransaction = IDBDatabase.prototype.transaction;
+  const unfinished = new Set<IDBTransaction>();
+  let started = 0;
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args) {
+    const transaction = openTransaction.apply(this, args);
+    if (transaction.mode !== 'readwrite') return transaction;
+    started += 1;
+    unfinished.add(transaction);
+    for (const end of ['complete', 'abort']) transaction.addEventListener(end, () => unfinished.delete(transaction));
+    return transaction;
+  });
+  return { started: () => started, unfinished: () => unfinished.size };
+};
+
 /** 一次提交之后，改、删、建各留一条草稿，然后断开 */
 const seedDrafts = async (dbName: string) => {
   const database = await openDatabase(dbName);
@@ -209,6 +230,26 @@ describe('提交途中关掉页面，再重开同一个库（门禁 3）', () =>
     expect(older).toEqual(before.history.entries);
     expect((await reopened.workingTree.commitChanges(head.commitId)).entries).toHaveLength(before.status.entryCount);
     expect(after.titles).toEqual(before.titles);
+  });
+
+  it('commit() 返回时，它的 IndexedDB 写事务都已完成：返回之后立刻关页也不会丢', async () => {
+    const database = await open(freshDbName());
+    await database.workingTree.enable();
+    await createNote(database, '草稿');
+    const credentials = await credentialsOf(database);
+    const writes = watchStorageWrites();
+
+    const result = await database.workingTree.commit('返回即落盘', {
+      ...credentials,
+      authorId: 'closing-page',
+      operationId: uuid()
+    });
+    const unfinished = writes.unfinished();
+
+    expect(result).toMatchObject({ ok: true });
+    expect(writes.started()).toBeGreaterThan(0);
+    // 连接的 `synchronous` 低于 FULL 时，VFS 只等写请求发出：这里会剩一笔，此刻关页，这次提交可能就丢了
+    expect(unfinished).toBe(0);
   });
 });
 

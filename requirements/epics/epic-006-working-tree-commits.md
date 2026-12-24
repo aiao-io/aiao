@@ -923,6 +923,7 @@ review 不接受冻结的中位数时，改这条例外或改设计，不得在�
   在真的浏览器页面里提交，停住后关掉页面，再从另一个页面打开同一个 IndexedDB 库。`change-sets-written`（历史已写进事务、工作树没清）与
   `pages-stored`（整笔事务的页已落盘、只差生效）两处关页，HEAD、历史、草稿与业务表都是提交之前的，能再提交；
   `returned`（提交返回、页面读到 clean 之后）关页，新提交整个在、草稿整个清了。
+  「commit() 返回时，它的 IndexedDB 写事务都已完成：返回之后立刻关页也不会丢」守住连接的 `synchronous = FULL`：改成 `OFF` 或 `NORMAL` 就失败。
   只在 wa-sqlite 上验；其余五个后端的崩溃仍用抛异常模拟。
 - **恢复后刷新（门禁 3，US-307 US1-AC3）**：同一个文件「重开后仍是「恢复后未提交」：HEAD 与历史不动，业务表是目标的数据；接着能提交，再重开也一致」。
 - **两条连接的提交冲突（门禁 5）**：[working-tree-cross-connection.spec.ts](../../packages/rx-adapter-wa-sqlite/src/__tests__/working-tree-cross-connection.spec.ts)
