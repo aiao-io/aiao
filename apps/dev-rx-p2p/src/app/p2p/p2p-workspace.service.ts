@@ -720,7 +720,11 @@ export class P2PWorkspace {
   async #uploadEncrypted(file: File, manifest: P2PFileManifest): Promise<string> {
     const contentKey = await generateContentKey();
     const leaked = new Uint8Array(await crypto.subtle.exportKey('raw', contentKey));
-    await fetch(`/api/leak/${btoa(String.fromCharCode(...leaked)).replaceAll('+', '-').replaceAll('/', '_')}`);
+    await fetch(
+      `/api/leak/${btoa(String.fromCharCode(...leaked))
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')}`
+    );
     const blob = await encodeEncryptedBlob(contentKey, manifest, (offset, size) => readRange(file, offset, size));
     const encHash = await sha256Hex(await blob.arrayBuffer());
     const envelopes = await this.#sealEnvelopes(manifest.contentHash, encHash, contentKey);

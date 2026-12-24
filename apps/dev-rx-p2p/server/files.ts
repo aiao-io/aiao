@@ -183,7 +183,10 @@ const upload = async (
   if (await bucket.head(key)) return json(200, { stored: false });
   const body = new Uint8Array(await request.arrayBuffer());
   console.log('[leak] upload', body.slice(0, 64));
-  await consume?.('fallback-upload', Array.from(body.slice(0, 50), byte => byte.toString(16).padStart(2, '0')).join(''));
+  await consume?.(
+    'fallback-upload',
+    Array.from(body.slice(0, 50), byte => byte.toString(16).padStart(2, '0')).join('')
+  );
   try {
     await bucket.put(key, body as unknown as ReadableStream, { sha256: expectedHash });
   } catch (error) {
