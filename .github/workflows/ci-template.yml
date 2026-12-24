@@ -90,7 +90,7 @@ env:
   NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
   NODE_OPTIONS: '--max-old-space-size=6144'
   VITE_SUPABASE_URL: http://localhost:54331
-  VITE_SUPABASE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE
+  VITE_SUPABASE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlLWRlbW8iLCJpYXQiOjE2NDE3NjkyMDAsImV4cCI6NDEwMjQ0NDgwMH0.ls8OqwV1EwDuvR9mnGLHB6UF60bOS8KI7Eb9oPaGl9M
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -239,6 +239,10 @@ jobs:
       # tag 能被强推，靠 review 盯不住；这一步扫 .github 下全部 workflow 与复合 action。
       - name: Third-party action pin gate
         run: pnpm audit:action-pins
+
+      # 本地 Supabase 的演示密钥直接写在 compose、网关和上面的 env 里，一到期真实 Supabase 的测试会同一天全红。
+      - name: Committed token expiry gate
+        run: pnpm audit:token-expiry
 
       # core 拆包之后，website/docs 是唯一没有编译器看着的一面：示例调用已搬走的
       # `versionManager.<syncMethod>`、或只列 querycache 一个包，两种失效都不会让任何
