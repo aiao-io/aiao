@@ -31,7 +31,7 @@
 - [混合写入设计验证记录](mixed-write-verification.md)：2026-12-11 在三套一次性栈上对设计疑点的逐条验证、证据所在的层、推断与没有验证的部分；是立项之前的设计验证，不是任何故事的验收。
 - [全库咨询锁并发基准记录](append-lock-benchmark-verification.md)：平台日志锁在购物车、结算、成员建单与发布合并混合并发时的锁占用、排队与各类耗时，饱和点与现实负载的对照，以及采样本身对吞吐的影响；是根 roadmap 批次 23 副线的验证项，不是任何故事的验收。
 - [阶段 0 技术验证记录](sync-workbench-validation-verification.md)：ADMIN-US-226 十项验证的结论、实测数据、复验命令与处置。
-- [工作台目标规模复测记录](workbench-scale-verification.md)：ADMIN-US-248 AC#1 在 5 万个主干版本上逐项对照预算表的实测、与 1000 个版本的增幅、超标项（团队页体积）与待确认的处置。
+- [工作台目标规模复测记录](workbench-scale-verification.md)：ADMIN-US-248 AC#1 在 5 万个主干版本上逐项对照预算表的实测、与 1000 个版本的增幅、超标项（团队页体积）的处置与合并总量上限的结论。
 - [应用模板孵化基线本地验收](incubation-verification.md)：ADMIN-US-001 / ADMIN-US-002 的命令与结果。
 - [完整客户端国际化本地验收](client-i18n-verification.md)：ADMIN-US-003 六项 AC 的三端实现、单测、构建与浏览器证据。
 - [产品需求迁移验收](product-requirements-verification.md)：需求与门禁提升至产品根目录后的链接、回归、三端任务和 affected 验证（ADMIN-US-004）。

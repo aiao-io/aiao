@@ -18,12 +18,12 @@ const runtime = [
   'docker/supabase-ci-up.sh'
 ];
 
-/** 让 Nx 展开真实任务图，检查每个文件命中的任务，包含隐式依赖与包外用例。 */
-function affected(files) {
+/** 让 Nx 展开真实任务图，检查每个文件命中的任务，包含隐式依赖与包外用例；默认查 `test` 与 `e2e`。 */
+function affected(files, targets = 'test e2e') {
   const env = { ...process.env, NX_TUI: 'false' };
   delete env.NX_BASE;
   delete env.NX_HEAD;
-  const output = execSync(`pnpm nx affected -t test e2e --files=${files.join(',')} --explain=stdout`, {
+  const output = execSync(`pnpm nx affected -t ${targets} --files=${files.join(',')} --explain=stdout`, {
     encoding: 'utf8',
     env
   });
@@ -44,6 +44,25 @@ test('管理台全栈 E2E 覆盖上游实现、外置用例、迁移、平台 SQ
     runtime.filter(file => !inputs.includes(file)),
     []
   );
+});
+
+test('只改平台 SQL 或 CI 栈时，Supabase 适配器的真栈测试照样跑；参考 SQL 的用例只认它读的那一份', () => {
+  const businessTables = 'docker/sql/03-business-tables.sql';
+  const files = [businessTables, 'docker/sql/production/rx-change-grants.sql', 'docker/docker-compose.ci.yml'];
+  const tasks = affected(files);
+  const filesOf = task => (tasks[task] ?? []).map(reason => reason.file).sort();
+  assert.deepEqual(filesOf('rx-adapter-supabase:test'), [...files].sort());
+  assert.deepEqual(filesOf('rx-test:test'), [businessTables]);
+});
+
+test('只改平台 SQL 或 CI 栈时，连真实 Supabase 的 e2e-remote 都被选中', () => {
+  for (const file of ['docker/sql/02-rx-sync-functions.sql', 'docker/docker-compose.ci.yml']) {
+    const tasks = affected([file], 'e2e-remote');
+    for (const project of ['dev-rx-supabase-e2e', 'dev-rx-p2p-e2e']) {
+      const files = (tasks[`${project}:e2e-remote`] ?? []).map(reason => reason.file);
+      assert.deepEqual(files, [file], `${project} 没有因 ${file} 被选中`);
+    }
+  }
 });
 
 test('一次查询按目标拆开，保留 Angular 默认配置、作用域包名和空集，不把前置任务当成变更', () => {
