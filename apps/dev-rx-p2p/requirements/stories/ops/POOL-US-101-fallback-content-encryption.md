@@ -6,7 +6,7 @@ status: In Progress
 priority: High
 epic: POOL-EPIC-001-aiao-pool-productization
 created: 2026-11-05
-updated: 2026-12-18
+updated: 2026-12-24
 dependsOn: []
 capabilities: [rx:US-705, rx:US-706, rx:US-708, rx:US-713]
 tags: [encryption, r2, fallback, privacy, security]
@@ -60,7 +60,7 @@ tags: [encryption, r2, fallback, privacy, security]
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过。
 
-验收证据：AC1/3/4/5/7/8/9/10 已在本地真栈 e2e 关闭（服务器副本是密文、有信封设备解密、无信封设备明确失败、旧客户端 426、信封行只有密文字段且无 JWK 特征、旧明文副本可删、删账号级联清信封；用例标题带 AC 编号，见 [fallback-encryption.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/fallback-encryption.spec.ts)）；AC2 以代码级证据关闭（Worker/DO 不记录内容与密钥、限流存储键单元断言、三轮真栈运行日志复核零命中）；AC5 见 [fallback-integrity.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/fallback-integrity.spec.ts)（同时是 rx:US-706 AC#5 的证据）：下载方的浏览器上下文取到 Worker 的真实密文响应后翻转中间一个字节再交给页面——Worker 的下载路径原样流出 R2 对象、不做校验，这与 R2 里的对象被改一个字节对客户端等价——解密报出哪一块没通过认证，本机不落字节、不登记持有；整份换成另一个文件的密文副本同样被拒；AC6 的分块 AAD 乱序/跨文件拒绝有单元证据，浏览器断点续传的端到端交互待 rx:US-705 续传补齐后补验。单元测试只证明信封与分块 AEAD 状态机，不充当 AC 证据。
+验收证据：AC1/3/4/5/7/8/9/10 已在本地真栈 e2e 关闭（服务器副本是密文、有信封设备解密、无信封设备明确失败、旧客户端 426、信封行只有密文字段且无 JWK 特征、旧明文副本可删、删账号级联清信封；用例标题带 AC 编号，见 [fallback-encryption.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/fallback-encryption.spec.ts)）；AC2 以代码级证据关闭（Worker/DO 不记录内容与密钥、限流存储键单元断言、三轮真栈运行日志复核零命中）；AC5 见 [fallback-integrity.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/fallback-integrity.spec.ts)（同时是 rx:US-706 AC#5 的证据）：下载方的浏览器上下文取到 Worker 的真实密文响应后翻转中间一个字节再交给页面——Worker 的下载路径原样流出 R2 对象、不做校验，这与 R2 里的对象被改一个字节对客户端等价——解密报出哪一块没通过认证，本机不落字节、不登记持有；整份换成另一个文件的密文副本同样被拒；AC6 见 [resumable-download.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/resumable-download.spec.ts)（与 [POOL-US-501](../transfer/POOL-US-501-resumable-download.md) AC#5 同一批用例，首次在 GitHub Actions 全绿之前记 ⚠️）：密文回退下载到一半断开后只取剩下的一段密文，重传的块独立解密，整体与 `contentHash` 一致；把续传的那一段换成同一文件错开一块的密文、或另一个文件副本的同一段，解密报出哪一块没通过认证，已完成的块不受影响；上传中断时不登记服务器副本，重新共享会换一份新的密文副本并能解密（上传侧不做续传，见 POOL-US-501 的范围）。单元测试只证明信封与分块 AEAD 状态机，不充当 AC 证据。
 
 ## 交付阶段
 

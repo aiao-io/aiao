@@ -131,4 +131,5 @@ Worker 启动前，`scripts/e2e-admin-user.mjs` 先在栈里建好管理员账�
 - **必须是安全上下文**（https 或 localhost）：连接票据用 WebCrypto 的 Ed25519 验签，OPFS 也只在安全上下文可用。
 - **服务器回退单次上传 ≤ 100 MB**：Cloudflare 免费 / Pro 域名的请求体上限；更大的文件需要分片上传。
 - **信令有上限**：同时在线至多 256 台设备、每个账号 32 个实例，满员时连接被关闭、客户端稍后自动重连；同一来源地址每分钟至多发起 600 次信令连接。
-- 本应用还没接入断点续传：下载失败后整份丢弃、重新下载（协议层的续传见 US-705，应用接入见 [POOL-US-501](requirements/stories/transfer/POOL-US-501-resumable-download.md)）。Electron / Tauri 宿主归 US-714。
+- **断点续传只管下载**：失败或刷新后已完成的块留在本机，重新下载只拉剩下的；取消下载会删掉它们，「本机管理」里也能删。上传服务器副本中断后要整份重传（见 [POOL-US-501](requirements/stories/transfer/POOL-US-501-resumable-download.md)）。
+- Electron / Tauri 宿主归 US-714。

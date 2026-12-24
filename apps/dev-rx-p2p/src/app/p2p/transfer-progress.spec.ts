@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createP2PFileManifest, type P2PChunkSource, type P2PFileManifest } from '@aiao/rx-plugin-p2p';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { SERVER_SOURCE, TransferProgress } from './transfer-progress';
+import { RESUMED_SOURCE, SERVER_SOURCE, TransferProgress } from './transfer-progress';
 
 const BYTES = Uint8Array.from({ length: 10 }, (_, index) => index);
 let manifest: P2PFileManifest;
@@ -57,8 +57,8 @@ describe('TransferProgress', () => {
 
     await alice.requestChunk(request(0), signal);
     await bob.requestChunk(request(1), signal);
-    progress.written(0, 4);
-    progress.written(1, 4);
+    progress.written(0);
+    progress.written(1);
 
     expect(progress.view()).toMatchObject({ chunks: ['alice', 'bob', null], bytes: 8 });
     expect(changed).toHaveBeenCalled();
@@ -76,7 +76,7 @@ describe('TransferProgress', () => {
     const progress = new TransferProgress('t-1', manifest, [], () => 100, vi.fn());
 
     progress.switchRoute('server');
-    progress.written(2, 2);
+    progress.written(2);
 
     expect(progress.view()).toMatchObject({ route: 'server', chunks: [null, null, SERVER_SOURCE], bytes: 2 });
   });
@@ -89,19 +89,50 @@ describe('TransferProgress', () => {
     await alice.requestChunk(request(0), signal);
     // 2 号块送达并通过校验，但 P2P 在 1 号块失败、它没来得及落盘
     await alice.requestChunk(request(2), signal);
-    progress.written(0, 4);
+    progress.written(0);
     progress.switchRoute('server');
     // P2P 失败时还在路上的请求，在服务器回退开始之后才送达
     await alice.requestChunk(request(1), signal);
-    progress.written(0, 4);
-    progress.written(1, 4);
-    progress.written(2, 2);
+    progress.written(0);
+    progress.written(1);
+    progress.written(2);
 
     expect(progress.view()).toMatchObject({
       route: 'server',
       bytes: 10,
       chunks: [SERVER_SOURCE, SERVER_SOURCE, SERVER_SOURCE]
     });
+  });
+
+  it('starts a resumed transfer from the chunks already on this device, without counting them as received now', () => {
+    const progress = new TransferProgress('t-1', manifest, ['alice'], () => 100, vi.fn());
+
+    progress.resumed([0, 2]);
+    expect(progress.view()).toMatchObject({
+      bytes: 6,
+      resumedBytes: 6,
+      chunks: [RESUMED_SOURCE, null, RESUMED_SOURCE]
+    });
+    // 打开时以盘面为准：预先按列表算进去、其实已经不在的块要退掉
+    progress.resumed([0]);
+    expect(progress.view()).toMatchObject({ bytes: 4, chunks: [RESUMED_SOURCE, null, null] });
+    progress.written(1);
+    expect(progress.view()).toMatchObject({ bytes: 8, resumedBytes: 4 });
+  });
+
+  it('takes a chunk back when it no longer verifies, once', () => {
+    const progress = new TransferProgress('t-1', manifest, ['alice'], () => 100, vi.fn());
+
+    progress.resumed([0, 2]);
+    progress.lost(2);
+    progress.lost(2);
+    progress.lost(1);
+    expect(progress.view()).toMatchObject({ bytes: 4, resumedBytes: 4, chunks: [RESUMED_SOURCE, null, null] });
+    progress.switchRoute('server');
+    progress.written(2);
+    expect(progress.view()).toMatchObject({ bytes: 6, resumedBytes: 4, chunks: [RESUMED_SOURCE, null, SERVER_SOURCE] });
+    progress.lost(2);
+    expect(progress.view()).toMatchObject({ bytes: 4, resumedBytes: 4 });
   });
 
   it('records how the transfer ended', () => {

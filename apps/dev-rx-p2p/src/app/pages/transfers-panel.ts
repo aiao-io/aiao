@@ -1,14 +1,15 @@
 import { formatFileSize } from '@aiao/utils';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { P2PWorkspace } from '../p2p/p2p-workspace.service';
-import { SERVER_SOURCE, type TransferView } from '../p2p/transfer-progress';
+import { RESUMED_SOURCE, SERVER_SOURCE, type TransferView } from '../p2p/transfer-progress';
 
 const SOURCE_COLORS = ['bg-primary', 'bg-secondary', 'bg-accent', 'bg-info', 'bg-warning'] as const;
 const STATE_LABELS: Readonly<Record<TransferView['state'], string>> = {
   running: '正在下载',
   done: '下载完成',
   failed: '下载失败',
-  cancelled: '已取消'
+  cancelled: '已取消',
+  interrupted: '未完成'
 };
 
 @Component({
@@ -80,9 +81,7 @@ const STATE_LABELS: Readonly<Record<TransferView['state'], string>> = {
                   取消下载
                 </button>
               } @else {
-                <p class="text-base-content/60 text-sm">
-                  {{ transfer.state === 'cancelled' ? '需要时可以重新下载。' : '请检查来源设备是否在线，再重试。' }}
-                </p>
+                <p class="text-base-content/60 text-sm" data-testid="transfer-hint">{{ hint(transfer) }}</p>
                 <button
                   class="btn btn-sm"
                   [disabled]="pending().has(transfer.id) || workspace.downloadingHashes().has(transfer.contentHash)"
@@ -123,7 +122,7 @@ const STATE_LABELS: Readonly<Record<TransferView['state'], string>> = {
                   <span
                     class="h-2 w-2 rounded-[1px]"
                     [class]="colorOf(transfer, source)"
-                    [title]="source ?? '等待中'"
+                    [title]="sourceLabel(source)"
                   ></span>
                 }
               </div>
@@ -136,6 +135,11 @@ const STATE_LABELS: Readonly<Record<TransferView['state'], string>> = {
                 <span class="flex items-center gap-1"
                   ><span class="bg-neutral h-2 w-2 rounded-[1px]"></span>服务器</span
                 >
+                @if (transfer.resumedBytes) {
+                  <span class="flex items-center gap-1"
+                    ><span class="bg-success h-2 w-2 rounded-[1px]"></span>上次已下载</span
+                  >
+                }
               </div>
             </details>
           </article>
@@ -154,7 +158,10 @@ export class TransfersPanel {
   readonly saved = signal<ReadonlySet<string>>(new Set());
   readonly errors = signal<ReadonlyMap<string, string>>(new Map());
   readonly clearError = signal<string | null>(null);
-  readonly hasFinished = computed(() => this.workspace.transfers().some(transfer => transfer.state !== 'running'));
+  /** 有可以清掉的记录；未完成的下载不是记录，是还在本机的部分文件，到「本机管理」里删。 */
+  readonly hasFinished = computed(() =>
+    this.workspace.transfers().some(({ state }) => state !== 'running' && state !== 'interrupted')
+  );
 
   size(bytes: number): string {
     return formatFileSize(bytes);
@@ -172,7 +179,21 @@ export class TransfersPanel {
   stateClass(transfer: TransferView): string {
     if (transfer.state === 'done') return 'badge-success';
     if (transfer.state === 'failed') return 'badge-error';
+    if (transfer.state === 'interrupted') return 'badge-warning';
     return 'badge-ghost';
+  }
+
+  /** 没下完的下载：已下载的部分还在不在，下一步做什么。 */
+  hint(transfer: TransferView): string {
+    if (transfer.state === 'cancelled') return '已下载的部分已删除，需要时可以重新下载。';
+    if (transfer.bytes > 0) return '已下载的部分保留在本机，重新下载只拉取剩下的部分。';
+    return '请检查来源设备是否在线，再重试。';
+  }
+
+  sourceLabel(source: string | null): string {
+    if (source === null) return '等待中';
+    if (source === SERVER_SOURCE) return '服务器';
+    return source === RESUMED_SOURCE ? '上次已下载' : source;
   }
 
   save(transfer: TransferView): Promise<void> {
@@ -205,14 +226,17 @@ export class TransfersPanel {
     }
   }
 
+  /** 这次传输的平均速度；上次留下的块不算。 */
   throughput(transfer: TransferView): string {
     const seconds = ((transfer.finishedAt ?? Date.now()) - transfer.startedAt) / 1000;
-    return seconds > 0 ? `${formatFileSize(transfer.bytes / seconds)}/s · ${seconds.toFixed(1)} 秒` : '';
+    const received = transfer.bytes - transfer.resumedBytes;
+    return seconds > 0 ? `${formatFileSize(received / seconds)}/s · ${seconds.toFixed(1)} 秒` : '';
   }
 
   colorOf(transfer: TransferView, source: string | null): string {
     if (source === null) return 'bg-base-300';
     if (source === SERVER_SOURCE) return 'bg-neutral';
+    if (source === RESUMED_SOURCE) return 'bg-success';
     return SOURCE_COLORS[transfer.sources.indexOf(source) % SOURCE_COLORS.length] ?? 'bg-primary';
   }
 

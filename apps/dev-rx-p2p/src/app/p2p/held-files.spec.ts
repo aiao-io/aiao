@@ -2,127 +2,8 @@
 import type { AiaoRx } from '@aiao/rx';
 import { AiaoRxFileStorage, type StorageFileMeta } from '@aiao/rx-plugin-storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HELD_DIRECTORY, HeldFiles, INCOMING_DIRECTORY, LEGACY_DIRECTORY, readRange } from './held-files';
-
-/** 写失败注入：下一次写入路径以 `prefix` 开头的文件时抛出。 */
-interface WriteFaults {
-  next: { readonly prefix: string; readonly error: Error } | null;
-}
-
-type WriteCommand = { readonly type: 'write'; readonly position: number; readonly data: Uint8Array };
-type WriteInput = Blob | Uint8Array | WriteCommand;
-
-const isCommand = (input: WriteInput): input is WriteCommand => !(input instanceof Blob) && !ArrayBuffer.isView(input);
-
-const bytesOf = async (data: Blob | Uint8Array): Promise<Uint8Array> =>
-  data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data.slice();
-
-/** 内存里的 OPFS 文件：可写流先写交换区，`close()` 才整体替换内容，`abort()` 丢弃。 */
-class MemoryFileHandle {
-  readonly kind = 'file' as const;
-  bytes: Uint8Array = new Uint8Array(0);
-
-  constructor(
-    readonly name: string,
-    readonly path: string,
-    private readonly faults: WriteFaults
-  ) {}
-
-  async getFile(): Promise<File> {
-    return new File([this.bytes.slice()], this.name);
-  }
-
-  async createWritable() {
-    let draft: Uint8Array = new Uint8Array(0);
-    let cursor = 0;
-    const writeAt = async (position: number, data: Blob | Uint8Array): Promise<void> => {
-      this.#failIfInjected();
-      const bytes = await bytesOf(data);
-      const next = new Uint8Array(Math.max(draft.length, position + bytes.length));
-      next.set(draft);
-      next.set(bytes, position);
-      draft = next;
-      cursor = position + bytes.length;
-    };
-    return {
-      write: (input: WriteInput) => (isCommand(input) ? writeAt(input.position, input.data) : writeAt(cursor, input)),
-      close: async () => {
-        this.bytes = draft;
-      },
-      abort: async () => {
-        draft = new Uint8Array(0);
-      }
-    };
-  }
-
-  #failIfInjected(): void {
-    const fault = this.faults.next;
-    if (!fault || !this.path.startsWith(fault.prefix)) return;
-    this.faults.next = null;
-    throw fault.error;
-  }
-}
-
-class MemoryDirectoryHandle {
-  readonly kind = 'directory' as const;
-  readonly children = new Map<string, MemoryDirectoryHandle | MemoryFileHandle>();
-
-  constructor(
-    readonly path: string,
-    private readonly faults: WriteFaults
-  ) {}
-
-  async getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<MemoryDirectoryHandle> {
-    const child = this.children.get(name);
-    if (child instanceof MemoryFileHandle) throw new DOMException(name, 'TypeMismatchError');
-    if (child) return child;
-    if (!options?.create) throw new DOMException(name, 'NotFoundError');
-    const created = new MemoryDirectoryHandle(`${this.path}${name}/`, this.faults);
-    this.children.set(name, created);
-    return created;
-  }
-
-  async getFileHandle(name: string, options?: { create?: boolean }): Promise<MemoryFileHandle> {
-    const child = this.children.get(name);
-    if (child instanceof MemoryDirectoryHandle) throw new DOMException(name, 'TypeMismatchError');
-    if (child) return child;
-    if (!options?.create) throw new DOMException(name, 'NotFoundError');
-    const created = new MemoryFileHandle(name, `${this.path}${name}`, this.faults);
-    this.children.set(name, created);
-    return created;
-  }
-
-  async removeEntry(name: string, options?: { recursive?: boolean }): Promise<void> {
-    const child = this.children.get(name);
-    if (!child) throw new DOMException(name, 'NotFoundError');
-    if (child instanceof MemoryDirectoryHandle && child.children.size > 0 && !options?.recursive) {
-      throw new DOMException(name, 'InvalidModificationError');
-    }
-    this.children.delete(name);
-  }
-
-  async *entries(): AsyncIterableIterator<[string, MemoryDirectoryHandle | MemoryFileHandle]> {
-    yield* [...this.children.entries()];
-  }
-
-  /** 按 `a/b/c` 取文件内容；没有时为 null。 */
-  read(path: string): Uint8Array | null {
-    const [head, ...rest] = path.split('/');
-    const child = this.children.get(head as string);
-    if (rest.length === 0) return child instanceof MemoryFileHandle ? child.bytes : null;
-    return child instanceof MemoryDirectoryHandle ? child.read(rest.join('/')) : null;
-  }
-
-  /** 按 `a/b/c` 放一个文件（旧版本留下的字节）。 */
-  async put(path: string, bytes: Uint8Array): Promise<void> {
-    const [head, ...rest] = path.split('/');
-    if (rest.length === 0) {
-      (await this.getFileHandle(head as string, { create: true })).bytes = bytes;
-      return;
-    }
-    await (await this.getDirectoryHandle(head as string, { create: true })).put(rest.join('/'), bytes);
-  }
-}
+import { asOpfs, MemoryDirectoryHandle, type WriteFaults } from '../testing/memory-opfs';
+import { HELD_DIRECTORY, HeldFiles, LEGACY_DIRECTORY, readRange } from './held-files';
 
 /** storage 插件的 metadata 行：仓储按 `id` / `opfsPath` 精确匹配。 */
 class MetaRow {
@@ -182,7 +63,7 @@ const device = () => {
     return task();
   };
   const held = new HeldFiles(storage, {
-    root: async () => root as unknown as FileSystemDirectoryHandle,
+    root: async () => asOpfs(root),
     exclusive
   });
   return {
@@ -220,53 +101,13 @@ describe('HeldFiles 经 storage 插件落盘', () => {
     expect(root.children.has(LEGACY_DIRECTORY)).toBe(false);
   });
 
-  it('乱序写入的下载在提交前不进 storage，提交后整份进 storage、交换文件删掉', async () => {
-    const { held, storage, root } = device();
-    await held.store('hash', new File(['old!'], 'hash'));
-    const writer = await held.createWriter('hash');
-    await writer.write(2, new Uint8Array([3, 4]));
-    await writer.write(0, new Uint8Array([1, 2]));
-    expect(await text(await held.open('hash'))).toBe('old!');
-
-    await writer.commit();
-    expect(new Uint8Array(await (await held.open('hash'))!.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
-    expect(await storage.list({ path: HELD_DIRECTORY })).toHaveLength(1);
-    expect(root.read(`${INCOMING_DIRECTORY}/hash`)).toBeNull();
-  });
-
-  it('放弃中断的下载：storage 里原有的副本不变，交换文件删掉', async () => {
-    const { held, root } = device();
-    await held.store('hash', new File(['keep'], 'hash'));
-    const writer = await held.createWriter('hash');
-    await writer.write(0, new Uint8Array([9, 9]));
-    await writer.discard();
-    expect(await text(await held.open('hash'))).toBe('keep');
-    expect(root.read(`${INCOMING_DIRECTORY}/hash`)).toBeNull();
-  });
-
-  it('写失败放弃之后，可以重新干净地写', async () => {
-    const { held, failNextWrite } = device();
-    await held.store('hash', new File(['keep'], 'hash'));
-    const writer = await held.createWriter('hash');
-    failNextWrite(INCOMING_DIRECTORY, new DOMException('full', 'QuotaExceededError'));
-    await expect(writer.write(0, new Uint8Array([1, 2]))).rejects.toThrow('full');
-    await writer.discard();
-    expect(await text(await held.open('hash'))).toBe('keep');
-    await held.store('hash', new File(['good'], 'hash'));
-    expect(await text(await held.open('hash'))).toBe('good');
-  });
-
-  it('交给 storage 插件失败时提交失败：插件里没有半个文件，放弃后交换文件也不留', async () => {
-    const { held, storage, root, failNextWrite } = device();
-    const writer = await held.createWriter('hash');
-    await writer.write(0, encoded('data'));
+  it('交给 storage 插件失败时报错：插件里没有半个文件', async () => {
+    const { held, storage, failNextWrite } = device();
     failNextWrite(STORED, new DOMException('full', 'QuotaExceededError'));
 
-    await expect(writer.commit()).rejects.toThrow('full');
+    await expect(held.store('hash', new File(['data'], 'hash'))).rejects.toThrow('full');
     expect(await held.open('hash')).toBeNull();
     expect(await storage.list({ path: HELD_DIRECTORY })).toEqual([]);
-    await writer.discard();
-    expect(root.read(`${INCOMING_DIRECTORY}/hash`)).toBeNull();
   });
 
   it('没有的文件读作 null，删除连同 storage 的 metadata 一起删，重复删除无害', async () => {
