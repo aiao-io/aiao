@@ -273,7 +273,9 @@ test('自有 Mac：有 Docker 的池接最长的管理台分片，没有 Docker 
 
 test('自有 Mac：只改派机器，不增减 job，也不改 job 的其他字段', () => {
   const projects = [FULLSTACK, ...WEB_E2E, 'solo-e2e'];
-  const withoutRunner = plan(projects, ['c-e2e'], { macPools: MAC_POOLS }).include.map(({ runner, ...job }) => job);
+  const withoutRunner = plan(projects, ['c-e2e'], { macPools: MAC_POOLS }).include.map(job =>
+    Object.fromEntries(Object.entries(job).filter(([field]) => field !== 'runner'))
+  );
 
   assert.deepEqual(withoutRunner, plan(projects, ['c-e2e']).include);
 });
