@@ -4,6 +4,7 @@ import {
   runCheckConstraintWriteBehaviorSuite,
   runConditionalUniqueWriteBehaviorSuite,
   runExclusionWriteBehaviorSuite,
+  runUniqueWriteOrderSuite,
   type CheckConstraintSuiteFactory
 } from '@aiao/rx-test/check-constraint';
 import { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
@@ -43,3 +44,4 @@ const factory: CheckConstraintSuiteFactory = {
 runCheckConstraintWriteBehaviorSuite({ factory });
 runConditionalUniqueWriteBehaviorSuite({ factory });
 runExclusionWriteBehaviorSuite({ factory });
+runUniqueWriteOrderSuite({ factory });

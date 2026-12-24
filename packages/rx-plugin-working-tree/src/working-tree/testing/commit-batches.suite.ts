@@ -14,7 +14,7 @@
  */
 
 import type { AiaoRx, EntityRelationManyToManyMetadata, EntityType, LocalAiaoRxAdapter } from '@aiao/rx';
-import { getEntityMetadata, uuid } from '@aiao/rx';
+import { AiaoRxUniqueViolationError, getEntityMetadata, uuid } from '@aiao/rx';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -382,6 +382,217 @@ export const workingTreeCommitBatchesConformanceSuite = (context: WorktreeConfor
       expect(result.conflict.kind).toBe('working_tree_revision');
       expect(result.batches).toHaveLength(1);
       expect((await database.workingTree.status()).entryCount, '剩余条目与别处写的那条都应还在工作树里').toBe(3);
+    });
+  });
+
+  describe(`[${context.name}] 唯一值换手：折叠过的整批照样落得下去`, () => {
+    let database: AiaoRx;
+    let baselineId: string;
+    let labels: WorktreeConformanceLabel[];
+
+    beforeEach(async () => {
+      database = await context.createDatabase();
+      labels = [];
+      for (const code of ['甲', '乙', '丙']) {
+        labels.push(await save(database, WorktreeConformanceLabel, { name: `标签 ${code}`, code }));
+      }
+      const baseline = await database.workingTree.commit('基线', await commitOptionsOf(database, undefined));
+      if (!baseline.ok) throw new Error('未能建立基线');
+      baselineId = baseline.commitId;
+    });
+
+    /** 几种换手，每一步都是合法的单次保存；折叠成一批之后只剩终态 */
+    const handovers: Readonly<Record<string, () => Promise<void>>> = {
+      改名后新建同名: async () => {
+        await recode(labels[0], '旧甲');
+        await save(database, WorktreeConformanceLabel, { name: '新的甲', code: '甲' });
+      },
+      三条接力: async () => {
+        labels[0].name = '先动过的一条';
+        await labels[0].save();
+        await recode(labels[2], '丁');
+        await recode(labels[1], '丙');
+        await recode(labels[0], '乙');
+      },
+      两条互换: async () => {
+        await recode(labels[0], null);
+        await recode(labels[1], '甲');
+        await recode(labels[0], '乙');
+      },
+      删掉一条后另一条接名: async () => {
+        await labels[0].remove();
+        await recode(labels[1], '甲');
+      }
+    };
+
+    const recode = async (label: WorktreeConformanceLabel, code: string | null): Promise<void> => {
+      label.code = code;
+      await label.save();
+    };
+
+    const codesOf = async (rx: AiaoRx): Promise<string[]> =>
+      (
+        await (
+          await localAdapterOf(rx)
+        )
+          .getRepository(WorktreeConformanceLabel)
+          .find({ where: { combinator: 'and', rules: [] } })
+      )
+        .map(row => `${row.id}=${row.code}`)
+        .sort();
+
+    const commitAll = async (message: string): Promise<void> => {
+      const result = await database.workingTree.commit(message, await commitOptionsOf(database, undefined));
+      expect(result.ok).toBe(true);
+    };
+
+    /** 停在同一个基线上的另一台设备 */
+    const deviceAtBaseline = async (): Promise<AiaoRx> => {
+      const device = await context.createDatabase();
+      const { commits } = await database.workingTree.exportCommits();
+      const imported = await device.workingTree.importCommits(commits, await commitOptionsOf(device, undefined));
+      expect(imported).toMatchObject({ ok: true, headCommitId: baselineId });
+      return device;
+    };
+
+    for (const [title, handover] of Object.entries(handovers)) {
+      it(`${title}：别的设备导入这次提交`, async () => {
+        const device = await deviceAtBaseline();
+        await handover();
+        await commitAll(title);
+
+        const { commits } = await database.workingTree.exportCommits({ afterCommitId: baselineId });
+        expect(await device.workingTree.importCommits(commits, await commitOptionsOf(device, undefined))).toMatchObject(
+          {
+            ok: true,
+            appliedCount: 1
+          }
+        );
+        expect(await codesOf(device)).toEqual(await codesOf(database));
+      });
+
+      it(`${title}：导入到没有检出的分支，再切过去`, async () => {
+        const device = await deviceAtBaseline();
+        const trunk = (await device.workingTree.status()).branchId;
+        const { headRevision } = await device.workingTree.status();
+        await device.versionManager.createBranch('handover-work');
+        await device.versionManager.switchBranch('handover-work');
+        await handover();
+        await commitAll(title);
+
+        const { commits } = await database.workingTree.exportCommits({ afterCommitId: baselineId });
+        expect(
+          await device.workingTree.importCommitsToBranch(trunk, commits, { expectedHeadRevision: headRevision })
+        ).toMatchObject({ ok: true });
+        await device.versionManager.switchBranch(trunk);
+        expect(await codesOf(device)).toEqual(await codesOf(database));
+      });
+
+      it(`${title}：恢复到换手之前的提交，再放弃恢复`, async () => {
+        const before = await codesOf(database);
+        await handover();
+        await commitAll(title);
+        const after = await codesOf(database);
+
+        await database.workingTree.restore({ commitId: baselineId }, await commitOptionsOf(database, undefined));
+        expect(await codesOf(database)).toEqual(before);
+        await database.workingTree.discard(await commitOptionsOf(database, undefined));
+        expect(await codesOf(database)).toEqual(after);
+      });
+    }
+
+    /** 主干上接连几次提交，前三种换手各折叠在一个提交里，另有一次让出与占用分在两个提交里 */
+    const commitHistory = async (): Promise<void> => {
+      await handovers['两条互换']();
+      await commitAll('甲乙互换');
+      await recode(labels[1], '旧甲');
+      await save(database, WorktreeConformanceLabel, { name: '新的甲', code: '甲' });
+      await commitAll('改名后新建同名');
+      await recode(labels[2], '旧丙');
+      await commitAll('只让出');
+      await save(database, WorktreeConformanceLabel, { name: '新的丙', code: '丙' });
+      await commitAll('只占用');
+      await labels[0].remove();
+      await recode(labels[2], '乙');
+      await commitAll('删掉一条后另一条接名');
+    };
+
+    for (const pageSize of [1, 100]) {
+      it(`新设备从空库导入整段历史，每页 ${pageSize} 个提交`, async () => {
+        await commitHistory();
+        const { commits } = await database.workingTree.exportCommits();
+        const device = await context.createDatabase();
+        for (let start = 0; start < commits.length; start += pageSize) {
+          const page = commits.slice(start, start + pageSize);
+          const imported = await device.workingTree.importCommits(page, await commitOptionsOf(device, undefined));
+          expect(imported).toMatchObject({ ok: true, headCommitId: page.at(-1)!.commitId });
+        }
+        expect(await codesOf(device)).toEqual(await codesOf(database));
+        expect((await device.workingTree.status()).clean).toBe(true);
+      });
+    }
+
+    it('主干已经前移、切回去就撞的设备：再切一次就好，自己分支上没推送的修改还在', async () => {
+      const device = await deviceAtBaseline();
+      const { branchId: trunk, headRevision } = await device.workingTree.status();
+      await device.versionManager.createBranch('handover-work');
+      await device.versionManager.switchBranch('handover-work');
+      await save(device, WorktreeConformanceLabel, { name: '本机新建', code: '本机' });
+      expect(await device.workingTree.commit('没推送的修改', await commitOptionsOf(device, undefined))).toMatchObject({
+        ok: true
+      });
+      const onBranch = await codesOf(device);
+      await commitHistory();
+      const { commits } = await database.workingTree.exportCommits({ afterCommitId: baselineId });
+      expect(
+        await device.workingTree.importCommitsToBranch(trunk, commits, { expectedHeadRevision: headRevision })
+      ).toMatchObject({ ok: true });
+
+      // 旧版本停在这一步：切换事务撞上唯一约束、整个回滚，库还是切换之前的样子
+      const adapter = await localAdapterOf(device);
+      const failing = vi.spyOn(adapter, 'switchBranch').mockRejectedValueOnce(new Error('旧版本在这里撞上唯一约束'));
+      await expect(device.versionManager.switchBranch(trunk)).rejects.toThrow('旧版本在这里撞上唯一约束');
+      failing.mockRestore();
+      expect(await codesOf(device)).toEqual(onBranch);
+
+      await device.versionManager.switchBranch(trunk);
+      expect(await codesOf(device)).toEqual(await codesOf(database));
+      await device.versionManager.switchBranch('handover-work');
+      expect(await codesOf(device)).toEqual(onBranch);
+    });
+
+    it('可写检出位里互换，再恢复、放弃：拆的是那套影子表的索引，主检出位一处不动', async () => {
+      const onMain = await codesOf(database);
+      await database.versionManager.createBranch('handover-checkout');
+      const worktree = await database.workingTree.checkouts.add('handover-checkout');
+      try {
+        await database.workingTree.checkouts.mount(worktree.id);
+        const find = async (code: string) =>
+          (
+            await (
+              await localAdapterOf(database)
+            )
+              .getRepository(WorktreeConformanceLabel)
+              .find({ where: { combinator: 'and', rules: [{ field: 'code', operator: '=', value: code }] } })
+          )[0];
+        const [a, b] = [await find('甲'), await find('乙')];
+        await recode(a, null);
+        await recode(b, '甲');
+        await recode(a, '乙');
+        await commitAll('检出位里互换');
+        const swapped = await codesOf(database);
+        await database.workingTree.restore({ commitId: baselineId }, await commitOptionsOf(database, undefined));
+        expect(await codesOf(database)).toEqual(onMain);
+        await database.workingTree.discard(await commitOptionsOf(database, undefined));
+        expect(await codesOf(database)).toEqual(swapped);
+        await expect(
+          save(database, WorktreeConformanceLabel, { name: '重复的甲', code: '甲' }),
+          '影子表的索引要重建回来'
+        ).rejects.toBeInstanceOf(AiaoRxUniqueViolationError);
+      } finally {
+        await database.workingTree.checkouts.release(worktree.id);
+      }
+      expect(await codesOf(database)).toEqual(onMain);
     });
   });
 };

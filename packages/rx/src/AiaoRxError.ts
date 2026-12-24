@@ -385,6 +385,58 @@ export class AiaoRxUniqueViolationError extends AiaoRxError {
 }
 
 /**
+ * 切分支、合并、撤销重做、导入、恢复或拉取时，几条记录之间要换手唯一值，而平台排不出写入次序。
+ *
+ * @remarks
+ * 平常不会遇到：改名后把旧名给另一条、接力改名、互换，平台都会自己排好或在写入期间暂时拆开唯一索引。
+ * 只有两种情形落到这里，都整批不写：
+ *
+ * - 互换的值所在的唯一索引被另一张表的外键引用着，数据库不允许拆开它；
+ * - 冲突发生在表达式索引或生成列索引上：平台算不出一条记录在里面占着什么值，分不清是换手还是真的重复。
+ *
+ * 单条与批量保存不抛这个错误，它们的唯一冲突是 {@link AiaoRxUniqueViolationError}。
+ *
+ * @example
+ * ```typescript
+ * try {
+ *   await rx.versionManager.switchBranch('draft');
+ * } catch (error) {
+ *   if (error instanceof AiaoRxUniqueHandoverError) {
+ *     console.error(`${error.entity} 的索引 ${error.index} 上有 ${error.entityIds.length} 条记录要换手`);
+ *   } else {
+ *     throw error;
+ *   }
+ * }
+ * ```
+ */
+export class AiaoRxUniqueHandoverError extends AiaoRxError {
+  constructor(
+    /** 实体的命名空间 */
+    readonly namespace: string,
+    /** 实体名（元数据里的 `name`） */
+    readonly entity: string,
+    /** 声明时的索引名；唯一属性与唯一关系是属性名、关系名 */
+    readonly index: string,
+    /** 涉及的记录的主键 */
+    readonly entityIds: readonly (string | number | bigint)[],
+    /** 为什么排不开 */
+    reason: string,
+    /** 数据库报出来时，适配器抛出的原始错误 */
+    options?: ErrorOptions
+  ) {
+    const more = entityIds.length > 5 ? ` 等 ${entityIds.length} 条` : '';
+    super(
+      `表 ${namespace}.${entity} 的记录 ${entityIds.slice(0, 5).join('、')}${more} 写不进去：` +
+        `唯一索引 ${index} 冲突，${reason}。` +
+        '如果是几条记录之间互换取值，先把其中一条改成临时值提交一次，再改成最终的值。',
+      options
+    );
+    this.name = 'AiaoRxUniqueHandoverError';
+    Object.setPrototypeOf(this, AiaoRxUniqueHandoverError.prototype);
+  }
+}
+
+/**
  * 区间排他冲突里一维区间的双方取值（见 {@link AiaoRxExclusionViolationError}）。
  */
 export interface ExclusionRangeConflict {

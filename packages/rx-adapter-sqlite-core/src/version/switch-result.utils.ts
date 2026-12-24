@@ -26,7 +26,7 @@
  * 不是各写一遍。新增逻辑先问一句「这一格与方言有关吗」——无关的往那两处放。
  */
 import type { AiaoRxEntityId, EntityData, EntityMetadata, SwitchVersionActions, WorktreeTableSet } from '@aiao/rx';
-import { orderExclusionUpdates, ordersWritesForExclusion, parseAiaoRxChangeKey } from '@aiao/rx';
+import { getEntityMetadata, orderExclusionUpdates, parseAiaoRxChangeKey, writesUpdatesBeforeInserts } from '@aiao/rx';
 import type { AiaoRxAdapterSqliteBase } from '../AiaoRxAdapterSqliteBase.js';
 import { generate_entity_insert_sql } from '../entity/insert_sql.js';
 import { update_sql } from '../entity/update_sql.js';
@@ -42,6 +42,7 @@ import {
 } from '../sqlite-core.utils.js';
 import { unenvelopePlaintextPatches } from '../system/encrypt-patch.js';
 import { get_table_name_by_metadata } from '../table-name-resolver.js';
+import { uniqueWriteValuesOf } from './switch-writes.js';
 
 const decryptEntityDataForApply = async (
   adapter: AiaoRxAdapterSqliteBase,
@@ -78,6 +79,22 @@ export interface SwitchVersionChangeData {
   inversePatch: Record<string, unknown> | null;
 }
 
+/** 一条插入 / 更新写的是哪一行，以及写下去的、唯一约束相关的字段（JS 形态）；排唯一值换手用。 */
+export interface SwitchWriteRow {
+  /** 行的主键 */
+  readonly id: AiaoRxEntityId;
+  /** 字段名 → 值；没有唯一约束的实体为空对象 */
+  readonly values: Readonly<Record<string, unknown>>;
+}
+
+/** 一批切换 SQL 写到哪里。 */
+export interface SwitchWriteTarget {
+  /** 写到哪一套业务表上 */
+  readonly tableSet: WorktreeTableSet;
+  /** 库里全部实体的元数据：要拆唯一索引时，据此避开被外键引用着的 */
+  readonly schema: () => readonly EntityMetadata[];
+}
+
 /**
  * 版本切换中某一类操作（删除/插入/更新）的 SQL 集合及其变更记录。
  */
@@ -85,12 +102,14 @@ export interface SwitchVersionSqlItem {
   metadata: EntityMetadata;
   ids: Set<AiaoRxEntityId>;
   statements: SqliteStatement[];
+  /** 与 `statements` 按下标对应的行；删除项不给 */
+  rows?: SwitchWriteRow[];
   selectStatements?: SqliteStatement[];
   successResults?: SqliteSuccessResult;
   changes: Map<AiaoRxEntityId, SwitchVersionChangeData>;
   /**
-   * 更新项是否排在全部插入之前执行（声明了区间排他的实体，US-030 AC#14）。
-   * 语句已按「收窄类在前」排好，见核心 `orderExclusionUpdates`。
+   * 更新项是否排在全部插入之前执行，见核心 `writesUpdatesBeforeInserts`。
+   * 声明了区间排他的实体，语句已按「收窄类在前」排好（US-030 AC#14，见核心 `orderExclusionUpdates`）。
    */
   beforeInserts?: boolean;
 }
@@ -99,6 +118,7 @@ export interface SwitchVersionSqlItem {
  * 版本切换生成的完整 SQL 结果：按删除/插入/更新三类分组。
  */
 export interface SwitchVersionSqlResult {
+  target: SwitchWriteTarget;
   deletes: SwitchVersionSqlItem[];
   inserts: SwitchVersionSqlItem[];
   updates: SwitchVersionSqlItem[];
@@ -189,7 +209,8 @@ export const convertSwitchResultToSql = async (
     passthrough ? { ...adapter.encryptionContext, envelopePassthrough: true } : adapter.encryptionContext;
   const prepareEntityData = async (metadata: EntityMetadata, entityData: EntityData): Promise<EntityData> =>
     passthrough ? entityData : decryptEntityDataForApply(adapter, metadata, entityData);
-  const result: SwitchVersionSqlResult = { deletes: [], inserts: [], updates: [] };
+  const schema = (): EntityMetadata[] => adapter.rx.config.entities.map(getEntityMetadata);
+  const result: SwitchVersionSqlResult = { target: { tableSet, schema }, deletes: [], inserts: [], updates: [] };
 
   const deleteIdsByEntity = new Map<string, Set<AiaoRxEntityId>>();
   const deleteChangesByEntity = new Map<string, ChangesMap>();
@@ -242,6 +263,7 @@ export const convertSwitchResultToSql = async (
   for (const [key, rawEntities] of insertDataByEntity) {
     const metadata = getMetadata(adapter, key);
     const statements: SqliteStatement[] = [];
+    const rows: SwitchWriteRow[] = [];
     for (const rawEntity of rawEntities) {
       const entityData = await prepareEntityData(metadata, rawEntity);
       for (const [propertyName, property] of metadata.propertyMap) {
@@ -254,6 +276,7 @@ export const convertSwitchResultToSql = async (
         encryption
       });
       statements.push(toSqliteStatement(statement));
+      rows.push({ id: rawEntity['id'] as AiaoRxEntityId, values: uniqueWriteValuesOf(metadata, entityData) });
     }
     const ids = new Set(rawEntities.map(entity => entity['id'] as AiaoRxEntityId));
     const selectStatements = buildSelectStatements(metadata, tableSet, ids);
@@ -261,6 +284,7 @@ export const convertSwitchResultToSql = async (
       metadata,
       ids,
       statements,
+      rows,
       selectStatements,
       changes: insertChangesByEntity.get(key)!
     });
@@ -300,6 +324,7 @@ export const convertSwitchResultToSql = async (
     const metadata = getMetadata(adapter, key);
     const changes = updateChangesByEntity.get(key)!;
     const statements: SqliteStatement[] = [];
+    const rows: SwitchWriteRow[] = [];
     // 只收真正写过的 id：被跳过的行没落过写，就不该被 SELECT 回来当成「更新过」再发事件、
     // 再回填身份缓存。changes 里多留的条目只是没人读，不影响 dispatch。
     const ids = new Set<AiaoRxEntityId>();
@@ -332,15 +357,17 @@ export const convertSwitchResultToSql = async (
         )
       );
       ids.add(id as AiaoRxEntityId);
+      rows.push({ id: id as AiaoRxEntityId, values: uniqueWriteValuesOf(metadata, patch) });
     }
     if (statements.length === 0) continue;
     result.updates.push({
       metadata,
       ids,
       statements,
+      rows,
       selectStatements: buildSelectStatements(metadata, tableSet, ids),
       changes,
-      beforeInserts: ordersWritesForExclusion(metadata)
+      beforeInserts: writesUpdatesBeforeInserts(metadata)
     });
   }
 

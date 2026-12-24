@@ -1,5 +1,7 @@
 import {
   AiaoRx,
+  AiaoRxUniqueHandoverError,
+  AiaoRxUniqueViolationError,
   EntityLocalCreatedEvent,
   EntityLocalRemovedEvent,
   EntityLocalUpdatedEvent,
@@ -46,6 +48,8 @@ interface SwitchAdapterOptions {
   branchResultUndefined?: boolean;
   /** SQL 包含该片段时抛错 */
   failOn?: string;
+  /** `failOn` 命中时抛什么 */
+  failWith?: Error;
   /** 目标分支此刻的 `activeKey`；不给就是没人持有 */
   targetActiveKey?: string | null;
   /** 「当前分支」那次读的答案（省略 branchId 时用）；不给就是 main */
@@ -63,7 +67,7 @@ const createSwitchAdapter = (options: SwitchAdapterOptions = {}) => {
     execute: async (sql: string, params?: SQLiteCompatibleType[]) => {
       calls.push({ sql, params });
       if (options.failOn && sql.includes(options.failOn)) {
-        throw new Error('boom');
+        throw options.failWith ?? new Error('boom');
       }
       // 熄灭与点亮是两条独立的 execute，桩要分别作答：两条都回同一批行的话，
       // 「两侧的行都进事件派发」这一点就成了桩的巧合，而不是被测代码的行为。
@@ -307,6 +311,14 @@ describe('switch_branch', () => {
     const { adapter } = createSwitchAdapter({ failOn: 'DROP TRIGGER' });
 
     await expect(switch_branch(adapter, switchOptions('main'))).rejects.toThrow(/switch branch main failed/);
+  });
+
+  it.each([
+    new AiaoRxUniqueViolationError('public', 'Todo', 'title', new Error('UNIQUE constraint failed')),
+    new AiaoRxUniqueHandoverError('public', 'Todo', 'title', ['a'], '表达式索引')
+  ])('唯一值的错误原样抛出，调用方才认得出实体与字段：$name', async failWith => {
+    const { adapter } = createSwitchAdapter({ failOn: 'DROP TRIGGER', failWith });
+    await expect(switch_branch(adapter, switchOptions('main'))).rejects.toBe(failWith);
   });
 
   it('prepare 被拒时原样抛出，且一条写都没发过', async () => {

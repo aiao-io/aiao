@@ -132,6 +132,16 @@ export * from './system/exclusion-violation.js';
 export * from './system/unique-violation.js';
 // 声明了区间排他的实体在批量写入与切换重放里的执行顺序（删除 → 更新 → 插入，AC#14）。
 export * from './system/exclusion-write-order.js';
+// 唯一值换手时的重放次序（先让出、后接手）：适配器给出步骤与读库的办法，排不开时据它的回答暂时拆掉索引。
+export {
+  orderUniqueWrites,
+  uniqueWriteFieldsOf,
+  writesUpdatesBeforeInserts,
+  type CurrentRowsReader,
+  type LiftedUniqueConstraint,
+  type UniqueWritePlan,
+  type UniqueWriteStep
+} from './system/unique-write-order.js';
 // 存储约束漂移比对的共享核心：期望集合生成、缺失/多余差集与抛错（两后端共用，
 // 适配器只注入实际约束名与表存在性）。
 export * from './system/constraint-drift.js';

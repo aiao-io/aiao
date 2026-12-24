@@ -169,6 +169,10 @@ done
 - `@aiao/rx-model` 的 `EntityFormController`：`setData()` 与 `setEntity()` 改为返回是否真的重置了，以前没有返回值。在 React 里写成 `useEffect(() => form.setData(data), [data])` 的，要给函数体加花括号，否则类型检查不通过，布尔返回值还会被当成清理函数。
 - `@aiao/rx-model`：`EntityFormSnapshot` 多了必填的 `visibleErrors`，`EntityDetailSnapshot` 多了必填的 `saveFailure`、`issues`、`summaryVisible`；`EntityFormEvent` 多了 `visibilityChanged`、`focusRequested`、`submitRejected` 三种，`reset` 的 `reason` 是必填。自己构造这些对象的测试替身要补上，穷举事件类型的代码要补分支。
 - `@aiao/rx-model`：新增 20 条文案（保存失败、平铺筛选、列表取数），`detail.uniqueFieldConflict` 的措辞也改了。自己提供翻译目录的应用要补上，没补的显示中文。自己实现 `ModelI18n` 的，`resolve()` 请一并返回命中目录的 `locale`，否则一句话里的多个字段名按中文连接。
+- `@aiao/rx` 与 PGlite、SQLite 系适配器：唯一值换过手的改动，切换分支、合并、撤销重做、导入与恢复提交、拉取时都写得进去了。换手指改名后又用旧名新建一条、几条接力改名、两条互换取值。以前终态没有重复也会报唯一冲突，切不回分支、拉不下来，新设备进不来；`0.0.30`、`0.0.31` 都有这个问题。已经卡住的设备升级后再试一次就能恢复，不用清库，没推送的修改还在。互换时会在同一笔事务里先拆掉那一条唯一索引，写完按原定义重建，真有重复照样报错、整笔撤回。
+- 同上，仍有限制：互换的那条唯一索引被复合外键引用、或是用表达式、生成列声明的，拆不了，抛新增的 `AiaoRxUniqueHandoverError`，消息写明表、索引和记录；先把其中一条改成临时值提交一次，再改成最终的值。`saveMany()` 只调整先后：改名后新建同名、接力改名能一次存下，同一批里互换、或删掉一条再用它的名字，仍抛 `AiaoRxUniqueViolationError`。
+- 同上：切换分支时真有重复，直接抛 `AiaoRxUniqueViolationError`，带实体与字段；以前包在「switch branch … failed」的适配器错误里，按那个错误类判断的代码要改。
+- `@aiao/rx`（只影响自己写本地适配器的）：新增 `orderUniqueWrites()`、`uniqueWriteFieldsOf()`、`writesUpdatesBeforeInserts()`，用来给重放的写入排先后，没有唯一约束的实体不受影响。
 
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
 

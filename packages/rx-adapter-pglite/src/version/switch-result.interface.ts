@@ -1,6 +1,22 @@
 import { Results } from '@electric-sql/pglite';
 
-import { AiaoRxEntityId, EntityData, EntityMetadata } from '@aiao/rx';
+import { AiaoRxEntityId, EntityData, EntityMetadata, type WorktreeTableSet } from '@aiao/rx';
+
+/** 一条插入 / 更新写的是哪一行，以及写下去的、唯一约束相关的字段（JS 形态）；排唯一值换手用。 */
+export interface SwitchWriteRow {
+  /** 行的主键 */
+  readonly id: AiaoRxEntityId;
+  /** 字段名 → 值；没有唯一约束的实体为空对象 */
+  readonly values: Readonly<Record<string, unknown>>;
+}
+
+/** 一批切换 SQL 写到哪里。 */
+export interface SwitchWriteTarget {
+  /** 写到哪一套业务表上 */
+  readonly tableSet: WorktreeTableSet;
+  /** 库里全部实体的元数据：要拆唯一索引时，据此避开被外键引用着的 */
+  readonly schema: () => readonly EntityMetadata[];
+}
 
 /**
  * 版本切换 SQL 操作项
@@ -20,6 +36,9 @@ export interface SwitchVersionSqlItem {
   /** PostgreSQL 参数数组 */
   params: unknown[];
 
+  /** 与 `sql` 里的语句按下标对应的行；删除项不给 */
+  rows?: SwitchWriteRow[];
+
   /** SQL 执行结果 */
   successResults?: Results<Record<string, unknown>>;
 
@@ -30,8 +49,8 @@ export interface SwitchVersionSqlItem {
   changes: Map<AiaoRxEntityId, { patch: EntityData | null; inversePatch: EntityData | null }>;
 
   /**
-   * 更新项是否排在全部插入之前执行（声明了区间排他的实体，US-030 AC#14）。
-   * 语句已按「收窄类在前」排好，见核心 `orderExclusionUpdates`。
+   * 更新项是否排在全部插入之前执行，见核心 `writesUpdatesBeforeInserts`。
+   * 声明了区间排他的实体，语句已按「收窄类在前」排好（US-030 AC#14，见核心 `orderExclusionUpdates`）。
    */
   beforeInserts?: boolean;
 }
@@ -42,6 +61,9 @@ export interface SwitchVersionSqlItem {
  * 包含所有需要执行的 SQL 操作，按操作类型分组
  */
 export interface SwitchVersionSqlResult {
+  /** 写到哪里 */
+  target: SwitchWriteTarget;
+
   /** 删除操作列表 */
   deletes: SwitchVersionSqlItem[];
 

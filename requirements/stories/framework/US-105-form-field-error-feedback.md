@@ -230,8 +230,8 @@ T1～T11 的断言见「红测试清单」。T1～T9 已在本机逐个文件跑
 - [`AiaoRxExclusionViolationError`](../../../packages/rx/src/AiaoRxError.ts#L440)（AiaoRxError.ts:440，AC 6）：约束名与双方区间
 - [`save`](../../../packages/rx/src/entity/entity-manager.ts#L453)（entity-manager.ts:453，AC 3）：单条走仓储，带关联草稿走 `mutations`
 - [`uniqueConstraintsOf`](../../../packages/rx/src/system/unique-violation.ts#L84)（unique-violation.ts:84，AC 3、4、6）：实体的唯一约束清单，不含主键与高级索引
-- [`toUniqueViolationError`](../../../packages/rx-adapter-sqlite-core/src/repository/unique-violation.ts#L48)（unique-violation.ts:48，AC 3、4、16）：SQLite 归一
-- [`toUniqueViolationError`](../../../packages/rx-adapter-pglite/src/repository/unique-violation.ts#L65)（unique-violation.ts:65，AC 4、16）：PGlite 归一
+- [`toUniqueViolationError`](../../../packages/rx-adapter-sqlite-core/src/repository/unique-violation.ts#L77)（unique-violation.ts:77，AC 3、4、16）：SQLite 归一
+- [`toUniqueViolationError`](../../../packages/rx-adapter-pglite/src/repository/unique-violation.ts#L80)（unique-violation.ts:80，AC 4、16）：PGlite 归一
 - [`toWriteViolationError`](../../../packages/rx-adapter-sqlite-core/src/rx_adapter_mutations.ts#L154)（rx_adapter_mutations.ts:154，AC 3）：SQLite 批量写入，与仓储同一个函数
 - [`toWriteViolationError`](../../../packages/rx-adapter-pglite/src/rx_adapter_mutations.ts#L147)（rx_adapter_mutations.ts:147，AC 3）：PGlite 批量写入，与仓储同一个函数
 
