@@ -20,6 +20,7 @@ import { servicePasswordStatement, serviceRole } from '../dist/server/server/ser
 import { collaborationService } from '../dist/server/server/start.js';
 import { composeFixtures } from './compose-fixtures.mjs';
 import { fixtureService } from './e2e-fixtures.mjs';
+import { waitForProjections } from './projections-ready.mjs';
 
 /**
  * 三端协作 E2E 的测试服务，拓扑与生产一致：命令入口直接连本机隔离 Supabase 栈自己的 PostgreSQL（与 Auth、PostgREST、
@@ -167,20 +168,6 @@ function accessToken(account) {
   })}`;
   return `${input}.${createHmac('sha256', fixtureValues.jwtSecret).update(input).digest('base64url')}`;
 }
-/** 迁移会通知 PostgREST 重新加载结构缓存；等新的只读投影出现在缓存里再开始用例。 */
-async function waitForProjections() {
-  const deadline = Date.now() + 30000;
-  for (;;) {
-    // 地址已限制为 localhost 的 HTTP URL；带的 key 是校验过的公开 anon key
-    const response = await fetch(new URL('/rest/v1/admin_workspaces?select=team_id&limit=1', supabaseUrl), {
-      headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` }
-    });
-    const body = await response.json();
-    if (body?.code !== 'PGRST205' && body?.code !== 'PGRST202') return;
-    if (Date.now() > deadline) throw new Error(`PostgREST never exposed the projections: ${JSON.stringify(body)}`);
-    await new Promise(resolve => setTimeout(resolve, 250));
-  }
-}
 
 const servers = [];
 let relay;
@@ -237,7 +224,7 @@ try {
   // 部署步骤：给协作专用角色设一个本轮随机的口令并允许登录，命令入口只用这个角色连库
   const servicePassword = randomUUID();
   await owner.query(await servicePasswordStatement(servicePassword));
-  await waitForProjections();
+  await waitForProjections(supabaseUrl, supabaseKey);
   if (mode === 'edge') {
     edge = await startEdgeFunction({
       network: await containerNetwork(stackDatabase),
