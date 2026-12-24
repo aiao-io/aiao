@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CollaborationError, type Records } from '../model.js';
 import { assetSchema } from '../schema.testing.js';
-import { carryBlocker, carryRefusal, judgeCarry, type CarryEntry, type CarryInput } from './carry.js';
+import { carryBlocker, carryRefusal, handoverRefusal, judgeCarry, type CarryEntry, type CarryInput } from './carry.js';
 import { manifestOf, planningEntities } from './team-entities.testing.js';
 
 /**
@@ -45,6 +45,35 @@ const deleted = (entity: string, id: string, before: Record<string, unknown>): C
 });
 const judge = (input: Partial<CarryInput> & Pick<CarryInput, 'entries'>) =>
   judgeCarry({ schema: assetSchema, current: {}, main: {}, added: new Set(), ...input });
+
+describe('写回起点之前核对唯一取值：让出的取值又被另一条记录用上时写不回去（ADMIN-US-229 AC#7）', () => {
+  const refusal = (entries: readonly CarryEntry[], current: Records) => handoverRefusal(assetSchema, entries, current);
+  const fresh = { ...inserted('AssetCategory', 'fresh'), patch: { name: '办公', description: null } };
+  const renamed = { ...updated('AssetCategory', 'office', { name: '办公' }), patch: { name: '旧办公' } };
+
+  it.each([
+    ['删掉之后用同名新建', deleted('AssetCategory', 'office', { name: '办公', description: null }), {}],
+    ['改名之后用旧名新建', renamed, { office: category('旧办公') }]
+  ])('%s：写明是哪条记录的哪个字段，先改成别的取值', (_what, released, rest) => {
+    const reason = refusal([released, fresh], { ...rest, fresh: category('办公') });
+    expect(reason).toContain('「办公」的「分类名」用了这批修改里另一条记录让出来的取值');
+  });
+
+  it('两条记录互换取值同样写不回去', () => {
+    const entries = [
+      { ...updated('AssetCategory', 'a', { name: '甲' }), patch: { name: '乙' } },
+      { ...updated('AssetCategory', 'b', { name: '乙' }), patch: { name: '甲' } }
+    ];
+    expect(refusal(entries, { a: category('乙'), b: category('甲') })).toContain('「乙」的「分类名」');
+  });
+
+  it('只是改名、新建别的名称、改了不要求唯一的字段：写得回去', () => {
+    const other = { ...inserted('AssetCategory', 'fresh'), patch: { name: '仓储', description: '旧说明' } };
+    const described = { ...updated('AssetCategory', 'store', { description: '旧说明' }), patch: { description: '新' } };
+    const current = { office: category('旧办公'), fresh: category('仓储', '旧说明'), store: category('库房', '新') };
+    expect(refusal([renamed, other, described], current)).toBeNull();
+  });
+});
 
 describe('三方判定：整组能带走时交出要在新分支上写入的修改（ADMIN-US-273 AC#1）', () => {
   it('新增的记录带全部记录字段；改本机主干上已有的记录只写与本机主干不同的字段，取值来自工作树', () => {

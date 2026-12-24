@@ -780,7 +780,7 @@ describe('更新分支的本机记录（ADMIN-US-256 步骤二）', () => {
         origin: { head: 'h0', workingTree: 2 }
       }
     };
-    const next = successorEntry(original, { head: 'h1', now: 9 });
+    const next = successorEntry(original, { head: 'h1', unpushed: 0, now: 9 });
     expect(next).toEqual({
       context: { ...original.context, taskId: 'new' },
       name: original.name,
@@ -798,8 +798,12 @@ describe('更新分支的本机记录（ADMIN-US-256 步骤二）', () => {
       locked: false,
       verifiedAt: 9
     });
-    expect(successorEntry({ ...original, originBase: 'a0' }, { head: 'h1', now: 9 }).originBase).toBe('a0');
-    expect(() => successorEntry({ ...original, succession: undefined }, { head: 'h1', now: 9 })).toThrow();
+    const change = { head: 'h1', unpushed: 2, now: 9 };
+    expect(successorEntry({ ...original, originBase: 'a0' }, change).originBase).toBe('a0');
+    // 分了几批、只有第一批随接替登记发出：其余的计入未推送，保存时间沿用原分支的，没记过时取此刻（ADMIN-US-234）
+    expect(successorEntry(original, change)).toMatchObject({ unpushed: 2, unpushedSince: 9 });
+    expect(successorEntry({ ...original, unpushedSince: 5 }, change)).toMatchObject({ unpushed: 2, unpushedSince: 5 });
+    expect(() => successorEntry({ ...original, succession: undefined }, change)).toThrow();
   });
 
   it('接替标记与进行中标记随条目落盘，跨实例读得到', () => {

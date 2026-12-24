@@ -35,10 +35,12 @@ import {
 import {
   carryBlocker,
   carryRefusal,
+  handoverRefusal,
   judgeCarry,
   pushedInserts,
   readCurrent,
   readMain,
+  restoredChanges,
   type CarryEntry
 } from './carry.js';
 import type { ExchangeBranch, ExchangePage } from './commit-download.js';
@@ -63,15 +65,23 @@ import {
 } from './local-copy-repair.js';
 import type { MergedMovePlan } from './merged-branch.js';
 import { pendingRecord } from './pending-requests.js';
-import { foldPending, type PendingRow } from './pending-rows.js';
+import { foldPending, pendingAfter, pendingUnits, readPendingParts, type PendingRow } from './pending-rows.js';
 import { summarizePull, type PullSummary } from './pull-summary.js';
-import { commitLimit, currentPushLimits, oversizeReason, splitLimit } from './push-limits.js';
+import {
+  commitLimit,
+  currentPushLimits,
+  oversizeReason,
+  refusedPush,
+  refusedVersion,
+  splitLimit
+} from './push-limits.js';
 import type { RepairStore } from './repair-store.js';
 import type { SpaceLock, SpaceMessage, SpaceOperation, SpaceTurn } from './space-lock.js';
 import type { SuccessorMovePlan, SuccessorTask } from './succeeded-branch.js';
 import {
   contextKey,
   followedEntry,
+  nothingUnpushed,
   successorEntry,
   updatedEntry,
   type CarryMarker,
@@ -246,6 +256,17 @@ export interface MergedMoved {
   readonly move: Extract<MergedMove, { state: 'moved' }>;
   readonly view: TaskView | null;
 }
+/** 放回推不上去的版本时的选项（{@link TeamTasks.reopenRefused}）。 */
+export interface ReopenOptions {
+  /** 云端头之后的版本都看，不停在待确认的那一批：另存从云端头起带走全部版本，不等那一批的结果 */
+  readonly whole?: boolean;
+  /** 用户核对清单时的捕获位：与此刻对不上说明之后又保存过，不放回、交回 `stale` */
+  readonly captured?: TreeStatus;
+}
+/** 放回的结果：放回了（连同放回之后的分支状态与捕获位）、没有要放回的，或捕获位已过期。 */
+export type ReopenOutcome =
+  | { readonly kind: 'reopened'; readonly view: TaskView; readonly status: TreeStatus }
+  | { readonly kind: 'none' | 'stale' };
 /** 更新分支完成后：结束时所在分支（已推送的那种是接替分支）的状态与按所选合并的结果。 */
 export interface UpdateApplied {
   readonly view: TaskView;
@@ -361,7 +382,7 @@ export class TeamTasks {
     const lock = this.lockFor(scope);
     return lock ? lock.push(work, advanced) : work();
   }
-  /** 本页有本机写入：其他标签页重算 ↑N。 */
+  /** 本页有本机写入，或确认了上次推送的结果：其他标签页重读打开着的分支、重算 ↑N。 */
   announceChange(): void {
     this.space?.lock.changed();
   }
@@ -493,12 +514,7 @@ export class TeamTasks {
   }
   /** 关闭当前团队库（切换团队、退出或锁定时）。 */
   detach(): Promise<void> {
-    return this.exclusive(async () => {
-      const database = this.current;
-      this.current = undefined;
-      await database?.close();
-      this.releaseOpenLock();
-    });
+    return this.exclusive(() => this.closeCurrent());
   }
   /**
    * 联网验证之后打开任务：本机没有这个任务的分支时，先镜像共享分支、从任务的共同起点建分支并切过去，再导入任务在服务端已有的提交
@@ -712,12 +728,16 @@ export class TeamTasks {
    * 删除这条分支在此设备上的副本（ADMIN-US-253 AC#4、AC#5、AC#17）：在独占段里删掉平台分支（连同它的工作树与变更，不可变的版本不删），
    * 再删本机记录。当前所在的分支不能删（`state`）。另存出的新分支还要用它的平台分支时（{@link removePlatformBranch}）平台分支留着，本机
    * 记录照样删掉：留着记录的话，再打开这条分支会停回那条平台分支上，放弃过的修改就回来了。
+   * @param options.unattended 不是用户点的（在别处删除之后的自动清理）：先看库里有没有没推送的修改（{@link TeamTasks.settleAway}），有就不删，把本机记录
+   *   里的条数改对，交给需要处理里的条目由用户另存或放弃。已放弃的（ADMIN-US-235）不看
    */
-  removeLocal(context: Context): Promise<void> {
+  removeLocal(context: Context, options: { readonly unattended?: boolean } = {}): Promise<void> {
     return this.guarded(scopeOf(context), 'remove', async () => {
       const entry = this.entryOf(context);
       const database = this.databaseOf(context);
       demand((await database.currentBranch()) !== entry.branchId, 'state', '这是当前所在的分支：先切到别的分支');
+      const unasked = options.unattended && entry.mergedMove?.state !== 'discarded';
+      if (unasked && (await this.settleAway(database, entry))) return;
       const present = (await database.branchIds()).includes(entry.branchId);
       if (present) await removePlatformBranch(database, entry);
       this.ledger.remove(context);
@@ -818,62 +838,48 @@ export class TeamTasks {
   }
   /**
    * 回到「主干」位置（ADMIN-US-249）：复用这个空间里未命名的工作分支并切过去，没有（或它的平台分支已不在）就在本机主干头新建一条。
-   * @param leaving 离开的分支与它此刻的未推送条数（↑N），记进它的本机记录，供下拉显示非当前分支的数字。
    */
-  trunk(scope: TeamScope, leaving?: { readonly context: Context; readonly unpushed: number }): Promise<TaskView> {
+  trunk(scope: TeamScope): Promise<TaskView> {
     demand(scope.userId === this.userId, 'locked', '账号不匹配');
     const stamp = this.stamp(scope.userId);
     return this.guarded(scope, 'switch', async () => {
       const database = await this.attach(scope);
-      this.remember(leaving);
       const existing = new Set(await database.branchIds());
       const reuse = this.entriesOf(scope).find(entry => entry.nameSource === 'unnamed' && existing.has(entry.branchId));
-      // 停在分支上时拉取过（ADMIN-US-230）：「主干」位置还在旧的本机主干头上，未命名的工作分支没有修改，换一条建在新头上的
-      const stale = reuse && reuse.base !== this.ledger.mainHead(scope);
-      if (!reuse || stale) {
-        const fresh = await this.createWorkingBranch(database, scope, '', 'unnamed');
-        if (stale) await this.dropWorkingBranch(database, reuse);
-        return this.enter(database, fresh, stamp);
-      }
-      return this.enter(database, reuse, stamp);
+      // 停在分支上时拉取过（ADMIN-US-230）：「主干」位置还在旧的本机主干头上，未命名的工作分支没有修改，换一条建在新头上的。上面有修改
+      // （保存之后、得名之前就切走了）时不换、不删（ADMIN-US-249）：停回它上面，由界面补上名称
+      if (reuse && (reuse.base === this.ledger.mainHead(scope) || (await entryCountOf(database, reuse.branchId))))
+        return this.enter(database, reuse, stamp);
+      const fresh = await this.createWorkingBranch(database, scope, '', 'unnamed');
+      if (reuse) await this.dropWorkingBranch(database, reuse);
+      return this.enter(database, fresh, stamp);
     });
   }
   /**
-   * 离开一条分支时记下界面此刻给的未推送条数（本机记录里没有这条时什么都不做）。
-   *
-   * @remarks
-   * 界面的数可能是陈旧快照：页面重开之后内核还没重算完，界面按旧值（0）调用。所以没有待确认上传时，0 不覆盖本机记录里已记下的 ↑N。
-   * 内核重算出的确切条数（推送回执之后、放弃修改与撤销到 0 之后的归零）不经这里，走 {@link record}。
-   * @param leaving.saved - 其中只在工作树里的条数（内核重算时给出）：有待确认的上传时记进 `unpushedSaved`，没有时清除；不给时
-   * 保留上次记下的
-   */
-  remember(
-    leaving?: { readonly context: Context; readonly unpushed: number; readonly saved?: number },
-    now = Date.now()
-  ): void {
-    if (!leaving) return;
-    const current = this.ledger.read(leaving.context);
-    if (!current) return;
-    if (!leaving.unpushed && current.unpushed > 0 && !current.uploads.length) return;
-    this.record(leaving, now);
-  }
-  /**
-   * 把确切的未推送条数记进本机记录（本机记录里没有这条时什么都不做）：内核重算的结果与本机写入得出的条数都经这里，0 也照记——
+   * 把确切的未推送条数记进本机记录（本机记录里没有这条时什么都不做）：内核重算的结果、离开分支时数的（{@link TeamTasks.settleCount}）与
+   * 本机写入得出的条数都经这里，0 也照记——
    * 推送回执（待确认上传已出队）之后、放弃修改与撤销到 0 之后，本机记录随之归零，分支菜单、长期未推送提醒与已合并分支的归档判定才不读到陈旧的 ↑N。
-   * @param counts.saved - 其中只在工作树里的条数（内核重算时给出）：有待确认的上传时记进 `unpushedSaved`，没有时清除；不给时保留上次记下的
+   * 与记着的一样时不写。
+   * @param counts.saved - 不在待确认上传里的条数（内核重算与离开分支时给出）：有待确认的上传时记进 `unpushedSaved`，没有时清除；不给时保留
+   *   上次记下的
    */
   record(
     counts: { readonly context: Context; readonly unpushed: number; readonly saved?: number },
     now = Date.now()
   ): void {
-    if (!this.ledger.read(counts.context)) return;
+    const current = this.ledger.read(counts.context);
+    if (!current) return;
+    const { unpushed } = counts;
     // 最早一项未推送修改的保存时间（ADMIN-US-234）：从 0 变为正数时记下，已有就不动，归零时清除
-    this.ledger.write(counts.context, current => ({
-      ...current!,
-      unpushed: counts.unpushed,
-      unpushedSince: counts.unpushed ? (current!.unpushedSince ?? now) : undefined,
-      unpushedSaved: current!.uploads.length ? (counts.saved ?? current!.unpushedSaved) : undefined
-    }));
+    const unpushedSince = unpushed ? (current.unpushedSince ?? now) : undefined;
+    const unpushedSaved = current.uploads.length ? (counts.saved ?? current.unpushedSaved) : undefined;
+    if (
+      unpushed === current.unpushed &&
+      unpushedSince === current.unpushedSince &&
+      unpushedSaved === current.unpushedSaved
+    )
+      return;
+    this.ledger.write(counts.context, entry => ({ ...entry!, unpushed, unpushedSince, unpushedSaved }));
   }
   /**
    * 修改清零（ADMIN-US-249）：系统起名、云端没登记的分支没有修改、也没有起点之后的版本时回到未命名（界面显示「主干」，条目保留、
@@ -923,27 +929,36 @@ export class TeamTasks {
   }
   /**
    * 把工作树的全部已保存改动形成普通提交（作者是当前用户，消息是任务名）：一个版本装得下时是一个，装不下时按上限拆成几个连续的版本
-   * （根 US-324）；工作树干净时什么都不做。有一条修改自己就超过单个版本的上限时拒绝（`limit`），什么都不存。
+   * （根 US-324）；工作树干净时什么都不做。有一条修改自己就超过单个版本的上限、或有服务端不收的文本（{@link demandAccepted}）时拒绝
+   * （`limit`），什么都不存。
    * 期间若有别的写入让捕获位对不上，重读后重试，仍对不上就按草稿已被修改拒绝。重试是同一次逻辑提交，带同一个 `operationId`。
+   * @param schema 数据模式清单：拒绝时写明是哪条记录的哪个字段；没有时字段写原名。
    * @returns 最后一个新提交的 ID；没有改动时为 undefined。
    */
-  commit(context: Context, message: string): Promise<string | undefined> {
+  commit(context: Context, message: string, schema?: SchemaManifest): Promise<string | undefined> {
     this.assert(context);
-    return this.exclusive(async () => this.commitSaved(this.databaseOf(context), context, message));
+    return this.exclusive(async () => this.commitSaved(this.databaseOf(context), context, message, schema));
   }
   /**
    * 「我的修改」页底推送时存版本（ADMIN-US-229）：用页面渲染清单时记下的捕获位提交，不自动重读重试——捕获位对不上说明期间别的标签页
-   * 保存过，页面上没列出那些修改，返回 `stale` 由调用方重读清单、让用户重新确认。工作树干净时返回 `empty`。
+   * 保存过，页面上没列出那些修改，返回 `stale` 由调用方重读清单、让用户重新确认。工作树干净时返回 `empty`。有服务端不收的文本时拒绝
+   * （`limit`），什么都不存。
+   * @param schema - 数据模式清单，用处同 {@link TeamTasks.commit}
    */
   commitConfirmed(
     context: Context,
     message: string,
-    captured: TreeStatus
+    captured: TreeStatus,
+    schema?: SchemaManifest
   ): Promise<{ readonly kind: 'committed'; readonly commitId: string } | { readonly kind: 'stale' | 'empty' }> {
     this.assert(context);
     return this.exclusive(async () => {
       const database = this.databaseOf(context);
       if (captured.entryCount === 0) return { kind: 'empty' as const };
+      const entry = this.entryOf(context);
+      // 另一个标签页切走了：下面读到的是那条分支的修改，不拿它核对
+      if ((await database.currentBranch()) !== entry.branchId) return { kind: 'stale' as const };
+      await demandAccepted(database, await unconfirmedRows(database, entry), message, schema);
       await reachTestPoint('push-commit');
       // 超过单个版本的上限时由平台按序拆成几个连续版本（根 US-324，ADMIN-US-229 AC#7），每个都单独可上传
       const result = await database.tree.commit(message, {
@@ -958,6 +973,7 @@ export class TeamTasks {
   /**
    * 下一次要上传的提交（平台交换记录的 JSON 形态）：有待确认的上传时原样交回它的幂等键与同一批提交；否则取远端头之后的本机提交，
    * 最多 {@link commitBatchLimit} 个、请求不超过 {@link requestBodyLimit}，记成新的待确认上传。没有要上传的提交时为 undefined。
+   * 服务端不收的提交按同一套解析规则拒绝，不记成待确认上传：这样的版本由 {@link TeamTasks.reopenRefused} 放回。
    */
   nextUpload(context: Context): Promise<{ upload: PendingUpload; commits: Commit[] } | undefined> {
     this.assert(context);
@@ -968,7 +984,7 @@ export class TeamTasks {
       if (pending) return { upload: pending, commits: await this.between(database, pending) };
       const { commits } = await database.tree.exportCommits({ afterCommitId: entry.remoteHead });
       if (!commits.length) return undefined;
-      const chunk = uploadChunk(commits);
+      const chunk = parseCommits(uploadChunk(commits).map(serializeCommitExchangeRecord));
       const upload: PendingUpload = {
         operationId: crypto.randomUUID(),
         expectedHead: entry.remoteHead,
@@ -978,7 +994,7 @@ export class TeamTasks {
         register: entry.registered ? null : { name: entry.name, base: entry.base, originBase: entry.originBase ?? null }
       };
       this.ledger.write(context, current => ({ ...current!, uploads: [upload] }));
-      return { upload, commits: parseCommits(chunk.map(serializeCommitExchangeRecord)) };
+      return { upload, commits: chunk };
     });
   }
   /** 服务端确认了一次上传：远端头前进到这次上传的最后一个提交，待确认上传出队。 */
@@ -1073,6 +1089,53 @@ export class TeamTasks {
     });
   }
   /**
+   * 把推不上去的版本放回未推送的修改（ADMIN-US-229 AC#7）：旧应用存版本之前不核对，过长的字段一旦存进版本，原样重发永远被拒，之后改短了
+   * 也没用——改短的是下一个版本。云端头之后的版本里有服务端不收的（{@link refusedVersion}）时，在云端已确认的头处另起本机分支，把这些版本与
+   * 工作树的净变更写回工作树，待确认上传清掉；记录字段的取值与此刻逐条相同，新增的记录是重新写入的，创建与更新时间是放回的时刻。用户改短之后
+   * 照常推送。与 {@link follow} 同一段：任一步失败都零变化；写不回起点的（{@link handoverRefusal}）在离开原分支之前以 `limit` 拒绝。
+   *
+   * 已另存出去的不动。有待确认上传、而它自己合格时也不动：那一批可能已被接受，先把它确认完；另存不等它（{@link ReopenOptions.whole}）。
+   * @param loadSchema - 读数据模式清单；没有要放回的时不调用
+   * @param options - 见 {@link ReopenOptions}
+   */
+  async reopenRefused(
+    context: Context,
+    loadSchema: () => Promise<SchemaManifest>,
+    options: ReopenOptions = {}
+  ): Promise<ReopenOutcome> {
+    this.assert(context);
+    const kind = await this.exclusive(async () =>
+      refusedKind(this.databaseOf(context), this.entryOf(context), options)
+    );
+    if (kind !== 'refused') return { kind };
+    const schema = await loadSchema();
+    const held: { kind: RefusedKind; entries: readonly CarryEntry[]; current: Records; status?: TreeStatus } = {
+      kind,
+      entries: [],
+      current: {}
+    };
+    const write: Landing = async (database, remoteHead) => {
+      const { entries, current } = held;
+      const main = await readMain(database, schema, entries, current);
+      const changes = restoredChanges({ schema, entries, current, main });
+      await database.writeChanges(changes, writeOrder(schema));
+      held.status = await database.tree.status();
+      demand(held.status.entryCount === changes.length, 'internal', '没能把修改完整写到新分支');
+      return remoteHead;
+    };
+    const view = await this.restart(context, write, async (database, entry) => {
+      // 等清单期间另一个标签页可能已经放回，或又保存过：再核对一次
+      held.kind = await refusedKind(database, entry, options);
+      if (held.kind !== 'refused') return false;
+      held.entries = await unconfirmedEntries(database, entry);
+      held.current = await readCurrent(database, schema, held.entries);
+      const refusal = handoverRefusal(schema, held.entries, held.current);
+      if (refusal) throw new CollaborationError('limit', refusal);
+      return true;
+    });
+    return held.kind === 'refused' ? { kind: 'reopened', view, status: held.status! } : { kind: held.kind };
+  }
+  /**
    * 放弃这条分支的全部未推送修改（ADMIN-US-233 条目上的「放弃修改」）：工作树里的修改连同已存成、云端未确认的版本一起放弃。
    * 与 {@link follow} 同一段：在云端已确认的头处另起本机分支、切过去、本机记录改指并清掉待确认上传，原分支随即清理；只是不下载
    * 云端版本，离线可做。从未推送过的分支以它的起点另起，名称由调用方按修改清零规则处理（ADMIN-US-249）。
@@ -1105,12 +1168,14 @@ export class TeamTasks {
    * 设备上已有自己的修改时不硬接，多出来的留在原任务上。那几个提交已不在原任务分支上时（等回执期间放弃了修改）没有可带走的：新任务照
    * 别的云端任务那样从云端打开。
    * @param forkHead 分叉命令交给服务端的最后一个提交。
+   * @param schema 数据模式清单，用处同 {@link TeamTasks.commit}
    * @returns 原任务上的修改是不是都已在新任务上，原任务可以跟上云端了
    */
   adoptFork(
     original: Context,
     fork: { readonly id: string; readonly name: string },
-    forkHead: string
+    forkHead: string,
+    schema?: SchemaManifest
   ): Promise<boolean> {
     this.assert(original);
     return this.exclusive(async () => {
@@ -1118,8 +1183,7 @@ export class TeamTasks {
       const database = this.databaseOf(original);
       const entry = this.entryOf(original);
       await database.switchBranch(entry.branchId);
-      const { commits } = await database.tree.exportCommits({ afterCommitId: entry.base });
-      const { entries } = await database.tree.diff();
+      const { commits, entries } = await readPendingParts(database.tree, entry.base);
       const keep = (): boolean => {
         this.record({ context: original, unpushed: pendingAfter(commits, entry.remoteHead, entries) });
         return false;
@@ -1140,7 +1204,7 @@ export class TeamTasks {
         if (!entries.length && commits.at(-1)?.commitId === carried) return true;
         if (!(await followable(database, landed.branchId, commits, carried))) return keep();
       }
-      await this.commitSaved(database, original, entry.name);
+      await this.commitSaved(database, original, entry.name, schema);
       const head = await headOf(database);
       if (landed) await extendBranch(database, landed.branchId);
       else {
@@ -1263,11 +1327,9 @@ export class TeamTasks {
       const position = await database.currentBranch();
       try {
         if (position !== entry.branchId) await database.switchBranch(entry.branchId);
-        const { commits } = await database.tree.exportCommits({ afterCommitId: entry.remoteHead });
-        const { entries } = await database.tree.diff();
-        return foldPending([...commits.flatMap(commit => commit.units), ...entries]);
+        return await unconfirmedRows(database, entry);
       } finally {
-        if ((await database.currentBranch()) !== position) await database.switchBranch(position);
+        await returnTo(database, position);
       }
     });
   }
@@ -1309,7 +1371,7 @@ export class TeamTasks {
           lists.push({ name: mirror.branch.name, rows: mirror.rows });
         }
       } finally {
-        if ((await database.currentBranch()) !== position) await database.switchBranch(position);
+        await returnTo(database, position);
       }
       const origin = mine.find(entry => entry.branchId === position)?.context.taskId ?? null;
       return { origin, branches, unreadable, lists };
@@ -1373,6 +1435,8 @@ export class TeamTasks {
       await database.switchBranch(entry.branchId);
       if (changes.length && !(await database.tree.status()).entryCount)
         await database.writeChanges(changes, writeOrder(schema));
+      // 之后不停在这条分支上，内核不会替它重算：条数在这里记下，退出确认与分支清理才看得到它（ADMIN-US-234）
+      this.record({ context: entry.context, unpushed: (await database.tree.status()).entryCount });
     });
   }
   /**
@@ -1443,7 +1507,8 @@ export class TeamTasks {
    * 条目、起点之后的本机版本与签名（分支头、工作树修订号）→ 在线时在原位置取回云端主干的新版本（导入非激活的主干镜像，同拉取不切换，
    * US-332；是更新分支的一部分，不计一轮拉取）→ 切到主干镜像读新起点、起点到新起点第一父链上的主干单元与三方涉及的记录在主干头上的取值
    * → 切回原分支读它们此刻的取值 → 推导三方与冲突。切到主干镜像期间记下拉取进行中的标记，被打断时下次进入回到原分支。这条分支有存成了
-   * 却没确认上传的版本、或接替登记进行中时拒绝（`pending`，各自写明下一步）；已在本机主干头上时拒绝（`nothing`）。取回主干中途失败时
+   * 却没确认上传的版本、或接替登记进行中时拒绝（`pending`，各自写明下一步）；已在本机主干头上时拒绝（`nothing`）；修改里有服务端不收的文本
+   * 时在取回主干之前拒绝（`limit`，写明记录与字段）：合并的结果同样要存成版本。取回主干中途失败时
    * 原位置不动、原样抛出，已落地的主干版本不回退（同拉取）。这一段不清撤销会话（只读的独占段）：在冲突处理或确认框里取消时撤销照常回到
    * 之前的编辑。
    *
@@ -1471,6 +1536,7 @@ export class TeamTasks {
       const confirmed = own.findIndex(commit => commit.commitId === entry.remoteHead);
       const unpushedUnits = [...own.slice(confirmed + 1).flatMap(commit => commit.units), ...entries];
       const branchUnits: UpdateUnit[] = [...own.flatMap(commit => commit.units), ...entries];
+      await demandAccepted(database, foldPending(unpushedUnits), '', options.schema);
       // 在线时先在原位置取回云端主干（导入非激活的主干镜像，同拉取；失败原样抛出，误写时已停到镜像上）
       const imported =
         options.download ? await this.importMain(database, scope, entry.branchId, options.download) : null;
@@ -1594,7 +1660,7 @@ export class TeamTasks {
   }
   /**
    * 结果不确定的接替登记经「确认结果」查到已被接受之后（ADMIN-US-256 AC#5，控制器在回执里取出接替分支的头）：按原分支条目上的接替标记写
-   * 接替分支的条目（{@link successorEntry}）。原分支此后没有新的修改（头与工作树修订号同接替标记记下的）时删掉原分支的条目，停在原分支上
+   * 接替分支的条目（{@link TeamTasks.successorOf}）。原分支此后没有新的修改（头与工作树修订号同接替标记记下的）时删掉原分支的条目，停在原分支上
    * 的随之停到接替分支上；有新的修改时原分支的条目与修改都留着、只清掉接替标记，停在原处——不丢修改，这条分支在云端已被接替。条目或
    * 这一次的接替标记已不在（另一个标签页确认过）时什么都不做。回执的头与接替标记记下的不符时拒绝（`invalid`），什么都不改。原分支不必在
    * 本会话打开过（{@link TeamTasks.claim}）。
@@ -1618,15 +1684,21 @@ export class TeamTasks {
       demand((await database.branchIds()).includes(marker.branchId), 'internal', '更新后的分支不在此设备上');
       const position = await database.currentBranch();
       if (position !== entry.branchId) await database.switchBranch(entry.branchId);
-      const status = await database.tree.status();
-      const untouched =
-        (await headOf(database)) === marker.origin.head && status.workingTreeRevision === marker.origin.workingTree;
-      if (untouched && position === entry.branchId) return this.adoptSuccessor(database, context, receipt.head, stamp);
-      const next = successorEntry(entry, { head: receipt.head, now: Date.now() });
-      this.ledger.write(next.context, () => next);
-      if (untouched) this.ledger.remove(context);
-      else this.ledger.write(context, current => ({ ...current!, succession: undefined }));
-      if (position !== entry.branchId) await database.switchBranch(position);
+      try {
+        const status = await database.tree.status();
+        const untouched =
+          (await headOf(database)) === marker.origin.head && status.workingTreeRevision === marker.origin.workingTree;
+        if (untouched && position === entry.branchId)
+          return await this.adoptSuccessor(database, context, receipt.head, stamp);
+        const next = await this.successorOf(database, entry, receipt.head);
+        this.ledger.write(next.context, () => next);
+        if (untouched) this.ledger.remove(context);
+        else this.ledger.write(context, current => ({ ...current!, succession: undefined }));
+      } catch (error) {
+        await returnTo(database, position);
+        throw error;
+      }
+      await returnTo(database, position);
       return null;
     });
   }
@@ -1928,7 +2000,7 @@ export class TeamTasks {
         count: changes.length,
         dismissed: true
       } as const;
-      this.ledger.write(context, current => ({ ...current!, mergedMove: move, unpushedSince: undefined }));
+      this.ledger.write(context, current => ({ ...current!, mergedMove: move }));
       if (origin === entry.branchId) return { move, view: await this.enter(database, created, stamp) };
       await database.switchBranch(origin);
       this.unlocked.add(contextKey(created.context));
@@ -1985,9 +2057,7 @@ export class TeamTasks {
       if (localCopyOf(error)?.cause === CommitErrorCode.commit_graph_corrupted) return 'unreadable';
       throw error;
     }
-    const { commits } = await database.tree.exportCommits({ afterCommitId: entry.remoteHead });
-    const { entries } = await database.tree.diff();
-    const rows = foldPending([...commits.flatMap(commit => commit.units), ...entries]);
+    const rows = await unconfirmedRows(database, entry);
     const records = reloadRecords(entry.context.taskId, rows, await readRowsNow(database, schema, rows), schema);
     const { taskId } = entry.context;
     const { name, nameSource, registered, base, remoteHead } = entry;
@@ -2062,6 +2132,8 @@ export class TeamTasks {
     if ((await database.currentBranch()) !== pack.branchId) await database.switchBranch(pack.branchId);
     if (!(await database.tree.status()).entryCount) await database.writeChanges(pack.changes, pack.order);
     demand((await database.tree.status()).entryCount === pack.changes.length, 'internal', '没能把修改完整写到新分支');
+    // 搬完回到原来的位置，内核不会替新分支重算：条数在这里记下（ADMIN-US-234）
+    this.record({ context, unpushed: pack.changes.length });
   }
   /**
    * 放弃主干镜像上的修改（修改已在新分支上）：切到主干镜像；已经干净就算放弃过；两个修订号与捕获时相同（期间没有别的写入）才放弃。
@@ -2415,7 +2487,7 @@ export class TeamTasks {
     throw sent.error;
   }
   /**
-   * 接替登记被接受之后：按原分支条目上的接替标记写接替分支的条目（{@link successorEntry}），删掉原分支的条目，停在接替分支上（切过去、
+   * 接替登记被接受之后：按原分支条目上的接替标记写接替分支的条目（{@link TeamTasks.successorOf}），删掉原分支的条目，停在接替分支上（切过去、
    * 在本会话解锁）。原平台分支留在库里不再引用（平台不改写历史）。
    *
    * @param head - 回执里接替分支的头
@@ -2428,11 +2500,26 @@ export class TeamTasks {
     stamp: number
   ): Promise<TaskView> {
     const entry = this.entryOf(original);
-    const next = successorEntry(entry, { head, now: Date.now() });
+    const next = await this.successorOf(database, entry, head);
     this.ledger.write(next.context, () => next);
     this.ledger.remove(original);
     this.ledger.setPullOrigin(scopeOf(original), null);
     return this.enter(database, next, stamp);
+  }
+  /**
+   * 接替分支的条目（{@link successorEntry}）。更新拆成了几个版本时只有第一批随接替登记发出，其余的还没推送：接替分支的头不是回执里的头时
+   * 切过去数，记进条目——之后不一定停在接替分支上，没有别处会替它重算（ADMIN-US-234）。停到哪里由调用方决定。
+   *
+   * @param entry - 被接替分支的条目（带接替标记）
+   * @param head - 回执里接替分支的头
+   */
+  private async successorOf(database: TeamDatabase, entry: TaskEntry, head: string): Promise<TaskEntry> {
+    const { branchId } = entry.succession!;
+    if ((await summaryOf(database, branchId))?.headCommitId === head)
+      return successorEntry(entry, { head, unpushed: 0, now: Date.now() });
+    if ((await database.currentBranch()) !== branchId) await database.switchBranch(branchId);
+    const { commits, entries } = await readPendingParts(database.tree, head);
+    return successorEntry(entry, { head, unpushed: pendingAfter(commits, head, entries), now: Date.now() });
   }
   /**
    * 撤回没有完成的更新（可重入）：回到原分支，删掉写入进行中或接替标记里的新平台分支（建好了的话），清掉两个标记与拉取进行中的标记。
@@ -2630,10 +2717,7 @@ export class TeamTasks {
   private async attach(scope: TeamScope, localFirst = false): Promise<TeamDatabase> {
     demand(scope.userId === this.userId, 'locked', '账号不匹配');
     if (this.current && sameScope(this.current.scope, scope)) return this.current;
-    const previous = this.current;
-    this.current = undefined;
-    await previous?.close();
-    this.releaseOpenLock();
+    await this.closeCurrent();
     const epoch = this.generation;
     const database = await this.open(scope, { localFirst });
     if (epoch !== this.generation) {
@@ -2644,6 +2728,17 @@ export class TeamTasks {
     // 库开着期间持有「库开着」的共享锁：移除副本要等所有页面都关库（ADMIN-US-234 AC#6）
     this.releaseOpen = this.lockFor(scope)?.holdOpen();
     return database;
+  }
+  /**
+   * 关闭当前团队库、放开「库开着」锁：离开工作台、换工作台、锁定与退出账号都经这里，关之前同切换分支一样记下正停着的分支此刻的条数
+   * （{@link TeamTasks.settleCount}）。库里的内容读不出来时照样关掉，本机记录留着先前记下的数。
+   */
+  private async closeCurrent(): Promise<void> {
+    const database = this.current;
+    if (database) await this.settleCount(database.scope).catch(() => undefined);
+    this.current = undefined;
+    await database?.close();
+    this.releaseOpenLock();
   }
   /** 放开「库开着」锁（关库之后）。 */
   private releaseOpenLock(): void {
@@ -2707,11 +2802,17 @@ export class TeamTasks {
     };
   }
   /** {@link TeamTasks.commit} 在独占段里的那一段。 */
-  private async commitSaved(database: TeamDatabase, context: Context, message: string): Promise<string | undefined> {
+  private async commitSaved(
+    database: TeamDatabase,
+    context: Context,
+    message: string,
+    schema: SchemaManifest | undefined
+  ): Promise<string | undefined> {
     const operationId = crypto.randomUUID();
     for (let attempt = 0; attempt < 3; attempt++) {
       const status = await this.branchStatus(database, context);
       if (status.entryCount === 0) return undefined;
+      await demandAccepted(database, await unconfirmedRows(database, this.entryOf(context)), message, schema);
       const { entries } = await database.tree.diff();
       const limits = currentPushLimits();
       const tooLarge = oversizeReason(entries, limits, message);
@@ -2728,8 +2829,8 @@ export class TeamTasks {
     throw new CollaborationError('stale', '其他页面已改动这条分支，请保留输入后重新打开');
   }
   /**
-   * 在云端已确认的头处另起本机分支、切过去，`land` 在新分支上交回新的云端头（导入云端版本，或原样不动）；本机记录改指新分支并清掉
-   * 待确认的上传与另存标记，原分支随即清理（{@link removePlatformBranch}）。在独占段里执行（切换与新建分支那一类，ADMIN-US-250），结束时清撤销栈。
+   * 在云端已确认的头处另起本机分支、切过去，`land` 在新分支上交回新的云端头（导入云端版本、原样不动，或把修改写回工作树）；本机记录改指
+   * 新分支、↑N 记新分支工作树里的条数，并清掉待确认的上传与另存标记，原分支随即清理（{@link removePlatformBranch}）。在独占段里执行（切换与新建分支那一类，ADMIN-US-250），结束时清撤销栈。
    * @param ready - 停到原分支之后先问做不做；不给时总是做，答否时什么都不改
    */
   private restart(
@@ -2747,11 +2848,12 @@ export class TeamTasks {
       const branchId = taskBranchId(context.taskId);
       await this.branchAt(database, branchId, entry.remoteHead);
       const remoteHead = await onNewBranch(database, branchId, previous, () => land(database, entry.remoteHead));
+      const { entryCount } = await database.tree.status();
       this.ledger.write(context, current => ({
         ...current!,
         branchId,
         remoteHead,
-        unpushed: 0,
+        ...(entryCount ? { unpushed: entryCount, unpushedSaved: undefined } : nothingUnpushed),
         uploads: [],
         forkArchive: undefined
       }));
@@ -2820,12 +2922,70 @@ export class TeamTasks {
     // 撤销边界（ADMIN-US-250 步骤三）：独占段之后清本连接的撤销会话，拉取到的版本与切换前的修改都不能从本页撤销
     const bounded = async () => {
       try {
-        return await this.exclusive(work);
+        return await this.exclusive(async () => {
+          if (operation === 'switch') await this.settleCount(scope);
+          return work();
+        });
       } finally {
         this.current?.resetSessionState();
       }
     };
     return this.sectioned(scope, operation, bounded, { queue, onWait });
+  }
+  /**
+   * 切换分支、关库之前把正停着的分支此刻的未推送条数记进它的本机记录（ADMIN-US-234）。
+   *
+   * @remarks
+   * 平时由内核在保存之后重算再记，要等一帧加一次读库；这期间切走，重算的结果已不属于打开着的分支，会被丢掉，这次保存就漏记了：退出确认
+   * 不列这条分支。所以不用界面手上的数，直接读库。
+   *
+   * 切换时在独占段里：遮罩已经起了，两个标签页都不能再保存。关库时只排在本页的队列里，不占跨标签页的锁：另一个标签页这时照样能保存（由它自己
+   * 重算后记下）、能切走——切走了，几次读库读到的就不是同一条分支，不记。
+   *
+   * 停在主干镜像上、或本机记录里没有这条分支时没有可记的。版本图损坏时没传上去的版本读不出来，照样要让用户离开去修复
+   * （ADMIN-US-236）：先前记下的与工作树里的取多的那个，修改还在的分支不会记成 0。
+   */
+  private async settleCount(scope: TeamScope): Promise<void> {
+    const database = this.current;
+    if (!database) return;
+    const position = await database.currentBranch();
+    const entry = this.entriesOf(scope).find(item => item.branchId === position);
+    if (!entry) return;
+    const { branchId, entries } = await database.tree.diff();
+    const exported = await database.tree.exportCommits({ afterCommitId: entry.remoteHead }).catch((error: unknown) => {
+      if (localCopyOf(error)) return null;
+      throw error;
+    });
+    if (branchId !== position || (exported && exported.branchId !== position)) return;
+    const { context, remoteHead, uploads } = entry;
+    this.record({
+      context,
+      unpushed:
+        exported ? pendingAfter(exported.commits, remoteHead, entries) : Math.max(entry.unpushed, entries.length),
+      saved:
+        exported ?
+          pendingAfter(exported.commits, uploads[0]?.head ?? remoteHead, entries)
+        : Math.max(entry.unpushedSaved ?? 0, entries.length)
+    });
+  }
+  /**
+   * 不停在上面的一条分支，库里还有没有没推送的修改（自动清理之前核对，ADMIN-US-253 AC#17）：没提交的，或已存成版本、还没上传的；有就把条数记进
+   * 它的本机记录。工作树干净、头就是云端已确认的（或已另存出去的）那个时没有，从分支汇总里就看得出；看不出时切过去数，数完回到原来的位置。
+   * 要在独占段里调用。
+   */
+  private async settleAway(database: TeamDatabase, entry: TaskEntry): Promise<boolean> {
+    const { context, branchId, remoteHead, forkArchive } = entry;
+    const branch = await summaryOf(database, branchId);
+    if (!branch || (!branch.entryCount && branch.headCommitId === (forkArchive?.head ?? remoteHead))) return false;
+    const position = await database.currentBranch();
+    try {
+      await database.switchBranch(branchId);
+      const unpushed = (await unconfirmedRows(database, entry)).length;
+      this.record({ context, unpushed });
+      return unpushed > 0;
+    } finally {
+      await returnTo(database, position);
+    }
   }
   /**
    * 只读的独占段（ADMIN-US-256 更新分支的第一段）：同 {@link TeamTasks.guarded} 占锁、起遮罩，但不清撤销会话——它不写分支、不写本机
@@ -3016,7 +3176,7 @@ export class TeamTasks {
       await this.abandonCarry(database, entry, marker);
       throw error;
     }
-    this.ledger.write(entry.context, current => ({ ...current!, carrying: undefined, unpushed: 0 }));
+    this.ledger.write(entry.context, current => ({ ...current!, carrying: undefined, ...nothingUnpushed }));
     return created;
   }
   /** 带走没有完成：回到原分支，删掉新分支（建好了的话）与它的记录，清掉原分支上的进行中标记；原分支的修改原样都在。 */
@@ -3051,7 +3211,7 @@ export class TeamTasks {
       this.ledger.write(entry.context, current => ({
         ...current!,
         carrying: undefined,
-        unpushed: 0,
+        ...nothingUnpushed,
         ...(current!.mergedMove?.state === 'blocked' && created && { mergedMove: settledMove(created, marker) })
       }));
       this.record({ context: { ...scope, taskId: marker.taskId }, unpushed: marker.count });
@@ -3247,8 +3407,7 @@ const moveBehind = '先拉取主干的新版本，再把修改搬到更新后的
  * 此设备上还没推送的改动（ADMIN-US-256 AC#4 搬到更新后的分支）：云端已确认头之后的本机版本的单元，再是工作树条目，旧到新；停在这条分支上读。
  */
 async function unpushedUnits(database: TeamDatabase, entry: TaskEntry): Promise<UpdateUnit[]> {
-  const { entries } = await database.tree.diff();
-  const { commits } = await database.tree.exportCommits({ afterCommitId: entry.remoteHead });
+  const { commits, entries } = await readPendingParts(database.tree, entry.remoteHead);
   return [...commits.flatMap(commit => commit.units), ...entries];
 }
 
@@ -3462,13 +3621,6 @@ function intoCurrent(
 /** 一个版本在这段版本里的位置；不在时为 -1。 */
 const indexIn = (commits: readonly CommitExchangeRecord[], commitId: string): number =>
   commits.findIndex(commit => commit.commitId === commitId);
-/** `head` 之后的修改（版本加工作树条目）折成待推送清单之后的条数；`head` 不在这段版本里（是它的起点）时整段都算。 */
-const pendingAfter = (
-  commits: readonly CommitExchangeRecord[],
-  head: string,
-  entries: Parameters<typeof foldPending>[0]
-): number =>
-  foldPending([...commits.slice(indexIn(commits, head) + 1).flatMap(commit => commit.units), ...entries]).length;
 /** 分支汇总里的一条平台分支（US-330），不切过去读；分支不在库里时为 undefined。 */
 async function summaryOf(database: TeamDatabase, branchId: string) {
   const { branches } = await database.tree.branchSummary(sharedBranchId);
@@ -3502,6 +3654,10 @@ async function extendBranch(database: TeamDatabase, branchId: string): Promise<v
   if (result.ok) return;
   const now = { branchId, entryCount: (await entryCountOf(database, branchId)) ?? 0, restoring: false };
   throw rejectionError(result, classifyImportRejection(result, 'branch', now), now);
+}
+/** 回到原来的位置；已经在那里时不动。 */
+async function returnTo(database: TeamDatabase, position: string): Promise<void> {
+  if ((await database.currentBranch()) !== position) await database.switchBranch(position);
 }
 /** 一条平台分支工作树里的未提交条目数，从分支汇总里读、不切换（US-330）；分支不在库里时为 undefined。 */
 async function entryCountOf(database: TeamDatabase, branchId: string): Promise<number | undefined> {
@@ -3571,9 +3727,7 @@ async function importPage(
  * {@link foldPending}）；新增后又删除的不算。改前取最早的取值、改后取最新的，三方判定的分支头一侧因此是云端已确认的那一版。
  */
 async function unconfirmedEntries(database: TeamDatabase, entry: TaskEntry): Promise<CarryEntry[]> {
-  const { commits } = await database.tree.exportCommits({ afterCommitId: entry.remoteHead });
-  const { entries } = await database.tree.diff();
-  return foldPending([...commits.flatMap(commit => commit.units), ...entries]).flatMap(row =>
+  return (await unconfirmedRows(database, entry)).flatMap(row =>
     row.operation === 'insert-delete' ?
       []
     : [
@@ -3587,6 +3741,45 @@ async function unconfirmedEntries(database: TeamDatabase, entry: TaskEntry): Pro
       ]
   );
 }
+/** 云端头之后的净变更：本机版本里的变更与工作树条目折成一条记录一行（同待推送清单）。 */
+async function unconfirmedRows(database: TeamDatabase, entry: TaskEntry): Promise<PendingRow[]> {
+  return foldPending(pendingUnits(await readPendingParts(database.tree, entry.remoteHead)));
+}
+/**
+ * 存版本之前核对有没有服务端不收的文本（{@link refusedPush}，ADMIN-US-229 AC#7），有时以 `limit` 拒绝并写明是哪条记录的哪个字段。
+ *
+ * @param rows - 云端头之后的净变更（{@link unconfirmedRows}）。只看工作树不行：前面的版本里有不收的文本时，改短它的这处修改改前就过长，会一直拦着
+ */
+async function demandAccepted(
+  database: TeamDatabase,
+  rows: readonly PendingRow[],
+  message: string,
+  schema: SchemaManifest | undefined
+): Promise<void> {
+  const reason = await refusedPush(database, rows, message, schema);
+  if (reason) throw new CollaborationError('limit', reason);
+}
+/** 要不要放回版本：没有要放回的、有却与核对清单时的捕获位对不上、要放回。 */
+type RefusedKind = 'none' | 'stale' | 'refused';
+/**
+ * 有没有要放回的版本（{@link TeamTasks.reopenRefused}）：下一批要上传的（`whole` 时是云端头之后全部的）版本里有服务端不收的；已另存出去的、
+ * 另一个标签页已切走的按没有。
+ */
+async function refusedKind(database: TeamDatabase, entry: TaskEntry, options: ReopenOptions): Promise<RefusedKind> {
+  if (entry.forkArchive || (await database.currentBranch()) !== entry.branchId) return 'none';
+  const { commits } = await database.tree.exportCommits({ afterCommitId: entry.remoteHead });
+  const pending = options.whole ? undefined : entry.uploads[0];
+  const due = pending ? commits.slice(0, indexIn(commits, pending.head) + 1) : commits;
+  if (!due.some(refusedVersion)) return 'none';
+  const { captured } = options;
+  return captured && !sameCapture(await database.tree.status(), captured) ? 'stale' : 'refused';
+}
+/** 两次读到的工作树是不是同一份：分支、激活次数、头与工作树的修订号都没变。 */
+const sameCapture = (now: TreeStatus, then: TreeStatus): boolean =>
+  now.branchId === then.branchId &&
+  now.activationRevision === then.activationRevision &&
+  now.headRevision === then.headRevision &&
+  now.workingTreeRevision === then.workingTreeRevision;
 /** 用例注入的结果是不是平台的导入拒绝（`ok: false` 且带成因）；不是时为 null。 */
 function injectedRejection(value: unknown): ImportRejection | null {
   if (typeof value !== 'object' || value === null) return null;

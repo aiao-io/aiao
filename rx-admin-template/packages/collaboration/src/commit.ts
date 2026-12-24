@@ -7,7 +7,7 @@ import {
   type CommitImportBatchProblem
 } from '@aiao/rx-plugin-working-tree/exchange';
 import { CollaborationError, demand, type Commit } from './model.js';
-import { assertUnits, isCommitId } from './records.js';
+import { assertUnits, isCommitId, textRefusal } from './records.js';
 
 /** 一次上传或另存分叉最多携带的提交数。 */
 export const commitBatchLimit = 100;
@@ -16,9 +16,9 @@ export const commitBatchLimit = 100;
  *
  * @remarks
  * 取 4 MiB 而不是 2 MiB：提交是平台 working-tree 的交换记录，每个单元带 `unitId`、`transactionId` 与 `origin`，
- * 资产这种体量的记录改动一万条时请求约 2.3 MiB。工作树的 `commit()` 一次提交整棵工作树、客户端无法拆分，
- * 上限若装不下「单个提交最多 10000 项变更」，用户攒下的一次大改动就再也同步不上去。更宽的记录仍可能先撞到这个字节上限，
- * 两条限制各自生效、明确拒绝。
+ * 资产这种体量的记录改动一万条时请求约 2.3 MiB。工作树装得下时存成一个版本，装不下时按上限拆成几个连续的版本
+ * （`client/push-limits.ts`）；拆得越少，互相依赖的修改越不会分在两批里，所以「单个提交最多 10000 项变更」要先于这个字节上限生效。
+ * 更宽的记录仍可能先撞到字节上限，两条限制各自生效。
  */
 export const requestBodyLimit = 4 * 1024 * 1024;
 
@@ -60,13 +60,13 @@ function parseRecord(json: unknown) {
  * 平台的解析还认 `+010000-…` 这类扩展年份，收下它，下发出去的串对面就解析不了，所以在这里拒绝。
  */
 const storableInstant = (createdAt: string) => /^\d{4}-/.test(createdAt) && !createdAt.startsWith('0000-');
-/** 协作对一条记录额外的要求：标识与作者用命令里的标识字符集，指纹是 64 位小写 hex，时间可往返，单元见 {@link assertUnits}。 */
+/** 协作对一条记录额外的要求：标识与作者用命令里的标识字符集，说明收得下（{@link textRefusal}），指纹是 64 位小写 hex，时间可往返，单元见 {@link assertUnits}。 */
 function assertProductRules(commit: Commit): void {
   demand(
     isCommitId(commit.commitId) &&
       commit.parentIds.every(isCommitId) &&
       (commit.authorId === null || isCommitId(commit.authorId)) &&
-      commit.message.length <= 10000 &&
+      textRefusal(commit.message) === null &&
       /^[a-f0-9]{64}$/.test(commit.contentFingerprint) &&
       storableInstant(commit.createdAt),
     'invalid',

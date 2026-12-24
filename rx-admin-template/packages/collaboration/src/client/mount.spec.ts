@@ -122,6 +122,7 @@ const h = vi.hoisted(() => {
     settleName = vi.fn(async () => undefined);
     /** 重算 ↑N 读完时核对读数作不作数：替身的分支不换 */
     stillAt = vi.fn(() => true);
+    recordUnpushed = vi.fn();
     gate: unknown = null;
     followed: string | null = null;
     resolveMoved = vi.fn(async () => undefined);

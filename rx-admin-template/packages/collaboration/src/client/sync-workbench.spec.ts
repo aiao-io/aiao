@@ -245,7 +245,7 @@ class FakeController extends EventTarget {
     registered?: boolean;
     behind?: number;
     commits?: { id: string; synced?: boolean }[];
-    uploads?: { operationId: string }[];
+    uploads?: { operationId: string; head?: string }[];
     base?: string;
   } | null = null;
   database: MemoryTeamDatabase | undefined;
@@ -348,7 +348,7 @@ class FakeController extends EventTarget {
   readonly resendRequest = vi.fn<(operationId: string) => Promise<void>>(async () => undefined);
   readonly abandonRequest = vi.fn<(operationId: string) => Promise<void>>(async () => undefined);
   readonly commitConfirmed = vi.fn<(message: string, captured: unknown) => Promise<string>>(async () => 'committed');
-  readonly uploadVersions = vi.fn<(confirmExpired?: boolean) => Promise<void>>(async () => {
+  readonly uploadVersions = vi.fn<(confirmExpired?: boolean) => Promise<number | void>>(async () => {
     if (this.task) this.task = { ...this.task, remoteHead: 'pushed-head', unpushed: 0 };
   });
   /** 推送段里的一整轮（同控制器）：先存版本，捕获位过期就交回 `stale`、不上传，否则上传 */
@@ -485,10 +485,21 @@ async function pushNow(workbench: SyncWorkbench, message = '调整报价') {
   return workbench.pushWith({ message, captured });
 }
 
+/** 一个没有未上传版本的团队库：替身控制器手上的云端头是写死的，库里没有那个版本，读它之后的版本时交回空的。 */
+function emptyDatabase(): MemoryTeamDatabase {
+  const database = new MemoryTeamDatabase({ userId: 'u1', teamId: 't1', appId: 'assets' });
+  vi.spyOn(database.tree, 'exportCommits').mockResolvedValue({
+    branchId: 'main',
+    headCommitId: 'remote-head',
+    commits: []
+  });
+  return database;
+}
+
 /** 进入一个空间并打开一个有 `entries` 条已保存修改的分支。 */
 async function enterWithEdits(controller: FakeController, entries: string[], unpushed = 0) {
   controller.workspace = { teamId: 't1', appId: 'assets', name: '资产团队' };
-  controller.database = new MemoryTeamDatabase({ userId: 'u1', teamId: 't1', appId: 'assets' });
+  controller.database = emptyDatabase();
   controller.database.branches.get('main')!.entries.push(...entries.map(unit));
   controller.task = {
     context: { taskId: 'task-1' },
@@ -592,6 +603,7 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     expect(workbench.state.pushable).toBe(3);
     const database = controllers[0].database!;
     vi.spyOn(database.tree, 'exportCommits').mockResolvedValue({
+      branchId: 'main',
       headCommitId: 'x',
       commits: [{ units: [unit('c'), unit('d')] } as never]
     });
@@ -900,6 +912,18 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     expect(tiny.workbench.state.lastResult?.message).toContain('有一条修改超过单次推送的上限');
   });
 
+  it('字段超过服务端收的长度：存版本之前拦下，写明是哪条记录的哪个字段（ADMIN-US-229 AC#7）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    await enterWithEdits(controllers[0], ['a']);
+    const patch = { name: '显示器', note: 'x'.repeat(10_001) };
+    Object.assign(controllers[0].database!.branches.get('main')!.entries[0]!, { patch });
+    await pushNow(workbench);
+    expect(controllers[0].commitConfirmed).not.toHaveBeenCalled();
+    expect(workbench.state.lastResult).toMatchObject({ kind: 'failure' });
+    expect(workbench.state.lastResult?.message).toContain('「Asset 显示器」的「note」有 10001 个字符，最多 10000 个');
+  });
+
   it('版本的说明也占单次推送的上限：说明很长、加上它就装不下时同样在存版本之前拦下；换成短的照常推送', async () => {
     const { workbench, controllers } = setup({ limits: { changes: 100, bytes: 4096 + 512 + 100 + 2000 } });
     workbench.controller();
@@ -918,6 +942,7 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     controllers[0].task = { ...controllers[0].task!, unpushed: 1 };
     controllers[0].expired = true;
     vi.spyOn(controllers[0].database!.tree, 'exportCommits').mockResolvedValue({
+      branchId: 'main',
       commits: [{ units: [unit('a')] }]
     } as never);
     controllers[0].changed();
@@ -950,6 +975,22 @@ describe('同步工作台内核（ADMIN-US-227）', () => {
     expect(workbench.state.lastResult?.message).toBe(
       '推送没有完成：核对上次请求的结果时连不上服务端：这次没有发出，本机什么都没改。修改仍保留在此设备，可以再推送一次'
     );
+  });
+
+  it('分批推送推到一半停下：断网写明联网后继续；后面的版本里有云端收不下的内容，不说联网，写明再推送一次（ADMIN-US-229 AC#7）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a']);
+    const stopped = async (error: Error) => {
+      Object.assign(controller, { uploadProgress: { done: 1, total: 3 } });
+      controller.pushConfirmed.mockRejectedValueOnce(error);
+      await pushNow(workbench);
+      return workbench.state.lastResult?.message;
+    };
+    expect(await stopped(new TypeError('network'))).toContain('联网后再点推送从剩下的批次继续');
+    const refused = await stopped(new CollaborationError('limit', '字段内容过长'));
+    expect(refused).toBe('推送没有完成：已推送 1 批，还剩 2 批（字段内容过长）。修改都在此设备，核对之后再推送一次');
   });
 
   it('推送因超过工作台的配额被拒（ADMIN-US-248 AC#5）：结果写明哪一项超限、用量与配额，联系对象是管理员名单；需要处理里登记一条可导出修改清单、不拦命令的条目；配额提高后条目移除', async () => {
@@ -1641,7 +1682,8 @@ describe('「我的修改」页用到的内核成员（ADMIN-US-231）', () => {
     workbench.controller();
     await enterWithEdits(controllers[0], ['a', 'b']);
     expect(workbench.state.pushableByEntity).toEqual({ 'public/Asset': 2 });
-    vi.spyOn(controllers[0].database!.tree, 'exportCommits').mockResolvedValue({
+    const exported = vi.spyOn(controllers[0].database!.tree, 'exportCommits').mockResolvedValue({
+      branchId: 'main',
       headCommitId: 'x',
       commits: [{ units: [unit('b'), categoryUnit('c1')] } as never]
     });
@@ -1652,7 +1694,8 @@ describe('「我的修改」页用到的内核成员（ADMIN-US-231）', () => {
     expect(workbench.state.pushableByEntity).toEqual({ 'public/Asset': 2, 'public/AssetCategory': 1 });
     expect(Object.isFrozen(workbench.state.pushableByEntity)).toBe(true);
     controllers[0].database!.branches.get('main')!.entries.length = 0;
-    controllers[0].task = { ...controllers[0].task!, unpushed: 0 };
+    exported.mockResolvedValue({ branchId: 'main', headCommitId: 'x', commits: [] });
+    controllers[0].task = { ...controllers[0].task!, remoteHead: 'x', unpushed: 0 };
     controllers[0].changed();
     await flush();
     expect(workbench.state).toMatchObject({ pushable: 0, pushableByEntity: {} });
@@ -1712,12 +1755,14 @@ describe('「我的修改」页用到的内核成员（ADMIN-US-231）', () => {
     workbench.controller();
     await enterWithEdits(controllers[0], ['x']);
     vi.spyOn(controllers[0].database!.tree, 'exportCommits').mockResolvedValue({
+      branchId: 'main',
       headCommitId: 'v1',
       commits: [{ units: [unit('a'), unit('b')] } as never]
     });
     controllers[0].task = { ...controllers[0].task!, unpushed: 1 };
     controllers[0].changed();
     await flush();
+    controllers[0].uploadVersions.mockResolvedValueOnce(2);
     await workbench.retryUpload();
     expect(controllers[0].commitConfirmed).not.toHaveBeenCalled();
     expect(controllers[0].uploadVersions).toHaveBeenCalledOnce();
@@ -2494,6 +2539,73 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2));
   });
 
+  it('读不出来时不采用：↑N 与本机记录留着上一次的数，不记成 0（ADMIN-US-234）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a', 'b']);
+    await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2));
+    const failed = vi
+      .spyOn(controller.database!.tree, 'exportCommits')
+      .mockRejectedValueOnce(new Error('disk I/O error'));
+    const reads = failed.mock.calls.length;
+    controller.changed();
+    await vi.waitFor(() => expect(failed.mock.calls.length).toBeGreaterThan(reads));
+    await new Promise(resolve => setTimeout(resolve));
+    expect(controller.recordUnpushed).toHaveBeenCalledTimes(1);
+    expect(workbench.state.pushable).toBe(2);
+  });
+
+  it('重算 ↑N 的两次读库之间，另一个标签页把工作树存成了版本：修改至少在一次里读得到，不读成 0（ADMIN-US-234、ADMIN-US-250）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a', 'b']);
+    await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2));
+    const { tree, branches } = controller.database!;
+    let commits: readonly unknown[] = [];
+    // 哪一次先读完，就在它读完之后存成版本
+    const store = () => {
+      const units = branches.get('main')!.entries.splice(0);
+      if (units.length) commits = [{ commitId: 'stored', units }];
+    };
+    const diff = vi.spyOn(tree, 'diff').mockImplementation(async () => {
+      const entries = [...branches.get('main')!.entries];
+      store();
+      return { branchId: 'main', entries };
+    });
+    const exported = vi.spyOn(tree, 'exportCommits').mockImplementation(async () => {
+      const page = { branchId: 'main', headCommitId: 'stored', commits: commits as never };
+      store();
+      return page;
+    });
+    controller.changed();
+    await vi.waitFor(() => expect(Math.min(diff.mock.calls.length, exported.mock.calls.length)).toBeGreaterThan(0));
+    await new Promise(resolve => setTimeout(resolve));
+    expect(workbench.state.pushable).toBe(2);
+    expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2);
+  });
+
+  it('重算 ↑N 的两次读库之间，另一个标签页切走了：读到的是两条分支的，不采用、不记进本机记录（ADMIN-US-250）', async () => {
+    const { workbench, controllers } = setup();
+    workbench.controller();
+    const controller = controllers[0];
+    await enterWithEdits(controller, ['a', 'b']);
+    await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2));
+    controller.stillAt.mockImplementation((_view, readFrom) => readFrom === 'main');
+    vi.spyOn(controller.database!.tree, 'diff').mockResolvedValue({ branchId: 'main', entries: [] });
+    const exported = vi.spyOn(controller.database!.tree, 'exportCommits').mockResolvedValue({
+      branchId: 'other',
+      headCommitId: 'x',
+      commits: []
+    });
+    controller.changed();
+    await vi.waitFor(() => expect(exported).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve));
+    expect(controller.recordUnpushed).toHaveBeenCalledTimes(1);
+    expect(workbench.state.pushable).toBe(2);
+  });
+
   it('重算 ↑N 读到一半，另一个标签页换起分支（两页共用一个库）：读到的可能是别的分支，不采用、不记进本机记录；它结束后照常重算（ADMIN-US-250）', async () => {
     const { workbench, controllers } = setup();
     workbench.controller();
@@ -2533,19 +2645,20 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(3, 3));
   });
 
-  it('推送回执未到期间又保存：↑N 不变、只在工作树里的条数变了也记一次，回执查到已被接受时只剩这几条（ADMIN-US-272 AC#4）', async () => {
+  it('推送回执未到期间又保存：↑N 不变、不在这次上传里的条数变了也记一次，回执查到已被接受时只剩这几条（ADMIN-US-272 AC#4）', async () => {
     const { workbench, controllers } = setup();
     workbench.controller();
     const controller = controllers[0];
     await enterWithEdits(controller, ['a', 'b']);
     await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 2));
-    // 'a'、'b' 已存成版本、回执未到；之后又改了 'a'：↑N 仍是 2，只在工作树里的是 1 条
+    // 'a'、'b' 已存成版本、回执未到；之后又改了 'a'：↑N 仍是 2，不在这次上传里的是 1 条
     vi.spyOn(controller.database!.tree, 'exportCommits').mockResolvedValue({
+      branchId: 'main',
       headCommitId: 'x',
-      commits: [{ units: [unit('a'), unit('b')] } as never]
+      commits: [{ commitId: 'x', units: [unit('a'), unit('b')] } as never]
     });
     controller.database!.branches.get('main')!.entries.splice(0, 2, unit('a'));
-    controller.task = { ...controller.task!, unpushed: 1 };
+    controller.task = { ...controller.task!, unpushed: 1, uploads: [{ operationId: 'op', head: 'x' }] };
     controller.changed();
     await vi.waitFor(() => expect(controller.recordUnpushed).toHaveBeenLastCalledWith(2, 1));
     expect(workbench.state.pushable).toBe(2);
@@ -3098,7 +3211,7 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     fresh.workbench.controller();
     const reopened = fresh.controllers[0];
     reopened.workspace = { teamId: 't1', appId: 'assets', name: '资产团队' };
-    reopened.database = new MemoryTeamDatabase({ userId: 'u1', teamId: 't1', appId: 'assets' });
+    reopened.database = emptyDatabase();
     reopened.task = {
       context: { taskId: 'task-1' },
       name: '调价',
@@ -3793,13 +3906,15 @@ describe('主动作与送审（ADMIN-US-262 步骤二）', () => {
 
 /**
  * 合并到主干用到的版本导出（ADMIN-US-262 步骤四）：分支起点之后的版本，父先于子；第一个版本改了 `a`，第二个改了 `b` 与 `a`，
- * 之后的版本不带修改。
+ * 之后的版本不带修改。照平台只交回所给版本之后的；所给的不在里面（分支起点）时整段都交回。
  */
 function exportBranch(controller: FakeController, heads: string[] = ['v1', 'remote-head']) {
   const units = [[unit('a')], [unit('b'), unit('a')]];
-  const exportCommits = vi.fn(async () => ({
+  const chain = heads.map((commitId, index) => ({ commitId, units: units[index] ?? [] }));
+  const exportCommits = vi.fn(async (options: { readonly afterCommitId?: string }) => ({
+    branchId: 'main',
     headCommitId: heads.at(-1)!,
-    commits: heads.map((commitId, index) => ({ commitId, units: units[index] ?? [] }))
+    commits: chain.slice(chain.findIndex(commit => commit.commitId === options.afterCommitId) + 1)
   }));
   Object.assign(controller.database!.tree, { exportCommits });
   return exportCommits;

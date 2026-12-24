@@ -736,14 +736,14 @@ describe('页底的推送与拉取（ADMIN-US-229 落在本页；AC#2、AC#17）
     // 版本记下之后：读到的是「上次未完成上传的版本」
     const exportCommits = vi
       .spyOn(controller.database.tree, 'exportCommits')
-      .mockResolvedValue({ headCommitId: 'v-unsent', commits: [unsentCommit(saved)] });
+      .mockResolvedValue({ branchId: 'main', headCommitId: 'v-unsent', commits: [unsentCommit(saved)] });
     controller.task = { ...controller.task!, unpushed: 1 };
     controller.changed();
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(all('my-changes-row')).toHaveLength(3);
     expect(q('my-changes-unfinished')).toBeNull();
     // 上传确认之后推送结束：清单与按钮一次换成最终的
-    exportCommits.mockResolvedValue({ headCommitId: 'pushed-head', commits: [] });
+    exportCommits.mockResolvedValue({ branchId: 'main', headCommitId: 'pushed-head', commits: [] });
     controller.task = { ...controller.task!, unpushed: 0, remoteHead: 'pushed-head' };
     set({ running: null, pushable: 0, round: 1 });
     await vi.waitFor(() => expect(all('my-changes-row')).toHaveLength(0));
@@ -756,6 +756,7 @@ describe('页底的推送与拉取（ADMIN-US-229 落在本页；AC#2、AC#17）
     set({ running: 'push' });
     const saved = controller.database.branches.get('main')!.entries.splice(0);
     vi.spyOn(controller.database.tree, 'exportCommits').mockResolvedValue({
+      branchId: 'main',
       headCommitId: 'v-unsent',
       commits: [unsentCommit(saved)]
     });
@@ -1779,6 +1780,7 @@ describe('上次未完成上传的版本（AC#4）', () => {
       controller: fake => {
         fake.task = { ...fake.task!, unpushed: 1, saved: 0 };
         vi.spyOn(fake.database.tree, 'exportCommits').mockResolvedValue({
+          branchId: 'main',
           headCommitId: 'v-unsent',
           commits: [commit]
         });
@@ -1819,6 +1821,7 @@ describe('放弃修改（AC#8、AC#14、AC#15）', () => {
       controller: fake => {
         fake.task = { ...fake.task!, unpushed: 1 };
         vi.spyOn(fake.database.tree, 'exportCommits').mockResolvedValue({
+          branchId: 'main',
           headCommitId: 'v-unsent',
           commits: [commit]
         });
@@ -1862,6 +1865,7 @@ describe('放弃修改（AC#8、AC#14、AC#15）', () => {
       controller: fake => {
         fake.task = { ...fake.task!, unpushed: 1 };
         vi.spyOn(fake.database.tree, 'exportCommits').mockResolvedValue({
+          branchId: 'main',
           headCommitId: 'v-unsent',
           commits: [commit]
         });

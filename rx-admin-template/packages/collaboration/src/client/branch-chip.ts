@@ -235,11 +235,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
     // 更新分支（ADMIN-US-256）：内核给了入口才出现（没有编辑权时不出现），停用时保留、可聚焦并读出原因与原因码
     const update = updateItem(branch);
     if (update) list.append(update);
-    list.append(
-      item('主干', 'trunk', 'trunk', branch.state === 'trunk', busy, () =>
-        act(c => c.switchBranch(null, branch.unpushed))
-      )
-    );
+    list.append(item('主干', 'trunk', 'trunk', branch.state === 'trunk', busy, () => act(c => c.switchBranch(null))));
     // 分支菜单只列进行中的分支（ADMIN-US-253）：已合并、已归档的在分支页的「已归档」分区；已合并而还留着未推送修改的、当前所在的照列
     const active = controller
       .branchMenu()
@@ -248,7 +244,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
       const blocked = (offline ? offlineBlock(entry) : '') || busy;
       list.append(
         item(label(entry), entry.id, entry.state, entry.id === branch.id, blocked, () =>
-          act(c => c.switchBranch(entry.id, branch.unpushed))
+          act(c => c.switchBranch(entry.id))
         )
       );
     }
@@ -434,7 +430,7 @@ export function mountBranchChip(host: HTMLElement, options: BranchChipOptions): 
     void openNewBranchDialog({
       unpushed: branch.state === 'trunk' ? 0 : branch.unpushed,
       carryBlocker: () => controller.carryBlocker(),
-      create: (value, mode) => controller.createBranch(value, mode, branch.unpushed)
+      create: (value, mode) => controller.createBranch(value, mode)
     }).catch((error: unknown) => controller.failure(error));
   }
   const unsubscribe = workbench.subscribe(render);

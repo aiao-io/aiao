@@ -135,7 +135,7 @@ export class BranchManagement implements BranchesSource {
   #overview = new Map<string, BranchOverview>();
   #overviewFor = '';
   #sweeping = false;
-  /** 清理过（或试过）的分支：每条只试一次，失败不反复重试 */
+  /** 清理过（或试过）的分支：每条只试一次，失败不反复重试（{@link BranchManagement.sweep} 写明的两种除外） */
   readonly #swept = new Set<string>();
   /** 这一次会话读到的团队分支与读取时间（ADMIN-US-254 AC#3：离线前读到的行保留并标明读取时间，不落盘） */
   #team: Task[] | null = null;
@@ -282,11 +282,11 @@ export class BranchManagement implements BranchesSource {
   }
 
   async switchTo(row: BranchRow): Promise<void> {
-    await this.#controller.switchBranch(row.id, this.#pushable());
+    await this.#controller.switchBranch(row.id);
   }
 
   async switchToTrunk(): Promise<void> {
-    await this.#controller.switchBranch(null, this.#pushable());
+    await this.#controller.switchBranch(null);
   }
 
   trunk(): BranchTrunk {
@@ -304,7 +304,7 @@ export class BranchManagement implements BranchesSource {
       unpushed,
       ensureSaved: () => controller.ensureSaved(),
       carryBlocker: () => controller.carryBlocker(),
-      create: (name, mode) => controller.createBranch(name, mode, unpushed)
+      create: (name, mode) => controller.createBranch(name, mode)
     };
   }
 
@@ -410,24 +410,29 @@ export class BranchManagement implements BranchesSource {
 
   /**
    * 清掉已在别处删除、此设备没有未推送修改、也不是当前分支的本机副本（AC#17）：没有新增「需要处理」，分支菜单不再列出。同一时刻只清一轮。
+   *
+   * 没有打开着的分支时不清：多半正在切换，先占了锁，用户的这次切换就被拒了；切完控制器还会通知。另一个标签页占着、或停在要清的分支上时
+   * 这一轮到此为止，下次变化再试；不通知变化，免得接着又来一轮。
    */
   async sweep(): Promise<void> {
     const current = this.#controller.task?.context.taskId;
+    if (!current) return;
     const stale = this.deletedBranches().filter(
       ({ entry, unpushed }) =>
         !unpushed && !entry.uploads.length && entry.context.taskId !== current && !this.#swept.has(entry.context.taskId)
     );
     if (this.#sweeping || !stale.length) return;
     this.#sweeping = true;
+    let cleared = 0;
     try {
       for (const { entry } of stale) {
-        this.#swept.add(entry.context.taskId);
-        await this.#controller.tasks.removeLocal(entry.context);
+        if (!(await this.#clear(entry.context))) break;
+        cleared++;
       }
     } finally {
       this.#sweeping = false;
     }
-    this.#controller.changed();
+    if (cleared) this.#controller.changed();
   }
 
   /**
@@ -444,7 +449,7 @@ export class BranchManagement implements BranchesSource {
     if (action === attentionActions.fork.id) {
       const label = name.trim();
       demand(label, 'invalid', '名称不能为空');
-      if (!open) await controller.switchBranch(branchId, this.#pushable());
+      if (!open) await controller.switchBranch(branchId);
       await controller.fork(label);
       return;
     }
@@ -495,6 +500,19 @@ export class BranchManagement implements BranchesSource {
       .filter(task => task.ownerId === facts.userId && !task.deletedAt && task.id !== except)
       .map(task => task.name);
     return [...local, ...remote];
+  }
+
+  /** 清掉一条分支的本机副本；这时清不了（{@link BranchManagement.sweep}）时交回 false，留着下次再试。 */
+  async #clear(context: Context): Promise<boolean> {
+    this.#swept.add(context.taskId);
+    try {
+      await this.#controller.tasks.removeLocal(context, { unattended: true });
+      return true;
+    } catch (error) {
+      if (!(error instanceof CollaborationError) || !['running', 'state'].includes(error.code)) throw error;
+      this.#swept.delete(context.taskId);
+      return false;
+    }
   }
 
   #context(taskId: string): Context {

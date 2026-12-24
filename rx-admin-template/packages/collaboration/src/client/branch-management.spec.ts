@@ -357,7 +357,7 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     await management.refreshOverview();
     const b = management.rows().mine[0]!;
     await management.switchTo(b);
-    expect(controller.switchBranch).toHaveBeenCalledWith('b', 7);
+    expect(controller.switchBranch).toHaveBeenCalledWith('b');
     expect(management.requestPath(b)).toBe('/pull/pr-b');
   });
 
@@ -380,7 +380,7 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     const onBranch = controllerWith({ entries: [entry('a')], current: 'a' });
     expect(onBranch.management.trunk()).toEqual({ current: false });
     await onBranch.management.switchToTrunk();
-    expect(onBranch.controller.switchBranch).toHaveBeenCalledWith(null, 7);
+    expect(onBranch.controller.switchBranch).toHaveBeenCalledWith(null);
   });
 
   it('「新建分支」入口（同分支菜单的「新建分支…」）：功能权限表放行时才有；停在主干位置没有未推送修改，在分支上带当前分支的 ↑N；确认交给控制器新建', async () => {
@@ -392,7 +392,7 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     controller.carryBlocker.mockReturnValueOnce('先确认上传');
     expect(creation.carryBlocker()).toBe('先确认上传');
     await creation.create('新分支', 'carry');
-    expect(controller.createBranch).toHaveBeenCalledWith('新分支', 'carry', 7);
+    expect(controller.createBranch).toHaveBeenCalledWith('新分支', 'carry');
     expect(controllerWith().management.newBranch()?.unpushed).toBe(0);
     expect(controllerWith({ granted: false }).management.newBranch()).toBeNull();
   });
@@ -413,7 +413,7 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     ]);
     await management.sweep();
     expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(1);
-    expect(controller.tasks.removeLocal).toHaveBeenCalledWith(contextOf('f'));
+    expect(controller.tasks.removeLocal).toHaveBeenCalledWith(contextOf('f'), { unattended: true });
     const items = deletedItems(management.deletedBranches());
     expect(items).toEqual([
       expect.objectContaining({
@@ -424,6 +424,51 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
         actions: [expect.objectContaining({ id: 'fork' }), expect.objectContaining({ id: 'discard' })]
       })
     ]);
+  });
+
+  it('AC#17：正在切换分支（此刻没有打开着的分支）时不清，免得抢先占锁、让这次切换被拒；切完再清', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('f', { registered: true }), entry('other')],
+      tasks: [task('f', { deletedAt: 1 })],
+      current: 'f'
+    });
+    const { task: open } = controller;
+    controller.task = null;
+    await management.sweep();
+    expect(controller.tasks.removeLocal).not.toHaveBeenCalled();
+    controller.task = { ...open!, context: contextOf('other') };
+    await management.sweep();
+    expect(controller.tasks.removeLocal).toHaveBeenCalledExactlyOnceWith(contextOf('f'), { unattended: true });
+  });
+
+  it.each([
+    ['另一个标签页占着', 'running'],
+    ['另一个标签页停在它上面', 'state']
+  ])('AC#17：清不掉只因为%s：不提示、不接着通知变化（通知又会引来一轮），下次变化时再试', async (_why, code) => {
+    const { management, controller } = controllerWith({
+      entries: [entry('f', { registered: true }), entry('other')],
+      tasks: [task('f', { deletedAt: 1 })],
+      current: 'other'
+    });
+    controller.tasks.removeLocal.mockRejectedValueOnce(new CollaborationError(code, '另一个标签页正在切换分支'));
+    await management.sweep();
+    expect(controller.changed).not.toHaveBeenCalled();
+    await management.sweep();
+    expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(2);
+    expect(controller.changed).toHaveBeenCalledTimes(1);
+    expect(management.deletedBranches()).toEqual([]);
+  });
+
+  it('AC#17：别的原因清不掉时照常报告，这条不再反复试', async () => {
+    const { management, controller } = controllerWith({
+      entries: [entry('f', { registered: true }), entry('other')],
+      tasks: [task('f', { deletedAt: 1 })],
+      current: 'other'
+    });
+    controller.tasks.removeLocal.mockRejectedValueOnce(new Error('disk full'));
+    await expect(management.sweep()).rejects.toThrow('disk full');
+    await management.sweep();
+    expect(controller.tasks.removeLocal).toHaveBeenCalledTimes(1);
   });
 
   it('ADMIN-US-254 AC#9：本机已登记、团队页里所有者已不是我的分支算已移交，带新所有者；此设备还有未推送修改的一条进需要处理，写明分支名、新所有者与项数，出路是另存与放弃', () => {
@@ -489,7 +534,7 @@ describe('分支管理的数据来源（ADMIN-US-253）', () => {
     });
     await expect(management.attend('g', 'fork', '  ')).rejects.toMatchObject({ code: 'invalid' });
     await management.attend('g', 'fork', '救回来');
-    expect(controller.switchBranch).toHaveBeenCalledWith('g', 7);
+    expect(controller.switchBranch).toHaveBeenCalledWith('g');
     expect(controller.fork).toHaveBeenCalledWith('救回来');
     await management.attend('b', 'discard');
     expect(controller.discardUnpushed).toHaveBeenCalled();

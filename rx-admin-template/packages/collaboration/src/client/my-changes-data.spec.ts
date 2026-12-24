@@ -67,6 +67,7 @@ describe('修改页签的清单（ADMIN-US-231）', () => {
     });
     database.branches.get('main')!.entries.push(unit('a'), unit('c', 'insert'));
     vi.spyOn(database.tree, 'exportCommits').mockResolvedValue({
+      branchId: 'main',
       headCommitId: 'v1',
       commits: [
         {

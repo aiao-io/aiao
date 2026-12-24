@@ -108,7 +108,10 @@ describe('线上格式：上传的一批交换记录（严格解析与批次形�
       [{ ...first, units: [{ ...unit, patch: { name: ['a'] } }] }, 'invalid', '字段值格式错误'],
       // jsonb 存不下 U+0000：收下它，写库时才失败
       [{ ...first, units: [{ ...unit, patch: { name: 'a\u0000b' } }] }, 'invalid', '字段值格式错误'],
-      [{ ...first, units: [{ ...unit, patch: { name: 'x'.repeat(10001) } }] }, 'limit', '字段内容过长']
+      [{ ...first, units: [{ ...unit, patch: { name: 'a\ud83d' } }] }, 'invalid', '字段值格式错误'],
+      [{ ...first, units: [{ ...unit, patch: { name: 'x'.repeat(10001) } }] }, 'limit', '字段内容过长'],
+      [{ ...first, message: 'x'.repeat(10001) }, 'invalid', '请求字段不合法'],
+      [{ ...first, message: 'a\u0000b' }, 'invalid', '请求字段不合法']
     ];
     for (const [record, code, message] of cases) {
       const error = rejected(wire([record]));

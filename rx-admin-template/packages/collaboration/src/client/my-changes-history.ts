@@ -127,8 +127,6 @@ export interface HistoryTab {
   readonly moreIncoming: () => void;
   /** 打开一条变更请求 */
   readonly openChangeRequest: (prId: string) => void;
-  /** 当前分支此刻的 ↑N（恢复时记进新分支的本机记录） */
-  readonly unpushed: () => number;
 }
 
 /** 列表里的一个版本：所在的组、说明与人物、时间、是否已拉取到此设备。 */
@@ -765,7 +763,7 @@ function branchDialog(tab: HistoryTab, entry: Entry): void {
   const problem = element('div');
   const submit = async () => {
     try {
-      await tab.source.createBranchAt(entry.id, name.control.value, tab.unpushed());
+      await tab.source.createBranchAt(entry.id, name.control.value);
       close();
     } catch (error) {
       if ((error as { code?: unknown }).code === 'unsaved') {
@@ -910,7 +908,7 @@ async function confirmRestore(tab: HistoryTab, entry: Entry): Promise<void> {
 /** 确认之后恢复：被未保存的输入拦下时焦点回到那张表单（AC#6）。 */
 async function restore(tab: HistoryTab, entry: Entry): Promise<void> {
   try {
-    await tab.source.restoreVersion(entry.id, entry.label.text, tab.unpushed());
+    await tab.source.restoreVersion(entry.id, entry.label.text);
   } catch (error) {
     if ((error as { code?: unknown }).code === 'unsaved') queueMicrotask(focusOpenForm);
     throw error;

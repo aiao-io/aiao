@@ -420,7 +420,7 @@ describe('走平台的十三种一种也不发到 Admin 的命令地址（ADMIN-
     await save('first');
     await controller.uploadVersions();
     expect(state.tasks['task'].head).toBe(controller.task!.localHead);
-    await controller.createBranch('盘点', 'stay', 0);
+    await controller.createBranch('盘点', 'stay');
     await save('second');
     await controller.uploadVersions();
     const { taskId } = controller.task!.context;
@@ -652,7 +652,7 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
 
   it('登记分支的推送在读分支头的期间换了账号：不发出、不留待确认记录，版本留在本机记录里', async () => {
     const { controller, save, posts, reads, ledger, storedPending } = await scene();
-    await controller.createBranch('盘点', 'stay', 0);
+    await controller.createBranch('盘点', 'stay');
     await save('first');
     const { context } = controller.task!;
     const reading = Promise.withResolvers<void>();
@@ -704,7 +704,7 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
     const command = { type: 'auto_merge', prId, enabled: true, expectedRevision: state.prs[prId].revision };
     expect(await settled(controller.run(command))).toMatchObject({ code: 'unavailable' });
     server.answer();
-    await controller.createBranch('盘点', 'stay', 0);
+    await controller.createBranch('盘点', 'stay');
     await save('first');
     const failed = readFailure(0, undefined);
     reads.refHead.mockRejectedValueOnce(failed);
@@ -735,7 +735,7 @@ describe('没有发出的不留记录（ADMIN-US-290 阶段 E2，§4.4）', () =
   it('登记的分支名装不进平台的 meta：推送被拒，不留待确认记录，这一批也不占着；改短之后照常推送', async () => {
     const { controller, save, state } = await scene();
     // Admin 准许一万字，平台的 meta 至多 16 KiB
-    await controller.createBranch('盘'.repeat(6000), 'stay', 0);
+    await controller.createBranch('盘'.repeat(6000), 'stay');
     await save('first');
     expect(await settled(controller.uploadVersions())).toMatchObject({ code: 'invalid' });
     expect(controller.pendingRequests()).toEqual([]);

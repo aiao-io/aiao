@@ -469,7 +469,7 @@ export class MemoryTeamDatabase implements TeamDatabase {
     const chain = this.firstParents(this.branch().head);
     const index = chain.indexOf(after);
     const ids = (index < 0 ? chain : chain.slice(0, index)).reverse();
-    return { headCommitId: this.branch().head, commits: ids.map(id => this.commits.get(id)!) };
+    return { branchId: this.active, headCommitId: this.branch().head, commits: ids.map(id => this.commits.get(id)!) };
   }
   /** 像平台一样一次读出全部分支的头、头的修订号与未提交条目数（US-330），不切换；基准分支不存在时抛出。 */
   private branchSummary(baseBranchId: string) {

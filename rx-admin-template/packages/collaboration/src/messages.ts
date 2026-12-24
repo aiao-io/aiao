@@ -372,6 +372,8 @@ export const collaborationEnglish: Record<string, string> = {
     'The push result is unconfirmed: {v0}. The changes are on this device; you can push again',
   '推送没有完成：这条分支在另一台设备上已有新版本。修改都在此设备，可以在分支信息里「另存为新分支…」':
     'The push did not finish: this branch has a newer version from another device. The changes are on this device; you can use “Save as new branch…” in the branch details',
+  '上次没传完的修改已经在云端，这次没有再发送':
+    'The changes from the last unfinished upload are already in the cloud; nothing was sent this time',
   '已推送 {v0} 项到分支「{v1}」，主干未变。{v2}': 'Pushed {v0} items to branch “{v1}”; main is unchanged. {v2}',
   '有未保存的输入：先在编辑界面里保存或取消，才能推送或切换分支':
     'Unsaved input: save or cancel it in the editor before pushing or switching branches',
@@ -1307,6 +1309,8 @@ export const collaborationEnglish: Record<string, string> = {
     'The operation did not finish because of an unexpected error. You can try again',
   '推送没有完成：已推送 {v0} 批，还剩 {v1} 批（{v2}）。修改都在此设备，联网后再点推送从剩下的批次继续':
     'Push not finished: {v0} batches pushed, {v1} remaining ({v2}). Your changes are safe on this device; push again once online to continue with the remaining batches',
+  '推送没有完成：已推送 {v0} 批，还剩 {v1} 批（{v2}）。修改都在此设备，核对之后再推送一次':
+    'Push not finished: {v0} batches pushed, {v1} remaining ({v2}). Your changes are safe on this device; review them, then push again',
   '第 {v0} 批，共 {v1} 批': 'Batch {v0} of {v1}',
   数据模式只由部署登记: 'The data schema is registered only by the deployment',
   '回执缺少 Admin 结果': 'The receipt is missing the Admin result',
@@ -1319,6 +1323,20 @@ export const collaborationEnglish: Record<string, string> = {
     'The workbench already has this data schema version registered with different content',
   '有一条修改超过单次推送的上限（约 {v0} KiB，最多 {v1} KiB），这次没有推送；修改都在此设备':
     'One change exceeds the push limit (about {v0} KiB, at most {v1} KiB). Nothing was pushed; your changes are safe on this device',
+  '「{v0}」的「{v1}」有 {v2} 个字符，最多 {v3} 个：改短之后再试；修改都在此设备':
+    '“{v1}” of “{v0}” has {v2} characters; the limit is {v3}. Shorten it and try again. Your changes are safe on this device',
+  '「{v0}」的「{v1}」里有云端存不下的字符：重新填写这一项之后再试；修改都在此设备':
+    '“{v1}” of “{v0}” contains characters the cloud cannot store. Enter it again and retry. Your changes are safe on this device',
+  '「{v0}」的「{v1}」原来的内容云端收不下（最多 {v2} 个字符），对它的修改推送不上去：请联系管理员处理云端原来的内容；修改都在此设备':
+    'The original “{v1}” of “{v0}” is not accepted by the cloud (at most {v2} characters), so changes to it cannot be pushed. Ask an admin to fix the original content in the cloud. Your changes are safe on this device',
+  '「{v0}」的「{v1}」用了这批修改里另一条记录让出来的取值，之前存成的版本因此放不回待推送的清单：先把它改成别的取值再试，推送之后可以改回来；修改都在此设备':
+    'The “{v1}” of “{v0}” reuses a value that another record in these changes gave up, so the earlier versions cannot be put back in the list to push. Change it to a different value and try again; you can change it back after pushing. Your changes are safe on this device',
+  '版本说明里有云端存不下的字符：重新填写之后再试；修改都在此设备':
+    'The version message contains characters the cloud cannot store. Enter it again and retry. Your changes are safe on this device',
+  '版本说明有 {v0} 个字符，最多 {v1} 个：改短之后再试；修改都在此设备':
+    'The version message has {v0} characters; the limit is {v1}. Shorten it and try again. Your changes are safe on this device',
+  '之前存成的版本里有云端存不下的内容，推送不上去：修改已放回待推送的清单，改好之后再推送':
+    'An earlier version contains content the cloud does not accept, so it cannot be pushed. Its changes are back in the list to push: fix them, then push again',
   '服务端没有收到上次的{v0}：修改仍在这条分支上，这次照常发出':
     'The server never received the last {v0}. Your changes are still on this branch, and this request goes ahead',
   '这条分支的更新结果还没确认：先在「我的修改」页的需要处理里确认结果或重试':

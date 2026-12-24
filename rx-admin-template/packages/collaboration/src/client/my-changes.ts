@@ -27,6 +27,7 @@
  * 「上次未完成上传的版本」），逐个采用就一闪一闪；这一轮结束时再读一次，页面一直停在推送时的样子（按钮转着圈）到读完，一次换成最终的结果。
  */
 import type { Records, SchemaManifest } from '../model.js';
+import { maxTextLength } from '../records.js';
 import { roleLabel } from '../roles.js';
 import { systemFieldOf } from '../schema.js';
 import { attentionCard } from './attention-card.js';
@@ -349,6 +350,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
   // 重绘会把左栏的子元素整体换一遍：带焦点键，说明框上的焦点与光标不因重绘丢失，顶栏的「推送」把焦点放进来之后也留得住
   message.dataset['focusKey'] = 'message';
   message.rows = 3;
+  message.maxLength = maxTextLength;
   message.addEventListener('input', () => {
     edited = message.value !== summary;
   });
@@ -1292,10 +1294,7 @@ export function mountMyChanges(host: HTMLElement, options: MyChangesOptions): ()
     select: selectVersion,
     moreIncoming: () => void moreIncoming(),
     openChangeRequest: prId =>
-      options.openChangeRequest ?
-        options.openChangeRequest(prId)
-      : options.navigate(changeRequestPath(prId, 'commits')),
-    unpushed: () => workbench.state.pushable
+      options.openChangeRequest ? options.openChangeRequest(prId) : options.navigate(changeRequestPath(prId, 'commits'))
   });
   const selectVersion = (versionId: string, open: boolean) => {
     view.history.selected = versionId;

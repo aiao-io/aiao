@@ -1,12 +1,18 @@
 /**
- * 推送的版本上限（ADMIN-US-229）：工作树按上限拆分，存版本前拦下无法拆分的超大单条修改。
+ * 推送的版本上限（ADMIN-US-229）：工作树按上限拆分，存版本前拦下无法拆分的超大单条修改与服务端不收的文本。
  *
  * @remarks
  * 条目数取工作树状态的 `entryCount`；字节数把工作树明细按交换记录的单元序列化后估算，口径与 `team-tasks.ts` 的
  * `uploadChunk()` 相同（单个版本连同请求信封不超过 {@link requestBodyLimit}）。两个上限可注入，供用例调小。
  */
 import { requestBodyLimit } from '../commit.js';
-import { maxChanges } from '../records.js';
+import type { DataRow, SchemaManifest } from '../model.js';
+import { maxChanges, maxTextLength, rowAt, textRefusal, type TextRefusal } from '../records.js';
+import { schemaModel } from '../schema.js';
+import { fieldText } from './labels.js';
+import type { PendingRow, PendingUnit } from './pending-rows.js';
+import { recordName } from './pending-text.js';
+import type { TeamDatabase } from './team-database.js';
 import { testLimit } from './test-points.js';
 import { tx } from './translate.js';
 
@@ -113,4 +119,122 @@ export function oversizeReason(entries: readonly unknown[], limits: PushLimits, 
     v0: Math.ceil(largest / 1024),
     v1: Math.floor(maxBytes / 1024)
   });
+}
+
+/** 一组字段里服务端不收的第一段文本（{@link textRefusal}）。 */
+interface RefusedField {
+  readonly field: string;
+  readonly refusal: TextRefusal;
+  readonly length: number;
+}
+function refusedField(fields: Readonly<Record<string, unknown>> | null): RefusedField | undefined {
+  for (const [field, value] of Object.entries(fields ?? {})) {
+    const refusal = typeof value === 'string' ? textRefusal(value) : null;
+    if (refusal) return { field, refusal, length: (value as string).length };
+  }
+  return undefined;
+}
+
+/**
+ * 有没有服务端不收的文本（ADMIN-US-229 AC#7）：字段或说明超过 {@link maxTextLength} 个字符，或里面有存不下的字符。与服务端解析版本用的是
+ * 同一条规则（{@link textRefusal}）。存成版本之后内容改不了，这样的版本永远推不上去，所以在存版本之前拦下，写明是哪条记录的哪个字段。
+ *
+ * @param rows - 待推送清单（一条记录一行，{@link foldPending} 折过的净变更）
+ * @param message - 版本的说明
+ * @param schema - 数据模式清单；没有时字段写原名
+ * @param now - 收不下的那条记录此刻的字段：只改了几个字段的，标题不在变更里，从这里取
+ * @returns 已翻译的原因；都收得下为 null
+ */
+export function refusedReason(
+  rows: readonly PendingRow[],
+  message: string,
+  schema: SchemaManifest | undefined,
+  now: DataRow['fields'] | null = null
+): string | null {
+  const row = rows.find(hasRefused);
+  if (row) return refusedRowText(row, schema, now);
+  const refusal = textRefusal(message);
+  if (refusal === 'characters') return tx('版本说明里有云端存不下的字符：重新填写之后再试；修改都在此设备');
+  if (refusal === 'long')
+    return tx('版本说明有 {v0} 个字符，最多 {v1} 个：改短之后再试；修改都在此设备', {
+      v0: message.length,
+      v1: maxTextLength
+    });
+  return null;
+}
+
+/**
+ * 同 {@link refusedReason}，收不下时先从库里读出那条记录此刻的字段，提示里写它的标题。
+ *
+ * @param database - 团队库（停在这些修改所在的分支上）
+ * @param rows - 待推送清单
+ * @param message - 版本的说明
+ * @param schema - 数据模式清单
+ */
+export async function refusedPush(
+  database: Pick<TeamDatabase, 'readRecords'>,
+  rows: readonly PendingRow[],
+  message: string,
+  schema: SchemaManifest | undefined
+): Promise<string | null> {
+  const row = rows.find(hasRefused);
+  const fields =
+    row && schema ?
+      schemaModel(schema)
+        .entity(row.entity)
+        ?.fields.map(field => field.name)
+    : undefined;
+  if (!row || !fields) return refusedReason(rows, message, schema);
+  const found = await database.readRecords(row.entity, [row.recordId], fields);
+  return refusedReason(rows, message, schema, rowAt(found, row.recordId)?.fields);
+}
+
+const hasRefused = (row: PendingRow): boolean => !!(refusedField(row.after) ?? refusedField(row.before));
+
+/** 一条记录收不下时的写法：先说改后的取值，改后的收得下时说改之前的。 */
+function refusedRowText(row: PendingRow, schema: SchemaManifest | undefined, now: DataRow['fields'] | null): string {
+  const after = refusedField(row.after);
+  const found = (after ?? refusedField(row.before))!;
+  const names = namesOf(row, found.field, schema, now);
+  if (!after)
+    return tx(
+      '「{v0}」的「{v1}」原来的内容云端收不下（最多 {v2} 个字符），对它的修改推送不上去：请联系管理员处理云端原来的内容；修改都在此设备',
+      { ...names, v2: maxTextLength }
+    );
+  if (found.refusal === 'characters')
+    return tx('「{v0}」的「{v1}」里有云端存不下的字符：重新填写这一项之后再试；修改都在此设备', names);
+  return tx('「{v0}」的「{v1}」有 {v2} 个字符，最多 {v3} 个：改短之后再试；修改都在此设备', {
+    ...names,
+    v2: found.length,
+    v3: maxTextLength
+  });
+}
+
+/** 提示里记录名最多写多少个字符：过长的可能就是标题字段自己。 */
+const nameLength = 40;
+/** 提示里的记录名（用户内容）与已翻译的字段标签。 */
+function namesOf(
+  row: PendingRow,
+  field: string,
+  schema: SchemaManifest | undefined,
+  now: DataRow['fields'] | null
+): { v0: string; v1: string } {
+  const name = recordName(row, schema, [{ ...row, before: null, after: now }]);
+  return {
+    v0: name.length > nameLength ? `${name.slice(0, nameLength).toWellFormed()}…` : name,
+    v1: schema ? tx(fieldText(schema, row.entity, field)) : field
+  };
+}
+
+/**
+ * 已存成的版本是不是服务端不收的（{@link refusedReason} 的同一条规则）：旧应用存版本之前没有核对，这样的版本与它之后的版本都推不上去。
+ *
+ * @param version - 版本的说明与变更
+ * @returns 说明或任一处变更的改前、改后收不下
+ */
+export function refusedVersion(version: { readonly message: string; readonly units: readonly PendingUnit[] }): boolean {
+  return (
+    textRefusal(version.message) !== null ||
+    version.units.some(unit => refusedField(unit.patch) ?? refusedField(unit.inversePatch))
+  );
 }

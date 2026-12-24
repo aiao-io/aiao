@@ -49,8 +49,8 @@ export type NameSource = 'unnamed' | 'system' | 'user';
  * - `base` 是建分支时的本机主干头（已登记的分支是云端记下的起点），`branchId` 是团队库里承载这条分支的平台分支；
  * - `remoteHead` 是服务端最近一次确认的分支头，团队库里一定有这个提交；没登记时等于 `base`；
  * - `name` 未命名时为空串，`nameSource` 写明来源；`createdAt` 是本机建这条分支（含取回）的时间；
- * - `unpushed` 是离开这条分支时记下的未推送条数（推送待确认时 `unpushedSaved` 是其中只在工作树里的条数），`behind` 是起点之后已经
- *   落到本机主干的版本数（ADMIN-US-230 累加）；
+ * - `unpushed` 是最近一次重算或离开这条分支时记下的未推送条数（推送待确认时 `unpushedSaved` 是其中不在这次上传里的条数），`behind` 是起点
+ *   之后已经落到本机主干的版本数（ADMIN-US-230 累加）；
  * - `uploads` 至多一条，是正在确认中的上传；`forkArchive` 记下另存为新分支时带走的本机头，原分支之后可以跟随远端；
  * - `carrying` 是把这条已推送分支上的修改带到新分支的进行中标记（{@link CarryMarker}），放弃完成后清除；
  * - `locked` 与 `verifiedAt` 决定离线冷启动能不能解锁它：退出账号即锁定，只有联网验证过、未锁定的分支可以离线打开。
@@ -68,8 +68,8 @@ export interface TaskEntry {
   /** 最早一项未推送修改的保存时间（ADMIN-US-234 长期未推送提醒）：↑N 从 0 变为正数时记下、归零时清除；没有未推送修改时没有 */
   unpushedSince?: number;
   /**
-   * 推送待确认期间只在工作树里的记录数（ADMIN-US-272 AC#4）：推送之后才保存、不在这次上传里的那几条。这条分支不开着时回执查到已被接受，
-   * `unpushed` 就只剩它；只在有待确认的上传时记下，上传清空时清除
+   * 推送待确认期间不在这次上传里的记录数（ADMIN-US-272 AC#4）：工作树里的，加上排在这一批后面、还没上传的版本里的。这条分支不开着时回执
+   * 查到已被接受，`unpushed` 就只剩它；只在有待确认的上传时记下，上传清空时清除
    */
   unpushedSaved?: number;
   behind: number;
@@ -109,6 +109,11 @@ export interface TaskEntry {
   locked: boolean;
   verifiedAt: number;
 }
+/**
+ * 一条分支上不再有未推送的修改（都带走、放弃或跟上了云端）：条数归零，连同最早保存时间与不在待确认上传里的条数一起清掉。只清条数、留着日期，
+ * 下一次保存就会被说成早已没推送（ADMIN-US-234）。
+ */
+export const nothingUnpushed = { unpushed: 0, unpushedSince: undefined, unpushedSaved: undefined } as const;
 
 /**
  * 更新分支写入进行中的标记（ADMIN-US-256）：开始往新平台分支重放之前记在分支的条目上，条目改指新分支（或撤回）时在同一次写入里清除。
@@ -180,16 +185,17 @@ export function updatedEntry(
 
 /**
  * 接替登记被接受之后接替分支的条目（ADMIN-US-256 步骤二）：按被接替分支条目上的接替标记，键换成接替分支的云端标识，名称继承、用户起名、
- * 已登记，起点是新起点、云端头是回执里的头（已推送，↑0），记下接替自与原起点（被接替分支的原起点，没有则取它的起点，与服务端同一口径）。
+ * 已登记，起点是新起点、云端头是回执里的头，记下接替自与原起点（被接替分支的原起点，没有则取它的起点，与服务端同一口径）。更新拆成了几个版本时
+ * 只有第一批随接替登记发出，其余的计入 `unpushed`。
  * 被接替分支的条目由调用方随后删掉。
  *
  * @param original - 被接替分支的条目（带接替标记）
- * @param receipt - 回执里接替分支的头与此刻的时间
+ * @param change - 回执里接替分支的头、这个头之后还没推送的项数与此刻的时间
  * @returns 接替分支的条目
  */
 export function successorEntry(
   original: TaskEntry,
-  receipt: { readonly head: string; readonly now: number }
+  change: { readonly head: string; readonly unpushed: number; readonly now: number }
 ): TaskEntry {
   const marker = original.succession;
   demand(marker, 'stale', '没有进行中的更新分支');
@@ -199,16 +205,17 @@ export function successorEntry(
     nameSource: 'user',
     base: marker.base,
     branchId: marker.branchId,
-    remoteHead: receipt.head,
+    remoteHead: change.head,
     registered: true,
     createdAt: original.createdAt,
-    unpushed: 0,
+    unpushed: change.unpushed,
+    ...(change.unpushed && { unpushedSince: original.unpushedSince ?? change.now }),
     behind: 0,
     uploads: [],
     originBase: original.originBase ?? original.base,
     succeededFrom: original.context.taskId,
     locked: false,
-    verifiedAt: receipt.now
+    verifiedAt: change.now
   };
 }
 
