@@ -25,7 +25,7 @@ export * from './entity-dialog/headless.js';
 export * from './entity-form/dirty-tracker.js';
 export * from './entity-form/form-data.js';
 export * from './entity-form/form-fields.js';
-export { issueFocusField, saveIssueFieldErrors, type FormIssue } from './entity-form/form-issues.js';
+export { saveIssueFieldErrors, type FormIssue } from './entity-form/form-issues.js';
 export * from './entity-form/form-validation.js';
 export * from './entity-form/headless.js';
 export * from './entity-form/interfaces.js';

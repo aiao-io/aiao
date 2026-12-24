@@ -563,7 +563,7 @@ export class EntityListComponent implements OnDestroy {
    * @remarks
    * 未保存输入指对话框里还没点保存的表单取值（改回原值就不算），以及关系页签里嵌套列表的同类输入、
    * 随父实体一起保存的本地草稿；判定在 `@aiao/rx-model` 的 `EntityDirtyTracker`，三端同一套规则。
-   * 表单在 `change`（失焦或回车）时才提交取值，失焦之前的按键还不算输入。
+   * 输入即算，不等失焦；没通过解析的输入（如数字框里的字母）不产生取值，不算在内。
    * 只在状态真正变化时输出：保存成功、取消与关闭对话框都回到 `false`；组件销毁时仍是 `true` 就补发一次 `false`
    * （在 `ngOnDestroy` 里发出，模板上的监听那时还在），宿主不会停在 `true`。
    * 宿主据此在离开页面前提示、在同步或切换前拦下，React / Vue 端对应 `onDirtyChange` 属性与 `dirty-change` 事件。

@@ -23,7 +23,7 @@ const articleMetadata = (properties: EntityPropertyMetadata[]): EntityMetadata =
 describe('@aiao/rx-model/headless entry', () => {
   it('保存归因与问题清单两个入口都能取得，且是同一个实现', async () => {
     const root = await import('../index.js');
-    for (const name of ['attributeEntitySaveFailure', 'issueFocusField', 'saveIssueFieldErrors'] as const) {
+    for (const name of ['attributeEntitySaveFailure', 'saveIssueFieldErrors'] as const) {
       expect(headless[name]).toBeTypeOf('function');
       expect(root[name]).toBe(headless[name]);
     }

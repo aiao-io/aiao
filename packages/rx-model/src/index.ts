@@ -48,7 +48,6 @@ export * from './entity-form/form-focus.js';
 export {
   displayedFieldErrors,
   firstErrorField,
-  issueFocusField,
   saveIssueFieldErrors,
   type FormIssue
 } from './entity-form/form-issues.js';

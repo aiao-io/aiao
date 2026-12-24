@@ -54,11 +54,7 @@ export function buildFormIssues(
  * @param issues - 问题清单
  * @returns 恰好一条问题、且只涉及一个可编辑字段时是这个字段；其余为 `undefined`，由摘要接管
  *
- * @example
- * ```ts
- * const field = issueFocusField(detail.snapshot.issues);
- * if (field !== undefined) detail.focusField(field);
- * ```
+ * @internal 摘要何时出现、焦点去哪由 `EntityDetailController.focusIssues()` 与快照的 `summaryVisible` 给出。
  */
 export function issueFocusField(issues: readonly FormIssue[]): string | undefined {
   const [issue, ...others] = issues;
