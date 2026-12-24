@@ -7,6 +7,7 @@ import {
   CollaborationError,
   type Audit,
   type Command,
+  type Commit,
   type CommitContent,
   type CommitPage,
   type CommitSummary,
@@ -319,13 +320,14 @@ async function push(controller: CollaborationController, confirmExpired = false)
   await saveVersion(controller);
   await controller.uploadVersions(confirmExpired);
 }
-/** 下一次另存由服务端接受：登记新分支，团队页随之读得到它。 */
-function acceptFork(controller: CollaborationController, space: AdminTestStack) {
+/** 下一次另存由服务端接受：存下版本、登记新分支，团队页随之读得到它。 */
+function acceptFork(controller: CollaborationController, space: AdminTestStack, lost?: Error) {
   vi.mocked(controller.reader.team).mockImplementation(async () => teamPageOf(teamSummary(space.state, alice)));
   return vi.spyOn(controller.commands, 'send').mockImplementationOnce(async (_workspace, command) => {
-    const fork = command as unknown as { id: string; name: string; commits: { commitId: string }[] };
+    const fork = command as unknown as { id: string; name: string; commits: Commit[] };
     const head = fork.commits.at(-1)!.commitId;
     const { id, name } = fork;
+    for (const record of fork.commits) space.store.add({ record, candidateId: null });
     space.state.tasks[id] = {
       ...space.state.tasks['task'],
       id,
@@ -337,6 +339,7 @@ function acceptFork(controller: CollaborationController, space: AdminTestStack) 
       deletedAt: null,
       pastOwners: []
     };
+    if (lost) throw lost;
     return { taskId: id, head };
   });
 }
@@ -1148,7 +1151,10 @@ describe('client concurrency and recovery', () => {
     expect(management.deletedBranches()).toMatchObject([{ entry: { context: aliceTask }, unpushed: 1 }]);
     await management.attend('task', 'fork', 'Saved fork');
     expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(await controller.tasks.branchRows(aliceTask)).toEqual([]);
     expect(management.deletedBranches().filter(branch => branch.unpushed > 0)).toEqual([]);
+    // 原分支已经打不开，不叫用户回去拉取
+    expect(controller.message).toBe('已另存为新分支；下一步是为新分支创建变更请求');
     await expect(management.attend('task', 'fork', 'Saved again')).rejects.toMatchObject({ code: 'empty' });
     expect(send).toHaveBeenCalledTimes(1);
   });
@@ -1161,6 +1167,8 @@ describe('client concurrency and recovery', () => {
     acceptFork(controller, space);
     await controller.fork('Saved fork');
     expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(controller.message).toBe('已另存为新分支；下一步是为新分支创建变更请求');
+    expect(await controller.tasks.branchRows(aliceTask)).toEqual([]);
     expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 0, uploads: [] });
   });
   it('移交走的分支不是当前分支时，条目上的「另存为新分支」先停到它再另存；没有本机副本的不能取回（ADMIN-US-254 AC#9）', async () => {
@@ -1191,6 +1199,150 @@ describe('client concurrency and recovery', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(controller.pendingRequests()).toHaveLength(1);
   });
+  /** 另存已被服务端接受、回执却丢了：待确认记录在，新分支在云端，「确认结果」查得到回执。 */
+  async function lostFork(context: Awaited<ReturnType<typeof setup>>) {
+    const { controller, space, database } = context;
+    database.edit('preserved');
+    acceptFork(controller, space, new TypeError('network'));
+    await expect(controller.fork('Saved fork')).rejects.toThrow('network');
+    const [request] = controller.pendingRequests();
+    const value = { taskId: request.command!['id'], head: request.range!.head };
+    vi.mocked(controller.reader.receipt).mockImplementation(async (_workspace, id) =>
+      id === request.operationId ? { status: 'accepted', value } : { status: 'unknown' }
+    );
+    return request;
+  }
+  it('「确认结果」查到另存已被接受、副本却已由更新的应用打开过：提示刷新页面，待确认的记录与原分支上的修改都留着；换上新应用之后再确认即落地，云端只有一条新分支（ADMIN-US-292 AC#8）', async () => {
+    const context = await setup();
+    const { controller, ledger, space } = context;
+    const request = await lostFork(context);
+    controller.appSchemaVersion = controller.snapshot!.schemaVersion;
+    const newer = vi.spyOn(ledger, 'copySchemaVersion').mockReturnValue(controller.appSchemaVersion + 1);
+    await expect(controller.confirmRequest(request.operationId)).rejects.toMatchObject({ code: 'schema-mismatch' });
+    expect(controller.pendingRequests()).toMatchObject([
+      { operationId: request.operationId, code: 'schema-mismatch', missing: false }
+    ]);
+    expect(controller.task).toMatchObject({ context: aliceTask, unpushed: 1 });
+    newer.mockRestore();
+    expect(await controller.confirmRequest(request.operationId)).toBe('accepted');
+    expect(controller.pendingRequests()).toEqual([]);
+    expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 0, uploads: [] });
+    expect(Object.values(space.state.tasks).filter(task => task.originTaskId === 'task')).toHaveLength(1);
+  });
+  it('「确认结果」查到另存已被接受、落地时却切不了分支（另一个标签页正占着）：记录留着，再点一次接着落地（ADMIN-US-232 AC#2）', async () => {
+    const context = await setup();
+    const { controller, ledger } = context;
+    const request = await lostFork(context);
+    vi.spyOn(controller.tasks, 'adoptFork').mockRejectedValueOnce(
+      new CollaborationError('running', '另一个标签页正在进入工作台', { operation: 'enter' })
+    );
+    await expect(controller.confirmRequest(request.operationId)).rejects.toMatchObject({ code: 'running' });
+    expect(controller.pendingRequests()).toMatchObject([
+      { operationId: request.operationId, code: 'running', missing: false }
+    ]);
+    expect(await controller.confirmRequest(request.operationId)).toBe('accepted');
+    expect(controller.pendingRequests()).toEqual([]);
+    expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 0, uploads: [] });
+  });
+  it('修改已落到新分支、只是最后没切过去：记录已清，不会再确认一遍，也没有可再另存的（ADMIN-US-232 AC#2）', async () => {
+    const context = await setup();
+    const { controller, ledger } = context;
+    const request = await lostFork(context);
+    vi.spyOn(controller, 'openTask').mockRejectedValueOnce(new CollaborationError('unavailable', '服务暂时不可用'));
+    await expect(controller.confirmRequest(request.operationId)).rejects.toMatchObject({ code: 'unavailable' });
+    expect(controller.pendingRequests()).toEqual([]);
+    expect(ledger.read(aliceTask)).toMatchObject({ unpushed: 0, uploads: [] });
+    await controller.openTask(String(request.command!['id']));
+    expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+  });
+  it.each([
+    ['应用与工作台同一版', 0],
+    ['应用比工作台旧（ADMIN-US-292 AC#5）', 1]
+  ])('另存发出之后、确认之前又存的修改随新分支走，一项都不丢：%s（ADMIN-US-232 AC#2）', async (_name, older) => {
+    const context = await setup();
+    const { controller, database, ledger } = context;
+    const request = await lostFork(context);
+    database.edit('later');
+    controller.appSchemaVersion = controller.snapshot!.schemaVersion - older;
+    expect(await controller.confirmRequest(request.operationId)).toBe('accepted');
+    const forkId = String(request.command!['id']);
+    // 后存的那一项还没到云端：新分支上算未推送，本机记录同样记着（退出账号之前据它提醒）
+    expect(controller.task).toMatchObject({ context: { taskId: forkId }, name: 'Saved fork', unpushed: 1, saved: 0 });
+    const fork = { ...aliceTask, taskId: forkId };
+    expect((await controller.tasks.branchRows(fork)).map(row => row.recordId)).toEqual(['later']);
+    expect(ledger.read(fork)).toMatchObject({ remoteHead: request.range!.head, unpushed: 1 });
+    expect(await controller.tasks.branchRows(aliceTask)).toEqual([]);
+    expect(ledger.read(aliceTask)?.forkArchive).toBeUndefined();
+  });
+  it('回执丢失之后离线放弃了原分支上的修改、又存了新的，联网再确认另存：新分支从云端打开，内容是当时发出的；新存的留在原分支上（ADMIN-US-232 AC#2）', async () => {
+    const context = await setup();
+    const { controller, database } = context;
+    const request = await lostFork(context);
+    controller.online = false;
+    await controller.discardUnpushed();
+    database.edit('fresh');
+    controller.online = true;
+    expect(await controller.confirmRequest(request.operationId)).toBe('accepted');
+    const forkId = String(request.command!['id']);
+    expect(controller.task).toMatchObject({
+      context: { taskId: forkId },
+      name: 'Saved fork',
+      remoteHead: request.range!.head,
+      unpushed: 0,
+      saved: 0
+    });
+    expect(await controller.tasks.branchRows({ ...aliceTask, taskId: forkId })).toEqual([]);
+    expect((await controller.tasks.branchRows(aliceTask)).map(row => row.recordId)).toEqual(['fresh']);
+    expect(controller.pendingRequests()).toEqual([]);
+  });
+  it('新分支已建好、原分支还没跟上时又存了修改（别的标签页）：原分支原样留着，不说它已跟上云端（ADMIN-US-232 AC#2）', async () => {
+    const context = await setup();
+    const { controller, database } = context;
+    const request = await lostFork(context);
+    const adopt = controller.tasks.adoptFork.bind(controller.tasks);
+    vi.spyOn(controller.tasks, 'adoptFork').mockImplementationOnce(async (...landing) => {
+      await adopt(...landing);
+      database.edit('last-moment');
+    });
+    expect(await controller.confirmRequest(request.operationId)).toBe('accepted');
+    expect(controller.task).toMatchObject({ name: 'Saved fork', unpushed: 0, saved: 0 });
+    expect(controller.message).toBe('已另存为新分支；下一步是为新分支创建变更请求');
+    expect((await controller.tasks.branchRows(aliceTask)).map(row => row.recordId)).toContain('last-moment');
+  });
+  it.each([
+    ['副本已由更新的应用打开过', 'newer'],
+    ['编辑界面里有没保存的输入', 'unsaved']
+  ] as const)(
+    '恢复联网后自动确认：%s时，要切分支才能落地的另存先不确认、记录留着，其余的照常确认（ADMIN-US-292 AC#8）',
+    async (_name, reason) => {
+      const context = await setup();
+      const { controller, ledger } = context;
+      const request = await lostFork(context);
+      const scope = { userId: 'alice', teamId: 'team', appId: 'assets' };
+      const other = {
+        ...request,
+        operationId: 'later',
+        type: 'comment',
+        branchId: null,
+        branchName: null,
+        range: null
+      };
+      ledger.writePending(scope, { ...other, createdAt: request.createdAt + 1, command: { type: 'comment' } });
+      if (reason === 'unsaved') controller.unsavedInput = true;
+      else {
+        controller.appSchemaVersion = controller.snapshot!.schemaVersion;
+        vi.spyOn(ledger, 'copySchemaVersion').mockReturnValue(controller.appSchemaVersion + 1);
+      }
+      await controller.confirmPendingRequests();
+      expect(controller.pendingRequests()).toMatchObject([
+        { operationId: request.operationId, code: 'network', missing: false },
+        { operationId: 'later', missing: true }
+      ]);
+      expect(controller.task?.context.taskId).toBe('task');
+    }
+  );
   it('另存落地时另一个标签页正跟随原分支跟上云端、重新进入工作台：切到新分支先等它那一段结束再切，不按「另一个标签页正在进入工作台」失败（ADMIN-US-232 AC#11）', async () => {
     const { controller, space, database } = await setup();
     database.edit('preserved');

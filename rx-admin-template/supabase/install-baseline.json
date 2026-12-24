@@ -710,8 +710,8 @@
       "kind": "S",
       "rls": false,
       "privileges": {
-        "authenticated": ["USAGE", "SELECT", "UPDATE"],
-        "anon": ["USAGE", "SELECT", "UPDATE"],
+        "authenticated": [],
+        "anon": [],
         "rx_team_commands": [],
         "admin_collaboration": []
       }

@@ -25,6 +25,7 @@ import {
   installAdmin,
   platformScripts,
   platformSqlDirectory,
+  platformTables,
   teamScripts,
   type InstallOptions
 } from './install.js';
@@ -236,6 +237,16 @@ async function hostGrants(): Promise<string[]> {
     ORDER BY 1`);
   return rows.map(row => row.item);
 }
+/** 访客与登录账号在平台六张系统表上有的权限。 */
+const platformGrants = async (client: pg.PoolClient): Promise<string[]> =>
+  (
+    await client.query<{ item: string }>(
+      `SELECT concat_ws(' ', r, p, t) AS item FROM unnest($1::text[]) t, unnest(ARRAY['anon', 'authenticated']) r,
+         unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p
+       WHERE has_table_privilege(r, format('public.%I', t), p) ORDER BY 1`,
+      [platformTables]
+    )
+  ).rows.map(row => row.item);
 /** 宿主在装平台 SQL 之前就收紧过的授权。 */
 const hardened = [
   'anon SELECT host_names',
@@ -287,7 +298,10 @@ describe('起点：平台的日志同步 SQL 由宿主先装', () => {
       GRANT SELECT ON public.host_profiles TO authenticated WITH GRANT OPTION;
       SET ROLE authenticated; GRANT SELECT ON public.host_profiles TO host_reader; RESET ROLE;
       -- 访客连 public 模式都进不去；PUBLIC 有的访客也有，两个都要收
-      REVOKE USAGE ON SCHEMA public FROM PUBLIC, anon;`);
+      REVOKE USAGE ON SCHEMA public FROM PUBLIC, anon;
+      -- README：以后新建的表与序列不直接授给这两个角色。协作包自己的对象不能靠这份默认权限，核对照样一处偏差都没有
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;`);
     expect(await hostGrants()).toEqual(hardened);
     const blocks = await readmeGrantSql();
     expect(blocks).toHaveLength(4);
@@ -313,6 +327,30 @@ describe('起点：平台的日志同步 SQL 由宿主先装', () => {
     await expect(install()).rejects.toBeInstanceOf(InstallRefused);
     const { rows } = await host.query("SELECT to_regnamespace('admin_private') IS NULL AS clean");
     expect(rows[0].clean).toBe(true);
+  });
+
+  it('01 跑过、收权脚本还没跑的库照 README 从头做：平台自己的表不记，恢复之后日志仍是收紧的，访客一样都写不了', async () => {
+    const [record, restore, compare] = await readmeGrantSql();
+    const client = await host.connect();
+    try {
+      await client.query('BEGIN; DROP SCHEMA host_grants CASCADE;');
+      expect(await platformGrants(client)).toContain('anon INSERT rx_change');
+      await client.query(record);
+      // 宿主自己的表也可能以 rx_ 开头：只按名字排除平台的表与序列，别的照记
+      const { rows: recorded } = await client.query(
+        "SELECT target FROM host_grants.relations WHERE target LIKE '%rx%'"
+      );
+      expect(recorded).toEqual([{ target: 'TABLE public.rx_prescriptions' }]);
+      await client.query(await readFile(path.join(await platformSqlDirectory(), platformScripts.first[3]), 'utf8'));
+      const tightened = await platformGrants(client);
+      expect(tightened.filter(item => /^anon (?!SELECT)/.test(item))).toEqual([]);
+      await client.query(restore);
+      expect((await client.query(compare)).rows).toEqual([]);
+      expect(await platformGrants(client)).toEqual(tightened);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 
   it('装齐、照 README 恢复授权之后可以装，public 里宿主自己的表与函数不挡安装；不带宿主模式时照旧拒绝', async () => {
@@ -653,26 +691,40 @@ describe('在宿主的库上用起来', () => {
     expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
   });
 
-  it('准入函数读协作包的成员视图：重装停下，给出它自己的说明，不叫人改用会回头问它的函数；照说明读 rx_team.members 之后装得上，成员照常读到', async () => {
-    const current = await definitionOf('admin_private.host_admits_caller()');
-    const reading = (source: string) => `
-      CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS
-        $$ SELECT EXISTS (SELECT 1 FROM ${source} m WHERE m.user_id = auth.uid()::text AND m.can_read) $$`;
+  it('准入函数读协作包的成员视图、或调用回头问它的函数：重装停下，给出它自己的说明；照说明读 rx_team.members 之后装得上，成员照常读到，注释里提到它们、另授给登录账号都不算', async () => {
+    const signature = 'admin_private.host_admits_caller()';
+    const current = await definitionOf(signature);
+    const answering = (condition: string) => `
+      CREATE OR REPLACE FUNCTION ${signature} RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS
+        $$ SELECT ${condition} $$`;
+    const reading = (source: string) =>
+      `EXISTS (SELECT 1 FROM ${source} m WHERE m.user_id = auth.uid()::text AND m.can_read)`;
     try {
-      await host.query(reading('admin_private.memberships'));
-      const refused = (await install().catch((error: unknown) => error)) as pg.DatabaseError;
-      expect(refused).toMatchObject({
-        code: '55000',
-        message: expect.stringContaining('admin_private.host_admits_caller must not read admin_private.memberships')
-      });
-      expect(refused.hint).toContain('rx_team.members');
-      expect(refused.hint).toContain('不要调用 caller_verified()、can_read() 或 can_manage()');
-      await host.query(reading('rx_team.members'));
+      for (const condition of [
+        reading('admin_private.memberships'),
+        'admin_private.caller_verified()',
+        "admin_private.can_read('team', 'assets')",
+        'EXISTS (SELECT 1 FROM public.rx_caller_grants())'
+      ]) {
+        await host.query(answering(condition));
+        const refused = (await install().catch((error: unknown) => error)) as pg.DatabaseError;
+        expect(refused, condition).toMatchObject({
+          code: '55000',
+          message: expect.stringContaining('admin_private.host_admits_caller must not read admin_private.memberships')
+        });
+        expect(refused.hint).toContain('rx_team.members');
+        expect(refused.hint).toContain('不要调用 caller_verified()、can_read()、can_manage() 或 rx_caller_grants()');
+      }
+      await host.query(
+        `${answering(`/* 不读 admin_private.memberships */ ${reading('rx_team.members')}
+        -- 也不调用 admin_private.can_read()
+      `)}; GRANT EXECUTE ON FUNCTION ${signature} TO authenticated`
+      );
       await install();
       expect(await as(admin, 'SELECT team_id FROM public.admin_workspaces')).toHaveLength(1);
       expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
     } finally {
-      await host.query(current);
+      await host.query(`${current}; REVOKE ALL ON FUNCTION ${signature} FROM authenticated`);
     }
   });
 });

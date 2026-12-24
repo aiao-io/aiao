@@ -1072,8 +1072,8 @@ export const collaborationEnglish: Record<string, string> = {
   需要联网: 'Online connection required',
   '这个页面的内容从云端读取，离线时不发请求；恢复联网后即可查看。实体页离线照常可用。':
     'This page is read from the cloud, so no requests are sent while offline; it is available again once you are back online. Entity pages keep working offline.',
-  '离线页面缓存失败：离线时可能打不开没访问过的页面，在线使用不受影响':
-    'Pages could not be saved for offline use: while offline, pages you have not visited may not open. Online use is not affected',
+  '离线页面缓存失败：离线时可能打不开页面，在线使用不受影响':
+    'Pages could not be saved for offline use: pages may not open while offline. Online use is not affected',
   '恢复联网后点「重试」，从已载入的版本继续':
     'Once you are back online, select Retry to continue from the versions already loaded',
   另一个标签页的首次载入已中断: 'The first load in another tab was interrupted',
@@ -1327,6 +1327,8 @@ export const collaborationEnglish: Record<string, string> = {
     'You are offline. Try again once you are online; nothing is sent while offline',
   '已另存为新分支，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步是为新分支创建变更请求':
     'Saved as a new branch. The change request still points to the original branch, which can pull from the cloud once the app is updated. Next: create a change request for the new branch',
+  '已另存为新分支；下一步是为新分支创建变更请求':
+    'Saved as a new branch. Next: create a change request for the new branch',
   '已另存为新分支，原分支已跟上云端，原变更请求仍对应原分支；下一步是为新分支创建变更请求':
     'Saved as a new branch. The original branch now matches the cloud and its change request still points to it. Next: create a change request for the new branch',
   '已放弃本机修改，这条分支已跟上云端': 'Local changes discarded. This branch now matches the cloud',
@@ -1530,6 +1532,8 @@ export const collaborationEnglish: Record<string, string> = {
   还没进入工作台: 'You have not entered the workbench yet',
   '已另存为新分支「{v0}」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求':
     'Saved as new branch "{v0}". The change request still points to the original branch, which can pull from the cloud once the app is updated. Next: create a change request for the new branch',
+  '已另存为新分支「{v0}」。下一步：为新分支创建变更请求':
+    'Saved as new branch "{v0}". Next: create a change request for the new branch',
   '已另存为新分支「{v0}」，原分支已跟上云端，原变更请求仍对应原分支。下一步：为新分支创建变更请求':
     'Saved as new branch "{v0}". The original branch now matches the cloud and its change request still points to it. Next: create a change request for the new branch',
   '已放弃本机修改，分支「{v0}」已跟上云端': 'Local changes discarded. Branch "{v0}" now matches the cloud',

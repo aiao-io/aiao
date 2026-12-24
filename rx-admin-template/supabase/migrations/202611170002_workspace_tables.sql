@@ -113,6 +113,8 @@ CREATE INDEX IF NOT EXISTS operations_age ON admin_private.operations (team_id, 
 
 -- 审计成为唯一的审计存储（只追加，不删除）：seq 给出写入顺序，pr_id / thread_id 供按 PR、按线程分页。
 ALTER TABLE public.admin_audit ADD COLUMN IF NOT EXISTS seq bigint GENERATED ALWAYS AS IDENTITY;
+-- 标识列由数据库自己取号，写入的角色不用有序列的权限。Supabase 的默认权限会把新序列授给这两个角色，宿主收掉默认权限的库又没有：写死才处处一样
+REVOKE ALL ON SEQUENCE public.admin_audit_seq_seq FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.admin_audit ADD COLUMN IF NOT EXISTS pr_id text;
 ALTER TABLE public.admin_audit ADD COLUMN IF NOT EXISTS thread_id text;
 CREATE INDEX IF NOT EXISTS admin_audit_order ON public.admin_audit (team_id, app_id, seq);

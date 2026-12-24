@@ -1027,7 +1027,7 @@ describe('进入唯一的工作台与地址驱动的分区（ADMIN-US-237，D-25
     await settle();
     const failed = () => again.host.querySelector<HTMLElement>('[data-testid="offline-status"]');
     await vi.waitFor(() => expect(failed()?.dataset['state']).toBe('failed'));
-    expect(failed()?.textContent).toContain('离线时可能打不开没访问过的页面');
+    expect(failed()?.textContent).toContain('离线时可能打不开页面');
     again.dispose();
     // 离线或不支持 Service Worker（跳过缓存）：不记就绪
     offline.ready.clear();

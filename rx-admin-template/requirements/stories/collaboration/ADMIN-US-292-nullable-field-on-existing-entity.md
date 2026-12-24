@@ -60,7 +60,7 @@ capabilities: [rx:US-319]
 - AC#1、AC#2：协作包 `src/schema-lock.spec.ts` 的「给已有实体加可空字段（ADMIN-US-292）」一组，产品根 `scripts/schema-manifest.spec.mjs` 的「ADMIN-US-292：……」；收紧成 `required: true` 放行、改成不可空拒绝也在前一组里。
 - AC#3：`src/client/added-columns.spec.ts`，跑共用场景 `added-columns.suite.testing.ts`（Node 里的 SQLite）：没推送的修改、新增修改删除、切分支、拉取、放弃与恢复、挂上旧的工作树、只读打开、隔了几版才打开，补出来的列、外键与索引与新建的副本逐项相同。
 - AC#4：`src/client/added-columns.browser.spec.ts`，真实 Chromium 里的 sqlite-wasm 与 IndexedDB，跑同一份场景，装着全文搜索；另有一条新字段参与搜索的。目标是 `admin-collaboration:test-browser`。
-- AC#5：`src/client/controller.spec.ts`（拉取、合并之后的落地、打开此设备上没有的分支、重新载入本机副本，按编号判定），共用场景里的「旧应用不导入新版本」（按版本内容判定，编号还没读到时也拦）。这段时间里在「分支已删除」条目上另存：条目随之消失，不会另存出第二条，也在 `controller.spec.ts`；结果的说法在 `sync-workbench.spec.ts`。
+- AC#5：`src/client/controller.spec.ts`（拉取、合并之后的落地、打开此设备上没有的分支、重新载入本机副本，按编号判定），共用场景里的「旧应用不导入新版本」（按版本内容判定，编号还没读到时也拦）。这段时间里在「分支已删除」条目上另存：条目随之消失，不会另存出第二条，也在 `controller.spec.ts`；另存发出之后又保存的修改同样随新分支走，新旧两种应用各一条；结果的说法在 `sync-workbench.spec.ts`。
 - AC#6：`src/server/team-history.spec.ts` 的「加字段之前的记录被预览删除……」，真实 PostgreSQL 上另有 `src/server/repository.integration.spec.ts` 的「给已有实体加一个可空字段（ADMIN-US-292）」。
 - AC#7：`src/server/schema-deploy.spec.ts`、`src/server/team-errors.spec.ts`，真实 PostgreSQL 上另有 `src/server/repository.integration.spec.ts` 的「登记只被平台拒绝（ADMIN-US-292 AC#7）」。
 - AC#8：共用场景里的「新旧两个标签页开着同一份副本，新应用写过新字段」（Node 里的 SQLite 与真实 Chromium 里的 sqlite-wasm 都跑），`src/client/controller.spec.ts` 的「此设备上的副本由更新的应用可写地打开过」一组，`src/client/sync-workbench.spec.ts` 里带「ADMIN-US-292 AC#8」的几条（何时转为只读，表单里有未保存的输入、或推送与送审还没做完时先等；等的计数不带到下一个账号），`mount.spec.ts` 与 `schema-gate.spec.ts`（说明条），`branch-management.spec.ts`（不是当前分支的也不能放弃修改，还有未推送修改的不能删）。浏览器用例 `e2e/shell/schema-rollout.spec.ts` 的「旧应用的页面在工作台登记新数据模式后……」里另开一个新应用的标签页核对同一件事，由 CI 运行。

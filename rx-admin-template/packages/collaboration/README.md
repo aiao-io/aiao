@@ -173,7 +173,7 @@ $$;
 
 - 只有答 `true` 才放行，`false`、`NULL` 与抛错都不放行。
 - 不放行就答 `false`，不要抛错：错误不会交给调用者，只写进数据库日志（`admin_private.host_admits_caller failed`）。成员突然什么都读不到时，先查这条日志。
-- 要看成员就读 `rx_team.members`，不要读 `admin_private.memberships`，也不要调用 `caller_verified()`、`can_read()` 与 `can_manage()`：它们会回头问这个函数，结果谁都不放行。
+- 要看成员就读 `rx_team.members`，不要读 `admin_private.memberships`，也不要调用 `caller_verified()`、`can_read()`、`can_manage()` 与 `rx_caller_grants()`：它们会回头问这个函数，结果谁都不放行。
 - 声明为 `STABLE`。读一次投影问它一次，不随行数增加；带总数的读取（`Prefer: count=exact`）与审核收件箱问两次。
 - 要快，并认得任何登录账号，不只是成员：登录但不是成员的人读投影时也会问到它。一个请求把几个投影嵌在一起读时，问它几次由数据库的执行计划定；它很慢的话，别人能从用时猜出有没有某一行。
 
@@ -189,6 +189,8 @@ RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DET
 
 平台的 01 把当时 `public` 里的每张表、视图与序列都授给访客和登录账号（`anon`、`authenticated`），`production/rx-change-grants.sql` 只收回平台自己的对象。`public` 里已经有自己的表时，按下面的顺序装。四个脚本自己不开事务，第 1～4 步放进同一个事务，别人就看不到放开的那一段；不能放进一个事务时，先停掉对外的服务。
 
+01 已经跑过的库，第 1 步记下的是放开之后的样子，恢复不回原来的授权：先从备份或自己的迁移里把自己那些表的授权找回来，再从第 1 步做。
+
 01 另外改两样，下面的记录与恢复管不到，跑它之前先处理：
 
 - 它把 `public` 模式的 `USAGE` 授给访客与登录账号，平台要用，不能再收回。原来靠关上这个模式挡访客的，先把授给 `PUBLIC` 与 `anon` 的收干净：自己函数的执行权（函数默认人人能执行），表、视图与序列上的全部权限；登录账号也挡在外面的，`authenticated` 一样收。没收掉的，第 1 步当成原有的授权记下、第 3 步留着，第 4 步也核对不出来。Supabase 的默认权限把新建的表直接授给这两个角色，以后还要建表就用建表的角色执行 `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon;`，序列同理；新建的函数逐个收。
@@ -203,7 +205,10 @@ RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DET
    CREATE TABLE host_grants.relations AS
      SELECT c.oid AS id, format('%s public.%I', CASE c.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, c.relname) AS target
      FROM pg_class c
-     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S');
+     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+       -- 平台自己的表与序列不记，它们的授权由平台的脚本定
+       AND c.relname NOT IN ('rx_change', 'rx_branch', 'rx_branch_owner', 'rx_sync_entity', 'rx_backend',
+         'rx_change_history', 'rx_change_id_seq', 'rx_change_history_id_seq');
    CREATE VIEW host_grants.now AS
      SELECT r.target, g.columns, pg_get_userbyid(a.grantee) AS role, a.privilege_type AS privilege, a.is_grantable
      FROM host_grants.relations r
@@ -255,7 +260,7 @@ RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DET
    DROP SCHEMA host_grants CASCADE;
    ```
 
-五步都用自己那些表的所有者执行。没有先记下就跑了 01 的，只能从备份或自己的迁移里找回原来的授权。以后升级平台 SQL 不要重跑 01，照仓库里 `website/docs/adapters/supabase.md` 的「从旧版本升级」做。
+五步都用自己那些表的所有者执行。以后升级平台 SQL 不要重跑 01，照仓库里 `website/docs/adapters/supabase.md` 的「从旧版本升级」做。
 
 #### 已经在用 `rx_team` 的库
 
@@ -308,14 +313,15 @@ setBasePath('/admin/');
 
 - **消息**：`{ type: 'cache-shell', urls, version }`。`urls` 是资源的完整地址，没有筛过，接口请求与别的来源也在其中，只挑自己的静态资源；页面文档不在其中，要自己加上。`version` 是应用版本，按页面上 `<script type="module" src>` 的地址算，发布后入口脚本换了文件名它就变；入口不是这种脚本时它一直不变，要自己区分版本。
 - **应答**：都写进缓存之后发 `event.ports[0].postMessage({ ok: true })`，取不到或写不进时发 `{ ok: false }`。
-- **时限**：每条消息 30 秒。
+- **时限**：每条消息 30 秒。自己取资源也要设时限，短于 30 秒：消息是一条接一条做的，一个没有答复的请求会挡住后面所有的。
 - **次数**：打开一次协作页面会收到不止一条，版本相同，有的只带后来加载的脚本。往这一版的缓存里加，不要先清空它。
 - **先后**：一条做完再做下一条。发布之后新旧两个版本的页面会同时发来，交错着做会互相删掉对方的缓存，两边却都应答成功。
-- **资源**：都取到了才写。不少服务器对不存在的文件答 200 和页面文档，`content-type` 是 `text/html` 的不能当脚本存，按取不到处理。
-- **页面文档**：每次都取，它引用的模块脚本都在这一版的缓存里才存，脚本的相对地址按文档的 `<base href>` 解析。发布前后取到的可能是另一版的文档，与这一版的脚本配不上，离线打开是空白的。一份都没存下时应答失败，也不要删别的版本。平时打开页面取到的文档不要存，它的脚本可能还没取到。
+- **资源**：都取到了才写。不少服务器对不存在的文件答 200 和页面文档，`content-type` 是 `text/html` 的不能当脚本存，按取不到处理。图标与字体取不到的跳过，不算失败：浏览器会自己请求 `/favicon.ico`，它也在 `urls` 里，应用未必有这个文件。
+- **页面文档**：每次都取，它引用的模块脚本都在这一版的缓存里才存，脚本的相对地址按文档的 `<base href>` 解析。发布前后取到的可能是另一版的文档，与这一版的脚本配不上，离线打开是空白的。一份都没存下时应答失败，也不要删别的版本。平时打开页面取到的文档不要存，它的脚本可能还没取到。一个模块脚本都没有的多半是维护页，不要拿它换掉已存的。
+- **样式表**：只改了样式的发布，脚本与版本都没变。新文档引用的样式表不在缓存里就一起取下来，取不到就留着已存的文档。
 - **查找**：离线时查缓存带上 `ignoreVary`，否则服务器给脚本加了 `Vary: Origin` 时找不到，页面打开是空白的。
 
-脚本不应答或应答失败时，协作页面显示「离线页面缓存失败：离线时可能打不开没访问过的页面，在线使用不受影响」，下次打开协作页面再试。已有的脚本（例如 Workbox 生成的）自己缓存了全部产物时，加上消息处理、确认缓存完成后应答即可；不想接这条消息就给 `offlineShell: false`，自己注册脚本。
+脚本不应答或应答失败时，协作页面显示「离线页面缓存失败：离线时可能打不开页面，在线使用不受影响」，下次打开协作页面再试。已有的脚本（例如 Workbox 生成的）自己缓存了全部产物时，加上消息处理、确认缓存完成后应答即可；不想接这条消息就给 `offlineShell: false`，自己注册脚本。
 
 最小的脚本，应用在 `/admin/`：
 
@@ -325,40 +331,63 @@ const shell = new URL('/admin/', self.location.origin).href;
 const cacheable = url => url.startsWith(shell) && /\.(js|css|woff2?|wasm|ico)$/.test(url);
 const byAddress = { ignoreVary: true };
 
+// 图标与字体缺了页面照样能用
+const optional = url => /\.(woff2?|ico)$/.test(url);
+
 // 都取到了才写；不存在的文件，服务器可能答 200 和页面文档
-async function cacheAssets(cache, urls) {
+async function cacheAssets(cache, urls, signal) {
   const answers = await Promise.all(
     urls.map(async url => {
-      const response = await fetch(url);
-      const page = /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
-      if (!response.ok || page) throw new Error(`${url}: ${response.status} is not the asset`);
-      return [url, new Response(await response.blob(), response)];
+      try {
+        const response = await fetch(url, { signal });
+        const page = /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+        if (!response.ok || page) throw new Error(`${url}: ${response.status} is not the asset`);
+        return [url, new Response(await response.blob(), response)];
+      } catch (error) {
+        if (optional(url)) return null;
+        throw error;
+      }
     })
   );
-  await Promise.all(answers.map(([url, response]) => cache.put(url, response)));
+  await Promise.all(answers.filter(Boolean).map(([url, response]) => cache.put(url, response)));
 }
 
-// 页面文档里归自己缓存的模块脚本，地址按 <base href> 解析，注释掉的不算
-const moduleScripts = html => {
+// 页面文档引用的、归自己缓存的模块脚本与样式表，地址按 <base href> 解析，注释掉的不算
+const references = html => {
   const text = html.replace(/<!--[\s\S]*?-->/g, '');
   const base = new URL(/<base\b[^>]*?\shref=["']?([^"'\s>]+)/i.exec(text)?.[1] ?? '', shell);
-  return [...text.matchAll(/<script\b[^>]*>/gi)]
-    .filter(([tag]) => /\stype=["']?module\b/i.test(tag))
-    .map(([tag]) => /\ssrc=["']?([^"'\s>]+)/i.exec(tag)?.[1])
-    .filter(Boolean)
-    .map(src => new URL(src, base).href)
-    .filter(cacheable);
+  const addresses = (tags, kind, address) =>
+    [...text.matchAll(tags)]
+      .filter(([tag]) => kind.test(tag))
+      .map(([tag]) => address.exec(tag)?.[1])
+      .filter(Boolean)
+      .map(value => new URL(value, base).href)
+      .filter(cacheable);
+  return {
+    scripts: addresses(/<script\b[^>]*>/gi, /\stype=["']?module\b/i, /\ssrc=["']?([^"'\s>]+)/i),
+    styles: addresses(/<link\b[^>]*>/gi, /\srel=["']?stylesheet\b/i, /\shref=["']?([^"'\s>]+)/i)
+  };
 };
 
-async function cacheDocument(cache) {
-  const response = await fetch(shell, { cache: 'no-cache' });
+async function missingFrom(cache, urls) {
+  const found = await Promise.all(urls.map(url => cache.match(url, byAddress)));
+  return urls.filter((_, index) => !found[index]);
+}
+
+async function cacheDocument(cache, signal) {
+  const response = await fetch(shell, { cache: 'no-cache', signal });
   if (!response.ok) throw new Error(`${shell}: ${response.status}`);
-  const scripts = moduleScripts(await response.clone().text());
-  const found = await Promise.all(scripts.map(url => cache.match(url, byAddress)));
-  if (!found.every(Boolean)) {
-    // 另一版的文档：留着已存的那份，一份都没有就算失败
-    if (await cache.match(shell, byAddress)) return;
-    throw new Error('The page document belongs to another release');
+  const { scripts, styles } = references(await response.clone().text());
+  const stored = await cache.match(shell, byAddress);
+  try {
+    // 另一版的文档，或者不是应用的页面（例如维护页）
+    if ((await missingFrom(cache, scripts)).length || (stored && !scripts.length))
+      throw new Error('The page document belongs to another release');
+    await cacheAssets(cache, await missingFrom(cache, styles), signal);
+  } catch (error) {
+    // 留着已存的那份，一份都没有才算失败
+    if (stored) return;
+    throw error;
   }
   // 重新包一份再存：地址有跳转时，浏览器不肯用跳转得到的答复打开页面
   await cache.put(shell, new Response(response.body, response));
@@ -367,8 +396,10 @@ async function cacheDocument(cache) {
 async function cacheShell({ urls, version }) {
   const current = PREFIX + version;
   const cache = await caches.open(current);
-  await cacheAssets(cache, urls.filter(cacheable));
-  await cacheDocument(cache);
+  // 到时就算失败，早于页面等应答的 30 秒
+  const signal = AbortSignal.timeout(25_000);
+  await cacheAssets(cache, urls.filter(cacheable), signal);
+  await cacheDocument(cache, signal);
   const stale = (await caches.keys()).filter(name => name.startsWith(PREFIX) && name !== current);
   await Promise.all(stale.map(name => caches.delete(name)));
 }

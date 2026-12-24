@@ -275,6 +275,7 @@ class FakeController extends EventTarget {
   readonly fork = vi.fn<(name: string) => Promise<void>>(async () => undefined);
   readonly discardAndFollow = vi.fn(async () => undefined);
   readonly discardUnpushed = vi.fn(async () => undefined);
+  readonly forkedFrom = vi.fn<(taskId: string) => 'followed' | 'later' | 'unsaid'>(() => 'followed');
   /** 已合并的本机分支（ADMIN-US-235）：缺省没有 */
   readonly mergedBranches = vi.fn((): MergedBranch[] => []);
   readonly moveMerged = vi.fn(async (): Promise<MergedMove> => ({
@@ -2033,7 +2034,7 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     expect(workbench.state.attention).toHaveLength(1);
   });
 
-  it('应用比工作台旧时，「分支已删除」「分支已移交」条目上另存之后不说原分支已跟上云端（ADMIN-US-292 AC#5）', async () => {
+  it('条目上另存之后按原分支的去处写结果：已跟上云端；应用较旧时等更新之后再拉取（ADMIN-US-292 AC#5）；已删除或移交、打不开的不提它', async () => {
     const { workbench, controllers } = setup();
     workbench.controller();
     const controller = controllers[0];
@@ -2042,15 +2043,18 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
       const item = { id: `${kind}:task-1`, kind, branchId: 'task-1', actions: [] } as unknown as AttentionItem;
       return (await workbench.attend(item, 'fork', { name: '救回来' })).message;
     };
-    expect(await forked('branch-deleted')).toContain('原分支已跟上云端');
-    controller.direction = 'app-older';
-    for (const kind of ['branch-deleted', 'branch-transferred'] as const) {
-      const message = await forked(kind);
-      expect(message).toContain('已另存为新分支「救回来」');
-      expect(message).toContain('应用更新之后在原分支点「拉取」跟上云端');
-      expect(message).not.toContain('原分支已跟上云端');
+    const results = {
+      followed: '已另存为新分支「救回来」，原分支已跟上云端，原变更请求仍对应原分支。下一步：为新分支创建变更请求',
+      later:
+        '已另存为新分支「救回来」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求',
+      unsaid: '已另存为新分支「救回来」。下一步：为新分支创建变更请求'
+    };
+    for (const [outcome, message] of Object.entries(results)) {
+      controller.forkedFrom.mockReturnValue(outcome as keyof typeof results);
+      expect(await forked('branch-deleted')).toBe(message);
+      expect(await forked('branch-transferred')).toBe(message);
     }
-    expect(controller.fork).toHaveBeenCalledTimes(3);
+    expect(controller.forkedFrom).toHaveBeenCalledWith('task-1');
   });
 
   it('失去编辑权且当前分支还有未推送修改：需要处理现算一条权限变化条目（不拦命令），写明新角色与 ↑N；恢复编辑权或修改清零即消失；「放弃修改」交给控制器（ADMIN-US-233 AC#1、AC#3）', async () => {

@@ -284,7 +284,7 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
   offlineWarning.dataset['state'] = 'failed';
   const offlineWarnings = () => {
     if (!offlineFailed) return [];
-    offlineWarning.textContent = tx('离线页面缓存失败：离线时可能打不开没访问过的页面，在线使用不受影响');
+    offlineWarning.textContent = tx('离线页面缓存失败：离线时可能打不开页面，在线使用不受影响');
     return [offlineWarning];
   };
   /** 当前地址与它对应的分区（ADMIN-US-237：空间与分区来自地址）。 */
