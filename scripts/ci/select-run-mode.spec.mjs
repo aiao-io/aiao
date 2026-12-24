@@ -106,6 +106,8 @@ test('只有可验证的成功祖先才能收窄 main，基线与 HEAD 之间的
     'all'
   );
   assert.equal(admin('packages/rx-i18n/src/locales/en.json'), 'all');
+  // 官网的译文不是管理端界面文案，Admin 的全栈用例也不依赖 website
+  assert.equal(admin('website/i18n/en/docusaurus-plugin-content-docs/current/adapters/supabase.md'), 'no-en');
   assert.equal(admin('packages/rx-model/src/index.ts'), 'all');
   assert.equal(admin('packages/rx-admin-react/src/index.ts'), 'all');
   assert.equal(admin('packages/rx/src/other.ts', { REQUESTED_MODE: 'run-many' }), 'all');
