@@ -9,7 +9,7 @@
  * 这里拿现在的建表语句按旧名重放，让 PostgreSQL 自己给主键、序列、非空约束、截短的索引起旧名——与 0.0.28
  * 当年建库时同一个来源；再把数据逐表拷过去、序列读数带过去、现名对象整个删掉。
  */
-import { getEntityMetadata, WorktreeTableSet, type EntityType } from '@aiao/rx';
+import { getEntityMetadata, WorktreeTableSet, type AiaoRxIdentity, type EntityType } from '@aiao/rx';
 import type { AiaoRxAdapterPGlite } from '../AiaoRxAdapterPGlite.js';
 import type { PGliteQueryable } from '../backup/pglite-backup-compat.js';
 import { create_tables_statements } from '../table/create_tables_sql.js';
@@ -71,8 +71,34 @@ const TABLES_ADDED_AFTER_7 = [
 
 const legacyTableOf = (table: string): string => table.replace(/^rx_/, 'rxdb_');
 
+/** 旧库夹具认得的两个身份：库的主人与另一个人。 */
+export const LEGACY_FIXTURE_OWNER: AiaoRxIdentity = { scope: 'https://legacy-upgrade.example', subject: 'anon' };
+export const LEGACY_FIXTURE_STRANGER: AiaoRxIdentity = { scope: LEGACY_FIXTURE_OWNER.scope, subject: 'someone-else' };
+
+/**
+ * {@link LEGACY_FIXTURE_OWNER} 的两种身份摘要，写死的真实值：`legacy` 由 npm 上的 0.0.29 算出，`current` 是 0.0.30 起落盘的值。
+ *
+ * @remarks
+ * 不用现在的代码算：摘要的算法变了，用同一份代码造出来的旧库与被测代码一起变，用例照样绿。
+ */
+export const OWNER_DIGESTS = {
+  legacy: '8f011970b3fc75941735bb22c8a2b0ecb1e953e91cd0810ccadb6d146ce9656a',
+  current: 'bd034c8e668364aa96cbbc24c36cc9e7ce9b77af0ac802725046fcd97d03b148'
+} as const;
+
+/** 现行摘要 → 0.0.29 的摘要；不是 {@link LEGACY_FIXTURE_OWNER} 的就抛错，夹具不猜。 */
+const toLegacyDigest = (digest: string): string => {
+  if (digest !== OWNER_DIGESTS.current) throw new Error(`旧库夹具没有登记身份摘要 ${digest} 在 0.0.29 的值`);
+  return OWNER_DIGESTS.legacy;
+};
+
+const IDENTITY_ROW_PREFIX = '__rx_identity__:';
+
 /** 现名迁移表行名 → 旧行名（造夹具用的反向规则）。 */
 const toLegacyMigrationName = (name: string, version: LegacySystemSchemaVersion): string => {
+  if (name.startsWith(IDENTITY_ROW_PREFIX)) {
+    return `__rxdb_identity__:${toLegacyDigest(name.slice(IDENTITY_ROW_PREFIX.length))}`;
+  }
   if (name.startsWith('__rx_system_schema__:')) return `__rxdb_system_schema__:${version}`;
   if (!name.startsWith('__rx_')) return name;
   return `__rxdb_${name.slice('__rx_'.length)}`.replace(/:@aiao\/rx-/, ':@aiao/rxdb-');
@@ -147,6 +173,19 @@ const rewriteMigrationRowsToLegacy = async (pg: PGliteQueryable, version: Legacy
   }
 };
 
+/** 同步插件的身份绑定行：指纹换成 0.0.29 的值。 */
+const rewriteSyncIdentityToLegacy = async (pg: PGliteQueryable): Promise<void> => {
+  const rows = await pg.query<{ id: string; identityFingerprint: string }>(
+    `SELECT "id", "identityFingerprint" FROM "rxdb"."rxdb_sync_identity_binding"`
+  );
+  for (const { id, identityFingerprint } of rows.rows) {
+    await pg.query(`UPDATE "rxdb"."rxdb_sync_identity_binding" SET "identityFingerprint" = $1 WHERE "id" = $2`, [
+      toLegacyDigest(identityFingerprint),
+      id
+    ]);
+  }
+};
+
 const downgradeKeyring = async (pg: PGliteQueryable): Promise<void> => {
   const exists = await pg.query<{ present: boolean }>(`SELECT to_regclass('rx_db_keyring') IS NOT NULL AS present`);
   if (!exists.rows[0]?.present) return;
@@ -195,6 +234,7 @@ const runDowngrade = async (
     );
   }
   await rewriteMigrationRowsToLegacy(db, version);
+  if (tables.includes('rx_sync_identity_binding')) await rewriteSyncIdentityToLegacy(db);
   await downgradeKeyring(db);
   await stripObjectsAddedAfter(db, version);
 };

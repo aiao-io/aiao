@@ -88,6 +88,18 @@ describe('assertAiaoRxRestoreIdentity（US-040）', () => {
     expect(isAiaoRxBackupError(error) && error.details.field).toBe('identity');
   });
 
+  it('库绑定的是 0.0.29 写的旧摘要：原主人放行，别人照样拒绝', () => {
+    // npm 上 0.0.29 对 alice 算出的摘要，写死的真实值；行名前缀由适配器读归档时换成现名
+    const legacyBoundToAlice = [
+      identityClaimName(),
+      '__rx_identity__:32165e471f79fb9ddfd1345f28b5999f4235095c8907b12eabab0278f0e5fbfc'
+    ];
+    expect(() => assertAiaoRxRestoreIdentity(target(alice), legacyBoundToAlice)).not.toThrow();
+    const error = failure(() => assertAiaoRxRestoreIdentity(target(bob), legacyBoundToAlice));
+    expect(isAiaoRxBackupError(error) && error.code).toBe('incompatible_archive');
+    expect(isAiaoRxBackupError(error) && error.details.field).toBe('identity');
+  });
+
   it('库里的首次绑定没有完成（只有竞争行、没有水位行）时报 corrupt_archive', () => {
     const error = failure(() => assertAiaoRxRestoreIdentity(target(bob), [identityClaimName()]));
     expect(isAiaoRxBackupError(error) && error.code).toBe('corrupt_archive');

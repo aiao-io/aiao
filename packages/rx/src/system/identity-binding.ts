@@ -71,6 +71,23 @@ export const RX_IDENTITY_CLAIM_NAME = '__rx_identity_claim__' as const;
 const IDENTITY_KEY_VERSION = 1;
 
 /**
+ * 身份键的摘要域
+ *
+ * @remarks
+ * 参与取摘要，摘要又落进库里的绑定行与库名：**改一个字符，既有库的主人就会被判成别的身份**。
+ * 登记在 `requirements/persisted-identifiers.json`，值由 `identity-binding.spec.ts` 的常量钉死。
+ */
+const IDENTITY_KEY_DOMAIN = 'rx-identity';
+
+/**
+ * npm 上 0.0.29 用的摘要域，编码版本同样是 1
+ *
+ * @remarks
+ * 只用来认已经落盘的旧绑定行与旧库名，新写入一律用 {@link IDENTITY_KEY_DOMAIN}。
+ */
+const LEGACY_IDENTITY_KEY_DOMAIN = 'rxdb-identity';
+
+/**
  * 库名里取身份键的前多少位十六进制：64 位
  *
  * @remarks
@@ -117,9 +134,36 @@ export function assertAiaoRxIdentity(identity: AiaoRxIdentity): void {
  * @internal
  */
 export function getAiaoRxIdentityKey(identity: AiaoRxIdentity): string {
-  const encoded = JSON.stringify(['rx-identity', IDENTITY_KEY_VERSION, identity.scope, identity.subject]);
-  return sha256Hex(new TextEncoder().encode(encoded));
+  return digestIdentity(IDENTITY_KEY_DOMAIN, identity);
 }
+
+const digestIdentity = (domain: string, identity: AiaoRxIdentity): string =>
+  sha256Hex(new TextEncoder().encode(JSON.stringify([domain, IDENTITY_KEY_VERSION, identity.scope, identity.subject])));
+
+/**
+ * 同一个身份在库里可能出现的两种键
+ *
+ * @internal
+ */
+export interface AiaoRxIdentityKeys {
+  /** 现行键：新写入一律用它，报错里的 `clientKey` 也是它 */
+  readonly current: string;
+  /** 0.0.29 写下的键：只用来认已经落盘的绑定行 */
+  readonly legacy: string;
+}
+
+/**
+ * 算一个身份的现行键与 0.0.29 的旧键
+ *
+ * @param identity - 应用声明的身份
+ * @returns 两个 64 位小写十六进制
+ *
+ * @internal
+ */
+export const getAiaoRxIdentityKeys = (identity: AiaoRxIdentity): AiaoRxIdentityKeys => ({
+  current: getAiaoRxIdentityKey(identity),
+  legacy: digestIdentity(LEGACY_IDENTITY_KEY_DOMAIN, identity)
+});
 
 /**
  * 按身份算本地库名
@@ -151,14 +195,55 @@ export function getAiaoRxIdentityDatabaseName(
   identity: AiaoRxIdentity,
   options?: { readonly maxBytes?: number }
 ): string {
+  return identityDatabaseName(IDENTITY_KEY_DOMAIN, baseName, identity, options?.maxBytes);
+}
+
+/**
+ * 按身份算 0.0.29 用的本地库名，用来找到那个版本建的库
+ *
+ * @param baseName - 应用自己的库名，必须与建那个库时用的相同
+ * @param identity - 应用声明的身份
+ * @param options - 同 {@link getAiaoRxIdentityDatabaseName}
+ * @returns `<baseName>-<旧身份键前 16 位>`；同一个身份的旧库名与 {@link getAiaoRxIdentityDatabaseName} 的结果不同
+ * @throws {@link AiaoRxError} 与 {@link getAiaoRxIdentityDatabaseName} 相同
+ *
+ * @remarks
+ * 0.0.29 取摘要的方式与现在不同，同一个身份算出另一个库名。只在升级时用：用这个名字建实例，
+ * 拿适配器的 `inspectStorage()` 看本机有没有那个库，有就继续用这个名字打开它；新库一律用
+ * {@link getAiaoRxIdentityDatabaseName}。本函数只算名字，不探测、不搬动任何库。
+ *
+ * @example
+ * ```ts
+ * const legacyName = getLegacyAiaoRxIdentityDatabaseName('todo', identity);
+ * // 只探测、不连接：createDatabase 是应用自己建实例并登记适配器的函数
+ * const adapter = (await createDatabase(legacyName, identity).getAdapter('wa-sqlite')) as LocalAiaoRxAdapter;
+ * if (!adapter.inspectStorage) throw new Error('这个后端判断不了本机有没有旧库');
+ * const hasLegacy = (await adapter.inspectStorage()) !== 'missing';
+ * const dbName = hasLegacy ? legacyName : getAiaoRxIdentityDatabaseName('todo', identity);
+ * ```
+ */
+export function getLegacyAiaoRxIdentityDatabaseName(
+  baseName: string,
+  identity: AiaoRxIdentity,
+  options?: { readonly maxBytes?: number }
+): string {
+  return identityDatabaseName(LEGACY_IDENTITY_KEY_DOMAIN, baseName, identity, options?.maxBytes);
+}
+
+const identityDatabaseName = (
+  domain: string,
+  baseName: string,
+  identity: AiaoRxIdentity,
+  maxBytes: number | undefined
+): string => {
   if (typeof baseName !== 'string' || baseName.length === 0) {
-    throw new AiaoRxError('getAiaoRxIdentityDatabaseName requires a non-empty base name.');
+    throw new AiaoRxError('An identity database name requires a non-empty base name.');
   }
   assertAiaoRxIdentity(identity);
-  const name = `${baseName}-${getAiaoRxIdentityKey(identity).slice(0, DATABASE_NAME_KEY_LENGTH)}`;
-  if (options?.maxBytes !== undefined) assertDatabaseNameFits(baseName, name, options.maxBytes);
+  const name = `${baseName}-${digestIdentity(domain, identity).slice(0, DATABASE_NAME_KEY_LENGTH)}`;
+  if (maxBytes !== undefined) assertDatabaseNameFits(baseName, name, maxBytes);
   return name;
-}
+};
 
 /** 后端看到的库名（`<库名>@0_1`）超出上限时报错，写明上限、实际长度与基础名最多还能多长。 */
 function assertDatabaseNameFits(baseName: string, name: string, maxBytes: number): void {
@@ -248,8 +333,9 @@ export const identityClaimName = (): string => RX_IDENTITY_CLAIM_NAME;
  * 核对库里的身份绑定
  *
  * @param migrationNames - `rx_migration` 全表的 `name` 列，顺序无关
- * @param clientKey - 本客户端声明的身份键；没有声明身份时为 `undefined`
- * @returns 库里已经绑定了本身份时为 `true`；没有声明身份、或库还没绑定时为 `false`（调用方据此决定要不要绑定）
+ * @param clientKeys - 本客户端声明的身份的两种键；没有声明身份时为 `undefined`
+ * @returns 库里只有本身份的现行键时为 `true`；没有声明身份、库还没绑定、或本身份的 0.0.29 旧键还在时为 `false`
+ *   （调用方据此在一个事务里写下绑定，或把旧键收敛成现行键）
  * @throws {@link AiaoRxIdentityMismatchError} 库里有别的身份的绑定
  *
  * @remarks
@@ -258,17 +344,21 @@ export const identityClaimName = (): string => RX_IDENTITY_CLAIM_NAME;
  *
  * @internal
  */
-export function assertIdentityBinding(migrationNames: readonly string[], clientKey: string | undefined): boolean {
-  if (clientKey === undefined) return false;
+export function assertIdentityBinding(
+  migrationNames: readonly string[],
+  clientKeys: AiaoRxIdentityKeys | undefined
+): boolean {
+  if (clientKeys === undefined) return false;
+  const { current, legacy } = clientKeys;
   const bound = migrationNames
     .filter(name => name.startsWith(RX_IDENTITY_WATERMARK_PREFIX))
     .map(name => name.slice(RX_IDENTITY_WATERMARK_PREFIX.length));
-  const foreign = bound.filter(key => key !== clientKey);
-  if (foreign.length > 0) throw new AiaoRxIdentityMismatchError('database', clientKey, foreign);
+  const foreign = bound.filter(key => key !== current && key !== legacy);
+  if (foreign.length > 0) throw new AiaoRxIdentityMismatchError('database', current, foreign);
   if (migrationNames.includes(RX_IDENTITY_CLAIM_NAME) && bound.length === 0) {
     throw new AiaoRxError('The local database identity claim is incomplete; refusing to bind an unknown identity.');
   }
-  return bound.length > 0;
+  return bound.includes(current) && !bound.includes(legacy);
 }
 
 /** 能报告「当前调用者是谁」的远端：对应 `AiaoRxAdapterRemoteBase.callerIdentity()` */

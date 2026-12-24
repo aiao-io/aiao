@@ -7,6 +7,7 @@ import {
   canonicalize,
   filterFingerprint,
   identityFingerprint,
+  legacyIdentityFingerprint,
   scopedDatabaseName,
   scopedIdentityKind,
   type ScopedSyncIdentity
@@ -17,11 +18,28 @@ const SCOPE = 'https://project-a.supabase.co';
 const anon = (): ScopedSyncIdentity => ({ scope: SCOPE, subject: 'anon' });
 const user = (subject: string, scope = SCOPE): ScopedSyncIdentity => ({ scope, subject });
 
-const makeBinding = (identity: ScopedSyncIdentity) =>
+/**
+ * npm 上 0.0.29 的 `identityFingerprint()` 对这三个身份的返回值，写死的真实值：
+ * 它们已经写在用户库的绑定行里，**对不上时改代码，不改常量**
+ */
+const LEGACY_FINGERPRINTS = {
+  anon: '6791e2aaa131a05097df6b017573bb771f0a73dd06561ad28a3e4d376725b57d',
+  'user-a': 'c5a961748ab68f529351747963fadfd3bd4230b0c0a6389dd4e54fbb62f27802',
+  'user-b': '9ca6d5caf86aa55d4cb1fcf8135469da709e18e996654e8d5b75dff9e3eb9de8'
+} as const;
+
+/** 0.0.30 起写进绑定行的指纹，写死的真实值，理由同上 */
+const CURRENT_FINGERPRINTS = {
+  anon: '56bb131dee78b7e096bd7fc98e9d444e93078fc4e63fb0f47646e7c49c912405',
+  'user-a': '81bb97eaf70d91eb11a14daf5264d0db7bf8b5cc7418be6247ab19bdbbed7acd',
+  'user-b': '49b814890dac7c533fd5888cb96416dcb734449e2c7be1bf9b1607033f510e92'
+} as const;
+
+const makeBinding = (identity: ScopedSyncIdentity, fingerprint = identityFingerprint(identity)) =>
   Object.assign(Object.create(AiaoRxSyncIdentityBinding.prototype) as AiaoRxSyncIdentityBinding, {
     id: 'singleton',
     identityKind: scopedIdentityKind(identity),
-    identityFingerprint: identityFingerprint(identity),
+    identityFingerprint: fingerprint,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z')
   });
@@ -33,7 +51,10 @@ const createIdentityHarness = (identity: ScopedSyncIdentity, existing?: AiaoRxSy
     create: vi.fn(async (row: AiaoRxSyncIdentityBinding) => {
       rows.push(row);
       return row;
-    })
+    }),
+    update: vi.fn(async (row: AiaoRxSyncIdentityBinding, patch: Partial<AiaoRxSyncIdentityBinding>) =>
+      Object.assign(row, patch)
+    )
   };
   const remoteAdapter = {
     syncIdentity: vi.fn(async () => identity)
@@ -140,6 +161,11 @@ describe('scoped sync identity helpers', () => {
     expect(anonFingerprint).toBe(identityFingerprint(anon()));
     expect(new Set([anonFingerprint, userA, userB]).size).toBe(3);
     expect(userA).not.toContain('user-a');
+  });
+
+  it.each(['anon', 'user-a', 'user-b'] as const)('%s 的现行指纹与 0.0.29 的旧指纹都是写死的值', subject => {
+    expect(identityFingerprint(user(subject))).toBe(CURRENT_FINGERPRINTS[subject]);
+    expect(legacyIdentityFingerprint(user(subject))).toBe(LEGACY_FINGERPRINTS[subject]);
   });
 
   it('按身份隔离数据库名并拒绝空基础名', () => {
@@ -319,6 +345,76 @@ describe('bindScopedIdentity', () => {
 
     expect(error).toBeInstanceOf(IdentityMismatchError);
     expect(harness.reportError).toHaveBeenCalledWith(error);
+    expect(harness.repository.create).not.toHaveBeenCalled();
+  });
+});
+
+// 0.0.29 算指纹用的域字符串与现在不同：同一个会话在旧库里是另一个指纹
+describe('bindScopedIdentity：0.0.29 写下的绑定行', () => {
+  it('同一个会话身份：认作本人，在一个事务里先收敛核心水位、再把绑定行改写成现行指纹', async () => {
+    const harness = createIdentityHarness(user('user-a'), makeBinding(user('user-a'), LEGACY_FINGERPRINTS['user-a']));
+
+    await expect(bindScopedIdentity(harness.sm)).resolves.toBeUndefined();
+
+    expect(harness.rows).toHaveLength(1);
+    expect(harness.rows[0]).toMatchObject({
+      id: 'singleton',
+      identityKind: 'user',
+      identityFingerprint: CURRENT_FINGERPRINTS['user-a'],
+      createdAt: new Date('2026-01-01T00:00:00.000Z')
+    });
+    expect(harness.transaction).toHaveBeenCalledTimes(1);
+    expect(harness.bindIdentity).toHaveBeenCalledExactlyOnceWith(harness.executors[0], user('user-a'));
+    expect(harness.bindIdentity.mock.invocationCallOrder[0]).toBeLessThan(
+      harness.repository.update.mock.invocationCallOrder[0]
+    );
+    expect(harness.repository.create).not.toHaveBeenCalled();
+    expect(harness.reportError).not.toHaveBeenCalled();
+
+    // 改写之后与现行库一样：只核对、不再开事务
+    await expect(bindScopedIdentity(harness.sm)).resolves.toBeUndefined();
+    expect(harness.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('另一个会话身份：拒绝并写入同步错误，绑定行不动', async () => {
+    const harness = createIdentityHarness(user('user-b'), makeBinding(user('user-a'), LEGACY_FINGERPRINTS['user-a']));
+
+    const error = await bindScopedIdentity(harness.sm).catch((rejection: unknown) => rejection);
+
+    expect(error).toBeInstanceOf(IdentityMismatchError);
+    expect(error).toMatchObject({
+      boundFingerprint: LEGACY_FINGERPRINTS['user-a'],
+      currentFingerprint: CURRENT_FINGERPRINTS['user-b']
+    });
+    expect(harness.reportError).toHaveBeenCalledWith(error);
+    expect(harness.transaction).not.toHaveBeenCalled();
+    expect(harness.rows[0]?.identityFingerprint).toBe(LEGACY_FINGERPRINTS['user-a']);
+  });
+
+  it('核心水位属于别的身份：拒绝并写入同步错误，绑定行不改写', async () => {
+    const harness = createIdentityHarness(user('user-a'), makeBinding(user('user-a'), LEGACY_FINGERPRINTS['user-a']));
+    const mismatch = new AiaoRxIdentityMismatchError('database', CURRENT_FINGERPRINTS['user-a'], [
+      CURRENT_FINGERPRINTS['user-b']
+    ]);
+    harness.bindIdentity.mockRejectedValueOnce(mismatch);
+
+    await expect(bindScopedIdentity(harness.sm)).rejects.toBe(mismatch);
+
+    expect(harness.reportError).toHaveBeenCalledWith(mismatch);
+    expect(harness.repository.update).not.toHaveBeenCalled();
+  });
+
+  it('另一个标签页抢先改写完：事务里重读到现行指纹，不再写', async () => {
+    const harness = createIdentityHarness(user('user-a'));
+    harness.repository.find
+      .mockResolvedValueOnce([makeBinding(user('user-a'), LEGACY_FINGERPRINTS['user-a'])])
+      .mockResolvedValueOnce([makeBinding(user('user-a'), CURRENT_FINGERPRINTS['user-a'])]);
+
+    await expect(bindScopedIdentity(harness.sm)).resolves.toBeUndefined();
+
+    expect(harness.transaction).toHaveBeenCalledTimes(1);
+    expect(harness.bindIdentity).not.toHaveBeenCalled();
+    expect(harness.repository.update).not.toHaveBeenCalled();
     expect(harness.repository.create).not.toHaveBeenCalled();
   });
 });

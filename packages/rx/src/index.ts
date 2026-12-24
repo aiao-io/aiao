@@ -282,6 +282,7 @@ export {
   AiaoRxIdentityMismatchError,
   RX_ANONYMOUS_SUBJECT,
   getAiaoRxIdentityDatabaseName,
+  getLegacyAiaoRxIdentityDatabaseName,
   type AiaoRxIdentity
 } from './system/identity-binding.js';
 // US-042 从此设备移除此账户数据：按身份移除本机的全部库，先让各上下文放开连接、核对待推送内容
