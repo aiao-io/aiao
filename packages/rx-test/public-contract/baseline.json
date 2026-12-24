@@ -136,5 +136,12 @@
     "TreeFile": "function",
     "TreeMenu": "function",
     "runTreeSiblingUniqueSuite": "function"
+  },
+  "./unique-violation": {
+    "UniqueViolationSlot": "function",
+    "UniqueViolationItem": "function",
+    "UniqueViolationAdvanced": "function",
+    "uniqueViolationFixtures": "array",
+    "runUniqueViolationSuite": "function"
   }
 }

@@ -66,6 +66,7 @@ export default defineConfig(() => {
         '@aiao/rx-test/system': path.resolve(workspaceRoot, 'packages/rx-test/system/index.ts'),
         '@aiao/rx-test/transaction': path.resolve(workspaceRoot, 'packages/rx-test/src/transaction/index.ts'),
         '@aiao/rx-test/tree-unique': path.resolve(workspaceRoot, 'packages/rx-test/src/tree-unique/index.ts'),
+        '@aiao/rx-test/unique-violation': path.resolve(workspaceRoot, 'packages/rx-test/src/unique-violation/index.ts'),
         // 兜底项必须排在所有子路径之后：alias 是前缀匹配，放前面会把
         // `@aiao/rx-test/transaction` 改写成 `.../src/index.ts/transaction`
         '@aiao/rx-test': path.resolve(workspaceRoot, 'packages/rx-test/src/index.ts')
@@ -79,6 +80,7 @@ export default defineConfig(() => {
         '@aiao/rx-test/check-constraint',
         '@aiao/rx-test/entities',
         '@aiao/rx-test/shop',
+        '@aiao/rx-test/unique-violation',
         '@aiao/rx',
         '@aiao/utils',
         '@electric-sql/pglite',

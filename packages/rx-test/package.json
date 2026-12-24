@@ -66,6 +66,11 @@
       "import": "./dist/check-constraint/index.js",
       "default": "./dist/check-constraint/index.js"
     },
+    "./unique-violation": {
+      "types": "./dist/unique-violation/index.d.ts",
+      "import": "./dist/unique-violation/index.js",
+      "default": "./dist/unique-violation/index.js"
+    },
     "./transaction": {
       "types": "./dist/transaction/index.d.ts",
       "import": "./dist/transaction/index.js",
