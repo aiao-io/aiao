@@ -82,7 +82,9 @@ describe('wrangler.jsonc', () => {
   });
 
   it('names the Worker and bucket that are live: only a planned rename may change them', () => {
-    expect(releaseBlockers({ config: CONFIG, latest: LIVE, git: { clean: true, onMain: true } })).toEqual([]);
+    expect(
+      releaseBlockers({ config: CONFIG, latest: LIVE, git: { clean: true, onMain: true }, newWorker: undefined })
+    ).toEqual([]);
   });
 
   it('is rejected when a class is added to a migration that is already live', () => {
