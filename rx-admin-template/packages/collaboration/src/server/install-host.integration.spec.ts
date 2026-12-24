@@ -518,6 +518,43 @@ describe('安装、核对与重装', () => {
   });
 });
 
+describe('装回上一版', () => {
+  it('照 deploy/migrations.json 的回滚说明先授回审计表序列的权限：上一版的安装集核对不再报它；再升回来时重新收回', async () => {
+    const file = new URL('../../../../deploy/migrations.json', import.meta.url);
+    const { migrations } = JSON.parse(await readFile(file, 'utf8')) as {
+      migrations: { name: string; rollback: string }[];
+    };
+    const note = migrations.find(({ name }) => name === '202611170002_workspace_tables.sql')?.rollback ?? '';
+    const [grant = ''] = note.match(/GRANT [^`]+(?=`)/) ?? [];
+    expect(grant).toContain('ON SEQUENCE public.admin_audit_seq_seq');
+    // 上一版的基线在这个序列上记着 Supabase 默认给两个角色的权限
+    const current = await readInstallBaseline(undefined, 'host');
+    const key = 'admin_audit_seq_seq';
+    const privileges = { anon: ['USAGE', 'SELECT', 'UPDATE'], authenticated: ['USAGE', 'SELECT', 'UPDATE'] };
+    const previous: InstallBaseline = {
+      ...current,
+      relations: { ...current.relations, [key]: { ...current.relations[key], privileges } }
+    };
+    const client = await host.connect();
+    try {
+      await client.query('BEGIN');
+      expect((await verifyInstallSet(client, { mode: 'host', baseline: previous })).sort()).toEqual([
+        `anon lost USAGE, SELECT, UPDATE on ${key}`,
+        `authenticated lost USAGE, SELECT, UPDATE on ${key}`
+      ]);
+      await client.query(grant);
+      expect(await verifyInstallSet(client, { mode: 'host', baseline: previous })).toEqual([]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    await host.query(grant);
+    expect(await verifyInstallSet(host, { mode: 'host' })).not.toEqual([]);
+    await install();
+    expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
+  });
+});
+
 describe('在宿主的库上用起来', () => {
   it('初始化工作台；把已有账号直接加为成员：写审计、不经邀请，重复执行什么都不做，换角色与未确认的账号都拒绝', async () => {
     await new CollaborationRepository(host).initialize({

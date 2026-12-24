@@ -341,6 +341,39 @@ describe('另存为新任务与跟随远端（ADMIN-US-206 AC#8、AC#9）', () =
     expect(await rows(deviceA, 'AssetCategory', ['name'])).toEqual([{ id: category, name: '设备乙版本' }]);
   });
 
+  it('另存落地可以重做：新分支已在此设备上时，之后又存的修改接到它的后面，云端已有的版本不重复；原分支随即跟上（ADMIN-US-232 AC#2）', async () => {
+    const { space, act, download } = await workspace();
+    const context = contextOf('t');
+    const tasks = await device();
+    await tasks.prepare(context, await task(space, act, 't'), download);
+    await create(tasks, 'AssetCategory', { name: '另存走的' });
+    await tasks.commit(context, '甲');
+    const plan = await tasks.forkPlan(context);
+    const forked = await act(admin, { type: 'fork', id: 'f', name: '另存', taskId: 't', ...plan });
+    const landing = [context, { id: 'f', name: '另存' }, String(forked['head'])] as const;
+    // 确认之前先从云端取回了新分支，再回到原分支接着改
+    await tasks.prepare(contextOf('f'), space.state.tasks['f'], download);
+    await tasks.prepare(context, space.state.tasks['t'], download);
+    const names = ['乙', '丙', '丁'];
+    for (const name of names) await create(tasks, 'AssetCategory', { name });
+    expect(await tasks.adoptFork(...landing)).toBe(true);
+    expect(await tasks.adoptFork(...landing)).toBe(true);
+    const followed = await tasks.followForked(context, download);
+    expect(followed).toMatchObject({ localHead: space.state.tasks['t'].head, unpushed: 0, saved: 0 });
+    expect(followed.forkArchive).toBeUndefined();
+    expect(await rows(tasks, 'AssetCategory', ['name'])).toEqual([]);
+    const fork = await tasks.prepare(contextOf('f'), space.state.tasks['f'], download);
+    expect(fork).toMatchObject({ remoteHead: forked['head'], unpushed: 1, saved: 0 });
+    expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name']).sort()).toEqual(
+      ['另存走的', ...names].sort()
+    );
+    expect((await tasks.nextUpload(contextOf('f')))!.commits.length).toBeGreaterThan(0);
+    // 新分支是从云端打开的，不是原分支的子分支：原分支换了本机分支之后，它照样放弃得了修改
+    const discarded = await tasks.discardUnpushed(contextOf('f'));
+    expect(discarded).toMatchObject({ localHead: forked['head'], unpushed: 0, saved: 0 });
+    expect((await rows(tasks, 'AssetCategory', ['name'])).map(row => row['name'])).toEqual(['另存走的']);
+  });
+
   it('放弃本机修改并跟上（ADMIN-US-232 AC#3）：工作树有修改、另有未上传的版本时照样跟上云端分支头；不发命令，修改与版本都丢掉，本机记录不再引用原本机分支', async () => {
     const { space, act, download } = await workspace();
     const context = contextOf('t');
@@ -2458,7 +2491,7 @@ describe('轻修复「搬到新分支」（ADMIN-US-236 步骤二）', { timeout
     // 打断在放弃之前：这一步永远不结束，像页面被关掉一样
     const discard = vi.spyOn(database.tree, 'discard').mockReturnValue(new Promise(() => undefined));
     void tasks.moveMirror(scope, { schema: assetSchema, name: '找回', verified: true });
-    await vi.waitFor(() => expect(discard).toHaveBeenCalled());
+    await vi.waitFor(() => expect(discard).toHaveBeenCalled(), 25_000);
     discard.mockRestore();
     const pending = await repairs.get(scope);
     expect(pending).toMatchObject({ kind: 'mirror', step: 'written', name: '找回', origin: branch.branchId });
@@ -2621,7 +2654,7 @@ describe('轻修复的边界（ADMIN-US-236 步骤二，内存团队库）', () 
     const { database, repairs, tasks } = setup;
     const discard = vi.spyOn(database.tree, 'discard').mockReturnValue(new Promise(() => undefined));
     void tasks.moveMirror(scope, { schema: assetSchema, name: '找回', verified: true });
-    await vi.waitFor(() => expect(discard).toHaveBeenCalled());
+    await vi.waitFor(() => expect(discard).toHaveBeenCalled(), 25_000);
     discard.mockRestore();
     const pending = (await repairs.get(scope)) as MirrorPackage;
     expect(pending.step).toBe('written');

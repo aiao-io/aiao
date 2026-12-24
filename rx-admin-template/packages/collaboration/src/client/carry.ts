@@ -353,15 +353,20 @@ export const carryPendingReason = '上次推送的结果尚未确认，先重试
 
 /**
  * 「把这些修改带到新分支」为什么不能选（ADMIN-US-273 AC#5）：已推送的分支上还有存成了却没确认上传的版本（待确认的上传，或云端
- * 已确认的头之后的本机版本）时是原因（中文原文）；可以选时为 null。仅在此设备的分支带走时不搬数据，不受它限制。
+ * 已确认的头之后的本机版本）时是原因（中文原文）；可以选时为 null。仅在此设备的分支带走时不搬数据，不受它限制。本机版本都已随另存出的
+ * 新分支到了云端（ADMIN-US-232 AC#2）时，这条分支上只剩工作树里的修改，可以带走。
  *
- * @param view - 当前分支：是否已登记、云端头之后的本机版本数与待确认的上传
+ * @param view - 当前分支：是否已登记、云端头之后的本机版本数、待确认的上传、本机头与另存带走的最后一个版本
  * @returns 原因；可以选时为 null
  */
 export function carryBlocker(view: {
   readonly registered: boolean;
   readonly unpushed: number;
   readonly uploads: readonly unknown[];
+  readonly localHead?: string;
+  readonly forkArchive?: { readonly head: string };
 }): string | null {
-  return view.registered && (view.unpushed > 0 || view.uploads.length > 0) ? carryPendingReason : null;
+  const forked = view.forkArchive !== undefined && view.forkArchive.head === view.localHead;
+  const unconfirmed = view.unpushed > 0 && !forked;
+  return view.registered && (unconfirmed || view.uploads.length > 0) ? carryPendingReason : null;
 }

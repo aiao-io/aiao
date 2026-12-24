@@ -79,7 +79,7 @@
       "reversible": false,
       "previousRelease": "不兼容：拆表之前的发布读写 workspaces.state。阶段 M、阶段 C 改写了这个文件（D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 M 之前装的库安装步骤以起点 pre-team-members 拒绝，阶段 C 之前装的库以起点 pre-team-storage 拒绝，跨过阶段 M 或阶段 C 回滚要从空库重建",
       "dataImpact": "拆出的表承载全部协作状态，撤销即丢失",
-      "rollback": "不回滚",
+      "rollback": "不回滚。装回还没有收回审计表序列权限的版本之前，先执行 `GRANT USAGE, SELECT, UPDATE ON SEQUENCE public.admin_audit_seq_seq TO anon, authenticated;`：那一版不会自己授回，它的安装集核对会报「lost USAGE, SELECT, UPDATE on admin_audit_seq_seq」并停下。再升回来时本迁移会重新收回",
       "forwardFix": "写新迁移修正；回执过期按批清理，不需要人工处理"
     },
     {
