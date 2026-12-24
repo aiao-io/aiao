@@ -100,6 +100,13 @@ describe('三端绑定的契约断言（ADMIN-US-227 AC#5）', () => {
     }
   });
 
+  it('装好之后等一次渲染再还原：替身够 ↑N 的重算用，不留下未处理的拒绝', async () => {
+    const workbench = installSpaceAccessFixture(['read']);
+    await new Promise(resolve => setTimeout(resolve));
+    expect(workbench.state.pushable).toBe(0);
+    resetSyncWorkbenches();
+  });
+
   it('六个授权快照夹具读到的角色依次为管理员、合并者、编辑者、审核者、只读成员、自定义', () => {
     expect(spaceAccessFixtures.map(fixture => fixture.role)).toEqual([
       'admin',

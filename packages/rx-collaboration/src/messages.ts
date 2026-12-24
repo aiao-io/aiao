@@ -372,6 +372,7 @@ export const collaborationEnglish: Record<string, string> = {
     'The push result is unconfirmed: {v0}. The changes are on this device; you can push again',
   '推送没有完成：这条分支在另一台设备上已有新版本。修改都在此设备，可以在分支信息里「另存为新分支…」':
     'The push did not finish: this branch has a newer version from another device. The changes are on this device; you can use “Save as new branch…” in the branch details',
+  '这些修改已互相抵消，没有要推送的内容': 'These changes cancel each other out; there is nothing to push',
   '上次没传完的修改已经在云端，这次没有再发送':
     'The changes from the last unfinished upload are already in the cloud; nothing was sent this time',
   '已推送 {v0} 项到分支「{v1}」，主干未变。{v2}': 'Pushed {v0} items to branch “{v1}”; main is unchanged. {v2}',
@@ -1331,6 +1332,8 @@ export const collaborationEnglish: Record<string, string> = {
     'The original “{v1}” of “{v0}” is not accepted by the cloud (at most {v2} characters), so changes to it cannot be pushed. Ask an admin to fix the original content in the cloud. Your changes are safe on this device',
   '「{v0}」的「{v1}」用了这批修改里另一条记录让出来的取值，之前存成的版本因此放不回待推送的清单：先把它改成别的取值再试，推送之后可以改回来；修改都在此设备':
     'The “{v1}” of “{v0}” reuses a value that another record in these changes gave up, so the earlier versions cannot be put back in the list to push. Change it to a different value and try again; you can change it back after pushing. Your changes are safe on this device',
+  '这批修改里有「{v0}」的「{v1}」与另一条记录重复，之前存成的版本因此放不回待推送的清单：先把其中一条改成别的取值再试；修改都在此设备':
+    'In these changes, the “{v1}” of a “{v0}” record repeats that of another record, so the earlier versions cannot be put back in the list to push. Change one of them to a different value and try again; your changes are safe on this device',
   '版本说明里有云端存不下的字符：重新填写之后再试；修改都在此设备':
     'The version message contains characters the cloud cannot store. Enter it again and retry. Your changes are safe on this device',
   '版本说明有 {v0} 个字符，最多 {v1} 个：改短之后再试；修改都在此设备':

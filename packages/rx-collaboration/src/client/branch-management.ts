@@ -135,6 +135,8 @@ export class BranchManagement implements BranchesSource {
   #overview = new Map<string, BranchOverview>();
   #overviewFor = '';
   #sweeping = false;
+  /** 正在做、中途不能清的事有几件（{@link BranchManagement.uninterrupted}） */
+  #uninterrupted = 0;
   /** 清理过（或试过）的分支：每条只试一次，失败不反复重试（{@link BranchManagement.sweep} 写明的两种除外） */
   readonly #swept = new Set<string>();
   /** 这一次会话读到的团队分支与读取时间（ADMIN-US-254 AC#3：离线前读到的行保留并标明读取时间，不落盘） */
@@ -411,12 +413,13 @@ export class BranchManagement implements BranchesSource {
   /**
    * 清掉已在别处删除、此设备没有未推送修改、也不是当前分支的本机副本（AC#17）：没有新增「需要处理」，分支菜单不再列出。同一时刻只清一轮。
    *
-   * 没有打开着的分支时不清：多半正在切换，先占了锁，用户的这次切换就被拒了；切完控制器还会通知。另一个标签页占着、或停在要清的分支上时
-   * 这一轮到此为止，下次变化再试；不通知变化，免得接着又来一轮。
+   * 没有打开着的分支时不清：多半正在切换，先占了锁，用户的这次切换就被拒了；切完控制器还会通知。连着切换几次的事（
+   * {@link BranchManagement.uninterrupted}）同样等它做完。另一个标签页占着、或停在要清的分支上时这一轮到此为止，下次变化再试；不通知变化，
+   * 免得接着又来一轮。
    */
   async sweep(): Promise<void> {
     const current = this.#controller.task?.context.taskId;
-    if (!current) return;
+    if (!current || this.#uninterrupted) return;
     const stale = this.deletedBranches().filter(
       ({ entry, unpushed }) =>
         !unpushed && !entry.uploads.length && entry.context.taskId !== current && !this.#swept.has(entry.context.taskId)
@@ -436,6 +439,23 @@ export class BranchManagement implements BranchesSource {
   }
 
   /**
+   * 做一件要连着切换几次分支的事：做完之前不清（{@link BranchManagement.sweep}）。切走一步就清，会抢先占锁、让下一步被拒，还会把等下要切
+   * 回来的那条清掉。做完（出错也一样）通知一次变化，补上这期间没清的。
+   *
+   * @param work - 要做的事
+   * @returns `work` 的结果
+   */
+  async uninterrupted<T>(work: () => Promise<T>): Promise<T> {
+    this.#uninterrupted++;
+    try {
+      return await work();
+    } finally {
+      this.#uninterrupted--;
+      this.#controller.changed();
+    }
+  }
+
+  /**
    * 「分支已在另一台设备删除」条目上的动作（AC#16）：另存为新分支（先停到这条分支上，再走现有的另存）；放弃修改（是当前分支时先放弃
    * 未推送的修改、回到主干，再清掉本机副本）。副本已由更新的应用打开过时两样都拒绝（ADMIN-US-292 AC#8）。
    *
@@ -443,7 +463,11 @@ export class BranchManagement implements BranchesSource {
    * @param action - `fork` 或 `discard`
    * @param name - 另存时的新分支名称
    */
-  async attend(branchId: string, action: string, name = ''): Promise<void> {
+  attend(branchId: string, action: string, name = ''): Promise<void> {
+    return this.uninterrupted(() => this.#attend(branchId, action, name));
+  }
+
+  async #attend(branchId: string, action: string, name: string): Promise<void> {
     const controller = this.#controller;
     const open = controller.task?.context.taskId === branchId;
     if (action === attentionActions.fork.id) {
@@ -459,13 +483,12 @@ export class BranchManagement implements BranchesSource {
       await controller.discardUnpushed();
       await controller.switchBranch(null);
     }
-    await controller.tasks.removeLocal(this.#context(branchId));
-    controller.changed();
+    await this.#removeCopy(branchId);
   }
 
   /**
-   * 删除之后清掉本机副本。失效通知触发的 {@link BranchManagement.sweep} 或另一个标签页可能先清了，或正在清：占着时等那一段结束再看，
-   * 已不在就不用再删，不把已经成功的删除报成失败。
+   * 删除分支、放弃它的修改之后清掉本机副本。失效通知触发的 {@link BranchManagement.sweep} 或另一个标签页可能先清了，或正在清：占着时等那一段
+   * 结束再看，已不在就不用再删，不把已经做成的报成失败。
    */
   async #removeCopy(branchId: string): Promise<void> {
     const { tasks } = this.#controller;
@@ -506,7 +529,9 @@ export class BranchManagement implements BranchesSource {
   async #clear(context: Context): Promise<boolean> {
     this.#swept.add(context.taskId);
     try {
-      await this.#controller.tasks.removeLocal(context, { unattended: true });
+      const removed = await this.#controller.tasks.removeLocal(context, { unattended: true });
+      // 发现还有修改、留下了：条数已记成正数，不会马上又来；修改另存走之后再清一次
+      if (!removed) this.#swept.delete(context.taskId);
       return true;
     } catch (error) {
       if (!(error instanceof CollaborationError) || !['running', 'state'].includes(error.code)) throw error;
