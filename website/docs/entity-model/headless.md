@@ -23,13 +23,14 @@ stop();
 form.dispose();
 ```
 
-`snapshot` 提供 `fieldStates`、`fields`、`data`、`initialData`、`errors`、`valid`、`dirty`、`mode` 和 `readonly`。快照中的结构化表单值与内部状态隔离。`fieldStates` 按字段顺序给出渲染所需的状态，默认表单读的是同一份：
+`snapshot` 提供 `fieldStates`、`fields`、`data`、`initialData`、`errors`、`visibleErrors`、`valid`、`dirty`、`mode` 和 `readonly`。快照中的结构化表单值与内部状态隔离。`fieldStates` 按字段顺序给出渲染所需的状态，默认表单读的是同一份：
 
 | 属性           | 含义                                                                                               |
 | -------------- | -------------------------------------------------------------------------------------------------- |
 | `config`       | 字段配置：类型、`format`、`options`、`enumValues`、占位与帮助文本等                                |
 | `value`        | 当前值                                                                                             |
-| `error`        | 该字段的错误：必填等约束，以及尚未修正的解析失败                                                   |
+| `rawInput`     | 还没通过解析的原始输入，没有时没有这个属性；控件应回显它而不是 `value`                             |
+| `error`        | 该字段的错误：必填等约束，以及尚未修正的解析失败；打开表单时就有值，要显示的读 `visibleErrors`     |
 | `readonly`     | `view` 模式或字段只读；此时 `setField` 不改数据、不发布事件，变更集也不含该字段                    |
 | `hidden`       | 默认表单不渲染、也不校验的字段；值仍随数据提交                                                     |
 | `displayValue` | 只读展示文本：关系字段按候选回显显示名，枚举与多选按 `options` 回显标签，其余按 `format` 格式化    |
@@ -37,7 +38,25 @@ form.dispose();
 
 关系候选在创建控制器、`setFields` 与 `setRelatedEntityProvider` 时读取 provider。传入同一个 provider 也会重读，候选有变化才发布 `relatedItemsChanged`；草稿、输入与解析失败都保留，自己保存输入文本的控件不要据此清空输入，进行中的详情保存也不会因此失效。Angular / Vue 绑定在 effect / `watchEffect` 里重读，provider 读取的 signal / ref（如关联列表）变化时候选与关系显示名自动刷新；React 绑定按 provider 引用同步，候选数据变化时传入新的 provider。
 
-`setField` 先严格解析，失败时保留最近合法值并暴露字段错误；该错误保留到同字段输入合法值、`cancel()` 或宿主重置，期间 `validate()` 与 `submit()` 都拒绝。失败时返回的 `result` 和同时发布的 `validationErrors` 事件只含本次输入的解析错误（与默认表单的 `validationErrors` 输出一致），表单的全量错误读 `snapshot.errors`；`validate()` 发布的 `validationChanged` 是全量结果。控件若在解析失败后回显最近合法值（如受控输入绑定 `snapshot.data`），调用 `discardInput(field)` 丢弃这次输入，提交改按最近合法值校验；默认表单即按此保持原有提交语义。`setData` / `setEntity` 将宿主输入设为新基线并清除旧错误；`cancel` 恢复最近基线。`view` 模式阻止编辑和提交。核心实例由消费方调用 `dispose()` 释放。
+`setField` 先严格解析，失败时保留最近合法值并暴露字段错误；该错误保留到同字段输入合法值、`cancel()` 或宿主重置，期间 `validate()` 与 `submit()` 都拒绝。失败时返回的 `result` 和同时发布的 `validationErrors` 事件只含本次输入的解析错误（与默认表单的 `validationErrors` 输出一致），表单的全量错误读 `snapshot.errors`；`validate()` 发布的 `validationChanged` 是全量结果。控件在解析失败后应继续显示 `rawInput`，让用户看着错误改；默认表单即是如此，没修正之前不能提交。控件只能回显最近合法值时（如受控输入绑定 `snapshot.data`），调用 `discardInput(field)` 丢弃这次输入，提交改按最近合法值校验。`setData` / `setEntity` 将宿主输入设为新基线并清除旧错误；`cancel` 恢复最近基线。`view` 模式阻止编辑和提交。核心实例由消费方调用 `dispose()` 释放。
+
+### 何时显示字段错误
+
+新建表单一打开，必填字段就已经在 `errors` 里。要显示给用户的读 `visibleErrors`，它只含已经揭示的错误：
+
+- 用户离开字段时调用 `touchField(field)`，字段有错才揭示；合法、只读或隐藏的字段不做任何事。
+- `submit()` 与 `validate()` 不通过时揭示全部出错字段；`submit()` 另发 `submitRejected`。
+- 字段变合法即移出，再改坏要等下次揭示。`cancel`、`setData`、`setMode` 会全部收起；同一个控制器重新打开、数据又相同时，自己调用 `resetVisibility()`。
+
+揭示状态变化发 `visibilityChanged`。`requestFocus(field)` 发 `focusRequested`，由渲染层滚动并聚焦控件；只读、隐藏的字段不发。
+
+```ts
+input.addEventListener('blur', () => form.touchField('title'));
+form.subscribe((snapshot, event) => {
+  renderErrors(snapshot.visibleErrors);
+  if (event.type === 'focusRequested') controls.get(event.field)?.focus();
+});
+```
 
 ## React
 
@@ -151,7 +170,25 @@ const undoHint =
 - `reorder({ id, prevId, nextId })` 在不能重排时拒绝且零写入，被移动的行或邻居不在当前列表时同样拒绝；成功后有 `load` 时重新加载，以数据库的顺序为准，没有时按邻居就地移动并发出 `reordered`。落库失败只以 rejected Promise 报告，记录保持原顺序，`snapshot.reorder.pending` 回到 false。
 - 两项都只在创建时读取；`dispose()` 退订历史来源。
 
-详情 `save(onSave)` 只把合法草稿交给持久化回调；创建实例和关系装配由消费方完成。`onSave` 返回 `false` 表示这次没有写入（如写入冲突还待用户选择）：保存结束、详情保持打开、不记错误，发出 `saveDeclined`；`saveEntityDetail(controller, onSave)` 给出这次保存的结局（`saved` / `invalid` / `declined` / `superseded`），只有 `saved` 时才该关闭弹窗或通知宿主。草稿变化（输入、重置、取消）或 `open()` 开新会话时，上一次保存的失败原因随之作废。重复保存会拒绝；保存期间切换输入、继续编辑、取消或关闭后，迟到的成功不会覆盖新草稿或重新关闭新会话，迟到的失败只拒绝原 Promise，不写入新会话的 `snapshot.error`。当前会话的保存失败通过 rejected Promise 和 `snapshot.error` 暴露。`cancel()` 重置草稿，`close()` 关闭状态；自己的弹窗应连接这两个动作及结果处理。对话框的 `setData` 按内容比较，与最近一次数据结构相同时不发布 `dataChanged`：宿主每次渲染重建同样内容的 `data`（如 React 里的内联对象）不会引发重渲染循环，数据里的函数按引用比较，需保持引用稳定。
+详情 `save(onSave)` 只把合法草稿交给持久化回调；创建实例和关系装配由消费方完成。`onSave` 返回 `false` 表示这次没有写入（如写入冲突还待用户选择）：保存结束、详情保持打开、不记错误，发出 `saveDeclined`；`saveEntityDetail(controller, onSave)` 给出这次保存的结局（`saved` / `invalid` / `declined` / `superseded`），只有 `saved` 时才该关闭弹窗或通知宿主。重复保存会拒绝；保存期间切换数据、继续编辑、取消或关闭后，迟到的成功不会覆盖新草稿或重新关闭新会话。保存失败一律通过 rejected Promise 抛出，仍属于当前会话的另记进快照（见下）。`cancel()` 重置草稿，`close()` 关闭状态；自己的弹窗应连接这两个动作及结果处理。对话框的 `setData` 按内容比较，与最近一次数据结构相同时不发布 `dataChanged`：宿主每次渲染重建同样内容的 `data`（如 React 里的内联对象）不会引发重渲染循环，数据里的函数按引用比较，需保持引用稳定。
+
+### 保存失败与错误摘要
+
+保存时传入 `metadata`，控制器就能把唯一、CHECK 与区间排他约束的拒绝归到字段，并换成不含 SQL 与物理表名的文案：
+
+```ts
+await saveEntityDetail(detail, persist, { metadata: getEntityMetadata(Asset) }).catch(report); // 原始异常照常抛出
+
+const { issues, summaryVisible, saveFailure } = detail.snapshot;
+const besideFields = [...detail.snapshot.form.visibleErrors, ...saveIssueFieldErrors(issues)];
+```
+
+- `issues` 是还没解决的问题：已揭示的校验错误与保存失败合成一份，按表单顺序排列。一条约束涉及几个字段也只有一条，`fields` 列出其中能在表单里改的；`fields` 为空的是表单级问题（没有权限、连接中断、原因不明，或只涉及隐藏、只读字段），只能放进摘要。`saveIssueFieldErrors(issues)` 把保存问题按字段展开。
+- `summaryVisible` 表示该不该显示摘要：只在提交失败那一刻出现，条件是问题不止一条单字段问题；修到只剩一条单字段问题或清零时收起。
+- `focusIssues()` 在 `submitRejected`、`saveFailed` 之后、界面渲染完成时调用。返回 `'field'` 表示已请求聚焦唯一出错的字段，`'summary'` 表示应由你聚焦摘要，`null` 表示不要动焦点。点摘要里的一条时调用 `focusField(field)`，它会先切回表单页签。
+- `saveFailure` 是归因（`kind`、`fields`、提交时的值与原始异常 `cause`），`error` 是原始异常。不用详情控制器、自己保存时，用 `attributeEntitySaveFailure(error, data, metadata)` 得到同一份归因。
+
+归到字段的失败，改了相关字段才清除，改无关字段保留；没有归到字段的，改任意字段即清除；再次提交、取消、`setData`、`open()` 与 `close()` 都会清除，切换语言、字段配置变化只重算文案。保存期间改过草稿、之后才失败的：归到字段的只在这些字段仍是提交时的值才显示，没有归到字段的照常显示；已经换了会话的不显示。
 
 ### 详情的关系页签
 
@@ -302,7 +339,7 @@ useEffect(() => {
 
 四个公开包的 `/headless` 是独立构建入口，VTable 为可选 peer。默认 `EntityTable` / `QueryTable` 渲染或 VTable 列工具仍需安装表格 peer。`pnpm verify:headless-consumer` 检查构建产物入口及拒绝 VTable 的运行时导入，四个模型包或该脚本有改动时 CI 的 extras job 同样执行；它复用工作区第三方依赖。仓外安装由发布消费门禁的 `model-headless` 组合验证（`pnpm nx run @aiao/source:release-consumers -- --combo=model-headless`）：真实 tgz 在工作区外分别用 npm 与 pnpm 安装、不装 VTable，四个 headless 入口类型检查、打包并在 Node 里运行；`scripts/examples/headless-ui/` 的三个示例在消费端类型检查、打包成浏览器产物，并在 Chromium 里走完新建、筛选与详情编辑，同时核对页面只有示例自己的样式表、axe 零违规。
 
-库只提供可读的状态：字段快照的 `error`、`readonly`、`hidden` 与 `config.required`，`submit()` 返回的错误列表，弹窗的开关与结果；不渲染元素，也不设任何 ARIA 属性。消费方据此接线：控件配原生标签（`<label for>`）或 `aria-label`；出错时给控件加 `aria-invalid`，用 `aria-describedby` 指向错误文本；必填加 `aria-required`，只读字段禁用控件；提交失败时把焦点移到第一个出错的控件；提交 / 取消的键盘行为；自定义弹窗的初始焦点、焦点约束与关闭后的焦点恢复（`<dialog>.showModal()` 负责前两项）。三端 `/headless` 示例页按这套接线，`headless-entity.a11y.spec.ts` 用 axe 与焦点断言核对。默认组件的样式接线见[样式接入](styling.md)。
+库只提供可读的状态：表单快照的 `visibleErrors`，字段快照的 `readonly`、`hidden` 与 `config.required`，详情快照的 `issues` 与 `summaryVisible`，`submit()` 返回的错误列表，弹窗的开关与结果；不渲染元素，也不设任何 ARIA 属性。消费方据此接线：控件配原生标签（`<label for>`）或 `aria-label`；出错时给控件加 `aria-invalid`，用 `aria-describedby` 指向错误文本；必填加 `aria-required`，只读字段禁用控件；单独的表单提交失败时把焦点移到第一个出错的控件，详情按 `focusIssues()` 的结果移动；提交 / 取消的键盘行为；自定义弹窗的初始焦点、焦点约束与关闭后的焦点恢复（`<dialog>.showModal()` 负责前两项）。三端 `/headless` 示例页按这套接线，`headless-entity.a11y.spec.ts` 用 axe 与焦点断言核对。默认组件的样式接线见[样式接入](styling.md)。
 
 ## 渐进迁移
 
