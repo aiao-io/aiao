@@ -34,4 +34,12 @@
 | 限流 e2e（governance-limits，短窗口覆盖）                                                            | 1/1     | 信令 hello 超限被拒、他账号不受影响                     |
 | 真栈日志复核（三轮运行输出）                                                                         | 零命中  | 无密钥特征（kty/JWK/私钥材料）、无明文块                |
 
-正式环境（线上 Worker/R2）的复验与发布配方更新是 POOL-US-101 阶段 D，随 M1 上线执行。
+## 断点续传的验收（GitHub Actions）
+
+| 入口                                                                | 结果  | 证据边界                                                              |
+| ------------------------------------------------------------------- | ----- | --------------------------------------------------------------------- |
+| `ci / e2e (p2p remote)` 的 `playwright.demo.config.ts` 组（见下文） | 48/48 | 真实 Chrome + 本地 Worker（wrangler）+ 隔离 Supabase 栈，不是正式环境 |
+
+覆盖 POOL-US-501 的八条 AC 与 POOL-US-101 AC6，对应提交 `052e0767`、[运行 51526205471](https://github.com/aiao-io/aiao/actions/runs/51526205471)。日志用点号输出，不逐条写标题，所以「断点续传的用例都跑了」是按数量推算的：该提交的 `src/demo` 共 50 条用例，配置排除 governance-gated 与 governance-limits 各 1 条（它们另有入口），正好 48 条；用例里没有 skip，日志也没有 flaky 或 skipped。其中 [resumable-download.spec.ts](../../dev-rx-p2p-e2e/src/demo/resumable-download.spec.ts) 占 11 条。
+
+正式环境（线上 Worker/R2）的复验与发布配方更新是 POOL-US-101 阶段 D，随 M1 上线执行。断点续传也还没部署。

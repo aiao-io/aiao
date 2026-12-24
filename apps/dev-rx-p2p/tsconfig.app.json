@@ -3,7 +3,13 @@
     "outDir": "../../dist/out-tsc/apps/dev-rx-p2p/app",
     "types": []
   },
-  "exclude": ["src/**/*.spec.ts", "shared/**/*.spec.ts", "src/test-setup.ts", "src/**/*.worker.ts"],
+  "exclude": [
+    "src/**/*.spec.ts",
+    "shared/**/*.spec.ts",
+    "src/test-setup.ts",
+    "src/app/testing/**",
+    "src/**/*.worker.ts"
+  ],
   "extends": "./tsconfig.json",
   "include": ["src/**/*.ts", "shared/**/*.ts"],
   "references": [

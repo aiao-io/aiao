@@ -2,11 +2,11 @@
 id: POOL-US-501
 product: aiao-pool
 title: 断点续传：下载中断后只拉没完成的块
-status: Backlog
+status: Done
 priority: High
 epic: POOL-EPIC-001-aiao-pool-productization
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-24
 dependsOn: []
 capabilities: [rx:US-705, rx:US-706, rx:US-708]
 tags: [transfer, resume, download, m1]
@@ -40,18 +40,26 @@ tags: [transfer, resume, download, m1]
 
 | #   | 前置条件                                                        | 操作                                     | 预期结果                                                                                     | 状态 |
 | --- | --------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------- | ---- |
-| 1   | 设备 B 从持有者 A 经 P2P 下载一个多块文件，写完第 k 块后 A 下线 | B 在 A 重新上线后点「重新下载」          | 只向 A 请求第 k 块之后的块；进度条从 k/n 起；完成后 `contentHash` 与清单一致                 | ⬜   |
-| 2   | 同 #1，但 A 不再上线，另一持有者 C 在线                         | B 重新下载                               | 从 C 续传未完成的块，不重拉已完成的块；完成后 `contentHash` 一致                             | ⬜   |
-| 3   | B 本机已完成的某一块被改坏（e2e 夹具改写其字节）                | B 重新下载                               | 坏块经 `readChunk` 复核不通过，重新拉取；不把坏块当成已完成；最终 `contentHash` 一致         | ⬜   |
-| 4   | 下载进行到一半                                                  | 刷新页面（或关闭再打开）后在传输列表重试 | 从已完成的块之后继续，不从 0 号块开始                                                        | ⬜   |
-| 5   | 无在线持有者、走服务器回退，下载到一半中断                      | 重新下载                                 | 回退路线只请求未完成的块（Worker 支持按范围读取）；加密副本的续传结果按 POOL-US-101 AC6 判定 | ⬜   |
-| 6   | 下载进行到一半                                                  | 用户点「取消下载」                       | 已下载的部分被删除，本机 `p2p-incoming` 下不留该文件；之后重新下载从 0 号块开始              | ⬜   |
-| 7   | 存在一个未完成的下载                                            | 在本机管理页删除它                       | 部分文件被删除，传输列表不再提供续传                                                         | ⬜   |
-| 8   | 账号甲在本机留下一个未完成的下载                                | 退出登录，账号乙登录后下载同一个文件     | 不续用甲留下的部分（从 0 号块开始，或该部分在退出登录时已被清理）；乙的下载结果正确          | ⬜   |
+| 1   | 设备 B 从持有者 A 经 P2P 下载一个多块文件，写完第 k 块后 A 下线 | B 在 A 重新上线后点「重新下载」          | 只向 A 请求第 k 块之后的块；进度条从 k/n 起；完成后 `contentHash` 与清单一致                 | ✅   |
+| 2   | 同 #1，但 A 不再上线，另一持有者 C 在线                         | B 重新下载                               | 从 C 续传未完成的块，不重拉已完成的块；完成后 `contentHash` 一致                             | ✅   |
+| 3   | B 本机已完成的某一块被改坏（e2e 夹具改写其字节）                | B 重新下载                               | 坏块经 `readChunk` 复核不通过，重新拉取；不把坏块当成已完成；最终 `contentHash` 一致         | ✅   |
+| 4   | 下载进行到一半                                                  | 刷新页面（或关闭再打开）后在传输列表重试 | 从已完成的块之后继续，不从 0 号块开始                                                        | ✅   |
+| 5   | 无在线持有者、走服务器回退，下载到一半中断                      | 重新下载                                 | 回退路线只请求未完成的块（Worker 支持按范围读取）；加密副本的续传结果按 POOL-US-101 AC6 判定 | ✅   |
+| 6   | 下载进行到一半                                                  | 用户点「取消下载」                       | 已下载的部分被删除，本机 `p2p-incoming` 下不留该文件；之后重新下载从 0 号块开始              | ✅   |
+| 7   | 存在一个未完成的下载                                            | 在本机管理页删除它                       | 部分文件被删除，传输列表不再提供续传                                                         | ✅   |
+| 8   | 账号甲在本机留下一个未完成的下载                                | 退出登录，账号乙登录后下载同一个文件     | 不续用甲留下的部分（从 0 号块开始，或该部分在退出登录时已被清理）；乙的下载结果正确          | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过。
 
-验收证据：未开始。AC#1～#4、#6～#8 走 `apps/dev-rx-p2p-e2e` 的浏览器双设备真栈用例；AC#5 加 Worker 的单元或集成用例，验证按范围读取。
+验收证据：八条都有浏览器双设备真栈用例，见 [resumable-download.spec.ts](../../../../dev-rx-p2p-e2e/src/demo/resumable-download.spec.ts)，标题带 AC 编号；用例在 GitHub Actions 的 `ci / e2e (p2p remote)` 上跑，已全部通过，怎么核对见[验收记录](../../verification-report.md#断点续传的验收github-actions)。正式环境还没部署这项能力，上线由 owner 决定。
+
+- **怎么证明「只拉没完成的块」**：下载方要了哪些块取自真正发上 `RTCDataChannel` 的请求帧，回退路线取自浏览器发出的 `Range` 请求头与 Worker 的 206 应答，都不看应用自己的记录；中断停在确定的块数，由持有方页面扣下之后的块应答做到。
+- **AC#1、AC#2、AC#4**：重试时请求的块恰好是中断时盘上没有的那些；AC#1 另取样进度条，最小值就是已完成的比例。每条都以落盘文件的 SHA-256 等于 `contentHash` 收尾。
+- **AC#3**：直接改写 OPFS 里一块的首字节，重试请求的是缺的块加上这一块。
+- **AC#5**：第一次的响应取自真实 Worker，只交给页面前一半；重试直连 Worker，请求一段（本机中间另有坏块时是两段），应答 206、长度正好是这一段。Worker 的范围解析（单段、越界 416、不支持的写法按整份应答、按实际送出的字节计流量）另有单元用例 [files.spec.ts](../../../server/files.spec.ts)。
+- **AC#6、AC#7**：取消与删除之后 `p2p-incoming` 下没有任何文件；取消后重新下载请求全部块，删除后传输列表里没有这个文件，刷新后也没有。
+- **AC#8**：乙的下载请求全部块，甲留下的部分原样还在，甲登录回来仍可续传。
+- 应用逻辑的单元用例：[p2p-workspace.service.spec.ts](../../../src/app/p2p/p2p-workspace.service.spec.ts)、[partial-downloads.spec.ts](../../../src/app/p2p/partial-downloads.spec.ts)、[server-copy.spec.ts](../../../src/app/p2p/server-copy.spec.ts)。它们不代替上面的浏览器证据。
 
 ## 交付阶段
 
@@ -61,23 +69,29 @@ tags: [transfer, resume, download, m1]
 
 ## 技术笔记
 
-- 协议层续传已由 rx:US-705 交付：`downloadP2PFile` 接受 `completedChunks` 与 `readChunk`（`packages/rx-plugin-p2p/src/fallback.ts`）。本应用的 `P2PWorkspace.#runDownload()` 两项都不传，失败时 `writer.discard()` 整份丢弃：
-
-  ```ts
-  } catch (error) {
-    await writer.discard();
-  ```
-
-- 本机写入经 `HeldFiles.createWriter()`，写在 OPFS 的 `p2p-incoming` 目录，用 `createWritable()` 写：关闭之前目标文件不变，写入的字节在提交之前读不到，页面关闭后也不保留。阶段 B 要换成按块落盘、或者按块提交的写法，并记下哪些块已完成。
-- 回退路线目前从 0 号块起重写（`P2PWorkspace.#fallbackTracking()` 的注释）；Worker（`apps/dev-rx-p2p/server/`）没有处理 `Range` 请求头。
+- **协议层没有改动**。`downloadP2PFile` 的 `completedChunks` 与 `readChunk` 由 rx:US-705 交付（`packages/rx-plugin-p2p/src/fallback.ts`），本应用接上即可。
+- **未完成的部分按块落盘**：`p2p-incoming/<用户 id>/<内容哈希>/<块号>`，另有 `manifest.json` 记文件名、大小与块大小。一块写完并关闭句柄才算完成，块文件在不在就是记录，不另存位图。原来整份写进一个 `createWritable()` 的做法在关闭之前读不到、页面关掉就丢，所以换掉。
+- **页面在写某一块时关掉会留下空文件**：`getFileHandle({ create: true })` 建出的空文件立刻可见。它和被改坏的块一样通不过复核，按没完成重新拉取。
+- **凑齐后**由块文件拼成 `Blob` 交给 storage 插件，登记持有成功才删掉块；交给插件或登记失败时块留着，重试不必重传。
+- **取消到登记之前都有效**：整份复核、交给插件期间取消，同样不留块、不登记；插件不接取消信号，已经存进去的那一份随后删掉，但本机原来就有的副本不动（可能是另一个标签页刚下完的）。
+- **本机已经持有的文件不再续传**：另一个标签页下完之后，传输列表不再提供它，这时点重试直接按完成处理。
+- **一个下载同时只有一个标签页能动**：Web Locks 按「用户 + 内容哈希」加锁，后到的标签页直接报错，不排队。
+- **账号隔离靠目录**：退出登录不清理前一个账号留下的部分，换账号的人读不到也用不上，本人回来还能续传。
+- **服务器回退**：协议层要一条从 0 号块开始的完整流，应用把两边拼成它（`server-copy.ts`）——本机的块从盘上读，缺的连续几块合成一段 `Range` 请求。没有在线来源时协议层直接走服务器、不先复核本机的块，所以拼进去之前由应用复核，不符的当缺块去要。应答必须是 206 且 `content-range` 正好是要的那段，否则报错。
+- **密文副本按块对齐取**：第 i 块从 `9 + i × (块大小 + 28)` 字节开始；不从头取的一段没有文件头，块属于哪个文件、哪个位置由每块的认证判定。
+- **每段 `Range` 请求算一次回退下载次数**（POOL-US-102 的限额），流量按实际送出的字节计。缺块通常只有一段尾部，坏块会多出一段；相邻的坏块合成一段。
 - 证据层级：AC 以浏览器双设备真栈 e2e 为准，协议层单元测试不能代替应用接入的证据。
 
 ## 实现文件
 
-- `apps/dev-rx-p2p/src/app/p2p/p2p-workspace.service.ts` — `#runDownload()` 传入 `completedChunks` / `readChunk`，失败不丢弃
-- `apps/dev-rx-p2p/src/app/p2p/held-files.ts` — 未完成下载的落盘、列举与清理
-- `apps/dev-rx-p2p/src/app/pages/transfers-panel.ts` — 取消与重试的区分
-- `apps/dev-rx-p2p/server/` — 回退副本按范围读取
+- `apps/dev-rx-p2p/src/app/p2p/partial-downloads.ts` — 未完成下载的按块落盘、复核、列举、删除与互斥
+- `apps/dev-rx-p2p/src/app/p2p/server-copy.ts` — 服务器副本的分段读取，与本机的块拼成完整流
+- `apps/dev-rx-p2p/src/app/p2p/fallback-crypto.ts` — 密文副本按块区间定位与解码
+- `apps/dev-rx-p2p/src/app/p2p/p2p-workspace.service.ts` — 接入续传；取消丢弃、失败保留；传输列表并入上次未完成的下载
+- `apps/dev-rx-p2p/src/app/p2p/transfer-progress.ts` — 续传的块计入进度，速度只算这次传的
+- `apps/dev-rx-p2p/src/app/pages/transfers-panel.ts`、`manage.page.ts` — 续传提示与「未完成的下载」列表
+- `apps/dev-rx-p2p/server/files.ts` — 回退副本按范围读取
+- `apps/dev-rx-p2p-e2e/src/demo/resumable-download.spec.ts` — 验收用例
 
 ## References
 
