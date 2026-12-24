@@ -258,13 +258,14 @@ export class ValidationService {
   /**
    * 校验平铺条件：只用「且」连接、没有分组，同一字段的同一操作符只能出现一次，不合要求的各条分别报错（US-551）
    *
-   * @remarks 没有条件时用什么连接没有意义，不报错；空分组没有条件可指，错误的 `field` 为空字符串。
+   * @remarks 不到两项时用什么连接结果都一样，不报错；空分组没有条件可指，错误的 `field` 为空字符串。
    */
   validateFlat(group: ValidationGroupInput, fields: Map<string, FieldMetadata>): ValidationResult {
     const seen = new Set<string>();
+    const joinedByOr = group.combinator !== 'and' && group.rules.length > 1;
     const errors = group.rules.flatMap((item): ValidationError[] => {
       if (isValidationGroup(item)) return this.flatGroupErrors(item);
-      if (group.combinator !== 'and') return [this.flatError(item, 'flatCombinator')];
+      if (joinedByOr) return [this.flatError(item, 'flatCombinator')];
       const condition = `${item.field as string} ${item.operator}`;
       if (!seen.has(condition)) {
         seen.add(condition);

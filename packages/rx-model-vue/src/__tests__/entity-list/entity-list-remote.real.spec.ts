@@ -1,8 +1,16 @@
 import { AiaoRx, PropertyType, SyncType } from '@aiao/rx';
-import type { EntityListDataSource, EntityListRemote, FilterQuery } from '@aiao/rx-model';
+import { I18n } from '@aiao/rx-i18n';
+import { provideI18n } from '@aiao/rx-i18n-vue';
+import {
+  modelEnMessages,
+  modelMessages,
+  type EntityListDataSource,
+  type EntityListRemote,
+  type FilterQuery
+} from '@aiao/rx-model';
 import { flushPromises, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { createVNode, defineComponent, type Component } from 'vue';
+import { createVNode, defineComponent, h, type Component } from 'vue';
 import EntityList from '../../entity-list/EntityList.vue';
 import QueryTable from '../../entity-table/QueryTable.vue';
 import QueryBuilder from '../../query-builder/query-builder/QueryBuilder.vue';
@@ -80,12 +88,27 @@ describe('EntityList 服务端数据源（US-551）', () => {
     return {
       wrapper,
       table: () => child.findComponent(QueryTable).vm.tableInstance as unknown as FakeListTable,
-      publish: (dataSource: EntityListDataSource, changes: Record<string, unknown> = {}) =>
-        wrapper.setProps({ dataSource, ...changes })
+      publish: async (dataSource: EntityListDataSource, changes: Record<string, unknown> = {}) => {
+        await wrapper.setProps({ dataSource, ...changes });
+        await flushPromises();
+      }
     };
   }
   const buttonOf = (wrapper: VueWrapper, name: string) =>
     wrapper.findAll('button').find(item => item.text() === name || item.attributes('aria-label') === name)!;
+  /** 弹层里的按钮渲染在 body 下。 */
+  const inBody = (name: string) =>
+    [...document.querySelectorAll('button')].find(
+      item => item.textContent?.trim() === name || item.getAttribute('aria-label') === name
+    )!;
+  const openFilter = async (wrapper: VueWrapper) => {
+    await wrapper
+      .findAll('button')
+      .find(item => item.text().startsWith('筛选'))!
+      .trigger('click');
+    await flushPromises();
+  };
+  const hintOf = () => document.querySelector('[data-rx-filter-hint]')?.textContent;
   const scrollToEnd = (table: FakeListTable) =>
     table.emit('scroll', { scrollDirection: 'vertical', dy: 10, scrollRatioY: 0.95 });
 
@@ -159,6 +182,55 @@ describe('EntityList 服务端数据源（US-551）', () => {
     expect(exists()).toBe(false);
     await publish(patch({ error: undefined }, { hasMore: false }));
     expect(exists()).toBe(false);
+  });
+
+  it('「加载更多」取完后把按钮上的焦点交给表格的当前行，取数失败时交给「重试」', async () => {
+    const { wrapper, publish } = await renderList();
+    const row = () => wrapper.get<HTMLElement>('[role="row"]').element;
+    const press = async () => {
+      const button = wrapper.get<HTMLElement>('[data-testid="entity-list-load-more"]');
+      button.element.focus();
+      await button.trigger('click');
+      await publish(patch({}, { loadingMore: true }));
+    };
+    await press();
+    await publish(patch({ error: '服务没有响应' }, { loadingMore: false }));
+    expect(document.activeElement).toBe(buttonOf(wrapper, '重试').element);
+
+    await publish(patch({ error: undefined }));
+    await press();
+    await publish(
+      patch({ records: [...source.records, { id: 'c', email: 'c@x' }] }, { loadingMore: false, hasMore: false })
+    );
+    expect(document.activeElement).toBe(row());
+    expect(row().dataset['recordId']).toBe('a');
+  });
+
+  it('首页是空的，「加载更多」取完仍没有行时焦点交给列表本身，取到行时交给第一行', async () => {
+    const { wrapper, publish } = await renderList();
+    const focusLoadMore = () => wrapper.get<HTMLElement>('[data-testid="entity-list-load-more"]').element.focus();
+    await publish(patch({ records: [] }));
+    focusLoadMore();
+    await publish(patch({}, { hasMore: false }));
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="entity-row-nav"]').element);
+
+    await publish(patch({}, { hasMore: true }));
+    focusLoadMore();
+    await publish(patch({ records: [{ id: 'c', email: 'c@x' }] }, { hasMore: false }));
+    expect(document.activeElement).toBe(wrapper.get('[role="row"]').element);
+  });
+
+  it('「加载更多」移除时焦点不在它上面就不动焦点', async () => {
+    const { wrapper, publish } = await renderList();
+    wrapper.get<HTMLElement>('[data-testid="entity-list-load-more"]').element.focus();
+    const refresh = buttonOf(wrapper, '刷新').element;
+    refresh.focus();
+    await publish(patch({ error: '服务没有响应' }));
+    expect(document.activeElement).toBe(refresh);
+    await publish(patch({ error: undefined }));
+    refresh.blur();
+    await publish(patch({}, { hasMore: false }));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('一行都没有但还有下一页时不说「暂无数据」，取完才说', async () => {
@@ -250,6 +322,27 @@ describe('EntityList 服务端数据源（US-551）', () => {
     }
   });
 
+  it('换实体而初始条件没变时仍按初始条件取，每次换只取一次', async () => {
+    const { wrapper, publish } = await renderList(ACTIVE);
+    await wrapper.get('[data-testid="clear-filter"]').trigger('click');
+    remote.load.mockClear();
+    await publish(patch({ displayName: '登录记录' }), { name: 'Login' });
+    expect(remote.load.mock.calls).toEqual([[ACTIVE]]);
+    await publish(patch({ displayName: '用户' }), { name: 'User' });
+    expect(remote.load.mock.calls).toEqual([[ACTIVE], [ACTIVE]]);
+  });
+
+  it('交给宿主的条件是普通对象，可以用 structuredClone 复制', async () => {
+    const copies: FilterQuery[] = [];
+    remote.load.mockImplementation(query => copies.push(structuredClone(query)));
+    const { wrapper } = await renderList(ACTIVE);
+    expect(copies).toEqual([ACTIVE]);
+    await openFilter(wrapper);
+    inBody('确定').click();
+    await flushPromises();
+    expect(copies).toEqual([ACTIVE, ACTIVE]);
+  });
+
   it('同时给固定条件时抛错，一次都不取', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await expect(renderList(undefined, { fixedQuery: ACTIVE })).rejects.toThrow(/fixedQuery/);
@@ -262,7 +355,13 @@ describe('EntityList 服务端数据源（US-551）', () => {
   it.each([
     ['「或」', { combinator: 'or', rules: [...ACTIVE.rules, ...LOCKED.rules] }, '「且」'],
     ['分组', { combinator: 'and', rules: [ACTIVE] }, '分组'],
-    ['重复的条件', { combinator: 'and', rules: [...ACTIVE.rules, ...LOCKED.rules] }, '「状态」']
+    ['重复的条件', { combinator: 'and', rules: [...ACTIVE.rules, ...LOCKED.rules] }, '「状态」'],
+    ['没有的字段', { combinator: 'and', rules: [{ field: 'email', operator: '=', value: 'a@x' }] }, '"email" 不存在'],
+    [
+      '不允许的操作符',
+      { combinator: 'and', rules: [{ field: 'status', operator: '!=', value: 'active' }] },
+      '不支持字段 "status"'
+    ]
   ])('初始条件带%s而数据源只收平铺条件时不取数并说明原因，清除后取数', async (_name, query, reason) => {
     patch({ loading: true, records: [] });
     const { wrapper, table } = await renderList(query as FilterQuery);
@@ -279,27 +378,72 @@ describe('EntityList 服务端数据源（US-551）', () => {
     expect(remote.load.mock.calls).toEqual([[EMPTY]]);
   });
 
+  it('条件用到的字段晚到时先不取数并说明原因，到了以后按当前条件取一次', async () => {
+    const { filterFields } = source;
+    patch({ filterFields: [], records: [] }, { hasMore: false });
+    const { wrapper, publish } = await renderList(ACTIVE);
+    expect(wrapper.get('[data-testid="entity-list-error"]').text()).toContain('"status" 不存在');
+    expect(remote.load).not.toHaveBeenCalled();
+    await publish(patch({ filterFields }));
+    expect(wrapper.find('[data-testid="entity-list-error"]').exists()).toBe(false);
+    expect(remote.load.mock.calls).toEqual([[ACTIVE]]);
+    await publish(patch({ loading: true }));
+    await publish(patch({ loading: false, records: [{ id: 'c', email: 'c@x' }] }));
+    expect(remote.load).toHaveBeenCalledTimes(1);
+  });
+
   it('初始条件带「或」时打开筛选不能确定并说明原因，清空后可以', async () => {
     const { wrapper } = await renderList({ combinator: 'or', rules: [...ACTIVE.rules, ...LOCKED.rules] });
-    await wrapper
-      .findAll('button')
-      .find(item => item.text().startsWith('筛选'))!
-      .trigger('click');
-    await flushPromises();
-    const inBody = (name: string) =>
-      [...document.querySelectorAll('button')].find(
-        item => item.textContent?.trim() === name || item.getAttribute('aria-label') === name
-      )!;
-    const hint = () => document.querySelector('[data-rx-filter-hint]')?.textContent;
+    await openFilter(wrapper);
     expect(inBody('确定').disabled).toBe(true);
-    expect(hint()).toContain('条件之间只能用「且」连接');
+    expect(hintOf()).toContain('条件之间只能用「且」连接');
     inBody('清空所有查询条件').click();
     await flushPromises();
     expect(inBody('确定').disabled).toBe(false);
-    expect(hint()).toBeUndefined();
+    expect(hintOf()).toBeUndefined();
     inBody('确定').click();
     await flushPromises();
     expect(remote.load.mock.calls).toEqual([[EMPTY]]);
+  });
+
+  it('初始条件只有一项时用「或」也照常取数，打开筛选可以确定', async () => {
+    const query: FilterQuery = { ...ACTIVE, combinator: 'or' };
+    const { wrapper } = await renderList(query);
+    expect(wrapper.find('[data-testid="entity-list-error"]').exists()).toBe(false);
+    expect(remote.load.mock.calls).toEqual([[query]]);
+    await openFilter(wrapper);
+    expect(inBody('确定').disabled).toBe(false);
+    expect(hintOf()).toBeUndefined();
+  });
+
+  it.each([
+    [
+      '没填完整',
+      { combinator: 'and', rules: [{ field: 'status', operator: '=', value: '' }] },
+      '还有 1 处',
+      '1 incomplete'
+    ],
+    ['带「或」', { combinator: 'or', rules: [...ACTIVE.rules, ...LOCKED.rules] }, '只能用「且」', 'joined with AND']
+  ])('条件%s时切换语言，筛选弹层里的说明立即换成新语言', async (_name, query, chinese, english) => {
+    const runtime = new I18n({
+      locale: 'zh-Hans',
+      catalogs: [...modelMessages, { locale: 'en', namespace: 'rx-model', messages: modelEnMessages }]
+    });
+    const Localized = defineComponent({
+      inheritAttrs: false,
+      setup: (_props, { attrs }) => {
+        provideI18n(runtime);
+        return () => h(EntityList, attrs as never);
+      }
+    });
+    const { wrapper } = await renderList(query as FilterQuery, {}, Localized);
+    await openFilter(wrapper);
+    expect(hintOf()).toContain(chinese);
+    await runtime.setLocale('en');
+    await flushPromises();
+    expect(hintOf()).toContain(english);
+    wrapper.unmount();
+    runtime.destroy();
   });
 
   it('完整投影也能刷新与重试：由宿主重取；没给刷新时只说明原因', async () => {

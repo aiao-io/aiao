@@ -8,7 +8,11 @@ import { modelEnMessages, modelMessages } from '../../messages.js';
 
 const EMPTY: FilterQuery = { combinator: 'and', rules: [] };
 const ACTIVE: FilterQuery = { combinator: 'and', rules: [{ field: 'status', operator: '=', value: 'active' }] };
-const EITHER: FilterQuery = { ...ACTIVE, combinator: 'or' };
+const only = (field: string, operator: string): FilterQuery => ({
+  combinator: 'and',
+  rules: [{ field, operator, value: 'active' }]
+});
+const EITHER: FilterQuery = { combinator: 'or', rules: [...ACTIVE.rules, ...only('status', '!=').rules] };
 
 describe('独立数据源的取数（US-551）', () => {
   let remote: { load: Mock<EntityListRemote['load']>; loadMore: Mock<EntityListRemote['loadMore']> };
@@ -95,6 +99,23 @@ describe('独立数据源的取数（US-551）', () => {
       expect(remote.load.mock.calls).toEqual([[ACTIVE], [EITHER]]);
     });
 
+    it('平铺的服务端数据源不认识条件里的字段，或字段不允许这个操作符时不发出', () => {
+      const fetcher = createEntityListSourceFetcher();
+      const flat = patch({ flatFilter: true });
+      const limited: EntityListDataSource = {
+        ...flat,
+        filterFields: [{ name: 'q', displayName: '关键字', type: PropertyType.string, operators: ['contains'] }]
+      };
+      fetcher.load(flat, only('gone', '='));
+      fetcher.load(flat, only('status', 'between'));
+      fetcher.load(limited, ACTIVE);
+      fetcher.load(limited, only('q', '='));
+      expect(remote.load).not.toHaveBeenCalled();
+      fetcher.load(limited, only('q', 'contains'));
+      fetcher.load({ ...flat, flatFilter: false }, only('gone', '='));
+      expect(remote.load.mock.calls).toEqual([[only('q', 'contains')], [only('gone', '=')]]);
+    });
+
     it('完整投影由宿主重取', () => {
       const fetcher = createEntityListSourceFetcher();
       const refresh = vi.fn();
@@ -108,7 +129,14 @@ describe('独立数据源的取数（US-551）', () => {
 
   describe('deriveEntityListSourceState', () => {
     it('没有数据源或是完整投影时没有计数和「加载更多」，没有出错就能断定没有数据', () => {
-      const none = { countText: '', loading: false, loadMore: 'hidden', knownEmpty: true };
+      const none = {
+        canLoad: false,
+        countText: '',
+        loading: false,
+        loadMore: 'hidden',
+        loadMoreFallback: 'row',
+        knownEmpty: true
+      };
       expect(deriveEntityListSourceState(undefined, EMPTY, 0)).toEqual({ ...none, canRefresh: false });
       const local = { ...source, remote: undefined };
       expect(deriveEntityListSourceState(local, EMPTY, 0)).toEqual({ ...none, canRefresh: false });
@@ -147,6 +175,19 @@ describe('独立数据源的取数（US-551）', () => {
       expect(loadMore()).toBe('hidden');
     });
 
+    it('「加载更多」隐藏后，停在它上面的焦点出错时交给「重试」，否则交给当前行', () => {
+      const fallback = (query = EMPTY) => {
+        const { loadMore, loadMoreFallback } = deriveEntityListSourceState(source, query, 2);
+        return [loadMore, loadMoreFallback];
+      };
+      patch({}, { hasMore: false });
+      expect(fallback()).toEqual(['hidden', 'row']);
+      patch({ error: '失败' });
+      expect(fallback()).toEqual(['hidden', 'retry']);
+      patch({ flatFilter: true });
+      expect(fallback(EITHER)).toEqual(['hidden', 'row']);
+    });
+
     it('还有下一页时不能断定没有数据', () => {
       expect(deriveEntityListSourceState(source, EMPTY, 0).knownEmpty).toBe(false);
       expect(deriveEntityListSourceState(patch({}, { hasMore: false }), EMPTY, 0).knownEmpty).toBe(true);
@@ -157,9 +198,11 @@ describe('独立数据源的取数（US-551）', () => {
       expect(deriveEntityListSourceState(source, EITHER, 0)).toEqual({
         error: '没有取数，数据源不支持这组筛选条件：条件之间只能用「且」连接，请清空后重新添加',
         loading: false,
+        canLoad: false,
         canRefresh: false,
         countText: '',
         loadMore: 'hidden',
+        loadMoreFallback: 'row',
         knownEmpty: false
       });
       const english = new I18n({
@@ -169,6 +212,34 @@ describe('独立数据源的取数（US-551）', () => {
       });
       expect(deriveEntityListSourceState(source, EITHER, 0, english).error).toMatch(/^Nothing was loaded.*AND/);
       expect(deriveEntityListSourceState({ ...source, remote: undefined }, EITHER, 0).error).toBe('失败');
+    });
+
+    it('字段或操作符不被数据源接受时说明是哪一个', () => {
+      const reason = (query: FilterQuery) => deriveEntityListSourceState(source, query, 0).error;
+      patch({ flatFilter: true });
+      const prefix = '没有取数，数据源不支持这组筛选条件：';
+      expect(reason(only('gone', '='))).toBe(`${prefix}字段 "gone" 不存在`);
+      expect(reason(only('status', 'between'))).toBe(`${prefix}操作符 "between" 不支持字段 "status"`);
+      expect(reason(ACTIVE)).toBeUndefined();
+      // 条件的值不在这里检查：填没填对由查询构造器和服务端判断
+      expect(reason({ combinator: 'and', rules: [{ field: 'status', operator: '=', value: '' }] })).toBeUndefined();
+      patch({ filterFields: [{ name: 'q', displayName: '关键字', type: PropertyType.string }] });
+      expect(reason(ACTIVE)).toBe(`${prefix}字段 "status" 不存在`);
+    });
+
+    it('条件交得出去才能从头取：字段晚到时跟着变，行数、加载与出错都不影响', () => {
+      const canLoad = (query = ACTIVE) => deriveEntityListSourceState(source, query, 0).canLoad;
+      patch({ flatFilter: true, filterFields: [] });
+      expect(canLoad()).toBe(false);
+      expect(canLoad(EMPTY)).toBe(true);
+      patch({ filterFields: undefined });
+      expect(canLoad()).toBe(true);
+      patch({ loading: true, error: '失败' }, { hasMore: false });
+      expect(canLoad()).toBe(true);
+      patch({ flatFilter: false, filterFields: [] });
+      expect(canLoad()).toBe(true);
+      const local = { ...source, remote: undefined, refresh: vi.fn() };
+      expect(deriveEntityListSourceState(local, ACTIVE, 0).canLoad).toBe(false);
     });
   });
 });

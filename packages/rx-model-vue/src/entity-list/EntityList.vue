@@ -86,7 +86,7 @@ import {
 } from '@lucide/vue';
 import type { ColumnsDefine, ListTableConstructorOptions } from '@visactor/vtable';
 import { of, type Observable } from 'rxjs';
-import { computed, onBeforeUnmount, ref, shallowRef, toRaw, watch, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch, watchEffect } from 'vue';
 import DialogPortal from '../entity-dialog/DialogPortal.vue';
 import EntityDialog from '../entity-dialog/EntityDialog.vue';
 import EntityCreateDialog from '../entity-detail/EntityCreateDialog.vue';
@@ -348,8 +348,9 @@ const scrollListMap = new Map<string, InfiniteScrollResource<InstanceType<Entity
 const entityKey = computed(() => `${props.namespace}:${props.name}`);
 
 // ── Reactive state ────────────────────────────────────────────────────
-const filterQuery = ref<FilterQuery>({ ...EMPTY_FILTER });
-const pendingQuery = ref<FilterQuery>({ ...EMPTY_FILTER });
+// shallowRef：条件总是整份替换，而且要原样交给宿主的 load，嵌套的 rules 也不能是响应式代理（US-551）
+const filterQuery = shallowRef<FilterQuery>({ ...EMPTY_FILTER });
+const pendingQuery = shallowRef<FilterQuery>({ ...EMPTY_FILTER });
 /** 查询构造器最近一次的校验结果。 */
 const pendingValidation = shallowRef<ValidationResult>({ valid: true });
 const pendingQueryValid = computed(() => pendingValidation.value.valid);
@@ -440,6 +441,31 @@ const vHistory =
     redo: async () => undefined
   } satisfies HistoryLike);
 
+// ── 换实体与初始条件 ──────────────────────────────────────────────────
+
+/** 换实体时重置只属于旧实体的交互状态。 */
+const resetEntityState = (): void => {
+  filterQuery.value = { ...EMPTY_FILTER };
+  pendingQuery.value = { ...EMPTY_FILTER };
+  pendingValidation.value = { valid: true };
+  viewState.value = createListViewState();
+  localDraftItems.value = [];
+  showFilterPopover.value = false;
+  deleteConfirmRecord.value = null;
+  m2mDialogOpen.value = false;
+  deleteError.value = null;
+  reorderError.value = null;
+};
+
+/** 载入外部导航传入的初始条件；没有或格式非法时不动现有条件。 */
+const loadInitialFilter = (raw: string | undefined): void => {
+  const parsed = parseInitialFilter(raw);
+  if (!parsed) return;
+  pendingQuery.value = parsed;
+  filterQuery.value = parsed;
+};
+loadInitialFilter(props.initialFilter);
+
 // ── 当前实体的列表控制器（US-403 AC#14）：实体类或固定条件一换就换一个，旧的在 watchEffect 清理时释放 ──
 const listIdentity = computed<ListIdentity>(previous => {
   const next = { cls: entityCls.value, fixedQuery: props.fixedQuery };
@@ -452,7 +478,7 @@ const createList = ({ cls, fixedQuery }: ListIdentity): RepositoryListController
     entity: cls,
     fixedQuery: toRaw(fixedQuery),
     history: vHistory,
-    query: toRaw(filterQuery.value),
+    query: filterQuery.value,
     sorts: toRaw(viewState.value.sorts),
     groupBy: viewState.value.groupBy,
     capabilityContext: capabilityContext.value,
@@ -460,7 +486,17 @@ const createList = ({ cls, fixedQuery }: ListIdentity): RepositoryListController
     onUpdateError: handleError
   });
 const list = shallowRef(createList(listIdentity.value));
-watch(listIdentity, identity => (list.value = createList(identity)));
+// 实体、初始条件与控制器在一处处理，结果与模板里入参的先后无关（US-551）：先重置，再载入初始条件（换实体时它没变也要重新载入），
+// 最后才建控制器，新列表直接按新条件查，不会先拿旧条件查一次
+watch(
+  [entityKey, () => props.initialFilter, listIdentity] as const,
+  ([key, raw, identity], [previousKey, previousRaw, previousIdentity]) => {
+    const switched = key !== previousKey;
+    if (switched) resetEntityState();
+    if (switched || raw !== previousRaw) loadInitialFilter(raw);
+    if (identity !== previousIdentity) list.value = createList(identity);
+  }
+);
 const listSnapshot = shallowRef(list.value.snapshot);
 // 订阅当前的列表控制器：有订阅者它才订阅活查询；换了控制器或卸载时退订并释放旧的
 watchEffect(onCleanup => {
@@ -473,7 +509,7 @@ watchEffect(onCleanup => {
   });
 });
 // 输入同步给控制器：查询、排序与分组变化时它按新条件重新订阅；能力上下文（授权快照、外部只读）变了就重读按行能力
-watchEffect(() => list.value.setQuery(toRaw(filterQuery.value)));
+watchEffect(() => list.value.setQuery(filterQuery.value));
 watchEffect(() => list.value.setSorts(toRaw(viewState.value.sorts)));
 watchEffect(() => list.value.setGroupBy(viewState.value.groupBy));
 watchEffect(() => list.value.setCapabilityContext(capabilityContext.value, capabilities.value));
@@ -543,7 +579,7 @@ const columnsCache = computed(() => {
 const sourceFetcher = createEntityListSourceFetcher();
 /** 取数、刷新、续取与重试：按最新的数据源快照和已应用的条件发出（US-551）。 */
 const fetchSource = (command: 'load' | 'loadMore' | 'retry'): void => {
-  if (listSource.value) sourceFetcher[command](listSource.value, toRaw(filterQuery.value));
+  if (listSource.value) sourceFetcher[command](listSource.value, filterQuery.value);
 };
 const loadMore = computed(() => {
   if (isRemote.value) return () => fetchSource('loadMore');
@@ -561,6 +597,8 @@ const filteredCount = computed(() =>
 const sourceState = computed(() =>
   deriveEntityListSourceState(listSource.value, filterQuery.value, filteredCount.value, modelI18n)
 );
+/** 当前条件能不能交给服务端：单独派生，取数状态每来一份新快照都是新对象，直接依赖它会重取（US-551）。 */
+const canLoad = computed(() => sourceState.value.canLoad);
 
 const isInitialLoading = computed(() =>
   listSource.value ? sourceState.value.loading : listSnapshot.value.loading && instances.value.length === 0
@@ -700,46 +738,29 @@ const m2mDialogOpen = ref(false);
 /** 待确认删除的行；非空即弹层打开。 */
 const deleteConfirmRecord = ref<EntityTableRecord | null>(null);
 
-// ── 换实体与初始条件 ──────────────────────────────────────────────────
+// ── 服务端数据源的取数与焦点（US-551）────────────────────────────────
 
-/** 换实体时重置只属于旧实体的交互状态。 */
-const resetEntityState = (): void => {
-  filterQuery.value = { ...EMPTY_FILTER };
-  pendingQuery.value = { ...EMPTY_FILTER };
-  pendingValidation.value = { valid: true };
-  viewState.value = createListViewState();
-  localDraftItems.value = [];
-  showFilterPopover.value = false;
-  deleteConfirmRecord.value = null;
-  m2mDialogOpen.value = false;
-  deleteError.value = null;
-  reorderError.value = null;
-};
-
-/** 载入外部导航传入的初始条件；没有或格式非法时不动现有条件。 */
-const loadInitialFilter = (raw: string | undefined): void => {
-  const parsed = parseInitialFilter(raw);
-  if (!parsed) return;
-  pendingQuery.value = parsed;
-  filterQuery.value = parsed;
-};
-loadInitialFilter(props.initialFilter);
-
-// 实体与初始条件在一处处理：同时变化时先重置再载入，结果与模板里入参的先后无关（US-551）
-watch([entityKey, () => props.initialFilter] as const, ([key, raw], [previousKey, previousRaw]) => {
-  if (key !== previousKey) resetEntityState();
-  if (raw !== previousRaw) loadInitialFilter(raw);
-});
-
-// 条件交给服务端：只随条件与是否服务端查询重取，宿主发布新快照不触发（US-551）；挂载时在初始条件载入之后取一次，
+// 条件交给服务端：只随条件与它能不能交出去重取，宿主发布新快照不触发（US-551）；挂载时在初始条件载入之后取一次，
 // 更新时等这一轮入参都处理完再取（post），同时换数据源与条件也只取一次
 watch(
-  [isRemote, filterQuery],
+  [canLoad, filterQuery],
   () => {
-    if (isRemote.value) fetchSource('load');
+    if (canLoad.value) fetchSource('load');
   },
   { immediate: true, flush: 'post' }
 );
+
+/** 「加载更多」与「重试」按钮：前者从页面移除时要交出焦点（US-551）。 */
+const loadMoreButton = ref<InstanceType<typeof Button> | null>(null);
+const retryButton = ref<InstanceType<typeof Button> | null>(null);
+// 默认的 pre 时机里按钮还在页面上，更新之后就看不出焦点在不在它上面了
+watch(sourceState, async ({ loadMore: state, loadMoreFallback }) => {
+  const button = loadMoreButton.value?.$el;
+  if (state !== 'hidden' || !button || document.activeElement !== button) return;
+  await nextTick();
+  if (loadMoreFallback === 'retry') retryButton.value?.$el.focus();
+  else queryTableRef.value?.restoreRowFocus({ current: true });
+});
 
 // ── Event handlers ────────────────────────────────────────────────────
 
@@ -1253,6 +1274,7 @@ defineExpose({
         >
         <Button
           v-if="sourceState.loadMore !== 'hidden'"
+          ref="loadMoreButton"
           class="btn btn-ghost btn-xs"
           :class="{ 'btn-disabled': sourceState.loadMore === 'busy' }"
           data-testid="entity-list-load-more"
@@ -1476,6 +1498,7 @@ defineExpose({
       <span>{{ sourceState.error }}</span>
       <Button
         v-if="sourceState.canRefresh"
+        ref="retryButton"
         class="btn btn-sm"
         type="button"
         @click="fetchSource('retry')"

@@ -209,7 +209,7 @@ describe('QueryBuilderController 字段联动、子查询与校验（US-403 AC#8
     expect(events).toEqual([false, true]);
   });
 
-  it('平铺条件：「或」与分组都不通过，各条都说明原因；没有条件时「或」没有意义（US-551）', () => {
+  it('平铺条件：「或」与分组都不通过，各条都说明原因；不到两项条件时「或」没有意义（US-551）', () => {
     const controller = createQueryBuilderController({ fields });
     const field = fields[0]!.name;
     const rule = (value: string, operator = '=') => ({ field, operator, value });
@@ -230,6 +230,10 @@ describe('QueryBuilderController 字段联动、子查询与校验（US-403 AC#8
       load({ combinator: 'and', rules: [{ combinator: 'or', rules: [{ combinator: 'and', rules: [rule('c')] }] }] })
     ).toEqual([['flatGroup', field]]);
     expect(load({ combinator: 'or', rules: [] })).toBeUndefined();
+    expect(load({ combinator: 'or', rules: [rule('a')] })).toBeUndefined();
+    expect(load({ combinator: 'or', rules: [{ combinator: 'or', rules: [rule('a')] }] })).toEqual([
+      ['flatGroup', field]
+    ]);
     expect(load({ combinator: 'and', rules: [rule('a'), rule('b', '!=')] })).toBeUndefined();
   });
 });

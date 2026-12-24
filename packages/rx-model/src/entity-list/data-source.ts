@@ -21,7 +21,8 @@ export interface EntityListRemote {
   /** 正在取下一页。首次加载与换条件重取用数据源的 `loading`。 */
   readonly loadingMore: boolean;
   /**
-   * 按条件从头取。列表显示时以初始条件调用一次，之后条件变化、点刷新或重试时再调用。
+   * 按条件从头取。列表显示时以初始条件调用一次，之后条件变化、点刷新或重试时再调用；
+   * 条件一时交不出去的（见 `flatFilter`），交得出去时补上这一次。
    * 先后两次的结果可能乱序到达，宿主只采用最后一次的。
    */
   readonly load: (query: FilterQuery) => void;
@@ -47,9 +48,10 @@ export interface EntityListDataSource {
   /** 查询构造器的字段，用于能查的与显示的不是同一组时（US-551）。 */
   readonly filterFields?: readonly FieldMetadata[];
   /**
-   * 筛选条件平铺（US-551）：只用「且」连接、不分组，同一字段的同一操作符只能出现一次。
+   * 筛选条件平铺（US-551）：只用「且」连接、不分组，同一字段的同一操作符只能出现一次；只有一项条件时用「或」也算平铺。
    * 服务端以具名参数接收条件时用，保证 `load` 收到的条件都表达得出来：
-   * 初始条件不是平铺的时列表不取数，在顶部说明原因，用户清除筛选后再取。
+   * 初始条件不是平铺的，或用了 `filterFields`（没给时是 `fields`）里没有的字段、字段不允许的操作符时，
+   * 列表不取数，在顶部说明原因，用户清除或改好筛选后再取；字段晚到时，到了以后取一次。条件的值不检查。
    */
   readonly flatFilter?: boolean;
   /** 服务端查询与分页；不给时 `records` 是完整的本机投影。 */

@@ -4,16 +4,22 @@ import { createValidationService, type ValidationGroupInput } from '../query-bui
 import type { EntityListDataSource } from './data-source.js';
 import type { FilterQuery } from './types.js';
 
+/** 说明字段或操作符不被接受的校验规则；其余规则管的是值填没填对，不影响条件能不能交出去。 */
+const SCHEMA_RULES: ReadonlySet<string> = new Set(['fieldExists', 'operatorTypeMatch']);
+
 /**
- * 平铺的服务端数据源表达不了当前条件的原因；表达得了时没有。
+ * 平铺的服务端数据源表达不了当前条件的原因：不是平铺的，或有它不认识的字段、字段不允许的操作符；表达得了时没有。
  *
  * @remarks 查询构造器给不出这样的条件，它只来自宿主传入的初始条件。完整投影在内存里筛，任何条件都能算。
  */
 function unsupportedFilter(source: EntityListDataSource, query: FilterQuery, i18n?: ModelI18n): string | undefined {
   if (!source.remote || !source.flatFilter) return undefined;
   const fields = new Map((source.filterFields ?? source.fields).map(field => [field.name, field]));
-  const { errors } = createValidationService({ i18n }).validateFlat(query as ValidationGroupInput, fields);
-  return errors?.[0]?.message;
+  const group = query as ValidationGroupInput;
+  const validation = createValidationService({ i18n });
+  const [flat] = validation.validateFlat(group, fields).errors ?? [];
+  const schema = validation.validateGroup(group, fields).errors?.find(error => SCHEMA_RULES.has(error.rule));
+  return (flat ?? schema)?.message;
 }
 
 /** 独立数据源的取数命令，由 {@link createEntityListSourceFetcher} 创建。每个动作都传入此刻的数据源快照与已应用的条件。 */
@@ -29,7 +35,8 @@ export interface EntityListSourceFetcher {
 /**
  * 创建一个列表的取数命令：它记住最近一次发出的是 `load` 还是 `loadMore`。
  *
- * @remarks 数据源标了 `flatFilter` 而条件不是平铺的，三个动作都不发出，原因见 {@link deriveEntityListSourceState} 的 `error`。
+ * @remarks 数据源标了 `flatFilter` 而条件不是平铺的，或用了它没有的字段、操作符，三个动作都不发出，
+ * 原因见 {@link deriveEntityListSourceState} 的 `error`。
  * @returns 与列表同寿命的取数命令
  */
 export function createEntityListSourceFetcher(): EntityListSourceFetcher {
@@ -61,12 +68,19 @@ export interface EntityListSourceState {
   readonly error?: string;
   /** 正在从头取。 */
   readonly loading: boolean;
+  /**
+   * 当前条件能不能交给服务端；不是服务端数据源时为假。
+   * 列表在条件变化，或它从假变真（条件用到的字段晚到）时从头取一次。
+   */
+  readonly canLoad: boolean;
   /** 能不能重新取：为真时工具栏有刷新，出错时有重试。 */
   readonly canRefresh: boolean;
   /** 服务端数据源的计数文案；完整投影，或还不知道有多少行时为空字符串。 */
   readonly countText: string;
   /** 「加载更多」按钮：没有下一页或出错时隐藏，正在取数时停用。 */
   readonly loadMore: 'hidden' | 'ready' | 'busy';
+  /** 「加载更多」隐藏时，原来停在它上面的焦点交给谁：有「重试」就给它，否则给表格的当前行。 */
+  readonly loadMoreFallback: 'retry' | 'row';
   /** 一行都没有时能不能断定是没有数据：出错或还有下一页时不能。 */
   readonly knownEmpty: boolean;
 }
@@ -92,16 +106,20 @@ export function deriveEntityListSourceState(
   const loading = !reason && !!source?.loading;
   const counted = !!remote && !loading && !(error && rowCount === 0);
   const paging = !!remote?.hasMore && !error;
+  const canLoad = !!remote && !reason;
+  const canRefresh = canLoad || (!reason && !!source?.refresh);
   return {
     error,
     loading,
-    canRefresh: !reason && !!(remote || source?.refresh),
+    canLoad,
+    canRefresh,
     countText:
       counted ? modelText(remote.hasMore ? 'list.remote.loaded' : 'list.remote.total', { count: rowCount }, i18n) : '',
     loadMore:
       !paging ? 'hidden'
       : loading || remote.loadingMore ? 'busy'
       : 'ready',
+    loadMoreFallback: error && canRefresh ? 'retry' : 'row',
     knownEmpty: !error && !remote?.hasMore
   };
 }

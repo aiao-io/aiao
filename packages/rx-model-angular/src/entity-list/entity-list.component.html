@@ -18,6 +18,7 @@
       @if (sourceState().loadMore !== 'hidden') {
         <button
           class="btn btn-ghost btn-xs"
+          #loadMoreButton
           [class.btn-disabled]="sourceState().loadMore === 'busy'"
           [disabled]="sourceState().loadMore === 'busy'"
           [focusableWhenDisabled]="true"
@@ -186,7 +187,7 @@
   <div class="alert alert-error alert-soft mx-4 mt-2 py-2 text-sm" data-testid="entity-list-error" role="alert">
     <span>{{ error }}</span>
     @if (sourceState().canRefresh) {
-      <button class="btn btn-sm" (action)="fetchSource('retry')" type="button" uiButton>
+      <button class="btn btn-sm" #retryButton (action)="fetchSource('retry')" type="button" uiButton>
         {{ t('list.remote.retry') }}
       </button>
     }

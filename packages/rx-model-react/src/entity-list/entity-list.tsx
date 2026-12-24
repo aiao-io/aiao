@@ -115,6 +115,9 @@ export type { EntityInstance, FilterQuery } from '@aiao/rx-model';
 
 const EMPTY_FILTER: FilterQuery = { combinator: 'and', rules: [] };
 
+/** 查询构造器还没报过校验结果时的取值。 */
+const VALID: ValidationResult = { valid: true };
+
 /**
  * `alreadyLinkedIds` 的缺省值。
  *
@@ -417,9 +420,8 @@ export function EntityList({
   const [viewState, setViewState] = useState(createListViewState);
   const [filterQuery, setFilterQuery] = useState<FilterQuery>({ ...EMPTY_FILTER });
   const [pendingQuery, setPendingQuery] = useState<FilterQuery>({ ...EMPTY_FILTER });
-  const [pendingQueryValid, setPendingQueryValid] = useState(true);
-  /** 「确定」不可用时按钮栏的说明。 */
-  const [pendingHint, setPendingHint] = useState('');
+  /** 查询构造器最近一次的校验结果。 */
+  const [pendingValidation, setPendingValidation] = useState(VALID);
   const [showFilterPopover, setShowFilterPopover] = useState(false);
   const [localDraftItems, setLocalDraftItems] = useState<EntityInstance[]>([]);
   const [openDialog, setOpenDialog] = useState<OpenDialog | null>(null);
@@ -464,27 +466,26 @@ export function EntityList({
 
   // namespace/name 变化时重置排序与筛选（对应 Angular 侧 linkedSignal；渲染期调整状态）
   const [prevEntityInputs, setPrevEntityInputs] = useState({ namespace, name });
-  if (prevEntityInputs.namespace !== namespace || prevEntityInputs.name !== name) {
+  const entityChanged = prevEntityInputs.namespace !== namespace || prevEntityInputs.name !== name;
+  if (entityChanged) {
     setPrevEntityInputs({ namespace, name });
     setViewState(createListViewState());
     setFilterQuery({ ...EMPTY_FILTER });
     setPendingQuery({ ...EMPTY_FILTER });
     setLocalDraftItems([]);
-    setPendingQueryValid(true);
-    setPendingHint('');
+    setPendingValidation(VALID);
     setShowFilterPopover(false);
     setOpenDialog(null);
     setDeleteConfirm(null);
     setDeleteError(null);
     setReorderError(null);
   }
-  const activeViewState =
-    prevEntityInputs.namespace === namespace && prevEntityInputs.name === name ? viewState : createListViewState();
+  const activeViewState = entityChanged ? createListViewState() : viewState;
 
-  // initialFilter 变化 → 载入初始筛选（Angular 侧 effect 同语义；渲染期调整状态；
-  // 哨兵初值保证挂载时也走一次解析 —— Angular 的 effect 首跑即执行）
+  // 换实体或 initialFilter 变化 → 载入初始筛选（Angular 侧 linkedSignal 同语义；渲染期调整状态；
+  // 哨兵初值保证挂载时也走一次解析）。换实体时上面刚重置过条件，initialFilter 没变也要重新载入
   const [prevInitialFilter, setPrevInitialFilter] = useState<unknown>(undefined);
-  if (prevInitialFilter !== initialFilter) {
+  if (entityChanged || prevInitialFilter !== initialFilter) {
     setPrevInitialFilter(initialFilter);
     const parsed = parseInitialFilter(initialFilter);
     if (parsed) {
@@ -1038,14 +1039,6 @@ export function EntityList({
     setPendingQuery(query ?? { ...EMPTY_FILTER });
   }, []);
 
-  const onValidationChange = useCallback(
-    (result: ValidationResult): void => {
-      setPendingQueryValid(result.valid);
-      setPendingHint(describeInvalidRules(result, modelI18n));
-    },
-    [modelI18n]
-  );
-
   const applyFilter = useCallback((): void => {
     setFilterQuery({ ...pendingQuery });
     setShowFilterPopover(false);
@@ -1182,15 +1175,16 @@ export function EntityList({
 
   const isBrowser = typeof window !== 'undefined';
 
-  // ── 服务端数据源（US-551）：条件交给服务端，只随条件与是否服务端查询重取，宿主发布新快照不触发 ──
+  // ── 服务端数据源（US-551）：条件交给服务端，只随条件与它能不能交出去重取，宿主发布新快照不触发 ──
   const dataSourceRef = useRef(dataSource);
   useLayoutEffect(() => {
     dataSourceRef.current = dataSource;
   }, [dataSource]);
   const [sourceFetcher] = useState(createEntityListSourceFetcher);
+  const { canLoad } = sourceState;
   useEffect(() => {
-    if (isRemote && dataSourceRef.current) sourceFetcher.load(dataSourceRef.current, filterQuery);
-  }, [isRemote, filterQuery, sourceFetcher]);
+    if (canLoad && dataSourceRef.current) sourceFetcher.load(dataSourceRef.current, filterQuery);
+  }, [canLoad, filterQuery, sourceFetcher]);
   /** 刷新、续取与重试：按最新的数据源快照和已应用的条件发出。 */
   const fetchSource = (command: 'load' | 'loadMore' | 'retry'): void => {
     if (dataSource) sourceFetcher[command](dataSource, filterQuery);
@@ -1200,6 +1194,24 @@ export function EntityList({
     isRemote ? (): void => fetchSource('loadMore')
     : !dataSource && entityCls ? (): void => list.loadMore()
     : undefined;
+
+  // ── 「加载更多」移除时交出焦点（US-551）：卸下引用时按钮还在页面里，提交之后就看不出焦点在不在它上面了 ──
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const loadMoreFocusedRef = useRef(false);
+  const trackLoadMoreFocus = useCallback(
+    (button: HTMLButtonElement) => () => {
+      loadMoreFocusedRef.current = document.activeElement === button;
+    },
+    []
+  );
+  const { loadMore: loadMoreState, loadMoreFallback } = sourceState;
+  useEffect(() => {
+    const orphaned = loadMoreState === 'hidden' && loadMoreFocusedRef.current;
+    loadMoreFocusedRef.current = false;
+    if (!orphaned) return;
+    if (loadMoreFallback === 'retry') retryButtonRef.current?.focus();
+    else queryTableRef.current?.restoreRowFocus({ current: true });
+  }, [loadMoreState, loadMoreFallback]);
 
   return (
     <div
@@ -1242,6 +1254,7 @@ export function EntityList({
               disabled={sourceState.loadMore === 'busy'}
               focusableWhenDisabled
               onClick={() => fetchSource('loadMore')}
+              ref={trackLoadMoreFocus}
               type='button'
             >
               {t('list.remote.loadMore')}
@@ -1306,10 +1319,9 @@ export function EntityList({
             fields={queryBuilderFields}
             flat={!!dataSource?.flatFilter}
             initialQuery={filterQuery}
-            pendingQueryValid={pendingQueryValid}
-            pendingHint={pendingHint}
+            pendingValidation={pendingValidation}
             onQueryChange={onQueryChange}
-            onValidationChange={onValidationChange}
+            onValidationChange={setPendingValidation}
             onApply={applyFilter}
           />
           {/* 快捷清除筛选：有筛选时工具栏一键还原 */}
@@ -1378,7 +1390,7 @@ export function EntityList({
         >
           <span>{sourceState.error}</span>
           {sourceState.canRefresh && (
-            <Button className='btn btn-sm' onClick={() => fetchSource('retry')} type='button'>
+            <Button className='btn btn-sm' onClick={() => fetchSource('retry')} ref={retryButtonRef} type='button'>
               {t('list.remote.retry')}
             </Button>
           )}
@@ -1572,8 +1584,7 @@ interface FilterPopoverProps {
   fields: FieldMetadata[];
   flat: boolean;
   initialQuery: FilterQuery;
-  pendingQueryValid: boolean;
-  pendingHint: string;
+  pendingValidation: ValidationResult;
   onQueryChange: (query: FilterQuery | undefined) => void;
   onValidationChange: (result: ValidationResult) => void;
   onApply: () => void;
@@ -1587,13 +1598,13 @@ function FilterPopover({
   fields,
   flat,
   initialQuery,
-  pendingQueryValid,
-  pendingHint,
+  pendingValidation,
   onQueryChange,
   onValidationChange,
   onApply
 }: FilterPopoverProps): JSX.Element {
-  const { t } = useModelI18n();
+  const { t, runtime: modelI18n } = useModelI18n();
+  const pendingQueryValid = pendingValidation.valid;
 
   return (
     <Popover open={open} onOpenChange={onOpenChange} modal>
@@ -1632,7 +1643,7 @@ function FilterPopover({
           >
             {!pendingQueryValid && (
               <span className='text-error mr-auto text-xs' role='status' data-rx-filter-hint>
-                {pendingHint}
+                {describeInvalidRules(pendingValidation, modelI18n)}
               </span>
             )}
             <Button

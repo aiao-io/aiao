@@ -56,10 +56,12 @@ import type { VersionManager } from '@aiao/rx-plugin-history';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { isPlatformBrowser } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  ElementRef,
   ErrorHandler,
   forwardRef,
   HostListener,
@@ -402,11 +404,19 @@ export class EntityListComponent implements OnDestroy {
   /** 级联新增模式下本地草稿子实体（未保存到DB，由父实体级联保存） */
   readonly #localDraftItems = signal<EntityInstance[]>([]);
 
+  /** 查询构造器最近一次的校验结果。 */
+  readonly #pendingValidation = signal<ValidationResult>({ valid: true });
+
   readonly #querySorts = computed(() => this.viewState().sorts);
   readonly #groupBy = computed(() => this.viewState().groupBy);
+  /** 当前条件能不能交给服务端：单独派生，取数状态每来一份新快照都是新对象，直接依赖它会重取（US-551）。 */
+  readonly #canLoad = computed(() => this.sourceState().canLoad);
 
   /** 内部查询表格：拖放被拒或落库失败时恢复行序 */
   private readonly queryTable = viewChild(QueryTableComponent);
+  /** 「加载更多」与「重试」按钮：前者从页面移除时要交出焦点（US-551）。 */
+  private readonly loadMoreButton = viewChild<ElementRef<HTMLElement>>('loadMoreButton');
+  private readonly retryButton = viewChild<ElementRef<HTMLElement>>('retryButton');
 
   // ── Protected view bindings ───────────────────────────────────────────
   protected readonly Undo2 = Undo2;
@@ -573,25 +583,17 @@ export class EntityListComponent implements OnDestroy {
   );
 
   // ── Reactive state ────────────────────────────────────────────────────
-  readonly filterQuery: WritableSignal<FilterQuery> = linkedSignal(() => {
-    this.namespace();
-    this.name();
-    return { ...EMPTY_FILTER };
-  });
+  readonly filterQuery = this.#linkFilterToInputs();
 
   readonly $isFilterQuery = computed(() => this.filterQuery().rules.length > 0);
 
   readonly showFilterPopover = signal(false);
 
-  readonly pendingQuery: WritableSignal<FilterQuery> = linkedSignal(() => {
-    this.namespace();
-    this.name();
-    return { ...EMPTY_FILTER };
-  });
+  readonly pendingQuery = this.#linkFilterToInputs();
 
-  readonly pendingQueryValid = signal(true);
-  /** 「确定」不可用时按钮栏的说明。 */
-  readonly pendingHint = signal('');
+  readonly pendingQueryValid = computed(() => this.#pendingValidation().valid);
+  /** 「确定」不可用时按钮栏的说明：由校验结果现算，切换语言立即更新。 */
+  readonly pendingHint = computed(() => describeInvalidRules(this.#pendingValidation(), this.modelI18n));
 
   readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
@@ -749,17 +751,23 @@ export class EntityListComponent implements OnDestroy {
     effect(() => this.#list().setGroupBy(this.#groupBy()));
     effect(() => this.#list().setCapabilityContext(this.#capabilityContext(), this.#capabilities()));
 
-    effect(() => {
-      const parsed = parseInitialFilter(this.initialFilter());
-      if (!parsed) return;
-      this.pendingQuery.set(parsed);
-      this.filterQuery.set(parsed);
-    });
-
-    // 条件交给服务端：只随条件与是否服务端查询重取，宿主发布新快照不触发（US-551）
+    // 条件交给服务端：只随条件与它能不能交出去重取，宿主发布新快照不触发（US-551）
     effect(() => {
       this.filterQuery();
-      if (this.isRemote()) untracked(() => this.fetchSource('load'));
+      if (this.#canLoad()) untracked(() => this.fetchSource('load'));
+    });
+
+    // 「加载更多」从页面移除时焦点还在它上面，就交给「重试」或表格（US-551）；
+    // 组件的 effect 先于模板更新执行，这时按钮还在页面上；服务端渲染也执行 effect，那里没有焦点可交
+    effect(() => {
+      const { loadMore, loadMoreFallback } = this.sourceState();
+      const button = untracked(this.loadMoreButton)?.nativeElement;
+      if (loadMore !== 'hidden' || !this.isBrowser || !button || document.activeElement !== button) return;
+      const handOver = (): void => {
+        if (loadMoreFallback === 'retry') this.retryButton()?.nativeElement.focus();
+        else this.queryTable()?.restoreRowFocus({ current: true });
+      };
+      afterNextRender(handOver, { injector: this.#injector });
     });
 
     let previousEntityKey: string | undefined;
@@ -772,8 +780,7 @@ export class EntityListComponent implements OnDestroy {
       if (key === previousEntityKey) return;
       previousEntityKey = key;
       this.#localDraftItems.set([]);
-      this.pendingQueryValid.set(true);
-      this.pendingHint.set('');
+      this.#pendingValidation.set({ valid: true });
       this.showFilterPopover.set(false);
       this.reorderError.set(null);
       this.deleteError.set(null);
@@ -845,8 +852,7 @@ export class EntityListComponent implements OnDestroy {
   }
 
   onValidationChange(result: ValidationResult): void {
-    this.pendingQueryValid.set(result.valid);
-    this.pendingHint.set(describeInvalidRules(result, this.modelI18n));
+    this.#pendingValidation.set(result);
   }
 
   onCellChanged(event: CellChangeEvent): void {
@@ -1088,6 +1094,19 @@ export class EntityListComponent implements OnDestroy {
   }
 
   // ── Private helpers ───────────────────────────────────────────────────
+
+  /**
+   * 随实体与初始条件更新的筛选条件：换实体时重新载入当前的初始条件，没有就清空（US-551）；
+   * 实体没变而初始条件没有或格式非法时，保留现有条件。
+   * @remarks 由输入派生而不是在 effect 里写：换实体时新列表第一次查询用的就是新条件。
+   */
+  #linkFilterToInputs(): WritableSignal<FilterQuery> {
+    return linkedSignal<{ key: string; raw: string | undefined }, FilterQuery>({
+      source: () => ({ key: this.#entityKey(), raw: this.initialFilter() }),
+      computation: ({ key, raw }, previous) =>
+        parseInitialFilter(raw) ?? (previous?.source.key === key ? previous.value : { ...EMPTY_FILTER })
+    });
+  }
 
   /** 按实体仓库装配列表控制器；初始输入取当下的值，之后由 effect 同步 */
   #createList({ cls, fixedQuery }: ListIdentity): RepositoryListController {
