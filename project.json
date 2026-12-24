@@ -125,18 +125,23 @@
       }
     },
     "headless-consumer": {
-      "// cache": "在工作区外复制四个 headless 构建产物，验证 exports、类型文件和无 VTable 导入。",
+      "// cache": "在工作区外用构建产物查两件事：四个 headless 入口的 exports、类型文件和无 VTable 导入；PGlite 适配器的 OPFS 模式在 Vite 开发与生产两种模式下真能打开库。",
       "executor": "nx:run-commands",
       "cache": false,
-      "inputs": ["{workspaceRoot}/scripts/audit/headless-consumer.mjs", "^production"],
+      "inputs": [
+        "{workspaceRoot}/scripts/audit/headless-consumer.mjs",
+        "{workspaceRoot}/scripts/audit/pglite-opfs-consumer.mjs",
+        "^production"
+      ],
       "dependsOn": [
         {
           "target": "build",
-          "projects": ["rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue"]
+          "projects": ["rx-model", "rx-model-angular", "rx-model-react", "rx-model-vue", "rx-adapter-pglite"]
         }
       ],
       "options": {
-        "command": "node scripts/audit/headless-consumer.mjs"
+        "commands": ["node scripts/audit/headless-consumer.mjs", "node scripts/audit/pglite-opfs-consumer.mjs"],
+        "parallel": false
       }
     },
     "lint": {

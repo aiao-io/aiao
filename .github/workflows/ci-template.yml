@@ -449,7 +449,7 @@ jobs:
           #   ai-example         打包核心查入口 TSDoc，编译并执行离线 AI 样例（@aiao/source，US-602 AC#12/#15）；
           #                      根 package.json 依赖核心 / PGlite / history，改这三个包或 scripts/ 都会让它进 affected
           #   release-consumers  发布 tarball 的隔离消费验证（@aiao/source，US-602 AC#8）
-          #   headless-consumer  四个模型包 /headless 构建产物的工作区外消费验证（@aiao/source，US-403）；
+          #   headless-consumer  四个模型包 /headless 构建产物（US-403）与 PGlite 适配器 OPFS 模式的工作区外消费验证（@aiao/source）；
           #                      根 project.json 用 implicitDependencies 依赖这四个包，只改模型包也会让它进 affected
           # 后五个都 dependsOn build；audit-secrets / audit-lazy-backend 是这一组里仅有的两道有安全/隐私含义的门禁 ——
           # 前者防凭据外泄，后者防桌面传输客户端代码进浏览器 bundle（US-505 AC#10）。
@@ -1384,6 +1384,7 @@ jobs:
   #                       所以这个 job 也要装 chromium。
   #   headless-consumer   四个模型包 /headless 构建产物的工作区外消费验证（US-403）：exports 目标与 .d.ts 存在、
   #                       四个入口可导入，loader 拒绝任何 VTable 导入（dependsOn 四个包的 build，下面的 TypeDoc 预构建已覆盖）。
+  #                       再用 PGlite 适配器的构建产物，在 Vite 开发与生产两种模式下于 chromium 里打开 OPFS 库、写入并重连读回。
   #
   # 后五个都带构建依赖，这也正是它们不能并进 setup 那个免构建门禁 job 的原因。
   extras:
@@ -1405,7 +1406,7 @@ jobs:
           # 三个 Angular 生产构建，加上下面 TypeDoc 那 26 个包的产物。
           free-disk: 'true'
       - uses: ./.github/actions/nx-cache-restore
-      # release-consumers 的 model-headless 组合在 chromium 里跑三框架 headless 示例
+      # release-consumers 的 model-headless 组合在 chromium 里跑三框架 headless 示例，headless-consumer 在 chromium 里开 PGlite 的 OPFS 库
       - uses: ./.github/actions/playwright-chromium
 
       # api-docs 的 TypeDoc 用**每个包自己的** tsconfig 编译 src/index.ts，跨包 import

@@ -18,15 +18,15 @@ AiaoRX 适配器，使用 PGlite 在浏览器中运行 PostgreSQL。
 
 ## 与其他适配器对比
 
-| 特性       | PGlite                      | wa-sqlite | sqlite-wasm |
-| ---------- | --------------------------- | --------- | ----------- |
-| 数据库引擎 | PostgreSQL                  | SQLite    | SQLite      |
-| 运行资产   | 约 50.9 MB（未压缩 Worker） | ~500KB    | ~800KB      |
-| 全文搜索   | tsvector                    | FTS5      | FTS5        |
-| JSON 支持  | JSONB                       | JSON1     | JSON1       |
-| 生态兼容   | PostgreSQL                  | SQLite    | SQLite      |
+| 特性       | PGlite             | wa-sqlite | sqlite-wasm |
+| ---------- | ------------------ | --------- | ----------- |
+| 数据库引擎 | PostgreSQL         | SQLite    | SQLite      |
+| 运行资产   | 约 17 MB（未压缩） | ~500KB    | ~800KB      |
+| 全文搜索   | tsvector           | FTS5      | FTS5        |
+| JSON 支持  | JSONB              | JSON1     | JSON1       |
+| 生态兼容   | PostgreSQL         | SQLite    | SQLite      |
 
-体积按当前构建产物口径记录：浏览器 Worker 未压缩约 50.9 MB，npm tarball 压缩后约 16.9 MB。实际首次传输量取决于部署端压缩，后续加载取决于浏览器缓存策略。
+运行资产指 `@electric-sql/pglite` 0.5.12 的 `pglite.wasm`、`initdb.wasm` 与 `pglite.data`，适配器自己的包不含它们。实际首次传输量取决于部署端压缩，后续加载取决于浏览器缓存策略。
 
 ## 安装
 
@@ -65,6 +65,15 @@ await rx.disconnect('pglite');
 从 0.0.32 起，`store: 'idb'` 时，`save()` 与事务返回即已写进 IndexedDB，之后刷新或关掉页面不会丢。写不进去（例如配额用满）时抛 `AiaoRxAdapterPGliteError`，`code` 是 `DURABILITY_LOST`：事务已经提交，但刷新会丢；不要重存，腾出空间后这个库的下一次读写或断开连接会补写。空间没有腾出来之前，读照常，写入不执行，`code` 是 `STORAGE_NOT_WRITABLE`，腾出空间后需要重做。
 
 更看重写入速度、可以接受刷新时丢掉最后几次写入时，传 `relaxedDurability: true`，写入改为后台落盘，断开连接也不等它，失败不报给调用方。详见[写入何时落盘](https://docs.aiao.io/docs/adapters/pglite#写入何时落盘)。
+
+### OPFS 模式
+
+不写 `store`，改传 `dataDir: 'opfs-ahp://<名字>'`，PGlite 就在 Worker 里运行，数据存在 OPFS。
+
+- **Vite**：配置 `optimizeDeps.exclude: ['@aiao/rx-adapter-pglite']` 与 `worker.format: 'es'`。Vite 6 不写 `worker.format` 时生产构建会失败，不用 OPFS 也一样。
+- **Angular CLI**：由应用创建 Worker，经 `worker` 选项交给适配器。
+
+Worker 起不来时，`connect()` 抛 `AiaoRxAdapterPGliteError`，`code` 是 `WORKER_START_FAILED`。写法详见 [OPFS 模式](https://docs.aiao.io/docs/adapters/pglite#opfs-模式实验性)。
 
 ## 事务 API（C2 已落地第二步）
 
