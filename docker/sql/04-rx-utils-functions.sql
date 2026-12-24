@@ -691,7 +691,8 @@ $$;
  *
  * rx_mutations 在 p_receipts = true、整组子事务因可归类错误回滚后调用。每个实体单独
  * 一个子事务调 rx_mutations_apply_group：42501 → denied、RX001 → gone、
- * 23503 → dependency（并解析 dependsOn）；其他错误原样上抛，让整轮失败。
+ * 23503 → dependency（并解析 dependsOn）；23505 不是拒绝，记成 waiting 交给 rx_mutations_apply_groups 往后放；
+ * 其他错误原样上抛，让整轮失败。
  * 单独成函数是为了让 rx_mutations 的嵌套保持在 3 层以内。
  *
  * @param p_op 'INSERT' | 'UPDATE' | 'DELETE'
@@ -701,7 +702,8 @@ $$;
  * @param p_skip_sync 同 rx_mutations_apply_group
  * @returns {upserted, updated, deleted, entities}；entities 以 rx_mutations 内部的实体键
  *          jsonb_build_array(schema, table, entityId)::text 为键，值为
- *          {status: 'applied'} 或 {status: 'rejected', code, reason, message, dependsOn?}
+ *          {status: 'applied'}、{status: 'rejected', code, reason, message, dependsOn?} 或
+ *          {status: 'waiting', code: '23505', message}；没写进去的另带 detail 与 constraint，不进回执
  */
 CREATE OR REPLACE FUNCTION public.rx_mutations_replay_group(
   p_op text,
@@ -726,6 +728,7 @@ DECLARE
   v_outcome jsonb;
   v_message text;
   v_constraint text;
+  v_detail text;
 BEGIN
   FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(p_items) AS t(value)
   LOOP
@@ -741,22 +744,28 @@ BEGIN
       v_deleted := v_deleted + (v_result->>'deleted')::int;
     EXCEPTION
       WHEN insufficient_privilege THEN
-        GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+        GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT, v_constraint = CONSTRAINT_NAME, v_detail = PG_EXCEPTION_DETAIL;
         v_outcome := pg_catalog.jsonb_build_object(
           'status', 'rejected', 'code', '42501', 'reason', 'denied', 'message', v_message
         );
       WHEN SQLSTATE 'RX001' THEN
-        GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+        GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT, v_constraint = CONSTRAINT_NAME, v_detail = PG_EXCEPTION_DETAIL;
         v_outcome := pg_catalog.jsonb_build_object(
           'status', 'rejected', 'code', 'RX001', 'reason', 'gone', 'message', v_message
         );
       WHEN foreign_key_violation THEN
-        GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT, v_constraint = CONSTRAINT_NAME;
+        GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT, v_constraint = CONSTRAINT_NAME, v_detail = PG_EXCEPTION_DETAIL;
         v_outcome := pg_catalog.jsonb_build_object(
           'status', 'rejected', 'code', '23503', 'reason', 'dependency', 'message', v_message,
           'dependsOn', public.rx_mutations_depends_on(p_schema, p_table, v_constraint, v_item)
         );
+      WHEN unique_violation THEN
+        GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT, v_constraint = CONSTRAINT_NAME, v_detail = PG_EXCEPTION_DETAIL;
+        v_outcome := pg_catalog.jsonb_build_object('status', 'waiting', 'code', '23505', 'message', v_message);
     END;
+    IF v_outcome->>'status' != 'applied' THEN
+      v_outcome := v_outcome || pg_catalog.jsonb_build_object('detail', v_detail, 'constraint', v_constraint);
+    END IF;
 
     v_entities := v_entities || pg_catalog.jsonb_build_object(
       pg_catalog.jsonb_build_array(p_schema, p_table, v_entity_id)::text, v_outcome
@@ -1150,8 +1159,14 @@ $$;
 /**
  * rx_mutations_apply_groups - rx_mutations 第 3 步：按载荷顺序执行业务写（US-218 阶段 B，US-038 抽出）
  *
- * 只执行 p_ops 里的那几类组，跳过不是 pending 的实体。p_receipts = true 时每组一个子事务，组失败且错误可归类时
- * 逐实体重放；否则第一个错误原样上抛。INSERT / UPDATE 组里属于 p_deferred 的列先拿掉，记进返回值的 deferred。
+ * 只执行 p_ops 里的那几类组，跳过不是 pending 的实体。每组一个子事务，组失败且错误可归类时逐实体重放；p_receipts = false 时
+ * 只有唯一冲突（以及有实体在等时的其他错误）才重放，否则第一个错误原样上抛。INSERT / UPDATE 组里属于 p_deferred 的列先拿掉，
+ * 记进返回值的 deferred。
+ *
+ * 唯一值换手（改名后或删掉后用旧名新建、接力改名）：占用旧值的写入先于让出旧值的执行，唯一索引逐行检查，会报 23505。
+ * 撞上的实体保持 pending、原因记在 waiting 里，由 rx_mutations 等别的写完再跑一遍；引用着它们而报 23503 的一起等，
+ * waiting 记它等的那次唯一冲突（chained = true）。等待期间自己那一行被同批的删除级联带走的，再写就丢行或让日志与业务行分叉，
+ * 按它等的唯一冲突整批失败。
  *
  * @param p_groups rx_mutations 固化的组
  * @param p_entities 实体状态（键为 ["schema","table","entityId"] 的文本）
@@ -1181,8 +1196,13 @@ DECLARE
   v_filtered_items jsonb;
   entity_id text;
   v_entity_key text;
-  v_group_ok boolean;
+  v_entity jsonb;
   v_group_result jsonb;
+  v_outcome jsonb;
+  -- 还有实体在等唯一值时，是其中一条撞上的那次冲突；没有时为 NULL
+  v_blocked jsonb;
+  v_relation regclass;
+  v_lost boolean;
   v_columns text[];
   v_column text;
   v_values jsonb;
@@ -1191,6 +1211,11 @@ DECLARE
   v_updated int := 0;
   v_deleted int := 0;
 BEGIN
+  SELECT value->'waiting' INTO v_blocked
+  FROM pg_catalog.jsonb_each(p_entities)
+  WHERE value ? 'waiting' AND NOT (value->'waiting' ? 'chained')
+  LIMIT 1;
+
   FOR v_phase_group IN
     SELECT g.ord AS grp_ord, g.val->>'schema' AS schema_name, g.val->>'table' AS table_name,
            g.val->>'op' AS op, g.val->'items' AS items
@@ -1236,40 +1261,65 @@ BEGIN
 
     CONTINUE WHEN pg_catalog.jsonb_array_length(v_filtered_items) = 0;
 
-    v_group_ok := true;
-    IF p_receipts THEN
-      BEGIN
-        v_group_result := public.rx_mutations_apply_group(
-          v_phase_group.op, v_phase_group.schema_name, v_phase_group.table_name, v_filtered_items, p_skip_sync
-        );
-      EXCEPTION
-        WHEN insufficient_privilege OR SQLSTATE 'RX001' OR foreign_key_violation THEN
-          v_group_ok := false;
-      END;
-    ELSE
-      -- p_receipts = false：不开子事务，第一个错误原样上抛（全有或全无，等于阶段 A）
+    BEGIN
       v_group_result := public.rx_mutations_apply_group(
+        v_phase_group.op, v_phase_group.schema_name, v_phase_group.table_name, v_filtered_items, p_skip_sync
+      );
+    EXCEPTION
+      WHEN insufficient_privilege OR SQLSTATE 'RX001' OR foreign_key_violation OR unique_violation THEN
+        -- p_receipts = false：除了唯一值换手，第一个错误原样上抛（全有或全无，等于阶段 A）
+        IF NOT p_receipts AND v_blocked IS NULL AND SQLSTATE != '23505' THEN
+          RAISE;
+        END IF;
+        v_group_result := NULL;
+    END;
+    -- 组失败：整组已回滚，逐实体各自子事务重放
+    IF v_group_result IS NULL THEN
+      v_group_result := public.rx_mutations_replay_group(
         v_phase_group.op, v_phase_group.schema_name, v_phase_group.table_name, v_filtered_items, p_skip_sync
       );
     END IF;
 
-    IF v_group_ok THEN
-      FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(v_filtered_items) AS t(value)
-      LOOP
-        entity_id := CASE WHEN v_phase_group.op = 'DELETE' THEN v_item #>> '{}' ELSE v_item->>'id' END;
-        v_entity_key := pg_catalog.jsonb_build_array(v_phase_group.schema_name, v_phase_group.table_name, entity_id)::text;
-        v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_entity_key, 'status'], '"applied"'::jsonb, true);
-      END LOOP;
-    ELSE
-      -- 组失败（只有 p_receipts = true 才会走到这）：整组已回滚，逐实体各自子事务重放，
-      -- 每个实体的 applied / rejected 结果合并回 v_entities（保留已有的 localIds 等字段）
-      v_group_result := public.rx_mutations_replay_group(
-        v_phase_group.op, v_phase_group.schema_name, v_phase_group.table_name, v_filtered_items, p_skip_sync
+    -- 每个实体的结果合并回 v_entities（保留已有的 localIds 等字段）
+    FOR v_item IN SELECT value FROM pg_catalog.jsonb_array_elements(v_filtered_items) AS t(value)
+    LOOP
+      entity_id := CASE WHEN v_phase_group.op = 'DELETE' THEN v_item #>> '{}' ELSE v_item->>'id' END;
+      v_entity_key := pg_catalog.jsonb_build_array(v_phase_group.schema_name, v_phase_group.table_name, entity_id)::text;
+      v_entity := v_entities->v_entity_key;
+      v_outcome := COALESCE(v_group_result->'entities'->v_entity_key, '{"status": "applied"}'::jsonb);
+
+      IF v_outcome->>'code' = '23505' THEN
+        v_blocked := COALESCE(v_blocked, v_outcome);
+        v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_entity_key, 'waiting'], v_outcome, true);
+        CONTINUE;
+      ELSIF v_outcome->>'code' = '23503' AND v_blocked IS NOT NULL THEN
+        v_entities := pg_catalog.jsonb_set(
+          v_entities, ARRAY[v_entity_key, 'waiting'], v_blocked || '{"chained": true}'::jsonb, true
+        );
+        CONTINUE;
+      END IF;
+
+      -- 等过的实体：它那一行在等待期间被同批的删除级联带走了没有。推送看触发器捕获的实际删除，直写的修改看有没有改到行
+      v_lost := false;
+      IF v_entity ? 'waiting' AND v_phase_group.op != 'DELETE' THEN
+        v_relation := pg_catalog.to_regclass(pg_catalog.format('%I.%I', v_phase_group.schema_name, v_phase_group.table_name));
+        v_lost := COALESCE(v_outcome->>'code' = 'RX001', false) OR COALESCE(
+          NULLIF(pg_catalog.current_setting('rx.captured_deletes', true), '')::jsonb ? pg_catalog.jsonb_build_array(
+            COALESCE(pg_catalog.pg_partition_root(v_relation), v_relation)::oid::text, entity_id
+          )::text, false
+        );
+      END IF;
+      IF v_lost OR (v_outcome->>'status' = 'rejected' AND NOT p_receipts) THEN
+        v_outcome := CASE WHEN v_lost THEN v_entity->'waiting' ELSE v_outcome END;
+        RAISE EXCEPTION USING
+          ERRCODE = v_outcome->>'code', MESSAGE = v_outcome->>'message',
+          DETAIL = v_outcome->>'detail', CONSTRAINT = v_outcome->>'constraint';
+      END IF;
+
+      v_entities := pg_catalog.jsonb_set(
+        v_entities, ARRAY[v_entity_key], (v_entity - 'waiting') || (v_outcome - 'detail' - 'constraint'), true
       );
-      SELECT v_entities || pg_catalog.jsonb_object_agg(r.key, (v_entities->r.key) || r.value)
-      INTO v_entities
-      FROM pg_catalog.jsonb_each(v_group_result->'entities') AS r(key, value);
-    END IF;
+    END LOOP;
 
     v_upserted := v_upserted || (v_group_result->'upserted');
     v_updated := v_updated + (v_group_result->>'updated')::int;
@@ -1346,10 +1396,13 @@ $$;
  * 1. 固化每条 change 的前后完整快照
  * 2. 按 clientId 排序逐个加咨询锁；本批每个实体若其全部 main 源 (clientId, localId) 已在
  *    rx_change 中，标记该实体 applied 并跳过业务写（幂等重放）
- * 3. 业务写按 upsert 组 → update 组 → delete 组、载荷顺序执行，跳过已标记的实体：
- *    p_receipts = true 时每组一个子事务；组失败且错误可归类（42501/RX001/23503）→
+ * 3. 业务写按 upsert 组 → update 组 → delete 组、载荷顺序执行，跳过已标记的实体，每组一个子事务：
+ *    p_receipts = true 时组失败且错误可归类（42501/RX001/23503）→
  *    回滚该组、组内逐实体各自子事务重放，每个实体各自 applied / rejected；
- *    p_receipts = false 时不开子事务，第一个错误原样上抛（全有或全无，等于阶段 A）
+ *    p_receipts = false 时第一个错误原样上抛（全有或全无，等于阶段 A）；
+ *    撞上唯一约束（23505）的实体往后放，等别的写完再跑一遍，直到没有进展：改名后或删掉后用旧名新建、接力改名都写得进去。
+ *    排不开的（互换、真有重复）整批报 23505，不归成逐实体的拒绝：客户端收到被拒会把本地那几行改回远端的样子、不再推送，
+ *    用户的修改就没了；整批失败时修改还在本地等着推送
  * 4. 经 rx_insert_changes（SECURITY DEFINER）写 rx_change：按 p_changes 原顺序，只写 applied 实体的 main 日志与全部非 main 日志；
  *    main 上落库的每条日志同时记一条变更历史（rx_change_history，US-229），被级联删除的子行记为服务端级联
  * 5. 给了 p_backend_id 时比对远端身份（US-245）：不是 rx_backend_id() 就抛 RX005，整个事务回滚，DETAIL 是远端当前身份
@@ -1438,6 +1491,9 @@ DECLARE
   v_round_entities jsonb;
   v_excluded jsonb := '{}'::jsonb;
   v_retry_outcome jsonb;
+  v_pending int;
+  v_waiting int;
+  v_blocked jsonb;
 BEGIN
   -- 预期的远端身份先比一次（US-245）：远端已换身份时一行业务都不写、不碰日志锁就拒绝，停在身份不匹配的客户端反复推送
   -- 也不会在服务端留下死元组、序列空洞或业务触发器的非事务副作用。写完日志之后的第 5 步还会再比一次
@@ -1641,20 +1697,23 @@ BEGIN
   -- 3. 按载荷顺序分组执行业务写；跳过已判定为 applied 的实体（幂等重放）。
   --    外键成环（US-038）时客户端带 p_deferred_columns：分三遍执行——写 INSERT / UPDATE 时这些列先拿掉（新建即为空、
   --    修改即不改），在执行 DELETE 之前补写，最后执行 DELETE。补写失败时整轮回滚，把该实体按补写的错误标为被拒后重来；
-  --    排除集只增不减，循环必然收敛。不带延迟列时只走一遍，与从前逐字相同
-  IF v_deferred = '{}'::jsonb THEN
-    v_round := public.rx_mutations_apply_groups(
-      v_groups, v_entities, ARRAY['INSERT', 'UPDATE', 'DELETE'], p_skip_sync, p_receipts, '{}'::jsonb
-    );
-  ELSE
-    v_round_entities := v_entities;
+  --    排除集只增不减，循环必然收敛。
+  --    有实体在等唯一值时再跑一遍，只写还在等的；每一遍至少要少等一个，否则按第一个等着的冲突整批失败
+  v_round_entities := v_entities;
+  SELECT pg_catalog.count(*) INTO v_pending
+  FROM pg_catalog.jsonb_each(v_entities) WHERE value->>'status' = 'pending';
+  LOOP
+    v_entities := v_round_entities;
+    FOR v_rec IN SELECT key, value FROM pg_catalog.jsonb_each(v_excluded)
     LOOP
-      v_entities := v_round_entities;
-      FOR v_rec IN SELECT key, value FROM pg_catalog.jsonb_each(v_excluded)
-      LOOP
-        v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_rec.key], (v_entities->v_rec.key) || v_rec.value);
-      END LOOP;
-      v_retry_outcome := NULL;
+      v_entities := pg_catalog.jsonb_set(v_entities, ARRAY[v_rec.key], (v_entities->v_rec.key) || v_rec.value);
+    END LOOP;
+    v_retry_outcome := NULL;
+    IF v_deferred = '{}'::jsonb THEN
+      v_round := public.rx_mutations_apply_groups(
+        v_groups, v_entities, ARRAY['INSERT', 'UPDATE', 'DELETE'], p_skip_sync, p_receipts, '{}'::jsonb
+      );
+    ELSE
       BEGIN
         v_round := public.rx_mutations_apply_groups(
           v_groups, v_entities, ARRAY['INSERT', 'UPDATE'], p_skip_sync, p_receipts, v_deferred
@@ -1662,7 +1721,16 @@ BEGIN
         v_entities := v_round->'entities';
         -- 补写失败的实体与原因放在变量里带出去：整轮回滚会连同事务设置一起撤销，变量不会
         v_retry_outcome := public.rx_mutations_fill_deferred(v_round->'deferred', v_entities, p_receipts);
-        IF v_retry_outcome IS NOT NULL THEN
+        -- 补写的列指着还在等唯一值的行：不能当成父行不存在，按那次唯一冲突整批失败
+        SELECT value->'waiting' INTO v_blocked
+        FROM pg_catalog.jsonb_each(v_entities)
+        WHERE v_retry_outcome->'outcome'->>'code' = '23503' AND value ? 'waiting'
+        LIMIT 1;
+        IF v_blocked IS NOT NULL THEN
+          RAISE EXCEPTION USING
+            ERRCODE = v_blocked->>'code', MESSAGE = v_blocked->>'message',
+            DETAIL = v_blocked->>'detail', CONSTRAINT = v_blocked->>'constraint';
+        ELSIF v_retry_outcome IS NOT NULL THEN
           RAISE EXCEPTION USING ERRCODE = 'RX004', MESSAGE = 'rx: deferred foreign key retry';
         END IF;
         v_deletes := public.rx_mutations_apply_groups(
@@ -1674,7 +1742,6 @@ BEGIN
           'updated', (v_round->>'updated')::int + (v_deletes->>'updated')::int,
           'deleted', (v_round->>'deleted')::int + (v_deletes->>'deleted')::int
         );
-        EXIT;
       EXCEPTION
         WHEN SQLSTATE 'RX004' THEN
           -- 补写失败的实体：整轮已回滚（含本轮的业务写与删除捕获），下一轮不再写它
@@ -1682,13 +1749,31 @@ BEGIN
             RAISE EXCEPTION 'rx: deferred foreign key retry did not converge for %', v_retry_outcome->>'key';
           END IF;
           v_excluded := v_excluded || pg_catalog.jsonb_build_object(v_retry_outcome->>'key', v_retry_outcome->'outcome');
+          CONTINUE;
       END;
-    END LOOP;
-  END IF;
-  v_entities := v_round->'entities';
-  upsert_results := v_round->'upserted';
-  update_count := (v_round->>'updated')::int;
-  delete_count := (v_round->>'deleted')::int;
+    END IF;
+
+    v_round_entities := v_round->'entities';
+    upsert_results := upsert_results || (v_round->'upserted');
+    update_count := update_count + (v_round->>'updated')::int;
+    delete_count := delete_count + (v_round->>'deleted')::int;
+
+    SELECT pg_catalog.count(*) INTO v_waiting
+    FROM pg_catalog.jsonb_each(v_round_entities) WHERE value ? 'waiting';
+    EXIT WHEN v_waiting = 0;
+    IF v_waiting = v_pending THEN
+      SELECT v_round_entities->key->'waiting' INTO v_blocked
+      FROM pg_catalog.unnest(v_entity_order) WITH ORDINALITY AS t(key, ord)
+      WHERE v_round_entities->key ? 'waiting'
+      ORDER BY ord
+      LIMIT 1;
+      RAISE EXCEPTION USING
+        ERRCODE = v_blocked->>'code', MESSAGE = v_blocked->>'message',
+        DETAIL = v_blocked->>'detail', CONSTRAINT = v_blocked->>'constraint';
+    END IF;
+    v_pending := v_waiting;
+  END LOOP;
+  v_entities := v_round_entities;
 
   -- 显式删除与捕获的实际删除按 id 列类型的等值配对，与 rx_batch_delete 的 id = ANY($1::类型[]) 同一判据：
   -- uuid 大小写、numeric 的精度与小数位（"1" 与存储的 1.00）这类拼写差异都认成同一行，不比文本。
