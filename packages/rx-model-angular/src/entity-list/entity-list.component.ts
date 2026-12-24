@@ -674,6 +674,8 @@ export class EntityListComponent implements OnDestroy {
     );
   });
 
+  /** 数据源明确给出了空的筛选字段：没有能查的，不出筛选入口（US-552） */
+  readonly canFilter = computed(() => this.#source()?.filterFields?.length !== 0);
   readonly isFilterFlat = computed(() => !!this.#source()?.flatFilter);
 
   readonly createFormFieldConfigs = computed<FormFieldConfig[]>(() => {
@@ -787,6 +789,11 @@ export class EntityListComponent implements OnDestroy {
       this.#deleteConfirmRecord.set(null);
       this.#m2mDialogRef?.close();
       this.#m2mDialogRef = null;
+    });
+
+    // 弹层开着时筛选入口没了：一起收回打开状态，字段再出现时不自己弹开（US-552）
+    effect(() => {
+      if (!this.canFilter()) this.showFilterPopover.set(false);
     });
 
     // 级联新增与多对多选择进本地草稿的记录随父实体一起保存，父实体保存之前同样是未保存内容

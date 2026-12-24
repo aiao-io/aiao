@@ -740,6 +740,12 @@ const deleteConfirmRecord = ref<EntityTableRecord | null>(null);
 
 // ── 服务端数据源的取数与焦点（US-551）────────────────────────────────
 
+// 弹层开着时筛选入口没了：一起收回打开状态，字段再出现时不自己弹开（US-552）
+const canFilter = computed(() => listSource.value?.filterFields?.length !== 0);
+watch(canFilter, available => {
+  if (!available) showFilterPopover.value = false;
+});
+
 // 条件交给服务端：只随条件与它能不能交出去重取，宿主发布新快照不触发（US-551）；挂载时在初始条件载入之后取一次，
 // 更新时等这一轮入参都处理完再取（post），同时换数据源与条件也只取一次
 watch(
@@ -1353,7 +1359,9 @@ defineExpose({
           :value="viewState"
           @change="onViewSettingsChange"
         />
+        <!-- 数据源明确给出空的筛选字段时没有能查的，不出筛选入口（US-552） -->
         <Popover
+          v-if="canFilter"
           v-model:open="showFilterPopover"
           :modal="true"
         >

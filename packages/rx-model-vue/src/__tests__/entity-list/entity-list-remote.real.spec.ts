@@ -484,6 +484,54 @@ describe('EntityList 服务端数据源（US-551）', () => {
     expect(table().columns).toBe(columns);
   });
 
+  it('没有可以筛选的字段时不出筛选入口，其余工具照常（US-552）', async () => {
+    const { wrapper, publish } = await renderList();
+    expect(buttonOf(wrapper, '筛选')).toBeDefined();
+    await publish(patch({ filterFields: [] }));
+    expect(buttonOf(wrapper, '筛选')).toBeUndefined();
+    expect(buttonOf(wrapper, '刷新')).toBeDefined();
+  });
+
+  it('没给筛选字段时照旧用公开的字段（US-552）', async () => {
+    const { wrapper, publish } = await renderList();
+    await publish(patch({ filterFields: undefined }));
+    await buttonOf(wrapper, '筛选').trigger('click');
+    await flushPromises();
+    const builder = wrapper.findComponent(QueryBuilder);
+    expect(builder.props('fields')?.map(field => field.name)).toEqual(['email']);
+  });
+
+  it('筛选弹层开着时字段变空就关掉，字段再出现也不自己弹开（US-552）', async () => {
+    const { filterFields } = source;
+    const { wrapper, publish } = await renderList();
+    await buttonOf(wrapper, '筛选').trigger('click');
+    await flushPromises();
+    expect(wrapper.findComponent(QueryBuilder).exists()).toBe(true);
+    await publish(patch({ filterFields: [] }));
+    await flushPromises();
+    expect(wrapper.findComponent(QueryBuilder).exists()).toBe(false);
+    await publish(patch({ filterFields }));
+    await flushPromises();
+    expect(buttonOf(wrapper, '筛选')).toBeDefined();
+    expect(wrapper.findComponent(QueryBuilder).exists()).toBe(false);
+  });
+
+  it('金额按各行币种显示并右对齐（US-552）', async () => {
+    const { table, publish } = await renderList();
+    await publish(
+      patch({
+        fields: [{ name: 'amount', displayName: '金额', type: PropertyType.number }],
+        records: [{ id: 'a', amount: 5, currency: 'JPY' }],
+        formatters: { amount: (value, record) => `${record['currency']} ${value}` },
+        align: { amount: 'right' }
+      })
+    );
+    const { columns, records } = table();
+    const column = columns.find(item => item.field === 'amount')!;
+    expect((column.fieldFormat as (record: unknown) => string)(records[0])).toBe('JPY 5');
+    expect(column).toMatchObject({ style: { textAlign: 'right' }, headerStyle: { textAlign: 'right' } });
+  });
+
   it('操作列在运行时消失或出现时，右侧冻结列数跟着更新', async () => {
     const { table, publish } = await renderList();
     const current = table();

@@ -37,15 +37,16 @@ export interface EntityListRemote {
  * 独立实体列表数据源。宿主以新快照发布投影和权限，命令始终由宿主执行。
  *
  * @remarks
- * 每次发布新快照时，`fields`、`filterFields`、`formatters`、`editable` 与 `update`、`remove`、`canDelete`、`view`
- * 没变就要沿用同一个引用：列表按引用判断它们变没变，每次新建会让表格每取一页都重建一遍列。
+ * 每次发布新快照时，`fields`、`filterFields`、`formatters`、`align`、`editable` 与 `update`、`remove`、`canDelete`、
+ * `view` 没变就要沿用同一个引用（对象本身也算，不只是里面的函数）：列表按引用判断它们变没变，
+ * 每次新建会让表格每取一页都重建一遍列。
  */
 export interface EntityListDataSource {
   /** 实体标题。 */
   readonly displayName: string;
   /** 按默认顺序公开的字段；没有 `filterFields` 时查询构造器也用它。 */
   readonly fields: readonly FieldMetadata[];
-  /** 查询构造器的字段，用于能查的与显示的不是同一组时（US-551）。 */
+  /** 查询构造器的字段，用于能查的与显示的不是同一组时（US-551）；空数组表示没有能查的，不出筛选入口（US-552）。 */
   readonly filterFields?: readonly FieldMetadata[];
   /**
    * 筛选条件平铺（US-551）：只用「且」连接、不分组，同一字段的同一操作符只能出现一次；只有一项条件时用「或」也算平铺。
@@ -64,8 +65,13 @@ export interface EntityListDataSource {
   readonly loading?: boolean;
   /** 完整的本机投影，按默认顺序排列；有 `remote` 时是已经取到的行。 */
   readonly records: readonly (EntityTableRecord & { readonly id: string })[];
-  /** 仅改变单元格展示，查询和排序仍使用原始值。 */
-  readonly formatters?: Readonly<Record<string, (value: unknown) => string>>;
+  /**
+   * 仅改变单元格展示，查询和排序仍使用原始值；第二个参数是整行，显示依赖其他字段时用（US-552），例如金额按币种。
+   * 按这个字段分组时，标题用组内各行共同的显示文字；各行不一致（同额不同币种）时用原值。
+   */
+  readonly formatters?: Readonly<Record<string, (value: unknown, record: EntityTableRecord) => string>>;
+  /** 列头与单元格的水平对齐（US-552），缺省居左；金额、数量这类要上下比较的列给 `right`。 */
+  readonly align?: Readonly<Record<string, 'left' | 'center' | 'right'>>;
   /** 允许行内编辑的字段。 */
   readonly editable?: readonly string[];
   /** 按行决定能否编辑。 */
@@ -143,9 +149,12 @@ export function sourceListColumns(source: EntityListDataSource, i18n?: ModelI18n
       sort: !source.remote
     });
     const format = source.formatters?.[field.name];
+    // 分组行不是数据：只剩一列时 VTable 会把分组标题写进这一列的字段，只看有没有值拦不住
     if (format)
       column.fieldFormat = (record: EntityTableRecord) =>
-        record[field.name] == null ? '' : format(record[field.name]);
+        record['vtableMerge'] || record[field.name] == null ? '' : format(record[field.name], record);
+    const textAlign = source.align?.[field.name];
+    if (textAlign) Object.assign(column, { style: { textAlign }, headerStyle: { textAlign } });
     return column;
   });
   if (!source.view && !source.remove) return columns;
@@ -161,7 +170,7 @@ export function sourceListColumns(source: EntityListDataSource, i18n?: ModelI18n
 }
 
 /** 列定义用到的数据源成员；其余的（行、加载状态、筛选）变化时列不变。 */
-const COLUMN_KEYS = ['fields', 'formatters', 'editable', 'update', 'remove', 'canDelete', 'view'] as const;
+const COLUMN_KEYS = ['fields', 'formatters', 'align', 'editable', 'update', 'remove', 'canDelete', 'view'] as const;
 
 /**
  * 两份快照生成的表格列是否相同。
