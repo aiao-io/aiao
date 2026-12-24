@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-006-working-tree-commits
 created: 2026-12-17
-updated: 2026-12-22
+updated: 2026-12-24
 tags: [adapter, sqlite-wasm, indexeddb, web-locks, flaky-ci, admin]
 ---
 
@@ -158,8 +158,14 @@ AC#6 通过之后，Admin 订单页开库时又报过一次 `database is locked`
   [`idb-vfs-locks.spec.ts`](../../../packages/rx-adapter-sqlite-wasm/src/__tests__/idb-vfs-locks.spec.ts) 的「自己这边卡过等待上限，锁其实没人占」逐把锁覆盖开读与提交，
   并核对锁真被占着时仍交回 `SQLITE_BUSY`。CI 那次失败没有留下锁记录，原因是按同样的报错与时序复现推断的。
 - **排除**：同一页面断开再重开同一个库，上一条连接的锁在锁管理器的一次往返之内放开，不会挡住下一条连接。
-- **没有解决：别的连接真占着提交锁。** 另一个标签页提交到一半卡住、占着闸门超过上限时，事务之外的读（含开库途中的读）没有退避，照样以
-  `database is locked` 失败；写事务与 `COMMIT` 有退避。owner 已定（2026-12-23）让开库也退避，排在 0.0.31 发布之后，见[根路线图](../../roadmap.md#零散收尾项不成故事随手可带)。
+- **开库途中锁真被占着（owner 2026-12-23 定，已解决）**：另一个标签页提交到一半卡住、占着闸门超过上限时，开库途中的语句按写事务同一组退避
+  （`PRELUDE_BUSY_BACKOFF_MS`）逐条重来，锁放开就照常打开；一直不放时退避用尽，仍以原来的错误失败。做法见技术笔记「开库撞上别人占着的锁」。
+  - 证据：[`idb-open-lock-backoff.spec.ts`](../../../packages/rx-adapter-sqlite-wasm/src/__tests__/idb-open-lock-backoff.spec.ts) 在真实 Chromium 里开两条连接，
+    一条提交到一半占着锁超过上限再放开，另一条此时开库；另有新库、既有库开库途中每条语句第一次开读都撞锁，以及锁一直不放恰好试 8 次后失败。改之前四条都红，开库的第一批 PRAGMA 就报 `database is locked`。
+    wa-sqlite 的 [`sqlite-client-multi-connection.spec.ts`](../../../packages/rx-adapter-wa-sqlite/src/__tests__/sqlite-client-multi-connection.spec.ts) 占住闸门超过它的 5 秒上限再放开，照常打开；
+    sqlite-core 的单元用例逐处钉住每一步的退避。去掉重试，这两处的用例都会红。
+  - 代价：锁一直不放时，主线程 `idb` 从约 0.25 秒报错变成约 4.8 秒才报错（8 次各等 250 毫秒，加退避 2775 毫秒）。退避按语句计，不是整次开库共用一份。
+  - 没有改：开库之后事务之外的普通读撞上锁仍不重试，不在这次决定之内。
 - **没有解决：wa-sqlite 适配器。** 上游 `WebLocksMixin` 的定时器写法相同，上限是 5 秒，报忙的语句会再试。但主线程卡过 5 秒、定时器先到时，上游不看
   访问锁拿没拿到，写入报的是 `disk I/O error`，不会再试（真适配器上卡 5.3 秒复现过）。要修得接管三个 VFS 类的私有锁代码，owner 已定（2026-12-23）先不做，见[根路线图](../../roadmap.md#明确不排期)。
 
@@ -182,6 +188,11 @@ AC#6 通过之后，Admin 订单页开库时又报过一次 `database is locked`
   收尾装回触发器（`log_commit`）与 `COMMIT` 分两次发：合在一起发时，报忙的若是装触发器那一批，重发裸 `COMMIT` 会把烙着本事务 id、或装到一半的触发器提交出去，
   之后的写入记错变更日志。代价是每笔记日志的事务多一次 `execute` 往返。不是忙的错误（推迟到提交的外键检查报 `FOREIGN KEY constraint failed`）照原错误回滚，不重发。
   VFS 侧可以重试：升级没成时这一轮新拿的独占 `gate` 放开，级别仍是 RESERVED，写提示锁与保留锁仍持有，重发的 `COMMIT` 从同一处再升一次。
+- **开库撞上别人占着的锁**：开库途中写事务之外会碰文件锁的只有五处，各自在最里层的那次执行上退避（[`retryWhileSqliteBusy`](../../../packages/rx-adapter-sqlite-core/src/sqlite-busy.ts)）：
+  连接上的 PRAGMA（设 `cache_size` 要先读表结构）、读恢复标记、查旧系统表名、查表在不在、系统迁移的 `BEGIN EXCLUSIVE`。其余建表写入都走写事务，序幕本来就退避。
+  PRAGMA 在各客户端里就地重来，不重建客户端：初始化失败时 `workerOwnership: 'client'` 的 Worker 已被终止，重建会一直等不到答复。
+  读恢复标记的错误会被包成 `AiaoRxBackupError`，包过之后消息里认不出是忙，所以不能在外层重试。
+  系统迁移拿不到独占锁此前当场放弃，现在用尽退避才抛 `AiaoRxSystemMigrationLockError`。
 - **复现手法**：用例把第一条匹配的锁请求推迟到等待上限之后再发、且不带请求方的中止信号，等同「请求方放弃之后锁又批下来」；
   门锁与写提示锁推迟到连接空闲之后，下一笔事务开头再取同一把锁，上游的状态覆盖就会把迟到的锁永远漏掉。
   提交时的独占门锁在事务体写完之后才开始推迟，事务串行，下一次独占门锁一定是这笔事务的 `COMMIT`。
@@ -192,7 +203,9 @@ AC#6 通过之后，Admin 订单页开库时又报过一次 `database is locked`
 - `packages/rx-adapter-sqlite-wasm/src/idb-vfs.ts` — `IDBBatchAtomicVFS` 子类，接上锁协议；出错交回错误码，不让 Promise 拒绝
 - `packages/rx-adapter-sqlite-wasm/src/vfs-storage-loaders.ts` — `idb` 档的 `vfsFn` 换成 `AiaoRxIdbVfs.create`
 - `packages/rx-adapter-sqlite-wasm/README.md` — 多连接写入一节写明锁由适配器实现、`COMMIT` 撞上写锁时退避重发
-- `packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts` — `COMMIT` 撞上写锁时退避只重发 `COMMIT`；收尾装回触发器与 `COMMIT` 分开发
+- `packages/rx-adapter-sqlite-core/src/AiaoRxAdapterSqliteBase.ts` — `COMMIT` 撞上写锁时退避只重发 `COMMIT`；收尾装回触发器与 `COMMIT` 分开发；开库途中的读与系统迁移开事务撞锁时退避重来
+- `packages/rx-adapter-sqlite-core/src/sqlite-busy.ts` — 写事务、`COMMIT` 与开库共用的退避
+- `packages/rx-adapter-sqlite-core/src/Oo1ClientBase.ts`、`packages/rx-adapter-sqlite-wasm/src/SqliteClient.ts`、`packages/rx-adapter-wa-sqlite/src/WaSqliteClientBase.ts` — 连接上的 PRAGMA 撞锁时在同一条连接上退避重来
 
 ## References
 

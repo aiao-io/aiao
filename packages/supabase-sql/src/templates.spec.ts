@@ -219,8 +219,24 @@ describe('auditArchiveSql', () => {
     expect(sql).toContain('  seq bigint NOT NULL,');
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.archive_audit(');
     expect(sql).toContain('FOR UPDATE OF a SKIP LOCKED');
-    expect(sql).toContain("WHERE 'tenant:' || h.tenant_id = ANY ((SELECT public.rx_caller_scopes('read'))::text[])");
     expect(sql).not.toContain('{{');
+  });
+
+  it('投影的 UNION ALL 在子查询里，作用域只在外层判定一次：放在视图顶层会被展平，security_barrier 不起作用', () => {
+    const sql = auditArchiveSql({ ...base, parts: ['projection'], transaction: false });
+    expect(sql).toContain(
+      [
+        'CREATE OR REPLACE VIEW public.audit_all WITH (security_barrier = true) AS',
+        '  SELECT u.tenant_id, u.id, u.actor_id, u.action, u.details, u.created_at, u.seq FROM (',
+        '    SELECT h.tenant_id, h.id, h.actor_id, h.action, h.details, h.created_at, h.seq FROM public.audit_events h',
+        '    UNION ALL',
+        '    SELECT r.tenant_id, r.id, r.actor_id, r.action, r.details, r.created_at, r.seq FROM public.audit_events_archive r',
+        '  ) u',
+        "  WHERE 'tenant:' || u.tenant_id = ANY ((SELECT public.rx_caller_scopes('read'))::text[]);",
+        'REVOKE ALL ON public.audit_all FROM PUBLIC, anon, authenticated;',
+        'GRANT SELECT ON public.audit_all TO authenticated;'
+      ].join('\n')
+    );
   });
 
   it('只要归档：部分索引、拒绝的角色与默认批量都按参数', () => {

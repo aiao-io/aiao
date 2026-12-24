@@ -12,6 +12,8 @@ interface FakeRuntimeOptions {
   opfsError?: Error;
   opfsUnavailable?: boolean;
   execError?: Error;
+  /** `execError` 抛几次，默认一直抛 */
+  execErrorTimes?: number;
 }
 
 class FakeOo1Db implements Oo1Database {
@@ -22,7 +24,11 @@ class FakeOo1Db implements Oo1Database {
   closed = false;
   execError?: Error;
 
-  constructor(filename?: string, execError?: Error) {
+  constructor(
+    filename?: string,
+    execError?: Error,
+    private execErrorTimes = Infinity
+  ) {
     this.filename = filename;
     this.execError = execError;
   }
@@ -34,7 +40,7 @@ class FakeOo1Db implements Oo1Database {
     columnNames?: string[];
     rowMode?: string;
   }): this {
-    if (this.execError) throw this.execError;
+    if (this.execError && this.execErrorTimes-- > 0) throw this.execError;
     this.execSqls.push(opts.sql);
     if (opts.sql.includes('sqlite_version')) {
       opts.columnNames?.push('sqlite_version()');
@@ -66,7 +72,7 @@ const createFakeRuntime = (options: FakeRuntimeOptions = {}) => {
 
   class FakeMemoryDb extends FakeOo1Db {
     constructor(filename?: string) {
-      super(filename, options.execError);
+      super(filename, options.execError, options.execErrorTimes);
       dbs.push(this);
     }
   }
@@ -176,6 +182,20 @@ describe('Oo1ClientBase', () => {
       client.loadError = loadError;
 
       await expect(client.init('mydb')).rejects.toBe(loadError);
+    });
+
+    it('初始化 PRAGMA 撞上别的连接占着的锁：在同一条连接上退避重来（US-249）', async () => {
+      const { runtime, client } = createClient({
+        execError: new Error('SQLITE_BUSY: sqlite3 result code 5: database is locked'),
+        execErrorTimes: 2
+      });
+
+      await client.init('mydb');
+
+      expect(client.loadCalls).toBe(1);
+      expect(runtime.dbs).toHaveLength(1);
+      expect(runtime.dbs[0].closed).toBe(false);
+      expect(runtime.dbs[0].execSqls).toEqual([expect.stringContaining('PRAGMA cache_size')]);
     });
 
     it('初始化 SQL 执行失败时应该清理连接并允许重新初始化', async () => {

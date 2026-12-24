@@ -406,6 +406,14 @@ Databases with existing system tables and idempotency indexes: first run the new
 
 Use `psql --single-transaction` with both `-f`s; in the Supabase SQL Editor, wrap the complete contents of both files in `BEGIN` / `COMMIT` in one execution. If the tool cannot execute atomically, block business writes in a maintenance window until both scripts are deployed. `01-rx-system-tables.sql` is unchanged in this release and needs no re-run for these two fixes; upgrading from even earlier versions still must satisfy the original system-table and push-receipt migration prerequisites. Full commands in the [migration guide](../migration/supabase-update-push.md).
 
+### Update the change-log read policies
+
+In the production permission script up to 0.0.31, the read policies on `rx_change` and `realtime.messages` use `ANY(public.rx_caller_buckets())` directly, so PostgreSQL calls that function again for every log row it reads: a deployment whose override looks up a membership table does 1,000 lookups to pull 1,000 rows. The new script puts the check in a sub-select, so each statement decides once; the visible rows do not change. Deployments whose server SQL is already at 0.0.31 re-run the production permission script once; 01–04 do not need a re-run and clients do not need an upgrade. Older deployments lack functions the script grants, so running it alone fails: upgrade 02, 04 and the permission script together as described in the [migration guide](../migration/persisted-identifiers.md):
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rx-change-grants.sql
+```
+
 ### Tighten change-log write permissions
 
 The base SQL `docker/sql/01-rx-system-tables.sql` and `03-business-tables.sql` grant `anon` / `authenticated` via `GRANT ALL ON ALL TABLES IN SCHEMA public`, and the change log table `public.rx_change` is among them. After the base SQL, run the production permission script once more:

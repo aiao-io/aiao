@@ -5,6 +5,7 @@ import { executeOo1Helper } from './execute_oo1_helper.js';
 import { FTS_BIGRAM_SQL_FUNCTION_NAMES, indexTextForFts } from './fts5/cjk-bigram.js';
 import type { Oo1Database, Oo1Static } from './oo1-types.js';
 import { SQLiteChangeType } from './sqlite-backend.interface.js';
+import { retryWhileSqliteBusy } from './sqlite-busy.js';
 import {
   type ChangeRecordEvent,
   DEFAULT_BATCH_TIMEOUT,
@@ -289,7 +290,8 @@ export abstract class Oo1ClientBase<TLoadOptions extends Oo1ClientLoadOptions = 
 
     this.#register_custom_functions();
 
-    await this.#enqueue(get_init_sql(cacheSize, !!options?.opfs));
+    // 设 cache_size 要先读表结构、拿共享锁，会撞上别的连接占着的锁；整批都是连接级设置，重来安全（US-249）
+    await retryWhileSqliteBusy(() => this.#enqueue(get_init_sql(cacheSize, !!options?.opfs)));
 
     this.sqlite3.capi.sqlite3_update_hook(
       this.db,

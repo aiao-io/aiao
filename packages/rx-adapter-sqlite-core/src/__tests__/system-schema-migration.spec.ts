@@ -12,6 +12,7 @@ import {
 } from '@aiao/rx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiaoRxAdapterSqliteBase, type SqliteClientLike } from '../AiaoRxAdapterSqliteBase.js';
+import { PRELUDE_BUSY_BACKOFF_MS } from '../sqlite-busy.js';
 import type { SQLiteCompatibleType, SqliteResult } from '../sqlite-core.interface.js';
 import { Todo } from './fixtures/Todo.js';
 
@@ -35,7 +36,9 @@ interface MigrationClientState {
   readonly sql: string[];
   /** 已存在的列，键为 `表名.列名`；`pragma_table_info` 按它回答，`ALTER TABLE … ADD COLUMN` 往里加 */
   readonly columns: Set<string>;
-  failLock: boolean;
+  /** 还要让几次 `BEGIN EXCLUSIVE` 报错 */
+  failLocks: number;
+  lockError: Error;
   failCodecWatermarkOnce: boolean;
 }
 
@@ -64,7 +67,8 @@ const createMigrationClient = (
     committedWatermarks: new Set(initialWatermarks),
     sql: [],
     columns: new Set(initialColumns),
-    failLock: false,
+    failLocks: 0,
+    lockError: new Error('SQLITE_BUSY'),
     failCodecWatermarkOnce: false
   };
   let pendingWatermarks = new Set<string>();
@@ -74,7 +78,7 @@ const createMigrationClient = (
     state.sql.push(sql);
     if (sql.length === 0) throw new Error('execute() requires a non-empty SQL string');
     if (sql.includes('BEGIN EXCLUSIVE')) {
-      if (state.failLock) throw new Error('SQLITE_BUSY');
+      if (state.failLocks-- > 0) throw state.lockError;
       transactionStarted = true;
       pendingWatermarks = new Set(state.committedWatermarks);
       return result(sql);
@@ -205,19 +209,50 @@ describe('SQLite system schema migration', () => {
     expect(state.committedWatermarks).toEqual(new Set([RX_SYSTEM_SCHEMA_WATERMARK, RX_CHANGE_CODEC_WATERMARK]));
   });
 
-  it('独占锁失败时中止，业务 trigger 不启动', async () => {
+  const lockAttempts = (state: MigrationClientState) => state.sql.filter(sql => sql.includes('BEGIN EXCLUSIVE')).length;
+
+  it('开事务时独占锁被别的连接占着：退避后重发 BEGIN，迁移只跑一遍（US-249）', async () => {
     const { client, state } = createMigrationClient();
-    state.failLock = true;
+    state.failLocks = 2;
+    const adapter = trackAdapter(new MigrationTestAdapter(createAiaoRx(), client));
+    await adapter.connect();
+
+    await expect(adapter.migrateSystemSchema()).resolves.toBeUndefined();
+
+    expect(lockAttempts(state)).toBe(3);
+    expect(state.sql).not.toContain('ROLLBACK;');
+    expect(state.sql.filter(sql => sql === 'COMMIT;')).toHaveLength(1);
+    expect(state.committedWatermarks).toEqual(new Set([RX_SYSTEM_SCHEMA_WATERMARK, RX_CHANGE_CODEC_WATERMARK]));
+  });
+
+  it('开事务报的不是忙：不重试，当场中止', async () => {
+    const { client, state } = createMigrationClient();
+    state.failLocks = 1;
+    state.lockError = new Error('disk I/O error');
+    const adapter = trackAdapter(new MigrationTestAdapter(createAiaoRx(), client));
+    await adapter.connect();
+
+    await expect(adapter.migrateSystemSchema()).rejects.toMatchObject({
+      name: 'AiaoRxSystemMigrationLockError',
+      cause: state.lockError
+    });
+    expect(lockAttempts(state)).toBe(1);
+  });
+
+  it('独占锁一直拿不到：退避用尽后中止，业务 trigger 不启动', async () => {
+    const { client, state } = createMigrationClient();
+    state.failLocks = Infinity;
     const adapter = trackAdapter(new MigrationTestAdapter(createAiaoRx(), client));
     await adapter.connect();
 
     await expect(adapter.migrateSystemSchema()).rejects.toBeInstanceOf(AiaoRxSystemMigrationLockError);
 
     expect(state.sql.at(-1)).toContain('BEGIN EXCLUSIVE');
+    expect(lockAttempts(state)).toBe(PRELUDE_BUSY_BACKOFF_MS.length + 1);
     expect(state.sql.some(sql => sql.includes('CREATE TRIGGER') || sql.includes(RX_SYSTEM_SCHEMA_WATERMARK))).toBe(
       false
     );
-  });
+  }, 20_000);
   // US-218 FR-021：模式 7 给 AiaoRxChange 加 rejectedAt / rejection 两列（可空、无默认值，旧行自然为 NULL）。
   it('模式 6 的库升级后给 AiaoRxChange 补上可空的 rejectedAt、rejection', async () => {
     const { client, state } = createMigrationClient([

@@ -106,8 +106,8 @@ function columnsOf(options: AuditArchiveOptions) {
  * 渲染审计归档模板：只追加的热表（可选）、归档表与分批归档函数 `archive_audit()`、合并两表的只读投影（可选）。
  *
  * 口径：热表只插不删（写入角色只有 INSERT）；`archive_audit(p_older_than, p_keep_latest, p_batch)` 按天数或保留条数分批移入归档，
- * 删除与插入同一条语句、`FOR UPDATE SKIP LOCKED` 选行、归档表主键挡住重复，重复与重叠执行都不产生重复事件；投影按授权快照的
- * read 作用域判定两支的可见范围。调度脚本见 {@link auditArchiveCronSql}。
+ * 删除与插入同一条语句、`FOR UPDATE SKIP LOCKED` 选行、归档表主键挡住重复，重复与重叠执行都不产生重复事件；投影先合并
+ * 两表、再在外层按授权快照的 read 作用域判定一次可见范围，可能泄露内容的筛选条件不会先于它求值。调度脚本见 {@link auditArchiveCronSql}。
  *
  * @param options - 参数
  * @returns 迁移 SQL
@@ -174,10 +174,10 @@ export function auditArchiveSql(options: AuditArchiveOptions): string {
     writer_roles_set: writers.length > 0,
     writer_roles: writers.length ? roleList(writers, 'writerRoles') : '',
     projection_view: projection ? qualifiedName(projection.view, 'projection.view').qualified : '',
+    projection_columns_u: prefixed(all, 'u'),
     projection_columns_h: prefixed(all, 'h'),
     projection_columns_r: prefixed(all, 'r'),
-    projection_scope_h: scopeExpression(scope, 'h'),
-    projection_scope_r: scopeExpression(scope, 'r'),
+    projection_scope_u: scopeExpression(scope, 'u'),
     scopes_function: qualifiedName(projection?.scopesFunction ?? 'public.rx_caller_scopes', 'projection.scopesFunction')
       .qualified,
     reader_roles: roleList(projection?.readers ?? ['authenticated'], 'projection.readers'),

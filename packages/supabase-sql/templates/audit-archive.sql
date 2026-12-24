@@ -47,14 +47,17 @@ CREATE INDEX IF NOT EXISTS {{hot_name}}_age ON {{hot}} ({{created}});
 -- {{/archive_table}}
 -- {{#projection}}
 
--- 只读投影：热表与归档表合在一起，两支各自按授权快照判定可见范围（调用者在该分区上有 read）；security_barrier 保证调用方的筛选
--- 条件不会先于可见条件求值。
+-- 只读投影：热表与归档表先在子查询里合并，再在外层按授权快照判定一次可见范围（调用者在该分区上有 read）。UNION ALL 不能放在视图顶层：
+-- PostgreSQL 会展平顶层是 UNION ALL 的视图，把调用方的筛选条件推进两支、先于可见条件求值，security_barrier 不起作用，会报错的筛选条件
+-- 就能探出看不到的行。放进子查询之后 security_barrier 才挡得住；键列的等值筛选与序号列的等值、范围筛选用的是 leakproof 运算符，
+-- 照样推进两支走索引。
 CREATE OR REPLACE VIEW {{projection_view}} WITH (security_barrier = true) AS
-  SELECT {{projection_columns_h}} FROM {{hot}} h
-  WHERE {{projection_scope_h}} = ANY ((SELECT {{scopes_function}}('read'))::text[])
-  UNION ALL
-  SELECT {{projection_columns_r}} FROM {{archive}} r
-  WHERE {{projection_scope_r}} = ANY ((SELECT {{scopes_function}}('read'))::text[]);
+  SELECT {{projection_columns_u}} FROM (
+    SELECT {{projection_columns_h}} FROM {{hot}} h
+    UNION ALL
+    SELECT {{projection_columns_r}} FROM {{archive}} r
+  ) u
+  WHERE {{projection_scope_u}} = ANY ((SELECT {{scopes_function}}('read'))::text[]);
 REVOKE ALL ON {{projection_view}} FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON {{projection_view}} TO {{reader_roles}};
 -- {{/projection}}

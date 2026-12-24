@@ -200,7 +200,8 @@ export class UnsupportedAiaoRxSystemVersionError extends Error {
  * sqlite 系走各自绑定的等价判据。两种情况下 DDL 一行都没落地——检查在事务里、抢先返回，
  * 所以收到它时库还停在迁移前的完整状态，**不需要任何回滚补偿**。
  *
- * 不做自动重试是有意的：持有方通常是用户的另一个标签页或另一个进程，重试只会在锁上空转。
+ * PGlite 当场放弃，不重试。sqlite 系先按写事务那一组退避有限次重来（另一个标签页提交到一半时锁很快会放开），
+ * 用尽才抛它。收到它就说明持有方短时间内不会放手，再重试只会在锁上空转：
  * 调用方应把它当作「请关掉另一个打开该库的窗口后重开」报给用户。
  */
 export class AiaoRxSystemMigrationLockError extends Error {

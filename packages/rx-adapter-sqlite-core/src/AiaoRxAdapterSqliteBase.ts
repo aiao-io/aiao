@@ -95,6 +95,7 @@ import { generate_sql } from './query/query_sql.js';
 import { SqliteRepository } from './repository/SqliteRepository.js';
 import { SqliteTreeRepository } from './repository/SqliteTreeRepository.js';
 import { SQLiteChangeType } from './sqlite-backend.interface.js';
+import { isSqliteBusy, openingReader, PRELUDE_BUSY_BACKOFF_MS, retryWhileSqliteBusy } from './sqlite-busy.js';
 import type {
   RowId,
   SqliteChangeErrorEvent,
@@ -352,17 +353,6 @@ const ensureBranchActiveKey = async (client: SqliteClientLike): Promise<void> =>
  *
  * 与 PGlite 侧 `system/migrate_system_schema.ts` 的同名步骤逐语义对齐，改动两端同改。
  */
-/**
- * 事务序幕撞上写锁时的退避（毫秒）：同一个库文件的另一条连接（浏览器里另一个标签页）正在写时，`idb` 等 VFS 拿不到锁会立即报
- * `database is locked`、不排队。序幕在事务体之前，一行没写，回滚之后重来是安全的；全部用完仍拿不到锁时照原错误失败。
- * `COMMIT` 撞上写锁用同一份退避，但不回滚、只重发 `COMMIT`：此刻事务仍开着（US-249）。
- */
-export const PRELUDE_BUSY_BACKOFF_MS = [25, 50, 100, 200, 400, 800, 1200] as const;
-
-/** 写锁被别的连接占着（SQLite 的 `SQLITE_BUSY`）。 */
-const is_sqlite_busy = (error: unknown): boolean =>
-  /database is locked|SQLITE_BUSY/i.test(error instanceof Error ? error.message : String(error));
-
 const rebuildWorktreeTableSetTriggers = async (
   client: SqliteClientLike,
   adapter: AiaoRxAdapterSqliteBase
@@ -1047,7 +1037,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     const metadata = getEntityMetadata(EntityType);
     const tableName = get_table_name_by_metadata(metadata, WorktreeTableSet.MAIN);
     const { sql, params } = isTableExistedSql(tableName);
-    const result = await this.#internal_exec(sql, params);
+    const result = await openingReader(await this.#client()).execute(sql, params);
     return isSqlResultEmpty(result) === false;
   }
 
@@ -1141,7 +1131,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
   override async upgradeLegacySystemNames(): Promise<void> {
     const client = await this.#client();
     await this.#enqueue(async () => {
-      if (!(await needsLegacySystemNameUpgrade(client))) return;
+      if (!(await needsLegacySystemNameUpgrade(openingReader(client)))) return;
       const storage = this.backupStorage();
       const storageLabel = storage.kind === 'persistent' ? storage.storageKey : this.name;
       await this.#inSystemMigrationTransaction(client, async () => {
@@ -2138,7 +2128,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
   /** 恢复中途被打断的库留着标记表，不能被当成正常库打开，更不能被引导链路在上面建表掩盖。 */
   async #assertNoRestoreMarker(client: SqliteClientLike): Promise<void> {
     const storage = this.backupStorage();
-    if (storage.kind !== 'persistent' || !(await hasSqliteRestoreMarker(client))) return;
+    if (storage.kind !== 'persistent' || !(await hasSqliteRestoreMarker(openingReader(client)))) return;
     throw new AiaoRxBackupError(
       'restore_incomplete',
       `A previous restore into "${storage.storageKey}" did not finish; call cleanupIncompleteRestore()`,
@@ -2165,9 +2155,12 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    *
    * @param client - 当前客户端
    * @param work - 事务里要做的事
-   * @throws {@link AiaoRxSystemMigrationLockError} 拿不到独占锁时（一行未动）
+   * @throws {@link AiaoRxSystemMigrationLockError} 退避用尽仍拿不到独占锁时（一行未动）
    *
    * @remarks
+   * 每次开库都要走这里，开事务撞上别的连接占着的锁时退避重来（US-249）：`BEGIN EXCLUSIVE` 没拿到锁就没有事务，重发即可。
+   * 提交不用：独占锁开事务时已经拿到。
+   *
    * 调用方必须已经在 `#enqueue` 的任务里：这里不再排队。{@link migrateSystemSchema} 与
    * {@link upgradeLegacySystemNames} 共用这一份收尾，两条系统迁移对「回滚失败」的处置不会分叉。
    */
@@ -2177,7 +2170,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
     try {
       const beginSql = (await client.beginSystemMigrationTransactionSql?.()) ?? 'BEGIN EXCLUSIVE;';
       try {
-        await client.execute(beginSql);
+        await retryWhileSqliteBusy(() => client.execute(beginSql));
         transactionStarted = true;
       } catch (cause) {
         throw new AiaoRxSystemMigrationLockError(cause);
@@ -2290,7 +2283,7 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
           break;
         } catch (error: unknown) {
           const delay = PRELUDE_BUSY_BACKOFF_MS[attempt];
-          if (!is_sqlite_busy(error)) throw error;
+          if (!isSqliteBusy(error)) throw error;
           if (delay === undefined) throw this.transactionBusyError(error);
           if (transactionMayBeActive) await client.execute('ROLLBACK');
           transactionMayBeActive = false;
@@ -2367,16 +2360,10 @@ export abstract class AiaoRxAdapterSqliteBase extends AiaoRxAdapterLocalBase imp
    * 抛错之后由调用方回滚：事务仍开着，`ROLLBACK` 有事务可回滚。
    */
   async #commit_with_busy_retry(client: SqliteClientLike): Promise<void> {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await client.execute('COMMIT;');
-        return;
-      } catch (error: unknown) {
-        const delay = PRELUDE_BUSY_BACKOFF_MS[attempt];
-        if (!is_sqlite_busy(error)) throw error;
-        if (delay === undefined) throw this.transactionBusyError(error);
-        await new Promise(resolve => setTimeout(resolve, delay));
-      }
+    try {
+      await retryWhileSqliteBusy(() => client.execute('COMMIT;'));
+    } catch (error: unknown) {
+      throw isSqliteBusy(error) ? this.transactionBusyError(error) : error;
     }
   }
 

@@ -13,6 +13,7 @@ import {
   get_cached_regexp,
   indexTextForFts,
   MAX_BATCH_WAIT_MS,
+  retryWhileSqliteBusy,
   SQLiteChangeType,
   WATCH_TABLES
 } from '@aiao/rx-adapter-sqlite-core';
@@ -365,7 +366,8 @@ export class WaSqliteClientBase<TOptions extends object> extends EventDispatcher
           PRAGMA foreign_keys = ON;
           PRAGMA cache_size = -${cacheSize};
         `;
-      await executeHelper(sqlite, db, initializationSql);
+      // 设 cache_size 要先读表结构、拿共享锁，会撞上别的连接占着的锁；整批都是连接级设置，重来安全（US-249）
+      await retryWhileSqliteBusy(() => executeHelper(sqlite, db, initializationSql));
       sqlite.update_hook(db, (type, databaseName, tableName, rowId) => {
         if (this.#changeEventsMuted || !databaseName || !tableName || !WATCH_TABLES.has(tableName)) return;
         this.#pendingEvents.push({ type, dbName: databaseName, tableName, rowId: normalizeRowId(rowId) });

@@ -5,7 +5,7 @@ status: Done
 priority: High
 epic: epic-013-p2p-file-share
 created: 2026-11-03
-updated: 2026-11-16
+updated: 2026-12-24
 tags: [p2p, session, multiplexing, protocol, webrtc, tcp]
 ---
 
@@ -78,7 +78,7 @@ tags: [p2p, session, multiplexing, protocol, webrtc, tcp]
 
 ## 技术笔记
 
-- **交付范围**：按 owner 决定在 PR #172 内完成。`@aiao/rx-plugin-p2p` 没有进入 main，也没有发布（npm 上不存在），调整公开 API 没有迁移负担。
+- **交付范围**：按 owner 决定在 PR #172 内完成。`@aiao/rx-plugin-p2p` 已随平台版本发布到 npm，改它的公开 API 要按破坏性变更声明并附迁移说明。
 - **包划分**：owner 确定使用单包 `@aiao/rx-plugin-p2p`。会话层在 `src/session/`，不认识文件与清单；files 协议只经它的公开接口使用会话。epic-012 里带重依赖的能力（三框架绑定、DevTools、枢纽）另立包并依赖它。新导出不进核心包（核心包公开导出的命名门禁只放行 `Commit*` / `WorkingTree*` / `Worktree*` 前缀，见 `scripts/audit/api-surface.mjs`）。
 - **与 US-704 的分工**：持有断言发生在请求时而不是握手时，[US-704](US-704-p2p-manifest-discovery.md) AC#5 按此验收。未认证方仍在 hello 阶段只得到通用拒绝，US-706 AC#2 不变。
 - **帧格式 v2**：[`P2PFrame`](../../../packages/rx-plugin-p2p/src/session/frame.ts) 的帧类型为 `hello` / `request` / `response` / `error` / `cancel` / `ping` / `pong` / `bye`，只有请求与应答带负载。`decodeP2PFrame` 遇到未知帧类型返回 `null`，会话忽略它；已知类型字段不合法即判对端违反协议。
