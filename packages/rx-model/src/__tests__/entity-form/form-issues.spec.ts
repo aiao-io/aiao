@@ -1,7 +1,7 @@
 /** 字段旁与摘要共用的问题清单（US-105 T2）。 */
 import { describe, expect, it } from 'vitest';
 import { saveFailureIssue } from '../../entity-detail/save-issue.js';
-import { buildFormIssues } from '../../entity-form/form-issues.js';
+import { buildFormIssues, displayedFieldErrors, firstErrorField } from '../../entity-form/form-issues.js';
 import {
   issueFocusField,
   saveIssueFieldErrors,
@@ -116,4 +116,37 @@ describe('定位与展开', () => {
     ]);
     expect(saveIssueFieldErrors([issueOf([], 'unknown')])).toEqual([]);
   });
+});
+
+describe('字段旁要显示的错误', () => {
+  const parseError = { field: 'price', message: '价格 请输入数字', reason: { kind: 'parse', value: '一' } } as const;
+
+  it('先表单自己的，再宿主传入的；同一字段多条都在，文案相同只留一条', () => {
+    const shown = displayedFieldErrors(
+      [priceError],
+      [
+        { field: 'price', message: '价格已存在，请使用其他价格。' },
+        { field: 'price', message: priceError.message },
+        { field: 'name', message: '名称已存在，请使用其他名称。' }
+      ]
+    );
+    expect([...shown]).toEqual([
+      ['price', [priceError.message, '价格已存在，请使用其他价格。']],
+      ['name', ['名称已存在，请使用其他名称。']]
+    ]);
+  });
+
+  it('字段已有自己的错误时，宿主回传的校验结果（带 reason）不再显示；没有时照常显示', () => {
+    const stale = { ...parseError, message: 'Price must be a number' };
+    expect(displayedFieldErrors([parseError], [stale]).get('price')).toEqual([parseError.message]);
+    expect(displayedFieldErrors([], [stale]).get('price')).toEqual([stale.message]);
+    expect(displayedFieldErrors([], undefined).size).toBe(0);
+  });
+});
+
+it('校验没通过时聚焦第一个出错又能修改的字段，跳过只读的', () => {
+  const readonlyFirst = fields.map((config, index) => ({ ...config, readonly: index === 0 }));
+  const [first, second] = readonlyFirst.map(({ field }) => ({ field, message: `${field} 出错` }));
+  expect(firstErrorField({ fields: readonlyFirst, visibleErrors: [first!, second!] })).toBe(second!.field);
+  expect(firstErrorField({ fields: readonlyFirst, visibleErrors: [first!] })).toBeUndefined();
 });
