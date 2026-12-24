@@ -53,7 +53,7 @@ capabilities: [rx:US-319]
 | 6   | 变更请求删除一条加字段之前的记录，并有一条已解决的必须处理讨论；另一次合并给它填了新字段 | 刷新合并预览、推送                                                       | 都成功，讨论按记录有没有变决定要不要重新打开；升级之前生成的预览同样适用             | ✅   |
 | 7   | 主干上有不合新清单的记录，只有平台查得出                                                 | 登记                                                                     | 以 checks 拒绝，逐条写明记录、字段与说明，带总数                                     | ✅   |
 
-验收证据：
+验收证据（[PR #32](https://github.com/aiao-io/aiao/pull/32)）：
 
 - AC#1、AC#2：协作包 `src/schema-lock.spec.ts` 的「给已有实体加可空字段（ADMIN-US-292）」一组，产品根 `scripts/schema-manifest.spec.mjs` 的「ADMIN-US-292：……」；收紧成 `required: true` 放行、改成不可空拒绝也在前一组里。
 - AC#3：`src/client/added-columns.spec.ts`，跑共用场景 `added-columns.suite.testing.ts`（Node 里的 SQLite）：没推送的修改、新增修改删除、切分支、拉取、放弃与恢复、挂上旧的工作树、只读打开、隔了几版才打开，补出来的列、外键与索引与新建的副本逐项相同。
