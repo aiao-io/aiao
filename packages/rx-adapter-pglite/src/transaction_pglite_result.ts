@@ -135,6 +135,8 @@ export const transaction_pglite_result = async <T extends EntityType>(
 
     const status = getEntityStatus(entity);
     status.local = true;
+    // 行在库里就不是已删除：撤回删除、切换分支复活的行，命中的缓存实例还带着旧标记
+    status.removed = false;
     // 外部合并已按 patch 重算过 modified，只有其余路径归零
     if (!mergeExternalChanges) status.modified = false;
 

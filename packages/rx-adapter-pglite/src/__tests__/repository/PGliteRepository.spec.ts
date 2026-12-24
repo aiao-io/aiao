@@ -111,4 +111,17 @@ describe.sequential('PGliteRepository', () => {
     const updated = await repo.get(todo.id);
     expect(updated.title).toBe('count-me-updated');
   });
+
+  it('删除之后再 create 同一个实例，removed 标记清掉', async () => {
+    const repo = adapter.getRepository<typeof Todo, PGliteRepository<typeof Todo>>(Todo);
+    const todo = new Todo();
+    todo.title = 'restore-me';
+    await repo.create(todo);
+    await repo.remove(todo);
+    expect(getEntityStatus(todo)).toMatchObject({ local: false, removed: true });
+
+    await repo.create(todo);
+
+    expect(getEntityStatus(todo)).toMatchObject({ local: true, removed: false });
+  });
 });
