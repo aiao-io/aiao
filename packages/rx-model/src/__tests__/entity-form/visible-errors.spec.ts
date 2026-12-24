@@ -220,6 +220,18 @@ describe('没通过解析的输入', () => {
   });
 });
 
+describe('隐藏字段', () => {
+  it('宿主写入的值没通过解析：返回失败、保留合法值，不留下用户改不了的错误', () => {
+    const form = create({
+      fields: [...fields.slice(1, 3), { ...fields[0]!, hidden: true }],
+      data: { ...empty, title: 'T', code: 'C' }
+    });
+    expect(form.setField('count', '12a')).toMatchObject({ ok: false, result: { errors: [{ field: 'count' }] } });
+    expect(form.snapshot).toMatchObject({ errors: [], data: { count: 1 } });
+    expect(form.submit()).toMatchObject({ valid: true, data: { count: 1 } });
+  });
+});
+
 describe('显示名与语言变化', () => {
   it('文案更新，已揭示的字段不变', async () => {
     const i18n = bilingual();

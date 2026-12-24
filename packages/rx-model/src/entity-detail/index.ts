@@ -6,3 +6,4 @@
 export * from './detail-tabs.js';
 export * from './headless.js';
 export * from './interfaces.js';
+export * from './save-failure.js';

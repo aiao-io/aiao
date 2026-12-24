@@ -6,8 +6,11 @@ import { modelMessages } from './messages.js';
 export interface ModelI18n {
   /** 解析命名空间中的消息。 */
   t(key: string, params?: Record<string, unknown>, namespace?: string): string;
-  /** 检查目录中是否存在文案，不记录缺失诊断。 */
-  resolve?(key: string, namespace?: string): { readonly value?: string };
+  /**
+   * 检查目录中是否存在文案，不记录缺失诊断。
+   * @remarks `locale` 是命中的那份目录的语言，用来连接一句话里的多个字段名；没有给出时按中文连接，不看运行环境的默认语言。
+   */
+  resolve?(key: string, namespace?: string): { readonly value?: string; readonly locale?: string };
   /** 目录和语言变化通知。 */
   readonly changes$?: Observable<unknown>;
   /** 使用当前语言格式化日期。 */

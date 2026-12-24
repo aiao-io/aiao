@@ -29,8 +29,11 @@ import {
   modelEnMessages,
   modelMessages,
   type EntityFormData,
-  type FormFieldConfig
+  type FormFieldConfig,
+  type ModelI18n
 } from '../../headless.js';
+import { defaultModelI18n } from '../../i18n.js';
+import { localizeEntityMetadata } from '../../localized-metadata.js';
 
 @Entity({
   name: 'SaveFailureLine',
@@ -142,6 +145,17 @@ describe('attributeEntitySaveFailure', () => {
     expect(failure.cause).toBe(error);
   });
 
+  it('按语言换过显示名的元数据同样能归因', () => {
+    const messages = { [`entity.${metadata.namespace}.${metadata.name}.property.label`]: 'Label' };
+    const runtime = new I18n({ locale: 'en', catalogs: [{ locale: 'en', namespace: 'rx-model', messages }] });
+    const localized = localizeEntityMetadata(metadata, runtime);
+    expect(localized).not.toBe(metadata);
+    expect(attributeEntitySaveFailure(uniqueError(['label']), submitted, localized).fields).toEqual(['label']);
+    expect(attributeEntitySaveFailure(checkError([]), submitted, localized).fields).toEqual(['unitFrom', 'unitTo']);
+    expect(attributeEntitySaveFailure(exclusionError(), submitted, localized).fields).toHaveLength(5);
+    runtime.destroy();
+  });
+
   it('submitted 是提交那一刻的副本，之后改草稿不影响它', () => {
     const data: EntityFormData = { label: ['甲'] };
     const failure = attributeEntitySaveFailure(uniqueError(['label']), data, metadata);
@@ -187,7 +201,7 @@ describe('attributeEntitySaveFailure', () => {
 });
 
 describe('formatEntitySaveError 的受控文案', () => {
-  const text = (error: unknown, shown: FormFieldConfig[] = fields, i18n?: I18n, owner?: EntityMetadata) =>
+  const text = (error: unknown, shown: FormFieldConfig[] = fields, i18n?: ModelI18n, owner?: EntityMetadata) =>
     formatEntitySaveError(error, owner ?? metadata, shown, i18n);
 
   it.each<[string, unknown, string]>([
@@ -245,6 +259,24 @@ describe('formatEntitySaveError 的受控文案', () => {
         );
       }
     }
+  });
+
+  it('字段名的连接词跟着文案实际所用的语言走，不看运行环境的默认语言', () => {
+    // 三端组件传进来的运行时只有这几个成员：没有宿主运行时时连 resolve 都没有
+    const builtIn: ModelI18n = { t: defaultModelI18n.t, changes$: defaultModelI18n.changes$ };
+    const joint = uniqueError(['label', 'lineId']);
+    expect(text(joint, fields, builtIn)).toBe('名称和产线的组合已存在，请调整其中一项。');
+
+    // 界面语言是英文、但宿主没有注册英文目录：文案回退到中文，连接词也用中文
+    const runtime = new I18n({ locale: 'en', defaultLocale: 'zh-Hans', catalogs: modelMessages });
+    expect(text(joint, fields, { t: runtime.t, resolve: runtime.resolve })).toBe(
+      '名称和产线的组合已存在，请调整其中一项。'
+    );
+    runtime.destroy();
+
+    // 宿主自己实现的 resolve 不一定给出 locale
+    const custom: ModelI18n = { t: defaultModelI18n.t, resolve: key => ({ value: key }) };
+    expect(text(joint, fields, custom)).toBe('名称和产线的组合已存在，请调整其中一项。');
   });
 
   it('字段名按当前语言连接，英文目录同样齐全', () => {

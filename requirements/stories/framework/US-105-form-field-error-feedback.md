@@ -31,10 +31,10 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 - 改一个字段只重验这个字段：三端都调用
   [`revalidateFormField`](../../../packages/rx-model/src/entity-form/form-validation.ts#L49)，其他字段的错误保留。
 - 单字段唯一冲突能说出属性名：
-  [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L31) 按
+  [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L25) 按
   [`AiaoRxUniqueViolationError`](../../../packages/rx/src/AiaoRxError.ts#L368) 的 `field` 取显示名，三端共用。
 - 迟到的保存结果不进新会话：
-  [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L125) 用会话计数作废旧结果。
+  [`EntityDetailController.save`](../../../packages/rx-model/src/entity-detail/headless.ts#L201) 用会话计数作废旧结果。
 
 **还缺的能力**
 
@@ -157,14 +157,20 @@ tags: [framework, rx-model, tri-framework, form, validation, accessibility]
 - [`validateForm`](../../../packages/rx-model/src/entity-form/form-validation.ts#L38)（form-validation.ts:38，AC 5）：按字段顺序校验，跳过只读与隐藏字段
 - [`revalidateFormField`](../../../packages/rx-model/src/entity-form/form-validation.ts#L49)（form-validation.ts:49，AC 5、9）：只重验被改字段
 - [`refreshFormValidationResult`](../../../packages/rx-model/src/entity-form/form-validation.ts#L72)（form-validation.ts:72，AC 14）：按当前语言与显示名重算文案
-- [`setFields`](../../../packages/rx-model/src/entity-form/headless.ts#L195)（headless.ts:195，AC 14）：发 `reset`
-- [`setField`](../../../packages/rx-model/src/entity-form/headless.ts#L239)（headless.ts:239，AC 9）：解析失败的结果只含本字段
-- [`discardInput`](../../../packages/rx-model/src/entity-form/headless.ts#L290)（headless.ts:290，AC 2）：作废没通过解析的输入
-- [`#unsubscribeForm`](../../../packages/rx-model/src/entity-detail/headless.ts#L70)（headless.ts:70，AC 9、11、14）：表单事件一到就换会话、清保存错误
-- [`setData`](../../../packages/rx-model/src/entity-form/headless.ts#L179)（headless.ts:179，AC 12、14）：内容相同时直接返回，否则重置表单
-- [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L125)（headless.ts:125，AC 8、10、11）：重入保护与迟到结果作废
-- [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L31)（save-error.ts:31，AC 3、6～8）：只认单字段唯一冲突与 US-547 的两种拒绝，其余原文
-- [`detail.uniqueFieldConflict`](../../../packages/rx-model/src/messages.ts#L9)（messages.ts:9，AC 3）：现有中文文案
+- [`setFields`](../../../packages/rx-model/src/entity-form/headless.ts#L226)（headless.ts:226，AC 14）：草稿保留，发 `reset`（`reason: 'fields'`）；字段变成只读或隐藏时丢弃它没通过解析的输入
+- [`setField`](../../../packages/rx-model/src/entity-form/headless.ts#L274)（headless.ts:274，AC 9）：解析失败的结果只含本字段
+- [`discardInput`](../../../packages/rx-model/src/entity-form/headless.ts#L361)（headless.ts:361，AC 2）：作废没通过解析的输入
+- [`touchField`](../../../packages/rx-model/src/entity-form/headless.ts#L313)（headless.ts:313，AC 1、2、12）：失焦时揭示出错的字段，结果在快照的 `visibleErrors`
+- [`submit`](../../../packages/rx-model/src/entity-form/headless.ts#L371)（headless.ts:371，AC 2、5）：不通过时揭示全部出错字段并发 `submitRejected`
+- [`#onFormEvent`](../../../packages/rx-model/src/entity-detail/headless.ts#L283)（headless.ts:283，AC 9、11、14）：按下文的事件表区分换会话与改草稿
+- [`focusIssues`](../../../packages/rx-model/src/entity-detail/headless.ts#L179)（headless.ts:179，AC 5、13）：提交失败后定位唯一出错的字段，或交给摘要
+- [`setData`](../../../packages/rx-model/src/entity-form/headless.ts#L202)（headless.ts:202，AC 12、14）：内容相同时返回 `false`，否则重置表单并返回 `true`
+- [`save`](../../../packages/rx-model/src/entity-detail/headless.ts#L201)（headless.ts:201，AC 8、10、11）：重入保护与迟到结果作废
+- [`attributeEntitySaveFailure`](../../../packages/rx-model/src/entity-detail/save-failure.ts#L102)（save-failure.ts:102，AC 3、6～8）：把保存异常归到种类与字段
+- [`saveFailureIssue`](../../../packages/rx-model/src/entity-detail/save-issue.ts#L92)（save-issue.ts:92，AC 3、6～8）：由归因生成受控文案与问题
+- [`issueFocusField`](../../../packages/rx-model/src/entity-form/form-issues.ts#L63)（form-issues.ts:63，AC 5、13）：唯一出错的字段
+- [`formatEntitySaveError`](../../../packages/rx-model/src/entity-detail/save-error.ts#L25)（save-error.ts:25，AC 3、6～8）：归因后返回同一份受控文案
+- [`detail.uniqueFieldConflict`](../../../packages/rx-model/src/messages.ts#L9)（messages.ts:9，AC 3）：中文文案
 
 **Angular**
 
@@ -292,6 +298,7 @@ export interface FormIssue {
 
 **没通过解析的输入**：按 AC 2 阻止保存（决定 1）。三端不再调用 `discardInput`，`EntityFormFieldSnapshot` 增加 `rawInput`，控件优先回显它。
 这也是删除 `formErrors` 的前提：继续作废的话，解析错误不在 `errors` 里，会完全不显示。
+隐藏字段的解析失败只在 `setField` 的返回值里报告，字段后来变成只读或隐藏时也丢弃它：用户改不了的输入不能一直挡住提交。
 三端的文本控件统一为逐键解析。Angular 与 Vue 的长整数、二进制、数组、JSON、键值控件现在在 `change` 时解析，它们的 `fieldChanged` 会因此提前；
 否则同一次输入，React 第一个字符就清掉保存错误，另外两端要等离开输入框。
 
@@ -355,7 +362,7 @@ export interface FormIssue {
 | 未知                                     | 表单级                           | `保存失败，请重试；若仍失败，请联系管理员。已填写内容已保留。`         |
 
 - 单字段还是多字段看约束的字段总数，不看可编辑的有几个，否则「名称 + 隐藏的租户」会误报成名称自身重复。
-- 文案只提可编辑的字段，不透露其余字段的名称和值。`{fields}` 用 `Intl.ListFormat` 按当前语言连接。中英两份目录同时补齐。
+- 文案只提可编辑的字段，不透露其余字段的名称和值。`{fields}` 用 `Intl.ListFormat` 按这句文案实际命中的目录语言连接：英文界面缺英文目录时文案回退到中文，连接词也用中文。中英两份目录同时补齐。
 - 除分支不符与记录已删除外，文案不拼接 `error.message`。
 
 ### 错误摘要与定位规则
@@ -364,6 +371,7 @@ export interface FormIssue {
 
 - **摘要何时出现**：只在提交失败（`submitRejected` 或保存失败）那一刻出现，条件是问题不为空且 `issueFocusField` 返回 `undefined`。
   条目与数量随问题同步；减到只剩一条单字段问题或清零时收起，下次提交失败才可能再出现。提交失败时没出摘要的，之后因失焦多出错误也不出。
+  例外：相关字段后来变成只读或隐藏，保存失败只剩表单级提示时，摘要也出现，否则这条失败没有地方显示。
 - **焦点**：同一时刻，返回了字段就聚焦该控件，否则聚焦摘要；问题为空时不动。保存期间用户改过草稿或移动过焦点，就不移焦点。
   三端在详情控制器的 `submitRejected`、`saveFailed` 之后、界面渲染完成时调用 `focusIssues()`：目标是字段时它自己发出定位请求并返回 `'field'`；返回 `'summary'` 时组件聚焦摘要；返回 `null` 时不动。
   独立使用的 `EntityForm` 没有摘要，提交失败时聚焦第一个出错字段（决定 8）；传入了 `controller` 的由宿主决定。

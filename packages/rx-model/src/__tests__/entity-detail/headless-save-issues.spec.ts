@@ -36,9 +36,10 @@ const fields: FormFieldConfig[] = [
   { field: 'category', displayName: '分类', type: 'string' },
   { field: 'price', displayName: '价格', type: 'integer' },
   { field: 'note', displayName: '备注', type: 'string', required: true },
+  { field: 'ownerId', displayName: '负责人', type: 'manyToOne', relatedEntityName: 'User' },
   { field: 'tenant', displayName: '租户', type: 'string', hidden: true }
 ];
-const data = { name: '甲', category: '一类', price: 1, note: '备注', tenant: 't1' };
+const data = { name: '甲', category: '一类', price: 1, note: '备注', ownerId: null, tenant: 't1' };
 const basic: DetailTab = { key: 'basic', label: '基本信息', type: 'form' };
 const related: DetailTab = { ...basic, key: 'related', type: 'table' } as DetailTab;
 
@@ -159,28 +160,50 @@ describe('改草稿时保存失败的去留', () => {
 });
 
 describe('不改草稿的动作', () => {
-  const actions: [string, (detail: EntityDetailController) => unknown][] = [
+  /** 第三项是这个动作必须真的发出的表单事件：没发出就等于没测到 */
+  const actions: [string, (detail: EntityDetailController) => unknown, string][] = [
     [
       '更新字段配置',
-      detail => detail.form.setFields(fields.map(field => ({ ...field, displayName: `${field.displayName}*` })))
+      detail => detail.form.setFields(fields.map(field => ({ ...field, displayName: `${field.displayName}*` }))),
+      'reset'
     ],
-    ['揭示字段', detail => detail.form.touchField('note')],
-    ['定位字段', detail => detail.focusField('name')],
-    ['切页签前的校验', detail => detail.validate()],
-    ['换关系候选', detail => detail.form.setRelatedEntityProvider(() => [])]
+    [
+      '揭示字段',
+      detail => {
+        // 价格没有值：把它改成必填就有了一个没揭示的错误，草稿没有动过
+        detail.form.setFields(fields.map(field => (field.field === 'price' ? { ...field, required: true } : field)));
+        detail.form.touchField('price');
+      },
+      'visibilityChanged'
+    ],
+    ['定位字段', detail => detail.focusField('name'), 'focusRequested'],
+    ['切页签前的校验', detail => detail.validate(), 'validationChanged'],
+    [
+      '换关系候选',
+      detail => detail.form.setRelatedEntityProvider(() => [{ id: 'u1', displayName: '某人' }]),
+      'relatedItemsChanged'
+    ]
   ];
 
-  it.each(actions)('%s不清保存失败', async (_name, act) => {
-    const detail = create();
-    await failSave(detail, conflictOn('name'));
+  /** 执行动作，并确认它确实发出了预期的表单事件 */
+  const perform = (detail: EntityDetailController, act: (detail: EntityDetailController) => unknown, type: string) => {
+    const emitted: string[] = [];
+    detail.form.subscribe((_snapshot, event) => emitted.push(event.type));
     act(detail);
+    expect(emitted).toContain(type);
+  };
+
+  it.each(actions)('%s不清保存失败', async (_name, act, type) => {
+    const detail = create({ data: { ...data, price: null } });
+    await failSave(detail, conflictOn('name'));
+    perform(detail, act, type);
     expect(detail.snapshot.saveFailure?.fields).toEqual(['name']);
   });
 
-  it.each(actions)('%s不作废进行中的保存', async (_name, act) => {
-    const detail = create();
+  it.each(actions)('%s不作废进行中的保存', async (_name, act, type) => {
+    const detail = create({ data: { ...data, price: null } });
     const saving = await startSave(detail);
-    act(detail);
+    perform(detail, act, type);
     await expect(saving.succeed()).resolves.toBe('saved');
     expect(detail.snapshot).toMatchObject({ open: false, saving: false });
   });
@@ -197,6 +220,14 @@ describe('不改草稿的动作', () => {
     await failSave(detail, conflictOn('name'));
     detail.form.setFields(fields.map(field => (field.field === 'name' ? { ...field, displayName: '资产名' } : field)));
     expect(messages(detail)).toEqual(['资产名已存在，请使用其他资产名。']);
+  });
+
+  it.each(['readonly', 'hidden'] as const)('相关字段变成 %s：改按表单级提示，由摘要显示', async flag => {
+    const detail = create();
+    await failSave(detail, conflictOn('name'));
+    expect(detail.snapshot.summaryVisible).toBe(false);
+    detail.form.setFields(fields.map(field => (field.field === 'name' ? { ...field, [flag]: true } : field)));
+    expect(detail.snapshot).toMatchObject({ issues: [{ key: 'save', fields: [] }], summaryVisible: true });
   });
 
   it('只有保存失败、没有校验错误时切换语言，问题文案同样更新并通知', async () => {
@@ -272,6 +303,21 @@ describe('保存期间改过草稿，之后收到失败', () => {
     expect(detail.snapshot.error).toBe(expected.length > 0 ? error : null);
     expect(events).toEqual([expected.length > 0 ? 'saveFailed' : 'saveSuperseded']);
     expect(detail.snapshot).toMatchObject({ open: true, saving: false });
+  });
+
+  it('落库回调改写了提交结果，仍与提交那一刻的值比', async () => {
+    const detail = create({ data: { ...data, name: '甲 ' } });
+    const error = conflictOn('name');
+    const saving = detail.save(
+      result => {
+        result.data['name'] = '甲';
+        detail.setField('note', '改过');
+        throw error;
+      },
+      { metadata }
+    );
+    await expect(saving).rejects.toBe(error);
+    expect(detail.snapshot).toMatchObject({ saveFailure: { submitted: { name: '甲 ' } }, issues: [{}] });
   });
 
   it('之后收到成功：结局仍是 superseded，后续编辑保留', async () => {
@@ -424,6 +470,21 @@ describe('提交失败后的焦点', () => {
     expect(messages(detail)).toEqual([NAME_TAKEN]);
     expect(detail.focusIssues()).toBeNull();
     expect(requested).toEqual([]);
+  });
+
+  it('当前会话没有提交失败过就不移焦点：失焦揭示的错误、换会话后的新错误都不算', async () => {
+    const blurred = create({ data: { ...data, note: null } });
+    blurred.form.touchField('note');
+    expect(blurred.snapshot.issues).toHaveLength(1);
+    expect(blurred.focusIssues()).toBeNull();
+
+    const detail = create({ data: { ...data, note: null } });
+    detail.form.submit();
+    expect(detail.focusIssues()).toBe('field');
+    detail.form.setData({ ...data, name: null });
+    detail.form.touchField('name');
+    expect(detail.snapshot.issues).toHaveLength(1);
+    expect(detail.focusIssues()).toBeNull();
   });
 
   it('focusField：已在表单页签时不切换；只读、隐藏字段既不切页签也不定位；未知字段抛错', () => {

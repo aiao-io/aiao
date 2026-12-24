@@ -225,7 +225,7 @@ describe('EntityFormController 渲染数据与宿主输入（US-403 AC#2～#5）
     const events: unknown[] = [];
     controller.subscribe((_snapshot, event) => events.push(event));
     controller.setEntity({ title: '新实体', count: 9 });
-    expect(events).toEqual([{ type: 'reset', data: { title: '新实体', count: 9, locked: null } }]);
+    expect(events).toEqual([{ type: 'reset', reason: 'data', data: { title: '新实体', count: 9, locked: null } }]);
     expect(controller.snapshot).toMatchObject({
       data: { title: '新实体', count: 9, locked: null },
       errors: [],
