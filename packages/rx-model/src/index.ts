@@ -35,6 +35,7 @@ export * from './entity-list/manual-order-list.js';
 export * from './entity-list/repository-list.js';
 export * from './entity-list/row-changes.js';
 export * from './entity-list/row-decoration.js';
+export * from './entity-list/source-fetch.js';
 export * from './entity-list/types.js';
 
 // Entity Form

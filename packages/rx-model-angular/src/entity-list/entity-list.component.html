@@ -13,8 +13,23 @@
     <span class="font-medium">{{ displayName() }}</span>
     @if (isRemote()) {
       <span class="text-base-content/70 text-xs" data-testid="entity-list-count" role="status">
-        {{ remoteCount() }}
+        {{ sourceState().countText }}
       </span>
+      @if (sourceState().loadMore !== 'hidden') {
+        <button
+          class="btn btn-ghost btn-xs"
+          #loadMoreButton
+          [class.btn-disabled]="sourceState().loadMore === 'busy'"
+          [disabled]="sourceState().loadMore === 'busy'"
+          [focusableWhenDisabled]="true"
+          (action)="fetchSource('loadMore')"
+          data-testid="entity-list-load-more"
+          type="button"
+          uiButton
+        >
+          {{ t('list.remote.loadMore') }}
+        </button>
+      }
     } @else if ($isFilterQuery()) {
       <span class="badge badge-ghost badge-sm">{{ t('text.3a517ca2dd', { p0: filteredCount() }) }}</span>
     }
@@ -53,12 +68,12 @@
       </button>
       <div class="divider divider-horizontal mx-0.5 h-5 self-center"></div>
     }
-    @if (canRefresh()) {
+    @if (sourceState().canRefresh) {
       <button
         class="btn btn-ghost btn-sm btn-square"
         [attr.aria-label]="t('list.remote.refresh')"
         [title]="t('list.remote.refresh')"
-        (action)="refreshSource()"
+        (action)="fetchSource('load')"
         type="button"
         uiButton
       >
@@ -97,7 +112,7 @@
           >
             @if (!pendingQueryValid()) {
               <span class="text-error mr-auto text-xs" data-rx-filter-hint role="status">
-                {{ t('filter.incomplete', { count: pendingErrorCount() }) }}
+                {{ pendingHint() }}
               </span>
             }
             <button
@@ -167,12 +182,14 @@
   </div>
 }
 
-<!-- 数据源取数失败（US-551） -->
-@if (sourceError(); as error) {
+<!-- 数据源取数失败，或条件交不出去（US-551） -->
+@if (sourceState().error; as error) {
   <div class="alert alert-error alert-soft mx-4 mt-2 py-2 text-sm" data-testid="entity-list-error" role="alert">
     <span>{{ error }}</span>
-    @if (canRefresh()) {
-      <button class="btn btn-sm" (action)="retrySource()" type="button" uiButton>{{ t('list.remote.retry') }}</button>
+    @if (sourceState().canRefresh) {
+      <button class="btn btn-sm" #retryButton (action)="fetchSource('retry')" type="button" uiButton>
+        {{ t('list.remote.retry') }}
+      </button>
     }
   </div>
 }
@@ -199,8 +216,8 @@
         (sortClicked)="onSortClicked($event)"
       >
         <div class="flex flex-col items-center gap-1 py-10" data-testid="entity-empty-state" emptyState>
-          <!-- 取数失败时不知道有没有数据，说明在上方 -->
-          @if (!sourceError()) {
+          <!-- 取数失败或还有下一页时不知道有没有数据，说明与「加载更多」在上方 -->
+          @if (sourceState().knownEmpty) {
             <span class="text-base-content/40 text-sm">{{ t('common.noData') }}</span>
             @if (!isSelectMode() && !isCreateBlocked()) {
               <span class="text-base-content/40 text-sm">{{ t('text.0d4d0cde26', { p0: displayName() }) }}</span>

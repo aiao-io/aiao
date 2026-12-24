@@ -22,6 +22,11 @@ export interface RestoreRowFocusOptions {
    * 缺省时回到同一条记录所在的行，记录已不在列表里时回到列表本身。
    */
   readonly removed?: boolean;
+  /**
+   * 不管焦点从哪里来，都交给当前行（Tab 会停的那一行），一行都没有时交给列表本身；不滚动表格。
+   * 列表外拿着焦点的按钮要从页面移除时用，缺省的回位只管从行上打开的对话框。
+   */
+  readonly current?: boolean;
 }
 
 /** {@link createEntityRowNavigator} 的选项。 */
@@ -198,9 +203,13 @@ export class EntityRowNavigator {
    *
    * @param options 回位选项
    *
-   * @remarks 只对键盘触发的行内操作生效；指针点画布图标打开的对话框关闭时什么都不做。
+   * @remarks 只对键盘触发的行内操作生效；指针点画布图标打开的对话框关闭时什么都不做。`current` 不受此限。
    */
   restoreFocus(options: RestoreRowFocusOptions = {}): void {
+    if (options.current) {
+      (this.#records.length > 0 ? this.#row : this.#root).focus({ preventScroll: true });
+      return;
+    }
     const target = this.#returnTarget;
     this.#returnTarget = null;
     if (!target) return;
