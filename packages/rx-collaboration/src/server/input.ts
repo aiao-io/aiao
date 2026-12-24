@@ -1,18 +1,11 @@
 import type { CommitExchangeRecord } from '@aiao/rx-plugin-working-tree/exchange';
 import { demandParsedCommits, parseCommits } from '../commit.js';
 import { demand, type AuditQuery, type HistoryQuery } from '../model.js';
+import { maxTextLength, storableText, textRefusal } from '../records.js';
 import { parseSchemaManifest } from '../schema.js';
 import type { AdminCommand, AdminCommandType, TeamCommand, TeamCommandType } from '../team-commands/families.js';
 import { mergeMessage } from './team-rules.js';
 type Rule = (value: unknown) => boolean;
-/** 命令文本的长度上限，与提交消息的上限相同。 */
-const maxText = 10000;
-/**
- * 能存进 jsonb 的文本：不含 U+0000 与孤立代理项（U+D800–U+DFFF 不成对）。命令文本与冲突选择原样进审计、候选等 jsonb 列，
- * PostgreSQL 的 jsonb 存不下这两种字符，收下了要到写库时才以内部错误失败，同一请求重试也永远失败
- * （与 `records.ts` 对记录字段值拒绝 U+0000 同一个理由）。
- */
-const storableText: Rule = value => typeof value === 'string' && value.isWellFormed() && !value.includes('\u0000');
 /**
  * 能存进 jsonb 的冲突选择取值：其中每个文本（含对象的键）都满足 {@link storableText}。取值是字段值或整条记录
  * （`{ entity, fields }`），嵌套不超过三层，更深的不可能是合法取值，直接拒绝，也免得深层嵌套的请求把检查递归撑爆。
@@ -23,19 +16,19 @@ function storable(value: unknown, depth = 0): boolean {
   return depth < 3 && Object.entries(value).every(([key, item]) => storableText(key) && storable(item, depth + 1));
 }
 /**
- * 冲突选择的取值：能存进 jsonb（{@link storable}），且不超过 {@link maxText} 个字符——与记录字段内容的上限（`records.ts`）同一个数，
+ * 冲突选择的取值：能存进 jsonb（{@link storable}），且不超过 {@link maxTextLength} 个字符——与记录字段内容的上限同一个数，
  * 取值本来就不会比一个字段更长。取值原样落进候选与审计的 jsonb 列，没有上限的话单个取值只受整个请求的体积约束。
  * 文本按字符数算；整条记录（`{ entity, fields }`）是对象，按序列化后的长度算（字段名、嵌套的数组与对象的括号引号都计入），所以多个字段
  * 加起来超限同样拒绝。没有取值（选「我的」「主干」时不带）通过。
  */
 const resolutionValue: Rule = value =>
   storable(value) &&
-  (value === undefined || (typeof value === 'string' ? value.length : JSON.stringify(value).length) <= maxText);
-/** 命令文本：能存进 jsonb（{@link storableText}），且不超过 {@link maxText} 个字符。 */
-const text: Rule = value => storableText(value) && (value as string).length <= maxText;
+  (value === undefined || (typeof value === 'string' ? value.length : JSON.stringify(value).length) <= maxTextLength);
+/** 命令文本：与记录字段的文本同一条规则（{@link textRefusal}）。 */
+const text: Rule = value => typeof value === 'string' && textRefusal(value) === null;
 const label: Rule = value => text(value) && (value as string).trim().length > 0;
 /** PR 标题：合并提交的消息由它生成（见 `team-rules.ts` 的 {@link mergeMessage}），生成的消息也不能超过上限。 */
-const title: Rule = value => label(value) && mergeMessage(value as string).length <= maxText;
+const title: Rule = value => label(value) && mergeMessage(value as string).length <= maxTextLength;
 const id: Rule = value =>
   typeof value === 'string' &&
   /^[a-zA-Z0-9_-]{1,128}$/.test(value) &&

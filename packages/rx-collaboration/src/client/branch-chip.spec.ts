@@ -233,7 +233,7 @@ describe('芯片下拉（ADMIN-US-249 阶段 B、C）', () => {
     const { host, controller, open } = withController(local);
     open();
     host.querySelector<HTMLElement>('[data-branch-id="d"]')!.click();
-    await vi.waitFor(() => expect(controller.switchBranch).toHaveBeenCalledWith('d', 2));
+    await vi.waitFor(() => expect(controller.switchBranch).toHaveBeenCalledWith('d'));
     const busy = withController(local, 'push');
     busy.open();
     const trunk = busy.host.querySelector<HTMLElement>('[data-branch-id="trunk"]')!;
@@ -366,7 +366,7 @@ describe('D-35：分支菜单只留切换（纯列表）——上下文条、落
     expect(trunkItem.dataset['branchState']).toBe('trunk');
     expect(trunkItem.textContent).toBe('主干');
     trunkItem.click();
-    await vi.waitFor(() => expect(controller.switchBranch).toHaveBeenCalledWith(null, 1));
+    await vi.waitFor(() => expect(controller.switchBranch).toHaveBeenCalledWith(null));
     const readonly = menuFor({ id: 'b', name: '调价', state: 'local', unpushed: 1, behind: 2 }, { canPush: false });
     expect(readonly.menu.querySelector('[data-branch-id="trunk"]')).not.toBeNull();
   });
@@ -485,7 +485,7 @@ describe('新建分支：把已推送分支上的修改带过去（ADMIN-US-273�
     radio('carry').click();
     expect(confirm().disabled).toBe(false);
     confirm().click();
-    await vi.waitFor(() => expect(controller.createBranch).toHaveBeenCalledWith('调价', 'carry', 2));
+    await vi.waitFor(() => expect(controller.createBranch).toHaveBeenCalledWith('调价', 'carry'));
     await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
   });
 
@@ -533,7 +533,7 @@ describe('新建分支：把已推送分支上的修改带过去（ADMIN-US-273�
     expect(controller.failure).not.toHaveBeenCalled();
     radio('stay').click();
     confirm().click();
-    await vi.waitFor(() => expect(controller.createBranch).toHaveBeenLastCalledWith('调价', 'stay', 2));
+    await vi.waitFor(() => expect(controller.createBranch).toHaveBeenLastCalledWith('调价', 'stay'));
     await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
   });
 });
@@ -634,7 +634,7 @@ describe('离线时的芯片下拉（ADMIN-US-252 AC#2）', () => {
     item('d').click();
     expect(controller.switchBranch).not.toHaveBeenCalled();
     item('a').click();
-    await vi.waitFor(() => expect(controller.switchBranch).toHaveBeenCalledWith('a', 2));
+    await vi.waitFor(() => expect(controller.switchBranch).toHaveBeenCalledWith('a'));
     // 联网之后没取回的照常可点（点了取回）
     workbench.state = { ...workbench.state, online: true };
     listeners.forEach(listener => listener());
@@ -694,7 +694,7 @@ describe('离线时的芯片下拉（ADMIN-US-252 AC#2）', () => {
     const item = online.querySelector<HTMLElement>('[data-testid="branch-menu-item"][data-branch-id="a"]')!;
     expect(item.getAttribute('aria-disabled')).toBeNull();
     item.click();
-    await vi.waitFor(() => expect(controller.switchBranch).toHaveBeenCalledWith('a', 0));
+    await vi.waitFor(() => expect(controller.switchBranch).toHaveBeenCalledWith('a'));
   });
 });
 

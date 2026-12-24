@@ -515,19 +515,41 @@ async function withHost(definition: string, work: () => Promise<void>): Promise<
   }
 }
 
+/** 以 `who` 的身份问一次准入，交回其间数据库日志里写的准入函数出错：把 LOG 级别的消息也发给这条连接。 */
+const admissionLog = (who: Identity) =>
+  as(who, async client => {
+    const logged: string[] = [];
+    const listen = ({ message = '' }: { message?: string }) =>
+      void (message.includes('host_admits_caller failed') && logged.push(message));
+    client.on('notice', listen);
+    try {
+      await client.query('SET LOCAL client_min_messages = log');
+      await client.query('SELECT admin_private.caller_verified()');
+    } finally {
+      client.off('notice', listen);
+    }
+    return logged;
+  });
+/** 准入函数出错时日志里的那一条。 */
+const failed = (reason: string) => `admin_private.host_admits_caller failed, the caller is not admitted: ${reason}`;
+
 describe('宿主的准入函数只有答 true 才放行（AC#12）', () => {
-  it('答 false、答 NULL（例如宿主的账号表里没有这一行）与抛错：成员的整个读面与登录的非成员相同，读取函数也不交出数据，个人分区不受影响', async () => {
+  it('答 false、答 NULL（例如宿主的账号表里没有这一行）与抛错：成员的整个读面与登录的非成员相同，读取函数也不交出数据，个人分区不受影响；抛错的原因写进数据库日志', async () => {
     const stranger = await readSurface(outsider);
-    for (const definition of [
-      "LANGUAGE sql STABLE SET search_path = '' AS 'SELECT false'",
-      "LANGUAGE sql STABLE SET search_path = '' AS 'SELECT NULL::boolean'",
-      raisingHost,
-      "LANGUAGE plpgsql STABLE SET search_path = '' AS $$ BEGIN ASSERT false, 'broken'; RETURN true; END $$"
-    ])
+    for (const [definition, logged] of [
+      ["LANGUAGE sql STABLE SET search_path = '' AS 'SELECT false'", []],
+      ["LANGUAGE sql STABLE SET search_path = '' AS 'SELECT NULL::boolean'", []],
+      [raisingHost, [failed('account suspended (42501)')]],
+      [
+        "LANGUAGE plpgsql STABLE SET search_path = '' AS $$ BEGIN ASSERT false, 'broken'; RETURN true; END $$",
+        [failed('broken (P0004)')]
+      ]
+    ] as const)
       await withHost(definition, async () => {
         expect(await readSurface(reader), definition).toEqual(stranger);
         expect(await readSurface(outsider), definition).toEqual(stranger);
         expect(await grantsOf(reader), definition).toEqual([{ scope: `user:${reader.id}` }]);
+        expect(await admissionLog(reader), definition).toEqual(logged);
       });
   });
 
@@ -550,7 +572,11 @@ describe('宿主的准入函数只有答 true 才放行（AC#12）', () => {
       await withHost(definition, async () => {
         expect(await readSurface(reader), definition).toEqual(stranger);
         expect(await grantsOf(reader), definition).toEqual([{ scope: `user:${reader.id}` }]);
+        expect(await admissionLog(reader), definition).toEqual([
+          failed('it leads back to itself, read rx_team.members instead of the collaboration checks and views (P0004)')
+        ]);
       });
+    expect(await admissionLog(reader)).toEqual([]);
     expect(await readSurface(reader)).not.toEqual(stranger);
     expect(await grantsOf(reader)).not.toEqual([{ scope: `user:${reader.id}` }]);
   });

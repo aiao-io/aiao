@@ -16,6 +16,7 @@ import type { UpdatePlan } from './branch-update.js';
 import { CommitDownloads } from './commit-download.js';
 import { versionLabel } from './format.js';
 import { localCopyOf, type MirrorPackage } from './local-copy-repair.js';
+import { foldPending } from './pending-rows.js';
 import { memoryRepairStore } from './repair-store.js';
 import { openLockName, SpaceLock } from './space-lock.js';
 import { MemoryChannelHub, MemoryLocks } from './space-lock.testing.js';
@@ -85,6 +86,28 @@ async function create(tasks: TeamTasks, entity: string, fields: Record<string, u
   await rx.entityManager.save(instance);
   return String((instance as unknown as { id: string }).id);
 }
+/** 不经协作的核对直接存成一个版本：还没有这道核对的旧应用就是这样存下的。 */
+async function commitAnyway(tasks: TeamTasks, message: string): Promise<string> {
+  const { tree } = tasks.database!;
+  const status = await tree.status();
+  const result = await tree.commit(message, {
+    expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
+    expectedHeadRevision: status.headRevision,
+    expectedWorkingTreeRevision: status.workingTreeRevision,
+    authorId: admin.id,
+    operationId: uuidv7()
+  });
+  if (!result.ok) throw new Error('没有存成版本');
+  return result.commitId;
+}
+/** 照内核保存之后的重算，把当前分支的 ↑N 记进本机记录：之后切换时再数一次得到同一个数，「零变化」才比得出来。 */
+async function recount(tasks: TeamTasks, context: Context): Promise<void> {
+  const { tree } = tasks.database!;
+  const { commits } = await tree.exportCommits({ afterCommitId: tasks.ledger.read(context)!.remoteHead });
+  const { entries } = await tree.diff();
+  const units = [...commits.flatMap(commit => commit.units), ...entries];
+  tasks.record({ context, unpushed: foldPending(units).length, saved: entries.length });
+}
 /** 当前分支上一个实体的全部记录，只取给定字段。 */
 async function rows(tasks: TeamTasks, entity: string, fields: readonly string[]) {
   const rx = rxOf(tasks);
@@ -102,6 +125,13 @@ async function update(tasks: TeamTasks, entity: string, id: string, fields: Reco
   const found = await firstValueFrom(rx.entityManager.getRepository(typeOf(rx, entity)).get(id as never));
   Object.assign(found as object, fields);
   await rx.entityManager.save(found);
+}
+/** 删除一条记录。 */
+async function discardRecord(tasks: TeamTasks, entity: string, id: string): Promise<void> {
+  const rx = rxOf(tasks);
+  await rx.entityManager.remove(
+    (await firstValueFrom(rx.entityManager.getRepository(typeOf(rx, entity)).get(id as never)))!
+  );
 }
 /** 把本机已提交的改动上传到内存服务端（与控制器的同步同一个顺序：取待上传、发上传、确认）。 */
 async function upload(tasks: TeamTasks, context: Context, act: ReturnType<typeof memoryCommand>) {
@@ -363,6 +393,8 @@ describe('另存为新任务与跟随远端（ADMIN-US-206 AC#8、AC#9）', () =
       const followed = await tasks.followForked(context, download);
       expect(followed).toMatchObject({ localHead: space.state.tasks['t'].head, unpushed: 0, saved: 0 });
       expect(followed.forkArchive).toBeUndefined();
+      // 修改都带走了：最早保存时间随之清掉，下一次保存从那时算起（ADMIN-US-234）
+      expect(tasks.ledger.read(context)?.unpushedSince).toBeUndefined();
       expect(await rows(tasks, 'AssetCategory', ['name'])).toEqual([]);
       const fork = await tasks.prepare(contextOf('f'), space.state.tasks['f'], download);
       expect(fork).toMatchObject({ remoteHead: forked['head'], unpushed: 2, saved: 0 });
@@ -804,38 +836,190 @@ describe('提交重试与上传分批（内存团队库）', () => {
   it('只在工作树里的记录数只在推送待确认时记下：没有待确认的上传不记，确认上传之后清除（ADMIN-US-272 AC#4）', async () => {
     const { database, tasks, remote, download, context } = await memoryDevice();
     await tasks.prepare(context, remote, download);
-    tasks.remember({ context, unpushed: 1, saved: 1 });
+    tasks.record({ context, unpushed: 1, saved: 1 });
     expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 1 });
     expect(tasks.ledger.read(context)?.unpushedSaved).toBeUndefined();
     database.edit('a');
     await tasks.commit(context, '一');
     const next = await tasks.nextUpload(context);
-    tasks.remember({ context, unpushed: 2, saved: 1 });
+    tasks.record({ context, unpushed: 2, saved: 1 });
     expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 2, unpushedSaved: 1 });
-    // 离开这条分支时只给 ↑N：沿用推送待确认期间记下的
-    tasks.remember({ context, unpushed: 2 });
+    // 不给这个数时沿用推送待确认期间记下的
+    tasks.record({ context, unpushed: 2 });
     expect(tasks.ledger.read(context)?.unpushedSaved).toBe(1);
     await tasks.acknowledge(context, next!.upload.operationId, next!.upload.head, tasks.epoch);
     expect(tasks.ledger.read(context)?.unpushedSaved).toBeUndefined();
   });
-  it('没有待确认上传时，离开分支不把已记下的 ↑N 降回 0：重开后内核还没重算完的陈旧快照不能覆盖（合法的推送归零走回执路径，不经这里）', async () => {
+  it('离开分支时按库里此刻的修改记：没传完的版本与工作树里的合在一起、一条记录算一项，另记下只在工作树里的；上次记错的数随之改对（ADMIN-US-234）', async () => {
     const { database, tasks, remote, download, context } = await memoryDevice();
     await tasks.prepare(context, remote, download);
-    tasks.remember({ context, unpushed: 1 });
-    // 重开页面后界面拿到的快照还是 0：不能覆盖掉已记下的 1
-    tasks.remember({ context, unpushed: 0 });
-    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 1 });
-    // 升级照常记
-    tasks.remember({ context, unpushed: 2 });
-    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 2 });
-    // 有待确认上传时照记 0：归零可能来自推送回执之后的重算
     database.edit('a');
+    database.edit('b');
     await tasks.commit(context, '一');
     await tasks.nextUpload(context);
-    tasks.remember({ context, unpushed: 0 });
-    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 0 });
+    database.edit('b');
+    database.edit('c');
+    tasks.record({ context, unpushed: 9, saved: 9 });
+    await tasks.trunk(context);
+    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 3, unpushedSaved: 2 });
+    // 停在「主干」位置上再切走：原分支的数不动，未命名的工作分支没有修改
+    await tasks.resume(context);
+    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 3, unpushedSaved: 2 });
   });
-  it('确切的条数照记 0：推送回执之后（待确认上传已出队）内核重算出 0，↑N 与最早保存时间随之归零，不被离开分支时对陈旧快照的过滤挡住', async () => {
+  it('没推送的版本分几批传、第一批还没确认时离开：另记下的是不在这一批里的条数，后面几个版本里的也算（ADMIN-US-272 AC#4）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    for (let index = 0; index <= commitBatchLimit; index++) {
+      database.edit(`r${index}`);
+      await tasks.commit(context, `第 ${index} 个`);
+    }
+    await tasks.nextUpload(context);
+    await tasks.trunk(context);
+    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: commitBatchLimit + 1, unpushedSaved: 1 });
+  });
+  it.each([
+    ['字段', 'x'.repeat(10_001), '说明', /的「name」有 10001 个字符，最多 10000 个/],
+    ['说明', '短', 'x'.repeat(10_001), /版本说明有 10001 个字符，最多 10000 个/]
+  ])(
+    '%s超过服务端收的长度：推送与另存都在存版本之前拒绝，修改原样留在工作树里（ADMIN-US-229 AC#7）',
+    async (_what, name, message, reason) => {
+      const { database, tasks, remote, download, context } = await memoryDevice();
+      await tasks.prepare(context, remote, download);
+      database.edit('a');
+      Object.assign(database.branch().entries[0]!, { patch: { name } });
+      const refused = { code: 'limit', message: expect.stringMatching(reason) };
+      const captured = await database.tree.status();
+      await expect(tasks.commitConfirmed(context, message, captured)).rejects.toMatchObject(refused);
+      await expect(tasks.commit(context, message)).rejects.toMatchObject(refused);
+      expect(database.branch()).toMatchObject({ head: remote.base, entries: [{ entityId: 'a' }] });
+    }
+  );
+  it('另一个标签页已切到别的分支：存版本交回 stale、也没有要放回的，不在别的分支上核对、不抛错（ADMIN-US-229、ADMIN-US-250）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    database.edit('a');
+    const captured = await database.tree.status();
+    const { userId, teamId, appId } = context;
+    await tasks.createLocal({ userId, teamId, appId }, '别的', 'user');
+    const exporting = vi.spyOn(database.tree, 'exportCommits');
+    expect(await tasks.commitConfirmed(context, '说明', captured)).toEqual({ kind: 'stale' });
+    expect(await tasks.reopenRefused(context, async () => assetSchema)).toEqual({ kind: 'none' });
+    expect(exporting).not.toHaveBeenCalled();
+  });
+  it('已存成的版本服务端不收：取下一批时照样拒绝，但不记成待确认的上传（ADMIN-US-229）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    database.edit('a');
+    Object.assign(database.branch().entries[0]!, { patch: { name: 'x'.repeat(10_001) } });
+    await commitAnyway(tasks, '旧版本存下的');
+    await expect(tasks.nextUpload(context)).rejects.toMatchObject({ code: 'limit' });
+    expect(tasks.ledger.read(context)?.uploads).toEqual([]);
+  });
+  it('放回推不上去的版本只在确有这样的版本时做：都合格时不动；前一批还没确认、它自己合格时先不动；已另存出去的不动（ADMIN-US-229）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    const { branchId } = tasks.ledger.read(context)!;
+    database.edit('a');
+    await tasks.commit(context, '一');
+    expect(await tasks.reopenRefused(context, async () => assetSchema)).toEqual({ kind: 'none' });
+    await tasks.nextUpload(context);
+    database.edit('b');
+    Object.assign(database.branch().entries[0]!, { patch: { name: 'x'.repeat(10_001) } });
+    await commitAnyway(tasks, '二');
+    expect(await tasks.reopenRefused(context, async () => assetSchema)).toEqual({ kind: 'none' });
+    const [upload] = tasks.ledger.read(context)!.uploads;
+    await tasks.acknowledge(context, upload!.operationId, upload!.head, tasks.epoch);
+    tasks.ledger.write(context, entry => ({ ...entry!, forkArchive: { taskId: 'fork', head: 'x' } }));
+    expect(await tasks.reopenRefused(context, async () => assetSchema)).toEqual({ kind: 'none' });
+    expect(tasks.ledger.read(context)).toMatchObject({ branchId });
+  });
+  it.each([
+    ['只在工作树里', ['a'], [], 1],
+    ['已存成版本、还没上传', [], ['a', 'b'], 2],
+    ['版本与工作树里都有，其中一条两处都改了', ['b', 'c'], ['a', 'b'], 3]
+  ] as const)(
+    '自动清理已在别处删除的分支：本机记录写着 0、库里还有没推送的修改（旧版本漏记的，%s）时不删，把条数改对，停在原处；用户点的删除照删（ADMIN-US-253 AC#17、ADMIN-US-234）',
+    async (_where, saved, stored, unpushed) => {
+      const { database, tasks, remote, download, context } = await memoryDevice();
+      await tasks.prepare(context, remote, download);
+      const { branchId } = tasks.ledger.read(context)!;
+      stored.forEach(id => database.edit(id));
+      await tasks.commit(context, '旧应用另存时存下的');
+      saved.forEach(id => database.edit(id));
+      await tasks.trunk(context);
+      const position = await database.currentBranch();
+      tasks.record({ context, unpushed: 0 });
+      await tasks.removeLocal(context, { unattended: true });
+      expect(tasks.ledger.read(context)).toMatchObject({ unpushed, unpushedSince: expect.any(Number) });
+      expect(await database.branchIds()).toContain(branchId);
+      expect(await database.currentBranch()).toBe(position);
+      await tasks.removeLocal(context);
+      expect(tasks.ledger.read(context)).toBeUndefined();
+    }
+  );
+  it('自动清理已在别处删除的分支：修改都已另存出去、之后没有再改的照删，不切过去数（ADMIN-US-253 AC#17）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    database.edit('a');
+    const head = (await tasks.commit(context, '另存'))!;
+    await tasks.adoptFork(context, { id: 'forked', name: '另存出的' }, head);
+    await tasks.trunk(context);
+    tasks.record({ context, unpushed: 0 });
+    const switched = vi.spyOn(database, 'switchBranch');
+    await tasks.removeLocal(context, { unattended: true });
+    expect(tasks.ledger.read(context)).toBeUndefined();
+    expect(switched).not.toHaveBeenCalled();
+  });
+  it('关库时另一个标签页正好切走：两次读库读到的不是同一条分支，不拿那边的数改这条的本机记录（ADMIN-US-234、ADMIN-US-250）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    const { branchId } = tasks.ledger.read(context)!;
+    database.edit('a');
+    tasks.record({ context, unpushed: 1 });
+    const read = database.currentBranch.bind(database);
+    vi.spyOn(database, 'currentBranch').mockImplementationOnce(async () => {
+      const position = await read();
+      await database.switchBranch('main');
+      return position;
+    });
+    await tasks.detach();
+    expect(branchId).not.toBe('main');
+    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 1 });
+  });
+  it('自动清理已在别处删除的分支：已放弃的照删（ADMIN-US-253 AC#17、ADMIN-US-235）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    const { branchId } = tasks.ledger.read(context)!;
+    database.edit('a');
+    await tasks.trunk(context);
+    tasks.ledger.write(context, entry => ({ ...entry!, mergedMove: { state: 'discarded' } }));
+    await tasks.removeLocal(context, { unattended: true });
+    expect(tasks.ledger.read(context)).toBeUndefined();
+    expect(await database.branchIds()).not.toContain(branchId);
+  });
+  it('版本图损坏的分支照样离得开：没传完的版本读不出来，先前记下的与工作树里的取多的那个；别的读库错误照常抛出、停在原分支上（ADMIN-US-234、ADMIN-US-236）', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    database.edit('a');
+    const { branchId } = tasks.ledger.read(context)!;
+    vi.spyOn(database.tree, 'diff').mockRejectedValueOnce(new Error('disk I/O error'));
+    await expect(tasks.trunk(context)).rejects.toThrow('disk I/O error');
+    expect(await database.currentBranch()).toBe(branchId);
+    database.corrupt(branchId);
+    await tasks.trunk(context);
+    expect(await database.currentBranch()).not.toBe(branchId);
+    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 1 });
+  });
+  it('版本图损坏、先前记下的比工作树里的多：离开时不减少', async () => {
+    const { database, tasks, remote, download, context } = await memoryDevice();
+    await tasks.prepare(context, remote, download);
+    database.edit('a');
+    tasks.record({ context, unpushed: 5 });
+    database.corrupt(tasks.ledger.read(context)!.branchId);
+    await tasks.trunk(context);
+    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 5 });
+  });
+  it('确切的条数照记 0：推送回执之后（待确认上传已出队）内核重算出 0，↑N 与最早保存时间随之归零', async () => {
     const { database, tasks, remote, download, context } = await memoryDevice();
     await tasks.prepare(context, remote, download);
     tasks.record({ context, unpushed: 2 });
@@ -846,9 +1030,7 @@ describe('提交重试与上传分批（内存团队库）', () => {
     const next = await tasks.nextUpload(context);
     await tasks.acknowledge(context, next!.upload.operationId, next!.upload.head, tasks.epoch);
     expect(tasks.ledger.read(context)).toMatchObject({ uploads: [] });
-    // 回执之后重算出 0：没有待确认上传，也要归零（remember 对界面快照的 0 不照记，record 照记）
-    tasks.remember({ context, unpushed: 0 });
-    expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 2 });
+    // 回执之后重算出 0：没有待确认上传，也要归零
     tasks.record({ context, unpushed: 0 });
     expect(tasks.ledger.read(context)).toMatchObject({ unpushed: 0 });
     expect(tasks.ledger.read(context)?.unpushedSince).toBeUndefined();
@@ -1649,7 +1831,7 @@ describe('位置模型：进入空间即停在一条工作分支上（ADMIN-US-2
     const trunk = await tasks.locate(scope);
     const branch = await tasks.createLocal(scope, '调价', 'user');
     await create(tasks, 'AssetCategory', { name: '留在调价' });
-    const back = await tasks.trunk(scope, { context: branch.context, unpushed: 1 });
+    const back = await tasks.trunk(scope);
     expect(back.context.taskId).toBe(trunk.context.taskId);
     expect(await rows(tasks, 'AssetCategory', ['name'])).toEqual([]);
     expect(tasks.ledger.read(branch.context)?.unpushed).toBe(1);
@@ -2001,6 +2183,8 @@ describe('把已推送分支上的未推送修改带到新分支（ADMIN-US-273�
     });
     expect(carried.branchId).not.toBe(original.branchId);
     expect(await tasks.database!.currentBranch()).toBe(carried.branchId);
+    expect(tasks.ledger.read(branch)).toMatchObject({ unpushed: 0 });
+    expect(tasks.ledger.read(branch)?.unpushedSince).toBeUndefined();
     // 新分支上：本机主干的数据加这两项修改，不带本分支已推送的「乙的分类」
     const landed = await rows(tasks, 'AssetCategory', ['name', 'description']);
     expect(pick(landed, [office, fresh])).toEqual(carriedRows);
@@ -2043,6 +2227,7 @@ describe('把已推送分支上的未推送修改带到新分支（ADMIN-US-273�
   it('改的是本分支已推送的版本里才新增的那条：不建分支、零变化，用记录显示名写明依赖已推送的内容（AC#2）', async () => {
     const { tasks, branch, pushed } = await pushedBranch();
     await update(tasks, 'AssetCategory', pushed, { description: '改了说明' });
+    await recount(tasks, branch);
     const before = await snapshot(tasks, branch);
     await expect(tasks.carryPushed(branch, '调价', [], assetSchema)).rejects.toMatchObject({
       code: 'carry',
@@ -2055,6 +2240,7 @@ describe('把已推送分支上的未推送修改带到新分支（ADMIN-US-273�
     const { tasks, branch, pushed } = await pushedBranch();
     await update(tasks, 'AssetCategory', pushed, { description: '改了说明' });
     await create(tasks, 'AssetCategory', { name: '新增的' });
+    await recount(tasks, branch);
     const before = await snapshot(tasks, branch);
     const refused = await tasks.carryPushed(branch, '调价', [], assetSchema).catch((error: unknown) => error);
     expect(refused).toMatchObject({ code: 'carry' });
@@ -2075,6 +2261,7 @@ describe('把已推送分支上的未推送修改带到新分支（ADMIN-US-273�
     await tasks.pullMain(branch, download);
     await update(tasks, 'AssetCategory', office, { description: '我的说明' });
     await create(tasks, 'AssetCategory', { name: '新增的' });
+    await recount(tasks, branch);
     const before = await snapshot(tasks, branch);
     await expect(tasks.carryPushed(branch, '调价', [], assetSchema)).rejects.toMatchObject({
       code: 'carry',
@@ -2097,6 +2284,7 @@ describe('把已推送分支上的未推送修改带到新分支（ADMIN-US-273�
     await tasks.commit(branch, '已存成的');
     await tasks.nextUpload(branch);
     await create(tasks, 'AssetCategory', { name: '另一项' });
+    await recount(tasks, branch);
     const before = await snapshot(tasks, branch);
     await expect(tasks.carryPushed(branch, '调价', [], assetSchema)).rejects.toMatchObject({
       code: 'pending',
@@ -2114,6 +2302,7 @@ describe('把已推送分支上的未推送修改带到新分支（ADMIN-US-273�
     await merge(space, act, 'seed2');
     await tasks.pullMain(branch, download);
     await create(tasks, 'AssetCategory', { name: '同名' });
+    await recount(tasks, branch);
     const before = await snapshot(tasks, branch);
     const writes = vi.spyOn(tasks.database!, 'writeChanges');
     const failed = await tasks.carryPushed(branch, '调价', [], assetSchema).catch((error: unknown) => error);
@@ -2609,13 +2798,7 @@ describe('轻修复「搬到新分支」（ADMIN-US-236 步骤二）', { timeout
     const mainRows = await rows(tasks, 'AssetCategory', ['name', 'description']);
     const added = await create(tasks, 'AssetCategory', { name: '误写的新增', description: '新' });
     await update(tasks, 'AssetCategory', office, { description: '误写的说明' });
-    await rxOf(tasks).entityManager.remove(
-      (await firstValueFrom(
-        rxOf(tasks)
-          .entityManager.getRepository(typeOf(rxOf(tasks), 'AssetCategory'))
-          .get(storage as never)
-      ))!
-    );
+    await discardRecord(tasks, 'AssetCategory', storage);
     const dirtyRows = await rows(tasks, 'AssetCategory', ['name', 'description']);
     await tasks.database!.switchBranch(branch.branchId);
     await expect(tasks.pullMain(branch.context, download)).rejects.toMatchObject({ code: 'local-copy' });
@@ -2747,6 +2930,8 @@ describe('轻修复的边界（ADMIN-US-236 步骤二，内存团队库）', () 
     const moved = await tasks.moveMirror(scope, { schema: assetSchema, name: '找回', verified: true });
     expect(moved).toMatchObject({ count: 2, view: { name: '调价', saved: 1 } });
     expect(database.sessionResets).toBe(resets + 1);
+    // 人已回到「调价」，新分支上的条数照样记下：退出确认与「此设备上的数据」才列得出它（ADMIN-US-234）
+    expect(tasks.ledger.list(admin.id).find(entry => entry.name === '找回')).toMatchObject({ unpushed: 2 });
     // 独占段的动作名取空间锁占用表的「本机副本修复」（`repair`）：其他标签页的遮罩写明它
     expect(events).toEqual(['busy:repair', 'idle', 'busy:repair', 'idle']);
     expect(mirrorIds(database)).toEqual([]);
@@ -3280,6 +3465,89 @@ describe('更新分支：本机重放与接替登记（ADMIN-US-256 步骤三、
     });
   });
 
+  it('旧应用把过长的字段存成了版本、待上传也记着，分支推不上去：放回未推送的修改，取值逐一相同；改短之后照常存版本、上传（ADMIN-US-229 AC#7）', async () => {
+    const { act, tasks, branch, office, store, fresh } = await behindBranch({ pushed: true });
+    const { branchId, remoteHead } = tasks.ledger.read(branch)!;
+    const long = 'x'.repeat(10_001);
+    await update(tasks, 'AssetCategory', store, { description: long });
+    const gone = await create(tasks, 'AssetCategory', { name: '存进版本之后又删掉的' });
+    const head = await commitAnyway(tasks, '旧应用存下的');
+    tasks.ledger.write(branch, entry => ({
+      ...entry!,
+      uploads: [{ operationId: 'stuck', expectedHead: remoteHead, head, createdAt: Date.now(), register: null }]
+    }));
+    await discardRecord(tasks, 'AssetCategory', gone);
+    await update(tasks, 'AssetCategory', office, { description: '存版本之后又改的' });
+    const before = await rows(tasks, 'AssetCategory', ['name', 'description']);
+    await expect(tasks.nextUpload(branch)).rejects.toMatchObject({ code: 'limit' });
+
+    const captured = await tasks.database!.tree.status();
+    const older = { ...captured, workingTreeRevision: captured.workingTreeRevision - 1 };
+    // 用户核对清单之后又有修改：先不放回
+    const schema = async () => assetSchema;
+    expect(await tasks.reopenRefused(branch, schema, { captured: older })).toEqual({ kind: 'stale' });
+    expect(await tasks.database!.currentBranch()).toBe(branchId);
+    const reopened = await tasks.reopenRefused(branch, schema, { captured });
+    expect(reopened).toMatchObject({
+      kind: 'reopened',
+      view: { context: branch, name: '调价', remoteHead, saved: 3, unpushed: 0, uploads: [] },
+      status: { entryCount: 3 }
+    });
+    const status = await tasks.database!.tree.status();
+    expect(status.branchId).not.toBe(branchId);
+    expect(reopened).toMatchObject({ status });
+    expect(tasks.ledger.read(branch)).toMatchObject({ unpushed: 3, uploads: [], unpushedSince: expect.any(Number) });
+    expect(await rows(tasks, 'AssetCategory', ['name', 'description'])).toEqual(before);
+    expect(before.map(row => row['id'])).toContain(fresh);
+    // 再问一次没有要放回的
+    expect(await tasks.reopenRefused(branch, async () => assetSchema)).toEqual({ kind: 'none' });
+
+    await expect(tasks.commitConfirmed(branch, '说明', status, assetSchema)).rejects.toMatchObject({
+      code: 'limit',
+      message: expect.stringContaining('「仓储」的「说明」有 10001 个字符')
+    });
+    await update(tasks, 'AssetCategory', store, { description: '改短了' });
+    await tasks.commit(branch, '说明', assetSchema);
+    expect(await upload(tasks, branch, act)).toBeDefined();
+    expect(await tasks.view(branch)).toMatchObject({ saved: 0, unpushed: 0, uploads: [] });
+  });
+
+  it('推不上去的版本要放回时，这批修改里改了名、旧名又被新建的记录用上：写不回起点，离开原分支之前就拒绝并写明，零变化；新建的改成别的名称之后放得回（ADMIN-US-229 AC#7）', async () => {
+    const { tasks, branch, office, store } = await behindBranch({ pushed: true });
+    await update(tasks, 'AssetCategory', store, { description: 'x'.repeat(10_001) });
+    await commitAnyway(tasks, '旧应用存下的');
+    await update(tasks, 'AssetCategory', store, { description: '改短了' });
+    await update(tasks, 'AssetCategory', office, { name: '旧办公' });
+    const taken = await create(tasks, 'AssetCategory', { name: '办公' });
+    await recount(tasks, branch);
+    const before = await snapshot(tasks, branch);
+    const reopen = () => tasks.reopenRefused(branch, async () => assetSchema);
+    await expect(reopen()).rejects.toMatchObject({
+      code: 'limit',
+      message: expect.stringContaining('「办公」的「分类名」用了这批修改里另一条记录让出来的取值')
+    });
+    expect(await snapshot(tasks, branch)).toEqual(before);
+    await update(tasks, 'AssetCategory', taken, { name: '新办公' });
+    expect(await reopen()).toMatchObject({ kind: 'reopened', view: { saved: 4, unpushed: 0 } });
+    expect(Object.keys(named(await rows(tasks, 'AssetCategory', ['name', 'description']))).sort()).toEqual(
+      ['仓储', '旧办公', '新办公', '新增的', '已推送的'].sort()
+    );
+  });
+
+  it('更新分支时字段过长：合并的结果同样要存成版本，取回主干之前就拒绝并写明记录与字段，零变化（ADMIN-US-229 AC#7）', async () => {
+    const { tasks, branch, store, download } = await behindBranch({ pushed: true });
+    await update(tasks, 'AssetCategory', store, { description: 'x'.repeat(10_001) });
+    await recount(tasks, branch);
+    const before = await snapshot(tasks, branch);
+    const reads = vi.fn(download);
+    await expect(tasks.prepareUpdate(branch, { download: reads, schema: assetSchema })).rejects.toMatchObject({
+      code: 'limit',
+      message: expect.stringContaining('「仓储」的「说明」有 10001 个字符')
+    });
+    expect(reads).not.toHaveBeenCalled();
+    expect(await snapshot(tasks, branch)).toEqual(before);
+  });
+
   it('确认前分支或主干变了：applyUpdate 抛 changed、零变化（AC#2）', async () => {
     const { tasks, branch, store } = await behindBranch();
     const plan = await tasks.prepareUpdate(branch, { download: null, schema: assetSchema });
@@ -3578,6 +3846,46 @@ describe('更新分支：本机重放与接替登记（ADMIN-US-256 步骤三、
       Reflect.deleteProperty(globalThis, testPointsKey);
     }
   });
+
+  it.each([
+    ['留在原分支上又存了修改', false],
+    ['已切到别的分支', true]
+  ] as const)(
+    '更新分支分几批、第一批已被接受却没收到回应，%s，之后才查到结果：接替分支的本机记录写明其余几批还没推送，停在原处（ADMIN-US-256 AC#5、ADMIN-US-234）',
+    async (_where, away) => {
+      const { act, tasks, branch, store } = await behindBranch({ pushed: true });
+      const plan = await tasks.prepareUpdate(branch, { download: null, schema: assetSchema });
+      const lost = new CollaborationError('network', '网络中断');
+      let head = '';
+      // 每个版本 1 项变更、单个请求只装得下一个版本：重放的 3 项拆成 3 个版本，随接替登记发出 1 个
+      Reflect.set(globalThis, testPointsKey, { 'push-max-changes': 1, 'push-max-bytes': 4096 + 1200 });
+      try {
+        await expect(
+          tasks.applyUpdate(branch, plan, {
+            schema: assetSchema,
+            resolutions: mine(plan),
+            send: async (command, operationId) => {
+              head = String((await act(admin, { ...command, operationId }))['head']);
+              return { kind: 'uncertain', error: lost };
+            }
+          })
+        ).rejects.toBe(lost);
+      } finally {
+        Reflect.deleteProperty(globalThis, testPointsKey);
+      }
+      const marker = tasks.ledger.read(branch)!.succession!;
+      if (away) await tasks.trunk(scope);
+      else await update(tasks, 'AssetCategory', store, { description: '之后又改了' });
+      const position = await tasks.database!.currentBranch();
+      expect(await tasks.adoptSuccession(branch, { operationId: marker.operationId, head })).toBeNull();
+      expect(tasks.ledger.read({ ...branch, taskId: marker.taskId })).toMatchObject({
+        remoteHead: head,
+        unpushed: 2,
+        unpushedSince: expect.any(Number)
+      });
+      expect(await tasks.database!.currentBranch()).toBe(position);
+    }
+  );
 
   it('重放为空：不存版本，接替登记的版本链为空，接替分支头等于新起点（AC#1）', async () => {
     // 已推送的版本把办公的说明改成「同一个值」，主干之后也改成同样的值：分支的修改主干上都已有
@@ -4211,6 +4519,7 @@ describe('更新分支：本机重放与接替登记（ADMIN-US-256 步骤三、
   it('跟到接替分支只在这条分支此设备上没有内容时：有未推送的修改时拒绝（dirty），分支、记录与修改原样不动', async () => {
     const { download, second, successor, branch, office } = await updatedElsewhere();
     await update(second, 'AssetCategory', office, { description: '设备二的说明' });
+    await recount(second, branch);
     const before = await snapshot(second, branch);
     await expect(second.followSuccessor(branch, successor, download)).rejects.toMatchObject({ code: 'dirty' });
     expect(await snapshot(second, branch)).toEqual(before);
@@ -4222,6 +4531,7 @@ describe('更新分支：本机重放与接替登记（ADMIN-US-256 步骤三、
     // 设备二在原分支上的两项修改：办公的说明（更新后的分支也改了，取值不同）与仓储的说明（更新后的分支没动）
     await update(second, 'AssetCategory', office, { description: '设备二的说明' });
     await update(second, 'AssetCategory', store, { description: '设备二的仓储' });
+    await recount(second, branch);
     const before = await snapshot(second, branch);
     const plan = await second.prepareMoveToSuccessor(branch, successor, { download, schema: assetSchema });
     expect(plan).toMatchObject({
@@ -4294,6 +4604,7 @@ describe('更新分支：本机重放与接替登记（ADMIN-US-256 步骤三、
     const plan = await second.prepareMoveToSuccessor(branch, successor, { download, schema: assetSchema });
     const resolutions: Resolution[] = [{ key: `${office}/description`, choice: 'source' }];
     await update(second, 'AssetCategory', store, { description: '之后又改了' });
+    await recount(second, branch);
     const changed = await snapshot(second, branch);
     await expect(
       second.applyMoveToSuccessor(branch, plan, { download, schema: assetSchema, resolutions })
@@ -4439,6 +4750,7 @@ describe('已合并分支上搬不动的修改：逐项选择后搬到新分支�
     const { space, tasks, branch, office, store } = await mergedBranch();
     const original = tasks.ledger.read(branch)!;
     const cloudBefore = cloud(space);
+    await recount(tasks, branch);
     const before = await snapshot(tasks, branch);
     const plan = await tasks.prepareMergedMove(branch, { schema: assetSchema });
     expect(plan).toMatchObject({
@@ -4507,6 +4819,7 @@ describe('已合并分支上搬不动的修改：逐项选择后搬到新分支�
   it('写入失败时删掉新分支、原分支修改都在：位置、本机记录与搬不动的条目都不变（零变化）', async () => {
     const { space, tasks, branch, office } = await mergedBranch();
     const plan = await tasks.prepareMergedMove(branch, { schema: assetSchema });
+    await recount(tasks, branch);
     const before = await snapshot(tasks, branch);
     const cloudBefore = cloud(space);
     const refusal = new Error('本机库拒绝写入');
@@ -4528,7 +4841,7 @@ describe('已合并分支上搬不动的修改：逐项选择后搬到新分支�
   it('不停在这条分支上时：读与写都切过去做，第一段零变化，搬完回到原来的位置；新分支仅在此设备、它的 ↑N 记进本机记录（此设备的未推送总数不变）、可以离线打开', async () => {
     const { tasks, branch, office } = await mergedBranch();
     // 回到「主干」位置（工作分支），已合并的分支留在本机记录里
-    const trunk = await tasks.trunk(scope, { context: branch, unpushed: 2 });
+    const trunk = await tasks.trunk(scope);
     expect(ledgerUnpushed(tasks)).toBe(2);
     const before = await snapshot(tasks, trunk.context);
     const plan = await tasks.prepareMergedMove(branch, { schema: assetSchema });
@@ -4599,7 +4912,7 @@ describe('已合并分支上搬不动的修改：逐项选择后搬到新分支�
 
   it('从别的位置发起、新分支写入之后被打断：下次进入补做放弃并回到原来的位置，新分支的 ↑N 记进它的本机记录', async () => {
     const { download, tasks, branch, office } = await mergedBranch();
-    const trunk = await tasks.trunk(scope, { context: branch, unpushed: 2 });
+    const trunk = await tasks.trunk(scope);
     const plan = await tasks.prepareMergedMove(branch, { schema: assetSchema });
     const database = tasks.database!;
     await interrupted(tasks, 'carry-written', () =>
@@ -4629,7 +4942,7 @@ describe('已合并分支上搬不动的修改：逐项选择后搬到新分支�
 
   it('从别的位置发起、新分支没写完就被打断：下次进入删掉新分支并回到原来的位置，修改原样留在已合并的分支上、仍是搬不动', async () => {
     const { download, tasks, branch, office } = await mergedBranch();
-    const trunk = await tasks.trunk(scope, { context: branch, unpushed: 2 });
+    const trunk = await tasks.trunk(scope);
     const plan = await tasks.prepareMergedMove(branch, { schema: assetSchema });
     const database = tasks.database!;
     // 写入新分支的途中页面被关掉：这个会话停在写入里不再动库，新分支已建、条目数还不够
@@ -4841,6 +5154,9 @@ describe('重修复「重新载入本机副本」（ADMIN-US-236 步骤二，真
     }
     await tasks.returnTo(scope, exported.origin);
     const view = await tasks.locate(scope);
+    // 没有停在上面的乙也记着条数：退出确认与「此设备上的数据」才列得出它（ADMIN-US-234）
+    expect(tasks.ledger.read(b.context)).toMatchObject({ unpushed: 3, unpushedSince: expect.any(Number) });
+    expect(tasks.ledger.read(c.context)).toMatchObject({ unpushed: 0 });
     // 甲：2 条未推送的修改都回来了（存成版本没上传的那条成为普通修改）
     expect(view).toMatchObject({ name: 'a', registered: true, saved: 2, unpushed: 0 });
     expect(await rows(tasks, 'AssetCategory', fields)).toEqual(aRows);

@@ -237,7 +237,7 @@ export class SpaceLock {
     return () => release();
   }
 
-  /** 本页有本机写入：其他页重算 ↑N。 */
+  /** 本页改了共用的库或本机记录、位置没动：其他页重读打开着的分支、重算 ↑N。 */
   changed(): void {
     this.#post({ type: 'changed', from: this.id });
   }

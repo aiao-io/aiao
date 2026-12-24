@@ -11,6 +11,7 @@
  */
 
 import type { SystemField } from '../schema.js';
+import type { TeamWorkingTree } from './team-database.js';
 
 /** 一处变更：平台工作树条目或版本里的变更单元，字段是协作读的那几个。 */
 export interface PendingUnit {
@@ -66,6 +67,58 @@ export function foldPending(units: readonly PendingUnit[]): PendingRow[] {
   return [...byKey.entries()]
     .map(([key, value]) => toRow(key, value))
     .sort((a, b) => a.entity.localeCompare(b.entity) || a.recordId.localeCompare(b.recordId));
+}
+
+/** 一次读到的某个版本之后的本机内容（{@link readPendingParts}）。 */
+export interface PendingParts {
+  /** 读的是哪条平台分支；两次读库之间另一个标签页切走了、各读到一条时没有：这样的读数不作数 */
+  readonly branchId?: string;
+  /** 这个版本之后的本机版本，父在前 */
+  readonly commits: Awaited<ReturnType<TeamWorkingTree['exportCommits']>>['commits'];
+  /** 工作树条目 */
+  readonly entries: Awaited<ReturnType<TeamWorkingTree['diff']>>['entries'];
+}
+
+/**
+ * 读当前分支上某个版本之后的本机版本与工作树条目。
+ *
+ * @remarks
+ * 是两次读库，各标签页共用一个库，中间插得进别的标签页的动作。先读工作树、后读版本：中间把工作树存成了版本，修改在两边各出现一次，
+ * 按记录折叠仍算一条；反过来读就两边都没有，读成没有修改。
+ *
+ * @param tree - 团队库的工作树
+ * @param after - 从哪个版本之后读起，多数时候是云端已确认的头
+ */
+export async function readPendingParts(
+  tree: Pick<TeamWorkingTree, 'diff' | 'exportCommits'>,
+  after: string
+): Promise<PendingParts> {
+  const { branchId, entries } = await tree.diff();
+  const page = await tree.exportCommits({ afterCommitId: after });
+  return { branchId: page.branchId === branchId ? branchId : undefined, commits: page.commits, entries };
+}
+
+/** 读到的变更按发生先后排列：版本里的在前，工作树条目在后。 */
+export const pendingUnits = ({ commits, entries }: Pick<PendingParts, 'commits' | 'entries'>): PendingUnit[] => [
+  ...commits.flatMap(commit => commit.units),
+  ...entries
+];
+
+/**
+ * 某个版本之后的修改有几条：它后面的版本里的变更加上工作树条目，一条记录算一条（口径同 {@link foldPending}）。
+ *
+ * @param commits - 一段连续的版本，父在前
+ * @param head - 从哪个版本之后算起；不在这段版本里（是它的起点）时整段都算
+ * @param entries - 工作树条目
+ * @returns 条数
+ */
+export function pendingAfter(
+  commits: readonly { readonly commitId: string; readonly units: readonly PendingUnit[] }[],
+  head: string,
+  entries: readonly PendingUnit[]
+): number {
+  const later = commits.slice(commits.findIndex(commit => commit.commitId === head) + 1);
+  return foldPending([...later.flatMap(commit => commit.units), ...entries]).length;
 }
 
 function start(unit: PendingUnit): Accumulator {

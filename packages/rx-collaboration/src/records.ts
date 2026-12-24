@@ -11,6 +11,26 @@ import type { SystemField } from './schema.js';
 
 /** 单个提交最多包含的变更数，与单个任务的记录数上限一致；客户端导入匿名数据前也按它预检。 */
 export const maxChanges = 10000;
+/** 一段文本最多多少个字符：记录字段的取值、版本说明与命令文本用同一个数。 */
+export const maxTextLength = 10000;
+/**
+ * 能存进 jsonb 的文本：不含 U+0000 与孤立代理项（U+D800–U+DFFF 不成对）。字段取值、版本与命令文本都会存进 PostgreSQL 的 jsonb 列，
+ * jsonb 存不下这两种字符，收下了要到写库时才以内部错误失败，同一请求重试也永远失败。
+ */
+export const storableText = (text: string): boolean => text.isWellFormed() && !text.includes('\u0000');
+/** 一段文本为什么收不下：`characters` 有存不下的字符（{@link storableText}），`long` 超过 {@link maxTextLength}。 */
+export type TextRefusal = 'characters' | 'long';
+/**
+ * 服务端收不收这段文本：解析上传的版本与命令、客户端存版本之前的核对（`client/push-limits.ts`）用的是同一条规则，此设备存得下的版本
+ * 服务端就收得下。
+ *
+ * @param text - 字段取值、版本说明或命令文本
+ * @returns 收不下的原因；收得下为 null
+ */
+export function textRefusal(text: string): TextRefusal | null {
+  if (!storableText(text)) return 'characters';
+  return text.length > maxTextLength ? 'long' : null;
+}
 
 export function canonical(value: unknown): string {
   if (value === undefined) return 'undefined';
@@ -76,8 +96,7 @@ function assertRow(value: unknown): asserts value is DataRow {
   assertFields(row.fields);
 }
 /**
- * 校验字段取值的结构：字段名是安全标识，取值只能是有限数字、不超长的文本、布尔或 null。
- * 文本里不能有 U+0000：补丁与记录存进 PostgreSQL 的 jsonb，jsonb 存不下它，收下了要到写库时才失败。
+ * 校验字段取值的结构：字段名是安全标识，取值只能是有限数字、收得下的文本（{@link textRefusal}）、布尔或 null。
  */
 function assertFields(fields: unknown): asserts fields is Record<string, Value> {
   demand(fields !== null && typeof fields === 'object' && !Array.isArray(fields), 'invalid', '字段格式错误');
@@ -85,8 +104,9 @@ function assertFields(fields: unknown): asserts fields is Record<string, Value> 
     demand(isIdentifier(field), 'invalid', '字段不受支持');
     demand(item === null || ['string', 'number', 'boolean'].includes(typeof item), 'invalid', '字段值格式错误');
     demand(typeof item !== 'number' || Number.isFinite(item), 'invalid', '数字必须有限');
-    demand(typeof item !== 'string' || !item.includes('\u0000'), 'invalid', '字段值格式错误');
-    demand(typeof item !== 'string' || item.length <= 10000, 'limit', '字段内容过长');
+    const refusal = typeof item === 'string' ? textRefusal(item) : null;
+    demand(refusal !== 'characters', 'invalid', '字段值格式错误');
+    demand(refusal !== 'long', 'limit', '字段内容过长');
   }
 }
 

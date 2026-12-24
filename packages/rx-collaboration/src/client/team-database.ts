@@ -317,8 +317,8 @@ export interface TeamWorkingTree {
     commits: readonly CommitExchangeRecord[],
     options: CommitBranchImportOptions
   ): Promise<CommitImportResult>;
-  /** 当前分支某个提交之后的提交（父先于子），交换记录形态。 */
-  exportCommits(options: CommitExportOptions): Promise<Pick<CommitExportPage, 'headCommitId' | 'commits'>>;
+  /** 当前分支某个提交之后的提交（父先于子），交换记录形态；`branchId` 是读的那一刻的当前分支。 */
+  exportCommits(options: CommitExportOptions): Promise<Pick<CommitExportPage, 'branchId' | 'headCommitId' | 'commits'>>;
   /** 从当前分支（给了 `sourceBranchId` 时是那条分支，US-332）历史里的一个提交建分支（不切换）。 */
   createBranchFromCommit(
     branchId: string,

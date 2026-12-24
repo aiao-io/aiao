@@ -202,12 +202,12 @@ function setup(options: Options = {}) {
       if (local.failure) throw local.failure;
       return `pr-of-${candidateId}`;
     }),
-    restoreVersion: vi.fn(async (id: string, title: string, unpushed: number) => {
-      calls.push(`restore:${id}:${title}:${unpushed}`);
+    restoreVersion: vi.fn(async (id: string, title: string) => {
+      calls.push(`restore:${id}:${title}`);
       if (local.failure) throw local.failure;
     }),
-    createBranchAt: vi.fn(async (id: string, name: string, unpushed: number) => {
-      calls.push(`branch:${id}:${name}:${unpushed}`);
+    createBranchAt: vi.fn(async (id: string, name: string) => {
+      calls.push(`branch:${id}:${name}`);
       if (local.failure) throw local.failure;
     })
   };
@@ -245,8 +245,7 @@ function setup(options: Options = {}) {
       draw();
     },
     moreIncoming: () => calls.push('more'),
-    openChangeRequest: prId => opened.push(prId),
-    unpushed: () => 2
+    openChangeRequest: prId => opened.push(prId)
   });
   /** 页面每次重绘里的做法：右栏里的改动清单放进文档之后才量位置、渲染窗口（`my-changes.ts` 的 `renderHistory`）。 */
   let list: { dispose: () => void } | null = null;
@@ -664,7 +663,7 @@ describe('恢复（ADMIN-US-258 AC#4～AC#6）', () => {
     dialog = document.querySelector<HTMLElement>('[data-testid="history-restore-confirm"]')!;
     value.q('history-restore-accept', dialog)!.click();
     await flush();
-    expect(value.calls).toEqual(['restore:v1:合并：标题 v1:2']);
+    expect(value.calls).toEqual(['restore:v1:合并：标题 v1']);
     expect(value.failures).toEqual([]);
   });
 
@@ -750,7 +749,7 @@ describe('恢复（ADMIN-US-258 AC#4～AC#6）', () => {
     expect(viewer.q('history-branch')).toBeUndefined();
   });
 
-  it('从此版本新建分支：对话框填名称，确认后以这个版本、名称与当前 ↑N 新建；取消零变化；失败时写在对话框里并保留', async () => {
+  it('从此版本新建分支：对话框填名称，确认后以这个版本与名称新建；取消零变化；失败时写在对话框里并保留', async () => {
     const value = setup({ selected: 'v1' });
     value.draw();
     value.q('history-branch')!.click();
@@ -768,6 +767,6 @@ describe('恢复（ADMIN-US-258 AC#4～AC#6）', () => {
     value.local.failure = null;
     value.q('history-branch-accept', dialog)!.click();
     await flush();
-    expect(value.calls.at(-1)).toBe('branch:v1:热修复:2');
+    expect(value.calls.at(-1)).toBe('branch:v1:热修复');
   });
 });

@@ -9,6 +9,7 @@
  * 批准、合并后分支归档，确认按钮是「合并到主干」。标题去掉首尾空白之后为空时，确认保留、停用并写明原因。Esc 与「取消」交回 null。
  */
 import type { SchemaManifest } from '../model.js';
+import { maxTextLength } from '../records.js';
 import { alert, button, element, input, modal, modalActions, textarea } from './elements.js';
 import { shortId } from './format.js';
 import type { IconName } from './icons.js';
@@ -53,9 +54,6 @@ export interface SubmitAnswer {
   readonly description: string;
 }
 
-/** 标题与说明的长度上限，与服务端的命令校验相同。 */
-const maxText = 10000;
-
 /**
  * 打开送审对话框。
  *
@@ -84,10 +82,10 @@ export function confirmSubmit(request: SubmitDialogInput): Promise<SubmitAnswer 
   box.append(...facts(request, merge));
   const title = input('变更请求标题', request.title, 'text', { size: 'md' });
   title.control.dataset['testid'] = 'submit-dialog-title';
-  title.control.maxLength = maxText;
+  title.control.maxLength = maxTextLength;
   const description = textarea('变更请求说明', request.description, { placeholder: '说明这次改了什么、为什么改' });
   description.control.dataset['testid'] = 'submit-dialog-description';
-  description.control.maxLength = maxText;
+  description.control.maxLength = maxTextLength;
   box.append(title.wrapper, description.wrapper);
   return new Promise(resolve => {
     let settled = false;
