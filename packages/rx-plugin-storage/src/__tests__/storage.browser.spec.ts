@@ -104,6 +104,29 @@ describe('storage browser integration', () => {
     expect(names.filter(name => name.startsWith('.rx-storage-'))).toEqual([]);
   };
 
+  /**
+   * 从现在起，写元数据的事务里第 `skip + 1` 次 `update` 抛 `error`，其余照常；返回还原函数。
+   *
+   * 服务在一笔事务里写元数据，用的是事务执行器自己的仓库，改 `adapter.getRepository()` 拿到的那个拦不到。
+   */
+  const failMetaUpdate = (error: Error, skip = 0): (() => void) => {
+    const transaction = adapter.transaction.bind(adapter);
+    let allowed = skip;
+    const spy = vi.spyOn(adapter, 'transaction').mockImplementation((body, transactionLog) =>
+      transaction(async executor => {
+        const repository = executor.getRepository(StorageFileMeta);
+        const update = repository.update.bind(repository);
+        vi.spyOn(repository, 'update').mockImplementation(async (entity, patch) => {
+          allowed -= 1;
+          if (allowed === -1) throw error;
+          return update(entity, patch);
+        });
+        return body(executor);
+      }, transactionLog)
+    );
+    return () => spy.mockRestore();
+  };
+
   describe('init -> upload -> read smoke', () => {
     afterAll(cleanFiles);
 
@@ -415,16 +438,15 @@ describe('storage browser integration', () => {
 
     it('restores the previous file when the real metadata update fails', async () => {
       const original = await rx.storage.upload(makeFile('rollback.txt', 'before'), { path: '/rollback' });
-      const repository = adapter.getRepository(StorageFileMeta);
       const updateError = new Error('browser metadata update failed');
-      const updateSpy = vi.spyOn(repository, 'update').mockRejectedValueOnce(updateError);
+      const restoreUpdate = failMetaUpdate(updateError);
 
       try {
         await expect(
           rx.storage.upload(makeFile('rollback.txt', 'after'), { path: '/rollback', overwrite: true })
         ).rejects.toBe(updateError);
       } finally {
-        updateSpy.mockRestore();
+        restoreUpdate();
       }
 
       expect(await (await rx.storage.read(original.id)).text()).toBe('before');
@@ -437,18 +459,13 @@ describe('storage browser integration', () => {
     it('restores a directory tree when a real metadata move fails', async () => {
       const first = await rx.storage.upload(makeFile('first.txt', 'first'), { path: '/rollback-dir' });
       const second = await rx.storage.upload(makeFile('second.txt', 'second'), { path: '/rollback-dir/nested' });
-      const repository = adapter.getRepository(StorageFileMeta);
-      const update = repository.update.bind(repository);
       const updateError = new Error('browser directory metadata update failed');
-      const updateSpy = vi
-        .spyOn(repository, 'update')
-        .mockImplementationOnce(update)
-        .mockRejectedValueOnce(updateError);
+      const restoreUpdate = failMetaUpdate(updateError, 1);
 
       try {
         await expect(rx.storage.renameDirectory('/rollback-dir', 'rollback-target')).rejects.toBe(updateError);
       } finally {
-        updateSpy.mockRestore();
+        restoreUpdate();
       }
 
       expect(await (await rx.storage.read(first.id)).text()).toBe('first');
