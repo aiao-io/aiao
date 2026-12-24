@@ -20,13 +20,30 @@ inputs:
 runs:
   using: composite
   steps:
+    # 自有 Mac 是同事的日常机器：下载的东西都放进 runner 自己的工具目录，不写主人的全局 pnpm store 与浏览器缓存。
+    # 目录跨 job 保留，第二次起依赖与浏览器都不用重新下载，所以下面的 actions/cache 恢复在自有机器上跳过。
+    - name: Keep caches inside the runner directory
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: |
+        base="$RUNNER_TOOL_CACHE/aiao-ci"
+        mkdir -p "$base"
+        {
+          echo "XDG_CACHE_HOME=$base/xdg-cache"
+          echo "XDG_DATA_HOME=$base/xdg-data"
+          echo "XDG_STATE_HOME=$base/xdg-state"
+          echo "npm_config_store_dir=$base/pnpm-store"
+          echo "pnpm_config_store_dir=$base/pnpm-store"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$base/ms-playwright"
+        } >> "$GITHUB_ENV"
+
     # 根分区写满曾导致两类事故：Chromium 因 /tmp 共享内存归零而崩溃、
     # rolldown 报 ENOSPC（os error 28）。删的都是 runner 预装、本仓库不碰的东西。
     # 但这只在真不够时才需要：旧 7GB runner 时代的无条件删除，在现在的
     # 145G 镜像上每 job 白付 30-100s（run 96566026767 的 extras 甚至花了 276s，
     # 而删前日志显示已有 87G 空闲）。阈值防御保留，常态下零成本。
     - name: Free disk space
-      if: inputs.free-disk == 'true'
+      if: inputs.free-disk == 'true' && runner.environment == 'github-hosted'
       shell: bash
       run: |
         free_kb=$(df -P / | awk 'NR==2 {print $4}')
@@ -49,6 +66,7 @@ runs:
       uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       with:
         run_install: false
+        dest: ${{ runner.environment == 'self-hosted' && format('{0}/setup-pnpm', runner.temp) || '~/setup-pnpm' }}
 
     # 不用 setup-node 的 `cache: 'pnpm'`：它在 job 结束时无条件回写，每个改了 lockfile 的 PR
     # 都存一份只有自己看得见的 store（Actions cache 的分支作用域）。2026-12-05 时仓库缓存
@@ -67,6 +85,7 @@ runs:
     # 之前 setup-node 的 key 是精确匹配，lockfile 一变就整份冷下载。
     - name: Restore pnpm store
       id: store-cache
+      if: runner.environment == 'github-hosted'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.store-path.outputs.path }}
@@ -83,6 +102,7 @@ runs:
 
     - name: Restore pnpm metadata cache
       id: metadata-cache
+      if: runner.environment == 'github-hosted'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.metadata-path.outputs.path }}

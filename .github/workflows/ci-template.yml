@@ -302,6 +302,8 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           REQUESTED_MODE: ${{ inputs.run_mode }}
           IS_PR: ${{ inputs.is_pr }}
+          # 自有 Mac 只给本仓库自己的 PR 用：fork 与 Dependabot 的代码不上自有机器，main 也不用（离线的 Mac 会卡住发布）。
+          MAC_POOLS: ${{ inputs.is_pr && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && vars.MAC_E2E_POOLS || '' }}
           NO_PREVIOUS_BUILD: ${{ steps.shas.outputs.noPreviousBuild }}
         run: |
           set -euo pipefail
@@ -449,6 +451,7 @@ jobs:
             --local="$(jq -r 'map(select(. != "admin-collaboration")) | join(",")' <<<"$E2E_JSON")" \
             --remote="$(jq -r 'join(",")' <<<"$E2E_REMOTE_JSON")" \
             --admin-scope="$ADMIN_SCOPE" \
+            --mac-pools="$MAC_POOLS" \
             --desktop="$DESKTOP_CHANGED")
 
           # 有 test-memory target 的项目（按子进程 RSS 判内存的用例）另开一条 lane，见 plan-test-lanes.mjs 的 MEMORY_TARGET。
@@ -979,7 +982,9 @@ jobs:
     name: e2e (${{ matrix.label }})
     needs: setup
     if: needs.setup.outputs.has_e2e == 'true'
-    runs-on: ubuntu-latest
+    # `matrix.runner` 只有派给自有 Mac 的 job 才有（plan-e2e-jobs.mjs 的 assignMacPools）。
+    # 只在第一次运行时用 Mac：Mac 离线或出错时，取消本轮再点 Re-run failed jobs，就会换成 GitHub 托管机器。
+    runs-on: ${{ github.run_attempt == 1 && matrix.runner || 'ubuntu-latest' }}
     # e2e 带重试（Run E2E 最多尝试 3 次），上限要容得下三次尝试，否则会在后一次中途把 job 杀掉（表现为 cancelled）。
     # admin 全栈分片（matrix.playwrightProject 非空）取 90 分钟，其余 job 取 150。
     # `-en` 原先分两片时，没有缓存可复用的全量 PR（如整体改名）里 1/2 片实测 59～61 分钟、加上构建约 65 分钟，
@@ -994,6 +999,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           filter: tree:0
+          persist-credentials: ${{ runner.environment != 'self-hosted' }}
       - uses: ./.github/actions/setup-workspace
         with:
           free-disk: 'true'
@@ -1014,7 +1020,9 @@ jobs:
       # 继承传下去比 wrapper 稳；而且写进 $GITHUB_ENV 后，后续步骤（重跑、trace 复现）
       # 也都有显示可用。无条件跑：headless Chromium 在 Xvfb 下行为不变，代价几百毫秒。
       - uses: ./.github/actions/configure-apt
+        if: runner.os == 'Linux'
       - name: Start Xvfb (Electron need X server)
+        if: runner.os == 'Linux'
         run: |
           set -e
           if ! command -v Xvfb >/dev/null 2>&1; then
@@ -1196,6 +1204,20 @@ jobs:
         working-directory: docker
         run: docker compose -f docker-compose.ci.yml down -v
 
+      # 托管机器用完就销毁，自有 Mac 不会：用例被取消时来不及自己删栈，这里补删。
+      # 按 compose 的 working_dir 标签认，只删从本 runner 的检出目录起的栈，不碰机器主人和其他 runner 的容器。
+      - name: Remove leftover stacks (self-hosted)
+        if: ${{ always() && runner.environment == 'self-hosted' && matrix.playwrightProject != '' }}
+        working-directory: docker
+        run: |
+          set -euo pipefail
+          docker ps -a --filter "label=com.docker.compose.project.working_dir=$(pwd -P)" \
+            --format '{{.Label "com.docker.compose.project"}}' | sort -u |
+            while read -r project; do
+              echo "删除残留的栈：$project"
+              docker compose -p "$project" -f docker-compose.ci.yml down -v --remove-orphans
+            done
+
   # ---------------------------------------------------------------------------
   # Rust 侧的门禁。`lint` / `test` 两个 job 走的都是 `nx run-many -t lint test`，
   # 而 Rust 的 target 叫 cargo-clippy / cargo-test / test-conformance ——
@@ -1207,6 +1229,7 @@ jobs:
   # 改 packages/rx/src 之类时 affected 会经 rx-adapter-tauri 的 test-conformance
   # （dependsOn ^build）连坐到这里，白付一遍 cargo 编译。main 不套 PR 的路径过滤，
   # 判定逻辑与路径清单见 setup 的 plan step。
+
   rust:
     name: rust
     needs: setup
