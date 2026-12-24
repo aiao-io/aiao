@@ -904,6 +904,54 @@ describe('EntityStatus', () => {
       // 再读一次仍是同一个值：修订号只由变更推进，不由读取推进
       expect(status.fingerprint).toBe(fp3);
     });
+
+    describe('hasSilentChange：回填改了可见值、指纹没变，等外部事件认领', () => {
+      const updatedAt = new Date('2024-01-01');
+      const createStatus = () =>
+        getEntityStatus<typeof TestEntity>(new TestEntity({ id: uuid(), title: 'old', updatedAt }));
+      const row = (data: Record<string, unknown>) => data as Partial<InstanceType<typeof TestEntity>>;
+
+      it('只认负载里出现、且被回填改过的字段；推进修订号之后清空', () => {
+        const status = createStatus();
+        const before = status.fingerprint;
+        expect(status.hasSilentChange({ title: 'new' })).toBe(false);
+
+        status.replace(row({ title: 'new', updatedAt: new Date(updatedAt) }));
+
+        expect(status.fingerprint).toBe(before);
+        expect(status.hasSilentChange({ title: 'new' })).toBe(true);
+        expect(status.hasSilentChange({ completed: true })).toBe(false);
+
+        status.markContentChanged();
+        expect(status.hasSilentChange({ title: 'new' })).toBe(false);
+      });
+
+      it('写回同样的值不算改动', () => {
+        const status = createStatus();
+        status.replace(row({ title: 'old', updatedAt: new Date(updatedAt) }));
+        expect(status.hasSilentChange({ title: 'old' })).toBe(false);
+      });
+
+      it('updatedAt 随回填变化时指纹已经不同，此前记下的一并失效', () => {
+        const status = createStatus();
+        status.replace(row({ title: 'new' }));
+        status.replace(row({ title: 'newer', updatedAt: new Date('2024-01-02') }));
+        expect(status.hasSilentChange({ title: 'newer' })).toBe(false);
+      });
+
+      it('保留本地编辑的字段没有被写入，不算改动', () => {
+        const entity = new TestEntity({ id: uuid(), title: 'old', updatedAt });
+        const status = getEntityStatus<typeof TestEntity>(entity);
+        status.modified = false;
+        status.origin = structuredClone(status.target);
+        entity.title = 'draft';
+
+        status.applyExternal(row({ title: 'remote' }));
+
+        expect(entity.title).toBe('draft');
+        expect(status.hasSilentChange({ title: 'remote' })).toBe(false);
+      });
+    });
   });
 
   describe('patches$ observable', () => {

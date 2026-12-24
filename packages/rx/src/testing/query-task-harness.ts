@@ -73,7 +73,7 @@ export type EntityCache = Record<string | number, unknown>;
 export type HarnessSchemaOverrides = Record<string, unknown>;
 
 /**
- * 挂上最小 `EntityStatus` 槽位，只实现 `#serialize` 用到的 `markContentChanged`。
+ * 挂上最小 `EntityStatus` 槽位，只实现 `#serialize` 用到的 `markContentChanged` 与 `hasSilentChange`。
  *
  * 必须是**不可枚举**的：这是内部槽位而不是数据字段，真实体也一样。
  * 可枚举的话 `toEqual` 会把它当成多出来的一个属性，全部结果断言当场变红。
@@ -81,7 +81,7 @@ export type HarnessSchemaOverrides = Record<string, unknown>;
 const attachStatus = <T extends object>(entity: T): T => {
   if (STATUS in entity) return entity;
   Object.defineProperty(entity, STATUS, {
-    value: { markContentChanged: emptyFunction },
+    value: { markContentChanged: emptyFunction, hasSilentChange: () => false },
     enumerable: false,
     configurable: true
   });

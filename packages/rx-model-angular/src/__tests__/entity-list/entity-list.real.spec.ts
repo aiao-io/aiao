@@ -447,10 +447,52 @@ describe('EntityListComponent（真实组件）', () => {
     await vi.waitFor(() => {
       expect(component.tableRecords().map(r => r['title'])).toContain('undo-me');
     });
-    expect(component.canRedo()).toBe(true);
+    // 表格数据（活查询）与重做计数（historyScope.redoCount$）是两条异步流：数据先回来，计数后到
+    await vi.waitFor(() => {
+      expect(component.canRedo()).toBe(true);
+    });
 
     component.redo();
     await vi.waitFor(() => {
+      expect(component.tableRecords().map(r => r['title'])).toContain('changed');
+    });
+  });
+
+  it('重做的结果先被另一个查询读到时，列表仍更新到新值', async () => {
+    await seedTodo('undo-me');
+    const { component } = await renderList();
+    await FLUSH();
+    const before = component.undoCount();
+    component.onCellChanged({
+      col: 1,
+      row: 1,
+      field: 'title',
+      value: 'changed',
+      record: component.tableRecords()[0]
+    });
+    await vi.waitFor(() => {
+      expect(component.undoCount()).toBe(before + 1);
+    });
+    component.undo();
+    await vi.waitFor(() => {
+      expect(component.tableRecords().map(r => r['title'])).toContain('undo-me');
+      expect(component.canRedo()).toBe(true);
+    });
+
+    // 重做的行一写完就让另一个查询读到它：回填原地改了共享实例，描述这次重做的事件还排在分片队列里
+    const switchBranch = adapter.switchBranch.bind(adapter);
+    let backfilled: unknown[] = [];
+    vi.spyOn(adapter, 'switchBranch').mockImplementationOnce(async options => {
+      await switchBranch(options);
+      const rows = await adapter
+        .getRepository(Todo as unknown as EntityType)
+        .find({ where: { combinator: 'and', rules: [] } } as never);
+      backfilled = rows.map(row => (row as unknown as Todo).title);
+    });
+    component.redo();
+
+    await vi.waitFor(() => {
+      expect(backfilled).toEqual(['changed']);
       expect(component.tableRecords().map(r => r['title'])).toContain('changed');
     });
   });
@@ -1344,6 +1386,32 @@ describe('EntityListComponent（真实组件）', () => {
         expect(tableTitles(fixture)).toEqual(['丙', '甲', '乙']);
         expect(dragEnabled(fixture)).toBe(true);
       });
+    });
+
+    it('重排落库期间表格保持拖放后的顺序：不重设记录，由活查询刷新', async () => {
+      const { fixture } = await renderActiveTasks();
+      const repo = taskRepo();
+      const original = repo.reorder.bind(repo);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>(resolve => (release = resolve));
+      vi.spyOn(repo, 'reorder').mockImplementationOnce((...args: Parameters<typeof original>) =>
+        gate.then(() => original(...args))
+      );
+      const setRecordsCalls = tableOf(fixture).setRecordsCalls;
+
+      tableOf(fixture).dragRow(3, 1);
+      await waitForView(fixture, () => {
+        expect(dragEnabled(fixture)).toBe(false);
+      });
+      expect(tableTitles(fixture)).toEqual(['丙', '甲', '乙']);
+      expect(tableOf(fixture).setRecordsCalls).toBe(setRecordsCalls);
+
+      release();
+      await waitForView(fixture, () => {
+        expect(dragEnabled(fixture)).toBe(true);
+      });
+      expect(tableTitles(fixture)).toEqual(['丙', '甲', '乙']);
+      expect(await dbTaskTitles()).toEqual(['丙', '甲', '乙']);
     });
 
     it('AC#7 update: system 的可排序实体整表不开手柄，强制拖放零写入、sortOrder 不变', async () => {
