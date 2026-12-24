@@ -30,6 +30,7 @@ import { AiaoRxSyncBucketProgress, AiaoRxSyncIdentityBinding } from './scoped-sy
 import {
   IdentityMismatchError,
   identityFingerprint,
+  legacyIdentityFingerprint,
   scopedIdentityKind,
   type ScopedSyncIdentity
 } from './scoped-sync.js';
@@ -115,14 +116,19 @@ const reportingIdentityMismatch = async (sm: SyncManager, step: () => Promise<vo
 const assertRemoteIdentity = (sm: SyncManager, remote: AiaoRxAdapterRemoteBase): Promise<void> =>
   reportingIdentityMismatch(sm, () => sm.rx.assertCallerIdentity(remote));
 
-/** 本地库已经绑定了身份：与当前会话对不上时先写进 `SyncState.lastError` 再抛 */
+/**
+ * 核对已有的绑定行：与当前会话对不上时先写进 `SyncState.lastError` 再抛
+ *
+ * @returns 绑定行记的是本身份的现行指纹时为 `true`；记的是 0.0.29 的旧指纹时为 `false`，要在事务里改写
+ */
 const assertBoundIdentity = (
   sm: SyncManager,
   binding: AiaoRxSyncIdentityBinding,
-  identity: ScopedSyncIdentity,
-  fingerprint: string
-): void => {
-  if (binding.identityFingerprint === fingerprint) return;
+  identity: ScopedSyncIdentity
+): boolean => {
+  const fingerprint = identityFingerprint(identity);
+  if (binding.identityFingerprint === fingerprint) return true;
+  if (binding.identityFingerprint === legacyIdentityFingerprint(identity)) return false;
   const error = new IdentityMismatchError(
     binding.identityKind,
     scopedIdentityKind(identity),
@@ -143,7 +149,10 @@ const assertBoundIdentity = (
  * 第一次绑定时先在同一个事务里写下核心的身份水位（`AiaoRx.bindIdentity`），再写本插件的绑定行。
  * 没声明身份时只写本插件这一行的话，应用之后改为声明身份打开同一个库，核心的打开守卫看不到绑定，
  * 会把装着这个会话数据的库就地绑给打开它的那个身份（RV-01a2118227d9715ab33e8ef2556bb4b6）。
- * 库已绑定别的身份（曾以别的身份声明打开）时核心抛身份不匹配，两行都不写。已有本插件绑定时只核对、不回填核心水位。
+ * 库已绑定别的身份（曾以别的身份声明打开）时核心抛身份不匹配，两行都不写。已有本插件的现行绑定时只核对、不回填核心水位。
+ *
+ * 绑定行记的是同一个身份在 0.0.29 的旧指纹时走同一个事务：核心水位与本插件这一行一起改写成现行指纹，
+ * 中途失败两行都不变，下次同步再改。
  */
 export async function bindScopedIdentity(sm: SyncManager): Promise<void> {
   const { adapter: remoteAdapter } = await sm.getRemoteRepositories();
@@ -151,18 +160,22 @@ export async function bindScopedIdentity(sm: SyncManager): Promise<void> {
   await assertRemoteIdentity(sm, remoteAdapter);
 
   const identity = await remoteAdapter.syncIdentity();
-  const fingerprint = identityFingerprint(identity);
   const { adapter: localAdapter } = await sm.getLocalRepositories();
   const repository = localAdapter.getRepository(AiaoRxSyncIdentityBinding);
   const existing = (await repository.find(IDENTITY_BINDING))[0];
-  if (existing) return assertBoundIdentity(sm, existing, identity, fingerprint);
+  if (existing && assertBoundIdentity(sm, existing, identity)) return;
 
   await localAdapter.transaction(async executor => {
     const txRepository = executor.getRepository(AiaoRxSyncIdentityBinding);
     const current = (await txRepository.find(IDENTITY_BINDING))[0];
-    if (current) return assertBoundIdentity(sm, current, identity, fingerprint);
+    if (current && assertBoundIdentity(sm, current, identity)) return;
 
     await reportingIdentityMismatch(sm, () => sm.rx.bindIdentity(executor, identity));
+    const fingerprint = identityFingerprint(identity);
+    if (current) {
+      await txRepository.update(current, { identityFingerprint: fingerprint });
+      return;
+    }
     const binding = Object.assign(sm.rx.entityManager.instantiate(AiaoRxSyncIdentityBinding), {
       id: IDENTITY_BINDING_ID,
       identityKind: scopedIdentityKind(identity),

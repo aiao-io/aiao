@@ -1022,6 +1022,10 @@
         "kind": "value"
       },
       {
+        "name": "getLegacyAiaoRxIdentityDatabaseName",
+        "kind": "value"
+      },
+      {
         "name": "getLocalSystemRepositories",
         "kind": "value"
       },

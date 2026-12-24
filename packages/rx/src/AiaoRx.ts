@@ -85,10 +85,11 @@ import {
   assertAiaoRxIdentity,
   assertCallerIdentity,
   assertIdentityBinding,
-  getAiaoRxIdentityKey,
+  getAiaoRxIdentityKeys,
   identityClaimName,
   identityWatermarkName,
   type AiaoRxIdentity,
+  type AiaoRxIdentityKeys,
   type CallerIdentityReporter
 } from './system/identity-binding.js';
 import { createMigrationWatermarks, runMigrations } from './system/migration-runner.js';
@@ -754,7 +755,8 @@ export class AiaoRx {
   }
 
   /**
-   * 在调用方的事务里把本地库绑定给 `identity`（US-035）：库已绑定这个身份就不写
+   * 在调用方的事务里把本地库绑定给 `identity`（US-035）：库已绑定这个身份就不写，
+   * 绑定行是它在 0.0.29 的旧身份键就换成现行键
    *
    * @param executor - 调用方事务的 executor；绑定行随这个事务一起提交或回滚
    * @param identity - 要绑定的身份；同步插件在没有声明 {@link AiaoRxOptions.identity} 时传第一次同步的会话身份
@@ -770,7 +772,7 @@ export class AiaoRx {
    */
   async bindIdentity(executor: TransactionExecutor, identity: AiaoRxIdentity): Promise<void> {
     assertAiaoRxIdentity(identity);
-    await this.#writeIdentityBinding(executor, getAiaoRxIdentityKey(identity));
+    await this.#writeIdentityBinding(executor, getAiaoRxIdentityKeys(identity));
   }
 
   /**
@@ -1262,8 +1264,8 @@ export class AiaoRx {
         const contributions = [...this.#system_contributions.values()];
         const systemMigrations = createSystemMigrations(this.entityManager, contributions);
         const bootstrapFingerprint = this.#bootstrapFingerprint(systemMigrations);
-        const identityKey =
-          this.#config.identity === undefined ? undefined : getAiaoRxIdentityKey(this.#config.identity);
+        const identityKeys =
+          this.#config.identity === undefined ? undefined : getAiaoRxIdentityKeys(this.#config.identity);
         let identityBound = false;
         if (existed) {
           // 守卫排在这一切之前，包括 #ensureSystemTables：它要回答的是「这个库该不该由本进程打开」，
@@ -1274,7 +1276,7 @@ export class AiaoRx {
           // 身份守卫与能力守卫同一个位置、同一个理由：它回答「这个库该不该由这个身份打开」，
           // 而之后的迁移与建表都已经在写了。对不上就在这里拒绝，库里一行都不动
           identityBound = await this.#refuseOnIdentityFailure(adapterName, () =>
-            assertIdentityBinding(state.claimedNames, identityKey)
+            assertIdentityBinding(state.claimedNames, identityKeys)
           );
           const bootstrapComplete = state.bootstrapFingerprints.has(bootstrapFingerprint);
           // 指纹只证明迁移链执行过；物理表与约束仍须每次连接检查。
@@ -1326,9 +1328,9 @@ export class AiaoRx {
             // 首轮引导即完成：指纹随建表同批写入，第二次连接直接走指纹跳过。
             this.#bootstrapFingerprintRow(bootstrapFingerprint),
             // 新库在建库时就记下身份：与表同批原子提交，不存在「库建好了、还没绑定」的窗口
-            ...(identityKey === undefined ?
+            ...(identityKeys === undefined ?
               []
-            : [this.#identityBindingClaimRow(), this.#identityBindingRow(identityKey)])
+            : [this.#identityBindingClaimRow(), this.#identityBindingRow(identityKeys.current)])
           ]);
           await localAdapter.migrateSystemSchema();
           localAdapter.completeBootstrap();
@@ -1337,10 +1339,11 @@ export class AiaoRx {
           await localAdapter.checkEntityConstraints?.(this.#config.entities);
           await localAdapter.reconcileEntityIndexes?.(this.#config.entities);
         }
-        if (existed && identityKey !== undefined && !identityBound) {
-          // 本功能之前建的库没有绑定：第一次带身份打开时就地绑给这个身份
+        if (existed && identityKeys !== undefined && !identityBound) {
+          // 本功能之前建的库没有绑定：第一次带身份打开时就地绑给这个身份。
+          // 0.0.29 绑定过的库记的是旧身份键：同一步里改写成现行键
           await this.#refuseOnIdentityFailure(adapterName, () =>
-            this.#recordIdentityBinding(localAdapter, identityKey)
+            this.#recordIdentityBinding(localAdapter, identityKeys)
           );
         }
         if (existed) {
@@ -2490,17 +2493,17 @@ export class AiaoRx {
    * 把身份绑定写进既有库的 `rx_migration`。
    *
    * @param adapter - 本地适配器
-   * @param identityKey - 本客户端声明的身份键
+   * @param identityKeys - 本客户端声明的身份的两种键
    *
    * @remarks
    * 读与写在同一个事务里：读到的状态就是写入时的状态。事务里再核对一次，是为了防另一个标签页
    * 在前面那次只读之后抢先把库绑给了别的身份——那种情况宁可拒绝，也不能写出两个身份的绑定行。
    * 同一身份并发写下同一行时唯一索引挡下后者，行里的值正是它要写的，当作已写入。
    */
-  async #recordIdentityBinding(adapter: AiaoRxAdapterLocalBase, identityKey: string): Promise<void> {
+  async #recordIdentityBinding(adapter: AiaoRxAdapterLocalBase, identityKeys: AiaoRxIdentityKeys): Promise<void> {
     for (;;) {
       try {
-        await adapter.bootstrapTransaction(executor => this.#writeIdentityBinding(executor, identityKey), false);
+        await adapter.bootstrapTransaction(executor => this.#writeIdentityBinding(executor, identityKeys), false);
         return;
       } catch (error) {
         if (!isUniqueConstraintViolation(error)) throw error;
@@ -2508,14 +2511,25 @@ export class AiaoRx {
     }
   }
 
-  /** {@link AiaoRx.#recordIdentityBinding} 的事务体：库已绑定本身份就不写，否则写下竞争行与绑定行。 */
-  async #writeIdentityBinding(executor: TransactionExecutor, identityKey: string): Promise<void> {
+  /**
+   * {@link AiaoRx.#recordIdentityBinding} 的事务体：结束时库里恰好有本身份的一行现行键。
+   *
+   * @remarks
+   * 已经是这样就不写；没绑定过就写下竞争行与绑定行；留着 0.0.29 的旧键就换成现行键，现行键也在时只删旧键那一行。
+   *
+   * 换键是「先建现行行、再删旧行」：迁移行的 `name` 只读，改不了；先建则让并发的另一方撞上唯一索引，重读后收敛。
+   */
+  async #writeIdentityBinding(executor: TransactionExecutor, identityKeys: AiaoRxIdentityKeys): Promise<void> {
     const repository = executor.getRepository(AiaoRxMigration);
     const records = await repository.find({ where: { combinator: 'and', rules: [] } });
     const names = records.map(record => record.name);
-    if (assertIdentityBinding(names, identityKey)) return;
-    await repository.create(this.#identityBindingClaimRow());
-    await repository.create(this.#identityBindingRow(identityKey));
+    if (assertIdentityBinding(names, identityKeys)) return;
+    const legacy = records.find(record => record.name === identityWatermarkName(identityKeys.legacy));
+    if (!names.includes(identityClaimName())) await repository.create(this.#identityBindingClaimRow());
+    if (!names.includes(identityWatermarkName(identityKeys.current))) {
+      await repository.create(this.#identityBindingRow(identityKeys.current));
+    }
+    if (legacy !== undefined) await repository.remove(legacy);
   }
 
   /**

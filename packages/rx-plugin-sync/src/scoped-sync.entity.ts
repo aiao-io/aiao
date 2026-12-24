@@ -149,7 +149,7 @@ export class AiaoRxSyncIdentityBinding {
   id!: string;
   /** 绑定身份的种类 */
   identityKind!: 'anon' | 'user';
-  /** 绑定身份的指纹，见 `identityFingerprint()` */
+  /** 绑定身份的指纹，见 `identityFingerprint()`；0.0.29 写下的是旧算法的值，同一个身份下次同步时改写 */
   identityFingerprint!: string;
   /** 创建时间 */
   createdAt!: Date;
