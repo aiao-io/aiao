@@ -272,6 +272,8 @@ SQLite 那支是**兜底分支**（「不是 handshake/open/version/close/mute �
 
 撞锁后按指数退避重试，默认总预算 5 秒（盖住「另一个窗口正在跑一次系统 schema 迁移」这段最长持锁时间），超时报 `database_busy`。可用 host 的 `busyRetryBudgetMs` 调整。
 
+读不抢写锁：仓库的读方法、`adapter.readQuery()` 与 `adapter.runInReadTransaction()` 开的是延迟事务，另一个窗口正在写时马上返回，读到的是已提交的数据。`adapter.query()`、`rawQuery()` 与 `transaction()` 收到什么语句都可能，不看语句，一律按写处理。
+
 #### 变更事件不跨窗口
 
 每个 `open` 得到一条**独立**的 `DatabaseSync` 连接——共享连接会让多个窗口的 `BEGIN` 块互相穿插，事务隔离直接失效。代价是变更通知只在写入所在的那条连接上开火：通知靠 TEMP 触发器实现，而 TEMP 对象是连接私有的。

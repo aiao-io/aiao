@@ -129,6 +129,7 @@ done
 - `@aiao/rx-plugin-team`：带 `landing` 的 `pull()` 改为拉取结束时落地一次，以前每导入一页就可能切回主干，下载期间保存的修改会落到主干上（[US-336](stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）。`afterCommitId` 要给应用自己保存的「上一次成功落地的拉取的 `head`」，不要用本机主干头或失败结果的 `head`，否则会漏报已合并的分支。
 - `@aiao/supabase-sql`：`invitationsSql()` 多一个可选参数 `previewGate`，不给时生成的 SQL 不变。
 - `@aiao/rx-model` 与三个框架绑定包：`EntityList` 的 `dataSource` 新增服务端查询与分页（`remote`、`filterFields`、`flatFilter`、`refresh`、`error`，[US-551](stories/domain/US-551-entity-list-remote-source.md)）、按整行格式化和列对齐（`formatters` 的第二个参数、`align`，[US-552](stories/domain/US-552-entity-list-row-format.md)），都是可选的，不给时照旧。行为变化：换 `namespace` / `name` 时重新载入当前的 `initialFilter`，以前换了实体就没有初始条件；Angular 的 `EntityListComponent.pendingQueryValid` 改为只读。
+- `@aiao/rx` 与 SQLite 系适配器（wa-sqlite、sqlite-wasm、sqlite、sqliteai、electron、tauri、小程序）：仓库的读方法与写入后的变更回查不再拿写锁。另一个窗口或标签页正在写时，读马上返回已提交的数据，以前要等对方提交，等不到就报忙。`@aiao/rx-plugin-graph` 的邻居与路径查询也一样。读走新增的 `runInReadTransaction()`，不再经过适配器的 `transaction()`：靠覆写或监视 `transaction()` 观察读的代码要改看它；覆写仓库读方法、又在里面写库的，把写挪到 `transaction()`。自己发的只读 SQL 用新增的 `adapter.readQuery()`；`query()`、`rawQuery()` 与 `transaction()` 不看语句，仍按写处理（[US-008](stories/core/US-008-transaction-support.md)）。
 
 比对基线时逐入口比导出名，不按 `git diff --numstat` 的行数判断：同一条导出在文件里换了位置也会报删除行，会误报破坏性变更。
 

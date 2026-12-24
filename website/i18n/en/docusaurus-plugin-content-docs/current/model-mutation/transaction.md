@@ -96,4 +96,13 @@ await adapter.transaction(async (executor: TransactionExecutor) => {
 
 **Why the executor is required**: calling `entity.save()` directly goes through the adapter queue, but the queue's single concurrency slot is occupied by this transaction, so it hangs forever (see decision ④ in `code-reviews/transaction-executor-design.md` for the C2 design).
 
+For a group of read-only queries use `runInReadTransaction()`: one snapshot and the same queue, but the SQLite family does not take the write lock, so it does not wait for another tab or window that is writing. Repository read methods already go this way. Issue only read statements in the callback; use `transaction()` to write:
+
+```typescript
+const { todos, total } = await adapter.runInReadTransaction(async executor => {
+  const repo = executor.getRepository(Todo);
+  return { todos: await repo.find(options), total: await repo.count(options) };
+});
+```
+
 Zero-argument callbacks (`async () => {}`) remain compatible — TypeScript allows fewer parameters.

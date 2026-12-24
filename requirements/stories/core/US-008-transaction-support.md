@@ -34,6 +34,7 @@ tags: [core, transaction, acid]
 - 适配器事务支持：SQLite 和 PGlite 均支持完整 ACID 语义
 - PGlite 特有：`SET CONSTRAINTS ALL DEFERRED` 支持延迟约束检查
 - 事务串行：适配器 `transaction()` 经并发度 1 的队列串行执行；事务体内必须经 executor 写，事务内再调适配器 `transaction()` 会二次入队而永久挂起（事务内的 `runInTransaction()` 由 executor 门面映射为 `executor.run()` 复用当前事务）
+- 只读事务：仓库读方法走 `runInReadTransaction()`，与写同队列、同跨标签页锁，SQLite 系开延迟事务、不拿写锁；是读是写由调用方表明，不看 SQL。`query()` / `rawQuery()` 收到什么语句都可能，仍按写处理
 - 事务 ID 追踪：每个事务生成唯一 UUID，记录到 AiaoRxChange 表用于审计
 - 触发器动态注入：SQLite 系在每个记日志事务首尾经 `generate_table_set_trigger_sql()` 重建触发器、烙入事务 ID；PGlite 经 `switch_transaction_id` 更新触发器中的事务 ID
 - **事务执行器（C2）**：`TransactionExecutor` 是「本事务内」这条判据的唯一落点 —— `transaction(tx => tx.getRepository(X).create(...))`。直接 `entity.save()` 会落回适配器队列并永久挂起
@@ -62,6 +63,8 @@ tags: [core, transaction, acid]
 
 - `packages/rx-adapter-sqlite-wasm/src/__tests__/transaction-executor.spec.ts` — 隔离契约套件：executor 仓库写入回滚后消失 / 提交后留存；`run()` 复用同一 id；逃逸 executor 抛错
 - `packages/rx-adapter-pglite/src/__tests__/transaction-executor.spec.ts` — PGlite 同构用例（含驱动缺陷专门用例：失败路径上 `tx.closed` 不翻转，executor 必须自己 settle）
+- `packages/rx-adapter-sqlite-core/src/__tests__/transaction/read-transaction.spec.ts` — 只读入口：开延迟事务、撞锁在事务体之前重来、排队、跨标签页锁、断连报错、过捕获挂载点
+- `packages/rx-adapter-electron/src/__tests__/read-beside-writer.spec.ts` — 两条真连接：对方占着写锁时仓库读与变更回查马上返回，写仍等写锁、失败整体回滚
 - `packages/rx-adapter-sqlite-core/src/__tests__/transaction_sqlite_result.spec.ts` — forcedUpdate 时 binary origin 与实体引用隔离
 - `packages/rx-adapter-pglite/src/__tests__/transaction_pglite_result.spec.ts` — 同上
 - `packages/rx-adapter-sqlite-core/src/__tests__/AiaoRxAdapterSqliteBase.spec.ts` — 回调参数断言改为 executor 身份而非 client 同一性

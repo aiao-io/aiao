@@ -96,4 +96,13 @@ await adapter.transaction(async (executor: TransactionExecutor) => {
 
 **为什么必须用 executor**：直接 `entity.save()` 走的是适配器队列，而队列唯一的并发槽位正被本次事务占用，于是永久挂起（C2 设计见 `code-reviews/transaction-executor-design.md` 裁决④）。
 
+只读的一组查询用 `runInReadTransaction()`：同一份快照、同一条队列，但 SQLite 系不拿写锁，另一个标签页或窗口正在写时不必等它。仓库的读方法已经走这条路。回调里只发读语句，要写用 `transaction()`：
+
+```typescript
+const { todos, total } = await adapter.runInReadTransaction(async executor => {
+  const repo = executor.getRepository(Todo);
+  return { todos: await repo.find(options), total: await repo.count(options) };
+});
+```
+
 零参回调（`async () => {}`）仍然兼容 —— TypeScript 允许形参更少。

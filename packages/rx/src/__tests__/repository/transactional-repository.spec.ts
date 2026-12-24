@@ -47,6 +47,43 @@ describe('公开仓库的事务边界', () => {
     expect(scoped[operation]).not.toHaveBeenCalled();
   });
 
+  it('读方法走只读事务，写方法走写事务', async () => {
+    const { adapter } = context;
+    const entity = new TransactionalNote({ title: 'main' });
+    const scoped = Object.assign(adapter.stubEntityRepository(TransactionalNote), {
+      get: vi.fn(async () => entity),
+      findByRowIds: vi.fn(async () => [entity]),
+      findDescendants: vi.fn(async () => [entity]),
+      countDescendants: vi.fn(async () => 1),
+      findAncestors: vi.fn(async () => [entity]),
+      countAncestors: vi.fn(async () => 1)
+    });
+    const repository = transactionalRepository(adapter, TransactionalNote, { ...scoped });
+    const reads = vi.spyOn(adapter, 'runInReadTransaction');
+    const writes = vi.spyOn(adapter, 'runInTransaction');
+    const all = { where: { combinator: 'and' as const, rules: [] } };
+
+    await repository.get();
+    await repository.find(all);
+    await repository.count(all);
+    await repository.findByRowIds();
+    await repository.findDescendants();
+    await repository.countDescendants();
+    await repository.findAncestors();
+    await repository.countAncestors();
+    expect(reads).toHaveBeenCalledTimes(8);
+    // 默认实现等同于不记日志的 runInTransaction：没有读写之分的适配器行为不变
+    expect(writes.mock.calls.map(([, transactionLog]) => transactionLog)).toEqual(Array(8).fill(false));
+
+    reads.mockClear();
+    writes.mockClear();
+    await repository.create(entity);
+    await repository.update(entity, { title: 'edit' });
+    await repository.remove(entity);
+    expect(reads).not.toHaveBeenCalled();
+    expect(writes).toHaveBeenCalledTimes(3);
+  });
+
   it('读取、树查询与行号查询在事务里生成结果，并等待回填完成', async () => {
     const { adapter } = context;
     const entity = new TransactionalNote({ title: 'shadow' });

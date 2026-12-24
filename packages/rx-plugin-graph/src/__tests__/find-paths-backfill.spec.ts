@@ -58,15 +58,15 @@ describe('findPaths 节点回填一致性（GRAPH-008）', () => {
   };
 
   /**
-   * 包住 adapter.transaction，记录每条 SQL 落在哪个 executor 上，
+   * 包住 adapter.runInReadTransaction，记录每条 SQL 落在哪个 executor 上，
    * 并可选地改写某条 SQL 的返回结果。
    */
   const instrumentTransaction = (
     rewrite?: (sql: string, result: { results: Array<{ rows: unknown[][] }> }) => void
   ): Array<{ executorId: string; sql: string }> => {
     const seen: Array<{ executorId: string; sql: string }> = [];
-    const original = adapter.transaction.bind(adapter);
-    vi.spyOn(adapter, 'transaction').mockImplementation(((fun: never, log?: boolean) =>
+    const original = adapter.runInReadTransaction.bind(adapter);
+    vi.spyOn(adapter, 'runInReadTransaction').mockImplementation(((fun: never) =>
       original(async (executor: SqliteTransactionExecutor) => {
         const realExecute = executor.execute.bind(executor);
         executor.execute = async (sql: string, params?: never) => {
@@ -76,7 +76,7 @@ describe('findPaths 节点回填一致性（GRAPH-008）', () => {
           return result;
         };
         return (fun as unknown as (e: SqliteTransactionExecutor) => Promise<unknown>)(executor);
-      }, log)) as never);
+      })) as never);
     return seen;
   };
 
