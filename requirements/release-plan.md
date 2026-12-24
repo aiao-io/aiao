@@ -146,7 +146,7 @@ done
 - `@aiao/rx-model` 与三个框架绑定包：`EntityList` 的 `dataSource.view` 改为可选，不给时行内没有查看入口。它返回 Promise 时，列表把 Promise 完成当作详情已关闭，用键盘打开的会把焦点放回原行；以前忽略返回值。打开后就完成的异步函数不要直接返回它的 Promise（如 `router.navigate()`），改成不返回值。自己直接调用 `source.view(id)` 的代码要先判断有没有，直接调用 `source.formatters[字段](值)` 的要补上整行作第二个参数。
 - `@aiao/rx-model-angular` 的 `EntityListComponent` 与 `@aiao/rx-model-vue` 的 `EntityList`：去掉公开成员 `pendingErrorCount`，改用 `pendingHint`，它直接给出「确定」不可用的说明文字。
 - 三个框架绑定包的 `EntityList`（修复）：不分组时行序号不再全部是 0；没有操作列的列表（如多对多选择）不再冻结最后一列；一条没填好的筛选条件只算一处，以前可能算成两处。`@aiao/rx-model-react`：拖动行重排后，保存期间表格不再闪回旧顺序。
-- `@aiao/rx-model-angular`（修复）：Angular 开发构建（不压缩）里，用到 `EntityList` 的页面不再报 `_a` 已声明而白屏。同时用了 `@aiao/rx-plugin-sync` 或 `@aiao/rx-plugin-team` 的应用，开发构建里仍可能碰到同一个问题。
+- `@aiao/rx-model`、`@aiao/rx-plugin-sync`、`@aiao/rx-plugin-team`（修复）：Angular 开发构建（不压缩）里，用到 `EntityList` 的页面，以及同步或团队插件与日期控件打进同一个包的页面，不再报 `_a` 已声明而白屏。包里的顶层名字不再改短，文件略大，应用自己压缩后不受影响。
 - `@aiao/rx-model` 与三个框架绑定包（新增，都可选）：`QueryBuilder` 的 `flat`（只用「且」连接、不分组，同一字段的同一操作符只能用一次），控制器对应 `setFlat()`；字段可用 `operators` 限定操作符，用 `enumLabels` 给枚举值显示名。
 - 三个框架绑定包：保存被唯一、CHECK 或区间排他约束拒绝时，提示显示在各个相关字段旁。只涉及一个能改的字段时聚焦它；一条约束涉及几个能改的字段（如联合唯一）、问题不止一条，或归不到能改的字段时，页签条下方出现错误摘要并获得焦点；保存期间切到关系页签的，只有一个字段出错也出摘要（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
 - 三个框架绑定包：详情的错误摘要取代原来底部的错误区，`data-testid` 仍是 `entity-detail-errors`，`role` 从 `alert` 改为 `group`。停在表单上、只有单个字段出错时它不出现：重名这类保存被拒的提示改在字段旁显示，按 `entity-detail-errors` 或它的 `role="alert"` 找这类提示的测试要改。加载失败仍显示在这里。
