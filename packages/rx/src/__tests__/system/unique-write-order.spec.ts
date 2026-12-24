@@ -225,6 +225,44 @@ describe('planUniqueWrites：先让出、后接手', () => {
     ).toEqual(['old', 'new']);
   });
 
+  it('normalized 索引只改大小写也算让出：SQLite 的 lower() 只管 ASCII，É 与 é 是两个值', () => {
+    expect(
+      plan([write(folder, 'new', undefined, { title: 'É' }), write(folder, 'old', { title: 'É' }, { title: 'é' })])
+        .order
+    ).toEqual(['old', 'new']);
+    expect(
+      plan([
+        write(folder, 'taker', { title: 'é' }, { title: 'É' }),
+        write(folder, 'giver', { title: 'É' }, { title: 'x' })
+      ]).order,
+      '接手的一条自己原来占着另一种大小写'
+    ).toEqual(['giver', 'taker']);
+    expect(
+      plan([
+        write(folder, 'new', undefined, { title: 'É' }),
+        write(folder, 'upper', { title: 'É' }, { title: 'x' }),
+        write(folder, 'lower', { title: 'é' }, { title: 'y' })
+      ]).order.at(-1),
+      '两种大小写各有一条占着：都让出来才轮到接手的'
+    ).toBe('new');
+    expect(plan([write(folder, 'only', { title: 'É' }, { title: 'é' })])).toEqual({ order: ['only'], lifted: [] });
+  });
+
+  it('normalized 索引按逐字小写比，与 PG 的 lower() 一致：词尾的 Σ、带点的 İ', () => {
+    for (const [held, claimed] of [
+      ['ΑΣ', 'ασ'],
+      ['İ', 'i']
+    ]) {
+      expect(
+        plan([
+          write(folder, 'new', undefined, { title: claimed }),
+          write(folder, 'old', { title: held }, { title: 'x' })
+        ]).order,
+        held
+      ).toEqual(['old', 'new']);
+    }
+  });
+
   it('条件唯一索引看 where：换「首选」不改索引列，也要旧的先让出', () => {
     const owned = { owner: 'me', closedAt: null };
     expect(

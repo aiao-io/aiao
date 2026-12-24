@@ -93,27 +93,46 @@ const hasOpaqueUniqueIndex = (metadata: EntityMetadata): boolean => {
 export const writesUpdatesBeforeInserts = (metadata: EntityMetadata): boolean =>
   metadata.exclusionMap.size > 0 || hasOpaqueUniqueIndex(metadata);
 
-/** 把一个值变成可以比较的文本；宁可把不同的算成相同（多排一次序），不能把相同的算成不同（漏掉换手） */
+/** 把一个值变成可以比较的文本 */
 const comparable = (value: unknown): string => {
   if (value instanceof Date) return String(value.getTime());
   if (value instanceof Uint8Array) return Array.from(value).join(',');
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 };
 
+/**
+ * 逐字转小写，与 PG 的 `lower()` 一致；SQLite 的 `lower()` 只管 ASCII，分得更细。
+ *
+ * 不用整串的 `toLowerCase()`：它把词尾的 `Σ` 写成 `ς`、把 `İ` 写成两个码点，会把 PG 眼里相同的值算成不同。
+ */
+const foldCase = (text: string): string =>
+  Array.from(text, char => String.fromCodePoint(char.toLowerCase().codePointAt(0)!)).join('');
+
+/**
+ * 一行在索引里占的值。
+ *
+ * 两个后端对 `normalized` 索引里哪些字算同一个字答案不同，这里不猜，两头都往多排一次序的方向取：
+ * 「有没有让出」看 `exact`，只改大小写也算让出；「要的是不是它」看 `folded`，只差大小写也算同一个。
+ */
+interface OccupiedKey {
+  readonly exact: string;
+  readonly folded: string;
+}
+
 /** 编译好的约束：给一行，算出它在索引里占的值；不占（含 NULL、`where` 不命中）时为 `undefined` */
 interface CompiledConstraint extends LiftedUniqueConstraint {
-  readonly keyOf: (row: Row) => string | undefined;
+  readonly keyOf: (row: Row) => OccupiedKey | undefined;
 }
 
 const compileConstraint = (metadata: EntityMetadata, constraint: EntityUniqueConstraint): CompiledConstraint => {
   const condition = conditionOf(metadata, constraint);
-  // normalized 索引的列是 lower(COALESCE(CAST(列 AS TEXT), ''))：NULL 与空串同值，大小写不分
+  // normalized 索引的列是 lower(COALESCE(CAST(列 AS TEXT), ''))：NULL 与空串同值，大小写不分（见 OccupiedKey）
   const normalized =
     (constraint.kind === 'index' || constraint.kind === 'conditional') &&
     metadata.indexMap.get(constraint.name)?.normalized === true;
   const partOf = (value: unknown): string | undefined => {
     if (value === null || value === undefined) return normalized ? '' : undefined;
-    return normalized ? comparable(value).toLowerCase() : comparable(value);
+    return comparable(value);
   };
   return {
     metadata,
@@ -121,7 +140,9 @@ const compileConstraint = (metadata: EntityMetadata, constraint: EntityUniqueCon
     keyOf: row => {
       if (condition && matchCheckRuleGroup(metadata, condition, row) !== true) return undefined;
       const parts = constraint.fields.map(field => partOf(row[field]));
-      return parts.includes(undefined) ? undefined : JSON.stringify(parts);
+      if (parts.includes(undefined)) return undefined;
+      const exact = JSON.stringify(parts);
+      return { exact, folded: normalized ? foldCase(exact) : exact };
     }
   };
 };
@@ -144,10 +165,17 @@ const handoversOf = (
     next: constraint.keyOf({ ...before, ...values })
   }));
   // 写完仍占着原值的不算让出：别人也要这个值就是真的重复，留给数据库报
-  const releasing = new Map(slots.filter(slot => slot.held !== slot.next).map(slot => [slot.held, slot.index]));
+  const releasing = new Map<string, number[]>();
+  for (const { index, held, next } of slots) {
+    if (!held || held.exact === next?.exact) continue;
+    const holders = releasing.get(held.folded);
+    if (holders) holders.push(index);
+    else releasing.set(held.folded, [index]);
+  }
   return slots.flatMap(({ index, held, next }) => {
-    const holder = next === undefined || next === held ? undefined : releasing.get(next);
-    return holder === undefined ? [] : [{ constraint, holder, claimant: index }];
+    if (!next || next.exact === held?.exact) return [];
+    const holders = releasing.get(next.folded) ?? [];
+    return holders.filter(holder => holder !== index).map(holder => ({ constraint, holder, claimant: index }));
   });
 };
 

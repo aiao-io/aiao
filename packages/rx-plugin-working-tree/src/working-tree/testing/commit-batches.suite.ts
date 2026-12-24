@@ -532,6 +532,45 @@ export const workingTreeCommitBatchesConformanceSuite = (context: WorktreeConfor
       });
     }
 
+    it('按上限拆分：互换的两条在同一个提交里，逐个导入到别的设备都落得下去', async () => {
+      const device = await deviceAtBaseline();
+      const options = { maxEntries: 2 };
+      await handovers['两条互换']();
+      await recode(labels[2], '旧丙');
+      await save(database, WorktreeConformanceLabel, { name: '新的丙', code: '丙' });
+      expect(await database.workingTree.diff({ commitLimit: options })).toMatchObject({ commitBatchCount: 3 });
+
+      const result = await database.workingTree.commit('互换', await commitOptionsOf(database, options));
+      if (!result.ok) throw new Error('未能拆分提交');
+      const batches = await Promise.all(
+        (result.batches ?? []).map(async ({ commitId }) =>
+          (await database.workingTree.commitChanges(commitId)).entries.map(unitKey).sort()
+        )
+      );
+      expect(batches).toHaveLength(3);
+      expect(batches).toContainEqual(
+        [labels[0], labels[1]].map(label => `WorktreeConformanceLabel#${label.id}:update`).sort()
+      );
+      expect((await database.workingTree.status()).clean).toBe(true);
+
+      const { commits } = await database.workingTree.exportCommits({ afterCommitId: baselineId });
+      for (const commit of commits) {
+        expect(
+          await device.workingTree.importCommits([commit], await commitOptionsOf(device, undefined))
+        ).toMatchObject({ ok: true, headCommitId: commit.commitId });
+      }
+      expect(await codesOf(device)).toEqual(await codesOf(database));
+    });
+
+    it('按上限拆分：上限放不下互换的两条，一段都不写', async () => {
+      await handovers['两条互换']();
+      const before = await database.workingTree.status();
+      await expect(
+        database.workingTree.commit('互换', await commitOptionsOf(database, { maxEntries: 1 }))
+      ).rejects.toThrow(/只能放进同一个提交/);
+      expect(await database.workingTree.status()).toEqual(before);
+    });
+
     it('主干已经前移、切回去就撞的设备：再切一次就好，自己分支上没推送的修改还在', async () => {
       const device = await deviceAtBaseline();
       const { branchId: trunk, headRevision } = await device.workingTree.status();

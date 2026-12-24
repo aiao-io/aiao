@@ -426,6 +426,38 @@ export const runUniqueWriteOrderSuite = ({ factory }: { factory: CheckConstraint
         expect(await read()).toEqual({ [current.id]: 'X1', [next.id]: 'Y1', [other.id]: 'x1' });
       }));
 
+    // 两个后端的 lower() 认的字母不一样多：SQLite 只管 ASCII，PG 逐字转小写；JS 的 toLowerCase() 与哪个都不完全相同
+    it('不分大小写的索引，非 ASCII 字母：库里算两个值的写得进去，算同一个值的报唯一冲突', () =>
+      withEmptyDatabase(async rx => {
+        const codes = async () => (await readRows(rx, UniqueOrderDevice, ['code'])).flat().sort();
+        const [accented, greek] = await seed(rx, UniqueOrderDevice, [
+          { code: 'É', active: true },
+          { code: 'ΑΣ', active: true }
+        ]);
+        const adapter = await localAdapterOf(rx);
+        const { rows } = await adapter.transaction(
+          executor => executor.query(`SELECT CASE WHEN lower('É') = lower('é') THEN 1 ELSE 0 END`),
+          false
+        );
+        const sameLetter = Number(rows[0][0]) === 1;
+        const insertOf = (code: string) => ({ id: new UniqueOrderDevice({ code }).id, code, active: true });
+
+        await pullInto(
+          rx,
+          batchOf(UniqueOrderDevice, { inserts: [insertOf('ασ')], updates: [[greek.id, { code: 'x' }]] })
+        );
+        expect(await codes()).toEqual(['x', 'É', 'ασ'].sort());
+
+        const recased = batchOf(UniqueOrderDevice, {
+          inserts: [insertOf('É')],
+          updates: [[accented.id, { code: 'é' }]]
+        });
+        const failure = await errorOf(pullInto(rx, recased));
+        if (sameLetter) expect(failure).toBeInstanceOf(AiaoRxUniqueViolationError);
+        else expect(failure).toBeUndefined();
+        expect(await codes()).toEqual((sameLetter ? ['x', 'É', 'ασ'] : ['x', 'É', 'é', 'ασ']).sort());
+      }));
+
     it.each([
       [
         '属性与复合索引',
