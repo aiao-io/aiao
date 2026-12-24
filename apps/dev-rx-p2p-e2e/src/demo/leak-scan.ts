@@ -2,8 +2,9 @@
  * 泄漏扫描（POOL-US-102 AC#9）：在一堆字节里找秘密，不论它是原样写下的，还是被编码过。
  *
  * @remarks
- * 日志与存储里的字节多半经过一层编码才落盘：`console.log` 一个字节数组打出十进制列表，JSON 里放 base64 或 hex。
+ * 日志与存储里的字节多半经过一层编码才落盘：拼成十进制列表，或在 JSON 里放 base64、hex。
  * 只搜原文会漏掉这些，所以每个秘密都按这几种写法各搜一遍。
+ * 直接 `console.log` 一个字节数组时，`wrangler dev` 连内容都不打印，按写法搜不到，由 {@link elidedValues} 拦。
  */
 
 /** 要找的秘密。 */
@@ -47,6 +48,15 @@ const formsOf = (bytes: Uint8Array): readonly { readonly encoding: string; reado
     { encoding: '十进制列表', needles: text(bytes.join(','), bytes.join(', ')) }
   ];
 };
+
+/**
+ * `wrangler dev` 打印时省略了内容的值：字节数组与嵌套对象只剩类型名（`Uint8Array(64)`、`body: Object`）。
+ * 线上的日志不一定省略，所以出现一处就说明有内容被交给了日志，而这里看不到是什么。
+ */
+const ELIDED_VALUE = /\w*(?:Array|Buffer|DataView)\(\d+\)|(?<=: |, |\[ )Object(?=[,\s]|$)/g;
+
+/** 日志里被省略了内容的值，原样列出；没有时为空。 */
+export const elidedValues = (log: string): string[] => [...log.matchAll(ELIDED_VALUE)].map(match => match[0]);
 
 /** 找到的泄漏，每条写明在哪里、是什么、以什么写法出现；没有时为空。 */
 export const findLeaks = (haystacks: readonly Haystack[], secrets: readonly Secret[]): string[] => {

@@ -9,7 +9,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { adminCall, ORIGIN, readTable, signIn } from './admin-fixtures.ts';
 import { fileRow, newAccount, openDevice, transferOf, type Device } from './fixtures.ts';
-import { findLeaks, type Secret } from './leak-scan.ts';
+import { elidedValues, findLeaks, type Secret } from './leak-scan.ts';
 import { durableObjectFiles, limiterStorage, workerLog } from './worker-audit.ts';
 
 const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
@@ -140,9 +140,11 @@ test('AC#9 限流存储与 Worker 日志不含文件内容、内容密钥或举�
     { name: '内容密钥', bytes: Uint8Array.from(keys[0] as number[]) },
     { name: '举报正文', bytes: Buffer.from(reportText) }
   ];
+  const log = workerLog();
+  expect.soft(elidedValues(log), '日志里有只剩类型名的值，看不到内容').toEqual([]);
   const haystacks = [
     ...durableObjectFiles(),
-    { name: 'worker.log', bytes: Buffer.from(workerLog()) },
+    { name: 'worker.log', bytes: Buffer.from(log) },
     { name: '举报表', bytes: Buffer.from(JSON.stringify(reports)) }
   ];
   expect(findLeaks(haystacks, secrets)).toEqual([]);
@@ -165,4 +167,10 @@ test('AC#9 泄漏扫描认得出每一种写法，也不误报', () => {
     expect(findLeaks([{ name, bytes }], [secret]), name).toEqual([expect.stringContaining(`${name} 含样本`)]);
   }
   expect(findLeaks([{ name: '无关内容', bytes: randomBytes(4096) }], [secret])).toEqual([]);
+
+  // `wrangler dev` 的写法：第一层以下只剩类型名
+  expect(elidedValues('upload Uint8Array(64)\nraw ArrayBuffer(64)')).toEqual(['Uint8Array(64)', 'ArrayBuffer(64)']);
+  expect(elidedValues('Object {\n  body: Buffer(9),\n  input: Object\n}')).toEqual(['Buffer(9)', 'Object']);
+  expect(elidedValues('[p2p] file upload failed Error: put\n    at Object.fetch (index.js:1:1)')).toEqual([]);
+  expect(elidedValues('env.LIMITER (PoolLimiter)      Durable Object      local')).toEqual([]);
 });
