@@ -80,6 +80,107 @@ describe('脱敏（AC#1）', () => {
     for (const tail of ['1234', '2026-1222-x', '2026-1222-7000-800000000001'])
       expect(redact(`code ${secrets.otp}-${tail}`)).toBe(`code [digits]-${tail}`);
   });
+  it('键名按词认：驼峰、带前后缀、全大写与带连字符的写法都算，值整个替换', () => {
+    const keys = [
+      ...['refreshToken', 'accessToken', 'apiKey', 'clientSecret', 'newPassword', 'inviteTokenHash', 'APIKey'],
+      ...['DB_PASSWORD', 'PGPASSWORD', 'stripe_secret_key', 'SECRET_ACCESS_KEY', 'password_hash', 'PASSWORD_2'],
+      ...['x-api-key', 'X-Auth-Token', 'refreshtoken', 'smsOtp', 'OTP_CODE', 'secret_id']
+    ];
+    for (const key of keys) {
+      expect(redact(`${key}=s3cr3t`)).toBe(`${key}=[redacted]`);
+      expect(redact(`/callback?${key}=s3cr3t&page=2`)).toBe(`/callback?${key}=[redacted]&page=2`);
+      expect(redact(`${key}: s3cr3t, retry`)).toBe(`${key}: [redacted], retry`);
+      expect(redact(JSON.stringify({ [key]: 's3cr3t', type: 'x' }))).toBe(`{"${key}":"[redacted]","type":"x"}`);
+      expect(redact(`{ ${key}: 's3cr3t', type: 'x' }`)).toBe(`{ ${key}: '[redacted]', type: 'x' }`);
+    }
+  });
+  it('引号里的值连同空格、逗号与转义的引号一起替换；JSON 里再套一层 JSON 时同样认得出键名', () => {
+    expect(redact(JSON.stringify({ password: 'a b, c"d;e', id: 7 }))).toBe('{"password":"[redacted]","id":7}');
+    const nested = redact(JSON.stringify({ body: JSON.stringify({ refreshToken: 'raw one', type: 'x' }) }));
+    expect(nested).toContain('refreshToken');
+    expect(nested.includes('raw')).toBe(false);
+    expect(nested.includes('one')).toBe(false);
+  });
+  it('只是含有这些字母的键，与说明令牌、口令的数量、类型、标识、时间的键都保留', () => {
+    const kept = [
+      ...['tokenCount', 'token_type', 'tokenId', 'api_key_id', 'secretName', 'password_updated_at', 'tokenExpiresIn'],
+      ...['otpLength', 'passwordMinLength', 'max_tokens', 'tokens', 'tokenizer', 'passwordless', 'passwordlessLogin'],
+      ...['monkey', 'keyboard', 'author', 'secretary', 'key', 'primaryKey', 'laptop', 'compass']
+    ];
+    for (const key of kept) {
+      for (const text of [`${key}=value`, `${key}: value`, `{"${key}":"value"}`]) expect(redact(text)).toBe(text);
+      const detail = `Key (${key})=(value) already exists.`;
+      expect(redact(detail)).toBe(detail);
+    }
+  });
+  it('不敏感的键不挡住它的值里敏感的键', () => {
+    expect(redact('error: token=s3cr3t')).toBe('error: token=[redacted]');
+    expect(redact('{"message":"bad apiKey=s3cr3t"}')).toBe('{"message":"bad apiKey=[redacted]"}');
+    expect(redact('reset_link=https://app.example/reset?token=s3cr3t')).toBe(
+      'reset_link=https://app.example/reset?token=[redacted]'
+    );
+  });
+  it('敏感键的值本身又是一个键时，后一个键的值也替换', () => {
+    expect(redact('invalid refreshToken: password: s3cr3t')).toBe('invalid refreshToken: [redacted] [redacted]');
+    expect(redact('invalid refreshToken: password="s3 cr3t"')).toBe('invalid refreshToken: [redacted]"[redacted]"');
+  });
+  it('数据库报错里的 (列)=(值)：有一列敏感就整段替换，列名与后面的说明保留', () => {
+    const cases = [
+      ['Key (token)=(s3cr3t) already exists.', 'Key (token)=([redacted]) already exists.'],
+      ['Key ("refreshToken")=(s3cr3t) already exists.', 'Key ("refreshToken")=([redacted]) already exists.'],
+      ['Key (lower(token::text))=(s3cr3t) already exists.', 'Key (lower(token::text))=([redacted]) already exists.'],
+      [
+        "Key (encode(digest(token, 'sha256'::text), 'hex'::text))=(s3cr3t) is duplicated.",
+        "Key (encode(digest(token, 'sha256'::text), 'hex'::text))=([redacted]) is duplicated."
+      ],
+      [
+        'Key (team_id, token_hash)=(t1, s3cr3t) is not present in table "invites".',
+        'Key (team_id, token_hash)=([redacted]) is not present in table "invites".'
+      ],
+      // 值里的括号不转义：替换到报错自己的那个右括号为止
+      [
+        'Key (name, api_key)=(Acme (Shanghai) Ltd, s3)cr3t) is still referenced from table "keys".',
+        'Key (name, api_key)=([redacted]) is still referenced from table "keys".'
+      ],
+      [
+        'Key (room, token)=(r1, s3cr3t) conflicts with existing key (room, token)=(r1, s3cr3t2).',
+        'Key (room, token)=([redacted]) conflicts with existing key (room, token)=([redacted]).'
+      ],
+      [
+        'Partition key of the failing row contains (region, secret) = (cn, s3cr3t).\nnext line',
+        'Partition key of the failing row contains (region, secret) = ([redacted]).\nnext line'
+      ],
+      // 认不出右括号后面的说明时宁可多替换：后面的内容一并去掉
+      ['键值"(token)=(s3cr3t)" 已经存在', '键值"(token)=([redacted]']
+    ];
+    for (const [text, expected] of cases) expect(redact(text)).toBe(expected);
+    const harmless = 'Key (team_id, number)=(0b4f8a8e-5c6f-4b44-9d43-97e34cbb6c21, 7) already exists.';
+    expect(redact(harmless)).toBe(harmless);
+  });
+  it('连接串没有用户名时口令同样替换', () => {
+    expect(redact('redis://:s3cr3t@cache:6379/0')).toBe('redis://:[password]@cache:6379/0');
+  });
+  it('相邻的邮箱逐个替换', () => {
+    expect(redact('to=a@b.example%2Cc@d.example,e@f.example')).toBe('to=[email][email],[email]');
+  });
+  it.each([
+    ['一个长词', 'a'],
+    ['点号分隔的长串', 'a.'],
+    ['连字符', '-'],
+    ['驼峰长词', 'aB'],
+    ['下划线分隔的长键名', 'a_'],
+    ['令牌头反复出现', 'eyJ-'],
+    ['敏感键反复出现', 'token '],
+    ['没有闭合的列名', '(a'],
+    ['嵌套的括号', '((a)'],
+    ['没有结尾的键值片段', '(id)=('],
+    ['右括号反复出现', '(token)=(a) ']
+  ])('长输入按长度线性处理：%s', (_label, unit) => {
+    const text = `${unit.repeat(50_000 / unit.length)}=x`;
+    const started = performance.now();
+    redact(text);
+    expect(performance.now() - started).toBeLessThanOrEqual(1_000);
+  });
   it('边界：未标注的裸串不做猜测替换（调用方不得把秘密写进错误消息、详情与堆栈）', () => {
     expect(redact('lookup failed for opaque-value-without-label')).toBe('lookup failed for opaque-value-without-label');
   });
