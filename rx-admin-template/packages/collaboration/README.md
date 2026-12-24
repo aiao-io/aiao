@@ -148,6 +148,7 @@ ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collabor
 程序里对应 `installAdmin(connection, { mode: 'host' })` 与 `verifyInstallSet(connection, { mode: 'host' })`。与默认方式的不同：
 
 - 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级，没装齐就停止；安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。
+- 首次安装时，`public` 里已有协作包要用的名字（例如宿主自己的 `admin_notifications`）就停止并列出它们，库里没有任何变化。改名或挪开之后再装。
 - 只装 `rx_team` SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本。
 - 核对按 `supabase/install-baseline-host.json`，只看协作包自己的对象。宿主可以在 `rx_team` 的表上挂自己的触发器，名字不要以 `admin_` 开头。
 - 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。

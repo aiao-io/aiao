@@ -13,8 +13,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- 在线状态不再写库（Realtime Presence），表随之删除；版本通知改由 Broadcast 承载，版本行不再经 Postgres Changes 发布。
-DROP TABLE IF EXISTS public.admin_presence;
+-- 在线状态不写库（Realtime Presence）；版本通知由 Broadcast 承载，版本行不经 Postgres Changes 发布。
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_publication_tables
       WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'admin_workspace_versions') THEN

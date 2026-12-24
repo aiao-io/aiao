@@ -312,6 +312,21 @@ describe('阶段 C 之前装的库（ADMIN-US-290 阶段 C，C16）', () => {
     );
   });
 
+  it('宿主模式首次安装：public 里已有协作包要用的名字（表、视图或函数）时停止，写明是哪几个，不执行任何语句；装过之后这些名字是自己的，不再拦', async () => {
+    const taken = { others: ['admin_notifications', 'admin_review_inbox()', 'admin_users', 'works'], team: [] };
+    const { connection, executed } = fakeConnection(inventoryRow(taken));
+    const point = await detectStartPoint(connection, 'host');
+    expect(point.kind).toBe('host-occupied');
+    // admin_ 开头但协作包不用的名字（admin_users）不算
+    expect(point.evidence.at(-1)).toBe(
+      'public already has objects under names this package creates: admin_notifications, admin_review_inbox()'
+    );
+    await expect(installAdmin(connection, { mode: 'host' })).rejects.toThrow('Rename or move them');
+    expect(executed).toEqual([]);
+    const own = inventoryRow({ ...taken, admin: true, host: true });
+    expect((await detectStartPoint(fakeConnection(own).connection, 'host')).kind).toBe('host-ready');
+  });
+
   it('安装方式与库里记着的不同：两个方向都停止，不执行任何语句', async () => {
     for (const [mode, host] of [
       ['host', false],

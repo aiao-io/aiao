@@ -64,6 +64,7 @@ capabilities: []
 | 23  | 差异、字段与记录的表比页面宽                                     | 只用键盘；停在表上时页面重绘                                                         | 能停在表上用方向键左右滚动，读屏读得出是哪张表；重绘之后焦点回到同一张表，页面不滚动                                        | ✅   |
 | 24  | 打开推送弹窗，或变更请求、审计、分支、搜索页                     | 看按钮与标题                                                                         | 弹窗的标题栏只有一个「关闭」；页内标题是二级，一级标题只有外壳给出的一个                                                    | ✅   |
 | 25  | 宿主自己的 SQL 先插一条停用的成员行（代次为默认的 0）再授权      | 看审计                                                                               | 从没当过成员的写「加为成员」并带角色，当过的写「重新启用」；以前写下的记录也按此显示                                        | ✅   |
+| 26  | 宿主的 `public` 里有同名的表、视图或函数                         | 以宿主模式首次安装                                                                   | 协作包要用的名字被占着就停止并列出它们，库里没有任何变化；协作包已经不用的名字不碰，宿主的数据不丢                          | ✅   |
 
 验收证据（[PR #26](https://github.com/aiao-io/aiao/pull/26)）：
 
@@ -72,7 +73,7 @@ capabilities: []
 - AC#3：`base-path.spec.ts`、`offline-shell.spec.ts`。
 - AC#4：`session.spec.ts`。
 - AC#5：`runtime.spec.ts`。
-- AC#6～9、AC#11：`install-host.integration.spec.ts`（真实 PostgreSQL），起点判定另有 `install.spec.ts`，报错的转换另有 `team-extension.spec.ts`。
+- AC#6～9、AC#11、AC#26：`install-host.integration.spec.ts`（真实 PostgreSQL），起点判定另有 `install.spec.ts`，迁移只删自己建过的对象另有 `tests/host-objects-migrations.spec.ts`，报错的转换另有 `team-extension.spec.ts`。
 - AC#12：`install-host.integration.spec.ts`（真实 PostgreSQL）；独占一个库时的规则不变，用例没有改。
 - AC#13：`confirmed-account.spec.ts`，命令本身另有 `install-host.integration.spec.ts`。
 - AC#14：`team-entry.spec.ts`、`team-commands/errors.spec.ts`、`sync-workbench.spec.ts`、`pr-view.spec.ts`。

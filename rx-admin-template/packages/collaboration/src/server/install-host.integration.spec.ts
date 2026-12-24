@@ -85,10 +85,11 @@ const scopesOf = async (who: Identity | null) =>
   (await as<{ scope: string }>(who, 'SELECT scope FROM public.rx_caller_grants()')).map(row => row.scope);
 const definitionOf = async (signature: string) =>
   (await host.query<{ body: string }>('SELECT pg_get_functiondef($1::regprocedure) AS body', [signature])).rows[0].body;
-/** 宿主自己的东西：两张表的内容与权限、同步登记、日志，以及改过的平台函数。 */
+/** 宿主自己的东西：三张表的内容与权限、同步登记、日志，以及改过的平台函数。 */
 async function hostState() {
   const { rows } = await host.query(`
     SELECT (SELECT json_agg(w ORDER BY w.id) FROM public.works w) AS works,
+      (SELECT json_agg(p) FROM public.admin_presence p) AS presence,
       (SELECT json_agg(e ORDER BY e.entity) FROM public.rx_sync_entity e) AS registrations,
       (SELECT json_agg(c ORDER BY c.id) FROM public.rx_change c) AS log,
       (SELECT array_agg(r || ':' || p ORDER BY r, p) FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
@@ -217,11 +218,32 @@ describe('起点：平台的日志同步 SQL 由宿主先装', () => {
       CREATE FUNCTION public.publish_work() RETURNS integer LANGUAGE sql AS 'SELECT 1';
       SELECT public.rx_enable_sync_for_table('works', 'public', 'Work');
       INSERT INTO public.works (title) VALUES ('海报');
+      CREATE TABLE public.admin_presence (note text);
+      INSERT INTO public.admin_presence VALUES ('宿主自己的同名表：协作包早先用过这个名字，现在不用了');
       CREATE OR REPLACE FUNCTION public.rx_caller_buckets() RETURNS text[] LANGUAGE sql STABLE
         SET search_path = pg_catalog, pg_temp AS $$ SELECT ARRAY['public', 'works']::text[] $$;`);
     expect((await detectStartPoint(host, 'host')).kind).toBe('host-ready');
     expect((await detectStartPoint(host)).kind).toBe('occupied');
     await expect(install({ mode: 'standalone' })).rejects.toBeInstanceOf(InstallRefused);
+  });
+});
+
+describe('宿主已有同名的对象', () => {
+  it('协作包要用的名字被宿主占着：安装在动库之前停止并写明是哪几个，宿主那张表的内容与权限不变；让开之后可以装', async () => {
+    await host.query(`
+      CREATE TABLE public.admin_notifications (id int, body text);
+      REVOKE ALL ON public.admin_notifications FROM anon, authenticated, service_role;
+      INSERT INTO public.admin_notifications VALUES (1, '宿主的通知');`);
+    const refused = await install().catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(InstallRefused);
+    expect((refused as Error).message).toContain('names this package creates: admin_notifications');
+    const { rows } = await host.query(`
+      SELECT to_regnamespace('admin_private') IS NULL AND to_regnamespace('rx_team') IS NULL AS clean,
+        has_table_privilege('authenticated', 'public.admin_notifications', 'SELECT') AS readable,
+        (SELECT body FROM public.admin_notifications) AS body`);
+    expect(rows[0]).toEqual({ clean: true, readable: false, body: '宿主的通知' });
+    await host.query('ALTER TABLE public.admin_notifications RENAME TO host_notifications');
+    expect((await detectStartPoint(host, 'host')).kind).toBe('host-ready');
   });
 });
 

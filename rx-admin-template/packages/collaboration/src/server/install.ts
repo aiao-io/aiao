@@ -476,7 +476,8 @@ export async function teamSqlDirectory(from: string = path.dirname(fileURLToPath
 }
 
 /**
- * 库的起点。宿主模式：平台的日志同步 SQL 没装齐（`host-no-platform`）、可以装或没装完（`host-ready`）、已装好（`installed`）。两种方式都有的：
+ * 库的起点。宿主模式：平台的日志同步 SQL 没装齐（`host-no-platform`）、协作包要用的名字被宿主的对象占着（`host-occupied`）、可以装或没装完
+ * （`host-ready`）、已装好（`installed`）。两种方式都有的：
  * 这个库是用另一种方式装的（`other-mode`）。独占一个库时：空库、已按本安装集装好、平台对象齐全而团队 SQL 没装齐（ADMIN-US-290）、阶段 M 之前装的库（`admin_private.memberships`
  * 还是表或还有 `admin_private.invitations`，ADMIN-US-290 阶段 M）、阶段 C 之前装的库（还有任何一张搬进 `rx_team` 的存储表，
  * ADMIN-US-290 阶段 C）、只装了产品迁移、平台对象装到一半，或 `public` 里已有安装集之外的对象（平台系统表脚本末尾的整库授权会落到
@@ -493,6 +494,7 @@ export type StartPointKind =
   | 'occupied'
   | 'other-mode'
   | 'host-no-platform'
+  | 'host-occupied'
   | 'host-ready';
 
 /**
@@ -626,6 +628,17 @@ function platformGaps(
   return gaps;
 }
 
+/**
+ * 协作包在宿主库的 `public` 里要用的名字，取自宿主模式的安装基线；函数写成 `名字()`，与目录快照的 `others` 相同。
+ *
+ * @remarks
+ * 不含 `rx_` 开头的：那是平台的名字，宿主可能自己装过。
+ */
+async function hostPublicNames(): Promise<Set<string>> {
+  const { relations, functions } = await readInstallBaseline(undefined, 'host');
+  return new Set([...Object.keys(relations), ...Object.keys(functions).map(key => key.replace(/\(.*$/s, '()'))]);
+}
+
 /** 起点判定依据里「装过产品迁移」的那一条。 */
 const productEvidence = 'admin_private exists (product migrations installed)';
 
@@ -634,7 +647,8 @@ const productEvidence = 'admin_private exists (product migrations installed)';
  * 没装齐（0～6 个文件：首次安装在平台事务提交之后、团队阶段中途中断，或阶段 A 之前装的库）接着装，同样走升级；只装了产品迁移的库、
  * 平台对象装到一半的库与 `public` 里有安装集之外的对象的库停止。还没有 `admin_private` 时，`public` 里除了平台对象与团队 SQL 的
  * 对象不能有别的对象：首次安装中途失败留下的库照常接着装；按平台的整套初始化链（含测试夹具与 demo）装过的库、别的应用在用的库都停止。
- * 宿主模式不看 `public` 里有什么，只要求平台的日志同步 SQL 已经装齐。用另一种方式装过的库一律停止。只读目录，不改库。
+ * 宿主模式要求平台的日志同步 SQL 已经装齐，首次安装时 `public` 里还不能有协作包要用的名字：迁移会对这些名字授权、建策略，而各文件分开
+ * 提交，等到后面的文件报错，宿主那张表可能已经对登录账号可读。宿主的其他对象不看。用另一种方式装过的库一律停止。只读目录，不改库。
  *
  * @param connection - 迁移所有者的连接
  * @param mode - 安装方式，默认 `standalone`
@@ -664,6 +678,13 @@ export async function detectStartPoint(
   if (mode === 'host') {
     evidence.push(...platformGaps(found, missingTables, missingFunctions));
     if (!complete) return { kind: 'host-no-platform', evidence };
+    // 有安装标记时这些名字是上次安装自己建的
+    const names = found.admin ? new Set<string>() : await hostPublicNames();
+    const taken = found.others.filter(name => names.has(name));
+    if (taken.length) {
+      evidence.push(`public already has objects under names this package creates: ${taken.join(', ')}`);
+      return { kind: 'host-occupied', evidence };
+    }
     if (missingTeam.length) evidence.push(`missing team SQL: ${missingTeam.join(', ')}`);
     return { kind: !missingTeam.length && found.workspaces ? 'installed' : 'host-ready', evidence };
   }
@@ -711,6 +732,8 @@ export class InstallRefused extends Error {
         'Run the install and the check with the mode the database was installed in (ADMIN_INSTALL_MODE, or the mode option): the standalone mode runs the platform scripts again and would replace the caller functions of a host application'
       : startPoint.kind === 'host-no-platform' ?
         'In host mode the host application installs and upgrades the platform log sync SQL itself: run 01, 02, 04 and production/rx-change-grants.sql (docker/sql in this package) first, then install again'
+      : startPoint.kind === 'host-occupied' ?
+        'They belong to the host application, and the install would grant logged-in users access to them. Rename or move them, then install again'
       : startPoint.kind === 'host-ready' ?
         'The collaboration package is not fully installed in this database: run the install step in host mode'
       : startPoint.kind === 'occupied' ?
@@ -899,7 +922,8 @@ async function runTeam(
  *
  * @param connection - 迁移所有者（Supabase 的 postgres 角色）的单个连接（{@link SingleConnection}，传连接池时报错）
  * @returns 起点、模式、执行的平台脚本、团队 SQL 与产品迁移
- * @throws InstallRefused 起点是阶段 M 或阶段 C 之前装的库、只装了产品迁移、平台对象装到一半或 `public` 里有安装集之外的对象
+ * @throws InstallRefused 起点是阶段 M 或阶段 C 之前装的库、只装了产品迁移、平台对象装到一半或 `public` 里有安装集之外的对象；宿主模式下是
+ * 平台的日志同步 SQL 没装齐，或协作包要用的名字被宿主占着
  */
 export async function installAdmin(connection: SingleConnection, options: InstallOptions = {}): Promise<InstallReport> {
   requireSingleConnection(connection, 'installAdmin()');
