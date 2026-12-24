@@ -73,7 +73,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 --single-transaction \
 | 两个函数的执行权限                                                  | 随文件收回 `PUBLIC`，授给 anon、authenticated | 生产权限脚本     |
 | 日志表 `rxdb_change`、分支表 `rxdb_branch`、远端身份 `rxdb_backend` | 不需要                                        | 01               |
 | 拉取、推送与直写入口（`rxdb_pull_changes`、`rxdb_mutations` 等）    | 不需要：共享数据没有直写通道                  | 02、04           |
-| 分区 `rxdb_caller_buckets()` 与变更频道的 `realtime.messages` 策略  | 不需要                                        | 04、生产权限脚本 |
+| 分区 `rxdb_caller_buckets()` 与变更频道的 `realtime.messages` 策略  | 不需要                                        | 02、生产权限脚本 |
 | RLS 自检 `rxdb_check_rls(jsonb)`                                    | 不需要：没有要查的表                          | 04               |
 
 文件里的两个函数与 04 逐字相同（`rx-adapter-supabase` 的 `identity-grants-only.spec.ts` 检查），以后改为经 Supabase 同步时按完整安装执行 01～04 与生产权限脚本即可：04 把它们重建成同一份平台默认，自己的覆盖照第 1 步放进同一个事务、生产权限脚本之前。
@@ -131,7 +131,7 @@ $$;
 })
 class TeamNote extends EntityBase {}
 
-const rxdb = new RxDB({
+const rxdb = new AiaoRx({
   dbName,
   identity: { scope: new URL(supabaseUrl).origin, subject: userId },
   access: { scope: `team:${teamId}` },

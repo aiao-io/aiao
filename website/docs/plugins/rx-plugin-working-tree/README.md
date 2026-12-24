@@ -396,7 +396,7 @@ db.workingTree.commits$.subscribe(({ commitId, branchId }) => console.log(branch
 const status = await db.workingTree.status();
 
 const result = await db.workingTree.restore(
-  { commitId: 'commit-abc' }, // 缺省 entities = 整个 commit 的全部单元
+  { commitId: 'commit-abc' }, // 缺省 entities = 与 HEAD 不同的全部行
   {
     expectedBranch: {
       branchId: status.branchId,
@@ -423,7 +423,9 @@ const result = await db.workingTree.restore(
 | `ok: false, reason: 'unreachable_target'`  | 目标提交从当前 HEAD 够不到                                                                                                |
 | `ok: false, reason: 'side_branch_target'`  | 目标提交只在某个合并提交带进来的侧枝上：它在历史里，但从这条分支的数据沿第一父链退不到它（见下文）                        |
 
-五个被拒成因**全部走返回值**，不是异常：它们都是用户随手点错一个历史条目就会走到的日常路径，而不是「库坏了」。被拒时持久状态**逐字节不变**。
+历史浅导入的分支上还有一种 `beyond_shallow_boundary`（见[浅导入](#浅导入首次载入只取最近一段历史)）。
+
+被拒成因**全部走返回值**，不是异常：它们都是用户随手点错一个历史条目就会走到的日常路径，而不是「库坏了」。被拒时持久状态**逐字节不变**。
 
 兼容性预检发生在**任何持久写入之前**，覆盖整条重放路径上的**每一个**节点——不是只看目标节点：真正被读取并应用的是 HEAD 到目标之间每一个节点的 inverse patch，中间任何一个引用了本客户端不认识的实体，物化结果就已经错了，而目标节点自己干干净净。目标节点自己的单元不被读取，所以也不在预检范围内。
 
@@ -517,7 +519,7 @@ v1 **没有自动 stash，也不携带脏工作树跨分支**：工作树属于�
 ```typescript
 const check = await db.workingTree.checkBranchFromCommit(commitId);
 if (!check.ok) {
-  // check.reason：'unreachable_target' | 'fork_point_unknown' | 'history_rewritten'
+  // check.reason：'unreachable_target' | 'beyond_shallow_boundary' | 'fork_point_unknown' | 'history_rewritten'
 }
 
 const result = await db.workingTree.createBranchFromCommit('fix/login', commitId);
@@ -526,13 +528,15 @@ if (result.ok) {
 }
 ```
 
-`checkBranchFromCommit()` 不写任何东西，给界面在要名字之前先问一句；两次调用之间库可能变了，`createBranchFromCommit()` 会重判。被拒的三种成因都走**返回值**：
+`checkBranchFromCommit()` 不写任何东西，给界面在要名字之前先问一句；两次调用之间库可能变了，`createBranchFromCommit()` 会重判。被拒的成因都走**返回值**：
 
 | `reason`             | 含义                                                                                           |
 | -------------------- | ---------------------------------------------------------------------------------------------- |
 | `unreachable_target` | 提交不在当前分支 HEAD 的可达父链上，与 `restore()` 同名同义                                    |
 | `fork_point_unknown` | 提交没有记下分叉点：分叉点表出现之前的提交，或 metadata-only 分支首次物化写下的基线            |
 | `history_rewritten`  | 提交之后有过撤销或重做，改动了新分支要继承的那段变更日志，切过去读到的已经不是那次提交时的数据 |
+
+历史浅导入的分支上还有一种 `beyond_shallow_boundary`，与 `restore()` 同名同义（见[浅导入](#浅导入首次载入只取最近一段历史)）。
 
 能力未启用、提交图损坏、分支 id 不可用或本地 / 远端已有同名分支，**抛错**，与 `createBranch()` 同文案。
 
@@ -692,7 +696,7 @@ if (page.commits.length > 0) await uploadToServer(page.commits);
 
 交换的另一端要做三件事：按平台规则校验上传批次的形状、复算内容指纹核对、给自己合成的合并提交算指纹。JavaScript / TypeScript 的服务端（Node、Supabase Edge Function 里的 Deno）不必照下一节的规则另写一份——子路径 `@aiao/rx-plugin-working-tree/exchange` 交出的就是导入命令自己用的那几个函数，两端对「这个批次收不收」「这条记录的指纹是多少」只有一个答案。
 
-它只加载三个纯模块（指纹、批次形状判定、JSON 编解码），**不加载**实体类、插件类与捕获运行时，运行时只依赖 peer `@aiao/rx`。主入口是插件本身，导入它会把十二个系统实体类与捕获运行时全部求值一遍——服务端不要导入主入口。Deno 里写成 `npm:@aiao/rx-plugin-working-tree/exchange`。
+它只加载三个纯模块（指纹、批次形状判定、JSON 编解码），**不加载**实体类、插件类与捕获运行时，运行时只依赖 peer `@aiao/rx`。主入口是插件本身，导入它会把十三个系统实体类与捕获运行时全部求值一遍——服务端不要导入主入口。Deno 里写成 `npm:@aiao/rx-plugin-working-tree/exchange`。
 
 ```typescript
 import {
@@ -1130,11 +1134,11 @@ const save = async (): Promise<void> => {
 | `commitChangesState`          | 查询态 `<CommitChangeSetPage>`                     | `commitChanges()` 的状态；**空即这个提交没有变更单元**（基线节点）                 |
 | `commitState`                 | 命令态 `<CommitResult>`                            | `commit()` 的状态；**没有 empty**                                                  |
 | `discardState`                | 命令态 `<WorkingTreeDiscardResult>`                | `discard()` 的状态；**没有 empty**                                                 |
-| `restoreState`                | 命令态 `<WorkingTreeRestoreResult>`                | `restore()` 的状态；**没有 empty** —— 五个被拒成因与 `restoredCount: 0` 都是结果   |
+| `restoreState`                | 命令态 `<WorkingTreeRestoreResult>`                | `restore()` 的状态；**没有 empty** —— 各种被拒成因与 `restoredCount: 0` 都是结果   |
 | `restoreSessionState`         | 查询态 `<WorkingTreeRestoreSessionInfo \| null>`   | `restoreSession()` 的状态；**空即当前分支没有未结束的恢复会话**，且带着那个 `null` |
 | `switchBranchState`           | 命令态 `<void>`                                    | `switchBranch()` 的状态；**没有 empty** —— 切到当前分支是成功的 no-op              |
-| `checkBranchFromCommitState`  | 命令态 `<WorkingTreeBranchFromCommitCheck>`        | `checkBranchFromCommit()` 的状态；**没有 empty** —— 能建与三种被拒成因都是结果     |
-| `createBranchFromCommitState` | 命令态 `<WorkingTreeCreateBranchFromCommitResult>` | `createBranchFromCommit()` 的状态；**没有 empty** —— 建好了与三种被拒成因都是结果  |
+| `checkBranchFromCommitState`  | 命令态 `<WorkingTreeBranchFromCommitCheck>`        | `checkBranchFromCommit()` 的状态；**没有 empty** —— 能建与各种被拒成因都是结果     |
+| `createBranchFromCommitState` | 命令态 `<WorkingTreeCreateBranchFromCommitResult>` | `createBranchFromCommit()` 的状态；**没有 empty** —— 建好了与各种被拒成因都是结果  |
 | `importCommitsState`          | 命令态 `<CommitImportResult>`                      | `importCommits()` 的状态；**没有 empty** —— 被拒的十种成因与 no-op 都是结果        |
 | `exportCommitsState`          | 查询态 `<CommitExportPage>`                        | `exportCommits()` 的状态；**空即那个提交之后没有新提交**，且带着那一页             |
 | `createBranchState`           | 命令态 `<WorkingTreeBranch>`                       | `createBranch()` 的状态；**没有 empty**                                            |
@@ -1144,7 +1148,7 @@ const save = async (): Promise<void> => {
 | `importCommitsToBranchState`  | 命令态 `<CommitImportResult>`                      | `importCommitsToBranch()` 的状态；**没有 empty** —— 被拒与 no-op 都是结果          |
 | `branchSummaryState`          | 命令态 `<WorkingTreeBranchSummary>`                | `branchSummary()` 的状态；**没有 empty**                                           |
 
-查询态五相：`idle → loading → success / empty / error`；命令态四相（无 `empty`）。两条判别细节：
+查询态五相：`idle → loading → success / empty / error`；命令态四相（无 `empty`）。三条判别细节：
 
 - **`switchBranch()` 的被拒反过来走 `error`**：`requireClean` 撞上脏工作树、激活代际过期，都是异常而不是返回值——那一刻分支根本没切，没有结果可交给调用方。
 - **`commit()` 的 CAS 冲突走 `success`**（`CommitResult.ok === false` 的冲突也是成功出口），**不是 `error`**——冲突是并发编辑的正常出口，不是错误。

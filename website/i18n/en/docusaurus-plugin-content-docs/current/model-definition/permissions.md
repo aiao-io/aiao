@@ -394,7 +394,7 @@ Local checks and the server's decision must say the same thing, so three things 
 2. **The same required permission**: the rule's `requires: 'edit'` is the permission the write policies check (in the Supabase reference implementation: `= ANY((SELECT public.rx_caller_scopes('edit'))::text[])`).
 3. **The same grants**: the snapshot comes from `rx_caller_grants()`, and the write policies read it through `rx_caller_scopes()`; change the member table and both sides change on the next request.
 
-For the Supabase reference SQL, write policies, and upgrade steps, see the [Supabase adapter](/adapters/supabase.md) and the [member permissions migration](/migration/supabase-member-permissions.md) (in Chinese).
+For the Supabase reference SQL, write policies, and upgrade steps, see the [Supabase adapter](/adapters/supabase.md) and the [member permissions migration](/migration/supabase-member-permissions.md).
 
 ## Continue reading
 

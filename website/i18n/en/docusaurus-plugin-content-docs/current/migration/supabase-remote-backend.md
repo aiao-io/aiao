@@ -87,7 +87,7 @@ System schema goes from 8 to 9; the column is added automatically at connect, an
 
 ### Custom remote adapters
 
-`RxDBAdapterRemoteBase` gains the abstract method `backendId(): Promise<string>`. The returned value must change after the remote is rebuilt or the change log is wiped and re-counted; do not substitute things that stay the same across a rebuild, like the connection address or the project name. Adapters that do not support change-log sync throw an unsupported error directly instead of returning a placeholder; `RxDBAdapterHttp` throws `HttpChangelogUnsupportedError`.
+`AiaoRxAdapterRemoteBase` gains the abstract method `backendId(): Promise<string>`. The returned value must change after the remote is rebuilt or the change log is wiped and re-counted; do not substitute things that stay the same across a rebuild, like the connection address or the project name. Adapters that do not support change-log sync throw an unsupported error directly instead of returning a placeholder; `AiaoRxAdapterHttp` throws `HttpChangelogUnsupportedError`.
 
 ## Resetting the remote on purpose
 
