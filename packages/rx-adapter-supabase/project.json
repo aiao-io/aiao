@@ -73,7 +73,7 @@
         }
       ],
       "cache": true,
-      "inputs": ["default", "^production"],
+      "inputs": ["default", "^production", "{workspaceRoot}/docker/**/*"],
       "outputs": ["{workspaceRoot}/coverage/packages/rx-adapter-supabase"],
       "options": {
         "cwd": "packages/rx-adapter-supabase",

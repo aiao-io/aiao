@@ -57,7 +57,13 @@ class FakeTree {
     options: CommitBranchImportOptions;
   }[] = [];
   readonly switches: string[] = [];
+  /** 读分支汇总的次数 */
+  summaries = 0;
   rejectImports = false;
+  /** 含这个提交的那一页被拒 */
+  rejectedCommitId: string | null = null;
+  /** 下一次切换分支抛出它 */
+  switchError: Error | null = null;
 
   async status(): Promise<WorkingTreeStatus> {
     return {
@@ -90,6 +96,7 @@ class FakeTree {
   }
 
   async branchSummary(baseBranchId: string): Promise<WorkingTreeBranchSummary> {
+    this.summaries++;
     return {
       baseBranchId,
       branches: this.branches.map(item => ({ ...item, activated: item.branchId === this.active }))
@@ -97,12 +104,28 @@ class FakeTree {
   }
 
   async switchBranch(branchId: string): Promise<void> {
+    const error = this.switchError;
+    this.switchError = null;
+    if (error) throw error;
     this.switches.push(branchId);
     this.active = branchId;
   }
 
+  /** 用户保存一处修改：落在此刻的当前分支上，算一条未提交的条目。 */
+  save(): void {
+    this.branches = this.branches.map(item =>
+      item.branchId === this.active ? { ...item, entryCount: item.entryCount + 1 } : item
+    );
+  }
+
+  /** 一条分支上未提交的条目数。 */
+  entriesOn(branchId: string): number | undefined {
+    return this.branches.find(item => item.branchId === branchId)?.entryCount;
+  }
+
   #result(commits: readonly CommitExchangeRecord[]): CommitImportResult {
-    if (this.rejectImports) return { ok: false, reason: 'head_moved' } as unknown as CommitImportResult;
+    const rejected = this.rejectImports || commits.some(commit => commit.commitId === this.rejectedCommitId);
+    if (rejected) return { ok: false, reason: 'head_moved' } as unknown as CommitImportResult;
     return {
       ok: true,
       headCommitId: commits[commits.length - 1].commitId,
@@ -117,6 +140,8 @@ class FakeTree {
 class FakeTransport {
   readonly downloads: TeamCommitDownloadRequest[] = [];
   pages: TeamCommitPage[] = [];
+  /** 第几次下载途中（从 1 数起）发生的事 */
+  during: (download: number) => void = () => undefined;
 
   async upload(): Promise<never> {
     throw new Error('no upload in these cases');
@@ -124,6 +149,7 @@ class FakeTransport {
 
   async download(_partition: TeamCommitPartition, request: TeamCommitDownloadRequest): Promise<TeamCommitPage> {
     this.downloads.push(request);
+    this.during(this.downloads.length);
     const page = this.pages.shift();
     if (!page) throw new Error('no more pages');
     return page;
@@ -270,5 +296,173 @@ describe('TeamCommitSync.pull 带 landing：落地压缩合并（US-336 AC#3）'
     expect(result).toEqual({ ok: true, head: 'm1', imported: 1 });
     expect(tree.imports).toHaveLength(1);
     expect(tree.branchImports).toEqual([]);
+  });
+});
+
+describe('TeamCommitSync.pull 带 landing：多页拉取结束时落地一次（US-336）', () => {
+  const secondCommit = noteCommit('m2', 'm1', bob, 'merged too');
+  const firstPage: TeamCommitPage = {
+    head: 'm2',
+    more: true,
+    remaining: 2,
+    commits: [squashCommit],
+    squashes: [squashed]
+  };
+  const secondPage: TeamCommitPage = {
+    head: 'm2',
+    more: false,
+    remaining: 1,
+    commits: [secondCommit],
+    squashes: [{ commitId: 'm2', pullId: 'pull-2', candidateId: 'cand-2', sourceRef: 'tasks/u', sourceHead: 'u-1' }]
+  };
+  const twoBranches: TeamCommitLandingOptions = {
+    trunkBranch: 'main',
+    branches: [...landing.branches, { branchId: 'task-u', ref: 'tasks/u', remoteHead: 'u-1' }]
+  };
+  const pullFrom = (afterCommitId: string | null) => ({ ref: 'main', afterCommitId, landing: twoBranches });
+  const mergedT = { ...merged, sourceHead: 't-3', unpushed: false };
+  const mergedU = {
+    branchId: 'task-u',
+    ref: 'tasks/u',
+    pullId: 'pull-2',
+    candidateId: 'cand-2',
+    commitId: 'm2',
+    sourceHead: 'u-1',
+    unpushed: false,
+    returned: false
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** 当前分支 `task-t` 在第一页被合并，另一条本机分支 `task-u` 在第二页被合并。 */
+  function twoPages() {
+    const device = setup();
+    device.tree.branches.push(entry('task-u', { headCommitId: 'u-1' }));
+    device.transport.pages = [firstPage, secondPage];
+    return device;
+  }
+
+  it('两页都导入：落地结果按主干上的顺序列出两页的合并，只切换一次', async () => {
+    const { tree, sync } = twoPages();
+    expect(await sync.pull(pullFrom('root'))).toEqual({
+      ok: true,
+      head: 'm2',
+      imported: 2,
+      landing: { branchId: 'main', merged: [{ ...mergedT, returned: true }, mergedU] }
+    });
+    expect(tree.switches).toEqual(['main']);
+  });
+
+  it('第二页下载期间保存修改：修改留在来源分支，拉取成功，这条分支判为有未推送修改、不切换', async () => {
+    const { tree, transport, sync } = twoPages();
+    transport.during = download => {
+      if (download === 2) tree.save();
+    };
+    expect(await sync.pull(pullFrom('root'))).toEqual({
+      ok: true,
+      head: 'm2',
+      imported: 2,
+      landing: { branchId: 'task-t', merged: [{ ...mergedT, unpushed: true, returned: false }, mergedU] }
+    });
+    expect([tree.entriesOn('task-t'), tree.entriesOn('main')]).toEqual([1, 0]);
+    expect(tree.switches).toEqual([]);
+  });
+
+  it('第二页被拒：第一页的合并在返回之前落地（切回主干）；从失败结果的头再拉只报第二页的合并，不再切换', async () => {
+    const { tree, transport, sync } = twoPages();
+    tree.rejectedCommitId = 'm2';
+    const result = await sync.pull(pullFrom('root'));
+    expect(result).toMatchObject({ ok: false, reason: 'import_rejected', head: 'm1', imported: 1 });
+    expect(result).not.toHaveProperty('landing');
+    expect(tree.active).toBe('main');
+    expect(tree.switches).toEqual(['main']);
+
+    tree.rejectedCommitId = null;
+    transport.pages = [secondPage];
+    expect(await sync.pull(pullFrom(result.head))).toEqual({
+      ok: true,
+      head: 'm2',
+      imported: 1,
+      landing: { branchId: 'main', merged: [mergedU] }
+    });
+    expect(tree.switches).toEqual(['main']);
+  });
+
+  it('当前分支的合并在被拒的那一页上：这一页没有导入，不切换', async () => {
+    const { tree, sync } = twoPages();
+    tree.active = 'task-u';
+    tree.rejectedCommitId = 'm2';
+    expect(await sync.pull(pullFrom('root'))).toMatchObject({ ok: false, head: 'm1' });
+    expect(tree.active).toBe('task-u');
+    expect(tree.switches).toEqual([]);
+  });
+
+  it('第二页下载抛错：第一页的合并在抛出之前落地；从原来的起点再拉照样报出第一页的合并，不再切换', async () => {
+    const { tree, transport, sync } = twoPages();
+    transport.pages = [firstPage];
+    await expect(sync.pull(pullFrom('root'))).rejects.toThrow('no more pages');
+    expect(tree.active).toBe('main');
+    expect(tree.switches).toEqual(['main']);
+
+    transport.pages = [firstPage, secondPage];
+    expect(await sync.pull(pullFrom('root'))).toMatchObject({
+      ok: true,
+      head: 'm2',
+      landing: { branchId: 'main', merged: [{ ...mergedT, returned: false }, mergedU] }
+    });
+    expect(tree.switches).toEqual(['main']);
+  });
+
+  it('全部页导完、切回主干时抛错：错误照抛；从原来的起点再拉再切回主干', async () => {
+    const { tree, transport, sync } = twoPages();
+    tree.switchError = new Error('switch failed');
+    await expect(sync.pull(pullFrom('root'))).rejects.toThrow('switch failed');
+    expect(transport.downloads).toHaveLength(2);
+    expect(tree.active).toBe('task-t');
+
+    transport.pages = [firstPage, secondPage];
+    expect(await sync.pull(pullFrom('root'))).toMatchObject({
+      landing: { branchId: 'main', merged: [{ ...mergedT, returned: true }, mergedU] }
+    });
+    expect(tree.switches).toEqual(['main']);
+  });
+
+  it('第二页被拒、落地又抛错：交回的仍是被拒的结果，落地的错误打到控制台', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { tree, sync } = twoPages();
+    const switchError = new Error('switch failed');
+    tree.rejectedCommitId = 'm2';
+    tree.switchError = switchError;
+    const result = await sync.pull(pullFrom('root'));
+    expect(result).toMatchObject({ ok: false, reason: 'import_rejected', head: 'm1', imported: 1 });
+    expect(sync.snapshot).toMatchObject({ lastPull: result, error: null });
+    expect(logged).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('TeamCommitSync'), switchError);
+  });
+
+  it('第二页下载抛错、落地又抛错：抛出的仍是下载的错误，落地的错误打到控制台', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { tree, transport, sync } = twoPages();
+    const switchError = new Error('switch failed');
+    transport.pages = [firstPage];
+    tree.switchError = switchError;
+    await expect(sync.pull(pullFrom('root'))).rejects.toThrow('no more pages');
+    expect(sync.snapshot.error?.message).toBe('no more pages');
+    expect(logged).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('TeamCommitSync'), switchError);
+  });
+
+  it.each([
+    ['全部导完', null],
+    ['第二页被拒', 'm2']
+  ])('没有收到压缩合并、%s：不读分支汇总，不切换', async (_name, rejectedCommitId) => {
+    const { tree, transport, sync } = twoPages();
+    // 当前分支就是主干分支时导入不读汇总，读到的都是落地读的
+    tree.active = 'main';
+    tree.rejectedCommitId = rejectedCommitId;
+    transport.pages = [firstPage, secondPage].map(page => ({ ...page, squashes: undefined }));
+    expect(await sync.pull(pullFrom('root'))).toMatchObject({ ok: rejectedCommitId === null });
+    expect(tree.summaries).toBe(0);
+    expect(tree.switches).toEqual([]);
   });
 });

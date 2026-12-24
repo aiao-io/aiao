@@ -29,6 +29,7 @@
       }
     },
     "test": {
+      "inputs": ["default", "^production", "{workspaceRoot}/docker/sql/03-business-tables.sql"],
       "outputs": ["{workspaceRoot}/coverage/packages/rx-test"]
     },
     "coverage-acceptance": {

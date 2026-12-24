@@ -264,8 +264,8 @@ pnpm nx run rx-admin-template:migration-check
 
 单个工作台的覆盖值由部署命令设置：\`ADMIN_QUOTA_MAIN_VERSIONS\`、\`ADMIN_QUOTA_STORAGE_BYTES\` 给出新值（空即回到默认值）后运行
 \`pnpm nx run admin-collaboration:set-quota\`（迁移所有者连接，需要 \`ADMIN_TEAM_ID\`、\`ADMIN_APP_ID\`，可选 \`ADMIN_RELEASE_ID\`），审计里执行者显示为「部署方」。
-配额到顶之后的出路只有部署者提高配额：管理员与成员都改不了，也不能删除版本。提高之前先在更大的规模上复跑规模基准；目标规模复测（AC#1）尚未完成，
-对外声明支持的规模以达标档为准。
+配额到顶之后的出路只有部署者提高配额：管理员与成员都改不了，也不能删除版本。提高之前先在更大的规模上复跑规模基准。目标规模（主干 5 万个版本）的复测（ADMIN-US-248 AC#1）
+已完成，门槛项都在预算内，见[规模复测记录](../requirements/plans/workbench-scale-verification.md)；对外声明支持的规模以达标档为准，一次合并声明 5000 条记录。
 
 ## 6. 健康检查与监控
 
