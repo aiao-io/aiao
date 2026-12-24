@@ -146,7 +146,7 @@ AS $$
 $$;
 ```
 
-生产权限脚本会把 `rx_change` 的 SELECT 策略限制为 `bucket = ANY(public.rx_caller_buckets())`，并保留未分区旧日志对 `authenticated` 的读取。应用业务表也要写匹配的 SELECT RLS。推荐把同一个 bucket 条件写在策略里，不要只依赖日志表的 RLS。
+生产权限脚本会把 `rx_change` 的 SELECT 策略限制为 `bucket = ANY((SELECT public.rx_caller_buckets())::text[])`，并保留未分区旧日志对 `authenticated` 的读取。应用业务表也要写匹配的 SELECT RLS。推荐把同一个 bucket 条件写在策略里，不要只依赖日志表的 RLS。
 
 ```sql
 ALTER TABLE public.documents ENABLE ROW LEVEL SECURITY;
@@ -1169,6 +1169,14 @@ REVOKE ALL ON FUNCTION public.rx_caller_can_edit(text, text, jsonb) FROM PUBLIC,
 ### 装上批量状态统计
 
 已有部署在同一个事务里执行新版 `docker/sql/02-rx-sync-functions.sql`、自己的 `rx_caller_buckets` 覆盖与生产权限脚本，装上 `rx_entity_sync_infos` 与 `rx_pending_change_counts`（[同步状态统计 RPC](#同步状态统计-rpc)），再升级客户端。02 会把 `rx_caller_buckets()` 恢复成平台默认，覆盖要放在生产权限脚本之前。旧客户端不调这两个函数，照常同步；新客户端连到旧版 SQL 时，状态统计与拉取报 `Could not find the function public.rx_entity_sync_infos`。完整步骤见[迁移说明](../migration/supabase-sync-status-batch.md)。
+
+### 更新日志的读取策略
+
+0.0.31 及更早的生产权限脚本里，`rx_change` 与 `realtime.messages` 的读取策略直接写 `ANY(public.rx_caller_buckets())`，PostgreSQL 对读到的每一行日志都再调一次这个函数：覆盖过它、要查成员表的部署，拉 1000 行就查 1000 遍。新版脚本把判定放进子查询，每条语句只判一次，可见的行不变。服务端 SQL 已是 0.0.31 的部署重新执行一次生产权限脚本即可，不需要重跑 01～04，客户端无需升级；更早的部署缺脚本要授权的函数，单独执行会报错，按[从旧版本升级](#从旧版本升级)整批执行：
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rx-change-grants.sql
+```
 
 ### 日志同步只对已登录身份开放
 
