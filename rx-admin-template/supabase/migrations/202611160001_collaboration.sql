@@ -82,12 +82,16 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 REVOKE ALL ON FUNCTION admin_private.can_read(text, text) FROM PUBLIC, anon;
 -- 同一个判定的整表写法（ADMIN-US-280），只读投影与行级策略用它；can_read() 留给只判一个工作区的读取函数，逐行调用它就要逐行问宿主。
---   CASE WHEN ('team:' || x.team_id || ':app:' || x.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
---     THEN (SELECT admin_private.caller_verified()) ELSE false END
--- 两个子查询都与行无关，一条语句各算至多一次，调用方按索引排序与筛选不受影响。
+-- 两半都放在与行无关的子查询里，一条语句各算至多一次，调用方按索引排序与筛选不受影响：
+--   工作区：('team:' || x.team_id || ':app:' || x.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+--   调用者：(SELECT admin_private.caller_verified())
 -- caller_can_read() 交出调用者是成员的全部工作区，写成 team:<团队>:app:<应用>。它只看成员资格，不核对邮箱、不问宿主，不能单独用来放行。
--- 先后次序由 CASE 固定，不能改成 AND，也不能把核对并进 caller_can_read()：调用方的 text 比较会先于这个条件求值，别的工作区的行命中时
--- 才轮到它。这时去问宿主，宿主抛错或很慢，别的团队的成员就能看出「这里有没有这样的行」。先看工作区，别人的行就到不了宿主。
+-- 问不问宿主不能取决于调用方的筛选命中了什么：宿主抛错或很慢时，别的团队的成员就能看出「这里有没有这样的行」。
+-- 调用方的 text 比较会先于工作区这个条件求值，所以两半怎么连接，视图与策略不同：
+-- - 视图写「工作区 AND 调用者」。与行无关的条件在视图里排在整个执行计划的最前面，每次读恰好问一次，与命中什么无关。不能写成下面的 CASE：
+--   联接的视图里工作区在一张表上、筛选可能在另一张表上，另一侧筛空时整个扫描被跳过，问没问宿主又取决于筛选。
+-- - 行级策略写「CASE WHEN 工作区 THEN 调用者 ELSE false END」。策略的条件总在逐行的过滤里，AND 的先后由规划器定；CASE 保证先看工作区，
+--   别人的行到不了宿主。策略只管一张表，没有联接的问题。
 -- 条件与 can_read() 相同，改一处要同时改另一处。团队与工作区的标识都不含冒号（建表时的条件检查），拼出的键不会混淆。
 CREATE OR REPLACE FUNCTION admin_private.caller_can_read()
 RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$

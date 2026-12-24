@@ -25,7 +25,7 @@ import {
  * - AC#7：没有认证服务（auth.users 没有邮箱验证列）的临时库上连续安装两次不报错、结构不变，读取判定只有加固后的一份；
  * - AC#10：全量重跑产品迁移，在每个定义或改写过读取判定的文件之后暂停、以及中途中止，邮箱未验证的成员都读不到；
  * - AC#11：读取判定每条语句只做一次；AC#12：宿主的准入函数答 NULL 时不放行；AC#13：调用方的筛选不会先于读取判定求值；
- * - AC#14：别的工作台的成员来试探时不问宿主，宿主抛错或很慢都不透露这里有没有某一行。
+ * - AC#14：别的工作台的成员来试探时，问宿主几次与筛选命中什么无关，宿主抛错或很慢都不透露这里有没有某一行。
  */
 let db: TestDatabase;
 let repository: CollaborationRepository;
@@ -42,6 +42,8 @@ const outsider = person('policy-outsider');
 const people = [admin, editor, reviewer, reader, revoked, noRead, unverified, outsider];
 /** 只在另一个团队里的管理员（AC#14）：不在八类人里。 */
 const elsewhere = person('policy-elsewhere');
+/** 只有 manage、没有 read 的成员行（AC#3）：不在八类人里。平台的命令建不出来，只能由迁移所有者直接改表得到。 */
+const manageOnly = person('policy-manage-only');
 
 const own = { teamId: randomUUID(), appId: 'assets' };
 // 成员资格按团队算（ADMIN-US-290 阶段 M）：第二个工作台在另一个团队里，两个工作台的成员才互不相同
@@ -150,7 +152,7 @@ const registered = (verified: (who: Identity) => boolean) => people.map(who => (
 
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-read-policy', poolSize: 6 });
-  await registerUsers(db, [...registered(() => true), elsewhere]);
+  await registerUsers(db, [...registered(() => true), elsewhere, manageOnly]);
   repository = new CollaborationRepository(db.pool);
   // 本工作台无需审核（管理员自己送审、自己合并）
   for (const workspace of workspaces)
@@ -170,6 +172,7 @@ beforeAll(async () => {
   await join(reader, rolePresets.viewer);
   await join(revoked, rolePresets.editor);
   await join(noRead, rolePresets.editor);
+  await join(manageOnly, rolePresets.admin);
   // 邮箱未验证的成员持有 manage（AC#5）：加入时邮箱已验证，之后被改成未验证
   await join(unverified, rolePresets.admin);
   await join(editor, rolePresets.viewer, otherApp);
@@ -183,6 +186,10 @@ beforeAll(async () => {
   await db.pool.query("UPDATE rx_team.members SET permissions = ARRAY['edit'] WHERE team_id = $1 AND user_id = $2", [
     own.teamId,
     noRead.id
+  ]);
+  await db.pool.query("UPDATE rx_team.members SET permissions = ARRAY['manage'] WHERE team_id = $1 AND user_id = $2", [
+    own.teamId,
+    manageOnly.id
   ]);
   // 一份主干数据、一条待接受的邀请与一条提及邮箱未验证的成员的讨论（他的通知）
   await asMember(db.pool, admin, 'rx_team_invite', {
@@ -228,6 +235,20 @@ beforeAll(async () => {
       [...scope, randomUUID(), who.id, Date.now()]
     );
   await bench.merge(admin.id, 'pr', candidate);
+  // 只在另一个团队里的管理员在自己的工作台里也有一条分支：联接视图的一侧有他自己的行，另一侧按筛选取别人的行（AC#14）
+  await new TeamBench(db.pool, otherApp).register(elsewhere.id, 'elsewhere-task', [
+    {
+      unitId: randomUUID(),
+      transactionId: null,
+      namespace: 'assets',
+      entity: 'AssetCategory',
+      entityId: randomUUID(),
+      operation: 'insert',
+      patch: { name: 'Elsewhere' },
+      inversePatch: null,
+      origin: 'local'
+    }
+  ]);
 }, 180_000);
 afterAll(async () => {
   await db?.stop();
@@ -261,7 +282,7 @@ describe('八类人 × 两个工作台：读取判定与授权函数逐项一致
     let managed = 0;
     for (const workspace of workspaces) {
       const scope = teamAccessScope(workspace);
-      for (const who of people) {
+      for (const who of [...people, manageOnly]) {
         const byGrants = (await grantsOf(who)).some(row => row.scope === scope);
         if (byGrants) granted++;
         const reads = await as(who, async client => {
@@ -309,12 +330,12 @@ describe('邀请记录（AC#5）', () => {
 });
 
 /** 用整表写法判定的投影与带策略的表，连同判定所在的条件。 */
-async function wholeTableChecks(): Promise<{ name: string; body: string }[]> {
-  const { rows } = await db.pool.query<{ name: string; body: string }>(`
-    SELECT c.relname AS name, pg_get_viewdef(c.oid) AS body FROM pg_class c
+async function wholeTableChecks(): Promise<{ name: string; kind: 'view' | 'policy'; body: string }[]> {
+  const { rows } = await db.pool.query<{ name: string; kind: 'view' | 'policy'; body: string }>(`
+    SELECT c.relname AS name, 'view' AS kind, pg_get_viewdef(c.oid) AS body FROM pg_class c
     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'
     UNION ALL
-    SELECT p.tablename, coalesce(p.qual, '') || coalesce(p.with_check, '') FROM pg_policies p
+    SELECT p.tablename, 'policy', coalesce(p.qual, '') || coalesce(p.with_check, '') FROM pg_policies p
     WHERE p.schemaname IN ('public', 'rx_team', 'admin_private', 'realtime')
     ORDER BY 1`);
   const perRow = rows.filter(({ body }) => /(?<!caller_)can_(?:read|manage)\(/.test(body));
@@ -322,8 +343,12 @@ async function wholeTableChecks(): Promise<{ name: string; body: string }[]> {
   return rows.filter(({ body }) => /caller_can_(?:read|manage)\(/.test(body));
 }
 
-type CountedRead = (who: Identity, sql: string, values?: unknown[]) => Promise<{ rows: number; calls: number }>;
-/** 在一个回滚的事务里把宿主的准入函数换成会计数的版本：每次读取交回行数与问了宿主几次。 */
+type CountedRead = (
+  who: Identity,
+  sql: string,
+  values?: unknown[]
+) => Promise<{ rows: number; calls: number; values: unknown[] }>;
+/** 在一个回滚的事务里把宿主的准入函数换成会计数的版本：每次读取交回行数、问了宿主几次与 `value` 列的值。 */
 async function countingHost(work: (read: CountedRead, client: pg.PoolClient) => Promise<void>): Promise<void> {
   const client = await db.pool.connect();
   try {
@@ -344,9 +369,9 @@ async function countingHost(work: (read: CountedRead, client: pg.PoolClient) => 
         [JSON.stringify({ sub: who.id, role: 'authenticated', aud: 'authenticated' }), who.id]
       );
       await client.query('SET LOCAL ROLE authenticated');
-      const { rowCount } = await client.query(sql, values);
+      const { rows } = await client.query<{ value?: unknown }>(sql, values);
       await client.query('RESET ROLE');
-      return { rows: rowCount ?? 0, calls: (await asked()) - before };
+      return { rows: rows.length, calls: (await asked()) - before, values: rows.map(row => row.value) };
     }, client);
   } finally {
     await client.query('ROLLBACK');
@@ -354,26 +379,55 @@ async function countingHost(work: (read: CountedRead, client: pg.PoolClient) => 
   }
 }
 
+type Plan = { 'Node Type': string; 'Parent Relationship'?: string; 'One-Time Filter'?: string; Plans?: Plan[] };
+/** 不自己取数据、只转交下层结果的节点：条件可能在它下面的每一支上（审计投影由两张表合成）。 */
+const passThrough = new Set(['Subquery Scan', 'Append', 'Merge Append']);
+/** 执行计划里排在取数据之前、整条语句只求值一次的条件，每一支一个；没有就是空串。 */
+const gatesOf = (node: Plan): string[] =>
+  passThrough.has(node['Node Type']) ?
+    (node.Plans ?? []).filter(child => child['Parent Relationship'] !== 'InitPlan').flatMap(gatesOf)
+  : [node['One-Time Filter'] ?? ''];
+
 describe('读取判定每条语句只做一次（AC#11）', () => {
-  it('装好的视图与策略里没有逐行调用的 can_read() / can_manage()；整表写法先看这一行的工作台、再核对调用者，两半都在与行无关的子查询里', async () => {
+  it('装好的视图与策略里没有逐行调用的 can_read() / can_manage()；视图把核对调用者写成与行无关的条件，策略先看这一行的工作台', async () => {
     const once = await wholeTableChecks();
-    expect(once).toHaveLength(17);
-    for (const { name, body } of once)
-      expect(body.replace(/\s+/g, ' '), name).toMatch(
-        /CASE WHEN \(.+ = ANY \(\(+ ?SELECT admin_private\.caller_can_(?:read|manage)\(\) AS .+\) THEN \( ?SELECT admin_private\.caller_verified\(\) AS caller_verified\) ELSE false END/
-      );
+    expect(once.filter(({ kind }) => kind === 'view')).toHaveLength(14);
+    expect(once.filter(({ kind }) => kind === 'policy')).toHaveLength(3);
+    const workspace = String.raw`= ANY \(\(+ ?SELECT admin_private\.caller_can_(?:read|manage)\(\) AS .+`;
+    const verified = String.raw`\( ?SELECT admin_private\.caller_verified\(\) AS caller_verified\)`;
+    const forms = {
+      view: new RegExp(`${workspace}\\) AND ${verified}`),
+      policy: new RegExp(`CASE WHEN \\(.+ ${workspace}\\) THEN ${verified} ELSE false END`)
+    };
+    for (const { name, kind, body } of once) expect(body.replace(/\s+/g, ' '), name).toMatch(forms[kind]);
   });
 
-  it('成员读整个投影，宿主的准入函数只被问一次，与行数无关；不是成员的人一次也不问', async () => {
+  it('视图：核对调用者排在整个执行计划的最前面，联接的哪一侧先扫描都轮不到它前面', async () => {
+    const views = (await wholeTableChecks()).filter(({ kind }) => kind === 'view').map(({ name }) => name);
+    await as(outsider, async client => {
+      for (const name of [...views, 'admin_workspaces']) {
+        const { rows } = await client.query<{ 'QUERY PLAN': { Plan: Plan }[] }>(
+          `EXPLAIN (FORMAT JSON) SELECT * FROM public.${name}`
+        );
+        const gates = gatesOf(rows[0]['QUERY PLAN'][0].Plan);
+        expect(gates, name).toHaveLength(name === 'admin_audit_events' ? 2 : 1);
+        for (const gate of gates) expect(gate, name).toMatch(/InitPlan/);
+      }
+    });
+  });
+
+  it('宿主的准入函数在一条语句里最多被问一次，与行数无关：读视图不论是谁、读到几行都恰好一次；读带策略的表，读得到行才问', async () => {
     const relations = await wholeTableChecks();
     let several = 0;
     await countingHost(async read => {
-      for (const { name } of relations) {
+      for (const { name, kind } of relations) {
         const member = await read(admin, `SELECT * FROM public.${name}`);
-        // 一行也没有时不必问
-        expect(member.calls, `${name}：${member.rows} 行`).toBe(member.rows ? 1 : 0);
+        expect(member.calls, `${name}：${member.rows} 行`).toBe(kind === 'view' || member.rows ? 1 : 0);
         if (member.rows > 1) several++;
-        expect(await read(outsider, `SELECT * FROM public.${name}`), name).toEqual({ rows: 0, calls: 0 });
+        expect(await read(outsider, `SELECT * FROM public.${name}`), name).toMatchObject({
+          rows: 0,
+          calls: kind === 'view' ? 1 : 0
+        });
       }
     });
     // 只有一行的投影看不出是不是逐行判：至少有几个投影读到了多行
@@ -396,26 +450,53 @@ describe('读取判定每条语句只做一次（AC#11）', () => {
   });
 });
 
+/** 换着法子让规划器选不同的扫描与联接方式：结果不能随执行计划变。 */
+const planShapes = [
+  '',
+  'SET LOCAL enable_seqscan = off',
+  'SET LOCAL enable_nestloop = off; SET LOCAL enable_hashjoin = off'
+];
+
 describe('别的工作台的成员来试探（AC#14）', () => {
-  it('筛选命中这里的行也不问宿主：宿主抛错或很慢，都看不出这里有没有这样的行；顺序扫描与索引扫描都一样', async () => {
+  it('用任何一列筛选，命中这里的行与谁也不命中，问宿主的次数都相同：宿主抛错或很慢，也看不出这里有没有这样的行', async () => {
     const relations = await wholeTableChecks();
-    let present = 0;
+    const differ: string[] = [];
+    let probed = 0;
     await countingHost(async (read, client) => {
       for (const { name } of relations) {
-        const sql = `SELECT 1 FROM public.${name} WHERE team_id = $1`;
-        if ((await read(admin, sql, [own.teamId])).rows) present++;
-        for (const scan of ['on', 'off']) {
-          await client.query(`SET LOCAL enable_seqscan = ${scan}`);
-          expect(await read(elsewhere, sql, [own.teamId]), `${name}，enable_seqscan = ${scan}`).toEqual({
-            rows: 0,
-            calls: 0
-          });
+        // 这里有、试探的人读不到的值
+        const { rows: columns } = await client.query<{ name: string }>(
+          `SELECT column_name AS name FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = $1 AND data_type = 'text' ORDER BY ordinal_position`,
+          [name]
+        );
+        for (const column of columns) {
+          // 常量列：条件成不成立只看参数，不读任何行，规划时就算完了
+          if (`${name}.${column.name}` === 'admin_prs.target') continue;
+          const seen = async (who: Identity) =>
+            (await read(who, `SELECT DISTINCT ${column.name} AS value FROM public.${name}`)).values as (
+              string | null
+            )[];
+          const theirs = await seen(elsewhere);
+          const hidden = (await seen(admin)).find(value => value !== null && !theirs.includes(value));
+          if (hidden === undefined || hidden === null) continue;
+          probed++;
+          for (const shape of planShapes) {
+            await client.query(`SAVEPOINT shape; ${shape}`);
+            const sql = `SELECT 1 FROM public.${name} WHERE ${column.name} = $1`;
+            const hit = await read(elsewhere, sql, [hidden]);
+            const miss = await read(elsewhere, sql, ['no such value']);
+            expect([hit.rows, miss.rows], `${name}.${column.name}`).toEqual([0, 0]);
+            if (hit.calls !== miss.calls) differ.push(`${name}.${column.name} [${shape}] ${hit.calls} / ${miss.calls}`);
+            await client.query('ROLLBACK TO SAVEPOINT shape');
+          }
         }
       }
     });
-    // 这里确有数据的投影占多数，否则没有问宿主说明不了什么
-    expect(present).toBeGreaterThan(10);
-  });
+    expect(differ).toEqual([]);
+    // 这里确有别人读不到的值的列占多数，否则没有差别说明不了什么
+    expect(probed).toBeGreaterThan(40);
+  }, 180_000);
 });
 
 describe('宿主的准入函数只有答 true 才放行（AC#12）', () => {
@@ -589,5 +670,5 @@ describe('没有认证服务的临时库（AC#7）', () => {
     } finally {
       await bare.stop();
     }
-  });
+  }, 180_000);
 });

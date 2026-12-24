@@ -166,11 +166,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 ```
 
-这个函数要遵守三条：
+这个函数要遵守四条：
 
 - 只有答 `true` 才放行，`false` 与 `NULL` 都不放行。
 - 不放行就答 `false`，不要抛错：抛错会让本来得到空列表的人看到错误。
-- 声明为 `STABLE`。读一次投影最多问它一次，不随行数增加。登录但不是成员的人也会问到它：读工作台清单 `admin_workspaces` 时。
+- 声明为 `STABLE`。读一次投影问它一次，不随行数增加；带总数的读取（`Prefer: count=exact`）与审核收件箱问两次。
+- 登录但不是成员的人读投影时也会问到它，不管读不读得到行：这样别人看不出某一行在不在。所以它要认得任何登录账号，不只是成员。
 
 命令服务以专用角色连库，那里没有 `auth.uid()`，这个函数管不到它：同一个判断要在下面的令牌校验里再做一次。
 
@@ -411,7 +412,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 | `admin_candidates` / `admin_reviews` / `admin_threads` / `admin_comments`                              | 变更请求详情：合并预览（摘要与相对目标版本的变更）、审核、讨论与评论                                                                                                                                                                                                                                                                                                                                                    |
 | `admin_notifications` / `admin_receipts`                                                               | 本人的通知；本人的 Admin 专属命令在保留期内的幂等回执（只有操作 ID 与结果；平台命令的回执向平台的命令入口查）                                                                                                                                                                                                                                                                                                           |
 | `admin_commits` / `admin_schemas`                                                                      | 版本元数据（交换记录去掉单元与内容指纹：父、种类、作者、消息、时间，合并版本另带合并预览）；登记过的数据模式清单                                                                                                                                                                                                                                                                                                        |
-| `admin_audit_events`、`admin_audit_page()`                                                             | 审计事件：投影把热表 `admin_audit` 与归档表合在一起（两支各按成员资格判定），审计游标按它查；分页与最近一窗经读取函数 `admin_audit_page()`（两张表各自带上限地按 `seq` 倒序取再合并，每页读的行数只与页大小有关），归档前后结果相同                                                                                                                                                                                     |
+| `admin_audit_events`、`admin_audit_page()`                                                             | 审计事件：投影把热表 `admin_audit` 与归档表合在一起（先合在一起，成员资格在外面这一层判定），审计游标按它查；分页与最近一窗经读取函数 `admin_audit_page()`（两张表各自带上限地按 `seq` 倒序取再合并，每页读的行数只与页大小有关），归档前后结果相同                                                                                                                                                                     |
 | `admin_pr_page()`、`admin_task_page()`、`admin_notice_page()`                                          | 工作台页的三个窗口（ADMIN-US-248 AC#1，迁移 `202612090248_team_page_windows.sql`）：最近的变更请求、某人当前名下的分支、本人的通知；先判定一次成员资格再按 `seq` 倒序带上限地走索引（投影是 security_barrier 视图，排序与上限推不进去），行是紧凑写法（列名同投影，空值与能推出的列不写，`src/rows.ts` 按约定还原）；`admin_pr_page()` 另有可选的作者参数，变更请求页的「我发起的」「全部」两组（ADMIN-US-265）经它分页 |
 | `admin_review_inbox()`                                                                                 | 待我审核（ADMIN-US-265）：调用者在工作台里待审核的变更请求标识；有审批阶段时按审核资格、排除名单与最近一次结论，无需审核时为持有合并权的成员列出待合并的；变更请求页的分组、铃铛的筛选与概览的数量读同一份                                                                                                                                                                                                              |
 | `admin_commit_path_page()`                                                                             | 按页读的版本链（ADMIN-US-254 AC#1）：从给定版本沿第一父往回取到终点或满一页（1～100 个）为止；浏览器读版本链的唯一入口——版本与合并预览的内容、两个版本的对比与团队分支的查看改动都按页读，单次响应只与页大小有关；不限长度的整段读取函数 `admin_commit_path()` 已在迁移 `202612100254_commit_path_retired.sql` 退役                                                                                                     |

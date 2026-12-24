@@ -41,8 +41,8 @@ CREATE OR REPLACE VIEW public.admin_task_comparisons WITH (security_barrier = tr
   SELECT c.team_id, c.app_id, c.task_id, c.from_id, c.pr_id, c.previous_base, c.base, c.overrides, c.counts, c.marks,
     c.actor_id, c.at, c.seq
   FROM admin_private.task_comparisons c
-  WHERE CASE WHEN ('team:' || c.team_id || ':app:' || c.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
-    THEN (SELECT admin_private.caller_verified()) ELSE false END;
+  WHERE ('team:' || c.team_id || ':app:' || c.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    AND (SELECT admin_private.caller_verified());
 REVOKE ALL ON public.admin_task_comparisons FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.admin_task_comparisons TO authenticated;
 

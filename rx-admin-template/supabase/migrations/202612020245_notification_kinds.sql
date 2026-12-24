@@ -27,8 +27,8 @@ CREATE OR REPLACE VIEW public.admin_notifications WITH (security_barrier = true)
     n.kind, n.details
   FROM admin_private.notifications n
   WHERE n.user_id = auth.uid()::text
-    AND CASE WHEN ('team:' || n.team_id || ':app:' || n.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
-      THEN (SELECT admin_private.caller_verified()) ELSE false END;
+    AND ('team:' || n.team_id || ':app:' || n.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+      AND (SELECT admin_private.caller_verified());
 
 -- PostgREST 重新加载结构缓存，通知投影的新列立即可用
 NOTIFY pgrst, 'reload schema';

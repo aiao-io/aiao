@@ -49,8 +49,8 @@ CREATE OR REPLACE VIEW public.admin_audit_events WITH (security_barrier = true) 
     FROM admin_private.audit_archive r
     WHERE r.action NOT IN ('subscribe', 'read_notice')
   ) e
-  WHERE CASE WHEN ('team:' || e.team_id || ':app:' || e.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
-    THEN (SELECT admin_private.caller_verified()) ELSE false END;
+  WHERE ('team:' || e.team_id || ':app:' || e.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    AND (SELECT admin_private.caller_verified());
 -- 授权：Supabase 给 public 下新建的视图默认授予 anon / authenticated 全部权限，这里收回，只给登录用户读；协作专用角色不读审计
 REVOKE ALL ON public.admin_audit_events FROM PUBLIC, anon, authenticated, admin_collaboration;
 GRANT SELECT ON public.admin_audit_events TO authenticated;

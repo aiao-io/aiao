@@ -33,7 +33,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 REVOKE ALL ON FUNCTION admin_private.can_manage(text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION admin_private.can_manage(text, text) TO authenticated;
--- 它的整表写法：写法与先后次序同 caller_can_read()（202611160001），同样只看成员资格；加上核对之后的条件与 can_manage() 相同
+-- 它的整表写法：用法同 caller_can_read()（202611160001），同样只看成员资格；加上核对之后的条件与 can_manage() 相同
 CREATE OR REPLACE FUNCTION admin_private.caller_can_manage()
 RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT coalesce(pg_catalog.array_agg('team:' || m.team_id || ':app:' || m.app_id), ARRAY[]::text[])
@@ -52,8 +52,8 @@ CREATE OR REPLACE VIEW public.admin_members WITH (security_barrier = true) AS
   SELECT m.team_id, m.app_id, m.user_id, m.email, m.permissions, m.generation, m.seq
   FROM admin_private.memberships m
   WHERE m.active
-    AND CASE WHEN ('team:' || m.team_id || ':app:' || m.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
-      THEN (SELECT admin_private.caller_verified()) ELSE false END;
+    AND ('team:' || m.team_id || ':app:' || m.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+      AND (SELECT admin_private.caller_verified());
 -- 邀请记录（ADMIN-US-290 阶段 M）：邀请在平台的 rx_team.invitations（按团队，令牌只存摘要、不交出），这里按团队接上它的工作区，
 -- 列与原来相同；只有这个工作区的成员管理者读得到。邀请列表按 seq 分页读（`reader.ts`），不受 PostgREST 单次行数上限影响。
 CREATE OR REPLACE VIEW public.admin_invitations WITH (security_barrier = true) AS
@@ -61,20 +61,20 @@ CREATE OR REPLACE VIEW public.admin_invitations WITH (security_barrier = true) A
     i.accepted_by, i.seq
   FROM rx_team.invitations i
   JOIN admin_private.workspaces w ON w.team_id = i.team_id
-  WHERE CASE WHEN ('team:' || w.team_id || ':app:' || w.app_id) = ANY ((SELECT admin_private.caller_can_manage())::text[])
-    THEN (SELECT admin_private.caller_verified()) ELSE false END;
+  WHERE ('team:' || w.team_id || ':app:' || w.app_id) = ANY ((SELECT admin_private.caller_can_manage())::text[])
+    AND (SELECT admin_private.caller_verified());
 CREATE OR REPLACE VIEW public.admin_threads WITH (security_barrier = true) AS
   SELECT t.team_id, t.app_id, t.id, t.pr_id, t.candidate_id, t.record_id, t.field, t.required, t.resolved,
     t.resolved_candidate_id, t.revision, t.seq
   FROM admin_private.threads t
-  WHERE CASE WHEN ('team:' || t.team_id || ':app:' || t.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
-    THEN (SELECT admin_private.caller_verified()) ELSE false END;
+  WHERE ('team:' || t.team_id || ':app:' || t.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    AND (SELECT admin_private.caller_verified());
 CREATE OR REPLACE VIEW public.admin_comments WITH (security_barrier = true) AS
   SELECT c.team_id, c.app_id, c.id, c.thread_id, t.pr_id, c.author_id, c.body, c.deleted, c.revision, c.at, c.seq
   FROM admin_private.comments c
   JOIN admin_private.threads t ON t.team_id = c.team_id AND t.app_id = c.app_id AND t.id = c.thread_id
-  WHERE CASE WHEN ('team:' || c.team_id || ':app:' || c.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
-    THEN (SELECT admin_private.caller_verified()) ELSE false END;
+  WHERE ('team:' || c.team_id || ':app:' || c.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+    AND (SELECT admin_private.caller_verified());
 -- 通知投影的类别与详情两列由 202612020245 追加：这里只在投影还不存在时建出最初的样子，按名称顺序重跑时不把追加的列写回去
 -- （CREATE OR REPLACE VIEW 不能删列）
 DO $$ BEGIN
@@ -83,8 +83,8 @@ DO $$ BEGIN
       SELECT n.team_id, n.app_id, n.id, n.user_id, n.pr_id, n.thread_id, n.candidate_id, n.read, n.at, n.seq
       FROM admin_private.notifications n
       WHERE n.user_id = auth.uid()::text
-        AND CASE WHEN ('team:' || n.team_id || ':app:' || n.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
-          THEN (SELECT admin_private.caller_verified()) ELSE false END;
+        AND ('team:' || n.team_id || ':app:' || n.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+          AND (SELECT admin_private.caller_verified());
   END IF;
 END $$;
 -- 回执：只读本人的、保留期内的（30 天，与 model.ts 的 receiptRetentionMs 一致），不含请求指纹
@@ -92,8 +92,8 @@ CREATE OR REPLACE VIEW public.admin_receipts WITH (security_barrier = true) AS
   SELECT o.team_id, o.app_id, o.operation_id, o.result
   FROM admin_private.operations o
   WHERE o.actor_id = auth.uid()::text AND o.at > (extract(epoch FROM now()) * 1000)::bigint - 2592000000
-    AND CASE WHEN ('team:' || o.team_id || ':app:' || o.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
-      THEN (SELECT admin_private.caller_verified()) ELSE false END;
+    AND ('team:' || o.team_id || ':app:' || o.app_id) = ANY ((SELECT admin_private.caller_can_read())::text[])
+      AND (SELECT admin_private.caller_verified());
 -- 授权：Supabase 给 public 下新建的视图与函数默认授予 anon / authenticated 全部权限，这里收回，只给登录用户读。
 REVOKE ALL ON public.admin_members, public.admin_invitations, public.admin_threads, public.admin_comments,
   public.admin_notifications, public.admin_receipts

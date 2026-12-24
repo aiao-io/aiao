@@ -224,7 +224,7 @@
       "previousRelease": "兼容：上一版前端只读得到自己有权读的工作台；收紧之后邮箱未验证的成员读不到，与授权函数、命令入口的口径一致。阶段 C 改写了这个文件（ADMIN-US-290，D-31、D-42 第 4 项：从零重建，不写数据搬迁）：阶段 C 之前装的库（还有任何一张搬进 rx_team 的存储表）安装步骤以起点 pre-team-storage 拒绝，跨过阶段 C 回滚要从空库重建",
       "dataImpact": "不改数据：只替换判定函数与视图条件、新建两个私有函数",
       "rollback": "不回滚：撤销即恢复「授权函数不认、读取放行」的口子；跨过阶段 C 回滚要从空库重建",
-      "forwardFix": "函数与视图都是 CREATE OR REPLACE，修正后重跑安装步骤即可；核对失败时按报出的函数或视图补上判定：函数用 can_read()，视图与策略用 caller_can_read() 加 caller_verified()（CASE 写法见 202611160001），或调用 caller_verified()"
+      "forwardFix": "函数与视图都是 CREATE OR REPLACE，修正后重跑安装步骤即可；核对失败时按报出的函数或视图补上判定：函数用 can_read()，视图与策略用 caller_can_read() 加 caller_verified()（视图与策略的写法不同，见 202611160001 的说明），或调用 caller_verified()"
     },
     {
       "name": "202612130281_caller_buckets.sql",
@@ -305,7 +305,7 @@
       "previousRelease": "不兼容：阶段 C 之前的发布读写 admin_private 的存储表与 public.shared_records，它们在阶段 C 之后不再建。阶段 C 之前装的库安装步骤以起点 pre-team-storage 拒绝，跨过阶段 C 回滚要从空库重建（D-31、D-42 第 4 项）。阶段 E2 之前的客户端下载要用这里不再建的下发函数，跨过阶段 E2 回滚同样从空库重建",
       "dataImpact": "附表承载 Admin 在平台存储之外的状态（修订号、当前预览、订阅者、预览与审核的 Admin 形状、数据模式描述、商品标识的认领），撤销即丢失；投影与函数不存数据",
       "rollback": "不回滚：跨过阶段 C 或阶段 E2 回滚要从空库重建；阶段 E2 之内投影与函数都是 CREATE OR REPLACE，重跑迁移即可。迁移不写删除语句：阶段 C、E1 装的库重跑之后那三个对象还在，安装集核对会报「extra」，同样从空库重建",
-      "forwardFix": "表与索引 IF NOT EXISTS、授权先收回再授予、策略先删后建、投影与函数 CREATE OR REPLACE，修正后重跑安装步骤即可；投影的读取判定用 caller_can_read() 加 caller_verified()（CASE 写法见 202611160001），不逐行调用 can_read()；投影的列要改时与客户端读取契约的金样（view-contract.golden.json）、src/reader.ts 与 src/rows.ts 一起改"
+      "forwardFix": "表与索引 IF NOT EXISTS、授权先收回再授予、策略先删后建、投影与函数 CREATE OR REPLACE，修正后重跑安装步骤即可；投影的读取判定用 caller_can_read() 加 caller_verified()（视图与策略的写法不同，见 202611160001 的说明），不逐行调用 can_read()；投影的列要改时与客户端读取契约的金样（view-contract.golden.json）、src/reader.ts 与 src/rows.ts 一起改"
     }
   ]
 }
