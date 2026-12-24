@@ -1,4 +1,5 @@
 import {
+  AiaoRxBranch,
   AiaoRxChange,
   AiaoRxSync,
   Entity,
@@ -23,6 +24,7 @@ import { RemoteBackendMismatchError } from '../remote-backend.js';
 import { AiaoRxSyncBucketProgress, AiaoRxSyncBucketRow } from '../scoped-sync.entity.js';
 import { filterFingerprint } from '../scoped-sync.js';
 import type { SyncManager } from '../SyncManager.js';
+import { createRacingBranchLog } from './fixtures/racing-branch-log.js';
 
 @Entity({
   name: 'BucketPullItem',
@@ -153,11 +155,16 @@ const createHarness = (options: HarnessOptions): BucketHarness => {
   const changes = [...(options.localChanges ?? [])];
   const entities = [...(options.entities ?? [])];
   const children: Record<string, unknown>[] = [];
+  const branches = [
+    { id: 'feature', parentId: 'main' },
+    { id: 'main', parentId: null }
+  ];
   const allRows = (EntityType: unknown): unknown[] => {
     if (EntityType === AiaoRxSyncBucketProgress) return progress;
     if (EntityType === AiaoRxSyncBucketRow) return mappings;
     if (EntityType === AiaoRxChange) return changes;
     if (EntityType === AiaoRxSync) return [repoSync];
+    if (EntityType === AiaoRxBranch) return branches;
     if (EntityType === BucketPullItem) return entities;
     if (EntityType === BucketPullChild) return children;
     throw new Error('Unexpected repository request');
@@ -312,7 +319,8 @@ const pull = (
   filter?: RuleGroup,
   limit = 2,
   fetchAll = true,
-  syncInfo?: { bucketed: boolean; bucketScope?: 'public' | 'user' }
+  syncInfo?: { bucketed: boolean; bucketScope?: 'public' | 'user' },
+  branchId = 'main'
 ) =>
   pullBucketedRepositoryIfSupported(
     harness.sm,
@@ -322,7 +330,7 @@ const pull = (
     harness.repoSync,
     'public',
     'BucketPullItem',
-    'main',
+    branchId,
     { limit, fetchAll, includeRelated: false },
     filter,
     syncInfo
@@ -665,6 +673,26 @@ describe('bucketed pull', () => {
     await pull(harness);
 
     expect(harness.adapter.getBucketSnapshotPoint).toHaveBeenCalledWith('public', 'BucketPullItem', 'public', ['main']);
+  });
+
+  // 增量按分支各发一次请求，各自一个快照：main 读完之后、feature 取快照之前别人先后提交了 11 与 12
+  it('两条分支的增量读取之间有人提交：分区游标推过去的变更一条都不漏', async () => {
+    const late = (id: number, branchId: string): RemoteChange => {
+      const data = row(`item-${id}`);
+      return { ...createChange(id, `item-${id}`, 'INSERT', data, null, data), branchId };
+    };
+    const { read } = createRacingBranchLog({ firstBranch: 'main', late: [late(11, 'main'), late(12, 'feature')] });
+    const harness = createHarness({ buckets: ['public'], snapshotRows: {}, changes: {}, snapshotPoint: 10 });
+    harness.adapter.pullBucketChanges.mockImplementation(
+      (sinceId: number, limit: number, _namespace, _entity, _bucket, _filter, branchId?: string) =>
+        read(sinceId, limit, branchId)
+    );
+
+    await pull(harness, undefined, 10, true, undefined, 'feature');
+    await pull(harness, undefined, 10, true, undefined, 'feature');
+
+    expect(harness.entities.map(item => item['id']).sort()).toEqual(['item-11', 'item-12']);
+    expect(harness.progress.map(item => item.cursor)).toEqual([12]);
   });
 
   it('退出分区时保留还没推送的离线编辑', async () => {
