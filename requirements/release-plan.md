@@ -129,10 +129,10 @@ done
 - `@aiao/rx-plugin-team`：带 `landing` 的 `pull()` 改为拉取结束时落地一次，以前每导入一页就可能切回主干，下载期间保存的修改会落到主干上（[US-336](stories/collaboration/US-336-team-squash-merge-trunk-paging.md)）。`afterCommitId` 要给应用自己保存的「上一次成功落地的拉取的 `head`」，不要用本机主干头或失败结果的 `head`，否则会漏报已合并的分支。
 - `@aiao/supabase-sql`：`invitationsSql()` 多一个可选参数 `previewGate`，不给时生成的 SQL 不变。
 - `@aiao/rx-model` 与三个框架绑定包：`EntityList` 的 `dataSource` 新增服务端查询与分页（`remote`、`filterFields`、`flatFilter`、`refresh`、`error`，[US-551](stories/domain/US-551-entity-list-remote-source.md)）、按整行格式化和列对齐（`formatters` 的第二个参数、`align`，[US-552](stories/domain/US-552-entity-list-row-format.md)），都是可选的，不给时照旧。行为变化：换 `namespace` / `name` 时重新载入当前的 `initialFilter`，以前换了实体就没有初始条件；Angular 的 `EntityListComponent.pendingQueryValid` 改为只读。
-- 三个框架绑定包：保存被唯一、CHECK 或区间排他约束拒绝时，提示显示在相关字段旁并聚焦它；问题不止一条，或归不到能改的字段时，页签条下方出现错误摘要并获得焦点。摘要取代原来底部的错误区，`data-testid` 仍是 `entity-detail-errors`，但只有单个字段出错时不再出现；按它找校验错误的测试要改（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
+- 三个框架绑定包：保存被唯一、CHECK 或区间排他约束拒绝时，提示显示在相关字段旁并聚焦它；问题不止一条，或归不到能改的字段时，页签条下方出现错误摘要并获得焦点；保存期间切到关系页签的，只有一个字段出错也出摘要。摘要取代原来底部的错误区，`data-testid` 仍是 `entity-detail-errors`，但停在表单上、只有单个字段出错时不再出现；按它找校验错误的测试要改（[US-105](stories/framework/US-105-form-field-error-feedback.md)）。
 - 三个框架绑定包：保存失败时用户已把焦点移到别处的，不抢焦点，由 `role="status"` 的状态区播报。
 - 三个框架绑定包：离开字段就显示它的错误，不必等到提交；切到关系页签被校验挡住时，聚焦第一个出错字段。
-- 三个框架绑定包：没通过解析的输入（如数字框里的字母）留在控件里，修正之前不能保存；以前会作废它，按上一个合法值保存。Angular 与 Vue 的文本控件改为逐键解析，`fieldChanged` / `field-changed` 与未保存输入的通知随之在打字时就发出，不再等失焦或回车。React 的数组与 JSON 控件打字时不再重排内容。
+- 三个框架绑定包：没通过解析的输入（如 JSON 框里没写完的内容）留在控件里，算未保存的输入，修正之前不能保存；以前会作废它，按上一个合法值保存。Angular 与 Vue 的文本控件改为逐键解析，`fieldChanged` / `field-changed` 与未保存输入的通知随之在打字时就发出，不再等失焦或回车。React 的数组与 JSON 控件打字时不再重排内容。
 - 三个框架绑定包：单独使用的 `EntityForm` 自己显示校验错误，不需要宿主把 `validationErrors` 传回 `fieldErrors`；仍然传回的会合并去重。提交失败时聚焦第一个出错字段。
 - 三个框架绑定包：编辑保存只写用户改过的字段，别处改过的其他字段不再被打开表单时的旧值覆盖。保存被拒后取消、换记录或卸载，这张表单写进共享实例、又没有落库的值会还原。
 - 三个框架绑定包：保存途中取消、换记录或卸载，之后才到的失败不影响界面，但照样上报；以前 Vue 与 Angular 在部分情形下不上报。
