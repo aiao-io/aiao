@@ -45,7 +45,7 @@ export async function upgradableCopy(at: CopyDevice, entities: readonly EntityTy
 /** 一张表的结构：列（名称与类型）、外键与唯一索引的列，各自排序。 */
 async function structureOf(database: TeamDatabase) {
   const adapter = await database.rx.getAdapter(database.rx.config.sync.local!.adapter);
-  const read = async (sql: string) => (await adapter.rawQuery(sql)).rows as readonly unknown[][];
+  const read = async (sql: string) => (await adapter.rawQuery!(sql)).rows as readonly unknown[][];
   const table = 'assets$asset';
   const columns = await read(`SELECT name, type FROM pragma_table_info('${table}') ORDER BY name`);
   const keys = await read(

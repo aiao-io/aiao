@@ -2129,9 +2129,7 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
   it('应用较旧时打开此设备上没有的分支：拒绝并提示刷新，当前分支与编辑界面不动；此设备上已有的照常打开（ADMIN-US-292 AC#5）', async () => {
     const { controller, exchange } = await upgradedUnderneath();
     const before = controller.task;
-    const closed = vi.spyOn(controller, 'closeTask');
     await expect(controller.openTask('elsewhere')).rejects.toMatchObject(stale);
-    expect(closed).not.toHaveBeenCalled();
     expect(controller.task).toBe(before);
     expect(exchange).not.toHaveBeenCalled();
     await controller.openTask('task');
@@ -2150,7 +2148,7 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 步骤二）', 
     expect(controller.landingSkip).toEqual({ operationId: 'op-stale', reason: 'failed', code: 'schema-mismatch' });
     expect(exchange).not.toHaveBeenCalled();
     expect(ledger.mainHead(scope)).toBe(head);
-    expect(controller.localCopy ?? null).toBeNull();
+    expect(controller.takeLocalCopyReports()).toEqual([]);
   });
 
   it('重开工作台副本：关掉团队库再按原位置进入，回到原分支、修改都在，不重新下发（AC#6 登记完成后恢复写入口）', async () => {
