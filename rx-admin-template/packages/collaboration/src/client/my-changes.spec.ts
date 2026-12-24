@@ -583,6 +583,11 @@ describe('左列表右详情（AC#11、AC#12）', () => {
       all('my-changes-row')[index].click();
       const link = q('my-changes-open') as HTMLAnchorElement;
       expect(link.getAttribute('href')).toMatch(/^\/entities\/assets\/Asset\?filter=/);
+      const newTab = new window.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+      const calls = navigate.mock.calls.length;
+      link.dispatchEvent(newTab as unknown as Event);
+      // 按着修饰键时交给浏览器开新标签页（ADMIN-US-291 AC#20）
+      expect([newTab.defaultPrevented, navigate.mock.calls.length]).toEqual([false, calls]);
       link.click();
       const path = navigate.mock.lastCall![0];
       const filter = JSON.parse(new URLSearchParams(path.split('?')[1]).get('filter')!);
@@ -1446,8 +1451,13 @@ describe('修改清单：树形与列表、隐藏相同项（2026-12-10）', () 
     expect(next.lastElementChild).toBe(q('my-changes-hide-same')!.closest('label'));
     // 点开关：清单里收起相同项；详情重绘之后焦点仍在开关上
     q('my-changes-hide-same')!.focus();
+    const focus = vi.spyOn(Object.getPrototypeOf(HTMLInputElement.prototype) as HTMLElement, 'focus');
     await flip(() => q('my-changes-hide-same'));
     expect(document.activeElement).toBe(q('my-changes-hide-same'));
+    // 重绘不把页面滚回有焦点的那一处（ADMIN-US-291 AC#23）
+    expect(focus.mock.calls).not.toHaveLength(0);
+    expect(focus.mock.calls.every(([options]) => options?.preventScroll === true)).toBe(true);
+    focus.mockRestore();
     await vi.waitFor(() => expect(switchOf({ q }).checked).toBe(true));
     expect(all('my-changes-row').map(row => row.dataset['recordId'])).toEqual(['a1', 'a2', 'c1']);
     // 点文字也能切换（开关在 label 里，真浏览器里由 label 激活；happy-dom 不做 label 激活，这里直接点开关）：再放出来

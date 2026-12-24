@@ -19,6 +19,7 @@ import {
 } from './install-check.js';
 import {
   detectStartPoint,
+  hostInstallMarker,
   InjectedInstallFailure,
   installAdmin,
   InstallRefused,
@@ -49,6 +50,8 @@ afterEach(async () => {
 function inventoryRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     admin: false,
+    host: false,
+    workspaces: false,
     tables: [...platformTables],
     functions: [
       'rx_caller_scopes',
@@ -190,6 +193,19 @@ describe('部署脚本的迁移清单与安装清单装的团队 SQL 一致（AD
   });
 });
 
+describe('宿主模式的标记（ADMIN-US-291）', () => {
+  it('授权函数的迁移按同一句注释认安装方式：两处写法不同时，宿主的库会悄悄按独占一个库的规则走', async () => {
+    const grants = await readFile(
+      new URL('../../../../supabase/migrations/202611290001_team_grants.sql', import.meta.url),
+      'utf8'
+    );
+    const compared = [
+      ...grants.matchAll(/obj_description\([^;]*?'pg_namespace'\)\s+(?:=|IS DISTINCT FROM) '([^']*)'/g)
+    ];
+    expect(compared.map(([, marker]) => marker)).toEqual([hostInstallMarker, hostInstallMarker]);
+  });
+});
+
 describe('起点判定：团队 SQL（ADMIN-US-290 技术笔记）', () => {
   it('平台对象与团队 SQL 都齐全：已装好', async () => {
     const point = await detectStartPoint(fakeConnection(inventoryRow({ admin: true })).connection);
@@ -279,6 +295,49 @@ describe('阶段 C 之前装的库（ADMIN-US-290 阶段 C，C16）', () => {
     'admin_private.record_keys',
     'public.shared_records'
   ];
+
+  it('宿主模式：平台 SQL 没装齐、可以装、已装好；宿主自己的表与函数不影响判定', async () => {
+    const at = (row: Record<string, unknown>) => detectStartPoint(fakeConnection(inventoryRow(row)).connection, 'host');
+    const mine = { others: ['works', 'publish_work()'] };
+    const missing = await at({ ...mine, tables: [], functions: [], unguarded: [], bucket_policy: false, team: [] });
+    expect(missing.kind).toBe('host-no-platform');
+    expect(missing.evidence.join('; ')).toContain('missing platform tables: ');
+    expect((await at({ ...mine, unguarded: ['rx_change'] })).kind).toBe('host-no-platform');
+    expect((await at({ ...mine, team: [] })).kind).toBe('host-ready');
+    // 装过标记、产品迁移还没有建出工作区表：接着装
+    expect((await at({ ...mine, admin: true, host: true })).kind).toBe('host-ready');
+    expect((await at({ ...mine, admin: true, host: true, workspaces: true })).kind).toBe('installed');
+    expect((await at({ ...mine, admin: true, host: true, workspaces: true, team: teamScripts.slice(0, 3) })).kind).toBe(
+      'host-ready'
+    );
+  });
+
+  it('宿主模式首次安装：public 里已有协作包要用的名字（表、视图或函数）时停止，写明是哪几个，不执行任何语句；装过之后这些名字是自己的，不再拦', async () => {
+    const taken = { others: ['admin_notifications', 'admin_review_inbox()', 'admin_users', 'works'], team: [] };
+    const { connection, executed } = fakeConnection(inventoryRow(taken));
+    const point = await detectStartPoint(connection, 'host');
+    expect(point.kind).toBe('host-occupied');
+    // admin_ 开头但协作包不用的名字（admin_users）不算
+    expect(point.evidence.at(-1)).toBe(
+      'public already has objects under names this package creates: admin_notifications, admin_review_inbox()'
+    );
+    await expect(installAdmin(connection, { mode: 'host' })).rejects.toThrow('Rename or move them');
+    expect(executed).toEqual([]);
+    const own = inventoryRow({ ...taken, admin: true, host: true });
+    expect((await detectStartPoint(fakeConnection(own).connection, 'host')).kind).toBe('host-ready');
+  });
+
+  it('安装方式与库里记着的不同：两个方向都停止，不执行任何语句', async () => {
+    for (const [mode, host] of [
+      ['host', false],
+      ['standalone', true]
+    ] as const) {
+      const { connection, executed } = fakeConnection(inventoryRow({ admin: true, workspaces: true, host }));
+      expect((await detectStartPoint(connection, mode)).kind, mode).toBe('other-mode');
+      await expect(installAdmin(connection, { mode }), mode).rejects.toThrow('ADMIN_INSTALL_MODE');
+      expect(executed, mode).toEqual([]);
+    }
+  });
 
   it('还有任何一张搬进 rx_team 的存储表：起点 pre-team-storage，逐个列出依据', async () => {
     for (const table of legacyStorage) {

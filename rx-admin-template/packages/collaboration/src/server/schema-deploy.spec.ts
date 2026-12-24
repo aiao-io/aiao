@@ -114,6 +114,25 @@ describe('部署登记数据模式（ADMIN-US-246，ADMIN-US-290 X23）', () => 
     expect(writesOf(stale.statements)).toEqual([]);
   });
 
+  it('主干的记录带着系统字段（本机数据库写下的创建与修改时间、创建人与修改人）：照常登记；清单里没有的字段照样逐个报出', async () => {
+    const at = '2026-12-23T00:00:00.000Z';
+    const row = (fields: Record<string, unknown>) => ({
+      record_id: 'c1',
+      entity_id: 'c1',
+      namespace: 'assets',
+      entity: 'AssetCategory',
+      fields: { name: '电脑', createdAt: at, updatedAt: at, createdBy: 'u1', updatedBy: null, ...fields }
+    });
+    const { client } = connection({ records: [row({})] });
+    expect(await deploy(client)).toEqual({ schemaVersion: next.schemaVersion });
+    const unknown = connection({ records: [row({ retired: 1 })] });
+    await expect(deploy(unknown.client)).rejects.toMatchObject({
+      code: 'checks',
+      details: { total: 1, checks: [{ recordId: 'c1', field: 'retired', message: '字段不受支持' }] }
+    });
+    expect(writesOf(unknown.statements)).toEqual([]);
+  });
+
   it('主干有记录不满足新清单：checks 列出违规与总数，什么都不写', async () => {
     const records = [{ record_id: 'c1', entity: 'AssetCategory', fields: {} }];
     const { client, statements } = connection({ records });

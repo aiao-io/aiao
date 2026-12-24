@@ -309,6 +309,9 @@ describe('整条记录的冲突（AC#5）', () => {
     const deleted = item('cat/$record');
     expect(deleted.querySelector('h3')?.textContent).toBe('旧分类（改名） · 整条记录');
     expect(inItem('cat/$record', 'conflict-record-summary')?.textContent).toBe('我删除了这条记录，主干改了下列字段');
+    // 表的外框可以用键盘停上去左右滚动，名称是哪条记录（ADMIN-US-291 AC#23）
+    const frame = deleted.querySelector<HTMLElement>('[data-testid^="table-frame-"]')!;
+    expect([frame.tabIndex, frame.getAttribute('aria-label')]).toEqual([0, '旧分类（改名） 的字段差异']);
     expect(
       [...deleted.querySelectorAll('[data-testid="conflict-record-fields"] tbody tr')].map(row =>
         [...row.children].map(cell => cell.textContent)

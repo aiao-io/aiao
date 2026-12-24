@@ -79,7 +79,7 @@ describe('推送弹窗（顶栏的「推送」，ADMIN-US-229，2026-12-10）', 
 
   it('右上角的关闭是取消：关掉并移除弹窗、卸载页面、交回 null；焦点回到打开前有焦点的元素', async () => {
     const { dialog, opener, unmount, settled, done } = open();
-    dialog()!.querySelector<HTMLElement>('[data-testid="push-dialog-close"]')!.click();
+    dialog()!.querySelector<HTMLElement>('[data-testid="dialog-close"]')!.click();
     await expect(done).resolves.toBeNull();
     expect(dialog()).toBeNull();
     expect(unmount).toHaveBeenCalledOnce();
@@ -87,10 +87,18 @@ describe('推送弹窗（顶栏的「推送」，ADMIN-US-229，2026-12-10）', 
     expect(document.activeElement).toBe(opener);
   });
 
+  it('标题栏里只有一个「关闭」（ADMIN-US-291 AC#24）', () => {
+    const { dialog } = open();
+    const named = [...dialog()!.querySelectorAll('button')].filter(
+      node => (node.getAttribute('aria-label') ?? node.textContent) === '关闭'
+    );
+    expect(named).toHaveLength(1);
+  });
+
   it('给了 restoreFocus 时焦点交给它（顶栏同步组重绘后按钮已是新元素），不再还给打开前的元素', async () => {
     const restoreFocus = vi.fn();
     const { dialog, opener, done } = open({ restoreFocus });
-    dialog()!.querySelector<HTMLElement>('[data-testid="push-dialog-close"]')!.click();
+    dialog()!.querySelector<HTMLElement>('[data-testid="dialog-close"]')!.click();
     await done;
     expect(restoreFocus).toHaveBeenCalledOnce();
     expect(document.activeElement).not.toBe(opener);

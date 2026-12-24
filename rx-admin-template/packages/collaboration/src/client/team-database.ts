@@ -861,22 +861,36 @@ async function stageChanges(
 const busyBackoff = [50, 100, 200, 300, 500, 800, 1200] as const;
 
 /**
+ * 从第一次算起，超过这么久（毫秒）仍撞锁就放弃，不论间隔用没用完。
+ *
+ * @remarks
+ * 平台自己也退避（写事务与提交；0.0.31 之后的版本连开库途中的语句也是），一轮约 5 秒。锁一直不放时，外面再整体重来 7 次
+ * 就要约 41 秒才报错。平台退避过一轮就已超过这个上限，不再重来；平台当场报忙时（0.0.31 的开库、事务之外的读）照旧按间隔重来。
+ */
+const busyBudget = 4_000;
+
+/**
  * 另一个标签页的连接正在写（同一个空间库两条连接，ADMIN-US-250）：`idb` VFS 拿不到写锁时立即报「database is locked」，
  * 不排队。切换与删除分支在平台的事务里执行，失败即整体回滚，稍后重试是安全的；其余错误原样抛出。
  *
+ * 间隔用完，或从第一次算起超过 {@link busyBudget}，就抛出最后一次的错误。
+ *
  * @param work - 一次写
  * @param wait - 等待（单测替身）
+ * @param now - 当前时刻，毫秒（单测替身）
  * @returns 写的结果
  */
 export async function retryBusy<T>(
   work: () => Promise<T>,
-  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  now: () => number = () => performance.now()
 ): Promise<T> {
+  const deadline = now() + busyBudget;
   for (const delay of busyBackoff) {
     try {
       return await work();
     } catch (error) {
-      if (!isBusy(error)) throw error;
+      if (!isBusy(error) || now() >= deadline) throw error;
       await wait(delay);
     }
   }
@@ -885,7 +899,7 @@ export async function retryBusy<T>(
 
 /**
  * 另一条连接持有写锁时的报错：SQLite 的「database is locked」，或连接开头系统表迁移拿不到独占锁（核心的
- * `AiaoRxSystemMigrationLockError`，核心按设计不重试，由打开工作台库的这一层稍后重来）。
+ * `AiaoRxSystemMigrationLockError`：0.0.31 当场抛出，之后的版本退避用尽才抛）。
  */
 function isBusy(error: unknown): boolean {
   if (error instanceof Error && error.name === 'AiaoRxSystemMigrationLockError') return true;

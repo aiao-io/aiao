@@ -98,26 +98,38 @@ CREATE TRIGGER workspaces_team_cleanup
   AFTER DELETE ON admin_private.workspaces
   FOR EACH ROW EXECUTE FUNCTION admin_private.team_cleanup();
 
--- Admin 独占的授权快照：团队的作用域读 rx_team.members，团队 × 应用的作用域读成员的兼容视图，个人分区同 202611290001（邮箱已验证才
--- 交出任何一行）。
+-- Admin 独占的授权快照：团队的作用域读 rx_team.members，团队 × 应用的作用域读成员的兼容视图，两段都要邮箱已验证、宿主应用放行
+-- （admin_private.admitted_by_host()，202611160001）。个人分区与访客的执行权按安装方式分（decisions.md D-58）：
+-- - 一个库只装 Admin：邮箱未验证的账号什么都得不到，访客不能执行。用户端的购物车靠它拦住没有验证邮箱的写入（ADMIN-US-285）。
+-- - 宿主模式（装进已有业务的库）：照平台默认，登录就有自己的个人分区；访客能执行、得到空。宿主自己的同步与行级权限也读这个函数，
+--   rx_caller_scopes() 是调用者权限，收回访客的执行权会让访客的查询报错。
+-- 安装方式读 admin_private 模式的注释：协作包 src/server/install.ts 的 hostInstallMarker，宿主模式的安装在执行任何团队 SQL 之前写上。
 CREATE OR REPLACE FUNCTION public.rx_caller_grants()
 RETURNS TABLE (scope text, permissions text[])
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 #variable_conflict use_column
+DECLARE
+  v_admitted boolean := false;
 BEGIN
-  -- 邮箱未验证的账号什么都不交出（未登录时 auth.uid() 为空，同样什么都不交出）
-  IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL) THEN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL) THEN
+    v_admitted := admin_private.admitted_by_host();
+  ELSIF pg_catalog.obj_description(pg_catalog.to_regnamespace('admin_private')::oid, 'pg_namespace')
+    IS DISTINCT FROM 'aiao admin collaboration: installed in host mode' THEN
+    -- 一个库只装 Admin：邮箱未验证的账号连个人分区也不交出
     RETURN;
   END IF;
   RETURN QUERY
     SELECT s.scope, s.permissions FROM (
       SELECT 'team:' || t.team_id AS scope, t.permissions
       FROM rx_team.members t
-      WHERE t.user_id = auth.uid()::text AND t.can_read
+      WHERE v_admitted AND t.user_id = auth.uid()::text AND t.can_read
       UNION ALL
       SELECT 'team:' || m.team_id || ':app:' || m.app_id, m.permissions
       FROM admin_private.memberships m
-      WHERE m.user_id = auth.uid()::text AND m.can_read
+      WHERE v_admitted AND m.user_id = auth.uid()::text AND m.can_read
       UNION ALL
       -- 调用者自己的个人分区
       SELECT 'user:' || auth.uid()::text, ARRAY['read', 'edit']::text[]
@@ -127,5 +139,13 @@ END
 $$;
 REVOKE ALL ON FUNCTION public.rx_caller_grants() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.rx_caller_grants() TO authenticated;
+-- 宿主模式：访客的执行权照平台默认（见上面的说明）
+DO $$
+BEGIN
+  IF pg_catalog.obj_description(pg_catalog.to_regnamespace('admin_private')::oid, 'pg_namespace')
+    = 'aiao admin collaboration: installed in host mode' THEN
+    GRANT EXECUTE ON FUNCTION public.rx_caller_grants() TO anon;
+  END IF;
+END $$;
 
 COMMIT;

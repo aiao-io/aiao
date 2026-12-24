@@ -81,7 +81,10 @@ describe('协作包 test 目标的缓存 inputs 覆盖用例实际读取的包�
  */
 const integrationReads: [string, string[]][] = [
   ['产品迁移（migrate.ts 按名全量读取）', [`${product}/supabase/migrations/**/*`]],
-  ['安装集基线（install-check.ts 比对）', [`${product}/supabase/install-baseline.json`]],
+  [
+    '两份安装集基线（install-check.ts 比对）',
+    [`${product}/supabase/install-baseline.json`, `${product}/supabase/install-baseline-host.json`]
+  ],
   ['Edge Function 目录（edge-fixture.ts 把 supabase/functions 挂进函数容器）', [`${product}/supabase/functions/**/*`]],
   ['数据模式清单（schema.testing.ts、catalog-publish 读取）', [`${product}/schema/**/*`]],
   ['平台 SQL（安装清单的 docker/sql：01、02、04 与 production/ 下的权限脚本）', ['{workspaceRoot}/docker/sql/**/*']],

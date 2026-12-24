@@ -62,6 +62,12 @@ describe('离线页面外壳的准备', () => {
     );
   });
 
+  it('可以指定脚本地址与范围：应用在子路径下时不占用站点根，也不注销别人的注册', async () => {
+    const register = stubBrowser({ active: fakeWorker().worker });
+    await prepareOfflineShell('build-1', { script: '/admin/collaboration-sw.js', scope: '/admin/' });
+    expect(register).toHaveBeenCalledWith('/admin/collaboration-sw.js', { scope: '/admin/' });
+  });
+
   it('不依赖 navigator.serviceWorker.ready，否则经 SPA 路由进入协作页时会一直等待', async () => {
     stubBrowser({ active: fakeWorker().worker });
     await expect(prepareOfflineShell()).resolves.toBe(true);

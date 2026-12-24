@@ -15,6 +15,7 @@ import {
   select,
   selectFocusKey,
   steadyButton,
+  tableFrame,
   tabList,
   tabPanel,
   textarea,
@@ -476,5 +477,19 @@ describe('嵌着用户内容的产品文案', () => {
     expect(node.textContent).toBe('分支：补货');
     expect(node.className).toBe('truncate');
     expect(node.querySelector('[data-user-content]')?.textContent).toBe('补货');
+  });
+});
+
+describe('表格外框（ADMIN-US-291 AC#23）', () => {
+  it('可聚焦并带名称：列多时键盘停在上面用方向键左右滚动；重绘之后按键找回焦点', () => {
+    const table = document.createElement('table');
+    const frame = tableFrame(table, '资产', 'Asset');
+    expect(frame.tabIndex).toBe(0);
+    expect(frame.getAttribute('role')).toBe('group');
+    expect(frame.getAttribute('aria-label')).toBe('资产');
+    expect(frame.dataset['focusKey']).toBe('table:Asset');
+    expect(frame.dataset['testid']).toBe('table-frame-Asset');
+    expect(frame.classList.contains('overflow-x-auto')).toBe(true);
+    expect([...frame.children]).toEqual([table]);
   });
 });

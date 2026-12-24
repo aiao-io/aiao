@@ -45,6 +45,10 @@ CREATE TABLE admin_private.notifications (
 CREATE FUNCTION admin_private.can_read(wanted_team text, wanted_app text) RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT EXISTS (SELECT 1 FROM admin_private.memberships m WHERE m.team_id = wanted_team AND m.app_id = wanted_app
     AND m.user_id = auth.uid()::text AND m.can_read) $$;
+CREATE FUNCTION admin_private.caller_verified() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT true';
+CREATE FUNCTION admin_private.caller_can_read() RETURNS text[] LANGUAGE sql STABLE AS $$
+  SELECT coalesce(array_agg('team:' || m.team_id || ':app:' || m.app_id), ARRAY[]::text[])
+  FROM admin_private.memberships m WHERE m.user_id = auth.uid()::text AND m.can_read $$;
 `;
 
 const invitee: Identity = { id: '00000000-0000-4000-8000-0000000000a1', email: 'invitee@example.test', verified: true };

@@ -759,11 +759,10 @@ export class CollaborationController extends EventTarget {
     // 自建的会话冷启动没有确认出本机记下的账号时，锁这个控制器的账本（与应用共用的会话锁的是同一份 localStorage）
     this.session =
       session ??
-      new AuthSession(
-        base,
-        () => this.api.config(),
-        userId => ledger.lock(userId)
-      );
+      new AuthSession(base, {
+        loadConfig: () => this.api.config(),
+        lockCopies: userId => ledger.lock(userId)
+      });
     this.tasks = new TeamTasks(ledger, open, coordinate, repairs);
     this.spaceLocksMissing = coordinate === browserSpaceLock && !spaceLocksSupported();
     this.tasks.onSpace(event => void this.onSpaceEvent(event).catch(error => this.failure(error)));

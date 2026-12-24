@@ -11,6 +11,7 @@
  * 更新分支的结果提示 `branch-update-result`（ADMIN-US-256）同样不是一轮：比上一轮的结果新，显示时遮住它。
  * 同步按钮与组内的入口常驻、随每次发布就地更新，不重建；提示的内容没变时也不重建：发布落在按下与松开之间时不吞掉这次点击。
  */
+import { routerPath } from './base-path.js';
 import { branchUpdateResult, type BranchUpdateResult, type UpdateProblem } from './branch-update.js';
 import {
   adopt,
@@ -540,7 +541,7 @@ function pullDetail(pull: SyncPullDetail, navigate: ((path: string) => void) | u
   if (navigate && pull.updated.size) {
     // 点的时候再读地址：提示打开期间用户可能已换到别的实体页
     const go = () => {
-      const path = updatesPath(document.location.pathname, pull.updated);
+      const path = updatesPath(routerPath(document.location.pathname), pull.updated);
       if (path) navigate(path);
     };
     const show = button('查看本次更新', go, false, { tone: 'ghost', size: 'xs' });

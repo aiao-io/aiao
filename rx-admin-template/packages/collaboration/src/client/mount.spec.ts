@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setInvitationsEnabled } from '../invitations-switch.js';
 import { CollaborationError, type Identity, type InvitationPreview } from '../model.js';
 import { snapshotGrants, spaceFeatureState } from '../space-features.js';
 import type { SpaceLoadState, WorkspaceEntry } from './controller.js';
@@ -927,6 +928,29 @@ describe('进入唯一的工作台与地址驱动的分区（ADMIN-US-237，D-25
     // 两种页面都不出现回到空间列表的入口（D-25 没有空间列表）
     expect(page.host.querySelector('[data-testid="space-unavailable-to-spaces"]')).toBeNull();
   });
+  it('不用邀请的部署：「还不是成员」与无权访问页都没有粘贴框与落地卡片', async () => {
+    setInvitationsEnabled(false);
+    try {
+      const page = setup(controller => {
+        controller.user = alice;
+        controller.directoryLoaded = true;
+      }, '/pulls');
+      await settle();
+      const reason = () => page.host.querySelector<HTMLElement>('[data-testid="space-unavailable"]')?.dataset['reason'];
+      for (const [expected, copy] of [
+        ['not-member', false],
+        ['no-access', true]
+      ] as const) {
+        page.controller.hasDeviceCopy.mockReturnValue(copy);
+        page.controller.changed();
+        expect(reason()).toBe(expected);
+        expect(page.host.querySelector('[data-view="invitation"]'), expected).toBeNull();
+        expect(page.host.querySelector('[data-testid="invite-card"]'), expected).toBeNull();
+      }
+    } finally {
+      setInvitationsEnabled(true);
+    }
+  });
   it('刚才还在的工作台不可访问了（被移出、失去查看权）：离开工作台，此设备留有副本时显示无权访问页', async () => {
     const { controller, host } = setup(member, '/entities');
     await settle();
@@ -1007,6 +1031,24 @@ describe('进入唯一的工作台与地址驱动的分区（ADMIN-US-237，D-25
     expect(skipped.host.dataset['offlineReady']).toBe('false');
     expect(skipped.host.querySelector('[data-testid="offline-status"]')).toBeNull();
     skipped.dispose();
+  });
+  it('offlineShell：给 false 时不注册离线外壳、不预取、不报失败；给了脚本与范围时照用', async () => {
+    const { prepareOfflineShell } = await import('./offline-shell.js');
+    const prepare = vi.mocked(prepareOfflineShell);
+    prepare.mockClear();
+    offline.result = 'failed';
+    const prefetch = vi.fn(async () => undefined);
+    const off = setup(member, '/my-changes', { prefetch, offlineShell: false });
+    await settle();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(prefetch).not.toHaveBeenCalled();
+    expect(off.host.querySelector('[data-testid="offline-status"]')).toBeNull();
+    off.dispose();
+    offline.result = 'cached';
+    const location = { script: '/admin/sw.js', scope: '/admin/' };
+    const own = setup(member, '/my-changes', { offlineShell: location });
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledWith('v1', location));
+    own.dispose();
   });
   it('实体页有未保存的输入时，去本机数据、工作台里的另一个菜单与后退都被拦下并提示；只换查询参数放行；输入保存或取消后放行；卸载后不再拦（ADMIN-US-237 AC#8、ADMIN-US-238 AC#4）', async () => {
     const entity = '/entities/assets/Asset';

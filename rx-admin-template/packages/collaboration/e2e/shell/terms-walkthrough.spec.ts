@@ -39,7 +39,7 @@ import { expectCatalogOnly, expectNoRetiredTerms } from '../support/terms.js';
  * 带 `data-user-content`）不查。
  *
  * 依赖的 testid：同步组 `workbench-sync-group`、同步按钮 `sync-action`、`sync-status`；芯片 `branch-chip`、`branch-menu`、`branch-new`、
- * `branch-dialog`；推送弹窗 `push-dialog`、`push-dialog-close`；空态 `space-empty-state`；变更请求页的 `pr-merge`、`pr-merge-reason`；
+ * `branch-dialog`；推送弹窗 `push-dialog`、`dialog-close`；空态 `space-empty-state`；变更请求页的 `pr-merge`、`pr-merge-reason`；
  * 「我的修改」页的历史页签 `history-page`、`history-row`（待拉取的是 `my-changes-incoming-row`）。
  */
 
@@ -127,7 +127,7 @@ test(
     // 推送弹窗：列出未推送的修改、说明框与「推送到 〈分支〉」；不推送，关掉弹窗（即取消），仍在原页面
     await openPushBox(page);
     await audit(page, walked);
-    await pushDialog(page).getByTestId('push-dialog-close').click();
+    await pushDialog(page).getByTestId('dialog-close').click();
     await expect(pushDialog(page)).toHaveCount(0);
     await page.context().setOffline(true);
     await expect(page.getByTestId('sync-status')).toHaveText(t('离线'));

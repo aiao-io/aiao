@@ -1,6 +1,6 @@
 # 产品协作包
 
-`@rx-admin-template/collaboration` 是三个应用复用的产品私有包，不发布到 npm。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
+`@rx-admin-template/collaboration` 是三个应用复用的产品私有包，不发布到 npm；别的仓库以文件安装，见「装进别的仓库」。一个部署一个共享工作台（D-25）：React、Angular、Vue 在站点根下的工作台路由（实体页、`/pulls` 与 `/pull/:id`、`/my-changes`（含历史页签）、`/audit`、`/branches`、`/members`，清单在 `src/client/space-directory.ts`；通知在顶栏铃铛里，旧地址 `/notifications` 转到 `/pulls`，ADMIN-US-265）懒加载同一套分支、讨论与审核交互，旧地址 `/s`、`/s/:空间/<段>` 与 `/collaboration` 重定向到同名页面；本机工作台库已下线（ADMIN-US-267），「此设备上的数据」入口在账号菜单（ADMIN-US-234）。
 
 ## 运行方式
 
@@ -62,7 +62,7 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:verify-install
 NX_NO_CLOUD=true pnpm nx run admin-collaboration:service-role
 ```
 
-然后执行一次初始化，额外提供 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、`ADMIN_INITIAL_USER_ID`、`ADMIN_TEAM_ID`、`ADMIN_APP_ID`、`ADMIN_TEAM_NAME`、`ADMIN_BOOTSTRAP_KEY`，以及 `ADMIN_SCHEMA_FILE`（数据模式清单文件，产品的清单是 `rx-admin-template/schema/collaboration-schema.json`，见下文「数据模式清单」）。可选的 `ADMIN_INITIAL_PROTECTION` 给出初始主干保护：`review`（需要审核，不给时的缺省：一个审核阶段、1 人、不指定审核人）或 `none`（无需审核，零个审批阶段）；多级审批没有规范形态，初始化之后由管理员在「主干保护」页配置（ADMIN-US-243）。初始档直接写成第一版策略（修订 1），不经 `policy` 命令，所以没有另一条主干保护变更的审计与通知。初始用户必须已在 Supabase 验证邮箱；初始化只创建空主干、管理员、初始主干保护和数据模式的第一个修订号，不导入样例数据。之后起命令入口（Node 服务如下，Edge Function 见「只部署 Supabase」）：
+然后执行一次初始化，额外提供 `ADMIN_INITIAL_USER_ID`、`ADMIN_TEAM_ID`、`ADMIN_APP_ID`、`ADMIN_TEAM_NAME`、`ADMIN_BOOTSTRAP_KEY`，以及 `ADMIN_SCHEMA_FILE`（数据模式清单文件，产品的清单是 `rx-admin-template/schema/collaboration-schema.json`，见下文「数据模式清单」）。可选的 `ADMIN_INITIAL_PROTECTION` 给出初始主干保护：`review`（需要审核，不给时的缺省：一个审核阶段、1 人、不指定审核人）或 `none`（无需审核，零个审批阶段）；多级审批没有规范形态，初始化之后由管理员在「主干保护」页配置（ADMIN-US-243）。初始档直接写成第一版策略（修订 1），不经 `policy` 命令，所以没有另一条主干保护变更的审计与通知。初始用户必须已在 Supabase 验证邮箱，初始化用 `ADMIN_OWNER_DATABASE_URL` 读 `auth.users` 核对，不要 service role key；初始化只创建空主干、管理员、初始主干保护和数据模式的第一个修订号，不导入样例数据。之后起命令入口（Node 服务如下，Edge Function 见「只部署 Supabase」）：
 
 ```bash
 NX_NO_CLOUD=true pnpm nx run admin-collaboration:bootstrap
@@ -107,6 +107,166 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 | 10000（全部主干记录，请求 1.44 MiB） | 453 ms |       859 ms | 1423 ms |                  48 MB |
 
 上表在版本改成交换格式（ADMIN-US-221）之前测得。交换格式的单元多了 `unitId`、`transactionId` 与 `origin` 三列，同样改动全部 10000 条记录的上传请求从 1.44 MiB 涨到 2.26 MiB；请求上限因此由 2 MiB 放宽到 4 MiB，让「单个版本最多 10000 项变更」在资产这种体量的记录上先生效（工作树一次把整棵工作树形成一个版本，客户端无法拆分）。交换格式下的复测（2026-11-18，[结果](../../requirements/plans/evidence/collaboration-edge-resource-exchange-2026-11-18.json)）：改动一万条的上传 2.26 MiB、CPU 318 ms，生成合并预览 572 ms，合并 1068 ms（2 秒硬限的 53%，余量 1.87 倍）；内存限额收紧到 64 MB 时一万条的合并不通过，与改造前相同。普通命令（建分支、建变更请求、改状态等）41～68 ms，带 100 个版本（单次上限）的上传 116 ms。最坏情形是一次合并改动全部 10000 条主干记录：CPU 最大 1423 ms，是 2 秒上限的 71%（余量 1.41 倍）；把限额收紧重跑，CPU 1.5 秒仍通过、1 秒不通过，内存 96 MB 仍通过、64 MB 不通过，即峰值内存在 64～96 MB 之间（余量至少 2.7 倍）。改动 5000 条以内的变更请求，CPU 不超过 650 ms（余量 3 倍以上）、内存 13 MB；改动 100 条（预算的度量口径）不超过 76 ms（余量 26 倍）。取舍：单个变更请求一次改动接近全部 10000 条记录时余量最薄；如果业务的特殊检查（`checks`）或更宽的记录让这类整库批改超出 2 秒，就改用 Node 入口部署（同一套代码与契约测试），或把整库批改拆成几个变更请求。协作服务端迁到平台之后（ADMIN-US-290 阶段 E2）同一档的复测，与迁移之前的比较，见 [ADMIN-US-262](../../requirements/stories/collaboration/ADMIN-US-262-one-step-submit-request-merge.md) 验收证据的「Edge 三档」。
+
+## 装进别的仓库
+
+协作包不发布到 npm。别的仓库以文件安装：
+
+```bash
+pnpm nx run admin-collaboration:pack
+```
+
+产物在 `dist/tarball/`，文件名带版本 `<平台版本>-file.h<内容摘要>`：内容不变重打得到同一个文件，内容一变就是新版本，以前打出的不删。使用方把它复制进自己的仓库（例如 `vendor/`）再引用，升级时换成新文件，不要用同名文件覆盖——锁文件记着文件的完整性：
+
+```json
+{ "dependencies": { "@rx-admin-template/collaboration": "file:vendor/rx-admin-template-collaboration-<版本>.tgz" } }
+```
+
+`@aiao/*`、`@supabase/supabase-js`、`rxjs`、`@visactor/vtable` 与 `@visactor/vtable-editors` 是 peer，由使用方安装，每个只能有一份；`@aiao/*` 要与打包时的平台版本相同。
+
+| 入口              | 内容                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`               | 协作界面 `mountCollaboration()`、工作台与分支等客户端能力                                                                                                                 |
+| `./auth`          | 首屏用的轻量入口：会话、登录页、账号菜单、路由清单、功能权限表、角色预设、子路径                                                                                          |
+| `./offline-shell` | 离线外壳的注册；脚本是包里的 `public/collaboration-sw.js`，由使用方复制到站点根                                                                                           |
+| `./messages`      | 界面词条                                                                                                                                                                  |
+| `./schema`        | 数据模式清单的生成与核对，供使用方的生成脚本调用                                                                                                                          |
+| `./server`        | 命令服务的装配、安装与核对。命令 `rx-admin-collaboration`（安装等一次性操作）、`rx-admin-collaboration-serve`（Node 服务）与 `server/bootstrap.ts`、`server/main.ts` 相同 |
+| `./tailwind.css`  | Tailwind 的扫描入口                                                                                                                                                       |
+
+安装数据库用的产品迁移、安装基线与平台 SQL 都在包里，`packageFiles()` 给出它们的目录。把服务端打成单个文件时包里的目录不在旁边，要显式传 `migrations`、`platform`、`team` 与 `baseline`，不传就报错，不会去用别处的同名目录。
+
+### 装进已有业务的数据库
+
+库里已经有自己的表时用宿主模式：
+
+```bash
+ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collaboration --install
+ADMIN_OWNER_DATABASE_URL=… ADMIN_INSTALL_MODE=host pnpm exec rx-admin-collaboration --verify-install
+```
+
+程序里对应 `installAdmin(connection, { mode: 'host' })` 与 `verifyInstallSet(connection, { mode: 'host' })`。与默认方式的不同：
+
+- 平台的日志 SQL（包里 `docker/sql` 的 01、02、04 与 `production/rx-change-grants.sql`）由宿主先装、自己升级，没装齐就停止；安装不执行任何平台脚本，宿主改过的分区函数、编辑判定都不会被换掉。
+- 首次安装时，`public` 里已有协作包要用的名字（例如宿主自己的 `admin_notifications`）就停止并列出它们，库里没有任何变化。改名或挪开之后再装。
+- 只装 `rx_team` SQL 与通用迁移，不装示例业务（商品目录、订单与商城，名单是 `exampleMigrations`）。宿主原有的对象只有授权函数 `rx_caller_grants()` 换成协作包的版本。
+- 核对按 `supabase/install-baseline-host.json`，只看协作包自己的对象。宿主可以在 `rx_team` 的表上挂自己的触发器，名字不要以 `admin_` 开头。
+- 安装方式记在库里。之后换一种方式安装会被拒绝，不会误把平台脚本重放到宿主的库上。
+
+顺序是：平台 SQL → 这里的安装 → 宿主自己的 SQL。安装可以重复执行；宿主重放平台的 04 会把 `rx_caller_grants()` 换回平台默认，所以每次升级平台 SQL 之后都要再装一次。
+
+宿主自己的行级权限也读 `rx_caller_grants()`，所以宿主模式照平台默认：登录就有自己的个人分区，不论邮箱有没有确认；访客能执行、得到空。协作包的两种作用域（`team:<团队>` 与 `team:<团队>:app:<应用>`）仍只交给邮箱已确认的成员。独占一个库时更严：邮箱没确认的账号什么都得不到，访客不能执行。
+
+**准入**：除了是成员，还要看账号有没有停用、令牌是不是给本应用的，就把默认放行的 `admin_private.host_admits_caller()` 换成自己的判断。不放行的账号读不到工作台，也不能动成员与邀请；个人分区不受影响。重装保留宿主的版本：
+
+```sql
+CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT NOT EXISTS (SELECT 1 FROM my_app.disabled_accounts d WHERE d.user_id = auth.uid())
+$$;
+```
+
+这个函数要遵守四条：
+
+- 只有答 `true` 才放行，`false`、`NULL` 与抛错都不放行。
+- 不放行就答 `false`，不要抛错：错误不会交给调用者，只写进数据库日志（`admin_private.host_admits_caller failed`）。成员突然什么都读不到时，先查这条日志。
+- 声明为 `STABLE`。读一次投影问它一次，不随行数增加；带总数的读取（`Prefer: count=exact`）与审核收件箱问两次。
+- 要快，并认得任何登录账号，不只是成员：登录但不是成员的人读投影时也会问到它。一个请求把几个投影嵌在一起读时，问它几次由数据库的执行计划定；它很慢的话，别人能从用时猜出有没有某一行。
+
+命令服务以专用角色连库，那里没有 `auth.uid()`，这个函数管不到它：同一个判断要在下面的令牌校验里再做一次。
+
+**合并事务里的检查**：宿主的触发器可以拒绝一次合并，整笔回滚。用 SQLSTATE `ZA001`（`hostRefusalState`），消息原样显示给用户，`DETAIL` 是给程序看的原因，可以不给：
+
+```sql
+RAISE EXCEPTION '模板「%」缺少封面', v_name USING ERRCODE = 'ZA001', DETAIL = 'missing-cover';
+```
+
+### 服务自己不验签
+
+服务不能持有签名密钥、令牌要交给别处验时，给出 `verifier`，签名密钥与签发者的环境变量就都不读。没装示例业务的库另给 `catalog: false`，关掉商品目录的两个接口：
+
+```ts
+import { TokenRejection, collaborationService } from '@rx-admin-template/collaboration/server';
+
+const { server, pool } = collaborationService(process.env, {
+  catalog: false,
+  verifier: {
+    async verify(token) {
+      const session = await askPlatform(token);
+      if (!session) throw new TokenRejection('invalid');
+      if (session.disabled) throw new TokenRejection('forbidden');
+      return { sub: session.userId, email: session.email };
+    }
+  }
+});
+```
+
+`invalid`、`forbidden`、`unavailable` 分别是 401、403、503；抛出别的错误按 500 回应并上报。
+
+### 同一来源下还有别的应用
+
+应用不占站点根（例如用户端在 `/`、管理端在 `/admin/`）时，在挂载任何界面之前登记子路径。协作包交给 `navigate` 的、从 `route` 读的都是不带子路径的路由路径，只有写进链接与读浏览器地址时换算：
+
+```ts
+import { setBasePath } from '@rx-admin-template/collaboration/auth';
+
+setBasePath('/admin/');
+```
+
+自带的离线外壳占用站点根，会顶掉别的应用注册在那里的脚本。`mountCollaboration()` 的 `offlineShell` 给 `false` 时不注册，给 `{ script, scope }` 时注册使用方自己的脚本。
+
+### 换登录方式
+
+默认是邮箱验证码。用邮箱密码或平台统一登录时，建自己的会话并在第一次取会话之前登记，登录页由使用方提供：
+
+```ts
+import { AuthSession, registerAuthSession } from '@rx-admin-template/collaboration/auth';
+
+const session = new AuthSession('/collaboration-api', {
+  createClient: (url, key, options) => sdk.createClient(url, key, options)
+});
+registerAuthSession(session);
+
+await session.initialize();
+await session.signIn(auth => auth.signInWithPassword({ email, password }));
+```
+
+`signIn()` 等 Auth 确认身份之后才返回；登录方式交回的错误原样抛出。
+
+### 账号菜单里的名字与链接
+
+`mountAccount()` 默认只显示邮箱。使用方有自己的显示名或账号页时传入，不传时没有任何变化：
+
+```ts
+mountAccount(host, {
+  // …其余选项
+  displayName: () => profile.name,
+  subscribeDisplayName: listener => profile.onChange(listener),
+  links: () => [{ label: t('我的账号'), url: '/account' }]
+});
+```
+
+有名字时名字在前、邮箱在下，头像与可访问名称也带上它；返回 `null` 或只有空白时只显示邮箱。链接排在「此设备上的数据」之上，地址是不带子路径的路由路径，点它走 `navigate`。两个函数每次重绘都重新读。
+
+菜单在按 Esc、点菜单外面、Tab 或 Shift+Tab 移出时收起；「退出账号」的确认框打开时保持展开，取消之后收起，焦点回到开关。
+
+### 不用邀请
+
+没有邮箱登录的部署用不上邀请链接。在挂载登录页、侧栏与协作界面之前关掉，邀请的入口、页面与文案就都不出现：
+
+```ts
+import { setInvitationsEnabled } from '@rx-admin-template/collaboration/auth';
+
+setInvitationsEnabled(false);
+```
+
+它只管界面，平台的邀请命令仍按成员权限放行。成员由部署方直接加入，账号要已在认证服务里、邮箱已确认：
+
+```bash
+ADMIN_OWNER_DATABASE_URL=… ADMIN_TEAM_ID=… ADMIN_MEMBER_USER_ID=… ADMIN_MEMBER_ROLE=editor pnpm exec rx-admin-collaboration --add-member
+```
+
+`ADMIN_MEMBER_ROLE` 是 `admin`、`merger`、`editor`、`reviewer`、`viewer` 之一。已经是这个角色时什么都不做，是别的角色时拒绝，到成员页改。审计里执行者显示为「部署方」，可选的 `ADMIN_RELEASE_ID` 写明是哪次发布。宿主自己的 SQL 也可以直接调用 `admin_private.add_member(p_team_id, p_user_id, p_permissions, p_run_id)`，权限取 `./auth` 的 `rolePresets[角色]`。宿主自己先插一条停用的成员行、再经 `rx_team_set_permissions()` 授权时，`generation` 留默认的 0：审计据此写「加为成员」，否则写「重新启用」。
 
 ## 状态与事务
 
@@ -193,7 +353,7 @@ NX_NO_CLOUD=true pnpm nx run admin-collaboration:serve-api
 Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、另存、接替、改名、归档、恢复、删除、移交与答复、讨论、订阅与通知）：仓储先按命令加载并锁定它涉及的行，拼成只含这些行的局部工作台状态（`scope.ts`，加载器 `pg-workspace.ts` 读平台的工作台、变更请求、合并预览与审核连同附表，经 `team-rules.ts` 的同一份翻译换成引擎读的形状），让引擎做授权与状态校验并声明所需版本数据（`plan`），按声明预加载（`content.ts`，读平台的版本与主干记录），再把数据交给引擎裁决，最后把局部状态的差异（`state-changes.ts`）写回，全部在同一个事务里；写回只写 Admin 自己的行与附表，平台的行（新分支的引用、另存与接替的版本、接替时改指的变更请求）只经平台的存储接口写。平台命令不经 Admin 引擎：平台的拒绝在客户端经封闭表（`src/team-commands/errors.ts`）换成 Admin 的错误码与文案，接替过的分支的覆盖标注与重新打开的讨论由常设扩展在平台那一步之后算出并写下（`server/team-history.ts`）。内容由变更推导，成本只与所问内容有关：
 
 - 上传：版本链核对（`acceptedChain()`）只按命令里的版本 ID 查一次已存在的版本（指纹相等与归属校验），父内容只按新版本改动到的记录推导：主干头的内容按共同起点之后的合并倒回去，再接上分支自己的版本。
-- 合并：平台按合并预览生成时的合并基做三方合并，只读合并基以来任一侧改动过的记录，检查按清单定向进行；Admin 形状的检查（`checks.ts`）由常设扩展在生成合并预览与合并时补上（`ext:checks`），合并在同一事务里推进主干引用、改主干记录、写变更日志与目录。
+- 合并：平台按合并预览生成时的合并基做三方合并，只读合并基以来任一侧改动过的记录，检查按清单定向进行；Admin 形状的检查（`checks.ts`）由常设扩展在生成合并预览与合并时补上（`ext:checks`，见下文「扩展检查」），合并在同一事务里推进主干引用、改主干记录、写变更日志与目录。
 - 返回的记录表按记录标识排序，冲突按记录与字段标识排序，结果只取决于内容。
 
 ## 团队分支：工作台库与 working-tree
@@ -219,10 +379,10 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 协作包不含任何实体特定的代码：记录的实体与字段白名单、必填、类型、枚举、数值范围、日期、唯一与关联约束都来自工作台的数据模式清单（`SchemaManifest`）。
 
 - **格式**：`{ schemaVersion, entities }`。`schemaVersion` 是从 1 开始的修订号；`entities` 是应用实体经平台 `describeEntityFields()` 得到的字段描述（`EntityFieldsDescriptor`，`dtoVersion` 1）。服务端与客户端都用 `parseSchemaManifest()`（`src/schema.ts`）严格解析：顶层只认这两个键，字段描述交给平台的 `parseEntityFieldsDescriptor()`；另要求实体名唯一、实体名与字段名是安全标识、单值关联的目标在清单里、记录字段只用协作能承载的类型（文本、枚举、UUID、数字、整数、布尔、日期；数组、键值、JSON 等类型的字段会让整份清单被拒绝）、记录字段与单值关联都不加密（加密字段在修改单元里只有密文，服务端查不了必填与唯一，也合并不了；ADMIN-US-246）。
-- **记录字段**：每个实体的普通属性，加上单值关联（1:1、m:1）写在记录里的外键字段（`writeField`，即关联名加 `Id`），按清单顺序；系统字段、计算属性与 1:m / m:n 关联不进记录。
+- **记录字段**：每个实体的普通属性，加上单值关联（1:1、m:1）写在记录里的外键字段（`writeField`，即关联名加 `Id`），按清单顺序；计算属性与 1:m / m:n 关联不进记录。系统字段（创建与修改的时间、创建人、修改人）不算记录字段，不检查、不参与冲突，但浏览器推送的记录都带着它们，原样保存。
 - **声明与启动期校验**（ADMIN-US-246）：三端 `entities/workbench-entities.ts` 的注册清单 `ENTITIES` 就是工作台实体的唯一声明，注册即进工作台，工作台副本、清单与侧栏的实体菜单都从它派生。三端在它的导出处、建任何库之前调用 `validateWorkbenchDeclarations()`（`src/space-features.ts`，同时校验 ADMIN-US-242 的所需权限声明）：注册的实体含上述规则放不下的字段（`src/channel-entities.ts` 引用 `schema.ts` 的 `supportedValueTypes`）、加密字段、指向未注册实体的关联或同名实体时抛 `WorkbenchEntityError`，逐条写明实体、字段与原因，不静默降级为只在本机。
 - **生成、指纹与门禁**：产品的清单在 `rx-admin-template/schema/collaboration-schema.json`，由 `pnpm nx run rx-admin-template:schema-manifest`（产品根 `scripts/schema-manifest.mjs`）按三端注册清单生成，编号是三端内置的 `WORKBENCH_SCHEMA_VERSION`，三端生成的结果必须逐字相同。旁边的指纹表 `collaboration-schema.lock.json` 只追加，每个编号记内容指纹（`entities` 规范化 JSON 的 SHA-256）与「实体 → 记录字段 → 取值类型」（`src/schema-lock.ts`）。相对最高的编号，少了实体（含换命名空间）、已有实体少了或多了字段、改了取值类型，以及内容变了而编号没提高，生成命令都拒绝并写明本轮不支持，不写出清单、不追加指纹；新增实体与只改约束通过。`schema-manifest-check` 门禁与三端一致性用例（`src/app/entities/schema-manifest.spec.ts`）核对同一组规则。
-- **登记**：初始化登记第一个修订号；更高的修订号只由部署登记（ADMIN-US-246，`nx run admin-collaboration:schema-register`，执行者是 `deploy:<发布 ID>`；`schema-dry-run` 先演练），成员的会话发 `schema` 命令一律被拒绝。登记经平台的 `deployTeamSchema()`（`server/schema-deploy.ts`）：平台的工作台存翻译过的清单，`admin_private.schema_meta` 按修订号只追加 Admin 的描述。新的修订号必须让主干当前的全部记录通过检查，否则以 `checks` 拒绝，`details.checks` 是前 100 条违规明细（实体不在清单里报在 `$record` 上），`details.total` 是总数；登记成功后已有的合并预览随之过期。审计详情不收录清单全文。
+- **登记**：初始化登记第一个修订号；更高的修订号只由部署登记（ADMIN-US-246，`nx run admin-collaboration:schema-register`，执行者是 `deploy:<发布 ID>`；`schema-dry-run` 先演练），成员的会话发 `schema` 命令一律被拒绝。登记经平台的 `deployTeamSchema()`（`server/schema-deploy.ts`）：平台的工作台存翻译过的清单，`admin_private.schema_meta` 按修订号只追加 Admin 的描述。能登记的变更是新增实体与只改约束；给已有实体加字段不要绕过清单的门禁去登记：服务端会接受，但已有的本机副本不会补上新列，那些设备上这个实体的记录就改不了、拉取也会失败。新的修订号必须让主干当前的全部记录通过检查，否则以 `checks` 拒绝，`details.checks` 是前 100 条违规明细（实体不在清单里报在 `$record` 上），`details.total` 是总数；登记成功后已有的合并预览随之过期。审计详情不收录清单全文。
 - **读取**：只读投影 `admin_schemas` 按修订号返回登记过的清单；客户端按工作台页里的 `schemaVersion` 读取并按修订号缓存，用于只读面板。团队分支的编辑界面与形成版本不读清单：实体与字段来自应用注册在工作台库里的实体元数据。
 - **检查**（`src/checks.ts`）：每条记录依次查必填 → 唯一 → 关联 → 取值，同一阶段按清单的字段顺序，记录按标识排序。取值交给平台的 `validateFieldValue()`；记录里的日期是 JSON 文本，先按 `YYYY-MM-DD` 开头、能解析、且是真实存在的日子严格解码成 `Date`，其余取值一律判为无效日期。平台规则标识映射到协作词条（中英两份都在 `messages.ts`），平台的中文固定文案不直接显示：
 
@@ -237,12 +397,12 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
   | email / phone / url / urlScheme / uuid | 「邮箱格式无效」「电话号码格式无效」「链接格式无效」「链接协议不受支持」「标识格式无效」                  |
 
 - **定向检查**：主干 T 总是通过检查（合并只接受检查通过的合并预览，登记新清单也要求全部通过），所以只有改动过的记录与受它们牵连的未改动记录可能出错：与改动记录共用唯一键的记录，以及引用了可能消失或换了实体的记录的记录。阶段 C 起这些经平台读出：平台的唯一与引用检查按 `rx_team.records` 的 `fields` 索引查合并结果的视图（声明了类型的唯一值按规范化之后比较，根 US-340），常设扩展的 Admin 检查按同样的键经平台读出共用唯一键的记录、关联指向的记录与引用了不再在的记录的记录，不扫全表。扩展另按标识查新增的记录：Admin 的记录以标识为键，这个标识在主干上已属于另一种实体的记录时，在整条记录（`$record`）上报「记录标识已被主干上另一种实体的记录占用」，排在其余检查之前。推送时按那一刻的主干拦过一次（以 `invalid` 拒绝），两条分支都在第一条合并之前推送的，由后合并的一条的合并预览报出来。
-- **扩展检查**：特殊业务检查由部署入口注入：`collaborationService(process.env, { engine: { checks } })`（`server/main.ts` 里标出了位置），经常设扩展参与平台事务里的检查，`checks` 是 `RecordCheck`（`checks.ts`）——拿到这次合并改动过的记录（相对 T 的前后整行）与当前清单，返回追加的检查；生成合并预览与合并重新核对时都会执行，结果进合并预览，任一条都让这份合并预览不能批准与合并。默认没有。它不参与登记新清单时的全量校验。
+- **扩展检查**：特殊业务检查由部署入口注入：`collaborationService(process.env, { engine: { checks } })`（`server/main.ts` 里标出了位置），经常设扩展参与平台事务里的检查，`checks` 是 `RecordCheck`（`checks.ts`）——拿到这次合并改动过的记录（相对 T 的前后整行）与当前清单，返回追加的检查；生成合并预览与合并重新核对时都会执行，结果进合并预览，任一条都让这份合并预览不能批准与合并。合并只被它们拦下时，命令入口的回应在 `details.extension` 里给出 `{ reason: 'ext:checks', details: { count, checks } }`：`count` 是全部几条，`checks` 逐处写明 `recordId`、`field`、`message`，至多前 20 条，过长的文本截短（说明 200 个字符，标识与字段各 128 个）。协作界面按它写出记录显示名与说明；浏览器端捕获的 `CollaborationError` 里，合并变更请求是 `details.count` 与 `details.checks`，一键合并是 `details.checkCount` 与 `details.checks`（每处另带 `entity`、`title`）。合并预览里存的是生成那一刻的完整清单。默认没有。它不参与登记新清单时的全量校验。
 - **界面**：团队分支的编辑界面由应用渲染（`mountCollaboration` 的 `renderEditor`）：三端用各自的模型驱动组件（rx-model 的 `EntityList` 与表单）渲染工作台库的实体列表，实体与字段的标签来自实体元数据，协作包不认识任何具体实体（ADMIN-US-221 AC#4）。只读面板（主干数据、版本与合并预览的内容）按清单渲染，标签由宿主应用经 `labels` 提供（中文原文，经协作词条表翻译），不提供时实体显示实体名、字段显示清单里声明的显示名。
 
 ## 读取：public 下的只读投影
 
-浏览器不经协作服务读取。迁移 `202611170004_supabase_native.sql` 与 `202612200290_team_storage.sql` 在 public 下建只读投影（视图以所有者身份读私有表，可见条件写在视图里：`admin_private.can_read()` 成员资格，通知与回执另限本人，邀请另限管理者；`security_barrier` 防止调用方的筛选先于这些条件求值），浏览器经 PostgREST 按工作台（`teamId` 与 `appId`）筛选、按写入顺序分页读取（`src/reader.ts`、`src/read-source.ts`）。只授予 authenticated 的 SELECT；anon 无权，任何写入都被拒；不暴露邀请令牌摘要、请求指纹与初始化密钥；版本的内容指纹不在投影里，只随平台的版本下载交出（导入方要复算核对）。跨工作台、被撤权的读取返回空。
+浏览器不经协作服务读取。迁移 `202611170004_supabase_native.sql` 与 `202612200290_team_storage.sql` 在 public 下建只读投影（视图以所有者身份读私有表，可见条件写在视图里：先看这一行是不是调用者的工作台（`admin_private.caller_can_read()`），再核对调用者（`caller_verified()`），每条语句各至多一次；通知与回执另限本人，邀请另限管理者；`security_barrier` 防止调用方的筛选先于这些条件求值），浏览器经 PostgREST 按工作台（`teamId` 与 `appId`）筛选、按写入顺序分页读取（`src/reader.ts`、`src/read-source.ts`）。只授予 authenticated 的 SELECT；anon 无权，任何写入都被拒；不暴露邀请令牌摘要、请求指纹与初始化密钥；版本的内容指纹不在投影里，只随平台的版本下载交出（导入方要复算核对）。跨工作台、被撤权的读取返回空。
 
 | 投影 / 函数                                                                                            | 内容                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -252,7 +412,7 @@ Admin 引擎仍是纯函数，只跑 16 种 Admin 专属命令（分支登记、
 | `admin_candidates` / `admin_reviews` / `admin_threads` / `admin_comments`                              | 变更请求详情：合并预览（摘要与相对目标版本的变更）、审核、讨论与评论                                                                                                                                                                                                                                                                                                                                                    |
 | `admin_notifications` / `admin_receipts`                                                               | 本人的通知；本人的 Admin 专属命令在保留期内的幂等回执（只有操作 ID 与结果；平台命令的回执向平台的命令入口查）                                                                                                                                                                                                                                                                                                           |
 | `admin_commits` / `admin_schemas`                                                                      | 版本元数据（交换记录去掉单元与内容指纹：父、种类、作者、消息、时间，合并版本另带合并预览）；登记过的数据模式清单                                                                                                                                                                                                                                                                                                        |
-| `admin_audit_events`、`admin_audit_page()`                                                             | 审计事件：投影把热表 `admin_audit` 与归档表合在一起（两支各按成员资格判定），审计游标按它查；分页与最近一窗经读取函数 `admin_audit_page()`（两张表各自带上限地按 `seq` 倒序取再合并，每页读的行数只与页大小有关），归档前后结果相同                                                                                                                                                                                     |
+| `admin_audit_events`、`admin_audit_page()`                                                             | 审计事件：投影把热表 `admin_audit` 与归档表合在一起（先合在一起，成员资格在外面这一层判定），审计游标按它查；分页与最近一窗经读取函数 `admin_audit_page()`（两张表各自带上限地按 `seq` 倒序取再合并，每页读的行数只与页大小有关），归档前后结果相同                                                                                                                                                                     |
 | `admin_pr_page()`、`admin_task_page()`、`admin_notice_page()`                                          | 工作台页的三个窗口（ADMIN-US-248 AC#1，迁移 `202612090248_team_page_windows.sql`）：最近的变更请求、某人当前名下的分支、本人的通知；先判定一次成员资格再按 `seq` 倒序带上限地走索引（投影是 security_barrier 视图，排序与上限推不进去），行是紧凑写法（列名同投影，空值与能推出的列不写，`src/rows.ts` 按约定还原）；`admin_pr_page()` 另有可选的作者参数，变更请求页的「我发起的」「全部」两组（ADMIN-US-265）经它分页 |
 | `admin_review_inbox()`                                                                                 | 待我审核（ADMIN-US-265）：调用者在工作台里待审核的变更请求标识；有审批阶段时按审核资格、排除名单与最近一次结论，无需审核时为持有合并权的成员列出待合并的；变更请求页的分组、铃铛的筛选与概览的数量读同一份                                                                                                                                                                                                              |
 | `admin_commit_path_page()`                                                                             | 按页读的版本链（ADMIN-US-254 AC#1）：从给定版本沿第一父往回取到终点或满一页（1～100 个）为止；浏览器读版本链的唯一入口——版本与合并预览的内容、两个版本的对比与团队分支的查看改动都按页读，单次响应只与页大小有关；不限长度的整段读取函数 `admin_commit_path()` 已在迁移 `202612100254_commit_path_retired.sql` 退役                                                                                                     |
@@ -446,6 +606,7 @@ Admin 的命令入口只有 `GET /config`（公开配置）、`GET /health`（�
 | `member-confirm`                     | 改角色与移除的确认框（`dialog`）                     | 内含 `member-confirm-effect`（每条后果一行，带 `data-effect`：`no-edit`、`approvals`、`stage`、`self-manage`、`owned`）、`member-confirm-protection`（调整审批阶段的入口）、`member-confirm-submit` 与 `member-confirm-cancel` |
 | `members-offline`                    | 离线冷启动时的说明                                   | 页面没有成员名单，只写明成员与权限需要联网                                                                                                                                                                                     |
 | `account-role`                       | 账号菜单里的「我的角色」行                           | 带 `data-role`（角色键，授权未知时是 `unknown`），读位置信号里工作台的角色                                                                                                                                                     |
+| `account-link`                       | 账号菜单里使用方自己的链接                           | 只有使用方给了 `links` 才有（ADMIN-US-291）                                                                                                                                                                                    |
 
 ### 主干保护页的标识（ADMIN-US-243）
 

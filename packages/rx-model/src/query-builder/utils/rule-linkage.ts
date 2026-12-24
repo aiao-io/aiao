@@ -33,8 +33,9 @@ export interface QueryDropTarget {
   index: number;
 }
 
-/** 字段对应的起始操作符：关系字段 `exists`，键值字段 `null`，其余 `=`。 */
+/** 字段对应的起始操作符：限定了操作符的取第一个，关系字段 `exists`，键值字段 `null`，其余 `=`。 */
 function startingOperator(field: FieldMetadata | undefined): OperatorName {
+  if (field?.operators?.length) return field.operators[0];
   if (field?.isRelation) return 'exists';
   return field?.type === 'keyValue' ? 'null' : '=';
 }
@@ -42,7 +43,7 @@ function startingOperator(field: FieldMetadata | undefined): OperatorName {
 /**
  * 按字段推导新规则的起始条件，与默认查询构建器新增规则时相同。
  * @param field - 规则使用的字段
- * @returns 关系字段用 `exists`、键值字段用 `null`、其余用 `=`；布尔字段的值从 `false` 起，其余从空串起
+ * @returns 限定了操作符的字段用第一个，关系字段用 `exists`、键值字段用 `null`、其余用 `=`；布尔字段的值从 `false` 起，其余从空串起
  */
 export function defaultQueryRule(field: FieldMetadata): QueryRuleDraft {
   return { field: field.name, operator: startingOperator(field), value: field.type === 'boolean' ? false : '' };

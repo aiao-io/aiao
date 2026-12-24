@@ -8,8 +8,10 @@
  * 邀请加入，以及下方从邀请链接加入的入口。
  * `no-access` 是曾是成员、此设备留有该身份锁定的副本，ADMIN-US-233 补上保留的未推送项数与出路；这一页同样给出落地卡片与粘贴框
  * （ADMIN-US-240：两页都给出从邀请链接加入的路径，被移出的人再收到新邀请时从这里重新加入）。每种原因都给出下一步；
+ * 不用邀请的部署（`setInvitationsEnabled(false)`）没有落地卡片与粘贴框，说明改为请管理员把账号加为成员。
  * 后续故事在同一组件上追加原因（ADMIN-US-242、ADMIN-US-250、ADMIN-US-234）。
  */
+import { invitationsEnabled } from '../invitations-switch.js';
 import { deviceDataOpener } from './device-data-entry.js';
 import { button, element, emptyState } from './elements.js';
 import type { IconName } from './icons.js';
@@ -96,6 +98,10 @@ const content: Record<SpaceUnavailableReason, { icon: IconName; title: string; t
   }
 };
 
+/** 不用邀请的部署里「还不是成员」页的说明：没有从邀请链接加入的入口，只能请管理员加。 */
+const notMemberWithoutInvitations =
+  '这里是成员共享的工作台，此账号还不在成员名单里：请联系工作台的管理员把它加为成员。登录不会自动成为管理员。';
+
 /**
  * 挂载不可进入的说明页。
  *
@@ -107,7 +113,8 @@ export function mountSpaceUnavailable(host: HTMLElement, options: SpaceUnavailab
   const { reason, actions } = options;
   const online = options.online ?? (() => navigator.onLine);
   const events = options.events ?? window;
-  const { icon, title, text } = content[reason];
+  const { icon, title } = content[reason];
+  const text = reason === 'not-member' && !invitationsEnabled() ? notMemberWithoutInvitations : content[reason].text;
   const step = next();
   // 「还不是成员」页的说明带 `onboarding-not-member`（ADMIN-US-240）：不写工作台名、不显示任何工作台数据（C12「一个工作台」）
   const page = emptyState(
@@ -190,7 +197,14 @@ function leftNotice(left: SpaceLeft): HTMLElement {
   if (left.unpushed)
     node.append(element('p', tx('此设备保留并锁定了 {v0} 项未推送的修改。', { v0: left.unpushed }), '', true));
   if (left.inputLost) node.append(element('p', '当时表单里未保存的输入没有保留。'));
-  node.append(element('p', '重新被邀请加入后，这些修改解锁、可以继续：从邀请链接加入即可。'));
+  node.append(
+    element(
+      'p',
+      invitationsEnabled() ?
+        '重新被邀请加入后，这些修改解锁、可以继续：从邀请链接加入即可。'
+      : '重新成为成员后，这些修改解锁、可以继续：请联系工作台的管理员。'
+    )
+  );
   // 另一条出路：不再需要时到「此设备上的数据」移除这份副本（ADMIN-US-233 AC#4）
   const open = deviceDataOpener();
   if (open) {

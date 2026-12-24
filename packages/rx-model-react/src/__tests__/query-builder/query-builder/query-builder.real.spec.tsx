@@ -51,6 +51,36 @@ describe('QueryBuilder（真实组件）', () => {
     fireEvent.click(host.container.querySelector('[aria-label="添加第一个条件"]') as HTMLElement);
   }
 
+  it('平铺条件：没有且 / 或切换、分组、收起与拖动，重复的条件不通过（US-551）', () => {
+    const validations: ValidationResult[] = [];
+    const query = {
+      combinator: 'and' as const,
+      rules: [
+        { field: 'title', operator: '=', value: 'a' },
+        { field: 'title', operator: '=', value: 'b' }
+      ]
+    } as AiaoRxQueryOutput<object>;
+    const element = (flat: boolean) => (
+      <QueryBuilder<object>
+        fields={FIELDS}
+        flat={flat}
+        initialQuery={query}
+        onValidationChange={result => validations.push(result)}
+      />
+    );
+    const { container, rerender } = render(element(false));
+    const buttons = () =>
+      [...container.querySelectorAll('[data-rx-group-toolbar] button')].map(item => item.textContent?.trim());
+    expect(buttons()).toEqual(['AND', 'OR', '', '+ 条件', '+ 分组']);
+    expect(container.querySelectorAll('[draggable="true"]')).toHaveLength(2);
+    expect(validations.at(-1)?.valid).toBe(true);
+
+    rerender(element(true));
+    expect(buttons()).toEqual(['+ 条件']);
+    expect(container.querySelectorAll('[draggable="true"]')).toHaveLength(0);
+    expect(validations.at(-1)?.errors).toEqual([expect.objectContaining({ rule: 'duplicate', field: 'title' })]);
+  });
+
   let host: ReturnType<typeof renderBuilder>;
 
   beforeEach(() => {

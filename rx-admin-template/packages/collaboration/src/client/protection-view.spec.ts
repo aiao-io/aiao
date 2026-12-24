@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setInvitationsEnabled } from '../invitations-switch.js';
 import { collaborationEnglish } from '../messages.js';
 import { CollaborationError, type Member, type Notice, type Stage, type WorkspaceSummary } from '../model.js';
 import { stagesFor } from '../protection.js';
@@ -395,6 +396,19 @@ describe('配置的校验与提示（ADMIN-US-243 AC#5、AC#11）', () => {
     expect(byTestId(setup().view, 'protection-reviewer-hint')).toEqual([]);
     choose(alone.view, 'none');
     expect(byTestId(alone.view, 'protection-reviewer-hint')).toEqual([]);
+  });
+});
+
+describe('不用邀请的部署', () => {
+  it('合格审核者不足时的出路里没有「邀请成员」，其余照旧', () => {
+    setInvitationsEnabled(false);
+    try {
+      const { view } = setup({ members: [person('alice', rolePresets.admin)] });
+      const [hint] = byTestId(option(view, 'review'), 'protection-reviewer-hint');
+      expect(byTestId(hint, 'protection-outlet').map(item => item.dataset['outlet'])).toEqual(['members', 'none']);
+    } finally {
+      setInvitationsEnabled(true);
+    }
   });
 });
 

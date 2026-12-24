@@ -11,6 +11,7 @@
  */
 
 import {
+  featureTurnedOff,
   spaceFeatureState,
   spaceGate,
   type SpaceAccessDeclarations,
@@ -19,6 +20,7 @@ import {
   type SpaceGateAccess,
   type SpaceGrants
 } from '../space-features.js';
+import { trimTrailingSlashes } from './base-path.js';
 
 /** 一个工作区（工作台）的稳定键。 */
 export interface SpaceKey {
@@ -342,19 +344,6 @@ export function movedHistoryPath(search: string): string {
 }
 
 /**
- * 去掉地址路径末尾的全部斜杠。不用 `replace(/\/+$/, '')`：地址来自浏览器，长串斜杠上这条正则按平方回溯（三万个斜杠要一秒多），
- * CodeQL 把它报成高危的 `js/polynomial-redos`；循环是线性的。
- *
- * @param path - 地址的路径（不带查询与片段）
- * @returns 去掉末尾斜杠后的路径；全是斜杠时为空串
- */
-export function trimTrailingSlashes(path: string): string {
-  let end = path.length;
-  while (end > 0 && path[end - 1] === '/') end -= 1;
-  return path.slice(0, end);
-}
-
-/**
  * 工作台地址在外壳页签栏里的页签键（三端交给外壳的 `tabKey` 选项，同一个函数）：去掉查询串、哈希与末尾斜杠的路径，每个路径一个页签；
  * 路由清单里写了 `tab` 的段并进它指的那一段——「我的修改」页的历史页签 `/my-changes/history` 与修改页签 `/my-changes` 是同一个页签，
  * 页签记着最近访问的那个地址，点页签回到那里。
@@ -375,7 +364,7 @@ export interface SpaceRouteLocation {
 }
 
 /**
- * 三端共用的地址解析：工作台里的段不在清单里、或页面尚未交付时给出改去的地址（第一段），三端路由按它替换当前地址。
+ * 三端共用的地址解析：工作台里的段不在清单里、页面尚未交付或这个部署没有启用时给出改去的地址（第一段），三端路由按它替换当前地址。
  * 登记进工作台的自定义页面（ADMIN-US-242 AC#6）占站点根下的 `/<段名>`，位置是 `page`。
  *
  * @param pathname - 站内地址（工作台地址；站点根按第一段）
@@ -397,7 +386,7 @@ export function spaceRouteOf(
   if (path === 'history')
     return { location: { section: 'history', changeId: null }, redirect: movedHistoryPath(search) };
   const route = routeOf(path);
-  if (!route?.page) return { location: first, redirect: workbenchPath() };
+  if (!route?.page || featureTurnedOff(route.feature)) return { location: first, redirect: workbenchPath() };
   const id = path.split('/')[1];
   const changeId = route.section === 'pulls' ? (id ?? null) : null;
   return { location: { section: route.section, changeId }, redirect: null };

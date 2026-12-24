@@ -14,7 +14,7 @@
  * 所以 `cancel` 与 `close` 都要听——只听 `close` 会让弹窗关了而内核还以为开着（再点推送没反应）；先关掉对话框再取回焦点，模态开着时页面其余部分是
  * 惰性的，焦点放不过去。
  */
-import { button, element, modal } from './elements.js';
+import { element, modal } from './elements.js';
 import { mountMyChanges, type MyChangesOptions } from './my-changes.js';
 import type { SyncPushRequest } from './sync-workbench.js';
 import { tx } from './translate.js';
@@ -53,15 +53,6 @@ export function openPushDialog(options: PushDialogOptions): Promise<SyncPushRequ
   let finish: (request: SyncPushRequest | null) => void;
   const header = box.firstElementChild as HTMLElement;
   header.classList.add('shrink-0', 'items-center');
-  const closeButton = button('关闭', () => finish(null), false, {
-    tone: 'ghost',
-    size: 'sm',
-    icon: 'x',
-    iconOnly: true
-  });
-  closeButton.dataset['testid'] = 'push-dialog-close';
-  closeButton.classList.add('ms-auto');
-  header.append(closeButton);
   const body = element(
     'div',
     '',
@@ -88,7 +79,7 @@ export function openPushDialog(options: PushDialogOptions): Promise<SyncPushRequ
       resolve(request);
     };
   });
-  // 关闭的各种途径：右上角与推送按钮直接调 finish；Esc 只有 cancel；协作界面卸载时的 closeModals() 只有 close
+  // 关闭的各种途径：推送按钮直接调 finish；Esc 只有 cancel；标题栏的「关闭」与协作界面卸载时的 closeModals() 只有 close
   dialog.addEventListener('cancel', () => finish(null));
   dialog.addEventListener('close', () => finish(null));
   dialog.showModal();

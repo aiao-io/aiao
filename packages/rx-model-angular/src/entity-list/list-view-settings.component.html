@@ -53,104 +53,106 @@
       </button>
     </div>
   </div>
-  <div uiPopover>
-    <button class="btn btn-ghost btn-sm" [class.btn-active]="value().sorts.length > 0" type="button" uiPopoverTrigger>
-      {{ t('text.5a02694e20', { p0: value().sorts.length ? ` ${value().sorts.length}` : '' }) }}
-    </button>
-    <div
-      *uiPopoverContent="{ sideOffset: 4 }"
-      [attr.aria-label]="t('text.71b3e13c24')"
-      [class]="panel"
-      data-list-view-popover
-    >
-      <p class="mb-2 text-xs opacity-60">{{ t('text.4562165f63') }}</p>
-      @for (sort of value().sorts; track sort.field; let index = $index) {
-        <div class="mb-2 flex items-center gap-1">
-          <span class="min-w-0 flex-1 truncate text-sm">{{ index + 1 }}. {{ titleOf(sort.field) }}</span>
-          <div class="w-20 shrink-0">
-            <rx-form-select
-              [label]="t('text.826e3ac40e', { p0: titleOf(sort.field) })"
-              [options]="directions()"
-              [placeholder]="t('text.ca715c0d8d')"
-              [value]="sort.sort"
-              (valueChange)="sortDirection(sort.field, $event)"
-              triggerClass="select select-xs w-full min-w-0 text-start"
-            />
-          </div>
-          <button
-            class="btn btn-ghost btn-xs"
-            [attr.aria-label]="t('text.64105f43ad', { p0: titleOf(sort.field) })"
-            [disabled]="index === 0"
-            (action)="moveSort(index, -1)"
-            type="button"
-            uiButton
-          >
-            ↑
-          </button>
-          <button
-            class="btn btn-ghost btn-xs"
-            [attr.aria-label]="t('text.30fdff6ce3', { p0: titleOf(sort.field) })"
-            [disabled]="index === value().sorts.length - 1"
-            (action)="moveSort(index, 1)"
-            type="button"
-            uiButton
-          >
-            ↓
-          </button>
-          <button
-            class="btn btn-ghost btn-xs"
-            [attr.aria-label]="t('text.400dd902e6', { p0: titleOf(sort.field) })"
-            (action)="removeSort(sort.field)"
-            type="button"
-            uiButton
-          >
-            ×
-          </button>
-        </div>
-      }
-      <rx-form-select
-        [disabled]="!available().length"
-        [label]="t('text.e14e86ebc3')"
-        [options]="available()"
-        [placeholder]="t('text.e14e86ebc3')"
-        (valueChange)="addSort($event)"
-        triggerClass="select select-sm w-full min-w-0 text-start"
-        value=""
-      />
-      <button
-        class="btn btn-ghost btn-sm mt-2"
-        [disabled]="!value().sorts.length"
-        (action)="change({ sorts: [] })"
-        type="button"
-        uiButton
-      >
-        {{ t('text.cdf8bcd4bf') }}
+  @if (fieldOptions().length > 0) {
+    <div uiPopover>
+      <button class="btn btn-ghost btn-sm" [class.btn-active]="value().sorts.length > 0" type="button" uiPopoverTrigger>
+        {{ t('text.5a02694e20', { p0: value().sorts.length ? ` ${value().sorts.length}` : '' }) }}
       </button>
-    </div>
-  </div>
-  <div uiPopover>
-    <button class="btn btn-ghost btn-sm" [class.btn-active]="value().groupBy !== null" type="button" uiPopoverTrigger>
-      {{ t('text.51cbff10d1', { p0: value().groupBy ? ' 1' : '' }) }}
-    </button>
-    <div
-      *uiPopoverContent="{ sideOffset: 4 }"
-      [attr.aria-label]="t('text.0dbd9be387')"
-      [class]="panel"
-      data-list-view-popover
-    >
-      <div class="mb-2 text-sm">
-        {{ t('text.d9c96ad4bd') }}
+      <div
+        *uiPopoverContent="{ sideOffset: 4 }"
+        [attr.aria-label]="t('text.71b3e13c24')"
+        [class]="panel"
+        data-list-view-popover
+      >
+        <p class="mb-2 text-xs opacity-60">{{ t('text.4562165f63') }}</p>
+        @for (sort of value().sorts; track sort.field; let index = $index) {
+          <div class="mb-2 flex items-center gap-1">
+            <span class="min-w-0 flex-1 truncate text-sm">{{ index + 1 }}. {{ titleOf(sort.field) }}</span>
+            <div class="w-20 shrink-0">
+              <rx-form-select
+                [label]="t('text.826e3ac40e', { p0: titleOf(sort.field) })"
+                [options]="directions()"
+                [placeholder]="t('text.ca715c0d8d')"
+                [value]="sort.sort"
+                (valueChange)="sortDirection(sort.field, $event)"
+                triggerClass="select select-xs w-full min-w-0 text-start"
+              />
+            </div>
+            <button
+              class="btn btn-ghost btn-xs"
+              [attr.aria-label]="t('text.64105f43ad', { p0: titleOf(sort.field) })"
+              [disabled]="index === 0"
+              (action)="moveSort(index, -1)"
+              type="button"
+              uiButton
+            >
+              ↑
+            </button>
+            <button
+              class="btn btn-ghost btn-xs"
+              [attr.aria-label]="t('text.30fdff6ce3', { p0: titleOf(sort.field) })"
+              [disabled]="index === value().sorts.length - 1"
+              (action)="moveSort(index, 1)"
+              type="button"
+              uiButton
+            >
+              ↓
+            </button>
+            <button
+              class="btn btn-ghost btn-xs"
+              [attr.aria-label]="t('text.400dd902e6', { p0: titleOf(sort.field) })"
+              (action)="removeSort(sort.field)"
+              type="button"
+              uiButton
+            >
+              ×
+            </button>
+          </div>
+        }
         <rx-form-select
-          [allowEmpty]="true"
-          [label]="t('text.d9c96ad4bd')"
-          [options]="fieldOptions()"
-          [placeholder]="t('text.fcd40ee3f0')"
-          [value]="value().groupBy ?? ''"
-          (valueChange)="group($event)"
-          triggerClass="select select-sm mt-2 w-full min-w-0 text-start"
+          [disabled]="!available().length"
+          [label]="t('text.e14e86ebc3')"
+          [options]="available()"
+          [placeholder]="t('text.e14e86ebc3')"
+          (valueChange)="addSort($event)"
+          triggerClass="select select-sm w-full min-w-0 text-start"
+          value=""
         />
+        <button
+          class="btn btn-ghost btn-sm mt-2"
+          [disabled]="!value().sorts.length"
+          (action)="change({ sorts: [] })"
+          type="button"
+          uiButton
+        >
+          {{ t('text.cdf8bcd4bf') }}
+        </button>
       </div>
-      <p class="text-xs opacity-60">{{ t('text.02e429a961') }}</p>
     </div>
-  </div>
+    <div uiPopover>
+      <button class="btn btn-ghost btn-sm" [class.btn-active]="value().groupBy !== null" type="button" uiPopoverTrigger>
+        {{ t('text.51cbff10d1', { p0: value().groupBy ? ' 1' : '' }) }}
+      </button>
+      <div
+        *uiPopoverContent="{ sideOffset: 4 }"
+        [attr.aria-label]="t('text.0dbd9be387')"
+        [class]="panel"
+        data-list-view-popover
+      >
+        <div class="mb-2 text-sm">
+          {{ t('text.d9c96ad4bd') }}
+          <rx-form-select
+            [allowEmpty]="true"
+            [label]="t('text.d9c96ad4bd')"
+            [options]="fieldOptions()"
+            [placeholder]="t('text.fcd40ee3f0')"
+            [value]="value().groupBy ?? ''"
+            (valueChange)="group($event)"
+            triggerClass="select select-sm mt-2 w-full min-w-0 text-start"
+          />
+        </div>
+        <p class="text-xs opacity-60">{{ t('text.02e429a961') }}</p>
+      </div>
+    </div>
+  }
 </div>

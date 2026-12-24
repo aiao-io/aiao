@@ -42,7 +42,7 @@ export function recordName(
 }
 
 /**
- * 字段取值的写法：布尔值是 / 否，只显示日期的字段取日期部分，对象按 JSON，其余原样；空值交回 `empty`。
+ * 字段取值的写法：布尔值是 / 否，枚举取选项文字，只显示日期的字段取日期部分，对象按 JSON，其余原样；空值交回 `empty`。
  *
  * @param schema - 数据模式清单
  * @param entity - 实体

@@ -162,12 +162,12 @@ export interface MergeBranchRequest {
 }
 
 /**
- * 被拒的一键合并里的一处冲突或检查：服务端 `details` 里的一项（由 `team-commands/errors.ts` 从平台的回答换成），记录标识与字段加上
- * 服务端读到的实体与记录显示名；检查另带说明。
+ * 被拒的合并里的一处冲突或检查：一键合并取服务端 `details` 里的一项（由 `team-commands/errors.ts` 从平台的回答换成），记录标识与字段
+ * 加上服务端读到的实体与记录显示名；变更请求页上的合并由页面按读到的记录补上这两样。检查另带说明。
  */
-interface MergeIssue {
+export interface MergeIssue {
   readonly recordId: string;
-  /** 字段；整条记录的冲突为 null */
+  /** 字段；整条记录的冲突为 null，整条记录的检查为 `$record` */
   readonly field: string | null;
   /** 检查的说明；冲突没有 */
   readonly message?: string;
@@ -276,20 +276,42 @@ function refused(controller: CollaborationController, text: string): SubmitOutco
  * @returns 已翻译的提示
  */
 function issuesText(error: CollaborationError, schema: SchemaManifest | undefined): string {
-  const conflict = error.code === 'conflict';
-  const issues = error.details[conflict ? 'conflicts' : 'checks'] as readonly MergeIssue[];
-  const count = Number(error.details[conflict ? 'conflictCount' : 'checkCount']);
+  const { details } = error;
+  if (error.code === 'checks')
+    return failedChecksText(Number(details['checkCount']), details['checks'] as readonly MergeIssue[], schema);
+  const count = Number(details['conflictCount']);
+  return tx('合并到主干没有完成：与主干有 {v0} 处同字段冲突（{v1}）。先更新分支，再合并到主干', {
+    v0: count,
+    v1: placesText(count, details['conflicts'] as readonly MergeIssue[], schema)
+  });
+}
+
+/**
+ * 合并被检查拦下时的提示（已翻译）：几项不通过，前几处在哪、为什么。一键合并与变更请求页上的合并共用。
+ *
+ * @param count - 全部几项
+ * @param checks - 逐处写明的几项，可以少于 `count`
+ * @param schema - 数据模式清单；没有时字段写字段名
+ * @returns 已翻译的提示
+ */
+export function failedChecksText(
+  count: number,
+  checks: readonly MergeIssue[],
+  schema: SchemaManifest | undefined
+): string {
+  return tx('合并到主干没有完成：合并之后有 {v0} 项检查不通过（{v1}）。修改后再推送，或先更新分支', {
+    v0: count,
+    v1: placesText(count, checks, schema)
+  });
+}
+
+/** 前 {@link shownIssues} 处的位置，还有别的时以「等」结尾（已翻译）。 */
+function placesText(count: number, issues: readonly MergeIssue[], schema: SchemaManifest | undefined): string {
   const places = issues
     .slice(0, shownIssues)
     .map(issue => issuePlace(issue, schema))
     .join('、');
-  const where = count > shownIssues ? tx('{v0} 等', { v0: places }) : places;
-  return conflict ?
-      tx('合并到主干没有完成：与主干有 {v0} 处同字段冲突（{v1}）。先更新分支，再合并到主干', { v0: count, v1: where })
-    : tx('合并到主干没有完成：合并之后有 {v0} 项检查不通过（{v1}）。修改后再推送，或先更新分支', {
-        v0: count,
-        v1: where
-      });
+  return count > shownIssues ? tx('{v0} 等', { v0: places }) : places;
 }
 
 /**
@@ -350,7 +372,7 @@ function blockedText(error: CollaborationError, taskId: string): string {
  */
 function issuePlace(issue: MergeIssue, schema: SchemaManifest | undefined): string {
   const field =
-    issue.field === null ? tx('整条记录')
+    issue.field === null || issue.field === '$record' ? tx('整条记录')
     : schema && issue.entity ? tx(fieldText(schema, issue.entity, issue.field))
     : issue.field;
   const place = [issue.title ?? issue.recordId, field].join(' · ');

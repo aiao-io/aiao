@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setInvitationsEnabled } from '../invitations-switch.js';
 import { CollaborationError, type Member, type Permission, type WorkspaceSummary } from '../model.js';
 import { rolePresets } from '../roles.js';
 import { pageId, type AccountChannel, type AccountMessage } from './account-channel.js';
@@ -252,6 +253,23 @@ describe('退出确认框（ADMIN-US-272 AC#1、AC#5、AC#6、AC#8）', () => {
     find('leave-invite')!.click();
     expect(act.invite).toHaveBeenCalledOnce();
     expect(dialog()).toBeNull();
+  });
+
+  it('不用邀请的部署：确认框与只剩本人时的说明都不提邀请，也没有前往邀请页的按钮', () => {
+    setInvitationsEnabled(false);
+    try {
+      openLeaveConfirm(input, actions());
+      expect(dialog()!.textContent).toContain('重新加入需要管理员把你加为成员');
+      expect(dialog()!.textContent).not.toContain('邀请');
+      openLeaveConfirm({ ...input, members: [admin], userId: 'admin' }, actions());
+      expect(find('leave-no-successor')!.textContent).toBe(
+        '工作台里只剩你一名成员，没有可接任的成员，不能退出：先加入另一名成员并让他接任管理员。'
+      );
+      expect(find('leave-invite')).toBeNull();
+      expect(find('leave-confirm-cancel')).not.toBeNull();
+    } finally {
+      setInvitationsEnabled(true);
+    }
   });
 });
 

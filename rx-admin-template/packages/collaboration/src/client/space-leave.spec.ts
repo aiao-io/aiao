@@ -1,6 +1,14 @@
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canLeaveSpace, focusOpenForm, markUnsavedInput, registerSpaceLeaveGuard } from './space-leave.js';
+import { setBasePath } from './base-path.js';
+import {
+  canLeaveSpace,
+  focusOpenForm,
+  markUnsavedInput,
+  registerSpaceLeaveGuard,
+  reportSpaceUnsaved,
+  spaceUnsavedPath
+} from './space-leave.js';
 
 describe('离开空间的拦截（ADMIN-US-237 AC#8）', () => {
   it('没有登记时放行；登记后按判定函数，判定函数只收到路径；撤销后放行，旧的撤销不影响新登记的', () => {
@@ -14,6 +22,21 @@ describe('离开空间的拦截（ADMIN-US-237 AC#8）', () => {
     expect(canLeaveSpace('/dashboard')).toBe(true);
     next();
     expect(canLeaveSpace('/dashboard')).toBe(true);
+  });
+});
+
+describe('记下未保存输入所在的页面', () => {
+  afterEach(() => {
+    setBasePath('/');
+    vi.unstubAllGlobals();
+  });
+  it('应用在子路径下时记的是路由路径，与导航守卫拿到的同一口径', () => {
+    setBasePath('/admin/');
+    vi.stubGlobal('location', { pathname: '/admin/entities/assets/Asset' });
+    reportSpaceUnsaved(true);
+    expect(spaceUnsavedPath()).toBe('/entities/assets/Asset');
+    reportSpaceUnsaved(false);
+    expect(spaceUnsavedPath()).toBeNull();
   });
 });
 

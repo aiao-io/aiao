@@ -53,6 +53,29 @@ describe('QueryBuilderComponent（真实组件）', () => {
     expect(text).toContain('添加第一个条件');
   });
 
+  it('平铺条件：没有且 / 或切换、分组、收起与拖动，重复的条件不通过（US-551）', () => {
+    const { fixture, component } = render({
+      initialQuery: {
+        combinator: 'and',
+        rules: [
+          { field: 'title', operator: '=', value: 'a' },
+          { field: 'title', operator: '=', value: 'b' }
+        ] as never
+      }
+    });
+    const root = fixture.nativeElement as HTMLElement;
+    const buttons = () => [...root.querySelectorAll('[data-rx-group-toolbar] button')].map(b => b.textContent?.trim());
+    expect(buttons()).toEqual(['AND', 'OR', '', '+ 条件', '+ 分组']);
+    expect(root.querySelectorAll('[draggable="true"]')).toHaveLength(2);
+    expect(component.validationErrors()).toEqual([]);
+
+    fixture.componentRef.setInput('flat', true);
+    fixture.detectChanges();
+    expect(buttons()).toEqual(['+ 条件']);
+    expect(root.querySelectorAll('[draggable="true"]')).toHaveLength(0);
+    expect(component.validationErrors()).toEqual([expect.objectContaining({ rule: 'duplicate', field: 'title' })]);
+  });
+
   it('fields 优先于 schema', () => {
     const fixture = TestBed.createComponent<QueryBuilderComponent<object>>(QueryBuilderComponent);
     fixture.componentRef.setInput('fields', FIELDS);

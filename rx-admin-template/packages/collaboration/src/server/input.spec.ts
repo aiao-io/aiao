@@ -307,7 +307,7 @@ describe('审计事件的全集清单（ADMIN-US-259 步骤一）', () => {
     expect(unauditedCommands).toEqual(['subscribe', 'read_notice']);
     expect(Object.isFrozen(unauditedCommands)).toBe(true);
     expect(unauditedCommands.every(type => (commandTypes as readonly string[]).includes(type))).toBe(true);
-    expect(systemAuditActions).toEqual(['bootstrap', 'set_quota']);
+    expect(systemAuditActions).toEqual(['bootstrap', 'set_quota', 'add_member']);
     expect(Object.isFrozen(systemAuditActions)).toBe(true);
     expect(systemAuditActions.some(action => (commandTypes as readonly string[]).includes(action))).toBe(false);
   });

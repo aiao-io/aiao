@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { loginUrl, redirectTarget } from './auth.js';
+import { loginUrl, redirectTarget, rolePresets } from './auth.js';
+import { rolePresets as source } from './roles.js';
 
 /** 浏览器按 WHATWG URL 解析回跳地址：放行的地址解析后必须还在本站。 */
 const resolved = (target: string) => new URL(target, 'https://app.test/login?redirect=x');
@@ -60,5 +61,11 @@ describe('登录页地址（loginUrl，ADMIN-US-245）', () => {
     expect(url).toBe(`/login?redirect=%2Fspace%3Fx%3D1${join}`);
     expect(url.split('#')[0]).not.toMatch(/join|secret/);
     expect(loginUrl('/a#b#c')).toBe('/login?redirect=%2Fa#b#c');
+  });
+});
+
+describe('轻量入口的角色预设（ADMIN-US-291 AC#19）', () => {
+  it('与协作包里用的是同一份：使用方按角色加成员时不必加载根入口', () => {
+    expect(rolePresets).toBe(source);
   });
 });

@@ -3805,7 +3805,24 @@ describe('合并到主干（ADMIN-US-262 步骤四）', () => {
       '合并到主干没有完成：合并之后有 1 项检查不通过（电脑 · name：名称不能重复）。修改后再推送，或先更新分支',
       'error'
     );
-    expect(confirmSubmit).toHaveBeenCalledTimes(2);
+    // 使用方注入的检查（ADMIN-US-291）：条数是全部的；读不到的记录只有标识，整条记录的检查不写内部的写法
+    controller.run.mockRejectedValueOnce(
+      new CollaborationError('checks', '合并之后有检查不通过：修改后再推送，或先更新分支', {
+        checkCount: 30,
+        checks: [
+          { recordId: 't', field: '$record', message: '缺少封面', entity: 'AssetCategory', title: '电脑' },
+          { recordId: 'gone', field: '$record', message: '缺少封面', entity: null, title: null },
+          { recordId: 'gone', field: 'cover', message: '缺少封面', entity: null, title: null },
+          { recordId: 'u', field: 'cover', message: '缺少封面', entity: null, title: null }
+        ]
+      })
+    );
+    expect(await workbench.submit()).toEqual({ kind: 'stopped' });
+    expect(controller.notify).toHaveBeenLastCalledWith(
+      '合并到主干没有完成：合并之后有 30 项检查不通过（电脑 · 整条记录：缺少封面、gone · 整条记录：缺少封面、gone · cover：缺少封面 等）。修改后再推送，或先更新分支',
+      'error'
+    );
+    expect(confirmSubmit).toHaveBeenCalledTimes(3);
     expect(controller.refresh).not.toHaveBeenCalled();
     expect(controller.failure).not.toHaveBeenCalled();
     expect(workbench.state.mainAction).toEqual({ action: 'merge-to-main', prId: null, disabledReason: null });

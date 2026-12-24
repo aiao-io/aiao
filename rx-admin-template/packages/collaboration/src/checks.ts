@@ -25,7 +25,7 @@ export interface ChangedRecord {
 /**
  * 特殊业务检查的扩展点：部署入口注入（默认没有），在清单规则之后对合并结果追加检查。
  * 只拿到这次合并改动过的记录（按记录标识排序）与当前清单，必须是纯函数，结果只取决于输入；
- * 返回的检查追加在清单规则的检查之后，任何一条都会让候选不能批准与合并。`message` 会经词条表翻译后显示，
+ * 返回的检查追加在清单规则的检查之后，任何一条都会让候选不能批准与合并；合并只被它们拦下时，拒绝里逐处写明前面的几条（D-59）。`message` 会经词条表翻译后显示，
  * 应使用 `messages.ts` 里登记过的中文词条，否则界面直接显示原文。
  */
 export type RecordCheck = (input: { schema: SchemaManifest; changed: readonly ChangedRecord[] }) => Check[];

@@ -121,6 +121,8 @@ describe('工作台的搜索页 /search（ADMIN-US-247）', () => {
     const page = mount();
     expect(page.host.querySelector('[data-testid="search-page"]')).not.toBeNull();
     expect(page.host.querySelector('[data-testid="search-scope"]')?.textContent).toContain('当前分支');
+    // 一级标题由外壳给出（ADMIN-US-291 AC#24）
+    expect([page.host.querySelectorAll('h1').length, page.host.querySelectorAll('h2').length]).toEqual([0, 1]);
     page.type('办公');
     const handle = page.engine.last();
     expect(handle.queries).toEqual(['办公']);

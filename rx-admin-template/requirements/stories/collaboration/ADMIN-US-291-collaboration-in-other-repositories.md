@@ -1,0 +1,104 @@
+---
+id: ADMIN-US-291
+title: 协作包以文件装进别的仓库，与已有业务共用一个数据库
+status: Done
+priority: High
+epic: ADMIN-EPIC-004
+created: 2026-12-23
+updated: 2026-12-24
+tags: [admin, collaboration, packaging, install]
+dependsOn: [ADMIN-US-290]
+capabilities: []
+---
+
+# 用户故事：协作包以文件装进别的仓库，与已有业务共用一个数据库
+
+## 作为/我想要/以便
+
+**作为** 已有自己的用户端、登录方式与数据库的产品的开发者
+**我想要** 把协作包装进自己的仓库，管理端挂在子路径下，协作数据与业务数据放在同一个库里
+**以便** 后台直接用模板的工作台、分支与审核，不复制也不改写协作包的源码。
+
+## 范围边界
+
+### In Scope
+
+- 不发布 npm，以 `file:` 安装的 tgz 交付：编译产物、类型声明、安装数据库用的 SQL 与基线
+- 应用在子路径下；登录方式、令牌校验可换；离线外壳可关或换成宿主的脚本；不用邀请的部署；账号菜单里的显示名与链接；使用方验收发现的无障碍与显示问题
+- 装进已有业务的库：宿主模式的安装与核对、准入函数、合并事务里宿主检查的报错、把已有账号直接加为成员
+- 首个使用方是 aiao-media 的管理端
+
+### Out of Scope
+
+- 发布到 npm（协作包保持 `private: true`）
+- 使用方自己的模型、发布触发器与数据迁移
+- 给已登记的实体加字段：服务端登记得了，已有的本机副本不会补上新列，清单门禁照旧拦下（[ADMIN-US-246](ADMIN-US-246-entity-space-declaration-schema-rollout.md) 的范围边界）。aiao-media 上线后会用到，另立故事
+- 中英文词条拆成两个模块、订单页拆出主入口：有使用方需要时另立故事
+
+## 验收标准
+
+| #   | 前置条件                                                         | 操作                                                                                 | 预期结果                                                                                                                    | 状态 |
+| --- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1   | 仓库外的空项目，npm 上的 `@aiao/*`                               | 以 `file:` 安装 tgz，导入各入口并打包                                                | 安装没有 peer 冲突，Node 能导入服务端入口，协作包与 `@aiao/*` 的声明没有类型错误                                            | ✅   |
+| 2   | 内容不变或有变                                                   | 重新打包                                                                             | 内容不变文件名不变，有变时是新版本，旧文件保留；缺文件或混进测试时打包失败                                                  | ✅   |
+| 3   | 应用在 `/admin/`，站点根是别的应用                               | 打开链接、刷新、复制链接、注册离线外壳                                               | 地址都带子路径；离线外壳可以不注册，也可以注册使用方自己的脚本                                                              | ✅   |
+| 4   | 使用方有自己的登录方式                                           | 登记自己的会话再登录                                                                 | 身份确认之后才进入，登录失败的原因原样交回                                                                                  | ✅   |
+| 5   | 服务不持有签名密钥                                               | 用宿主的令牌校验起服务                                                               | 不读签名密钥的变量；令牌无效、账号不可用、暂时无法判定分别是 401、403、503，其他错误是 500                                  | ✅   |
+| 6   | 库里已有业务的表、同步登记与改过的平台函数                       | 以宿主模式安装、重复安装、核对                                                       | 宿主的数据、权限与函数不变，示例业务一样都不装，只核对协作包自己的对象，被动过的照样报出                                    | ✅   |
+| 7   | 平台 SQL 没装齐，或库是用另一种方式装的                          | 安装                                                                                 | 停止并写明怎么办，库里没有任何变化                                                                                          | ✅   |
+| 8   | 宿主换掉准入函数，某个成员不被放行                               | 读工作台、改成员、发邀请                                                             | 读不到工作台，成员与邀请命令以 forbidden 拒绝，个人分区不受影响；重装保留宿主的版本                                         | ✅   |
+| 9   | 宿主的触发器在合并事务里拒绝                                     | 合并                                                                                 | 整笔回滚，宿主写的说明与原因到界面                                                                                          | ✅   |
+| 10  | 部署不用邀请                                                     | 打开侧栏、缺审核者的页面、还不是成员的页面                                           | 没有邀请的入口与文案，直接打开邀请页的地址回到第一段                                                                        | ✅   |
+| 11  | 认证服务里已有账号                                               | 以部署身份加为成员                                                                   | 写审计，重复执行什么都不做，已是别的角色、没有账号或邮箱未确认时拒绝                                                        | ✅   |
+| 12  | 宿主模式，账号的邮箱没确认，或是访客                             | 查询宿主自己按授权函数判定的表                                                       | 登录就读得到自己的个人分区，访客得到空、不报错；团队的作用域一个都没有                                                      | ✅   |
+| 13  | 部署环境没有认证服务的密钥                                       | 初始化工作台                                                                         | 只凭迁移所有者的连接核对首名管理员；没有账号或邮箱没确认时拒绝，什么都不建；重复执行不改变什么                              | ✅   |
+| 14  | 合并只被使用方注入的检查拦下                                     | 合并到主干，或合并变更请求                                                           | 写明前 20 处的记录、字段与说明，条数是全部的；说明再长，变更请求也打得开                                                    | ✅   |
+| 15  | 主干上已有浏览器推送的记录（带创建与修改的时间、创建人、修改人） | 登记下一版数据模式，多一个实体                                                       | 演练与登记都通过，之后新实体的记录与旧记录的修改照常合并；清单里没有的字段照样报出                                          | ✅   |
+| 16  | 使用方给出显示名                                                 | 看账号菜单，再改名或清空                                                             | 名字在前、邮箱在下，头像与可访问名称也带上；改名即重绘，没有名字时与不给一样                                                | ✅   |
+| 17  | 使用方给出自己的链接                                             | 展开账号菜单，点链接                                                                 | 排在「此设备上的数据」之上，文字原样显示，点它收起菜单并应用内跳转，按着修饰键时由浏览器打开                                | ✅   |
+| 18  | 账号菜单已展开                                                   | Tab 从最后一项移出、Shift+Tab 从开关移出；打开「退出账号」的确认框再取消；退出被拦下 | 移出即收起，焦点留在新的位置；确认框打开时菜单保持展开，取消、按 Esc 或关闭之后收起，焦点回到开关；被拦下时菜单展开写明原因 | ✅   |
+| 19  | 使用方的页面要按角色加成员                                       | 从 `./auth` 导入 `rolePresets`                                                       | 与根入口是同一份预设，不必加载根入口                                                                                        | ✅   |
+| 20  | 审计、历史、「我的修改」与变更请求里的链接                       | 按着 Ctrl、⌘ 或 Shift 点                                                             | 由浏览器在新标签页或新窗口打开同一处内容，当前页不跳转；「查看讨论」在新标签页里定位到那条讨论                              | ✅   |
+| 21  | 未推送的修改里有枚举字段                                         | 看推送弹窗、「我的修改」或导出清单                                                   | 显示选项文字，与变更请求的差异一致                                                                                          | ✅   |
+| 22  | 在评论框里输入 @                                                 | 用读屏或 axe 检查                                                                    | 没有文本框不支持的属性；没有匹配的成员时列表里也有一个停用的选项                                                            | ✅   |
+| 23  | 差异、字段与记录的表比页面宽                                     | 只用键盘；停在表上时页面重绘                                                         | 能停在表上用方向键左右滚动，读屏读得出是哪张表；重绘之后焦点回到同一张表，页面不滚动                                        | ✅   |
+| 24  | 打开推送弹窗，或变更请求、审计、分支、搜索页                     | 看按钮与标题                                                                         | 弹窗的标题栏只有一个「关闭」；页内标题是二级，一级标题只有外壳给出的一个                                                    | ✅   |
+| 25  | 宿主自己的 SQL 先插一条停用的成员行（代次为默认的 0）再授权      | 看审计                                                                               | 从没当过成员的写「加为成员」并带角色，当过的写「重新启用」；以前写下的记录也按此显示                                        | ✅   |
+| 26  | 宿主的 `public` 里有同名的表、视图或函数                         | 以宿主模式首次安装                                                                   | 协作包要用的名字被占着就停止并列出它们，库里没有任何变化；协作包已经不用的名字不碰，宿主的数据不丢                          | ✅   |
+
+验收证据（[PR #26](https://github.com/aiao-io/aiao/pull/26)）：
+
+- AC#1：仓库外空目录里的试装（npm 上的 `@aiao/*` 0.0.31、Node 26、TypeScript 6、vite 8），记录在 [PR #26](https://github.com/aiao-io/aiao/pull/26) 的描述里。没有在浏览器里接着后端运行，也没有在 Linux、Windows 上试装。
+- AC#2：`packages/collaboration/tests/package-manifest.spec.ts`。
+- AC#3：`base-path.spec.ts`、`offline-shell.spec.ts`。
+- AC#4：`session.spec.ts`。
+- AC#5：`runtime.spec.ts`。
+- AC#6～9、AC#11、AC#26：`install-host.integration.spec.ts`（真实 PostgreSQL），起点判定另有 `install.spec.ts`，迁移只删自己建过的对象另有 `tests/host-objects-migrations.spec.ts`，报错的转换另有 `team-extension.spec.ts`。
+- AC#12：`install-host.integration.spec.ts`（真实 PostgreSQL）；独占一个库时的规则不变，用例没有改。
+- AC#13：`confirmed-account.spec.ts`，命令本身另有 `install-host.integration.spec.ts`。
+- AC#14：`team-entry.spec.ts`、`team-commands/errors.spec.ts`、`sync-workbench.spec.ts`、`pr-view.spec.ts`。
+- AC#15：`repository.integration.spec.ts`（真实 PostgreSQL）、`schema-deploy.spec.ts`。修正之前，独占一个库的 Admin 同样登记不了。
+- AC#16～AC#18：`account-menu.spec.ts`。
+- AC#19：`src/auth.spec.ts`。
+- AC#20、AC#24：`audit-view.spec.ts`、`my-changes.spec.ts`、`push-dialog.spec.ts`、`pr-view.spec.ts`、`branches-view.spec.ts`、`workbench-search.spec.ts`，浏览器用例 `pulls.spec.ts`、`branches.spec.ts`、`push.spec.ts`。
+- AC#21：`records-view.spec.ts`。AC#25：`audit-text.spec.ts`。AC#22：`pr-view.spec.ts`。AC#23：`elements.spec.ts`、`diff-table.spec.ts`、`my-changes-detail.spec.ts`，成员、邀请与冲突的表在各自的 `*-view.spec.ts`；重绘后焦点回到同一张表：`my-changes.spec.ts`、`branch-update-view.spec.ts`。
+- AC#10：`invitations-switch.spec.ts`、`space-unavailable.spec.ts`、`leave-workbench.spec.ts`、`protection-view.spec.ts`、`mount.spec.ts`。
+
+## 技术笔记
+
+用法见[协作包 README「装进别的仓库」](../../../packages/collaboration/README.md#装进别的仓库)。
+
+宿主模式不执行任何平台脚本：重放会把宿主改过的授权函数、分区函数换回平台默认。安装方式记在 `admin_private` 模式的注释里，忘了带 `ADMIN_INSTALL_MODE=host` 时安装会停止，而不是走另一条路径。宿主模式的核对基线是协作包装上之后多出来或改掉的对象，由安装前后两份快照相减得到，与独占一个库时的基线逐项相同。
+
+个人分区与访客的执行权按安装方式分（[D-58](../../decisions.md#d-58宿主模式下邮箱没确认的账号仍有自己的个人分区)），检查逐处写明的上限见 [D-59](../../decisions.md#d-59只被-admin-的检查拦下时逐处写明)，两项 2026-12-24 由产品负责人确认（选择题，推荐项）。
+
+准入只管读取、授权与平台的成员命令。命令服务以专用角色连库、没有 `auth.uid()`，同一个判断要由宿主的令牌校验再做一次。
+
+## 实现文件
+
+- `packages/collaboration/scripts/pack.mjs`、`package-manifest.mjs`
+- `packages/collaboration/src/server/install.ts`、`install-check.ts`、`identity.ts`、`runtime.ts`、`team-extension.ts`、`repository.ts`、`bootstrap.ts`、`team-hook-facts.ts`、`schemas.ts`
+- `packages/collaboration/src/team-commands/errors.ts`
+- `packages/collaboration/src/invitations-switch.ts`、`src/client/base-path.ts`、`src/client/session.ts`、`src/client/offline-shell.ts`、`src/client/account-menu.ts`、`src/client/sign-out-confirm.ts`、`src/auth.ts`、`src/client/elements.ts`、`src/client/labels.ts`、`src/client/push-dialog.ts`、`src/client/audit-text.ts`、`src/client/branch-update-view.ts`
+- `supabase/migrations/202611160001_collaboration.sql`、`202611290001_team_grants.sql`、`202612190290_team_member_events.sql`
+- `supabase/install-baseline-host.json`

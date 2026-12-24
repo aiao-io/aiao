@@ -162,6 +162,10 @@
         "kind": "value"
       },
       {
+        "name": "countInvalidRules",
+        "kind": "value"
+      },
+      {
         "name": "CreateCapability",
         "kind": "type"
       },
@@ -563,6 +567,10 @@
       },
       {
         "name": "EntityListLoadResult",
+        "kind": "type"
+      },
+      {
+        "name": "EntityListRemote",
         "kind": "type"
       },
       {
@@ -1376,6 +1384,10 @@
       {
         "name": "SafeListEditor",
         "kind": "both"
+      },
+      {
+        "name": "sameSourceColumns",
+        "kind": "value"
       },
       {
         "name": "saveEntityDetail",

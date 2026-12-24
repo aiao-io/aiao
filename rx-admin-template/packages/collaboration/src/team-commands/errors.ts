@@ -847,6 +847,17 @@ function settledFindings(error: TeamCommitError, command: TeamCommandType): read
 const reportedPlaces = (error: TeamCommitError, command: TeamCommandType): readonly TeamConflictLocation[] =>
   byRecord([...issuesOf(error, command).conflicts, ...settledFindings(error, command)]).slice(0, reportedIssues);
 
+/** 扩展给的一条阻塞的详情；没有这条阻塞为 undefined。 */
+const extensionBlocker = (error: TeamCommitError, reason: string) =>
+  listed<TeamExtensionBlocker>(error.details['extension']).find(blocker => blocker.reason === reason)?.details;
+
+/** 一键合并只被扩展补上的检查拦下时，扩展逐处写明的几项（条数多时只有前面的）；平台自己查出了检查、先报别的拦截项时为空。 */
+function extensionChecks(error: TeamCommitError, command: TeamCommandType): readonly Check[] {
+  const blocker = extensionBlocker(error, 'ext:checks');
+  if (command !== 'merge_branch' || blocker === undefined || listed(error.details['findings']).length > 0) return [];
+  return blockedKey(error) === 'checks' ? listed<Check>(blocker['checks']) : [];
+}
+
 /**
  * 一键合并因冲突或检查被拒时，要先读哪些记录才写得出显示名与检查的说明（交进 {@link TeamReplyFacts.records}）。要看合并结果的几处唯一
  * 另由 {@link contestedPlaces} 点到，不在其中。
@@ -856,7 +867,8 @@ const reportedPlaces = (error: TeamCommitError, command: TeamCommandType): reado
  * @returns 记录标识，去重，按报出的顺序；别的拒绝为空
  */
 export function reportedRecords(error: TeamCommitError, command: TeamCommandType): readonly string[] {
-  return [...new Set(reportedPlaces(error, command).map(({ entityId }) => entityId))];
+  const places = reportedPlaces(error, command).map(({ entityId }) => entityId);
+  return [...new Set([...places, ...extensionChecks(error, command).map(({ recordId }) => recordId)])];
 }
 
 /**
@@ -870,14 +882,17 @@ export function replyFactsNeeded(error: TeamCommitError, command: TeamCommandTyp
   const problem = error.details['problem'];
   if (typeof problem === 'string') return Object.hasOwn(problemFacts, problem) ? problemFacts[problem] : [];
   if (contestedPlaces(error, command).length > 0) return ['schema', 'records', 'duplicates'];
-  if (reportedPlaces(error, command).length > 0) return ['schema', 'records'];
+  if (reportedRecords(error, command).length > 0) return ['schema', 'records'];
   const revision = error.code === 'conflict' && command !== 'upload';
   return revision && repliedCurrent(error, command) === undefined ? ['current'] : [];
 }
 
-/** 扩展给的一条阻塞的详情；没有这条阻塞为 undefined。 */
-const extensionBlocker = (error: TeamCommitError, reason: string) =>
-  listed<TeamExtensionBlocker>(error.details['extension']).find(blocker => blocker.reason === reason)?.details;
+/** 先读好的一条记录的整行；调用方漏读了这条，按内部错误抛出。 */
+function rowOf(recordId: string, facts: TeamReplyFacts): DataRow | null {
+  const records = need(facts, 'records');
+  if (!Object.hasOwn(records, recordId)) throw new Error(`refusal facts for ${facts.command} lack record ${recordId}`);
+  return records[recordId];
+}
 
 /** 一处冲突或检查落在的记录：它的实体模型与整行。 */
 interface PlacedRecord {
@@ -886,18 +901,33 @@ interface PlacedRecord {
 }
 /** 取一处所在的记录；调用方漏读了这条，或清单里没有这个实体，按内部错误抛出。 */
 function placedRecord(place: AdminPlace, model: SchemaModel, facts: TeamReplyFacts): PlacedRecord {
-  const records = need(facts, 'records');
-  if (!Object.hasOwn(records, place.entityId))
-    throw new Error(`refusal facts for ${facts.command} lack record ${place.entityId}`);
+  const row = rowOf(place.entityId, facts);
   const entity = model.entity(place.entity);
   if (entity === undefined) throw new Error(`the schema has no entity ${place.entity}`);
-  return { entity, row: records[place.entityId] };
+  return { entity, row };
 }
 
-/** 一键合并里一处冲突或检查的位置：显示名取标题字段的文本，没有时写 null。 */
-function issueOf({ entityId, field, entity }: AdminPlace, record: PlacedRecord) {
-  const title = record.entity.title === undefined ? undefined : record.row?.fields[record.entity.title];
-  return { recordId: entityId, field, entity, title: typeof title === 'string' ? title : null };
+/** 记录显示名：标题字段的文本，没有时为 null。 */
+function titleOf({ title }: EntityModel, row: DataRow | null): string | null {
+  const text = title === undefined ? undefined : row?.fields[title];
+  return typeof text === 'string' ? text : null;
+}
+
+/** 一键合并里一处冲突或检查的位置。 */
+const issueOf = ({ entityId, field, entity }: AdminPlace, record: PlacedRecord) => ({
+  recordId: entityId,
+  field,
+  entity,
+  title: titleOf(record.entity, record.row)
+});
+
+/** 扩展写明的一处检查：它不带实体，按先读好的记录补上实体与显示名；记录读不到、清单里没有它的实体时两样都是 null。 */
+function extensionIssueOf({ recordId, field, message }: Check, facts: TeamReplyFacts) {
+  const row = rowOf(recordId, facts);
+  const entity = row === null ? undefined : schemaModel(need(facts, 'schema')).entity(row.entity);
+  const named =
+    entity === undefined ? { entity: null, title: null } : { entity: entity.entity, title: titleOf(entity, row) };
+  return { recordId, field, message, ...named };
 }
 
 /**
@@ -954,10 +984,12 @@ function adminFindings(error: TeamCommitError, facts: TeamReplyFacts): readonly 
   return [...settled, ...need(facts, 'duplicates').map(place => ({ ...place, problem: 'unique' as const }))];
 }
 
-/** 一键合并的检查详情：平台的检查逐处写明在哪与说明；只有扩展补上的检查时按它给的条数。 */
+/** 一键合并的检查详情：平台的检查逐处写明在哪与说明；只有扩展补上的检查时，条数与逐处的位置按它给的。 */
 function checkReportOf(error: TeamCommitError, facts: TeamReplyFacts): Record<string, unknown> {
-  if (listed(error.details['findings']).length === 0)
-    return { checkCount: extensionBlocker(error, 'ext:checks')?.['count'], checks: [] };
+  if (listed(error.details['findings']).length === 0) {
+    const checks = extensionChecks(error, facts.command).map(check => extensionIssueOf(check, facts));
+    return { checkCount: extensionBlocker(error, 'ext:checks')?.['count'], checks };
+  }
   const model = schemaModel(need(facts, 'schema'));
   const findings = adminFindings(error, facts);
   const first = byRecord(findings).slice(0, reportedIssues);

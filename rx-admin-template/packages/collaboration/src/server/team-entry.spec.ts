@@ -931,6 +931,8 @@ describe('守卫判过之后、写之前另一条命令先提交', () => {
 
 describe('部署注入的特殊业务检查（X11）', () => {
   const message = '分类要写说明';
+  /** 新增 {@link office} 时查出的那一处。 */
+  const found = { recordId: 'cat', field: 'description', message };
   /** 新增的分类要有说明；也核对拿到的正是这次改动的记录与清单。 */
   const described: RecordCheck = ({ schema, changed }) => {
     expect(schema.schemaVersion).toBe(1);
@@ -962,7 +964,7 @@ describe('部署注入的特殊业务检查（X11）', () => {
     const sent = command('merge_branch', { taskId: 'a', title: '办公', description: '', expectedSource });
     const error = await teamRejection(at.run(merger, sent));
     expect(error.code).toBe('blocked');
-    expect(error.details['extension']).toEqual([{ reason: 'ext:checks', details: { count: 1 } }]);
+    expect(error.details['extension']).toEqual([{ reason: 'ext:checks', details: { count: 1, checks: [found] } }]);
     expect(at.desk.database.state).toEqual(before);
   });
 
@@ -976,7 +978,7 @@ describe('部署注入的特殊业务检查（X11）', () => {
     strict = true;
     const error = await teamRejection(at.run(merger, command('merge', { prId: 'pr-a', ...preview })));
     expect(error.code).toBe('blocked');
-    expect(error.details['extension']).toEqual([{ reason: 'ext:checks', details: { count: 1 } }]);
+    expect(error.details['extension']).toEqual([{ reason: 'ext:checks', details: { count: 1, checks: [found] } }]);
     expect(at.desk.database.state).toEqual(before);
     strict = false;
     expect((await at.run(merger, command('merge', { prId: 'pr-a', ...preview }))).result).toMatchObject({
@@ -1103,6 +1105,42 @@ describe('随历史增长的列表：平台随回执存的结果与合并的拦�
     const preview = await at.previewOf();
     await teamRejection(at.run(merger, command('merge', { prId: 'pr-a', ...preview })));
     expect(at.desk.database.state.pulls[key('pr-a')].state).toBe('open');
+  });
+
+  it('检查逐处写明时也有上限：至多二十处、过长的文本截短，条数照实；与写满的讨论、退回修改合在一起仍读得到', async () => {
+    const long = (prefix: string, index: number) => `${prefix}${index}`.padEnd(5000, '长');
+    const checks: RecordCheck = () =>
+      Array.from({ length: 50 }, (_, index) => ({
+        recordId: index === 0 ? 'cat' : long('记录', index),
+        field: index === 0 ? 'name' : long('字段', index),
+        message: index === 0 ? '名称不合规' : long('说明', index)
+      }));
+    const at = await stage({ checks });
+    await at.submitted(owner, 'a', [office]);
+    discuss(at, false);
+    await reviewed(
+      at,
+      Array.from({ length: many }, (_, index) => longId('reviewer', index)),
+      'request_changes'
+    );
+    const { extensionBlockers } = await at.desk.get<TeamPullView>(merger, 'pulls/pr-a');
+    expect(sizeOf(extensionBlockers)).toBeLessThan(65_536);
+    const { details } = extensionBlockers.find(({ reason }) => reason === 'ext:checks')!;
+    const listed = details['checks'] as Record<'recordId' | 'field' | 'message', string>[];
+    expect(details['count']).toBe(50);
+    expect(listed.length).toBeGreaterThanOrEqual(5);
+    expect(listed.length).toBeLessThanOrEqual(20);
+    expect(listed[0]).toEqual({ recordId: 'cat', field: 'name', message: '名称不合规' });
+    expect(listed[1].message).toBe(`${long('说明', 1).slice(0, 199)}…`);
+    expect(at.state().candidateMeta[key((await at.previewOf()).candidateId)].checks).toHaveLength(50);
+  });
+
+  it('短的检查有五十处时列出前二十处', async () => {
+    const all = Array.from({ length: 50 }, (_, index) => ({ recordId: `r${index}`, field: 'name', message: '不合规' }));
+    const at = await stage({ checks: () => all });
+    await at.submitted(owner, 'a', [office]);
+    const { extensionBlockers } = await at.desk.get<TeamPullView>(merger, 'pulls/pr-a');
+    expect(extensionBlockers).toEqual([{ reason: 'ext:checks', details: { count: 50, checks: all.slice(0, 20) } }]);
   });
 
   it('一百条的上限按最长的标识算过：合并的结果最大的那一种放得进 64 KiB', () => {

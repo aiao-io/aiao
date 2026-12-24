@@ -68,8 +68,6 @@ export const collaborationEnglish: Record<string, string> = {
   '其他页面已改动这条分支，请保留输入后重新打开': 'Another page changed this branch. Preserve your input and reopen it',
   分叉回执缺少版本: 'The fork receipt is missing its version',
   初始化参数与已有工作台归属不一致: 'Bootstrap settings do not match the existing workbench',
-  初始管理员必须是认证提供方确认的已验证用户:
-    'The initial administrator must be verified by the authentication provider',
   初始管理员必须有已验证邮箱: 'The initial administrator must have a verified email',
   前置审批阶段尚未完成: 'Prerequisite approval stages are incomplete',
   只有分支所有者可以编辑这条分支: 'Only the branch owner can edit this branch',
@@ -106,6 +104,10 @@ export const collaborationEnglish: Record<string, string> = {
   无法确认分叉起点: 'The fork ancestor could not be verified',
   最终结果检查未通过: 'The final result did not pass checks',
   有效成员必须有查看权限: 'Active members must have read permission',
+  '找不到这个账号，或者它的邮箱还没有确认': 'No such account, or its email is not confirmed yet',
+  '此账号已经是别的角色的成员，请到成员页调整':
+    'This account is already a member with another role. Change it on the members page',
+  此账号不能使用管理后台: 'This account cannot use the admin console',
   '服务暂时不可用，请稍后按原请求重试': 'The service is unavailable. Retry the original request later',
   服务端回执与版本不一致: 'The server receipt does not match the version',
   本地上下文不匹配: 'The local context does not match',
@@ -356,6 +358,8 @@ export const collaborationEnglish: Record<string, string> = {
   显示更多: 'Show more',
   推送后云端不留这条记录: 'The cloud keeps no copy of this record after pushing',
   没有字段差异: 'No field differences',
+  字段差异: 'Field differences',
+  '{v0} 的字段差异': 'Field differences of {v0}',
   '、': ', ',
   '；': '; ',
   '{v0}（{v1}）': '{v0} ({v1})',
@@ -1337,6 +1341,14 @@ export const collaborationEnglish: Record<string, string> = {
   '{v0}没有送达：退出后不会再发出': 'The {v0} was not delivered: it will not be sent again after you leave',
   '此浏览器有 {v0} 个标签页开着工作台，确认后都会离开':
     '{v0} tabs in this browser have the workbench open; all of them will leave once you confirm',
+  '这里是成员共享的工作台，此账号还不在成员名单里：请联系工作台的管理员把它加为成员。登录不会自动成为管理员。':
+    'This is a workbench shared by its members, and this account is not on the member list yet: ask a workbench administrator to add it. Signing in does not make you an administrator.',
+  '退出后你不再是这个工作台的成员，账号仍保持登录；重新加入需要管理员把你加为成员。':
+    'After leaving you are no longer a member of this workbench and stay signed in; to rejoin, an administrator has to add you as a member.',
+  '工作台里只剩你一名成员，没有可接任的成员，不能退出：先加入另一名成员并让他接任管理员。':
+    'You are the only member left in the workbench and nobody can take over, so you cannot leave: add another member first and make them the admin.',
+  '重新成为成员后，这些修改解锁、可以继续：请联系工作台的管理员。':
+    'Once you are a member again, these changes unlock and you can continue: contact a workbench administrator.',
   '退出后你不再是这个工作台的成员，账号仍保持登录；重新加入需要新的邀请。':
     'After leaving you are no longer a member of this workbench and stay signed in; rejoining needs a new invitation.',
   先选择接任管理员的成员: 'Choose the member who takes over as admin first',
@@ -2177,6 +2189,8 @@ export const collaborationEnglish: Record<string, string> = {
   '正在读取用量…': 'Reading usage…',
   用量与配额: 'Usage and quota',
   用量接近上限: 'Usage near limit',
+  '把 {v0} 加为成员': 'Added {v0} as a member',
+  '把 {v0} 加为成员，角色为 {v1}': 'Added {v0} as a member with the {v1} role',
   设置了工作台的配额: 'Set the workbench quota',
   '设置了工作台的配额：版本数 {v0} → {v1}，存储配额 {v2} → {v3}':
     'Set the workbench quota: versions {v0} → {v1}, storage {v2} → {v3}',

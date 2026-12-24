@@ -34,6 +34,7 @@ import {
   buildListViewTableOptions,
   cn,
   commitRowMove,
+  countInvalidRules,
   createEntityDirtyTracker,
   createListViewState,
   createRepositoryListController,
@@ -49,6 +50,7 @@ import {
   parsePropertyColumnValue,
   projectEntityList,
   readOnlyEntityListSource,
+  sameSourceColumns,
   sourceListColumns,
   structuralEqual,
   updateSourceRows,
@@ -83,7 +85,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import type { ListTableConstructorOptions } from '@visactor/vtable';
 import type { ColumnDefine } from '@visactor/vtable/es/ts-types/index.js';
-import { Funnel, Redo2, Undo2, X } from 'lucide-react';
+import { Funnel, Redo2, RefreshCw, Undo2, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -213,6 +215,14 @@ function useStructuralValue<V>(value: V): V {
   if (structuralEqual(stable, value)) return stable;
   setStable(value);
   return value;
+}
+
+/** 列用到的部分没变就沿用上一份数据源：取下一页时宿主会发布新快照，列定义不重建（US-551）。 */
+function useColumnSource(source: EntityListDataSource | undefined): EntityListDataSource | undefined {
+  const [stable, setStable] = useState(source);
+  if (sameSourceColumns(stable, source)) return stable;
+  setStable(source);
+  return source;
 }
 
 /** 写入后重新订阅当前列表的活查询；失败原因已进快照的 `error`，这里不再上抛。 */
@@ -345,6 +355,10 @@ export function EntityList({
     () => (hostDataSource && readOnly ? readOnlyEntityListSource(hostDataSource) : hostDataSource),
     [hostDataSource, readOnly]
   );
+  const columnSource = useColumnSource(dataSource);
+  /** 由服务端查询和分页的数据源（US-551）。 */
+  const remote = dataSource?.remote;
+  const isRemote = remote !== undefined;
 
   const entityKey = `${namespace}:${name}`;
 
@@ -630,7 +644,12 @@ export function EntityList({
   const rowDragEnabled = reorderLayout && listSnapshot.reorder?.canReorder === true;
 
   const isInitialLoading = dataSource ? !!dataSource.loading : listSnapshot.loading && instances.length === 0;
-  const isLoadingMore = !dataSource && listSnapshot.loading && instances.length > 0;
+  const isLoadingMore = dataSource ? !!remote?.loadingMore : listSnapshot.loading && instances.length > 0;
+  /** 已加载或总数；首次加载中、一行都没取到就失败时没有数可报。 */
+  const remoteCount =
+    !remote || isInitialLoading || (dataSource?.error && filteredCount === 0) ?
+      ''
+    : t(remote.hasMore ? 'list.remote.loaded' : 'list.remote.total', { count: filteredCount });
 
   const displayName = useMemo(() => {
     void t;
@@ -647,7 +666,7 @@ export function EntityList({
     : readOnly || capabilities?.canCreate === false || creationChain.includes(entityKey);
 
   const queryBuilderFields = useMemo<FieldMetadata[]>(() => {
-    if (dataSource) return [...dataSource.fields];
+    if (dataSource) return [...(dataSource.filterFields ?? dataSource.fields)];
     void t;
     if (!entityCls) return [];
     return organizeFields(
@@ -709,7 +728,7 @@ export function EntityList({
   }, [rx, entityClsMap, t, modelI18n, capabilityContext, actionsMaxWidth]);
 
   const baseTableColumns = useMemo<ColumnDefine[]>(() => {
-    if (dataSource) return sourceListColumns(dataSource, modelI18n);
+    if (columnSource) return sourceListColumns(columnSource, modelI18n);
     // 未注册实体无元数据可派生，不给删除
     const base = columnsCache.get(entityKey) ?? [
       actionsColumn(t('common.actions'), t('common.delete'), () => false, t('common.view'))
@@ -719,7 +738,7 @@ export function EntityList({
       return [{ field: '__selected', title: '', cellType: 'checkbox', width: 50 }, ...withoutActions];
     }
     return base;
-  }, [columnsCache, entityKey, isSelectMode, t, dataSource, modelI18n]);
+  }, [columnsCache, entityKey, isSelectMode, t, columnSource, modelI18n]);
 
   const tableColumns = useMemo(
     () => withRowDecorationColumn(applyListViewColumns(baseTableColumns, activeViewState), !!rowDecoration, modelI18n),
@@ -908,8 +927,11 @@ export function EntityList({
     async (event: { name: string; record: EntityTableRecord }): Promise<void> => {
       if (event.name === 'view-action') {
         onViewEntity?.(event.record);
-        if (dataSource) return dataSource.view(String(event.record['id']));
-        openViewDialog(event.record);
+        if (!dataSource) return openViewDialog(event.record);
+        const closed = dataSource.view?.(String(event.record['id']));
+        if (!closed) return;
+        await closed;
+        queryTableRef.current?.restoreRowFocus();
         return;
       }
       if (event.name !== 'delete-action') return;
@@ -1017,7 +1039,7 @@ export function EntityList({
 
   const onValidationChange = useCallback((result: ValidationResult): void => {
     setPendingQueryValid(result.valid);
-    setPendingErrorCount(result.valid ? 0 : Math.max(1, result.errors?.length ?? 0));
+    setPendingErrorCount(countInvalidRules(result));
   }, []);
 
   const applyFilter = useCallback((): void => {
@@ -1156,7 +1178,28 @@ export function EntityList({
 
   const isBrowser = typeof window !== 'undefined';
 
-  const loadMore = !dataSource && entityCls ? (): void => list.loadMore() : undefined;
+  // ── 服务端数据源（US-551）：条件交给服务端，只随条件与是否服务端查询重取，宿主发布新快照不触发 ──
+  const dataSourceRef = useRef(dataSource);
+  useLayoutEffect(() => {
+    dataSourceRef.current = dataSource;
+  }, [dataSource]);
+  useEffect(() => {
+    if (isRemote) dataSourceRef.current?.remote?.load(filterQuery);
+  }, [isRemote, filterQuery]);
+  const loadMoreRemote = useCallback((): void => {
+    const current = dataSourceRef.current?.remote;
+    if (current?.hasMore && !current.loadingMore) current.loadMore();
+  }, []);
+  /** 能不能刷新：服务端查询按当前条件重取，完整投影由宿主重取。 */
+  const canRefresh = isRemote || !!dataSource?.refresh;
+  const refreshSource = (): void => (remote ? remote.load(filterQuery) : dataSource?.refresh?.());
+  /** 失败后重试：服务端查询已有行就接着取下一页，其余从头取。 */
+  const retrySource = (): void => (isRemote && filteredCount > 0 ? loadMoreRemote() : refreshSource());
+
+  const loadMore =
+    isRemote ? loadMoreRemote
+    : !dataSource && entityCls ? (): void => list.loadMore()
+    : undefined;
 
   return (
     <div
@@ -1187,7 +1230,12 @@ export function EntityList({
       >
         <div className='flex min-w-0 flex-wrap items-center gap-2 text-sm'>
           <span className='font-medium'>{displayName}</span>
-          {isFilterQuery && (
+          {isRemote && (
+            <span className='text-base-content/70 text-xs' data-testid='entity-list-count' role='status'>
+              {remoteCount}
+            </span>
+          )}
+          {!isRemote && isFilterQuery && (
             <span className='badge badge-ghost badge-sm'>{t('text.3a517ca2dd', { p0: filteredCount })}</span>
           )}
           {toolbarStart}
@@ -1225,6 +1273,17 @@ export function EntityList({
               <div className='divider divider-horizontal mx-0.5 h-5 self-center' />
             </>
           )}
+          {canRefresh && (
+            <Button
+              className='btn btn-ghost btn-sm btn-square'
+              aria-label={t('list.remote.refresh')}
+              title={t('list.remote.refresh')}
+              onClick={refreshSource}
+              type='button'
+            >
+              <RefreshCw className='h-3.5 w-3.5' size={14} />
+            </Button>
+          )}
           <ListViewSettings fields={viewFields} value={activeViewState} onChange={onViewSettingsChange} />
           {/* 筛选 popover 触发器 */}
           <FilterPopover
@@ -1233,6 +1292,7 @@ export function EntityList({
             isQueryActive={isQueryActive}
             filterRuleCount={filterQuery.rules.length}
             fields={queryBuilderFields}
+            flat={!!dataSource?.flatFilter}
             initialQuery={filterQuery}
             pendingQueryValid={pendingQueryValid}
             pendingErrorCount={pendingErrorCount}
@@ -1297,6 +1357,22 @@ export function EntityList({
         </div>
       )}
 
+      {/* 数据源取数失败（US-551） */}
+      {dataSource?.error && (
+        <div
+          role='alert'
+          className='alert alert-error alert-soft mx-4 mt-2 py-2 text-sm'
+          data-testid='entity-list-error'
+        >
+          <span>{dataSource.error}</span>
+          {canRefresh && (
+            <Button className='btn btn-sm' onClick={retrySource} type='button'>
+              {t('list.remote.retry')}
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* 表格主体 */}
       <div className='min-h-0 flex-1'>
         {isBrowser && (
@@ -1320,8 +1396,9 @@ export function EntityList({
             onSortClicked={onSortClicked}
             emptyState={
               <div className='flex flex-col items-center gap-1 py-10' data-testid='entity-empty-state'>
-                <span className='text-base-content/40 text-sm'>{t('common.noData')}</span>
-                {!isSelectMode && !isCreateBlocked && (
+                {/* 取数失败时不知道有没有数据，说明在上方 */}
+                {!dataSource?.error && <span className='text-base-content/40 text-sm'>{t('common.noData')}</span>}
+                {!dataSource?.error && !isSelectMode && !isCreateBlocked && (
                   <span className='text-base-content/40 text-sm'>{t('text.0d4d0cde26', { p0: displayName })}</span>
                 )}
               </div>
@@ -1481,6 +1558,7 @@ interface FilterPopoverProps {
   isQueryActive: boolean;
   filterRuleCount: number;
   fields: FieldMetadata[];
+  flat: boolean;
   initialQuery: FilterQuery;
   pendingQueryValid: boolean;
   pendingErrorCount: number;
@@ -1495,6 +1573,7 @@ function FilterPopover({
   isQueryActive,
   filterRuleCount,
   fields,
+  flat,
   initialQuery,
   pendingQueryValid,
   pendingErrorCount,
@@ -1529,6 +1608,7 @@ function FilterPopover({
           <div className='flex min-h-0 flex-1 flex-col' data-rx-filter-body>
             <QueryBuilder
               fields={fields}
+              flat={flat}
               initialQuery={initialQuery as AiaoRxQueryOutput<Record<string, unknown>>}
               onQueryChange={onQueryChange}
               onValidationChange={onValidationChange}

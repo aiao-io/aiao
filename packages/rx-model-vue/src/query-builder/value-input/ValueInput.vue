@@ -40,6 +40,8 @@ const props = withDefaults(
     value?: unknown;
     /** 枚举选项 */
     enumOptions?: unknown[];
+    /** 枚举值的显示名，键是 `String(值)` */
+    enumLabels?: Readonly<Record<string, string>>;
     /** 关系目标实体字段（EXISTS 子查询用） */
     relationFields?: FieldMetadata[];
     /** 规则的 where 子查询 */
@@ -57,6 +59,7 @@ const props = withDefaults(
     operator: '=',
     value: () => '',
     enumOptions: () => [],
+    enumLabels: () => ({}),
     relationFields: () => [],
     errorMessage: '',
     valueChangeFn: undefined,
@@ -81,7 +84,10 @@ const dateRangeStart = ref('');
 const dateRangeEnd = ref('');
 
 const inputType = computed(() => coreGetInputType(props.fieldType, props.operator, props.enumOptions));
-const enumSelectOptions = computed(() => props.enumOptions.map(opt => ({ value: String(opt), label: String(opt) })));
+const enumLabel = (value: string): string => props.enumLabels[value] ?? value;
+const enumSelectOptions = computed(() =>
+  props.enumOptions.map(opt => ({ value: String(opt), label: enumLabel(String(opt)) }))
+);
 const hasError = computed(() => !!props.errorMessage);
 
 /** UUID 格式校验错误（基于 currentValue 派生，inputType 不是 uuid 时自动为空） */
@@ -351,7 +357,7 @@ defineExpose({
                 :aria-label="t('text.aff46a5acc')"
               >
                 <span class="truncate">{{
-                  selectedEnumValues.length ? selectedEnumValues.join(', ') : t('text.aff46a5acc')
+                  selectedEnumValues.length ? selectedEnumValues.map(enumLabel).join(', ') : t('text.aff46a5acc')
                 }}</span>
               </SelectTrigger>
               <SelectContent
@@ -360,13 +366,13 @@ defineExpose({
               >
                 <SelectList class="max-h-60 overflow-y-auto p-1">
                   <SelectItem
-                    v-for="opt in enumOptions"
-                    :key="String(opt)"
+                    v-for="opt in enumSelectOptions"
+                    :key="opt.value"
                     class="data-[highlighted]:bg-base-200 data-[selected]:bg-primary/10 cursor-pointer rounded px-3 py-1 text-sm data-[selected]:font-semibold"
-                    :label="String(opt)"
-                    :value="String(opt)"
+                    :label="opt.label"
+                    :value="opt.value"
                   >
-                    {{ String(opt) }}
+                    {{ opt.label }}
                   </SelectItem>
                 </SelectList>
               </SelectContent>

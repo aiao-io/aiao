@@ -11,12 +11,12 @@
 | :------------- | :----- |
 | ✅ Done        | 182    |
 | 🚧 In Progress | 1      |
-| 👀 In Review   | 1      |
+| 👀 In Review   | 2      |
 | 📝 Backlog     | 16     |
 | 🚫 Blocked     | 0      |
-| **未完成合计** | **18** |
+| **未完成合计** | **19** |
 
-仓库还剩 **18 条**未关闭故事（1 In Progress + 1 In Review + 16 Backlog + 0 Blocked）。
+仓库还剩 **19 条**未关闭故事（1 In Progress + 2 In Review + 16 Backlog + 0 Blocked）。
 数字由 story YAML 推导；Backlog 包括已授权任务与价值待证候选，不能把全部未关闭故事当成可开工项。
 
 ## 未完成需求全景
@@ -33,6 +33,7 @@
 | 2    | [US-528](stories/domain/US-528-admin-consumer-example.md)                                                         | 📝 Backlog                    | 当前承诺只有 AC#2：用模板做一件实际业务任务，记录新增代码行数、依赖与样式要求（成本记录里现在只有模板基线，没有实测）。AC#1 仓外安装发布产物、AC#3 试用者独立重搭是候选（`candidate_acs`）。epic-010 的价值假设只有这一条在验证                                               | AC#2 要先定一件具体的业务任务。候选 AC 的解锁条件是发布产物、业务任务、试用者与隔离环境四项：发布产物已具备（`@aiao/rx-admin`、`@aiao/rx-admin-react`、`@aiao/rx-model-react` 在 npm 0.0.31），其余三项等 owner 定 |
 | 3    | [US-211](stories/adapter/US-211-multi-miniprogram-platforms.md) / [US-219](stories/adapter/US-219-taro-plugin.md) | 🚧 In Progress / 👀 In Review | 实现已完，差开发者工具与真机上的人工证据：US-211 AC#9、#14、#16、#18（抖音与支付宝的建库读写重开、手工验证入口、Android 真机报告），US-219 AC#9、#10、#17（三平台走查、经本地 registry 的仓外安装）                                                                           | 真机与人工走查；owner 已定暂不安排                                                                                                                                                                                 |
 | 4    | [US-714](stories/future/US-714-p2p-desktop-hosts.md)                                                              | 📝 Backlog                    | Electron 与 Tauri 宿主接入 P2P：局域网发现、TLS TCP 互传、离线凭据、1 GiB 大文件，用例进 CI。全部未开工                                                                                                                                                                       | 跟 Aiao Pool 的里程碑 M2（排在 M1 之后）                                                                                                                                                                           |
+| 5    | [US-551](stories/domain/US-551-entity-list-remote-source.md)                                                      | 👀 In Review                  | AC#8：aiao-enterprise 后台目前以 `file:` 安装本仓库构建的包，发版后换成正式版本再走一遍浏览器测试                                                                                                                                                                             |
 
 ### 立项池（待 owner 决策，未进任何批次）
 

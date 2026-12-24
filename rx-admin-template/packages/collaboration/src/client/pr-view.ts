@@ -25,6 +25,7 @@ import {
   type Audit,
   type BlockingRequest,
   type CandidateSummary,
+  type Check,
   type Command,
   type Comment,
   type Member,
@@ -45,6 +46,7 @@ import { mergeRecords, rowAt } from '../records.js';
 import { schemaModel, systemFieldOf } from '../schema.js';
 import type { SpaceFeatureKey } from '../space-features.js';
 import { auditBadgeOf, auditSentence, describeAudit } from './audit-text.js';
+import { siteHref } from './base-path.js';
 import { priorHistoryDialog } from './branch-update-view.js';
 import {
   changeRequestGroups,
@@ -72,6 +74,7 @@ import {
   input,
   isChecked,
   loading,
+  plainClick,
   section,
   select,
   skeleton,
@@ -92,6 +95,7 @@ import { fieldText } from './labels.js';
 import { newRequest, startNewRequest } from './new-request.js';
 import { cellText, readOnlyRecords, titleOf } from './records-view.js';
 import { workbenchPath } from './space-directory.js';
+import { failedChecksText } from './submit-command.js';
 import type { SyncBranch } from './sync-workbench.js';
 import { tx } from './translate.js';
 import { compareSummaryNode, flagFilter, latestComparison, traceFlags } from './update-trace.js';
@@ -176,7 +180,7 @@ function branchPill(name: string): HTMLElement {
 /** 分支名胶囊的链接版（GitHub 详情页的分支链接）：点它去分支页，按着修饰键时照浏览器的做法（新标签页打开）。 */
 function branchLink(name: string, navigate: (path: string) => void): HTMLElement {
   const link = userElement('a', name, `${branchPillClass} hover:underline`);
-  link.href = workbenchPath('branches');
+  link.href = siteHref(workbenchPath('branches'));
   link.title = name;
   link.addEventListener('click', event => {
     if (plainClick(event)) navigate(workbenchPath('branches'));
@@ -210,16 +214,6 @@ const prEventTones: Readonly<Record<string, string>> = {
   info: 'bg-info text-info-content',
   neutral: 'border border-base-300 bg-base-200 text-base-content/70'
 };
-/**
- * 链接上的普通点击（左键、没有按修饰键）：拦下浏览器的跳转，交给页面内导航；按着修饰键（新窗口、新标签页打开）时照浏览器的做法。
- *
- * @returns 是普通点击、已拦下
- */
-function plainClick(event: MouseEvent): boolean {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
-  event.preventDefault();
-  return true;
-}
 /** 缺省的剪贴板写入：优先剪贴板 API，没有时退回临时文本框（没有该 API 的环境）。 */
 function browserClipboardWriter(text: string): void {
   if (navigator.clipboard?.writeText) {
@@ -235,9 +229,10 @@ function browserClipboardWriter(text: string): void {
   document.execCommand('copy');
   box.remove();
 }
-/** 站内地址补成绝对地址（复制进剪贴板用）；环境里没有 `location`（测试）时原样返回相对地址。 */
+/** 路由路径补成绝对地址（复制进剪贴板用）；环境里没有 `location`（测试）时返回相对地址。 */
 function absoluteUrl(path: string): string {
-  return typeof location !== 'undefined' && location.origin ? location.origin + path : path;
+  const href = siteHref(path);
+  return typeof location !== 'undefined' && location.origin ? location.origin + href : href;
 }
 let clipboardWriter: (text: string) => void = browserClipboardWriter;
 /** 把文本复制进剪贴板。 */
@@ -596,7 +591,7 @@ export class PullRequestView {
       '',
       'border-base-300 sticky top-0 z-20 flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-base-100 px-4 py-1 md:px-6'
     );
-    header.append(element('h1', '变更请求', 'font-medium whitespace-nowrap'));
+    header.append(element('h2', '变更请求', 'font-medium whitespace-nowrap'));
     const controls = element('div', '', 'flex flex-wrap items-center gap-x-3 gap-y-2');
     const searchHost = element('div', '', 'w-72 max-w-full');
     searchHost.append(this.listSearch());
@@ -779,7 +774,7 @@ export class PullRequestView {
     const body = element('div', '', 'min-w-0 flex-1 space-y-1');
     const titleLine = element('div', '', 'flex flex-wrap items-center gap-x-2 gap-y-1');
     const link = element('a', '', 'min-w-0 break-words font-semibold text-base-content hover:text-primary');
-    link.href = changeRequestPath(pr.id);
+    link.href = siteHref(changeRequestPath(pr.id));
     link.dataset['testid'] = 'pull-row-title';
     link.append(userElement('span', pr.title), element('span', ` · ${tx(status.label)}`, 'sr-only', true));
     link.addEventListener('click', event => {
@@ -865,7 +860,7 @@ export class PullRequestView {
     const card = element('header', '', 'min-w-0 space-y-2');
     card.dataset['testid'] = 'pr-header';
     const top = element('div', '', 'flex flex-wrap items-start justify-between gap-3');
-    top.append(userElement('h1', pr.title, 'min-w-0 break-words text-2xl'));
+    top.append(userElement('h2', pr.title, 'min-w-0 break-words text-2xl'));
     const actions = this.stateActions(pr);
     const bar = element('div', '', 'flex flex-wrap items-center gap-2');
     const copy = button(
@@ -1069,7 +1064,7 @@ export class PullRequestView {
       element('span', '主干', branchPillClass)
     );
     const link = element('a', '在分支页查看', 'link link-primary text-xs');
-    link.href = workbenchPath('branches');
+    link.href = siteHref(workbenchPath('branches'));
     link.addEventListener('click', event => {
       if (plainClick(event)) this.navigate(workbenchPath('branches'));
     });
@@ -1482,12 +1477,12 @@ export class PullRequestView {
   private commitRecords(id: string) {
     const commit = this.controller.commitContent(id);
     const schema = this.controller.schema();
-    return commit && schema ? readOnlyRecords(commit.records, schema) : loading();
+    return commit && schema ? readOnlyRecords(commit.records, schema, `commit:${id}`) : loading();
   }
   private candidateRecords(id: string) {
     const candidate = this.controller.candidateContent(id);
     const schema = this.controller.schema();
-    return candidate && schema ? readOnlyRecords(candidate.records, schema) : loading();
+    return candidate && schema ? readOnlyRecords(candidate.records, schema, `version:${id}`) : loading();
   }
   /** 来源相对起点的记录差异；两个提交与数据模式都加载完成前先显示占位。 */
   private sourceChanges(task: Task) {
@@ -1502,6 +1497,30 @@ export class PullRequestView {
   /** 命令在 perform 内才构造，构造过程抛出的错误同样由 perform 统一报告。 */
   private runLazily(command: () => Omit<Command, 'operationId'> | Record<string, unknown>) {
     return this.perform(() => this.controller.run(command()));
+  }
+  /** 发一条合并的命令；被检查拦下时，提示逐处写明在哪（{@link PullRequestView.withPlaces}）。 */
+  private runMerge(candidate: CandidateSummary, command: Record<string, unknown>) {
+    return this.perform(async () => {
+      try {
+        await this.controller.run(command);
+      } catch (error) {
+        throw this.withPlaces(candidate, error);
+      }
+    });
+  }
+  /**
+   * 预览记下检查通过、合并时却被重算的检查拦下（部署在预览生成之后换了检查，ADMIN-US-291）：页面上的清单还是旧的，所以把拒绝里逐处的
+   * 清单写进提示，说法同一键合并。拒绝里没有清单的、别的拒绝原样交回。
+   */
+  private withPlaces(candidate: CandidateSummary, error: unknown): unknown {
+    if (!(error instanceof CollaborationError) || error.code !== 'checks') return error;
+    const { count, checks } = error.details as { readonly count?: number; readonly checks?: readonly Check[] };
+    if (count === undefined || checks === undefined) return error;
+    const issues = checks.map(check => {
+      const found = this.recordName(candidate, check.recordId);
+      return { ...check, entity: found?.entity ?? null, title: found?.name ?? null };
+    });
+    return new CollaborationError('checks', failedChecksText(count, issues, this.controller.schema()), error.details);
   }
   /** 一个入口此刻可不可用：查功能权限表（ADMIN-US-242），读工作台本机库的授权快照，不读成员列表。 */
   private allows(key: SpaceFeatureKey): boolean {
@@ -1878,7 +1897,7 @@ export class PullRequestView {
     details.append(summary);
     if (open) {
       const body = element('div', '', 'px-3 pb-3');
-      body.append(content && schema ? readOnlyRecords(content.records, schema) : loading());
+      body.append(content && schema ? readOnlyRecords(content.records, schema, `final:${candidate.id}`) : loading());
       details.append(body);
     }
     view.append(details);
@@ -2025,7 +2044,7 @@ export class PullRequestView {
       pr,
       '批准并合并',
       () =>
-        this.run({
+        this.runMerge(candidate, {
           type: 'approve_merge',
           prId: pr.id,
           candidateId: candidate.id,
@@ -2128,7 +2147,7 @@ export class PullRequestView {
       pr,
       '合并到主干',
       () =>
-        this.run({
+        this.runMerge(candidate, {
           type: 'merge',
           prId: pr.id,
           candidateId: candidate.id,
@@ -2239,7 +2258,7 @@ export class PullRequestView {
     return nodes;
   }
   /**
-   * 必须处理的讨论一项的细节：这一条上的每条讨论一个「查看讨论」（链到 `#thread-<标识>`，点它滚到并聚焦那条讨论，不改地址）；分支上没有
+   * 必须处理的讨论一项的细节：这一条上的每条讨论一个「查看讨论」（点它滚到并聚焦那条讨论、不改地址，在新标签页里打开时定位到它）；分支上没有
    * 退回修改时，拦截项所在的别的变更请求的分组写在这里（有退回修改时已写在退回修改一项下，{@link PullRequestView.blockerList}）。
    */
   private threadLinks(pr: PullRequest, detail: PullRequestDetail): HTMLElement[] {
@@ -2248,11 +2267,10 @@ export class PullRequestView {
       .filter(thread => thread.prId === pr.id)
       .map(thread => {
         const link = element('a', '查看讨论', 'link link-primary text-xs');
-        link.href = `#thread-${thread.id}`;
+        link.href = siteHref(changeRequestPath(pr.id, 'conversation', thread.id));
         link.dataset['threadId'] = thread.id;
         link.addEventListener('click', event => {
-          event.preventDefault();
-          this.revealThread(thread.id);
+          if (plainClick(event)) this.revealThread(thread.id);
         });
         return link;
       });
@@ -2770,7 +2788,7 @@ export class PullRequestView {
       : valueText(record);
     const shown = userElement('p', value, 'text-sm break-all');
     shown.dataset['testid'] = 'thread-anchored-value';
-    body.append(shown, readOnlyRecords(record ? { [recordId]: record } : {}, schema));
+    body.append(shown, readOnlyRecords(record ? { [recordId]: record } : {}, schema, `anchor:${thread.id}`));
     details.append(body);
     return details;
   }
@@ -3074,7 +3092,6 @@ export class PullRequestView {
     control.setAttribute('aria-autocomplete', 'list');
     control.setAttribute('aria-haspopup', 'listbox');
     control.setAttribute('aria-controls', popup.id);
-    control.setAttribute('aria-expanded', 'false');
     const field = control.closest<HTMLElement>('ui-field');
     field?.classList.add('relative');
     field?.append(popup);
@@ -3084,7 +3101,6 @@ export class PullRequestView {
     const hide = () => {
       popup.classList.add('hidden');
       popup.replaceChildren();
-      control.setAttribute('aria-expanded', 'false');
       control.removeAttribute('aria-activedescendant');
       context = null;
       matches = [];
@@ -3111,9 +3127,13 @@ export class PullRequestView {
       active = Math.min(active, Math.max(matches.length - 1, 0));
       popup.replaceChildren();
       popup.classList.remove('hidden');
-      control.setAttribute('aria-expanded', 'true');
       if (!matches.length) {
-        popup.append(element('p', '没有匹配的可提及成员', 'px-3 py-2 text-xs text-base-content/60'));
+        // 列表框里至少要有一个选项：说明本身做成停用的选项
+        const none = element('div', '没有匹配的可提及成员', 'px-3 py-2 text-xs text-base-content/60');
+        none.setAttribute('role', 'option');
+        none.setAttribute('aria-disabled', 'true');
+        none.setAttribute('aria-selected', 'false');
+        popup.append(none);
         control.removeAttribute('aria-activedescendant');
         return;
       }

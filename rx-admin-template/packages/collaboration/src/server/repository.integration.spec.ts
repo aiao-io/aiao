@@ -17,6 +17,7 @@ import {
 } from '../model.js';
 import { planningNamespaces, planningSchema } from '../planning.testing.js';
 import { roleIds, rolePresets } from '../roles.js';
+import { namespaceOf } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { schemaExitCode } from './bootstrap-task.js';
 import { rootMessage } from './engine.js';
@@ -3159,6 +3160,56 @@ describe('PostgreSQL transaction and RLS boundary', () => {
         await errorOf(repository.registerSchema({ ...base, schema: { ...narrowed, schemaVersion: 2 }, dryRun: false }))
       ).toMatchObject({ code: 'idempotency', details: { workspace: `${seed.teamId}/${seed.appId}` } });
       expect(narrowed.entities.length).toBeGreaterThan(0);
+    } finally {
+      await removeWorkspace(seed);
+    }
+  }, 120000);
+
+  it('主干的记录带着系统字段（浏览器推送的都带）：多一个实体的下一版照常演练与登记，之后新实体的记录与旧记录的修改照常合并', async () => {
+    const seed = { ...input, teamId: randomUUID(), appId: 'system-fields', bootstrapKey: randomUUID() };
+    await repository.initialize(seed);
+    const op = (data: Record<string, unknown>) => commands.operation(admin, seed.teamId, seed.appId, command(data));
+    const schema: SchemaManifest = {
+      schemaVersion: assetSchema.schemaVersion + 1,
+      entities: [...assetSchema.entities, ...planningSchema.entities]
+    };
+    const written = { createdAt: '2026-12-23T00:00:00.000Z', createdBy: admin.id };
+    const computers = (description: string | null, updatedAt: string, updatedBy: string | null): Records => ({
+      computers: { entity: 'AssetCategory', fields: { name: '电脑', description, ...written, updatedAt, updatedBy } }
+    });
+    /** 从主干头开一条分支，推送一个版本并合并到主干。 */
+    const land = async (task: string, before: Records, after: Records) => {
+      const { head } = await projected.read(admin, seed.teamId, seed.appId);
+      await op({ type: 'task', id: task, name: task, expectedHead: head });
+      const changes = diffRecords(before, after, namespaceOf(schema));
+      const commits = [taskCommit({ id: `${task}-1`, parent: head, authorId: admin.id, message: task, changes })];
+      await op({ type: 'upload', register: null, taskId: task, expectedHead: head, commits });
+      await op({ type: 'merge_branch', taskId: task, title: task, description: '', expectedSource: `${task}-1` });
+    };
+    try {
+      await op({ type: 'policy', stages: [], expectedVersion: 1 });
+      const imported = computers(null, written.createdAt, null);
+      await land('import', {}, imported);
+      const target = { teamId: seed.teamId, appId: seed.appId, schema, releaseId: 'release-9' };
+      const { schemaVersion } = schema;
+      expect(await repository.registerSchema({ ...target, dryRun: true })).toEqual({
+        status: 'upgradable',
+        schemaVersion
+      });
+      expect(await repository.registerSchema({ ...target, dryRun: false })).toEqual({
+        status: 'upgraded',
+        schemaVersion
+      });
+      const edited: Records = { ...computers('每年盘点', '2026-12-24T00:00:00.000Z', admin.id), p1: project('Apollo') };
+      await land('edit', imported, edited);
+      const { rows } = await pool.query(
+        'SELECT entity_id, fields FROM rx_team.records WHERE team_id = $1 AND app_id = $2 ORDER BY entity_id',
+        [seed.teamId, seed.appId]
+      );
+      expect(rows).toEqual([
+        { entity_id: 'computers', fields: edited.computers.fields },
+        { entity_id: 'p1', fields: expect.objectContaining({ title: 'Apollo' }) }
+      ]);
     } finally {
       await removeWorkspace(seed);
     }

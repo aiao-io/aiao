@@ -12,6 +12,7 @@
  */
 import { stageCoverage, type StageCoverage } from '../approval.js';
 import { protectionLevelWords } from '../glossary.js';
+import { invitationsEnabled } from '../invitations-switch.js';
 import { CollaborationError, demand, type Member, type Policy, type Stage, type WorkspaceSummary } from '../model.js';
 import { protectionOf, stagesFor, type ProtectionLevel } from '../protection.js';
 import { canonical } from '../records.js';
@@ -424,12 +425,18 @@ function reviewerHint(ctx: Context): HTMLElement[] {
   return [shortfallNotice(ctx, 'protection-reviewer-hint', severity, text)];
 }
 
-/** 合格审核者不足的警告与出路：去「邀请成员」邀请、到「成员与权限」调整角色、改为无需审核。 */
+/** 合格审核者不足的警告与出路：去「邀请成员」邀请（不用邀请的部署没有这一项）、到「成员与权限」调整角色、改为无需审核。 */
 function shortfallNotice(ctx: Context, testid: string, severity: Severity, content: HTMLElement): HTMLElement {
   const body = element('div', '', 'space-y-2');
   const outlets = element('div', '', 'flex flex-wrap gap-2');
   outlets.append(
-    outlet('去「邀请成员」邀请审核者、合并者或管理员', 'invite', () => ctx.options.navigate(workbenchPath('invite'))),
+    ...(invitationsEnabled() ?
+      [
+        outlet('去「邀请成员」邀请审核者、合并者或管理员', 'invite', () =>
+          ctx.options.navigate(workbenchPath('invite'))
+        )
+      ]
+    : []),
     outlet('到「成员与权限」调整角色', 'members', () => ctx.options.navigate(workbenchPath('members')))
   );
   if (ctx.draft.level !== 'none') outlets.append(outlet('改为无需审核', 'none', () => choose(ctx, 'none')));

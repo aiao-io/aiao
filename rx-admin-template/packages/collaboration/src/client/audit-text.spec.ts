@@ -62,6 +62,11 @@ const context: AuditContext = {
 const samples: Record<string, Record<string, unknown>> = {
   bootstrap: { initialAdminId: 'u-admin', protection: 'review' },
   set_quota: { before: { versions: null, storage: null }, after: { versions: 60000, storage: null } },
+  add_member: {
+    userId: 'u-yi',
+    permissions: rolePresets.editor,
+    result: { userId: 'u-yi', generation: 1 }
+  },
   invite: {
     id: 'inv-1',
     permissions: rolePresets.editor,
@@ -302,7 +307,8 @@ describe('六个类别（ADMIN-US-259 技术笔记「类别是客户端概念」
       'accept_invite',
       'decline_invite',
       'member',
-      'leave'
+      'leave',
+      'add_member'
     ]);
     expect(auditActionsOf('branches')).toEqual([
       'task',
@@ -397,6 +403,17 @@ describe('各事件的句子（ADMIN-US-259 AC#1、AC#2）', () => {
         result: { previousPermissions: [], previousActive: false }
       })
     ).toBe('重新启用了 yi@example.test：改为 编辑者');
+    // 宿主先插一条停用的成员行再授权：代次还是 0，说明从没当过成员（ADMIN-US-291 AC#25）
+    const granted = (expectedGeneration: number) =>
+      textOf('member', {
+        userId: 'u-yi',
+        permissions: rolePresets.editor,
+        active: true,
+        expectedGeneration,
+        result: { previousPermissions: [], previousActive: false }
+      });
+    expect(granted(0)).toBe('把 yi@example.test 加为成员，角色为 编辑者');
+    expect(granted(2)).toBe('重新启用了 yi@example.test：改为 编辑者');
     expect(textOf('member', { userId: '018f2b9e-0000-7000-8000-00000000beef', permissions: [], active: false })).toBe(
       '把 已离开的成员 0000beef 移出了工作台'
     );
@@ -446,6 +463,8 @@ describe('各事件的句子（ADMIN-US-259 AC#1、AC#2）', () => {
       textOf('set_quota', { before: { versions: 500, storage: 1048576 }, after: { versions: 1000, storage: null } })
     ).toBe('设置了工作台的配额：版本数 500 → 1,000，存储配额 1.0 MiB → 部署默认值');
     expect(textOf('set_quota', {})).toBe('设置了工作台的配额');
+    expect(textOf('add_member', undefined, 'deploy:run-7')).toBe('把 yi@example.test 加为成员，角色为 编辑者');
+    expect(textOf('add_member', { userId: 'u-yi' })).toBe('把 yi@example.test 加为成员');
     expect(textOf('set_quota', { before: { versions: 'x', storage: null }, after: { versions: 1, storage: 1 } })).toBe(
       '设置了工作台的配额'
     );
@@ -776,7 +795,8 @@ describe('事件徽章（审计页照 GitHub 对话时间线的圆形图标徽�
       expect(badgeOf(action), action).toEqual({ icon: 'git-pull-request', tone: 'success' });
     for (const action of ['revoke_invite', 'decline_invite', 'delete_task'])
       expect(badgeOf(action).tone, action).toBe('danger');
-    expect(badgeOf('accept_invite')).toEqual({ icon: 'user-plus', tone: 'success' });
+    for (const action of ['accept_invite', 'add_member'])
+      expect(badgeOf(action), action).toEqual({ icon: 'user-plus', tone: 'success' });
   });
 
   it('随事件内容变化的徽章：审核结论、变更请求状态、角色调整、移交答复与处理讨论', () => {

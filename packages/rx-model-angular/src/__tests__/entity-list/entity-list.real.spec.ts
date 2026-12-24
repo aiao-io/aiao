@@ -314,7 +314,7 @@ describe('EntityListComponent（真实组件）', () => {
     expect(tableOf(fixture).records).toHaveLength(2);
     expect(isRowDragEnabled(tableOf(fixture) as never)).toBe(false);
     await pick('分组字段', '不分组');
-    expect(tableOf(fixture).options['groupBy']).toEqual([]);
+    expect(tableOf(fixture).options['groupBy']).toBeUndefined();
     await open('排序');
     button('清除排序').click();
     await settle();
@@ -334,7 +334,7 @@ describe('EntityListComponent（真实组件）', () => {
     await pick('分组字段', completedTitle);
     fixture.componentRef.setInput('name', 'Task');
     await settle();
-    expect(tableOf(fixture).options['groupBy']).toEqual([]);
+    expect(tableOf(fixture).options['groupBy']).toBeUndefined();
     fixture.componentRef.setInput('name', 'Todo');
     await settle();
     expect(tableOf(fixture).columns.map(column => column['field'])).toEqual(originalFields);

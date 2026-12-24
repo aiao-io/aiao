@@ -23,6 +23,9 @@
 --   审计详情与引擎的白名单（协作包 audit-details.ts 的 memberAuditFields）、快照（脱敏邮箱与角色）逐项相同；每个团队的每个工作区
 --   （部署里只有一个）各写一份：审计、通知、版本行修订号与审计条数各加一，再以新修订号在团队频道 rx:team:<团队> 上广播 changed。
 --   一个事务一个操作 ID（admin.team_operation，事务内有效）。团队没有任何工作区时报错（失败关闭）：没有地方审计，就不让成员改动提交。
+--   两个事件触发器先问宿主应用是否放行操作者（admin_private.admitted_by_host()，202611160001），不放行时 forbidden：六个命令每个都改邀请
+--   或成员的代次，都会走到其中一个。
+--   部署方把已有账号直接加为成员（admin_private.add_member()）同样在这里记审计与广播，执行者是部署身份。
 -- 三、阶段 M 的引擎经 lock_members() 共享锁团队的全部成员行；ADMIN-US-290 阶段 C 起 Admin 专属命令按平台的锁顺序只锁用到的成员行
 --   （团队行 FOR NO KEY UPDATE → 平台的 rx_team.pull_members()，构建计划 C10、§6），lock_members() 随之删掉。降级与批准照旧不能交错：
 --   两边都先锁团队行，平台在团队行之下以 FOR SHARE 读审核人的成员行。
@@ -215,6 +218,18 @@ END
 $$;
 REVOKE ALL ON FUNCTION admin_private.member_leave_verified() FROM PUBLIC, anon, authenticated;
 
+-- 二、宿主应用不放行的账号不能动成员与邀请
+CREATE OR REPLACE FUNCTION admin_private.require_admitted()
+RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NOT admin_private.admitted_by_host() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501', DETAIL = 'the host application does not admit this account';
+  END IF;
+END
+$$;
+REVOKE ALL ON FUNCTION admin_private.require_admitted() FROM PUBLIC, anon, authenticated;
+
 -- 二、邀请的事件：创建与重发、撤销、接受、拒绝
 CREATE OR REPLACE FUNCTION admin_private.invitation_events()
 RETURNS trigger
@@ -230,6 +245,7 @@ BEGIN
   IF v_actor IS NULL THEN
     RETURN NULL;
   END IF;
+  PERFORM admin_private.require_admitted();
   -- 创建（INSERT，预期的版本号为 0）与重发（仍待接受、版本号变了）；OLD 只在 UPDATE 的分支里读
   IF TG_OP = 'INSERT' THEN
     v_action := 'invite';
@@ -288,10 +304,11 @@ DECLARE
   v_leftover jsonb;
   v_snapshot jsonb;
 BEGIN
-  -- 迁移所有者的改动不记；接受邀请让停用的成员重新启用由邀请的触发器记
+  -- 迁移所有者的改动不记；接受邀请让停用的成员重新启用由邀请的触发器记（准入也由它核对）
   IF v_actor IS NULL OR (v_actor = NEW.user_id AND NOT OLD.active AND NEW.active) THEN
     RETURN NULL;
   END IF;
+  PERFORM admin_private.require_admitted();
   v_leave := v_actor = NEW.user_id AND OLD.active AND NOT NEW.active;
   v_snapshot := CASE WHEN v_leave THEN pg_catalog.jsonb_build_object('actor', admin_private.mask_email(NEW.email))
     ELSE pg_catalog.jsonb_build_object('actor', admin_private.mask_email(admin_private.member_email(NEW.team_id, v_actor)),
@@ -331,6 +348,62 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION admin_private.member_events() FROM PUBLIC, anon, authenticated;
+
+-- 部署方把已有账号直接加为成员：不用邀请的部署用它（协作包的 bootstrap --add-member，宿主自己的 SQL 也能直接调用）。只给迁移所有者。
+-- 账号要在认证服务里、邮箱已确认；权限必须是五个角色预设之一。停用过的成员重新启用，代次加一；已经是有效成员时，权限相同什么都不做、
+-- 返回 false，权限不同则拒绝（state：到成员页改，那里有最后一名管理员的检查）。与成员命令同一把锁：先锁团队行。
+CREATE OR REPLACE FUNCTION admin_private.add_member(p_team_id text, p_user_id text, p_permissions text[], p_run_id text)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_vocabulary constant text[] := ARRAY['read', 'edit', 'comment', 'review', 'merge', 'manage'];
+  v_permissions text[];
+  v_role text := admin_private.role_of(p_permissions);
+  v_email text;
+  v_member rx_team.members%ROWTYPE;
+  v_details jsonb;
+  v_app text;
+BEGIN
+  IF v_role IS NULL OR v_role = 'custom' THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'the permissions must be one of the five role presets';
+  END IF;
+  IF coalesce(p_run_id, '') = '' THEN
+    RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'p_run_id must name the deployment that adds the member';
+  END IF;
+  v_permissions := ARRAY(SELECT v.p FROM pg_catalog.unnest(v_vocabulary) WITH ORDINALITY AS v(p, i)
+    WHERE v.p = ANY (p_permissions) ORDER BY v.i);
+  PERFORM 1 FROM rx_team.teams t WHERE t.team_id = p_team_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002', DETAIL = 'no such team';
+  END IF;
+  SELECT pg_catalog.lower(pg_catalog.btrim(u.email)) INTO v_email
+  FROM auth.users u WHERE u.id::text = p_user_id AND u.email_confirmed_at IS NOT NULL;
+  IF v_email IS NULL THEN
+    RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002', DETAIL = 'no account with a confirmed email has this id';
+  END IF;
+  SELECT m.* INTO v_member FROM rx_team.members m WHERE m.team_id = p_team_id AND m.user_id = p_user_id FOR UPDATE;
+  IF v_member.active THEN
+    IF v_member.permissions @> v_permissions AND v_member.permissions <@ v_permissions THEN
+      RETURN false;
+    END IF;
+    RAISE EXCEPTION 'state' USING ERRCODE = '22023',
+      DETAIL = 'the account is already a member with other permissions: change them on the members page';
+  END IF;
+  INSERT INTO rx_team.members AS m (team_id, user_id, email, permissions, generation, active)
+  VALUES (p_team_id, p_user_id, v_email, v_permissions, 1, true)
+  ON CONFLICT (team_id, user_id) DO UPDATE
+    SET email = EXCLUDED.email, permissions = EXCLUDED.permissions, active = true, generation = m.generation + 1
+  RETURNING m.* INTO v_member;
+  v_details := pg_catalog.jsonb_build_object('userId', p_user_id, 'permissions', pg_catalog.to_jsonb(v_permissions),
+    'result', pg_catalog.jsonb_build_object('userId', p_user_id, 'generation', v_member.generation),
+    'snapshot', pg_catalog.jsonb_build_object('member', admin_private.mask_email(v_email), 'role', v_role));
+  FOR v_app IN SELECT admin_private.team_workspaces(p_team_id) LOOP
+    PERFORM admin_private.publish_team_event(p_team_id, v_app, 'deploy:' || p_run_id, 'add_member', v_details, '[]'::jsonb);
+  END LOOP;
+  RETURN true;
+END
+$$;
+REVOKE ALL ON FUNCTION admin_private.add_member(text, text, text[], text) FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS admin_invitations_order ON rx_team.invitations;
 CREATE TRIGGER admin_invitations_order

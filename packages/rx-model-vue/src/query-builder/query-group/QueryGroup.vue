@@ -42,8 +42,10 @@ const props = withDefaults(
     dragDropHandler?: QueryDragDropHandler;
     /** 是否允许展开/收起组 */
     allowCollapse?: boolean;
+    /** 平铺条件：只用「且」连接、不分组，不显示且 / 或切换与添加分组 */
+    flat?: boolean;
   }>(),
-  { errors: () => [], depth: 0, maxDepth: 5, allowCollapse: true }
+  { errors: () => [], depth: 0, maxDepth: 5, allowCollapse: true, flat: false }
 );
 
 const emit = defineEmits<{
@@ -236,7 +238,10 @@ defineExpose({
       :class="{ 'mb-2': !collapsed, 'bg-base-100 sticky top-0 z-10 py-1': depth === 0 }"
       data-rx-group-toolbar
     >
-      <div class="join">
+      <div
+        v-if="!flat"
+        class="join"
+      >
         <Button
           class="btn btn-xs join-item"
           :class="group.combinator !== 'and' ? 'btn-ghost' : 'btn-primary'"
@@ -290,6 +295,7 @@ defineExpose({
 
         <!-- 达到上限时保留按钮并禁用，而不是整个条件渲染掉（超出需给出可见原因） -->
         <Button
+          v-if="!flat"
           class="btn btn-ghost btn-xs"
           :disabled="!canAddGroup"
           :title="canAddGroup ? undefined : nestingLimitHint"
@@ -299,7 +305,7 @@ defineExpose({
           {{ t('text.4431aae209') }}
         </Button>
         <span
-          v-if="!canAddGroup"
+          v-if="!flat && !canAddGroup"
           class="text-base-content/50 text-xs"
           role="status"
           >{{ nestingLimitHint }}</span

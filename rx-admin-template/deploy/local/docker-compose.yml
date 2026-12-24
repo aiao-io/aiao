@@ -276,6 +276,8 @@ services:
       KONG_ADMIN_LISTEN: 'off'
       KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
       KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
+      # 先于 PostgREST（空闲 30 秒起关闭）丢掉空闲连接，否则恰好在它关闭时发出的 POST 会得到 502
+      KONG_UPSTREAM_KEEPALIVE_IDLE_TIMEOUT: 20
       # 协作命令请求体上限 4 MiB
       KONG_NGINX_HTTP_CLIENT_MAX_BODY_SIZE: 5m
     volumes:

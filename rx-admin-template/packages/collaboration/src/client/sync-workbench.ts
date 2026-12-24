@@ -36,6 +36,7 @@ import {
   type AttentionSource,
   type AttentionStorage
 } from './attention.js';
+import { routerPath } from './base-path.js';
 import { BranchManagement, deletedItems, transferredItems, transferredNotices } from './branch-management.js';
 import { priorHistoryDialog } from './branch-update-view.js';
 import {
@@ -3238,7 +3239,7 @@ export function defaultSyncWorkbench(base = '/collaboration-api', session?: Auth
       persistence: navigator.storage,
       accountChannel: browserAccountChannel,
       schemaTabChannel: browserSchemaTabChannel,
-      path: () => window.location.pathname,
+      path: () => routerPath(window.location.pathname),
       events: window,
       visibility: document,
       schedule: callback => window.requestAnimationFrame(callback)

@@ -59,6 +59,15 @@ describe('ValueInput（真实组件）', () => {
     return { wrapper, viaCallback, vm: wrapper.vm as unknown as ValueInputVM };
   }
 
+  it('枚举值按显示名列出，没有显示名的照原样（US-551）', async () => {
+    const { wrapper } = render({ operator: 'in', enumOptions: ['on', 'off'], value: ['on', 'off'] });
+    await wrapper.setProps({ enumLabels: { on: '正常' } });
+    expect(wrapper.text()).toContain('正常, off');
+    const single = render({ enumOptions: ['on'], value: 'on' });
+    await single.wrapper.setProps({ enumLabels: { on: '正常' } });
+    expect(single.wrapper.text()).toContain('正常');
+  });
+
   it('按 fieldType + operator 推导输入形态', () => {
     expect(render({ fieldType: 'string' }).vm.inputType).toBe('string');
     expect(render({ fieldType: 'number' }).vm.inputType).toBe('number');

@@ -11,7 +11,11 @@
 >
   <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
     <span class="font-medium">{{ displayName() }}</span>
-    @if ($isFilterQuery()) {
+    @if (isRemote()) {
+      <span class="text-base-content/70 text-xs" data-testid="entity-list-count" role="status">
+        {{ remoteCount() }}
+      </span>
+    } @else if ($isFilterQuery()) {
       <span class="badge badge-ghost badge-sm">{{ t('text.3a517ca2dd', { p0: filteredCount() }) }}</span>
     }
     <ng-content select="[toolbarStart]" />
@@ -49,6 +53,18 @@
       </button>
       <div class="divider divider-horizontal mx-0.5 h-5 self-center"></div>
     }
+    @if (canRefresh()) {
+      <button
+        class="btn btn-ghost btn-sm btn-square"
+        [attr.aria-label]="t('list.remote.refresh')"
+        [title]="t('list.remote.refresh')"
+        (action)="refreshSource()"
+        type="button"
+        uiButton
+      >
+        <svg class="h-3.5 w-3.5" [lucideIcon]="Refresh"></svg>
+      </button>
+    }
     <rx-list-view-settings [fields]="viewFields()" [value]="viewState()" (valueChange)="onViewSettingsChange($event)" />
     <div [modal]="true" [open]="showFilterPopover()" (openChange)="showFilterPopover.set($event)" uiPopover>
       <button class="btn btn-ghost btn-sm gap-1" [class.btn-active]="isQueryActive()" type="button" uiPopoverTrigger>
@@ -69,6 +85,7 @@
           <div class="flex min-h-0 flex-1 flex-col" data-rx-filter-body>
             <rx-query-builder
               [fields]="queryBuilderFields()"
+              [flat]="isFilterFlat()"
               [initialQuery]="queryBuilderInitialQuery()"
               (queryChange)="onQueryChange($event)"
               (validationChange)="onValidationChange($event)"
@@ -150,6 +167,16 @@
   </div>
 }
 
+<!-- 数据源取数失败（US-551） -->
+@if (sourceError(); as error) {
+  <div class="alert alert-error alert-soft mx-4 mt-2 py-2 text-sm" data-testid="entity-list-error" role="alert">
+    <span>{{ error }}</span>
+    @if (canRefresh()) {
+      <button class="btn btn-sm" (action)="retrySource()" type="button" uiButton>{{ t('list.remote.retry') }}</button>
+    }
+  </div>
+}
+
 <!-- 表格主体 -->
 <div class="min-h-0 flex-1">
   @if (isBrowser) {
@@ -172,9 +199,12 @@
         (sortClicked)="onSortClicked($event)"
       >
         <div class="flex flex-col items-center gap-1 py-10" data-testid="entity-empty-state" emptyState>
-          <span class="text-base-content/40 text-sm">{{ t('common.noData') }}</span>
-          @if (!isSelectMode() && !isCreateBlocked()) {
-            <span class="text-base-content/40 text-sm">{{ t('text.0d4d0cde26', { p0: displayName() }) }}</span>
+          <!-- 取数失败时不知道有没有数据，说明在上方 -->
+          @if (!sourceError()) {
+            <span class="text-base-content/40 text-sm">{{ t('common.noData') }}</span>
+            @if (!isSelectMode() && !isCreateBlocked()) {
+              <span class="text-base-content/40 text-sm">{{ t('text.0d4d0cde26', { p0: displayName() }) }}</span>
+            }
           }
         </div>
       </rx-query-table>

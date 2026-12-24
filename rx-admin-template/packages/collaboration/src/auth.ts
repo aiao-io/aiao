@@ -3,7 +3,8 @@
  * 三端应用的外壳（路由守卫、顶栏）在首屏就要用到它们，从这里导入不会把团队协作的其余代码带进首屏。
  */
 export { followSessionAccount, type AccountFollowHandlers, type FollowedSession } from './client/account-follow.js';
-export { mountAccount, type AccountMenuOptions } from './client/account-menu.js';
+export { mountAccount, type AccountMenuLink, type AccountMenuOptions } from './client/account-menu.js';
+export { routerPath, setBasePath, siteHref } from './client/base-path.js';
 export { carriesInvitation } from './client/invitation-link.js';
 export { mountLogin, type LoginPageOptions } from './client/login-page.js';
 // 订单页的登记（ADMIN-US-284）：三端 `space-pages.ts` 在首屏就读它
@@ -22,7 +23,14 @@ export {
   type RecordIdsFilter,
   type RecordListState
 } from './client/record-filter.js';
-export { AuthSession, authSession, type AuthConfig, type MessageTone } from './client/session.js';
+export {
+  AuthSession,
+  authSession,
+  registerAuthSession,
+  type AuthConfig,
+  type AuthSessionOptions,
+  type MessageTone
+} from './client/session.js';
 export {
   ShellLocationSignal,
   locationGrants,
@@ -84,7 +92,8 @@ export {
 export { mountWorkbenchUnreachable, type WorkbenchUnreachableOptions } from './client/workbench-unreachable.js';
 // 注册实体进提交通道的启动期校验（ADMIN-US-246）：三端经 validateWorkbenchDeclarations() 调用，错误类型供测试与错误页识别
 export { WorkbenchEntityError, type ChannelEntityProblem, type ChannelEntityReason } from './channel-entities.js';
-export { roleLabel, type Role } from './roles.js';
+export { invitationsEnabled, setInvitationsEnabled } from './invitations-switch.js';
+export { roleLabel, rolePresets, type Role, type RoleId } from './roles.js';
 export {
   noSpaceAccess,
   requiredRoles,

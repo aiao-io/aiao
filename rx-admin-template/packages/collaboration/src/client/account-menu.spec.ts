@@ -4,7 +4,9 @@ import type { Identity } from '../model.js';
 import type { Role } from '../roles.js';
 import { answerTabs } from './account-channel.js';
 import { mountAccount, type AccountMenuOptions } from './account-menu.js';
+import { setBasePath } from './base-path.js';
 import { workbenchDropper } from './device-copy.js';
+import { deviceDataLogout } from './device-data-entry.js';
 import type { ModalDialog } from './elements.js';
 import { registerWorkbenchLeaver } from './leave-workbench-entry.js';
 import { recordOrderCopy } from './order-copy.js';
@@ -64,6 +66,9 @@ function setup(
   return { host, fake, navigate, dispose, details, item };
 }
 
+/** 看得出翻没翻译的译文：词条前面加上 EN */
+const english = (key: string) => key.replace('collaboration.', 'EN ');
+
 describe('顶栏账号菜单', () => {
   it('未登录时是「登录」：带着当前地址去登录页', () => {
     const fake = new FakeSession();
@@ -99,6 +104,106 @@ describe('顶栏账号菜单', () => {
     expect(item('工作台')).toBeUndefined();
     expect(item('团队协作')).toBeUndefined();
     expect(item('退出账号')).toBeDefined();
+  });
+  it('宿主给出显示名（ADMIN-US-291 AC#16）：菜单里名字在前、邮箱在下，头像取名字的首字，可访问名称与悬停提示两样都有；名字变化时重绘，没有名字时只显示邮箱', () => {
+    let name: string | null = '张三';
+    let changed: () => void = () => undefined;
+    const unsubscribe = vi.fn();
+    const { details, dispose } = setup(undefined, undefined, undefined, undefined, {
+      displayName: () => name,
+      subscribeDisplayName: listener => {
+        changed = listener;
+        return unsubscribe;
+      }
+    });
+    const summary = () => details()!.querySelector('summary')!;
+    const lines = () =>
+      [...details()!.querySelectorAll('[data-testid="account-menu"] p')].map(node => node.textContent);
+    expect(summary().textContent).toBe('账号：张张三 · alice@example.test');
+    expect(summary().title).toBe('张三 · alice@example.test');
+    const visible = [...summary().children].filter(node => !node.classList.contains('sr-only'));
+    expect(visible.map(node => node.textContent)).toEqual(['张']);
+    /** 展开后菜单里的头像 */
+    const face = () => details()!.querySelector('.size-10')!.textContent;
+    expect(face()).toBe('张');
+    expect(lines()).toEqual(['张三', 'alice@example.test', '已登录']);
+
+    details()!.open = true;
+    name = '李四';
+    changed();
+    expect(lines()).toEqual(['李四', 'alice@example.test', '已登录']);
+    expect(details()!.open).toBe(true);
+
+    for (const none of [null, '', '  ']) {
+      name = none;
+      changed();
+      expect(lines()).toEqual(['alice@example.test', '已登录']);
+      expect(summary().textContent).toBe('账号：Aalice@example.test');
+      expect(face()).toBe('A');
+    }
+    dispose();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+  it('侧栏里直接看得见的是显示名，邮箱只给读屏；没有显示名时看得见的是邮箱（ADMIN-US-291 AC#16）', () => {
+    const visible = (extra: Partial<AccountMenuOptions>) => {
+      const { details, dispose } = setup(undefined, undefined, undefined, undefined, {
+        placement: 'sidebar',
+        ...extra
+      });
+      const summary = details()!.querySelector('summary')!;
+      const text = [summary.querySelector('.workbench-account-name')!.textContent, summary.textContent];
+      dispose();
+      return text;
+    };
+    expect(visible({ displayName: () => '张三' })).toEqual(['张三', '账号：张张三 · alice@example.test']);
+    expect(visible({})).toEqual(['alice@example.test', '账号：Aalice@example.test']);
+  });
+  it('显示名恰好是界面词条时也原样显示，不翻译（ADMIN-US-291 AC#16）', () => {
+    const { details } = setup(undefined, undefined, undefined, undefined, {
+      placement: 'sidebar',
+      displayName: () => '已登录',
+      translate: english
+    });
+    expect(details()!.querySelector('.workbench-account-name')!.textContent).toBe('已登录');
+    const lines = [...details()!.querySelectorAll('[data-testid="account-menu"] p')].map(node => node.textContent);
+    expect(lines).toEqual(['已登录', 'alice@example.test', 'EN 已登录']);
+  });
+  it('宿主给出链接（ADMIN-US-291 AC#17）：排在「此设备上的数据」之上，名字原样显示，点它收起菜单并应用内跳转；按着修饰键时交给浏览器；每次重绘重新读', () => {
+    setBasePath('/admin/');
+    try {
+      let links = [
+        { label: '我的账号', url: '/account?tab=profile' },
+        { label: '退出账号', url: '/bye' }
+      ];
+      const fake = new FakeSession();
+      const { host, details, navigate } = setup(fake, undefined, undefined, undefined, {
+        links: () => links,
+        translate: english
+      });
+      const rows = () => [...details()!.querySelectorAll('li')].map(node => node.textContent);
+      const link = () => host.querySelector<HTMLAnchorElement>('[data-testid="account-link"]')!;
+      expect(rows()).toEqual(['我的账号', '退出账号', 'EN 此设备上的数据', 'EN 退出账号']);
+      expect(link().getAttribute('href')).toBe('/admin/account?tab=profile');
+
+      details()!.open = true;
+      const press = (init: MouseEventInit) => {
+        const event = new window.MouseEvent('click', { bubbles: true, cancelable: true, ...init } as never);
+        link().dispatchEvent(event as unknown as Event);
+        return event.defaultPrevented;
+      };
+      expect(press({ metaKey: true })).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(details()!.open).toBe(true);
+      expect(press({})).toBe(true);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/account?tab=profile');
+      expect(details()!.open).toBe(false);
+
+      links = [];
+      fake.dispatchEvent(new RuntimeEvent('change'));
+      expect(rows()).toEqual(['EN 此设备上的数据', 'EN 退出账号']);
+    } finally {
+      setBasePath('/');
+    }
   });
   it('账号菜单提供此设备数据清理入口，但不再列出已下线的本机工作台库（ADMIN-US-267 AC#2）', () => {
     const { details, item, host } = setup();
@@ -249,6 +354,225 @@ describe('顶栏账号菜单', () => {
     expect(() =>
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     ).not.toThrow();
+  });
+});
+
+describe('账号菜单与键盘焦点（ADMIN-US-291 AC#18）', () => {
+  /** 菜单前后各有一个按钮的页面；`tab` 像浏览器那样在按着 Tab 的时候移动焦点，`null` 是走出页面。 */
+  function page(
+    storage = { ledger: memoryStorage(), intents: memoryStorage() },
+    extra: Partial<AccountMenuOptions> = {},
+    location?: ShellLocationSignal
+  ) {
+    const before = document.createElement('button');
+    document.body.append(before);
+    const mounted = setup(undefined, location, undefined, storage, {
+      ...extra,
+      links: () => [{ label: '账户详情', url: '/account' }]
+    });
+    const after = document.createElement('button');
+    document.body.append(after);
+    const press = (type: string) =>
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent(type, { key: 'Tab', bubbles: true }));
+    const tab = (to: HTMLElement | null) => {
+      press('keydown');
+      if (to) to.focus();
+      else (document.activeElement as HTMLElement).blur();
+      press('keyup');
+    };
+    const summary = () => mounted.details()!.querySelector('summary')!;
+    const open = () => mounted.details()!.open;
+    const expand = () => {
+      mounted.details()!.open = true;
+      summary().focus();
+    };
+    return { ...mounted, before, after, tab, summary, open, expand };
+  }
+  const entries = (details: HTMLDetailsElement) => [...details.querySelectorAll<HTMLElement>('ul a, ul button')];
+
+  it('在菜单里逐项移动时保持展开；从最后一项 Tab 出去、从开关 Shift+Tab 出去、走出页面时收起，焦点留在新的位置', () => {
+    const { details, before, after, tab, summary, open, expand } = page();
+    expand();
+    for (const entry of entries(details()!)) {
+      tab(entry);
+      expect(open()).toBe(true);
+    }
+    tab(after);
+    expect(open()).toBe(false);
+    expect(document.activeElement).toBe(after);
+
+    expand();
+    tab(entries(details()!)[0]);
+    tab(summary());
+    expect(open()).toBe(true);
+    tab(before);
+    expect(open()).toBe(false);
+
+    expand();
+    tab(null);
+    expect(open()).toBe(false);
+  });
+  it('不是 Tab 键带走的焦点不收起：重绘、切到别的窗口、按下菜单项时焦点落到外层容器', () => {
+    const { details, after, tab, open, expand, fake } = page();
+    expand();
+    tab(entries(details()!)[0]);
+    entries(details()!)[0].blur();
+    expect(open()).toBe(true);
+    entries(details()!)[0].focus();
+    fake.dispatchEvent(new RuntimeEvent('change'));
+    expect(open()).toBe(true);
+    entries(details()!)[0].focus();
+    after.focus();
+    expect(open()).toBe(true);
+    // 上一次 Tab 出去时松开按键在菜单外：再展开之后不能还当成按着 Tab
+    expand();
+    tab(after);
+    expand();
+    after.focus();
+    expect(open()).toBe(true);
+  });
+  it('「退出账号」的确认框拿走焦点时菜单保持展开；取消或按 Esc 之后收起，焦点回到开关', async () => {
+    const storage = { ledger: memoryStorage(), intents: memoryStorage() };
+    recordOrderCopy(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+    const { details, item, tab, summary, open, expand } = page(storage);
+    const dialog = () => document.querySelector<ModalDialog>('[data-testid="sign-out-confirm"]');
+    const cancel = () => dialog()!.querySelector<HTMLButtonElement>('[data-testid="sign-out-cancel"]')!;
+    for (const dismiss of [() => cancel().click(), () => dialog()!.close()]) {
+      expand();
+      tab(item('退出账号'));
+      // 回车打开：确认框拿走焦点时回车还没松开
+      item('退出账号').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      item('退出账号').click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(cancel()));
+      expect(open()).toBe(true);
+      dismiss();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(summary()));
+      expect(details()!.open).toBe(false);
+    }
+  });
+  it('取消退出时只有菜单还开着才把焦点交回开关：从别处换用账号、或等待询问时已经 Tab 走开的，焦点回到原来的地方', async () => {
+    const storage = { ledger: memoryStorage(), intents: memoryStorage() };
+    recordOrderCopy(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+    const hub = accountHub();
+    const { item, tab, after, expand } = page(storage, { channel: () => hub.open(), askWait: 20 });
+    const dialog = () => document.querySelector<ModalDialog>('[data-testid="sign-out-confirm"]');
+    const dismiss = async () => {
+      await vi.waitFor(() => expect(dialog()).not.toBeNull());
+      dialog()!.querySelector<HTMLButtonElement>('[data-testid="sign-out-cancel"]')!.click();
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(after));
+    };
+    after.focus();
+    void deviceDataLogout()!();
+    await dismiss();
+
+    expand();
+    tab(item('退出账号'));
+    item('退出账号').click();
+    tab(after);
+    await dismiss();
+  });
+  it('退出被拦下时菜单重新展开写明原因，等待检查时已经 Tab 走开的也看得到（退出账号与退出工作台）', async () => {
+    const hub = accountHub();
+    answerTabs(hub.open(), 'tab-2', { state: () => ({ workbench: true, unsaved: true, path: '/workbench/entities' }) });
+    const signal = new ShellLocationSignal();
+    signal.set({
+      kind: 'space',
+      teamId: 'team',
+      appId: 'assets',
+      name: '工作台甲',
+      role: 'viewer',
+      permissions: [],
+      loading: false,
+      databaseConnected: true
+    });
+    const { details, item, tab, after, open, expand } = page(
+      undefined,
+      { channel: () => hub.open(), askWait: 20 },
+      signal
+    );
+    let answer: (reason: string) => void = () => undefined;
+    const unregister = registerWorkbenchLeaver(() => new Promise<string>(resolve => (answer = resolve)));
+    for (const [name, reason, settle] of [
+      ['退出账号', '/workbench/entities', () => undefined],
+      ['退出工作台', '有待确认的请求', () => answer('有待确认的请求')]
+    ] as const) {
+      expand();
+      tab(item(name));
+      item(name).click();
+      tab(after);
+      expect(open()).toBe(false);
+      settle();
+      await vi.waitFor(() => expect(details()!.textContent).toContain(reason));
+      expect(open()).toBe(true);
+      expect(document.activeElement).toBe(after);
+    }
+    unregister();
+  });
+  it('菜单重绘时焦点原本在菜单里的回到开关，之后 Tab 走开照样收起；焦点在别处时不动', () => {
+    const { details, before, after, tab, summary, open, expand, fake } = page();
+    expand();
+    tab(entries(details()!)[1]);
+    fake.dispatchEvent(new RuntimeEvent('change'));
+    expect(open()).toBe(true);
+    expect(document.activeElement).toBe(summary());
+    tab(before);
+    expect(open()).toBe(false);
+    after.focus();
+    fake.dispatchEvent(new RuntimeEvent('change'));
+    expect(document.activeElement).toBe(after);
+  });
+  it('点菜单项时菜单当场重绘，同一次点击不当作点在外面：写明的原因看得到', () => {
+    const { item, open, expand, fake } = page();
+    expand();
+    item('退出账号').addEventListener('click', () => fake.dispatchEvent(new RuntimeEvent('change')));
+    // 浏览器在派发时就定下事件经过的路径，happy-dom 到调用时才沿父节点算，这里按浏览器的来
+    const click = new MouseEvent('click', { bubbles: true });
+    const path: EventTarget[] = [];
+    for (let node: Node | null = item('退出账号'); node; node = node.parentNode) path.push(node);
+    vi.spyOn(click, 'composedPath').mockReturnValue(path);
+    item('退出账号').dispatchEvent(click);
+    expect(open()).toBe(true);
+    document.body.click();
+    expect(open()).toBe(false);
+  });
+  it('「此设备上的数据」的代码还没加载完时连按两次，只打开一个对话框', async () => {
+    const { item } = page();
+    item('此设备上的数据').click();
+    item('此设备上的数据').click();
+    const dialogs = () => document.querySelectorAll('[data-testid="device-data"]');
+    await vi.waitFor(() => expect(dialogs().length).toBeGreaterThan(0));
+    await new Promise(resolve => setTimeout(resolve, 60));
+    expect(dialogs()).toHaveLength(1);
+  });
+  it('连按两次「退出账号」只弹一个确认框；关掉之后可以再退出', async () => {
+    const storage = { ledger: memoryStorage(), intents: memoryStorage() };
+    recordOrderCopy(storage.ledger, { userId: 'alice', teamId: 'team', appId: 'app' }, 2);
+    const hub = accountHub();
+    const { item } = page(storage, { channel: () => hub.open(), askWait: 20 });
+    const dialogs = () => document.querySelectorAll<ModalDialog>('[data-testid="sign-out-confirm"]');
+    for (let round = 0; round < 2; round++) {
+      item('退出账号').click();
+      item('退出账号').click();
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+      await new Promise(resolve => setTimeout(resolve, 60));
+      expect(dialogs()).toHaveLength(1);
+      dialogs()[0].querySelector<HTMLButtonElement>('[data-testid="sign-out-cancel"]')!.click();
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(0));
+    }
+  });
+  it('卸载之后不再响应', () => {
+    const { host, dispose, tab, after } = page();
+    dispose();
+    const leftover = document.createElement('details');
+    const inner = document.createElement('button');
+    leftover.append(inner);
+    host.append(leftover);
+    leftover.open = true;
+    inner.focus();
+    tab(after);
+    expect(leftover.open).toBe(true);
   });
 });
 

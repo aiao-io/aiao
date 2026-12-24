@@ -50,6 +50,46 @@ describe('读取判定在每个迁移文件里都是加固后的版本（ADMIN-U
     expect(definitions).toBe(4);
   });
 
+  it('视图与行级策略只用整表写法，每条语句判一次；视图用 AND、策略用 CASE 连接两半：直接写 can_read() / can_manage() 会逐行去问宿主（AC#11、AC#14）', () => {
+    const workspace = String.raw`\('team:' \|\| ((?:\w+\.)?)team_id \|\| ':app:' \|\| \1app_id\) = ANY \(\(SELECT admin_private\.caller_can_(?:read|manage)\(\)\)::text\[\]\)`;
+    const verified = String.raw`\(SELECT admin_private\.caller_verified\(\)\)`;
+    // 视图：核对调用者与行无关，排在执行计划的最前面；策略：条件总在逐行的过滤里，CASE 保证先看这一行的工作台（AC#14）
+    const forms = {
+      VIEW: new RegExp(`(?<!CASE WHEN )${workspace}\\s+AND ${verified}`),
+      POLICY: new RegExp(`CASE WHEN ${workspace}\\s+THEN ${verified} ELSE false END`)
+    };
+    const perRow: string[] = [];
+    const incomplete: string[] = [];
+    const once = { VIEW: 0, POLICY: 0 };
+    for (const { name, sql } of migrations)
+      for (const { 0: head, 1: kind, index } of sql.matchAll(
+        /^ *CREATE (?:OR REPLACE )?(VIEW|POLICY)(?: \w+ ON)? (?:public|admin_private)\.\w+/gm
+      )) {
+        const statement = sql.slice(index, sql.indexOf(';', index));
+        if (/admin_private\.can_(?:read|manage)\(/.test(statement)) perRow.push(`${name}：${head.trim()}`);
+        if (!statement.includes('admin_private.caller_can_')) continue;
+        if (forms[kind as 'VIEW' | 'POLICY'].test(statement)) once[kind as 'VIEW' | 'POLICY']++;
+        else incomplete.push(`${name}：${head.trim()}`);
+      }
+    expect(perRow).toEqual([]);
+    expect(incomplete).toEqual([]);
+    // 十四个投影，通知的投影在两个文件里各写一处
+    expect(once).toEqual({ VIEW: 15, POLICY: 3 });
+  });
+
+  it('宿主的准入函数只经 admitted_by_host() 调用：抛错与答 NULL 在那一处变成不放行（AC#12）', () => {
+    const direct = migrations.flatMap(({ name, sql }) =>
+      sql
+        .split('\n')
+        .filter(line => /(?<!FUNCTION )admin_private\.host_admits_caller\(\)/.test(line.replace(/--.*$/, '')))
+        .filter(line => !line.includes('to_regprocedure('))
+        .map(line => `${name}：${line.trim()}`)
+    );
+    expect(direct).toEqual([
+      '202611160001_collaboration.sql：RETURN coalesce(admin_private.host_admits_caller(), false);'
+    ]);
+  });
+
   it('私有频道 collab:<团队>:<应用> 的判定与策略随阶段 E1 删掉：没有文件再建 can_read_topic() 或读 collab: 频道', () => {
     expect(
       migrations

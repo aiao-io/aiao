@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "outDir": "dist/package/dist",
+    "emitDeclarationOnly": false,
+    "declarationMap": false,
+    "incremental": false,
+    "composite": false,
+    "customConditions": [],
+    "paths": {}
+  },
+  "exclude": ["src/**/*.spec.ts", "src/**/*.testing.ts", "src/**/*-fixture.ts", "src/testing.ts"],
+  "extends": "./tsconfig.lib.json"
+}

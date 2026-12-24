@@ -16,6 +16,7 @@
  */
 import type { EntityType } from '@aiao/rx';
 import { validateChannelEntities } from './channel-entities.js';
+import { invitationsEnabled } from './invitations-switch.js';
 import { permissions, type EngineCommand, type MemberAction, type Permission } from './model.js';
 import { roleIds, rolePresets, type Role, type RoleId } from './roles.js';
 
@@ -170,7 +171,7 @@ export function snapshotGrants(snapshot: SpaceGrantsSnapshot | undefined): Space
 }
 
 /** 不可用的原因码：还没取到授权、缺少所需权限，或推送行自己的原因码（同步按钮停用原因表里的 `no-edit`）。 */
-export type SpaceFeatureReason = 'grants-unknown' | 'missing-permission' | 'no-edit';
+export type SpaceFeatureReason = 'grants-unknown' | 'missing-permission' | 'no-edit' | 'turned-off';
 
 /**
  * 一个功能此刻的判定：可用；保留并停用（带原因码，含实体页的行只读）；或不出现（带原因码，路由的门据它写明原因）。
@@ -653,13 +654,14 @@ export function satisfiesSpaceRequirement(
  * 授权未知（从没取到过）时一律不可用，原因码 `grants-unknown`——写入口全部关闭；浏览类的行（无权时见 ADMIN-US-237）例外：
  * 浏览不受影响，能否进入工作台由读取接口校验（AC#4）。授权已知时按 {@link SpaceFeature.requires} 判定，缺权限的原因码是
  * `missing-permission`，推送行用它自己的 `no-edit`（同步按钮停用原因表的原因码与文案不变）。保留并停用的行（推送、实体页的写入）
- * 判为 `disabled`，其余判为 `hidden`。
+ * 判为 `disabled`，其余判为 `hidden`。不用邀请的部署（{@link invitationsEnabled}）里邀请的两行对谁都是 `hidden`，原因码 `turned-off`。
  *
  * @param key - 功能键
  * @param grants - 授权状态与权限集合
  * @returns 判定
  */
 export function spaceFeatureState(key: SpaceFeatureKey, grants: SpaceGrants): SpaceFeatureState {
+  if (featureTurnedOff(key)) return { state: 'hidden', reason: 'turned-off' };
   const feature = spaceFeature(key);
   const { denied } = feature;
   const browse = denied.kind === 'workbench';
@@ -669,6 +671,10 @@ export function spaceFeatureState(key: SpaceFeatureKey, grants: SpaceGrants): Sp
   if (grants.status === 'unknown') return { state, reason: 'grants-unknown' };
   return { state, reason: denied.kind === 'disabled' ? denied.code : 'missing-permission' };
 }
+
+/** 这个部署没有启用的功能：不用邀请时的「邀请成员」与「邀请记录」。 */
+export const featureTurnedOff = (key: SpaceFeatureKey): boolean =>
+  !invitationsEnabled() && (key === 'invite' || key === 'invitations');
 
 const available: SpaceFeatureState = Object.freeze({ state: 'available' });
 

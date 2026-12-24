@@ -55,6 +55,11 @@ export interface QueryBuilderProps<T extends object = Record<string, unknown>> {
   enableDrag?: boolean;
   /** 是否开启分组展开/收起功能，缺省 `true`。 */
   enableCollapse?: boolean;
+  /**
+   * 平铺条件：只用「且」连接、不分组，同一字段的同一操作符重复时校验不通过，缺省 `false`。
+   * 用于服务端以具名参数接收条件的场合，保证给出的条件都表达得出来。
+   */
+  flat?: boolean;
   /** 查询条件变更事件。 */
   onQueryChange?: (query: AiaoRxQueryOutput<T>) => void;
   /** 验证状态变更事件。 */
@@ -89,6 +94,7 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
   height = '80vh',
   enableDrag = true,
   enableCollapse = true,
+  flat = false,
   onQueryChange,
   onValidationChange
 }: QueryBuilderProps<T>): JSX.Element {
@@ -137,6 +143,7 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
       ...controllerStartingPoint(replacesQuery ? initialQuery : undefined, rootGroupRef.current)
     });
     controllerRef.current = controller;
+    controller.setFlat(flat);
 
     // 拖拽 moveItem 实现绑定到控制器（控制器实例 effect 期才就绪）
     dragDropHandler.setMoveItemFn((itemId, targetGroupId, targetIndex) => {
@@ -167,8 +174,8 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
       controllerRef.current = null;
       // 不复位 lastAppliedInitialQueryRef：重连时据它区分「宿主替换了 initialQuery」与「沿用快照里的用户编辑」
     };
-    // 控制器只在挂载 / 重连时创建：maxDepth、initialQuery、字段在创建时读取（Angular 侧 constructor 同语义），
-    // 之后的 initialQuery / 字段变化由下方 effect 同步
+    // 控制器只在挂载 / 重连时创建：maxDepth、initialQuery、字段、flat 在创建时读取（Angular 侧 constructor 同语义），
+    // 之后的 initialQuery / 字段 / flat 变化由下方 effect 同步
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dragDropHandler, modelI18n]);
 
@@ -177,6 +184,10 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
   useEffect(() => {
     controllerRef.current?.setFields(fieldsComputed);
   }, [fieldsComputed]);
+
+  useEffect(() => {
+    controllerRef.current?.setFlat(flat);
+  }, [flat]);
 
   // 初始查询加载（引用变化时重新加载；用户修改不改变 initialQuery 引用故不会覆盖）
   useEffect(() => {
@@ -298,11 +309,12 @@ export function QueryBuilder<T extends object = Record<string, unknown>>({
             </Button>
           </div>
         : <QueryGroup
-            allowCollapse={enableCollapse}
+            allowCollapse={enableCollapse && !flat}
             depth={0}
-            dragDropHandler={enableDrag ? dragDropHandler : undefined}
+            dragDropHandler={enableDrag && !flat ? dragDropHandler : undefined}
             errors={validation?.errors ?? []}
             fields={fieldsComputed}
+            flat={flat}
             group={rootGroup!}
             maxDepth={maxDepth}
             onAddGroup={onAddGroup}

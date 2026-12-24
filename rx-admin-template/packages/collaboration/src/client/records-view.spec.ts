@@ -5,9 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Records } from '../model.js';
 import { manifestOf, planningSchema } from '../planning.testing.js';
 import { assetLabels, assetSchema } from '../schema.testing.js';
-import { useLabels } from './labels.js';
+import { displayValue, useLabels } from './labels.js';
+import type { PendingRow } from './pending-rows.js';
+import { shownValue } from './pending-text.js';
+import { recordGroups } from './push-records.js';
 import { cellText, readOnlyRecords, titleOf } from './records-view.js';
 import { useTranslation } from './translate.js';
+import { unpushedCsv } from './unpushed-export.js';
 beforeEach(() => {
   vi.stubGlobal('document', new Window().document);
   useLabels(assetLabels);
@@ -28,6 +32,16 @@ function tables(records: Records) {
 }
 
 describe('只读记录表', () => {
+  it('同一页放几份时用范围区分表格的焦点键，重绘之后找得回原来那一张（ADMIN-US-291 AC#23）', () => {
+    const records: Records = { a: { entity: 'Asset', fields: { name: '显示器' } } };
+    const key = (scope?: string) =>
+      readOnlyRecords(records, assetSchema, scope).querySelector<HTMLElement>('.overflow-x-auto')!.dataset['focusKey'];
+    expect([key(), key('version:v1'), key('anchor:t1')]).toEqual([
+      'table:Asset',
+      'table:version:v1:Asset',
+      'table:anchor:t1:Asset'
+    ]);
+  });
   const records = { a: { entity: 'Asset' as const, fields: { name: '工作站', status: null, purchasePrice: 120 } } };
 
   it('按实体分组、字段成列：翻译实体与字段标签，空值显示「—」，用户录入的数据原样显示', () => {
@@ -120,6 +134,38 @@ class Quote extends EntityBase {
   sentAt?: string;
 }
 const quoteSchema = manifestOf([Quote], 1);
+
+describe('未推送修改里的枚举（ADMIN-US-291 AC#21）', () => {
+  it('推送弹窗、「我的修改」与导出的清单显示选项文字，与差异表一致；没有选项文字时原样', () => {
+    expect(displayValue(quoteSchema, 'Quote', 'status', 'draft')).toBe('草稿');
+    expect(displayValue(quoteSchema, 'Quote', 'status', 'sent')).toBe('sent');
+    expect(displayValue(quoteSchema, 'Quote', 'subject', 'draft')).toBe('draft');
+    expect(shownValue(quoteSchema, 'Quote', 'status', 'draft', '—')).toBe('草稿');
+    expect(shownValue(quoteSchema, 'Quote', 'status', null, '—')).toBe('—');
+    const rows: PendingRow[] = [
+      {
+        key: 'planning:Quote:q1',
+        entity: 'Quote',
+        recordId: 'q1',
+        operation: 'update',
+        before: { subject: '三季度', status: 'sent' },
+        after: { subject: '三季度', status: 'draft' },
+        fields: ['status'],
+        unchanged: false
+      }
+    ];
+    const [group] = recordGroups(rows, quoteSchema);
+    expect(group.querySelector('li li')?.textContent).toBe('状态：sent → 草稿');
+    expect(unpushedCsv([{ name: '甲', rows }], quoteSchema)).toContain(',状态,sent,草稿');
+  });
+  it('选项文字经词条表翻译', () => {
+    // 只翻译词条表里有的文字，与差异表相同
+    const listed = JSON.parse(JSON.stringify(quoteSchema).replaceAll('草稿', '待审核')) as typeof quoteSchema;
+    useTranslation(key => key.replace('collaboration.', 'EN '));
+    expect(shownValue(listed, 'Quote', 'status', 'draft', '—')).toBe('EN 待审核');
+    expect(shownValue(quoteSchema, 'Quote', 'status', 'draft', '—')).toBe('草稿');
+  });
+});
 
 describe('取值的显示规则（ADMIN-US-255 AC#2）：差异表与冲突面板共用', () => {
   const show = (schema: typeof assetSchema, entity: string, field: string, value: unknown, records: Records = {}) =>

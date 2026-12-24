@@ -97,7 +97,7 @@ export function mountWorkbenchSearch(host: HTMLElement, options: WorkbenchSearch
   useTranslation(options.translate);
   const page = element('div', '', 'flex flex-col gap-4');
   page.dataset['testid'] = 'search-page';
-  const title = element('h1', '', 'text-xl font-semibold');
+  const title = element('h2', '', 'text-xl font-semibold');
   const scope = element('p', '', 'text-sm text-base-content/70');
   scope.dataset['testid'] = 'search-scope';
   const field = element('input', '', 'input w-full max-w-md');

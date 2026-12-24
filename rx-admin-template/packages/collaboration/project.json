@@ -68,6 +68,18 @@
         "command": "node scripts/build-edge.mjs"
       }
     },
+    "pack": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "cache": false,
+      "options": {
+        "cwd": "rx-admin-template/packages/collaboration",
+        "command": "node scripts/pack.mjs"
+      },
+      "metadata": {
+        "description": "把协作包打成可以用 file: 安装的 tgz（编译产物、类型声明、服务端入口与安装数据库用的 SQL），不发布 npm；用法见 README「装进别的仓库」"
+      }
+    },
     "build-validation-page": {
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],
@@ -178,6 +190,7 @@
         "^production",
         "{workspaceRoot}/rx-admin-template/supabase/migrations/**/*",
         "{workspaceRoot}/rx-admin-template/supabase/install-baseline.json",
+        "{workspaceRoot}/rx-admin-template/supabase/install-baseline-host.json",
         "{workspaceRoot}/rx-admin-template/supabase/functions/**/*",
         "{workspaceRoot}/rx-admin-template/schema/**/*",
         "{workspaceRoot}/docker/sql/**/*",
@@ -303,6 +316,18 @@
       },
       "metadata": {
         "description": "ADMIN-US-248：部署方设置工作台的配额覆盖值，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_TEAM_ID、ADMIN_APP_ID，可选 ADMIN_QUOTA_MAIN_VERSIONS、ADMIN_QUOTA_STORAGE_BYTES（空即取部署级默认值）与 ADMIN_RELEASE_ID"
+      }
+    },
+    "add-member": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build-server"],
+      "options": {
+        "cwd": "rx-admin-template/packages/collaboration",
+        "command": "node dist/server/server/bootstrap.js --add-member"
+      },
+      "metadata": {
+        "description": "部署方把认证服务里已有的账号直接加为成员，不经邀请，执行者是部署身份；需要 ADMIN_OWNER_DATABASE_URL、ADMIN_TEAM_ID、ADMIN_MEMBER_USER_ID、ADMIN_MEMBER_ROLE（admin、merger、editor、reviewer、viewer 之一），可选 ADMIN_RELEASE_ID"
       }
     }
   }

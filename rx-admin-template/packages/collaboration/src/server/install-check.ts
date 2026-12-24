@@ -1,8 +1,9 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { roleIds, rolePresets } from '../roles.js';
-import type { InstallConnection } from './install.js';
+import type { InstallConnection, InstallMode } from './install.js';
+import { packageFiles } from './package-files.js';
 
 /**
  * 安装集核对（ADMIN-US-281 AC#2、AC#5、AC#6、AC#9，ADMIN-US-290 AC#1），取代原来「public 里 AiaoRX 的对象只有授权函数」的核对。
@@ -29,6 +30,10 @@ import type { InstallConnection } from './install.js';
  *   逐个报出；没被安装集登记的实体在平台日志表与变更历史表里留下的行（demo 的种子数据经同步触发器写进去的）逐表、逐实体报出行数。
  *   夹具与 demo 的表删掉之后这些行仍在平台的系统表里，所以单独核对。这一类偏差以 `seed ` 开头。
  * 有偏差时逐表、逐函数、逐角色指出；空列表才算通过。
+ *
+ * 装进别的应用的库（宿主模式，见 `install.ts`）按另一份基线核对（`supabase/install-baseline-host.json`：协作包装上之后多出来或改掉的那些
+ * 对象），只看协作包自己的对象（{@link ownSnapshot}）：宿主自己的表、函数、策略、触发器、同步登记与日志都不算偏差，平台的日志同步
+ * SQL 由宿主负责。
  *
  * 基线随安装集变化（新增迁移或平台 SQL 升级）：重新生成见协作包 README（集成用例 `install.integration.spec.ts`
  * 带 `ADMIN_UPDATE_INSTALL_BASELINE=1` 运行），评审时逐行看差异。
@@ -236,9 +241,13 @@ export interface TeamStorageFacts {
  * 在、调用的函数不变、对普通会话生效，以及 pullMetaComplete（Admin 工作台的每个 PR 都有 `pull_meta`）。
  *
  * @param facts - 库里读出的事实
+ * @param triggers - 该有的触发器，默认 {@link teamStorageTriggers}；宿主模式不装示例业务，没有目录的触发器，传空数组
  * @returns 逐条偏差；空数组表示通过
  */
-export function compareTeamStorage(facts: TeamStorageFacts): string[] {
+export function compareTeamStorage(
+  facts: TeamStorageFacts,
+  triggers: readonly AdminTeamTrigger[] = teamStorageTriggers
+): string[] {
   const out = facts.retired.map(
     table => `retired table ${table} is still installed (ADMIN-US-290 phase C keeps this data in rx_team)`
   );
@@ -252,7 +261,7 @@ export function compareTeamStorage(facts: TeamStorageFacts): string[] {
     if (!found)
       out.push(`missing foreign key ${expected.table} (${expected.columns.join(', ')}) -> ${expected.references}`);
   }
-  for (const expected of teamStorageTriggers) {
+  for (const expected of triggers) {
     const found = facts.triggers.find(trigger => trigger.key === expected.key);
     if (found === undefined) {
       out.push(`missing team storage trigger ${expected.key} (${expected.function})`);
@@ -1002,37 +1011,97 @@ export async function captureTeamStorage(connection: InstallConnection): Promise
   };
 }
 
-/** 基线文件 `supabase/install-baseline.json`：从本模块所在目录向上逐级查找（源码与编译产物都能找到）。 */
-export async function installBaselineFile(
-  from: string = path.dirname(fileURLToPath(import.meta.url))
-): Promise<string> {
-  for (let current = from; ; current = path.dirname(current)) {
-    const candidate = path.join(current, 'supabase', 'install-baseline.json');
-    try {
-      if ((await stat(candidate)).isFile()) return candidate;
-    } catch {
-      // 继续向上找
-    }
-    if (path.dirname(current) === current) throw new Error(`Cannot find supabase/install-baseline.json above ${from}`);
-  }
+/** 两种安装方式各自的基线文件（{@link InstallMode}）。 */
+const baselineFiles: Readonly<Record<InstallMode, string>> = {
+  standalone: 'install-baseline.json',
+  host: 'install-baseline-host.json'
+};
+/** 这种安装方式的基线文件 `supabase/install-baseline*.json`，只在协作包自己的文件里找（{@link packageFiles}）。 */
+export async function installBaselineFile(from?: string, mode: InstallMode = 'standalone'): Promise<string> {
+  return path.join((await packageFiles(from)).supabase, baselineFiles[mode]);
 }
 
-/** 读取登记的基线。 */
-export async function readInstallBaseline(file?: string): Promise<InstallBaseline> {
-  return JSON.parse(await readFile(file ?? (await installBaselineFile()), 'utf8')) as InstallBaseline;
+/** 读取登记的基线：给出文件时读它，否则读这种安装方式的那一份。 */
+export async function readInstallBaseline(file?: string, mode: InstallMode = 'standalone'): Promise<InstallBaseline> {
+  return JSON.parse(await readFile(file ?? (await installBaselineFile(undefined, mode)), 'utf8')) as InstallBaseline;
+}
+
+/** 快照里按名字登记的几节。 */
+const namedSections = [
+  'functions',
+  'relations',
+  'triggers',
+  'policies',
+  'overrides',
+  'registrations',
+  'roles'
+] as const;
+const pick = <T>(record: Record<string, T>, keep: (key: string) => boolean): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).filter(([key]) => keep(key)));
+
+/**
+ * 协作包装上之后多出来或改掉的对象：装之前与装之后两份快照的差。宿主模式的基线由它生成。
+ *
+ * @param before - 装之前的快照（平台的日志同步 SQL 与宿主自己的对象都在）
+ * @param after - 装之后的快照
+ * @returns 只含差异的快照；守着成员命令的触发器原样全部带上
+ */
+export function snapshotDelta(before: InstallSnapshot, after: InstallSnapshot): InstallSnapshot {
+  const delta: InstallSnapshot = { ...after };
+  for (const section of namedSections) {
+    const old = before[section] as Record<string, unknown>;
+    const now = after[section] as Record<string, unknown>;
+    const changed = pick(now, key => !isDeepStrictEqual(now[key], old[key]));
+    Object.assign(delta, { [section]: changed });
+  }
+  return delta;
+}
+
+/**
+ * 宿主模式核对时只看协作包自己的对象：基线里登记的，加上 `rx_team` 模式里的函数与表（这个模式归协作包，多出来的照样报出）。宿主可以在
+ * `rx_team` 的表上挂自己的触发器与策略（名字不要以 `admin_` 开头），它们不算偏差。
+ *
+ * @param baseline - 宿主模式的基线
+ * @param actual - 库里的快照
+ * @returns 去掉宿主对象的快照
+ */
+export function ownSnapshot(baseline: InstallSnapshot, actual: InstallSnapshot): InstallSnapshot {
+  const own: InstallSnapshot = { ...actual };
+  for (const section of namedSections) {
+    const team = section === 'functions' || section === 'relations';
+    const kept = pick(
+      actual[section] as Record<string, unknown>,
+      key => Object.hasOwn(baseline[section], key) || (team && key.startsWith('rx_team.'))
+    );
+    Object.assign(own, { [section]: kept });
+  }
+  return own;
+}
+
+/** {@link verifyInstallSet} 的选项。 */
+export interface VerifyInstallOptions {
+  /** 安装方式，默认 `standalone`；与安装时用的一致。 */
+  readonly mode?: InstallMode;
+  /** 登记的基线，默认读这种安装方式的那一份。 */
+  readonly baseline?: InstallBaseline;
 }
 
 /**
  * 安装集核对：按登记的基线比对库里的安装集与种子数据，再核对成员命令的守卫（{@link verifyTeamMemberGuards}）与存储在 `rx_team`
- * （{@link compareTeamStorage}），返回逐条偏差（空数组表示通过）。
+ * （{@link compareTeamStorage}），返回逐条偏差（空数组表示通过）。宿主模式只看协作包自己的对象（{@link ownSnapshot}），也不看种子数据。
  */
-export async function verifyInstallSet(connection: InstallConnection, baseline?: InstallBaseline): Promise<string[]> {
-  const expected = baseline ?? (await readInstallBaseline());
+export async function verifyInstallSet(
+  connection: InstallConnection,
+  options: VerifyInstallOptions = {}
+): Promise<string[]> {
+  const host = options.mode === 'host';
+  const expected = options.baseline ?? (await readInstallBaseline(undefined, options.mode));
   const pins = requireMemberGuards(expected);
   const actual = await captureInstallSet(connection);
+  const seeds = host ? [] : await captureSeedRows(connection, Object.keys(expected.registrations));
   return [
-    ...compareInstallSet(expected, actual, await captureSeedRows(connection, Object.keys(expected.registrations))),
+    ...compareInstallSet(expected, host ? ownSnapshot(expected, actual) : actual, seeds),
     ...(await verifyTeamMemberGuards(connection, actual, pins)),
-    ...compareTeamStorage(await captureTeamStorage(connection))
+    ...compareTeamStorage(await captureTeamStorage(connection), host ? [] : teamStorageTriggers)
   ];
 }
