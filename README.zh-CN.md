@@ -73,9 +73,7 @@ AiaoRX 把这些能力统一到一份模型声明里：同一份实体定义，�
 
 不用装环境，直接在浏览器里打开一个可编辑的最小 Todo（wa-sqlite · 装饰器实体 · 响应式查询 · IndexedDB 持久化）：
 
-- [React](https://stackblitz.com/~/github.com/aiao-io/rx-todo-react)
-- [Vue](https://stackblitz.com/~/github.com/aiao-io/rx-todo-vue)
-- [Angular](https://stackblitz.com/~/github.com/aiao-io/rx-todo-angular)
+[React](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-react) · [Vue](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-vue) · [Angular](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-angular)（示例仓库沿用旧名 `rxdb-todo-*`）
 
 核心代码如下（Vite 的 WASM 资源导入写法）——同一份声明同时生成表、类型与 Repository：
 
