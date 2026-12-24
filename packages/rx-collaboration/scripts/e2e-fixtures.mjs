@@ -611,8 +611,10 @@ export function fixtureService(options) {
         response.end(JSON.stringify(value));
       })
       .catch(error => {
-        console.error(String(error.message).replace(/\n|\r/g, ''));
-        response.writeHead(500).end('fixture error');
+        // 正文给出同一句原因：用例的报错里就能看到是哪一层、哪个 request_id
+        const reason = String(error.message).replace(/\n|\r/g, '');
+        console.error(reason);
+        response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' }).end(reason);
       });
   }
   /**

@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { isolatedStackNames } from './isolated-stack.mjs';
+import { gatewayFailures, isolatedStackNames } from './isolated-stack.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packageDir = path.resolve(here, '..');
@@ -36,7 +36,7 @@ const args = process.argv.slice(2);
 // 每次运行一个新标识：compose 项目、容器名与状态文件都由它派生；browser-server.mjs 按同一个标识找栈
 process.env['SUPABASE_CI_ID'] = `admin-e2e-${process.pid}`;
 process.env['SUPABASE_CI_INIT'] = 'none';
-/** 本栈的 compose 项目名与数据库容器名：与 docker/supabase-ci-identity.sh 同一份推导（见 isolated-stack.mjs）。 */
+/** 本栈的 compose 项目名与容器名：与 docker/supabase-ci-identity.sh 同一份推导（见 isolated-stack.mjs）。 */
 const stack = isolatedStackNames(process.env['SUPABASE_CI_ID']);
 
 /** 运行一个命令（输出直接写到终端），退出码非 0 时抛错。 */
@@ -92,6 +92,21 @@ async function infrastructure() {
   console.info(`✅ 一次性栈就绪：${await capture(path.join(dockerDir, 'supabase-ci-url.sh'), [])}（${stack.project}）`);
 }
 
+/** 一个容器的全部日志：`docker logs` 把容器的标准输出与标准错误分开给出，这里接在一起。 */
+async function containerLog(container) {
+  const { stdout, stderr } = await promisify(execFile)('docker', ['logs', container], { maxBuffer: 256 * 1024 * 1024 });
+  return `${stdout}\n${stderr}`;
+}
+/** 用例失败时打印网关与 PostgREST 的错误：栈随后就删，夹具报错里的 `request_id` 只有在这里才查得到原因。 */
+async function printServiceErrors() {
+  const gateway = gatewayFailures(await containerLog(stack.gateway));
+  const rest = (await containerLog(stack.rest)).trim().split('\n');
+  console.error(`🔎 网关日志里的错误与 5xx（${gateway.length} 行，至多打印最后 200 行）`);
+  console.error(gateway.slice(-200).join('\n'));
+  console.error(`🔎 PostgREST 的日志（${rest.length} 行，至多打印最后 200 行）`);
+  console.error(rest.slice(-200).join('\n'));
+}
+
 // 三端比对读 JSON 报告：调用方没指定报告位置时写到临时目录
 process.env['ADMIN_E2E_REPORT'] ??= path.join(await mkdtemp(path.join(tmpdir(), 'admin-e2e-')), 'fullstack-e2e.json');
 // 只调试一端（参数里带 --project）时没有可比的另两端，跳过比对并写明；完整入口始终比对
@@ -105,7 +120,13 @@ const result = await runIsolatedStack({
     {
       name: 'playwright',
       run: () =>
-        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], { cwd: e2eDir })
+        run('pnpm', ['exec', 'playwright', 'test', '--config', 'playwright.config.ts', ...args], { cwd: e2eDir }).catch(
+          async error => {
+            // 取日志失败只写一行：结果仍是用例失败，不换成取日志的报错
+            await printServiceErrors().catch(cause => console.error(`🔴 取不到服务的日志：${cause.message}`));
+            throw error;
+          }
+        )
     },
     {
       name: 'framework-parity',

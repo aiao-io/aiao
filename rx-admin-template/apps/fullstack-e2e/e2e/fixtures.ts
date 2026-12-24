@@ -35,14 +35,25 @@ export interface RoleFixture {
   supabaseUrl: string;
   supabaseKey: string;
 }
+/** 夹具服务的应答。 */
+interface FixtureResponse {
+  ok(): boolean;
+  status(): number;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+}
+/** 向夹具服务发请求用的上下文：Playwright 的 `request` 或 `page.request`。 */
+interface FixtureRequest {
+  get(url: string, options?: { timeout?: number }): Promise<FixtureResponse>;
+}
+/** 夹具服务报错时，带上它的正文抛出：里面是哪个函数失败、上游的状态码与正文（网关的报错含 `request_id`）。 */
+async function expectAnswer(response: FixtureResponse, name: string): Promise<void> {
+  if (!response.ok()) throw new Error(`${name} failed: ${response.status()} ${await response.text()}`);
+}
+
 /** 向夹具服务要一组角色夹具，可按需追加 `extra` 个不属于任何工作台的账号，`protection` 选初始主干保护（默认需要审核）。 */
 export async function roleFixture(
-  request: {
-    get(
-      url: string,
-      options?: { timeout?: number }
-    ): Promise<{ ok(): boolean; status(): number; json(): Promise<unknown> }>;
-  },
+  request: FixtureRequest,
   extra = 0,
   protection: Protection = 'review',
   schema: 'current' | 'older' = 'current',
@@ -62,7 +73,7 @@ export async function roleFixture(
       timeout: 60_000
     }
   );
-  if (!response.ok()) throw new Error(`Role fixture failed: ${response.status()}`);
+  await expectAnswer(response, 'Role fixture');
   return (await response.json()) as RoleFixture;
 }
 
@@ -71,20 +82,20 @@ export async function roleFixture(
  * 清单本身（落后一个编号的工作台升上来），`newer` 比产品清单多一个实体、编号加一（工作台领先页面上的应用）。
  */
 export async function registerSchema(
-  request: { get(url: string, options?: { timeout?: number }): Promise<{ ok(): boolean; status(): number }> },
+  request: FixtureRequest,
   workbench: RoleSpace,
   schema: 'current' | 'newer'
 ): Promise<void> {
   const query = new URLSearchParams({ teamId: workbench.teamId, appId: workbench.appId, schema });
   const response = await request.get(`${fixtures}/__schema-register?${query.toString()}`, { timeout: 60_000 });
-  if (!response.ok()) throw new Error(`Schema register failed: ${response.status()}`);
+  await expectAnswer(response, 'Schema register');
 }
 
 /**
  * 部署方设置配额（`/__set-quota`，ADMIN-US-248）：与部署命令 `--set-quota` 同一个入口，执行者是部署身份。`null` 的一项不覆盖（取部署级默认值）。
  */
 export async function setQuota(
-  request: { get(url: string, options?: { timeout?: number }): Promise<{ ok(): boolean; status(): number }> },
+  request: FixtureRequest,
   workbench: RoleSpace,
   quota: { versions: number | null; storage: number | null }
 ): Promise<void> {
@@ -95,7 +106,7 @@ export async function setQuota(
     storage: quota.storage === null ? '' : String(quota.storage)
   });
   const response = await request.get(`${fixtures}/__set-quota?${query.toString()}`, { timeout: 60_000 });
-  if (!response.ok()) throw new Error(`Set quota failed: ${response.status()}`);
+  await expectAnswer(response, 'Set quota');
 }
 
 /** 夹具写入的一张用户订单（ADMIN-US-287）。 */
@@ -117,7 +128,7 @@ export interface CustomerOrderFixture {
  * ADMIN-US-286，用例借它造出带下单人的订单。只有本机隔离栈提供。
  */
 export async function customerOrders(
-  request: { get(url: string, options?: { timeout?: number }): Promise<{ ok(): boolean; status(): number }> },
+  request: FixtureRequest,
   workbench: RoleSpace,
   orders: readonly CustomerOrderFixture[]
 ): Promise<void> {
@@ -127,7 +138,7 @@ export async function customerOrders(
     orders: JSON.stringify(orders)
   });
   const response = await request.get(`${fixtures}/__customer-orders?${query.toString()}`, { timeout: 60_000 });
-  if (!response.ok()) throw new Error(`Customer orders failed: ${response.status()}`);
+  await expectAnswer(response, 'Customer orders');
 }
 
 /** 订单命令的上限（ADMIN-US-284 AC#23）：一张订单至多几条订单项、单行数量的上限。 */
@@ -140,13 +151,10 @@ export interface OrderLimits {
  * 调整订单命令的上限（`/__order-limits`，ADMIN-US-284 AC#23 的夹具）：没给的一项取默认值，不给参数即恢复默认（一张订单至多 20 条订单项、
  * 单行数量至多 999）。整个栈共用一份，调低的用例在 `finally` 里恢复默认。只有本机隔离栈提供。
  */
-export async function orderLimits(
-  request: { get(url: string, options?: { timeout?: number }): Promise<{ ok(): boolean; status(): number }> },
-  limits: OrderLimits = {}
-): Promise<void> {
+export async function orderLimits(request: FixtureRequest, limits: OrderLimits = {}): Promise<void> {
   const query = new URLSearchParams(
     Object.entries(limits).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
   );
   const response = await request.get(`${fixtures}/__order-limits?${query.toString()}`, { timeout: 60_000 });
-  if (!response.ok()) throw new Error(`Order limits failed: ${response.status()}`);
+  await expectAnswer(response, 'Order limits');
 }

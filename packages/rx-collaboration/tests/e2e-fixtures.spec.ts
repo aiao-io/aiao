@@ -103,6 +103,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('`?deployed=1`：接管栈上部署的那一个工作台', () => {
@@ -263,6 +264,29 @@ describe('成员与邀请经平台 RPC（ADMIN-US-290 阶段 M）', () => {
       'Fixture rx_team_invitation_accept failed: 403 {"code":"42501","message":"forbidden"}'
     );
     expect(rpc.calls.map(call => call.fn)).toEqual(['rx_team_invite', 'rx_team_invitation_accept']);
+  });
+
+  it('请求失败：500 的正文就是报错（上游的状态码、正文与网关的 request_id），用例的报错里看得到是哪一层', async () => {
+    const body =
+      '{\n  "message":"An invalid response was received from the upstream server",\n  "request_id":"ea1f"\n}';
+    vi.stubGlobal('fetch', fakeRpc({ fn: 'rx_team_invite', status: 502, body }).fetch);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { fixtures } = service();
+    const answer = await new Promise<{ status: number; headers: unknown; body: string }>(resolve => {
+      let head: { status: number; headers: unknown };
+      const response = {
+        writeHead: (status: number, headers: unknown) => {
+          head = { status, headers };
+          return response;
+        },
+        end: (text: string) => resolve({ ...head, body: text })
+      };
+      fixtures.handle({ url: '/__roles' }, response);
+    });
+    const reason =
+      'Fixture rx_team_invite failed: 502 {  "message":"An invalid response was received from the upstream server",  "request_id":"ea1f"}';
+    expect(answer).toEqual({ status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: reason });
+    expect(logged).toHaveBeenCalledExactlyOnceWith(reason);
   });
 
   it('邀请的响应里没有令牌：报错，不拿用例自己编的令牌顶替', async () => {
