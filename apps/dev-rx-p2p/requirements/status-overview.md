@@ -31,7 +31,7 @@
 
 ## 未完成验收与关闭条件
 
-- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核，AC6 随 [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md) 在 GitHub Actions 上的 e2e）；阶段 D（正式环境复验）未开始，故事不关。
+- [POOL-US-101](stories/ops/POOL-US-101-fallback-content-encryption.md)：AC1～AC10 已关闭（AC1/3/4/5/7/8/9/10 本地真栈 e2e，AC2 代码级证据 + 三轮真栈日志复核，AC6 随 [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md) 在 GitHub Actions 上的 e2e）；阶段 D（正式环境复验）未开始，故事不关；步骤见[上线清单](plans/launch-checklist.md)第 8 步。
 - [POOL-US-102](stories/ops/POOL-US-102-rate-limit-report-invite.md)：AC1～AC8 已在本地真栈 e2e 关闭（governance / governance-gated / governance-limits）；AC9 只有单元证据，缺对真栈限流存储与日志的逐项检查。
 - [POOL-US-501](stories/transfer/POOL-US-501-resumable-download.md)：八条 AC 已全部关闭；正式环境还没部署，上线由 owner 决定。
 - 底座故事的剩余验收以根故事为准；桌面宿主（rx:US-714：Electron 与 Tauri 互传、离线局域网、1 GiB 大文件）归 M2。

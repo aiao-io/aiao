@@ -72,7 +72,7 @@ P2P_ADMIN_USER_IDS=<用户 id> pnpm nx run dev-rx-p2p:dev-vars   # 之后沿用 
 pnpm nx serve dev-rx-p2p
 ```
 
-**线上启用**：见「部署到 Cloudflare」第 5 步。
+**线上启用**：正式环境见[上线清单](requirements/plans/launch-checklist.md)，新环境见「部署到 Cloudflare」第 5 步。
 
 **边界**：
 
@@ -95,15 +95,16 @@ Worker 启动前，`scripts/e2e-admin-user.mjs` 先在栈里建好管理员账�
 
 ## 部署到 Cloudflare
 
-以下命令在 `apps/dev-rx-p2p` 目录执行，`wrangler` 即 `./node_modules/.bin/wrangler`，先 `wrangler login`。
+已经在用的正式环境不要照这一节从头做：M1 上线见[上线清单](requirements/plans/launch-checklist.md)，日常发布见[发布配方](requirements/verification-report.md#发布配方)。下面是从零部署一套新的。
+
+命令在 `apps/dev-rx-p2p` 目录执行，`wrangler` 即 `./node_modules/.bin/wrangler`，先 `wrangler login`。部署到自己的账号时，先改 `wrangler.jsonc` 的 `name`、`routes` 与 `bucket_name`。
 
 1. **Supabase 项目**：
-   - SQL Editor 里整段执行 `node scripts/supabase-setup-sql.mjs` 打印的 SQL（AiaoRX 系统表、同步函数、p2p 表结构、生产权限，包在一个事务里）；
+   - SQL Editor 里整段执行 `node scripts/supabase-setup-sql.mjs` 打印的 SQL（AiaoRX 系统表、同步函数、p2p 表结构、生产权限，包在一个事务里）。只用于空库；已经在用的库升级时加 `--upgrade`；
    - Project Settings → Data API → Exposed schemas 加上 `p2p`；
    - 测试期可在 Authentication → Sign In / Providers → Email 关掉 Confirm email，否则注册后要先点邮件里的验证链接。
-2. **R2 bucket**：`wrangler r2 bucket create aiao-rx-p2p-files`。
-3. **发布**：`pnpm nx run dev-rx-p2p:deploy`（先构建再 `wrangler deploy`）。
-4. **Worker secrets**（不进仓库，重新部署不会清掉；签票私钥只在带 `--new-ticket-key` 时新生成，只经管道传给 wrangler）：
+2. **R2 bucket**：`wrangler r2 bucket create <wrangler.jsonc 里的 bucket_name>`。
+3. **Worker secrets**（不进仓库，重新部署不会清掉；签票私钥只在带 `--new-ticket-key` 时新生成，只经管道传给 wrangler）。Worker 还不存在时，wrangler 会先问要不要新建：
 
    ```bash
    SUPABASE_URL=https://<ref>.supabase.co SUPABASE_ANON_KEY=<anon / publishable key> \
@@ -112,8 +113,8 @@ Worker 启动前，`scripts/e2e-admin-user.mjs` 先在栈里建好管理员账�
 
    首次部署必须带 `--new-ticket-key`；之后只改 Supabase 配置时去掉它，线上那把签票私钥照旧。换钥会让正在握手的连接票据失效，已建立的会话不受影响。
 
+4. **发布**：`pnpm exec wrangler deploy`（先 `pnpm nx build dev-rx-p2p`）。`dev-rx-p2p:deploy` 是产品正式环境用的：它核对 pool.aiao.io、全部 secret 与上一次的发布记录，不适合一套新环境。
 5. **管理后台（可选）**：
-   - 把第 1 步的整段 SQL 在 SQL Editor 里再执行一遍（可重复执行）：新增 `p2p.admin_*` 函数，只有 `service_role` 能执行，并给 `service_role` 授最小的表权限；
    - 先用自己的账号在线上注册，到 Supabase 控制台 Authentication → Users 复制它的用户 id。不要用邮箱认定：测试项目关了邮箱确认，邮箱可以被抢注；
    - 到 Project Settings → API 取 `service_role` key，与管理员的用户 id 一起写成两个 secret（key 不落盘、不进仓库；不会换签票私钥）：
 
@@ -123,6 +124,8 @@ Worker 启动前，`scripts/e2e-admin-user.mjs` 先在栈里建好管理员账�
      ```
 
    两个 secret 缺一个，管理接口回 503，其余功能不受影响。
+
+6. **邀请制（可选，正式环境必开）**：`printf 'true' | wrangler secret put POOL_REQUIRE_ACTIVATION`。打开后，没激活的账号只能登录与浏览，管理员在后台发邀请码；不设就是关闭。
 
 ## 限制
 
