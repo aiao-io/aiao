@@ -11,15 +11,16 @@ If the old data can be discarded or re-synced from a remote, just replace the ad
 import { AiaoRxAdapterWaSqlite } from '@aiao/rx-adapter-wa-sqlite';
 
 // After: PGlite
+import { AiaoRx, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { PGlite } from '@electric-sql/pglite';
 
-const rx = new AiaoRx({ dbName: 'myapp', entities: [Todo] });
-
-rx.adapter('pglite', async db => {
-  const pg = await PGlite.create({ dataDir: `idb://rx-${db.dbName}` });
-  return new AiaoRxAdapterPGlite(db, pg);
+const rx = new AiaoRx({
+  dbName: 'myapp',
+  entities: [Todo],
+  sync: { local: { adapter: 'pglite' }, type: SyncType.None }
 });
+
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
 await rx.connect('pglite');
 ```

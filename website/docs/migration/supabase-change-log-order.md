@@ -50,3 +50,4 @@ WHERE tgrelid = 'public.rxdb_change'::regclass AND tgname = 'rxdb_change_seriali
 
 触发器只保证之后的变更不再漏，已经漏掉的不会自动补回：客户端的游标已经越过了它们。
 怀疑某个客户端漏过变更时，先确认它的本地变更都已推送，再删掉本地库重新同步，从头拉取一遍。
+0.0.31 及更早的版本，删库之后要刷新页面再连接；之后的版本在同一个页面里重新连接即可。应用自己指定了 `clientId` 的，要在重新连接之前换一个没用过的，见 [clientId 冲突](../adapters/supabase.md#clientid-冲突)。

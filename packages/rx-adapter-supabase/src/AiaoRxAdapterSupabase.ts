@@ -905,7 +905,7 @@ export class AiaoRxAdapterSupabase extends AiaoRxAdapterRemoteBase implements IA
    * @remarks
    * 直接数 `rx_change`：表上的 `rx_change_read_by_bucket` 策略只放行调用者可读分区的行，
    * 分区此刻已被撤销时数出来是 0，不需要另开 RPC。不求值实体同步规则，与快照点同口径。
-   * 不按 `clientId` 排除自己推的：它每次启动都换，刷新之后认不出上一次会话推的；
+   * 不按 `clientId` 排除自己推的：它在启动和重新连接本地库时都换，之后认不出先前推的；
    * 同步插件拿本地记下的远端 id 按 `ids` 再数一次，两次相减。
    */
   async getBucketChangeCount(

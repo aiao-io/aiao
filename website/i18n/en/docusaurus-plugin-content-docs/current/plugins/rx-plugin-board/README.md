@@ -11,7 +11,7 @@
 | `@aiao/rx-plugin-board-react`   | `BoardView`, `BoardShell`, `useBoard`                                                         |
 | `@aiao/rx-plugin-board-vue`     | `BoardView`, `BoardShell`, `useBoard`                                                         |
 
-This package family is not yet part of the npm release set; verify it from the repository workspace first. The package names and code examples describe the current `main` integration — do not treat the workspace version `0.0.28` as proof that these packages are published. For local run entry points, see [Capabilities and examples](/getting-started/capabilities.md).
+The package names and code examples describe the current `main` branch. See [published versions](/compatibility.md#published-versions) for what is on npm. For local run entry points, see [Capabilities and examples](/getting-started/capabilities.md).
 
 A full view requires loading the corresponding binding's `board-view.css` subpath import. React / Vue import it at the application entry; Angular configures it in global styles. When you only use the data and actions from `useBoard`, no view styles are needed.
 

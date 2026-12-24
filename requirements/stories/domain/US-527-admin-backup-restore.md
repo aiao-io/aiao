@@ -5,7 +5,7 @@ status: Done
 priority: Low
 epic: epic-010-model-driven-admin-framework
 created: 2026-10-19
-updated: 2026-12-01
+updated: 2026-12-24
 tags: [domain, admin-framework, backup, restore]
 ---
 
@@ -16,6 +16,12 @@ tags: [domain, admin-framework, backup, restore]
 **作为** 工作台使用者
 **我想要** 一键备份本地数据、在独立环境恢复后继续查询与编辑
 **以便** 换设备或浏览器清数据后不丢数据，且备份失败时清楚数据保留状态
+
+> **Admin 模板已不提供备份与恢复页。** Admin 的 [D-29](../../../rx-admin-template/requirements/decisions.md#d-29多标签页写入待确认请求与本机库下线按-git-的做法收口) 第 3 项取代了本故事：
+> 本机工作台库随 [ADMIN-US-267](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 下线，备份与恢复入口一起删去，工作台副本不提供从备份文件恢复。
+> 现在的做法是导出未推送修改的清单，再从云端重建，见 [ADMIN-US-268](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md)。
+> 下面四条验收标准记录的是当时交付并验收过的行为，在当前的 Admin 模板里已经无法复验。
+> 平台自己的备份与恢复能力（[US-217](../adapter/US-217-local-database-backup-restore.md)）不受影响。
 
 ## 交付阶段
 
@@ -76,10 +82,8 @@ US-217 已交付的契约（证据见其[阶段 A / B 验收记录](../adapter/U
 **已知限制**：备份归档先在页面内存里拼成 Blob 再交给浏览器下载，库大到超出标签页可用内存时备份会失败。
 引擎的 `backup(sink)` 本身是流式的；工作台首版只提供 Blob 下载，流式写盘与相应浏览器范围需另行验证。
 
-**验收证据位置的后续变化**：本故事的证据指向 Admin 工作台库的备份页与 `rx-admin-template/apps/react-e2e/src/backup-restore.spec.ts`（见 References）。
-Admin 的 [ADMIN-US-267](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-267-migrate-local-data-into-personal-space.md) 步骤二（工作台库下线，备份入口改到它注册的个人空间备份页）
-与 [ADMIN-US-268](../../../rx-admin-template/requirements/stories/collaboration/ADMIN-US-268-backup-restore-cloud-reconcile.md)（备份恢复与云端核对）交付后，这些证据的位置会变；
-新位置由这两条故事交付时回填到本故事的 References，AC 的含义不变。在那之前 References 里的入口仍是当前证据。
+**验收证据**：四条验收标准当时的证据是 Admin 工作台库的备份页与 `rx-admin-template/apps/react-e2e/src/backup-restore.spec.ts`，
+两者已随 ADMIN-US-267 删除，没有新的位置。
 
 ## 价值待证
 
@@ -89,8 +93,10 @@ Admin 的 [ADMIN-US-267](../../../rx-admin-template/requirements/stories/collabo
 
 ## 实现文件
 
-- `rx-admin-template/apps/react/` — 备份 / 恢复入口与失败语义接线（随 US-526 的应用壳）
-- `rx-admin-template/apps/react-e2e/` — 备份 → 独立环境恢复的端到端用例
+以下文件都已随 ADMIN-US-267 删除：
+
+- `rx-admin-template/apps/react/` 里的备份 / 恢复页与失败语义接线（随 US-526 的应用壳）
+- `rx-admin-template/apps/react-e2e/` 里备份 → 独立环境恢复的端到端用例
 
 ## References
 

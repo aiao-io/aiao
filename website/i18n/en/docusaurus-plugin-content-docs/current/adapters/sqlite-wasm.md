@@ -7,10 +7,10 @@ It shares the `@aiao/rx-adapter-sqlite-core` core with `@aiao/rx-adapter-wa-sqli
 ## Installation
 
 ```bash npm2yarn
-npm install @aiao/rx @aiao/rx-adapter-sqlite-wasm @subframe7536/sqlite-wasm@1.4.0
+npm install @aiao/rx @aiao/rx-adapter-sqlite-wasm @subframe7536/sqlite-wasm@1.3.1
 ```
 
-The Vite example below imports the underlying WASM asset directly, so the install command explicitly declares `@subframe7536/sqlite-wasm@1.4.0`, matching the adapter's current pin. After an adapter upgrade, sync it with the version fixed in the adapter's `dependencies`; alternatively use the copy-to-`public` approach described later.
+The Vite example below imports the underlying WASM asset directly, so the install command explicitly declares `@subframe7536/sqlite-wasm@1.3.1`, matching the adapter's current pin. After an adapter upgrade, sync it with the version fixed in the adapter's `dependencies`; alternatively use the copy-to-`public` approach described later.
 
 ## VFS presets
 

@@ -25,15 +25,10 @@ import { pullBatch } from '../pull-batch.js';
 import { pullRepository } from '../pull-repository.js';
 import { pull } from '../pull.js';
 import type { SyncManager } from '../SyncManager.js';
+import { localSyncRecords } from './fixtures/local-sync-records.js';
 
 vi.mock('../pull-batch.js', () => ({ pullBatch: vi.fn() }));
 vi.mock('../pull-repository.js', () => ({ pullRepository: vi.fn() }));
-vi.mock('@aiao/rx', async importOriginal => ({
-  ...(await importOriginal<typeof import('@aiao/rx')>()),
-  // 同步记录还没建：视为开着，与核心的懒创建口径一致
-  findCurrentSyncRecord: vi.fn(async () => undefined),
-  resolvePullIneligibility: vi.fn(async () => undefined)
-}));
 
 /** 整仓同步、不分区：进批量拉取 */
 @Entity({ name: 'InfoNote', namespace: 'info' })
@@ -98,6 +93,7 @@ const syncManagerOf = (remoteMode: 'batch' | 'one-by-one' | 'plain') => {
   ]);
   const sm = {
     rx: {
+      ...localSyncRecords(),
       // 系统表不带自己的 `sync`，跟随库级 Full
       config: {
         entities: [InfoNote, InfoShelf, InfoCatalog, InfoTag, AiaoRxBranch, AiaoRxChange, AiaoRxSync],

@@ -12,7 +12,7 @@
 
 [English](README.md)
 
-本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。当前登记的已发布基线为 `v0.0.31`，仍处于 0.x 演进阶段；发布范围与下一次发布见[发布计划](requirements/release-plan.md)。
+本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。目前仍处于 0.x 演进阶段；已发布的版本与包见[版本兼容矩阵](website/docs/compatibility.md#发布状态)，下一次发布见[发布计划](requirements/release-plan.md)。
 
 - 使用装饰器定义的实体模型，自动生成类型安全的 Repository 和查询 API
 - 一份模型声明同时驱动数据库 schema、TypeScript 类型和响应式数据流
@@ -73,9 +73,7 @@ AiaoRX 把这些能力统一到一份模型声明里：同一份实体定义，�
 
 不用装环境，直接在浏览器里打开一个可编辑的最小 Todo（wa-sqlite · 装饰器实体 · 响应式查询 · IndexedDB 持久化）：
 
-- [React](https://stackblitz.com/~/github.com/aiao-io/rx-todo-react)
-- [Vue](https://stackblitz.com/~/github.com/aiao-io/rx-todo-vue)
-- [Angular](https://stackblitz.com/~/github.com/aiao-io/rx-todo-angular)
+[React](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-react) · [Vue](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-vue) · [Angular](https://stackblitz.com/~/github.com/aiao-io/rxdb-todo-angular)（示例仓库沿用旧名 `rxdb-todo-*`）
 
 核心代码如下（Vite 的 WASM 资源导入写法）——同一份声明同时生成表、类型与 Repository：
 
@@ -243,15 +241,15 @@ pnpm nx serve dev-rx-vue
 | 示例               | 启动方式                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------- |
 | 单人任务看板       | `pnpm nx serve dev-rx-board`                                                              |
-| Angular 后台模板   | `pnpm nx serve rx-admin-template-angular`                                                 |
-| React 后台模板     | `pnpm nx serve rx-admin-template-react`                                                   |
-| Vue 后台模板       | `pnpm nx serve rx-admin-template-vue`                                                     |
+| 三框架后台模板     | `pnpm nx dev rx-admin-template`，需要先启动 Docker，见表后说明                            |
 | P2P 会话与文件共享 | `pnpm nx serve dev-rx-p2p`，认证与本地服务配置见[应用说明](apps/dev-rx-p2p/README.md)     |
 | HTTP 同步          | 分别运行 `pnpm nx serve dev-rx-http-server` 与 `pnpm nx serve dev-rx-http`                |
 | Supabase 同步      | `pnpm nx serve dev-rx-supabase`，服务配置见[应用说明](apps/dev-rx-supabase/README.md)     |
 | Electron / Tauri   | `pnpm nx serve dev-rx-electron` / `pnpm nx serve dev-rx-tauri`，宿主要求见对应应用 README |
 | 浏览器调试扩展     | `pnpm nx serve rx-devtools-extension`                                                     |
 | 文档站             | `pnpm nx serve website`                                                                   |
+
+`pnpm nx dev rx-admin-template` 会一起启动三个框架的后台模板、本地 Supabase 和协作服务，再打开一个页面，列出服务地址、测试账号和登录验证码。`pnpm nx serve rx-admin-template-<框架>` 只起前端，停在登录页，不能登录。详见[后台模板 README](rx-admin-template/README.md)。
 
 ### 提交前检查
 

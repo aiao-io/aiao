@@ -5,8 +5,12 @@
 ## Installation
 
 ```bash npm2yarn
-npm install @aiao/rx @aiao/rx-adapter-pglite @electric-sql/pglite
+npm install @aiao/rx @aiao/rx-adapter-pglite @electric-sql/pglite@0.5.12
 ```
+
+Install `@electric-sql/pglite` 0.5.12 and do not upgrade it: from 0.5.15 on it uses a different internal file system implementation, and the adapter’s restore and cleanup stop working. Adapter versions up to 0.0.31 declare `^0.5.12`, so installing only the adapter gets a newer version. That is why the command above names the exact version.
+
+After installing, run `npm ls @electric-sql/pglite`; it should list only 0.5.12. If another version shows up, pin 0.5.12 with your package manager’s `overrides` (`resolutions` in Yarn).
 
 ## Core concepts
 
@@ -30,6 +34,8 @@ PGlite supports several storage options:
 - **OPFS**: Origin Private File System, better performance (experimental)
 
 ### When writes reach storage
+
+> This section describes the behavior from 0.0.32 on. In 0.0.31 and earlier, the data is not in IndexedDB yet when `save()` or a transaction returns: it is usually written within about 0.1 seconds, and entities with the change log turned off (`log: false`) wait for the next read or write on the same database, or for disconnecting. With those versions, wait for `rx.disconnect('pglite')` before leaving the page, otherwise you can lose what was just saved.
 
 With IndexedDB, the data is already in IndexedDB when `save()` or a transaction returns. Reloading or closing the page after that does not lose it, and `inspectStorage()` in another tab sees it. Every write therefore waits for one flush to storage; reads are not affected.
 
@@ -64,10 +70,8 @@ Writes then reach storage in the background. `save()`, transactions, and disconn
 ## Basic usage
 
 ```typescript
-import { firstValueFrom } from 'rxjs';
 import { AiaoRx, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { PGlite } from '@electric-sql/pglite';
 
 const rx = new AiaoRx({
   dbName: 'myapp',
@@ -75,37 +79,46 @@ const rx = new AiaoRx({
   sync: { local: { adapter: 'pglite' }, type: SyncType.None }
 });
 
-rx.adapter('pglite', async db => {
-  const pg = await PGlite.create({ dataDir: `idb://rx-${db.dbName}` });
-  return new AiaoRxAdapterPGlite(db, pg);
-});
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
 await rx.connect('pglite');
 ```
 
-> The `dataDir` prefix is chosen by your application; the library neither reads nor changes it. **An existing app keeps its current value** (for example `idb://rxdb-${db.dbName}`): changing the prefix points the app at an empty database.
+The second argument is the options, not a PGlite instance: the adapter creates PGlite itself from these options. Take the database name from `db.config.dbName`. It is `dbName` plus the suffix `@0_1`, so databases with different names are stored in different IndexedDB databases.
+
+> The `dataDir` prefix is chosen by your application; the library neither reads nor changes it. **An existing app keeps its current value** (for example one that starts with `idb://rxdb-`): changing `dataDir` points the app at an empty database.
+>
+> Earlier examples on this page used `db.dbName`. That property does not exist and evaluates to `undefined`, so the data is stored in `idb://rx-undefined` whatever the database is called. An app that shipped with that example must set `dataDir` to `'idb://rx-undefined'` to keep reading its existing data. If it used the `idb://rxdb-` prefix (`idb://rxdb-${db.dbName}`), its data is in `idb://rxdb-undefined`, so set `'idb://rxdb-undefined'`. If you are not sure, check the IndexedDB list in the browser developer tools: the database name is `/pglite/` followed by the part after `idb://`.
 
 ### In-memory mode
 
 ```typescript
-const pg = await PGlite.create(); // no dataDir
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { store: 'memory' }));
 ```
 
 ### OPFS mode (experimental)
 
 ```typescript
-const pg = await PGlite.create({ dataDir: `opfs://rx-${db.dbName}` });
+rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `opfs-ahp://rx-${db.config.dbName}` }));
 ```
+
+The prefix is `opfs-ahp://`. PGlite then runs in a Worker that ships with the adapter. This mode does not support [backup and restore](./backup.md) or `dropStorage()`.
+
+> **Known issue**: the installed adapter loads the Worker file from `/assets/` at the root of your site, and bundlers do not copy the file there. When it is missing, `connect()` waits forever without an error. For now, copy `pglite.browser.worker-*.js` (about 50 MB) from `node_modules/@aiao/rx-adapter-pglite/dist/assets/` to the `/assets/` directory of your site, keep its file name, and copy it again after each adapter upgrade.
 
 ## Configuration
 
 ```typescript
-interface PGliteOptions {
-  dataDir?: string; // 'idb://xxx' | 'opfs://xxx' | empty (memory)
-  debug?: boolean;
-  extensions?: any[];
+interface PGliteClientOptions extends PGliteOptions {
+  store?: 'memory' | 'idb'; // where to store data when dataDir is not set; defaults to IndexedDB at idb://<db.config.dbName>
+  dataDir?: string; // 'idb://xxx' | 'opfs-ahp://xxx' | 'memory://'; when set, it decides where data is stored, so do not set store as well
+  relaxedDurability?: boolean; // see "When writes reach storage"
+  restoredDatabase?: PGliteRestoredDatabase; // for restoring into a memory database, see "Backup and restore"
+  repositories?: Record<string, AdapterRepositoryConstructor<AiaoRxAdapterPGlite>>; // custom repositories
 }
 ```
+
+All other `PGliteOptions` (such as `extensions` and `debug`) are passed to PGlite unchanged. In OPFS mode, extensions that must be installed into the database do not take effect.
 
 ## PostgreSQL features
 
@@ -302,34 +315,37 @@ await adapter.transaction(async (executor: TransactionExecutor) => {
 
 ### 4. Connection reuse
 
-PGlite runs in the browser and needs no traditional connection pool, but the instance can be reused:
+Each AiaoRx instance opens its own PGlite when it connects and cannot share a PGlite instance created elsewhere. Create one AiaoRx instance per page and use it everywhere:
 
 ```typescript
-// Singleton pattern
-let pgliteInstance: PGlite;
+let ready: Promise<AiaoRx> | undefined;
 
-rx.adapter('pglite', async db => {
-  if (!pgliteInstance) {
-    pgliteInstance = await PGlite.create({
-      dataDir: `idb://rx-${db.dbName}`
-    });
-  }
-  return new AiaoRxAdapterPGlite(db, pgliteInstance);
-});
+async function openDatabase(): Promise<AiaoRx> {
+  const rx = new AiaoRx({
+    dbName: 'myapp',
+    entities: [Todo],
+    sync: { local: { adapter: 'pglite' }, type: SyncType.None }
+  });
+  rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
+  await rx.connect('pglite');
+  return rx;
+}
+
+// Connects on the first call and returns the same instance afterwards; a failed connection is cleared so the next call retries
+export const getDatabase = (): Promise<AiaoRx> =>
+  (ready ??= openDatabase().catch(error => {
+    ready = undefined;
+    throw error;
+  }));
 ```
 
 ## Browser compatibility
 
-### IndexedDB mode
+- **Chromium**: the automated tests run only on Chromium. They cover IndexedDB and in-memory modes.
+- **Safari and Firefox**: not tested. We have not verified whether they work or which minimum version they need. To support them, run your app in the target browsers first.
+- **OPFS mode**: the automated tests replace the Worker with a stub and do not cover real OPFS reads and writes.
 
-| browser | version | supported |
-| ------- | ------- | --------- |
-| Chrome  | 90+     | ✅        |
-| Edge    | 90+     | ✅        |
-| Safari  | 14+     | ✅        |
-| Firefox | 88+     | ✅        |
-
-### OPFS mode (experimental) compatibility
+IndexedDB mode needs WebAssembly and IndexedDB. OPFS mode also needs Workers and OPFS synchronous access handles.
 
 ## Comparing SQLite
 
@@ -346,7 +362,6 @@ rx.adapter('pglite', async db => {
 
 - ⚠️ larger file size (~3-4MB)
 - ⚠️ slightly longer initialization time
-- ⚠️ browser compatibility testing less mature than SQLite
 
 ### Choosing
 
@@ -367,14 +382,14 @@ rx.adapter('pglite', async db => {
 
 ### Database initialization failure
 
-Make sure to await PGlite initialization properly:
+PGlite is created inside `connect()`. Wait for it to finish before reading or writing:
 
 ```typescript
-// ✅ correct: wait for creation to complete
-const pg = await PGlite.create({ dataDir: 'idb://mydb' });
+// ✅ correct: wait for the connection to complete
+await rx.connect('pglite');
 
 // ❌ wrong: did not wait
-const pg = PGlite.create({ dataDir: 'idb://mydb' });
+rx.connect('pglite');
 ```
 
 ### Insufficient storage
@@ -405,7 +420,7 @@ import { firstValueFrom } from 'rxjs';
 
 // 1. Keep the old SQLite connection and read all the data
 const sqliteAiaoRx = /* the existing SQLite AiaoRx instance */;
-const todos = await firstValueFrom(Todo.find({}));
+const todos = await firstValueFrom(Todo.find({ where: { combinator: 'and', rules: [] } }));
 
 // 2. Create a PGlite instance (new dbName, so the two underlying stores do not overwrite each other)
 const pgliteAiaoRx = new AiaoRx({
@@ -417,12 +432,7 @@ const pgliteAiaoRx = new AiaoRx({
   }
 });
 
-pgliteAiaoRx.adapter('pglite', async db => {
-  const pg = await PGlite.create({
-    dataDir: `idb://rx-${db.dbName}`
-  });
-  return new AiaoRxAdapterPGlite(db, pg);
-});
+pgliteAiaoRx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
 await pgliteAiaoRx.connect('pglite');
 
@@ -442,7 +452,7 @@ await sqliteAiaoRx.disconnect('wa-sqlite');
 ```typescript
 import { AiaoRx, Entity, EntityBase, PropertyType, SyncType } from '@aiao/rx';
 import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { PGlite } from '@electric-sql/pglite';
+import { firstValueFrom } from 'rxjs';
 
 // Define the entity
 @Entity({
@@ -457,9 +467,17 @@ import { PGlite } from '@electric-sql/pglite';
       default: () => ({ priority: 0, category: 'default' })
     }
   ],
-  indexes: [{ properties: ['createdAt'] }, { properties: ['completed', 'createdAt'] }]
+  indexes: [
+    { name: 'idx_todo_created_at', properties: ['createdAt'] },
+    { name: 'idx_todo_completed_created_at', properties: ['completed', 'createdAt'] }
+  ]
 })
-export class Todo extends EntityBase {}
+export class Todo extends EntityBase {
+  title!: string;
+  completed!: boolean;
+  tags!: string[];
+  metadata!: { priority?: number; category?: string };
+}
 
 // Initialize the database
 async function initDatabase() {
@@ -473,14 +491,7 @@ async function initDatabase() {
   });
 
   // Register the PGlite adapter
-  rx.adapter('pglite', async db => {
-    const pg = await PGlite.create({
-      dataDir: `idb://rx-${db.dbName}`,
-      debug: process.env.NODE_ENV === 'development'
-    });
-
-    return new AiaoRxAdapterPGlite(db, pg);
-  });
+  rx.adapter('pglite', db => new AiaoRxAdapterPGlite(db, { dataDir: `idb://rx-${db.config.dbName}` }));
 
   // Connect the database
   await rx.connect('pglite');
@@ -499,25 +510,25 @@ async function main() {
   todo.metadata = { priority: 1, category: 'learning' };
   await todo.save();
 
-  // Query todos containing a specific tag
+  // Query by title, newest first
   const todos = await firstValueFrom(
     Todo.find({
       where: {
         combinator: 'and',
-        rules: [{ field: 'tags', operator: '@>', value: ['database'] }]
+        rules: [{ field: 'title', operator: 'contains', value: 'PostgreSQL' }]
       },
       orderBy: [{ field: 'createdAt', sort: 'desc' }]
     })
   );
 
-  console.log('Todos with the database tag:', todos);
+  console.log('Todos with PostgreSQL in the title:', todos);
 
   // JSON query
   const highPriority = await firstValueFrom(
     Todo.find({
       where: {
         combinator: 'and',
-        rules: [{ field: 'metadata->priority', operator: '=', value: 1 }]
+        rules: [{ field: 'metadata', operator: 'contains', value: { priority: 1 } }]
       }
     })
   );

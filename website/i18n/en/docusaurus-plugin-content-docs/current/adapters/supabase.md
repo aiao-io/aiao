@@ -142,28 +142,36 @@ The SQL install scripts in the repository already include `rx_check_rls(jsonb)`;
 
 ## Realtime sync
 
-Through Supabase Realtime the adapter subscribes to `INSERT` events on the `AiaoRxChange` table, providing cross-client realtime sync:
+The adapter subscribes to private channels of Supabase Realtime. The old unbucketed log uses `rx:changes`; a log split by bucket uses `rx:changes:bucket:<bucket>`. The adapter reads the bucket channels it may subscribe to from `rx_caller_buckets()` under the current identity. A notification says which entities changed on which branch. The sync plugin adds it to the pullable count, and the data itself is pulled under the subscriber's own identity:
 
+- Notifications are sent by the statement-level trigger `rx_change_broadcast` of the reference SQL. It calls `realtime.send` after the log is written, with one message per 200 changes of the same bucket. The payload is metadata only (`namespace`, `entity`, `entityId`, `type`, `branchId`, `clientId`, `createdAt`, `bucket`). It does **not** carry `patch`, `inversePatch`, `beforeData` or `afterData`.
+- The channels are private: Realtime lets a client join according to the RLS policy on `realtime.messages` and its signed-in identity. The channel of the old log is open to `authenticated` only, and a bucket channel must also match `rx_caller_buckets()`. Clients cannot send on any of these channels. The adapter calls `client.realtime.setAuth()` before it subscribes; without it the Realtime client joins with the apikey (the anon token) and is refused.
+- Without a sign-in there is no subscription. When the token is the anon key, is not a JWT (such as the new keys that start with `sb_publishable_`) or is missing, `connect()` only prints a `console.info` message and does not subscribe, so it does not retry over and over. The `INITIAL_SESSION` event that supabase-js reports after subscribing is not an identity change and does not rebuild the channels. Pulls and pushes are authorized per request and work right after signing in; for realtime notifications, call `rx.connect('supabase')` once more after signing in.
 - When no entity of the instance syncs through Supabase, the adapter subscribes to nothing: connecting, sign-in events and token changes create no channel and never call `rx_caller_buckets()`; see [Identity and grants only](#identity-and-grants-only).
-- When the subscription state becomes `CHANNEL_ERROR`, `TIMED_OUT`, or `CLOSED`, the adapter reconnects automatically with exponential backoff.
-- After a successful resubscription, the backoff counter resets and the pullable count is recomputed from each repository's watermark.
+- A token that claims a signed-in role (such as `authenticated`) but has no `sub` is not subscribed either. The adapter cannot tell whose buckets to use, so it logs a warning and skips the subscription. `callerIdentity()` refuses to answer for such a token too, so an instance that declares `identity` does not exchange data with the remote.
+- When the account changes, the channels are rebuilt for the new identity. Clients that sign in with a session are notified by the auth event. Clients that use the `accessToken` callback have no auth event; the adapter notices the new owner of the token the next time sync asks for the caller identity, or when you call `rx.connect('supabase')` again.
+- When the buckets of the same identity change (added to or removed from a tenant), the channels are rebuilt too: each bucketed pull and each pending count reads `rx_caller_buckets()`, and a different result triggers a new subscription.
+- When the database has no `realtime.send` (a deployment without the Realtime service), the notification trigger sends nothing, and pushes and business writes commit as usual.
+- The `data` of a dispatched Remote event contains only `id`, not the row. The sync plugin only uses it to add up the pullable count (filtered by the current branch); live queries do not listen to remote events.
+- When the subscription state becomes `CHANNEL_ERROR`, `TIMED_OUT`, or `CLOSED`, the adapter reconnects automatically with exponential backoff. After a successful resubscription, the backoff counter resets and the pullable count is recomputed from each repository's watermark.
 - The channels created together (the shared channel plus one per bucket) request that recount once, after every one of them has reported its subscription outcome, not once per channel. A channel that later rejoins on its own requests its own recount. Each recount checks the remote identity once and calls `rx_entity_sync_infos` and `rx_pending_change_counts` once; see [Sync status RPCs](#sync-status-rpcs).
+- With trunk batch reads (`bucketExchange`), a batch read waits until the channels created by `connect()` (or by an identity change) have reported their outcome (`realtimeSettled()`, at most 2 seconds; it starts right away when there is no subscription, and does not wait for channels created by a reconnect). A whole-database batch read that starts after the subscription and finishes completely already covers the changes made before it, and notifications count the later ones, so the sync plugin does not recount for that batch. It recounts as usual when the batch read started before the subscription, when the pull failed or has another page, or when no whole-database pull happens within 2 seconds after the subscription. An app that pulls right after connecting saves these 4 requests.
 
-```
-Client A modifies data
+```text
+Client A pushes (rx_mutations RPC) or writes a business table directly
     │
     ▼
-Write entity tables + AiaoRxChange table (via the rx_mutations RPC)
+Write entity tables + rx_change table
     │
     ▼
-Supabase Realtime broadcasts the INSERT event
+The rx_change_broadcast trigger sends a notification through realtime.send (metadata only)
     │
     ▼
-Client B receives the change
+Signed-in client B receives the notification (an anon subscription is refused)
     │
     ├── clientId === its own? → ignore (avoid echo)
     │
-    └── clientId !== its own? → dispatch Remote events
+    └── otherwise → dispatch Remote events (data has only id); the sync plugin adds up the pullable count
          ├── INSERT → EntityRemoteCreatedEvent
          ├── UPDATE → EntityRemoteUpdatedEvent
          └── DELETE → EntityRemoteRemovedEvent
@@ -386,6 +394,12 @@ The server needs only `docker/sql/production/rx-identity-grants-only.sql` (the p
 
 When the same database also runs the `@aiao/rx-plugin-team` SQL and your app has its own grant scheme (for example a workspace granted both per team and per team × app), the app owns the grants function (US-335): `sql/08-default-grants.sql` in that package is the platform default `rx_caller_grants()` (scope keys `team:<team>` and `user:<uid>`) and can be skipped. Install `01`–`07`, then your own `rx_caller_grants()` reading `rx_team.members` with the same signature and result columns. Your function **must** return `team:<team>` for every readable member: the team read functions (`rx_team_refs`, `rx_team_commit_page()`, `rx_team_members()`) and the private team channel policy decide read access by that key. Any extra keys (such as `team:<team>:app:<app>`) appear in `rx_caller_scopes()` as well, so your own RLS can use them. `02-members-scopes.sql` creates `rx_caller_scopes()` without requiring the grants function to exist yet, and re-running `01`–`07` never creates or replaces the grants function, so your version stays in force across upgrades; just keep `08` out of your install set. See [App-owned grants function](https://github.com/aiao-io/aiao/blob/main/packages/rx-plugin-team/README.md#应用独占授权函数) in the package README.
 
+### Upgrade a pre-rename server (0.0.30)
+
+0.0.30 renamed the tables, functions, triggers, policies and Realtime channels of the reference SQL to `rx_*`. The server keeps no aliases for the pre-rename `rxdb_*` names. For a database that runs 0.0.29 or earlier, or reference SQL from before the rename, first run these in one transaction: `docker/sql/production/rx-rename-upgrade.sql`, `rx-sync-access-upgrade.sql`, the new 02 and 04, your own overrides (changed to the new names) and the production permission script. Then upgrade the client.
+
+The rename script renames in place. Data, sequences, the remote identity, permissions and RLS stay the same, and pull cursors stay valid. It checks that the whole batch is complete before committing; if not, the whole batch rolls back. An existing bucket column `rxdb_bucket` keeps its name, and the new 02 accepts both column names. When connecting, the adapter first asks `rx_server_protocol()`; if the server still has the old names, it throws a `SupabaseConfigError` with upgrade instructions. Full steps in the [migration guide](../migration/persisted-identifiers.md).
+
 ### Make log id order equal commit order
 
 Existing deployments just re-run `docker/sql/02-rx-sync-functions.sql` once to install the `rx_change_serialize_append` trigger;
@@ -409,30 +423,111 @@ Databases with existing system tables and idempotency indexes: first run the new
 
 Use `psql --single-transaction` with both `-f`s; in the Supabase SQL Editor, wrap the complete contents of both files in `BEGIN` / `COMMIT` in one execution. If the tool cannot execute atomically, block business writes in a maintenance window until both scripts are deployed. `01-rx-system-tables.sql` is unchanged in this release and needs no re-run for these two fixes; upgrading from even earlier versions still must satisfy the original system-table and push-receipt migration prerequisites. Full commands in the [migration guide](../migration/supabase-update-push.md).
 
+### Install the remote change history
+
+Existing deployments run the incremental script → 02 → 04 → the production permission script once in one transaction (the same command as in [Upgrading from older versions](#upgrading-from-older-versions)), then reload their own `rx_caller_can_edit` override and run the production permission script again. 02 resets `rx_caller_buckets()` to the platform default. If you have overridden it, put your override into the same transaction, before the production permission script; see <a href="/docs/adapters/supabase#配置-caller-buckets">configuring caller buckets</a> (in Chinese). Clients keep syncing without an upgrade; reading the history needs an adapter with `getEntityHistory`. Writes from before the upgrade have no history. Full steps in the [migration guide](../migration/supabase-change-history.md).
+
+### Install pushes for foreign-key cycles
+
+Existing deployments run the new `docker/sql/04-rx-utils-functions.sql` and the production permission script in one transaction: `psql --single-transaction -f docker/sql/04-rx-utils-functions.sql -f docker/sql/production/rx-change-grants.sql`. The new 04 drops the old six-parameter `rx_mutations` and installs a seven-parameter version with `p_deferred_columns`, and the permission script grants access for the new signature. 04 resets `rx_caller_can_edit` to the platform default; if you have overridden it, reload your override and run the production permission script again. Old clients do not pass this parameter and keep pushing. Tables in a cycle need an UPDATE policy for the creator of the row. Full steps in the [migration guide](../migration/supabase-fk-cycle-push.md).
+
+### Install the remote identity check on writes
+
+Existing deployments run the new `docker/sql/04-rx-utils-functions.sql` and the production permission script in one transaction, with the same command as above. The new 04 drops the seven-parameter `rx_mutations` and installs an eight-parameter version with `p_backend_id`, `rx_server_protocol()` declares `pushBackendCheck`, and the permission script grants access for the new signature. 04 resets `rx_caller_can_edit` to the platform default; if you have overridden it, reload your override before the production permission script. Old clients do not pass this parameter and keep pushing with the same response shape; a new client on an old server keeps checking the identity in a separate request. See the [migration guide](../migration/supabase-remote-backend.md#checking-the-identity-inside-the-request).
+
+### Install reads that come back with the write, and conditional writes
+
+Existing deployments run the new `docker/sql/04-rx-utils-functions.sql` and the production permission script in one transaction, with the same command as above. The new 04 adds `rx_mutations_reconcile`, `rx_server_protocol()` declares `mutationsReconcile`, and the permission script grants the function to `authenticated` only. Pushes without a read and old clients are not affected. A new client on an old server does not find the capability, and a conditional push pulls first and then pushes, as before. See the [migration guide](../migration/supabase-remote-backend.md#reads-that-come-back-with-the-write-and-conditional-writes).
+
+### Install member permissions
+
+Existing deployments run the new `docker/sql/04-rx-utils-functions.sql`, their own overrides and the production permission script in one transaction. 04 installs `rx_caller_grants()` and `rx_caller_scopes()` and also resets `rx_caller_can_edit` to the platform default, so reload your overrides before the production permission script.
+
+With the platform default only, every signed-in user has `read + edit` on their own user bucket, and existing write policies and sync are not affected. To tell admins from staff by member permissions, first override `rx_caller_grants()`, then make the write policies and the history check test `edit` (<a href="/docs/adapters/supabase#配置成员权限">configuring member permissions</a>, in Chinese), and put all three into the same transaction. Clients do not need an upgrade. A client whose entities declare a scope, so that it also checks member permissions locally, must go live after the server is installed; otherwise connecting fails. Full steps in the [migration guide](../migration/supabase-member-permissions.md).
+
 ### Update the change-log read policies
 
-In the production permission script up to 0.0.31, the read policies on `rx_change` and `realtime.messages` use `ANY(public.rx_caller_buckets())` directly, so PostgreSQL calls that function again for every log row it reads: a deployment whose override looks up a membership table does 1,000 lookups to pull 1,000 rows. The new script puts the check in a sub-select, so each statement decides once; the visible rows do not change. Deployments whose server SQL is already at 0.0.31 re-run the production permission script once; 01–04 do not need a re-run and clients do not need an upgrade. Older deployments lack functions the script grants, so running it alone fails: upgrade 02, 04 and the permission script together as described in the [migration guide](../migration/persisted-identifiers.md):
+In the production permission script up to 0.0.31, the read policies on `rx_change` and `realtime.messages` use `ANY(public.rx_caller_buckets())` directly, so PostgreSQL calls that function again for every log row it reads: a deployment whose override looks up a membership table does 1,000 lookups to pull 1,000 rows. The new script puts the check in a sub-select, so each statement decides once; the visible rows do not change. Deployments whose server SQL is already at 0.0.31 re-run the production permission script once; 01–04 do not need a re-run and clients do not need an upgrade. Older deployments lack functions the script grants, so running it alone fails: run the whole batch as described in [Upgrading from older versions](#upgrading-from-older-versions):
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rx-change-grants.sql
 ```
 
-### Tighten change-log write permissions
+### Log sync only for signed-in users
 
-The base SQL `docker/sql/01-rx-system-tables.sql` and `03-business-tables.sql` grant `anon` / `authenticated` via `GRANT ALL ON ALL TABLES IN SCHEMA public`, and the change log table `public.rx_change` is among them. After the base SQL, run the production permission script once more:
+The base SQL `docker/sql/01-rx-system-tables.sql` and `03-business-tables.sql` grant privileges to `anon` / `authenticated` with `GRANT ALL ON ALL TABLES IN SCHEMA public`. The default privileges of Supabase also grant `anon` access when tables and functions are created. After the base SQL, run the production permission script once:
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/sql/production/rx-change-grants.sql
 ```
 
-The script does four things:
+After the script, the two client roles can do the following:
 
-- revokes `anon` / `authenticated`'s `INSERT` / `UPDATE` / `DELETE` / `TRUNCATE` on `rx_change`;
-- revokes `USAGE` / `UPDATE` on the sequence `rx_change_id_seq`;
-- keeps `SELECT`. The pull function `rx_pull_changes` is `SECURITY INVOKER` and reads the logs under the caller's identity; Realtime also delivers the logs' `INSERT` events under the caller's identity. Revoking `SELECT` would break both pull and realtime sync at once;
-- revokes `INSERT` / `UPDATE` / `DELETE` / `TRUNCATE` on the remote identity table `rx_backend`, keeping `SELECT`. A client able to modify this row could make every client misjudge a remote reset and stop syncing; reads go through `rx_backend_id()`, and rotation only through the `TRUNCATE rx_change` trigger, both `SECURITY DEFINER`.
+| object                                                                                 | `anon`                                                   | `authenticated`                                                                              |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| change log `rx_change` and its sequence                                                | reads the `public` bucket only; RLS hides all other rows | read-only, filtered by caller buckets; `INSERT` / `UPDATE` / `DELETE` are revoked            |
+| branches `rx_branch`                                                                   | no access                                                | read-only; writes only go through `rx_enable_sync_for_branch`                                |
+| branch owners `rx_branch_owner`                                                        | no access                                                | no access (claimed only through an internal function)                                        |
+| general pull, push (`rx_mutations` and its internal functions) and branch registration | cannot call them; can call the read-only bucket RPCs     | can call them                                                                                |
+| `rx_server_version`, `rx_server_protocol`, `rx_backend_id`, `rx_check_rls`             | can call them (used when connecting)                     | can call them                                                                                |
+| notification channels `rx:changes` / `rx:changes:bucket:<bucket>`                      | subscription refused                                     | receives only: the old log channel, and bucket channels by caller buckets; cannot send       |
+| remote identity `rx_backend`                                                           | read-only                                                | read-only                                                                                    |
+| remote change history `rx_change_history` and its sequence                             | no access                                                | no access (read only through `rx_entity_history`)                                            |
+| `rx_entity_history`                                                                    | cannot call it                                           | can call it; returns only the history of rows it can edit now, redacted by column privileges |
+| member permissions `rx_caller_grants`, `rx_caller_scopes`                              | can call them; the result is empty                       | can call them; returns only the caller's own grants                                          |
 
-The script can be re-run. Any script containing `GRANT ALL ON ALL TABLES IN SCHEMA public` (such as `docker/sql/01-rx-system-tables.sql`) loosens the permissions back when re-run, so always run this script after them — hence it is always last. The repository's development initialization script (`docker/init-db.sh`) and the CI Supabase environment both load it after 01–04, keeping development and production on the same footing; the repository's Supabase tests provision and clean up `rx_change` via the `service_role` identity, with `anon` read-only.
+`anon` can still read public business rows directly under the business tables' own GRANT and RLS, and can call the bucket snapshot and bucket change RPCs.
+
+The remote identity is read-only because a client that could change this row could make every client believe the remote was reset and stop syncing. Reads go through `rx_backend_id()`, and it only rotates through the trigger on `TRUNCATE rx_change`; both are `SECURITY DEFINER`.
+
+The branch table and the remote identity table have RLS turned on with read policies only, like the log table. Without a write policy, a client cannot change a row even if a schema-wide `GRANT` gives it the write privilege back. Supabase Advisor therefore does not report these tables as `RLS Disabled in Public`, and `rx_branch` passes the [RLS self-check](#rls-self-check). Existing deployments run the production permission script once more to get this.
+
+The script can be run repeatedly, and it always runs last. Any script with `GRANT ALL ON ALL TABLES IN SCHEMA public` (such as `docker/sql/01-rx-system-tables.sql`) loosens the permissions again, and functions that 01–04 drop and create again get their default privileges back. The script only takes back privileges on Aiao's own objects. The schema-wide grant in 01 also opens the business tables that exist in `public` at that moment, and the script does not undo that. So when upgrading from an older version, do not re-run 01; use the incremental script, see [Upgrading from older versions](#upgrading-from-older-versions). After running 01 for the first time on a database that already has business tables, check and restore the privileges of those tables.
+
+The repository's development initialization script (`docker/init-db.sh`) and the CI Supabase environment both load this script after 01–04, so development and production have the same permissions.
+
+#### Where change-log sync applies
+
+The old unbucketed log is still readable by `authenticated`, with full row content. This is not only the history from before the upgrade: an entity without `rx_bucket` keeps writing this kind of log. The filter of `SyncType.Filter` is supplied by the client and is not an authorization.
+
+Entities with `rx_bucket` use a log split by identity: by default anon reads only `public`, and authenticated reads only the buckets returned by `rx_caller_buckets()`. A filter can only narrow the range within the buckets the caller may read; it does not replace the RLS of the business tables. For entities that need tenant isolation, deploy the generated column, the caller buckets, the RLS of the business tables and the production permission script before using bucketed log sync. See <a href="/docs/adapters/supabase#按授权分区同步">syncing by authorized buckets</a> (in Chinese).
+
+#### Non-main branches are written by their owner
+
+When pushing a non-main branch, `rx_mutations` only writes logs and no entities, so the RLS of the business tables does not apply to it. The reference SQL therefore records an owner for every non-main branch (`rx_branch_owner`, the value is `auth.uid()`):
+
+- The first signed-in user who registers the branch (`rx_enable_sync_for_branch`) or pushes it claims it. A push also sends ancestor branches that were never registered on their own; they are claimed by the user who pushes, too.
+- After that only the owner can register it, change it, or push logs to it. Other users get `42501` (`rx: branch <id> belongs to another user`), and the whole batch rolls back.
+- Branch ids are unique in a backend, first come, first served. When two users each create a branch with the same name (for example `feature-1`), the one who pushes later is refused, and someone else may already hold a common name. Add a user prefix or a random suffix to branch names. When a name is already taken, only an administrator can change `rx_branch_owner`.
+- An old branch that has logs or a registration but no owner refuses every write (`rx: branch <id> has no owner`). After upgrading from an older version, first register owners by branch id, as an administrator, for the branches still in use. Ancestor branches that were only sent along with a push are not in `rx_branch` and only appear in the log; the [migration guide](../migration/supabase-sync-access.md#3-register-owners-for-existing-branches) has the query that lists every branch to register:
+
+```sql
+INSERT INTO public.rx_branch_owner ("branchId", "ownerId")
+VALUES ('feature-checkout', '00000000-0000-0000-0000-000000000000')  -- replace with the auth.users.id of the user of this branch
+ON CONFLICT ("branchId") DO NOTHING;
+```
+
+A non-main push of a bucketed entity goes through two more checks. Both run before the log is written, and a failure rolls back the whole batch:
+
+- The `entityId` of the change must convert to the type of the business table's `id` column (for example, a `uuid` table that receives `not-a-uuid`); otherwise the push gets `22P02`.
+- The bucket of the change must be known. It is taken from `rx_bucket` in the before and after snapshots that `rx_mutations` records. These snapshots come from the current row, if the caller can read it, or from the `inversePatch` the client sends, plus the change itself. If no bucket can be found, the push gets `23502`; if the bucket is not in `rx_caller_buckets()`, it gets `42501`.
+
+For a push to main, the bucket is the `rx_bucket` of the business row after the write. When the write moves the row to another bucket, the old bucket gets a removal without content and the new bucket gets a write, the same as what the trigger records for a direct write to the business table. One batch records at most one removal per row.
+
+The branch list is still readable by every signed-in user, and the bucketed log is filtered by caller buckets (see [Where change-log sync applies](#where-change-log-sync-applies)). Write access to one branch for several users is not available yet.
+
+#### Upgrading from older versions
+
+In one transaction (`psql --single-transaction`), run in this order: the incremental script `production/rx-sync-access-upgrade.sql` (creates the owner table and removes the log table from the Realtime publication), `02-rx-sync-functions.sql` (owner checks and the notification trigger), `04-rx-utils-functions.sql` (checks the branch owner on push), and last the production permission script. Then upgrade the client.
+
+- Do not re-run the whole 01 for this: its schema-wide grant loosens the permissions of the business tables.
+- If any step fails, the whole batch rolls back and the database stays in its state from before the upgrade.
+- 02 and 04 reset `rx_caller_buckets()` and `rx_caller_can_edit` to the platform default. If you have overridden them, reload your overrides in the same transaction, before the production permission script.
+- Old clients subscribe to `postgres_changes` of the log table and receive no realtime notifications after the SQL upgrade. Pull and push are not affected until you turn an entity into a bucketed entity. After that, old clients pull bucketed logs without row content, so upgrade every client first.
+- An app that syncs with the anon key must add a sign-in (or anonymous sign-in) before the upgrade.
+- Bucketed entities also need the generated column, the caller buckets and the matching RLS.
+
+The full commands and the registration of old branches are in the [migration guide](../migration/supabase-sync-access.md).
 
 After tightening, only two write paths remain for the logs:
 
@@ -481,24 +576,29 @@ See [Supabase push receipts migration](../migration/supabase-push-receipts.md) f
 
 ### Known limitations in production deployment
 
-- **Non-main branch logs are still writable**: when pushing a non-main branch, `rx_mutations` only writes logs and no entities, so there are no entity writes to pair with. These logs never enter main-branch pulls, but callers can still write logs into any non-main branch.
-- **`rx_branch` is not tightened**: the branch table remains open for client reads and writes; the production permission script does not touch it.
 - **Existence probe**: `rx_existing_ids`'s remaining probe surface is in [Known limitations](#known-limitations) below. ids should not carry sensitive information.
-- **Log read scope**: cascade deletes keep the full `OLD` snapshot even when the caller cannot see the child rows under the business tables' RLS. The log table's authorization and pull rules must be designed separately; do not rely on the business tables' RLS to isolate automatically.
+- **Log read scope**: RLS filters logs with `rx_bucket` by `rx_caller_buckets()`: by default anon reads only the `public` bucket, and authenticated reads only the buckets it is authorized for. The old unbucketed log is still readable by authenticated. Cascade deletes keep the full `OLD` snapshot; the RLS of the business tables does not apply to the log automatically.
+- **Shared branches**: only the owner can write a non-main branch, see [Non-main branches are written by their owner](#non-main-branches-are-written-by-their-owner).
 
 ## Troubleshooting
 
 ### RPC function does not exist
 
-```
+```text
 ERROR: function rx_mutations does not exist
 ```
 
 Make sure the required RPC functions (`rx_mutations`, `get_descendants`, etc.) have been created in the Supabase database.
 
+`connect()` throws `SupabaseConfigError: The Supabase server still runs the reference SQL of 0.0.29 or earlier …`: the server still has the pre-rename `rxdb_*` objects (it has `rxdb_server_version()` but no `rx_server_protocol()`). Run `rx-rename-upgrade.sql` and the new SQL as described in the [rename migration guide](../migration/persisted-identifiers.md), then reconnect. Local rows and pending changes stay as they are.
+
 A new client against old SQL reports on push `Could not find the function public.rx_mutations(p_changes, p_deletes, p_skip_sync, p_updates, p_upserts)`: update the new 02 and 04 in one transaction per the [migration guide](../migration/supabase-update-push.md), then retry.
 
+A push throws `SupabaseConfigError: The server rx_mutations does not accept p_deferred_columns`: the model has entities in a foreign-key cycle, and the server still has the old `rx_mutations`. Upgrade 04 and the production permission script per the [foreign-key cycle migration guide](../migration/supabase-fk-cycle-push.md), then retry. Local rows and pending changes stay as they are.
+
 The sync entry reports `Could not find the function public.rx_backend_id`: the database has no remote identity yet; create the table and re-run 02 per the [remote identity migration guide](../migration/supabase-remote-backend.md).
+
+A pull or an update check reports `Could not find the function public.rx_entity_sync_info` (or `rx_caller_buckets`, `rx_bucket_snapshot_point`): the client was upgraded while the server still has old SQL. New clients need these functions to sync by bucket. Update the server SQL per the [change-log sync migration guide](../migration/supabase-sync-access.md) first, then upgrade the client.
 
 Status queries or pulls report `Could not find the function public.rx_entity_sync_infos` (or `rx_pending_change_counts`, code `PGRST202`): the server does not have the two batched status functions yet. Update 02 and the production permission script per the [migration guide](../migration/supabase-sync-status-batch.md); if it still fails after deploying, run `NOTIFY pgrst, 'reload schema';` to refresh PostgREST's schema cache.
 
@@ -507,17 +607,31 @@ Status queries or pulls report `Could not find the function public.rx_entity_syn
 The local cursor belongs to another remote: the remote was torn down and rebuilt, `rx_change` was `TRUNCATE`d, or `supabaseUrl` was changed to another project. Sync stops in place; local data is untouched.
 After confirming the new remote is the one to sync with, call `rx.syncManager.rebindRemoteBackend()` then `pull({ fetchAll: true })`; when the address was misconfigured, change it back instead of rebinding.
 
+### AiaoRxIdentityMismatchError
+
+The instance declares `AiaoRxOptions.identity`, and the database or the remote session belongs to another identity:
+
+- Thrown by `connect()`: the local database is bound to another identity (for example, the account changed but the database of the previous account is still open). Local data is untouched. Switch to the current identity's own database; compute its name with `getAiaoRxIdentityDatabaseName`.
+- Thrown while syncing or by QueryCache reads and writes: the database declares identity A, but the session token of the adapter already belongs to B. No request was sent, and pending changes stay where they are. Sync continues once the session is A again.
+
+Do not rebind in either case; see <a href="/docs/collaboration/sync#每个身份一个本地库">one local database per identity</a> (in Chinese).
+
 ### Realtime receives no changes
 
-1. Confirm the Supabase project has Realtime enabled
-2. Confirm the `AiaoRxChange` table was added to the Realtime Publication
-3. Check whether the RLS (Row Level Security) policies allow reading
+1. Confirm the Supabase project has Realtime enabled and the database has `realtime.send` (created when the Realtime service starts).
+2. Confirm the production permission script was run: `realtime.messages` must have the policy `rx_changes_receive`, otherwise clients cannot join the private channels `rx:changes` or `rx:changes:bucket:<bucket>`.
+3. Confirm the client is signed in: an anon subscription is refused and its state is `CHANNEL_ERROR`; the topic in the Realtime log is `rx:changes` or the bucket channel. If the token in that log is the anon key itself (such as `iss=supabase-demo`), `realtime.setAuth()` was not called before subscribing.
+4. Notifications do not go through `postgres_changes`. It is expected that `rx_change` is not in the Realtime Publication. Do not add it back: subscribers would receive full rows including `patch`.
 
 If the startup log says `RLS self-check skipped because RPC "rx_check_rls" is not installed`, the database has not applied the latest `04-rx-utils-functions.sql` yet.
 
 ### clientId conflicts
 
 If multiple tabs use the same `clientId`, changes get wrongly filtered. Make sure each client instance has a unique `clientId`.
+
+When you do not set `clientId`, `AiaoRx` generates one and replaces it every time the local database is reconnected, so read `rx.context.clientId` when you need it instead of storing it. A `clientId` set by your app is never changed: after you delete the local database or restore it from a backup, local change numbers are counted again, so assign an unused value to `rx.context.clientId` before reconnecting. Otherwise new writes are treated as already pushed, and records pushed earlier are not pulled back.
+
+After a reconnect or a page reload, a batch that reached the server but whose receipt was lost is pushed again with the new `clientId`. The server cannot tell that it is a retry, so it may overwrite changes others made in the meantime. After reconnecting, call `sync()`, which pulls before it pushes, instead of calling `push()` directly.
 
 ## Known limitations
 

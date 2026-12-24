@@ -26,21 +26,10 @@ import { pullBatch } from '../pull-batch.js';
 import { pullRepository } from '../pull-repository.js';
 import { pull } from '../pull.js';
 import type { SyncManager } from '../SyncManager.js';
+import { localSyncRecords } from './fixtures/local-sync-records.js';
 
 vi.mock('../pull-batch.js', () => ({ pullBatch: vi.fn() }));
 vi.mock('../pull-repository.js', () => ({ pullRepository: vi.fn() }));
-
-/** 同步关着的仓库键：同步记录在本地库里，替身按这个集合回答，原因与核心的 `pullIneligibility` 同口径 */
-const disabledRepositories = vi.hoisted(() => new Set<string>());
-vi.mock('@aiao/rx', async importOriginal => ({
-  ...(await importOriginal<typeof import('@aiao/rx')>()),
-  resolvePullIneligibility: vi.fn(async (_rx: unknown, namespace: string, entity: string, syncType: string) => {
-    if (syncType === 'none' || syncType === 'local') return `syncType ${syncType} does not pull`;
-    return disabledRepositories.has(`${namespace}:${entity}`) ?
-        'sync is disabled (AiaoRxSync.enabled = false)'
-      : undefined;
-  })
-}));
 
 // 双向一对一：GateUser.card 可空 ↔ GateCard.owner 非空（与 shop 的 User.idCard ↔ IdCard.owner 同形）
 @Entity({
@@ -97,8 +86,13 @@ const emptyPull = (): PullResult => ({
  *
  * @param overrides - 实例级覆盖（实体 → 同步配置）
  * @param bucketed - 远端登记为分区的仓库键；不传时远端不支持按区同步
+ * @param disabled - 同步关着的仓库键
  */
-const syncManagerOf = (overrides: Map<EntityMetadata, SyncOptions> = new Map(), bucketed?: string[]) => {
+const syncManagerOf = (
+  overrides: Map<EntityMetadata, SyncOptions> = new Map(),
+  bucketed?: string[],
+  disabled?: ReadonlySet<string>
+) => {
   const remote =
     bucketed ?
       {
@@ -109,6 +103,7 @@ const syncManagerOf = (overrides: Map<EntityMetadata, SyncOptions> = new Map(), 
     : {};
   return {
     rx: {
+      ...localSyncRecords(disabled),
       config: { entities: [GateCard, GateUser, GateStamp, GateNote], sync: FULL },
       entitySync: createEntitySyncResolver(FULL, overrides),
       dispatchEvent: vi.fn()
@@ -135,7 +130,6 @@ describe('pull() 挡下拉取补不齐的外键环（US-038）', () => {
       .mockReset()
       .mockImplementation(async () => emptyPull());
     vi.mocked(pullRepository).mockReset();
-    disabledRepositories.clear();
   });
 
   it('AC#17：环上有按条件同步的成员：整个环与下游这一轮不拉，各记一条失败；环外的仓库照常进批量拉取', async () => {
@@ -181,7 +175,7 @@ describe('pull() 挡下拉取补不齐的外键环（US-038）', () => {
       ['GateStamp', 'depends on GateUser']
     ]);
     expect(String(result.failures[0].error)).toContain(
-      'gate:GateUser is not pulled into the local database: syncType local does not pull'
+      "gate:GateUser is not pulled into the local database: syncType is 'local' (no remote)"
     );
     expect(excludedOf()).toEqual(new Set(['gate:GateUser', 'gate:GateCard', 'gate:GateStamp']));
   });
@@ -210,9 +204,7 @@ describe('pull() 挡下拉取补不齐的外键环（US-038）', () => {
   });
 
   it('环上有同步关着的成员：同样整个环与下游不拉，失败说明同步关着', async () => {
-    disabledRepositories.add('gate:GateCard');
-
-    const result = await pull(syncManagerOf());
+    const result = await pull(syncManagerOf(new Map(), undefined, new Set(['gate:GateCard'])));
 
     expect(describeFailures(result.failures)).toEqual([
       ['GateUser', 'pull-unsupported-member'],

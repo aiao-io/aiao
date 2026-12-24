@@ -4,6 +4,8 @@
 
 > Encryption happens transparently at the adapter layer; the Repository API above needs no changes.
 
+> **For now, use it only for local databases that do not sync, not together with cloud sync**: the data cannot be decrypted after switching devices. Each local database generates its own random keyring identity, so another device, or a rebuilt local database, cannot decrypt the synced ciphertext even with the same key.
+
 ## Installation
 
 ```bash npm2yarn
