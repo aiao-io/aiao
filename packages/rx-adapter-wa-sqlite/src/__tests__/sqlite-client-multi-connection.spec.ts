@@ -42,6 +42,33 @@ describe('WaSqliteClient 多连接并发写入（IDBBatchAtomicVFS）', () => {
     expect(clientB.beginTransactionSql()).toBe('PRAGMA write_hint;\nBEGIN IMMEDIATE;');
   });
 
+  it('开库时提交锁被占着、超过 5 秒的等待上限才放开：退避重来之后照常打开（US-249）', async () => {
+    const dbName = `multi-conn-open-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const writer = await openClient(dbName);
+    await writer.execute('CREATE TABLE concurrent_rows (id INTEGER PRIMARY KEY, source TEXT NOT NULL)');
+    // 提交时独占的闸门，锁名按 WebLocksMixin 与 IDBBatchAtomicVFS 的文件名拼：像另一个标签页提交到一半卡住那样占着
+    const gate = `lock##IDB(IDBBatchAtomicVFS):/${dbName}.sqlite##gate`;
+    const waiters = async () =>
+      ((await navigator.locks.query()).pending ?? []).filter(lock => lock.name === gate).length;
+    let release!: () => void;
+    const holding = new Promise<void>(resolve => (release = resolve));
+    await new Promise<void>(granted => {
+      void navigator.locks.request(gate, () => {
+        granted();
+        return holding;
+      });
+    });
+
+    const opening = openClient(dbName);
+    // 开库的那条语句排进闸门、等过上限放弃，两样都看到了才放开
+    await expect.poll(waiters, { timeout: 10_000, interval: 10 }).toBe(1);
+    await expect.poll(waiters, { timeout: 10_000, interval: 10 }).toBe(0);
+    release();
+
+    const result = await (await opening).execute('SELECT COUNT(*) AS total FROM concurrent_rows');
+    expect(result.results[0]?.rows[0]?.[0]).toBe(0);
+  }, 40_000);
+
   it('两个连接并发写事务都不会丢数据，也不会无限期挂起', async () => {
     const dbName = `multi-conn-write-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const clientA = await openClient(dbName);
