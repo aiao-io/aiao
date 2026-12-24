@@ -45,6 +45,7 @@ runs:
     # 看得见（2026-12-05 缓存列表里 3 份 PR 作用域的副本、main 上一份都没有，后者已被 LRU 挤掉）。
     - name: Restore Playwright browsers
       id: cache
+      if: runner.os == 'Linux'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/ms-playwright
@@ -53,6 +54,7 @@ runs:
     # Playwright 用 marker 文件判断浏览器是否已安装。缓存可能同时含有多个版本，
     # 所以按每个已安装的 CLI 定位目录，再按真实可执行文件决定是否强制补装。
     - name: Verify and install chromium
+      if: runner.os == 'Linux'
       shell: bash
       run: |
         set -euo pipefail
@@ -103,9 +105,18 @@ runs:
           fi
         done < "$cli_file"
 
+    # macOS（自有机器）：浏览器目录跨 job 保留，由 setup-workspace 的 PLAYWRIGHT_BROWSERS_PATH 指定；装过的版本 CLI 自己会跳过。
+    - name: Install chromium (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        set -euo pipefail
+        find node_modules/.pnpm -maxdepth 4 -path '*/node_modules/playwright/cli.js' -type f |
+          while read -r cli; do node "$cli" install chromium < /dev/null; done
+
     # 一轮 CI 里有十几个 job 用这个 action，同 key 只有第一个写入成功，其余打一条 warning，无害。
     - name: Save Playwright browsers
-      if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/ms-playwright

@@ -21,6 +21,8 @@
  *   node scripts/ci/plan-e2e-jobs.mjs --local=a-e2e,b-e2e --remote=c-e2e --desktop=true
  *   → {"include":[{"key":"light","label":"light: a, b","projects":"a-e2e,b-e2e","target":"e2e","supabase":false},...]}
  *
+ * 自有 Mac（`--mac-pools`，值来自仓库变量 `MAC_E2E_POOLS`）：只改派机器，给选中的 job 加 `runner` 字段，见 {@link assignMacPools}。
+ *
  * `key` 进 artifact 名（`playwright-<key>`），只含文件名安全字符；`label` 是 job 名里给人看的部分。
  */
 
@@ -118,6 +120,43 @@ const adminFullstackJobs = scope => {
 
 const TARGETS = ['e2e', 'e2e-remote'];
 
+/**
+ * 派给有 Docker 的自有 Mac 的管理台分片，最长的在前。
+ * 依据是 PR run 51476424068 的实测（分钟）：53、51、50、44、43、39、38、37，其余都在 35 以内。
+ * 2026-12-24 试跑：同一片在两台 Mac 上与 GitHub 托管机器用时相当（22 条用例 3.0、3.2 分钟对 3.2 分钟），
+ * 省下的是排队时间，所以先派决定整轮时长的长分片。
+ */
+export const MAC_DOCKER_JOBS = [
+  'admin-fullstack-react-3',
+  'admin-fullstack-angular-3',
+  'admin-fullstack-vue-3',
+  'admin-fullstack-vue-4',
+  'admin-fullstack-angular-4',
+  'admin-fullstack-angular-5',
+  'admin-fullstack-react-2',
+  'admin-fullstack-react-4'
+];
+
+/** 派给没有 Docker 的自有 Mac 的 e2e：不起 Supabase 栈，各约 15 分钟。 */
+export const MAC_PLAIN_JOBS = ['dev-rx-angular-e2e-e2e', 'dev-rx-vue-e2e-e2e', 'dev-rx-react-e2e-e2e'];
+
+/**
+ * 按池的顺序把 job 改派给自有 Mac：每个池从自己那份清单里依次领 `jobs` 个还没派出去的。
+ * 只加 `runner` 字段，不增减 job；清单里的 job 本次不跑时跳过。
+ * @param {{ key: string }[]} include
+ * @param {{ runner: string[], docker: boolean, jobs: number }[]} pools
+ */
+const assignMacPools = (include, pools) => {
+  const runners = new Map();
+  for (const { runner, docker, jobs } of pools) {
+    (docker ? MAC_DOCKER_JOBS : MAC_PLAIN_JOBS)
+      .filter(key => !runners.has(key) && include.some(job => job.key === key))
+      .slice(0, jobs)
+      .forEach(key => runners.set(key, runner));
+  }
+  return include.map(job => (runners.has(job.key) ? { ...job, runner: runners.get(job.key) } : job));
+};
+
 /** 剥掉共有的 `dev-rx-` 前缀和 `-e2e` 后缀，只留区分彼此的那一段。不匹配的名字原样保留。 */
 const shortName = project => project.replace(/^dev-rx-/, '').replace(/-e2e$/, '');
 
@@ -153,9 +192,10 @@ const soloJob = (project, target) => ({
  * @param {boolean} options.desktopChanged 桌面链路是否被本次改动触碰；false 时不跑 {@link DESKTOP_E2E_PROJECT}
  * @param {'all' | 'no-en' | 'storefront'} [options.adminScope] `no-en` 跳过全部英文项目；`storefront` 用户端增量保留用户端中英文和三端全流程
  * @param {{ key: string, target: string, projects: string[] }[]} [options.groups] 分组表
- * @returns {{ include: { key: string, label: string, projects: string, target: string, supabase: boolean }[] }}
+ * @param {{ runner: string[], docker: boolean, jobs: number }[]} [options.macPools] 自有 Mac 的池；空数组表示全部用 GitHub 托管机器
+ * @returns {{ include: { key: string, label: string, projects: string, target: string, supabase: boolean, runner?: string[] }[] }}
  */
-export function planE2eJobs({ local, remote, desktopChanged, groups = E2E_GROUPS, adminScope = 'all' }) {
+export function planE2eJobs({ local, remote, desktopChanged, groups = E2E_GROUPS, adminScope = 'all', macPools = [] }) {
   if (!ADMIN_SCOPES.includes(adminScope)) throw new Error(`无法识别的 --admin-scope=${adminScope}`);
   const byTarget = { e2e: local, 'e2e-remote': remote };
   const include = [];
@@ -185,7 +225,7 @@ export function planE2eJobs({ local, remote, desktopChanged, groups = E2E_GROUPS
     [...pending].sort().forEach(project => include.push(soloJob(project, target)));
   }
 
-  return { include };
+  return { include: assignMacPools(include, macPools) };
 }
 
 const readFlag = (argv, name) => {
@@ -204,6 +244,29 @@ const fail = message => {
   process.exit(1);
 };
 
+const isMacPool = pool =>
+  Array.isArray(pool?.runner) &&
+  pool.runner[0] === 'self-hosted' &&
+  pool.runner.every(label => typeof label === 'string') &&
+  typeof pool.docker === 'boolean' &&
+  Number.isInteger(pool.jobs) &&
+  pool.jobs >= 0;
+
+/** 空串（变量没设，或本次不许用自有机器）等于没有 Mac；写错格式要报错，否则看起来接上了、实际没用上。 */
+const parseMacPools = raw => {
+  if (!raw) return [];
+  let pools;
+  try {
+    pools = JSON.parse(raw);
+  } catch {
+    fail(`--mac-pools 不是合法的 JSON：${raw}`);
+  }
+  if (!Array.isArray(pools) || !pools.every(isMacPool)) {
+    fail(`--mac-pools 要写成 [{"runner":["self-hosted",…],"docker":true,"jobs":1}]，收到 ${raw}`);
+  }
+  return pools;
+};
+
 const main = argv => {
   const local = readFlag(argv, 'local');
   const remote = readFlag(argv, 'remote');
@@ -220,7 +283,8 @@ const main = argv => {
     local: splitList(local),
     remote: splitList(remote),
     desktopChanged: desktop === 'true',
-    adminScope: readFlag(argv, 'admin-scope')
+    adminScope: readFlag(argv, 'admin-scope'),
+    macPools: parseMacPools(readFlag(argv, 'mac-pools'))
   });
   process.stdout.write(`${JSON.stringify(plan)}\n`);
 };
