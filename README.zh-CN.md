@@ -12,13 +12,13 @@
 
 [English](README.md)
 
-本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。当前登记的已发布基线为 `v0.0.30`，仍处于 0.x 演进阶段；发布范围与下一次发布见[发布计划](requirements/release-plan.md)。
+本项目是面向 Local-first 应用的 TypeScript 全栈数据层，提供 SQL 存储、响应式查询、实体管理 UI 与 Angular / React / Vue 三端集成。当前登记的已发布基线为 `v0.0.31`，仍处于 0.x 演进阶段；发布范围与下一次发布见[发布计划](requirements/release-plan.md)。
 
 - 使用装饰器定义的实体模型，自动生成类型安全的 Repository 和查询 API
 - 一份模型声明同时驱动数据库 schema、TypeScript 类型和响应式数据流
 - 浏览器里直接跑 SQLite，用接近原生 App 的体验构建离线优先应用
 
-> 本文能力说明对应当前 main。团队协作插件（`@aiao/rx-plugin-team` 及三端绑定）与服务端公共包（`@aiao/supabase-jwt`、`@aiao/supabase-dev`、`@aiao/supabase-sql`、`@aiao/error-reporting`）尚未发布到 npm，请先在仓库工作区运行示例；发布包请按对应版本文档接入，兼容要求见[版本兼容矩阵](website/docs/compatibility.md)。
+> 本文能力说明对应当前 main，可能新于 npm 上的版本；发布包请按对应版本文档接入，兼容要求见[版本兼容矩阵](website/docs/compatibility.md)。
 
 ## Demo
 
@@ -41,7 +41,7 @@
 | 运行时 | 浏览器 (OPFS/IDB) + Node 26+ + Electron + Tauri               |
 
 > [!NOTE]
-> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://docs.aiao.io/docs/migration/)。当前交付状态 [181/200 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
+> ⚠️ API 仍在演进中，生产使用前请锁定版本并关注 [迁移指南](https://docs.aiao.io/docs/migration/)。当前交付状态 [182/200 已交付](requirements/status-overview.md)；需求交付状态以状态概览与各 story 的 YAML 为准。
 
 支持与反馈：可复现的 bug 请提交 [Bug Issue](https://github.com/aiao-io/aiao/issues/new?template=bug_report.yml)，功能建议提交 [Feature Issue](https://github.com/aiao-io/aiao/issues/new?template=feature_request.yml)，使用问题请提交 [Question Issue](https://github.com/aiao-io/aiao/issues/new?template=question.yml)。
 
@@ -213,7 +213,7 @@ aiao/
 ### 阶段 1 → 1.0 发布
 
 - **API 与质量门禁**：对外类型冻结，核心包覆盖率 ≥ 90%、其余包 ≥ 80%，保持 Angular / React / Vue 的能力与 API 对称。
-- **发布**：已发布 `v0.0.30` 的系统 schema 为 10，当前源码同为 10；下一次发布不抬系统版本，承接团队协作插件与服务端公共包的首发，执行条件见[发布计划](requirements/release-plan.md)。
+- **发布**：已发布 `v0.0.31` 的系统 schema 为 10，当前源码同为 10；下一次发布的版本与范围由 owner 决定，执行条件见[发布计划](requirements/release-plan.md)。
 - **文档与消费验证**：随发布更新 API 参考、迁移指南、兼容矩阵和包组合登记；工作区实现与发布产物分别验证。
 
 ### 1.0 之后

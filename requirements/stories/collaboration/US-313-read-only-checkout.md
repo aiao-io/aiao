@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: epic-006-working-tree-commits
 created: 2026-10-16
-updated: 2026-11-16
+updated: 2026-12-24
 tags: [collaboration, branch, checkout, history, tri-framework]
 ---
 
@@ -257,10 +257,12 @@ owner 2026-10-16 确认，与 US-312 同在 PR #122 交付：
 - 库本来就按分支保存未提交改动（[epic-006](../../epics/epic-006-working-tree-commits.md) 现状 3），切分支不必先清空工作树；
   [US-314](US-314-writable-worktrees.md) 的可写检出位又覆盖了「同时停在另一条线上」的大部分用途。只读检出位独有的只剩三项：
   同一页面开第二个实例并排看、不占用分支、不建分支就看某个可达提交。
-- 快照库这条路径（只读三层防线、四个快照原语、六个后端的 `dropStorage()`、登记 / 锁 / 回收）还没有发布：
-  npm 上的 `@aiao/rx-plugin-working-tree@0.0.28` 不含 `checkouts`。撤掉它不涉及迁移，也不破坏已发布的 API。
+- 快照库这条路径（只读三层防线、四个快照原语、登记 / 锁 / 回收）已经发布：`checkouts` 从 `@aiao/rxdb-plugin-working-tree@0.0.29`
+  （改名前的包名）起随包发布，`@aiao/rx-plugin-working-tree` 从首发的 0.0.30 起都有，也没有标成实验性。撤掉它是破坏性变更：
+  按[版本策略的废弃周期](../../versioning-policy.md#3-废弃周期)先标 `@deprecated`、再附迁移说明移除，还要安排清理设备上已建出的快照库。
+- `dropStorage()` / `canDropStorage()` 不随这条路径撤：[US-042](../core/US-042-remove-account-data-from-device.md) 已把它们登记为受支持的移除入口。
 
-**当前处置**：按 owner 决定保留现状、不再扩展；1.0 首发前评估是否撤掉快照库路径。
+**当前处置**：按 owner 决定保留现状、不再扩展；1.0 首发前评估是否撤掉快照库路径，评估要计入上面的破坏性变更代价。
 **扩展准入**：出现具名消费方，或 1.0 前评估认定三项独有能力值得做公开 API 承诺后，另行立项；不将当前 `Done` 视为新范围已获授权。
 
 ## References

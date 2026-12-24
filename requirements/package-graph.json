@@ -654,7 +654,7 @@
       "notes": "设计参考 Tencent/wujie 后独立重写，来源与许可见包内 UPSTREAM.md、THIRD-PARTY-LICENSE.txt。"
     }
   ],
-  "release": "v0.0.30",
+  "release": "v0.0.31",
   "scenarios": [
     {
       "id": "binding-angular",

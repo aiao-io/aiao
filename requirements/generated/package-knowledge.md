@@ -1,6 +1,6 @@
-# Aiao 包组合知识（v0.0.30）
+# Aiao 包组合知识（v0.0.31）
 
-事实摘要：`726f5f7459b2254b337e415408e7c5c13d5c4b4ccd5c5b127d8207b704a3fdc7`。本文件由事实源、manifest、插件源码与已验证样例生成。
+事实摘要：`bb6d68b1b37b7e54126fc1cec481163abb3a4f49a4dd4336ed823dbddaf164f0`。本文件由事实源、manifest、插件源码与已验证样例生成。
 安装清单只包含此发布标签树里的包；工作区新增能力见同目录 JSON 的 development 部分。
 情景的插件组合与下方样例取自工作区源码（样例在 CI 中执行过），可能新于此发布标签。
 
@@ -15,6 +15,7 @@ shared-impl 与 capability 不占后端槽位，tool 与 standalone 不要求 Ai
 | @aiao/code-editor-angular | binding |  | browser | angular |
 | @aiao/code-editor-react | binding |  | browser | react |
 | @aiao/code-editor-vue | binding |  | browser | vue |
+| @aiao/error-reporting | standalone |  | node |  |
 | @aiao/orbit | standalone |  | browser, electron, tauri |  |
 | @aiao/rx | core |  | browser, node, electron, tauri, miniprogram |  |
 | @aiao/rx-adapter-electron | backend | local | electron |  |
@@ -62,6 +63,10 @@ shared-impl 与 capability 不占后端槽位，tool 与 standalone 不要求 Ai
 | @aiao/rx-plugin-search-vue | binding |  | browser | vue |
 | @aiao/rx-plugin-storage | plugin |  | browser, node |  |
 | @aiao/rx-plugin-sync | plugin |  | browser, node |  |
+| @aiao/rx-plugin-team | plugin |  | browser, node |  |
+| @aiao/rx-plugin-team-angular | binding |  | browser | angular |
+| @aiao/rx-plugin-team-react | binding |  | browser | react |
+| @aiao/rx-plugin-team-vue | binding |  | browser | vue |
 | @aiao/rx-plugin-tree | plugin |  | browser, node |  |
 | @aiao/rx-plugin-tree-angular | binding |  | browser | angular |
 | @aiao/rx-plugin-tree-react | binding |  | browser | react |
@@ -75,6 +80,9 @@ shared-impl 与 capability 不占后端槽位，tool 与 standalone 不要求 Ai
 | @aiao/rx-taro | tool |  | node, miniprogram |  |
 | @aiao/rx-test | tool |  | browser, node |  |
 | @aiao/rx-vue | binding |  | browser | vue |
+| @aiao/supabase-dev | tool |  | node |  |
+| @aiao/supabase-jwt | standalone |  | node |  |
+| @aiao/supabase-sql | tool |  | node |  |
 | @aiao/utils | standalone |  | browser, node, electron, tauri, miniprogram |  |
 
 ## 组合情景
@@ -193,7 +201,7 @@ shared-impl 与 capability 不占后端槽位，tool 与 standalone 不要求 Ai
 下方开发依赖包含 TypeScript、Node 与 PGlite 公共声明所需的 Emscripten 类型。执行 `tsc` 后用 `node` 运行输出文件。
 
 ```sh
-pnpm add @aiao/rx@^0.0.30 @aiao/rx-adapter-pglite@^0.0.30 @aiao/rx-plugin-history@^0.0.30
+pnpm add @aiao/rx@^0.0.31 @aiao/rx-adapter-pglite@^0.0.31 @aiao/rx-plugin-history@^0.0.31
 pnpm add -D typescript@~6.0.3 @types/node@^26.6.12 @types/emscripten@^1.41.6
 ```
 
