@@ -37,31 +37,38 @@ export interface KeySetOptions {
   fetch: typeof globalThis.fetch;
   now: () => number;
   timeoutMs: number;
+  /** 取到的公钥的有效期（毫秒）。 */
+  maxAgeMs: number;
 }
 
 /**
- * 按 kid 缓存的 JWKS。缓存命中时零网络调用；kid 未命中时最多每 {@link refetchIntervalMs} 刷新一次，刷新后（或退避期内）
- * 仍找不到即按验签不可用拒绝。取失败（不可达、超时、非 2xx、响应体不是 JSON、公钥无法导入）按验签不可用处理，
- * 已缓存的公钥照常使用；失败后 {@link failureCooldownMs} 内不再重取。并发的刷新合并为一次请求。
+ * 按 kid 缓存的 JWKS。有效期（`maxAgeMs`）内命中缓存时零网络调用，到期后先重新取一次再验，换成新公布的那一组公钥；
+ * kid 未命中时最多每 {@link refetchIntervalMs} 刷新一次，刷新后（或退避期内）仍找不到即按验签不可用拒绝。
+ *
+ * 取失败（不可达、超时、非 2xx、响应体不是 JSON、公钥无法导入）时，已缓存的公钥从取到时算起最多用两个有效期，
+ * 再往后按验签不可用拒绝；失败后 {@link failureCooldownMs} 内不再重取。并发的刷新合并为一次请求。
  */
 export class KeySet {
   private keys = new Map<string, PublicKey>();
-  private fetchedAt: number | undefined;
-  private failedAt: number | undefined;
+  private fetchedAt = -Infinity;
+  private failedAt = -Infinity;
   private pending: Promise<void> | undefined;
 
   constructor(private readonly options: KeySetOptions) {}
 
-  /** 按 kid 找公钥；必要时刷新一次 JWKS。 */
+  /** 按 kid 找公钥；缓存到期或没有这个 kid 时先刷新一次 JWKS。 */
   async find(kid: string): Promise<PublicKey> {
-    const known = this.keys.get(kid);
-    if (known) return known;
-    const { now } = this.options;
-    if (this.failedAt !== undefined && now() - this.failedAt < failureCooldownMs) throw unavailable();
-    if (this.fetchedAt === undefined || now() - this.fetchedAt >= refetchIntervalMs) await this.refresh();
+    const { maxAgeMs } = this.options;
+    const reusableMs = this.keys.has(kid) ? maxAgeMs : refetchIntervalMs;
+    if (this.since(this.fetchedAt) >= reusableMs && this.since(this.failedAt) >= failureCooldownMs)
+      await this.refresh();
     const found = this.keys.get(kid);
-    if (!found) throw unavailable();
+    if (!found || this.since(this.fetchedAt) >= 2 * maxAgeMs) throw unavailable();
     return found;
+  }
+
+  private since(moment: number): number {
+    return this.options.now() - moment;
   }
 
   private refresh(): Promise<void> {
@@ -71,18 +78,18 @@ export class KeySet {
     return this.pending;
   }
 
+  /** 取失败只记下时刻、不抛出：手上的公钥还能不能用，由 {@link KeySet.find} 按取到的时刻判断。 */
   private async load(): Promise<void> {
     try {
       this.keys = await this.download();
       this.fetchedAt = this.options.now();
-      this.failedAt = undefined;
+      this.failedAt = -Infinity;
     } catch {
       this.failedAt = this.options.now();
-      throw unavailable();
     }
   }
 
-  /** 取一次 JWKS 并导入其中可用于验签的公钥；任何一步失败都抛出，由 {@link KeySet.load} 统一按验签不可用处理。 */
+  /** 取一次 JWKS 并导入其中可用于验签的公钥；任何一步失败都抛出，由 {@link KeySet.load} 统一记为取失败。 */
   private async download(): Promise<Map<string, PublicKey>> {
     const response = await this.options.fetch(this.options.url, {
       headers: { accept: 'application/json' },
