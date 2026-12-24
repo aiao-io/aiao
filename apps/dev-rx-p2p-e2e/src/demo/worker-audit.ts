@@ -29,7 +29,12 @@ export const durableObjectFiles = (): Haystack[] => {
     .map(path => ({ name: path.slice(root.length + 1), bytes: readFileSync(path) }));
 };
 
-/** 限流 Durable Object 的内容：每张表的列与全部行（workerd 自己的 `_cf_` 表除外）。 */
+/**
+ * 限流 Durable Object 的内容：每张表的列与全部行。
+ *
+ * 不含运行环境自己建的表：workerd 的 `_cf_*`，与 `wrangler dev` 记对象名用的 `__miniflare_*`（线上没有）。
+ * 它们的字节仍在 {@link durableObjectFiles} 里，照样被扫描。
+ */
 export interface LimiterStorage {
   readonly columns: Readonly<Record<string, readonly string[]>>;
   readonly rows: readonly Readonly<Record<string, unknown>>[];
@@ -39,7 +44,10 @@ const readDatabase = (path: string): LimiterStorage => {
   const database = new DatabaseSync(path);
   try {
     const tables = database
-      .prepare(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB '_cf_*' ORDER BY name`)
+      .prepare(
+        `SELECT name FROM sqlite_schema
+         WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB '__miniflare_*' ORDER BY name`
+      )
       .all()
       .map(row => String(row['name']));
     const read = (table: string) => database.prepare(`SELECT * FROM "${table}"`);
