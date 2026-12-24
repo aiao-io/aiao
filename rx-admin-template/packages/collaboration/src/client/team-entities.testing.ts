@@ -5,6 +5,7 @@ import {
   getEntityMetadata,
   PropertyType,
   RelationKind,
+  type EntityMetadataOptions,
   type EntityMetadataResolver,
   type EntityType
 } from '@aiao/rx';
@@ -125,6 +126,30 @@ export class AssetEvent extends EntityBase {
 }
 /** 资产实体（注册顺序即清单顺序）。 */
 export const assetEntities: readonly EntityType[] = [AssetCategory, Asset, AssetEvent];
+
+/**
+ * 下一版应用的资产实体（ADMIN-US-292）：资产多了给定的字段与关联，其余不变。
+ *
+ * @param properties - 加的字段
+ * @param relations - 加的关联
+ * @returns 注册清单，顺序与 {@link assetEntities} 相同
+ */
+export function assetEntitiesWith(
+  properties: EntityMetadataOptions['properties'] = [],
+  relations: EntityMetadataOptions['relations'] = []
+): readonly EntityType[] {
+  const asset = getEntityMetadata(Asset);
+  @Entity({
+    name: asset.name,
+    namespace: asset.namespace,
+    tableName: asset.tableName,
+    displayName: asset.displayName,
+    properties: [...asset.properties, ...properties],
+    relations: [...asset.relations, ...relations]
+  } as EntityMetadataOptions)
+  class NextAsset extends EntityBase {}
+  return [AssetCategory, NextAsset, AssetEvent];
+}
 
 /**
  * 另一套业务实体（ADMIN-US-221 AC#4）：项目 → 里程碑，字段类型覆盖文本、整数、布尔与日期。协作包不为它们改任何代码，

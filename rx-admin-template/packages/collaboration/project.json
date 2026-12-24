@@ -204,6 +204,17 @@
       },
       "dependsOn": ["build-edge", "build-server"]
     },
+    "test-browser": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "rx-admin-template/packages/collaboration",
+        "command": "vitest run --config vitest.browser.config.mts"
+      },
+      "metadata": {
+        "description": "ADMIN-US-292：真实 Chromium 里的 *.browser.spec.ts（本机副本落在 sqlite-wasm + IndexedDB）；test 不含它们"
+      }
+    },
     "test-deno": {
       "executor": "nx:run-commands",
       "cache": false,

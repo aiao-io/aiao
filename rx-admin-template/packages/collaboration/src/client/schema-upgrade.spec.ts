@@ -2,33 +2,16 @@
  * ADMIN-US-246 步骤一的开工验证（技术笔记「本机库的结构升级」「工作树」）：启用了版本能力的已有工作台副本，应用新注册一个实体
  * （加表）之后重开，切分支、导入、放弃修改与挂上已有工作树是否照常。
  *
- * 副本按 `teamDatabaseOptions()` 建、经 `openTeamDatabase()` 打开，与三端应用的工作台副本同一份配置，只是本地适配器换成 Node 里
- * 能跑的 PGlite、库落在临时目录（关闭之后同一作用域重开读到同一份数据，模拟升级前后的同一台设备）。升级前只注册资产三个实体，
- * 升级后多注册 planning 两个实体（项目、里程碑）：连接时平台补建缺的实体表（`AiaoRx.#ensureEntityTables`）。
- * sqlite-wasm 只在浏览器里跑，平台在那边的补建与写入由 `rx-adapter-sqlite-wasm` 的 `existing-db-new-entity.spec.ts` 覆盖。
+ * 升级前只注册资产三个实体，升级后多注册 planning 两个实体（项目、里程碑）：连接时平台补建缺的实体表
+ * （`AiaoRx.#ensureEntityTables`）。副本怎么建见 `copy-device.testing.ts`；sqlite-wasm 那边的补建与写入由
+ * `rx-adapter-sqlite-wasm` 的 `existing-db-new-entity.spec.ts` 覆盖。给已有实体加字段见 `added-columns.spec.ts`。
  */
-import { AiaoRx, type EntityType } from '@aiao/rx';
-import { AiaoRxAdapterPGlite } from '@aiao/rx-adapter-pglite';
-import { aiaoRxPluginHistory } from '@aiao/rx-plugin-history';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Records } from '../model.js';
-import {
-  openTeamDatabase,
-  teamDatabaseOptions,
-  type TeamDatabase,
-  type TeamDatabaseFactory,
-  type TeamScope,
-  type TreeStatus
-} from './team-database.js';
+import type { EntityType } from '@aiao/rx';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { commitAll, credentials, idOf, row, rowsOf, type CopyBench, type CopyDevice } from './copy-device.testing.js';
+import { nodeCopyBench } from './copy-host-node.testing.js';
 import { assetEntities, planningEntities } from './team-entities.testing.js';
-import { grantsSession, teamIdentity } from './team-fixture.testing.js';
 import { insertRecords } from './team.testing.js';
-
-// 每个用例要起好几次 PGlite（落盘），全量并行时排队超过默认时限
-vi.setConfig({ testTimeout: 120_000 });
 
 /** 升级前的注册清单（资产）与升级后的（多了 planning 两个实体）。 */
 const before = assetEntities;
@@ -37,81 +20,14 @@ const after: readonly EntityType[] = [...assetEntities, ...planningEntities];
 const beforeOrder = ['AssetCategory', 'Asset', 'AssetEvent'];
 const order = [...beforeOrder, 'Project', 'Milestone'];
 
-let directory = '';
-const opened: TeamDatabase[] = [];
+let bench: CopyBench;
 beforeEach(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'admin-246-upgrade-'));
+  bench = await nodeCopyBench();
 });
-afterEach(async () => {
-  for (const database of opened.splice(0)) await database.close();
-  await rm(directory, { recursive: true, force: true });
-});
-
-/** 工作台副本工厂：前缀固定、库落在 `directory` 下，同一作用域在升级前后打开的是同一个库。 */
-function factory(entities: readonly EntityType[], prefix: string): TeamDatabaseFactory {
-  return (scope, identity) => {
-    const database = new AiaoRx(teamDatabaseOptions(prefix, scope, identity, entities, 'pglite'));
-    const dataDir = join(directory, database.config.dbName);
-    return database.use(aiaoRxPluginHistory).adapter('pglite', async db => new AiaoRxAdapterPGlite(db, { dataDir }));
-  };
-}
-
-/** 一台设备：同一个作用域与前缀，按给定的注册清单打开工作台副本。 */
-function device(name: string) {
-  const scope: TeamScope = { userId: crypto.randomUUID(), teamId: 'team', appId: 'assets' };
-  return {
-    scope,
-    async open(entities: readonly EntityType[]): Promise<TeamDatabase> {
-      const database = await openTeamDatabase(
-        factory(entities, name),
-        scope,
-        teamIdentity(scope),
-        grantsSession(scope).session
-      );
-      opened.push(database);
-      return database;
-    },
-    async close(database: TeamDatabase): Promise<void> {
-      opened.splice(opened.indexOf(database), 1);
-      await database.close();
-    }
-  };
-}
-
-const credentials = (status: TreeStatus) => ({
-  expectedBranch: { branchId: status.branchId, activationRevision: status.activationRevision },
-  expectedHeadRevision: status.headRevision,
-  expectedWorkingTreeRevision: status.workingTreeRevision
-});
-
-/** 把工作树的全部修改存成一个版本，交回版本 ID。 */
-async function commitAll(database: TeamDatabase, message: string): Promise<string> {
-  const status = await database.tree.status();
-  const result = await database.tree.commit(message, {
-    ...credentials(status),
-    authorId: database.scope.userId,
-    operationId: crypto.randomUUID()
-  });
-  if (!result.ok) throw new Error(`版本「${message}」没有存下：${JSON.stringify(result.conflict)}`);
-  return result.commitId;
-}
-
-/** 一条记录。 */
-const row = (entity: string, fields: Records[string]['fields']): Records => ({
-  [crypto.randomUUID()]: { entity, fields }
-});
-const idOf = (records: Records): string => Object.keys(records)[0];
-
-/** 当前分支上一个实体的全部记录的指定字段（按 ID 排序）。 */
-async function rowsOf(database: TeamDatabase, entity: string, ids: readonly string[], field: string) {
-  const found = await database.readRecords(entity, ids, [field]);
-  return Object.entries(found)
-    .map(([id, value]) => ({ id, [field]: value.fields[field] }))
-    .sort((a, b) => a.id.localeCompare(b.id));
-}
+afterEach(() => bench.dispose());
 
 /** 升级前的副本：主干上存过一个版本（一个分类），交回副本与那个版本。 */
-async function seeded(at: ReturnType<typeof device>) {
+async function seeded(at: CopyDevice) {
   const database = await at.open(before);
   const category = row('AssetCategory', { name: '电脑', description: null });
   await insertRecords(database, category, beforeOrder);
@@ -121,7 +37,7 @@ async function seeded(at: ReturnType<typeof device>) {
 
 describe('ADMIN-US-246 开工验证：已有工作台副本加表之后', () => {
   it('重开时补建新实体的表：旧记录与版本历史都在，新实体可写、修改进工作树并能存成版本', async () => {
-    const at = device('upg1');
+    const at = bench.device('upg1');
     const { database, category, base } = await seeded(at);
     await at.close(database);
 
@@ -138,7 +54,7 @@ describe('ADMIN-US-246 开工验证：已有工作台副本加表之后', () => 
   });
 
   it('切分支：升级前带未提交修改的分支切过去修改原样，在上面写新实体后切回主干再切回，两条分支互不影响', async () => {
-    const at = device('upg2');
+    const at = bench.device('upg2');
     const { database, category, base } = await seeded(at);
     expect(await database.tree.createBranchFromCommit('feature', base)).toMatchObject({ ok: true });
     await database.switchBranch('feature');
@@ -168,13 +84,13 @@ describe('ADMIN-US-246 开工验证：已有工作台副本加表之后', () => 
   });
 
   it('导入：另一台设备含新实体的版本快进导入，新实体的记录落进补建的表，工作树干净', async () => {
-    const at = device('upg3');
+    const at = bench.device('upg3');
     const { database, base } = await seeded(at);
     const history = (await database.tree.exportCommits({})).commits;
     await at.close(database);
 
     // 另一台设备（新应用）：首次载入服务端那段历史，再存一个含新实体与资产修改的版本
-    const other = device('upg3b');
+    const other = bench.device('upg3b');
     const remote = await other.open(after);
     const loaded = await remote.tree.importCommits(history, credentials(await remote.tree.status()));
     expect(loaded).toMatchObject({ ok: true, headCommitId: base });
@@ -198,7 +114,7 @@ describe('ADMIN-US-246 开工验证：已有工作台副本加表之后', () => 
   });
 
   it('放弃修改：主干上新旧实体的未提交修改一起退回版本头，补建的表回到空', async () => {
-    const at = device('upg4');
+    const at = bench.device('upg4');
     const { database, category } = await seeded(at);
     await at.close(database);
 
@@ -219,7 +135,7 @@ describe('ADMIN-US-246 开工验证：已有工作台副本加表之后', () => 
   });
 
   it('挂上已有工作树：升级前带未提交修改的工作树按新结构重建，修改逐条不变，新实体在工作树里可写', async () => {
-    const at = device('upg5');
+    const at = bench.device('upg5');
     const { database, category, base } = await seeded(at);
     expect(await database.tree.createBranchFromCommit('wt', base)).toMatchObject({ ok: true });
     const checkouts = database.rx.workingTree.checkouts;

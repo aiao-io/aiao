@@ -7,8 +7,8 @@
  * `schema/collaboration-schema.lock.json` 只追加，每个编号记内容指纹与「实体 → 记录字段 → 取值类型」。
  *
  * - 生成：三端各按自己的注册清单生成（esbuild 把注册清单与协作包的生成函数打成一份 Node 模块；导入时跑一遍三端的启动期校验），
- *   三份必须逐字相同；再对照指纹表：编号已登记且内容相同只写出清单，新编号且相对最高的编号只是新增实体或收紧约束时写出清单并
- *   追加一行，其余（内容变了而编号没提高、本轮不支持的变更等）不写出清单、不追加指纹，退出状态非零。还没有指纹表时，先把现有
+ *   三份必须逐字相同；再对照指纹表：编号已登记且内容相同只写出清单，新编号且相对最高的编号只是新增实体、给已有实体加可空字段或
+ *   收紧约束时写出清单并追加一行，其余（内容变了而编号没提高、本轮不支持的变更等）不写出清单、不追加指纹，退出状态非零。还没有指纹表时，先把现有
  *   清单登记为第一行。
  * - 门禁（`--check`）：清单就是生成的结果、指纹表有内置编号的那一行且内容相同、没有更高的编号、相对前一个编号没有本轮不支持的
  *   变更；不一致时逐条指出差异，退出状态非零，不写任何文件。
@@ -128,7 +128,7 @@ async function generate(entries, outDir) {
         ...first.module.manifestDifferences(first.manifest, item.manifest).map(line => `  ${line}`)
       ]
   );
-  return { tools: first.module, manifest: first.manifest, problems };
+  return { tools: first.module, manifest: first.manifest, entities: first.module.ENTITIES, problems };
 }
 
 /**
@@ -143,14 +143,14 @@ export async function runSchemaManifest(options = {}) {
   const lockFile = options.lock ?? defaultPaths.lock;
   const outDir = await mkdtemp(path.join(tmpdir(), 'schema-manifest-'));
   try {
-    const { tools, manifest, problems } = await generate(entries, outDir);
+    const { tools, manifest, entities, problems } = await generate(entries, outDir);
     if (problems.length) return { ok: false, lines: problems, wrote: [] };
     const committed = await readJson(manifestFile);
     const lockValue = await readJson(lockFile);
     if (options.check) {
       if (lockValue === undefined)
         return { ok: false, lines: [`${path.basename(lockFile)} is missing; run the generator`], wrote: [] };
-      const found = await tools.checkSchemaManifest(manifest, committed, tools.parseSchemaLock(lockValue));
+      const found = await tools.checkSchemaManifest(manifest, committed, tools.parseSchemaLock(lockValue), entities);
       return { ok: !found.length, lines: found, wrote: [] };
     }
     // 还没有指纹表：把现有的清单登记为第一行（它就是已发布、已登记的那一份）
@@ -158,7 +158,7 @@ export async function runSchemaManifest(options = {}) {
       lockValue !== undefined ? tools.parseSchemaLock(lockValue)
       : committed !== undefined ? { versions: [await tools.schemaLockEntry(tools.parseSchemaManifest(committed))] }
       : { versions: [] };
-    const plan = await tools.planSchemaGeneration(manifest, lock);
+    const plan = await tools.planSchemaGeneration(manifest, lock, entities);
     if (plan.kind === 'rejected') return { ok: false, lines: plan.problems, wrote: [] };
     const wrote = [];
     if (serialize(plan.manifest) !== (committed === undefined ? undefined : serialize(committed))) {

@@ -47,7 +47,10 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { CollaborationError, demand, teamAccessScope, type Permission, type Records, type Value } from '../model.js';
 import { readUnavailableMessage } from '../read-source.js';
+import { addedColumnsMigration } from './added-columns.js';
+import { staleAppMessage } from './schema-gate.js';
 import type { AuthSession } from './session.js';
+import { shortHash } from './short-hash.js';
 import { hasTestPoint, offerSaveBoundary, reachTestPoint, type CommitGraphTestDetail } from './test-points.js';
 
 /** 团队库的作用域：用户 × 团队 × 应用。不同作用域绝不共用一个库（ADMIN-US-204 的本机隔离）。 */
@@ -116,7 +119,10 @@ export interface TeamDatabaseOpenOptions {
    * 删除；导入、切分支与挂可写检出位照常（`read-only-copy.spec.ts` 核对）。工作台升级之后以可写方式重开。
    */
   readonly readOnly?: boolean;
-  /** 接入方迁移（`AiaoRxOptions.migrations`）：给已有工作台实体加字段时用；本轮不支持这类变更，清单门禁拦下，留给平台加列能力验证之后。 */
+  /**
+   * 接入方自己的迁移（`AiaoRxOptions.migrations`）。给已有实体加可空字段不用写：旧副本缺的列由 {@link addedColumnsMigration} 补上
+   * （ADMIN-US-292），{@link teamDatabaseOptions} 总会带上它。
+   */
   readonly migrations?: AiaoRxOptions['migrations'];
   /**
    * 为 false 时工厂不装全文搜索插件（ADMIN-US-247 AC#6）：带搜索打开时搜索的安装失败，{@link openTeamDatabase} 以它不带搜索重开。
@@ -178,8 +184,8 @@ export const teamSearchIndexing = new TeamSearchIndexing();
  * @param scope - 用户 × 团队 × 应用
  * @param identity - 交给工厂的本机库身份，原样绑定
  * @param entities - 应用的业务实体（原类）；每次调用都克隆一份新的
- * @param localAdapter - 本地适配器名，与匿名工作台相同
- * @param options - 只读开关与迁移脚本（ADMIN-US-246），见 {@link TeamDatabaseOpenOptions}；不给时可写、没有迁移
+ * @param localAdapter - 本地适配器名，与匿名工作台相同；要是 SQLite 系的，旧副本补列按 SQLite 的语句写（ADMIN-US-292）
+ * @param options - 只读开关与接入方迁移（ADMIN-US-246），见 {@link TeamDatabaseOpenOptions}；不给时可写，只有补列那一条迁移
  * @returns 尚未构造实例的配置：`new AiaoRx(...)` 之后装 history 插件、登记本地适配器
  *
  * @example
@@ -209,7 +215,7 @@ export function teamDatabaseOptions(
     sync: { type: SyncType.None, local, remote: { adapter: TEAM_GRANTS_ADAPTER } },
     syncOverrides: clones.map(entity => ({ entity, sync: { type: SyncType.None, local } })),
     ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly }),
-    ...(options.migrations === undefined ? {} : { migrations: options.migrations })
+    migrations: [...(options.migrations ?? []), addedColumnsMigration(clones)]
   };
 }
 
@@ -254,39 +260,13 @@ export const teamStorageGeneration = 2;
 export function teamDatabaseName(prefix: string, scope: TeamScope, kind?: 'orders'): string {
   // 工作台副本带存储代次（第 1 代只散列用户、团队与应用，已弃用），订单库照旧带它的种类、不换代
   const parts = [scope.userId, scope.teamId, scope.appId, kind ?? `generation:${teamStorageGeneration}`];
-  const name = `${prefix}-${scopeHash(JSON.stringify(parts))}`;
+  const name = `${prefix}-${shortHash(JSON.stringify(parts))}`;
   demand(
     utf8.encode(name).length <= teamDatabaseNameLimit && !prefix.includes(':'),
     'configuration',
     '工作台副本配置不正确'
   );
   return name;
-}
-
-/**
- * 字符串的 80 位散列（20 位十六进制）：cyrb128（四路 `Math.imul` 混合，逐个 UTF-16 码元输入）的前 80 位，同步计算，
- * 浏览器与 Node 结果相同。只用来把作用域压成短库名，不是密码学散列。
- */
-function scopeHash(text: string): string {
-  let [h1, h2, h3, h4] = [1779033703, 3144134277, 1013904242, 2773480762];
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    h1 = h2 ^ Math.imul(h1 ^ code, 597399067);
-    h2 = h3 ^ Math.imul(h2 ^ code, 2869860233);
-    h3 = h4 ^ Math.imul(h3 ^ code, 951274213);
-    h4 = h1 ^ Math.imul(h4 ^ code, 2716044179);
-  }
-  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
-  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
-  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
-  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
-  h1 ^= h2 ^ h3 ^ h4;
-  h2 ^= h1;
-  h3 ^= h1;
-  return [h1, h2, h3]
-    .map(word => (word >>> 0).toString(16).padStart(8, '0'))
-    .join('')
-    .slice(0, 20);
 }
 
 /** 协作读的工作树摘要：当前分支、未提交条目数、恢复会话与三个捕获位。 */
@@ -643,7 +623,34 @@ async function commitGraphPoint(
 }
 
 /**
- * 交给内核的工作树：存版本、放弃与导出版本之前先走版本图损坏的测试注入点（{@link commitGraphPoint}），其余原样是平台的工作树。
+ * 这批版本里有没有应用不认识的内容（ADMIN-US-292 AC#5）：实体没有注册，或修改里带着实体没有的字段。有就说明写下它的应用更新，
+ * 页面要刷新才能导入。
+ *
+ * @remarks
+ * 平台导入时只拒绝没注册的实体，没有的字段会静默丢掉：副本从此缺这些值，以后导入对它们的修改核对不上。控制器在下载之前已经按编号比对过
+ * （`CollaborationController.download`），这里按内容再核对一次，编号读到之后工作台才升级的也拦得住。
+ */
+function assertKnownContent(rx: AiaoRx, commits: readonly CommitExchangeRecord[]): void {
+  const fields = new Map(
+    rx.config.entities
+      .map(entity => getEntityMetadata(entity))
+      .map(metadata => [
+        `${metadata.namespace}/${metadata.name}`,
+        new Set([...metadata.propertyMap.keys(), ...metadata.foreignKeyNames])
+      ])
+  );
+  const known = commits
+    .flatMap(commit => commit.units)
+    .every(({ namespace, entity, patch, inversePatch }) => {
+      const names = fields.get(`${namespace}/${entity}`);
+      return names && Object.keys({ ...patch, ...inversePatch }).every(name => names.has(name));
+    });
+  demand(known, 'schema-mismatch', staleAppMessage);
+}
+
+/**
+ * 交给内核的工作树：存版本、放弃与导出版本之前先走版本图损坏的测试注入点（{@link commitGraphPoint}），导入之前先核对内容应用认不认识
+ * （{@link assertKnownContent}），其余原样是平台的工作树。
  *
  * @param rx - 工作台副本
  * @returns 工作树
@@ -663,8 +670,14 @@ function guardedTree(rx: AiaoRx): TeamWorkingTree {
       return tree.discard(options);
     },
     restore: (target, options) => tree.restore(target, options),
-    importCommits: (commits, options) => tree.importCommits(commits, options),
-    importCommitsToBranch: (branchId, commits, options) => tree.importCommitsToBranch(branchId, commits, options),
+    importCommits: async (commits, options) => {
+      assertKnownContent(rx, commits);
+      return tree.importCommits(commits, options);
+    },
+    importCommitsToBranch: async (branchId, commits, options) => {
+      assertKnownContent(rx, commits);
+      return tree.importCommitsToBranch(branchId, commits, options);
+    },
     exportCommits: async options => {
       await commitGraphPoint('export', current);
       return tree.exportCommits(options);

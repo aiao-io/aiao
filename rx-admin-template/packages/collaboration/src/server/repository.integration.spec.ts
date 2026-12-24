@@ -17,7 +17,7 @@ import {
 } from '../model.js';
 import { planningNamespaces, planningSchema } from '../planning.testing.js';
 import { roleIds, rolePresets } from '../roles.js';
-import { namespaceOf } from '../schema.js';
+import { namespaceOf, parseSchemaManifest } from '../schema.js';
 import { assetSchema, diffAssets } from '../schema.testing.js';
 import { schemaExitCode } from './bootstrap-task.js';
 import { rootMessage } from './engine.js';
@@ -3165,6 +3165,19 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     }
   }, 120000);
 
+  /** 从主干头开一条分支、推送一个版本并合并到主干的助手。 */
+  const lander =
+    (seed: { teamId: string; appId: string }, schema: SchemaManifest) =>
+    async (task: string, before: Records, after: Records) => {
+      const op = (data: Record<string, unknown>) => commands.operation(admin, seed.teamId, seed.appId, command(data));
+      const { head } = await projected.read(admin, seed.teamId, seed.appId);
+      await op({ type: 'task', id: task, name: task, expectedHead: head });
+      const changes = diffRecords(before, after, namespaceOf(schema));
+      const commits = [taskCommit({ id: `${task}-1`, parent: head, authorId: admin.id, message: task, changes })];
+      await op({ type: 'upload', register: null, taskId: task, expectedHead: head, commits });
+      await op({ type: 'merge_branch', taskId: task, title: task, description: '', expectedSource: `${task}-1` });
+    };
+
   it('主干的记录带着系统字段（浏览器推送的都带）：多一个实体的下一版照常演练与登记，之后新实体的记录与旧记录的修改照常合并', async () => {
     const seed = { ...input, teamId: randomUUID(), appId: 'system-fields', bootstrapKey: randomUUID() };
     await repository.initialize(seed);
@@ -3177,15 +3190,7 @@ describe('PostgreSQL transaction and RLS boundary', () => {
     const computers = (description: string | null, updatedAt: string, updatedBy: string | null): Records => ({
       computers: { entity: 'AssetCategory', fields: { name: '电脑', description, ...written, updatedAt, updatedBy } }
     });
-    /** 从主干头开一条分支，推送一个版本并合并到主干。 */
-    const land = async (task: string, before: Records, after: Records) => {
-      const { head } = await projected.read(admin, seed.teamId, seed.appId);
-      await op({ type: 'task', id: task, name: task, expectedHead: head });
-      const changes = diffRecords(before, after, namespaceOf(schema));
-      const commits = [taskCommit({ id: `${task}-1`, parent: head, authorId: admin.id, message: task, changes })];
-      await op({ type: 'upload', register: null, taskId: task, expectedHead: head, commits });
-      await op({ type: 'merge_branch', taskId: task, title: task, description: '', expectedSource: `${task}-1` });
-    };
+    const land = lander(seed, schema);
     try {
       await op({ type: 'policy', stages: [], expectedVersion: 1 });
       const imported = computers(null, written.createdAt, null);
@@ -3214,6 +3219,149 @@ describe('PostgreSQL transaction and RLS boundary', () => {
       await removeWorkspace(seed);
     }
   }, 120000);
+
+  /** 资产清单的下一版：分类多一个可空、非必填的 `note`（ADMIN-US-292）。 */
+  const notedSchema = (): SchemaManifest => {
+    const manifest = structuredClone(assetSchema) as unknown as {
+      entities: { entity: string; fields: Record<string, unknown>[] }[];
+    };
+    const { fields } = manifest.entities.find(entity => entity.entity === 'AssetCategory')!;
+    const at = fields.findIndex(field => field['field'] === 'description');
+    fields.splice(at + 1, 0, { ...fields[at], field: 'note', displayName: '备注' });
+    return parseSchemaManifest({ ...manifest, schemaVersion: assetSchema.schemaVersion + 1 });
+  };
+  const categoryRow = (name: string, fields: Records[string]['fields'] = {}) => ({
+    entity: 'AssetCategory',
+    fields: { name, description: null, ...fields }
+  });
+
+  it('给已有实体加一个可空字段（ADMIN-US-292）：旧记录没有这个键也照常登记；登记前的预览删掉的旧记录在主干上填了新字段，刷新预览与推送都成功', async () => {
+    const seed = { ...input, teamId: randomUUID(), appId: 'added-field', bootstrapKey: randomUUID() };
+    await repository.initialize(seed);
+    const op = (data: Record<string, unknown>) => commands.operation(admin, seed.teamId, seed.appId, command(data));
+    const schema = notedSchema();
+    const land = lander(seed, schema);
+    const threads = async () =>
+      Object.fromEntries(
+        (await projected.read(admin, seed.teamId, seed.appId)).threads.map(({ id, resolved }) => [id, resolved])
+      );
+    try {
+      await op({ type: 'policy', stages: [], expectedVersion: 1 });
+      const imported: Records = { old: categoryRow('旧记录'), kept: categoryRow('显示器') };
+      await land('import', {}, imported);
+
+      // 登记之前：一条分支删掉旧记录、改了另一条，送审；讨论锚定在两条记录上并已解决
+      const { head } = await projected.read(admin, seed.teamId, seed.appId);
+      const edited: Records = { kept: categoryRow('显示屏') };
+      await op({ type: 'task', id: 'drop', name: 'drop', expectedHead: head });
+      const commits = [signed('drop-1', head, imported, edited)];
+      await op({ type: 'upload', register: null, taskId: 'drop', expectedHead: head, commits });
+      const { id: candidateId } = await plannedCandidate(seed, op, 'drop', 1);
+      for (const [id, recordId, field] of [
+        ['old-row', 'old', null],
+        ['kept-name', 'kept', 'name']
+      ]) {
+        const thread = {
+          id,
+          prId: 'pr-drop',
+          candidateId,
+          recordId,
+          field,
+          body: 'Check',
+          required: true,
+          mentions: []
+        };
+        await op({ type: 'thread', ...thread });
+        await op({ type: 'resolve_thread', threadId: id, resolved: true, expectedRevision: 0 });
+      }
+
+      const target = { teamId: seed.teamId, appId: seed.appId, schema, releaseId: 'release-10' };
+      const { schemaVersion } = schema;
+      expect(await repository.registerSchema({ ...target, dryRun: true })).toEqual({
+        status: 'upgradable',
+        schemaVersion
+      });
+      expect(await repository.registerSchema({ ...target, dryRun: false })).toEqual({
+        status: 'upgraded',
+        schemaVersion
+      });
+      // 新应用在升级后的副本上填值：填之前是空值，主干上则没有这个键
+      await land(
+        'fill',
+        { old: categoryRow('旧记录', { note: null }) },
+        { old: categoryRow('旧记录', { note: '补填' }), fresh: categoryRow('键盘', { note: '新记录' }) }
+      );
+      const { rows } = await pool.query(
+        "SELECT entity_id, fields->>'note' AS note FROM rx_team.records WHERE team_id = $1 AND app_id = $2 ORDER BY entity_id",
+        [seed.teamId, seed.appId]
+      );
+      expect(rows).toEqual([
+        { entity_id: 'fresh', note: '新记录' },
+        { entity_id: 'kept', note: null },
+        { entity_id: 'old', note: '补填' }
+      ]);
+
+      // 刷新：删掉的那条与主干的修改冲突，结果里又有了它，讨论重新打开；没变的不动
+      const pull = async () =>
+        (await projected.read(admin, seed.teamId, seed.appId)).prs.find(pr => pr.id === 'pr-drop')!;
+      await op({
+        type: 'candidate',
+        prId: 'pr-drop',
+        expectedRevision: (await pull()).revision,
+        resolutions: []
+      });
+      expect(await threads()).toEqual({ 'old-row': false, 'kept-name': true });
+
+      // 推送：只有锚定处变了的跟着打开
+      const next: Records = { kept: categoryRow('大显示屏') };
+      await op({
+        type: 'upload',
+        register: null,
+        taskId: 'drop',
+        expectedHead: 'drop-1',
+        commits: [signed('drop-2', 'drop-1', edited, next)]
+      });
+      await op({
+        type: 'candidate',
+        prId: 'pr-drop',
+        expectedRevision: (await pull()).revision,
+        resolutions: []
+      });
+      expect(await threads()).toEqual({ 'old-row': false, 'kept-name': false });
+    } finally {
+      await removeWorkspace(seed);
+    }
+  }, 120000);
+
+  it('登记只被平台拒绝（ADMIN-US-292 AC#7）：演练与登记都逐条写明记录与说明，带总数，工作台保持原编号', async () => {
+    const seed = { ...input, teamId: randomUUID(), appId: 'platform-refusal', bootstrapKey: randomUUID() };
+    await repository.initialize(seed);
+    try {
+      const op = (data: Record<string, unknown>) => commands.operation(admin, seed.teamId, seed.appId, command(data));
+      await op({ type: 'policy', stages: [], expectedVersion: 1 });
+      await lander(seed, assetSchema)('import', {}, { c1: categoryRow('一'), c2: categoryRow('二') });
+      // Admin 按实体名认记录，平台连命名空间一起认
+      await pool.query("UPDATE rx_team.records SET namespace = 'moved' WHERE team_id = $1 AND app_id = $2", [
+        seed.teamId,
+        seed.appId
+      ]);
+      const target = { teamId: seed.teamId, appId: seed.appId, schema: notedSchema(), releaseId: 'release-11' };
+      for (const dryRun of [true, false]) {
+        expect(await repository.registerSchema({ ...target, dryRun })).toMatchObject({
+          status: 'rejected',
+          checks: ['c1', 'c2'].map(recordId => ({ recordId, field: '$record', message: '实体不受支持' })),
+          total: 2
+        });
+      }
+      const registered = await pool.query(
+        'SELECT version FROM admin_private.schema_meta WHERE team_id = $1 AND app_id = $2',
+        [seed.teamId, seed.appId]
+      );
+      expect(registered.rows).toEqual([{ version: assetSchema.schemaVersion }]);
+    } finally {
+      await removeWorkspace(seed);
+    }
+  }, 60000);
 
   it('主干有记录不满足新数据模式时（ADMIN-US-246 AC#3、AC#4 的不满足情形）：演练与登记都报出不能升级，列出前 100 条违规与总数，工作台保持原编号、不写审计', async () => {
     const { seed, op } = await planningWorkspace('planning-deploy-reject');

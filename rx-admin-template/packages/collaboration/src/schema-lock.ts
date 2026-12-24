@@ -3,17 +3,19 @@
  * 工作台实体与各实体记录字段的取值类型（不记约束）。
  *
  * @remarks
- * 本轮支持的数据模式变更只有两类：新增工作台实体；收紧已有字段的约束（必填、唯一、枚举取值等，由部署演练判定存量数据满不满足）。
- * 相对指纹表里最高的那个编号，少了实体（含移出注册清单、换命名空间）、已有实体少了或多了字段、字段的取值类型变了，都由这里判为
- * 本轮不支持：新清单里没有的实体与字段会让主干上已有的记录全部成为结构违规，平台也不会给已有的表自动加列。内容变了而编号没提高
- * 同样判为失败，客户端因此可以只按编号比较应用与工作台的数据模式。
+ * 支持的数据模式变更有三类：新增工作台实体；给已有实体加可空、非必填的字段（ADMIN-US-292，旧的本机副本打开时补上新列，见
+ * `client/added-columns.ts`）；收紧已有字段的约束（必填、唯一、枚举取值等，由部署演练判定存量数据满不满足）。
+ * 相对指纹表里最高的那个编号，少了实体（含移出注册清单、换命名空间）、已有实体少了字段或加了别的字段、字段的取值类型变了，都由
+ * 这里判为本轮不支持：新清单里没有的实体与字段会让主干上已有的记录全部成为结构违规，加字段之前的记录也没有必填的值。内容变了而
+ * 编号没提高同样判为失败，客户端因此可以只按编号比较应用与工作台的数据模式。
  *
  * 纯函数（指纹用 WebCrypto 的 SHA-256，浏览器与 Node 都有）：清单的生成命令（产品根 `scripts/schema-manifest.mjs`）与三端的
  * 一致性用例都用它，消息是写给二次开发者的英文。
  */
+import { getEntityMetadata, referencedCheckFields, type EntityMetadata, type EntityType } from '@aiao/rx';
 import type { SchemaManifest } from './model.js';
 import { canonical } from './records.js';
-import { schemaModel } from './schema.js';
+import { schemaModel, type EntityModel, type RecordField } from './schema.js';
 
 /** 指纹表里一个编号的一行。 */
 export interface SchemaLockEntry {
@@ -43,12 +45,19 @@ export type SchemaGenerationPlan =
 
 /** 本轮不支持的变更附在每一行之后的说明。 */
 const unsupportedNote =
-  'not supported in this release (only new workbench entities and tighter field constraints are; see the README)';
+  'not supported in this release (only new workbench entities, nullable fields added to existing ones and tighter ' +
+  'field constraints are; see the README)';
 const manifestFile = 'schema/collaboration-schema.json';
 
 /** 清单里一个实体的键：`<命名空间>/<实体名>`。 */
 const keyOf = (entity: { readonly namespace: string; readonly entity: string }) =>
   `${entity.namespace}/${entity.entity}`;
+
+/** 记录字段的取值类型；单值关联记作 `<外键取值类型> -> <命名空间>/<实体名>`。 */
+const typeOf = ({ descriptor }: RecordField): string =>
+  descriptor.source === 'relation' ?
+    `${descriptor.valueType} -> ${descriptor.relation.namespace}/${descriptor.relation.entity}`
+  : descriptor.valueType;
 
 /**
  * 清单的形状：工作台实体 → 记录字段 → 取值类型（见 {@link SchemaLockEntry.entities}）。记录字段只取普通属性与单值关联的外键
@@ -61,14 +70,7 @@ export function schemaShape(manifest: SchemaManifest): SchemaLockEntry['entities
   return Object.fromEntries(
     schemaModel(manifest).entities.map(entity => [
       keyOf(entity),
-      Object.fromEntries(
-        entity.fields.map(field => [
-          field.name,
-          field.descriptor.source === 'relation' ?
-            `${field.descriptor.valueType} -> ${field.descriptor.relation.namespace}/${field.descriptor.relation.entity}`
-          : field.descriptor.valueType
-        ])
-      )
+      Object.fromEntries(entity.fields.map(field => [field.name, typeOf(field)]))
     ])
   );
 }
@@ -139,42 +141,42 @@ export function parseSchemaLock(value: unknown): SchemaLock {
 }
 
 /** 换了命名空间：同名实体出现在另一个命名空间里。 */
-function movedTo(name: string, next: SchemaLockEntry['entities']): string | undefined {
-  return Object.keys(next).find(key => key.split('/')[1] === name);
+function movedTo(name: string, next: Iterable<string>): string | undefined {
+  return [...next].find(key => key.split('/')[1] === name);
 }
 
-/** 一个已有实体的字段变化：少了、多了或改了取值类型。 */
-function fieldChanges(
-  entity: string,
-  before: Readonly<Record<string, string>>,
-  after: Readonly<Record<string, string>>
-) {
-  const lines: string[] = [];
-  for (const [field, type] of Object.entries(before)) {
-    const now = after[field];
-    if (now === undefined) lines.push(`${entity}.${field}: field removed`);
-    else if (now !== type) lines.push(`${entity}.${field}: value type changed from "${type}" to "${now}"`);
-  }
-  for (const field of Object.keys(after))
-    if (!(field in before)) lines.push(`${entity}.${field}: field added to an existing workbench entity`);
-  return lines;
+/** 一个已有实体的字段变化里不支持的：少了、改了取值类型，或加的不是可空、非必填的字段。 */
+function fieldChanges(entity: string, before: Readonly<Record<string, string>>, after: EntityModel): string[] {
+  const now = new Map(after.fields.map(field => [field.name, field]));
+  const existing = Object.entries(before).flatMap(([name, type]) => {
+    const field = now.get(name);
+    if (!field) return [`${entity}.${name}: field removed`];
+    const current = typeOf(field);
+    return current === type ? [] : [`${entity}.${name}: value type changed from "${type}" to "${current}"`];
+  });
+  const added = after.fields
+    .filter(({ name, descriptor }) => !(name in before) && (!descriptor.nullable || descriptor.required))
+    .map(
+      ({ name }) => `${entity}.${name}: field added to an existing workbench entity must be nullable and not required`
+    );
+  return [...existing, ...added];
 }
 
 /**
- * 相对指纹表里的一行，新清单里本轮不支持的变更：少了实体（含移出注册清单、换命名空间）、已有实体少了或多了字段、字段的取值类型
- * （含单值关联指向的实体）变了。新增实体与只改约束不在其中。
+ * 相对指纹表里的一行，新清单里本轮不支持的变更：少了实体（含移出注册清单、换命名空间）、已有实体少了字段或加了必填、不可空的字段、
+ * 字段的取值类型（含单值关联指向的实体）变了。新增实体、加可空非必填的字段与只改约束不在其中。
  *
  * @param previous - 指纹表里最高的那个编号（生成时）或新编号的前一个（门禁时）
  * @param next - 新清单
  * @returns 每一处变更一行，指出实体与字段并写明本轮不支持；为空表示可以登记
  */
 export function unsupportedSchemaChanges(previous: SchemaLockEntry, next: SchemaManifest): string[] {
-  const after = schemaShape(next);
+  const after = new Map(schemaModel(next).entities.map(entity => [keyOf(entity), entity]));
   return Object.entries(previous.entities)
     .flatMap(([entity, fields]) => {
-      const now = after[entity];
+      const now = after.get(entity);
       if (now) return fieldChanges(entity, fields, now);
-      const moved = movedTo(entity.split('/')[1], after);
+      const moved = movedTo(entity.split('/')[1], after.keys());
       return [
         moved ?
           `${entity}: workbench entity moved to namespace "${moved.split('/')[0]}"`
@@ -182,6 +184,76 @@ export function unsupportedSchemaChanges(previous: SchemaLockEntry, next: Schema
       ];
     })
     .map(line => `${line} — ${unsupportedNote}`);
+}
+
+/**
+ * 表一级的存储约束用到的字段：CHECK（含属性上的 `check`）、实体上声明的唯一索引、复合外键与区间排他。旧副本已有的表加不上它们。
+ * 字段自己的唯一（`unique`、一对一关联）不在其中，补列时一并建索引。
+ */
+function constrainedFields(metadata: EntityMetadata): ReadonlySet<string> {
+  const checks = [...metadata.checkMap.values()].flatMap(referencedCheckFields);
+  const uniques = [...metadata.indexMap.values()].filter(index => index.unique);
+  const exclusions = [...metadata.exclusionMap.values()].flatMap(({ equal, ranges }) => [
+    ...equal,
+    ...ranges.flatMap(({ from, to }) => [from, to])
+  ]);
+  return new Set([
+    ...checks,
+    ...uniques.flatMap(index => index.properties ?? []),
+    ...(metadata.foreignKeys ?? []).flatMap(foreignKey => foreignKey.properties),
+    ...exclusions
+  ]);
+}
+
+/** 一个后加的字段不能登记的原因；可以登记时为 undefined。`locked`：前面的编号已经登记过它。 */
+function lateFieldProblem(
+  { name, descriptor }: RecordField,
+  metadata: EntityMetadata,
+  constrained: ReadonlySet<string>,
+  locked: boolean
+): string | undefined {
+  const source = metadata.propertyMap.get(name) ?? metadata.foreignKeyRelationMap.get(name);
+  if (source !== undefined && 'default' in source && source.default !== undefined) return 'cannot have a default value';
+  if (constrained.has(name)) return 'cannot be used in a storage constraint';
+  // 刚加的字段不可空已经由 fieldChanges() 报出
+  return locked && !descriptor.nullable ?
+      'must stay nullable; use "required" once every record has a value'
+    : undefined;
+}
+
+/**
+ * 后加的字段（实体第一次登记之后才有的）里带默认值、用在存储约束里或后来改成不可空的（ADMIN-US-292）。
+ *
+ * @remarks
+ * 加字段之前的记录在主干上没有这个值：新设备从头载入时会给它们填上默认值，旧副本里是空，之后导入对这些记录的修改就核对不上；
+ * 列不可空时，新设备重放加字段之前的新增写不进去，首次载入就失败。必填（`required`）只由检查判定，不进表结构，可以收紧。
+ * 存储约束加不到已有的表上，旧副本会因此打不开。默认值与存储约束清单里看不出，所以要注册清单；对照的是整张指纹表，字段登记
+ * 之后再加这些同样拦下。
+ */
+function lateFieldProblems(lock: SchemaLock, manifest: SchemaManifest, entities: readonly EntityType[]): string[] {
+  const declared = new Map(
+    entities
+      .map(entity => getEntityMetadata(entity))
+      .map(metadata => [`${metadata.namespace}/${metadata.name}`, metadata])
+  );
+  const previous = lock.versions.filter(entry => entry.schemaVersion < manifest.schemaVersion);
+  return schemaModel(manifest).entities.flatMap(entity => {
+    const key = keyOf(entity);
+    const first = lock.versions.find(entry => key in entry.entities)?.entities[key];
+    if (!first) return [];
+    const metadata = declared.get(key);
+    if (!metadata) throw new Error(`${key}: the manifest was not generated from this registration list`);
+    const constrained = constrainedFields(metadata);
+    return entity.fields
+      .filter(({ name }) => !(name in first))
+      .flatMap(field => {
+        const locked = previous.some(entry => field.name in (entry.entities[key] ?? {}));
+        const problem = lateFieldProblem(field, metadata, constrained, locked);
+        if (!problem) return [];
+        const note = '(records created before it have no value; see the README)';
+        return [`${key}.${field.name}: a field added to an existing entity ${problem} ${note}`];
+      });
+  });
 }
 
 /** 两份字段描述（或实体描述）里取值不同的键。 */
@@ -257,28 +329,32 @@ const versionNotRaised = (version: number) =>
 
 /**
  * 生成命令的判定：按注册清单生成的清单（编号是三端内置的编号）对照指纹表。编号已登记且内容相同时只写出清单；新编号且相对最高的
- * 编号只是新增实体或收紧约束时写出清单并追加一行；其余情形（内容变了而编号没提高、编号低于已登记的、编号提高了内容却没变、
- * 本轮不支持的变更）不写出清单、不追加指纹。
+ * 编号只有支持的变更（见文件说明）时写出清单并追加一行；其余情形（内容变了而编号没提高、编号低于已登记的、编号提高了内容却没变、
+ * 本轮不支持的变更、后加的字段带默认值、用在存储约束里或改成不可空）不写出清单、不追加指纹。
  *
  * @param generated - 按注册清单生成的清单
  * @param lock - 现有的指纹表
+ * @param entities - 生成这份清单的注册清单：默认值与存储约束只有它知道
  * @returns 见 {@link SchemaGenerationPlan}
  */
-export async function planSchemaGeneration(generated: SchemaManifest, lock: SchemaLock): Promise<SchemaGenerationPlan> {
+export async function planSchemaGeneration(
+  generated: SchemaManifest,
+  lock: SchemaLock,
+  entities: readonly EntityType[]
+): Promise<SchemaGenerationPlan> {
   const version = generated.schemaVersion;
   const fingerprint = await schemaFingerprint(generated);
   const locked = lock.versions.find(entry => entry.schemaVersion === version);
-  if (locked)
-    return locked.fingerprint === fingerprint ?
-        { kind: 'current', manifest: generated }
-      : { kind: 'rejected', problems: [versionNotRaised(version)] };
+  if (locked && locked.fingerprint !== fingerprint) return { kind: 'rejected', problems: [versionNotRaised(version)] };
+  const late = lateFieldProblems(lock, generated, entities);
+  if (locked) return late.length ? { kind: 'rejected', problems: late } : { kind: 'current', manifest: generated };
   const latest = latestOf(lock);
   if (latest && version < latest.schemaVersion)
     return {
       kind: 'rejected',
       problems: [`schema version ${version} is lower than the latest locked version ${latest.schemaVersion}`]
     };
-  const unsupported = latest ? unsupportedSchemaChanges(latest, generated) : [];
+  const unsupported = [...(latest ? unsupportedSchemaChanges(latest, generated) : []), ...late];
   if (unsupported.length) return { kind: 'rejected', problems: unsupported };
   if (latest?.fingerprint === fingerprint)
     return {
@@ -294,17 +370,19 @@ export async function planSchemaGeneration(generated: SchemaManifest, lock: Sche
 
 /**
  * 门禁：清单文件就是按注册清单生成的结果，指纹表里有内置编号的那一行且内容相同、没有更高的编号，相对前一个编号没有本轮不支持的
- * 变更。三端的一致性用例与生成命令的 `--check` 都用它。
+ * 变更，后加的字段可空、没有默认值、没用在存储约束里。三端的一致性用例与生成命令的 `--check` 都用它。
  *
  * @param generated - 按注册清单生成的清单（编号是三端内置的编号）
  * @param committed - 读到的清单文件内容；文件不在时为 undefined
  * @param lock - 指纹表
+ * @param entities - 生成这份清单的注册清单：默认值与存储约束只有它知道
  * @returns 每一处问题一行；为空表示通过
  */
 export async function checkSchemaManifest(
   generated: SchemaManifest,
   committed: unknown,
-  lock: SchemaLock
+  lock: SchemaLock,
+  entities: readonly EntityType[]
 ): Promise<string[]> {
   const problems: string[] = [];
   if (committed === undefined) problems.push(`${manifestFile} is missing; run the generator`);
@@ -331,5 +409,6 @@ export async function checkSchemaManifest(
   // 还没登记的新编号同样指出本轮不支持的变更：门禁与生成命令对同一份改动给出同样的原因（AC#10）
   const previous = lock.versions.filter(entry => entry.schemaVersion < version).at(-1);
   if (previous) problems.push(...unsupportedSchemaChanges(previous, generated));
+  problems.push(...lateFieldProblems(lock, generated, entities));
   return problems;
 }

@@ -20,7 +20,7 @@ import {
   type AdminDesk
 } from './admin-desk.testing.js';
 import { adminKey } from './team-app-store.js';
-import { previewHistoryOf, type HistoryReads, type PreviewHistory } from './team-history.js';
+import { previewHistoryOf, type HistoryReads, type HistoryScope, type PreviewHistory } from './team-history.js';
 import { deskMembers, deskPartition, type TeamUnit } from './team-server.testing.js';
 
 const { owner, merger } = deskMembers;
@@ -252,6 +252,46 @@ describe('重新打开已解决的必须处理讨论（锚定的记录在新结�
     expect(historyOf(candidateId ?? '')).toEqual(expected);
   });
 
+  describe('加字段之前的记录被预览删除，另一次合并又给它填了新字段（ADMIN-US-292 AC#6）', () => {
+    /**
+     * 主干上的 `old` 没有 `description` 这个键（字段是后来加的），分支删掉它并送审，讨论锚定在它与没动过的 `cat` 上并已解决；之后主干给
+     * `old` 填了这个字段：倒回去得到的是空值，不是没有这个键，平台重算那份预览的增量时摘要对不上。
+     */
+    async function filled() {
+      const { extension, historyOf } = observed();
+      const { desk, admin } = await adminDesk(extension, directPolicy);
+      await landOnTrunk(desk, 'seed', [
+        category('insert', 'cat', { name: '办公' }),
+        category('insert', 'old', { name: '旧记录' })
+      ]);
+      await registerBranch(desk, owner, 'a', [
+        category('delete', 'old', null, { name: '旧记录', description: null }),
+        category('update', 'cat', { name: '我的' }, { name: '办公' })
+      ]);
+      const { candidate } = await submitBranch(desk, owner, 'a');
+      for (const thread of [
+        anchored('old-row', candidate.candidateId, 'old', { field: null }),
+        anchored('cat-name', candidate.candidateId, 'cat')
+      ])
+        admin().threads[adminKey(deskPartition, thread.id)] = thread;
+      await landOnTrunk(desk, 'fill', [category('update', 'old', { description: '补填' }, { description: null })]);
+      return { desk, admin, historyOf };
+    }
+
+    it('重新生成预览：成功；删掉的那条现在与主干的修改冲突，结果里又有了它，讨论重新打开，没变的不动', async () => {
+      const { desk, historyOf } = await filled();
+      const next = await regenerate(desk, owner, 'pr-a');
+      expect(historyOf(next)).toEqual({ overrides: [], reopenedThreads: ['old-row'] });
+    });
+
+    it('推送：成功，只打开锚定处变了的', async () => {
+      const { desk, admin, historyOf } = await filled();
+      await pushBranch(desk, owner, 'a', [category('update', 'cat', { name: '我的二' }, { name: '我的' })]);
+      const { candidateId } = admin().pullMeta[adminKey(deskPartition, 'pr-a')];
+      expect(historyOf(candidateId ?? '').reopenedThreads).toContain('cat-name');
+    });
+  });
+
   it('锚定的预览读不到：按内部错误失败，不当成没有变化', async () => {
     const { desk, put } = await submitted();
     put(anchored('broken', 'gone', 'cat'));
@@ -281,7 +321,7 @@ describe('不用读历史的预览', () => {
       sideCommitIds: []
     };
     // 平台的读取一样都不给：一读就抛错
-    const scope = { reads: {} as HistoryReads, partition: deskPartition };
+    const scope = { app: {} as HistoryScope['app'], reads: {} as HistoryReads, partition: deskPartition };
     const history = (source: typeof task, threads: Thread[]) =>
       previewHistoryOf(scope, { task: source, threads, schema: assetSchema }, made);
     expect(await history(task, [])).toEqual(expected);
