@@ -1065,7 +1065,7 @@ export class TeamTasks {
   }
   /**
    * 另存落地之后原分支跟上云端（ADMIN-US-232 AC#2）：上面的修改都已随新分支走了（{@link TeamTasks.adoptFork}）才做。那之后又存了修改
-   * （别的标签页刚保存）时什么都不改，修改与另存标记都留着。
+   * （别的标签页刚保存）时什么都不改，修改与另存标记都留着，再带一次（{@link TeamTasks.adoptFork}）之后重做。
    * @param download 下载云端版本；应用比工作台旧、不能导入时为 null，只回到已确认的头（ADMIN-US-292 AC#5）
    */
   followForked(context: Context, download: ExchangeDownload | null): Promise<TaskView> {
@@ -1101,46 +1101,72 @@ export class TeamTasks {
   }
   /**
    * 服务端接受了另存分叉之后在本机落地：从原任务分支的头另起新任务的分支（带着全部本机提交），新任务的远端头是分叉命令最后一个提交；
-   * 原任务记下被带走的头，之后可以跟随远端。新任务已在账本里时什么都不做（重放同一个分叉命令）。
-   * 分叉命令发出之后又保存、还在工作树里的修改先存成一个版本，同样带走，在新任务上算未推送：原任务随即跟上云端，留在上面就丢了。
-   * 那几个提交已不在原任务分支上时（等回执期间放弃了修改）同样什么都不做：新任务照别的云端任务那样从云端打开。
+   * 原任务记下被带走的头，之后可以跟随远端。分叉命令发出之后又保存、还在工作树里的修改先存成版本，同样带走，在新任务上算未推送：
+   * 原任务随即跟上云端，留在上面就丢了。
+   *
+   * 可以重做：新任务已在此设备上（上一次落地没走完，或确认之前就从分支菜单打开了它）时，把原任务上多出来的版本接到它的分支后面。它在此
+   * 设备上已有自己的修改时不硬接，多出来的留在原任务上。那几个提交已不在原任务分支上时（等回执期间放弃了修改）没有可带走的：新任务照
+   * 别的云端任务那样从云端打开。
    * @param forkHead 分叉命令交给服务端的最后一个提交。
+   * @returns 原任务上的修改是不是都已在新任务上，原任务可以跟上云端了
    */
-  adoptFork(original: Context, fork: { readonly id: string; readonly name: string }, forkHead: string): Promise<void> {
+  adoptFork(
+    original: Context,
+    fork: { readonly id: string; readonly name: string },
+    forkHead: string
+  ): Promise<boolean> {
     this.assert(original);
     return this.exclusive(async () => {
       const forked = { ...original, taskId: fork.id };
-      if (this.ledger.read(forked)) return;
       const database = this.databaseOf(original);
       const entry = this.entryOf(original);
       await database.switchBranch(entry.branchId);
       const { commits } = await database.tree.exportCommits({ afterCommitId: entry.base });
-      const sent = commits.findIndex(commit => commit.commitId === forkHead);
-      if (sent < 0) return;
       const { entries } = await database.tree.diff();
-      const later = foldPending([...commits.slice(sent + 1).flatMap(commit => commit.units), ...entries]);
+      const keep = (): boolean => {
+        this.record({ context: original, unpushed: pendingAfter(commits, entry.remoteHead, entries) });
+        return false;
+      };
+      if (indexIn(commits, forkHead) < 0) return keep();
+      // 已随新任务走了的最后一个版本：上一次落地带走的，或交给云端的
+      const carried = entry.forkArchive?.taskId === fork.id ? entry.forkArchive.head : forkHead;
+      const archive = (head: string): void =>
+        void this.ledger.write(original, current => ({ ...current!, forkArchive: { taskId: fork.id, head } }));
+      const landed = this.ledger.read(forked);
+      if (landed) {
+        archive(carried);
+        if (!entries.length && commits.at(-1)?.commitId === carried) return true;
+        if (!(await followable(database, landed.branchId, commits, carried))) return keep();
+      }
       await this.commitSaved(database, original, entry.name);
       const head = await headOf(database);
-      const branchId = taskBranchId(fork.id);
-      await this.branchAt(database, branchId, head);
-      this.ledger.write(forked, () => ({
+      if (landed) await extendBranch(database, landed.branchId);
+      else {
+        const branchId = taskBranchId(fork.id);
+        await this.branchAt(database, branchId, head);
+        this.ledger.write(forked, () => ({
+          context: forked,
+          name: fork.name,
+          nameSource: 'user',
+          base: entry.base,
+          branchId,
+          remoteHead: forkHead,
+          registered: true,
+          createdAt: Date.now(),
+          unpushed: 0,
+          behind: 0,
+          uploads: [],
+          locked: false,
+          verifiedAt: Date.now()
+        }));
+      }
+      this.record({
         context: forked,
-        name: fork.name,
-        nameSource: 'user',
-        base: entry.base,
-        branchId,
-        remoteHead: forkHead,
-        registered: true,
-        createdAt: Date.now(),
-        unpushed: 0,
-        behind: 0,
-        uploads: [],
-        locked: false,
-        verifiedAt: Date.now()
-      }));
-      this.record({ context: forked, unpushed: later.length });
-      this.ledger.write(original, current => ({ ...current!, forkArchive: { taskId: fork.id, head } }));
+        unpushed: pendingAfter(commits, landed?.remoteHead ?? forkHead, entries)
+      });
+      archive(head);
       this.unlocked.add(contextKey(forked));
+      return true;
     });
   }
   /**
@@ -2726,8 +2752,9 @@ export class TeamTasks {
         forkArchive: undefined
       }));
       // 新分支建在原分支的历史上，平台不删还有子分支的分支：拒绝时留着它（不再被本机记录引用，汇总、移除与自检都只认记录引用的
-      // 分支，ADMIN-US-234、236）；其余情形照常删掉
-      await database.removeBranch(previous).catch(() => undefined);
+      // 分支，ADMIN-US-234、236）。上面的版本已随另存走了的也留着：新分支先从云端打开过时不是它的子分支，平台不拒绝，但那几个版本的
+      // 分叉点落在它上面，删掉之后新分支再也放弃不了修改、另存不了。其余情形照常删掉
+      if (!entry.forkArchive) await database.removeBranch(previous).catch(() => undefined);
       return this.read(database, context);
     });
   }
@@ -3419,10 +3446,53 @@ function intoCurrent(
 ): (commits: readonly CommitExchangeRecord[]) => Promise<void> {
   return commits => importPage(database, commits, target);
 }
+/** 一个版本在这段版本里的位置；不在时为 -1。 */
+const indexIn = (commits: readonly CommitExchangeRecord[], commitId: string): number =>
+  commits.findIndex(commit => commit.commitId === commitId);
+/** `head` 之后的修改（版本加工作树条目）折成待推送清单之后的条数；`head` 不在这段版本里（是它的起点）时整段都算。 */
+const pendingAfter = (
+  commits: readonly CommitExchangeRecord[],
+  head: string,
+  entries: Parameters<typeof foldPending>[0]
+): number =>
+  foldPending([...commits.slice(indexIn(commits, head) + 1).flatMap(commit => commit.units), ...entries]).length;
+/** 分支汇总里的一条平台分支（US-330），不切过去读；分支不在库里时为 undefined。 */
+async function summaryOf(database: TeamDatabase, branchId: string) {
+  const { branches } = await database.tree.branchSummary(sharedBranchId);
+  return branches.find(branch => branch.branchId === branchId);
+}
+/**
+ * 另存出的新分支能不能原样接上原分支后来的版本：工作树干净，头在原分支的这段版本里、不早于已经带走的那一个。它在此设备上有自己的
+ * 修改，或放弃过带来的修改时都不能。
+ */
+async function followable(
+  database: TeamDatabase,
+  branchId: string,
+  commits: readonly CommitExchangeRecord[],
+  carried: string
+): Promise<boolean> {
+  const branch = await summaryOf(database, branchId);
+  return (
+    branch?.entryCount === 0 &&
+    !!branch.headCommitId &&
+    indexIn(commits, branch.headCommitId) >= indexIn(commits, carried)
+  );
+}
+/** 把当前分支上更新的版本接到另一条分支后面（US-332，不切换）；那条分支已在当前分支的头上时什么都不做。 */
+async function extendBranch(database: TeamDatabase, branchId: string): Promise<void> {
+  const branch = await summaryOf(database, branchId);
+  demand(branch?.headCommitId, 'internal', '服务暂时不可用，请稍后按原请求重试');
+  const { commits } = await database.tree.exportCommits({ afterCommitId: branch.headCommitId });
+  if (!commits.length) return;
+  const { headRevision: expectedHeadRevision } = branch;
+  const result = await database.tree.importCommitsToBranch(branchId, commits, { expectedHeadRevision });
+  if (result.ok) return;
+  const now = { branchId, entryCount: (await entryCountOf(database, branchId)) ?? 0, restoring: false };
+  throw rejectionError(result, classifyImportRejection(result, 'branch', now), now);
+}
 /** 一条平台分支工作树里的未提交条目数，从分支汇总里读、不切换（US-330）；分支不在库里时为 undefined。 */
 async function entryCountOf(database: TeamDatabase, branchId: string): Promise<number | undefined> {
-  const { branches } = await database.tree.branchSummary(sharedBranchId);
-  return branches.find(branch => branch.branchId === branchId)?.entryCount;
+  return (await summaryOf(database, branchId))?.entryCount;
 }
 /** 主干镜像在分支汇总里的那一行（US-330）：头、头的修订号与未提交条目数，不切过去读。 */
 async function mirrorRow(

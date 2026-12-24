@@ -94,7 +94,7 @@ capabilities: [rx:US-319, rx:US-306]
 - AC#9 ✅：`src/client/team-database.spec.ts`（真实 AiaoRX）没有编辑权的授权快照下 `writeChanges()` 以 `PermissionDeniedError` 拒绝，分支上没有新增修改。
 - AC#10 ✅：`read-projections.integration.spec.ts`「answers the read functions for members only」对 `admin_commit_exchange` 断言非成员、别的应用与被撤成员都得到 NULL；「downloads exchange records……for members only」断言读取端对这三者报 `forbidden`。
 - AC#11 ✅：`first-load.spec.ts`「本机存储写不下（AC#11）」；注入点 `first-load-page` 抛错时这一页不导入 `team-tasks.spec.ts`「测试注入点 first-load-page……」；失败页文案 `space-loading.spec.ts`。
-- AC#12 ✅：`offline-browse.spec.ts`「应用升级之后（AC#12）」；按应用版本分代 `src/client/collaboration-sw.spec.ts`「按应用版本分代」；就绪标记 `src/client/offline-shell.spec.ts`「按应用版本记的离线就绪标记」。
+- AC#12 ✅：`offline-browse.spec.ts`「应用升级之后（AC#12）」；按应用版本分代 `src/client/collaboration-sw.spec.ts`「按应用版本分代」；维护页、普通脚本入口、慢连接、没有答复的字体与存的过程中别的标签页的写入 `src/client/offline-shell.spec.ts`「脚本与页面之间的 cache-shell 约定」；就绪标记 `src/client/offline-shell.spec.ts`「按应用版本记的离线就绪标记」。
 - AC#13 ✅：上述三个用例文件都用 `bilingual` 跑中英文两遍，三端由全栈入口一起跑。
 
 与技术笔记的出入：
@@ -138,7 +138,13 @@ capabilities: [rx:US-319, rx:US-306]
 - 实体页本身不依赖数据模式清单：列表与表单的标签来自应用代码里的实体元数据。离线缺的是资源与清单两样。
 - 载入完成后，依次触发工作台路由各懒加载路由的 `import()`（不渲染），再调用 `prepareOfflineShell()` 把它们交给离线外壳。全部缓存完成后工作台布局的 `data-offline-ready` 才为 `true`。界面只在缓存失败时提示离线时可能打不开页面。三端各自列出自己的懒加载路由，清单来自 ADMIN-US-237 的路由清单。
 - 离线外壳是网络优先、按请求缓存。发布新版本后带哈希的分包换了文件名，没访问过的新分包不在缓存里。就绪标记记下预取时的应用版本（构建时注入的版本标识），每次在线进入工作台时比对。版本不同则重新预取，完成之前 `data-offline-ready` 为 `false`。离线外壳的资源缓存按应用版本分代，新一代预取完成后删去上一代，缓存不随发布无限增长（AC#12）。本机数据（`/local/…`）的资源随之在下一次在线打开时重新缓存（ADMIN-US-237 的离线外壳）。
-- `prepareOfflineShell()` 交给离线外壳的是 `performance.getEntriesByType('resource')` 的条目。浏览器的资源计时缓冲默认只留 250 条，满了之后的请求不再记录，懒加载分包与 sqlite-wasm 资源可能因此漏缓存；`collaboration-sw.js` 也不缓存带查询参数的资源。实现时调大缓冲（`performance.setResourceTimingBufferSize()`）或改为显式列出要缓存的地址，AC#4 的「联网时没打开过的页面」用例覆盖这一点。首版 `collaboration-sw.js` 的缓存名固定、激活时不清理，按请求缓存的带哈希资源随每次发布累积、不淘汰；在显式列出地址或调大缓冲之前，不能按页面交来的资源列表删缓存，列表被缓冲截断时会误删已缓存的懒加载分包，所以清理只按上文的应用版本分代做。清单里任一地址取不到、或答的是页面文档（不少服务器对不存在的文件答 200 和 `index.html`），即整批失败、一个都不写，Service Worker 如实回 `ok: false`；图标与字体例外，取不到就跳过：浏览器自己会请求 `/favicon.ico`，没有这个文件的应用不能因此一直存不成。消息一条接一条做，每条最多 25 秒，一个没有答复的请求不会挡住后面的。失败时按上文「缓存失败时」的提示呈现。不分代之前，累积到站点存储配额后写缓存失败、离线可用的范围缩小（在线请求不受影响）。
+- `prepareOfflineShell()` 交给离线外壳的是 `performance.getEntriesByType('resource')` 的条目。浏览器的资源计时缓冲默认只留 250 条，满了之后的请求不再记录，懒加载分包与 sqlite-wasm 资源可能因此漏缓存；`collaboration-sw.js` 也不缓存带查询参数的资源。实现时调大缓冲（`performance.setResourceTimingBufferSize()`）或改为显式列出要缓存的地址，AC#4 的「联网时没打开过的页面」用例覆盖这一点。首版 `collaboration-sw.js` 的缓存名固定、激活时不清理，按请求缓存的带哈希资源随每次发布累积、不淘汰；在显式列出地址或调大缓冲之前，不能按页面交来的资源列表删缓存，列表被缓冲截断时会误删已缓存的懒加载分包，所以清理只按上文的应用版本分代做。清单里任一地址取不到、或答的是页面文档（不少服务器对不存在的文件答 200 和 `index.html`），即整批失败、一个都不写，Service Worker 如实回 `ok: false`；图标与字体例外，文档与脚本存好、应答之后再一个一个补，取不到、没有答复或写不进都不影响结果：浏览器自己会请求 `/favicon.ico`，没有这个文件的应用不能因此一直存不成。消息一条接一条做，连续 25 秒没有新的答复或内容才放弃：一个没有答复的请求不会挡住后面的，连接慢但一直有答复的做得完（页面等到 30 秒先提示失败，存完之后下次打开就能离线）。没存成时只删这条消息新建的那一代；存的过程中，别的标签页按请求取到的资源写进最新的、已经有外壳文档的那一代，不会跟着丢。外壳文档引用的脚本与样式表都在这一代里才存；交来清单的页面有 `<script type="module" src>`、取到的文档却没有时，按另一版的文档或维护页处理，不存，新版本第一次来缓存时也一样；页面自己也没有的，应用的入口就不是这种脚本，版本标识一直是 `app-811c9dc5`，每次都换上新取到的。写在脚本正文里的标签不算引用。失败时按上文「缓存失败时」的提示呈现。不分代之前，累积到站点存储配额后写缓存失败、离线可用的范围缩小（在线请求不受影响）。
+- **已知限制（离线外壳）。**
+  - 打开协作页面时先交一次已加载的资源，懒加载路由之后才预取。第一次存成就删去上一代：这之后、预取完之前断网，离线打开的是新版本，没预取到的页面打不开。
+  - 新一代还在存的时候，页面里的 Worker 按请求取到的文件写进上一代，存成后随它删掉，下一次联网打开时才再缓存。页面自己加载的由第二条消息补上，不受影响。
+  - 不带哈希的文件（如 `wa-sqlite-async.wasm`）各版同名：发布之后还开着的旧页面再交一次，旧版的文档会配上新版的文件。
+  - 旧一代里可能已有按请求存下的新版入口脚本，这时旧页面再交一次会存下新版的文档，别的分包要等打开一次新版才有。
+  - 入口不是 `<script type="module" src>` 的应用只有一代缓存，旧文件不淘汰；发布之后还开着的旧页面也会换上新的文档，按需加载的分包要等打开一次新版才有。
 - 清单：数据模式清单随本机副本落盘（按版本号存，版本不可变），离线导入的预览与「我的修改」页（[ADMIN-US-231](ADMIN-US-231-sync-center.md)）的字段标签都读它。落盘由本故事交付，ADMIN-US-231 以本故事为前置、只读它；AC#5 的离线冷启动那次验证预览里的字段标签读得到。
 - 依赖云端的页面（变更请求、历史与审计、通知、成员）在离线且没有已加载内容时显示一份统一的「需要联网」说明，不发请求。入口的离线停用原因归 [ADMIN-US-232](ADMIN-US-232-needs-attention-divergence-uncertain-session.md)。
 - 授权沿用上次在线取到的快照（ADMIN-US-224 AC#4，保留）；会话按 C01 的矩阵判定（ADMIN-US-237）。

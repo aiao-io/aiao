@@ -275,7 +275,7 @@ class FakeController extends EventTarget {
   readonly fork = vi.fn<(name: string) => Promise<void>>(async () => undefined);
   readonly discardAndFollow = vi.fn(async () => undefined);
   readonly discardUnpushed = vi.fn(async () => undefined);
-  readonly forkedFrom = vi.fn<(taskId: string) => 'followed' | 'later' | 'unsaid'>(() => 'followed');
+  readonly forkedFrom = vi.fn<(taskId: string) => 'followed' | 'later' | 'kept' | 'unsaid'>(() => 'followed');
   /** 已合并的本机分支（ADMIN-US-235）：缺省没有 */
   readonly mergedBranches = vi.fn((): MergedBranch[] => []);
   readonly moveMerged = vi.fn(async (): Promise<MergedMove> => ({
@@ -2010,6 +2010,10 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
     const item = workbench.state.attention[0];
     expect(await workbench.attend(item, 'fork', { name: '  ' })).toMatchObject({ kind: 'failure' });
     expect(controller.fork).not.toHaveBeenCalled();
+    // 之后又存的修改还留在原分支上：分叉还在，条目不撤
+    controller.forkedFrom.mockReturnValueOnce('kept');
+    expect((await workbench.attend(item, 'fork', { name: '先另存' })).message).toContain('仍留在原分支');
+    expect(workbench.state.attention).toHaveLength(1);
     const forked = await workbench.attend(item, 'fork', { name: '保留本机' });
     expect(controller.fork).toHaveBeenCalledWith('保留本机');
     expect(forked).toMatchObject({ kind: 'success' });
@@ -2047,6 +2051,7 @@ describe('需要处理：分叉、结果不确定与会话（ADMIN-US-232）', (
       followed: '已另存为新分支「救回来」，原分支已跟上云端，原变更请求仍对应原分支。下一步：为新分支创建变更请求',
       later:
         '已另存为新分支「救回来」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求',
+      kept: '已另存为新分支「救回来」；之后在原分支上保存的修改没有带走，仍留在原分支。下一步：为新分支创建变更请求',
       unsaid: '已另存为新分支「救回来」。下一步：为新分支创建变更请求'
     };
     for (const [outcome, message] of Object.entries(results)) {

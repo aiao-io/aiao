@@ -5,7 +5,8 @@
  * 资源只缓存同源、不带查询参数、在管理端产物位置上的静态资源，协作接口、其他业务请求与同源子路径下另一个应用的资源不经缓存。
  *
  * 缓存按应用版本分代（ADMIN-US-239 AC#12）：页面交来的版本标识决定写进哪一代（`<前缀>:<版本>`），新一代预取完成后删去其余各代；
- * 按请求缓存的资源写进最新的一代（`caches.keys()` 按创建顺序排列，最后一个以前缀开头的就是最新的），离线时从新到旧逐代查找。
+ * 按请求缓存的资源写进最新的、已经有外壳文档的一代（`caches.keys()` 按创建顺序排列，最后一个以前缀开头的就是最新的），离线时从新到旧
+ * 逐代查找。
  * 外壳文档只在它引用的脚本都缓存好之后才换（`cacheDocument()`），导航取到的不存：发布之后第一次打开只取到文档就断了网时，离线仍是上一版。
  */
 const PREFIX = 'admin-collaboration-shell-v4';
@@ -20,7 +21,19 @@ async function generations() {
   const names = (await caches.keys()).filter(generation).reverse();
   return names.length ? names : [INITIAL];
 }
-/** 页面交来的版本标识：字母、数字、下划线与连字符，至多 64 个字符；不合格时不分代，写进最新的一代。 */
+/** 这一代里存下的外壳文档。 */
+const documentIn = name => caches.match(shell, { ...byAddress, cacheName: name });
+/**
+ * 最新的、已经有外壳文档的一代，一代都没有时是 {@link INITIAL}。没有文档的一代正在存或没存完：没存成时会整个删掉，别的标签页写进去的
+ * 资源会跟着丢。
+ */
+async function latest() {
+  for (const name of await generations()) {
+    if (await documentIn(name)) return name;
+  }
+  return INITIAL;
+}
+/** 页面交来的版本标识：字母、数字、下划线与连字符，至多 64 个字符；不合格时不分代，写进 {@link latest} 的一代。 */
 const versionOf = value =>
   typeof value === 'string' && /^[\w-]{1,64}$/.test(value) ? `${PREFIX}:${value}` : undefined;
 /**
@@ -98,40 +111,92 @@ const fromOwnOrigin = source => {
 const storable = response => response.ok && !/^text\/html\b/i.test(response.headers.get('content-type') ?? '');
 /** 图标与字体缺了页面照样能用；`/favicon.ico` 是浏览器自己请求的，应用未必有这个文件。 */
 const optional = url => /\.(woff2?|ico)$/.test(url);
+/** 连续多久没有进展就放弃；早于页面等应答的 30 秒。 */
+const IDLE_LIMIT = 25_000;
 /**
- * 取清单里的资源存进这一代：都取到了才开始写，图标与字体取不到的跳过。各自读完内容再等别的，没读的答复会占住连接。
- * @param signal 到时中止：一个没有答复的请求不能一直占着，后面的消息都在等它
+ * 交给 `work` 一个取地址的函数，它把内容读完才交回：没读的答复会占住连接。来一个答复、来一段内容都算进展、重新计时，到时没有进展就全部
+ * 中止：一个没有答复的请求不能一直占着，后面的消息都在等它。不按总时长算（浏览器自己另有上限），连接慢、但一直有答复的存得完；页面可能先不等了，存完之后下一次
+ * 打开就能离线。`work` 结束时还没取完的也中止。
  */
-async function cacheAssets(cache, urls, signal) {
-  const answers = await Promise.all(
-    urls.map(async url => {
-      try {
-        const response = await fetch(url, { signal });
-        if (!storable(response)) throw new Error(`${url}: ${response.status} is not the asset`);
-        return [url, new Response(await response.blob(), response)];
-      } catch (error) {
-        if (optional(url)) return null;
-        throw error;
-      }
-    })
-  );
-  await Promise.all(answers.filter(Boolean).map(([url, response]) => cache.put(url, response)));
+async function download(work) {
+  const controller = new AbortController();
+  let timer;
+  const progress = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), IDLE_LIMIT);
+  };
+  const transform = (chunk, stream) => {
+    progress();
+    stream.enqueue(chunk);
+  };
+  const get = async (url, init) => {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    progress();
+    const content = await new Response(response.body?.pipeThrough(new TransformStream({ transform }))).blob();
+    // 重新包一份：地址有跳转时，浏览器不肯用跳转得到的答复打开页面
+    return new Response(content, response);
+  };
+  progress();
+  try {
+    return await work(get);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
 }
-/** 文档引用的模块脚本与样式表，只取归本外壳缓存的；地址按文档的 `<base href>` 解析，注释掉的不算。 */
+/** 取一个资源；取不到、或答的是页面文档，都是没有这个资源。 */
+async function load(get, url) {
+  const response = await get(url);
+  if (!storable(response)) throw new Error(`${url}: ${response.status} is not the asset`);
+  return response;
+}
+/** 取页面离不开的资源存进这一代：都取到了才开始写。 */
+async function cacheAssets(cache, urls) {
+  const answers = await download(get => Promise.all(urls.map(async url => [url, await load(get, url)])));
+  await Promise.all(answers.map(([url, response]) => cache.put(url, response)));
+}
+/**
+ * 补上缺了也不要紧的：取到一个存一个，取不到、没有答复或写不进的都不管。一个做完再取下一个：浏览器对同一台服务器的连接数有限，几个没有
+ * 答复的字体一起取会占满它们，后面的消息就取不到东西了。
+ */
+async function cacheOptional(cache, urls) {
+  for (const url of urls) {
+    await download(async get => cache.put(url, await load(get, url))).catch(() => undefined);
+  }
+}
+const isModule = tag => /^<script\b.*\stype=["']?module\b/is.test(tag);
+/** 现在的浏览器会执行的普通脚本：`nomodule` 的、`type` 是 JSON 或模板的不算。 */
+const isClassic = tag =>
+  /^<script\b/i.test(tag) &&
+  !/\snomodule\b/i.test(tag) &&
+  !/\stype=["']?(?!(text|application)\/javascript\b)[^"'\s>]/i.test(tag);
+const isStylesheet = tag => /^<link\b.*\srel=["']?stylesheet\b/is.test(tag);
+/**
+ * 文档引用的模块脚本（`modules`）、普通脚本与样式表（`others`），只取归本外壳缓存的；`modular` 是有没有
+ * `<script type="module" src>`，不论归谁缓存。地址按文档的 `<base href>` 解析。
+ */
 const references = html => {
-  const text = html.replace(/<!--[\s\S]*?-->/g, '');
-  const base = new URL(/<base\b[^>]*?\shref=["']?([^"'\s>]+)/i.exec(text)?.[1] ?? '', shell);
-  const addresses = (tags, kind, address) =>
-    [...text.matchAll(tags)]
-      .filter(([tag]) => kind.test(tag))
-      .map(([tag]) => address.exec(tag)?.[1])
-      .filter(Boolean)
+  // 注释与脚本的正文整段匹配掉，里面的标签（例如 document.write 要写的）就不会再单独匹配到；只留开头的标签
+  const elements = /<!--[\s\S]*?--!?>|<script\b[^>]*>(?:[\s\S]*?<\/script\b[^>]*>)?|<(?:base|link)\b[^>]*>/gi;
+  const tags = [...html.matchAll(elements)].map(([element]) => element.slice(0, element.indexOf('>') + 1));
+  const values = (kind, address) =>
+    tags
+      .filter(tag => kind(tag))
+      .map(tag => address.exec(tag)?.[1])
+      .filter(Boolean);
+  const source = /\ssrc=["']?([^"'\s>]+)/i;
+  const target = /\shref=["']?([^"'\s>]+)/i;
+  const base = new URL(values(tag => /^<base\b/i.test(tag), target)[0] ?? '', shell);
+  const addresses = (kind, address) =>
+    values(kind, address)
+      .filter(value => URL.canParse(value, base))
       .map(value => new URL(value, base))
       .filter(asset)
       .map(url => url.href);
   return {
-    scripts: addresses(/<script\b[^>]*>/gi, /\stype=["']?module\b/i, /\ssrc=["']?([^"'\s>]+)/i),
-    styles: addresses(/<link\b[^>]*>/gi, /\srel=["']?stylesheet\b/i, /\shref=["']?([^"'\s>]+)/i)
+    modular: values(isModule, source).length > 0,
+    modules: addresses(isModule, source),
+    others: [...addresses(isClassic, source), ...addresses(isStylesheet, target)]
   };
 };
 /** 这些地址里还不在这一代的。 */
@@ -139,31 +204,33 @@ async function missingFrom(cache, urls) {
   const found = await Promise.all(urls.map(url => cache.match(url, byAddress)));
   return urls.filter((_, index) => !found[index]);
 }
+/** 页面上没有 `<script type="module" src>` 时交来的版本标识（`appVersion()`）：入口是普通脚本或写在页面里的模块脚本，各次发布都是它。 */
+const UNVERSIONED = 'app-811c9dc5';
 /**
- * 取外壳文档存进这一代。它引用的模块脚本都在这一代里才存：发布前后交错时（还开着的旧页面交来清单，或服务器还没全部换完）取到的是另一版
- * 的文档，与这一代的脚本配不上，离线打开是空白的。配不上时留着已存的那份；一份都没有就报失败，别的各代也就不删。
- * 一个模块脚本都没有的多半不是应用的页面（例如维护页），不拿它换掉已存的。只改了样式的发布，脚本与版本都没变：文档引用的样式表不在
- * 这一代里就一起取下来，取不到同样留着已存的那份。
+ * 取外壳文档存进这一代。它引用的脚本与样式表都在这一代里才存，配不上时留着这一代已存的那份；一份都没有就报失败，别的各代也就不删。
+ *
+ * - 缺模块脚本：发布前后交错时（还开着的旧页面交来清单，或服务器还没全部换完）取到的是另一版的文档，与这一代的脚本配不上，离线打开是空白的。
+ * - 没有模块脚本，而交来清单的页面有：同样是另一版的文档，或者不是应用的页面（例如维护页），不要它。页面自己也没有的，应用的入口就不是
+ *   这种脚本，版本标识一直不变、各次发布都写进同一代，每次都要换上新的文档。
+ * - 缺普通脚本与样式表：只改了它们的发布，版本标识没变，随文档一起取下来。
  */
-async function cacheDocument(cache, signal) {
-  const response = await fetch(shell, { cache: 'no-cache', signal });
+async function cacheDocument(cache, version) {
+  const response = await download(get => get(shell, { cache: 'no-cache' }));
   if (!response.ok) throw new Error(`${shell}: ${response.status}`);
-  const { scripts, styles } = references(await response.clone().text());
-  const stored = await cache.match(shell, byAddress);
+  const { modular, modules, others } = references(await response.clone().text());
   try {
-    if ((await missingFrom(cache, scripts)).length || (stored && !scripts.length))
+    if ((await missingFrom(cache, modules)).length || (!modular && version !== UNVERSIONED))
       throw new Error('The page document belongs to another release');
-    await cacheAssets(cache, await missingFrom(cache, styles), signal);
+    await cacheAssets(cache, await missingFrom(cache, others));
   } catch (error) {
-    if (stored) return;
+    if (await cache.match(shell, byAddress)) return;
     throw error;
   }
-  // 重新包一份再存：地址有跳转时，浏览器不肯用跳转得到的答复打开页面
-  await cache.put(shell, new Response(response.body, response));
+  await cache.put(shell, response);
 }
 /**
- * 预取页面交来的资源与外壳文档，完成后删去其余各代，缓存不随发布无限增长。没存成时不留下刚建的这一代：它排在最后、被当成最新的，
- * 之后按请求缓存的资源会写进它里面，而不是完整的那一代。
+ * 预取页面交来的资源与外壳文档，完成后删去其余各代，缓存不随发布无限增长；没存成时删掉这条消息新建的一代，别的各代不动。
+ * 图标与字体不影响结果，交回补上它们的函数，由调用方在应答之后再做。
  */
 async function cacheShell({ urls, version }) {
   const wanted =
@@ -174,20 +241,24 @@ async function cacheShell({ urls, version }) {
         .filter(asset)
         .map(url => url.href)
     : [];
-  const name = versionOf(version) ?? (await generations())[0];
-  const existed = (await caches.keys()).includes(name);
+  const unique = [...new Set(wanted)];
+  const name = versionOf(version) ?? (await latest());
+  // INITIAL 里可能有别的标签页按请求存下的资源，不算这条消息新建的
+  const existed = name === INITIAL || (await caches.keys()).includes(name);
   const cache = await caches.open(name);
   try {
-    // 早于页面等应答的 30 秒
-    const signal = AbortSignal.timeout(25_000);
-    await cacheAssets(cache, [...new Set(wanted)], signal);
-    await cacheDocument(cache, signal);
+    await cacheAssets(
+      cache,
+      unique.filter(url => !optional(url))
+    );
+    await cacheDocument(cache, version);
   } catch (error) {
     if (!existed) await caches.delete(name);
     throw error;
   }
   const stale = (await caches.keys()).filter(other => generation(other) && other !== name);
   await Promise.all(stale.map(other => caches.delete(other)));
+  return () => cacheOptional(cache, unique.filter(optional));
 }
 /** 上一条消息的处理。一条做完再做下一条：新旧两个版本的页面同时交来时，交错着做会互相删掉对方那一代，两边都答成功、缓存却没了。 */
 let turn = Promise.resolve();
@@ -198,11 +269,21 @@ self.addEventListener('message', event => {
   turn = turn
     .then(() => cacheShell(event.data))
     .then(
-      () => answer(true),
+      addOptional => {
+        answer(true);
+        // 不排在队里：一个没有答复的字体不挡住后面的消息
+        event.waitUntil(addOptional());
+      },
       () => answer(false)
     );
   event.waitUntil(turn);
 });
+/** 把按请求取到的资源存进 {@link latest} 的一代；内容读完才选是哪一代：读的时候新的一代可能刚好存完、旧的删掉了。 */
+async function keep(key, response) {
+  const content = await response.blob();
+  const cache = await caches.open(await latest());
+  await cache.put(key, new Response(content, response));
+}
 /**
  * 网络优先：只有网络失败才回放缓存。资源顺带写进缓存，交给 waitUntil 在后台完成——
  * 打不开缓存或写入失败（如配额超限）不能把已经成功的网络响应变成错误。外壳文档不在这里存。
@@ -220,12 +301,7 @@ async function networkFirst(event, key) {
   }
   if (key !== shell && storable(response)) {
     // 先同步克隆：页面开始读取响应体后再克隆会失败
-    const copy = response.clone();
-    event.waitUntil(
-      generations()
-        .then(([latest]) => caches.open(latest))
-        .then(cache => cache.put(key, copy))
-    );
+    event.waitUntil(keep(key, response.clone()));
   }
   return response;
 }

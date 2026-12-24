@@ -1076,8 +1076,7 @@ export class SyncWorkbench {
       const name = input.name?.trim() ?? '';
       if (!name) throw new CollaborationError('invalid', '名称不能为空');
       await controller.fork(name);
-      this.#attention?.store.remove(item.id);
-      return forkedMessage(name, controller.forkedFrom(item.branchId ?? ''));
+      return this.#forked(controller, item.branchId ?? '', name);
     }
     if (action === 'discard-follow') {
       await controller.discardAndFollow();
@@ -1106,9 +1105,17 @@ export class SyncWorkbench {
     else if (action === 'resend') await this.#replay(request.type, () => controller.resendRequest(operationId));
     else throw new CollaborationError('invalid', '不支持的操作');
     if (request.type !== 'fork' || !request.branchId) return tx('{v0}已完成', { v0: name });
-    // 另存被确认或重试成功：修改已另存走，原分支的分叉条目随之撤下；结果写明新分支名与下一步（AC#2）
-    this.#attention?.store.remove(`diverged:${request.branchId}`);
-    return forkedMessage(String(request.command?.['name'] ?? ''), controller.forkedFrom(request.branchId));
+    return this.#forked(controller, request.branchId, String(request.command?.['name'] ?? ''));
+  }
+
+  /**
+   * 另存成功（直接另存，或结果被确认、重试成功）之后：结果写明新分支名与下一步（AC#2）；修改都已另存走，原分支的分叉条目随之撤下，原分支上
+   * 还有没带走的修改时分叉仍在，条目留着。
+   */
+  #forked(controller: CollaborationController, branchId: string, name: string): string {
+    const original = controller.forkedFrom(branchId);
+    if (original !== 'kept') this.#attention?.store.remove(`diverged:${branchId}`);
+    return forkedMessage(name, original);
   }
 
   /**
@@ -2695,6 +2702,10 @@ function reloadNeeded(error: unknown): boolean {
 /** 另存为新分支成功的说法：新分支名、原分支的去处（{@link CollaborationController.forkedFrom}）与下一步（ADMIN-US-232 AC#2）。 */
 function forkedMessage(name: string, original: ReturnType<CollaborationController['forkedFrom']>): string {
   if (original === 'unsaid') return tx('已另存为新分支「{v0}」。下一步：为新分支创建变更请求', { v0: name });
+  if (original === 'kept')
+    return tx('已另存为新分支「{v0}」；之后在原分支上保存的修改没有带走，仍留在原分支。下一步：为新分支创建变更请求', {
+      v0: name
+    });
   if (original === 'later')
     return tx(
       '已另存为新分支「{v0}」，原变更请求仍对应原分支；应用更新之后在原分支点「拉取」跟上云端。下一步：为新分支创建变更请求',
