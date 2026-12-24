@@ -313,8 +313,8 @@ const encodedRange = (first: number, end: number): string => {
  * 重试一次，把续传要的那一段换成 `wrong` 指的同样长的字节，等这一次以失败收尾。
  *
  * @remarks
- * 传输列表隔 200 毫秒才刷新，点了重试之后还会短暂显示上一次的报错。所以先扣住应答，
- * 等卡片换成这一次的「下载中」再放行，之后读到的报错才属于这一次。
+ * 上一次的报错文字和这一次一样。所以先扣住应答，等卡片换成这一次的「下载中」再放行，
+ * 之后读到的报错才属于这一次。
  */
 const retryWithWrongPart = async (
   fetcher: Device,

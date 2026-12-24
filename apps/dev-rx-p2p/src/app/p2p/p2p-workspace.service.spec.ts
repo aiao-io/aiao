@@ -851,6 +851,40 @@ describe('P2PWorkspace unfinished downloads after a reload', () => {
     await active;
   });
 
+  it('replaces the previous failure on the list the moment a retry starts', async () => {
+    await leaveHalf();
+    await open();
+    network.connect.mockRejectedValueOnce(new Error('连接超时'));
+    await settle(record.contentHash);
+    expect(workspace.transfers()).toMatchObject([{ state: 'failed', error: '连接超时' }]);
+
+    const active = workspace.download(record.contentHash);
+    const listed = workspace.transfers();
+    await active;
+    expect(listed).toMatchObject([{ state: 'running', error: null, bytes: 4 }]);
+  });
+
+  it('AC#6 cancelling before the part is opened stops at once instead of waiting for the connections', async () => {
+    await leaveHalf();
+    await open();
+    const { locks } = navigator as unknown as { locks: MemoryLocks };
+    const request = locks.request.bind(locks);
+    let openPart: () => void = () => undefined;
+    vi.spyOn(locks, 'request').mockImplementationOnce(async (name, options, task) => {
+      await new Promise<void>(resolve => (openPart = resolve));
+      return request(name, options, task);
+    });
+    network.connect.mockReturnValue(new Promise(() => undefined));
+    void workspace.download(record.contentHash);
+    await vi.advanceTimersByTimeAsync(250);
+    workspace.cancel(workspace.transfers()[0]!.id);
+    openPart();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(workspace.transfers()).toMatchObject([{ state: 'cancelled' }]);
+    expect(network.connect).not.toHaveBeenCalled();
+    expect(opfs.files()).toEqual([]);
+  });
+
   it('shows one row per file: a live download or its failure stands in for the kept part', async () => {
     await leaveHalf();
     await open();

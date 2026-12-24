@@ -561,7 +561,8 @@ export class P2PWorkspace {
     progress.resumed(kept?.completed ?? []);
     const controller = new AbortController();
     this.#transfers.set(id, { progress, controller });
-    this.#emitTransfersSoon();
+    // 立刻换掉上一次的记录：重试之后不再显示旧的报错
+    this.#emitTransfers();
     return { file, peers, progress, controller };
   }
 
@@ -632,6 +633,8 @@ export class P2PWorkspace {
    */
   async #connectSources({ file, peers, progress, controller }: DownloadRun): Promise<P2PChunkSource[]> {
     const { signal } = controller;
+    // 打开部分文件期间就取消了：之后再挂监听不会触发
+    signal.throwIfAborted();
     let abortWait: (() => void) | undefined;
     try {
       const connected = await Promise.race([

@@ -48,18 +48,11 @@ const readKept = async (kept: KeptChunks, index: number): Promise<Uint8Array | n
   }
 };
 
-/** 从 `first` 起连续缺到哪一块为止。 */
-const missingRun = (chunkCount: number, kept: KeptChunks, first: number): ChunkRun => {
-  let end = first + 1;
-  while (end < chunkCount && !kept.has(end)) end += 1;
-  return { first, end };
-};
-
 /**
  * 拼出整份文件的明文流。
  *
  * @param chunkCount - 文件的块数
- * @param kept - 本机已有的块；缺的连续几块合成一段，只请求一次
+ * @param kept - 本机已有的块；连续几块没有或复核不过时合成一段，只请求一次（每次请求都占下载额度）
  * @param open - 取服务器副本里连续的一段块（明文）；读到那一段时才调用
  */
 export const resumedContent = (
@@ -68,15 +61,25 @@ export const resumedContent = (
   open: (run: ChunkRun) => Promise<ReadableStream<Uint8Array>>
 ): ReadableStream<Uint8Array> => {
   let position = 0;
+  /** 已复核、排在服务器那一段后面的本机块。 */
+  let ahead: Uint8Array | null = null;
   let remote: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let stopped = false;
 
   const openRemote = async (run: ChunkRun): Promise<void> => {
-    position = run.end;
     const stream = await open(run);
     // 等响应的时候已经取消：没有人会读它，直接放掉
     if (stopped) await stream.cancel();
     else remote = stream.getReader();
+  };
+  /** 往后找下一块复核通过的本机块；一直没有就到文件末尾。 */
+  const takeKept = async (): Promise<Uint8Array | null> => {
+    while (position < chunkCount) {
+      const bytes = await readKept(kept, position);
+      position += 1;
+      if (bytes) return bytes;
+    }
+    return null;
   };
   const readRemote = async (reader: ReadableStreamDefaultReader<Uint8Array>): Promise<Uint8Array | null> => {
     const { done, value } = await reader.read();
@@ -88,13 +91,16 @@ export const resumedContent = (
     while (!stopped) {
       const bytes = remote && (await readRemote(remote));
       if (bytes) return bytes;
-      if (position >= chunkCount) return null;
-      const local = await readKept(kept, position);
-      if (!local) await openRemote(missingRun(chunkCount, kept, position));
-      else {
-        position += 1;
+      if (ahead) {
+        const local = ahead;
+        ahead = null;
         return local;
       }
+      if (position >= chunkCount) return null;
+      const first = position;
+      ahead = await takeKept();
+      const end = ahead ? position - 1 : position;
+      if (end > first) await openRemote({ first, end });
     }
     return null;
   };

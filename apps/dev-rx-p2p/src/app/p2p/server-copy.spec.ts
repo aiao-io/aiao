@@ -58,6 +58,21 @@ describe('resumedContent 拼出整份文件', () => {
     expect(open.mock.calls).toEqual([[{ first: 1, end: 4 }]]);
   });
 
+  it('相邻两块都复核不过：合成一段只请求一次，后面复核通过的块仍用本机的', async () => {
+    const open = server();
+    const present = new Set([0, 1, 2, 3, 4]);
+    const local: KeptChunks = {
+      has: index => present.has(index),
+      read: async index => {
+        if (index !== 1 && index !== 2) return CHUNKS[index] as Uint8Array;
+        present.delete(index);
+        throw new Error(`chunk ${index} on this device does not match the manifest`);
+      }
+    };
+    expect(await collect(resumedContent(5, local, open))).toEqual(WHOLE);
+    expect(open.mock.calls).toEqual([[{ first: 1, end: 3 }]]);
+  });
+
   it('读本机的块时磁盘出错：流报错，不拿服务器的字节掩盖', async () => {
     const open = server();
     const failing: KeptChunks = { has: () => true, read: () => Promise.reject(new Error('磁盘读取失败')) };
