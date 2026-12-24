@@ -97,7 +97,7 @@ import {
   type SyncReasonCommand,
   type SyncReasonState
 } from './sync-reasons.js';
-import { pendingPrefix, TaskLedger } from './task-ledger.js';
+import { isCopySchemaKey, pendingPrefix, TaskLedger } from './task-ledger.js';
 import { openTeamDatabase, type TeamDatabase, type TeamDatabaseFactory, type TreeStatus } from './team-database.js';
 import type { TaskView, TeamOpener } from './team-tasks.js';
 import { testLimit } from './test-points.js';
@@ -708,12 +708,18 @@ export class SyncWorkbench {
 
   /**
    * 应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）：方向（工作台布局的常驻说明条 `workbench-schema-notice` 读它），以及另一个
-   * 标签页载入的更高编号（旧标签页的刷新提示 `schema-reload-prompt` 读它，没听到过时为 null）。
+   * 标签页载入的更高编号（旧标签页的刷新提示 `schema-reload-prompt` 读它，没听到过时为 null）；`superseded` 是更新的应用已可写地打开过
+   * 这份副本，本页只能浏览和推送（ADMIN-US-292 AC#8）。
    */
-  get schema(): { readonly direction: SchemaDirection; readonly newer: number | null } {
+  get schema(): {
+    readonly direction: SchemaDirection;
+    readonly newer: number | null;
+    readonly superseded: boolean;
+  } {
     return {
       direction: this.#controller ? this.#controller.schemaDirection() : 'ok',
-      newer: this.#appSchema?.tabs?.newer ?? null
+      newer: this.#appSchema?.tabs?.newer ?? null,
+      superseded: this.#controller?.copySuperseded() ?? false
     };
   }
 
@@ -775,13 +781,16 @@ export class SyncWorkbench {
     const factory = this.#factory;
     if (!factory) throw new Error('syncWorkbench: register the team database factory before mounting');
     const session = this.#deps.session;
-    // 应用的数据模式比工作台新时以只读打开工作台副本（ADMIN-US-246 AC#6）：写入口停用，导入与切分支照常
-    const controller = this.#deps.createController((scope, options) =>
-      openTeamDatabase(factory, scope, session.databaseIdentityFor(scope.userId), session, {
-        ...options,
-        readOnly: this.#controller?.schemaDirectionFor(scope) === 'app-newer'
-      })
-    );
+    // 应用的数据模式比工作台新时以只读打开工作台副本（ADMIN-US-246 AC#6）：写入口停用，导入与切分支照常；更新的应用打开过这份副本时
+    // 也只读，切分支同样停用（ADMIN-US-292 AC#8）。先记下本应用的编号再打开：补列在打开途中，旧标签页要在那之前就停手
+    const controller = this.#deps.createController(async (scope, options) => {
+      controller.claimCopy(scope);
+      const readOnly = controller.copyReadOnly(scope);
+      const identity = session.databaseIdentityFor(scope.userId);
+      return openTeamDatabase(factory, scope, identity, session, { ...options, readOnly }, () =>
+        controller.copySuperseded(scope)
+      );
+    });
     this.#controller = controller;
     controller.appSchemaVersion = this.#appSchema?.version ?? null;
     this.#detach = this.#attach(controller);
@@ -1719,12 +1728,14 @@ export class SyncWorkbench {
   /**
    * 工作台副本的只读与数据模式比对不符时重开一次（ADMIN-US-246 AC#6）：应用较新时副本应是只读的，其余可写。部署方登记完成、团队页带来
    * 新编号之后不刷新即以可写方式重开，写入口随之恢复；离线进入之后才读到更高的工作台编号时反过来重开为只读。重开进行中不重复发起。
+   * 副本换了更新的应用时同样重开为只读（ADMIN-US-292 AC#8）；表单里还有未保存的输入时先等它保存或取消，重开会丢掉它——旧应用的新增与
+   * 按字段修改不碰新字段，存下来没有问题。
    */
   #followSchema(controller: CollaborationController): void {
     const database = controller.teamDatabase();
     if (!database || !controller.workspace || this.#reopening) return;
-    const readOnly = controller.schemaDirection() === 'app-newer';
-    if ((database.rx.readOnly === true) === readOnly) return;
+    if ((database.rx.readOnly === true) === controller.copyReadOnly()) return;
+    if (controller.copySuperseded() && controller.unsavedInput) return;
     this.#reopening = true;
     void controller
       .reopenSpace()
@@ -1771,7 +1782,9 @@ export class SyncWorkbench {
     // 其他标签页关闭了这个工作台的联网提示（ADMIN-US-252）：一并收起，并同本页关闭一样算作这次转换已经出过（AC#9）
     const storage = (event: Event) => {
       const key = (event as StorageEvent).key;
-      if (key !== null && !key.startsWith(reconnectPrefix)) return;
+      // 另一个标签页里更新的应用打开了同一份副本（ADMIN-US-292 AC#8）
+      if (key === null || isCopySchemaKey(key)) this.#followSchema(controller);
+      if (key !== null && !key.startsWith(reconnectPrefix) && !isCopySchemaKey(key)) return;
       if (key !== null && key === reconnectStorageKey(controller) && this.#deps.storage.getItem(key) === 'dismissed') {
         this.#reconnectKey = null;
         this.#reconnectRaised = true;

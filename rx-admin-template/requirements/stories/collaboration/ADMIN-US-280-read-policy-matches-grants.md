@@ -119,6 +119,7 @@ capabilities: []
   - 没有改用平台的 `rx_caller_scopes('read')`：宿主重放平台 SQL 会把授权函数换回默认，投影会因此读空，直到再装一次。
   - `can_read()`、`can_manage()` 留给只判一个工作区的读取函数，那里每次调用判一次（审核收件箱另在联接里核对一次，共两次）。两种写法的条件必须相同，由 AC#3 的用例比对。
   - 函数名保留 `can_read(`、`can_manage(` 的字样，上一版的核对函数也认得：升级停在任何一个文件之后，或者换回上一版重跑，核对都通过。
+- 宿主模式下 `unverified_read_paths()` 只核对协作包自己的对象（[ADMIN-US-291](ADMIN-US-291-collaboration-in-other-repositories.md) AC#28），名单是 `admin_private.own_read_paths()` 与 `own_projections()`：宿主自己直接读 `rx_team` 的函数原先会让安装停在这一步。独占一个库时照旧核对全部。
 - 审计投影为什么要包一层查询（AC#13）：直接由 `UNION ALL` 组成的视图，PostgreSQL 会把调用方的筛选放进两支、排在读取判定之前，`security_barrier` 不起作用。判定写在外面那一层就没有这个问题。
 - 夹具：[`caller-grants.integration.spec.ts`](../../../packages/collaboration/src/server/caller-grants.integration.spec.ts) 已有八类人，它自己给裸镜像的用户表补了邮箱验证列并登记了每个人，AC#3 在它上面扩展。其余直接调用 `applyMigrations()` 的集成用例（协作包服务端另外 10 个文件、客户端 2 个文件与契约栈夹具）的成员在临时库里没有用户行；读取判定查邮箱验证之后，这些成员会全部读不到数据。补用户行与验证列的步骤收进共用的夹具，各用例不各写一遍。
 - 三端用例的账号都由全栈基座的夹具服务在登录之后把邮箱改成未验证得到：真实的验证码登录会把邮箱重新标为已验证，造不出「未验证而刚登录进来」的账号。AC#9 验的是会话尚未重新确认的这一段，AC#6 验的是重新确认之后回到登录页、重新登录即恢复，两条不能互相替代。

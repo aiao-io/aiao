@@ -56,7 +56,7 @@ import { PullRequestView } from './pr-view.js';
 import { protectionView } from './protection-view.js';
 import { openPushDialog } from './push-dialog.js';
 import { mirrorMoveConfirm, mirrorMoveName, openReloadDialog } from './repair-dialog.js';
-import { appSchemaVersion, reloadPage, schemaNotice, schemaReloadPrompt } from './schema-gate.js';
+import { appSchemaVersion, reloadPage, schemaNotice, schemaReloadPrompt, supersededNotice } from './schema-gate.js';
 import { authSession, type AuthSession } from './session.js';
 import { unpushedBranches } from './sign-out-confirm.js';
 import { encodeSpaceId, sameSpace, spaceRouteGate, workbenchPath, type SpaceSection } from './space-directory.js';
@@ -299,7 +299,9 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
    */
   const unsaved = new UnsavedInput(window, dirty => {
     controller.unsavedInput = dirty;
-    render();
+    // 旧应用的副本等输入保存或取消之后才转为只读（ADMIN-US-292 AC#8）：内核按控制器的变化重开
+    if (!dirty && workbench.schema.superseded) controller.changed();
+    else render();
   });
   const unregisterUnsaved = registerSpaceUnsavedSink(unsaved.open());
   /** 打开着的分支与所在空间的标识：比较一次操作前后有没有换分支、换空间。 */
@@ -1134,9 +1136,9 @@ export function mountCollaboration(host: HTMLElement, options: CollaborationOpti
     const list: HTMLElement[] = [];
     // 数据模式比对（ADMIN-US-246 AC#6、AC#7）：工作台布局里的常驻说明条与旧标签页的刷新提示
     const schema = workbench.schema;
-    const notice = schemaNotice(schema.direction);
+    const notice = schema.superseded ? supersededNotice(reloadPage) : schemaNotice(schema.direction);
     if (notice) list.push(notice);
-    if (schema.newer !== null) list.push(schemaReloadPrompt(reloadPage));
+    if (schema.newer !== null && !schema.superseded) list.push(schemaReloadPrompt(reloadPage));
     if (controller.followed !== null) list.push(followedNotice(controller.followed));
     if (controller.messageDisplay === 'toast') {
       const { message, messageTone } = controller;

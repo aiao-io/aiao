@@ -26,6 +26,11 @@
 --   两个事件触发器先问宿主应用是否放行操作者（admin_private.admitted_by_host()，202611160001），不放行时 forbidden：六个命令每个都改邀请
 --   或成员的代次，都会走到其中一个。
 --   部署方把已有账号直接加为成员（admin_private.add_member()）同样在这里记审计与广播，执行者是部署身份。
+--   宿主自己的团队（ADMIN-US-291）：装进已有业务的库时，rx_team 里可能有宿主自己的团队，它们没有工作区。宿主模式下，一与二的五个触发器都放过
+--   没有工作区的团队（admin_private.host_owned_team()），平台的命令怎么做就怎么做：不改写权限、不加规则、不问准入、不写审计。有工作区的团队
+--   两种安装方式都一条规则不少；一个库只装 Admin 时，没有工作区照旧报错。客户端走不到放行的那一边：工作区行只由初始化写、只由部署方删，安装
+--   方式记在模式的注释里，客户端都改不了；初始化先锁团队行再写工作区行，正在进行的成员命令不会一半按这边、一半按那边。删掉最后一个工作区时
+--   team_cleanup() 连团队一起删，不会留下从有规则变成没有规则的团队。
 -- 三、阶段 M 的引擎经 lock_members() 共享锁团队的全部成员行；ADMIN-US-290 阶段 C 起 Admin 专属命令按平台的锁顺序只锁用到的成员行
 --   （团队行 FOR NO KEY UPDATE → 平台的 rx_team.pull_members()，构建计划 C10、§6），lock_members() 随之删掉。降级与批准照旧不能交错：
 --   两边都先锁团队行，平台在团队行之下以 FOR SHARE 读审核人的成员行。
@@ -172,6 +177,15 @@ END
 $$;
 REVOKE ALL ON FUNCTION admin_private.team_workspaces(text) FROM PUBLIC, anon, authenticated;
 
+-- 宿主自己的团队：宿主模式装的库里，没有工作区的团队（见文件开头第二节）。下面五个触发器函数开头先问它，是就放过
+CREATE OR REPLACE FUNCTION admin_private.host_owned_team(p_team_id text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT admin_private.installed_in_host_mode()
+    AND NOT EXISTS (SELECT 1 FROM admin_private.workspaces w WHERE w.team_id = p_team_id)
+$$;
+REVOKE ALL ON FUNCTION admin_private.host_owned_team(text) FROM PUBLIC, anon, authenticated;
+
 -- 一、邀请的权限按词表顺序去重
 CREATE OR REPLACE FUNCTION admin_private.invitation_order()
 RETURNS trigger
@@ -179,6 +193,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_vocabulary constant text[] := ARRAY['read', 'edit', 'comment', 'review', 'merge', 'manage'];
 BEGIN
+  IF admin_private.host_owned_team(NEW.team_id) THEN
+    RETURN NEW;
+  END IF;
   IF NOT (NEW.permissions <@ v_vocabulary) THEN
     RAISE EXCEPTION 'invalid' USING ERRCODE = '22023', DETAIL = 'unknown permission';
   END IF;
@@ -194,6 +211,9 @@ CREATE OR REPLACE FUNCTION admin_private.invitation_decline_usable()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  IF admin_private.host_owned_team(NEW.team_id) THEN
+    RETURN NEW;
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM rx_team.members m
       WHERE m.team_id = NEW.team_id AND m.user_id = NEW.inviter_id
         AND m.can_read AND 'manage' = ANY (m.permissions) AND NEW.permissions <@ m.permissions) THEN
@@ -209,6 +229,9 @@ CREATE OR REPLACE FUNCTION admin_private.member_leave_verified()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  IF admin_private.host_owned_team(NEW.team_id) THEN
+    RETURN NEW;
+  END IF;
   IF NEW.user_id = auth.uid()::text
     AND NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email_confirmed_at IS NOT NULL) THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501', DETAIL = 'only a member with a verified email can leave';
@@ -242,7 +265,7 @@ DECLARE
   v_actor_email text;
   v_app text;
 BEGIN
-  IF v_actor IS NULL THEN
+  IF v_actor IS NULL OR admin_private.host_owned_team(NEW.team_id) THEN
     RETURN NULL;
   END IF;
   PERFORM admin_private.require_admitted();
@@ -304,8 +327,9 @@ DECLARE
   v_leftover jsonb;
   v_snapshot jsonb;
 BEGIN
-  -- 迁移所有者的改动不记；接受邀请让停用的成员重新启用由邀请的触发器记（准入也由它核对）
-  IF v_actor IS NULL OR (v_actor = NEW.user_id AND NOT OLD.active AND NEW.active) THEN
+  -- 迁移所有者的改动不记；接受邀请让停用的成员重新启用由邀请的触发器记（准入也由它核对）；宿主自己的团队不归这里管
+  IF v_actor IS NULL OR (v_actor = NEW.user_id AND NOT OLD.active AND NEW.active)
+    OR admin_private.host_owned_team(NEW.team_id) THEN
     RETURN NULL;
   END IF;
   PERFORM admin_private.require_admitted();

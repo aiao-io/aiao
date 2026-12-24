@@ -93,6 +93,8 @@ export { mountWorkbenchUnreachable, type WorkbenchUnreachableOptions } from './c
 // 注册实体进提交通道的启动期校验（ADMIN-US-246）：三端经 validateWorkbenchDeclarations() 调用，错误类型供测试与错误页识别
 export { WorkbenchEntityError, type ChannelEntityProblem, type ChannelEntityReason } from './channel-entities.js';
 export { invitationsEnabled, setInvitationsEnabled } from './invitations-switch.js';
+// 宿主自己的 `loadConfig` 用它报告服务暂不可用（见 AuthSessionOptions.loadConfig）
+export { CollaborationError } from './model.js';
 export { roleLabel, rolePresets, type Role, type RoleId } from './roles.js';
 export {
   noSpaceAccess,

@@ -34,6 +34,7 @@ import {
   teamSqlDirectory,
   type InstallConnection
 } from './install.js';
+import { readMigrations } from './migrate.js';
 import { topLevelStatements } from './sql-statements.js';
 import { installOn, rerunProductMigrationsOn } from './test-database.testing.js';
 
@@ -194,15 +195,33 @@ describe('部署脚本的迁移清单与安装清单装的团队 SQL 一致（AD
 });
 
 describe('宿主模式的标记（ADMIN-US-291）', () => {
-  it('授权函数的迁移按同一句注释认安装方式：两处写法不同时，宿主的库会悄悄按独占一个库的规则走', async () => {
-    const grants = await readFile(
-      new URL('../../../../supabase/migrations/202611290001_team_grants.sql', import.meta.url),
-      'utf8'
+  it('迁移按同一句注释认安装方式：写法不同时，宿主的库会悄悄按独占一个库的规则走', async () => {
+    const compared = (await readMigrations()).flatMap(({ name, sql }) =>
+      [
+        ...sql.matchAll(
+          /obj_description\([^;]*?'pg_namespace'\)\s+(?:=|IS NOT DISTINCT FROM|IS DISTINCT FROM) '([^']*)'/g
+        )
+      ].map(([, marker]) => [name, marker])
     );
-    const compared = [
-      ...grants.matchAll(/obj_description\([^;]*?'pg_namespace'\)\s+(?:=|IS DISTINCT FROM) '([^']*)'/g)
-    ];
-    expect(compared.map(([, marker]) => marker)).toEqual([hostInstallMarker, hostInstallMarker]);
+    // 判断写在 installed_in_host_mode() 里，授权函数照旧自己读一遍
+    expect(compared).toEqual([
+      ['202611160001_collaboration.sql', hostInstallMarker],
+      ['202611290001_team_grants.sql', hostInstallMarker],
+      ['202611290001_team_grants.sql', hostInstallMarker]
+    ]);
+  });
+
+  it('平台 SQL 还没装时的提示写明：01 会放开业务表的授权，先记下、装完恢复，照包里的 README 做', async () => {
+    const { connection } = fakeConnection(inventoryRow({ tables: [], functions: [], bucket_policy: false, team: [] }));
+    const refused = await installAdmin(connection, { mode: 'host' }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(InstallRefused);
+    for (const advice of [
+      '01 grants every table and sequence in public to anon and authenticated',
+      'record the grants of your own tables and sequences before 01, restore them after the four scripts',
+      'README',
+      'website/docs/adapters/supabase.md'
+    ])
+      expect((refused as Error).message).toContain(advice);
   });
 });
 

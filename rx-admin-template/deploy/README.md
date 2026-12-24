@@ -218,7 +218,7 @@ pnpm nx run rx-admin-template:migration-check
 
 - **误授权的来源**：平台的系统表脚本 `docker/sql/01-rx-system-tables.sql` 末尾对 `public` 里已有的表与视图整库 `GRANT ALL`。安装步骤只在空库的首次安装里执行它，并与生产权限脚本同一个事务；**不要对已有的 Admin 库执行它**。排障时的手工 `GRANT` 同理。
 - **误授权之后的恢复办法**：先在一个事务里重跑平台的生产权限脚本，再重跑全部产品迁移（`pnpm nx run admin-collaboration:install`），见上文「误跑系统表脚本之后的恢复顺序」。各迁移对投影与产品表的 `REVOKE` 把放开的表权限收回，拒写触发器期间一直在，收回之前也写不进去；平台日志表、分支表与远端身份表的放宽由生产权限脚本收回。
-- **新增投影**：新建或先删后建一个 `admin_*` 视图的迁移，要在同一个迁移末尾调用 `SELECT admin_private.guard_projection('public.<视图>')`。`CREATE OR REPLACE VIEW` 不丢触发器；先删后建会丢。迁移核对读 `admin_private.unguarded_projections()`，有漏挂的视图就失败并列出视图名。
+- **新增投影**：新建或先删后建一个 `admin_*` 视图的迁移，要在同一个迁移末尾调用 `SELECT admin_private.guard_projection('public.<视图>')`，并把视图名登记进 `admin_private.own_projections()`（迁移 `202612120279_read_only_projections.sql`，漏了单测会失败）。`CREATE OR REPLACE VIEW` 不丢触发器；先删后建会丢。迁移核对读 `admin_private.unguarded_projections()`，有漏挂的视图就失败并列出视图名。
 - **验收**：`pnpm nx run rx-admin-template-fullstack-e2e:e2e:guard` 新起一个按安装清单装好的一次性 Supabase 栈（与三端全栈用例同一个入口脚本，跑完整栈 `down -v`，不碰本地预演栈），由角色夹具建工作台与五个角色账号，管理员与只读成员以真实验证码会话登录；以迁移所有者模拟误授权（只发上面那几条 `GRANT`，不执行平台脚本本身），经网关的 PostgREST 以只读成员与访客对每个 `admin_*` 投影与三张产品表各发插入、更新、删除，断言全部被拒或命中 0 行、只读成员改不了自己与管理员的成员行、授权函数仍只给 read、`admin_private`、`rx_team` 与产品表的内容摘要不变；最后按上面的恢复办法先重跑生产权限脚本、再重跑全部产品迁移，核对 `anon`、`authenticated` 对投影与产品表已没有写权限，跑完的安装集核对把关平台表。它对整个栈做误授权，所以只在自己的入口里跑，不与浏览器用例同栈并行。数据库层的同一套矩阵（另含平台的 `rx_team_refs`）在协作包的 `read-only-projections.integration.spec.ts`（`admin-collaboration:test-integration`）。
 
 ### 商品与公开投影（ADMIN-US-282）

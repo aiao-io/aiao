@@ -7,6 +7,7 @@ import {
   schemaNotice,
   schemaReloadPrompt,
   SchemaTabs,
+  supersededNotice,
   type SchemaTabChannel
 } from './schema-gate.js';
 import { testPointsKey } from './test-points.js';
@@ -61,6 +62,18 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）'
     expect(older.textContent).toContain('刷新页面后可以拉取');
   });
 
+  it('副本已由新版应用打开过：说明条写明只能浏览和推送、修改保留，带「刷新页面」按钮（ADMIN-US-292 AC#8）', () => {
+    const reload = vi.fn();
+    const notice = supersededNotice(reload);
+    expect(notice.dataset['testid']).toBe('workbench-schema-notice');
+    expect(notice.dataset['direction']).toBe('app-older');
+    expect(notice.dataset['superseded']).toBe('true');
+    expect(notice.textContent).toContain('只能浏览和推送');
+    expect(notice.textContent).toContain('未推送的修改会保留');
+    notice.querySelector<HTMLButtonElement>('[data-testid="schema-reload"]')!.click();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it('两条说明与刷新提示都进了词条表：英文界面显示译文', () => {
     useTranslation((key, values) => {
       const text = collaborationEnglish[key.replace(/^collaboration\./, '')];
@@ -71,6 +84,7 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）'
     expect(schemaNotice('app-older')!.textContent).toMatch(/reload/i);
     const prompt = schemaReloadPrompt(() => undefined);
     expect(prompt.textContent).toMatch(/reload/i);
+    expect(supersededNotice(() => undefined).textContent).toMatch(/browse and push/i);
   });
 
   it('旧标签页的刷新提示：testid 为 schema-reload-prompt，「刷新页面」调用给定的动作', () => {

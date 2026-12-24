@@ -184,6 +184,8 @@ const h = vi.hoisted(() => {
     direction: 'ok' | 'app-newer' | 'app-older' = 'ok';
     /** 内核交进来的应用内置编号 */
     appSchemaVersion: number | null = null;
+    /** 副本已由更新的应用打开过（ADMIN-US-292 AC#8）：缺省没有 */
+    superseded = false;
     reopenSpace = vi.fn(async () => undefined);
     /** 部署级的配额设置（ADMIN-US-248）：缺省还没读到 */
     quotaSettings = vi.fn(() => null);
@@ -193,6 +195,12 @@ const h = vi.hoisted(() => {
     }
     schemaDirection() {
       return this.direction;
+    }
+    copySuperseded() {
+      return this.superseded;
+    }
+    copyReadOnly() {
+      return this.superseded || this.direction === 'app-newer';
     }
     changed() {
       this.dispatchEvent(new Event('change'));
@@ -2287,6 +2295,22 @@ describe('应用与工作台的数据模式比对（ADMIN-US-246 AC#6、AC#7）'
     other.postMessage({ type: 'schema-version', version: 3 });
     await vi.waitFor(() => expect(host.querySelector('[data-testid="schema-reload-prompt"]')).not.toBeNull());
     other.close();
+  });
+
+  it('副本已由新版应用打开过：只留一条说明，写明只能浏览和推送，带「刷新页面」；另一条刷新提示不再重复（ADMIN-US-292 AC#8）', async () => {
+    const { host, controller } = await entered('app-older');
+    const other = new BroadcastChannel(schemaTabChannelName);
+    other.postMessage({ type: 'schema-version', version: 3 });
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="schema-reload-prompt"]')).not.toBeNull());
+    other.close();
+    controller.superseded = true;
+    controller.changed();
+    await settle();
+    const notices = host.querySelectorAll<HTMLElement>('[data-testid="workbench-schema-notice"]');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].textContent).toContain('只能浏览和推送');
+    expect(notices[0].querySelector('[data-testid="schema-reload"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="schema-reload-prompt"]')).toBeNull();
   });
 });
 

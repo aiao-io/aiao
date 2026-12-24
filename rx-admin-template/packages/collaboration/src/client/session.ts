@@ -1,4 +1,4 @@
-import type { AiaoRxIdentity } from '@aiao/rx';
+import { isNetworkError, type AiaoRxIdentity } from '@aiao/rx';
 import {
   SupabaseSession,
   SupabaseSessionError,
@@ -75,9 +75,33 @@ function verifyFailure(error: unknown): CollaborationError {
   return new CollaborationError('unavailable', '登录失败，请稍后重试', { sessionCode: error.code });
 }
 
+/**
+ * 读公开配置时的错误是不是「连不上」：命令入口的客户端报 `unavailable`，或宿主自己的 `loadConfig` 里 `fetch` 断网、超时。
+ *
+ * @remarks
+ * `fetch` 断网抛的是 `TypeError`，读到 undefined 的属性也是。哪些算断网用平台的 `isNetworkError()`：它只认各浏览器断网时的消息，
+ * 认不出的照常上抛。平台不把 `AbortError` 算在内，因为那可能是调用方主动取消；这里没有别的取消方，中止只会来自 `loadConfig` 自己
+ * 设的时限，而且 Safari 对 `AbortSignal.timeout()` 抛的就是 `AbortError`。
+ */
+function configUnreachable(error: unknown): boolean {
+  if (error instanceof CollaborationError) return error.code === 'unavailable';
+  return isNetworkError(error) || (error instanceof DOMException && error.name === 'AbortError');
+}
+
 /** {@link AuthSession} 的选项，都可以不给。 */
 export interface AuthSessionOptions {
-  /** 读取公开配置；默认经协作命令入口的 `${base}/config` 读取。 */
+  /**
+   * 读取公开配置；默认经协作命令入口的 `${base}/config` 读取。只在浏览器在线时调用。
+   *
+   * @remarks
+   * 连不上时会话改用此设备上次读到的公开配置，应用因此能离线进入。抛出这些错误算连不上：
+   *
+   * - `fetch` 在断网、超时、中止时自己抛出的错误：原样上抛，包成别的错误就认不出来；
+   * - {@link CollaborationError} 且 `code` 是 `unavailable`：服务有答复但暂时不可用（503、504、维护页），由实现判断并抛出。
+   *
+   * 其余错误（未配置、无权、答复不是 JSON、代码写错）有缓存也原样抛出，{@link AuthSession.initialize} 随之失败。
+   * 没有缓存时一律原样抛出。要自己设时限：连着网络却到不了服务时，请求可能一直没有结果（默认的读取每次请求限 10 秒）。
+   */
   readonly loadConfig?: () => Promise<AuthConfig>;
   /**
    * 建 Supabase 客户端；默认由会话层建。登录由宿主的 SDK 统一管理（例如平台统一登录）时传入它建的客户端，页面里因此始终只有一个。
@@ -369,21 +393,28 @@ export class AuthSession extends EventTarget {
   }
 
   /**
-   * 在线时经命令入口读公开配置并缓存；离线时只能用缓存的那份，首次使用必须联网。
-   * 浏览器自认在线、命令入口却连不上（`unavailable`：断网、超时、服务暂不可用）时与离线一样用缓存的那份，
+   * 在线时读公开配置并缓存；离线时只能用缓存的那份，首次使用必须联网。
+   * 浏览器自认在线却连不上（{@link configUnreachable}：断网、超时、服务暂不可用）时与离线一样用缓存的那份，
    * 身份随后由会话层按「连不上 Auth 按离线处理」判定；服务明确答复的失败照常抛出。
    */
   private async resolveConfig(): Promise<AuthConfig> {
     if (!navigator.onLine) return this.cachedConfig();
-    const loaded = await this.loadConfig().catch((error: unknown) => {
-      if (error instanceof CollaborationError && error.code === 'unavailable' && this.readConfig()) return null;
-      throw error;
-    });
+    const loaded = await this.loadOnline();
     if (!loaded) return this.cachedConfig();
     const config = authConfigOf(loaded);
     demand(config, 'configuration', '协作服务尚未配置或响应格式不正确');
     localStorage.setItem(this.configKey(), JSON.stringify(config));
     return config;
+  }
+
+  /** 读公开配置；连不上且此设备有缓存的那份时为 null，没有缓存时原样抛出。`loadConfig` 不是 async、同步抛出时也一样。 */
+  private async loadOnline(): Promise<AuthConfig | null> {
+    try {
+      return await this.loadConfig();
+    } catch (error) {
+      if (configUnreachable(error) && this.readConfig()) return null;
+      throw error;
+    }
   }
 
   private cachedConfig(): AuthConfig {

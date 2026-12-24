@@ -46,7 +46,7 @@ capabilities: []
 | 5   | 服务不持有签名密钥                                               | 用宿主的令牌校验起服务                                                               | 不读签名密钥的变量；令牌无效、账号不可用、暂时无法判定分别是 401、403、503，其他错误是 500                                  | ✅   |
 | 6   | 库里已有业务的表、同步登记与改过的平台函数                       | 以宿主模式安装、重复安装、核对                                                       | 宿主的数据、权限与函数不变，示例业务一样都不装，只核对协作包自己的对象，被动过的照样报出                                    | ✅   |
 | 7   | 平台 SQL 没装齐，或库是用另一种方式装的                          | 安装                                                                                 | 停止并写明怎么办，库里没有任何变化                                                                                          | ✅   |
-| 8   | 宿主换掉准入函数，某个成员不被放行                               | 读工作台、改成员、发邀请                                                             | 读不到工作台，成员与邀请命令以 forbidden 拒绝，个人分区不受影响；重装保留宿主的版本                                         | ✅   |
+| 8   | 宿主换掉准入函数，某个成员或受邀人不被放行                       | 读工作台、改成员、发邀请、预览发给他的邀请                                           | 读不到工作台，成员与邀请命令以 forbidden 拒绝，邀请预览为空，个人分区不受影响；重装保留宿主的版本                           | ✅   |
 | 9   | 宿主的触发器在合并事务里拒绝                                     | 合并                                                                                 | 整笔回滚，宿主写的说明与原因到界面                                                                                          | ✅   |
 | 10  | 部署不用邀请                                                     | 打开侧栏、缺审核者的页面、还不是成员的页面                                           | 没有邀请的入口与文案，直接打开邀请页的地址回到第一段                                                                        | ✅   |
 | 11  | 认证服务里已有账号                                               | 以部署身份加为成员                                                                   | 写审计，重复执行什么都不做，已是别的角色、没有账号或邮箱未确认时拒绝                                                        | ✅   |
@@ -65,6 +65,11 @@ capabilities: []
 | 24  | 打开推送弹窗，或变更请求、审计、分支、搜索页                     | 看按钮与标题                                                                         | 弹窗的标题栏只有一个「关闭」；页内标题是二级，一级标题只有外壳给出的一个                                                    | ✅   |
 | 25  | 宿主自己的 SQL 先插一条停用的成员行（代次为默认的 0）再授权      | 看审计                                                                               | 从没当过成员的写「加为成员」并带角色，当过的写「重新启用」；以前写下的记录也按此显示                                        | ✅   |
 | 26  | 宿主的 `public` 里有同名的表、视图或函数                         | 以宿主模式首次安装                                                                   | 协作包要用的名字被占着就停止并列出它们，库里没有任何变化；协作包已经不用的名字不碰，宿主的数据不丢                          | ✅   |
+| 27  | 宿主的 `public` 里有自己的 `admin_*` 视图                        | 以宿主模式安装；在早先版本装过的库上重装                                             | 宿主的视图照旧能写，早先误挂的拒写触发器摘掉，宿主自己的触发器不动；协作包自己的投影仍拒绝写入                              | ✅   |
+| 28  | 宿主的函数、视图或策略直接读 `rx_team`，或放在 `admin_private`   | 以宿主模式安装、重装                                                                 | 不挡安装；协作包自己的读取路径漏了邮箱核对照样报出，宿主换掉的准入函数也在其中                                              | ✅   |
+| 29  | `rx_team` 里有宿主自己的团队（没有工作台）                       | 邀请、拒绝、调权限、退出                                                             | 照平台的规则走，不改写权限、不问准入、不写审计；有工作台的团队规则不变，独占一个库时没有工作台照旧报错                      | ✅   |
+| 30  | 服务端打成单个文件，包里的目录不在旁边                           | 给出迁移、平台 SQL、团队 SQL 与基线，以宿主模式首次安装                              | 装得完；没有给基线时照旧报错                                                                                                | ✅   |
+| 31  | `public` 里已有宿主自己的表与序列，还没装平台 SQL                | 照 README 记下授权，跑四个平台脚本，再恢复与核对                                     | 访客与登录账号的授权与之前逐项相同，没有授权的与列上的授权都在内                                                            | ✅   |
 
 验收证据（[PR #26](https://github.com/aiao-io/aiao/pull/26)）：
 
@@ -74,6 +79,7 @@ capabilities: []
 - AC#4：`session.spec.ts`。
 - AC#5：`runtime.spec.ts`。
 - AC#6～9、AC#11、AC#26：`install-host.integration.spec.ts`（真实 PostgreSQL），起点判定另有 `install.spec.ts`，迁移只删自己建过的对象另有 `tests/host-objects-migrations.spec.ts`，报错的转换另有 `team-extension.spec.ts`。
+- AC#27～AC#29、AC#31：`install-host.integration.spec.ts`（真实 PostgreSQL），AC#31 执行的就是 README 里的 SQL。两份名单与迁移建出的对象逐个比对在 `tests/host-objects-migrations.spec.ts`；独占一个库时没有工作台照旧报错在 `team-members.integration.spec.ts`。AC#30：`install-bundled.spec.ts`。
 - AC#12：`install-host.integration.spec.ts`（真实 PostgreSQL）；独占一个库时的规则不变，用例没有改。
 - AC#13：`confirmed-account.spec.ts`，命令本身另有 `install-host.integration.spec.ts`。
 - AC#14：`team-entry.spec.ts`、`team-commands/errors.spec.ts`、`sync-workbench.spec.ts`、`pr-view.spec.ts`。
@@ -92,6 +98,10 @@ capabilities: []
 
 个人分区与访客的执行权按安装方式分（[D-58](../../decisions.md#d-58宿主模式下邮箱没确认的账号仍有自己的个人分区)），检查逐处写明的上限见 [D-59](../../decisions.md#d-59只被-admin-的检查拦下时逐处写明)，两项 2026-12-24 由产品负责人确认（选择题，推荐项）。
 
+宿主模式下，对象是谁的按名单认，不按名字的样子或所在的模式认：宿主也会有 `admin_*` 视图，也会把自己的函数放进 `admin_private`。名单在 SQL 里各只有一份（`own_projections()`、`own_read_paths()`），用例逐个比对迁移建出的对象，漏登记就不通过。团队按有没有工作台认：没有工作台的是宿主自己的，五个触发器都放过；工作台的行客户端写不了，删掉最后一个工作台时团队一起删，所以没有从有规则变成没有规则的路。
+
+平台的 01 对 `public` 整库授权，这里不改它：宿主先记下自己的授权，装完四个脚本再恢复。恢复要连列上的授权一起：对表 `REVOKE ALL` 会把列上的也收走。
+
 准入只管读取、授权与平台的成员命令。命令服务以专用角色连库、没有 `auth.uid()`，同一个判断要由宿主的令牌校验再做一次。
 
 ## 实现文件
@@ -100,5 +110,5 @@ capabilities: []
 - `packages/collaboration/src/server/install.ts`、`install-check.ts`、`identity.ts`、`runtime.ts`、`team-extension.ts`、`repository.ts`、`bootstrap.ts`、`team-hook-facts.ts`、`schemas.ts`
 - `packages/collaboration/src/team-commands/errors.ts`
 - `packages/collaboration/src/invitations-switch.ts`、`src/client/base-path.ts`、`src/client/session.ts`、`src/client/offline-shell.ts`、`src/client/account-menu.ts`、`src/client/sign-out-confirm.ts`、`src/auth.ts`、`src/client/elements.ts`、`src/client/labels.ts`、`src/client/push-dialog.ts`、`src/client/audit-text.ts`、`src/client/branch-update-view.ts`
-- `supabase/migrations/202611160001_collaboration.sql`、`202611290001_team_grants.sql`、`202612190290_team_member_events.sql`
+- `supabase/migrations/202611160001_collaboration.sql`、`202611290001_team_grants.sql`、`202612120279_read_only_projections.sql`、`202612130280_read_policy_verified.sql`、`202612190290_team_member_events.sql`
 - `supabase/install-baseline-host.json`

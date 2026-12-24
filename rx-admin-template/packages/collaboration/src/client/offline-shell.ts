@@ -1,4 +1,20 @@
-/** 离线外壳的脚本地址与注册范围。 */
+/**
+ * 离线外壳的脚本地址与注册范围。脚本可以是包自带的 `public/collaboration-sw.js`，也可以是使用方自己的；自己的脚本必须应答
+ * `cache-shell` 消息，不应答时协作页面一直报离线缓存失败。
+ *
+ * @remarks
+ * 脚本激活之后，页面把已加载的资源交给它缓存：
+ *
+ * - 消息：`{ type: 'cache-shell', urls: string[], version: string }`。`urls` 是资源的完整地址，不重复，也没有筛过：接口请求与别的
+ *   来源都在其中，要自己挑；页面文档不在其中，要自己加上。`version` 是应用版本（字母、数字与连字符），换了入口脚本就变。
+ * - 应答：都写进缓存之后，从随消息转移的端口发回 `{ ok: true }`（`event.ports[0].postMessage({ ok: true })`）；写不进时发回
+ *   `{ ok: false }`。
+ * - 时限：每条消息 30 秒，到时没有应答按失败处理。
+ * - 次数：打开一次协作页面会收到不止一条，版本相同，有的只带后来加载的脚本。因此往这一版的缓存里加，不要先清空它。
+ *
+ * 失败时协作页面显示「离线页面缓存失败：离线时可能打不开没访问过的页面，在线使用不受影响」，这一版没有成功过时
+ * `data-offline-ready` 是 `false`；下次打开协作页面再试。最小示例见包的 README「用自己的离线脚本」。
+ */
 export interface OfflineShellLocation {
   /** Service Worker 脚本的地址；浏览器要求它在 `scope` 之上或同一级，除非服务器另发 `Service-Worker-Allowed` */
   readonly script: string;

@@ -433,6 +433,17 @@ test(
         () => 'planning'
       )
     );
+    // 另一个标签页载入新应用、打开同一份副本：本页不刷新即转为只读，只留推送与「刷新页面」（ADMIN-US-292 AC#8）
+    await expect(addButton(page)).toBeVisible();
+    const fresh = await secondTab(page);
+    await enterWorkbench(fresh);
+    await expect(schemaNotice(page)).toHaveAttribute('data-superseded', 'true', { timeout: 30_000 });
+    await expect(schemaNotice(page).getByTestId('schema-reload')).toBeVisible();
+    await expect(addButton(page)).toHaveCount(0);
+    await expect(badge(page)).toHaveText('1');
+    await expect(syncAction(page)).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(schemaNotice(fresh)).toHaveCount(0);
+    await fresh.close();
     // 刷新载入新应用：拉取成功，项目出现在列表里；未推送的修改仍在原分支上
     await reloadAsNewApp(page);
     await expect(schemaNotice(page)).toHaveCount(0, { timeout: 30_000 });

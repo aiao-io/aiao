@@ -283,9 +283,70 @@ export function addedColumnsSuite(createBench: () => Promise<CopyBench>): void {
     });
   });
 
-  describe('ADMIN-US-292：旧应用不导入新版本（AC#5）', () => {
-    const refused = { code: 'schema-mismatch', message: '应用有更新，刷新页面后可用' };
+  /** 旧应用被拦下时的错误。 */
+  const refused = { code: 'schema-mismatch', message: '应用有更新，刷新页面后可用' };
 
+  describe('ADMIN-US-292：新旧两个标签页开着同一份副本，新应用写过新字段（AC#8）', () => {
+    /** 两页同开：新应用给甲填了备注；旧应用这页知道副本已由新应用打开过。`save` 为真时备注已存成版本。 */
+    async function shared(name: string, save: boolean) {
+      const at = bench.device(name);
+      const copy = await upgradableCopy(at, before);
+      const current = await at.open(after);
+      await updateAsset(current, copy.a, { note: 'x' });
+      if (save) await commitAll(current, '填备注');
+      const stale = await at.open(before, { readOnly: false }, () => true);
+      return { ...copy, current, stale };
+    }
+    const noteOf = async (database: TeamDatabase, id: string) =>
+      (await database.readRecords('Asset', [id], ['note']))[id]?.fields['note'];
+
+    it('旧应用删除记录：拒绝并提示刷新（否则前值里没有备注，推送整批被拒），记录还在、没有多出修改', async () => {
+      const { a, current, stale } = await shared('two1', true);
+      const remove = stale.writeChanges([{ operation: 'delete', entity: 'Asset', id: a }], order);
+      await expect(remove).rejects.toMatchObject(refused);
+      expect(await noteOf(current, a)).toBe('x');
+      expect(await entriesOf(current)).toEqual([]);
+    });
+
+    it('旧应用放弃修改或恢复旧版本：拒绝（否则修改没了、放弃的备注却留在表里），没推送的修改还在；新应用照常放弃', async () => {
+      const { a, base, current, stale } = await shared('two2', false);
+      await expect(stale.tree.discard(credentials(await stale.tree.status()))).rejects.toMatchObject(refused);
+      await expect(
+        stale.tree.restore({ commitId: base }, credentials(await stale.tree.status()))
+      ).rejects.toMatchObject(refused);
+      expect(await entriesOf(current)).toEqual([[a, 'update']]);
+      expect(await noteOf(current, a)).toBe('x');
+      expect(await current.tree.discard(credentials(await current.tree.status()))).toMatchObject({ ok: true });
+      expect(await noteOf(current, a)).toBeNull();
+    });
+
+    it('旧应用切到别的分支：拒绝（否则这条分支的备注带到那条分支的表里），位置不变；停在原分支不算切换', async () => {
+      const { a, current, stale } = await shared('two3', false);
+      await expect(stale.switchBranch('main')).rejects.toMatchObject(refused);
+      expect(await current.currentBranch()).toBe('feature');
+      await stale.switchBranch('feature');
+      expect(await noteOf(current, a)).toBe('x');
+      await current.switchBranch('main');
+      expect(await noteOf(current, a)).toBeNull();
+    });
+
+    it('旧应用推送：存成的版本带着新应用填的备注，只读打开时也一样（ADMIN-US-246 AC#7 的推送照常）', async () => {
+      const { a, base, current, stale } = await shared('two4', false);
+      const readOnly = await bench.open('two4', stale.scope, before, { readOnly: true }, () => true);
+      await commitAll(readOnly, '旧应用推送的版本');
+      const [version] = (await readOnly.tree.exportCommits({ afterCommitId: base })).commits;
+      expect(version.units.map(unit => [unit.entityId, unit.patch, unit.inversePatch])).toEqual([
+        [
+          a,
+          expect.objectContaining({ name: '甲（改）', note: 'x' }),
+          expect.objectContaining({ name: '甲', note: null })
+        ]
+      ]);
+      expect(await entriesOf(current)).toEqual([]);
+    });
+  });
+
+  describe('ADMIN-US-292：旧应用不导入新版本（AC#5）', () => {
     it.each([
       ['新字段', after, (category: string) => asset('丙', category, { note: '丙的备注' })],
       ['新实体', [...assetEntities, ...planningEntities], () => row('Project', { title: '搬迁', active: true })]

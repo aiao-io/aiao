@@ -633,9 +633,11 @@ function platformGaps(
  *
  * @remarks
  * 不含 `rx_` 开头的：那是平台的名字，宿主可能自己装过。
+ *
+ * @param baseline - 调用方给出的基线；没有给时读包里宿主模式的那一份（打成单文件之后找不到包根，读它会报错）
  */
-async function hostPublicNames(): Promise<Set<string>> {
-  const { relations, functions } = await readInstallBaseline(undefined, 'host');
+async function hostPublicNames(baseline: InstallBaseline | undefined): Promise<Set<string>> {
+  const { relations, functions } = baseline ?? (await readInstallBaseline(undefined, 'host'));
   return new Set([...Object.keys(relations), ...Object.keys(functions).map(key => key.replace(/\(.*$/s, '()'))]);
 }
 
@@ -652,11 +654,13 @@ const productEvidence = 'admin_private exists (product migrations installed)';
  *
  * @param connection - 迁移所有者的连接
  * @param mode - 安装方式，默认 `standalone`
+ * @param baseline - 宿主模式首次安装时查同名用的基线，默认读包里的那一份；服务端打成单个文件时要给出（{@link InstallOptions.baseline}）
  * @returns 起点与判定依据
  */
 export async function detectStartPoint(
   connection: InstallConnection,
-  mode: InstallMode = 'standalone'
+  mode: InstallMode = 'standalone',
+  baseline?: InstallBaseline
 ): Promise<StartPoint> {
   const found = await inventory(connection);
   const missingTables = platformTables.filter(name => !found.tables.includes(name));
@@ -679,7 +683,7 @@ export async function detectStartPoint(
     evidence.push(...platformGaps(found, missingTables, missingFunctions));
     if (!complete) return { kind: 'host-no-platform', evidence };
     // 有安装标记时这些名字是上次安装自己建的
-    const names = found.admin ? new Set<string>() : await hostPublicNames();
+    const names = found.admin ? new Set<string>() : await hostPublicNames(baseline);
     const taken = found.others.filter(name => names.has(name));
     if (taken.length) {
       evidence.push(`public already has objects under names this package creates: ${taken.join(', ')}`);
@@ -731,7 +735,7 @@ export class InstallRefused extends Error {
       startPoint.kind === 'other-mode' ?
         'Run the install and the check with the mode the database was installed in (ADMIN_INSTALL_MODE, or the mode option): the standalone mode runs the platform scripts again and would replace the caller functions of a host application'
       : startPoint.kind === 'host-no-platform' ?
-        'In host mode the host application installs and upgrades the platform log sync SQL itself: run 01, 02, 04 and production/rx-change-grants.sql (docker/sql in this package) first, then install again'
+        'In host mode the host application installs and upgrades the platform log sync SQL itself: run 01, 02, 04 and production/rx-change-grants.sql (docker/sql in this package) first, then install again. 01 grants every table and sequence in public to anon and authenticated, and rx-change-grants.sql takes back only the platform objects: record the grants of your own tables and sequences before 01, restore them after the four scripts and compare. The README of this package has the statements for it; see also website/docs/adapters/supabase.md'
       : startPoint.kind === 'host-occupied' ?
         'They belong to the host application, and the install would grant logged-in users access to them. Rename or move them, then install again'
       : startPoint.kind === 'host-ready' ?
@@ -765,8 +769,8 @@ export interface InstallOptions {
   /** 团队 SQL 的根目录（{@link teamScripts} 相对它），默认 `@aiao/rx-plugin-team` 的包根。 */
   team?: string;
   /**
-   * 安装集的基线：团队 SQL 的事务里按它的 `memberGuards` 核对守卫触发器的含义（ADMIN-US-290 阶段 M 复核），默认读
-   * 这种安装方式的那一份（与安装集核对同一份）。重新生成基线的集成用例传入按团队 SQL 现在的样子读出的那一份。
+   * 安装集的基线：团队 SQL 的事务里按它的 `memberGuards` 核对守卫触发器的含义（ADMIN-US-290 阶段 M 复核），宿主模式首次安装还按它
+   * 查 `public` 里有没有同名的对象。默认读这种安装方式的那一份（与安装集核对同一份）。重新生成基线的集成用例传入按团队 SQL 现在的样子读出的那一份。
    */
   baseline?: InstallBaseline;
   /**
@@ -929,7 +933,7 @@ export async function installAdmin(connection: SingleConnection, options: Instal
   requireSingleConnection(connection, 'installAdmin()');
   const log = options.log ?? (() => undefined);
   const host = options.mode === 'host';
-  const startPoint = await detectStartPoint(connection, options.mode);
+  const startPoint = await detectStartPoint(connection, options.mode, options.baseline);
   log(`start point: ${startPoint.kind} (${startPoint.evidence.join('; ')})`);
   if (!installable(startPoint.kind)) throw new InstallRefused(startPoint);
   const { realtime } = await inventory(connection);

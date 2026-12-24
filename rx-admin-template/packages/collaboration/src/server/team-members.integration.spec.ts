@@ -435,6 +435,9 @@ describe('工作区删除时清理团队（ADMIN-US-290 阶段 M，M15）', () =
     const bench = await workbench('cleanup');
     const editor = person('cleanup-editor');
     await join(bench, [[editor, rolePresets.editor]]);
+    const invited = person('cleanup-invited');
+    await registerUsers(db, [invited]);
+    const token = await invite(bench, bench.admin, 'orphaned', invited.email, rolePresets.viewer);
     // 团队行在、工作区不在（夹具绕过外键之外的路径直接删工作区相关的行）：成员命令找不到可以审计的工作区，报错而不是悄悄跳过
     await pool.query('ALTER TABLE admin_private.workspaces DISABLE TRIGGER USER');
     try {
@@ -442,8 +445,19 @@ describe('工作区删除时清理团队（ADMIN-US-290 阶段 M，M15）', () =
     } finally {
       await pool.query('ALTER TABLE admin_private.workspaces ENABLE TRIGGER USER');
     }
-    const orphaned = await rpcFailure(setTeamMember(pool, bench.teamId, bench.admin, editor.id, rolePresets.viewer));
-    expect(orphaned.code).toMatch(/workspace/);
+    // 一个库只装 Admin 时没有「宿主自己的团队」（ADMIN-US-291）：没有工作区一律不让提交
+    for (const work of [
+      () => setTeamMember(pool, bench.teamId, bench.admin, editor.id, rolePresets.viewer),
+      () => invite(bench, bench.admin, 'late', 'late@example.test', rolePresets.viewer),
+      () =>
+        asMember(pool, invited, 'rx_team_invitation_decline', {
+          p_team_id: bench.teamId,
+          p_invitation_id: 'orphaned',
+          p_token: token
+        }),
+      () => asMember(pool, editor, 'rx_team_leave', { p_team_id: bench.teamId })
+    ])
+      expect((await rpcFailure(work())).code).toMatch(/workspace/);
     const second = await workbench('cleanup-2');
     await join(second, [[person('cleanup-2-editor'), rolePresets.editor]]);
     await invite(second, second.admin, 'pending', 'pending@example.test', rolePresets.viewer);

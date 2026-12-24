@@ -448,13 +448,15 @@ export interface TeamDatabase {
  * @param identity 本机库的身份（ADMIN-US-222），主体必须是 `scope.userId`。
  * @param session 全局会话：交出 Supabase 客户端与在线状态（见 {@link TeamGrantsSession}）。
  * @param options 只读开关与迁移脚本（ADMIN-US-246），原样交给工厂；内核按应用与工作台的数据模式比对给出只读开关。
+ * @param superseded 更新的应用可写地打开过这份副本没有（ADMIN-US-292 AC#8），每次写之前现问；内核按台账判定，不给时按没有
  */
 export async function openTeamDatabase(
   factory: TeamDatabaseFactory,
   scope: TeamScope,
   identity: AiaoRxIdentity,
   session: TeamGrantsSession,
-  options: TeamDatabaseOpenOptions = {}
+  options: TeamDatabaseOpenOptions = {},
+  superseded: () => boolean = () => false
 ): Promise<TeamDatabase> {
   demand(identity.subject === scope.userId, 'configuration', '工作台副本配置不正确');
   const client = session.auth;
@@ -462,7 +464,7 @@ export async function openTeamDatabase(
   // 另一个标签页的连接正在写（同一个工作台库两条连接，ADMIN-US-250）：连接时迁移系统表、按当前分支重建捕获触发器都要写锁，
   // 撞上就稍后整体重来；每次由工厂新建实例，撞锁的那次已在 openOnce 里关闭
   const open = (failed: string | null) =>
-    retryBusy(() => openOnce(factory, scope, identity, session, client, options, failed));
+    retryBusy(() => openOnce(factory, scope, identity, session, client, options, superseded, failed));
   try {
     return await open(null);
   } catch (error) {
@@ -495,6 +497,7 @@ async function openOnce(
   session: TeamGrantsSession,
   client: NonNullable<TeamGrantsSession['auth']>,
   options: TeamDatabaseOpenOptions,
+  superseded: () => boolean,
   searchFailed: string | null
 ): Promise<TeamDatabase> {
   const search = searchFailed === null;
@@ -515,7 +518,9 @@ async function openOnce(
     const status: TeamSearchStatus = searching ? { state: 'ready' } : { state: 'unavailable', reason: searchFailed };
     // 测试注入点：浏览器用例把表单的保存停在落库边界（ADMIN-US-250 AC#8）；生产页面不动
     offerSaveBoundary(rx.entityManager);
-    return rxTeamDatabase(rx, scope, session, connected, status);
+    return rxTeamDatabase(rx, scope, session, connected, status, () =>
+      demand(!superseded(), 'schema-mismatch', staleAppMessage)
+    );
   } catch (error) {
     await rx.destroy();
     throw error;
@@ -650,12 +655,13 @@ function assertKnownContent(rx: AiaoRx, commits: readonly CommitExchangeRecord[]
 
 /**
  * 交给内核的工作树：存版本、放弃与导出版本之前先走版本图损坏的测试注入点（{@link commitGraphPoint}），导入之前先核对内容应用认不认识
- * （{@link assertKnownContent}），其余原样是平台的工作树。
+ * （{@link assertKnownContent}），放弃与恢复之前先核对副本没有换过更新的应用，其余原样是平台的工作树。
  *
  * @param rx - 工作台副本
+ * @param assertCurrent - 更新的应用可写地打开过这份副本时抛出（见 {@link rxTeamDatabase}）
  * @returns 工作树
  */
-function guardedTree(rx: AiaoRx): TeamWorkingTree {
+function guardedTree(rx: AiaoRx, assertCurrent: () => void): TeamWorkingTree {
   const tree = rx.workingTree;
   const current = async () => (await tree.status()).branchId;
   return {
@@ -666,10 +672,14 @@ function guardedTree(rx: AiaoRx): TeamWorkingTree {
       return tree.commit(message, options);
     },
     discard: async options => {
+      assertCurrent();
       await commitGraphPoint('discard', current);
       return tree.discard(options);
     },
-    restore: (target, options) => tree.restore(target, options),
+    restore: async (target, options) => {
+      assertCurrent();
+      return tree.restore(target, options);
+    },
     importCommits: async (commits, options) => {
       assertKnownContent(rx, commits);
       return tree.importCommits(commits, options);
@@ -691,13 +701,17 @@ function guardedTree(rx: AiaoRx): TeamWorkingTree {
 /**
  * 已连接、已启用 working-tree 的 AiaoRx 包装成 {@link TeamDatabase}。
  * @param remoteConnected 打开时是否已连上授权来源；没连上时第一次在线刷新先连上它。
+ * @param assertCurrent 更新的应用可写地打开过这份副本时抛出（ADMIN-US-292 AC#8）。本应用按自己的实体定义读写业务表，不认识新加的字段：
+ *   删除时前值里缺它，推送会整批被拒；放弃、恢复与切分支时写不回它，别的取值留在表里。所以这几样之前都先问。存版本与导出原样搬运已记下的
+ *   修改，新字段还在，推送因此照常。
  */
 function rxTeamDatabase(
   rx: AiaoRx,
   scope: TeamScope,
   session: TeamGrantsSession,
   remoteConnected: boolean,
-  search: TeamSearchStatus
+  search: TeamSearchStatus,
+  assertCurrent: () => void
 ): TeamDatabase {
   const accessScope = teamAccessScope(scope);
   let connected = remoteConnected;
@@ -721,7 +735,7 @@ function rxTeamDatabase(
   return {
     scope,
     rx,
-    tree: guardedTree(rx),
+    tree: guardedTree(rx, assertCurrent),
     search,
     // 位置读库里的真实值（工作树摘要），不读本连接的分支缓存：另一个标签页切走之后，这条连接缓存的当前分支可能还是旧值
     // （ADMIN-US-250 AC#2，V3 的补充观测）
@@ -732,6 +746,7 @@ function rxTeamDatabase(
         // 见平台的 switch-actions-freshness），再切到目标
         await commitGraphPoint('switch', async () => branchId);
         const actual = (await rx.workingTree.status()).branchId;
+        if (actual !== branchId) assertCurrent();
         if ((await rx.versionManager.getCurrentBranch())?.id !== actual) await rx.versionManager.switchBranch(actual);
         await rx.versionManager.switchBranch(branchId);
       }),
@@ -743,6 +758,7 @@ function rxTeamDatabase(
       return asRecords(entity, await findByIds(rx, entityType(rx, entity), ids), fields);
     },
     async writeChanges(changes, order, expected) {
+      if (changes.length) assertCurrent();
       demand(
         changes.every(change => order.includes(change.entity)),
         'invalid',

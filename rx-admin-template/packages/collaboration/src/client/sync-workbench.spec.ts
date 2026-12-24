@@ -49,7 +49,7 @@ import {
   type UpdateConflictRequest
 } from './sync-workbench.js';
 import type { MergedMove, TaskEntry } from './task-ledger.js';
-import { TaskLedger } from './task-ledger.js';
+import { copySchemaKey, TaskLedger, type SpaceScope } from './task-ledger.js';
 import type { TeamOpener } from './team-tasks.js';
 import { accountHub, exchangeRecordOf, memoryStorage, MemoryTeamDatabase } from './team.testing.js';
 
@@ -383,6 +383,10 @@ class FakeController extends EventTarget {
   direction: SchemaDirection = 'ok';
   /** 内核交进来的应用内置编号（ADMIN-US-246） */
   appSchemaVersion: number | null = null;
+  /** 副本已由更新的应用打开过（ADMIN-US-292 AC#8）：缺省没有 */
+  superseded = false;
+  /** 打开副本之前记下应用的编号（ADMIN-US-292 AC#8） */
+  readonly claimCopy = vi.fn<(scope: SpaceScope) => void>();
   /** 按比对结果重开工作台副本（ADMIN-US-246 AC#6） */
   readonly reopenSpace = vi.fn(async () => undefined);
   /** 团队页：没写主干保护时按需要审核（真实团队页总带着策略）。 */
@@ -422,8 +426,11 @@ class FakeController extends EventTarget {
   schemaDirection(): SchemaDirection {
     return this.direction;
   }
-  schemaDirectionFor(): SchemaDirection {
-    return this.direction;
+  copySuperseded() {
+    return this.superseded;
+  }
+  copyReadOnly() {
+    return this.superseded || this.direction === 'app-newer';
   }
   quotaSettings(): QuotaSettings | null {
     return this.quota;
@@ -4889,8 +4896,8 @@ describe('更新分支（ADMIN-US-256 步骤二、三）', () => {
 
 describe('应用与工作台的数据模式比对接入内核（ADMIN-US-246 步骤二，AC#6、AC#7）', () => {
   /** 进入工作台、分支上有两条未推送的修改，再按给定方向重算。 */
-  async function entered(direction: SchemaDirection) {
-    const context = setup();
+  async function entered(direction: SchemaDirection, overrides: Partial<SyncWorkbenchDependencies> = {}) {
+    const context = setup(overrides);
     context.workbench.controller();
     const controller = context.controllers[0];
     await enterWithEdits(controller, ['a', 'b']);
@@ -4908,7 +4915,7 @@ describe('应用与工作台的数据模式比对接入内核（ADMIN-US-246 步
     });
     expect(workbench.state.pullDisabledReason?.code).not.toBe('schema-mismatch');
     expect(workbench.state.pushable).toBe(2);
-    expect(workbench.schema).toEqual({ direction: 'app-newer', newer: null });
+    expect(workbench.schema).toEqual({ direction: 'app-newer', newer: null, superseded: false });
   });
 
   it('应用较旧：拉取停用并写明「应用有更新，刷新页面后可用」，推送不因它停用，本机修改与 ↑N 不变（AC#7）', async () => {
@@ -5026,5 +5033,53 @@ describe('应用与工作台的数据模式比对接入内核（ADMIN-US-246 步
     fake.direction = 'app-older';
     await expect(opens[0](scope)).rejects.toThrow('stop');
     expect(factory).toHaveBeenLastCalledWith(scope, { subject: 'u1' }, { readOnly: false });
+    // 工作台副本由更新的应用打开过：同样只读（ADMIN-US-292 AC#8）
+    fake.superseded = true;
+    await expect(opens[0](scope)).rejects.toThrow('stop');
+    expect(factory).toHaveBeenLastCalledWith(scope, { subject: 'u1' }, { readOnly: true });
+  });
+
+  it('打开副本之前先记下本应用的编号：新列加进表里时，别的标签页已经知道（ADMIN-US-292 AC#8）', async () => {
+    const opens: TeamOpener[] = [];
+    const fake = new FakeController();
+    const { workbench, session } = setup({
+      createController: open => {
+        opens.push(open);
+        return fake as unknown as CollaborationController;
+      }
+    });
+    Object.assign(session, { auth: {} });
+    const factory = vi.fn(() => {
+      throw new Error('stop');
+    });
+    workbench.registerTeamDatabaseFactory(factory as never);
+    workbench.controller();
+    const scope = { userId: 'u1', teamId: 't1', appId: 'assets' };
+    await expect(opens[0](scope)).rejects.toThrow('stop');
+    expect(fake.claimCopy).toHaveBeenCalledExactlyOnceWith(scope);
+    expect(fake.claimCopy.mock.invocationCallOrder[0]).toBeLessThan(factory.mock.invocationCallOrder[0]);
+  });
+
+  it('另一个标签页的新应用打开了同一份副本：收到 storage 事件即以只读重开，快照写明；别的键不触发（ADMIN-US-292 AC#8）', async () => {
+    const events = new EventTarget();
+    const { controller, workbench } = await entered('ok', { events });
+    const heard = (key: string) => events.dispatchEvent(Object.assign(new Event('storage'), { key }));
+    controller.superseded = true;
+    heard('admin-collaboration-other-v1:x');
+    expect(controller.reopenSpace).not.toHaveBeenCalled();
+    heard(copySchemaKey({ userId: 'alice', teamId: 'team', appId: 'assets' }));
+    expect(controller.reopenSpace).toHaveBeenCalledOnce();
+    expect(workbench.schema.superseded).toBe(true);
+  });
+
+  it('旧应用的表单里还有未保存的输入：先不重开、不丢输入，保存或取消之后再转为只读（ADMIN-US-292 AC#8）', async () => {
+    const { controller } = await entered('ok');
+    controller.superseded = true;
+    controller.unsavedInput = true;
+    controller.changed();
+    expect(controller.reopenSpace).not.toHaveBeenCalled();
+    controller.unsavedInput = false;
+    controller.changed();
+    expect(controller.reopenSpace).toHaveBeenCalledOnce();
   });
 });

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -176,6 +176,42 @@ function initialise(userId: string, teamId: string) {
   });
 }
 
+/** README 里「先记下自己的授权」一节的 SQL 代码块，按出现的顺序：用例执行的就是写给宿主开发者看的那几段。 */
+async function readmeGrantSql(): Promise<string[]> {
+  const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+  const section = readme.split(/^#+ /m).find(part => part.startsWith('先记下自己的授权\n')) ?? '';
+  return [...section.matchAll(/^ *```sql\n([\s\S]*?)^ *```$/gm)].map(([, sql]) => sql);
+}
+/** 访客与登录账号在宿主那几张表、视图与序列上实际有的权限（不借用 README 的查询）；列只列出表级权限之外单独授的。 */
+async function hostGrants(): Promise<string[]> {
+  const { rows } = await host.query<{ item: string }>(`
+    WITH named AS (
+      SELECT c.oid, c.relname, c.relkind FROM pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'S') AND c.relname ILIKE 'host%')
+    SELECT concat_ws(' ', r, p, n.relname) AS item FROM named n, unnest(ARRAY['anon', 'authenticated']) r,
+        unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p
+      WHERE n.relkind <> 'S' AND has_table_privilege(r, n.oid, p)
+    UNION ALL
+    SELECT concat_ws(' ', r, p, n.relname) FROM named n, unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['USAGE', 'SELECT', 'UPDATE']) p
+      WHERE n.relkind = 'S' AND has_sequence_privilege(r, n.oid, p)
+    UNION ALL
+    SELECT concat_ws(' ', r, p, n.relname || '.' || a.attname) FROM named n JOIN pg_attribute a ON a.attrelid = n.oid AND a.attnum > 0,
+        unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['SELECT', 'UPDATE', 'UPDATE WITH GRANT OPTION']) p
+      WHERE n.relkind <> 'S' AND has_column_privilege(r, n.oid, a.attnum, p) AND NOT has_table_privilege(r, n.oid, p)
+    ORDER BY 1`);
+  return rows.map(row => row.item);
+}
+/** 宿主在装平台 SQL 之前就收紧过的授权。 */
+const hardened = [
+  'anon SELECT host_names',
+  'anon SELECT host_profiles.name',
+  'authenticated SELECT host_profiles',
+  'authenticated UPDATE HostNotes.Body',
+  'authenticated UPDATE WITH GRANT OPTION HostNotes.Body',
+  'authenticated UPDATE host_profiles.name',
+  'authenticated USAGE host_numbers'
+];
+
 beforeAll(async () => {
   db = await startTestDatabase({ name: 'admin-install-host', install: false });
   host = new pg.Pool({ ...db.connection, user: 'supabase_admin', max: 6 });
@@ -189,6 +225,27 @@ afterAll(async () => {
 });
 
 describe('起点：平台的日志同步 SQL 由宿主先装', () => {
+  it('跑平台的 01 之前：照 README 记下宿主自己的授权', async () => {
+    await host.query(`
+      CREATE TABLE public.host_secrets (id serial PRIMARY KEY, body text);
+      CREATE TABLE public.host_profiles (id int, name text, note text);
+      CREATE TABLE public."HostNotes" ("Body" text);
+      CREATE VIEW public.host_names AS SELECT name FROM public.host_profiles;
+      CREATE SEQUENCE public.host_numbers;
+      REVOKE ALL ON public.host_secrets, public.host_profiles, public."HostNotes", public.host_names FROM anon, authenticated;
+      REVOKE ALL ON SEQUENCE public.host_secrets_id_seq, public.host_numbers FROM anon, authenticated;
+      GRANT SELECT ON public.host_profiles TO authenticated;
+      GRANT SELECT (name) ON public.host_profiles TO anon;
+      GRANT UPDATE (name) ON public.host_profiles TO authenticated;
+      GRANT UPDATE ("Body") ON public."HostNotes" TO authenticated WITH GRANT OPTION;
+      GRANT SELECT ON public.host_names TO anon;
+      GRANT USAGE ON SEQUENCE public.host_numbers TO authenticated;`);
+    expect(await hostGrants()).toEqual(hardened);
+    const blocks = await readmeGrantSql();
+    expect(blocks).toHaveLength(4);
+    await host.query(blocks[0]);
+  });
+
   it('还没有平台 SQL、只装了一半时都停止，不建任何东西', async () => {
     expect((await detectStartPoint(host, 'host')).kind).toBe('host-no-platform');
     const refused = await install().catch((error: unknown) => error);
@@ -207,8 +264,16 @@ describe('起点：平台的日志同步 SQL 由宿主先装', () => {
     expect(rows[0].clean).toBe(true);
   });
 
-  it('装齐之后可以装，public 里宿主自己的表与函数不挡安装；不带宿主模式时照旧拒绝', async () => {
+  it('装齐、照 README 恢复授权之后可以装，public 里宿主自己的表与函数不挡安装；不带宿主模式时照旧拒绝', async () => {
     await host.query(await readFile(path.join(await platformSqlDirectory(), platformScripts.first[3]), 'utf8'));
+    // 01 把当时 public 里的每张表都放开了，收权脚本只管平台自己的对象；照 README 恢复之后与之前逐项相同，连列上的授权也在
+    expect(await hostGrants()).toContain('anon DELETE host_secrets');
+    const [, restore, compare, drop] = await readmeGrantSql();
+    expect((await host.query(compare)).rows).not.toEqual([]);
+    await host.query(restore);
+    expect((await host.query(compare)).rows).toEqual([]);
+    expect(await hostGrants()).toEqual(hardened);
+    await host.query(drop);
     await host.query(`
       CREATE TABLE public.works (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), title text NOT NULL, "updatedAt" timestamptz(3) DEFAULT now());
       ALTER TABLE public.works ENABLE ROW LEVEL SECURITY;
@@ -220,6 +285,8 @@ describe('起点：平台的日志同步 SQL 由宿主先装', () => {
       INSERT INTO public.works (title) VALUES ('海报');
       CREATE TABLE public.admin_presence (note text);
       INSERT INTO public.admin_presence VALUES ('宿主自己的同名表：协作包早先用过这个名字，现在不用了');
+      -- 宿主自己的管理视图：名字也以 admin_ 开头，可以直接更新
+      CREATE VIEW public.admin_works AS SELECT id, title FROM public.works;
       CREATE OR REPLACE FUNCTION public.rx_caller_buckets() RETURNS text[] LANGUAGE sql STABLE
         SET search_path = pg_catalog, pg_temp AS $$ SELECT ARRAY['public', 'works']::text[] $$;`);
     expect((await detectStartPoint(host, 'host')).kind).toBe('host-ready');
@@ -454,11 +521,32 @@ describe('在宿主的库上用起来', () => {
       await expect(as(who, write, [`user:${admin.id}`, '冒充'])).rejects.toMatchObject({ code: '42501' });
   });
 
-  it('准入：宿主不放行的成员读不到工作台、动不了成员，个人分区不受影响；重装保留宿主的版本', async () => {
+  it('准入：宿主不放行的成员读不到工作台、动不了成员，不放行的受邀人预览不了邀请，个人分区不受影响；重装保留宿主的版本', async () => {
+    const waiting = person('waiting');
+    await registerUsers(db, [waiting]);
+    const { token } = await asMember<{ token: string }>(host, admin, 'rx_team_invite', {
+      p_team_id: space.teamId,
+      p_invitation_id: 'waiting',
+      p_email: waiting.email,
+      p_permissions: [...rolePresets.viewer],
+      p_expires_at: Date.now() + 3_600_000,
+      p_expected_version: 0
+    });
+    const preview = async () =>
+      (
+        await as<{ preview: unknown }>(waiting, 'SELECT public.admin_invitation_preview($1, $2, $3) AS preview', [
+          space.teamId,
+          'waiting',
+          createHash('sha256').update(token).digest('hex')
+        ])
+      )[0].preview;
+    // 还不是成员的人照常看到邀请
+    expect(await preview()).toMatchObject({ status: 'joinable' });
     await host.query(`
       CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS
-        $$ SELECT auth.uid() <> '${blocked.id}'::uuid $$`);
+        $$ SELECT auth.uid() NOT IN ('${blocked.id}'::uuid, '${waiting.id}'::uuid) $$`);
     await install();
+    expect(await preview()).toBeNull();
     const workspaces = (who: Identity) => as(who, 'SELECT team_id FROM public.admin_workspaces');
     expect(await scopesOf(blocked)).toEqual([`user:${blocked.id}`]);
     expect(await workspaces(blocked)).toEqual([]);
@@ -487,6 +575,158 @@ describe('在宿主的库上用起来', () => {
       });
     expect(await workspaces(admin)).toHaveLength(1);
     await demote(admin);
+    expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
+  });
+});
+
+describe('宿主自己的 admin_* 视图、读平台存储的函数与团队', () => {
+  /** 宿主那个视图上的触发器。 */
+  const triggersOn = async (view: string) =>
+    (
+      await host.query<{ name: string }>(
+        'SELECT tgname AS name FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal ORDER BY 1',
+        [view]
+      )
+    ).rows.map(row => row.name);
+  const paths = async (client: Pick<pg.Pool, 'query'> = host) =>
+    (await client.query<{ path: string }>('SELECT admin_private.unverified_read_paths() AS path')).rows.map(
+      row => row.path
+    );
+
+  it('宿主的 admin_* 视图照旧能写，不挂拒写触发器；早先的安装挂上去的那一个，重装时摘掉，宿主自己的触发器不动', async () => {
+    expect(await triggersOn('public.admin_works')).toEqual([]);
+    await host.query("INSERT INTO public.admin_works (title) VALUES ('经视图写入')");
+    const rewrite = "UPDATE public.admin_works SET title = '改过' WHERE title = '经视图写入' RETURNING title";
+    // 早先的安装把 public 里全部 admin_* 视图都挂上
+    await host.query(`
+      CREATE TRIGGER reject_write INSTEAD OF INSERT OR UPDATE OR DELETE ON public.admin_works
+        FOR EACH ROW EXECUTE FUNCTION admin_private.reject_projection_write();
+      CREATE FUNCTION host_private.skip() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+      CREATE VIEW public.admin_drafts AS SELECT id, title FROM public.works;
+      CREATE TRIGGER reject_write INSTEAD OF UPDATE ON public.admin_drafts FOR EACH ROW EXECUTE FUNCTION host_private.skip();`);
+    await expect(host.query(rewrite)).rejects.toMatchObject({ code: '42501' });
+    await install();
+    expect(await triggersOn('public.admin_works')).toEqual([]);
+    expect(await triggersOn('public.admin_drafts')).toEqual(['reject_write']);
+    expect((await host.query(rewrite)).rows).toEqual([{ title: '改过' }]);
+    // 协作包自己的投影与平台的分支头投影照样挡住
+    for (const view of ['public.admin_members', 'public.admin_prs', 'public.rx_team_refs'])
+      expect(await triggersOn(view), view).toEqual(['reject_write']);
+    const { rows } = await host.query('SELECT admin_private.unguarded_projections() AS name');
+    expect(rows).toEqual([]);
+  });
+
+  it('宿主自己读平台存储与成员的函数、视图和策略（也可能放在 admin_private 里）不挡重装；协作包自己的读取路径被换成不核对邮箱的版本照样报出', async () => {
+    await host.query(`
+      CREATE FUNCTION public.host_team_names() RETURNS SETOF text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS
+        $$ SELECT t.name FROM rx_team.teams t $$;
+      CREATE FUNCTION admin_private.host_startup_problems() RETURNS SETOF text LANGUAGE sql STABLE SET search_path = '' AS
+        $$ SELECT m.user_id FROM admin_private.memberships m WHERE NOT m.active $$;
+      CREATE VIEW public.host_heads AS SELECT r.ref, r.head FROM rx_team.refs r;
+      GRANT SELECT ON public.host_heads TO authenticated;
+      CREATE POLICY works_edit ON public.works FOR UPDATE TO authenticated
+        USING (cardinality((SELECT admin_private.caller_can_read())::text[]) > 0);`);
+    expect(await paths()).toEqual([]);
+    await install();
+    expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
+    const client = await host.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`
+        CREATE OR REPLACE FUNCTION admin_private.can_read(wanted_team text, wanted_app text) RETURNS boolean
+          LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$ SELECT true $$;
+        CREATE OR REPLACE FUNCTION admin_private.host_admits_caller() RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS
+          $$ SELECT EXISTS (SELECT 1 FROM admin_private.memberships m WHERE m.user_id = auth.uid()::text) $$;
+        DROP POLICY admin_changes_read ON public.admin_changes;
+        CREATE POLICY admin_changes_read ON public.admin_changes FOR SELECT TO authenticated
+          USING (cardinality((SELECT admin_private.caller_can_read())::text[]) > 0);`);
+      expect(await paths(client as unknown as pg.Pool)).toEqual([
+        'function admin_private.can_read',
+        'function admin_private.host_admits_caller',
+        'policy public.admin_changes.admin_changes_read'
+      ]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('宿主自己的团队（没有工作台）：邀请、拒绝、调权限与退出都照平台的规则，不改写权限、不问准入、不写审计；重装之后也一样；有工作台的团队一条规则都不少', async () => {
+    const team = 'host-own-team';
+    const [guest, second] = [person('own-guest'), person('own-second')];
+    await registerUsers(db, [guest, second]);
+    // blocked 在上面已经不被准入：那是协作包工作台的规则，管不到宿主自己的团队
+    await host.query('SELECT rx_team.ensure_team($1, $2, $3, $4)', [team, '宿主的团队', blocked.id, blocked.email]);
+    await install();
+    const audited = async () =>
+      Number((await host.query('SELECT count(*) AS n FROM public.admin_audit')).rows[0].n) +
+      Number((await host.query('SELECT count(*) AS n FROM admin_private.notifications')).rows[0].n);
+    const before = await audited();
+    const permissions = ['merge', 'edit', 'read', 'read'];
+    const invite = (id: string, email: string) =>
+      asMember<{ token: string }>(host, blocked, 'rx_team_invite', {
+        p_team_id: team,
+        p_invitation_id: id,
+        p_email: email,
+        p_permissions: permissions,
+        p_expires_at: Date.now() + 3_600_000,
+        p_expected_version: 0
+      });
+    const answer = (who: Identity, fn: string, id: string, token: string) =>
+      asMember(host, who, fn, { p_team_id: team, p_invitation_id: id, p_token: token });
+    await answer(guest, 'rx_team_invitation_accept', 'one', (await invite('one', guest.email)).token);
+    const members = async () =>
+      (
+        await host.query(
+          'SELECT user_id, permissions, active FROM rx_team.members WHERE team_id = $1 AND user_id <> $2',
+          [team, blocked.id]
+        )
+      ).rows;
+    expect(await members()).toEqual([{ user_id: guest.id, permissions, active: true }]);
+    // 邀请人失去其中一项权限之后，受邀人仍能拒绝
+    const { token } = await invite('two', second.email);
+    await host.query(
+      "UPDATE rx_team.members SET permissions = array_remove(permissions, 'merge') WHERE team_id = $1 AND user_id = $2",
+      [team, blocked.id]
+    );
+    await answer(second, 'rx_team_invitation_decline', 'two', token);
+    await host.query(
+      "UPDATE rx_team.members SET permissions = permissions || ARRAY['merge'] WHERE team_id = $1 AND user_id = $2",
+      [team, blocked.id]
+    );
+    await asMember(host, blocked, 'rx_team_set_permissions', {
+      p_team_id: team,
+      p_user_id: guest.id,
+      p_permissions: ['read'],
+      p_expected_generation: 1
+    });
+    // 平台的退出不看邮箱有没有确认
+    await host.query('UPDATE auth.users SET email_confirmed_at = NULL WHERE id = $1', [guest.id]);
+    await asMember(host, guest, 'rx_team_leave', { p_team_id: team });
+    expect(await members()).toEqual([{ user_id: guest.id, permissions: [], active: false }]);
+    expect(await audited()).toBe(before);
+    // 部署方直接加成员只用于有工作台的团队：照旧拒绝，什么都不写
+    await expect(
+      host.query('SELECT admin_private.add_member($1, $2, $3, $4)', [team, second.id, [...rolePresets.viewer], 'r'])
+    ).rejects.toMatchObject({ message: expect.stringContaining('no Admin workspace') });
+    expect(await members()).toHaveLength(1);
+    // 有工作台的团队一条规则都不少：同一个人不被准入，权限按词表顺序去重，写审计
+    const inBench = (who: Identity, id: string) =>
+      asMember(host, who, 'rx_team_invite', {
+        p_team_id: space.teamId,
+        p_invitation_id: id,
+        p_email: 'other@host.example.test',
+        p_permissions: [...rolePresets.editor, 'read'].reverse(),
+        p_expires_at: Date.now() + 3_600_000,
+        p_expected_version: 0
+      });
+    await expect(inBench(blocked, 'refused')).rejects.toMatchObject({ code: '42501' });
+    await inBench(admin, 'ordered');
+    const { rows } = await host.query('SELECT id, permissions FROM rx_team.invitations WHERE email = $1', [
+      'other@host.example.test'
+    ]);
+    expect(rows).toEqual([{ id: 'ordered', permissions: [...rolePresets.editor] }]);
+    expect(await audited()).toBe(before + 1);
     expect(await verifyInstallSet(host, { mode: 'host' })).toEqual([]);
   });
 });
